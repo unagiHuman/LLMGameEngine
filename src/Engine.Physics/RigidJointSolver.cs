@@ -193,7 +193,7 @@ public static partial class RigidJointSolver
         {
             try { RigidContactSolver.Validate(ca);RigidContactSolver.Validate(cb); }
             catch (RigidBodyException e) when(e.Code=="RIGID_ANGULAR_SPEED")
-            { throw new RigidBodyException(e.Code,$"joint={definition.Id},kind={definition.Kind},omegaA={RigidContactSolver.AngularVelocity(ca).LengthRaw()},omegaB={RigidContactSolver.AngularVelocity(cb).LengthRaw()};cause={e.Message}"); }
+            { throw e.WithContext($"joint={definition.Id}; kind={definition.Kind}; omegaA={RigidContactSolver.AngularVelocity(ca).LengthRaw()}; omegaB={RigidContactSolver.AngularVelocity(cb).LengthRaw()}"); }
         }
         CheckStateBounds(next); a = ca; b = cb; state = next;
     }

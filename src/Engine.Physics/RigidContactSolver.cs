@@ -51,7 +51,7 @@ public static class RigidContactSolver
         try { ValidateCore(b, validateAngularSpeed); }
         catch (RigidBodyException e) when (e.Code is "DYNAMICS_BOUNDS" or "RIGID_BOUNDS")
         {
-            throw new RigidBodyException(e.Code, $"body={b.State.Definition.Id}; shape={b.Geometry?.ShapeKind.ToString() ?? b.State.Definition.Shape.ToString()}; cause={e.Message}");
+            throw e.WithContext($"body={b.State.Definition.Id}; shape={b.Geometry?.ShapeKind.ToString() ?? b.State.Definition.Shape.ToString()}");
         }
         receipt?.Remember(b, validateAngularSpeed);
     }

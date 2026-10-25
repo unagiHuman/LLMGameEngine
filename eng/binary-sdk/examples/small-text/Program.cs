@@ -19,7 +19,7 @@ var advice=WindowsTextRasterizer.FitWithCanvasAdvice(game.DisplayLabel,options,m
 if(!advice.Fits)
 {
     var proposed=advice.SuggestedCanvasOptions;
-    if(proposed is null||proposed.Width>width-32||proposed.Height>height-32)throw new InvalidOperationException(advice.Message);
+    if(proposed is null||proposed.Width>width-32||proposed.Height>height-32)throw new TextAssetException(advice);
     options=proposed; // explicit author adoption, after the viewport check
 }
 else options=advice.Options;

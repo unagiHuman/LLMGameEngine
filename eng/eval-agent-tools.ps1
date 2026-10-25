@@ -6,6 +6,8 @@ param([Parameter(Mandatory)][ValidateSet('Build','SelfCheck')][string]$Action,
 $ErrorActionPreference='Stop'
 $state=Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json -AsHashtable
 $workspace=$state.workspace
+. (Join-Path $PSScriptRoot 'eval-run-process.ps1')
+if(-not $PSBoundParameters.ContainsKey('Gpu')){$Gpu=[bool]$state.formalGpu}
 # Every write belongs to this workspace; the checker and SDK are read-only inputs.
 foreach($path in @($workspace,$state.game)){
     for($part=$path;$part;$part=[IO.Path]::GetDirectoryName($part)){
@@ -22,12 +24,19 @@ $output=Join-Path $workspace ('.agent/'+[guid]::NewGuid().ToString('N'))
 $null=[IO.Directory]::CreateDirectory($output)
 $log=Join-Path $workspace 'agent-tools.jsonl'
 [IO.File]::AppendAllText($log,(@{action=$Action;at=[DateTimeOffset]::UtcNow.ToString('O');output=$output;gpuRequested=$Gpu.IsPresent}|ConvertTo-Json -Compress)+"`n")
-& pwsh -NoProfile -File (Join-Path $state.sdk 'build-game.ps1') -Project $state.game -Runtime CoreCLR -OutputDirectory (Join-Path $output 'game') -Dotnet $state.dotnet *> (Join-Path $output 'build.log')
-$code=$LASTEXITCODE
+$build=Invoke-ManagedProcess 'pwsh' @('-NoProfile','-File',(Join-Path $state.sdk 'build-game.ps1'),'-Project',$state.game,'-Runtime','CoreCLR','-OutputDirectory',(Join-Path $output 'game'),'-Dotnet',$state.dotnet) $workspace (Join-Path $output 'build.log') 300
+$code=$build.exitCode
+$evidence=[ordered]@{action=$Action;build=$build;productSha256=$null;check=$null;cases=@();status='failed'}
+if($code -eq 0){$evidence.productSha256=(Get-FileHash (Join-Path $output 'game/MiniGame.dll') -Algorithm SHA256).Hash.ToLowerInvariant()}
 if($code -eq 0 -and $Action -eq 'SelfCheck'){
     $run=Split-Path $StatePath -Parent
-    & $state.dotnet (Join-Path $run 'runner/Runner.dll') (Join-Path $output 'game/MiniGame.dll') (Join-Path $run ('frozen/eval/minigames/'+$state.taskId+'/check/replay.json')) (Join-Path $output 'checker.json') $Gpu.IsPresent.ToString().ToLowerInvariant() *> (Join-Path $output 'checker.log')
-    $code=$LASTEXITCODE
+    $checker=Join-Path $output 'checker.json'
+    $check=Invoke-ManagedProcess $state.dotnet @((Join-Path $run 'runner/Runner.dll'),(Join-Path $output 'game/MiniGame.dll'),(Join-Path $run ('frozen/eval/minigames/'+$state.taskId+'/check/replay.json')),$checker,$Gpu.IsPresent.ToString().ToLowerInvariant()) $workspace (Join-Path $output 'checker.log') 30
+    $code=$check.exitCode;$evidence.check=$check
+    if(Test-Path $checker){$evidence.cases=(Read-EvaluationEvidence $checker $check.timedOut).cases}
 }
+if($code -eq 0){$evidence.status='passed'}
+Write-ManagedJson (Join-Path $output 'selfcheck.json') $evidence
+Write-Output ($evidence|ConvertTo-Json -Depth 20)
 Write-Output "$Action exit=$code; self-reported evidence: $output"
 exit $code

@@ -12,7 +12,7 @@
   "files": [
     {
       "path": "eng/eval-minigame.ps1",
-      "sha256": "3195ab7b388bfab49b2837f4a0b674958011038cca032970b3f060c0436bf941"
+      "sha256": "f78c4365d5e582a07ab3f6aca0f2fabfac7ce25303c12bb2d609e82d80cfe14f"
     },
     {
       "path": "eng/eval-summary.ps1",
@@ -92,7 +92,7 @@
     },
     {
       "path": "eval/minigames/shared/Program.cs",
-      "sha256": "623197c2db799c8688dc425cc88fc859a539b0266db59edc18a7838c2c712a4d"
+      "sha256": "4ba778a7914bafda563d0d2d619fea2cdebf8fe6884db5b6f03d37e77c964e23"
     },
     {
       "path": "eval/minigames/shared/Runner.csproj",
@@ -100,15 +100,15 @@
     },
     {
       "path": "eng/eval-agent-tools.ps1",
-      "sha256": "19a8d4947bdf2334a8a9fb360633a7759ae5cbec85e34d4355ed4915263d85f7"
+      "sha256": "1ee74509684e6240672267842a71bd9a0013e8f14f00a65d3539f90b67a644f4"
     },
     {
       "path": "eng/eval-run-agent.ps1",
-      "sha256": "73ce5bcf05608e1525ae46ca4ec41409103e08df315131efa6cb44e4f5ccbfde"
+      "sha256": "07d719d5197746ef3dee2884d90b405903f92a5adeac9e9f8b44fcdc9c22fc35"
     },
     {
       "path": "eng/eval-run-process.ps1",
-      "sha256": "1ade6c3e9eec1524bc77ffb860df5deb8704e2e72f9e8b5194e657a37ccbc215"
+      "sha256": "456cec9720bc8e154efd06edcfe49a925cc000d15ceea89fd16be9b8ce798658"
     },
     {
       "path": "eng/regrade-minigame-round1.ps1",
@@ -119,8 +119,8 @@
       "sha256": "f215c8a0eb84a29747ce03ba781e6885a480f3bc439d1c8e9c9e81b8e20c5d0a"
     }
   ],
-  "version": 5,
-  "changeReason": "v5: explicit CPU/GPU selfcheck; distinguish replay capture opt-out from missing GPU; shared formal argument binding and corrected wrapper counts. Tasks/replays/expectations unchanged.",
-  "previousManifest": "spec/eval-manifests/manifest-v4.json",
-  "previousManifestSha256": "2528a80788ba97482f9b32aa736e240c6789543a05f0af39fbee9d5d0204e871"
+  "version": 6,
+  "changeReason": "v6: selfcheck uses fresh final product, frozen formal Runner/replay/GPU default and the same supervised 30-second deadline; SHA256 and durable stage timings. Tasks/replays/expectations and verdict rules unchanged. Results from different manifest versions are not equivalent conditions.",
+  "previousManifest": "spec/eval-manifests/manifest-v5.json",
+  "previousManifestSha256": "28e0abcda7a7368ed6ca30c154283237b91b59c80aedf40bb434cf89ea60c0cf"
 }

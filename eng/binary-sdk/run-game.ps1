@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',
       [switch]$Smoke,[ValidateRange(1,4096)][int]$Frames=120,[string]$Keys='',
-      [string]$ProductDirectory,[string]$OutputDirectory,[string]$Dotnet)
+      [string]$ProductDirectory,[string]$OutputDirectory,[string]$Dotnet,[string]$Script)
 $ErrorActionPreference='Stop'
 $runReceipt=$null;$runState=$null;$runFailureExit=1
 function Write-GameRunReceipt {
@@ -30,6 +30,12 @@ $game=if([IO.Directory]::Exists($projectPath)){$projectPath}else{[IO.Path]::GetD
 $manifest=Get-Content -Raw -LiteralPath (Join-Path $game 'game-sdk-manifest.json') | ConvertFrom-Json
 if(-not $manifest.binarySdk -or [IO.Path]::GetFullPath((Join-Path $game $manifest.binarySdk.sdkRoot)) -ine $sdk){throw 'GAME_RUN_BINDING: select the SDK pinned by the game.'}
 if($manifest.gameName -cnotmatch '^[A-Za-z][A-Za-z0-9_]{0,63}$'){throw 'GAME_RUN_NAME'}
+if($Script){
+    if($Smoke -or $Keys){throw 'GAME_SCRIPT_MODE: -Script is separate from -Smoke/-Keys.'}
+    if(-not $IsWindows){throw 'GAME_SCRIPT_WINDOWS_ONLY'}
+    . (Join-Path $sdk 'window-script.ps1')
+    $inputScript=Read-WindowInputScript ([IO.Path]::GetFullPath($Script))
+}
 if($Keys -and -not $Smoke){throw 'GAME_RUN_KEYS: -Keys requires -Smoke'}
 # Establish a new wrapper receipt before Build/host launch; child .smoke.json remains unchanged.
 if(-not $OutputDirectory){$OutputDirectory=Join-Path ([IO.Path]::GetDirectoryName($game)) ('.runs/'+$manifest.gameName+'/'+[Guid]::NewGuid().ToString('N'))}
@@ -44,7 +50,7 @@ foreach($artifact in @($output,$output+'.run.json',$output+'.smoke.json',$output
 $runReceipt=$output+'.run.json'
 $rebuildCommand="& '"+(Join-Path $sdk 'build-game.ps1').Replace("'","''")+"' -Project '"+$game.Replace("'","''")+"' -Runtime "+$Runtime
 $runState=[ordered]@{schemaVersion=1;status='running';stage='Preflight';project=$game;runtime=$Runtime;productDirectory=$ProductDirectory;
-    requestedFrames=$(if($Smoke){$Frames}else{$null});reachedFrames=$null;buildExitCode=$null;childExitCode=$null;
+    requestedFrames=$(if($Smoke -or $Script){$Frames}else{$null});reachedFrames=$null;buildExitCode=$null;childExitCode=$null;
     diagnosticCode=$null;exceptionCode=$null;exceptionTick=$null;message=$null;rebuildCommand=$rebuildCommand}
 Write-GameRunReceipt
 
@@ -122,7 +128,7 @@ $start.UseShellExecute=$false
 $start.CreateNoWindow=$true
 if($Runtime -eq 'CoreCLR'){$start.ArgumentList.Add($program)}
 foreach($argument in $arguments){$start.ArgumentList.Add($argument)}
-foreach($name in @('LLM_GAME_SMOKE_FRAMES','LLM_GAME_SMOKE_KEYS','LLM_GAME_SMOKE_RECEIPT')){$start.Environment.Remove($name) | Out-Null}
+foreach($name in @('LLM_GAME_SMOKE_FRAMES','LLM_GAME_SMOKE_KEYS','LLM_GAME_SMOKE_RECEIPT','LLM_GAME_SCRIPT_FRAMES','LLM_GAME_SCRIPT_GATE','LLM_GAME_SCRIPT_RECEIPT','LLM_GAME_SCRIPT_READY')){$start.Environment.Remove($name) | Out-Null}
 $receipt=$output+'.smoke.json'
 if($Smoke){
     foreach($artifact in @($receipt,$receipt+'.progress.json',$output+'.stdout.log',$output+'.stderr.log')){
@@ -136,20 +142,32 @@ if($Smoke){
     $start.Environment['LLM_GAME_SMOKE_KEYS']=$Keys
     $start.Environment['LLM_GAME_SMOKE_RECEIPT']=$receipt
 }
+if($Script){
+    $start.Environment['LLM_GAME_SCRIPT_FRAMES']=$Frames.ToString()
+    $start.Environment['LLM_GAME_SCRIPT_GATE']=$output+'.input-complete'
+    $start.Environment['LLM_GAME_SCRIPT_RECEIPT']=$output+'.inspect.json'
+    $start.Environment['LLM_GAME_SCRIPT_READY']=$output+'.input-complete.ready'
+    foreach($path in @($output+'.input-complete',$output+'.input-complete.ready',$output+'.inspect.json')){if(Test-Path $path){throw 'GAME_RUN_OUTPUT: script artifacts exist.'}}
+}
 $runState.stage='Launch';Write-GameRunReceipt
 try{$process=[Diagnostics.Process]::Start($start)}catch{throw "GAME_RUN_LAUNCH_FAILED: $($_.Exception.Message)"}
 $runState.stage='Frames';Write-GameRunReceipt
 $timedOut=$false
 try{
     $stdout=$process.StandardOutput.ReadToEndAsync();$stderr=$process.StandardError.ReadToEndAsync()
-    if($Smoke -and -not $process.WaitForExit(120000)){
+    if($Script){
+        $runState.stage='InputScript';Write-GameRunReceipt
+        $runState.inputScript=Invoke-WindowInputScript $process $inputScript ($output+'.input-complete')
+        Write-GameRunReceipt
+    }
+    if(($Smoke -or $Script) -and -not $process.WaitForExit(120000)){
         $timedOut=$true;$process.Kill($true)
     }
     $process.WaitForExit();$code=$process.ExitCode
     $outText=$stdout.GetAwaiter().GetResult();$errText=$stderr.GetAwaiter().GetResult()
     [IO.File]::WriteAllText($output+'.stdout.log',$outText)
     [IO.File]::WriteAllText($output+'.stderr.log',$errText)
-}finally{$process.Dispose()}
+}catch{if(-not $process.HasExited){$process.Kill($true);$process.WaitForExit()};throw}finally{$process.Dispose()}
 $runState.childExitCode=$code
 $reached='unknown (host reported no progress)'
 if(Test-Path -LiteralPath ($receipt+'.progress.json')){
@@ -166,6 +184,13 @@ if($code -ne 0){
 if($Smoke){
     if(-not(Test-Path -LiteralPath $receipt)){throw "GAME_RUN_SMOKE_INCOMPLETE: reached=$reached requested=$Frames; no completed receipt; host must implement GameWindow / GameSmokeSession and close normally."}
     if((Get-Content -Raw -LiteralPath $receipt | ConvertFrom-Json).frames -ne $Frames){throw 'GAME_RUN_SMOKE_INCOMPLETE: frame count mismatch.'}
+}
+if($Script){
+    $inspectPath=$output+'.inspect.json'
+    if(-not(Test-Path $inspectPath)){throw 'GAME_SCRIPT_INCOMPLETE: no Inspect receipt; require InspectState and normal completion.'}
+    $inspection=Get-Content $inspectPath -Raw|ConvertFrom-Json
+    if($inspection.frames -ne $Frames){throw 'GAME_SCRIPT_INCOMPLETE: frame mismatch.'}
+    $runState.inspection=$inspection;$runState.reachedFrames=$Frames
 }
 $runState.status='passed';$runState.stage='Completed'
 if($Smoke){$runState.reachedFrames=$Frames}

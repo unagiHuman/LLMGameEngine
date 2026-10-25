@@ -283,7 +283,7 @@ public sealed partial class RigidDynamicsWorld
                 foreach(var body in local)Store(bodies,body);
             }
             foreach(var body in bodies)
-            {try{RigidContactSolver.Validate(body);}catch(RigidBodyException e){var detail=string.Join(';',simultaneous.Select(h=>$"{h.BodyA}/{h.BodyB}:{h.Point}:{h.Normal}"));throw new RigidBodyException(e.Code,$"tick={Tick},substep={substep},body={body.State.Definition.Id},omegaRaw={RigidContactSolver.AngularVelocity(body).LengthRaw()},manifold={ContactManifoldCcdProfile},contacts={allContacts.Length},basis={contacts.Length},hits={detail};cause={e.Message}");}}
+            {try{RigidContactSolver.Validate(body);}catch(RigidBodyException e){var detail=string.Join(';',simultaneous.Select(h=>$"{h.BodyA}/{h.BodyB}:{h.Point}:{h.Normal}"));throw e.WithContext($"tick={Tick}; substep={substep}; body={body.State.Definition.Id}; omegaRaw={RigidContactSolver.AngularVelocity(body).LengthRaw()}; manifold={ContactManifoldCcdProfile}; contacts={allContacts.Length}; basis={contacts.Length}; hits={detail}");}}
             foreach(int j in joints)
             {
                 var d=_joints[j];var a=Read(bodies,d.BodyA);var b=Read(bodies,d.BodyB);

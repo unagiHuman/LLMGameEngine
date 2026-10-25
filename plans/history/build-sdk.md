@@ -1,5 +1,7 @@
 2026-10-26：第1段階DのGPU選択修正。確認側はvendor・種別・実ドライバー名・UUIDで選択し、製品側は実ドライバーを優先する。明示indexと設計の実機値は維持。検証と公開結果は [D進捗](../engine-limits-phase1d-progress.md#2026-10-26gpu選択の番号依存を修正) と共通rootの artifacts/engine-limits-phase1d-gpuselect-last-message.md を参照。
 
+2026-10-26：[負担軽減v4](../engine-llm-burden-v4-progress.md)の作業指示1〜5を順に実装。署名検索、正式30秒枠selfcheckとmanifest v6、汎用Window入力／Inspect receipt、独立QUICKSTART、Text advice保持／物理診断重複縮小。主要確認・engine統合／SDK公開の証拠は[報告](../../artifacts/engine-llm-burden-v4/report.md)を参照。課題・replay・期待値・上限は保持、新LLM runなし。
+
 2026-10-25：[LLM friction v2](../engine-llm-friction-v2-progress.md)の作業指示1〜6を順に実装。寸法・shape・Text/Inputの事前検査、smoke失敗分類と製品出所、狭いAPI検索・template実名・状態例への導線を追加。対象Build・代表検証と統合／公開SDKの結果は[報告](../../artifacts/engine-llm-friction-v2/report.md)。評価課題・上限・baselineは保持、新LLM runなし。
 
 # build-sdk の作業履歴

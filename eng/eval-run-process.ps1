@@ -23,3 +23,20 @@ function Invoke-ManagedProcess([string]$Exe,[string[]]$Arguments,[string]$Direct
         return @{exitCode=if($expired){124}else{$p.ExitCode};timedOut=$expired;elapsedSeconds=$watch.Elapsed.TotalSeconds;log=$Log}
     }finally{$p.Dispose()}
 }
+
+# Keep the Runner's partial checker.json untouched. Enrich the returned timeout evidence only.
+function Read-EvaluationEvidence([string]$Path,[bool]$TimedOut){
+    $observed=Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable
+    if($TimedOut){
+        $now=[DateTimeOffset]::UtcNow
+        foreach($case in $observed.cases){
+            $stage=$case.activeStage
+            if($stage -and $stage -cne 'Completed' -and $case.stageStartedAt -and $case.stageSeconds.Contains($stage)){
+                $case.stageSeconds[$stage]+=[Math]::Max(0,($now-[DateTimeOffset]$case.stageStartedAt).TotalSeconds)
+                $case.timingIncomplete=$true
+                $case.interruptionObservedAtUtc=$now.ToString('O')
+            }
+        }
+    }
+    return $observed
+}

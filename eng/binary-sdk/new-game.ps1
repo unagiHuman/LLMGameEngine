@@ -13,21 +13,12 @@ if(-not $PSBoundParameters.ContainsKey('Dotnet')){
 & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --binarySdk $sdk --template (Join-Path $sdk ('templates/'+$Template)) --name $Name --output $output
 if($LASTEXITCODE -eq 0){
     $readme=Join-Path $output 'README.md'
-    $stateExample=Join-Path $sdk 'examples/state-checkpoint/README.md'
-    $startGuide=Join-Path $sdk 'docs/getting-started.md'
-    Add-Content -LiteralPath $readme -Value ("`n## State and checkpoints`n`n[Generic Step → display → Inspect → Save/Load example]("+$stateExample.Replace('\','/')+"). [Getting started]("+$startGuide.Replace('\','/')+"). Use the pinned SDK find-api.ps1 to search a type or diagnostic.`n") -Encoding utf8
-    Add-Content -LiteralPath $readme -Value ("`n## Launch`n`nUse PowerShell 7: & '"+(Join-Path $sdk 'run-game.ps1')+"' -Project .`nFor a bounded check add -Smoke -Frames 120 -Keys '0:w;30:-'.`nThe launcher builds a new product generation and uses the fixed .NET 10.0.401 host and SDK shaders. If PATH dotnet reports a missing runtime / SDK, use this launcher or -Dotnet <fixed dotnet.exe>; changing global.json or the pinned SDK is unnecessary.`n") -Encoding utf8
+    $quickstart=(Join-Path $sdk 'QUICKSTART.md').Replace('\','/')
+    [IO.File]::WriteAllText($readme,("[Start here: QUICKSTART]("+$quickstart+")"+[Environment]::NewLine+[Environment]::NewLine+[IO.File]::ReadAllText($readme)),[Text.UTF8Encoding]::new($false))
     # Discovery locator mirrors the pinned binding, resolved against the locator directory.
     $locator=Join-Path $output 'sdk-path.txt'
     $binding=Get-Content -LiteralPath (Join-Path $output 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
     [IO.File]::WriteAllText($locator,$binding.binarySdk.sdkRoot,[Text.UTF8Encoding]::new($false))
-    $rootGuide=@('', '## Pinned SDK root', '', 'Locate sdk-path.txt by absolute path; the shell working directory does not matter:', '~~~powershell',
-        '$locator = Get-Item -LiteralPath "<GAME>/sdk-path.txt"',
-        '$sdk = [IO.Path]::GetFullPath(([IO.File]::ReadAllText($locator.FullName)).Trim(), $locator.DirectoryName)',
-        '& "$sdk/find-api.ps1" -Type Engine.Physics.PhysicsPreview',
-        '& "$sdk/build-game.ps1" -Project $locator.DirectoryName', '~~~',
-        'sdk-path.txt mirrors game-sdk-manifest.json.binarySdk.sdkRoot. It discovers the pinned SDK; it does not rebind its manifest/hash.') -join [Environment]::NewLine
-    Add-Content -LiteralPath $readme -Value $rootGuide -Encoding utf8
     # README and locator are generation outputs; record their final bytes.
     $manifestPath=Join-Path $output 'game-sdk-manifest.json'
     $generated=Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json

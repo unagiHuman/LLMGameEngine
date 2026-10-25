@@ -1,0 +1,105 @@
+{
+  "matchedTypes": 1,
+  "shownTypes": 1,
+  "truncatedTypes": false,
+  "hint": "Narrow -Type to a full name and use -Member; -Limit/-MaxMembers explicitly expand bounded output.",
+  "types": [
+    {
+      "type": "Engine.Rendering.UiCanvas",
+      "category": "UI / Text",
+      "assemblies": [
+        "lib/browser-scene/coreclr/Engine.Rendering.dll",
+        "lib/browser-scene/nativeaot/Engine.Rendering.dll",
+        "lib/browser-scene/wasm/Engine.Rendering.dll",
+        "lib/browser-surface/coreclr/Engine.Rendering.dll",
+        "lib/browser-surface/nativeaot/Engine.Rendering.dll",
+        "lib/browser-surface/wasm/Engine.Rendering.dll",
+        "lib/gravity/coreclr/Engine.Rendering.dll",
+        "lib/gravity/nativeaot/Engine.Rendering.dll",
+        "lib/physics/coreclr/Engine.Rendering.dll",
+        "lib/physics/nativeaot/Engine.Rendering.dll",
+        "lib/scene-window/coreclr/Engine.Rendering.dll",
+        "lib/scene-window/nativeaot/Engine.Rendering.dll",
+        "lib/scene/coreclr/Engine.Rendering.dll",
+        "lib/scene/nativeaot/Engine.Rendering.dll"
+      ],
+      "members": [
+        {
+          "kind": "type",
+          "signature": "public type Engine.Rendering.UiCanvas : System.Object",
+          "summary": "Generic text/image/panel drawing in one virtual pixel canvas. Texture assets are immutable and shared across snapshots."
+        },
+        {
+          "kind": "method",
+          "signature": "public System.Int32 get_Count()",
+          "summary": ""
+        },
+        {
+          "kind": "method",
+          "signature": "public System.Int32 get_Width()",
+          "summary": ""
+        },
+        {
+          "kind": "method",
+          "signature": "public System.Int32 get_Height()",
+          "summary": ""
+        },
+        {
+          "kind": "method",
+          "signature": "public System.Void .ctor(System.Int32 width, System.Int32 height)",
+          "summary": ""
+        },
+        {
+          "kind": "method",
+          "signature": "public Engine.Rendering.UiCanvas AddPanel(Engine.Rendering.UiBounds bounds, System.Numerics.Vector4 colorLinear, System.Nullable{Engine.Rendering.UiBounds} clip = default)",
+          "summary": ""
+        },
+        {
+          "kind": "method",
+          "signature": "public Engine.Rendering.UiCanvas AddImage(Engine.Rendering.Texture2DAsset texture, Engine.Rendering.UiBounds bounds, System.Nullable{System.Numerics.Vector4} colorLinear = default, System.Nullable{System.Numerics.Vector4} uv = default, System.Nullable{Engine.Rendering.UiBounds} clip = default)",
+          "summary": ""
+        },
+        {
+          "kind": "method",
+          "signature": "public Engine.Rendering.UiLayer Build()",
+          "summary": ""
+        },
+        {
+          "kind": "method",
+          "signature": "public Engine.Rendering.UiCanvas AddImageQuad(Engine.Rendering.Texture2DAsset texture, Engine.Rendering.UiQuadCorners corners, System.Nullable{System.Numerics.Vector4} colorLinear = default, System.Nullable{System.Numerics.Vector4} uv = default)",
+          "summary": "Unclipped convex geometry; the GPU clips to the viewport. UV endpoints may be reversed for Flip or equal for a one-texel region."
+        },
+        {
+          "kind": "property",
+          "signature": "public System.Int32 Count { get; }",
+          "summary": ""
+        },
+        {
+          "kind": "property",
+          "signature": "public System.Int32 Width { get; }",
+          "summary": ""
+        },
+        {
+          "kind": "property",
+          "signature": "public System.Int32 Height { get; }",
+          "summary": ""
+        },
+        {
+          "kind": "field",
+          "signature": "public const System.Int32 MaximumQuads = 512",
+          "summary": ""
+        },
+        {
+          "kind": "field",
+          "signature": "public const System.Int32 MaximumTextures = 32",
+          "summary": ""
+        }
+      ],
+      "totalMembers": 14,
+      "truncatedMembers": false,
+      "examples": [],
+      "diagnostics": [],
+      "notes": []
+    }
+  ]
+}

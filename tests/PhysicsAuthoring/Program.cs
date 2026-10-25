@@ -7,6 +7,9 @@ var before = world.Save();
 try { world.Step(impulses: [new(1, new(33*S,0,0), default)]); throw new Exception("accepted invalid impulse"); }
 catch (RigidBodyException e) when (e.Code == "DYNAMICS_BOUNDS")
 {
+    if(e.Message.Split(e.Code).Length!=2 || e.Message.Contains("cause=") || e.Message.Split("guide=").Length!=2)
+        throw new Exception("Repeated code/cause/guide: "+e.Message);
+    Console.WriteLine(e.Message);
     foreach(var part in new[]{"tick=0", "substep=-1", "body=1", "maximumRaw=137438953472", "actualRaw=", "activeProfile=", "physics-adjustment-guide"})
         if(!e.Message.Contains(part)) throw new Exception("missing " + part + ": " + e.Message);
 }
@@ -20,6 +23,19 @@ catch(RigidBodyException e) when(e.Code == "DYNAMICS_BOUNDS")
 if(!lateBefore.AsSpan().SequenceEqual(lateWorld.Save())) throw new Exception("late failure changed owner");
 Console.WriteLine("PASS: local input/late-drift diagnostics and byte-identical retained state.");
 
+var angularWorld = new RigidDynamicsWorld([body]);
+var angularBefore = angularWorld.Save();
+try { angularWorld.Step(impulses:[new(1,new(0,32*S,0),new(S,0,0))]); throw new Exception("accepted angular overflow"); }
+catch(RigidBodyException e) when(e.Code=="RIGID_ANGULAR_SPEED")
+{
+    foreach(var part in new[]{"tick=0","substep=-1","body=1","actualRaw=","maximumRaw=68719476736","maximum=16 rad/s"})
+        if(!e.Message.Contains(part))throw new Exception("missing angular "+part+": "+e.Message);
+    if(e.Message.Split(e.Code).Length!=2 || e.Message.Contains("cause="))throw new Exception("Repeated angular diagnostic");
+    Console.WriteLine(e.Message);
+}
+if(!angularBefore.AsSpan().SequenceEqual(angularWorld.Save()))throw new Exception("angular refusal changed owner");
+Console.WriteLine("PASS: angular actual/maximum/tick/substep/body retained once and old state unchanged.");
+
 var crowdedBodies = Enumerable.Range(0,9).Select(i => RigidShapeMassProperties.CreateBody((uint)i+1, S,
     RigidGeometry.Box(new(S/2,S/2,S/2)), new(3*i*S,S/2,0))).ToArray();
 var crowded = new RigidDynamicsWorld(crowdedBodies, [new(100, PhysicsVector3.UnitY, 0)],
@@ -28,6 +44,9 @@ var crowdedBefore = crowded.Save();
 try { crowded.Step(); throw new Exception("expected contact refusal"); }
 catch(RigidBodyException e) when(e.Code == "JOINT_CCD_CONTACT_COUNT")
 {
+    if(e.Message.Split(e.Code).Length!=2 || e.Message.Split("guide=").Length!=2 || e.Message.Contains("cause="))
+        throw new Exception("Repeated contact diagnostic: "+e.Message);
+    Console.WriteLine(e.Message);
     foreach(var part in new[]{"contactCount=36", "maximum=32", "bodies=[", "tick=0", "substep=0", "stabilizationV19=True"})
         if(!e.Message.Contains(part))throw new Exception("missing " + part + ": " + e.Message);
 }

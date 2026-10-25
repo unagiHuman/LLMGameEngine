@@ -1,0 +1,7 @@
+{
+  "status": "passed",
+  "scope": "text-cook-codec-ui-canvas",
+  "runtime": "CoreCLR",
+  "gpuExecuted": false,
+  "sdkRegenerated": false
+}

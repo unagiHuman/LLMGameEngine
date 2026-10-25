@@ -34,6 +34,7 @@ int selfChecks=SceneGame.SelfCheck();var game=SceneGame.Create();for(int n=0;n<4
 var visualEntity=SceneGame.Entity(10);
 game.Session.QueueCreate(new(visualEntity,"draggable",[new(SceneGame.HealthId,[new(SceneGame.ValueId,EcsValue.FromInt64(100))])]));game.Session.Step();
 var logic=new WindowGameLogic();
+window.InspectState=logic.Inspect;
 var camera=new FreeCameraController(new(5,3.5f,7),new(0,.8f,0));Vector3 initialCamera=camera.Position,initialDirection=camera.Direction;
 var authored=ForwardCamera.Create(camera.Position,new(0,.8f,0),new(5,7,4),Vector3.Zero)with{Ambient=.35f};
 var projection=Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI/4,16f/9,.1f,100);projection.M22=-projection.M22;

@@ -1,80 +1,5 @@
 # Getting started
 
-<!-- quick-api-start -->
-## Short API reference
-
-Start here, then copy a generic example. Names below are fully qualified; variables such as `shaderPaths`, `frameInput` and `world` mean your cooked shader paths and accepted state. Use the [state example](../examples/state-checkpoint/README.md), [physics preview](../examples/physics-preview/README.md), [small text](../examples/small-text/README.md) or [offscreen example](../examples/offscreen-capture/README.md) for complete setup. Use `find-api.ps1 -Type <full name> -Member <name>` for details; the full index is a reference, not required starting material.
-
-**Scene and geometry — Engine.Gameplay.SceneGraph / Engine.Rendering.RenderSceneBuilder**
-```csharp
-var graph = new Engine.Gameplay.SceneGraph();
-graph.Create("root", System.Numerics.Matrix4x4.Identity);
-graph.SetWorldTransform("root", System.Numerics.Matrix4x4.Identity);
-var builder = new Engine.Rendering.RenderSceneBuilder();
-```
-For mesh/material/instance composition: `Engine.Assets.PrimitiveFactory`, `builder.CreateGeometry`, `CreateOpaqueMaterial`, `CreateInstance(..., objectId: 1)`. Instance ids must be unique/nonzero. `Engine.Gameplay.Scene.PrimitiveScene.Create(objects).Bind(builder, "scope")` supplies stable ids for typed primitives; synchronize that binding after accepted simulation updates. SceneGraph float transforms are presentation state.
-
-**Camera — Engine.Rendering.ForwardCamera / Engine.Gameplay.Scene.CameraRigController**
-```csharp
-var camera = Engine.Rendering.ForwardCamera.Game;
-builder.AddCamera("main", camera);
-builder.SetCamera("main", camera); // replace with your accepted camera pose
-```
-Use CameraRigController / CameraTargetPose for follow/orbit modes, or Engine.Gameplay.Scene.FreeCameraController for a free view. Camera matrices never implicitly update Simulation.
-
-**Input — Engine.Gameplay.InputActionMap / InputActionBinding / InputActionState**
-```csharp
-Engine.Gameplay.InputActionBinding[] bindings = [new("confirm", Engine.Gameplay.InputSource.Keyboard, "space")];
-Engine.Gameplay.InputActionMap.ValidateBindingCount(bindings.Length); // before map construction
-var actions = new Engine.Gameplay.InputActionMap(bindings);
-var snapshot = actions.TakeSnapshot(); bool held = snapshot["confirm"].Active;
-```
-Validate the full candidate binding array before constructing the map; BindingCount/RemainingBindingCapacity inspect it after construction. A GameWindow pumps real events into the map; call `window.PumpEvents()` for its snapshot. Pressed/Released are edges; Active is held. Persist previous input when your Step derives edges. Smoke uses semantic names such as space/w, not key-* fallbacks.
-
-**UI and Text — Engine.Assets.WindowsTextRasterizer / Engine.Gameplay.Scene.UiDocument**
-```csharp
-var options = new Engine.Assets.TextCookOptions(Width: 224, Height: 72, FontSize: 20);
-var measured = Engine.Assets.WindowsTextRasterizer.Measure("Ready", options);
-var fit = Engine.Assets.WindowsTextRasterizer.FitWithCanvasAdvice("Ready", options, 12);
-if (!fit.Fits) throw new System.InvalidOperationException(fit.Message);
-var text = Engine.Assets.WindowsTextRasterizer.Cook("Ready", fit.Options);
-var ui = new Engine.Gameplay.Scene.UiDocument();
-```
-Text is a texture: `ui.AddImage("label", Engine.Gameplay.Scene.UiRectTransform.Fixed(16,16,224,72), text.Texture)`; `ui.Layout(256,256).Draw(new Engine.Gameplay.Scene.UiInteraction())` gives an overlay. Use SetImage to update. A UiCanvas is the immediate alternative. Cook for actual output pixels; Fit does not raise the 1024px bound. Minimum-font failure gives required canvas dimensions; explicitly adopt a remeasured suggestion only after viewport checks. Supply the SDK UI overlay shader pair when rendering textured UI.
-
-**Physics — Engine.Physics.RigidDynamicsWorld / PhysicsPreview**
-```csharp
-long s = Engine.Core.Numerics.Prototypes.Fix64.Scale;
-var dimensions = new Engine.Physics.PhysicsVector3(s/2, s/2, s/2);
-var check = Engine.Physics.RigidGeometry.ValidatePrimitiveDimensions(Engine.Physics.RigidGeometryKind.Box, dimensions);
-if (!check.IsValid) throw new System.InvalidOperationException(check.Message);
-var shape = Engine.Physics.RigidGeometry.Box(dimensions); // only after dimension preflight
-// CreateBody -> ValidateBody -> ValidateConfiguration -> construct World.
-var preview = Engine.Physics.PhysicsPreview.Run(world, 24);
-```
-Run ValidatePrimitiveDimensions before geometry/mesh creation; for an existing PrimitiveAsset use Engine.Gameplay.Scene.PrimitivePhysics.ValidateBodyDimensions before CreateBody. Use Engine.Physics.RigidShapeMassProperties.CreateBody for a shape; PrimitivePhysics.CreateBody for retained PrimitiveAsset dimensions. Preview uses the real Step on a saved clone, reports body speed/contact/bounds observations and first failure tick/code/message. Inspect the full diagnostic and tuning guide before changing settings; angular speed remains <=16 rad/s.
-
-**Save and Inspect — Engine.Gameplay.GameFormat / Engine.Physics.RigidDynamicsWorld**
-```csharp
-byte[] saved = world.Save();
-var candidate = Engine.Physics.RigidDynamicsWorld.Load(saved);
-string sceneInspect = graph.ToJson();
-using var strictJson = Engine.Gameplay.GameFormat.ParseStrict(System.Text.Encoding.UTF8.GetBytes(sceneInspect));
-```
-Adopt a fully validated candidate; preserve the accepted owner on failure. Persist every relevant state owner, phase and previous input. The bundled SdkExamples.StateCheckpoint exposes Step / BuildFrame / Inspect / Save / TryLoad on the same state. There is no invented universal game serializer implied by these snippets.
-
-**Capture and Renderer — Engine.Rendering.Vulkan.ForwardRenderer**
-```csharp
-using var renderer = Engine.Rendering.Vulkan.ForwardRenderer.CreateDefault(shaderPaths);
-Engine.Rendering.RenderExtentLimits limits = renderer.QueryExtentLimits(); // before choosing UI/capture extents
-Engine.Rendering.ForwardFrameCapture image = renderer.Capture(frameInput);
-byte[] rgba = image.ColorRgba; int width = image.Width, height = image.Height;
-```
-Read limits.Device/Profile and effective Render/Output ranges before layout or capture; window client size does not set render resolution. CreateDefault+Capture is fixed 256x256 offscreen; gpuPresentation:true is fixed 1920x1080. CreatePipeline(shaderPaths, settings, pipelinePaths)+CapturePipeline returns PipelineFrameCapture with OutputWidth/Height. Window Present consumes the same accepted frame. Dispose renderer/presenter; keep GPU and float display results out of authoritative Simulation.
-
-Build/run: resolve this game's sdk-path.txt, then `& "$sdk/build-game.ps1" -Project <game>` or `& "$sdk/run-game.ps1" -Project <game> -Smoke -Frames 120`. A `.run.json` receipt records the stopped stage/diagnostic; stale products include the exact rebuild command. Limits/profile mismatches are errors, never implicit clamps or fallbacks.
-<!-- quick-api-end -->
-
 [Start with the generic state-checkpoint example](../examples/state-checkpoint/README.md): one state connects Step → display → Inspect → Save/Load. [Window-free capture](../examples/offscreen-capture/README.md) reads that same state.
 
 Start with `../find-api.ps1 -Type RenderPipelineSettings`, `-Type Engine.Gameplay.Scene.UiDocument`, `-Category "UI / Text"` or `-Code SHAPE_DIMENSIONS`. This returns matching public signatures/defaults, examples and related diagnostics without reading the whole index. `-Json` gives structured output; `-Limit` / `-MaxMembers` explicitly expand truncated results. `-Category Templates` lists exact template paths (also in SDK README and the index), including their actual .cs.template / .csproj.template extensions.
@@ -86,16 +11,7 @@ Keep one authoritative game state. Step reads input and updates it; rendering an
 
 ## Find the pinned SDK from any directory
 
-Generated games contain `sdk-path.txt`, matching their manifest's relative SDK path. Resolve it against the locator's directory:
-
-```powershell
-$locator = Get-Item -LiteralPath 'C:/absolute/path/to/MyGame/sdk-path.txt'
-$sdk = [IO.Path]::GetFullPath(([IO.File]::ReadAllText($locator.FullName)).Trim(), $locator.DirectoryName)
-& "$sdk/find-api.ps1" -Type Engine.Gameplay.Scene.UiDocument
-& "$sdk/find-api.ps1" -Type UiDocument -Member AddImage
-```
-
-For older games, read `game-sdk-manifest.json` by absolute path and resolve `.binarySdk.sdkRoot` against that manifest's directory. The locator is discovery only; build/run still validate the pinned SDK manifest/hash. `find-api.ps1 -Regex -Type 'Scene|Camera' -Limit 3 -MaxMembers 5` explicitly opts into regex; default queries use literal substrings. Empty searches return `API_FIND_EMPTY` with nearby real full names, also in `-Json`. Truncation reports counts and a narrower query hint without dumping omitted types.
+See [Find the pinned SDK from any directory](sdk-location.md).
 
 ## Public API entry points
 
@@ -126,7 +42,7 @@ InputActionState.Active is the held state (there is no Held property). Pressed /
 
 ## Physics preflight and profile combinations
 
-First run [headless PhysicsPreview.Run(world, ticks)](../examples/physics-preview/README.md) on the proposed World. It uses production Step on an owned saved clone, reports per-body speed/contact/bounds observations and the first failure tick/diagnostic, and preserves the original World. Use the same per-tick inputs as your game; inspect the sample scope before treating a maximum as a safety proof.
+See [physics preview](physics-preview.md) before adopting a World.
 
 Call RigidDynamicsWorld.ValidateBody(contactBody) for body settings, or ValidateConfiguration with the same arguments as the constructor before adopting a World. Optional stabilizationV19 and requireBodyStateChanges check those additional contracts. Results report the first production Code / Message; success does not predict future impulses or contacts. The implementation uses the same checks as actual construction.
 
@@ -210,41 +126,12 @@ SHAPE_DIMENSIONS reports shape, every actual dimension in metres and raw Q32.32,
 
 ## Text and input authoring preflight
 
-TextCookOptions.MaximumCanvasDimension is 1024 pixels per axis, including Padding. Call options.Validate() before any native text/layout/texture is created. Then Measure the actual string; if it does not fit, explicitly Fit (which returns adjusted options), and only then Cook. Fit cannot repair a 1025px canvas or invalid padding, and cannot fit below its minimumFontSize. Use `WindowsTextRasterizer.FitWithCanvasAdvice` for a structured result: Fits=false includes RequiredCanvasWidth/Height at the minimum font, and SuggestedCanvasOptions only after a supported canvas was remeasured successfully. Explicitly adopt it after checking your UI region/viewport, or shorten/reflow and remeasure. [Small Capture and Window example](../examples/small-text/README.md) cooks text for both output sizes without implicit clipping. Wrap controls line wrapping; no automatic clipping is enabled.
-
-```csharp
-var options = new TextCookOptions(FontSize: 32, Width: 512, Height: 128);
-options.Validate();
-var measurement = WindowsTextRasterizer.Measure(label, options);
-if (!measurement.Fits)
-    options = WindowsTextRasterizer.Fit(label, options, minimumFontSize: 12);
-var text = WindowsTextRasterizer.Cook(label, options);
-var ui = new UiDocument();
-var image = ui.AddImage("label", UiRectTransform.Fixed(0, 0, 512, 128), text.Texture);
-UiLayoutFrame layout = ui.Layout(512, 128);
-UiLayer layer = layout.Draw(new UiInteraction());
-// Later: ui.SetImage(image, updatedText.Texture); ui.SetTransform(image, rect);
-```
-
-UiDocument has AddPanel/AddImage/AddButton, SetImage/SetTransform/SetVisible/SetEnabled/Remove and Layout; it has no text-node or string-label setter. Text is a Texture2DAsset. Use `find-api.ps1 -Type Engine.Gameplay.Scene.UiDocument` for actual member signatures and optional defaults. Keep the native text canvas size when placing the image if native text pixels are desired.
-
-```csharp
-int proposedCount = bindings.Count;
-InputActionMap.ValidateBindingCount(proposedCount); // before construction
-var actions = new InputActionMap(bindings); // validates every binding as well
-int count = actions.BindingCount, available = actions.RemainingBindingCapacity;
-```
-
-InputActionMap.MaximumBindings remains 256 total bindings, minimum 1. ACTION_BINDINGS_LIMIT includes currentCount/minimum/maximum; count means the proposed full array, not action names. No clipping or capacity increase occurs. Count preflight does not replace individual binding validation or action-mode conflict checks.
+See [Text and input authoring preflight](text-input-preflight.md).
 
 ## Physics adjustment guide
 
-For JOINT_CCD_CONTACT_COUNT, inspect contactCount (maximum 32) and involved bodies, then reduce simultaneous contact complexity by reviewing shape kind and layout. Do not remove valid contacts or raise the limit. DYNAMICS_BOUNDS includes the failed vector and allowed raw Q32.32 component range; body validation identifies the body/shape. World Step adds tick, zero-based substep (−1 is input/pre-step), and activeProfile. Preserve the complete Message.
-
-Review supported mass ratios (mass stays 1..16), input impulse/torque, explicitly authored damping in your Step, friction and restitution. Large friction or restitution can transfer energy into rotation; small shapes amplify angular velocity. Review primitive/compound/mesh geometry and the active discrete/CCD/stabilization profile before changing it. Damping is game-owned; this guide does not invent a World damping property. Use find-api.ps1 -Code JOINT_CCD_CONTACT_COUNT for this guide. A refusal keeps the previously accepted World; validate a new candidate and reproduce before adoption.
+See [Physics adjustment guide](physics-adjustment-guide.md).
 
 ## Run failure receipts and rebuild
 
-Every validated run output prefix has a sibling `.run.json` wrapper receipt, established before Build/launch. It records status and stage (Preflight, Build, ProductValidation, Launch, Frames, Completed), Build/child exit codes, requested/reached event-pump frames, wrapper diagnosticCode and the first child exceptionCode / exceptionTick when available. Missing progress or a diagnostic absent from child output stays null, never a guessed zero. Empty child stdout/stderr still leaves the stage and exit code. Logs use the same prefix (`.build.log`, `.stdout.log`, `.stderr.log`). The existing child `.smoke.json` completion contract is unchanged: normal child exit and all requested frames are still required.
-
-GAME_RUN_PRODUCT_STALE includes a concrete quoted command for this pinned SDK and absolute game directory. Run it to create a new product generation, then launch that generation; copying an old product receipt cannot certify changed inputs. The receipt's rebuildCommand is the same command. Failed Build and launch receipts do not certify gameplay or GPU work.
+See [Run failure receipts and rebuild](run-receipts.md).

@@ -6,6 +6,16 @@ namespace Engine.Assets;
 public sealed class TextAssetException : Exception
 {
     public string Code { get; }
+    /// <summary>Original minimum-font advice, including required dimensions and any certified canvas suggestion.</summary>
+    public TextFitAdvice? Advice { get; }
+    /// <summary>Preserve the complete diagnostic and structured advice when the caller cannot adopt its canvas.</summary>
+    public TextAssetException(TextFitAdvice advice) : base(advice?.Message)
+    {
+        ArgumentNullException.ThrowIfNull(advice);
+        if (advice.Fits) throw new ArgumentException("Expected failed text advice.", nameof(advice));
+        Code = advice.Code ?? "TEXT_LAYOUT_OVERFLOW";
+        Advice = advice;
+    }
     public TextAssetException(string code) : this(code, null) { }
     public TextAssetException(string code, string? detail) : base(detail is null ? code : code + ": " + detail) { Code = code; }
 }
