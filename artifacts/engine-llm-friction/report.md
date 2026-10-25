@@ -13,3 +13,9 @@ Validation: fixed Windows CoreCLR generator Build passed (0 warnings/errors). Me
 run-game.ps1 resolves the fixed host, product generation, SDK shaders, pinned SDK verification, runtime and new run output. Explicitly incompatible hosts produce GAME_RUN_DOTNET. GameWindow implements bounded smoke and scheduled keyboard controls; successful smoke requires exactly N pump frames, a receipt, exit zero and normal disposal. Generated README contains the launcher path and old-host recovery instructions.
 
 Validation: verify-input-actions.ps1 passed all 43 checks, including held/release input, exact smoke bound, no premature receipt and invalid schedule/frame rejection. Full generated-game launch is checked with the final SDK. CPU-only templates and legacy Gravity/Physics window smoke are explicitly unsupported, with diagnostics; their normal launch / existing CLI checks remain available. A direct incompatible dotnet invocation cannot run application code to customize the host's missing-runtime message; the wrapper detects it before launch.
+
+## 3. UI / input diagnostics
+
+TEXT_OPTIONS reports the field, value and valid bounds. TEXT_LAYOUT_OVERFLOW reports supplied / required canvas sizes and layout settings. Measure shares DirectWrite shaping with Cook without a coverage texture; Fit explicitly shrinks within the existing font range. Wrap / AllowClipping remain explicit. XML docs explain Active (Held), Pressed, Released and cancellation. The entry guide names Engine.Gameplay.Scene and Engine.Assets.
+
+Validation: verify-text-assets.ps1 passed 41 checks on both CoreCLR and NativeAOT, native references 86 acquired / 86 released on each, identical Japanese texture SHA256. Tests cover measure, fit, wrap, clipping, diagnostics, codec roundtrip and unchanged limits. Initial NativeAOT tool discovery failures were caused by a 29,911-character inherited PATH; using a short process-local PATH succeeded without changing tool checks or machine settings.

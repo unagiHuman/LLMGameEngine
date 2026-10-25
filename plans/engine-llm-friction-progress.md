@@ -3,3 +3,5 @@
 Workorder items 1–7 are being implemented in order. Item 1: source-free public API index and getting-started guide; targeted generator Build / metadata check passed. Details: [report](../artifacts/engine-llm-friction/report.md).
 
 Item 2: fixed-host launcher / GameWindow bounded smoke; 43 input and smoke checks passed. Legacy smoke / direct old-host message limits are explicit in the report.
+
+Item 3: text measure / explicit fit / actionable diagnostics, input XML semantics; CoreCLR and NativeAOT 41 checks each passed.

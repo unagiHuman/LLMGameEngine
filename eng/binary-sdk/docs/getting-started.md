@@ -23,3 +23,11 @@ Use run-game.ps1 -Project <game> [-Runtime CoreCLR] to build and launch with the
 For GameWindow profiles, -Smoke -Frames 120 -Keys '0:w;30:-;60:a;90:-' closes normally after 120 event-pump frames (simulation tick count is host-owned). Frame indices start at zero, controls persist until changed, '-' releases all. Exit zero requires a complete receipt and normal process exit; timeout, host errors and early close fail. Legacy Gravity/Physics windows and CPU-only templates have explicit diagnostics for unsupported smoke; their existing CLIs remain available. -ProductDirectory selects a previously built product instead of rebuilding. A custom host must call GameSmokeSession once per displayed frame.
 
 An incompatible direct PATH dotnet invocation fails in the .NET host before game code can run. Use run-game.ps1 (which never launches that host) or pass the fixed dotnet.exe explicitly. The generated README gives the exact launcher location.
+
+## UI, text and input diagnostics
+
+UiDocument and UiInteraction live in Engine.Gameplay.Scene (see each type's namespace in api-index.json); text cooking lives in Engine.Assets.
+TEXT_OPTIONS reports the offending field/value and allowed range, including Width/Height/Padding relationships. TEXT_LAYOUT_OVERFLOW includes the canvas, required dimensions, font size and wrapping policy.
+Use WindowsTextRasterizer.Measure(text, options) before cooking. It measures at the supplied wrapping width without creating a texture. Choose Fit(text, options) explicitly to shrink the font; keep Wrap=true to wrap; choose AllowClipping=true only when clipping is intended. Fit can still fail at its minimum size and does not raise the 1024px canvas / 256px font limits.
+
+InputActionState.Active is the held state (there is no Held property). Pressed / Released are per-snapshot edges; a same-frame tap may have both with Active=false. Cancelled describes focus/device cancellation. Reading a snapshot repeatedly does not consume an edge. TakeSnapshot clears edges and retains held values. Persist the previous input when your own Step computes edges from held state.

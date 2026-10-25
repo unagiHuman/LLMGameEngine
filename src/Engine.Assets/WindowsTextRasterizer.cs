@@ -16,17 +16,46 @@ public static unsafe partial class WindowsTextRasterizer
     private static long acquired, released;
     public static TextNativeObservation NativeObservation()
     { long a = Interlocked.Read(ref acquired), r = Interlocked.Read(ref released); return new(a, r, a - r); }
-    public static TextAsset Cook(string text, TextCookOptions? options = null)
+    /// <summary>Shape and rasterize text. Overflow is an error unless AllowClipping is explicitly true.
+    /// Choose Measure / Fit first, Wrap=true, or explicit AllowClipping=true; the default never silently clips.</summary>
+    public static TextAsset Cook(string text, TextCookOptions? options = null) => Layout(text, options, false).Asset!;
+
+    /// <summary>Measure the same DirectWrite layout as Cook without rasterizing or allocating a coverage texture.
+    /// Width / Height include Padding; wrapping uses the provided Width. Required dimensions include glyph overhang.</summary>
+    public static TextMeasurement Measure(string text, TextCookOptions? options = null) => Layout(text, options, true).Measurement;
+
+    /// <summary>Explicitly choose the largest font size that fits the given canvas, down to minimumFontSize.
+    /// Returns options for Cook; does not silently enable clipping or change the canvas / wrapping policy.</summary>
+    public static TextCookOptions Fit(string text, TextCookOptions options, float minimumFontSize = 1)
+    {
+        ArgumentNullException.ThrowIfNull(options); options.Validate();
+        if (!float.IsFinite(minimumFontSize) || minimumFontSize < 1 || minimumFontSize > options.FontSize)
+            throw new TextAssetException("TEXT_OPTIONS", $"minimumFontSize={minimumFontSize}; allowed=1..FontSize={options.FontSize}");
+        if (Measure(text, options).Fits) return options;
+        var smallest = options with { FontSize = minimumFontSize };
+        var minimum = Measure(text, smallest);
+        if (!minimum.Fits) throw Overflow(smallest, minimum, "minimumFontSize cannot fit");
+        float low = minimumFontSize, high = options.FontSize;
+        for (int i = 0; i < 16; i++)
+        {
+            float mid = (low + high) / 2;
+            if (Measure(text, options with { FontSize = mid }).Fits) low = mid; else high = mid;
+        }
+        return options with { FontSize = low };
+    }
+    private static TextAssetException Overflow(TextCookOptions options, TextMeasurement measurement, string reason) =>
+        new("TEXT_LAYOUT_OVERFLOW", $"Width={options.Width}, Height={options.Height}, Padding={options.Padding}, FontSize={options.FontSize}, Wrap={options.Wrap}; requiredWidth={measurement.RequiredWidth}, requiredHeight={measurement.RequiredHeight}; {reason}. Choose Measure/Fit, Wrap=true, or explicit AllowClipping=true.");
+
+    private static (TextAsset? Asset, TextMeasurement Measurement) Layout(string text, TextCookOptions? options, bool measureOnly)
     {
         options ??= new(); options.Validate();
         if (!TextAsset.ValidString(text, 16_384, true)) throw new TextAssetException("TEXT_STRING");
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("TEXT_COOK_WINDOWS");
         nint factory = 0, collection = 0, format = 0, layout = 0;
-        var context = new DrawContext(options.Width, options.Height);
         TextMetrics metrics = default; LineMetrics[] lines = [];
         try
         {
-            Guid iid = Factory2Id; Check(CreateFactory(0, &iid, &factory)); Own(factory); context.Factory = factory;
+            Guid iid = Factory2Id; Check(CreateFactory(0, &iid, &factory)); Own(factory);
             Check(((delegate* unmanaged[Stdcall]<nint, nint*, int, int>)Table(factory)[3])(factory, &collection, 0)); Own(collection);
             uint index = 0; int exists = 0;
             fixed (char* family = options.FontFamily)
@@ -48,7 +77,17 @@ public static unsafe partial class WindowsTextRasterizer
             Check(((delegate* unmanaged[Stdcall]<nint, TextMetrics*, int>)Table(layout)[60])(layout, &metrics));
             bool clipped = metrics.Height > options.Height - 2 * options.Padding + .01f
                 || metrics.WidthIncludingTrailingWhitespace > options.Width - 2 * options.Padding + .01f;
-            if (clipped && !options.AllowClipping) throw new TextAssetException("TEXT_LAYOUT_OVERFLOW");
+            TextOverhang overhang = default;
+            Check(((delegate* unmanaged[Stdcall]<nint, TextOverhang*, int>)Table(layout)[61])(layout, &overhang));
+            float extraLeft = MathF.Max(0, overhang.Left - options.Padding), extraRight = MathF.Max(0, overhang.Right - options.Padding);
+            float extraTop = MathF.Max(0, overhang.Top - options.Padding), extraBottom = MathF.Max(0, overhang.Bottom - options.Padding);
+            int requiredWidth = checked((int)MathF.Ceiling(MathF.Max(metrics.WidthIncludingTrailingWhitespace + 2 * options.Padding, options.Width + extraLeft + extraRight)));
+            int requiredHeight = checked((int)MathF.Ceiling(MathF.Max(metrics.Height + 2 * options.Padding, options.Height + extraTop + extraBottom)));
+            var measurement = new TextMeasurement(requiredWidth, requiredHeight, options.Width, options.Height, checked((int)metrics.LineCount),
+                !clipped && extraLeft <= .01f && extraRight <= .01f && extraTop <= .01f && extraBottom <= .01f);
+            if (measureOnly) return (null, measurement);
+            if (clipped && !options.AllowClipping) throw Overflow(options, measurement, "layout exceeds canvas");
+            var context = new DrawContext(options.Width, options.Height) { Factory = factory };
             uint count = 0; int result = ((delegate* unmanaged[Stdcall]<nint, LineMetrics*, uint, uint*, int>)Table(layout)[59])(layout, null, 0, &count);
             if (result < 0 && result != unchecked((int)0x8007007a)) Check(result);
             if (count > 16_385) throw new TextAssetException("TEXT_LINE_LIMIT");
@@ -76,10 +115,10 @@ public static unsafe partial class WindowsTextRasterizer
             }
             finally { handle.Free(); }
             clipped |= context.Clipped;
-            if (clipped && !options.AllowClipping) throw new TextAssetException("TEXT_LAYOUT_OVERFLOW");
+            if (clipped && !options.AllowClipping) throw Overflow(options, measurement, "glyph coverage exceeds canvas");
             var publicLines = lines.Select(l => new TextLineMetrics(checked((int)l.Length), checked((int)l.Trailing), checked((int)l.Newline), l.Height, l.Baseline)).ToArray();
-            return new TextAsset(text, options, new(metrics.Width, metrics.WidthIncludingTrailingWhitespace, metrics.Height,
-                checked((int)metrics.LineCount), context.Runs, context.Glyphs, clipped), publicLines, context.Alpha, "windows-directwrite2-grayscale-v1");
+            return (new TextAsset(text, options, new(metrics.Width, metrics.WidthIncludingTrailingWhitespace, metrics.Height,
+                checked((int)metrics.LineCount), context.Runs, context.Glyphs, clipped), publicLines, context.Alpha, "windows-directwrite2-grayscale-v1"), measurement);
         }
         finally { Close(layout); Close(format); Close(collection); Close(factory); }
     }
@@ -96,6 +135,7 @@ public static unsafe partial class WindowsTextRasterizer
     [StructLayout(LayoutKind.Sequential)] private struct Matrix { internal float M11, M12, M21, M22, Dx, Dy; }
     [StructLayout(LayoutKind.Sequential)] private struct Rect { internal int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct GlyphRun { internal nint FontFace; internal float FontEmSize; internal uint Count; internal nint Indices, Advances, Offsets; internal int Sideways; internal uint BidiLevel; }
+    [StructLayout(LayoutKind.Sequential)] private struct TextOverhang { internal float Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct TextMetrics { internal float Left, Top, Width, WidthIncludingTrailingWhitespace, Height, LayoutWidth, LayoutHeight; internal uint BidiDepth, LineCount; }
     [StructLayout(LayoutKind.Sequential)] private struct LineMetrics { internal uint Length, Trailing, Newline; internal float Height, Baseline; internal int Trimmed; }
     private static nint* Table(nint value) => *(nint**)value;
