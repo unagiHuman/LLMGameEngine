@@ -37,13 +37,14 @@ foreach($name in @('build','selfcheck')){
     $action=if($name -eq 'build'){'Build'}else{'SelfCheck'}
     $tool=(Join-Path $protected 'frozen/eng/eval-agent-tools.ps1').Replace("'","''")
     $fixedState=$statePath.Replace("'","''")
-    [IO.File]::WriteAllText((Join-Path $workspace ($name+'.ps1')),"& pwsh -NoProfile -File '$tool' -Action $action -StatePath '$fixedState'`nexit `$LASTEXITCODE`n")
+    [IO.File]::WriteAllText((Join-Path $workspace ($name+'.ps1')),"param([switch]`$Gpu)`n& pwsh -NoProfile -File '$tool' -Action $action -StatePath '$fixedState' -Gpu:`$Gpu`nexit `$LASTEXITCODE`n")
 }
 [IO.File]::WriteAllText((Join-Path $workspace 'README-AGENT.md'),@"
 Read task.md and implement the playable 3D game in Game/.
 Only this Workspace is writable. Do not change EvaluationContract.cs or task.md.
 The published engine SDK is pinned by Game/game-sdk-manifest.json. Read its README and public API documentation.
 Use ./build.ps1 for CoreCLR Build and ./selfcheck.ps1 for optional fixed-replay self checks.
+Selfcheck is CPU-only by default. Use ./selfcheck.ps1 -Gpu to exercise the real CapturePpm path before formal GPU grading.
 Both tools write only inside this Workspace. Each invocation is recorded in agent-tools.jsonl.
 Selfcheck is advisory; the administrator performs the formal Build/Check/Finish after your process exits.
 Launch the built game with the SDK shaders directory as its first argument.
@@ -147,9 +148,8 @@ finally{
     # Formal grading is always administrator controlled, including a crashed or
     # timed-out agent. Agent-side logs are never used as the formal verdict.
     foreach($action in @('Build','Check','Finish')){
-        $args=@('-NoProfile','-File',(Join-Path $PSScriptRoot 'eval-minigame.ps1'),'-Task',$Task,'-Workspace',$workspace,'-Action',$action,'-HumanIntervention','No','-TokenReason','Agent usage telemetry unavailable.')
-        if($Gpu){$args+='-Gpu'}
-        $formal=Invoke-ManagedProcess 'pwsh' $args $root (Join-Path $protected ('formal-'+$action+'.log')) 600
+        $formalArguments=Get-FormalEvaluationArguments (Join-Path $PSScriptRoot 'eval-minigame.ps1') $Task $workspace $action $Gpu.IsPresent
+        $formal=Invoke-ManagedProcess 'pwsh' $formalArguments $root (Join-Path $protected ('formal-'+$action+'.log')) 600
         $formalCodes[$action]=$formal.exitCode
     }
     $resultPath=Join-Path $protected 'result.json'
@@ -168,7 +168,7 @@ finally{
         }
         $result.agent=@{mode=if($DummySource){'Dummy'}else{'Codex'};model=$Model;reasoningEffort=$ReasoningEffort;timeLimitMinutes=$TimeLimitMinutes
             startedAt=$start.ToString('O');elapsedSeconds=if($agent){$agent.elapsedSeconds}else{$null};process=$agent;infrastructureError=$failure
-            selfcheckCalls=@($calls|Where-Object {$_.action -eq 'SelfCheck'}).Count;buildCalls=$calls.Count
+            selfcheckCalls=@($calls|Where-Object {$_.action -eq 'SelfCheck'}).Count;buildCalls=@($calls|Where-Object {$_.action -eq 'Build'}).Count;wrapperBuildAttempts=$calls.Count
             counterTrust='Workspace self-reported wrapper calls; direct builds and edited logs cannot be counted reliably.'
             formalExitCodes=$formalCodes;transcript=(Join-Path $protected 'transcript.jsonl');isolation=(Join-Path $protected 'isolation.json')}
         if($failure){$result.status='infrastructure-error'}

@@ -1,7 +1,8 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param([Parameter(Mandatory)][ValidateSet('Build','SelfCheck')][string]$Action,
-      [Parameter(Mandatory)][string]$StatePath)
+      [Parameter(Mandatory)][string]$StatePath,
+      [switch]$Gpu)
 $ErrorActionPreference='Stop'
 $state=Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json -AsHashtable
 $workspace=$state.workspace
@@ -20,12 +21,12 @@ $null=[IO.Directory]::CreateDirectory($env:TEMP)
 $output=Join-Path $workspace ('.agent/'+[guid]::NewGuid().ToString('N'))
 $null=[IO.Directory]::CreateDirectory($output)
 $log=Join-Path $workspace 'agent-tools.jsonl'
-[IO.File]::AppendAllText($log,(@{action=$Action;at=[DateTimeOffset]::UtcNow.ToString('O');output=$output}|ConvertTo-Json -Compress)+"`n")
+[IO.File]::AppendAllText($log,(@{action=$Action;at=[DateTimeOffset]::UtcNow.ToString('O');output=$output;gpuRequested=$Gpu.IsPresent}|ConvertTo-Json -Compress)+"`n")
 & pwsh -NoProfile -File (Join-Path $state.sdk 'build-game.ps1') -Project $state.game -Runtime CoreCLR -OutputDirectory (Join-Path $output 'game') -Dotnet $state.dotnet *> (Join-Path $output 'build.log')
 $code=$LASTEXITCODE
 if($code -eq 0 -and $Action -eq 'SelfCheck'){
     $run=Split-Path $StatePath -Parent
-    & $state.dotnet (Join-Path $run 'runner/Runner.dll') (Join-Path $output 'game/MiniGame.dll') (Join-Path $run ('frozen/eval/minigames/'+$state.taskId+'/check/replay.json')) (Join-Path $output 'checker.json') false *> (Join-Path $output 'checker.log')
+    & $state.dotnet (Join-Path $run 'runner/Runner.dll') (Join-Path $output 'game/MiniGame.dll') (Join-Path $run ('frozen/eval/minigames/'+$state.taskId+'/check/replay.json')) (Join-Path $output 'checker.json') $Gpu.IsPresent.ToString().ToLowerInvariant() *> (Join-Path $output 'checker.log')
     $code=$LASTEXITCODE
 }
 Write-Output "$Action exit=$code; self-reported evidence: $output"

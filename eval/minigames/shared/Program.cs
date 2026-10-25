@@ -100,7 +100,9 @@ try
             result["ticks"] = tick;
             result["final"] = state.DeepClone();
             Expect(state, spec["final"]!.AsObject());
-            result["capture"] = "unverified: GPU check not requested";
+            result["capture"] = spec["capture"]?.GetValue<bool>() != true
+                ? "not requested by this replay case"
+                : bool.Parse(args[3]) ? "requested: not completed" : "unverified: GPU check not requested";
             if (bool.Parse(args[3]) && spec["capture"]?.GetValue<bool>() == true)
             {
                 string path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[2]))!, spec["id"]!.GetValue<string>() + ".ppm");
