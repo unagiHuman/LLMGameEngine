@@ -263,7 +263,7 @@ internal sealed partial class ShowcaseWindow : IDisposable
                 if(message==0x201){window.primaryHeld=true;SetCapture(hwnd);}if(message==0x202){window.primaryHeld=false;ReleaseCapture();}return 0;
             }
             if(message==0x215)window.primaryHeld=false;
-            if (message == 0x101) { window.held.Remove((int)wp); return 0; }
+            if (window.KeyboardMode && message == 0x101) { window.held.Remove((int)wp); return 0; }
             if (window.KeyboardMode && message == 0x100)
             {
                 if (!window.active) return 0;
@@ -273,7 +273,7 @@ internal sealed partial class ShowcaseWindow : IDisposable
             }
             if (window.RouteComponentInspector(hwnd, message, wp, lp)) return 0;
             if (window.RouteSessionWindow(hwnd, message, wp, lp)) return 0;
-            if (window.RouteCamera(message, wp, lp)) return message == 0x20 ? 1 : 0;
+            if (!window.KeyboardMode && window.RouteCamera(message, wp, lp)) return message == 0x20 ? 1 : 0;
             if (message == 0x10) { window.CloseRequested = true; return 0; }
             if (message == 0x100)
             {
