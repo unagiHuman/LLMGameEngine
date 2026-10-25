@@ -12,6 +12,7 @@ using Engine.Platform.Windows;
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 using Engine.Simulation;
+using PointerSample = Engine.Gameplay.PointerSample;
 using Samples.Scene;
 
 if(args.Length<2)throw new ArgumentException("Usage: game shaders-directory new-output-directory [--self-test] [--replay input.json]");

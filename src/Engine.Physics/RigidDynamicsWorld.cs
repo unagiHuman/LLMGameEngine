@@ -286,7 +286,7 @@ public sealed partial class RigidDynamicsWorld
             {
                 try { RigidContactSolver.Validate(body); }
                 catch(RigidBodyException e) when(e.Code=="RIGID_ANGULAR_SPEED")
-                { throw new RigidBodyException(e.Code,$"tick={Tick},substep={substep},body={body.State.Definition.Id},finalOmega={RigidContactSolver.AngularVelocity(body).LengthRaw()}"); }
+                { throw new RigidBodyException(e.Code,$"tick={Tick},substep={substep},body={body.State.Definition.Id},finalOmega={RigidContactSolver.AngularVelocity(body).LengthRaw()};cause={e.Message}"); }
             }
             var solved = new PersistentContact[contacts.Length];
             for (int i = 0; i < contacts.Length; i++)

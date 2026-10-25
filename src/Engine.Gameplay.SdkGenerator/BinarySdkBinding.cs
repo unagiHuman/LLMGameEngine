@@ -217,7 +217,7 @@ internal sealed class BinarySdkBinding
         File.WriteAllText(Path.Combine(output, "BINARY-SDK.md"),
             "# Binary engine SDK\n\nThis game compiles against the SDK DLLs through `" + propsRelative + "`. " +
             "It has no engine ProjectReference. The SDK manifest SHA256 is pinned in the game project; regenerate explicitly after replacing the SDK.\n\n" +
-            "Read the SDK docs/getting-started.md and docs/api-index.json for public API signatures and XML summaries. Engine sources are not distributed.\\n\\n" +
+            "Read the SDK docs/getting-started.md and docs/api-index.json for public API signatures and XML summaries. Engine sources are not distributed.\n\n" +
             "Build with .NET SDK 10.0.401: `dotnet build -c Release -r win-x64`. " +
             "Publish NativeAOT with `dotnet publish -c Release -r win-x64 -p:PublishAot=true`. " +
             "NativeAOT still requires the installed Windows C++ toolchain and performs whole-program compilation/linking. " +

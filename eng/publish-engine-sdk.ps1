@@ -1,6 +1,7 @@
 param(
     [string]$Destination = '',
-    [switch]$AllowUnpushed
+    [switch]$AllowUnpushed,
+    [switch]$KeepStaging
 )
 # Builds the binary SDK from the current `engine` commit and publishes it to the shared engine-sdk store.
 # Games in every session reference the SDK named by <store>/current.json. See spec/engine-sdk-publication-v1.md.
@@ -59,6 +60,7 @@ $tmp = Join-Path $Destination ('current.json.' + [Guid]::NewGuid().ToString('N')
 Set-Content -LiteralPath $tmp -Value $json -Encoding utf8
 Move-Item -LiteralPath $tmp -Destination (Join-Path $Destination 'current.json') -Force
 Add-Content -LiteralPath (Join-Path $Destination 'history.jsonl') -Value ($record | ConvertTo-Json -Compress) -Encoding utf8
-Remove-Item -LiteralPath $staging -Recurse -Force
+if (-not $KeepStaging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+else { Write-Output "Staging retained: $staging" }
 Write-Output "Published $id -> $target"
 Write-Output "current.json updated: $(Join-Path $Destination 'current.json')"

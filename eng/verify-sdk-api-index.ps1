@@ -10,5 +10,12 @@ foreach($type in @('Engine.Gameplay.InputActionMap','Engine.Rendering.RenderScen
 }
 if(-not @($index.entries | Where-Object {$_.type -eq 'Engine.Gameplay.InputActionMap' -and $_.summary.Length -gt 0})){throw 'API_INDEX_XML_SUMMARY'}
 if(@($index.entries | Where-Object {$_.type -match 'PrivateImplementationDetails|DrawContext'})){throw 'API_INDEX_PRIVATE'}
+foreach($method in @(
+    @('Engine.Assets.WindowsTextRasterizer','Measure'),@('Engine.Assets.WindowsTextRasterizer','Fit'),
+    @('Engine.Physics.RigidDynamicsWorld','ValidateConfiguration'),
+    @('Engine.Rendering.Vulkan.ForwardRenderer','CreateDefault'),@('Engine.Rendering.Vulkan.ForwardRenderer','CreatePipeline'))){
+    if(-not @($index.entries | Where-Object {$_.type -ceq $method[0] -and $_.kind -ceq 'method' -and $_.signature.Contains($method[1]+'(')})){throw ('API_INDEX_METHOD: '+($method -join '.'))}
+}
+if(-not @($index.entries | Where-Object {$_.type -ceq 'Engine.Gameplay.InputActionState' -and $_.summary.Contains('Held')})){throw 'API_INDEX_HELD_DISCOVERY'}
 if(Test-Path -LiteralPath (Join-Path $SdkRoot 'sources')){throw 'API_INDEX_SOURCE_FREE'}
 Write-Output "API index verified: $($index.entries.Count) declared public entries."

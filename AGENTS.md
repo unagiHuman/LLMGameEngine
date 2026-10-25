@@ -26,7 +26,7 @@ Unityのプロフェッショナル
 - 物理：2D Collider／Trigger／Characterまで。[進捗](plans/instant-game-physics2d-progress.md)／[履歴](plans/history/physics.md)。固定品質・保存契約を維持し、長期64Hzは未達。
 - Gameplay／Web：G7 LOD crossfadeと追加入力確認まで。[進捗](plans/instant-game-lod-crossfade-progress.md)／[履歴](plans/history/gameplay-instant-game.md)。全49カテゴリの完成とは区別。
 - Thread／Live：ゲーム所有Cook／明示ReloadをSDKへ接続。[進捗](plans/instant-game-cook-reload-progress.md)／[履歴](plans/history/render-thread-live.md)。限定受入範囲を維持。
-- Build／SDK：[LLM friction改善](plans/engine-llm-friction-progress.md)を実装中。SDK v5／Showcase 2本／CPU28成功。公開SDKで参照5本の全10case・GPU／通常入力、負例5本・隔離ダミーを確認、LLM run0。[校正報告](artifacts/llm-minigame-eval/calibration-v1/report.md)／[履歴](plans/history/build-sdk.md)。
+- Build／SDK：[LLM friction改善](plans/engine-llm-friction-progress.md)1〜7の主要経路を確認、SDK公開証拠は報告参照。SDK v5／Showcase 2本／CPU28成功。公開SDKで参照5本の全10case・GPU／通常入力、負例5本・隔離ダミーを確認、LLM run0。[校正報告](artifacts/llm-minigame-eval/calibration-v1/report.md)／[履歴](plans/history/build-sdk.md)。
 - その他：[現在の週](plans/current-week.md)／[履歴](plans/history/misc.md)。過去の「現在地」「次」は各時点の記録。
 
 作業の結果は専用の進捗文書と plans/history/ に書き、AGENTS.md には現在地の1行だけを更新する。

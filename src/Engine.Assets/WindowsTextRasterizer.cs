@@ -44,7 +44,7 @@ public static unsafe partial class WindowsTextRasterizer
         return options with { FontSize = low };
     }
     private static TextAssetException Overflow(TextCookOptions options, TextMeasurement measurement, string reason) =>
-        new("TEXT_LAYOUT_OVERFLOW", $"Width={options.Width}, Height={options.Height}, Padding={options.Padding}, FontSize={options.FontSize}, Wrap={options.Wrap}; requiredWidth={measurement.RequiredWidth}, requiredHeight={measurement.RequiredHeight}; {reason}. Choose Measure/Fit, Wrap=true, or explicit AllowClipping=true.");
+        new("TEXT_LAYOUT_OVERFLOW", $"Width={options.Width}, Height={options.Height}, Padding={options.Padding}, FontSize={options.FontSize}, Wrap={options.Wrap}; requiredWidth={measurement.RequiredWidth}, requiredHeight={measurement.RequiredHeight}; glyphOverhang=({measurement.LeftOverhang},{measurement.TopOverhang},{measurement.RightOverhang},{measurement.BottomOverhang}); {reason}. Choose Measure/Fit, Wrap=true, or explicit AllowClipping=true.");
 
     private static (TextAsset? Asset, TextMeasurement Measurement) Layout(string text, TextCookOptions? options, bool measureOnly)
     {
@@ -81,10 +81,11 @@ public static unsafe partial class WindowsTextRasterizer
             Check(((delegate* unmanaged[Stdcall]<nint, TextOverhang*, int>)Table(layout)[61])(layout, &overhang));
             float extraLeft = MathF.Max(0, overhang.Left - options.Padding), extraRight = MathF.Max(0, overhang.Right - options.Padding);
             float extraTop = MathF.Max(0, overhang.Top - options.Padding), extraBottom = MathF.Max(0, overhang.Bottom - options.Padding);
-            int requiredWidth = checked((int)MathF.Ceiling(MathF.Max(metrics.WidthIncludingTrailingWhitespace + 2 * options.Padding, options.Width + extraLeft + extraRight)));
-            int requiredHeight = checked((int)MathF.Ceiling(MathF.Max(metrics.Height + 2 * options.Padding, options.Height + extraTop + extraBottom)));
+            int requiredWidth = checked((int)MathF.Ceiling(MathF.Max(metrics.WidthIncludingTrailingWhitespace, metrics.LayoutWidth + overhang.Left + overhang.Right) + 2 * options.Padding));
+            int requiredHeight = checked((int)MathF.Ceiling(MathF.Max(metrics.Height, metrics.LayoutHeight + overhang.Top + overhang.Bottom) + 2 * options.Padding));
             var measurement = new TextMeasurement(requiredWidth, requiredHeight, options.Width, options.Height, checked((int)metrics.LineCount),
-                !clipped && extraLeft <= .01f && extraRight <= .01f && extraTop <= .01f && extraBottom <= .01f);
+                !clipped && requiredWidth <= options.Width && requiredHeight <= options.Height && extraLeft == 0 && extraRight == 0 && extraTop == 0 && extraBottom == 0)
+                { LeftOverhang=overhang.Left, TopOverhang=overhang.Top, RightOverhang=overhang.Right, BottomOverhang=overhang.Bottom };
             if (measureOnly) return (null, measurement);
             if (clipped && !options.AllowClipping) throw Overflow(options, measurement, "layout exceeds canvas");
             var context = new DrawContext(options.Width, options.Height) { Factory = factory };

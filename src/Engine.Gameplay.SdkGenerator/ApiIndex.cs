@@ -40,6 +40,7 @@ internal static class ApiIndex
             json.WriteEndArray(); json.WriteEndObject();
         }
         var md = new StringBuilder("# Public API index\n\n[Start here](getting-started.md). Search a type, member or diagnostic code. Exact assembly paths identify runtime variants; profiles.json maps templates to these assemblies. Inherited members are listed on their declaring type. Empty summaries mean no XML comment exists.\n");
+        md.AppendLine("\n## Authoring examples and diagnostics\n\n- [Same Step → display / Inspect / Save / Load](../examples/state-checkpoint/README.md)\n- Existing templates: scene-spawn-wave (Spawn / Wave), scene-physics2d and physics-walk (Character), scene-camera (Camera). Exact profiles: [profiles.json](profiles.json).\n- [Text / input diagnostics, physics profile limits, renderer construction and scene ids](getting-started.md). Search Held → InputActionState.Active; there is no Held member.\n");
         foreach (var category in entries.GroupBy(e => Category(e.Type)).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
             md.Append("\n## ").AppendLine(category.Key);
@@ -47,7 +48,7 @@ internal static class ApiIndex
             {
                 md.Append("\n### ").AppendLine(type.Key);
                 foreach (var entry in type.DistinctBy(e => (e.Signature, e.Summary)))
-                    md.Append("- ").Append(entry.Signature.Replace("|", "\\|")).Append(" — ").AppendLine(entry.Summary);
+                    md.Append("- ").Append('\u0060').Append(entry.Signature.Replace("|", "\\|")).Append('\u0060').Append(" — ").AppendLine(entry.Summary);
             }
         }
         File.WriteAllText(Path.Combine(output, "api-index.md"), md.ToString());
@@ -75,7 +76,10 @@ internal static class ApiIndex
         {
             if (!Visible(handle)) continue;
             var type = reader.GetTypeDefinition(handle);
-            string full = names.GetTypeFromDefinition(reader, handle, 0), ns = reader.GetString(type.Namespace);
+            string full = names.GetTypeFromDefinition(reader, handle, 0);
+            var outer = type;
+            while (outer.IsNested) outer = reader.GetTypeDefinition(outer.GetDeclaringType());
+            string ns = reader.GetString(outer.Namespace);
             void Add(string kind, string signature, string id) => entries.Add(new(relative, ns, full, kind, signature, id, docs.GetValueOrDefault(id, "")));
             string baseName = type.BaseType.IsNil ? "" : names.Entity(type.BaseType);
             Add("type", "public " + ((type.Attributes & TypeAttributes.Interface) != 0 ? "interface " : "type ") + full + (baseName.Length == 0 ? "" : " : " + baseName), "T:" + full);

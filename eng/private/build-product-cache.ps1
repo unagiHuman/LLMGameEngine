@@ -518,7 +518,10 @@ function Get-EngineCliProduct {
         $taskStateWatch=[Diagnostics.Stopwatch]::StartNew()
         Assert-ProjectStorageSpace $taskRoot
         $taskArtifactScope=if($taskUnsupported){'fallback-'+[Guid]::NewGuid().ToString('N')}elseif($CompactPaths){'a'}else{$taskProfile}
-        $taskArtifacts=Join-Path $taskCacheRoot $(if($CompactPaths -and -not $taskUnsupported){'a'}else{'artifacts/'+$taskArtifactScope})
+        $taskKeepIntermediates=$env:ENGINE_BUILD_KEEP_INTERMEDIATES -ceq '1'
+        if($taskKeepIntermediates){$taskArtifactScope='r'+[Guid]::NewGuid().ToString('N').Substring(0,8)}
+        $taskArtifacts=Join-Path $taskCacheRoot $(if($taskKeepIntermediates){$taskArtifactScope}elseif($CompactPaths -and -not $taskUnsupported){'a'}else{'artifacts/'+$taskArtifactScope})
+        if($taskGraph){Assert-EngineBuildCompilerPaths $taskGraph $taskArtifacts $MaximumCompilerPathLength}
         $taskStateRoot=Join-Path $taskCacheRoot ('states/'+$taskArtifactScope);$null=New-Item -ItemType Directory -Path $taskStateRoot -Force
         $taskRestorePath=Join-Path $taskStateRoot ('restore-'+$taskScope+'.json');$taskRestoreSaved=$null
         if(Test-Path -LiteralPath $taskRestorePath){try{$taskRestoreSaved=Get-Content -LiteralPath $taskRestorePath -Raw | ConvertFrom-Json}catch{}}

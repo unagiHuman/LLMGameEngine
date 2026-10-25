@@ -226,6 +226,18 @@ try{
         if($family -cin @('browser-host','browser-scene','browser-surface')){$taskProfile.binariesPathWasm=('lib/'+$family+'/wasm')}
         $taskProfiles+=@($taskProfile)
     }
+    foreach($profile in $taskProfiles){
+        foreach($runtimePath in @($profile.binariesPathCoreClr,$profile.binariesPathNativeAot,$profile.binariesPathWasm) | Where-Object {$_}){
+            foreach($assembly in $profile.publicAssemblies){
+                $relative=$runtimePath+'/'+$assembly+'.xml'
+                if(Test-Path -LiteralPath (Join-Path $script:SdkOutput $relative)){continue}
+                $doc=Get-ChildItem -LiteralPath (Join-Path $script:SdkOutput 'lib') -Filter ($assembly+'.xml') -File -Recurse | Select-Object -First 1
+                $source=if($doc){$doc.FullName}else{throw ('SDK_XML_MISSING: '+$assembly)}
+                if(-not(Test-Path -LiteralPath $source)){throw ('SDK_XML_MISSING: '+$assembly)}
+                Copy-SdkFile $source $relative
+            }
+        }
+    }
     $common=@'
 <Project>
   <PropertyGroup>
@@ -325,6 +337,9 @@ try{
     foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SsgiVerification.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
         Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi/'+$ssgiFile)) ('tools/ssgi/'+$ssgiFile)
     }
+    foreach($example in Get-SdkFiles (Join-Path $PSScriptRoot 'binary-sdk/examples')){
+        Copy-SdkFile (Join-Path $PSScriptRoot ('binary-sdk/examples/'+$example.path)) ('examples/'+$example.path)
+    }
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/run-game.ps1') 'run-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/build-game.ps1') 'build-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dotnet-host.ps1') 'dotnet-host.ps1'
@@ -391,9 +406,7 @@ The binary manifest fixes payload lengths and SHA256. Each generated game pins i
     foreach($source in $taskSourceFiles){
         if((Get-FileHash -LiteralPath (Join-Path $taskRoot $source.path) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $source.sha256){throw 'Source inputs changed during export.'}
     }
-    if(($sourcePaths -join "
-") -cne (@(Get-SdkReferencePaths $taskRoot | Sort-Object -CaseSensitive) -join "
-")){throw 'Source input file list changed during export.'}
+    if(($sourcePaths -join [Environment]::NewLine) -cne (@(Get-SdkReferencePaths $taskRoot | Sort-Object -CaseSensitive) -join [Environment]::NewLine)){throw 'Source input file list changed during export.'}
     foreach($bundle in $taskBundles.Values){Test-DevelopmentEngineBundleCurrent -Root $taskRoot -Bundle $bundle}
     foreach($taskBrowserInput in $script:SdkBrowserInputs){if((Get-FileHash -LiteralPath $taskBrowserInput.path).Hash-cne$taskBrowserInput.sha256){throw 'Browser Host inputs changed during export'}}
     $generatorCurrent=Get-EngineCliInputGraph $taskRoot (Join-Path $taskRoot 'src/Engine.Gameplay.SdkGenerator/Engine.Gameplay.SdkGenerator.csproj') $taskDotnet CoreCLR $false '' Locked $false

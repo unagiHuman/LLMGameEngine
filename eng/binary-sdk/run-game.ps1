@@ -16,7 +16,7 @@ $Dotnet=[IO.Path]::GetFullPath($Dotnet)
 Push-Location -LiteralPath $sdk
 try{if((& $Dotnet --version) -cne "10.0.401" -or $LASTEXITCODE -ne 0){throw "GAME_RUN_DOTNET: use the fixed .NET 10.0.401 host via -Dotnet <dotnet.exe>; PATH dotnet is incompatible."}}finally{Pop-Location}
 $profile=$manifest.binarySdk.profileId
-if($profile -eq 'scene-game-v1' -or $profile -eq 'browser-host-v1'){throw "GAME_RUN_PROFILE: $profile is a CPU/CLI template; follow its README. Window smoke requires GameWindow or GameSmokeSession."}
+if($profile -eq 'scene-game-v1' -or $profile -eq 'browser-host-v1' -or $profile.StartsWith('physics-mutable-')){throw "GAME_RUN_PROFILE: $profile is a CPU/CLI template; follow its README. Window smoke requires GameWindow or GameSmokeSession."}
 $pwsh=(Get-Command pwsh -CommandType Application -ErrorAction Stop).Source
 if(-not $ProductDirectory){
     $ProductDirectory=Join-Path ([IO.Path]::GetDirectoryName($game)) ('.build/'+$manifest.gameName+'/'+$Runtime+'-'+[Guid]::NewGuid().ToString('N'))
@@ -36,7 +36,7 @@ foreach($boundary in @($sdk,$game,$ProductDirectory)){
 if(Test-Path -LiteralPath $output){throw 'GAME_RUN_OUTPUT: choose a new output directory.'}
 $shaders=Join-Path $sdk 'shaders'
 if($profile.StartsWith('gravity-') -or $profile.StartsWith('physics-')){
-    if($Smoke){throw "GAME_RUN_SMOKE_PROFILE: $profile uses a legacy window without the bounded GameWindow contract."}
+    if($Smoke -and $profile.StartsWith('physics-')){throw "GAME_RUN_SMOKE_PROFILE: $profile uses a legacy window without the bounded GameWindow contract."}
     $arguments=@('--shaders',$shaders,'--output',$output)
     if($profile.StartsWith('physics-')){$arguments=@('--show')+$arguments}
 }else{

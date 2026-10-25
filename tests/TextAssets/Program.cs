@@ -13,6 +13,10 @@ void Reject(string code,Action action)
 }
 string output=args.Length==1?Path.GetFullPath(args[0]):throw new ArgumentException("new output directory");GameFormat.NewDirectory(output);
 var measureBefore=WindowsTextRasterizer.NativeObservation();
+var compact=WindowsTextRasterizer.Measure("A",new(Width:512,Height:128,FontSize:20));
+Check(compact.Fits&&compact.RequiredWidth<512&&compact.RequiredHeight<128,"measure returns actual dimensions rather than canvas");
+var aligned=WindowsTextRasterizer.Measure("A",new(Width:512,Height:128,FontSize:20,Alignment:TextAlignment.Center));
+Check(aligned.Fits&&aligned.RequiredWidth==compact.RequiredWidth,"alignment does not inflate required extent");
 var narrow=new TextCookOptions(Width:80,Height:48,FontSize:32,Wrap:false);
 var measurement=WindowsTextRasterizer.Measure("A long generic label",narrow);
 Check(!measurement.Fits&&measurement.RequiredWidth>narrow.Width,"measurement predicts width overflow");

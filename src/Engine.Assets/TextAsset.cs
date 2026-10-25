@@ -37,9 +37,15 @@ public sealed record TextCookOptions(string FontFamily = "Yu Gothic UI", float F
     }
 }
 /// <summary>DirectWrite measurement at the supplied canvas / wrapping width, including padding and glyph overhang.
-/// Required dimensions are at least the supplied canvas; Fits reports whether Cook can use it without clipping.
+/// Required dimensions describe the logical/ink extent including padding; Fits also checks overhang against each canvas edge.
 /// Fonts and fallback match Cook on this machine; measuring retains no native font handles.</summary>
-public sealed record TextMeasurement(int RequiredWidth, int RequiredHeight, int ProvidedWidth, int ProvidedHeight, int LineCount, bool Fits);
+public sealed record TextMeasurement(int RequiredWidth, int RequiredHeight, int ProvidedWidth, int ProvidedHeight, int LineCount, bool Fits)
+{
+    public float LeftOverhang { get; init; }
+    public float TopOverhang { get; init; }
+    public float RightOverhang { get; init; }
+    public float BottomOverhang { get; init; }
+}
 public sealed record TextLineMetrics(int Utf16Length, int TrailingWhitespaceLength, int NewlineLength, float Height, float Baseline);
 public sealed record TextLayoutMetrics(float Width, float WidthIncludingTrailingWhitespace, float Height, int LineCount,
     int GlyphRuns, int Glyphs, bool Clipped);
