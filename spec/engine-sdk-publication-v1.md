@@ -36,3 +36,8 @@ pwsh -NoProfile -File "$sdk\build-game.ps1" -Project <new-game-dir>\<Name>.cspro
 - ゲームのセッションでエンジンのソースを直接参照・改変してゲームを成立させない。必要なエンジン変更は §1 で `engine` へ戻し、再公開した SDK へ切り替える。
 - 既存ゲームを新しいエンジンビルドへ移すときは、新しい `current.json` の SDK で生成・lock を作り直す（既存 lock を黙って更新しない）。どの公開 id を使っているかをゲームの進捗資料に記録する。
 - 例外：エンジン自体の開発・検証（Sample、Showcase、エンジン内テスト）は従来どおり source から Build してよい。
+
+## 4. 置き場所の注意（2026-10-25 の初回公開で確認）
+
+- 初回公開 `20261025-042722-d57b31e` から、`gravity-gate-development` の生成と CoreCLR Build（エラー0）を確認した。
+- 生成ゲームの NuGet.Config は SDK の `packages/` を **相対パス** で参照する。深い場所（例：一時フォルダの奥）に作ると Windows のパス上限 260 文字を超えて Build できない。ゲームは浅い場所（例：`C:\Users\tiger\UnityProj\games\<Name>`）に作る。作成後にゲームや SDK を移動しない。
