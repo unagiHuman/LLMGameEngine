@@ -1,5 +1,7 @@
 # Getting started
 
+[Start with the generic state-checkpoint example](../examples/state-checkpoint/README.md): one state connects Step → display → Inspect → Save/Load. [Window-free capture](../examples/offscreen-capture/README.md) reads that same state.
+
 Start with `../find-api.ps1 -Type RenderPipelineSettings`, `-Type Engine.Gameplay.Scene.UiDocument`, `-Category "UI / Text"` or `-Code SHAPE_DIMENSIONS`. This returns matching public signatures/defaults, examples and related diagnostics without reading the whole index. `-Json` gives structured output; `-Limit` / `-MaxMembers` explicitly expand truncated results. `-Category Templates` lists exact template paths (also in SDK README and the index), including their actual .cs.template / .csproj.template extensions.
 
 Create with new-game.ps1 -Template scene-window -Name MyGame, build with build-game.ps1 -Project MyGame.
@@ -58,6 +60,18 @@ SCENE_BUILDER_OBJECT_ID reports instance name, requested objectId and zero / dup
 For typed primitive scenes, Engine.Gameplay.Scene.PrimitiveScene.Create(...).Bind(builder, "scope") assigns stable sequential objectIds starting at 1. Multiple bindings must reserve nonoverlapping ranges via firstObjectId. PrimitiveRenderBinding.Synchronize updates from the accepted simulation state. RenderSceneBuilder.CreateInstance is the lower-level typed-handle API and still requires an explicit unique nonzero objectId.
 
 ## State and checkpoint example
+
+```csharp
+// StateCheckpoint.cs is in examples/state-checkpoint; these calls share one accepted state.
+var game = new SdkExamples.StateCheckpoint();
+game.Step(actionDown: true, pauseDown: false);
+var frame = game.BuildFrame(); // display projection; renderer.Capture(frame) or presenter.Present(frame)
+string label = game.DisplayLabel;
+string inspect = game.Inspect();
+byte[] checkpoint = game.Save();
+if (!game.TryLoad(checkpoint)) throw new InvalidOperationException("Checkpoint rejected; old state retained.");
+// Continue Step with real current input. Saved previous input prevents a fabricated press.
+```
 
 [The generic state-checkpoint example](../examples/state-checkpoint/README.md) shows Step → display / Inspect / Save/Load, strict candidate adoption and saved previous input / phase. Existing templates supply Spawn/Wave (scene-spawn-wave), Character (scene-physics2d / physics-walk), and Camera (scene-camera); profiles.json and the API index identify their exact public assemblies. They are unchanged examples, not evaluation answers.
 

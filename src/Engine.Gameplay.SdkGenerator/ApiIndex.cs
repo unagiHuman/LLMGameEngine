@@ -29,6 +29,8 @@ internal static class ApiIndex
         new(["Engine.Gameplay.InputActionMap","Engine.Gameplay.InputActionState"],
             ["ACTION_BINDINGS_LIMIT","ACTION_BINDING_INVALID"], "docs/getting-started.md#text-and-input-authoring-preflight",
             "ValidateBindingCount before construction; MaximumBindings=256; BindingCount/RemainingBindingCapacity inspect capacity. Active is the held state. TakeSnapshot clears edges, retains held values."),
+        new(["Engine.Gameplay.GameSession","Engine.Gameplay.GameHost","Engine.Gameplay.GameFormat"], [],
+            "examples/state-checkpoint/README.md", "One accepted state: Step -> display -> Inspect -> Save/Load. Save phase and previous input; reject invalid Load candidates without replacing state."),
         new(["Engine.Rendering.ForwardFrameCapture"], [], "examples/offscreen-capture/README.md",
             "Capture the same accepted game state without constructing GameWindow or InputActionMap.")
     ];

@@ -1,3 +1,5 @@
+2026-10-25：[LLM friction v2](../engine-llm-friction-v2-progress.md)の作業指示1〜6を順に実装。寸法・shape・Text/Inputの事前検査、smoke失敗分類と製品出所、狭いAPI検索・template実名・状態例への導線を追加。対象Build・代表検証と統合／公開SDKの結果は[報告](../../artifacts/engine-llm-friction-v2/report.md)。評価課題・上限・baselineは保持、新LLM runなし。
+
 # build-sdk の作業履歴
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。

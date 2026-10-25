@@ -8,6 +8,20 @@ The example executes one Step per pump to isolate the state contract; use GameHo
 
 PreviousActionDown and PreviousPauseDown are saved, so restoring while a key is held does not manufacture another press. Phase and MotionTicks are saved together. TryLoad parses / validates a complete candidate before replacing State; rejection keeps the old bytes. float presentation transforms never return to the authoritative state. Source-generated JSON also works with NativeAOT.
 
+Minimal connection (copy StateCheckpoint.cs into the generated game):
+
+```csharp
+var game = new SdkExamples.StateCheckpoint();
+game.Step(actionDown: true, pauseDown: false);
+var frame = game.BuildFrame(); // display projection for Capture or Present
+Console.WriteLine(game.DisplayLabel);
+Console.WriteLine(game.Inspect());
+byte[] saved = game.Save();
+if (!game.TryLoad(saved)) throw new InvalidOperationException("Old state retained.");
+```
+
+F5/F9 bindings use GameWindow's actual virtual-key fallback names key-74/key-78. They work for physical input; -Keys does not support key-* or f1..f24. See ../../docs/getting-started.md#smoke-keys-and-failures. Offscreen capture without window/input construction is in ../offscreen-capture/README.md.
+
 A bounded launch, including a held key spanning multiple frames:
 run-game.ps1 -Project <game> -Smoke -Frames 32 -Keys '0:space;8:-;12:p;13:-;20:p;21:-'
 The smoke receipt proves the requested event-pump bound; final.json and inspect.json contain the same state.
