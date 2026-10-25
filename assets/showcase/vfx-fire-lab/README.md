@@ -1,3 +1,5 @@
+preview GIFはローカルのみのLLM解析用で、リポジトリには含まれない。必要時に生成し、解析後は削除してよい。記録されたパスや録画情報は参照用で、ファイルの存在を保証しない。
+
 # 夜の森の焚き火
 
 安定ID `vfx.campfire-volume-flow` の公開C#制作素材。立てた薪、体積炎と細い炎sprite、薄い上昇煙、火の粉、炭床、石囲い、暖色光、Heat／Bloomを組み合わせる。[AI参照metadata](ai-sample.json)／[素材索引](../ai-samples.json)／[公開制作契約](../../../spec/vfx-campfire-reference-v1.md)／[今回の進捗](../../../plans/vfx-campfire-reference-progress.md)。ユーザー指定の夜の森の焚き火へ寄せて改修した。細い炎の崩れ方と重なり、石・森の自然さには参照との差が残る。

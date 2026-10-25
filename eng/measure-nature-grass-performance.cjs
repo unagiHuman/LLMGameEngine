@@ -5,7 +5,8 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
 if(process.argv[2]==='prepare'){
  const [,, ,output,settleRaw,...reports]=process.argv,settle=Number(settleRaw);assert(Number.isInteger(settle)&&settle>=0&&settle<=60000);fs.mkdirSync(output,{recursive:true});const provenance=[];
  for(let k=0;k<reports.length;k++){
-  const r=read(reports[k]),label=(reports.length===4?['v2','v4','shadow','current']:['v2','v4','current'])[k],run=r.runs.find(x=>x.runtime==='Wasm'),site=path.join(run.product,'site'),target=path.join(output,'sites',label);
+  const labeled=reports[k].match(/^(baseline|previous|current)=(.+)$/),reportPath=labeled?labeled[2]:reports[k];
+  const r=read(reportPath),label=labeled?labeled[1]:(reports.length===4?['v2','v4','shadow','current']:['v2','v4','current'])[k],run=r.runs.find(x=>x.runtime==='Wasm'),site=path.join(run.product,'site'),target=path.join(output,'sites',label);
   fs.cpSync(site,target,{recursive:true,force:false,errorOnExist:true});const file=path.join(target,'main.mjs'),original=fs.readFileSync(file,'utf8');
   const frozen=original.replace("canvas.focus();await step(now(),true);report.status='ready'","canvas.focus();testing=true;await step(0,true);report.status='ready'");assert.notEqual(frozen,original);
   fs.writeFileSync(file,frozen+`
@@ -18,7 +19,7 @@ globalThis.__grassCostProbe=async()=>{
  await close();result.gpuFinal=renderer.report.ownedResources;result.logicalGpuBytes=renderer.report.logicalGpuBytes;result.audio=audio.inspect();result.errors=renderer.errors;return result;
 };`);
   const changed=fs.readdirSync(site,{recursive:true}).filter(f=>fs.statSync(path.join(site,f)).isFile()&&sha(path.join(site,f))!==sha(path.join(target,f)));assert.deepEqual(changed,['main.mjs']);
-  provenance.push({label,report:path.resolve(reports[k]),sourceSite:site,diagnosticSite:path.resolve(target),onlyChangedFiles:changed,originalMainSha256:sha(path.join(site,'main.mjs')),diagnosticMainSha256:sha(file),engineGameWasmShadersSameByte:true});
+  provenance.push({label,report:path.resolve(reportPath),sourceSite:site,diagnosticSite:path.resolve(target),onlyChangedFiles:changed,originalMainSha256:sha(path.join(site,'main.mjs')),diagnosticMainSha256:sha(file),engineGameWasmShadersSameByte:true});
  }
  fs.writeFileSync(path.join(output,'provenance.json'),JSON.stringify({scope:'same Chrome process; Tick0; same cameras; 880x424; warmup4/sample12; fixed initialization idle on every product; CPU verification and idle control on final product; physical GPU clocks unavailable',settleMilliseconds:settle,provenance},null,2));
 }else (async()=>{

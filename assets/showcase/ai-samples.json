@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "kind": "ai-authoring-sample-index",
   "pathBase": "this-file-directory",
+  "previewNote": "preview GIFはローカルのみのLLM解析用で、リポジトリには含まれない。必要時に生成し、解析後は削除してよい。記録されたパスや録画情報は参照用で、ファイルの存在を保証しない。",
   "samples": [
     {
       "id": "ocean.sunset-open-water",

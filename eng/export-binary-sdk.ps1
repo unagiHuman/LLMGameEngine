@@ -263,6 +263,8 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-grass-quality-v3-game.ps1') 'new-nature-grass-quality-v3-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-grass-quality-v4-game.ps1') 'new-nature-grass-quality-v4-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-grass-performance-game.ps1') 'new-nature-grass-performance-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-tree-quality-v2-game.ps1') 'new-nature-tree-quality-v2-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-tree-quality-game.ps1') 'new-nature-tree-quality-game.ps1'
     foreach($taskGpuGrassFile in @('SurfaceRecipe.cs','SceneDemo.cs','HostLab.cs','BrowserExports.cs','Verification.cs','SceneVerification.cs','Desktop.cs','Program.cs','Png.cs','verify-game.cjs','scene-profile.json','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
         Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-gpu-grass/'+$taskGpuGrassFile)) ('tools/nature-gpu-grass/'+$taskGpuGrassFile)
         Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-gpu-grass-indirect/'+$taskGpuGrassFile)) ('tools/nature-gpu-grass-indirect/'+$taskGpuGrassFile)
@@ -271,6 +273,8 @@ try{
         Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-grass-quality-v3/'+$taskGpuGrassFile)) ('tools/nature-grass-quality-v3/'+$taskGpuGrassFile)
         Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-grass-quality-v4/'+$taskGpuGrassFile)) ('tools/nature-grass-quality-v4/'+$taskGpuGrassFile)
         Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-grass-performance/'+$taskGpuGrassFile)) ('tools/nature-grass-performance/'+$taskGpuGrassFile)
+        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-tree-quality-v2/'+$taskGpuGrassFile)) ('tools/nature-tree-quality-v2/'+$taskGpuGrassFile)
+        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-tree-quality/'+$taskGpuGrassFile)) ('tools/nature-tree-quality/'+$taskGpuGrassFile)
     }
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-vegetation-transition-game.ps1') 'new-nature-vegetation-transition-game.ps1'
     foreach($taskVegetationTransitionFile in @('SurfaceRecipe.cs','SceneDemo.cs','HostLab.cs','BrowserExports.cs','Verification.cs','SceneVerification.cs','Desktop.cs','Program.cs','Png.cs','verify-game.cjs','scene-profile.json','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
