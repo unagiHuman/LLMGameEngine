@@ -1,0 +1,9 @@
+{
+  "SchemaVersion": 1,
+  "Steps": 16,
+  "MotionTicks": 8,
+  "Activations": 1,
+  "PreviousActionDown": false,
+  "PreviousPauseDown": false,
+  "Phase": "paused"
+}

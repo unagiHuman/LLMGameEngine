@@ -1,0 +1,15 @@
+PASS held action creates one activation
+PASS restore held input
+PASS held input continuation bytes
+PASS phase checkpoint
+PASS restore pause
+PASS held pause creates no second toggle
+PASS paused continuation bytes
+PASS resumed deterministic continuation
+PASS inspect equals save projection
+PASS display uses authoritative state
+PASS missing or malformed checkpoint rejected
+PASS unknown phase rejected
+PASS failed loads retain accepted bytes
+PASS example checkpoint bound
+State checkpoint: 14 checks passed.

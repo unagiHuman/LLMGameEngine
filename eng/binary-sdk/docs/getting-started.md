@@ -25,10 +25,11 @@ Use CameraRigController / CameraTargetPose for follow/orbit modes, or Engine.Gam
 **Input — Engine.Gameplay.InputActionMap / InputActionBinding / InputActionState**
 ```csharp
 Engine.Gameplay.InputActionBinding[] bindings = [new("confirm", Engine.Gameplay.InputSource.Keyboard, "space")];
+Engine.Gameplay.InputActionMap.ValidateBindingCount(bindings.Length); // before map construction
 var actions = new Engine.Gameplay.InputActionMap(bindings);
 var snapshot = actions.TakeSnapshot(); bool held = snapshot["confirm"].Active;
 ```
-A GameWindow pumps real events into the map; call `window.PumpEvents()` for its snapshot. Pressed/Released are edges; Active is held. Persist previous input when your Step derives edges. Smoke uses semantic names such as space/w, not key-* fallbacks.
+Validate the full candidate binding array before constructing the map; BindingCount/RemainingBindingCapacity inspect it after construction. A GameWindow pumps real events into the map; call `window.PumpEvents()` for its snapshot. Pressed/Released are edges; Active is held. Persist previous input when your Step derives edges. Smoke uses semantic names such as space/w, not key-* fallbacks.
 
 **UI and Text — Engine.Assets.WindowsTextRasterizer / Engine.Gameplay.Scene.UiDocument**
 ```csharp
@@ -45,11 +46,13 @@ Text is a texture: `ui.AddImage("label", Engine.Gameplay.Scene.UiRectTransform.F
 ```csharp
 long s = Engine.Core.Numerics.Prototypes.Fix64.Scale;
 var dimensions = new Engine.Physics.PhysicsVector3(s/2, s/2, s/2);
-var shape = Engine.Physics.RigidGeometry.Box(dimensions);
+var check = Engine.Physics.RigidGeometry.ValidatePrimitiveDimensions(Engine.Physics.RigidGeometryKind.Box, dimensions);
+if (!check.IsValid) throw new System.InvalidOperationException(check.Message);
+var shape = Engine.Physics.RigidGeometry.Box(dimensions); // only after dimension preflight
 // CreateBody -> ValidateBody -> ValidateConfiguration -> construct World.
 var preview = Engine.Physics.PhysicsPreview.Run(world, 24);
 ```
-Use Engine.Physics.RigidShapeMassProperties.CreateBody for a shape; PrimitivePhysics.CreateBody for retained PrimitiveAsset dimensions. Preview uses the real Step on a saved clone, reports body speed/contact/bounds observations and first failure tick/code/message. Inspect the full diagnostic and tuning guide before changing settings; angular speed remains <=16 rad/s.
+Run ValidatePrimitiveDimensions before geometry/mesh creation; for an existing PrimitiveAsset use Engine.Gameplay.Scene.PrimitivePhysics.ValidateBodyDimensions before CreateBody. Use Engine.Physics.RigidShapeMassProperties.CreateBody for a shape; PrimitivePhysics.CreateBody for retained PrimitiveAsset dimensions. Preview uses the real Step on a saved clone, reports body speed/contact/bounds observations and first failure tick/code/message. Inspect the full diagnostic and tuning guide before changing settings; angular speed remains <=16 rad/s.
 
 **Save and Inspect — Engine.Gameplay.GameFormat / Engine.Physics.RigidDynamicsWorld**
 ```csharp
@@ -63,10 +66,11 @@ Adopt a fully validated candidate; preserve the accepted owner on failure. Persi
 **Capture and Renderer — Engine.Rendering.Vulkan.ForwardRenderer**
 ```csharp
 using var renderer = Engine.Rendering.Vulkan.ForwardRenderer.CreateDefault(shaderPaths);
+Engine.Rendering.RenderExtentLimits limits = renderer.QueryExtentLimits(); // before choosing UI/capture extents
 Engine.Rendering.ForwardFrameCapture image = renderer.Capture(frameInput);
 byte[] rgba = image.ColorRgba; int width = image.Width, height = image.Height;
 ```
-CreateDefault+Capture is fixed 256x256 offscreen; gpuPresentation:true is fixed 1920x1080. CreatePipeline(shaderPaths, settings, pipelinePaths)+CapturePipeline returns PipelineFrameCapture with OutputWidth/Height. Window Present consumes the same accepted frame. Dispose renderer/presenter; keep GPU and float display results out of authoritative Simulation.
+Read limits.Device/Profile and effective Render/Output ranges before layout or capture; window client size does not set render resolution. CreateDefault+Capture is fixed 256x256 offscreen; gpuPresentation:true is fixed 1920x1080. CreatePipeline(shaderPaths, settings, pipelinePaths)+CapturePipeline returns PipelineFrameCapture with OutputWidth/Height. Window Present consumes the same accepted frame. Dispose renderer/presenter; keep GPU and float display results out of authoritative Simulation.
 
 Build/run: resolve this game's sdk-path.txt, then `& "$sdk/build-game.ps1" -Project <game>` or `& "$sdk/run-game.ps1" -Project <game> -Smoke -Frames 120`. A `.run.json` receipt records the stopped stage/diagnostic; stale products include the exact rebuild command. Limits/profile mismatches are errors, never implicit clamps or fallbacks.
 <!-- quick-api-end -->
