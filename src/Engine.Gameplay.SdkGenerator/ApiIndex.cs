@@ -14,6 +14,8 @@ internal static class ApiIndex
     private sealed record Entry(string Assembly, string Namespace, string Type, string Kind, string Signature, string DocId, string Summary);
     private sealed record Guide(string[] Types, string[] Codes, string Example, string Note);
     private static readonly Guide[] Guides = [
+        new(["Engine.Physics.RigidDynamicsWorld"], ["JOINT_CCD_CONTACT_COUNT","DYNAMICS_BOUNDS","RIGID_BOUNDS"],
+            "docs/getting-started.md#physics-adjustment-guide", "Keep tick/substep, contact count/body ids, actual values and active profile. Review mass ratio, damping, friction, restitution and shape/profile support; never raise limits."),
         new(["Engine.Rendering.RenderPipelineSettings","Engine.Rendering.RenderExtentLimits","Engine.Rendering.PipelineFrameCapture","Engine.Rendering.Vulkan.ForwardRenderer"],
             ["PIPELINE_EXTENT","PIPELINE_CAPTURE_REQUIRED","PIPELINE_ARGUMENTS","GPU_PRESENT_EXTENT"], "docs/getting-started.md#capture-extents-and-return-values",
             "QueryExtentLimits on the actual device/profile. CreateDefault + Capture; CreatePipeline + CapturePipeline. Offscreen axes 16..512; default 256x256, GPU presentation fixed 1920x1080."),

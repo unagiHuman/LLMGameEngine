@@ -138,6 +138,9 @@ public sealed partial class RigidDynamicsWorld
     private DynamicsStepResult StepCandidate(IEnumerable<BodyWrench>? wrenches, IEnumerable<BodyImpulse>? impulses,
         JobScheduler? scheduler=null,SolverJobStatisticsBuilder? jobStatistics=null)
     {
+        int diagnosticSubstep = -1; // -1 means input/pre-step validation.
+        try
+        {
         var timing = _stepTimingEnabled ? new StepTimingBuilder() : null;
         using var narrowTiming = _stepTimingEnabled ? RigidNarrowTimingScope.Begin() : null;
         if (timing is not null) _positionJointTicks = _positionGeometryTicks = _positionCorrectionTicks = 0;
@@ -152,13 +155,13 @@ public sealed partial class RigidDynamicsWorld
         foreach (var f in forces)
         {
             if (f.BodyId <= previous) throw new RigidBodyException("DYNAMICS_INPUT_ID"); previous = f.BodyId; _ = DynamicIndex(f.BodyId);
-            DynamicsMath.Bound(f.Force, 128 * S); DynamicsMath.Bound(f.Torque, 128 * S);
+            DynamicsMath.Bound(f.Force, 128 * S, "force", f.BodyId); DynamicsMath.Bound(f.Torque, 128 * S, "torque", f.BodyId);
         }
         previous = 0;
         foreach (var k in kicks)
         {
             if (k.BodyId <= previous) throw new RigidBodyException("DYNAMICS_INPUT_ID"); previous = k.BodyId; _ = DynamicIndex(k.BodyId);
-            DynamicsMath.Bound(k.Impulse, 32 * S); DynamicsMath.Bound(k.WorldOffset, 16 * S);
+            DynamicsMath.Bound(k.Impulse, 32 * S, "impulse", k.BodyId); DynamicsMath.Bound(k.WorldOffset, 16 * S, "worldOffset", k.BodyId);
         }
         if (forces.Length == 0 && kicks.Length == 0 && TrySkipIdleTick(timing, out var idleResult))
         {
@@ -194,6 +197,7 @@ public sealed partial class RigidDynamicsWorld
         var positionWorkspace = _coupledJointPosition64Enabled || shapeMode ? new TickPositionWorkspace(candidate.Length) : null;
         for (int substep = 0; substep < 4; substep++)
         {
+            diagnosticSubstep = substep;
             WakeComponents(candidate,activity);
             var h = Fix64.FromRaw(HRaw); int fIndex = 0;
             for (int i = 0; i < candidate.Length; i++)
@@ -355,6 +359,11 @@ public sealed partial class RigidDynamicsWorld
         LastIdleTickSkipped = false; LastSnapshotLengthReused = false;
         StampIdleTickProof();
         return result;
+        }
+        catch (RigidBodyException e)
+        {
+            throw new RigidBodyException(e.Code, $"tick={Tick}; substep={diagnosticSubstep}; activeProfile={ProfileDescription}; cause={e.Message}; guide=docs/getting-started.md#physics-adjustment-guide");
+        }
     }
 
     private int PositionSolve(ContactBody[] candidate,BodySleepState[]? activity=null,

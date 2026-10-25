@@ -27,7 +27,7 @@ public sealed partial class RigidDynamicsWorld
         }while(changed);
         var rows=Enumerable.Range(0,allContacts.Length).Where(i=>members.Contains(allContacts[i].BodyA)
             ||members.Contains(allContacts[i].BodyB)).ToArray();
-        if(rows.Length>32)throw new RigidBodyException("JOINT_CCD_CONTACT_COUNT");
+        if(rows.Length>32)throw RigidContactDiagnostics.Count(rows.Select(i => allContacts[i]), rows.Length);
         var selected=rows.ToHashSet();
         var freeRows=Enumerable.Range(0,allContacts.Length).Where(i=>!selected.Contains(i)).ToArray();
         var contacts=rows.Select(i=>allContacts[i]).ToArray();

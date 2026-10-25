@@ -49,10 +49,10 @@ internal static class DynamicsMath
         if (max == 0) throw new RigidBodyException("DYNAMICS_ZERO_AXIS");
         var scaled = v / Fix64.FromRaw(max); return scaled / scaled.Length();
     }
-    internal static void Bound(PhysicsVector3 v, long bound)
+    internal static void Bound(PhysicsVector3 v, long bound, string field = "vector", uint? body = null)
     {
         if (v.XRaw < -bound || v.XRaw > bound || v.YRaw < -bound || v.YRaw > bound || v.ZRaw < -bound || v.ZRaw > bound)
-            throw new RigidBodyException("DYNAMICS_BOUNDS");
+            throw new RigidBodyException("DYNAMICS_BOUNDS", $"body={body?.ToString() ?? "see activeProfile/caller"}; field={field}; actualRaw=({v.XRaw},{v.YRaw},{v.ZRaw}); minimumRaw={-bound}; maximumRaw={bound}; units=Q32.32");
     }
 }
 

@@ -48,7 +48,11 @@ public static class RigidContactSolver
     {
         var receipt = RigidBodyValidationReceipt.Current;
         if (receipt?.TryReuse(b, validateAngularSpeed) == true) return;
-        ValidateCore(b, validateAngularSpeed);
+        try { ValidateCore(b, validateAngularSpeed); }
+        catch (RigidBodyException e) when (e.Code is "DYNAMICS_BOUNDS" or "RIGID_BOUNDS")
+        {
+            throw new RigidBodyException(e.Code, $"body={b.State.Definition.Id}; shape={b.Geometry?.ShapeKind.ToString() ?? b.State.Definition.Shape.ToString()}; cause={e.Message}");
+        }
         receipt?.Remember(b, validateAngularSpeed);
     }
 
