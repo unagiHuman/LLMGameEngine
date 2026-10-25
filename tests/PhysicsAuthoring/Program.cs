@@ -33,3 +33,23 @@ catch(RigidBodyException e) when(e.Code == "JOINT_CCD_CONTACT_COUNT")
 }
 if(!crowdedBefore.AsSpan().SequenceEqual(crowded.Save()))throw new Exception("contact refusal changed owner");
 Console.WriteLine("PASS: 36 contacts rejected at unchanged maximum 32, active profile and retained owner.");
+
+var previewWorld = new RigidDynamicsWorld([body with { State = body.State with { Velocity = new(S,0,0) } }]);
+var original = previewWorld.Save();
+var direct = RigidDynamicsWorld.Load(original);
+for(int i=0;i<12;i++) direct.Step();
+var preview = PhysicsPreview.Run(previewWorld,12);
+if(!preview.Succeeded || preview.CompletedTicks!=12 || preview.FailureTick is not null || preview.Bodies[0].MaximumSpeedRaw!=S
+    || !preview.FinalSnapshot.AsSpan().SequenceEqual(direct.Save()) || !original.AsSpan().SequenceEqual(previewWorld.Save()))
+    throw new Exception("preview/direct Step equivalence or original retention");
+var failedPreview = PhysicsPreview.Run(lateWorld,8);
+if(failedPreview.Succeeded || failedPreview.CompletedTicks!=0 || failedPreview.FailureTick!=0 || failedPreview.Code!="DYNAMICS_BOUNDS"
+    || !failedPreview.FinalSnapshot.AsSpan().SequenceEqual(lateBefore) || !lateBefore.AsSpan().SequenceEqual(lateWorld.Save()))
+    throw new Exception("preview failure/old state");
+var contactPreview = PhysicsPreview.Run(crowded,1);
+if(contactPreview.Code!="JOINT_CCD_CONTACT_COUNT" || contactPreview.Bodies.Any(b=>b.MaximumContactCount!=4))
+    throw new Exception("preview contact observations");
+var inputPreview = PhysicsPreview.Run(previewWorld, 8, tick => new(Impulses: tick==2 ? [new(1,new(33*S,0,0),default)] : null));
+if(inputPreview.FailureTick!=2 || inputPreview.CompletedTicks!=2 || inputPreview.Code!="DYNAMICS_BOUNDS")throw new Exception("preview input failure tick");
+if(PhysicsPreview.Run(previewWorld,0).CompletedTicks!=0)throw new Exception("zero tick preview");
+Console.WriteLine("PASS: preview/production Step identical snapshot, per-body contact/speed observations, zero ticks, supplied input first-failure tick and unchanged original.");

@@ -212,6 +212,7 @@ public sealed partial class RigidDynamicsWorld
                 RigidContactSolver.Validate(b); candidate[i] = b;
             }
             var geometryContacts = ContactsFor(candidate);
+            _previewObserver?.Invoke(candidate, geometryContacts);
             var contacts = activity is null ? geometryContacts : geometryContacts.Where(c=>!ConstraintSleeping(activity,c.BodyA,c.BodyB)).ToArray();
             if(activity is not null) contacts=contacts.OrderBy(c=>ConstraintIsland(activity,c.BodyA,c.BodyB)).ThenBy(c=>c.BodyA).ThenBy(c=>c.BodyB).ThenBy(c=>c.ChildA).ThenBy(c=>c.ChildB).ThenBy(c=>c.FeatureId).ToArray();
             var jointOrder=Enumerable.Range(0,_joints.Length).Where(j=>!ConstraintSleeping(activity,_joints[j].BodyA,_joints[j].BodyB)).ToArray();
@@ -292,6 +293,7 @@ public sealed partial class RigidDynamicsWorld
                 catch(RigidBodyException e) when(e.Code=="RIGID_ANGULAR_SPEED")
                 { throw new RigidBodyException(e.Code,$"tick={Tick},substep={substep},body={body.State.Definition.Id},finalOmega={RigidContactSolver.AngularVelocity(body).LengthRaw()};cause={e.Message}"); }
             }
+            _previewObserver?.Invoke(candidate, contacts);
             var solved = new PersistentContact[contacts.Length];
             for (int i = 0; i < contacts.Length; i++)
             {
@@ -320,6 +322,7 @@ public sealed partial class RigidDynamicsWorld
                 }
             }
             cache = refreshed.ToArray(); ValidateState(candidate, cache, states);
+            if (_previewObserver is { } observe) observe(candidate, ContactsFor(candidate));
             timing?.Boundary(StepTimingPhase.Validation);
         }
         FinishSleepTick(candidate,activity,ref cache,states);

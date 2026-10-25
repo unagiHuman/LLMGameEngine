@@ -38,6 +38,8 @@ InputActionState.Active is the held state (there is no Held property). Pressed /
 
 ## Physics preflight and profile combinations
 
+First run [headless PhysicsPreview.Run(world, ticks)](../examples/physics-preview/README.md) on the proposed World. It uses production Step on an owned saved clone, reports per-body speed/contact/bounds observations and the first failure tick/diagnostic, and preserves the original World. Use the same per-tick inputs as your game; inspect the sample scope before treating a maximum as a safety proof.
+
 Call RigidDynamicsWorld.ValidateBody(contactBody) for body settings, or ValidateConfiguration with the same arguments as the constructor before adopting a World. Optional stabilizationV19 and requireBodyStateChanges check those additional contracts. Results report the first production Code / Message; success does not predict future impulses or contacts. The implementation uses the same checks as actual construction.
 
 | Profile / operation | Limits and combinations |
