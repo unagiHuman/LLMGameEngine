@@ -419,7 +419,7 @@ The binary manifest fixes payload lengths and SHA256. Each generated game pins i
     if($generatorCurrent.InputKey -cne $generator.InputKey){throw 'Generator source/tool/package inputs changed during SDK export.'}
     foreach($tool in $taskNugetTools){if((Get-FileHash -LiteralPath $tool.path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $tool.sha256){throw 'NuGet content hash tools changed during export.'}}
     $taskSourceKey=Get-EngineBuildHash @($taskSourceFiles | ForEach-Object {$_.path+'|'+$_.sha256+'|'+$_.bytes})
-    $taskRevision=(& git -c "safe.directory=$($taskRoot.Replace('\','/'))" -C $taskRoot rev-parse HEAD).Trim()
+    $taskRevision=(& git -c 'safe.directory=*' -C $taskRoot rev-parse HEAD).Trim()
     if($LASTEXITCODE -ne 0){throw 'Source revision cannot be read.'}
     $files=@(Get-SdkFiles $script:SdkOutput | Where-Object {-not $_.path.StartsWith('sources/',[StringComparison]::Ordinal)})
     $manifest=[ordered]@{schemaVersion=1;contract='engine-binary-sdk-v1';sdkVersion='10.0.401';targetFramework='net10.0';runtimeIdentifier='win-x64';sourceRevision=$taskRevision;sourceFingerprint=$taskSourceKey;sourcesPath='sources';sourceManifestPath=$null;profiles=$taskProfiles;files=$files}

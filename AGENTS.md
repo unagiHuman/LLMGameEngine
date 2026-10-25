@@ -1,3 +1,5 @@
+2026-10-26：[lock分離とSDK公開](plans/engine-infra-lock-publish-progress.md)。通常Source／Liveのlock不整合とdetached公開を修正。PhysicsのGameplay追加意図を履歴・仕様で確認し、DLL名完全一致と固定lock許可リストを修正、bundle33条件成功。統合・SDK公開の最終結果は共通rootの `artifacts/engine-infra-lock-publish-last-message.md` を参照。共有engine worktreeへ書込みなし。
+
 2026-10-26：[第1段階D GPU選択修正](plans/engine-limits-phase1d-progress.md#2026-10-26gpu選択の番号依存を修正)。実ドライバー選択・UUID重複排除を追加。今回の確認・公開結果は専用報告を参照。
 
 2026-10-26：[エンジン上限 第1段階D](plans/engine-limits-phase1d-progress.md)を実装。LiveのModule明示予算・背景Reload・I診断、ConsoleのDPV7／TPB3・予算継承・保存復元、Catalog v91／Color Plan36、公開取得APIとSourceなしSDK例を接続。旧preset・const・既定・親予算は維持し、WebGPUの新方式は明示拒否。

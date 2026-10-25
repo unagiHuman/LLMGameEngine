@@ -7,4 +7,8 @@
     <ProjectReference Include="../Engine.Rendering/Engine.Rendering.csproj" />
     <PackageReference Include="Silk.NET.Vulkan" Version="[2.23.0]" />
   </ItemGroup>
+  <!-- 通常SourceのCoreCLR用lock。NativeAOT・開発用・明示指定のlockは維持する。 -->
+  <PropertyGroup>
+    <NuGetLockFilePath Condition="'$(EnableGameDevelopment)' != 'true' and '$(PublishAot)' != 'true'">packages.source-coreclr.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
 </Project>
