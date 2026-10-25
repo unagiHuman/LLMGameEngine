@@ -1,0 +1,40 @@
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+
+namespace Engine.Rendering.Browser;
+
+public static unsafe partial class BrowserExports
+{
+    private static partial CodeGameSession Create(string gameId,string sourceHash);
+    private static Engine.Rendering.CodeGameSession? game;
+    private static nint text;
+    private static string error = "";
+    private static int Attempt(Action operation) { try { operation();error="";return 1; }catch(Exception e){error=e.ToString();return 0;} }
+    private static nint Query(Func<string> query) { try { return Text(query()); } catch(Exception e) { error=e.ToString();return 0; } }
+    private static string Read(byte* p,int n) => p!=null&&n is >=0 and <=1048576?new UTF8Encoding(false,true).GetString(new ReadOnlySpan<byte>(p,n)):throw new ArgumentException("TRAIL_TEXT_BOUNDS");
+    private static nint Text(string value)
+    {
+        byte[] data=Encoding.UTF8.GetBytes(value);if(data.Length>1048576)throw new ArgumentException("TRAIL_TEXT_BOUNDS");
+        nint next=(nint)NativeMemory.Alloc((nuint)data.Length+1);if(next==0)throw new OutOfMemoryException();
+        data.CopyTo(new Span<byte>((void*)next,data.Length));((byte*)next)[data.Length]=0;NativeMemory.Free((void*)text);return text=next;
+    }
+    [UnmanagedCallersOnly(EntryPoint="trail_alloc")]public static nint Allocate(int n)=>n is >0 and <=1048577?(nint)NativeMemory.Alloc((nuint)n):0;
+    [UnmanagedCallersOnly(EntryPoint="trail_free")]public static void Free(nint p)=>NativeMemory.Free((void*)p);
+    [UnmanagedCallersOnly(EntryPoint="trail_init")]public static int Initialize(byte* p,int n)=>Attempt(()=>
+    {
+        string value=Read(p,n);
+        using var identity=value.StartsWith('{')?JsonDocument.Parse(value):null;
+        game=Create(identity?.RootElement.GetProperty("gameId").GetString()??"lantern-trail",identity?.RootElement.GetProperty("sourceHash").GetString()??value);
+    });
+    [UnmanagedCallersOnly(EntryPoint="trail_tick")]public static int Tick(int x,int z,int dash)=>Attempt(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).Tick(x,z,dash!=0));
+    [UnmanagedCallersOnly(EntryPoint="trail_controls")]public static int Controls(int right,int up,int dash)=>Attempt(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).Controls(right,up,dash!=0));
+    [UnmanagedCallersOnly(EntryPoint="trail_look")]public static int Look(int night)=>Attempt(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).SetLook(night));
+    [UnmanagedCallersOnly(EntryPoint="trail_camera")]public static int Camera(int close)=>Attempt(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).CloseCamera=close!=0);
+    [UnmanagedCallersOnly(EntryPoint="trail_state")]public static nint State()=>Query(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).State());
+    [UnmanagedCallersOnly(EntryPoint="trail_frame")]public static nint Frame()=>Query(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).Frame());
+    [UnmanagedCallersOnly(EntryPoint="trail_save")]public static nint Save()=>Query(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).Save());
+    [UnmanagedCallersOnly(EntryPoint="trail_restore")]public static int Restore(byte* p,int n)=>Attempt(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).Restore(Read(p,n)));
+    [UnmanagedCallersOnly(EntryPoint="trail_error")]public static nint Error()=>Text(error);
+    [UnmanagedCallersOnly(EntryPoint="trail_dispose")]public static int Dispose()=>Attempt(()=>{game=null;NativeMemory.Free((void*)text);text=0;});
+}
