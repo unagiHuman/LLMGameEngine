@@ -40,7 +40,7 @@ internal static class ApiIndex
             json.WriteEndArray(); json.WriteEndObject();
         }
         var md = new StringBuilder("# Public API index\n\n[Start here](getting-started.md). Search a type, member or diagnostic code. Exact assembly paths identify runtime variants; profiles.json maps templates to these assemblies. Inherited members are listed on their declaring type. Empty summaries mean no XML comment exists.\n");
-        md.AppendLine("\n## Authoring examples and diagnostics\n\n- [Same Step → display / Inspect / Save / Load](../examples/state-checkpoint/README.md)\n- Existing templates: scene-spawn-wave (Spawn / Wave), scene-physics2d and physics-walk (Character), scene-camera (Camera). Exact profiles: [profiles.json](profiles.json).\n- [Text / input diagnostics, physics profile limits, renderer construction and scene ids](getting-started.md). Search Held → InputActionState.Active; there is no Held member.\n");
+        md.AppendLine("\n## Authoring examples and diagnostics\n\n- [Same Step → display / Inspect / Save / Load](../examples/state-checkpoint/README.md)\n- Existing templates: scene-spawn-wave (Spawn / Wave), scene-physics2d and physics-walk (Character), scene-camera (Camera). Exact profiles: [profiles.json](profiles.json).\n- [Capture extents, factory and PipelineFrameCapture members](getting-started.md#capture-extents-and-return-values)\n- [Text / input diagnostics, physics profile limits, renderer construction and scene ids](getting-started.md). Search Held → InputActionState.Active; there is no Held member.\n");
         foreach (var category in entries.GroupBy(e => Category(e.Type)).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
             md.Append("\n## ").AppendLine(category.Key);
@@ -90,7 +90,7 @@ internal static class ApiIndex
                 string name = reader.GetString(method.Name);
                 var signature = method.DecodeSignature(names, (object?)null);
                 var parameters = method.GetParameters().Select(reader.GetParameter).Where(p => p.SequenceNumber > 0).ToArray();
-                string args = string.Join(", ", signature.ParameterTypes.Select((t, i) => t + " " + (i < parameters.Length ? reader.GetString(parameters[i].Name) + ((parameters[i].Attributes & ParameterAttributes.Optional) != 0 ? " = optional" : "") : "arg" + i)));
+                string args = string.Join(", ", signature.ParameterTypes.Select((t, i) => t + " " + (i < parameters.Length ? reader.GetString(parameters[i].Name) + ((parameters[i].Attributes & ParameterAttributes.Optional) != 0 ? " = " + DefaultValue(reader, parameters[i].GetDefaultValue()) : "") : "arg" + i)));
                 int arity = method.GetGenericParameters().Count;
                 string id = "M:" + full + "." + name.Replace('.', '#') + (arity == 0 ? "" : "\u0060\u0060" + arity);
                 if (signature.ParameterTypes.Length > 0) id += "(" + string.Join(",", signature.ParameterTypes) + ")";
@@ -111,7 +111,7 @@ internal static class ApiIndex
                 var field = reader.GetFieldDefinition(h);
                 if ((field.Attributes & FieldAttributes.FieldAccessMask) != FieldAttributes.Public) continue;
                 string name = reader.GetString(field.Name);
-                Add("field", "public " + ((field.Attributes & FieldAttributes.Static) != 0 ? "static " : "") + field.DecodeSignature(names, (object?)null) + " " + name, "F:" + full + "." + name);
+                Add("field", "public " + ((field.Attributes & FieldAttributes.Literal) != 0 ? "const " : (field.Attributes & FieldAttributes.Static) != 0 ? "static " : "") + field.DecodeSignature(names, (object?)null) + " " + name + (field.GetDefaultValue().IsNil ? "" : " = " + DefaultValue(reader, field.GetDefaultValue())), "F:" + full + "." + name);
             }
             foreach (var h in type.GetEvents())
             {
@@ -121,6 +121,15 @@ internal static class ApiIndex
                 Add("event", "public event " + names.Entity(e.Type) + " " + name, "E:" + full + "." + name);
             }
         }
+    }
+    private static string DefaultValue(MetadataReader reader, ConstantHandle handle)
+    {
+        if (handle.IsNil) return "default";
+        var constant=reader.GetConstant(handle); var blob=reader.GetBlobReader(constant.Value);
+        object? value=blob.ReadConstant(constant.TypeCode);
+        return value switch { null => "default", bool b => b ? "true" : "false",
+            string s => '"' + JsonEncodedText.Encode(s).ToString() + '"', char c => "'" + c + "'",
+            IFormattable v => v.ToString(null, System.Globalization.CultureInfo.InvariantCulture), _ => "default" };
     }
     private sealed class Names(MetadataReader metadata) : ISignatureTypeProvider<string, object?>
     {

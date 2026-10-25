@@ -11,7 +11,7 @@ public sealed record RenderPipelineSettings(int RenderWidth = 256, int RenderHei
     {
         if (RenderWidth is < 16 or > 512 || RenderHeight is < 16 or > 512 || OutputWidth is < 16 or > 512 || OutputHeight is < 16 or > 512 ||
             (long)RenderWidth * RenderHeight > 262144 || (long)OutputWidth * OutputHeight > 262144)
-            throw new RenderContractException("PIPELINE_EXTENT");
+            throw new RenderContractException("PIPELINE_EXTENT", $"requested render={RenderWidth}x{RenderHeight}, output={OutputWidth}x{OutputHeight}; each axis=16..512 px; each area<=262144 pixels; render/output independent; gpuPresentation uses fixed 1920x1080 (query ForwardRenderer.QueryExtentLimits).");
         if (!float.IsFinite(BloomThreshold) || !float.IsFinite(BloomIntensity) || !float.IsFinite(Exposure) || !float.IsFinite(Contrast) || !float.IsFinite(Saturation))
             throw new RenderContractException("PIPELINE_SETTINGS_NONFINITE");
         if (BloomThreshold is < 0 or > 100 || BloomIntensity is < 0 or > 4 || Exposure is < .01f or > 16 || Contrast is < 0 or > 4 || Saturation is < 0 or > 4)

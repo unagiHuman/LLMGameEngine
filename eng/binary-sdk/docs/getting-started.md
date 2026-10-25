@@ -58,3 +58,22 @@ For typed primitive scenes, Engine.Gameplay.Scene.PrimitiveScene.Create(...).Bin
 ## State and checkpoint example
 
 [The generic state-checkpoint example](../examples/state-checkpoint/README.md) shows Step → display / Inspect / Save/Load, strict candidate adoption and saved previous input / phase. Existing templates supply Spawn/Wave (scene-spawn-wave), Character (scene-physics2d / physics-walk), and Camera (scene-camera); profiles.json and the API index identify their exact public assemblies. They are unchanged examples, not evaluation answers.
+
+## Capture extents and return values
+
+RenderPipelineSettings() defaults: render 256x256, output 256x256, Bloom=false, BloomThreshold=1, BloomIntensity=0.2, Exposure=Contrast=Saturation=1, Fxaa=false. Optional argument defaults in the index come from distributed DLL metadata.
+Query renderer.QueryExtentLimits() for the actual Device/Profile and effective Render/Output/Capture range. Offscreen explicit pipelines use 16..512px per axis and <=262144 pixels per image; output can differ from render. Default offscreen is fixed 256x256; gpuPresentation is fixed 1920x1080, independent of window client size. Neural x2 requires output=2*render and render axes<=256. No automatic clamp occurs.
+
+```csharp
+using var renderer = ForwardRenderer.CreatePipeline(shaderPaths,
+    new RenderPipelineSettings(), pipelinePaths);
+RenderExtentLimits limits = renderer.QueryExtentLimits();
+PipelineFrameCapture capture = renderer.CapturePipeline(input);
+// Owned RGBA8 bytes, top-left row order; capture width/height are OUTPUT dimensions.
+byte[] rgba = capture.ColorRgba;
+int width = capture.OutputWidth, height = capture.OutputHeight;
+// Also public: RenderWidth/Height, Binding, Settings, Graph, PassTimings, Resources,
+// Origin, Scope, ExecutedBarriers, GpuTimestamps, ModelHash, PostShaderHash.
+```
+
+shaderPaths, pipelinePaths and input are the game's cooked paths and accepted ForwardFrameInput. CreateDefault(shaderPaths) pairs with Capture(input) returning ForwardFrameCapture; PIPELINE_CAPTURE_REQUIRED explains the explicit-pipeline pairing. PIPELINE_EXTENT reports requested dimensions and the unchanged offscreen range.
