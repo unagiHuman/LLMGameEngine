@@ -1,0 +1,75 @@
+[
+  {
+    "exitCode": 0,
+    "state": {
+      "tick": 64,
+      "won": false,
+      "lost": false,
+      "score": 2,
+      "collected": 2,
+      "remainingSeconds": 29
+    },
+    "taskId": "m1-collect",
+    "visibleWindow": true,
+    "nativeInput": true
+  },
+  {
+    "exitCode": 0,
+    "state": {
+      "tick": 19,
+      "won": false,
+      "lost": false,
+      "score": 0,
+      "throws": 1,
+      "pinsDown": 0,
+      "ended": false
+    },
+    "taskId": "m2-bowling",
+    "visibleWindow": true,
+    "nativeInput": true
+  },
+  {
+    "exitCode": 0,
+    "state": {
+      "tick": 97,
+      "won": false,
+      "lost": false,
+      "score": 0,
+      "retries": 0,
+      "positionZ": 3.9375
+    },
+    "taskId": "m3-platformer",
+    "visibleWindow": true,
+    "nativeInput": true
+  },
+  {
+    "exitCode": 0,
+    "state": {
+      "tick": 84,
+      "won": false,
+      "lost": false,
+      "score": 3,
+      "wave": 1,
+      "kills": 3,
+      "health": 3
+    },
+    "taskId": "m4-wave-defense",
+    "visibleWindow": true,
+    "nativeInput": true
+  },
+  {
+    "exitCode": 0,
+    "state": {
+      "tick": 90,
+      "won": false,
+      "lost": false,
+      "score": 0,
+      "cooked": 0,
+      "burned": 0,
+      "selected": 0
+    },
+    "taskId": "m5-bbq",
+    "visibleWindow": true,
+    "nativeInput": true
+  }
+]

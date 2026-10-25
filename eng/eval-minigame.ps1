@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string]$Workspace,
     [ValidateSet('Prepare','Build','Check','Finish')][string]$Action='Prepare',
     [string]$Sdk,
-    [ValidateSet('Evaluation','NegativeControl')][string]$Purpose='Evaluation',
+    [ValidateSet('Evaluation','NegativeControl','Calibration')][string]$Purpose='Evaluation',
     [ValidateSet('Unknown','Yes','No')][string]$HumanIntervention='Unknown',
     [Nullable[long]]$Tokens,
     [string]$TokenReason='Agent token telemetry was not supplied.',
@@ -111,15 +111,17 @@ if($Action -ceq 'Prepare'){
     if($taskWorkspace.Equals($taskHome,[StringComparison]::OrdinalIgnoreCase) -or $taskWorkspace.StartsWith($taskHome+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Workspace cannot be inside trusted evaluator storage.'}
     $manifest=Read-EvalManifest
     if(-not $Sdk){
-        $candidate=Get-ChildItem -LiteralPath (Join-Path $taskRoot 'artifacts/binary-sdk') -Directory | Where-Object {Test-Path -LiteralPath (Join-Path $_.FullName 'binary-sdk.json')} | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        if(-not $candidate){throw 'Select a completed normal binary SDK with -Sdk.'};$Sdk=$candidate.FullName
+        $ancestor=$taskRoot
+        while($ancestor -and -not(Test-Path -LiteralPath (Join-Path $ancestor 'artifacts/engine-sdk/current.json'))){$ancestor=[IO.Path]::GetDirectoryName($ancestor)}
+        if(-not $ancestor){throw 'Select the published SDK with -Sdk or publish artifacts/engine-sdk/current.json.'}
+        $Sdk=(Get-Content -LiteralPath (Join-Path $ancestor 'artifacts/engine-sdk/current.json') -Raw|ConvertFrom-Json).sdk
     }
     $Sdk=[IO.Path]::GetFullPath($Sdk);$sdkManifestPath=Join-Path $Sdk 'binary-sdk.json'
     $sdkHash=Get-EvalHash $sdkManifestPath
     $sdkManifest=Get-Content -LiteralPath $sdkManifestPath -Raw | ConvertFrom-Json -AsHashtable
     . (Join-Path $Sdk 'dotnet-host.ps1');$dotnet=Resolve-BinarySdkDotnet -SdkRoot $Sdk
     $null=[IO.Directory]::CreateDirectory($taskRun);$null=[IO.Directory]::CreateDirectory($taskWorkspace)
-    $sourceFree=Join-Path $taskHome ('sdks/'+$sdkHash)
+    $sourceFree=Join-Path $taskRoot ('artifacts/es/'+$sdkHash.Substring(0,12))
     if(-not(Test-Path -LiteralPath $sourceFree)){
         $null=[IO.Directory]::CreateDirectory($sourceFree)
         # Copy exactly the signed-by-hash build payload; sources/ is never copied.
@@ -208,6 +210,7 @@ try{
         $compile=Invoke-EvalProcess $state.dotnet @('build',(Join-Path $taskRun 'frozen/eval/minigames/shared/Runner.csproj'),'-c','Release','--configfile',(Join-Path $state.sdk 'NuGet.Config'),'--artifacts-path',(Join-Path $taskRun 'runner-build'),('-p:NuGetLockFilePath='+(Join-Path $taskRun 'runner-build/packages.lock.json')),'-o',$runner,'-p:NuGetAudit=false','-p:UseSharedCompilation=false','-m:1','-nr:false') (Join-Path $attempt 'runner-build.log')
         if($compile.exitCode -ne 0){throw ('Evaluator infrastructure build failed: '+$compile.log)}
     }
+    $env:MINIGAME_SHADERS=Join-Path $state.sdk 'shaders'
     $replay=Join-Path $taskRun ('frozen/eval/minigames/'+$Task+'/check/replay.json')
     $checkerOutput=Join-Path $attempt 'checker.json'
     $check=Invoke-EvalProcess $state.dotnet @((Join-Path $runner 'Runner.dll'),(Join-Path $product 'MiniGame.dll'),$replay,$checkerOutput,$Gpu.IsPresent.ToString().ToLowerInvariant()) (Join-Path $attempt 'checker.log') 30

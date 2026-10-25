@@ -1,0 +1,15 @@
+{
+  "success": {
+    "timedOut": false,
+    "exitCode": 0,
+    "elapsedSeconds": 0.4196646,
+    "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\calibration-v1\\process-success.log"
+  },
+  "llmInvocations": 0,
+  "timeout": {
+    "timedOut": true,
+    "exitCode": 124,
+    "elapsedSeconds": 1.0358011,
+    "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\calibration-v1\\process-timeout.log"
+  }
+}

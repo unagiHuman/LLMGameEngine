@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "runId": "b37bb6485c548036aeb00de2562ca5790736509a26ae6ee16639d50ee4c3138b",
+  "taskId": "m2-bowling",
+  "purpose": "Calibration",
+  "status": "failed",
+  "startedAt": "2026-10-25T05:17:28.2981612+00:00",
+  "endedAt": "2026-10-25T05:18:15.3267297+00:00",
+  "elapsedSeconds": 47.0285685,
+  "completed": false,
+  "checks": {
+    "integrity": "passed",
+    "build": {
+      "exitCode": 0,
+      "timedOut": false,
+      "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\b37bb6485c548036aeb00de2562ca5790736509a26ae6ee16639d50ee4c3138b\\attempt-1\\build.log",
+      "passed": true,
+      "warnings": 0
+    },
+    "headless": {
+      "error": "No checker output; crash or timeout.",
+      "passed": false
+    },
+    "replay": {
+      "exitCode": 124,
+      "timedOut": true,
+      "passed": false,
+      "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\b37bb6485c548036aeb00de2562ca5790736509a26ae6ee16639d50ee4c3138b\\attempt-1\\checker.json"
+    },
+    "capture": "not passed or not reached; see case evidence"
+  },
+  "buildFailures": 0,
+  "buildAttempts": 1,
+  "checkerInvocations": 1,
+  "changedFiles": 3,
+  "linesAdded": 215,
+  "linesRemoved": 22,
+  "humanIntervention": "Unknown",
+  "tokens": null,
+  "tokenReason": "Agent token telemetry was not supplied.",
+  "manifestSha256": "26ebc3ee5d63d130222ffcc89497201f545eb294ca5274d463f984e3914566a7",
+  "sdkManifestSha256": "8a7832334cb9b4d7df4761076271f3f353a91b8f97f14edbef8ed1604883f1cc",
+  "workspace": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\w\\c2\\m2",
+  "counterScope": "All Build/Check/Finish calls through this harness, including agent Check calls. Direct external builds cannot be observed.",
+  "binaryChangedFiles": 0
+}

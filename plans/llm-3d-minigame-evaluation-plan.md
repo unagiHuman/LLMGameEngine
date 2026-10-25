@@ -6,7 +6,7 @@
 
 最終目標は、自然環境の中で鹿肉をバーベキューするゲーム。当面は「公開C# SDKを使って、LLMが3Dゲームをすぐ作れるか」を5本のミニゲームで測り、制作の詰まりからエンジンの優先順位を決める。機能の存在・GPU数値検査と、制作成功率・修正回数・操作数・完成時間を区別する。
 
-この工程は課題・判定器・計測基盤と空ゲームの負例確認まで。LLMに課題を解かせる評価runは実施しない。負例が不合格になることは、正しい解答が合格することや画質の保証ではない。
+校正結果と隔離runnerは[校正報告](../artifacts/llm-minigame-eval/calibration-v1/report.md)を参照する。実LLMに課題を解かせる評価runは別途の明示指示で開始する。参照解答の状態・Capture校正と、制作能力・画質の受理は区別する。
 
 ## 初回の課題
 
@@ -26,7 +26,7 @@
 
 | 項目 | 意味・範囲 |
 |---|---|
-| taskId / purpose / runId | 課題・Evaluation/NegativeControl・Workspaceから作る識別子 |
+| taskId / purpose / runId | 課題・Evaluation/NegativeControl/Calibration・Workspaceから作る識別子 |
 | startedAt / endedAt / elapsedSeconds | 空scaffoldの準備完了から当該呼出終了までのUTCと実時間。途中Checkは暫定値 |
 | status / completed / checks | integrity、Build・警告数、headless、replay、capture、終了状態。基盤障害は制作失敗と分ける |
 | buildAttempts / buildFailures | harnessのBuild/Check/Finishが起動するBuildの累積回数・失敗数 |
@@ -40,18 +40,21 @@
 
 ## 実行手順
 
-前提は通常SDK Buildの成功。初回は engineのSDK v5を利用し、SDK payloadをhash照合して `sources/` を含まない配布物を保護領域へ作る。エンジンsourceをBuild入力に加えない。
+使用するSDKは共通 `artifacts/engine-sdk/current.json` が指す公開済みビルド。harnessはpayloadを照合し、`sources/` を除いた短い保護パスへ固定する。source checkoutをゲームのBuild入力に加えない。新しいWorkspaceは作成後に移動しない。
 
-専用checkoutのrootから、未使用のWorkspaceを指定する（以下は例であり、LLM評価の実行許可ではない）。
+実評価は別途承認された段階で、専用checkoutからrunnerを使う。以下は手順例であり、評価runの実行許可ではない。
 
 ```powershell
-pwsh -NoProfile -File eng/eval-minigame.ps1 -Task m1-collect -Workspace artifacts/llm-minigame-workspaces/run-001 -Sdk <absolute-sdk-path>
-# 管理者がtask.mdと公開SDK・空Gameだけをagentに提示する。
-pwsh -NoProfile -File eng/eval-minigame.ps1 -Task m1-collect -Workspace artifacts/llm-minigame-workspaces/run-001 -Action Build
-pwsh -NoProfile -File eng/eval-minigame.ps1 -Task m1-collect -Workspace artifacts/llm-minigame-workspaces/run-001 -Action Check
-pwsh -NoProfile -File eng/eval-minigame.ps1 -Task m1-collect -Workspace artifacts/llm-minigame-workspaces/run-001 -Action Finish -HumanIntervention No -TokenReason 'Telemetry unavailable'
-pwsh -NoProfile -File eng/eval-summary.ps1
+pwsh -NoProfile -File eng/eval-run-agent.ps1 -Task m1-collect -RunId run-001 -Model <model> -ReasoningEffort <effort> -TimeLimitMinutes 60 -Gpu
+pwsh -NoProfile -File eng/eval-summary.ps1 -Purpose Evaluation
+pwsh -NoProfile -File eng/eval-summary.ps1 -Purpose Calibration
 ```
+
+runnerはPrepare後、Workspaceの `README-AGENT.md`／`build.ps1`／`selfcheck.ps1` を用意する。自己確認は凍結checkerを読取り専用で呼び、Build製品・NuGet cache・一時ファイル・結果・呼出記録をWorkspace内へ出す。自己申告の呼出回数は改変可能であり、正式判定には用いない。
+
+管理者側で境界を検査してからagentを起動し、終了／timeout後に正式Build→Check→Finishを行う。モデル指定・reasoning effort・制限時間・実行時間・JSON transcriptを保護領域へ記録する。usageが得られない場合はtokenをnullとし理由を残す。正式判定のcounterと自己確認のcounterを分ける。開始に失敗したrunも成功集計へ混ぜない。
+
+参照解答は `eval/minigame-references` branchだけに保存し、engineへマージしない。校正でだけ、管理者が `-Purpose Calibration -DummySource <isolated-input>` を指定し、LLMの代わりにコピーだけをするダミーをsandbox内で実行できる。実評価Workspaceへ参照解答やそのpathを渡さない。
 
 空ゲームの負例だけを確認する入口：
 
@@ -66,8 +69,8 @@ pwsh -NoProfile -File eng/verify-eval-minigame.ps1 -OutputDirectory artifacts/ll
 - Build成功・警告数記録、短時間headless実行・tick進行・例外なし、固定replayの期待状態を分けて保存。ゲームの合格は全caseの成功を要求する。負例はBuildとheadlessが通り、少なくとも1caseがゲーム状態の期待違反で不合格になることを要求する。Resetなどの部分動作が空ゲームで通っても全体合格にはならない。
 - `-Gpu` 指定時だけ実RendererのP6画像を検査する。未指定は未確認。非黒・非単色という最低限の画像検査であり、写実性・自然さ・性能の受理ではない。GPUがある正式評価では別途実画面確認も行う。
 - 課題・replay・checker・実行scriptはmanifestでSHA256を固定する。Prepareでsnapshotとmanifest hashを保持し、Check/Finish前に現物・snapshot・公開contract・taskの変更を拒否してdisqualifiedと記録する。SDKはmanifest pinとBuild wrapperのpayload検査を使う。
-- 評価agentは判定器・manifest・SDK・承認baselineを書き換えられない実行環境へ隔離する。path分離とhash照合は実装しているが、同じOS利用者権限の悪意あるprocessに対するsandboxではない。agentへrepository全体の編集権限を渡さず、保護領域を別権限で管理する工程は本評価前に必要。
-- この段階で未受理のdraftを完成baselineとは呼ばない。後で判定器の欠陥を直す場合は別version・hash・理由を保存し、失敗原本を残す。agentが成功するよう期待値や予算を緩めない。異なる版のrunを直接比較しない。参照解答は作らず、必要なら評価対象と隔離した管理者側で用意する。
+- 評価agentは判定器・manifest・SDK・承認baselineを書き換えられない実行環境へ隔離する。Windowsのworkspace-write相当profileを使い、保護領域・eval・SDK・他のrepository fileへの書込み拒否を管理者が検査する。参照用worktree・git履歴・他runを読取り拒否する。native sandboxの読取り拒否ACLはsandbox用アカウントへ残るため、校正と評価は排他で運用し、手動で隔離を解除しない。自己確認の出力は権威ある結果ではない。実LLMの起動自体は今回未検証。
+- この段階で未受理のdraftを完成baselineとは呼ばない。後で判定器の欠陥を直す場合は別version・hash・理由を保存し、失敗原本を残す。agentが成功するよう期待値や予算を緩めない。異なる版のrunを直接比較しない。参照解答は隔離された管理者用branchにだけ保存し、評価agentには提供しない。
 
 ## 次の評価と拡張
 

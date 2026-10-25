@@ -2,6 +2,8 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-10-25：ミニゲーム校正と隔離runnerを専用worktreeで実行。公開SDK 20261025-042722-d57b31e、参照5本の全10case・GPU Capture、実Window native入力、空ゲーム負例5本、sandbox内Build/selfcheck・書込み拒否とダミー通し確認を完了。task/replay/checker・期待値・30秒枠は不変、manifest v4と旧版・失敗原本を保持。参照解答はeval/minigame-referencesへ単独pushしengineへ含めない。実LLM run0、実agent起動・画質・性能・他Runtimeは未確認。[報告](../../artifacts/llm-minigame-eval/calibration-v1/report.md)。
+
 2026-10-25：Phase 1/2停止記録だけをengineの5063f1eへcommit後、codex/llm-minigame-eval専用worktreeへ指定draft24fileをSHA256照合して移動。負例Workspaceを保護領域外へ修正しguard維持、checkerの親AOT設定継承を遮断。新規v3で空ゲーム5本を各警告0/エラー0のBuild・headless後に期待したゲーム条件で拒否し、checker Compile・累積回数・変更行数・時刻・人/token field・集計を確認。v2のchecker Compile失敗原本は保持。評価計画・AGENTS目標2行を追加、LLM run0、正解校正/GPU/制作能力は未確認。[報告](../../artifacts/llm-minigame-eval/report.md)。
 
 2026-10-25：通常SDK v5・Showcase CoreCLR 2本・CPU28確認を成功し、e7958bfをorigin/engineへ通常push。評価基盤は5課題／凍結replay／入口をdraft作成したが、検証Workspaceを保護領域内へ指定した配置ミスで最初の空ゲーム準備がexit1。指示に従い修正retry・Phase2 commit／pushは停止。game生成・checker・LLM runは0。開始時のtracked lock259本は不変。[報告](../../artifacts/engine-followup/report.md)。
