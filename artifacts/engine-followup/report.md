@@ -29,7 +29,7 @@ AGENTS.md は **561,505 → 14,781 byte**（UTF-8）。元522段落のうち508�
 
 ## C — ブランチ運用・棚卸し
 
-未実施。
+[運用仕様](../../spec/git-branch-workflow-v1.md) と [全件棚卸し](../../plans/branch-inventory-2026-10-25.md) を作成。全63 ref、16 worktreeについて先端hash・committer日付・engineに対するahead/behind・worktree有無・推奨を記載した。基点はB完了の engine e1e69ae98ccbc33ff8e271bf593329336cf87c44。Git読み取りのみで、fetch・tag作成・削除・worktree変更なし。remoteは取得時点のローカル追跡refで、サーバー最新値とは断定していない。機械可読の全件は branch-inventory.json。AGENTSのブランチ運用節から仕様へ接続した。
 
 ## D — artifacts 棚卸し・証拠ルール
 

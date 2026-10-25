@@ -2,6 +2,8 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-10-25：engine follow-up C。[ブランチ運用](../../spec/git-branch-workflow-v1.md)と[棚卸し](../branch-inventory-2026-10-25.md)を作成。全63ref／16worktree、固定engine基点の差分と保持・整理候補を読み取りだけで記録し、削除・tag作成・worktree変更なし。
+
 2026-10-25：[engine follow-up](../../artifacts/engine-followup/report.md)。A は3つの通常lockを origin/main と同byteへ戻し generator の NU1004 を解消。通常SDKはSlang固定配布ZIP欠落で失敗、指示どおりpushしない。B はAGENTSの履歴508段落を領域別へ移動、保持14段落と合わせ元522段落のSHA-256欠落0。規則・現在地索引へ整理。
 
 2026-10-25：`engine` は `origin/main` を起点に既存エンジン機能を集約する統合ブランチ。learning-walk とエンジン専用ブランチの履歴を merge し、ゲームブランチからは共通エンジン部分だけを取り込む。main と既存ゲームブランチを変更せず、Windows CoreCLR Build と CPU 起動確認後に origin/engine へ通常 push する。統合判断と検証は artifacts/engine-branch-consolidation/report.md を参照。
