@@ -31,6 +31,17 @@ catch(TextAssetException e)when(e.Code=="TEXT_OPTIONS"){Check(e.Message.Contains
 var wrapped=WindowsTextRasterizer.Measure("generic label generic label",new(Width:128,Height:256,FontSize:20,Wrap:true));
 Check(wrapped.Fits&&wrapped.LineCount>1,"explicit wrapping measured");
 Reject("TEXT_LAYOUT_OVERFLOW",()=>WindowsTextRasterizer.Fit("generic label",new(Width:12,Height:12,FontSize:32),minimumFontSize:16));
+var adviceBefore=WindowsTextRasterizer.NativeObservation();
+var tinyOptions=new TextCookOptions(FontSize:32,Width:80,Height:20,Wrap:false);
+var advice=WindowsTextRasterizer.FitWithCanvasAdvice("Generic status label",tinyOptions,minimumFontSize:18);
+Check(!advice.Fits&&advice.Code=="TEXT_LAYOUT_OVERFLOW"&&advice.RequiredCanvasWidth>tinyOptions.Width,"minimum-font canvas advice");
+Check(advice.SuggestedCanvasOptions is not null&&WindowsTextRasterizer.Measure("Generic status label",advice.SuggestedCanvasOptions).Fits,"canvas suggestion remeasured");
+Check(!WindowsTextRasterizer.Cook("Generic status label",advice.SuggestedCanvasOptions).Metrics.Clipped,"explicit canvas adoption without clipping");
+var impossible=WindowsTextRasterizer.FitWithCanvasAdvice(new string('W',1000),tinyOptions,minimumFontSize:18);
+Check(!impossible.Fits&&impossible.RequiredCanvasWidth>1024&&impossible.SuggestedCanvasOptions is null,"oversize suggestion rejected without raising bound");
+Reject("TEXT_OPTIONS",()=>WindowsTextRasterizer.FitWithCanvasAdvice("label",tinyOptions with{Width=1025}));
+Check(WindowsTextRasterizer.FitWithCanvasAdvice("OK",new(Width:256,Height:64),12).Fits,"fit advice success");
+Check(WindowsTextRasterizer.NativeObservation().Live==adviceBefore.Live,"canvas advice native handles recovered");
 var before=WindowsTextRasterizer.NativeObservation();
 var jp=WindowsTextRasterizer.Cook("日本語の描画\n海の夕景と自由な視点",new(Width:640,Height:160,FontSize:40));
 Png.Write(Path.Combine(output,"japanese.png"),jp.Texture.Rgba,jp.Texture.Width,jp.Texture.Height);

@@ -135,7 +135,7 @@ SHAPE_DIMENSIONS reports shape, every actual dimension in metres and raw Q32.32,
 
 ## Text and input authoring preflight
 
-TextCookOptions.MaximumCanvasDimension is 1024 pixels per axis, including Padding. Call options.Validate() before any native text/layout/texture is created. Then Measure the actual string; if it does not fit, explicitly Fit (which returns adjusted options), and only then Cook. Fit cannot repair a 1025px canvas or invalid padding, and cannot fit below its minimumFontSize. Wrap controls line wrapping; no automatic clipping is enabled.
+TextCookOptions.MaximumCanvasDimension is 1024 pixels per axis, including Padding. Call options.Validate() before any native text/layout/texture is created. Then Measure the actual string; if it does not fit, explicitly Fit (which returns adjusted options), and only then Cook. Fit cannot repair a 1025px canvas or invalid padding, and cannot fit below its minimumFontSize. Use `WindowsTextRasterizer.FitWithCanvasAdvice` for a structured result: Fits=false includes RequiredCanvasWidth/Height at the minimum font, and SuggestedCanvasOptions only after a supported canvas was remeasured successfully. Explicitly adopt it after checking your UI region/viewport, or shorten/reflow and remeasure. [Small Capture and Window example](../examples/small-text/README.md) cooks text for both output sizes without implicit clipping. Wrap controls line wrapping; no automatic clipping is enabled.
 
 ```csharp
 var options = new TextCookOptions(FontSize: 32, Width: 512, Height: 128);
