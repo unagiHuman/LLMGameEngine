@@ -31,3 +31,9 @@ Validation: verify-physics-profile.ps1 passed 13 checks, including exact agreeme
 CreateDefault and CreatePipeline separate default construction from explicit settings / pipeline paths. Old constructors remain compatible. PIPELINE_ARGUMENTS reports null/provided state and both minimal factories before allocation. The scene-window template uses CreateDefault. Detail-bearing text/render exceptions preserve their original one-argument constructor signatures.
 
 Validation: verify-renderer-construction.ps1 passed five invalid-pair checks; both complete factory signatures compile. No GPU workload, shader, resource or rendering-algorithm change. Real GPU default-factory construction is checked with the generated game at publication.
+
+## 6. Scene identity / transform diagnostics
+
+Builder and raw scene diagnostics identify instance, objectId and zero / duplicate / invalid index / non-finite / non-invertible reason. Duplicate ids identify the existing instance. Transform validation retains its inverse for the unchanged normal path. XML docs and the guide point to PrimitiveScene.Bind for automatic per-scene sequential ids, with explicit nonoverlapping ranges for multiple bindings.
+
+Validation: verify-primitive-scene.ps1 passed 61 checks including all new diagnostic cases, unchanged accepted transform/topology after rejection, existing typed binding synchronization, lifetime and save/restore behavior. Initial interpolation / inverse-scope / test-name compile failures are retained; no guard was removed or relaxed. Diagnostic-only non-finite detail added after the successful run uses the same existing predicates.

@@ -121,7 +121,13 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
         if(validateAssetIds&&(Meshes.Select(mesh=>mesh.Id).Distinct(StringComparer.Ordinal).Count()!=Meshes.Length||Materials.Select(material=>material.Id).Distinct(StringComparer.Ordinal).Count()!=Materials.Length))throw new RenderContractException("ASSET_DUPLICATE_ID");
         var ids=new HashSet<uint>();int premultipliedInstances=0;foreach(var instance in Instances)
         {
-            if(instance.ObjectId==0||!ids.Add(instance.ObjectId)||instance.MeshIndex<0||instance.MeshIndex>=Meshes.Length||instance.MaterialIndex<0||instance.MaterialIndex>=Materials.Length||!RenderMath.Finite(instance.World)||!Matrix4x4.Invert(instance.World,out var inverse)||!RenderMath.Finite(inverse)||string.IsNullOrWhiteSpace(instance.SourceEntityId))throw new RenderContractException("INSTANCE_INVALID");
+            Matrix4x4 inverse=default;
+            string? reason=instance.ObjectId==0?"zero objectId":!ids.Add(instance.ObjectId)?"duplicate objectId":
+                instance.MeshIndex<0||instance.MeshIndex>=Meshes.Length?$"meshIndex={instance.MeshIndex}; allowed=0..{Meshes.Length-1}":
+                instance.MaterialIndex<0||instance.MaterialIndex>=Materials.Length?$"materialIndex={instance.MaterialIndex}; allowed=0..{Materials.Length-1}":
+                RenderInstanceDiagnostics.TransformReason(instance.World,out inverse);
+            if(reason is null&&string.IsNullOrWhiteSpace(instance.SourceEntityId))reason="empty sourceEntityId";
+            if(reason is not null)throw new RenderContractException("INSTANCE_INVALID",$"instance={instance.SourceEntityId}; objectId={instance.ObjectId}; reason={reason}; world={instance.World}");
             if(instance.CastShadow&&Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Additive)throw new RenderContractException("MATERIAL_ADDITIVE_CAST_SHADOW_UNSUPPORTED");
             if(Materials[instance.MaterialIndex].Blend is ForwardMaterialBlend.AlphaBlend or ForwardMaterialBlend.AlphaAdditive)
             {
@@ -133,9 +139,9 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
             if(Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Premultiplied&&++premultipliedInstances>1
                 &&Materials.Any(m=>m.Blend==ForwardMaterialBlend.Premultiplied&&!m.AuthorOrderedPremultiplied))
                 throw new RenderContractException("MATERIAL_PREMULTIPLIED_SINGLE_INSTANCE_REQUIRED");
-            var clip=instance.World*Camera.ViewProjection;var lightClip=instance.World*Camera.LightViewProjection;var normal=Matrix4x4.Transpose(inverse);if(!RenderMath.Finite(clip)||!RenderMath.Finite(lightClip))throw new RenderContractException("INSTANCE_NONFINITE");
+            var clip=instance.World*Camera.ViewProjection;var lightClip=instance.World*Camera.LightViewProjection;var normal=Matrix4x4.Transpose(inverse);if(!RenderMath.Finite(clip)||!RenderMath.Finite(lightClip))throw new RenderContractException("INSTANCE_NONFINITE",$"instance={instance.SourceEntityId}; objectId={instance.ObjectId}; reason=non-finite derived clip/vertex/normal; world={instance.World}");
             if(reuseVertices?.Invoke(instance)==true)continue;
-            foreach(var vertex in Meshes[instance.MeshIndex].Vertices.Concat(instance.LodCrossfade is{} fade?Meshes[fade.PreviousMeshIndex].Vertices:[])){var p=new Vector4(vertex.Position,1);var world=Vector4.Transform(p,instance.World);var n=Vector3.TransformNormal(vertex.Normal,normal);var eyeDirection=Camera.Eye-new Vector3(world.X,world.Y,world.Z);if(!RenderMath.Finite(world)||!RenderMath.Finite(Vector4.Transform(p,clip))||!RenderMath.Finite(Vector4.Transform(p,lightClip))||!RenderMath.Finite(n)||!float.IsFinite(n.LengthSquared())||n.LengthSquared()<1e-8f||!Camera.Orthographic&&(!RenderMath.Finite(eyeDirection)||!float.IsFinite(eyeDirection.LengthSquared())))throw new RenderContractException("INSTANCE_NONFINITE");}
+            foreach(var vertex in Meshes[instance.MeshIndex].Vertices.Concat(instance.LodCrossfade is{} fade?Meshes[fade.PreviousMeshIndex].Vertices:[])){var p=new Vector4(vertex.Position,1);var world=Vector4.Transform(p,instance.World);var n=Vector3.TransformNormal(vertex.Normal,normal);var eyeDirection=Camera.Eye-new Vector3(world.X,world.Y,world.Z);if(!RenderMath.Finite(world)||!RenderMath.Finite(Vector4.Transform(p,clip))||!RenderMath.Finite(Vector4.Transform(p,lightClip))||!RenderMath.Finite(n)||!float.IsFinite(n.LengthSquared())||n.LengthSquared()<1e-8f||!Camera.Orthographic&&(!RenderMath.Finite(eyeDirection)||!float.IsFinite(eyeDirection.LengthSquared())))throw new RenderContractException("INSTANCE_NONFINITE",$"instance={instance.SourceEntityId}; objectId={instance.ObjectId}; reason=non-finite derived clip/vertex/normal; world={instance.World}");}
         }
     }
 }

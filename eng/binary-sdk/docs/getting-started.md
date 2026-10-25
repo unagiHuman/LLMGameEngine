@@ -48,3 +48,9 @@ RIGID_ANGULAR_SPEED identifies body, actual angular speed, maximum and shape pro
 ## Renderer construction
 
 Use ForwardRenderer.CreateDefault(shaderPaths, gpuPresentation: true) for the default renderer. For an explicit pipeline use ForwardRenderer.CreatePipeline(shaderPaths, settings, pipelinePaths); settings and pipelinePaths must both be supplied. FsrcnnModel and initialization/cache options retain the existing constructor's behavior. The old constructors stay compatible. PIPELINE_ARGUMENTS reports which argument is null and the matching construction API; validation happens before GPU allocation.
+
+## Scene identities and transforms
+
+SCENE_BUILDER_OBJECT_ID reports instance name, requested objectId and zero / duplicate reason (including the conflicting instance). INSTANCE_INVALID reports the instance name, objectId and non-finite / non-invertible transform, invalid index or missing provenance reason. Rejected transforms do not replace the accepted instance.
+
+For typed primitive scenes, Engine.Gameplay.Scene.PrimitiveScene.Create(...).Bind(builder, "scope") assigns stable sequential objectIds starting at 1. Multiple bindings must reserve nonoverlapping ranges via firstObjectId. PrimitiveRenderBinding.Synchronize updates from the accepted simulation state. RenderSceneBuilder.CreateInstance is the lower-level typed-handle API and still requires an explicit unique nonzero objectId.

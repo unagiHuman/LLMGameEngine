@@ -39,3 +39,5 @@ AGENTS.md から原文の段落を移動。日付の新しい順（同日は元�
 2026-10-25: LLM friction item 4 adds public physics preflight / profile tables and body/value diagnostics; 13 targeted checks passed with limits unchanged.
 
 2026-10-25: LLM friction item 5 adds renderer factories, keeps old constructors and reports missing pipeline argument pairs; targeted Build / five checks passed.
+
+2026-10-25: LLM friction item 6 makes scene failures identify instance/objectId/reason and documents PrimitiveScene.Bind ids; 61 targeted checks passed.
