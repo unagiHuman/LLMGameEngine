@@ -103,7 +103,12 @@ function Get-DevelopmentBundleDefinition([string]$Root,[xml]$Xml,[string]$Mirror
         if($taskEngineXml.SelectNodes('/Project/ItemGroup/Content | /Project/ItemGroup/None').Count){throw 'BUILD_CACHE_UNSUPPORTED: engine distribution assets require explicit bundle propagation.'}
         # Core-built IL is shared only where the engine has no Native conditional
         # compilation or project graph. Reload.CoreClr is a separate Core-only exe.
-        if($taskName -cne 'Engine.Reload.CoreClr' -and ($taskEngineXml.OuterXml -imatch '\$\((PublishAot|RuntimeIdentifier)\)' -or @($taskEngineXml.SelectNodes('//DefineConstants')).Count)){throw 'BUILD_CACHE_UNSUPPORTED: engine IL depends on the publication profile.'}
+        # lock選択だけのRuntime条件はCompileを変えない。その他の条件は従来どおり拒否する。
+        $taskCompilationXml=$taskEngineXml.Clone()
+        foreach($taskLockNode in @($taskCompilationXml.SelectNodes('//NuGetLockFilePath'))){
+            if([string]$taskLockNode.InnerText -ceq 'packages.source-coreclr.lock.json' -and [string]$taskLockNode.Condition -ceq "'`$(EnableGameDevelopment)' != 'true' and '`$(PublishAot)' != 'true'" -and $taskLockNode.Attributes.Count -eq 1 -and -not $taskLockNode.SelectNodes('ancestor::*[@Condition]').Count){$null=$taskLockNode.ParentNode.RemoveChild($taskLockNode)}
+        }
+        if($taskName -cne 'Engine.Reload.CoreClr' -and ($taskCompilationXml.OuterXml -imatch '\$\((PublishAot|RuntimeIdentifier)\)' -or @($taskEngineXml.SelectNodes('//DefineConstants')).Count)){throw 'BUILD_CACHE_UNSUPPORTED: engine IL depends on the publication profile.'}
         foreach($taskAssemblyName in $taskEngineXml.SelectNodes('//AssemblyName | //TargetName')){throw 'BUILD_CACHE_UNSUPPORTED: custom engine assembly name.'}
         foreach($taskRef in $taskEngineXml.SelectNodes('/Project/ItemGroup/ProjectReference')){
             if(-not(Test-DevelopmentBundleActive $taskRef 'CoreCLR')){continue}

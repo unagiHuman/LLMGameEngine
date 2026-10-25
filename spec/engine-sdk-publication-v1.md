@@ -10,7 +10,7 @@
 
 ## 2. エンジンビルドの公開
 
-push 済みの `engine` の先端で、`engine` の作業フォルダ（tracked 変更なし）から実行する。
+push 済みの `engine` の先端で、`engine` ブランチまたは `origin/engine` と一致する detached HEAD の作業フォルダ（tracked 変更なし）から実行する。共有 `engine` worktree が使用中なら、隔離した detached worktree を使い、共有フォルダには書き込まない。
 
 ```powershell
 pwsh -NoProfile -File eng/publish-engine-sdk.ps1
@@ -20,7 +20,11 @@ pwsh -NoProfile -File eng/publish-engine-sdk.ps1
   - `builds/<UTC時刻>-<commit7>/EngineSdk/` … 公開した SDK 本体（`binary-sdk.json` を含む）。
   - `builds/<id>/publish.json`、`current.json` … commit・SDK path・`binary-sdk.json` の SHA256・公開時刻。
   - `history.jsonl` … 公開履歴（追記のみ）。
-- スクリプトは、branch が `engine`／tracked 変更なし／`origin/engine` と一致を確認し、通常 `sdk build` を作業フォルダ内で実行する。Build 中に tracked file（lock 等）が変わったら公開しない。コピー先で `--verify-binary-sdk` が通った場合だけ `current.json` を差し替える。失敗時は `current.json` を変えない。
+- スクリプトは `git fetch origin engine` の後に実際の HEAD と `origin/engine` の一致を確認し、通常 `sdk build` を作業フォルダ内で実行する。許可するのは `engine` ブランチと一致する detached HEAD だけで、他の名前付きブランチは拒否する。不一致でも worktree を自動更新しない。
+- detached HEAD では `-AllowUnpushed` を必ず拒否する。従来の `engine -AllowUnpushed` は手元での確認用として維持するが、本番公開では省略する。
+- Build 前の追跡変更検査と、Build 前後の lock・追跡変更検査を維持する。コピー先で `--verify-binary-sdk` が通った場合だけ `current.json` を差し替える。失敗時は `current.json` を変えない。確認時は `-Destination <一時store>` を必ず指定する。
+- 公開記録の `branch` は常に `engine`、`commit` は実際の HEAD、`builtIn` は実際に Build した worktree の絶対パス。隔離した公開用 worktree も公開後に残す。
+- Git と内部で Git を呼ぶ Build／公開スクリプトは昇格権限で実行し、Git には `-c safe.directory=*` を指定する。
 - 公開済み `builds/` は既存ゲームが絶対パスで参照するため、削除・上書きしない。容量整理の対象から外す（削除はユーザー承認時のみ）。
 
 ## 3. ゲームからの参照

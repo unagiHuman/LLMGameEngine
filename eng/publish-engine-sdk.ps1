@@ -3,14 +3,16 @@ param(
     [switch]$AllowUnpushed,
     [switch]$KeepStaging
 )
-# Builds the binary SDK from the current `engine` commit and publishes it to the shared engine-sdk store.
-# Games in every session reference the SDK named by <store>/current.json. See spec/engine-sdk-publication-v1.md.
+# engineブランチ、またはorigin/engineと一致するdetached HEADからSDKを公開する。
+# 各ゲームは共通storeのcurrent.jsonを参照する。spec/engine-sdk-publication-v1.mdを参照。
 $ErrorActionPreference = 'Stop'
 $taskRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 function Invoke-Git { $o = & git -c "safe.directory=*" -C $taskRoot @args; if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') failed." }; $o }
 
 $branch = Invoke-Git rev-parse --abbrev-ref HEAD
-if ($branch -ne 'engine') { throw "Publish only from branch engine (current: $branch)." }
+$detached = $branch -eq 'HEAD'
+if ($branch -ne 'engine' -and -not $detached) { throw "Publish only from branch engine or detached HEAD matching origin/engine (current: $branch)." }
+if ($detached -and $AllowUnpushed) { throw 'Detached publication does not allow -AllowUnpushed.' }
 if (Invoke-Git status --porcelain --untracked-files=no) { throw 'Tracked changes exist. Commit or discard them before publishing.' }
 $commit = Invoke-Git rev-parse HEAD
 if (-not $AllowUnpushed) {

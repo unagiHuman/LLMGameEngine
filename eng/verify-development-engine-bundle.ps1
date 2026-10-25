@@ -121,6 +121,14 @@ foreach($taskFamily in @('Gravity','Physics')){
         }
     }
 }
+Invoke-BundleCase 'source-lock-unknown-runtime-condition-rejected' {
+    $taskFixture=New-BundleFixture 'source-lock-unknown-runtime-condition-rejected'
+    $taskPath=Join-Path $taskFixture.Root 'src/Engine.Core/Engine.Core.csproj'
+    [xml]$taskXml=Get-Content -LiteralPath $taskPath -Raw
+    $taskXml.SelectSingleNode('//NuGetLockFilePath').SetAttribute('Condition', "'`$(PublishAot)' == 'true'")
+    Write-BundleXml $taskPath $taskXml
+    Assert-BundleRejection {Get-DevelopmentBundleDefinition $taskFixture.Root $taskFixture.Xml $taskFixture.Mirror CoreCLR} 'engine IL depends on the publication profile'
+}
 Invoke-BundleCase 'ancestor-native-constants-rejected' {
     $taskFixture=New-BundleFixture 'ancestor-native-constants-rejected'
     [xml]$taskControl=Get-Content -LiteralPath (Join-Path $taskFixture.Root 'Directory.Build.props') -Raw

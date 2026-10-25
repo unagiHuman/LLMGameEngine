@@ -50,6 +50,13 @@
       "engine.rendering.live": {
         "type": "Project",
         "dependencies": {
+          "Engine.Rendering.Live.Contracts": "[1.0.0, )",
+          "Engine.Rendering.Vulkan": "[1.0.0, )"
+        }
+      },
+      "engine.rendering.live.contracts": {
+        "type": "Project",
+        "dependencies": {
           "Engine.Rendering.Vulkan": "[1.0.0, )"
         }
       },

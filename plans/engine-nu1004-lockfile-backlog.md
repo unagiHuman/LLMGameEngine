@@ -1,4 +1,6 @@
-# CoreCLR／NativeAOTのlock分離（未対応）
+# CoreCLR／NativeAOTのlock分離（作業ブランチで解決済み・未統合）
+
+2026-10-26：[インフラ修正報告](engine-infra-lock-publish-progress.md)の方式で解決した。通常Sourceの対象7projectはCoreCLR用 `packages.source-coreclr.lock.json` とNativeAOT用の既存 `packages.lock.json` を選択する。Liveの参照を反映し、Contractsの通常Source lockも追加した。packageのversionは変更していない。以下は修正前の原因・再現記録であり、現在の未対応状態を表さない。
 
 2026-10-26。第1段階Dとは別の既存問題として記録する。今回、製品コード・lockは修正しない。
 

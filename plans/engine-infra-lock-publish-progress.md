@@ -1,0 +1,59 @@
+# lock分離とdetached SDK公開の修正報告
+
+2026-10-26。作業指示書 `plans/engine-infra-lock-and-publish-workorder.md` とrootのdetached公開案に従って着手した。作業場所は共通root配下の `artifacts/worktrees/engine-infra`、ブランチは `codex/engine-infra-lock-publish`。基点は `origin/engine` の `3fd19009fa1e77b38f30560712338265a102d270`。
+
+## 結果と停止理由
+
+lock修正と公開スクリプトの実装、直接関係する主要確認を実施した。追加のキャッシュ回帰で既存Physicsの期待値不一致を検出し、変更前の基点でも同じ2件が再現した。ユーザー指定の「今回と無関係な失敗では停止」に従い、**engineへのマージ・push・本番SDK公開は未実施**。失敗した既存期待値は変更していない。
+
+共有 `artifacts/worktrees/engine` を実行先・出力先・編集先にしていない。公開用 `artifacts/worktrees/engine-publish-17ade74` も変更していない。一時 `engine-merge-tmp` は未作成のため片付け不要。専用 `engine-infra` は保存する。
+
+## 原因と修正方式
+
+- 通常SourceのCoreCLRは、NativeAOT用の `Microsoft.DotNet.ILCompiler 10.0.12` を含む既存 `packages.lock.json` を選択していた。`PublishAot=false` の依存宣言と一致せずNU1004になる。
+- `Engine.Core`、`Engine.Rendering`、`Engine.Rendering.Vulkan`、`Engine.Rendering.PipelineProbe`、`Engine.Rendering.Live.Contracts`、`Engine.Rendering.Live`、`Engine.GraphicsShowcase.Live` の各csprojへ、`EnableGameDevelopment != true` かつ `PublishAot != true` の場合だけ `packages.source-coreclr.lock.json` を選ぶ宣言を追加した。NativeAOTは既存名の `packages.lock.json` を使う。
+- 対象を7projectの依存閉包へ限定し、既存の開発用lockとWeb用の明示指定を維持した。rootの共通propsへ特殊なプロジェクト名条件を追加せず、各projectの宣言で適用範囲を明示した。コマンドラインから明示する `NuGetLockFilePath` はMSBuildのglobal propertyとして優先される。
+- Liveの既存NativeAOT lock2件へContractsのProjectReferenceを反映し、Contractsには通常Sourceの両Runtime用lockを追加した。package versionと既存packageのcontentHashは変更していない。
+- SDK用の開発bundle検査は、上記と完全一致するlock選択宣言だけを、Compileに影響しない条件として許可した。それ以外のRuntime依存宣言を拒否する規則を維持し、未知のlock条件を拒否する回帰を追加した。
+- `publish-engine-sdk.ps1` は `engine` またはdetached HEADを許可する。detachedでは `-AllowUnpushed` を即時拒否し、fetch後の実HEADと `origin/engine` の一致を必須とする。他の名前付きブランチを拒否し、自動checkoutはしない。
+- Build前後の追跡変更・lock検査とコピー先の実generatorによる検証は維持した。公開記録は `branch=engine`、実HEADの `commit`、実Build先の `builtIn` を維持する。export側のGitにも `-c safe.directory=*` を適用した。
+
+## 確認結果
+
+固定.NET SDK 10.0.401、Windows x64。lockの意図的な生成後は `RestoreLockedMode=true` を使用した。GitおよびGitを呼ぶ確認は最初から昇格権限で実行し、Gitは `-c safe.directory=*` を指定した。
+
+|確認|結果|
+|---|---|
+|ProbeのCoreCLR locked Build（backlogの再現入口）|成功、警告0・エラー0。参照する4projectもBuild成功|
+|ProbeのNativeAOT設定 `PublishAot=true` のlocked Build|成功、警告0・エラー0。今回はIL BuildでありNative実行製品のpublishではない|
+|GraphicsShowcase.LiveのCoreCLR locked Build|成功、警告0・エラー0。Live／ContractsもBuild成功|
+|GraphicsShowcase.LiveのNativeAOT設定locked restore|成功。Liveの既存CoreCLR専用Build制約は維持|
+|全Source lockのBuild前後比較|139fileのSHA256が全件不変|
+|対象14lockのpackage比較|既存packageのversion／contentHashを基点と照合。変更なし|
+|detached一致の公開制御|成功。一時storeの記録・実HEAD・builtIn・manifest hashを照合|
+|detached＋AllowUnpushed、不一致、追跡変更、他ブランチ|全4条件で想定の拒否、各拒否で一時current.json不変|
+|engineブランチ互換の実行確認|開始したが、下記の停止条件成立時に子processを終了。成功とは扱わない|
+|engineのAllowUnpushed互換|Source読取りで従来の分岐保持を確認。実行確認は未着手|
+|開発bundle回帰（変更後）|33条件中31成功・2失敗。追加の未知lock条件拒否は成功|
+|同回帰（未変更の基点）|32条件中30成功・同じ2失敗|
+|差分検査|CRLFを考慮した `git -c core.whitespace=cr-at-eol diff --check` 成功|
+
+公開制御テストは `eng/verify-engine-sdk-publication.ps1` を追加した。ネットワークのoriginと分離したローカルbare repositoryを使い、fixtureのBuild入口は既存の検証済みSDKをコピーする。公開スクリプト本体とコピー先の `--verify-binary-sdk` は実行する。**実SourceからのSDK再Build成功を意味しない**。使用した既存SDKは `20261025-230601-3fd1900`。
+
+## 今回とは無関係な既存失敗
+
+`eng/verify-development-engine-bundle.ps1` の `Physics-CoreCLR-closure-and-lock` と `Physics-NativeAOT-closure-and-lock` が `Unexpected engine DLL closure.` で失敗した。変更前の `origin/engine` を `git archive` で別ディレクトリへ展開し、そのままのスクリプト・Sourceで同一の2件を再現した。
+
+実際のPhysics閉包はCoreCLRが11DLL、NativeAOTが9DLLだが、検証器の期待値は10／8のまま。閉包には `Engine.Gameplay` も含まれる。今回のlock宣言はProjectReferenceを変更しておらず、未変更の基点の失敗により切り分けた。期待値だけをこの作業で変更して成功扱いにはしない。
+
+## 証拠と再開点
+
+証拠はすべて専用worktreeの `artifacts/infra-lock-publish/` 配下に保存した。
+
+- `branch/`：意図的生成・各locked Build／restoreのlog、139fileの事前hash、package照合結果、製品。
+- `bundle-v1/report.json`：変更後の33条件。`bundle-baseline-source/artifacts/bundle-check/report.json`：未変更基点の32条件。`baseline-physics-closure.json`：実際の閉包名。
+- `publication-control-v1/`：一時Git／storeと各log。engine互換の試行は停止条件による中断であり、公開スクリプトの不具合と分類しない。
+
+再開時は既存Physics回帰の不一致を別途解決し、必要な範囲を確認した後、作業指示の統合段階へ進む。一時detached `engine-merge-tmp` で `--no-ff`、merge後のlocked確認と第1段階A〜Dの短いCoreCLR確認、fetch後の基点確認、fast-forward push、公開専用worktreeでの実Source Build／SDK公開はすべて未実施。GPU動作・全Target・Native実行製品・全旧回帰・性能の受入は今回実施していない。
+
+本番 `current.json` は更新していない。今回の新規SDK idとmerge commitはなし。既存の `20261025-230601-3fd1900` を指したまま保存した。
