@@ -18,6 +18,9 @@ internal static partial class Program
     private static void Reject(string name,Action action){try{action();}catch(RenderContractException e){Check(name,true,e.Code);return;}throw new RenderContractException("VERIFY_REJECTION_"+name);}
     private static int Main(string[] args)
     {
+        if(args.Length>0&&args[0]=="engine-limits-phase1c-storage")return EngineLimitsPhase1CStorageRun(args[1..]);
+        if(args.Length>0&&args[0]=="engine-limits-phase1c")return EngineLimitsPhase1CRun(args[1..]);
+        if(args.Length>0&&args[0]=="pipeline-archive")return PipelineArchiveRun(args[1..]);
         if(args.Length>0&&args[0]=="engine-limits-phase1ab")return EngineLimitsRun(args[1..]);
         if(args.Length==1&&args[0]=="ocean-surface-recipe-api")return CoastalFocusedRun(()=>Checks.AddRange(OceanSurfaceRecipeApiChecks.Run()));
         if(args.Length>0&&args[0]=="ocean-rendered-surface")return OceanRenderedSurfaceRun(args[1..]);

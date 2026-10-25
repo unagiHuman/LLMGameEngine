@@ -87,6 +87,11 @@ internal static partial class ProjectCli
         finally { if (Directory.Exists(stage)) Directory.Delete(stage, true); }
     }
 
+    private static void RejectBudgetArchiveForConsole(string path)
+    {
+        using var stream=File.OpenRead(path);if(stream.Length<4)return;Span<byte> magic=stackalloc byte[4];stream.ReadExactly(magic);
+        if(magic.SequenceEqual("DPV7"u8)||magic.SequenceEqual("TPB3"u8))throw new ArgumentException("このConsole経路には新archiveの明示予算が未接続です。読込確認にはPipelineProbeのpipeline-archive --input <file> --input-bytes <bytes>を使用してください。");
+    }
     private static int Open(Dictionary<string, string> options, string? runtime)
     {
         if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("Project open currently supports Windows x64 development Console.");
@@ -94,6 +99,7 @@ internal static partial class ProjectCli
         int probePipeline=0;
         if(pipeline is not null)
         {
+            if(File.Exists(pipeline))RejectBudgetArchiveForConsole(pipeline);
             var file=new FileInfo(pipeline);if(!file.Exists||file.Length is <12 or >524288)throw new ArgumentException("Use a bounded owned DPV1 through DPV6, TPB1 or TPB2 Pipeline.");
             using var stream=File.OpenRead(pipeline);Span<byte> magic=stackalloc byte[4];stream.ReadExactly(magic);probePipeline=magic.SequenceEqual("TPB2"u8)?2:magic.SequenceEqual("TPB1"u8)?1:0;
             if(probePipeline==0&&!IsOwnedPipelineHeader(magic)||probePipeline!=0&&file.Length<48)throw new ArgumentException("Use an owned DPV1 through DPV6, TPB1 or TPB2 Pipeline.");
@@ -108,6 +114,7 @@ internal static partial class ProjectCli
         if(pipelineReload is not null)
         {
             if(pipeline is null||!options.ContainsKey("--gpu-game-view"))throw new ArgumentException("--pipeline-reload requires --pipeline and --gpu-game-view.");
+            if(File.Exists(pipelineReload))RejectBudgetArchiveForConsole(pipelineReload);
             var file=new FileInfo(pipelineReload);if(!file.Exists||file.Length is <12 or >524288)throw new ArgumentException("Use a bounded existing owned DPV reload candidate.");
             using var stream=File.OpenRead(pipelineReload);Span<byte> magic=stackalloc byte[4];stream.ReadExactly(magic);
             if(!IsOwnedPipelineHeader(magic))throw new ArgumentException("Use an owned DPV1 through DPV6 reload candidate.");

@@ -11,6 +11,7 @@ internal static partial class DevelopmentPipelineCommands
 {
     internal static int Run(string[] args)
     {
+        if(args.Length>0&&args[0]=="archive")return Program.PipelineArchiveRun(args[1..]);
         if(args.Length>0&&args[0]=="inspect-deferred")return InspectDeferredPipeline(args);
         if(args.Length>0&&args[0]=="target")return RunTarget(args[1..]);
         if(args.Length==0||args[0] is not("build" or "verify" or "inspect"))return 2;bool gpu=false;

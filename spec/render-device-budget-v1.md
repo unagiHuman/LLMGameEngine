@@ -76,8 +76,68 @@ buffer確保ではuniform/storage range、image確保では2D/Cube寸法を検�
 - Shader IR schema34は `device-budget-v1`、入力予算、従来の意味を持つ内側IRを包む。旧schemaのwriter・意味・hashは変更しない。
 - 共通作者schema13とColor Plan schema36は、同じcapabilityと予算を明示する。新presetとschemaの組合せが不一致なら拒否する。
 - 旧decoderは新しい宣言を拒否する。旧presetを新decoderで読む場合も、旧件数で拒否する。旧public constructorと2引数Graph Compileのbinary入口を保持する。
-- Shader製品1MiB、DPV／TPB容量、closureのslot resolver、Cook／driver cacheの上限は変更しない。大きいPlanの保存や配布まで対応済みとは扱わない。再Build範囲と未対応は進捗書を参照する。
+- A・B時点ではShader製品1MiB、DPV／TPB容量、closureのslot resolver、Cook／driver cacheの上限を維持した。第1段階Cの追加契約は次節を参照する。配布SDKへの反映は別工程である。
 
 確認入口は `eng/verify-engine-limits-phase1ab.ps1`。実機GPU0／1の固定fixtureはこのPCの照合用であり、他PCでは取得値の対応表を別に用意する。
 
 descriptor集計とheap budgetの解釈は[Khronosのlimits](https://docs.vulkan.org/spec/latest/chapters/limits.html)と[memory budget](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_memory_budget.html)を参照した。Unityとの機能・画質・性能の同等性を認定する契約ではない。
+
+## 第1段階C：Shader製品と保存予算
+
+2026-10-26追加。旧preset、旧writer、既定値を保つ。`ShaderCapacity.DeviceBudget` のIRに明示した `InputBudgetBytes` を、生成Source、IR、SPIR-V、Reflectionの各fileにも適用する。Material／GBufferの共通製品は関連stageの最大予算を使い、各IR自身はそのstageの予算を別に検査する。旧IRは各file 1MiBで拒否する。IR入力の安全包絡2MiB、Native式4096文字、ABI・型・有限性・実device検査は維持する。この変更を任意サイズのShaderへの対応と解釈しない。
+
+fileの読込長を所有copyの前に検査し、IRのhashをparse前に照合する。compiler出力もpackage読込前に長さを検査する。工具や製品のfile hashはstreamで計算し、hashのためだけにfile全体を確保しない。Compact Reflectionも選択した製品予算を使う。
+
+`RenderResourceProfile.DeviceBudget` のPlanを保存するとDPV7を生成する。Planの `BudgetPolicy.InputBytes=N` から、`PipelineArchiveBudget.FromInputBytes(N)` により保存N、展開N、各file N、一時copy予算12Nを明示する。Shader自身のfile予算は引き続き別に検査する。旧PlanのwriterはDPV1〜6を継続し、暗黙に広げない。
+
+読込側は `DevelopmentPipelinePackage.Load(bytes, budget)` または `ReadFile(path, budget)` を使う。`PipelineArchiveBudget(savedBytes, expandedBytes, fileBytes, workingBytes)` は読込側の上限であり、archive内の要求値で自動的に引き上げない。予算を渡さないDPV7読込は `DEV_PIPELINE_BUDGET_REQUIRED`。旧fileを予算つきAPIへ渡しても旧契約で読む。
+
+### DPV7のbyte契約
+
+すべてlittle endian。headerは80byte。余剰byte、予約外のkind、不完全展開を受理しない。
+
+| offset | 型／長さ | 意味 |
+| --- | --- | --- |
+| 0 | ASCII 4byte | `DPV7` |
+| 4 | Int32 | body種別。2＝Color、3＝Material library、5＝Deferred |
+| 8 | Int32 | 正確な展開後byte数 |
+| 12 | Int32 | 正確なBrotli圧縮byte数。file長−80と一致必須 |
+| 16 | Int64 | 要求する各file予算 |
+| 24 | Int64 | 要求する展開予算 |
+| 32 | Int64 | 要求する保存予算 |
+| 40 | Int64 | 要求する一時copy予算 |
+| 48 | 32byte | 展開bodyのSHA-256 |
+| 80 | 可変 | Brotli body |
+
+bodyは既存の設定・file表の構造を使う。Colorだけは内側の `DPV2` magicも含む。各 `.spv` はuint32のbyte planeに分離して保存し、読込後に完全復元して既存manifestのhashを検査する。命令・float・Shader意味は変換しない。DPV7のversionがこの符号化を明示する。
+
+Shader等の所有copyを作る前に製品サイズを検査する。設定、正規UTF-8相対path、昇順・重複なし、各file長、stream残量、総展開量、JSON・enum・製品hashを検査する。Shader参照は固定24slotではなく、正規の整数番号を持つarchive内の実在fileに限る。Material slotのresolverも同じ方式だが、Material Programの実ABI上限8は第2段階まで維持する。
+
+一時量には既存所有製品、byte-plane pack／unpackの追加配列、raw body、圧縮用配列、読込copy、復元製品を保守的に含める。読込前の見積りは `8×展開byte＋2×保存byte`、書込前は `8×raw byte＋80`。`WorkingBytes` はこの既知のbyte配列量の上限であり、CLR object／辞書／JSON DOMやcompiler・driver内部を含むprocess全heapの実測値ではない。
+
+### TPB3と旧保存物
+
+`StaticProbePipelineAsset.Create(..., budget)` がTPB3を選択する。48byte headerのmagicをTPB3、versionを3とし、offset12に内側のProbe契約1または2を記録する。body長、SHA-256、canonical再encodeは旧TPBと同様に検査する。読込は `Load(bytes, budget)` を使い、予算なしは `PROBE_PIPELINE_BUDGET_REQUIRED`。外側copyと内包DPVの展開が重なる分も検査する。
+
+TPB1／2のwriterとreader、SPB1／SPV1の独立した上限、Probe2件、bindingのenum・Cube形状・関連hash・明示pathの意味を維持する。新形式は旧readerでsizeまたはmagic/versionの具体的診断により拒否される。新版で以前から読めなかった過去の生成Sourceまで互換化する変更ではない。基点版と新版で読込結果を照合した範囲は[第1段階Cの進捗](../plans/engine-limits-phase1c-progress.md)に記録する。
+
+### Cook／driver cache
+
+`ShaderDevelopmentCooker` の5引数constructorで `ShaderCookCacheBudget` を渡すと、file、entry、memory保持、disk保持と各entry数を明示する。従来のconstructorとconstは維持する。新しいCook recipe／disk namespaceは予算profile・ABI世代を含み、IRのcapacity／入力予算、生成Source、compiler／archive hash、target、flags、binding ABIから作るdependency keyと併用する。
+
+memoryは上限到達時に保持entryを退役し、返却済みのimmutable製品を変更しない。diskは専用namespace内の古い公開entryから、lock・path／reparse検査後にfile単位で退役する。再帰削除は使わない。snapshotと検証済み製品receiptも同じ予算profileを照合する。byte配列cacheとdecoded receiptは別の論理保持枠であり、合計managed heapをMemoryBytes以内と保証する値ではない。
+
+driver cacheはdevice／driver UUIDとversion、compiler、ABI、制作profile／入力予算、明示cache予算をkeyへ含める。`ForwardShaderPaths.PipelineCacheBudget` の `DriverPipelineCacheBudget` でentry byte、保持byte、件数を指定できる。上限到達時は古いentryを退役し、不正cacheや保存失敗は通常のpipeline作成へ戻す。既定の64MiB／8件は増やさない。
+
+### checkpoint／wireとCLI
+
+`PipelineArchiveBudget.EstimateCheckpointBytes()` はbase64の4/3膨張に加え、JSON escapeの最悪6byte／文字と引用符を見積もる。残りのJSONと合わせて `ValidateCheckpoint()` で親の上限と比較できる。既存のcheckpoint64MiB、wire66MiB、control48MiB等は変更していない。旧Consoleのasset encoding／512KiBの入口を自動的に拡張しない。Console CLIはDPV7／TPB3に明示予算が未接続であることを診断する。
+
+新archiveのCLI読込確認はPipelineProbeで行う。
+
+```powershell
+dotnet Engine.Rendering.PipelineProbe.dll pipeline-archive `
+  --input large.dpv --input-bytes 67108864
+```
+
+`development-pipeline archive` も同じ入口である。Shader CLIは2MiBの安全包絡内でIRに明示された予算を検査する。Console／Liveの親encoding、Catalog、SDK配布とWebの公開統合は第1段階Dへ引き継ぐ。確認用入口は `eng/verify-engine-limits-phase1c.ps1`。SDKの生成・公開は起動しない。

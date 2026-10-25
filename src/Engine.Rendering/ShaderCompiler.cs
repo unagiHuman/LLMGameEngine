@@ -334,7 +334,7 @@ public static class ShaderCompiler
             else lines.Add(structuredControl?$"    return _engineWhenInvalid?float4(asfloat(2143289344)):_engineN{program.OutputNodeId};":$"    return _engineN{program.OutputNodeId};");
             lines.Add("}");
             string source = string.Join("\n", lines) + "\n";
-            if (Encoding.UTF8.GetByteCount(source) > 1048576) throw ShaderErrors.Fail("SHADER_SOURCE_BOUNDS", "Generated source exceeds the 1 MiB generation limit.");
+            if (Encoding.UTF8.GetByteCount(source) > (program.Capacity==ShaderCapacity.DeviceBudget?program.InputBudgetBytes:1048576)) throw ShaderErrors.Fail("SHADER_SOURCE_BOUNDS", "生成Sourceが選択した入力予算を超えています。");
             string sourceHash = ShaderTypes.Hash(source);
             string[] sortedCapabilities = capabilities.Order(StringComparer.Ordinal).ToArray();
             bindingAbi=requestedBindingAbi;

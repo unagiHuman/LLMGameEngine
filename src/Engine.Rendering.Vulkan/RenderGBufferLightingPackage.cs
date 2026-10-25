@@ -14,6 +14,7 @@ public sealed class RenderGBufferLightingPackage
     private readonly RenderGBufferLightingManifest manifest;
     private readonly SpirvAsset asset;
     private readonly Dictionary<string, byte[]> ownedFiles;
+    internal (long Bytes,int Largest,int Count) ProductSize=>DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_PUBLISHABLE"):(ownedFiles.Values.Sum(v=>(long)v.Length),ownedFiles.Values.Max(v=>v.Length),ownedFiles.Count);
     public string PackagePath { get; }
     public RenderGBufferLayout Layout { get; }
     public ShaderProgram Program { get; }
@@ -44,12 +45,12 @@ public sealed class RenderGBufferLightingPackage
     private static RenderGBufferLightingPackage LoadCore(string path, IReadOnlyDictionary<string, byte[]>? files)
     {
         path = Path.GetFullPath(path); string folder = Path.GetDirectoryName(path)!; if (Path.GetFileName(path) != "package.json") throw new RenderContractException("GBUFFER_LIGHTING_PACKAGE_FILE");
-        var owned = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var owned = new Dictionary<string, byte[]>(StringComparer.Ordinal);int productLimit=1048576;
         byte[] Read(string name, int maximum = 1048576)
         {
             byte[] value;
-            if (files is null) { var file = new FileInfo(Path.Combine(folder, name)); if (!file.Exists || file.Length is <= 0 || file.Length > maximum) throw new RenderContractException("GBUFFER_LIGHTING_PACKAGE_SIZE"); value = File.ReadAllBytes(file.FullName); }
-            else value = files.TryGetValue(name, out var supplied) && supplied is not null ? supplied.ToArray() : throw new RenderContractException("GBUFFER_LIGHTING_PACKAGE_FILE");
+            if (files is null) { var file = new FileInfo(Path.Combine(folder, name)); if (!file.Exists || file.Length is <= 0 || file.Length > maximum) throw new RenderContractException("GBUFFER_LIGHTING_PACKAGE_SIZE"); value = ShaderProductLimits.Read(file.FullName,maximum); }
+            else value = files.TryGetValue(name, out var supplied) && supplied is not null && supplied.Length<=maximum ? supplied.ToArray() : throw new RenderContractException("GBUFFER_LIGHTING_PACKAGE_FILE");
             if (value.Length is <= 0 || value.Length > maximum) throw new RenderContractException("GBUFFER_LIGHTING_PACKAGE_SIZE"); owned.Add(name, value); return value;
         }
         byte[] manifestBytes = Read("package.json", 65536);
@@ -62,8 +63,9 @@ public sealed class RenderGBufferLightingPackage
         var m = JsonSerializer.Deserialize(manifestBytes, GBufferLightingPackageJson.Default.RenderGBufferLightingManifest) ?? throw new RenderContractException("GBUFFER_LIGHTING_PACKAGE_SCHEMA");
         if (m.SchemaVersion != 1 || m.CompilerSha256 != PostShaderPackage.CompilerBinarySha256 || m.BindingAbi is not(GBufferLightingShaderAuthoring.BindingAbi or GBufferLightingShaderAuthoring.CascadeBindingAbi) || m.Products is not { Length: 1 }) throw new RenderContractException("GBUFFER_LIGHTING_PACKAGE_CONTRACT");
         if (new[] { m.LayoutSha256, m.ProgramIrSha256, m.SourceSha256, m.CacheKey }.Any(h => !RenderMath.Hash(h)) || m.Products.Any(p => p is null || !RenderMath.Hash(p.BinarySha256) || !RenderMath.Hash(p.ReflectionSha256))) throw new RenderContractException("GBUFFER_LIGHTING_PACKAGE_HASH");
-        byte[] layoutBytes = Read("layout.json", 65536), programBytes = Read("program.ir.json"), source = Read("lighting.slang");
-        var layout = RenderGBufferLayout.ParseJson(Encoding.UTF8.GetString(layoutBytes)); var program = ShaderProgram.ParseJson(Encoding.UTF8.GetString(programBytes));
+        byte[] layoutBytes = Read("layout.json", 65536), programBytes = Read("program.ir.json",ShaderProductLimits.MaximumIrBytes);
+        var layout = RenderGBufferLayout.ParseJson(Encoding.UTF8.GetString(layoutBytes)); if(PostShaderPackage.Hash(programBytes)!=m.ProgramIrSha256)throw new RenderContractException("GBUFFER_LIGHTING_PACKAGE_HASH");var program = ShaderProgram.ParseJson(Encoding.UTF8.GetString(programBytes));
+        productLimit=ShaderProductLimits.For(program);ShaderProductLimits.Check(programBytes.Length,program);byte[] source=Read("lighting.slang");
         GBufferLightingShaderAuthoring.Validate(program, layout);
         if(m.BindingAbi!=GBufferLightingShaderAuthoring.AbiFor(program))throw new RenderContractException("GBUFFER_LIGHTING_PACKAGE_CONTRACT");
         if (layout.ContentSha256 != m.LayoutSha256 || layout.CanonicalJson != Encoding.UTF8.GetString(layoutBytes) || program.IrSha256 != m.ProgramIrSha256 || program.CanonicalJson != Encoding.UTF8.GetString(programBytes) || PostShaderPackage.Hash(programBytes) != m.ProgramIrSha256 || PostShaderPackage.Hash(source) != m.SourceSha256 || ComputeKey(m) != m.CacheKey) throw new RenderContractException("GBUFFER_LIGHTING_PACKAGE_HASH");
@@ -71,7 +73,7 @@ public sealed class RenderGBufferLightingPackage
         var product = m.Products[0]; if (product.Name != "lighting" || product.Entry != GBufferLightingShaderAuthoring.EntryPoint || product.Stage != "compute") throw new RenderContractException("GBUFFER_LIGHTING_PACKAGE_CONTRACT");
         byte[] binary = Read("lighting.spv"), reflection = Read("lighting.reflection.json"); if (PostShaderPackage.Hash(binary) != product.BinarySha256 || PostShaderPackage.Hash(reflection) != product.ReflectionSha256) throw new RenderContractException("GBUFFER_LIGHTING_PACKAGE_HASH");
         string reflectionText = Encoding.UTF8.GetString(reflection); GBufferLightingShaderAuthoring.ValidateReflection(reflectionText, program, layout);
-        var asset = SpirvAsset.Decode(binary, 5, path);
+        var asset = SpirvAsset.Decode(binary, 5, path,productLimit);
         if (files is not null && (files.Count != owned.Count || files.Keys.Any(k => !owned.ContainsKey(k)))) throw new RenderContractException("GBUFFER_LIGHTING_PACKAGE_FILE");
         return new(path, m, layout, program, asset, owned, reflectionText);
     }

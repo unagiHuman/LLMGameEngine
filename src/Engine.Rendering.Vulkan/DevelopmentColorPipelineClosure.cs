@@ -14,6 +14,7 @@ public sealed partial class DevelopmentPipelinePackage
 
     private static byte[] CreateColor(MaterialShaderPackage material,RenderPipelineSettings settings,ForwardShaderPaths basePaths,string effectsPath,ColorPipelinePlan plan,Func<string,byte[]>? fixedResolver=null)
     {
+        PreflightArchiveExports(material,null,plan,null);
         var files=new SortedDictionary<string,byte[]>(StringComparer.Ordinal);
         foreach(var item in material.ExportFiles())files.Add("material/"+item.Key,item.Value);
         files.Add("effects.comp.spv",fixedResolver?.Invoke("effects.comp.spv")??ReadFixed(effectsPath));files.Add("ui.vert.spv",fixedResolver?.Invoke("ui.vert.spv")??ReadFixed(basePaths.UiVertex));files.Add("ui.frag.spv",fixedResolver?.Invoke("ui.frag.spv")??ReadFixed(basePaths.UiFragment));
@@ -37,6 +38,7 @@ public sealed partial class DevelopmentPipelinePackage
         AddImagePacking(files,effectsPath,plan,fixedResolver);
         files.Add(ColorPlanName,Encoding.UTF8.GetBytes(json));
         byte[] configuration=JsonSerializer.SerializeToUtf8Bytes(settings,DevelopmentPipelineJson.Default.RenderPipelineSettings);
+        if(ArchiveFor(plan) is {} archiveBudget)return SaveBudgetClosure(configuration,files,2,archiveBudget);
         long length=12L+configuration.Length+files.Sum(p=>2L+Encoding.UTF8.GetByteCount(p.Key)+4+p.Value.Length);
         // Complex ordinary Color programs also need the existing bounded lossless envelope. Resource lifetime
         // must describe execution, not act as a workaround for whether a Shader closure can be compressed.
@@ -51,7 +53,7 @@ public sealed partial class DevelopmentPipelinePackage
         byte[] result=stream.ToArray();if(packed)result=PackColorClosure(result);_=Load(result);return result;
     }
 
-    private static DevelopmentPipelinePackage LoadColor(byte[] owned,string? physicalSha256=null)
+    private static DevelopmentPipelinePackage LoadColor(byte[] owned,string? physicalSha256=null,PipelineArchiveBudget? budget=null)
     {
         using var stream=new MemoryStream(owned,false);using var reader=new BinaryReader(stream,Encoding.UTF8,true);
         if(!reader.ReadBytes(4).AsSpan().SequenceEqual("DPV2"u8))throw new RenderContractException("DEV_PIPELINE_VERSION");
@@ -63,14 +65,14 @@ public sealed partial class DevelopmentPipelinePackage
             if(root.ValueKind!=JsonValueKind.Object||root.EnumerateObject().Select(p=>p.Name).Distinct(StringComparer.Ordinal).Count()!=root.EnumerateObject().Count())throw new RenderContractException("DEV_PIPELINE_SETTINGS");
         }
         var settings=JsonSerializer.Deserialize(configuration,DevelopmentPipelineJson.Default.RenderPipelineSettings)??throw new RenderContractException("DEV_PIPELINE_SETTINGS");ValidateSettings(settings);
-        int count=reader.ReadInt32();if(count<MaterialNames.Length+FixedNames.Length+1||count>MaximumColorFiles)throw new RenderContractException("DEV_PIPELINE_FILES");
+        int count=reader.ReadInt32();if(count<MaterialNames.Length+FixedNames.Length+1||count>(budget is null?MaximumColorFiles:(stream.Length-stream.Position)/7))throw new RenderContractException("DEV_PIPELINE_FILES");
         var files=new Dictionary<string,byte[]>(StringComparer.Ordinal);string previous="";
         for(int i=0;i<count;i++)
         {
             int nameLength=reader.ReadUInt16();if(nameLength is <=0 or >96||nameLength>stream.Length-stream.Position)throw new RenderContractException("DEV_PIPELINE_FILENAME");
             string name=new UTF8Encoding(false,true).GetString(reader.ReadBytes(nameLength));
-            if(string.CompareOrdinal(previous,name)>=0||!ColorAllowed(name))throw new RenderContractException("DEV_PIPELINE_FILENAME");previous=name;
-            int length=reader.ReadInt32();if(length<=0||length>(physicalSha256 is null?MaximumBytes:1048576)||length>stream.Length-stream.Position)throw new RenderContractException("DEV_PIPELINE_FILE_SIZE");files.Add(name,reader.ReadBytes(length));
+            if(string.CompareOrdinal(previous,name)>=0||!(budget is null?ColorAllowed(name):BudgetPath(name)))throw new RenderContractException("DEV_PIPELINE_FILENAME");previous=name;
+            int length=reader.ReadInt32();if(length<=0||length>(budget?.FileBytes??(physicalSha256 is null?MaximumBytes:1048576))||length>stream.Length-stream.Position)throw new RenderContractException("DEV_PIPELINE_FILE_SIZE");var value=reader.ReadBytes(length);if(budget is not null&&name.EndsWith(".spv",StringComparison.Ordinal))value=PipelineSpirvPacking.Unpack(value,budget);files.Add(name,value);
         }
         if(stream.Position!=stream.Length)throw new RenderContractException("DEV_PIPELINE_FILES");
         var used=new HashSet<string>(StringComparer.Ordinal);
@@ -83,7 +85,7 @@ public sealed partial class DevelopmentPipelinePackage
         PostShaderPackage ResolveShader(string reference)
         {
             if(shaders.TryGetValue(reference,out var cached))return cached;
-            if(!Enumerable.Range(0,24).Any(i=>reference==ShaderFolder(i)+"package.json"))throw new RenderContractException("DEV_PIPELINE_COLOR_REFERENCE");
+            if(!(budget is null?Enumerable.Range(0,24).Any(i=>reference==ShaderFolder(i)+"package.json"):SlotReference(reference,"color/shader","/package.json",2)&&files.ContainsKey(reference)))throw new RenderContractException("DEV_PIPELINE_COLOR_REFERENCE");
             string folder=reference[..^"package.json".Length];
             var shader=PostShaderPackage.LoadFiles(PostNames.ToDictionary(n=>n,n=>ReadOwned(folder+n),StringComparer.Ordinal));
             if(shaders.Values.Any(s=>s.Manifest.CacheKey==shader.Manifest.CacheKey))throw new RenderContractException("DEV_PIPELINE_COLOR_DUPLICATE");
@@ -93,12 +95,12 @@ public sealed partial class DevelopmentPipelinePackage
         ColorSampleBinding ResolveTexture(string reference)
         {
             if(textures.TryGetValue(reference,out var cached))return cached;
-            if(!Enumerable.Range(0,14).Any(i=>reference==TextureName(i)))throw new RenderContractException("DEV_PIPELINE_COLOR_REFERENCE");
+            if(!(budget is null?Enumerable.Range(0,14).Any(i=>reference==TextureName(i)):SlotReference(reference,"color/texture",".ftx2",2)&&files.ContainsKey(reference)))throw new RenderContractException("DEV_PIPELINE_COLOR_REFERENCE");
             var binding=ColorSampleBinding.Texture(ForwardTexturePayload.Decode(ReadOwned(reference)));
             if(textures.Values.Any(t=>t.Asset!.ContentSha256==binding.Asset!.ContentSha256))throw new RenderContractException("DEV_PIPELINE_COLOR_DUPLICATE");
             textures.Add(reference,binding);return binding;
         }
-        var plan=ColorPipelineJson.Read(ReadOwned(ColorPlanName),"",ResolveShader,ResolveTexture,cubeResolver:ColorCubeResolver(ReadOwned));
+        var plan=ColorPipelineJson.Read(ReadOwned(ColorPlanName),"",ResolveShader,ResolveTexture,cubeResolver:ColorCubeResolver(ReadOwned,budget));
         var effects=SpirvAsset.Decode(ReadOwned("effects.comp.spv"),5,"portable-effects");
         var vertex=SpirvAsset.Decode(ReadOwned("ui.vert.spv"),0,"portable-ui-vertex");
         var fragment=SpirvAsset.Decode(ReadOwned("ui.frag.spv"),4,"portable-ui-fragment");

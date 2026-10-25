@@ -38,6 +38,7 @@ public sealed class StaticProbePipelineAsset
     private readonly ReadOnlyCollection<StaticProbeVisibilityAsset> visibilities;
     private readonly ReadOnlyCollection<StaticProbePipelineBinding> bindings;
     private readonly int version;
+    public PipelineArchiveBudget? ArchiveBudget {get;}
     public DevelopmentPipelinePackage Package { get; }
     /// <summary>Immutable owned receipts used by an explicit authoring job. Loading does not verify current Capture source.</summary>
     public IReadOnlyList<StaticProbeAsset> Probes => probes;
@@ -47,9 +48,9 @@ public sealed class StaticProbePipelineAsset
     public string ContentSha256 { get; }
 
     private StaticProbePipelineAsset(byte[] ownedPipeline, DevelopmentPipelinePackage package,
-        StaticProbeAsset[] ownedProbes, StaticProbeVisibilityAsset[] ownedVisibilities, StaticProbePipelineBinding[] ownedBindings, int version)
+        StaticProbeAsset[] ownedProbes, StaticProbeVisibilityAsset[] ownedVisibilities, StaticProbePipelineBinding[] ownedBindings, int version,PipelineArchiveBudget? budget=null)
     {
-        pipeline = ownedPipeline; Package = package; probes = Array.AsReadOnly(ownedProbes); visibilities = Array.AsReadOnly(ownedVisibilities);
+        ArchiveBudget=budget;pipeline = ownedPipeline; Package = package; probes = Array.AsReadOnly(ownedProbes); visibilities = Array.AsReadOnly(ownedVisibilities);
         bindings = Array.AsReadOnly(ownedBindings); this.version = version;
         saved = Encode(); ContentSha256 = Convert.ToHexStringLower(SHA256.HashData(saved));
     }
@@ -63,13 +64,13 @@ public sealed class StaticProbePipelineAsset
         => CreateCore(ownedPipeline, probes, visibilities, bindings, 2);
 
     private static StaticProbePipelineAsset CreateCore(byte[] ownedPipeline, IReadOnlyList<StaticProbeAsset> probes,
-        IReadOnlyList<StaticProbeVisibilityAsset> visibilities, IReadOnlyList<StaticProbePipelineBinding> bindings, int version)
+        IReadOnlyList<StaticProbeVisibilityAsset> visibilities, IReadOnlyList<StaticProbePipelineBinding> bindings, int version,PipelineArchiveBudget? budget=null)
     {
         ArgumentNullException.ThrowIfNull(ownedPipeline); ArgumentNullException.ThrowIfNull(probes); ArgumentNullException.ThrowIfNull(visibilities); ArgumentNullException.ThrowIfNull(bindings);
-        if (ownedPipeline.Length is < 12 or > DevelopmentPipelinePackage.MaximumBytes) throw new RenderContractException("PROBE_PIPELINE_DPV_SIZE");
+        if (ownedPipeline.Length<12||ownedPipeline.Length>(budget?.SavedBytes??DevelopmentPipelinePackage.MaximumBytes)) throw new RenderContractException("PROBE_PIPELINE_DPV_SIZE");
         if (probes.Count is < 1 or > MaximumProbes || probes.Any(p => p is null)) throw new RenderContractException("PROBE_PIPELINE_PROBES");
         if (bindings.Count is < 1 or > MaximumBindings || bindings.Any(b => b is null)) throw new RenderContractException("PROBE_PIPELINE_BINDINGS");
-        var owned = ownedPipeline.ToArray(); var package = DevelopmentPipelinePackage.Load(owned);
+        var owned = ownedPipeline.ToArray(); var package = budget is null?DevelopmentPipelinePackage.Load(owned):DevelopmentPipelinePackage.Load(owned,budget);
         // TPB1 owns SPB1 receipts only. A visibility Shader needs its separate SPV1 receipt and atomic update contract,
         // so reject this combination instead of allowing WithProbe to leave a stale geometry-visibility Cube attached.
         if (version == 1 && (package.MaterialPrograms?.Programs.Values.Any(p => p.Fragment.NativeFunctions.Any(f =>
@@ -109,25 +110,35 @@ public sealed class StaticProbePipelineAsset
         }
         if (used.Count != ownedProbes.Length) throw new RenderContractException("PROBE_PIPELINE_PROBE_UNUSED");
         if (version == 2) ValidateVisibilityPaths(package, ownedVisibilities, ownedBindings);
-        return new(owned, package, ownedProbes, ownedVisibilities, ownedBindings, version);
+        return new(owned, package, ownedProbes, ownedVisibilities, ownedBindings, version,budget);
     }
     /// <summary>Attach a new owned pipeline after a successful lighting Reload, rechecking every receipt and explicit path.</summary>
     public StaticProbePipelineAsset WithPipeline(byte[] ownedPipeline)
-        => CreateCore(ownedPipeline, probes, visibilities, bindings, version);
+        => CreateCore(ownedPipeline, probes, visibilities, bindings, version,ArchiveBudget);
     public byte[] Save() => saved.ToArray();
 
-    public static StaticProbePipelineAsset Load(ReadOnlySpan<byte> bytes)
+    public static StaticProbePipelineAsset Create(byte[] pipeline,IReadOnlyList<StaticProbeAsset> probes,IReadOnlyList<StaticProbeVisibilityAsset> visibilities,IReadOnlyList<StaticProbePipelineBinding> bindings,PipelineArchiveBudget budget)
+        =>CreateCore(pipeline,probes,visibilities,bindings,visibilities.Count==0?1:2,budget);
+    public static StaticProbePipelineAsset Load(ReadOnlySpan<byte> bytes)=>LoadCore(bytes,null);
+    public static StaticProbePipelineAsset Load(ReadOnlySpan<byte> bytes,PipelineArchiveBudget budget)=>LoadCore(bytes,budget);
+    private static StaticProbePipelineAsset LoadCore(ReadOnlySpan<byte> bytes,PipelineArchiveBudget? budget)
     {
-        if (bytes.Length < HeaderBytes || bytes.Length > MaximumBytes) throw new RenderContractException("PROBE_PIPELINE_SIZE");
-        int version = bytes[..4].SequenceEqual("TPB1"u8) ? 1 : bytes[..4].SequenceEqual("TPB2"u8) ? 2 : throw new RenderContractException("PROBE_PIPELINE_MAGIC");
-        if (BinaryPrimitives.ReadUInt32LittleEndian(bytes[4..]) != version) throw new RenderContractException("PROBE_PIPELINE_VERSION");
+        bool modern=bytes.Length>=4&&bytes[..4].SequenceEqual("TPB3"u8);
+        if(modern&&budget is null)throw new RenderContractException("PROBE_PIPELINE_BUDGET_REQUIRED: TPB3には明示読込予算が必要です。");
+        if(!modern)budget=null;
+        if(budget is not null)budget.Check(bytes.Length,bytes.Length,0,checked(8L*bytes.Length));
+        if (bytes.Length < HeaderBytes || bytes.Length > (budget?.SavedBytes??MaximumBytes)) throw new RenderContractException("PROBE_PIPELINE_SIZE");
+        int version = modern?checked((int)BinaryPrimitives.ReadUInt32LittleEndian(bytes[12..])):bytes[..4].SequenceEqual("TPB1"u8) ? 1 : bytes[..4].SequenceEqual("TPB2"u8) ? 2 : throw new RenderContractException("PROBE_PIPELINE_MAGIC");
+        if(version is not(1 or 2)||BinaryPrimitives.ReadUInt32LittleEndian(bytes[4..]) != (modern?3:version)) throw new RenderContractException("PROBE_PIPELINE_VERSION");
         if (BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..]) != (uint)(bytes.Length - HeaderBytes)) throw new RenderContractException("PROBE_PIPELINE_LENGTH");
-        if (BinaryPrimitives.ReadUInt32LittleEndian(bytes[12..]) != 0) throw new RenderContractException("PROBE_PIPELINE_SCHEMA");
+        if (!modern&&BinaryPrimitives.ReadUInt32LittleEndian(bytes[12..]) != 0) throw new RenderContractException("PROBE_PIPELINE_SCHEMA");
         Span<byte> hash = stackalloc byte[32]; SHA256.HashData(bytes[HeaderBytes..], hash);
         if (!CryptographicOperations.FixedTimeEquals(bytes.Slice(16, 32), hash)) throw new RenderContractException("PROBE_PIPELINE_BODY_HASH");
         try
         {
-            var reader = new Reader(bytes[HeaderBytes..]); var pipeline = reader.Block(DevelopmentPipelinePackage.MaximumBytes, 12).ToArray();
+            var reader = new Reader(bytes[HeaderBytes..]); var pipelineBlock=reader.Block(checked((int)(budget?.SavedBytes??DevelopmentPipelinePackage.MaximumBytes)),12);
+            if(budget is not null)CheckCombinedBudget(budget,bytes.Length,pipelineBlock);
+            var pipeline=pipelineBlock.ToArray();
             int count = reader.Int32();
             if (count is < 1 or > MaximumProbes) throw new RenderContractException("PROBE_PIPELINE_PROBES");
             var probes = new StaticProbeAsset[count];
@@ -143,7 +154,7 @@ public sealed class StaticProbePipelineAsset
             var bindings = new StaticProbePipelineBinding[count];
             for (int i = 0; i < count; i++) bindings[i] = new((StaticProbePipelineBindingTarget)reader.Int32(),
                 reader.String(128), reader.String(128), reader.String(32), (StaticProbePipelineComponent)reader.Int32());
-            reader.RequireEnd(); var asset = CreateCore(pipeline, probes, visibilities, bindings, version);
+            reader.RequireEnd(); var asset = CreateCore(pipeline, probes, visibilities, bindings, version,budget);
             if (!bytes.SequenceEqual(asset.saved)) throw new RenderContractException("PROBE_PIPELINE_CANONICAL");
             return asset;
         }
@@ -209,9 +220,9 @@ public sealed class StaticProbePipelineAsset
         var library = Package.MaterialPrograms is null ? null : new MaterialProgramLibrary(Package.MaterialPrograms.Programs, defaults, Package.MaterialPrograms.DeclaredShadows);
         var nextPipeline = Package.RebindProbeCubes(library, lighting, outputs);
         return CreateCore(nextPipeline, probes.Select(p => p.DiffuseProbe.Id == candidate.DiffuseProbe.Id ? candidate : p).ToArray(),
-            visibilities.Select(v => v.Id == candidate.DiffuseProbe.Id ? visibility! : v).ToArray(), bindings, version);
+            visibilities.Select(v => v.Id == candidate.DiffuseProbe.Id ? visibility! : v).ToArray(), bindings, version,ArchiveBudget);
     }
-    public StaticProbePipelineAssetInspection Inspect() => new(version, ContentSha256, saved.Length,
+    public StaticProbePipelineAssetInspection Inspect() => new(ArchiveBudget is null?version:3, ContentSha256, saved.Length,
         Package.PayloadSha256, pipeline.Length, Package.PayloadVersion, Package.Deferred?.Id,
         "same-id-kind-placement-and-cube-shape; changed-layout-requires-authoring", false,
         Array.AsReadOnly(probes.Select(p => p.Inspect()).ToArray()),
@@ -354,7 +365,8 @@ public sealed class StaticProbePipelineAsset
         long projectedLength = HeaderBytes + 12L + pipeline.Length + probeBytes.Sum(p => 4L + p.Length)
             + (version == 2 ? 4L + visibilityBytes.Sum(v => 4L + v.Length) : 0L)
             + bindings.Sum(b => 20L + Utf8.GetByteCount(b.TargetId) + Utf8.GetByteCount(b.CubeName) + Utf8.GetByteCount(b.ProbeId));
-        if (projectedLength > MaximumBytes) throw new RenderContractException("PROBE_PIPELINE_SIZE");
+        if(ArchiveBudget is {} budget)CheckCombinedBudget(budget,projectedLength,pipeline);
+        if (projectedLength > (ArchiveBudget?.SavedBytes??MaximumBytes)) throw new RenderContractException("PROBE_PIPELINE_SIZE");
         using var stream = new MemoryStream(); using (var writer = new BinaryWriter(stream, Utf8, true))
         {
             Block(writer, pipeline); writer.Write(probes.Count); foreach (var probePayload in probeBytes) Block(writer, probePayload);
@@ -362,12 +374,22 @@ public sealed class StaticProbePipelineAsset
             writer.Write(bindings.Count); foreach (var binding in bindings)
             { writer.Write((int)binding.Target); String(writer, binding.TargetId); String(writer, binding.CubeName); String(writer, binding.ProbeId); writer.Write((int)binding.Component); }
         }
-        int length = checked((int)stream.Length); if (length > MaximumBytes - HeaderBytes) throw new RenderContractException("PROBE_PIPELINE_SIZE");
-        var bytes = new byte[HeaderBytes + length]; (version == 1 ? "TPB1"u8 : "TPB2"u8).CopyTo(bytes); BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4), (uint)version);
+        int length = checked((int)stream.Length); if (length > (ArchiveBudget?.SavedBytes??MaximumBytes) - HeaderBytes) throw new RenderContractException("PROBE_PIPELINE_SIZE");
+        var bytes = new byte[HeaderBytes + length]; (ArchiveBudget is not null?"TPB3"u8:version == 1 ? "TPB1"u8 : "TPB2"u8).CopyTo(bytes); BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4), (uint)(ArchiveBudget is null?version:3));
+        if(ArchiveBudget is not null)BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(12),(uint)version);
         BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(8), (uint)length);
         var body = stream.GetBuffer().AsSpan(0, length); SHA256.HashData(body, bytes.AsSpan(16, 32)); body.CopyTo(bytes.AsSpan(HeaderBytes)); return bytes;
     }
     private static void Block(BinaryWriter writer, byte[] bytes) { writer.Write(bytes.Length); writer.Write(bytes); }
+    private static void CheckCombinedBudget(PipelineArchiveBudget budget,long outerBytes,ReadOnlySpan<byte> pipeline)
+    {
+        if(pipeline.Length<12)throw new RenderContractException("PROBE_PIPELINE_DPV_SIZE");
+        long expanded=pipeline[..4].SequenceEqual("DPV7"u8)?BinaryPrimitives.ReadInt32LittleEndian(pipeline[8..]):
+            pipeline[..4].SequenceEqual("DPV3"u8)||pipeline[..4].SequenceEqual("DPV4"u8)||pipeline[..4].SequenceEqual("DPV5"u8)||pipeline[..4].SequenceEqual("DPV6"u8)
+                ?BinaryPrimitives.ReadInt32LittleEndian(pipeline[4..]):pipeline.Length;
+        if(expanded<=0)throw new RenderContractException("PROBE_PIPELINE_DPV_SIZE");
+        budget.Check(outerBytes,Math.Max(outerBytes,expanded),0,checked(8L*outerBytes+8L*expanded+2L*pipeline.Length));
+    }
     private static void String(BinaryWriter writer, string value) { var bytes = Utf8.GetBytes(value); writer.Write(bytes.Length); writer.Write(bytes); }
     private ref struct Reader(ReadOnlySpan<byte> bytes)
     {

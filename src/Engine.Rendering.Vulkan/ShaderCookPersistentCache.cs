@@ -104,15 +104,17 @@ internal sealed class ShaderCookDiskCache
     internal const int MaximumPersistentEntries = 256;
     internal const long MaximumPersistentBytes = 256L * 1024 * 1024;
     private const int MaximumFiles = 64;
-    private const int MaximumFileBytes = 1048576;
-    private const long MaximumEntryBytes = 32L * 1024 * 1024;
+    private int MaximumFileBytes=>budget.FileBytes;
+    private long MaximumEntryBytes=>budget.EntryBytes;
+    private readonly ShaderCookCacheBudget budget;private readonly bool retire;
     private readonly string root;
     private readonly string recipe;
     internal string DirectoryPath => root;
-    internal ShaderCookDiskCache(string directory, string recipe)
+    internal ShaderCookDiskCache(string directory, string recipe,ShaderCookCacheBudget budget,bool retire)
     {
-        this.recipe = recipe;
+        this.recipe = recipe;this.budget=budget;this.retire=retire;
         root = Path.GetFullPath(directory);
+        if(retire)root=Path.Combine(root,"budget-"+PostShaderPackage.Hash(System.Text.Encoding.UTF8.GetBytes(recipe)));
         NoReparseAncestors(root); Directory.CreateDirectory(root); NoReparseAncestors(root);
     }
     internal static bool CacheFailure(Exception error) => error is IOException or UnauthorizedAccessException or
@@ -159,7 +161,7 @@ internal sealed class ShaderCookDiskCache
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal); long bytes = 0;
         foreach (var file in manifest.Files)
         {
-            if (file is null || !FileName(file.Name) || !RenderMath.Hash(file.Sha256) || file.Length is <= 0 or > MaximumFileBytes || files.ContainsKey(file.Name))
+            if (file is null || !FileName(file.Name) || !RenderMath.Hash(file.Sha256) || (file.Length<=0||file.Length>MaximumFileBytes) || files.ContainsKey(file.Name))
                 throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_FILE");
             bytes += file.Length; if (bytes > MaximumEntryBytes) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_SIZE");
             byte[] value = ReadBounded(Path.Combine(entry, file.Name), file.Length);
@@ -174,7 +176,7 @@ internal sealed class ShaderCookDiskCache
     internal void Publish(string family, string key, Dictionary<string, byte[]> files)
     {
         NoReparseAncestors(root); string entry = Entry(family, key);
-        if (files.Count is <= 0 or > MaximumFiles || files.Any(p => !FileName(p.Key) || p.Value.Length is <= 0 or > MaximumFileBytes))
+        if (files.Count is <= 0 or > MaximumFiles || files.Any(p => !FileName(p.Key) || (p.Value.Length<=0||p.Value.Length>MaximumFileBytes)))
             throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_FILE");
         long bytes = files.Sum(p => (long)p.Value.Length);
         if (bytes > MaximumEntryBytes) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_SIZE");
@@ -182,8 +184,8 @@ internal sealed class ShaderCookDiskCache
         // A concurrent writer may win. Cache publication is best effort; the newly cooked owned package remains usable.
         using var gate = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         NoReparseAncestors(root); NoReparse(entry);
-        var directories = Directory.EnumerateDirectories(root).Take(MaximumPersistentEntries + 1).ToArray();
-        if (directories.Length > MaximumPersistentEntries) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_CAPACITY");
+        var directories = Directory.EnumerateDirectories(root).Take(budget.PersistentEntries + 1).ToArray();
+        if (directories.Length > budget.PersistentEntries) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_CAPACITY");
         long retained = 0;
         foreach (string folder in directories)
         {
@@ -191,11 +193,20 @@ internal sealed class ShaderCookDiskCache
             if (Directory.EnumerateDirectories(folder).Any()) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_PATH");
             var entries = Directory.EnumerateFiles(folder).Take(MaximumFiles + 2).ToArray();
             if (entries.Length > MaximumFiles + 1) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_CAPACITY");
-            foreach (string file in entries) { NoReparse(file); retained += new FileInfo(file).Length; }
+            foreach (string file in entries) { NoReparse(file); retained = checked(retained+new FileInfo(file).Length); }
         }
         long replacing = Directory.Exists(entry) ? Directory.EnumerateFiles(entry).Sum(p => new FileInfo(p).Length) : 0;
-        if ((!Directory.Exists(entry) && directories.Length >= MaximumPersistentEntries) || retained - replacing + bytes + 65536 > MaximumPersistentBytes)
-            throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_CAPACITY");
+        int retainedEntries=directories.Length;
+        bool Exceeds()=>!Directory.Exists(entry)&&retainedEntries>=budget.PersistentEntries||checked(retained-replacing+bytes+65536)>budget.PersistentBytes;
+        if(Exceeds()&&retire)
+            foreach(string folder in directories.Where(d=>d!=entry).OrderBy(Directory.GetLastWriteTimeUtc).ThenBy(d=>d,StringComparer.Ordinal))
+            {
+                if(!Exceeds())break;
+                // 全候補のpathとfile数は上で検査済み。再帰削除は使わない。
+                long removed=Directory.EnumerateFiles(folder).Sum(p=>new FileInfo(p).Length);
+                DeletePrivateEntry(folder);retained-=removed;retainedEntries--;
+            }
+        if(Exceeds())throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_CAPACITY");
         string pending = Path.Combine(root, ".pending-" + Guid.NewGuid().ToString("N"));
         string? retired = null;
         Directory.CreateDirectory(pending);

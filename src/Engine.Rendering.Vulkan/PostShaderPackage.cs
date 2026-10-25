@@ -16,6 +16,7 @@ public sealed class PostShaderPackage
     public const string CompilerBinarySha256="ed6092430562bfe4d82696abcef23134efdc15caff1f7cfc730b8bb26d930ddb";
     private readonly SpirvAsset asset;
     private readonly Dictionary<string,byte[]> ownedFiles;
+    internal (long Bytes,int Largest,int Count) ProductSize=>DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_PUBLISHABLE"):(ownedFiles.Values.Sum(v=>(long)v.Length),ownedFiles.Values.Max(v=>v.Length),ownedFiles.Count);
     internal Dictionary<string,byte[]> ExportFiles()=>DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_PUBLISHABLE"):ownedFiles.ToDictionary(p=>p.Key,p=>p.Value.ToArray(),StringComparer.Ordinal);
     public PostShaderManifest Manifest { get; }
     public ShaderProgram Program { get; }
@@ -38,7 +39,7 @@ public sealed class PostShaderPackage
         var owned=new Dictionary<string,byte[]>(StringComparer.Ordinal);
         byte[] ReadOwned(string file,int limit)
         {
-            string name=Path.GetFileName(file);byte[] value=files is null?Read(file,limit):files.TryGetValue(name,out var supplied)?supplied.ToArray():throw new RenderContractException("POST_PACKAGE_FILE");
+            string name=Path.GetFileName(file);byte[] value=files is null?Read(file,limit):files.TryGetValue(name,out var supplied)&&supplied.Length<=limit?supplied.ToArray():throw new RenderContractException("POST_PACKAGE_FILE");
             if(value.Length is <=0||value.Length>limit)throw new RenderContractException("POST_PACKAGE_SIZE");owned.Add(name,value);return value;
         }
         byte[] manifestBytes=ReadOwned(path,65536);
@@ -47,27 +48,31 @@ public sealed class PostShaderPackage
         string bindingAbi=RenderCubeSampling.WithoutCubeAbi(ComputeShaderAuthoring.WithoutPairOutputs(ComputeShaderAuthoring.WithoutPackedBuffers(m.BindingAbi)));
         if(m.SchemaVersion!=1||m.CompilerId!="slang-2026.19"||m.CompilerSha256!=CompilerBinarySha256||m.Target!="spirv"||m.Profile!="spirv_1_3"||bindingAbi is not(Abi or ColorShaderAuthoring.BindingAbi or ColorShaderAuthoring.SampledBindingAbi or ColorShaderAuthoring.ViewBindingAbi or ColorShaderAuthoring.ViewSampledBindingAbi or ColorShaderAuthoring.SurfaceSampledBindingAbi or ColorShaderAuthoring.SurfaceViewSampledBindingAbi or ColorShaderAuthoring.CoordinateBindingAbi or ColorShaderAuthoring.CoordinateSampledBindingAbi or ColorShaderAuthoring.SurfaceCoordinateBindingAbi or ColorShaderAuthoring.MotionBindingAbi or ComputeShaderAuthoring.MotionBindingAbi or ComputeShaderAuthoring.BindingAbi or ComputeShaderAuthoring.SurfaceBindingAbi or ComputeShaderAuthoring.ViewBindingAbi or ComputeShaderAuthoring.SurfaceViewBindingAbi or ColorShaderAuthoring.SurfaceBufferBindingAbi or ComputeShaderAuthoring.SurfaceBufferBindingAbi or RenderShadowSampling.ColorBindingAbi or RenderShadowSampling.ComputeBindingAbi)||ComputeShaderAuthoring.UsesPackedBuffers(m.BindingAbi)&&bindingAbi==Abi||m.SourceEntry!="authoredMain"||m.BinaryEntry!="main")throw new RenderContractException("POST_PACKAGE_CONTRACT");
         foreach(string value in new[]{m.CompilerSha256,m.IrSha256,m.SourceSha256,m.BinarySha256,m.ReflectionSha256,m.CacheKey})if(value is null||value.Length!=64||value.Any(c=>c is not(>= '0' and <= '9') and not(>= 'a' and <= 'f')))throw new RenderContractException("POST_PACKAGE_HASH");
-        byte[] ir=ReadOwned(Path.Combine(folder,"program.ir.json"),1024*1024),source=ReadOwned(Path.Combine(folder,"post.slang"),1024*1024),binary=ReadOwned(Path.Combine(folder,"post.comp.spv"),1024*1024),reflection=ReadOwned(Path.Combine(folder,"post.comp.spv.reflection.json"),1024*1024);
+        byte[] ir=ReadOwned(Path.Combine(folder,"program.ir.json"),ShaderProductLimits.MaximumIrBytes);
+        if(Hash(ir)!=m.IrSha256)throw new RenderContractException("POST_PACKAGE_HASH");
+        var program=ShaderProgram.ParseJson(System.Text.Encoding.UTF8.GetString(ir));
+        int limit=ShaderProductLimits.For(program);ShaderProductLimits.Check(ir.Length,program);
+        byte[] source=ReadOwned(Path.Combine(folder,"post.slang"),limit),binary=ReadOwned(Path.Combine(folder,"post.comp.spv"),limit),reflection=ReadOwned(Path.Combine(folder,"post.comp.spv.reflection.json"),limit);
         if(Hash(ir)!=m.IrSha256||Hash(source)!=m.SourceSha256||Hash(binary)!=m.BinarySha256||Hash(reflection)!=m.ReflectionSha256||ComputeKey(m)!=m.CacheKey)throw new RenderContractException("POST_PACKAGE_HASH");
         bool color=m.BindingAbi!=Abi,storageCompute=ComputeShaderAuthoring.IsBindingAbi(m.BindingAbi);
         bool packedBuffers=ComputeShaderAuthoring.UsesPackedBuffers(m.BindingAbi);
-        var program=ShaderProgram.ParseJson(System.Text.Encoding.UTF8.GetString(ir));var generated=storageCompute?ComputeShaderAuthoring.Generate(program,packedBuffers):color?ColorShaderAuthoring.Generate(program,packedBuffers):PostShaderAuthoring.Generate(program);
+        var generated=storageCompute?ComputeShaderAuthoring.Generate(program,packedBuffers):color?ColorShaderAuthoring.Generate(program,packedBuffers):PostShaderAuthoring.Generate(program);
         if(program.IrSha256!=m.IrSha256||!generated.Success||generated.Manifest!.BindingAbi!=m.BindingAbi||m.ComputePairOutputs!=program.ComputePairOutputs)throw new RenderContractException("POST_PACKAGE_SOURCE");
         string savedSource=System.Text.Encoding.UTF8.GetString(source);
         string ExpectedSource(bool scalarBuffers)=>storageCompute?ComputeShaderAuthoring.Wrap(program,generated,scalarBuffers):color?ColorShaderAuthoring.Wrap(program,generated,scalarBuffers):PostShaderAuthoring.Wrap(program,generated);
         // Retain the exact previous scalar-buffer wrapper and the exact vector-buffer
         // wrapper. Validation must not depend on the Cook-only comparison environment.
         if(ExpectedSource(false)!=savedSource&&ExpectedSource(true)!=savedSource)throw new RenderContractException("POST_PACKAGE_SOURCE");
-        ValidateReflection(System.Text.Encoding.UTF8.GetString(reflection),color,program.Resources.ToArray(),storageCompute,program.ComputePairOutputs is not null);
-        var asset=SpirvAsset.Decode(binary,5,path);return new(path,m,asset,program,owned);
+        ValidateReflection(System.Text.Encoding.UTF8.GetString(reflection),color,program.Resources.ToArray(),storageCompute,program.ComputePairOutputs is not null,limit);
+        var asset=SpirvAsset.Decode(binary,5,path,limit);return new(path,m,asset,program,owned);
     }
     public static string Hash(ReadOnlySpan<byte> bytes)=>Convert.ToHexStringLower(SHA256.HashData(bytes));
     public static string ComputeKey(PostShaderManifest m)=>Hash(System.Text.Encoding.UTF8.GetBytes(string.Join('\n',new[]{m.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),m.CompilerId,m.CompilerSha256,m.Target,m.Profile,m.BindingAbi,m.SourceEntry,m.BinaryEntry,m.IrSha256,m.SourceSha256,m.BinarySha256,m.ReflectionSha256})));
-    private static byte[] Read(string path,int limit){var f=new FileInfo(path);if(!f.Exists||f.Length is <=0||f.Length>limit)throw new RenderContractException("POST_PACKAGE_SIZE");byte[] b=File.ReadAllBytes(path);if(b.Length==0||b.Length>limit)throw new RenderContractException("POST_PACKAGE_SIZE");return b;}
-    public static void ValidateReflection(string json,bool color=false,ShaderResourceBinding[]? resources=null,bool storageCompute=false,bool pairedCompute=false)
+    private static byte[] Read(string path,int limit)=>ShaderProductLimits.Read(path,limit);
+    public static void ValidateReflection(string json,bool color=false,ShaderResourceBinding[]? resources=null,bool storageCompute=false,bool pairedCompute=false,long maximumBytes=1048576)
     {
         if(pairedCompute&&(!color||!storageCompute))throw new RenderContractException("POST_DESCRIPTOR");
-        if(json.Length>1024*1024)throw new RenderContractException("POST_REFLECTION_SIZE");
+        if(System.Text.Encoding.UTF8.GetByteCount(json)>maximumBytes)throw new RenderContractException("POST_REFLECTION_SIZE");
         try
         {
             using var doc=JsonDocument.Parse(json);var root=doc.RootElement;var entries=root.GetProperty("entryPoints");
