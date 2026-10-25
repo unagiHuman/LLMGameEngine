@@ -5,3 +5,5 @@ Workorder items 1–7 are being implemented in order. Item 1: source-free public
 Item 2: fixed-host launcher / GameWindow bounded smoke; 43 input and smoke checks passed. Legacy smoke / direct old-host message limits are explicit in the report.
 
 Item 3: text measure / explicit fit / actionable diagnostics, input XML semantics; CoreCLR and NativeAOT 41 checks each passed.
+
+Item 4: shared physics preflight and detailed profile errors; 13 checks passed, including failed-candidate state retention / save roundtrip.

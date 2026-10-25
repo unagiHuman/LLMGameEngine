@@ -130,7 +130,7 @@ public static class RigidShapeMassProperties
             // Reuse only the matrix just validated for this exact immutable State.
             // Keep the three rounded transforms; do not reassociate a world tensor.
             var omega = rotation.Transform(BodyInverseInertia(body).Transform(rotation.Transpose().Transform(state.AngularMomentum)));
-            if (omega.LengthRaw() > 16 * S) throw new RigidBodyException("RIGID_ANGULAR_SPEED");
+            if (omega.LengthRaw() > 16 * S) throw FreeRigidBodyWorld.AngularSpeedError(state, omega, "shape-" + g.ShapeKind);
         }
     }
 }

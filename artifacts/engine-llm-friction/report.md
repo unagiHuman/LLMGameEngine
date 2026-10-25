@@ -19,3 +19,9 @@ Validation: verify-input-actions.ps1 passed all 43 checks, including held/releas
 TEXT_OPTIONS reports the field, value and valid bounds. TEXT_LAYOUT_OVERFLOW reports supplied / required canvas sizes and layout settings. Measure shares DirectWrite shaping with Cook without a coverage texture; Fit explicitly shrinks within the existing font range. Wrap / AllowClipping remain explicit. XML docs explain Active (Held), Pressed, Released and cancellation. The entry guide names Engine.Gameplay.Scene and Engine.Assets.
 
 Validation: verify-text-assets.ps1 passed 41 checks on both CoreCLR and NativeAOT, native references 86 acquired / 86 released on each, identical Japanese texture SHA256. Tests cover measure, fit, wrap, clipping, diagnostics, codec roundtrip and unchanged limits. Initial NativeAOT tool discovery failures were caused by a 29,911-character inherited PATH; using a short process-local PATH succeeded without changing tool checks or machine settings.
+
+## 4. Physics profile preflight
+
+ValidateBody and ValidateConfiguration reuse production body / World / v19 / body-state-change guards and return their first Code and complete Message. Angular failures include body, actual Q32.32 magnitude, maximum and profile. v19 diagnostics describe incompatible settings/envelopes; body-state diagnostics list current flags and bodies. The getting-started guide contains the unchanged limit/combination table.
+
+Validation: verify-physics-profile.ps1 passed 13 checks, including exact agreement between preflight and actual errors, accepted-state bytes unchanged after rejection, valid combinations and exact v19 Save/Load bytes. First compile-string and requested-profile-message failures are retained and were corrected. Existing speed bound is still 16 rad/s; no solver, integration, envelope or budget change.

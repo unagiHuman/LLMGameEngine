@@ -31,3 +31,16 @@ TEXT_OPTIONS reports the offending field/value and allowed range, including Widt
 Use WindowsTextRasterizer.Measure(text, options) before cooking. It measures at the supplied wrapping width without creating a texture. Choose Fit(text, options) explicitly to shrink the font; keep Wrap=true to wrap; choose AllowClipping=true only when clipping is intended. Fit can still fail at its minimum size and does not raise the 1024px canvas / 256px font limits.
 
 InputActionState.Active is the held state (there is no Held property). Pressed / Released are per-snapshot edges; a same-frame tap may have both with Active=false. Cancelled describes focus/device cancellation. Reading a snapshot repeatedly does not consume an edge. TakeSnapshot clears edges and retains held values. Persist the previous input when your own Step computes edges from held state.
+
+## Physics preflight and profile combinations
+
+Call RigidDynamicsWorld.ValidateBody(contactBody) for body settings, or ValidateConfiguration with the same arguments as the constructor before adopting a World. Optional stabilizationV19 and requireBodyStateChanges check those additional contracts. Results report the first production Code / Message; success does not predict future impulses or contacts. The implementation uses the same checks as actual construction.
+
+| Profile / operation | Limits and combinations |
+| --- | --- |
+| All rigid bodies | Angular speed magnitude <=16 rad/s (Q32.32 maximumRaw=68719476736); velocity components <=32, position components <=1024, momentum components <=4096. Mass 1..16, primitive dimensions use their existing shape-specific validation. |
+| Default discrete World | At most 64 bodies, 16 planes, 64 joints; explicit scale profiles retain their own bounds. |
+| Stabilization v19 | contactManifoldCcd=true, zero World and material restitution, no meshes. Dynamic/kinematic shape Sphere, Box or Capsule; static nonkinematic shapes retain existing validation. |
+| WithBodyStateChanges | Discrete dynamic primitive Sphere/Box/Capsule; legacy BallSocket/Hinge joints. No continuous bodies, manifold/v19, kinematic targets, sleep, meshes or advanced-joint profile. Definitions and identity stay fixed. |
+
+RIGID_ANGULAR_SPEED identifies body, actual angular speed, maximum and shape profile. STABILIZATION_V19_* identifies the incompatible setting / envelope. BODY_STATE_WORLD_PROFILE_UNSUPPORTED lists active flags, body ids/shapes and the supported combination. None of these diagnostics authorizes changing a limit.
