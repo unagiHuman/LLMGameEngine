@@ -80,7 +80,7 @@ internal static partial class Program
         var imageContract=RenderingAuthoringCatalog.Get("resource.image");
         Check("catalog-image-resource-registration",selectedImage.RootElement.GetProperty("entryCount").GetInt32()==1&&Encoding.UTF8.GetByteCount(selectedImage.RootElement.GetRawText())<8192&&
             imageContract.PublicApi.Contains("ColorPipelineBuilder.Image")&&imageContract.PublicApi.Contains("ForwardRenderer.ReadPipelineImage")&&imageContract.RequiredCapabilities.Contains("sampled-image-v1")&&
-            imageContract.Limits.Single(l=>l.Name=="images").Value==8&&imageContract.Limits.Single(l=>l.Name=="extended-passes").Value==24&&RenderingAuthoringCatalog.ColorPlanSchemaVersion==28,
+            imageContract.Limits.Single(l=>l.Name=="images").Value==8&&imageContract.Limits.Single(l=>l.Name=="extended-passes").Value==24&&RenderingAuthoringCatalog.ColorPlanSchemaVersion==36,
             "The new Image producer, retained readback, Device capability and explicit capacity limits are available as bounded local context.");
         var buffer=RenderingAuthoringCatalog.Get("pipeline.numeric-buffer");var material=RenderingAuthoringCatalog.Get("material.program-binding");
         var vfx=RenderingAuthoringCatalog.Get("vfx.gpu-burst");
@@ -119,7 +119,7 @@ internal static partial class Program
         Check("catalog-transparent-direct-discovery",billboard.PublicApi.Contains("TransparentTemporalHistoryAuthoring.Build/BuildFromImage")
             &&billboard.Documentation.Contains("spec/vfx-transparent-layer-direct-v1.md")
             &&packedContract.PublicApi.Contains("TemporalAntiAliasing.ResolveSurfaceSampled")
-            &&packedContract.Limits.Single(l=>l.Name=="histories").Value==4&&RenderingAuthoringCatalog.ColorPlanSchemaVersion==28,
+            &&packedContract.Limits.Single(l=>l.Name=="histories").Value==4&&RenderingAuthoringCatalog.ColorPlanSchemaVersion==36,
             "Explicit transparent-image resolve is discoverable alongside legacy import, with four histories and the existing Plan schema.");
         Check("catalog-world-foam-large-fft-clock",buffer.PublicApi.Contains("WaterFoamAuthoring.Build/SlopeSource/BuildCoast/JacobianSource/WorldJacobianSource")&&buffer.PublicApi.Any(api=>api is "OceanFftSettings.GridResolution" or "OceanFftSettings.GridResolution/ButterflyStagesPerPass")
             &&RenderingAuthoringCatalog.Get("pipeline.history").PublicApi.Contains("RenderShaderBuilder.HistoryClockUniform"),"World foam and Clock role are discoverable; fixed dispatch/pass/history budgets remain.");

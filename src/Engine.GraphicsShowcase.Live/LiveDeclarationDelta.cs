@@ -72,7 +72,7 @@ internal static class LiveDeclarationDelta
             descriptor.Paths.MaterialPackage?.Manifest.CacheKey,
             descriptor.Paths.MaterialPrograms is null ? null : MaterialProgramLibraryJson.Write(descriptor.Paths.MaterialPrograms,
                 p => p.Manifest.CacheKey, p => p.ContentSha256, p => p.ContentSha256),
-            external, request.ValidateFiniteReference);
+            external, request.ValidateFiniteReference, plan.BudgetPolicy);
         var frame = request.Frame.Scene.ToForwardFrameInput();
         ForwardFrameValidation.Validate(frame);
         return new()
@@ -401,7 +401,7 @@ internal static class LiveDeclarationDelta
 internal sealed record LiveDeltaPlanStructure(string Output, long Budget, string Profile, ColorPassInspection[] Passes,
     RenderBufferInspection[] Buffers, RenderImageInspection[] Images, ColorHistoryInspection[] Histories,
     RenderGeometryBufferInput[] Geometry, RenderMaterialFieldInput[] MaterialFields, string? Composition, string? Deferred,
-    string? MaterialPackage, string? MaterialLibrary, string[] ExternalProducts, bool FiniteReference);
+    string? MaterialPackage, string? MaterialLibrary, string[] ExternalProducts, bool FiniteReference, RenderBudgetPolicy DeviceBudget);
 internal sealed record LiveDeltaMaterialValues(System.Numerics.Vector4 Color, float Metallic, float Roughness,
     string? ProgramValues);
 internal sealed record LiveDeltaSceneValues(ForwardCamera Camera, ForwardCamera? ShadowCamera,

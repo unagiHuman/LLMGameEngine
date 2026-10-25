@@ -19,6 +19,7 @@ public sealed record PreparedRendererSetup(int Index, RendererInitializationTimi
 public sealed record PreparedRendererSetObservation(PreparedRendererSetStage Stage, string? Code, bool Finished,
     double SetupAndValidationMilliseconds, double TeardownMilliseconds, ForwardNativeResources[] Teardowns)
 {
+    public string? FailureDetail { get; init; }
     public PreparedRendererRetirement[] Retirements { get; init; } = [];
     public PreparedRendererSetup[] Setups { get; init; } = [];
 }
@@ -198,7 +199,7 @@ public sealed partial class PreparedRendererSet : IDisposable
     {
         long start = Stopwatch.GetTimestamp(); double preparedMs = 0, teardownMs = 0;
         var receipts = new List<PreparedRendererRetirement>(); var setups = new List<PreparedRendererSetup>();
-        ForwardRenderer? constructing = null; var stage = PreparedRendererSetStage.Failed; string? code = null;
+        ForwardRenderer? constructing = null; var stage = PreparedRendererSetStage.Failed; string? code = null; string? failureDetail = null;
         OwnedRequest[]? requests = null;
         bool cleanupFailed = false;
         void Retire(ForwardRenderer renderer)
@@ -255,7 +256,7 @@ public sealed partial class PreparedRendererSet : IDisposable
                 cancellation.Token.ThrowIfCancellationRequested(); decision.WaitOne();
             }
         }
-        catch (Exception error) { stage = error is OperationCanceledException ? PreparedRendererSetStage.Canceled : PreparedRendererSetStage.Failed; code = error is RenderContractException contract ? contract.Code : error.GetType().Name; }
+        catch (Exception error) { stage = error is OperationCanceledException ? PreparedRendererSetStage.Canceled : PreparedRendererSetStage.Failed; code = error is RenderContractException contract ? contract.Code : error.GetType().Name; failureDetail=error.Message; }
         finally
         {
             preparation.Clear(); if (requests is not null) Array.Clear(requests); requests = null;
@@ -263,7 +264,7 @@ public sealed partial class PreparedRendererSet : IDisposable
             {
                 closing = true;
                 if (creatorFailure is not null) { stage = PreparedRendererSetStage.Failed; code = creatorFailure; }
-                Volatile.Write(ref observation, observation with { Stage = stage, Code = code });
+                Volatile.Write(ref observation, observation with { Stage = stage, Code = code, FailureDetail=failureDetail });
             }
             try
             {
@@ -285,7 +286,7 @@ public sealed partial class PreparedRendererSet : IDisposable
                 if (creatorFailure is not null) { stage = PreparedRendererSetStage.Failed; code = creatorFailure; }
                 var all = receipts.Concat(emergencyRetirements).ToArray();
                 Volatile.Write(ref observation, new(stage, code, true, preparedMs, teardownMs, all.Select(r => r.Resources).ToArray())
-                { Retirements = all, Setups = setups.ToArray() });
+                { Retirements = all, Setups = setups.ToArray(), FailureDetail=failureDetail });
             }
             lane.Dispose(); completion.SetResult();
         }

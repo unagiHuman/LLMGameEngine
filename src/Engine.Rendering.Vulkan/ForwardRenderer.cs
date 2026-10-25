@@ -154,7 +154,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         InitializationStage("vulkan-loader",ref initializationStage);
         try
         {
-            CreateDevice();if(pipelinePaths?.ColorPipeline is {ResourceProfile:RenderResourceProfile.DeviceBudget} budgetPlan&&!budgetPlan.InspectResourceBudget((int)_renderWidth,(int)_renderHeight,(int)DepthBytes,_materialProgramLibrary).IsWithinKnownByteLimits)throw new RenderContractException("DEVICE_BUDGET_LOGICAL");pipelinePaths?.ColorPipeline?.Composition?.ValidateDevice(Capabilities,pipelinePaths.ColorPipeline);
+            CreateDevice();ValidateInitialDeviceBudget(pipelinePaths?.ColorPipeline);pipelinePaths?.ColorPipeline?.Composition?.ValidateDevice(Capabilities,pipelinePaths.ColorPipeline);
             if(pipelinePaths?.ColorPipeline?.UsesNumericHistoryInputs==true&&!Capabilities.Supports(ColorPipelinePlan.NumericHistoryInputCapability))
                 throw new RenderContractException("NUMERIC_HISTORY_INPUT_DEVICE_UNSUPPORTED");
             if(pipelinePaths?.ColorPipeline?.UsesViewHistory==true&&!Capabilities.Supports(ColorPipelinePlan.ScopedHistoryCapability))throw new RenderContractException("SCOPED_HISTORY_DEVICE_UNSUPPORTED");

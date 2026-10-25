@@ -38,6 +38,13 @@ public sealed unsafe partial class ForwardRenderer
     private readonly Dictionary<ulong,long> _budgetAllocations=new();
     private long _hostStagingBytes;
     private RenderBudgetPolicy? ActiveDeviceBudget=>_pipelinePaths?.ColorPipeline is {ResourceProfile:RenderResourceProfile.DeviceBudget} plan?plan.BudgetPolicy:null;
+    private void ValidateInitialDeviceBudget(ColorPipelinePlan? plan)
+    {
+        if(plan?.ResourceProfile!=RenderResourceProfile.DeviceBudget)return;
+        var inspection=plan.InspectResourceBudget((int)_renderWidth,(int)_renderHeight,(int)DepthBytes,_materialProgramLibrary);
+        if(!inspection.IsWithinKnownByteLimits)throw new RenderContractException("DEVICE_BUDGET_LOGICAL",
+            string.Join("; ",inspection.Budgets.Where(b=>!b.IsWithinLimit).Select(b=>$"{b.Id}: 必要量={b.UsedBytes} byte、予算={b.LimitBytes} byte")));
+    }
     public RenderRuntimeBudgetInspection InspectResourceBudget()
     {
         Own();var plan=_pipelinePaths?.ColorPipeline;var policy=ActiveDeviceBudget;
@@ -59,7 +66,7 @@ public sealed unsafe partial class ForwardRenderer
             if(delta>0&&ActiveDeviceBudget is {} policy)
             {
                 long total=checked(RenderDeviceMemoryLedger.Used(_memoryDeviceKey)+RenderDeviceMemoryLedger.HostUsed(_memoryDeviceKey)+delta+policy.ReservedInFlightBytes+Math.Max(0,policy.ReservedUploadBytes-next));
-                if(total>policy.NativeBytes)throw new RenderContractException("DEVICE_BUDGET_HOST_STAGING");
+                if(total>policy.NativeBytes)throw new RenderContractException("DEVICE_BUDGET_HOST_STAGING", $"必要量={total} byte、native予算={policy.NativeBytes} byte（旧owner・候補・stagingを含む）");
             }
             RenderDeviceMemoryLedger.AddHost(_memoryDeviceKey,_budgetOwner,delta);_hostStagingBytes=next;
         }
@@ -72,13 +79,13 @@ public sealed unsafe partial class ForwardRenderer
             if(policy is not null)
             {
                 long next=checked(RenderDeviceMemoryLedger.Used(_memoryDeviceKey)+bytes+RenderDeviceMemoryLedger.HostUsed(_memoryDeviceKey)+policy.ReservedInFlightBytes+Math.Max(0,policy.ReservedUploadBytes-_hostStagingBytes));
-                if(next>policy.NativeBytes)throw new RenderContractException("DEVICE_BUDGET_MEMORY");
+                if(next>policy.NativeBytes)throw new RenderContractException("DEVICE_BUDGET_MEMORY", $"必要量={next} byte、native予算={policy.NativeBytes} byte（旧owner・候補・stagingを含む）");
                 _vk.GetPhysicalDeviceMemoryProperties(_physical,out var properties);
                 uint heapIndex=properties.MemoryTypes[(int)info.MemoryTypeIndex].HeapIndex;
                 var heap=QueryDeviceMemory().Heaps.Single(h=>h.Index==heapIndex);
                 ulong available=heap.Budget is {} budget?Math.Min(heap.Size,budget)-Math.Min(heap.ProcessUsage??0,Math.Min(heap.Size,budget)):heap.Size;
-                if(info.AllocationSize>available)throw new RenderContractException("DEVICE_BUDGET_HEAP");
-                if((ulong)_budgetAllocations.Count>=_deviceLimits.MaxMemoryAllocationCount)throw new RenderContractException("DEVICE_MEMORY_ALLOCATION_COUNT");
+                if(info.AllocationSize>available)throw new RenderContractException("DEVICE_BUDGET_HEAP", $"必要量={info.AllocationSize} byte、heap利用可能量={available} byte");
+                if((ulong)_budgetAllocations.Count>=_deviceLimits.MaxMemoryAllocationCount)throw new RenderContractException("DEVICE_MEMORY_ALLOCATION_COUNT", $"必要件数={_budgetAllocations.Count+1}、device上限={_deviceLimits.MaxMemoryAllocationCount}");
             }
             Result result=_vk.AllocateMemory(device,in info,callbacks,out memory);
             if(result==Result.Success){_budgetAllocations.Add(memory.Handle,bytes);RenderDeviceMemoryLedger.Add(_memoryDeviceKey,_budgetOwner,bytes);}

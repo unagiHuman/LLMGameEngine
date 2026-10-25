@@ -19,7 +19,7 @@ public sealed record PipelineArchiveBudget
     internal void Check(long saved,long expanded,long file,long working)
     {
         if(saved<0||expanded<0||file<0||working<0||saved>SavedBytes||expanded>ExpandedBytes||file>FileBytes||working>WorkingBytes)
-            throw new RenderContractException("DEV_PIPELINE_BUDGET_EXCEEDED");
+            throw new RenderContractException("DEV_PIPELINE_BUDGET_EXCEEDED", $"必要量/予算(byte): 保存={saved}/{SavedBytes}、展開={expanded}/{ExpandedBytes}、file={file}/{FileBytes}、作業={working}/{WorkingBytes}");
     }
     /// <summary>base64とJSON文字列の保守的な見積り。親checkpoint/wireの既存上限は維持する。</summary>
     public static long EstimateCheckpointBytes(long archiveBytes,long otherJsonBytes=0)

@@ -11,12 +11,12 @@ public static class RenderDescriptorBudget
     public static void Validate(RenderDeviceLimits limits,IReadOnlyList<RenderDescriptorBinding> bindings,uint setCount,
         uint pushConstantEnd=0,uint fragmentColorAttachments=0)
     {
-        if(setCount>limits.MaxBoundDescriptorSets||pushConstantEnd>limits.MaxPushConstantsSize)throw new RenderContractException("DEVICE_LAYOUT_LIMIT");
+        if(setCount>limits.MaxBoundDescriptorSets||pushConstantEnd>limits.MaxPushConstantsSize)throw new RenderContractException("DEVICE_LAYOUT_LIMIT", $"必要set={setCount}、device上限={limits.MaxBoundDescriptorSets}、必要push={pushConstantEnd} byte、device上限={limits.MaxPushConstantsSize} byte");
         var keys=new HashSet<(uint,uint)>();
         foreach(var b in bindings)
             if(b.Count==0||b.Set>=setCount||!keys.Add((b.Set,b.Binding))||b.Stages==0||!Enum.IsDefined(b.Type))throw new RenderContractException("DEVICE_DESCRIPTOR_DECLARATION");
         ulong Count(IEnumerable<RenderDescriptorBinding> entries,params DescriptorType[] types)=>entries.Where(b=>types.Contains(b.Type)).Aggregate(0UL,(n,b)=>checked(n+b.Count));
-        void Within(ulong count,uint max){if(count>max)throw new RenderContractException("DEVICE_DESCRIPTOR_LIMIT");}
+        void Within(ulong count,uint max){if(count>max)throw new RenderContractException("DEVICE_DESCRIPTOR_LIMIT", $"必要descriptor={count}、device上限={max}");}
         void Counts(IEnumerable<RenderDescriptorBinding> values,bool stage)
         {
             var list=values.ToArray();
