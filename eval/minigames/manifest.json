@@ -12,7 +12,7 @@
   "files": [
     {
       "path": "eng/eval-minigame.ps1",
-      "sha256": "3195ab7b388bfab49b2837f4a0b674958011038cca032970b3f060c0436bf941"
+      "sha256": "b592da69f19445b62a7a33369c36b921ae4bab36e618eb8463c75d015113b056"
     },
     {
       "path": "eng/eval-summary.ps1",
@@ -92,7 +92,7 @@
     },
     {
       "path": "eval/minigames/shared/Program.cs",
-      "sha256": "623197c2db799c8688dc425cc88fc859a539b0266db59edc18a7838c2c712a4d"
+      "sha256": "11d8bb673b075f6eb37d24536c15d774579d7e0bd628440cc300cd36916802e8"
     },
     {
       "path": "eval/minigames/shared/Runner.csproj",
@@ -100,11 +100,11 @@
     },
     {
       "path": "eng/eval-agent-tools.ps1",
-      "sha256": "19a8d4947bdf2334a8a9fb360633a7759ae5cbec85e34d4355ed4915263d85f7"
+      "sha256": "2cf1cc8d6fc005d7a218704ceaf03d6f727cf384c63a544307f5225c2ffabb9a"
     },
     {
       "path": "eng/eval-run-agent.ps1",
-      "sha256": "73ce5bcf05608e1525ae46ca4ec41409103e08df315131efa6cb44e4f5ccbfde"
+      "sha256": "62bc58ec17723a34734b9797f8cba6ce29194e30cfe7d15cb87ebe681d342582"
     },
     {
       "path": "eng/eval-run-process.ps1",
@@ -119,8 +119,8 @@
       "sha256": "f215c8a0eb84a29747ce03ba781e6885a480f3bc439d1c8e9c9e81b8e20c5d0a"
     }
   ],
-  "version": 5,
-  "changeReason": "v5: explicit CPU/GPU selfcheck; distinguish replay capture opt-out from missing GPU; shared formal argument binding and corrected wrapper counts. Tasks/replays/expectations unchanged.",
-  "previousManifest": "spec/eval-manifests/manifest-v4.json",
-  "previousManifestSha256": "2528a80788ba97482f9b32aa736e240c6789543a05f0af39fbee9d5d0204e871"
+  "version": 6,
+  "changeReason": "v6: selfcheck uses fresh final product, frozen formal Runner/replay/GPU default and the same supervised 30-second deadline; SHA256 and durable stage timings. Tasks/replays/expectations and verdict rules unchanged. Results from different manifest versions are not equivalent conditions.",
+  "previousManifest": "spec/eval-manifests/manifest-v5.json",
+  "previousManifestSha256": "28e0abcda7a7368ed6ca30c154283237b91b59c80aedf40bb434cf89ea60c0cf"
 }

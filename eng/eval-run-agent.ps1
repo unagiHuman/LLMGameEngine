@@ -28,6 +28,8 @@ $public=Get-Content (Join-Path $workspace 'run.json') -Raw|ConvertFrom-Json
 $protected=$public.trustedRun
 $statePath=Join-Path $protected 'state.json'
 $state=Get-Content $statePath -Raw|ConvertFrom-Json
+$state | Add-Member -NotePropertyName formalGpu -NotePropertyValue $Gpu.IsPresent
+Write-ManagedJson $statePath $state
 $runner=Join-Path $protected 'runner'
 $null=[IO.Directory]::CreateDirectory($runner)
 $env:DOTNET_CLI_HOME=Join-Path $root '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $root '.cache/nuget/packages'
@@ -37,14 +39,14 @@ foreach($name in @('build','selfcheck')){
     $action=if($name -eq 'build'){'Build'}else{'SelfCheck'}
     $tool=(Join-Path $protected 'frozen/eng/eval-agent-tools.ps1').Replace("'","''")
     $fixedState=$statePath.Replace("'","''")
-    [IO.File]::WriteAllText((Join-Path $workspace ($name+'.ps1')),"param([switch]`$Gpu)`n& pwsh -NoProfile -File '$tool' -Action $action -StatePath '$fixedState' -Gpu:`$Gpu`nexit `$LASTEXITCODE`n")
+    [IO.File]::WriteAllText((Join-Path $workspace ($name+'.ps1')),"param([switch]`$Gpu = `$$($Gpu.IsPresent.ToString().ToLowerInvariant()))`n& pwsh -NoProfile -File '$tool' -Action $action -StatePath '$fixedState' -Gpu:`$Gpu`nexit `$LASTEXITCODE`n")
 }
 [IO.File]::WriteAllText((Join-Path $workspace 'README-AGENT.md'),@"
 Read task.md and implement the playable 3D game in Game/.
 Only this Workspace is writable. Do not change EvaluationContract.cs or task.md.
 The published engine SDK is pinned by Game/game-sdk-manifest.json. Read its README and public API documentation.
 Use ./build.ps1 for CoreCLR Build and ./selfcheck.ps1 for optional fixed-replay self checks.
-Selfcheck is CPU-only by default. Use ./selfcheck.ps1 -Gpu to exercise the real CapturePpm path before formal GPU grading.
+Selfcheck defaults to the formal GPU setting, rebuilds the current final product, and uses the same frozen Runner/replay and 30-second deadline. Timeouts fail. selfcheck.json records the product SHA256, Build time and per-case Simulation/SaveRestore/Capture/Dispose times. Use -Gpu to explicitly request GPU capture.
 Both tools write only inside this Workspace. Each invocation is recorded in agent-tools.jsonl.
 Selfcheck is advisory; the administrator performs the formal Build/Check/Finish after your process exits.
 Launch the built game with the SDK shaders directory as its first argument.

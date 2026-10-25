@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
@@ -6,6 +8,9 @@ using System.Text.Json.Nodes;
 if (args.Length != 4) throw new ArgumentException("game.dll replay.json output.json gpu:true|false");
 var output = new JsonObject { ["status"] = "failed", ["cases"] = new JsonArray() };
 var cases = (JsonArray)output["cases"]!;
+output["productSha256"] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(args[0])));
+void Flush() => File.WriteAllText(args[2], output.ToJsonString(new() { WriteIndented = true }));
+Flush();
 try
 {
     string assemblyPath = Path.GetFullPath(args[0]);
@@ -26,6 +31,19 @@ try
         var result = new JsonObject { ["id"] = spec["id"]!.GetValue<string>(), ["passed"] = false };
         cases.Add(result);
         object? game = null;
+        var stages = new JsonObject(); result["stageSeconds"] = stages;
+        string activeStage = "Simulation";
+        var timer = Stopwatch.StartNew();
+        void Stage(string next)
+        {
+            stages[activeStage] = (stages[activeStage]?.GetValue<double>() ?? 0) + timer.Elapsed.TotalSeconds;
+            activeStage = next; timer.Restart();
+            result["activeStage"] = next;
+            result["stageStartedAt"] = DateTimeOffset.UtcNow.ToString("O");
+            Flush();
+        }
+        foreach (string name in new[] { "Simulation", "SaveRestore", "Capture", "Dispose" }) stages[name] = 0.0;
+        Stage("Simulation");
         try
         {
             game = create.Invoke(null, null) ?? throw new Exception("CONTRACT_NULL");
@@ -87,6 +105,7 @@ try
                 if (step["expect"] is JsonObject expected) Expect(state, expected);
                 if (step["saveRestore"]?.GetValue<bool>() == true)
                 {
+                    Stage("SaveRestore");
                     byte[] saved = (byte[])Call("Save", Type.EmptyTypes)!;
                     if (saved.Length is < 1 or > 1048576) throw new Exception("SAVE_SIZE");
                     string before = state.ToJsonString();
@@ -95,6 +114,7 @@ try
                     Call("Load", [typeof(byte[])], saved);
                     state = State(tick);
                     if (state.ToJsonString() != before || !saved.SequenceEqual((byte[])Call("Save", Type.EmptyTypes)!)) throw new Exception("SAVE_RESTORE_STATE");
+                    Stage("Simulation");
                 }
             }
             result["ticks"] = tick;
@@ -105,6 +125,7 @@ try
                 : bool.Parse(args[3]) ? "requested: not completed" : "unverified: GPU check not requested";
             if (bool.Parse(args[3]) && spec["capture"]?.GetValue<bool>() == true)
             {
+                Stage("Capture");
                 string path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[2]))!, spec["id"]!.GetValue<string>() + ".ppm");
                 Call("CapturePpm", [typeof(string)], path);
                 ValidatePpm(path);
@@ -113,7 +134,7 @@ try
             result["passed"] = true;
         }
         catch (Exception e) { result["error"] = (e is TargetInvocationException ? e.InnerException ?? e : e).Message; }
-        finally { try { (game as IDisposable)?.Dispose(); } catch (Exception e) { result["passed"] = false; result["disposeError"] = e.Message; } }
+        finally { Stage("Dispose"); try { (game as IDisposable)?.Dispose(); } catch (Exception e) { result["passed"] = false; result["disposeError"] = e.Message; } finally { Stage("Completed"); } }
     }
     output["status"] = cases.Count > 0 && cases.All(c => c!["passed"]!.GetValue<bool>()) ? "passed" : "failed";
 }

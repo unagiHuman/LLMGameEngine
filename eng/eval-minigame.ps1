@@ -49,13 +49,14 @@ function Invoke-EvalProcess([string]$Exe,[string[]]$Arguments,[string]$Log,[int]
     $info=[Diagnostics.ProcessStartInfo]::new($Exe);$info.WorkingDirectory=$taskRoot
     $info.UseShellExecute=$false;$info.CreateNoWindow=$true;$info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
     foreach($argument in $Arguments){$info.ArgumentList.Add($argument)}
+    $watch=[Diagnostics.Stopwatch]::StartNew()
     $process=[Diagnostics.Process]::Start($info)
     try{
         $out=$process.StandardOutput.ReadToEndAsync();$err=$process.StandardError.ReadToEndAsync()
         $timedOut=-not $process.WaitForExit($Timeout*1000)
         if($timedOut){$process.Kill($true);$process.WaitForExit()}
         [IO.File]::WriteAllText($Log,$out.GetAwaiter().GetResult()+"`n"+$err.GetAwaiter().GetResult(),$taskUtf8)
-        return [pscustomobject]@{exitCode=if($timedOut){124}else{$process.ExitCode};timedOut=$timedOut;log=$Log}
+        return [pscustomobject]@{exitCode=if($timedOut){124}else{$process.ExitCode};timedOut=$timedOut;log=$Log;elapsedSeconds=$watch.Elapsed.TotalSeconds}
     }finally{$process.Dispose()}
 }
 function Get-EvalSources([string]$Game){
@@ -198,12 +199,14 @@ try{
     $env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1';$env:DOTNET_CLI_UI_LANGUAGE='en'
     $product=Join-Path $attempt 'game'
     $build=Invoke-EvalProcess 'pwsh' @('-NoProfile','-File',(Join-Path $state.sdk 'build-game.ps1'),'-Project',$state.game,'-Runtime','CoreCLR','-OutputDirectory',$product,'-Dotnet',$state.dotnet) (Join-Path $attempt 'build.log') 300
-    $attemptRecord=@{number=$state.buildAttempts;action=$Action;startedAt=[DateTimeOffset]::UtcNow.ToString('O');buildExit=$build.exitCode;directory=$attempt}
+    $attemptRecord=@{number=$state.buildAttempts;action=$Action;startedAt=[DateTimeOffset]::UtcNow.ToString('O');buildExit=$build.exitCode;buildSeconds=$build.elapsedSeconds;directory=$attempt}
     $state.attempts+=@($attemptRecord)
     $buildText=Get-Content -LiteralPath $build.log -Raw
     $warningMatch=[regex]::Match($buildText,'(?m)^\s*(\d+) Warning\(s\)')
-    $checks.build=@{passed=($build.exitCode -eq 0);exitCode=$build.exitCode;timedOut=$build.timedOut;warnings=if($warningMatch.Success){[int]$warningMatch.Groups[1].Value}else{$null};log=$build.log}
+    $checks.build=@{passed=($build.exitCode -eq 0);exitCode=$build.exitCode;timedOut=$build.timedOut;elapsedSeconds=$build.elapsedSeconds;warnings=if($warningMatch.Success){[int]$warningMatch.Groups[1].Value}else{$null};log=$build.log}
     if($build.exitCode -ne 0){$state.buildFailures++;$null=Save-EvalResult $state $checks 'failed';exit 1}
+    $attemptRecord.productSha256=Get-EvalHash (Join-Path $product 'MiniGame.dll')
+    $checks.build.productSha256=$attemptRecord.productSha256
     if($Action -ceq 'Build'){$null=Save-EvalResult $state $checks 'built';exit 0}
     $runner=Join-Path $taskRun 'runner'
     if(-not(Test-Path -LiteralPath (Join-Path $runner 'Runner.dll'))){
@@ -219,7 +222,7 @@ try{
         $observed=Get-Content -LiteralPath $checkerOutput -Raw | ConvertFrom-Json -AsHashtable
         $checks.headless=@{passed=($observed.cases.Count -gt 0 -and @($observed.cases | Where-Object {($_.ticks -as [long]) -le 0 -or ($_.error -and $_.error -notlike 'EXPECT_*') -or $_.disposeError}).Count -eq 0);cases=$observed.cases;error=$observed.error}
     }else{$checks.headless=@{passed=$false;error='No checker output; crash or timeout.'}}
-    $checks.replay=@{passed=($check.exitCode -eq 0);exitCode=$check.exitCode;timedOut=$check.timedOut;output=$checkerOutput}
+    $checks.replay=@{passed=($check.exitCode -eq 0);exitCode=$check.exitCode;timedOut=$check.timedOut;elapsedSeconds=$check.elapsedSeconds;productSha256=$attemptRecord.productSha256;output=$checkerOutput}
     if($Gpu){$checks.capture=if($check.exitCode -eq 0){'passed: representative nonblack/nonsolid capture'}else{'not passed or not reached; see case evidence'}}
     $state.completed=($Action -ceq 'Finish')
     $status=if($check.exitCode -eq 0){'passed'}else{'failed'}
