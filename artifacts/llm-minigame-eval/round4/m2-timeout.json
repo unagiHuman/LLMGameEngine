@@ -1,0 +1,150 @@
+{
+  "selfchecks": [
+    {
+      "checkerFileGapSeconds": 0.3240103,
+      "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r5b\\m2-bowling\\.agent\\10a3d17535bc4bfaaf2dcdf39d76b62f",
+      "buildLog": {
+        "bytes": 625,
+        "lastWriteTimeUtc": "2026-10-25T19:55:42.1922600Z",
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r5b\\m2-bowling\\.agent\\10a3d17535bc4bfaaf2dcdf39d76b62f\\build.log",
+        "sha256": "03b63d7b6a349a6b7754ce335764af626f21dd6ada9f87dca8f7486544f3a6e6"
+      },
+      "at": "2026-10-25T19:55:17.9615755+00:00",
+      "status": "failed",
+      "checkerJson": {
+        "bytes": 1139,
+        "lastWriteTimeUtc": "2026-10-25T19:55:42.5162703Z",
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r5b\\m2-bowling\\.agent\\10a3d17535bc4bfaaf2dcdf39d76b62f\\checker.json",
+        "sha256": "88ef0d834e500082ee3f97b8caedcd5a989bd5fa90b3e347ea24928f9132dd16"
+      },
+      "buildPlusCheckFileSeconds": 24.5546948
+    },
+    {
+      "checkerFileGapSeconds": 29.7171895,
+      "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r5b\\m2-bowling\\.agent\\83c8e77129444e06b7a4551565cf3aa4",
+      "buildLog": {
+        "bytes": 625,
+        "lastWriteTimeUtc": "2026-10-25T19:56:44.1652472Z",
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r5b\\m2-bowling\\.agent\\83c8e77129444e06b7a4551565cf3aa4\\build.log",
+        "sha256": "b361bd8499e521cb8995fff0957ad161c3fb9010ce4c061a6cf5ef12a61b694c"
+      },
+      "at": "2026-10-25T19:56:25.3493733+00:00",
+      "status": "failed",
+      "checkerJson": {
+        "bytes": 1278,
+        "lastWriteTimeUtc": "2026-10-25T19:57:13.8824367Z",
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r5b\\m2-bowling\\.agent\\83c8e77129444e06b7a4551565cf3aa4\\checker.json",
+        "sha256": "1cf3f02f447476f37e439004f135a9f85b60891211a5b6f1b32fed14f389ff1a"
+      },
+      "buildPlusCheckFileSeconds": 48.5330634
+    },
+    {
+      "checkerFileGapSeconds": 38.7416784,
+      "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r5b\\m2-bowling\\.agent\\a090c79f38524e9da0a51b1631bfa0e5",
+      "buildLog": {
+        "bytes": 625,
+        "lastWriteTimeUtc": "2026-10-25T19:58:21.3277168Z",
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r5b\\m2-bowling\\.agent\\a090c79f38524e9da0a51b1631bfa0e5\\build.log",
+        "sha256": "53d72313bdac607ca7da5c8df2b9a9efd1cb69c05ea7077656340c2ede4386a1"
+      },
+      "at": "2026-10-25T19:57:59.6642670+00:00",
+      "status": "passed",
+      "checkerJson": {
+        "bytes": 991,
+        "lastWriteTimeUtc": "2026-10-25T19:59:00.0693952Z",
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r5b\\m2-bowling\\.agent\\a090c79f38524e9da0a51b1631bfa0e5\\checker.json",
+        "sha256": "ad0829b0679bda7962a9b226ecbc186c217d8e8f092a2126a2e9cfffc20f391e"
+      },
+      "buildPlusCheckFileSeconds": 60.4051282
+    },
+    {
+      "checkerFileGapSeconds": 30.0460493,
+      "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r5b\\m2-bowling\\.agent\\6d3868078073407ea052d24b3e9ad6ca",
+      "buildLog": {
+        "bytes": 625,
+        "lastWriteTimeUtc": "2026-10-25T20:01:56.8146557Z",
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r5b\\m2-bowling\\.agent\\6d3868078073407ea052d24b3e9ad6ca\\build.log",
+        "sha256": "50fc3e0d77b319f7f58b3a75b161c5e464c86dc357ac84cf2da3807b1652dd24"
+      },
+      "at": "2026-10-25T20:01:35.9698639+00:00",
+      "status": "passed",
+      "checkerJson": {
+        "bytes": 991,
+        "lastWriteTimeUtc": "2026-10-25T20:02:26.8607050Z",
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r5b\\m2-bowling\\.agent\\6d3868078073407ea052d24b3e9ad6ca\\checker.json",
+        "sha256": "ad0829b0679bda7962a9b226ecbc186c217d8e8f092a2126a2e9cfffc20f391e"
+      },
+      "buildPlusCheckFileSeconds": 50.8908411
+    }
+  ],
+  "run": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\716b658296968a5d209f93b7adb59e8cef7be70f12e4616029ee64581e59460a",
+  "timestampCaveat": "Filesystem metadata, not stopwatch or stage trace. Selfcheck has no explicit checker timeout; formal checker has 30 seconds. DLL identity is not assumed.",
+  "formal": [
+    {
+      "checkerLog": {
+        "bytes": 1,
+        "lastWriteTimeUtc": "2026-10-25T20:06:03.7011278Z",
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\716b658296968a5d209f93b7adb59e8cef7be70f12e4616029ee64581e59460a\\attempt-2\\checker.log",
+        "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+      },
+      "action": "Check",
+      "startedAt": "2026-10-26T05:05:33.6110195+09:00",
+      "checkerExit": 124,
+      "buildLog": {
+        "bytes": 595,
+        "lastWriteTimeUtc": "2026-10-25T20:05:33.6035858Z",
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\716b658296968a5d209f93b7adb59e8cef7be70f12e4616029ee64581e59460a\\attempt-2\\build.log",
+        "sha256": "ab7501a3f40104a2717013419b8dd1c2aa7d6dd6546ad72552768be7397ad0d5"
+      },
+      "checkerJsonExists": false,
+      "dll": {
+        "bytes": 40448,
+        "lastWriteTimeUtc": "2026-10-25T20:05:10.0788735Z",
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\716b658296968a5d209f93b7adb59e8cef7be70f12e4616029ee64581e59460a\\attempt-2\\game\\MiniGame.dll",
+        "sha256": "6a97ab6a31050f178953efbbb9ff8798df030a8e41f8b34aa79d17d8a3c63bbe"
+      },
+      "ppm": {
+        "bytes": 196623,
+        "lastWriteTimeUtc": "2026-10-25T20:06:01.3992693Z",
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\716b658296968a5d209f93b7adb59e8cef7be70f12e4616029ee64581e59460a\\attempt-2\\two-throws-save.ppm",
+        "sha256": "c3910a1726ed252d28ec35c9bd01aacbdc90b578dc3615ac4c02e17090808eec"
+      }
+    },
+    {
+      "checkerLog": {
+        "bytes": 1,
+        "lastWriteTimeUtc": "2026-10-25T20:06:53.1405502Z",
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\716b658296968a5d209f93b7adb59e8cef7be70f12e4616029ee64581e59460a\\attempt-3\\checker.log",
+        "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+      },
+      "action": "Finish",
+      "startedAt": "2026-10-25T20:06:23.0440820+00:00",
+      "checkerExit": 124,
+      "buildLog": {
+        "bytes": 595,
+        "lastWriteTimeUtc": "2026-10-25T20:06:23.0368492Z",
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\716b658296968a5d209f93b7adb59e8cef7be70f12e4616029ee64581e59460a\\attempt-3\\build.log",
+        "sha256": "8ddcbaf1d9a93636da805399aac2c05c92724175de12de0df03ec23f90ce183d"
+      },
+      "checkerJsonExists": false,
+      "dll": {
+        "bytes": 40448,
+        "lastWriteTimeUtc": "2026-10-25T20:05:10.0788735Z",
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\716b658296968a5d209f93b7adb59e8cef7be70f12e4616029ee64581e59460a\\attempt-3\\game\\MiniGame.dll",
+        "sha256": "6a97ab6a31050f178953efbbb9ff8798df030a8e41f8b34aa79d17d8a3c63bbe"
+      },
+      "ppm": {
+        "bytes": 196623,
+        "lastWriteTimeUtc": "2026-10-25T20:06:44.0672440Z",
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\716b658296968a5d209f93b7adb59e8cef7be70f12e4616029ee64581e59460a\\attempt-3\\two-throws-save.ppm",
+        "sha256": "c3910a1726ed252d28ec35c9bd01aacbdc90b578dc3615ac4c02e17090808eec"
+      }
+    }
+  ],
+  "lastSelfcheckDll": {
+    "bytes": 39936,
+    "lastWriteTimeUtc": "2026-10-25T20:01:53.1214100Z",
+    "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r5b\\m2-bowling\\.agent\\6d3868078073407ea052d24b3e9ad6ca\\game\\MiniGame.dll",
+    "sha256": "1df0a5e34ca67fd90fa918eb7dcdec77d222a7155655be13d5b85c680f7697fa"
+  }
+}

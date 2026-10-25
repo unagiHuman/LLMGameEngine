@@ -4,6 +4,8 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-10-26：第4回LLM制作評価r5a／r5bを既存記録だけでr4a／r4bと比較。合格10/10→9/10、1周平均token16,302,415.5→19,857,439.5（+21.8%）、agent時間4,486.06→4,608.53秒（+2.7%）。r5b m2は正式Check／Finishの30秒timeoutで、制限のないSelfCheck成功と区別。失敗時も正式FinishのGPU画像が残る。v3 find-apiの型付きMember引数とmemberループ変数の衝突による署名空行を、既存transcriptと読み取り専用probeで確認。m5は最初のGPU自己確認成功後にも両run約705秒を使い、独自Win32入力確認の探索・待機修正が残る。guideは16,558→27,513byte、索引command59→63。入力／extent／shape検査の利用増を残す一方、検索表示修正・同じ時間条件の自己確認・通常入力導線・短い入口を次候補とした。r5a/r5bはc54bc73/bc66a95の異なるSDKで因果効果は未確定。凍結入力4条件一致、旧r4指標一致、原本hash、正式Finish10枚の全RGB一致を確認。新LLM run・再採点・Build・ゲーム実行・課題／ハーネス／エンジンsource変更なし。[報告](../../artifacts/llm-minigame-eval/round4/report.md)。
+
 2026-10-26：第3回LLM制作評価r4a／r4bを既存記録だけでr2／r3と比較。改善v2 SDKで10/10合格、agent合計4138.08／4834.05秒、token13719403／18885428。find-api・状態例本体は全10本、Window非依存Captureも全10本、Measure/Fitは8本で利用。全文索引出力・Text高さ不足・m2の角速度/接触数/境界の往復は残る。m2のr4bは初回Build後→成功自己確認呼出まで約920秒、r4aは約211秒。正式Finishの10枚はすべて256pxで画素無変更PNGを保存し、r3とのCapture寸法差・少数試行・r2のハーネス版差から因果効果と順序効果を未確定とした。凍結task/replay10組の4条件一致、817入力hash・123非zero分類・10枚全RGB一致を検証。新LLM run・再採点・Build・ゲーム実行・エンジン本体変更なし。[報告](../../artifacts/llm-minigame-eval/round3/report.md)。
 
 2026-10-25：第2回LLM制作評価r3を既存記録だけでr2と比較。r2 4/5→r3 5/5、agent合計4280.87→4575.33秒、token 16,636,472→23,331,532。改善1〜7の実使用を照合し、CreateDefault全5本、Text実値診断による修正、Fit/ValidateBody/状態例の利用未確認を区別。速報のreflection0はm1のEngine.Rendering.dll probeで訂正。m3は初回成功後のCapture/Window/入力修正とsmoke timeout、m4は初回実装量と表示確認増を記録。凍結task/replay10組同byte、正式Finishの5PNGを画素無変更で保存。新LLM run・再採点・Build・ゲーム実行・エンジン本体変更なし、単発比較の因果効果は未断定。[報告](../../artifacts/llm-minigame-eval/round2/report.md)。

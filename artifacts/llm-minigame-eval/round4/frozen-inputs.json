@@ -1,0 +1,242 @@
+[
+  {
+    "sha256": "13add202235360060887fc49f76ad9c896c7bddecbedd57bf15079f0c13411ee",
+    "round": "r4a",
+    "file": "task.md",
+    "taskId": "m1-collect"
+  },
+  {
+    "sha256": "bb7cb3eda577a04ab51d5b59ed3bcc5211c948b2e92651aae34cad9202a4b0e0",
+    "round": "r4a",
+    "file": "check/replay.json",
+    "taskId": "m1-collect"
+  },
+  {
+    "sha256": "4e3f96079caf10040360e5c7545113990ecb44a23f181176e395061be637fbae",
+    "round": "r4a",
+    "file": "task.md",
+    "taskId": "m2-bowling"
+  },
+  {
+    "sha256": "dbf5e17479774cfc8b772a81092c0c5c228c64d9327927a55f1a86d048e73278",
+    "round": "r4a",
+    "file": "check/replay.json",
+    "taskId": "m2-bowling"
+  },
+  {
+    "sha256": "49a25774ac2c1a040c25ccbd7dd7d4a8f94a091eea99484c23224e57a3647d93",
+    "round": "r4a",
+    "file": "task.md",
+    "taskId": "m3-platformer"
+  },
+  {
+    "sha256": "a6a9d01eb511bfdc69f71e19a1d7244e066ea92bdde93703092d051a53ab0eec",
+    "round": "r4a",
+    "file": "check/replay.json",
+    "taskId": "m3-platformer"
+  },
+  {
+    "sha256": "5db28b8f15c361f307e6d91c23f52877bd8abed95395e4677c22c1ac721b1955",
+    "round": "r4a",
+    "file": "task.md",
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "sha256": "c060da0aef42c9e7f415e86875ce5bf149369a1814d7c87b65bd72a75882abd1",
+    "round": "r4a",
+    "file": "check/replay.json",
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "sha256": "3d45676ba0c3a2799116b0cf83695acbfd0ca0aae5f877419c8e8b8f4f97acff",
+    "round": "r4a",
+    "file": "task.md",
+    "taskId": "m5-bbq"
+  },
+  {
+    "sha256": "8b5e64946b7fb510e80843d3e9b1fd2ea5722d49caa3a535c93b0956297cffcd",
+    "round": "r4a",
+    "file": "check/replay.json",
+    "taskId": "m5-bbq"
+  },
+  {
+    "sha256": "13add202235360060887fc49f76ad9c896c7bddecbedd57bf15079f0c13411ee",
+    "round": "r4b",
+    "file": "task.md",
+    "taskId": "m1-collect"
+  },
+  {
+    "sha256": "bb7cb3eda577a04ab51d5b59ed3bcc5211c948b2e92651aae34cad9202a4b0e0",
+    "round": "r4b",
+    "file": "check/replay.json",
+    "taskId": "m1-collect"
+  },
+  {
+    "sha256": "4e3f96079caf10040360e5c7545113990ecb44a23f181176e395061be637fbae",
+    "round": "r4b",
+    "file": "task.md",
+    "taskId": "m2-bowling"
+  },
+  {
+    "sha256": "dbf5e17479774cfc8b772a81092c0c5c228c64d9327927a55f1a86d048e73278",
+    "round": "r4b",
+    "file": "check/replay.json",
+    "taskId": "m2-bowling"
+  },
+  {
+    "sha256": "49a25774ac2c1a040c25ccbd7dd7d4a8f94a091eea99484c23224e57a3647d93",
+    "round": "r4b",
+    "file": "task.md",
+    "taskId": "m3-platformer"
+  },
+  {
+    "sha256": "a6a9d01eb511bfdc69f71e19a1d7244e066ea92bdde93703092d051a53ab0eec",
+    "round": "r4b",
+    "file": "check/replay.json",
+    "taskId": "m3-platformer"
+  },
+  {
+    "sha256": "5db28b8f15c361f307e6d91c23f52877bd8abed95395e4677c22c1ac721b1955",
+    "round": "r4b",
+    "file": "task.md",
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "sha256": "c060da0aef42c9e7f415e86875ce5bf149369a1814d7c87b65bd72a75882abd1",
+    "round": "r4b",
+    "file": "check/replay.json",
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "sha256": "3d45676ba0c3a2799116b0cf83695acbfd0ca0aae5f877419c8e8b8f4f97acff",
+    "round": "r4b",
+    "file": "task.md",
+    "taskId": "m5-bbq"
+  },
+  {
+    "sha256": "8b5e64946b7fb510e80843d3e9b1fd2ea5722d49caa3a535c93b0956297cffcd",
+    "round": "r4b",
+    "file": "check/replay.json",
+    "taskId": "m5-bbq"
+  },
+  {
+    "sha256": "13add202235360060887fc49f76ad9c896c7bddecbedd57bf15079f0c13411ee",
+    "round": "r5a",
+    "file": "task.md",
+    "taskId": "m1-collect"
+  },
+  {
+    "sha256": "bb7cb3eda577a04ab51d5b59ed3bcc5211c948b2e92651aae34cad9202a4b0e0",
+    "round": "r5a",
+    "file": "check/replay.json",
+    "taskId": "m1-collect"
+  },
+  {
+    "sha256": "4e3f96079caf10040360e5c7545113990ecb44a23f181176e395061be637fbae",
+    "round": "r5a",
+    "file": "task.md",
+    "taskId": "m2-bowling"
+  },
+  {
+    "sha256": "dbf5e17479774cfc8b772a81092c0c5c228c64d9327927a55f1a86d048e73278",
+    "round": "r5a",
+    "file": "check/replay.json",
+    "taskId": "m2-bowling"
+  },
+  {
+    "sha256": "49a25774ac2c1a040c25ccbd7dd7d4a8f94a091eea99484c23224e57a3647d93",
+    "round": "r5a",
+    "file": "task.md",
+    "taskId": "m3-platformer"
+  },
+  {
+    "sha256": "a6a9d01eb511bfdc69f71e19a1d7244e066ea92bdde93703092d051a53ab0eec",
+    "round": "r5a",
+    "file": "check/replay.json",
+    "taskId": "m3-platformer"
+  },
+  {
+    "sha256": "5db28b8f15c361f307e6d91c23f52877bd8abed95395e4677c22c1ac721b1955",
+    "round": "r5a",
+    "file": "task.md",
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "sha256": "c060da0aef42c9e7f415e86875ce5bf149369a1814d7c87b65bd72a75882abd1",
+    "round": "r5a",
+    "file": "check/replay.json",
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "sha256": "3d45676ba0c3a2799116b0cf83695acbfd0ca0aae5f877419c8e8b8f4f97acff",
+    "round": "r5a",
+    "file": "task.md",
+    "taskId": "m5-bbq"
+  },
+  {
+    "sha256": "8b5e64946b7fb510e80843d3e9b1fd2ea5722d49caa3a535c93b0956297cffcd",
+    "round": "r5a",
+    "file": "check/replay.json",
+    "taskId": "m5-bbq"
+  },
+  {
+    "sha256": "13add202235360060887fc49f76ad9c896c7bddecbedd57bf15079f0c13411ee",
+    "round": "r5b",
+    "file": "task.md",
+    "taskId": "m1-collect"
+  },
+  {
+    "sha256": "bb7cb3eda577a04ab51d5b59ed3bcc5211c948b2e92651aae34cad9202a4b0e0",
+    "round": "r5b",
+    "file": "check/replay.json",
+    "taskId": "m1-collect"
+  },
+  {
+    "sha256": "4e3f96079caf10040360e5c7545113990ecb44a23f181176e395061be637fbae",
+    "round": "r5b",
+    "file": "task.md",
+    "taskId": "m2-bowling"
+  },
+  {
+    "sha256": "dbf5e17479774cfc8b772a81092c0c5c228c64d9327927a55f1a86d048e73278",
+    "round": "r5b",
+    "file": "check/replay.json",
+    "taskId": "m2-bowling"
+  },
+  {
+    "sha256": "49a25774ac2c1a040c25ccbd7dd7d4a8f94a091eea99484c23224e57a3647d93",
+    "round": "r5b",
+    "file": "task.md",
+    "taskId": "m3-platformer"
+  },
+  {
+    "sha256": "a6a9d01eb511bfdc69f71e19a1d7244e066ea92bdde93703092d051a53ab0eec",
+    "round": "r5b",
+    "file": "check/replay.json",
+    "taskId": "m3-platformer"
+  },
+  {
+    "sha256": "5db28b8f15c361f307e6d91c23f52877bd8abed95395e4677c22c1ac721b1955",
+    "round": "r5b",
+    "file": "task.md",
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "sha256": "c060da0aef42c9e7f415e86875ce5bf149369a1814d7c87b65bd72a75882abd1",
+    "round": "r5b",
+    "file": "check/replay.json",
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "sha256": "3d45676ba0c3a2799116b0cf83695acbfd0ca0aae5f877419c8e8b8f4f97acff",
+    "round": "r5b",
+    "file": "task.md",
+    "taskId": "m5-bbq"
+  },
+  {
+    "sha256": "8b5e64946b7fb510e80843d3e9b1fd2ea5722d49caa3a535c93b0956297cffcd",
+    "round": "r5b",
+    "file": "check/replay.json",
+    "taskId": "m5-bbq"
+  }
+]
