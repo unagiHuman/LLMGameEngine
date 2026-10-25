@@ -7,7 +7,8 @@ function Export-BrowserSurfaceSdkPayload {
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/effects.comp.spv') 'shaders/effects.comp.spv'
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/hdr-alpha.frag.spv') 'shaders/hdr-alpha.frag.spv'
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/hdr-alpha.frag.spv.reflection.json') 'shaders/hdr-alpha.frag.spv.reflection.json'
-    & $taskDotnet build (Join-Path $taskRoot 'src/Engine.Rendering.WebGpu.Tool/Engine.Rendering.WebGpu.Tool.csproj') -c Release -p:PublishAot=false -p:NuGetAudit=false -p:RestoreLockedMode=false --artifacts-path (Join-Path $taskSurfaceStage 'build') -m:1 -nr:false -p:UseSharedCompilation=false -o $taskSurfaceTool 2>&1|Tee-Object (Join-Path $taskEvidence 'surface-tool.log')
+    # Select the RID-less Cook locks for the entire project closure, preserving the normal AOT locks.
+    & $taskDotnet build (Join-Path $taskRoot 'src/Engine.Rendering.WebGpu.Tool/Engine.Rendering.WebGpu.Tool.csproj') -c Release -p:PublishAot=false -p:NuGetAudit=false -p:NuGetLockFilePath=packages.webgpu-cook.lock.json -p:RestoreLockedMode=true --artifacts-path (Join-Path $taskSurfaceStage 'build') -m:1 -nr:false -p:UseSharedCompilation=false -o $taskSurfaceTool 2>&1|Tee-Object (Join-Path $taskEvidence 'surface-tool.log')
     if($LASTEXITCODE-ne0){throw 'Surface SDK cooker build failed'}
     $taskSurfaceLock=Get-Content -LiteralPath (Join-Path $taskRoot 'eng/shader-toolchain.json') -Raw|ConvertFrom-Json
     $taskCompiler=Join-Path $taskRoot ('.tools/slang-'+$taskSurfaceLock.version+'/bin/slangc.exe')

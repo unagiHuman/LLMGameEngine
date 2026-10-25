@@ -81,3 +81,9 @@ Build前後で、次の通常lock 4本が各22行減っていた。`eng/private/
 このSurface exporterは追加元 `5a358c79c0bdcdc6586d8b1c10b3070cd2d31cf7` と現在のblobが同じ `70638cc05b539f51f9564393819a97cf7e7ca925` であり、今回の失敗を対になる元commitの取り込み漏れとして修正できる証拠は得られていない。ユーザーの「それ以外の失敗なら停止」に従い、exporter／checker／lock契約の変更と追加retryは行わない。
 
 **Showcase CoreCLR 2 Build、CPU起動確認、`git push -u origin engine` は未実施**。SDK成功の前提を満たしていないため、workorderコピー・評価基盤実装・2回目のpushも未実施。LLM評価runは0。次の作業はSurface toolのrestore profileと入力不変性を両立する修正の検討であり、今回の純粋な取り込み漏れ補完の範囲を超える。削除・force push・main更新・root checkoutの作業ファイルへの書込みは0。共有Git metadataへの変更はengine専用indexとengineのcommitだけ。GPU試験・画質／性能の受理は行っていない。
+
+## 追加 Phase 1 — Surface toolのlocked Cook profile修正（2026-10-25・v5）
+
+開始revision `08c1d3934f8800716451b7a67c17159a14ab5622`、branch `engine`、作業ツリーclean。ユーザーがv4で判明したbuild-script bugの修正を明示許可したため再開。Surface toolのBuildに `NuGetLockFilePath=packages.webgpu-cook.lock.json` をglobal propertyとして渡し、toolと全ProjectReferenceに既存のRIDなしCoreCLR Cook profileを選択、`RestoreLockedMode=true` に変更する。Engine.Assetsだけ同名lockがなかったため、既存の通常RIDなしlockと同byteの専用Cook lockを追加した。通常AOT lock、依存バージョン、入力再照合、hash、checkerは維持する。依存不整合はlocked restoreで拒否し、通常lockへの書換えへfallbackしない。
+
+修正を先にcommitし、新規 `EngineSdk-consolidation-v5` の通常SDK、Showcase 2本のCoreCLR Build、`free-camera-check` の順に確認する。既存run・失敗原本は保持する。結果は本節へ追記する。全成功かつtracked lock不変の場合だけ `git push -u origin engine`、続いて評価基盤指示書をこのworktreeへコピーして実装する。LLM評価runは実行しない。
