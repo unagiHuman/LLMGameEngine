@@ -1,0 +1,2 @@
+PASS: actual full-name typo candidates, member query, bounded regex and counts.
+PASS: API_FIND_EMPTY preserves nonzero exit and structured suggestions.
