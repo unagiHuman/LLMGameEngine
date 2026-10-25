@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "status": "failed",
+  "stage": "Launch",
+  "project": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\game",
+  "runtime": "NativeAOT",
+  "productDirectory": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\product-launch",
+  "requestedFrames": 12,
+  "reachedFrames": null,
+  "buildExitCode": null,
+  "childExitCode": null,
+  "diagnosticCode": "GAME_RUN_LAUNCH_FAILED",
+  "exceptionCode": null,
+  "exceptionTick": null,
+  "message": "GAME_RUN_LAUNCH_FAILED: \"1\" 個の引数を指定して \"Start\" を呼び出し中に例外が発生しました: \"An error occurred trying to start process 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\product-launch\\ReceiptFixture.exe' with working directory 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\product-launch'. The specified executable is not a valid application for this OS platform.\"",
+  "rebuildCommand": "& 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\sdk\\build-game.ps1' -Project 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\game' -Runtime NativeAOT"
+}

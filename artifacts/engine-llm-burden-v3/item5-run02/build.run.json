@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "status": "failed",
+  "stage": "Build",
+  "project": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\game",
+  "runtime": "CoreCLR",
+  "productDirectory": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\.build\\ReceiptFixture\\CoreCLR-1684ffa25ce1486297e09046e10591c6",
+  "requestedFrames": 12,
+  "reachedFrames": null,
+  "buildExitCode": 17,
+  "childExitCode": null,
+  "diagnosticCode": "GAME_RUN_BUILD_FAILED",
+  "exceptionCode": null,
+  "exceptionTick": null,
+  "message": "GAME_RUN_BUILD_FAILED: exit=17; rebuild: & 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\sdk\\build-game.ps1' -Project 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\game' -Runtime CoreCLR; see C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\build.build.log",
+  "rebuildCommand": "& 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\sdk\\build-game.ps1' -Project 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\game' -Runtime CoreCLR"
+}
