@@ -13,6 +13,10 @@
 
 再開の検証原本は専用worktreeの `artifacts/infra-lock-publish/` 配下。統合後の結果と公開記録は後続節へ追記する。
 
+`7df9616` のcommit後、`bundle-v3/report.json` は **33条件すべて成功**、helperの実行前後hash不変。DLLの完全一致とlock変換、未知Project拒否、package version／hash保持、拒否時の無変更を含む。合成fixtureの検査であり実SDK Buildとは区別する。
+
+統合・公開の最終記録は共通rootの `artifacts/engine-infra-lock-publish-last-message.md` に保存する。公開後のSDK id／merge commit／current.jsonと未確認範囲は同記録を参照する。
+
 2026-10-26。作業指示書 `plans/engine-infra-lock-and-publish-workorder.md` とrootのdetached公開案に従って着手した。作業場所は共通root配下の `artifacts/worktrees/engine-infra`、ブランチは `codex/engine-infra-lock-publish`。基点は `origin/engine` の `3fd19009fa1e77b38f30560712338265a102d270`。
 
 ## 結果と停止理由
