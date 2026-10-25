@@ -128,7 +128,7 @@ public sealed unsafe partial class ForwardRenderer
         if(!passes.Where((pass,index)=>!ReferenceEquals(pass,graph.Passes[index])).Any())return graph;
         var resources=graph.Resources.Concat(fields.Where(id=>!graph.Resources.Any(r=>r.Id==id))
             .Select(id=>new GraphResource(id,"buffer","float32",true,null){InitialAccess="compute-write"})).ToArray();
-        var augmented=RenderGraphCompiler.Compile(new(resources,passes),PipelineGraphCapacity);
+        var augmented=RenderGraphCompiler.Compile(new(resources,passes),PipelineGraphCapacity,_pipelinePaths?.ColorPipeline?.BudgetPolicy.InputBytes??RenderBudgetPolicy.DefaultInputBytes);
         if(!_legacyFrameMetadata)_materialSourceGraphs[cacheId]=(graph,augmented);
         return augmented;
     }

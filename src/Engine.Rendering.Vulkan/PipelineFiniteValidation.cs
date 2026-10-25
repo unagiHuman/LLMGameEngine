@@ -101,7 +101,7 @@ public sealed unsafe partial class ForwardRenderer
             _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Compute, _finiteValidationLayout, 0, 1, in set, 0, null);
             var p = new FiniteValidationParameters { Count = checked((uint)(source.Bytes / sizeof(float))), CountStride = FiniteValidationStride, ResourceIndex = (uint)i };
             _vk.CmdPushConstants(_command, _finiteValidationLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(FiniteValidationParameters), &p);
-            _vk.CmdDispatch(_command, (uint)(((ulong)p.Count + FiniteValidationStride - 1) / FiniteValidationStride), 1, 1);
+            BudgetDispatch(_command, (uint)(((ulong)p.Count + FiniteValidationStride - 1) / FiniteValidationStride), 1, 1);
         }
         // On a fully finite frame the shader need not write any flag. The original transfer fills must also become visible to the copy.
         FiniteValidationBarrier(_finiteValidationFlag, PipelineStageFlags.TransferBit | PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit,
@@ -149,17 +149,17 @@ public sealed unsafe partial class ForwardRenderer
             DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[2]
                 { new(0, DescriptorType.StorageBuffer, 1, ShaderStageFlags.ComputeBit), new(1, DescriptorType.StorageBuffer, 1, ShaderStageFlags.ComputeBit) };
             var dl = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 2, PBindings = bindings };
-            Check(_vk.CreateDescriptorSetLayout(_device, in dl, null, out _finiteValidationDescriptorLayout), "CreateFiniteValidationDescriptorLayout"); Created();
+            Check(CreateBudgetDescriptorSetLayout(_device, in dl, null, out _finiteValidationDescriptorLayout), "CreateFiniteValidationDescriptorLayout"); Created();
             var range = new PushConstantRange(ShaderStageFlags.ComputeBit, 0, (uint)sizeof(FiniteValidationParameters));
             DescriptorSetLayout descriptor = _finiteValidationDescriptorLayout;
             var layout = new PipelineLayoutCreateInfo { SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 1, PSetLayouts = &descriptor,
                 PushConstantRangeCount = 1, PPushConstantRanges = &range };
-            Check(_vk.CreatePipelineLayout(_device, in layout, null, out _finiteValidationLayout), "CreateFiniteValidationLayout"); Created();
+            Check(CreateBudgetPipelineLayout(_device, in layout, null, out _finiteValidationLayout), "CreateFiniteValidationLayout"); Created();
             _finiteValidationFlag = CreateFiniteValidationFlag();
             _finiteValidationReadback = Buffer(FiniteValidationFlagBytes, BufferUsageFlags.TransferDstBit);
             var size = new DescriptorPoolSize(DescriptorType.StorageBuffer, checked((uint)ids.Length * 2));
             var pool = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = (uint)ids.Length, PoolSizeCount = 1, PPoolSizes = &size };
-            Check(_vk.CreateDescriptorPool(_device, in pool, null, out _finiteValidationPool), "CreateFiniteValidationPool"); Created();
+            Check(CreateBudgetDescriptorPool(_device, in pool, null, out _finiteValidationPool), "CreateFiniteValidationPool"); Created();
             _finiteValidationSets = new DescriptorSet[ids.Length];
             DescriptorBufferInfo* buffers = stackalloc DescriptorBufferInfo[2]; WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[2];
             for (int i = 0; i < ids.Length; i++)
@@ -189,7 +189,7 @@ public sealed unsafe partial class ForwardRenderer
         _vk.GetBufferMemoryRequirements(_device, flag.Handle, out var requirements);
         var allocate = new MemoryAllocateInfo { SType = StructureType.MemoryAllocateInfo, AllocationSize = requirements.Size,
             MemoryTypeIndex = MemoryType(requirements.MemoryTypeBits, MemoryPropertyFlags.DeviceLocalBit) };
-        Check(_vk.AllocateMemory(_device, in allocate, null, out flag.Memory), "AllocateFiniteValidationFlag"); Created();
+        Check(AllocateBudgetMemory(_device, in allocate, null, out flag.Memory), "AllocateFiniteValidationFlag"); Created();
         flag.MemoryTypeIndex = allocate.MemoryTypeIndex; flag.Allocation = requirements.Size; AddAllocation(requirements.Size);
         Check(_vk.BindBufferMemory(_device, flag.Handle, flag.Memory, 0), "BindFiniteValidationFlag"); return flag;
     }

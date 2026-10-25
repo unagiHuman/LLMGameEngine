@@ -200,6 +200,7 @@ public sealed partial class ColorPipelinePlan
             foreach (var group in shadowGroups) ShadowMaps("directional-shadow-" + group.Key, group.First(), null);
         }
         long total = entries.Aggregate(0L, (sum, e) => checked(sum + e.LogicalBytes));
+        if(ResourceProfile==RenderResourceProfile.DeviceBudget)checks.Add(new("device-budget-logical","DEVICE_BUDGET_LOGICAL",total,checked(BudgetPolicy.NativeBytes-BudgetPolicy.ReservedInFlightBytes-BudgetPolicy.ReservedUploadBytes),"重複を除いた既知の論理payload。実native確保、旧owner、stagingは実行時に別検査する。"));
         string[] exclusions =
         [
             "Not total GPU residency: Vulkan allocation alignment/padding, driver memory, pipelines, descriptor/command/query pools, allocator overhead and shared-memory backing are unknown.",

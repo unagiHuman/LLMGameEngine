@@ -421,6 +421,7 @@ public sealed class RenderThreadRenderer : IDisposable
     }
     public Task<bool> HasColorHistoryAsync() => host.Control(Id, r => r.HasColorHistory);
     public Task<RenderOwnedMeshCopyObservation?> InspectOwnedMeshCopiesAsync()=>host.Control(Id,r=>r.InspectOwnedMeshCopies(),drain:false);
+    public Task<RenderRuntimeBudgetInspection> InspectResourceBudgetAsync()=>host.Control(Id,r=>r.InspectResourceBudget(),drain:false);
     public Task<RenderGpuUploadObservation> InspectGpuUploadsAsync()=>host.Control(Id,r=>r.InspectGpuUploads(),drain:false);
     public Task<RenderUniformPreparationObservation> InspectUniformPreparationAsync()=>host.Control(Id,r=>r.InspectUniformPreparation(),drain:false);
     public Task<RenderMaterialHashObservation> InspectMaterialHashesAsync()=>host.Control(Id,r=>r.InspectMaterialHashes(),drain:false);

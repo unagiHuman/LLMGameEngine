@@ -33,8 +33,9 @@ public sealed unsafe partial class ForwardRenderer
         uint selectedFamily = 0;
         QueueFlags selectedQueueFlags = 0;
         int selectedRank = -1;
-        foreach (PhysicalDevice candidate in devices)
+        for(int physicalIndex=0;physicalIndex<devices.Length;physicalIndex++)
         {
+            PhysicalDevice candidate=devices[physicalIndex]; if(_requestedPhysicalDeviceIndex is {} requested&&requested!=(uint)physicalIndex)continue;
             _vk.GetPhysicalDeviceProperties(candidate, out PhysicalDeviceProperties properties);
             if (properties.ApiVersion < required || properties.DeviceType == PhysicalDeviceType.Cpu) continue;
             _vk.GetPhysicalDeviceFormatProperties(candidate, Format.R8G8B8A8Unorm, out FormatProperties format);
@@ -92,9 +93,9 @@ public sealed unsafe partial class ForwardRenderer
         {
             SType = StructureType.DeviceCreateInfo, QueueCreateInfoCount = 1, PQueueCreateInfos = &queueCreate, PEnabledFeatures=&enabledFeatures
         };
-        var extensions=SharedGpuNative.DeviceExtensions(_vk,_physical);_gpuSharingSupported=extensions.Contains(SharedGpuNative.MemoryExtension)&&extensions.Contains(SharedGpuNative.SemaphoreExtension);
-        byte[] memoryExtension=Encoding.UTF8.GetBytes(SharedGpuNative.MemoryExtension+"\0"),semaphoreExtension=Encoding.UTF8.GetBytes(SharedGpuNative.SemaphoreExtension+"\0");
-        fixed(byte* memoryName=memoryExtension)fixed(byte* semaphoreName=semaphoreExtension){byte** names=stackalloc byte*[2]{memoryName,semaphoreName};if(_gpuSharingSupported){deviceCreate.EnabledExtensionCount=2;deviceCreate.PpEnabledExtensionNames=names;}Check(_vk.CreateDevice(_physical, in deviceCreate, null, out _device), "CreateDevice");}
+        var extensions=SharedGpuNative.DeviceExtensions(_vk,_physical);_memoryBudgetSupported=extensions.Contains("VK_EXT_memory_budget");_deviceLimits=RenderDeviceLimits.From(selectedProperties.Limits);var deviceId=new PhysicalDeviceIDProperties{SType=StructureType.PhysicalDeviceIDProperties};var identity=new PhysicalDeviceProperties2{SType=StructureType.PhysicalDeviceProperties2,PNext=&deviceId};_vk.GetPhysicalDeviceProperties2(_physical,&identity);_memoryDeviceKey=Convert.ToHexString(new ReadOnlySpan<byte>(deviceId.DeviceUuid,16));_gpuSharingSupported=extensions.Contains(SharedGpuNative.MemoryExtension)&&extensions.Contains(SharedGpuNative.SemaphoreExtension);
+        byte[] memoryExtension=Encoding.UTF8.GetBytes(SharedGpuNative.MemoryExtension+"\0"),semaphoreExtension=Encoding.UTF8.GetBytes(SharedGpuNative.SemaphoreExtension+"\0");byte[] budgetExtension=Encoding.UTF8.GetBytes("VK_EXT_memory_budget\0");
+        fixed(byte* memoryName=memoryExtension)fixed(byte* semaphoreName=semaphoreExtension)fixed(byte* budgetName=budgetExtension){byte** names=stackalloc byte*[3];uint extensionCount=0;if(_gpuSharingSupported){names[extensionCount++]=memoryName;names[extensionCount++]=semaphoreName;}if(_memoryBudgetSupported)names[extensionCount++]=budgetName;deviceCreate.EnabledExtensionCount=extensionCount;deviceCreate.PpEnabledExtensionNames=names;Check(_vk.CreateDevice(_physical, in deviceCreate, null, out _device), "CreateDevice");}
         Created();
         _vk.GetDeviceQueue(_device, selectedFamily, 0, out _queue);
         string deviceName;
@@ -105,7 +106,7 @@ public sealed unsafe partial class ForwardRenderer
         _subPixelPrecisionBits = selectedProperties.Limits.SubPixelPrecisionBits;
         DeviceInfo = new(deviceName, selectedProperties.DeviceType.ToString(), selectedProperties.VendorID,
             selectedProperties.DeviceID, selectedProperties.DriverVersion, VersionText(selectedProperties.ApiVersion),
-            VersionText(loaderVersion), selectedFamily, "1.1.0", _gpuSharingSupported?[SharedGpuNative.MemoryExtension,SharedGpuNative.SemaphoreExtension]:[], "not-enabled-unverified",
+            VersionText(loaderVersion), selectedFamily, "1.1.0", _gpuSharingSupported?(_memoryBudgetSupported?[SharedGpuNative.MemoryExtension,SharedGpuNative.SemaphoreExtension,"VK_EXT_memory_budget"]:[SharedGpuNative.MemoryExtension,SharedGpuNative.SemaphoreExtension]):_memoryBudgetSupported?["VK_EXT_memory_budget"]:[], "not-enabled-unverified",
             _context.LibraryPath, _context.LibrarySha256)
         {
             SubTexelPrecisionBits = selectedProperties.Limits.SubTexelPrecisionBits,
@@ -140,7 +141,7 @@ public sealed unsafe partial class ForwardRenderer
             try { SharedGpuNative.ValidateCapabilities(_vk, _physical, 1920, 1080); externalSharing = true; }
             catch (NotSupportedException) { }
         }
-        Capabilities = new(deviceName, VersionText(selectedProperties.ApiVersion),
+        Capabilities = new RenderDeviceCapabilities(deviceName, VersionText(selectedProperties.ApiVersion),
             (selectedQueueFlags & QueueFlags.GraphicsBit) != 0, (selectedQueueFlags & QueueFlags.ComputeBit) != 0,
             (hdrCapabilities.OptimalTilingFeatures & hdrRequired) == hdrRequired,
             (depthCapabilities.OptimalTilingFeatures & depthCapabilityRequired) == depthCapabilityRequired,
@@ -149,7 +150,7 @@ public sealed unsafe partial class ForwardRenderer
             selectedProperties.Limits.MaxComputeWorkGroupInvocations, selectedProperties.Limits.MaxPushConstantsSize,
             selectedDepth == Format.D32Sfloat ? "D32_SFLOAT" : "D16_UNORM", externalSharing,
             isHardware: selectedProperties.DeviceType != PhysicalDeviceType.Cpu, origin: "device-query", target: RenderTargetCatalog.CurrentHostTarget,
-            features:_independentBlendEnabled&&_hdrBlendSupported?transparentTemporalSupported?["forward-additive-hdr-v1","forward-premultiplied-hdr-v1",MaterialShaderAuthoring.TransparentTemporalCapability]:["forward-additive-hdr-v1","forward-premultiplied-hdr-v1"]:[],surfaceDataSupported:surfaceSupported,motionSamplingSupported:motionSupported,cubeSamplingSupported:cubeSupported);
+            features:_independentBlendEnabled&&_hdrBlendSupported?transparentTemporalSupported?["forward-additive-hdr-v1","forward-premultiplied-hdr-v1",MaterialShaderAuthoring.TransparentTemporalCapability]:["forward-additive-hdr-v1","forward-premultiplied-hdr-v1"]:[],surfaceDataSupported:surfaceSupported,motionSamplingSupported:motionSupported,cubeSamplingSupported:cubeSupported).WithDeviceFacts(_deviceLimits,QueryDeviceMemory());
     }
 
 }

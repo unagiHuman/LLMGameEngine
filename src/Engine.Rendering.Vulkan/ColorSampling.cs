@@ -28,7 +28,7 @@ public sealed unsafe partial class ForwardRenderer
     private Sampler _colorCubeSampler;
     private float[] ColorUniformData(ColorPassDefinition pass)
     {
-        int baseFloats=pass.UniformValues.Length+pass.Samples.Count*16+RenderViewInputs.RequiredUniformFloatCount(pass.Shader!.Program);var shadow=pass.Samples.Values.SingleOrDefault(s=>s.ShadowProducer is not null)?.ShadowProducer;var metadata=shadow is null?[]:MaterialShaderAuthoring.ShadowMetadata(CurrentDirectionalShadow(shadow,code:"COLOR_SHADOW_PRODUCER_REQUIRED"));var data=new float[Math.Max(4,baseFloats+metadata.Length/4)];pass.UniformValues.CopyTo(data,0);if(metadata.Length!=0)MemoryMarshal.Cast<byte,float>(metadata.AsSpan()).CopyTo(data.AsSpan(baseFloats));
+        int baseFloats=checked(pass.UniformValues.Length+pass.Samples.Count*16+RenderViewInputs.RequiredUniformFloatCount(pass.Shader!.Program));var shadow=pass.Samples.Values.SingleOrDefault(s=>s.ShadowProducer is not null)?.ShadowProducer;var metadata=shadow is null?[]:MaterialShaderAuthoring.ShadowMetadata(CurrentDirectionalShadow(shadow,code:"COLOR_SHADOW_PRODUCER_REQUIRED"));var data=new float[Math.Max(4,baseFloats+metadata.Length/4)];pass.UniformValues.CopyTo(data,0);if(metadata.Length!=0)MemoryMarshal.Cast<byte,float>(metadata.AsSpan()).CopyTo(data.AsSpan(baseFloats));
         int slot=0;
         foreach(var resource in pass.Shader!.Program.Resources)
         {
@@ -85,24 +85,24 @@ public sealed unsafe partial class ForwardRenderer
         bool motion=step.Custom.ReadsMotion;int identityExtra=RenderIdentitySampling.DescriptorCount(step.Custom.Shader.Program),shadowExtra=RenderShadowSampling.RequiresCascades(step.Custom.Shader.Program)?3:0;bool cube=RenderCubeSampling.RequiresCube(step.Custom.Shader.Program);
         uint storage=(uint)(4+resources.Count(r=>RenderSurfaceSampling.IsStorageSample(r.Kind))+(motion?1:0)),images=(uint)(1+resources.Count(r=>!RenderSurfaceSampling.IsStorageSample(r.Kind))+identityExtra+shadowExtra);
         _vk.GetPhysicalDeviceProperties(_physical,out var properties);var limits=properties.Limits;
-        if(storage>limits.MaxPerStageDescriptorStorageBuffers||storage>limits.MaxDescriptorSetStorageBuffers||images>limits.MaxPerStageDescriptorSampledImages||images>limits.MaxDescriptorSetSampledImages||cube&&(limits.MaxPerStageDescriptorSamplers<1||limits.MaxDescriptorSetSamplers<1)||storage+images+(cube?1u:0u)>limits.MaxPerStageResources)
+        if(storage>limits.MaxPerStageDescriptorStorageBuffers||storage>limits.MaxDescriptorSetStorageBuffers||images>limits.MaxPerStageDescriptorSampledImages||images>limits.MaxDescriptorSetSampledImages||cube&&(limits.MaxPerStageDescriptorSamplers<1||limits.MaxDescriptorSetSamplers<1)||checked(storage+images)>limits.MaxPerStageResources)
             throw new RenderContractException("COLOR_SAMPLE_DEVICE_LIMIT");
-        int count=5+resources.Length+(motion?1:0)+identityExtra+shadowExtra+(cube?1:0);var bindings=stackalloc DescriptorSetLayoutBinding[count];bindings[0]=new(0,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);
+        int count=checked(5+resources.Length+(motion?1:0)+identityExtra+shadowExtra+(cube?1:0));Span<DescriptorSetLayoutBinding> bindingSpan=count<=32?stackalloc DescriptorSetLayoutBinding[count]:new DescriptorSetLayoutBinding[count];fixed(DescriptorSetLayoutBinding* bindings=bindingSpan){bindings[0]=new(0,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);
         for(uint i=1;i<5;i++)bindings[i]=new(i,DescriptorType.StorageBuffer,1,ShaderStageFlags.ComputeBit);
         for(int i=0;i<resources.Length;i++)bindings[5+i]=new((uint)(5+i),RenderSurfaceSampling.IsStorageSample(resources[i].Kind)?DescriptorType.StorageBuffer:DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);
         if(motion)bindings[5+resources.Length]=new((uint)(5+resources.Length),DescriptorType.StorageBuffer,1,ShaderStageFlags.ComputeBit);for(int i=0;i<shadowExtra;i++){int index=count-shadowExtra-(cube?1:0)+i;bindings[index]=new((uint)index,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);}
         for(int i=0;i<identityExtra;i++){int index=5+resources.Length+(motion?1:0)+i;bindings[index]=new((uint)index,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);}
         if(cube)bindings[count-1]=new((uint)(count-1),DescriptorType.Sampler,1,ShaderStageFlags.ComputeBit);
         var create=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=(uint)count,PBindings=bindings};
-        Check(_vk.CreateDescriptorSetLayout(_device,in create,null,out var dsl),"CreateSampledColorDescriptorLayout");Created();_colorDescriptorLayouts.Add(step.Id,dsl);
+        Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out var dsl),"CreateSampledColorDescriptorLayout");Created();_colorDescriptorLayouts.Add(step.Id,dsl);
         var range=new PushConstantRange(ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters));var pl=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=1,PSetLayouts=&dsl,PushConstantRangeCount=1,PPushConstantRanges=&range};
-        Check(_vk.CreatePipelineLayout(_device,in pl,null,out var layout),"CreateSampledColorLayout");Created();_colorLayouts.Add(step.Id,layout);return dsl;
+        Check(CreateBudgetPipelineLayout(_device,in pl,null,out var layout),"CreateSampledColorLayout");Created();_colorLayouts.Add(step.Id,layout);return dsl;}
     }
     private void WriteColorSampleDescriptors(EffectStep step,DescriptorSet set)
     {
         if(step.Custom?.Samples.Count is not >0)return;
         bool cube=RenderCubeSampling.RequiresCube(step.Custom.Shader!.Program);int resources=step.Custom.Shader.Program.Resources.Length,identityExtra=RenderIdentitySampling.DescriptorCount(step.Custom.Shader.Program),shadowExtra=RenderShadowSampling.RequiresCascades(step.Custom.Shader.Program)?3:0,count=resources+(step.Custom.ReadsMotion?1:0)+identityExtra+shadowExtra+(cube?1:0);
-        var writes=stackalloc WriteDescriptorSet[count];var images=stackalloc DescriptorImageInfo[count];var buffers=stackalloc DescriptorBufferInfo[count];
+        Span<WriteDescriptorSet> writeSpan=count<=32?stackalloc WriteDescriptorSet[count]:new WriteDescriptorSet[count];Span<DescriptorImageInfo> imageSpan=count<=32?stackalloc DescriptorImageInfo[count]:new DescriptorImageInfo[count];Span<DescriptorBufferInfo> bufferSpan=count<=32?stackalloc DescriptorBufferInfo[count]:new DescriptorBufferInfo[count];fixed(WriteDescriptorSet* writes=writeSpan)fixed(DescriptorImageInfo* images=imageSpan)fixed(DescriptorBufferInfo* buffers=bufferSpan){
         for(int i=0;i<resources;i++)
         {
             var binding=step.Custom.Samples[step.Custom.Shader.Program.Resources[i].Name];
@@ -121,7 +121,7 @@ public sealed unsafe partial class ForwardRenderer
         {var pair=step.Custom.Samples[resource.Name].IdentityProducer??throw new RenderContractException("DEFERRED_LAYER_IDENTITY_REQUIRED");int index=identityIndex++;images[index]=new(){ImageView=PipelineIdentityResource(pair.ObjectIdResourceId).View,ImageLayout=ImageLayout.ShaderReadOnlyOptimal};writes[index]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)(5+index),DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&images[index]};}
         if(shadowExtra!=0){var maps=GenericShadowImages(step.Custom.Samples.Values.Single(s=>s.ShadowProducer is not null));int first=resources+(step.Custom.ReadsMotion?1:0)+identityExtra;for(int i=0;i<3;i++){int index=first+i;images[index]=new(){ImageView=maps[Math.Min(i+1,maps.Length-1)].View,ImageLayout=ImageLayout.DepthStencilReadOnlyOptimal};writes[index]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)(5+index),DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&images[index]};}}
         if(cube){int index=count-1;images[index]=new(){Sampler=_colorCubeSampler};writes[index]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)RenderCubeSampling.SamplerBinding(step.Custom.Shader.Program),DescriptorCount=1,DescriptorType=DescriptorType.Sampler,PImageInfo=&images[index]};}
-        _vk.UpdateDescriptorSets(_device,(uint)count,writes,0,null);
+        _vk.UpdateDescriptorSets(_device,checked((uint)count),writes,0,null);}
     }
     private NativeImage DeferredAttachmentImage(RenderDeferredAttachmentInput input)
     {
