@@ -260,3 +260,5 @@ r4b全体はr4aより695.98秒長く、そのうちm2差は502.32秒。m2を除�
 今回の変更は本報告・要約JSON・代表PNG、追加のオフライン解析／変換／検証script、plans/history/build-sdk.md、AGENTS現在地1行、指定2指示書の保存のみ。r2/r3/r4a/r4b Workspace・保護run・task/expectation・エンジン本体・root checkout作業ファイルは変更せず、削除・新評価・再採点・Build・ゲーム実行なし。差分を限定してcodex/minigame-calibrationへcommit・通常pushし、engine専用worktreeのtracked未commit変更がない場合だけ`--no-ff`で文書・分析成果を統合し通常pushする。mainは更新しない。指示書どおりSDK再公開は不要。
 
 再集計：PowerShell 7で`eng/analyze-minigame-round3.ps1`→`eng/analyze-minigame-round3-evidence.ps1`。PNGは`eng/export-minigame-round3-captures.ps1`（既存PNG上書き拒否）、確認は`eng/verify-minigame-round3-analysis.ps1`。保護入力は読取りアクセス権が必要。検証はr2/r3主要数値10recordの既存集計一致、凍結task/replay10組の4条件一致・task/checker manifestと実bytes、817入力file hash不変、123非zeroの分類漏れなし、r4正式結果10本と全10枚のRGB一致。[verification.json](verification.json)に保存。全回帰・新GPU実行・正式画質受入を実施したとはしない。
+
+統合状況：分析本体と指定2指示書を`f9061fd`でcommitし、origin/codex/minigame-calibrationへ通常push済み。engineへのマージは、自動承認レビューが今回の「エンジンを変更しない」という指示と競合すると判定して拒否したため未実施。指示書にはengineへの文書マージ指定もあるため、文書・分析成果だけのマージ／pushを許可するかユーザーへ確認中。エンジン本体・SDK・課題・期待値の変更は含まないことを差分で再確認した。ブロックを迂回する操作は行っていない。
