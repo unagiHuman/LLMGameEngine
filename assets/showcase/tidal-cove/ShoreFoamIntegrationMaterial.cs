@@ -131,6 +131,12 @@ internal static class ShoreFoamIntegrationMaterial
         var chart0=Pair(materialChart0);var chart1=Pair(materialChart1);
         var confidence0=ChartConfidence(materialChart0);var confidence1=ChartConfidence(materialChart1);
         var rawDensity=Channel(sample,0,g.Constant(1f));
+        // 年齢はcoverageだけに適用し、色・起伏・照明はtex4のpackingから計算する。
+        g.EnsureNative(new("foamAgePacking",ShaderValueType.Float,ShaderSemantic.None,
+            [new("state",ShaderValueType.Float4)],
+            "min(1.0,0.90/max(state.x,0.000001))*(1.0-0.48*smoothstep(0.30,1.80,state.z/max(state.y,0.00000001)))",
+            [ShaderStage.Fragment],["float32"]));
+        var agePacking=g.Call<ShaderFloat>("foamAgePacking",Source,ShaderValue.From(sample));
         var coverage0=g.Saturate(Channel(materialChart0,2,rawDensity));
         var coverage1=g.Saturate(Channel(materialChart1,2,rawDensity));
         // Each raft retains its own material phase. Conditional coverage of the
@@ -146,13 +152,18 @@ internal static class ShoreFoamIntegrationMaterial
         var foamTexture = b.Texture("foamCoverageTexture", FoamTexture.Value);
         var micro0 = FoamMicroSurface(b,foamTexture,surface,point,chart0,data,coverage0,confidence0);
         var micro1 = FoamMicroSurface(b,foamTexture,surface,point,chart1,data,conditionalCoverage1,confidence1);
+        var agedCoverage0=g.Saturate(Channel(materialChart0,2,g.Multiply(rawDensity,agePacking)));
+        var agedCoverage1=g.Saturate(Channel(materialChart1,2,g.Multiply(rawDensity,agePacking)));
+        var agedConditionalCoverage1=g.Saturate(g.Divide(agedCoverage1,g.Max(g.Subtract(g.Constant(1f),agedCoverage0),g.Constant(.000001f))));
+        var agedMicro0=FoamMicroSurface(b,foamTexture,surface,point,chart0,data,agedCoverage0,confidence0,coverage0);
+        var agedMicro1=FoamMicroSurface(b,foamTexture,surface,point,chart1,data,agedConditionalCoverage1,confidence1,conditionalCoverage1);
         var mix=g.Saturate(g.Divide(coverage1,g.Max(g.Add(coverage0,coverage1),g.Constant(.000001f))));
         var mixedNormal=g.Lerp(micro0.Surface.Normal,micro1.Surface.Normal,mix);
         // Normalize with existing typed arithmetic: no additional Native or
         // backend special case. Both input normals remain same-facing.
         var unitMixedNormal=g.Scale(mixedNormal,g.Pow(g.Max(g.Dot(mixedNormal,mixedNormal),g.Constant(.00000001f)),g.Constant(-.5f)));
         var micro=(Surface: surface with {BaseColor=g.Lerp(micro0.Surface.BaseColor,micro1.Surface.BaseColor,mix),Normal=unitMixedNormal,Roughness=g.Lerp(micro0.Surface.Roughness,micro1.Surface.Roughness,mix)},
-            Coverage:g.Subtract(g.Constant(1f),g.Multiply(g.Subtract(g.Constant(1f),micro0.Coverage),g.Subtract(g.Constant(1f),micro1.Coverage))));
+            Coverage:g.Subtract(g.Constant(1f),g.Multiply(g.Subtract(g.Constant(1f),agedMicro0.Coverage),g.Subtract(g.Constant(1f),agedMicro1.Coverage))));
         // Contour reconstruction uses effective coverage after the same
         // shallow/slope applicability that used to affect the extracted iso.
         var gradient = Pair(Gradient(density));
@@ -216,7 +227,7 @@ internal static class ShoreFoamIntegrationMaterial
     private static (ShaderMaterialSurface Surface,ShaderExpr<ShaderFloat> Coverage) FoamMicroSurface(
         RenderShaderBuilder b, ShaderSampled2D texture, ShaderMaterialSurface surface, ShaderExpr<ShaderFloat3> point,
         ShaderExpr<ShaderFloat2> metres, ShaderExpr<ShaderFloat2> foamData,
-        ShaderExpr<ShaderFloat> rawCoverage, ShaderExpr<ShaderFloat> confidence)
+        ShaderExpr<ShaderFloat> rawCoverage, ShaderExpr<ShaderFloat> confidence, ShaderExpr<ShaderFloat>? opticalCoverage = null)
     {
         var g = b.Graph;
         g.EnsureNative(new("foamTextureUv", ShaderValueType.Float2, ShaderSemantic.None,
@@ -244,25 +255,33 @@ internal static class ShoreFoamIntegrationMaterial
             [new("coverage",ShaderValueType.Float),new("low",ShaderValueType.Float4)],
             "1.0-sqrt(1.0-saturate(coverage+0.12*(low.a-0.5)*4.0*coverage*(1.0-coverage)))", [ShaderStage.Fragment], ["float32"]));
         var target = g.Call<ShaderFloat>("foamTextureBandTarget",Source,ShaderValue.From(rawCoverage),ShaderValue.From(low));
+        // 年齢のpackingは孔の占有率だけに使う。残存部分の厚みは元のpackingを保持する。
+        var opticalTarget = opticalCoverage is null ? target
+            : g.Call<ShaderFloat>("foamTextureBandTarget",Source,ShaderValue.From(opticalCoverage.Value),ShaderValue.From(low));
         string value = "(channel<0.5?tex.r:tex.b)";
         string aa = "max(0.012,0.5*(abs(ddx("+value+"))+abs(ddy("+value+"))))";
         // 縁の厚み幅.20は画素AAと独立。閾値直上はalpha約.15、芯は1。
         string delta = "("+value+"-(1.0-target))";
         string localBody = "smoothstep(1.0-target-"+aa+",1.0-target+"+aa+","+value+")"
-            +"*(0.15+0.85*smoothstep(0.0,0.20,"+delta+"))";
+            +"*(0.15+0.85*smoothstep(0.0,0.20,("+value+"-(1.0-opticalTarget))))";
         // rank高さを0..1で積分した近似。薄膜の平均も含め、遠景で二値に戻さない。
-        string meanBody = "(0.15*target+0.85*(target>=0.20?target-0.10:"
-            +"target*target*target/(0.20*0.20)-0.5*target*target*target*target/(0.20*0.20*0.20)))";
+        // 元の厚み関数を、新しいcoverageの占有区間だけ積分する。
+        g.EnsureNative(new("foamIntegratedThickness",ShaderValueType.Float,ShaderSemantic.None,
+            [new("x",ShaderValueType.Float)],
+            "0.15*x+0.85*(x>=0.20?x-0.10:x*x*x/(0.20*0.20)-0.5*x*x*x*x/(0.20*0.20*0.20))",
+            [ShaderStage.Fragment],["float32"]));
+        var meanBody=g.Subtract(g.Call<ShaderFloat>("foamIntegratedThickness",Source,ShaderValue.From(opticalTarget)),
+            g.Call<ShaderFloat>("foamIntegratedThickness",Source,ShaderValue.From(g.Max(g.Subtract(opticalTarget,target),g.Constant(0f)))));
         string film = "0.025*smoothstep(-0.12,-0.02,"+delta+")*(1.0-smoothstep(-0.02,0.02,"+delta+"))";
         g.EnsureNative(new("foamTextureBandCoverage", ShaderValueType.Float, ShaderSemantic.None,
-            [new("tex",ShaderValueType.Float4),new("target",ShaderValueType.Float),new("confidence",ShaderValueType.Float),
+            [new("tex",ShaderValueType.Float4),new("target",ShaderValueType.Float),new("opticalTarget",ShaderValueType.Float),new("meanBody",ShaderValueType.Float),new("confidence",ShaderValueType.Float),
              new("lod",ShaderValueType.Float),new("channel",ShaderValueType.Float)],
-            "target<=0.0?0.0:(target>=1.0?1.0:lerp("+meanBody+"+0.0015*(1.0-target),"
+            "target<=0.0?0.0:(target>=1.0?1.0:lerp(meanBody+0.0015*(1.0-target),"
             +"saturate("+localBody+"+"+film+"),confidence*(1.0-smoothstep(1.5,4.0,lod))))",
             [ShaderStage.Fragment], ["float32"]));
-        var c0 = g.Call<ShaderFloat>("foamTextureBandCoverage",Source,ShaderValue.From(broad),ShaderValue.From(target),
+        var c0 = g.Call<ShaderFloat>("foamTextureBandCoverage",Source,ShaderValue.From(broad),ShaderValue.From(target),ShaderValue.From(opticalTarget),ShaderValue.From(meanBody),
             ShaderValue.From(confidence),ShaderValue.From(lod0),ShaderValue.From(g.Constant(0f)));
-        var c1 = g.Call<ShaderFloat>("foamTextureBandCoverage",Source,ShaderValue.From(fine),ShaderValue.From(target),
+        var c1 = g.Call<ShaderFloat>("foamTextureBandCoverage",Source,ShaderValue.From(fine),ShaderValue.From(target),ShaderValue.From(opticalTarget),ShaderValue.From(meanBody),
             ShaderValue.From(confidence),ShaderValue.From(lod1),ShaderValue.From(g.Constant(1f)));
         var baseCoverage = g.Subtract(g.Constant(1f),g.Multiply(g.Subtract(g.Constant(1f),c0),g.Subtract(g.Constant(1f),c1)));
         g.EnsureNative(new("foamTextureThirdBand",ShaderValueType.Float,ShaderSemantic.None,

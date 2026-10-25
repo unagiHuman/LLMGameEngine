@@ -686,3 +686,15 @@ HEADの2fileには、`FieldLayout`／`RenderFieldBinding`による新しい参�
 commit範囲は上記assets2file、作業指示書初版〜v6、当進捗、AGENTSの泡要約のみ、代表PNG4枚。AGENTSの泡以外にあった改行差分はcommitへ含めず、既存本文の内容がHEADと一致することを照合した。無関係な未追跡`plans/engine-branch-consolidation-workorder.md`、`plans/engine-followup-cleanup-workorder.md`、`plans/llm-minigame-eval-harness-workorder.md`は含めない。エンジン本体の変更はなく、engine branchのマージ・SDK公開・pushは実行しない。
 
 今回の比較以外のPNG1104枚／1,498,001,588bytesを整理し、本番各99／166／232／299／365、中間166／365、assets確認32／64を保持した。[整理記録](../artifacts/tidal-foam-texture-20261025/png-pruning-v6.json)。旧候補・旧runは変更せず、GIFは作成していない。
+
+## v7：保存点を tex6 へ差し替え
+
+2026-10-25。[v7作業指示書](tidal-foam-texture-lighting-workorder-v7-swap.md)に従い、`codex/tidal-foam-texture`のv6保存点`965f201`へ追加1commitを作成した。遠景232の最長途切れ+5px（40→45px）は目視でほぼ区別できず、近景365の白面率64.38→37.47%の改善を優先するユーザー判断により、保存点を最終`candidate-tex6-v4`へ差し替えた。v6時点の非悪化条件未達という測定結果は変更しない。
+
+v6で近375＋遠375frameを撮影した凍結候補の`ShoreFoamIntegrationMaterial.cs`と`ShoreFoamIntegrationAuthoring.cs`をassetsへ再配置した。tex4-v3とtex6-v4の全32入力をSHA-256で照合し、差分はMaterial1fileだけ、Authoringと残る30入力は同byteだった。26製品も全件同byteであり、反映後のassets全32入力はtex6-v4と一致する。[全入力照合・差分一覧](../artifacts/tidal-foam-texture-20261025/assets-reconciliation-v7.json)。Authoringは再配置してもGit上の内容差分はない。
+
+assetsを直接読む既存入口でClose／48frame／AnimationStep .08／NoFreeCamera／Profileの短時間起動を1回だけ実行し、48GPU完了／48Presentで正常終了、failure／cleanupFailureなし、全GPU資源・共有handleを回収した。[直接読込・回収記録](../artifacts/tidal-foam-texture-20261025/assets-smoke-v7.json)。PNG・Tensorの再撮影は行っていない。Live Compileは3.211秒、警告0／エラー0で成功した。近遠375frameの再実行は行わず、同じSourceのv6記録を保持する。EngineBuild0／componentBuild0。
+
+遠景前縁の可視率低下（5時刻中4時刻）と232の最長途切れ+5pxは残務。滑らかな外形／角片、太い／断続した遠景前縁、厚い芯・巻いた先端、濡れた接触・時間品質も継続し、画質・写実・全frame60FPSの正式受理には読み替えない。上のv6比較代表画像の右列tex6は今回の保存点に対応し、v6本文の不採用表記は当時の判定履歴である。
+
+追加commitの対象は指定Source2file（Authoringは同byte）、当進捗、AGENTS.md、v7作業指示書だけ。エンジン本体は変更せず、engineへのマージ・SDK公開は対象外。pushなし。
