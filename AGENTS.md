@@ -16,6 +16,9 @@ Unityのプロフェッショナル
 
 ## 現在地
 
+- 最終目標：自然環境で鹿肉をバーベキューするゲーム。[評価計画](plans/llm-3d-minigame-evaluation-plan.md)。
+- 当面の目標：LLMで3Dミニゲームをすぐ作れるかを固定課題で測り、制作の詰まりからエンジンの優先順位を決める。評価runは未実施。[評価計画](plans/llm-3d-minigame-evaluation-plan.md)。
+
 - 描画：SSGI受信面filterまで。[進捗](plans/instant-game-ssgi-surface-filter-progress.md)／[履歴](plans/history/rendering.md)。境界・少数ray品質、60FPSは継続。
 - 海：連続座標場による沿岸泡の改善。[進捗](plans/tidal-foam-shape-flow-progress.md)／[履歴](plans/history/ocean.md)。形態・自然破断は未受理。
 - 自然：N2樹木品質v2まで。[進捗](plans/nature-tree-quality-progress.md)／[履歴](plans/history/nature.md)。形状・時間品質、写実品質と全frame60FPSは継続・未受理。
@@ -23,7 +26,7 @@ Unityのプロフェッショナル
 - 物理：2D Collider／Trigger／Characterまで。[進捗](plans/instant-game-physics2d-progress.md)／[履歴](plans/history/physics.md)。固定品質・保存契約を維持し、長期64Hzは未達。
 - Gameplay／Web：G7 LOD crossfadeと追加入力確認まで。[進捗](plans/instant-game-lod-crossfade-progress.md)／[履歴](plans/history/gameplay-instant-game.md)。全49カテゴリの完成とは区別。
 - Thread／Live：ゲーム所有Cook／明示ReloadをSDKへ接続。[進捗](plans/instant-game-cook-reload-progress.md)／[履歴](plans/history/render-thread-live.md)。限定受入範囲を維持。
-- Build／SDK：locked Cook修正・SDK v5／Showcase 2本／CPU28成功、通常push済み。評価基盤draftは負例Workspace配置ミスで停止、LLM run0。[報告](artifacts/engine-followup/report.md)／[履歴](plans/history/build-sdk.md)。
+- Build／SDK：SDK v5／Showcase 2本／CPU28成功。評価基盤は専用branchで負例5本・checker Compile・計測確認済み、LLM run0。[報告](artifacts/llm-minigame-eval/report.md)／[履歴](plans/history/build-sdk.md)。
 - その他：[現在の週](plans/current-week.md)／[履歴](plans/history/misc.md)。過去の「現在地」「次」は各時点の記録。
 
 作業の結果は専用の進捗文書と plans/history/ に書き、AGENTS.md には現在地の1行だけを更新する。

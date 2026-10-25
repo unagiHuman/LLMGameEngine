@@ -1,0 +1,22 @@
+// Intentionally non-winning scaffold; this is not a reference solution.
+using System.Globalization;
+public static class MiniGameEntry
+{
+    public static IMiniGame Create() => new EmptyMiniGame();
+}
+public sealed class EmptyMiniGame : IMiniGame
+{
+    public long Tick { get; private set; }
+    public bool Won => false;
+    public bool Lost => false;
+    public int Score => 0;
+    public void Step(int moveX, int moveZ, bool primary, bool reset) => Tick++;
+    public string Inspect() => "{\"tick\":" + Tick.ToString(CultureInfo.InvariantCulture)
+        + ",\"won\":false,\"lost\":false,\"score\":0,\"remainingSeconds\":30,\"collected\":0,"
+        + "\"throws\":0,\"pinsDown\":0,\"ended\":false,\"retries\":0,\"positionZ\":0,"
+        + "\"wave\":1,\"kills\":0,\"health\":3,\"cooked\":0,\"burned\":0,\"selected\":0}";
+    public byte[] Save() => BitConverter.GetBytes(Tick);
+    public void Load(byte[] state) => Tick = BitConverter.ToInt64(state);
+    public void CapturePpm(string newPath) => throw new NotSupportedException("Implement a real GPU capture.");
+    public void Dispose() { }
+}

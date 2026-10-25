@@ -1,0 +1,11 @@
+
+task            purpose         status               seconds buildFailures checks files added removed human tokens
+----            -------         ------               ------- ------------- ------ ----- ----- ------- ----- ------
+m2-bowling      NegativeControl failed                 20.58             0      1     0     0       0 No    
+m4-wave-defense NegativeControl failed                 20.97             0      1     0     0       0 No    
+m5-bbq          NegativeControl failed                 16.53             0      1     0     0       0 No    
+m1-collect      NegativeControl failed                 18.05             0      1     0     0       0 No    
+m3-platformer   NegativeControl failed                 20.28             0      1     0     0       0 No    
+m1-collect      NegativeControl infrastructure-error   20.36             0      1     0     0       0 No    
+m1-collect      NegativeControl failed                 51.91             1      2     1     1       0 Yes   
+
