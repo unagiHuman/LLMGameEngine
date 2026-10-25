@@ -21,6 +21,10 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     private readonly Dictionary<string, Dictionary<string, byte[]>> postCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, byte[]>> materialCache = new(StringComparer.Ordinal);
     private int attempt;
+    private readonly bool declarationOnly;
+    private ShaderDevelopmentCooker() {engineRoot="";outputRoot="";declarationOnly=true;}
+    /// <summary>Own public Shader IR and graph handles without loading files, compiling or creating GPU products.</summary>
+    public static ShaderDevelopmentCooker CreateDeclarationCapture() => new();
     public int CookCount { get; private set; }
     public int CacheHits { get; private set; }
     public long CacheBytes { get; private set; }
@@ -42,7 +46,10 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     /// <summary>Start another development job without releasing the verified toolchain. Already returned packages remain owned.</summary>
     public void BeginJob()
     {
-        Own(); postCache.Clear(); materialCache.Clear(); gBufferCache.Clear(); gBufferLightingCache.Clear(); CacheBytes = 0;
+        Own(); using var measurement = MeasureCpu(CookCpuStage.BeginJob);
+        postCache.Clear(); materialCache.Clear(); gBufferCache.Clear(); gBufferLightingCache.Clear(); CacheBytes = 0; restoredCookCache = null;
+        validatedCookPackages.Clear(); validatedCookPackageBytes = 0;
+        dependencyReceipts.Clear(); dependencyPayloadBytes = 0;
     }
     public ShaderCookProduct Cook(RenderShaderDefinition shader, CancellationToken cancellation = default)
         => Cook(shader.Program, shader.Kind, cancellation,shader.Samples.Values.Any(s=>s.BufferProducer?.Format is {} format&&format!=RenderBufferFormat.Rgba32Float));
@@ -51,40 +58,78 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     public ShaderCookProduct Cook(ShaderProgram program, RenderShaderKind kind, CancellationToken cancellation = default,bool packedBuffers=false)
     {
         Own(); cancellation.ThrowIfCancellationRequested();
-        if(packedBuffers&&kind is not(RenderShaderKind.Color or RenderShaderKind.Compute))throw new RenderContractException("AUTHORING_PACKED_BUFFER_KIND");
-        var generated = Generate(program, kind,packedBuffers); Require(generated);
-        string source = Wrap(program, kind, generated);
-        string sourceHash = PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source));
-        string key = Key(program.IrSha256, sourceHash, generated.Manifest!.BindingAbi, "");
+        if (declarationOnly)
+        {
+            if (packedBuffers && kind is not (RenderShaderKind.Color or RenderShaderKind.Compute))
+                throw new RenderContractException("AUTHORING_PACKED_BUFFER_KIND");
+            var declaration = PostShaderPackage.Capture(program, kind, packedBuffers);
+            return new(declaration, program.IrSha256, false);
+        }
+        ShaderCookDependencyReceipt dependency;
+        using (MeasureCpu(CookCpuStage.Dependency))
+            dependency = ResolvePostDependency(program, kind, packedBuffers);
+        string sourceHash = dependency.SourceSha256, key = dependency.DependencyKey, abi = dependency.BindingAbi;
         if (postCache.TryGetValue(key, out var files))
-        { var owned = PostShaderPackage.LoadFiles(files); CacheHits++; return new(owned, key, true); }
-        Capacity(); string compiler = CompilerForJob(); cancellation.ThrowIfCancellationRequested();
+        {
+            var owned = LoadOrReuseCookPackage("post", key, files, PostShaderPackage.LoadFiles,
+                p => p.Manifest.IrSha256 == program.IrSha256 && p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == abi);
+            CacheHits++; return new(owned, key, true);
+        }
+        if (TryRestoredCookCache("post", key, postCache, PostShaderPackage.LoadFiles,
+            p => p.Manifest.IrSha256 == program.IrSha256 && p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == abi,
+            p => p.ExportFiles(), out PostShaderPackage? reused))
+            return new(reused!, key, true);
+        Capacity(); cancellation.ThrowIfCancellationRequested();
         if (TryPersistent("post", key, PostShaderPackage.LoadFiles,
-            p => p.Manifest.IrSha256 == program.IrSha256 && p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == generated.Manifest!.BindingAbi,
+            p => p.Manifest.IrSha256 == program.IrSha256 && p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == abi,
             out PostShaderPackage? restored))
-        { Store(postCache, key, restored!.ExportFiles()); return new(restored, key, true); }
+        { files = ExportCookProduct(restored!, p => p.ExportFiles()); Store(postCache, key, files); RetainCookPackage("post", key, restored!, files); return new(restored!, key, true); }
+        string compiler = CompilerForJob(); cancellation.ThrowIfCancellationRequested();
         string output = Path.Combine(outputRoot, "cook-" + (++attempt).ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
-        var package = CookPostCore(program, kind, engineRoot, output, cancellation, compiler, CompilerStarted, CompilerCompleted,packedBuffers, ReflectionEncoding);
-        files = package.ExportFiles(); Store(postCache, key, files); PublishPersistent("post", key, files); CookCount++; return new(package, key, false);
+        PostShaderPackage package;
+        using (MeasureCpu(CookCpuStage.ColdCook))
+            package = CookPostCore(program, kind, engineRoot, output, cancellation, compiler, CompilerStarted, CompilerCompleted,packedBuffers, ReflectionEncoding, dependency.ScalarBuffers);
+        files = ExportCookProduct(package, p => p.ExportFiles()); Store(postCache, key, files); PublishPersistent("post", key, files); CookCount++; return new(package, key, false);
     }
     public MaterialCookProduct CookMaterial(ShaderProgram fragment, ShaderProgram? vertex = null, CancellationToken cancellation = default,bool screenData=false)
     {
-        Own(); cancellation.ThrowIfCancellationRequested(); vertex ??= MaterialShaderAuthoring.Vertex(); MaterialShaderAuthoring.Validate(fragment, vertex);
-        var (fixedSource, hdrSource) = FixedMaterialSources(engineRoot);
-        string source = MaterialShaderAuthoring.Wrap(fragment, vertex, fixedSource, hdrSource);
-        string sourceHash = PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source));
-        string key = Key(fragment.IrSha256, sourceHash, MaterialShaderAuthoring.AbiFor(fragment), vertex.IrSha256+(screenData?"\nscreen-data-v1":""));
+        Own(); cancellation.ThrowIfCancellationRequested();
+        if (declarationOnly)
+        {
+            vertex ??= MaterialShaderAuthoring.Vertex();
+            return new(MaterialShaderPackage.Capture(fragment, vertex, screenData), fragment.IrSha256, false);
+        }
+        string sourceHash, key;
+        using (MeasureCpu(CookCpuStage.Dependency))
+        {
+            vertex ??= MaterialShaderAuthoring.Vertex();
+            var dependency = ResolveMaterialDependency(fragment, vertex, screenData);
+            sourceHash = dependency.SourceSha256; key = dependency.DependencyKey;
+        }
         if (materialCache.TryGetValue(key, out var files))
-        { var owned = MaterialShaderPackage.LoadFiles(files); CacheHits++; return new(owned, key, true); }
-        Capacity(); string compiler = CompilerForJob(); cancellation.ThrowIfCancellationRequested();
+        {
+            var owned = LoadOrReuseCookPackage("material", key, files, MaterialShaderPackage.LoadFiles,
+                p => p.Manifest.FragmentIrSha256 == fragment.IrSha256 && p.Manifest.VertexIrSha256 == vertex.IrSha256 &&
+                    p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == MaterialShaderAuthoring.AbiFor(fragment) && p.HasScreenData == screenData);
+            CacheHits++; return new(owned, key, true);
+        }
+        if (TryRestoredCookCache("material", key, materialCache, MaterialShaderPackage.LoadFiles,
+            p => p.Manifest.FragmentIrSha256 == fragment.IrSha256 && p.Manifest.VertexIrSha256 == vertex.IrSha256 &&
+                p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == MaterialShaderAuthoring.AbiFor(fragment) && p.HasScreenData == screenData,
+            p => p.ExportFiles(), out MaterialShaderPackage? reused))
+            return new(reused!, key, true);
+        Capacity(); cancellation.ThrowIfCancellationRequested();
         if (TryPersistent("material", key, MaterialShaderPackage.LoadFiles,
             p => p.Manifest.FragmentIrSha256 == fragment.IrSha256 && p.Manifest.VertexIrSha256 == vertex.IrSha256 &&
                 p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == MaterialShaderAuthoring.AbiFor(fragment) && p.HasScreenData == screenData,
             out MaterialShaderPackage? restored))
-        { Store(materialCache, key, restored!.ExportFiles()); return new(restored, key, true); }
+        { files = ExportCookProduct(restored!, p => p.ExportFiles()); Store(materialCache, key, files); RetainCookPackage("material", key, restored!, files); return new(restored!, key, true); }
+        string compiler = CompilerForJob(); cancellation.ThrowIfCancellationRequested();
         string output = Path.Combine(outputRoot, "cook-" + (++attempt).ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
-        var package = CookMaterialCore(fragment, vertex, engineRoot, output, cancellation, compiler, screenData, CompilerStarted, CompilerCompleted, ReflectionEncoding);
-        files = package.ExportFiles(); Store(materialCache, key, files); PublishPersistent("material", key, files); CookCount++; return new(package, key, false);
+        MaterialShaderPackage package;
+        using (MeasureCpu(CookCpuStage.ColdCook))
+            package = CookMaterialCore(fragment, vertex, engineRoot, output, cancellation, compiler, screenData, CompilerStarted, CompilerCompleted, ReflectionEncoding);
+        files = ExportCookProduct(package, p => p.ExportFiles()); Store(materialCache, key, files); PublishPersistent("material", key, files); CookCount++; return new(package, key, false);
     }
     private string Key(string ir, string source, string abi, string vertex)
         => PostShaderPackage.Hash(Encoding.UTF8.GetBytes(string.Join('\n', CookRecipe, ir, vertex, source, "slang-2026.19", PostShaderPackage.CompilerBinarySha256, VerifiedShaderCompiler.ArchiveSha256, "spirv", "spirv_1_3", "-O2", abi)));
@@ -103,8 +148,8 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         RenderShaderKind.Post => PostShaderAuthoring.Generate(program),
         _ => throw new RenderContractException("AUTHORING_SHADER_KIND")
     };
-    private static string Wrap(ShaderProgram program, RenderShaderKind kind, ShaderBuildResult result)
-        => kind switch { RenderShaderKind.Compute => ComputeShaderAuthoring.Wrap(program, result), RenderShaderKind.Post => PostShaderAuthoring.Wrap(program, result), _ => ColorShaderAuthoring.Wrap(program, result) };
+    private static string Wrap(ShaderProgram program, RenderShaderKind kind, ShaderBuildResult result, bool? scalarBuffers = null)
+        => kind switch { RenderShaderKind.Compute => ComputeShaderAuthoring.Wrap(program, result, scalarBuffers ?? ColorShaderAuthoring.LegacyScalarBufferSampling), RenderShaderKind.Post => PostShaderAuthoring.Wrap(program, result), _ => ColorShaderAuthoring.Wrap(program, result, scalarBuffers ?? ColorShaderAuthoring.LegacyScalarBufferSampling) };
     private static void Require(ShaderBuildResult result)
     { if (!result.Success) throw new ShaderBuildException(result.Diagnostics.FirstOrDefault() ?? new("SHADER_IR_INVALID", "error", "Shader generation failed.")); }
     private static void Destination(string output, string product)
@@ -118,12 +163,12 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     { cancellation.ThrowIfCancellationRequested(); return CookPostCore(program, kind, engineRoot, outputDirectory, cancellation, VerifyCompiler(engineRoot),packedBuffers:packedBuffers); }
     private static PostShaderPackage CookPostCore(ShaderProgram program, RenderShaderKind kind, string engineRoot, string outputDirectory,
         CancellationToken cancellation, string verifiedCompiler, Action? compilerStarted = null, Action<double>? compilerCompleted = null,bool packedBuffers=false,
-        ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson)
+        ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson, bool? scalarBuffers = null)
     {
         if (kind is not (RenderShaderKind.Color or RenderShaderKind.Compute or RenderShaderKind.Post)) throw new RenderContractException("AUTHORING_SHADER_KIND");
         if(packedBuffers&&kind==RenderShaderKind.Post)throw new RenderContractException("AUTHORING_PACKED_BUFFER_KIND");
         cancellation.ThrowIfCancellationRequested(); var generated = Generate(program, kind,packedBuffers); Require(generated);
-        string source = Wrap(program, kind, generated), output = Path.GetFullPath(outputDirectory);
+        string source = Wrap(program, kind, generated, scalarBuffers), output = Path.GetFullPath(outputDirectory);
         if (Encoding.UTF8.GetByteCount(source) > 1048576) throw new RenderContractException("POST_SOURCE_SIZE");
         Destination(output, "post.comp.spv"); string sourcePath = Path.Combine(output, "post.slang"), binary = Path.Combine(output, "post.comp.spv");
         File.WriteAllText(Path.Combine(output, "program.ir.json"), program.CanonicalJson, new UTF8Encoding(false));
@@ -153,7 +198,9 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         var fs = ShaderCompiler.Generate(fragment, bindingAbi: MaterialShaderAuthoring.AbiFor(fragment));
         var vs = ShaderCompiler.Generate(vertex, bindingAbi: MaterialShaderAuthoring.AbiFor(fragment)); Require(fs); Require(vs);
         var (fixedSource, hdrSource) = FixedMaterialSources(engineRoot);
-        string source = MaterialShaderAuthoring.Wrap(fragment, vertex, fixedSource, hdrSource), output = Path.GetFullPath(outputDirectory);
+        bool masked=MaterialShaderAuthoring.CastsMaskedShadow(fragment);
+        string raw=MaterialShaderAuthoring.Wrap(fragment, vertex, fixedSource, hdrSource);
+        string source = IndependentTextureSampling.UpgradeMaterialSource(masked?MaterialShaderAuthoring.WrapMaskedShadow(raw,fragment):raw), output = Path.GetFullPath(outputDirectory);
         if (Encoding.UTF8.GetByteCount(source) > 1048576) throw new RenderContractException("MATERIAL_SOURCE_SIZE");
         Destination(output, "vertex.spv"); string sourcePath = Path.Combine(output, "material.slang");
         File.WriteAllText(Path.Combine(output, "fragment.ir.json"), fragment.CanonicalJson, new UTF8Encoding(false));
@@ -168,7 +215,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         var sourceMap = MaterialShaderAuthoring.SourceMap(fragment, vertex);
         File.WriteAllText(Path.Combine(output, "material.source-map.json"), JsonSerializer.Serialize(sourceMap, ShaderCookJson.Default.MaterialSourceMapEntryArray), new UTF8Encoding(false));
         string compiler = verifiedCompiler; var products = new List<MaterialShaderProduct>();
-        foreach (var (name, entry, stage) in new[] { ("vertex", "vertexMain", "vertex"), ("fragment", "fragmentMain", "fragment"), ("shadow", "shadowMain", "vertex"), ("hdr", "fragmentHdrMain", "fragment") })
+        foreach (var (name, entry, stage) in new[] { ("vertex", "vertexMain", "vertex"), ("fragment", "fragmentMain", "fragment"), ("shadow", masked?"maskedShadowMain":"shadowMain", "vertex"), ("hdr", "fragmentHdrMain", "fragment") })
         {
             string binary = Path.Combine(output, name + ".spv");
             Compile(compiler, sourcePath, binary, entry, stage, Path.Combine(output, name + ".compiler.log"), cancellation, (log, line) =>
@@ -182,7 +229,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         string? surfaceHash=null;
         if(screenData)
         {
-            string surfaceSource=MaterialShaderAuthoring.WrapScreenData(fragment,vertex,fixedSource,hdrSource);
+            string surfaceSource=IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.WrapScreenData(fragment,vertex,fixedSource,hdrSource));
             if(Encoding.UTF8.GetByteCount(surfaceSource)>1048576)throw new RenderContractException("MATERIAL_SOURCE_SIZE");
             string surfacePath=Path.Combine(output,"surface.slang"),binary=Path.Combine(output,"surface.spv"),reflection=Path.Combine(output,"surface.reflection.json");
             File.WriteAllText(surfacePath,surfaceSource,new UTF8Encoding(false));
@@ -190,7 +237,13 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                 (log,line)=>{var origin=sourceMap.FirstOrDefault(m=>line>=m.GeneratedLineStart&&line<=m.GeneratedLineEnd);return new("MATERIAL_COMPILER","error",log,origin?.NodeId,origin?.Source,Hint:"Product=surface; generatedLine="+line);},reflection, compilerStarted, compilerCompleted, reflectionEncoding);
             products.Add(new("surface","fragmentSurfaceMain","fragment",HashFile(binary),HashFile(reflection)));surfaceHash=HashFile(surfacePath);
         }
-        var manifest = new MaterialShaderManifest(screenData?2:1, HashFile(compiler), MaterialShaderAuthoring.AbiFor(fragment), fragment.IrSha256, vertex.IrSha256, HashFile(sourcePath), products.ToArray(), ""){SurfaceSourceSha256=surfaceHash};
+        if(masked){
+            string binary=Path.Combine(output,"shadow-fragment.spv"),reflection=Path.Combine(output,"shadow-fragment.reflection.json");
+            Compile(compiler,sourcePath,binary,"maskedShadowFragmentMain","fragment",Path.Combine(output,"shadow-fragment.compiler.log"),cancellation,
+                (log,line)=>new("MATERIAL_COMPILER","error",log,Hint:"masked shadow; line="+line),reflection,compilerStarted,compilerCompleted,reflectionEncoding);
+            products.Add(new("shadow-fragment","maskedShadowFragmentMain","fragment",HashFile(binary),HashFile(reflection)));
+        }
+        var manifest = new MaterialShaderManifest(screenData?2:1, HashFile(compiler), MaterialShaderAuthoring.AbiFor(fragment), fragment.IrSha256, vertex.IrSha256, HashFile(sourcePath), products.ToArray(), ""){MaskedShadowVersion=masked?1:0,SurfaceSourceSha256=surfaceHash,TextureSamplingVersion=IndependentTextureSampling.Version};
         manifest = manifest with { CacheKey = MaterialShaderPackage.ComputeKey(manifest) };
         string path = Path.Combine(output, "package.json"); File.WriteAllText(path, JsonSerializer.Serialize(manifest, MaterialPackageJson.Default.MaterialShaderManifest), new UTF8Encoding(false));
         return MaterialShaderPackage.Load(path);

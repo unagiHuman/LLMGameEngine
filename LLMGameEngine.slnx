@@ -31,6 +31,11 @@
   <Project Path="src/Engine.GraphicsShowcase.Live/Engine.GraphicsShowcase.Live.csproj" />
   <Project Path="src/Engine.Rendering.Live/Engine.Rendering.Live.csproj" />
   <Project Path="src/Engine.Gameplay/Engine.Gameplay.csproj" />
+  <Project Path="src/Engine.Assets/Engine.Assets.csproj" />
+  <Project Path="src/Engine.Gameplay.Scene/Engine.Gameplay.Scene.csproj" />
+  <Project Path="src/Engine.Platform.Windows/Engine.Platform.Windows.csproj" />
+  <Project Path="src/Samples.Scene/Samples.Scene.csproj" />
+  <Project Path="src/Samples.SceneWindow/Samples.SceneWindow.csproj" />
   <Project Path="src/Engine.Gameplay.Development/Engine.Gameplay.Development.csproj" />
   <Project Path="src/Engine.Rendering.DevelopmentProbe/Engine.Rendering.DevelopmentProbe.csproj" />
   <Project Path="src/Engine.Gameplay.Windows/Engine.Gameplay.Windows.csproj" />

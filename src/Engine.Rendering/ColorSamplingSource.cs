@@ -14,8 +14,10 @@ public static partial class ColorShaderAuthoring
         // cooked bytes and are unaffected by this switch. Wrapped-source hashing separates
         // the two products in the development Cook cache.
         text.AppendLine("static bool _engineSampleInvalid; bool _engineSampleFinite(float v){return (asuint(v)&0x7f800000u)!=0x7f800000u;} bool _engineSampleFinite(float2 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);} bool _engineSampleFinite(float3 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);} bool _engineSampleFinite(float4 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);}");
-        if(program.IrSchemaVersion==12||program.IrSchemaVersion is 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30&&program.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))text.AppendLine("void _engineConditionalCoordinates(float2 uv,float lod){if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod))_engineSampleInvalid=true;} void _engineConditionalFallback(float v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;} void _engineConditionalFallback(float4 v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;}");
+        if(program.IrSchemaVersion==12||program.IrSchemaVersion is 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30 or 31 or 32 or 33&&program.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))text.AppendLine("void _engineConditionalCoordinates(float2 uv,float lod){if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod))_engineSampleInvalid=true;} void _engineConditionalFallback(float v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;} void _engineConditionalFallback(float4 v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;}");
         string validationCall = program.UsesOutlinedComputeValidation ? "[noinline] " : "";
+        foreach(var type in program.NodeData.ToArray().Where(n=>n.Operation==ShaderOperation.Sample2DWhen&&n.Type is ShaderValueType.Float2 or ShaderValueType.Float3).Select(n=>n.Type).Distinct())
+            text.AppendLine("void _engineConditionalFallback("+(type==ShaderValueType.Float2?"float2":"float3")+" v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;}");
         for(int components=1;components<=4;components++)
         {
             string type=components==1?"float":"float"+components;
@@ -40,7 +42,7 @@ public static partial class ColorShaderAuthoring
             string n=slot.ToString(System.Globalization.CultureInfo.InvariantCulture),v="sampleResource"+n;
             bool buffer=resource.Kind is "colorBuffer" or "storageBuffer";
             bool packed=packedBuffers&&resource.Kind=="storageBuffer";
-            string type=resource.Kind=="textureCube"?"TextureCube<float4>":RenderSurfaceSampling.IsBufferResource(resource.Kind)?"StructuredBuffer<float4>":buffer?(scalarBuffers||packed?"StructuredBuffer<float>":"StructuredBuffer<float4>"):resource.Kind==RenderMotionSampling.Kind?"Texture2D<uint>":resource.Kind=="depth2D"||RenderShadowSampling.IsShadow(resource.Kind)?"Texture2D<float>":"Texture2D<float4>";
+            string type=resource.Kind=="textureCube"?"TextureCube<float4>":RenderSurfaceSampling.IsBufferResource(resource.Kind)?"StructuredBuffer<float4>":buffer?(scalarBuffers||packed?"StructuredBuffer<float>":"StructuredBuffer<float4>"):resource.Kind==RenderMotionSampling.Kind?"Texture2D<uint>":resource.Kind is "depth2D" or RenderIdentitySampling.Kind||RenderShadowSampling.IsShadow(resource.Kind)?"Texture2D<float>":"Texture2D<float4>";
             text.AppendLine($"[[vk::binding({5+slot},0)]] {type} {v};");
             int m=uniformFloats+slot*16;
             if(resource.Kind=="textureCube")
@@ -66,14 +68,20 @@ public static partial class ColorShaderAuthoring
             }
             else if(RenderSurfaceSampling.IsSurfaceResource(resource.Kind))
             {
-                string resultType=resource.Kind is RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind?"float3":"float";
-                string channel=resource.Kind is RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind?"xyz":"w";
+                string resultType=resource.Kind == RenderSurfaceSampling.SurfaceUvBufferKind?"float2":resource.Kind is RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind?"float3":"float";
+                string channel=resource.Kind == RenderSurfaceSampling.SurfaceUvBufferKind?"xy":resource.Kind is RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind?"xyz":resource.Kind == RenderLayerSampling.DepthBufferKind?"x":"w";
                 string sample=RenderSurfaceSampling.IsBufferResource(resource.Kind)?$"{v}[xy.y*width+xy.x]":$"{v}.Load(int3(xy,0))";
                 text.AppendLine($"{resultType} _engineSample_{resource.Name}(float2 uv,float lod){{if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod)||lod!=0){{_engineSampleInvalid=true;return {resultType}(0);}} int width=int(uniformValues[{m}]),height=int(uniformValues[{m+1}]); int2 xy=min(int2(saturate(uv)*float2(width,height)),int2(width-1,height-1));return {sample}.{channel};}}");
             }
-            else if(resource.Kind=="depth2D")
+            else if(resource.Kind is "depth2D" or RenderIdentitySampling.Kind)
             {
                 text.AppendLine($"float _engineSample_{resource.Name}(float2 uv,float lod){{if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod)||lod!=0){{_engineSampleInvalid=true;return 0;}} int width=int(uniformValues[{m}]),height=int(uniformValues[{m+1}]); int2 xy=min(int2(saturate(uv)*float2(width,height)),int2(width-1,height-1));return {v}.Load(int3(xy,0));}}");
+                if(resource.Kind==RenderIdentitySampling.Kind)
+                {
+                    string ids="_engineIdentityIds_"+resource.Name;
+                    text.AppendLine($"[[vk::binding({RenderIdentitySampling.IdentityBinding(program,resource.Name)},0)]] Texture2D<uint> {ids};");
+                    text.AppendLine($"float4 _engineSurfaceIdentity_{resource.Name}(float2 uv){{if(!_engineSampleFinite(uv)){{_engineSampleInvalid=true;return float4(0);}}if(any(uv<0)||any(uv>1))return float4(0);int2 extent=int2(uniformValues[{m}],uniformValues[{m+1}]);int2 xy=min(int2(uv*float2(extent)),extent-1);float depth={v}.Load(int3(xy,0));uint id={ids}.Load(int3(xy,0));if(!_engineSampleFinite(depth)||depth<0||depth>1){{_engineSampleInvalid=true;return float4(0);}}if(id==0||depth>=1)return float4(0);return float4(float(id&0xffffu),float(id>>16),0,1);}}");
+                }
             }
             else
             {

@@ -132,7 +132,7 @@ public sealed partial class ColorPipelineBuilder
     {
         const int fogPasses = 2, targetTonePasses = 1;
         int withTone = passes.Count + fogPasses + targetTonePasses;
-        int combinedCapacity=ResourceProfile==RenderResourceProfile.Extended?32:17;
+        int combinedCapacity=CombinedCapacity;
         if (withTone > PassCapacity || withTone + images.Count + histories.Count > combinedCapacity)
             throw new ShaderBuildException(new("VOLUME_FOG_PASS_BUDGET", "error",
                 "This composition has insufficient capacity for two Fog passes, History stores and a subsequent Target Tone pass.",

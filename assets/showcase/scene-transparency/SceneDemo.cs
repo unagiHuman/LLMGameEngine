@@ -1,0 +1,65 @@
+using System.Numerics;
+using Engine.Assets;
+using Engine.Core.Numerics.Prototypes;
+using Engine.Gameplay;
+using Engine.Rendering;
+
+namespace Samples.BrowserScene;
+
+/// <summary>Public C# example: opaque occluders, overlapping straight-alpha panes and an additive pane.</summary>
+public sealed class SceneDemo
+{
+    public SceneGraph Graph {get;}=new();
+    public RenderSceneBuilder Builder {get;}=new();
+    public RenderWebScene Web {get;}
+    public bool ShowTransparency {get;set;}=true;
+    public bool ShowAdditive {get;set;}=true;
+    private static readonly string Hash=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("{}"u8));
+    public SceneDemo()
+    {
+        PrimitiveAsset[] shapes=[PrimitiveFactory.Box("box",F(2),F(2),F(2)),PrimitiveFactory.Sphere("sphere",F(1),24,12),
+            PrimitiveFactory.Capsule("capsule",F(.7),F(3),24,6),PrimitiveFactory.Plane("floor",F(24),F(24)),PrimitiveFactory.Plane("pane",F(4),F(3))];
+        foreach(var shape in shapes)Builder.AddMesh(shape.Mesh);
+        Vector4[] colors=[new(.85f,.19f,.08f,1),new(.06f,.43f,.8f,1),new(.2f,.65f,.22f,1),new(.28f,.32f,.38f,1)];
+        Vector3[] places=[new(-3,1,0),new(0,1,0),new(3,1.5f,0),Vector3.Zero];
+        Graph.Create("group",Matrix4x4.Identity);
+        for(int i=0;i<4;i++)
+        {
+            string id=shapes[i].Id;Graph.Create(id,Matrix4x4.CreateTranslation(places[i]),"group");
+            Builder.AddOpaqueMaterial(id+"-material",colors[i],roughness:.6f);
+            Builder.AddInstance(id,id,id+"-material",Graph.Get(id).WorldTransform,(uint)i+1,false);
+        }
+        Builder.AddTexture("coverage",new Texture2DAsset(2,2,[255,32,16,255,16,64,255,64,16,255,64,64,255,192,16,255],filter:TextureFilter.Linear));
+        Builder.AddTransparentMaterial("red",new(.9f,.06f,.02f,.45f));
+        Builder.AddTransparentMaterial("cyan",new(.02f,.65f,.9f,.55f),textureId:"coverage");
+        Builder.AddTransparentMaterial("glow",new(1,.32f,.02f,.6f),additive:true);
+        string[] names=["red","cyan","glow"];Vector3[] panes=[new(-.8f,2,2.1f),new(.4f,2,.5f),new(1.8f,2,2.8f)];
+        for(int i=0;i<3;i++)
+        {
+            var world=Matrix4x4.CreateRotationX(MathF.PI/2)*Matrix4x4.CreateTranslation(panes[i]);Graph.Create(names[i],world,"group");
+            Builder.AddInstance(names[i],"pane",names[i],Graph.Get(names[i]).WorldTransform,(uint)i+5,false);
+        }
+        Builder.AddCamera("main",Camera(new(6,4,8),-.55f,-.3f,16f/9));
+        Web=new(Frame(new(6,4,8),-.55f,-.3f,16f/9,0).ToForwardFrameInput().Scene);
+    }
+    private static Fix64 F(double value)=>Fix64.FromRaw((long)(value*Fix64.Scale));
+    public RenderSceneFrame Frame(Vector3 eye,float yaw,float pitch,float aspect,long tick)
+    {
+        if(!float.IsFinite(aspect)||aspect is <.05f or >20)throw new ArgumentException("SCENE_ASPECT");
+        Graph.SetLocalTransform("box",Matrix4x4.CreateTranslation(-3,1+(tick%128)/256f,0));
+        foreach(string id in new[]{"box","sphere","capsule","floor","red","cyan","glow"})Builder.SetTransform(id,Graph.Get(id).WorldTransform);
+        Builder.SetMaterialValues("red",new(.9f,.06f,.02f,ShowTransparency ? .45f : 0),0,.5f);
+        Builder.SetMaterialValues("cyan",new(.02f,.65f,.9f,ShowTransparency ? .55f : 0),0,.5f);
+        Builder.SetMaterialValues("glow",new(1,.32f,.02f,ShowTransparency && ShowAdditive ? .6f : 0),0,.5f);
+        Builder.SetCamera("main",Camera(eye,yaw,pitch,aspect));
+        return Builder.BuildFrame(new("scene-transparency",Hash,"{}",Hash,Hash,checked((int)tick),1,1),"main",shadowEnabled:false);
+    }
+    public string Capture(Vector3 eye,float yaw,float pitch,float aspect,long tick)
+    {Web.Update(Frame(eye,yaw,pitch,aspect,tick).ToForwardFrameInput().Scene);return Web.FrameJson;}
+    private static ForwardCamera Camera(Vector3 eye,float yaw,float pitch,float aspect)
+    {
+        var direction=new Vector3(MathF.Sin(yaw)*MathF.Cos(pitch),MathF.Sin(pitch),-MathF.Cos(yaw)*MathF.Cos(pitch));
+        var projection=Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI/3,aspect,.1f,120);projection.M22=-projection.M22;
+        return ForwardCamera.Game with{ViewProjection=Matrix4x4.CreateLookAt(eye,eye+direction,Vector3.UnitY)*projection,Eye=eye,ViewDirection=direction,Ambient=.24f,LightIntensity=2,Exposure=1};
+    }
+}

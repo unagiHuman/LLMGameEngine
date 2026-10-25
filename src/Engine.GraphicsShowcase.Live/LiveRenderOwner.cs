@@ -11,6 +11,8 @@ internal sealed class LiveRenderOwner : IDisposable
     private readonly ForwardRenderer? inline;
     private readonly RenderThreadRenderer? threaded;
     private Guid? connectionId;
+    internal LiveDeclarationSnapshot? Declaration { get; set; }
+    internal bool RebindModuleValues { get; set; }
     internal RenderOwnedMeshCopyObservation? RetiredOwnedMeshCopies { get; private set; }
     internal RenderGpuUploadObservation? RetiredGpuUploads { get; private set; }
     internal RenderUniformPreparationObservation? RetiredUniformPreparation { get; private set; }
@@ -25,12 +27,12 @@ internal sealed class LiveRenderOwner : IDisposable
 
     internal static LiveRenderOwner Create(RenderThreadHost? host, ForwardShaderPaths paths,
         RenderPipelineSettings settings, RenderPipelineShaderPaths effects,
-        bool gpuPresentation = false, string? pipelineCacheDirectory = null)
+        bool gpuPresentation = false, string? pipelineCacheDirectory = null, bool profileInitialization = false)
         => host is null
             ? new(new ForwardRenderer(paths, settings, effects, gpuPresentation: gpuPresentation,
-                pipelineCacheDirectory: pipelineCacheDirectory))
+                pipelineCacheDirectory: pipelineCacheDirectory, profileInitialization: profileInitialization))
             : new(host.CreateRendererAsync(new(paths, settings, effects, gpuPresentation,
-                pipelineCacheDirectory: pipelineCacheDirectory,
+                pipelineCacheDirectory: pipelineCacheDirectory, profileInitialization: profileInitialization,
                 gpuFramesInFlight: gpuPresentation&&Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_GPU_FRAMES_IN_FLIGHT")=="2"?2:1)).GetAwaiter().GetResult());
 
     internal RenderDeviceCapabilities Capabilities => threaded?.Capabilities ?? inline!.Capabilities;
@@ -40,6 +42,7 @@ internal sealed class LiveRenderOwner : IDisposable
     internal Task<RenderFrameCompletion> Submit(RenderSceneFrame scene, string sceneId, long sequence,
         RenderShaderParameterUpdate[] updates, bool legacy)
     {
+        if (RebindModuleValues) updates = LiveDeclarationDelta.RebindUpdates(Declaration!, updates);
         if (threaded is not null)
         {
             if (legacy) throw new RenderContractException("LIVE_RENDER_THREAD_IMMUTABLE_INPUT_REQUIRED");
@@ -61,12 +64,20 @@ internal sealed class LiveRenderOwner : IDisposable
     { if (threaded is null) inline!.DrawComposition(scene, sceneId); else threaded.DrawCompositionAsync(scene, sceneId).GetAwaiter().GetResult(); }
     internal void SetShaderParameters(string passId, RenderShaderDefinition values)
     { if (threaded is null) inline!.SetShaderParameters(passId, values); else threaded.SetShaderParametersAsync(passId, values).GetAwaiter().GetResult(); }
+    internal void ResetTemporalHistory(string reason)
+    {
+        try { if (threaded is null) inline!.ResetTemporalHistory(reason); else threaded.ResetTemporalHistoryAsync(reason).GetAwaiter().GetResult(); }
+        catch (RenderContractException error) when (error.Code == "TEMPORAL_NOT_CONFIGURED") { }
+    }
     internal void ValidatePipelineFiniteOutputs(string? shaderPath = null)
     {
         if (threaded is not null) threaded.ValidatePipelineFiniteOutputsAsync(shaderPath).GetAwaiter().GetResult();
         else if (shaderPath is null) inline!.ValidatePipelineFiniteOutputs();
         else inline!.ValidatePipelineFiniteOutputs(shaderPath);
     }
+    internal ColorShaderReplacementResult TryReplaceColorShader(ColorPipelinePlan candidate, string finiteValidationShaderPath)
+        => threaded is null ? inline!.TryReplaceColorShader(candidate, finiteValidationShaderPath)
+            : threaded.TryReplaceColorShaderAsync(candidate, finiteValidationShaderPath).GetAwaiter().GetResult();
     internal SharedGpuConnection ConfigureGpuSharing(int consumerProcessId)
     {
         var connection = threaded is null ? inline!.ConfigureGpuSharing(consumerProcessId)
@@ -96,6 +107,10 @@ internal sealed class LiveRenderOwner : IDisposable
         => threaded is null ? inline!.ExportColorPipeline() : threaded.ExportColorPipelineAsync().GetAwaiter().GetResult();
     internal ForwardNativeResources Resources()
         => threaded is null ? inline!.Resources() : threaded.ResourcesAsync().GetAwaiter().GetResult();
+    internal RendererInitializationTiming[] InitializationTimings()
+        => threaded is null ? inline!.InitializationTimings() : threaded.InitializationTimingsAsync().GetAwaiter().GetResult();
+    internal DriverPipelineCacheObservation DriverPipelineCacheObservation()
+        => threaded is null ? inline!.DriverPipelineCacheObservation() : threaded.DriverPipelineCacheObservationAsync().GetAwaiter().GetResult();
     internal RenderGpuInFlightObservation? InspectGpuInFlight()
         => threaded?.InspectGpuInFlightAsync().GetAwaiter().GetResult();
     internal RenderGpuTemporalObservation? InspectGpuTemporal()

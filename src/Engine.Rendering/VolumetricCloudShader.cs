@@ -192,6 +192,9 @@ public static class VolumetricCloudShader
         ArgumentNullException.ThrowIfNull(graph); ArgumentNullException.ThrowIfNull(ray);
         ArgumentNullException.ThrowIfNull(parameters); ArgumentNullException.ThrowIfNull(density); ValidateSteps(steps);
         if (compactDeclarations && selfTransmission is null) throw new RenderContractException("CLOUD_COMPACT_SELF_TRANSMISSION_REQUIRED");
+        if (RenderBuildConfiguration.UseVolumeSpatialSkipping || RenderBuildConfiguration.VolumeTransmittanceCutoff > 0f)
+            return IntegrateScoped(graph, ray, parameters, density, steps, solarTransmission, worldShadow,
+                selfTransmission, compactDeclarations, ambientRadiance);
         // The large 32-step graph requires retained validation calls on the verified compiler.
         // Smaller graphs keep ordinary inlining unless their author explicitly selects this policy.
         if (steps == 32) graph.OutlineComputeValidation();
@@ -248,6 +251,112 @@ public static class VolumetricCloudShader
             var opacity = graph.Call<ShaderFloat3>("cloudOpacity", Source, ShaderValue.From(tau));
             scattering = graph.Add(scattering, graph.Multiply(graph.Multiply(illumination, opacity, Source), transmission, Source), Source);
             transmission = graph.Multiply(transmission, graph.Call<ShaderFloat3>("cloudAttenuation", Source, ShaderValue.From(tau)), Source);
+        }
+        return new(scattering, transmission);
+    }
+
+    // An explicit target-owned execution policy. The ordinary path above retains its former
+    // declarations and exact graph order. Four original midpoint samples form one empty-lighting
+    // group; density never implies a conservative hierarchy for an arbitrary author callback.
+    // The RGB transmission threshold is an approximation policy, not an HDR radiance error bound.
+    private static ShaderVolumetricCloudResult IntegrateScoped(ShaderGraphBuilder graph, ShaderVolumeFogRay ray,
+        ShaderVolumetricCloudParameters parameters, VolumetricCloudDensityBuilder density, int steps,
+        VolumetricCloudSolarTransmissionBuilder? solarTransmission, VolumetricCloudWorldShadowBuilder? worldShadow,
+        VolumetricCloudSelfTransmissionBuilder? selfTransmission, bool compactDeclarations,
+        VolumetricCloudAmbientRadianceBuilder? ambientRadiance)
+    {
+        bool skipSpace = RenderBuildConfiguration.UseVolumeSpatialSkipping;
+        float cutoff = RenderBuildConfiguration.VolumeTransmittanceCutoff;
+        graph.OutlineComputeValidation();
+        RegisterTransport(graph, compactDeclarations);
+        var sun = compactDeclarations ? default : graph.Call<ShaderFloat3>("cloudSunDirection", Source, ShaderValue.From(parameters.SunDirection));
+        var extinction = graph.Call<ShaderFloat3>("cloudExtinction", Source, ShaderValue.From(parameters.ExtinctionPerWorldUnit));
+        var albedo = graph.Call<ShaderFloat3>("cloudUnitRgb", Source, ShaderValue.From(parameters.SingleScatteringAlbedo));
+        var solar = VolumeFogShader.LinearRadiance(graph, parameters.SolarIrradiance);
+        var coverage = graph.Call<ShaderFloat>("cloudUnitScalar", Source, ShaderValue.From(parameters.Coverage));
+        var phase = graph.Call<ShaderFloat>(compactDeclarations ? "cloudSharedGuardPhase" : "cloudPhase", Source,
+            ShaderValue.From(ray.Direction), ShaderValue.From(compactDeclarations ? parameters.SunDirection : sun), ShaderValue.From(parameters.Anisotropy));
+        var clipped = selfTransmission is null
+            ? ClipToLayer(graph, ray, parameters.LayerMinimum, parameters.LayerMaximum)
+            : ClipToLayerCompact(graph, ray, parameters.LayerMinimum, parameters.LayerMaximum);
+        var delta = graph.Scale(clipped.Distance, graph.Constant(1f / steps, Source), Source);
+        var zero = graph.Constant(0f, Source);
+        var enabled = graph.Constant(true, Source); var disabled = graph.Constant(false, Source);
+        var rayActive = skipSpace ? graph.Less(zero, clipped.Distance, Source) : enabled;
+        var scattering = graph.Constant(Vector3.Zero, ShaderSemantic.LinearColor, Source);
+        var transmission = graph.Constant(Vector3.One, source: Source);
+        var threshold = graph.Constant(cutoff, Source);
+        var axes = new[] { graph.Constant(Vector3.UnitX, source: Source), graph.Constant(Vector3.UnitY, source: Source), graph.Constant(Vector3.UnitZ, source: Source) };
+        ShaderExpr<ShaderBool> Continue(ShaderExpr<ShaderFloat3> value)
+        {
+            if (cutoff == 0f) return rayActive;
+            // Stop only when every channel is at or below the threshold. Testing min(T)
+            // would incorrectly terminate coloured media with a still transparent channel.
+            var x = graph.Less(threshold, graph.Dot(value, axes[0], Source), Source);
+            var y = graph.Less(threshold, graph.Dot(value, axes[1], Source), Source);
+            var z = graph.Less(threshold, graph.Dot(value, axes[2], Source), Source);
+            return graph.Select(rayActive, graph.Select(x, enabled, graph.Select(y, enabled, z, Source), Source), disabled, Source);
+        }
+        for (int first = 0; first < steps; first += 4)
+        {
+            var positions = new ShaderExpr<ShaderFloat3>[4];
+            var opacities = new ShaderExpr<ShaderFloat3>[4];
+            var precedingTransmission = new ShaderExpr<ShaderFloat3>[4];
+            var contributes = new ShaderExpr<ShaderBool>[4];
+            var groupActive = disabled;
+            for (int local = 0; local < 4; local++)
+            {
+                var position = Point(graph, clipped.Origin, clipped.Direction,
+                    graph.Scale(delta, graph.Constant(first + local + .5f, Source), Source));
+                var active = Continue(transmission);
+                var rho = graph.When(active, zero, () => Density(graph, density(position), coverage, compactDeclarations), Source);
+                // The zero-density rule belongs solely to the spatial-skipping policy.
+                // A threshold-only build still validates lighting at each retained midpoint.
+                var contribution = skipSpace ? graph.Select(active, graph.Less(zero, rho, Source), disabled, Source) : active;
+                groupActive = graph.Select(contribution, enabled, groupActive, Source);
+                positions[local] = position; contributes[local] = contribution;
+                precedingTransmission[local] = transmission;
+                var tau = graph.Scale(extinction, graph.Multiply(rho, delta, Source), Source);
+                opacities[local] = graph.Call<ShaderFloat3>("cloudOpacity", Source, ShaderValue.From(tau));
+                transmission = graph.Multiply(transmission, graph.Call<ShaderFloat3>("cloudAttenuation", Source, ShaderValue.From(tau)), Source);
+            }
+            var precedingScattering = scattering;
+            scattering = graph.When(groupActive, precedingScattering, () =>
+            {
+                var result = precedingScattering;
+                for (int local = 0; local < 4; local++)
+                {
+                    int sample = local;
+                    var prior = result;
+                    result = graph.When(contributes[sample], prior, () =>
+                    {
+                        var position = positions[sample];
+                        ShaderExpr<ShaderFloat3> self;
+                        if (selfTransmission is null)
+                            self = IntegrateSolarTransmittance(graph, position, sun, extinction, coverage,
+                                parameters.LayerMinimum, parameters.LayerMaximum, density, SunSteps);
+                        else
+                        {
+                            Function(graph, "cloudBoundedSelfQuery", ShaderValueType.Float3, ShaderSemantic.WorldPosition,
+                                [new("position", ShaderValueType.Float3, ShaderSemantic.WorldPosition), new("minimum", ShaderValueType.Float3), new("maximum", ShaderValueType.Float3)],
+                                "(" + Finite("position") + "&&" + Finite("minimum") + "&&" + Finite("maximum")
+                                + "&&all(maximum>minimum)&&all(abs(minimum)<=1000000.0)&&all(abs(maximum)<=1000000.0)"
+                                + "?clamp(position,minimum,maximum):float3(" + NaN + "))");
+                            var query = graph.Call<ShaderFloat3>("cloudBoundedSelfQuery", Source, ShaderValue.From(position),
+                                ShaderValue.From(parameters.LayerMinimum), ShaderValue.From(parameters.LayerMaximum));
+                            self = graph.Call<ShaderFloat3>("cloudUnitRgb", Source, ShaderValue.From(selfTransmission(query)));
+                        }
+                        var air = graph.Call<ShaderFloat3>("cloudUnitRgb", Source, ShaderValue.From(solarTransmission?.Invoke(position) ?? graph.Constant(Vector3.One, source: Source)));
+                        var visibility = graph.Call<ShaderFloat>("cloudUnitScalar", Source, ShaderValue.From(worldShadow?.Invoke(position) ?? graph.Constant(1f, Source)));
+                        var illumination = graph.Scale(graph.Multiply(graph.Multiply(graph.Multiply(solar, albedo, Source), self, Source), air, Source),
+                            graph.Multiply(phase, visibility, Source), Source);
+                        if (ambientRadiance is not null)
+                            illumination = graph.Add(illumination, graph.Multiply(albedo, VolumeFogShader.LinearRadiance(graph, ambientRadiance(position)), Source), Source);
+                        return graph.Add(prior, graph.Multiply(graph.Multiply(illumination, opacities[sample], Source), precedingTransmission[sample], Source), Source);
+                    }, Source);
+                }
+                return result;
+            }, Source);
         }
         return new(scattering, transmission);
     }

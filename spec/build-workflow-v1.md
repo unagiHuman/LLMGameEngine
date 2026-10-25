@@ -1,4 +1,12 @@
+2026-10-21：browser-surfaceへ[Scene Light／距離LOD](scene-light-lod-v1.md)を統合。SceneGraphの3種照明・uniform値更新・共通C#のMesh選択を同じ9game source／7DLLから3RuntimeへBuildする。確認と起動は[進捗](../plans/instant-game-light-lod-progress.md)を参照。
+
+2026-10-21：browser-surfaceの通常Buildはゲーム所有C#から自動Cookする。配布先でのCook／明示Reload・C#再Build／保存復元は[公開契約](game-cook-reload-v1.md)を参照。
+
 # エンジンとゲームのビルド操作
+
+G7の `browser-scene`／schema33は、既存Scene Graph／Primitive／Texture・ForwardSceneをCoreCLR／NativeAOTのWindows表示とLLVM WASM／WebGPUへ接続する。通常SDKから `-Template browser-scene` で生成し、同じ `build-game.ps1 -Runtime CoreCLR|NativeAOT|Wasm` を使う。詳しくは[Scene Web SDK契約](browser-scene-sdk-v1.md)。
+
+G7の `browser-host` templateは、同じ生成gameに `-Runtime CoreCLR`／`NativeAOT`／`Wasm` を指定できる。Wasmには外部の固定Emscripten3.1.56を `-EmsdkRoot <path>` で渡す。LLVM packageとengineの3DLL、入力／音声JSはSDK内にあり、gameはengine sourceをCompileしない。通常の `eng/engine.ps1 sdk build` に含まれる。詳しくは[Web SDK契約](browser-host-sdk-v1.md)。既存30templateのWASM対応を意味しない。
 
 人が通常覚える入口を「SDK準備／SDK Build」「ゲーム生成」「ゲームBuild」にまとめる。低水準のcache、MSBuild、manifest検査は既存の仕組みで維持する。
 
@@ -22,7 +30,7 @@ pwsh -File eng/engine.ps1 sdk build
 
 エンジン変更がなければ受理済み製品を再利用する。出力は `artifacts/binary-sdk/EngineSdk-*` に自動採番し、最後に絶対pathを表示する。このdirを配布先で `EngineSdk` として置ける。既存SDKの更新・上書きは行わない。固定の新規出力が必要なら `sdk build --output <path>` を指定する。相対pathはcaller cwd基準で、Source workspace内に限る。
 
-ここで作るのはGravity／Physicsの対応profile用エンジンIL、生成tool、依存packageと固定Shader。全Engine project／全Targetを一括Build・認証する入口ではない。通常CLIとConsoleのtoolsは、それぞれの起動入口で必要時に自動Buildする。
+ここで作るのはGravity／Physics／Scene／Scene Windowの対応profile用エンジンIL、生成tool、依存packageと固定Shader。Scene profileは[scene-game template](scene-game-sdk-v1.md)とversion2 default Materialを含み、[scene-window](scene-window-sdk-v1.md)は汎用操作Window／Input／Free Cameraを同梱する。全Engine project／全Targetを一括Build・認証する入口ではない。通常CLIとConsoleのtoolsは、それぞれの起動入口で必要時に自動Buildする。
 
 ## SDKだけでゲームを作る
 
@@ -73,3 +81,21 @@ pwsh -File eng/engine.ps1 webgpu sdk build
 初回setupは固定NativeAOT-LLVM用Emscriptenをcheckoutに用意する。publishは新しいHTML／JS／WASM／WGSL／Contentの配信directoryを表示する。SDKは3つのエンジンIL DLLを参照する独立ゲームの生成／公開wrapperとAI参照Sourceを持つ。初期profile、実験版Runtime、preview、Slang APIと未対応機能は[Browser契約](webgpu-browser-profile-v1.md)を確認する。Windows NativeAOTをBrowserへ変換する経路ではない。
 
 初回準備のdownload、固定version、配布境界、SDK更新・AI参照sourceは[バイナリSDK契約](binary-game-sdk-v1.md)を参照する。通常Buildに全回帰suiteを要求しない。スキルは[llmgameengine-build](../.agents/skills/llmgameengine-build/SKILL.md)、実際の確認範囲は[進捗](../plans/build-interface-progress.md)に記録する。
+
+G5のClip／Mixer／State Machineは`new-game.ps1 -Template scene-skeletal`／`scene-animation-mixer`／`scene-animation-state`を使用する。モデルとライセンスは生成ゲームのContentへ同梱し、両runtimeの製品から相対的に読む。[使用範囲](scene-g5-sdk-v1.md)／[実行済みSDK](../plans/instant-game-g5-sdk-progress.md)を参照する。
+
+音声付きの独立ゲームには新SDKの`new-game.ps1 -Template scene-audio -Name MyAudio`を使用する。BGM／効果音と日本語UIを含む4game source／11engine assembly、CoreCLR／NativeAOTに対応する。[操作と確認範囲](scene-audio-sdk-v1.md)／[実行済みSDK](../plans/instant-game-audio-sdk-progress.md)を参照する。旧SDKには新templateがないため、既存ゲームのbindingを無検査で書き換えず、新しいSDKから生成する。
+
+G6は `new-game.ps1 -Template scene-navigation-npc`／`scene-combat`／`scene-spawn-wave`／`scene-inventory`／`scene-dialogue`を使い、生成ゲームを固定SDKの`build-game.ps1`でBuildする。NativeAOTは`-Runtime NativeAOT`。入力と保存範囲は[G6 SDK契約](scene-g6-sdk-v1.md)、実行済みSDKと消費側記録は[G6 SDK進捗](../plans/instant-game-g6-sdk-progress.md)を参照する。元の独立DLL例も `pwsh -File eng/play-navigation-npc.ps1` で起動できる。
+
+G6 SDKの確認済み生成製品は `pwsh -File eng/play-g6-sdk.ps1 -Game dialogue` から試遊する。Gameはnavigation-npc／combat／spawn-wave／inventory／dialogue、NativeAOTは`-Runtime NativeAOT`。最終SDK v3のSourceなし・個別10空cache、両runtime各286CPU条件／900Presentと保存／trace116組・PNG49組一致を確認した。Window adapterへ送る自動messageの検査と人の物理device操作は区別する。全GPU frame／60FPSの認証ではない。
+
+G6 Combatの元の独立DLL製品は `pwsh -File eng/play-combat.ps1`（NativeAOTは `-Runtime NativeAOT`）で起動する。入力／製品・CPU／GPU確認・対応範囲は[Combat進捗](../plans/instant-game-combat-progress.md)を参照する。
+
+G6 Spawn／Waveの元の独立DLL製品は `pwsh -File eng/play-spawn-wave.ps1`（NativeAOTは `-Runtime NativeAOT`）で起動する。3Waveの実生成／削除、条件・配置待ち、保存再開、自由Cameraを操作できる。再Buildの入力／製品・両runtimeの確認と制限は[Spawn／Wave進捗](../plans/instant-game-spawn-wave-progress.md)を参照する。
+
+G6 Inventory／Item使用・装備の元の独立DLL製品は `pwsh -File eng/play-inventory.ps1`（NativeAOTは `-Runtime NativeAOT`）で起動する。Potion取得／使用、Chest受け渡し、武器／armorと実HP・Combat、5domain保存再開を操作できる。[Inventory進捗](../plans/instant-game-inventory-progress.md)に入力／製品・両runtimeの確認と制限を記録する。
+
+G6 Dialogue／Choice／分岐・表示の元の独立DLL製品は `pwsh -File eng/play-dialogue.ps1`（NativeAOTは `-Runtime NativeAOT`）で起動する。日本語文字送り、条件付きchoiceのclick／Tab→Enter、報酬と扉の分岐、途中保存再開を操作できる。[Dialogue進捗](../plans/instant-game-dialogue-progress.md)に入力／製品・両runtimeの確認と制限を記録する。
+
+G7の共通Hostは新SDKの `new-game.ps1 -Template scene-host -Name MyHost` を使う。通常の `build-game.ps1` と `-Runtime NativeAOT` の両方に対応し、3game sourceから固定更新・入力batch・保存復帰を試せる。[契約](scene-host-sdk-v1.md)／[進捗](../plans/instant-game-host-sdk-progress.md)。

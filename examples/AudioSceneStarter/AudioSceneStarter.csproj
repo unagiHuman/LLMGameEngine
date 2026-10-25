@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><UseAppHost>false</UseAppHost><AllowUnsafeBlocks>true</AllowUnsafeBlocks><JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Engine.Core;Engine.Contracts;Engine.Simulation;Engine.Physics;Engine.Physics.Session;Engine.Gameplay;Engine.Rendering;Engine.Assets;Engine.Gameplay.Scene;Engine.Platform.Windows;Engine.Rendering.Vulkan;Silk.NET.Core;Silk.NET.Vulkan"><HintPath>$(EngineProductRoot)/%(Identity).dll</HintPath></Reference>
+    <Compile Include="../GltfSceneStarter/Png.cs" Link="Png.cs" />
+    <Compile Include="../../assets/templates/scene-window/SceneGame.cs.template" Link="SceneGame.cs" />
+  </ItemGroup>
+  <Target Name="RequireProducts" BeforeTargets="ResolveReferences"><Error Condition="'$(EngineProductRoot)' == ''" Text="Pass the engine DLL directory as EngineProductRoot." /></Target>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot></PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/um/x64" /><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/ucrt/x64" /></ItemGroup>
+</Project>

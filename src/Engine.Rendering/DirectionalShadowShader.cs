@@ -31,6 +31,7 @@ public static class RenderShadowSampling
     public static bool RequiresShadow(ShaderProgram program)=>program.Resources.Any(r=>IsShadow(r.Kind));
     public static bool RequiresCascades(ShaderProgram program)=>program.Resources.Any(r=>IsCascaded(r.Kind));
     public static bool RequiresInterpolated(ShaderProgram program)=>program.Resources.Any(r=>IsInterpolated(r.Kind));
+    public static bool RequiresReceiverPlane(ShaderProgram program)=>program.Nodes.Any(n=>n.Operation==nameof(ShaderOperation.ShadowVisibility)&&n.Arguments.Length==2||n.Operation==nameof(ShaderOperation.DirectLightingShadowed)&&n.Arguments.Length==7);
     public static int MapDescriptorCount(ShaderProgram program)=>RequiresCascades(program)?RenderDirectionalShadow.MaximumCascades:RequiresShadow(program)?1:0;
     public static int ParameterBytes(ShaderProgram program)=>RequiresCascades(program)?RenderDirectionalShadow.CascadeParameterBytes:RenderDirectionalShadow.ParameterBytes;
 }
@@ -60,12 +61,27 @@ public sealed partial class ShaderGraphBuilder
     {
         var binding=Own(resource);return Append<ShaderFloat>(ShaderOperation.ShadowVisibility,ShaderSemantic.None,[Own(worldPosition).Id],[],binding.Name,source??new("<ShaderGraphBuilder.ShadowVisibility>",Symbol:binding.Name));
     }
+    /// <summary>Comparison-interpolated PCF with per-tap receiver-plane depth. Supply the geometric WorldNormal, before normal mapping.</summary>
+    public ShaderExpr<ShaderFloat> ShadowVisibility(ShaderShadowMap2D resource,ShaderExpr<ShaderFloat3> worldPosition,ShaderExpr<ShaderFloat3> geometricNormal,ShaderSourceSpan? source=null)
+    {
+        var binding=Own(resource);
+        if(!RenderShadowSampling.IsInterpolated(binding.Kind))throw ShaderErrors.Fail("SHADER_SHADOW_RECEIVER_FILTER","Receiver-plane sampling requires Interpolated filtering.");
+        return Append<ShaderFloat>(ShaderOperation.ShadowVisibility,ShaderSemantic.None,[Own(worldPosition).Id,Own(geometricNormal).Id],[],binding.Name,source??new("<ShaderGraphBuilder.ShadowVisibility>",Symbol:binding.Name));
+    }
     /// <summary>Apply the declared visibility only to its exact ordinal Light ID; emission and IBL are independent expressions.</summary>
     public ShaderExpr<ShaderFloat3> DirectLighting(ShaderMaterialSurface surface,ShaderExpr<ShaderFloat3> position,ShaderExpr<ShaderFloat3> viewDirection,ShaderShadowMap2D shadow,ShaderSourceSpan? source=null)
     {
         ArgumentNullException.ThrowIfNull(surface);var binding=Own(shadow);
         if(!resources.ContainsKey("sceneLights"))_=Resource("sceneLights","sceneLights",ShaderValueType.Float3,ShaderSemantic.LinearColor);
         return Append<ShaderFloat3>(ShaderOperation.DirectLightingShadowed,ShaderSemantic.LinearColor,[Own(surface.BaseColor).Id,Own(surface.Metallic).Id,Own(surface.Roughness).Id,Own(surface.Normal).Id,Own(position).Id,Own(viewDirection).Id],[],binding.Name,source??new("<MaterialLighting.Direct>",Symbol:binding.Name));
+    }
+    /// <summary>Shadowed lighting with a separate geometric receiver normal; shading normals still control the BRDF.</summary>
+    public ShaderExpr<ShaderFloat3> DirectLighting(ShaderMaterialSurface surface,ShaderExpr<ShaderFloat3> position,ShaderExpr<ShaderFloat3> viewDirection,ShaderShadowMap2D shadow,ShaderExpr<ShaderFloat3> geometricNormal,ShaderSourceSpan? source=null)
+    {
+        ArgumentNullException.ThrowIfNull(surface);var binding=Own(shadow);
+        if(!RenderShadowSampling.IsInterpolated(binding.Kind))throw ShaderErrors.Fail("SHADER_SHADOW_RECEIVER_FILTER","Receiver-plane sampling requires Interpolated filtering.");
+        if(!resources.ContainsKey("sceneLights"))_=Resource("sceneLights","sceneLights",ShaderValueType.Float3,ShaderSemantic.LinearColor);
+        return Append<ShaderFloat3>(ShaderOperation.DirectLightingShadowed,ShaderSemantic.LinearColor,[Own(surface.BaseColor).Id,Own(surface.Metallic).Id,Own(surface.Roughness).Id,Own(surface.Normal).Id,Own(position).Id,Own(viewDirection).Id,Own(geometricNormal).Id],[],binding.Name,source??new("<MaterialLighting.Direct>",Symbol:binding.Name));
     }
 }
 
@@ -86,7 +102,7 @@ public static partial class MaterialShaderAuthoring
         // Existing Material products retain their exact original source and inlining.
         source=source.Replace("float _engine","[noinline] float _engine",StringComparison.Ordinal);
         int slot=Array.FindIndex(program.Resources,r=>RenderShadowSampling.IsShadow(r.Kind));
-        int extra=5+program.Resources.Length+(RenderMotionSampling.RequiresMotion(program)?1:0);
+        int extra=5+program.Resources.Length+(RenderMotionSampling.RequiresMotion(program)?1:0)+RenderIdentitySampling.DescriptorCount(program);
         for(int i=3;i>=0;i--)source=source.Replace("_engineMaterialShadowMap"+i,"sampleResource"+(i==0?slot:extra+i-1),StringComparison.Ordinal);
         source=source.Replace("_engineMaterialShadowMap","sampleResource"+slot,StringComparison.Ordinal).Replace("_engineSurfaceFinite","_engineSampleFinite",StringComparison.Ordinal).Replace("_engineSurfaceInvalid","_engineSampleInvalid",StringComparison.Ordinal);
         source=System.Text.RegularExpressions.Regex.Replace(source,@"_engineMaterialShadowParameters\.values\[(\d+)\]",m=>{int start=offset+4*int.Parse(m.Groups[1].Value,System.Globalization.CultureInfo.InvariantCulture);return "float4("+string.Join(',',Enumerable.Range(start,4).Select(v=>"uniformValues["+v+"]"))+")";});

@@ -1,0 +1,34 @@
+using System.Numerics;
+using System.Text;
+using System.Text.Json;
+using Engine.Rendering;
+
+namespace Samples.BrowserScene;
+
+public static class SceneVerification
+{
+    public static string Run()
+    {
+        var checks=new List<string>();
+        void Check(bool value,string name){if(!value)throw new Exception(name);checks.Add(name);}
+        var demo=new SceneDemo();string initial=demo.Web.PacketJson;
+        using var packet=JsonDocument.Parse(initial);var scene=packet.RootElement.GetProperty("scene");
+        Check(scene.GetProperty("meshes").GetArrayLength()==4,"public PrimitiveFactory meshes");
+        Check(scene.GetProperty("materials").GetArrayLength()==4&&scene.GetProperty("materials").EnumerateArray().Any(m=>m.GetProperty("texture").GetProperty("width").GetInt32()==2),"public materials and owned texture");
+        Check(scene.GetProperty("frame").GetProperty("instances").GetArrayLength()==4,"SceneGraph bound instances");
+        string near=demo.Capture(new(6,4,8),-.55f,-.3f,16f/9,0),far=demo.Capture(new(16,10,24),-.55f,-.3f,16f/9,0);
+        Check(near!=far,"near far camera updates");
+        string moved=demo.Capture(new(5,4,7),-.4f,-.2f,16f/9,64);
+        Check(moved!=near,"camera and child transform updates");
+        Check(demo.Web.PacketJson==initial,"immutable owned resource packet");
+        var frame=demo.Frame(new(6,4,8),-.55f,-.3f,16f/9,0).ToForwardFrameInput().Scene;
+        string before=demo.Web.FrameJson;long revision=demo.Web.Revision;
+        try{demo.Web.Update(frame with{Meshes=frame.Meshes.Select(m=>m with{Id=m.Id+"-replacement"}).ToArray()});throw new Exception("accepted resource edit");}catch(RenderContractException){}
+        Check(before==demo.Web.FrameJson&&revision==demo.Web.Revision,"resource edit rejected atomically");
+        try{demo.Web.Update(frame with{Camera=frame.Camera with{Eye=new(float.NaN,0,0)}});throw new Exception("accepted invalid camera");}catch(RenderContractException){}
+        Check(before==demo.Web.FrameJson&&revision==demo.Web.Revision,"invalid camera retains accepted frame");
+        using var stream=new MemoryStream();using(var w=new Utf8JsonWriter(stream))
+        {w.WriteStartObject();w.WriteString("status","passed");w.WritePropertyName("checks");w.WriteStartArray();foreach(string c in checks)w.WriteStringValue(c);w.WriteEndArray();w.WritePropertyName("packet");w.WriteRawValue(initial);w.WritePropertyName("near");w.WriteRawValue(near);w.WritePropertyName("far");w.WriteRawValue(far);w.WritePropertyName("moved");w.WriteRawValue(moved);w.WriteEndObject();}
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+}

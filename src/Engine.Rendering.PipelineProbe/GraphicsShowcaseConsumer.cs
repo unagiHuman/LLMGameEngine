@@ -33,7 +33,7 @@ internal static class GraphicsShowcaseConsumer
             var initial = Read(reader);
             var connection = initial.Connection ?? throw new IOException("SHOWCASE_CONNECT");
             if (connection.ConsumerProcessId != Environment.ProcessId) throw new IOException("SHOWCASE_CONSUMER_PID");
-            window = new(); Write(writer, new("handles-adopted")); presenter = new(window.Image, connection); Write(writer, new("ready", Window: window.Inspect()));
+            window = new(); window.ConfigureCamera(initial.FreeCamera); Write(writer, new("handles-adopted")); presenter = new(window.Image, connection); Write(writer, new("ready", Window: window.Inspect()) { CameraInput = window.TakeCameraInput() });
             bool keyboard = initial.Title is not null;
             window.KeyboardMode = keyboard;
             using var lease = new ShowcasePeerLease(connection.ProducerProcessId);
@@ -43,6 +43,11 @@ internal static class GraphicsShowcaseConsumer
                 if (message.Kind is "work-begin" or "work-pulse" or "work-end")
                 { lease.Update(message); Write(writer, new("working") { Work = message.Work }); continue; }
                 lease.OrdinaryMessage();
+                if (message.ComponentInspectorText is { } componentText) window.SetComponentInspectorText(componentText);
+                if (message.ShowComponentInspector) window.ShowComponentInspector();
+                if (message.SessionState is { } sessionState) window.SetSessionState(sessionState);
+                if (message.ShowSessionWindow) window.ShowSessionWindow();
+                ShowcaseSessionUiTestObservation? sessionTest = message.SessionUiTestAction is { } test ? window.CheckSessionUi(test) : null;
                 if (message.Kind == "reconnect")
                 {
                     var candidate = message.Connection ?? throw new IOException("SHOWCASE_RECONNECT");
@@ -62,7 +67,7 @@ internal static class GraphicsShowcaseConsumer
                 if (message.Kind == "poll")
                 {
                     ShowcaseWindow.Pump(); Write(writer, new("state", Paused: window.Paused, Close: window.CloseRequested,
-                        Capture: window.TakeCaptureRequest()) { Input = keyboard ? window.TakeInput() : null }); continue;
+                        Capture: window.TakeCaptureRequest()) { Input = keyboard ? window.TakeInput() : null, CameraInput = window.TakeCameraInput() }); continue;
                 }
                 var frame = message.Frame ?? throw new IOException("SHOWCASE_FRAME");
                 long received=observe?Stopwatch.GetTimestamp():0;
@@ -77,12 +82,13 @@ internal static class GraphicsShowcaseConsumer
                 }
                 long diagnosticDone=observe?Stopwatch.GetTimestamp():0;
                 ShowcaseWindow.Pump(); var observation = presenter.Observation();
-                window.Title(message.Title ?? ("LLM Game Engine | Vulkan 1920 x 1080 | " + (window.Paused ? "Paused" : "Playing") + " | Space: pause | C: capture | Esc: close"));
+                window.Title(message.Title ?? ("LLM Game Engine | Vulkan 1920 x 1080 | " + (window.EffectivePreviewPaused ? "Paused" : "Playing") + " | " + window.CameraHelp + " | K: Comparison | I: Shader components | Space: pause | C: capture | Esc: release/close"));
                 long uiDone=observe?Stopwatch.GetTimestamp():0;
                 if (message.TestFault == "missing-reply") continue;
                 Write(writer, new("presented", Release: message.TestFault == "missing-release" ? null : release, Present: observation, CapturePath: path,
                     Paused: window.Paused, Close: window.CloseRequested, Capture: window.TakeCaptureRequest()){
                     Input = keyboard ? window.TakeInput() : null,
+                    CameraInput = window.TakeCameraInput(), SessionCommand = window.TakeSessionCommand(), SessionUiTest = sessionTest,
                     FrameTiming=observe?new(frame.Sequence,received,presentStarted,presentReturned,diagnosticDone,uiDone,Stopwatch.GetTimestamp(),Stopwatch.Frequency,presenter.LastFrameTiming):null});
             }
             // Exact source Release still follows the draw/copy Fence. Close also observes all
@@ -111,6 +117,15 @@ internal sealed record ShowcaseMessage(string Kind, SharedGpuConnection? Connect
     ShowcaseWindowInfo? Window = null)
 {
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ShowcaseConsumerFrameTiming? FrameTiming { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool FreeCamera { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseCameraInput? CameraInput { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ComponentInspectorText { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool ShowComponentInspector { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseSessionState? SessionState { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool ShowSessionWindow { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseSessionCommand? SessionCommand { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseSessionUiTestAction? SessionUiTestAction { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseSessionUiTestObservation? SessionUiTest { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ShowcaseInput? Input { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? Title { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ShowcaseWork? Work { get; init; }
@@ -147,13 +162,17 @@ internal sealed class ShowcasePeerLease(int producerId) : IDisposable
 internal sealed record ShowcaseConsumerFrameTiming(long Sequence,long ReceivedTicks,long PresentStartedTicks,long PresentReturnedTicks,
     long DiagnosticCompletedTicks,long UiCompletedTicks,long ReplyReadyTicks,long Frequency,SharedGpuFrameTiming? Native);
 internal sealed record ShowcaseWindowInfo(string ParentHandle, string ImageHandle, bool ParentVisible, bool ImageVisible,
-    int Left, int Top, int Right, int Bottom, string Station, string Desktop);
+    int Left, int Top, int Right, int Bottom, string Station, string Desktop)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseComponentInspectorInfo? ComponentInspector { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseSessionWindowInfo? SessionWindow { get; init; }
+}
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(ShowcaseMessage))]
 
 internal sealed partial class ShowcaseJson : JsonSerializerContext;
 
-internal sealed class ShowcaseWindow : IDisposable
+internal sealed partial class ShowcaseWindow : IDisposable
 {
     [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] private static extern nint GetThreadDesktop(uint thread);
@@ -202,7 +221,8 @@ internal sealed class ShowcaseWindow : IDisposable
     {
         NativeDemo.WindowRect(parent, out var rect);
         return new(parent.ToString("X"), Image.ToString("X"), NativeDemo.Visible(parent) != 0, NativeDemo.Visible(Image) != 0,
-            rect.Left, rect.Top, rect.Right, rect.Bottom, ObjectName(GetProcessWindowStation()), ObjectName(GetThreadDesktop(GetCurrentThreadId())));
+            rect.Left, rect.Top, rect.Right, rect.Bottom, ObjectName(GetProcessWindowStation()), ObjectName(GetThreadDesktop(GetCurrentThreadId())))
+            { ComponentInspector = InspectComponentWindow(), SessionWindow = InspectSessionWindow() };
     }
     private static string ObjectName(nint handle)
     {
@@ -214,12 +234,11 @@ internal sealed class ShowcaseWindow : IDisposable
     internal ShowcaseInput TakeInput()
     { var input = new ShowcaseInput(held.Order().ToArray(), events.ToArray(), active); events.Clear(); return input; }
     internal static void Pump()
-    { while (NativeDemo.Peek(out var message, 0, 0, 0, 1) != 0) { NativeDemo.Translate(ref message); NativeDemo.Dispatch(ref message); } }
+    { while (NativeDemo.Peek(out var message, 0, 0, 0, 1) != 0) { if (HideSessionOnEscape(message)) continue; NativeDemo.Translate(ref message); NativeDemo.Dispatch(ref message); } }
     private static nint Route(nint hwnd, uint message, nuint wp, nint lp)
     {
         if (Windows.TryGetValue(hwnd, out var window))
         {
-            if (message == 0x10) { window.CloseRequested = true; return 0; }
             if (message == 0x1c && window.active != (wp != 0))
             {
                 window.active = wp != 0;
@@ -227,13 +246,27 @@ internal sealed class ShowcaseWindow : IDisposable
                 if (window.KeyboardMode) window.events.Add(new("focus", Active: window.active));
             }
             if (message == 0x101) { window.held.Remove((int)wp); return 0; }
+            if (window.KeyboardMode && message == 0x100)
+            {
+                if (!window.active) return 0;
+                if (window.held.Add((int)wp) && ((long)lp & (1L << 30)) == 0) window.events.Add(new("press", (int)wp));
+                if (wp == 0x1b) window.CloseRequested = true;
+                return 0;
+            }
+            if (window.RouteComponentInspector(hwnd, message, wp, lp)) return 0;
+            if (window.RouteSessionWindow(hwnd, message, wp, lp)) return 0;
+            if (window.RouteCamera(message, wp, lp)) return message == 0x20 ? 1 : 0;
+            if (message == 0x10) { window.CloseRequested = true; return 0; }
             if (message == 0x100)
             {
-                if (window.KeyboardMode && !window.active) return 0;
-                if (window.held.Add((int)wp) && window.KeyboardMode && ((long)lp & (1L << 30)) == 0) window.events.Add(new("press", (int)wp));
                 if (wp == 0x1b) window.CloseRequested = true;
-                if (!window.KeyboardMode && wp == 0x20 && ((long)lp & (1L << 30)) == 0) window.Paused = !window.Paused;
-                if (!window.KeyboardMode && wp == 0x43) window.capture = true;
+                if (wp == 0x20 && ((long)lp & (1L << 30)) == 0)
+                {
+                    if (!window.QueueSessionInput(window.EffectivePreviewPaused ? 3102 : 3101)) window.Paused = !window.Paused;
+                }
+                if (wp == 0x43) window.capture = true;
+                if (wp == 0x49 && ((long)lp & (1L << 30)) == 0) window.ToggleComponentInspector();
+                if (wp == 0x4b && ((long)lp & (1L << 30)) == 0) window.ToggleSessionWindow();
                 return 0;
             }
             if (message == 0x14) return 1;
@@ -242,6 +275,9 @@ internal sealed class ShowcaseWindow : IDisposable
     }
     public void Dispose()
     {
+        ResetCameraInput();
+        CloseComponentInspector();
+        CloseSessionWindow();
         if (Image != 0) { Windows.Remove(Image); NativeDemo.Destroy(Image); Image = 0; }
         if (parent != 0) { Windows.Remove(parent); NativeDemo.Destroy(parent); parent = 0; }
         if (registered) { NativeDemo.Unregister(className, instance); registered = false; }

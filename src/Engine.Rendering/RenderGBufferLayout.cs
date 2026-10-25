@@ -4,11 +4,12 @@ using System.Text.Json;
 
 namespace Engine.Rendering;
 
-/// <summary>Scalar Surface fields. Zero is padding; all other fields occur exactly once in a complete layout.</summary>
+/// <summary>Scalar Surface fields. Required material fields occur exactly once; UV and deformation fields are explicit optional groups.</summary>
 public enum RenderGBufferChannel
 {
     Zero, BaseColorR, BaseColorG, BaseColorB, Metallic, NormalX, NormalY, NormalZ,
-    Roughness, EmissionR, EmissionG, EmissionB, Coverage, SurfaceUvX, SurfaceUvY
+    Roughness, EmissionR, EmissionG, EmissionB, Coverage, SurfaceUvX, SurfaceUvY,
+    PreviousWorldX, PreviousWorldY, PreviousWorldZ, DeformationValid
 }
 
 /// <summary>Explicit Surface attachment storage; shader inputs and outputs remain float32.</summary>
@@ -46,8 +47,10 @@ public sealed class RenderGBufferLayout
     public const int MaximumAttachments = 8;
     private readonly RenderGBufferAttachment[] attachments;
     public string Id { get; }
-    public int Version => UsesSurfaceUv || attachments.Any(a => a.StorageFormat == RenderGBufferAttachmentFormat.Rg32Float) ? 3 : attachments.Any(a => a.StorageFormat == RenderGBufferAttachmentFormat.Rgba16Float) ? 2 : 1;
+    public int Version => UsesDeformationMotion ? 4 : UsesSurfaceUv || attachments.Any(a => a.StorageFormat == RenderGBufferAttachmentFormat.Rg32Float) ? 3 : attachments.Any(a => a.StorageFormat == RenderGBufferAttachmentFormat.Rgba16Float) ? 2 : 1;
     public bool UsesSurfaceUv => attachments.Any(a => a.Channels.Contains(RenderGBufferChannel.SurfaceUvX));
+    /// <summary>Previous successful CPU-deformed World position with same-current-triangle perspective-correct interpolation.</summary>
+    public bool UsesDeformationMotion => attachments.Any(a => a.Channels.Contains(RenderGBufferChannel.PreviousWorldX));
     public RenderGBufferAttachment[] Attachments => attachments.ToArray();
     public int ColorAttachmentCount => attachments.Length;
     public int ObjectIdLocation => attachments.Length;
@@ -66,12 +69,20 @@ public sealed class RenderGBufferLayout
             throw new RenderContractException("GBUFFER_ATTACHMENT_ID_DUPLICATE");
         var fields = this.attachments.SelectMany(a => a.Channels).Where(c => c != RenderGBufferChannel.Zero).ToArray();
         if (fields.Distinct().Count() != fields.Length) throw new RenderContractException("GBUFFER_FIELD_DUPLICATE");
-        if (Enum.GetValues<RenderGBufferChannel>().Where(c => c is not (RenderGBufferChannel.Zero or RenderGBufferChannel.SurfaceUvX or RenderGBufferChannel.SurfaceUvY)).Any(c => !fields.Contains(c)))
+        if (Enum.GetValues<RenderGBufferChannel>().Where(c => !Optional(c)).Any(c => !fields.Contains(c)))
             throw new RenderContractException("GBUFFER_FIELD_MISSING");
         if (fields.Contains(RenderGBufferChannel.SurfaceUvX) != fields.Contains(RenderGBufferChannel.SurfaceUvY))
             throw new RenderContractException("GBUFFER_SURFACE_UV_PAIR");
+        RenderGBufferChannel[] deformation=[RenderGBufferChannel.PreviousWorldX,RenderGBufferChannel.PreviousWorldY,
+            RenderGBufferChannel.PreviousWorldZ,RenderGBufferChannel.DeformationValid];
+        if(deformation.Any(fields.Contains)&&!deformation.All(fields.Contains))throw new RenderContractException("GBUFFER_DEFORMATION_GROUP");
+        if(this.attachments.Any(a=>a.Channels.Any(deformation.Contains)&&a.StorageFormat!=RenderGBufferAttachmentFormat.Rgba32Float))
+            throw new RenderContractException("GBUFFER_DEFORMATION_FULL_PRECISION");
         Id = id; ContentSha256 = ShaderTypes.Hash("gbuffer-layout-v" + Version + "\n" + ToJson());
     }
+    private static bool Optional(RenderGBufferChannel c)=>c is RenderGBufferChannel.Zero or RenderGBufferChannel.SurfaceUvX
+        or RenderGBufferChannel.SurfaceUvY or RenderGBufferChannel.PreviousWorldX or RenderGBufferChannel.PreviousWorldY
+        or RenderGBufferChannel.PreviousWorldZ or RenderGBufferChannel.DeformationValid;
     internal static void ValidateId(string id)
     {
         if (id is not { Length: > 0 and <= 48 } || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') || id is "depth" or "objectId")
@@ -89,6 +100,11 @@ public sealed class RenderGBufferLayout
     /// <summary>Standard Half Surface plus two full-precision perspective-correct raster UV channels (eight bytes per pixel).</summary>
     public static RenderGBufferLayout StandardHalfWithSurfaceUv => new("surface-standard-half-uv", [.. StandardHalf.Attachments,
         new("surface-uv", RenderGBufferAttachmentFormat.Rg32Float, RenderGBufferChannel.SurfaceUvX, RenderGBufferChannel.SurfaceUvY, RenderGBufferChannel.Zero, RenderGBufferChannel.Zero)]);
+    /// <summary>Standard Half/Surface UV plus one RGBA32F previous World/validity plane (sixteen additional bytes per pixel).
+    /// This is a current raster attachment, not an additional Temporal History.</summary>
+    public static RenderGBufferLayout StandardHalfWithSurfaceUvAndDeformation => new("surface-standard-half-uv-deformation", [.. StandardHalfWithSurfaceUv.Attachments,
+        new("deformation", RenderGBufferAttachmentFormat.Rgba32Float, RenderGBufferChannel.PreviousWorldX,RenderGBufferChannel.PreviousWorldY,
+            RenderGBufferChannel.PreviousWorldZ,RenderGBufferChannel.DeformationValid)]);
     public (int Attachment, int Component) Find(RenderGBufferChannel field)
     {
         if (!Enum.IsDefined(field) || field == RenderGBufferChannel.Zero) throw new RenderContractException("GBUFFER_FIELD");
@@ -105,6 +121,9 @@ public sealed class RenderGBufferLayout
         RenderGBufferChannel.Roughness => "authored-roughness-zero-to-one-before-lighting-floor",
         RenderGBufferChannel.Coverage => "opaque-coverage-one-background-zero",
         RenderGBufferChannel.SurfaceUvX or RenderGBufferChannel.SurfaceUvY => "perspective-correct-raster-surface-uv",
+        RenderGBufferChannel.PreviousWorldX or RenderGBufferChannel.PreviousWorldY or RenderGBufferChannel.PreviousWorldZ
+            => "previous-success-world-position-current-triangle-perspective-interpolation",
+        RenderGBufferChannel.DeformationValid => "cpu-fixed-topology-correspondence-one-valid-minus-one-invalid-zero-rigid",
         _ => throw new RenderContractException("GBUFFER_CHANNEL_TYPE")
     };
     public long LogicalBytes(int width, int height, int depthBytes = 4)
@@ -139,7 +158,7 @@ public sealed class RenderGBufferLayout
             using var doc = JsonDocument.Parse(json, new() { MaxDepth = 5 }); var root = doc.RootElement;
             Fields(root, "schemaVersion", "id", "attachments", "objectIdLocation", "objectIdFormat", "objectIdClear", "depthMeaning", "depthClear");
             int version = root.GetProperty("schemaVersion").GetInt32();
-            if (version is not (1 or 2 or 3)) throw new RenderContractException("GBUFFER_JSON_VERSION");
+            if (version is not (1 or 2 or 3 or 4)) throw new RenderContractException("GBUFFER_JSON_VERSION");
             var values = root.GetProperty("attachments"); if (values.ValueKind != JsonValueKind.Array || values.GetArrayLength() is < 1 or > MaximumAttachments) throw new RenderContractException("GBUFFER_ATTACHMENTS");
             var list = new List<RenderGBufferAttachment>();
             foreach (var item in values.EnumerateArray())
@@ -149,7 +168,7 @@ public sealed class RenderGBufferLayout
                 {
                     "RGBA32_SFLOAT" => RenderGBufferAttachmentFormat.Rgba32Float,
                     "RGBA16_SFLOAT" when version >= 2 => RenderGBufferAttachmentFormat.Rgba16Float,
-                    "RG32_SFLOAT" when version == 3 => RenderGBufferAttachmentFormat.Rg32Float,
+                    "RG32_SFLOAT" when version >= 3 => RenderGBufferAttachmentFormat.Rg32Float,
                     _ => throw new RenderContractException("GBUFFER_FORMAT")
                 };
                 var channels = item.GetProperty("channels"); var clear = item.GetProperty("clear");
@@ -158,6 +177,8 @@ public sealed class RenderGBufferLayout
                 foreach (var c in channels.EnumerateArray())
                 { string name = c.GetString() ?? ""; if (!Enum.TryParse<RenderGBufferChannel>(name, false, out var field) || !Enum.IsDefined(field) || name != field.ToString()) throw new RenderContractException("GBUFFER_CHANNEL_TYPE"); parsed.Add(field); }
                 if (version < 3 && parsed.Any(c => c is RenderGBufferChannel.SurfaceUvX or RenderGBufferChannel.SurfaceUvY)) throw new RenderContractException("GBUFFER_JSON_VERSION");
+                if(version<4&&parsed.Any(c=>c is RenderGBufferChannel.PreviousWorldX or RenderGBufferChannel.PreviousWorldY
+                    or RenderGBufferChannel.PreviousWorldZ or RenderGBufferChannel.DeformationValid))throw new RenderContractException("GBUFFER_JSON_VERSION");
                 list.Add(new(item.GetProperty("id").GetString() ?? "", format, parsed.ToArray()));
             }
             var result = new RenderGBufferLayout(root.GetProperty("id").GetString() ?? "", list);

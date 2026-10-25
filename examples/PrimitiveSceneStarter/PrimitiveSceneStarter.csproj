@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><UseAppHost>false</UseAppHost></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Engine.Core"><HintPath>$(EngineProductRoot)/Engine.Core.dll</HintPath></Reference>
+    <Reference Include="Engine.Contracts"><HintPath>$(EngineProductRoot)/Engine.Contracts.dll</HintPath></Reference>
+    <Reference Include="Engine.Simulation"><HintPath>$(EngineProductRoot)/Engine.Simulation.dll</HintPath></Reference>
+    <Reference Include="Engine.Physics"><HintPath>$(EngineProductRoot)/Engine.Physics.dll</HintPath></Reference>
+    <Reference Include="Engine.Physics.Session"><HintPath>$(EngineProductRoot)/Engine.Physics.Session.dll</HintPath></Reference>
+    <Reference Include="Engine.Gameplay"><HintPath>$(EngineProductRoot)/Engine.Gameplay.dll</HintPath></Reference>
+    <Reference Include="Engine.Rendering"><HintPath>$(EngineProductRoot)/Engine.Rendering.dll</HintPath></Reference>
+    <Reference Include="Engine.Assets"><HintPath>$(EngineProductRoot)/Engine.Assets.dll</HintPath></Reference>
+    <Reference Include="Engine.Gameplay.Scene"><HintPath>$(EngineProductRoot)/Engine.Gameplay.Scene.dll</HintPath></Reference>
+    <Reference Include="Engine.Rendering.Vulkan"><HintPath>$(VulkanProductRoot)/Engine.Rendering.Vulkan.dll</HintPath></Reference>
+    <Compile Include="../GltfSceneStarter/Png.cs" Link="Png.cs" />
+  </ItemGroup>
+  <Target Name="RequireEngineProducts" BeforeTargets="ResolveReferences">
+    <Error Condition="'$(EngineProductRoot)' == '' or '$(VulkanProductRoot)' == ''" Text="Pass EngineProductRoot and VulkanProductRoot containing the engine DLLs." />
+  </Target>
+</Project>

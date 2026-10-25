@@ -17,7 +17,7 @@ public static class MaterialProgramLibraryJson
         cubeResolver??=p=>{var info=new FileInfo(Path.GetFullPath(p,baseDirectory));if(!info.Exists||info.Length is <=0 or >CubePayload.MaximumBytes)throw new RenderContractException("MATERIAL_CUBE_SIZE");return CubePayload.Decode(File.ReadAllBytes(info.FullName));};
         try
         {
-            using var doc=JsonDocument.Parse(bytes,new(){MaxDepth=12});var root=doc.RootElement;int version=root.GetProperty("schemaVersion").GetInt32();if(version is not(1 or 2 or 3 or 4 or 5))throw new RenderContractException("MATERIAL_LIBRARY_VERSION");
+            using var doc=JsonDocument.Parse(bytes,new(){MaxDepth=12});var root=doc.RootElement;int version=root.GetProperty("schemaVersion").GetInt32();if(version is <1 or >6)throw new RenderContractException("MATERIAL_LIBRARY_VERSION");
             Keys(root,version>=4?["schemaVersion","programs","defaults","shadows"]:["schemaVersion","programs","defaults"]);
             var shadows=new Dictionary<string,RenderDirectionalShadow>(StringComparer.Ordinal);
             if(version>=4){var maps=root.GetProperty("shadows");Object(maps,1);foreach(var p in maps.EnumerateObject()){var map=RenderDirectionalShadow.ParseJson(p.Value.GetRawText());if(map.Id!=p.Name)throw new RenderContractException("RENDER_SHADOW_ID");shadows.Add(p.Name,map);}}
@@ -38,10 +38,12 @@ public static class MaterialProgramLibraryJson
                 var fields=new Dictionary<string,RenderMaterialFieldBinding>(StringComparer.Ordinal);
                 if(hasFields){Object(fieldValues,4);foreach(var f in fieldValues.EnumerateObject())
                 {
-                    Keys(f.Value,"resource","width","height","filter","address");
+                    bool hasRows=f.Value.TryGetProperty("layerRows",out var layerRows),hasHeight=f.Value.TryGetProperty("sliceHeight",out var sliceHeight);
+                    if(hasRows!=hasHeight||hasRows&&(version<6||layerRows.GetInt32()==0))throw new RenderContractException("MATERIAL_FIELD_LAYERED_ROWS_JSON_SCHEMA");
+                    Keys(f.Value,hasRows?["resource","width","height","filter","address","layerRows","sliceHeight"]:["resource","width","height","filter","address"]);
                     if(!Enum.TryParse<TextureFilter>(f.Value.GetProperty("filter").GetString(),false,out var filter)||!Enum.IsDefined(filter)
                         ||!Enum.TryParse<TextureAddress>(f.Value.GetProperty("address").GetString(),false,out var address)||!Enum.IsDefined(address))throw new RenderContractException("MATERIAL_FIELD_SAMPLER");
-                    fields.Add(f.Name,new(f.Value.GetProperty("resource").GetString()??"",f.Value.GetProperty("width").GetInt32(),f.Value.GetProperty("height").GetInt32(),filter,address));
+                    fields.Add(f.Name,new(f.Value.GetProperty("resource").GetString()??"",f.Value.GetProperty("width").GetInt32(),f.Value.GetProperty("height").GetInt32(),filter,address){LayerRows=hasRows?layerRows.GetInt32():0,SliceHeight=hasHeight?sliceHeight.GetInt32():0});
                 }}
                 defaults.Add(assignment.Name,new(value.GetProperty("program").GetString()!,uniforms,textures,hasLighting?RenderLighting.ParseJson(lightingValue.GetRawText()):null,cubes,bindings,fields));
             }
@@ -54,14 +56,14 @@ public static class MaterialProgramLibraryJson
         cubeReference??=_=>throw new RenderContractException("MATERIAL_CUBE_EXPORT_REQUIRED");
         using var stream=new MemoryStream();using(var w=new Utf8JsonWriter(stream))
         {
-            w.WriteStartObject();w.WriteNumber("schemaVersion",library.Defaults.Values.Any(b=>b.Fields.Count>0)?5:library.DeclaredShadows.Count>0?4:library.Defaults.Values.Any(b=>b.Cubes.Count>0)?3:library.Defaults.Values.Any(b=>b.Lighting is not null)?2:1);w.WriteStartObject("programs");foreach(var p in library.Programs.OrderBy(p=>p.Key,StringComparer.Ordinal))w.WriteString(p.Key,programReference(p.Value));w.WriteEndObject();w.WriteStartObject("defaults");
+            w.WriteStartObject();w.WriteNumber("schemaVersion",library.Defaults.Values.Any(b=>b.Fields.Values.Any(f=>f.LayerRows!=0))?6:library.Defaults.Values.Any(b=>b.Fields.Count>0)?5:library.DeclaredShadows.Count>0?4:library.Defaults.Values.Any(b=>b.Cubes.Count>0)?3:library.Defaults.Values.Any(b=>b.Lighting is not null)?2:1);w.WriteStartObject("programs");foreach(var p in library.Programs.OrderBy(p=>p.Key,StringComparer.Ordinal))w.WriteString(p.Key,programReference(p.Value));w.WriteEndObject();w.WriteStartObject("defaults");
             foreach(var p in library.Defaults.OrderBy(p=>p.Key,StringComparer.Ordinal))
             {
                 w.WriteStartObject(p.Key);w.WriteString("program",p.Value.ProgramId);w.WriteStartObject("uniforms");foreach(var u in p.Value.Uniforms.OrderBy(p=>p.Key,StringComparer.Ordinal)){w.WriteStartArray(u.Key);foreach(float f in u.Value)w.WriteNumberValue(f);w.WriteEndArray();}w.WriteEndObject();w.WriteStartObject("textures");foreach(var t in p.Value.Textures.OrderBy(p=>p.Key,StringComparer.Ordinal)){w.WriteStartObject(t.Key);w.WriteString("path",textureReference(t.Value));w.WriteString("hash",t.Value.ContentSha256);w.WriteEndObject();}w.WriteEndObject();if(p.Value.Lighting is {} lighting){w.WritePropertyName("lighting");lighting.WriteTo(w);}
                 if(p.Value.Cubes.Count>0){w.WriteStartObject("cubes");foreach(var c in p.Value.Cubes.OrderBy(c=>c.Key,StringComparer.Ordinal)){w.WriteStartObject(c.Key);w.WriteString("path",cubeReference(c.Value));w.WriteString("hash",c.Value.ContentSha256);w.WriteEndObject();}w.WriteEndObject();}
                 if(p.Value.Shadows.Count>0){w.WriteStartObject("shadows");foreach(var s in p.Value.Shadows.OrderBy(s=>s.Key,StringComparer.Ordinal)){w.WriteStartObject(s.Key);w.WriteString("id",s.Value.Id);w.WriteString("hash",s.Value.ContentSha256);w.WriteEndObject();}w.WriteEndObject();}
                 if(p.Value.Fields.Count>0){w.WriteStartObject("fields");foreach(var f in p.Value.Fields.OrderBy(p=>p.Key,StringComparer.Ordinal))
-                {w.WriteStartObject(f.Key);w.WriteString("resource",f.Value.ResourceId);w.WriteNumber("width",f.Value.Width);w.WriteNumber("height",f.Value.Height);w.WriteString("filter",f.Value.Filter.ToString());w.WriteString("address",f.Value.Address.ToString());w.WriteEndObject();}w.WriteEndObject();}w.WriteEndObject();
+                {w.WriteStartObject(f.Key);w.WriteString("resource",f.Value.ResourceId);w.WriteNumber("width",f.Value.Width);w.WriteNumber("height",f.Value.Height);w.WriteString("filter",f.Value.Filter.ToString());w.WriteString("address",f.Value.Address.ToString());if(f.Value.LayerRows!=0){w.WriteNumber("layerRows",f.Value.LayerRows);w.WriteNumber("sliceHeight",f.Value.SliceHeight);}w.WriteEndObject();}w.WriteEndObject();}w.WriteEndObject();
             }
             w.WriteEndObject();if(library.Defaults.Values.Any(b=>b.Fields.Count>0)||library.DeclaredShadows.Count>0){w.WriteStartObject("shadows");foreach(var s in library.DeclaredShadows.OrderBy(s=>s.Key,StringComparer.Ordinal)){w.WritePropertyName(s.Key);s.Value.WriteTo(w);}w.WriteEndObject();}w.WriteEndObject();
         }

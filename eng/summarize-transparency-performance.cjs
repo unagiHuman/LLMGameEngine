@@ -1,0 +1,13 @@
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const [root,windowsName='windows-final',browserName='browser-final']=process.argv.slice(2),read=p=>JSON.parse(fs.readFileSync(path.join(root,p),'utf8'));
+function stats(values){values=values.toSorted((a,b)=>a-b);assert(values.length&&values.every(Number.isFinite));return{count:values.length,median:values[Math.floor(values.length/2)],p95:values[Math.ceil(values.length*.95)-1],maximum:values.at(-1)};}
+const windows=['CoreCLR','NativeAOT'].map(runtime=>{
+ const directory=path.join(root,windowsName,runtime,'gpu'),rows=fs.readdirSync(directory).filter(n=>/^producer-\d+\.ndjson$/.test(n)).flatMap(n=>fs.readFileSync(path.join(directory,n),'utf8').trim().split(/\r?\n/).map(JSON.parse));
+ assert.equal(rows.length,180);const warm=rows.slice(10);assert(warm.every(r=>r.passes.length===7&&r.passes.every(p=>Number.isFinite(p.gpuMilliseconds))));
+ return{runtime,frames:180,warmup:10,width:1920,height:1080,gpuPassSumMilliseconds:stats(warm.map(r=>r.passes.reduce((s,p)=>s+p.gpuMilliseconds,0))),forwardPassMilliseconds:stats(warm.map(r=>r.passes.find(p=>p.passId==='forward-pass').gpuMilliseconds)),maximumNativeAllocationBytes:Math.max(...rows.map(r=>r.allocationBytes)),scope:'Sum of seven existing pass timestamps. Queue gaps, presentation/compositor and whole-frame 60 FPS are separate.'};
+});
+const browser=read(browserName+'/009-browser-selftest.json').report,disposed=read(browserName+'/010-browser-disposed.json').report,png=fs.readFileSync(path.join(root,browserName,'001-near.png'));
+assert.equal(browser.status,'passed');assert.equal(disposed.gpu.resources,0);assert.equal(disposed.audio.state,'closed');
+const diagnosticBytes=['CoreCLR','NativeAOT'].flatMap(r=>fs.readdirSync(path.join(root,windowsName,r)).filter(n=>n.endsWith('-planes.json')).map(n=>read(windowsName+'/'+r+'/'+n).simultaneousRendererAllocationBytes));
+const result={status:'recorded',windows,maximumConcurrentNativeDiagnosticAllocationBytes:Math.max(...diagnosticBytes),browser:{width:png.readUInt32BE(16),height:png.readUInt32BE(20),draws:browser.alpha.draws,logicalGpuBytes:browser.scene.logicalGpuBytes,peakLogicalGpuBytes:browser.scene.peakLogicalGpuBytes,finalResources:disposed.gpu.resources,finalBytes:disposed.gpu.logicalGpuBytes,audio:disposed.audio.state,gpuTimeUnavailable:'The existing default Web Forward host does not record per-frame query timestamps in this run.'},scope:'Functional primitive scene, no photoreal or stable full-frame 60 FPS certification.'};
+fs.writeFileSync(path.join(root,'performance.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));

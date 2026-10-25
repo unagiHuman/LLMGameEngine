@@ -15,27 +15,37 @@ public sealed class WebGpuShaderCooker : IDisposable
     private readonly string cacheDirectory;
     private readonly string compilerSha256;
     private readonly string toolchainSha256;
+    private readonly string[] compilerFiles;
     private readonly (string Path, long Length, DateTime Modified)[] toolFiles;
     private readonly NativeSlangCompiler? native;
     private readonly string backend;
     private readonly string options;
     private readonly string bridgeSha256;
+    private readonly bool enableImageFilterTiling;
+    private readonly bool enableZeroIntervalReuse;
+    private readonly bool enableSampleSpecialization;
+    private readonly int fixedFieldStride;
     private bool disposed;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public double InitializationMilliseconds { get; }
 
-    public WebGpuShaderCooker(string compilerPath, string cacheDirectory, string? nativeBridgePath = null)
+    public WebGpuShaderCooker(string compilerPath, string cacheDirectory, string? nativeBridgePath = null,
+        bool enableImageFilterTiling = false, bool enableZeroIntervalReuse = false, bool enableSampleSpecialization = true,
+        int fixedFieldDownsampleLevel = 0)
     {
         var initialization = Stopwatch.StartNew();
         this.compilerPath = Path.GetFullPath(compilerPath);
         this.cacheDirectory = Path.GetFullPath(cacheDirectory);
+        this.enableImageFilterTiling = enableImageFilterTiling;
+        this.enableZeroIntervalReuse = enableZeroIntervalReuse;
+        this.enableSampleSpecialization = enableSampleSpecialization;
+        if (fixedFieldDownsampleLevel is < 0 or > 2) throw new ArgumentOutOfRangeException(nameof(fixedFieldDownsampleLevel));
+        fixedFieldStride = 1 << fixedFieldDownsampleLevel;
         if (!File.Exists(this.compilerPath)) throw Fail("WEBGPU_COMPILER_MISSING", "Slang compiler was not found: " + this.compilerPath);
         RefuseRedirected(this.cacheDirectory);
         compilerSha256 = Hash(File.ReadAllBytes(this.compilerPath));
         string compilerDirectory = Path.GetDirectoryName(this.compilerPath)!;
-        string[] files = Directory.GetFiles(compilerDirectory, "*", SearchOption.AllDirectories)
-            .Where(f => Path.GetExtension(f) is ".dll" or ".exe" or ".slang" or ".slang-module" ||
-                f.Contains("slang-standard-module", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray();
+        string[] files = compilerFiles = CompilerFiles(this.compilerPath);
         backend = nativeBridgePath is null ? "slang-cli" : "slang-native-api";
         options = nativeBridgePath is null ? "wgsl;-O2;slangc-default-column-major" : NativeSlangCompiler.Options;
         bridgeSha256 = nativeBridgePath is null ? "" : Hash(File.ReadAllBytes(Path.GetFullPath(nativeBridgePath)));
@@ -52,11 +62,12 @@ public sealed class WebGpuShaderCooker : IDisposable
         string entryPoint, string sourceBindingAbi = "engine-shader-function-v1", CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(program);
-        ValidateProgramFeatures(program);
         ShaderBuildResult generated = ShaderCompiler.Generate(program, bindingAbi: sourceBindingAbi);
         if (!generated.Success) throw Fail("WEBGPU_IR_GENERATION", string.Join("\n", generated.Diagnostics.Select(d => d.Code + ": " + d.Message)));
-        var request = new WebGpuShaderRequest(generated.GeneratedSource + "\n" + stageWrapper, entryPoint, program.Stage)
-        { BindingAbi = ArtifactAbi + ":" + sourceBindingAbi };
+        var reused = WebGpuComputeValueReuse.Lower(program, generated, WebGpuSampleReadReuse.Lower(program, generated));
+        var request = new WebGpuShaderRequest(reused.Source + "\n" + stageWrapper, entryPoint, program.Stage)
+        { BindingAbi = ArtifactAbi + ":" + sourceBindingAbi + ":" + WebGpuSampleReadReuse.Recipe + ":" + WebGpuComputeValueReuse.Recipe,
+            UnifyComputeValidationMask = UsesUnifiedValidationMask(program) };
         return CookCoreAsync(request, generated.SourceMap, cancellationToken);
     }
 
@@ -64,29 +75,224 @@ public sealed class WebGpuShaderCooker : IDisposable
     public Task<WebGpuShaderResult> CookAuthoringProgramAsync(ShaderProgram program, bool colorPass,
         bool packedBuffers = false, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(program); ValidateProgramFeatures(program);
+        ArgumentNullException.ThrowIfNull(program);
         ShaderBuildResult generated = colorPass ? ColorShaderAuthoring.Generate(program, packedBuffers) : ComputeShaderAuthoring.Generate(program, packedBuffers);
         if (!generated.Success) throw Fail("WEBGPU_IR_GENERATION", string.Join("\n", generated.Diagnostics.Select(d => d.Code + ": " + d.Message)));
         string wrapped = colorPass ? ColorShaderAuthoring.Wrap(program, generated) : ComputeShaderAuthoring.Wrap(program, generated);
+        wrapped = WebGpuComputeValueReuse.ReplacePrefix(wrapped, generated,
+            WebGpuComputeValueReuse.Lower(program, generated, WebGpuSampleReadReuse.Lower(program, generated)));
         var request = new WebGpuShaderRequest(wrapped, "authoredMain", ShaderStage.Compute)
-        { BindingAbi = ArtifactAbi + ":" + generated.Manifest!.BindingAbi };
+        { BindingAbi = ArtifactAbi + ":" + generated.Manifest!.BindingAbi + ":" + WebGpuSampleReadReuse.Recipe + ":" + WebGpuComputeValueReuse.Recipe,
+            UnifyComputeValidationMask = UsesUnifiedValidationMask(program) };
         return CookCoreAsync(request, generated.SourceMap, cancellationToken);
     }
 
-    private static void ValidateProgramFeatures(ShaderProgram program)
+    /// <summary>Cook a common Pass with its WebGPU Uniform and deduplicated physical sample layout.</summary>
+    public Task<WebGpuShaderResult> CookAuthoringProgramAsync(RenderAuthoringPass pass,
+        bool packedBuffers = false, CancellationToken cancellationToken = default,
+        RenderAuthoringBufferInspection? output = null, RenderAuthoringBufferInspection? secondOutput = null)
     {
-        if (program.UsesFoldRanges || program.UsesOutlinedComputeValidation || program.UsesOutlinedComputeNativeFunctions)
-            throw Fail("WEBGPU_IR_FEATURE_UNVERIFIED", "Fold and outlined validation/native functions retain their verified Windows target until Web validation is added.");
+        var prepared = PrepareAuthoringProgram(pass, packedBuffers, output, secondOutput);
+        return CookCoreAsync(prepared.Request, prepared.Generated.SourceMap, cancellationToken);
     }
+
+    /// <summary>Private interpolation dispatch for an owned sparse geometry producer.</summary>
+    public Task<WebGpuShaderResult?> CookGeometryDistanceLodResolveAsync(RenderAuthoringPass pass,
+        bool packedBuffers = false, CancellationToken cancellationToken = default,
+        RenderAuthoringBufferInspection? output = null, RenderAuthoringBufferInspection? secondOutput = null)
+    {
+        var prepared = PrepareAuthoringProgram(pass, packedBuffers, output, secondOutput);
+        if (prepared.ResolveSource is null) return Task.FromResult<WebGpuShaderResult?>(null);
+        return CookResolve();
+        async Task<WebGpuShaderResult?> CookResolve()
+            => await CookCoreAsync(prepared.Request with { Source = prepared.ResolveSource,
+                BindingAbi = prepared.Request.BindingAbi + ":resolve", UnifyComputeValidationMask = false },
+                prepared.Generated.SourceMap, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Private compact far-anchor dispatch for an owned sparse geometry producer.</summary>
+    public Task<WebGpuShaderResult?> CookGeometryDistanceLodAnchorsAsync(RenderAuthoringPass pass,
+        bool packedBuffers = false, CancellationToken cancellationToken = default,
+        RenderAuthoringBufferInspection? output = null, RenderAuthoringBufferInspection? secondOutput = null)
+    {
+        var prepared = PrepareAuthoringProgram(pass, packedBuffers, output, secondOutput);
+        if (prepared.AnchorSource is null) return Task.FromResult<WebGpuShaderResult?>(null);
+        return CookAnchors();
+        async Task<WebGpuShaderResult?> CookAnchors()
+            => await CookCoreAsync(prepared.Request with { Source = prepared.AnchorSource,
+                BindingAbi = prepared.Request.BindingAbi + ":anchors" },
+                prepared.Generated.SourceMap, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Optional selected stable-slot executor and immutable reference-position preparation product.</summary>
+    public async Task<WebGpuGeometryTopologyLodProducts?> CookGeometryTopologyLodAsync(RenderAuthoringPass pass,
+        bool packedBuffers = false, CancellationToken cancellationToken = default,
+        RenderAuthoringBufferInspection? output = null, RenderAuthoringBufferInspection? secondOutput = null)
+    {
+        var prepared = PrepareAuthoringProgram(pass, packedBuffers, output, secondOutput);
+        var lowered = WebGpuGeometryTopologyLod.Lower(pass, prepared.Generated, prepared.TopologySource, output, secondOutput);
+        if (lowered is null) return null;
+        var direct = await CookCoreAsync(prepared.Request, prepared.Generated.SourceMap, cancellationToken).ConfigureAwait(false);
+        if (direct.Manifest.RequiredLimits.StorageBuffersPerStage >= 8) return null;
+        string abi = ArtifactAbi + ":" + prepared.Layout.LayoutAbi + ":" + WebGpuGeometryTopologyLod.Recipe + ":" + lowered.Proof.ProofSha256;
+        var selected = await CookCoreAsync(prepared.Request with { Source = lowered.SelectedSource,
+            BindingAbi = abi + ":selected", GeometryDistanceLod = null, GeometryTopologyLod = lowered.Proof },
+            prepared.Generated.SourceMap, cancellationToken).ConfigureAwait(false);
+        var reference = await CookCoreAsync(prepared.Request with { Source = lowered.ReferenceSource,
+            BindingAbi = abi + ":reference", GeometryDistanceLod = null, GeometryTopologyLod = lowered.Proof,
+            UnifyComputeValidationMask = false }, prepared.Generated.SourceMap, cancellationToken).ConfigureAwait(false);
+        if (selected.Manifest.RequiredLimits.StorageBuffersPerStage > 8
+            || !selected.Manifest.Bindings.Where(b => b.Group == 0).SequenceEqual(direct.Manifest.Bindings)
+            || selected.Manifest.Bindings.Count(b => b.Group == 1 && b.Binding == 0 && b.Kind == "read-only-storage-buffer" && b.WgslType == "array<u32>") != 1
+            || selected.Manifest.Bindings.Any(b => b.Group > 1 || b.Group == 1 && b.Binding != 0)
+            || reference.Manifest.Bindings.Length != 1 || reference.Manifest.Bindings[0] is not { Group: 1, Binding: 0, Kind: "storage-buffer", WgslType: "array<vec4<f32>>" }
+            || selected.Manifest.RequiredLimits.WorkgroupX != 8 || selected.Manifest.RequiredLimits.WorkgroupY != 8
+            || reference.Manifest.RequiredLimits.WorkgroupX != 8 || reference.Manifest.RequiredLimits.WorkgroupY != 8)
+            throw Fail("WEBGPU_GEOMETRY_TOPOLOGY_LOD_BINDINGS", "Private selected/reference products must retain the original physical bindings and bounded new group.");
+        return new(lowered.Proof, selected, reference);
+    }
+
+    /// <summary>Optional exact current/previous triangle lookup for one recognized standard typed consumer.</summary>
+    public async Task<WebGpuGeometryTopologyReaderProduct?> CookGeometryTopologyReaderAsync(RenderAuthoringPass pass,
+        WebGpuGeometryTopologyLodProof producer, string meshId, string role, string resource,
+        bool packedBuffers = false, CancellationToken cancellationToken = default)
+    {
+        var prepared = PrepareAuthoringProgram(pass, packedBuffers);
+        var lowered = WebGpuGeometryTopologyLod.LowerReader(pass, prepared.Generated, prepared.TopologySource, producer, role, resource);
+        if (lowered is null) return null;
+        var direct = await CookCoreAsync(prepared.Request, prepared.Generated.SourceMap, cancellationToken).ConfigureAwait(false);
+        if (direct.Manifest.RequiredLimits.StorageBuffersPerStage > 6) return null;
+        var request = prepared.Request with { Source = lowered.Source,
+            BindingAbi = ArtifactAbi + ":" + prepared.Layout.LayoutAbi + ":" + WebGpuGeometryTopologyLod.ReaderRecipe + ":" + lowered.Proof.ProofSha256,
+            GeometryDistanceLod = null, GeometryTopologyReader = lowered.Proof };
+        var artifact = await CookCoreAsync(request, prepared.Generated.SourceMap, cancellationToken).ConfigureAwait(false);
+        var original = artifact.Manifest.Bindings.Where(b => b.Group == 0).ToArray();
+        if (!original.SequenceEqual(direct.Manifest.Bindings) || artifact.Manifest.Bindings.Count(b => b.Group == 1) != 2
+            || artifact.Manifest.Bindings.Any(b => b.Group > 1 || b.Group == 1 && (b.Kind != "read-only-storage-buffer"
+                || b.Binding is not (0 or 1) || b.WgslType != (b.Binding == 0 ? "array<u32>" : "array<vec4<f32>>")))
+            || artifact.Manifest.RequiredLimits.WorkgroupX != 8 || artifact.Manifest.RequiredLimits.WorkgroupY != 8)
+            throw Fail("WEBGPU_GEOMETRY_TOPOLOGY_READER_BINDINGS", "The exact consumer wrapper must retain all original bindings and two bounded private readonly buffers.");
+        return new(role, resource, meshId, lowered.Proof, artifact);
+    }
+
+    /// <summary>Optional exact screen-tile products. Unsupported IR leaves the direct product unchanged.</summary>
+    public async Task<WebGpuScreenTileProducts?> CookScreenTileProductsAsync(RenderAuthoringPass pass,
+        bool packedBuffers = false, CancellationToken cancellationToken = default)
+    {
+        var prepared = PrepareAuthoringProgram(pass, packedBuffers);
+        var lowered = WebGpuScreenTileClassification.Lower(pass, prepared.Generated, prepared.Layout, prepared.Request.Source);
+        if (lowered.Proof is null) return null;
+        // The common layout reserves unused legacy bindings. The emitted direct reflection is
+        // the exact physical bound; never raise the core device limit to admit the private list.
+        var direct = await CookCoreAsync(prepared.Request, prepared.Generated.SourceMap, cancellationToken).ConfigureAwait(false);
+        if (direct.Manifest.RequiredLimits.StorageBuffersPerStage >= 8) return null;
+        var classifier = await CookCoreAsync(prepared.Request with { Source = lowered.ClassifierSource!,
+            BindingAbi = prepared.Request.BindingAbi + ":" + WebGpuScreenTileClassification.Abi + "c" }, prepared.Generated.SourceMap, cancellationToken).ConfigureAwait(false);
+        var active = await CookCoreAsync(prepared.Request with { Source = lowered.ActiveSource!,
+            BindingAbi = prepared.Request.BindingAbi + ":" + WebGpuScreenTileClassification.Abi + "a" }, prepared.Generated.SourceMap, cancellationToken).ConfigureAwait(false);
+        // O2 can remove a redundant direct When and its predicate resources. The classifier
+        // intentionally keeps that predicate live. Do not publish optional metadata which
+        // the runtime's direct-resource ABI cannot admit, even when execution is disabled.
+        if (new[] { classifier, active }.Any(product =>
+            !ScreenTileBindingsCompatible(direct.Manifest.Bindings, product.Manifest.Bindings))) return null;
+        var finalizer = await CookCoreAsync(new(lowered.FinalizerSource!, "finalizeScreenTiles", ShaderStage.Compute)
+            { BindingAbi = ArtifactAbi + ":" + WebGpuScreenTileClassification.Abi + "f" }, [], cancellationToken).ConfigureAwait(false);
+        foreach (var product in new[] { classifier, active })
+        {
+            var controls = product.Manifest.Bindings.Where(b => b.Group == 1).ToArray();
+            if (controls.Length != 1 || controls[0].Binding != 0 || controls[0].Kind != (ReferenceEquals(product, active) ? "read-only-storage-buffer" : "storage-buffer")
+                || product.Manifest.RequiredLimits.StorageBuffersPerStage > 8
+                || product.Manifest.RequiredLimits.WorkgroupX != 8 || product.Manifest.RequiredLimits.WorkgroupY != 8
+                || product.Manifest.RequiredLimits.WorkgroupZ != 1)
+                throw Fail("WEBGPU_SCREEN_TILE_BINDING_ABI", "Screen tile products require one private control binding and the original 8x8 group.");
+        }
+        if (finalizer.Manifest.Bindings.Length != 1 || finalizer.Manifest.Bindings[0].Group != 0
+            || finalizer.Manifest.Bindings[0].Binding != 0 || finalizer.Manifest.Bindings[0].Kind != "storage-buffer"
+            || finalizer.Manifest.RequiredLimits.WorkgroupX != 1 || finalizer.Manifest.RequiredLimits.WorkgroupY != 1
+            || finalizer.Manifest.RequiredLimits.WorkgroupZ != 1)
+            throw Fail("WEBGPU_SCREEN_TILE_BINDING_ABI", "The private argument finalizer must have one control binding and one invocation.");
+        return new(lowered.Proof, classifier, active, finalizer);
+    }
+
+    // Reflection decides which resources survived target optimization. A direct layout may
+    // admit an optional subset, but must never acquire a resource used only by that subset.
+    internal static bool ScreenTileBindingsCompatible(WebGpuShaderBinding[] direct, WebGpuShaderBinding[] optional)
+    {
+        var originals = new Dictionary<int, WebGpuShaderBinding>();
+        foreach (var binding in direct.Where(b => b.Group == 0))
+            if (!originals.TryAdd(binding.Binding, binding)) return false;
+        var seen = new HashSet<int>();
+        foreach (var binding in optional.Where(b => b.Group == 0))
+            if (!seen.Add(binding.Binding) || !originals.TryGetValue(binding.Binding, out var original)
+                || original.Kind != binding.Kind || original.WgslType != binding.WgslType
+                || original.MinBindingSize != binding.MinBindingSize) return false;
+        return true;
+    }
+
+    private (WebGpuShaderRequest Request, ShaderBuildResult Generated, WebGpuRenderResourceLayout Layout, string? ResolveSource, string? AnchorSource, string TopologySource)
+        PrepareAuthoringProgram(RenderAuthoringPass pass, bool packedBuffers,
+            RenderAuthoringBufferInspection? output = null, RenderAuthoringBufferInspection? secondOutput = null)
+    {
+        ArgumentNullException.ThrowIfNull(pass);
+        ShaderProgram program = pass.Program ?? throw Fail("WEBGPU_AUTHORING_PROGRAM", "An authored Shader or Compute Pass is required.");
+        WebGpuRenderResourceLayout layout = WebGpuRenderResourceLayout.Create(pass);
+        bool colorPass = pass.Kind == "shader";
+        ShaderBuildResult generated = colorPass ? ColorShaderAuthoring.Generate(program, packedBuffers) : ComputeShaderAuthoring.Generate(program, packedBuffers);
+        if (!generated.Success) throw Fail("WEBGPU_IR_GENERATION", string.Join("\n", generated.Diagnostics.Select(d => d.Code + ": " + d.Message)));
+        string wrapped = colorPass ? ColorShaderAuthoring.Wrap(program, generated) : ComputeShaderAuthoring.Wrap(program, generated);
+        string lowered = WebGpuAuthoringWrapper.Lower(wrapped, generated, layout,program);
+        var computed = WebGpuComputeValueReuse.Lower(program, generated, WebGpuSampleReadReuse.Lower(program, generated));
+        var zero = enableZeroIntervalReuse ? WebGpuZeroIntervalReuse.Lower(program, generated, computed.Source)
+            : new WebGpuZeroIntervalReuseResult(computed.Source, false, 0, [], [], "");
+        var predicates = WebGpuNativePredicateReuse.Lower(program, generated, zero.Source);
+        lowered = WebGpuComputeValueReuse.ReplacePrefix(lowered, generated, computed with { Source = predicates.Source });
+        var sampling = enableSampleSpecialization ? WebGpuSampleSpecialization.Lower(pass, generated, layout, lowered) : null;
+        if (sampling is { Applied: true }) lowered = sampling.Source;
+        // Shared memory can be slower than the hardware texture/buffer cache. Keep the
+        // structurally verified lowering explicit until a target GPU measurement accepts it.
+        var tiled = enableImageFilterTiling ? WebGpuImageFilterTiling.Lower(pass, generated, layout, lowered)
+            : new WebGpuImageFilterTilingResult(lowered, false, 0, 0, 0);
+        var fieldLod = WebGpuFixedFieldLod.Lower(pass, generated, tiled.Source, fixedFieldStride, output, secondOutput);
+        var geometryLod = WebGpuGeometryDistanceLod.Lower(pass, generated, fieldLod.Source, output, secondOutput);
+        if (fieldLod.Proof is not null && geometryLod.Proof is not null)
+            throw Fail("WEBGPU_GEOMETRY_DISTANCE_LOD_POLICY", "Fixed fields and geometry distance quality cannot own the same executor.");
+        string bindingAbi = WebGpuAuthoringWrapper.BindingAbi(ArtifactAbi + ":" + generated.Manifest!.BindingAbi, layout) + ":" + WebGpuSampleReadReuse.Recipe + ":" + WebGpuComputeValueReuse.Recipe
+            + (predicates.Applied ? ":" + WebGpuNativePredicateReuse.Recipe : "")
+            + (zero.Applied ? ":" + WebGpuZeroIntervalReuse.Recipe : "")
+            + (sampling is { Applied: true } ? ":" + WebGpuSampleSpecialization.Recipe + ":" + sampling.ProofSha256 : "")
+            + (tiled.Applied ? ":" + WebGpuImageFilterTiling.Recipe : "");
+        // Keep the existing bounded ABI contract while hashing the complete recipe chain.
+        if (sampling is { Applied: true }) bindingAbi = ArtifactAbi + ":" + layout.LayoutAbi + ":" + WebGpuSampleSpecialization.Recipe + ":" + Hash(Utf8.GetBytes(bindingAbi));
+        if (fieldLod.Proof is { } proof) bindingAbi = ArtifactAbi + ":" + layout.LayoutAbi + ":" + WebGpuFixedFieldLod.Recipe + ":" + Hash(Utf8.GetBytes(bindingAbi + ":" + proof.ProofSha256));
+        if (geometryLod.Proof is { } geometryProof) bindingAbi = ArtifactAbi + ":" + layout.LayoutAbi + ":" + WebGpuGeometryDistanceLod.Recipe + ":" + Hash(Utf8.GetBytes(bindingAbi + ":" + geometryProof.ProofSha256));
+        var request = new WebGpuShaderRequest(geometryLod.Source, "authoredMain", ShaderStage.Compute)
+        { BindingAbi = bindingAbi,
+            UnifyComputeValidationMask = UsesUnifiedValidationMask(program),
+            ZeroIntervalReuse = zero.Applied ? new(WebGpuZeroIntervalReuse.ProofSchemaVersion,
+                WebGpuZeroIntervalReuse.Recipe, zero.ProofSha256, zero.AliasCount, zero.Domains.Length) : null,
+            ImmutableSampling = sampling is { Applied: true } ? new(WebGpuSampleSpecialization.ProofSchemaVersion,
+                WebGpuSampleSpecialization.Recipe, sampling.ProofSha256, sampling.ResourceCount, sampling.MipReadAliasCount) : null,
+            FixedFieldLod = fieldLod.Proof, GeometryDistanceLod = geometryLod.Proof };
+        return (request, generated, layout, geometryLod.ResolveSource, geometryLod.AnchorSource, fieldLod.Source);
+    }
+
+    internal static bool UsesUnifiedValidationMask(ShaderProgram program)
+        => program.Stage == ShaderStage.Compute && program.UsesOutlinedComputeValidation
+            && (program.UsesConditionalRegions || program.UsesFoldRanges);
 
     public Task<WebGpuShaderResult> CookAsync(WebGpuShaderRequest request, CancellationToken cancellationToken = default)
         => CookCoreAsync(request, [], cancellationToken);
+
+    internal Task<WebGpuShaderResult> CookGeneratedAsync(WebGpuShaderRequest request, ShaderSourceMapEntry[] sourceMap, CancellationToken cancellationToken)
+        => CookCoreAsync(request, sourceMap, cancellationToken);
 
     private async Task<WebGpuShaderResult> CookCoreAsync(WebGpuShaderRequest request, ShaderSourceMapEntry[] sourceMap, CancellationToken token)
     {
         var elapsed = Stopwatch.StartNew();
         ObjectDisposedException.ThrowIf(disposed, this);
         Validate(request);
+        if (!CompilerFiles(compilerPath).SequenceEqual(compilerFiles))
+            throw Fail("WEBGPU_TOOLCHAIN_CHANGED", "The compiler distribution file set changed during this cooker session. Construct a fresh cooker before continuing.");
         foreach (var file in toolFiles)
         {
             var info = new FileInfo(file.Path);
@@ -102,6 +308,7 @@ public sealed class WebGpuShaderCooker : IDisposable
             backend, options, bridgeSha256, WebGpuShaderOutput.Recipe, compilerSha256, toolchainSha256,
             request.Profile, request.BindingAbi, request.SourceName, sourceSha, loweredSha,
             request.EntryPoint, request.Stage, request.PushUniformGroup, request.PushUniformBinding,
+            request.UnifyComputeValidationMask ? "validation-mask" : "independent-validation",
             string.Join("\n", dependencyHashes.Select(d => d.Path + ":" + d.Sha256)),
             JsonSerializer.Serialize(sourceMap, WebGpuShaderJson.Default.ShaderSourceMapEntryArray))));
         // Key-scoped file lock prevents two build processes from compiling the same missing product.
@@ -151,7 +358,7 @@ public sealed class WebGpuShaderCooker : IDisposable
             throw Fail("WEBGPU_OUTPUT_BOUNDS", "Compiler output exceeds the owned artifact size bound.");
         string rawSha = Hash(wgslBytes);
         await File.WriteAllBytesAsync(Path.Combine(candidate, "slang-output.wgsl"), wgslBytes, token);
-        string wgsl = WebGpuShaderOutput.Lower(Utf8.GetString(wgslBytes)), reflection = Utf8.GetString(reflectionBytes);
+        string wgsl = WebGpuShaderOutput.Lower(Utf8.GetString(wgslBytes), request.UnifyComputeValidationMask), reflection = Utf8.GetString(reflectionBytes);
         wgslBytes = Utf8.GetBytes(wgsl);
         await File.WriteAllBytesAsync(wgslPath, wgslBytes, token);
         var abi = WebGpuShaderAbi.Inspect(wgsl, reflection, request);
@@ -160,7 +367,9 @@ public sealed class WebGpuShaderCooker : IDisposable
             request.Stage.ToString().ToLowerInvariant(), Hash(wgslBytes), Hash(reflectionBytes), dependencyHashes,
             abi.Bindings, abi.Vertex, abi.Outputs, abi.Fields, abi.Limits, "slang-emission-and-abi-inspection; browser-validation-required")
         { SourceMap = sourceMap, OutputRecipe = WebGpuShaderOutput.Recipe, SlangWgslSha256 = rawSha,
-            CompilerBackend = backend, CompilerOptions = options, NativeBridgeSha256 = bridgeSha256 };
+            CompilerBackend = backend, CompilerOptions = options, NativeBridgeSha256 = bridgeSha256,
+            ZeroIntervalReuse = request.ZeroIntervalReuse, ImmutableSampling = request.ImmutableSampling, FixedFieldLod = request.FixedFieldLod, GeometryDistanceLod = request.GeometryDistanceLod,
+            GeometryTopologyLod = request.GeometryTopologyLod, GeometryTopologyReader = request.GeometryTopologyReader };
         byte[] manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, WebGpuShaderJson.Default.WebGpuShaderManifest);
         await File.WriteAllBytesAsync(Path.Combine(candidate, "manifest.json"), manifestBytes, token);
         var receipt = new WebGpuShaderCacheReceipt(1, key, generation, Hash(manifestBytes));
@@ -170,6 +379,24 @@ public sealed class WebGpuShaderCooker : IDisposable
         return new(wgsl, reflection, manifest, new(false, 1, native is null ? 1 : 0, compile.Elapsed.TotalMilliseconds, elapsed.Elapsed.TotalMilliseconds)
         { FrontendLoads = nativeOutput?.FrontendLoads ?? 0, LinkInvocations = nativeOutput?.LinkInvocations ?? 0,
             TargetEmissions = nativeOutput?.TargetEmissions ?? 0, RetainedModules = nativeOutput?.RetainedModules ?? 0, GlobalRecycles = nativeOutput?.GlobalRecycles ?? 0 });
+    }
+
+    // Unix distributions keep the executable in bin/ and shared compiler libraries in lib/.
+    // Include versioned .so files and the extensionless executable in both cache identity and session guards.
+    private static string[] CompilerFiles(string compiler)
+    {
+        string bin = Path.GetDirectoryName(compiler)!;
+        var roots = new List<string> { bin };
+        if (Path.GetFileName(bin) == "bin")
+        {
+            string lib = Path.Combine(Path.GetDirectoryName(bin)!, "lib");
+            if (Directory.Exists(lib)) roots.Add(lib);
+        }
+        return roots.Where(Directory.Exists).SelectMany(root => Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+            .Where(file => file == compiler || Path.GetExtension(file) is ".dll" or ".exe" or ".slang" or ".slang-module" or ".so" or ".dylib"
+                || Path.GetFileName(file).Contains(".so.", StringComparison.Ordinal)
+                || file.Contains("slang-standard-module", StringComparison.Ordinal))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
     }
 
     private async Task CompileCliAsync(WebGpuShaderRequest request, string sourceRoot, string candidate,
@@ -229,6 +456,12 @@ public sealed class WebGpuShaderCooker : IDisposable
                 manifest.CompilerSha256 != compilerSha256 || manifest.ToolchainSha256 != toolchainSha256 ||
                 manifest.CompilerBackend != backend || manifest.CompilerOptions != options || manifest.NativeBridgeSha256 != bridgeSha256 ||
                 manifest.OutputRecipe != WebGpuShaderOutput.Recipe ||
+                manifest.ZeroIntervalReuse != request.ZeroIntervalReuse ||
+                manifest.ImmutableSampling != request.ImmutableSampling ||
+                manifest.FixedFieldLod != request.FixedFieldLod ||
+                manifest.GeometryDistanceLod != request.GeometryDistanceLod ||
+                manifest.GeometryTopologyLod != request.GeometryTopologyLod ||
+                manifest.GeometryTopologyReader != request.GeometryTopologyReader ||
                 manifest.SourceSha256 != Hash(Utf8.GetBytes(request.Source)) ||
                 manifest.EntryPoint != request.EntryPoint || manifest.Stage != request.Stage.ToString().ToLowerInvariant() ||
                 manifest.Dependencies is null || !manifest.Dependencies.SequenceEqual(dependencies) ||
@@ -236,7 +469,7 @@ public sealed class WebGpuShaderCooker : IDisposable
             byte[] wgslBytes = File.ReadAllBytes(wgslPath), reflectionBytes = File.ReadAllBytes(reflectionPath);
             if (Hash(wgslBytes) != manifest.WgslSha256 || Hash(reflectionBytes) != manifest.ReflectionSha256) return null;
             byte[] rawBytes = File.ReadAllBytes(rawPath);
-            if (Hash(rawBytes) != manifest.SlangWgslSha256 || !Utf8.GetBytes(WebGpuShaderOutput.Lower(Utf8.GetString(rawBytes))).SequenceEqual(wgslBytes)) return null;
+            if (Hash(rawBytes) != manifest.SlangWgslSha256 || !Utf8.GetBytes(WebGpuShaderOutput.Lower(Utf8.GetString(rawBytes), request.UnifyComputeValidationMask)).SequenceEqual(wgslBytes)) return null;
             string wgsl = Utf8.GetString(wgslBytes), reflection = Utf8.GetString(reflectionBytes);
             var abi = WebGpuShaderAbi.Inspect(wgsl, reflection, request);
             if (manifest.Bindings is null || !manifest.Bindings.SequenceEqual(abi.Bindings) ||

@@ -450,6 +450,7 @@ function Get-EngineCliProduct {
     }
     $taskPreflightMs=0.0;$taskNativePreparationMs=0.0;$taskInputGraphCount=0;$taskNativeEnvironmentOrigin=$null
     try{
+        . (Join-Path $taskRoot 'eng/storage-guard.ps1')
         $taskNative=$null;$taskNativeFingerprint=''
         if($Runtime -ceq 'NativeAOT'){
             $taskNativePreparationWatch=[Diagnostics.Stopwatch]::StartNew()
@@ -478,6 +479,7 @@ function Get-EngineCliProduct {
                 # A cold package cache cannot provide a checked Native fingerprint.
                 # Restore pinned tools first, then discover and key the actual tools.
                 $taskBootstrapArtifacts=Join-Path $taskCacheRoot ('bootstrap/'+$(if($CompactPaths){'a'}else{$taskProfile}))
+                Assert-ProjectStorageSpace $taskRoot
                 $taskBootstrapCommon=@('-p:NuGetAudit=false','--artifacts-path',$taskBootstrapArtifacts)
                 $taskBootstrapRestore=@('--locked-mode')
                 if($RestoreMode -ceq 'PrivateOffline'){
@@ -514,6 +516,7 @@ function Get-EngineCliProduct {
             }
         }
         $taskStateWatch=[Diagnostics.Stopwatch]::StartNew()
+        Assert-ProjectStorageSpace $taskRoot
         $taskArtifactScope=if($taskUnsupported){'fallback-'+[Guid]::NewGuid().ToString('N')}elseif($CompactPaths){'a'}else{$taskProfile}
         $taskArtifacts=Join-Path $taskCacheRoot $(if($CompactPaths -and -not $taskUnsupported){'a'}else{'artifacts/'+$taskArtifactScope})
         $taskStateRoot=Join-Path $taskCacheRoot ('states/'+$taskArtifactScope);$null=New-Item -ItemType Directory -Path $taskStateRoot -Force

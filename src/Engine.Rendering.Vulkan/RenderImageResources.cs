@@ -2,7 +2,25 @@ using Engine.Rendering;
 
 namespace Engine.Rendering.Vulkan;
 
-public enum RenderResourceProfile { Standard, Extended }
+public enum RenderResourceProfile { Standard, Extended, ExtendedGeometry, ComposedGeometry }
+internal static class RenderResourceLimits
+{
+    internal static int Passes(RenderResourceProfile profile)=>profile switch{RenderResourceProfile.Standard=>16,RenderResourceProfile.Extended=>24,RenderResourceProfile.ExtendedGeometry or RenderResourceProfile.ComposedGeometry=>32,_=>throw new RenderContractException("RENDER_RESOURCE_PROFILE")};
+    internal static int Buffers(RenderResourceProfile profile)=>Passes(profile);
+    internal static int Histories(RenderResourceProfile profile)=>profile is RenderResourceProfile.ExtendedGeometry or RenderResourceProfile.ComposedGeometry?6:4;
+    // Composed geometry may combine independent local extraction meshes with
+    // numerical History. The explicit opt-in remains bounded by 32 passes,
+    // 6 histories, 128 backend resources and the unchanged owned-byte budget.
+    internal static int Combined(RenderResourceProfile profile)=>profile switch{RenderResourceProfile.Standard=>17,RenderResourceProfile.Extended=>32,RenderResourceProfile.ExtendedGeometry=>40,RenderResourceProfile.ComposedGeometry=>64,_=>throw new RenderContractException("RENDER_RESOURCE_PROFILE")};
+    // Explicit geometry graphs have a separate finite metadata capacity. All
+    // profiles still undergo complete pre-draw graph and owned-byte validation.
+    internal static int GraphResources(RenderResourceProfile profile)=>profile switch{RenderResourceProfile.Standard=>64,RenderResourceProfile.Extended=>96,RenderResourceProfile.ExtendedGeometry or RenderResourceProfile.ComposedGeometry=>128,_=>throw new RenderContractException("RENDER_RESOURCE_PROFILE")};
+    // The opt-in geometry profile checks authored resources here. Source raster,
+    // lighting, attachment aliases and diagnostic resources are counted by the
+    // completed backend graph, before the first draw or History commit. A shared
+    // Forward/Deferred reservation must not reject an otherwise legal graph.
+    internal static int FixedResourceReservation(RenderResourceProfile profile)=>profile is RenderResourceProfile.ExtendedGeometry or RenderResourceProfile.ComposedGeometry?0:18;
+}
 public enum RenderResourceLifetime { Retained, FrameTransient }
 public enum RenderImageFormat { R32Float=1, Rg32Float=2, Rgba32Float=4 }
 public sealed record RenderImageInspection(string Id,string Resource,string Source,RenderBufferExtent Extent,RenderImageFormat Format,ShaderSemantic Semantic);
@@ -38,8 +56,10 @@ public sealed partial class ColorPipelineBuilder
     public RenderResourceProfile ResourceProfile {get;private set;}
     public void UseResourceProfile(RenderResourceProfile profile)
     {if(!Enum.IsDefined(profile))throw new RenderContractException("RENDER_RESOURCE_PROFILE");if(passes.Count!=0||buffers.Count!=0||histories.Count!=0)throw new RenderContractException("RENDER_RESOURCE_PROFILE_BEFORE_DECLARATIONS");ResourceProfile=profile;}
-    internal int PassCapacity=>ResourceProfile==RenderResourceProfile.Extended?24:16;
-    internal int BufferCapacity=>ResourceProfile==RenderResourceProfile.Extended?24:16;
+    internal int PassCapacity=>RenderResourceLimits.Passes(ResourceProfile);
+    internal int BufferCapacity=>RenderResourceLimits.Buffers(ResourceProfile);
+    internal int HistoryCapacity=>RenderResourceLimits.Histories(ResourceProfile);
+    internal int CombinedCapacity=>RenderResourceLimits.Combined(ResourceProfile);
     /// <summary>GPU-only, explicit first-channel packing. Missing texture components read as zero, with alpha one.</summary>
     public RenderImage Image(string id,RenderStorageBuffer source,RenderImageFormat format=RenderImageFormat.Rgba32Float,ShaderSemantic semantic=ShaderSemantic.None)
     {

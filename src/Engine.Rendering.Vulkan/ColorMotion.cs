@@ -109,11 +109,11 @@ public sealed unsafe partial class ForwardRenderer
     }
     private string? TemporalGeometryDiscontinuity(ForwardFrameInput input)
     {
-        if(TemporalMotionPrevious is {} oldFrame&&_pipelinePaths?.ColorPipeline?.UsesGeometryWorldGrid==true)
+        if(TemporalMotionPrevious is {} oldFrame&&_pipelinePaths?.ColorPipeline is {} plan&&(plan.UsesGeometryWorldGrid||plan.UsesGeometryPreviousWorld))
         {
-            foreach(var geometry in _pipelinePaths.ColorPipeline.GeometryInputs.Where(g=>g.WorldGrid is not null))
+            foreach(var geometry in plan.GeometryInputs.Where(g=>g.WorldGrid is not null||g.PreviousWorld is not null))
             {
-                uint id=geometry.WorldGrid!.ObjectId;
+                uint id=geometry.PreviousWorld?.ObjectId??geometry.WorldGrid!.ObjectId;
                 var instance=input.Scene.Instances.Single(i=>i.ObjectId==id);var previousObject=oldFrame.Objects.SingleOrDefault(o=>o.ObjectId==id);
                 if(previousObject is null||previousObject.SourceEntityId!=instance.SourceEntityId||previousObject.MotionIdentity!=instance.MotionIdentity)
                     return "geometry-correspondence-change";
@@ -127,12 +127,12 @@ public sealed unsafe partial class ForwardRenderer
         var deferred=_pipelinePaths?.ColorPipeline?.Deferred;
         string defaultVertex=deferred?.DefaultGeometry.Asset("vertex").Sha256??_vertex.Sha256;
         var vertices=input.Scene.Materials.ToDictionary(m=>m.Id,m=>m.ProgramBinding is {} binding
-            ?deferred is null?_materialProgramLibrary!.Programs[binding.ProgramId].Manifest.Products.Single(p=>p.Name=="vertex").BinarySha256
+            ?deferred is null||UsesPremultipliedLayer&&m.Blend==ForwardMaterialBlend.Premultiplied?_materialProgramLibrary!.Programs[binding.ProgramId].Manifest.Products.Single(p=>p.Name=="vertex").BinarySha256
                 :deferred.GeometryPrograms[binding.ProgramId].Asset("vertex").Sha256:defaultVertex,StringComparer.Ordinal);
         var hashes=input.Scene.Meshes.ToDictionary(m=>m.Id,m=>_meshes.TryGetValue(m.Id,out var native)&&native.Hash.Length>0?native.Hash:"",StringComparer.Ordinal);
         // A CPU Mesh hash does not prove GPU-deformed surface correspondence. Never
         // match these objects until a previous deformation stream is a public input.
-        foreach(var id in _geometryStreams.Keys)if(hashes.ContainsKey(id))hashes[id]="gpu-deformed-frame-"+(_submitted+1);
+        foreach(var id in _geometryStreams.Keys)if(hashes.ContainsKey(id)&&_geometryStreams[id].Input.PreviousWorld is null)hashes[id]="gpu-deformed-frame-"+(_submitted+1);
         return RenderMotionFrame.CaptureValidated(input,defaultVertex,hashes,vertices);
     }
     private void ValidateMotionInput(ForwardFrameInput input)
@@ -147,7 +147,7 @@ public sealed unsafe partial class ForwardRenderer
     private void WriteMotionTable(RenderMotionTable? table)
     {if(table is null)return;Write(_pipelineBuffers[RenderMotionSampling.TableResourceId],MemoryMarshal.AsBytes(table.Data));}
     private void ResetMotionState(string reason)
-    {_motionPrevious=null;_motionObservation=null;_motionFrames=0;_motionGeneration++;_motionResetReason=reason;_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;ClearScheduledTemporal();}
+    {_motionPrevious=null;_motionObservation=null;_cpuDeformationObservation=null;_geometryPreviousWorldObservation=null;_geometryPreviousWorldVertices.Clear();_motionFrames=0;_motionGeneration++;_motionResetReason=reason;_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;ClearScheduledTemporal();}
     public void ResetTemporalHistory(string reason="explicit")
     {
         Own();if(reason is not{Length:>0 and <=128})throw new RenderContractException("TEMPORAL_RESET_REASON");

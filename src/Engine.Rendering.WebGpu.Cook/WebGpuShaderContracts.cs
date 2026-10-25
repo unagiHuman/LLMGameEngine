@@ -12,7 +12,17 @@ public sealed record WebGpuShaderRequest(string Source, string EntryPoint, Shade
     public WebGpuShaderDependency[] Dependencies { get; init; } = [];
     public int PushUniformGroup { get; init; }
     public int PushUniformBinding { get; init; } = 31;
+    public WebGpuExactReuseProof? ZeroIntervalReuse { get; init; }
+    public WebGpuImmutableSamplingProof? ImmutableSampling { get; init; }
+    public WebGpuFixedFieldLodProof? FixedFieldLod { get; init; }
+    public WebGpuGeometryDistanceLodProof? GeometryDistanceLod { get; init; }
+    public WebGpuGeometryTopologyLodProof? GeometryTopologyLod { get; init; }
+    public WebGpuGeometryTopologyReaderProof? GeometryTopologyReader { get; init; }
+    // Target output policy belongs to typed program Cook, never to public game authoring.
+    internal bool UnifyComputeValidationMask { get; init; }
 }
+public sealed record WebGpuExactReuseProof(int SchemaVersion, string Recipe, string ProofSha256, int AliasCount, int DomainCount);
+public sealed record WebGpuImmutableSamplingProof(int SchemaVersion, string Recipe, string ProofSha256, int ResourceCount, int MipReadAliasCount);
 
 public sealed record WebGpuShaderDependency(string Path, string Source);
 public sealed record WebGpuShaderDependencyHash(string Path, string Sha256);
@@ -39,6 +49,18 @@ public sealed record WebGpuShaderManifest(int SchemaVersion, string Target, stri
     public string CompilerBackend { get; init; } = "";
     public string CompilerOptions { get; init; } = "";
     public string NativeBridgeSha256 { get; init; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WebGpuExactReuseProof? ZeroIntervalReuse { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WebGpuImmutableSamplingProof? ImmutableSampling { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WebGpuFixedFieldLodProof? FixedFieldLod { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WebGpuGeometryDistanceLodProof? GeometryDistanceLod { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WebGpuGeometryTopologyLodProof? GeometryTopologyLod { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WebGpuGeometryTopologyReaderProof? GeometryTopologyReader { get; init; }
 }
 
 public sealed record WebGpuShaderTelemetry(bool CacheHit, int CompileInvocations,
@@ -67,5 +89,10 @@ public sealed class WebGpuShaderCookException(string code, string message) : Exc
 [JsonSerializable(typeof(WebGpuShaderCacheReceipt))]
 [JsonSerializable(typeof(WebGpuShaderCliReceipt))]
 [JsonSerializable(typeof(WebGpuShaderVerificationReceipt))]
+[JsonSerializable(typeof(WebGpuScreenTileProof))]
+[JsonSerializable(typeof(WebGpuFixedFieldLodProof))]
+[JsonSerializable(typeof(WebGpuGeometryDistanceLodProof))]
+[JsonSerializable(typeof(WebGpuGeometryTopologyLodProof))]
+[JsonSerializable(typeof(WebGpuGeometryTopologyReaderProof))]
 [JsonSerializable(typeof(ShaderSourceMapEntry[]))]
 internal partial class WebGpuShaderJson : JsonSerializerContext;

@@ -45,6 +45,7 @@ public static class ComputeShaderAuthoring
             || name.StartsWith("sampleResource", StringComparison.Ordinal)
             || RenderCubeSampling.RequiresCube(program)&&name.StartsWith("_engineColorCube",StringComparison.Ordinal)
             || RenderMotionSampling.RequiresMotion(program)&&name.StartsWith("_engineMotion",StringComparison.Ordinal)
+            || RenderIdentitySampling.RequiresIdentity(program)&&name.StartsWith("_engineIdentity",StringComparison.Ordinal)
             || RenderViewShader.RequiresCoordinates(program)&&name.StartsWith("_engineView",StringComparison.Ordinal)
             || RenderViewInputs.IsViewInput(name);
         if (Reserved(program.EntryPoint) || program.NativeFunctions.Any(f => Reserved(f.Name))

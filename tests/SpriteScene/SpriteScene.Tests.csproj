@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><UseAppHost>false</UseAppHost></PropertyGroup>
+  <ItemGroup><Reference Include="Engine.Core;Engine.Contracts;Engine.Simulation;Engine.Physics;Engine.Physics.Session;Engine.Gameplay;Engine.Rendering;Engine.Assets;Engine.Gameplay.Scene"><HintPath>$(EngineProductRoot)/%(Identity).dll</HintPath></Reference></ItemGroup>
+  <Target Name="RequireProducts" BeforeTargets="ResolveReferences"><Error Condition="'$(EngineProductRoot)' == ''" Text="Pass EngineProductRoot." /></Target>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot></PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/um/x64" /><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/ucrt/x64" /></ItemGroup>
+  <ItemGroup><Compile Include="../../examples/SpriteSceneStarter/SpriteSamples.cs" Link="SpriteSamples.cs" /></ItemGroup></Project>

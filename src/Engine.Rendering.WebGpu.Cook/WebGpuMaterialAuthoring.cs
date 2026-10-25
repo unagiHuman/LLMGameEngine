@@ -12,6 +12,20 @@ public static partial class WebGpuRenderAuthoring
         RenderAuthoringPlan plan, WebGpuShaderCooker cooker, string directory, WebGpuMaterialShaderSources? sources, CancellationToken token)
     {
         var products = new Dictionary<string, (WebGpuShaderResult, WebGpuShaderCliReceipt)>(StringComparer.Ordinal);
+        if (plan.InspectGBuffer() is not null)
+        {
+            if (sources is null) throw new WebGpuShaderCookException("WEBGPU_GBUFFER_HOST_SOURCES", "G-buffer raster requires the fixed Forward host source.");
+            var gbuffer=await CookGBufferMaterials(plan, cooker, directory, sources, token).ConfigureAwait(false);
+            foreach(var alpha in plan.InspectMaterialPrograms().Where(p=>MaterialShaderAuthoring.IsStraightAlpha(p.Fragment)))
+            {
+                string source=SortedAlphaSource(alpha.Fragment,sources);
+                var fragment=await cooker.CookAsync(new(source,"fragmentHdrMain",ShaderStage.Fragment),token).ConfigureAwait(false);
+                var vertex=await cooker.CookAsync(new(source+"\n[shader(\"vertex\")] VertexOutput commonVertexMain(VertexInput i) { VertexOutput o=vertexMain(i);o.position.y=-o.position.y;return o; }\n","commonVertexMain",ShaderStage.Vertex),token).ConfigureAwait(false);
+                gbuffer.Add(alpha.Id,(fragment,WebGpuShaderArtifacts.Write(fragment,directory,"material-alpha-"+alpha.Id)));
+                gbuffer.Add(alpha.Id+":vertex",(vertex,WebGpuShaderArtifacts.Write(vertex,directory,"material-alpha-vertex-"+alpha.Id)));
+            }
+            return gbuffer;
+        }
         if (plan.InspectMaterialPrograms().Length > 0)
         {
             if (sources is null) throw new WebGpuShaderCookException("WEBGPU_MATERIAL_HOST_SOURCES", "Authored Materials require the fixed Forward and HDR host sources.");
@@ -66,15 +80,34 @@ public static partial class WebGpuRenderAuthoring
         foreach (var material in plan.InspectMaterialPrograms())
         {
             var (result, receipt) = products[material.Id];
-            var (vertex, vertexReceipt) = products[":vertex"];
+            var (vertex, vertexReceipt) = products.GetValueOrDefault(material.Id+":vertex",products[":vertex"]);
             writer.WriteStartObject(); writer.WriteString("id", material.Id);
             writer.WriteString("fragmentSha256", material.Fragment.IrSha256); writer.WriteString("vertexSha256", material.Vertex.IrSha256);
             writer.WriteNumber("uniformByteCount", MaterialShaderAuthoring.UniformByteCount(material.Fragment));
+            if (MaterialLighting.RequiresLights(material.Fragment)) writer.WriteNumber("lightingUniformByteCount", RenderLighting.LightBufferBytes);
             writer.WriteStartArray("uniforms"); foreach (var uniform in MaterialShaderAuthoring.UserUniforms(material.Fragment))
             { writer.WriteStartObject(); writer.WriteString("name", uniform.Name); writer.WriteString("type", uniform.Type.ToString()); writer.WriteNumber("count", uniform.Type == ShaderValueType.Bool ? 1 : Components(uniform.Type)); writer.WriteEndObject(); } writer.WriteEndArray();
             writer.WriteStartArray("textures"); foreach (var texture in MaterialShaderAuthoring.TextureResources(material.Fragment))
             { writer.WriteStartObject(); writer.WriteString("name", texture.Name); writer.WriteString("semantic", texture.Semantic.ToString()); writer.WriteEndObject(); } writer.WriteEndArray();
             writer.WriteStartArray("fields"); foreach (var field in MaterialShaderAuthoring.FieldResources(material.Fragment)) writer.WriteStringValue(field.Name); writer.WriteEndArray();
+            if (RenderShadowSampling.RequiresShadow(material.Fragment))
+            {
+                writer.WriteStartArray("shadows"); foreach (var shadow in MaterialShaderAuthoring.ShadowResources(material.Fragment))
+                { writer.WriteStartObject(); writer.WriteString("name", shadow.Name); writer.WriteString("kind", shadow.Kind); writer.WriteEndObject(); }
+                writer.WriteEndArray(); writer.WriteNumber("shadowUniformByteCount", RenderShadowSampling.ParameterBytes(material.Fragment));
+            }
+            if (plan.InspectGBuffer() is not null&&!MaterialShaderAuthoring.IsStraightAlpha(material.Fragment))
+            {
+                writer.WritePropertyName("artifact"); WebGpuGBufferShader.WriteArtifact(writer, result, receipt, vertex, vertexReceipt);
+                if(products.TryGetValue(material.Id+":masked-shadow",out var maskedShadow)){writer.WritePropertyName("maskedShadowArtifact");WebGpuGBufferShader.WriteArtifact(writer,maskedShadow.Result,maskedShadow.Receipt);}
+                if (plan.InspectGBuffer()!.Layout.UsesSurfaceUv)
+                { var full = products[material.Id + ":full"]; writer.WritePropertyName("fullArtifact"); WebGpuGBufferShader.WriteArtifact(writer, full.Result, full.Receipt); }
+                if (plan.InspectGBuffer()!.Layout.UsesSurfaceUv && !plan.InspectGBuffer()!.Layout.UsesDeformationMotion)
+                { var uv = products[material.Id + ":surface-uv"]; writer.WritePropertyName("surfaceUvArtifact"); WebGpuGBufferShader.WriteArtifact(writer, uv.Result, uv.Receipt); }
+                if (plan.InspectGBuffer()!.Layout.UsesDeformationMotion)
+                { var auxiliary = products[material.Id + ":auxiliary"]; writer.WritePropertyName("auxiliaryArtifact"); WebGpuGBufferShader.WriteArtifact(writer, auxiliary.Result, auxiliary.Receipt); }
+                writer.WriteEndObject(); continue;
+            }
             writer.WriteStartObject("artifact"); writer.WriteString("wgsl", Path.GetFileName(receipt.WgslPath));
             writer.WriteString("wgslSha256", result.Manifest.WgslSha256); writer.WriteString("entryPoint", result.Manifest.EntryPoint);
             writer.WriteString("vertexWgsl", Path.GetFileName(vertexReceipt.WgslPath)); writer.WriteString("vertexWgslSha256", vertex.Manifest.WgslSha256); writer.WriteString("vertexEntryPoint", vertex.Manifest.EntryPoint);

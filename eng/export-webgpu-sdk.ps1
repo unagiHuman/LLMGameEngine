@@ -33,14 +33,19 @@ foreach($taskFile in Get-ChildItem -LiteralPath (Join-Path $taskSite 'Content') 
 '<Project />'|Set-Content -LiteralPath (Join-Path $taskStage 'templates/gravity-gate/Directory.Build.props') -Encoding utf8NoBOM
 '<Project />'|Set-Content -LiteralPath (Join-Path $taskStage 'templates/gravity-gate/Directory.Build.targets') -Encoding utf8NoBOM
 Copy-BrowserSdkFile (Join-Path $PSScriptRoot 'webgpu-sdk/sdk.cjs') 'tools/sdk.cjs'
+Copy-BrowserSdkFile (Join-Path $PSScriptRoot 'private/webgpu-environment.ps1') 'tools/webgpu-environment.ps1'
 Copy-BrowserSdkFile (Join-Path $PSScriptRoot 'webgpu-sdk/Browser.props') 'build/Browser.props'
+foreach($taskFile in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'webgpu-sdk/native') -File){Copy-BrowserSdkFile $taskFile.FullName ('native/'+$taskFile.Name)}
 foreach($taskName in @('new-game.ps1','build-game.ps1')){Copy-BrowserSdkFile (Join-Path $PSScriptRoot ('webgpu-sdk/'+$taskName)) $taskName}
 Copy-BrowserSdkFile (Join-Path $PSScriptRoot 'webgpu-preview.cjs') 'preview.cjs'
 Copy-BrowserSdkFile (Join-Path $taskRoot 'global.json') 'global.json'
 Copy-BrowserSdkFile (Join-Path $PSScriptRoot 'webgpu-toolchain.json') 'webgpu-toolchain.json'
 Copy-BrowserSdkFile (Join-Path $taskRoot 'LICENSE') 'LICENSE'
-$taskSourceBases=@('src/Engine.Core','src/Engine.Gameplay','src/Engine.Gameplay.Browser.Runtime','src/Engine.Rendering','src/Engine.Rendering.Vulkan','src/Engine.Rendering.WebGpu','src/Engine.Rendering.WebGpu.Cook','assets/shaders','spec/webgpu-browser-profile-v1.md')
+$taskSourceBases=@('src/Engine.Core','src/Engine.Gameplay','src/Engine.Gameplay.Browser.Runtime','src/Engine.Rendering','src/Engine.Rendering.Vulkan','src/Engine.Rendering.WebGpu','src/Engine.Rendering.WebGpu.Cook','eng/webgpu-native','eng/webgpu-toolchain.json','assets/shaders','spec/webgpu-browser-profile-v1.md')
 foreach($taskBase in $taskSourceBases){$taskSource=Join-Path $taskRoot $taskBase;if(Test-Path -LiteralPath $taskSource -PathType Leaf){Copy-BrowserSdkFile $taskSource ('sources/'+$taskBase);continue};foreach($taskFile in Get-ChildItem -LiteralPath $taskSource -File -Recurse){$taskRelative=[IO.Path]::GetRelativePath($taskRoot,$taskFile.FullName).Replace('\','/');if($taskRelative-match '/(?:bin|obj)/'){continue};Copy-BrowserSdkFile $taskFile.FullName ('sources/'+$taskRelative)}}
+$taskNode=(Get-Command node -CommandType Application -ErrorAction Stop|Select-Object -First 1).Source
+& $taskNode (Join-Path $taskStage 'sources/eng/webgpu-native/topology-kernel.cjs') --verify --root (Join-Path $taskStage 'sources')
+if($LASTEXITCODE-ne0){throw 'SDK source snapshot contains a stale topology kernel.'}
 $taskSourceManifest=@(Get-ChildItem -LiteralPath (Join-Path $taskStage 'sources') -File -Recurse|Sort-Object FullName|ForEach-Object{[ordered]@{path=[IO.Path]::GetRelativePath((Join-Path $taskStage 'sources'),$_.FullName).Replace('\','/');bytes=$_.Length;sha256=(Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}})
 $taskSourceManifest|ConvertTo-Json -Depth 4|Set-Content -LiteralPath (Join-Path $taskStage 'sources/source-manifest.json') -Encoding utf8NoBOM
 @'

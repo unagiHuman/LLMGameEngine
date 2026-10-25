@@ -1,0 +1,220 @@
+{
+  "schemaVersion": 1,
+  "id": "nature-grass-quality-n2-v1",
+  "units": "metres; shared simulation knots and walking positions stored in integer millimetres",
+  "coordinates": "+Y up, X/Z ground, right-handed camera",
+  "boundsMetres": [
+    -128,
+    -128,
+    128,
+    128
+  ],
+  "height": {
+    "width": 65,
+    "depth": 65,
+    "spacingMetres": 4,
+    "source": "SurfaceRecipe.Terrain integer formula v1",
+    "seed": 0,
+    "diagonal": "h10-h01"
+  },
+  "patch": {
+    "cells": 16,
+    "countX": 4,
+    "countZ": 4,
+    "lodLevels": 2,
+    "farDistanceMetres": 115,
+    "edge": "all fine boundary knots retained at both levels",
+    "contact": "walking patch and adjacent 4m band always fine",
+    "maximumCoarseInteriorErrorMetres": 0.3
+  },
+  "walk": {
+    "startMillimetres": [
+      -12000,
+      2000
+    ],
+    "eyeHeightMetres": 1.7,
+    "tickHz": 64,
+    "speedMillimetresPerTick": 47,
+    "maximumRisePermille": 650,
+    "boundaryInsetMetres": 0.3,
+    "jump": false,
+    "support": "single static heightfield point ground contact; inset is boundary clearance, not capsule obstacle collision"
+  },
+  "cameras": {
+    "near": {
+      "yaw": 0.45,
+      "pitch": -0.16
+    },
+    "far": {
+      "eye": [
+        -100,
+        70,
+        110
+      ],
+      "yaw": 0.68,
+      "pitch": -0.36
+    },
+    "fovDegrees": 60,
+    "clipMetres": [
+      0.1,
+      650
+    ]
+  },
+  "ground": {
+    "layers": [
+      "grass ground colour",
+      "soil path",
+      "slope rock",
+      "east leaf litter",
+      "lowland shore soil"
+    ],
+    "texture": "Owned 64x64 Data normal/grain with derivative mip; macro world-space signals; no external assets",
+    "normal": "global central knot gradient shared across patch/LOD",
+    "metallic": 0,
+    "roughness": 0.92,
+    "detailSeed": "0x6724ab13"
+  },
+  "assets": {
+    "author": "LLMGameEngine project procedural source",
+    "thirdPartyCopiedAssets": false,
+    "alphaCutout": true,
+    "windWeights": false,
+    "rigs": false,
+    "density": {
+      "trees": 63,
+      "grassClumps": 227,
+      "animals": 0
+    },
+    "reference": "theHunter Call of the Wild official base-game / Avalanche overview; experience reference only, no screenshot material copied or visual equivalence claimed"
+  },
+  "quality": {
+    "nativeExtent": [
+      1920,
+      1080
+    ],
+    "browser": "aspect-preserving target within unchanged 256MiB accepted+candidate transaction budget; record actual extent",
+    "nearMetres": [
+      0.5,
+      10
+    ],
+    "middleMetres": [
+      10,
+      150
+    ],
+    "farMetres": [
+      150,
+      650
+    ],
+    "n1WalkableAreaMetres": 256,
+    "streamedWorld": false
+  },
+  "measurement": {
+    "warmup": 4,
+    "samplesPerCamera": 12,
+    "frozenCamera": true,
+    "nativeStage": "timestamped producer stages; excludes presenter/compositor",
+    "browserStage": "timestamped GPU stages including commit Resolve/Present; excludes compositor",
+    "futureTarget": "1080p60 native full frames, not certified by stage measurement"
+  },
+  "deferred": [
+    "N2 shape/material refinement / coverage mip / impostor / wind Motion",
+    "N3 physical sky / weather / water / forest GI integration",
+    "N4 streaming / HLOD / kilometre routes",
+    "general capsule obstacles / overhangs / jumping"
+  ],
+  "vegetation": {
+    "trees": {
+      "seed": 2889617,
+      "columns": 8,
+      "spacingMetres": 24,
+      "heightMetres": [
+        9.5,
+        15.5
+      ],
+      "planes": [
+        5,
+        2
+      ],
+      "lodDistanceMetres": [
+        84,
+        108
+      ]
+    },
+    "grass": {
+      "seed": 291105,
+      "columns": 56,
+      "spacingMetres": 0.5,
+      "centerMetres": [
+        -12,
+        -6
+      ],
+      "heightMetres": [
+        0.7,
+        0.95
+      ],
+      "lodDistanceMetres": [
+        22,
+        34
+      ],
+      "fullDensityRadius": [
+        48,
+        64
+      ],
+      "quarterDensityRadius": [
+        74,
+        90
+      ],
+      "capacity": 3136,
+      "populationVersion": 2,
+      "bladeCountPerClump": 48,
+      "bladeGroups": [
+        3,
+        1
+      ],
+      "regionMetres": [
+        28,
+        28
+      ],
+      "edgeFadeMetres": 4,
+      "nominalBladesPerSquareMetre": 192
+    },
+    "pathExclusionMetres": 3.6,
+    "maximumSlopeRisePermille": 600,
+    "wind": "Quality opt-in traveling gust plus integer-hash root phase; v1 envelope, 64Hz tick, 256 second period",
+    "shadow": "2048 fixed directional map, shared Surface cutoff .5",
+    "limitations": [
+      "prototype tree cards and blade materials",
+      "coverage subpixel aliasing",
+      "no impostor",
+      "no wind deformation Motion consumer or temporal AA in this preset"
+    ],
+    "transition": {
+      "cull": "complete fade end plus conservative 0.6*height horizontal radius",
+      "representation": "nested tree cards and disjoint grass blade groups",
+      "treeDetailFadeMetres": [
+        84,
+        108
+      ],
+      "mask": "leaf UV 64x64 cells with repeating ordered 8x8 rank, same observer in color/shadow",
+      "grassDetailFadeMetres": [
+        22,
+        34
+      ],
+      "temporalHistory": false
+    },
+    "gpuGrass": {
+      "batch": "4 indexed-indirect draws per color/light view; GPU distance/frustum selection and stable compaction",
+      "segmentsPerBlade": 4,
+      "cpuPlacement": false,
+      "computeCulling": true,
+      "phaseSecondsPeriod": 256,
+      "bladesPerPlane": 16,
+      "indirectDrawing": true,
+      "colorAndShadow": "shared GPU vertex deformation",
+      "placement": "GPU integer seeded grid, shared heightfield and authored path exclusion; 16 fixed yaw directions",
+      "compaction": "64 lane stable prefix scan; independent camera/light lists; no normal count readback",
+      "retainedBladeGroups": 1,
+      "nearBladeGroups": 3
+    }
+  }
+}

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><UseAppHost>false</UseAppHost></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Engine.Core"><HintPath>$(EngineProductRoot)/Engine.Core.dll</HintPath></Reference>
+    <Reference Include="Engine.Gameplay"><HintPath>$(EngineProductRoot)/Engine.Gameplay.dll</HintPath></Reference>
+    <Reference Include="Engine.Rendering"><HintPath>$(EngineProductRoot)/Engine.Rendering.dll</HintPath></Reference>
+    <Reference Include="Engine.Assets"><HintPath>$(EngineProductRoot)/Engine.Assets.dll</HintPath></Reference>
+    <Reference Include="Engine.Rendering.Vulkan"><HintPath>$(VulkanProductRoot)/Engine.Rendering.Vulkan.dll</HintPath></Reference>
+  </ItemGroup>
+  <Target Name="RequireEngineProducts" BeforeTargets="ResolveReferences">
+    <Error Condition="'$(EngineProductRoot)' == '' or '$(VulkanProductRoot)' == ''" Text="Pass EngineProductRoot and VulkanProductRoot containing the engine DLLs." />
+  </Target>
+</Project>

@@ -4,6 +4,31 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed unsafe partial class ForwardRenderer
 {
+    /// <summary>Update primary deferred scene lights without Cook or new GPU resources. Binding IDs/types stay fixed.</summary>
+    public void SetDeferredSceneLights(RenderLighting lights)=>SetDeferredSceneLights(lights,false);
+
+    /// <summary>Optionally update every light-bearing extra output (for example an SSGI donor) atomically.
+    /// Each selected output must have the same light identity/type/shadow shape; no partial update is accepted.</summary>
+    public void SetDeferredSceneLights(RenderLighting lights,bool includeOutputs)
+    {
+        Own(); ArgumentNullException.ThrowIfNull(lights);
+        var target = GBufferLighting(_deferredLighting ?? throw new RenderContractException("DEFERRED_NOT_CONFIGURED"));
+        var old = target.Binding.Lighting ?? throw new RenderContractException("RENDER_LIGHT_BINDING_REQUIRED");
+        var previous = old.Lights; var next = lights.Lights;
+        if (previous.Length != next.Length || previous.Where((l, i) => l.Id != next[i].Id || l.Type != next[i].Type || l.CastShadow != next[i].CastShadow).Any())
+            throw new RenderContractException("RENDER_LIGHT_BINDING_SHAPE");
+        var outputs=new Dictionary<string,RenderGBufferLightingDefinition>(StringComparer.Ordinal);
+        if(includeOutputs)foreach(var pair in _deferredOutputs)
+        {
+            var output=GBufferLighting(pair.Value);if(output.Binding.Lighting is null)continue;
+            var shape=output.Binding.Lighting.Lights;
+            if(shape.Length!=next.Length||shape.Where((l,i)=>l.Id!=next[i].Id||l.Type!=next[i].Type||l.CastShadow!=next[i].CastShadow).Any())
+                throw new RenderContractException("RENDER_LIGHT_BINDING_SHAPE");
+            outputs.Add(pair.Key,new(new object(),output.Package.Program,output.Package.Layout,output.Binding.WithLighting(lights)));
+        }
+        SetDeferredLightingBatch(new RenderGBufferLightingDefinition(new object(), target.Package.Program, target.Package.Layout, target.Binding.WithLighting(lights)),outputs);
+    }
+
     private sealed record LightingValueWrite(GBufferLightingTarget Target, RenderGBufferLightingBinding Binding,
         byte[] Parameters, byte[] Lights, byte[] Shadow, byte[] OldParameters, byte[] OldLights, byte[] OldShadow);
 
@@ -88,7 +113,7 @@ public sealed partial class RenderAuthoringJob
                 if (!deferred.Outputs.ContainsKey(pair.Key) || pair.Value is null || pair.Value.Layout.ContentSha256 != deferred.Layout.ContentSha256)
                     throw new RenderContractException("DEFERRED_OUTPUT_ID: " + pair.Key);
             foreach (var pair in layers ?? new Dictionary<string, RenderGBufferLightingDefinition>())
-                if (!deferred.Layers.ContainsKey(pair.Key) || pair.Value is null || pair.Value.Layout.ContentSha256 != deferred.Layout.ContentSha256)
+                if (!deferred.Layers.TryGetValue(pair.Key,out var layer) || pair.Value is null || pair.Value.Layout.ContentSha256 != layer.Package.Layout.ContentSha256)
                     throw new RenderContractException("DEFERRED_LAYER_ID: " + pair.Key);
             cancellation.ThrowIfCancellationRequested();
             RenderGBufferLightingPackage? main = null;
@@ -98,7 +123,8 @@ public sealed partial class RenderAuthoringJob
             { subject = "deferred-output:" + pair.Key; replacement.Add(pair.Key, new(pair.Key, cooker.CookGBufferLighting(pair.Value, cancellation).Package, pair.Value.Binding)); }
             var layerReplacement = new Dictionary<string, RenderDeferredLayerDefinition>(StringComparer.Ordinal);
             foreach (var pair in (layers ?? new Dictionary<string, RenderGBufferLightingDefinition>()).OrderBy(p=>p.Key,StringComparer.Ordinal))
-            { subject = "deferred-layer:" + pair.Key; layerReplacement.Add(pair.Key, new(pair.Key, deferred.Layers[pair.Key].Selection, cooker.CookGBufferLighting(pair.Value, cancellation).Package, pair.Value.Binding)); }
+            { subject = "deferred-layer:" + pair.Key;var old=deferred.Layers[pair.Key]; layerReplacement.Add(pair.Key, new(pair.Key, old.Selection,
+                cooker.CookGBufferLighting(pair.Value, cancellation).Package, pair.Value.Binding,old.DefaultGeometry,old.GeometryPrograms)); }
             var plan = new ColorPipelinePlan(current.Passes, current.OutputResource, current.Histories, current.Buffers,
                 current.StorageBufferBudget, current.Images,current.ResourceProfile,current.GeometryInputs,current.MaterialInputs)
             { Deferred = deferred.WithLightingOutputs(main, lighting?.Binding, replacement, layerReplacement) };

@@ -1,0 +1,10 @@
+{
+  "cacheMaxGiB": 8,
+  "cacheMaxAgeDays": 7,
+  "logMinAgeDays": 3,
+  "maxSeconds": 300,
+  "indexMaxAgeDays": 7,
+  "indexMaxMiB": 512,
+  "maxOutputScopesPerRun": 32,
+  "indexMinIdleDays": 3
+}

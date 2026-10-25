@@ -16,7 +16,11 @@ public readonly record struct RenderGeometryBounds(Vector3 Minimum, Vector3 Maxi
 
 /// <summary>Generated local Position/Normal/UV, using the published 32-byte ForwardVertex layout and existing Mesh indices.</summary>
 public sealed record RenderGeometryBufferInput(string MeshId,string ResourceId,RenderGeometryBounds Bounds)
-{public RenderGeometryWorldGrid? WorldGrid {get;init;}}
+{public RenderGeometryWorldGrid? WorldGrid {get;init;}public RenderGeometryPreviousWorld? PreviousWorld {get;init;}}
+
+/// <summary>Same-frame checked previous World records for a single identity-World indexed Mesh instance.
+/// Each row-major float4 is prior successful xyz and canonical validity +1 or -1; zero is forbidden.</summary>
+public sealed record RenderGeometryPreviousWorld(string ResourceId,uint ObjectId);
 
 /// <summary>Opt-in correspondence contract: one identity-World instance and the published fixed indexed-grid topology / UV.</summary>
 public sealed record RenderGeometryWorldGrid(int Width,int Height,uint ObjectId)
@@ -31,6 +35,20 @@ public sealed record RenderGeometryWorldGrid(int Width,int Height,uint ObjectId)
 public sealed partial class ColorPipelineBuilder
 {
     private readonly List<RenderGeometryBufferInput> geometryInputs=[];
+    /// <summary>Bind one current Compute producer to the existing per-vertex previous-World input.
+    /// The author validates previous History against current birth/life/clock continuity and ends this
+    /// output with GeometryPreviousWorldAuthoring.CheckedRecord. No CPU vertex snapshot or upload occurs.</summary>
+    public void GeometryPreviousWorld(string meshId,RenderStorageBuffer currentFramePreviousWorld,uint objectId)
+    {
+        OwnBuffer(currentFramePreviousWorld,RenderBufferUsage.VertexRead);
+        ReadBuffer(currentFramePreviousWorld,RenderBufferUsage.VertexRead);
+        if(objectId==0)throw new RenderContractException("GEOMETRY_PREVIOUS_WORLD_OBJECT_ID");
+        int index=geometryInputs.FindIndex(g=>g.MeshId==meshId);
+        if(index<0)throw new RenderContractException("GEOMETRY_PREVIOUS_WORLD_BINDING_REQUIRED");
+        if(geometryInputs[index].PreviousWorld is not null||geometryInputs.Any(g=>g.PreviousWorld?.ObjectId==objectId))throw new RenderContractException("GEOMETRY_PREVIOUS_WORLD_DUPLICATE");
+        if(geometryInputs[index].WorldGrid is not null)throw new RenderContractException("GEOMETRY_PREVIOUS_WORLD_GRID_CONFLICT");
+        geometryInputs[index]=geometryInputs[index] with{PreviousWorld=new(currentFramePreviousWorld.ResourceId,objectId)};
+    }
     /// <summary>Require exact indexed-grid UV and identity World for one generated Mesh / ObjectId. CPU preflight and the GPU guard enforce this on every frame.</summary>
     public void RequireWorldSpaceFixedGrid(string meshId,RenderStorageBuffer vertices,int width,int height,uint objectId)
     {
@@ -39,6 +57,7 @@ public sealed partial class ColorPipelineBuilder
         int index=geometryInputs.FindIndex(g=>g.MeshId==meshId);if(index<0)throw new RenderContractException("GEOMETRY_WORLD_GRID_BINDING_REQUIRED");
         if(geometryInputs[index].ResourceId!=vertices.ResourceId)throw new RenderContractException("GEOMETRY_WORLD_GRID_RESOURCE");
         if(geometryInputs[index].WorldGrid is not null)throw new RenderContractException("GEOMETRY_WORLD_GRID_DUPLICATE");
+        if(geometryInputs[index].PreviousWorld is not null)throw new RenderContractException("GEOMETRY_PREVIOUS_WORLD_GRID_CONFLICT");
         geometryInputs[index]=geometryInputs[index] with{WorldGrid=grid};
     }
     /// <summary>Bind a retained GPU buffer as the vertex stream of a named Mesh. Each vertex occupies two row-major float4 elements.</summary>
@@ -61,6 +80,8 @@ public sealed partial class ColorPipelineBuilder
 public sealed partial class ColorPipelinePlan
 {
     public const string GeometryVertexAbi="engine-geometry-vertex-32-v1";
+    public const string GeometryPreviousWorldAbi="engine-geometry-previous-world-16-v1";
+    public const string GeometryPreviousWorldCapability="gpu-indexed-deformation-motion-v1";
     private readonly RenderGeometryBufferInput[] geometryInputs;
     private readonly HashSet<string> geometryPrepassIds;
     internal IReadOnlyList<RenderGeometryBufferInput> GeometryInputs=>geometryInputs;
@@ -69,6 +90,7 @@ public sealed partial class ColorPipelinePlan
     /// <summary>Previous-frame numerical state is read by a generated vertex producer, before Raster.</summary>
     public bool UsesGeometryHistory=>passes.Any(p=>geometryPrepassIds.Contains(p.Id)&&p.Samples.Values.Any(s=>s.HistoryHandle is not null));
     public bool UsesGeometryWorldGrid=>geometryInputs.Any(g=>g.WorldGrid is not null);
+    public bool UsesGeometryPreviousWorld=>geometryInputs.Any(g=>g.PreviousWorld is not null);
     public RenderGeometryBufferInput[] InspectGeometryInputs()=>geometryInputs.ToArray();
 
     private HashSet<string> ValidateGeometryInputs()
@@ -89,8 +111,19 @@ public sealed partial class ColorPipelinePlan
             if(input.WorldGrid is {} grid&&(elements/2!=grid.Width*grid.Height||buffer.Extent.Width!=grid.Width*2||buffer.Extent.Height!=grid.Height))
                 throw new RenderContractException("GEOMETRY_WORLD_GRID_LAYOUT");
             RequireProducer(input.ResourceId);
+            if(input.PreviousWorld is {} previous)
+            {
+                if(previous.ObjectId==0||input.WorldGrid is not null)throw new RenderContractException("GEOMETRY_PREVIOUS_WORLD_OBJECT_ID");
+                var motion=buffers.SingleOrDefault(b=>b.Resource==previous.ResourceId)??throw new RenderContractException("GEOMETRY_PREVIOUS_WORLD_RESOURCE");
+                if((motion.Usage&RenderBufferUsage.VertexRead)==0||motion.Format!=RenderBufferFormat.Rgba32Float||motion.Lifetime!=RenderResourceLifetime.Retained||motion.Extent.Width==0
+                    ||checked(motion.Extent.Width*motion.Extent.Height)!=elements/2)throw new RenderContractException("GEOMETRY_PREVIOUS_WORLD_LAYOUT");
+                var producer=passes.SingleOrDefault(p=>p.Writes(previous.ResourceId))??throw new RenderContractException("GEOMETRY_PREVIOUS_WORLD_PRODUCER_REQUIRED");
+                GeometryPreviousWorldAuthoring.ValidateProducer(producer,previous.ResourceId);
+                RequireProducer(previous.ResourceId);
+            }
         }
-        if(buffers.Any(b=>(b.Usage&RenderBufferUsage.VertexRead)!=0&&!geometryInputs.Any(g=>g.ResourceId==b.Resource)))
+        if(geometryInputs.Where(g=>g.PreviousWorld is not null).Select(g=>g.PreviousWorld!.ObjectId).Distinct().Count()!=geometryInputs.Count(g=>g.PreviousWorld is not null))throw new RenderContractException("GEOMETRY_PREVIOUS_WORLD_DUPLICATE");
+        if(buffers.Any(b=>(b.Usage&RenderBufferUsage.VertexRead)!=0&&!geometryInputs.Any(g=>g.ResourceId==b.Resource||g.PreviousWorld?.ResourceId==b.Resource)))
             throw new RenderContractException("GEOMETRY_BUFFER_BINDING_REQUIRED");
         return required;
 

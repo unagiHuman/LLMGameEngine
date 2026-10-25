@@ -18,16 +18,20 @@ void geometryValidationMain(uint3 invocation:SV_DispatchThreadID)
     float4 b=sourceVertices[vertex*2+1];
     float3 normal=float3(a.w,b.x,b.y);
     float squared=dot(normal,normal);
-    bool valid=all(isfinite(a))&&all(isfinite(b))&&isfinite(squared)&&squared>=1e-8
-        &&all(a.xyz>=parameters.minimum.xyz)&&all(a.xyz<=parameters.maximum.xyz);
+    uint reasons=0;
+    if(!all(isfinite(a))||!all(isfinite(b)))reasons|=1u;
+    if(!isfinite(squared)||squared<1e-8)reasons|=2u;
+    if(all(isfinite(a.xyz))&&(!all(a.xyz>=parameters.minimum.xyz)||!all(a.xyz<=parameters.maximum.xyz)))reasons|=4u;
     // Zero pads retain the original stream contract. Opt-in world grids retain
     // exact fixed UV correspondence rather than trusting a mutable GPU producer.
     if(parameters.gridWidth!=0||parameters.gridHeight!=0)
     {
         uint width=parameters.gridWidth,height=parameters.gridHeight;
-        valid=valid&&width>=2&&height>=2&&width*height==parameters.count;
-        if(valid)valid=all(b.zw==float2(float(vertex%width)/float(width-1),float(vertex/width)/float(height-1)));
+        bool validGrid=width>=2&&height>=2&&width*height==parameters.count;
+        if(!validGrid)reasons|=8u;
+        if(validGrid&&all(isfinite(b.zw))&&!all(b.zw==float2(float(vertex%width)/float(width-1),float(vertex/width)/float(height-1))))reasons|=16u;
     }
+    bool valid=reasons==0;
     if(valid)
     {
         // The vertex ABI consumes a normal direction. Unit length also bounds the
@@ -41,6 +45,9 @@ void geometryValidationMain(uint3 invocation:SV_DispatchThreadID)
         InterlockedOr(validation[0],1,ignored);
         InterlockedMin(validation[1],parameters.streamIndex,ignored);
         InterlockedMin(validation[2],vertex,ignored);
+        // The fourth word starts at UINT_MAX. Clearing bits preserves the old
+        // sixteen-byte ABI and deterministically accumulates the stream's reasons.
+        InterlockedAnd(validation[3],~reasons,ignored);
         // Invalid authored data never reaches vertex fetch. The frame is rejected
         // from the tiny flag receipt after the common Fence, before publication.
         a=float4(parameters.minimum.xyz,0);

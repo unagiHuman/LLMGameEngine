@@ -26,17 +26,18 @@ internal sealed partial class TidalCovePipeline
         {
             // The source/receiver atlas remains fixed in world space when the camera's
             // rendering lattice moves. Read its actual current origin before mapping UV.
-            var surface=cameraLattice is not null
+            var triangle=cameraLattice is not null
                 ? cameraLattice.SampleRenderedSurfaceAtWorldRest(b,rest,"causticGeometry")
                 : geometry.SampleRenderedSurface(b,scene.ContinuousCrest ? ContinuousCrestRecipe.Parameter(b, rest) : WorldUv(b,rest),
                     "causticGeometry",OceanGeometrySampleSpace.IdentityWorld);
+            // Preserve the actual generated resource and the query domain. A camera lattice
+            // takes world-rest coordinates; metadata never creates an extra UV reconstruction.
+            var query = OceanSurfaceQuery.WorldRest(rest);
+            var surface=OceanSurfaceData.FromRendered(b,"tidal-caustic-source",geometry,query,triangle).RequireRendered(b);
             var renderedClock=SampleCoastMaterialRecord(b,rest).Clock;
             var ripple=GeometryResidual(b,surface.Position,renderedClock,detail(surface.Position,renderedClock));
-            var point=g.Add(surface.Position,g.Scale(g.Constant(Vector3.UnitY),g.Dot(ripple,g.Constant(Vector3.UnitX))));
-            var slope=g.Add(g.Scale(g.Constant(Vector3.UnitX,ShaderSemantic.WorldNormal),g.Dot(ripple,g.Constant(Vector3.UnitY))),
-                g.Scale(g.Constant(Vector3.UnitZ,ShaderSemantic.WorldNormal),g.Dot(ripple,g.Constant(Vector3.UnitZ))));
-            var combined=g.Subtract(surface.Normal,g.Scale(slope,g.Dot(surface.Normal,g.Constant(Vector3.UnitY))));
-            return (point,g.Scale(combined,g.Pow(g.Max(g.Dot(combined,combined),g.Constant(1e-12f)),g.Constant(-.5f))));
+            var optical=CausticMicroSurface.Compose(g,new(surface.Position,surface.Normal,ripple));
+            return (optical.Position,optical.Normal);
         }
         // Explicit baseline retains the old independent FFT-height reconstruction.
         var fft=b.Buffer("tidalCausticWaves",waves!.SpatialBuffer,TextureFilter.Linear,TextureAddress.Repeat);
@@ -56,4 +57,9 @@ internal sealed partial class TidalCovePipeline
         return (g.Call<ShaderFloat3>("tidalCausticSurface",null,ShaderValue.From(rest),ShaderValue.From(patch.Height),ShaderValue.From(legacyRipple)),
             g.Call<ShaderFloat3>("tidalCausticNormal",null,ShaderValue.From(patch.Slope),ShaderValue.From(legacyRipple)));
     }
+
+    // Ordinary typed C# component, with every external expression projected as an explicit port.
+    // It uses the existing residual model and adds no Native, resource or sampling operation.
+    private static readonly ShaderComponent<OceanOpticalMicroSurfaceInput,ShaderOceanRenderedSurfaceSample> CausticMicroSurface
+        = OceanShaderComponents.CreateOpticalMicroSurface();
 }

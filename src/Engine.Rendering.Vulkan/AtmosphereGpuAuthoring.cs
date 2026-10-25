@@ -134,7 +134,7 @@ public sealed partial class ColorPipelineBuilder
     internal void RequireAtmosphereGpuCapacity(string prefix)
     {
         int withTone = passes.Count + 3;
-        int combinedCapacity = ResourceProfile == RenderResourceProfile.Extended ? 32 : 17;
+        int combinedCapacity = CombinedCapacity;
         if (withTone > PassCapacity || withTone + images.Count + histories.Count > combinedCapacity)
             throw new RenderContractException("ATMOSPHERE_GPU_PASS_BUDGET");
         if (ids.Contains(prefix + "-transport")) throw new RenderContractException("ATMOSPHERE_GPU_ID_DUPLICATE");

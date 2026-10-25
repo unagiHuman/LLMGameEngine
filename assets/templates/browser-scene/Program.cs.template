@@ -1,0 +1,16 @@
+namespace Samples.BrowserScene;
+public static class Program
+{
+    public static void Main(string[] args)
+    {
+#if !BROWSER_SCENE_WASM
+        if(args.Length>=1&&args[0]=="--window"){Desktop.Run(args.Skip(1).ToArray());return;}
+#endif
+        if(args.Length!=1)throw new ArgumentException("Pass a new verification JSON path or --window shaders new-output [--self-test].");
+        if(File.Exists(args[0]))throw new IOException("Output exists.");
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[0]))!);
+        File.WriteAllText(args[0],Verification.Run());
+        File.WriteAllText(args[0]+".scene.json",SceneVerification.Run());
+        Console.WriteLine("Browser Scene: 31 host and 8 scene checks passed.");
+    }
+}

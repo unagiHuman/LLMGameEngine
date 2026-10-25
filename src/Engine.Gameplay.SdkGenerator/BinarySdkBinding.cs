@@ -9,7 +9,8 @@ namespace Engine.Gameplay.SdkGenerator;
 
 public sealed record BinarySdkFile(string Path, string Sha256, long Bytes);
 public sealed record BinarySdkProfile(string TemplateId, string PropsPath, string[] PublicAssemblies,
-    string BinariesPathCoreClr, string BinariesPathNativeAot);
+    string BinariesPathCoreClr, string BinariesPathNativeAot,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BinariesPathWasm = null);
 public sealed record BinarySdkManifest(int SchemaVersion, string Contract, string SdkVersion,
     string TargetFramework, string RuntimeIdentifier, BinarySdkFile[] Files, BinarySdkProfile[] Profiles,
     string SourcesPath, string? SourceRevision = null, string? SourceManifestPath = null, string? SourceFingerprint = null);
@@ -85,6 +86,12 @@ internal sealed class BinarySdkBinding
                 string props = AssetCache.SafePath(root, item.PropsPath); RejectBuildSyntax(props);
                 ValidateDirectory(root, item.BinariesPathCoreClr);
                 ValidateDirectory(root, item.BinariesPathNativeAot);
+                if (item.BinariesPathWasm is not null)
+                {
+                    if (item.TemplateId is not ("browser-host-v1" or "browser-scene-v1" or "browser-surface-v1")) throw new GameException("SDK_BINARY_WASM_PROFILE");
+                    ValidateDirectory(root, item.BinariesPathWasm);
+                }
+                else if (item.TemplateId is "browser-host-v1" or "browser-scene-v1" or "browser-surface-v1") throw new GameException("SDK_BINARY_WASM_PROFILE");
                 foreach (string payload in inventory.Keys.Where(p =>
                     p.StartsWith(item.BinariesPathNativeAot + "/", StringComparison.OrdinalIgnoreCase)))
                 {
@@ -100,7 +107,8 @@ internal sealed class BinarySdkBinding
                 {
                     if (!ValidAssembly(assembly) || !assemblies.Add(assembly) ||
                         !inventory.ContainsKey(item.BinariesPathCoreClr + "/" + assembly + ".dll") ||
-                        !inventory.ContainsKey(item.BinariesPathNativeAot + "/" + assembly + ".dll"))
+                        !inventory.ContainsKey(item.BinariesPathNativeAot + "/" + assembly + ".dll") ||
+                        item.BinariesPathWasm is not null && !inventory.ContainsKey(item.BinariesPathWasm + "/" + assembly + ".dll"))
                         throw new GameException("SDK_BINARY_PUBLIC_API");
                 }
             }
@@ -179,8 +187,17 @@ internal sealed class BinarySdkBinding
             ("WindowsSdkPackageVersion", "10.0.26100.9169")
         }) if (!root.Descendants(setting.Name).Any()) properties.Add(new XElement(setting.Name, setting.Value));
         foreach (var item in root.Descendants("NuGetLockFilePath").ToArray()) item.Remove();
-        properties.Add(new XElement("NuGetLockFilePath", new XAttribute("Condition", "'$(PublishAot)' != 'true'"), "packages.binary-coreclr.lock.json"));
-        properties.Add(new XElement("NuGetLockFilePath", new XAttribute("Condition", "'$(PublishAot)' == 'true'"), "packages.binary-nativeaot.lock.json"));
+        if (selected.BinariesPathWasm is null)
+        {
+            properties.Add(new XElement("NuGetLockFilePath", new XAttribute("Condition", "'$(PublishAot)' != 'true'"), "packages.binary-coreclr.lock.json"));
+            properties.Add(new XElement("NuGetLockFilePath", new XAttribute("Condition", "'$(PublishAot)' == 'true'"), "packages.binary-nativeaot.lock.json"));
+        }
+        else
+        {
+            properties.Add(new XElement("NuGetLockFilePath", new XAttribute("Condition", "'$(RuntimeIdentifier)' != 'browser-wasm' and '$(PublishAot)' != 'true'"), "packages.binary-coreclr.lock.json"));
+            properties.Add(new XElement("NuGetLockFilePath", new XAttribute("Condition", "'$(RuntimeIdentifier)' != 'browser-wasm' and '$(PublishAot)' == 'true'"), "packages.binary-nativeaot.lock.json"));
+            properties.Add(new XElement("NuGetLockFilePath", new XAttribute("Condition", "'$(RuntimeIdentifier)' == 'browser-wasm'"), "packages.binary-wasm.lock.json"));
+        }
         // Add SDK exclusions before its Import and the implicit SDK target imports. A nested SDK
         // contains reference .cs files which must never enter the game's default Compile glob.
         string exclude = relative == "." ? "**/*" : relative + "/**/*";

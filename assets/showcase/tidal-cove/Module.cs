@@ -5,13 +5,14 @@ using Engine.Rendering.Vulkan;
 namespace Samples.TidalCove;
 
 /// <summary>Public game-side coastal scene with clock-only GPU wave, event and foam updates.</summary>
-public sealed class TidalCoveLiveModule : IRenderLiveBackgroundModule, IRenderLiveParameters, IRenderLiveSourceInspection, IRenderLiveTargetProfile
+public sealed class TidalCoveLiveModule : IRenderLiveBackgroundModule, IRenderLiveDeltaModule, IRenderLiveParameters, IRenderLiveSourceInspection, IRenderLiveTargetProfile, IRenderLiveView
 {
     private readonly TidalCoveScene scene;
     private readonly TidalCovePipeline pipeline;
     public string SceneId => "world";
     public RenderTargetProfile Profile => TidalCovePipeline.SurfaceProfile;
     public TidalCoveLiveModule(string identity) { scene = new(identity); pipeline = new(scene); }
+    public void SetViewCamera(ForwardCamera camera) => scene.SetViewCamera(camera);
     public RenderSceneFrame Frame(float elapsed) => scene.Frame(elapsed);
     public RenderColor Compose(RenderAuthoringComposer composer) => pipeline.Compose(composer);
     public IEnumerable<RenderLiveParameterUpdate> Parameters(float elapsed) => pipeline.Parameters(elapsed);
@@ -21,7 +22,7 @@ public sealed class TidalCoveLiveModule : IRenderLiveBackgroundModule, IRenderLi
 }
 
 /// <summary>Repeatable low shoreline camera using the same public scene and recipe.</summary>
-public sealed class TidalCoveShoreLiveModule : IRenderLiveModule, IRenderLiveParameters, IRenderLiveSourceInspection, IRenderLiveTargetProfile
+public sealed class TidalCoveShoreLiveModule : IRenderLiveBackgroundModule, IRenderLiveDeltaModule, IRenderLiveParameters, IRenderLiveSourceInspection, IRenderLiveTargetProfile, IRenderLiveView
 {
     private readonly TidalCoveScene scene;
     private readonly TidalCovePipeline pipeline;
@@ -29,6 +30,7 @@ public sealed class TidalCoveShoreLiveModule : IRenderLiveModule, IRenderLivePar
     public RenderTargetProfile Profile => TidalCovePipeline.SurfaceProfile;
     public TidalCoveShoreLiveModule(string identity)
     { scene = new(identity, view: TidalCoveView.Shore); pipeline = new(scene); }
+    public void SetViewCamera(ForwardCamera camera) => scene.SetViewCamera(camera);
     public RenderSceneFrame Frame(float elapsed) => scene.Frame(elapsed);
     public RenderColor Compose(RenderAuthoringComposer composer) => pipeline.Compose(composer);
     public IEnumerable<RenderLiveParameterUpdate> Parameters(float elapsed) => pipeline.Parameters(elapsed);
@@ -38,7 +40,7 @@ public sealed class TidalCoveShoreLiveModule : IRenderLiveModule, IRenderLivePar
 }
 
 /// <summary>Repeatable eye-level offshore camera to inspect geometry rather than a normal-only surface.</summary>
-public sealed class TidalCoveOffshoreLiveModule : IRenderLiveModule, IRenderLiveParameters, IRenderLiveSourceInspection, IRenderLiveTargetProfile
+public sealed class TidalCoveOffshoreLiveModule : IRenderLiveBackgroundModule, IRenderLiveDeltaModule, IRenderLiveParameters, IRenderLiveSourceInspection, IRenderLiveTargetProfile, IRenderLiveView
 {
     private readonly TidalCoveScene scene;
     private readonly TidalCovePipeline pipeline;
@@ -46,6 +48,7 @@ public sealed class TidalCoveOffshoreLiveModule : IRenderLiveModule, IRenderLive
     public RenderTargetProfile Profile => TidalCovePipeline.SurfaceProfile;
     public TidalCoveOffshoreLiveModule(string identity)
     { scene = new(identity, view: TidalCoveView.Offshore); pipeline = new(scene); }
+    public void SetViewCamera(ForwardCamera camera) => scene.SetViewCamera(camera);
     public RenderSceneFrame Frame(float elapsed) => scene.Frame(elapsed);
     public RenderColor Compose(RenderAuthoringComposer composer) => pipeline.Compose(composer);
     public IEnumerable<RenderLiveParameterUpdate> Parameters(float elapsed) => pipeline.Parameters(elapsed);
@@ -55,19 +58,20 @@ public sealed class TidalCoveOffshoreLiveModule : IRenderLiveModule, IRenderLive
 }
 
 /// <summary>Separate mean-plane underwater view using the water-excluded Layer Color/Depth pair.</summary>
-public sealed class TidalCoveUnderwaterLiveModule : IRenderLiveModule, IRenderLiveParameters
+public sealed class TidalCoveUnderwaterLiveModule : IRenderLiveBackgroundModule, IRenderLiveDeltaModule, IRenderLiveParameters, IRenderLiveView
 {
     private readonly TidalCoveScene scene;
     private readonly TidalCovePipeline pipeline;
     public string SceneId => "world";
     public TidalCoveUnderwaterLiveModule(string identity)
     { scene = new(identity, underwater: true); pipeline = new(scene, underwater: true); }
+    public void SetViewCamera(ForwardCamera camera) => scene.SetViewCamera(camera);
     public RenderSceneFrame Frame(float elapsed) => scene.Frame(elapsed);
     public RenderColor Compose(RenderAuthoringComposer composer) => pipeline.Compose(composer);
     public IEnumerable<RenderLiveParameterUpdate> Parameters(float elapsed) => pipeline.Parameters(elapsed);
 }
 
-public sealed class TidalCoveRunupLiveModule : IRenderLiveModule, IRenderLiveParameters, IRenderLiveSourceInspection, IRenderLiveTargetProfile
+public sealed class TidalCoveRunupLiveModule : IRenderLiveBackgroundModule, IRenderLiveDeltaModule, IRenderLiveParameters, IRenderLiveSourceInspection, IRenderLiveTargetProfile, IRenderLiveView
 {
     private readonly TidalCoveScene scene;
     private readonly TidalCovePipeline pipeline;
@@ -75,6 +79,7 @@ public sealed class TidalCoveRunupLiveModule : IRenderLiveModule, IRenderLivePar
     public RenderTargetProfile Profile => TidalCovePipeline.SurfaceProfile;
     public TidalCoveRunupLiveModule(string identity)
     { scene = new(identity, view: TidalCoveView.Runup); pipeline = new(scene); }
+    public void SetViewCamera(ForwardCamera camera) => scene.SetViewCamera(camera);
     public RenderSceneFrame Frame(float elapsed) => scene.Frame(elapsed);
     public RenderColor Compose(RenderAuthoringComposer composer) => pipeline.Compose(composer);
     public IEnumerable<RenderLiveParameterUpdate> Parameters(float elapsed) => pipeline.Parameters(elapsed);
@@ -83,7 +88,7 @@ public sealed class TidalCoveRunupLiveModule : IRenderLiveModule, IRenderLivePar
 }
 
 /// <summary>A calm, higher-Sun study of the same bed, water optics and public shader recipe.</summary>
-public sealed class TidalCoveShallowsLiveModule : IRenderLiveModule, IRenderLiveParameters, IRenderLiveSourceInspection, IRenderLiveTargetProfile
+public sealed class TidalCoveShallowsLiveModule : IRenderLiveBackgroundModule, IRenderLiveDeltaModule, IRenderLiveParameters, IRenderLiveSourceInspection, IRenderLiveTargetProfile, IRenderLiveView
 {
     private readonly TidalCoveScene scene;
     private readonly TidalCovePipeline pipeline;
@@ -91,13 +96,14 @@ public sealed class TidalCoveShallowsLiveModule : IRenderLiveModule, IRenderLive
     public RenderTargetProfile Profile => TidalCovePipeline.SurfaceProfile;
     public TidalCoveShallowsLiveModule(string identity)
     { scene = new(identity, view: TidalCoveView.Shallows); pipeline = new(scene); }
+    public void SetViewCamera(ForwardCamera camera) => scene.SetViewCamera(camera);
     public RenderSceneFrame Frame(float elapsed) => scene.Frame(elapsed);
     public RenderColor Compose(RenderAuthoringComposer composer) => pipeline.Compose(composer);
     public IEnumerable<RenderLiveParameterUpdate> Parameters(float elapsed) => pipeline.Parameters(elapsed);
     public RenderLiveSourceInspection InspectSource() => TidalCoveSourceInspection.Describe(scene, "Shallows");
 }
 
-public sealed class TidalCoveCoastSunLiveModule : IRenderLiveModule, IRenderLiveParameters, IRenderLiveSourceInspection, IRenderLiveTargetProfile
+public sealed class TidalCoveCoastSunLiveModule : IRenderLiveBackgroundModule, IRenderLiveDeltaModule, IRenderLiveParameters, IRenderLiveSourceInspection, IRenderLiveTargetProfile, IRenderLiveView
 {
     private readonly TidalCoveScene scene;
     private readonly TidalCovePipeline pipeline;
@@ -105,6 +111,7 @@ public sealed class TidalCoveCoastSunLiveModule : IRenderLiveModule, IRenderLive
     public RenderTargetProfile Profile => TidalCovePipeline.SurfaceProfile;
     public TidalCoveCoastSunLiveModule(string identity)
     { scene = new(identity, view: TidalCoveView.CoastSun); pipeline = new(scene); }
+    public void SetViewCamera(ForwardCamera camera) => scene.SetViewCamera(camera);
     public RenderSceneFrame Frame(float elapsed) => scene.Frame(elapsed);
     public RenderColor Compose(RenderAuthoringComposer composer) => pipeline.Compose(composer);
     public IEnumerable<RenderLiveParameterUpdate> Parameters(float elapsed) => pipeline.Parameters(elapsed);
@@ -120,7 +127,7 @@ internal static class TidalCoveSourceInspection
         var detail = TidalCovePipeline.MeasureRippleBand(0, 100000);
         var middle = TidalCovePipeline.MeasureRippleBand(.85f, 2);
         var fine = TidalCovePipeline.MeasureRippleBand(0, .85f);
-        var film = TidalCovePipeline.FilmFor(scene.ReferenceCoastQuality, scene.SurfPacket);
+        var film = TidalCovePipeline.FilmFor(scene.ReferenceCoastQuality, scene.SurfPacket, scene.ContinuousCrest);
         var foamDetail = scene.SurfPacket ? TidalCovePipeline.SurfWhitewaterDetail : scene.ReferenceCoastQuality ? TidalCovePipeline.ReferenceWhitewaterDetail : TidalCovePipeline.FoamDeformationDetail;
         bool geometryDetail = view != "Underwater" && TidalCovePipeline.ReadGeometryDetail() == TidalCoveGeometryDetail.Grid;
         bool localGeometry = geometryDetail && scene.GeometryGrid == TidalCoveGeometryGrid.CameraLod;
@@ -143,6 +150,16 @@ internal static class TidalCoveSourceInspection
         var sunUv = new System.Numerics.Vector2(clip.X / clip.W, clip.Y / clip.W) * .5f + new System.Numerics.Vector2(.5f);
         return new(view, new Dictionary<string, double>(StringComparer.Ordinal)
         {
+            ["integratedShoreFoam"] = scene.IntegratedShoreFoam ? 1 : 0,
+            ["integratedShoreFoamWidthMetres"] = scene.IntegratedShoreFoam ? 64 : 0,
+            ["integratedShoreFoamTiles"] = scene.IntegratedFoamObjectIds.Count,
+            ["integratedShoreFoamVerticesPerTile"] = scene.IntegratedShoreFoam ? ShoreFoamIntegrationAuthoring.TemplateVertexCount : 0,
+            ["integratedShoreFoamTemplateClock"] = scene.IntegratedShoreFoam ? ShoreFoamIntegrationAuthoring.TemplateClock : 0,
+            ["integratedShoreFoamEulerian"] = scene.IntegratedShoreFoam ? 1 : 0,
+            ["integratedShoreFoamStateWidth"] = scene.IntegratedShoreFoam ? ShoreFoamIntegrationAuthoring.FieldExtent.Width : 0,
+            ["integratedShoreFoamStateHeight"] = scene.IntegratedShoreFoam ? ShoreFoamIntegrationAuthoring.FieldExtent.Height : 0,
+            ["integratedShoreFoamAtlasHeight"] = scene.IntegratedShoreFoam ? ShoreFoamIntegrationAuthoring.AtlasExtent.Height : 0,
+            ["integratedShoreFoamAdvectedChart"] = scene.IntegratedShoreFoam ? 1 : 0,
             ["seabedStoneCount"] = scene.SeabedStoneCount,
             ["referenceCoastQuality"] = scene.ReferenceCoastQuality ? 1 : 0,
             ["foamSunSkyLighting"] = TidalCovePipeline.ReadFoamLighting(scene.ReferenceCoastQuality) ? 1 : 0,
@@ -213,14 +230,38 @@ internal static class TidalCoveSourceInspection
             ["continuousCrestMaximumLiftMetres"] = scene.ContinuousCrest ? ContinuousCrestRecipe.MaximumLift : 0,
             ["continuousBreakupPatchCount"] = scene.ContinuousCrest ? ContinuousBreakupRecipe.Patches.Length : 0,
             ["continuousBreakupMaximumHeightLoss"] = scene.ContinuousCrest ? ContinuousBreakupRecipe.HeightLoss : 0,
+            ["continuousBroadSpillStartSeconds"] = scene.ContinuousCrest ? ContinuousBreakupRecipe.BroadSpillStartSeconds : 0,
+            ["continuousBroadSpillEndSeconds"] = scene.ContinuousCrest ? ContinuousBreakupRecipe.BroadSpillEndSeconds : 0,
             ["continuousFoamNormalWrap"] = scene.ContinuousCrest ? TidalCovePipeline.ContinuousFoamNormalWrap : 0,
             ["continuousFoamDirectionalSky"] = scene.ContinuousCrest ? TidalCovePipeline.ContinuousFoamDirectionalSky : 0,
             ["continuousFoamBirthPriority"] = scene.ContinuousCrest ? TidalCovePipeline.ContinuousFoamBirthPriority : 0,
-            ["continuousFoamOpticalGain"] = scene.ContinuousCrest ? TidalCovePipeline.ContinuousFoamOpticalGain : 0,
+            ["continuousAeratedBodySupport"] = scene.ContinuousCrest ? 1 : 0,
+            ["continuousFoamBodyMaskMean"] = scene.ContinuousCrest ? .88f : 0,
             ["continuousImpactForwardFadeStartMetres"] = scene.ContinuousCrest ? ContinuousBreakupRecipe.ImpactForwardFadeStartMetres : 0,
             ["continuousImpactForwardFadeEndMetres"] = scene.ContinuousCrest ? ContinuousBreakupRecipe.ImpactForwardFadeEndMetres : 0,
             ["continuousImpactFadeStartSeconds"] = scene.ContinuousCrest ? ContinuousBreakupRecipe.ImpactFadeStartSeconds : 0,
             ["continuousImpactFadeEndSeconds"] = scene.ContinuousCrest ? ContinuousBreakupRecipe.ImpactFadeEndSeconds : 0,
+            ["shoreWashThicknessMetres"] = scene.ContinuousCrest ? ShoreWashRecipe.SheetThickness : 0,
+            ["waterlineFoamDepthStartMetres"] = scene.ContinuousCrest ? TidalCovePipeline.WaterlineFoamDepthStart : 0,
+            ["waterlineFoamDepthEndMetres"] = scene.ContinuousCrest ? TidalCovePipeline.WaterlineFoamDepthEnd : 0,
+            ["waterlineRimMaximumHeightMetres"] = scene.ContinuousCrest ? TidalCovePipeline.WaterlineRimMaximumHeight : 0,
+            ["foamCohortGeometryMaximumHeightMetres"] = scene.ContinuousCrest ? TidalCovePipeline.FoamCohortMaximumHeight : 0,
+            ["foamCohortGeometryFootprintMetres"] = scene.ContinuousCrest ? 2 * 24f / 112 : 0,
+            ["opaqueShoreFoamClumps"] = scene.OpaqueShoreFoamClumps ? 1 : 0,
+            ["activeBreakerFoam"] = scene.ActiveBreakerFoam ? 1 : 0,
+            ["activeBreakerFoamGroups"] = scene.ActiveBreakerFoam ? BreakerFoamGeometry.GroupCount : 0,
+            ["activeBreakerFoamShells"] = scene.ActiveBreakerFoam ? BreakerFoamGeometry.GroupCount * BreakerFoamGeometry.PartsPerGroup : 0,
+            ["activeBreakerFoamContactTriangles"] = scene.ActiveBreakerFoam ? BreakerFoamContact.TriangleCount : 0,
+            ["activeBreakerFoamVertices"] = scene.ActiveBreakerFoam ? BreakerFoamGeometry.VertexCount : 0,
+            ["activeBreakerFoamIndices"] = scene.ActiveBreakerFoam ? BreakerFoamGeometry.IndexCount : 0,
+            ["shoreFoamRasterSubmersion"] = scene.OpaqueShoreFoamClumps
+                && TidalCovePipeline.RefractionBoundary == TidalRefractionBoundary.SurfaceMatched
+                && TidalCovePipeline.ReadFoamSubmersion(true) == TidalFoamSubmersion.Raster ? 1 : 0,
+            ["shoreFoamClumpVertices"] = scene.OpaqueShoreFoamClumps ? ShoreFoamClumpRecipe.VertexCount : 0,
+            ["shoreFoamClumpIndices"] = scene.OpaqueShoreFoamClumps ? ShoreFoamClumpRecipe.IndexCount : 0,
+            ["shoreFoamStrands"] = scene.OpaqueShoreFoamClumps ? ShoreFoamClumpRecipe.StrandCount : 0,
+            ["shoreFoamMeshPayloadBytes"] = scene.OpaqueShoreFoamClumps ? ShoreFoamClumpRecipe.VertexCount * 32 + ShoreFoamClumpRecipe.IndexCount * 4 : 0,
+            ["shoreFoamDeformationMotion"] = scene.OpaqueShoreFoamClumps&&ShoreFoamClumpRecipe.DeformationMotionEnabled ? 1 : 0,
             ["continuousBreakupGradientXBound"] = scene.ContinuousCrest ? ContinuousBreakupRecipe.GradientXBound : 0,
             ["continuousBreakupHeightRateBound"] = scene.ContinuousCrest ? ContinuousBreakupRecipe.HeightRateBound : 0,
             ["generatedGridWidth"] = scene.GeneratedGrid.Width,
@@ -436,10 +477,37 @@ internal static class TidalCoveSourceInspection
         }, new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["continuousFoamCavity"] = scene.ContinuousCrest
-                ? "Same packet fresh support with optical gain 1.75; .70m patch/.26m pore tile, .74 breakup/.30 bubble/.40 erosion. Fresh support attenuates older appearance by 1-.40*fresh without deleting stored mass. Foam-only normal wrap 2.5, .55 directional Sky and coverage-driven cavity floors .70 Sky/.55 Sun. Same Sun/geometry Shadow/coverage once. Local porous appearance proxy, not geometry self-shadow or resolved gas volume."
+                ? "Active fresh froth uses the same rest triangle and original finite CrestFoam band(-1.05,-.40,.20,.65m), without a second narrower q gate, Fold phase1-2.6s rise/3.3-4.8s fall and same local Collapse/LipLoss.85. Macro R chart holes no longer shape the fresh breaker: bounded fine G porosity.85-1 multiplies a monotonic legacy six-layer optical response 1-(1-support)^6 when ActiveBreakerFoam is Off. ActiveBreakerFoam instead uses the same 9-shell creation domains per group, single density and actual closed foam silhouettes. The same support is exactly zero after the roll. This is optical thickness, not source mass. Stored horizontal tail coverage is faded on steep/returning faces S(N.y,.35,.80); History mass/source and closed foam meshes are unchanged. Foam-only normal wrap1.45, .40 directional Sky and cavity floors .82 Sky/.55 Sun. Actual current coarse body/rim Normal and coverage cavity; world-fixed clock-breathing bubble shading removed to prevent sliding under transported holes. Closed shore foam alone has attached UV fine pore normals. Raised Edge core uses fresh height.6-1.56cm; dense cap1.44-2.22cm and raw Wash .50-.85. Lower skirt retains transported apertures; no new Geometry or transport cohort. Same footprint/Sun/Sky/geometry Shadow/coverage once; water optics are unchanged. This is shading roughness, not independent gas History, resolved bubble geometry or foam self-shadow."
                 : "Off: original foam detail and lighting preserved.",
+            ["shoreWash"] = scene.ContinuousCrest
+                ? "Same curved packet phase3.5→4.3s rise/6.3→7.3s fall; q .7→1.5m rise/3.4→4.6m fall. Existing water height blends with ground+.08m over the finite low shore band, with exact world gradient/time rate. Same actual wet/contact drives front birth and shoreward flow. Same retained coverage also changes sand albedo/roughness after water retreats. Author swash/ground foam appearance, not fluid or detached gas solver."
+                : "Off: original coast material and water profile preserved.",
+            ["shoreFoamMotion"] = scene.OpaqueShoreFoamClumps&&ShoreFoamClumpRecipe.DeformationMotionEnabled
+                ? "Explicit fixed-topology CPU vertex correspondence: owner-completed private positions/indices, prior World, current-triangle perspective interpolation then prior Camera projection. No UV identity or elapsed-clock approximation. CPU/GPU1 single-instance; new RGBA32F attachment per producer; same existing Motion Compute/4History. Cold/reset/topology/incarnation reject correspondence, with normal donor/color/Normal checks retained. Ordinary rigid meshes keep fallback. Previous cache is not saved."
+                : TidalCovePipeline.ShoreLayerDiagnostic
+                    ? "Source diagnostic: CPU correspondence is off because this candidate intentionally omits Motion/Temporal. Ordinary display preserves deformation Motion."
+                    : "Legacy: opaque closed clumps explicitly reject appearance History; no prior deformation Motion.",
+            ["shoreFoamSubmersion"] = scene.IntegratedShoreFoam
+                ? "IntegratedLab: four explicit Object IDs are excluded from opaque/background G-buffers and composited by a public late Premultiplied Layer against current opaque Depth. Continuous H/rho alpha exposes the actual water/sand HDR. Same Sun/Sky/Shadow lighting; no foam Shadow, OIT or underwater-volume refraction. Foam is drawn after water Temporal because it has no Previous World."
+                : scene.OpaqueShoreFoamClumps
+                && TidalCovePipeline.RefractionBoundary == TidalRefractionBoundary.SurfaceMatched
+                && TidalCovePipeline.ReadFoamSubmersion(true) == TidalFoamSubmersion.Raster
+                ? "Same-frame current water/background raster Depth and exact low16/high16 donor ObjectId. Visible foam donors bypass only the additional static-seabed comparison. Existing ray/depth confidence and Beer-Lambert path remain; same-UV foam receives full active-water coverage. Air-side visible intersection, not hidden first-hit, closed-volume inside/outside or deformed underwater exit."
+                : "Legacy: static-seabed donor policy and original Film coverage.",
+            ["waterlineFoam"] = scene.IntegratedShoreFoam
+                ? "IntegratedLab: existing current vertex Field.x is signed pre-Film contact depth; y/z/w retain prior diagnostics. Contact=min(actual rendered water minus ground, interpolated signed depth)>1.5mm. Closed Lab3.8s template follows current water; no Lab ageing or fracture. Legacy white appearance is disabled; old field.x optical readers are inactive."
+                : scene.ContinuousCrest
+                ? "Continuous microfoam support rim uses the same-frame curved Wash Leading q2.65-4.6m and pre-lift wet/land support; exact gradients add <=3cm fresh relief. Retained thin contact does not receive that tall rim: transported tail relief and closed strand bodies remain separate. Game-private Float4 field v3 x/y/z/w=fresh clump-weighted support/current coarse transported optical rim crown/fresh Wash Leading/current coarse transported body-or-rim support. Y was unused unlifted Film depth in v2; Geometry contact and normal Film depth readers are unchanged. Crown=(1-(1-c)^6)*rimSupport*live*(1-Wash.Leading)^2 from the same raised Geometry; take Max(fineDensity*coarseSupport,Crown*fineApertureGate) before existing birth/depth gates so the same-cohort response stays <=coarseSupport. Fine aperture gate reuses the same optical opening: Lerp(Saturate(4*O),1,unresolvedFootprint). Resolved empty pores break the coarse crown; unresolved footprints keep the original coarse support. No second texture read or new cohort. This brightens raised rims without refilling flat interiors. Fresh rim height=x*.03m. W already includes cohort live coverage and (1-Wash.Leading)^2; it is not ground height. The same raster triangle and active-water Graph.When read W to limit transported optical coverage to the actual coarse shape, with view-filtered fine detail only attenuating it. Edge core uses fresh X .20-.52 (height.6-1.56cm); dense centers require X .48-.74 (height1.44-2.22cm) times fresh Z .50-.85. Lower skirt preserves the same transported apertures. Same atlas/History/Pass counts; Film receives foam once. Unresolved centimetre pores remain material detail, not 2cm Geometry holes or a fluid/gas solver."
+                : "Off: original foam and Film composition preserved.",
+            ["opaqueShoreFoam"] = scene.OpaqueShoreFoamClumps
+                ? $"Lifecycle={ShoreFoamClumpRecipe.ReadLifecycle()}. 256 closed small lobes and 36 rear strands share a fixed-topology CPU mesh and previous-successful deformation Motion. Fresh lobes follow current wash phase. Cohort retains the rear lobes/strands using absolute elapsed and their birth-fixed author ground shelf support, independent of the current wave's sawtooth phase. Maximum retained age {ShoreFoamClumpRecipe.CohortMaximumAgeSeconds}s; components become fully buried before identity reuse. Initial elapsed0 has no invented prior cohort. Age drives transport, shrink, neck separation and disappearance across the7.5s wave seam. Legacy preserves phase-local burial. Birth shelf/3cm author seating is not exact GPU spectral contact; real current water Depth/ObjectId submersion remains. Closed overlapping components are authored shapes, not a merged fluid/gas volume. Same Sun/Sky and geometry Shadow, atlas resources, vertex/index count and Motion contract."
+                : "Off: no opaque waterline mesh or grain Material specialization.",
+            ["opaqueShoreFoamShape"] = scene.OpaqueShoreFoamClumps
+                ? $"{ShoreFoamClumpRecipe.ClusterCount} groups x{ShoreFoamClumpRecipe.LobesPerCluster} fixed lobe IDs across {ShoreFoamClumpRecipe.QualityWidth}m, with12 roots/{ShoreFoamClumpRecipe.StrandCount} closed strips. Cohort selects low leading pads and a rear Y network; Legacy retains unequal high shoulders and original front/rear offsets. Lobe16side/3ring; strand14side/13ring; {ShoreFoamClumpRecipe.VertexCount} vertices/{ShoreFoamClumpRecipe.IndexCount} indices/{ShoreFoamClumpRecipe.VertexCount*32+ShoreFoamClumpRecipe.IndexCount*4} logical bytes. Immutable local UV and component identity. Local grain Normal1.6, roughness.98, emission0; exact-ID public GBuffer lighting uses same Sun/Sky/Shadow and a6cm porous-body approximation, not a BSSRDF or resolved gas volume. C1 footprint fade and local cavity detail remain. Appearance confidence cap.55 with ordinary.56 HistoryWeight gives maximum.308; ordinary IDs preserve their confidence. Birth support is an author ground estimate, separate from current raster submersion. Fixed topology preserves the prior-successful deformation stream; CPU generation/hash/upload cost remains."
+                : "Off: no opaque waterline shape specialization.",
+            ["cohortShoreNetwork"] = "Cohort-only authored layout:128 low moving-front lobes and128 retained low shells attached to12 asymmetric Y cells using36 existing closed strips. The retained shells follow the selected carrier curve, tangent, pocket backwash, local born/gone/cut and low section instead of separate round pads; original Birth/ID/retirement limit remains. V19 narrow branch widths and aperture placement remain; no broad angular joint or welded fluid volume. Terrain-constrained endpoints and real BirthWashSupport/Raster submersion remain necessary. Fixed19424vertices/113040indices, Mesh payload, Pass/resource/History and deformation Motion remain. Separate Carrier checks describe sampled CPU supports, not visual acceptance or reference quality.",
             ["continuousBreakupContract"] = scene.ContinuousCrest
-                ? "Four nonoverlapping fixed along-shore C2 patches start collapse at distinct packet phases. Exact height product gradients/rate, same collapse reduces the actual lip and fresh coverage. Impact starts at patch phase+.25→+.65s, fades at +1.5→+2.3s; forward q support rises -.10→.25m and fades 1.8→3m. This wider source is injected through the same .002-.025m thin-wet/.35-.8m shallow gate into existing Coast material History and shoreward flow proxy. Last source ends5.85s before7.5s seam. Absolute material clock/age/retention remain; not observed collision, detached gas foam, self-shadow or conserved breaking dynamics."
+                ? "Four nonoverlapping along-shore C2 patches begin local collapse, then the remaining packet joins a common C1 spill at phase3.4→5.2s. E=C+(1-C)*B; exact X/rate product derivatives lower both real height and lip. Packet added height is bounded by .1782m after full spill; total FFT/Film height is not that bound. Fresh optical aeration retains its separate declared support. Impact uses the same delayed rise/fade and finite packet width for broad birth, unioned with local patches before the unchanged wet/shallow gate and material History. Broad impact ends5.7s, last local source5.85s, before7.5s seam. Absolute material clock/age/retention remain; not collision, gas foam, self-shadow or conserved breaking dynamics."
                 : "Off: original packet and foam source preserved.",
             ["scope"] = "CPU phase-ensemble spectrum before depth attenuation, events and drawing-grid interpolation; not a GPU frame or measured crest-to-trough height",
             ["worldUnit"] = "metre",
@@ -452,13 +520,18 @@ internal static class TidalCoveSourceInspection
             ["slopeUnit"] = "dimensionless",
             ["source"] = "TidalCoveScene.Waves; the exact owned quantized FFT coefficients",
             ["waterDiagnostic"] = TidalCovePipeline.ReadDiagnostic().ToString(),
-            ["shoreLayerDiagnostic"] = TidalCovePipeline.ShoreLayerDiagnostic ? "Layers" : "None",
-            ["shoreLayerChannels"] = "R=final Signal foam coverage; G=rendered Film surface coverage; B=Lreflection/(1+Lreflection), where Lreflection includes surface coverage, one-minus-foam and IOR1.333 Fresnel. Same View/clock before Motion aliases Signal. Diagnostic omits Air/Temporal/Lens; displayed channels still pass through target presentation and are not raw tensor measurements.",
-            ["foamTailAppearanceCore"] = scene.SurfPacket ? "SurfPacket Material: e=q*(1-S(1.5,8,meanAge)), core=e*(1.8-.8e) shared by current Geometry and appearance. Retained cohort follows ground as a wet residue up to .018m plus .035m core; empty state adds zero. Held wetness=e/(e+.01). Fresh optical coverage=1-(1-CrestFoam)^2; fresh/retained depth gates are separate. Absolute History clock/material coordinates remain; no invented continuous rate." : "Reference Material: replace stored detail input coverage q by [q*(1-S(1.5,8,meanAge))]^2, matching the normalized tail Geometry core before its contact envelope. Existing detail erosion, material coordinates/deformation, residual age opacity and rendered-depth gate remain. History/source/fresh coverage are unchanged; not per-cohort transport or breaking.",
+            ["shoreLayerDiagnostic"] = TidalCovePipeline.SourceDiagnosticMode.ToString(),
+            ["shoreLayerChannels"] = TidalCovePipeline.SourceDiagnosticMode.ToString() is "Fresh" or "Transported" or "Edge"
+                ? "R=selected post-gate Fresh/Transported/Edge optical coverage from the same Signal.w; G=raw current geometric Film coverage; B=max(G,R). B is this selected diagnostic blend, not the normal combined coverage or exact-ID Raster override. Fresh is current crest/rest-coordinate detail; Transported is retained mean-cohort detail after birth/leading/depth gates; Edge is the current waterline-rim detail. No extra stored cohort. Compare identical clock/Camera. Diagnostic omits Air/Temporal/Lens; target presentation still grades channels, so use Signal tensor for numerical measurements."
+                : "Layers: R=final combined Signal foam coverage; G=raw rendered Film surface coverage; B=Lreflection/(1+Lreflection), where Lreflection includes raw Film coverage, one-minus-foam and IOR1.333 Fresnel. Same View/clock before Motion aliases Signal. Diagnostic omits Air/Temporal/Lens; displayed channels still pass through target presentation and are not raw tensor measurements.",
+            ["foamTailAppearanceCore"] = scene.IntegratedShoreFoam ? "IntegratedLab: legacy water/sand white appearance is disabled; shared Lab3.8s real pores and H/rho are seated on current GPU water. Template topology is fixed; Lab ageing/fracture is not integrated." : scene.ContinuousCrest ? "Continuous: e=q*(1-S(1.5,8,meanAge)), coverage=e^2 shared by appearance/Geometry. Both use transported birth coordinates, age.25-3.3s and coverage for B2.6m holes/R.70m bridges; coordinate deformation stretches them without an extra scalar-strain threshold. Optical retained density keeps the actual squared tail coverage rather than promoting raw coverage>=.4 to full white. Its rim=4O(1-O)*(1-(1-c)^6) unions with interior O*lerp(.16,.01,age)*c; unresolved area proxy(.42-.30age)*c. Bright rims retain a thicker optical path while drained flat interiors keep actual density. Coarse geometry opening width.12593 resolves the rim at the existing grid; fine view-filtered opening width remains separate. Stored mass is unchanged. Geometry reads same-clock premultiplied four-cell moments at final folded worldXZ. Exact bilinear cohort quotient/product gradients and C1 convex four-tap atlas interpolation (including6t(1-t) derivatives) shape accompanying water body .004m and rim .008m; closed carrier shells own the visible foam volume and the existing conservative .095m relief Bounds remain. Coarse body-or-rim support already includes live coverage and (1-Wash.Leading)^2, and is published in game-private Float4 field v3 W; Y publishes the current geometric rim crown bounded by that support. Signal uses fine optical density within coarse W support; it no longer Max-promotes coarse Y crown to an independent white population. Y remains the Geometry relief diagnostic. An added same-atlas G read at transported material coordinate .27m supplies S(.62,.78) porous coverage; footprint.015-.060m tends to area.84. Both resolved and unresolved optical tail area retain this filtered grain. The former coarse crown was refilling fine drainage with large white plate outlines. Ground hold=coverage/(coverage+.01)*support; zero support adds no wet-residue lift. Folded-world and pre-fold Wash rest derivatives remain separate through actual parameter tangents. Fixed B mip4/R mip6 and .42857m footprint resolve coarse boundaries; C1 atlas interpolation retains four-tap bounds but does not reproduce affine fields, and cohort gradient/raster triangle limits remain; view-filtered fine detail only attenuates matching optical coverage and does not create 2cm Geometry holes. Normal display retains successful-vertex deformation Motion; source diagnostics omit Motion/Temporal explicitly. CPU closed clump Motion is declared separately by shoreFoamMotion. Empty/cold/Clear is zero, corrupt/epoch mismatch is rejected. No new Pass/History, elapsed-clock texture phase, continuous History rate or physical fracture. Sand shares transported coordinate/age/aperture but uses actual core density for its rim, without the water rim exponent6 optical boost. Sand-only drained opening interiors apply no neutral foam BaseColor/Roughness tint, exposing actual wet-sand material; raised pore rims remain. Water interior density and stored foam are unchanged. Background exact-ID diagnostic identified the large inactive-water gray patches as coast terrain ID2; sand BaseColor/Roughness appearance is separate from water Film. Stored mass and water rim policy remain unchanged." : scene.SurfPacket ? "SurfPacket Material: e=q*(1-S(1.5,8,meanAge)), core=e*(1.8-.8e) shared by current Geometry and appearance. Retained cohort follows ground as a wet residue up to .018m plus .035m core; empty state adds zero. Held wetness=e/(e+.01). Fresh optical coverage=1-(1-CrestFoam)^2; fresh/retained depth gates are separate. Absolute History clock/material coordinates remain; no invented continuous rate." : "Reference Material: replace stored detail input coverage q by [q*(1-S(1.5,8,meanAge))]^2, matching the normalized tail Geometry core before its contact envelope. Existing detail erosion, material coordinates/deformation, residual age opacity and rendered-depth gate remain. History/source/fresh coverage are unchanged; not per-cohort transport or breaking.",
             ["surfaceTimeModel"] = TidalCovePipeline.ReadSurfaceTimeModel(view == "Underwater").ToString(),
             ["foamTransport"] = TidalCovePipeline.ReadFoamTransport(view == "Underwater").ToString(),
             ["foamDeformation"] = TidalCovePipeline.ReadFoamDeformation(view == "Underwater").ToString(),
             ["foamMaterialScope"] = "coverage-premultiplied mean age and birth-plane coordinates; bilinear quotient differential in plane metres, positive determinant and four supported same-clock cells; largest map singular value filters material detail, inverse smallest value opens age-dependent holes; unsupported finite maps explicitly use identity differential/confidence zero; appearance erosion only; no strain History, cohort distribution, physical fracture or conservative finite-volume solver",
+            ["foamCompositing"] = scene.ContinuousCrest ? "Independent screen coverage f. Total surface s=f+(1-f)*film preserves the dry float32 lower bound; only the inner Color mixture uses f/s (zero when both are zero), so final foam coefficient is f and water coefficient is film*(1-f). Raw Signal coverage, foam lighting, diagnostics and real raster visibility are unchanged. The declared raster foam donor may require full surface coverage. Rear relief height/gradient use actual squared tail density rather than saturating to full thickness at core .16; support and optical crown remain separate. Film still uses the final raised water depth; this does not recover a pre-lift water surface." : "Legacy: foam coverage within the complete water surface, followed by the existing surface coverage mix.",
+            ["wetSandAppearance"] = scene.ContinuousCrest ? "Same persistent wetness and .62 wet albedo gain; wet roughness .50 instead of .32 reduces the exposed sand reflection veil. Continuous-only material adjustment; Film coverage .040 and water Fresnel/radiance remain unchanged. This does not solve raised Film or refracted fallback colour matching." : "Legacy wet colour gain .62 and roughness .32 retained.",
+            ["swashFilmAppearance"] = scene.ContinuousCrest ? "Shallow trailing/residual swash optical proxy only: same six C2 packet offsets, width, .7..1.5 rear rise and terrain land start -.12.. .02m. Residual shallow film is not excluded above the active Wash source upper land ceiling .50m. No current-wash expiry or leading-end cutoff. At each phase wrap a .25s C1 blend joins the same shallow mask value to avoid a path-reset flash. Rendered depth .12.. .35m restores the former Film response for deeper water; full shallow trailing mask scales geometric Film to .04. Colour owns a separate tidalSwashFilmPhase updated from the same packet clock; independent fresh foam coverage, raw Signal, Geometry, water Fresnel and same-UV submerged foam s=1 remain. This is not exact pre-relief depth or cohort age. ShoreLayers green is still raw geometric Film, not this optical proxy." : "Legacy Film optical coverage unchanged.",
             ["coast"] = TidalCovePipeline.ReadSurfaceTimeModel(view == "Underwater") == TidalCoveSurfaceTimeModel.Spectral
                 ? "bounded authored swash; same-clock FFT parametric derivative and packet derivative, exact local bilinear cell gradient and positive horizontal-J conversion to fixed-world height rate; same runup/film chain; capped waterline-flow proxy, not water-particle velocity or conserved transport"
                 : "explicit Proxy baseline: bounded authored swash; common signed triangle terrain and same-frame offshore field; rate=-worldGradient dot authored velocity(1.3,1.8); excludes packet rate; not exact FFT rate or conserved transport",
@@ -475,7 +548,7 @@ internal static class TidalCoveSourceInspection
             ["fineWaveQuality"] = TidalCovePipeline.ReadFineWaveQuality().ToString(),
             ["geometryDetail"] = geometryDetail ? "Grid" : "Virtual",
             ["geometryDetailContract"] = scene.ContinuousCrest
-                ? "CoastalParametric: fixed 97x193 UV topology; central24x13m cells.375x.1015625m; same FFT4..24m and eight virtual fine-wave modes including 3.2m bridge. GeometryDetail Virtual is explicit: no pre-fold G height or post-fold G subtraction; Grid is rejected until surface differential transport is implemented. Foam-tail relief retains its independent Geometry clock. Same-frame surface/ground/clock feed independent C2 shoulder and lip profiles bounded .88m shoreward/.24m lift with exact spatial tangents. Successful prior vertices provide generic Motion; no camera HeightOnly/placement contract."
+                ? "CoastalParametric: fixed 169x193 UV topology; central18x13m cells.16071428x.1015625m; same FFT4..24m and eight virtual fine-wave modes including 3.2m bridge. GeometryDetail Virtual is explicit: no pre-fold G height or post-fold G subtraction; Grid is rejected until surface differential transport is implemented. Foam-tail relief retains its independent Geometry clock. Same-frame surface/ground/clock feed independent C2 shoulder and lip profiles bounded .88m shoreward/.24m lift with exact spatial tangents. Successful prior vertices provide generic Motion; no camera HeightOnly/placement contract."
                 : localGeometry
                 ? "CameraLod Grid: post-film A*G with same accepted corner/clock; nested separable C2 squared-coordinate windows and near/middle Gaussian gains; 3near/1middle/0far modes; full window and shore product-rule gradients; signed P-A*G and original full-P² roughness. Fixed-corner analytic rate excludes placement motion; actual previous vertices supply Motion. Current vertices supply every reader corner; triangle interpolation error remains. FFT4m stays global; no extra Pass/History."
                 : "Grid: post-film render-only A*G height with mean-depth smoothstep shore envelope and product-rule gradient; fixed grid Gaussian and axis Nyquist margin; signed shading/caustic residual P-A*G keeps original unmasked target; reflection lost power remains full-P squared, including correlated covariance; raster interpolation introduces measured residual error; previous successful geometry supplies Motion; no extra Pass/Buffer/History; contact/rate/foam remain macro model",
@@ -504,7 +577,7 @@ internal static class TidalCoveSourceInspection
             ["waterLighting"] = TidalCovePipeline.ReadWaterLighting(scene.ReferenceCoastQuality)
                 ? "Public ScatteringRadiance is a same-Sun/positive baked-Sky single-scattering source with RGB albedo (.025,.18,.28), phase g=.35 and geometry Shadow. Existing Beer-Lambert paths and Fresnel remain explicit. TransmissionRadiance uses a local .065-.65m crest slab, capped view/Sun paths3m, water extinction plus neutral microbubble scattering.9/m. Its same support suppresses bulk direct Sun scattering. No underside intersection, cloud-ground Shadow, multiple-scattering or energy-conserving whole-water solve."
                 : "Legacy: existing fixed ScatteringColour, no additional crest radiance.",
-            ["whitewaterGeometry"] = scene.ContinuousCrest ? "Continuous: same-frame sea vertex stream, one dense fixed-rest parametric mesh, independent C2 shoulder/lip profiles and exact product-rule tangents, bounded .88m lean/.24m lift, smooth phase and wet/lateral support. No detached segmented cap or rigid fragments. Fresh support and pore coordinates both use surface UV/rest; planar-rest footprint is not an arclength metric. Opaque sea folds can overlap; no self-collision, resolved gas volume, physical breakup or spray." : scene.BreakingCrest ? "Breaking: same Curved height field/foam source plus 32 fixed local curl sections and 48 opaque whitewater fragments; CPU phase/path drives forward lean, fall and flattened impact via public instance transforms, stable identities/rigid Motion. Same Sun/Sky/geometry Shadow, full lifecycle AABB in shadow fit. No per-frame mesh synthesis/readback, new Compute/binding/History or fluid solver. Mean-water/packet/ground anchors are not exact GPU spectral contact; fine porous foam/spray and continuous breaking are unfinished." : scene.SurfPacket ? "SurfPacket: six compact C2 bells share curved-front offset and density, .65m wave plus <=.16m whitewater roller, exact world gradient/rate; old crest shell disabled. Retained tail has bounded ground-following residue, exact spatial gradient and previous-successful Motion. Height field, not overturning or physical foam volume." : scene.GeometryGrid == TidalCoveGeometryGrid.CameraLod
+            ["whitewaterGeometry"] = scene.IntegratedShoreFoam ? "IntegratedLab CoastalBody: four16m camera-independent templates cover REST X[-32,32]. A narrow irregular supply spine and connected drainage branches share density/thickness; adaptive top and pore walls follow the refined contour. Walls end0.2mm below the actual GPU water/ground seat; the hidden bottom is explicitly open. Smooth transported normals do not include the full contact Jacobian. No second water plane/readback. Fixed template3.8s: no ageing/fracture/Previous World or underwater-volume support. Foam is outside water History and drawn before common Air/Lens." : scene.ContinuousCrest ? "Continuous: same-frame sea vertex stream, one dense fixed-rest parametric mesh, independent C2 shoulder/lip profiles and exact product-rule tangents, bounded .88m lean/.24m lift, smooth phase and wet/lateral support. No detached segmented cap or rigid fragments. Fresh support uses surface UV/rest and the same crest-q, local collapse and roll temporal support. The wide raw aerated band no longer paints the entire face after collapse. Active froth is a dense local lip, with visible-height .23m G detail restricted to .85-1 porosity; macro REST/height R openings are reserved for drained material, not the breaker body. The same fine mask gates dense Edge. Stored planar foam fades on steep faces; actual geometry and liquid normal stay unchanged. Elevated exposed foam uses a conditional C1 world appearance field for its own lighting Normal:65mm cells/14mm amplitude, view-footprint mean filtering, one pure Native and no added resource. Water reflection/refraction do not use this Normal. This is an optical creation-domain fix, not detached gas volume, measured entrainment, spray or a fluid solver. Fine shell G/A pores remain separate. Existing world/view footprint is not an arclength metric or material tracking. Opaque sea folds can overlap; no self-collision, resolved gas volume, physical breakup or spray." : scene.BreakingCrest ? "Breaking: same Curved height field/foam source plus 32 fixed local curl sections and 48 opaque whitewater fragments; CPU phase/path drives forward lean, fall and flattened impact via public instance transforms, stable identities/rigid Motion. Same Sun/Sky/geometry Shadow, full lifecycle AABB in shadow fit. No per-frame mesh synthesis/readback, new Compute/binding/History or fluid solver. Mean-water/packet/ground anchors are not exact GPU spectral contact; fine porous foam/spray and continuous breaking are unfinished." : scene.SurfPacket ? "SurfPacket: six compact C2 bells share curved-front offset and density, .65m wave plus <=.16m whitewater roller, exact world gradient/rate; old crest shell disabled. Retained tail has bounded ground-following residue, exact spatial gradient and previous-successful Motion. Height field, not overturning or physical foam volume." : scene.GeometryGrid == TidalCoveGeometryGrid.CameraLod
                 ? "CameraLod: unchanged birth shell0-.08m/wet.2-.4m and three clocked lobes. Transported tail squares effective coverage/age relief, supported by unlifted contact S(.025,.12)*(1-S(.18,.6))*d/(d+.1); bounded0-.035m and<=.35*contactDepth. Exact spatial product derivative shapes actual normals; shared contact/ground, no extra query. Grid detail and prior-successful Motion retained; no continuous tail rate or physical foam solver."
                 : "Reference Spectral birth shell0-.08m/wet.2-.4m retained. Grid tail uses current effective-coverage squared, unlifted-contact shallow band.025-.12/.18-.6m and rational depth cap<=.35*d with product-rule gradient. Frame-local sample-and-hold; successful-vertex Motion records real completed changes. No added Pass/History; not conserved foam volume or overturning.",
             ["foamTailMaximumHeight"] = TidalCovePipeline.ReferenceFoamTailMaximumHeight.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
@@ -512,7 +585,7 @@ internal static class TidalCoveSourceInspection
                 ? "eight sparse analytic ellipsoid chords in existing Coastal Air; fixed shoreline supports use current Coast coverage/mean age/completed clock; same opaque Depth and shared Sun/Shadow/Sky. No added Pass/History or retained droplet identity; not crest-ejection particle simulation."
                 : "off",
             ["geometryGrid"] = scene.GeometryGrid.ToString(),
-            ["geometryDensityLayout"] = scene.ContinuousCrest ? "Fixed rest knots X(-32,-15,9,32), Z(-40,-8,5,16), UV(0,1/6,5/6,1). Central64x128 cells .375x.1015625m; outer X16 each, Z32 each. One continuous topology; no camera placement."
+            ["geometryDensityLayout"] = scene.ContinuousCrest ? "Fixed rest knots X(-32,-12,6,32), Z(-40,-8,5,16), UV(0,1/6,5/6,1). Central112x128 cells .16071428x.1015625m; outer X28 each, Z32 each. One continuous topology; no camera placement."
                 : scene.GeometryGrid == TidalCoveGeometryGrid.CameraLod
                 ? "One shared-vertex97x97 rectangle, axis cell scales.5/1/2; knots.125/.25/.75/.875; acceptedworld inverse/previous triangle Motion; height-only. Explicit SmoothCell interpolates cornerC1 without independent ring/topology morph. Current-corner local analytic3/1/0 filter; mainFFT4m cutoff global."
                 : "Uniform rectangle; original geometry detail and FFT settings retained.",
@@ -544,7 +617,7 @@ internal static class TidalCoveSourceInspection
             ["cloudLightingReconstructionPolicy"] = "Auto selects C1 convex fraction weights only for Cumulus; Linear explicitly keeps the public trilinear reader. Same8 strict taps/knots/resource and invalid-tap propagation; C1 smooths derivative transitions but does not preserve affine fields or add LUT detail. Cumulus weakens high-frequency body erosion inside dense lobes while retaining stronger edge erosion; fixed16/8 still have unresolved undersampling. No cloud Temporal/jitter or extra Pass/History.",
             ["cloudTransport"] = $"finite world-space 3D density with nine connected rounded puffs and three value-noise scales; Beer-Lambert resolved view{scene.CloudViewSteps}/reflection{scene.CloudReflectionSteps}, common retained16x16x32 to-Sun transmission LUT/sun16; solar single scattering/self shadow plus explicit isotropic Sky fill; not cloud multiple scattering; static density, no separate Cloud Temporal History",
             ["cloudCumulusPolicy"] = "Cumulus: fixed original world puffs and orthonormal noise basis, .024/.13/.26 per-metre bands and body erosion. Density shape box stays(-80,16,-180)..(80,56,-20); view/reflection and solar LUT share the tighter union of the same9 ellipsoid supports plus.05m margin. Balanced16/8, explicit VisibleHigh32/8 or High32/16. Same immutable density delegate and Sun; HG anisotropy.68/Sky mean fill*.4. Legacy keeps original box/density/.55/full Sky mean. LUT texel count/Pass/History unchanged; no general alias or multiple-scattering/Temporal certification.",
-            ["foamDetail"] = scene.SurfPacket ? "Owned Data atlas at transported absolute material coordinates; current breakup/age/cohort density and differential filtering, fresh 1m patch versus retained1.5m patch. No periodic texture relocation or simulated gas/fracture." : "owned seamless Data texture; current same-frame Coast flow in X/Z, two-phase advection and inverse stretch; mip/explicit world footprint; breakup and bubbles are authored shading, not simulated gas or breaking"
+            ["foamDetail"] = scene.ContinuousCrest ? "Existing128 RGBA Data atlas: G grain/A fine cap bits retained at every mip. R contains unequal broad drainage masses; B contains four unequal connected curved openings with sparse off-grid small pores. Static level set age growth and area mips retain the existing channel meanings. Both optical and Geometry declarations use the same selected owned texture; coarse B mip4/R mip6 retain actual contrast. Legacy uses the original payload. Public typed C# aperture/bridge construction on transported mean-age coordinates, three tail taps and approximate unresolved area response. Fresh fill uses actual vertex-field Wash support; wet sand shares tail aperture. No new texture resource, Native limit, Pass, History or simulated fracture." : scene.SurfPacket ? "Owned Data atlas at transported absolute material coordinates; current breakup/age/cohort density and differential filtering, fresh 1m patch versus retained1.5m patch. No periodic texture relocation or simulated gas/fracture." : "owned seamless Data texture; current same-frame Coast flow in X/Z, two-phase advection and inverse stretch; mip/explicit world footprint; breakup and bubbles are authored shading, not simulated gas or breaking"
         });
     }
 }

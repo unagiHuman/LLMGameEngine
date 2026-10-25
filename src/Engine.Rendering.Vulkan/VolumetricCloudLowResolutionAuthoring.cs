@@ -140,6 +140,6 @@ public static class VolumetricCloudLowResolutionAuthoring
         var history = temporal is null ? null : CloudTemporalAuthoring.Build(composer, source, transport, prefix, options, temporal);
         if (history is not null) transport = history.Resolved;
         var output = VolumeTransportAuthoring.Composite(composer, source, input, transport, prefix);
-        return new(prefix, options, resolutionOptions, source, input, transport, output, lightingLut, history);
+        return new(prefix, options, transport.Options, source, input, transport, output, lightingLut, history);
     }
 }

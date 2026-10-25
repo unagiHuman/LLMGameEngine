@@ -3,7 +3,10 @@ using Engine.Rendering;
 namespace Engine.Rendering.Vulkan;
 
 public sealed record PipelineApplyResult(bool Applied,long Revision,string? Code,PipelineFrameCapture? Frame,ForwardNativeResources? CandidateTeardown,ForwardNativeResources? PreviousTeardown)
-{ public RenderingAuthoringDiagnostic[] AuthoringDiagnostics {get;init;}=[]; }
+{
+    public RenderingAuthoringDiagnostic[] AuthoringDiagnostics {get;init;}=[];
+    public RenderGeometryFailureDiagnostic? GeometryFailure {get;init;}
+}
 
 /// <summary>One-owner transaction boundary for the opt-in pipeline, independent of simulation and legacy Console snapshots.</summary>
 public sealed partial class PipelineDevelopmentSession:IDisposable
@@ -35,6 +38,7 @@ public sealed partial class PipelineDevelopmentSession:IDisposable
     public TransientBufferReuseObservation InspectTransientBufferReuse(){Own();return current.InspectTransientBufferReuse();}
     public RenderComputeReuseObservation[] InspectComputeReuse(){Own();return current.InspectComputeReuse();}
     public RenderGeometryValidationObservation[] InspectGeometryValidation(){Own();return current.InspectGeometryValidation();}
+    public RenderGeometryFailureDiagnostic? InspectGeometryFailure(){Own();return current.InspectGeometryFailure();}
     public void ResetComputeReuse(string reason="explicit"){Own();current.ResetComputeReuse(reason);}
     public RenderDeviceCapabilities Capabilities=>current.Capabilities;
     public VulkanDeviceInfo DeviceInfo {get{Own();return current.DeviceInfo;}}
@@ -44,6 +48,7 @@ public sealed partial class PipelineDevelopmentSession:IDisposable
     public float[] ReadDirectionalShadow(string id,int cascadeIndex=0){Own();return current.ReadDirectionalShadow(id,cascadeIndex);}
     public DirectionalShadowObservation[] InspectDeferredShadows(){Own();return current.InspectDeferredShadows();}
     public float[] ReadDeferredShadow(int cascadeIndex=0){Own();return current.ReadDeferredShadow(cascadeIndex);}
+    public float[] ReadDeferredShadow(int x,int y,int width,int height,int cascadeIndex=0){Own();return current.ReadDeferredShadow(x,y,width,height,cascadeIndex);}
     public ForwardReadbackObservation? LastDirectionalShadowReadback(){Own();return current.LastDirectionalShadowReadback();}
     public ForwardReadbackObservation? LastReadbackObservation(){Own();return current.LastReadbackObservation();}
     public RenderCompositionDeclaration? Composition=>current.InspectComposition();
@@ -133,9 +138,12 @@ public sealed partial class PipelineDevelopmentSession:IDisposable
                 if(effects.ColorPipeline?.Passes.FirstOrDefault(p=>p.Writes(resource)) is {} producer)
                 {subject="pass:"+producer.Id;connection=[subject,"resource:"+resource];}
             }
+            var geometryFailure=PipelineCandidateFailure.Snapshot(error);
             ForwardNativeResources? teardown=null;if(candidate is not null){candidate.Dispose();teardown=candidate.Resources();}
             return new(false,Revision,error is RenderContractException contract?contract.Code:error.GetType().Name,null,teardown,null)
-            {AuthoringDiagnostics=[RenderingAuthoringDiagnostics.FromException(error,subject,Revision,effects.ColorPipeline?.Composition?.Profile.Target,connection)]};
+            {GeometryFailure=geometryFailure,AuthoringDiagnostics=[geometryFailure is not null
+                ?geometryFailure.ToAuthoringDiagnostic(Revision,effects.ColorPipeline?.Composition?.Profile.Target)
+                :RenderingAuthoringDiagnostics.FromException(error,subject,Revision,effects.ColorPipeline?.Composition?.Profile.Target,connection)]};
         }
         var old=current;current=candidate;forward=nextForward;this.settings=settings;this.effects=effects;Revision++;old.Dispose();
         return new(true,Revision,null,frame,null,old.Resources());

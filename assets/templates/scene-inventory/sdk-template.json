@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 29,
+  "id": "scene-inventory-v1",
+  "targetFramework": "net10.0",
+  "runtime": "win-x64",
+  "factory": "InventoryLabWorld.Create",
+  "serializer": "ItemInventory",
+  "saveMigration": "engine-g6-inventory-strict",
+  "sourceFiles": [
+    "InventoryLabWorld.cs.template",
+    "InventoryArena.cs.template",
+    "Png.cs.template",
+    "Program.cs.template"
+  ],
+  "contentFiles": [],
+  "publicProjects": [
+    "Engine.Core",
+    "Engine.Contracts",
+    "Engine.Gameplay",
+    "Engine.Assets",
+    "Engine.Gameplay.Scene",
+    "Engine.Platform.Windows",
+    "Engine.Simulation",
+    "Engine.Physics",
+    "Engine.Physics.Session",
+    "Engine.Rendering",
+    "Engine.Rendering.Vulkan"
+  ],
+  "shaderFiles": [
+    "forward.vert.spv",
+    "forward.frag.spv",
+    "shadow.vert.spv",
+    "ui.vert.spv",
+    "ui.frag.spv",
+    "forward.frag.spv.reflection.json",
+    "material-default/package.json",
+    "ui-overlay.vert.spv",
+    "ui-overlay.frag.spv"
+  ]
+}

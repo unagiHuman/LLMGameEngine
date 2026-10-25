@@ -26,7 +26,7 @@ public static class VolumeTransportAuthoring
         VolumeTransportResolutionOptions options, Func<RenderShaderBuilder, ShaderVolumeTransportEvaluation> evaluate)
     {
         ArgumentNullException.ThrowIfNull(composer); ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(evaluate); options.Validate();
+        ArgumentNullException.ThrowIfNull(evaluate); options = RenderBuildConfiguration.ResolveVolumeTransportResolution(options);
         if (prefix is not { Length: > 0 and <= 24 } || !prefix.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
             throw new RenderContractException("VOLUME_RESOLUTION_PREFIX");
         composer.Resources.RequireVolumeResolutionCapacity(prefix, options.UseComputePair);
@@ -83,7 +83,7 @@ public sealed partial class ColorPipelineBuilder
     internal void RequireVolumeResolutionCapacity(string prefix, bool pairOutputs = false)
     {
         int withTone = passes.Count + (pairOutputs ? 3 : 4);
-        int combined = ResourceProfile == RenderResourceProfile.Extended ? 32 : 17;
+        int combined = CombinedCapacity;
         if (withTone > PassCapacity || withTone + images.Count + histories.Count > combined)
             throw new RenderContractException("VOLUME_RESOLUTION_PASS_BUDGET");
         if (buffers.Count + 2 > BufferCapacity) throw new RenderContractException("RENDER_BUFFER_CAPACITY");

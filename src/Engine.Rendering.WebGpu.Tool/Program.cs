@@ -11,6 +11,73 @@ static async Task<int> Run(string[] args)
 {
     try
     {
+        if(args.Length==4&&args[0]=="scene-alpha-sdk")
+        {
+            string alphaRoot=Path.GetFullPath(args[1]),alphaOutput=Path.GetFullPath(args[2]);
+            using var alphaCooker=new WebGpuShaderCooker(Path.GetFullPath(args[3]),Path.Combine(alphaOutput,"cache"));
+            string alphaShaderRoot=Path.Combine(alphaRoot,"assets/shaders");
+            var alphaFragment=MaterialShaderAuthoring.StraightAlphaFragment();
+            using(var alphaNativeCook=new Engine.Rendering.Vulkan.ShaderDevelopmentCooker(alphaRoot,Path.Combine(alphaOutput,"native-cook")))
+            {
+                var alphaPackage=alphaNativeCook.CookMaterial(alphaFragment).Package;
+                string alphaPackageDirectory=Path.Combine(alphaOutput,"material-alpha");Directory.CreateDirectory(alphaPackageDirectory);
+                foreach(var alphaFile in alphaPackage.ExportFiles())File.WriteAllBytes(Path.Combine(alphaPackageDirectory,alphaFile.Key),alphaFile.Value);
+            }
+            var alphaInput=WebGpuShaderInputs.FromFile(Path.Combine(alphaShaderRoot,"pipeline/hdr.slang"),"fragmentHdrMain",ShaderStage.Fragment,alphaShaderRoot);
+            string alphaSource=MaterialShaderAuthoring.Wrap(alphaFragment,MaterialShaderAuthoring.Vertex(),File.ReadAllText(Path.Combine(alphaShaderRoot,"w66-forward/forward.slang")),alphaInput.Source);
+            // Web RGBA8 is raw: decode each texel before explicit float interpolation; alpha stays linear.
+            alphaSource=alphaSource.Replace("baseMap.Load(","commonLoadBase(",StringComparison.Ordinal)+"\nfloat4 commonLoadBase(int3 p) { float4 t=baseMap.Load(p);return float4(decodeSrgb(t.rgb),t.a); }\n";
+            alphaInput=alphaInput with{Source=alphaSource};
+            WebGpuShaderArtifacts.Write(await alphaCooker.CookAsync(alphaInput),Path.Combine(alphaOutput,"shaders"),"hdr-alpha-fragment");
+            // Surface instance inputs are flat. Cook both stages from one wrapper, retaining the Web Y convention.
+            var alphaVertexInput=alphaInput with{Source=alphaSource+"\n[shader(\"vertex\")] VertexOutput commonVertexMain(VertexInput i) { VertexOutput o=vertexMain(i);o.position.y=-o.position.y;return o; }\n",EntryPoint="commonVertexMain",Stage=ShaderStage.Vertex};
+            WebGpuShaderArtifacts.Write(await alphaCooker.CookAsync(alphaVertexInput),Path.Combine(alphaOutput,"shaders"),"scene-alpha-vertex");return 0;
+        }
+        if(args.Length==7&&args[0]=="surface-game")
+        {
+            await SurfaceGameCook.Run(Path.GetFullPath(args[1]),Path.GetFullPath(args[2]),Path.GetFullPath(args[3]),Path.GetFullPath(args[4]),Path.GetFullPath(args[5]),Path.GetFullPath(args[6]));return 0;
+        }
+        if(args.Length==5&&args[0]=="surface-sdk")
+        {
+            string sdkRoot=Path.GetFullPath(args[1]),sdkShaders=Path.GetFullPath(args[2]),sdkOutput=Path.GetFullPath(args[3]),compiler=Path.GetFullPath(args[4]);
+            Directory.CreateDirectory(sdkOutput);
+            var sdkScene=new Samples.BrowserSurface.SceneDemo();var sdkPlan=sdkScene.Plan;
+            File.WriteAllText(Path.Combine(sdkOutput,"plan.json"),sdkPlan.CanonicalJson);
+            File.WriteAllText(Path.Combine(sdkOutput,"scene.json"),RenderSceneDocument.FromScene(sdkScene.Frame(new(6,4,8),-.55f,-.3f,16f/9,0).ToForwardFrameInput().Scene,
+                shadowEnabled:true,shadowSceneId:Samples.BrowserSurface.SurfaceRecipe.SceneId).CanonicalJson);
+            using(var cook=new Engine.Rendering.Vulkan.ShaderDevelopmentCooker(sdkRoot,Path.Combine(sdkOutput,"native-cook")))
+            {
+                string S(string p)=>Path.Combine(sdkShaders,p);
+                var paths=new Engine.Rendering.Vulkan.ForwardShaderPaths(S("forward.vert.spv"),S("forward.frag.spv"),S("shadow.vert.spv"),S("ui.vert.spv"),S("ui.frag.spv"),S("forward.frag.spv.reflection.json"));
+                using var capabilityProbe=new Engine.Rendering.Vulkan.ForwardRenderer(paths with{MaterialPackage=Engine.Rendering.Vulkan.MaterialShaderPackage.Load(S("material-default/package.json"))});
+                var defaultMaterial=cook.CookMaterial(MaterialShaderAuthoring.SurfaceFragment(),screenData:true).Package;
+                var graph=new Engine.Rendering.Vulkan.RenderTargetCompositionBuilder();
+                var caps=capabilityProbe.Capabilities;
+                var layout=RenderGBufferLayout.StandardHalf;
+                var geometry=cook.CookGBuffer(Samples.BrowserSurface.SurfaceRecipe.Fragment(),layout).Package;
+                var defaultGeometry=cook.CookGBuffer(defaultMaterial.Fragment,layout,defaultMaterial.Vertex).Package;
+                var definition=new Engine.Rendering.Vulkan.RenderDeferredPipelineDefinition("scene",Samples.BrowserSurface.SurfaceRecipe.SceneId,"main",defaultGeometry,
+                    cook.CookGBufferLighting(Samples.BrowserSurface.SurfaceRecipe.LightingProgram(),layout).Package,Samples.BrowserSurface.SurfaceRecipe.LightingBinding(),
+                    new Dictionary<string,Engine.Rendering.Vulkan.RenderGBufferPackage>{{"surface",geometry}});
+                // The presentation API renders 1920x1080. Declare its calculated logical
+                // closure, keeping the engine's existing 256 MiB maximum unchanged.
+                definition=definition.WithMemoryBudget(Math.Max(Engine.Rendering.Vulkan.RenderDeferredPipelineDefinition.DefaultMemoryBudget,definition.LogicalBytes(1920,1080)));
+                var deferred=graph.Deferred("scene",Samples.BrowserSurface.SurfaceRecipe.SceneId,"main",definition);
+                var nativePlan=graph.Compile(deferred.Color,Engine.Rendering.Vulkan.RenderTargetProfile.WindowsDeferred,caps,[new("geometry",true,["deferred-surface-v1"])]);
+                var library=new Engine.Rendering.Vulkan.MaterialProgramLibrary(new Dictionary<string,Engine.Rendering.Vulkan.MaterialShaderPackage>{{"surface",cook.CookMaterial(Samples.BrowserSurface.SurfaceRecipe.Fragment(),screenData:true).Package}});
+                File.WriteAllBytes(Path.Combine(sdkOutput,"surface.dpv"),Engine.Rendering.Vulkan.DevelopmentPipelinePackage.Create(
+                    defaultMaterial,null,new(256,144,256,144),paths,S("effects.comp.spv"),nativePlan,library));
+            }
+            using(var webCook=new WebGpuShaderCooker(compiler,Path.Combine(sdkOutput,"web-cache")))
+            {
+                string Shader(string name)=>File.ReadAllText(Path.Combine(sdkRoot,"assets/shaders",name));
+                await WebGpuRenderAuthoring.CookAsync(sdkPlan,webCook,Path.Combine(sdkOutput,"web/plan"),
+                    materialSources:new(Shader("w66-forward/forward.slang"),Shader("pipeline/hdr.slang")),postSources:new(Shader("pipeline/effects.slang")));
+            }
+            string sdkDefault=Path.Combine(sdkOutput,"web/shaders");Directory.CreateDirectory(sdkDefault);
+            foreach(string file in Directory.GetFiles(Path.Combine(sdkRoot,"assets/shaders/browser-scene")))File.Copy(file,Path.Combine(sdkDefault,Path.GetFileName(file)));
+            Console.WriteLine("Shared Surface, lighting and shadow products cooked: "+sdkOutput);return 0;
+        }
         if (args.Length == 0) throw new ArgumentException("example --output <new-directory> / publish --plan <json> --scene <json> --output <new-directory> --repository <root> --compiler <slangc> --cache <cache> [--verify true]");
         var options = new Dictionary<string,string>(StringComparer.Ordinal);
         for (int i=1;i<args.Length;i+=2)
@@ -18,15 +85,33 @@ static async Task<int> Run(string[] args)
         string Need(string key)=>options.TryGetValue(key,out var value)?Path.GetFullPath(value):throw new ArgumentException("Missing "+key);
         if (args[0]=="example")
         {
-            if (options.Keys.Except(new[]{"--output","--recipe"}).Any()||options.GetValueOrDefault("--recipe","scene") is not ("scene" or "view-material" or "motion" or "motion-history")) throw new ArgumentException("example --output <new-directory> [--recipe scene|view-material|motion|motion-history]");
+            if (options.Keys.Except(new[]{"--output","--recipe"}).Any()||options.GetValueOrDefault("--recipe","scene") is not ("scene" or "view-material" or "motion" or "motion-history" or "gbuffer" or "gbuffer-uv" or "geometry-motion" or "layer" or "lighting" or "cube" or "shadow" or "ibl")) throw new ArgumentException("example --output <new-directory> [--recipe scene|view-material|motion|motion-history|gbuffer|gbuffer-uv|geometry-motion|layer|lighting|cube|shadow|ibl]");
             string directory=Need("--output");NewDirectory(directory);
             bool viewMaterial=options.GetValueOrDefault("--recipe")=="view-material",motionRecipe=options.GetValueOrDefault("--recipe")=="motion";
             bool motionHistory=options.GetValueOrDefault("--recipe")=="motion-history";
-            File.WriteAllText(Path.Combine(directory,"plan.json"),(motionHistory?Showcase.CommonRendering.MotionHistoryRecipe.BuildPlan():motionRecipe?Showcase.CommonRendering.MotionRecipe.BuildPlan():viewMaterial?Showcase.CommonRendering.ViewMaterialRecipe.BuildPlan():Showcase.CommonRendering.ResourceRecipe.Build()).CanonicalJson+"\n");
-            File.WriteAllText(Path.Combine(directory,"scene.json"),(motionHistory?Showcase.CommonRendering.MotionHistoryRecipe.BuildScene():motionRecipe?Showcase.CommonRendering.MotionRecipe.BuildScene():viewMaterial?Showcase.CommonRendering.ViewMaterialRecipe.BuildScene():Showcase.CommonRendering.SceneRecipe.Build()).CanonicalJson+"\n");
+            bool gbufferRecipe=options.GetValueOrDefault("--recipe")=="gbuffer";
+            bool gbufferUvRecipe=options.GetValueOrDefault("--recipe")=="gbuffer-uv";
+            bool geometryMotionRecipe=options.GetValueOrDefault("--recipe")=="geometry-motion";
+            bool layerRecipe=options.GetValueOrDefault("--recipe")=="layer";
+            bool lightingRecipe=options.GetValueOrDefault("--recipe")=="lighting";
+            bool cubeRecipe=options.GetValueOrDefault("--recipe")=="cube";
+            bool shadowRecipe=options.GetValueOrDefault("--recipe")=="shadow";
+            bool iblRecipe=options.GetValueOrDefault("--recipe")=="ibl";
+            File.WriteAllText(Path.Combine(directory,"plan.json"),(iblRecipe?WebGpuIblRecipe.Build():shadowRecipe?WebGpuShadowRecipe.Build():cubeRecipe?WebGpuCubeRecipe.Build():lightingRecipe?WebGpuLightingRecipe.Build():layerRecipe?WebGpuLayerRecipe.Build():geometryMotionRecipe?WebGpuGeometryMotionRecipe.Build():gbufferUvRecipe?WebGpuGBufferUvRecipe.Build():gbufferRecipe?WebGpuGBufferRecipe.Build():motionHistory?Showcase.CommonRendering.MotionHistoryRecipe.BuildPlan():motionRecipe?Showcase.CommonRendering.MotionRecipe.BuildPlan():viewMaterial?Showcase.CommonRendering.ViewMaterialRecipe.BuildPlan():Showcase.CommonRendering.ResourceRecipe.Build()).CanonicalJson+"\n");
+            File.WriteAllText(Path.Combine(directory,"scene.json"),(iblRecipe?WebGpuIblRecipe.BuildScene():shadowRecipe?WebGpuShadowRecipe.BuildScene():cubeRecipe?WebGpuCubeRecipe.BuildScene():lightingRecipe?WebGpuLightingRecipe.BuildScene():layerRecipe?WebGpuLayerRecipe.BuildScene():geometryMotionRecipe?WebGpuGeometryMotionRecipe.BuildScene():gbufferUvRecipe?WebGpuGBufferUvRecipe.BuildScene():gbufferRecipe?WebGpuGBufferRecipe.BuildScene():motionHistory?Showcase.CommonRendering.MotionHistoryRecipe.BuildScene():motionRecipe?Showcase.CommonRendering.MotionRecipe.BuildScene():viewMaterial?Showcase.CommonRendering.ViewMaterialRecipe.BuildScene():Showcase.CommonRendering.SceneRecipe.Build()).CanonicalJson+"\n");
             Console.WriteLine(directory);return 0;
         }
-        if (args[0]!="publish"||options.Keys.Except(new[]{"--plan","--scene","--output","--repository","--compiler","--cache","--verify"}).Any())throw new ArgumentException("Unknown command or option.");
+        if (args[0]!="publish"||options.Keys.Except(new[]{"--plan","--scene","--output","--repository","--compiler","--cache","--verify","--image-filter-tiling","--screen-tile-classification","--zero-interval-reuse","--sample-specialization","--fixed-field-downsample"}).Any())throw new ArgumentException("Unknown command or option.");
+        bool imageFilterTiling=false;
+        if(options.TryGetValue("--image-filter-tiling",out var tileOption)&&!bool.TryParse(tileOption,out imageFilterTiling))throw new ArgumentException("--image-filter-tiling requires true or false.");
+        bool screenTileClassification=false,zeroIntervalReuse=false;
+        if(options.TryGetValue("--screen-tile-classification",out var screenTileOption)&&!bool.TryParse(screenTileOption,out screenTileClassification))throw new ArgumentException("--screen-tile-classification requires true or false.");
+        if(options.TryGetValue("--zero-interval-reuse",out var zeroOption)&&!bool.TryParse(zeroOption,out zeroIntervalReuse))throw new ArgumentException("--zero-interval-reuse requires true or false.");
+        bool sampleSpecialization=true;
+        if(options.TryGetValue("--sample-specialization",out var sampleOption)&&!bool.TryParse(sampleOption,out sampleSpecialization))throw new ArgumentException("--sample-specialization requires true or false.");
+        string fieldLevel=options.GetValueOrDefault("--fixed-field-downsample","0");
+        if(fieldLevel is not ("0" or "1" or "2"))throw new ArgumentException("--fixed-field-downsample requires 0, 1 or 2.");
+        int fixedFieldDownsample=int.Parse(fieldLevel,System.Globalization.CultureInfo.InvariantCulture);
         string root=Need("--repository"),output=Need("--output");
         var plan=RenderAuthoringPlanJson.Load(Need("--plan"));
         var check=WebGpuRenderAuthoring.Check(plan);
@@ -37,14 +122,15 @@ static async Task<int> Run(string[] args)
         if(sceneDocument is not null){var sceneCheck=sceneDocument.Check(plan,"webgpu",WebGpuRenderAuthoring.Profile);if(!sceneCheck.CanExecute){Console.WriteLine(RenderTargetSupportJson.Write(sceneCheck));return 2;}}
         bool hasMotion=plan.InspectPasses().Any(p=>p.Program is {} g&&RenderMotionSampling.RequiresMotion(g));
         using var scene=JsonDocument.Parse(sceneDocument is null?sourceScene:hasMotion?sceneDocument.ToWebGpuPacketJson(plan,PublicationBinding(sceneDocument,plan)):sceneDocument.ToWebGpuPacketJson(plan));
-        var packet=scene.RootElement.GetProperty("schemaVersion").GetInt32() is 2 or 3 or 4?scene.RootElement.GetProperty("scene"):scene.RootElement;
+        var packet=scene.RootElement.GetProperty("schemaVersion").GetInt32() is 2 or 3 or 4 or 5 or 6?scene.RootElement.GetProperty("scene"):scene.RootElement;
         if(sceneDocument is null)ValidateScene(packet,plan);
         NewDirectory(output);
-        using var cooker=new WebGpuShaderCooker(Need("--compiler"),Need("--cache"));
+        using var cooker=new WebGpuShaderCooker(Need("--compiler"),Need("--cache"),enableImageFilterTiling:imageFilterTiling,enableZeroIntervalReuse:zeroIntervalReuse,enableSampleSpecialization:sampleSpecialization,fixedFieldDownsampleLevel:fixedFieldDownsample);
         var shaders=new List<WebGpuShaderCliReceipt>();
         string shaderRoot=Path.Combine(root,"assets/shaders");
         var materialSources=new WebGpuMaterialShaderSources(File.ReadAllText(Path.Combine(shaderRoot,"w66-forward/forward.slang")),File.ReadAllText(Path.Combine(shaderRoot,"pipeline/hdr.slang")));
-        var receipt=await WebGpuRenderAuthoring.CookAsync(plan,cooker,Path.Combine(output,"plan"),materialSources:materialSources);
+        var postSources=new WebGpuPostShaderSources(File.ReadAllText(Path.Combine(shaderRoot,"pipeline/effects.slang")));
+        var receipt=await WebGpuRenderAuthoring.CookAsync(plan,cooker,Path.Combine(output,"plan"),materialSources:materialSources,postSources:postSources,screenTileClassification:screenTileClassification);
         var vertex=WebGpuShaderInputs.FromFile(Path.Combine(shaderRoot,"w66-forward/forward.slang"),"commonVertexMain",ShaderStage.Vertex,shaderRoot);
         vertex=vertex with { Source=vertex.Source+"\n[shader(\"vertex\")] VertexOutput commonVertexMain(VertexInput i) { VertexOutput o=vertexMain(i);o.position.y=-o.position.y;return o; }\n" };
         shaders.Add(WebGpuShaderArtifacts.Write(await cooker.CookAsync(vertex),Path.Combine(output,"shaders"),"forward-vertex"));
@@ -72,14 +158,63 @@ static async Task<int> Run(string[] args)
         shaders.Add(WebGpuShaderArtifacts.Write(await cooker.CookAsync(WebGpuShaderInputs.FromFile(fixture,"authoredMain",ShaderStage.Compute,Path.GetDirectoryName(fixture))),Path.Combine(output,"shaders"),"generated-bloom-compose"));
         File.WriteAllText(Path.Combine(output,"meshes.json"),packet.GetProperty("meshes").GetRawText());
         File.WriteAllText(Path.Combine(output,"scene.json"),scene.RootElement.GetRawText());
-        foreach(string name in new[]{"webgpu-renderer.mjs","webgpu-authoring.mjs","webgpu-scene.mjs","webgpu-view.mjs","webgpu-motion.mjs"})
+        foreach(string name in Directory.GetFiles(Path.Combine(root,"src/Engine.Rendering.WebGpu"),"webgpu*.mjs").Select(path=>Path.GetFileName(path)).Order(StringComparer.Ordinal))
             File.Copy(Path.Combine(root,"src/Engine.Rendering.WebGpu",name),Path.Combine(output,name));
         foreach(string name in new[]{"index.html","main.mjs","scene-verification.mjs","view-material-verification.mjs","motion-verification.mjs","motion-history-verification.mjs"})
             File.Copy(Path.Combine(root,"assets/showcase/render-authoring-webgpu",name),Path.Combine(output,name));
+        foreach(string extension in new[]{"mjs","css"})
+            File.Copy(Path.Combine(root,"eng/webgpu-sdk","render-game-startup-ui."+extension),Path.Combine(output,"startup-ui."+extension));
         File.Copy(Path.Combine(root,"LICENSE"),Path.Combine(output,"LICENSE"));
         var checks=new List<(string,bool)>();int validationShaderInvocations=0;
+        if(options.GetValueOrDefault("--verify")=="gbuffer")
+        {
+            checks.AddRange(await GBufferProbe.Run(cooker, output, materialSources, postSources));
+            if(checks.Any(x=>!x.Item2))throw new InvalidOperationException("GBuffer build-host verification failed: "+string.Join(",",checks.Where(x=>!x.Item2).Select(x=>x.Item1)));
+        }
+        if(options.GetValueOrDefault("--verify")=="gbuffer-uv")
+        {
+            checks.AddRange(await GBufferUvProbe.Run(cooker, output, materialSources, postSources));
+            if(checks.Any(x=>!x.Item2))throw new InvalidOperationException("GBuffer SurfaceUv build-host verification failed: "+string.Join(",",checks.Where(x=>!x.Item2).Select(x=>x.Item1)));
+        }
+        if(options.GetValueOrDefault("--verify")=="geometry-motion")
+        {
+            checks.AddRange(await GeometryMotionProbe.Run(cooker, output, materialSources, postSources));
+            if(checks.Any(x=>!x.Item2))throw new InvalidOperationException("Geometry Motion build-host verification failed: "+string.Join(",",checks.Where(x=>!x.Item2).Select(x=>x.Item1)));
+        }
+        if(options.GetValueOrDefault("--verify")=="layer")
+        {
+            checks.AddRange(await LayerProbe.Run(cooker, output, materialSources, postSources));
+            if(checks.Any(x=>!x.Item2))throw new InvalidOperationException("Selected Layer build-host verification failed: "+string.Join(",",checks.Where(x=>!x.Item2).Select(x=>x.Item1)));
+        }
+        if(options.GetValueOrDefault("--verify")=="lighting")
+        {
+            checks.AddRange(await LightingProbe.Run(cooker, output, materialSources, postSources));
+            if(checks.Any(x=>!x.Item2))throw new InvalidOperationException("Scene lighting build-host verification failed: "+string.Join(",",checks.Where(x=>!x.Item2).Select(x=>x.Item1)));
+        }
+        if(options.GetValueOrDefault("--verify")=="cube")
+        {
+            checks.AddRange(await CubeProbe.Run(cooker, output, postSources));
+            if(checks.Any(x=>!x.Item2))throw new InvalidOperationException("HDR Cube build-host verification failed: "+string.Join(",",checks.Where(x=>!x.Item2).Select(x=>x.Item1)));
+        }
+        if(options.GetValueOrDefault("--verify")=="shadow")
+        {
+            checks.AddRange(await ShadowProbe.Run(cooker, output, materialSources, postSources));
+            if(checks.Any(x=>!x.Item2))throw new InvalidOperationException("Directional Shadow build-host verification failed: "+string.Join(",",checks.Where(x=>!x.Item2).Select(x=>x.Item1)));
+        }
+        if(options.GetValueOrDefault("--verify")=="ibl")
+        {
+            checks.AddRange(await IblProbe.Run(cooker, output, materialSources, postSources));
+            if(checks.Any(x=>!x.Item2))throw new InvalidOperationException("Environment IBL build-host verification failed: "+string.Join(",",checks.Where(x=>!x.Item2).Select(x=>x.Item1)));
+        }
         if(options.GetValueOrDefault("--verify")=="true")
         {
+            checks.AddRange(TargetBudgetProbe.Run(plan, sceneDocument));
+            checks.AddRange(await ResourceLayoutProbe.Run(cooker, output));
+            checks.AddRange(await ComputeReuseProbe.Run(cooker, output));
+            checks.AddRange(await ArenaProbe.Run(cooker, output));
+            checks.AddRange(await ShaderIrProbe.Run(cooker, output));
+            checks.AddRange(await PostProbe.Run(cooker, output, postSources));
+            checks.AddRange(await GBufferProbe.Run(cooker, output, materialSources, postSources));
             checks.Add(("common-profile-plan",check.CanExecute));
             checks.Add(("no-profile-still-rejected",!RenderTargetSupport.Check(plan,"webgpu").CanExecute));
             checks.Add(("generic-request-cannot-claim-profile",!RenderTargetSupport.Check(new RenderTargetCheckRequest([],ExecutionProfile:WebGpuRenderAuthoring.Profile),"webgpu").CanExecute));

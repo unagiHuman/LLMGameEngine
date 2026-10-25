@@ -16,12 +16,20 @@ public sealed class PostShaderPackage
     public const string CompilerBinarySha256="ed6092430562bfe4d82696abcef23134efdc15caff1f7cfc730b8bb26d930ddb";
     private readonly SpirvAsset asset;
     private readonly Dictionary<string,byte[]> ownedFiles;
-    internal Dictionary<string,byte[]> ExportFiles()=>ownedFiles.ToDictionary(p=>p.Key,p=>p.Value.ToArray(),StringComparer.Ordinal);
+    internal Dictionary<string,byte[]> ExportFiles()=>DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_PUBLISHABLE"):ownedFiles.ToDictionary(p=>p.Key,p=>p.Value.ToArray(),StringComparer.Ordinal);
     public PostShaderManifest Manifest { get; }
     public ShaderProgram Program { get; }
     public string PackagePath { get; }
     private PostShaderPackage(string path,PostShaderManifest manifest,SpirvAsset asset,ShaderProgram program,Dictionary<string,byte[]> files){PackagePath=path;Manifest=manifest;this.asset=asset;Program=program;ownedFiles=files;}
-    internal SpirvAsset Asset()=>asset;
+    internal bool DeclarationOnly { get; private init; }
+    internal SpirvAsset Asset()=>DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_GPU_PRODUCT"):asset;
+    internal static PostShaderPackage Capture(ShaderProgram program,RenderShaderKind kind,bool packed)
+    {
+        var generated=ShaderDevelopmentCooker.Generate(program,kind,packed);
+        if(!generated.Success)throw new ShaderBuildException(generated.Diagnostics.First());
+        var hash=program.IrSha256;
+        return new("<uncooked-declaration>",new(0,"uncooked","","","",generated.Manifest!.BindingAbi,"","",hash,"","","",hash){ComputePairOutputs=program.ComputePairOutputs},null!,program,new()) {DeclarationOnly=true};
+    }
     public static PostShaderPackage Load(string manifestPath)=>LoadCore(manifestPath,null);
     internal static PostShaderPackage LoadFiles(IReadOnlyDictionary<string,byte[]> files)=>LoadCore("portable-post/package.json",files);
     private static PostShaderPackage LoadCore(string manifestPath,IReadOnlyDictionary<string,byte[]>? files)
@@ -66,11 +74,11 @@ public sealed class PostShaderPackage
             if(entries.GetArrayLength()!=1)throw new RenderContractException("POST_ENTRY");var entry=entries[0];
             if(entry.GetProperty("name").GetString()!="authoredMain"||entry.GetProperty("stage").GetString()!="compute"||!entry.GetProperty("threadGroupSize").EnumerateArray().Select(v=>v.GetInt32()).SequenceEqual(new[]{8,8,1}))throw new RenderContractException("POST_ENTRY");
             int resourceCount=resources?.Length??0;
-            bool motion=resources?.Any(r=>r.Kind==RenderMotionSampling.Kind)==true;int shadowExtra=resources?.Any(r=>RenderShadowSampling.IsCascaded(r.Kind))==true?3:0;bool cube=resources?.Any(r=>r.Kind=="textureCube")==true;
-            var parameters=root.GetProperty("parameters");if(parameters.GetArrayLength()!=(color?6:3)+resourceCount+(motion?1:0)+shadowExtra+(cube?1:0)||parameters.EnumerateArray().Select(p=>p.GetProperty("name").GetString()).Distinct(StringComparer.Ordinal).Count()!=parameters.GetArrayLength())throw new RenderContractException("POST_DESCRIPTOR");
+            bool motion=resources?.Any(r=>r.Kind==RenderMotionSampling.Kind)==true;int identityExtra=resources?.Count(r=>r.Kind==RenderIdentitySampling.Kind)??0,shadowExtra=resources?.Any(r=>RenderShadowSampling.IsCascaded(r.Kind))==true?3:0;bool cube=resources?.Any(r=>r.Kind=="textureCube")==true;
+            var parameters=root.GetProperty("parameters");if(parameters.GetArrayLength()!=(color?6:3)+resourceCount+(motion?1:0)+identityExtra+shadowExtra+(cube?1:0)||parameters.EnumerateArray().Select(p=>p.GetProperty("name").GetString()).Distinct(StringComparer.Ordinal).Count()!=parameters.GetArrayLength())throw new RenderContractException("POST_DESCRIPTOR");
             for(int i=0;i<resourceCount;i++)
             {
-                var p=motion||shadowExtra!=0||cube?parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()=="sampleResource"+i):parameters[5+i];var b=p.GetProperty("binding");var t=p.GetProperty("type");var r=resources![i];
+                var p=motion||identityExtra!=0||shadowExtra!=0||cube?parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()=="sampleResource"+i):parameters[5+i];var b=p.GetProperty("binding");var t=p.GetProperty("type");var r=resources![i];
                 if(!color||p.GetProperty("name").GetString()!="sampleResource"+i||b.GetProperty("kind").GetString()!="descriptorTableSlot"||b.GetProperty("index").GetInt32()!=5+i||(b.TryGetProperty("space",out var space)&&space.GetInt32()!=0)||t.GetProperty("kind").GetString()!="resource"||t.GetProperty("baseShape").GetString()!=(r.Kind=="textureCube"?"textureCube":r.Kind is "colorBuffer" or "storageBuffer"||RenderSurfaceSampling.IsBufferResource(r.Kind)?"structuredBuffer":"texture2D"))throw new RenderContractException("COLOR_SAMPLE_DESCRIPTOR");
                 if(t.TryGetProperty("access",out var access)&&access.GetString()!="read")throw new RenderContractException("COLOR_SAMPLE_ACCESS");
                 if(r.Kind is "texture2D" or "textureCube"||RenderSurfaceSampling.IsSurfaceResource(r.Kind)||(r.Kind is "colorBuffer" or "storageBuffer")&&t.GetProperty("resultType").GetProperty("kind").GetString()=="vector"){var v=t.GetProperty("resultType");if(v.GetProperty("kind").GetString()!="vector"||v.GetProperty("elementCount").GetInt32()!=4)throw new RenderContractException("COLOR_SAMPLE_TYPE");Scalar(v.GetProperty("elementType"),"float32");}
@@ -83,11 +91,20 @@ public sealed class PostShaderPackage
                 if(binding.GetProperty("kind").GetString()!="descriptorTableSlot"||binding.GetProperty("index").GetInt32()!=5+resourceCount||binding.TryGetProperty("space",out var space)&&space.GetInt32()!=0||type.GetProperty("kind").GetString()!="resource"||type.GetProperty("baseShape").GetString()!="structuredBuffer"||type.TryGetProperty("access",out var access)&&access.GetString()!="read")throw new RenderContractException("MOTION_TABLE_DESCRIPTOR");
                 Scalar(type.GetProperty("resultType"),"float32");var slots=type.GetProperty("sizes");if(slots.GetArrayLength()!=1||slots[0].GetProperty("kind").GetString()!="descriptorTableSlot"||slots[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("MOTION_TABLE_DESCRIPTOR");
             }
-            for(int i=0;i<shadowExtra;i++){int slot=5+resourceCount+(motion?1:0)+i;var extra=parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()=="sampleResource"+slot);var eb=extra.GetProperty("binding");var et=extra.GetProperty("type");if(eb.GetProperty("kind").GetString()!="descriptorTableSlot"||eb.GetProperty("index").GetInt32()!=slot||eb.TryGetProperty("space",out var es)&&es.GetInt32()!=0||et.GetProperty("kind").GetString()!="resource"||et.GetProperty("baseShape").GetString()!="texture2D")throw new RenderContractException("COLOR_SHADOW_DESCRIPTOR");Scalar(et.GetProperty("resultType"),"float32");var sizes=et.GetProperty("sizes");if(sizes.GetArrayLength()!=1||sizes[0].GetProperty("kind").GetString()!="descriptorTableSlot"||sizes[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("COLOR_SHADOW_DESCRIPTOR");}
+            int identityIndex=0;
+            foreach(var identity in resources??[])
+            {
+                if(identity.Kind!=RenderIdentitySampling.Kind)continue;
+                int slot=5+resourceCount+(motion?1:0)+identityIndex++;
+                var extra=parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()=="_engineIdentityIds_"+identity.Name);var binding=extra.GetProperty("binding");var type=extra.GetProperty("type");
+                if(!color||binding.GetProperty("kind").GetString()!="descriptorTableSlot"||binding.GetProperty("index").GetInt32()!=slot||binding.TryGetProperty("space",out var space)&&space.GetInt32()!=0||type.GetProperty("kind").GetString()!="resource"||type.GetProperty("baseShape").GetString()!="texture2D"||type.TryGetProperty("access",out var access)&&access.GetString()!="read")throw new RenderContractException("COLOR_IDENTITY_DESCRIPTOR");
+                Scalar(type.GetProperty("resultType"),"uint32");var slots=type.GetProperty("sizes");if(slots.GetArrayLength()!=1||slots[0].GetProperty("kind").GetString()!="descriptorTableSlot"||slots[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("COLOR_IDENTITY_DESCRIPTOR");
+            }
+            for(int i=0;i<shadowExtra;i++){int slot=5+resourceCount+(motion?1:0)+identityExtra+i;var extra=parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()=="sampleResource"+slot);var eb=extra.GetProperty("binding");var et=extra.GetProperty("type");if(eb.GetProperty("kind").GetString()!="descriptorTableSlot"||eb.GetProperty("index").GetInt32()!=slot||eb.TryGetProperty("space",out var es)&&es.GetInt32()!=0||et.GetProperty("kind").GetString()!="resource"||et.GetProperty("baseShape").GetString()!="texture2D")throw new RenderContractException("COLOR_SHADOW_DESCRIPTOR");Scalar(et.GetProperty("resultType"),"float32");var sizes=et.GetProperty("sizes");if(sizes.GetArrayLength()!=1||sizes[0].GetProperty("kind").GetString()!="descriptorTableSlot"||sizes[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("COLOR_SHADOW_DESCRIPTOR");}
             if(cube)
             {
                 var sampler=parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()=="_engineColorCubeSampler");var binding=sampler.GetProperty("binding");
-                if(!color||binding.GetProperty("kind").GetString()!="descriptorTableSlot"||binding.GetProperty("index").GetInt32()!=5+resourceCount+(motion?1:0)+shadowExtra||binding.TryGetProperty("space",out var space)&&space.GetInt32()!=0||sampler.GetProperty("type").GetProperty("kind").GetString()!="samplerState")throw new RenderContractException("COLOR_CUBE_SAMPLER_DESCRIPTOR");
+                if(!color||binding.GetProperty("kind").GetString()!="descriptorTableSlot"||binding.GetProperty("index").GetInt32()!=5+resourceCount+(motion?1:0)+identityExtra+shadowExtra||binding.TryGetProperty("space",out var space)&&space.GetInt32()!=0||sampler.GetProperty("type").GetProperty("kind").GetString()!="samplerState")throw new RenderContractException("COLOR_CUBE_SAMPLER_DESCRIPTOR");
             }
             if(color)
             {
@@ -105,7 +122,7 @@ public sealed class PostShaderPackage
                 if(i==1||pairedCompute&&i==3?access!="readWrite":access is not null and not "read")throw new RenderContractException("POST_ACCESS");
                 var slots=t.GetProperty("sizes");if(slots.GetArrayLength()!=1||slots[0].GetProperty("kind").GetString()!="descriptorTableSlot"||slots[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("POST_DESCRIPTOR");
             }
-            var push=shadowExtra==0&&!cube?parameters[(color?5:2)+resourceCount+(motion?1:0)]:parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()=="p");if(push.GetProperty("name").GetString()!="p"||push.GetProperty("binding").GetProperty("kind").GetString()!="pushConstantBuffer"||push.GetProperty("binding").GetProperty("index").GetInt32()!=0||push.GetProperty("type").GetProperty("kind").GetString()!="constantBuffer")throw new RenderContractException("POST_PUSH");
+            var push=identityExtra==0&&shadowExtra==0&&!cube?parameters[(color?5:2)+resourceCount+(motion?1:0)]:parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()=="p");if(push.GetProperty("name").GetString()!="p"||push.GetProperty("binding").GetProperty("kind").GetString()!="pushConstantBuffer"||push.GetProperty("binding").GetProperty("index").GetInt32()!=0||push.GetProperty("type").GetProperty("kind").GetString()!="constantBuffer")throw new RenderContractException("POST_PUSH");
             var structure=push.GetProperty("type").GetProperty("elementType");if(structure.GetProperty("kind").GetString()!="struct"||structure.GetProperty("sizes").EnumerateArray().Single(s=>s.GetProperty("kind").GetString()=="uniform").GetProperty("value").GetInt32()!=64)throw new RenderContractException("POST_PUSH");
             var fields=structure.GetProperty("fields");string[] names=["width","height","outWidth","outHeight","mode","uiCount","pad0","pad1","threshold","intensity","exposure","contrast","saturation","pad2","pad3","pad4"];
             if(fields.GetArrayLength()!=16)throw new RenderContractException("POST_PUSH");

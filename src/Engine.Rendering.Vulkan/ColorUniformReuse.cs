@@ -37,7 +37,7 @@ internal sealed class ImmutableColorSamplerMetadata(bool enabled)
             &&sample.Kind=="storageBuffer"&&sample.BufferProducer is {Extent:{Width:>0,Height:>0,RelativeLevel:0}}
             &&sample.ShadowProducer is null&&sample.HistoryHandle is null&&sample.ImageProducer is null
             &&sample.Asset is null&&sample.CubeAsset is null&&sample.Producer is null&&sample.DepthProducer is null
-            &&sample.NormalProducer is null&&sample.RoughnessProducer is null&&sample.MotionProducer is null);
+            &&sample.NormalProducer is null&&sample.RoughnessProducer is null&&sample.MotionProducer is null&&sample.IdentityProducer is null);
     }
 }
 

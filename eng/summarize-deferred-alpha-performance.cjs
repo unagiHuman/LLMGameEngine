@@ -1,0 +1,15 @@
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const [root]=process.argv.slice(2),read=p=>JSON.parse(fs.readFileSync(path.join(root,p),'utf8'));
+const stats=values=>{values=values.toSorted((a,b)=>a-b);assert(values.length&&values.every(Number.isFinite));return{count:values.length,median:values[Math.floor(values.length/2)],p95:values[Math.ceil(values.length*.95)-1],maximum:values.at(-1)};};
+const windows=['CoreCLR','NativeAOT'].map(runtime=>{
+  const dir=path.join(root,'windows',runtime,'gpu'),rows=fs.readdirSync(dir).filter(n=>/^producer-\d+\.ndjson$/.test(n)).flatMap(n=>fs.readFileSync(path.join(dir,n),'utf8').trim().split(/\r?\n/).map(JSON.parse));
+  assert.equal(rows.length,180);const warm=rows.slice(10),ids=warm[0].passes.map(p=>p.passId);assert(ids.some(id=>id==='alpha'||id==='user-alpha'));
+  assert(warm.every(r=>JSON.stringify(r.passes.map(p=>p.passId))===JSON.stringify(ids)));
+  return{runtime,frames:rows.length,warmup:10,width:1920,height:1080,passIds:ids,gpuAllTimestampedStagesMilliseconds:stats(warm.map(r=>r.gpuStageMilliseconds)),gpuFrameSpanMilliseconds:stats(warm.map(r=>r.gpuFrameSpanMilliseconds)),deferredStages:(warm[0].deferredStages??[]).map(stage=>({name:stage.name,passId:stage.passId,gpuMilliseconds:stats(warm.map(r=>r.deferredStages.find(s=>s.passId===stage.passId).milliseconds))})),gpuPostPassSumMilliseconds:stats(warm.map(r=>r.passes.reduce((sum,p)=>sum+p.gpuMilliseconds,0))),passes:ids.map(id=>({id,gpuMilliseconds:stats(warm.map(r=>r.passes.find(p=>p.passId===id).gpuMilliseconds))})),maximumNativeAllocationBytes:Math.max(...rows.map(r=>r.allocationBytes))};
+});
+const reports=fs.readdirSync(path.join(root,'browser')).filter(n=>n.endsWith('.json')).map(n=>({name:n,...read('browser/'+n)}));
+const browser=reports.find(r=>r.label==='browser-selftest').report,disposed=reports.filter(r=>r.label==='browser-disposed').at(-1).report;
+assert.equal(browser.status,'passed');assert.equal(disposed.gpu.resources,0);assert.equal(disposed.audio.state,'closed');
+const png=fs.readFileSync(path.join(root,'browser','001-near.png'));
+const result={status:'recorded',windows,browser:{width:png.readUInt32BE(16),height:png.readUInt32BE(20),alpha:browser.alpha,gpuTiming:browser.gpuTiming,logicalGpuBytes:browser.scene.logicalGpuBytes,peakLogicalGpuBytes:browser.scene.peakLogicalGpuBytes,finalResources:disposed.gpu.resources,finalBytes:disposed.gpu.logicalGpuBytes,audio:disposed.audio.state},scope:'Timestamped pass durations exclude queue gaps and compositor. Diagnostic GPU query/depth/identity reads are explicit; ordinary images stay on GPU. Functional primitive scene; no photoreal quality or stable full-frame 60 FPS certification.'};
+fs.writeFileSync(path.join(root,'performance.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({windows:windows.map(r=>({runtime:r.runtime,passes:r.passIds,sum:r.gpuAllTimestampedStagesMilliseconds.median})),browser:{width:result.browser.width,height:result.browser.height,gpuTiming:result.browser.gpuTiming?.status,finalResources:disposed.gpu.resources}}));

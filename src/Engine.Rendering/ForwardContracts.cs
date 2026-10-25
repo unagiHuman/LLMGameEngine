@@ -11,8 +11,14 @@ public struct ForwardVertex
 }
 public sealed record ForwardMesh(string Id,ForwardVertex[] Vertices,uint[] Indices,string AssetSha256,string SourceSymbol)
 {
+    /// <summary>Explicit CPU deformation correspondence. Vertex indices keep their logical identity across updates;
+    /// the owner retains positions only after a successful frame. Exact index topology, instance incarnation and
+    /// vertex program must still match. Change MotionIdentity or reset History when reassigning vertex identities.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FixedTopologyMotion {get;init;}
     public void Validate()
     {
+        using var diagnostic=RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.MeshValidation);
         if(string.IsNullOrEmpty(Id)||Vertices is not {Length:>=3 and <=65536}||Indices is not {Length:>=3 and <=196608}||Indices.Length%3!=0)throw new RenderContractException("MESH_SHAPE");
         foreach(var vertex in Vertices)if(!RenderMath.Finite(vertex.Position)||!RenderMath.Finite(vertex.Normal)||!float.IsFinite(vertex.Normal.LengthSquared())||vertex.Normal.LengthSquared()<1e-8f||!float.IsFinite(vertex.Uv.X)||!float.IsFinite(vertex.Uv.Y))throw new RenderContractException("MESH_NONFINITE");
         foreach(uint index in Indices)if(index>=Vertices.Length)throw new RenderContractException("MESH_INDEX");
@@ -20,12 +26,16 @@ public sealed record ForwardMesh(string Id,ForwardVertex[] Vertices,uint[] Indic
     }
 }
 /// <summary>Forward raster composition. Additive sums linear HDR RGB after opaque draws, preserves destination alpha and opaque depth/identity, and cannot cast shadows.</summary>
-public enum ForwardMaterialBlend { Opaque=0,Additive=1,Premultiplied=2 }
+public enum ForwardMaterialBlend { Opaque=0,Additive=1,Premultiplied=2,AlphaBlend=3,AlphaAdditive=4 }
 /// <summary>Metallic-roughness subset. Texture RGB is sRGB; factor and scalar parameters are linear. Alpha remains one; additive coverage/fading is authored in linear radiance.</summary>
 public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Metallic,float Roughness,byte[] BaseColorSrgbRgba,string AssetSha256,string SourceSymbol)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ForwardMaterialBlend Blend {get;init;}
+    /// <summary>Explicit named, non-temporal premultiplied batches. The author owns instance/index draw
+    /// order and overlap; no automatic depth sort or OIT is implied. False preserves the single-instance contract.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AuthorOrderedPremultiplied {get;init;}
     public string? ImportSourceSha256{get;init;}public string? ImportTextureSha256{get;init;}public string? ImportAdapter{get;init;}
     public Texture2DAsset? BaseTexture { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -33,16 +43,24 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
     public void Validate()
     {
         if(!Enum.IsDefined(Blend))throw new RenderContractException("MATERIAL_BLEND_UNSUPPORTED");
+        bool alpha=Blend is ForwardMaterialBlend.AlphaBlend or ForwardMaterialBlend.AlphaAdditive;
+
+        if(AuthorOrderedPremultiplied&&(Blend!=ForwardMaterialBlend.Premultiplied||ProgramBinding is null))
+            throw new RenderContractException("MATERIAL_PREMULTIPLIED_AUTHOR_ORDERED_NAMED_REQUIRED");
         if(string.IsNullOrEmpty(Id)||!RenderMath.Finite(BaseColorLinear)||!float.IsFinite(Metallic)||!float.IsFinite(Roughness))throw new RenderContractException("MATERIAL_NONFINITE");
-        if(BaseColorLinear.X is <0 or >1||BaseColorLinear.Y is <0 or >1||BaseColorLinear.Z is <0 or >1||BaseColorLinear.W!=1||Metallic is <0 or >1||Roughness is <.045f or >1||BaseColorSrgbRgba is not {Length:4}||BaseColorSrgbRgba[3]!=255)throw new RenderContractException("MATERIAL_UNSUPPORTED");
+        if(BaseColorLinear.X is <0 or >1||BaseColorLinear.Y is <0 or >1||BaseColorLinear.Z is <0 or >1||(alpha?BaseColorLinear.W is <0 or >1:BaseColorLinear.W!=1)||Metallic is <0 or >1||Roughness is <.045f or >1||BaseColorSrgbRgba is not {Length:4}||!alpha&&BaseColorSrgbRgba[3]!=255)throw new RenderContractException("MATERIAL_UNSUPPORTED");
         if(!RenderMath.Hash(AssetSha256)||string.IsNullOrWhiteSpace(SourceSymbol)||SourceSymbol.Length>4096)throw new RenderContractException("ASSET_PROVENANCE");
-        if(BaseTexture is not null&&(BaseTexture.ColorSpace!=TextureColorSpace.Srgb||!BaseTexture.Opaque))throw new RenderContractException("MATERIAL_TEXTURE_COLOR");
+        if(BaseTexture is not null&&(BaseTexture.ColorSpace!=TextureColorSpace.Srgb||!alpha&&!BaseTexture.Opaque))throw new RenderContractException("MATERIAL_TEXTURE_COLOR");
     }
 }
 public sealed record ForwardInstance(uint ObjectId,int MeshIndex,int MaterialIndex,Matrix4x4 World,bool CastShadow,string SourceEntityId)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool GpuGrassWind {get;init;}
     /// <summary>Runtime instance incarnation. Change when reusing an ObjectId; authoring builders supply an owner/generation identity.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public string? MotionIdentity {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public RenderLodCrossfade? LodCrossfade {get;init;}
 }
 public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 ViewDirection,bool Orthographic,
     Matrix4x4 LightViewProjection,Vector3 DirectionToLight,Vector3 LightColor,float LightIntensity,float Ambient,float Exposure)
@@ -66,14 +84,21 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
 }
 public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materials,ForwardInstance[] Instances,ForwardCamera Camera)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? GpuGrassWindTick {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public RenderGrassPopulation? GpuGrassPopulation {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LodCrossfadeEnabled {get;init;}
     /// <summary>Explicit directional Cascade selection view for multi-view rendering. Null selects the raster Camera; map projections and outside-as-lit sampling remain declared separately.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ForwardCamera? DirectionalShadowSelectionCamera {get;init;}
     public void Validate()
         =>ValidateWithVertexReuse(null);
-    internal void ValidateWithVertexReuse(Func<ForwardInstance,bool>? reuseVertices)
+    internal void ValidateWithVertexReuse(Func<ForwardInstance,bool>? reuseVertices,Func<ForwardMesh,bool>? reuseMesh=null)
     {
-        ValidateShape();foreach(var mesh in Meshes)mesh.Validate();foreach(var material in Materials)material.Validate();if(Materials.Sum(m=>(long)(m.BaseTexture?.LogicalBytes??4))>64*1024*1024)throw new RenderContractException("TEXTURE_SCENE_BUDGET");ValidateDynamicCore(true,reuseVertices);
+        using(RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.SceneAssetsValidation)){ValidateShape();foreach(var mesh in Meshes)if(reuseMesh?.Invoke(mesh)!=true)mesh.Validate();foreach(var material in Materials)material.Validate();if(Materials.Sum(m=>(long)(m.BaseTexture?.LogicalBytes??4))>64*1024*1024)throw new RenderContractException("TEXTURE_SCENE_BUDGET");}
+        ValidateDynamicCore(true,reuseVertices);
     }
     private void ValidateShape()
     {
@@ -89,18 +114,28 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
     }
     private void ValidateDynamicCore(bool validateAssetIds,Func<ForwardInstance,bool>? reuseVertices=null)
     {
+        using var diagnostic=RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.SceneInstancesValidation);
         Camera.Validate();DirectionalShadowSelectionCamera?.Validate();
+        RenderLodCrossfade.Validate(this);
+        RenderGrassWind.Validate(this);
         if(validateAssetIds&&(Meshes.Select(mesh=>mesh.Id).Distinct(StringComparer.Ordinal).Count()!=Meshes.Length||Materials.Select(material=>material.Id).Distinct(StringComparer.Ordinal).Count()!=Materials.Length))throw new RenderContractException("ASSET_DUPLICATE_ID");
         var ids=new HashSet<uint>();int premultipliedInstances=0;foreach(var instance in Instances)
         {
             if(instance.ObjectId==0||!ids.Add(instance.ObjectId)||instance.MeshIndex<0||instance.MeshIndex>=Meshes.Length||instance.MaterialIndex<0||instance.MaterialIndex>=Materials.Length||!RenderMath.Finite(instance.World)||!Matrix4x4.Invert(instance.World,out var inverse)||!RenderMath.Finite(inverse)||string.IsNullOrWhiteSpace(instance.SourceEntityId))throw new RenderContractException("INSTANCE_INVALID");
             if(instance.CastShadow&&Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Additive)throw new RenderContractException("MATERIAL_ADDITIVE_CAST_SHADOW_UNSUPPORTED");
+            if(Materials[instance.MaterialIndex].Blend is ForwardMaterialBlend.AlphaBlend or ForwardMaterialBlend.AlphaAdditive)
+            {
+                if(instance.CastShadow)throw new RenderContractException("MATERIAL_ALPHA_CAST_SHADOW_UNSUPPORTED");
+                if(instance.World.M14!=0||instance.World.M24!=0||instance.World.M34!=0||instance.World.M44!=1)throw new RenderContractException("MATERIAL_ALPHA_AFFINE_WORLD_REQUIRED");
+            }
             if(instance.CastShadow&&Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Premultiplied)throw new RenderContractException("MATERIAL_PREMULTIPLIED_CAST_SHADOW_UNSUPPORTED");
             if(Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Premultiplied&&instance.World!=Matrix4x4.Identity)throw new RenderContractException("MATERIAL_PREMULTIPLIED_IDENTITY_WORLD_REQUIRED");
-            if(Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Premultiplied&&++premultipliedInstances>1)throw new RenderContractException("MATERIAL_PREMULTIPLIED_SINGLE_INSTANCE_REQUIRED");
+            if(Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Premultiplied&&++premultipliedInstances>1
+                &&Materials.Any(m=>m.Blend==ForwardMaterialBlend.Premultiplied&&!m.AuthorOrderedPremultiplied))
+                throw new RenderContractException("MATERIAL_PREMULTIPLIED_SINGLE_INSTANCE_REQUIRED");
             var clip=instance.World*Camera.ViewProjection;var lightClip=instance.World*Camera.LightViewProjection;var normal=Matrix4x4.Transpose(inverse);if(!RenderMath.Finite(clip)||!RenderMath.Finite(lightClip))throw new RenderContractException("INSTANCE_NONFINITE");
             if(reuseVertices?.Invoke(instance)==true)continue;
-            foreach(var vertex in Meshes[instance.MeshIndex].Vertices){var p=new Vector4(vertex.Position,1);var world=Vector4.Transform(p,instance.World);var n=Vector3.TransformNormal(vertex.Normal,normal);var eyeDirection=Camera.Eye-new Vector3(world.X,world.Y,world.Z);if(!RenderMath.Finite(world)||!RenderMath.Finite(Vector4.Transform(p,clip))||!RenderMath.Finite(Vector4.Transform(p,lightClip))||!RenderMath.Finite(n)||!float.IsFinite(n.LengthSquared())||n.LengthSquared()<1e-8f||!Camera.Orthographic&&(!RenderMath.Finite(eyeDirection)||!float.IsFinite(eyeDirection.LengthSquared())))throw new RenderContractException("INSTANCE_NONFINITE");}
+            foreach(var vertex in Meshes[instance.MeshIndex].Vertices.Concat(instance.LodCrossfade is{} fade?Meshes[fade.PreviousMeshIndex].Vertices:[])){var p=new Vector4(vertex.Position,1);var world=Vector4.Transform(p,instance.World);var n=Vector3.TransformNormal(vertex.Normal,normal);var eyeDirection=Camera.Eye-new Vector3(world.X,world.Y,world.Z);if(!RenderMath.Finite(world)||!RenderMath.Finite(Vector4.Transform(p,clip))||!RenderMath.Finite(Vector4.Transform(p,lightClip))||!RenderMath.Finite(n)||!float.IsFinite(n.LengthSquared())||n.LengthSquared()<1e-8f||!Camera.Orthographic&&(!RenderMath.Finite(eyeDirection)||!float.IsFinite(eyeDirection.LengthSquared())))throw new RenderContractException("INSTANCE_NONFINITE");}
         }
     }
 }
@@ -108,12 +143,15 @@ public sealed record UiQuad(float X,float Y,float Width,float Height,Vector4 Col
 public sealed record ForwardBinding(string RunId,string BuildHash,string CanonicalState,string StateSha256,string AssetHash,int Tick,uint SimEpoch,uint RenderEpoch);
 public sealed record ForwardFrameInput(ForwardBinding Binding,ForwardScene Scene,string Profile,bool ShadowEnabled,bool Instanced,UiQuad[] Ui)
 {
+    /// <summary>Optional image/text overlay after color processing. Independent of the legacy opaque rectangle list.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public UiLayer? Overlay {get;init;}
     /// <summary>A cut/discontinuity resets derived Color History and previous poses together after input validation.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public string? TemporalResetReason {get;init;}
 }
 /// <summary>Dynamic preview input. Static mesh/material arrays are supplied only by the renderer's private prepared assets.</summary>
 public sealed record ForwardPreviewFrameInput(ForwardBinding Binding,ForwardCamera Camera,ForwardInstance[] Instances,string Profile,bool ShadowEnabled,bool Instanced,UiQuad[] Ui)
 {
+    [System.Text.Json.Serialization.JsonIgnore] public UiLayer? Overlay {get;init;}
     [System.Text.Json.Serialization.JsonIgnore]public string? TemporalResetReason {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ForwardCamera? DirectionalShadowSelectionCamera {get;init;}

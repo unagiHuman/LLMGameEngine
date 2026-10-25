@@ -90,6 +90,7 @@ internal sealed class RenderUniformPreparationState
             ||!ReferenceEquals(p.Value.NormalProducer,nextSamples[p.Key].NormalProducer)
             ||!ReferenceEquals(p.Value.RoughnessProducer,nextSamples[p.Key].RoughnessProducer)
             ||!ReferenceEquals(p.Value.MotionProducer,nextSamples[p.Key].MotionProducer)
+            ||!ReferenceEquals(p.Value.IdentityProducer,nextSamples[p.Key].IdentityProducer)
             ||!ReferenceEquals(p.Value.HistoryHandle,nextSamples[p.Key].HistoryHandle)))
             throw new RenderContractException("AUTHORING_PARAMETER_RESOURCES_CHANGED");
         return values.Uniforms;
@@ -135,7 +136,7 @@ internal sealed class RenderUniformPreparationState
                 ||(!ReferenceEquals(before.ShadowProducer,next.ShadowProducer)&&!sameAcceptedShadow(before,next))
                 ||!ReferenceEquals(before.ImageProducer,next.ImageProducer)||!ReferenceEquals(before.DepthProducer,next.DepthProducer)
                 ||!ReferenceEquals(before.NormalProducer,next.NormalProducer)||!ReferenceEquals(before.RoughnessProducer,next.RoughnessProducer)
-                ||!ReferenceEquals(before.MotionProducer,next.MotionProducer)||!ReferenceEquals(before.HistoryHandle,next.HistoryHandle))
+                ||!ReferenceEquals(before.MotionProducer,next.MotionProducer)||!ReferenceEquals(before.IdentityProducer,next.IdentityProducer)||!ReferenceEquals(before.HistoryHandle,next.HistoryHandle))
                 throw new RenderContractException("AUTHORING_PARAMETER_RESOURCES_CHANGED");
         }
     }

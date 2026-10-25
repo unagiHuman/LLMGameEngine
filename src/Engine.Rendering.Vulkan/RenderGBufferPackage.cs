@@ -22,8 +22,14 @@ public sealed class RenderGBufferPackage
     public string Reflection { get; }
     public RenderGBufferManifest Manifest => manifest with { Products = manifest.Products.ToArray() };
     public MaterialSourceMapEntry[] SourceMap => MaterialShaderAuthoring.SourceMap(Fragment, Vertex);
-    public Dictionary<string, byte[]> ExportFiles() => ownedFiles.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal);
-    internal SpirvAsset Asset(string name) => assets[name];
+    public Dictionary<string, byte[]> ExportFiles() => DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_PUBLISHABLE"):ownedFiles.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal);
+    internal bool DeclarationOnly { get; private init; }
+    internal SpirvAsset Asset(string name) => DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_GPU_PRODUCT"):assets[name];
+    internal static RenderGBufferPackage Capture(ShaderProgram fragment,ShaderProgram vertex,RenderGBufferLayout layout)
+    {
+        MaterialShaderAuthoring.ValidateGBuffer(fragment,vertex,layout);
+        return new("<uncooked-declaration>",new(0,"",MaterialShaderAuthoring.AbiFor(fragment),layout.ContentSha256,fragment.IrSha256,vertex.IrSha256,"",[],fragment.IrSha256+layout.ContentSha256),layout,fragment,vertex,new(),new(),"") {DeclarationOnly=true};
+    }
     private RenderGBufferPackage(string path, RenderGBufferManifest manifest, RenderGBufferLayout layout,
         ShaderProgram fragment, ShaderProgram vertex, Dictionary<string, SpirvAsset> assets, Dictionary<string, byte[]> files, string reflection)
     { PackagePath = path; this.manifest = manifest; Layout = layout; Fragment = fragment; Vertex = vertex; this.assets = assets; ownedFiles = files; Reflection = reflection; }
@@ -60,21 +66,25 @@ public sealed class RenderGBufferPackage
             var root = document.RootElement;
             Fields(root, "schemaVersion", "compilerSha256", "bindingAbi", "layoutSha256", "fragmentIrSha256", "vertexIrSha256", "sourceSha256", "products", "cacheKey");
             var products = root.GetProperty("products");
-            if (products.ValueKind != JsonValueKind.Array || products.GetArrayLength() != 2) throw new RenderContractException("GBUFFER_PACKAGE_CONTRACT");
+            if (products.ValueKind != JsonValueKind.Array || products.GetArrayLength() is not(2 or 4)) throw new RenderContractException("GBUFFER_PACKAGE_CONTRACT");
             foreach (var p in products.EnumerateArray()) Fields(p, "name", "entry", "stage", "binarySha256", "reflectionSha256");
         }
         var m = JsonSerializer.Deserialize(manifestBytes, GBufferPackageJson.Default.RenderGBufferManifest) ?? throw new RenderContractException("GBUFFER_PACKAGE_SCHEMA");
-        if (m.SchemaVersion != 1 || m.CompilerSha256 != PostShaderPackage.CompilerBinarySha256 || m.Products is not { Length: 2 }) throw new RenderContractException("GBUFFER_PACKAGE_CONTRACT");
+        if (m.SchemaVersion is not(1 or 2) || m.CompilerSha256 != PostShaderPackage.CompilerBinarySha256 || m.Products.Length != (m.SchemaVersion==2?4:2)) throw new RenderContractException("GBUFFER_PACKAGE_CONTRACT");
         if (new[] { m.LayoutSha256, m.FragmentIrSha256, m.VertexIrSha256, m.SourceSha256, m.CacheKey }.Any(h => !RenderMath.Hash(h)) || m.Products.Any(p => p is null || !RenderMath.Hash(p.BinarySha256) || !RenderMath.Hash(p.ReflectionSha256))) throw new RenderContractException("GBUFFER_PACKAGE_HASH");
         byte[] layoutBytes = ReadOwned("layout.json", 65536), fragmentBytes = ReadOwned("fragment.ir.json"), vertexBytes = ReadOwned("vertex.ir.json"), source = ReadOwned("gbuffer.slang"), fixedSource = ReadOwned("fixed-forward.slang");
         var layout = RenderGBufferLayout.ParseJson(Encoding.UTF8.GetString(layoutBytes));
         var fragment = ShaderProgram.ParseJson(Encoding.UTF8.GetString(fragmentBytes)); var vertex = ShaderProgram.ParseJson(Encoding.UTF8.GetString(vertexBytes));
         MaterialShaderAuthoring.ValidateGBuffer(fragment, vertex, layout);
-        if (layout.ContentSha256 != m.LayoutSha256 || layout.CanonicalJson != Encoding.UTF8.GetString(layoutBytes) || fragment.IrSha256 != m.FragmentIrSha256 || vertex.IrSha256 != m.VertexIrSha256 || PostShaderPackage.Hash(fragmentBytes) != m.FragmentIrSha256 || PostShaderPackage.Hash(vertexBytes) != m.VertexIrSha256 || PostShaderPackage.Hash(source) != m.SourceSha256 || PostShaderPackage.Hash(fixedSource) != ForwardReloadPayload.OriginalSourceSha256 || ComputeKey(m) != m.CacheKey) throw new RenderContractException("GBUFFER_PACKAGE_HASH");
+        if(RenderGrassPopulation.IsMaterial(fragment)&&!RenderGrassPopulation.IsIdentityVertex(vertex))throw new RenderContractException("GRASS_POPULATION_VERTEX");
+        if(RenderGrassPopulation.IsMaterial(fragment)&&!RenderGrassPopulation.IsIdentityVertex(vertex))throw new RenderContractException("GRASS_POPULATION_VERTEX");
+        if (layout.ContentSha256 != m.LayoutSha256 || layout.CanonicalJson != Encoding.UTF8.GetString(layoutBytes) || fragment.IrSha256 != m.FragmentIrSha256 || vertex.IrSha256 != m.VertexIrSha256 || PostShaderPackage.Hash(fragmentBytes) != m.FragmentIrSha256 || PostShaderPackage.Hash(vertexBytes) != m.VertexIrSha256 || PostShaderPackage.Hash(Encoding.UTF8.GetBytes(RenderGrassPopulationShader.SourceIdentity(Encoding.UTF8.GetString(source),fragment))) != m.SourceSha256 || PostShaderPackage.Hash(fixedSource) != ForwardReloadPayload.OriginalSourceSha256 || ComputeKey(m) != m.CacheKey) throw new RenderContractException("GBUFFER_PACKAGE_HASH");
         if (m.BindingAbi != MaterialShaderAuthoring.AbiFor(fragment)) throw new RenderContractException("GBUFFER_PACKAGE_CONTRACT");
         if (MaterialShaderAuthoring.WrapGBuffer(fragment, vertex, Encoding.UTF8.GetString(fixedSource), layout) != Encoding.UTF8.GetString(source)) throw new RenderContractException("GBUFFER_PACKAGE_SOURCE");
         var assets = new Dictionary<string, SpirvAsset>(StringComparer.Ordinal); string reflection = "";
         var expected = new[] { ("vertex", "vertexMain", "vertex", 0u), ("gbuffer", MaterialShaderAuthoring.GBufferFragmentEntry, "fragment", 4u) };
+        if(m.SchemaVersion==2){if(!RenderGrassPopulation.IsMaterial(fragment)||Encoding.UTF8.GetString(ReadOwned("grass-compute.slang"))!=RenderGrassPopulationShader.For(fragment))throw new RenderContractException("GBUFFER_PACKAGE_SOURCE");expected=[..expected,("grass-place","grassPlaceMain","compute",5u),("grass-compact","grassCompactMain","compute",5u)];}
+        else if(RenderGrassPopulation.IsMaterial(fragment))throw new RenderContractException("GBUFFER_PACKAGE_CONTRACT");
         for (int i = 0; i < expected.Length; i++)
         {
             var (name, entry, stage, execution) = expected[i]; var p = m.Products[i];
@@ -82,7 +92,10 @@ public sealed class RenderGBufferPackage
             byte[] binary = ReadOwned(name + ".spv"), layoutReflection = ReadOwned(name + ".reflection.json");
             if (PostShaderPackage.Hash(binary) != p.BinarySha256 || PostShaderPackage.Hash(layoutReflection) != p.ReflectionSha256) throw new RenderContractException("GBUFFER_PACKAGE_HASH");
             string text = Encoding.UTF8.GetString(layoutReflection);
-            MaterialShaderAuthoring.ValidateGBufferReflection(text, fragment, layout, stage);
+            if(stage=="compute"){
+                using var reflected=JsonDocument.Parse(text);var reflectedEntries=reflected.RootElement.GetProperty("entryPoints");
+                if(reflectedEntries.GetArrayLength()!=1||reflectedEntries[0].GetProperty("name").GetString()!=p.Entry||reflectedEntries[0].GetProperty("stage").GetString()!="compute")throw new RenderContractException("GRASS_COMPUTE_REFLECTION");
+            }else MaterialShaderAuthoring.ValidateGBufferReflection(text, fragment, layout, stage);
             assets.Add(name, SpirvAsset.Decode(binary, execution, path)); if (name == "gbuffer") reflection = text;
         }
         if (files is not null && (files.Count != owned.Count || files.Keys.Any(k => !owned.ContainsKey(k)))) throw new RenderContractException("GBUFFER_PACKAGE_FILE");

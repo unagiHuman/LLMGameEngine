@@ -100,7 +100,8 @@ internal static partial class Program
         RejectCode("scene-builder-light-capability", "SCENE_BUILDER_LIGHT_CAPABILITY", () => builder.AddDirectionalLight("another", light));
         RejectCode("scene-builder-transparent-material", "MATERIAL_UNSUPPORTED", () => builder.AddOpaqueMaterial("transparent", new(1, 1, 1, .5f)));
         RejectCode("scene-builder-data-texture", "SCENE_BUILDER_TEXTURE_UNSUPPORTED", () => builder.AddTexture("data", new(1, 1, [1, 2, 3, 255], TextureColorSpace.Data)));
-        RejectCode("scene-builder-alpha-texture", "SCENE_BUILDER_TEXTURE_UNSUPPORTED", () => builder.AddTexture("alpha", new(1, 1, [1, 2, 3, 0])));
+        Check("scene-builder-alpha-texture", ReferenceEquals(builder.AddTexture("alpha", new(1, 1, [1, 2, 3, 0])), builder),
+            "sRGB alpha textures can be registered; each bound material retains its own opacity contract.");
         RejectCode("scene-builder-bad-binding", "FRAME_STATE_HASH", () => builder.BuildFrame(binding with { StateSha256 = new string('f', 64) }, "main"));
         RejectCode("scene-builder-bad-profile", "FRAME_PROFILE", () => builder.BuildFrame(binding, "main", profile: "UnknownTarget"));
         Check("scene-builder-rejection-retains-scene", builder.BuildFrame(binding with { Tick = 1 }, "main", "sun").ToForwardFrameInput().Scene.Instances

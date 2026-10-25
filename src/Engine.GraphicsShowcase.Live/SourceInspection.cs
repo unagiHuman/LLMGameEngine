@@ -38,6 +38,7 @@ internal static partial class LiveShowcaseProgram
         var result = compiler.Compile(identity);
         report.SourceSha256 = result.SourceSha256; report.Diagnostics = result.Diagnostics;
         report.CompileMilliseconds = result.CompileMilliseconds; report.InstantiationMilliseconds = result.InstantiationMilliseconds;
+        report.ModuleLoadTiming = result.ModuleLoadTiming;
         report.CompileSucceeded = result.Succeeded;
         if (!result.Succeeded || result.Candidate is null)
         { report.Status = "failed"; report.Failure = "LIVE_INSPECTION_COMPILE_FAILED: No instantiated source candidate."; return; }
@@ -91,6 +92,7 @@ internal sealed class LiveSourceInspectionReport
     public string[] SourcePaths { get; set; } = [];
     public double CompileMilliseconds { get; set; }
     public double InstantiationMilliseconds { get; set; }
+    public RenderLiveModuleLoadTiming? ModuleLoadTiming { get; set; }
     public RenderLiveDiagnostic[] Diagnostics { get; set; } = [];
     public RenderLiveSourceInspection? Inspection { get; set; }
     public string? Failure { get; set; }

@@ -1,0 +1,46 @@
+{
+  "kind": "Reused accepted shared WebGPU Forward material ABI",
+  "origin": "artifacts/webgpu-generic-local/source/artifacts/dl4-sdk/web/shaders",
+  "files": [
+    {
+      "path": "forward-vertex.manifest.json",
+      "sha256": "f061f62d0269f1e938880cea24442957f7a046eac58d640cea56132ade6d15ae"
+    },
+    {
+      "path": "forward-vertex.wgsl",
+      "sha256": "635b1aaf562529862d4cdcfe24e51ea9369494f37ad8435ccd84422906d32669"
+    },
+    {
+      "path": "hdr-fragment.manifest.json",
+      "sha256": "925f74ba78c4bbae334253c10a85f45ea2cfe1808c496aadeb6e46cc2cf06bbf"
+    },
+    {
+      "path": "hdr-fragment.wgsl",
+      "sha256": "834c9d374e35dd49df867326d27ec544b4f3efda7805a3551d16f52ce8a2b978"
+    },
+    {
+      "path": "web-present-fragment.manifest.json",
+      "sha256": "c6825019b1201829a874c2718f4924e66bc3c7370004be1fedfb5dc283ff9085"
+    },
+    {
+      "path": "web-present-fragment.wgsl",
+      "sha256": "e15950a5dbb9c40bb3926fbdd95453822a6ecb17dd135956ff76c4f97d02bed1"
+    },
+    {
+      "path": "web-present-vertex.manifest.json",
+      "sha256": "c3d407c12d41b93710ee355ddc11e2ace453556ab7fb6daf47561d26343fd743"
+    },
+    {
+      "path": "web-present-vertex.wgsl",
+      "sha256": "5481e9b4054dd31a09cee301db47f96d563b0f471df8c29bd8740fedc8d8f787"
+    },
+    {
+      "path": "web-tone.manifest.json",
+      "sha256": "8d8c392e275231f61e4f30f0fa79d00bfae43a5f36824a7d0ff7f5029256d2ea"
+    },
+    {
+      "path": "web-tone.wgsl",
+      "sha256": "367f7f83f8517f7b93730765eec531cf3b16535c6d3ef29649c4dc53a32dac64"
+    }
+  ]
+}

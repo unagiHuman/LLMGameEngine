@@ -1,3 +1,5 @@
+2026-10-15：[world流送場から生成する沿岸泡](../../plans/tidal-foam-eulerian-progress.md)／[実装契約](../../spec/tidal-foam-temporal-quality-v1.md)。固定成熟sheetの前線再配置を外し、標準C#で密度C・体積M・年齢momentと速度をGPU保持／流送し、現在場から局所Geometryを生成。v16は前線速度式を撤去し、保存速度の移流＋水面勾配の圧力＋指数摩擦へ変更。atlas上半(C,M,ageM,clock)／下半(seatY,depth,uX,uZ)、1History、6tile各64,512V／193,536I。共通の連続Hから高さ・Normal・透過を作り、浅水適用域と局所fanの反転を検査。限定Vulkan Build1／7.825秒・21runtime再利用。近遠の連続実映像・GPU数値・回収は専用進捗へ。広い白板／粗い孔縁・細片と全水際の見た目は未達、画質・自然な時間品質／60FPSは未受理。原本・不採用v1〜v15・保存点を保持。以下は履歴。
+
 # AI向けの制作サンプル素材
 
 [ai-samples.json](ai-samples.json)は、AIが目的に合うSourceと実画面を探すための索引。各Sampleの`ai-sample.json`に、Live入口、複製するC#、調整点、対応環境、品質上の残りを記録する。JSON内のpathはそれぞれのmetadataファイルのdirectoryから解決する。
@@ -8,6 +10,9 @@
 | --- | --- | --- |
 | `material.venison-soft-cut` | 鹿肉の色・筋繊維・湿った艶、別の切断面画像、変形する肉片に追従する材料UV | [metadata](soft-meat-appearance/ai-sample.json)・[制作ガイドとPrompt](soft-meat-appearance/README.md)・[実録画](soft-meat-appearance/softer-preview.gif) |
 | `vfx.campfire-volume-flow` | 夜の森の焚き火、立て薪と体積炎／細い補助層、炭床と石囲い、煙の横流れと巻き込み・火の粉・暖色光・Heat／Bloom | [metadata](vfx-fire-lab/ai-sample.json)・[制作ガイド](vfx-fire-lab/README.md)・[実録画](vfx-fire-lab/preview.gif) |
+
+| `ocean.sunset-open-water` | 外洋の夕景、実GPU FFT波、青緑の海、金色の反射、近景・遠景と18秒のカメラ移動 | [metadata](sunset-ocean/ai-sample.json)・[制作ガイド](sunset-ocean/README.md)・[実録画](sunset-ocean/preview.gif) |
+| `vfx.campfire-volume-flow` | 夜の森の焚き火、立て薪と体積炎／細い補助層、炭床と石囲い、煙・火の粉・暖色光・Heat／Bloom | [metadata](vfx-fire-lab/ai-sample.json)・[制作ガイド](vfx-fire-lab/README.md)・[実録画](vfx-fire-lab/preview.gif) |
 | `vfx.magic-birth-path` | 二次曲線を飛ぶ芯、出生位置へ残る青紫の残光、時刻指定の着弾火花、青PointLight／Bloom | [metadata](vfx-magic-lab/ai-sample.json)・[制作ガイド](vfx-magic-lab/README.md)・[実録画](vfx-magic-lab/preview.gif) |
 | `vfx.twin-ribbon-trails` | 台座を旋回する二本の連結帯、白い芯とcyan／violetの縁、先細りの尾、発光先端・火花・Bloom | [metadata](vfx-trail-lab/ai-sample.json)・[制作ガイド](vfx-trail-lab/README.md)・[実録画](vfx-trail-lab/preview.gif) |
 | `render.point-lines` | 任意の動的点列、変幅とHDR色、丸い角と端、local変換した閉ループ、LineRenderer相当の公開engine helper | [metadata](line-renderer-lab/ai-sample.json)・[制作ガイド](line-renderer-lab/README.md)・[実録画](line-renderer-lab/preview.gif) |

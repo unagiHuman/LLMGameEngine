@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><IsAotCompatible>false</IsAotCompatible></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Engine.Core"><HintPath>$(SdkRoot)/tools/surface-cook/Engine.Core.dll</HintPath></Reference>
+    <Reference Include="Engine.Rendering"><HintPath>$(SdkRoot)/tools/surface-cook/Engine.Rendering.dll</HintPath></Reference>
+    <Reference Include="Engine.Rendering.WebGpu.Cook"><HintPath>$(SdkRoot)/tools/surface-cook/Engine.Rendering.WebGpu.Cook.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

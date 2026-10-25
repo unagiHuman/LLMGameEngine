@@ -9,7 +9,7 @@ SDK setup and engine DLL build (Windows x64)
   pwsh -File eng/engine.ps1 sdk build [--output <new-directory>]
 
 setup prepares the locked .NET SDK, Shader compiler and dependency packages.
-build compiles/reuses the Gravity/Physics engine DLLs and exports a complete SDK.
+build compiles/reuses the Gravity/Physics/Scene/Scene-Window engine DLLs and exports a complete SDK.
 Without --output, build creates a new artifacts/binary-sdk/EngineSdk-* directory.
 The final line prints the SDK's absolute path. Existing SDKs are never replaced.
 Game consumers use that SDK's new-game.ps1 and build-game.ps1.

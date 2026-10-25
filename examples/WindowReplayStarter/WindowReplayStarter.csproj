@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><EnableDefaultCompileItems>false</EnableDefaultCompileItems><AllowUnsafeBlocks>true</AllowUnsafeBlocks><UseAppHost>false</UseAppHost><JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Engine.Core"><HintPath>$(EngineProductRoot)/Engine.Core.dll</HintPath></Reference>
+    <Reference Include="Engine.Contracts"><HintPath>$(EngineProductRoot)/Engine.Contracts.dll</HintPath></Reference>
+    <Reference Include="Engine.Simulation"><HintPath>$(EngineProductRoot)/Engine.Simulation.dll</HintPath></Reference>
+    <Reference Include="Engine.Physics"><HintPath>$(EngineProductRoot)/Engine.Physics.dll</HintPath></Reference>
+    <Reference Include="Engine.Physics.Session"><HintPath>$(EngineProductRoot)/Engine.Physics.Session.dll</HintPath></Reference>
+    <Reference Include="Engine.Gameplay"><HintPath>$(EngineProductRoot)/Engine.Gameplay.dll</HintPath></Reference>
+    <Reference Include="Engine.Rendering"><HintPath>$(EngineProductRoot)/Engine.Rendering.dll</HintPath></Reference>
+    <Reference Include="Engine.Assets"><HintPath>$(EngineProductRoot)/Engine.Assets.dll</HintPath></Reference>
+    <Reference Include="Engine.Gameplay.Scene"><HintPath>$(EngineProductRoot)/Engine.Gameplay.Scene.dll</HintPath></Reference>
+    <Reference Include="Engine.Platform.Windows"><HintPath>$(PlatformProductRoot)/Engine.Platform.Windows.dll</HintPath></Reference>
+    <Reference Include="Engine.Rendering.Vulkan"><HintPath>$(VulkanProductRoot)/Engine.Rendering.Vulkan.dll</HintPath></Reference>
+    <Reference Include="Silk.NET.Core"><HintPath>$(VulkanProductRoot)/Silk.NET.Core.dll</HintPath></Reference>
+    <Reference Include="Silk.NET.Vulkan"><HintPath>$(VulkanProductRoot)/Silk.NET.Vulkan.dll</HintPath></Reference>
+    <Compile Include="../../assets/templates/scene-window/*.cs.template" />
+  </ItemGroup>
+  <Target Name="RequireEngineProducts" BeforeTargets="ResolveReferences">
+    <Error Condition="'$(EngineProductRoot)' == '' or '$(VulkanProductRoot)' == '' or '$(PlatformProductRoot)' == ''" Text="Pass EngineProductRoot, PlatformProductRoot and VulkanProductRoot containing the engine DLLs." />
+  </Target>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/um/x64" />
+    <AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/ucrt/x64" />
+  </ItemGroup>
+</Project>

@@ -10,16 +10,16 @@ public static class ForwardFrameValidation
     }
     // This entry is internal to owned authoring snapshots. Public mutable input and Preview paths
     // never accept a reuse callback or an externally supplied validation proof.
-    internal static ValidatedFrame ValidateOwned(ForwardFrameInput input,Func<ForwardInstance,bool> reuseVertices)
-        =>ValidatedFrame.Validate(input,reuseVertices);
+    internal static ValidatedFrame ValidateOwned(ForwardFrameInput input,Func<ForwardInstance,bool> reuseVertices,Func<ForwardMesh,bool>? reuseMesh=null)
+        =>ValidatedFrame.Validate(input,reuseVertices,reuseMesh);
     internal sealed class ValidatedFrame
     {
         private readonly ForwardFrameInput input;
         private ValidatedFrame(ForwardFrameInput input)=>this.input=input;
-        internal static ValidatedFrame Validate(ForwardFrameInput input,Func<ForwardInstance,bool> reuseVertices)
+        internal static ValidatedFrame Validate(ForwardFrameInput input,Func<ForwardInstance,bool> reuseVertices,Func<ForwardMesh,bool>? reuseMesh=null)
         {
             if(input is null||input.Scene is null||input.Binding is null||input.Ui is null)throw new RenderContractException("FRAME_NULL");
-            input.Scene.ValidateWithVertexReuse(reuseVertices);ValidateFrameData(input);return new(input);
+            input.Scene.ValidateWithVertexReuse(reuseVertices,reuseMesh);ValidateFrameData(input);return new(input);
         }
         internal void Require(ForwardFrameInput candidate)
         {if(!ReferenceEquals(input,candidate))throw new RenderContractException("CPU_PREPARATION_INPUT");}

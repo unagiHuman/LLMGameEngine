@@ -24,19 +24,47 @@ public sealed unsafe partial class ForwardRenderer
     /// <summary>One completed owner Fence for Source and Post, or the retained comparison path. History resets and explicit diagnostics are separate submissions.</summary>
     public string DeferredFrameSubmissionMode{get{Own();return !IsDeferred?"forward":_legacyDeferredSubmissions?"serial-source":_legacyDeferredFrameSubmission?"source-post":"frame-batch";}}
     private bool IsDeferred => _pipelinePaths?.ColorPipeline?.Deferred is not null;
-    private bool UsesDeferredScreenGuides => IsDeferred && _pipelinePaths!.ColorPipeline!.Passes.Any(p=>p.ReadsDepth||p.ReadsSurface||p.ReadsMotion);
+    private bool UsesDeferredScreenGuides => IsDeferred && _pipelinePaths!.ColorPipeline!.Passes.Any(p=>p.ReadsDepth||p.ReadsSurface||p.ReadsMotion||p.Samples.Values.Any(s=>s.IdentityProducer?.DepthResourceId=="depth"));
     private bool UsesForwardSurfaceData => _usesSurfaceData && !IsDeferred;
     private bool UsesSurfaceImage => UsesTransparentTemporal||_pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresImage(p.Shader.Program))==true;
     private NativeImage PipelineDepth => IsDeferred ? GBuffer(_deferredGeometry!).Depth! : _depth;
     private NativeImage PipelineObjectIds => IsDeferred ? GBuffer(_deferredGeometry!).Ids! : _ids;
     private const string DeferredGuideBuffer = "deferred-guide-buffer";
+    private long DeferredLogicalBytes(RenderDeferredPipelineDefinition definition,int width,int height)
+    {
+        try
+        {
+            // The declaration conservatively assigns a map to each lighting producer.
+            // Only an exact Material owner that the native producer will borrow can
+            // replace those maps. Outputs already exclude their shared source maps.
+            long logical=definition.LogicalBytes(width,height,(int)DepthBytes,includeSurfaceGuides:_usesSurfaceData,includeGuideImage:UsesSurfaceImage);
+            logical=checked(logical-DeferredBorrowedMaterialShadowBytes(definition.SceneId,definition.GeometryPrograms,definition.Binding));
+            foreach(var layer in definition.Layers.Values)
+                logical=checked(logical-DeferredBorrowedMaterialShadowBytes(definition.SceneId,layer.GeometryPrograms??definition.GeometryPrograms,layer.Binding));
+            return checked(logical+_directionalShadows.Values.Sum(shadow=>Enumerable.Range(0,shadow.Maps.Length).Sum(index=>
+                checked((long)ShadowMapSize(shadow.Definition,index)*ShadowMapSize(shadow.Definition,index)*DepthBytes+208))));
+        }
+        catch(OverflowException){throw new RenderContractException("DEFERRED_MEMORY_BUDGET");}
+    }
+    private long DeferredBorrowedMaterialShadowBytes(string sceneId,IReadOnlyDictionary<string,RenderGBufferPackage> programs,RenderGBufferLightingBinding binding)
+    {
+        // Match GBufferUsesMaterialShadows: the default package is not a named
+        // Material program and does not authorize borrowing a Material shadow map.
+        if(binding.Shadows.Count==0||!(programs.Values.Any(p=>MaterialShaderAuthoring.ShadowResources(p.Fragment).Length>0)||HasLateMaterialShadows))return 0;
+        var shadow=binding.Shadows.Values.Single();
+        if(!_directionalShadows.TryGetValue(shadow.Id,out var declared))return 0;
+        if(shadow.SceneId!=sceneId||!declared.Definition.HasSameLayout(shadow)||declared.Definition.ContentSha256!=shadow.ContentSha256||declared.Maps.Length!=ShadowMapCount(shadow))
+            throw new RenderContractException("GBUFFER_LIGHTING_MATERIAL_SHADOW_SHARED_REQUIRED");
+        // Each lighting producer retains its own metadata, Cube and Light buffers.
+        return Enumerable.Range(0,declared.Maps.Length).Sum(index=>checked((long)ShadowMapSize(shadow,index)*ShadowMapSize(shadow,index)*DepthBytes+208));
+    }
     private void CreateDeferredPipeline(RenderDeferredPipelineDefinition definition)
     {
         var s=_pipelineSettings!;definition.ValidatePlan(_pipelinePaths!.ColorPipeline!);
         if(definition.Layers.Count>0&&!FusedDeferredFrame)throw new RenderContractException("DEFERRED_LAYER_FUSED_FRAME_REQUIRED");
         if(definition.Layers.Count>0&&!Capabilities.Supports(RenderDeferredLayerDefinition.Capability))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: deferred-layer/"+RenderDeferredLayerDefinition.Capability);
         if(_neuralModel is not null)throw new RenderContractException("DEFERRED_NEURAL_UNSUPPORTED");
-        if(definition.LogicalBytes(s.RenderWidth,s.RenderHeight,(int)DepthBytes,includeSurfaceGuides:_usesSurfaceData,includeGuideImage:UsesSurfaceImage)>definition.MemoryBudget)
+        if(DeferredLogicalBytes(definition,s.RenderWidth,s.RenderHeight)>definition.MemoryBudget)
             throw new RenderContractException("DEFERRED_MEMORY_BUDGET");
         _deferredGeometry=CreateGBufferProducer(definition.Id,definition.SceneId,definition.ViewId,definition.DefaultGeometry,
             definition.GeometryPrograms,s.RenderWidth,s.RenderHeight,definition.MemoryBudget);
@@ -189,8 +217,8 @@ public sealed unsafe partial class ForwardRenderer
         catch(RenderContractException error) when(error.Code=="GRAPH_BOUNDS")
         {
             error.Data["resourceCount"]=resources.Length;error.Data["passCount"]=passes.Length;
-            error.Data["resourceLimit"]=PipelineGraphCapacity==RenderGraphCapacity.Extended?96:64;
-            error.Data["passLimit"]=PipelineGraphCapacity==RenderGraphCapacity.Extended?48:32;
+            error.Data["resourceLimit"]=RenderGraphCompiler.ResourceLimit(PipelineGraphCapacity);
+            error.Data["passLimit"]=RenderGraphCompiler.PassLimit(PipelineGraphCapacity);
             throw;
         }
     }
@@ -202,8 +230,8 @@ public sealed unsafe partial class ForwardRenderer
     }
     private bool ApplyDeferredGuideBarrier(GraphBarrier barrier)
     {
-        if(!IsDeferred || barrier.ResourceId is not ("depth" or "objectId")&&!_deferredLayerDepths.ContainsKey(barrier.ResourceId))return false;
-        var image=barrier.ResourceId=="objectId"?PipelineObjectIds:PipelineDepthResource(barrier.ResourceId);
+        if(!IsDeferred || barrier.ResourceId is not ("depth" or "objectId")&&!_deferredLayerDepths.ContainsKey(barrier.ResourceId)&&!_deferredLayerIdentities.ContainsKey(barrier.ResourceId))return false;
+        var image=barrier.ResourceId=="objectId"?PipelineObjectIds:_deferredLayerIdentities.ContainsKey(barrier.ResourceId)?PipelineIdentityResource(barrier.ResourceId):PipelineDepthResource(barrier.ResourceId);
         var src=Stage(barrier.SourceStage);var dst=Stage(barrier.DestinationStage);
         var sa=Mask(barrier.SourceMask);var da=Mask(barrier.DestinationMask);
         Transition(image,Layout(barrier.OldLayout),Layout(barrier.NewLayout),src,dst,sa,da);
@@ -218,6 +246,8 @@ public sealed unsafe partial class ForwardRenderer
     {Own();return InspectGBufferLightingShadows(_deferredLighting??throw new RenderContractException("DEFERRED_NOT_CONFIGURED"));}
     public float[] ReadDeferredShadow(int cascadeIndex=0)
     {Own();return ReadGBufferLightingShadow(_deferredLighting??throw new RenderContractException("DEFERRED_NOT_CONFIGURED"),cascadeIndex);}
+    public float[] ReadDeferredShadow(int x,int y,int width,int height,int cascadeIndex=0)
+    {Own();return ReadGBufferLightingShadow(_deferredLighting??throw new RenderContractException("DEFERRED_NOT_CONFIGURED"),cascadeIndex,x,y,width,height);}
     public GBufferLightingInspection InspectDeferredGuides()
     {Own();return InspectGBufferLighting(_deferredGuides??throw new RenderContractException("DEFERRED_SURFACE_GUIDES_NOT_CONFIGURED"));}
     public GBufferPlaneCapture ReadDeferredGBuffer(string attachmentId,int x=0,int y=0,int width=0,int height=0)

@@ -3,7 +3,7 @@ using Engine.Rendering;
 namespace Engine.Rendering.Vulkan;
 
 /// <summary>Checks a neutral declaration before cooking, then uses the existing Vulkan color executor.</summary>
-public static class VulkanRenderAuthoring
+public static partial class VulkanRenderAuthoring
 {
     public static RenderAuthoringBuildResult Compile(RenderAuthoringPlan declaration, ShaderDevelopmentCooker cooker,
         CancellationToken cancellation = default)
@@ -19,24 +19,37 @@ public static class VulkanRenderAuthoring
             var builder = new ColorPipelineBuilder((RenderResourceProfile)declaration.ResourceProfile);
             builder.StorageBudget(declaration.StorageBufferBudget);
             var colors = new Dictionary<string, RenderColor>(StringComparer.Ordinal) { ["extracted"] = builder.SceneColor };
+            var deferred = CookDeferred(declaration,cooker,cancellation);
+            if(deferred is not null)
+            {
+                var lightingPasses=declaration.InspectPasses().Where(p=>p.Kind=="gbuffer-lighting").ToArray();
+                colors.Add(lightingPasses[0].Output,builder.SceneColor);
+                foreach(var pass in lightingPasses.Skip(1))colors.Add(pass.Output,new RenderColor(builder,deferred.Outputs[pass.Id].ResourceId,ShaderSemantic.LinearColor));
+            }
             var buffers = declaration.InspectBuffers().ToDictionary(b => b.ResourceId, b => builder.StorageBuffer(b.Id,
                 Extent(b.Extent), (RenderBufferUsage)b.Usage, (RenderResourceLifetime)b.Lifetime, (RenderBufferFormat)b.Format), StringComparer.Ordinal);
             var histories = new Dictionary<string, RenderHistory>(StringComparer.Ordinal);
             foreach (var history in declaration.InspectHistories())
             {
                 var handle = history.ColorSpace == ShaderSemantic.None ? builder.NumericHistory(history.Id, Extent(history.Extent), history.InitialColor)
-                    : builder.History(history.Id, history.ColorSpace, history.InitialColor);
+                    : builder.History(history.Id, Extent(history.Extent), history.ColorSpace, history.InitialColor);
                 builder.HistoryResetScope(handle, (RenderHistoryResetScope)history.ResetScope);
                 builder.HistoryAppearanceScope(handle, (RenderHistoryAppearanceScope)history.AppearanceScope);
                 histories.Add(history.ResourceId, handle);
             }
             ColorSampleBinding Sample(RenderAuthoringSample sample) => sample.Kind switch
             {
+                "textureCube" => ColorSampleBinding.Cube(declaration.InspectCubes().Single(c=>c.ResourceId==sample.ResourceId).Asset),
                 "colorBuffer" when histories.TryGetValue(sample.ResourceId, out var history) => ColorSampleBinding.History(history, sample.Filter, sample.Address),
                 "colorBuffer" => ColorSampleBinding.Color(colors[sample.ResourceId], sample.Filter, sample.Address),
                 "storageBuffer" when histories.TryGetValue(sample.ResourceId, out var history) => ColorSampleBinding.NumericHistory(history, sample.Filter, sample.Address),
                 "storageBuffer" => ColorSampleBinding.Buffer(buffers[sample.ResourceId], sample.Filter, sample.Address),
                 "depth2D" => ColorSampleBinding.Depth(),
+                RenderSurfaceSampling.NormalBufferKind => ColorSampleBinding.NormalBuffer(builder.SceneNormal),
+                RenderSurfaceSampling.RoughnessBufferKind => ColorSampleBinding.RoughnessBuffer(builder.SceneRoughness),
+                "texture2D" when deferred is not null && declaration.InspectGBuffer() is { } gb && sample.ResourceId.StartsWith(gb.ResourceId+"-",StringComparison.Ordinal)
+                    => ColorSampleBinding.Image(builder.DeferredAttachmentImage(deferred,sample.ResourceId[(gb.ResourceId.Length+1)..])),
+                RenderIdentitySampling.Kind => ColorSampleBinding.Identity(builder.SceneIdentity),
                 RenderMotionSampling.Kind => ColorSampleBinding.Motion(builder.SceneMotion),
                 _ => throw new RenderContractException("AUTHORING_SAMPLE_KIND")
             };
@@ -49,6 +62,7 @@ public static class VulkanRenderAuthoring
                 RenderColor? output = null;
                 switch (pass.Kind)
                 {
+                    case "gbuffer-lighting": break; // Owned same-view producers are attached below, before execution.
                     case "tone": output = builder.ToneMap(pass.Id, colors[pass.Input]); break;
                     case "bloom": output = builder.Bloom(pass.Id, colors[pass.Input]); break;
                     case "fxaa": output = builder.Fxaa(pass.Id, colors[pass.Input]); break;
@@ -93,11 +107,13 @@ public static class VulkanRenderAuthoring
             foreach (var history in declaration.InspectHistories())
             {
                 subject = "history:" + history.Id;
-                if (buffers.TryGetValue(history.SourceResourceId, out var buffer)) builder.StoreHistory(histories[history.ResourceId], buffer);
+                if (buffers.TryGetValue(history.SourceResourceId, out var buffer)) { if(history.ColorSpace==ShaderSemantic.None) builder.StoreHistory(histories[history.ResourceId],buffer); else builder.StoreColorHistory(histories[history.ResourceId],buffer,history.ColorSpace); }
                 else builder.StoreHistory(histories[history.ResourceId], colors[history.SourceResourceId]);
             }
             var result = builder.Build(colors[declaration.OutputResource]);
-            return new(true, result, materialPackages.Count == 0 ? null : new MaterialProgramLibrary(materialPackages), [], cooker.CookCount - cooked, cooker.CacheHits - hits);
+            if(deferred is not null)result=new(result.Passes,result.OutputResource,result.Histories,result.Buffers,result.StorageBufferBudget,result.Images,result.ResourceProfile,result.GeometryInputs,result.MaterialInputs){Deferred=deferred};
+            var shadows=declaration.InspectShadows().ToDictionary(s=>s.Id,s=>s.Definition,StringComparer.Ordinal);
+            return new(true, result, materialPackages.Count == 0 && shadows.Count==0 ? null : new MaterialProgramLibrary(materialPackages,shadows:shadows), [], cooker.CookCount - cooked, cooker.CacheHits - hits);
         }
         catch (Exception error) when (error is ShaderBuildException or RenderContractException or IOException
             or InvalidDataException or InvalidOperationException or ArgumentException or OperationCanceledException)

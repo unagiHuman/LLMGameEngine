@@ -5,7 +5,15 @@ namespace Engine.Rendering.Vulkan;
 
 /// <summary>Same-owner current numeric fields sampled by an authored Material program.</summary>
 public sealed record RenderMaterialFieldObservation(string ProgramId,string SampleName,string ResourceId,
-    int Width,int Height,string Filter,string Address,ulong Buffer,ulong LogicalBytes,long CompletedSubmission);
+    int Width,int Height,string Filter,string Address,ulong Buffer,ulong LogicalBytes,long CompletedSubmission)
+{
+    /// <summary>Explicit row-atlas slice count; zero preserves the ordinary fixed extent contract.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int LayerRows {get;init;}
+    /// <summary>Height of each contiguous row-atlas slice.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int SliceHeight {get;init;}
+}
 
 public sealed unsafe partial class ForwardRenderer
 {
@@ -38,7 +46,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             var buffer=_pipelineBuffers[input.ResourceId];
             return new RenderMaterialFieldObservation(input.ProgramId,input.SampleName,input.ResourceId,input.Width,input.Height,
-                input.Filter.ToString(),input.Address.ToString(),buffer.Handle.Handle,buffer.Bytes,_completed);
+                input.Filter.ToString(),input.Address.ToString(),buffer.Handle.Handle,buffer.Bytes,_completed){LayerRows=input.LayerRows,SliceHeight=input.SliceHeight};
         }).ToArray();
     }
 
@@ -53,7 +61,8 @@ public sealed unsafe partial class ForwardRenderer
             var declared=plan.MaterialInputs.SingleOrDefault(input=>input.ProgramId==binding.ProgramId&&input.SampleName==resource.Name)
                 ??throw new RenderContractException("MATERIAL_FIELD_DECLARATION_REQUIRED: "+binding.ProgramId+"/"+resource.Name);
             if(field.ResourceId!=declared.ResourceId||field.Width!=declared.Width||field.Height!=declared.Height
-                ||field.Filter!=declared.Filter||field.Address!=declared.Address)
+                ||field.Filter!=declared.Filter||field.Address!=declared.Address
+                ||field.LayerRows!=declared.LayerRows||field.SliceHeight!=declared.SliceHeight)
                 throw new RenderContractException("MATERIAL_FIELD_DECLARATION_MISMATCH: "+binding.ProgramId+"/"+resource.Name);
             if(!_pipelineBuffers.TryGetValue(field.ResourceId,out var buffer)||buffer.Bytes!=checked((ulong)field.Width*(uint)field.Height*16))
                 throw new RenderContractException("MATERIAL_FIELD_OWNER_LAYOUT: "+field.ResourceId);

@@ -33,7 +33,7 @@ public static class ShaderEvaluator
         var values=EvaluateNodes(program,parameters,sampler);Vector3 Three(int i)=>new(values[i].X,values[i].Y,values[i].Z);
         var value=new MaterialSurfaceValue(values[s.BaseColor],values[s.Metallic].X,values[s.Roughness].X,Three(s.Emission),Three(s.Normal)){LightingRadiance=s.LightingRadiance is {} light?Three(light):null};
         if(value.LightingRadiance is {} radiance&&(!RenderMath.Finite(radiance)||radiance.X<0||radiance.Y<0||radiance.Z<0))throw ShaderErrors.Fail("SHADER_SURFACE_LIGHTING_VALUE","Lighting radiance must be finite and nonnegative.");
-        bool validAlpha=MaterialShaderAuthoring.IsPremultiplied(program)?value.BaseColor.W is >=0 and <=1:value.BaseColor.W==1;
+        bool validAlpha=MaterialShaderAuthoring.IsPremultiplied(program)||MaterialShaderAuthoring.IsMasked(program)||MaterialShaderAuthoring.IsStraightAlpha(program)?value.BaseColor.W is >=0 and <=1:value.BaseColor.W==1;
         if(!RenderMath.Finite(value.BaseColor)||!float.IsFinite(value.Metallic)||!float.IsFinite(value.Roughness)||!RenderMath.Finite(value.Emission)||!RenderMath.Finite(value.Normal)||!validAlpha||value.BaseColor.X<0||value.BaseColor.Y<0||value.BaseColor.Z<0||value.Metallic is <0 or >1||value.Roughness is <0 or >1||value.Emission.X<0||value.Emission.Y<0||value.Emission.Z<0||!float.IsFinite(value.Normal.LengthSquared())||value.Normal.LengthSquared()<1e-8f)
             throw ShaderErrors.Fail("SHADER_SURFACE_VALUE","Surface fields must be finite with valid opacity, nonnegative colors, metallic/roughness in [0,1] and a nonzero normal.");
         if(s.Temporal is {} temporal){var point=Three(temporal.PreviousWorldPosition);float identity=values[temporal.Identity].X,reactive=values[temporal.Reactive].X;
@@ -58,6 +58,7 @@ public static class ShaderEvaluator
                     if(node.Operation==ShaderOperation.ViewEye)return new(cameraView.Eye,0);
                     if(node.Operation==ShaderOperation.ViewTexelSize){_=RenderViewInputs.TexelUv(Vector2.Zero,depthWidth,depthHeight);return new(1f/depthWidth,1f/depthHeight,0,0);}
                     if(node.Operation==ShaderOperation.ViewTexelUv){var uv=RenderViewInputs.TexelUv(new(A(0).X,A(0).Y),depthWidth,depthHeight);return new(uv.X,uv.Y,0,0);}
+                    if(node.Operation==ShaderOperation.ViewDepthBounds)return cameraView.DepthBounds(new(A(0).X,A(0).Y),new(A(1).X,A(1).Y),A(2).X,A(3).X);
                     if(node.Operation==ShaderOperation.ViewDepthMonotonic)return new(cameraView.DepthIsMonotonic(new(A(0).X,A(0).Y))?1:0,0,0,0);
                     if(node.Operation==ShaderOperation.ViewIncidentDirection)return new(cameraView.IncidentDirection(new(A(0).X,A(0).Y,A(0).Z)),0);
                     if(node.Operation is ShaderOperation.ViewProjectedUv or ShaderOperation.ViewProjectedDepth or ShaderOperation.ViewProjectedValid or ShaderOperation.ViewProjectedViewDepth)
@@ -124,6 +125,14 @@ public static class ShaderEvaluator
                 ShaderOperation.Rgb => new(A(0).X, A(0).Y, A(0).Z, 0),
                 ShaderOperation.Compose => new(A(0).X, A(0).Y, A(0).Z, A(1).X),
                 ShaderOperation.Components => SelectComponents(A(0), node.Values),
+                ShaderOperation.NumericConstruct => new(A(0).X, A(1).X, node.Arguments.Length >= 3 ? A(2).X : 0, node.Arguments.Length >= 4 ? A(3).X : 0),
+                ShaderOperation.Abs => Map(A(0), node.Type, MathF.Abs),
+                ShaderOperation.Floor => Map(A(0), node.Type, MathF.Floor),
+                ShaderOperation.Frac => Map(A(0), node.Type, value => value - MathF.Floor(value)),
+                ShaderOperation.Equal => new(A(0).X == A(1).X ? 1 : 0, 0, 0, 0),
+                ShaderOperation.Not => new(A(0).X == 0 ? 1 : 0, 0, 0, 0),
+                ShaderOperation.And => new(A(0).X != 0 && A(1).X != 0 ? 1 : 0, 0, 0, 0),
+                ShaderOperation.Or => new(A(0).X != 0 || A(1).X != 0 ? 1 : 0, 0, 0, 0),
                 ShaderOperation.Max => Zip(A(0), A(1), node.Type, MathF.Max),
                 ShaderOperation.Min => Zip(A(0), A(1), node.Type, MathF.Min),
                 ShaderOperation.Dot => new(A(0).X * A(1).X + A(0).Y * A(1).Y + A(0).Z * A(1).Z, 0, 0, 0),

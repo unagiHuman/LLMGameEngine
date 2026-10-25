@@ -39,6 +39,8 @@ public static class GeometryDeformationMotionAuthoring
     {
         ArgumentNullException.ThrowIfNull(composer);ArgumentNullException.ThrowIfNull(view);ArgumentNullException.ThrowIfNull(vertices);
         var grid=new RenderGeometryWorldGrid(width,height,objectId);grid.Validate();
+        (width,height)=OceanGeometryGridLod.ResolveMotionShape(vertices,width,height);
+        grid=new RenderGeometryWorldGrid(width,height,objectId);grid.Validate();
         if(!Enum.IsDefined(motionLifetime))throw new RenderContractException("RENDER_RESOURCE_LIFETIME");
         if(id is not{Length:>0 and <=32}||!id.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_'))throw new RenderContractException("GEOMETRY_MOTION_ID");
         if(vertices.Extent!=new RenderBufferExtent(width*2,height)||vertices.Format!=RenderBufferFormat.Rgba32Float||vertices.Lifetime!=RenderResourceLifetime.Retained)
@@ -86,7 +88,7 @@ public static class GeometryDeformationMotionAuthoring
         var record=g.Call<ShaderFloat4>("geometryMotionRecord",null,ShaderValue.From(identity),ShaderValue.From(g.Constant(new Vector2(objectId&65535u,objectId>>16))),ShaderValue.From(uv),
             ShaderValue.From(projection.Uv),ShaderValue.From(projection.DeviceDepth),ShaderValue.From(projection.Valid),
             ShaderValue.From(rigid.PreviousUv),ShaderValue.From(rigid.PreviousDeviceDepth),ShaderValue.From(rigid.Valid));
-        var shader=b.Build("geometryDeformationMotion",record);
+        var shader=b.Build("geometryDeformationMotion",CpuDeformationMotionAuthoring.Merge(b,view,screen,motion,record));
         var output=composer.Resources.StorageBuffer(id+"-motion",RenderBufferExtent.Render,lifetime:motionLifetime);
         composer.Compute(id,output,shader);composer.Resources.StoreHistory(history,vertices);
         return new(meshId,grid,id,history,output,shader);

@@ -35,6 +35,7 @@ internal static class WebGpuShaderVerification
         }
         try
         {
+            VerifyValidationMask(Check);
             var cases = new[]
             {
                 (Name: "forward-vertex", Request: WebGpuShaderInputs.FromFile(Path.Combine(repository, "assets/shaders/w66-forward/forward.slang"), "vertexMain", ShaderStage.Vertex)),
@@ -67,6 +68,14 @@ internal static class WebGpuShaderVerification
                 runtimeBits.Contains("FloatBitsV1(2139095040u)", StringComparison.Ordinal) && runtimeBits.Contains("FloatBitsV1(4286578688u)", StringComparison.Ordinal));
             const string finiteBits = "bitcast<f32>((i32(1065353216))) bitcast<f32>((i32(-2147483648)))";
             Check("finite-and-negative-zero-bitcasts-unchanged", WebGpuShaderOutput.Lower(finiteBits) == finiteBits);
+            const string interpolated = "struct Values {\n @interpolate(flat) material : vec4<f32>,\n @interpolate(flat) objectId : u32,\n};\nstruct Interface {\n @location(3) @interpolate(flat) material : vec4<f32>,\n @location(4) @interpolate(flat) objectId : u32,\n};";
+            const string valueOnly = "struct Values {\n material : vec4<f32>,\n objectId : u32,\n};\nstruct Interface {\n @location(3) @interpolate(flat) material : vec4<f32>,\n @location(4) @interpolate(flat) objectId : u32,\n};";
+            Check("internal-value-interpolation-removed-interface-retained", WebGpuShaderOutput.Lower(interpolated) == valueOnly);
+            const string nestedNan = "_S72 = (bitcast<vec3<f32>>((vec3<u32>(vec3<i32>(i32(2143289344))))));";
+            Check("actual-nested-signed-vector-nan-runtime-bits", WebGpuShaderOutput.Lower(nestedNan).Contains("_engineWebGpuRuntimeFloatBitsV1Vec3(vec3<u32>(2143289344u))", StringComparison.Ordinal));
+            const string nestedFinite = "bitcast<vec3<f32>>((vec3<u32>(vec3<i32>(i32(1065353216)))))";
+            const string nestedDynamic = "bitcast<vec3<f32>>((vec3<u32>(vec3<i32>(i32(value)))))";
+            Check("nested-finite-and-nonconstant-vectors-byte-exact", WebGpuShaderOutput.Lower(nestedFinite) == nestedFinite && WebGpuShaderOutput.Lower(nestedDynamic) == nestedDynamic);
             foreach (var c in cases)
             {
                 var warm = await cooker.CookAsync(c.Request);
@@ -74,6 +83,13 @@ internal static class WebGpuShaderVerification
                 Check("warm-no-real-compile/" + c.Name, warm.Telemetry.CacheHit && warm.Telemetry.CompileInvocations == 0 && warm.Telemetry.ProcessStarts == 0);
             }
             using var fresh = new WebGpuShaderCooker(compiler, cache);
+            var maskPolicy = cases[3].Request with { UnifyComputeValidationMask = true };
+            var maskPolicyCold = await cooker.CookAsync(maskPolicy);
+            Check("validation-mask-policy-has-independent-cache-identity", !maskPolicyCold.Telemetry.CacheHit
+                && maskPolicyCold.Manifest.CacheKey != cold[3].Manifest.CacheKey);
+            var maskPolicyWarm = await fresh.CookAsync(maskPolicy);
+            Check("validation-mask-cache-re-lowers-with-selected-policy", maskPolicyWarm.Telemetry.CacheHit
+                && maskPolicyWarm.Wgsl == maskPolicyCold.Wgsl && maskPolicyWarm.Telemetry.CompileInvocations == 0);
             foreach (var c in cases)
             {
                 var warm = await fresh.CookAsync(c.Request);
@@ -105,6 +121,42 @@ internal static class WebGpuShaderVerification
             await Expect("compiler-failure-rejected", () => cooker.CookAsync(cases[0].Request with { Source = "this is deliberately invalid Slang;" }), "WEBGPU_COMPILER");
             Check("failed-candidate-preserves-accepted-receipt", File.ReadAllBytes(receiptPath).SequenceEqual(acceptedReceipt));
             Check("old-product-reusable-after-failure", (await cooker.CookAsync(cases[0].Request)).Telemetry.CacheHit);
+            if (OperatingSystem.IsLinux())
+            {
+                // Keep the official tools unchanged. This private distribution uses their binaries
+                // and adds an unused versioned library to exercise identity and session invalidation.
+                string toolRoot = Path.Combine(output, "unix-toolchain-fixture");
+                string bin = Path.GetDirectoryName(compiler)!;
+                foreach (string folder in new[] { bin, Path.GetFullPath(Path.Combine(bin, "../lib")) }.Distinct())
+                {
+                    if (!Directory.Exists(folder)) continue;
+                    string ownedFolder = Path.Combine(toolRoot, folder == bin ? "bin" : "lib");
+                    foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+                    {
+                        string link = Path.Combine(ownedFolder, Path.GetRelativePath(folder, file));
+                        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+                        File.CreateSymbolicLink(link, file);
+                    }
+                }
+                string fixtureCompiler = Path.Combine(toolRoot, "bin", Path.GetFileName(compiler));
+                string fixtureLib = Path.Combine(toolRoot, "lib", "libidentity-probe.so.1");
+                Directory.CreateDirectory(Path.GetDirectoryName(fixtureLib)!);
+                File.WriteAllText(fixtureLib, "first");
+                using var originalTools = new WebGpuShaderCooker(fixtureCompiler, cache);
+                var originalToolProduct = await originalTools.CookAsync(cases[0].Request);
+                string originalToolReceipt = Path.Combine(cache, originalToolProduct.Manifest.CacheKey + ".json");
+                byte[] heldToolReceipt = File.ReadAllBytes(originalToolReceipt);
+                File.WriteAllText(fixtureLib, "changed-library");
+                await Expect("unix-library-change-stops-session", () => originalTools.CookAsync(cases[0].Request), "WEBGPU_TOOLCHAIN_CHANGED");
+                using var changedTools = new WebGpuShaderCooker(fixtureCompiler, cache);
+                var newToolProduct = await changedTools.CookAsync(cases[0].Request);
+                Check("unix-library-change-invalidates-cache", !newToolProduct.Telemetry.CacheHit
+                    && newToolProduct.Manifest.ToolchainSha256 != originalToolProduct.Manifest.ToolchainSha256
+                    && newToolProduct.Manifest.CacheKey != originalToolProduct.Manifest.CacheKey);
+                Check("unix-library-change-keeps-old-receipt", heldToolReceipt.SequenceEqual(File.ReadAllBytes(originalToolReceipt)));
+                File.WriteAllText(Path.Combine(toolRoot, "lib", "libidentity-probe.so.2"), "added-version");
+                await Expect("unix-added-library-stops-session", () => changedTools.CookAsync(cases[0].Request), "WEBGPU_TOOLCHAIN_CHANGED");
+            }
             File.WriteAllText(receiptPath, "{malformed", Encoding.UTF8);
             var receiptRepair = await cooker.CookAsync(cases[0].Request);
             Check("malformed-receipt-repaired-in-fresh-generation", !receiptRepair.Telemetry.CacheHit && receiptRepair.Manifest.WgslSha256 == cold[0].Manifest.WgslSha256);
@@ -121,12 +173,38 @@ internal static class WebGpuShaderVerification
             var program = builder.Build("shade", builder.Constant(new Vector4(0.1f, 0.2f, 0.3f, 1)));
             var generated = ShaderCompiler.Generate(program);
             Check("existing-generator-remains-spirv", generated.Success && generated.Manifest!.Backend == "spirv" && generated.Manifest.Profile == "spirv_1_3");
+            Check("validation-mask-unoutlined-program-policy-unchanged", !WebGpuShaderCooker.UsesUnifiedValidationMask(program));
             const string wrapper = "[[vk::binding(0,0)]] RWStructuredBuffer<float4> colors; [shader(\"compute\")] [numthreads(1,1,1)] void main(uint3 id:SV_DispatchThreadID) {colors[id.x]=shade();}";
             var ir = await cooker.CookProgramAsync(program, wrapper, "main");
             Check("typed-ir-cook-with-source-map", !ir.Telemetry.CacheHit && ir.Manifest.SourceMap.Length > 0 && ir.Manifest.RequiredLimits.StorageBuffersPerStage == 1);
             WebGpuShaderArtifacts.Write(ir, Path.Combine(output, "shaders"), "typed-ir-compute");
             var irWarm = await fresh.CookProgramAsync(program, wrapper, "main");
             Check("typed-ir-source-map-persistent-roundtrip", irWarm.Telemetry.CacheHit && irWarm.Manifest.SourceMap.SequenceEqual(ir.Manifest.SourceMap));
+            var foldBuilder = new ShaderGraphBuilder();
+            foldBuilder.OutlineComputeValidation();
+            foldBuilder.RegisterNative(new("advance", ShaderValueType.Float, ShaderSemantic.None,
+                [new("accumulated", ShaderValueType.Float), new("index", ShaderValueType.Float)],
+                "accumulated+index", [ShaderStage.Compute], ["float32"]));
+            foldBuilder.OutlineComputeNativeFunctions("advance");
+            var foldSeed = foldBuilder.Uniform<ShaderFloat>("seed");
+            var foldValue = foldBuilder.FoldRange(4, foldSeed, (index, accumulated) =>
+                foldBuilder.Call<ShaderFloat>("advance", null, ShaderValue.From(accumulated), ShaderValue.From(index)));
+            var foldProgram = foldBuilder.Build("foldShade", foldBuilder.Compose(foldBuilder.Broadcast(foldValue), foldBuilder.Constant(1f)));
+            Check("validation-mask-typed-fold-policy-selected", WebGpuShaderCooker.UsesUnifiedValidationMask(foldProgram));
+            var foldGenerated = ShaderCompiler.Generate(foldProgram);
+            Check("typed-fold-and-outlined-policy-roundtrip", foldGenerated.Success && foldProgram.UsesFoldRanges
+                && foldProgram.UsesOutlinedComputeValidation && foldProgram.UsesOutlinedComputeNativeFunctions
+                && ShaderProgram.ParseJson(foldProgram.CanonicalJson).IrSha256 == foldProgram.IrSha256);
+            const string foldWrapper = "[[vk::binding(0,0)]] RWStructuredBuffer<float4> colors; [shader(\"compute\")] [numthreads(1,1,1)] void main(uint3 id:SV_DispatchThreadID) {colors[id.x]=foldShade(1);}";
+            var foldIr = await cooker.CookProgramAsync(foldProgram, foldWrapper, "main");
+            stages.Add(new("typed-fold", foldIr.Telemetry, foldIr.Manifest.CacheKey));
+            WebGpuShaderArtifacts.Write(foldIr, Path.Combine(output, "shaders"), "typed-fold-compute");
+            Check("typed-fold-wgsl-retains-loop-and-source-map", foldIr.Manifest.SourceMap.SequenceEqual(foldGenerated.SourceMap)
+                && System.Text.RegularExpressions.Regex.IsMatch(foldIr.Wgsl, @"\b(?:loop|for)\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2))
+                && foldIr.Manifest.RequiredLimits.StorageBuffersPerStage == 1);
+            var foldWarm = await fresh.CookProgramAsync(foldProgram, foldWrapper, "main");
+            Check("typed-fold-persistent-cache-never-starts-compiler", foldWarm.Telemetry.CacheHit
+                && foldWarm.Telemetry.CompileInvocations == 0 && foldWarm.Telemetry.ProcessStarts == 0);
             const string fullscreen = "[shader(\"vertex\")] float4 main(uint id:SV_VertexID):SV_Position {return float4(float(id),0,0,1);}";
             var builtinOnly = await cooker.CookAsync(new(fullscreen, "main", ShaderStage.Vertex));
             Check("builtin-only-fullscreen-vertex", builtinOnly.Manifest.VertexAttributes.Length == 0);
@@ -245,5 +323,85 @@ internal static class WebGpuShaderVerification
         File.WriteAllBytes(Path.Combine(output, "report.json"), JsonSerializer.SerializeToUtf8Bytes(report, WebGpuShaderJson.Default.WebGpuShaderVerificationReceipt));
         Console.WriteLine($"WebGPU shader verification {status}: {checks.Count} checks. {Path.Combine(output, "report.json")}");
         if (status != "passed") throw new InvalidOperationException(failure);
+    }
+
+    // Also callable by a focused host-only probe; no compiler or GPU is needed here.
+    internal static void VerifyValidationMask(Action<string, bool, string> check)
+    {
+        const string sample = "_engineSampleInvalid_0", when = "_engineWhenInvalid_0", mask = "_engineWebGpuValidationBitsV1";
+        const string declarations = "var<private> _engineSampleInvalid_0 : bool;\nvar<private> _engineWhenInvalid_0 : bool;\n";
+        const string body = "fn checked(v : f32) -> bool { _engineWhenInvalid_0 = false; if(v > 0.0) { _engineWhenInvalid_0 = true; } return !_engineWhenInvalid_0 || _engineSampleInvalid_0; }\n"
+            + "fn main() { _engineSampleInvalid_0 = false; if(!_engineSampleFinite(v)) { _engineSampleInvalid_0 = true; } if(_engineSampleInvalid_0 && !_engineWhenInvalid_0) {} let result = (_engineWhenInvalid_0) == false; _engineViewInvalid_0 = false; }\n";
+        string source = declarations + body, lowered = WebGpuShaderOutput.Lower(source, true);
+        void Check(string name, bool passed) => check("validation-mask/" + name, passed, "");
+        void Reject(string name, string candidate, string code = "WEBGPU_VALIDATION_MASK_SYNTAX")
+        {
+            bool rejected = false;
+            try { WebGpuShaderOutput.Lower(candidate, true); }
+            catch (WebGpuShaderCookException exception) { rejected = exception.Code == code; }
+            Check(name, rejected);
+        }
+        Check("one-private-u32", lowered.Contains("var<private> " + mask + " : u32;", StringComparison.Ordinal)
+            && !lowered.Contains("var<private> " + sample, StringComparison.Ordinal) && !lowered.Contains("var<private> " + when, StringComparison.Ordinal));
+        Check("sample-independent-set-and-clear", lowered.Contains(mask + " |= 1u;", StringComparison.Ordinal) && lowered.Contains(mask + " &= 2u;", StringComparison.Ordinal));
+        Check("when-independent-set-and-clear", lowered.Contains(mask + " |= 2u;", StringComparison.Ordinal) && lowered.Contains(mask + " &= 1u;", StringComparison.Ordinal));
+        Check("negated-and-combined-reads", lowered.Contains("!((" + mask + " & 2u) != 0u) || ((" + mask + " & 1u) != 0u)", StringComparison.Ordinal)
+            && lowered.Contains("((" + mask + " & 1u) != 0u) && !((" + mask + " & 2u) != 0u)", StringComparison.Ordinal));
+        Check("guard-predicate-and-view-state-preserved", lowered.Contains("if(!_engineSampleFinite(v))", StringComparison.Ordinal)
+            && lowered.Contains("if(v > 0.0)", StringComparison.Ordinal) && lowered.Contains("_engineViewInvalid_0 = false;", StringComparison.Ordinal));
+        Check("policy-disabled-byte-exact", WebGpuShaderOutput.Lower(source) == source);
+        foreach (string missing in new[] { sample, when })
+        {
+            string singleFamily = source.Replace(missing, missing + "Unused", StringComparison.Ordinal);
+            Check("compiler-eliminated-family-noop/" + missing, WebGpuShaderOutput.Lower(singleFamily, true) == singleFamily);
+        }
+        string baseNames = source.Replace("_0", "", StringComparison.Ordinal);
+        Check("unmangled-engine-names", WebGpuShaderOutput.Lower(baseNames, true).Contains(mask + " |= 1u;", StringComparison.Ordinal));
+        string suffixNames = source.Replace("_0", "_17", StringComparison.Ordinal);
+        Check("single-numeric-slang-suffix", WebGpuShaderOutput.Lower(suffixNames, true).Contains(mask + " |= 2u;", StringComparison.Ordinal));
+        const string comments = "// _engineSampleInvalid_0 = other;\n/* outer /* _engineWhenInvalid_0 += true; */ still outer */\n";
+        string commented = WebGpuShaderOutput.Lower(comments + source + "// _engineWebGpuValidationBitsV1\n", true);
+        Check("nested-comments-ignored-and-outside-edits-retained", commented.StartsWith(comments, StringComparison.Ordinal)
+            && commented.EndsWith("// _engineWebGpuValidationBitsV1\n", StringComparison.Ordinal));
+        string lookalikes = "fn extra(){ let _engineSampleInvalidExtra = true; let _engineWhenInvalidExtra = false; }\n";
+        Check("similarly-prefixed-identifiers-unchanged", WebGpuShaderOutput.Lower(source + lookalikes, true).EndsWith(lookalikes, StringComparison.Ordinal));
+        foreach (var (name, changed) in new[]
+        {
+            ("duplicate-declaration", declarations + source),
+            ("initialized-declaration", source.Replace(sample + " : bool;", sample + " : bool = false;", StringComparison.Ordinal)),
+            ("non-private-declaration", source.Replace("var<private> " + sample, "var<workgroup> " + sample, StringComparison.Ordinal)),
+            ("non-bool-declaration", source.Replace(sample + " : bool;", sample + " : u32;", StringComparison.Ordinal)),
+            ("local-shadow", source + "fn bad(){ var " + when + " : bool; }"),
+            ("nonliteral-write", source + "fn bad(){ " + sample + " = other; }"),
+            ("compound-write", source + "fn bad(){ " + sample + " |= true; }"),
+            ("increment-write", source + "fn bad(){ " + sample + "++; }"),
+            ("pointer-use", source + "fn bad(){ let p = &" + when + "; }"),
+            ("member-use", source + "fn bad(){ let p = object." + when + "; }"),
+            ("parenthesized-write", source + "fn bad(){ ((" + sample + ")) = true; }"),
+            ("mixed-suffix-reference", source + "fn bad(){ if(_engineWhenInvalid_17){} }"),
+            ("nonstatement-write", source + "fn bad(){ let p = " + sample + " = true; }")
+        }) Reject(name, changed);
+        Reject("reserved-mask-collision", source + "var<private> " + mask + " : u32;", "WEBGPU_VALIDATION_MASK_RESERVED");
+
+        for (uint state = 0; state < 4; state++)
+        {
+            bool sampleInvalid = (state & 1u) != 0, whenInvalid = (state & 2u) != 0;
+            Check("sample-clear-preserves-When/state-" + state, (((state & 2u) & 2u) != 0) == whenInvalid);
+            Check("when-clear-preserves-Sample/state-" + state, (((state & 1u) & 1u) != 0) == sampleInvalid);
+            Check("sample-set-preserves-When/state-" + state, (state | 1u) == (1u | (whenInvalid ? 2u : 0u)));
+            Check("when-set-preserves-Sample/state-" + state, (state | 2u) == (2u | (sampleInvalid ? 1u : 0u)));
+        }
+        var scoped = new ShaderGraphBuilder(); scoped.OutlineComputeValidation();
+        var active = scoped.Less(scoped.Constant(0f), scoped.Uniform<ShaderFloat>("active"));
+        var value = scoped.When(active, scoped.Constant(Vector4.Zero), () => scoped.Constant(Vector4.One));
+        Check("typed-outlined-When-selected", WebGpuShaderCooker.UsesUnifiedValidationMask(scoped.Build("scoped", value)));
+        var eagerValidation = new ShaderGraphBuilder();
+        var eagerActive = eagerValidation.Less(eagerValidation.Constant(0f), eagerValidation.Uniform<ShaderFloat>("active"));
+        var eagerValue = eagerValidation.When(eagerActive, eagerValidation.Constant(Vector4.Zero), () => eagerValidation.Constant(Vector4.One));
+        Check("unoutlined-When-policy-unchanged", !WebGpuShaderCooker.UsesUnifiedValidationMask(eagerValidation.Build("eager", eagerValue)));
+        var constant = new ShaderGraphBuilder(); constant.OutlineComputeValidation();
+        Check("outlined-without-scopes-unchanged", !WebGpuShaderCooker.UsesUnifiedValidationMask(constant.Build("plain", constant.Constant(Vector4.One))));
+        var fragment = new ShaderGraphBuilder();
+        Check("fragment-policy-unchanged", !WebGpuShaderCooker.UsesUnifiedValidationMask(fragment.Build("fragment", fragment.Constant(Vector4.One), ShaderStage.Fragment)));
     }
 }

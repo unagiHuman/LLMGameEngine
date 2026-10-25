@@ -16,17 +16,20 @@ internal static partial class LiveShowcaseProgram
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static LiveCpuPreparedReload PrepareReloadCpu(RenderLiveCompiler compiler, ShaderDevelopmentCooker cooker,
         LiveReloadRequest request, ForwardShaderPaths paths, RenderPipelineSettings settings, RenderPipelineShaderPaths effects,
-        RenderDeviceCapabilities capabilities, string? driverCache, string output, bool finiteReference, string[] sources)
+        RenderDeviceCapabilities capabilities, string? driverCache, string output, bool finiteReference, string[] sources,
+        Action<LiveDeclarationSnapshot>? warmClassification = null)
     {
         var total = Stopwatch.StartNew(); RenderLiveCandidate? candidate = null;
         var result = compiler.Compile(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("live-" + request.Revision))), requireBackgroundHandoff: true);
         var observation = new LiveCompileObservation(result.Succeeded, request.Revision, result.SourceSha256,
-            result.CompileMilliseconds, result.InstantiationMilliseconds, result.EmitReused, result.Diagnostics);
+            result.CompileMilliseconds, result.InstantiationMilliseconds, result.EmitReused, result.Diagnostics)
+            { ModuleLoadTiming = result.ModuleLoadTiming };
         var record = new LiveReloadRecord { Revision = request.Revision, SourceSha256 = result.SourceSha256,
             CompileMilliseconds = result.CompileMilliseconds, InstantiationMilliseconds = result.InstantiationMilliseconds,
+            ModuleLoadTiming = result.ModuleLoadTiming,
             EmitReused = result.EmitReused, Diagnostics = result.Diagnostics, ContextToAudit = result.RejectedLoadContext,
             PreparationMode = "resident-cpu-private-gpu", PreparationThreadId = Environment.CurrentManagedThreadId };
-        int cook = cooker.CookCount, starts = cooker.CompilerStarts, hits = cooker.PersistentCacheHits;
+        int cook = cooker.CookCount, starts = cooker.CompilerStarts, hits = cooker.PersistentCacheHits, memoryHits = cooker.CacheHits;
         candidate = result.Candidate;
         try
         {
@@ -46,15 +49,38 @@ internal static partial class LiveShowcaseProgram
             var build = new RenderAuthoringJob(cooker).Build(candidate.Instance.Compose, profile,
                 capabilities, defaultSurface: paths.MaterialPackage!.Fragment);
             record.AuthoringMilliseconds = stage.Elapsed.TotalMilliseconds;
+            record.AuthoringCpuTiming = build.CpuTiming; record.CookCpuAfterBuild = cooker.InspectCpuWork();
+            record.ShaderInspections = build.ShaderInspections; record.AuthoringDiagnostics = build.Diagnostics;
             if (!build.Succeeded) throw new RenderContractException(string.Join("\n", build.Diagnostics.Select(d => d.Code + ": " + d.Message)));
             var descriptor = new RenderThreadRendererDescriptor(paths with { MaterialPrograms = build.MaterialPrograms }, settings,
-                effects with { ColorPipeline = build.RequirePlan() }, gpuPresentation: true, pipelineCacheDirectory: driverCache);
+                effects with { ColorPipeline = build.RequirePlan() }, gpuPresentation: true,
+                profileInitialization: true, pipelineCacheDirectory: driverCache);
+            if (candidate.Instance is IRenderLiveView viewModule) viewModule.SetViewCamera(scene.Camera);
             var frame = new RenderFramePacket(scene, candidate.Instance.SceneId, 1, CollectParameters(candidate.Instance, request.Elapsed));
             var prepared = new PreparedRendererDeclarationRequest(descriptor, frame,
                 Path.Combine(Path.GetDirectoryName(effects.EffectsCompute)!, "finite-validation.comp.spv"), finiteReference);
+            LiveDeclarationSnapshot? snapshot = null;
+            if (candidate.Instance is IRenderLiveDeltaModule)
+            {
+                var snapshotWatch = Stopwatch.StartNew();
+                try
+                {
+                    snapshot = LiveDeclarationDelta.Capture(prepared);
+                    if (warmClassification is not null)
+                    {
+                        var warmupWatch = Stopwatch.StartNew();
+                        try { warmClassification(snapshot); }
+                        finally { record.DeclarationClassificationWarmupMilliseconds = warmupWatch.Elapsed.TotalMilliseconds; }
+                    }
+                }
+                catch (Exception error) when (error is RenderContractException or ShaderBuildException or IOException
+                    or InvalidDataException or ArgumentException or InvalidOperationException or JsonException)
+                { record.PreparationReason = "LIVE_DELTA_PREPARATION_UNSUPPORTED"; }
+                finally { record.DeclarationPreparationMilliseconds = snapshotWatch.Elapsed.TotalMilliseconds; }
+            }
             if (LiveSourceMonitor.Fingerprint(sources) != request.Fingerprint)
                 throw new RenderContractException("LIVE_RELOAD_SOURCE_SUPERSEDED");
-            var owned = new LiveCpuPreparedReload(request, record, candidate, prepared); candidate = null; return owned;
+            var owned = new LiveCpuPreparedReload(request, record, candidate, prepared, declarationSnapshot: snapshot); candidate = null; return owned;
         }
         catch (Exception error)
         {
@@ -66,6 +92,7 @@ internal static partial class LiveShowcaseProgram
         {
             record.CookCount = cooker.CookCount - cook; record.CompilerStarts = cooker.CompilerStarts - starts;
             record.PersistentCacheHits = cooker.PersistentCacheHits - hits; record.TotalMilliseconds = total.Elapsed.TotalMilliseconds;
+            record.MemoryCacheHits = cooker.CacheHits - memoryHits;
         }
     }
 
@@ -81,9 +108,23 @@ internal static partial class LiveShowcaseProgram
 
         internal LiveBackgroundReload(string root, string output, string? cache, RenderLiveCompiler compiler,
             ForwardShaderPaths paths, RenderPipelineSettings settings, RenderPipelineShaderPaths effects,
-            RenderDeviceCapabilities capabilities, string? driverCache, bool finiteReference, string[] sources)
-            => Service = new(root, Path.Combine(output, "reload-cook"), cache,
-                (cooker, request) => PrepareReloadCpu(compiler, cooker, request, paths, settings, effects, capabilities, driverCache, output, finiteReference, sources));
+            RenderDeviceCapabilities capabilities, string? driverCache, bool finiteReference, string[] sources,
+            ShaderCookCacheSnapshot initialCache, ShaderCookReflectionEncoding reflectionEncoding)
+        {
+            // Exclusively worker-owned: warm pure classification once using only the first
+            // private candidate. Self-comparison cannot authorize a Shader replacement.
+            bool classificationWarmed = false;
+            void WarmClassification(LiveDeclarationSnapshot snapshot)
+            {
+                classificationWarmed = true;
+                _ = LiveDeclarationDelta.CompareColorShaderReplacement(snapshot, snapshot.Request, snapshot);
+            }
+            Service = new(root, Path.Combine(output, "reload-cook"), cache,
+                (cooker, request) => PrepareReloadCpu(compiler, cooker, request, paths, settings, effects, capabilities, driverCache,
+                    output, finiteReference, sources, classificationWarmed ? null : WarmClassification),
+                initialCache, reflectionEncoding,
+                prepareCompilerWhileIdle: Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_SKIP_COMPILER_WARMUP") != "1");
+        }
 
         internal void Invalidate(string fingerprint)
         {
@@ -150,6 +191,8 @@ internal static partial class LiveShowcaseProgram
             {
                 var result = state.Cpu.Record; var setup = inspection.Setups.Single();
                 result.RendererMilliseconds = setup.CreationMilliseconds;
+                result.RendererInitializationTimings = setup.Timings;
+                result.DriverPipelineCache = setup.Cache;
                 result.GpuValidationMilliseconds = setup.ValidationMilliseconds;
                 result.FiniteReadbackBytes = setup.FiniteReadbackBytes; result.FiniteReferenceMatched = setup.FiniteReferenceMatched;
                 result.FiniteReferenceMilliseconds = setup.FiniteReferenceMilliseconds; result.PassIds = setup.PassIds;
@@ -163,6 +206,8 @@ internal static partial class LiveShowcaseProgram
                 {
                     renderer = LiveRenderOwner.AdoptPrepared(host, state.Gpu);
                     candidate = state.Cpu.TakeCandidate();
+                    if (candidate.Instance is IRenderLiveDeltaModule)
+                        renderer.Declaration = LiveDeclarationDelta.Capture(state.Cpu.RendererRequest!);
                     if (savePipeline)
                     {
                         var descriptor = state.Cpu.RendererRequest!.Descriptor;
@@ -221,6 +266,33 @@ internal static partial class LiveShowcaseProgram
         if (prepared.Record.Failure is not null)
         { var result = prepared.Record; prepared.Dispose(); if (result.ContextToAudit is { } context) retired.Add(context); return result; }
         state.Cpu = prepared;
+        prepared.Record.OldPlayFramesDuringPreparation = report.Frames - state.StartedFrames;
+        try
+        {
+            if (module?.Instance is IRenderLiveDeltaModule && prepared.Candidate?.Instance is IRenderLiveDeltaModule)
+            {
+                if (prepared.DeclarationSnapshot is { } snapshot)
+                {
+                    var externalWatch = Stopwatch.StartNew();
+                    try { LiveDeclarationDelta.ValidatePreparedExternalProducts(snapshot); }
+                    finally
+                    {
+                        prepared.Record.PreparedExternalValidationMilliseconds = externalWatch.Elapsed.TotalMilliseconds;
+                        prepared.Record.TotalMilliseconds += prepared.Record.PreparedExternalValidationMilliseconds;
+                    }
+                }
+                if (TryIncrementalReload(prepared, active!, ref module, retired, savePipeline,
+                    () => DrainPendingPresentations(child, presentation, report, startup, observeFrames), out var incremental))
+                { state.FinishGpu(retired, report); return incremental; }
+                if (TryColorShaderReload(prepared, active!, ref module, retired, savePipeline,
+                    () => DrainPendingPresentations(child, presentation, report, startup, observeFrames), out var shaderReplacement))
+                { state.FinishGpu(retired, report); return shaderReplacement; }
+            }
+        }
+        catch (Exception error)
+        {
+            var result = prepared.Record; result.Failure = error.ToString(); state.FinishGpu(retired, report); return result;
+        }
         try { state.Gpu = new(new PreparedRendererDeclarationRequest[] { prepared.RendererRequest! }); }
         catch (Exception error)
         {

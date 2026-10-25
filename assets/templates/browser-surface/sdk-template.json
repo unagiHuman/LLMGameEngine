@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 34,
+  "id": "browser-surface-v1",
+  "targetFramework": "net10.0",
+  "runtime": "win-x64;browser-wasm",
+  "factory": "Verification.Run",
+  "serializer": "SceneDemo",
+  "saveMigration": "engine-g7-browser-surface-strict",
+  "sourceFiles": [
+    "HostLab.cs.template",
+    "BrowserExports.cs.template",
+    "Verification.cs.template",
+    "Program.cs.template",
+    "SceneDemo.cs.template",
+    "SceneVerification.cs.template",
+    "Desktop.cs.template",
+    "Png.cs.template", "SurfaceRecipe.cs.template"
+  ],
+  "contentFiles": [
+    "web/index.html",
+    "web/main.mjs",
+    "web/gpu-scene.mjs"
+  ],
+  "publicProjects": [
+    "Engine.Core",
+    "Engine.Gameplay",
+    "Engine.Gameplay.Browser.Runtime",
+    "Engine.Assets",
+    "Engine.Rendering",
+    "Engine.Platform.Windows",
+    "Engine.Rendering.Vulkan"
+  ],
+  "shaderFiles": [
+    "forward.vert.spv",
+    "forward.frag.spv",
+    "shadow.vert.spv",
+    "ui.vert.spv",
+    "ui.frag.spv",
+    "forward.frag.spv.reflection.json",
+    "material-default/package.json",
+    "ui-overlay.vert.spv",
+    "ui-overlay.frag.spv", "browser-surface/surface.dpv"
+  ]
+}

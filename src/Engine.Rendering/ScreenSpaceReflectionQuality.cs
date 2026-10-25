@@ -5,6 +5,8 @@ public sealed record ShaderScreenDepthLevel(ShaderSampled2D Resource,ScreenDepth
 {
     /// <summary>Use ceil(actual current View extent / 2^Level), rather than a fixed authoring extent.</summary>
     public bool IsRenderRelative {get;private init;}
+    /// <summary>The resource uses ScreenDepthViewHierarchy's device min/max plus precomputed View-depth bounds.</summary>
+    public bool HasViewDepthBounds {get;init;}
     public ShaderScreenDepthLevel(ShaderSampled2D resource,int renderLevel):this(resource,default,renderLevel)
     {if(renderLevel is <0 or >ScreenDepthHierarchy.MaximumRenderLevel)throw new RenderContractException("SCREEN_DEPTH_LEVEL");IsRenderRelative=true;}
 }
@@ -30,6 +32,7 @@ public static class ScreenSpaceReflectionQuality
         ShaderScreenDepthLevel? hierarchy,bool conditionalHierarchyFetch)
     {
         ArgumentNullException.ThrowIfNull(graph);
+        if(hierarchy?.HasViewDepthBounds==true)throw new RenderContractException("SCREEN_SSR_DEPTH_SPACE");
         if(steps is <8 or >64)throw new RenderContractException("SCREEN_SSR_STEPS");
         if(refinementSteps is <1 or >8)throw new RenderContractException("SCREEN_SSR_REFINEMENT_STEPS");
         ScreenSpaceShaderFunctions.Register(graph);

@@ -118,7 +118,7 @@ public sealed partial class ColorPipelineBuilder
     internal void RequireCloudLightingLutCapacity(string prefix, VolumetricCloudLightingLutSettings settings)
     {
         int withTone = passes.Count + 2;
-        int combined = ResourceProfile == RenderResourceProfile.Extended ? 32 : 17;
+        int combined = CombinedCapacity;
         if (withTone > PassCapacity || withTone + images.Count + histories.Count > combined)
             throw new RenderContractException("CLOUD_LIGHTING_LUT_PASS_BUDGET");
         if (buffers.Count >= BufferCapacity) throw new RenderContractException("RENDER_BUFFER_CAPACITY");

@@ -1,0 +1,62 @@
+using System.Numerics;
+using System.Security.Cryptography;
+using Engine.Gameplay;
+using Engine.Gameplay.Scene;
+
+if(args.Length!=1)throw new ArgumentException("new-output");string output=Path.GetFullPath(args[0]);GameFormat.NewDirectory(output);int checks=0;
+void Check(bool ok,string name){if(!ok)throw new Exception(name);checks++;Console.WriteLine("PASS "+name);}
+void Bad(string code,Action action){try{action();throw new Exception("ACCEPTED "+code);}catch(GameException e)when(e.Code==code){Check(true,code);}}
+bool Near(float a,float b,float epsilon=1e-5f)=>Math.Abs(a-b)<epsilon;
+var eases=Enum.GetValues<TweenEase>();bool finite=true,mirrored=true;
+foreach(var ease in eases){finite&=TweenEasing.Evaluate(ease,0)==0&&TweenEasing.Evaluate(ease,1)==1;for(int i=0;i<=1000;i++)finite&=float.IsFinite(TweenEasing.Evaluate(ease,i/1000d));}
+for(int group=0;group<10;group++)for(int i=0;i<=100;i++)mirrored&=Near(TweenEasing.Evaluate((TweenEase)(3+3*group),i/100d),1-TweenEasing.Evaluate((TweenEase)(4+3*group),1-i/100d));
+Check(eases.Length==33&&finite,"all easing families have finite samples and exact endpoints");Check(mirrored,"in/out easing mirror contract");
+Check(TweenEasing.Evaluate(TweenEase.Linear,-2)==0&&TweenEasing.Evaluate(TweenEase.Linear,2)==1&&TweenEasing.Evaluate(TweenEase.InQuad,.5)==.25f,"clamped input and known quadratic midpoint");
+Check(TweenEasing.Evaluate(TweenEase.OutBack,.5)>1&&TweenEasing.Evaluate(TweenEase.InBack,.5)<0,"intentional easing overshoot survives");
+Bad("TWEEN_EASING",()=>TweenEasing.Evaluate((TweenEase)999,.5));Bad("TWEEN_EASING",()=>TweenEasing.Evaluate(TweenEase.Linear,double.NaN));
+var keys=new[]{new ScalarCurveKey(0,0,CurveInterpolation.CubicHermite,OutTangent:2),new ScalarCurveKey(2,2,CurveInterpolation.Step),new ScalarCurveKey(3,7)};
+var curve=new ScalarAnimationCurve(keys);keys[0]=new(0,99);Check(curve.Evaluate(0)==0&&curve.Evaluate(-1)==0&&curve.Evaluate(9)==7,"curve owns keys and clamps endpoint sampling");
+Check(curve.Evaluate(1)==1.5f&&curve.Evaluate(2.9)==2&&curve.Evaluate(3)==7,"Hermite tangents use seconds and step changes at exact key");
+var line=new ScalarAnimationCurve([new(1,-float.MaxValue),new(3,float.MaxValue)]);Check(line.Evaluate(2)==0,"linear interpolation avoids intermediate float overflow");
+Bad("TWEEN_CURVE_KEYS",()=>new ScalarAnimationCurve([]));Bad("TWEEN_CURVE_KEYS",()=>new ScalarAnimationCurve(Enumerable.Range(0,1025).Select(i=>new ScalarCurveKey(i,0))));
+Bad("TWEEN_CURVE_KEY",()=>new ScalarAnimationCurve([new(0,0),new(0,1)]));Bad("TWEEN_CURVE_KEY",()=>new ScalarAnimationCurve([new(-1,0)]));
+Bad("TWEEN_CURVE_KEY",()=>new ScalarAnimationCurve([new(0,float.NaN)]));Bad("TWEEN_CURVE_TIME",()=>curve.Evaluate(double.PositiveInfinity));
+var excessive=new ScalarAnimationCurve([new(0,0,CurveInterpolation.CubicHermite,OutTangent:float.MaxValue),new(1e9,0)]);Bad("TWEEN_CURVE_VALUE",()=>excessive.Evaluate(2.5e8));
+foreach(var settings in new[]{new TweenSettings{Duration=0},new TweenSettings{Delay=-1},new TweenSettings{Iterations=-1},new TweenSettings{Duration=1e9,Iterations=2},new TweenSettings{Loop=(TweenLoopMode)9}})Bad("TWEEN_SETTINGS",()=>new TweenPlayer(settings));
+var config=new TweenSettings{Duration=1,Delay=.5,Iterations=3,Loop=TweenLoopMode.PingPong,Ease=TweenEase.SmoothStep};var player=new TweenPlayer(config);
+Check(player.Advance(.25) is{Waiting:true,Value:0,State:TweenPlaybackState.Playing},"delay holds the initial value");Check(player.Advance(.25) is{Waiting:false,NormalizedTime:0},"delay boundary starts first traversal");
+Check(player.Advance(.5) is{Value:.5f,CyclesCrossed:0},"first traversal samples easing");
+Check(player.Advance(.5) is{CycleIndex:1,Reversed:true,Value:1,CyclesCrossed:1},"ping-pong joins at the endpoint");
+Check(player.Advance(2) is{State:TweenPlaybackState.Completed,Value:1,CyclesCrossed:2,JustCompleted:true},"large advance reports every crossed cycle and completion once");
+Check(!player.Advance(1).JustCompleted&&player.Frame.CyclesCrossed==0,"completed player does not repeat completion events");
+var terminal=player.Save();var clone=new TweenPlayer(config);clone.Restore(terminal);Check(clone.Save().SequenceEqual(terminal)&&clone.Frame.State==TweenPlaybackState.Completed,"completed snapshot roundtrip");
+player.Play();Check(player.Frame.ElapsedSeconds==0&&player.Frame.State==TweenPlaybackState.Playing,"play restarts a terminal player");player.Advance(.75);player.Pause();byte[] paused=player.Save();player.Advance(10);Check(paused.SequenceEqual(player.Save()),"pause retains accepted clock bytes");
+player.Play();player.Advance(.25);Check(player.Frame.Value==.5f,"play resumes paused time");player.Cancel();byte[] cancelled=player.Save();player.Advance(1);Check(player.Frame.State==TweenPlaybackState.Cancelled&&player.Save().SequenceEqual(cancelled),"cancel holds without advancing");
+player.Seek(.5);Check(player.Frame is{State:TweenPlaybackState.Paused,NormalizedTime:0,JustCompleted:false},"seek repositions terminal state without replaying events");player.Seek(999);Check(player.Frame is{State:TweenPlaybackState.Completed,Value:1,JustCompleted:false},"finite seek clamps to final traversal endpoint");
+var reverse=new TweenPlayer(new(){Iterations=2,Loop=TweenLoopMode.PingPong,Reverse=true});Check(reverse.Frame.Value==1&&reverse.Advance(1).Value==0&&reverse.Advance(1).Value==1,"reverse and ping-pong parity compose");
+var infinite=new TweenPlayer(new(){Iterations=0});Check(infinite.Advance(5.25) is{CycleIndex:5,Value:.25f,CyclesCrossed:5},"infinite playback reports skipped cycles");
+infinite.Seek(TweenSettings.MaximumElapsedSeconds);byte[] limit=infinite.Save();Bad("TWEEN_TIME_BOUNDS",()=>infinite.Advance(1));Check(infinite.Save().SequenceEqual(limit),"time limit failure preserves player state");
+Bad("TWEEN_DELTA_TIME",()=>player.Advance(double.NaN));Bad("TWEEN_TIME_BOUNDS",()=>player.Seek(-1));
+var replay=new TweenPlayer(config);replay.Advance(.875);byte[] checkpoint=replay.Save();clone.Restore(checkpoint);Check(clone.Save().SequenceEqual(checkpoint),"snapshot retains exact clock and settings contract");
+for(int i=0;i<25;i++){replay.Advance(.125);clone.Advance(.125);}Check(clone.Save().SequenceEqual(replay.Save())&&clone.Frame==replay.Frame,"restored playback continues through identical dt and cycle edges");
+void Corrupt(int offset,byte value,string code){byte[] b=checkpoint.ToArray();b[offset]=value;SHA256.HashData(b.AsSpan(0,52)).CopyTo(b.AsSpan(52));Bad(code,()=>clone.Restore(b));}
+byte[] damaged=checkpoint.ToArray();damaged[^1]^=1;Bad("TWEEN_SNAPSHOT_HASH",()=>clone.Restore(damaged));Bad("TWEEN_SNAPSHOT_BOUNDS",()=>clone.Restore(new byte[2]));Corrupt(0,0,"TWEEN_SNAPSHOT_VERSION");Corrupt(48,99,"TWEEN_SNAPSHOT_FORMAT");
+Bad("TWEEN_SNAPSHOT_SETTINGS",()=>new TweenPlayer(config with{Ease=TweenEase.Linear}).Restore(checkpoint));
+byte[] before=clone.Save();Corrupt(47,0x7f,"TWEEN_SNAPSHOT_FORMAT");Check(clone.Save().SequenceEqual(before),"malformed snapshots keep accepted state");
+Exception? threadError=null;var thread=new Thread(()=>{try{clone.Restart();}catch(Exception e){threadError=e;}});thread.Start();thread.Join();Check(threadError is GameException{Code:"TWEEN_THREAD"},"playback mutations require a single writer");
+Check(TweenInterpolation.Scalar(-float.MaxValue,float.MaxValue,.5f)==0&&TweenInterpolation.Scalar(0,10,1.25f)==12.5f,"numeric interpolation is finite and preserves authored overshoot");
+Check(TweenInterpolation.Vector(Vector3.Zero,Vector3.One,.5f)==new Vector3(.5f),"vector interpolation");
+var rotation=Quaternion.CreateFromAxisAngle(Vector3.UnitY,MathF.PI/2);var negative=new Quaternion(-rotation.X,-rotation.Y,-rotation.Z,-rotation.W);
+Check(Math.Abs(Quaternion.Dot(TweenInterpolation.Rotation(rotation,negative,.5f),rotation))>.99999f,"quaternion interpolation follows the shortest sign-equivalent path");
+Bad("TWEEN_VALUE",()=>TweenInterpolation.Scalar(0,float.NaN,.5f));Bad("TWEEN_ROTATION",()=>TweenInterpolation.Rotation(default,rotation,.5f));
+var from=new TweenTransform(Vector3.Zero,Quaternion.Identity,Vector3.One);var to=new TweenTransform(new(2,4,6),rotation,new(2,3,4));var mid=TweenInterpolation.Transform(from,to,.5f);var decoded=TweenTransform.FromMatrix(mid.ToMatrix());
+Check(Vector3.Distance(decoded.Position,new(1,2,3))<1e-5&&Vector3.Distance(decoded.Scale,new(1.5f,2,2.5f))<1e-5,"TRS interpolation and decomposition preserve authored components");
+var shear=Matrix4x4.Identity;shear.M12=.3f;Bad("TWEEN_TRANSFORM",()=>TweenTransform.FromMatrix(shear));
+var smallShear=Matrix4x4.CreateScale(10000,1,1);smallShear.M23=.005f;Bad("TWEEN_TRANSFORM_SHEAR",()=>TweenTransform.FromMatrix(smallShear));
+var graph=new SceneGraph();graph.Create("parent",Matrix4x4.CreateTranslation(10,0,0));graph.Create("child",Matrix4x4.Identity,"parent");
+TweenInterpolation.ApplyLocal(graph,"child",from,to,.5f);Check(Vector3.Distance(graph.Get("child").WorldTransform.Translation,new(11,2,3))<1e-5,"local tween uses the real hierarchy");
+TweenInterpolation.ApplyWorld(graph,"child",from,to,.5f);Check(Vector3.Distance(graph.Get("child").WorldTransform.Translation,new(1,2,3))<1e-5,"world tween resolves parent inverse");
+string stable=graph.ToJson();Bad("TWEEN_VALUE",()=>TweenInterpolation.ApplyLocal(graph,"child",from,to,float.NaN));Check(graph.ToJson()==stable,"invalid transform sampling does not publish graph changes");
+graph.RemoveSubtree("child");Bad("SCENE_NODE_MISSING",()=>TweenInterpolation.ApplyLocal(graph,"child",from,to,.5f));
+File.WriteAllBytes(Path.Combine(output,"tween.bin"),replay.Save());File.WriteAllText(Path.Combine(output,"graph.json"),graph.ToJson());
+Console.WriteLine($"Tween/curve: {checks} checks passed.");

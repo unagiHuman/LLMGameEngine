@@ -10,7 +10,9 @@ public sealed partial class ShaderDevelopmentCooker
     private readonly ShaderCookDiskCache? persistentCache;
     private VerifiedShaderCompiler? compilerSnapshot;
     private bool disposed;
-    /// <summary>Actual full toolchain byte verifications. Opt-in persistent jobs retain read locks until Dispose.</summary>
+    /// <summary>Actual full toolchain byte verifications, deferred until new compilation is needed.
+    /// Opt-in persistent jobs retain verified tool read locks until Dispose; validated disk hits
+    /// use their owned products without acquiring or trusting installed tool bytes.</summary>
     public int CompilerVerifications { get; private set; }
     /// <summary>Actual Slang process starts, including any compilation which subsequently fails.</summary>
     public int CompilerStarts { get; private set; }
@@ -28,6 +30,15 @@ public sealed partial class ShaderDevelopmentCooker
 
     private void CompilerStarted() => CompilerStarts++;
     private void CompilerCompleted(double milliseconds) => CompilerMilliseconds += milliseconds;
+    /// <summary>Explicitly verify the development compiler before a later cold Cook. Call only
+    /// on this cooker's owner, for example during an idle development worker phase. Uses the
+    /// ordinary full toolchain checks and counters; failures propagate normally. With an opt-in
+    /// persistent cache, verified read locks are retained through BeginJob until Dispose.
+    /// This never starts a compiler process and does not change disk-hit product validation.</summary>
+    public void PrepareCompilerForDevelopment()
+    {
+        Own(); _ = CompilerForJob();
+    }
     private string CompilerForJob()
     {
         if (compilerSnapshot is not null) return compilerSnapshot.CompilerPath;
@@ -48,7 +59,10 @@ public sealed partial class ShaderDevelopmentCooker
         {
             var files = persistentCache.Read(family, key);
             if (files is null) { PersistentCacheMisses++; return false; }
-            T owned = load(files); // Includes the ordinary package's hash, regenerated source, IR, Reflection and SPIR-V checks.
+            // A hit is an owned cooked product, so it does not execute the installed compiler.
+            // Keep the ordinary hash, regenerated source, IR, Reflection and SPIR-V checks, plus
+            // this request's exact identity. A miss/rejection returns to CompilerForJob before Cook.
+            T owned = load(files);
             if (!matchesRequest(owned)) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_DEPENDENCY");
             package = owned; PersistentCacheHits++; return true;
         }

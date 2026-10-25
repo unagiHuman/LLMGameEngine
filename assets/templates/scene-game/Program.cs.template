@@ -1,0 +1,29 @@
+using System.Text.Json;
+using Engine.Gameplay;
+
+namespace Samples.Scene;
+
+public static class Program
+{
+    public static int Main(string[] args)
+    {
+        try
+        {
+            string? Option(string key){int i=Array.IndexOf(args,key);return i<0?null:i+1<args.Length?args[i+1]:throw new Exception("ARGUMENT_VALUE");}
+            string output=Path.GetFullPath(Option("--output")??"scene-run");if(Directory.Exists(output)||File.Exists(output))throw new Exception("OUTPUT_EXISTS");Directory.CreateDirectory(output);
+            int checks=SceneGame.SelfCheck(),steps=int.Parse(Option("--steps")??"256",System.Globalization.CultureInfo.InvariantCulture);
+            if(steps is <0 or >100000)throw new Exception("STEP_COUNT");
+            var game=SceneGame.Create();if(Option("--load") is{} load)game.Session.Restore(File.ReadAllBytes(load));
+            for(int i=0;i<steps;i++)game.Session.Step();
+            byte[] state=game.Session.Save();File.WriteAllBytes(Path.Combine(output,"session.bin"),state);
+            if(args.Contains("--capture",StringComparer.Ordinal))SceneCapture.Run(game,Option("--shaders")??throw new Exception("SHADERS_REQUIRED"),output,Option("--model"));
+            using(var stream=File.Create(Path.Combine(output,"game.json")))using(var writer=new Utf8JsonWriter(stream,new(){Indented=true}))
+            {
+                writer.WriteStartObject();writer.WriteString("status","passed");writer.WriteNumber("selfChecks",checks);writer.WriteNumber("tick",game.Session.Tick);
+                writer.WriteString("stateSha256",GameFormat.Hash(state));writer.WriteNumber("entities",game.Session.Entities.Length);writer.WriteBoolean("gpuExecuted",args.Contains("--capture",StringComparer.Ordinal));writer.WriteEndObject();
+            }
+            Console.WriteLine($"Scene game: {checks} checks, tick {game.Session.Tick}, state {GameFormat.Hash(state)}.");return 0;
+        }
+        catch(Exception e){Console.Error.WriteLine(e.Message);return 1;}
+    }
+}

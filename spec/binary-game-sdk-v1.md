@@ -1,4 +1,10 @@
+2026-10-21：browser-surfaceへ[Scene Light／距離LOD](scene-light-lod-v1.md)を統合。SceneGraphの3種照明・uniform値更新・共通C#のMesh選択を同じ9game source／7DLLから3RuntimeへBuildする。確認と起動は[進捗](../plans/instant-game-light-lod-progress.md)を参照。
+
+2026-10-21：[G7のゲーム所有Cook／明示Reload](game-cook-reload-v1.md)をbrowser-surfaceへ統合。通常build-gameが自動Cookし、cook-game.ps1は独立した描画世代を生成する。固定Slang・Cook hostを配布し、src／sourcesをCompileしない。C#は3Runtimeともrebuild／restartと明示checkpoint／camera復元を使う。
+
 # 独立ゲーム用 binary SDK v1
+
+2026-10-21：[G7 Browser Host profile](browser-host-sdk-v1.md)を追加した。`browser-host`／schema32と[既存Sceneの `browser-scene`／schema33](browser-scene-sdk-v1.md)はCoreCLR／Windows NativeAOT／NativeAOT-LLVM browser-wasmの3Runtimeに対応する。[材質・影のbrowser-surface／schema34](browser-surface-sdk-v1.md)も3Runtimeへ対応する。新profileの `binariesPathWasm` は任意の後方互換fieldで、他の既存profileにWASMを許可しない。対象templateは計33種。エンジンsource不要の新SDKと、既存gameのSDK pinは分けて扱う。
 
 2026-10-07。Windows x64 の固定ゲームテンプレートを、エンジンの source checkout に依存せず生成・Buildする配布契約。エンジンは検査済み IL DLL として配布し、ゲーム側の C# と生成コードを Compile する。AI と人間向けのエンジン source snapshot を同梱するが、ゲームの Build 入力には含めない。
 
@@ -12,7 +18,7 @@ PowerShell wrapper には PowerShell 7 が必要。`.NET SDK 10.0.401` は利用
 
 ゲーム出力と利用者の `NUGET_PACKAGES` は短いpathへ配置する。検証では260文字のruntime DLL pathに対してMSBuildのcopyがMSB3030を返し、同じSDKを短いpathで全件Buildした。長いpathを全外部工具が扱えることは本契約へ含めない。実行済みの範囲と原本は[進捗](../plans/binary-game-sdk-progress.md)を参照する。
 
-利用できるテンプレートは次の8種類。schemaVersion は各ゲームテンプレートの版であり、binary SDK manifest の schemaVersion とは別である。
+2026-10-19に[Scene API用profile](scene-game-sdk-v1.md)、[操作Window用profile](scene-window-sdk-v1.md)、[日本語UI用profile](scene-ui-sdk-v1.md)、[音声](scene-audio-sdk-v1.md)・[Gameplay](scene-gameplay-sdk-v1.md)用profile、2026-10-20に[G4用6profile](scene-g4-sdk-v1.md)・[G5用3profile](scene-g5-sdk-v1.md)・[G6用5profile](scene-g6-sdk-v1.md)を追加した。2026-10-21に[共通Game Host用profile](scene-host-sdk-v1.md)を追加した。利用できるテンプレートは次の33種類。schemaVersion は各ゲームテンプレートの版であり、binary SDK manifest の schemaVersion とは別である。
 
 | `new-game.ps1 -Template` | templateId | template schemaVersion |
 |---|---|---:|
@@ -24,21 +30,46 @@ PowerShell wrapper には PowerShell 7 が必要。`.NET SDK 10.0.401` は利用
 | `physics-mutable-development-legacy-v2` | `physics-mutable-v2` | 6 |
 | `physics-mutable-development` | `physics-mutable-v3` | 7 |
 | `physics-mutable-controller-development` | `physics-mutable-controller-v1` | 8 |
+| `scene-game` | `scene-game-v1` | 10 |
+| `scene-window` | `scene-window-v1` | 11 |
+| `scene-ui` | `scene-ui-v1` | 12 |
+| `scene-audio` | `scene-audio-v1` | 13 |
+| `scene-events` | `scene-events-v1` | 14 |
+| `scene-kit` | `scene-kit-v1` | 15 |
+| `scene-flow` | `scene-flow-v1` | 16 |
+| `scene-camera` | `scene-camera-v1` | 17 |
+| `scene-tween` | `scene-tween-v1` | 18 |
+| `scene-sprite` | `scene-sprite-v1` | 19 |
+| `scene-flipbook` | `scene-flipbook-v1` | 20 |
+| `scene-physics2d` | `scene-physics2d-v1` | 21 |
+| `scene-tilemap` | `scene-tilemap-v1` | 22 |
+| `scene-skeletal` | `scene-skeletal-v1` | 23 |
+| `scene-animation-mixer` | `scene-animation-mixer-v1` | 24 |
+| `scene-animation-state` | `scene-animation-state-v1` | 25 |
+| `scene-navigation-npc` | `scene-navigation-npc-v1` | 26 |
+| `scene-combat` | `scene-combat-v1` | 27 |
+| `scene-spawn-wave` | `scene-spawn-wave-v1` | 28 |
+| `scene-inventory` | `scene-inventory-v1` | 29 |
+| `scene-dialogue` | `scene-dialogue-v1` | 30 |
+| `scene-host` | `scene-host-v1` | 31 |
+| `browser-host` | `browser-host-v1` | 32 |
+| `browser-scene` | `browser-scene-v1` | 33 |
+| `browser-surface` | `browser-surface-v1` | 34 |
 
 ## 配布物と依存
 
-`eng/export-binary-sdk.ps1` は既知の Gravity／Physics engine bundle の固定閉包から、familyごとの CoreCLR／NativeAOT 用 IL 製品を準備する。公開 API の一覧と、実行に必要な推移 assembly 閉包を区別し、game project は閉包の DLL を明示 `Reference`／`HintPath` で参照する。engine の `ProjectReference` と aggregate `Engine.GameBundle` の実行製品をゲームへ持ち込まない。
+`eng/export-binary-sdk.ps1` は既知のGravity／Physics／Scene／Scene Window engine bundleの固定閉包から、familyごとのCoreCLR／NativeAOT用IL製品を準備する。公開APIの一覧と、実行に必要な推移assembly閉包を区別し、game projectは閉包のDLLを明示`Reference`／`HintPath`で参照する。engineのProjectReferenceとaggregate Engine.GameBundleの実行製品をゲームへ持ち込まない。
 
 配布ディレクトリの主な内容は次の通り。
 
 | path | 内容 |
 |---|---|
 | `binary-sdk.json` | 固定 SDK 契約、profile、Build payload の完全一覧・長さ・SHA256 |
-| `lib/{gravity,physics}/{coreclr,nativeaot}/` | engine DLL、関連製品。CoreCLR は固定 Roslyn／satellite と Reload sidecar を含む |
+| `lib/{gravity,physics,scene,scene-window}/{coreclr,nativeaot}/` | engine DLLと関連製品。Gravity／Physics CoreCLRは固定Roslyn／satelliteとReload sidecarを含み、Scene／Scene Windowは不要なproviderを要求しない |
 | `build/` | 共通・family・template profile の MSBuild props、固定 framework download 宣言 |
 | `packages/` | 固定依存 package と暗黙 framework download の `.nupkg` local feed |
 | `tools/generator/` | `Engine.Gameplay.SdkGenerator` と自己完結した managed 依存製品 |
-| `templates/` | 8種類のゲーム C# 雛形、descriptor、Content |
+| `templates/` | 33種類のゲーム C# 雛形、descriptor、Content。[Animation SDK](scene-g5-sdk-v1.md)と[G6 Gameplay SDK](scene-g6-sdk-v1.md)を含む |
 | `shaders/` | 固定テンプレート用の Cook 済み Shader／reflection等 |
 | `new-game.ps1`／`build-game.ps1` | 独立生成・Restore・Build wrapper |
 | `sources/` | Build と分離した AI／人間向け source snapshot と専用 manifest |
@@ -112,3 +143,6 @@ CoreCLR のゲームBuildは既存engine ILを参照し、engine sourceのCscを
 NativeAOT は事前Compile済みengine ILとゲームを全体として ILC／linkする。独立native engine DLL、変更ゲームだけのnative link、動的managed assembly reload、別C ABIを導入しない。ゲーム変更で engine の C# Compile を省略しても、最終全体変換・link費用は残る。
 
 source checkout の `ProjectCli.Open`／Consoleと、その候補Build・State保存・旧Runner保持・Reload／Restartの既存経路は維持する。binary SDKの独立生成・Build・standalone実行を、そのConsoleへそのまま開ける契約として拡張しない。SDK更新時のState移行も、長期§11およびゲームごとの明示契約・試験に従う。Windows以外、任意MSBuild project、任意package、新しい動的reload機構、全旧回帰／clean install認証は別の受入である。
+
+
+2026-10-22: `browser-surface` のゲーム所有Cookは、primary GBufferLighting → SortedAlphaLayer → ToneMapも受け付ける。共通schema11／Vulkan ColorPlan34、通常33profileを維持する。影なし・単一既定alpha層の制約とGPU上のHDR／Depth合成は [deferred-sorted-alpha-v1](deferred-sorted-alpha-v1.md)、source-free 3Runtime／実GPUの結果は [進捗](../plans/instant-game-deferred-alpha-progress.md) を参照。

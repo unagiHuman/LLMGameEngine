@@ -3,7 +3,15 @@ using Engine.Rendering;
 namespace Engine.Rendering.Vulkan;
 
 /// <summary>Explicit current-frame numerical field read by a named Material program, before surface raster.</summary>
-public sealed record RenderMaterialFieldInput(string ProgramId,string SampleName,string ResourceId,int Width,int Height,TextureFilter Filter,TextureAddress Address);
+public sealed record RenderMaterialFieldInput(string ProgramId,string SampleName,string ResourceId,int Width,int Height,TextureFilter Filter,TextureAddress Address)
+{
+    /// <summary>Explicit row-atlas slice count; zero preserves the ordinary fixed extent contract.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int LayerRows {get;init;}
+    /// <summary>Height of each contiguous row-atlas slice.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int SliceHeight {get;init;}
+}
 
 public sealed partial class ColorPipelineBuilder
 {
@@ -17,7 +25,7 @@ public sealed partial class ColorPipelineBuilder
         if(field.Lifetime!=RenderResourceLifetime.Retained||field.Format!=RenderBufferFormat.Rgba32Float||field.Extent.Width==0)
             throw new RenderContractException("MATERIAL_FIELD_LAYOUT");
         if(materialInputs.Count>=32||materialInputs.Any(i=>i.ProgramId==programId&&i.SampleName==sampleName))throw new RenderContractException("MATERIAL_FIELD_CAPACITY");
-        materialInputs.Add(new(programId,sampleName,field.ResourceId,field.Extent.Width,field.Extent.Height,filter,address));
+        materialInputs.Add(new(programId,sampleName,field.ResourceId,field.Extent.Width,field.Extent.Height,filter,address){LayerRows=field.Extent.LayerRows,SliceHeight=field.Extent.SliceHeight});
     }
 }
 
@@ -41,7 +49,8 @@ public sealed partial class ColorPipelinePlan
             if(!ShaderTypes.Identifier(input.ProgramId)||!ShaderTypes.Identifier(input.SampleName)||!Enum.IsDefined(input.Filter)||!Enum.IsDefined(input.Address))throw new RenderContractException("MATERIAL_FIELD_ID");
             var buffer=buffers.SingleOrDefault(b=>b.Resource==input.ResourceId)??throw new RenderContractException("MATERIAL_FIELD_RESOURCE");
             if((buffer.Usage&RenderBufferUsage.StorageRead)==0||buffer.Format!=RenderBufferFormat.Rgba32Float||buffer.Lifetime!=RenderResourceLifetime.Retained
-                ||buffer.Extent.Width==0||input.Width!=buffer.Extent.Width||input.Height!=buffer.Extent.Height)throw new RenderContractException("MATERIAL_FIELD_LAYOUT");
+                ||buffer.Extent.Width==0||input.Width!=buffer.Extent.Width||input.Height!=buffer.Extent.Height
+                ||input.LayerRows!=buffer.Extent.LayerRows||input.SliceHeight!=buffer.Extent.SliceHeight)throw new RenderContractException("MATERIAL_FIELD_LAYOUT");
             RequireProducer(input.ResourceId);
         }
         return required;

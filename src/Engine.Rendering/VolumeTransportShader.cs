@@ -10,6 +10,7 @@ public sealed record VolumeTransportResolutionOptions
     /// <summary>Explicit named two-output Compute: evaluate S and T once on one typed graph.
     /// False retains the former two-dispatch recipe and its saved single-output products.</summary>
     public bool UseComputePair { get; init; }
+    internal int? OwnedDownsampleLevel { get; init; }
     public void Validate()
     {
         if (DownsampleLevel is < 0 or > 3) throw new RenderContractException("VOLUME_RESOLUTION_LEVEL");
@@ -17,7 +18,6 @@ public sealed record VolumeTransportResolutionOptions
             throw new RenderContractException("VOLUME_RESOLUTION_DEPTH_TOLERANCE");
     }
 }
-
 public sealed record VolumeTransportUpsampleResult(ShaderAtmosphereAerialResult Transport,
     ShaderExpr<ShaderFloat> WeightSum, ShaderExpr<ShaderBool> Valid);
 
@@ -46,7 +46,7 @@ public static class VolumeTransportShader
         ShaderSampled2D transmission, ShaderExpr<ShaderFloat2> uv, ShaderExpr<ShaderFloat> currentDepth,
         VolumeTransportResolutionOptions options)
     {
-        ArgumentNullException.ThrowIfNull(g); ArgumentNullException.ThrowIfNull(options); options.Validate();
+        ArgumentNullException.ThrowIfNull(g); ArgumentNullException.ThrowIfNull(options); options = RenderBuildConfiguration.ResolveVolumeTransportResolution(options);
         Native(g, "volumeLowExtent", ShaderValueType.Float2,
             [new("texel", ShaderValueType.Float2), new("scale", ShaderValueType.Float)],
             "(all((asuint(texel)&2139095040)!=2139095040)&&all(texel>0.0)?max(float2(1.0),ceil(round(1.0/texel)/scale)):float2(asfloat(2143289344)))");

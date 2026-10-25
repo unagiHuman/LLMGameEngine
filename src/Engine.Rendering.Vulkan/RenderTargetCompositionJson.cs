@@ -22,14 +22,19 @@ public static class RenderTargetCompositionJson
     }
     public static string Write(RenderCompositionDeclaration value)
     {
-        ArgumentNullException.ThrowIfNull(value);using var stream=new MemoryStream();using(var w=new Utf8JsonWriter(stream,new(){Indented=true}))
+        ArgumentNullException.ThrowIfNull(value);using var stream=new MemoryStream();
+        for(int attempt=0;attempt<2;attempt++)
+        {
+        stream.SetLength(0);stream.Position=0;using(var w=new Utf8JsonWriter(stream,new(){Indented=attempt==0}))
         {
             w.WriteStartObject();w.WriteString("identity",value.Identity);w.WriteString("historyPolicy",value.HistoryPolicy);var status=RenderTargetCatalog.Get(value.Profile.Target);w.WriteStartObject("targetStatus");w.WriteString("target",status.Target);w.WriteString("backend",status.Backend);w.WriteBoolean("compilerImplemented",status.CompilerImplemented);w.WriteBoolean("runtimeImplemented",status.RuntimeImplemented);w.WriteString("integrationRoute",status.IntegrationRoute);w.WriteString("verificationStatus",status.VerificationStatus);w.WriteEndObject();w.WritePropertyName("declaration");WriteSaved(w,value);
             w.WriteStartArray("selections");foreach(var s in value.InspectSelections()){w.WriteStartObject();w.WriteString("requirement",s.Requirement);w.WriteBoolean("required",s.Required);Strings(w,"allowed",s.Allowed);w.WriteString("selected",s.Selected);w.WriteString("reason",s.Reason);w.WriteEndObject();}w.WriteEndArray();
             w.WriteStartArray("passes");foreach(var p in value.InspectPasses()){w.WriteStartObject();w.WriteString("id",p.Id);w.WriteString("kind",p.Kind);Strings(w,"inputs",p.Inputs);Strings(w,"outputs",p.Outputs);Strings(w,"requiredImplementations",p.RequiredImplementations);Strings(w,"loweredPasses",p.LoweredPasses);w.WriteString("shaderCacheKey",p.ShaderCacheKey);w.WriteEndObject();}w.WriteEndArray();
             w.WriteStartArray("resources");foreach(var r in value.InspectResources()){w.WriteStartObject();w.WriteString("id",r.Id);w.WriteString("kind",r.Kind);w.WriteString("format",r.Format);w.WriteString("meaning",r.Meaning);w.WriteString("extent",r.Extent);Strings(w,"usage",r.Usage);w.WriteString("ownership",r.Ownership);w.WriteString("producer",r.Producer);w.WriteString("loweredResource",r.LoweredResource);w.WriteEndObject();}w.WriteEndArray();w.WriteEndObject();
         }
-        if(stream.Length>65536)throw new RenderContractException("TARGET_INSPECT_BOUNDS");return Encoding.UTF8.GetString(stream.ToArray());
+        if(stream.Length<=65536)return Encoding.UTF8.GetString(stream.ToArray());
+        }
+        throw new RenderContractException("TARGET_INSPECT_BOUNDS");
     }
     public static string WriteCapabilities(RenderDeviceCapabilities c)
     {using var stream=new MemoryStream();using(var w=new Utf8JsonWriter(stream))WriteCapabilities(w,c);return Encoding.UTF8.GetString(stream.ToArray());}

@@ -105,6 +105,6 @@ public sealed partial class DevelopmentPipelinePackage
         var packing=ReadImagePacking(plan,ReadOwned);var validator=ReadTransientValidation(plan,files,ReadOwned);var geometryValidator=ReadGeometryValidation(plan,ReadOwned);if(used.Count!=files.Count)throw new RenderContractException("DEV_PIPELINE_COLOR_UNUSED_FILE");
         return new(settings,material,null,effects,vertex,fragment,physicalSha256??PostShaderPackage.Hash(owned),plan,imagePacking:packing,transientValidation:validator,geometryValidation:geometryValidator);
     }
-    private static bool ColorAllowed(string name)=>name==ColorPlanName||(name==GeometryValidationName||name==TransientValidationName||name==ImagePackingName||FixedNames.Contains(name,StringComparer.Ordinal))||MaterialNames.Concat(SurfaceMaterialNames).Any(n=>name=="material/"+n)
+    private static bool ColorAllowed(string name)=>name==ColorPlanName||(name==GeometryValidationName||name==TransientValidationName||name==ImagePackingName||FixedNames.Contains(name,StringComparer.Ordinal))||MaterialNames.Concat(SurfaceMaterialNames).Concat(MaskedShadowMaterialNames).Any(n=>name=="material/"+n)
         ||Enumerable.Range(0,24).Any(i=>PostNames.Any(n=>name==ShaderFolder(i)+n))||Enumerable.Range(0,14).Any(i=>name==TextureName(i))||ColorCubeAllowed(name);
 }

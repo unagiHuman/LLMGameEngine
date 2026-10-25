@@ -8,6 +8,39 @@ public sealed record SkinKey(float Time,Matrix4x4[] Pose);
 public sealed record SkinClip(float Duration,bool Loop,SkinKey[] Keys);
 public static class CpuSkinning
 {
+    /// <summary>Affine LBS with the inverse transpose of each vertex's complete blended matrix. Publishes only a complete finite candidate.</summary>
+    public static void Apply(ReadOnlySpan<SkinVertex> vertices, ReadOnlySpan<Matrix4x4> inverseBind,
+        ReadOnlySpan<Matrix4x4> pose, Span<ForwardVertex> destination)
+    {
+        if (inverseBind.Length is <1 or >32 || pose.Length != inverseBind.Length || destination.Length != vertices.Length) throw new RenderContractException("SKIN_SHAPE");
+        Span<Matrix4x4> transforms = stackalloc Matrix4x4[pose.Length];
+        for (int i = 0; i < pose.Length; i++)
+        {
+            if (!RenderMath.Finite(pose[i]) || !RenderMath.Finite(inverseBind[i])) throw new RenderContractException("SKIN_NONFINITE");
+            transforms[i] = inverseBind[i] * pose[i];
+            if (!RenderMath.Finite(transforms[i]) || transforms[i].M14 != 0 || transforms[i].M24 != 0 || transforms[i].M34 != 0 || transforms[i].M44 != 1) throw new RenderContractException("SKIN_POSE");
+        }
+        var candidate = new ForwardVertex[destination.Length];
+        for (int i = 0; i < vertices.Length; i++)
+        {
+            var vertex = vertices[i];
+            if (vertex is null || vertex.Joints is not { Length: 4 } || vertex.Weights is not { Length: 4 } || !RenderMath.Finite(vertex.Position) || !RenderMath.Finite(vertex.Normal) || !float.IsFinite(vertex.Uv.X) || !float.IsFinite(vertex.Uv.Y)) throw new RenderContractException("SKIN_NONFINITE");
+            Matrix4x4 matrix = default; float sum = 0;
+            for (int j = 0; j < 4; j++)
+            {
+                float weight = vertex.Weights[j]; int joint = vertex.Joints[j];
+                if (!float.IsFinite(weight) || weight < 0 || weight > 1) throw new RenderContractException("SKIN_INVALID_WEIGHT");
+                if (joint < 0 || joint >= pose.Length) throw new RenderContractException("SKIN_INVALID_INDEX");
+                sum += weight; matrix += transforms[joint] * weight;
+            }
+            if (MathF.Abs(sum - 1) > 1e-5f) throw new RenderContractException("SKIN_INVALID_WEIGHT");
+            if (!Matrix4x4.Invert(matrix, out var inverse)) throw new RenderContractException("SKIN_POSE");
+            var point = Vector3.Transform(vertex.Position, matrix); var normal = Vector3.TransformNormal(vertex.Normal, Matrix4x4.Transpose(inverse));
+            if (!RenderMath.Finite(point) || !RenderMath.Finite(normal) || !float.IsFinite(normal.LengthSquared()) || normal.LengthSquared() < 1e-8f) throw new RenderContractException("SKIN_NONFINITE");
+            candidate[i] = new(point, Vector3.Normalize(normal), vertex.Uv);
+        }
+        candidate.AsSpan().CopyTo(destination);
+    }
     public static Matrix4x4[] Sample(SkinClip clip,float time)
     {
         if(!float.IsFinite(time)||!float.IsFinite(clip.Duration)||clip.Duration<=0||clip.Keys is not {Length:>=2 and <=256})throw new RenderContractException("SKIN_CLIP");

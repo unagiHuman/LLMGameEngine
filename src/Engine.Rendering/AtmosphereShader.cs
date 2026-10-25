@@ -192,7 +192,7 @@ public static class AtmosphereShader
         var solarBoundary3 = graph.Constant(knots[12].AltitudeMetres, Source);
         var scattering = graph.Constant(Vector3.Zero, ShaderSemantic.LinearColor, Source);
         var transmission = graph.Constant(Vector3.One, source: Source);
-        for (int i = 0; i < reference.Steps; i++)
+        if (RenderBuildConfiguration.UseVolumeSpatialSkipping || RenderBuildConfiguration.VolumeTransmittanceCutoff > 0f) (scattering, transmission) = AtmosphereAerialIntegrationDomains.Integrate(graph, ray, reference.Steps, solarFunctions, origin, step, radius, observerAltitude, top, scaleR, scaleM, ozoneCentre, ozoneWidth, betaR, betaM, absorbM, absorbO, phase, solarBoundary1, solarBoundary2, solarBoundary3, scattering, transmission); else for (int i = 0; i < reference.Steps; i++)
         {
             var midpoint = graph.Scale(step, graph.Constant(i + .5f, Source), Source);
             var point = graph.Call<ShaderFloat3>("atmosphereAerialPoint", Source, ShaderValue.From(origin),

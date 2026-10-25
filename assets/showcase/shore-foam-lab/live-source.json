@@ -1,0 +1,4 @@
+{
+  "type": "Samples.ShoreFoamLab.ShoreFoamLiveModule",
+  "files": ["Module.cs", "Scene.cs", "Pipeline.cs", "ShoreFoamModel.cs", "ShoreFoamMesh.cs", "FoamReferenceGuide.cs"]
+}

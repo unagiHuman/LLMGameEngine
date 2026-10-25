@@ -53,7 +53,7 @@ public static class AtmosphereGpuShader
         var closest = Call<ShaderFloat>(g, "atmosGpuClosest", origin, ray.Direction, radius, distance);
         var count = g.Constant((float)steps);
         var left = Call<ShaderFloat>(g, "atmosGpuLeft", distance, closest, count);
-        for (int i = 0; i < steps; i++)
+        if (RenderBuildConfiguration.UseVolumeSpatialSkipping || RenderBuildConfiguration.VolumeTransmittanceCutoff > 0f) (scattering, transmission) = AtmosphereIntegrationDomains.Integrate(g, ray, background, p, frame, lighting, steps, origin, radius, top, scale, distance, phase, betaR, betaM, absorbM, absorbO, closest, count, left, scattering, transmission); else for (int i = 0; i < steps; i++)
         {
             var segment = Call<ShaderFloat2>(g, "atmosGpuSegment", distance, closest, g.Constant((float)i), count, left);
             var midpoint = g.Select(background, X(g, segment), g.Scale(distance, g.Constant((i + .5f) / steps)));
@@ -78,9 +78,9 @@ public static class AtmosphereGpuShader
         var terminalMu = Call<ShaderFloat>(g, "atmosGpuRadialCos", terminal, frame.SunDirection, radius, terminalAltitude, frame.ObserverAltitudeMetres);
         if (ground is not null)
         {
-            var value = ground(new(Call<ShaderFloat3>(g, "atmosGpuWorld", terminal, frame.ReferenceWorldPosition, scale), terminalAltitude, terminalMu));
+            if (RenderBuildConfiguration.UseVolumeSpatialSkipping || RenderBuildConfiguration.VolumeTransmittanceCutoff > 0f) scattering = AtmosphereIntegrationDomains.AddGround(g, background, interval, terminal, terminalAltitude, terminalMu, frame, scale, ground, scattering, transmission); else { var value = ground(new(Call<ShaderFloat3>(g, "atmosGpuWorld", terminal, frame.ReferenceWorldPosition, scale), terminalAltitude, terminalMu));
             scattering = g.Add(scattering, g.Select(g.Select(background, g.Less(g.Constant(.5f), Y(g, interval)), g.Constant(false)),
-                g.Multiply(value, transmission), g.Constant(Vector3.Zero, ShaderSemantic.LinearColor)));
+                g.Multiply(value, transmission), g.Constant(Vector3.Zero, ShaderSemantic.LinearColor))); }
         }
         return new(scattering, transmission);
     }

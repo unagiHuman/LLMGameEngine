@@ -8,13 +8,26 @@ public sealed record CacheDependency(string Path, string Sha256, int Bytes);
 public sealed record AssetCacheManifest(int SchemaVersion, string Key, string Source, string SourceSha256, string ImporterVersion, string SettingsCanonical,
     string Domain, string Target, CacheDependency[] Dependencies, string CookedSha256, int CookedBytes);
 public sealed record AssetCacheResult(bool Hit, string ManifestPath, AssetCacheManifest Manifest, byte[] CookedBytes);
+/// <summary>Explicit opt-in file/cook bounds. Existing callers retain the original 1 MiB limits; dependency and manifest limits do not change.</summary>
+public sealed record AssetCacheLimits(int MaximumSourceBytes = 1_048_576, int MaximumCookedBytes = 1_048_576)
+{
+    internal void Validate()
+    { if (MaximumSourceBytes is < 1 or > 67_108_864 || MaximumCookedBytes is < 1 or > 67_108_864) throw new GameException("CACHE_LIMITS"); }
+}
 /// <summary>CPU file cook cache. Physics and presentation recipes are distinct domains; no implicit GPU upload or general glTF support.</summary>
 public sealed class AssetCache
 {
     private readonly string sourceRoot, cacheRoot;
+    private readonly AssetCacheLimits limits;
     internal List<CachePublishAttempt> PublicationAttempts { get; } = [];
     public int ImportCalls { get; private set; }
-    public AssetCache(string sourceRoot, string cacheRoot) { this.sourceRoot = Path.GetFullPath(sourceRoot); this.cacheRoot = Path.GetFullPath(cacheRoot); NoReparse(this.sourceRoot); NoReparse(this.cacheRoot); Directory.CreateDirectory(this.cacheRoot); NoReparse(this.cacheRoot); }
+    public AssetCache(string sourceRoot, string cacheRoot) : this(sourceRoot, cacheRoot, new()) { }
+    public AssetCache(string sourceRoot, string cacheRoot, AssetCacheLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(limits); limits.Validate(); this.limits = limits;
+        this.sourceRoot = Path.GetFullPath(sourceRoot); this.cacheRoot = Path.GetFullPath(cacheRoot);
+        NoReparse(this.sourceRoot); NoReparse(this.cacheRoot); Directory.CreateDirectory(this.cacheRoot); NoReparse(this.cacheRoot);
+    }
     private static void NoReparse(string path)
     {
         for (string? current = Path.GetFullPath(path); current is not null; current = Path.GetDirectoryName(current))
@@ -29,11 +42,16 @@ public sealed class AssetCache
         foreach (string part in relative.Replace('\\', '/').Split('/')) { current = Path.Combine(current, part); if ((File.Exists(current) || Directory.Exists(current)) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) throw new GameException("CACHE_PATH_ESCAPE"); }
         return path;
     }
-    private static byte[] Read(string path) { if (!File.Exists(path)) throw new GameException("CACHE_MISSING_DEPENDENCY"); byte[] data = File.ReadAllBytes(path); if (data.Length > 1_048_576) throw new GameException("CACHE_BOUNDS"); return data; }
+    private static byte[] Read(string path, int maximum = 1_048_576)
+    {
+        if (!File.Exists(path)) throw new GameException("CACHE_MISSING_DEPENDENCY");
+        using var file = File.OpenRead(path); if (file.Length > maximum) throw new GameException("CACHE_BOUNDS");
+        byte[] data = new byte[checked((int)file.Length)]; file.ReadExactly(data); return data;
+    }
     public AssetCacheResult GetOrImport(CacheRecipe recipe, Func<byte[], IReadOnlyDictionary<string, byte[]>, byte[]> importer)
     {
         if (recipe is null || string.IsNullOrWhiteSpace(recipe.ImporterVersion) || recipe.ImporterVersion.Length > 128 || recipe.Domain is not ("render" or "physics" or "audio") || recipe.Target is null || recipe.Target.Length is < 1 or > 128 || recipe.Dependencies is null || recipe.Dependencies.Length > 32) throw new GameException("CACHE_RECIPE");
-        string settings = CanonicalSettings(recipe.Settings); byte[] source = Read(SafePath(sourceRoot, recipe.Source));
+        string settings = CanonicalSettings(recipe.Settings); byte[] source = Read(SafePath(sourceRoot, recipe.Source), limits.MaximumSourceBytes);
         var names = recipe.Dependencies.Order(StringComparer.Ordinal).ToArray(); if (names.Distinct(StringComparer.Ordinal).Count() != names.Length) throw new GameException("CACHE_DUPLICATE_DEPENDENCY");
         var dependencies = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         foreach (string name in names) dependencies.Add(name, Read(SafePath(sourceRoot, name)));
@@ -46,11 +64,11 @@ public sealed class AssetCache
             if (!File.Exists(manifestPath) || !File.Exists(cookedPath)) throw new GameException("CACHE_CORRUPT");
             byte[] manifestBytes = Read(manifestPath); using var strict = GameFormat.ParseStrict(manifestBytes);
             var manifest = JsonSerializer.Deserialize(manifestBytes, GameJson.Default.AssetCacheManifest) ?? throw new GameException("CACHE_CORRUPT");
-            byte[] cooked = Read(cookedPath);
+            byte[] cooked = Read(cookedPath, limits.MaximumCookedBytes);
             if (manifest.Key != key || manifest.SchemaVersion != 1 || manifest.CookedSha256 != GameFormat.Hash(cooked) || manifest.CookedBytes != cooked.Length || JsonSerializer.Serialize(manifest with { Key = "", CookedSha256 = "", CookedBytes = 0 }, GameJson.Default.AssetCacheManifest) != JsonSerializer.Serialize(candidate, GameJson.Default.AssetCacheManifest)) throw new GameException("CACHE_CORRUPT");
             return new(true, manifestPath, manifest, cooked);
         }
-        byte[] imported = importer(source, dependencies); if (imported is null || imported.Length > 1_048_576) throw new GameException("CACHE_COOK_BOUNDS");
+        byte[] imported = importer(source, dependencies); if (imported is null || imported.Length > limits.MaximumCookedBytes) throw new GameException("CACHE_COOK_BOUNDS");
         ImportCalls++; var completed = candidate with { Key = key, CookedSha256 = GameFormat.Hash(imported), CookedBytes = imported.Length };
         string temporaryName = ".pending-" + Guid.NewGuid().ToString("N"); string temporary = SafePath(cacheRoot, temporaryName); Directory.CreateDirectory(temporary);
         // Publish only a fully cooked immutable directory; corrupt entries are rejected, never overwritten by a hit.

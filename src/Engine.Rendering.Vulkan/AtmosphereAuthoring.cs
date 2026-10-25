@@ -99,7 +99,7 @@ public sealed partial class ColorPipelineBuilder
     {
         const int aerialPasses = 1, targetTonePasses = 1;
         int withTone = passes.Count + aerialPasses + targetTonePasses;
-        int combinedCapacity = ResourceProfile == RenderResourceProfile.Extended ? 32 : 17;
+        int combinedCapacity = CombinedCapacity;
         if (withTone > PassCapacity || withTone + images.Count + histories.Count > combinedCapacity)
             throw new ShaderBuildException(new("ATMOSPHERE_AERIAL_PASS_BUDGET", "error",
                 "This composition has insufficient capacity for an Aerial Perspective pass, History stores and a subsequent Target Tone pass.",

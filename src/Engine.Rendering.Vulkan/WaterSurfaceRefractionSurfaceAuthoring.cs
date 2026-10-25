@@ -10,7 +10,18 @@ public sealed record WaterSurfaceRefractionDonorContext(ShaderExpr<ShaderFloat3>
     ShaderExpr<ShaderFloat3> RefractedWorldDirection, ShaderExpr<ShaderFloat> FallbackOpticalPath,
     ShaderExpr<ShaderFloat2> DonorUv, ShaderExpr<ShaderFloat2> DonorTexelUv,
     ShaderExpr<ShaderFloat3> DonorWorldPosition, ShaderExpr<ShaderFloat> DonorViewDepth,
-    ShaderExpr<ShaderFloat> DonorDeviceDepth, ShaderExpr<ShaderBool> DonorValid);
+    ShaderExpr<ShaderFloat> DonorDeviceDepth, ShaderExpr<ShaderBool> DonorValid)
+{
+    /// <summary>Opt-in exact background ObjectId at DonorTexelUv: low16/high16/0/valid.
+    /// Clear or out-of-range yields zero. It identifies the current visible background surface,
+    /// not hidden geometry or a refraction first-hit; DonorValid and strict confidence still apply.
+    /// Null means ReadRefractionDonorIdentity was not declared.</summary>
+    public ShaderExpr<ShaderFloat4>? DonorIdentity { get; init; }
+    /// <summary>Opt-in background identity at the water pixel's own UV, with the same low/high/0/valid
+    /// packing. Useful for coverage policy on thin water; it does not replace accepted donor evidence.
+    /// The outer active-water mask still determines whether the water actually lies in front.</summary>
+    public ShaderExpr<ShaderFloat4>? SameUvIdentity { get; init; }
+}
 
 /// <summary>Optional finite [0,1] multiplier for strict donor confidence, evaluated eagerly after fallback
 /// authoring. This declaration cannot change donor UV, loosen validity, or cross Shader owners.</summary>

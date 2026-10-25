@@ -6,7 +6,7 @@ public sealed partial class RenderSceneDocument
 {
     private static void ValidateExportBinding(MaterialProgramBinding binding)
     {
-        if (binding.Cubes.Count != 0 || binding.Shadows.Count != 0 || binding.Lighting is not null)
+        if (binding.Cubes.Count != 0)
             throw new RenderContractException("SCENE_DOCUMENT_MATERIAL_RESOURCE_UNSUPPORTED");
     }
 
@@ -34,13 +34,21 @@ public sealed partial class RenderSceneDocument
             {
                 foreach (var diagnostic in program.CheckWebGpu())
                     reject(diagnostic.Code, diagnostic.Message, subject, diagnostic.Expected ?? "supported Material", diagnostic.Actual ?? binding.ProgramId);
-                if (binding.Cubes.Count != 0 || binding.Shadows.Count != 0 || binding.Lighting is not null)
-                    reject("TARGET_SCENE_MATERIAL_RESOURCE_UNSUPPORTED", "The common Browser Material binding supports Uniforms, Texture2D and retained fields.", subject, "uniform/Texture2D/field", "cube, lighting or shadow");
+                if (binding.Cubes.Count != 0)
+                    reject("TARGET_SCENE_MATERIAL_RESOURCE_UNSUPPORTED", "The common Browser Material binding supports Uniforms, Texture2D, retained fields and owned Shadow.", subject, "uniform/Texture2D/field/owned Shadow", "cube");
+                foreach (var pair in binding.Shadows)
+                {
+                    if (plan.InspectGBuffer() is null)
+                        reject("TARGET_SCENE_MATERIAL_SHADOW_GBUFFER_REQUIRED", "The Browser Material Shadow route requires the declared deferred Surface raster.", subject, "declared GBuffer", "Forward");
+                    var declared = plan.InspectShadows().SingleOrDefault(s => s.Id == pair.Value.Id);
+                    if (declared is null || declared.Definition.ContentSha256 != pair.Value.ContentSha256)
+                        reject("TARGET_SCENE_MATERIAL_SHADOW_MISMATCH", "A Material Shadow must match the same-owner producer declaration.", subject + "/" + pair.Key, "matching owned Shadow", pair.Value.Id);
+                }
             }
         }
     }
 
-    private static void WritePacketBinding(Utf8JsonWriter writer, MaterialProgramBinding binding, ShaderProgram fragment)
+    internal static void WritePacketBinding(Utf8JsonWriter writer, MaterialProgramBinding binding, ShaderProgram fragment)
     {
         writer.WriteStartObject("program"); writer.WriteString("id", binding.ProgramId); writer.WriteString("contentSha256", binding.ContentSha256);
         writer.WriteString("staticContentSha256", binding.StaticContentSha256); writer.WriteBase64String("uniformDataBase64", MaterialShaderAuthoring.UniformData(fragment, binding));
@@ -53,7 +61,20 @@ public sealed partial class RenderSceneDocument
             var field = pair.Value; writer.WriteStartObject(); writer.WriteString("name", pair.Key); writer.WriteString("resource", field.ResourceId);
             writer.WriteNumber("width", field.Width); writer.WriteNumber("height", field.Height); writer.WriteString("filter", field.Filter.ToString()); writer.WriteString("address", field.Address.ToString()); writer.WriteEndObject();
         }
-        writer.WriteEndArray(); writer.WriteEndObject();
+        writer.WriteEndArray();
+        if (binding.Shadows.Count != 0)
+        {
+            writer.WriteStartArray("shadows");
+            foreach (var pair in binding.Shadows.OrderBy(p => p.Key, StringComparer.Ordinal))
+            { writer.WriteStartObject(); writer.WriteString("name", pair.Key); writer.WriteString("resource", "directional-shadow-" + pair.Value.Id); writer.WriteBase64String("uniformDataBase64", MaterialShaderAuthoring.ShadowData(fragment, binding)); writer.WriteEndObject(); }
+            writer.WriteEndArray();
+        }
+        if (binding.Lighting is { } lighting)
+        {
+            writer.WriteStartObject("lighting"); writer.WritePropertyName("definition"); lighting.WriteTo(writer);
+            writer.WriteString("contentSha256", lighting.ContentSha256); writer.WriteBase64String("uniformDataBase64", lighting.ExportBuffer()); writer.WriteEndObject();
+        }
+        writer.WriteEndObject();
     }
 }
 
@@ -73,12 +94,24 @@ public static partial class RenderSceneDocumentJson
             var field = pair.Value; writer.WriteStartObject(pair.Key); writer.WriteString("resource", field.ResourceId); writer.WriteNumber("width", field.Width); writer.WriteNumber("height", field.Height);
             writer.WriteString("filter", field.Filter.ToString()); writer.WriteString("address", field.Address.ToString()); writer.WriteEndObject();
         }
-        writer.WriteEndObject(); writer.WriteEndObject();
+        writer.WriteEndObject();
+        if (binding.Shadows.Count != 0)
+        {
+            writer.WriteStartObject("shadows");
+            foreach (var pair in binding.Shadows.OrderBy(p => p.Key, StringComparer.Ordinal))
+            { writer.WritePropertyName(pair.Key); pair.Value.WriteTo(writer); }
+            writer.WriteEndObject();
+        }
+        if (binding.Lighting is { } lighting) { writer.WritePropertyName("lighting"); lighting.WriteTo(writer); }
+        writer.WriteEndObject();
     }
 
     private static MaterialProgramBinding ReadBinding(JsonElement value)
     {
-        Fields(value, "programId", "contentSha256", "staticContentSha256", "uniforms", "textures", "fields");
+        var names = new List<string> { "programId", "contentSha256", "staticContentSha256", "uniforms", "textures", "fields" };
+        if (value.TryGetProperty("shadows", out _)) names.Add("shadows");
+        if (value.TryGetProperty("lighting", out _)) names.Add("lighting");
+        Fields(value, names.ToArray());
         var uniforms = new Dictionary<string, float[]>(StringComparer.Ordinal);
         foreach (var pair in BindingObject(value, "uniforms", MaterialProgramBinding.MaximumUniforms))
         {
@@ -96,7 +129,10 @@ public static partial class RenderSceneDocumentJson
             fields.Add(pair.Name, new(Text(pair.Value, "resource"), pair.Value.GetProperty("width").GetInt32(), pair.Value.GetProperty("height").GetInt32(),
                 EnumValue<TextureFilter>(pair.Value, "filter"), EnumValue<TextureAddress>(pair.Value, "address")));
         }
-        var binding = new MaterialProgramBinding(Text(value, "programId"), uniforms, textures, null, null, null, fields);
+        var shadows = new Dictionary<string, RenderDirectionalShadow>(StringComparer.Ordinal);
+        if (value.TryGetProperty("shadows", out _)) foreach (var pair in BindingObject(value, "shadows", RenderDirectionalShadow.MaximumMaps))
+            shadows.Add(pair.Name, RenderDirectionalShadow.ParseJson(pair.Value.GetRawText()));
+        var binding = new MaterialProgramBinding(Text(value, "programId"), uniforms, textures, value.TryGetProperty("lighting", out var lighting) ? RenderLighting.ParseJson(lighting.GetRawText()) : null, null, shadows, fields);
         if (binding.ContentSha256 != Text(value, "contentSha256") || binding.StaticContentSha256 != Text(value, "staticContentSha256"))
             throw new RenderContractException("SCENE_DOCUMENT_MATERIAL_BINDING_HASH");
         return binding;

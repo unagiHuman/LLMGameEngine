@@ -16,6 +16,21 @@
     "GlareRecipe.cs",
     "FineWaveRecipe.cs",
     "GeometryDetailRecipe.cs",
-    "FineWaveTemporalRecipe.cs"
+    "FineWaveTemporalRecipe.cs",
+    "BreakerFoamGeometry.cs",
+    "BreakerFoamAuthoring.cs",
+    "BreakerFoamContact.cs",
+    "BreakerFoamLandingState.cs",
+    "BreakerFoamFootprintDescriptors.cs",
+    "BreakerFoamFootprintField.cs",
+    "CoastalFoamLayerField.cs",
+    "CoastalFoamLayerGeometry.cs",
+    "CoastalFoamSheetAuthoring.cs",
+    "../shore-foam-lab/ShoreFoamModel.cs",
+    "../shore-foam-lab/ShoreFoamMesh.cs",
+    "../shore-foam-lab/FoamReferenceGuide.cs",
+    "ShoreFoamIntegrationAuthoring.cs",
+    "ShoreFoamIntegrationMaterial.cs",
+    "ShoreFoamIntegrationGeometry.cs"
   ]
 }

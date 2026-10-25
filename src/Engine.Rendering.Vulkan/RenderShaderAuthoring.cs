@@ -134,6 +134,19 @@ public sealed class RenderShaderBuilder
         var binding = ColorSampleBinding.Buffer(buffer, filter, address);
         var resource = Graph.StorageBuffer(name); samples.Add(name, binding); return resource;
     }
+    // Build-time provenance inspection. Traverse existing nodes without constructing a Shader expression.
+    internal bool HasSampleDependency<T>(ShaderExpr<T> expression, Func<ColorSampleBinding, bool> match) where T : struct
+    {
+        if (!ReferenceEquals(expression.Builder, Graph)) return false;
+        var visited = new HashSet<int>(); var pending = new Stack<int>(); pending.Push(expression.NodeId);
+        while (pending.TryPop(out int id)) if (visited.Add(id))
+        {
+            var node = Graph.Node(id);
+            if (node.Name is { } name && samples.TryGetValue(name, out var binding) && match(binding)) return true;
+            foreach (int input in node.Arguments) pending.Push(input);
+        }
+        return false;
+    }
     public ShaderSampled2D Image(string name,RenderImage image,TextureFilter filter=TextureFilter.Nearest,TextureAddress address=TextureAddress.Clamp)
     {var binding=ColorSampleBinding.Image(image,filter,address);var resource=Graph.Texture2D(name,image.Semantic);samples.Add(name,binding);return resource;}
     public ShaderSampled2D Depth(string name, RenderDepth depth)
@@ -158,6 +171,13 @@ public sealed class RenderShaderBuilder
         if(Kind is not(RenderShaderKind.Color or RenderShaderKind.Compute))throw new RenderContractException("AUTHORING_SHADER_KIND");
         var binding=ColorSampleBinding.Motion(motion);var resource=Graph.Motion2D(name);samples.Add(name,binding);return resource;
     }
+    /// <summary>One explicit same-View resource supports both Depth and exact SurfaceIdentity reads,
+    /// borrowing the Layer's native attachments without allocating a Motion table.</summary>
+    public ShaderSampled2D Identity(string name, RenderIdentity identity)
+    {
+        if(Kind is not(RenderShaderKind.Color or RenderShaderKind.Compute))throw new RenderContractException("AUTHORING_SHADER_KIND");
+        var binding=ColorSampleBinding.Identity(identity);var resource=Graph.IdentityDepth2D(name);samples.Add(name,binding);return resource;
+    }
     public ShaderSampled2D History(string name, RenderHistory history, TextureFilter filter = TextureFilter.Linear, TextureAddress address = TextureAddress.Clamp)
     {
         var binding = ColorSampleBinding.History(history, filter, address);
@@ -177,6 +197,15 @@ public sealed class RenderShaderBuilder
     {
         if (Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
         return new(owner, Kind, Graph.BuildSurface(entry, surface), uniforms, samples,lighting,cubes,shadows);
+    }
+    /// <summary>Opaque binary cutout for Forward and Deferred. BaseColor.w is finite coverage in [0,1];
+    /// fragments below .5 are discarded after numeric validation. Surviving RGB is not premultiplied.
+    /// Authored Temporal fields are unsupported and every referencing Scene instance must set CastShadow=false.</summary>
+    public RenderShaderDefinition BuildMaskedSurface(string entry,ShaderMaterialSurface surface)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        if(surface.Temporal is not null)throw new RenderContractException("MATERIAL_MASKED_TEMPORAL_UNSUPPORTED");
+        return BuildSurface(MaterialShaderAuthoring.MaskedEntryPoint(entry),surface);
     }
     /// <summary>Explicit HDR Forward premultiplied surface. BaseColor.w is finite opacity in [0,1];
     /// the backend multiplies final linear radiance once. Existing BuildSurface keeps opaque alpha one.</summary>
@@ -348,7 +377,7 @@ public sealed class RenderShaderDefinition
             if(pair.Value.BufferProducer is {} field)
             {
                 if(field.Lifetime!=RenderResourceLifetime.Retained||field.Format!=RenderBufferFormat.Rgba32Float||field.Extent.Width==0)throw new RenderContractException("MATERIAL_FIELD_LAYOUT");
-                fields.Add(pair.Key,new(field.ResourceId,field.Extent.Width,field.Extent.Height,pair.Value.Filter,pair.Value.Address));continue;
+                fields.Add(pair.Key,new(field.ResourceId,field.Extent.Width,field.Extent.Height,pair.Value.Filter,pair.Value.Address){LayerRows=field.Extent.LayerRows,SliceHeight=field.Extent.SliceHeight});continue;
             }
             if (pair.Value.Asset is not { } texture) throw new RenderContractException("MATERIAL_RESOURCE_UNSUPPORTED");
             textures.Add(pair.Key, texture);

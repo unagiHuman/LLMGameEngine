@@ -39,7 +39,7 @@ public sealed partial class ShaderGraphBuilder
     /// <summary>Current visible uint ObjectId split into exact low/high 16-bit Float4 / None components, zero, validity. Nearest LOD zero; background and out-of-view return zero.</summary>
     public ShaderExpr<ShaderFloat4> SampleSurfaceIdentity(ShaderSampled2D resource,ShaderExpr<ShaderFloat2> uv,ShaderSourceSpan? source=null)
     {
-        if(Own(resource).Kind!=RenderMotionSampling.Kind)throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE","SampleSurfaceIdentity requires a motion2D resource.");
+        if(Own(resource).Kind is not (RenderMotionSampling.Kind or RenderIdentitySampling.Kind))throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE","SampleSurfaceIdentity requires motion2D or identityDepth2D.");
         var coordinate=Own(uv);
         if(coordinate.Semantic!=ShaderSemantic.None)throw ShaderErrors.Fail("SHADER_SEMANTIC_MISMATCH","Surface identity coordinates require normalized UV with None semantic.",coordinate);
         return Append<ShaderFloat4>(ShaderOperation.SampleSurfaceIdentity,ShaderSemantic.None,[coordinate.Id],[],resource.Name,source??new("<ShaderGraphBuilder.SampleSurfaceIdentity>",Symbol:resource.Name));

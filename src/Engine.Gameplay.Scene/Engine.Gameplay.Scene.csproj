@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Assets/Engine.Assets.csproj" />
+    <ProjectReference Include="../Engine.Physics.Session/Engine.Physics.Session.csproj" />
+  </ItemGroup>
+</Project>

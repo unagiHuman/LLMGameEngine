@@ -96,11 +96,11 @@ public sealed unsafe partial class ForwardRenderer
             target.Ids=Image((uint)width,(uint)height,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.SampledBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.ColorBit);
             target.Depth=Image((uint)width,(uint)height,_depthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.SampledBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.DepthBit);
             CreateGBufferPass(target);
-            target.Pipelines.Add("",Pipeline(defaultPackage.Asset("vertex"),defaultPackage.Asset("gbuffer"),target.Pass,_pipelineLayout,false,false,surfaceAttachmentCount:(uint)(colorCount+1)));
+            target.Pipelines.Add("",Pipeline(defaultPackage.Asset("vertex"),defaultPackage.Asset("gbuffer"),target.Pass,_pipelineLayout,false,false,surfaceAttachmentCount:(uint)(colorCount+1),deformationMotion:defaultPackage.Layout.UsesDeformationMotion));
             foreach(var pair in named)
             {
                 var layout=_materialProgramPipelines[pair.Key].Layout;
-                target.Pipelines.Add(pair.Key,Pipeline(pair.Value.Asset("vertex"),pair.Value.Asset("gbuffer"),target.Pass,layout,false,false,surfaceAttachmentCount:(uint)(colorCount+1)));
+                target.Pipelines.Add(pair.Key,Pipeline(pair.Value.Asset("vertex"),pair.Value.Asset("gbuffer"),target.Pass,layout,false,false,surfaceAttachmentCount:(uint)(colorCount+1),deformationMotion:defaultPackage.Layout.UsesDeformationMotion));
             }
             _gBuffers.Add(id,target);return target.Handle;
         }
@@ -155,7 +155,13 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own();var target=GBuffer(producer);ArgumentNullException.ThrowIfNull(scene);
         if(sceneId!=producer.SceneId||scene.CameraId!=producer.ViewId)throw new RenderContractException("GBUFFER_SCENE_VIEW");
-        return DrawGBufferCore(target,scene.ToForwardFrameInput());
+        var input=scene.ToForwardFrameInput();
+        // Only the complete pipeline prepares the previous successful vertex stream.
+        // An existing Deferred owner does not authorize a standalone candidate to
+        // reuse that stream, especially after the candidate's vertex count changed.
+        if(producer.Layout.UsesDeformationMotion&&input.Scene.Meshes.Any(m=>m.FixedTopologyMotion))
+            throw new RenderContractException("CPU_DEFORMATION_PIPELINE_MOTION_REQUIRED");
+        return DrawGBufferCore(target,input);
     }
     private sealed record PreparedGBufferDraw(ForwardFrameInput Input,List<ForwardInstance> Instances,CompiledRenderGraph Graph,byte[] Uniform,bool[] Visible)
     {
@@ -172,6 +178,12 @@ public sealed unsafe partial class ForwardRenderer
     private PreparedGBufferDraw PrepareGBufferDraw(GBufferTarget target,ForwardFrameInput input,PreparedFrameAssets? preparedAssets=null)
     {
         var producer=target.Handle;
+        if(producer.Layout.UsesDeformationMotion)
+        {
+            if(input.Scene.Meshes.Any(m=>m.FixedTopologyMotion)&&!IsDeferred)
+                throw new RenderContractException("CPU_DEFORMATION_PIPELINE_MOTION_REQUIRED");
+            EnsureCpuDeformationFallback(input.Scene);
+        }
         if(preparedAssets is null)
         {
             ForwardFrameValidation.Validate(input);_cpuFrameValidations++;ValidateMaterialPrograms(input.Scene);_cpuMaterialValidations++;
@@ -181,6 +193,7 @@ public sealed unsafe partial class ForwardRenderer
         ProfileMark("deferred-geometry-frame-validation");
         foreach(var material in input.Scene.Materials)
         {
+            if(IsLateMaterial(material))continue;
             if(material.Blend!=ForwardMaterialBlend.Opaque)throw new RenderContractException("GBUFFER_MATERIAL_BLEND_UNSUPPORTED");
             var binding=ResolveMaterialProgram(material);
             if(binding is not null&&!target.Programs.ContainsKey(binding.ProgramId))throw new RenderContractException("GBUFFER_MATERIAL_PROGRAM: "+binding.ProgramId);
@@ -190,24 +203,31 @@ public sealed unsafe partial class ForwardRenderer
         // proof for the exact private frame whose native assets were already prepared at the entry point.
         if(preparedAssets is null){Wait();foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);foreach(var material in input.Scene.Materials)EnsureMaterial(material);}
         ProfileMark("deferred-geometry-asset-ensure");
-        var instances=input.Scene.Instances.ToList();WriteUniform(input,128);WriteInstances(input.Scene,instances);
+        PrepareGrassPopulation(target,input.Scene);
+        var instances=RenderLodCrossfade.DrawInstances(input.Scene);
+        _grassBatching=input.Scene.GpuGrassWindTick is not null&&input.Instanced&&!_legacyDeferredDraws;
+        if(input.Scene.GpuGrassWindTick is not null)instances=instances.OrderBy(i=>i.MaterialIndex).ThenBy(i=>i.MeshIndex).ThenBy(i=>i.ObjectId).ToList();
+        WriteUniform(input,128);WriteInstances(input.Scene,instances);
         ProfileMark("deferred-geometry-uniform-instance-upload");
         var graph=GBufferGraph(target);_frameCopies.Clear();_lastReadbackObservation=null;
         bool[] visible;
         if(_cpuJobs is null)
         {
             visible=new bool[instances.Count];
-            for(int i=0;i<instances.Count;i++)visible[i]=_legacyDeferredDraws||_geometryStreams.ContainsKey(input.Scene.Meshes[instances[i].MeshIndex].Id)||PreparedRenderWorld.IsVisible(input.Scene,instances[i],1e-5f);
+            for(int i=0;i<instances.Count;i++)visible[i]=_legacyDeferredDraws||instances[i].GpuGrassWind||_geometryStreams.ContainsKey(input.Scene.Meshes[instances[i].MeshIndex].Id)||PreparedRenderWorld.IsVisible(input.Scene,instances[i],1e-5f);
         }
         else
         {
             // Native ownership/cache decisions remain on this lane. Workers read the exact
             // private frame and write disjoint bool indices; order is unchanged after join.
             var forced=new bool[instances.Count];
-            for(int i=0;i<instances.Count;i++)forced[i]=_legacyDeferredDraws||_geometryStreams.ContainsKey(input.Scene.Meshes[instances[i].MeshIndex].Id);
+            for(int i=0;i<instances.Count;i++)forced[i]=_legacyDeferredDraws||instances[i].GpuGrassWind||_geometryStreams.ContainsKey(input.Scene.Meshes[instances[i].MeshIndex].Id);
             visible=_cpuJobs.Cull(input.Scene,instances,forced);
         }
+        if(UsesLateTransparentLayer)for(int i=0;i<instances.Count;i++)
+            if(IsLateMaterial(input.Scene.Materials[instances[i].MaterialIndex]))visible[i]=false;
         ProfileMark("deferred-geometry-culling");ProfileMark("deferred-geometry-prepare");
+        if(input.Scene.GpuGrassWindTick is not null)for(int i=0;i<instances.Count;i++)if(instances[i].GpuGrassWind)visible[i]=true;
         var uniform=_uniformBytes.ToArray();PrepareGBufferMaterialShadows(target,input,uniform);
         return new(input,instances,graph,uniform,visible);
     }
@@ -215,7 +235,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         var producer=target.Handle;var input=prepared.Input;var instances=prepared.Instances;
         ResetDeferredStageQueries(target.TimingQueries,2);WriteDeferredStageTimestamp(target.TimingQueries,0,false);
-        RecordGBufferMaterialShadows(target,prepared);
+        RecordGrassPopulation();RecordGBufferMaterialShadows(target,prepared);
         foreach(var image in target.Colors.Append(target.Ids!).Append(target.Depth!))
             Transition(image,ImageLayout.Undefined,image==target.Depth?ImageLayout.DepthStencilAttachmentOptimal:ImageLayout.ColorAttachmentOptimal,PipelineStageFlags.TopOfPipeBit,image==target.Depth?PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit:PipelineStageFlags.ColorAttachmentOutputBit,0,image==target.Depth?AccessFlags.DepthStencilAttachmentWriteBit:AccessFlags.ColorAttachmentWriteBit);
         ClearValue* clears=stackalloc ClearValue[10];int n=target.Colors.Length;
@@ -224,6 +244,7 @@ public sealed unsafe partial class ForwardRenderer
         var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=target.Pass,Framebuffer=target.Framebuffer,RenderArea=new(new(0,0),new((uint)producer.Width,(uint)producer.Height)),ClearValueCount=(uint)(n+2),PClearValues=clears};
         _vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport((uint)producer.Width,(uint)producer.Height);
         DescriptorSet frame=prepared.FrameSet.Handle==0?_shadows[128].Set:prepared.FrameSet;int draws=0,instanceDraws=0;DescriptorSet* sets=stackalloc DescriptorSet[3];
+        _grassColorInstances=0;_grassColorDraws=0;
         for(int i=0;i<instances.Count;)
         {
             if(!prepared.Visible[i]){i++;continue;}
@@ -235,8 +256,13 @@ public sealed unsafe partial class ForwardRenderer
             _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,target.Pipelines[binding?.ProgramId??""]);
             sets[0]=frame;sets[1]=gpu.Set;sets[2]=gpu.ProgramSet;
             _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,layout,0,binding is not null&&gpu.Program!.Bound?3u:2u,sets,0,null);
-            Draw(input.Scene,instances[i],i,count);draws++;if(count>1)instanceDraws++;i+=count;
+            Draw(input.Scene,instances[i],i,count,target.Handle.Layout.UsesDeformationMotion);draws++;if(count>1)instanceDraws++;i+=count;
+            if(instances[i-count].GpuGrassWind){_grassColorInstances+=count;_grassColorDraws++;}
         }
+        if(_grassPopulationActive){foreach(var batch in _grassPopulation!.Definition.Batches.Select((b,index)=>(b,index))){
+            var gpu=_materials[batch.b.MaterialId];var layout=gpu.Program!.Layout;_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,target.Pipelines[gpu.Binding!.ProgramId]);sets[0]=frame;sets[1]=gpu.Set;sets[2]=gpu.ProgramSet;
+            _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,layout,0,gpu.Program.Bound?3u:2u,sets,0,null);DrawGrassIndirect(batch.index,0);draws++;_grassColorDraws++;
+        }_grassColorInstances=-1;}
         _vk.CmdEndRenderPass(_command);
         foreach(var image in target.Colors.Append(target.Ids!))Transition(image,ImageLayout.ColorAttachmentOptimal,ImageLayout.ShaderReadOnlyOptimal,PipelineStageFlags.ColorAttachmentOutputBit,PipelineStageFlags.ComputeShaderBit,AccessFlags.ColorAttachmentWriteBit,AccessFlags.ShaderReadBit);
         Transition(target.Depth!,ImageLayout.DepthStencilAttachmentOptimal,ImageLayout.DepthStencilReadOnlyOptimal,PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit,PipelineStageFlags.ComputeShaderBit,AccessFlags.DepthStencilAttachmentWriteBit,AccessFlags.ShaderReadBit);

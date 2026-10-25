@@ -4,19 +4,47 @@
   "pathBase": "this-file-directory",
   "samples": [
     {
-      "id": "material.venison-soft-cut",
-      "title": "柔らかい鹿肉・筋繊維と新しい切断面",
-      "category": "material",
-      "tags": ["肉", "鹿肉", "切断", "筋繊維", "材質", "material", "venison"],
-      "manifest": "soft-meat-appearance/ai-sample.json",
-      "guide": "soft-meat-appearance/README.md",
-      "preview": "soft-meat-appearance/softer-preview.gif"
+      "id": "ocean.sunset-open-water",
+      "title": "外洋の夕景・FFT波と金色の太陽反射",
+      "category": "environment",
+      "tags": [
+        "海",
+        "外洋",
+        "夕景",
+        "夕日",
+        "FFT",
+        "波",
+        "反射",
+        "ocean",
+        "sunset"
+      ],
+      "manifest": "sunset-ocean/ai-sample.json",
+      "guide": "sunset-ocean/README.md",
+      "preview": "sunset-ocean/preview.gif"
     },
     {
       "id": "vfx.campfire-volume-flow",
       "title": "夜の森の焚き火・立て薪と炎・煙・火の粉",
       "category": "vfx",
-      "tags": ["炎", "焚き火", "立て薪", "炭", "石囲い", "夜の森", "煙", "火の粉", "GPU粒子", "体積", "curl", "Bloom", "fire", "campfire", "forest", "smoke", "embers"],
+      "tags": [
+        "炎",
+        "焚き火",
+        "立て薪",
+        "炭",
+        "石囲い",
+        "夜の森",
+        "煙",
+        "火の粉",
+        "GPU粒子",
+        "体積",
+        "curl",
+        "Bloom",
+        "fire",
+        "campfire",
+        "forest",
+        "smoke",
+        "embers"
+      ],
       "manifest": "vfx-fire-lab/ai-sample.json",
       "guide": "vfx-fire-lab/README.md",
       "preview": "vfx-fire-lab/preview.gif"
@@ -25,7 +53,19 @@
       "id": "vfx.magic-birth-path",
       "title": "曲線を飛ぶ魔法弾・残光・着弾火花",
       "category": "vfx",
-      "tags": ["魔法", "魔法弾", "残光", "軌跡", "火花", "GPU粒子", "出生点軌道", "Bloom", "magic", "projectile", "afterglow"],
+      "tags": [
+        "魔法",
+        "魔法弾",
+        "残光",
+        "軌跡",
+        "火花",
+        "GPU粒子",
+        "出生点軌道",
+        "Bloom",
+        "magic",
+        "projectile",
+        "afterglow"
+      ],
       "manifest": "vfx-magic-lab/ai-sample.json",
       "guide": "vfx-magic-lab/README.md",
       "preview": "vfx-magic-lab/preview.gif"
@@ -34,7 +74,18 @@
       "id": "vfx.twin-ribbon-trails",
       "title": "双彗星・連結リボントレイル",
       "category": "vfx",
-      "tags": ["トレイル", "連結リボン", "彗星", "魔法", "火花", "GPU生成頂点", "Bloom", "trail", "ribbon", "comet"],
+      "tags": [
+        "トレイル",
+        "連結リボン",
+        "彗星",
+        "魔法",
+        "火花",
+        "GPU生成頂点",
+        "Bloom",
+        "trail",
+        "ribbon",
+        "comet"
+      ],
       "manifest": "vfx-trail-lab/ai-sample.json",
       "guide": "vfx-trail-lab/README.md",
       "preview": "vfx-trail-lab/preview.gif"
@@ -43,7 +94,19 @@
       "id": "render.point-lines",
       "title": "点列のLine Renderer・波線と稲妻と閉ループ",
       "category": "rendering",
-      "tags": ["ライン", "点列", "変幅", "グラデーション", "閉ループ", "丸い角", "Bloom", "line renderer", "polyline", "beam", "lightning"],
+      "tags": [
+        "ライン",
+        "点列",
+        "変幅",
+        "グラデーション",
+        "閉ループ",
+        "丸い角",
+        "Bloom",
+        "line renderer",
+        "polyline",
+        "beam",
+        "lightning"
+      ],
       "manifest": "line-renderer-lab/ai-sample.json",
       "guide": "line-renderer-lab/README.md",
       "preview": "line-renderer-lab/preview.gif"
@@ -52,7 +115,19 @@
       "id": "vfx.lightning-strike",
       "title": "枝分かれする落雷・再放電・接地arc・火花",
       "category": "vfx",
-      "tags": ["落雷", "稲妻", "枝分かれ", "再放電", "接地arc", "火花", "Line Renderer", "Bloom", "lightning", "strike", "sparks"],
+      "tags": [
+        "落雷",
+        "稲妻",
+        "枝分かれ",
+        "再放電",
+        "接地arc",
+        "火花",
+        "Line Renderer",
+        "Bloom",
+        "lightning",
+        "strike",
+        "sparks"
+      ],
       "manifest": "lightning-lab/ai-sample.json",
       "guide": "lightning-lab/README.md",
       "preview": "lightning-lab/preview.gif"
@@ -61,7 +136,19 @@
       "id": "vfx.sword-slash-combo",
       "title": "三連撃の斬撃・白い刃線と青紫の三日月",
       "category": "vfx",
-      "tags": ["斬撃", "剣", "三連撃", "三日月", "連結リボン", "火花", "GPU生成頂点", "Bloom", "slash", "sword", "combo"],
+      "tags": [
+        "斬撃",
+        "剣",
+        "三連撃",
+        "三日月",
+        "連結リボン",
+        "火花",
+        "GPU生成頂点",
+        "Bloom",
+        "slash",
+        "sword",
+        "combo"
+      ],
       "manifest": "vfx-slash-lab/ai-sample.json",
       "guide": "vfx-slash-lab/README.md",
       "preview": "vfx-slash-lab/preview.gif"
@@ -70,7 +157,17 @@
       "id": "vfx.impact-sparks",
       "title": "着弾・飛来する弾と閃光・方向付き火花",
       "category": "vfx",
-      "tags": ["着弾", "閃光", "火花", "弾道", "GPU生成頂点", "Bloom", "impact", "hit", "sparks"],
+      "tags": [
+        "着弾",
+        "閃光",
+        "火花",
+        "弾道",
+        "GPU生成頂点",
+        "Bloom",
+        "impact",
+        "hit",
+        "sparks"
+      ],
       "manifest": "vfx-impact-lab/ai-sample.json",
       "guide": "vfx-impact-lab/README.md",
       "preview": "vfx-impact-lab/preview.gif"
@@ -79,10 +176,39 @@
       "id": "vfx.explosion-fireball-smoke",
       "title": "爆発・体積火球と立ち上がる煙・衝撃波",
       "category": "vfx",
-      "tags": ["爆発", "火球", "煙", "火の粉", "衝撃波", "GPU粒子", "体積", "Bloom", "explosion", "fireball", "smoke"],
+      "tags": [
+        "爆発",
+        "火球",
+        "煙",
+        "火の粉",
+        "衝撃波",
+        "GPU粒子",
+        "体積",
+        "Bloom",
+        "explosion",
+        "fireball",
+        "smoke"
+      ],
       "manifest": "vfx-explosion-lab/ai-sample.json",
       "guide": "vfx-explosion-lab/README.md",
       "preview": "vfx-explosion-lab/preview.gif"
+    },
+    {
+      "id": "material.venison-soft-cut",
+      "title": "柔らかい鹿肉・筋繊維と新しい切断面",
+      "category": "material",
+      "tags": [
+        "肉",
+        "鹿肉",
+        "切断",
+        "筋繊維",
+        "材質",
+        "material",
+        "venison"
+      ],
+      "manifest": "soft-meat-appearance/ai-sample.json",
+      "guide": "soft-meat-appearance/README.md",
+      "preview": "soft-meat-appearance/softer-preview.gif"
     }
   ]
 }

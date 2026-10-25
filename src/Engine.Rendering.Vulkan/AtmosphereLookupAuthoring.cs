@@ -76,7 +76,7 @@ public sealed partial class ColorPipelineBuilder
     internal void RequireAtmosphereLookupCapacity(string prefix, AtmosphereLookupSettings settings)
     {
         int withTone = passes.Count + 1 + 1;
-        int combinedCapacity = ResourceProfile == RenderResourceProfile.Extended ? 32 : 17;
+        int combinedCapacity = CombinedCapacity;
         if (withTone > PassCapacity || withTone + images.Count + histories.Count > combinedCapacity)
             throw new ShaderBuildException(new("ATMOSPHERE_LOOKUP_PASS_BUDGET", "error",
                 "This composition has insufficient capacity for the transmittance producer and a subsequent Target Tone pass.",

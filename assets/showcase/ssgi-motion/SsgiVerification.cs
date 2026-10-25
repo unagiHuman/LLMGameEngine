@@ -1,0 +1,65 @@
+using System.Numerics;
+using Engine.Rendering;
+
+namespace Samples.BrowserSurface;
+
+public static class SsgiVerification
+{
+    public static void Run(RenderAuthoringPlan plan,Action<bool,string> check)
+    {
+        check(RenderAuthoringPlanJson.Parse(plan.CanonicalJson).Sha256==plan.Sha256,"SSGI complete plan roundtrip");
+        var demo=new SceneDemo();var camera=demo.Frame(new(6,4,8),-.55f,-.3f,16f/9,0).ToForwardFrameInput().Scene.Camera;var view=RenderViewInputs.Create(camera);
+        check(view.Project(camera.Eye-camera.ViewDirection*3).Valid,"SSGI camera ViewDirection follows the surface-to-eye convention");
+        check(plan.InspectPasses().Select(p=>p.Id).SequenceEqual(new[]{"lighting","donor","gi-trace","gi-spatial","gi-surface","gi-temporal","gi-composite","tone"}),"SSGI explicit donor trace spatial composite before tone map");
+        check(plan.InspectBuffers().Length==4&&plan.InspectBuffers().All(b=>b.Extent==RenderAuthoringBufferExtent.RenderLevel(1)),"SSGI four ceil-half RGBA32 signals including packed surface and temporal result");
+        check(plan.InspectHistories().Length==2&&plan.UsesMotion,"SSGI two typed ceil-half histories with rigid Motion dependency");
+        check(RenderTargetSupport.Check(plan,"windows").CanExecute&&RenderTargetSupport.Check(plan,"webgpu",RenderTargetSupport.RenderAuthoringWebGpuProfile).CanExecute,"SSGI portable Windows and WebGPU declarations");
+        var trace=plan.InspectPasses().Single(p=>p.Id=="gi-trace").Program!;
+        check(trace.Nodes.Length<ShaderGraphBuilder.MaximumNodes&&trace.NativeFunctions.Length<=ShaderGraphBuilder.MaximumNativeFunctions&&trace.UsesFoldRanges,"SSGI bounded ray loop fits existing IR budgets");
+        var b=new RenderAuthoringBuilder();var surface=b.GBuffer("test",RenderGBufferLayout.StandardHalf);var g=new ShaderGraphBuilder();g.GBufferSurface();
+        var direct=b.GBufferLighting("direct",surface,g.Build("constantLight",g.Constant(Vector4.One,ShaderSemantic.LinearColor)));
+        var disabled=ScreenSpaceGlobalIllumination.Compose(b,"disabled",surface,direct,direct,new(){Enabled=false});var disabledPlan=b.Build(b.ToneMap("tone",disabled.Color));
+        check(ReferenceEquals(disabled.Color,direct)&&disabled.Raw is null&&disabled.Filtered is null&&disabledPlan.InspectBuffers().Length==0&&disabledPlan.InspectHistories().Length==0&&disabledPlan.InspectPasses().Length==2&&SurfaceRecipe.Plan(false).InspectPasses().Length==2,"SSGI disabled adds no pass buffer or history");
+        bool Rejected(ScreenGlobalIlluminationOptions options)
+        {try{var graph=new ShaderGraphBuilder();ScreenSpaceGlobalIllumination.Trace(graph,graph.ColorBuffer("c"),graph.Depth2D("d"),graph.NormalBuffer("n"),options);return false;}catch(RenderContractException){return true;}}
+        check(Rejected(new(){Motion=true})&&Rejected(new(){Rays=0})&&Rejected(new(){Rays=33})&&Rejected(new(){Steps=7})&&Rejected(new(){Steps=33}),"SSGI ray and step capacity rejected before mutation");
+        check(Rejected(new(){MaxDistance=float.NaN})&&Rejected(new(){Thickness=8})&&Rejected(new(){Thickness=0})&&Rejected(new(){Strength=float.PositiveInfinity}),"SSGI nonfinite and invalid world-space settings rejected");
+        check(Rejected(new(){SpatialDepthTolerance=0})&&Rejected(new(){SpatialNormalCosine=1.1f})&&Rejected(new(){Strength=-1}),"SSGI invalid denoise and receiver response rejected");
+        var state=new ScreenGlobalIlluminationTemporalState();
+        var first=state.Prepare(camera,65,33,"static");check(!first.Reuse&&first.Phase==0&&state.Frames==0,"temporal prepare never advances successful clock");
+        state.Commit(first);var second=state.Prepare(camera,65,33,"static");check(second.Reuse&&second.Phase==1,"temporal committed static camera admits history");
+        check(!state.Prepare(camera,67,33,"static").Reuse&&!state.Prepare(camera,65,33,"moved").Reuse,"resize or scene revision rejects history");
+        check(!state.Prepare(camera with{Eye=camera.Eye+new Vector3(10,0,0)},65,33,"static").Reuse&&!state.Prepare(camera,65,33,"static",true).Reuse,"teleport and explicit cut reject history");
+        bool stale=false;try{state.Commit(first);}catch(RenderContractException){stale=true;}check(stale&&state.Frames==1,"stale successful receipt is rejected atomically");
+        state.Reset();check(state.Frames==0&&!state.Prepare(camera,65,33,"static").Reuse,"cold reset excludes pixel history from game saves");
+        check(plan.JsonSchemaVersion==12&&plan.InspectHistories().All(h=>h.Extent==RenderAuthoringBufferExtent.RenderLevel(1)),"schema12 preserves typed half-resolution histories");
+        check(plan.InspectHistories().Single(h=>h.ColorSpace==ShaderSemantic.LinearColor).SourceResourceId=="user-buffer-gi-temporal","linear HDR history explicitly stores declared Compute color");
+        var resourceBuilder=new RenderAuthoringBuilder();var half=RenderAuthoringBufferExtent.RenderLevel(1);
+        var numeric=resourceBuilder.StorageBuffer("signal",half);var shader=new ShaderGraphBuilder();resourceBuilder.Compute("fill",shader.Build("fill",shader.Constant(Vector4.Zero)),numeric);
+        var colorHistory=resourceBuilder.History("linear",half);bool Refused(Action action){try{action();return false;}catch(RenderContractException){return true;}}
+        check(Refused(()=>resourceBuilder.StoreHistory(colorHistory,numeric))&&Refused(()=>resourceBuilder.StoreColorHistory(colorHistory,numeric,ShaderSemantic.None)),"numeric storage needs explicit matching color meaning for color history");
+        var mismatch=resourceBuilder.History("mismatch",RenderAuthoringBufferExtent.RenderLevel(2));check(Refused(()=>resourceBuilder.StoreColorHistory(mismatch,numeric,ShaderSemantic.LinearColor)),"color history rejects mismatched ceil-half extent before storing");
+        check(Rejected(new(){HistoryWeight=float.NaN})&&Rejected(new(){HistoryWeight=.96f}),"temporal history weight is finite and bounded");
+        var input=demo.Input(demo.Frame(new(6,4,8),-.55f,-.3f,16f/9,0));var sc=input.Scene;
+        var reactive=new ScreenGlobalIlluminationReactiveState();var r0=reactive.Prepare(sc);
+        check(r0.Reset&&r0.Regions.Length==0,"reactive cold metadata requires full reset");reactive.Commit(r0);
+        var same=reactive.Prepare(sc);check(!same.Reset&&same.Regions.Length==0,"stable geometry has no reactive region");
+        ForwardScene Move(float x)=>sc with{Instances=sc.Instances.Select(i=>i.ObjectId==1?i with{World=i.World*Matrix4x4.CreateTranslation(x,0,0)}:i).ToArray()};
+        var moved=reactive.Prepare(Move(1));check(!moved.Reset&&moved.Regions.Length==1,"one moving object keeps bounded local influence");
+        check(moved.Regions[0].Contains(new(-3,1,0))&&moved.Regions[0].Contains(new(-2,1,0))&&!moved.Regions[0].Contains(new(100,0,0)),"reactive union contains previous and current geometry with bounded reach");
+        check(reactive.Prepare(sc).Regions.Length==0,"uncommitted failed candidate cannot change reactive baseline");reactive.Commit(moved);
+        check(reactive.Prepare(Move(1)).Regions.Length==0&&reactive.Prepare(Move(1) with{Instances=Move(1).Instances.Select(i=>i.ObjectId==1?i with{CastShadow=true}:i).ToArray()}).Reset,"successful geometry commit resumes locally; changed shadow caster resets globally");
+        check(reactive.Prepare(sc with{Instances=sc.Instances.Where(i=>i.ObjectId!=1).ToArray()}).Regions.Length==1,"deleted donor invalidates its previous influence");
+        check(reactive.Prepare(Move(1) with{Instances=Move(1).Instances.Select(i=>i.ObjectId==1?i with{MotionIdentity="new-life"}:i).ToArray()}).Regions.Length==1,"same ID new incarnation is reactive");
+        bool receipt=false;try{reactive.Commit(moved);}catch(RenderContractException){receipt=true;}check(receipt,"stale reactive receipt rejected atomically");
+        var table=RenderMotionTable.Create(input with{Scene=Move(.1f)},input,1920,1080);
+        check(table.Valid&&table.MatchedObjects==4,"rigid motion matches stable identity and transformed world");
+        var sphere=sc.Instances.Single(i=>i.ObjectId==2);var fade=sc with{Instances=sc.Instances.Select(i=>i.ObjectId==2?i with{MeshIndex=4,LodCrossfade=new(sphere.MeshIndex,.5f)}:i).ToArray()};
+        var fading=input with{Scene=fade};check(RenderMotionTable.Create(fading,input,1920,1080).MatchedObjects==3,"crossfading object rejects motion while three stable objects remain eligible");
+        var end=input with{Scene=fade with{Instances=fade.Instances.Select(i=>i with{LodCrossfade=null}).ToArray()}};
+        check(RenderMotionTable.Create(end,fading,1920,1080).MatchedObjects==3&&RenderMotionTable.Create(end,end,1920,1080).MatchedObjects==4,"crossfade terminal frame rejects old coverage before stable motion resumes");
+        check(!RenderMotionTable.Create(input with{Scene=sc with{Instances=sc.Instances.Select(i=>i with{MotionIdentity="new-life"}).ToArray()}},input,1920,1080).Sample(new(.5f,.5f),.5f,1).Valid,"reused ID never establishes old rigid correspondence");
+        check(plan.InspectPasses().Single(p=>p.Id=="gi-temporal").HistoryClockUniforms.Length==33&&trace.NativeFunctions.Any(f=>f.Name=="ssgiRepresentativeUv"),"Motion and four reactive bounds are explicit successful-frame clocks");
+
+    }
+}

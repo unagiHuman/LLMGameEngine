@@ -34,6 +34,7 @@ public sealed partial class RenderAuthoringSample
         return new(color.Owner, "colorBuffer", color.ResourceId, color.ColorSpace, filter, address);
     }
     /// <summary>The current Scene's device depth, with nearest/clamp sampling. No distance units are implied.</summary>
+    public static RenderAuthoringSample Identity() => new(null, RenderIdentitySampling.Kind, "depth", ShaderSemantic.None, TextureFilter.Nearest, TextureAddress.Clamp);
     public static RenderAuthoringSample Depth() => new(null, "depth2D", "depth", ShaderSemantic.None, TextureFilter.Nearest, TextureAddress.Clamp);
 }
 
@@ -84,7 +85,11 @@ public sealed partial class RenderAuthoringPlan
         IEnumerable<RenderTargetFeatureRequirement> features, RenderAuthoringResourceProfile profile,
         long storageBudget, RenderAuthoringBufferInspection[] buffers, RenderAuthoringHistoryInspection[] histories,
         RenderAuthoringGeometryInput[] geometry, string[] geometryPrepasses,
-        RenderAuthoringMaterialProgram[]? materials = null, RenderAuthoringMaterialFieldInput[]? materialFields = null, string[]? materialPrepasses = null)
+        RenderAuthoringMaterialProgram[]? materials = null, RenderAuthoringMaterialFieldInput[]? materialFields = null, string[]? materialPrepasses = null,
+        RenderAuthoringGBufferInspection? gbuffer = null, RenderAuthoringLayerInspection[]? layers = null,
+        RenderAuthoringLightingInspection[]? lightingBindings = null, RenderAuthoringCubeInspection[]? cubes = null,
+        RenderAuthoringShadowInspection[]? shadows = null, RenderAuthoringShadowBindingInspection[]? shadowBindings = null,
+        RenderAuthoringCubeBindingInspection[]? cubeBindings = null,RenderAuthoringTextureInspection[]? textures=null)
     {
         this.passes = passes.ToArray(); OutputResource = output;
         requiredFeatures = features.OrderBy(f => f.Feature, StringComparer.Ordinal).ThenBy(f => f.Subject, StringComparer.Ordinal).ToArray();
@@ -92,7 +97,10 @@ public sealed partial class RenderAuthoringPlan
         this.buffers = buffers.ToArray(); this.histories = histories.ToArray(); geometryInputs = geometry.ToArray();
         geometryPrepassIds = geometryPrepasses.ToArray();
         materialPrograms = materials?.ToArray() ?? []; materialInputs = materialFields?.ToArray() ?? [];
-        materialPrepassIds = materialPrepasses?.ToArray() ?? [];
+        materialPrepassIds = materialPrepasses?.ToArray() ?? []; this.gbuffer = gbuffer; this.layers = layers?.ToArray() ?? [];
+        this.lightingBindings = lightingBindings?.ToArray() ?? [];
+        this.cubes = cubes?.ToArray() ?? []; this.shadows = shadows?.ToArray() ?? []; this.shadowBindings = shadowBindings?.ToArray() ?? []; this.cubeBindings = cubeBindings?.ToArray() ?? [];
+        this.textures=textures?.ToArray() ?? [];
         CanonicalJson = RenderAuthoringPlanJson.Write(this);
         if (Encoding.UTF8.GetByteCount(CanonicalJson) > RenderAuthoringPlanJson.MaximumBytes)
             throw new RenderContractException("AUTHORING_PLAN_JSON_BOUNDS");
@@ -167,12 +175,22 @@ public sealed partial class RenderAuthoringBuilder
         if (output.ColorSpace != ShaderSemantic.SrgbColor) throw new RenderContractException("AUTHORING_OUTPUT_SPACE");
         var geometryPrepasses = ValidateResources();
         var materialPrepasses = ValidateMaterialResources();
+        ValidateGBufferResources(geometryPrepasses, materialPrepasses);
+        ValidateLayerResources(geometryPrepasses, materialPrepasses);ValidateSortedAlphaLayers();
         return new(passes, output.ResourceId, features, resourceProfile, storageBufferBudget,
             buffers.Values.Select(b => new RenderAuthoringBufferInspection(b.Id, b.ResourceId, b.Extent, b.Usage, b.Lifetime, b.Format)).ToArray(),
             histories.Values.Select(h => new RenderAuthoringHistoryInspection(h.Id, h.ResourceId, h.NextResourceId,
                 historySources[h.Id], h.ColorSpace, h.InitialColor, h.Extent, h.ResetScope, h.AppearanceScope)).ToArray(),
             geometryInputs.ToArray(), geometryPrepasses, materialPrograms.Values.OrderBy(p => p.Id, StringComparer.Ordinal).ToArray(),
-            materialInputs.OrderBy(i => i.ProgramId, StringComparer.Ordinal).ThenBy(i => i.SampleName, StringComparer.Ordinal).ToArray(), materialPrepasses);
+            materialInputs.OrderBy(i => i.ProgramId, StringComparer.Ordinal).ThenBy(i => i.SampleName, StringComparer.Ordinal).ToArray(), materialPrepasses,
+            gbuffer is null ? null : new(gbuffer.Id, gbuffer.Layout),
+            layers.Values.Select(l => new RenderAuthoringLayerInspection(l.Id, l.SourceGBuffer.ResourceId, l.Selection, l.Color.ResourceId, l.Depth.ResourceId) { Layout = l.Layout }).ToArray(),
+            lightingBindings.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new RenderAuthoringLightingInspection(p.Key, p.Value)).ToArray(),
+            cubes.Values.OrderBy(c => c.Id, StringComparer.Ordinal).Select(c => new RenderAuthoringCubeInspection(c.Id, c.ResourceId, c.Asset)).ToArray(),
+            shadows.Values.Select(s => new RenderAuthoringShadowInspection(s.Id, s.ResourceId, s.Definition)).ToArray(),
+            shadowBindings.OrderBy(b => b.PassId, StringComparer.Ordinal).ThenBy(b => b.Name, StringComparer.Ordinal).ToArray(),
+            cubeBindings.OrderBy(b => b.PassId, StringComparer.Ordinal).ThenBy(b => b.Name, StringComparer.Ordinal).ToArray(),
+            textures.Values.OrderBy(t=>t.Id,StringComparer.Ordinal).Select(t=>new RenderAuthoringTextureInspection(t.Id,t.ResourceId,t.Asset)).ToArray());
     }
     private RenderAuthoringColor Builtin(string id, RenderAuthoringColor input, string kind, ShaderSemantic expected, ShaderSemantic output)
     { Own(input); if (input.ColorSpace != expected) throw new RenderContractException("AUTHORING_COLOR_SPACE"); return Add(id, kind, input, null, output, null); }
@@ -245,7 +263,7 @@ public static partial class RenderAuthoringPlanJson
         try
         {
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 40 }); var root = document.RootElement;
-            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("schemaVersion", out var version) && version.ValueKind == JsonValueKind.Number && version.TryGetInt32(out int schema) && schema is 2 or 3)
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("schemaVersion", out var version) && version.ValueKind == JsonValueKind.Number && version.TryGetInt32(out int schema) && schema is 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12)
                 return ParseResources(root);
             Keys(root, "schemaVersion", "geometry", "output", "requiredFeatures", "passes");
             if (root.GetProperty("schemaVersion").GetInt32() != RenderAuthoringPlan.SchemaVersion || Text(root, "geometry") != "forward-v1")

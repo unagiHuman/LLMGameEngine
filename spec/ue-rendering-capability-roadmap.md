@@ -1,4 +1,10 @@
+2026-10-24：[N2 GPU草の配置・選別・compaction／Indirect](../plans/nature-gpu-grass-indirect-progress.md)を追加。整数heightfield／seed配置、cameraとlightの独立した安定prefix scan、160byte instance／20byte indexed-indirect引数をGPUへ接続。owned Scene9／Web13／GBuffer package2、SDK33profile／1192payload・参照2374file。Sourceなし3空cache／空EM_CACHEの3Runtime各97条件、保存／PCM・Scene結果同byte。両Windows各180Present・renderer442/442／handle9/9、8PNG組同byte。227株のCPU参照一致、近景instance414→110・影414保持／各4Indirect call、選別有無のColor／Depth／ID／影完全一致・風影874texel変化。実Chrome23＋Scene66／Intel1088×520、418→120・影418保持／風影818texel変化、trusted12／近遠・右drag・W/S・保存復元・終了GPU0／audio closed。配布SDKのGPU端数／最大／単体／全除外／負高さ5条件も成功。GPU stage近／遠中央値Core3.271／2.761、Native2.523／2.893、Chrome24.707／24.379ms、Chrome追加Compute約0.20ms。旧481payloadと1MiB／64MiB／Web256MiB・配置診断4MiB枠保持、専用中間物／Temp論理4582121614byte整理。起動eng/play-nature-gpu-grass-indirect.ps1。単一map／opaque固定Mesh・16方向yawの限定対応。Hi-Z遮蔽・密度／材質／時間品質・N3以後／49カテゴリと写実品質・全frame60FPSは継続。
+
+2026-10-24：[N2 GPU草・頂点風と一括描画](../plans/nature-gpu-grass-progress.md)を追加。根元固定matrix＋64Hz時計・二乗曲げ／法線を色とmasked影へ共通接続し、owned Scene8／Web12・SDK33profile／1175payload・参照2368fileを出力。Sourceなし3空cache／空EM_CACHEの3Runtime各94条件、保存／PCM同byte。両Windows各180Present・renderer422/422／handle9/9、8PNG組同byte。草414instanceの色4／影4drawと個別描画のColor／Depth／ID／影完全一致、clockのみのID18187pixel／影868texel変化・静的upload再利用。実Chrome23＋Scene63／Intel1088×520、草418instance／各4draw・影821texel変化、trusted12／右drag・W/S・近遠・保存復元・終了GPU0／audio closed。GPU stage近／遠中央値Core1.918／1.791、Native1.922／1.795、Chrome13.828／11.600ms。Native近景p95約49msを保持し、安定60FPS未達。旧466payloadと1MiB／64MiB／Web256MiB／診断4MiB枠保持、専用中間物／Temp論理4478423644byte整理。起動eng/play-nature-gpu-grass.ps1。配置・距離選別はCPU、Compute／compaction／Indirectは次工程。試作形状・密度／材質・風Motion／Temporal・impostor・N3以後／49カテゴリと写実品質は継続。
+
 # UE相当機能へ向かう能力ロードマップ
+
+2026-10-24の方針追加：UE相当の長期機能範囲と比較版を維持し、[自然環境表現ロードマップ](../plans/nature-world-expression-roadmap.md)へtheHunter: Call of the Wildを具体的な制作基準として追加した。当面はTerrain・植生・風と影、光／天候・水、広域World、動物と環境音を同じシーンへ接続する。R25／R26／A09・E12等の着手順を前へ出し、既存のSSGI／大気／水を再利用する。N0〜N7の表現上の到達度と、以下のUEカテゴリ全体の完成は別に判定する。
 
 2026-10-10の海制作10.91：[局所波面フィルターと格子移動の連続補間](../plans/ocean-lod-filter-progress.md)／[公開C#契約](ocean-lod-local-filter-v1.md)。CameraLodの近景3・中景1・遠景0の解析波を、現在の実格子cornerを中心とするC2 windowで接続した。高さと積微分、Normal・集光のsigned残余を共有し、公開SmoothCellで格子配置をC1連続にした。単一97×97矩形・FFT4〜24mを維持し、clipmap topologyのmorphは別工程。233凍結入力のhelper1本を変更し17製品を再利用、Build43.45秒・警告0・error0。CPU19／小GPU18、最終stage-v3・Product-v2の1080p producer／共有360Present・Camera359変更・通常画像転送0・正常回収を確認。24作者Pass／4History世代1・Native32／nodes4096／resources8を維持した。GPU stage中央値18.998432ms／Draw22.4378msはCapture近傍を含み、安定60未達。次は局所FFT2〜4mと遠景Depth／Motionの接続を検討する。泡・Filmの時間品質、参考品質、owned8MiB、初回Cook待ち、SDK／Native／他Targetは残務。失敗原本・製品照合・6秒の実録画は専用進捗へ。以下は各時点の履歴。
 
@@ -168,6 +174,8 @@ Runupの実画面で細かいShadow段差の改善、Beach180frame・Camera179�
 
 ## 比較基準と「同等」の意味
 
+UEの機能対応に加え、[自然環境の代表シーンと距離・時間品質](../plans/nature-world-expression-roadmap.md)を作品側の評価軸にする。参考作品に見られる体験を目指す設計であり、Apexの内部方式や特定のUE機能を採用すること自体を画質達成の条件にはしない。従来の比較版・Target別受入と未達項目は維持する。
+
 比較基準はUE 5.8。確認時点のEpic公式[What's New](https://dev.epicgames.com/documentation/en-us/unreal-engine/whats-new)が「Unreal Engine 5.8 Documentation」と5.8 Release Notesを掲載している。以下の公式URLは更新されるため、将来の正式な能力カタログには参照版・確認日・機能のStable/Beta/Experimental区分も保存する。
 
 本書は主要領域を横断する初期マップであり、UEの全API・全公式Plugin・全設定を網羅し終えた一覧ではない。「UE全機能相当」の完了判断には、後述する版を固定した詳細カタログと抜けの監査が必要になる。UE側の新規機能を追う場合は比較版を更新し、追加項目・廃止項目を記録する。比較版を無断で動かして完成条件を変えない。
@@ -293,8 +301,8 @@ Shader表現は「一画素/一頂点/一tensor要素の計算」を、RenderGra
 |---|---|---|---|---|
 |R23|GPU Scene、indirect draw、occlusion/Hi-Z、LOD/HLOD、crowd描画|CPU frustum/sort/instanceの限定基盤|D2/D3/D5/D9|visible集合・LOD遷移・大量instance・変形の対照、実draw/CPU/GC/GPUとmemoryを測る|
 |R24|[Nanite相当のvirtual geometry](https://dev.epicgames.com/documentation/en-us/unreal-engine/nanite-virtualized-geometry-in-unreal-engine)|未|D2/D3/D4/D5/D9|cluster/streaming/LOD、極小triangle/遮蔽、材質/変形/影との対応、品質・disk/VRAM/timeを比較|
-|R25|[Landscape](https://dev.epicgames.com/documentation/en-us/unreal-engine/landscape-outdoor-terrain-in-unreal-engine)、地形layer/LOD/displacement/spline|未|D1/D4/D5/D9/D10|作成/paint/import、境界・LOD・collision連携、広域streaming、保存/再編集を通す|
-|R26|foliage/grass、procedural配置、風/変形、密度/LOD|未|D1/D4/D5/D9/D10|大量植生の配置/再生成、seed/出所、遮蔽・影・時間安定性、品質profile別の実測|
+|R25|[Landscape](https://dev.epicgames.com/documentation/en-us/unreal-engine/landscape-outdoor-terrain-in-unreal-engine)、地形layer/LOD/displacement/spline|限定基礎: 既存`WorldTerrainHeight`に加え、[N0／N1](../plans/nature-terrain-progress.md)の整数高さ・境界保持patch LOD・地表・点接地歩行／保存を3Runtime／SDKへ接続。paint/import・一般Controller・LOD時間品質・streamingは継続|D1/D4/D5/D9/D10|作成/paint/import、境界・LOD・collision連携、広域streaming、保存/再編集を通す|
+|R26|foliage/grass、procedural配置、風/変形、密度/LOD|汎用instancing・[距離LOD／crossfade](../plans/instant-game-lod-crossfade-progress.md)は既存基礎。植生の配置／風／cutout影・大規模密度の統合は未。[自然環境N2／N4](../plans/nature-world-expression-roadmap.md)へ|D1/D4/D5/D9/D10|大量植生の配置/再生成、seed/出所、遮蔽・影・時間安定性、品質profile別の実測|
 |R27|[Water](https://dev.epicgames.com/documentation/en-us/unreal-engine/water-system-in-unreal-engine)：川/湖/海、波、反射/屈折|限定追加（10.63）: [公開C#・Q4光学契約](water-time-and-optics-v1.md) / [進捗](../plans/water-time-and-optics-progress.md)。既存FFT／choppy／world泡／屈折／水中RGB輸送を維持。連続Film、appearance confidence、同View SSRと環境fallback、同Normal Snell光路、局所FFT Hessian causticsとMaterial Shadowを接続。実1080p移動20秒・23Pass／4History・通常転送0・正常回収を確認|D1/D3/D4/D5/D6/D8/D10|水際の固定格子・泡粒子対応、physical caustics／光束保存、連続水中exit／TIR、実breaking／spray／広域clipmap、川／湖制作、高品質Sceneの全Console／大容量owned・参照品質・安定60は未完成。流れとGame側浮力は描画と別契約|
 |R28|skeletal skin/morph/deformer、animation描画LOD|CPU skin/blend参照のみの限定範囲|D1/D4/D5/D9|bind/pose/morphの独立対照、GPU結果、shadow/Motion整合、履歴・LOD・大量characterを確認|
 |R29|[Groom/hair](https://dev.epicgames.com/documentation/en-us/unreal-engine/hair-rendering-and-simulation-in-unreal-engine)、cloth/soft-bodyの見た目|未|D1/D2/D3/D4/D5、関連Physics|strand/cards/LOD、影/透明・動きの見た目、データ作成→binding→実行とTarget差を評価|
@@ -324,7 +332,7 @@ FSRCNNを追加したことをTSR、時間方向upscaler、汎用ONNX、Neural�
 |A06|DCC import/export/reimport、glTF/FBX/USD等の連携|限定glTF/primitive cook|D4/D10|選定formatのmesh/material/animation等を往復。未知拡張、単位、色空間、出所・権利を追跡|
 |A07|Content検索、参照、依存、rename、batch cook/cache|限定hash/cache/Repository検索|D4/D10|変更の影響範囲を列挙し、欠落/循環/staleを診断。大規模cache再利用・破損からの再構築を確認|
 |A08|Modeling、UV、mesh paint、geometry変換|未|D4/D5/D10|非破壊編集/履歴、topology・UV・normal/LOD、保存/再importと実描画で同じ結果|
-|A09|Landscape/foliage/spline/PCGによるWorld作成|未|D4/D5/D9/D10|生成規則/seed/入力から再現し、局所再生成と手動override、streaming・collision連携を追う|
+|A09|Landscape/foliage/spline/PCGによるWorld作成|限定基礎: [N0／N1](../plans/nature-terrain-progress.md)の固定規則・高さ／Mesh・地表・歩行を公開C#／SDKへ接続。biome配置・局所再生成・override・共通World保存は[自然環境N2〜N4](../plans/nature-world-expression-roadmap.md)で継続|D4/D5/D9/D10|生成規則/seed/入力から再現し、局所再生成と手動override、streaming・collision連携を追う|
 |A10|Light/environment/probe/fogの作成・bake・品質調整|公開C#の最大16 Light、静的environment／1〜2 local Probe、媒体式Fog。Probe Bake→SPB1保存／GPUなしInspect→stale照合→明示再Bakeを追加。[TPB1所有保存／明示Probe Reload](development-probe-pipeline-v1.md)と[作者coverage／Bake見積もり・明示予算](static-probe-quality-budget-v1.md)と[実Depth visibility／SPV1](static-probe-visibility-v1.md)と[TPB2／paired Console更新](development-probe-visibility-v1.md)と[実Scene配置／pair更新予算](static-probe-scene-tuning-v1.md)と[共有Capture／積分削減](static-probe-shared-capture-v1.md)を追加。さらに[Console配置・Capture条件の再authoring](development-probe-authoring-v1.md)で、作者の完全なC#照明宣言を単一Deferred lightingだけ再Cookし、owned TPB2候補へ接続した（[限定進捗](../plans/development-probe-authoring-progress.md)）。限定2室のwall／portalと再Bakeを確認。[反射方向・Box品質の実形状対照](../plans/static-probe-reflection-quality-progress.md)を追加し、平均改善と残る誤差・HDR2条件failedを記録。[重要hitのGPUなし配置Inspectと作者のBox／SPV遮蔽式](probe-colour-and-reflection-placement-v1.md)を追加し、明示配置・coverageの効果と正常寄与を失う代償を比較。[作者のDepth補正・donor方向とfallback](probe-depth-parallax-v1.md)を追加し、形状別の精度・誤hit／見落とし・outside欠落を比較。[SSR＋Probeの材質応答・明示交換と実Scene比較](screen-probe-hybrid-v1.md)を追加。品質preset／一般Scene評価／動的GIは後続|D3/D4/D8/D10|配置・bake・無効化・再bake・品質presetが保存され、画像/時間差と実機previewを比較|
 |A11|Rig/animation/deformer/hair/cloth作成とpreview|skin参照のみ。制作環境未|D4/D5/D10、Animation/Physics|import→rig/retarget→clip/blend/イベント→実行、editor表示とGame側入力境界を確認|
 |A12|VFX作成、module/function/event、cache、debug|rootへV2の公開finite controller／strict owned input／数値roleを移植し、限定V3のcustom Geometry／billboard／Premultiplied Surfaceと16frame nearest煙例をSource追加。Windows CoreCLR／HDR Forward／GPU1、単一identity Instance。root限定38確認・1080p共有720frame／回収確認。[進捗](../plans/vfx-billboard-smoke-progress.md) / [公開契約](vfx-billboard-smoke-v1.md) / [計画](../plans/vfx-gpu-particles-plan.md)。[元V1](../plans/vfx-gpu-particles-progress.md)／[元V2](../plans/vfx-gpu-emitters-progress.md)の実測をrootへ合算しない。一般module／cache、GPU checkpoint、透明Motion／reactive／Temporal、大量粒子・複数Emitter、GPU2、SDK／AOT／他Target・LLM制作評価は未|D1/D3/D4/D10|同じ効果をCLIから作成・修正し、粒子/tensor/volumeを要約→必要sliceで診断|
@@ -374,6 +382,8 @@ Console/機種・商用オンライン/virtual production等で未公開SDKや�
 共同Editorの[Multi-User Replication](https://dev.epicgames.com/documentation/unreal-engine/multi-user-replication-in-unreal-engine)はE13/A16の比較項目で、E07のGame通信とは別。Epic側のBeta/Experimentalも記録し、独自実装の実用品質は自身の受入で判断する。Asset/importは[Interchange](https://dev.epicgames.com/documentation/unreal-engine/importing-assets-using-interchange-in-unreal-engine)と[Asset Management](https://dev.epicgames.com/documentation/en-us/unreal-engine/asset-management-in-unreal-engine)の制作課題も子項目へ展開する。
 
 ## 到達段階と依存順
+
+自然環境の制作ではM2／M3と、M4に分類した地形・植生・streamingの必要な部分を横断して進める。M0〜M6をすべて直列に終えるまで森林制作を待たせず、N0〜N7で代表課題の依存を満たす。Nanite／Lumen等の全機能完成は長期目標として残す。
 
 以下は能力の到達段階であり、暦日・週番号・工数の約束ではない。描画以外のE項目も並行して見積もる。段階を通過しても、後続の未達項目は残す。
 

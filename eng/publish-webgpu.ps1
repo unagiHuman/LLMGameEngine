@@ -2,7 +2,14 @@
 [CmdletBinding()]param([Parameter(Mandatory)][string]$Project,[string]$OutputDirectory,[string]$Dotnet,[string]$CompilerPath,[string]$NativeBridgePath)
 $ErrorActionPreference='Stop';$taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 . (Join-Path $PSScriptRoot 'private/webgpu-environment.ps1')
-$taskSelected=[IO.Path]::GetFullPath($Project);$taskSample=Join-Path $taskRoot 'src/Samples.GravityGate'
+$taskSelected=[IO.Path]::GetFullPath($Project,(Get-Location).ProviderPath);$taskSample=Join-Path $taskRoot 'src/Samples.GravityGate'
+if(Test-Path -LiteralPath (Join-Path $taskSelected 'browser-game.json')){
+    $taskBinding=Get-Content -LiteralPath (Join-Path $taskSelected 'browser-game.json') -Raw|ConvertFrom-Json
+    if($taskBinding.profile-cne'render-game-webgpu-v1'){throw 'WEBGPU_PROFILE_UNSUPPORTED: use the bound Browser SDK build-game wrapper for this profile.'}
+    $taskSdk=[IO.Path]::GetFullPath((Join-Path $taskSelected $taskBinding.sdkRoot));$taskBuildArgs=@{Project=$taskSelected};if($OutputDirectory){$taskBuildArgs.OutputDirectory=$OutputDirectory};if($Dotnet){$taskBuildArgs.Dotnet=$Dotnet}
+    & (Join-Path $taskSdk 'build-game.ps1') @taskBuildArgs
+    return
+}
 if($taskSelected-cnotin@($taskSample,(Join-Path $taskSample 'Samples.GravityGate.csproj'))){throw 'WEBGPU_PROFILE_UNSUPPORTED: initial Browser profile supports src/Samples.GravityGate. Other game modules require an explicit Browser profile.'}
 $taskHost=Set-WebGpuEnvironment $taskRoot $Dotnet;$taskCompiler=Find-WebGpuTool $taskRoot '.tools/slang-2026.19/bin/slangc.exe' $CompilerPath
 if(-not $OutputDirectory){$OutputDirectory=Join-Path $taskRoot ('artifacts/webgpu/publish-'+[DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))}

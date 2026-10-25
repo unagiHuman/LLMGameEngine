@@ -16,10 +16,11 @@ using Microsoft.CodeAnalysis.Text;
 namespace Engine.Rendering.Live;
 
 /// <summary>Resident CoreCLR authoring compiler. It caches references, syntax trees and emitted bytes, never the accepted module.</summary>
-public sealed class RenderLiveCompiler : IDisposable
+public sealed partial class RenderLiveCompiler : IDisposable
 {
-    public const int MaximumSourceFiles = 16;
+    public const int MaximumSourceFiles = 32;
     public const int MaximumSourceBytes = 1024 * 1024;
+    public const int MaximumTotalSourceBytes = 16 * MaximumSourceBytes;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.CSharp14);
     private const string ImplicitUsings = "global using System;\nglobal using System.Collections.Generic;\nglobal using System.IO;\nglobal using System.Linq;\nglobal using System.Net.Http;\nglobal using System.Threading;\nglobal using System.Threading.Tasks;\n";
@@ -27,6 +28,7 @@ public sealed class RenderLiveCompiler : IDisposable
     private readonly string[] sourcePaths;
     private readonly string typeName;
     private readonly Type moduleContract;
+    private readonly OptimizationLevel optimizationLevel;
     private readonly Dictionary<string, SourceState> sources = new(StringComparer.OrdinalIgnoreCase);
     private MetadataReference[] references;
     private CSharpCompilation? compilation;
@@ -48,11 +50,12 @@ public sealed class RenderLiveCompiler : IDisposable
             throw new NotSupportedException("LIVE_DYNAMIC_CODE_UNSUPPORTED: CoreCLR dynamic code is required.");
         ArgumentNullException.ThrowIfNull(sourcePaths);
         ArgumentException.ThrowIfNullOrWhiteSpace(fullyQualifiedTypeName);
+        optimizationLevel = ReadOptimizationLevel();
         this.moduleContract = moduleContract ?? typeof(IRenderLiveModule);
         if (!this.moduleContract.IsInterface || this.moduleContract.ContainsGenericParameters || !this.moduleContract.IsVisible)
             throw new ArgumentException("LIVE_MODULE_CONTRACT: Select a public closed interface.", nameof(moduleContract));
         if (sourcePaths.Length is < 1 or > MaximumSourceFiles)
-            throw new ArgumentException("LIVE_SOURCE_COUNT: Supply between 1 and 16 C# source files.", nameof(sourcePaths));
+            throw new ArgumentException("LIVE_SOURCE_COUNT: Supply between 1 and 32 C# source files.", nameof(sourcePaths));
         this.sourcePaths = sourcePaths.Select(path =>
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -65,9 +68,10 @@ public sealed class RenderLiveCompiler : IDisposable
             .Select(path => MetadataReference.CreateFromFile(path)).ToArray();
         var globals = CSharpSyntaxTree.ParseText(SourceText.From(ImplicitUsings, Utf8, SourceHashAlgorithm.Sha256), ParseOptions, "<implicit-usings>");
         compilation = CSharpCompilation.Create("EngineRenderLiveAuthoring", [globals], references,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Debug,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimizationLevel,
                 allowUnsafe: true, deterministic: true, nullableContextOptions: NullableContextOptions.Enable,
                 generalDiagnosticOption: ReportDiagnostic.Error));
+        sharedAssemblies.SeedDefault();
     }
 
     /// <summary>Returns a fully emitted and instantiated private candidate. Compile failures never mutate previously returned candidates.</summary>
@@ -85,7 +89,15 @@ public sealed class RenderLiveCompiler : IDisposable
             var clock = Stopwatch.StartNew(); string sourceSha256 = "";
             try
             {
-                var input = sourcePaths.Select(ReadSource).ToArray();
+                int totalSourceBytes=0;
+                var input = sourcePaths.Select(path=>
+                {
+                    var source=ReadSource(path);
+                    totalSourceBytes=checked(totalSourceBytes+source.Bytes.Length);
+                    if(totalSourceBytes>MaximumTotalSourceBytes)
+                        throw new SourceException("LIVE_SOURCE_TOTAL_SIZE",path,"All source files together must be at most 16MiB.");
+                    return source;
+                }).ToArray();
                 sourceSha256 = SourceHash(input);
                 bool reused = emission?.SourceSha256 == sourceSha256;
                 if (!reused)
@@ -142,13 +154,17 @@ public sealed class RenderLiveCompiler : IDisposable
     private RenderLiveCompilationResult LoadCandidate(Emission product, string buildIdentity, double compileMilliseconds, bool reused,
         bool requireBackgroundHandoff)
     {
-        var clock = Stopwatch.StartNew(); var context = new SharedAuthoringContext();
+        var clock = Stopwatch.StartNew(); var stages = new ModuleLoadStages();
+        stages.Begin(ModuleLoadStage.ContextCreation);
+        var context = new SharedAuthoringContext(sharedAssemblies);
         var weak = new WeakReference(context, trackResurrection: true);
+        stages.Begin(ModuleLoadStage.AssemblyLoad);
         try
         {
             using var pe = new MemoryStream(product.Image, writable: false);
             using var pdb = new MemoryStream(product.Symbols, writable: false);
             var assembly = context.LoadFromStream(pe, pdb);
+            stages.Begin(ModuleLoadStage.TypeValidation);
             var type = assembly.GetType(typeName, throwOnError: false, ignoreCase: false);
             if (type is null) throw new ModuleException("LIVE_MODULE_TYPE", "Module type '" + typeName + "' was not found.");
             if (!type.IsVisible || type.IsAbstract || type.ContainsGenericParameters || !moduleContract.IsAssignableFrom(type))
@@ -156,20 +172,27 @@ public sealed class RenderLiveCompiler : IDisposable
             if (requireBackgroundHandoff && !typeof(IRenderLiveBackgroundModule).IsAssignableFrom(type))
                 throw new ModuleException("LIVE_BACKGROUND_HANDOFF_NOT_DECLARED",
                     "The module must explicitly implement IRenderLiveBackgroundModule before its constructor and initial authoring may execute on a preparation worker.");
+            stages.Begin(ModuleLoadStage.ConstructorLookup);
             var constructor = type.GetConstructor([typeof(string)]);
             if (constructor is null) throw new ModuleException("LIVE_MODULE_CONSTRUCTOR", "The entry requires a public constructor(string identity).");
+            stages.Begin(ModuleLoadStage.ConstructorInvocation);
             var instance = constructor.Invoke([buildIdentity]);
+            stages.Begin(ModuleLoadStage.CandidateCreation);
             var candidate = new RenderLiveCandidate(context, assembly, instance, product.Image, product.Symbols, product.SourceSha256);
+            stages.End();
             clock.Stop();
-            return new(true, product.Diagnostics.ToArray(), compileMilliseconds, product.SourceSha256, candidate, reused, clock.Elapsed.TotalMilliseconds);
+            return new(true, product.Diagnostics.ToArray(), compileMilliseconds, product.SourceSha256, candidate, reused, clock.Elapsed.TotalMilliseconds)
+                { ModuleLoadTiming = stages.Receipt(context, clock.Elapsed.TotalMilliseconds) };
         }
         catch (Exception error) when (Recoverable(error))
         {
-            context.Unload(); clock.Stop();
+            stages.Begin(ModuleLoadStage.RejectedRetirement);
+            context.Unload(); stages.End(); clock.Stop();
             var cause = error is TargetInvocationException { InnerException: { } inner } ? inner : error;
             string code = error is ModuleException module ? module.Code : error is TargetInvocationException ? "LIVE_MODULE_CONSTRUCTOR_FAILED" : "LIVE_MODULE_LOAD";
             return new(false, [..product.Diagnostics, Failure(code, cause.GetType().Name + ": " + cause.Message)],
-                compileMilliseconds, product.SourceSha256, null, reused, clock.Elapsed.TotalMilliseconds, weak);
+                compileMilliseconds, product.SourceSha256, null, reused, clock.Elapsed.TotalMilliseconds, weak)
+                { ModuleLoadTiming = stages.Receipt(context, clock.Elapsed.TotalMilliseconds) };
         }
     }
 
@@ -190,10 +213,23 @@ public sealed class RenderLiveCompiler : IDisposable
         catch (UnauthorizedAccessException error) { throw new SourceException("LIVE_SOURCE_READ", path, error.Message); }
     }
 
+    private static OptimizationLevel ReadOptimizationLevel()
+    {
+        string? value = Environment.GetEnvironmentVariable("ENGINE_RENDER_LIVE_OPTIMIZATION");
+        if (string.IsNullOrWhiteSpace(value) || string.Equals(value.Trim(), "debug", StringComparison.OrdinalIgnoreCase))
+            return OptimizationLevel.Debug;
+        if (string.Equals(value.Trim(), "release", StringComparison.OrdinalIgnoreCase))
+            return OptimizationLevel.Release;
+        throw new ArgumentException("LIVE_OPTIMIZATION_MODE: ENGINE_RENDER_LIVE_OPTIMIZATION must be debug or release.");
+    }
+
     private string SourceHash(SourceInput[] input)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData(Utf8.GetBytes("engine-render-live-v1\nCSharp14\nDebug\nNullableEnable\n" + typeName + "\n" + ImplicitUsings));
+        // Debug retains the original byte-for-byte cache identity. Capture the mode
+        // once per compiler so a later process environment edit cannot relabel an emission.
+        string optimization = optimizationLevel == OptimizationLevel.Release ? "Release" : "Debug";
+        hash.AppendData(Utf8.GetBytes("engine-render-live-v1\nCSharp14\n" + optimization + "\nNullableEnable\n" + typeName + "\n" + ImplicitUsings));
         if (moduleContract != typeof(IRenderLiveModule)) hash.AppendData(Utf8.GetBytes("\ncontract:" + moduleContract.AssemblyQualifiedName + "\n"));
         Span<byte> length = stackalloc byte[8];
         foreach (var source in input)
@@ -231,18 +267,13 @@ public sealed class RenderLiveCompiler : IDisposable
     private sealed class ModuleException(string code, string message) : Exception(message)
     { public string Code { get; } = code; }
 
-    private sealed class SharedAuthoringContext() : AssemblyLoadContext("render-live-" + Guid.NewGuid().ToString("N"), isCollectible: true)
-    {
-        // Load only the candidate image in this context. Contract, engine and framework dependencies are shared with the host.
-        protected override Assembly? Load(AssemblyName name) => Default.LoadFromAssemblyName(name);
-    }
-
     public void Dispose()
     {
         lock (gate)
         {
             if (disposed) return;
             disposed = true; compilation = null; emission = null; sources.Clear(); references = [];
+            sharedAssemblies.Clear();
         }
     }
 }

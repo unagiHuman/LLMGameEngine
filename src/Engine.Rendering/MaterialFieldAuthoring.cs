@@ -6,11 +6,22 @@ namespace Engine.Rendering;
 public sealed record RenderMaterialFieldBinding(string ResourceId,int Width,int Height,
     TextureFilter Filter=TextureFilter.Linear,TextureAddress Address=TextureAddress.Clamp)
 {
+    /// <summary>Explicit row-atlas slice count; zero preserves the ordinary fixed extent contract.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int LayerRows {get;init;}
+    /// <summary>Height of each contiguous row-atlas slice.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int SliceHeight {get;init;}
     public void Validate()
     {
         if(ResourceId is not {Length:>0 and <=128}||ResourceId.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c is not('-' or '_')))
             throw new RenderContractException("MATERIAL_FIELD_RESOURCE_ID");
-        if(Width is <1 or >512||Height is <1 or >512)throw new RenderContractException("MATERIAL_FIELD_EXTENT");
+        if(LayerRows!=0||SliceHeight!=0)
+        {
+            if(Width is <1 or >512||SliceHeight is <1 or >512||LayerRows is <2 or >4
+                ||Height!=SliceHeight*LayerRows||Height>1024)throw new RenderContractException("MATERIAL_FIELD_LAYERED_ROWS");
+        }
+        else if(Width is <1 or >512||Height is <1 or >512)throw new RenderContractException("MATERIAL_FIELD_EXTENT");
         if(!Enum.IsDefined(Filter)||!Enum.IsDefined(Address))throw new RenderContractException("MATERIAL_FIELD_SAMPLER");
     }
 }

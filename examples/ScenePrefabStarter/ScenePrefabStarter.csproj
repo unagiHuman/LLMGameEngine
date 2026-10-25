@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><UseAppHost>false</UseAppHost>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Engine.Core"><HintPath>$(EngineProductRoot)/Engine.Core.dll</HintPath></Reference>
+    <Reference Include="Engine.Contracts"><HintPath>$(EngineProductRoot)/Engine.Contracts.dll</HintPath></Reference>
+    <Reference Include="Engine.Gameplay"><HintPath>$(EngineProductRoot)/Engine.Gameplay.dll</HintPath></Reference>
+    <Reference Include="Engine.Simulation"><HintPath>$(EngineProductRoot)/Engine.Simulation.dll</HintPath></Reference>
+    <Reference Include="Engine.Rendering"><HintPath>$(EngineProductRoot)/Engine.Rendering.dll</HintPath></Reference>
+  </ItemGroup>
+  <Target Name="RequireEngineProducts" BeforeTargets="ResolveReferences">
+    <Error Condition="'$(EngineProductRoot)' == ''" Text="Pass -p:EngineProductRoot=an-absolute-product-directory-containing-the-five-engine-DLLs" />
+  </Target>
+</Project>

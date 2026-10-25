@@ -1,9 +1,9 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',
-      [string]$OutputDirectory,[string]$Dotnet,[string]$BinaryLog)
+param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT','Wasm')][string]$Runtime='CoreCLR',
+      [string]$OutputDirectory,[string]$Dotnet,[string]$BinaryLog,[string]$EmsdkRoot,[string]$CookedDirectory)
 $ErrorActionPreference='Stop'
-$Runtime=if($Runtime -ieq 'NativeAOT'){'NativeAOT'}else{'CoreCLR'}
+$Runtime=if($Runtime -ieq 'NativeAOT'){'NativeAOT'}elseif($Runtime -ieq 'Wasm'){'Wasm'}else{'CoreCLR'}
 $sdk=[IO.Path]::GetFullPath($PSScriptRoot)
 $projectPath=[IO.Path]::GetFullPath($Project)
 $isGameDirectory=[IO.Directory]::Exists($projectPath)
@@ -30,6 +30,11 @@ for($ancestor=$output;$ancestor;$ancestor=[IO.Path]::GetDirectoryName($ancestor)
 }
 $binding=$manifest.binarySdk
 if(-not $binding -or [IO.Path]::GetFullPath((Join-Path $gameRoot $binding.sdkRoot)) -ine $sdk){throw 'Game is not bound to this binary SDK.'}
+if($Runtime -ceq 'Wasm' -and $binding.profileId -cnotin @('browser-host-v1','browser-scene-v1','browser-surface-v1')){throw 'This template has no WASM profile.'}
+if($Runtime -ceq 'Wasm'){
+    . (Join-Path $sdk 'webgpu-environment.ps1')
+    Set-WebGpuEmscriptenEnvironment $sdk $EmsdkRoot
+}
 if(-not $PSBoundParameters.ContainsKey('Dotnet')){
     . (Join-Path $sdk 'dotnet-host.ps1')
     $Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk
@@ -40,15 +45,32 @@ try{
     Set-Location -LiteralPath ([IO.Path]::GetDirectoryName($projectPath))
     & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $sdk --profile $binding.profileId --manifest-sha256 $binding.manifestSha256
     if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
-    $arguments=@('restore',$projectPath,'-r','win-x64',('-p:PublishAot='+$aot),'--configfile',(Join-Path $sdk 'NuGet.Config'))
-    $lockName=if($Runtime -ceq 'NativeAOT'){'packages.binary-nativeaot.lock.json'}else{'packages.binary-coreclr.lock.json'}
+    if($binding.profileId -ceq 'browser-surface-v1'){
+        if(-not $CookedDirectory){
+            $CookedDirectory=$output+'.render'
+            & (Join-Path $sdk 'cook-game.ps1') -Project $gameRoot -OutputDirectory $CookedDirectory -Dotnet $Dotnet
+            if(-not $?){throw 'Game Cook failed'}
+        }
+        $CookedDirectory=[IO.Path]::GetFullPath($CookedDirectory)
+        if(-not(Test-Path -LiteralPath (Join-Path $CookedDirectory 'reload.json'))){throw 'Complete Cook generation required'}
+    }
+    $rid=if($Runtime -ceq 'Wasm'){'browser-wasm'}else{'win-x64'}
+    $arguments=@('restore',$projectPath,'-r',$rid,('-p:RuntimeIdentifier='+$rid),('-p:PublishAot='+$aot),'--configfile',(Join-Path $sdk 'NuGet.Config'),'-p:NuGetAudit=false')
+    $lockName=if($Runtime -ceq 'NativeAOT'){'packages.binary-nativeaot.lock.json'}elseif($Runtime -ceq 'Wasm'){'packages.binary-wasm.lock.json'}else{'packages.binary-coreclr.lock.json'}
     if(Test-Path -LiteralPath (Join-Path ([IO.Path]::GetDirectoryName($projectPath)) $lockName)){$arguments+='--locked-mode'}
     & $Dotnet @arguments
     if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
-    $command=if($Runtime -ceq 'NativeAOT'){'publish'}else{'build'}
-    $buildArguments=@($command,$projectPath,'-c','Release','-r','win-x64','--no-restore',('-p:PublishAot='+$aot),'-o',$output)
+    $command=if($Runtime -in @('NativeAOT','Wasm')){'publish'}else{'build'}
+    $buildArguments=@($command,$projectPath,'-c','Release','-r',$rid,'--no-restore',('-p:PublishAot='+$aot),'-o',$output,'-m:1','-nr:false','-p:UseSharedCompilation=false')
     if($BinaryLog){$buildArguments+=('-bl:'+$BinaryLog+';ProjectImports=None')}
     & $Dotnet @buildArguments
-    if($LASTEXITCODE -eq 0){Write-Host "Game products: $output"}
+    if($LASTEXITCODE -eq 0){
+        if($binding.profileId -ceq 'browser-surface-v1'){Copy-Item -LiteralPath $CookedDirectory -Destination (Join-Path $output 'render') -Recurse}
+        if($Runtime -ceq 'Wasm'){
+            & (Join-Path $sdk 'publish-browser-game.ps1') -Project $gameRoot -Product $output -OutputDirectory (Join-Path $output 'site')
+            if(-not $?){throw 'Browser publication failed'}
+        }
+        Write-Host "Game products: $output"
+    }
     exit $LASTEXITCODE
 }finally{Set-Location -LiteralPath $oldLocation.Path}

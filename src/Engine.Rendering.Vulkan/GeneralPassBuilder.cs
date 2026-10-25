@@ -20,6 +20,19 @@ public readonly record struct RenderBufferExtent(int Width,int Height)
     {var value=new RenderBufferExtent(0,0){RelativeLevel=level};value.Validate();return value;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int RelativeLevel {get;init;}
+    /// <summary>Explicit row-atlas slice count; zero preserves the ordinary fixed extent contract.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int LayerRows {get;init;}
+    /// <summary>Height of each contiguous row-atlas slice.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int SliceHeight {get;init;}
+    /// <summary>Explicit contiguous row atlas: 2..4 slices, each at most 512 by 512, total height at most 1024. This does not change ordinary fixed extents or storage budgets.</summary>
+    public static RenderBufferExtent LayeredRows(int width,int sliceHeight,int layers)
+    {
+        if(width is <1 or >512||sliceHeight is <1 or >512||layers is <2 or >4||sliceHeight*layers>1024)
+            throw new RenderContractException("RENDER_BUFFER_LAYERED_ROWS");
+        var value=new RenderBufferExtent(width,sliceHeight*layers){LayerRows=layers,SliceHeight=sliceHeight};value.Validate();return value;
+    }
     public (int Width,int Height) Resolve(int width,int height)
     {
         Validate();if(Width!=0)return (Width,Height);
@@ -29,7 +42,12 @@ public readonly record struct RenderBufferExtent(int Width,int Height)
     internal void Validate()
     {
         if(RelativeLevel is <0 or >MaximumRenderLevel||RelativeLevel!=0&&(Width!=0||Height!=0))throw new RenderContractException("RENDER_BUFFER_RELATIVE_LEVEL");
-        if((Width!=0||Height!=0)&&(Width is <1 or >512||Height is <1 or >512))throw new RenderContractException("RENDER_BUFFER_EXTENT");
+        if(LayerRows!=0||SliceHeight!=0)
+        {
+            if(RelativeLevel!=0||Width is <1 or >512||SliceHeight is <1 or >512||LayerRows is <2 or >4
+                ||Height!=SliceHeight*LayerRows||Height>1024)throw new RenderContractException("RENDER_BUFFER_LAYERED_ROWS");
+        }
+        else if((Width!=0||Height!=0)&&(Width is <1 or >512||Height is <1 or >512))throw new RenderContractException("RENDER_BUFFER_EXTENT");
     }
 }
 public sealed record RenderBufferInspection(string Id,string Resource,RenderBufferExtent Extent,RenderBufferUsage Usage)
@@ -62,6 +80,16 @@ public sealed partial class ColorPipelineBuilder
     {
         if(history is null||history.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");
         if(history.ColorSpace!=ShaderSemantic.None)throw new RenderContractException("COLOR_HISTORY_SPACE");
+        StoreBufferHistory(history,source);
+    }
+    public void StoreColorHistory(RenderHistory history,RenderStorageBuffer source,ShaderSemantic sourceSpace)
+    {
+        if(history is null||history.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");
+        if(sourceSpace is not (ShaderSemantic.LinearColor or ShaderSemantic.SrgbColor)||history.ColorSpace!=sourceSpace)throw new RenderContractException("COLOR_HISTORY_SPACE");
+        StoreBufferHistory(history,source);
+    }
+    private void StoreBufferHistory(RenderHistory history,RenderStorageBuffer source)
+    {
         OwnBuffer(source,RenderBufferUsage.TransferRead);
         if(source.Format!=RenderBufferFormat.Rgba32Float)throw new RenderContractException("COLOR_HISTORY_BUFFER_FORMAT_UNSUPPORTED");
         if(source.Extent!=history.Extent)throw new RenderContractException("COLOR_HISTORY_EXTENT");

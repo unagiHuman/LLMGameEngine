@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "ocean.sunset-open-water",
+  "title": "外洋の夕景・FFT波と金色の太陽反射",
+  "category": "environment",
+  "liveSource": "live-source.json",
+  "entryType": "Samples.SunsetOcean.SunsetOceanModule",
+  "sourceFiles": ["Module.cs"],
+  "guide": "README.md",
+  "preview": "preview.gif",
+  "runtime": "Windows x64 / CoreCLR / Vulkan; pinned runtime-v3",
+  "limits": ["遠方は平均水面の背景近似", "水面下表示・泡の保存輸送は対象外", "参考品質と長期60FPSは未認証"]
+}

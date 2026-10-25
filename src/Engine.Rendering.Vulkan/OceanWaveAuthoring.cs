@@ -8,6 +8,10 @@ namespace Engine.Rendering.Vulkan;
 /// <summary>A fixed local XZ grid. Width/Height count vertices, including both ends of each axis.</summary>
 public readonly record struct OceanGridDefinition(int Width, int Height, Vector2 Size, Vector3 Origin)
 {
+    // Retain an effective target grid across nested factories and later mesh creation. The
+    // public authored dimensions and constructor remain unchanged outside an owned policy.
+    internal (int Width, int Height)? OwnedLodShape { get; init; }
+    internal (int Width, int Height)? OwnedLodSourceShape { get; init; }
     public int VertexCount => checked(Width * Height);
     public RenderBufferExtent BufferExtent => new(checked(Width * 2), Height);
     /// <summary>Two RGBA32Float elements per vertex, matching the 32-byte Position/Normal/UV ABI.</summary>
@@ -53,6 +57,7 @@ public sealed class OceanWaveShaderDefinition
         ArgumentNullException.ThrowIfNull(composer);
         var vertices = composer.Resources.StorageBuffer(bufferId, Grid.BufferExtent,
             RenderBufferUsage.All | RenderBufferUsage.VertexRead, RenderResourceLifetime.Retained, RenderBufferFormat.Rgba32Float);
+        OceanGeometryGridLod.RegisterBuffer(vertices, Grid);
         composer.Compute(passId, vertices, Shader);
         composer.Resources.GeometryVertices(meshId, vertices, Bounds);
         return vertices;
@@ -137,8 +142,18 @@ public static class OceanWaveAuthoring
     }
 
     public static OceanWaveShaderDefinition Build(OceanGridDefinition grid, IReadOnlyList<OceanWave> waves, float initialTime = 0f)
+        => BuildCore(grid, waves, initialTime, resolveTargetGrid: true);
+
+    // FFT/Cascade own separate vertex packers and authored dimensions. Their flat initial
+    // mesh must not acquire Wave's target quality without changing the matching producer.
+    internal static OceanWaveShaderDefinition BuildUnreduced(OceanGridDefinition grid, IReadOnlyList<OceanWave> waves)
+        => BuildCore(grid, waves, 0f, resolveTargetGrid: false);
+
+    private static OceanWaveShaderDefinition BuildCore(OceanGridDefinition grid, IReadOnlyList<OceanWave> waves,
+        float initialTime, bool resolveTargetGrid)
     {
         grid.Validate(); ValidateTime(initialTime); ArgumentNullException.ThrowIfNull(waves);
+        if (resolveTargetGrid) grid = OceanGeometryGridLod.ResolveGrid(grid);
         if (waves.Count is < 1 or > MaximumWaves) throw new RenderContractException("OCEAN_WAVE_COUNT");
         var owned = waves.ToArray(); double horizontalSlope = 0, verticalSlope = 0, dx = 0, dz = 0, dy = 0;
         for (int i = 0; i < owned.Length; i++)

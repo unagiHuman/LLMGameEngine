@@ -11,6 +11,10 @@
     <Compile Include="../Engine.Rendering.PipelineProbe/GraphicsShowcasePipeline.cs" Link="GraphicsShowcasePipeline.cs" />
     <Compile Include="../Engine.Rendering.PipelineProbe/GraphicsShowcaseConsumer.cs" Link="GraphicsShowcaseConsumer.cs" />
     <Compile Include="../Engine.Rendering.PipelineProbe/NativeDemo.cs" Link="NativeDemo.cs" />
+    <Compile Include="../Engine.Rendering.PipelineProbe/ShowcaseFreeCamera.cs" Link="ShowcaseFreeCamera.cs" />
+    <Compile Include="../Engine.Rendering.PipelineProbe/ShowcaseWindow.Input.cs" Link="ShowcaseWindow.Input.cs" />
+    <Compile Include="../Engine.Rendering.PipelineProbe/ShowcaseWindow.Components.cs" Link="ShowcaseWindow.Components.cs" />
+    <Compile Include="../Engine.Rendering.PipelineProbe/ShowcaseWindow.Session.cs" Link="ShowcaseWindow.Session.cs" />
     <Compile Include="../Engine.Rendering.PipelineProbe/PngCapture.cs" Link="PngCapture.cs" />
   </ItemGroup>
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">

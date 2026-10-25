@@ -38,8 +38,10 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
     private int _lastSlot=-1,_idleResult;private bool _disposed,_deviceDestroyed;
     private sealed class ConsumerSlot{internal Image Image;internal DeviceMemory Memory;internal VkSemaphore Ready,Released;internal ulong Allocation;}
     public SharedGpuPresenter(nint hwnd,SharedGpuConnection connection)
+        :this(hwnd,connection,false){}
+    internal SharedGpuPresenter(nint hwnd,SharedGpuConnection connection,bool localPresentation)
     {
-        if(!OperatingSystem.IsWindows())throw new NotSupportedException("GPU_SHARED_WINDOWS_ONLY");if(hwnd==0||connection.ConsumerProcessId!=Environment.ProcessId||connection.ProducerProcessId==Environment.ProcessId||connection.Id==Guid.Empty||connection.Slots.Length!=3||connection.DeviceUuid.Length!=32||connection.DriverUuid.Length!=32)throw new RenderContractException("GPU_SHARED_CONNECTION_METADATA");
+        if(!OperatingSystem.IsWindows())throw new NotSupportedException("GPU_SHARED_WINDOWS_ONLY");if(hwnd==0||connection.ConsumerProcessId!=Environment.ProcessId||connection.ProducerProcessId==Environment.ProcessId&&!localPresentation||connection.Id==Guid.Empty||connection.Slots.Length!=3||connection.DeviceUuid.Length!=32||connection.DriverUuid.Length!=32)throw new RenderContractException("GPU_SHARED_CONNECTION_METADATA");
         _connection=connection with{Slots=connection.Slots.ToArray()};for(int i=0;i<3;i++){var slot=connection.Slots[i];if(slot.Index!=i||slot.AllocationSize==0||slot.MemoryHandle<=0||slot.ReadyHandle<=0||slot.ReleasedHandle<=0)throw new RenderContractException("GPU_SHARED_SLOT_METADATA");foreach(long handle in new[]{slot.MemoryHandle,slot.ReadyHandle,slot.ReleasedHandle})if(!_pendingHandles.Add(handle))throw new RenderContractException("GPU_SHARED_DUPLICATE_HANDLE_METADATA");}_opened=_pendingHandles.Count;
         try{_context=new();}catch{ClosePending();throw;}try{_vk=new(_context);}catch{ClosePending();_context.Dispose();throw;}
         try{CreateInstance();CreateSurface(hwnd);CreateDevice();ImportSlots();CreateCommands();CreateSwapchain(connection.Width,connection.Height);}catch{Dispose();throw;}

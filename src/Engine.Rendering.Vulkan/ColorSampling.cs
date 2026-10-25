@@ -82,15 +82,16 @@ public sealed unsafe partial class ForwardRenderer
     {
         if(step.Custom is null||step.Custom.Samples.Count==0&&step.Custom.ComputePair is null)return _effectDescriptorLayout;
         var resources=step.Custom.Shader!.Program.Resources;
-        bool motion=step.Custom.ReadsMotion;int shadowExtra=RenderShadowSampling.RequiresCascades(step.Custom.Shader.Program)?3:0;bool cube=RenderCubeSampling.RequiresCube(step.Custom.Shader.Program);
-        uint storage=(uint)(4+resources.Count(r=>RenderSurfaceSampling.IsStorageSample(r.Kind))+(motion?1:0)),images=(uint)(1+resources.Count(r=>!RenderSurfaceSampling.IsStorageSample(r.Kind))+shadowExtra);
+        bool motion=step.Custom.ReadsMotion;int identityExtra=RenderIdentitySampling.DescriptorCount(step.Custom.Shader.Program),shadowExtra=RenderShadowSampling.RequiresCascades(step.Custom.Shader.Program)?3:0;bool cube=RenderCubeSampling.RequiresCube(step.Custom.Shader.Program);
+        uint storage=(uint)(4+resources.Count(r=>RenderSurfaceSampling.IsStorageSample(r.Kind))+(motion?1:0)),images=(uint)(1+resources.Count(r=>!RenderSurfaceSampling.IsStorageSample(r.Kind))+identityExtra+shadowExtra);
         _vk.GetPhysicalDeviceProperties(_physical,out var properties);var limits=properties.Limits;
         if(storage>limits.MaxPerStageDescriptorStorageBuffers||storage>limits.MaxDescriptorSetStorageBuffers||images>limits.MaxPerStageDescriptorSampledImages||images>limits.MaxDescriptorSetSampledImages||cube&&(limits.MaxPerStageDescriptorSamplers<1||limits.MaxDescriptorSetSamplers<1)||storage+images+(cube?1u:0u)>limits.MaxPerStageResources)
             throw new RenderContractException("COLOR_SAMPLE_DEVICE_LIMIT");
-        int count=5+resources.Length+(motion?1:0)+shadowExtra+(cube?1:0);var bindings=stackalloc DescriptorSetLayoutBinding[count];bindings[0]=new(0,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);
+        int count=5+resources.Length+(motion?1:0)+identityExtra+shadowExtra+(cube?1:0);var bindings=stackalloc DescriptorSetLayoutBinding[count];bindings[0]=new(0,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);
         for(uint i=1;i<5;i++)bindings[i]=new(i,DescriptorType.StorageBuffer,1,ShaderStageFlags.ComputeBit);
         for(int i=0;i<resources.Length;i++)bindings[5+i]=new((uint)(5+i),RenderSurfaceSampling.IsStorageSample(resources[i].Kind)?DescriptorType.StorageBuffer:DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);
         if(motion)bindings[5+resources.Length]=new((uint)(5+resources.Length),DescriptorType.StorageBuffer,1,ShaderStageFlags.ComputeBit);for(int i=0;i<shadowExtra;i++){int index=count-shadowExtra-(cube?1:0)+i;bindings[index]=new((uint)index,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);}
+        for(int i=0;i<identityExtra;i++){int index=5+resources.Length+(motion?1:0)+i;bindings[index]=new((uint)index,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);}
         if(cube)bindings[count-1]=new((uint)(count-1),DescriptorType.Sampler,1,ShaderStageFlags.ComputeBit);
         var create=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=(uint)count,PBindings=bindings};
         Check(_vk.CreateDescriptorSetLayout(_device,in create,null,out var dsl),"CreateSampledColorDescriptorLayout");Created();_colorDescriptorLayouts.Add(step.Id,dsl);
@@ -100,7 +101,7 @@ public sealed unsafe partial class ForwardRenderer
     private void WriteColorSampleDescriptors(EffectStep step,DescriptorSet set)
     {
         if(step.Custom?.Samples.Count is not >0)return;
-        bool cube=RenderCubeSampling.RequiresCube(step.Custom.Shader!.Program);int resources=step.Custom.Shader.Program.Resources.Length,shadowExtra=RenderShadowSampling.RequiresCascades(step.Custom.Shader.Program)?3:0,count=resources+(step.Custom.ReadsMotion?1:0)+shadowExtra+(cube?1:0);
+        bool cube=RenderCubeSampling.RequiresCube(step.Custom.Shader!.Program);int resources=step.Custom.Shader.Program.Resources.Length,identityExtra=RenderIdentitySampling.DescriptorCount(step.Custom.Shader.Program),shadowExtra=RenderShadowSampling.RequiresCascades(step.Custom.Shader.Program)?3:0,count=resources+(step.Custom.ReadsMotion?1:0)+identityExtra+shadowExtra+(cube?1:0);
         var writes=stackalloc WriteDescriptorSet[count];var images=stackalloc DescriptorImageInfo[count];var buffers=stackalloc DescriptorBufferInfo[count];
         for(int i=0;i<resources;i++)
         {
@@ -111,11 +112,14 @@ public sealed unsafe partial class ForwardRenderer
             else if(RenderSurfaceSampling.IsStorageSample(binding.Kind))
             { var buffer=_pipelineBuffers[binding.Resource];buffers[i]=new(buffer.Handle,0,buffer.Bytes);writes[i].DescriptorType=DescriptorType.StorageBuffer;writes[i].PBufferInfo=&buffers[i]; }
             else
-            { var image=binding.ImageProducer?.ForwardTemporalAttachment is {} temporal?TransparentTemporalImage(temporal):binding.ImageProducer?.DeferredAttachment is {} attachment?DeferredAttachmentImage(attachment):binding.Kind=="depth2D"?PipelineDepthResource(binding.Resource):binding.Kind==RenderMotionSampling.Kind?PipelineObjectIds:RenderSurfaceSampling.IsSurfaceResource(binding.Kind)?_surfaceData??throw new RenderContractException("SURFACE_DATA_NOT_CONFIGURED"):_authoredImages.GetValueOrDefault(binding.Resource)??_colorSampleImages[binding.Resource];images[i]=new(){ImageView=image.View,ImageLayout=binding.Kind=="depth2D"?ImageLayout.DepthStencilReadOnlyOptimal:ImageLayout.ShaderReadOnlyOptimal};writes[i].DescriptorType=DescriptorType.SampledImage;writes[i].PImageInfo=&images[i]; }
+            { var image=binding.ImageProducer?.ForwardTemporalAttachment is {} temporal?TransparentTemporalImage(temporal):binding.ImageProducer?.DeferredAttachment is {} attachment?DeferredAttachmentImage(attachment):binding.Kind is "depth2D" or RenderIdentitySampling.Kind?PipelineDepthResource(binding.Resource):binding.Kind==RenderMotionSampling.Kind?PipelineObjectIds:RenderSurfaceSampling.IsSurfaceResource(binding.Kind)?_surfaceData??throw new RenderContractException("SURFACE_DATA_NOT_CONFIGURED"):_authoredImages.GetValueOrDefault(binding.Resource)??_colorSampleImages[binding.Resource];images[i]=new(){ImageView=image.View,ImageLayout=binding.Kind is "depth2D" or RenderIdentitySampling.Kind?ImageLayout.DepthStencilReadOnlyOptimal:ImageLayout.ShaderReadOnlyOptimal};writes[i].DescriptorType=DescriptorType.SampledImage;writes[i].PImageInfo=&images[i]; }
         }
         if(step.Custom.ReadsMotion)
         {var buffer=_pipelineBuffers[RenderMotionSampling.TableResourceId];buffers[resources]=new(buffer.Handle,0,buffer.Bytes);writes[resources]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)(5+resources),DescriptorCount=1,DescriptorType=DescriptorType.StorageBuffer,PBufferInfo=&buffers[resources]};}
-        if(shadowExtra!=0){var maps=GenericShadowImages(step.Custom.Samples.Values.Single(s=>s.ShadowProducer is not null));int first=resources+(step.Custom.ReadsMotion?1:0);for(int i=0;i<3;i++){int index=first+i;images[index]=new(){ImageView=maps[Math.Min(i+1,maps.Length-1)].View,ImageLayout=ImageLayout.DepthStencilReadOnlyOptimal};writes[index]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)(5+index),DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&images[index]};}}
+        int identityIndex=resources+(step.Custom.ReadsMotion?1:0);
+        foreach(var resource in step.Custom.Shader.Program.Resources.Where(r=>r.Kind==RenderIdentitySampling.Kind))
+        {var pair=step.Custom.Samples[resource.Name].IdentityProducer??throw new RenderContractException("DEFERRED_LAYER_IDENTITY_REQUIRED");int index=identityIndex++;images[index]=new(){ImageView=PipelineIdentityResource(pair.ObjectIdResourceId).View,ImageLayout=ImageLayout.ShaderReadOnlyOptimal};writes[index]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)(5+index),DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&images[index]};}
+        if(shadowExtra!=0){var maps=GenericShadowImages(step.Custom.Samples.Values.Single(s=>s.ShadowProducer is not null));int first=resources+(step.Custom.ReadsMotion?1:0)+identityExtra;for(int i=0;i<3;i++){int index=first+i;images[index]=new(){ImageView=maps[Math.Min(i+1,maps.Length-1)].View,ImageLayout=ImageLayout.DepthStencilReadOnlyOptimal};writes[index]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)(5+index),DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&images[index]};}}
         if(cube){int index=count-1;images[index]=new(){Sampler=_colorCubeSampler};writes[index]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)RenderCubeSampling.SamplerBinding(step.Custom.Shader.Program),DescriptorCount=1,DescriptorType=DescriptorType.Sampler,PImageInfo=&images[index]};}
         _vk.UpdateDescriptorSets(_device,(uint)count,writes,0,null);
     }
