@@ -1,5 +1,9 @@
 # Getting started
 
+[Start with the generic state-checkpoint example](../examples/state-checkpoint/README.md): one state connects Step → display → Inspect → Save/Load. [Window-free capture](../examples/offscreen-capture/README.md) reads that same state.
+
+Start with `../find-api.ps1 -Type RenderPipelineSettings`, `-Type Engine.Gameplay.Scene.UiDocument`, `-Category "UI / Text"` or `-Code SHAPE_DIMENSIONS`. This returns matching public signatures/defaults, examples and related diagnostics without reading the whole index. `-Json` gives structured output; `-Limit` / `-MaxMembers` explicitly expand truncated results. `-Category Templates` lists exact template paths (also in SDK README and the index), including their actual .cs.template / .csproj.template extensions.
+
 Create with new-game.ps1 -Template scene-window -Name MyGame, build with build-game.ps1 -Project MyGame.
 PowerShell 7 and the fixed .NET SDK 10.0.401 are required. The wrappers resolve its host; -Dotnet selects it explicitly.
 
@@ -57,4 +61,88 @@ For typed primitive scenes, Engine.Gameplay.Scene.PrimitiveScene.Create(...).Bin
 
 ## State and checkpoint example
 
+```csharp
+// StateCheckpoint.cs is in examples/state-checkpoint; these calls share one accepted state.
+var game = new SdkExamples.StateCheckpoint();
+game.Step(actionDown: true, pauseDown: false);
+var frame = game.BuildFrame(); // display projection; renderer.Capture(frame) or presenter.Present(frame)
+string label = game.DisplayLabel;
+string inspect = game.Inspect();
+byte[] checkpoint = game.Save();
+if (!game.TryLoad(checkpoint)) throw new InvalidOperationException("Checkpoint rejected; old state retained.");
+// Continue Step with real current input. Saved previous input prevents a fabricated press.
+```
+
 [The generic state-checkpoint example](../examples/state-checkpoint/README.md) shows Step → display / Inspect / Save/Load, strict candidate adoption and saved previous input / phase. Existing templates supply Spawn/Wave (scene-spawn-wave), Character (scene-physics2d / physics-walk), and Camera (scene-camera); profiles.json and the API index identify their exact public assemblies. They are unchanged examples, not evaluation answers.
+
+## Capture extents and return values
+
+RenderPipelineSettings() defaults: render 256x256, output 256x256, Bloom=false, BloomThreshold=1, BloomIntensity=0.2, Exposure=Contrast=Saturation=1, Fxaa=false. Optional argument defaults in the index come from distributed DLL metadata.
+Query renderer.QueryExtentLimits() for the actual Device/Profile and effective Render/Output/Capture range. Offscreen explicit pipelines use 16..512px per axis and <=262144 pixels per image; output can differ from render. Default offscreen is fixed 256x256; gpuPresentation is fixed 1920x1080, independent of window client size. Neural x2 requires output=2*render and render axes<=256. No automatic clamp occurs.
+
+```csharp
+using var renderer = ForwardRenderer.CreatePipeline(shaderPaths,
+    new RenderPipelineSettings(), pipelinePaths);
+RenderExtentLimits limits = renderer.QueryExtentLimits();
+PipelineFrameCapture capture = renderer.CapturePipeline(input);
+// Owned RGBA8 bytes, top-left row order; capture width/height are OUTPUT dimensions.
+byte[] rgba = capture.ColorRgba;
+int width = capture.OutputWidth, height = capture.OutputHeight;
+// Also public: RenderWidth/Height, Binding, Settings, Graph, PassTimings, Resources,
+// Origin, Scope, ExecutedBarriers, GpuTimestamps, ModelHash, PostShaderHash.
+```
+
+shaderPaths, pipelinePaths and input are the game's cooked paths and accepted ForwardFrameInput. CreateDefault(shaderPaths) pairs with Capture(input) returning ForwardFrameCapture; PIPELINE_CAPTURE_REQUIRED explains the explicit-pipeline pairing. PIPELINE_EXTENT reports requested dimensions and the unchanged offscreen range.
+
+## Smoke keys and failures
+
+Keys: a..z, 0..9, space, enter, escape, left, up, right, down. GameWindow additionally supports shift, control, alt, tab; the Gravity legacy host rejects those four. Use `-Keys '0:space+w;20:-'`: zero-based event-pump frames, '+' holds together, '-' releases all. Names are case-insensitive and normalized to lowercase. InputActionBinding.Control matches the semantic name: A => "a", Space => "space". GameWindow uses "key-XX" (uppercase hexadecimal Win32 virtual-key number) only for keys without a named mapping, such as F5 => "key-74". Those key-* fallbacks and f1..f24 are unsupported by -Keys; they are not aliases for semantic keys. GameSmokeSession.SupportedKeys exposes the full GameWindow list.
+
+GAME_RUN_TIMEOUT reports reached/requested pump frames; a custom host that never calls GameSmokeSession reports unknown. Progress is written beside the completed receipt; a completed receipt still requires normal child exit. GAME_RUN_SURFACE_LOST identifies Vulkan surface-loss errors from child stderr. GAME_RUN_CHILD_FAILED reports child exit and log paths. GAME_RUN_PRODUCT_STALE rejects missing build receipts, changed source inputs, SDK/runtime mismatch or changed product bytes; rebuild using this SDK. The receipt parent directory is created before launch, including deeply nested new run paths. Other receipt I/O failures identify GAME_SMOKE_RECEIPT_DIRECTORY. Old products cannot be certified retroactively by copying a receipt.
+
+[Offscreen capture example](../examples/offscreen-capture/README.md): reuse the same game state with no GameWindow or InputActionMap. Window presentation and Capture are separate consumers of rendering state.
+
+## Shape creation preflight order
+
+1. Before constructing a RigidGeometry or mesh Primitive, call `RigidGeometry.ValidatePrimitiveDimensions(kind, dimensions)`; inspect IsValid / Code / Message. These raw Q32.32 dimensions are metres: Sphere=(radius,0,0), Box=(halfX,halfY,halfZ), Capsule=(radius,halfSegment,0). Radius/box half extents remain 0.125..4m, capsule halfSegment 0..4m. Compound and convex hull have separate creation contracts, not primitive dimension preflight.
+2. For an existing PrimitiveAsset call `PrimitivePhysics.ValidateBodyDimensions(primitive)` before `CreateBody`. PrimitiveFactory.Box takes full width/height/depth and retains half extents; Capsule takes radius and total tip-to-tip height, retaining radius and halfSegment=height/2-radius. These retained dimensions are fixed shape dimensions; do not feed render mesh floats back into physics. Plane uses CreatePlane.
+3. After ContactBody creation call `RigidDynamicsWorld.ValidateBody(body)` for mass/pose/velocity/angular speed. It cannot inspect dimensions before a geometry has been created.
+4. Call `RigidDynamicsWorld.ValidateConfiguration(bodies, ...)` with the proposed World arguments before adopting the World. Failure retains the previous accepted owner/state. Shape success does not imply body/profile success or predict future contacts.
+
+```csharp
+var dimensions = new PhysicsVector3(Fix64.One.Raw, Fix64.One.Raw, Fix64.One.Raw);
+var check = RigidGeometry.ValidatePrimitiveDimensions(RigidGeometryKind.Box, dimensions);
+if (!check.IsValid) throw new InvalidOperationException(check.Message);
+var shape = RigidGeometry.Box(dimensions);
+```
+
+SHAPE_DIMENSIONS reports shape, every actual dimension in metres and raw Q32.32, semantic axis names and permitted ranges. The throwing constructor and preflight share the same dimension checks.
+
+## Text and input authoring preflight
+
+TextCookOptions.MaximumCanvasDimension is 1024 pixels per axis, including Padding. Call options.Validate() before any native text/layout/texture is created. Then Measure the actual string; if it does not fit, explicitly Fit (which returns adjusted options), and only then Cook. Fit cannot repair a 1025px canvas or invalid padding, and cannot fit below its minimumFontSize. Wrap controls line wrapping; no automatic clipping is enabled.
+
+```csharp
+var options = new TextCookOptions(FontSize: 32, Width: 512, Height: 128);
+options.Validate();
+var measurement = WindowsTextRasterizer.Measure(label, options);
+if (!measurement.Fits)
+    options = WindowsTextRasterizer.Fit(label, options, minimumFontSize: 12);
+var text = WindowsTextRasterizer.Cook(label, options);
+var ui = new UiDocument();
+var image = ui.AddImage("label", UiRectTransform.Fixed(0, 0, 512, 128), text.Texture);
+UiLayoutFrame layout = ui.Layout(512, 128);
+UiLayer layer = layout.Draw(new UiInteraction());
+// Later: ui.SetImage(image, updatedText.Texture); ui.SetTransform(image, rect);
+```
+
+UiDocument has AddPanel/AddImage/AddButton, SetImage/SetTransform/SetVisible/SetEnabled/Remove and Layout; it has no text-node or string-label setter. Text is a Texture2DAsset. Use `find-api.ps1 -Type Engine.Gameplay.Scene.UiDocument` for actual member signatures and optional defaults. Keep the native text canvas size when placing the image if native text pixels are desired.
+
+```csharp
+int proposedCount = bindings.Count;
+InputActionMap.ValidateBindingCount(proposedCount); // before construction
+var actions = new InputActionMap(bindings); // validates every binding as well
+int count = actions.BindingCount, available = actions.RemainingBindingCapacity;
+```
+
+InputActionMap.MaximumBindings remains 256 total bindings, minimum 1. ACTION_BINDINGS_LIMIT includes currentCount/minimum/maximum; count means the proposed full array, not action names. No clipping or capacity increase occurs. Count preflight does not replace individual binding validation or action-mode conflict checks.

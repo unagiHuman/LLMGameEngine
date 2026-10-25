@@ -10,7 +10,7 @@ GameFormat.NewDirectory(output);
 var game=new StateCheckpoint();
 var input=new InputActionMap([
     new("activate",InputSource.Keyboard,"space"),new("pause",InputSource.Keyboard,"p"),
-    new("save",InputSource.Keyboard,"f5"),new("load",InputSource.Keyboard,"f9"),
+    new("save",InputSource.Keyboard,"key-74"),new("load",InputSource.Keyboard,"key-78"),
     new("exit",InputSource.Keyboard,"escape")]);
 using var window=new GameWindow(input,new("State checkpoint | Space: count | P: pause | F5/F9: save/load | Esc: close"));
 string Shader(string name)=>Path.Combine(shaders,name);

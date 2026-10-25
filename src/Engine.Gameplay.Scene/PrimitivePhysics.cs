@@ -8,18 +8,27 @@ namespace Engine.Gameplay.Scene;
 /// <summary>Uses the fixed dimensions retained by PrimitiveFactory. No mesh-to-simulation float conversion.</summary>
 public static class PrimitivePhysics
 {
+    /// <summary>Check retained primitive dimensions before CreateBody; no geometry/body is allocated.
+    /// Plane still requires CreatePlane. After creation use RigidDynamicsWorld.ValidateBody, then ValidateConfiguration.</summary>
+    public static RigidProfileValidation ValidateBodyDimensions(PrimitiveAsset primitive)
+    {
+        ArgumentNullException.ThrowIfNull(primitive);
+        var kind = BodyKind(primitive); var d = primitive.Dimensions;
+        return RigidGeometry.ValidatePrimitiveDimensions(kind, new(d.XRaw, d.YRaw, d.ZRaw));
+    }
+    private static RigidGeometryKind BodyKind(PrimitiveAsset primitive) => primitive.Kind switch
+    {
+        PrimitiveKind.Box => RigidGeometryKind.Box, PrimitiveKind.Sphere => RigidGeometryKind.Sphere,
+        PrimitiveKind.Capsule => RigidGeometryKind.Capsule,
+        _ => throw new AssetImportException("PRIMITIVE_PHYSICS_BODY", primitive.Id, "Plane requires a finite static mesh collider.")
+    };
     public static ContactBody CreateBody(PrimitiveAsset primitive, uint colliderId, Fix64 mass,
         PhysicsVector3 position, PhysicsQuaternion? orientation = null, bool isStatic = false,
         PhysicsVector3 velocity = default, PhysicsVector3 angularMomentum = default)
     {
         ArgumentNullException.ThrowIfNull(primitive);
         var d = primitive.Dimensions;
-        var kind = primitive.Kind switch
-        {
-            PrimitiveKind.Box => RigidGeometryKind.Box, PrimitiveKind.Sphere => RigidGeometryKind.Sphere,
-            PrimitiveKind.Capsule => RigidGeometryKind.Capsule,
-            _ => throw new AssetImportException("PRIMITIVE_PHYSICS_BODY", primitive.Id, "Plane requires a finite static mesh collider.")
-        };
+        var kind = BodyKind(primitive);
         return RigidShapeMassProperties.CreateBody(colliderId, mass.Raw, new(kind, new(d.XRaw, d.YRaw, d.ZRaw)),
             position, velocity, orientation, angularMomentum, isStatic);
     }

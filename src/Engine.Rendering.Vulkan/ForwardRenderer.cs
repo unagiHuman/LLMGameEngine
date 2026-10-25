@@ -88,6 +88,28 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private static RenderContractException PipelineArguments(RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths) =>
         new("PIPELINE_ARGUMENTS",$"settings={(settings is null?"null":"provided")}; pipelinePaths={(pipelinePaths is null?"null":"provided")}; required=both provided or both null. Use ForwardRenderer.CreateDefault(paths, gpuPresentation: true), or CreatePipeline(paths, settings, pipelinePaths). See SDK docs/getting-started.md#renderer-construction.");
 
+    /// <summary>Query this live device and active profile, including fixed presentation or default extents.
+    /// Explicit offscreen pipelines accept independent render/output axes 16..512; no limit is raised.</summary>
+    public RenderExtentLimits QueryExtentLimits()
+    {
+        Own(); _vk.GetPhysicalDeviceProperties(_physical, out var properties);
+        int device = (int)Math.Min(properties.Limits.MaxImageDimension2D,
+            Math.Min(properties.Limits.MaxFramebufferWidth, properties.Limits.MaxFramebufferHeight));
+        bool fixedExtent = _gpuPresentation || _pipelineSettings is null;
+        int rw=(int)_renderWidth, rh=(int)_renderHeight;
+        int ow=_pipelineSettings?.OutputWidth ?? rw, oh=_pipelineSettings?.OutputHeight ?? rh;
+        int maximum=Math.Min(512,device);
+        return new(DeviceInfo.Name, _gpuPresentation ? "gpu-presentation" : _pipelineSettings is null ? "default-offscreen" : "pipeline-offscreen",
+            (int)properties.Limits.MaxImageDimension2D,
+            fixedExtent?rw:16, fixedExtent?Math.Min(rw,device):maximum,
+            fixedExtent?rh:16, fixedExtent?Math.Min(rh,device):maximum,
+            fixedExtent?ow:16, fixedExtent?Math.Min(ow,device):maximum,
+            fixedExtent?oh:16, fixedExtent?Math.Min(oh,device):maximum,
+            fixedExtent?rw*rh:262144, fixedExtent?ow*oh:262144, rw,rh,ow,oh,
+            _pipelineSettings is null ? "Capture / CapturePreview" : "CapturePipeline",
+            _neuralModel is not null ? "output=2*render; render axes<=256" : fixedExtent ? "fixed render/output dimensions; window client size independent" : "render/output independent; capture=output");
+    }
+
     public ForwardRenderer(ForwardShaderPaths paths):this(paths,null,null,null){}
     public ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model=null,bool gpuPresentation=false,bool profileInitialization=false,string? pipelineCacheDirectory=null)
     {

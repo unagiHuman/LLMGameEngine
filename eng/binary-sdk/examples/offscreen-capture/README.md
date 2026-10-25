@@ -1,0 +1,5 @@
+# Capture the same state without a window
+
+Generate a scene-window game. Replace its Program.cs with this Program.cs and copy ../state-checkpoint/StateCheckpoint.cs beside it. Build with the pinned SDK build-game.ps1. Invoke the resulting DLL with the fixed dotnet host, SDK shaders path, and a new output path (two positional arguments). Do not use run-game -Smoke: this program has no event loop.
+
+Step owns the state; BuildFrame, Inspect and Save project the same accepted state. CreateDefault(paths) + Capture(input) produces a fixed 256x256 ForwardFrameCapture, owned ColorRgba / Width / Height. Use CreatePipeline(paths, settings, pipelinePaths) + CapturePipeline(input) for explicit output dimensions; QueryExtentLimits reports the actual device/profile. MaterialShaderPackage comes from the distributed shaders/material-default/package.json. No GameWindow, input map or simulation changes are needed. GPU resources are disposed and checked after capture. color.rgba is top-left RGBA8, not a PNG file.

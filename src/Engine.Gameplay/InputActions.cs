@@ -39,6 +39,16 @@ public sealed class InputActionSnapshot
 /// Each source/device/control has independent state. Snapshots clear edges/deltas, never held values.</summary>
 public sealed class InputActionMap
 {
+    /// <summary>Existing total binding capacity, across every source/action in one map.</summary>
+    public const int MaximumBindings = 256;
+    public int BindingCount => bindings.Length;
+    public int RemainingBindingCapacity => MaximumBindings - bindings.Length;
+    /// <summary>Check the proposed total before constructing a map. Does not validate each binding or change an existing map.</summary>
+    public static void ValidateBindingCount(int count)
+    {
+        if (count is < 1 or > MaximumBindings)
+            throw new GameException("ACTION_BINDINGS_LIMIT", $"currentCount={count}; minimum=1; maximum={MaximumBindings}; units=bindings per map. Check the full candidate count with InputActionMap.ValidateBindingCount before construction; no clipping occurs.");
+    }
     private readonly InputActionBinding[] bindings;
     private readonly Dictionary<(InputSource Source, string Device, string Control), int> controls = [];
     private readonly Dictionary<string, InputActionMode> modes = new(StringComparer.Ordinal);
@@ -49,7 +59,7 @@ public sealed class InputActionMap
     {
         ArgumentNullException.ThrowIfNull(bindings);
         this.bindings = bindings.ToArray();
-        if (this.bindings.Length is < 1 or > 256) throw new GameException("ACTION_BINDINGS_LIMIT");
+        ValidateBindingCount(this.bindings.Length);
         var unique = new HashSet<(string, InputSource, string)>();
         foreach (var binding in this.bindings)
         {

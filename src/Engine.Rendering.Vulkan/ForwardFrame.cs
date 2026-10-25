@@ -71,7 +71,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     public ForwardFrameCapture Capture(ForwardFrameInput input)
     {
-        if(_pipelineSettings is not null)throw new RenderContractException("PIPELINE_CAPTURE_REQUIRED");
+        if(_pipelineSettings is not null)throw new RenderContractException("PIPELINE_CAPTURE_REQUIRED", $"configured render={_pipelineSettings.RenderWidth}x{_pipelineSettings.RenderHeight}, output={_pipelineSettings.OutputWidth}x{_pipelineSettings.OutputHeight}; use CapturePipeline(input) returning PipelineFrameCapture (OutputWidth, OutputHeight, ColorRgba); Capture/CapturePreview require CreateDefault(paths).");
         var recorded=RecordFrame(input,false);byte[] raw=Readback(_readback.Bytes);int pixels=checked((int)(_renderWidth*_renderHeight));byte[] color=raw.AsSpan(0,pixels*4).ToArray();float[] depth=Depth(raw.AsSpan(pixels*4,pixels*(int)DepthBytes));uint[] ids=new uint[pixels];int idOffset=pixels*(4+(int)DepthBytes);for(int i=0;i<pixels;i++)ids[i]=BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(idOffset+i*4,4));float[] shadowDepth=Depth(raw.AsSpan(pixels*(8+(int)DepthBytes),(int)(recorded.ShadowSize*recorded.ShadowSize*DepthBytes)));
         if(depth.Any(value=>!float.IsFinite(value)||value is <0 or >1)||shadowDepth.Any(value=>!float.IsFinite(value)||value is <0 or >1))throw new RenderContractException("GPU_DEPTH_INVALID");
         var passTimings=PassTimings(recorded,out var timestampRecords);
@@ -87,7 +87,7 @@ public sealed unsafe partial class ForwardRenderer
     private FrameRecording RecordFrame(ForwardFrameInput input,bool colorOnly,bool preparedAssets=false,bool gpuOnly=false)
     {
         Own();
-        if(_pipelineSettings is not null)throw new RenderContractException("PIPELINE_CAPTURE_REQUIRED");
+        if(_pipelineSettings is not null)throw new RenderContractException("PIPELINE_CAPTURE_REQUIRED", $"configured render={_pipelineSettings.RenderWidth}x{_pipelineSettings.RenderHeight}, output={_pipelineSettings.OutputWidth}x{_pipelineSettings.OutputHeight}; use CapturePipeline(input) returning PipelineFrameCapture (OutputWidth, OutputHeight, ColorRgba); Capture/CapturePreview require CreateDefault(paths).");
         if(!preparedAssets)
         {
             ForwardFrameValidation.Validate(input);

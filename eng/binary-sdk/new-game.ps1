@@ -13,7 +13,10 @@ if(-not $PSBoundParameters.ContainsKey('Dotnet')){
 & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --binarySdk $sdk --template (Join-Path $sdk ('templates/'+$Template)) --name $Name --output $output
 if($LASTEXITCODE -eq 0){
     $readme=Join-Path $output 'README.md'
-    Add-Content -LiteralPath $readme -Value ("\n## Launch\n\nUse PowerShell 7: & '"+(Join-Path $sdk 'run-game.ps1')+"' -Project .\nFor a bounded check add -Smoke -Frames 120 -Keys '0:w;30:-'.\nThe launcher builds a new product generation and uses the fixed .NET 10.0.401 host and SDK shaders. If PATH dotnet reports a missing runtime / SDK, use this launcher or -Dotnet <fixed dotnet.exe>; changing global.json or the pinned SDK is unnecessary.\n") -Encoding utf8
+    $stateExample=Join-Path $sdk 'examples/state-checkpoint/README.md'
+    $startGuide=Join-Path $sdk 'docs/getting-started.md'
+    Add-Content -LiteralPath $readme -Value ("`n## State and checkpoints`n`n[Generic Step → display → Inspect → Save/Load example]("+$stateExample.Replace('\','/')+"). [Getting started]("+$startGuide.Replace('\','/')+"). Use the pinned SDK find-api.ps1 to search a type or diagnostic.`n") -Encoding utf8
+    Add-Content -LiteralPath $readme -Value ("`n## Launch`n`nUse PowerShell 7: & '"+(Join-Path $sdk 'run-game.ps1')+"' -Project .`nFor a bounded check add -Smoke -Frames 120 -Keys '0:w;30:-'.`nThe launcher builds a new product generation and uses the fixed .NET 10.0.401 host and SDK shaders. If PATH dotnet reports a missing runtime / SDK, use this launcher or -Dotnet <fixed dotnet.exe>; changing global.json or the pinned SDK is unnecessary.`n") -Encoding utf8
     # README is part of generation, so record the bytes after adding launch instructions.
     $manifestPath=Join-Path $output 'game-sdk-manifest.json'
     $generated=Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
