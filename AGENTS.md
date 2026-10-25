@@ -89,6 +89,8 @@ Unityのプロフェッショナル
 
 エンジン変更は `engine` に集約する。ゲーム・実験はそこから分岐し、共通変更を小さく戻す。同時利用worktreeは原則3以下。詳細は[運用仕様](spec/git-branch-workflow-v1.md)。ブランチ削除にはユーザー承認を要する。
 
+2026-10-25・ユーザー指定：**エンジン本体の改良や、他セッションの作業でエンジンに反映すべき部分は、必ず `engine` へマージする。マージ・push後は `eng/publish-engine-sdk.ps1` でビルドしたSDKを `C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\engine-sdk\` へ公開する。どのセッションでもゲームを作成するときは `artifacts/engine-sdk/current.json` が指す公開済みエンジンビルドを参照する**（エンジンsourceを直接参照してゲームを作らない）。手順は[エンジンビルドの公開・参照](spec/engine-sdk-publication-v1.md)。
+
 ## 証拠の保存
 
 残すのは要約JSON・代表画像・失敗原本の最小限とする。Build出力・cache・中間生成物・一時録画は恒久保存せず、GIF／producer ndjsonは解析後に削除してよい。参照と再生成条件を確認し、ユーザーの削除禁止指示を優先する。今回の[容量棚卸し](plans/artifacts-inventory-2026-10-25.md)では削除しない。
