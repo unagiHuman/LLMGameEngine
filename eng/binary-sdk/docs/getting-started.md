@@ -85,3 +85,19 @@ Keys: a..z, 0..9, space, enter, escape, left, up, right, down. GameWindow additi
 GAME_RUN_TIMEOUT reports reached/requested pump frames; a custom host that never calls GameSmokeSession reports unknown. Progress is written beside the completed receipt; a completed receipt still requires normal child exit. GAME_RUN_SURFACE_LOST identifies Vulkan surface-loss errors from child stderr. GAME_RUN_CHILD_FAILED reports child exit and log paths. GAME_RUN_PRODUCT_STALE rejects missing build receipts, changed source inputs, SDK/runtime mismatch or changed product bytes; rebuild using this SDK. The receipt parent directory is created before launch, including deeply nested new run paths. Other receipt I/O failures identify GAME_SMOKE_RECEIPT_DIRECTORY. Old products cannot be certified retroactively by copying a receipt.
 
 [Offscreen capture example](../examples/offscreen-capture/README.md): reuse the same game state with no GameWindow or InputActionMap. Window presentation and Capture are separate consumers of rendering state.
+
+## Shape creation preflight order
+
+1. Before constructing a RigidGeometry or mesh Primitive, call `RigidGeometry.ValidatePrimitiveDimensions(kind, dimensions)`; inspect IsValid / Code / Message. These raw Q32.32 dimensions are metres: Sphere=(radius,0,0), Box=(halfX,halfY,halfZ), Capsule=(radius,halfSegment,0). Radius/box half extents remain 0.125..4m, capsule halfSegment 0..4m. Compound and convex hull have separate creation contracts, not primitive dimension preflight.
+2. For an existing PrimitiveAsset call `PrimitivePhysics.ValidateBodyDimensions(primitive)` before `CreateBody`. PrimitiveFactory.Box takes full width/height/depth and retains half extents; Capsule takes radius and total tip-to-tip height, retaining radius and halfSegment=height/2-radius. These retained dimensions are fixed shape dimensions; do not feed render mesh floats back into physics. Plane uses CreatePlane.
+3. After ContactBody creation call `RigidDynamicsWorld.ValidateBody(body)` for mass/pose/velocity/angular speed. It cannot inspect dimensions before a geometry has been created.
+4. Call `RigidDynamicsWorld.ValidateConfiguration(bodies, ...)` with the proposed World arguments before adopting the World. Failure retains the previous accepted owner/state. Shape success does not imply body/profile success or predict future contacts.
+
+```csharp
+var dimensions = new PhysicsVector3(Fix64.One.Raw, Fix64.One.Raw, Fix64.One.Raw);
+var check = RigidGeometry.ValidatePrimitiveDimensions(RigidGeometryKind.Box, dimensions);
+if (!check.IsValid) throw new InvalidOperationException(check.Message);
+var shape = RigidGeometry.Box(dimensions);
+```
+
+SHAPE_DIMENSIONS reports shape, every actual dimension in metres and raw Q32.32, semantic axis names and permitted ranges. The throwing constructor and preflight share the same dimension checks.
