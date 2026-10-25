@@ -1,0 +1,85 @@
+using System.Numerics;
+using Engine.Assets;
+using Engine.Contracts;
+using Engine.Core.Numerics.Prototypes;
+using Engine.Gameplay;
+using Engine.Gameplay.Scene;
+using Engine.Physics;
+using Engine.Rendering;
+using Engine.Simulation;
+using Engine.Simulation.Authoring;
+
+namespace Samples.Scene;
+
+public static class SceneGame
+{
+    public static readonly ComponentId HealthId=ComponentId.Parse("20000000-0000-0000-0000-000000000001");
+    public static readonly FieldId ValueId=FieldId.Parse("30000000-0000-0000-0000-000000000001");
+    public static EntityId Entity(int index)=>EntityId.Parse("00000000-0000-0000-0000-"+index.ToString("D12"));
+    public static PrimitiveScene Create()
+    {
+        Fix64 F(string value)=>Fix64.Parse(value);
+        PhysicsVector3 P(long x,long y,long z)=>new(x*Fix64.Scale,y*Fix64.Scale,z*Fix64.Scale);
+        EcsEntityDefinition E(int index,string name)=>new(Entity(index),name,[new(HealthId,[new(ValueId,EcsValue.FromInt64(100))])]);
+        ForwardMaterial M(string name,Vector4 color)=>new(name,color,0,.45f,[255,255,255,255],new string('0',64),"SceneGame.Create");
+        var health=new EcsComponentSchema(HealthId,"game.health",1,[new(ValueId,"value",EcsValueKind.Int64,EcsValue.FromInt64(100),0,100)]);
+        return PrimitiveScene.Create([
+            new(E(1,"box"),PrimitiveFactory.Box("box",F("1"),F("1"),F("1")),M("red",new(.8f,.12f,.045f,1)),P(-2,3,0)),
+            new(E(2,"sphere"),PrimitiveFactory.Sphere("sphere",F("0.5")),M("blue",new(.06f,.32f,.9f,1)),P(0,3,0)),
+            new(E(3,"capsule"),PrimitiveFactory.Capsule("capsule",F("0.5"),F("2")),M("green",new(.08f,.65f,.22f,1)),P(2,3,0)),
+            new(E(4,"floor"),PrimitiveFactory.Plane("floor",F("8"),F("6")),M("floor",new(.35f,.4f,.46f,1)),default,isStatic:true)
+        ],new(P(0,-10,0),FrictionRaw:F("0.5").Raw),[health]);
+    }
+    public static int SelfCheck()
+    {
+        int count=0;
+        void Check(bool value){if(!value)throw new Exception("SCENE_GAME_CHECK");count++;}
+        var scene=Create();Check(scene.Session.Tick==0&&scene.Session.PhysicsBindings.Length==4);
+        Check(scene.Session.GetComponent(Entity(1),HealthId).Get(ValueId).Raw==100);
+        for(int i=0;i<256;i++)scene.Session.Step();
+        Check(scene.Session.Physics.Bodies.All(b=>b.State.Position.YRaw<2*Fix64.Scale));
+        byte[] saved=scene.Session.Save();for(int i=0;i<12;i++)scene.Session.Step();byte[] future=scene.Session.Save();
+        scene.Session.Restore(saved);for(int i=0;i<12;i++)scene.Session.Step();Check(scene.Session.Save().AsSpan().SequenceEqual(future));
+        var graph=new SceneGraph();graph.AddNodes([new("child","root",Matrix4x4.CreateTranslation(0,1,0)),new("root",null,Matrix4x4.Identity)]);
+        var prefab=ScenePrefabAsset.FromJson(ScenePrefabAsset.Capture(graph,"root").ToJson());
+        var destination=new SceneGraph();var a=prefab.Instantiate(destination,"a",Matrix4x4.CreateTranslation(2,0,0));
+        var b=prefab.Instantiate(destination,"b",Matrix4x4.CreateTranslation(-2,0,0));
+        Check(destination.Get(a.NodeIds["child"]).WorldTransform.M41==2&&destination.Get(b.NodeIds["child"]).WorldTransform.M41==-2);
+        Check(SceneGraph.FromJson(destination.ToJson()).ToJson()==destination.ToJson());
+        var texture=new Texture2DAsset(2,2,[255,0,0,255,0,255,0,255,0,0,255,255,255,255,255,255],TextureColorSpace.Srgb,
+            new(TextureFilter.Nearest,TextureFilter.Linear,TextureMipFilter.Linear,TextureWrap.MirroredRepeat,TextureWrap.Clamp));
+        Check(ForwardTexturePayload.Decode(ForwardTexturePayload.Encode(texture)).ContentSha256==texture.ContentSha256);
+        var builder=new RenderSceneBuilder().AddCamera("main",ForwardCamera.Patch);using(var binding=scene.Bind(builder,"primitives"))
+        {
+            binding.Synchronize();string h=GameFormat.Hash("{}");var frame=builder.BuildFrame(new("scene-check",h,"{}",h,h,0,1,1),"main",shadowEnabled:false);
+            Check(frame.InstanceCount==4&&frame.MeshCount==4);
+        }
+        Check(builder.InspectAuthoring().Elements.Length==1);return count;
+    }
+}
+
+// Game-owned progress in LogicWorld; the Primitive session owns physics and health.
+// Save both owners explicitly. Input history or one owner's snapshot is not a full-game checkpoint.
+public sealed class WindowGameLogic
+{
+    public LogicWorld World { get; }
+    private readonly LogicActor player;
+    private readonly LogicField<long> score;
+    private readonly LogicInputActions inputs;
+    public long Score=>player.Read(score);
+    public WindowGameLogic()
+    {
+        var control=new LogicState("window.control");var click=control.Int64("clicks",minimum:0,maximum:4096);
+        var confirm=control.Boolean("confirm");var forward=control.Int64("forward",unit:"q32.32",minimum:-Fix64.Scale,maximum:Fix64.Scale);
+        var progress=new LogicState("window.progress");score=progress.Int64("score",minimum:0);
+        World=new LogicRecipe(control,progress).Use("score",new LogicRule(new("window.score",1,reads:[control,progress],writes:[progress]),frame=>
+        {
+            foreach(var actor in frame.Query(control,progress))actor.Write(score,checked(actor.Read(score)+actor.Read(click)+(actor.Read(confirm)?1:0)));
+        })).Build(seed:42);
+        player=World.Spawn("player","Player",control.Create(),progress.Create());
+        inputs=new LogicInputActions(World).BindRaw("camera.forward",player,forward)
+            .BindBoolean("game.confirm",player,confirm,InputActionSignal.Pressed)
+            .BindPointerCount(PointerInteractionKind.Click,player,click,e=>e.Target.ObjectId is 1 or 2 or 3);
+    }
+    public void Step(InputActionSnapshot actions,IReadOnlyList<PointerInteractionEvent> events)=>World.Step(inputs.CreateInput(actions,events));
+}

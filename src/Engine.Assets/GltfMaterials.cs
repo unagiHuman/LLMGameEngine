@@ -1,0 +1,82 @@
+using System.Numerics;
+using Engine.Rendering;
+
+namespace Engine.Assets;
+
+internal sealed partial class GltfReader
+{
+    private GltfTextureAsset[] ReadTextures()
+    {
+        var images = Array(root, "images", 128); var decoded = new ImageAsset[images.Length];
+        for (int i = 0; i < images.Length; i++)
+        {
+            byte[] bytes; string path = $"images[{i}]";
+            bool uri = images[i].TryGetProperty("uri", out var uriJson), buffer = images[i].TryGetProperty("bufferView", out var viewJson);
+            if (uri == buffer) Fail("GLTF_IMAGE_SOURCE", path);
+            if (uri) bytes = Resource(uriJson.GetString()!);
+            else
+            {
+                var view = View(viewJson.GetInt32());
+                if (view.Stride != 0 || !images[i].TryGetProperty("mimeType", out _)) Fail("GLTF_IMAGE_VIEW", path);
+                bytes = view.Buffer.AsSpan(view.Offset, view.Length).ToArray();
+            }
+            if (images[i].TryGetProperty("mimeType", out var mime) && mime.GetString() is not ("image/png" or "image/jpeg")) Fail("GLTF_IMAGE_MIME", path);
+            try { decoded[i] = ImageAssetCooker.Cook(bytes, imageDecoder); }
+            catch (AssetImportException error) { throw new AssetImportException(error.Code, path, error.Detail); }
+            CookedBudget(decoded[i].Width * decoded[i].Height * 4L);
+        }
+        var samplers = Array(root, "samplers", 256); var values = Array(root, "textures", 256); var result = new GltfTextureAsset[values.Length];
+        for (int i = 0; i < values.Length; i++)
+        {
+            int source = Integer(values[i], "source", 0, decoded.Length - 1);
+            int mag = 9729, min = 9987, s = 10497, t = 10497;
+            if (values[i].TryGetProperty("sampler", out _))
+            {
+                var sampler = samplers[Integer(values[i], "sampler", 0, samplers.Length - 1)];
+                mag = OptionalInt(sampler, "magFilter", 9729); min = OptionalInt(sampler, "minFilter", 9987);
+                s = OptionalInt(sampler, "wrapS", 10497); t = OptionalInt(sampler, "wrapT", 10497);
+            }
+            if (mag is not (9728 or 9729) || min is not (9728 or 9729 or 9984 or 9985 or 9986 or 9987)
+                || s is not (33071 or 33648 or 10497) || t is not (33071 or 33648 or 10497)) Fail("GLTF_SAMPLER", $"textures[{i}]");
+            result[i] = new(decoded[source], mag, min, s, t);
+        }
+        return result;
+    }
+    private GltfMaterialAsset[] ReadMaterials()
+    {
+        var materials = Array(root, "materials", 512); var result = new GltfMaterialAsset[materials.Length];
+        for (int i = 0; i < materials.Length; i++)
+        {
+            var m = materials[i]; var value = DefaultMaterial(Text(m, "name", "Material " + i));
+            if (m.TryGetProperty("pbrMetallicRoughness", out var pbr))
+            {
+                float[] color = Vector(pbr, "baseColorFactor", 4, [1, 1, 1, 1]);
+                value = value with { BaseColor = new(color[0], color[1], color[2], color[3]), Metallic = Number(pbr, "metallicFactor", 1),
+                    Roughness = Number(pbr, "roughnessFactor", 1), BaseColorTexture = TextureInfo(pbr, "baseColorTexture"),
+                    MetallicRoughnessTexture = TextureInfo(pbr, "metallicRoughnessTexture") };
+            }
+            float[] emissive = Vector(m, "emissiveFactor", 3, [0, 0, 0]);
+            value = value with { NormalTexture = TextureInfo(m, "normalTexture", "scale"), OcclusionTexture = TextureInfo(m, "occlusionTexture", "strength"),
+                EmissiveTexture = TextureInfo(m, "emissiveTexture"), Emissive = new(emissive[0], emissive[1], emissive[2]),
+                AlphaMode = Text(m, "alphaMode", "OPAQUE"), AlphaCutoff = Number(m, "alphaCutoff", .5f),
+                DoubleSided = m.TryGetProperty("doubleSided", out var sided) && sided.GetBoolean(),
+                ExtensionsJson = m.TryGetProperty("extensions", out var extensions) && extensions.EnumerateObject().Any() ? extensions.GetRawText() : "{}" };
+            if (value.Metallic is < 0 or > 1 || value.Roughness is < 0 or > 1 || value.AlphaCutoff < 0
+                || value.AlphaMode is not ("OPAQUE" or "MASK" or "BLEND") || colorOut(value.BaseColor)
+                || emissive.Any(v => v < 0 || v > 1) || value.OcclusionTexture?.Scale is < 0 or > 1) Fail("GLTF_MATERIAL_RANGE", $"materials[{i}]");
+            result[i] = value;
+        }
+        return result;
+        static bool colorOut(Vector4 c) => c.X is < 0 or > 1 || c.Y is < 0 or > 1 || c.Z is < 0 or > 1 || c.W is < 0 or > 1;
+    }
+    private GltfTextureInfo? TextureInfo(System.Text.Json.JsonElement material, string property, string? multiplier = null)
+    {
+        if (!material.TryGetProperty(property, out var value)) return null;
+        if (value.TryGetProperty("extensions", out var extensions) && extensions.EnumerateObject().Any()) Fail("GLTF_TEXTURE_EXTENSION", property);
+        int index = Integer(value, "index", 0, textures.Length - 1), coord = OptionalInt(value, "texCoord", 0);
+        if (coord < 0) Fail("GLTF_TEXCOORD", property);
+        return new(index, coord, multiplier is null ? 1 : Number(value, multiplier, 1));
+    }
+    private static GltfMaterialAsset DefaultMaterial(string name) => new(name, Vector4.One, 1, 1, null, null, null, null, null,
+        Vector3.Zero, "OPAQUE", .5f, false);
+}

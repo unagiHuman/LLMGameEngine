@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "target": "wgsl",
+  "profile": "webgpu-core-v1",
+  "bindingAbi": "engine-webgpu-wgsl-v1",
+  "cacheKey": "f0002a6ae78d9c37448ebfbf2a24f8f8d6d8cc10ce31f0d95d02fa68ff03e8cf",
+  "compilerSha256": "ed6092430562bfe4d82696abcef23134efdc15caff1f7cfc730b8bb26d930ddb",
+  "toolchainSha256": "eaee801f7b9471cd9b31bbee5e0a593d8b1916d266f1435666e433adffa92992",
+  "sourceSha256": "4c7e0f97b0e0ac464eab5c7bf24c1f0e8561ecdc6a0287c4fee052cef51b4505",
+  "loweredSourceSha256": "4c7e0f97b0e0ac464eab5c7bf24c1f0e8561ecdc6a0287c4fee052cef51b4505",
+  "entryPoint": "presentFragment",
+  "stage": "fragment",
+  "wgslSha256": "e15950a5dbb9c40bb3926fbdd95453822a6ecb17dd135956ff76c4f97d02bed1",
+  "reflectionSha256": "2bfc84e078868e93e02b3c222ae018fd8bc3894e6a6ea2bebe447e9eb5186b78",
+  "dependencies": [
+    {
+      "path": "w66-forward/forward.slang",
+      "sha256": "b8fc50dbac99b94e7d364c1fbeb5640873f904d94c8b7e0b7fa63437911df6d6"
+    }
+  ],
+  "bindings": [
+    {
+      "name": "webPresent_0",
+      "group": 2,
+      "binding": 2,
+      "kind": "sampled-texture",
+      "wgslType": "texture_2d\u003Cf32\u003E",
+      "minBindingSize": 0
+    }
+  ],
+  "vertexAttributes": [],
+  "fragmentOutputs": [
+    {
+      "name": "output",
+      "location": 0,
+      "format": "float32x4"
+    }
+  ],
+  "uniformFields": [
+    {
+      "buffer": "frame",
+      "name": "viewRows",
+      "offset": 0,
+      "size": 64
+    },
+    {
+      "buffer": "frame",
+      "name": "lightRows",
+      "offset": 64,
+      "size": 64
+    },
+    {
+      "buffer": "frame",
+      "name": "eyeExposure",
+      "offset": 128,
+      "size": 16
+    },
+    {
+      "buffer": "frame",
+      "name": "viewDirectionOrtho",
+      "offset": 144,
+      "size": 16
+    },
+    {
+      "buffer": "frame",
+      "name": "lightDirectionIntensity",
+      "offset": 160,
+      "size": 16
+    },
+    {
+      "buffer": "frame",
+      "name": "lightColorAmbient",
+      "offset": 176,
+      "size": 16
+    },
+    {
+      "buffer": "frame",
+      "name": "shadowParameters",
+      "offset": 192,
+      "size": 16
+    }
+  ],
+  "requiredLimits": {
+    "bindGroups": 3,
+    "storageBuffersPerStage": 0,
+    "uniformBuffersPerStage": 0,
+    "sampledTexturesPerStage": 1,
+    "samplersPerStage": 0,
+    "vertexAttributes": 0,
+    "workgroupX": 0,
+    "workgroupY": 0,
+    "workgroupZ": 0
+  },
+  "validation": "slang-emission-and-abi-inspection; browser-validation-required",
+  "sourceMap": [],
+  "outputRecipe": "wgsl-runtime-float-bits-and-value-interpolation-validation-mask-v5",
+  "slangWgslSha256": "e15950a5dbb9c40bb3926fbdd95453822a6ecb17dd135956ff76c4f97d02bed1",
+  "compilerBackend": "slang-cli",
+  "compilerOptions": "wgsl;-O2;slangc-default-column-major",
+  "nativeBridgeSha256": ""
+}

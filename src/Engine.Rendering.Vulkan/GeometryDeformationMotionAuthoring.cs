@@ -39,6 +39,8 @@ public static class GeometryDeformationMotionAuthoring
     {
         ArgumentNullException.ThrowIfNull(composer);ArgumentNullException.ThrowIfNull(view);ArgumentNullException.ThrowIfNull(vertices);
         var grid=new RenderGeometryWorldGrid(width,height,objectId);grid.Validate();
+        (width,height)=OceanGeometryGridLod.ResolveMotionShape(vertices,width,height);
+        grid=new RenderGeometryWorldGrid(width,height,objectId);grid.Validate();
         if(!Enum.IsDefined(motionLifetime))throw new RenderContractException("RENDER_RESOURCE_LIFETIME");
         if(id is not{Length:>0 and <=32}||!id.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_'))throw new RenderContractException("GEOMETRY_MOTION_ID");
         if(vertices.Extent!=new RenderBufferExtent(width*2,height)||vertices.Format!=RenderBufferFormat.Rgba32Float||vertices.Lifetime!=RenderResourceLifetime.Retained)

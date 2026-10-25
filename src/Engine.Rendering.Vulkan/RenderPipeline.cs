@@ -12,7 +12,7 @@ public sealed record RenderPipelineShaderPaths(string EffectsCompute,string? Neu
 public sealed unsafe partial class ForwardRenderer
 {
     private readonly RenderPipelineSettings? _pipelineSettings;
-    private readonly RenderPipelineShaderPaths? _pipelinePaths;
+    private RenderPipelineShaderPaths? _pipelinePaths;
     private DescriptorSetLayout _effectDescriptorLayout;
     private DescriptorPool _effectPool;
     private PipelineLayout _effectLayout;
@@ -42,6 +42,7 @@ public sealed unsafe partial class ForwardRenderer
     private ForwardFrameInput? _pipelineRetainedInput;
     private bool _pipelineDevelopmentNeedsDiagnostics;
     private readonly byte[] _pipelineUiBytes=new byte[512*32];
+    private uint _pipelineUiCount;
     private readonly bool _legacyFrameMetadata=Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_FRAME_METADATA")=="1";
     private readonly List<ForwardInstance> _pipelineInstances=[];
     private readonly HashSet<uint> _pipelineUsedIds=[];
@@ -60,17 +61,17 @@ public sealed unsafe partial class ForwardRenderer
         ValidateMaterialFieldDeclarations();
         PrepareTransientReuseProduct();
         CreateMotionState();
-        _pipelineOutput=Image((uint)s.OutputWidth,(uint)s.OutputHeight,Format.R8G8B8A8Unorm,ImageUsageFlags.TransferDstBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.ColorBit);
+        _pipelineOutput=Image((uint)s.OutputWidth,(uint)s.OutputHeight,Format.R8G8B8A8Unorm,ImageUsageFlags.TransferDstBit|ImageUsageFlags.TransferSrcBit|(_overlayShaderPaths is not null?ImageUsageFlags.ColorAttachmentBit:0),ImageAspectFlags.ColorBit,mutableSrgb:_overlayShaderPaths is not null);
         _pipelineUi=Buffer((ulong)_pipelineUiBytes.Length,BufferUsageFlags.StorageBufferBit);
         _pipelineReadback=Buffer(CompactDeferredAllocations?16u:(ulong)s.OutputWidth*(uint)s.OutputHeight*4,BufferUsageFlags.TransferDstBit);
-        string last="extracted";if(_pipelinePaths!.ColorPipeline?.Deferred is {} deferred){CreateDeferredPipeline(deferred);BindDirectDeferredGuide();}else AddEffect("extract-pass","dummy",last,0);
+        string last="extracted";if(_pipelinePaths!.ColorPipeline?.Deferred is {} deferred){CreateDeferredPipeline(deferred);BindDirectDeferredGuide();CreatePremultipliedLayer();}else AddEffect("extract-pass","dummy",last,0);
         if(_pipelinePaths!.ColorPipeline is {} plan)
         {
             CreateColorHistories(plan);
             foreach(var pass in plan.Passes)
             {
                 if(pass.Kind=="image"){CreateAuthoredImage(pass);continue;}
-                AddEffect(pass.Id,pass.Input,pass.Output,pass.Kind switch{"bloom"=>1u,"tone"=>2u,"fxaa"=>3u,"copy"=>7u,_=>6u},buffer:plan.Buffers.FirstOrDefault(b=>b.Resource==pass.Output));
+                AddEffect(pass.Id,pass.Input,pass.Output,pass.Kind switch{"premultiplied-layer" or "sorted-alpha-layer"=>15u,"bloom"=>1u,"tone"=>2u,"fxaa"=>3u,"copy"=>7u,_=>6u},buffer:plan.Buffers.FirstOrDefault(b=>b.Resource==pass.Output));
                 _effectSteps[^1]=_effectSteps[^1] with{Custom=pass};
                 if(pass.ComputePair is {} pair)AllocateEffectBuffer(pair.SecondResource,6,4,plan.Buffers.Single(b=>b.Resource==pair.SecondResource));
                 if(pass.Shader is not null)
@@ -112,7 +113,7 @@ public sealed unsafe partial class ForwardRenderer
         var range=new PushConstantRange(ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters));DescriptorSetLayout dsl=_effectDescriptorLayout;var pl=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=1,PSetLayouts=&dsl,PushConstantRangeCount=1,PPushConstantRanges=&range};Check(_vk.CreatePipelineLayout(_device,in pl,null,out _effectLayout),"CreateEffectLayout");Created();
         uint sampledCount=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>!RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.Shader is {} shader&&RenderShadowSampling.RequiresCascades(shader.Program)?3:0)+(p.Custom?.Shader is {} identityShader?RenderIdentitySampling.DescriptorCount(identityShader.Program):0)),bufferCount=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.ReadsMotion==true?1:0));
         uint cubeSamplers=(uint)_effectSteps.Count(p=>p.Custom?.Shader is{} shader&&RenderCubeSampling.RequiresCube(shader.Program));DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[3];sizes[0]=new(DescriptorType.SampledImage,(uint)_effectSteps.Count+sampledCount);sizes[1]=new(DescriptorType.StorageBuffer,(uint)_effectSteps.Count*4+bufferCount);if(cubeSamplers>0)sizes[2]=new(DescriptorType.Sampler,cubeSamplers);var pool=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=(uint)_effectSteps.Count,PoolSizeCount=cubeSamplers>0?3u:2u,PPoolSizes=sizes};Check(_vk.CreateDescriptorPool(_device,in pool,null,out _effectPool),"CreateEffectPool");Created();
-        foreach(var step in _effectSteps.Where(s=>s.Mode is not(7 or 9)))
+        foreach(var step in _effectSteps.Where(s=>s.Mode is not(7 or 9 or 15)))
         {
             dsl=ColorDescriptorLayout(step);
             var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=_effectPool,DescriptorSetCount=1,PSetLayouts=&dsl};Check(_vk.AllocateDescriptorSets(_device,in allocate,out DescriptorSet set),"AllocateEffectSet");Created();_effectSets.Add(step.Id,set);
@@ -156,6 +157,7 @@ public sealed unsafe partial class ForwardRenderer
         var s=_pipelineSettings!;
         bool outputExtent=mode is 4 or 5 or 12;ulong bytes=outputExtent?(ulong)s.OutputWidth*(uint)s.OutputHeight*(uint)channels*4:(ulong)s.RenderWidth*(uint)s.RenderHeight*(uint)channels*4;
         var usage=BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit;
+        if(mode==15)usage|=BufferUsageFlags.TransferDstBit;
         if(buffer is not null){var extent=buffer.Extent.Resolve(s.RenderWidth,s.RenderHeight);bytes=(ulong)extent.Width*(uint)extent.Height*(uint)(mode==8?channels:(int)buffer.Format)*4;usage|=BufferUsageFlags.TransferDstBit;if((buffer.Usage&RenderBufferUsage.VertexRead)!=0)usage|=BufferUsageFlags.VertexBufferBit;_vk.GetPhysicalDeviceProperties(_physical,out var props);if(bytes>props.Limits.MaxStorageBufferRange||(extent.Width+7)/8>props.Limits.MaxComputeWorkGroupCount[0]||(extent.Height+7)/8>props.Limits.MaxComputeWorkGroupCount[1])throw new RenderContractException("RENDER_BUFFER_DEVICE_LIMIT");}
         bool transient=_transientValidationAsset is not null&&buffer?.Resource==output&&buffer.Lifetime==RenderResourceLifetime.FrameTransient;
         _pipelineBuffers.Add(output,transient?new NativeBuffer{Bytes=bytes}:Buffer(bytes,usage,BufferMemoryRole.GpuStorage));
@@ -173,9 +175,10 @@ public sealed unsafe partial class ForwardRenderer
             resources.Add(new("depth","depth",_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM",true,null){InitialAccess="compute-sampled-read"});
             resources.Add(new("objectId","color","R32_UINT",true,null){InitialAccess="compute-sampled-read"});
         }
+        AddPremultipliedLayerGraphResources(resources);
         foreach(var depth in _deferredLayerDepths)resources.Add(new(depth.Key,"depth",_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM",true,null){InitialAccess="compute-sampled-read"});
         foreach(var identity in _pipelinePaths?.ColorPipeline?.Passes.SelectMany(p=>p.Samples.Values).Select(s=>s.IdentityProducer).OfType<RenderIdentity>().DistinctBy(i=>i.ObjectIdResourceId)??[])
-            resources.Add(new(identity.ObjectIdResourceId,"color","R32_UINT",true,null){InitialAccess="compute-sampled-read"});
+            if(!resources.Any(r=>r.Id==identity.ObjectIdResourceId))resources.Add(new(identity.ObjectIdResourceId,"color","R32_UINT",true,null){InitialAccess="compute-sampled-read"});
         if(diagnostics)resources.Add(new("diagnostic-readback","buffer","packed",false,null));
         if(UsesSurfaceImage)resources.Add(new("surface-data","color","RGBA32_SFLOAT",UsesDirectDeferredGuide,null){InitialAccess=UsesDirectDeferredGuide?"compute-sampled-read":"undefined"});
         resources.Add(new("ui","buffer","float32",true,null){InitialAccess="host-write"});
@@ -196,7 +199,8 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var step in _effectSteps)
         {
             GraphAccess[] accesses=step.Mode==0?[new("color","compute-sampled-read"),new(step.Output,"compute-write")]:step.Mode==5?[new(step.Input,"compute-read"),new("ui","compute-read"),new(step.Output,"compute-write")]:step.Mode==12?[new(step.Input,"compute-read"),new(_neuralRgbSource,"compute-read"),new("model-weights","compute-read"),new(step.Output,"compute-write")]:step.Mode>=10?[new(step.Input,"compute-read"),new("model-weights","compute-read"),new(step.Output,"compute-write")]:[new(step.Input,"compute-read"),new(step.Output,"compute-write")];
-            if(step.Mode==9)accesses=[new(step.Input,"transfer-read"),new(step.Output,"transfer-write")];
+            if(step.Mode==15)accesses=PremultipliedLayerAccesses(step);
+            else if(step.Mode==9)accesses=[new(step.Input,"transfer-read"),new(step.Output,"transfer-write")];
             else if(step.Mode==7)accesses=[new(step.Input,"transfer-read"),new(step.Output,"transfer-write")];
             else if(step.Custom?.Kind=="compute")accesses=step.Custom.OutputResources.Select(id=>new GraphAccess(id,"compute-write")).ToArray();
             if(step.Custom?.Shader is not null)
@@ -211,7 +215,7 @@ public sealed unsafe partial class ForwardRenderer
                 accesses=list.ToArray();
             }
             bool authored=step.Mode==2&&_pipelinePaths!.AuthoredPost is not null;
-            passes.Add(new(step.Id,step.Id,accesses,[],step.Mode==9?"ColorPipelineBuilder.Image":step.Mode==8?"ColorPipelineBuilder.Image.Pack":step.Mode==7?"ColorPipelineBuilder.Copy":step.Custom?.ComputePair is not null?"ColorPipelineBuilder.ComputePair":step.Custom?.Kind=="compute"?"ColorPipelineBuilder.Compute":step.Custom?.Shader is not null?"ColorPipelineBuilder.Shader":step.Mode>=10?"ForwardRenderer.DispatchNeural":authored?"ForwardRenderer.DispatchAuthoredPost":"ForwardRenderer.DispatchEffect",step.Custom?.Shader?.Manifest.BinarySha256??(step.Mode is 7 or 9?"":step.Mode==8?_imagePackingShaderHash:step.Mode>=10?_neuralShaderHash:authored?_pipelinePaths!.AuthoredPost!.Manifest.BinarySha256:_effectShaderHash)));
+            passes.Add(new(step.Id,step.Id,accesses,[],step.Mode==15?"ForwardRenderer.RecordPremultipliedLayer":step.Mode==9?"ColorPipelineBuilder.Image":step.Mode==8?"ColorPipelineBuilder.Image.Pack":step.Mode==7?"ColorPipelineBuilder.Copy":step.Custom?.ComputePair is not null?"ColorPipelineBuilder.ComputePair":step.Custom?.Kind=="compute"?"ColorPipelineBuilder.Compute":step.Custom?.Shader is not null?"ColorPipelineBuilder.Shader":step.Mode>=10?"ForwardRenderer.DispatchNeural":authored?"ForwardRenderer.DispatchAuthoredPost":"ForwardRenderer.DispatchEffect",step.Custom?.Shader?.Manifest.BinarySha256??(step.Mode is 7 or 9 or 15?"":step.Mode==8?_imagePackingShaderHash:step.Mode>=10?_neuralShaderHash:authored?_pipelinePaths!.AuthoredPost!.Manifest.BinarySha256:_effectShaderHash)));
         }
         foreach(var h in _colorHistories.Values)passes.Add(new("history-store-"+h.Id,"Previous completed frame cache",[new(h.Source,"transfer-read"),new(h.NextResource,"transfer-write")],[_effectSteps[^1].Id],"ColorPipelineBuilder.StoreHistory",""));
         passes.Add(new("output-copy-pass","Packed GPU buffer to final texture",[new("packed","transfer-read"),new("output","transfer-write")],[],"ForwardRenderer.CopyPipelineOutput",""));passes.Add(new("readback-pass","Final RGBA8 only",[new("output","transfer-read"),new("pipeline-readback","transfer-write")],[],"ForwardRenderer.CopyPipelineReadback",""));if(diagnostics)passes.Add(new("diagnostic-copy-pass","Same-frame native depth/IDs/shadow",[new("depth","transfer-read"),new("objectId","transfer-read"),new("shadow","transfer-read"),new("diagnostic-readback","transfer-write")],["readback-pass"],"ForwardRenderer.CopyPipelineDiagnostics",""));
@@ -222,6 +226,7 @@ public sealed unsafe partial class ForwardRenderer
     public PipelineFrameCapture DrawPipeline(ForwardFrameInput input)
     {
         Own();
+
         if(!IsDeferred||_colorHistories.Count==0&&!_usesMotion)return CapturePipelineCore(input,false,true);
         var owned=CopyInput(input);var frame=CapturePipelineCore(owned,false,true);
         _pipelineRetainedInput=owned;_pipelineDevelopmentCapture=CopyPipelineCapture(frame);_pipelineDevelopmentNeedsDiagnostics=true;
@@ -278,18 +283,19 @@ public sealed unsafe partial class ForwardRenderer
         }
         else if(preparedSource)input=IsolateCpuFrame(input);
         ProfileMark("pipeline-frame-isolation");
+
         if(preparedFrame is null){ForwardFrameValidation.Validate(input);_cpuFrameValidations++;}
         ProfileMark("pipeline-frame-contract-validation");
-        ValidateMaterialPrograms(input.Scene);_cpuMaterialValidations++;ProfileMark("pipeline-material-program-validation");
+        ValidateUiOverlay(input.Overlay);ValidateMaterialPrograms(input.Scene);_cpuMaterialValidations++;ProfileMark("pipeline-material-program-validation");
         ValidateGeneratedGeometryFrame(input);
         var view=ValidateColorView(input.Scene.Camera);ValidateMotionInput(input);ProfileMark("pipeline-view-motion-validation");
         if(_meshes.Keys.Concat(input.Scene.Meshes.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128||_materials.Keys.Concat(input.Scene.Materials.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128)throw new RenderContractException("GPU_CACHE_CAPACITY");
         ProfileMark("pipeline-asset-capacity");
-        Wait();if(!gpuOnly)EnsurePipelineReadbackCapacity();_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
+        Wait();PrepareUiOverlay(input.Overlay);if(!gpuOnly)EnsurePipelineReadbackCapacity();_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
         foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);ProfileMark("pipeline-completion-and-mesh-ensure");
         foreach(var material in input.Scene.Materials)EnsureMaterial(material);ProfileMark("pipeline-material-ensure");
         var motionFrame=PrepareMotionFrame(input);var appearance=PrepareMotionAppearance(input);string? resetReason=TemporalDiscontinuity(input,appearance);
-        if(resetReason is not null)ResetFrameTemporalHistory(resetReason,_pipelinePaths?.ColorPipeline?.UsesViewHistory==true&&resetReason is not("run-change" or "render-identity-change" or "simulation-discontinuity" or "geometry-correspondence-change"));
+        if(resetReason is not null&&(_usesMotion||_colorHistories.Count!=0))ResetFrameTemporalHistory(resetReason,_pipelinePaths?.ColorPipeline?.UsesViewHistory==true&&resetReason is not("run-change" or "render-identity-change" or "simulation-discontinuity" or "geometry-correspondence-change"));
         var motionTable=PrepareMotionTable(motionFrame,resetReason is null);
         PrepareCpuDeformationMotion(input,motionFrame,motionTable);
         ProfileMark("pipeline-motion-prepare");
@@ -298,7 +304,7 @@ public sealed unsafe partial class ForwardRenderer
         else if(IsDeferred)DrawDeferredGeometry(input,preparedSource?new PreparedFrameAssets(input):null);
         BindColorHistories();WriteMotionTable(motionTable);WriteTransparentPreviousView();
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadow=_shadows[shadowSize];_prepared.Extract(input.Scene);var instances=_pipelineInstances;instances.Clear();var used=_pipelineUsedIds;used.Clear();
-        if(deferredFrame is not null)instances.AddRange(input.Scene.Instances);
+        if(deferredFrame is not null)instances.AddRange(RenderLodCrossfade.DrawInstances(input.Scene));
         else if(HasGeneratedGeometry)PrepareGeometryInstances(input,instances,used);
         else{for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);}
         WriteUniform(input,shadowSize);WriteDirectionalShadowUniforms();WriteInstances(input.Scene,instances);WritePipelineUi(input.Ui);WriteColorView(view);ProfileMark("validate-assets-scene-uniforms");
@@ -326,13 +332,17 @@ public sealed unsafe partial class ForwardRenderer
             var pass=graph.Passes[i];if(deferredFrame is not null&&IsSourcePrepass(pass.Id)||gpuOnly&&pass.Id is "readback-pass" or "host-pass")continue;long recordStart=Stopwatch.GetTimestamp();if(recordPostQueries&&_pipelineQueries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,_pipelineQueries,(uint)i*2);foreach(var barrier in graph.Barriers.Where(b=>b.BeforePass==pass.Id))ApplyPipelineBarrier(barrier,shadow);
             RecordTransientReuseBarrier(pass.Id);
             RecordComputeReuseBarrier(pass.Id);
-            if(SkipComputeDispatch(pass.Id)){}else if(RecordGeometryPass(pass.Id)){}else if(pass.Id=="deferred-guide-copy")RecordDeferredGuideCopy();else if(pass.Id=="shadow-pass")RecordShadow(input,shadow,instances);else if(RecordDirectionalShadow(pass.Id,input,instances)){}else if(pass.Id=="forward-pass")RecordForward(input,shadow,instances,0,ref draws,ref instanceDraws);else if(pass.Id=="opaque-depth-snapshot")RecordOpaqueDepthSnapshot();else if(pass.Id=="transparent-pass")RecordTransparentForward(input,shadow,instances,0,ref draws,ref instanceDraws);else if(_effectSets.ContainsKey(pass.Id)){var step=_effectSteps.Single(step=>step.Id==pass.Id);if(step.Mode>=10)DispatchNeural(step);else DispatchEffect(step,(uint)input.Ui.Length);}else if(RecordAuthoredImageCopy(pass.Id)){}else if(RecordGeneralCopy(pass.Id)){}else if(RecordColorHistory(pass.Id)){}else if(pass.Id=="output-copy-pass")CopyPipelineOutput();else if(pass.Id=="readback-pass")CopyPipelineReadback();else if(pass.Id=="diagnostic-copy-pass")CopyPipelineDiagnostics(shadow);
+            if(SkipComputeDispatch(pass.Id)){}else if(RecordGeometryPass(pass.Id)){}else if(pass.Id=="deferred-guide-copy")RecordDeferredGuideCopy();else if(pass.Id=="shadow-pass")RecordShadow(input,shadow,instances);else if(RecordDirectionalShadow(pass.Id,input,instances)){}else if(pass.Id=="forward-pass")RecordForward(input,shadow,instances,0,ref draws,ref instanceDraws);else if(pass.Id=="opaque-depth-snapshot")RecordOpaqueDepthSnapshot();else if(pass.Id=="transparent-pass")RecordTransparentForward(input,shadow,instances,0,ref draws,ref instanceDraws);else if(RecordPremultipliedLayer(pass.Id,input,shadow,instances,ref draws)){}else if(_effectSets.ContainsKey(pass.Id)){var step=_effectSteps.Single(step=>step.Id==pass.Id);if(step.Mode>=10)DispatchNeural(step);else DispatchEffect(step,(uint)input.Ui.Length);}else if(RecordAuthoredImageCopy(pass.Id)){}else if(RecordGeneralCopy(pass.Id)){}else if(RecordColorHistory(pass.Id)){}else if(pass.Id=="output-copy-pass")CopyPipelineOutput();else if(pass.Id=="readback-pass")CopyPipelineReadback();else if(pass.Id=="diagnostic-copy-pass")CopyPipelineDiagnostics(shadow);
             RecordTransientValidation(pass.Id);
             if(recordPostQueries&&_pipelineQueries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,_pipelineQueries,(uint)i*2+1);cpu[i]=Stopwatch.GetElapsedTime(recordStart).TotalMilliseconds;
         }
         ProfileMark("graph-command-record");
         if(deferredFrame is not null)_deferredFramePendingSubmission=_submitted+1;
-        if(publication is {} sharedPublication)
+        if(input.Overlay is {Quads.Count:>0} imageUi)
+        {
+            Submit();draws+=ExecuteUiOverlay(imageUi,_pipelineOutput!,gpuOnly?ImageLayout.TransferDstOptimal:ImageLayout.TransferSrcOptimal,gpuOnly?null:_pipelineReadback,publication);
+        }
+        else if(publication is {} sharedPublication)
         {
             RecordSharedGpuPublication(sharedPublication,_pipelineOutput!.Handle,_pipelineOutput.Width,_pipelineOutput.Height,ImageLayout.TransferDstOptimal);
             ProfileMark("shared-copy-record");_gpuProfileSubmission=deferredFrame is null?"post-shared-copy":"deferred-frame-shared-copy";SubmitSharedGpuPublication(sharedPublication);
@@ -406,7 +416,7 @@ public sealed unsafe partial class ForwardRenderer
         var old=_pipelineRetainedInput??_developmentInput;
         return _pipelineDevelopmentCapture is not null&&old is not null&&input.Binding.RunId==old.Binding.RunId&&input.Binding.BuildHash==old.Binding.BuildHash
             &&input.Binding.Tick==old.Binding.Tick&&input.Binding.SimEpoch==old.Binding.SimEpoch&&input.Binding.RenderEpoch==old.Binding.RenderEpoch&&input.Binding.AssetHash==old.Binding.AssetHash
-            &&input.Profile==old.Profile&&input.ShadowEnabled==old.ShadowEnabled&&input.Instanced==old.Instanced&&input.Ui.SequenceEqual(old.Ui)
+            &&input.Profile==old.Profile&&input.ShadowEnabled==old.ShadowEnabled&&input.Instanced==old.Instanced&&input.Ui.SequenceEqual(old.Ui)&&ReferenceEquals(input.Overlay,old.Overlay)
             &&input.TemporalResetReason==old.TemporalResetReason
             &&input.Scene.Camera==old.Scene.Camera&&input.Scene.DirectionalShadowSelectionCamera==old.Scene.DirectionalShadowSelectionCamera&&input.Scene.Instances.SequenceEqual(old.Scene.Instances)
             &&input.Scene.Materials.Length==old.Scene.Materials.Length&&input.Scene.Materials.Select(material=>material.Blend).SequenceEqual(old.Scene.Materials.Select(material=>material.Blend))&&input.Scene.Materials.Select(MaterialValueHash).SequenceEqual(old.Scene.Materials.Select(MaterialValueHash));
@@ -472,6 +482,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void WritePipelineUi(UiQuad[] ui)
     {
+        _pipelineUiCount=checked((uint)ui.Length);
         Span<float> values=MemoryMarshal.Cast<byte,float>(_pipelineUiBytes.AsSpan());for(int i=0;i<ui.Length;i++){int o=i*8;values[o]=ui[i].X;values[o+1]=ui[i].Y;values[o+2]=ui[i].Width;values[o+3]=ui[i].Height;values[o+4]=ui[i].ColorLinear.X;values[o+5]=ui[i].ColorLinear.Y;values[o+6]=ui[i].ColorLinear.Z;values[o+7]=ui[i].ColorLinear.W;}if(ui.Length>0)Write(_pipelineUi!,_pipelineUiBytes.AsSpan(0,ui.Length*32));
     }
     private void DispatchEffect(EffectStep step,uint uiCount)
@@ -579,6 +590,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void ApplyPipelineBarrier(GraphBarrier b,ShadowTarget shadow)
     {
+        if(ApplyPremultipliedLayerBarrier(b))return;
         if(ApplyDeferredGuideBarrier(b))return;
         if(ApplyDirectionalShadowBarrier(b))return;
         if(b.ResourceId is "transparent-motion" or "transparent-guide" or "transparent-coverage" or "transparent-color"){Apply(b,shadow);return;}

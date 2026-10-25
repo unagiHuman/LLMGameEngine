@@ -1,0 +1,46 @@
+<Project>
+  <PropertyGroup>
+    <BrowserMeshHashPropsFile>$(MSBuildThisFileFullPath)</BrowserMeshHashPropsFile>
+    <TargetFramework>net10.0</TargetFramework><OutputType>Library</OutputType><AssemblyName>Engine.Gameplay.Browser</AssemblyName>
+    <LangVersion>latest</LangVersion><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RuntimeIdentifier>browser-wasm</RuntimeIdentifier><PublishTrimmed>true</PublishTrimmed><SelfContained>true</SelfContained><InvariantGlobalization>true</InvariantGlobalization><DebugType>none</DebugType>
+    <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver><JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <DefaultItemExcludes>$(DefaultItemExcludes);$(BrowserSdkRoot)**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <DirectPInvoke Include="__Internal!engine_mesh_sha256" />
+    <DirectPInvoke Include="__Internal!engine_mesh_triangle_normals" />
+    <DirectPInvoke Include="__Internal!engine_mesh_normalize" />
+    <Compile Remove="Content/**/*.cs;Rendering/**/*.cs" />
+    <Reference Include="$(BrowserSdkRoot)lib/*.dll"><Private>true</Private></Reference>
+    <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="[10.0.0-rc.1.26357.1,10.0.0-rc.1.26357.1]" />
+    <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="[10.0.0-rc.1.26357.1,10.0.0-rc.1.26357.1]" />
+    <LinkerArg Include="-sMODULARIZE=1"/><LinkerArg Include="-sEXPORT_NAME=createEngineGame"/><LinkerArg Include="-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToNewUTF8"/><LinkerArg Include="-sALLOW_MEMORY_GROWTH=1"/><LinkerArg Include="-sENVIRONMENT=web,node"/>
+  </ItemGroup>
+  <Target Name="CompileBrowserMeshHash" BeforeTargets="LinkNativeLlvm" DependsOnTargets="SetupOSSpecificProps"
+      Inputs="$(BrowserSdkRoot)native/mesh-sha256.c;$(BrowserSdkRoot)native/musl-crypt-sha256.c;$(BrowserMeshHashPropsFile);$(BrowserSdkRoot)browser-sdk.json;$(MSBuildProjectFullPath)"
+      Outputs="$(NativeIntermediateOutputPath)engine-mesh-sha256.o">
+    <MakeDir Directories="$(NativeIntermediateOutputPath)" />
+    <Exec Command="$(CppLinker) -O3 -fvisibility=hidden -c &quot;$(BrowserSdkRoot)native/mesh-sha256.c&quot; -o &quot;$(NativeIntermediateOutputPath)engine-mesh-sha256.o&quot;" EnvironmentVariables="@(EmscriptenEnvVars)" />
+  </Target>
+  <Target Name="RegisterBrowserMeshHash" BeforeTargets="LinkNativeLlvm" DependsOnTargets="CompileBrowserMeshHash">
+    <ItemGroup><NativeLibrary Include="$(NativeIntermediateOutputPath)engine-mesh-sha256.o" /></ItemGroup>
+  </Target>
+  <Target Name="CompileBrowserMeshNormals" BeforeTargets="LinkNativeLlvm" DependsOnTargets="SetupOSSpecificProps"
+      Inputs="$(BrowserSdkRoot)native/mesh-normals.c;$(BrowserMeshHashPropsFile);$(BrowserSdkRoot)browser-sdk.json;$(MSBuildProjectFullPath)"
+      Outputs="$(NativeIntermediateOutputPath)engine-mesh-normals.o">
+    <MakeDir Directories="$(NativeIntermediateOutputPath)" />
+    <Exec Command="$(CppLinker) -O3 -ffp-contract=off -fno-fast-math -fvisibility=hidden -c &quot;$(BrowserSdkRoot)native/mesh-normals.c&quot; -o &quot;$(NativeIntermediateOutputPath)engine-mesh-normals.o&quot;" EnvironmentVariables="@(EmscriptenEnvVars)" />
+  </Target>
+  <Target Name="RegisterBrowserMeshNormals" BeforeTargets="LinkNativeLlvm" DependsOnTargets="CompileBrowserMeshNormals">
+    <ItemGroup><NativeLibrary Include="$(NativeIntermediateOutputPath)engine-mesh-normals.o" /></ItemGroup>
+  </Target>
+  <Target Name="ValidateBrowserSdkPayload" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.401' or '$(RuntimeIdentifier)' != 'browser-wasm' or '$(PublishAot)' == 'true'" Text="Browser SDK profile requires fixed .NET 10.0.401 / browser-wasm / NativeAOT-LLVM." />
+    <Error Condition="'@(ProjectReference)' != ''" Text="Browser binary SDK games cannot reference engine projects." />
+    <Exec Command="&quot;$(EMSDK_NODE)&quot; &quot;$(BrowserSdkRoot)tools/sdk.cjs&quot; validate &quot;$(MSBuildProjectDirectory)&quot; &quot;$(BrowserSdkRoot)&quot; &quot;$(BrowserSdkManifestSha256)&quot;" />
+  </Target>
+  <Target Name="ExcludeBrowserSdkSources" BeforeTargets="CoreCompile"><ItemGroup><Compile Remove="$(BrowserSdkRoot)**;Content/**/*.cs;Rendering/**/*.cs" /></ItemGroup></Target>
+</Project>

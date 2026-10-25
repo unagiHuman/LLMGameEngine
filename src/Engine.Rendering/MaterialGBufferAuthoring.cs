@@ -10,6 +10,7 @@ public static partial class MaterialShaderAuthoring
     public static void ValidateGBuffer(ShaderProgram fragment, ShaderProgram vertex, RenderGBufferLayout layout)
     {
         ArgumentNullException.ThrowIfNull(fragment); ArgumentNullException.ThrowIfNull(vertex); ArgumentNullException.ThrowIfNull(layout);
+        if(IsStraightAlpha(fragment))throw new RenderContractException("GBUFFER_STRAIGHT_ALPHA_SURFACE_UNSUPPORTED");
         if(IsPremultiplied(fragment))throw new RenderContractException("GBUFFER_PREMULTIPLIED_SURFACE_UNSUPPORTED");
         if (fragment.SurfaceOutputs is null) throw new RenderContractException("GBUFFER_SURFACE_REQUIRED");
         if (fragment.SurfaceOutputs.LightingRadiance is {} radiance) throw ShaderErrors.Fail("GBUFFER_LIGHTING_RECIPE_UNSUPPORTED",
@@ -31,6 +32,9 @@ public static partial class MaterialShaderAuthoring
         ValidateGBuffer(fragment, vertex, layout);
         string source = Wrap(fragment, vertex, fixedForwardSource);
         if(layout.UsesDeformationMotion)source=WrapGBufferDeformationVertex(source);
+        source=source.Replace("[[vk::location(5)]] nointerpolation uint objectId:TEXCOORD4;", "[[vk::location(5)]] nointerpolation uint objectId:TEXCOORD4; [[vk::location(8)]] nointerpolation float2 lodCoverage:TEXCOORD7;")
+            .Replace("o.material=i.material;o.objectId=i.objectId;", "o.material=i.material;o.objectId=i.objectId;o.lodCoverage=float2(i.n0.w,i.n1.w);");
+        source+="\nbool _engineLodKeep(float2 pixel,float2 mask){if(all(mask==0))return true;uint2 p=uint2(floor(pixel))&7u;uint rank=0;for(uint bit=0;bit<3;bit++){rank|=(((p.x>>bit)&1u)^((p.y>>bit)&1u))<<(5u-2u*bit);rank|=((p.y>>bit)&1u)<<(4u-2u*bit);}float value=(float(rank)+.5)/64.0;return value>=mask.x&&value<mask.y;}\n";
         const string signature = "FragmentOutput fragmentMain(";
         int at = source.IndexOf(signature, StringComparison.Ordinal), start = at < 0 ? -1 : source.IndexOf('{', at);
         if (start < 0) throw new RenderContractException("GBUFFER_WRAPPER_SOURCE");
@@ -63,6 +67,9 @@ public static partial class MaterialShaderAuthoring
             for (int a = 0; a < attachments.Length; a++) body.AppendLine($"o.plane{a}=asfloat(uint4(0x7fc00000u));");
             body.AppendLine("return o;}");
         }
+        // Keep Surface and attachment numeric rejection ahead of cutout so coverage cannot hide invalid values.
+        body.AppendLine("if(!_engineLodKeep(i.position.xy,i.lodCoverage))discard;");
+        if(IsMasked(fragment))body.AppendLine("if(_engineAuthoredSurface.baseColor.w<.5)discard;");
         declarations.Append($"uint objectId:SV_Target{layout.ObjectIdLocation};}};"); body.AppendLine("return o;\n}");
         source = source[..start] + body + source[end..];
         source = source.Replace(signature, "_engineGBufferOutput " + GBufferFragmentEntry + "(", StringComparison.Ordinal);

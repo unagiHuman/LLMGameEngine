@@ -1,0 +1,45 @@
+using System.Numerics;
+using Engine.Assets;
+using Engine.Gameplay;
+using Engine.Gameplay.Scene;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+
+namespace Samples.Scene;
+
+public static class SceneCapture
+{
+    public static void Run(PrimitiveScene game,string shaders,string output,string? model)
+    {
+        var builder=new RenderSceneBuilder().AddCamera("main",Camera(new(5,4,8)));
+        using var physics=game.Bind(builder,"primitives");
+        GltfRenderBinding? imported=null;GltfRenderInstance? instance=null;
+        try
+        {
+            if(model is not null){imported=GltfRenderBinding.Register(GltfSceneImporter.ImportFile(model),builder,"model");instance=imported.Instantiate("model",Matrix4x4.CreateTranslation(0,1,-2),100);}
+            string Shader(string name)=>Path.Combine(shaders,name);
+            var paths=new ForwardShaderPaths(Shader("forward.vert.spv"),Shader("forward.frag.spv"),Shader("shadow.vert.spv"),Shader("ui.vert.spv"),Shader("ui.frag.spv"),Shader("forward.frag.spv.reflection.json"))
+                {MaterialPackage=MaterialShaderPackage.Load(Shader("material-default/package.json"))};
+            var renderer=new ForwardRenderer(paths);int near,far;
+            try
+            {
+                near=Draw("near",new(5,3.5f,7));far=Draw("far",new(10,8,16));if(near<=far||far==0)throw new Exception("SCENE_NOT_VISIBLE");
+                for(int i=0;i<12;i++){float t=i/11f;_ = Draw("travel-"+i.ToString("D2"),new(5+5*t,3.5f+4.5f*t,7+9*t));}
+            }
+            finally{renderer.Dispose();}
+            var resources=renderer.Resources();if(resources.Live!=0||resources.AllocationBytes!=0)throw new Exception("SCENE_GPU_RETAINED");
+            File.WriteAllText(Path.Combine(output,"gpu.json"),"{\"status\":\"passed\",\"frames\":14,\"nearPixels\":"+near+",\"farPixels\":"+far+",\"created\":"+resources.Created+",\"destroyed\":"+resources.Destroyed+",\"allocationBytes\":0}");
+            int Draw(string name,Vector3 eye)
+            {
+                builder.SetCamera("main",Camera(eye));string state="{\"tick\":"+game.Session.Tick+"}",h=GameFormat.Hash(state);
+                var frame=builder.BuildFrame(new("scene-game",h,state,h,h,checked((int)game.Session.Tick),1,1),"main",shadowEnabled:false);
+                var capture=renderer.Capture(frame.ToForwardFrameInput());Png.Write(Path.Combine(output,name+".png"),capture.ColorRgba,capture.Width,capture.Height);
+                if(name=="near"&&model is not null&&!capture.ObjectIds.Any(i=>i>=100))throw new Exception("IMPORTED_MODEL_NOT_VISIBLE");
+                if(name=="near")File.WriteAllText(Path.Combine(output,"render-scene.json"),RenderSceneDocument.FromScene(frame.ToForwardFrameInput().Scene).CanonicalJson);
+                return capture.ObjectIds.Count(i=>i!=0);
+            }
+        }
+        finally{instance?.Dispose();imported?.Dispose();}
+    }
+    private static ForwardCamera Camera(Vector3 eye)=>ForwardCamera.Create(eye,new(0,1,0),new(5,7,4),Vector3.Zero) with{Ambient=.35f};
+}

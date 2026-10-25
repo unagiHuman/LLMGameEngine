@@ -1,0 +1,19 @@
+# glTF Skeleton／Skin／Clip v1
+
+2026-10-20。G5の最初の範囲として、既存glTF reader・SceneGraph・Forward Mesh更新・Tween時計へ、Joint／Inverse Bind MatrixとTRS Animationを接続する。Windowsで独立DLLゲームから取込・再生・保存復元・実描画を確認する。静的取込の既存defaultと保存形式は維持し、`GltfImportOptions.IncludeSkinsAndAnimations`で明示的に有効にする。
+
+取込は最大32skin・skin当たり1〜32joint、4influence／vertex、64clip・128channel／clip・4096key／channel・全65536key。既存64MiB cooked上限を維持する。JOINTS_0はunsigned byte／short、WEIGHTS_0はfloat／normalized byte／short、IBMはfloat MAT4。省略IBMはidentity。skinに応じたjoint index、共通rootと選択Scene所属、非負weight／正の合計を検査する。weight合計の1からの差が0.001以内なら正規化し、それより大きい差は拒否する。複数influence set・morph・圧縮extensionは明示拒否する。
+
+ClipはTranslation／Rotation／Scale、STEP・LINEAR・CUBICSPLINEを保持する。時間は有限・非負・厳密昇順、channel重複・matrix nodeへのTRS animation・不正Quaternionを拒否する。sample範囲外は端へclamp、rotation LINEARはshortest-path Slerp、Cubicは時間で接線をscaleしたHermiteの後にQuaternionを正規化する。animatedでないTRS成分は元の値を保ち、選択Scene外のchannelは描画poseへ適用しない。
+
+SkinningはpresentationのCPUで行い、Simulation／ECSへfloat結果を戻さない。row-vector表現の`inverseBind * jointWorld`をweight合成してvertexとNormalを変形する。skinned mesh nodeのworldは二重適用せず、instance配置は共通rootへ適用する。新span overloadは1jointを扱い、既存CpuSkinningの旧overloadの契約は維持する。Normalは合成matrixのinverse transposeを使う。特異／非有限matrixを拒否し、destinationは全vertex成功後に交換する。
+
+動くinstanceはgeometryを専有し、同じassetを複数体再生してもposeを共有しない。全mesh／transform更新を既存RenderSceneBuilderのcandidateへstageし、失敗時には前poseとrendererを保持する。静的GltfRenderBindingへskin付きassetを渡すと、bind poseで黙って表示せず明示拒否する。公開Instanceはsingle writer、Disposeでinstance→geometry／materialを回収する。
+
+再生は既存Tween時計のPause／Play／Restart／Cancel／Seek／Loop／PingPong／逆再生を使う。速度0〜1e6、時計の既存上限を維持する。`SKELP001`は200byte、asset／clip／設定と時計をhashで結び、復元失敗時は全player状態を維持する。playerとrenderへのApplyは別の明示操作で、全gameのatomic checkpointではない。
+
+代表成功と重大失敗保持、独立oracleの2joint変形、1joint・integer weight・欠落IBM・非uniform scale・Cubic／QuaternionをCPU検査する。公式CesiumManの19joint／57channelを独立DLLゲームで再生し、Pause／速度／Seek・保存復元・マウスCamera・近遠／短い移動と資源回収を確認する。NativeAOTでも同じ取込・再生と手書きbinary保存を確認する。
+
+GPU Skinning・Crossfade／Animation Event・State Machine・Root Motion／物理Controller結合・Web・新SDK templateは次工程。新しいGPU shader／passや性能上限の変更は行わず、CPU変形の費用とGPU／CPU画像転送を混同しない。GPU時間／60FPS、自然な接地・写実品質は別の受入とする。
+
+準拠する座標／Skinと補間の意味は [Khronos glTF 2.0仕様](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#skins) と [Animation補間](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#interpolation)を参照。

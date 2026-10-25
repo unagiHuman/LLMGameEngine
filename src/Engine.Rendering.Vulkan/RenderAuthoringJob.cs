@@ -1,10 +1,11 @@
 using Engine.Rendering;
+using System.Diagnostics;
 using System.Numerics;
 
 namespace Engine.Rendering.Vulkan;
 
 /// <summary>Convenient authoring uses the same public graph and owned Cook products as advanced composition.</summary>
-public sealed class RenderAuthoringComposer
+public sealed partial class RenderAuthoringComposer
 {
     private readonly ShaderDevelopmentCooker cooker;
     private readonly CancellationToken cancellation;
@@ -13,6 +14,21 @@ public sealed class RenderAuthoringComposer
     private readonly Dictionary<string, MaterialShaderPackage> programs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, RenderDirectionalShadow> shadows = new(StringComparer.Ordinal);
     private readonly Dictionary<string, RenderDirectionalShadow> materialShadows = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, RenderAuthoredShaderInspection> shaderInspections = new(StringComparer.Ordinal);
+    internal long InspectionTicks { get; private set; }
+    internal int InspectionCount { get; private set; }
+    internal RenderAuthoredShaderInspection[] ShaderInspections => shaderInspections.Values.ToArray();
+    private void CaptureShader(string subject, ShaderProgram program,
+        IReadOnlyDictionary<string, ColorSampleBinding>? samples = null)
+    {
+        long start = Stopwatch.GetTimestamp();
+        try { shaderInspections[subject] = new(subject, program.EntryPoint, program.Stage, program.IrSha256,
+            program.HasComponentAuthoringMetadata, ShaderAuthoringInspection.InspectCost(program),
+            ShaderAuthoringInspection.InspectComponents(program)) { NativeExpressions = ShaderAuthoringInspection.InspectNative(program), Bindings = samples is null ? [] : samples
+                .Select(p => new RenderAuthoredResourceInspection(p.Key, p.Value.Kind, p.Value.Resource,
+                    p.Value.Filter, p.Value.Address)).ToArray() }; }
+        finally { InspectionTicks += Stopwatch.GetTimestamp() - start; InspectionCount++; }
+    }
     internal string? Subject { get; private set; }
     public RenderTargetCompositionBuilder Graph { get; } = new();
     public ColorPipelineBuilder Resources => Graph.Colors;
@@ -24,6 +40,12 @@ public sealed class RenderAuthoringComposer
     internal RenderAuthoringComposer(ShaderDevelopmentCooker cooker, CancellationToken cancellation,ShaderProgram? defaultSurface=null)
     { this.cooker = cooker; this.cancellation = cancellation;this.defaultSurface=defaultSurface; }
     public RenderForwardOutputs Forward(string id, string sceneId, string viewId) => Graph.Forward(id, sceneId, viewId);
+    /// <summary>Explicit late premultiplied raster over the author's current HDR result, using the primary opaque depth.</summary>
+    public RenderColor PremultipliedLayer(string id,RenderColor input,RenderDepth depth,RenderSceneSelection selection)
+    {
+        if(deferred is null)throw new RenderContractException("PREMULTIPLIED_LAYER_DEFERRED_REQUIRED");
+        return Resources.PremultipliedLayer(id,input,depth,selection);
+    }
     /// <summary>Cook registered lighting-free Material surfaces and connect explicit same-pixel HDR lighting. Register Material programs before calling this producer.</summary>
     public RenderDeferredOutputs Deferred(string id,string sceneId,string viewId,RenderGBufferLightingDefinition lighting,
         long memoryBudget=RenderDeferredPipelineDefinition.DefaultMemoryBudget,ShaderProgram? defaultSurface=null,
@@ -32,11 +54,14 @@ public sealed class RenderAuthoringComposer
         IReadOnlyList<RenderDeferredLayerAuthoringDefinition>? layers=null)
     {
         ArgumentNullException.ThrowIfNull(lighting);Subject="deferred:"+id;
+        CaptureShader(Subject + "/lighting", lighting.Program);
+        var selectedSurface = defaultSurface ?? this.defaultSurface ?? MaterialShaderAuthoring.SurfaceFragment();
+        CaptureShader(Subject + "/default-surface", selectedSurface);
         foreach(var shadow in lighting.Binding.Shadows.Values)
             if(!shadows.TryGetValue(shadow.Id,out var declared)||!ReferenceEquals(declared,shadow))throw new RenderContractException("RENDER_SHADOW_OWNER");
-        var geometry=cooker.CookGBuffer(defaultSurface??this.defaultSurface??MaterialShaderAuthoring.SurfaceFragment(),lighting.Layout,cancellation:cancellation).Package;
+        var geometry=cooker.CookGBuffer(selectedSurface,lighting.Layout,cancellation:cancellation).Package;
         var named=new Dictionary<string,RenderGBufferPackage>(StringComparer.Ordinal);
-        foreach(var program in programs)named.Add(program.Key,cooker.CookGBuffer(program.Value.Fragment,lighting.Layout,cancellation:cancellation).Package);
+        foreach(var program in programs)if(!MaterialShaderAuthoring.IsPremultiplied(program.Value.Fragment))named.Add(program.Key,cooker.CookGBuffer(program.Value.Fragment,lighting.Layout,cancellation:cancellation).Package);
         var light=cooker.CookGBufferLighting(lighting,cancellation).Package;
         var guides=guideStorage==RenderDeferredGuideStorage.Decoded?cooker.CookGBufferLighting(RenderDeferredGuidesAuthoring.Definition(lighting.Layout),cancellation).Package:null;
         var extra=new Dictionary<string,RenderDeferredLightingOutput>(StringComparer.Ordinal);
@@ -48,6 +73,7 @@ public sealed class RenderAuthoringComposer
             foreach(var shadow in pair.Value.Binding.Shadows.Values)
                 if(!shadows.TryGetValue(shadow.Id,out var declared)||!ReferenceEquals(declared,shadow))throw new RenderContractException("RENDER_SHADOW_OWNER");
             Subject="deferred-output:"+pair.Key;
+            CaptureShader(Subject, pair.Value.Program);
             extra.Add(pair.Key,new(pair.Key,cooker.CookGBufferLighting(pair.Value,cancellation).Package,pair.Value.Binding));
         }
         var layerDefinitions=new Dictionary<string,RenderDeferredLayerDefinition>(StringComparer.Ordinal);
@@ -58,6 +84,7 @@ public sealed class RenderAuthoringComposer
             foreach(var shadow in layer.Lighting.Binding.Shadows.Values)
                 if(!shadows.TryGetValue(shadow.Id,out var declared)||!ReferenceEquals(declared,shadow))throw new RenderContractException("RENDER_SHADOW_OWNER");
             Subject="deferred-layer:"+layer.Id;
+            CaptureShader(Subject + "/lighting", layer.Lighting.Program);
             if(layer.Lighting.Layout.ContentSha256==lighting.Layout.ContentSha256)
                 layerDefinitions.Add(layer.Id,new(layer.Id,layer.Selection,cooker.CookGBufferLighting(layer.Lighting,cancellation).Package,layer.Lighting.Binding));
             else
@@ -67,7 +94,7 @@ public sealed class RenderAuthoringComposer
                 // removed and the primary packages keep their original byte path.
                 var layerGeometry=cooker.CookGBuffer(defaultSurface??this.defaultSurface??MaterialShaderAuthoring.SurfaceFragment(),layer.Lighting.Layout,cancellation:cancellation).Package;
                 var layerPrograms=new Dictionary<string,RenderGBufferPackage>(StringComparer.Ordinal);
-                foreach(var program in programs)layerPrograms.Add(program.Key,cooker.CookGBuffer(program.Value.Fragment,layer.Lighting.Layout,cancellation:cancellation).Package);
+                foreach(var program in programs)if(!MaterialShaderAuthoring.IsPremultiplied(program.Value.Fragment))layerPrograms.Add(program.Key,cooker.CookGBuffer(program.Value.Fragment,layer.Lighting.Layout,cancellation:cancellation).Package);
                 layerDefinitions.Add(layer.Id,new(layer.Id,layer.Selection,cooker.CookGBufferLighting(layer.Lighting,cancellation).Package,
                     layer.Lighting.Binding,layerGeometry,layerPrograms));
             }
@@ -103,6 +130,7 @@ public sealed class RenderAuthoringComposer
     public RenderColor Color(string id, RenderColor input, RenderShaderDefinition shader, RenderColor? auxiliary = null)
     {
         Subject = "pass:user-" + id;
+        ArgumentNullException.ThrowIfNull(shader); CaptureShader(Subject, shader.Program, shader.Samples);
         if (shader.Kind != RenderShaderKind.Color) throw new RenderContractException("AUTHORING_SHADER_KIND");
         ValidateSampleShadows(shader);var package = cooker.Cook(shader, cancellation).Package;
         var output = Resources.Shader(id, input, package, shader.Uniforms, auxiliary, shader.Samples);
@@ -115,6 +143,7 @@ public sealed class RenderAuthoringComposer
     public void Compute(string id, RenderStorageBuffer output, RenderShaderDefinition shader, RenderComputeUpdateMode updateMode)
     {
         Subject = "pass:user-" + id;
+        ArgumentNullException.ThrowIfNull(shader); CaptureShader(Subject, shader.Program, shader.Samples);
         if (shader.Kind != RenderShaderKind.Compute) throw new RenderContractException("AUTHORING_SHADER_KIND");
         ValidateSampleShadows(shader);var package = cooker.Cook(shader, output.Format,cancellation).Package;
         Resources.Compute(id, package, output, updateMode, shader.Uniforms, shader.Samples);
@@ -124,6 +153,7 @@ public sealed class RenderAuthoringComposer
     public void ComputePair(string id,RenderShaderDefinition shader,RenderComputeOutputBinding first,RenderComputeOutputBinding second,RenderComputeUpdateMode updateMode=RenderComputeUpdateMode.EveryFrame)
     {
         Subject="pass:user-"+id;ArgumentNullException.ThrowIfNull(shader);ArgumentNullException.ThrowIfNull(first);ArgumentNullException.ThrowIfNull(second);
+        CaptureShader(Subject, shader.Program, shader.Samples);
         if(shader.Kind!=RenderShaderKind.Compute)throw new RenderContractException("AUTHORING_SHADER_KIND");
         ValidateSampleShadows(shader);var package=cooker.Cook(shader,RenderBufferFormat.Rgba32Float,cancellation).Package;
         Resources.ComputePair(id,package,first,second,updateMode,shader.Uniforms,shader.Samples);
@@ -133,6 +163,7 @@ public sealed class RenderAuthoringComposer
     public MaterialProgramBinding Material(string id, RenderShaderDefinition shader)
     {
         Subject = "material-program:" + id;
+        ArgumentNullException.ThrowIfNull(shader); CaptureShader(Subject, shader.Program, shader.Samples);
         if(deferred is not null)throw new RenderContractException("DEFERRED_MATERIAL_REGISTRATION_ORDER");
         if (shader.Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
         // Validate the public ID and binding before invoking the compiler.
@@ -162,8 +193,19 @@ public sealed class RenderAuthoringComposer
 public sealed record RenderAuthoringBuildResult(bool Succeeded, ColorPipelinePlan? Plan, MaterialProgramLibrary? MaterialPrograms,
     RenderingAuthoringDiagnostic[] Diagnostics, int CookCount, int CacheHits)
 {
+    /// <summary>CPU wall time. Inspection is nested inside Compose; never add it twice.</summary>
+    public RenderAuthoringCpuTiming? CpuTiming { get; init; }
+    /// <summary>Development diagnostics captured before Cook; independent of Plan/IR serialization.</summary>
+    private readonly RenderAuthoredShaderInspection[] shaderInspections = [];
+    public RenderAuthoredShaderInspection[] ShaderInspections {
+        get => shaderInspections.Select(RenderAuthoredShaderInspection.Copy).ToArray();
+        init => shaderInspections = value.Select(RenderAuthoredShaderInspection.Copy).ToArray();
+    }
     public ColorPipelinePlan RequirePlan() => Plan ?? throw new RenderContractException(Diagnostics.FirstOrDefault()?.Code ?? "AUTHORING_PLAN_MISSING");
 }
+public sealed record RenderAuthoringCpuTiming(double ComposeMilliseconds, double TargetCompileMilliseconds,
+    double MaterialLibraryMilliseconds, double InspectionMilliseconds, int InspectionCount,
+    double ResultInspectionCopyMilliseconds, double TotalMilliseconds);
 public sealed record RenderAuthoringApplyResult(bool Applied, long Revision, RenderAuthoringBuildResult? Build,
     PipelineApplyResult? Application, RenderingAuthoringDiagnostic[] Diagnostics);
 
@@ -185,17 +227,37 @@ public sealed partial class RenderAuthoringJob
     {
         Own(); ArgumentNullException.ThrowIfNull(compose); int cooked = cooker.CookCount, hits = cooker.CacheHits;
         var builder = new RenderAuthoringComposer(cooker, cancellation,defaultSurface);
+        long begin = Stopwatch.GetTimestamp(), stage = begin;
+        double composeMilliseconds = 0, targetMilliseconds = 0, libraryMilliseconds = 0;
+        int currentStage = 1;
+        RenderAuthoringBuildResult Finish(RenderAuthoringBuildResult result)
+        {
+            long copyStart = Stopwatch.GetTimestamp();
+            var copied = result with { ShaderInspections = builder.ShaderInspections };
+            double copiedMilliseconds = Stopwatch.GetElapsedTime(copyStart).TotalMilliseconds;
+            return copied with { CpuTiming = new(composeMilliseconds, targetMilliseconds, libraryMilliseconds,
+                builder.InspectionTicks * 1000d / Stopwatch.Frequency, builder.InspectionCount,
+                copiedMilliseconds, Stopwatch.GetElapsedTime(begin).TotalMilliseconds) };
+        }
         try
         {
             cancellation.ThrowIfCancellationRequested(); var output = compose(builder); cancellation.ThrowIfCancellationRequested();
-            var plan = builder.Graph.Compile(output, profile, capabilities, requirements);builder.ValidateShadows(plan); var programs = builder.Programs;
-            return new(true, plan, programs, [], cooker.CookCount - cooked, cooker.CacheHits - hits);
+            composeMilliseconds = Stopwatch.GetElapsedTime(stage).TotalMilliseconds; currentStage = 2; stage = Stopwatch.GetTimestamp();
+            var plan = builder.Graph.Compile(output, profile, capabilities, requirements);builder.ValidateShadows(plan);
+            targetMilliseconds = Stopwatch.GetElapsedTime(stage).TotalMilliseconds; currentStage = 3; stage = Stopwatch.GetTimestamp();
+            var programs = builder.Programs;
+            libraryMilliseconds = Stopwatch.GetElapsedTime(stage).TotalMilliseconds; currentStage = 0;
+            return Finish(new(true, plan, programs, [], cooker.CookCount - cooked, cooker.CacheHits - hits));
         }
         catch (Exception e) when (Recoverable(e))
         {
+            double failedMilliseconds = Stopwatch.GetElapsedTime(stage).TotalMilliseconds;
+            if (currentStage == 1) composeMilliseconds = failedMilliseconds;
+            else if (currentStage == 2) targetMilliseconds = failedMilliseconds;
+            else if (currentStage == 3) libraryMilliseconds = failedMilliseconds;
             var diagnostic = RenderingAuthoringDiagnostics.FromException(e, builder.Subject, target: profile.Target,
                 connectionPath: builder.Subject is { } subject ? [subject] : []);
-            return new(false, null, null, [diagnostic], cooker.CookCount - cooked, cooker.CacheHits - hits);
+            return Finish(new(false, null, null, [diagnostic], cooker.CookCount - cooked, cooker.CacheHits - hits));
         }
     }
     public RenderAuthoringApplyResult TryApply(PipelineDevelopmentSession session, long expectedRevision, RenderSceneFrame scene,

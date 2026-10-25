@@ -1,0 +1,8 @@
+{
+  "sha256": "26f3ae83a89a52640f3979df81eb50a431e75c83d5c18f1487325a39ee84fb73",
+  "source": "Emscripten 3.1.56 / system/lib/libc/musl/src/crypt/crypt_sha256.c",
+  "license": "SHA256 file is public domain; musl whole MIT notice is musl-COPYRIGHT",
+  "schemaVersion": 1,
+  "modifications": "none; engine wrapper includes the complete file, renames its unused password crypt symbol and invokes standard SHA256 init/update/sum",
+  "emsdkCommit": "ca7b40ae222a2d8763b6ac845388744b0e57cfb7"
+}

@@ -19,6 +19,12 @@ public static class Program
     {
         try
         {
+            if(args.Contains("--prepare-scene-material",StringComparer.Ordinal))
+            {
+                ValidateBinaryArguments(args,["--prepare-scene-material","--output"]);
+                _=Engine.Rendering.Vulkan.ShaderDevelopmentCooker.CookMaterialToDirectory(Engine.Rendering.MaterialShaderAuthoring.Fragment(),Engine.Rendering.MaterialShaderAuthoring.Vertex(),Arg(args,"--prepare-scene-material"),Arg(args,"--output"));
+                return 0;
+            }
             if(args.Contains("--verify-binary-sdk",StringComparer.Ordinal))
             {
                 ValidateBinaryArguments(args,["--verify-binary-sdk","--profile","--manifest-sha256"]);
@@ -49,6 +55,14 @@ public static class Program
         if(descriptor.SchemaVersion==9){if(binary is not null)throw new GameException("SDK_BINARY_PROFILE");PhysicsControllerDevelopmentTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output);return;}
         binary?.SelectProfile(descriptor.Id,descriptor.PublicProjects);
         binary?.PrepareOutput(output);
+        if(descriptor.SchemaVersion==10){SceneGameTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
+        if(descriptor.SchemaVersion==31){SceneHostTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
+        if(descriptor.SchemaVersion==33){BrowserSceneTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
+        if(descriptor.SchemaVersion==34){BrowserSurfaceTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
+        if(descriptor.SchemaVersion==32){BrowserHostTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
+        if(descriptor.SchemaVersion is >=26 and <=30){SceneG6Template.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
+        if(descriptor.SchemaVersion is >=23 and <=25){SceneAnimationTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
+        if(descriptor.SchemaVersion is >=11 and <=22){SceneWindowTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
         if(descriptor.SchemaVersion==8){PhysicsMutableControllerDevelopmentTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
         if(descriptor.SchemaVersion is 5 or 6 or 7){PhysicsMutableDevelopmentTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
         if(descriptor.SchemaVersion==4){PhysicsWalkDevelopmentTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework><LangVersion>14.0</LangVersion><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
+    <OutputType>Exe</OutputType><UseAppHost>false</UseAppHost><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="Engine.Core" /><ProjectReference Include="Engine.Gameplay" /><ProjectReference Include="Engine.Gameplay.Browser.Runtime" /><ProjectReference Include="Engine.Assets" /><ProjectReference Include="Engine.Rendering" /><ProjectReference Include="Engine.Platform.Windows" /><ProjectReference Include="Engine.Rendering.Vulkan" /></ItemGroup>
+</Project>

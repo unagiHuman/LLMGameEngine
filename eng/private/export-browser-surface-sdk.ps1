@@ -1,0 +1,39 @@
+# Cook at SDK export; consumers load only owned binaries and shader products.
+function Export-BrowserSurfaceSdkPayload {
+    $taskSurfaceStage=Join-Path $taskEvidence 'browser-surface'
+    $taskSurfaceTool=Join-Path $taskSurfaceStage 'tool'
+    $taskSurfaceFixed=Join-Path $taskSurfaceStage 'fixed'
+    & (Join-Path $taskRoot 'eng/build-pipeline-shaders.ps1') -OutputDirectory $taskSurfaceFixed
+    Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/effects.comp.spv') 'shaders/effects.comp.spv'
+    Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/hdr-alpha.frag.spv') 'shaders/hdr-alpha.frag.spv'
+    Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/hdr-alpha.frag.spv.reflection.json') 'shaders/hdr-alpha.frag.spv.reflection.json'
+    & $taskDotnet build (Join-Path $taskRoot 'src/Engine.Rendering.WebGpu.Tool/Engine.Rendering.WebGpu.Tool.csproj') -c Release -p:PublishAot=false -p:NuGetAudit=false -p:RestoreLockedMode=false --artifacts-path (Join-Path $taskSurfaceStage 'build') -m:1 -nr:false -p:UseSharedCompilation=false -o $taskSurfaceTool 2>&1|Tee-Object (Join-Path $taskEvidence 'surface-tool.log')
+    if($LASTEXITCODE-ne0){throw 'Surface SDK cooker build failed'}
+    $taskSurfaceLock=Get-Content -LiteralPath (Join-Path $taskRoot 'eng/shader-toolchain.json') -Raw|ConvertFrom-Json
+    $taskCompiler=Join-Path $taskRoot ('.tools/slang-'+$taskSurfaceLock.version+'/bin/slangc.exe')
+    if(-not$taskCompiler){throw 'Pinned shader compiler missing'}
+    $taskSurfaceProducts=Join-Path $taskSurfaceStage 'products'
+    $taskAlphaProducts=Join-Path $taskSurfaceStage 'scene-alpha'
+    & $taskDotnet (Join-Path $taskSurfaceTool 'Engine.Rendering.WebGpu.Tool.dll') scene-alpha-sdk $taskRoot $taskAlphaProducts $taskCompiler
+    if($LASTEXITCODE-ne0){throw 'Scene alpha shader cook failed'}
+    foreach($taskFile in Get-ChildItem -LiteralPath (Join-Path $taskAlphaProducts 'material-alpha') -File){Copy-SdkFile $taskFile.FullName ('shaders/material-alpha/'+$taskFile.Name)}
+    foreach($taskFile in Get-ChildItem -LiteralPath (Join-Path $taskAlphaProducts 'shaders') -File){Copy-SdkFile $taskFile.FullName ('web/browser-scene/shaders/'+$taskFile.Name)}
+    & $taskDotnet (Join-Path $taskSurfaceTool 'Engine.Rendering.WebGpu.Tool.dll') surface-sdk $taskRoot (Join-Path $script:SdkOutput 'shaders') $taskSurfaceProducts $taskCompiler 2>&1|Tee-Object (Join-Path $taskEvidence 'surface-cook.log')
+    if($LASTEXITCODE-ne0){throw 'Surface SDK shader cook failed'}
+    foreach($taskRuntime in @('coreclr','nativeaot','wasm')){
+        foreach($taskDll in Get-ChildItem -LiteralPath (Join-Path $script:SdkOutput ('lib/browser-scene/'+$taskRuntime)) -Filter '*.dll' -File){Copy-SdkFile $taskDll.FullName ('lib/browser-surface/'+$taskRuntime+'/'+$taskDll.Name)}
+    }
+    Copy-SdkFile (Join-Path $taskRoot 'eng/binary-sdk/browser-surface.props') 'build/browser-surface.props'
+    Copy-SdkFile (Join-Path $taskSurfaceProducts 'surface.dpv') 'shaders/browser-surface/surface.dpv'
+    foreach($taskFile in Get-SdkFiles (Join-Path $taskSurfaceProducts 'web/plan')){Copy-SdkFile (Join-Path $taskSurfaceProducts ('web/plan/'+$taskFile.path)) ('web/browser-surface/plan/'+$taskFile.path)}
+    foreach($taskFile in Get-SdkFiles (Join-Path $taskSurfaceProducts 'web/shaders')){Copy-SdkFile (Join-Path $taskSurfaceProducts ('web/shaders/'+$taskFile.path)) ('web/browser-surface/shaders/'+$taskFile.path)}
+    foreach($taskFile in Get-ChildItem -LiteralPath (Join-Path $taskRoot 'src/Engine.Rendering.WebGpu') -Filter 'webgpu*.mjs' -File){Copy-SdkFile $taskFile.FullName ('web/browser-surface/engine/'+$taskFile.Name)}
+    Copy-SdkFile (Join-Path $taskRoot 'eng/binary-sdk/verify-browser-surface.cjs') 'tools/browser-surface/verify-game.cjs'
+    # Cook host and pinned compiler are development tools, never runtime game dependencies.
+    Copy-SdkFile (Join-Path $taskRoot 'eng/binary-sdk/cook-game.ps1') 'cook-game.ps1'
+    foreach($taskFile in Get-ChildItem -LiteralPath $taskSurfaceTool -File){Copy-SdkFile $taskFile.FullName ('tools/surface-cook/'+$taskFile.Name)}
+    $taskCookPrefix='tools/surface-cook/root/'
+    foreach($taskSource in @('eng/shader-toolchain.json','assets/shaders/w66-forward/forward.slang','assets/shaders/pipeline/hdr.slang','assets/shaders/pipeline/effects.slang','.tools/downloads/slang-2026.19-windows-x86_64.zip')){Copy-SdkFile (Join-Path $taskRoot $taskSource) ($taskCookPrefix+$taskSource)}
+    foreach($taskFile in Get-ChildItem -LiteralPath (Join-Path $taskRoot '.tools/slang-2026.19/bin') -File){Copy-SdkFile $taskFile.FullName ($taskCookPrefix+'.tools/slang-2026.19/bin/'+$taskFile.Name)}
+    Copy-SdkFile (Join-Path $taskRoot '.tools/slang-2026.19/LICENSE') 'notices/slang/LICENSE'
+}

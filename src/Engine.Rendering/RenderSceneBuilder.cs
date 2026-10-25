@@ -16,6 +16,12 @@ public readonly record struct RenderSceneValidationObservation(string Mode,long 
     public long CameraHeadroomReuses{get;init;}
     /// <summary>Changed-camera proofs with insufficient headroom that used the original complete vertex loop. This is not an error count.</summary>
     public long CameraHeadroomFallbacks{get;init;}
+    /// <summary>Private Mesh validations attempted, including rejected frames. Public registration checks are separate.</summary>
+    public long MeshScans{get;init;}
+    /// <summary>Complete Mesh scans skipped by an exact, previously validated private Mesh reference.</summary>
+    public long MeshScanReuses{get;init;}
+    /// <summary>Current private Mesh proofs; at most 128, with retired geometry removed immediately.</summary>
+    public int CachedMeshes{get;init;}
 }
 
 /// <summary>A directional light for the current Forward profile. Ambient and exposure remain camera parameters.</summary>
@@ -47,10 +53,14 @@ public sealed partial class RenderSceneBuilder
     private readonly bool legacyBuilderValidation;
     private Dictionary<string,VertexValidationReceipt> vertexValidationReceipts=new(StringComparer.Ordinal);
     private long vertexScans,vertexScanReuses,cameraHeadroomReuses,cameraHeadroomFallbacks;
+    // These references belong only to this builder and immutable private frames. A proof is
+    // published only after the actual copied Mesh and the complete frame passed validation.
+    private HashSet<ForwardMesh> meshValidationReceipts=new(ReferenceEqualityComparer.Instance);
+    private long meshScans,meshScanReuses;
     public RenderSceneBuilder():this(Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_BUILDER_VALIDATION")=="1"){}
     private RenderSceneBuilder(bool legacyBuilderValidation)=>this.legacyBuilderValidation=legacyBuilderValidation;
     public RenderSceneValidationObservation InspectValidation()=>new(legacyBuilderValidation?"legacy-comparison":"exact-owned-instance-vertices",vertexScans,vertexScanReuses,vertexValidationReceipts.Count)
-    {CameraHeadroomReuses=cameraHeadroomReuses,CameraHeadroomFallbacks=cameraHeadroomFallbacks};
+    {CameraHeadroomReuses=cameraHeadroomReuses,CameraHeadroomFallbacks=cameraHeadroomFallbacks,MeshScans=meshScans,MeshScanReuses=meshScanReuses,CachedMeshes=meshValidationReceipts.Count};
     // Mesh references in these receipts come only from this builder's private copied arrays. No
     // mutator changes those arrays in place; a replacement always installs a new private copy.
     private readonly record struct MaximumPosition(double X,double Y,double Z);
@@ -132,12 +142,12 @@ public sealed partial class RenderSceneBuilder
         return this;
     }
 
-    /// <summary>Texture2DAsset already owns its pixels. The current profile accepts opaque sRGB RGBA8 base maps.</summary>
+    /// <summary>Own an sRGB RGBA8 base map. The bound material decides whether alpha is supported.</summary>
     public RenderSceneBuilder AddTexture(string id, Texture2DAsset texture)
     {
         BeginEdit(RenderSceneElementKind.Texture, id);
         Id(id); ArgumentNullException.ThrowIfNull(texture); Capacity(textures.Count, 128);
-        if (texture.ColorSpace != TextureColorSpace.Srgb || !texture.Opaque)
+        if (texture.ColorSpace != TextureColorSpace.Srgb)
             throw new RenderContractException("SCENE_BUILDER_TEXTURE_UNSUPPORTED");
         Add(textures, id, texture);
         Register(RenderSceneElementKind.Texture, id); Changed(RenderSceneChangeImpact.Resources | RenderSceneChangeImpact.Topology);
@@ -156,6 +166,16 @@ public sealed partial class RenderSceneBuilder
         var material = new ForwardMaterial(id, colorLinear, metallic, roughness, [255, 255, 255, 255],
             new string('0', 64), sourceSymbol);
         return AddMaterialCore(material, textureId, true);
+    }
+
+    /// <summary>Create a sorted straight-alpha or alpha-weighted additive default HDR material.</summary>
+    public RenderSceneBuilder AddTransparentMaterial(string id, Vector4 colorLinear, bool additive = false,
+        float metallic = 0, float roughness = .5f, string? textureId = null,
+        string sourceSymbol = "RenderSceneBuilder.AddTransparentMaterial")
+    {
+        Id(id);
+        return AddMaterialCore(new ForwardMaterial(id,colorLinear,metallic,roughness,[255,255,255,255],new string('0',64),sourceSymbol)
+        {Blend=additive?ForwardMaterialBlend.AlphaAdditive:ForwardMaterialBlend.AlphaBlend},textureId,true);
     }
 
     /// <summary>Bind a named Material Program and its owned per-material inputs. The renderer resolves the program registry.</summary>
@@ -259,6 +279,7 @@ public sealed partial class RenderSceneBuilder
         string profile = "Desktop", bool shadowEnabled = true, bool instanced = true,
         ForwardCamera? directionalShadowSelectionCamera=null)
     {
+        using var diagnostic=RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.BuilderFrame);
         ArgumentNullException.ThrowIfNull(binding); Id(cameraId);
         var camera = Find(cameras, cameraId);
         if (lightId is not null)
@@ -267,6 +288,7 @@ public sealed partial class RenderSceneBuilder
             camera = camera with { LightViewProjection = light.ViewProjection, DirectionToLight = light.DirectionToLight,
                 LightColor = light.Color, LightIntensity = light.Intensity };
         }
+        var meshRevision=Revision;
         var privateMeshes=meshes.Values.ToArray();
         // Registration/replacement owns these arrays and never mutates them in place. The private
         // frame may retain them; public export and the renderer bridge still copy their storage.
@@ -309,10 +331,21 @@ public sealed partial class RenderSceneBuilder
             if(!legacyBuilderValidation)nextReceipts.Add(instance.SourceEntityId,next??VertexValidationReceipt.Create(mesh,instance,camera));
             return false;
         }
-        var validated=ForwardFrameValidation.ValidateOwned(input,ReuseVertices);
+        bool ReuseMesh(ForwardMesh mesh)
+        {
+            if(!legacyBuilderValidation&&meshValidationReceipts.Contains(mesh)){meshScanReuses++;return true;}
+            meshScans++;return false;
+        }
+        var validated=ForwardFrameValidation.ValidateOwned(input,ReuseVertices,ReuseMesh);
+        // A diagnostic callback can invoke an edit on this thread. Do not add proofs from
+        // an older snapshot over the current owner after any reentrant revision change.
+        var nextMeshReceipts=meshRevision!=Revision?meshValidationReceipts:
+            legacyBuilderValidation?new HashSet<ForwardMesh>(ReferenceEqualityComparer.Instance)
+            :new HashSet<ForwardMesh>(privateMeshes,ReferenceEqualityComparer.Instance);
         // Publish receipts only after the complete private frame, including Binding and UI, passed.
         // One entry per current instance retains at most 4096 proofs, with no accumulating pose history.
         vertexValidationReceipts=nextReceipts;
+        meshValidationReceipts=nextMeshReceipts;
         return new(input, cameraId, lightId, Revision, LastChange?.Impact ?? RenderSceneChangeImpact.None,validated);
     }
 
@@ -337,7 +370,8 @@ public sealed partial class RenderSceneBuilder
     private static T Find<T>(IDictionary<string, T> items, string id)
         => items.TryGetValue(id, out var value) ? value : throw new RenderContractException("SCENE_BUILDER_REFERENCE");
 
-    internal static ForwardMesh CopyMesh(ForwardMesh mesh) => mesh with { Vertices = mesh.Vertices.ToArray(), Indices = mesh.Indices.ToArray() };
+    internal static ForwardMesh CopyMesh(ForwardMesh mesh)
+    {using var diagnostic=RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.MeshCopy);return mesh with { Vertices = mesh.Vertices.ToArray(), Indices = mesh.Indices.ToArray() };}
     internal static ForwardMaterial CopyMaterial(ForwardMaterial material) => material with { BaseColorSrgbRgba = material.BaseColorSrgbRgba.ToArray() };
     private static string MaterialHash(ForwardMaterial material)
     {
@@ -351,6 +385,7 @@ public sealed partial class RenderSceneBuilder
             writer.Write(material.BaseTexture?.ContentSha256 ?? "");
             if(material.ProgramBinding is {} binding)writer.Write(binding.StaticContentSha256);
             if(material.Blend!=ForwardMaterialBlend.Opaque){writer.Write("forward-material-blend-v1");writer.Write((int)material.Blend);}
+            if(material.AuthorOrderedPremultiplied)writer.Write("author-ordered-premultiplied-v1");
         }
         return Convert.ToHexStringLower(SHA256.HashData(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))));
     }
@@ -385,6 +420,8 @@ public sealed class RenderSceneFrame
     }
 
     public ForwardFrameInput ToForwardFrameInput() => CopyInput();
+    /// <summary>CPU-mesh picking of this owned frame. GPU deformation, shader coverage and UI are separate domains.</summary>
+    public RenderScenePicker CreatePicker() => new(input.Scene, AuthoringRevision);
     /// <summary>Replace this owned snapshot's raster view, preserving assets and authoring identity.
     /// An explicit preview may retain the original Cascade selection view; its shadow maps are not refitted.
     /// Camera-dependent Pass parameters remain the caller's responsibility.</summary>

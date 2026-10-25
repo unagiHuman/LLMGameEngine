@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Gameplay/Engine.Gameplay.csproj" Condition="'$(EngineProductRoot)' == ''" />
+    <Reference Include="Engine.Core;Engine.Gameplay" Condition="'$(EngineProductRoot)' != ''"><HintPath>$(EngineProductRoot)/%(Identity).dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

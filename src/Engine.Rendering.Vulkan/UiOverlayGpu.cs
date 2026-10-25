@@ -1,0 +1,171 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Engine.Rendering;
+using Silk.NET.Vulkan;
+using VkBuffer = Silk.NET.Vulkan.Buffer;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed record UiOverlayObservation(int Quads, int Textures, ulong CachedTextureBytes, long SubmittedSerial,
+    CompiledRenderGraph? Graph, string Scope);
+
+public sealed unsafe partial class ForwardRenderer
+{
+    private readonly UiOverlayShaderPaths? _overlayShaderPaths;
+    private readonly Dictionary<string, MaterialTarget> _overlayTextures = new(StringComparer.Ordinal);
+    private readonly byte[] _overlayBytes = new byte[UiCanvas.MaximumQuads * 6 * 32];
+    private NativeBuffer? _overlayVertices;
+    private ImageView _overlayView;
+    private Framebuffer _overlayFramebuffer;
+    private RenderPass _overlayPass;
+    private PipelineLayout _overlayLayout;
+    private Pipeline _overlayPipeline;
+    private UiOverlayObservation _overlayObservation = new(0, 0, 0, 0, null, "No image UI overlay submitted.");
+    public UiOverlayObservation UiObservation() { Own(); return _overlayObservation with { }; }
+    private void CreateUiOverlay()
+    {
+        if (_overlayShaderPaths is null) return;
+        var target = _pipelineOutput ?? _color;
+        _vk.GetPhysicalDeviceFormatProperties(_physical, Format.R8G8B8A8Srgb, out var properties);
+        if ((properties.OptimalTilingFeatures & FormatFeatureFlags.ColorAttachmentBlendBit) == 0) throw new RenderContractException("UI_SRGB_BLEND_UNAVAILABLE");
+        var view = new ImageViewCreateInfo { SType = StructureType.ImageViewCreateInfo, Image = target.Handle, ViewType = ImageViewType.Type2D,
+            Format = Format.R8G8B8A8Srgb, SubresourceRange = new(ImageAspectFlags.ColorBit, 0, 1, 0, 1) };
+        Check(_vk.CreateImageView(_device, in view, null, out _overlayView), "UiCreateSrgbView"); Created();
+        var attachment = Attachment(Format.R8G8B8A8Srgb, ImageLayout.ColorAttachmentOptimal); attachment.LoadOp = AttachmentLoadOp.Load;
+        var color = new AttachmentReference(0, ImageLayout.ColorAttachmentOptimal);
+        var subpass = new SubpassDescription { PipelineBindPoint = PipelineBindPoint.Graphics, ColorAttachmentCount = 1, PColorAttachments = &color };
+        var pass = new RenderPassCreateInfo { SType = StructureType.RenderPassCreateInfo, AttachmentCount = 1, PAttachments = &attachment, SubpassCount = 1, PSubpasses = &subpass };
+        Check(_vk.CreateRenderPass(_device, in pass, null, out _overlayPass), "UiCreatePass"); Created();
+        var imageView = _overlayView;
+        var framebuffer = new FramebufferCreateInfo { SType = StructureType.FramebufferCreateInfo, RenderPass = _overlayPass, AttachmentCount = 1,
+            PAttachments = &imageView, Width = target.Width, Height = target.Height, Layers = 1 };
+        Check(_vk.CreateFramebuffer(_device, in framebuffer, null, out _overlayFramebuffer), "UiCreateFramebuffer"); Created();
+        var descriptor = _materialLayout;
+        var layout = new PipelineLayoutCreateInfo { SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 1, PSetLayouts = &descriptor };
+        Check(_vk.CreatePipelineLayout(_device, in layout, null, out _overlayLayout), "UiCreateLayout"); Created();
+        _overlayPipeline = Pipeline(SpirvAsset.Read(_overlayShaderPaths.Vertex, 0), SpirvAsset.Read(_overlayShaderPaths.Fragment, 4),
+            _overlayPass, _overlayLayout, false, true, imageUi: true);
+        _overlayVertices = Buffer((ulong)_overlayBytes.Length, BufferUsageFlags.VertexBufferBit);
+    }
+    private void ValidateUiOverlay(UiLayer? layer)
+    {
+        if (layer is null || layer.Quads.Count == 0) return;
+        if (_overlayShaderPaths is null) throw new RenderContractException("UI_OVERLAY_SHADERS_REQUIRED");
+        if (_recordingGpuFrame is not null) throw new RenderContractException("UI_OVERLAY_SYNCHRONOUS_FRAME_REQUIRED");
+        var needed = layer.Quads.Select(q => q.Texture.ContentSha256).Distinct(StringComparer.Ordinal).ToArray();
+        if (needed.Length > UiCanvas.MaximumTextures)
+            throw new RenderContractException("UI_TEXTURE_CACHE_CAPACITY");
+    }
+    private void PrepareUiOverlay(UiLayer? layer)
+    {
+        ValidateUiOverlay(layer);
+        if (layer is null || layer.Quads.Count == 0) return;
+        // The caller completed/drained the previous source Fence. Retire textures no longer referenced
+        // by this frame, so a changing score/string does not consume a permanent cache slot.
+        var wanted = layer.Quads.Select(q => q.Texture.ContentSha256).ToHashSet(StringComparer.Ordinal);
+        foreach (string key in _overlayTextures.Keys.Where(key => !wanted.Contains(key)).ToArray())
+        { var old = _overlayTextures[key]; FreeMaterialDescriptors(old); Free(old.Image); _overlayTextures.Remove(key); }
+        foreach (var quad in layer.Quads)
+        {
+            var texture = quad.Texture;
+            if (_overlayTextures.ContainsKey(texture.ContentSha256)) continue;
+            var material = new ForwardMaterial("ui-texture", Vector4.One, 0, 1, [255, 255, 255, 255], new string('0', 64), "UiCanvas") { BaseTexture = texture };
+            var target = CreateTextureMaterial(material, overlay: true);
+            _materialCandidates.Remove(target); _overlayTextures.Add(texture.ContentSha256, target);
+        }
+        int vertex = 0;
+        foreach (var quad in layer.Quads)
+        {
+            var b = quad.Bounds; var uv = quad.Uv;
+            if (quad.Corners is { } c)
+            {
+                WriteVertex(c.P0.X,c.P0.Y,uv.X,uv.Y); WriteVertex(c.P1.X,c.P1.Y,uv.Z,uv.Y); WriteVertex(c.P2.X,c.P2.Y,uv.Z,uv.W);
+                WriteVertex(c.P0.X,c.P0.Y,uv.X,uv.Y); WriteVertex(c.P2.X,c.P2.Y,uv.Z,uv.W); WriteVertex(c.P3.X,c.P3.Y,uv.X,uv.W);
+            }
+            else
+            {
+                WriteVertex(b.X, b.Y, uv.X, uv.Y); WriteVertex(b.X + b.Width, b.Y, uv.Z, uv.Y); WriteVertex(b.X + b.Width, b.Y + b.Height, uv.Z, uv.W);
+                WriteVertex(b.X, b.Y, uv.X, uv.Y); WriteVertex(b.X + b.Width, b.Y + b.Height, uv.Z, uv.W); WriteVertex(b.X, b.Y + b.Height, uv.X, uv.W);
+            }
+            void WriteVertex(float x, float y, float u, float v)
+            {
+                var values = MemoryMarshal.Cast<byte, float>(_overlayBytes.AsSpan(vertex++ * 32, 32));
+                values[0] = 2 * x / layer.Width - 1; values[1] = 2 * y / layer.Height - 1;
+                Vector(values, 2, quad.ColorLinear); values[6] = u; values[7] = v;
+            }
+        }
+        Write(_overlayVertices!, _overlayBytes.AsSpan(0, vertex * 32));
+    }
+    // A separate explicit imported-image graph follows the scene/post graph. The completed source Fence
+    // owns its pixels; this graph loads and blends through an sRGB view, then restores the source layout.
+    // Ordinary presentation never maps pixels to CPU. Capture only overwrites the existing color readback plane.
+    private int ExecuteUiOverlay(UiLayer? layer, NativeImage target, ImageLayout prior, NativeBuffer? readback = null, SharedGpuPublication? publication = null)
+    {
+        if (layer is null || layer.Quads.Count == 0) { _overlayObservation = new(0, _overlayTextures.Count, (ulong)_overlayTextures.Values.Sum(t => (long)t.LogicalBytes), _submitted, null, "No image UI overlay submitted."); return 0; }
+        ValidateUiOverlay(layer);
+        string initial = prior == ImageLayout.TransferDstOptimal ? "transfer-write" : prior == ImageLayout.TransferSrcOptimal ? "transfer-read" : "color-write";
+        var resources = new List<GraphResource> { new("ui-output", "color", "RGBA8_SRGB", true, null) { InitialAccess = initial } };
+        var passes = new List<GraphPass> { new("image-ui-pass", "Load final sRGB color / linear-alpha image UI", [new("ui-output", "color-read-write")], [], "ForwardRenderer.ExecuteUiOverlay", "") };
+        if (readback is not null)
+        {
+            resources.Add(new("ui-readback", "buffer", "packed", false, null));
+            passes.Add(new("image-ui-readback", "Overwrite final RGBA color plane", [new("ui-output", "transfer-read"), new("ui-readback", "transfer-write")], ["image-ui-pass"], "ForwardRenderer.ExecuteUiOverlay", ""));
+            passes.Add(new("image-ui-host", "Completed UI color host visibility", [new("ui-readback", "host-read")], ["image-ui-readback"], "ForwardRenderer.ExecuteUiOverlay", ""));
+        }
+        var graph = RenderGraphCompiler.Compile(new(resources.ToArray(), passes.ToArray()));
+        Begin();
+        foreach (var pass in graph.Passes)
+        {
+            foreach (var barrier in graph.Barriers.Where(b => b.BeforePass == pass.Id))
+            {
+                if (barrier.ResourceId == "ui-output")
+                    Transition(target, Layout(barrier.OldLayout), Layout(barrier.NewLayout), Stage(barrier.SourceStage), Stage(barrier.DestinationStage), Mask(barrier.SourceMask), Mask(barrier.DestinationMask));
+                else if (barrier.NextAccess == "host-read")
+                {
+                    var memory = new MemoryBarrier { SType = StructureType.MemoryBarrier, SrcAccessMask = AccessFlags.TransferWriteBit, DstAccessMask = AccessFlags.HostReadBit };
+                    _vk.CmdPipelineBarrier(_command, PipelineStageFlags.TransferBit, PipelineStageFlags.HostBit, 0, 1, in memory, 0, null, 0, null);
+                }
+            }
+            if (pass.Id == "image-ui-pass")
+            {
+                var begin = new RenderPassBeginInfo { SType = StructureType.RenderPassBeginInfo, RenderPass = _overlayPass, Framebuffer = _overlayFramebuffer,
+                    RenderArea = new(new(0, 0), new(target.Width, target.Height)) };
+                _vk.CmdBeginRenderPass(_command, in begin, SubpassContents.Inline); Viewport(target.Width, target.Height);
+                _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _overlayPipeline);
+                VkBuffer buffer = _overlayVertices!.Handle; ulong offset = 0; _vk.CmdBindVertexBuffers(_command, 0, 1, in buffer, in offset);
+                for (int q = 0; q < layer.Quads.Count; q++)
+                {
+                    var set = _overlayTextures[layer.Quads[q].Texture.ContentSha256].Set;
+                    _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _overlayLayout, 0, 1, in set, 0, null);
+                    _vk.CmdDraw(_command, 6, 1, (uint)q * 6, 0);
+                }
+                _vk.CmdEndRenderPass(_command);
+            }
+            else if (pass.Id == "image-ui-readback")
+            {
+                var copy = new BufferImageCopy { ImageSubresource = new(ImageAspectFlags.ColorBit, 0, 0, 1), ImageExtent = new(target.Width, target.Height, 1) };
+                _vk.CmdCopyImageToBuffer(_command, target.Handle, ImageLayout.TransferSrcOptimal, readback!.Handle, 1, in copy);
+                _frameCopies.Add(new("image-ui-output", 0, (ulong)target.Width * target.Height * 4));
+            }
+        }
+        var last = readback is null ? ImageLayout.ColorAttachmentOptimal : ImageLayout.TransferSrcOptimal;
+        if (last != prior) Transition(target, last, prior, last == ImageLayout.TransferSrcOptimal ? PipelineStageFlags.TransferBit : PipelineStageFlags.ColorAttachmentOutputBit,
+            prior == ImageLayout.ColorAttachmentOptimal ? PipelineStageFlags.ColorAttachmentOutputBit : PipelineStageFlags.TransferBit,
+            last == ImageLayout.TransferSrcOptimal ? AccessFlags.TransferReadBit : AccessFlags.ColorAttachmentWriteBit,
+            prior == ImageLayout.TransferDstOptimal ? AccessFlags.TransferWriteBit : prior == ImageLayout.TransferSrcOptimal ? AccessFlags.TransferReadBit : AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit);
+        if (publication is { } shared) { RecordSharedGpuPublication(shared, target.Handle, target.Width, target.Height, prior); SubmitSharedGpuPublication(shared); }
+        else Submit();
+        _overlayObservation = new(layer.Quads.Count, _overlayTextures.Count, (ulong)_overlayTextures.Values.Sum(t => (long)t.LogicalBytes), _submitted, graph,
+            "Completed source/post Fence then explicit imported-image UI graph. Straight-alpha textures / linear blend through sRGB view; world Depth/IDs unchanged. UI GPU timing is separate from scene queries; synchronous frame path.");
+        return layer.Quads.Count;
+    }
+    private void DestroyUiOverlay()
+    {
+        foreach (var texture in _overlayTextures.Values) FreeMaterialDescriptors(texture); _overlayTextures.Clear();
+        if (_overlayPipeline.Handle != 0) { _vk.DestroyPipeline(_device, _overlayPipeline, null); Destroyed(); }
+        if (_overlayFramebuffer.Handle != 0) { _vk.DestroyFramebuffer(_device, _overlayFramebuffer, null); Destroyed(); }
+        if (_overlayPass.Handle != 0) { _vk.DestroyRenderPass(_device, _overlayPass, null); Destroyed(); }
+        if (_overlayLayout.Handle != 0) { _vk.DestroyPipelineLayout(_device, _overlayLayout, null); Destroyed(); }
+        if (_overlayView.Handle != 0) { _vk.DestroyImageView(_device, _overlayView, null); Destroyed(); }
+    }
+}

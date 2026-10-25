@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>LLMGameEngine</title>
+  <link rel="stylesheet" href="startup-ui.css">
+  <style>
+    body{margin:0;background:#07141d;color:#e7eef3;font:15px system-ui,sans-serif}
+    canvas{display:block;width:100vw;height:85vh}
+    footer{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1rem 1.5rem}
+    #status{color:#a9c0cb}button{font:inherit}#dispose{padding:.5rem 1rem;border:1px solid #385362;border-radius:.6rem;background:#142b38;color:#e7eef3}#dispose:disabled{opacity:.45}
+  </style>
+</head>
+<body>
+  <canvas aria-label="ゲーム画面" aria-busy="true" aria-hidden="true"></canvas>
+  <footer><span id="status" role="status">準備中</span><button id="dispose" disabled>終了</button></footer>
+  <section id="startup" class="startup" data-state="loading" aria-labelledby="startup-title">
+    <div class="startup-card">
+      <div class="startup-symbol" aria-hidden="true"><span></span></div>
+      <p class="startup-eyebrow">ゲームを準備しています</p>
+      <div role="status" aria-live="polite" aria-atomic="true"><h1 id="startup-title">データを読み込み中</h1><p id="startup-message">準備が終わると、自動でゲームが始まります。<br>割合は完了した工程からの目安です。</p></div>
+      <div id="startup-percentages" class="startup-percentages" aria-live="off"><strong id="startup-percent">0%</strong><span><span id="startup-remaining">残り 100%</span> <small>（目安）</small></span></div>
+      <progress id="startup-progress" aria-label="ゲームの読み込み" max="100" value="0" aria-valuetext="読み込み 0%、残り 100%（目安）"></progress>
+      <p id="startup-products" class="startup-products" aria-live="off" hidden></p>
+      <ol id="startup-steps" class="startup-steps" aria-label="起動の手順">
+        <li data-phase="data" data-state="current" aria-current="step"><span class="startup-step-marker" aria-hidden="true"></span>データの読み込み</li>
+        <li data-phase="graphics" data-state="pending"><span class="startup-step-marker" aria-hidden="true"></span>描画の準備</li>
+        <li data-phase="game" data-state="pending"><span class="startup-step-marker" aria-hidden="true"></span>ゲームの起動</li>
+      </ol>
+      <p id="startup-time" class="startup-time" aria-live="off">経過 0:00</p>
+      <div id="startup-error" hidden><button id="startup-retry" class="startup-retry">もう一度読み込む</button><details><summary>詳しい情報</summary><pre id="startup-error-detail"></pre></details></div>
+    </div>
+  </section>
+  <noscript><style>#startup-progress,#startup-percentages,#startup-products,#startup-steps,#startup-time{display:none}</style><p class="startup-noscript">ゲームを起動するには、ブラウザのJavaScriptを有効にしてください。</p></noscript>
+  <script type="module">
+    import('./startup-ui.mjs').then(()=>import('./main.mjs')).catch(error=>{
+      if(globalThis.engineStartupUi){globalThis.engineStartupUi.fail(error);return;}
+      document.querySelector('canvas').setAttribute('aria-busy','false');document.querySelector('#startup').dataset.state='failed';
+      document.querySelector('#startup-title').textContent='ゲームを起動できませんでした';document.querySelector('#startup-message').textContent='もう一度読み込んでお試しください。';
+      for(const id of ['startup-progress','startup-percentages','startup-products','startup-steps','startup-time'])document.getElementById(id).hidden=true;
+      document.querySelector('#startup-error').hidden=false;document.querySelector('#startup-error-detail').textContent=String(error.message||error);document.querySelector('#startup-retry').onclick=()=>location.reload();
+    });
+  </script>
+</body>
+</html>

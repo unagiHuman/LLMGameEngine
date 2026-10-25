@@ -1,0 +1,25 @@
+[CmdletBinding()]param([Parameter(Mandatory)][string]$ConsumerReport,[Parameter(Mandatory)][string]$OutputDirectory)
+$ErrorActionPreference='Stop';$taskRoot=Split-Path $PSScriptRoot -Parent
+. (Join-Path $PSScriptRoot 'sdk-consumer-report.ps1')
+$taskReport=Read-SdkConsumerReport ([IO.Path]::GetFullPath($ConsumerReport));$OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
+if($taskReport.status-cne'passed'-or(Test-Path -LiteralPath $OutputDirectory)){throw 'Verified consumer and new output required'}
+$null=New-Item -ItemType Directory -Path $OutputDirectory
+foreach($taskRuntime in @('CoreCLR','NativeAOT')){
+    $taskRun=$taskReport.runs|Where-Object runtime -CEQ $taskRuntime;$taskOutput=Join-Path $OutputDirectory $taskRuntime
+    $taskExe=if($taskRuntime-ceq'CoreCLR'){Join-Path $taskRoot '.tools/dotnet/dotnet.exe'}else{Join-Path $taskRun.product 'SurfaceGame.exe'}
+    $taskStart=[Diagnostics.ProcessStartInfo]::new($taskExe);$taskStart.UseShellExecute=$false;$taskStart.CreateNoWindow=$true;$taskStart.RedirectStandardOutput=$true;$taskStart.RedirectStandardError=$true
+    $taskStart.Environment['ENGINE_GPU_PROFILE_DIRECTORY']=Join-Path $taskOutput 'gpu'
+    if($taskRuntime-ceq'CoreCLR'){$taskStart.ArgumentList.Add((Join-Path $taskRun.product 'SurfaceGame.dll'))}
+    foreach($taskArgument in @('--window',(Join-Path $taskReport.sdk 'shaders'),$taskOutput,'--self-test')){$taskStart.ArgumentList.Add($taskArgument)}
+    $taskProcess=[Diagnostics.Process]::Start($taskStart);try{$taskOut=$taskProcess.StandardOutput.ReadToEndAsync();$taskErr=$taskProcess.StandardError.ReadToEndAsync();$taskProcess.WaitForExit();$taskCode=$taskProcess.ExitCode;$taskStdout=$taskOut.GetAwaiter().GetResult();$taskStderr=$taskErr.GetAwaiter().GetResult()}finally{$taskProcess.Dispose()}
+    [IO.File]::WriteAllText((Join-Path $OutputDirectory ($taskRuntime+'.stdout.log')),$taskStdout);[IO.File]::WriteAllText((Join-Path $OutputDirectory ($taskRuntime+'.stderr.log')),$taskStderr)
+    if($taskCode-ne0){throw ($taskRuntime+' Window failed: '+$taskStdout+$taskStderr)}
+    $taskWindow=Get-Content -LiteralPath (Join-Path $taskOutput 'window.json') -Raw|ConvertFrom-Json
+    if($taskWindow.status-cne'passed'-or$taskWindow.presents-ne180){throw 'Window check failed'}
+}
+$taskCompared=@(Get-ChildItem -LiteralPath (Join-Path $OutputDirectory 'CoreCLR') -File | Where-Object Extension -In @('.png','.json','.f32') | Where-Object Name -NE 'window.json' | ForEach-Object {
+    $taskOther=Join-Path $OutputDirectory ('NativeAOT/'+$_.Name);$taskHash=(Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant()
+    [ordered]@{name=$_.Name;sha256=$taskHash;identical=($taskHash-ceq(Get-FileHash -LiteralPath $taskOther).Hash.ToLowerInvariant())}
+})
+[ordered]@{status='passed';comparisons=$taskCompared;scope='Two source-free runtime products; deterministic InputActionMap mouse/key samples; explicit diagnostic PNG/shadow reads; normal image transfer zero.'}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath (Join-Path $OutputDirectory 'report.json') -Encoding utf8
+Write-Output $OutputDirectory

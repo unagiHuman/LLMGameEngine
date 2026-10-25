@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {packSceneInstances} from '../src/Engine.Rendering.WebGpu/webgpu-forward-host.mjs';
+const ids=[1,4,0x80000001,0xffffffff],instances=ids.map(objectId=>({objectId,values:Array.from({length:40},(_,n)=>n===36?0:n/8)}));
+const packed=packSceneInstances(instances),words=new Uint32Array(packed.buffer);
+assert.equal(packed.byteLength,ids.length*160);
+ids.forEach((id,n)=>{assert.equal(words[n*40+36],id);for(let k=0;k<40;k++)if(k!==36)assert.equal(packed[n*40+k],instances[n].values[k]);});
+assert(instances.every(i=>i.values[36]===0));
+for(const invalid of [0,-1,1.2,0x100000000])assert.throws(()=>packSceneInstances([{...instances[0],objectId:invalid}]));
+assert.throws(()=>packSceneInstances([{objectId:1,values:Array(40).fill(Infinity)}]));
+assert.throws(()=>packSceneInstances(Array(33).fill(instances[0])));
+const result={status:'passed',scope:'Existing uint ObjectId / 160-byte instance ABI, including high-bit IDs; float fields unchanged and invalid IDs / values / capacity rejected.',ids,bytes:packed.byteLength};
+if(process.argv[2])fs.writeFileSync(process.argv[2],JSON.stringify(result,null,2),{flag:'wx'});console.log(JSON.stringify(result));

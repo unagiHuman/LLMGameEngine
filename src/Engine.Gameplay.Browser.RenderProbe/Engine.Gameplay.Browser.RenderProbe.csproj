@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Gameplay.Browser.Runtime/Engine.Gameplay.Browser.Runtime.csproj" />
+    <Compile Include="../../eng/webgpu-sdk/templates/render-game/Game.cs" Link="Template/Game.cs" />
+    <Compile Include="../../eng/webgpu-sdk/templates/render-game/BrowserExports.cs" Link="Template/BrowserExports.cs" />
+  </ItemGroup>
+</Project>

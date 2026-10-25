@@ -1,0 +1,246 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Engine.Assets;
+using Engine.Contracts;
+using Engine.Core.Numerics.Prototypes;
+using Engine.Gameplay;
+using Engine.Gameplay.Scene;
+using Engine.Platform.Windows;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+using Engine.Simulation;
+using Samples.Scene;
+
+if(args.Length<2)throw new ArgumentException("Usage: game shaders-directory new-output-directory [--self-test] [--replay input.json]");
+string shaders=Path.GetFullPath(args[0]),output=Path.GetFullPath(args[1]);bool test=false;string? replayPath=null;
+for(int n=2;n<args.Length;n++)
+{
+    if(args[n]=="--self-test"&&!test)test=true;
+    else if(args[n]=="--replay"&&replayPath is null&&n+1<args.Length)replayPath=Path.GetFullPath(args[++n]);
+    else throw new ArgumentException("OPTION");
+}
+var bindings=FreeCameraController.DefaultBindings.Concat(new InputActionBinding[]{
+    new("app.exit",InputSource.Keyboard,"escape"),new("scene.replace",InputSource.Keyboard,"r"),new("game.confirm",InputSource.Keyboard,"space")}).ToArray();
+var recording=replayPath is null?new InputRecording(bindings):InputRecording.Read(replayPath);
+recording.RequireBindings(bindings);var playback=replayPath is null?null:recording.CreatePlayback();
+GameFormat.NewDirectory(output);
+var actions=new InputActionMap(bindings);
+using var window=new GameWindow(actions,new("Click: select | Drag purple cube | RMB/WASD/QE: camera | Space: score | R: replace cube | Esc: close"));
+int selfChecks=SceneGame.SelfCheck();var game=SceneGame.Create();for(int n=0;n<400;n++)game.Session.Step();
+var visualEntity=SceneGame.Entity(10);
+game.Session.QueueCreate(new(visualEntity,"draggable",[new(SceneGame.HealthId,[new(SceneGame.ValueId,EcsValue.FromInt64(100))])]));game.Session.Step();
+var logic=new WindowGameLogic();
+var camera=new FreeCameraController(new(5,3.5f,7),new(0,.8f,0));Vector3 initialCamera=camera.Position,initialDirection=camera.Direction;
+var authored=ForwardCamera.Create(camera.Position,new(0,.8f,0),new(5,7,4),Vector3.Zero)with{Ambient=.35f};
+var projection=Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI/4,16f/9,.1f,100);projection.M22=-projection.M22;
+authored=authored with{ViewProjection=Matrix4x4.CreateLookAt(authored.Eye,authored.Eye-authored.ViewDirection,Vector3.UnitY)*projection};
+var builder=new RenderSceneBuilder().AddCamera("main",authored);using var physics=game.Bind(builder,"primitives");
+var graph=new SceneGraph();Vector3 initialDecor=new(0,1.7f,-2),decorPosition=initialDecor;
+graph.AddNodes([new("draggable",null,Matrix4x4.CreateTranslation(decorPosition))]);
+ForwardMaterial Material(string id,Vector4 color)=>new(id,color,0,.6f,[255,255,255,255],new string('0',64),"SceneWindow");
+var decorMesh=builder.CreateGeometry(PrimitiveFactory.Box("draggable",Fix64.Parse("0.8"),Fix64.Parse("0.8"),Fix64.Parse("0.8")).Mesh);
+var decorMaterial=builder.CreateMaterial(Material("purple",new(.65f,.12f,.8f,1)));
+var decor=builder.CreateInstance("drag-visual",decorMesh,decorMaterial,graph.Get("draggable").WorldTransform,100,false);
+if(!game.Session.TryGetHandle(visualEntity,out var visualLifetime))throw new Exception("VISUAL_ENTITY_MISSING");
+var markerMesh=builder.CreateGeometry(PrimitiveFactory.Sphere("marker",Fix64.Parse("0.08")).Mesh);
+var markerMaterial=builder.CreateMaterial(Material("selection",new(1,.8f,.03f,1)));
+var marker=builder.CreateInstance("selection",markerMesh,markerMaterial,Matrix4x4.CreateTranslation(0,-1000,0),200,false);
+string Shader(string name)=>Path.Combine(shaders,name);
+var paths=new ForwardShaderPaths(Shader("forward.vert.spv"),Shader("forward.frag.spv"),Shader("shadow.vert.spv"),Shader("ui.vert.spv"),Shader("ui.frag.spv"),Shader("forward.frag.spv.reflection.json"))
+    {MaterialPackage=MaterialShaderPackage.Load(Shader("material-default/package.json"))};
+var renderer=new ForwardRenderer(paths,null,null,gpuPresentation:true);ForwardWindowPresenter? presenter=null;
+var interaction=new PointerInteraction();var counts=new Dictionary<PointerInteractionKind,int>();var images=new List<string>();
+var frameEvents=new List<PointerInteractionEvent>();var healthChanges=new Dictionary<EntityId,(EcsEntityHandle Handle,int Clicks)>();
+bool resolved=false,visualResolved=false,rotated=false,moved=false,released=false,cancelled=false,repeat=false,staleCancelled=false;
+bool resized=false,overflowCancelled=false,viewportMetadata=true,recordingComplete=true;string? recordingStopCode=null;
+int frame=0,cameraTravelFrames=0;long sizeRevision=window.SizeRevision,droppedPointers=0;EntityId? clickedEntity=null;
+var viewport=new ScreenViewport(0,0,window.Width,window.Height);Vector2 pressPoint=default;
+var clock=Stopwatch.StartNew();double lastTime=clock.Elapsed.TotalSeconds;
+var lastFrame=Build();var lastPicker=lastFrame.CreatePicker();
+try
+{
+    if(test)
+    {
+        try{using var invalid=renderer.CreateWindowPresenter(1);throw new Exception("INVALID_HWND_ACCEPTED");}catch(ArgumentException){}
+        if(renderer.SharedGpuProducerObservation().SlotCount!=0)throw new Exception("INVALID_HWND_ALLOCATED");
+        bool ownerRejected=Task.Run(()=>{try{window.PumpEvents();return false;}catch(InvalidOperationException e)when(e.Message=="WINDOW_OWNER_THREAD"){return true;}}).GetAwaiter().GetResult();
+        if(!ownerRejected)throw new Exception("WINDOW_OTHER_THREAD_ACCEPTED");
+        try{renderer.ConfigureGpuSharing(Environment.ProcessId);throw new Exception("SELF_PID_ACCEPTED");}catch(RenderContractException e)when(e.Code=="GPU_SHARED_CONSUMER_PID"){}
+    }
+    presenter=renderer.CreateWindowPresenter(window.Handle);
+    if(test){try{using var duplicate=renderer.CreateWindowPresenter(window.Handle);throw new Exception("DUPLICATE_WINDOW_ACCEPTED");}catch(RenderContractException e)when(e.Code=="GPU_SHARED_ALREADY_CONNECTED"){} }
+    WindowTestNative.Focus(window.Handle);
+    while(window.IsOpen)
+    {
+        frame++;
+        if(test&&playback is null)InjectTest();
+        var liveInput=window.PumpEvents();var livePointers=window.TakePointerEvents();if(!window.IsOpen)break;
+        if(liveInput["app.exit"].Pressed){window.Close();break;}
+        InputActionSnapshot input;IReadOnlyList<PointerSample> samples;float dt;ScreenViewport nextViewport;
+        if(playback is not null)
+        {
+            if(!playback.TryRead(out var savedFrame)){window.Close();break;}
+            input=savedFrame!.Actions;samples=savedFrame.Pointers;dt=savedFrame.DeltaSeconds;
+            nextViewport=new(0,0,savedFrame.SurfaceWidth,savedFrame.SurfaceHeight);droppedPointers=savedFrame.DroppedPointerSamples;
+        }
+        else
+        {
+            input=liveInput;samples=livePointers;double now=clock.Elapsed.TotalSeconds;
+            dt=test?(frame>=23?.1f:1f/60):(float)Math.Clamp(now-lastTime,0,.1);lastTime=now;
+            nextViewport=new(0,0,window.Width,window.Height);droppedPointers=window.DroppedPointerSamples;
+            if(recordingComplete)
+            {
+                try{recording.Append(input,dt,samples,nextViewport.Width,nextViewport.Height,droppedPointers);}
+                catch(GameException error)when(error.Code is "INPUT_RECORDING_BYTES" or "INPUT_RECORDING_FRAME_LIMIT")
+                {recordingComplete=false;recordingStopCode=error.Code;Console.WriteLine("Input recording stopped at its bounded capacity; gameplay continues.");}
+            }
+        }
+        if(input["app.exit"].Pressed){window.Close();break;}
+        bool validSurface=nextViewport.Width>0&&nextViewport.Height>0;
+        resized|=viewport.Width!=nextViewport.Width||viewport.Height!=nextViewport.Height;viewport=nextViewport;
+        frameEvents.Clear();healthChanges.Clear();
+        if(validSurface)
+        {
+            foreach(var sample in samples)
+            {
+                viewportMetadata&=sample.SurfaceWidth>0&&sample.SurfaceHeight>0;
+                var surface=sample.SurfaceWidth>0&&sample.SurfaceHeight>0?new ScreenViewport(0,0,sample.SurfaceWidth,sample.SurfaceHeight):viewport;
+                Apply(interaction.Process(sample,lastPicker,surface,Pickable));
+                if(sample.Kind==PointerEventKind.CancelAll&&droppedPointers>=4500)overflowCancelled=true;
+            }
+        }
+        else Apply(interaction.CancelAll());
+        if(input["scene.replace"].Pressed)
+        {
+            builder.Remove(decor);decor=builder.CreateInstance("drag-visual",decorMesh,decorMaterial,graph.Get("draggable").WorldTransform,100,false);
+        }
+        foreach(var change in healthChanges)
+        {
+            var old=game.Session.GetComponent(change.Key,SceneGame.HealthId).Get(SceneGame.ValueId).Raw;
+            game.Session.QueueSet(change.Value.Handle,new(SceneGame.HealthId,[new(SceneGame.ValueId,EcsValue.FromInt64(Math.Max(0,old-change.Value.Clicks)))]));
+        }
+        game.Session.Step();physics.Synchronize();camera.Update(input,dt);
+        if(test)
+        {
+            if(frame==15)rotated=Vector3.Distance(camera.Direction,initialDirection)>.1f;
+            if(frame==16)repeat=input["camera.forward"].Active&&!input["camera.forward"].Pressed;
+            if(frame==17)moved=Vector3.Distance(camera.Position,initialCamera)>.1f;
+            if(frame==18)released=input["camera.forward"].Released&&!input["camera.forward"].Active;
+            if(frame==11)cancelled=input["camera.forward"].Cancelled&&!input["camera.forward"].Active;
+            if(frame is >=23 and <=28&&input["camera.forward"].ValueRaw<0)cameraTravelFrames++;
+        }
+        var current=Build();int oldCancels=Count(PointerInteractionKind.Cancel);
+        if(validSurface)Apply(interaction.Refresh(current.CreatePicker(),viewport,Pickable));
+        if(test&&frame==17)staleCancelled=Count(PointerInteractionKind.Cancel)>oldCancels;
+        logic.Step(input,frameEvents);
+        lastFrame=current;lastPicker=current.CreatePicker();
+        if(!validSurface||window.Width==0||window.Height==0){Thread.Sleep(10);continue;}
+        if(window.SizeRevision!=sizeRevision){presenter.Resize((uint)window.Width,(uint)window.Height);sizeRevision=window.SizeRevision;}
+        string? capture=test?frame switch{4=>"selected",9=>"dragged",22=>"near",25=>"travel",28=>"far",_=>null}:null;
+        var observation=presenter.Present(current.ToForwardFrameInput(),capture is not null);
+        if(observation.ImageReadbackBytes!=0||observation.CpuImageTransferBytes!=0)throw new Exception("ORDINARY_CPU_IMAGE_TRANSFER");
+        if(capture is not null)
+        {
+            byte[] rgba=presenter.CaptureDiagnosticRgba();Png.Write(Path.Combine(output,capture+".png"),rgba,1920,1080);
+            images.Add("{\"name\":\""+capture+"\",\"frame\":"+frame+",\"rgbaSha256\":\""+GameFormat.Hash(rgba)+"\",\"eye\":["+Number(camera.Position.X)+","+Number(camera.Position.Y)+","+Number(camera.Position.Z)+"]}");
+        }
+        if(test&&frame>=28){window.Close();break;}
+    }
+}
+finally{Apply(interaction.CancelAll());presenter?.Dispose();renderer.Dispose();}
+if(presenter is null)throw new Exception("PRESENTER_MISSING");
+var r=renderer.Resources();var p=presenter.Resources();var diagnostic=presenter.DiagnosticObservation();var sharing=renderer.SharedGpuProducerObservation();
+if(r.Live!=0||r.AllocationBytes!=0||p.Live!=0||p.AllocationBytes!=0||p.NtHandlesOpened!=p.NtHandlesClosed
+    ||sharing.ExportHandlesOpened!=sharing.ExportHandlesClosed||sharing.ProcessHandlesOpened!=sharing.ProcessHandlesClosed)throw new Exception("RESOURCES_RETAINED");
+long? health=clickedEntity is{} selected?game.Session.GetComponent(selected,SceneGame.HealthId).Get(SceneGame.ValueId).Raw:null;
+if(test&&(!resolved||!visualResolved||clickedEntity!=SceneGame.Entity(1)||health!=99||!viewportMetadata||!overflowCancelled||!staleCancelled
+    ||Count(PointerInteractionKind.Click)!=1||Count(PointerInteractionKind.DragStart)!=1||Count(PointerInteractionKind.DragEnd)!=1||Count(PointerInteractionKind.Cancel)<2
+    ||Vector3.Distance(decorPosition,initialDecor)<.1f||!moved||!rotated||!released||!cancelled||!repeat||!resized||images.Count!=5||cameraTravelFrames!=6
+    ||p.PresentCount!=28||logic.Score!=2||logic.World.Tick!=28||!recordingComplete))throw new Exception("WINDOW_INPUT_SELF_TEST");
+byte[] finalState=game.Session.Save(),logicState=logic.World.Save();string finalHash=GameFormat.Hash(finalState);
+File.WriteAllBytes(Path.Combine(output,"session.bin"),finalState);File.WriteAllBytes(Path.Combine(output,"logic.bin"),logicState);
+File.WriteAllText(Path.Combine(output,"scene-graph.json"),graph.ToJson());recording.Save(Path.Combine(output,"input.json"));
+using(var stream=File.Create(Path.Combine(output,"window.json")))using(var writer=new Utf8JsonWriter(stream,new(){Indented=true}))
+{
+    writer.WriteStartObject();writer.WriteString("status","passed");writer.WriteBoolean("automatedWin32Messages",test&&playback is null);writer.WriteBoolean("replayed",playback is not null);
+    writer.WriteNumber("frames",p.PresentCount);writer.WriteNumber("selfChecks",selfChecks);writer.WriteNumber("cameraTravelFrames",cameraTravelFrames);
+    writer.WriteBoolean("mouseRotated",rotated);writer.WriteBoolean("keyboardMoved",moved);writer.WriteBoolean("keyReleased",released);writer.WriteBoolean("focusCancelled",cancelled);
+    writer.WriteBoolean("repeatSuppressed",repeat);writer.WriteBoolean("resized",resized);writer.WriteBoolean("entityResolved",resolved);writer.WriteBoolean("visualEntityResolved",visualResolved);
+    writer.WriteBoolean("viewportMetadata",viewportMetadata);writer.WriteBoolean("overflowCancelled",overflowCancelled);writer.WriteBoolean("staleCaptureCancelled",staleCancelled);
+    writer.WriteNumber("droppedPointerSamples",droppedPointers);writer.WriteNumber("clickedEntityHealth",health??-1);writer.WriteNumber("score",logic.Score);writer.WriteNumber("logicTick",logic.World.Tick);
+    writer.WriteString("clickedEntity",clickedEntity?.ToString());writer.WriteString("draggableEntity",visualEntity.ToString());
+    writer.WriteStartObject("events");foreach(var count in counts.OrderBy(e=>e.Key))writer.WriteNumber(count.Key.ToString(),count.Value);writer.WriteEndObject();
+    writer.WriteStartArray("decorPosition");writer.WriteNumberValue(decorPosition.X);writer.WriteNumberValue(decorPosition.Y);writer.WriteNumberValue(decorPosition.Z);writer.WriteEndArray();
+    writer.WriteStartArray("cameraPosition");writer.WriteNumberValue(camera.Position.X);writer.WriteNumberValue(camera.Position.Y);writer.WriteNumberValue(camera.Position.Z);writer.WriteEndArray();
+    writer.WriteNumber("renderWidth",1920);writer.WriteNumber("renderHeight",1080);writer.WriteNumber("ordinaryImageReadbackBytes",0);writer.WriteNumber("cpuImageTransferBytes",0);
+    writer.WriteNumber("diagnosticCaptures",diagnostic.Captures);writer.WriteNumber("diagnosticReadbackBytes",diagnostic.ReadbackBytes);
+    writer.WriteNumber("rendererCreated",r.Created);writer.WriteNumber("rendererDestroyed",r.Destroyed);writer.WriteNumber("presenterCreated",p.Created);writer.WriteNumber("presenterDestroyed",p.Destroyed);
+    writer.WriteNumber("consumerHandlesOpened",p.NtHandlesOpened);writer.WriteNumber("consumerHandlesClosed",p.NtHandlesClosed);
+    writer.WriteNumber("tick",game.Session.Tick);writer.WriteString("sessionSha256",finalHash);writer.WriteString("logicSha256",GameFormat.Hash(logicState));
+    writer.WriteNumber("recordingFrames",recording.Frames.Count);writer.WriteBoolean("recordingComplete",recordingComplete);writer.WriteString("recordingStopCode",recordingStopCode);
+    writer.WriteString("inputSha256",GameFormat.Hash(recording.ToUtf8()));writer.WritePropertyName("images");writer.WriteRawValue("["+string.Join(',',images)+"]");writer.WriteEndObject();
+}
+Console.WriteLine($"Window: {p.PresentCount} Present; click={Count(PointerInteractionKind.Click)}, drag={Count(PointerInteractionKind.DragEnd)}, score={logic.Score}, replay={playback is not null}; native {r.Created}/{r.Destroyed}+{p.Created}/{p.Destroyed}.");
+bool Pickable(RenderPickIdentity key)=>key.ObjectId is 1 or 2 or 3 or 100;
+int Count(PointerInteractionKind kind)=>counts.GetValueOrDefault(kind);
+void Apply(IEnumerable<PointerInteractionEvent> events)
+{
+    foreach(var e in events)
+    {
+        counts[e.Kind]=Count(e.Kind)+1;
+        bool currentVisual=e.Target.ObjectId==100&&builder.GetPickIdentity(decor)==e.Target&&game.Session.TryGetHandle(visualEntity,out var now)&&now==visualLifetime;
+        if(currentVisual&&e.Kind==PointerInteractionKind.Down)visualResolved=true;
+        if(e.Kind==PointerInteractionKind.Drag&&currentVisual)
+        {decorPosition+=e.WorldDelta;graph.SetLocalTransform("draggable",Matrix4x4.CreateTranslation(decorPosition));builder.SetTransform(decor,graph.Get("draggable").WorldTransform);}
+        if(e.Kind==PointerInteractionKind.Click&&physics.TryResolve(e.Target,out var target))
+        {
+            resolved=true;clickedEntity=target.Entity;
+            healthChanges[target.Entity]=(target.Handle,healthChanges.TryGetValue(target.Entity,out var change)?change.Clicks+1:1);
+            builder.SetTransform(marker,Matrix4x4.CreateTranslation(e.WorldPosition+e.Hit!.Value.Normal*.12f));frameEvents.Add(e);
+        }
+        else if(e.Kind!=PointerInteractionKind.Click)frameEvents.Add(e);
+    }
+}
+RenderSceneFrame Build()
+{
+    builder.SetCamera("main",camera.Apply(authored));string state="{\"tick\":"+game.Session.Tick+"}",hash=GameFormat.Hash(state);
+    return builder.BuildFrame(new("window-starter",hash,state,hash,hash,checked((int)game.Session.Tick),1,1),"main",shadowEnabled:false);
+}
+Vector2 Pixel(uint id)
+{
+    var instance=lastFrame.ToForwardFrameInput().Scene.Instances.Single(i=>i.ObjectId==id);
+    ScreenRay.Project(lastFrame.Camera,instance.World.Translation,viewport,out var pixel);
+    return new((int)MathF.Round(pixel.X),(int)MathF.Round(pixel.Y));
+}
+void Send(uint message,nuint key,Vector2 point)=>WindowTestNative.Send(window.Handle,message,key,(nint)(((int)point.Y<<16)|((int)point.X&0xffff)));
+void Key(uint code,bool down,bool repeated=false)=>WindowTestNative.Send(window.Handle,down?0x100u:0x101u,code,repeated?(nint)(1L<<30):0);
+void InjectTest()
+{
+    if(frame==3){var point=Pixel(1);Send(0x201,1,point);Send(0x202,0,point);}
+    if(frame==5){pressPoint=Pixel(100);Send(0x201,1,pressPoint);}
+    if(frame==6)Send(0x200,1,pressPoint+new Vector2(80,15));
+    if(frame==7)Send(0x200,1,pressPoint);
+    if(frame==8)Send(0x202,0,pressPoint+new Vector2(60,0));
+    if(frame==10){pressPoint=Pixel(100);Send(0x201,1,pressPoint);Key(0x57,true);}
+    if(frame==11)WindowTestNative.Focus(0);
+    if(frame==12){WindowTestNative.Focus(window.Handle);Send(0x202,0,pressPoint);}
+    if(frame==13)WindowTestNative.Size(window.Handle,0,0,0,1000,600,0x16);
+    if(frame==14)Send(0x204,2,new(400,300));
+    if(frame==15){Send(0x200,2,new(440,315));Send(0x205,0,new(440,315));Key(0x57,true);}
+    if(frame==16){Key(0x57,true,true);pressPoint=Pixel(100);Send(0x201,1,pressPoint);}
+    if(frame==17)Key(0x52,true);
+    if(frame==18){Key(0x52,false);Key(0x57,false);Send(0x202,0,pressPoint);}
+    if(frame==20)for(int n=0;n<4500;n++)Send(0x200,0,new(n%800,50));
+    if(frame==21){Key(0x20,true);Key(0x20,false);}
+    if(frame==23){Key(0x53,true);Key(0x10,true);}
+}
+static string Number(float value)=>value.ToString("R",CultureInfo.InvariantCulture);
+internal static partial class WindowTestNative
+{
+    [LibraryImport("user32.dll",EntryPoint="SetFocus")]internal static partial nint Focus(nint hwnd);
+    [LibraryImport("user32.dll",EntryPoint="SendMessageW")]internal static partial nint Send(nint hwnd,uint message,nuint key,nint parameter);
+    [LibraryImport("user32.dll",EntryPoint="SetWindowPos")]internal static partial int Size(nint hwnd,nint after,int x,int y,int width,int height,uint flags);
+}

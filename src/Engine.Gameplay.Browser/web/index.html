@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gravity Gate · WebGPU</title>
+<style>body{margin:0;background:#101a24;color:#e7edf4;font:16px system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:20px}h1{font-size:26px;margin:0 0 8px}p{color:#b6c7d4}canvas{width:100%;height:min(65vh,600px);display:block;border-radius:10px;background:#172a3a}nav{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}button{background:#284758;color:#fff;border:1px solid #567282;border-radius:7px;padding:10px 16px;font:inherit;cursor:pointer}button:focus-visible{outline:3px solid #7cf}#status{min-height:28px}aside{font-size:14px}</style></head>
+<body><main><h1>Gravity Gate</h1><p>左右キー／A・Dで移動、Spaceで門を開閉。右のゴールへ進もう。</p><canvas aria-label="ゲーム画面"></canvas>
+<nav><button data-action="start">開始</button><button data-action="pause">一時停止</button><button data-action="resume">再開</button><button data-action="reset">リセット</button><button data-action="save">保存</button><button data-action="load">読込</button></nav>
+<nav><button data-drive="ArrowLeft">← 左</button><button id="gate">門を開閉</button><button data-drive="ArrowRight">右 →</button></nav>
+<p id="status" role="status">読み込み中…</p><aside>NativeAOT-LLVM実験版 · WebGPU。保存先はこのブラウザー内です。</aside><details><summary>動作診断</summary><pre id="diagnostics" style="white-space:pre-wrap"></pre></details></main>
+<script src="Engine.Gameplay.Browser.js"></script><script type="module" src="main.mjs"></script></body></html>

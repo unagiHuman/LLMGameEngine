@@ -65,7 +65,11 @@ function Get-DevelopmentBundleDefinition([string]$Root,[xml]$Xml,[string]$Mirror
     $taskAllRefs=@($Xml.SelectNodes('/Project/ItemGroup/ProjectReference'))
     $taskGravityNames=@('Engine.Gameplay','Engine.Gameplay.Windows','Engine.Rendering','Engine.Rendering.Vulkan','Engine.Gameplay.Development','Engine.Reload.CoreClr')
     $taskPhysicsNames=@('Engine.Physics.Session','Engine.Rendering.Vulkan','Engine.Development','Engine.Reload.CoreClr')
-    $taskExpected=if($taskAllRefs.Count -eq 6){$taskGravityNames}elseif($taskAllRefs.Count -eq 4){$taskPhysicsNames}else{throw 'BUILD_CACHE_UNSUPPORTED: unknown direct engine graph.'}
+    $taskSceneNames=@('Engine.Gameplay.Scene','Engine.Rendering.Vulkan')
+    $taskWindowNames=@('Engine.Gameplay.Scene','Engine.Platform.Windows','Engine.Rendering.Vulkan')
+    $taskScene=$taskAllRefs.Count -eq 2
+    $taskWindow=$taskAllRefs.Count -eq 3
+    $taskExpected=if($taskAllRefs.Count -eq 6){$taskGravityNames}elseif($taskAllRefs.Count -eq 4){$taskPhysicsNames}elseif($taskScene){$taskSceneNames}elseif($taskWindow){$taskWindowNames}else{throw 'BUILD_CACHE_UNSUPPORTED: unknown direct engine graph.'}
     $taskAllNames=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $taskActive=[Collections.Generic.List[string]]::new()
     foreach($taskRef in $taskAllRefs){
@@ -82,6 +86,8 @@ function Get-DevelopmentBundleDefinition([string]$Root,[xml]$Xml,[string]$Mirror
     if($taskActive.Count -ne $taskExpectedActive.Count -or @($taskActive | Where-Object {[IO.Path]::GetFileNameWithoutExtension($_) -cnotin $taskExpectedActive}).Count){throw 'BUILD_CACHE_UNSUPPORTED: altered development engine reference conditions.'}
     $taskActive.Sort([StringComparer]::Ordinal)
     $taskAllowed=@('Engine.Core','Engine.Contracts','Engine.Gameplay','Engine.Gameplay.Windows','Engine.Gameplay.Development','Engine.Rendering','Engine.Rendering.Vulkan','Engine.Physics','Engine.Physics.Session','Engine.Simulation','Engine.Development','Engine.Reload','Engine.Reload.CoreClr')
+    if($taskScene -or $taskWindow){$taskAllowed+=@('Engine.Assets','Engine.Gameplay.Scene')}
+    if($taskWindow){$taskAllowed+=@('Engine.Platform.Windows')}
     $taskSeen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $taskQueue=[Collections.Generic.Queue[string]]::new();foreach($taskPath in $taskActive){$taskQueue.Enqueue($taskPath)}
     $taskProjects=[Collections.Generic.List[object]]::new();$taskPackages=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -120,6 +126,8 @@ function Get-DevelopmentBundleDefinition([string]$Root,[xml]$Xml,[string]$Mirror
         if($taskSdk.sdk.version -isnot [string] -or $taskSdk.sdk.version -cne '10.0.401' -or $taskSdk.sdk.rollForward -cne 'disable'){throw 'BUILD_CACHE_UNSUPPORTED: CoreCLR bundle requires fixed SDK 10.0.401 Roslyn.'}
     }
     $taskLockProjects=if($taskAllRefs.Count -eq 6){@('Engine.Gameplay','Engine.Gameplay.Windows','Engine.Rendering','Engine.Rendering.Vulkan','Engine.Gameplay.Development','Engine.Reload.CoreClr','Engine.Core','Engine.Reload')}else{@('Engine.Physics.Session','Engine.Rendering.Vulkan','Engine.Development','Engine.Reload.CoreClr','Engine.Physics','Engine.Contracts','Engine.Simulation','Engine.Core','Engine.Rendering','Engine.Reload')}
+    if($taskScene){$taskLockProjects=@('Engine.Gameplay.Scene','Engine.Assets','Engine.Gameplay','Engine.Rendering.Vulkan','Engine.Core','Engine.Contracts','Engine.Simulation','Engine.Physics','Engine.Physics.Session','Engine.Rendering')}
+    if($taskWindow){$taskLockProjects=@('Engine.Gameplay.Scene','Engine.Platform.Windows','Engine.Assets','Engine.Gameplay','Engine.Rendering.Vulkan','Engine.Core','Engine.Contracts','Engine.Simulation','Engine.Physics','Engine.Physics.Session','Engine.Rendering')}
     [pscustomobject]@{Direct=$taskActive.ToArray();AllDirect=@($taskAllRefs | ForEach-Object {[IO.Path]::GetFileNameWithoutExtension([string]$_.Include)});Projects=@($taskProjects | Sort-Object Path -CaseSensitive);Packages=@($taskPackages.Values | Sort-Object Name -CaseSensitive);LockProjects=$taskLockProjects}
 }
 function Get-DevelopmentBundlePackageRoot([string]$Root){

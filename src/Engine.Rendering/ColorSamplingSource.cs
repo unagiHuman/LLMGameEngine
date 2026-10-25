@@ -14,8 +14,10 @@ public static partial class ColorShaderAuthoring
         // cooked bytes and are unaffected by this switch. Wrapped-source hashing separates
         // the two products in the development Cook cache.
         text.AppendLine("static bool _engineSampleInvalid; bool _engineSampleFinite(float v){return (asuint(v)&0x7f800000u)!=0x7f800000u;} bool _engineSampleFinite(float2 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);} bool _engineSampleFinite(float3 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);} bool _engineSampleFinite(float4 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);}");
-        if(program.IrSchemaVersion==12||program.IrSchemaVersion is 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30 or 31&&program.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))text.AppendLine("void _engineConditionalCoordinates(float2 uv,float lod){if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod))_engineSampleInvalid=true;} void _engineConditionalFallback(float v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;} void _engineConditionalFallback(float4 v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;}");
+        if(program.IrSchemaVersion==12||program.IrSchemaVersion is 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30 or 31 or 32 or 33&&program.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))text.AppendLine("void _engineConditionalCoordinates(float2 uv,float lod){if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod))_engineSampleInvalid=true;} void _engineConditionalFallback(float v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;} void _engineConditionalFallback(float4 v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;}");
         string validationCall = program.UsesOutlinedComputeValidation ? "[noinline] " : "";
+        foreach(var type in program.NodeData.ToArray().Where(n=>n.Operation==ShaderOperation.Sample2DWhen&&n.Type is ShaderValueType.Float2 or ShaderValueType.Float3).Select(n=>n.Type).Distinct())
+            text.AppendLine("void _engineConditionalFallback("+(type==ShaderValueType.Float2?"float2":"float3")+" v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;}");
         for(int components=1;components<=4;components++)
         {
             string type=components==1?"float":"float"+components;
@@ -66,8 +68,8 @@ public static partial class ColorShaderAuthoring
             }
             else if(RenderSurfaceSampling.IsSurfaceResource(resource.Kind))
             {
-                string resultType=resource.Kind is RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind?"float3":"float";
-                string channel=resource.Kind is RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind?"xyz":"w";
+                string resultType=resource.Kind == RenderSurfaceSampling.SurfaceUvBufferKind?"float2":resource.Kind is RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind?"float3":"float";
+                string channel=resource.Kind == RenderSurfaceSampling.SurfaceUvBufferKind?"xy":resource.Kind is RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind?"xyz":resource.Kind == RenderLayerSampling.DepthBufferKind?"x":"w";
                 string sample=RenderSurfaceSampling.IsBufferResource(resource.Kind)?$"{v}[xy.y*width+xy.x]":$"{v}.Load(int3(xy,0))";
                 text.AppendLine($"{resultType} _engineSample_{resource.Name}(float2 uv,float lod){{if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod)||lod!=0){{_engineSampleInvalid=true;return {resultType}(0);}} int width=int(uniformValues[{m}]),height=int(uniformValues[{m+1}]); int2 xy=min(int2(saturate(uv)*float2(width,height)),int2(width-1,height-1));return {sample}.{channel};}}");
             }

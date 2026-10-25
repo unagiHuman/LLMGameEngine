@@ -1,0 +1,67 @@
+using Engine.Rendering;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed unsafe partial class ForwardRenderer
+{
+    /// <summary>Attaches one caller-owned Win32 window to this owner-thread renderer. Dispose the presenter before the renderer/window.
+    /// Uses dedicated same-process external images; the existing cross-process API still rejects self PIDs.</summary>
+    public ForwardWindowPresenter CreateWindowPresenter(nint window)
+    {
+        Own(); if (!_gpuPresentation) throw new RenderContractException("GPU_PRESENT_RENDERER_REQUIRED");
+        if (window == 0 || LocalWindowNative.IsWindow(window) == 0) throw new ArgumentException("WINDOW_HANDLE", nameof(window));
+        uint thread = LocalWindowNative.WindowThread(window, out uint process);
+        if (process != (uint)Environment.ProcessId || thread != LocalWindowNative.CurrentThread()) throw new RenderContractException("WINDOW_OWNER_THREAD");
+        var connection = ConfigureGpuSharingCore(Environment.ProcessId, _renderWidth, _renderHeight, true);
+        // This private path produces all metadata and transfers the complete nine-handle set to the
+        // importing constructor. Its failure cleanup closes pending/imported handles, so the producer
+        // must not revoke those same NT handle values a second time.
+        ConnectionImported(connection.Id);
+        try { return new(this, new SharedGpuPresenter(window, connection, true)); }
+        catch { DisconnectGpuSharing(); throw; }
+    }
+}
+
+internal static partial class LocalWindowNative
+{
+    [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint="IsWindow")] internal static partial int IsWindow(nint window);
+    [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint="GetWindowThreadProcessId")] internal static partial uint WindowThread(nint window, out uint process);
+    [System.Runtime.InteropServices.LibraryImport("kernel32.dll", EntryPoint="GetCurrentThreadId")] internal static partial uint CurrentThread();
+}
+
+/// <summary>Synchronous local-window presentation. Ordinary frames never read an image into CPU memory.</summary>
+public sealed class ForwardWindowPresenter : IDisposable
+{
+    private readonly ForwardRenderer renderer;
+    private readonly SharedGpuPresenter presenter;
+    private long sequence;
+    private bool disposed;
+    internal ForwardWindowPresenter(ForwardRenderer renderer, SharedGpuPresenter presenter)
+    { this.renderer = renderer; this.presenter = presenter; }
+    public SharedGpuPresentObservation Present(RenderSceneFrame frame, string sceneId, bool captureDiagnostic = false)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        var publication = renderer.DrawSharedGpuFrame(frame, sceneId, ++sequence);
+        var release = presenter.Present(publication, captureDiagnostic);
+        renderer.AcknowledgeSharedGpuRelease(release); return presenter.Observation();
+    }
+    public SharedGpuPresentObservation Present(ForwardFrameInput frame, bool captureDiagnostic = false)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        var publication = renderer.DrawSharedGpuFrame(frame, ++sequence);
+        var release = presenter.Present(publication, captureDiagnostic);
+        renderer.AcknowledgeSharedGpuRelease(release); return presenter.Observation();
+    }
+    public void Resize(uint width, uint height)
+    { ObjectDisposedException.ThrowIf(disposed, this); if (width == 0 || height == 0) throw new ArgumentException("WINDOW_EXTENT"); presenter.Resize(width, height); }
+    public SharedGpuResources Resources() => presenter.Resources();
+    public SharedGpuPresentObservation Observation() => presenter.Observation();
+    public SharedGpuDiagnosticObservation DiagnosticObservation() => presenter.DiagnosticObservation();
+    public byte[] CaptureDiagnosticRgba()
+    { ObjectDisposedException.ThrowIf(disposed, this); return presenter.CaptureDiagnosticRgba(); }
+    public void Dispose()
+    {
+        if (disposed) return;
+        presenter.Dispose(); renderer.DisconnectGpuSharing(); disposed = true;
+    }
+}

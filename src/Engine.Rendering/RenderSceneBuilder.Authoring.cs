@@ -59,7 +59,7 @@ public sealed partial class RenderSceneBuilder
     {
         BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); ArgumentNullException.ThrowIfNull(value); value.Validate();
         RequireMatchingId(id, value.Id); var previous=Find(meshes, id); var copy = CopyMesh(value);
-        meshes[id] = copy; InvalidateVertexReceipts(previous); Changed(RenderSceneChangeImpact.Resources); return this;
+        meshes[id] = copy; InvalidateVertexReceipts(previous); meshValidationReceipts.Remove(previous); Changed(RenderSceneChangeImpact.Resources); return this;
     }
 
     public RenderSceneBuilder SetInstanceGeometry(RenderInstanceHandle instance, RenderGeometryHandle geometry)
@@ -162,7 +162,7 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder SetTexture(string id, Texture2DAsset value)
     {
         BeginEdit(RenderSceneElementKind.Texture, id); Id(id); ArgumentNullException.ThrowIfNull(value);
-        if (value.ColorSpace != TextureColorSpace.Srgb || !value.Opaque) throw new RenderContractException("SCENE_BUILDER_TEXTURE_UNSUPPORTED");
+        if (value.ColorSpace != TextureColorSpace.Srgb) throw new RenderContractException("SCENE_BUILDER_TEXTURE_UNSUPPORTED");
         _ = Find(textures, id); textures[id] = value; Changed(RenderSceneChangeImpact.Resources); return this;
     }
     public RenderSceneBuilder SetMaterialProgramTexture(RenderMaterialHandle material, string name, Texture2DAsset texture)
@@ -183,7 +183,7 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder Remove(RenderDirectionalLightHandle light) { ValidateHandle(light); return RemoveDirectionalLight(light.Id); }
     public RenderSceneBuilder Remove(RenderInstanceHandle instance) { ValidateHandle(instance); return RemoveInstance(instance.Id); }
     public RenderSceneBuilder RemoveGeometry(string id)
-    { BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); var previous=Find(meshes, id); Referenced(instances.Where(p => p.Value.MeshId == id).Select(p => "Instance:" + p.Key)); meshes.Remove(id); InvalidateVertexReceipts(previous); Unregister(RenderSceneElementKind.Geometry, id); return this; }
+    { BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); var previous=Find(meshes, id); Referenced(instances.Where(p => p.Value.MeshId == id).Select(p => "Instance:" + p.Key)); meshes.Remove(id); InvalidateVertexReceipts(previous); meshValidationReceipts.Remove(previous); Unregister(RenderSceneElementKind.Geometry, id); return this; }
     public RenderSceneBuilder RemoveMaterial(string id)
     { BeginEdit(RenderSceneElementKind.Material, id); Id(id); _ = Find(materials, id); Referenced(instances.Where(p => p.Value.MaterialId == id).Select(p => "Instance:" + p.Key)); materials.Remove(id); Unregister(RenderSceneElementKind.Material, id); return this; }
     public RenderSceneBuilder RemoveTexture(string id)
@@ -221,6 +221,7 @@ public sealed partial class RenderSceneBuilder
             var result = new RenderSceneEditResult(true, nextRevision, publishedChange with { Subjects = publishedChange.Subjects.ToArray() }, []);
             meshes = candidate.meshes; materials = candidate.materials; textures = candidate.textures; cameras = candidate.cameras;
             lights = candidate.lights; instances = candidate.instances; objectIds = candidate.objectIds; ui = candidate.ui; generations = candidate.generations;
+            meshValidationReceipts=candidate.meshValidationReceipts;meshScans=candidate.meshScans;meshScanReuses=candidate.meshScanReuses;
             vertexValidationReceipts=candidate.vertexValidationReceipts;vertexScans=candidate.vertexScans;vertexScanReuses=candidate.vertexScanReuses;
             cameraHeadroomReuses=candidate.cameraHeadroomReuses;cameraHeadroomFallbacks=candidate.cameraHeadroomFallbacks;
             Revision = nextRevision;
@@ -253,6 +254,7 @@ public sealed partial class RenderSceneBuilder
         owner = owner, meshes = new(meshes, StringComparer.Ordinal), materials = new(materials, StringComparer.Ordinal),
         textures = new(textures, StringComparer.Ordinal), cameras = new(cameras, StringComparer.Ordinal), lights = new(lights, StringComparer.Ordinal),
         instances = new(instances, StringComparer.Ordinal), objectIds = new(objectIds), ui = new(ui), generations = new(generations), Revision = Revision, staged = true,
+        meshValidationReceipts=new(meshValidationReceipts,ReferenceEqualityComparer.Instance),meshScans=meshScans,meshScanReuses=meshScanReuses,
         vertexValidationReceipts=new(vertexValidationReceipts,StringComparer.Ordinal),vertexScans=vertexScans,vertexScanReuses=vertexScanReuses,
         cameraHeadroomReuses=cameraHeadroomReuses,cameraHeadroomFallbacks=cameraHeadroomFallbacks
     };

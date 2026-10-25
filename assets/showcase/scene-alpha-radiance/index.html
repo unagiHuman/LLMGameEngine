@@ -1,0 +1,10 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLMGameEngine — 透明材質 — custom照明・発光</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101a27;color:#e1eafa;font:15px system-ui}main{max-width:1500px;margin:auto;padding:20px}header{display:flex;gap:24px;align-items:center;justify-content:space-between}h1{font-size:22px;margin:0}p{color:#b5c9dc}canvas{display:block;width:100%;aspect-ratio:16/9;max-height:72vh;outline:1px solid #344b63;touch-action:none}canvas:focus{outline:2px solid #6bd9bd}nav{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}button{background:#243951;border:1px solid #44617b;border-radius:5px;color:inherit;padding:9px 15px;cursor:pointer}button:hover{background:#365770}button:disabled{opacity:.4}#hud{font:14px ui-monospace,monospace}details{margin-top:15px}pre{white-space:pre-wrap;font-size:12px;max-height:300px;overflow:auto}.tag{color:#6bd9bd}
+</style><main><header><h1>透明材質 — custom照明・発光 <span class="tag">/ G7</span></h1><span id="status" role="status">起動中…</span></header>
+<p>画面をクリックして操作。右ドラッグで視点、WASDで移動、Q/Eで上下、Spaceで発射音とカウント。</p>
+<canvas tabindex="0" aria-label="ゲーム画面" width="1280" height="720"></canvas>
+<nav><button id="near">近景</button><button id="far">遠景</button><button id="reverse">反対側</button><button id="alpha">透明 切替</button><button id="glow">加算 切替</button><button id="pause">一時停止</button><button id="save">保存</button><button id="restore">復元</button><button id="verify">動作検証</button><button id="dispose">終了・解放</button><button id="restart">再起動</button></nav>
+<div id="hud">準備中</div><p id="notice" role="status"></p><details><summary>動作記録</summary><pre id="report"></pre></details>
+</main><script src="TransparencyGame.js"></script><script type="module" src="main.mjs"></script></html>

@@ -1,0 +1,7 @@
+{
+  "schemaVersion":32,"id":"browser-host-v1","targetFramework":"net10.0","runtime":"win-x64;browser-wasm",
+  "factory":"Verification.Run","serializer":"HostLab","saveMigration":"engine-g7-browser-host-strict",
+  "sourceFiles":["HostLab.cs.template","BrowserExports.cs.template","Verification.cs.template","Program.cs.template"],
+  "contentFiles":["web/index.html","web/main.mjs","web/gpu-lab.mjs"],
+  "publicProjects":["Engine.Core","Engine.Gameplay","Engine.Gameplay.Browser.Runtime"],"shaderFiles":[]
+}

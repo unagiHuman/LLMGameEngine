@@ -4,6 +4,23 @@ namespace Engine.Simulation;
 
 public sealed partial class EcsWorld
 {
+    /// <summary>Atomically creates one complete entity graph. Self/forward/cyclic references may
+    /// resolve to any entity in the graph or accepted World. CreateEntities keeps its existing
+    /// per-entity creation-boundary semantics.</summary>
+    public EcsEntityHandle[] CreateEntityGraph(IEnumerable<EcsEntityDefinition> entities)
+    {
+        Outside(); ArgumentNullException.ThrowIfNull(entities); _executing = true;
+        try
+        {
+            var owned = entities.Take(EntityCapacity + 1).ToArray();
+            if (owned.Length > EntityCapacity) throw new EcsException("ECS_ENTITY_COUNT");
+            var candidate = _state.Copy(); var handles = new EcsEntityHandle[owned.Length];
+            for (int i = 0; i < owned.Length; i++) handles[i] = Create(candidate, owned[i]);
+            Publish(candidate); return handles;
+        }
+        finally { _executing = false; }
+    }
+
     /// <summary>Atomically creates entities in input order with one allocator candidate.
     /// Each new entity's references must resolve at its own creation boundary, so a
     /// later creation cannot repair an unresolved earlier reference. Full validation

@@ -277,6 +277,16 @@ public static class CameraHeightfieldLatticeAuthoring
     {
         ArgumentNullException.ThrowIfNull(composer); ArgumentNullException.ThrowIfNull(definition);
         definition.Validate();
+        var effectiveGrid = OceanGeometryGridLod.ResolveGrid(definition.Grid);
+        if (effectiveGrid != definition.Grid)
+        {
+            // Placement, prior History and Motion must all own the same grid. Existing
+            // three-band LOD requires eight aligned cells; refuse unsupported reductions.
+            if (definition.Lod is not null && ((effectiveGrid.Width - 1) % 8 != 0 || (effectiveGrid.Height - 1) % 8 != 0))
+                throw new RenderContractException("CAMERA_HEIGHTFIELD_TARGET_LOD_ALIGNMENT");
+            definition = definition with { Grid = effectiveGrid };
+            definition.Validate();
+        }
         if (id is not { Length: > 0 and <= 24 } || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
             throw new RenderContractException("CAMERA_HEIGHTFIELD_ID");
         var placement = definition.SnapCamera(initialEye);

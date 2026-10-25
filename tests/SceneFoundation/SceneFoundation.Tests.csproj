@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><UseAppHost>false</UseAppHost></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Engine.Gameplay/Engine.Gameplay.csproj" />
+    <ProjectReference Include="../../src/Engine.Rendering/Engine.Rendering.csproj" />
+    <ProjectReference Include="../../src/Engine.Simulation/Engine.Simulation.csproj" />
+  </ItemGroup>
+</Project>
