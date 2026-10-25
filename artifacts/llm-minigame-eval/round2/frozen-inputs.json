@@ -1,0 +1,72 @@
+[
+  {
+    "r3Sha256": "13add202235360060887fc49f76ad9c896c7bddecbedd57bf15079f0c13411ee",
+    "equal": true,
+    "path": "frozen/eval/minigames/m1-collect/task.md",
+    "taskId": "m1-collect",
+    "r2Sha256": "13add202235360060887fc49f76ad9c896c7bddecbedd57bf15079f0c13411ee"
+  },
+  {
+    "r3Sha256": "bb7cb3eda577a04ab51d5b59ed3bcc5211c948b2e92651aae34cad9202a4b0e0",
+    "equal": true,
+    "path": "frozen/eval/minigames/m1-collect/check/replay.json",
+    "taskId": "m1-collect",
+    "r2Sha256": "bb7cb3eda577a04ab51d5b59ed3bcc5211c948b2e92651aae34cad9202a4b0e0"
+  },
+  {
+    "r3Sha256": "4e3f96079caf10040360e5c7545113990ecb44a23f181176e395061be637fbae",
+    "equal": true,
+    "path": "frozen/eval/minigames/m2-bowling/task.md",
+    "taskId": "m2-bowling",
+    "r2Sha256": "4e3f96079caf10040360e5c7545113990ecb44a23f181176e395061be637fbae"
+  },
+  {
+    "r3Sha256": "dbf5e17479774cfc8b772a81092c0c5c228c64d9327927a55f1a86d048e73278",
+    "equal": true,
+    "path": "frozen/eval/minigames/m2-bowling/check/replay.json",
+    "taskId": "m2-bowling",
+    "r2Sha256": "dbf5e17479774cfc8b772a81092c0c5c228c64d9327927a55f1a86d048e73278"
+  },
+  {
+    "r3Sha256": "49a25774ac2c1a040c25ccbd7dd7d4a8f94a091eea99484c23224e57a3647d93",
+    "equal": true,
+    "path": "frozen/eval/minigames/m3-platformer/task.md",
+    "taskId": "m3-platformer",
+    "r2Sha256": "49a25774ac2c1a040c25ccbd7dd7d4a8f94a091eea99484c23224e57a3647d93"
+  },
+  {
+    "r3Sha256": "a6a9d01eb511bfdc69f71e19a1d7244e066ea92bdde93703092d051a53ab0eec",
+    "equal": true,
+    "path": "frozen/eval/minigames/m3-platformer/check/replay.json",
+    "taskId": "m3-platformer",
+    "r2Sha256": "a6a9d01eb511bfdc69f71e19a1d7244e066ea92bdde93703092d051a53ab0eec"
+  },
+  {
+    "r3Sha256": "5db28b8f15c361f307e6d91c23f52877bd8abed95395e4677c22c1ac721b1955",
+    "equal": true,
+    "path": "frozen/eval/minigames/m4-wave-defense/task.md",
+    "taskId": "m4-wave-defense",
+    "r2Sha256": "5db28b8f15c361f307e6d91c23f52877bd8abed95395e4677c22c1ac721b1955"
+  },
+  {
+    "r3Sha256": "c060da0aef42c9e7f415e86875ce5bf149369a1814d7c87b65bd72a75882abd1",
+    "equal": true,
+    "path": "frozen/eval/minigames/m4-wave-defense/check/replay.json",
+    "taskId": "m4-wave-defense",
+    "r2Sha256": "c060da0aef42c9e7f415e86875ce5bf149369a1814d7c87b65bd72a75882abd1"
+  },
+  {
+    "r3Sha256": "3d45676ba0c3a2799116b0cf83695acbfd0ca0aae5f877419c8e8b8f4f97acff",
+    "equal": true,
+    "path": "frozen/eval/minigames/m5-bbq/task.md",
+    "taskId": "m5-bbq",
+    "r2Sha256": "3d45676ba0c3a2799116b0cf83695acbfd0ca0aae5f877419c8e8b8f4f97acff"
+  },
+  {
+    "r3Sha256": "8b5e64946b7fb510e80843d3e9b1fd2ea5722d49caa3a535c93b0956297cffcd",
+    "equal": true,
+    "path": "frozen/eval/minigames/m5-bbq/check/replay.json",
+    "taskId": "m5-bbq",
+    "r2Sha256": "8b5e64946b7fb510e80843d3e9b1fd2ea5722d49caa3a535c93b0956297cffcd"
+  }
+]
