@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "runId": "efb82324a6686ce7586db75459873e0092bd80613d759f85173cacd53c36c147",
+  "taskId": "m1-collect",
+  "purpose": "NegativeControl",
+  "status": "failed",
+  "startedAt": "2026-10-25T03:59:15.7521333+00:00",
+  "endedAt": "2026-10-25T04:00:07.6612970+00:00",
+  "elapsedSeconds": 51.9091637,
+  "completed": true,
+  "checks": {
+    "integrity": "passed",
+    "build": {
+      "exitCode": 0,
+      "timedOut": false,
+      "passed": true,
+      "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-eval\\artifacts\\llm-minigame-eval\\runs\\efb82324a6686ce7586db75459873e0092bd80613d759f85173cacd53c36c147\\attempt-3\\build.log",
+      "warnings": 0
+    },
+    "headless": {
+      "error": null,
+      "cases": [
+        {
+          "id": "collect-all",
+          "passed": false,
+          "ticks": 336,
+          "final": {
+            "tick": 336,
+            "won": false,
+            "lost": false,
+            "score": 0,
+            "remainingSeconds": 30,
+            "collected": 0,
+            "throws": 0,
+            "pinsDown": 0,
+            "ended": false,
+            "retries": 0,
+            "positionZ": 0,
+            "wave": 1,
+            "kills": 0,
+            "health": 3,
+            "cooked": 0,
+            "burned": 0,
+            "selected": 0
+          },
+          "error": "EXPECT_collected"
+        },
+        {
+          "id": "timeout",
+          "passed": false,
+          "ticks": 1920,
+          "final": {
+            "tick": 1920,
+            "won": false,
+            "lost": false,
+            "score": 0,
+            "remainingSeconds": 30,
+            "collected": 0,
+            "throws": 0,
+            "pinsDown": 0,
+            "ended": false,
+            "retries": 0,
+            "positionZ": 0,
+            "wave": 1,
+            "kills": 0,
+            "health": 3,
+            "cooked": 0,
+            "burned": 0,
+            "selected": 0
+          },
+          "error": "EXPECT_remainingSeconds"
+        }
+      ],
+      "passed": true
+    },
+    "replay": {
+      "exitCode": 1,
+      "timedOut": false,
+      "passed": false,
+      "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-eval\\artifacts\\llm-minigame-eval\\runs\\efb82324a6686ce7586db75459873e0092bd80613d759f85173cacd53c36c147\\attempt-3\\checker.json"
+    },
+    "capture": "unverified: GPU check not requested"
+  },
+  "buildFailures": 1,
+  "buildAttempts": 3,
+  "checkerInvocations": 2,
+  "changedFiles": 1,
+  "linesAdded": 1,
+  "linesRemoved": 0,
+  "humanIntervention": "Yes",
+  "tokens": null,
+  "tokenReason": "Negative-control fixture: no LLM invoked; token telemetry is inapplicable.",
+  "manifestSha256": "2151c48bcd30797c34c1a80488e23b4854b47656f5bba63ddb0b238d4e07823a",
+  "sdkManifestSha256": "6faceb2e6496b253db5197fc27c82aea023576b6756d94b77ad7ec53d58098b6",
+  "workspace": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-eval\\artifacts\\llm-minigame-workspaces\\measurement-v1",
+  "counterScope": "All Build/Check/Finish calls through this harness, including agent Check calls. Direct external builds cannot be observed.",
+  "binaryChangedFiles": 0
+}

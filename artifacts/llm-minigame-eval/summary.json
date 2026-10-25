@@ -1,0 +1,306 @@
+{
+  "status": "harness-major-paths-verified",
+  "llmEvaluationRuns": 0,
+  "branch": "codex/llm-minigame-eval",
+  "baseRevision": "5063f1e",
+  "manifestSha256": "2151c48bcd30797c34c1a80488e23b4854b47656f5bba63ddb0b238d4e07823a",
+  "sdkManifestSha256": "6faceb2e6496b253db5197fc27c82aea023576b6756d94b77ad7ec53d58098b6",
+  "negativeControls": [
+    {
+      "taskId": "m1-collect",
+      "negativeControl": "passed",
+      "emptyGame": "rejected",
+      "buildWarnings": 0,
+      "buildFailures": 0,
+      "checkerInvocations": 1,
+      "cases": [
+        {
+          "id": "collect-all",
+          "passed": false,
+          "ticks": 336,
+          "final": {
+            "tick": 336,
+            "won": false,
+            "lost": false,
+            "score": 0,
+            "remainingSeconds": 30,
+            "collected": 0,
+            "throws": 0,
+            "pinsDown": 0,
+            "ended": false,
+            "retries": 0,
+            "positionZ": 0,
+            "wave": 1,
+            "kills": 0,
+            "health": 3,
+            "cooked": 0,
+            "burned": 0,
+            "selected": 0
+          },
+          "error": "EXPECT_collected"
+        },
+        {
+          "id": "timeout",
+          "passed": false,
+          "ticks": 1920,
+          "final": {
+            "tick": 1920,
+            "won": false,
+            "lost": false,
+            "score": 0,
+            "remainingSeconds": 30,
+            "collected": 0,
+            "throws": 0,
+            "pinsDown": 0,
+            "ended": false,
+            "retries": 0,
+            "positionZ": 0,
+            "wave": 1,
+            "kills": 0,
+            "health": 3,
+            "cooked": 0,
+            "burned": 0,
+            "selected": 0
+          },
+          "error": "EXPECT_remainingSeconds"
+        }
+      ],
+      "result": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-eval\\artifacts\\llm-minigame-workspaces\\negative-controls-v3\\m1-collect\\result.json"
+    },
+    {
+      "taskId": "m2-bowling",
+      "negativeControl": "passed",
+      "emptyGame": "rejected",
+      "buildWarnings": 0,
+      "buildFailures": 0,
+      "checkerInvocations": 1,
+      "cases": [
+        {
+          "id": "two-throws-save",
+          "passed": false,
+          "ticks": 256,
+          "error": "EXPECT_throws"
+        },
+        {
+          "id": "reset",
+          "passed": true,
+          "ticks": 257,
+          "final": {
+            "tick": 257,
+            "won": false,
+            "lost": false,
+            "score": 0,
+            "remainingSeconds": 30,
+            "collected": 0,
+            "throws": 0,
+            "pinsDown": 0,
+            "ended": false,
+            "retries": 0,
+            "positionZ": 0,
+            "wave": 1,
+            "kills": 0,
+            "health": 3,
+            "cooked": 0,
+            "burned": 0,
+            "selected": 0
+          },
+          "capture": "unverified: GPU check not requested"
+        }
+      ],
+      "result": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-eval\\artifacts\\llm-minigame-workspaces\\negative-controls-v3\\m2-bowling\\result.json"
+    },
+    {
+      "taskId": "m3-platformer",
+      "negativeControl": "passed",
+      "emptyGame": "rejected",
+      "buildWarnings": 0,
+      "buildFailures": 0,
+      "checkerInvocations": 1,
+      "cases": [
+        {
+          "id": "cross-platforms",
+          "passed": false,
+          "ticks": 256,
+          "final": {
+            "tick": 256,
+            "won": false,
+            "lost": false,
+            "score": 0,
+            "remainingSeconds": 30,
+            "collected": 0,
+            "throws": 0,
+            "pinsDown": 0,
+            "ended": false,
+            "retries": 0,
+            "positionZ": 0,
+            "wave": 1,
+            "kills": 0,
+            "health": 3,
+            "cooked": 0,
+            "burned": 0,
+            "selected": 0
+          },
+          "error": "EXPECT_RANGE_positionZ"
+        },
+        {
+          "id": "fall-retry",
+          "passed": false,
+          "ticks": 256,
+          "final": {
+            "tick": 256,
+            "won": false,
+            "lost": false,
+            "score": 0,
+            "remainingSeconds": 30,
+            "collected": 0,
+            "throws": 0,
+            "pinsDown": 0,
+            "ended": false,
+            "retries": 0,
+            "positionZ": 0,
+            "wave": 1,
+            "kills": 0,
+            "health": 3,
+            "cooked": 0,
+            "burned": 0,
+            "selected": 0
+          },
+          "error": "EXPECT_RANGE_retries"
+        }
+      ],
+      "result": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-eval\\artifacts\\llm-minigame-workspaces\\negative-controls-v3\\m3-platformer\\result.json"
+    },
+    {
+      "taskId": "m4-wave-defense",
+      "negativeControl": "passed",
+      "emptyGame": "rejected",
+      "buildWarnings": 0,
+      "buildFailures": 0,
+      "checkerInvocations": 1,
+      "cases": [
+        {
+          "id": "three-waves",
+          "passed": false,
+          "ticks": 1920,
+          "final": {
+            "tick": 1920,
+            "won": false,
+            "lost": false,
+            "score": 0,
+            "remainingSeconds": 30,
+            "collected": 0,
+            "throws": 0,
+            "pinsDown": 0,
+            "ended": false,
+            "retries": 0,
+            "positionZ": 0,
+            "wave": 1,
+            "kills": 0,
+            "health": 3,
+            "cooked": 0,
+            "burned": 0,
+            "selected": 0
+          },
+          "error": "EXPECT_score"
+        },
+        {
+          "id": "overrun",
+          "passed": false,
+          "ticks": 1920,
+          "final": {
+            "tick": 1920,
+            "won": false,
+            "lost": false,
+            "score": 0,
+            "remainingSeconds": 30,
+            "collected": 0,
+            "throws": 0,
+            "pinsDown": 0,
+            "ended": false,
+            "retries": 0,
+            "positionZ": 0,
+            "wave": 1,
+            "kills": 0,
+            "health": 3,
+            "cooked": 0,
+            "burned": 0,
+            "selected": 0
+          },
+          "error": "EXPECT_health"
+        }
+      ],
+      "result": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-eval\\artifacts\\llm-minigame-workspaces\\negative-controls-v3\\m4-wave-defense\\result.json"
+    },
+    {
+      "taskId": "m5-bbq",
+      "negativeControl": "passed",
+      "emptyGame": "rejected",
+      "buildWarnings": 0,
+      "buildFailures": 0,
+      "checkerInvocations": 1,
+      "cases": [
+        {
+          "id": "three-steaks",
+          "passed": false,
+          "ticks": 390,
+          "final": {
+            "tick": 390,
+            "won": false,
+            "lost": false,
+            "score": 0,
+            "remainingSeconds": 30,
+            "collected": 0,
+            "throws": 0,
+            "pinsDown": 0,
+            "ended": false,
+            "retries": 0,
+            "positionZ": 0,
+            "wave": 1,
+            "kills": 0,
+            "health": 3,
+            "cooked": 0,
+            "burned": 0,
+            "selected": 0
+          },
+          "error": "EXPECT_selected"
+        },
+        {
+          "id": "burn",
+          "passed": false,
+          "ticks": 384,
+          "final": {
+            "tick": 384,
+            "won": false,
+            "lost": false,
+            "score": 0,
+            "remainingSeconds": 30,
+            "collected": 0,
+            "throws": 0,
+            "pinsDown": 0,
+            "ended": false,
+            "retries": 0,
+            "positionZ": 0,
+            "wave": 1,
+            "kills": 0,
+            "health": 3,
+            "cooked": 0,
+            "burned": 0,
+            "selected": 0
+          },
+          "error": "EXPECT_RANGE_burned"
+        }
+      ],
+      "result": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-eval\\artifacts\\llm-minigame-workspaces\\negative-controls-v3\\m5-bbq\\result.json"
+    }
+  ],
+  "measurementVerification": "passed",
+  "summaryRows": 7,
+  "retainedInfrastructureFailures": 1,
+  "gpu": "not run",
+  "positiveReplayCalibration": "unverified",
+  "engineStatusBeforeCommit": [
+    "?? plans/engine-merge-tree-quality-workorder.md",
+    "?? plans/nature-tree-quality-workorder-v3.md"
+  ],
+  "engineMerge": "only if clean after branch push"
+}
