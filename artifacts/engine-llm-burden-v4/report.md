@@ -11,3 +11,10 @@
 manifest v6（旧v5の原本とSHA256を `spec/eval-manifests/manifest-v5.json` に保存）。selfcheckは毎回現在のゲームを新製品へBuildし、正式のfrozen Runner/replayと同じ30秒監督で実行。GPU既定は正式の設定を継承。Build時間・製品SHA256・各caseのSimulation／SaveRestore／Capture／Dispose時間を記録し、timeoutでも進行stageと開始時刻を保存。正式にもBuild／Runner時間とhashを追加。**異なるmanifest版の結果は同一条件として比較しない。**
 
 確認：既存の正式引数6条件成功。汎用fixtureの実Runner compile、成功・保存復元・Capture・Disposeの4stage、製品hash、正式GPU既定、31秒停止による30秒timeout／exit124と途中証拠を確認（item2-probe-v2/summary.json）。fixture初回のAOT非互換なJSON生成は修正し、新runで再実行。課題・replay・期待値・判定条件のhashはv5と同一。新LLM評価は起動していない。
+
+## 3. 実ウィンドウ入力の共通化
+
+`run-game.ps1 -Script <json> -Frames N` と共通window-script helperを追加。PIDのvisible Window検出／30秒起動待機／focus、意味キー・client pixel pointer操作、送信時刻、正常終了監督をlauncherへ集約。最終入力後N event-pump frameの同じ状態をowner-threadの `GameWindow.InspectState=game.Inspect` から取得し、receiptへJSONを記録。scene-window templateに既存LogicWorldのInspectを接続。既存Smokeと分離し、上限・検査は維持。契約／汎用JSONは docs/window-input.md。
+
+確認：実GameWindowの汎用fixture Build（0 warning/error）、キーpressとpointer down各1、時刻付き4操作、5frame後Inspect、通常Dispose／exit0、Inspector未設定の具体的拒否を確認（item3-window/summary.json）。GPU描画は最終公開SDK smokeで確認する。
+追記：Window表示から初回event pump開始までの準備完了handshakeを追加。GPU初期化中に送信しない。item3-window-readyで同じ主要確認を再実行し成功。
