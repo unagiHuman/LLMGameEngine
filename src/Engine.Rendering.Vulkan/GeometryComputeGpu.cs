@@ -24,6 +24,10 @@ public sealed unsafe partial class ForwardRenderer
     private long _geometryValidationFrames,_geometryValidationMappedBytes;
     private int _geometryVisibleCount;
     private bool HasGeneratedGeometry=>_pipelinePaths?.ColorPipeline?.GeometryInputs.Count>0;
+    // The explicit multi-Geometry profile shares receipt scheduling only. Each stream retains
+    // its own guard, 16-byte flag/readback, completed Fence validation and failure identity.
+    private bool BatchedGeometryReceipts=>_pipelinePaths?.ColorPipeline is
+        {ResourceProfile:RenderResourceProfile.ExtendedGeometry or RenderResourceProfile.ComposedGeometry,GeometryInputs.Count:>1};
     private int ForwardGeometryVisibleCount=>HasGeneratedGeometry?_geometryVisibleCount:_prepared.VisibleCount;
     private (int Visible,int Culled) PipelineGeometryVisibility(ForwardScene scene)
     {
@@ -56,6 +60,7 @@ public sealed unsafe partial class ForwardRenderer
         if(IsDeferred&&!FusedDeferredFrame)throw new RenderContractException("RENDER_GEOMETRY_FUSED_SUBMISSION_REQUIRED");
         ulong added=0;
         foreach(var input in plan.GeometryInputs)added+=_pipelineBuffers[input.ResourceId].Bytes+32;
+        if(plan.UsesGeometryPreviousWorld)added+=plan.GeometryInputs.Where(g=>g.PreviousWorld is not null).Max(g=>_pipelineBuffers[g.PreviousWorld!.ResourceId].Bytes);
         ulong declared=0;foreach(var buffer in plan.Buffers)
         {var e=buffer.Extent.Resolve((int)_renderWidth,(int)_renderHeight);declared+=(ulong)e.Width*(uint)e.Height*(uint)buffer.Format*4;}
         if(declared+added>(ulong)plan.StorageBufferBudget)throw new RenderContractException("RENDER_GEOMETRY_MEMORY_BUDGET");
@@ -93,6 +98,7 @@ public sealed unsafe partial class ForwardRenderer
             _vk.UpdateDescriptorSets(_device,3,writes,0,null);
         }
         _geometryValidationPipeline=ComputePipeline(asset,_geometryValidationLayout);_geometryValidationShaderHash=asset.Sha256;
+        ConfigureGeometryPreviousWorld();
     }
     [StructLayout(LayoutKind.Sequential)]
     private struct GeometryValidationParameters
@@ -102,6 +108,11 @@ public sealed unsafe partial class ForwardRenderer
     {
         if(!HasGeneratedGeometry)return;
         var plan=_pipelinePaths!.ColorPipeline!;
+        if(plan.UsesGeometryPreviousWorld)
+        {
+            resources.RemoveAll(r=>r.Id==GeometryPreviousWorldInvalidResource);
+            resources.Add(new(GeometryPreviousWorldInvalidResource,"buffer","float32",true,null){InitialAccess="transfer-write"});
+        }
         for(int i=0;i<plan.GeometryInputs.Count;i++)
         {
             string safe=GeometrySafeResource(i),flag=GeometryFlagResource(i),readback=GeometryReadbackResource(i);
@@ -110,11 +121,24 @@ public sealed unsafe partial class ForwardRenderer
             resources.Add(new(flag,"buffer","uint32",true,null){InitialAccess="transfer-write"});
             resources.Add(new(readback,"buffer","uint32",false,null));
             passes.Add(new(GeometryGuardPass(i),"Validate and guard generated local vertices",[new(plan.GeometryInputs[i].ResourceId,"compute-read"),new(safe,"compute-write"),new(flag,"compute-write")],[],"ForwardRenderer.GuardGeneratedGeometry",_geometryValidationShaderHash));
-            passes.Add(new(GeometryCopyPass(i),"Generated geometry 16-byte validation receipt",[new(flag,"transfer-read"),new(readback,"transfer-write")],[],"ForwardRenderer.CopyGeometryValidation",""));
-            passes.Add(new(GeometryHostPass(i),"Completed generated geometry receipt",[new(readback,"host-read")],[],"ForwardRenderer.ValidateGeometryResult",""));
+            if(!BatchedGeometryReceipts)
+            {
+                passes.Add(new(GeometryCopyPass(i),"Generated geometry 16-byte validation receipt",[new(flag,"transfer-read"),new(readback,"transfer-write")],[],"ForwardRenderer.CopyGeometryValidation",""));
+                passes.Add(new(GeometryHostPass(i),"Completed generated geometry receipt",[new(readback,"host-read")],[],"ForwardRenderer.ValidateGeometryResult",""));
+            }
+        }
+        if(BatchedGeometryReceipts)
+        {
+            var receipts=Enumerable.Range(0,plan.GeometryInputs.Count).ToArray();
+            passes.Add(new(GeometryCopyPass(0),"All generated geometry 16-byte validation receipts",
+                receipts.SelectMany(i=>new GraphAccess[]{new(GeometryFlagResource(i),"transfer-read"),new(GeometryReadbackResource(i),"transfer-write")}).ToArray(),
+                [],"ForwardRenderer.CopyGeometryValidation",""));
+            passes.Add(new(GeometryHostPass(0),"All completed generated geometry receipts",
+                receipts.Select(i=>new GraphAccess(GeometryReadbackResource(i),"host-read")).ToArray(),
+                [],"ForwardRenderer.ValidateGeometryResult",""));
         }
         for(int p=0;p<passes.Count;p++)if(passes[p].Id is "shadow-pass" or "forward-pass"||passes[p].SourceSymbol=="ForwardRenderer.RecordDirectionalShadow")
-            passes[p]=passes[p] with{Accesses=passes[p].Accesses.Concat(Enumerable.Range(0,plan.GeometryInputs.Count).Select(i=>new GraphAccess(GeometrySafeResource(i),"vertex-input-read"))).ToArray()};
+            passes[p]=passes[p] with{Accesses=passes[p].Accesses.Concat(GeometryRasterResources().Select(id=>new GraphAccess(id,"vertex-input-read"))).ToArray()};
         var prepasses=passes.Where(p=>plan.GeometryPrepassIds.Contains(p.Id)).ToArray();
         var guards=passes.Where(p=>Enumerable.Range(0,plan.GeometryInputs.Count).Any(i=>p.Id==GeometryGuardPass(i))).ToArray();
         passes.RemoveAll(p=>plan.GeometryPrepassIds.Contains(p.Id)||guards.Any(g=>g.Id==p.Id));
@@ -125,14 +149,14 @@ public sealed unsafe partial class ForwardRenderer
         if(!HasGeneratedGeometry)return graph;
         string cacheId=graph.Passes[0].Id;
         if(!_legacyFrameMetadata&&_geometrySourceGraphs.TryGetValue(cacheId,out var cached)&&ReferenceEquals(cached.Original,graph))return cached.Augmented;
-        var inputs=_pipelinePaths!.ColorPipeline!.GeometryInputs;
+        var vertexResources=GeometryRasterResources();
         var passes=graph.Passes.Select(p=>p.Accesses.Any(a=>a.Access is "depth-write" or "color-write")
-            &&Enumerable.Range(0,inputs.Count).Any(i=>!p.Accesses.Any(a=>a.ResourceId==GeometrySafeResource(i)))
-            ?p with{Accesses=p.Accesses.Concat(Enumerable.Range(0,inputs.Count).Where(i=>!p.Accesses.Any(a=>a.ResourceId==GeometrySafeResource(i)))
-                .Select(i=>new GraphAccess(GeometrySafeResource(i),"vertex-input-read"))).ToArray()}:p).ToArray();
+            &&vertexResources.Any(id=>!p.Accesses.Any(a=>a.ResourceId==id))
+            ?p with{Accesses=p.Accesses.Concat(vertexResources.Where(id=>!p.Accesses.Any(a=>a.ResourceId==id))
+                .Select(id=>new GraphAccess(id,"vertex-input-read"))).ToArray()}:p).ToArray();
         if(!passes.Where((p,i)=>!ReferenceEquals(p,graph.Passes[i])).Any())return graph;
-        var resources=graph.Resources.Concat(Enumerable.Range(0,inputs.Count).Where(i=>!graph.Resources.Any(r=>r.Id==GeometrySafeResource(i)))
-            .Select(i=>new GraphResource(GeometrySafeResource(i),"buffer","float32",true,null){InitialAccess="compute-write"})).ToArray();
+        var resources=graph.Resources.Concat(vertexResources.Where(id=>!graph.Resources.Any(r=>r.Id==id))
+            .Select(id=>new GraphResource(id,"buffer","float32",true,null){InitialAccess=id==GeometryPreviousWorldInvalidResource?"transfer-write":"compute-write"})).ToArray();
         var augmented=RenderGraphCompiler.Compile(new(resources,passes),PipelineGraphCapacity);
         if(!_legacyFrameMetadata)_geometrySourceGraphs[cacheId]=(graph,augmented);
         return augmented;
@@ -140,8 +164,17 @@ public sealed unsafe partial class ForwardRenderer
     private bool IsGeometryPrepass(string passId)=>HasGeneratedGeometry&&(_pipelinePaths!.ColorPipeline!.GeometryPrepassIds.Contains(passId)
         ||_geometryStreams.Values.Any(s=>GeometryGuardPass(s.Index)==passId));
 
+    private string[] GeometryRasterResources()
+    {
+        var inputs=_pipelinePaths!.ColorPipeline!.GeometryInputs;
+        return Enumerable.Range(0,inputs.Count).Select(GeometrySafeResource)
+            .Concat(inputs.Where(g=>g.PreviousWorld is not null).Select(g=>g.PreviousWorld!.ResourceId))
+            .Concat(inputs.Any(g=>g.PreviousWorld is not null)?[GeometryPreviousWorldInvalidResource]:Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToArray();
+    }
+
     private void BeginGeometryValidation()
     {
+        BeginGeometryPreviousWorld();
         foreach(var s in _geometryStreams.Values)
         {
             FiniteValidationBarrier(s.Flag,PipelineStageFlags.AllCommandsBit,PipelineStageFlags.TransferBit,AccessFlags.MemoryReadBit|AccessFlags.MemoryWriteBit,AccessFlags.TransferWriteBit);
@@ -152,6 +185,13 @@ public sealed unsafe partial class ForwardRenderer
     }
     private bool RecordGeometryPass(string passId)
     {
+        bool batched=BatchedGeometryReceipts;
+        if(batched&&passId==GeometryCopyPass(0))
+        {
+            foreach(var s in _geometryStreams.Values)RecordGeometryReceipt(s);
+            return true;
+        }
+        if(batched&&passId==GeometryHostPass(0))return true;
         foreach(var s in _geometryStreams.Values)
         {
             if(passId==GeometryGuardPass(s.Index))
@@ -164,25 +204,29 @@ public sealed unsafe partial class ForwardRenderer
                 _vk.CmdPushConstants(_command,_geometryValidationLayout,ShaderStageFlags.ComputeBit,0,(uint)sizeof(GeometryValidationParameters),&p);
                 _vk.CmdDispatch(_command,(p.Count+63)/64,1,1);return true;
             }
-            if(passId==GeometryCopyPass(s.Index))
+            if(!batched&&passId==GeometryCopyPass(s.Index))
             {
-                var target=_recordingGpuFrame?.GeometryReceipts.GetValueOrDefault(s.Input.MeshId)??s.Readback;
-                var copy=new BufferCopy(0,0,16);_vk.CmdCopyBuffer(_command,s.Flag.Handle,target.Handle,1,in copy);
-                if(_recordingGpuFrame is not null)FiniteValidationBarrier(target,PipelineStageFlags.TransferBit,PipelineStageFlags.HostBit,AccessFlags.TransferWriteBit,AccessFlags.HostReadBit);
+                RecordGeometryReceipt(s);
                 return true;
             }
-            if(passId==GeometryHostPass(s.Index))return true;
+            if(!batched&&passId==GeometryHostPass(s.Index))return true;
         }
         return false;
     }
+    private void RecordGeometryReceipt(GeometryStream s)
+    {
+        var target=_recordingGpuFrame?.GeometryReceipts.GetValueOrDefault(s.Input.MeshId)??s.Readback;
+        var copy=new BufferCopy(0,0,16);_vk.CmdCopyBuffer(_command,s.Flag.Handle,target.Handle,1,in copy);
+        if(_recordingGpuFrame is not null)FiniteValidationBarrier(target,PipelineStageFlags.TransferBit,PipelineStageFlags.HostBit,AccessFlags.TransferWriteBit,AccessFlags.HostReadBit);
+    }
     private void RecordGeometrySourceBarrier(PreparedDeferredFrame frame)
     {
-        foreach(var s in _geometryStreams.Values)
+        foreach(var resource in GeometryRasterResources())
         {
             var graph=frame.Geometry.Graph;
             // A Surface Material may consume a freshly generated caster's Shadow map.
             // Its depth producer is then the first vertex reader, before Surface raster.
-            var barrier=graph.Barriers.First(b=>b.ResourceId==GeometrySafeResource(s.Index)&&b.NextAccess=="vertex-input-read");
+            var barrier=graph.Barriers.First(b=>b.ResourceId==resource&&b.NextAccess=="vertex-input-read");
             ApplyPipelineBarrier(barrier,_shadows[128]);
         }
     }
@@ -196,9 +240,8 @@ public sealed unsafe partial class ForwardRenderer
             try
             {
                 uint* flag=(uint*)pointer;
-                if(flag[3]!=uint.MaxValue||flag[0]>1||flag[0]==0&&(flag[1]!=uint.MaxValue||flag[2]!=uint.MaxValue)
-                    ||flag[0]!=0&&(flag[1]!=(uint)s.Index||flag[2]>=s.Safe.Bytes/32))throw new RenderContractException("RENDER_GEOMETRY_VALIDATION_RESULT");
-                if(flag[0]!=0)throw new RenderContractException("RENDER_GEOMETRY_GPU_INVALID: mesh="+s.Input.MeshId+" vertex="+flag[2]);
+                var receipt=RenderGeometryGuardReceipt.Decode(new ReadOnlySpan<uint>(flag,4),(uint)s.Index,s.Safe.Bytes/32);
+                if(receipt.Invalid)throw GeometryFailure(s,receipt);
             }
             finally{_vk.UnmapMemory(_device,readback.Memory);}
         }
@@ -212,13 +255,15 @@ public sealed unsafe partial class ForwardRenderer
             var mesh=input.Scene.Meshes.SingleOrDefault(m=>m.Id==s.Input.MeshId)??throw new RenderContractException("RENDER_GEOMETRY_MESH_REQUIRED: "+s.Input.MeshId);
             if((ulong)mesh.Vertices.Length*32!=s.Safe.Bytes)throw new RenderContractException("RENDER_GEOMETRY_VERTEX_COUNT: "+mesh.Id);
             if(s.Input.WorldGrid is {} grid)ValidateWorldGridFrame(input,mesh,grid);
+            if(s.Input.PreviousWorld is {} previous)ValidateGeometryPreviousWorldFrame(input,mesh,previous);
         }
         foreach(var instance in input.Scene.Instances)
         {
             var mesh=input.Scene.Meshes[instance.MeshIndex];if(!_geometryStreams.TryGetValue(mesh.Id,out var s))continue;
             var material=input.Scene.Materials[instance.MaterialIndex];var binding=ResolveMaterialProgram(material);
             var package=binding is null?_defaultMaterialPackage:_materialProgramLibrary!.Package(binding.ProgramId);
-            var geometry=_pipelinePaths!.ColorPipeline!.Deferred is {} d?(binding is null?d.DefaultGeometry:d.GeometryPrograms[binding.ProgramId]):null;
+            bool late=UsesLateTransparentLayer&&IsLateMaterial(material)&&LateTransparentSelection.ObjectIds.Contains(instance.ObjectId);
+            var geometry=!late&&_pipelinePaths!.ColorPipeline!.Deferred is {} d?(binding is null?d.DefaultGeometry:d.GeometryPrograms[binding.ProgramId]):null;
             var vertex=geometry?.Vertex??package?.Vertex;
             if(vertex is not null&&!IsIdentityGeometryVertex(vertex))throw new RenderContractException("RENDER_GEOMETRY_IDENTITY_VERTEX_REQUIRED: "+material.Id);
             var fragment=geometry?.Fragment??package?.Fragment;
@@ -360,5 +405,6 @@ public sealed unsafe partial class ForwardRenderer
         // All NativeBuffers belong to the common terminal buffer ledger, including partial constructor failure.
         _geometryStreams.Clear();
         _geometrySourceGraphs.Clear();
+        _geometryPreviousWorldVertices.Clear();_geometryPreviousWorldObservation=null;
     }
 }

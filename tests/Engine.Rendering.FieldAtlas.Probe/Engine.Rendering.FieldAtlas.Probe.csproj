@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsAotCompatible>false</IsAotCompatible><PublishAot>false</PublishAot>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ReferenceRoot)' == ''">
+    <ProjectReference Include="../../src/Engine.Rendering/Engine.Rendering.csproj" />
+    <ProjectReference Include="../../src/Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(ReferenceRoot)' != ''">
+    <Reference Include="Engine.Core"><HintPath>$(ReferenceRoot)/Engine.Core.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Engine.Rendering"><HintPath>$(ReferenceRoot)/Engine.Rendering.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Engine.Rendering.Vulkan"><HintPath>$(ReferenceRoot)/Engine.Rendering.Vulkan.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Silk.NET.Core"><HintPath>$(ReferenceRoot)/Silk.NET.Core.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Silk.NET.Vulkan"><HintPath>$(ReferenceRoot)/Silk.NET.Vulkan.dll</HintPath><Private>true</Private></Reference>
+  </ItemGroup>
+</Project>
