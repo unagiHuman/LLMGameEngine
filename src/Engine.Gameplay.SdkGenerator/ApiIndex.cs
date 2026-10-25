@@ -14,6 +14,10 @@ internal static class ApiIndex
     private sealed record Entry(string Assembly, string Namespace, string Type, string Kind, string Signature, string DocId, string Summary);
     private sealed record Guide(string[] Types, string[] Codes, string Example, string Note);
     private static readonly Guide[] Guides = [
+        new(["Engine.Physics.PhysicsPreview","Engine.Physics.PhysicsPreviewResult","Engine.Physics.PhysicsPreviewBody"], [],
+            "examples/physics-preview/README.md", "Run the production Step on a saved clone before assembling the game. Per-body phase observations, first failure tick/code/message, and last accepted snapshot; original World retained."),
+        new(["Engine.Physics.RigidDynamicsWorld"], ["JOINT_CCD_CONTACT_COUNT","DYNAMICS_BOUNDS","RIGID_BOUNDS"],
+            "docs/getting-started.md#physics-adjustment-guide", "Keep tick/substep, contact count/body ids, actual values and active profile. Review mass ratio, damping, friction, restitution and shape/profile support; never raise limits."),
         new(["Engine.Rendering.RenderPipelineSettings","Engine.Rendering.RenderExtentLimits","Engine.Rendering.PipelineFrameCapture","Engine.Rendering.Vulkan.ForwardRenderer"],
             ["PIPELINE_EXTENT","PIPELINE_CAPTURE_REQUIRED","PIPELINE_ARGUMENTS","GPU_PRESENT_EXTENT"], "docs/getting-started.md#capture-extents-and-return-values",
             "QueryExtentLimits on the actual device/profile. CreateDefault + Capture; CreatePipeline + CapturePipeline. Offscreen axes 16..512; default 256x256, GPU presentation fixed 1920x1080."),
@@ -23,9 +27,9 @@ internal static class ApiIndex
         new(["Engine.Physics.RigidGeometry","Engine.Physics.RigidDynamicsWorld","Engine.Gameplay.Scene.PrimitivePhysics"],
             ["SHAPE_DIMENSIONS","RIGID_ANGULAR_SPEED","BODY_STATE_WORLD_PROFILE_UNSUPPORTED"], "docs/getting-started.md#shape-creation-preflight-order",
             "ValidatePrimitiveDimensions before shape/mesh; ValidateBodyDimensions before Primitive CreateBody; ValidateBody after body creation; ValidateConfiguration before World adoption."),
-        new(["Engine.Assets.TextCookOptions","Engine.Assets.WindowsTextRasterizer","Engine.Gameplay.Scene.UiDocument"],
+        new(["Engine.Assets.TextCookOptions","Engine.Assets.WindowsTextRasterizer","Engine.Assets.TextFitAdvice","Engine.Gameplay.Scene.UiDocument"],
             ["TEXT_OPTIONS","TEXT_LAYOUT_OVERFLOW"], "docs/getting-started.md#text-and-input-authoring-preflight",
-            "Canvas at most 1024x1024. TextCookOptions.Validate before Measure, optional explicit Fit, then Cook. UiDocument uses AddImage/AddButton and Layout, with text as a texture."),
+            "Canvas at most 1024x1024. Validate, Measure, explicit FitWithCanvasAdvice, then Cook. On minimum-font failure inspect RequiredCanvasWidth/Height; adopt SuggestedCanvasOptions only after viewport checks. Example: examples/small-text/README.md. UiDocument uses AddImage/AddButton and Layout, with text as a texture."),
         new(["Engine.Gameplay.InputActionMap","Engine.Gameplay.InputActionState"],
             ["ACTION_BINDINGS_LIMIT","ACTION_BINDING_INVALID"], "docs/getting-started.md#text-and-input-authoring-preflight",
             "ValidateBindingCount before construction; MaximumBindings=256; BindingCount/RemainingBindingCapacity inspect capacity. Active is the held state. TakeSnapshot clears edges, retains held values."),

@@ -49,3 +49,7 @@ AGENTS.md から原文の段落を移動。日付の新しい順（同日は元�
 2026-10-25: LLM friction item 6 makes scene failures identify instance/objectId/reason and documents PrimitiveScene.Bind ids; 61 targeted checks passed.
 
 2026-10-25: LLM friction item 7 adds a generic Step/display/Inspect/checkpoint example and existing-example index; 14 checks passed on CoreCLR / NativeAOT. Final SDK / launch / publication receipts are linked in the report. No evaluation tasks, answers, limits or baselines changed.
+
+2026-10-26: [LLM burden v3](../engine-llm-burden-v3-progress.md) started from ff95dcb; local physics diagnostics and tuning guide. See report for measured checks.
+
+2026-10-26: [LLM burden v3](../engine-llm-burden-v3-progress.md) items1–7 implemented: physics local diagnostics/production-Step preview, pinned SDK locator/candidate search, minimum-font canvas advice, staged run receipts, 6899-byte short reference and existing preflight at authoring boundaries. Physics owner retention/direct-Step equality, Text50/native GPU images, launcher7 isolated paths, checkpoint14/Window16 passed. Final SDK identity and published consumer Build/GPU evidence are linked in the dedicated report. LLM evaluation and all-target/performance acceptance remain unmeasured.

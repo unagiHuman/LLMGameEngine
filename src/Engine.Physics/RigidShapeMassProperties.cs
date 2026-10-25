@@ -109,11 +109,11 @@ public static class RigidShapeMassProperties
         if (!validatedPose)
         {
             if (d.Id == 0 || d.MassRaw < S || d.MassRaw > 16 * S || d.Shape != (RigidShape)g.ShapeKind || d.Dimensions != g.Dimensions) throw new RigidBodyException("SHAPE_BODY_DEFINITION");
-            DynamicsMath.Bound(state.Position, 1024 * S);
+            DynamicsMath.Bound(state.Position, 1024 * S, "Position", d.Id);
         }
         // These mutable fields retain their original validation order. A pose
         // receipt never certifies a new velocity, momentum or angular speed.
-        DynamicsMath.Bound(state.Velocity, 32 * S); DynamicsMath.Bound(state.AngularMomentum, 4096 * S);
+        DynamicsMath.Bound(state.Velocity, 32 * S, "Velocity", d.Id); DynamicsMath.Bound(state.AngularMomentum, 4096 * S, "AngularMomentum", d.Id);
         PhysicsMatrix3 rotation = default;
         if (!validatedPose || validateAngularSpeed && state.AngularMomentum != default)
         {

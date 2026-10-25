@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "status": "failed",
+  "stage": "ProductValidation",
+  "project": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\game",
+  "runtime": "CoreCLR",
+  "productDirectory": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\product-stale",
+  "requestedFrames": 12,
+  "reachedFrames": null,
+  "buildExitCode": null,
+  "childExitCode": null,
+  "diagnosticCode": "GAME_RUN_PRODUCT_STALE",
+  "exceptionCode": null,
+  "exceptionTick": null,
+  "message": "GAME_RUN_PRODUCT_STALE: missing build receipt; rebuild: & 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\sdk\\build-game.ps1' -Project 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\game' -Runtime CoreCLR",
+  "rebuildCommand": "& 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\sdk\\build-game.ps1' -Project 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\game' -Runtime CoreCLR"
+}

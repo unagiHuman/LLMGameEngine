@@ -27,3 +27,11 @@ run-game.ps1 -Project <game> -Smoke -Frames 32 -Keys '0:space;8:-;12:p;13:-;20:p
 The smoke receipt proves the requested event-pump bound; final.json and inspect.json contain the same state.
 
 Existing generic API/template discovery: scene-spawn-wave (Spawn / Wave), scene-physics2d and physics-walk (Character), scene-camera (Camera). See ../../docs/api-index.md and ../../docs/profiles.json for exact namespaces, signatures and runtime support. These remain their existing examples, with no evaluation-answer additions.
+
+## Preflight at the authoring boundary
+
+StateCheckpoint.CreateMarker validates raw Box half extents with Engine.Physics.RigidGeometry.ValidatePrimitiveDimensions before PrimitiveFactory creates a mesh. Then Engine.Gameplay.Scene.PrimitivePhysics.ValidateBodyDimensions checks the retained PrimitiveAsset before any optional CreateBody. The static marker is authored once, before BuildFrame consumes it; rendering floats never define its physics dimensions.
+
+Program.cs calls Engine.Gameplay.InputActionMap.ValidateBindingCount on the complete proposed binding array before constructing the map and GameWindow. In the renderer lifetime's try block it calls QueryExtentLimits before creating the presenter or choosing UI/capture dimensions, recording the actual device/profile/output in extent.txt. The window client size does not change the renderer's fixed output. The offscreen example queries the same API before Capture.
+
+These are existing production preflight APIs, not duplicate validators. Dimension success does not certify future body/profile/contact behavior; count success does not validate individual bindings. Read the original diagnostics and preserve the accepted owner when replacing a candidate.

@@ -5,6 +5,8 @@ using Engine.Assets;
 using Engine.Core.Numerics.Prototypes;
 using Engine.Gameplay;
 using Engine.Rendering;
+using Engine.Physics;
+using Engine.Gameplay.Scene;
 
 namespace SdkExamples;
 
@@ -62,10 +64,23 @@ public sealed class StateCheckpoint
     public Matrix4x4 DisplayTransform => Matrix4x4.CreateTranslation((State.MotionTicks%256-128)/64f,.5f,0);
     public string DisplayLabel => $"{State.Phase} | activations {State.Activations} | step {State.Steps}";
 
+    private static readonly PrimitiveAsset Marker=CreateMarker();
+    private static PrimitiveAsset CreateMarker()
+    {
+        // Author once. Box mesh sizes are full metres; rigid dimensions are half extents.
+        long s=Fix64.Scale;
+        var check=RigidGeometry.ValidatePrimitiveDimensions(RigidGeometryKind.Box,new(s/2,s/2,s/2));
+        if(!check.IsValid)throw new InvalidOperationException(check.Message);
+        var primitive=PrimitiveFactory.Box("marker",Fix64.One,Fix64.One,Fix64.One);
+        var bodyCheck=PrimitivePhysics.ValidateBodyDimensions(primitive);
+        if(!bodyCheck.IsValid)throw new InvalidOperationException(bodyCheck.Message);
+        return primitive; // CreateBody, if needed, follows this retained-dimension check.
+    }
+
     public ForwardFrameInput BuildFrame()
     {
         var builder=new RenderSceneBuilder();
-        var mesh=builder.CreateGeometry(PrimitiveFactory.Box("marker",Fix64.Parse("1"),Fix64.Parse("1"),Fix64.Parse("1")).Mesh);
+        var mesh=builder.CreateGeometry(Marker.Mesh);
         var material=builder.CreateOpaqueMaterial("plain",new(.3f,.6f,.9f,1));
         builder.CreateInstance("marker",mesh,material,DisplayTransform,1,false);
         builder.AddCamera("main",ForwardCamera.Game);

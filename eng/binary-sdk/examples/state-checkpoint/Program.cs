@@ -8,10 +8,13 @@ if(args.Length!=2)throw new ArgumentException("Pass SDK shaders and a new run ou
 string shaders=Path.GetFullPath(args[0]),output=Path.GetFullPath(args[1]);
 GameFormat.NewDirectory(output);
 var game=new StateCheckpoint();
-var input=new InputActionMap([
+InputActionBinding[] bindings=[
     new("activate",InputSource.Keyboard,"space"),new("pause",InputSource.Keyboard,"p"),
     new("save",InputSource.Keyboard,"key-74"),new("load",InputSource.Keyboard,"key-78"),
-    new("exit",InputSource.Keyboard,"escape")]);
+    new("exit",InputSource.Keyboard,"escape")];
+// Preflight the complete proposed array before constructing the map/window.
+InputActionMap.ValidateBindingCount(bindings.Length);
+var input=new InputActionMap(bindings);
 using var window=new GameWindow(input,new("State checkpoint | Space: count | P: pause | F5/F9: save/load | Esc: close"));
 string Shader(string name)=>Path.Combine(shaders,name);
 var paths=new ForwardShaderPaths(Shader("forward.vert.spv"),Shader("forward.frag.spv"),Shader("shadow.vert.spv"),
@@ -22,6 +25,9 @@ ForwardWindowPresenter? presenter=null;
 long size=window.SizeRevision;string checkpoint=Path.Combine(output,"checkpoint.json");
 try
 {
+    // Query the actual renderer/device/profile before choosing UI or capture extents.
+    var limits=renderer.QueryExtentLimits();
+    File.WriteAllText(Path.Combine(output,"extent.txt"),$"{limits.Device}; {limits.Profile}; output={limits.OutputWidth}x{limits.OutputHeight}; capture={limits.CaptureMethod}");
     presenter=renderer.CreateWindowPresenter(window.Handle);
     while(window.IsOpen)
     {

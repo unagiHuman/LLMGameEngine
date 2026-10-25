@@ -1,0 +1,30 @@
+#Requires -Version 7.0
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$SdkRoot,[Parameter(Mandatory)][string]$Game,[Parameter(Mandatory)][string]$OutputDirectory)
+$ErrorActionPreference='Stop'
+$SdkRoot=[IO.Path]::GetFullPath($SdkRoot);$Game=[IO.Path]::GetFullPath($Game)
+if(Test-Path -LiteralPath $OutputDirectory){throw 'OUTPUT_EXISTS'}
+[IO.Directory]::CreateDirectory([IO.Path]::GetFullPath($OutputDirectory))|Out-Null
+$locator=Get-Item -LiteralPath (Join-Path $Game 'sdk-path.txt')
+$resolved=[IO.Path]::GetFullPath(([IO.File]::ReadAllText($locator.FullName)).Trim(),$locator.DirectoryName)
+if($resolved -ine $SdkRoot){throw 'SDK locator does not resolve to pinned SDK'}
+$manifest=Get-Content (Join-Path $Game 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
+$entry=@($manifest.files | Where-Object path -CEQ 'sdk-path.txt')
+if($entry.Count -ne 1 -or $entry[0].sha256 -cne (Get-FileHash $locator.FullName -Algorithm SHA256).Hash.ToLowerInvariant()){throw 'Locator generation receipt mismatch'}
+$pwsh=(Get-Command pwsh -CommandType Application).Source
+$cases=@(
+    @{name='type-typo';arguments=@('-Type','UiDocumnt','-Json');exit=1},
+    @{name='member-typo';arguments=@('-Type','UiDocument','-Member','AddImge','-Json');exit=1},
+    @{name='bounded';arguments=@('-Type','.*','-Regex','-Limit','2','-MaxMembers','3','-Json');exit=0})
+foreach($case in $cases){
+    $arguments=$case.arguments
+    $raw=(& $pwsh -NoProfile -File (Join-Path $SdkRoot 'find-api.ps1') @arguments) -join [Environment]::NewLine
+    if($LASTEXITCODE -ne $case.exit){throw ('Search exit: '+$case.name)}
+    [IO.File]::WriteAllText((Join-Path $OutputDirectory ($case.name+'.json')),$raw)
+    $value=$raw|ConvertFrom-Json
+    if($case.exit){
+        if($value.code -cne 'API_FIND_EMPTY' -or -not $value.suggestions.Count -or $value.suggestions.Count -gt 8){throw ('Search suggestions: '+$case.name)}
+    }elseif($value.shownTypes -ne 2 -or -not $value.truncatedTypes -or @($value.types | Where-Object {$_.members.Count -gt 3}).Count){throw 'Unbounded regex result'}
+}
+'PASS: locator/manifest from unrelated working directory, actual typo candidates and bounded regex.' | Set-Content (Join-Path $OutputDirectory 'checks.log')
+Get-Content (Join-Path $OutputDirectory 'checks.log')

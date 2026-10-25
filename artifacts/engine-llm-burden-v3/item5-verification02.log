@@ -1,0 +1,7 @@
+PASS build stage=Build exit=17
+PASS stale stage=ProductValidation exit=1
+PASS empty stage=Frames exit=1
+PASS physics stage=Frames exit=1
+PASS incomplete stage=Frames exit=1
+PASS launch stage=Launch exit=1
+PASS passed stage=Completed exit=0
