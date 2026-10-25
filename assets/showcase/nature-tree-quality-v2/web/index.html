@@ -1,0 +1,8 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LLMGameEngine — 風の通る林縁</title><style>
+*{box-sizing:border-box}body{margin:0;background:#14201c;color:#e4e9da;font:15px system-ui}main{max-width:1440px;margin:auto;padding:20px}header{display:flex;justify-content:space-between;align-items:center}h1{font-size:22px;margin:0}p{color:#becab8;line-height:1.7}canvas{display:block;width:100%;aspect-ratio:16/9;max-height:72vh;outline:1px solid #4b6352;touch-action:none}canvas:focus{outline:2px solid #bed49b}nav{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}button{background:#304536;border:1px solid #66825c;border-radius:5px;color:inherit;padding:9px 14px;cursor:pointer}button:hover{background:#426046}button:disabled{opacity:.4}#hud{font:14px ui-monospace,monospace}pre{white-space:pre-wrap;font-size:12px;max-height:360px;overflow:auto}.tag{color:#c2d49b}</style>
+<main><header><h1>風の通る林縁 <span class="tag">/ N2</span></h1><span id="status">起動中…</span></header>
+<p>画面をクリックして、右ドラッグで見回し、WASDで地形の上を歩きます。土の道から草地・岩場・低地へ。遠景ではQ/Eで上下にも移動できます。「近景・歩行」で足元へ戻ります。樹木と草は風で揺れ、葉の穴を通した影が地面へ落ちます。一時停止で風も止まります。植生は手続き生成の試作です。</p>
+<canvas tabindex="0" aria-label="林縁の地形を歩くゲーム画面" width="1280" height="720"></canvas>
+<nav><button id="near">近景・歩行</button><button id="far">遠景・自由移動</button><button id="pause">一時停止</button><button id="save">保存</button><button id="restore">復元</button><button id="verify">動作検証・GPU計測</button><button id="dispose">終了・解放</button><button id="restart">再起動</button></nav><div id="hud">準備中</div><p id="notice"></p><details><summary>動作記録</summary><pre id="report"></pre></details></main>
+<script src="BrowserHostStarter.js"></script><script type="module" src="main.mjs"></script></html>

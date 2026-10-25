@@ -64,7 +64,7 @@ N3の簡易な空・光は初期シーンから使い、天候全体の完成を
 |---|---|---|---|
 | N0 代表課題 | 素材・単位・座標・参考画角、植生密度・個体数・移動経路、品質profileと予算を固定。現行API／Targetの差を記録 | LG0／LG2、R25／R26／A09 | 参照の画像・動画位置と利用可能な素材の由来、Scene仕様、未対応一覧を保存。ここでは画質達成を宣言しない |
 | N1 地形・地表・歩行 | 高さからTerrain Mesh、隣接patch／LOD境界、土・草・岩・落葉のlayer／macro variation、道・岸、同じ高さに基づくcollisionとCamera／Controller | G1／G4／G7、R25、P0-01〜05／09、P1-31 | 起伏を歩き、patch端を往復。穴・段差・浮き、地表の格子／反復を確認。保存復元と失敗候補の旧地形保持 |
-| N2 植生・風・影 | [草の性能工程](nature-grass-performance-progress.md)（Population v6・近景8刃の影12〜18m fade／遠景caster除外、private可視bit再利用、色近32／遠20→12刃とv5区域・被覆を保持。旧遠24刃表記を実Mesh12＋8へ訂正）と[草品質v4工程](nature-grass-quality-progress.md#v4-修正工程2026-10-25)（Population v5・世界固定の近遠2window、0.5m／2m・近32／遠24→12刃、高被覆と乾燥区域／裸地の回復・草地の彩度、旧v1〜v4互換）を基礎に、再現可能な樹木／低木／草の配置、slope／密度／除外域、batch／culling、cutout・両面葉・透過感、風と同じ変形のShadow／前位置、密度・LOD／impostor | N1、R04／R05／R08／R21／R23／R26、A09、P1-38／39 | v6の3Runtime各131条件・実Chrome23＋Scene100・両Windows180Presentと近遠／移動を確認。同process・Tick0・10秒待機のChrome stage近11.076／遠8.847ms。通常18.481／21.365ms、CoreCLR通常近15.645msと条件変動は保持し、固定Core比較では短縮。proxy・樹木縞・subpixel／Motion・Hi-Z／streaming、写実／全frame60は未受理 |
+| N2 植生・風・影 | [樹木品質v2](nature-tree-quality-progress.md#v2-修正工程2026-10-25)：9層・保持5房／詳細1房、密な垂れ房・青緑と簡易AO、128針葉coverage40.173%、詳細mip安定化と連続fade。草性能v6／区域・全予算／旧互換を保持 | N1、R04／R05／R08／R21／R23／R26、A09、P1-38／39 | 3Runtime各139条件・実Chrome23＋Scene108・両Windows180Present、3世代6camera。Chrome同processの草性能版14.090／12.583→今回12.255／11.076ms（-13.02／-11.98%）。card面・層／樹皮、草proxy・subpixel／Motion・Hi-Z／streaming、写実／全frame60は未受理 |
 | N3 環境の一体化 | 共通時刻・天候・風、Sky／Sun／IBL・影／霧／雲影、林内の環境光／Probe＋SSGI、湖・緩い河川・水際、雨・濡れの最小接続 | N1／N2、R07／R08／R10〜14／R18／R19／R21／R27／R30 | 朝・昼・夕／曇雨と林内外・水辺で色・光量・反射・接触が連続。時刻切替とCamera移動の破綻、GPU pass費用を確認 |
 | N4 広域化 | world cell、非同期Asset／Texture／Mesh読込・取消・preload、Terrain／植生HLOD、必要なorigin精度、cell差分保存、CPU／GPU予算と寿命 | N1／N2、R04／R23／R25／R26／R31、E12、P2-06 | 複数cellを越えて戻る。読込時の穴・停止、物理／AIとのずれ、個体の重複、退避後の資源と再開状態を確認。N3の更新にもcell寿命を適用 |
 | N5 動物・生態の表現 | 四足動物のrig／material／毛並み、歩行・走行・休息の遷移、地形接地／足IK・移動同期、Animation／Skin更新LOD、採食・休息・警戒・逃走と群れの基本 | N1／N4、G5／G6、R28、E05／E06、P1-21〜25／28〜30／33、P2-01／02 | 斜面・草地・水辺で接地と足滑り、向き・速度変化、遠景／zoom／cell復帰を確認。消えても個体の状態を維持し、保存復元を通す |
@@ -123,7 +123,7 @@ N1の最小接続は隣接する少数patchから始める。1km級の移動・�
 | LLM制作・汎用エンジン | 地形・植生・生物・環境を公開C#の再利用部品として作る。固定の森Sampleや専用Backendだけで済ませず、別ゲームから生成・変更・診断・保存・配布できる入口を残す |
 | 追加ジャンル・高度方式 | vehicle／XR／network、映画・VP、完全な毛髪／RT／virtual geometry等は長期表に残し、作品の必要性・計測した不足から着手順を選ぶ |
 
-**次の実装候補はN2の草proxy／植生素材とsubpixel時間品質。** [性能工程](nature-grass-performance-progress.md)でPopulation v6の近景8刃影・12〜18m fade／遠景caster除外と可視bit再利用を採用し、v4の被覆・区域・色のMesh／LODを保持した。固定条件のChrome stageはv2近14.746／遠12.780、v4近13.369／遠12.124、今回11.076／8.847ms。通常検証値18.481／21.365msとCoreCLRの遅い原本、clock条件差を残す。写実・全frame60FPSは受理しない。[草品質v4](nature-grass-quality-progress.md#v4-修正工程2026-10-25)までの近景被覆・乾いた斜面の成果と旧互換を維持し、低ポリproxyの三角形・根元反復・樹木カードの縞・coverage mip／subpixel・風Motion／Temporalを次へ残す。Hi-Zは今回実装せず、遮蔽率と段別費用を測って採否を決める。
-N0の初回profileとN1の限定範囲は[実装・受入記録](nature-terrain-progress.md)を参照する。
-次は樹木カードの縞、草proxyの形状と葉の透過／coverage mip・subpixel時間品質を同じ歩行シーンで改善する。計測前CPU負荷／clock条件とGPU stageを分け、遠景raster費用も継続する。世界固定windowはN2の限定対応で、N4のcell／streaming全体の完成とはしない。Hi-Zは遮蔽率と段別費用を測って選び、現状のstage時間だけで必須とはしない。
-N2全体の完了とは区別し、N3以後の計画と、写実品質・全frame性能の未達を維持する。
+**次の実装候補はN2の樹木card面・層の反復／樹皮と、草proxy・根元反復・subpixel時間品質。** [樹木品質v2](nature-tree-quality-progress.md#v2-修正工程2026-10-25)で樹冠の重なりと青緑の陰影を増し、保持5房／詳細1房・427三角形／木へ整理した。3世代の同条件6cameraと実写を比較し、幹の過度な露出と遠景の薄さを弱めたが、写実品質は未受理。詳細房はmip1へ先に収束させ、84〜108mのfade中にTextureが再出現する2失敗を修正した。旧版と不採用の板状／四角穴の版は保持する。
+同一Chrome process・Tick0・10秒待機のstage中央値は草性能最終版14.090／12.583→今回12.255／11.076ms（近-13.02／遠-11.98%）。正順・逆順の両測定では近遠とも+20%の目安内。ただしclock／共通passの差を含み、コードの速度改善量は認定しない。 NativeAOT通常近p95 10.718ms、GPU clock／背景負荷の未固定と全frame60未達も保持する。
+[草性能v6](nature-grass-performance-progress.md)と[草品質v4](nature-grass-quality-progress.md#v4-修正工程2026-10-25)までの被覆・区域・草色／影・compactionと旧互換は維持。Hi-Zは遮蔽率と段別費用を測って選び、camera独立の影費用をそのまま削れるとは仮定しない。
+N0の初回profileとN1の限定範囲は[実装・受入記録](nature-terrain-progress.md)を参照する。風Motion／Temporal、FOVと詳細mipのsubpixel品質、森林光・両面透過・枝階層、impostor／cell／streamingを別工程へ残す。N2全体・N3以後／49カテゴリ、写実品質・全frame性能の受理とは区別する。
