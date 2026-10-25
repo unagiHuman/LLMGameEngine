@@ -1,5 +1,18 @@
 # lock分離とdetached SDK公開の修正報告
 
+## 2026-10-26 再開：Physics閉包の意図と厳密検証
+
+ユーザーの追加指示により、既存Physics回帰の期待値不一致を修正して統合・公開を再開する。以下の停止記録は初回の結果として保持する。
+
+- 意図の根拠：`28df29de385b4907c400e745694abb90d4278076` は `Engine.Development/DevelopmentFixedStepLoop.cs` を `Engine.Gameplay.GameFixedStepClock` のadapterへ変更し、同時に `Engine.Development.csproj` のGameplay参照とCoreCLR／NativeAOT両lockを追加した。単なるDLL混入ではない。後続の `169fa96`（`259901d` でengineへ統合）では時計をCoreへ移したが、Gameplay参照とlockは現在まで保持されている。
+- 仕様：`spec/game-host-v1.md` はGameplay所有の共通時計を定義し、`spec/game-engine-build-separation-v1.md` の「依存と受理」と `spec/binary-game-sdk-v1.md` は公開API一覧と実行時推移閉包を区別して全DLLを明示参照する。Physics開発profileの `Engine.Development -> Engine.Gameplay` はこの閉包へ含める。
+- 修正：`eng/verify-development-engine-bundle.ps1` のGravity／Physics各CoreCLR／NativeAOTについて、明示したDLL名リストを大文字小文字込みで完全一致比較する。Physicsは11／9DLLでGameplayを含む。生成後のReferenceも同じ完全一致で確認し、追加・欠落・重複・名前違いを許可しない。件数だけの緩和や製品依存の変更はしない。
+- 再開時のorigin/engineは `3fd1900` のまま。共有engine worktreeには書き込まず、専用branchとdetached統合・公開worktreeを使う。
+
+再開の初回 `bundle-v2/` はDLL完全一致を通過した後、同じGameplay追加漏れでlock変換を拒否した（33条件中31成功）。`eng/private/development-engine-bundle.ps1` のPhysics用固定 `LockProjects` にGameplayだけを追加した。未知Project拒否・package version／hash保持は維持し、製品ProjectReferenceは変更しない。
+
+再開の検証原本は専用worktreeの `artifacts/infra-lock-publish/` 配下。統合後の結果と公開記録は後続節へ追記する。
+
 2026-10-26。作業指示書 `plans/engine-infra-lock-and-publish-workorder.md` とrootのdetached公開案に従って着手した。作業場所は共通root配下の `artifacts/worktrees/engine-infra`、ブランチは `codex/engine-infra-lock-publish`。基点は `origin/engine` の `3fd19009fa1e77b38f30560712338265a102d270`。
 
 ## 結果と停止理由
