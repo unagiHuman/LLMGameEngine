@@ -17,7 +17,7 @@ Unityのプロフェッショナル
 ## 現在地
 
 - 最終目標：自然環境で鹿肉をバーベキューするゲーム。[評価計画](plans/llm-3d-minigame-evaluation-plan.md)。
-- 当面の目標：固定課題r2は4/5、r3は5/5、改善v2のr4a／r4bは10/10合格。4条件を既存記録だけで比較、m2の物理往復・全文索引・Textの残課題を特定。少数試行・Capture寸法差で因果効果と順序効果は未確定、新LLM runなし。[第3回分析](artifacts/llm-minigame-eval/round3/report.md)。
+- 当面の目標：改善v2のr4は10/10、v3のr5は9/10。既存記録で平均token+21.8%・時間+2.7%、検索の署名空行・m2正式30秒timeout・m5追加入力検査の負担を特定。r5途中のSDK差と少数試行で因果効果は未確定、新LLM runなし。[第4回分析](artifacts/llm-minigame-eval/round4/report.md)。
 
 - 描画：SSGI受信面filterまで。[進捗](plans/instant-game-ssgi-surface-filter-progress.md)／[履歴](plans/history/rendering.md)。境界・少数ray品質、60FPSは継続。
 - 海：連続座標場による沿岸泡の改善。[進捗](plans/tidal-foam-shape-flow-progress.md)／[履歴](plans/history/ocean.md)。形態・自然破断は未受理。

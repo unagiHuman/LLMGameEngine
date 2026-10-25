@@ -1,0 +1,3054 @@
+[
+  {
+    "line": 13,
+    "round": "r4a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m1-collect",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r4a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m1-collect",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 76,
+    "round": "r4a",
+    "file": "HostGame.cs",
+    "taskId": "m1-collect",
+    "text": "options = WindowsTextRasterizer.Fit(label, options, minimumFontSize: 10);"
+  },
+  {
+    "line": 103,
+    "round": "r4a",
+    "file": "HostGame.cs",
+    "taskId": "m1-collect",
+    "text": "catch { renderer.Dispose(); throw; }"
+  },
+  {
+    "line": 110,
+    "round": "r4a",
+    "file": "HostGame.cs",
+    "taskId": "m1-collect",
+    "text": "game.Step((a[\"right\"].Active ? 1 : 0) - (a[\"left\"].Active ? 1 : 0),"
+  },
+  {
+    "line": 21,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 62,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "if (state.Length != 41) throw new ArgumentException(\"Invalid coin checkpoint length.\");"
+  },
+  {
+    "line": 64,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "if (r.ReadInt32() != 0x434F494E || r.ReadInt32() != 1) throw new ArgumentException(\"Invalid checkpoint version.\");"
+  },
+  {
+    "line": 69,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "throw new ArgumentException(\"Invalid checkpoint state.\");"
+  },
+  {
+    "line": 72,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 75,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "?? throw new InvalidOperationException(\"MINIGAME_SHADERS is required for GPU capture.\");"
+  },
+  {
+    "line": 5,
+    "round": "r4a",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "if (args.Length < 1) throw new ArgumentException(\"Pass the pinned SDK shaders directory as the first argument.\");"
+  },
+  {
+    "line": 6,
+    "round": "r4a",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "if(!condition)throw new InvalidOperationException(message);"
+  },
+  {
+    "line": 12,
+    "round": "r4a",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "for(int i=0;i<512;i++)held.Step(0,0,true,false);"
+  },
+  {
+    "line": 13,
+    "round": "r4a",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "Require(held.Throws==1&&!held.Ended,\"Held Space fired twice.\");"
+  },
+  {
+    "line": 14,
+    "round": "r4a",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "held.Step(0,0,false,false);held.Step(0,0,true,false);"
+  },
+  {
+    "line": 15,
+    "round": "r4a",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "for(int i=1;i<256;i++)held.Step(0,0,false,false);"
+  },
+  {
+    "line": 18,
+    "round": "r4a",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "held.Step(1,1,true,false);Require(held.Score==score&&held.Tick==tick+1,\"End state did not retain score/advance tick.\");"
+  },
+  {
+    "line": 19,
+    "round": "r4a",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "held.Step(0,0,false,true);Require(held.Throws==0&&held.Score==0&&!held.Ended&&held.Tick==tick+2,\"Reset failed.\");"
+  },
+  {
+    "line": 24,
+    "round": "r4a",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "a.Step(0,0,true,false);"
+  },
+  {
+    "line": 25,
+    "round": "r4a",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "for(int i=1;i<70;i++)a.Step(0,0,false,false);"
+  },
+  {
+    "line": 27,
+    "round": "r4a",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "a.Step(0,0,false,false);a.Load(saved);"
+  },
+  {
+    "line": 30,
+    "round": "r4a",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "for(int i=0;i<186;i++){a.Step(0,0,false,false);b.Step(0,0,false,false);}"
+  },
+  {
+    "line": 38,
+    "round": "r4a",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "for(int i=0;i<Math.Abs(aimTicks);i++)g.Step(Math.Sign(aimTicks),0,false,false);"
+  },
+  {
+    "line": 39,
+    "round": "r4a",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "g.Step(0,0,true,false);"
+  },
+  {
+    "line": 40,
+    "round": "r4a",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "for(int i=1;i<256;i++)g.Step(0,0,false,false);"
+  },
+  {
+    "line": 13,
+    "round": "r4a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m2-bowling",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r4a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m2-bowling",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 95,
+    "round": "r4a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "string key=$\"{width}/{height}/{game.Score}/{game.Throws}/{game.InFlight}/{game.Ended}/{game.FlightTicks/16}/{game.Aim/45}/{notice}\";"
+  },
+  {
+    "line": 109,
+    "round": "r4a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "if(!WindowsTextRasterizer.Measure(value,options).Fits)"
+  },
+  {
+    "line": 110,
+    "round": "r4a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "options=WindowsTextRasterizer.Fit(value,options,minimumFontSize:8);"
+  },
+  {
+    "line": 120,
+    "round": "r4a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "Label(\"compact-score\",$\"{game.Score:00} / 10\\nThrows {game.Throws}/2\",width-96,10,86,39,12);"
+  },
+  {
+    "line": 136,
+    "round": "r4a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "Label(\"throws\",$\"THROWS   {game.Throws} / 2\",x+14*scale,pad+92*scale,(int)(170*scale),(int)(25*scale),(int)(15*scale));"
+  },
+  {
+    "line": 138,
+    "round": "r4a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "game.InFlight?\"BALL IN PLAY\":game.Throws==0?\"LINE UP YOUR FIRST SHOT\":\"ONE MORE SHOT\";"
+  },
+  {
+    "line": 172,
+    "round": "r4a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "Game.Step(x,z,fire,reset);"
+  },
+  {
+    "line": 22,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "internal RigidDynamicsWorld World { get; private set; } = CreateWorld();"
+  },
+  {
+    "line": 24,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "public int Throws { get; private set; }"
+  },
+  {
+    "line": 28,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "public bool Ended => Throws==2 && !InFlight;"
+  },
+  {
+    "line": 37,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "private static RigidDynamicsWorld CreateWorld()"
+  },
+  {
+    "line": 51,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "if(!validation.IsValid)throw new InvalidOperationException(validation.Message);"
+  },
+  {
+    "line": 64,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "public void Step(int moveX,int moveZ,bool primary,bool reset)"
+  },
+  {
+    "line": 69,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "World=CreateWorld();Throws=0;FlightTicks=0;Aim=0;down=0;InFlight=false;"
+  },
+  {
+    "line": 78,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "if(fire){BallState(true);Throws++;FlightTicks=0;InFlight=true;}"
+  },
+  {
+    "line": 81,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "World.Step();"
+  },
+  {
+    "line": 99,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "w.WriteNumber(\"score\",Score);w.WriteNumber(\"throws\",Throws);w.WriteNumber(\"pinsDown\",Score);"
+  },
+  {
+    "line": 108,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "w.Write(\"BOWLING1\"u8);w.Write(Tick);w.Write(Throws);w.Write(FlightTicks);w.Write(Aim);w.Write(down);"
+  },
+  {
+    "line": 117,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "throw new InvalidDataException(\"Invalid bowling checkpoint.\");"
+  },
+  {
+    "line": 123,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "throw new InvalidDataException(\"Invalid bowling state.\");"
+  },
+  {
+    "line": 125,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "if(candidate.Bodies.Length!=11)throw new InvalidDataException(\"Invalid bowling world.\");"
+  },
+  {
+    "line": 126,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "World=candidate;Tick=tick;Throws=shots;FlightTicks=flight;Aim=aim;down=pins;InFlight=active;previousPrimary=pp;previousReset=pr;"
+  },
+  {
+    "line": 128,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 130,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "string shaders=Environment.GetEnvironmentVariable(\"MINIGAME_SHADERS\")??throw new InvalidOperationException(\"MINIGAME_SHADERS is required.\");"
+  },
+  {
+    "line": 7,
+    "round": "r4a",
+    "file": "Program.cs",
+    "taskId": "m2-bowling",
+    "text": "string shaders=args.Length>0?Path.GetFullPath(args[0]):Environment.GetEnvironmentVariable(\"MINIGAME_SHADERS\")??throw new ArgumentException(\"Pass the public SDK shaders directory as the first argument.\");"
+  },
+  {
+    "line": 13,
+    "round": "r4a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m3-platformer",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r4a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m3-platformer",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 67,
+    "round": "r4a",
+    "file": "HostGame.cs",
+    "taskId": "m3-platformer",
+    "text": "if (!WindowsTextRasterizer.Measure(value, options).Fits)"
+  },
+  {
+    "line": 68,
+    "round": "r4a",
+    "file": "HostGame.cs",
+    "taskId": "m3-platformer",
+    "text": "options = WindowsTextRasterizer.Fit(value, options, minimumFontSize: 12);"
+  },
+  {
+    "line": 117,
+    "round": "r4a",
+    "file": "HostGame.cs",
+    "taskId": "m3-platformer",
+    "text": "catch { view.Dispose(); throw; }"
+  },
+  {
+    "line": 125,
+    "round": "r4a",
+    "file": "HostGame.cs",
+    "taskId": "m3-platformer",
+    "text": "Game.Step((held[\"right\"].Active ? 1 : 0) - (held[\"left\"].Active ? 1 : 0),"
+  },
+  {
+    "line": 29,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 86,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "throw new ArgumentException(\"Invalid Skyhop checkpoint.\");"
+  },
+  {
+    "line": 93,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "throw new ArgumentException(\"Invalid Skyhop state.\");"
+  },
+  {
+    "line": 98,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 101,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "?? throw new InvalidOperationException(\"MINIGAME_SHADERS is required for GPU capture.\");"
+  },
+  {
+    "line": 5,
+    "round": "r4a",
+    "file": "Program.cs",
+    "taskId": "m3-platformer",
+    "text": "if (args.Length == 0) throw new ArgumentException(\"Pass the pinned SDK shaders directory as the first argument.\");"
+  },
+  {
+    "line": 13,
+    "round": "r4a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m4-wave-defense",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r4a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m4-wave-defense",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 39,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 109,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "if (state.Length is < 50 or > 1048576) throw new InvalidDataException(\"Invalid checkpoint size.\");"
+  },
+  {
+    "line": 111,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "if (r.ReadInt32() != 0x57445631) throw new InvalidDataException(\"Invalid checkpoint version.\");"
+  },
+  {
+    "line": 115,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "int Count(int maximum) { int n = r.ReadInt32(); if (n < 0 || n > maximum) throw new InvalidDataException(\"Invalid object count.\"); return n; }"
+  },
+  {
+    "line": 123,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "c.Sparks.Any(s => s.Life is < 1 or > 24 || s.Z is < 0 or > 768)) throw new InvalidDataException(\"Invalid checkpoint state.\");"
+  },
+  {
+    "line": 128,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 130,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "string shaders = Environment.GetEnvironmentVariable(\"MINIGAME_SHADERS\") ?? throw new InvalidOperationException(\"MINIGAME_SHADERS is required.\");"
+  },
+  {
+    "line": 6,
+    "round": "r4a",
+    "file": "Program.cs",
+    "taskId": "m4-wave-defense",
+    "text": "string shaders=args.Length>0?Path.GetFullPath(args[0]):Environment.GetEnvironmentVariable(\"MINIGAME_SHADERS\")??throw new ArgumentException(\"Pass the pinned SDK shaders directory as the first argument.\");"
+  },
+  {
+    "line": 38,
+    "round": "r4a",
+    "file": "Program.cs",
+    "taskId": "m4-wave-defense",
+    "text": "try{presenter=renderer.CreateWindowPresenter(window.Handle);}catch{renderer.Dispose();throw;}"
+  },
+  {
+    "line": 45,
+    "round": "r4a",
+    "file": "Program.cs",
+    "taskId": "m4-wave-defense",
+    "text": "game.Step((a[\"right\"].Active?1:0)-(a[\"left\"].Active?1:0),(a[\"forward\"].Active?1:0)-(a[\"back\"].Active?1:0),fire,reset);"
+  },
+  {
+    "line": 13,
+    "round": "r4a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m5-bbq",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r4a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m5-bbq",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 150,
+    "round": "r4a",
+    "file": "HostGame.cs",
+    "taskId": "m5-bbq",
+    "text": "if (!WindowsTextRasterizer.Measure(value, options).Fits) options = WindowsTextRasterizer.Fit(value, options, minimumFontSize: 10);"
+  },
+  {
+    "line": 22,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 73,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "if (state.Length != 57) throw new ArgumentException(\"Invalid BBQ checkpoint.\");"
+  },
+  {
+    "line": 75,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "if (r.ReadInt32() != 0x31425142) throw new ArgumentException(\"Invalid BBQ checkpoint version.\");"
+  },
+  {
+    "line": 78,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "if (tick < 0 || selected is < 0 or > 2) throw new ArgumentException(\"Invalid BBQ checkpoint state.\");"
+  },
+  {
+    "line": 83,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "done[i] != (Good(heat[i, 0]) && Good(heat[i, 1]))) throw new ArgumentException(\"Invalid steak state.\");"
+  },
+  {
+    "line": 88,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 90,
+    "round": "r4a",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "string shaders = Environment.GetEnvironmentVariable(\"MINIGAME_SHADERS\") ?? throw new InvalidOperationException(\"MINIGAME_SHADERS is required.\");"
+  },
+  {
+    "line": 5,
+    "round": "r4a",
+    "file": "Program.cs",
+    "taskId": "m5-bbq",
+    "text": "if (args.Length == 0) throw new ArgumentException(\"Pass the pinned SDK shaders directory as the first argument.\");"
+  },
+  {
+    "line": 37,
+    "round": "r4a",
+    "file": "Program.cs",
+    "taskId": "m5-bbq",
+    "text": "game.Step(game.Selected - 1, (input[\"forward\"].Active ? 1 : 0) - (input[\"back\"].Active ? 1 : 0),"
+  },
+  {
+    "line": 13,
+    "round": "r4b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m1-collect",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r4b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m1-collect",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 93,
+    "round": "r4b",
+    "file": "HostGame.cs",
+    "taskId": "m1-collect",
+    "text": "var fit = WindowsTextRasterizer.Measure(value, options).Fits ? options : WindowsTextRasterizer.Fit(value, options, minimumFontSize: 10);"
+  },
+  {
+    "line": 25,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 66,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "if (state.Length != 37) throw new ArgumentException(\"Invalid coin checkpoint length.\");"
+  },
+  {
+    "line": 74,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "throw new ArgumentException(\"Invalid coin checkpoint values.\");"
+  },
+  {
+    "line": 79,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 82,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "?? throw new InvalidOperationException(\"MINIGAME_SHADERS must point to the pinned SDK shaders.\");"
+  },
+  {
+    "line": 6,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "Environment.GetEnvironmentVariable(\"MINIGAME_SHADERS\") ?? throw new ArgumentException(\"Pass the pinned SDK shaders directory as the first argument.\");"
+  },
+  {
+    "line": 13,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "void Require(bool condition, string detail) { if (!condition) throw new Exception(\"COIN_SELF_TEST: \" + detail); }"
+  },
+  {
+    "line": 14,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "game.CapturePpm(Path.Combine(output, \"initial.ppm\"));"
+  },
+  {
+    "line": 15,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "for (int i = 0; i < 64; i++) game.Step(1, 0, false, false);"
+  },
+  {
+    "line": 18,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "game.Step(-1, 1, true, false); game.Load(saved);"
+  },
+  {
+    "line": 20,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "game.CapturePpm(Path.Combine(output, \"progress.ppm\"));"
+  },
+  {
+    "line": 21,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "for (int i = 0; i < 256; i++) game.Step(1, 0, false, false);"
+  },
+  {
+    "line": 24,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "for (int i = 0; i < 128; i++) game.Step(-1, 1, true, false);"
+  },
+  {
+    "line": 26,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "game.CapturePpm(Path.Combine(output, \"won.ppm\"));"
+  },
+  {
+    "line": 27,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "tick = game.Tick; game.Step(0, 0, false, true);"
+  },
+  {
+    "line": 29,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "for (int i = 0; i < 1920; i++) game.Step(0, 0, false, false);"
+  },
+  {
+    "line": 31,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "saved = game.Save(); inspect = game.Inspect(); game.Step(1, 0, false, false); game.Load(saved);"
+  },
+  {
+    "line": 33,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "game.CapturePpm(Path.Combine(output, \"lost.ppm\"));"
+  },
+  {
+    "line": 64,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "game.Step((actions[\"right\"].Active ? 1 : 0) - (actions[\"left\"].Active ? 1 : 0),"
+  },
+  {
+    "line": 6,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "private static void Require(bool condition,string message){if(!condition)throw new Exception(message);}"
+  },
+  {
+    "line": 11,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "game.Step(0,0,true,false);"
+  },
+  {
+    "line": 14,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "try {game.Step(0,0,false,false);}"
+  },
+  {
+    "line": 19,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "throw;"
+  },
+  {
+    "line": 22,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "Require(game.Throws==1&&game.FlightTicks==0&&!game.Ended,\"First shot duration\");"
+  },
+  {
+    "line": 25,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "game.Step(1,0,false,false);game.Load(save);"
+  },
+  {
+    "line": 27,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "game.Step(0,0,true,false);"
+  },
+  {
+    "line": 28,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "for(int i=0;i<254;i++)game.Step(0,0,false,false);"
+  },
+  {
+    "line": 30,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "game.Step(0,0,false,false);"
+  },
+  {
+    "line": 31,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "Require(game.Ended&&game.Throws==2&&game.Score>0&&game.Won&&!game.Lost,\"Central two-shot win\");"
+  },
+  {
+    "line": 33,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "long tick=game.Tick;game.Step(0,0,false,true);"
+  },
+  {
+    "line": 34,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "Require(game.Tick==tick+1&&game.Throws==0&&game.Score==0&&!game.Ended,\"Reset preserves clock\");"
+  },
+  {
+    "line": 36,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "game.Step(0,0,true,false);for(int i=0;i<300;i++)game.Step(0,0,true,false);"
+  },
+  {
+    "line": 37,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "Require(game.Throws==1,\"Held input edge\");"
+  },
+  {
+    "line": 41,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "for(int i=0;i<64;i++)miss.Step(1,0,false,false);"
+  },
+  {
+    "line": 42,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "miss.Step(0,0,true,false);for(int i=0;i<255;i++)miss.Step(0,0,false,false);"
+  },
+  {
+    "line": 45,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "using var mid=new BowlingGame();mid.Step(0,0,true,false);"
+  },
+  {
+    "line": 46,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "for(int i=0;i<42;i++)mid.Step(0,0,false,false);"
+  },
+  {
+    "line": 48,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "for(int i=0;i<20;i++)mid.Step(0,0,false,false);"
+  },
+  {
+    "line": 50,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "for(int i=0;i<20;i++)mid.Step(0,0,false,false);"
+  },
+  {
+    "line": 53,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "try{mid.Load(bad);throw new Exception(\"Bad save accepted\");}catch(InvalidDataException){}"
+  },
+  {
+    "line": 60,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "for(int i=0;i<Math.Abs(angle)*13;i++)aimed.Step(Math.Sign(angle),0,false,false);"
+  },
+  {
+    "line": 61,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "aimed.Step(0,0,true,false);for(int i=0;i<255;i++)aimed.Step(0,0,false,false);"
+  },
+  {
+    "line": 65,
+    "round": "r4b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "for(int i=0;i<20;i++)aimed.Step(1,1,true,false);"
+  },
+  {
+    "line": 13,
+    "round": "r4b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m2-bowling",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r4b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m2-bowling",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 74,
+    "round": "r4b",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "Label(\"title\",\"TWO THROWS\",40,25,480,40,32);"
+  },
+  {
+    "line": 97,
+    "round": "r4b",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "options.Validate();if(!WindowsTextRasterizer.Measure(value,options).Fits)options=WindowsTextRasterizer.Fit(value,options,minimumFontSize:10);"
+  },
+  {
+    "line": 140,
+    "round": "r4b",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "string score=$\"{game.Score:00}    /    {game.Throws} OF 2\";"
+  },
+  {
+    "line": 142,
+    "round": "r4b",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "string phase=game.Ended?\"MATCH COMPLETE  /  R TO PLAY AGAIN\":game.FlightTicks>0?$\"BALL {game.Throws} IN PLAY  /  {game.FlightTicks/64f:0.0}s\":game.Throws==0?\"AIM YOUR FIRST SHOT  /  SPACE TO ROLL\":\"SECOND SHOT  /  PICK UP THE REMAINING PINS\";"
+  },
+  {
+    "line": 151,
+    "round": "r4b",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "string banner=$\"{(game.Score==10?\"PERFECT CLEAR!\":game.Won?\"NICE BOWLING!\":\"GUTTER NIGHT\") }\\n{game.Score} / 10 PINS  •  TWO THROWS\\nPress R for another round\";"
+  },
+  {
+    "line": 155,
+    "round": "r4b",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "return builder.BuildFrame(new(\"two-throws\",GameFormat.Hash(\"bowling-v1\"),canonical,hash,GameFormat.Hash(\"bowling-assets-v1\"),unchecked((int)(game.Tick%int.MaxValue)),1,1),\"main\",shadowEnabled:true).ToForwardFrameInput() with {Overlay=ui.Layout(960,540).Draw(interaction)};"
+  },
+  {
+    "line": 20,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "public int Throws { get; private set; }"
+  },
+  {
+    "line": 26,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "public bool Ended => Throws == 2 && FlightTicks == 0;"
+  },
+  {
+    "line": 59,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 67,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "World=NewWorld(); Throws=FlightTicks=Aim=DownMask=0; FirstScore=-1;"
+  },
+  {
+    "line": 79,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "Throws++; FlightTicks=256;"
+  },
+  {
+    "line": 89,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "World.Step(wrenches:damping);"
+  },
+  {
+    "line": 102,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "if(Throws==1)"
+  },
+  {
+    "line": 108,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "ReplaceBall(ball with {Position=P(0,.25,0),Velocity=default,AngularMomentum=default,Orientation=PhysicsQuaternion.Identity},Throws==1);"
+  },
+  {
+    "line": 118,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "w.WriteNumber(\"score\",Score);w.WriteNumber(\"throws\",Throws);w.WriteNumber(\"pinsDown\",Score);w.WriteBoolean(\"ended\",Ended);"
+  },
+  {
+    "line": 135,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "w.Write(\"BOWL0001\"u8);w.Write(Tick);w.Write(Throws);w.Write(FlightTicks);w.Write(Aim);w.Write(DownMask);w.Write(FirstScore);"
+  },
+  {
+    "line": 144,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "throw new InvalidDataException(\"Invalid bowling checkpoint.\");"
+  },
+  {
+    "line": 150,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "throw new InvalidDataException(\"Invalid bowling state.\");"
+  },
+  {
+    "line": 153,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "throw new InvalidDataException(\"Invalid bowling bodies.\");"
+  },
+  {
+    "line": 154,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "World=candidate;Tick=tick;Throws=shots;FlightTicks=flight;Aim=aim;DownMask=mask;FirstScore=first;previousPrimary=primary;previousReset=reset;"
+  },
+  {
+    "line": 163,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 165,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "string shaders=Environment.GetEnvironmentVariable(\"MINIGAME_SHADERS\")??throw new InvalidOperationException(\"MINIGAME_SHADERS is required.\");"
+  },
+  {
+    "line": 7,
+    "round": "r4b",
+    "file": "Png.cs",
+    "taskId": "m2-bowling",
+    "text": "if(rgba.Length!=checked(width*height*4))throw new ArgumentException(\"RGBA extent mismatch.\");"
+  },
+  {
+    "line": 11,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m2-bowling",
+    "text": "if(args.Length<1)throw new ArgumentException(\"Pass the pinned SDK shaders directory as the first argument.\");"
+  },
+  {
+    "line": 22,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m2-bowling",
+    "text": "using var window=new GameWindow(input,new(\"TWO THROWS | A/D aim | Space roll | R restart | F5/F9 save/load | Esc exit\"));"
+  },
+  {
+    "line": 49,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m2-bowling",
+    "text": "game.Step(x,z,actions[\"primary\"].Active||tap,actions[\"reset\"].Active||resetTap);"
+  },
+  {
+    "line": 13,
+    "round": "r4b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m3-platformer",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r4b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m3-platformer",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 154,
+    "round": "r4b",
+    "file": "HostGame.cs",
+    "taskId": "m3-platformer",
+    "text": "try{presenter=renderer.CreateWindowPresenter(window.Handle);}catch{renderer.Dispose();throw;}"
+  },
+  {
+    "line": 162,
+    "round": "r4b",
+    "file": "HostGame.cs",
+    "taskId": "m3-platformer",
+    "text": "Game.Step((Active(\"right\")?1:0)-(Active(\"left\")?1:0),(Active(\"forward\")?1:0)-(Active(\"back\")?1:0),jump,reset);"
+  },
+  {
+    "line": 33,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 103,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "throw new InvalidDataException(\"Invalid crossing checkpoint.\");"
+  },
+  {
+    "line": 111,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "(support >= 0 && (y != 0 || velocity != 0))) throw new InvalidDataException(\"Invalid crossing checkpoint values.\");"
+  },
+  {
+    "line": 116,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 119,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "?? throw new InvalidOperationException(\"MINIGAME_SHADERS must point to the pinned SDK shaders.\");"
+  },
+  {
+    "line": 6,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m3-platformer",
+    "text": "?? throw new ArgumentException(\"Pass the pinned SDK shaders directory as the first argument.\");"
+  },
+  {
+    "line": 99,
+    "round": "r4b",
+    "file": "DefenseView.cs",
+    "taskId": "m4-wave-defense",
+    "text": "opts=WindowsTextRasterizer.Fit(value,opts,minimumFontSize:7);"
+  },
+  {
+    "line": 13,
+    "round": "r4b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m4-wave-defense",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r4b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m4-wave-defense",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 40,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 117,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "throw new InvalidDataException(\"Invalid wave-defense checkpoint.\");"
+  },
+  {
+    "line": 119,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "if(r.ReadInt32()!=0x57415631) throw new InvalidDataException(\"Checkpoint version.\");"
+  },
+  {
+    "line": 123,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "c.Enemies.Clear(); int n=r.ReadInt32(); if(n is <0 or >5) throw new InvalidDataException();"
+  },
+  {
+    "line": 125,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "n=r.ReadInt32(); if(n is <0 or >32) throw new InvalidDataException();"
+  },
+  {
+    "line": 130,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "c.Won&&(!c.Complete||c.Score!=12||c.Lost)) throw new InvalidDataException(\"Checkpoint range.\");"
+  },
+  {
+    "line": 135,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 137,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "string shaders=Environment.GetEnvironmentVariable(\"MINIGAME_SHADERS\")??throw new InvalidOperationException(\"MINIGAME_SHADERS is required.\");"
+  },
+  {
+    "line": 5,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m4-wave-defense",
+    "text": "string shaders=args.Length>0?Path.GetFullPath(args[0]):Environment.GetEnvironmentVariable(\"MINIGAME_SHADERS\")??throw new ArgumentException(\"Pass the pinned SDK shaders directory as the first argument.\");"
+  },
+  {
+    "line": 28,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m4-wave-defense",
+    "text": "game.Step((actions[\"right\"].Active?1:0)-(actions[\"left\"].Active?1:0),"
+  },
+  {
+    "line": 13,
+    "round": "r4b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m5-bbq",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r4b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m5-bbq",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 145,
+    "round": "r4b",
+    "file": "HostGame.cs",
+    "taskId": "m5-bbq",
+    "text": "options = WindowsTextRasterizer.Fit(value, options, minimumFontSize: 6);"
+  },
+  {
+    "line": 194,
+    "round": "r4b",
+    "file": "HostGame.cs",
+    "taskId": "m5-bbq",
+    "text": "options = WindowsTextRasterizer.Fit(value, options, minimumFontSize: 6);"
+  },
+  {
+    "line": 236,
+    "round": "r4b",
+    "file": "HostGame.cs",
+    "taskId": "m5-bbq",
+    "text": "public void CapturePpm(string shaders, string path)"
+  },
+  {
+    "line": 26,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 87,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "if (state.Length != 72) throw new ArgumentException(\"Invalid BBQ checkpoint length.\");"
+  },
+  {
+    "line": 89,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "if (reader.ReadInt32() != 0x31514242) throw new ArgumentException(\"Invalid BBQ checkpoint version.\");"
+  },
+  {
+    "line": 93,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "if (tick < 0 || selected is < 0 or > 2) throw new ArgumentException(\"Invalid BBQ checkpoint state.\");"
+  },
+  {
+    "line": 99,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "done[i] != (Good(a[i]) && Good(b[i]))) throw new ArgumentException(\"Invalid BBQ meat state.\");"
+  },
+  {
+    "line": 104,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 107,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "?? throw new InvalidOperationException(\"MINIGAME_SHADERS must point to the pinned SDK shaders.\");"
+  },
+  {
+    "line": 108,
+    "round": "r4b",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "view ??= new BarbecueView(this); view.CapturePpm(shaders, newPath);"
+  },
+  {
+    "line": 7,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m5-bbq",
+    "text": "if (args.Length < 1) throw new ArgumentException(\"Pass the pinned SDK shaders directory as the first argument.\");"
+  },
+  {
+    "line": 47,
+    "round": "r4b",
+    "file": "Program.cs",
+    "taskId": "m5-bbq",
+    "text": "game.Step(selected - 1, 0, flipPending || actions[\"flip\"].Active, resetPending || actions[\"reset\"].Active);"
+  },
+  {
+    "line": 6,
+    "round": "r4b",
+    "file": "StateChecks.cs",
+    "taskId": "m5-bbq",
+    "text": "static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }"
+  },
+  {
+    "line": 9,
+    "round": "r4b",
+    "file": "StateChecks.cs",
+    "taskId": "m5-bbq",
+    "text": "for (int i = 0; i < 192; i++) game.Step(0, 1, false, false);"
+  },
+  {
+    "line": 11,
+    "round": "r4b",
+    "file": "StateChecks.cs",
+    "taskId": "m5-bbq",
+    "text": "game.Step(-1, 0, true, false);"
+  },
+  {
+    "line": 12,
+    "round": "r4b",
+    "file": "StateChecks.cs",
+    "taskId": "m5-bbq",
+    "text": "for (int i = 0; i < 12; i++) game.Step(-1, -1, true, false);"
+  },
+  {
+    "line": 14,
+    "round": "r4b",
+    "file": "StateChecks.cs",
+    "taskId": "m5-bbq",
+    "text": "game.Step(0, 0, true, false);"
+  },
+  {
+    "line": 17,
+    "round": "r4b",
+    "file": "StateChecks.cs",
+    "taskId": "m5-bbq",
+    "text": "game.Step(1, 0, false, false); game.Load(saved);"
+  },
+  {
+    "line": 22,
+    "round": "r4b",
+    "file": "StateChecks.cs",
+    "taskId": "m5-bbq",
+    "text": "game.Step(entry.Item1, 0, entry.Item2, false); copy.Step(entry.Item1, 1, entry.Item2, false);"
+  },
+  {
+    "line": 25,
+    "round": "r4b",
+    "file": "StateChecks.cs",
+    "taskId": "m5-bbq",
+    "text": "long beforeReset = game.Tick; game.Step(1, 0, false, true);"
+  },
+  {
+    "line": 27,
+    "round": "r4b",
+    "file": "StateChecks.cs",
+    "taskId": "m5-bbq",
+    "text": "game.Step(0, 0, false, false);"
+  },
+  {
+    "line": 28,
+    "round": "r4b",
+    "file": "StateChecks.cs",
+    "taskId": "m5-bbq",
+    "text": "for (int i = 1; i < 384; i++) game.Step(0, 0, false, false);"
+  },
+  {
+    "line": 31,
+    "round": "r4b",
+    "file": "StateChecks.cs",
+    "taskId": "m5-bbq",
+    "text": "for (int i = 0; i < 20; i++) game.Step(-1, 0, true, false);"
+  },
+  {
+    "line": 13,
+    "round": "r5a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m1-collect",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r5a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m1-collect",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 118,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m1-collect",
+    "text": "if (!WindowsTextRasterizer.Measure(value, options).Fits)"
+  },
+  {
+    "line": 119,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m1-collect",
+    "text": "options = WindowsTextRasterizer.Fit(value, options, minimumFontSize: small ? 10 : 18);"
+  },
+  {
+    "line": 25,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 82,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "ArgumentNullException.ThrowIfNull(state);"
+  },
+  {
+    "line": 83,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "if (state.Length != 35) throw new InvalidDataException(\"Invalid coin checkpoint size.\");"
+  },
+  {
+    "line": 94,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "throw new InvalidDataException(\"Invalid coin checkpoint.\");"
+  },
+  {
+    "line": 98,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 101,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "?? throw new InvalidOperationException(\"MINIGAME_SHADERS is required for GPU capture.\");"
+  },
+  {
+    "line": 7,
+    "round": "r5a",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "?? throw new ArgumentException(\"Pass the pinned SDK shaders directory as the first argument.\");"
+  },
+  {
+    "line": 13,
+    "round": "r5a",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "InputActionMap.ValidateBindingCount(bindings.Length);"
+  },
+  {
+    "line": 44,
+    "round": "r5a",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "game.Step(dx, dz, actions[\"primary\"].Active, pendingReset || actions[\"reset\"].Active);"
+  },
+  {
+    "line": 13,
+    "round": "r5a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m2-bowling",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r5a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m2-bowling",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 37,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "_ = Renderer.QueryExtentLimits();"
+  },
+  {
+    "line": 71,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "catch { Renderer.Dispose(); throw; }"
+  },
+  {
+    "line": 192,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "var fit = WindowsTextRasterizer.FitWithCanvasAdvice(value, options, 9);"
+  },
+  {
+    "line": 193,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "if (!fit.Fits) throw new InvalidOperationException(fit.Message);"
+  },
+  {
+    "line": 206,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "Text(\"throws\", $\"{game.Throws} / 2\",1140,37,100,38,26,ink);"
+  },
+  {
+    "line": 207,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "Text(\"throws-caption\", \"THROWS\",1141,83,95,22,12,muted);"
+  },
+  {
+    "line": 221,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "game.Rolling ? \"LET IT ROLL\" : game.Throws == 0 ? \"LINE IT UP\" : \"ONE MORE SHOT\";"
+  },
+  {
+    "line": 223,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "game.Rolling ? $\"Throw {game.Throws} in motion  /  {(256-game.ShotAge)/64.0:0.0}s to settle\" :"
+  },
+  {
+    "line": 229,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "string first = game.Throws >= 1 && !game.Rolling || game.Throws == 2 ? game.FirstDown.ToString() : \"-\";"
+  },
+  {
+    "line": 253,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "catch { view.Dispose(); throw; }"
+  },
+  {
+    "line": 261,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "Game.Step((input[\"right\"].Active ? 1 : 0) - (input[\"left\"].Active ? 1 : 0),"
+  },
+  {
+    "line": 19,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "public int Throws { get; private set; }"
+  },
+  {
+    "line": 26,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "public bool Ended => Throws == 2 && !Rolling;"
+  },
+  {
+    "line": 40,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "var check = RigidGeometry.ValidatePrimitiveDimensions(kind, dimensions);"
+  },
+  {
+    "line": 41,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "if (!check.IsValid) throw new InvalidOperationException(check.Message);"
+  },
+  {
+    "line": 73,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "if (!bodyCheck.IsValid) throw new InvalidOperationException(bodyCheck.Message);"
+  },
+  {
+    "line": 76,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "if (!check.IsValid) throw new InvalidOperationException(check.Message);"
+  },
+  {
+    "line": 80,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 90,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "Throws = ShotAge = Aim = DownMask = FirstDown = SecondDown = 0;"
+  },
+  {
+    "line": 99,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "Throws++;"
+  },
+  {
+    "line": 111,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "World.Step(wrenches: drag);"
+  },
+  {
+    "line": 125,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "if (Throws == 1)"
+  },
+  {
+    "line": 143,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "w.WriteNumber(\"score\", Score); w.WriteNumber(\"throws\", Throws); w.WriteNumber(\"pinsDown\", Score);"
+  },
+  {
+    "line": 164,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "w.Write(\"BOWL0001\"u8); w.Write(Tick); w.Write(Throws); w.Write(ShotAge); w.Write(Aim);"
+  },
+  {
+    "line": 175,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "throw new InvalidDataException(\"Invalid bowling checkpoint.\");"
+  },
+  {
+    "line": 185,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "throw new InvalidDataException(\"Invalid bowling state.\");"
+  },
+  {
+    "line": 190,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "throw new InvalidDataException(\"Invalid bowling bodies.\");"
+  },
+  {
+    "line": 191,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "World = candidate; Tick = tick; Throws = shots; ShotAge = age; Aim = aim; DownMask = mask;"
+  },
+  {
+    "line": 195,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 198,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "throw new InvalidOperationException(\"MINIGAME_SHADERS is required for GPU capture.\");"
+  },
+  {
+    "line": 5,
+    "round": "r5a",
+    "file": "Program.cs",
+    "taskId": "m2-bowling",
+    "text": "if (args.Length == 0) throw new ArgumentException(\"Pass the pinned SDK shaders directory as the first argument.\");"
+  },
+  {
+    "line": 16,
+    "round": "r5a",
+    "file": "Program.cs",
+    "taskId": "m2-bowling",
+    "text": "InputActionMap.ValidateBindingCount(bindings.Length);"
+  },
+  {
+    "line": 13,
+    "round": "r5a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m3-platformer",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r5a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m3-platformer",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 36,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m3-platformer",
+    "text": "renderer.QueryExtentLimits();"
+  },
+  {
+    "line": 174,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m3-platformer",
+    "text": "var fit = WindowsTextRasterizer.FitWithCanvasAdvice(label, options, minimumFontSize: Math.Min(font, 12));"
+  },
+  {
+    "line": 175,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m3-platformer",
+    "text": "if (!fit.Fits) throw new InvalidOperationException(fit.Message);"
+  },
+  {
+    "line": 182,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m3-platformer",
+    "text": "public void CapturePpm(PlatformGame game, string path)"
+  },
+  {
+    "line": 31,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 93,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "if (state.Length != 63) throw new InvalidDataException(\"Invalid SKYSHIFT checkpoint length.\");"
+  },
+  {
+    "line": 95,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "if (r.ReadInt32() != 0x534B5931) throw new InvalidDataException(\"Invalid SKYSHIFT checkpoint version.\");"
+  },
+  {
+    "line": 101,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "support >= 0 && (y != 0 || vy != 0)) throw new InvalidDataException(\"Invalid SKYSHIFT checkpoint state.\");"
+  },
+  {
+    "line": 107,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 110,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "?? throw new InvalidOperationException(\"MINIGAME_SHADERS is required for GPU capture.\");"
+  },
+  {
+    "line": 112,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "view.CapturePpm(this, newPath);"
+  },
+  {
+    "line": 17,
+    "round": "r5a",
+    "file": "Program.cs",
+    "taskId": "m3-platformer",
+    "text": "InputActionMap.ValidateBindingCount(bindings.Length);"
+  },
+  {
+    "line": 44,
+    "round": "r5a",
+    "file": "Program.cs",
+    "taskId": "m3-platformer",
+    "text": "game.Step((held[\"right\"].Active ? 1 : 0) - (held[\"left\"].Active ? 1 : 0),"
+  },
+  {
+    "line": 13,
+    "round": "r5a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m4-wave-defense",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r5a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m4-wave-defense",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 106,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "var measured = WindowsTextRasterizer.Measure(value, options);"
+  },
+  {
+    "line": 109,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "var advice = WindowsTextRasterizer.FitWithCanvasAdvice(value, options, minimumFontSize: Math.Max(8, font * .65f));"
+  },
+  {
+    "line": 110,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "if (!advice.Fits) throw new InvalidOperationException(\"HUD text does not fit: \" + value);"
+  },
+  {
+    "line": 170,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "catch { renderer.Dispose(); throw; }"
+  },
+  {
+    "line": 176,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "Game.Step((a[\"right\"].Active ? 1 : 0) - (a[\"left\"].Active ? 1 : 0),"
+  },
+  {
+    "line": 41,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 124,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "if (state.Length > 1048576) throw new InvalidDataException(\"Save too large.\");"
+  },
+  {
+    "line": 126,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "if (r.ReadString() != \"SIGNAL01\") throw new InvalidDataException(\"Unknown save.\");"
+  },
+  {
+    "line": 133,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "int n = r.ReadInt32(); if (n is < 0 or > 5) throw new InvalidDataException();"
+  },
+  {
+    "line": 135,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "n = r.ReadInt32(); if (n is < 0 or > 128) throw new InvalidDataException();"
+  },
+  {
+    "line": 140,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "c.Shots.Any(s => !float.IsFinite(s.X) || !float.IsFinite(s.Z))) throw new InvalidDataException();"
+  },
+  {
+    "line": 147,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 150,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "?? throw new InvalidOperationException(\"MINIGAME_SHADERS is required for GPU capture.\");"
+  },
+  {
+    "line": 9,
+    "round": "r5a",
+    "file": "Program.cs",
+    "taskId": "m4-wave-defense",
+    "text": "Environment.GetEnvironmentVariable(\"MINIGAME_SHADERS\") ?? throw new ArgumentException(\"Pass the pinned SDK shaders directory as the first argument.\");"
+  },
+  {
+    "line": 8,
+    "round": "r5a",
+    "file": "StateChecks.cs",
+    "taskId": "m4-wave-defense",
+    "text": "{ if (!result) throw new Exception(\"State check failed: \" + label); assertions++; }"
+  },
+  {
+    "line": 10,
+    "round": "r5a",
+    "file": "StateChecks.cs",
+    "taskId": "m4-wave-defense",
+    "text": "for (int i = 0; i < 64; i++) movement.Step(1, 1, false, false);"
+  },
+  {
+    "line": 13,
+    "round": "r5a",
+    "file": "StateChecks.cs",
+    "taskId": "m4-wave-defense",
+    "text": "for (int i = 0; i < 16; i++) cadence.Step(0, 0, true, false);"
+  },
+  {
+    "line": 15,
+    "round": "r5a",
+    "file": "StateChecks.cs",
+    "taskId": "m4-wave-defense",
+    "text": "cadence.Step(0, 0, true, false);"
+  },
+  {
+    "line": 18,
+    "round": "r5a",
+    "file": "StateChecks.cs",
+    "taskId": "m4-wave-defense",
+    "text": "for (int i = 0; i < 93; i++) game.Step(i < 30 ? 1 : -1, 0, true, false);"
+  },
+  {
+    "line": 22,
+    "round": "r5a",
+    "file": "StateChecks.cs",
+    "taskId": "m4-wave-defense",
+    "text": "for (int i = 0; i < 200; i++) game.Step(i % 3 - 1, i % 3 - 1, i % 7 < 4, false);"
+  },
+  {
+    "line": 29,
+    "round": "r5a",
+    "file": "StateChecks.cs",
+    "taskId": "m4-wave-defense",
+    "text": "while (waves.Intermission == 0 && waves.Tick < 1024) waves.Step(0, 0, true, false);"
+  },
+  {
+    "line": 31,
+    "round": "r5a",
+    "file": "StateChecks.cs",
+    "taskId": "m4-wave-defense",
+    "text": "for (int i = 0; i < 31; i++) waves.Step(0, 0, false, false);"
+  },
+  {
+    "line": 33,
+    "round": "r5a",
+    "file": "StateChecks.cs",
+    "taskId": "m4-wave-defense",
+    "text": "waves.Step(0, 0, false, false);"
+  },
+  {
+    "line": 37,
+    "round": "r5a",
+    "file": "StateChecks.cs",
+    "taskId": "m4-wave-defense",
+    "text": "for (int i = 0; i < 1920; i++) winner.Step(0, 0, true, false);"
+  },
+  {
+    "line": 39,
+    "round": "r5a",
+    "file": "StateChecks.cs",
+    "taskId": "m4-wave-defense",
+    "text": "winner.Step(1, 1, true, false);"
+  },
+  {
+    "line": 41,
+    "round": "r5a",
+    "file": "StateChecks.cs",
+    "taskId": "m4-wave-defense",
+    "text": "winner.Step(0, 0, false, true);"
+  },
+  {
+    "line": 43,
+    "round": "r5a",
+    "file": "StateChecks.cs",
+    "taskId": "m4-wave-defense",
+    "text": "winner.Step(1, 0, false, true);"
+  },
+  {
+    "line": 46,
+    "round": "r5a",
+    "file": "StateChecks.cs",
+    "taskId": "m4-wave-defense",
+    "text": "for (int i = 0; i < 1920; i++) overrun.Step(0, 0, false, false);"
+  },
+  {
+    "line": 13,
+    "round": "r5a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m5-bbq",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r5a",
+    "file": "EvaluationContract.cs",
+    "taskId": "m5-bbq",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 29,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m5-bbq",
+    "text": "var boxCheck = RigidGeometry.ValidatePrimitiveDimensions(RigidGeometryKind.Box, new(Fix64.Scale / 2, Fix64.Scale / 2, Fix64.Scale / 2));"
+  },
+  {
+    "line": 30,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m5-bbq",
+    "text": "var sphereCheck = RigidGeometry.ValidatePrimitiveDimensions(RigidGeometryKind.Sphere, new(Fix64.Scale, 0, 0));"
+  },
+  {
+    "line": 31,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m5-bbq",
+    "text": "if (!boxCheck.IsValid || !sphereCheck.IsValid) throw new InvalidOperationException(\"Invalid display primitive dimensions.\");"
+  },
+  {
+    "line": 271,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m5-bbq",
+    "text": "var fit = WindowsTextRasterizer.FitWithCanvasAdvice(value, options, font - 1);"
+  },
+  {
+    "line": 272,
+    "round": "r5a",
+    "file": "HostGame.cs",
+    "taskId": "m5-bbq",
+    "text": "if (!fit.Fits) throw new InvalidOperationException(fit.Message);"
+  },
+  {
+    "line": 33,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 103,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "if (state.Length != 105) throw new ArgumentException(\"Invalid BBQ checkpoint length.\");"
+  },
+  {
+    "line": 105,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "if (reader.ReadInt32() != 0x31425142) throw new ArgumentException(\"Invalid BBQ checkpoint version.\");"
+  },
+  {
+    "line": 110,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "if (tick < 0 || selected is < 0 or > 2) throw new ArgumentException(\"Invalid BBQ checkpoint.\");"
+  },
+  {
+    "line": 118,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "throw new ArgumentException(\"Invalid BBQ meat state.\");"
+  },
+  {
+    "line": 125,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 128,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "?? throw new InvalidOperationException(\"MINIGAME_SHADERS is required for GPU capture.\");"
+  },
+  {
+    "line": 131,
+    "round": "r5a",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "var limits = renderer.QueryExtentLimits();"
+  },
+  {
+    "line": 19,
+    "round": "r5a",
+    "file": "Program.cs",
+    "taskId": "m5-bbq",
+    "text": "else throw new ArgumentException(\"Unknown argument: \" + args[i]);"
+  },
+  {
+    "line": 30,
+    "round": "r5a",
+    "file": "Program.cs",
+    "taskId": "m5-bbq",
+    "text": "InputActionMap.ValidateBindingCount(bindings.Length);"
+  },
+  {
+    "line": 36,
+    "round": "r5a",
+    "file": "Program.cs",
+    "taskId": "m5-bbq",
+    "text": "var limits = renderer.QueryExtentLimits();"
+  },
+  {
+    "line": 96,
+    "round": "r5a",
+    "file": "Program.cs",
+    "taskId": "m5-bbq",
+    "text": "game.Step(control.X, control.Z, control.Primary, control.Reset);"
+  },
+  {
+    "line": 28,
+    "round": "r5b",
+    "file": "CoinView.cs",
+    "taskId": "m1-collect",
+    "text": "Renderer.QueryExtentLimits();"
+  },
+  {
+    "line": 13,
+    "round": "r5b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m1-collect",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r5b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m1-collect",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 25,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 71,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "if (state.Length != 38) throw new InvalidDataException(\"Invalid coin checkpoint length.\");"
+  },
+  {
+    "line": 73,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "if (reader.ReadInt32() != 0x314E4943) throw new InvalidDataException(\"Invalid checkpoint version.\");"
+  },
+  {
+    "line": 80,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "throw new InvalidDataException(\"Invalid checkpoint state.\");"
+  },
+  {
+    "line": 85,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 88,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m1-collect",
+    "text": "?? throw new InvalidOperationException(\"MINIGAME_SHADERS is required for GPU capture.\");"
+  },
+  {
+    "line": 5,
+    "round": "r5b",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "if (args.Length < 1) throw new ArgumentException(\"Pass the pinned SDK shaders directory as the first argument.\");"
+  },
+  {
+    "line": 12,
+    "round": "r5b",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "InputActionMap.ValidateBindingCount(bindings.Length);"
+  },
+  {
+    "line": 43,
+    "round": "r5b",
+    "file": "Program.cs",
+    "taskId": "m1-collect",
+    "text": "game.Step(x, z, actions[\"primary\"].Active, actions[\"reset\"].Active || resetPending);"
+  },
+  {
+    "line": 4,
+    "round": "r5b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "private static void Require(bool value,string message) { if(!value)throw new Exception(\"BOWLING_CHECK: \"+message); }"
+  },
+  {
+    "line": 5,
+    "round": "r5b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "private static void Wait(BowlingGame game,int count,bool held=false) { for(int i=0;i<count;i++)game.Step(0,0,held,false); }"
+  },
+  {
+    "line": 10,
+    "round": "r5b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "Wait(game,64);Require(game.Tick==64&&game.Throws==0&&game.Score==0&&!game.Won&&!game.Lost,\"idle state\");"
+  },
+  {
+    "line": 11,
+    "round": "r5b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "Wait(game,600,true);Require(game.Throws==1&&!game.Ended,\"held Space fires once\");"
+  },
+  {
+    "line": 13,
+    "round": "r5b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "game.Step(0,0,true,false);game.Load(checkpoint);"
+  },
+  {
+    "line": 15,
+    "round": "r5b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "game.Step(0,0,true,false);Require(game.Throws==1,\"restored hold does not invent an edge\");"
+  },
+  {
+    "line": 16,
+    "round": "r5b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "game.Step(0,0,false,false);game.Step(0,0,true,false);Wait(game,255);"
+  },
+  {
+    "line": 17,
+    "round": "r5b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "Require(game.Ended&&game.Throws==2&&game.Won&&game.Score is >0 and <=10,\"second throw ends match\");"
+  },
+  {
+    "line": 19,
+    "round": "r5b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "Require(game.Tick==tick+50&&game.Score==score&&game.Throws==2,\"ended state keeps ticking without duplicate pins\");"
+  },
+  {
+    "line": 20,
+    "round": "r5b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "game.Step(0,0,false,true);Require(game.Tick==tick+51&&game.Throws==0&&game.Score==0&&!game.Ended,\"reset keeps adapter tick\");"
+  },
+  {
+    "line": 22,
+    "round": "r5b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "try {game.Load(bad);throw new Exception(\"corrupt save accepted\");}catch(InvalidDataException){}"
+  },
+  {
+    "line": 28,
+    "round": "r5b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "for(int i=0;i<60;i++)game.Step(direction,0,false,false);"
+  },
+  {
+    "line": 29,
+    "round": "r5b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "for(int shot=0;shot<2;shot++){game.Step(0,0,true,false);Wait(game,255);}"
+  },
+  {
+    "line": 35,
+    "round": "r5b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "game.Step(0,0,true,false);Wait(game,39);"
+  },
+  {
+    "line": 36,
+    "round": "r5b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "var bytes=game.Save();string state=game.Inspect();game.Step(0,0,false,false);game.Load(bytes);resumed.Load(bytes);"
+  },
+  {
+    "line": 38,
+    "round": "r5b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "for(int i=0;i<216;i++){game.Step(0,0,false,false);resumed.Step(0,0,false,false);}"
+  },
+  {
+    "line": 41,
+    "round": "r5b",
+    "file": "BowlingChecks.cs",
+    "taskId": "m2-bowling",
+    "text": "Console.WriteLine(\"PASS: idle, held edges, exact save/load, two throws, ended ticks, unique score, reset, corrupt save rejection, both gutters, in-flight deterministic continuation.\");"
+  },
+  {
+    "line": 13,
+    "round": "r5b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m2-bowling",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r5b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m2-bowling",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 104,
+    "round": "r5b",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "return scene.BuildFrame(new(\"two-throws\",hash,state,hash,GameFormat.Hash(\"bowling-assets-v1\"),(int)(game.Tick%int.MaxValue),1,1),\"main\",shadowEnabled:false).ToForwardFrameInput() with { Overlay=Overlay(width,height) };"
+  },
+  {
+    "line": 112,
+    "round": "r5b",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "if(!WindowsTextRasterizer.Measure(text,options).Fits)options=WindowsTextRasterizer.Fit(text,options,minimumFontSize:9);"
+  },
+  {
+    "line": 128,
+    "round": "r5b",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "Label(\"title\",\"TWO THROWS\",width*.035f,height*.025f,width*.48f,height*.065f,titleFont);"
+  },
+  {
+    "line": 130,
+    "round": "r5b",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "Label(\"score\",$\"{game.Score:D2} / 10   |   BALL {game.Throws} / 2\",width*.53f,height*.045f,width*.44f,height*.10f,Math.Max(11,(int)(29*scale)));"
+  },
+  {
+    "line": 133,
+    "round": "r5b",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "game.ShotTicks>=0?$\"BALL {game.Throws} ROLLING   /   {(256-game.ShotTicks+15)/16*.25f:0.00}s TO SETTLE\":$\"READY FOR BALL {game.Throws+1}   /   AIM {game.Aim*.5f:+0.0;-0.0;0.0} deg\";"
+  },
+  {
+    "line": 185,
+    "round": "r5b",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "try { presenter=renderer.CreateWindowPresenter(window.Handle); } catch {renderer.Dispose();view.Dispose();throw;}"
+  },
+  {
+    "line": 192,
+    "round": "r5b",
+    "file": "HostGame.cs",
+    "taskId": "m2-bowling",
+    "text": "Game.Step((a[\"right\"].Active?1:0)-(a[\"left\"].Active?1:0),(a[\"forward\"].Active?1:0)-(a[\"back\"].Active?1:0),a[\"bowl\"].Active||tap,a[\"reset\"].Active||resetTap);"
+  },
+  {
+    "line": 19,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "public int Throws { get; private set; }"
+  },
+  {
+    "line": 24,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "internal RigidDynamicsWorld World { get; private set; } = CreateWorld();"
+  },
+  {
+    "line": 26,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "public bool Ended => Throws == 2 && ShotTicks < 0;"
+  },
+  {
+    "line": 38,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "private static RigidDynamicsWorld CreateWorld()"
+  },
+  {
+    "line": 44,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "var check = PrimitivePhysics.ValidateBodyDimensions(shape);"
+  },
+  {
+    "line": 45,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "if (!check.IsValid) throw new InvalidOperationException(check.Message);"
+  },
+  {
+    "line": 60,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "if (!checkWorld.IsValid) throw new InvalidOperationException(checkWorld.Message);"
+  },
+  {
+    "line": 67,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "// throw boundary create a new owner with every pin's full physical state."
+  },
+  {
+    "line": 72,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 77,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "World=CreateWorld(); Throws=0; ShotTicks=-1; Aim=0; downMask=0;"
+  },
+  {
+    "line": 86,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "Throws++; ShotTicks=0;"
+  },
+  {
+    "line": 91,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "World.Step();"
+  },
+  {
+    "line": 113,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "writer.WriteNumber(\"score\",Score); writer.WriteNumber(\"throws\",Throws); writer.WriteNumber(\"pinsDown\",Score); writer.WriteBoolean(\"ended\",Ended);"
+  },
+  {
+    "line": 124,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "w.Write(\"BOWL0001\"u8); w.Write(Tick);w.Write(Throws);w.Write(ShotTicks);w.Write(Aim);w.Write(downMask);w.Write(previousPrimary);w.Write(previousReset);"
+  },
+  {
+    "line": 131,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "throw new InvalidDataException(\"Invalid bowling checkpoint.\");"
+  },
+  {
+    "line": 133,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "long tick=reader.ReadInt64();int throws=reader.ReadInt32(),shot=reader.ReadInt32(),aim=reader.ReadInt32();ushort mask=reader.ReadUInt16();bool primary=reader.ReadBoolean(),reset=reader.ReadBoolean();int n=reader.ReadInt32();"
+  },
+  {
+    "line": 134,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "if(tick<0||throws is <0 or >2||shot is <-1 or >255||aim is <-60 or >60||mask>1023||n<1||n!=reader.BaseStream.Length-reader.BaseStream.Position||throws==0&&shot!=-1)"
+  },
+  {
+    "line": 135,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "throw new InvalidDataException(\"Invalid bowling state.\");"
+  },
+  {
+    "line": 137,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "if(candidate.Bodies.Length!=11||!candidate.Bodies.Select(Id).Order().SequenceEqual(Enumerable.Range(1,11).Select(x=>(uint)x)))throw new InvalidDataException(\"Invalid bowling bodies.\");"
+  },
+  {
+    "line": 138,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "World=candidate;Tick=tick;Throws=throws;ShotTicks=shot;Aim=aim;downMask=mask;previousPrimary=primary;previousReset=reset;"
+  },
+  {
+    "line": 140,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 142,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m2-bowling",
+    "text": "var shaders=Environment.GetEnvironmentVariable(\"MINIGAME_SHADERS\")??throw new InvalidOperationException(\"MINIGAME_SHADERS is required for GPU capture.\");"
+  },
+  {
+    "line": 6,
+    "round": "r5b",
+    "file": "Program.cs",
+    "taskId": "m2-bowling",
+    "text": "if(args.Length<1)throw new ArgumentException(\"Pass the pinned SDK shaders directory as the first argument.\");"
+  },
+  {
+    "line": 15,
+    "round": "r5b",
+    "file": "Program.cs",
+    "taskId": "m2-bowling",
+    "text": "InputActionMap.ValidateBindingCount(bindings.Length);"
+  },
+  {
+    "line": 17,
+    "round": "r5b",
+    "file": "Program.cs",
+    "taskId": "m2-bowling",
+    "text": "using var window=new GameWindow(input,new(\"TWO THROWS | A/D Aim | Space Bowl | R Reset\",1280,720));"
+  },
+  {
+    "line": 23,
+    "round": "r5b",
+    "file": "Program.cs",
+    "taskId": "m2-bowling",
+    "text": "Console.WriteLine(\"TWO THROWS - A/D aim, Space bowl, R reset. F5 save, F9 restore, Esc exit.\");"
+  },
+  {
+    "line": 13,
+    "round": "r5b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m3-platformer",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r5b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m3-platformer",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 26,
+    "round": "r5b",
+    "file": "HostGame.cs",
+    "taskId": "m3-platformer",
+    "text": "_ = Renderer.QueryExtentLimits();"
+  },
+  {
+    "line": 93,
+    "round": "r5b",
+    "file": "HostGame.cs",
+    "taskId": "m3-platformer",
+    "text": "var advice=WindowsTextRasterizer.FitWithCanvasAdvice(text,options,window?20:11);"
+  },
+  {
+    "line": 94,
+    "round": "r5b",
+    "file": "HostGame.cs",
+    "taskId": "m3-platformer",
+    "text": "if(!advice.Fits)throw new InvalidOperationException(advice.Message);"
+  },
+  {
+    "line": 31,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 92,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "if (state.Length != 63) throw new InvalidDataException(\"Invalid platform checkpoint size.\");"
+  },
+  {
+    "line": 94,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "if (reader.ReadInt32() != 0x504C5431) throw new InvalidDataException(\"Invalid checkpoint version.\");"
+  },
+  {
+    "line": 101,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "throw new InvalidDataException(\"Invalid checkpoint values.\");"
+  },
+  {
+    "line": 105,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 108,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m3-platformer",
+    "text": "?? throw new InvalidOperationException(\"MINIGAME_SHADERS is required.\");"
+  },
+  {
+    "line": 6,
+    "round": "r5b",
+    "file": "Program.cs",
+    "taskId": "m3-platformer",
+    "text": "Environment.GetEnvironmentVariable(\"MINIGAME_SHADERS\") ?? throw new ArgumentException(\"Pass the pinned SDK shaders directory as the first argument.\");"
+  },
+  {
+    "line": 12,
+    "round": "r5b",
+    "file": "Program.cs",
+    "taskId": "m3-platformer",
+    "text": "InputActionMap.ValidateBindingCount(bindings.Length);"
+  },
+  {
+    "line": 32,
+    "round": "r5b",
+    "file": "Program.cs",
+    "taskId": "m3-platformer",
+    "text": "game.Step((actions[\"right\"].Active?1:0)-(actions[\"left\"].Active?1:0),"
+  },
+  {
+    "line": 8,
+    "round": "r5b",
+    "file": "DefenseView.cs",
+    "taskId": "m4-wave-defense",
+    "text": "// The window and CapturePpm consume this exact projection of DefenseGame."
+  },
+  {
+    "line": 31,
+    "round": "r5b",
+    "file": "DefenseView.cs",
+    "taskId": "m4-wave-defense",
+    "text": "var valid = Engine.Physics.RigidGeometry.ValidatePrimitiveDimensions(Engine.Physics.RigidGeometryKind.Box,"
+  },
+  {
+    "line": 33,
+    "round": "r5b",
+    "file": "DefenseView.cs",
+    "taskId": "m4-wave-defense",
+    "text": "if (!valid.IsValid) throw new InvalidOperationException(valid.Message);"
+  },
+  {
+    "line": 75,
+    "round": "r5b",
+    "file": "DefenseView.cs",
+    "taskId": "m4-wave-defense",
+    "text": "_ = Renderer.QueryExtentLimits();"
+  },
+  {
+    "line": 128,
+    "round": "r5b",
+    "file": "DefenseView.cs",
+    "taskId": "m4-wave-defense",
+    "text": "var fit = WindowsTextRasterizer.FitWithCanvasAdvice(s, options, 10);"
+  },
+  {
+    "line": 129,
+    "round": "r5b",
+    "file": "DefenseView.cs",
+    "taskId": "m4-wave-defense",
+    "text": "if (!fit.Fits) throw new InvalidOperationException(fit.Message);"
+  },
+  {
+    "line": 13,
+    "round": "r5b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m4-wave-defense",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r5b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m4-wave-defense",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 18,
+    "round": "r5b",
+    "file": "HostGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "catch { view.Dispose(); throw; }"
+  },
+  {
+    "line": 25,
+    "round": "r5b",
+    "file": "HostGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "Game.Step((a[\"right\"].Active ? 1 : 0) - (a[\"left\"].Active ? 1 : 0),"
+  },
+  {
+    "line": 44,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 127,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "if (state.Length is <71 or >1_048_576) throw new InvalidDataException(\"Invalid defense save size.\");"
+  },
+  {
+    "line": 129,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "if (r.ReadInt32() != 0x57415631) throw new InvalidDataException(\"Invalid defense save version.\");"
+  },
+  {
+    "line": 135,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "if (count is <0 or >5) throw new InvalidDataException(\"Invalid enemy count.\");"
+  },
+  {
+    "line": 137,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "count = r.ReadInt32(); if (count is <0 or >128) throw new InvalidDataException(\"Invalid projectile count.\");"
+  },
+  {
+    "line": 144,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "throw new InvalidDataException(\"Invalid defense save values.\");"
+  },
+  {
+    "line": 151,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 153,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m4-wave-defense",
+    "text": "string shaders = Environment.GetEnvironmentVariable(\"MINIGAME_SHADERS\") ?? throw new InvalidOperationException(\"MINIGAME_SHADERS is required.\");"
+  },
+  {
+    "line": 17,
+    "round": "r5b",
+    "file": "Program.cs",
+    "taskId": "m4-wave-defense",
+    "text": "InputActionMap.ValidateBindingCount(bindings.Length);"
+  },
+  {
+    "line": 13,
+    "round": "r5b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m5-bbq",
+    "text": "void Step(int moveX, int moveZ, bool primary, bool reset);"
+  },
+  {
+    "line": 17,
+    "round": "r5b",
+    "file": "EvaluationContract.cs",
+    "taskId": "m5-bbq",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu."
+  },
+  {
+    "line": 156,
+    "round": "r5b",
+    "file": "HostGame.cs",
+    "taskId": "m5-bbq",
+    "text": "options.Validate(); var measured = WindowsTextRasterizer.Measure(str, options);"
+  },
+  {
+    "line": 157,
+    "round": "r5b",
+    "file": "HostGame.cs",
+    "taskId": "m5-bbq",
+    "text": "if (!measured.Fits) options = WindowsTextRasterizer.Fit(str, options, minimumFontSize: small ? 6 : 10);"
+  },
+  {
+    "line": 24,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "public void Step(int moveX, int moveZ, bool primary, bool reset)"
+  },
+  {
+    "line": 75,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "if (state.Length != 81) throw new InvalidDataException(\"Invalid BBQ checkpoint size.\");"
+  },
+  {
+    "line": 77,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "if (r.ReadInt32() != 0x42425131) throw new InvalidDataException(\"Invalid BBQ checkpoint version.\");"
+  },
+  {
+    "line": 80,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "if (tick < 0 || selected is < 0 or > 2) throw new InvalidDataException();"
+  },
+  {
+    "line": 87,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "throw new InvalidDataException(\"Invalid BBQ checkpoint state.\");"
+  },
+  {
+    "line": 93,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "public void CapturePpm(string newPath)"
+  },
+  {
+    "line": 95,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "string shaders = Environment.GetEnvironmentVariable(\"MINIGAME_SHADERS\") ?? throw new InvalidOperationException(\"MINIGAME_SHADERS required.\");"
+  },
+  {
+    "line": 97,
+    "round": "r5b",
+    "file": "MiniGame.cs",
+    "taskId": "m5-bbq",
+    "text": "var limits = renderer.QueryExtentLimits();"
+  },
+  {
+    "line": 6,
+    "round": "r5b",
+    "file": "Program.cs",
+    "taskId": "m5-bbq",
+    "text": "if (args.Length < 1) throw new ArgumentException(\"Pass the pinned SDK shaders directory as the first argument.\");"
+  },
+  {
+    "line": 12,
+    "round": "r5b",
+    "file": "Program.cs",
+    "taskId": "m5-bbq",
+    "text": "InputActionMap.ValidateBindingCount(bindings.Length);"
+  },
+  {
+    "line": 17,
+    "round": "r5b",
+    "file": "Program.cs",
+    "taskId": "m5-bbq",
+    "text": "var limits = renderer.QueryExtentLimits();"
+  },
+  {
+    "line": 58,
+    "round": "r5b",
+    "file": "Program.cs",
+    "taskId": "m5-bbq",
+    "text": "game.Step(game.Selected - 1, 0, pendingFlip || actions[\"flip\"].Active, pendingReset || actions[\"reset\"].Active);"
+  }
+]

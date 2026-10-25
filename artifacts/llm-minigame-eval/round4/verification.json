@@ -1,0 +1,74 @@
+{
+  "captures": [
+    {
+      "round": "r5a",
+      "equal": true,
+      "pixelsCompared": 65536,
+      "taskId": "m1-collect"
+    },
+    {
+      "round": "r5a",
+      "equal": true,
+      "pixelsCompared": 65536,
+      "taskId": "m2-bowling"
+    },
+    {
+      "round": "r5a",
+      "equal": true,
+      "pixelsCompared": 65536,
+      "taskId": "m3-platformer"
+    },
+    {
+      "round": "r5a",
+      "equal": true,
+      "pixelsCompared": 65536,
+      "taskId": "m4-wave-defense"
+    },
+    {
+      "round": "r5a",
+      "equal": true,
+      "pixelsCompared": 65536,
+      "taskId": "m5-bbq"
+    },
+    {
+      "round": "r5b",
+      "equal": true,
+      "pixelsCompared": 65536,
+      "taskId": "m1-collect"
+    },
+    {
+      "round": "r5b",
+      "equal": true,
+      "pixelsCompared": 65536,
+      "taskId": "m2-bowling"
+    },
+    {
+      "round": "r5b",
+      "equal": true,
+      "pixelsCompared": 65536,
+      "taskId": "m3-platformer"
+    },
+    {
+      "round": "r5b",
+      "equal": true,
+      "pixelsCompared": 65536,
+      "taskId": "m4-wave-defense"
+    },
+    {
+      "round": "r5b",
+      "equal": true,
+      "pixelsCompared": 65536,
+      "taskId": "m5-bbq"
+    }
+  ],
+  "r5FormalFailed": 1,
+  "classifiedNonzeroCommands": 110,
+  "scope": "Existing evidence and read-only SDK metadata only; no evaluation/build/game execution",
+  "priorMetricMatches": 10,
+  "frozenFourWayGroups": 10,
+  "readableCommands": 749,
+  "r5FormalPassed": 9,
+  "harnessRunFileSets": 20,
+  "passed": true,
+  "inputFilesUnchanged": 1164
+}
