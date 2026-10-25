@@ -24,11 +24,11 @@ internal static class ApiIndex
             ["SHAPE_DIMENSIONS","RIGID_ANGULAR_SPEED","BODY_STATE_WORLD_PROFILE_UNSUPPORTED"], "docs/getting-started.md#shape-creation-preflight-order",
             "ValidatePrimitiveDimensions before shape/mesh; ValidateBodyDimensions before Primitive CreateBody; ValidateBody after body creation; ValidateConfiguration before World adoption."),
         new(["Engine.Assets.TextCookOptions","Engine.Assets.WindowsTextRasterizer","Engine.Gameplay.Scene.UiDocument"],
-            ["TEXT_OPTIONS","TEXT_LAYOUT_OVERFLOW"], "docs/getting-started.md#ui-text-and-input-diagnostics",
-            "Canvas at most 1024x1024. Measure then optional explicit Fit, then Cook. UiDocument uses AddImage/AddButton and Layout, with text as a texture."),
+            ["TEXT_OPTIONS","TEXT_LAYOUT_OVERFLOW"], "docs/getting-started.md#text-and-input-authoring-preflight",
+            "Canvas at most 1024x1024. TextCookOptions.Validate before Measure, optional explicit Fit, then Cook. UiDocument uses AddImage/AddButton and Layout, with text as a texture."),
         new(["Engine.Gameplay.InputActionMap","Engine.Gameplay.InputActionState"],
-            ["ACTION_BINDINGS_LIMIT","ACTION_BINDING_INVALID"], "docs/getting-started.md#ui-text-and-input-diagnostics",
-            "Binding capacity remains 1..256; Active is the held state. TakeSnapshot clears edges, retains held values."),
+            ["ACTION_BINDINGS_LIMIT","ACTION_BINDING_INVALID"], "docs/getting-started.md#text-and-input-authoring-preflight",
+            "ValidateBindingCount before construction; MaximumBindings=256; BindingCount/RemainingBindingCapacity inspect capacity. Active is the held state. TakeSnapshot clears edges, retains held values."),
         new(["Engine.Rendering.ForwardFrameCapture"], [], "examples/offscreen-capture/README.md",
             "Capture the same accepted game state without constructing GameWindow or InputActionMap.")
     ];

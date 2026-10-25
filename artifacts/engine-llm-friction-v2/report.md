@@ -17,3 +17,7 @@ Shared primitive dimension checks now report kind, metres/raw Q32.32 values and 
 ## 4. Narrow API discovery and exact template paths
 
 SDK find-api.ps1 supports full/partial Type, Category or diagnostic Code, returns deduplicated signatures/defaults with only related notes/examples/diagnostics, reports truncation and offers JSON. Index JSON now carries categories and curated generic guide links. Actual exported template file paths (including extensions) are generated into SDK README, index MD/JSON and Templates search. Validation: generator Release Build and metadata fixture; Type/default, Code SHAPE_DIMENSIONS, Category Input and exact real template paths/README checks passed. Existing eng/verify-sdk-api-index.ps1 passed. No evaluation content included.
+
+## 5. Text and Input authoring preflight
+
+TextCookOptions.Validate is public and runs before native allocation; MaximumCanvasDimension=1024 is discoverable. InputActionMap exposes MaximumBindings=256, ValidateBindingCount, BindingCount and RemainingBindingCapacity. ACTION_BINDINGS_LIMIT reports current/min/max; GameException preserves the original one-argument constructor and Code. Added exact UiDocument texture-based example and Validate→Measure→Fit→Cook order. Validation: generator/Gameplay/Assets Release builds; representative shape tests retained, 1024 accepted/1025 detailed rejection, native Measure/Fit/Cook→UiDocument with zero retained text handles, binding 0/256/257 and accepted-map held state preserved after failed candidate. No clipping/limit changes.
