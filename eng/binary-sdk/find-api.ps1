@@ -78,7 +78,7 @@ if($Json){[ordered]@{matchedTypes=$groups.Count;shownTypes=$result.Count;truncat
 foreach($item in $result){
     Write-Output ($item.type+' ['+$item.category+']')
     foreach($note in $item.notes){Write-Output ('  '+$note)}
-    foreach($member in $item.members){Write-Output ('  '+$member.signature);if($member.summary){Write-Output ('    '+$member.summary)}}
+    foreach($entry in $item.members){Write-Output ('  '+$entry.signature);if($entry.summary){Write-Output ('    '+$entry.summary)}}
     foreach($example in $item.examples){Write-Output ('  Example: '+$example)}
     if($item.diagnostics.Count){Write-Output ('  Diagnostics: '+($item.diagnostics -join ', '))}
     if($item.truncatedMembers){Write-Output ('  Members shown '+$item.members.Count+'/'+$item.totalMembers+'; '+$hint)}

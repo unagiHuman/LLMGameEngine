@@ -26,5 +26,15 @@ foreach($case in $cases){
         if($value.code -cne 'API_FIND_EMPTY' -or -not $value.suggestions.Count -or $value.suggestions.Count -gt 8){throw ('Search suggestions: '+$case.name)}
     }elseif($value.shownTypes -ne 2 -or -not $value.truncatedTypes -or @($value.types | Where-Object {$_.members.Count -gt 3}).Count){throw 'Unbounded regex result'}
 }
+$index=Get-Content (Join-Path $SdkRoot 'docs/api-index.json') -Raw | ConvertFrom-Json
+$api=Join-Path $SdkRoot 'find-api.ps1'
+$plain=(& $pwsh -NoProfile -File $api -Type Engine.Rendering.UiCanvas) -join "`n"
+$json=(& $pwsh -NoProfile -File $api -Type Engine.Rendering.UiCanvas -Json) -join "`n" | ConvertFrom-Json
+foreach($entry in $json.types[0].members){
+    if(-not $entry.signature -or -not $plain.Contains($entry.signature)){throw 'Missing plain/JSON signature'}
+}
+if(-not $plain.Contains('AddPanel(')){throw 'UiCanvas signature regression'}
+$typo=Get-Content (Join-Path $OutputDirectory 'type-typo.json') -Raw | ConvertFrom-Json
+foreach($name in $typo.suggestions){if($name -cnotin $index.entries.type){throw 'Invented API candidate'}}
 'PASS: locator/manifest from unrelated working directory, actual typo candidates and bounded regex.' | Set-Content (Join-Path $OutputDirectory 'checks.log')
 Get-Content (Join-Path $OutputDirectory 'checks.log')
