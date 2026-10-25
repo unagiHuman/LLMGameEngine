@@ -1793,7 +1793,7 @@ internal sealed partial class TidalCovePipeline
     private ShaderExpr<ShaderFloat> FoamAppearance(RenderShaderBuilder b, ShaderExpr<ShaderFloat3> point,
         ShaderExpr<ShaderFloat3> normal, ShaderExpr<ShaderFloat> coverage)
     {
-        if(scene.IntegratedShoreFoam) return b.Graph.Constant(0f);
+        if(scene.IntegratedShoreFoam) return IntegratedBreakerCoverage(b,point,normal);
         if(coastalFoamLayer is not null)return FoamLayerAppearance(b,point,normal);
         var g = b.Graph;
         var time = b.RequireParameter<ShaderFloat>("tidalDetailTime");
@@ -2034,6 +2034,146 @@ internal sealed partial class TidalCovePipeline
             .SampleCoverage(point, coverage, flow, time.Expression, footprint, FoamDetailSettings);
     }
 
+    // 統合時は波頭の既存支持だけを描く。洗い波のHistoryと接触面は読まない。
+    private ShaderExpr<ShaderFloat> IntegratedBreakerCoverage(RenderShaderBuilder b,
+        ShaderExpr<ShaderFloat3> point,ShaderExpr<ShaderFloat3> normal)
+    {
+        var g=b.Graph;
+        var screen=RenderViewShader.TexelUv(g,RenderViewShader.Project(g,point).Uv);
+        var record=g.Sample(b.Image("tidalCrestSurfaceUv",continuousCrestView!.Attachment("surface-uv")),screen,g.Constant(0f));
+        var rest=ContinuousCrestRecipe.RestFromRecord(b,record);
+        waterSurfPhase=b.HistoryClockUniform("tidalSurfPhase",0f);
+        var phase=waterSurfPhase.Expression;
+        var packet=SurfPacketRecipe.Sample(b,rest,phase);
+        var support=ContinuousCrestRecipe.FreshAerationSupport(b,packet,rest,phase);
+        var q=packet.CrestCoordinate ?? throw new RenderContractException("BREAKER_CREST_COORDINATE_REQUIRED");
+        // 可視三角形のRESTで二帯を決め、実水面XYZ上の等方セルで網を作る。
+        // 明示的な視線footprintでComputeのmipを選び、ddx/ddyや新Historyを使わない。
+        Native(g,"breakerFoamChart",ShaderValueType.Float4,ShaderSemantic.None,
+            [new("rest",ShaderValueType.Float3,ShaderSemantic.WorldPosition),new("q",ShaderValueType.Float),
+             new("phase",ShaderValueType.Float),new("p",ShaderValueType.Float3,ShaderSemantic.WorldPosition),
+             new("eye",ShaderValueType.Float3,ShaderSemantic.WorldPosition),new("n",ShaderValueType.Float3,ShaderSemantic.WorldNormal),
+             new("texel",ShaderValueType.Float2)],
+            "float4(0.0,0.0,clamp(log2(max(1.0,18.0*length(p-eye)*texel.y*1.04/"
+            +"(1.0*max(abs(dot(normalize(eye-p),n)),0.25)))),0.0,8.0),0.0)");
+        var chart=g.Call<ShaderFloat4>("breakerFoamChart",null,ShaderValue.From(rest),ShaderValue.From(q),ShaderValue.From(phase),
+            ShaderValue.From(point),ShaderValue.From(RenderViewShader.Eye(g)),ShaderValue.From(normal),ShaderValue.From(RenderViewShader.TexelSize(g)));
+        // 三次元の実水面位置から数値座標へ。峰の接線投影が退化しても伸びない。
+        var uv=g.Add(g.Scale(g.Constant(Vector3.UnitX),g.Subtract(g.Dot(point,g.Constant(Vector3.UnitX)),g.Scale(phase,g.Constant(.11f)))),
+            g.Add(g.Scale(g.Constant(Vector3.UnitY),g.Dot(point,g.Constant(Vector3.UnitY))),g.Scale(g.Constant(Vector3.UnitZ),g.Dot(point,g.Constant(Vector3.UnitZ)))));
+        var lod=g.Component(chart,2);
+        // 所有Textureを追加せず、整数hashの二帯域を実水面XYZへ接続する。
+        var broad=IntegratedBreakerPattern(b,g.Multiply(uv,g.Constant(new Vector3(1f/.065f))),lod,719f);
+        var fineLod=g.Min(g.Add(lod,g.Constant(1.70f)),g.Constant(8f));
+        var fine=IntegratedBreakerPattern(b,g.Add(g.Multiply(uv,g.Constant(new Vector3(1f/.020f))),g.Constant(new Vector3(.371f,.619f,.213f))),fineLod,1907f);
+        // q=0の峰と、崩壊後に前進する先頭だけ。滑らかな中腹を独立に除外する。
+        Native(g,"breakerFoamRegion",ShaderValueType.Float4,ShaderSemantic.None,
+            [new("q",ShaderValueType.Float),new("phase",ShaderValueType.Float),new("noise",ShaderValueType.Float)],
+            "float4(smoothstep(-0.22,-0.10,q/(0.60+0.40*noise))*(1.0-smoothstep(0.08,0.22,q/(0.60+0.40*noise))),"
+            +"smoothstep(0.40,0.50,q)*(1.0-smoothstep(0.65,0.76,q))*smoothstep(2.55,3.20,phase),"
+            +"0.0,0.0)");
+        var regions=g.Call<ShaderFloat4>("breakerFoamRegion",null,ShaderValue.From(q),ShaderValue.From(phase),ShaderValue.From(g.Dot(broad,g.Constant(Vector3.UnitY))));
+        var region=g.Max(g.Component(regions,0),g.Component(regions,1));
+        Native(g,"breakerFoamDensity",ShaderValueType.Float,ShaderSemantic.None,
+            [new("support",ShaderValueType.Float),new("q",ShaderValueType.Float),new("phase",ShaderValueType.Float),new("low",ShaderValueType.Float4)],
+            "saturate((1.0-exp(-10.0*support))*(0.60+0.22*smoothstep(-0.16,0.10,q)+0.10*low.g)"
+            +"*(1.0-0.12*smoothstep(3.4,4.8,phase))*(0.96+0.08*(low.a-0.5)))");
+        var density=g.Call<ShaderFloat>("breakerFoamDensity",null,ShaderValue.From(support),ShaderValue.From(q),ShaderValue.From(phase),ShaderValue.From(g.Compose(broad,g.Dot(broad,g.Constant(Vector3.UnitZ)))));
+        var target=density;
+        Native(g,"breakerFoamBand",ShaderValueType.Float,ShaderSemantic.None,
+            [new("value",ShaderValueType.Float),new("target",ShaderValueType.Float),new("lod",ShaderValueType.Float)],
+            "lerp(smoothstep(1.0-target-0.025,1.0-target+0.025,value)"
+            +"*(0.15+0.85*smoothstep(0.0,0.20,value-(1.0-target))),"
+            +"0.15*target+0.85*(target>=0.20?target-0.10:target*target*target/0.04-0.5*target*target*target*target/0.008),smoothstep(1.5,4.0,lod))");
+        var a=g.Call<ShaderFloat>("breakerFoamBand",null,ShaderValue.From(g.Dot(broad,g.Constant(Vector3.UnitX))),ShaderValue.From(target),ShaderValue.From(lod));
+        var c=g.Call<ShaderFloat>("breakerFoamBand",null,ShaderValue.From(g.Dot(fine,g.Constant(Vector3.UnitX))),ShaderValue.From(target),ShaderValue.From(fineLod));
+        // 未解像の細帯域で大きな孔を埋めず、既存の泡内の厚みだけを細かく変える。
+        var porous=g.Multiply(a,g.Add(g.Constant(.92f),g.Scale(c,g.Constant(.08f))));
+        // 元の支持がゼロなら厳密にゼロ。前景の洗い波や乾いた地表へ供給しない。
+        // Signalが既に持つ当該水面の可視性を再利用し、別の地形Textureを追加しない。
+        // 高さgateは持ち上がった波頭の外観用で、地面との厳密な接触判定ではない。
+        var elevated=FoamStageSmooth(b,g.Dot(point,g.Constant(Vector3.UnitY)),.08f,.22f);
+        return g.Select(foamWaterVisibility[b],
+            g.Multiply(porous,g.Multiply(region,g.Multiply(elevated,FoamStageSmooth(b,support,0f,.025f)))),g.Constant(0f));
+    }
+
+    // 二帯域各27近傍。実水面XYZ上の等方セル、遠景は条件scopeで評価しない。
+    private ShaderExpr<ShaderFloat3> IntegratedBreakerPattern(RenderShaderBuilder b,
+        ShaderExpr<ShaderFloat3> coordinate,ShaderExpr<ShaderFloat> lod,float seed)
+    {
+        var g=b.Graph;
+        Native(g,"breakerCell",ShaderValueType.Float3,ShaderSemantic.None,
+            [new("p",ShaderValueType.Float3)],"floor(p)");
+        Native(g,"breakerHashSeed",ShaderValueType.Float2,ShaderSemantic.None,
+            [new("cell",ShaderValueType.Float3),new("seed",ShaderValueType.Float)],
+            "float2(float(((uint3(cell+32768.0).x*1597334677)^(uint3(cell+32768.0).y*668265263)^(uint3(cell+32768.0).z*2246822519)^uint3(float3(seed,0.0,0.0)).x)&16777215),"
+            +"float(((uint3(cell+32768.0).x*1274126177)^(uint3(cell+32768.0).y*1597334677)^(uint3(cell+32768.0).z*3266489917)^uint3(float3(seed+41.0,0.0,0.0)).x)&16777215))");
+        Native(g,"breakerHash",ShaderValueType.Float2,ShaderSemantic.None,
+            [new("p",ShaderValueType.Float2)],
+            "float2(float((((uint3(float3(p,0.0)).x^(uint3(float3(p,0.0)).x>>13))*1274126177)^(((uint3(float3(p,0.0)).x^(uint3(float3(p,0.0)).x>>13))*1274126177)>>15))&16777215),"
+            +"float((((uint3(float3(p,0.0)).y^(uint3(float3(p,0.0)).y>>13))*1274126177)^(((uint3(float3(p,0.0)).y^(uint3(float3(p,0.0)).y>>13))*1274126177)>>15))&16777215))/16777216.0");
+        Native(g,"breakerWarpWeight",ShaderValueType.Float3,ShaderSemantic.None,
+            [new("p",ShaderValueType.Float3)],"frac(p)*frac(p)*(3.0-2.0*frac(p))");
+        Native(g,"breakerDistance",ShaderValueType.Float,ShaderSemantic.None,
+            [new("p",ShaderValueType.Float3),new("cell",ShaderValueType.Float3),new("jitter",ShaderValueType.Float2),new("jz",ShaderValueType.Float)],
+            "dot(p-cell-0.025-0.95*float3(jitter,jz),p-cell-0.025-0.95*float3(jitter,jz))");
+        Native(g,"breakerCellRank",ShaderValueType.Float,ShaderSemantic.None,
+            [new("d2",ShaderValueType.Float)],"saturate(1.0-exp(-4.1887902*d2*sqrt(max(d2,0.0))))");
+        Native(g,"breakerComponent",ShaderValueType.Float,ShaderSemantic.None,
+            [new("p",ShaderValueType.Float2),new("i",ShaderValueType.Float)],"i<0.5?p.x:p.y");
+        ShaderExpr<ShaderFloat> Component(ShaderExpr<ShaderFloat2> p,float i)=>g.Call<ShaderFloat>("breakerComponent",null,ShaderValue.From(p),ShaderValue.From(g.Constant(i)));
+        var seedValue=g.Constant(seed);
+        ShaderExpr<ShaderFloat2> Hash(ShaderExpr<ShaderFloat3> cell)=>g.Call<ShaderFloat2>("breakerHash",null,ShaderValue.From(g.Call<ShaderFloat2>("breakerHashSeed",null,ShaderValue.From(cell),ShaderValue.From(seedValue))));
+        ShaderExpr<ShaderFloat3> Cell(ShaderExpr<ShaderFloat3> p)=>g.Call<ShaderFloat3>("breakerCell",null,ShaderValue.From(p));
+        return g.When(g.Less(lod,g.Constant(4f)),g.Constant(new Vector3(.5f)),()=>
+        {
+            var low=g.Scale(coordinate,g.Constant(.31f));var origin=Cell(low);
+            var weight=g.Call<ShaderFloat3>("breakerWarpWeight",null,ShaderValue.From(low));
+            var row0=g.Lerp(Hash(origin),Hash(g.Add(origin,g.Constant(Vector3.UnitX))),g.Dot(weight,g.Constant(Vector3.UnitX)));
+            var row1=g.Lerp(Hash(g.Add(origin,g.Constant(Vector3.UnitY))),Hash(g.Add(origin,g.Constant(Vector3.UnitX+Vector3.UnitY))),g.Dot(weight,g.Constant(Vector3.UnitX)));
+            var plane0=g.Lerp(row0,row1,g.Dot(weight,g.Constant(Vector3.UnitY)));
+            var row2=g.Lerp(Hash(g.Add(origin,g.Constant(Vector3.UnitZ))),Hash(g.Add(origin,g.Constant(Vector3.UnitX+Vector3.UnitZ))),g.Dot(weight,g.Constant(Vector3.UnitX)));
+            var row3=g.Lerp(Hash(g.Add(origin,g.Constant(Vector3.UnitY+Vector3.UnitZ))),Hash(g.Add(origin,g.Constant(Vector3.One))),g.Dot(weight,g.Constant(Vector3.UnitX)));
+            var plane1=g.Lerp(row2,row3,g.Dot(weight,g.Constant(Vector3.UnitY)));
+            var noise=g.Lerp(plane0,plane1,g.Dot(weight,g.Constant(Vector3.UnitZ)));
+            var nx=Component(noise,0f);var ny=Component(noise,1f);
+            var warp=g.Add(g.Scale(g.Constant(Vector3.UnitX),g.Subtract(nx,g.Constant(.5f))),
+                g.Add(g.Scale(g.Constant(Vector3.UnitY),g.Subtract(ny,g.Constant(.5f))),g.Scale(g.Constant(Vector3.UnitZ),g.Subtract(g.Scale(g.Add(nx,ny),g.Constant(.5f)),g.Constant(.5f)))));
+            var warped=g.Add(coordinate,g.Scale(warp,g.Constant(.40f)));
+            var baseCell=Cell(warped);var distance=g.Constant(4f);
+            for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++)
+            {
+                var cell=g.Add(baseCell,g.Constant(new Vector3(x,y,z)));
+                var jitter=Hash(cell);var jz=Component(Hash(g.Add(cell,g.Constant(new Vector3(19,47,73)))),0f);
+                distance=g.Min(distance,g.Call<ShaderFloat>("breakerDistance",null,ShaderValue.From(warped),ShaderValue.From(cell),ShaderValue.From(jitter),ShaderValue.From(jz)));
+            }
+            var rank=g.Call<ShaderFloat>("breakerCellRank",null,ShaderValue.From(distance));
+            return g.Add(g.Scale(g.Constant(Vector3.UnitX),rank),g.Add(g.Scale(g.Constant(Vector3.UnitY),nx),g.Scale(g.Constant(Vector3.UnitZ),ny)));
+        });
+    }
+
+    private ShaderExpr<ShaderFloat3> IntegratedBreakerRadiance(RenderShaderBuilder b,
+        ShaderExpr<ShaderFloat3> point,ShaderExpr<ShaderFloat3> normal,ShaderExpr<ShaderFloat> coverage)
+    {
+        var g=b.Graph;
+        // 泡の多方向拡散だけを上方へ広げる。水の法線・反射・透過には適用しない。
+        var foamNormal=g.Add(normal,g.Constant(Vector3.UnitY*1.45f,ShaderSemantic.WorldNormal));
+        foamNormal=g.Scale(foamNormal,g.Pow(g.Max(g.Dot(foamNormal,foamNormal),g.Constant(1e-12f)),g.Constant(-.5f)));
+        var sky=FoamSkyRadiance(b,foamNormal);
+        var visibility=WaterLight(b,point,normal).Visibility;
+        Native(g,"breakerFoamDiffuse",ShaderValueType.Float3,ShaderSemantic.LinearColor,
+            [new("normal",ShaderValueType.Float3,ShaderSemantic.WorldNormal),new("sunDirection",ShaderValueType.Float3,ShaderSemantic.WorldDirection),
+             new("sun",ShaderValueType.Float3,ShaderSemantic.LinearColor),new("sky",ShaderValueType.Float3,ShaderSemantic.LinearColor),
+             new("visibility",ShaderValueType.Float),new("coverage",ShaderValueType.Float)],
+            "float3(0.97*(dot(sun,float3(0.2126,0.7152,0.0722))*8.0*"
+            +"saturate((dot(normalize(normal),normalize(sunDirection))+1.0)/2.0)*visibility/3.14159265359"
+            +"+2.0*dot(sky,float3(0.2126,0.7152,0.0722)))*(0.90+0.10*sqrt(saturate(coverage))))");
+        return g.Call<ShaderFloat3>("breakerFoamDiffuse",null,ShaderValue.From(foamNormal),
+            ShaderValue.From(g.Constant(scene.Sky.Model.Parameters.SunDirection,ShaderSemantic.WorldDirection)),
+            ShaderValue.From(g.Constant(scene.Sky.Model.DirectSunIrradiance,ShaderSemantic.LinearColor)),ShaderValue.From(sky),
+            ShaderValue.From(visibility),ShaderValue.From(coverage));
+    }
+
     private static ShaderExpr<ShaderFloat> WaterlineFoamBand(RenderShaderBuilder b,
         ShaderExpr<ShaderFloat> depth,ShaderExpr<ShaderFloat> ground)
     {
@@ -2053,6 +2193,7 @@ internal sealed partial class TidalCovePipeline
     private ShaderExpr<ShaderFloat3> FoamRadiance(RenderShaderBuilder b, ShaderExpr<ShaderFloat3> point,
         ShaderExpr<ShaderFloat3> normal, ShaderExpr<ShaderFloat> coverage)
     {
+        if(scene.IntegratedShoreFoam) return IntegratedBreakerRadiance(b,point,normal,coverage);
         var g = b.Graph;
         var light = WaterLight(b, point, normal);
         var incoming = g.Add(light.Sky, light.SurfaceSun);

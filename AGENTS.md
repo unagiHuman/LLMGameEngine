@@ -1,3 +1,8 @@
+2026-10-25：[砕波v3の保存点](plans/breaker-whitewater-texture-progress.md#v3-保存点2026-10-25)を採用。洗い波はtex6保存点（`975f4d7`）から変更なし。assetsはPipeline.csだけをv3本番Sourceと同byteで採用する。
+砕波は水面の白波としてlip／前縁へ限定し、3D Worley・泡専用照明を接続。暗い丸い孔の反復、Sceneでの白さ不足、立体感の欠如は残務。画質・写実・時間品質・全frame60FPSは未受理／未認証。
+[roller試作は停止](plans/breaker-roller-progress.md#停止の判断2026-10-25)。案Cの4m一片をv1〜v3で試作し、v3は撮影対応128資源／57Pass・洗い波全6tileの指定領域の全bit一致を確認したが、白い樋状の形で未受理のためassetsへ採用しない。
+最大Shaderは1MiBに対し1,037,420byte、余裕11,156byte（約1%）・Native32で余裕0。再開時はエンジンの資源・Shader上限の見直しを含めた方式再設計が必要。今回エンジン変更・Build・pushなし。
+
 2026-10-25：[水際の泡 v6工程（統合と保存点）](plans/tidal-foam-texture-lighting-progress.md#v6-工程統合と保存点)を実行。tex4-v3へ年齢coverageだけを統合し、残存泡の厚みを分離する1回の原因修正後、近375＋遠375を完走。failure／cleanupFailureなし・全回収、31入力・26製品・29Pass／5History・全上限を保持、EngineBuild0。
 tex6は近365白面率64.38→37.47%、166芯推定RGB(226.99,226.90,226.80)・乾砂比2.74108。黒画素／ROI白飛び0。前縁可視率は5時刻中4時刻で低下、232の最長途切れ40→45pxで非悪化条件は未達。v7では+5pxは目視でほぼ区別できず近景の白面抑制を優先するユーザー判断により、保存点を最終tex6-v4へ差し替えた。遠景前縁の悪化は残務として保持する。
 assetsはMaterial／Authoringの2fileだけを置換し、assets直接読込のLive Compile・近景64Present・泡表示・全回収を確認。branch `codex/tidal-foam-texture`、v6保存点commit `965f201`の後、[v7差し替え](plans/tidal-foam-texture-lighting-progress.md#v7保存点を-tex6-へ差し替え)として追加1commitを作成した。v7は全32入力・26製品を照合し、差分はMaterialのみ（Authoring同byte）、assets直接読込のLive Compile成功を確認。pushなし。
