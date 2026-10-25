@@ -58,3 +58,26 @@ AGENTSに要約JSON・代表画像・必要な失敗原本を残し、Build・ca
 Part A.3の「成功したらShowcase再確認」とA.4の失敗時分岐に従い、SDK失敗後の追加retry、Showcase 2 Build／CPU起動再確認、`git push -u origin engine` は実行しない。前回のShowcase／CPU成功を今回の成功として流用しない。**Phase 2は未着手**：workorderコピー、ハーネス実装、LLM評価runはいずれも実行していない。
 
 次に必要な作業は、HDR wrapperと固定hashの対になる統合修正を確認し、新規出力先で通常SDKを再Buildすること。その成功後にShowcase CoreCLR 2 BuildとCPU起動を確認し、全成功時だけ通常push、その後にPhase 2へ進む。今回は診断と記録だけで、production source・Shader・lock・検証器・baselineは変更していない。削除、force push、main更新、root checkoutへの書込み、GPU試験は行っていない。
+
+## 追加 Phase 1 — HDRの3-way補完と通常SDK v4（2026-10-25）
+
+開始revision `829e1c4`、branch `engine`、作業ツリーはclean。元commit `264eafa36b1e9d6d4609d345d5b8f0b954555e77` の親から当該commitまでの `assets/shaders/pipeline/hdr.slang` だけをfull-index patchへ保存し、`git apply --3way --index` で適用した。競合なし、変更は27行追加の1 fileだけ。commit **`bbbd5c3a45532386487c1a8bdf3beef8f96f9b4a`** の本文に `Source-Commit: 264eafa36b1e9d6d4609d345d5b8f0b954555e77` を付けた。他の現行実装は維持し、固定hash・checkerは変更していない。
+
+適用後の実SHA256は **`ac84eebf3306e69bfa7b0d4c64dc83ff00172c01be703016d6edd5455f9eab36`**。`src/Engine.Rendering.Vulkan/MaterialShaderPackage.cs` の `FixedHdrSha256` と完全一致。新しい証拠は `phase1-20261025-v4/` に保存した（`hdr-source.patch`、`hdr-hash.json`）。
+
+通常コマンド `pwsh -NoProfile -File eng/engine.ps1 sdk build --output artifacts/binary-sdk/EngineSdk-consolidation-v4` を実行した。export中間出力は `artifacts/binary-sdk-export/db9b5a015cba4e418591b8e7b473f7f1/`。Gravity／Physics／Scene／Scene Window／Browser Host／generatorとSurface toolの実Buildは警告0・エラー0。Scene／Scene WindowのNativeAOT用ILは検査済み製品を再利用。固定template shader、既定Material Cook、共通Surface／lighting／shadow Cookを通過し、**`MATERIAL_WRAPPER_SOURCE` は再発していない**。
+
+ただし**通常SDK全体はexit 1**。参照Source snapshotコピー後、`eng/export-binary-sdk.ps1:379` のbundle最終再照合から `eng/private/development-engine-bundle.ps1:407` が **`Engine source/tool/package inputs changed during game build; previous products remain available.`** を返した。`EngineSdk-consolidation-v4/binary-sdk.json` は存在しないため、完成SDKとして使用しない。rawログは `phase1-20261025-v4/sdk-build.log`、exitは `sdk-build-exit.txt`、export診断の保存コピーは `sdk-export-report.json`。
+
+Build前後で、次の通常lock 4本が各22行減っていた。`eng/private/export-browser-surface-sdk.ps1:11` はSurface toolを `-p:PublishAot=false -p:RestoreLockedMode=false` でBuild／restoreし、これらから `Microsoft.DotNet.ILCompiler` と `net10.0/win-x64` graphを除去していた。`Get-EngineCliInputGraph` はbin／obj以外のproject file全体をhashするため、通常lockも入力再照合の対象である。
+
+- `src/Engine.Core/packages.lock.json`
+- `src/Engine.Gameplay/packages.lock.json`
+- `src/Engine.Rendering/packages.lock.json`
+- `src/Engine.Rendering.Vulkan/packages.lock.json`
+
+失敗時の4 fileは `locks-after/`、開始時のHEAD bytesは `locks-before/`、差分は `build-mutated-locks.patch`、双方と復元後のhashは `lock-side-effects.json` に保存。失敗原本を保持したうえで、Buildの副作用だけを開始時のbytesへ復元し、4 lockと固定hash定義に差分がないことを確認した。SDKの不完全出力と中間出力はそのまま保持した。
+
+このSurface exporterは追加元 `5a358c79c0bdcdc6586d8b1c10b3070cd2d31cf7` と現在のblobが同じ `70638cc05b539f51f9564393819a97cf7e7ca925` であり、今回の失敗を対になる元commitの取り込み漏れとして修正できる証拠は得られていない。ユーザーの「それ以外の失敗なら停止」に従い、exporter／checker／lock契約の変更と追加retryは行わない。
+
+**Showcase CoreCLR 2 Build、CPU起動確認、`git push -u origin engine` は未実施**。SDK成功の前提を満たしていないため、workorderコピー・評価基盤実装・2回目のpushも未実施。LLM評価runは0。次の作業はSurface toolのrestore profileと入力不変性を両立する修正の検討であり、今回の純粋な取り込み漏れ補完の範囲を超える。削除・force push・main更新・root checkoutの作業ファイルへの書込みは0。共有Git metadataへの変更はengine専用indexとengineのcommitだけ。GPU試験・画質／性能の受理は行っていない。

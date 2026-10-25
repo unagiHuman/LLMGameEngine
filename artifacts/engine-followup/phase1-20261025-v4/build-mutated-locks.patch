@@ -1,0 +1,162 @@
+diff --git a/src/Engine.Core/packages.lock.json b/src/Engine.Core/packages.lock.json
+index 4e111a5656aa493d20c7e70e848d51e2e4872eb4..92b4e04eb379fbba2d0c6b407c2b2b57de2d2640 100644
+--- a/src/Engine.Core/packages.lock.json
++++ b/src/Engine.Core/packages.lock.json
+@@ -2,34 +2,12 @@
+   "version": 1,
+   "dependencies": {
+     "net10.0": {
+-      "Microsoft.DotNet.ILCompiler": {
+-        "type": "Direct",
+-        "requested": "[10.0.12, )",
+-        "resolved": "10.0.12",
+-        "contentHash": "AawF393Q+VkdrnrnI1gu612zh5iqpa1AGSvnKCQ3IkMgSKJXIQbO1sXYRgEzOU4f0cPZ6MaCCF29xZSGWlmbuQ=="
+-      },
+       "Microsoft.NET.ILLink.Tasks": {
+         "type": "Direct",
+         "requested": "[10.0.12, )",
+         "resolved": "10.0.12",
+         "contentHash": "xi+BDjFpW+Sb+MHFHaH6Y/gV9I8BluFwRXc1QyCdoZbIK26eNiBeFuMTe/FMwc33G1wdHCyDg7CVTmb8OdQrMQ=="
+       }
+-    },
+-    "net10.0/win-x64": {
+-      "Microsoft.DotNet.ILCompiler": {
+-        "type": "Direct",
+-        "requested": "[10.0.12, )",
+-        "resolved": "10.0.12",
+-        "contentHash": "AawF393Q+VkdrnrnI1gu612zh5iqpa1AGSvnKCQ3IkMgSKJXIQbO1sXYRgEzOU4f0cPZ6MaCCF29xZSGWlmbuQ==",
+-        "dependencies": {
+-          "runtime.win-x64.Microsoft.DotNet.ILCompiler": "10.0.12"
+-        }
+-      },
+-      "runtime.win-x64.Microsoft.DotNet.ILCompiler": {
+-        "type": "Transitive",
+-        "resolved": "10.0.12",
+-        "contentHash": "clsgU9GnioCJ+PBzQTCoJHxLXRU+7O/BzYrwRT8CUP7jgyYjNgJmNsQ/kbzAA7MG5kDvFoFvIBGHGzYdINh/EQ=="
+-      }
+     }
+   }
+ }
+\ No newline at end of file
+diff --git a/src/Engine.Gameplay/packages.lock.json b/src/Engine.Gameplay/packages.lock.json
+index 41a69d0ce3ffd3b262697d4dbd6ffd4cc5a6f301..19c43b024848230e41d826d329b6fdeba348253f 100644
+--- a/src/Engine.Gameplay/packages.lock.json
++++ b/src/Engine.Gameplay/packages.lock.json
+@@ -2,12 +2,6 @@
+   "version": 1,
+   "dependencies": {
+     "net10.0": {
+-      "Microsoft.DotNet.ILCompiler": {
+-        "type": "Direct",
+-        "requested": "[10.0.12, )",
+-        "resolved": "10.0.12",
+-        "contentHash": "AawF393Q+VkdrnrnI1gu612zh5iqpa1AGSvnKCQ3IkMgSKJXIQbO1sXYRgEzOU4f0cPZ6MaCCF29xZSGWlmbuQ=="
+-      },
+       "Microsoft.NET.ILLink.Tasks": {
+         "type": "Direct",
+         "requested": "[10.0.12, )",
+@@ -17,22 +11,6 @@
+       "engine.core": {
+         "type": "Project"
+       }
+-    },
+-    "net10.0/win-x64": {
+-      "Microsoft.DotNet.ILCompiler": {
+-        "type": "Direct",
+-        "requested": "[10.0.12, )",
+-        "resolved": "10.0.12",
+-        "contentHash": "AawF393Q+VkdrnrnI1gu612zh5iqpa1AGSvnKCQ3IkMgSKJXIQbO1sXYRgEzOU4f0cPZ6MaCCF29xZSGWlmbuQ==",
+-        "dependencies": {
+-          "runtime.win-x64.Microsoft.DotNet.ILCompiler": "10.0.12"
+-        }
+-      },
+-      "runtime.win-x64.Microsoft.DotNet.ILCompiler": {
+-        "type": "Transitive",
+-        "resolved": "10.0.12",
+-        "contentHash": "clsgU9GnioCJ+PBzQTCoJHxLXRU+7O/BzYrwRT8CUP7jgyYjNgJmNsQ/kbzAA7MG5kDvFoFvIBGHGzYdINh/EQ=="
+-      }
+     }
+   }
+ }
+\ No newline at end of file
+diff --git a/src/Engine.Rendering.Vulkan/packages.lock.json b/src/Engine.Rendering.Vulkan/packages.lock.json
+index e9f18593dd20e3c2cf7493c8c434fca869e0f08b..02edde22cc4ec508ff8ea9980cd2690536424427 100644
+--- a/src/Engine.Rendering.Vulkan/packages.lock.json
++++ b/src/Engine.Rendering.Vulkan/packages.lock.json
+@@ -2,12 +2,6 @@
+   "version": 1,
+   "dependencies": {
+     "net10.0": {
+-      "Microsoft.DotNet.ILCompiler": {
+-        "type": "Direct",
+-        "requested": "[10.0.12, )",
+-        "resolved": "10.0.12",
+-        "contentHash": "AawF393Q+VkdrnrnI1gu612zh5iqpa1AGSvnKCQ3IkMgSKJXIQbO1sXYRgEzOU4f0cPZ6MaCCF29xZSGWlmbuQ=="
+-      },
+       "Microsoft.NET.ILLink.Tasks": {
+         "type": "Direct",
+         "requested": "[10.0.12, )",
+@@ -48,22 +42,6 @@
+       "engine.rendering": {
+         "type": "Project"
+       }
+-    },
+-    "net10.0/win-x64": {
+-      "Microsoft.DotNet.ILCompiler": {
+-        "type": "Direct",
+-        "requested": "[10.0.12, )",
+-        "resolved": "10.0.12",
+-        "contentHash": "AawF393Q+VkdrnrnI1gu612zh5iqpa1AGSvnKCQ3IkMgSKJXIQbO1sXYRgEzOU4f0cPZ6MaCCF29xZSGWlmbuQ==",
+-        "dependencies": {
+-          "runtime.win-x64.Microsoft.DotNet.ILCompiler": "10.0.12"
+-        }
+-      },
+-      "runtime.win-x64.Microsoft.DotNet.ILCompiler": {
+-        "type": "Transitive",
+-        "resolved": "10.0.12",
+-        "contentHash": "clsgU9GnioCJ+PBzQTCoJHxLXRU+7O/BzYrwRT8CUP7jgyYjNgJmNsQ/kbzAA7MG5kDvFoFvIBGHGzYdINh/EQ=="
+-      }
+     }
+   }
+ }
+\ No newline at end of file
+diff --git a/src/Engine.Rendering/packages.lock.json b/src/Engine.Rendering/packages.lock.json
+index 4e111a5656aa493d20c7e70e848d51e2e4872eb4..92b4e04eb379fbba2d0c6b407c2b2b57de2d2640 100644
+--- a/src/Engine.Rendering/packages.lock.json
++++ b/src/Engine.Rendering/packages.lock.json
+@@ -2,34 +2,12 @@
+   "version": 1,
+   "dependencies": {
+     "net10.0": {
+-      "Microsoft.DotNet.ILCompiler": {
+-        "type": "Direct",
+-        "requested": "[10.0.12, )",
+-        "resolved": "10.0.12",
+-        "contentHash": "AawF393Q+VkdrnrnI1gu612zh5iqpa1AGSvnKCQ3IkMgSKJXIQbO1sXYRgEzOU4f0cPZ6MaCCF29xZSGWlmbuQ=="
+-      },
+       "Microsoft.NET.ILLink.Tasks": {
+         "type": "Direct",
+         "requested": "[10.0.12, )",
+         "resolved": "10.0.12",
+         "contentHash": "xi+BDjFpW+Sb+MHFHaH6Y/gV9I8BluFwRXc1QyCdoZbIK26eNiBeFuMTe/FMwc33G1wdHCyDg7CVTmb8OdQrMQ=="
+       }
+-    },
+-    "net10.0/win-x64": {
+-      "Microsoft.DotNet.ILCompiler": {
+-        "type": "Direct",
+-        "requested": "[10.0.12, )",
+-        "resolved": "10.0.12",
+-        "contentHash": "AawF393Q+VkdrnrnI1gu612zh5iqpa1AGSvnKCQ3IkMgSKJXIQbO1sXYRgEzOU4f0cPZ6MaCCF29xZSGWlmbuQ==",
+-        "dependencies": {
+-          "runtime.win-x64.Microsoft.DotNet.ILCompiler": "10.0.12"
+-        }
+-      },
+-      "runtime.win-x64.Microsoft.DotNet.ILCompiler": {
+-        "type": "Transitive",
+-        "resolved": "10.0.12",
+-        "contentHash": "clsgU9GnioCJ+PBzQTCoJHxLXRU+7O/BzYrwRT8CUP7jgyYjNgJmNsQ/kbzAA7MG5kDvFoFvIBGHGzYdINh/EQ=="
+-      }
+     }
+   }
+ }
+\ No newline at end of file

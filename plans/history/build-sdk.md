@@ -2,6 +2,8 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-10-25：HDR統合漏れの修正を再開。元commit `264eafa36b1e9d6d4609d345d5b8f0b954555e77` の `hdr.slang` だけを `git apply --3way --index` で適用し、`bbbd5c3` にSource-Commit付きで保存。実SHA256と `MaterialShaderPackage.FixedHdrSha256` はともに `ac84eebf3306e69bfa7b0d4c64dc83ff00172c01be703016d6edd5455f9eab36`。新規 `EngineSdk-consolidation-v4` の通常SDK BuildはMaterial Cookを通過したが、最後のbundle入力再照合でexit 1。Surface toolの非locked restoreが通常lock 4本からILCompiler／RID graphを除去しており、失敗時bytesとdiffを保存して開始時へ復元した。対になる元commitの取り込み漏れとして証明できないため、指示どおり追加修正・retry・Showcase／CPU確認・push・評価基盤・LLM runを行わず停止。[報告](../../artifacts/engine-followup/report.md)と新規 `phase1-20261025-v4/` に記録。固定hash・検証器の変更、削除、main更新、root checkoutへの書込みなし（engine専用index／commitの共有Git metadataを除く）。
+
 2026-10-25：engine follow-up Phase 1再開。固定Slang ZIPのSHA256一致とtemplate shader工程通過を確認。通常SDKを新規 `EngineSdk-consolidation-v3` へBuildし、8 Buildは警告0・エラー0、generator locked restoreも成功したが、既定Material Cookで `MATERIAL_WRAPPER_SOURCE`、全体exit 1。`fd85aed` がHDR固定hashだけを取り込み、元commit `264eafa` の対になるShader変更を含んでいないことを確認。実HDRは7af887…、固定hashはac84ee…。[報告](../../artifacts/engine-followup/report.md)へ追記。失敗時分岐に従いShowcase／CPU再確認・push・Phase 2・LLM評価runは未実施。production変更、削除、main更新、root書込みなし。
 
 2026-10-25：engine follow-up D。[artifacts棚卸し](../artifacts-inventory-2026-10-25.md)はrootを読み取りのみで走査し、325,776,545,210byte／1,624,740file、直下・1段下5,652行、111.157秒、エラー0。上位50・全件JSONと候補理由を保存。AGENTSは最終14,979byte、元522段落のhash欠落0。削除・pushなし、SDKのSlang配布ZIP欠落は未解決。

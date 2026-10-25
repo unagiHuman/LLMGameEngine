@@ -1,0 +1,26 @@
+[
+  {
+    "restoredSha256": "8ee9e0e4585905baef0430dea36164a9bd027943f008c766d099a413e4063b59",
+    "buildMutatedSha256": "2ecff9532a45014092683af4bae0cb5070bea11405450e5dfad49fb8a4d3b607",
+    "beforeSha256": "8ee9e0e4585905baef0430dea36164a9bd027943f008c766d099a413e4063b59",
+    "path": "src/Engine.Core/packages.lock.json"
+  },
+  {
+    "restoredSha256": "fbe7c022acb9b6055f063496489860680bc5e1ca608b32e4fcab97f10dfa845b",
+    "buildMutatedSha256": "c80e7cb2c2ad011e6edd3e727c48401122ae05290624aa099b9b978712d787fd",
+    "beforeSha256": "fbe7c022acb9b6055f063496489860680bc5e1ca608b32e4fcab97f10dfa845b",
+    "path": "src/Engine.Gameplay/packages.lock.json"
+  },
+  {
+    "restoredSha256": "8ee9e0e4585905baef0430dea36164a9bd027943f008c766d099a413e4063b59",
+    "buildMutatedSha256": "2ecff9532a45014092683af4bae0cb5070bea11405450e5dfad49fb8a4d3b607",
+    "beforeSha256": "8ee9e0e4585905baef0430dea36164a9bd027943f008c766d099a413e4063b59",
+    "path": "src/Engine.Rendering/packages.lock.json"
+  },
+  {
+    "restoredSha256": "4b25249a342601047424b97789f48ddfa711d38c8d2436b9ec2e1226d21b2f5d",
+    "buildMutatedSha256": "ec2c645e748a8cbd62746e0e01109155b752e2f15421c1c94a06a435909de6c9",
+    "beforeSha256": "4b25249a342601047424b97789f48ddfa711d38c8d2436b9ec2e1226d21b2f5d",
+    "path": "src/Engine.Rendering.Vulkan/packages.lock.json"
+  }
+]
