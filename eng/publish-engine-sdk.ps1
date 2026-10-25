@@ -17,7 +17,7 @@ if (-not $AllowUnpushed) {
     if ((Invoke-Git rev-parse origin/engine) -ne $commit) { throw 'HEAD differs from origin/engine. Push (or pull) first so the published SDK matches a shared commit.' }
 }
 if (-not $Destination) {
-    $common = [IO.Path]::GetFullPath((Join-Path $taskRoot (Invoke-Git rev-parse --git-common-dir)))
+    $common = [IO.Path]::GetFullPath((Invoke-Git rev-parse --git-common-dir), $taskRoot)
     $Destination = Join-Path (Split-Path $common) 'artifacts\engine-sdk'
 }
 $Destination = [IO.Path]::GetFullPath($Destination)
