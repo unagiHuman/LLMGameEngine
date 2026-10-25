@@ -1,4 +1,5 @@
 using System.Text;
+using System.Runtime.InteropServices;
 using Silk.NET.Vulkan;
 namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class ForwardRenderer
@@ -70,7 +71,8 @@ public sealed unsafe partial class ForwardRenderer
             for (uint family = 0; family < familiesCount; family++)
             {
                 if (families[family].QueueCount == 0 || (families[family].QueueFlags & QueueFlags.GraphicsBit) == 0||_pipelineSettings is not null&&(families[family].QueueFlags&QueueFlags.ComputeBit)==0) continue;
-                int rank = properties.DeviceType == PhysicalDeviceType.DiscreteGpu ? 2 : 1;
+                string candidateName = Marshal.PtrToStringUTF8((nint)properties.DeviceName)!;
+                int rank = VulkanDeviceSelection.Rank(properties.DeviceType, candidateName);
                 if (rank > selectedRank)
                 {
                     _physical = candidate; selectedProperties = properties; selectedFamily = family; selectedQueueFlags = families[family].QueueFlags; selectedRank = rank; selectedDepth = candidateDepth;_timestampBits=families[family].TimestampValidBits;_timestampPeriod=properties.Limits.TimestampPeriod;

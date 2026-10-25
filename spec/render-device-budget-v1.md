@@ -8,7 +8,7 @@
 - `Capabilities.Memory` は初期取得、`QueryMemoryBudget()` は再取得である。heapごとにsize、device-local属性、利用可能なら `VK_EXT_memory_budget` のbudgetとprocess usageを返す。Intelの共有heapを専用VRAMと呼ばない。取得後の確保成功は保証しない。
 - 従来の `Implementations` は、実装済み経路と既存の機能条件である。能力値そのものや他Targetの認証とは区別する。
 - `RenderTargetCompositionJson.WriteCapabilities/ReadCapabilities` で宣言snapshotを受け渡せる。offline値を変更しても、renderer内部の取得値を変更できない。`ValidateDeviceBindings()` と実layout生成は常に内部の実値を使う。
-- `ForwardShaderPaths.PhysicalDeviceIndex` はloader列挙順の明示選択である。省略時は従来のdiscrete優先を保つ。同一device UUIDで列挙されたaliasはメモリ台帳で合算する。
+- `ForwardShaderPaths.PhysicalDeviceIndex` はloader列挙順の明示選択である。省略時は実ドライバーを変換層より優先し、その中でdiscrete GPUを優先する。deviceNameが `Microsoft Direct3D12` または `Dozen` を含む場合は変換層として後順位にする。利用可能な実ドライバーがない場合は変換層を候補に残す。明示index指定は従来どおり尊重する。同一device UUIDで列挙されたaliasはメモリ台帳で合算する。
 
 ## 明示した予算
 
@@ -78,7 +78,7 @@ buffer確保ではuniform/storage range、image確保では2D/Cube寸法を検�
 - 旧decoderは新しい宣言を拒否する。旧presetを新decoderで読む場合も、旧件数で拒否する。旧public constructorと2引数Graph Compileのbinary入口を保持する。
 - A・B時点ではShader製品1MiB、DPV／TPB容量、closureのslot resolver、Cook／driver cacheの上限を維持した。第1段階Cの追加契約は次節を参照する。配布SDKへの反映は別工程である。
 
-確認入口は `eng/verify-engine-limits-phase1ab.ps1`。実機GPU0／1の固定fixtureはこのPCの照合用であり、他PCでは取得値の対応表を別に用意する。
+確認入口は `eng/verify-engine-limits-phase1ab.ps1`。実機fixtureはこのPCの照合用である。IntelはvendorID `0x8086` とintegrated、NVIDIAは `0x10de` とdiscreteで選び、deviceNameでDozen／Microsoft Direct3D12を除き、deviceUUIDでaliasを重複排除する。各vendorが一意でない場合は失敗とし、番号や変換層への代替はしない。設計3章の数値は選択deviceと照合し、許容値を緩めない。列挙番号・UUID・選択理由は `device-selection.json`、既定選択の実GPU確認は `default-device-capabilities.json` に残す。他PCでは取得値の対応表を別に用意する。
 
 descriptor集計とheap budgetの解釈は[Khronosのlimits](https://docs.vulkan.org/spec/latest/chapters/limits.html)と[memory budget](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_memory_budget.html)を参照した。Unityとの機能・画質・性能の同等性を認定する契約ではない。
 

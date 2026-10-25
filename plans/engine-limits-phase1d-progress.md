@@ -107,3 +107,13 @@ Dは依存宣言・lockを変更していない。Cからorigin/engineへの追�
 指示された他セッション側の停止条件を適用し、製品コード・lockの修正／再生成、修正commit、追加merge、push、SDK公開は行わない。API83条件も、修正成功後の工程なので未実行。既存merge `005a37bbbbf1843d20251e9c6376e620d4c3d706`、短命branch、既存worktree、他セッションの未追跡fileは保持した。この節は調査記録として未commitで残す。
 
 公開SDKは `20261025-183138-bc66a95` のままで、共通rootの `artifacts/engine-sdk/current.json` は変更していない。比較用worktreeも保持した。修復再開には既存engine基盤の通常／NativeAOT lock運用を直す範囲の判断が必要である。
+
+## 2026-10-26：GPU選択の番号依存を修正
+
+[作業指示書](engine-limits-phase1d-gpuselect-workorder.md)に従い、A・BのGPU0／1固定を廃止した。Intel integratedとNVIDIA discreteをvendorID・deviceType・deviceNameで選択し、Microsoft Direct3D12／Dozenを除外後、deviceUUIDでaliasを1つにまとめる。設計3章の取得値・上限・回収条件は維持し、選択deviceのvendor／device ID・名前・種別も実rendererと照合する。C・Dの確認入口とPowerShellには同じ番号固定はなかった。
+
+製品のForwardRendererは種別だけのdiscrete優先から、実ドライバー優先→discrete優先へ変更した。変換層の名前はMicrosoft Direct3D12／Dozenで判定する。実ドライバーが利用不能なら変換層も候補に残し、PhysicalDeviceIndex明示指定はそのindexだけを従来どおり評価する。A・Bへ実integratedと変換層discreteの順位検査、index省略時の実NVIDIA描画、明示Intel／NVIDIAの検査を追加した。
+
+統合後の確認はengineで `eng/verify-engine-limits-phase1c.ps1 -OutputDirectory artifacts/phase1d-gpuselect-20261026 -Gpu -Runtime CoreCLR` を1回実行し、同じ製品でD API入口、CoreCLR LiveのBuildと `eng/verify-engine-limits-phase1d.ps1` を各1回実行する。競合・検証失敗時は停止しpush／公開しない。plain locked Buildの既存NU1004は別課題のまま維持する。NU1004記録は [別課題](engine-nu1004-lockfile-backlog.md) に作成済み。
+
+この追記時点では今回のBuild・実GPU検証・push・SDK公開は未実施。結果は共通rootの `artifacts/engine-limits-phase1d-gpuselect-last-message.md` に記録する。
