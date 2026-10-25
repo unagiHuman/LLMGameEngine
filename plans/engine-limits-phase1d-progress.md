@@ -79,3 +79,31 @@ mergeの判断材料は、旧const・旧preset・旧writerと親予算を保っ�
 未確認は、実WebGPUの新方式（今回は明示拒否）、他OS／CPU、長時間churn・メモリ逼迫・heap変動、任意の巨大Shaderのcompiler耐性、全Runtime／旧保存物の網羅回帰、物理入力によるI操作・一般的なUI操作性、画質・時間品質・全frame60FPS。NativeAOTの確認を動的C#更新の対応と解釈しない。
 
 このbranchへのcommit後も、engineへのmerge・push・SDK公開はユーザーの判断に残す。
+
+## 2026-10-26：merge後のNU1004切り分けと停止
+
+rootの `plans/engine-limits-phase1d-lockfix-workorder.md` に従い、既存engineを変更せず、detached worktree `artifacts/worktrees/lf-c`／`lf-origin`／`lf-d` で比較した。以下の証拠は共通rootの `artifacts/phase1d-lockfix-20261026-065604/` に保存した。gitとBuildは最初から昇格権限で実行し、gitには `-c safe.directory=*` を指定した。
+
+| commit | 同一CoreCLR locked Buildの結果 |
+| --- | --- |
+| `bc66a95`（Cのmerge） | exit1、警告0・NU1004が4件 |
+| `a5768d0`（調査開始時のorigin/engine） | exit1、警告0・NU1004が4件 |
+| `c0466de`（D） | exit1、警告0・NU1004が4件 |
+
+固定.NET SDK 10.0.401、同じpackage cacheで、各worktreeから次を実行した。`<個別出力先>` は証拠フォルダ内で分離した。
+
+```powershell
+dotnet build src/Engine.Rendering.PipelineProbe/Engine.Rendering.PipelineProbe.csproj -c Release -r win-x64 -p:PublishAot=false -p:RestoreLockedMode=true -o <個別出力先>
+```
+
+対象は `Engine.Core`、`Engine.Rendering`、`Engine.Rendering.Vulkan`、`Engine.Rendering.PipelineProbe`。全4projectの `packages.lock.json` は3commit間でGit blobまで一致した。lockのnet10.0には `Microsoft.DotNet.ILCompiler 10.0.12` と `Microsoft.NET.ILLink.Tasks 10.0.12` が直接依存としてあり、win-x64にはNativeAOT compilerの依存がある。一方、`PublishAot=false` の評価済み宣言にはILCompilerがなく、共通の `IsAotCompatible=true` によるILLink.Tasksだけが残る（Vulkanには既存のSilk.NET.Vulkan 2.23.0もある）。この宣言とlockの不一致がNU1004の原因で、依存versionの不足ではない。
+
+共通propsのruntime別lock選択は `EnableGameDevelopment=true` の場合だけで、今回の通常Probeでは `NuGetLockFilePath` が空となり既定の `packages.lock.json` を使う。Cで `CollectPackageReferences` の評価結果を保存し、同じprojectを `restore --locked-mode -r win-x64 -p:PublishAot=true` で復元すると4projectすべて成功した。NativeAOTのBuild／実行を追加認定した結果ではない。
+
+Dは依存宣言・lockを変更していない。Cからorigin/engineへの追加 `3c4e945`／`a5768d0` も `src`／`eng`／共通props／global.json／NuGet.Configを変更しておらず、直近の評価分析commitを原因とはしない。比較した最古のCですでに再現するため、「Cでは同じCoreCLR locked Buildが通っていた」という前提は今回の同条件確認では成立しなかった。過去の成功Buildと今回のコマンドが同一だったとは確認していない。
+
+既存engine側の履歴では `b850a4d`（2026-10-25、SDK generatorの固定win-x64 lockを復元）がRendering／Vulkanの既定lockにILCompilerとNativeAOTのwin-x64節を再追加している。Coreの同じlockは `f28c79a` の初期追加から存在する。従ってD起因ではなく、origin/engineに含まれる既存基盤側の問題である。全4件が同時に初めて発生した歴史上のcommitまでは追加実行していない。
+
+指示された他セッション側の停止条件を適用し、製品コード・lockの修正／再生成、修正commit、追加merge、push、SDK公開は行わない。API83条件も、修正成功後の工程なので未実行。既存merge `005a37bbbbf1843d20251e9c6376e620d4c3d706`、短命branch、既存worktree、他セッションの未追跡fileは保持した。この節は調査記録として未commitで残す。
+
+公開SDKは `20261025-183138-bc66a95` のままで、共通rootの `artifacts/engine-sdk/current.json` は変更していない。比較用worktreeも保持した。修復再開には既存engine基盤の通常／NativeAOT lock運用を直す範囲の判断が必要である。
