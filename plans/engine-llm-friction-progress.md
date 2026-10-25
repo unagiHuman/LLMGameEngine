@@ -7,3 +7,5 @@ Item 2: fixed-host launcher / GameWindow bounded smoke; 43 input and smoke check
 Item 3: text measure / explicit fit / actionable diagnostics, input XML semantics; CoreCLR and NativeAOT 41 checks each passed.
 
 Item 4: shared physics preflight and detailed profile errors; 13 checks passed, including failed-candidate state retention / save roundtrip.
+
+Item 5: default / explicit pipeline factories and actionable null-pair diagnostics; five checks passed. Existing constructors preserved.

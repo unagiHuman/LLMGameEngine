@@ -3,7 +3,12 @@ using Engine.Rendering;
 
 namespace Engine.Assets;
 
-public sealed class TextAssetException(string code, string? detail = null) : Exception(detail is null ? code : code + ": " + detail) { public string Code { get; } = code; }
+public sealed class TextAssetException : Exception
+{
+    public string Code { get; }
+    public TextAssetException(string code) : this(code, null) { }
+    public TextAssetException(string code, string? detail) : base(detail is null ? code : code + ": " + detail) { Code = code; }
+}
 public enum TextAlignment { Leading, Trailing, Center }
 public enum TextDirection { LeftToRight, RightToLeft }
 public enum TextFontStyle { Normal, Oblique, Italic }

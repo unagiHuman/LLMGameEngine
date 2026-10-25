@@ -25,3 +25,9 @@ Validation: verify-text-assets.ps1 passed 41 checks on both CoreCLR and NativeAO
 ValidateBody and ValidateConfiguration reuse production body / World / v19 / body-state-change guards and return their first Code and complete Message. Angular failures include body, actual Q32.32 magnitude, maximum and profile. v19 diagnostics describe incompatible settings/envelopes; body-state diagnostics list current flags and bodies. The getting-started guide contains the unchanged limit/combination table.
 
 Validation: verify-physics-profile.ps1 passed 13 checks, including exact agreement between preflight and actual errors, accepted-state bytes unchanged after rejection, valid combinations and exact v19 Save/Load bytes. First compile-string and requested-profile-message failures are retained and were corrected. Existing speed bound is still 16 rad/s; no solver, integration, envelope or budget change.
+
+## 5. Renderer construction
+
+CreateDefault and CreatePipeline separate default construction from explicit settings / pipeline paths. Old constructors remain compatible. PIPELINE_ARGUMENTS reports null/provided state and both minimal factories before allocation. The scene-window template uses CreateDefault. Detail-bearing text/render exceptions preserve their original one-argument constructor signatures.
+
+Validation: verify-renderer-construction.ps1 passed five invalid-pair checks; both complete factory signatures compile. No GPU workload, shader, resource or rendering-algorithm change. Real GPU default-factory construction is checked with the generated game at publication.

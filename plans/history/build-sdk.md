@@ -37,3 +37,5 @@ AGENTS.md から原文の段落を移動。日付の新しい順（同日は元�
 2026-10-25: LLM friction item 3 adds text measurement / fit and field diagnostics plus input semantics documentation. Text checks passed on CoreCLR / NativeAOT.
 
 2026-10-25: LLM friction item 4 adds public physics preflight / profile tables and body/value diagnostics; 13 targeted checks passed with limits unchanged.
+
+2026-10-25: LLM friction item 5 adds renderer factories, keeps old constructors and reports missing pipeline argument pairs; targeted Build / five checks passed.

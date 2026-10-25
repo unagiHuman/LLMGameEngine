@@ -70,12 +70,30 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private sealed class MeshTarget{public NativeBuffer Vertices=null!,Indices=null!;public uint IndexCount;public string Hash="";public byte[] VertexBytes=[],IndexBytes=[];}
     private sealed class MaterialTarget{public NativeImage Image=null!;public DescriptorPool Pool;public DescriptorSet Set;public Sampler Sampler;public ulong LogicalBytes;public string Hash="";public ForwardMaterialBlend Blend;public Pipeline AdditivePipeline,PremultipliedPipeline;public ProgramTarget? Program;public MaterialProgramBinding? Binding;public NativeBuffer? ProgramUniform,ProgramLights,ProgramShadow;public DescriptorPool ProgramPool;public DescriptorSet ProgramSet;public readonly Dictionary<string,NativeImage> ProgramImages=new(StringComparer.Ordinal);public string ValueHash="";public long UniformWrites;}
     private sealed class GpuFailure(string message):InvalidOperationException(message);
+    /// <summary>Create the default renderer without a pipeline settings/paths pair.
+    /// Minimal construction: ForwardRenderer.CreateDefault(shaderPaths, gpuPresentation: true).</summary>
+    public static ForwardRenderer CreateDefault(ForwardShaderPaths paths, bool gpuPresentation=false,
+        bool profileInitialization=false, string? pipelineCacheDirectory=null) =>
+        new(paths,null,null,null,gpuPresentation,profileInitialization,pipelineCacheDirectory);
+
+    /// <summary>Create an explicit pipeline renderer. Both settings and pipelinePaths are required;
+    /// the existing constructor remains available for compatibility.</summary>
+    public static ForwardRenderer CreatePipeline(ForwardShaderPaths paths, RenderPipelineSettings settings,
+        RenderPipelineShaderPaths pipelinePaths, FsrcnnModel? model=null, bool gpuPresentation=false,
+        bool profileInitialization=false, string? pipelineCacheDirectory=null)
+    {
+        if(settings is null || pipelinePaths is null)throw PipelineArguments(settings,pipelinePaths);
+        return new(paths,settings,pipelinePaths,model,gpuPresentation,profileInitialization,pipelineCacheDirectory);
+    }
+    private static RenderContractException PipelineArguments(RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths) =>
+        new("PIPELINE_ARGUMENTS",$"settings={(settings is null?"null":"provided")}; pipelinePaths={(pipelinePaths is null?"null":"provided")}; required=both provided or both null. Use ForwardRenderer.CreateDefault(paths, gpuPresentation: true), or CreatePipeline(paths, settings, pipelinePaths). See SDK docs/getting-started.md#renderer-construction.");
+
     public ForwardRenderer(ForwardShaderPaths paths):this(paths,null,null,null){}
     public ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model=null,bool gpuPresentation=false,bool profileInitialization=false,string? pipelineCacheDirectory=null)
     {
         _profileInitialization=profileInitialization;long initializationStage=InitializationStart();
         _gpuPresentation=gpuPresentation;_overlayShaderPaths=paths.OverlayShaders;
-        if((settings is null)!=(pipelinePaths is null))throw new RenderContractException("PIPELINE_ARGUMENTS");
+        if((settings is null)!=(pipelinePaths is null))throw PipelineArguments(settings,pipelinePaths);
         if(paths.MaterialPrograms is not null&&paths.MaterialPackage is null)throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_REQUIRED");
         if(paths.MaterialPackage is not null&&MaterialShaderAuthoring.IsBound(paths.MaterialPackage.Fragment))throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_BOUND");
         _materialProgramLibrary=paths.MaterialPrograms;

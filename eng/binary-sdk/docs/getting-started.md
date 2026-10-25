@@ -44,3 +44,7 @@ Call RigidDynamicsWorld.ValidateBody(contactBody) for body settings, or Validate
 | WithBodyStateChanges | Discrete dynamic primitive Sphere/Box/Capsule; legacy BallSocket/Hinge joints. No continuous bodies, manifold/v19, kinematic targets, sleep, meshes or advanced-joint profile. Definitions and identity stay fixed. |
 
 RIGID_ANGULAR_SPEED identifies body, actual angular speed, maximum and shape profile. STABILIZATION_V19_* identifies the incompatible setting / envelope. BODY_STATE_WORLD_PROFILE_UNSUPPORTED lists active flags, body ids/shapes and the supported combination. None of these diagnostics authorizes changing a limit.
+
+## Renderer construction
+
+Use ForwardRenderer.CreateDefault(shaderPaths, gpuPresentation: true) for the default renderer. For an explicit pipeline use ForwardRenderer.CreatePipeline(shaderPaths, settings, pipelinePaths); settings and pipelinePaths must both be supplied. FsrcnnModel and initialization/cache options retain the existing constructor's behavior. The old constructors stay compatible. PIPELINE_ARGUMENTS reports which argument is null and the matching construction API; validation happens before GPU allocation.

@@ -51,7 +51,7 @@ var marker=builder.CreateInstance("selection",markerMesh,markerMaterial,Matrix4x
 string Shader(string name)=>Path.Combine(shaders,name);
 var paths=new ForwardShaderPaths(Shader("forward.vert.spv"),Shader("forward.frag.spv"),Shader("shadow.vert.spv"),Shader("ui.vert.spv"),Shader("ui.frag.spv"),Shader("forward.frag.spv.reflection.json"))
     {MaterialPackage=MaterialShaderPackage.Load(Shader("material-default/package.json"))};
-var renderer=new ForwardRenderer(paths,null,null,gpuPresentation:true);ForwardWindowPresenter? presenter=null;
+var renderer=ForwardRenderer.CreateDefault(paths,gpuPresentation:true);ForwardWindowPresenter? presenter=null;
 var interaction=new PointerInteraction();var counts=new Dictionary<PointerInteractionKind,int>();var images=new List<string>();
 var frameEvents=new List<PointerInteractionEvent>();var healthChanges=new Dictionary<EntityId,(EcsEntityHandle Handle,int Clicks)>();
 bool resolved=false,visualResolved=false,rotated=false,moved=false,released=false,cancelled=false,repeat=false,staleCancelled=false;

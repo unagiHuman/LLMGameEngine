@@ -185,7 +185,12 @@ public sealed record ForwardFrameCapture(int Width,int Height,byte[] ColorRgba,f
     public ForwardAssetNativeBinding[] NativeBindings{get;init;}=[];
     public ForwardGpuTimestamp[] GpuTimestamps{get;init;}=[];
 }
-public sealed class RenderContractException(string code):Exception(code){public string Code{get;}=code;}
+public sealed class RenderContractException : Exception
+{
+    public string Code { get; }
+    public RenderContractException(string code) : this(code, null) { }
+    public RenderContractException(string code, string? detail) : base(detail is null ? code : code + ": " + detail) { Code = code; }
+}
 public static class RenderMath
 {
     public static bool Hash(string value)=>value is {Length:64}&&value.All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f');
