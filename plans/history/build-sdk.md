@@ -31,3 +31,5 @@ AGENTS.md から原文の段落を移動。日付の新しい順（同日は元�
 2026-10-02のユーザー追加依頼で、エンジンCLIへ`project create` / `project open`を追加。入口は`eng/engine.ps1`、仕様・確認は[プロジェクトCLI](spec/project-cli.md)。SDK v2生成、既存impact維持、CoreCLR/NativeAOT CLI作成、CoreCLRゲームの可視Console起動・CLI終了後の存続・通常closeを主要経路確認済み。Windows x64先行で、今回のNativeAOTゲーム実オープンや他Targetを再検証済みと扱わない。日常確認は`eng/verify-projects.ps1`（実起動は`-Gpu`）を使う。全保存点受入とは区別する。
 
 2026-10-25: LLM friction item 1 adds a source-free metadata API index and XML summaries. See [progress](../engine-llm-friction-progress.md).
+
+2026-10-25: LLM friction item 2 adds run-game.ps1, bounded GameWindow smoke, key scheduling and generated launch instructions; 43 input checks passed.

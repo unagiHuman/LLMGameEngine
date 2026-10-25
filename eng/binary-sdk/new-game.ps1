@@ -11,5 +11,9 @@ if(-not $PSBoundParameters.ContainsKey('Dotnet')){
     $Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk
 }
 & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --binarySdk $sdk --template (Join-Path $sdk ('templates/'+$Template)) --name $Name --output $output
-if($LASTEXITCODE -eq 0){Write-Host "Game created: $output"}
+if($LASTEXITCODE -eq 0){
+    $readme=Join-Path $output 'README.md'
+    Add-Content -LiteralPath $readme -Value ("\n## Launch\n\nUse PowerShell 7: & '"+(Join-Path $sdk 'run-game.ps1')+"' -Project .\nFor a bounded check add -Smoke -Frames 120 -Keys '0:w;30:-'.\nThe launcher builds a new product generation and uses the fixed .NET 10.0.401 host and SDK shaders. If PATH dotnet reports a missing runtime / SDK, use this launcher or -Dotnet <fixed dotnet.exe>; changing global.json or the pinned SDK is unnecessary.\n") -Encoding utf8
+    Write-Host "Game created: $output"
+}
 exit $LASTEXITCODE

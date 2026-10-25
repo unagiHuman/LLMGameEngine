@@ -18,3 +18,8 @@ For UI, find UiDocument / UiInteraction and their namespaces in the index. For t
 new-game.ps1 selects a template from templates/. build-game.ps1 -Project <directory or csproj> [-Runtime CoreCLR|NativeAOT] creates a new product generation and prints its path. CoreCLR is the default. NativeAOT requires Visual Studio C++ tools. Use the fixed dotnet host for CoreCLR DLLs, passing the SDK shaders directory and a new run directory as required by the selected template's README. Older PATH dotnet hosts cannot run the fixed net10.0 products.
 
 Engine DLLs, local NuGet packages, cooked shaders and public API documentation are distributed. Engine source and evaluation answers are not. Generated games pin binary-sdk.json; use a new generation / explicit rebind to update the SDK. Do not edit the pinned hashes.
+
+Use run-game.ps1 -Project <game> [-Runtime CoreCLR] to build and launch with the fixed host.
+For GameWindow profiles, -Smoke -Frames 120 -Keys '0:w;30:-;60:a;90:-' closes normally after 120 event-pump frames (simulation tick count is host-owned). Frame indices start at zero, controls persist until changed, '-' releases all. Exit zero requires a complete receipt and normal process exit; timeout, host errors and early close fail. Legacy Gravity/Physics windows and CPU-only templates have explicit diagnostics for unsupported smoke; their existing CLIs remain available. -ProductDirectory selects a previously built product instead of rebuilding. A custom host must call GameSmokeSession once per displayed frame.
+
+An incompatible direct PATH dotnet invocation fails in the .NET host before game code can run. Use run-game.ps1 (which never launches that host) or pass the fixed dotnet.exe explicitly. The generated README gives the exact launcher location.
