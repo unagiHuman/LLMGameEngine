@@ -33,4 +33,14 @@ AGENTS.md は **561,505 → 14,781 byte**（UTF-8）。元522段落のうち508�
 
 ## D — artifacts 棚卸し・証拠ルール
 
-未実施。
+[容量棚卸し](../../plans/artifacts-inventory-2026-10-25.md)を作成。root artifacts を.NETのFileSystemInfo列挙で1回だけ走査し、直下・1段下5,652行の全子孫を集計した。**325,776,545,210 byte / 303.403 GiB、1,624,740 files**、走査・index取得111.157秒、読み取りエラー0。reparse point40件は追跡せず二重集計を避けた。上位50と直下全件を文書へ、全5,652行を artifacts-inventory.json へ保存。Git管理はroot・登録worktreeと独立clone2件のindexを照合し59,316 files。候補は再生成の根拠・保存pin・失敗原本の条件を添え、容量や古さだけで不要と断定しない。親子行は重複範囲のため合計へ二重加算しない。論理容量であり実ディスク使用量とは異なる。実行中の他作業による変動もある。
+
+AGENTSに要約JSON・代表画像・必要な失敗原本を残し、Build・cache・中間物・一時録画は恒久保存しない方針を追加した。GIF／producer ndjsonは解析後に整理可能だが、ユーザーの削除禁止を優先し、**今回の削除は0**。最終AGENTSは **14,979 byte**（15KB以下）。全522段落のhash照合を再実行して欠落0、AGENTSのリンク欠落0。文書のみのB〜DでBuildを追加していない。
+
+## 最終状態と未完了事項
+
+- A: b850a4d、B: e1e69ae、C: d58e135 と表示補正 cba4d24。Dは本報告と同じcommitに保存。各commitに指定のCo-Authored-By trailerを付けた。
+- 修正した3 lockはmain blobと一致、restore検査は維持。通常SDKはSlang配布ZIP欠落で未完成。次にSDKを完成させるには固定2026.19配布archiveの準備と、新しい出力先での通常SDK再Build、その成功後にShowcase 2 Build／CPU起動確認が必要。今回の指示の失敗時分岐に従い追加retryとpushは行っていない。
+- root HEADは6349ab311fdd910436192d80cd46741e25ed2107で不変、既存のtracked／untracked status行も不変。並行して root に未追跡の plans/llm-minigame-eval-harness-workorder.md と spec/nature-tree-quality-v2.md が追加されたため、root全statusの完全一致は主張しない。こちらの変更はengine worktree内だけで、この2 fileには触れていない。
+- engine以外の全local／remote branch refsとtagsは開始時と一致。ブランチ・tag・worktree・artifactsの削除、force push、main更新、remoteへのpushはいずれも0。共有Gitメタデータにはengineのstage／commitだけを書いた。
+- 最終検査はfinal-verification.json、段落照合はparagraph-verification.json、raw build／restoreとsnapshotはこのディレクトリ内に保持。Native全体publish・GPU・画質／性能再評価は今回の範囲外。
