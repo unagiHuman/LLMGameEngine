@@ -35,6 +35,7 @@ export const memoryStorage=()=>{const values=new Map();return {getItem:key=>valu
 
 const gameKeys=new Set(['KeyA','KeyD','KeyW','KeyS','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftLeft','ShiftRight','Space','Enter','Backspace','Digit1','Digit2']);
 export function gameKey(event) {
+  if(event.target?.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName??''))return null;
   if(gameKeys.has(event.code))return event.code;
   return ({a:'KeyA',d:'KeyD',w:'KeyW',s:'KeyS',ArrowLeft:'ArrowLeft',ArrowRight:'ArrowRight',ArrowUp:'ArrowUp',ArrowDown:'ArrowDown',Shift:'ShiftLeft',' ':'Space',Enter:'Enter',Backspace:'Backspace','1':'Digit1','2':'Digit2'})[event.key?.length===1?event.key.toLowerCase():event.key]??null;
 }
@@ -57,7 +58,7 @@ export class GameInput {
     return {...this.pointer};
   }
   press(aim,running,cameraRevision=0) {
-    if(running&&this.pointer.inside) this.presses.push({sequence:++this.sequence,aim:{...aim},pointer:{...this.pointer},cameraRevision});
+    if(running&&this.pointer.inside) this.presses.push({sequence:++this.sequence,aim:{...aim,...(aim.origin?{origin:{...aim.origin}}:{})},pointer:{...this.pointer},cameraRevision});
   }
   take() {
     const down=k=>this.held.has(k)||this.tapped.has(k);

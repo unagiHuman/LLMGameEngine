@@ -32,15 +32,30 @@ public static unsafe partial class BrowserExports
     [UnmanagedCallersOnly(EntryPoint="trail_aim")]public static nint Aim(int x,int y)=>Query(()=>
     {
         var target=(game??throw new InvalidOperationException("TRAIL_NOT_READY")).Aim(new(x,y));
-        return $"{{\"x\":{target.X},\"y\":{target.Y},\"z\":{target.Z}}}";
+        return PointJson(target);
     });
     [UnmanagedCallersOnly(EntryPoint="trail_pointer_tick")]public static int PointerTick(byte* p,int n)=>Attempt(()=>
     {
         using var doc=JsonDocument.Parse(Read(p,n));var root=doc.RootElement;
-        static QuantizedAim Point(JsonElement v)=>new(v.GetProperty("x").GetInt32(),v.GetProperty("y").GetInt32(),v.GetProperty("z").GetInt32());
+        static QuantizedAim Point(JsonElement v)
+        {
+            var result=new QuantizedAim(v.GetProperty("x").GetInt32(),v.GetProperty("y").GetInt32(),v.GetProperty("z").GetInt32());
+            if(v.TryGetProperty("origin",out var o)&&o.ValueKind!=JsonValueKind.Null)result=result with{Origin=new(o.GetProperty("x").GetInt32(),o.GetProperty("y").GetInt32(),o.GetProperty("z").GetInt32())};
+            return result;
+        }
         var aim=Point(root.GetProperty("aim"));PrimaryAction? action=null;
         if(root.TryGetProperty("primary",out var primary)&&primary.ValueKind!=JsonValueKind.Null)action=new(primary.GetProperty("sequence").GetInt64(),Point(primary.GetProperty("aim")));
         (game??throw new InvalidOperationException("TRAIL_NOT_READY")).PointerTick(aim,action);
+    });
+    private static string PointJson(QuantizedAim point)
+    {
+        string origin=point.Origin is {} o?$",\"origin\":{{\"x\":{o.X},\"y\":{o.Y},\"z\":{o.Z}}}":"";
+        return $"{{\"x\":{point.X},\"y\":{point.Y},\"z\":{point.Z}{origin}}}";
+    }
+    [UnmanagedCallersOnly(EntryPoint="trail_command")]public static int Command(byte* p,int n)=>Attempt(()=>
+    {
+        using var doc=JsonDocument.Parse(Read(p,n));var r=doc.RootElement;
+        (game??throw new InvalidOperationException("TRAIL_NOT_READY")).Command(r.GetProperty("action").GetString()??"",r.TryGetProperty("payload",out var value)?value.GetRawText():"{}");
     });
     [UnmanagedCallersOnly(EntryPoint="trail_look")]public static int Look(int night)=>Attempt(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).SetLook(night));
     [UnmanagedCallersOnly(EntryPoint="trail_camera")]public static int Camera(int close)=>Attempt(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).CloseCamera=close!=0);
