@@ -440,6 +440,14 @@ public sealed class RenderThreadRenderer : IDisposable
         IEnumerable<RenderShaderParameterUpdate>? updates = null) => host.Draw(Id, new(scene, sceneId, 1, updates), true);
     public Task SetShaderParametersAsync(string passId, RenderShaderDefinition values)
         => host.Control(Id, r => { r.SetShaderParameters(passId, values); return true; });
+    /// <summary>Runs on the permanent GPU owner after queued frames complete. The request
+    /// carries engine-owned immutable declarations, never a game module or authoring callback.</summary>
+    public Task<ColorShaderReplacementResult> TryReplaceColorShaderAsync(ColorPipelinePlan candidate,string finiteValidationShaderPath)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);ArgumentException.ThrowIfNullOrWhiteSpace(finiteValidationShaderPath);
+        string path=Path.GetFullPath(finiteValidationShaderPath);
+        return host.Control(Id,r=>r.TryReplaceColorShader(candidate,path));
+    }
     public Task ValidatePipelineFiniteOutputsAsync(string? shaderPath = null)
         => host.Control(Id, r => { if (shaderPath is null) r.ValidatePipelineFiniteOutputs(); else r.ValidatePipelineFiniteOutputs(shaderPath); return true; });
     public Task<SharedGpuConnection> ConfigureGpuSharingAsync(int consumerProcessId, uint width = 1920, uint height = 1080)

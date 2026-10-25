@@ -12,24 +12,43 @@ public sealed partial class ShaderDevelopmentCooker
     public RenderGBufferCookProduct CookGBuffer(ShaderProgram fragment, RenderGBufferLayout layout,
         ShaderProgram? vertex = null, CancellationToken cancellation = default)
     {
-        Own(); cancellation.ThrowIfCancellationRequested(); vertex ??= MaterialShaderAuthoring.Vertex();
-        MaterialShaderAuthoring.ValidateGBuffer(fragment, vertex, layout);
-        var (fixedSource, _) = FixedMaterialSources(engineRoot);
-        string source = MaterialShaderAuthoring.WrapGBuffer(fragment, vertex, fixedSource, layout);
-        string sourceHash = PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source));
-        string key = Key(fragment.IrSha256, sourceHash,
-            MaterialShaderAuthoring.AbiFor(fragment), vertex.IrSha256 + "\ngbuffer-v1\n" + layout.ContentSha256);
+        Own(); cancellation.ThrowIfCancellationRequested();
+        if (declarationOnly)
+        {
+            vertex ??= MaterialShaderAuthoring.Vertex();
+            return new(RenderGBufferPackage.Capture(fragment, vertex, layout), fragment.IrSha256 + layout.ContentSha256, false);
+        }
+        string sourceHash, key;
+        using (MeasureCpu(CookCpuStage.Dependency))
+        {
+            vertex ??= MaterialShaderAuthoring.Vertex();
+            var dependency = ResolveGBufferDependency(fragment, vertex, layout);
+            sourceHash = dependency.SourceSha256; key = dependency.DependencyKey;
+        }
         if (gBufferCache.TryGetValue(key, out var files))
-        { var owned = RenderGBufferPackage.LoadFiles(files); CacheHits++; return new(owned, key, true); }
-        Capacity(); string compiler = CompilerForJob(); cancellation.ThrowIfCancellationRequested();
+        {
+            var owned = LoadOrReuseCookPackage("gbuffer", key, files, RenderGBufferPackage.LoadFiles,
+                p => p.Manifest.FragmentIrSha256 == fragment.IrSha256 && p.Manifest.VertexIrSha256 == vertex.IrSha256 &&
+                    p.Manifest.LayoutSha256 == layout.ContentSha256 && p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == MaterialShaderAuthoring.AbiFor(fragment));
+            CacheHits++; return new(owned, key, true);
+        }
+        if (TryRestoredCookCache("gbuffer", key, gBufferCache, RenderGBufferPackage.LoadFiles,
+            p => p.Manifest.FragmentIrSha256 == fragment.IrSha256 && p.Manifest.VertexIrSha256 == vertex.IrSha256 &&
+                p.Manifest.LayoutSha256 == layout.ContentSha256 && p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == MaterialShaderAuthoring.AbiFor(fragment),
+            p => p.ExportFiles(), out RenderGBufferPackage? reused))
+            return new(reused!, key, true);
+        Capacity(); cancellation.ThrowIfCancellationRequested();
         if (TryPersistent("gbuffer", key, RenderGBufferPackage.LoadFiles,
             p => p.Manifest.FragmentIrSha256 == fragment.IrSha256 && p.Manifest.VertexIrSha256 == vertex.IrSha256 &&
                 p.Manifest.LayoutSha256 == layout.ContentSha256 && p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == MaterialShaderAuthoring.AbiFor(fragment),
             out RenderGBufferPackage? restored))
-        { Store(gBufferCache, key, restored!.ExportFiles()); return new(restored, key, true); }
+        { files = ExportCookProduct(restored!, p => p.ExportFiles()); Store(gBufferCache, key, files); RetainCookPackage("gbuffer", key, restored!, files); return new(restored!, key, true); }
+        string compiler = CompilerForJob(); cancellation.ThrowIfCancellationRequested();
         string output = Path.Combine(outputRoot, "cook-" + (++attempt).ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
-        var package = CookGBufferCore(fragment, vertex, layout, engineRoot, output, cancellation, compiler, CompilerStarted, CompilerCompleted, ReflectionEncoding);
-        files = package.ExportFiles(); Store(gBufferCache, key, files); PublishPersistent("gbuffer", key, files); CookCount++; return new(package, key, false);
+        RenderGBufferPackage package;
+        using (MeasureCpu(CookCpuStage.ColdCook))
+            package = CookGBufferCore(fragment, vertex, layout, engineRoot, output, cancellation, compiler, CompilerStarted, CompilerCompleted, ReflectionEncoding);
+        files = ExportCookProduct(package, p => p.ExportFiles()); Store(gBufferCache, key, files); PublishPersistent("gbuffer", key, files); CookCount++; return new(package, key, false);
     }
     public static RenderGBufferPackage CookGBufferToDirectory(ShaderProgram fragment, RenderGBufferLayout layout,
         string engineRoot, string outputDirectory, ShaderProgram? vertex = null, CancellationToken cancellation = default)
@@ -43,6 +62,7 @@ public sealed partial class ShaderDevelopmentCooker
         ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson)
     {
         cancellation.ThrowIfCancellationRequested(); MaterialShaderAuthoring.ValidateGBuffer(fragment, vertex, layout);
+        if(RenderGrassPopulation.IsMaterial(fragment)&&!RenderGrassPopulation.IsIdentityVertex(vertex))throw new RenderContractException("GRASS_POPULATION_VERTEX");
         var (fixedSource, _) = FixedMaterialSources(engineRoot); string source = MaterialShaderAuthoring.WrapGBuffer(fragment, vertex, fixedSource, layout);
         if (Encoding.UTF8.GetByteCount(source) > 1048576) throw new RenderContractException("GBUFFER_SOURCE_SIZE");
         string output = Path.GetFullPath(outputDirectory); Destination(output, "vertex.spv");
@@ -58,8 +78,14 @@ public sealed partial class ShaderDevelopmentCooker
                 (log, line) => { var origin = maps.FirstOrDefault(m => line >= m.GeneratedLineStart && line <= m.GeneratedLineEnd); return new("GBUFFER_COMPILER", "error", log, origin?.NodeId, origin?.Source, Hint: "Product=" + name + "; generatedLine=" + line); }, reflection, compilerStarted, compilerCompleted, reflectionEncoding);
             products.Add(new(name, entry, stage, HashFile(binary), HashFile(reflection)));
         }
-        var manifest = new RenderGBufferManifest(1, HashFile(verifiedCompiler), MaterialShaderAuthoring.AbiFor(fragment),
-            layout.ContentSha256, fragment.IrSha256, vertex.IrSha256, PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source)), products.ToArray(), "");
+        bool grass=RenderGrassPopulation.IsMaterial(fragment);
+        if(grass){Write("grass-compute.slang",RenderGrassPopulationShader.For(fragment));foreach(var (name,entry) in new[]{("grass-place","grassPlaceMain"),("grass-compact","grassCompactMain")}){
+            string binary=Path.Combine(output,name+".spv"),reflection=Path.Combine(output,name+".reflection.json");
+            Compile(verifiedCompiler,Path.Combine(output,"grass-compute.slang"),binary,entry,"compute",Path.Combine(output,name+".compiler.log"),cancellation,(log,line)=>new("GRASS_COMPILER","error",log),reflection,compilerStarted,compilerCompleted,reflectionEncoding);
+            products.Add(new(name,entry,"compute",HashFile(binary),HashFile(reflection)));
+        }}
+        var manifest = new RenderGBufferManifest(grass?2:1, HashFile(verifiedCompiler), MaterialShaderAuthoring.AbiFor(fragment),
+            layout.ContentSha256, fragment.IrSha256, vertex.IrSha256, PostShaderPackage.Hash(Encoding.UTF8.GetBytes(RenderGrassPopulationShader.SourceIdentity(source,fragment))), products.ToArray(), "");
         manifest = manifest with { CacheKey = RenderGBufferPackage.ComputeKey(manifest) };
         Write("package.json", JsonSerializer.Serialize(manifest, GBufferPackageJson.Default.RenderGBufferManifest));
         return RenderGBufferPackage.Load(Path.Combine(output, "package.json"));

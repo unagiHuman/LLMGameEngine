@@ -53,6 +53,7 @@ public static class RenderTargetCatalog
                 "forward-premultiplied-hdr-v1"=>profile.Target=="windows"&&capabilities.Features.Contains(feature,StringComparer.Ordinal)&&capabilities.Supports(feature),
                 ColorPipelinePlan.ForwardMaterialFieldCapability or ColorPipelinePlan.ScopedHistoryCapability or ColorPipelinePlan.TransparentLayerHistoryAppearanceCapability=>profile.Target=="windows"&&capabilities.Supports(feature),
                 MaterialShaderAuthoring.TransparentTemporalCapability=>profile.Target=="windows"&&capabilities.Features.Contains(feature,StringComparer.Ordinal)&&capabilities.Supports(feature),
+                RenderPremultipliedLayerDefinition.Capability=>profile.Target=="windows"&&capabilities.Supports(feature)&&capabilities.Supports("forward-premultiplied-hdr-v1"),
                 RenderIdentitySampling.Capability=>profile.Target=="windows"&&capabilities.Supports(feature),
                 _=>throw new RenderContractException("TARGET_FEATURE_UNSUPPORTED: target="+profile.Target+" feature="+feature)
             };

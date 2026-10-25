@@ -57,7 +57,7 @@ public sealed class MaterialProgramBinding
         }
         if(this.fields.Count>0)
         {
-            string fieldIdentity="\nfields=v1\n"+string.Join('\n',this.fields.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+p.Value.ResourceId+"|"+p.Value.Width.ToString(CultureInfo.InvariantCulture)+"|"+p.Value.Height.ToString(CultureInfo.InvariantCulture)+"|"+p.Value.Filter+"|"+p.Value.Address));
+            string fieldIdentity="\nfields=v1\n"+string.Join('\n',this.fields.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+p.Value.ResourceId+"|"+p.Value.Width.ToString(CultureInfo.InvariantCulture)+"|"+p.Value.Height.ToString(CultureInfo.InvariantCulture)+"|"+p.Value.Filter+"|"+p.Value.Address+(p.Value.LayerRows!=0?"|layeredRows="+p.Value.LayerRows.ToString(CultureInfo.InvariantCulture)+"|sliceHeight="+p.Value.SliceHeight.ToString(CultureInfo.InvariantCulture):"")));
             staticIdentity+=fieldIdentity;contentIdentity+=fieldIdentity;
         }
         StaticContentSha256=ShaderTypes.Hash(staticIdentity);ContentSha256=ShaderTypes.Hash(contentIdentity);

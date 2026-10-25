@@ -1,0 +1,50 @@
+#if !BROWSER_SCENE_WASM
+using System.Numerics;
+using System.Text.Json;
+using Engine.Gameplay;
+using Engine.Platform.Windows;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+namespace Samples.BrowserSurface;
+internal static class Desktop
+{
+    public static void Run(string[] args)
+    {
+        if(args.Length<2)throw new ArgumentException("shaders NEW-output [--self-test]");
+        string output=Path.GetFullPath(args[1]);bool test=args.Contains("--self-test");if(Directory.Exists(output))throw new IOException("OUTPUT_EXISTS");Directory.CreateDirectory(output);
+        var bindings=HostLab.Bindings.Select(b=>b with{Control=b.Control.StartsWith("Key")?b.Control[3..].ToLowerInvariant():b.Control=="Space"?"space":b.Control}).Concat([new InputActionBinding("near",InputSource.Keyboard,"n"),new("far",InputSource.Keyboard,"f"),new("app.exit",InputSource.Keyboard,"key-79")]).ToArray();
+        var input=new InputActionMap(bindings);using var window=new GameWindow(input,new("N1 Terrain | RMB look, WASD walk, N ground / F overlook | F10",1280,720));
+        using var client=new HostLab();using var host=new GameHost(client,bindings,new(1_000_000));
+        string product=Path.Combine(AppContext.BaseDirectory,"render/native/surface.dpv");
+        var package=DevelopmentPipelinePackage.Load(File.ReadAllBytes(product));var renderer=package.CreateGpuPresentationRenderer();var presenter=renderer.CreateWindowPresenter(window.Handle);
+        var clock=System.Diagnostics.Stopwatch.StartNew();long size=window.SizeRevision;int count=0,moves=0;var states=new List<(int Frame,int X,int Y,int Z,bool Walking,float Yaw)>();var cpu=new List<double>();ForwardFrameInput? benchmarkNear=null,benchmarkFar=null;
+        try{while(window.IsOpen){
+            var snapshot=window.PumpEvents();if(!window.IsOpen)break;count++;
+            if(test){
+                if(count==40)client.View(1);if(count==61)client.View(0);
+                if(count is >=70 and <=130)input.Submit(new(InputSource.Keyboard,"test","w",1));else input.Release(InputSource.Keyboard,"test");
+                if(count is >=90 and <=105){input.Submit(new(InputSource.Mouse,"test","right",1));input.Submit(new(InputSource.Mouse,"test","dx",4));}else input.Release(InputSource.Mouse,"test");
+                snapshot=input.TakeSnapshot();
+            }else{if(snapshot["near"].Pressed)client.View(0);if(snapshot["far"].Pressed)client.View(1);}
+            if(window.Width<1||window.Height<1){Thread.Sleep(10);continue;}
+            if(size!=window.SizeRevision){presenter.Resize((uint)window.Width,(uint)window.Height);size=window.SizeRevision;}
+            var before=client.Eye;host.Advance(test?(count-1)*15625L:clock.ElapsedTicks*1_000_000/System.Diagnostics.Stopwatch.Frequency,snapshot,width:window.Width,height:window.Height,active:test||window.Focused);
+            if(before!=client.Eye)moves++;
+            states.Add((count,client.Walker.Xmm,client.Walker.FootYmm,client.Walker.Zmm,client.Walking,client.Yaw));
+            var drawing=client.Scene.Input(client.Scene.Frame(client.Eye,client.Yaw,client.Pitch,window.Width/(float)window.Height,client.Tick));
+            if(test&&count is >=140 and <=155){if(benchmarkNear is null){client.View(0);benchmarkNear=client.Scene.Input(client.Scene.Frame(client.Eye,client.Yaw,client.Pitch,16f/9,0));}drawing=benchmarkNear;}
+            if(test&&count is >=156 and <=171){if(benchmarkFar is null){client.View(1);benchmarkFar=client.Scene.Input(client.Scene.Frame(client.Eye,client.Yaw,client.Pitch,16f/9,0));}drawing=benchmarkFar;}
+            string? label=test?count switch{10=>"near",50=>"far",85=>"patch-before",105=>"mouse-move",130=>"patch-after",144=>"benchmark-near",160=>"benchmark-far",180=>"final",_=>null}:null;
+            var started=System.Diagnostics.Stopwatch.GetTimestamp();var shown=presenter.Present(drawing,label is not null);cpu.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            if(shown.ImageReadbackBytes!=0||shown.CpuImageTransferBytes!=0)throw new Exception("ORDINARY_READBACK");
+            if(label is not null){var d=presenter.DiagnosticObservation();Png.Write(Path.Combine(output,label+".png"),presenter.CaptureDiagnosticRgba(),(int)d.Width,(int)d.Height);File.WriteAllText(Path.Combine(output,label+".json"),new RenderWebScene(drawing.Scene,client.Scene.Plan).FrameJson);}
+            if(test&&count==135){var held=renderer.CapturePipelineDevelopment(drawing);bool rejected=false;try{renderer.DrawPipeline(drawing with{Scene=drawing.Scene with{Camera=drawing.Scene.Camera with{Exposure=float.NaN}}});}catch(RenderContractException){rejected=true;}var restored=renderer.CapturePipelineDevelopment(drawing);if(!rejected||!held.Depth.SequenceEqual(restored.Depth)||!held.ObjectIds.SequenceEqual(restored.ObjectIds)||!held.ColorRgba.SequenceEqual(restored.ColorRgba))throw new Exception("GPU_REJECTION_HOLD");}
+            if(test&&count==180)break;if(!test)Thread.Sleep(1);
+        }}finally{presenter.Dispose();renderer.Dispose();}
+        var gpu=renderer.Resources();var present=presenter.Resources();bool crossed=states.Any(s=>s.Walking&&s.Z<0),heightChanged=states.Where(s=>s.Walking).Select(s=>s.Y).Distinct().Count()>3;
+        if((test&&(count!=180||moves<40||!crossed||!heightChanged))||gpu.Live!=0||present.Live!=0||present.NtHandlesOpened!=present.NtHandlesClosed)throw new Exception("TERRAIN_WINDOW_VERIFICATION");
+        using(var f=File.Create(Path.Combine(output,"window.json")))using(var w=new Utf8JsonWriter(f)){w.WriteStartObject();w.WriteString("status","passed");w.WriteNumber("presents",present.PresentCount);w.WriteNumber("movementFrames",moves);w.WriteBoolean("crossedPatchBoundary",crossed);w.WriteBoolean("heightChanged",heightChanged);w.WriteNumber("rendererCreated",gpu.Created);w.WriteNumber("rendererDestroyed",gpu.Destroyed);w.WriteNumber("presenterCreated",present.Created);w.WriteNumber("presenterDestroyed",present.Destroyed);w.WriteNumber("handlesOpened",present.NtHandlesOpened);w.WriteNumber("handlesClosed",present.NtHandlesClosed);w.WriteNumber("ordinaryReadbacks",0);w.WriteString("terrainSha256",client.Scene.Terrain.Sha256);w.WriteStartArray("walk");foreach(var s in states){w.WriteStartObject();w.WriteNumber("frame",s.Frame);w.WriteNumber("xMm",s.X);w.WriteNumber("footYmm",s.Y);w.WriteNumber("zMm",s.Z);w.WriteBoolean("walking",s.Walking);w.WriteNumber("yaw",s.Yaw);w.WriteEndObject();}w.WriteEndArray();w.WriteStartArray("presentCpuMs");foreach(double v in cpu)w.WriteNumberValue(v);w.WriteEndArray();w.WriteEndObject();}
+        File.WriteAllText(Path.Combine(output,"benchmark-modes.json"),"{\"near\":[140,155],\"far\":[156,171],\"warmup\":4,\"samplesPerMode\":12,\"frozenFrame\":true,\"presentOrdinalBase\":1}");
+    }
+}
+#endif

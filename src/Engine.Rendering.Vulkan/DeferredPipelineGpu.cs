@@ -24,7 +24,7 @@ public sealed unsafe partial class ForwardRenderer
     /// <summary>One completed owner Fence for Source and Post, or the retained comparison path. History resets and explicit diagnostics are separate submissions.</summary>
     public string DeferredFrameSubmissionMode{get{Own();return !IsDeferred?"forward":_legacyDeferredSubmissions?"serial-source":_legacyDeferredFrameSubmission?"source-post":"frame-batch";}}
     private bool IsDeferred => _pipelinePaths?.ColorPipeline?.Deferred is not null;
-    private bool UsesDeferredScreenGuides => IsDeferred && _pipelinePaths!.ColorPipeline!.Passes.Any(p=>p.ReadsDepth||p.ReadsSurface||p.ReadsMotion);
+    private bool UsesDeferredScreenGuides => IsDeferred && _pipelinePaths!.ColorPipeline!.Passes.Any(p=>p.ReadsDepth||p.ReadsSurface||p.ReadsMotion||p.Samples.Values.Any(s=>s.IdentityProducer?.DepthResourceId=="depth"));
     private bool UsesForwardSurfaceData => _usesSurfaceData && !IsDeferred;
     private bool UsesSurfaceImage => UsesTransparentTemporal||_pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresImage(p.Shader.Program))==true;
     private NativeImage PipelineDepth => IsDeferred ? GBuffer(_deferredGeometry!).Depth! : _depth;
@@ -50,7 +50,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         // Match GBufferUsesMaterialShadows: the default package is not a named
         // Material program and does not authorize borrowing a Material shadow map.
-        if(binding.Shadows.Count==0||!programs.Values.Any(p=>MaterialShaderAuthoring.ShadowResources(p.Fragment).Length>0))return 0;
+        if(binding.Shadows.Count==0||!(programs.Values.Any(p=>MaterialShaderAuthoring.ShadowResources(p.Fragment).Length>0)||HasLateMaterialShadows))return 0;
         var shadow=binding.Shadows.Values.Single();
         if(!_directionalShadows.TryGetValue(shadow.Id,out var declared))return 0;
         if(shadow.SceneId!=sceneId||!declared.Definition.HasSameLayout(shadow)||declared.Definition.ContentSha256!=shadow.ContentSha256||declared.Maps.Length!=ShadowMapCount(shadow))
@@ -217,8 +217,8 @@ public sealed unsafe partial class ForwardRenderer
         catch(RenderContractException error) when(error.Code=="GRAPH_BOUNDS")
         {
             error.Data["resourceCount"]=resources.Length;error.Data["passCount"]=passes.Length;
-            error.Data["resourceLimit"]=PipelineGraphCapacity==RenderGraphCapacity.Extended?96:64;
-            error.Data["passLimit"]=PipelineGraphCapacity==RenderGraphCapacity.Extended?48:32;
+            error.Data["resourceLimit"]=RenderGraphCompiler.ResourceLimit(PipelineGraphCapacity);
+            error.Data["passLimit"]=RenderGraphCompiler.PassLimit(PipelineGraphCapacity);
             throw;
         }
     }
@@ -246,6 +246,8 @@ public sealed unsafe partial class ForwardRenderer
     {Own();return InspectGBufferLightingShadows(_deferredLighting??throw new RenderContractException("DEFERRED_NOT_CONFIGURED"));}
     public float[] ReadDeferredShadow(int cascadeIndex=0)
     {Own();return ReadGBufferLightingShadow(_deferredLighting??throw new RenderContractException("DEFERRED_NOT_CONFIGURED"),cascadeIndex);}
+    public float[] ReadDeferredShadow(int x,int y,int width,int height,int cascadeIndex=0)
+    {Own();return ReadGBufferLightingShadow(_deferredLighting??throw new RenderContractException("DEFERRED_NOT_CONFIGURED"),cascadeIndex,x,y,width,height);}
     public GBufferLightingInspection InspectDeferredGuides()
     {Own();return InspectGBufferLighting(_deferredGuides??throw new RenderContractException("DEFERRED_SURFACE_GUIDES_NOT_CONFIGURED"));}
     public GBufferPlaneCapture ReadDeferredGBuffer(string attachmentId,int x=0,int y=0,int width=0,int height=0)

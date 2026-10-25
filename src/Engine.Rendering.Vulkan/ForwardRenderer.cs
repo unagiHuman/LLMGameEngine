@@ -10,8 +10,9 @@ using VkBuffer=Silk.NET.Vulkan.Buffer;
 
 namespace Engine.Rendering.Vulkan;
 
+public sealed record UiOverlayShaderPaths(string Vertex,string Fragment);
 public sealed record ForwardShaderPaths(string Vertex,string Fragment,string ShadowVertex,string UiVertex,string UiFragment,string ReflectionJson)
-{ public MaterialShaderPackage? MaterialPackage { get; init; } public MaterialProgramLibrary? MaterialPrograms { get; init; } internal SpirvAsset? OwnedUiVertex { get; init; } internal SpirvAsset? OwnedUiFragment { get; init; } public byte[]? InitialForwardFragmentPayload{get;init;} public string? InitialForwardFragmentSourceSha256{get;init;} public bool HardwareSrgbTextures=>MaterialPackage is not null; }
+{ public UiOverlayShaderPaths? OverlayShaders {get;init;} public MaterialShaderPackage? MaterialPackage { get; init; } public MaterialProgramLibrary? MaterialPrograms { get; init; } internal SpirvAsset? OwnedUiVertex { get; init; } internal SpirvAsset? OwnedUiFragment { get; init; } public byte[]? InitialForwardFragmentPayload{get;init;} public string? InitialForwardFragmentSourceSha256{get;init;} public bool HardwareSrgbTextures=>MaterialPackage is not null; }
 /// <summary>Opaque renderer-issued static asset handle. Native resource or asset epoch changes make old handles invalid.</summary>
 public sealed class ForwardPreparedPreview
 {
@@ -73,14 +74,14 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     public ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model=null,bool gpuPresentation=false,bool profileInitialization=false,string? pipelineCacheDirectory=null)
     {
         _profileInitialization=profileInitialization;long initializationStage=InitializationStart();
-        _gpuPresentation=gpuPresentation;
+        _gpuPresentation=gpuPresentation;_overlayShaderPaths=paths.OverlayShaders;
         if((settings is null)!=(pipelinePaths is null))throw new RenderContractException("PIPELINE_ARGUMENTS");
         if(paths.MaterialPrograms is not null&&paths.MaterialPackage is null)throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_REQUIRED");
         if(paths.MaterialPackage is not null&&MaterialShaderAuthoring.IsBound(paths.MaterialPackage.Fragment))throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_BOUND");
         _materialProgramLibrary=paths.MaterialPrograms;
         _defaultMaterialPackage=paths.MaterialPackage;
         if(paths.MaterialPackage is {} defaultMaterial&&MaterialShaderAuthoring.IsPremultiplied(defaultMaterial.Fragment))throw new RenderContractException("MATERIAL_PREMULTIPLIED_NAMED_PROGRAM_REQUIRED");
-        if(_materialProgramLibrary?.Programs.Values.Any(p=>MaterialShaderAuthoring.IsPremultiplied(p.Fragment))==true&&(settings is null||pipelinePaths?.ColorPipeline?.Deferred is not null))throw new RenderContractException("MATERIAL_PREMULTIPLIED_HDR_FORWARD_REQUIRED");
+        if(_materialProgramLibrary?.Programs.Values.Any(p=>MaterialShaderAuthoring.IsPremultiplied(p.Fragment))==true&&(settings is null||pipelinePaths?.ColorPipeline?.Deferred is not null&&pipelinePaths.ColorPipeline.UsesPremultipliedLayer!=true))throw new RenderContractException("MATERIAL_PREMULTIPLIED_HDR_FORWARD_REQUIRED");
         if(_materialProgramLibrary?.Programs.Values.Any(p=>p.Fragment.SurfaceOutputs is not null)==true&&settings is null)throw new RenderContractException("MATERIAL_SURFACE_HDR_REQUIRED");
         if(paths.MaterialPackage?.Fragment.SurfaceOutputs is not null&&settings is null)throw new RenderContractException("MATERIAL_SURFACE_HDR_REQUIRED");
         if(pipelinePaths?.AuthoredPost is {} legacyPost&&legacyPost.Manifest.BindingAbi!=PostShaderPackage.Abi)throw new RenderContractException("POST_PIPELINE_ABI");
@@ -96,6 +97,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(shadowOwners.Length>1)throw new RenderContractException("RENDER_SHADOW_CAPACITY");
             if(shadowOwners.Any(g=>g.Select(s=>s.ContentSha256).Distinct(StringComparer.Ordinal).Count()!=1))throw new RenderContractException("COLOR_SHADOW_PRODUCER_REQUIRED");
             long bytes=0;foreach(var buffer in general.Buffers){buffer.Extent.Validate();if(!Enum.IsDefined(buffer.Format))throw new RenderContractException("RENDER_BUFFER_FORMAT");var extent=buffer.Extent.Resolve((int)_renderWidth,(int)_renderHeight);bytes=checked(bytes+(long)extent.Width*extent.Height*(int)buffer.Format*4);}
+            if(general.PremultipliedLayer is {} late)bytes=checked(bytes+late.LogicalBytes((int)_renderWidth,(int)_renderHeight));if(general.SortedAlphaLayer is {} alphaLayer)bytes=checked(bytes+alphaLayer.LogicalBytes((int)_renderWidth,(int)_renderHeight));
             foreach(var image in general.Images){var extent=image.Extent.Resolve((int)_renderWidth,(int)_renderHeight);bytes=checked(bytes+(long)extent.Width*extent.Height*(int)image.Format*8);}if(bytes>general.StorageBufferBudget)throw new RenderContractException("RENDER_BUFFER_MEMORY_BUDGET");
         }
         _usesSurfaceData=UsesTransparentTemporal||pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresSurface(p.Shader.Program))==true;
@@ -127,19 +129,28 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             // Deferred uses its authored G-buffer. Keep only ABI-compatible placeholders for the
             // unused Forward attachments; source images and authored lighting shadows stay full size.
             uint forwardWidth=CompactDeferredAllocations?1u:_renderWidth,forwardHeight=CompactDeferredAllocations?1u:_renderHeight;
-            _color=Image(forwardWidth,forwardHeight,settings is null?Format.R8G8B8A8Unorm:Format.R32G32B32A32Sfloat,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit,ImageAspectFlags.ColorBit);
+            _color=Image(forwardWidth,forwardHeight,settings is null?Format.R8G8B8A8Unorm:Format.R32G32B32A32Sfloat,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit,ImageAspectFlags.ColorBit,mutableSrgb:settings is null&&_overlayShaderPaths is not null);
             _ids=Image(forwardWidth,forwardHeight,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|(_usesMotion?ImageUsageFlags.SampledBit:0),ImageAspectFlags.ColorBit);
             if(UsesSurfaceImage&&!UsesDirectDeferredGuide)_surfaceData=Image(_renderWidth,_renderHeight,Format.R32G32B32A32Sfloat,ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit|(IsDeferred?ImageUsageFlags.TransferDstBit:ImageUsageFlags.ColorAttachmentBit),ImageAspectFlags.ColorBit);
             _depth=Image(forwardWidth,forwardHeight,_depthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.TransferSrcBit|(pipelinePaths?.ColorPipeline is not null?ImageUsageFlags.SampledBit:0),ImageAspectFlags.DepthBit);
             _uniform=Buffer(208,BufferUsageFlags.UniformBufferBit);_instances=Buffer(4096*160,BufferUsageFlags.VertexBufferBit);_ui=Buffer(CompactDeferredAllocations&&!_legacyDeferredDiagnosticStaging?16u:512*6*24,BufferUsageFlags.VertexBufferBit);
             _readback=Buffer(CompactDeferredAllocations?16u:_renderWidth*_renderHeight*(8+DepthBytes)+512*512*DepthBytes,BufferUsageFlags.TransferDstBit);
             InitializationStage("base-images-buffers",ref initializationStage);
-            CreateTransparentTemporal();CreatePasses();CreateOpaqueDepthPhase();CreateShadow(512);CreateShadow(128);_forwardPipeline=Pipeline(_vertex,_fragment,_forwardPass,_pipelineLayout,false,false);_shadowPipeline=Pipeline(_shadow,null,_shadowPass,_pipelineLayout,true,false);_uiPipeline=Pipeline(_uiVertex,_uiFragment,UsesTransparentTemporal?_transparentPass:_forwardPass,_uiLayout,false,true);
+            CreateTransparentTemporal();CreatePasses();CreateOpaqueDepthPhase();CreateShadow(512);CreateShadow(128);
+            // Deferred rasterizes through its authored G-buffer pipelines. Keep the loaded
+            // products and compatible base layouts, but do not compile unused Forward/UI
+            // pipelines on every private candidate Device. Generic/material shadows still
+            // use the base Shadow pipeline, independently of the Color source.
+            if(IsDeferred)SkippedDeferredForwardPipeline("deferred-skip-forward-color-pipeline",_vertex,_fragment);
+            else _forwardPipeline=Pipeline(_vertex,_fragment,_forwardPass,_pipelineLayout,false,false);
+            _shadowPipeline=Pipeline(_shadow,null,_shadowPass,_pipelineLayout,true,false);
+            if(IsDeferred)SkippedDeferredForwardPipeline("deferred-skip-forward-ui-pipeline",_uiVertex,_uiFragment);
+            else _uiPipeline=Pipeline(_uiVertex,_uiFragment,UsesTransparentTemporal?_transparentPass:_forwardPass,_uiLayout,false,true);
             InitializationStage("base-passes-pipelines",ref initializationStage);
             CreateDirectionalShadows();CreateMaterialProgramPipelines();
             InitializationStage("material-pipelines-shadows",ref initializationStage);
             if(_timestampBits>0){var create=new QueryPoolCreateInfo{SType=StructureType.QueryPoolCreateInfo,QueryType=QueryType.Timestamp,QueryCount=8};Check(_vk.CreateQueryPool(_device,in create,null,out _queries),"CreateQueryPool");Created();}
-            if(settings is not null)CreateRenderPipeline();
+            if(settings is not null)CreateRenderPipeline();CreateUiOverlay();
             InitializationStage("render-pipeline",ref initializationStage);
             SaveDriverPipelineCache();
             InitializationStage("driver-cache-save",ref initializationStage);_initializing=false;
@@ -147,6 +158,10 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         catch{Dispose();throw;}
     }
     private uint DepthBytes=>_depthFormat==Format.D32Sfloat?4u:2u;
+    // A zero-duration receipt is one omitted native creation, not measured work or a
+    // driver-cache hit. Existing graphics-pipeline receipts count actual creations.
+    private void SkippedDeferredForwardPipeline(string stage,SpirvAsset vertex,SpirvAsset fragment)
+    {if(_profileInitialization&&_initializing)_initializationTimings.Add(new(stage,0,vertex.Sha256+":"+fragment.Sha256));}
     private void Created()=>_created++;
     private void Destroyed()=>_destroyed++;
     private void Check(Result result,string name)
@@ -154,6 +169,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private void Poison(string reason){_poisoned=true;_poisonReason=reason;}
     private static string VersionText(uint v)=>$"{(v>>22)&0x7f}.{(v>>12)&0x3ff}.{v&0xfff}";
     private void Own(){ObjectDisposedException.ThrowIf(_disposed,this);if(_poisoned)throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");}
+    /// <summary>Complete submitted GPU frames without reading any image. A failed fence throws before client temporal metadata is committed.</summary>
+    public void CompletePendingFrames(){Own();Wait();}
     public ForwardNativeResources Resources()=>new(_created,_destroyed,_created-_destroyed,_allocation,_peakAllocation,_submitted,_completed,_poisoned,_poisonReason);
     public ForwardSubmission[] SubmissionLedger(){if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");return _submissions.ToArray();}
     public ForwardReadbackObservation? LastReadbackObservation()
@@ -177,10 +194,10 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=MemoryType(requirements.MemoryTypeBits,required)};
         Check(_vk.AllocateMemory(_device,in allocate,null,out buffer.Memory),"AllocateBufferMemory");Created();buffer.MemoryTypeIndex=allocate.MemoryTypeIndex;buffer.Allocation=requirements.Size;AddAllocation(requirements.Size);Check(_vk.BindBufferMemory(_device,buffer.Handle,buffer.Memory,0),"BindBuffer");return buffer;
     }
-    private NativeImage Image(uint width,uint height,Format format,ImageUsageFlags usage,ImageAspectFlags aspect,uint mipLevels=1,bool cube=false)
+    private NativeImage Image(uint width,uint height,Format format,ImageUsageFlags usage,ImageAspectFlags aspect,uint mipLevels=1,bool cube=false,bool mutableSrgb=false)
     {
         var image=new NativeImage{Width=width,Height=height,Format=format,Aspect=aspect,MipLevels=mipLevels,Layers=cube?6u:1u};_images.Add(image);
-        var create=new ImageCreateInfo{SType=StructureType.ImageCreateInfo,Flags=cube?ImageCreateFlags.CreateCubeCompatibleBit:0,ImageType=ImageType.Type2D,Format=format,Extent=new(width,height,1),MipLevels=mipLevels,ArrayLayers=image.Layers,Samples=SampleCountFlags.Count1Bit,Tiling=ImageTiling.Optimal,Usage=usage,SharingMode=SharingMode.Exclusive,InitialLayout=ImageLayout.Undefined};
+        var create=new ImageCreateInfo{SType=StructureType.ImageCreateInfo,Flags=(cube?ImageCreateFlags.CreateCubeCompatibleBit:0)|(mutableSrgb?ImageCreateFlags.CreateMutableFormatBit:0),ImageType=ImageType.Type2D,Format=format,Extent=new(width,height,1),MipLevels=mipLevels,ArrayLayers=image.Layers,Samples=SampleCountFlags.Count1Bit,Tiling=ImageTiling.Optimal,Usage=usage,SharingMode=SharingMode.Exclusive,InitialLayout=ImageLayout.Undefined};
         Check(_vk.CreateImage(_device,in create,null,out image.Handle),"CreateImage");Created();_vk.GetImageMemoryRequirements(_device,image.Handle,out var requirements);
         var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=MemoryType(requirements.MemoryTypeBits,MemoryPropertyFlags.DeviceLocalBit)};
         Check(_vk.AllocateMemory(_device,in allocate,null,out image.Memory),"AllocateImageMemory");Created();image.Allocation=requirements.Size;AddAllocation(requirements.Size);Check(_vk.BindImageMemory(_device,image.Handle,image.Memory,0),"BindImage");
@@ -222,12 +239,13 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         {
             Result result=_vk.DeviceWaitIdle(_device);_developmentIdleResult=(int)result;if(result is not(Result.Success or Result.ErrorDeviceLost)){Poison("TEARDOWN_UNSAFE: "+result);throw new GpuFailure("RESTART_REQUIRED_RESOURCES_RETAINED_UNTIL_PROCESS_EXIT");}if(result==Result.Success){_completed=_submitted;_developmentTeardownFenceClaim=true;}else Poison("DeviceWaitIdle: "+result+"; terminal device teardown without completed-fence claim");
             foreach(var material in _materials.Values.Concat(_materialCandidates))FreeMaterialDescriptors(material);
+            DestroyPremultipliedLayer();
             DestroyGBufferLighting();
-            DestroyGBufferProducers();
+            DestroyGrassPopulation();DestroyGBufferProducers();
             DestroyMaterialProgramPipelines();
             DestroyDirectionalShadows();
             DestroyGpuSharing();DestroyGpuFrameCommands();
-            DestroyRenderPipeline();
+            DestroyUiOverlay();DestroyRenderPipeline();
             DestroyOpaqueDepthPhase();
             if(_framePool.Handle!=0){_vk.DestroyDescriptorPool(_device,_framePool,null);Destroyed();foreach(var target in _shadows.Values)if(target.Set.Handle!=0)Destroyed();}
             foreach(var target in _shadows.Values)if(target.Framebuffer.Handle!=0){_vk.DestroyFramebuffer(_device,target.Framebuffer,null);Destroyed();}

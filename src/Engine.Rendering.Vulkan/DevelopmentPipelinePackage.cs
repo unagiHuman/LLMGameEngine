@@ -11,11 +11,13 @@ public sealed partial class DevelopmentPipelinePackage
     public const int MaximumBytes=524288;
     private static readonly string[] MaterialNames=["package.json","fragment.ir.json","vertex.ir.json","material.slang","fixed-forward.slang","fixed-hdr.slang","vertex.spv","vertex.reflection.json","fragment.spv","fragment.reflection.json","shadow.spv","shadow.reflection.json","hdr.spv","hdr.reflection.json"];
     private static readonly string[] SurfaceMaterialNames=["surface.slang","surface.spv","surface.reflection.json"];
+    private static readonly string[] MaskedShadowMaterialNames=["shadow-fragment.spv","shadow-fragment.reflection.json"];
     private static MaterialShaderPackage ReadMaterialClosure(string folder,Func<string,byte[]> read)
     {
         var manifest=JsonSerializer.Deserialize(read(folder+"package.json"),MaterialPackageJson.Default.MaterialShaderManifest)??throw new RenderContractException("MATERIAL_PACKAGE_SCHEMA");
         if(manifest.SchemaVersion is not(1 or 2))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         var names=manifest.SchemaVersion==2?MaterialNames.Concat(SurfaceMaterialNames):MaterialNames;
+        if(manifest.MaskedShadowVersion==1)names=names.Concat(MaskedShadowMaterialNames);
         return MaterialShaderPackage.LoadFiles(names.ToDictionary(n=>n,n=>read(folder+n),StringComparer.Ordinal));
     }
     private static readonly string[] PostNames=["package.json","program.ir.json","post.slang","post.comp.spv","post.comp.spv.reflection.json"];
@@ -140,7 +142,7 @@ public sealed partial class DevelopmentPipelinePackage
         catch(Exception e)when(e is EndOfStreamException or JsonException or DecoderFallbackException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException or ArgumentException)
         {throw new RenderContractException("DEV_PIPELINE_SCHEMA");}
     }
-    private static bool Allowed(string name)=>FixedNames.Contains(name,StringComparer.Ordinal)||MaterialNames.Concat(SurfaceMaterialNames).Any(n=>name=="material/"+n)||PostNames.Any(n=>name=="post/"+n);
+    private static bool Allowed(string name)=>FixedNames.Contains(name,StringComparer.Ordinal)||MaterialNames.Concat(SurfaceMaterialNames).Concat(MaskedShadowMaterialNames).Any(n=>name=="material/"+n)||PostNames.Any(n=>name=="post/"+n);
     private static void ValidateSettings(RenderPipelineSettings settings)
     {
         if(settings is null)throw new RenderContractException("DEV_PIPELINE_SETTINGS");settings.Validate();

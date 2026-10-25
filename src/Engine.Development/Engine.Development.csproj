@@ -1,4 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault></PropertyGroup>
-  <ItemGroup><ProjectReference Include="../Engine.Contracts/Engine.Contracts.csproj" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../Engine.Contracts/Engine.Contracts.csproj" /><ProjectReference Include="../Engine.Gameplay/Engine.Gameplay.csproj" /></ItemGroup>
 </Project>

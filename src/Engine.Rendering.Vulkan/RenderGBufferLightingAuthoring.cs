@@ -52,6 +52,9 @@ public sealed class RenderGBufferLightingBuilder
 /// <summary>Owned lighting intent and bindings. Instance values can change while retaining the same IR, layout and Cook dependency.</summary>
 public sealed class RenderGBufferLightingDefinition
 {
+    /// <summary>Own a portable Shader IR and checked values without rebuilding its graph or cooking a new package.</summary>
+    public static RenderGBufferLightingDefinition FromProgram(ShaderProgram program,RenderGBufferLayout layout,RenderGBufferLightingBinding? binding=null)
+        =>new(new object(),program,layout,binding??new RenderGBufferLightingBinding());
     private readonly object owner;
     public ShaderProgram Program { get; }
     public RenderGBufferLayout Layout { get; }

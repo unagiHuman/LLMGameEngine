@@ -1,0 +1,195 @@
+using System.Numerics;
+using System.Text;
+using System.Text.Json;
+
+namespace Engine.Rendering;
+
+/// <summary>Strict, bounded manual Scene JSON. No runtime reflection or serializer source generation is required.</summary>
+public static partial class RenderSceneDocumentJson
+{
+    public static RenderSceneDocument Load(string path)
+    {
+        if (new FileInfo(path).Length > RenderSceneDocument.MaximumJsonUtf8Bytes) throw new RenderContractException("SCENE_DOCUMENT_JSON_BUDGET");
+        return Parse(File.ReadAllText(path));
+    }
+    public static RenderSceneDocument Parse(string json)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        if (Encoding.UTF8.GetByteCount(json) > RenderSceneDocument.MaximumJsonUtf8Bytes) throw new RenderContractException("SCENE_DOCUMENT_JSON_BUDGET");
+        try
+        {
+            using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 16 }); var root = document.RootElement;
+            int schema = root.GetProperty("schemaVersion").GetInt32();
+            string[] fields = ["schemaVersion", "format", "clear", "shadowEnabled", "meshes", "materials", "instances", "camera", "directionalShadowSelectionCamera"];
+            if(schema==7)fields=fields.Append("lodCrossfadeEnabled").ToArray();
+            if(schema>=8)fields=fields.Append("gpuGrassWindTick").ToArray();if(schema==9)fields=fields.Append("gpuGrassPopulation").ToArray();
+            Fields(root, schema == 3 || schema >= 4 && root.TryGetProperty("shadowSceneId", out _) ? fields.Append("shadowSceneId").ToArray() : fields);
+            if (schema is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9) || Text(root, "format") != "render-scene-v1") throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
+            long bytes = 0;
+            var meshes = Array(root, "meshes", 1, 128).Select(mesh =>
+            {
+                Fields(mesh, schema >= 4 ? ["id", "vertices", "indices", "assetSha256", "sourceSymbol", "fixedTopologyMotion"] : ["id", "vertices", "indices", "assetSha256", "sourceSymbol"]);
+                var vertices = FloatArray(mesh, "vertices", 24, 65536 * 8); if (vertices.Length % 8 != 0) throw new RenderContractException("MESH_SHAPE");
+                var vertexArray = new ForwardVertex[vertices.Length / 8];
+                for (int i = 0; i < vertexArray.Length; i++) { int n = i * 8; vertexArray[i] = new(new(vertices[n], vertices[n + 1], vertices[n + 2]), new(vertices[n + 3], vertices[n + 4], vertices[n + 5]), new(vertices[n + 6], vertices[n + 7])); }
+                var indices = Array(mesh, "indices", 3, 196608).Select(v => v.GetUInt32()).ToArray();
+                bytes = Budget(bytes, (long)vertexArray.Length * 32 + (long)indices.Length * 4);
+                return new ForwardMesh(Text(mesh, "id"), vertexArray, indices, Text(mesh, "assetSha256"), Text(mesh, "sourceSymbol")) { FixedTopologyMotion = schema >= 4 && mesh.GetProperty("fixedTopologyMotion").GetBoolean() };
+            }).ToArray();
+            var materials = Array(root, "materials", 1, 128).Select(material =>
+            {
+                if (schema >= 2) Fields(material, "id", "baseColorLinear", "metallic", "roughness", "baseColorSrgbRgba", "assetSha256", "sourceSymbol", "blend", "baseTexture", "importSourceSha256", "importTextureSha256", "importAdapter", "programBinding");
+                else Fields(material, "id", "baseColorLinear", "metallic", "roughness", "baseColorSrgbRgba", "assetSha256", "sourceSymbol", "blend", "baseTexture", "importSourceSha256", "importTextureSha256", "importAdapter");
+                byte[] pixel = Base64(material.GetProperty("baseColorSrgbRgba"), 4); if (pixel.Length != 4) throw new RenderContractException("MATERIAL_UNSUPPORTED");
+                var texture = material.GetProperty("baseTexture").ValueKind == JsonValueKind.Null ? null : ReadTexture(material.GetProperty("baseTexture"));
+                bytes = Budget(bytes, texture?.LogicalBytes ?? 4);
+                var binding = schema >= 2 && material.GetProperty("programBinding").ValueKind != JsonValueKind.Null ? ReadBinding(material.GetProperty("programBinding")) : null;
+                bytes = Budget(bytes, (binding?.Textures.Values.Sum(t => (long)t.LogicalBytes) ?? 0) + (binding?.Lighting is null ? 0 : RenderLighting.LightBufferBytes));
+                return new ForwardMaterial(Text(material, "id"), Vector4Value(material, "baseColorLinear"), Number(material, "metallic"), Number(material, "roughness"), pixel, Text(material, "assetSha256"), Text(material, "sourceSymbol"))
+                { Blend = EnumValue<ForwardMaterialBlend>(material, "blend"), BaseTexture = texture, ProgramBinding = binding, ImportSourceSha256 = NullableText(material, "importSourceSha256"), ImportTextureSha256 = NullableText(material, "importTextureSha256"), ImportAdapter = NullableText(material, "importAdapter") };
+            }).ToArray();
+            var meshIndices = meshes.Select((mesh, index) => (mesh.Id, index)).ToDictionary(p => p.Id, p => p.index, StringComparer.Ordinal);
+            var materialIndices = materials.Select((material, index) => (material.Id, index)).ToDictionary(p => p.Id, p => p.index, StringComparer.Ordinal);
+            var instances = Array(root, "instances", 1, 4096).Select(instance =>
+            {
+                string[] names=["objectId", "meshId", "materialId", "world", "castShadow", "sourceEntityId", "motionIdentity"];Fields(instance,schema>=8?names.Append("gpuGrassWind").ToArray():schema==7?names.Append("lodCrossfade").ToArray():names);
+                if (!meshIndices.TryGetValue(Text(instance, "meshId"), out int mesh) || !materialIndices.TryGetValue(Text(instance, "materialId"), out int material)) throw new RenderContractException("INSTANCE_INVALID");
+                RenderLodCrossfade? fade=null;
+                if(schema==7&&instance.GetProperty("lodCrossfade") is var cf&&cf.ValueKind!=JsonValueKind.Null){Fields(cf,"previousMeshId","weight","targetUsesLowerMask");if(!meshIndices.TryGetValue(Text(cf,"previousMeshId"),out int previous))throw new RenderContractException("LOD_CROSSFADE_VALUE");fade=new(previous,Number(cf,"weight"),cf.GetProperty("targetUsesLowerMask").GetBoolean());}
+                return new ForwardInstance(instance.GetProperty("objectId").GetUInt32(), mesh, material, MatrixValue(instance, "world"), instance.GetProperty("castShadow").GetBoolean(), Text(instance, "sourceEntityId")) { MotionIdentity = NullableText(instance, "motionIdentity"),LodCrossfade=fade,GpuGrassWind=schema>=8&&instance.GetProperty("gpuGrassWind").GetBoolean() };
+            }).ToArray();
+            var selection = root.GetProperty("directionalShadowSelectionCamera");
+            var scene = new ForwardScene(meshes, materials, instances, ReadCamera(root.GetProperty("camera"))) { DirectionalShadowSelectionCamera = selection.ValueKind == JsonValueKind.Null ? null : ReadCamera(selection),LodCrossfadeEnabled=schema==7&&root.GetProperty("lodCrossfadeEnabled").GetBoolean(),GpuGrassWindTick=schema>=8?root.GetProperty("gpuGrassWindTick").GetInt64():null,GpuGrassPopulation=schema==9?RenderGrassPopulation.Parse(root.GetProperty("gpuGrassPopulation").GetRawText()):null };
+            var result = RenderSceneDocument.FromScene(scene, Vector4Value(root, "clear"), root.GetProperty("shadowEnabled").GetBoolean(), root.TryGetProperty("shadowSceneId", out var shadowId) ? shadowId.GetString() : null);
+            if (result.JsonSchemaVersion != schema) throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
+            return result;
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException or OverflowException or KeyNotFoundException or ArgumentException)
+        { throw new RenderContractException("SCENE_DOCUMENT_JSON"); }
+    }
+
+    internal static string Write(RenderSceneDocument document) => Json(writer =>
+    {
+        var scene = document.OwnedScene;
+        writer.WriteStartObject(); writer.WriteNumber("schemaVersion", document.JsonSchemaVersion); writer.WriteString("format", "render-scene-v1");
+        if(scene.LodCrossfadeEnabled)writer.WriteBoolean("lodCrossfadeEnabled",true);
+        if(scene.GpuGrassWindTick is{} tick)writer.WriteNumber("gpuGrassWindTick",tick);if(scene.GpuGrassPopulation is{} population){writer.WritePropertyName("gpuGrassPopulation");writer.WriteRawValue(population.CanonicalJson);}
+        Numbers(writer, "clear", [document.ClearColor.X, document.ClearColor.Y, document.ClearColor.Z, document.ClearColor.W]); writer.WriteBoolean("shadowEnabled", document.ShadowEnabled);
+        if (document.ShadowSceneId is not null) writer.WriteString("shadowSceneId", document.ShadowSceneId);
+        writer.WriteStartArray("meshes");
+        foreach (var mesh in scene.Meshes)
+        {
+            writer.WriteStartObject(); writer.WriteString("id", mesh.Id);
+            Numbers(writer, "vertices", mesh.Vertices.SelectMany(v => new[] { v.Position.X, v.Position.Y, v.Position.Z, v.Normal.X, v.Normal.Y, v.Normal.Z, v.Uv.X, v.Uv.Y }));
+            writer.WriteStartArray("indices"); foreach (uint index in mesh.Indices) writer.WriteNumberValue(index); writer.WriteEndArray();
+            writer.WriteString("assetSha256", mesh.AssetSha256); writer.WriteString("sourceSymbol", mesh.SourceSymbol); if (document.JsonSchemaVersion >= 4) writer.WriteBoolean("fixedTopologyMotion", mesh.FixedTopologyMotion); writer.WriteEndObject();
+        }
+        writer.WriteEndArray(); writer.WriteStartArray("materials");
+        foreach (var material in scene.Materials)
+        {
+            writer.WriteStartObject(); writer.WriteString("id", material.Id); Numbers(writer, "baseColorLinear", [material.BaseColorLinear.X, material.BaseColorLinear.Y, material.BaseColorLinear.Z, material.BaseColorLinear.W]);
+            writer.WriteNumber("metallic", material.Metallic); writer.WriteNumber("roughness", material.Roughness); writer.WriteBase64String("baseColorSrgbRgba", material.BaseColorSrgbRgba);
+            writer.WriteString("assetSha256", material.AssetSha256); writer.WriteString("sourceSymbol", material.SourceSymbol); writer.WriteString("blend", material.Blend.ToString());
+            if (material.BaseTexture is null) writer.WriteNull("baseTexture"); else Texture(writer, "baseTexture", material.BaseTexture);
+            writer.WriteString("importSourceSha256", material.ImportSourceSha256); writer.WriteString("importTextureSha256", material.ImportTextureSha256); writer.WriteString("importAdapter", material.ImportAdapter);
+            if (document.JsonSchemaVersion >= 2) { if (material.ProgramBinding is null) writer.WriteNull("programBinding"); else WriteBinding(writer, material.ProgramBinding); }
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray(); writer.WriteStartArray("instances");
+        foreach (var instance in scene.Instances)
+        {
+            writer.WriteStartObject(); writer.WriteNumber("objectId", instance.ObjectId); writer.WriteString("meshId", scene.Meshes[instance.MeshIndex].Id); writer.WriteString("materialId", scene.Materials[instance.MaterialIndex].Id);
+            Numbers(writer, "world", Matrix(instance.World)); writer.WriteBoolean("castShadow", instance.CastShadow); writer.WriteString("sourceEntityId", instance.SourceEntityId); writer.WriteString("motionIdentity", instance.MotionIdentity); if(scene.LodCrossfadeEnabled)Crossfade(writer,instance,scene,"lodCrossfade");if(scene.GpuGrassWindTick is not null)writer.WriteBoolean("gpuGrassWind",instance.GpuGrassWind);writer.WriteEndObject();
+        }
+        writer.WriteEndArray(); Camera(writer, "camera", scene.Camera);
+        if (scene.DirectionalShadowSelectionCamera is null) writer.WriteNull("directionalShadowSelectionCamera"); else Camera(writer, "directionalShadowSelectionCamera", scene.DirectionalShadowSelectionCamera);
+        writer.WriteEndObject();
+    });
+
+    internal static string Json(Action<Utf8JsonWriter> action)
+    { using var stream = new MemoryStream(); using (var writer = new Utf8JsonWriter(stream)) action(writer); return Encoding.UTF8.GetString(stream.ToArray()); }
+    internal static void Crossfade(Utf8JsonWriter writer,ForwardInstance instance,ForwardScene scene,string name)
+    {if(instance.LodCrossfade is not{} f){writer.WriteNull(name);return;}writer.WriteStartObject(name);writer.WriteString("previousMeshId",scene.Meshes[f.PreviousMeshIndex].Id);writer.WriteNumber("weight",f.Weight);writer.WriteBoolean("targetUsesLowerMask",f.TargetUsesLowerMask);writer.WriteEndObject();}
+    internal static void Numbers(Utf8JsonWriter writer, string name, IEnumerable<float> values)
+    { writer.WriteStartArray(name); foreach (float value in values) writer.WriteNumberValue(value); writer.WriteEndArray(); }
+    internal static float[] Matrix(Matrix4x4 m) => [m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44];
+    internal static void Texture(Utf8JsonWriter writer, string name, Texture2DAsset texture)
+    {
+        writer.WriteStartObject(name); writer.WriteNumber("width", texture.Width); writer.WriteNumber("height", texture.Height); writer.WriteString("colorSpace", texture.ColorSpace.ToString());
+        if(texture.HasLegacySampler){writer.WriteString("filter", texture.Filter.ToString()); writer.WriteString("address", texture.Address.ToString());}
+        else
+        {
+            writer.WriteStartObject("sampler");writer.WriteString("minFilter",texture.Sampler.MinFilter.ToString());writer.WriteString("magFilter",texture.Sampler.MagFilter.ToString());
+            writer.WriteString("mipFilter",texture.Sampler.MipFilter.ToString());writer.WriteString("wrapU",texture.Sampler.WrapU.ToString());writer.WriteString("wrapV",texture.Sampler.WrapV.ToString());writer.WriteEndObject();
+        }
+        writer.WriteString("contentSha256", texture.ContentSha256);
+        writer.WriteStartArray("mips"); for (int i = 0; i < texture.MipCount; i++) writer.WriteBase64StringValue(texture.Mip(i)); writer.WriteEndArray(); writer.WriteEndObject();
+    }
+    private static Texture2DAsset ReadTexture(JsonElement value)
+    {
+        bool descriptor=value.TryGetProperty("sampler",out var sampler);
+        Fields(value, descriptor?["width", "height", "colorSpace", "sampler", "contentSha256", "mips"]:["width", "height", "colorSpace", "filter", "address", "contentSha256", "mips"]);
+        int width = value.GetProperty("width").GetInt32(), height = value.GetProperty("height").GetInt32();
+        if (width is < 1 or > 1024 || height is < 1 or > 1024) throw new RenderContractException("TEXTURE_SHAPE");
+        var levels = Array(value, "mips", 1, 11); var level0 = Base64(levels[0], checked(width * height * 4));
+        Texture2DAsset texture;
+        if(descriptor)
+        {
+            Fields(sampler,"minFilter","magFilter","mipFilter","wrapU","wrapV");
+            texture=new(width,height,level0,EnumValue<TextureColorSpace>(value,"colorSpace"),new(EnumValue<TextureFilter>(sampler,"minFilter"),EnumValue<TextureFilter>(sampler,"magFilter"),
+                EnumValue<TextureMipFilter>(sampler,"mipFilter"),EnumValue<TextureWrap>(sampler,"wrapU"),EnumValue<TextureWrap>(sampler,"wrapV")));
+            if(texture.HasLegacySampler)throw new RenderContractException("SCENE_DOCUMENT_TEXTURE_SAMPLER_CANONICAL");
+        }
+        else texture = new(width, height, level0, EnumValue<TextureColorSpace>(value, "colorSpace"), EnumValue<TextureFilter>(value, "filter"), EnumValue<TextureAddress>(value, "address"), levels.Length > 1);
+        if (texture.MipCount != levels.Length || texture.ContentSha256 != Text(value, "contentSha256")) throw new RenderContractException("SCENE_DOCUMENT_TEXTURE_HASH");
+        for (int i = 1; i < levels.Length; i++)
+        { var extent = texture.Extent(i); if (!texture.Mip(i).SequenceEqual(Base64(levels[i], extent.Width * extent.Height * 4))) throw new RenderContractException("SCENE_DOCUMENT_TEXTURE_MIP"); }
+        return texture;
+    }
+    private static void Camera(Utf8JsonWriter writer, string name, ForwardCamera camera)
+    {
+        writer.WriteStartObject(name); Numbers(writer, "viewProjection", Matrix(camera.ViewProjection)); Numbers(writer, "eye", [camera.Eye.X, camera.Eye.Y, camera.Eye.Z]);
+        Numbers(writer, "viewDirection", [camera.ViewDirection.X, camera.ViewDirection.Y, camera.ViewDirection.Z]); writer.WriteBoolean("orthographic", camera.Orthographic);
+        Numbers(writer, "lightViewProjection", Matrix(camera.LightViewProjection)); Numbers(writer, "directionToLight", [camera.DirectionToLight.X, camera.DirectionToLight.Y, camera.DirectionToLight.Z]);
+        Numbers(writer, "lightColor", [camera.LightColor.X, camera.LightColor.Y, camera.LightColor.Z]); writer.WriteNumber("lightIntensity", camera.LightIntensity); writer.WriteNumber("ambient", camera.Ambient); writer.WriteNumber("exposure", camera.Exposure);
+        Numbers(writer, "jitterPixels", [camera.JitterPixels.X, camera.JitterPixels.Y]); writer.WriteEndObject();
+    }
+    private static ForwardCamera ReadCamera(JsonElement camera)
+    {
+        Fields(camera, "viewProjection", "eye", "viewDirection", "orthographic", "lightViewProjection", "directionToLight", "lightColor", "lightIntensity", "ambient", "exposure", "jitterPixels");
+        var jitter = FloatArray(camera, "jitterPixels", 2, 2);
+        return new(MatrixValue(camera, "viewProjection"), Vector3Value(camera, "eye"), Vector3Value(camera, "viewDirection"), camera.GetProperty("orthographic").GetBoolean(), MatrixValue(camera, "lightViewProjection"),
+            Vector3Value(camera, "directionToLight"), Vector3Value(camera, "lightColor"), Number(camera, "lightIntensity"), Number(camera, "ambient"), Number(camera, "exposure")) { JitterPixels = new(jitter[0], jitter[1]) };
+    }
+    private static void Fields(JsonElement value, params string[] fields)
+    {
+        if (value.ValueKind != JsonValueKind.Object) throw new RenderContractException("SCENE_DOCUMENT_FIELDS");
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in value.EnumerateObject()) if (!found.Add(property.Name) || !fields.Contains(property.Name, StringComparer.Ordinal)) throw new RenderContractException("SCENE_DOCUMENT_FIELDS");
+        if (fields.Any(name => !found.Contains(name))) throw new RenderContractException("SCENE_DOCUMENT_FIELDS");
+    }
+    private static JsonElement[] Array(JsonElement parent, string name, int minimum, int maximum)
+    {
+        var array = parent.GetProperty(name); if (array.ValueKind != JsonValueKind.Array || array.GetArrayLength() < minimum || array.GetArrayLength() > maximum) throw new RenderContractException("SCENE_DOCUMENT_ARRAY");
+        return array.EnumerateArray().ToArray();
+    }
+    private static float[] FloatArray(JsonElement parent, string name, int minimum, int maximum)
+    {
+        var result = Array(parent, name, minimum, maximum).Select(value => value.GetSingle()).ToArray();
+        if (result.Any(value => !float.IsFinite(value))) throw new RenderContractException("SCENE_DOCUMENT_NONFINITE"); return result;
+    }
+    private static float Number(JsonElement parent, string name)
+    { float value = parent.GetProperty(name).GetSingle(); if (!float.IsFinite(value)) throw new RenderContractException("SCENE_DOCUMENT_NONFINITE"); return value; }
+    private static string Text(JsonElement parent, string name)
+    { var value = parent.GetProperty(name); string? text = value.GetString(); if (text is null || text.Length > 4096) throw new RenderContractException("SCENE_DOCUMENT_TEXT"); return text; }
+    private static string? NullableText(JsonElement parent, string name) => parent.GetProperty(name).ValueKind == JsonValueKind.Null ? null : Text(parent, name);
+    private static T EnumValue<T>(JsonElement parent, string name) where T : struct, Enum
+    { string text = Text(parent, name); if (!Enum.TryParse<T>(text, false, out var value) || !Enum.IsDefined(value) || value.ToString() != text) throw new RenderContractException("SCENE_DOCUMENT_ENUM"); return value; }
+    private static byte[] Base64(JsonElement value, int maximum)
+    { if (value.ValueKind != JsonValueKind.String || value.GetRawText().Length > ((long)maximum + 2) / 3 * 4 + 2) throw new RenderContractException("SCENE_DOCUMENT_BASE64"); var bytes = value.GetBytesFromBase64(); if (bytes.Length > maximum) throw new RenderContractException("SCENE_DOCUMENT_BASE64"); return bytes; }
+    private static Vector3 Vector3Value(JsonElement parent, string name) { var v = FloatArray(parent, name, 3, 3); return new(v[0], v[1], v[2]); }
+    private static Vector4 Vector4Value(JsonElement parent, string name) { var v = FloatArray(parent, name, 4, 4); return new(v[0], v[1], v[2], v[3]); }
+    private static Matrix4x4 MatrixValue(JsonElement parent, string name)
+    { var m = FloatArray(parent, name, 16, 16); return new(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]); }
+    private static long Budget(long bytes, long additional) { long total = checked(bytes + additional); if (total > RenderSceneDocument.MaximumOwnedBytes) throw new RenderContractException("SCENE_DOCUMENT_OWNED_BUDGET"); return total; }
+}

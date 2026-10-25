@@ -1,4 +1,16 @@
+G7の[LOD crossfade](plans/instant-game-lod-crossfade-progress.md)を標準SDKへ接続。Sourceなし・空cacheからCoreCLR／NativeAOT／WASM各115条件、両Windows各180Present・実Chrome42条件で近遠／マウス視点移動とLOD遷移を確認。試遊は `pwsh -File eng/play-lod-crossfade.ps1`。opaque固定topology GBuffer限定。
+
+2026-10-22：[G7 Deferred透明合成](plans/instant-game-deferred-alpha-progress.md)を追加。共通SortedAlphaLayer／schema11・Vulkan ColorPlan34を通常SDK33profile／995payload・参照2291fileへ接続。Sourceなし・3空cache／空EM_CACHEからCoreCLR／NativeAOT／実WASM各59条件、Host保存／PCM同byte・Scene数値差0。両Windows各180Present・近遠／反転／mouse、renderer257/257・presenter23/23・handle9/9、9PNG組同byte・opaque Depth／ID保持。実Chrome28条件・HDR拒否前後差0／Depth821440pixel一致・実W移動、終了GPU0／audio closed。旧33template303file同byte、不正Plan／Scene11条件拒否。ゲーム側のresize／非同期captureを修正し失敗原本保持。不要な私有中間物／Temp計約5.70GB論理を整理。起動eng/play-deferred-alpha.ps1。単一既定alpha層・shadow／Historyなしの限定対応。custom透明材質／屈折・OIT、動く影／cascade・LOD遷移等と49カテゴリ、写実品質／全frame60FPSは継続。
+
+2026-10-21：[G7 半透明材質のLinear sampler](plans/instant-game-alpha-linear-progress.md)を追加。Straight Alpha Surface IR／sRGB decode-before-filterと専用Web Vertexを通常SDK33profile／993payload・参照2286fileへ接続。Sourceなし・3空cache／空EM_CACHEから3Runtime各51条件、材質GPU等34条件・最大絶対差0.000115未満、両Windows各180Present／全回収・9PNG組同byte、実Chrome26条件／近遠・camera移動／終了GPU0・audio closedを確認。初回Web補間不一致の原本を保持して修正。不要な私有中間物／Temp計約4.39GB論理を整理。起動eng/play-alpha-linear.ps1。次はDeferred透明合成。写実品質／全frame60FPS・全49カテゴリは継続。
+
+2026-10-21：[G7 Scene透明・加算合成](plans/instant-game-transparency-progress.md)を追加。標準HDR ForwardのAlphaBlend／AlphaAdditiveと共通C#のobject sortを通常SDK33profile／976payload・参照2284fileへ接続。Sourceなし・空cacheから3Runtime各51条件、Host保存／PCM同byte・Scene数値差0を確認。両Windows各180Present・Camera19／移動16、renderer173/173・presenter23/23・handle9/9、9PNG全組同byte・Depth／ID保持。実Chrome26条件・透明／加算の実画素と反対側sort、trusted入力・保存復元・終了GPU0／audio closedを確認。近遠／mouse画像を保持。起動eng/play-transparency.ps1。初回はdefault HDR／Nearest・非交差Mesh。Linear alpha Material／Deferred接続、cascade／LOD遷移と49カテゴリを継続。写実品質／全frame60FPSは未受理・未認証。
+
 # C# LLM-first Game Engine
+
+G7の[既存Scene描画をWebへ接続](plans/instant-game-web-scene-progress.md)。SceneGraph／Primitive／所有Texture・RenderSceneBuilderの同じForwardSceneをWindows Vulkan／既存WebGPUで実行する。通常SDK32profileのbrowser-scene／schema33を、エンジンソースなし・個別空cache／空Emscripten cacheから生成・ビルド。CoreCLR／NativeAOT／WASM各39条件、両Windows各180Present、実Chrome17条件で近遠・マウス視点移動・4Object ID・保存復元／音声／解放を確認。試遊は `pwsh -File eng/play-web-scene.ps1`（`-Runtime CoreCLR`／`NativeAOT`も対応）。標準opaque材質の接続。全template・高度な材質／影・Hot Reload／Light／LOD等は継続。
+
+ポン出し制作基盤は[49カテゴリの実装目標](plans/instant-game-capability-roadmap.md)に沿って実装中。G7の[共通Game Hostを通常SDKへ統合](plans/instant-game-host-sdk-progress.md)し、scene-host／schema31を追加、30profile／653payloadにした。エンジンソースなし・runtime別2空cacheから生成／Buildし、CoreCLR／NativeAOT各46CPU条件・実Window180Present／138更新で入力保留・停止復帰・file保存再開、近遠／マウス回転移動と全回収を確認。試遊は `pwsh -File eng/play-host-sdk.ps1`（`-Runtime NativeAOT`対応）。全SceneのWeb接続、Hot Reload／Light／LOD／Audio等は継続し、全GPU frame／60FPS・写実画質は未認証。
 
 AI向けの制作サンプル素材は[素材一覧](assets/showcase/README.md)／[JSON索引](assets/showcase/ai-samples.json)。炎エフェクトの`vfx.campfire-volume-flow`は、体積炎・流れる煙・火の粉の公開C#、実録画preview、調整点を[Sample](assets/showcase/vfx-fire-lab/README.md)に収めている。
 

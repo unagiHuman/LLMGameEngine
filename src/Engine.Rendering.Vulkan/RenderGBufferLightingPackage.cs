@@ -20,8 +20,14 @@ public sealed class RenderGBufferLightingPackage
     public string Reflection { get; }
     public RenderGBufferLightingManifest Manifest => manifest with { Products = manifest.Products.ToArray() };
     public ShaderSourceMapEntry[] SourceMap => GBufferLightingShaderAuthoring.Generate(Program).SourceMap;
-    public Dictionary<string, byte[]> ExportFiles() => ownedFiles.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal);
-    internal SpirvAsset Asset(string name = "lighting") => name == "lighting" ? asset : throw new RenderContractException("GBUFFER_LIGHTING_PACKAGE_PRODUCT");
+    public Dictionary<string, byte[]> ExportFiles() => DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_PUBLISHABLE"):ownedFiles.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal);
+    internal bool DeclarationOnly { get; private init; }
+    internal SpirvAsset Asset(string name = "lighting") => DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_GPU_PRODUCT"):name == "lighting" ? asset : throw new RenderContractException("GBUFFER_LIGHTING_PACKAGE_PRODUCT");
+    internal static RenderGBufferLightingPackage Capture(ShaderProgram program,RenderGBufferLayout layout)
+    {
+        GBufferLightingShaderAuthoring.Validate(program,layout);
+        return new("<uncooked-declaration>",new(0,"",GBufferLightingShaderAuthoring.AbiFor(program),layout.ContentSha256,program.IrSha256,"",[],program.IrSha256+layout.ContentSha256),layout,program,null!,new(),"") {DeclarationOnly=true};
+    }
     private RenderGBufferLightingPackage(string path, RenderGBufferLightingManifest manifest, RenderGBufferLayout layout, ShaderProgram program, SpirvAsset asset, Dictionary<string, byte[]> files, string reflection)
     { PackagePath = path; this.manifest = manifest; Layout = layout; Program = program; this.asset = asset; ownedFiles = files; Reflection = reflection; }
     public static RenderGBufferLightingPackage Load(string path)

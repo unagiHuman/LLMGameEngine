@@ -24,8 +24,10 @@ public sealed unsafe partial class ForwardRenderer
         bool Initialized,long PreviousSequence,long BeforeSubmitted,SharedGpuFrame Frame);
     private long _sharedCopySubmitted;
     public SharedGpuConnection ConfigureGpuSharing(int consumerProcessId,uint width=1920,uint height=1080)
+        => ConfigureGpuSharingCore(consumerProcessId,width,height,false);
+    private SharedGpuConnection ConfigureGpuSharingCore(int consumerProcessId,uint width,uint height,bool localPresentation)
     {
-        Own();if(!_gpuSharingSupported)throw new NotSupportedException("GPU_SHARED_DEVICE_EXTENSIONS");if(consumerProcessId<=0||consumerProcessId==Environment.ProcessId)throw new RenderContractException("GPU_SHARED_CONSUMER_PID");if(_sharedConnection is not null)throw new RenderContractException("GPU_SHARED_ALREADY_CONNECTED");SharedGpuNative.ValidateCapabilities(_vk,_physical,width,height);
+        Own();if(!_gpuSharingSupported)throw new NotSupportedException("GPU_SHARED_DEVICE_EXTENSIONS");if(consumerProcessId<=0||consumerProcessId==Environment.ProcessId&&!localPresentation)throw new RenderContractException("GPU_SHARED_CONSUMER_PID");if(_sharedConnection is not null)throw new RenderContractException("GPU_SHARED_ALREADY_CONNECTED");SharedGpuNative.ValidateCapabilities(_vk,_physical,width,height);
         _sharedConsumerProcess=SharedGpuNative.OpenProcess(0x40,false,consumerProcessId);if(_sharedConsumerProcess==0)throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(),"GPU_SHARED_OPEN_CONSUMER");_sharedProcessOpened++;
         var uuids=SharedGpuNative.Uuids(_vk,_physical);try
         {

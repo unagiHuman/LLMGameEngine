@@ -26,11 +26,14 @@ public static partial class MaterialShaderAuthoring
 
     private static void ValidateSurface(ShaderProgram fragment,ShaderProgram vertex)
     {
+        if(IsStraightAlpha(fragment)&&(fragment.SurfaceOutputs!.Temporal is not null||fragment.Resources.Any(r=>r.Kind is not("texture2D" or "sceneLights")&&!RenderShadowSampling.IsShadow(r.Kind))))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_DEFAULT_INPUTS_REQUIRED");
+        if(IsStraightAlpha(fragment)&&vertex.IrSha256!=Vertex().IrSha256)throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_IDENTITY_VERTEX_REQUIRED");
         if(vertex.Resources.Length!=0||TextureResources(fragment).Length>MaterialProgramBinding.MaximumTextures||FieldResources(fragment).Length>MaterialProgramBinding.MaximumFields||ShadowResources(fragment).Length>RenderDirectionalShadow.MaximumMaps||fragment.Resources.Any(r=>r.Kind!="sceneLights"&&!RenderShadowSampling.IsShadow(r.Kind)&&(r.Kind=="storageBuffer"?r.Type!=ShaderValueType.Float4||r.Semantic!=ShaderSemantic.None:r.Kind is not("texture2D" or "textureCube")||r.Type!=ShaderValueType.Float4||r.Semantic is not(ShaderSemantic.LinearColor or ShaderSemantic.None))))throw new RenderContractException("MATERIAL_RESOURCE_UNSUPPORTED");
         if(UserUniforms(fragment).Length>MaterialProgramBinding.MaximumUniforms)throw new RenderContractException("MATERIAL_UNIFORM_CAPACITY");
         if(fragment.Stage!=ShaderStage.Fragment||fragment.SurfaceOutputs is null||fragment.OutputSemantic!=ShaderSemantic.LinearColor||
             vertex.Stage!=ShaderStage.Vertex||vertex.EntryPoint!="engineVertex"||vertex.OutputSemantic!=ShaderSemantic.None||vertex.SurfaceOutputs is not null)
             throw new RenderContractException("MATERIAL_SHADER_CONTRACT");
+        if(IsMasked(fragment)&&fragment.SurfaceOutputs.Temporal is not null)throw new RenderContractException("MATERIAL_MASKED_TEMPORAL_UNSUPPORTED");
         if((fragment.SurfaceOutputs.Temporal is not null)!=IsTemporal(fragment))throw new RenderContractException("MATERIAL_TEMPORAL_SURFACE_ENTRY");
         bool Reserved(string name)=>SurfaceReserved.Contains(name)||name.StartsWith("_engine",StringComparison.Ordinal);
         if(Reserved(fragment.EntryPoint)||fragment.NativeFunctions.Any(f=>Reserved(f.Name)))throw new RenderContractException("MATERIAL_SHADER_RESERVED_SYMBOL");
@@ -44,6 +47,7 @@ public static partial class MaterialShaderAuthoring
                 "metallic" or "roughness"=>p.Kind=="uniform"&&p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
                 "worldNormal"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldNormal,
                 "worldPosition"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldPosition,
+                "surfaceObserver"=>CastsMaskedShadow(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldPosition,
                 "worldTangent" or "worldBitangent"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldDirection,
                 "materialPreviousCameraRight" or "materialPreviousCameraUp"=>IsTemporal(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldDirection,
                 "materialPreviousCameraValid"=>IsTemporal(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Bool&&p.Semantic==ShaderSemantic.None,
@@ -65,7 +69,7 @@ public static partial class MaterialShaderAuthoring
         "f0","one","f","diffuse","specular","linear","mapped","local","world"
     };
 
-    private static string SurfaceHelpers(bool radiance=false,bool premultiplied=false)
+    private static string SurfaceHelpers(bool radiance=false,bool unitAlpha=false)
     {
         var text=new StringBuilder("""
         static bool _engineSurfaceInvalid;
@@ -89,7 +93,7 @@ public static partial class MaterialShaderAuthoring
         }
         """);
         string helpers=radiance?text.ToString().Replace("float normSquared=dot(s.normal,s.normal);","if(!_engineSurfaceFinite(s.lightingRadiance)||any(s.lightingRadiance<0))return false;float normSquared=dot(s.normal,s.normal);",StringComparison.Ordinal):text.ToString();
-        return premultiplied?helpers.Replace("s.baseColor.w!=1","(s.baseColor.w<0||s.baseColor.w>1)",StringComparison.Ordinal):helpers;
+        return unitAlpha?helpers.Replace("s.baseColor.w!=1","(s.baseColor.w<0||s.baseColor.w>1)",StringComparison.Ordinal):helpers;
     }
     private const string SurfaceSampling="""
         int2 engineAddressTexel(int2 p,int2 size,bool repeat)
@@ -137,6 +141,7 @@ public static partial class MaterialShaderAuthoring
         {
             "sampled"=>"engineSampleMaterial(i.uv,i.material.z,i.material.w)","factor"=>"i.color","uv"=>"i.uv",
             "metallic"=>"i.material.x","roughness"=>"i.material.y","worldNormal"=>"geometricNormal","worldPosition"=>"i.world",
+            "surfaceObserver"=>"frame.eyeExposure.xyz",
             "worldTangent"=>"_engineTangent","worldBitangent"=>"_engineBitangent",
             "opaqueDeviceDepth"=>"_engineOpaqueDepth.Load(int3(int2(i.position.xy),0))","fragmentDeviceDepth"=>"i.position.z",
             "opaqueRayDistanceGap"=>"_engineOpaqueRayDistanceGap(i.world,i.position)",
@@ -154,8 +159,8 @@ public static partial class MaterialShaderAuthoring
             source=Once(source,"+base*frame.lightColorAmbient.w)*frame.eyeExposure.w;","+base*frame.lightColorAmbient.w+_engineAuthoredSurface.emission)*frame.eyeExposure.w;");
             if(fragment.SurfaceOutputs!.LightingRadiance is not null)source=Once(source,"float3 linear=((diffuse+specular)*frame.lightColorAmbient.rgb*frame.lightDirectionIntensity.w*nl*visibility(i.world)+base*frame.lightColorAmbient.w+_engineAuthoredSurface.emission)*frame.eyeExposure.w;","float3 linear=(_engineAuthoredSurface.lightingRadiance+_engineAuthoredSurface.emission)*frame.eyeExposure.w;");
             string tail=hdr?" FragmentOutput o;o.color=float4(max(linear,0),1);":" linear=max(linear,0);";
-            string output=hdr&&IsPremultiplied(fragment)?" FragmentOutput o;o.color=float4(max(linear,0)*_engineAuthoredSurface.baseColor.w,_engineAuthoredSurface.baseColor.w);":tail;
-            return Once(source,tail," if(!_engineSurfaceFinite(linear)){"+invalid+"}\n"+output);
+            string output=hdr&&IsStraightAlpha(fragment)?" FragmentOutput o;o.color=float4(max(linear,0),_engineAuthoredSurface.baseColor.w);":hdr&&IsPremultiplied(fragment)?" FragmentOutput o;o.color=float4(max(linear,0)*_engineAuthoredSurface.baseColor.w,_engineAuthoredSurface.baseColor.w);":tail;
+            return Once(source,tail," if(!_engineSurfaceFinite(linear)){"+invalid+"}\n"+(IsMasked(fragment)?" if(_engineAuthoredSurface.baseColor.w<.5)discard;\n":"")+output);
         }
         const string vertexExpression="float4 world=i.position.x*i.m0+i.position.y*i.m1+i.position.z*i.m2+i.m3;";
         string forward=fixedForwardSource.Replace("\r\n","\n");
@@ -169,12 +174,13 @@ public static partial class MaterialShaderAuthoring
         const string insertion="[shader(\"fragment\")]\nFragmentOutput fragmentMain";
         forward=Once(forward,insertion,SurfaceSampling+"\n"+(IsBound(fragment)?BoundHelpers(fragment):"")
             +(fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name=="opaqueRayDistanceGap")?OpaqueRayDistanceHelper+"\n":"")+insertion);
-        string result=Scope(fs.GeneratedSource,fragment,"Fragment")+Scope(vs.GeneratedSource,vertex,"Vertex")+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,IsPremultiplied(fragment))+forward;
+        string result=Scope(fs.GeneratedSource,fragment,"Fragment")+Scope(vs.GeneratedSource,vertex,"Vertex")+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment))+forward;
         if(fixedHdrSource is not null)
         {
             string hdr=Once(fixedHdrSource.Replace("\r\n","\n"),"#include \"../w66-forward/forward.slang\"","");
             result+=Body(hdr,true);
         }
+        if(RenderGrassWind.IsMaterial(fragment))result=RenderGrassWind.WrapVertex(result,RenderGrassPopulationShader.IsQualityWind(fragment));
         result=WrapTemporalSurface(result,fragment);
         return RequiresOpaqueDepth(fragment)?"[[vk::binding(3,0)]] Texture2D<float> _engineOpaqueDepth;\n"+result:result;
     }

@@ -108,7 +108,7 @@ internal sealed class RenderMaterialHashCache
             +(binding.Cubes.Count>0?"\ncubes="+string.Join('\n',binding.Cubes.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+p.Value.ContentSha256)):"")
             +(binding.Shadows.Count>0?"\nshadows="+string.Join('\n',binding.Shadows.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+declaredShadowHash(p.Value))):"");
         if(binding.Fields.Count>0)values+="\nfields="+string.Join('\n',binding.Fields.OrderBy(p=>p.Key,StringComparer.Ordinal)
-            .Select(p=>p.Key+"="+p.Value.ResourceId+"|"+p.Value.Width+"|"+p.Value.Height+"|"+p.Value.Filter+"|"+p.Value.Address));
+            .Select(p=>p.Key+"="+p.Value.ResourceId+"|"+p.Value.Width+"|"+p.Value.Height+"|"+p.Value.Filter+"|"+p.Value.Address+(p.Value.LayerRows!=0?"|layeredRows="+p.Value.LayerRows+"|sliceHeight="+p.Value.SliceHeight:"")));
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(values)));
     }
 }

@@ -64,8 +64,8 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void RecordDeferredFrameSource(PreparedDeferredFrame prepared)
     {
-        var uploaded=new MemoryBarrier{SType=StructureType.MemoryBarrier,SrcAccessMask=AccessFlags.HostWriteBit,DstAccessMask=AccessFlags.UniformReadBit|AccessFlags.VertexAttributeReadBit};
-        _vk.CmdPipelineBarrier(_command,PipelineStageFlags.HostBit,PipelineStageFlags.VertexInputBit|PipelineStageFlags.VertexShaderBit|PipelineStageFlags.FragmentShaderBit,0,1,in uploaded,0,null,0,null);
+        var uploaded=new MemoryBarrier{SType=StructureType.MemoryBarrier,SrcAccessMask=AccessFlags.HostWriteBit,DstAccessMask=AccessFlags.UniformReadBit|AccessFlags.VertexAttributeReadBit|(_grassPopulationActive?AccessFlags.ShaderReadBit:0)};
+        _vk.CmdPipelineBarrier(_command,PipelineStageFlags.HostBit,PipelineStageFlags.VertexInputBit|PipelineStageFlags.VertexShaderBit|PipelineStageFlags.FragmentShaderBit|(_grassPopulationActive?PipelineStageFlags.ComputeShaderBit:0),0,1,in uploaded,0,null,0,null);
         prepared.DrawCalls=RecordGBufferDraw(prepared.GeometryTarget,prepared.Geometry);
         RecordGBufferLighting(prepared.LightingTarget,prepared.Lighting);
         if(prepared.Guides is not null)RecordGBufferLighting(prepared.GuidesTarget!,prepared.Guides);

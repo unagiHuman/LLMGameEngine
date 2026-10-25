@@ -13,20 +13,39 @@ public sealed partial class ShaderDevelopmentCooker
         => CookGBufferLighting(definition.Program, definition.Layout, cancellation);
     public RenderGBufferLightingCookProduct CookGBufferLighting(ShaderProgram program, RenderGBufferLayout layout, CancellationToken cancellation = default)
     {
-        Own(); cancellation.ThrowIfCancellationRequested(); GBufferLightingShaderAuthoring.Validate(program, layout);
-        var generated = GBufferLightingShaderAuthoring.Generate(program); Require(generated); string source = GBufferLightingShaderAuthoring.Wrap(program, layout, generated);
-        string sourceHash = PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source));
-        string key = Key(program.IrSha256, sourceHash, GBufferLightingShaderAuthoring.AbiFor(program), "gbuffer-lighting-v1\n" + layout.ContentSha256);
-        if (gBufferLightingCache.TryGetValue(key, out var files)) { var owned = RenderGBufferLightingPackage.LoadFiles(files); CacheHits++; return new(owned, key, true); }
-        Capacity(); string compiler = CompilerForJob(); cancellation.ThrowIfCancellationRequested();
+        Own(); cancellation.ThrowIfCancellationRequested();
+        if (declarationOnly)
+            return new(RenderGBufferLightingPackage.Capture(program, layout), program.IrSha256 + layout.ContentSha256, false);
+        string sourceHash, key;
+        using (MeasureCpu(CookCpuStage.Dependency))
+        {
+            var dependency = ResolveLightingDependency(program, layout);
+            sourceHash = dependency.SourceSha256; key = dependency.DependencyKey;
+        }
+        if (gBufferLightingCache.TryGetValue(key, out var files))
+        {
+            var owned = LoadOrReuseCookPackage("gbuffer-lighting", key, files, RenderGBufferLightingPackage.LoadFiles,
+                p => p.Manifest.ProgramIrSha256 == program.IrSha256 && p.Manifest.LayoutSha256 == layout.ContentSha256 &&
+                    p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == GBufferLightingShaderAuthoring.AbiFor(program));
+            CacheHits++; return new(owned, key, true);
+        }
+        if (TryRestoredCookCache("gbuffer-lighting", key, gBufferLightingCache, RenderGBufferLightingPackage.LoadFiles,
+            p => p.Manifest.ProgramIrSha256 == program.IrSha256 && p.Manifest.LayoutSha256 == layout.ContentSha256 &&
+                p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == GBufferLightingShaderAuthoring.AbiFor(program),
+            p => p.ExportFiles(), out RenderGBufferLightingPackage? reused))
+            return new(reused!, key, true);
+        Capacity(); cancellation.ThrowIfCancellationRequested();
         if (TryPersistent("gbuffer-lighting", key, RenderGBufferLightingPackage.LoadFiles,
             p => p.Manifest.ProgramIrSha256 == program.IrSha256 && p.Manifest.LayoutSha256 == layout.ContentSha256 &&
                 p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == GBufferLightingShaderAuthoring.AbiFor(program),
             out RenderGBufferLightingPackage? restored))
-        { Store(gBufferLightingCache, key, restored!.ExportFiles()); return new(restored, key, true); }
+        { files = ExportCookProduct(restored!, p => p.ExportFiles()); Store(gBufferLightingCache, key, files); RetainCookPackage("gbuffer-lighting", key, restored!, files); return new(restored!, key, true); }
+        string compiler = CompilerForJob(); cancellation.ThrowIfCancellationRequested();
         string output = Path.Combine(outputRoot, "cook-" + (++attempt).ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
-        var package = CookGBufferLightingCore(program, layout, output, cancellation, compiler, CompilerStarted, CompilerCompleted, ReflectionEncoding);
-        files = package.ExportFiles(); Store(gBufferLightingCache, key, files); PublishPersistent("gbuffer-lighting", key, files); CookCount++; return new(package, key, false);
+        RenderGBufferLightingPackage package;
+        using (MeasureCpu(CookCpuStage.ColdCook))
+            package = CookGBufferLightingCore(program, layout, output, cancellation, compiler, CompilerStarted, CompilerCompleted, ReflectionEncoding);
+        files = ExportCookProduct(package, p => p.ExportFiles()); Store(gBufferLightingCache, key, files); PublishPersistent("gbuffer-lighting", key, files); CookCount++; return new(package, key, false);
     }
     public static RenderGBufferLightingPackage CookGBufferLightingToDirectory(ShaderProgram program, RenderGBufferLayout layout, string engineRoot, string outputDirectory, CancellationToken cancellation = default)
     { cancellation.ThrowIfCancellationRequested(); return CookGBufferLightingCore(program, layout, outputDirectory, cancellation, VerifyCompiler(engineRoot)); }

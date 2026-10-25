@@ -1,0 +1,76 @@
+LLMGameEngine / MLRagdollTest 容量管理（2026-10-17更新）
+
+Windowsタスク「Codex Project Storage Maintenance」がログオン時と6時間ごとに実行します。
+PCの電源が切れている／ユーザー未ログオンの場合は次回ログオン時に処理します。
+1プロジェクトの処理時間は原則5分まで。残りは次の実行へ回します。
+関連プロセスが動いているプロジェクト、使用中ファイル、リンク先は処理を見送ります。
+
+キャッシュ: 7日を過ぎた中間生成ファイルを整理。中間キャッシュがLLMGameEngine 8GiB、MLRagdollTest 4GiBを超える場合は古い順に整理します。直近3日以内のファイルは保護するため、この上限は整理の目安です。
+対象: LLMGameEngine .cache内の既存中間キャッシュに加え、src/tests/artifacts内で対応csprojまたはNuGet復元マーカーを確認したobjとPythonバイトコードを整理します。MLRagdollTestは既存のTools・Library対象に加え、results内の古いPythonバイトコードを整理します。objとして明示保存した検証記録、snapshot、worktrees、states、products、models、checkpoints、仮想環境、リンク先は追加対象から除外します。
+NuGet/SDK/仮想環境、受理済みproducts、ソース、モデル、チェックポイント、固有の検証結果は自動削除しません。
+3日以上前のJSON/JSONL/NDJSON/log/TSV/CSV（64KiB以上）とDLL/PDB/OBJ/EXE/Unity assets/resS/bytes/RGBA/BMP/packet/SPV/O/LIB/A/ETL・閉じたSQLite/DB（1MiB以上）は、32ファイルずつNTFS圧縮。元のパス・内容・長さ・更新日時を維持します。新規run中のログは圧縮しません。
+
+MLRagdollTest Tools/log_index.py: SQLite派生索引は2GiB上限。上限超過の更新はエラーとし、原本と既存の確定済み索引を保全します。定期の全面索引構築は行いません。必要なscopeだけ索引化してください。
+空き容量ガード: 新規の主要CLIビルド／SDK build・setup／training_runner runは空き20GiB未満で開始を拒否。受理済みビルドキャッシュの再利用は許可します。supervisor実行中は15秒間隔で確認し、空き5GiB未満なら自分のJobだけを終了して異常理由を記録します。キャッシュ整理で十分回収できない場合、保存済み原本の移動等が必要です。
+engine.ps1以外を直接実行する全検証helperや、supervisorを経由しない手動プロセスには開始ガードが適用されない場合があります。
+
+手動確認（削除なし）:
+pwsh -NoProfile -File C:\Users\tiger\UnityProj\LLMGameEngine\eng\maintain-storage.ps1
+pwsh -NoProfile -File C:\Users\tiger\UnityProj\MLRagdollTest\Tools\maintain-storage.ps1
+実際に整理する場合は末尾に -Apply。
+
+設定: 各スクリプトと同じフォルダのstorage-policy.json（cacheMaxGiB/cacheMaxAgeDays/logMinAgeDays/maxSeconds）。
+記録: LLMGameEngine .cache/storage-maintenance/history.jsonl、MLRagdollTest .runner/storage-maintenance/history.jsonl。
+記録は約1MiBで1世代ローテーションし、記録自体の増え過ぎを防ぎます。
+自動実行だけを停止: Disable-ScheduledTask -TaskName 'Codex Project Storage Maintenance'
+再開: Enable-ScheduledTask -TaskName 'Codex Project Storage Maintenance'
+
+変更は今回の作業分だけです。既存の未コミット変更に対してcommit/pushは実施していません。
+
+2026-10-12: 圧縮と削除の対象から除外済みのworktreeの常駐Webサーバー、および外部のCUA Nodeプロセスが持つ作業ディレクトリ情報は、使用中判定に含めません。本体のUnity/ビルド/学習プロセスと使用中ファイルは引き続き保護します。
+
+2026-10-16: 新規出力の保存時圧縮を設定。LLMGameEngine artifacts、MLRagdollTest results/Builds、および既存worktreeのartifactsにNTFS圧縮の継承属性を設定しました。既存ファイルを再帰圧縮せず、親・主要な既存コンテナーの属性だけを設定しています。定期整理でも主出力ルートの継承設定を維持します。これは出力先のファイルシステム属性であり、タスク停止とは別の設定です。
+旧ファイルは更新日時と作成日時が両方3日以上前のものを対象にします。MLRagdollTest Buildsも対象。SQLite/DBはwal/shm/journalがある場合は見送り。実割当が既に論理サイズより小さいものは再圧縮せず、長いパスはWindows標準のファイル圧縮APIで処理します。ソース・モデル・チェックポイント・使用中ファイルの保護と既存の容量ガードは維持します。
+設定を行った全ディレクトリの元属性と今回の処理記録: C:\Users\tiger\Documents\Codex\2026-10-06\pc\work\20261016-output-compression-settings.json
+
+2026-10-17: 古い中間物と派生ログ索引を自動整理へ追加。
+中間物は更新日時・作成日時の両方が3日以上前であることを確認し、7日経過または中間キャッシュの容量目安超過時に古い順に整理します。新しくコピーされた旧日付ファイルも3日間保護します。追加範囲のbin/runtime・完成品・固有の実験ログは削除しません。__pycache__内も.pyc/.pyoだけが対象です。
+artifacts/resultsの直下フォルダーは1回32個まで巡回し、時間を使い切った場合も次回は次の範囲から調べます。調査だけで制限時間を使い切らず、対象列挙と削除の時間を確保します。巡回位置はstorage-maintenance/generated-cursor.jsonに保存します。規模や保護中データにより容量目安を超えることがあります。
+MLRagdollTestの.runner/log_index/index.sqliteだけは、3日以上更新・作成がなく512MiBを超える場合、または7日以上経過した場合に削除します。512MiBは整理の基準で、Tools/log_index.pyの書込み上限2GiBは従来通りです。indexMaxMiB/indexMinIdleDays/indexMaxAgeDaysで調整できます。
+索引の利用・書込み中、関連プロセスの実行中、-wal/-shm/-journalがある場合は削除しません。resultsのaccepted.sqlite、原本ログ、モデル、集計結果、索引の管理JSONは対象外です。索引削除数とサイズはhistory.jsonlのindexDeletedFiles/indexDeletedBytesへ記録します。
+必要な索引だけ、MLRagdollTestルートで .venv-mlagents\Scripts\python.exe -B Tools\log_index.py build --scope <対象resultsルート> として再生成できます。全resultsの定期再構築は行いません。
+実行予定は既存のWindowsタスク「Codex Project Storage Maintenance」のログオン時・6時間ごとのままです。
+
+2026-10-18: 旧ビルドの同一payload集約と保管庫保護
+LLMGameEngine artifacts/windows-foundation と MLRagdollTest results の旧ビルドにある同一SHA256のDLL/EXE/PDB等を .storage-shared-payloads/sha256 に集約しました。ソース・モデル・checkpoint・固有設定・状態保存・稼働中Playerは保持しています。
+旧ビルドを再実行する前は、各対象の RESTORE_SHARED_BUILD_PAYLOADS_20261018.txt にある restore-build.ps1 -Scope <旧出力名> を実行してください。保管庫のSHA照合後、元のファイル名と日時で復元します。異なる既存ファイルは上書きしません。
+.storage-shared-payloads は復元の正本であり不要キャッシュではありません。maintain-storage.ps1 の生成物探索から明示除外しました。復元先が存在する間は保管庫と台帳を削除しないでください。
+MLRagdollTestのログ整理は今回の明示指示に基づく非可逆の要点化です。終了記録・jobActive=0・使用中入力の除外を個別確認し、固定一覧のログと検証済みDBに対応する通信記録のみを削除しました。要点は各runの _STORAGE_ESSENCE_20261018 にあります。既存の判断・採否と将来のログ自動削除設定は変更していません。
+詳細: C:\Users\tiger\Documents\Codex\2026-10-06\pc\outputs\追加整理結果_20261018.json
+
+2026-10-19: 追加整理（ユーザー明示指示）
+旧LLMGameEngine出力の完全一致データを追加集約。対象ルートのRESTORE_OLDER_ARTIFACTS_20261019.txt／RESTORE_SHARED_EVIDENCE_20261019.txtを参照し、再利用前に復元する。
+artifacts/windows-foundation/.storage-shared-payloads/RESTORE_OLDER_ARTIFACTS_MANIFEST_20261019.jsonとrestore-older-artifacts-20261019.ps1を追加。20261018の台帳・payloadは保持している。保管庫は不要キャッシュとして削除しない。
+MLRagdollTestは終了済みの固定一覧のログ・accepted DBを非可逆の選択集計にし、gzip読戻し検証後に原本と重複通信を削除。各runの_STORAGE_ESSENCE_20261019/README.txtと圧縮要点を参照。
+新しいSQLiteのチャンク参照は既存read-only codecで全accepted行を復号・集計。モデル・learner/checkpoint・開始状態・teacher資産・既存の結果と採否は保持。生軌跡・配列・通信本文は復元不可。
+削除済み原本を参照する派生log_index/index.sqliteは排他確認後に退役。必要な現存scopeだけ再索引し、全resultsの再構築はしない。
+今回のログ要点化は明示指示に対する一度の整理。今後の無条件なログ削除や既存の自動整理スケジュール・閾値は変更していない。
+詳細: C:\Users\tiger\Documents\Codex\2026-10-06\pc\outputs\追加整理結果_20261019.json
+
+2026-10-21: 容量不足に対する追加整理（ユーザー明示指示）
+終了・Job0・停止時間を確認した固定一覧のMLRagdollTest旧ログ/DBを選択集計し、原本SHA・全行件数・異常/欠測とgzip読戻しを検証してから非可逆に原本を削除。各runの_STORAGE_ESSENCE_20261021とREADMEを参照。現在のNone/right-stepとspec参照の入力root、モデル/learner/checkpoint、開始状態/config/teacher/既存判断/以前のessenceは保護。
+旧ビルドは3日以上停止した範囲の同一SHA256 DLL等に限定し、既存の読み取り専用payloadへ集約。各対象rootのRESTORE_RETIRED_20261021.txtに従い、再利用前に復元する。新台帳RESTORE_ml_20261021.json／RESTORE_llm_20261021.jsonとrestore-retired-20261021.ps1は各projectの既存.storage-shared-payloadsに保存。過去台帳とpayloadは保持。
+.storage-shared-payloadsは復元正本であり、不要cacheとして削除しない。最新Player・Source・固有設定/状態/製品と旧canonical buildは保持。
+再生成可能な旧ログ索引のみ排他確認後に退役。必要な現存scopeだけ再索引し、全resultsの定期再構築は行わない。
+今回のログ要点化は明示指示に対する一度の整理であり、今後の無条件な生ログ削除、自動整理のスケジュール/閾値、学習開始の容量guardは変更していない。
+対象・抽出code・検証結果: C:\Users\tiger\Documents\Codex\2026-10-06\pc\work\cleanup-20261021
+最終報告: C:\Users\tiger\Documents\Codex\2026-10-06\pc\outputs\追加整理結果_20261021.json
+20261021の復元は今回差分のみ。過去のRESTORE_*.txtやrestore-shared-runtime.ps1がある旧出力では、過去分の復元も先に実行してください。複数回の整理を受けた旧ビルドは複数の復元手順が必要です。
+
+2026-10-21: artifactsの無劣化整理
+LLMGameEngine/artifactsの古い生成物を固定一覧でNTFS圧縮し、同一サイズ・同一更新日時・同一SHA256の重複実体をハードリンクで統合。元の保存先と内容・最終更新日時は保持している。統合した旧生成物は読み取り専用のため、編集や再ビルドには別の出力先を使うか、別の場所へコピーしてから編集する。共有ファイルの属性解除は他の共有先にも反映される。
+作成日時は共有実体の日時になり、元の日時は固定一覧に保存。今回の統合分は読み取り・実行前の復元不要だが、以前のRESTORE_*.txtにある退役分の復元手順は引き続き有効。既存.storage-shared-payloadsと台帳、source/state/model/checkpoint、稼働中・新しい製品、固有の検証結果は保持。
+全候補の完了または明示的な保護を確認し、重複して確認していた補助走査は終了。容量は最終ファイルIDごとに一度だけ集計する。自動整理のスケジュールや削除期限は変更していない。
+詳細: artifacts/ARTIFACTS_STORAGE_20261021.txt
+結果: C:\Users\tiger\Documents\Codex\2026-10-06\pc\outputs\artifacts整理結果_20261021.json
+台帳・コード・検証結果: C:\Users\tiger\Documents\Codex\2026-10-06\pc\work\artifacts-cleanup-20261021

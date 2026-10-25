@@ -1,4 +1,12 @@
+2026-10-24：[N2 GPU草の配置・選別・compaction／Indirect](nature-gpu-grass-indirect-progress.md)を追加。整数heightfield／seed配置、cameraとlightの独立した安定prefix scan、160byte instance／20byte indexed-indirect引数をGPUへ接続。owned Scene9／Web13／GBuffer package2、SDK33profile／1192payload・参照2374file。Sourceなし3空cache／空EM_CACHEの3Runtime各97条件、保存／PCM・Scene結果同byte。両Windows各180Present・renderer442/442／handle9/9、8PNG組同byte。227株のCPU参照一致、近景instance414→110・影414保持／各4Indirect call、選別有無のColor／Depth／ID／影完全一致・風影874texel変化。実Chrome23＋Scene66／Intel1088×520、418→120・影418保持／風影818texel変化、trusted12／近遠・右drag・W/S・保存復元・終了GPU0／audio closed。配布SDKのGPU端数／最大／単体／全除外／負高さ5条件も成功。GPU stage近／遠中央値Core3.271／2.761、Native2.523／2.893、Chrome24.707／24.379ms、Chrome追加Compute約0.20ms。旧481payloadと1MiB／64MiB／Web256MiB・配置診断4MiB枠保持、専用中間物／Temp論理4582121614byte整理。起動eng/play-nature-gpu-grass-indirect.ps1。単一map／opaque固定Mesh・16方向yawの限定対応。Hi-Z遮蔽・密度／材質／時間品質・N3以後／49カテゴリと写実品質・全frame60FPSは継続。
+
+2026-10-24：[N2 GPU草・頂点風と一括描画](nature-gpu-grass-progress.md)を追加。根元固定matrix＋64Hz時計・二乗曲げ／法線を色とmasked影へ共通接続し、owned Scene8／Web12・SDK33profile／1175payload・参照2368fileを出力。Sourceなし3空cache／空EM_CACHEの3Runtime各94条件、保存／PCM同byte。両Windows各180Present・renderer422/422／handle9/9、8PNG組同byte。草414instanceの色4／影4drawと個別描画のColor／Depth／ID／影完全一致、clockのみのID18187pixel／影868texel変化・静的upload再利用。実Chrome23＋Scene63／Intel1088×520、草418instance／各4draw・影821texel変化、trusted12／右drag・W/S・近遠・保存復元・終了GPU0／audio closed。GPU stage近／遠中央値Core1.918／1.791、Native1.922／1.795、Chrome13.828／11.600ms。Native近景p95約49msを保持し、安定60FPS未達。旧466payloadと1MiB／64MiB／Web256MiB／診断4MiB枠保持、専用中間物／Temp論理4478423644byte整理。起動eng/play-nature-gpu-grass.ps1。配置・距離選別はCPU、Compute／compaction／Indirectは次工程。試作形状・密度／材質・風Motion／Temporal・impostor・N3以後／49カテゴリと写実品質は継続。
+
+2026-10-24：[N2 入れ子LOD・草の連続密度](nature-vegetation-transition-progress.md)を追加。共通UV rank／主描画observerのSurfaceで色・影を連続coverage化し、完全fade＋保守半径の外側のみ詳細instanceを除去。SDK33profile／1160payload・参照2364file。Sourceなし3空cache／空EM_CACHEの3Runtime各84条件、保存／PCM同byte。両Windows各180Present・近遠／mouse／接地歩行・renderer422/422／handle9/9、8PNG組同byte。実Chrome18＋Scene53／trusted12・右drag／W/S往復・保存復元・終了GPU0／audio closed。固定camera／影投影で単調fadeと距離戻しのID／影完全一致、旧451payload保持。GPU stage近／遠中央値Core2.366／2.203、Native2.391／2.649ms（RTX1080p）、Chrome13.894／12.845ms（Intel1088×520）。1MiB／64MiB／Web256MiB／診断4MiB枠保持、専用中間物／Temp論理5386987650byte整理。共有export2領域は自動承認レビュー拒否のため保持。起動eng/play-nature-vegetation-transition.ps1。入れ子card限定で、実形状／材質・coverage mip／subpixelちらつき・風Motion／Temporal・impostor・N3以後／49カテゴリ・全frame60FPSは継続。
+
 # LLMによるゲーム生成 — 共通制作基盤と優先ロードマップ
+
+2026-10-18：ユーザー提供のP0 20・P1 20・P2 9カテゴリを[ポン出し基盤の実装バックログ](instant-game-capability-roadmap.md)へ採用した。LG1〜LG5の具体的な不足・依存・完了条件を対応付け、Scene Graph → Prefab → GLB取込から順次実装する。既存機能を照合し、基盤の再実装を避ける。全カテゴリの完了は未達。
 
 2026-10-08の「開発済み機能と現代的エンジンの不足」「LLM生成を考えると何が必要か」という議論を、ユーザーの依頼で追加計画へ反映する。対象は、LLMと生成ツールがC#・Scene・素材を制作し、実行結果を観測して修正する開発工程。LLMを配布ゲームの実行時依存にする計画とは別である。
 
@@ -9,6 +17,8 @@
 LLMはゲームルール、Component／System、Scene配置、UI構成、敵の判断、演出、Shaderや手続きGeometryを制作できる入口を使う。エンジンは、その生成物を受け入れる型・寿命・座標・色空間・入力・保存・実行能力と、修正に使える診断を提供する。生成するコードの量を増やすことだけで、未対応の実行能力や制作効率の改善を達成済みとしない。
 
 [LLM向け描画制作ロードマップ](llm-rendering-authoring-roadmap.md)の四層、公開Pass／Resourceによる自由な構成、Cook済み実行・NativeAOT・Simulation境界は維持する。本書は描画を含むゲーム制作全体の優先順を補う。[UE相当機能対応表](../spec/ue-rendering-capability-roadmap.md)の長期目標も維持し、初期の生成ゲームに必須な能力と、作品に応じて追加する能力を分ける。
+
+2026-10-24の方針追加：[自然環境表現ロードマップ](nature-world-expression-roadmap.md)で、theHunter: Call of the Wildを具体的な制作基準に加える。共通SDKとLLMの制作・修正ループを使い、Terrain・植生・風・光／天候・広域World・動物・環境音を同じ歩行シーンへ接続する。UEの長期機能範囲と既存pilotの成果は維持し、今後の表現開発の着手順は同書のN0〜N7に従う。
 
 [2026-09-30長期計画](CSharp_LLM_First_Engine_LongTerm_Plan_2026-09-30.md)と[104週計画](CSharp_LLM_First_Engine_Weekly_Plan_104w.md)は原本として保持する。本書のLG0〜LG5はLLMゲーム生成の工程番号であり、原計画のGate番号とは別である。段階番号は依存順を示し、暦週・工数・完成予定日ではない。本書の保存は機能実装・branch統合・全工程着手・正式受入の完了を意味しない。
 
@@ -72,6 +82,8 @@ LG1・LG2を土台とし、LG3・LG4は代表ゲームが使う範囲から進�
 
 一般透明材質、local light Shadow、高度GI／RT／virtual geometryなど、現代的エンジンとの機能差は長期対応表へ残す。LLM生成を理由に削除せず、初期生成ゲームの必須能力と分離する。現在の海・大気の品質／性能工程も専用進捗で追い、本文の追加をその達成扱いにしない。
 
+自然環境の代表課題では、上表のTerrain／foliage・World streaming、四足動物のAnimation／移動と環境音を優先する。従来の「作品に応じて追加」は維持しつつ、今回その対象作品を明示して前へ進める。狩猟の全ゲームルールやonline機能は、この表現課題の初回必須条件には含めない。
+
 ## 6. 代表制作課題と判定
 
 初回pilot候補は、単一の小Sceneで**移動→鍵を拾う→扉を開く→目標へ到達**する3Dゲーム。title／pause、HUD、効果音、設定、Save／Loadを含め、複雑なrig・Navigation・広域Worldを初期必須にしない。これは次の実装範囲を選ぶための提案であり、今回ゲームを生成・実行した結果ではない。
@@ -109,4 +121,4 @@ LG1・LG2を土台とし、LG3・LG4は代表ゲームが使う範囲から進�
 | LG5 制作pilot・評価 | W76の小型ゲーム、W90／W92／W98の作品・LLM・外部利用。pilotと正式受入を分ける |
 | 条件付き拡張・横断性能 | E06／E07／E08／E12／E16、W70／W94／W96／W102など。機能追加と製品性能／対応Targetを別に判定 |
 
-次に具体化する候補は、LG0で使う製品とSDKを選び、LG1／LG2の最小接続と代表課題の状態・入力・成功条件を決めること。その課題に不足するLG3／LG4の公開契約から実装範囲を選ぶ。既存機能の未接続は接続工程とし、新しいエンジン実行能力が必要な場合は一般公開APIとして追加する。
+[N0の固定／N1のTerrain・地表・接地歩行](nature-terrain-progress.md)はSourceなし3Runtime／実ブラウザーまで限定受入。[N2のseed配置・風・cutout影・離散LOD／密度](nature-vegetation-progress.md)も限定受入。次は[自然環境N2](nature-world-expression-roadmap.md)の形状・材質と時間品質、密度／LOD crossfade・impostorと風Motionを進める。LG1／LG2の制作・観測を共通経路として使い、未接続の機能は接続工程、新しい実行能力は一般公開APIとして追加する。初期の小型pilotとLG0〜LG5の未達は継続して管理する。

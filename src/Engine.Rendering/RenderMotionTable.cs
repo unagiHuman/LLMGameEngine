@@ -17,6 +17,8 @@ public sealed class RenderMotionFrame
     private readonly Dictionary<uint,string> objectMeshes;
     private readonly Dictionary<string,CpuDeformationSnapshot> cpuDeformations;
     private readonly string? temporalResetReason;
+    private HashSet<uint> crossfading = new();
+    internal bool HasCrossfade(uint id) => crossfading.Contains(id);
     private sealed class CpuDeformationSnapshot
     {
         internal readonly Vector3[] Positions;
@@ -46,7 +48,7 @@ public sealed class RenderMotionFrame
         var objects=input.Scene.Instances.Select(i=>new RenderMotionObject(i.ObjectId,i.SourceEntityId,i.MotionIdentity,hashes[input.Scene.Meshes[i.MeshIndex].Id],materialVertexHashes is not null?materialVertexHashes[input.Scene.Materials[i.MaterialIndex].Id]:vertexHash,i.World)).OrderBy(i=>i.ObjectId).ToArray();
         var objectMeshes=input.Scene.Instances.ToDictionary(i=>i.ObjectId,i=>input.Scene.Meshes[i.MeshIndex].Id);
         var cpuDeformations=input.Scene.Meshes.Where(m=>m.FixedTopologyMotion).ToDictionary(m=>m.Id,m=>new CpuDeformationSnapshot(m),StringComparer.Ordinal);
-        return new(input.Binding,input.Scene.Camera,objects,objectMeshes,cpuDeformations,input.TemporalResetReason);
+        return new(input.Binding,input.Scene.Camera,objects,objectMeshes,cpuDeformations,input.TemporalResetReason){crossfading=input.Scene.Instances.Where(i=>i.LodCrossfade is not null).Select(i=>i.ObjectId).ToHashSet()};
     }
 
     /// <summary>Match this candidate's indexed CPU surface to a caller-supplied previous successful owner frame.
@@ -134,7 +136,7 @@ public sealed class RenderMotionTable
         for(int i=0;i<objects.Length;i++)
         {
             var o=objects[i];int offset=HeaderFloatCount+i*ObjectFloatCount;values[offset]=BitConverter.UInt32BitsToSingle(o.ObjectId);
-            if(valid&&!string.IsNullOrWhiteSpace(o.MotionIdentity)&&known.TryGetValue(o.ObjectId,out var p)&&o.SourceEntityId==p.SourceEntityId&&o.MotionIdentity==p.MotionIdentity&&o.MeshHash==p.MeshHash&&o.VertexHash==p.VertexHash&&Affine(o.World)&&Affine(p.World)&&Matrix4x4.Invert(o.World,out var inverse))
+            if(valid&&!current.HasCrossfade(o.ObjectId)&&!previous!.HasCrossfade(o.ObjectId)&&!string.IsNullOrWhiteSpace(o.MotionIdentity)&&known.TryGetValue(o.ObjectId,out var p)&&o.SourceEntityId==p.SourceEntityId&&o.MotionIdentity==p.MotionIdentity&&o.MeshHash==p.MeshHash&&o.VertexHash==p.VertexHash&&Affine(o.World)&&Affine(p.World)&&Matrix4x4.Invert(o.World,out var inverse))
             {var transform=inverse*p.World;if(RenderMath.Finite(transform)){values[offset+1]=1;WriteMatrix(values,offset+4,transform);transforms.Add(o.ObjectId,transform);}}
         }
         return new(values,view,old,transforms,valid,objects.Length,width,height);

@@ -60,7 +60,7 @@ public sealed unsafe partial class ForwardRenderer
         _vk.GetPhysicalDeviceProperties(_physical,out var properties);
         foreach(var definition in declarations.Select(g=>g.First()))
         {
-            if(_pipelinePaths?.ColorPipeline?.Composition?.SceneId!=definition.SceneId)throw new RenderContractException("RENDER_SHADOW_SCENE");
+            if((_pipelinePaths?.ColorPipeline?.Composition?.SceneId??_pipelinePaths?.ColorPipeline?.Deferred?.SceneId)!=definition.SceneId)throw new RenderContractException("RENDER_SHADOW_SCENE");
             if(!Capabilities.DepthAttachmentSampled)throw new RenderContractException("RENDER_SHADOW_DEPTH_UNSUPPORTED");
             int count=ShadowMapCount(definition);
             if(properties.Limits.MaxUniformBufferRange<208)throw new RenderContractException("RENDER_SHADOW_GPU_LIMIT");
@@ -102,8 +102,8 @@ public sealed unsafe partial class ForwardRenderer
             _uniformBytes.CopyTo(bytes);Matrix(MemoryMarshal.Cast<byte,float>(bytes),16,ShadowMapProjection(target.Definition,index));Write(target.Maps[index].Uniform!,bytes);
         }
     }
-    private static bool GBufferUsesMaterialShadows(GBufferTarget target)
-        =>target.Programs.Values.Any(p=>MaterialShaderAuthoring.ShadowResources(p.Fragment).Length>0);
+    private bool GBufferUsesMaterialShadows(GBufferTarget target)
+        =>target.Programs.Values.Any(p=>MaterialShaderAuthoring.ShadowResources(p.Fragment).Length>0)||HasLateMaterialShadows;
     private IEnumerable<DirectionalShadowTarget> GBufferMaterialShadowTargets(GBufferTarget target)
         =>GBufferUsesMaterialShadows(target)?_directionalShadows.Values.Where(s=>s.Definition.SceneId==target.Handle.SceneId):[];
     private bool IsDeferredLayerGBuffer(GBufferTarget target)
@@ -179,10 +179,14 @@ public sealed unsafe partial class ForwardRenderer
     {
         var depth=target.Depth;var clear=new ClearValue{DepthStencil=new(1,0)};var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_shadowPass,Framebuffer=depth.Framebuffer,RenderArea=new(new(0,0),new(depth.Image.Width,depth.Image.Height)),ClearValueCount=1,PClearValues=&clear};
         _vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(depth.Image.Width);target.CasterDraws=0;
+        _grassShadowInstances=0;_grassShadowDraws=0;
         for(int i=0;i<instances.Count;i++)if(instances[i].CastShadow)
         {
-            string material=scene.Materials[instances[i].MaterialIndex].Id;BindMaterialProgram(_materials[material],depth.Set,true);Draw(scene,instances[i],i,1);target.CasterDraws++;_materialProgramsDrawnShadow.Add(material);
+            int count=1;if(_grassBatching&&instances[i].GpuGrassWind)while(i+count<instances.Count&&instances[i+count].GpuGrassWind&&instances[i+count].CastShadow&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex)count++;
+            string material=scene.Materials[instances[i].MaterialIndex].Id;BindMaterialProgram(_materials[material],depth.Set,true);Draw(scene,instances[i],i,count);target.CasterDraws++;_materialProgramsDrawnShadow.Add(material);
+            if(instances[i].GpuGrassWind){_grassShadowInstances+=count;_grassShadowDraws++;}i+=count-1;
         }
+        if(_grassPopulationActive){for(int b=0;b<4;b++){var id=_grassPopulation!.Definition.Batches[b].MaterialId;BindMaterialProgram(_materials[id],depth.Set,true);DrawGrassIndirect(b,1);target.CasterDraws++;_grassShadowDraws++;_materialProgramsDrawnShadow.Add(id);}_grassShadowInstances=-1;}
         _vk.CmdEndRenderPass(_command);
     }
     private bool ApplyDirectionalShadowBarrier(GraphBarrier barrier)

@@ -10,6 +10,8 @@ public sealed record PreparedPipelineChangeObservation(PreparedPipelineChangeSta
 {
     public BackgroundWorkInterval[] Timeline { get; init; } = [];
     public BackgroundRendererSetup? Setup { get; init; }
+    /// <summary>Bounded provenance from this rejected candidate, independent of the accepted renderer.</summary>
+    public RenderGeometryFailureDiagnostic? GeometryFailure { get; init; }
 }
 internal sealed record OwnedPipelinePreparation(DevelopmentPipelinePackage Package, StaticProbePipelineAsset? ProbeArchive = null);
 internal sealed record PipelinePreparationSnapshot(MaterialShaderPackage Material, RenderPipelineSettings Settings,
@@ -55,6 +57,7 @@ public sealed class PreparedPipelineChange : IDisposable
         long started = Stopwatch.GetTimestamp(); ForwardRenderer? renderer = null; ForwardNativeResources? candidateTeardown = null, previousTeardown = null;
         var timeline = new List<BackgroundWorkInterval>(); BackgroundRendererSetup? setup = null;
         double preparationMs = 0, teardownMs = 0; string? code = null; var stage = PreparedPipelineChangeStage.Failed;
+        RenderGeometryFailureDiagnostic? candidateFailure = null;
         try
         {
             long assembling = Stopwatch.GetTimestamp(); cancellation.Token.ThrowIfCancellationRequested(); var owned = create(cancellation.Token);
@@ -79,6 +82,7 @@ public sealed class PreparedPipelineChange : IDisposable
         }
         catch (Exception error)
         {
+            candidateFailure = PipelineCandidateFailure.Snapshot(error);
             lock (gate)
             {
                 stage = observation.Stage == PreparedPipelineChangeStage.Committed ? PreparedPipelineChangeStage.Committed
@@ -104,7 +108,8 @@ public sealed class PreparedPipelineChange : IDisposable
             // Commit already returned its frame and transferred the owned package to the accepted Session.
             // Completed tickets retain receipts, not discarded packages or full diagnostic image buffers.
             lock (gate) { prepared = null; frame = null; cancellation.Dispose(); cancellationDisposed = true; decision.Dispose(); }
-            lane.Dispose(); Publish(new(stage, ExpectedRevision, true, code, preparationMs, teardownMs, candidateTeardown, previousTeardown) { Timeline = timeline.ToArray(), Setup = setup }); completion.SetResult();
+            lane.Dispose(); Publish(new(stage, ExpectedRevision, true, code, preparationMs, teardownMs, candidateTeardown, previousTeardown)
+            { Timeline = timeline.ToArray(), Setup = setup, GeometryFailure = candidateFailure }); completion.SetResult();
         }
     }
     internal PipelineApplyResult Commit(PipelineDevelopmentSession target, long revision, ForwardRenderer previous,
@@ -116,9 +121,9 @@ public sealed class PreparedPipelineChange : IDisposable
         lock (gate)
         {
             if (disposed || !cancellationDisposed && cancellation.IsCancellationRequested)
-                return new(false, revision, "PIPELINE_CANDIDATE_CANCELED", null, observation.CandidateTeardown, null);
+                return PipelineCandidateFailure.Result(revision, "PIPELINE_CANDIDATE_CANCELED", observation.CandidateTeardown, observation.GeometryFailure);
             if (observation.Stage != PreparedPipelineChangeStage.Ready || candidate is null || prepared is null)
-                return new(false, revision, observation.Code ?? (observation.Stage == PreparedPipelineChangeStage.Committed ? "PIPELINE_CANDIDATE_CONSUMED" : "PIPELINE_CANDIDATE_PENDING"), null, observation.CandidateTeardown, null);
+                return PipelineCandidateFailure.Result(revision, observation.Code ?? (observation.Stage == PreparedPipelineChangeStage.Committed ? "PIPELINE_CANDIDATE_CONSUMED" : "PIPELINE_CANDIDATE_PENDING"), observation.CandidateTeardown, observation.GeometryFailure);
             previous.RequireIdleTransfer();
             var replacement = candidate.Renderer; replacement.AdoptIdle(candidate); candidate = null;
             retired = previous.DetachIdle(); accept(replacement, prepared.Package);
@@ -145,6 +150,30 @@ public sealed class PreparedPipelineChange : IDisposable
         }
     }
     private void Own() { if (owner != Environment.CurrentManagedThreadId) throw new RenderContractException("AUTHORING_THREAD"); }
+}
+
+internal static class PipelineCandidateFailure
+{
+    // Completed tickets must not retain the exception, discarded renderer, shader program, or package.
+    internal static RenderGeometryFailureDiagnostic? Snapshot(Exception error)
+    {
+        if (error.Data[nameof(RenderGeometryFailureDiagnostic)] is not RenderGeometryFailureDiagnostic value) return null;
+        static string Bounded(string? text, int maximum = 4096) => text is null ? "" : text.Length <= maximum ? text : text[..(maximum - 1)] + "…";
+        return value with
+        {
+            MeshId = Bounded(value.MeshId), ResourceId = Bounded(value.ResourceId), ProducerPassId = Bounded(value.ProducerPassId),
+            ProducerShaderSha256 = Bounded(value.ProducerShaderSha256, 64),
+            ProducerOutputNodeIds = Array.AsReadOnly(value.ProducerOutputNodeIds.Take(2).ToArray()),
+            ProducerSources = Array.AsReadOnly(value.ProducerSources.Take(64)
+                .Select(source => source with { File = Bounded(source.File), Symbol = Bounded(source.Symbol) }).ToArray())
+        };
+    }
+    internal static PipelineApplyResult Result(long revision, string code, ForwardNativeResources? teardown, RenderGeometryFailureDiagnostic? failure)
+        => new(false, revision, code, null, teardown, null)
+        {
+            GeometryFailure = failure,
+            AuthoringDiagnostics = failure is null ? [] : [failure.ToAuthoringDiagnostic(revision)]
+        };
 }
 
 internal static class PipelineCandidateValidation

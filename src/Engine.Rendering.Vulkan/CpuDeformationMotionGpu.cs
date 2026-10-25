@@ -26,6 +26,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void PrepareCpuDeformationMotion(ForwardFrameInput input,RenderMotionFrame? frame,RenderMotionTable? table)
     {
+        PrepareGeometryPreviousWorld(input,frame,table);
         var meshes=input.Scene.Meshes.Where(m=>m.FixedTopologyMotion).ToArray();
         bool layout=_pipelinePaths?.ColorPipeline?.Deferred?.Layout.UsesDeformationMotion==true;
         if(meshes.Length>0&&(!layout||frame is null||table is null))

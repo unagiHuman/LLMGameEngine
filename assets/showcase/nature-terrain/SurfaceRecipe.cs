@@ -1,0 +1,59 @@
+using System.Numerics;
+using Engine.Rendering;
+namespace Samples.BrowserSurface;
+
+/// <summary>N0 fixed scene, authored entirely from owned deterministic procedural data.</summary>
+public static class SurfaceRecipe
+{
+    public const string CodeVersion="nature-terrain-n1-v1",SceneId="nature-world",ProgramId="surface";
+    public static TerrainHeightfield Terrain()
+    {
+        int[] h=new int[65*65];
+        // Millimetre integer arithmetic is also used by the WASM simulation. No random runtime noise.
+        static long Wave(int v,int period){int r=((v%period)+period)%period;long q=2L*r-period;return (period*(long)period-q*q)*1000/(period*(long)period);}
+        for(int z=0;z<65;z++)for(int x=0;x<65;x++){
+            int wx=-128+x*4,wz=-128+z*4;
+            long ridge=(long)(wx-22)*(wx-22)*420/1024+(long)(wz+18)*(wz+18)*170/1024;
+            long rolling=Wave(wx+30,100)*3+Wave(wz+60,140)*2;
+            h[z*65+x]=checked((int)(1000+ridge+rolling));
+        }
+        return new(65,65,-128000,-128000,4000,h);
+    }
+    public static RenderLight Sun()=>RenderLight.Directional("sun",Vector3.Normalize(new Vector3(-.55f,.8f,.25f)),new(1,.88f,.7f),3,false);
+    public static RenderLighting Lights()=>new([Sun()]);
+    public static ShaderProgram LightingProgram()
+    {
+        var g=new ShaderGraphBuilder();var buffer=g.GBufferSurface();var p=g.CurrentPixel(buffer);
+        var lit=g.DirectLighting(p.Surface,p.WorldPosition,p.ViewDirection);
+        // Explicit N1 aerial-colour approximation; physical atmosphere / weather belongs to N3.
+        g.RegisterNative(new("terrainHaze",ShaderValueType.Float3,ShaderSemantic.LinearColor,[new("c",ShaderValueType.Float3,ShaderSemantic.LinearColor),new("p",ShaderValueType.Float3,ShaderSemantic.WorldPosition)],"lerp(c,float3(0.38,0.48,0.58),clamp(length(p)*0.0011,0,0.32))",[ShaderStage.Compute],["float32"]));
+        var color=g.Call<ShaderFloat3>("terrainHaze",null,ShaderValue.From(g.Add(lit,p.Surface.Emission)),ShaderValue.From(p.WorldPosition));return g.Build("natureLighting",g.Compose(color,g.Constant(1f)));
+    }
+    public static ShaderProgram Fragment()
+    {
+        var g=new ShaderGraphBuilder();var position=g.Input<ShaderFloat3>("worldPosition",ShaderSemantic.WorldPosition);var n=g.Input<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal);
+        void F(string name,ShaderValueType type,ShaderSemantic semantic,ShaderNativeParameter[] args,string expr)=>g.RegisterNative(new(name,type,semantic,args,expr,[ShaderStage.Fragment],["float32"]));
+        F("groundNoise",ShaderValueType.Float,ShaderSemantic.None,[new("p",ShaderValueType.Float3,ShaderSemantic.WorldPosition)],"0.5+0.28*sin(p.x*0.16+sin(p.z*0.09)*4)*sin(p.z*0.12+sin(p.x*0.13)*3)");
+        F("groundWeights",ShaderValueType.Float4,ShaderSemantic.None,[new("p",ShaderValueType.Float3,ShaderSemantic.WorldPosition),new("n",ShaderValueType.Float3,ShaderSemantic.WorldNormal)],"float4(smoothstep(4,1,abs(p.x+12+sin(p.z*0.055)*9)),smoothstep(0.88,0.66,n.y),smoothstep(5.8,3.7,p.y),smoothstep(32,78,p.x))");
+        F("groundColor",ShaderValueType.Float4,ShaderSemantic.LinearColor,[new("w",ShaderValueType.Float4),new("noise",ShaderValueType.Float)],"float4(lerp(lerp(lerp(lerp(float3(0.10,0.15,0.035),float3(0.23,0.14,0.065),w.w),float3(0.31,0.23,0.12),w.x),float3(0.27,0.29,0.28),w.y),float3(0.19,0.16,0.10),w.z)*(0.72+noise*0.5),1)");
+        var uv=g.Input<ShaderFloat2>("uv");F("groundMip",ShaderValueType.Float,ShaderSemantic.None,[new("v",ShaderValueType.Float)],"clamp(v,0,6)");
+        var mip=g.Call<ShaderFloat>("groundMip",null,ShaderValue.From(ShaderTextureFootprint.MipLevel(g,uv,g.Constant(new Vector2(64)))));var detail=g.Sample(g.Texture2D("groundDetail",ShaderSemantic.None),uv,mip);
+        F("groundGrain",ShaderValueType.Float,ShaderSemantic.None,[new("v",ShaderValueType.Float4)],"v.w");
+        var noise=g.Add(g.Call<ShaderFloat>("groundNoise",null,ShaderValue.From(position)),g.Call<ShaderFloat>("groundGrain",null,ShaderValue.From(detail)));var w=g.Call<ShaderFloat4>("groundWeights",null,ShaderValue.From(position),ShaderValue.From(n));var color=g.Call<ShaderFloat4>("groundColor",null,ShaderValue.From(w),ShaderValue.From(noise));
+        var normal=MaterialNormalMapping.ToWorld(g,MaterialNormalMapping.Decode(g,detail,g.Constant(.5f)));
+        return g.BuildSurface("natureGround",new(color,g.Constant(0f),g.Constant(.92f),g.Scale(g.Rgb(color),g.Constant(.11f)),normal));
+    }
+    public static Texture2DAsset GroundDetail()
+    {
+        byte[] data=new byte[64*64*4];uint seed=0x6724ab13;for(int i=0;i<64*64;i++){seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;data[i*4]=(byte)(108+(seed&39));data[i*4+1]=(byte)(108+((seed>>8)&39));data[i*4+2]=250;data[i*4+3]=(byte)(70+((seed>>16)&127));}
+        return new(64,64,data,TextureColorSpace.Data,TextureFilter.Linear,TextureAddress.Repeat,generateMips:true);
+    }
+    public static MaterialProgramBinding Binding()=>new(ProgramId,textures:new Dictionary<string,Texture2DAsset>{{"groundDetail",GroundDetail()}});
+    public static RenderAuthoringPlan Plan(){
+        var b=new RenderAuthoringBuilder();b.MaterialProgram(ProgramId,Fragment());var gb=b.GBuffer("surface",RenderGBufferLayout.StandardHalf);var lit=b.GBufferLightingBound("lighting",gb,LightingProgram(),new(lighting:Lights()));
+        var g=new ShaderGraphBuilder();var uv=g.Input<ShaderFloat2>("uv");var depth=g.SampleDepth(g.Depth2D("sceneDepth"),uv);
+        g.RegisterNative(new("natureSky",ShaderValueType.Float4,ShaderSemantic.LinearColor,[new("c",ShaderValueType.Float4,ShaderSemantic.LinearColor),new("d",ShaderValueType.Float),new("uv",ShaderValueType.Float2)],"d>=1?float4(lerp(float3(0.18,0.36,0.59),float3(0.58,0.66,0.67),pow(clamp(uv.y,0,1),1.3)),1):c",[ShaderStage.Compute],["float32"]));
+        var sky=g.Call<ShaderFloat4>("natureSky",null,ShaderValue.From(g.Input<ShaderFloat4>("color",ShaderSemantic.LinearColor)),ShaderValue.From(depth),ShaderValue.From(uv));
+        return b.Build(b.ToneMap("tone",b.Shader("sky",lit,g.Build("natureSkyMain",sky),samples:new Dictionary<string,RenderAuthoringSample>{{"sceneDepth",RenderAuthoringSample.Depth()}})));
+    }
+}

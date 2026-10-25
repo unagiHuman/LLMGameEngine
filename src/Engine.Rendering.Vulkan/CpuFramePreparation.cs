@@ -69,7 +69,7 @@ public sealed unsafe partial class ForwardRenderer
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct InstancePackingKey(Matrix4x4 World,Vector4 BaseColor,float Metallic,float Roughness,
-        float Filter,float Address,uint ObjectId);
+        float Filter,float Address,uint ObjectId,Vector2 LodMask,uint Grass);
     private sealed record InstancePackingSnapshot(InstancePackingKey[] Keys,byte[] Bytes);
     private readonly List<InstancePackingSnapshot> _instancePackingSnapshots=[];
     private byte[]? _uploadedInstancePayload;
@@ -77,7 +77,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         var material=scene.Materials[instance.MaterialIndex];
         return new(instance.World,material.BaseColorLinear,material.Metallic,material.Roughness,
-            material.BaseTexture?.Filter==TextureFilter.Linear?1f:0f,material.BaseTexture?.Address==TextureAddress.Repeat?1f:0f,instance.ObjectId);
+            material.BaseTexture?.Sampler.FilterCode??0,material.BaseTexture?.Sampler.AddressCode??0,instance.ObjectId,instance.LodCrossfade?.DrawMask??Vector2.Zero,instance.GpuGrassWind?1u:0u);
     }
     private byte[]? ReuseInstancePacking(ForwardScene scene,List<ForwardInstance> instances)
     {

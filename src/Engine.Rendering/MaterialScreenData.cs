@@ -5,6 +5,7 @@ public static partial class MaterialShaderAuthoring
     /// <summary>Optional graphics product. The four original products and their source stay byte-identical.</summary>
     public static string WrapScreenData(ShaderProgram fragment,ShaderProgram vertex,string fixedForwardSource,string fixedHdrSource)
     {
+        if(IsStraightAlpha(fragment))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_SCREEN_DATA_UNSUPPORTED");
         string source=Wrap(fragment,vertex,fixedForwardSource,fixedHdrSource);
         if(fragment.EntryPoint=="fragmentSurfaceMain"||fragment.NativeFunctions.Any(f=>f.Name=="fragmentSurfaceMain"))throw new RenderContractException("MATERIAL_SCREEN_DATA_RESERVED_SYMBOL");
         const string declaration="uint objectId:SV_Target1;";

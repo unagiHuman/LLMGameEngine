@@ -32,7 +32,7 @@ public sealed unsafe partial class ForwardRenderer
         => resource == "depth" ? PipelineDepth : _deferredLayerDepths.TryGetValue(resource, out var image) ? image
             : throw new RenderContractException("DEFERRED_LAYER_DEPTH_RESOURCE: " + resource);
     private NativeImage PipelineIdentityResource(string resource)
-        => _deferredLayerIdentities.TryGetValue(resource, out var image) ? image
+        => resource=="objectId"?PipelineObjectIds:_deferredLayerIdentities.TryGetValue(resource, out var image) ? image
             : throw new RenderContractException("DEFERRED_LAYER_IDENTITY_RESOURCE: " + resource);
 
     private PreparedDeferredLayer[] PrepareDeferredLayers(PreparedGBufferDraw primary)

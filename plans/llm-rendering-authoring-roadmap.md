@@ -1,4 +1,46 @@
+2026-10-24：[N2 GPU草の配置・選別・compaction／Indirect](nature-gpu-grass-indirect-progress.md)を追加。整数heightfield／seed配置、cameraとlightの独立した安定prefix scan、160byte instance／20byte indexed-indirect引数をGPUへ接続。owned Scene9／Web13／GBuffer package2、SDK33profile／1192payload・参照2374file。Sourceなし3空cache／空EM_CACHEの3Runtime各97条件、保存／PCM・Scene結果同byte。両Windows各180Present・renderer442/442／handle9/9、8PNG組同byte。227株のCPU参照一致、近景instance414→110・影414保持／各4Indirect call、選別有無のColor／Depth／ID／影完全一致・風影874texel変化。実Chrome23＋Scene66／Intel1088×520、418→120・影418保持／風影818texel変化、trusted12／近遠・右drag・W/S・保存復元・終了GPU0／audio closed。配布SDKのGPU端数／最大／単体／全除外／負高さ5条件も成功。GPU stage近／遠中央値Core3.271／2.761、Native2.523／2.893、Chrome24.707／24.379ms、Chrome追加Compute約0.20ms。旧481payloadと1MiB／64MiB／Web256MiB・配置診断4MiB枠保持、専用中間物／Temp論理4582121614byte整理。起動eng/play-nature-gpu-grass-indirect.ps1。単一map／opaque固定Mesh・16方向yawの限定対応。Hi-Z遮蔽・密度／材質／時間品質・N3以後／49カテゴリと写実品質・全frame60FPSは継続。
+
+2026-10-24：[N2 GPU草・頂点風と一括描画](nature-gpu-grass-progress.md)を追加。根元固定matrix＋64Hz時計・二乗曲げ／法線を色とmasked影へ共通接続し、owned Scene8／Web12・SDK33profile／1175payload・参照2368fileを出力。Sourceなし3空cache／空EM_CACHEの3Runtime各94条件、保存／PCM同byte。両Windows各180Present・renderer422/422／handle9/9、8PNG組同byte。草414instanceの色4／影4drawと個別描画のColor／Depth／ID／影完全一致、clockのみのID18187pixel／影868texel変化・静的upload再利用。実Chrome23＋Scene63／Intel1088×520、草418instance／各4draw・影821texel変化、trusted12／右drag・W/S・近遠・保存復元・終了GPU0／audio closed。GPU stage近／遠中央値Core1.918／1.791、Native1.922／1.795、Chrome13.828／11.600ms。Native近景p95約49msを保持し、安定60FPS未達。旧466payloadと1MiB／64MiB／Web256MiB／診断4MiB枠保持、専用中間物／Temp論理4478423644byte整理。起動eng/play-nature-gpu-grass.ps1。配置・距離選別はCPU、Compute／compaction／Indirectは次工程。試作形状・密度／材質・風Motion／Temporal・impostor・N3以後／49カテゴリと写実品質は継続。
+
+2026-10-24：[N2 入れ子LOD・草の連続密度](nature-vegetation-transition-progress.md)を追加。共通UV rank／主描画observerのSurfaceで色・影を連続coverage化し、完全fade＋保守半径の外側のみ詳細instanceを除去。SDK33profile／1160payload・参照2364file。Sourceなし3空cache／空EM_CACHEの3Runtime各84条件、保存／PCM同byte。両Windows各180Present・近遠／mouse／接地歩行・renderer422/422／handle9/9、8PNG組同byte。実Chrome18＋Scene53／trusted12・右drag／W/S往復・保存復元・終了GPU0／audio closed。固定camera／影投影で単調fadeと距離戻しのID／影完全一致、旧451payload保持。GPU stage近／遠中央値Core2.366／2.203、Native2.391／2.649ms（RTX1080p）、Chrome13.894／12.845ms（Intel1088×520）。1MiB／64MiB／Web256MiB／診断4MiB枠保持、専用中間物／Temp論理5386987650byte整理。共有export2領域は自動承認レビュー拒否のため保持。起動eng/play-nature-vegetation-transition.ps1。入れ子card限定で、実形状／材質・coverage mip／subpixelちらつき・風Motion／Temporal・impostor・N3以後／49カテゴリ・全frame60FPSは継続。
+
+2026-10-24：[N2の配置・共有prototype・風・cutout影](nature-vegetation-progress.md)をSourceなし3Runtime／実Chromeまで限定受入。形状・材質と密度／LOD・風Motionの時間品質、N3以後と写実品質／全frame60FPSは継続。
+
+2026-10-24：[N0固定／N1のTerrain・地表・接地歩行](nature-terrain-progress.md)を限定受入。Sourceなし3Runtime／実Chromeの確認を保存し、次はN2の植生・風・影・密度／LODへ進む。
+
 # 標準C#によるLLM向け描画制作 — 現状確認と再優先ロードマップ
+
+2026-10-24の優先順見直し：[自然環境表現ロードマップ](nature-world-expression-roadmap.md)を追加。UE相当の長期能力と公開C#／一般Passによる制作を維持し、theHunter: Call of the Wildのような自然環境を当面の代表課題にする。N0の素材・Scene・予算固定→N1のTerrain／地表・歩行→N2の植生／風・影を先行し、光・天候・水、広域World、動物と環境音を統合する。以下の旧「次」「最優先」は記載日時の履歴として保持する。海・SSGI等の成果と残務は再利用し、局所調整の継続だけを現在の着手順にはしない。
+
+2026-10-13：今回の制作は、ユーザー指定の **波打ち際を参考品質へ仕上げる → 受理した表現を再利用できる沿岸部品へ抽出 → 同条件画像比較とLLMの修正反復** を最優先とする。[制作契約](../spec/coastal-quality-authoring-v1.md)／[実画像・失敗・進捗](coastal-quality-authoring-progress.md)。機能数・CPU/GPU検査・白mask面積だけで画質を受理しない。APIやShaderの構成は標準C#で作者が変更できる入口を維持し、Tidal専用の固定Backend列を新設しない。以下の一般基盤・待ち時間の候補は保持するが、今回の制作順を置き換えない。
+
+2026-10-12：[初回compiler確認・Module生成・Main切替](live-reload-latency-progress.md)。4family正常disk製品は工具確認を待たず、Live idle workerで必要な確認を準備。private候補の宣言Capture共有・分類初期経路の一度準備と、GPU commit前の受理Binding返却でMainの追加Exportを省いた。Default host依存のみ再利用し、fresh作者ALC／instanceと候補拒否・旧版保持を維持する。[契約](../spec/live-reload-latency-v1.md)。最終実cached Dは編集→新Present1.151→.559秒、新Compile Fは.748→.962秒。Module／Main全体とwarm CPU反復の追加短縮は未認定。確認875msは背景で実行しており、早い編集はまだ待つ場合がある。実1080pの画像一致／失敗復旧／交換後numeric反映・復元と全回収を確認した。
+
+残る優先は **①Module初回PE／JIT・作者constructorの生成再利用 → ②Environment Bake約14msと変更Shader生成／Slang Compile → ③GPU候補scratch・検査・owner queue／Present待ち → ④resource付きShader／Compute／Resource／Historyの制作課題と差分交換範囲 → ⑤API探索・失敗箇所／接続経路 → ⑥Session永続保存・復元**。今回不採用のfile-backedロード・Release作者最適化を黙って復活させず、製品と実測を照合する。一般のLLM成功率、全Target／SDK／AOT、海の参考画質／GPU速度／安定60FPSは別の評価として維持する。以下の「次」は履歴として読む。
+
+2026-10-12：[成功した依存生成の再利用](live-cook-dependency-progress.md)。4familyのSource生成／wrapper／hash／keyをcurrent／Session snapshotで再利用し、標準C#によるShader／Pass構成変更と現在の型・resource・C#行診断を維持した。Stage／kind／packed／scalar／vertex／layout／wrapper／生成binaryで区別する。[契約](../spec/live-cook-dependency-reuse-v1.md)。今回同条件のwarm8変更で依存26.34→1.93ms、Build60.52→42.03ms、割当24.83→16.34MB。前回約46msとは測定条件のばらつきがあり、今回のbaselineを基準とする。新実C／D／Fは旧実PNGと一致、失敗旧版保持と回収を確認した。一般LLM成功率や任意編集の即時反映の認定ではない。
+
+残る優先は **①初回workerのcompiler確認・Module生成・Main切替 → ②反復Environment Bake約14msと変更Shaderの生成／Slang Compile → ③GPU候補scratch容量 → ④resource付きShader／Compute／Resource／Historyの制作・差分交換範囲 → ⑤API探索・失敗箇所／接続経路 → ⑥Session永続保存・復元**。固定小課題のCPU反復と初回費用、GPU候補の検査・切替待ちを分ける。海の参考品質／GPU高速化／安定60FPS、全Target／SDK／AOTは別残務。以下の「次」は履歴として読む。
+
+2026-10-12：[CPU Compose／Cookを計測して製品再構築を削減](live-cpu-authoring-progress.md)。標準C#の組み立て方、現在の型・C#行・resource診断と依存key照合を維持し、4familyの検査済み不変Packageをjob／Sessionで再利用する。固定8反復のBuild中央値190.94→84.19ms、割当54.28→24.92MB。実C／D／F画像は変更前と一致、失敗旧版保持と回収を確認。[所有・容量・計測契約](../spec/live-cpu-authoring-reuse-v1.md)。これは一般のLLM制作成功率や初回Compileを含む即時反映の認定ではない。
+
+残る優先は **①約46msのGenerate／Wrap／hash依存生成 → ②初回workerのcompiler確認・Module生成・Main切替 → ③GPU候補scratchの容量 → ④resource付きShaderとCompute／Resource／Historyの制作・差分交換範囲 → ⑤API探索・失敗箇所／接続経路 → ⑥Session永続保存・復元**。Environment Bake約13msは今回は維持する。依存再利用を加える際も、Stage／kind・packed policy・wrapper・ABI・recipeを明示keyにし、Source行が変わった失敗診断をIR cacheで古くしない。最初のworkerのcompiler確認は約642～742ms残り、実初回Dの総待ちは短縮していない。反復CPU時間と初回費用、private候補検査の停止を分けて扱う。海の参考画質・GPU高速化・安定60FPSと全Target／SDK／AOTは別残務。以下の「次」は履歴として読む。
+
+2026-10-12：[同Deviceで単一Color Shaderを交換](live-color-shader-replacement-progress.md)。Shader以外の資源・Uniform・Sceneを維持する編集は、受理済みGPU1 ownerでprivate後段と全float領域を検査し、成功時だけShader／実行graph／Module Bindingを交換する。前段Motionは変更しない。対象外のShader／Pass／Resource／History変更は引き続き完全候補へ送る。新LLM制作Dは47→51nodeの公開C#式変更で、実画像観察まで進めた。GPU準備7.51ms／検査11.90ms、新Present.777秒、拒否旧D保持・復旧PNG一致。Cの部分交換PNGは完全候補と一致した。[適用範囲](../spec/live-color-shader-replacement-v1.md)／[実C・D比較](../artifacts/live-color-shader-replacement-20261012/comparison.html)。1固定構図の制作課題であり、自由変更全般の即時反映や一般成功率は認定しない。
+
+次の優先順は、**①CPU Compose／Cook・Module生成／Main切替の残る待ちと候補scratch費用 → ②resourceを読むShaderとCompute／Resource／Historyを含む制作課題・差分範囲 → ③API探索と失敗箇所・接続経路の案内 → ④Sessionの永続保存・復元**。①は今回のDでCompose／Cook466ms、Module75ms、Main65msを測ったため、CPU処理の内訳と再利用を先に改善する。②は既存の公開制作APIで課題を作り、同Camera／clockのCaptureと資源・状態所有を検証してから交換範囲を広げる。変更の自由を小さな互換経路へ制限せず、対応外は完全候補を使う。複数課題で成功率・修正数・操作数・実画像までの時間を記録する。海の参考画質・GPU性能・安定60FPSと全Target／SDK／AOTは別の残務として維持する。以下の「次」は履歴として読む。
+
+2026-10-12：[構造変更の待ちと実LLM制作課題](live-structural-iteration-progress.md)を追加。Deferredで使わないForward／UI／named Forwardの生成を省き、構造候補準備前の不要Drainを外して初期化内訳を公開。作者LLMが新Color Passを公開C#で制作し、同Camera・clockの実画像を観察してShader IRを29→47nodeへ1回修正した。反映1.44／1.05秒。1課題の制作循環と色の限定確認であり、一般LLM成功率・比較モデル／Three.jsへの優位性は未認証。新Color出力bufferの費用とShader input数を区別する。次の優先は **同Deviceで互換Shader／Passの候補準備＋旧History／Motionの隔離 → Compute／Resource／Historyを含む実制作評価とAPI探索性改善**。Session永続復元も残務として維持する。現在は構造変更で完全Rendererを作り、warm GPU owner作成は旧／新とも約0.26秒である。以下の「次」は履歴として読む。
+
+2026-10-12：[Live比較UIとclock・History世代](live-comparison-ui-generation-progress.md)を追加。Game ViewのKキーから同CameraのBookmark、cold clock列のCapture A／B、条件照合と比較画面へ進める。UI／CLIを共通ProcessRequestへ通し、owner revision・容量・busy・finite clockを同じ契約で検査する。Pause／PlayとCamera切替はconsumerの入力状態へ同期し、操作中の入力と返信IDを対応付ける。cold開始と実Draw完了のclock・sequence・History layout／generation／framesをIR／GPU資源の外側のreceiptへコピーし、途中reset・未完了・scope違いを具体的に拒否する。[画面操作](../spec/live-comparison-ui-v1.md)／[世代契約](../spec/live-session-generation-v1.md)。対象製品、確認結果と途中失敗は専用進捗へ記録する。次の制作支援は**Sessionの永続復元→実LLM制作課題の評価**。保存Camera・条件・画像receiptの復元範囲を明示した後、同じ課題で成功率・修正回数・操作数・完成時間を比較する。一般Simulation rollback、全DebugConsole profile、GPU構造差分、海の参考画質・GPU高速化・60FPSは別の残務として維持する。以下の過去の「次」は各時点の履歴として読む。
+
+2026-10-12：[resource付き部品とLive診断](ocean-resource-components-inspection-progress.md)を追加。owned Textureを明示入力にする泡2factoryをTidalへ接続し、freshな部品port・node・実producer・呼出し元のC#行をIR外で保持する。ComposerのCook前snapshotを受理済み／失敗候補に分け、Live Game ViewのIキーと`eng/render-components.ps1`へ公開した。新CPU24・33・19、Catalog6、代表GPU26、1080p／共有606Presentで拒否・復旧・native text一致・回収を確認。[API](../spec/ocean-resource-shader-components-v1.md)／[診断](../spec/shader-component-inspection-v1.md)。次は比較Session UI→clock／generation snapshot・永続復元→実LLM制作課題の評価を優先する。大きなresource部品、全DebugConsole profileと海の画質・性能は引き続き別の残務である。
+
+2026-10-12：[個別の波・泡・光学部品への初回展開](ocean-shader-component-library-progress.md)を追加。公開OceanShaderComponentsの4 factoryで、浅水包絡・泡coverageとDerivative・可視残余Normal・集光仮想面を作者が交換・再利用できる。Tidalへ実接続し、新CPU46とGPU17の拒否／旧版保持／復旧を確認。[API・入力の制約と最小例](../spec/ocean-shader-components-v1.md)。次はresource付きの大きな部品、Consoleの部品診断・比較UI、clock世代と実LLM制作評価。海の参考画質と性能のロードマップは別に維持する。
+
+2026-10-12：[③共通海面データ→②型付きShader部品](ocean-surface-components-progress.md)を追加した。公開`OceanSurfaceData`は連続作者波面・生成Triangle・raster、接触flow・材質座標・光学Normalを区別して既存consumerへ接続する。`ShaderComponent<TInput,TOutput>`は標準C# recordの明示port／resource／Stageを検査し、返却式再利用と構造費用Inspectを提供する。実例はTidal集光の残余計算。GPU時間／clock一致／参考画質の証明とは分け、次は個別の波・泡・光学部品、世代snapshot、Console診断と実制作評価へ進む。[海面契約](../spec/ocean-surface-data-v1.md)／[部品の最小C#例](../spec/shader-components-v1.md)。
+
+2026-10-12の制作環境追加：[差分反映と比較Session](live-authoring-session-progress.md)／[契約・操作](../spec/live-authoring-session-v1.md)。受理済みRendererへの互換数値・Scene反映、Session内Shader製品の再利用、同Camera／時間列のcold CaptureとA/B比較を追加した。公開C#で組み立てる契約を保ち、構造変更は完全候補へ送る。次の制作支援はGPU構造差分の準備、Console比較UIと永続復元、実制作課題の評価。以下の表現機能・品質の実装現在地をこの追加で完成扱いにしない。
 
 2026-10-10の海制作10.91：[局所波面フィルターと格子移動の連続補間](ocean-lod-filter-progress.md)／[公開C#契約](../spec/ocean-lod-local-filter-v1.md)。CameraLodの近景3・中景1・遠景0の解析波を、現在の実格子cornerを中心とするC2 windowで接続した。高さと積微分、Normal・集光のsigned残余を共有し、公開SmoothCellで格子配置をC1連続にした。単一97×97矩形・FFT4〜24mを維持し、clipmap topologyのmorphは別工程。233凍結入力のhelper1本を変更し17製品を再利用、Build43.45秒・警告0・error0。CPU19／小GPU18、最終stage-v3・Product-v2の1080p producer／共有360Present・Camera359変更・通常画像転送0・正常回収を確認。24作者Pass／4History世代1・Native32／nodes4096／resources8を維持した。GPU stage中央値18.998432ms／Draw22.4378msはCapture近傍を含み、安定60未達。次は局所FFT2〜4mと遠景Depth／Motionの接続を検討する。泡・Filmの時間品質、参考品質、owned8MiB、初回Cook待ち、SDK／Native／他Targetは残務。失敗原本・製品照合・6秒の実録画は専用進捗へ。以下は各時点の履歴。
 
@@ -404,6 +446,8 @@ S0で現在値と実施可能な課題を確定し、比較回数・目標改善
 UEロードマップM0の契約確定とM1の実用入口は限定実装が進んでいる。色調整DSLの最初の縦切りを再実装せず、M1の残務をS1 / S2による制作の一巡として具体化する。M2以降は、その入口から機能を組み立て、変更し、確認できることを機能結果と合わせて評価する。原計画の未達ゲートを、この追加計画で自動的に達成済みへ変えない。
 
 ## 9. 次の実装範囲と確認の量
+
+2026-10-24以降の表現開発の第一候補は[自然環境N0／N1](nature-world-expression-roadmap.md)。以下の一般基盤・依存の候補は必要な範囲で同工程へ接続し、現在の制作順と区別する。
 
 初回の第一候補だったS0の必要範囲とS1の最小統合は、[限定実装](rendering-authoring-workflow-progress.md)でScene・Surface・Compute/Copy/Colorの一巡へ接続した。S3の[Normal / Roughness](render-surface-data-progress.md)、S4の[Normal map・複数Light・静的IBL](material-lighting-environment-progress.md)、S5初回の[公開AO / SSR](screen-space-effects-progress.md)、[rigid Motion / jitter / 前Camera・Object / 数値History / TAA](temporal-rendering-progress.md)、[公開Surface再投影と別AO / SSR蓄積](temporal-screen-space-effects-progress.md)も制作Job / 探索 / 診断 / 保存へ接続し、関連主要経路を確認した。今回追加した[公開Hi-Z・SSR精密化・空間denoise](screen-space-quality-progress.md)の実GPU最終結果は専用進捗に従う。次の優先候補は、現在の4 History / 16 Passと所有保存予算内での空間・時間統合、またはそれに必要な一般Image / mip / 独立extentである。階層ray traversalの性能、反射元追跡、Scene由来の反射 / Volume、TAAのdonor / mask / exposureと動画品質は、目的・資源・Camera / Light / Geometry依存を満たす範囲で個別に選ぶ。全候補を次回一括実施する保証ではない。制作pilotとS2修正は成功率等を測る別の課題として残し、画面データを固定エフェクト専用の入口にしない。
 
@@ -1061,3 +1105,7 @@ Consoleは明示opt-inのMotion／Temporal設定をowned Pipelineの格子・構
 matched zero-clockの同Scene／同Shader・実1080p条件でproducer native peakは687.4282→655.7876MiB、31.6406MiB減。これは容量削減の短期観測で、GPU速度改善や長期60の証拠としない。Consoleのproducer retirement7／handle3はbackground台帳と重複し得る観測件数であり、独立した資源寿命総数へ合算しない。確定結果・回収原本は専用進捗を参照し、10.55の測定を新構成の性能証拠へ流用しない。
 
 長期60FPS、一般動画品質、全海表現のConsole認証、Native全GPU／SDK／他Target、LLM制作評価／全旧回帰／CI／正式保存点は別工程。10.55の一般clipmap・実breaking・physical caustics・透明spray等と、既存大気・雲／性能／GI残務、2 Probe完全保存容量の延期を維持する。
+
+### 2026-10-16：Field → Shader数値API → 診断
+
+公開Fieldと型付き数値APIを本体化し、Nativeの費用・CPU論理資源予算・実GPU guardの理由と候補保持へ接続した。[実装・限定検証](render-foundation-api-progress.md)／[契約](../spec/render-foundation-api-v1.md)を参照。海Materialを最初の利用例とし、画質受理やUE相当機能の完了とは区別する。一般GPU関数module、特定中間値のGPU診断、全海Compute helper移行は次の拡張とする。

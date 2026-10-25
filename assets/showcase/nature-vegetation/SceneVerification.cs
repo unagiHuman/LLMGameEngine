@@ -1,0 +1,65 @@
+using System.Numerics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Engine.Rendering;
+namespace Samples.BrowserSurface;
+public static class SceneVerification
+{
+    public static string Run()
+    {
+        var checks=new List<string>();void Check(bool ok,string label){if(!ok)throw new Exception("N2_VERIFY: "+label);checks.Add(label);}
+        void Reject(Action f,string label){bool bad=false;try{f();}catch{bad=true;}Check(bad,label);}
+        var t=SurfaceRecipe.Terrain();var copy=TerrainHeightfield.Load(t.Save());Check(t.Sha256==copy.Sha256&&t.Save().SequenceEqual(copy.Save()),"heightfield little-endian owned roundtrip");
+        Check(t.Width==65&&t.Depth==65&&t.SpacingMm==4000&&t.EndXmm==128000&&t.EndZmm==128000,"N0 256m 4x4 64m patches fixed");
+        int[] source=[0,1000,2000,3000];var plane=new TerrainHeightfield(2,2,0,0,1000,source);source[0]=9999;Check(plane.Knot(0,0)==0,"source height array cannot mutate owner");
+        var saved=plane.Save();saved[32]=123;Check(plane.Knot(0,0)==0,"save array cannot mutate owner");
+        bool analytic=true;for(int z=0;z<=1000;z+=25)for(int x=0;x<=1000;x+=25)analytic&=plane.HeightMm(x,z)==x+2*z;Check(analytic,"both triangles match independent analytical sloped plane at 1681 points");
+        var saddle=new TerrainHeightfield(2,2,0,0,1000,[0,0,0,1000]);Check(saddle.HeightMm(250,250)==0&&saddle.HeightMm(750,750)==500,"h10-h01 diagonal avoids bilinear collision/render disagreement");
+        Reject(()=>t.HeightMm(-128001,0),"outside queries reject rather than silently clamp");Reject(()=>new TerrainHeightfield(130,2,0,0,1000,new int[260]),"resolution guard remains bounded");Reject(()=>new TerrainHeightfield(2,2,0,0,0,[0,0,0,0]),"zero spacing refused");Reject(()=>new TerrainHeightfield(2,2,0,0,1000,[0,0,0,100001]),"height guard refused");
+        Reject(()=>TerrainHeightfield.Load(t.Save().AsSpan(1)),"truncated heightfield refused");byte[] bad=t.Save();bad[24]=1;Reject(()=>TerrainHeightfield.Load(bad),"reserved field refused");
+        var walker=new TerrainGroundWalker(t,-12000,2000);var start=walker.Save();int minimum=walker.FootYmm,maximum=minimum;bool continuous=true;for(int i=0;i<160;i++){continuous&=walker.Move(0,-47);minimum=Math.Min(minimum,walker.FootYmm);maximum=Math.Max(maximum,walker.FootYmm);continuous&=MathF.Abs(walker.Eye.Y-(walker.FootYmm+1700)*.001f)<.00001f;}
+        Check(continuous&&walker.Zmm<0,"fixed tick walking crosses patch z=0 on shared height triangles");Check(maximum-minimum>100,"walking follows actual elevation change");
+        var checkpoint=walker.Save();for(int i=0;i<30;i++)walker.Move(47,0);var endpoint=walker.Save();walker.Restore(checkpoint);for(int i=0;i<30;i++)walker.Move(47,0);Check(endpoint.SequenceEqual(walker.Save()),"saved walking resumes byte-identical movement");
+        byte[] broken=checkpoint.ToArray();broken[40]^=1;var held=walker.Save();Reject(()=>walker.Restore(broken),"corrupt walk checkpoint refused");Check(held.SequenceEqual(walker.Save()),"rejected walk checkpoint preserves accepted pose");
+        var edge=new TerrainGroundWalker(t,127700,0);held=edge.Save();Check(!edge.Move(1,0)&&held.SequenceEqual(edge.Save()),"radius-inset edge blocks atomically");Reject(()=>edge.Move(1001,0),"oversized displacement refused");
+        var steep=new TerrainHeightfield(5,5,0,0,1000,Enumerable.Range(0,25).Select(i=>i%5<2?0:3000).ToArray());var climb=new TerrainGroundWalker(steep,500,500);held=climb.Save();Check(!climb.Move(1000,0)&&held.SequenceEqual(climb.Save()),"swept steep triangle blocks while endpoints alone would be insufficient");
+        var ridge=new TerrainHeightfield(21,21,0,0,100,Enumerable.Range(0,441).Select(i=>i%21==8?1000:0).ToArray());var sweep=new TerrainGroundWalker(ridge,500,500);Check(ridge.Walkable(500,500)&&ridge.Walkable(1500,500)&&!sweep.Move(1000,0)&&sweep.Xmm==500,"exact sweep refuses intermediate 100mm ridge between two flat endpoints");
+        Reject(()=>walker.Replace(new TerrainHeightfield(2,2,0,0,1000,[0,0,0,0])),"unsupported replacement terrain refused");Check(walker.Terrain.Sha256==t.Sha256&&endpoint.SequenceEqual(walker.Save()),"replacement failure retains height owner and full walking state");
+        walker.Restore(start);Check(walker.Xmm==-12000&&walker.Zmm==2000,"ground state returns to fixed N0 starting point");
+        int seamVertices=0;bool seams=true,winding=true;float maxApprox=0;var commonEdges=new Dictionary<Vector2,(Vector3 Position,Vector3 Normal)>();
+        for(int z=0;z<4;z++)for(int x=0;x<4;x++)for(int level=0;level<2;level++){
+            var mesh=TerrainMeshBuilder.Patch(t,$"p{x}{z}{level}",x*16,z*16,16,level);mesh.Validate();
+            for(int k=0;k<mesh.Indices.Length;k+=3){var a=mesh.Vertices[mesh.Indices[k]].Position;var b=mesh.Vertices[mesh.Indices[k+1]].Position;var c=mesh.Vertices[mesh.Indices[k+2]].Position;winding&=Vector3.Cross(b-a,c-a).Y>0;var q=(a+b+c)/3;maxApprox=Math.Max(maxApprox,MathF.Abs(q.Y-t.HeightMm((int)MathF.Round(q.X*1000),(int)MathF.Round(q.Z*1000))*.001f));}
+            foreach(var v in mesh.Vertices){bool boundary=MathF.Abs(v.Position.X-(-128+x*64))<.001f||MathF.Abs(v.Position.X-(-64+x*64))<.001f||MathF.Abs(v.Position.Z-(-128+z*64))<.001f||MathF.Abs(v.Position.Z-(-64+z*64))<.001f;if(boundary){seamVertices++;seams&=MathF.Abs(v.Position.Y-t.HeightMm((int)MathF.Round(v.Position.X*1000),(int)MathF.Round(v.Position.Z*1000))*.001f)<.00001f;var key=new Vector2(v.Position.X,v.Position.Z);if(commonEdges.TryGetValue(key,out var previous))seams&=previous.Position==v.Position&&previous.Normal==v.Normal;else commonEdges.Add(key,(v.Position,v.Normal));}}
+            if(level==1){
+                // Fine-grid and half-grid intersections include extrema of this piecewise-linear overlay.
+                for(int pz=0;pz<=32;pz++)for(int px=0;px<=32;px++){
+                    float wx=-128+x*64+px*2,wz=-128+z*64+pz*2;float? interpolated=null;
+                    for(int k=0;k<mesh.Indices.Length&&interpolated is null;k+=3){var a=mesh.Vertices[mesh.Indices[k]].Position;var b=mesh.Vertices[mesh.Indices[k+1]].Position;var c=mesh.Vertices[mesh.Indices[k+2]].Position;float den=(b.Z-c.Z)*(a.X-c.X)+(c.X-b.X)*(a.Z-c.Z);float u=((b.Z-c.Z)*(wx-c.X)+(c.X-b.X)*(wz-c.Z))/den,vv=((c.Z-a.Z)*(wx-c.X)+(a.X-c.X)*(wz-c.Z))/den;if(u>=-1e-6f&&vv>=-1e-6f&&u+vv<=1.000001f)interpolated=u*a.Y+vv*b.Y+(1-u-vv)*c.Y;}
+                    if(interpolated is null)throw new Exception("TERRAIN_LOD_HOLE");maxApprox=Math.Max(maxApprox,Math.Abs(interpolated.Value-t.HeightMm((int)(wx*1000),(int)(wz*1000))*.001f));
+                }
+            }
+        }
+        Check(seams&&seamVertices==2048,"all 16 patches and both LODs retain every common edge knot");Check(winding,"both levels have upward nondegenerate triangles");Check(maxApprox<.3f,"coarse interior approximation remains below declared 30cm bound");
+        var demo=new SceneDemo();using var p=JsonDocument.Parse(demo.Web.PacketJson);Check(System.Text.Encoding.UTF8.GetByteCount(demo.Web.PacketJson)<4*1_048_576,"bounded 4MiB scene is paged through unchanged 1MiB per-call ABI");Check(p.RootElement.GetProperty("scene").GetProperty("frame").GetProperty("instances").GetArrayLength()==16+demo.Trees.Length*2+demo.Grass.Length,"terrain and all shared plant instances fit existing 4096 capacity");
+        var near=demo.Input(demo.Frame(walker.Eye,.45f,-.16f,16f/9,0));Check(near.Scene.Instances.Where(i=>i.ObjectId==6||i.ObjectId==10).All(i=>!near.Scene.Meshes[i.MeshIndex].Id.EndsWith("-coarse")),"walking and neighbouring contact patches retain exact fine mesh");
+        var far=demo.Input(demo.Frame(new(-100,70,110),.68f,-.36f,16f/9,0));Check(far.Scene.Instances.Any(i=>far.Scene.Meshes[i.MeshIndex].Id.EndsWith("-coarse")),"overlook selects actual coarser terrain meshes");
+        demo.Capture(walker.Eye,.45f,-.16f,16f/9,1);string old=demo.Web.FrameJson;Reject(()=>demo.Capture(new(float.NaN,0,0),0,0,16f/9,2),"nonfinite render candidate refused");Check(demo.Web.FrameJson==old,"rejected render publication retains accepted Web frame");
+        var trees=SceneDemo.TreesOn(t);var grass=SceneDemo.GrassOn(t);
+        Check(trees.Length>35&&grass.Length>100,"seeded forest and grass populations are nonempty");
+        Check(trees.SequenceEqual(SceneDemo.TreesOn(t))&&grass.SequenceEqual(SceneDemo.GrassOn(t)),"same seed recreates owned placement exactly");
+        Check(trees.All(p=>t.HeightMm(p.Xmm,p.Zmm)==p.Ymm)&&grass.All(p=>t.HeightMm(p.Xmm,p.Zmm)==p.Ymm),"every root uses the walking/render heightfield");
+        Check(trees.Select(p=>p.Id).Distinct().Count()==trees.Length,"stable placement IDs survive exclusions");
+        Reject(()=>VegetationPlacement.Scatter(t,1,33,4000,0,0,1000,0),"placement cell bound enforced");
+        var plant=trees[0];var first=VegetationPlacement.WindTransform(plant,0);var second=VegetationPlacement.WindTransform(plant,64);
+        Check(first!=second,"integer host clock drives finite wind transforms");
+        Check(Vector3.Transform(Vector3.Zero,first)==Vector3.Transform(Vector3.Zero,second),"wind pins the root at the original support point");
+        Check(Vector3.Transform(Vector3.UnitY,first)!=Vector3.Transform(Vector3.UnitY,second),"wind moves the crown while pinning the base");
+        Reject(()=>VegetationPlacement.WindTransform(plant,0,float.NaN),"invalid wind refused before publication");
+        var windFirst=demo.Input(demo.Frame(walker.Eye,.45f,-.16f,16f/9,0));var windSecond=demo.Input(demo.Frame(walker.Eye,.45f,-.16f,16f/9,64));
+        Check(windFirst.Scene.Instances.Where(i=>i.ObjectId>=2000).Any(i=>windSecond.Scene.Instances.Single(j=>i.ObjectId==j.ObjectId).World!=i.World),"real scene plant transforms change with clock");
+        Check(windFirst.Scene.Instances.Where(i=>i.ObjectId>=2000).All(i=>i.CastShadow),"color and caster consume the exact same wind instance");
+        Check(far.Scene.Instances.Any(i=>far.Scene.Meshes[i.MeshIndex].Id=="pine-coarse"),"far forest uses fewer shared canopy planes");
+        return new JsonObject{["status"]="passed",["checks"]=new JsonArray(checks.Select(s=>(JsonNode?)JsonValue.Create(s)).ToArray()),["terrainSha256"]=t.Sha256,["start"]=Convert.ToBase64String(start),["checkpoint"]=Convert.ToBase64String(checkpoint),["resume"]=Convert.ToBase64String(endpoint),["seamVertices"]=seamVertices,["maximumApproximationMetres"]=maxApprox,["minimumWalkHeightMm"]=minimum,["maximumWalkHeightMm"]=maximum}.ToJsonString();
+    }
+}
