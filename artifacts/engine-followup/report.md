@@ -87,3 +87,9 @@ Build前後で、次の通常lock 4本が各22行減っていた。`eng/private/
 開始revision `08c1d3934f8800716451b7a67c17159a14ab5622`、branch `engine`、作業ツリーclean。ユーザーがv4で判明したbuild-script bugの修正を明示許可したため再開。Surface toolのBuildに `NuGetLockFilePath=packages.webgpu-cook.lock.json` をglobal propertyとして渡し、toolと全ProjectReferenceに既存のRIDなしCoreCLR Cook profileを選択、`RestoreLockedMode=true` に変更する。Engine.Assetsだけ同名lockがなかったため、既存の通常RIDなしlockと同byteの専用Cook lockを追加した。通常AOT lock、依存バージョン、入力再照合、hash、checkerは維持する。依存不整合はlocked restoreで拒否し、通常lockへの書換えへfallbackしない。
 
 修正を先にcommitし、新規 `EngineSdk-consolidation-v5` の通常SDK、Showcase 2本のCoreCLR Build、`free-camera-check` の順に確認する。既存run・失敗原本は保持する。結果は本節へ追記する。全成功かつtracked lock不変の場合だけ `git push -u origin engine`、続いて評価基盤指示書をこのworktreeへコピーして実装する。LLM評価runは実行しない。
+
+修正commitは **`b0a144a`**。通常コマンド `pwsh -NoProfile -File eng/engine.ps1 sdk build --output artifacts/binary-sdk/EngineSdk-consolidation-v5` は **exit 0**。出力の `binary-sdk.json` SHA256は `6faceb2e6496b253db5197fc27c82aea023576b6756d94b77ad7ec53d58098b6`。export中間は `artifacts/binary-sdk-export/50b467f4603142e1a7dd278bb344673b/`。Surface tool全7 projectのlocked restoreとBuild、固定Material／Surface／lighting／shadow Cook、bundle／generatorの最終入力再照合まで通過した。全実Buildの警告0・エラー0、Scene／Scene WindowのNativeAOT用ILは検査済み製品再利用。NativeAOT whole-program publishは実行していない。
+
+続いて `Engine.GraphicsShowcase` と `Engine.GraphicsShowcase.Live` をCoreCLRでBuildし、両方 **警告0・エラー0**。Liveのcustom targetは既存guardによりfull Buildへfallbackし、検査を迂回していない。新規Showcase製品に対する `free-camera-check` は **exit 0、28 CPU checks passed**。GPUは未実行。
+
+SDK後とShowcase／CPU後の両方で、**tracked lock全259本のSHA256は開始時と一致、git statusはclean、lock差分0**。通常lock 4本を復元する操作は不要で、一度も書き換わっていない。証拠は `phase1-20261025-v5/` のSDK／Showcase raw log・exit、`locks-before.json`、`sdk-validation.json`、`final-validation.json`、`showcase-builds.json`、`showcase-cpu-smoke.json`（拡張子にかかわらずCPU出力はplain text）に保存。結果をcommit後、許可された通常pushへ進む。

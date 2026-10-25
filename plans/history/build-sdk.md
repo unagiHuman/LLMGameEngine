@@ -2,7 +2,7 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
-2026-10-25：Surface SDK exporterのbug修正を明示許可により再開。既存RIDなしCook lockを全ProjectReferenceへglobal指定しlocked restoreへ変更、Engine.Assetsの専用Cook lockは既存通常lockと同byteで補完。AOT lock・入力再照合・hash・checkerを維持。新規SDK v5とShowcase／CPU確認の結果は[報告](../../artifacts/engine-followup/report.md)へ追記する。
+2026-10-25：Surface SDK exporterのbug修正を明示許可により再開。既存RIDなしCook lockを全ProjectReferenceへglobal指定しlocked restoreへ変更、Engine.Assetsの専用Cook lockは既存通常lockと同byteで補完。AOT lock・入力再照合・hash・checkerを維持。通常SDK v5はexit0、Showcase CoreCLR 2本は各警告0／エラー0、free-camera-checkは28CPU checks passed。tracked lock全259本が開始時と同hashでgit status clean。結果と製品・証拠は[報告](../../artifacts/engine-followup/report.md)。
 
 2026-10-25：HDR統合漏れの修正を再開。元commit `264eafa36b1e9d6d4609d345d5b8f0b954555e77` の `hdr.slang` だけを `git apply --3way --index` で適用し、`bbbd5c3` にSource-Commit付きで保存。実SHA256と `MaterialShaderPackage.FixedHdrSha256` はともに `ac84eebf3306e69bfa7b0d4c64dc83ff00172c01be703016d6edd5455f9eab36`。新規 `EngineSdk-consolidation-v4` の通常SDK BuildはMaterial Cookを通過したが、最後のbundle入力再照合でexit 1。Surface toolの非locked restoreが通常lock 4本からILCompiler／RID graphを除去しており、失敗時bytesとdiffを保存して開始時へ復元した。対になる元commitの取り込み漏れとして証明できないため、指示どおり追加修正・retry・Showcase／CPU確認・push・評価基盤・LLM runを行わず停止。[報告](../../artifacts/engine-followup/report.md)と新規 `phase1-20261025-v4/` に記録。固定hash・検証器の変更、削除、main更新、root checkoutへの書込みなし（engine専用index／commitの共有Git metadataを除く）。
 
