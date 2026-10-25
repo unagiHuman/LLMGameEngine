@@ -27,7 +27,7 @@ public abstract class CodeGameSession
     public virtual float[] AppearanceTint(int index) => [1,1,1,1];
     public virtual QuantizedAim Aim(PointerSample pointer) => PointerInput.OnPlane(InputCamera,pointer,0);
     public virtual void PointerTick(QuantizedAim aim, PrimaryAction? primary) => Tick(0,0,false);
-    public string Frame() => WebGpuScenePacket.Encode(Render().Scene);
+    public string Frame() {var frame=Render();return WebGpuScenePacket.Encode(frame.Scene,frame.ColorUniforms);}
     public void Controls(int right, int up, bool dash)
     {
         Tick(right,up,dash);
@@ -37,7 +37,7 @@ public abstract class CodeGameSession
 /// <summary>The existing WebGPU paged-frame ABI. Authors supply RenderScene, never packed float arrays.</summary>
 public static class WebGpuScenePacket
 {
-    public static string Encode(ForwardScene scene)
+    public static string Encode(ForwardScene scene,IReadOnlyDictionary<string,IReadOnlyDictionary<string,float[]>>? colorUniforms=null)
     {
         if (scene.Instances.Length is < 1 or > 128) throw new RenderContractException("WEBGPU_PAGE_CAPACITY");
         using var stream = new MemoryStream(); using var w = new Utf8JsonWriter(stream);
@@ -48,7 +48,7 @@ public static class WebGpuScenePacket
         foreach (var page in scene.Instances.Chunk(32))
         {
             w.WriteStartObject(); Numbers("uniform",[..Matrix(c.ViewProjection),..Matrix(c.LightViewProjection),c.Eye.X,c.Eye.Y,c.Eye.Z,c.Exposure,c.ViewDirection.X,c.ViewDirection.Y,c.ViewDirection.Z,c.Orthographic?1:0,d.X,d.Y,d.Z,c.LightIntensity,c.LightColor.X,c.LightColor.Y,c.LightColor.Z,c.Ambient,0,1,0,.001f]);
-            Numbers("clear",[.02f,.025f,.04f,1]); w.WriteStartArray("instances");
+            Numbers("clear",[.02f,.025f,.04f,1]); if(colorUniforms is not null){w.WriteStartObject("colorUniforms");foreach(var pass in colorUniforms){w.WriteStartObject(pass.Key);foreach(var u in pass.Value)Numbers(u.Key,u.Value);w.WriteEndObject();}w.WriteEndObject();} w.WriteStartArray("instances");
             foreach(var i in page)
             {
                 var m=scene.Materials[i.MaterialIndex];

@@ -1,4 +1,5 @@
 import {validateSortedAlpha,validateSortedAlphaFrame,prepareSortedAlpha,encodeSortedAlpha} from './webgpu-sorted-alpha.mjs';
+import { colorFrameUpdates } from './webgpu-color-frame.mjs';
 import { WebGpuRenderer } from './webgpu-renderer.mjs';
 import {validateCrossfadeFrame,crossfadeDrawFrame} from './webgpu-lod-crossfade.mjs';
 import { WebGpuPreparation } from './webgpu-preparation.mjs';
@@ -868,7 +869,7 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
     if(this.preparing||this.applying||this.reading)throw fail('WEBGPU_AUTHORING_BUSY');
     if(this.batchFrames||this.busy||!Array.isArray(pages)||pages.length<1||pages.length>4||!this.sceneAssets)throw fail('WEBGPU_PAGE_CONTRACT');
     if(this.authoring?.motionTable||this.authoring?.manifest.geometryPrepassIds.length||this.authoring?.gbuffer||this.authoring?.layers.size||this.authoring?.shadows.size||this.sceneAssets.scene.lodCrossfadeEnabled||this.sceneAssets.scene.gpuGrassWindEnabled)throw fail('WEBGPU_PAGE_PROFILE_UNSUPPORTED');
-    for(const p of pages){validateForwardFrame(p,this.sceneAssets.scene.materials);if(JSON.stringify(p.uniform)!==JSON.stringify(pages[0].uniform)||JSON.stringify(p.clear)!==JSON.stringify(pages[0].clear))throw fail('WEBGPU_PAGE_CAMERA');}
+    for(const p of pages){validateForwardFrame(p,this.sceneAssets.scene.materials);if(JSON.stringify(p.uniform)!==JSON.stringify(pages[0].uniform)||JSON.stringify(p.clear)!==JSON.stringify(pages[0].clear)||JSON.stringify(p.colorUniforms)!==JSON.stringify(pages[0].colorUniforms))throw fail('WEBGPU_PAGE_CAMERA');}
     const instances=pages.flatMap(p=>p.instances);
     if(new Set(instances.map(p=>p.objectId)).size!==instances.length)throw fail('WEBGPU_PAGE_OBJECT_ID');
     this.batchInstances??=this.buffer('paged-frame-instances',new Float32Array(4*32*40),GPUBufferUsage.VERTEX);
@@ -895,6 +896,8 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
       // Motion / temporal identity owns one semantic instance, never the private two-mesh raster expansion.
       const semanticFrame=frame;
       frame=crossfadeDrawFrame(frame,this.sceneAssets?.scene);
+      const frameUpdates=colorFrameUpdates(frame.colorUniforms,owner.passes);
+      for(const [pass,name,values] of frameUpdates)owner.setUniform(pass,name,values);
       cpu?.detail('view-uniforms');
       if(owner.gbuffer||owner.manifest.passes.some(p=>p.viewUniformFloatCount))owner.view=currentViewUniforms(frame,this.width,this.height);
       cpu?.detail('mesh-staging');

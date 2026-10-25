@@ -145,6 +145,8 @@ public sealed record ForwardFrameInput(ForwardBinding Binding,ForwardScene Scene
 {
     /// <summary>Optional image/text overlay after color processing. Independent of the legacy opaque rectangle list.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public UiLayer? Overlay {get;init;}
+    /// <summary>Complete numeric values for declared Color/Compute passes, applied after frame validation. No IR or resource changes.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public IReadOnlyDictionary<string,IReadOnlyDictionary<string,float[]>>? ColorUniforms {get;init;}
     /// <summary>A cut/discontinuity resets derived Color History and previous poses together after input validation.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public string? TemporalResetReason {get;init;}
 }
