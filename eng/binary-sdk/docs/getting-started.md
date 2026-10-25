@@ -1,0 +1,20 @@
+# Getting started
+
+Create with new-game.ps1 -Template scene-window -Name MyGame, build with build-game.ps1 -Project MyGame.
+PowerShell 7 and the fixed .NET SDK 10.0.401 are required. The wrappers resolve its host; -Dotnet selects it explicitly.
+
+Keep one authoritative game state. Step reads input and updates it; rendering and Inspect read that state. Save serializes the same state, and Load validates a candidate before adopting it. Persist phase and previous input when they affect the next Step. Renderer, camera and other state owners need explicit checkpoints if they must resume.
+
+## Public API entry points
+
+[API index](api-index.md) groups Scene, Camera, Input, UI / Text, Physics, Save / Inspect and Capture / Renderer. api-index.json lists each assembly path, namespace, type, member signature, XML documentation id and available summary. profiles.json maps template ids to public assemblies and runtime paths. A missing summary means the existing API has no XML summary; signatures come from actual distributed DLL metadata.
+
+Search diagnostic codes in this guide and api-index.md. Exceptions expose Code; keep the code and the full Message when reporting an error. Text, physics, renderer and scene diagnostics describe invalid values. A failed candidate must preserve the previously accepted game / state. The SDK never silently changes a profile or raises its limits.
+
+For UI, find UiDocument / UiInteraction and their namespaces in the index. For text, start with Engine.Assets.TextCookOptions / WindowsTextRasterizer. For typed scene creation find Scene, SceneGraph and RenderSceneBuilder. For capture / rendering find ForwardRenderer and the Capture APIs.
+
+## Build and launch
+
+new-game.ps1 selects a template from templates/. build-game.ps1 -Project <directory or csproj> [-Runtime CoreCLR|NativeAOT] creates a new product generation and prints its path. CoreCLR is the default. NativeAOT requires Visual Studio C++ tools. Use the fixed dotnet host for CoreCLR DLLs, passing the SDK shaders directory and a new run directory as required by the selected template's README. Older PATH dotnet hosts cannot run the fixed net10.0 products.
+
+Engine DLLs, local NuGet packages, cooked shaders and public API documentation are distributed. Engine source and evaluation answers are not. Generated games pin binary-sdk.json; use a new generation / explicit rebind to update the SDK. Do not edit the pinned hashes.
