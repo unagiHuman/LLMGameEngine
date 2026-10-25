@@ -1,0 +1,29 @@
+from pathlib import Path
+import datetime,hashlib,json,os,shutil,subprocess
+REPO=Path(__file__).resolve().parents[2];ROOT=Path(os.environ.get('RICE_ALIGNED50_ROOT','/workspace/.cache/llmge-rice-aligned50-20261015'));RAW=Path(os.environ.get('RICE_ALIGNED50_RAW',str(REPO/'artifacts/physics-rice-aligned50-cloud-20261015')));SDK=os.environ.get('RICE_FIXED50_SDK','/workspace/.tools/dotnet-10.0.401/dotnet');BASE=Path('/workspace/.cache/llmge-rice-fixed50-20261015/v1');stage=ROOT/'cpu-consumer';source=stage/'source';assert not stage.exists();source.mkdir(parents=True)
+sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+s=(BASE/'source/tests/Engine.Physics.RiceFixedStep.Probe/Program.cs').read_text();assert s==(ROOT/'candidate/source/tests/Engine.Physics.RiceFixedStep.Probe/Program.cs').read_text()
+needle='int fixedHz = RiceGrainWorld.Load(input).FixedTicksPerSecond;';assert needle in s;s=s.replace(needle,'ThreadCpuClock.Initialize();\nif (!ThreadCpuClock.IsSupported) throw new PlatformNotSupportedException("Linux x64 CPU diagnostic only.");\n'+needle)
+needle='long start = Stopwatch.GetTimestamp(); world.Step(tick == 0); long end = Stopwatch.GetTimestamp();';assert s.count(needle)==1;s=s.replace(needle,'long threadCpuStart = ThreadCpuClock.ReadNanoseconds()!.Value;\n            '+needle+'\n            double threadCpuMilliseconds = (ThreadCpuClock.ReadNanoseconds()!.Value - threadCpuStart) / 1_000_000d;')
+needle='allocated, processAllocated, gen0, gen1, gen2));';assert s.count(needle)==1;s=s.replace(needle,'allocated, processAllocated, gen0, gen1, gen2, threadCpuMilliseconds));')
+needle='int gen0, int gen1, int gen2)\n    => new(';assert needle in s;s=s.replace(needle,'int gen0, int gen1, int gen2, double threadCpuMilliseconds = 0)\n    => new(')
+needle='auditFields.ToDictionary(f => f.Name, f => (long)f.GetValue(world)!, StringComparer.Ordinal));';assert needle in s;s=s.replace(needle,'auditFields.ToDictionary(f => f.Name, f => (long)f.GetValue(world)!, StringComparer.Ordinal), threadCpuMilliseconds);')
+needle='Dictionary<string, long> AuditWork);';assert needle in s;s=s.replace(needle,'Dictionary<string, long> AuditWork, double ThreadCpuMilliseconds);')
+s=s.replace('Direct typed Step(bool) clock only.','CPU diagnostic only: Linux x64 CLOCK_THREAD_CPUTIME_ID surrounds the typed Step wall window; includes nearby clocks, excludes descheduled time and other threads. Warm CPU is unmeasured (zero). Separate product; do not mix these times into primary performance evidence. Direct typed Step(bool) clock only.')
+old=(REPO/'tests/Engine.Physics.RiceComparison.Probe/Program.cs').read_text();s+='\n'+old[old.index('static class ThreadCpuClock\n'):old.index('\nsealed class Product\n')]
+(source/'Program.cs').write_text(s);shutil.copy2(BASE/'source/src/Engine.Development/DevelopmentFixedStepLoop.cs',source/'DevelopmentFixedStepLoop.cs')
+(source/'Cpu.csproj').write_text('''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><IsAotCompatible>false</IsAotCompatible><RestorePackagesWithLockFile>false</RestorePackagesWithLockFile><JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault></PropertyGroup><ItemGroup>'''+''.join('<Reference Include="'+n+'"><HintPath>'+str(BASE/'product-runtime'/(n+'.dll'))+'</HintPath><Private>true</Private></Reference>' for n in ('Engine.Core','Engine.Physics'))+'</ItemGroup></Project>\n')
+for f in ('global.json','Directory.Build.props','NuGet.Config'):shutil.copy2(REPO/f,source/f)
+files={str(p.relative_to(source)):sha(p) for p in sorted(source.iterdir()) if p.is_file()};manifest={'sourceRoot':str(source),'files':files,'baselineApiReferenceSha256':{n:sha(BASE/'product-runtime'/(n+'.dll')) for n in ('Engine.Core','Engine.Physics')},'scope':'New CPU diagnostic consumer only; compile once against common baseline API, use identical executable with original numerical DLLs. No numerical source rebuild or changes.'};(RAW/'cpu-consumer-source-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+opts=['-m:1','-nr:false','-p:UseSharedCompilation=false','-p:PublishAot=false','-p:NuGetAudit=false','-p:RestorePackagesWithLockFile=false','-p:RestoreLockedMode=false','-p:NuGetLockFilePath='+str(stage/'unused.lock.json')]
+cmds=[[SDK,'restore','Cpu.csproj','-r','linux-x64','--source','/workspace/.cache/nuget/packages','--artifacts-path',str(stage/'build'),*opts],[SDK,'build','Cpu.csproj','-c','Release','-r','linux-x64','--no-restore','--artifacts-path',str(stage/'build'),'-o',str(stage/'product'),*opts]];(RAW/'cpu-build-commands.json').write_text(json.dumps({'cwd':str(source),'commands':cmds},indent=2)+'\n');env=dict(os.environ,DOTNET_ROOT=str(Path(SDK).parent),DOTNET_CLI_HOME='/workspace/.cache/dotnet-cli',NUGET_PACKAGES='/workspace/.cache/nuget/packages')
+for cmd in cmds:
+ with (RAW/('cpu-'+cmd[1]+'.log')).open('w') as f:subprocess.run(cmd,cwd=source,env=env,stdout=f,stderr=subprocess.STDOUT,check=True)
+for f,h in files.items():assert sha(source/f)==h
+for mode,physics in [('off',BASE/'product-runtime'),('on',ROOT/'candidate/product-runtime')]:
+ product=ROOT/('cpu-'+mode)/'product-runtime';shutil.copytree(stage/'product',product)
+ for n in ('Engine.Core.dll','Engine.Physics.dll'):shutil.copy2(physics/n,product/n);assert sha(physics/n)==sha(product/n)
+ for suffix in ('.dll','.deps.json','.runtimeconfig.json'):shutil.copy2(product/('Cpu'+suffix),product/('Engine.Physics.RiceFixedStep.Probe'+suffix))
+ (RAW/('cpu-'+mode+'-product-manifest.json')).write_text(json.dumps({'productRoot':str(product),'files':{p.name:sha(p) for p in sorted(product.iterdir()) if p.is_file()}},indent=2)+'\n')
+assert sha(ROOT/'cpu-off/product-runtime/Cpu.dll')==sha(ROOT/'cpu-on/product-runtime/Cpu.dll')
+print('Built one CPU consumer with unchanged off/on numerical DLLs')

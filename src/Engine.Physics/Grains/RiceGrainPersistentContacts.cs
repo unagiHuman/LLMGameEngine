@@ -30,14 +30,14 @@ public sealed partial class RiceGrainWorld
 
     private void InitializePersistentStorage()
     {
-        if (SolverMode is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd)) return;
+        if (SolverMode is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive)) return;
         persistentContacts = new GrainPersistentContact[PersistentContactCapacity];
         workingPersistentContacts = new GrainPersistentContact[PersistentContactCapacity];
         persistentKeys = new int[65536]; persistentSlots = new int[65536]; persistentStamps = new int[65536];
         activePersistent = new int[PersistentContactCapacity]; activePersistentFlags = new bool[PersistentContactCapacity];
         persistentEnabled = new bool[PersistentContactCapacity];
         persistentGaps = new long[PersistentContactCapacity];
-        if (SolverMode != RiceSolverMode.SphereCcd) separationCertificates = new GrainSeparationCertificate[pairs.Length];
+        if (!SphereCcdFamily) separationCertificates = new GrainSeparationCertificate[pairs.Length];
         persistentActiveComparer = Comparer<int>.Create(CompareActivePersistent);
         if (SphereLowIteration)
         {
@@ -45,7 +45,7 @@ public sealed partial class RiceGrainWorld
             sphereCanonicalSlots = new int[PersistentContactCapacity];
             sphereCanonicalScratch = new int[PersistentContactCapacity];
         }
-        if (SolverMode == RiceSolverMode.SphereCcd) { BeginSphereTickPreparation(); InitializeSphereNormalRows(); }
+        if (SphereCcdFamily) { BeginSphereTickPreparation(); InitializeSphereNormalRows(); }
     }
 
     private int CompareActivePersistent(int a, int b)
@@ -97,6 +97,7 @@ public sealed partial class RiceGrainWorld
         }
         workingPersistentContacts[index] = value; persistentEnabled[index] = true; return index;
     }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private void BeginPersistentContacts()
     {
         if (persistentGeneration == int.MaxValue) { Array.Clear(persistentStamps); persistentGeneration = 0; }
@@ -104,7 +105,7 @@ public sealed partial class RiceGrainWorld
         persistentContacts.AsSpan(0, persistentContactCount).CopyTo(workingPersistentContacts);
         workingPersistentContactCount = persistentContactCount; workingPersistentStepRaw = persistentStepRaw;
         Array.Clear(activePersistentFlags);
-        bool sphereWallSlots = SolverMode == RiceSolverMode.SphereCcd;
+        bool sphereWallSlots = SphereCcdFamily;
         if (sphereWallSlots) Array.Fill(sphereWallContactSlots, -1);
         for (int i = 0; i < persistentContactCount; i++)
         {
@@ -127,17 +128,37 @@ public sealed partial class RiceGrainWorld
     private bool PersistentPairValid(int index)
     {
         ref var row = ref workingPersistentContacts[index];
-        long axisLimit = S / 40, driftLimit = S / 25;
+        long axisLimit = S / 40;
         if (CollisionShape != RiceCollisionShape.Sphere && (Squared(candidateAxis[row.A] - row.AxisA) > (ulong)(axisLimit * axisLimit)
             || Squared(candidateAxis[row.B] - row.AxisB) > (ulong)(axisLimit * axisLimit))) return false;
-        var drift = candidatePosition[row.B] - candidatePosition[row.A] - (row.PositionB - row.PositionA);
+        return PersistentPairDriftValid(index, candidatePosition[row.B] - candidatePosition[row.A]);
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private bool PersistentPairDriftValid(int index, GrainVector relativePosition)
+    {
+        ref var row = ref workingPersistentContacts[index];
+        long driftLimit = S / 25;
+        var drift = relativePosition - (row.PositionB - row.PositionA);
         return Squared(drift) <= (ulong)(driftLimit * driftLimit);
     }
     private int AppendPersistentPair(int a, int b, int feature, GrainVector pa, GrainVector pb, int knownSlot = -1)
+        => AppendPersistentPair(a, b, feature, pa, pb, pb - pa, knownSlot);
+    private int AppendPersistentPair(int a, int b, int feature, GrainVector pa, GrainVector pb, GrainVector delta, int knownSlot)
+        => AppendPersistentPair(a, b, feature, pa, pb, delta, knownSlot, null);
+    private int AppendPersistentPair(int a, int b, int feature, GrainVector pa, GrainVector pb, GrainVector delta, int knownSlot,
+        ulong? preparedSquare)
     {
-        var delta = pb - pa;
         var basis = Math.Abs(candidateAxis[a].XRaw) < S / 2 ? GrainVector.UnitX : GrainVector.UnitZ;
-        long length = delta.LengthRaw();
+        // Current discovery may already have succeeded with the identical
+        // checked squared magnitude. Keep Root after the original basis check;
+        // all other callers retain their original LengthRaw evaluation here.
+        long length;
+        if (preparedSquare.HasValue)
+        {
+            adaptivePairLengthSquareReuses++;
+            length = GrainVector.Root(preparedSquare.GetValueOrDefault());
+        }
+        else length = delta.LengthRaw();
         var normal = length > 4 ? NormalizeTwice(delta, length) : Normalize(GrainVector.Cross(candidateAxis[a], basis));
         long sa = CollisionShape == RiceCollisionShape.Sphere ? 0 : (GrainVector.Dot(pa - candidatePosition[a], candidateAxis[a]) / GrainVector.Dot(candidateAxis[a], candidateAxis[a])).Raw;
         long sb = CollisionShape == RiceCollisionShape.Sphere ? 0 : (GrainVector.Dot(pb - candidatePosition[b], candidateAxis[b]) / GrainVector.Dot(candidateAxis[b], candidateAxis[b])).Raw;
@@ -154,19 +175,32 @@ public sealed partial class RiceGrainWorld
         activePersistentFlags[index] = true; activePersistent[activePersistentCount++] = index;
     }
     private void PreparePersistentContacts(GrainBowlPose pose, ref int tests, ref int maximumPairs)
+        => PreparePersistentContactsWithCoveragePrediction(pose, ref tests, ref maximumPairs, false);
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    private void PreparePersistentContactsWithCoveragePrediction(GrainBowlPose pose, ref int tests,
+        ref int maximumPairs, bool predictionPrepared)
     {
         Array.Clear(activePersistentFlags, 0, workingPersistentContactCount); activePersistentCount = 0;
         EnsurePairs(ref maximumPairs);
         bool sphereSlots = SphereLowIteration;
-        bool tickPreparation = SolverMode == RiceSolverMode.SphereCcd;
-        if (tickPreparation) { PrepareSphereTickPairMapping(); sphereBowlSamplesValid = false; }
+        bool tickPreparation = SphereCcdFamily;
+        bool adaptiveGeometry = SolverMode == RiceSolverMode.SphereAdaptive;
+        bool reuseBowlGeometry = adaptiveGeometry && AdaptiveBowlPhysicalPoseMatches(pose);
+        if (tickPreparation)
+        {
+            if (SolverMode != RiceSolverMode.SphereAdaptive) PrepareSphereTickPairMapping();
+            if (!reuseBowlGeometry) sphereBowlSamplesValid = false;
+        }
         else if (sphereSlots && (!spherePairSlotsValid || spherePairSlotRevision != pairRevision))
         {
             spherePairContactSlots.AsSpan(0, pairCount).Fill(-2);
             spherePairSlotRevision = pairRevision; spherePairSlotsValid = true;
         }
         long reach = 2 * Radius + S / 10;
-        for (int p = 0; p < pairCount; p++)
+        if (SolverMode == RiceSolverMode.SphereAdaptive)
+            PrepareAdaptivePairContactsWithCoveragePrediction(ref tests, predictionPrepared);
+        else for (int p = 0; p < pairCount; p++)
         {
             var (a, b) = pairs[p]; var delta = candidatePosition[b] - candidatePosition[a];
             if (Math.Abs(delta.XRaw) > Math.Abs(halfAxes[a].XRaw) + Math.Abs(halfAxes[b].XRaw) + reach + 4
@@ -178,6 +212,22 @@ public sealed partial class RiceGrainWorld
                 first = FindPersistent(a, b, 0);
                 if (tickPreparation) SphereTickPair(p).ContactSlot = first;
                 else if (sphereSlots) spherePairContactSlots[p] = first;
+            }
+            if (tickPreparation)
+            {
+                // Sphere witnesses are the COMs; share the entrance delta without
+                // changing the drift, separating proof or normal rounding.
+                if (first >= 0 && PersistentPairDriftValid(first, delta))
+                { reusedManifolds++; ActivatePersistent(first); continue; }
+                if (SeparatedSphereCertificateValid(p, delta)) continue;
+                manifoldRefreshes++; tests++;
+                if (Squared(delta) <= (ulong)(reach * reach))
+                {
+                    int index = AppendPersistentPair(a, b, 0, candidatePosition[a], candidatePosition[b], delta, first);
+                    SphereTickPair(p).ContactSlot = index;
+                }
+                else CertifySeparatedPair(p, a, b, delta, reach);
+                continue;
             }
             int second = CollisionShape == RiceCollisionShape.Sphere ? -1 : FindPersistent(a, b, 1);
             if (first >= 0 && PersistentPairValid(first) && (second < 0 || PersistentPairValid(second)))
@@ -215,18 +265,36 @@ public sealed partial class RiceGrainWorld
             long parameter = end == 0 ? -Half : Half;
             var point = CollisionShape == RiceCollisionShape.Sphere ? candidatePosition[i]
                 : candidatePosition[i] + candidateAxis[i] * F(parameter);
-            var local = pose.InverseRotate(point - pose.Position);
-            var radial = local - new GrainVector(0, BowlRadius, 0); long length = radial.LengthRaw();
-            if (tickPreparation) CacheSphereBowlSample(i, point, local.YRaw, length);
-            if (local.YRaw <= BowlDepth && length > 4 && length <= BowlRadius + 3 * Radius && BowlRadius - Radius - length <= S / 10)
+            bool reusedGeometry = reuseBowlGeometry && point == sphereBowlSamplePositions[i];
+            GrainVector radial = default;
+            long localY, length;
+            if (reusedGeometry)
+            {
+                adaptiveGeometryBowlReuses++;
+                localY = sphereBowlSampleY[i]; length = sphereBowlSampleLength[i];
+            }
+            else
+            {
+                if (adaptiveGeometry) adaptiveGeometryBowlEvaluations++;
+                var local = pose.InverseRotate(point - pose.Position);
+                radial = local - new GrainVector(0, BowlRadius, 0); length = radial.LengthRaw();
+                localY = local.YRaw;
+                if (adaptiveGeometry) adaptiveGeometryBowlNormalValid[i] = false;
+            }
+            if (tickPreparation) CacheSphereBowlSample(i, point, localY, length);
+            if (localY <= BowlDepth && length > 4 && length <= BowlRadius + 3 * Radius && (BowlRadius - Radius - length <= S / 10
+                    || SolverMode == RiceSolverMode.SphereAdaptive && AdaptiveFutureBowlContact(i, point, pose)))
             {
                 var value = new GrainPersistentContact { A = i, B = -1, Feature = end, ParameterA = parameter,
-                    Normal = Normalize(pose.Rotate(radial)), AxisA = candidateAxis[i], AxisB = GrainVector.UnitZ,
+                    Normal = adaptiveGeometry ? AdaptiveBowlNormal(i, point, pose, radial, reusedGeometry) : Normalize(pose.Rotate(radial)),
+                    AxisA = candidateAxis[i], AxisB = GrainVector.UnitZ,
                     PositionA = candidatePosition[i], PositionB = pose.Position };
                 int index = tickPreparation ? StoreSphereWall(value) : StorePersistent(value);
                 ActivatePersistent(index);
             }
-            if (point.YRaw - Radius + 4 * S <= S / 10)
+            if (point.YRaw - Radius + 4 * S <= S / 10
+                || SolverMode == RiceSolverMode.SphereAdaptive
+                    && point.YRaw + (candidateVelocity[i] * adaptiveDiscoveryStep).YRaw - Radius + 4 * S <= S / 10)
             {
                 var value = new GrainPersistentContact { A = i, B = -1, Feature = end + 2, ParameterA = parameter,
                     Normal = -GrainVector.UnitY, AxisA = candidateAxis[i], AxisB = GrainVector.UnitZ,
@@ -242,6 +310,19 @@ public sealed partial class RiceGrainWorld
     }
 
     private void OrderSphereActiveContacts()
+    {
+        InvalidateAdaptiveSupportRosterReceipt();
+        OrderSphereActiveContactsCore(false);
+    }
+
+    private bool OrderSphereActiveContactsWithSupportReceipt(GrainScalar dt, int newCount)
+    {
+        bool collect = BeginAdaptiveSupportRosterReceipt(dt, newCount);
+        OrderSphereActiveContactsCore(collect);
+        return collect && FinishAdaptiveSupportRosterReceipt();
+    }
+
+    private void OrderSphereActiveContactsCore(bool supportReceipt)
     {
         int previousCount = sphereCanonicalCount, count = workingPersistentContactCount;
         if (count > previousCount)
@@ -261,7 +342,11 @@ public sealed partial class RiceGrainWorld
         for (int i = 0; i < count; i++)
         {
             int slot = sphereCanonicalSlots[i];
-            if (activePersistentFlags[slot]) activePersistent[active++] = slot;
+            if (activePersistentFlags[slot])
+            {
+                if (supportReceipt) RecordAdaptiveSupportRosterRank(slot, active);
+                activePersistent[active++] = slot;
+            }
         }
         if (active != activePersistentCount) throw new RigidBodyException("RICE_SPHERE_CONTACT_ORDER");
     }
@@ -349,7 +434,7 @@ public sealed partial class RiceGrainWorld
         if (contact.Feature >= 2) return candidatePosition[contact.A].YRaw - Radius + 4 * S;
         var worldPoint = candidatePosition[contact.A];
         long length;
-        if (allowDiscoverySample && SolverMode == RiceSolverMode.SphereCcd && sphereBowlSamplesValid
+        if (allowDiscoverySample && SphereCcdFamily && sphereBowlSamplesValid
             && pose == sphereBowlSamplePose && worldPoint == sphereBowlSamplePositions[contact.A])
         {
             sphereBowlGeometryReuses++;
@@ -367,13 +452,22 @@ public sealed partial class RiceGrainWorld
     }
     private void EnsurePersistentFriction(int index)
     {
+        if (SphereCcdFamily) { EnsureSphereTangents(index); return; }
         if (frictionPrepared[index]) return;
         ref var contact = ref contactPlanes[index];
         var old0 = tangentVelocity0[index].Impulse; var old1 = tangentVelocity1[index].Impulse;
         var reference = Math.Abs(contact.Normal.XRaw) < S / 2 ? GrainVector.UnitX : GrainVector.UnitY;
         var t0 = Normalize(GrainVector.Cross(contact.Normal, reference)); var t1 = Normalize(GrainVector.Cross(contact.Normal, t0));
-        tangentVelocity0[index] = VelocityAxis(contact.A, contact.B, contact.ArmA, contact.ArmB, t0);
-        tangentVelocity1[index] = VelocityAxis(contact.A, contact.B, contact.ArmA, contact.ArmB, t1);
+        if (SphereCcdFamily)
+        {
+            tangentVelocity0[index] = SphereFrictionAxis(contact.B, contact.ArmA, t0);
+            tangentVelocity1[index] = SphereFrictionAxis(contact.B, contact.ArmA, t1);
+        }
+        else
+        {
+            tangentVelocity0[index] = VelocityAxis(contact.A, contact.B, contact.ArmA, contact.ArmB, t0);
+            tangentVelocity1[index] = VelocityAxis(contact.A, contact.B, contact.ArmA, contact.ArmB, t1);
+        }
         tangentVelocity0[index].Impulse = old0; tangentVelocity1[index].Impulse = old1;
         frictionPrepared[index] = true;
     }
@@ -512,6 +606,7 @@ public sealed partial class RiceGrainWorld
         }
         workingPersistentStepRaw = dt.Raw;
     }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private void PublishPersistentContacts()
     {
         // Check every row before touching accepted warm state: late rejection is transactional.
@@ -535,27 +630,46 @@ public sealed partial class RiceGrainWorld
         return width;
     }
 
+    // Compile this complete solver body once at the optimized tier; do not
+    // trigger its large tier transition in a later accepted Tick.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private void StepPersistent(bool toss, int ccdWidthLimit = 0)
     {
         if (stepping) throw new RigidBodyException("RICE_REENTRANT");
         stepping = true;
         try
         {
+            // Consume before any trial work; a refused or retried whole trial
+            // cannot reuse a roster that its scratch may have overwritten.
+            bool reuseInitialGrid = SolverMode == RiceSolverMode.SphereAdaptive && BeginAdaptiveInitialGrid();
             long total = ProfileStamp();
             profilingIntegration = profilingPreparation = profilingVelocity = profilingPosition = profilingGeometry = 0;
             profilingCandidateCoverage = profilingContactDiscovery = profilingContactRows = 0;
+            ResetSphereDetailTimings();
             if (Tick > long.MaxValue / S - 64) throw new RigidBodyException("RICE_CLOCK");
-            long proposedToss = toss && (tossStart < 0 || Tick - tossStart >= 32) ? Tick : tossStart;
+            long proposedToss = toss && (tossStart < 0 || Tick - tossStart >= FixedTossTicks) ? Tick : tossStart;
             // Stage one retains the proven sweep/candidate coverage contract. Local CCD is a separate stage.
-            bool ccd = SolverMode == RiceSolverMode.SphereCcd;
+            bool ccd = SphereCcdFamily;
             if (!ccd) _ = SelectSubsteps(proposedToss);
             position.CopyTo(candidatePosition, 0); axis.CopyTo(candidateAxis, 0);
             velocity.CopyTo(candidateVelocity, 0); momentum.CopyTo(candidateMomentum, 0);
             sphereSweptPairs = false; spherePredictionRestarts = sphereCandidateExpansions = 0;
             long profile = ProfileStamp(); BeginPersistentContacts();
             if (ccd) BeginSphereTickPreparation();
-            long detail = ProfileStamp(); BuildPairs(candidatePosition);
-            if (ccd) profilingCandidateCoverage += ProfileElapsed(detail);
+            if (SolverMode == RiceSolverMode.SphereAdaptive)
+            {
+                bool resetWork = ccdWidthLimit == (int)S;
+                BeginAdaptivePairFrontier(resetWork); BeginAdaptiveCoverage(resetWork);
+                BeginAdaptiveGeometry(resetWork);
+            }
+            long detail = ProfileStamp();
+            if (SolverMode == RiceSolverMode.SphereAdaptive) BuildAdaptiveInitialGrid(reuseInitialGrid);
+            else BuildPairs(candidatePosition);
+            if (ccd)
+            {
+                long elapsed = ProfileElapsed(detail);
+                profilingCandidateCoverage += elapsed; profilingCoverageBuild += elapsed;
+            }
             sphereStaticCoverage = ccd;
             profilingPreparation += ProfileElapsed(profile);
             int clock = 0, substeps = 0, tests = 0, maximumPairs = pairCount, segmentRetries = 0;
@@ -567,14 +681,15 @@ public sealed partial class RiceGrainWorld
                 int width = ccd ? SuggestedSphereCcdWidth(clock, proposedToss, ccdWidthLimit)
                     : SuggestedPersistentWidth(clock, proposedToss);
                 candidateVelocity.CopyTo(segmentVelocity, 0); candidateMomentum.CopyTo(segmentMomentum, 0);
+                if (SolverMode == RiceSolverMode.SphereAdaptive) BackupAdaptiveTrialWarm();
                 GrainScalar dt;
                 bool resetSweep = true; int predictionAttempts = 0;
                 while (true)
                 {
-                    profile = ProfileStamp(); dt = F(width / 64);
-                    var startPose = PoseAt(Tick * S + clock, proposedToss);
-                    pose = PoseAt(Tick * S + clock + width, proposedToss);
-                    var middle = PoseAt(Tick * S + clock + width / 2, proposedToss);
+                    profile = ProfileStamp(); dt = FixedSegmentStep(Tick * S + clock, width);
+                    var startPose = FixedPoseAt(Tick * S + clock, proposedToss);
+                    pose = FixedPoseAt(Tick * S + clock + width, proposedToss);
+                    var middle = FixedPoseAt(Tick * S + clock + width / 2, proposedToss);
                     var moving = startPose with { LinearVelocity = (pose.Position - startPose.Position) / dt, AngularVelocity = middle.AngularVelocity };
                     for (int i = 0; i < Count; i++)
                     {
@@ -582,19 +697,40 @@ public sealed partial class RiceGrainWorld
                         if (CollisionShape != RiceCollisionShape.Sphere) halfAxes[i] = candidateAxis[i] * F(Half);
                         solverOmega[i] = Response(candidateMomentum[i], candidateAxis[i]);
                     }
-                    profilingIntegration += ProfileElapsed(profile); profile = ProfileStamp();
+                    long predictionIntegration = ProfileElapsed(profile);
+                    profilingIntegration += predictionIntegration; profilingPredictionIntegration += predictionIntegration;
+                    profile = ProfileStamp();
                     detail = ProfileStamp();
-                    bool coverageReady = !ccd || PrepareSphereCoverage(dt, resetSweep);
-                    if (ccd) profilingCandidateCoverage += ProfileElapsed(detail);
+                    bool currentPredictionPrepared = false;
+                    bool coverageReady = !ccd || (SolverMode == RiceSolverMode.SphereAdaptive
+                        ? PrepareAdaptiveCoverageForCurrent(dt, out currentPredictionPrepared)
+                        : PrepareSphereCoverage(dt, resetSweep));
+                    if (ccd)
+                    {
+                        long elapsed = ProfileElapsed(detail);
+                        profilingCandidateCoverage += elapsed; profilingCoverageBuild += elapsed;
+                    }
                     if (!coverageReady)
                     {
                         profilingPreparation += ProfileElapsed(profile);
                         if (width == S / 32) throw new RigidBodyException("RICE_PAIR_COUNT");
                         segmentVelocity.CopyTo(candidateVelocity, 0); segmentMomentum.CopyTo(candidateMomentum, 0);
+                        if (SolverMode == RiceSolverMode.SphereAdaptive) RestoreAdaptiveTrialWarm();
+                        if (SolverMode == RiceSolverMode.SphereAdaptive) BeginAdaptiveCoverage(resetWork: false);
                         width /= 2; segmentRetries++; resetSweep = true; predictionAttempts = 0; continue;
                     }
-                    detail = ProfileStamp(); PreparePersistentContacts(moving, ref tests, ref maximumPairs);
-                    if (ccd) profilingContactDiscovery += ProfileElapsed(detail);
+                    if (SolverMode == RiceSolverMode.SphereAdaptive)
+                    {
+                        adaptiveDiscoveryStep = dt; adaptiveDiscoveryEndPose = pose;
+                        adaptiveDiscoveryCurve = FixedAdaptiveBowlCurve(dt, Tick * S + clock, proposedToss, width);
+                    }
+                    detail = ProfileStamp();
+                    PreparePersistentContactsWithCoveragePrediction(moving, ref tests, ref maximumPairs, currentPredictionPrepared);
+                    if (ccd)
+                    {
+                        long elapsed = ProfileElapsed(detail);
+                        profilingContactDiscovery += elapsed; profilingCurrentDiscovery += elapsed;
+                    }
                     detail = ProfileStamp();
                     if (ccd) PrepareSphereCcdRows(moving, dt); else PreparePersistentRows(moving, dt);
                     if (ccd) profilingContactRows += ProfileElapsed(detail);
@@ -602,24 +738,65 @@ public sealed partial class RiceGrainWorld
                     if (ccd) SolveSphereCcdNormals(dt); else SolvePersistentNormals(dt, true);
                     if (!SphereLowIteration) SolvePersistentNormals(dt, true);
                     if (ccd) SolveSphereCcdFriction(); else SolvePersistentFriction();
+                    if (SolverMode == RiceSolverMode.SphereAdaptive) SolveAdaptiveSupportTracked(dt);
                     profilingVelocity += ProfileElapsed(profile);
                     if (ccd)
                     {
                         profile = ProfileStamp();
-                        bool covered = CheckSphereCoverage(dt, out bool added, out bool needsReplay);
+                        bool predictionPrepared = false, added, needsReplay;
+                        bool covered = SolverMode == RiceSolverMode.SphereAdaptive
+                            ? CheckAdaptiveCoverage(dt, out added, out needsReplay, out predictionPrepared)
+                            : CheckSphereCoverage(dt, out added, out needsReplay);
                         if (covered && added) sphereCandidateExpansions++;
                         maximumPairs = Math.Max(maximumPairs, pairCount);
-                        bool fits = covered && SphereCcdMotionFits(dt, Tick * S + clock, proposedToss);
+                        bool adaptivePendingPrepared = false;
+                        if (SolverMode == RiceSolverMode.SphereAdaptive)
+                        {
+                            long initialCoverage = ProfileElapsed(profile);
+                            profilingPreparation += initialCoverage; profilingCandidateCoverage += initialCoverage;
+                            profilingCoverageUpdate += initialCoverage;
+                            needsReplay = false;
+                            for (int updates = 0; covered; updates++)
+                            {
+                                if (!PrepareAdaptiveFutureRows(moving, dt, ref tests, predictionPrepared))
+                                {
+                                    // The zero-row scan just prepared pending movement for
+                                    // this dt and left every velocity unchanged.
+                                    adaptivePendingPrepared = true;
+                                    break;
+                                }
+                                spherePredictionRestarts++;
+                                profile = ProfileStamp();
+                                covered = CheckAdaptiveCoverage(dt, out added, out _, out predictionPrepared);
+                                if (covered && added) sphereCandidateExpansions++;
+                                maximumPairs = Math.Max(maximumPairs, pairCount);
+                                long updatedCoverage = ProfileElapsed(profile);
+                                profilingPreparation += updatedCoverage; profilingCandidateCoverage += updatedCoverage;
+                                profilingCoverageUpdate += updatedCoverage;
+                                if (updates == 7) { needsReplay = true; break; }
+                            }
+                            profile = ProfileStamp();
+                        }
+                        bool fits = covered && FixedSphereCcdMotionFits(dt, Tick * S + clock, proposedToss, width,
+                            RiceCcdSubdivisionContext.PostImpulse, adaptivePendingPrepared);
+                        if (!covered && SolverMode == RiceSolverMode.SphereAdaptive)
+                        {
+                            if (width == S / 32) throw new RigidBodyException("RICE_PAIR_COUNT");
+                            BeginAdaptiveCoverage(resetWork: false);
+                        }
                         long coverageElapsed = ProfileElapsed(profile);
                         profilingPreparation += coverageElapsed; profilingCandidateCoverage += coverageElapsed;
+                        if (SolverMode == RiceSolverMode.SphereAdaptive) profilingMotionGuard += coverageElapsed;
                         if (fits && !needsReplay) break;
                         segmentVelocity.CopyTo(candidateVelocity, 0); segmentMomentum.CopyTo(candidateMomentum, 0);
-                        if (fits && needsReplay && predictionAttempts++ < 8)
+                        if (SolverMode == RiceSolverMode.SphereAdaptive) RestoreAdaptiveTrialWarm();
+                        if (SolverMode != RiceSolverMode.SphereAdaptive && covered && needsReplay && fits && predictionAttempts++ < 8)
                         { spherePredictionRestarts++; resetSweep = false; continue; }
                     }
                     else if (SegmentMotionFits(dt, moving, Tick * S + clock, proposedToss, relativeBowl: true)) break;
                     if (width == S / 32) throw new RigidBodyException("RICE_SWEEP_SPEED");
                     segmentVelocity.CopyTo(candidateVelocity, 0); segmentMomentum.CopyTo(candidateMomentum, 0);
+                    if (SolverMode == RiceSolverMode.SphereAdaptive) RestoreAdaptiveTrialWarm();
                     width /= 2; segmentRetries++; resetSweep = true; predictionAttempts = 0;
                 }
                 profile = ProfileStamp();
@@ -631,7 +808,10 @@ public sealed partial class RiceGrainWorld
                     if (CollisionShape != RiceCollisionShape.Sphere) halfAxes[i] = candidateAxis[i] * F(Half);
                     solverOmega[i] = Response(candidateMomentum[i], candidateAxis[i]);
                 }
-                profilingIntegration += ProfileElapsed(profile); profile = ProfileStamp();
+                if (SolverMode == RiceSolverMode.SphereAdaptive) AdvanceAdaptiveGeometryPosition();
+                long advanceIntegration = ProfileElapsed(profile);
+                profilingIntegration += advanceIntegration; profilingAdvanceIntegration += advanceIntegration;
+                profile = ProfileStamp();
                 // Remove the bias energy after pose integration; retain the relaxed support for the next segment.
                 if (ccd) RelaxSphereCcdRows(pose, dt);
                 else
@@ -649,6 +829,7 @@ public sealed partial class RiceGrainWorld
             var final = ContactResidual(pose, ref maximumPairs, ref tests); geometryChecks++;
             profilingGeometry += ProfileElapsed(profile);
             // Bounded geometric repair remains a guard fallback, not the primary support solver.
+            long repairProfile = ProfileStamp();
             while ((final.Pair > InternalDepth || final.Bowl > InternalDepth) && projectionPasses < 32)
             {
                 profile = ProfileStamp(); EnsurePairs(ref maximumPairs); PreparePairKernels();
@@ -657,17 +838,21 @@ public sealed partial class RiceGrainWorld
                 for (int c = 0; c < pairCount; c++)
                 {
                     var (a, b) = pairs[c]; if (PositionPairSeparated(a, b)) continue;
-                    tests++; if (ProjectPair(c, a, b)) contactCount++;
+                    tests++;
+                    if (AdaptiveSolverProfile == RiceAdaptiveSolverProfile.Refined && FixedTossActive(Tick * S, proposedToss)
+                        ? ProjectRefinedPair(c, a, b) : ProjectPair(c, a, b)) contactCount++;
                 }
                 for (int i = 0; i < Count; i++) SolveBowl(i, pose, pose, false);
                 projectionPasses++; profilingPosition += ProfileElapsed(profile);
                 // Fresh checks at geometric budgets, rather than after every repair sweep.
-                if ((projectionPasses & (projectionPasses - 1)) == 0 || projectionPasses == 32)
+                if ((projectionPasses & (projectionPasses - 1)) == 0 || projectionPasses == 32
+                    || AdaptiveSolverProfile == RiceAdaptiveSolverProfile.Refined && FixedTossActive(Tick * S, proposedToss) && projectionPasses > 8 && (projectionPasses & 1) == 0)
                 {
                     profile = ProfileStamp(); final = ContactResidual(pose, ref maximumPairs, ref tests); geometryChecks++;
                     profilingGeometry += ProfileElapsed(profile);
                 }
             }
+            profilingFinalRepair += ProfileElapsed(repairProfile);
             if (final.Pair > InternalDepth || final.Bowl > InternalDepth) throw ResidualException(final.Pair, final.Bowl, projectionPasses);
             int airborne = 0, escaped = 0;
             for (int i = 0; i < Count; i++)
@@ -684,7 +869,7 @@ public sealed partial class RiceGrainWorld
             PublishPersistentContacts();
             candidatePosition.CopyTo(position, 0); candidateAxis.CopyTo(axis, 0);
             candidateVelocity.CopyTo(velocity, 0); candidateMomentum.CopyTo(momentum, 0);
-            tossStart = proposedToss; Tick = checked(Tick + 1); acceptedBowl = PoseAt(Tick * S, proposedToss);
+            tossStart = proposedToss; Tick = checked(Tick + 1); acceptedBowl = FixedPoseAt(Tick * S, proposedToss);
             LastStatistics = new(substeps, activePersistentCount, maximumPairs, final.Pair << 16, final.Bowl << 16,
                 escaped, airborne, projectionPasses, 0, tests, velocitySolveCount, geometryChecks, projectionPasses, segmentRetries)
             { ManifoldRefreshes = manifoldRefreshes, WarmStartedContacts = warmStartedContacts,
@@ -692,9 +877,11 @@ public sealed partial class RiceGrainWorld
                 CandidateExpansions = sphereCandidateExpansions,
                 PairPreparationEntries = spherePreparationEntries, SeparationProofReuses = sphereSeparationProofReuses,
                 PreparationCacheResets = spherePreparationCacheResets, BowlGeometryReuses = sphereBowlGeometryReuses };
-            LastTimings = new(System.Diagnostics.Stopwatch.Frequency, profilingIntegration, profilingPreparation, profilingVelocity,
+            LastTimings = WithSphereDetailTimings(new(System.Diagnostics.Stopwatch.Frequency, profilingIntegration, profilingPreparation, profilingVelocity,
                 profilingPosition, profilingGeometry, ProfileElapsed(total))
-            { CandidateCoverage = profilingCandidateCoverage, ContactDiscovery = profilingContactDiscovery, ContactRows = profilingContactRows };
+            { CandidateCoverage = profilingCandidateCoverage, ContactDiscovery = profilingContactDiscovery, ContactRows = profilingContactRows },
+                CaptureSphereDetailTimings());
+            if (SolverMode == RiceSolverMode.SphereAdaptive) SealAdaptiveInitialGrid();
         }
         finally { stepping = false; sphereSweptPairs = false; }
     }

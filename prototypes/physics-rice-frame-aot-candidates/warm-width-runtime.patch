@@ -1,0 +1,20 @@
+--- a/tests/Engine.Physics.RiceRuntime.Probe/Program.cs
++++ b/tests/Engine.Physics.RiceRuntime.Probe/Program.cs
+@@ -15,7 +15,7 @@
+     if (i + 1 >= args.Length || !args[i].StartsWith("--", StringComparison.Ordinal) || !argsMap.TryAdd(args[i][2..], args[i + 1]))
+         throw new ArgumentException("Unique --input FILE --output NEW_DIR [--label TEXT] pairs required.");
+ }
+-if (argsMap.Keys.Any(k => k is not ("input" or "output" or "label"))) throw new ArgumentException("Unknown argument");
++if (argsMap.Keys.Any(k => k is not ("input" or "output" or "label" or "warm-width"))) throw new ArgumentException("Unknown argument");
+ string inputFile = Path.GetFullPath(argsMap["input"]), output = Path.GetFullPath(argsMap["output"]);
+ if (Directory.Exists(output) || File.Exists(output)) throw new ArgumentException("New output directory required.");
+ Directory.CreateDirectory(output);
+@@ -26,6 +26,8 @@
+     var value = RiceGrainWorld.Load(bytes);
+     if (value.CollisionShape != RiceCollisionShape.Sphere || value.SolverMode != RiceSolverMode.SphereAdaptive)
+         throw new ArgumentException("Original sphere Adaptive W09 input required.");
++    if (bool.Parse(argsMap.GetValueOrDefault("warm-width", "false")))
++        typeof(RiceGrainWorld).GetField("adaptiveWarmWidthHintEnabled", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(value, true);
+     value.CollectTimings = true;
+     if (!value.Save().AsSpan().SequenceEqual(bytes)) throw new InvalidOperationException("Input warm roundtrip changed.");
+     return value;

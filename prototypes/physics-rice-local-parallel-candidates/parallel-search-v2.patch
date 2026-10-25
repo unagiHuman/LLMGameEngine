@@ -1,0 +1,119 @@
+diff --git a/src/Engine.Physics.RiceProbe/Program.AdaptiveExplorationFixtures.cs b/src/Engine.Physics.RiceProbe/Program.AdaptiveExplorationFixtures.cs
+--- a/src/Engine.Physics.RiceProbe/Program.AdaptiveExplorationFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveExplorationFixtures.cs
+@@ -121,6 +121,17 @@
+             actual = World(); expected = World(); Configure(actual, workers, pool);
+             Check($"queue-canonical-worker-{workers}", Queued(actual) == Queued(expected) && Same(actual, expected)); success++;
+             Check($"worker-{workers}-authority-published-only-by-caller", actual.Tick == expected.Tick);
++            actual = World(); expected = World(); Configure(actual, workers, pool);
++            byte[] setupAuthority = actual.Save(); var setupStatistics = actual.LastStatistics;
++            var setupWork = actual.LastAdaptiveWork;
++            access.Invoke(actual, "PrepareAdaptiveExplorationStorage");
++            Check($"prepared-storage-authority-worker-{workers}", actual.Save().AsSpan().SequenceEqual(setupAuthority)
++                && actual.LastStatistics == setupStatistics && actual.LastAdaptiveWork == setupWork
++                && access.Get<long>(actual, "adaptiveExplorationDispatches") == 0
++                && access.Get<long>(actual, "adaptiveExplorationPredicates") == 0);
++            Check($"prepared-storage-dense-worker-{workers}", Dense(actual) == Dense(expected) && Same(actual, expected));
++            success++; lifecycle++;
++
+             access.Set(actual, "adaptiveQueueCount", 0);
+             Check($"small-fallback-worker-{workers}", !(bool)access.Invoke(actual, "PrepareAdaptiveExploration", new int[8], 8, false)!);
+             lifecycle++;
+@@ -186,7 +197,7 @@
+         // a generic Unsafe.SizeOf<T> reflection method.
+         int resultBytes = (int)access.Invoke(World(), "AdaptiveExplorationResultBytes")!;
+         var report = new RiceAdaptiveExplorationFixtureReport(failures.Count == 0,
+-            "Private opt-in current predicate lanes only; canonical append/proof/checked failures; caller-owned Core pool; no Save/public-work schema change",
++            "Private opt-in current predicate lanes only; compact flags/error scratch; prepared or lazy storage; canonical append/proof/checked failures; caller-owned Core pool; no Save/public-work schema change",
+             success, overflow, dispatch, lifecycle, resultBytes, 65536, (long)resultBytes * 65536,
+             dispatches, batches, predicates, failures.ToArray());
+         File.WriteAllText(Path.Combine(output, "exploration-fixtures.json"),
+diff --git a/src/Engine.Physics/Grains/RiceGrainAdaptiveExploration.cs b/src/Engine.Physics/Grains/RiceGrainAdaptiveExploration.cs
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveExploration.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveExploration.cs
+@@ -12,8 +12,6 @@
+     private const int AdaptiveExplorationMinimumPairs = 1024;
+     private struct AdaptiveExplorationResult
+     {
+-        internal GrainVector Delta;
+-        internal ulong CurrentSquare;
+         internal ExceptionDispatchInfo? Failure;
+         internal bool Evaluated, AxisNear, CurrentContact, FutureContact;
+     }
+@@ -48,6 +46,27 @@
+             adaptiveExplorationSerialFallbackPairs += count;
+             return false;
+         }
++        if (adaptiveExplorationResults.Length == 0 || adaptiveExplorationGraphWorkers != workers)
++            PrepareAdaptiveExplorationStorage();
++        adaptiveExplorationSlots = slots; adaptiveExplorationCount = count; adaptiveExplorationDense = dense;
++        Array.Clear(adaptiveExplorationLaneEvaluations);
++        // Completion drains every callback, even when dispatch fails. Only
++        // private result cells are touched before canonical serial publication.
++        adaptiveExplorationScheduler!.Schedule(adaptiveExplorationGraph!).Complete();
++        adaptiveExplorationDispatches++; adaptiveExplorationBatches += workers;
++        for (int lane = 0; lane < workers; lane++) adaptiveExplorationPredicates += adaptiveExplorationLaneEvaluations[lane];
++        return true;
++    }
++
++    // Optional clock-outside setup for a caller-owned pool. Loading state and
++    // public work stay untouched; direct callers keep the original lazy path.
++    private void PrepareAdaptiveExplorationStorage()
++    {
++        int workers = adaptiveExplorationWorkers;
++        if (workers is not (1 or 2 or 4)
++            || workers != 1 && (adaptiveExplorationScheduler is null || adaptiveExplorationScheduler.WorkerCount != workers))
++            throw new RigidBodyException("RICE_ADAPTIVE_EXPLORATION_WORKERS");
++        if (workers == 1 || SolverMode != RiceSolverMode.SphereAdaptive) return;
+         if (adaptiveExplorationResults.Length == 0)
+             adaptiveExplorationResults = new AdaptiveExplorationResult[AdaptivePairCapacity];
+         if (adaptiveExplorationGraph is null || adaptiveExplorationGraphWorkers != workers)
+@@ -61,14 +80,6 @@
+             adaptiveExplorationGraph = graph;
+             adaptiveExplorationGraphWorkers = workers;
+         }
+-        adaptiveExplorationSlots = slots; adaptiveExplorationCount = count; adaptiveExplorationDense = dense;
+-        Array.Clear(adaptiveExplorationLaneEvaluations);
+-        // Completion drains every callback, even when dispatch fails. Only
+-        // private result cells are touched before canonical serial publication.
+-        adaptiveExplorationScheduler!.Schedule(adaptiveExplorationGraph).Complete();
+-        adaptiveExplorationDispatches++; adaptiveExplorationBatches += workers;
+-        for (int lane = 0; lane < workers; lane++) adaptiveExplorationPredicates += adaptiveExplorationLaneEvaluations[lane];
+-        return true;
+     }
+ 
+     private void ExecuteAdaptiveExplorationLane(int lane)
+@@ -100,7 +111,6 @@
+                     var predicted = (candidateVelocity[pair.B] - candidateVelocity[pair.A]) * adaptiveDiscoveryStep;
+                     futureContact = AdaptiveFutureImpact(delta, predicted);
+                 }
+-                result.Delta = delta; result.CurrentSquare = square;
+                 result.AxisNear = axisNear; result.CurrentContact = currentContact; result.FutureContact = futureContact;
+                 result.Evaluated = true;
+             }
+@@ -123,9 +133,11 @@
+         // only when this exact slot reaches the old canonical Recheck boundary.
+         result.Failure?.Throw();
+         if (!result.Evaluated) throw new RigidBodyException("RICE_ADAPTIVE_EXPLORATION_RESULT");
+-        var delta = result.Delta;
++        // Candidate positions remain immutable throughout discovery. A
++        // successful worker already performed this checked subtraction, so
++        // recomputing it cannot introduce a later or different failure.
++        var delta = candidatePosition[b] - candidatePosition[a];
+         bool axisNear = result.AxisNear, currentContact = result.CurrentContact, futureContact = result.FutureContact;
+-        ulong? currentSquare = axisNear ? result.CurrentSquare : null;
+         if (!futureContact && !axisNear)
+         {
+             CertifyAdaptiveSeparatedPair(slot, delta, reach);
+@@ -148,6 +160,11 @@
+         manifoldRefreshes++; tests++;
+         if (futureContact || currentContact)
+         {
++            // Only Append consumes the optional square. AxisNear proves each
++            // component <=reach+4 (<26000 raw here), so the three squares and
++            // sum fit Int64. The worker already succeeded with identical input;
++            // this delayed recomputation cannot alter checked exception order.
++            ulong? currentSquare = axisNear ? Squared(delta) : null;
+             pair.ContactSlot = AppendPersistentPair(a, b, 0, candidatePosition[a], candidatePosition[b], delta, first, currentSquare);
+             SetAdaptiveActive(slot, AdaptivePairState.Active);
+         }

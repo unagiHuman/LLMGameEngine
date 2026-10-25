@@ -1,0 +1,43 @@
+{
+  "reports": 70,
+  "warmMeasuredRows": 3500,
+  "gzipFiles": 140,
+  "fullSaveHashChecks": 3500,
+  "exactComparisonPairs": 54,
+  "publicFieldCounts": {
+    "Statistics": 29,
+    "AdaptiveWork": 42,
+    "CoverageWork": 17,
+    "GeometryWork": 7
+  },
+  "gc": {
+    "Gen0": 0,
+    "Gen1": 0,
+    "Gen2": 0
+  },
+  "scope": "Every saved row hash and independent quality; full bytes/public work for recorded compatible or within-version comparisons. Self Replay/Load checked by each consumer, never new/old numerical equality.",
+  "primaryAbbaReports": 56,
+  "cpuAbbaReports": 8,
+  "auxiliaryReports": 6,
+  "freshRuns": 7,
+  "guardFixture": {
+    "Passed": true,
+    "PolynomialCases": 137,
+    "GeometricEvaluations": 1918,
+    "FallbackCases": 26,
+    "TraceCases": 4,
+    "Failures": []
+  },
+  "sourceMatchInputs": 236,
+  "successfulBuilds": 10,
+  "buildWarnings": 0,
+  "buildErrors": 0,
+  "independentReview": {
+    "normalSourceInputHashes": 236,
+    "productManifests": 14,
+    "commandDllHashes": 86,
+    "allReportQualityRows": 3500,
+    "rawDirectCpuSaveAndWorkPairs": 20,
+    "noBlocker": true
+  }
+}

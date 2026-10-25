@@ -1,0 +1,10 @@
+# 現行50Hz版の全体負荷と改善余地の計測
+
+2026-10-15 JST、ユーザー指定の「全体の高速化の余地のある箇所を探して」に対応する。基準HEADは`7d70d09c4202dfb84448d6b4d33918ab55a90eb7`、球形米1,000粒・固定50Hz・TickAligned50鍋動作。今回は測定と候補の絞込みを行い、通常の数値・保存・品質・solver設定を変更しない。
+
+- 計測済みの同一製品と元W11二入力（fresh2秒／4秒時点）を使う。通常source236入力と製品SHAを照合してから実行する。半秒warm25→元保存再Load→半秒測定25、相対0Toss、自己Replay25／中間Load13、全Save gzip・29統計／公開work42／17／7を保持する。
+- 既存CollectTimingsのOFF→ON→ON→OFFを独立process各二窓の計8reportで実行。OFFのStep外時計を通常性能、ONのphaseを内訳診断として分ける。Integration／Preparation／Velocity／Position／Geometryは排他的な主phase、Current／Future／Coverage等はPreparation内訳、FinalRepairは複数phaseにまたがる重複scopeなので足し込まない。
+- 必要な場合だけprivate観測版に細かい時計／仕事量を追加し、同じ入力・保存・公開work・自己再開が元製品と一致することを確認する。観測の時間を通常性能や期待短縮量へ読み替えず、観測overheadと追加メモリを明示する。Build／engineは直列。
+- 追加観測はnormal／friction／support／Relaxの外側batch、BuildPairs／EnsurePairs／margin／residual、最終公開分類とrepair鍋loopの粗い時計、および支持predicateの短絡到達数に限定する。private long29個＝232byteのfield payload、追加配列0、per-row時計0。既存5C#だけを私有copyで変換する。時計追加によるJIT／Inlining変化を含む診断であり、StepPersistentごとのresetは全成功行のRetryCount0を確認して解釈する。
+- 正確な数値演算・順序・例外・侵入production0.25mm／oracle0.2501mm・repair32・escape0を維持する候補を優先する。変更が軌道やsolver構造に及ぶ案は別契約の将来候補として分ける。既試行の再提案は新しい成立条件や根拠を伴う場合に限定する。
+- 計測時間、実仕事量、コード上の成立条件を結び付けて優先順位を示す。局所の削減対象を全体の同率短縮と扱わず、理論的な上限と実際の利益未検証を区別する。Linux managed CPUの短窓結果であり、Windows描画／GPU／他Target／長期50Hzは今回の判定対象にしない。

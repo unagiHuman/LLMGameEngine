@@ -2,9 +2,12 @@
 [CmdletBinding()]
 param(
     [ValidateSet(256,512,1000)][int]$Grains=1000,
-    [ValidateSet('legacy','cached','persistent','local','sphere','ccd')][string]$Solver='cached',
-    [ValidateSet('capsule','sphere')][string]$Shape='capsule',
+    [ValidateSet('legacy','cached','persistent','local','sphere','ccd','adaptive')][string]$Solver='adaptive',
+    [ValidateSet('capsule','sphere')][string]$Shape='sphere',
     [ValidateRange(1,8)][int]$Workers=1,
+    [ValidateSet(50,64)][int]$FixedHz=50,
+    [ValidateSet('aligned','continuous')][string]$BowlMotion='aligned',
+    [ValidateSet('compatible','refined')][string]$AdaptiveProfile='compatible',
     [string]$OutputDirectory='',
     [string]$Shaders='',
     [string]$Product='',
@@ -18,9 +21,10 @@ param(
     [switch]$BuildOnly
 )
 $ErrorActionPreference='Stop'
+if(-not$PSBoundParameters.ContainsKey('Shape')){$Shape=if($Solver-in@('sphere','ccd','adaptive')){'sphere'}else{'capsule'}}
 if($Workers-ne1-and$Solver-ne'local'){throw 'Multiple Workers require Solver local.'}
-if($Shape-eq'sphere'-and$Solver-notin@('persistent','local','sphere','ccd')){throw 'Sphere shape requires Solver persistent, local, sphere or ccd.'}
-if($Solver -in @('sphere','ccd') -and ($Shape -ne 'sphere' -or -not $PSBoundParameters.ContainsKey('Shape'))){throw 'Solver sphere/ccd requires explicit Shape sphere.'}
+if($Shape-eq'sphere'-and$Solver-notin@('persistent','local','sphere','ccd','adaptive')){throw 'Sphere shape requires Solver persistent, local, sphere, ccd or adaptive.'}
+if($Solver -in @('sphere','ccd','adaptive') -and $Shape -ne 'sphere'){throw 'Solver sphere/ccd/adaptive requires Shape sphere.'}
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home'
@@ -101,8 +105,12 @@ foreach($taskShader in @('forward.vert.spv','forward.frag.spv','shadow.vert.spv'
 Write-Host ('Product: '+$Product)
 if($BuildOnly){return}
 $taskRunArgs=@((Join-Path $Product 'Engine.Physics.RiceLab.dll'),'--grains',$Grains.ToString([Globalization.CultureInfo]::InvariantCulture),
-    '--solver',$Solver,'--output',$OutputDirectory,'--shaders',$Shaders)
+    '--output',$OutputDirectory,'--shaders',$Shaders)
+if(-not$Snapshot-or$PSBoundParameters.ContainsKey('Solver')){$taskRunArgs+=@('--solver',$Solver)}
 if($Solver-eq'local'){$taskRunArgs+=@('--workers',$Workers.ToString([Globalization.CultureInfo]::InvariantCulture))}
+if($PSBoundParameters.ContainsKey('FixedHz')){$taskRunArgs+=@('--fixed-hz',"$FixedHz")}
+if($PSBoundParameters.ContainsKey('BowlMotion')){$taskRunArgs+=@('--bowl-motion',$BowlMotion.ToLowerInvariant())}
+if($PSBoundParameters.ContainsKey('AdaptiveProfile')){$taskRunArgs+=@('--adaptive-profile',$AdaptiveProfile.ToLowerInvariant())}
 if(-not$Snapshot-or$PSBoundParameters.ContainsKey('Shape')){$taskRunArgs+=@('--shape',$Shape)}
 if($CheckTicks-gt0){$taskRunArgs+=@('--check-ticks',$CheckTicks.ToString([Globalization.CultureInfo]::InvariantCulture))}
 if($Snapshot){$taskRunArgs+=@('--load',$Snapshot)}

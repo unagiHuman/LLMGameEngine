@@ -1,0 +1,736 @@
+diff --git a/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs b/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
+@@ -151,6 +151,7 @@
+ 
+     private void PrepareAdaptivePairContactsWithCoveragePrediction(ref int tests, bool predictionPrepared)
+     {
++        unchecked { auditLoadHotCurrentCalls++; }
+         adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
+         if (!adaptiveFrontierBegun) throw new RigidBodyException("RICE_ADAPTIVE_FRONTIER");
+         // This receipt belongs only to this current-discovery call. Velocity,
+@@ -170,12 +171,21 @@
+         Array.Clear(adaptiveExpiryChanged);
+         int dirty = 0;
+         for (int body = 0; body < Count; body++)
++        {
++            unchecked { auditLoadHotCurrentFirstBodyChecks++; }
+             if (adaptiveMinimumExpiry[body] != long.MaxValue
+                 && CurrentAdaptiveAllowance(body) >= adaptiveMinimumExpiry[body]) dirty++;
++        }
+         if (dirty > Count / 4)
+         {
++            unchecked { auditLoadHotCurrentDenseCalls++; }
+             PrepareDenseAdaptivePairs(ref tests, dirty);
+             return;
++        }
++        unchecked
++        {
++            auditLoadHotCurrentSparseCalls++;
++            auditLoadHotCurrentSparseDirtyBodies += dirty;
+         }
+         if (adaptiveQueueGeneration == int.MaxValue)
+         { Array.Clear(adaptiveQueuedAt); adaptiveQueueGeneration = 0; }
+@@ -191,8 +201,10 @@
+         }
+         for (int body = 0; body < Count; body++)
+         {
++            unchecked { auditLoadHotCurrentSparseSecondBodyChecks++; }
+             if (adaptiveMinimumExpiry[body] == long.MaxValue
+-                || CurrentAdaptiveAllowance(body) < adaptiveMinimumExpiry[body]) continue;
++                || CurrentAdaptiveAllowance(body) < adaptiveMinimumExpiry[body])
++            { unchecked { auditLoadHotCurrentSparseSecondCleanBodyChecks++; } continue; }
+             adaptiveDirtyBodies++; adaptiveExpiryChanged[body] = true;
+             for (int slot = adaptiveIncidentHeads[body]; slot >= 0;)
+             {
+@@ -201,7 +213,14 @@
+                 if (pair.Roster == adaptiveRosterGeneration && pair.State == AdaptivePairState.Separated
+                     && (CurrentAdaptiveAllowance(pair.A) >= pair.ExpiryA
+                         || CurrentAdaptiveAllowance(pair.B) >= pair.ExpiryB))
++                {
++                    unchecked
++                    {
++                        auditLoadHotCurrentSparseExpiredIncidentHits++;
++                        if (adaptiveQueuedAt[slot] == adaptiveQueueGeneration) auditLoadHotCurrentSparseDuplicateQueueHits++;
++                    }
+                     QueueAdaptivePair(slot);
++                }
+                 slot = next;
+             }
+         }
+@@ -221,7 +240,14 @@
+         // Reproof/removal may raise an endpoint's minimum. Scan each affected
+         // body's incident list once after all canonical updates, not per pair.
+         for (int body = 0; body < Count; body++)
+-            if (adaptiveExpiryChanged[body]) RecomputeAdaptiveMinimumExpiry(body);
++        {
++            unchecked { auditLoadHotCurrentSparseMinBodyChecks++; }
++            if (adaptiveExpiryChanged[body])
++            {
++                unchecked { auditLoadHotCurrentSparseMinChangedBodies++; }
++                RecomputeAdaptiveMinimumExpiry(body);
++            }
++        }
+     }
+ 
+     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+@@ -474,6 +500,7 @@
+     private void RecheckAdaptivePair(int slot, ref int tests)
+     {
+         adaptivePairRechecks++;
++        bool auditCombinedSafe = AuditLoadHotExpiry(slot, 0);
+         ref var pair = ref adaptivePairSlots[slot];
+         int a = pair.A, b = pair.B; long reach = 2 * Radius + S / 10;
+         var delta = candidatePosition[b] - candidatePosition[a];
+@@ -490,6 +517,7 @@
+         }
+         if (!futureContact && !axisNear)
+         {
++            AuditLoadHotCurrentOutcome(auditCombinedSafe, 0);
+             CertifyAdaptiveSeparatedPair(slot, delta, reach);
+             return;
+         }
+@@ -498,22 +526,29 @@
+         // Positive warm correspondence always precedes a negative proof.
+         if (first >= 0 && PersistentPairDriftValid(first, delta))
+         {
++            AuditLoadHotCurrentOutcome(auditCombinedSafe, 1);
+             reusedManifolds++; ActivatePersistent(first);
+             SetAdaptiveActive(slot, AdaptivePairState.Active); return;
+         }
+         if (!futureContact && pair.State == AdaptivePairState.Separated
+             && Manhattan(delta - pair.RelativePosition) < pair.Margin)
+         {
++            AuditLoadHotCurrentOutcome(auditCombinedSafe, 2);
+             adaptiveNegativeProofReuses++; sphereSeparationProofReuses++;
+             CertifyAdaptiveSeparatedPair(slot, delta, reach); return;
+         }
+         manifoldRefreshes++; tests++;
+         if (futureContact || currentContact)
+         {
++            AuditLoadHotCurrentOutcome(auditCombinedSafe, 3);
+             pair.ContactSlot = AppendPersistentPair(a, b, 0, candidatePosition[a], candidatePosition[b], delta, first, currentSquare);
+             SetAdaptiveActive(slot, AdaptivePairState.Active);
+         }
+-        else CertifyAdaptiveSeparatedPair(slot, delta, reach);
++        else
++        {
++            AuditLoadHotCurrentOutcome(auditCombinedSafe, 4);
++            CertifyAdaptiveSeparatedPair(slot, delta, reach);
++        }
+     }
+ 
+     private void CertifyAdaptiveSeparatedPair(int slot, GrainVector delta, long reach)
+@@ -572,6 +607,7 @@
+         for (int slot = adaptiveIncidentHeads[body]; slot >= 0;)
+         {
+             ref var pair = ref adaptivePairSlots[slot]; adaptiveIncidentVisits++;
++            unchecked { auditLoadHotCurrentSparseMinIncidentVisits++; }
+             bool endpointA = body == pair.A;
+             if (pair.Roster == adaptiveRosterGeneration && pair.State == AdaptivePairState.Separated)
+                 minimum = Math.Min(minimum, endpointA ? pair.ExpiryA : pair.ExpiryB);
+diff --git a/src/Engine.Physics/Grains/RiceGrainAdaptiveSupport.cs b/src/Engine.Physics/Grains/RiceGrainAdaptiveSupport.cs
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveSupport.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveSupport.cs
+@@ -268,6 +268,7 @@
+                     ref var row = ref sphereNormalRows[index];
+                     if ((adaptiveSupportCacheValid || pass != 0) && !adaptiveSupportDirty[index]
+                         && !adaptiveSupportUnsafe[index] && !AdaptiveSupportGateChanged(index)) continue;
++                    bool auditStableUnsafe = AuditLoadHotSupportGate(index, false, pass);
+                     if (adaptiveSupportDirty[index]) PrepareAdaptiveSupportCutoffWithDivisor(index, cutoffDivisor);
+                     adaptiveSupportDirty[index] = false;
+                     adaptiveSupportGateGeneration[index] = adaptiveSupportGeneration;
+@@ -276,12 +277,17 @@
+                         - candidateVelocity[row.A], row.Direction).Raw;
+                     bool unsafeRow = AdaptiveSupportUnsafeAtSpeed(index, speed, dt);
+                     adaptiveSupportUnsafe[index] = unsafeRow;
+-                    if (!unsafeRow) continue;
++                    if (!unsafeRow)
++                    {
++                        if (auditStableUnsafe) unchecked { auditLoadHotSupportStableUnsafeBecameSafeInvariantFailures++; }
++                        continue;
++                    }
+                     // Even a clamped/no-change solve is repeated by the full
+                     // scan if any other impulse changes. Retain that work too.
+                     SeedAdaptiveSupport(adaptiveSupportNext, rank);
+                     long before = row.ImpulseRaw;
+                     SolveAdaptiveSupportNormal(index, speed); adaptiveSupportSolves++;
++                    AuditLoadHotSupportResult(index, before, auditStableUnsafe);
+                     if (row.ImpulseRaw == before) continue;
+                     changed = true;
+                     InvalidateAdaptiveSupportBody(row.A, rank);
+@@ -329,6 +335,7 @@
+             {
+                 int index = activePersistent[rank]; ref var row = ref sphereNormalRows[index];
+                 if (pass != 0 && !adaptiveSupportUnsafe[index] && !AdaptiveSupportGateChanged(index)) continue;
++                bool auditStableUnsafe = AuditLoadHotSupportGate(index, true, pass);
+                 if (pass == 0) PrepareAdaptiveSupportCutoffWithDivisor(index, cutoffDivisor);
+                 adaptiveSupportDirty[index] = false;
+                 adaptiveSupportGateGeneration[index] = adaptiveSupportGeneration;
+@@ -337,9 +344,14 @@
+                     - candidateVelocity[row.A], row.Direction).Raw;
+                 bool unsafeRow = AdaptiveSupportUnsafeAtSpeed(index, speed, dt);
+                 adaptiveSupportUnsafe[index] = unsafeRow;
+-                if (!unsafeRow) continue;
++                if (!unsafeRow)
++                {
++                    if (auditStableUnsafe) unchecked { auditLoadHotSupportStableUnsafeBecameSafeInvariantFailures++; }
++                    continue;
++                }
+                 long before = row.ImpulseRaw;
+                 SolveAdaptiveSupportNormal(index, speed); adaptiveSupportSolves++;
++                AuditLoadHotSupportResult(index, before, auditStableUnsafe);
+                 if (row.ImpulseRaw == before) continue;
+                 changed = true;
+                 adaptiveSupportGeneration = checked(adaptiveSupportGeneration + 1);
+diff --git a/src/Engine.Physics/Grains/RiceGrainLoadHotspotOpportunities.cs b/src/Engine.Physics/Grains/RiceGrainLoadHotspotOpportunities.cs
+new file mode 100644
+--- /dev/null
++++ b/src/Engine.Physics/Grains/RiceGrainLoadHotspotOpportunities.cs
+@@ -0,0 +1,339 @@
++namespace Engine.Physics.Grains;
++
++// Private diagnostic observer only. No cache below is consumed by physics.
++// Counts cover all work in one external StepSphereCcd, including refused whole
++// trials. Private counters and scratch are neither Save nor public authority.
++public sealed partial class RiceGrainWorld
++{
++    private long auditLoadHotCurrentSeparatedRechecks;
++    private long auditLoadHotCurrentExpiredSeparated;
++    private long auditLoadHotCurrentOneExpiredSeparated;
++    private long auditLoadHotCurrentBothExpiredSeparated;
++    private long auditLoadHotCurrentCombinedSafe;
++    private long auditLoadHotCurrentCombinedSafeAxisFar;
++    private long auditLoadHotCurrentCombinedSafeWarmWins;
++    private long auditLoadHotCurrentCombinedSafeNegativeRecertify;
++    private long auditLoadHotCurrentCombinedSafeAppend;
++    private long auditLoadHotCurrentCombinedSafeFreshCertify;
++    private long auditLoadHotFutureSeparatedVisits;
++    private long auditLoadHotFutureExpiredSeparated;
++    private long auditLoadHotFutureCombinedSafe;
++    private long auditLoadHotGuardSeparatedVisits;
++    private long auditLoadHotGuardExpiredSeparated;
++    private long auditLoadHotGuardCombinedSafe;
++    private long auditLoadHotBothExpiredCombinedSafeInvariantFailures;
++    private long auditLoadHotCurrentCalls;
++    private long auditLoadHotCurrentDenseCalls;
++    private long auditLoadHotCurrentSparseCalls;
++    private long auditLoadHotCurrentFirstBodyChecks;
++    private long auditLoadHotCurrentSparseSecondBodyChecks;
++    private long auditLoadHotCurrentSparseSecondCleanBodyChecks;
++    private long auditLoadHotCurrentSparseDirtyBodies;
++    private long auditLoadHotCurrentSparseExpiredIncidentHits;
++    private long auditLoadHotCurrentSparseDuplicateQueueHits;
++    private long auditLoadHotCurrentSparseMinBodyChecks;
++    private long auditLoadHotCurrentSparseMinChangedBodies;
++    private long auditLoadHotCurrentSparseMinIncidentVisits;
++    private long auditLoadHotGuardNormCalls;
++    private long auditLoadHotGuardNormPreparedDirectionMatches;
++    private long auditLoadHotGuardNormPreparedUnitMatches;
++    private long auditLoadHotNormalSoftRows;
++    private long auditLoadHotNormalSoftNoDelta;
++    private long auditLoadHotNormalSoftEarlyZero;
++    private long auditLoadHotNormalSoftUpperClamped;
++    private long auditLoadHotNormalHardLocalRows;
++    private long auditLoadHotNormalHardLocalNoDelta;
++    private long auditLoadHotNormalHardLocalEarlyZero;
++    private long auditLoadHotNormalHardLocalUpperClamped;
++    private long auditLoadHotNormalRelaxRows;
++    private long auditLoadHotNormalRelaxNoDelta;
++    private long auditLoadHotNormalRelaxEarlyZero;
++    private long auditLoadHotNormalRelaxUpperClamped;
++    private long auditLoadHotNormalPreparedRows;
++    private long auditLoadHotSupportDenseGateChecks;
++    private long auditLoadHotSupportSparseGateChecks;
++    private long auditLoadHotSupportDenseStableUnsafeGates;
++    private long auditLoadHotSupportSparseStableUnsafeGates;
++    private long auditLoadHotSupportUnsafeSolves;
++    private long auditLoadHotSupportNoDeltaSolves;
++    private long auditLoadHotSupportStableUnsafeNoDeltaSolves;
++    private long auditLoadHotSupportAtCapNoDeltaSolves;
++    private long auditLoadHotSupportUncappedNoDeltaSolves;
++    private long auditLoadHotSupportDeltaSolves;
++    private long auditLoadHotSupportStableUnsafeChangedInvariantFailures;
++    private long auditLoadHotSupportStableUnsafeBecameSafeInvariantFailures;
++    private long auditLoadHotFrictionPrepareRows;
++    private long auditLoadHotFrictionPrepareCoefficientReady;
++    private long auditLoadHotFrictionPrepareWarmRows;
++    private long auditLoadHotFrictionSolveCalls;
++    private long auditLoadHotFrictionSolveEarlyZeroRows;
++    private long auditLoadHotFrictionSolveGapEarlyRows;
++    private long auditLoadHotFrictionSolveCoefficientReady;
++    private long auditLoadHotFrictionSolvePreClampBothUnchanged;
++    private long auditLoadHotFrictionSolvePostClampBothUnchanged;
++    private long auditLoadHotFrictionSolveOneAxisChanged;
++    private long auditLoadHotFrictionSolveTwoAxesChanged;
++    private long auditLoadHotFrictionRelaxRows;
++    private long auditLoadHotFrictionRelaxZeroTangents;
++    private long auditLoadHotFrictionRelaxPositiveGapClear;
++    private long auditLoadHotFrictionRelaxBothUnchanged;
++    private long auditLoadHotClampPrepareCalls;
++    private long auditLoadHotClampSolveCalls;
++    private long auditLoadHotClampRelaxCalls;
++    private long auditLoadHotClampZeroCalls;
++    private long auditLoadHotClampInsideCalls;
++    private long auditLoadHotClampScaledCalls;
++    private long auditLoadHotClampCertifiedInputs;
++    private long auditLoadHotClampEqualCapCertifiedInputs;
++    private long auditLoadHotClampExpandedCapCertifiedInputs;
++    private long auditLoadHotClampRelaxEqualCapCertifiedInputs;
++    private long auditLoadHotClampCertifiedScaledInvariantFailures;
++    private int auditLoadHotClampPhase; // 0 warm preparation, 1 solve, 2 Relax
++    private bool auditLoadHotRelaxPhase;
++    // Last successful clamp's resulting Coulomb certificate. Numeric equality
++    // is sufficient even if a contact slot has since changed identity.
++    private long[] auditLoadHotClampCaps = [], auditLoadHotClampT0 = [], auditLoadHotClampT1 = [];
++    private bool[] auditLoadHotClampValid = [];
++
++    private void ResetAuditLoadHot()
++    {
++        auditLoadHotCurrentSeparatedRechecks = 0;
++        auditLoadHotCurrentExpiredSeparated = 0;
++        auditLoadHotCurrentOneExpiredSeparated = 0;
++        auditLoadHotCurrentBothExpiredSeparated = 0;
++        auditLoadHotCurrentCombinedSafe = 0;
++        auditLoadHotCurrentCombinedSafeAxisFar = 0;
++        auditLoadHotCurrentCombinedSafeWarmWins = 0;
++        auditLoadHotCurrentCombinedSafeNegativeRecertify = 0;
++        auditLoadHotCurrentCombinedSafeAppend = 0;
++        auditLoadHotCurrentCombinedSafeFreshCertify = 0;
++        auditLoadHotFutureSeparatedVisits = 0;
++        auditLoadHotFutureExpiredSeparated = 0;
++        auditLoadHotFutureCombinedSafe = 0;
++        auditLoadHotGuardSeparatedVisits = 0;
++        auditLoadHotGuardExpiredSeparated = 0;
++        auditLoadHotGuardCombinedSafe = 0;
++        auditLoadHotBothExpiredCombinedSafeInvariantFailures = 0;
++        auditLoadHotCurrentCalls = 0;
++        auditLoadHotCurrentDenseCalls = 0;
++        auditLoadHotCurrentSparseCalls = 0;
++        auditLoadHotCurrentFirstBodyChecks = 0;
++        auditLoadHotCurrentSparseSecondBodyChecks = 0;
++        auditLoadHotCurrentSparseSecondCleanBodyChecks = 0;
++        auditLoadHotCurrentSparseDirtyBodies = 0;
++        auditLoadHotCurrentSparseExpiredIncidentHits = 0;
++        auditLoadHotCurrentSparseDuplicateQueueHits = 0;
++        auditLoadHotCurrentSparseMinBodyChecks = 0;
++        auditLoadHotCurrentSparseMinChangedBodies = 0;
++        auditLoadHotCurrentSparseMinIncidentVisits = 0;
++        auditLoadHotGuardNormCalls = 0;
++        auditLoadHotGuardNormPreparedDirectionMatches = 0;
++        auditLoadHotGuardNormPreparedUnitMatches = 0;
++        auditLoadHotNormalSoftRows = 0;
++        auditLoadHotNormalSoftNoDelta = 0;
++        auditLoadHotNormalSoftEarlyZero = 0;
++        auditLoadHotNormalSoftUpperClamped = 0;
++        auditLoadHotNormalHardLocalRows = 0;
++        auditLoadHotNormalHardLocalNoDelta = 0;
++        auditLoadHotNormalHardLocalEarlyZero = 0;
++        auditLoadHotNormalHardLocalUpperClamped = 0;
++        auditLoadHotNormalRelaxRows = 0;
++        auditLoadHotNormalRelaxNoDelta = 0;
++        auditLoadHotNormalRelaxEarlyZero = 0;
++        auditLoadHotNormalRelaxUpperClamped = 0;
++        auditLoadHotNormalPreparedRows = 0;
++        auditLoadHotSupportDenseGateChecks = 0;
++        auditLoadHotSupportSparseGateChecks = 0;
++        auditLoadHotSupportDenseStableUnsafeGates = 0;
++        auditLoadHotSupportSparseStableUnsafeGates = 0;
++        auditLoadHotSupportUnsafeSolves = 0;
++        auditLoadHotSupportNoDeltaSolves = 0;
++        auditLoadHotSupportStableUnsafeNoDeltaSolves = 0;
++        auditLoadHotSupportAtCapNoDeltaSolves = 0;
++        auditLoadHotSupportUncappedNoDeltaSolves = 0;
++        auditLoadHotSupportDeltaSolves = 0;
++        auditLoadHotSupportStableUnsafeChangedInvariantFailures = 0;
++        auditLoadHotSupportStableUnsafeBecameSafeInvariantFailures = 0;
++        auditLoadHotFrictionPrepareRows = 0;
++        auditLoadHotFrictionPrepareCoefficientReady = 0;
++        auditLoadHotFrictionPrepareWarmRows = 0;
++        auditLoadHotFrictionSolveCalls = 0;
++        auditLoadHotFrictionSolveEarlyZeroRows = 0;
++        auditLoadHotFrictionSolveGapEarlyRows = 0;
++        auditLoadHotFrictionSolveCoefficientReady = 0;
++        auditLoadHotFrictionSolvePreClampBothUnchanged = 0;
++        auditLoadHotFrictionSolvePostClampBothUnchanged = 0;
++        auditLoadHotFrictionSolveOneAxisChanged = 0;
++        auditLoadHotFrictionSolveTwoAxesChanged = 0;
++        auditLoadHotFrictionRelaxRows = 0;
++        auditLoadHotFrictionRelaxZeroTangents = 0;
++        auditLoadHotFrictionRelaxPositiveGapClear = 0;
++        auditLoadHotFrictionRelaxBothUnchanged = 0;
++        auditLoadHotClampPrepareCalls = 0;
++        auditLoadHotClampSolveCalls = 0;
++        auditLoadHotClampRelaxCalls = 0;
++        auditLoadHotClampZeroCalls = 0;
++        auditLoadHotClampInsideCalls = 0;
++        auditLoadHotClampScaledCalls = 0;
++        auditLoadHotClampCertifiedInputs = 0;
++        auditLoadHotClampEqualCapCertifiedInputs = 0;
++        auditLoadHotClampExpandedCapCertifiedInputs = 0;
++        auditLoadHotClampRelaxEqualCapCertifiedInputs = 0;
++        auditLoadHotClampCertifiedScaledInvariantFailures = 0;
++        auditLoadHotClampPhase = 0; auditLoadHotRelaxPhase = false;
++        if (SolverMode != RiceSolverMode.SphereAdaptive) return;
++        if (auditLoadHotClampCaps.Length == 0)
++        {
++            auditLoadHotClampCaps = new long[PersistentContactCapacity];
++            auditLoadHotClampT0 = new long[PersistentContactCapacity];
++            auditLoadHotClampT1 = new long[PersistentContactCapacity];
++            auditLoadHotClampValid = new bool[PersistentContactCapacity];
++        }
++        else Array.Clear(auditLoadHotClampValid);
++    }
++
++    // Call only at an existing pair visit, after pending for this dt is ready.
++    // Never call CurrentAdaptiveAllowance here: even its cache hit mutates work.
++    private bool AuditLoadHotExpiry(int slot, int phase)
++    {
++        ref readonly var pair = ref adaptivePairSlots[slot];
++        if (pair.State != AdaptivePairState.Separated || pair.Margin <= 0
++            || pair.Roster != adaptiveRosterGeneration) return false;
++        Int128 a = (Int128)adaptiveMovementClocks[pair.A] + adaptivePendingMovement[pair.A];
++        Int128 b = (Int128)adaptiveMovementClocks[pair.B] + adaptivePendingMovement[pair.B];
++        bool ea = a >= pair.ExpiryA, eb = b >= pair.ExpiryB;
++        // ExpiryA=C0A+qa+1, ExpiryB=C0B+qb+1, qa+qb=M-1.
++        // Thus consumedA+consumedB<M iff a+b<ExpiryA+ExpiryB-1.
++        bool expired = ea || eb;
++        bool alive = expired && a + b < (Int128)pair.ExpiryA + pair.ExpiryB - 1;
++        unchecked
++        {
++            if (phase == 0)
++            {
++                auditLoadHotCurrentSeparatedRechecks++;
++                if (expired) auditLoadHotCurrentExpiredSeparated++;
++                if (ea && eb) auditLoadHotCurrentBothExpiredSeparated++;
++                else if (expired) auditLoadHotCurrentOneExpiredSeparated++;
++                if (alive) auditLoadHotCurrentCombinedSafe++;
++            }
++            else if (phase == 1)
++            {
++                auditLoadHotFutureSeparatedVisits++;
++                if (expired) auditLoadHotFutureExpiredSeparated++;
++                if (alive) auditLoadHotFutureCombinedSafe++;
++            }
++            else
++            {
++                auditLoadHotGuardSeparatedVisits++;
++                if (expired) auditLoadHotGuardExpiredSeparated++;
++                if (alive) auditLoadHotGuardCombinedSafe++;
++            }
++            if (alive && ea && eb) auditLoadHotBothExpiredCombinedSafeInvariantFailures++;
++        }
++        return alive;
++    }
++
++    private void AuditLoadHotCurrentOutcome(bool combinedSafe, int outcome)
++    {
++        if (!combinedSafe) return;
++        unchecked
++        {
++            if (outcome == 0) auditLoadHotCurrentCombinedSafeAxisFar++;
++            else if (outcome == 1) auditLoadHotCurrentCombinedSafeWarmWins++;
++            else if (outcome == 2) auditLoadHotCurrentCombinedSafeNegativeRecertify++;
++            else if (outcome == 3) auditLoadHotCurrentCombinedSafeAppend++;
++            else auditLoadHotCurrentCombinedSafeFreshCertify++;
++        }
++    }
++
++    private void AuditLoadHotNormalResult(bool soft, long old, long value, long unclamped, bool earlyZero)
++    {
++        if (SolverMode != RiceSolverMode.SphereAdaptive) return;
++        unchecked
++        {
++            if (soft)
++            {
++                auditLoadHotNormalSoftRows++;
++                if (value == old) auditLoadHotNormalSoftNoDelta++;
++                if (earlyZero) auditLoadHotNormalSoftEarlyZero++;
++                if (unclamped > 512 * S) auditLoadHotNormalSoftUpperClamped++;
++            }
++            else if (auditLoadHotRelaxPhase)
++            {
++                auditLoadHotNormalRelaxRows++;
++                if (value == old) auditLoadHotNormalRelaxNoDelta++;
++                if (earlyZero) auditLoadHotNormalRelaxEarlyZero++;
++                if (unclamped > 512 * S) auditLoadHotNormalRelaxUpperClamped++;
++            }
++            else
++            {
++                auditLoadHotNormalHardLocalRows++;
++                if (value == old) auditLoadHotNormalHardLocalNoDelta++;
++                if (earlyZero) auditLoadHotNormalHardLocalEarlyZero++;
++                if (unclamped > 512 * S) auditLoadHotNormalHardLocalUpperClamped++;
++            }
++        }
++    }
++
++    private bool AuditLoadHotSupportGate(int index, bool dense, int pass)
++    {
++        // Both paths require a prior pass of this call. Do not infer reuse
++        // across row preparation, or from sparse pass0 inherited unsafe state.
++        bool stable = pass != 0 && !adaptiveSupportDirty[index]
++            && adaptiveSupportUnsafe[index] && !AdaptiveSupportGateChanged(index);
++        unchecked
++        {
++            if (dense)
++            { auditLoadHotSupportDenseGateChecks++; if (stable) auditLoadHotSupportDenseStableUnsafeGates++; }
++            else
++            { auditLoadHotSupportSparseGateChecks++; if (stable) auditLoadHotSupportSparseStableUnsafeGates++; }
++        }
++        return stable;
++    }
++
++    private void AuditLoadHotSupportResult(int index, long old, bool stable)
++    {
++        unchecked
++        {
++            auditLoadHotSupportUnsafeSolves++;
++            long impulse = sphereNormalRows[index].ImpulseRaw;
++            if (impulse == old)
++            {
++                auditLoadHotSupportNoDeltaSolves++;
++                if (stable) auditLoadHotSupportStableUnsafeNoDeltaSolves++;
++                if (impulse == 512 * S) auditLoadHotSupportAtCapNoDeltaSolves++;
++                else auditLoadHotSupportUncappedNoDeltaSolves++;
++            }
++            else
++            {
++                auditLoadHotSupportDeltaSolves++;
++                if (stable) auditLoadHotSupportStableUnsafeChangedInvariantFailures++;
++            }
++        }
++    }
++
++    private void AuditLoadHotClampCertificate(int index, long cap, long input0, long input1, bool scaled)
++    {
++        if (SolverMode != RiceSolverMode.SphereAdaptive || auditLoadHotClampCaps.Length == 0) return;
++        unchecked
++        {
++            if (scaled) auditLoadHotClampScaledCalls++; else auditLoadHotClampInsideCalls++;
++            if (auditLoadHotClampValid[index] && input0 == auditLoadHotClampT0[index]
++                && input1 == auditLoadHotClampT1[index] && cap >= auditLoadHotClampCaps[index])
++            {
++                auditLoadHotClampCertifiedInputs++;
++                if (scaled) auditLoadHotClampCertifiedScaledInvariantFailures++;
++                if (cap == auditLoadHotClampCaps[index])
++                {
++                    auditLoadHotClampEqualCapCertifiedInputs++;
++                    if (auditLoadHotClampPhase == 2) auditLoadHotClampRelaxEqualCapCertifiedInputs++;
++                }
++                else auditLoadHotClampExpandedCapCertifiedInputs++;
++            }
++        }
++        auditLoadHotClampCaps[index] = cap;
++        auditLoadHotClampT0[index] = sphereTangentVelocity0[index].Impulse.Raw;
++        auditLoadHotClampT1[index] = sphereTangentVelocity1[index].Impulse.Raw;
++        auditLoadHotClampValid[index] = true;
++    }
++}
+diff --git a/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs b/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
+--- a/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
+@@ -63,6 +63,7 @@
+             adaptiveFuturePairVisits++;
+             var (a, b) = pairs[p];
+             int slot = adaptivePairMapping[p]; ref var pair = ref adaptivePairSlots[slot];
++            AuditLoadHotExpiry(slot, 1);
+             if (pair.State == AdaptivePairState.Separated
+                 && checked(adaptiveMovementClocks[a] + adaptivePendingMovement[a]) < pair.ExpiryA
+                 && checked(adaptiveMovementClocks[b] + adaptivePendingMovement[b]) < pair.ExpiryB) continue;
+@@ -211,6 +212,7 @@
+             if (mapped)
+             {
+                 ref var proof = ref adaptivePairSlots[adaptivePairMapping[p]];
++                AuditLoadHotExpiry(adaptivePairMapping[p], 2);
+                 if (proof.State == AdaptivePairState.Separated
+                     && checked(adaptiveMovementClocks[proof.A] + adaptivePendingMovement[proof.A]) < proof.ExpiryA
+                     && checked(adaptiveMovementClocks[proof.B] + adaptivePendingMovement[proof.B]) < proof.ExpiryB)
+@@ -228,6 +230,15 @@
+                 // has true norm <S+4. Bound both line endpoints' projections;
+                 // eight raw covers dot and relative-integration rounding.
+                 long norm = GrainVector.Dot(normal, normal).Raw;
++                unchecked
++                {
++                    auditLoadHotGuardNormCalls++;
++                    if (sphereNormalRows[slot].Prepared && sphereNormalRows[slot].Direction == normal)
++                    {
++                        auditLoadHotGuardNormPreparedDirectionMatches++;
++                        if (norm >= S - 4 && norm <= S + 4) auditLoadHotGuardNormPreparedUnitMatches++;
++                    }
++                }
+                 long required = MultiplyCeiling(2 * Radius - InternalDepth, S + 4) + 8;
+                 if (norm >= S - 4 && norm <= S + 4
+                     && Math.Min(GrainVector.Dot(delta, normal).Raw, GrainVector.Dot(delta + move, normal).Raw) >= required)
+diff --git a/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs b/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
+--- a/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
+@@ -297,6 +297,7 @@
+ 
+     private void StepSphereCcd(bool toss)
+     {
++        ResetAuditLoadHot();
+         BeginCcdSubdivisionDiagnostics();
+         long total = ProfileStamp(), integration = 0, preparation = 0, velocityTime = 0, positionTime = 0, geometry = 0;
+         long coverageTime = 0, discoveryTime = 0, rowsTime = 0;
+diff --git a/src/Engine.Physics/Grains/RiceGrainSphereRows.cs b/src/Engine.Physics/Grains/RiceGrainSphereRows.cs
+--- a/src/Engine.Physics/Grains/RiceGrainSphereRows.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereRows.cs
+@@ -56,6 +56,7 @@
+     private void PrepareSphereCcdRow(int index, GrainBowlPose pose, GrainScalar dt,
+         GrainScalar ratio, GrainScalar response, long speedScale)
+     {
++        auditLoadHotRelaxPhase = false; auditLoadHotClampPhase = 0;
+         // Row data and its derived support cutoff are refreshed together at
+         // the next support gate; full preparation forces a dense first pass.
+         if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportDirty[index] = true;
+@@ -94,6 +95,13 @@
+             sphereTangentVelocity0[index].Impulse = F(contact.TangentImpulse0) * ratio;
+             sphereTangentVelocity1[index].Impulse = F(contact.TangentImpulse1) * ratio;
+         }
++        if (SolverMode == RiceSolverMode.SphereAdaptive) unchecked
++        {
++            auditLoadHotFrictionPrepareRows++;
++            if (frictionPrepared[index]) auditLoadHotFrictionPrepareCoefficientReady++;
++            if (sphereTangentVelocity0[index].Impulse.Raw != 0 || sphereTangentVelocity1[index].Impulse.Raw != 0)
++                auditLoadHotFrictionPrepareWarmRows++;
++        }
+         ClampSphereCcdFriction(index);
+         if (row.ImpulseRaw != 0)
+         {
+@@ -158,9 +166,15 @@
+     private void SolveSphereNormal(int index, GrainScalar mass, bool soft)
+     {
+         ref var row = ref sphereNormalRows[index]; var old = F(row.ImpulseRaw);
++        if (SolverMode == RiceSolverMode.SphereAdaptive && row.Prepared)
++            unchecked { auditLoadHotNormalPreparedRows++; }
+         var correction = F(row.TargetRaw) - GrainVector.Dot(
+             (row.B >= 0 ? candidateVelocity[row.B] : row.WallVelocity) - candidateVelocity[row.A], row.Direction);
+-        if (old.Raw == 0 && correction.Raw <= 0) { velocitySolveCount++; return; }
++        if (old.Raw == 0 && correction.Raw <= 0)
++        {
++            AuditLoadHotNormalResult(soft, old.Raw, old.Raw, old.Raw, true);
++            velocitySolveCount++; return;
++        }
+         if (EnsureSphereNormalPrepared(ref row) && SolverMode == RiceSolverMode.SphereAdaptive)
+             adaptiveNormalMassFastRows++;
+         var inverseMass = F(row.InverseMassRaw);
+@@ -170,6 +184,7 @@
+             ? old + mass * inverseMass * correction - (GrainScalar.One - mass) * old
+             : old + inverseMass * correction;
+         row.ImpulseRaw = Math.Clamp(value.Raw, 0, 512 * S);
++        AuditLoadHotNormalResult(soft, old.Raw, row.ImpulseRaw, value.Raw, false);
+         var change = F(row.ImpulseRaw) - old;
+         if (change.Raw != 0) ApplySphereNormal(ref row, change);
+         velocitySolveCount++;
+@@ -196,15 +211,29 @@
+     private void ClampSphereCcdFriction(int index)
+     {
+         ref var t0 = ref sphereTangentVelocity0[index]; ref var t1 = ref sphereTangentVelocity1[index];
+-        if (t0.Impulse.Raw == 0 && t1.Impulse.Raw == 0) return;
++        if (SolverMode == RiceSolverMode.SphereAdaptive) unchecked
++        {
++            if (auditLoadHotClampPhase == 0) auditLoadHotClampPrepareCalls++;
++            else if (auditLoadHotClampPhase == 1) auditLoadHotClampSolveCalls++;
++            else auditLoadHotClampRelaxCalls++;
++        }
++        if (t0.Impulse.Raw == 0 && t1.Impulse.Raw == 0)
++        {
++            if (SolverMode == RiceSolverMode.SphereAdaptive) unchecked { auditLoadHotClampZeroCalls++; }
++            return;
++        }
++        long auditInput0 = t0.Impulse.Raw, auditInput1 = t1.Impulse.Raw;
++        bool auditScaled = false;
+         long cap = (F(sphereNormalRows[index].ImpulseRaw) * F(3 * S / 10)).Raw;
+         ulong square = checked((ulong)checked(t0.Impulse.Raw * t0.Impulse.Raw + t1.Impulse.Raw * t1.Impulse.Raw));
+         if (square > (ulong)(cap * cap))
+         {
++            auditScaled = true;
+             long length = GrainVector.Root(square) + 1;
+             t0.Impulse = F(ScaleSphereFriction(t0.Impulse.Raw, cap, length));
+             t1.Impulse = F(ScaleSphereFriction(t1.Impulse.Raw, cap, length));
+         }
++        AuditLoadHotClampCertificate(index, cap, auditInput0, auditInput1, auditScaled);
+     }
+ 
+     private void SolveSphereCcdFriction()
+@@ -218,11 +247,23 @@
+ 
+     private void SolveSphereCcdFrictionRow(int index)
+     {
++        auditLoadHotClampPhase = 1;
++        if (SolverMode == RiceSolverMode.SphereAdaptive) unchecked { auditLoadHotFrictionSolveCalls++; }
+         ref var normal = ref sphereNormalRows[index];
+         ref var t0 = ref sphereTangentVelocity0[index]; ref var t1 = ref sphereTangentVelocity1[index];
+         var old0 = t0.Impulse; var old1 = t1.Impulse;
+-        if (normal.ImpulseRaw == 0 && old0.Raw == 0 && old1.Raw == 0) return;
+-        if (persistentGaps[index] > PositionSlop && old0.Raw == 0 && old1.Raw == 0) return;
++        if (normal.ImpulseRaw == 0 && old0.Raw == 0 && old1.Raw == 0)
++        {
++            if (SolverMode == RiceSolverMode.SphereAdaptive) unchecked { auditLoadHotFrictionSolveEarlyZeroRows++; }
++            return;
++        }
++        if (persistentGaps[index] > PositionSlop && old0.Raw == 0 && old1.Raw == 0)
++        {
++            if (SolverMode == RiceSolverMode.SphereAdaptive) unchecked { auditLoadHotFrictionSolveGapEarlyRows++; }
++            return;
++        }
++        if (SolverMode == RiceSolverMode.SphereAdaptive && frictionPrepared[index])
++            unchecked { auditLoadHotFrictionSolveCoefficientReady++; }
+         EnsurePersistentFriction(index);
+         if (persistentGaps[index] <= PositionSlop)
+         {
+@@ -232,9 +273,18 @@
+             t0.Impulse -= SphereTangentRelativeSpeed(normal.A, normal.B, relative, ref t0) * t0.InverseMass;
+             t1.Impulse -= SphereTangentRelativeSpeed(normal.A, normal.B, relative, ref t1) * t1.InverseMass;
+             if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveFrictionLinearReuses++;
++            if (SolverMode == RiceSolverMode.SphereAdaptive && t0.Impulse == old0 && t1.Impulse == old1)
++                unchecked { auditLoadHotFrictionSolvePreClampBothUnchanged++; }
+             ClampSphereCcdFriction(index);
+         }
+         else t0.Impulse = t1.Impulse = GrainScalar.Zero;
++        if (SolverMode == RiceSolverMode.SphereAdaptive) unchecked
++        {
++            bool changed0 = t0.Impulse != old0, changed1 = t1.Impulse != old1;
++            if (!changed0 && !changed1) auditLoadHotFrictionSolvePostClampBothUnchanged++;
++            else if (changed0 && changed1) auditLoadHotFrictionSolveTwoAxesChanged++;
++            else auditLoadHotFrictionSolveOneAxisChanged++;
++        }
+         var change = t0.Impulse - old0; if (change.Raw != 0) ApplySphereTangentPrepared(normal.A, normal.B, ref t0, change);
+         change = t1.Impulse - old1; if (change.Raw != 0) ApplySphereTangentPrepared(normal.A, normal.B, ref t1, change);
+     }
+@@ -247,6 +297,7 @@
+ 
+     private void RelaxSphereCcdRows(GrainBowlPose pose, GrainScalar dt)
+     {
++        auditLoadHotRelaxPhase = true; auditLoadHotClampPhase = 2;
+         long speedScale = SphereGapSpeedScale(dt);
+         // Normal solves change velocity only. COM, pose and normal stay fixed,
+         // so preparing each gap immediately before its solve preserves ordering.
+@@ -268,6 +319,12 @@
+             int index = activePersistent[at]; ref var row = ref sphereNormalRows[index];
+             ref var t0 = ref sphereTangentVelocity0[index]; ref var t1 = ref sphereTangentVelocity1[index];
+             var old0 = t0.Impulse; var old1 = t1.Impulse;
++            if (SolverMode == RiceSolverMode.SphereAdaptive) unchecked
++            {
++                auditLoadHotFrictionRelaxRows++;
++                if (old0.Raw == 0 && old1.Raw == 0) auditLoadHotFrictionRelaxZeroTangents++;
++                else if (persistentGaps[index] > PositionSlop) auditLoadHotFrictionRelaxPositiveGapClear++;
++            }
+             if (old0.Raw != 0 || old1.Raw != 0)
+             {
+                 if (persistentGaps[index] > PositionSlop) t0.Impulse = t1.Impulse = GrainScalar.Zero;
+@@ -280,10 +337,13 @@
+                     if (change1.Raw != 0) ApplySphereTangentPrepared(row.A, row.B, ref t1, change1);
+                 }
+             }
++            if (SolverMode == RiceSolverMode.SphereAdaptive && t0.Impulse == old0 && t1.Impulse == old1)
++                unchecked { auditLoadHotFrictionRelaxBothUnchanged++; }
+             ref var contact = ref workingPersistentContacts[index];
+             contact.NormalImpulse = row.ImpulseRaw;
+             contact.TangentImpulse0 = t0.Impulse.Raw; contact.TangentImpulse1 = t1.Impulse.Raw;
+         }
+         workingPersistentStepRaw = dt.Raw;
++        auditLoadHotRelaxPhase = false; auditLoadHotClampPhase = 0;
+     }
+ }

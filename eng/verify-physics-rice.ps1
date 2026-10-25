@@ -3,10 +3,13 @@
 param(
     [ValidateSet(256,512,1000)][int[]]$Grains=@(256,512,1000),
     [ValidateRange(1,4096)][int]$Ticks=384,
-    [ValidateSet('legacy','cached','persistent','local','sphere','ccd')][string]$Solver='cached',
+    [ValidateSet('legacy','cached','persistent','local','sphere','ccd','adaptive')][string]$Solver='cached',
     [ValidateSet('capsule','sphere')][string]$Shape='capsule',
     [ValidateSet('original','matched')][string]$Packing='original',
     [ValidateRange(1,8)][int]$Workers=1,
+    [ValidateSet(50,64)][int]$FixedHz=50,
+    [ValidateSet('aligned','continuous')][string]$BowlMotion='aligned',
+    [ValidateSet('compatible','refined')][string]$AdaptiveProfile='compatible',
     [string]$Load='',
     [ValidateRange(0,256)][int]$Warmup=0,
     [string]$OutputDirectory='',
@@ -14,8 +17,8 @@ param(
 )
 $ErrorActionPreference='Stop'
 if($Workers-ne1-and$Solver-ne'local'){throw 'Multiple Workers require Solver local.'}
-if($Shape-eq'sphere'-and$Solver-notin@('persistent','local','sphere','ccd')){throw 'Sphere shape requires Solver persistent, local, sphere or ccd.'}
-if($Solver -in @('sphere','ccd') -and ($Shape -ne 'sphere' -or -not $PSBoundParameters.ContainsKey('Shape'))){throw 'Solver sphere/ccd requires explicit Shape sphere.'}
+if($Shape-eq'sphere'-and$Solver-notin@('persistent','local','sphere','ccd','adaptive')){throw 'Sphere shape requires Solver persistent, local, sphere, ccd or adaptive.'}
+if($Solver -in @('sphere','ccd','adaptive') -and ($Shape -ne 'sphere' -or -not $PSBoundParameters.ContainsKey('Shape'))){throw 'Solver sphere/ccd/adaptive requires explicit Shape sphere.'}
 if($Load-and$Packing-eq'matched'){throw 'Matched Packing is only valid for a fresh scene.'}
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskPrivate=Join-Path $taskRoot ('.cache/physics-rice-verify/'+[Guid]::NewGuid().ToString('N'))
@@ -52,12 +55,16 @@ try{
         ProbeSha256=(Get-FileHash -LiteralPath (Join-Path $taskProduct 'Engine.Physics.RiceProbe.dll')).Hash.ToLowerInvariant()}|
         ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $OutputDirectory 'product.json') -Encoding utf8
     foreach($taskCount in $Grains){
-        $taskRun=@((Join-Path $taskProduct 'Engine.Physics.RiceProbe.dll'),'--grains',"$taskCount",'--ticks',"$Ticks",'--solver',$Solver,
+        $taskRun=@((Join-Path $taskProduct 'Engine.Physics.RiceProbe.dll'),'--grains',"$taskCount",'--ticks',"$Ticks",
             '--warmup',"$Warmup",'--output',(Join-Path $OutputDirectory "grains-$taskCount"))
+        if(-not$Load-or$PSBoundParameters.ContainsKey('Solver')){$taskRun+=@('--solver',$Solver)}
         if($Solver-eq'local'){$taskRun+=@('--workers',"$Workers")}
         if(-not$Load-or$PSBoundParameters.ContainsKey('Shape')){$taskRun+=@('--shape',$Shape)}
         if($Packing-eq'matched'){$taskRun+=@('--packing',$Packing)}
         if($Load){$taskRun+=@('--load',$Load)}
+        if($PSBoundParameters.ContainsKey('FixedHz')){$taskRun+=@('--fixed-hz',"$FixedHz")}
+        if($PSBoundParameters.ContainsKey('BowlMotion')){$taskRun+=@('--bowl-motion',$BowlMotion.ToLowerInvariant())}
+        if($PSBoundParameters.ContainsKey('AdaptiveProfile')){$taskRun+=@('--adaptive-profile',$AdaptiveProfile.ToLowerInvariant())}
         if($Identity-and($taskCount-eq1000-or$Load)){$taskRun+='--identity'}
         Invoke-RiceProbe $taskRun
     }

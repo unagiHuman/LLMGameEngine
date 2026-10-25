@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsAotCompatible>false</IsAotCompatible>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Engine.Physics/Engine.Physics.csproj" />
+    <Compile Include="../../src/Engine.Development/DevelopmentFixedStepLoop.cs" Link="DevelopmentFixedStepLoop.cs" />
+  </ItemGroup>
+</Project>

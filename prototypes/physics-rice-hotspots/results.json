@@ -1,0 +1,1620 @@
+{
+  "parentHead": "71efc56c735269191d04026867c5ffd2ff08749e",
+  "normalSource216CSharp7ConfigsUnchanged": true,
+  "scope": "Current4 and detail4, counter2, trace2, profile-toggle8 (20 report processes). Each original W09 warm32/reload/measured32 and own Replay32/Load16. All full Save29/public42-17-7 cross exact. Only current4 represents initial ordinary profile=true window; detail/counter/trace times are perturbed attribution, not speedups; profiling toggle compares only its contemporaneous same-DLL ABBA. Two repeated source trajectories, not independent scenes.",
+  "ordinary": {
+    "first": {
+      "count": 64,
+      "meanMs": 33.86043659375,
+      "medianMs": 26.5413205,
+      "p95Ms": 76.243404,
+      "maxMs": 82.384211,
+      "overBudget": 52,
+      "phaseMeanMs": {
+        "Integration": 0.11938978125,
+        "Preparation": 18.612046046875,
+        "Velocity": 8.840748609375,
+        "Position": 0.8387639375,
+        "Geometry": 3.756380890625,
+        "Total": 33.8545214375,
+        "CandidateCoverage": 6.960739140625,
+        "ContactDiscovery": 8.170705734375,
+        "ContactRows": 2.811376953125,
+        "CoverageBuild": 2.676577234375,
+        "CoverageUpdate": 2.12153784375,
+        "CurrentDiscovery": 6.2556515,
+        "FutureDiscovery": 1.9150542343749999,
+        "MotionGuard": 2.1626240625,
+        "FinalRepair": 1.12533575,
+        "CoverageTreeBuild": 0.475624359375,
+        "CoverageTreeRefit": 0.037448875,
+        "CoverageTreeQuery": 2.017401203125,
+        "PredictionIntegration": 0.056961546875,
+        "AdvanceIntegration": 0.062428234375
+      },
+      "workMeans": {
+        "Statistics": {
+          "Substeps": 1.375,
+          "Contacts": 5075.28125,
+          "CandidatePairs": 12737.21875,
+          "MaximumPairPenetrationRaw": 82100224,
+          "MaximumBowlPenetrationRaw": 56012800,
+          "EscapedGrains": 0,
+          "AirborneGrains": 191.5,
+          "PositionIterations": 0.9375,
+          "RetryCount": 0,
+          "PairTests": 6387.90625,
+          "VelocitySolves": 21714.9375,
+          "GeometryChecks": 1.4375,
+          "RefinementPasses": 0.9375,
+          "SegmentRetries": 0.3125,
+          "ManifoldRefreshes": 5358.03125,
+          "WarmStartedContacts": 5961.78125,
+          "ReusedManifolds": 4633.0625,
+          "PersistentContacts": 5075.28125,
+          "LocalGroups": 0,
+          "BodyIntegrations": 1375,
+          "PredictionRestarts": 0.96875,
+          "CandidateExpansions": 2.25,
+          "PairPreparationEntries": 0,
+          "SeparationProofReuses": 3247.59375,
+          "PreparationCacheResets": 0,
+          "BowlGeometryReuses": 1136.1875,
+          "JobPhases": 0,
+          "JobBatches": 0,
+          "PositionRepairs": 0
+        },
+        "AdaptiveWork": {
+          "DirtyBodies": 601.84375,
+          "IncidentVisits": 21480.90625,
+          "PairRechecks": 15911.53125,
+          "StoredCandidates": 11054.8125,
+          "CurrentCandidates": 11054.8125,
+          "CandidateSyncs": 3.5625,
+          "CandidateMappings": 11054.8125,
+          "NegativeProofReuses": 3247.59375,
+          "ActivePairVisits": 13700.1875,
+          "DensePairVisits": 7286.78125,
+          "GuardProofReuses": 4908.875,
+          "SupportRowChecks": 34671.90625,
+          "SupportSolves": 6307.71875,
+          "FutureRows": 4.25,
+          "LocalUpdates": 0.96875,
+          "SupportGraphRows": 4957.28125,
+          "SupportSeeds": 9049.96875,
+          "SubsetBodyChecks": 2843.75,
+          "SubsetIncidentVisits": 0,
+          "SubsetActiveVisits": 0,
+          "SubsetDenseFallbacks": 2.84375,
+          "SubsetRosterVisits": 18959.0625,
+          "FuturePairVisits": 17782.21875,
+          "GuardPairVisits": 14302.5,
+          "GuardSubsetReuses": 1.6875,
+          "FrictionRosterRows": 8494.03125,
+          "FrictionSolveRows": 4259.59375,
+          "FuturePreparedSkips": 11553.28125,
+          "FutureRankWords": 459.625,
+          "CurrentAllowanceEvaluations": 687.375,
+          "CurrentAllowanceReuses": 6957.28125,
+          "PairLengthSquareReuses": 2724.03125,
+          "FrictionLinearReuses": 4259.59375,
+          "SupportTopologyBuildRows": 4467.125,
+          "SupportTopologyReuseRows": 490.15625,
+          "SupportCutoffDivisorReuses": 8498.28125,
+          "SupportVelocityBodyChecks": 7.96875,
+          "SupportVelocityCopyBodies": 2100.21875,
+          "SupportVelocityTrackedCalls": 0.96875,
+          "SupportRosterReceiptCalls": 0.09375,
+          "SupportRosterReceiptRows": 490.25,
+          "SupportRankPrefixReuses": 170.75
+        },
+        "CoverageWork": {
+          "CoverageChecks": 4.34375,
+          "ExpandedDomains": 458.46875,
+          "DomainPairTests": 21589.6875,
+          "GlobalQueries": 0,
+          "TreeNodeVisits": 91344.78125,
+          "TreeLeafVisits": 22048.15625,
+          "TreeRefits": 1382.25,
+          "DenseExpansionBatches": 1.15625,
+          "PredictionBodies": 2656.25,
+          "PredictionReuseCalls": 2.65625,
+          "PredictionReuseBodies": 2656.25,
+          "BoundsSimdBuilds": 1,
+          "BoundsCopiedBodies": 1000,
+          "BoundsSimdBatches": 19684.0625,
+          "BoundsScalarTests": 2484.34375,
+          "CurrentPredictionReuseCalls": 1.6875,
+          "CurrentPredictionReuseBodies": 1687.5
+        },
+        "GeometryWork": {
+          "GapEvaluations": 10596.8125,
+          "GapReuses": 2763.78125,
+          "NormalRowBytes": 88,
+          "BowlEvaluations": 1375,
+          "BowlReuses": 312.5,
+          "BowlNormalEvaluations": 975.59375,
+          "BowlNormalReuses": 160.59375
+        }
+      },
+      "allocMeanBytes": 292,
+      "gc": [
+        0,
+        0,
+        0
+      ],
+      "auditWorkMeans": {}
+    },
+    "second": {
+      "count": 64,
+      "meanMs": 22.968882984375,
+      "medianMs": 19.2603315,
+      "p95Ms": 46.222388,
+      "maxMs": 58.071433,
+      "overBudget": 44,
+      "phaseMeanMs": {
+        "Integration": 0.150231453125,
+        "Preparation": 11.542941046875,
+        "Velocity": 6.007496796875,
+        "Position": 1.684921234375,
+        "Geometry": 2.40506825,
+        "Total": 22.96484146875,
+        "CandidateCoverage": 4.339112296875,
+        "ContactDiscovery": 4.869810859375,
+        "ContactRows": 2.02955240625,
+        "CoverageBuild": 1.872554796875,
+        "CoverageUpdate": 1.204641984375,
+        "CurrentDiscovery": 3.74323709375,
+        "FutureDiscovery": 1.1265737656250001,
+        "MotionGuard": 1.261915515625,
+        "FinalRepair": 2.2484826875,
+        "CoverageTreeBuild": 0.186613078125,
+        "CoverageTreeRefit": 0.034917000000000004,
+        "CoverageTreeQuery": 1.105234890625,
+        "PredictionIntegration": 0.046291140625,
+        "AdvanceIntegration": 0.1039403125
+      },
+      "workMeans": {
+        "Statistics": {
+          "Substeps": 1.53125,
+          "Contacts": 5066.8125,
+          "CandidatePairs": 13003.15625,
+          "MaximumPairPenetrationRaw": 84033536,
+          "MaximumBowlPenetrationRaw": 43075584,
+          "EscapedGrains": 0,
+          "AirborneGrains": 191.0625,
+          "PositionIterations": 2.75,
+          "RetryCount": 0,
+          "PairTests": 8979.0625,
+          "VelocitySolves": 24716.90625,
+          "GeometryChecks": 2.25,
+          "RefinementPasses": 2.75,
+          "SegmentRetries": 0.46875,
+          "ManifoldRefreshes": 5386.34375,
+          "WarmStartedContacts": 7200.75,
+          "ReusedManifolds": 6173.0625,
+          "PersistentContacts": 5066.8125,
+          "LocalGroups": 0,
+          "BodyIntegrations": 1531.25,
+          "PredictionRestarts": 0.8125,
+          "CandidateExpansions": 2.46875,
+          "PairPreparationEntries": 0,
+          "SeparationProofReuses": 4891.53125,
+          "PreparationCacheResets": 0,
+          "BowlGeometryReuses": 1328.625,
+          "JobPhases": 0,
+          "JobBatches": 0,
+          "PositionRepairs": 0
+        },
+        "AdaptiveWork": {
+          "DirtyBodies": 868.0625,
+          "IncidentVisits": 21701.9375,
+          "PairRechecks": 18274.5625,
+          "StoredCandidates": 11159.6875,
+          "CurrentCandidates": 11159.6875,
+          "CandidateSyncs": 3.9375,
+          "CandidateMappings": 11159.6875,
+          "NegativeProofReuses": 4891.53125,
+          "ActivePairVisits": 15267.96875,
+          "DensePairVisits": 10686.5,
+          "GuardProofReuses": 6420,
+          "SupportRowChecks": 38393.40625,
+          "SupportSolves": 6929.3125,
+          "FutureRows": 3.875,
+          "LocalUpdates": 0.8125,
+          "SupportGraphRows": 4148.75,
+          "SupportSeeds": 8153.3125,
+          "SubsetBodyChecks": 3000,
+          "SubsetIncidentVisits": 0,
+          "SubsetActiveVisits": 0,
+          "SubsetDenseFallbacks": 3,
+          "SubsetRosterVisits": 19873.1875,
+          "FuturePairVisits": 18992.8125,
+          "GuardPairVisits": 15991.8125,
+          "GuardSubsetReuses": 2,
+          "FrictionRosterRows": 10104.65625,
+          "FrictionSolveRows": 5590.9375,
+          "FuturePreparedSkips": 12278.34375,
+          "FutureRankWords": 489.96875,
+          "CurrentAllowanceEvaluations": 999.75,
+          "CurrentAllowanceReuses": 10248.4375,
+          "PairLengthSquareReuses": 2602.46875,
+          "FrictionLinearReuses": 5590.9375,
+          "SupportTopologyBuildRows": 3691.34375,
+          "SupportTopologyReuseRows": 457.40625,
+          "SupportCutoffDivisorReuses": 10108.53125,
+          "SupportVelocityBodyChecks": 6.8125,
+          "SupportVelocityCopyBodies": 2370.125,
+          "SupportVelocityTrackedCalls": 0.8125,
+          "SupportRosterReceiptCalls": 0.09375,
+          "SupportRosterReceiptRows": 457.5,
+          "SupportRankPrefixReuses": 195.09375
+        },
+        "CoverageWork": {
+          "CoverageChecks": 4.8125,
+          "ExpandedDomains": 414.40625,
+          "DomainPairTests": 19662.09375,
+          "GlobalQueries": 0,
+          "TreeNodeVisits": 83614.28125,
+          "TreeLeafVisits": 20076.5,
+          "TreeRefits": 1231.53125,
+          "DenseExpansionBatches": 1.09375,
+          "PredictionBodies": 2812.5,
+          "PredictionReuseCalls": 2.8125,
+          "PredictionReuseBodies": 2812.5,
+          "BoundsSimdBuilds": 1,
+          "BoundsCopiedBodies": 1000,
+          "BoundsSimdBatches": 19693.8125,
+          "BoundsScalarTests": 2477.59375,
+          "CurrentPredictionReuseCalls": 2,
+          "CurrentPredictionReuseBodies": 2000
+        },
+        "GeometryWork": {
+          "GapEvaluations": 11434.0625,
+          "GapReuses": 4065.5,
+          "NormalRowBytes": 88,
+          "BowlEvaluations": 1531.25,
+          "BowlReuses": 468.75,
+          "BowlNormalEvaluations": 1083.03125,
+          "BowlNormalReuses": 245.59375
+        }
+      },
+      "allocMeanBytes": 284,
+      "gc": [
+        0,
+        0,
+        0
+      ],
+      "auditWorkMeans": {}
+    }
+  },
+  "detail": {
+    "first": {
+      "count": 64,
+      "meanMs": 22.318279812500002,
+      "medianMs": 18.416501,
+      "auditWorkMeans": {
+        "auditLoadAdvanceResponseBodies": 1375,
+        "auditLoadAdvanceTangentTouchedBodies": 1359.03125,
+        "auditLoadCoverageBothExpandedLeafVisits": 9881.9375,
+        "auditLoadCoverageEarlierExpandedLeafVisits": 4881.125,
+        "auditLoadCoverageKnownLeafVisits": 9881.75,
+        "auditLoadCoverageKnownOverlaps": 9881.75,
+        "auditLoadCoverageNewOverlaps": 497.9375,
+        "auditLoadCoverageSelfLeafVisits": 458.46875,
+        "auditLoadCoverageUnknownLeafVisits": 11707.9375,
+        "auditLoadCurrentBowlTicks": 808694,
+        "auditLoadCurrentFutureBeforeWarmHits": 89.28125,
+        "auditLoadCurrentFutureTests": 8642.71875,
+        "auditLoadCurrentLowerEvaluations": 195.8125,
+        "auditLoadCurrentOrderTicks": 91797.90625,
+        "auditLoadCurrentPairsTicks": 3195165.453125,
+        "auditLoadCurrentSeparatedCalls": 8549.4375,
+        "auditLoadCurrentWarmHits": 4633.0625,
+        "auditLoadDenseGateSkips": 7520.6875,
+        "auditLoadDensePasses": 6.75,
+        "auditLoadDenseRosterVisits": 33976.125,
+        "auditLoadDenseSupportCalls": 1.6875,
+        "auditLoadDenseUnsafeRows": 5236.5,
+        "auditLoadFinalAuthorityTicks": 734490.71875,
+        "auditLoadFinalBuildTicks": 2024879.453125,
+        "auditLoadFinalInsideDepthCalls": 2000,
+        "auditLoadFinalResidualTicks": 458769.8125,
+        "auditLoadFrictionTicks": 1662859.140625,
+        "auditLoadFutureDt": 896,
+        "auditLoadFutureLowerEvaluations": 266.625,
+        "auditLoadFutureNeedsCalls": 11638.90625,
+        "auditLoadFutureSafeLowerProofs": 262.375,
+        "auditLoadGuardActualLowerRepeats": 86.40625,
+        "auditLoadGuardLowerEvaluations": 1427.15625,
+        "auditLoadGuardNormalNormDots": 1275.1875,
+        "auditLoadGuardSafeLowerRepeats": 86.40625,
+        "auditLoadMovementClockCalls": 1.6875,
+        "auditLoadMovementClockSamePositionCalls": 1.3125,
+        "auditLoadMovementClockScannedBodies": 3375,
+        "auditLoadMovementClockTicks": 97674.25,
+        "auditLoadNormalTicks": 639710.5625,
+        "auditLoadPredictionResponseBodies": 1687.5,
+        "auditLoadRelaxFrictionTicks": 412235.109375,
+        "auditLoadRelaxNormalTicks": 898713.171875,
+        "auditLoadResidualBowlEndpointReads": 2875,
+        "auditLoadResidualBowlTicks": 44881.359375,
+        "auditLoadResidualCalls": 1.4375,
+        "auditLoadResidualDuplicateEndpoints": 1437.5,
+        "auditLoadResidualPairTicks": 577907.125,
+        "auditLoadSparseDequeues": 8216.46875,
+        "auditLoadSparsePasses": 3.875,
+        "auditLoadSparseSupportCalls": 0.96875,
+        "auditLoadSupportTicks": 1990924.0625,
+        "auditLoadTangentBodyWrites": 27741.9375,
+        "auditLoadTangentDistinctBodies": 987,
+        "auditLoadTrialWarmCopyTicks": 189124.734375,
+        "auditLoadWholeTrials": 1,
+        "auditLoadZeroRowFutureCalls": 1.6875
+      }
+    },
+    "second": {
+      "count": 64,
+      "meanMs": 25.977953953125,
+      "medianMs": 21.4441545,
+      "auditWorkMeans": {
+        "auditLoadAdvanceResponseBodies": 1531.25,
+        "auditLoadAdvanceTangentTouchedBodies": 1519.25,
+        "auditLoadCoverageBothExpandedLeafVisits": 8543.96875,
+        "auditLoadCoverageEarlierExpandedLeafVisits": 4243.46875,
+        "auditLoadCoverageKnownLeafVisits": 9119.9375,
+        "auditLoadCoverageKnownOverlaps": 9119.9375,
+        "auditLoadCoverageNewOverlaps": 456.5,
+        "auditLoadCoverageSelfLeafVisits": 414.40625,
+        "auditLoadCoverageUnknownLeafVisits": 10542.15625,
+        "auditLoadCurrentBowlTicks": 630202.46875,
+        "auditLoadCurrentFutureBeforeWarmHits": 136.875,
+        "auditLoadCurrentFutureTests": 9634.84375,
+        "auditLoadCurrentLowerEvaluations": 156.78125,
+        "auditLoadCurrentOrderTicks": 100978.84375,
+        "auditLoadCurrentPairsTicks": 3660040.078125,
+        "auditLoadCurrentSeparatedCalls": 9494.65625,
+        "auditLoadCurrentWarmHits": 6173.0625,
+        "auditLoadDenseGateSkips": 9370.21875,
+        "auditLoadDensePasses": 8,
+        "auditLoadDenseRosterVisits": 40418.625,
+        "auditLoadDenseSupportCalls": 2,
+        "auditLoadDenseUnsafeRows": 5955.34375,
+        "auditLoadFinalAuthorityTicks": 723186.171875,
+        "auditLoadFinalBuildTicks": 2198644.3125,
+        "auditLoadFinalInsideDepthCalls": 2000,
+        "auditLoadFinalResidualTicks": 321552.328125,
+        "auditLoadFrictionTicks": 2247251.75,
+        "auditLoadFutureDt": 816,
+        "auditLoadFutureLowerEvaluations": 216.84375,
+        "auditLoadFutureNeedsCalls": 11697.0625,
+        "auditLoadFutureSafeLowerProofs": 212.96875,
+        "auditLoadGuardActualLowerRepeats": 63.21875,
+        "auditLoadGuardLowerEvaluations": 1181.28125,
+        "auditLoadGuardNormalNormDots": 1043.09375,
+        "auditLoadGuardSafeLowerRepeats": 63.21875,
+        "auditLoadMovementClockCalls": 2,
+        "auditLoadMovementClockSamePositionCalls": 1.46875,
+        "auditLoadMovementClockScannedBodies": 4000,
+        "auditLoadMovementClockTicks": 93297.65625,
+        "auditLoadNormalTicks": 783446,
+        "auditLoadPredictionResponseBodies": 2000,
+        "auditLoadRelaxFrictionTicks": 355423.75,
+        "auditLoadRelaxNormalTicks": 630586.859375,
+        "auditLoadResidualBowlEndpointReads": 4500,
+        "auditLoadResidualBowlTicks": 137570.484375,
+        "auditLoadResidualCalls": 2.25,
+        "auditLoadResidualDuplicateEndpoints": 2250,
+        "auditLoadResidualPairTicks": 744507.78125,
+        "auditLoadSparseDequeues": 7345,
+        "auditLoadSparsePasses": 3.25,
+        "auditLoadSparseSupportCalls": 0.8125,
+        "auditLoadSupportTicks": 2227758.390625,
+        "auditLoadTangentBodyWrites": 37063,
+        "auditLoadTangentDistinctBodies": 990.96875,
+        "auditLoadTrialWarmCopyTicks": 158830.921875,
+        "auditLoadWholeTrials": 1,
+        "auditLoadZeroRowFutureCalls": 2
+      }
+    }
+  },
+  "stratification": {
+    "first": {
+      "all": {
+        "count": 64,
+        "meanMs": 33.86043659375,
+        "timeShare": 1.0,
+        "excessBudgetMs": 1204.345777,
+        "excessShare": 1.0,
+        "internalGapMeanMs": 1.687192171875,
+        "externalGapMeanMs": 0.005915156249999276
+      },
+      "overBudget": {
+        "count": 52,
+        "meanMs": 38.78549571153846,
+        "timeShare": 0.9306795315049702,
+        "excessBudgetMs": 1204.345777,
+        "excessShare": 1.0,
+        "internalGapMeanMs": 1.9053984807692308,
+        "externalGapMeanMs": 0.006333134615383702
+      },
+      "top25percent": {
+        "count": 16,
+        "meanMs": 64.77714743749999,
+        "timeShare": 0.4782657428098301,
+        "excessBudgetMs": 786.434359,
+        "excessShare": 0.6529971491733806,
+        "internalGapMeanMs": 2.86297925,
+        "externalGapMeanMs": 0.005830437499997121
+      },
+      "retry": {
+        "count": 14,
+        "meanMs": 56.12020857142857,
+        "timeShare": 0.36255573938068986,
+        "excessBudgetMs": 566.93292,
+        "excessShare": 0.47073932655139783,
+        "internalGapMeanMs": 2.7619695,
+        "externalGapMeanMs": 0.00490221428571174
+      },
+      "noRetry": {
+        "count": 50,
+        "meanMs": 27.627700439999998,
+        "timeShare": 0.63744426061931,
+        "excessBudgetMs": 637.412857,
+        "excessShare": 0.5292606734486022,
+        "internalGapMeanMs": 1.38625452,
+        "externalGapMeanMs": 0.006198779999999786
+      },
+      "repair": {
+        "count": 8,
+        "meanMs": 34.5922435,
+        "timeShare": 0.12770155593026625,
+        "excessBudgetMs": 151.737948,
+        "excessShare": 0.1259920123421498,
+        "internalGapMeanMs": 1.47053725,
+        "externalGapMeanMs": 0.013691624999998986
+      },
+      "largestRepeatedDifferences": [
+        {
+          "tick": 3,
+          "minMs": 16.994157,
+          "maxMs": 82.384211,
+          "absoluteDifferenceMs": 65.39005399999999
+        },
+        {
+          "tick": 10,
+          "minMs": 24.474788,
+          "maxMs": 71.551457,
+          "absoluteDifferenceMs": 47.076668999999995
+        },
+        {
+          "tick": 4,
+          "minMs": 26.503799,
+          "maxMs": 72.130006,
+          "absoluteDifferenceMs": 45.626206999999994
+        },
+        {
+          "tick": 23,
+          "minMs": 10.976795,
+          "maxMs": 47.2904,
+          "absoluteDifferenceMs": 36.313604999999995
+        }
+      ]
+    },
+    "second": {
+      "all": {
+        "count": 64,
+        "meanMs": 22.968882984375,
+        "timeShare": 1.0,
+        "excessBudgetMs": 508.163393,
+        "excessShare": 1.0,
+        "internalGapMeanMs": 1.1741826875,
+        "externalGapMeanMs": 0.0040415156249999085
+      },
+      "overBudget": {
+        "count": 44,
+        "meanMs": 27.174168022727272,
+        "timeShare": 0.8133717485666994,
+        "excessBudgetMs": 508.163393,
+        "excessShare": 1.0,
+        "internalGapMeanMs": 1.3213356363636364,
+        "externalGapMeanMs": 0.004040227272727167
+      },
+      "top25percent": {
+        "count": 16,
+        "meanMs": 39.5306874375,
+        "timeShare": 0.43026349457646096,
+        "excessBudgetMs": 382.490999,
+        "excessShare": 0.7526929414216974,
+        "internalGapMeanMs": 2.0854941875,
+        "externalGapMeanMs": 0.004493124999999765
+      },
+      "retry": {
+        "count": 24,
+        "meanMs": 32.22032,
+        "timeShare": 0.5260429951347404,
+        "excessBudgetMs": 398.28768,
+        "excessShare": 0.78377877172274,
+        "internalGapMeanMs": 1.5145762083333334,
+        "externalGapMeanMs": 0.004272583333333468
+      },
+      "noRetry": {
+        "count": 40,
+        "meanMs": 17.418020775,
+        "timeShare": 0.47395700486525955,
+        "excessBudgetMs": 109.875713,
+        "excessShare": 0.21622122827726004,
+        "internalGapMeanMs": 0.969946575,
+        "externalGapMeanMs": 0.0039028749999997724
+      },
+      "repair": {
+        "count": 20,
+        "meanMs": 27.5402819,
+        "timeShare": 0.3746955435144416,
+        "excessBudgetMs": 238.83370299999999,
+        "excessShare": 0.46999391591357703,
+        "internalGapMeanMs": 1.1925945,
+        "externalGapMeanMs": 0.004093699999999689
+      },
+      "largestRepeatedDifferences": [
+        {
+          "tick": 29,
+          "minMs": 31.69805,
+          "maxMs": 58.071433,
+          "absoluteDifferenceMs": 26.373383
+        },
+        {
+          "tick": 30,
+          "minMs": 19.925954,
+          "maxMs": 39.498452,
+          "absoluteDifferenceMs": 19.572498
+        },
+        {
+          "tick": 17,
+          "minMs": 28.664945,
+          "maxMs": 47.530557,
+          "absoluteDifferenceMs": 18.865612000000002
+        },
+        {
+          "tick": 18,
+          "minMs": 23.274234,
+          "maxMs": 41.751554,
+          "absoluteDifferenceMs": 18.47732
+        }
+      ]
+    }
+  },
+  "opportunitiesPerTick": {
+    "first": {
+      "auditLoadHotBothExpiredCombinedSafeInvariantFailures": 0,
+      "auditLoadHotClampCertifiedInputs": 2520.1875,
+      "auditLoadHotClampCertifiedScaledInvariantFailures": 0,
+      "auditLoadHotClampEqualCapCertifiedInputs": 580.71875,
+      "auditLoadHotClampExpandedCapCertifiedInputs": 1939.46875,
+      "auditLoadHotClampInsideCalls": 8155.8125,
+      "auditLoadHotClampPrepareCalls": 8498.28125,
+      "auditLoadHotClampRelaxCalls": 2882.96875,
+      "auditLoadHotClampRelaxEqualCapCertifiedInputs": 0.0625,
+      "auditLoadHotClampScaledCalls": 1232.15625,
+      "auditLoadHotClampSolveCalls": 4259.59375,
+      "auditLoadHotClampZeroCalls": 6252.875,
+      "auditLoadHotCurrentBothExpiredSeparated": 1435.46875,
+      "auditLoadHotCurrentCalls": 1.6875,
+      "auditLoadHotCurrentCombinedSafe": 383.96875,
+      "auditLoadHotCurrentCombinedSafeAppend": 0,
+      "auditLoadHotCurrentCombinedSafeAxisFar": 250.21875,
+      "auditLoadHotCurrentCombinedSafeFreshCertify": 0,
+      "auditLoadHotCurrentCombinedSafeNegativeRecertify": 133.75,
+      "auditLoadHotCurrentCombinedSafeWarmWins": 0,
+      "auditLoadHotCurrentDenseCalls": 0.65625,
+      "auditLoadHotCurrentExpiredSeparated": 2207.09375,
+      "auditLoadHotCurrentFirstBodyChecks": 1687.5,
+      "auditLoadHotCurrentOneExpiredSeparated": 771.625,
+      "auditLoadHotCurrentSeparatedRechecks": 2207.09375,
+      "auditLoadHotCurrentSparseCalls": 1.03125,
+      "auditLoadHotCurrentSparseDirtyBodies": 6.65625,
+      "auditLoadHotCurrentSparseDuplicateQueueHits": 2.71875,
+      "auditLoadHotCurrentSparseExpiredIncidentHits": 8.4375,
+      "auditLoadHotCurrentSparseMinBodyChecks": 1031.25,
+      "auditLoadHotCurrentSparseMinChangedBodies": 1008.625,
+      "auditLoadHotCurrentSparseMinIncidentVisits": 21327.375,
+      "auditLoadHotCurrentSparseSecondBodyChecks": 1031.25,
+      "auditLoadHotCurrentSparseSecondCleanBodyChecks": 1024.59375,
+      "auditLoadHotFrictionPrepareCoefficientReady": 1635.9375,
+      "auditLoadHotFrictionPrepareRows": 8498.28125,
+      "auditLoadHotFrictionPrepareWarmRows": 2245.40625,
+      "auditLoadHotFrictionRelaxBothUnchanged": 6089.15625,
+      "auditLoadHotFrictionRelaxPositiveGapClear": 528.03125,
+      "auditLoadHotFrictionRelaxRows": 6908.9375,
+      "auditLoadHotFrictionRelaxZeroTangents": 3497.9375,
+      "auditLoadHotFrictionSolveCalls": 4263.84375,
+      "auditLoadHotFrictionSolveCoefficientReady": 2642.71875,
+      "auditLoadHotFrictionSolveEarlyZeroRows": 0.09375,
+      "auditLoadHotFrictionSolveGapEarlyRows": 4.15625,
+      "auditLoadHotFrictionSolveOneAxisChanged": 0.3125,
+      "auditLoadHotFrictionSolvePostClampBothUnchanged": 0.03125,
+      "auditLoadHotFrictionSolvePreClampBothUnchanged": 0,
+      "auditLoadHotFrictionSolveTwoAxesChanged": 4259.25,
+      "auditLoadHotFutureCombinedSafe": 1591.8125,
+      "auditLoadHotFutureExpiredSeparated": 10696.375,
+      "auditLoadHotFutureSeparatedVisits": 16839.6875,
+      "auditLoadHotGuardCombinedSafe": 982.21875,
+      "auditLoadHotGuardExpiredSeparated": 6028.375,
+      "auditLoadHotGuardNormCalls": 1275.1875,
+      "auditLoadHotGuardNormPreparedDirectionMatches": 985.9375,
+      "auditLoadHotGuardNormPreparedUnitMatches": 985.9375,
+      "auditLoadHotGuardSeparatedVisits": 6401.28125,
+      "auditLoadHotNormalHardLocalEarlyZero": 0.0625,
+      "auditLoadHotNormalHardLocalNoDelta": 0.0625,
+      "auditLoadHotNormalHardLocalRows": 4.25,
+      "auditLoadHotNormalHardLocalUpperClamped": 0,
+      "auditLoadHotNormalPreparedRows": 11990.71875,
+      "auditLoadHotNormalRelaxEarlyZero": 1744.6875,
+      "auditLoadHotNormalRelaxNoDelta": 1744.78125,
+      "auditLoadHotNormalRelaxRows": 6908.9375,
+      "auditLoadHotNormalRelaxUpperClamped": 0,
+      "auditLoadHotNormalSoftEarlyZero": 2036.25,
+      "auditLoadHotNormalSoftNoDelta": 2036.28125,
+      "auditLoadHotNormalSoftRows": 8494.03125,
+      "auditLoadHotNormalSoftUpperClamped": 0,
+      "auditLoadHotSupportAtCapNoDeltaSolves": 0,
+      "auditLoadHotSupportDeltaSolves": 6307.71875,
+      "auditLoadHotSupportDenseGateChecks": 26455.4375,
+      "auditLoadHotSupportDenseStableUnsafeGates": 0,
+      "auditLoadHotSupportNoDeltaSolves": 0,
+      "auditLoadHotSupportSparseGateChecks": 8216.46875,
+      "auditLoadHotSupportSparseStableUnsafeGates": 0,
+      "auditLoadHotSupportStableUnsafeBecameSafeInvariantFailures": 0,
+      "auditLoadHotSupportStableUnsafeChangedInvariantFailures": 0,
+      "auditLoadHotSupportStableUnsafeNoDeltaSolves": 0,
+      "auditLoadHotSupportUncappedNoDeltaSolves": 0,
+      "auditLoadHotSupportUnsafeSolves": 6307.71875
+    },
+    "second": {
+      "auditLoadHotBothExpiredCombinedSafeInvariantFailures": 0,
+      "auditLoadHotClampCertifiedInputs": 3380.75,
+      "auditLoadHotClampCertifiedScaledInvariantFailures": 0,
+      "auditLoadHotClampEqualCapCertifiedInputs": 943.78125,
+      "auditLoadHotClampExpandedCapCertifiedInputs": 2436.96875,
+      "auditLoadHotClampInsideCalls": 10906.78125,
+      "auditLoadHotClampPrepareCalls": 10108.53125,
+      "auditLoadHotClampRelaxCalls": 3693.75,
+      "auditLoadHotClampRelaxEqualCapCertifiedInputs": 0.0625,
+      "auditLoadHotClampScaledCalls": 1621.03125,
+      "auditLoadHotClampSolveCalls": 5590.9375,
+      "auditLoadHotClampZeroCalls": 6865.40625,
+      "auditLoadHotCurrentBothExpiredSeparated": 1909.34375,
+      "auditLoadHotCurrentCalls": 2,
+      "auditLoadHotCurrentCombinedSafe": 551.59375,
+      "auditLoadHotCurrentCombinedSafeAppend": 0,
+      "auditLoadHotCurrentCombinedSafeAxisFar": 338.71875,
+      "auditLoadHotCurrentCombinedSafeFreshCertify": 0,
+      "auditLoadHotCurrentCombinedSafeNegativeRecertify": 212.875,
+      "auditLoadHotCurrentCombinedSafeWarmWins": 0,
+      "auditLoadHotCurrentDenseCalls": 0.96875,
+      "auditLoadHotCurrentExpiredSeparated": 3002.71875,
+      "auditLoadHotCurrentFirstBodyChecks": 2000,
+      "auditLoadHotCurrentOneExpiredSeparated": 1093.375,
+      "auditLoadHotCurrentSeparatedRechecks": 3002.71875,
+      "auditLoadHotCurrentSparseCalls": 1.03125,
+      "auditLoadHotCurrentSparseDirtyBodies": 4.9375,
+      "auditLoadHotCurrentSparseDuplicateQueueHits": 1.90625,
+      "auditLoadHotCurrentSparseExpiredIncidentHits": 6.6875,
+      "auditLoadHotCurrentSparseMinBodyChecks": 1031.25,
+      "auditLoadHotCurrentSparseMinChangedBodies": 1007.125,
+      "auditLoadHotCurrentSparseMinIncidentVisits": 21583.8125,
+      "auditLoadHotCurrentSparseSecondBodyChecks": 1031.25,
+      "auditLoadHotCurrentSparseSecondCleanBodyChecks": 1026.3125,
+      "auditLoadHotFrictionPrepareCoefficientReady": 2571.46875,
+      "auditLoadHotFrictionPrepareRows": 10108.53125,
+      "auditLoadHotFrictionPrepareWarmRows": 3243.125,
+      "auditLoadHotFrictionRelaxBothUnchanged": 6768.96875,
+      "auditLoadHotFrictionRelaxPositiveGapClear": 505.03125,
+      "auditLoadHotFrictionRelaxRows": 7679.0625,
+      "auditLoadHotFrictionRelaxZeroTangents": 3480.28125,
+      "auditLoadHotFrictionSolveCalls": 5594.8125,
+      "auditLoadHotFrictionSolveCoefficientReady": 3858.5625,
+      "auditLoadHotFrictionSolveEarlyZeroRows": 0.21875,
+      "auditLoadHotFrictionSolveGapEarlyRows": 3.65625,
+      "auditLoadHotFrictionSolveOneAxisChanged": 0.25,
+      "auditLoadHotFrictionSolvePostClampBothUnchanged": 0,
+      "auditLoadHotFrictionSolvePreClampBothUnchanged": 0,
+      "auditLoadHotFrictionSolveTwoAxesChanged": 5590.6875,
+      "auditLoadHotFutureCombinedSafe": 1541.28125,
+      "auditLoadHotFutureExpiredSeparated": 10839.625,
+      "auditLoadHotFutureSeparatedVisits": 18135.375,
+      "auditLoadHotGuardCombinedSafe": 1047.34375,
+      "auditLoadHotGuardExpiredSeparated": 6460.8125,
+      "auditLoadHotGuardNormCalls": 1043.09375,
+      "auditLoadHotGuardNormPreparedDirectionMatches": 796.15625,
+      "auditLoadHotGuardNormPreparedUnitMatches": 796.15625,
+      "auditLoadHotGuardSeparatedVisits": 6805.53125,
+      "auditLoadHotNormalHardLocalEarlyZero": 0.1875,
+      "auditLoadHotNormalHardLocalNoDelta": 0.1875,
+      "auditLoadHotNormalHardLocalRows": 3.875,
+      "auditLoadHotNormalHardLocalUpperClamped": 0,
+      "auditLoadHotNormalPreparedRows": 14065.125,
+      "auditLoadHotNormalRelaxEarlyZero": 1912.1875,
+      "auditLoadHotNormalRelaxNoDelta": 1912.4375,
+      "auditLoadHotNormalRelaxRows": 7679.0625,
+      "auditLoadHotNormalRelaxUpperClamped": 0,
+      "auditLoadHotNormalSoftEarlyZero": 2345.09375,
+      "auditLoadHotNormalSoftNoDelta": 2345.09375,
+      "auditLoadHotNormalSoftRows": 10104.65625,
+      "auditLoadHotNormalSoftUpperClamped": 0,
+      "auditLoadHotSupportAtCapNoDeltaSolves": 0,
+      "auditLoadHotSupportDeltaSolves": 6929.3125,
+      "auditLoadHotSupportDenseGateChecks": 31048.40625,
+      "auditLoadHotSupportDenseStableUnsafeGates": 0,
+      "auditLoadHotSupportNoDeltaSolves": 0,
+      "auditLoadHotSupportSparseGateChecks": 7345,
+      "auditLoadHotSupportSparseStableUnsafeGates": 0,
+      "auditLoadHotSupportStableUnsafeBecameSafeInvariantFailures": 0,
+      "auditLoadHotSupportStableUnsafeChangedInvariantFailures": 0,
+      "auditLoadHotSupportStableUnsafeNoDeltaSolves": 0,
+      "auditLoadHotSupportUncappedNoDeltaSolves": 0,
+      "auditLoadHotSupportUnsafeSolves": 6929.3125
+    }
+  },
+  "trace": {
+    "first": {
+      "EventsLost": 0,
+      "Starts": 112,
+      "Ends": 112,
+      "UnmatchedStarts": 0,
+      "UnmatchedEnds": 0,
+      "JitMatched": 2485,
+      "JitUnmatched": 0,
+      "GcMatched": 6,
+      "GcUnmatched": 0,
+      "AllSamples": 3260,
+      "MeasuredSamples": 492,
+      "NoPhysicsFrameSamples": 2,
+      "NearestPhysicsFrames": [
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.AdaptiveSphereMotionFits(value class Engine.Physics.Grains.GrainScalar,int64,int64,bool)",
+          "Value": 28
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.PrepareSphereCcdRow(int32,value class Engine.Physics.Grains.GrainBowlPose,value class Engine.Physics.Grains.GrainScalar,value class Engine.Physics.Grains.GrainScalar,value class Engine.Physics.Grains.GrainScalar,int64)",
+          "Value": 27
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.ProfileElapsed(int64)",
+          "Value": 27
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.SolveDenseAdaptiveSupport(value class Engine.Physics.Grains.GrainScalar)",
+          "Value": 26
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.RecheckAdaptivePair(int32,int32&)",
+          "Value": 25
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.QueryAdaptiveCoverageDomain(int32,bool&)",
+          "Value": 24
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.AppendSphereGridChain4(value class Engine.Physics.Grains.GrainVector[],int32,int32,int64)",
+          "Value": 24
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.RelaxSphereCcdRows(value class Engine.Physics.Grains.GrainBowlPose,value class Engine.Physics.Grains.GrainScalar)",
+          "Value": 22
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.PrepareAdaptiveFutureRows(value class Engine.Physics.Grains.GrainBowlPose,value class Engine.Physics.Grains.GrainScalar,int32&,bool)",
+          "Value": 22
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.BuildSphereGridPairsSimd(value class Engine.Physics.Grains.GrainVector[])",
+          "Value": 21
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.EnsureSphereTangents(int32)",
+          "Value": 21
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.SolveAdaptiveSupportCoreWithRoster(value class Engine.Physics.Grains.GrainScalar,bool,int32,bool)",
+          "Value": 21
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.SolveSphereCcdFriction()",
+          "Value": 20
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.PreparePersistentContactsWithCoveragePrediction(value class Engine.Physics.Grains.GrainBowlPose,int32&,int32&,bool)",
+          "Value": 15
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.StepPersistent(bool,int32)",
+          "Value": 14
+        }
+      ],
+      "InclusivePhysicsFrames": [
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.StepPersistent(bool,int32)",
+          "Value": 490
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.StepSphereCcd(bool)",
+          "Value": 490
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.Step(bool)",
+          "Value": 490
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.PreparePersistentContactsWithCoveragePrediction(value class Engine.Physics.Grains.GrainBowlPose,int32&,int32&,bool)",
+          "Value": 90
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.UpdateAdaptiveCoverageCore(value class Engine.Physics.Grains.GrainScalar,bool&,bool,bool&,bool)",
+          "Value": 55
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.PrepareAdaptivePairContactsWithCoveragePrediction(int32&,bool)",
+          "Value": 52
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.SolveAdaptiveSupportCoreWithRoster(value class Engine.Physics.Grains.GrainScalar,bool,int32,bool)",
+          "Value": 51
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.SolveAdaptiveSupportTrackedCore(value class Engine.Physics.Grains.GrainScalar,int32,bool)",
+          "Value": 51
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.BuildPairs(value class Engine.Physics.Grains.GrainVector[])",
+          "Value": 49
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.PrepareAdaptiveFutureRows(value class Engine.Physics.Grains.GrainBowlPose,value class Engine.Physics.Grains.GrainScalar,int32&,bool)",
+          "Value": 49
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.RecheckAdaptivePair(int32,int32&)",
+          "Value": 47
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.BuildSphereGridPairsSimd(value class Engine.Physics.Grains.GrainVector[])",
+          "Value": 45
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.BuildSphereGridPairs(value class Engine.Physics.Grains.GrainVector[])",
+          "Value": 45
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.PrepareSphereCcdRow(int32,value class Engine.Physics.Grains.GrainBowlPose,value class Engine.Physics.Grains.GrainScalar,value class Engine.Physics.Grains.GrainScalar,value class Engine.Physics.Grains.GrainScalar,int64)",
+          "Value": 40
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.PrepareSphereCcdRows(value class Engine.Physics.Grains.GrainBowlPose,value class Engine.Physics.Grains.GrainScalar)",
+          "Value": 40
+        }
+      ],
+      "mainJitOverlapTicks": 14,
+      "mainJitUnionMs": 35.93812499999876,
+      "anyJitOverlapTicks": 18,
+      "measuredGcOverlapTicks": 0,
+      "mainJitMethodOverlapMs": {
+        "Engine.Physics.Grains.RiceGrainWorld.SolveSphereCcdFriction": 0.3320789999997942,
+        "Engine.Physics.Grains.RiceGrainWorld.PairMarginExhausted": 0.5830900000000838,
+        "Engine.Physics.Grains.RiceGrainWorld.UpdateAdaptiveMovementClocks": 0.986848000000009,
+        "Engine.Physics.Grains.RiceGrainWorld.PrepareAdaptivePairContactsWithCoveragePrediction": 2.614070999999967,
+        "Engine.Physics.Grains.RiceGrainWorld.PreparePersistentContactsWithCoveragePrediction": 11.099770000000262,
+        "Engine.Physics.Grains.RiceGrainWorld.PrepareAdaptiveSupportRosterFromReceipt": 1.0524780000000646,
+        "Engine.Physics.Grains.RiceGrainWorld.BuildSphereGridPairsSimd": 10.64061300000003,
+        "Engine.Physics.Grains.RiceGrainWorld.EnumerateSphereSweepBounds": 4.836417999999867,
+        "Engine.Physics.Grains.RiceGrainWorld.UpdateAdaptivePendingMovement": 1.1352809999998499,
+        "Engine.Physics.Grains.GrainGrid.Build": 1.1055349999996906,
+        "Engine.Physics.Grains.RiceGrainWorld.SealAdaptiveInitialGrid": 0.5757759999996779,
+        "Engine.Physics.Grains.RiceGrainWorld.CopySortedSphereBounds": 0.4112559999998666,
+        "Engine.Physics.Grains.RiceGrainWorld.BeginAdaptiveInitialGrid": 0.5649099999995997
+      },
+      "rows": [
+        {
+          "Tick": 0,
+          "MarkerMilliseconds": 41.054919000000154,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.SolveSphereCcdFriction",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 2893.646646,
+              "End": 2893.978725,
+              "Milliseconds": 0.3320789999997942
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 2,
+          "MarkerMilliseconds": 18.226490999999896,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.PairMarginExhausted",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 2969.145583,
+              "End": 2969.728673,
+              "Milliseconds": 0.5830900000000838
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 3,
+          "MarkerMilliseconds": 31.178036000000247,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.UpdateAdaptiveMovementClocks",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 2984.826732,
+              "End": 2985.81358,
+              "Milliseconds": 0.986848000000009
+            },
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.PrepareAdaptivePairContactsWithCoveragePrediction",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 2986.109559,
+              "End": 2988.72363,
+              "Milliseconds": 2.614070999999967
+            },
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.PreparePersistentContactsWithCoveragePrediction",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 2990.991732,
+              "End": 3002.091502,
+              "Milliseconds": 11.099770000000262
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 4,
+          "MarkerMilliseconds": 18.77022100000022,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.PrepareAdaptiveSupportRosterFromReceipt",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 3034.222071,
+              "End": 3035.274549,
+              "Milliseconds": 1.0524780000000646
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 7,
+          "MarkerMilliseconds": 18.914682999999968,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.BuildSphereGridPairsSimd",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 3126.587289,
+              "End": 3130.188636,
+              "Milliseconds": 3.601346999999805
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 9,
+          "MarkerMilliseconds": 17.191011999999773,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.BuildSphereGridPairsSimd",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 3180.334273,
+              "End": 3183.644083,
+              "Milliseconds": 3.3098100000001978
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 11,
+          "MarkerMilliseconds": 20.43687399999999,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.BuildSphereGridPairsSimd",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 3255.884778,
+              "End": 3259.614234,
+              "Milliseconds": 3.7294560000000274
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 13,
+          "MarkerMilliseconds": 32.243762999999944,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.EnumerateSphereSweepBounds",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 3307.027195,
+              "End": 3309.300528,
+              "Milliseconds": 2.2733330000000933
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 14,
+          "MarkerMilliseconds": 57.82037100000025,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.UpdateAdaptivePendingMovement",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 3384.510909,
+              "End": 3385.64619,
+              "Milliseconds": 1.1352809999998499
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 16,
+          "MarkerMilliseconds": 24.171472999999878,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.GrainGrid.Build",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 3489.605327,
+              "End": 3490.710862,
+              "Milliseconds": 1.1055349999996906
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 18,
+          "MarkerMilliseconds": 18.59475799999973,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.EnumerateSphereSweepBounds",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 3544.276248,
+              "End": 3546.839333,
+              "Milliseconds": 2.5630849999997736
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 21,
+          "MarkerMilliseconds": 14.98037499999964,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.SealAdaptiveInitialGrid",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 3639.124541,
+              "End": 3639.700317,
+              "Milliseconds": 0.5757759999996779
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 22,
+          "MarkerMilliseconds": 12.937883000000056,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.CopySortedSphereBounds",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 3660.676496,
+              "End": 3661.087752,
+              "Milliseconds": 0.4112559999998666
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 23,
+          "MarkerMilliseconds": 13.91519900000003,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.BeginAdaptiveInitialGrid",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 3687.134871,
+              "End": 3687.699781,
+              "Milliseconds": 0.5649099999995997
+            }
+          ],
+          "GcOverlaps": []
+        }
+      ],
+      "meanWallMs": 21.38996903125,
+      "meanThreadCpuMs": 18.2653348125,
+      "meanProcessCpuMs": 26.70489525,
+      "voluntarySwitches": 456,
+      "involuntarySwitches": 1,
+      "largestWallMinusThreadCpu": [
+        {
+          "RelativeTick": 14,
+          "WallMilliseconds": 57.809805,
+          "ThreadCpuMilliseconds": 41.18898,
+          "ProcessCpuMilliseconds": 106.422565,
+          "VoluntarySwitches": 29,
+          "InvoluntarySwitches": 1
+        },
+        {
+          "RelativeTick": 15,
+          "WallMilliseconds": 31.512259,
+          "ThreadCpuMilliseconds": 20.364862,
+          "ProcessCpuMilliseconds": 66.700587,
+          "VoluntarySwitches": 14,
+          "InvoluntarySwitches": 0
+        },
+        {
+          "RelativeTick": 26,
+          "WallMilliseconds": 28.585192,
+          "ThreadCpuMilliseconds": 18.041826,
+          "ProcessCpuMilliseconds": 20.393928,
+          "VoluntarySwitches": 16,
+          "InvoluntarySwitches": 0
+        }
+      ]
+    },
+    "second": {
+      "EventsLost": 0,
+      "Starts": 112,
+      "Ends": 112,
+      "UnmatchedStarts": 0,
+      "UnmatchedEnds": 0,
+      "JitMatched": 2485,
+      "JitUnmatched": 0,
+      "GcMatched": 6,
+      "GcUnmatched": 0,
+      "AllSamples": 3970,
+      "MeasuredSamples": 611,
+      "NoPhysicsFrameSamples": 0,
+      "NearestPhysicsFrames": [
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.PrepareSphereCcdRow(int32,value class Engine.Physics.Grains.GrainBowlPose,value class Engine.Physics.Grains.GrainScalar,value class Engine.Physics.Grains.GrainScalar,value class Engine.Physics.Grains.GrainScalar,int64)",
+          "Value": 43
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.SolveSphereCcdFriction()",
+          "Value": 39
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.AdaptiveSphereMotionFits(value class Engine.Physics.Grains.GrainScalar,int64,int64,bool)",
+          "Value": 38
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.StepPersistent(bool,int32)",
+          "Value": 37
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.AppendSphereGridChain4(value class Engine.Physics.Grains.GrainVector[],int32,int32,int64)",
+          "Value": 34
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.SolveDenseAdaptiveSupport(value class Engine.Physics.Grains.GrainScalar)",
+          "Value": 31
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.QueryAdaptiveCoverageDomain(int32,bool&)",
+          "Value": 29
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.PrepareAdaptiveFutureRows(value class Engine.Physics.Grains.GrainBowlPose,value class Engine.Physics.Grains.GrainScalar,int32&,bool)",
+          "Value": 27
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.RelaxSphereCcdRows(value class Engine.Physics.Grains.GrainBowlPose,value class Engine.Physics.Grains.GrainScalar)",
+          "Value": 24
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.ProfileElapsed(int64)",
+          "Value": 23
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.PrepareAdaptivePairContactsWithCoveragePrediction(int32&,bool)",
+          "Value": 22
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.BuildSphereGridPairsSimd(value class Engine.Physics.Grains.GrainVector[])",
+          "Value": 20
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.ContactResidual(value class Engine.Physics.Grains.GrainBowlPose,int32&,int32&)",
+          "Value": 17
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.SolveSphereCcdNormals(value class Engine.Physics.Grains.GrainScalar)",
+          "Value": 16
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.PrepareDenseAdaptivePairs(int32&,int32)",
+          "Value": 16
+        }
+      ],
+      "InclusivePhysicsFrames": [
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.StepPersistent(bool,int32)",
+          "Value": 611
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.StepSphereCcd(bool)",
+          "Value": 611
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.Step(bool)",
+          "Value": 611
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.PreparePersistentContactsWithCoveragePrediction(value class Engine.Physics.Grains.GrainBowlPose,int32&,int32&,bool)",
+          "Value": 104
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.UpdateAdaptiveCoverageCore(value class Engine.Physics.Grains.GrainScalar,bool&,bool,bool&,bool)",
+          "Value": 63
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.PrepareAdaptivePairContactsWithCoveragePrediction(int32&,bool)",
+          "Value": 61
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.SolveSphereCcdFriction()",
+          "Value": 59
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.BuildPairs(value class Engine.Physics.Grains.GrainVector[])",
+          "Value": 56
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.PrepareSphereCcdRow(int32,value class Engine.Physics.Grains.GrainBowlPose,value class Engine.Physics.Grains.GrainScalar,value class Engine.Physics.Grains.GrainScalar,value class Engine.Physics.Grains.GrainScalar,int64)",
+          "Value": 55
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.PrepareSphereCcdRows(value class Engine.Physics.Grains.GrainBowlPose,value class Engine.Physics.Grains.GrainScalar)",
+          "Value": 55
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.BuildSphereGridPairsSimd(value class Engine.Physics.Grains.GrainVector[])",
+          "Value": 54
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.SolveAdaptiveSupportCoreWithRoster(value class Engine.Physics.Grains.GrainScalar,bool,int32,bool)",
+          "Value": 49
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.SolveAdaptiveSupportTrackedCore(value class Engine.Physics.Grains.GrainScalar,int32,bool)",
+          "Value": 49
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.PrepareAdaptiveFutureRows(value class Engine.Physics.Grains.GrainBowlPose,value class Engine.Physics.Grains.GrainScalar,int32&,bool)",
+          "Value": 46
+        },
+        {
+          "Key": "Engine.Physics.Grains.RiceGrainWorld.AdaptiveSphereMotionFits(value class Engine.Physics.Grains.GrainScalar,int64,int64,bool)",
+          "Value": 39
+        }
+      ],
+      "mainJitOverlapTicks": 9,
+      "mainJitUnionMs": 23.476776999999856,
+      "anyJitOverlapTicks": 15,
+      "measuredGcOverlapTicks": 0,
+      "mainJitMethodOverlapMs": {
+        "Engine.Physics.Grains.GrainGrid.Build": 1.154833999999937,
+        "Engine.Physics.Grains.RiceGrainWorld.UpdateAdaptivePendingMovement": 4.232018000000153,
+        "dynamicClass.IL_STUB_PInvoke": 0.17635999999993146,
+        "Engine.Physics.Grains.RiceGrainWorld.EnumerateSphereSweepBounds": 4.952970000000278,
+        "Engine.Physics.Grains.RiceGrainWorld.BuildSphereGridPairsSimd": 3.8502669999998034,
+        "Engine.Physics.Grains.RiceGrainWorld.PrepareAdaptiveSupportRosterFromReceipt": 0.9986309999994774,
+        "Engine.Physics.Grains.RiceGrainWorld.SealAdaptiveInitialGrid": 3.9750730000005206,
+        "Engine.Physics.Grains.RiceGrainWorld.CopySortedSphereBounds": 3.5553239999999278,
+        "Engine.Physics.Grains.RiceGrainWorld.BeginAdaptiveInitialGrid": 0.5812999999998283
+      },
+      "rows": [
+        {
+          "Tick": 3,
+          "MarkerMilliseconds": 29.995319999999992,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.GrainGrid.Build",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 3739.732579,
+              "End": 3740.887413,
+              "Milliseconds": 1.154833999999937
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 4,
+          "MarkerMilliseconds": 104.77775599999995,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.UpdateAdaptivePendingMovement",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 3830.878555,
+              "End": 3835.110573,
+              "Milliseconds": 4.232018000000153
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 6,
+          "MarkerMilliseconds": 19.27648700000009,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "dynamicClass.IL_STUB_PInvoke",
+              "Flags": "Dynamic, Jitted",
+              "Tier": "Optimized",
+              "Start": 4008.775475,
+              "End": 4008.951835,
+              "Milliseconds": 0.17635999999993146
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 7,
+          "MarkerMilliseconds": 26.41196899999977,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.EnumerateSphereSweepBounds",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 4026.719357,
+              "End": 4029.132127,
+              "Milliseconds": 2.4127699999999095
+            },
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.BuildSphereGridPairsSimd",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 4040.800753,
+              "End": 4044.65102,
+              "Milliseconds": 3.8502669999998034
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 10,
+          "MarkerMilliseconds": 20.73639000000003,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.PrepareAdaptiveSupportRosterFromReceipt",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 4123.061878,
+              "End": 4124.060509,
+              "Milliseconds": 0.9986309999994774
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 11,
+          "MarkerMilliseconds": 20.006100999999944,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.EnumerateSphereSweepBounds",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 4141.868358,
+              "End": 4144.408558,
+              "Milliseconds": 2.540200000000368
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 15,
+          "MarkerMilliseconds": 67.07991099999981,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.SealAdaptiveInitialGrid",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 4367.765181,
+              "End": 4371.740254,
+              "Milliseconds": 3.9750730000005206
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 16,
+          "MarkerMilliseconds": 44.63506100000086,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.CopySortedSphereBounds",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 4398.793736,
+              "End": 4402.34906,
+              "Milliseconds": 3.5553239999999278
+            }
+          ],
+          "GcOverlaps": []
+        },
+        {
+          "Tick": 21,
+          "MarkerMilliseconds": 33.68239099999937,
+          "MainThreadJitOverlaps": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.BeginAdaptiveInitialGrid",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 4639.293958,
+              "End": 4639.875258,
+              "Milliseconds": 0.5812999999998283
+            }
+          ],
+          "GcOverlaps": []
+        }
+      ],
+      "meanWallMs": 32.860772125,
+      "meanThreadCpuMs": 29.47253225,
+      "meanProcessCpuMs": 42.742176218750004,
+      "voluntarySwitches": 593,
+      "involuntarySwitches": 4,
+      "largestWallMinusThreadCpu": [
+        {
+          "RelativeTick": 0,
+          "WallMilliseconds": 45.139576,
+          "ThreadCpuMilliseconds": 36.831307,
+          "ProcessCpuMilliseconds": 40.891188,
+          "VoluntarySwitches": 29,
+          "InvoluntarySwitches": 0
+        },
+        {
+          "RelativeTick": 13,
+          "WallMilliseconds": 26.199175,
+          "ThreadCpuMilliseconds": 18.655448,
+          "ProcessCpuMilliseconds": 44.922435,
+          "VoluntarySwitches": 16,
+          "InvoluntarySwitches": 0
+        },
+        {
+          "RelativeTick": 28,
+          "WallMilliseconds": 27.596689,
+          "ThreadCpuMilliseconds": 20.363743,
+          "ProcessCpuMilliseconds": 22.826068,
+          "VoluntarySwitches": 18,
+          "InvoluntarySwitches": 0
+        }
+      ]
+    }
+  },
+  "profilingFlagComparison": {
+    "true": {
+      "first": {
+        "meanMs": 18.7023555625,
+        "medianMs": 14.832035000000001,
+        "p95Ms": 42.803656,
+        "maxMs": 53.200274,
+        "overBudget": 27,
+        "measuredGc": [
+          0,
+          0,
+          0
+        ],
+        "allocationMean": 292
+      },
+      "second": {
+        "meanMs": 20.80569653125,
+        "medianMs": 17.913646,
+        "p95Ms": 43.005351,
+        "maxMs": 54.566213,
+        "overBudget": 38,
+        "measuredGc": [
+          0,
+          0,
+          0
+        ],
+        "allocationMean": 284
+      }
+    },
+    "false": {
+      "first": {
+        "meanMs": 17.79013171875,
+        "medianMs": 14.4768255,
+        "p95Ms": 36.776612,
+        "maxMs": 46.465552,
+        "overBudget": 27,
+        "measuredGc": [
+          0,
+          0,
+          0
+        ],
+        "allocationMean": 292
+      },
+      "second": {
+        "meanMs": 19.630704453125,
+        "medianMs": 17.966538,
+        "p95Ms": 38.696056,
+        "maxMs": 49.6594,
+        "overBudget": 37,
+        "measuredGc": [
+          0,
+          0,
+          0
+        ],
+        "allocationMean": 284
+      }
+    }
+  },
+  "products": {
+    "current": {
+      "physicsSha256": "0f0022b4b0ec95483d890f8145cefb3be4107655db55e56eaab20efc946e015f",
+      "sourceManifest": "current-source-manifest.json"
+    },
+    "detail": {
+      "physicsSha256": "08137aede896312699c373e77a65d20d389d5ed14d0426c42fe70d409ed7ec4e",
+      "sourceManifest": "detail-source-manifest.json"
+    },
+    "opportunities": {
+      "physicsSha256": "4192d97753719e05b682e9295e41ea9b25f1bf76ae355c7a6f2dba74b730b973",
+      "sourceManifest": "opportunities-source-manifest.json"
+    }
+  },
+  "cgroupDeltasForOrdinaryAndObservers": {
+    "detail-b-first": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "opportunities-a-second": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "current-a-second": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "detail-b-second": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "current-a-first": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "current-b-first": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "current-b-second": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "opportunities-a-first": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "detail-a-second": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "detail-a-first": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    }
+  }
+}

@@ -1,0 +1,671 @@
+--- /dev/null
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveCombinedBudgetFixtures.cs
+@@ -0,0 +1,312 @@
++using System.Numerics;
++using System.Reflection;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Engine.Physics;
++using Engine.Physics.Grains;
++
++internal sealed record RiceCombinedBudgetFixtureReport(bool Passed, string Scope, int KernelCases,
++    int StateCases, int CurrentCases, int LifecycleCases, int OverflowCases, int ReplayTicks,
++    int LoadTicks, int RefusalCases, int RecoveryCases, long CurrentAccepted, long StepAccepted,
++    long LateRefusalAccepted, double MaximumPairMm, double MaximumBowlMm, double MaximumFloorMm,
++    string[] Failures);
++[JsonSerializable(typeof(RiceCombinedBudgetFixtureReport))]
++internal partial class RiceCombinedBudgetJson : JsonSerializerContext { }
++
++internal static partial class Program
++{
++    private delegate bool CombinedBudgetKernel(long ea, long eb, long ca, long cb, long pa, long pb,
++        out long newEa, out long newEb);
++    private delegate void CombinedBudgetCurrent(ref int tests, bool predictionPrepared);
++
++    private static string? CombinedBudgetError(Action action)
++    {
++        try { action(); return null; }
++        catch (TargetInvocationException e) when (e.InnerException is RigidBodyException)
++        { return ((RigidBodyException)e.InnerException!).Code; }
++        catch (TargetInvocationException e) when (e.InnerException is OverflowException or DivideByZeroException)
++        { return e.InnerException!.GetType().Name; }
++        catch (RigidBodyException e) { return e.Code; }
++        catch (OverflowException) { return nameof(OverflowException); }
++        catch (DivideByZeroException) { return nameof(DivideByZeroException); }
++    }
++
++    private static int RunAdaptiveCombinedBudgetFixtures(string output)
++    {
++        const long s = FixtureUnit, headroom = 1L << 31, maximumClock = long.MaxValue - headroom;
++        var access = new PreparationAccess(); var failures = new List<string>();
++        int kernels = 0, states = 0, currents = 0, lifecycles = 0, overflows = 0;
++        int replayTicks = 0, loadTicks = 0, refusals = 0, recoveries = 0;
++        long currentAccepted = 0, stepAccepted = 0, lateAccepted = 0;
++        double pairMm = 0, bowlMm = 0, floorMm = 0;
++        void Check(string name, bool good) { if (!good) failures.Add(name); }
++        long Counter(RiceGrainWorld world, string suffix)
++            => access.Get<long>(world, "auditLoadPriorityProof" + suffix);
++        var kernel = access.Method("TryRedistributeAdaptiveCombinedBudget", 8).CreateDelegate<CombinedBudgetKernel>();
++        bool Oracle(long ea, long eb, long ca, long cb, long pa, long pb, out long a, out long b)
++        {
++            a = b = 0;
++            if (new[] { ea, eb, ca, cb, pa, pb }.Any(v => v < 0) || ca > maximumClock || cb > maximumClock) return false;
++            BigInteger remaining = (BigInteger)ea + eb - ca - cb - 2;
++            BigInteger pending = (BigInteger)pa + pb;
++            if (remaining < pending) return false;
++            BigInteger qa = pa + (remaining - pending) / 2, qb = remaining - qa;
++            BigInteger x = ca + qa + 1, y = cb + qb + 1;
++            if (x < 0 || x > long.MaxValue || y < 0 || y > long.MaxValue) return false;
++            a = (long)x; b = (long)y; return true;
++        }
++        void KernelCase(string name, long ea, long eb, long ca, long cb, long pa, long pb)
++        {
++            bool expected = Oracle(ea, eb, ca, cb, pa, pb, out long a, out long b);
++            bool actual = kernel(ea, eb, ca, cb, pa, pb, out long x, out long y);
++            Check("kernel-" + name, actual == expected && x == a && y == b);
++            if (actual)
++            {
++                Check("kernel-invariants-" + name, (BigInteger)x + y == (BigInteger)ea + eb
++                    && (BigInteger)x > (BigInteger)ca + pa && (BigInteger)y > (BigInteger)cb + pb);
++                bool repeat = kernel(x, y, ca, cb, pa, pb, out long repeatedA, out long repeatedB);
++                Check("kernel-repeat-" + name, repeat && repeatedA == x && repeatedB == y);
++            }
++            kernels++;
++        }
++        (long Ea, long Eb, long Ca, long Cb, long Pa, long Pb)[] inputs =
++        [
++            (11,11,0,0,15,1), (11,12,0,0,15,1), (12,11,0,0,1,15),
++            (20,30,3,5,2,4), (30,20,5,3,4,2), (10,10,1,2,0,0), (10,10,2,1,0,0),
++            (10,12,3,4,5,8), (10,12,3,4,6,8), (11,11,0,0,20,0), (11,11,0,0,21,0),
++            (1,1,0,0,0,0), (0,0,0,0,0,0), (23,27,4,8,1,3),
++            (long.MaxValue,long.MaxValue,0,0,0,0),
++            (long.MaxValue,headroom+2,maximumClock,0,0,0),
++            (headroom+2,long.MaxValue,0,maximumClock,0,0),
++            (long.MaxValue,headroom+1,maximumClock,0,0,0),
++            (long.MaxValue,long.MaxValue,maximumClock+1,0,0,0),
++            (long.MaxValue,long.MaxValue,0,maximumClock+1,0,0),
++            (long.MaxValue,long.MaxValue,0,0,long.MaxValue,long.MaxValue)
++        ];
++        for (int i = 0; i < inputs.Length; i++)
++        { var q = inputs[i]; KernelCase("boundary-" + i, q.Ea, q.Eb, q.Ca, q.Cb, q.Pa, q.Pb); }
++        for (int i = 0; i < 6; i++)
++        { long[] q = [11,11,0,0,15,1]; q[i] = -1; KernelCase("negative-" + i, q[0],q[1],q[2],q[3],q[4],q[5]); }
++        var random = new Random(0x42554447);
++        for (int i = 0; i < 32; i++)
++        {
++            long ca = random.Next(128), cb = random.Next(128), qa = random.Next(128), qb = random.Next(128);
++            KernelCase("random-" + i,ca+qa+1,cb+qb+1,ca,cb,random.Next(180),random.Next(180));
++        }
++
++        const BindingFlags fieldFlags = BindingFlags.Instance | BindingFlags.NonPublic;
++        FieldInfo PairField(string name) => access.PairType.GetField(name, fieldFlags)!;
++        Array Slots(RiceGrainWorld world) => access.Get<Array>(world, "adaptivePairSlots");
++        void SetPair(RiceGrainWorld world, string name, object value)
++        { var rows = Slots(world); object row = rows.GetValue(0)!; PairField(name).SetValue(row,value); rows.SetValue(row,0); }
++        T Pair<T>(RiceGrainWorld world, string name) => (T)PairField(name).GetValue(Slots(world).GetValue(0))!;
++        object State(string name) => Enum.Parse(PairField("State").FieldType,name);
++        long Reach(RiceGrainWorld world) => 2 * (world.RadiusRaw >> 16) + s / 10;
++        RiceGrainWorld Synthetic(int count = 8)
++        {
++            var world = new RiceGrainWorld(count,RiceSolverMode.SphereAdaptive,RiceCollisionShape.Sphere);
++            access.Invoke(world,"BeginPersistentContacts");
++            var positions = access.Get<GrainVector[]>(world,"candidatePosition");
++            for (int body=0;body<count;body++) positions[body]=new(body*2*s,8*s,0);
++            Array.Clear(access.Get<GrainVector[]>(world,"candidateVelocity"));
++            Array.Fill(access.Get<GrainVector[]>(world,"candidateAxis"),GrainVector.UnitZ);
++            access.Invoke(world,"BeginAdaptivePairFrontier",true);
++            access.Get<(int,int)[]>(world,"pairs")[0]=(0,1); access.Set(world,"pairCount",1);
++            access.Invoke(world,"SyncAdaptivePairMapping"); access.Invoke(world,"RemoveAdaptiveActive",0);
++            SetPair(world,"State",State("Separated")); SetPair(world,"Margin",21L);
++            SetPair(world,"ExpiryA",11L); SetPair(world,"ExpiryB",11L);
++            SetPair(world,"RelativePosition",new GrainVector(2*s,0,0));
++            access.Set(world,"adaptiveCurrentSeparated",1);
++            access.Get<long[]>(world,"adaptiveMinimumExpiry")[0]=11;
++            access.Get<long[]>(world,"adaptiveMinimumExpiry")[1]=11;
++            access.Get<long[]>(world,"adaptivePendingMovement")[0]=15;
++            access.Get<long[]>(world,"adaptivePendingMovement")[1]=1;
++            access.Set(world,"adaptiveCombinedBudgetEnabled",true);
++            access.Set(world,"adaptiveCombinedBudgetCurrentReceiptValid",true);
++            access.Set(world,"adaptiveFutureSubsetReady",true);
++            access.Set(world,"adaptiveFutureSubsetIncludesActive",true);
++            return world;
++        }
++        bool Reuse(RiceGrainWorld world, GrainVector? delta = null, long? reach = null)
++            => (bool)access.Invoke(world,"TryReuseAdaptiveCombinedBudget",0,delta ?? new GrainVector(2*s,0,0),reach ?? Reach(world))!;
++        void RefusedState(string name, Action<RiceGrainWorld> alter, GrainVector? delta = null, long? reach = null)
++        {
++            var world = Synthetic(); alter(world);
++            object before = Slots(world).GetValue(0)!;
++            bool[] expiry = (bool[])access.Get<bool[]>(world,"adaptiveExpiryChanged").Clone();
++            ulong[] ranks = (ulong[])access.Get<ulong[]>(world,"adaptivePreparedPairRanks").Clone();
++            byte[] authority = world.Save(); var stats=world.LastStatistics;var aw=world.LastAdaptiveWork;
++            var cw=world.LastAdaptiveCoverageWork;var gw=world.LastAdaptiveGeometryWork;var timing=world.LastTimings;
++            bool ready=access.Get<bool>(world,"adaptiveFutureSubsetReady"), includes=access.Get<bool>(world,"adaptiveFutureSubsetIncludesActive");
++            Check("state-refusal-"+name,!Reuse(world,delta,reach) && before.Equals(Slots(world).GetValue(0))
++                && expiry.AsSpan().SequenceEqual(access.Get<bool[]>(world,"adaptiveExpiryChanged"))
++                && ranks.AsSpan().SequenceEqual(access.Get<ulong[]>(world,"adaptivePreparedPairRanks"))
++                && ready==access.Get<bool>(world,"adaptiveFutureSubsetReady") && includes==access.Get<bool>(world,"adaptiveFutureSubsetIncludesActive")
++                && world.Save().AsSpan().SequenceEqual(authority) && world.LastStatistics==stats && world.LastAdaptiveWork==aw
++                && world.LastAdaptiveCoverageWork==cw && world.LastAdaptiveGeometryWork==gw && world.LastTimings==timing);
++            states++;
++        }
++        {
++            var world=Synthetic();byte[] authority=world.Save();var before=Slots(world).GetValue(0)!;
++            Check("state-accepted",Reuse(world) && Pair<long>(world,"ExpiryA")==18 && Pair<long>(world,"ExpiryB")==4
++                && Pair<long>(world,"Margin")==21 && Pair<GrainVector>(world,"RelativePosition")==new GrainVector(2*s,0,0)
++                && Pair<int>(world,"ActiveIndex")==-1 && access.Get<int>(world,"adaptiveActiveCount")==0
++                && access.Get<bool[]>(world,"adaptiveExpiryChanged")[0] && access.Get<bool[]>(world,"adaptiveExpiryChanged")[1]
++                && !access.Get<bool>(world,"adaptiveFutureSubsetReady") && !access.Get<bool>(world,"adaptiveFutureSubsetIncludesActive")
++                && Counter(world,"Accepted")==1 && Counter(world,"ExpiryBDecreased")==1 && world.Save().AsSpan().SequenceEqual(authority));
++            Check("state-preserved-other-fields",PairField("State").GetValue(before)!.Equals(PairField("State").GetValue(Slots(world).GetValue(0))));
++            states++;
++        }
++        RefusedState("flag-off",w=>access.Set(w,"adaptiveCombinedBudgetEnabled",false));
++        RefusedState("receipt",w=>access.Set(w,"adaptiveCombinedBudgetCurrentReceiptValid",false));
++        RefusedState("frontier",w=>access.Set(w,"adaptiveFrontierBegun",false));
++        RefusedState("mapping",w=>access.Set(w,"adaptiveMappingValid",false));
++        RefusedState("revision",w=>access.Set(w,"adaptiveMappingRevision",access.Get<int>(w,"pairRevision")+1));
++        RefusedState("unknown",w=>SetPair(w,"State",State("Unknown")));
++        RefusedState("active",w=>SetPair(w,"State",State("Active")));
++        RefusedState("margin-zero",w=>SetPair(w,"Margin",0L));
++        RefusedState("margin-upper",w=>SetPair(w,"Margin",headroom+1));
++        RefusedState("stale-roster",w=>SetPair(w,"Roster",access.Get<int>(w,"adaptiveRosterGeneration")+1));
++        RefusedState("rank",w=>SetPair(w,"RosterIndex",1));
++        RefusedState("domain",_=>{},new GrainVector((1L<<30)+1,0,0));
++        RefusedState("reach",_=>{},reach:1);
++        RefusedState("negative-clock",w=>access.Get<long[]>(w,"adaptiveMovementClocks")[0]=-1);
++        RefusedState("clock-headroom",w=>access.Get<long[]>(w,"adaptiveMovementClocks")[0]=maximumClock+1);
++        RefusedState("negative-pending",w=>access.Get<long[]>(w,"adaptivePendingMovement")[0]=-1);
++        RefusedState("excess-original-budget",w=>SetPair(w,"Margin",20L));
++        RefusedState("both-alive",w=>access.Get<long[]>(w,"adaptivePendingMovement")[0]=1);
++        RefusedState("insufficient",w=>access.Get<long[]>(w,"adaptivePendingMovement")[0]=21);
++
++        // Exercise the real Current wrapper: the true pending receipt avoids a
++        // synthetic velocity estimate, while its production clock update and
++        // sparse/dense minimum maintenance still execute in the original order.
++        foreach (int count in new[]{8,2})
++        {
++            var world=Synthetic(count);byte[] authority=world.Save();var stats=world.LastStatistics;
++            var current=access.Method("PrepareAdaptivePairContactsWithCoveragePrediction",2).CreateDelegate<CombinedBudgetCurrent>(world);
++            int tests=0;current(ref tests,true);
++            long accepted=Counter(world,"Accepted");currentAccepted+=accepted;
++            Check("current-"+count,accepted==1 && Pair<long>(world,"ExpiryA")==18 && Pair<long>(world,"ExpiryB")==4
++                && access.Get<long[]>(world,"adaptiveMinimumExpiry")[0]==18 && access.Get<long[]>(world,"adaptiveMinimumExpiry")[1]==4
++                && Counter(world,count==2?"DenseAccepted":"SparseAccepted")==1 && tests==0
++                && !access.Get<bool>(world,"adaptiveCombinedBudgetCurrentReceiptValid") && world.Save().AsSpan().SequenceEqual(authority)
++                && world.LastStatistics==stats);
++            currents++;
++        }
++        {
++            var world=Synthetic();long reach=Reach(world);var delta=new GrainVector(reach,reach,0);
++            var positions=access.Get<GrainVector[]>(world,"candidatePosition");positions[1]=positions[0]+delta;
++            positions.CopyTo(access.Get<GrainVector[]>(world,"adaptiveLastPositions"),0);
++            SetPair(world,"RelativePosition",delta);SetPair(world,"ContactSlot",0);
++            access.Get<GrainPersistentContact[]>(world,"workingPersistentContacts")[0]=new()
++            {A=0,B=1,Feature=0,Normal=GrainVector.UnitX,AxisA=GrainVector.UnitZ,AxisB=GrainVector.UnitZ,
++                PositionA=positions[0],PositionB=positions[1]};
++            access.Set(world,"workingPersistentContactCount",1);
++            var current=access.Method("PrepareAdaptivePairContactsWithCoveragePrediction",2).CreateDelegate<CombinedBudgetCurrent>(world);
++            int tests=0;current(ref tests,true);
++            Check("current-positive-warm-priority",Counter(world,"Accepted")==0 && access.Get<bool[]>(world,"activePersistentFlags")[0]
++                && PairField("State").GetValue(Slots(world).GetValue(0))!.Equals(State("Active"))
++                && !access.Get<bool>(world,"adaptiveCombinedBudgetCurrentReceiptValid"));currents++;
++        }
++        {
++            var world=Synthetic();access.Set(world,"adaptiveFrontierBegun",false);
++            var current=access.Method("PrepareAdaptivePairContactsWithCoveragePrediction",2).CreateDelegate<CombinedBudgetCurrent>(world);
++            int tests=0;string? error=CombinedBudgetError(()=>current(ref tests,true));
++            Check("lifetime-current-throw",error=="RICE_ADAPTIVE_FRONTIER" && !access.Get<bool>(world,"adaptiveCombinedBudgetCurrentReceiptValid"));lifecycles++;
++        }
++        foreach (bool enabled in new[]{false,true})
++        {
++            var world=Synthetic();access.Set(world,"adaptiveCombinedBudgetEnabled",enabled);
++            string? error=CombinedBudgetError(()=>access.Invoke(world,"CertifyAdaptiveSeparatedPair",0,new GrainVector(long.MaxValue,0,0),Reach(world)));
++            Check("overflow-old-length-"+enabled,error==nameof(OverflowException) && Counter(world,"Accepted")==0);overflows++;
++        }
++        {
++            var world=Synthetic();access.Invoke(world,"ResetAdaptiveCombinedBudgetWork");
++            Check("lifetime-outer-reset",Counter(world,"Attempts")==0 && Counter(world,"Accepted")==0
++                && !access.Get<bool>(world,"adaptiveCombinedBudgetCurrentReceiptValid"));lifecycles++;
++        }
++
++        // One bounded scene only. A failed late proof-arrival assertion stays
++        // visible; state retention alone does not certify the changed path.
++        long radius=new RiceGrainWorld(1,RiceSolverMode.SphereAdaptive,RiceCollisionShape.Sphere).RadiusRaw>>16;
++        FixtureBody Body(long x,long y,long vx=0,long vy=0) => new(new(x,y,0),new(0,0,s),new(vx,vy,0));
++        byte[] input=ColdSphereSnapshot(RiceSolverMode.SphereAdaptive,
++            [Body(0,8*s,-4*s),Body(58*s/100,8*s,4*s),Body(12*s,-4*s+radius+s/2,vy:-160*s),Body(64*s-3*s/4,20*s,20*s)]);
++        RiceGrainWorld Load(byte[] bytes,bool enabled)
++        {var world=RiceGrainWorld.Load(bytes);world.CollectTimings=true;access.Set(world,"adaptiveCombinedBudgetEnabled",enabled);return world;}
++        bool OwnSame(RiceGrainWorld a,RiceGrainWorld b) => a.Save().AsSpan().SequenceEqual(b.Save()) && a.LastStatistics==b.LastStatistics
++            && a.LastAdaptiveWork==b.LastAdaptiveWork && a.LastAdaptiveCoverageWork==b.LastAdaptiveCoverageWork && a.LastAdaptiveGeometryWork==b.LastAdaptiveGeometryWork;
++        bool CrossSame(RiceGrainWorld a,RiceGrainWorld b) => a.Save().AsSpan().SequenceEqual(b.Save())
++            && (a.LastStatistics with {SeparationProofReuses=0})==(b.LastStatistics with {SeparationProofReuses=0});
++        void Quality(RiceGrainWorld world,string label)
++        {
++            var q=CombinedBudgetQuality(world);pairMm=Math.Max(pairMm,q.Pair);bowlMm=Math.Max(bowlMm,q.Bowl);floorMm=Math.Max(floorMm,q.Floor);
++            Check("quality-"+label,q.Pair<=.2501 && q.Bowl<=.2501 && q.Floor<=.2501 && world.LastStatistics.EscapedGrains==0);
++        }
++        var off=Load(input,false);var on=Load(input,true);var replayOff=Load(input,false);var replayOn=Load(input,true);
++        RiceGrainWorld? loadedOff=null,loadedOn=null;
++        for(int tick=0;tick<2;tick++)
++        {
++            string? a=CombinedBudgetError(()=>off.Step(false)),b=CombinedBudgetError(()=>on.Step(false));
++            string? c=CombinedBudgetError(()=>replayOff.Step(false)),d=CombinedBudgetError(()=>replayOn.Step(false));
++            Check("step-prefix-"+tick,a is null && b is null && c is null && d is null && OwnSame(off,replayOff) && OwnSame(on,replayOn) && CrossSame(off,on));
++            if(a is not null || b is not null || c is not null || d is not null)break;
++            replayTicks+=2;stepAccepted+=Counter(on,"Accepted");Quality(off,"off-"+tick);Quality(on,"on-"+tick);
++            if(tick==0){loadedOff=Load(off.Save(),false);loadedOn=Load(on.Save(),true);}
++            else
++            {
++                string? e=CombinedBudgetError(()=>loadedOff!.Step(false)),f=CombinedBudgetError(()=>loadedOn!.Step(false));
++                Check("step-own-load",e is null && f is null && OwnSame(off,loadedOff!) && OwnSame(on,loadedOn!));loadTicks+=2;
++            }
++        }
++        Check("step-prefix-two-accepted",on.Tick==2 && off.Tick==2);
++        Check("step-warm-nonzero",BitConverter.ToInt32(on.Save(),36)>0);
++        if(on.Tick==2 && off.Tick==2)
++        {
++            byte[] before=on.Save();var stats=on.LastStatistics;var timing=on.LastTimings;var aw=on.LastAdaptiveWork;
++            var cw=on.LastAdaptiveCoverageWork;var gw=on.LastAdaptiveGeometryWork;var diagnostic=on.LastCcdSubdivisionDiagnostics;
++            for(int attempt=0;attempt<3;attempt++)
++            {
++                string? error=CombinedBudgetError(()=>on.Step(false));long accepted=Counter(on,"Accepted");lateAccepted+=accepted;
++                Check("late-code-"+attempt+"-"+(error??"accepted"),error=="RICE_POSITION");
++                Check("late-authority-"+attempt,on.Save().AsSpan().SequenceEqual(before) && on.LastStatistics==stats && on.LastTimings==timing
++                    && on.LastAdaptiveWork==aw && on.LastAdaptiveCoverageWork==cw && on.LastAdaptiveGeometryWork==gw
++                    && ReferenceEquals(on.LastCcdSubdivisionDiagnostics,diagnostic));
++                Check("late-proof-arrival-"+attempt+"-actual-"+accepted,accepted>0);
++                Check("late-receipt-cleared-"+attempt,!access.Get<bool>(on,"adaptiveCombinedBudgetCurrentReceiptValid"));refusals++;
++            }
++            access.Get<GrainVector[]>(on,"position")[3]=new(20*s,20*s,0);
++            var recovered=Load(on.Save(),true);string? a=CombinedBudgetError(()=>on.Step(false)),b=CombinedBudgetError(()=>recovered.Step(false));
++            Check("external-recovery",a is null && b is null && OwnSame(on,recovered));
++            if(a is null && b is null){Quality(on,"recovered");recoveries++;}
++        }
++        var result=new RiceCombinedBudgetFixtureReport(failures.Count==0,
++            "Current-only budget redistribution. Independent BigInteger preflight, atomic outputs, strict total proof, private-state refusal retention, real sparse/dense Current minima and warm precedence, receipt lifetime and old Length overflow. Actual scene uses one fixed construction: own full Save29/public42-17-7 replay/load and independent pair/bowl/floor quality; OFF/ON Save+28stat exact except SeparationProofReuses. Late refusal requires same-Step proof acceptance; zero remains a failed/unverified condition. No timing claim.",
++            kernels,states,currents,lifecycles,overflows,replayTicks,loadTicks,refusals,recoveries,currentAccepted,stepAccepted,lateAccepted,pairMm,bowlMm,floorMm,failures.ToArray());
++        string json=JsonSerializer.Serialize(result,RiceCombinedBudgetJson.Default.RiceCombinedBudgetFixtureReport);
++        File.WriteAllText(Path.Combine(output,"combined-budget-fixtures.json"),json);Console.WriteLine(json);return result.Passed?0:1;
++    }
++
++    private static (double Pair,double Bowl,double Floor) CombinedBudgetQuality(RiceGrainWorld world)
++    {
++        const double scale=4294967296.0;var grains=world.Grains;var bowl=world.Bowl;var q=bowl.Orientation;
++        double radius=world.RadiusRaw/scale,br=world.BowlRadiusRaw/scale,depth=world.BowlDepthRaw/scale;
++        double qx=q.XRaw/scale,qy=q.YRaw/scale,qz=q.ZRaw/scale,qw=q.WRaw/scale;
++        double norm=Math.Sqrt(qx*qx+qy*qy+qz*qz+qw*qw);qx/=norm;qy/=norm;qz/=norm;qw/=norm;
++        double pair=0,wall=0,floor=0;
++        for(int i=0;i<grains.Length;i++)
++        {
++            double x=grains[i].Position.XRaw/scale,y=grains[i].Position.YRaw/scale,z=grains[i].Position.ZRaw/scale;
++            for(int j=i+1;j<grains.Length;j++)
++            {double dx=x-grains[j].Position.XRaw/scale,dy=y-grains[j].Position.YRaw/scale,dz=z-grains[j].Position.ZRaw/scale;
++                pair=Math.Max(pair,(2*radius-Math.Sqrt(dx*dx+dy*dy+dz*dz))*10);}
++            floor=Math.Max(floor,(-4-y+radius)*10);
++            double rx=x-bowl.Position.XRaw/scale,ry=y-bowl.Position.YRaw/scale,rz=z-bowl.Position.ZRaw/scale;
++            double tx=2*(-qy*rz+qz*ry),ty=2*(-qz*rx+qx*rz),tz=2*(-qx*ry+qy*rx);
++            double lx=rx+qw*tx-qy*tz+qz*ty,ly=ry+qw*ty-qz*tx+qx*tz,lz=rz+qw*tz-qx*ty+qy*tx;
++            if(ly<=depth){double distance=Math.Sqrt(lx*lx+(ly-br)*(ly-br)+lz*lz);
++                if(distance<=br+3*radius)wall=Math.Max(wall,(distance-br+radius)*10);}
++        }
++        return(pair,wall,floor);
++    }
++}
+--- a/src/Engine.Physics.RiceProbe/Program.cs
++++ b/src/Engine.Physics.RiceProbe/Program.cs
+@@ -35,7 +35,7 @@
+     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
+     private static int Main(string[] args)
+     {
+-        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics", "--grid-simd-fixtures"];
++        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics", "--grid-simd-fixtures", "--combined-budget-fixtures"];
+         var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
+         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
+         for (int i = 0; i < args.Length; i++)
+@@ -73,6 +73,13 @@
+         if (ccdDiagnostics && solver != RiceSolverMode.SphereCcd) throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
+         if (ccdDiagnostics && (flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--local-fixtures")))
+             throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
++        if (flags.ContainsKey("--combined-budget-fixtures"))
++        {
++            if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
++                || flags.Keys.Any(k => k.EndsWith("-fixtures", StringComparison.Ordinal) && k != "--combined-budget-fixtures"))
++                throw new ArgumentException("RICE_COMBINED_BUDGET_FIXTURE_OPTIONS");
++            Directory.CreateDirectory(output); return RunAdaptiveCombinedBudgetFixtures(output);
++        }
+         if (flags.ContainsKey("--grid-simd-fixtures"))
+         {
+             if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
+@@ -71,6 +71,7 @@
+ 
+     private void BeginAdaptivePairFrontier(bool resetWork = true)
+     {
++        adaptiveCombinedBudgetCurrentReceiptValid = adaptiveCombinedBudgetDensePass = false;
+         if (CollisionShape != RiceCollisionShape.Sphere) throw new RigidBodyException("RICE_ADAPTIVE_SHAPE");
+         if (adaptivePairSlots.Length == 0)
+         {
+@@ -151,77 +152,86 @@
+ 
+     private void PrepareAdaptivePairContactsWithCoveragePrediction(ref int tests, bool predictionPrepared)
+     {
+-        adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
+-        if (!adaptiveFrontierBegun) throw new RigidBodyException("RICE_ADAPTIVE_FRONTIER");
+-        // This receipt belongs only to this current-discovery call. Velocity,
+-        // width, clocks and mappings are refreshed before its first use, and
+-        // future/guard paths never consume it.
+-        Array.Clear(adaptiveCurrentAllowanceValid);
+-        // The caller just cleared activePersistentFlags. Recheck will set only
+-        // ranks whose current contact has actually been activated again.
+-        Array.Clear(adaptivePreparedPairRanks, 0, (adaptiveMappedPairCount + 63) / 64);
+-        UpdateAdaptiveMovementClocks();
+-        // Keep the original checked clock updates ahead of receipt consumption.
+-        // The immediate caller has the same velocity and dt as successful
+-        // Coverage; direct private callers keep the original preparation path.
+-        if (predictionPrepared) ReuseAdaptiveCurrentPrediction();
+-        else UpdateAdaptivePendingMovement(adaptiveDiscoveryStep);
+-        if (!adaptiveMappingValid || adaptiveMappingRevision != pairRevision) SyncAdaptivePairMapping();
+-        Array.Clear(adaptiveExpiryChanged);
+-        int dirty = 0;
+-        for (int body = 0; body < Count; body++)
+-            if (adaptiveMinimumExpiry[body] != long.MaxValue
+-                && CurrentAdaptiveAllowance(body) >= adaptiveMinimumExpiry[body]) dirty++;
+-        if (dirty > Count / 4)
+-        {
+-            PrepareDenseAdaptivePairs(ref tests, dirty);
+-            return;
+-        }
+-        if (adaptiveQueueGeneration == int.MaxValue)
+-        { Array.Clear(adaptiveQueuedAt); adaptiveQueueGeneration = 0; }
+-        adaptiveQueueGeneration++; adaptiveQueueCount = 0;
+-        int initiallySeparated = adaptiveCurrentSeparated;
+-
+-        // Only current positive/unknown candidates need visiting unconditionally.
+-        // Negative slots are reached through exhausted endpoint allowances below.
+-        for (int at = 0; at < adaptiveActiveCount; at++)
+-        {
+-            QueueAdaptivePair(adaptiveActivePairs[at]);
+-            adaptiveActivePairVisits++;
+-        }
+-        for (int body = 0; body < Count; body++)
+-        {
+-            if (adaptiveMinimumExpiry[body] == long.MaxValue
+-                || CurrentAdaptiveAllowance(body) < adaptiveMinimumExpiry[body]) continue;
+-            adaptiveDirtyBodies++; adaptiveExpiryChanged[body] = true;
+-            for (int slot = adaptiveIncidentHeads[body]; slot >= 0;)
+-            {
+-                ref var pair = ref adaptivePairSlots[slot]; adaptiveIncidentVisits++;
+-                int next = body == pair.A ? pair.NextA : pair.NextB;
+-                if (pair.Roster == adaptiveRosterGeneration && pair.State == AdaptivePairState.Separated
+-                    && (CurrentAdaptiveAllowance(pair.A) >= pair.ExpiryA
+-                        || CurrentAdaptiveAllowance(pair.B) >= pair.ExpiryB))
+-                    QueueAdaptivePair(slot);
+-                slot = next;
+-            }
+-        }
+-        // Discovery writes disjoint pair-owned witnesses, without applying any
+-        // impulse. The caller orders ALL active rows canonically before solving.
+-        // Sorting this discovery queue would not change authority.
+-        int separatedVisits = 0;
+-        for (int at = 0; at < adaptiveQueueCount; at++)
+-        {
+-            int slot = adaptivePairQueue[at];
+-            if (adaptivePairSlots[slot].State == AdaptivePairState.Separated) separatedVisits++;
+-            RecheckAdaptivePair(slot, ref tests);
+-        }
+-        long retained = initiallySeparated - separatedVisits;
+-        adaptiveNegativeProofReuses += retained;
+-        sphereSeparationProofReuses = checked(sphereSeparationProofReuses + (int)retained);
+-        // Reproof/removal may raise an endpoint's minimum. Scan each affected
+-        // body's incident list once after all canonical updates, not per pair.
+-        for (int body = 0; body < Count; body++)
+-            if (adaptiveExpiryChanged[body]) RecomputeAdaptiveMinimumExpiry(body);
++        adaptiveCombinedBudgetCurrentReceiptValid = adaptiveCombinedBudgetDensePass = false;
++        try
++        {
++            adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
++            if (!adaptiveFrontierBegun) throw new RigidBodyException("RICE_ADAPTIVE_FRONTIER");
++            // This receipt belongs only to this current-discovery call. Velocity,
++            // width, clocks and mappings are refreshed before its first use, and
++            // future/guard paths never consume it.
++            Array.Clear(adaptiveCurrentAllowanceValid);
++            // The caller just cleared activePersistentFlags. Recheck will set only
++            // ranks whose current contact has actually been activated again.
++            Array.Clear(adaptivePreparedPairRanks, 0, (adaptiveMappedPairCount + 63) / 64);
++            UpdateAdaptiveMovementClocks();
++            // Keep the original checked clock updates ahead of receipt consumption.
++            // The immediate caller has the same velocity and dt as successful
++            // Coverage; direct private callers keep the original preparation path.
++            if (predictionPrepared) ReuseAdaptiveCurrentPrediction();
++            else UpdateAdaptivePendingMovement(adaptiveDiscoveryStep);
++            if (!adaptiveMappingValid || adaptiveMappingRevision != pairRevision) SyncAdaptivePairMapping();
++            Array.Clear(adaptiveExpiryChanged);
++            // Current positions/clocks, this dt's pending and mapping all succeeded.
++            // No solver or COM write occurs until this call returns.
++            adaptiveCombinedBudgetCurrentReceiptValid = adaptiveCombinedBudgetEnabled;
++            int dirty = 0;
++            for (int body = 0; body < Count; body++)
++                if (adaptiveMinimumExpiry[body] != long.MaxValue
++                    && CurrentAdaptiveAllowance(body) >= adaptiveMinimumExpiry[body]) dirty++;
++            if (dirty > Count / 4)
++            {
++                adaptiveCombinedBudgetDensePass = true;
++                PrepareDenseAdaptivePairs(ref tests, dirty);
++                return;
++            }
++            if (adaptiveQueueGeneration == int.MaxValue)
++            { Array.Clear(adaptiveQueuedAt); adaptiveQueueGeneration = 0; }
++            adaptiveQueueGeneration++; adaptiveQueueCount = 0;
++            int initiallySeparated = adaptiveCurrentSeparated;
++
++            // Only current positive/unknown candidates need visiting unconditionally.
++            // Negative slots are reached through exhausted endpoint allowances below.
++            for (int at = 0; at < adaptiveActiveCount; at++)
++            {
++                QueueAdaptivePair(adaptiveActivePairs[at]);
++                adaptiveActivePairVisits++;
++            }
++            for (int body = 0; body < Count; body++)
++            {
++                if (adaptiveMinimumExpiry[body] == long.MaxValue
++                    || CurrentAdaptiveAllowance(body) < adaptiveMinimumExpiry[body]) continue;
++                adaptiveDirtyBodies++; adaptiveExpiryChanged[body] = true;
++                for (int slot = adaptiveIncidentHeads[body]; slot >= 0;)
++                {
++                    ref var pair = ref adaptivePairSlots[slot]; adaptiveIncidentVisits++;
++                    int next = body == pair.A ? pair.NextA : pair.NextB;
++                    if (pair.Roster == adaptiveRosterGeneration && pair.State == AdaptivePairState.Separated
++                        && (CurrentAdaptiveAllowance(pair.A) >= pair.ExpiryA
++                            || CurrentAdaptiveAllowance(pair.B) >= pair.ExpiryB))
++                        QueueAdaptivePair(slot);
++                    slot = next;
++                }
++            }
++            // Discovery writes disjoint pair-owned witnesses, without applying any
++            // impulse. The caller orders ALL active rows canonically before solving.
++            // Sorting this discovery queue would not change authority.
++            int separatedVisits = 0;
++            for (int at = 0; at < adaptiveQueueCount; at++)
++            {
++                int slot = adaptivePairQueue[at];
++                if (adaptivePairSlots[slot].State == AdaptivePairState.Separated) separatedVisits++;
++                RecheckAdaptivePair(slot, ref tests);
++            }
++            long retained = initiallySeparated - separatedVisits;
++            adaptiveNegativeProofReuses += retained;
++            sphereSeparationProofReuses = checked(sphereSeparationProofReuses + (int)retained);
++            // Reproof/removal may raise an endpoint's minimum. Scan each affected
++            // body's incident list once after all canonical updates, not per pair.
++            for (int body = 0; body < Count; body++)
++                if (adaptiveExpiryChanged[body]) RecomputeAdaptiveMinimumExpiry(body);
++        }
++        finally { adaptiveCombinedBudgetCurrentReceiptValid = adaptiveCombinedBudgetDensePass = false; }
+     }
+ 
+     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+@@ -520,6 +530,8 @@
+     {
+         adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
+         ref var pair = ref adaptivePairSlots[slot];
++        if (adaptiveCombinedBudgetEnabled && pair.State == AdaptivePairState.Separated
++            && TryReuseAdaptiveCombinedBudget(slot, delta, reach)) return;
+         long margin = checked(LengthFloor(delta) - reach - 64);
+         if (margin <= 0) { SetAdaptiveActive(slot, AdaptivePairState.Unknown); return; }
+         // L1 of relative drift <= the sum of both endpoint clock increments.
+--- /dev/null
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCombinedBudget.cs
+@@ -0,0 +1,114 @@
++namespace Engine.Physics.Grains;
++
++public sealed partial class RiceGrainWorld
++{
++    // Private candidate: reallocate an existing Current-only separation proof.
++    // Future, Guard, solver rows, thresholds and snapshot authority are unchanged.
++    private bool adaptiveCombinedBudgetEnabled = false;
++    private bool adaptiveCombinedBudgetCurrentReceiptValid, adaptiveCombinedBudgetDensePass;
++    private long auditLoadPriorityProofAttempts, auditLoadPriorityProofAccepted;
++    private long auditLoadPriorityProofReceiptFallbacks, auditLoadPriorityProofStateFallbacks;
++    private long auditLoadPriorityProofDomainFallbacks, auditLoadPriorityProofBudgetFallbacks;
++    private long auditLoadPriorityProofDenseAccepted, auditLoadPriorityProofSparseAccepted;
++    private long auditLoadPriorityProofExpiryADecreased, auditLoadPriorityProofExpiryBDecreased;
++    private long auditLoadPriorityProofSumInvariantFailures;
++
++    private void ResetAdaptiveCombinedBudgetWork()
++    {
++        auditLoadPriorityProofAttempts = auditLoadPriorityProofAccepted = 0;
++        auditLoadPriorityProofReceiptFallbacks = auditLoadPriorityProofStateFallbacks = 0;
++        auditLoadPriorityProofDomainFallbacks = auditLoadPriorityProofBudgetFallbacks = 0;
++        auditLoadPriorityProofDenseAccepted = auditLoadPriorityProofSparseAccepted = 0;
++        auditLoadPriorityProofExpiryADecreased = auditLoadPriorityProofExpiryBDecreased = 0;
++        auditLoadPriorityProofSumInvariantFailures = 0;
++        adaptiveCombinedBudgetCurrentReceiptValid = adaptiveCombinedBudgetDensePass = false;
++    }
++
++    // Pure preflight: all Int128 intermediates fit for any Int64 inputs.
++    // Both outputs stay zero on rejection; no state or diagnostic is touched.
++    private static bool TryRedistributeAdaptiveCombinedBudget(long expiryA, long expiryB,
++        long clockA, long clockB, long pendingA, long pendingB, out long newExpiryA, out long newExpiryB)
++    {
++        newExpiryA = newExpiryB = 0;
++        const long maximumClock = long.MaxValue - (1L << 31);
++        if (expiryA < 0 || expiryB < 0 || clockA < 0 || clockB < 0
++            || clockA > maximumClock || clockB > maximumClock || pendingA < 0 || pendingB < 0) return false;
++        Int128 remaining = (Int128)expiryA + expiryB - clockA - clockB - 2;
++        Int128 pending = (Int128)pendingA + pendingB;
++        // Integral strict total proof: CA+PA+CB+PB < EA+EB-1.
++        if (remaining < pending) return false;
++        Int128 quotaA = pendingA + (remaining - pending) / 2;
++        Int128 quotaB = remaining - quotaA;
++        Int128 a = clockA + quotaA + 1, b = clockB + quotaB + 1;
++        if (a < 0 || a > long.MaxValue || b < 0 || b > long.MaxValue) return false;
++        newExpiryA = (long)a; newExpiryB = (long)b;
++        return true;
++    }
++
++    private static bool AdaptiveCombinedBudgetDeltaBounded(GrainVector delta)
++        => unchecked((ulong)(delta.XRaw + (1L << 30))) <= 2UL * (1UL << 30)
++            && unchecked((ulong)(delta.YRaw + (1L << 30))) <= 2UL * (1UL << 30)
++            && unchecked((ulong)(delta.ZRaw + (1L << 30))) <= 2UL * (1UL << 30);
++
++    private bool TryReuseAdaptiveCombinedBudget(int slot, GrainVector delta, long reach)
++    {
++        if (!adaptiveCombinedBudgetEnabled) return false;
++        unchecked { auditLoadPriorityProofAttempts++; }
++        if (!adaptiveCombinedBudgetCurrentReceiptValid)
++        { unchecked { auditLoadPriorityProofReceiptFallbacks++; } return false; }
++        if (!adaptiveFrontierBegun || !adaptiveMappingValid || adaptiveMappingRevision != pairRevision
++            || (uint)slot >= (uint)adaptivePairCount)
++        { unchecked { auditLoadPriorityProofStateFallbacks++; } return false; }
++        ref var pair = ref adaptivePairSlots[slot];
++        if (pair.State != AdaptivePairState.Separated || pair.Margin <= 0
++            || adaptiveRosterGeneration == 0 || pair.Roster != adaptiveRosterGeneration
++            || (uint)pair.A >= (uint)Count || (uint)pair.B >= (uint)Count || pair.A >= pair.B
++            || (uint)pair.RosterIndex >= (uint)adaptiveMappedPairCount
++            || adaptivePairMapping[pair.RosterIndex] != slot)
++        { unchecked { auditLoadPriorityProofStateFallbacks++; } return false; }
++
++        long ca = adaptiveMovementClocks[pair.A], cb = adaptiveMovementClocks[pair.B];
++        long pa = adaptivePendingMovement[pair.A], pb = adaptivePendingMovement[pair.B];
++        const long maximumClock = long.MaxValue - (1L << 31);
++        // This conservative domain proves ALL skipped old Certify arithmetic:
++        // signed squares <=2^60, ulong sum<2^62, Root and root*root safe;
++        // fresh Margin<2^31 and positive old quota+1<=2^30. Clock headroom
++        // therefore proves both old checked expiry additions would succeed.
++        // The usual reach is required even for direct private synthetic calls.
++        if (reach != 2 * Radius + S / 10 || !AdaptiveCombinedBudgetDeltaBounded(delta)
++            || pair.Margin > (1L << 31) || ca < 0 || cb < 0 || ca > maximumClock || cb > maximumClock
++            || pa < 0 || pb < 0 || pair.ExpiryA < 0 || pair.ExpiryB < 0)
++        { unchecked { auditLoadPriorityProofDomainFallbacks++; } return false; }
++        Int128 remaining = (Int128)pair.ExpiryA + pair.ExpiryB - ca - cb - 2;
++        // An original proof starts with M-1 quota. Nondecreasing clocks and
++        // previous sum-preserving reallocations cannot create more than that.
++        if (remaining > (Int128)pair.Margin - 1)
++        { unchecked { auditLoadPriorityProofDomainFallbacks++; } return false; }
++        // Current enters Certify only after the old positive warm/impact work.
++        // Reallocate only an exhausted endpoint; keep other synthetic paths old.
++        if ((Int128)ca + pa < pair.ExpiryA && (Int128)cb + pb < pair.ExpiryB)
++        { unchecked { auditLoadPriorityProofBudgetFallbacks++; } return false; }
++        if (!TryRedistributeAdaptiveCombinedBudget(pair.ExpiryA, pair.ExpiryB, ca, cb, pa, pb,
++            out long expiryA, out long expiryB))
++        { unchecked { auditLoadPriorityProofBudgetFallbacks++; } return false; }
++        if ((Int128)expiryA + expiryB != (Int128)pair.ExpiryA + pair.ExpiryB)
++        { unchecked { auditLoadPriorityProofSumInvariantFailures++; } return false; }
++
++        // Complete pure preflight precedes both writes. Keep the original
++        // geometric witness and total budget; only its endpoint split changes.
++        bool decreaseA = expiryA < pair.ExpiryA, decreaseB = expiryB < pair.ExpiryB;
++        pair.ExpiryA = expiryA; pair.ExpiryB = expiryB;
++        adaptiveExpiryChanged[pair.A] = adaptiveExpiryChanged[pair.B] = true;
++        adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
++        UpdateAdaptivePreparedPairRank(ref pair);
++        unchecked
++        {
++            auditLoadPriorityProofAccepted++;
++            if (adaptiveCombinedBudgetDensePass) auditLoadPriorityProofDenseAccepted++;
++            else auditLoadPriorityProofSparseAccepted++;
++            if (decreaseA) auditLoadPriorityProofExpiryADecreased++;
++            if (decreaseB) auditLoadPriorityProofExpiryBDecreased++;
++        }
++        return true;
++    }
++}
+--- a/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
+@@ -297,6 +297,7 @@
+ 
+     private void StepSphereCcd(bool toss)
+     {
++        ResetAdaptiveCombinedBudgetWork();
+         BeginCcdSubdivisionDiagnostics();
+         long total = ProfileStamp(), integration = 0, preparation = 0, velocityTime = 0, positionTime = 0, geometry = 0;
+         long coverageTime = 0, discoveryTime = 0, rowsTime = 0;
+--- a/tests/Engine.Physics.RiceRuntime.Probe/Program.cs
++++ b/tests/Engine.Physics.RiceRuntime.Probe/Program.cs
+@@ -15,12 +15,14 @@
+     if (i + 1 >= args.Length || !args[i].StartsWith("--", StringComparison.Ordinal) || !argsMap.TryAdd(args[i][2..], args[i + 1]))
+         throw new ArgumentException("Unique --input FILE --output NEW_DIR [--label TEXT] pairs required.");
+ }
+-if (argsMap.Keys.Any(k => k is not ("input" or "output" or "label" or "contact-block" or "profile"))) throw new ArgumentException("Unknown argument");
++if (argsMap.Keys.Any(k => k is not ("input" or "output" or "label" or "contact-block" or "profile" or "feature"))) throw new ArgumentException("Unknown argument");
+ string inputFile = Path.GetFullPath(argsMap["input"]), output = Path.GetFullPath(argsMap["output"]);
+ if (Directory.Exists(output) || File.Exists(output)) throw new ArgumentException("New output directory required.");
+ Directory.CreateDirectory(output);
+ byte[] input = File.ReadAllBytes(inputFile);
+ string Hash(byte[] value) => Convert.ToHexString(SHA256.HashData(value)).ToLowerInvariant();
++string feature = argsMap.GetValueOrDefault("feature", "none");
++if (feature is not ("none" or "proof" or "norm")) throw new ArgumentException("Unknown feature");
+ bool profileEnabled = bool.Parse(argsMap.GetValueOrDefault("profile", "true"));
+ bool blockEnabled = bool.Parse(argsMap.GetValueOrDefault("contact-block", "false"));
+ var blockFields = typeof(RiceGrainWorld).GetFields(BindingFlags.NonPublic | BindingFlags.Instance)
+@@ -33,6 +35,8 @@
+         throw new ArgumentException("Original sphere Adaptive W09 input required.");
+     if (blockEnabled)
+         typeof(RiceGrainWorld).GetField("adaptiveContactBlockEnabled", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(value, true);
++    if (feature != "none")
++        typeof(RiceGrainWorld).GetField(feature == "proof" ? "adaptiveCombinedBudgetEnabled" : "adaptiveGuardNormReuseEnabled", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(value, true);
+     value.CollectTimings = profileEnabled;
+     if (!value.Save().AsSpan().SequenceEqual(bytes)) throw new InvalidOperationException("Input warm roundtrip changed.");
+     return value;

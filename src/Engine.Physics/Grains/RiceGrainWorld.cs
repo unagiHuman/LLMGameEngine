@@ -1,12 +1,15 @@
 using Engine.Core.Numerics.Prototypes;
+using Engine.Core.Timing;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Diagnostics;
 
 namespace Engine.Physics.Grains;
 
-public enum RiceSolverMode { Legacy, CachedContacts, PersistentContacts, LocalContacts, SphereContacts, SphereCcd }
+public enum RiceSolverMode { Legacy, CachedContacts, PersistentContacts, LocalContacts, SphereContacts, SphereCcd, SphereAdaptive }
 public enum RiceCollisionShape { Capsule, Sphere }
+public enum RiceBowlMotionProfile { Continuous, TickAligned50 }
+public enum RiceAdaptiveSolverProfile { Compatible = 0, Refined = 1 }
 
 public readonly record struct RiceGrainState(PhysicsVector3 Position, PhysicsVector3 Axis,
     PhysicsVector3 Velocity, PhysicsVector3 AngularVelocity);
@@ -51,9 +54,22 @@ public readonly record struct RiceGrainTimings(long Frequency, long Integration,
     public long CandidateCoverage { get; init; }
     public long ContactDiscovery { get; init; }
     public long ContactRows { get; init; }
+    // Finer, nested measurements. FinalRepair spans Preparation/Position/Geometry;
+    // none of these fields should be added to Total or their parent phases.
+    public long CoverageBuild { get; init; }
+    public long CoverageUpdate { get; init; }
+    public long CurrentDiscovery { get; init; }
+    public long FutureDiscovery { get; init; }
+    public long MotionGuard { get; init; }
+    public long FinalRepair { get; init; }
+    public long CoverageTreeBuild { get; init; }
+    public long CoverageTreeRefit { get; init; }
+    public long CoverageTreeQuery { get; init; }
+    public long PredictionIntegration { get; init; }
+    public long AdvanceIntegration { get; init; }
 }
 
-/// <summary>Explicit equal-capsule granular prototype. One unit is one centimetre, one Tick 1/64 second.
+/// <summary>Explicit granular prototype. One unit is one centimetre; the fixed Tick rate is recorded by the world.
 /// The prescribed open spherical bowl has infinite mass. No general rigid-world contract is changed.</summary>
 public sealed partial class RiceGrainWorld
 {
@@ -62,15 +78,30 @@ public sealed partial class RiceGrainWorld
     public const string PersistentContactsContractId = "physics-rice-persistent-contacts-q16-v4-experimental";
     public const string LocalContactsContractId = "physics-rice-local-contacts-q16-v5-experimental";
     public const string SphereContactsContractId = "physics-rice-sphere-contacts-q16-v7-experimental";
+    public const string SphereAdaptiveContractId = "physics-rice-sphere-adaptive-q16-v9-experimental";
     public const string SphereCcdContractId = "physics-rice-sphere-ccd-q16-v8-experimental";
+    public const string Fixed50ContractId = "physics-rice-sphere-adaptive-q16-fixed50-v10-experimental";
+    public const string TickAligned50ContractId = "physics-rice-sphere-adaptive-q16-aligned50-v11-experimental";
+    public const string Refined50ContractId = "physics-rice-sphere-adaptive-q16-refined50-v12-experimental";
+    /// <summary>Immutable logical update rate. New adaptive sphere worlds default to engine 50 Hz; explicit legacy modes retain 64 Hz.</summary>
+    public int FixedTicksPerSecond { get; }
+    /// <summary>Nominal fixed interval for host scheduling; simulation never consumes render-frame elapsed time.</summary>
+    public double FixedDeltaSeconds => 1.0 / FixedTicksPerSecond;
+    /// <summary>Immutable authoring profile for the prescribed bowl motion.</summary>
+    public RiceBowlMotionProfile BowlMotionProfile { get; }
+    /// <summary>Immutable numerical contract. Existing constructors retain the compatible solver.</summary>
+    public RiceAdaptiveSolverProfile AdaptiveSolverProfile { get; }
     public RiceSolverMode SolverMode { get; }
     public RiceCollisionShape CollisionShape { get; }
-    public string SimulationContract => CollisionShape == RiceCollisionShape.Sphere ? SolverMode switch
+    public string SimulationContract => AdaptiveSolverProfile == RiceAdaptiveSolverProfile.Refined ? Refined50ContractId : FixedTicksPerSecond == 50
+        ? BowlMotionProfile == RiceBowlMotionProfile.TickAligned50 ? TickAligned50ContractId : Fixed50ContractId
+        : CollisionShape == RiceCollisionShape.Sphere ? SolverMode switch
     {
         RiceSolverMode.PersistentContacts => "physics-rice-sphere-persistent-q16-v6-experimental",
         RiceSolverMode.LocalContacts => "physics-rice-sphere-local-q16-v6-experimental",
         RiceSolverMode.SphereContacts => SphereContactsContractId,
         RiceSolverMode.SphereCcd => SphereCcdContractId,
+        RiceSolverMode.SphereAdaptive => SphereAdaptiveContractId,
         _ => throw new RigidBodyException("RICE_SHAPE_SOLVER")
     } : SolverMode switch
     {
@@ -141,17 +172,50 @@ public sealed partial class RiceGrainWorld
         }
     }
 
-    public RiceGrainWorld(int count = 1000) : this(count, RiceSolverMode.Legacy) { }
+    public RiceGrainWorld(int count = 1000) : this(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere) { }
 
-    public RiceGrainWorld(int count, RiceSolverMode solver) : this(count, solver, RiceCollisionShape.Capsule) { }
+    public RiceGrainWorld(int count, RiceSolverMode solver) : this(count, solver,
+        solver is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive
+            ? RiceCollisionShape.Sphere : RiceCollisionShape.Capsule) { }
 
-    public RiceGrainWorld(int count, RiceSolverMode solver, RiceCollisionShape shape)
+    public RiceGrainWorld(int count, RiceSolverMode solver, RiceCollisionShape shape) : this(count, solver, shape,
+        solver == RiceSolverMode.SphereAdaptive && shape == RiceCollisionShape.Sphere ? FixedStepLoop.DefaultTickHz : 64) { }
+
+    /// <summary>Creates an immutable fixed-rate world. 50 Hz is supported by SphereAdaptive/Sphere only.</summary>
+    public RiceGrainWorld(int count, RiceSolverMode solver, RiceCollisionShape shape, int fixedTicksPerSecond)
+        : this(count, solver, shape, fixedTicksPerSecond,
+            fixedTicksPerSecond == 50 ? RiceBowlMotionProfile.TickAligned50 : RiceBowlMotionProfile.Continuous) { }
+
+    /// <summary>Explicitly selects the preserved continuous profile or the 50 Hz Tick-aligned authoring.</summary>
+    public RiceGrainWorld(int count, RiceSolverMode solver, RiceCollisionShape shape, int fixedTicksPerSecond,
+        RiceBowlMotionProfile bowlMotionProfile)
+        : this(count, solver, shape, fixedTicksPerSecond, bowlMotionProfile, RiceAdaptiveSolverProfile.Compatible) { }
+
+    /// <summary>Explicitly selects a numerical contract. Refined requires Adaptive/Sphere/50 Hz/Tick-aligned motion.</summary>
+    public RiceGrainWorld(int count, RiceSolverMode solver, RiceCollisionShape shape, int fixedTicksPerSecond,
+        RiceBowlMotionProfile bowlMotionProfile, RiceAdaptiveSolverProfile adaptiveSolverProfile)
     {
         if (count is < 1 or > 1000) throw new RigidBodyException("RICE_COUNT");
-        if (solver is not (RiceSolverMode.Legacy or RiceSolverMode.CachedContacts or RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd)) throw new RigidBodyException("RICE_SOLVER");
+        if (solver is not (RiceSolverMode.Legacy or RiceSolverMode.CachedContacts or RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive)) throw new RigidBodyException("RICE_SOLVER");
         if (shape is not (RiceCollisionShape.Capsule or RiceCollisionShape.Sphere)) throw new RigidBodyException("RICE_SHAPE");
-        if (shape == RiceCollisionShape.Sphere && solver is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd)
-            || (solver is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd) && shape != RiceCollisionShape.Sphere) throw new RigidBodyException("RICE_SHAPE_SOLVER");
+        if (shape == RiceCollisionShape.Sphere && solver is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive)
+            || (solver is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive) && shape != RiceCollisionShape.Sphere) throw new RigidBodyException("RICE_SHAPE_SOLVER");
+        if (fixedTicksPerSecond is not (50 or 64)) throw new RigidBodyException("RICE_FIXED_RATE");
+        if (fixedTicksPerSecond == 50 && (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere))
+            throw new RigidBodyException("RICE_FIXED_RATE_SOLVER");
+        if (bowlMotionProfile is not (RiceBowlMotionProfile.Continuous or RiceBowlMotionProfile.TickAligned50))
+            throw new RigidBodyException("RICE_BOWL_PROFILE");
+        if (bowlMotionProfile == RiceBowlMotionProfile.TickAligned50 && fixedTicksPerSecond != 50)
+            throw new RigidBodyException("RICE_BOWL_PROFILE_RATE");
+        if (adaptiveSolverProfile is not (RiceAdaptiveSolverProfile.Compatible or RiceAdaptiveSolverProfile.Refined))
+            throw new RigidBodyException("RICE_ADAPTIVE_PROFILE");
+        if (adaptiveSolverProfile == RiceAdaptiveSolverProfile.Refined
+            && (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || fixedTicksPerSecond != 50
+                || bowlMotionProfile != RiceBowlMotionProfile.TickAligned50))
+            throw new RigidBodyException("RICE_ADAPTIVE_PROFILE_CONTRACT");
+        FixedTicksPerSecond = fixedTicksPerSecond;
+        BowlMotionProfile = bowlMotionProfile;
+        AdaptiveSolverProfile = adaptiveSolverProfile;
         SolverMode = solver;
         CollisionShape = shape; Radius = shape == RiceCollisionShape.Sphere ? SphereRadius : CapsuleRadius;
         Half = shape == RiceCollisionShape.Sphere ? 0 : CapsuleHalf;
@@ -165,13 +229,19 @@ public sealed partial class RiceGrainWorld
         preparedPositions = new GrainVector[count];
         axisNorm20 = new long[count]; axisNormRaw = new long[count];
         bowlPlanes = new GrainContactPlane[count * 4];
-        bool persistent = solver is RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd;
+        bool persistent = solver is RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive;
         contactPlanes = new GrainContactPlane[persistent ? PersistentContactCapacity : PairVelocityCapacity];
         int velocityCapacity = persistent ? PersistentContactCapacity : PairVelocityCapacity + bowlPlanes.Length;
-        normalVelocity = solver == RiceSolverMode.SphereCcd ? [] : new GrainNormalVelocityRow[velocityCapacity];
-        tangentVelocity0 = new GrainVelocityAxis[velocityCapacity]; tangentVelocity1 = new GrainVelocityAxis[velocityCapacity];
+        normalVelocity = solver is RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive ? [] : new GrainNormalVelocityRow[velocityCapacity];
+        tangentVelocity0 = SphereCcdFamily ? [] : new GrainVelocityAxis[velocityCapacity];
+        tangentVelocity1 = SphereCcdFamily ? [] : new GrainVelocityAxis[velocityCapacity];
         frictionPrepared = new bool[velocityCapacity];
         InitializePersistentStorage();
+        if (solver == RiceSolverMode.SphereAdaptive)
+        {
+            BeginAdaptivePairFrontier(); BeginAdaptiveCoverage();
+            adaptiveTrialWarm = new GrainPersistentContact[PersistentContactCapacity];
+        }
         // The existing homogeneous capsule formula, evaluated once without the general-world authoring bounds.
         (inverseAxial, inverseTransverse) = InverseInertia(shape);
         int placed = 0;
@@ -325,9 +395,12 @@ public sealed partial class RiceGrainWorld
     private void BuildPairs(GrainVector[] positions)
     {
         grid.Build(positions); positions.CopyTo(pairOrigin, 0); pairCount = 0;
-        if (SolverMode == RiceSolverMode.SphereCcd)
+        if (SphereCcdFamily)
         {
-            BuildSphereGridPairs(positions); pairRevision = unchecked(pairRevision + 1); return;
+            sphereGridPreparedPositions = positions;
+            try { BuildSphereGridPairs(positions); }
+            finally { sphereGridPreparedPositions = null; }
+            pairRevision = unchecked(pairRevision + 1); return;
         }
         long reach = Cell;
         for (int i = 0; i < Count; i++)

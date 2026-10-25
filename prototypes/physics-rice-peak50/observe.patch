@@ -1,0 +1,385 @@
+--- a/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
++++ b/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
+@@ -637,6 +637,124 @@
+     {
+         if (stepping) throw new RigidBodyException("RICE_REENTRANT");
+         stepping = true;
++        auditLoadPeakPassCount = 0;
++        auditLoadPeakTrialAccepted = 0;
++        auditLoadPeakTrialFailed = 0;
++        auditLoadPeakFailedCoverage = 0;
++        auditLoadPeakFailedMotion = 0;
++        auditLoadPeakFailedReplay = 0;
++        auditLoadPeakAcceptedTicks = 0;
++        auditLoadPeakFailedTicks = 0;
++        auditLoadPeakAcceptedPreparationTicks = 0;
++        auditLoadPeakFailedPreparationTicks = 0;
++        auditLoadPeakAcceptedVelocityTicks = 0;
++        auditLoadPeakFailedVelocityTicks = 0;
++        auditLoadPeakWidth65536 = 0;
++        auditLoadPeakWidth32768 = 0;
++        auditLoadPeakWidth16384 = 0;
++        auditLoadPeakWidth8192 = 0;
++        auditLoadPeakWidth4096 = 0;
++        auditLoadPeakWidth2048 = 0;
++        auditLoadPeakWidthOther = 0;
++        auditLoadPeakPairPass00 = 0;
++        auditLoadPeakBowlPass00 = 0;
++        auditLoadPeakMovedPass00 = 0;
++        auditLoadPeakPairPass01 = 0;
++        auditLoadPeakBowlPass01 = 0;
++        auditLoadPeakMovedPass01 = 0;
++        auditLoadPeakPairPass02 = 0;
++        auditLoadPeakBowlPass02 = 0;
++        auditLoadPeakMovedPass02 = 0;
++        auditLoadPeakPairPass03 = 0;
++        auditLoadPeakBowlPass03 = 0;
++        auditLoadPeakMovedPass03 = 0;
++        auditLoadPeakPairPass04 = 0;
++        auditLoadPeakBowlPass04 = 0;
++        auditLoadPeakMovedPass04 = 0;
++        auditLoadPeakPairPass05 = 0;
++        auditLoadPeakBowlPass05 = 0;
++        auditLoadPeakMovedPass05 = 0;
++        auditLoadPeakPairPass06 = 0;
++        auditLoadPeakBowlPass06 = 0;
++        auditLoadPeakMovedPass06 = 0;
++        auditLoadPeakPairPass07 = 0;
++        auditLoadPeakBowlPass07 = 0;
++        auditLoadPeakMovedPass07 = 0;
++        auditLoadPeakPairPass08 = 0;
++        auditLoadPeakBowlPass08 = 0;
++        auditLoadPeakMovedPass08 = 0;
++        auditLoadPeakPairPass09 = 0;
++        auditLoadPeakBowlPass09 = 0;
++        auditLoadPeakMovedPass09 = 0;
++        auditLoadPeakPairPass10 = 0;
++        auditLoadPeakBowlPass10 = 0;
++        auditLoadPeakMovedPass10 = 0;
++        auditLoadPeakPairPass11 = 0;
++        auditLoadPeakBowlPass11 = 0;
++        auditLoadPeakMovedPass11 = 0;
++        auditLoadPeakPairPass12 = 0;
++        auditLoadPeakBowlPass12 = 0;
++        auditLoadPeakMovedPass12 = 0;
++        auditLoadPeakPairPass13 = 0;
++        auditLoadPeakBowlPass13 = 0;
++        auditLoadPeakMovedPass13 = 0;
++        auditLoadPeakPairPass14 = 0;
++        auditLoadPeakBowlPass14 = 0;
++        auditLoadPeakMovedPass14 = 0;
++        auditLoadPeakPairPass15 = 0;
++        auditLoadPeakBowlPass15 = 0;
++        auditLoadPeakMovedPass15 = 0;
++        auditLoadPeakPairPass16 = 0;
++        auditLoadPeakBowlPass16 = 0;
++        auditLoadPeakMovedPass16 = 0;
++        auditLoadPeakPairPass17 = 0;
++        auditLoadPeakBowlPass17 = 0;
++        auditLoadPeakMovedPass17 = 0;
++        auditLoadPeakPairPass18 = 0;
++        auditLoadPeakBowlPass18 = 0;
++        auditLoadPeakMovedPass18 = 0;
++        auditLoadPeakPairPass19 = 0;
++        auditLoadPeakBowlPass19 = 0;
++        auditLoadPeakMovedPass19 = 0;
++        auditLoadPeakPairPass20 = 0;
++        auditLoadPeakBowlPass20 = 0;
++        auditLoadPeakMovedPass20 = 0;
++        auditLoadPeakPairPass21 = 0;
++        auditLoadPeakBowlPass21 = 0;
++        auditLoadPeakMovedPass21 = 0;
++        auditLoadPeakPairPass22 = 0;
++        auditLoadPeakBowlPass22 = 0;
++        auditLoadPeakMovedPass22 = 0;
++        auditLoadPeakPairPass23 = 0;
++        auditLoadPeakBowlPass23 = 0;
++        auditLoadPeakMovedPass23 = 0;
++        auditLoadPeakPairPass24 = 0;
++        auditLoadPeakBowlPass24 = 0;
++        auditLoadPeakMovedPass24 = 0;
++        auditLoadPeakPairPass25 = 0;
++        auditLoadPeakBowlPass25 = 0;
++        auditLoadPeakMovedPass25 = 0;
++        auditLoadPeakPairPass26 = 0;
++        auditLoadPeakBowlPass26 = 0;
++        auditLoadPeakMovedPass26 = 0;
++        auditLoadPeakPairPass27 = 0;
++        auditLoadPeakBowlPass27 = 0;
++        auditLoadPeakMovedPass27 = 0;
++        auditLoadPeakPairPass28 = 0;
++        auditLoadPeakBowlPass28 = 0;
++        auditLoadPeakMovedPass28 = 0;
++        auditLoadPeakPairPass29 = 0;
++        auditLoadPeakBowlPass29 = 0;
++        auditLoadPeakMovedPass29 = 0;
++        auditLoadPeakPairPass30 = 0;
++        auditLoadPeakBowlPass30 = 0;
++        auditLoadPeakMovedPass30 = 0;
++        auditLoadPeakPairPass31 = 0;
++        auditLoadPeakBowlPass31 = 0;
++        auditLoadPeakMovedPass31 = 0;
++        auditLoadPeakPairPass32 = 0;
++        auditLoadPeakBowlPass32 = 0;
++        auditLoadPeakMovedPass32 = 0;
+         try
+         {
+             // Consume before any trial work; a refused or retried whole trial
+@@ -686,6 +804,8 @@
+                 bool resetSweep = true; int predictionAttempts = 0;
+                 while (true)
+                 {
++                    long peakTrialStart = System.Diagnostics.Stopwatch.GetTimestamp();
++                    long peakTrialPrep = profilingPreparation, peakTrialVelocity = profilingVelocity;
+                     profile = ProfileStamp(); dt = FixedSegmentStep(Tick * S + clock, width);
+                     var startPose = FixedPoseAt(Tick * S + clock, proposedToss);
+                     pose = FixedPoseAt(Tick * S + clock + width, proposedToss);
+@@ -713,6 +833,7 @@
+                     if (!coverageReady)
+                     {
+                         profilingPreparation += ProfileElapsed(profile);
++                        AuditPeakTrial(width, false, 1, peakTrialStart, peakTrialPrep, peakTrialVelocity);
+                         if (width == S / 32) throw new RigidBodyException("RICE_PAIR_COUNT");
+                         segmentVelocity.CopyTo(candidateVelocity, 0); segmentMomentum.CopyTo(candidateMomentum, 0);
+                         if (SolverMode == RiceSolverMode.SphereAdaptive) RestoreAdaptiveTrialWarm();
+@@ -787,6 +908,9 @@
+                         long coverageElapsed = ProfileElapsed(profile);
+                         profilingPreparation += coverageElapsed; profilingCandidateCoverage += coverageElapsed;
+                         if (SolverMode == RiceSolverMode.SphereAdaptive) profilingMotionGuard += coverageElapsed;
++                        AuditPeakTrial(width, fits && !needsReplay,
++                            (!covered ? 1 : !fits ? 2 : 0) | (needsReplay ? 4 : 0),
++                            peakTrialStart, peakTrialPrep, peakTrialVelocity);
+                         if (fits && !needsReplay) break;
+                         segmentVelocity.CopyTo(candidateVelocity, 0); segmentMomentum.CopyTo(candidateMomentum, 0);
+                         if (SolverMode == RiceSolverMode.SphereAdaptive) RestoreAdaptiveTrialWarm();
+@@ -830,6 +954,7 @@
+             profilingGeometry += ProfileElapsed(profile);
+             // Bounded geometric repair remains a guard fallback, not the primary support solver.
+             long repairProfile = ProfileStamp();
++            AuditPeakResidual(0, pose);
+             while ((final.Pair > InternalDepth || final.Bowl > InternalDepth) && projectionPasses < 32)
+             {
+                 profile = ProfileStamp(); EnsurePairs(ref maximumPairs); PreparePairKernels();
+@@ -842,6 +967,7 @@
+                 }
+                 for (int i = 0; i < Count; i++) SolveBowl(i, pose, pose, false);
+                 projectionPasses++; profilingPosition += ProfileElapsed(profile);
++                AuditPeakResidual(projectionPasses, pose);
+                 // Fresh checks at geometric budgets, rather than after every repair sweep.
+                 if ((projectionPasses & (projectionPasses - 1)) == 0 || projectionPasses == 32)
+                 {
+--- /dev/null
++++ b/src/Engine.Physics/Grains/RiceGrainPeakObserver.cs
+@@ -0,0 +1,212 @@
++namespace Engine.Physics.Grains;
++public sealed partial class RiceGrainWorld
++{
++    private long auditLoadPeakPassCount;
++    private long auditLoadPeakTrialAccepted;
++    private long auditLoadPeakTrialFailed;
++    private long auditLoadPeakFailedCoverage;
++    private long auditLoadPeakFailedMotion;
++    private long auditLoadPeakFailedReplay;
++    private long auditLoadPeakAcceptedTicks;
++    private long auditLoadPeakFailedTicks;
++    private long auditLoadPeakAcceptedPreparationTicks;
++    private long auditLoadPeakFailedPreparationTicks;
++    private long auditLoadPeakAcceptedVelocityTicks;
++    private long auditLoadPeakFailedVelocityTicks;
++    private long auditLoadPeakWidth65536;
++    private long auditLoadPeakWidth32768;
++    private long auditLoadPeakWidth16384;
++    private long auditLoadPeakWidth8192;
++    private long auditLoadPeakWidth4096;
++    private long auditLoadPeakWidth2048;
++    private long auditLoadPeakWidthOther;
++    private long auditLoadPeakPairPass00;
++    private long auditLoadPeakBowlPass00;
++    private long auditLoadPeakMovedPass00;
++    private long auditLoadPeakPairPass01;
++    private long auditLoadPeakBowlPass01;
++    private long auditLoadPeakMovedPass01;
++    private long auditLoadPeakPairPass02;
++    private long auditLoadPeakBowlPass02;
++    private long auditLoadPeakMovedPass02;
++    private long auditLoadPeakPairPass03;
++    private long auditLoadPeakBowlPass03;
++    private long auditLoadPeakMovedPass03;
++    private long auditLoadPeakPairPass04;
++    private long auditLoadPeakBowlPass04;
++    private long auditLoadPeakMovedPass04;
++    private long auditLoadPeakPairPass05;
++    private long auditLoadPeakBowlPass05;
++    private long auditLoadPeakMovedPass05;
++    private long auditLoadPeakPairPass06;
++    private long auditLoadPeakBowlPass06;
++    private long auditLoadPeakMovedPass06;
++    private long auditLoadPeakPairPass07;
++    private long auditLoadPeakBowlPass07;
++    private long auditLoadPeakMovedPass07;
++    private long auditLoadPeakPairPass08;
++    private long auditLoadPeakBowlPass08;
++    private long auditLoadPeakMovedPass08;
++    private long auditLoadPeakPairPass09;
++    private long auditLoadPeakBowlPass09;
++    private long auditLoadPeakMovedPass09;
++    private long auditLoadPeakPairPass10;
++    private long auditLoadPeakBowlPass10;
++    private long auditLoadPeakMovedPass10;
++    private long auditLoadPeakPairPass11;
++    private long auditLoadPeakBowlPass11;
++    private long auditLoadPeakMovedPass11;
++    private long auditLoadPeakPairPass12;
++    private long auditLoadPeakBowlPass12;
++    private long auditLoadPeakMovedPass12;
++    private long auditLoadPeakPairPass13;
++    private long auditLoadPeakBowlPass13;
++    private long auditLoadPeakMovedPass13;
++    private long auditLoadPeakPairPass14;
++    private long auditLoadPeakBowlPass14;
++    private long auditLoadPeakMovedPass14;
++    private long auditLoadPeakPairPass15;
++    private long auditLoadPeakBowlPass15;
++    private long auditLoadPeakMovedPass15;
++    private long auditLoadPeakPairPass16;
++    private long auditLoadPeakBowlPass16;
++    private long auditLoadPeakMovedPass16;
++    private long auditLoadPeakPairPass17;
++    private long auditLoadPeakBowlPass17;
++    private long auditLoadPeakMovedPass17;
++    private long auditLoadPeakPairPass18;
++    private long auditLoadPeakBowlPass18;
++    private long auditLoadPeakMovedPass18;
++    private long auditLoadPeakPairPass19;
++    private long auditLoadPeakBowlPass19;
++    private long auditLoadPeakMovedPass19;
++    private long auditLoadPeakPairPass20;
++    private long auditLoadPeakBowlPass20;
++    private long auditLoadPeakMovedPass20;
++    private long auditLoadPeakPairPass21;
++    private long auditLoadPeakBowlPass21;
++    private long auditLoadPeakMovedPass21;
++    private long auditLoadPeakPairPass22;
++    private long auditLoadPeakBowlPass22;
++    private long auditLoadPeakMovedPass22;
++    private long auditLoadPeakPairPass23;
++    private long auditLoadPeakBowlPass23;
++    private long auditLoadPeakMovedPass23;
++    private long auditLoadPeakPairPass24;
++    private long auditLoadPeakBowlPass24;
++    private long auditLoadPeakMovedPass24;
++    private long auditLoadPeakPairPass25;
++    private long auditLoadPeakBowlPass25;
++    private long auditLoadPeakMovedPass25;
++    private long auditLoadPeakPairPass26;
++    private long auditLoadPeakBowlPass26;
++    private long auditLoadPeakMovedPass26;
++    private long auditLoadPeakPairPass27;
++    private long auditLoadPeakBowlPass27;
++    private long auditLoadPeakMovedPass27;
++    private long auditLoadPeakPairPass28;
++    private long auditLoadPeakBowlPass28;
++    private long auditLoadPeakMovedPass28;
++    private long auditLoadPeakPairPass29;
++    private long auditLoadPeakBowlPass29;
++    private long auditLoadPeakMovedPass29;
++    private long auditLoadPeakPairPass30;
++    private long auditLoadPeakBowlPass30;
++    private long auditLoadPeakMovedPass30;
++    private long auditLoadPeakPairPass31;
++    private long auditLoadPeakBowlPass31;
++    private long auditLoadPeakMovedPass31;
++    private long auditLoadPeakPairPass32;
++    private long auditLoadPeakBowlPass32;
++    private long auditLoadPeakMovedPass32;
++    private void AuditPeakTrial(int width, bool accepted, int reason, long started, long prep, long velocity)
++    {
++        long elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - started;
++        if (accepted)
++        {
++            auditLoadPeakTrialAccepted++; auditLoadPeakAcceptedTicks += elapsed;
++            auditLoadPeakAcceptedPreparationTicks += profilingPreparation - prep;
++            auditLoadPeakAcceptedVelocityTicks += profilingVelocity - velocity;
++        }
++        else
++        {
++            auditLoadPeakTrialFailed++; auditLoadPeakFailedTicks += elapsed;
++            auditLoadPeakFailedPreparationTicks += profilingPreparation - prep;
++            auditLoadPeakFailedVelocityTicks += profilingVelocity - velocity;
++            if ((reason & 1) != 0) auditLoadPeakFailedCoverage++;
++            if ((reason & 2) != 0) auditLoadPeakFailedMotion++;
++            if ((reason & 4) != 0) auditLoadPeakFailedReplay++;
++        }
++        switch (width)
++        {
++            case 65536: auditLoadPeakWidth65536++; break;
++            case 32768: auditLoadPeakWidth32768++; break;
++            case 16384: auditLoadPeakWidth16384++; break;
++            case 8192: auditLoadPeakWidth8192++; break;
++            case 4096: auditLoadPeakWidth4096++; break;
++            case 2048: auditLoadPeakWidth2048++; break;
++            default: auditLoadPeakWidthOther++; break;
++        }
++    }
++    // Read all body pairs; never call EnsurePairs/BuildPairs or alter caches/counters.
++    // This observer's time is deliberately excluded from speedup evidence.
++    private void AuditPeakResidual(int pass, GrainBowlPose pose)
++    {
++        if (SolverMode != RiceSolverMode.SphereAdaptive || CollisionShape != RiceCollisionShape.Sphere) return;
++        ulong minimum = (ulong)(4 * Radius * Radius), maximumWall = 0;
++        long floor = 0, moved = 0;
++        for (int a = 0; a < Count; a++)
++        {
++            for (int b = a + 1; b < Count; b++)
++                minimum = Math.Min(minimum, Squared(candidatePosition[b] - candidatePosition[a]));
++            var point = pose.InverseRotate(candidatePosition[a] - pose.Position);
++            if (point.YRaw <= BowlDepth)
++            {
++                ulong square = Squared(point - new GrainVector(0, BowlRadius, 0));
++                long outer = BowlRadius + 3 * Radius;
++                if (square <= (ulong)(outer * outer + outer)) maximumWall = Math.Max(maximumWall, square);
++            }
++            floor = Math.Max(floor, -4 * S - candidatePosition[a].YRaw + Radius);
++            if (pass != 0 && candidatePosition[a] != previousPosition[a]) moved++;
++        }
++        long pair = Math.Max(0, 2 * Radius - GrainVector.Root(minimum));
++        long bowl = Math.Max(floor, maximumWall == 0 ? 0 : Math.Max(0, GrainVector.Root(maximumWall) - (BowlRadius - Radius)));
++        auditLoadPeakPassCount = pass;
++        switch (pass)
++        {
++            case 0: auditLoadPeakPairPass00 = pair; auditLoadPeakBowlPass00 = bowl; auditLoadPeakMovedPass00 = moved; break;
++            case 1: auditLoadPeakPairPass01 = pair; auditLoadPeakBowlPass01 = bowl; auditLoadPeakMovedPass01 = moved; break;
++            case 2: auditLoadPeakPairPass02 = pair; auditLoadPeakBowlPass02 = bowl; auditLoadPeakMovedPass02 = moved; break;
++            case 3: auditLoadPeakPairPass03 = pair; auditLoadPeakBowlPass03 = bowl; auditLoadPeakMovedPass03 = moved; break;
++            case 4: auditLoadPeakPairPass04 = pair; auditLoadPeakBowlPass04 = bowl; auditLoadPeakMovedPass04 = moved; break;
++            case 5: auditLoadPeakPairPass05 = pair; auditLoadPeakBowlPass05 = bowl; auditLoadPeakMovedPass05 = moved; break;
++            case 6: auditLoadPeakPairPass06 = pair; auditLoadPeakBowlPass06 = bowl; auditLoadPeakMovedPass06 = moved; break;
++            case 7: auditLoadPeakPairPass07 = pair; auditLoadPeakBowlPass07 = bowl; auditLoadPeakMovedPass07 = moved; break;
++            case 8: auditLoadPeakPairPass08 = pair; auditLoadPeakBowlPass08 = bowl; auditLoadPeakMovedPass08 = moved; break;
++            case 9: auditLoadPeakPairPass09 = pair; auditLoadPeakBowlPass09 = bowl; auditLoadPeakMovedPass09 = moved; break;
++            case 10: auditLoadPeakPairPass10 = pair; auditLoadPeakBowlPass10 = bowl; auditLoadPeakMovedPass10 = moved; break;
++            case 11: auditLoadPeakPairPass11 = pair; auditLoadPeakBowlPass11 = bowl; auditLoadPeakMovedPass11 = moved; break;
++            case 12: auditLoadPeakPairPass12 = pair; auditLoadPeakBowlPass12 = bowl; auditLoadPeakMovedPass12 = moved; break;
++            case 13: auditLoadPeakPairPass13 = pair; auditLoadPeakBowlPass13 = bowl; auditLoadPeakMovedPass13 = moved; break;
++            case 14: auditLoadPeakPairPass14 = pair; auditLoadPeakBowlPass14 = bowl; auditLoadPeakMovedPass14 = moved; break;
++            case 15: auditLoadPeakPairPass15 = pair; auditLoadPeakBowlPass15 = bowl; auditLoadPeakMovedPass15 = moved; break;
++            case 16: auditLoadPeakPairPass16 = pair; auditLoadPeakBowlPass16 = bowl; auditLoadPeakMovedPass16 = moved; break;
++            case 17: auditLoadPeakPairPass17 = pair; auditLoadPeakBowlPass17 = bowl; auditLoadPeakMovedPass17 = moved; break;
++            case 18: auditLoadPeakPairPass18 = pair; auditLoadPeakBowlPass18 = bowl; auditLoadPeakMovedPass18 = moved; break;
++            case 19: auditLoadPeakPairPass19 = pair; auditLoadPeakBowlPass19 = bowl; auditLoadPeakMovedPass19 = moved; break;
++            case 20: auditLoadPeakPairPass20 = pair; auditLoadPeakBowlPass20 = bowl; auditLoadPeakMovedPass20 = moved; break;
++            case 21: auditLoadPeakPairPass21 = pair; auditLoadPeakBowlPass21 = bowl; auditLoadPeakMovedPass21 = moved; break;
++            case 22: auditLoadPeakPairPass22 = pair; auditLoadPeakBowlPass22 = bowl; auditLoadPeakMovedPass22 = moved; break;
++            case 23: auditLoadPeakPairPass23 = pair; auditLoadPeakBowlPass23 = bowl; auditLoadPeakMovedPass23 = moved; break;
++            case 24: auditLoadPeakPairPass24 = pair; auditLoadPeakBowlPass24 = bowl; auditLoadPeakMovedPass24 = moved; break;
++            case 25: auditLoadPeakPairPass25 = pair; auditLoadPeakBowlPass25 = bowl; auditLoadPeakMovedPass25 = moved; break;
++            case 26: auditLoadPeakPairPass26 = pair; auditLoadPeakBowlPass26 = bowl; auditLoadPeakMovedPass26 = moved; break;
++            case 27: auditLoadPeakPairPass27 = pair; auditLoadPeakBowlPass27 = bowl; auditLoadPeakMovedPass27 = moved; break;
++            case 28: auditLoadPeakPairPass28 = pair; auditLoadPeakBowlPass28 = bowl; auditLoadPeakMovedPass28 = moved; break;
++            case 29: auditLoadPeakPairPass29 = pair; auditLoadPeakBowlPass29 = bowl; auditLoadPeakMovedPass29 = moved; break;
++            case 30: auditLoadPeakPairPass30 = pair; auditLoadPeakBowlPass30 = bowl; auditLoadPeakMovedPass30 = moved; break;
++            case 31: auditLoadPeakPairPass31 = pair; auditLoadPeakBowlPass31 = bowl; auditLoadPeakMovedPass31 = moved; break;
++            case 32: auditLoadPeakPairPass32 = pair; auditLoadPeakBowlPass32 = bowl; auditLoadPeakMovedPass32 = moved; break;
++        }
++    }
++}

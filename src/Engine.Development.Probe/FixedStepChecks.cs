@@ -9,6 +9,7 @@ internal static partial class Program
     // physics cost; the Samples.PhysicsController acceptance exercises real physics.
     private static void FixedStepChecks()
     {
+        CoreFixedStepChecks();
         foreach(int count in new[]{1,8,32})using(var code=new FakeCode())
         {
             string name="fixed-step-exact-"+count.ToString(CultureInfo.InvariantCulture);

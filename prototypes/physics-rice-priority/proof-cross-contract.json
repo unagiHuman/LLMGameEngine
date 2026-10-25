@@ -1,0 +1,29 @@
+{
+  "allowChanges": {
+    "Statistics": [
+      "SeparationProofReuses"
+    ],
+    "AdaptiveWork": [
+      "DirtyBodies",
+      "IncidentVisits",
+      "PairRechecks",
+      "NegativeProofReuses",
+      "ActivePairVisits",
+      "DensePairVisits",
+      "GuardProofReuses",
+      "SubsetBodyChecks",
+      "SubsetIncidentVisits",
+      "SubsetActiveVisits",
+      "SubsetDenseFallbacks",
+      "SubsetRosterVisits",
+      "FuturePairVisits",
+      "GuardPairVisits",
+      "FuturePreparedSkips",
+      "FutureRankWords",
+      "CurrentAllowanceEvaluations",
+      "CurrentAllowanceReuses"
+    ]
+  },
+  "allOtherStatisticsWorkAndAllSaveBytesExact": true,
+  "reason": "Only proof expiry/reuse and resulting traversal counts may change. This contract is declared before candidate engine runs; no shadow work or relaxed physical thresholds."
+}

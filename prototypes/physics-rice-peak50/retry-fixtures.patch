@@ -1,0 +1,118 @@
+--- a/src/Engine.Physics.RiceProbe/Program.Aligned50Fixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.Aligned50Fixtures.cs
+@@ -14,6 +14,7 @@
+ {
+     private static int RunAligned50Fixtures(string output)
+     {
++        if (RunPeakRetryFixtures(output) != 0) return 1;
+         const long unit = 65536;
+         const BindingFlags access = BindingFlags.Instance | BindingFlags.NonPublic;
+         var failures = new List<string>(); int poseCases = 0, guardCases = 0, codecCases = 0, replayTicks = 0, restartCases = 0, refusalCases = 0;
+--- /dev/null
++++ b/src/Engine.Physics.RiceProbe/Program.PeakRetryFixtures.cs
+@@ -0,0 +1,105 @@
++using System.Reflection;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Engine.Physics.Grains;
++
++internal sealed record RicePeakRetryFixtureReport(bool Passed, string Scope, int Cases,
++    int RestoredRows, int ZeroedRows, string[] Failures);
++[JsonSerializable(typeof(RicePeakRetryFixtureReport))]
++internal partial class RicePeakRetryJson : JsonSerializerContext { }
++
++internal static partial class Program
++{
++    private static int RunPeakRetryFixtures(string output)
++    {
++        const long s = 65536;
++        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
++        var failures = new List<string>(); int cases = 0, restoredRows = 0, zeroedRows = 0;
++        var type = typeof(RiceGrainWorld);
++        var backup = type.GetMethod("BackupAdaptiveTrialWarm", flags)!;
++        var restore = type.GetMethod("RestoreAdaptiveTrialWarm", flags)!;
++        void Check(bool condition, string label) { if (!condition && failures.Count < 40) failures.Add(label); }
++        GrainPersistentContact Contact(int slot, int seed) => new()
++        {
++            A = slot % 3, B = slot % 2 == 0 ? -1 : (slot + 1) % 3, Feature = slot % 2 == 0 ? 2 : 0,
++            ParameterA = seed, ParameterB = -seed, Normal = new(seed + 1, seed + 2, seed + 3),
++            AxisA = GrainVector.UnitZ, AxisB = GrainVector.UnitY,
++            PositionA = new(seed + 4, seed + 5, seed + 6), PositionB = new(seed + 7, seed + 8, seed + 9),
++            NormalImpulse = seed + 10, TangentImpulse0 = -seed - 11, TangentImpulse1 = seed + 12, PreviousStep = 41,
++        };
++        foreach (int oldCount in new[] { 0, 1, 4 })
++        foreach (int newCount in new[] { 0, 1, 7 })
++        {
++            var once = new RiceGrainWorld(3, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 50);
++            var twice = new RiceGrainWorld(3, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 50);
++            byte[] authority = once.Save(); int total = oldCount + newCount;
++            var expected = new GrainPersistentContact[total];
++            foreach (var world in new[] { once, twice })
++            {
++                var rows = (GrainPersistentContact[])type.GetField("workingPersistentContacts", flags)!.GetValue(world)!;
++                for (int slot = 0; slot < oldCount; slot++) rows[slot] = expected[slot] = Contact(slot, slot * 17);
++                type.GetField("workingPersistentContactCount", flags)!.SetValue(world, oldCount);
++                backup.Invoke(world, null);
++                for (int slot = 0; slot < oldCount; slot++) rows[slot] = Contact(slot, 500 + slot * 13);
++                for (int slot = oldCount; slot < total; slot++)
++                {
++                    rows[slot] = Contact(slot, 1000 + slot * 19);
++                    var value = rows[slot];
++                    value.NormalImpulse = value.TangentImpulse0 = value.TangentImpulse1 = value.PreviousStep = 0;
++                    expected[slot] = value;
++                }
++                type.GetField("workingPersistentContactCount", flags)!.SetValue(world, total);
++                type.GetField("workingPersistentStepRaw", flags)!.SetValue(world, 41L);
++                type.GetField("activePersistentCount", flags)!.SetValue(world, total);
++                type.GetField("adaptiveSupportGeneration", flags)!.SetValue(world, 101L);
++                type.GetField("adaptiveSupportCacheValid", flags)!.SetValue(world, true);
++                var velocity = (GrainVector[])type.GetField("candidateVelocity", flags)!.GetValue(world)!;
++                var momentum = (GrainVector[])type.GetField("candidateMomentum", flags)!.GetValue(world)!;
++                var savedVelocity = (GrainVector[])type.GetField("segmentVelocity", flags)!.GetValue(world)!;
++                var savedMomentum = (GrainVector[])type.GetField("segmentMomentum", flags)!.GetValue(world)!;
++                for (int body = 0; body < 3; body++)
++                {
++                    velocity[body] = new(s, 2*s, 3*s); momentum[body] = new(4*s, 5*s, 6*s);
++                    savedVelocity[body] = new(body, -body, long.MaxValue - body);
++                    savedMomentum[body] = new(long.MinValue + body, body + 3, body + 4);
++                }
++            }
++            void Rollback(RiceGrainWorld world)
++            {
++                ((GrainVector[])type.GetField("segmentVelocity", flags)!.GetValue(world)!).CopyTo(
++                    (GrainVector[])type.GetField("candidateVelocity", flags)!.GetValue(world)!, 0);
++                ((GrainVector[])type.GetField("segmentMomentum", flags)!.GetValue(world)!).CopyTo(
++                    (GrainVector[])type.GetField("candidateMomentum", flags)!.GetValue(world)!, 0);
++                restore.Invoke(world, null);
++            }
++            Rollback(once); Rollback(twice); Rollback(twice);
++            var aRows = (GrainPersistentContact[])type.GetField("workingPersistentContacts", flags)!.GetValue(once)!;
++            var bRows = (GrainPersistentContact[])type.GetField("workingPersistentContacts", flags)!.GetValue(twice)!;
++            bool same = once.Save().AsSpan().SequenceEqual(authority) && twice.Save().AsSpan().SequenceEqual(authority)
++                && once.LastStatistics == twice.LastStatistics && once.LastTimings == twice.LastTimings
++                && once.LastAdaptiveWork == twice.LastAdaptiveWork && once.LastAdaptiveCoverageWork == twice.LastAdaptiveCoverageWork
++                && once.LastAdaptiveGeometryWork == twice.LastAdaptiveGeometryWork;
++            for (int slot = 0; slot < total; slot++)
++                same &= aRows[slot].Equals(expected[slot]) && aRows[slot].Equals(bRows[slot]);
++            foreach (string name in new[] { "candidateVelocity", "candidateMomentum" })
++                same &= ((GrainVector[])type.GetField(name, flags)!.GetValue(once)!).AsSpan()
++                    .SequenceEqual((GrainVector[])type.GetField(name, flags)!.GetValue(twice)!);
++            foreach (var world in new[] { once, twice })
++            {
++                same &= (int)type.GetField("workingPersistentContactCount", flags)!.GetValue(world)! == total
++                    && (int)type.GetField("activePersistentCount", flags)!.GetValue(world)! == total
++                    && (long)type.GetField("workingPersistentStepRaw", flags)!.GetValue(world)! == 41
++                    && (long)type.GetField("adaptiveSupportGeneration", flags)!.GetValue(world)! == 101
++                    && (bool)type.GetField("adaptiveSupportCacheValid", flags)!.GetValue(world)!;
++            }
++            Check(same, $"single-vs-double-rollback-{oldCount}-{newCount}");
++            cases++; restoredRows += oldCount; zeroedRows += newCount;
++        }
++        var report = new RicePeakRetryFixtureReport(failures.Count == 0,
++            "Rollback idempotence at fixed counts; full Step branch reachability and numerical equality require the independent observer/runtime comparison.",
++            cases, restoredRows, zeroedRows, failures.ToArray());
++        File.WriteAllText(Path.Combine(output, "peak-retry-fixtures.json"), JsonSerializer.Serialize(report, RicePeakRetryJson.Default.RicePeakRetryFixtureReport));
++        Console.WriteLine($"peak retry {report.Passed} cases={cases} restored={restoredRows} zeroed={zeroedRows}");
++        return report.Passed ? 0 : 1;
++    }
++}

@@ -19,9 +19,11 @@ internal static partial class Program
 {
     // One common center layout avoids attributing different initial packing densities to shape arithmetic.
     // Capsule length is 5 mm; sphere diameter is about 2.962 mm. These .31/.31/.55 cm spacings fit both.
-    private static RiceGrainWorld MatchedPacking(int count, RiceSolverMode solver, RiceCollisionShape shape)
+    private static RiceGrainWorld MatchedPacking(int count, RiceSolverMode solver, RiceCollisionShape shape, int fixedHz = 64,
+        RiceBowlMotionProfile motion = RiceBowlMotionProfile.Continuous,
+        RiceAdaptiveSolverProfile adaptiveProfile = RiceAdaptiveSolverProfile.Compatible)
     {
-        byte[] bytes = new RiceGrainWorld(count, solver, shape).Save(); int data = SnapshotDataOffset(bytes), placed = 0;
+        byte[] bytes = new RiceGrainWorld(count, solver, shape, fixedHz, motion, adaptiveProfile).Save(); int data = SnapshotDataOffset(bytes), placed = 0;
         const long s = FixtureUnit;
         for (int layer = 0; placed < count; layer++)
         for (int z = -5; z <= 5 && placed < count; z++)
@@ -43,7 +45,7 @@ internal static partial class Program
 
     private static byte[] ColdSphereSnapshot(RiceSolverMode solver, FixtureBody[] bodies)
     {
-        byte[] bytes = new RiceGrainWorld(bodies.Length, solver, RiceCollisionShape.Sphere).Save();
+        byte[] bytes = new RiceGrainWorld(bodies.Length, solver, RiceCollisionShape.Sphere, 64).Save();
         int data = SnapshotDataOffset(bytes);
         if (data != 48 || BitConverter.ToInt32(bytes, 32) != (int)RiceCollisionShape.Sphere
             || BitConverter.ToInt32(bytes, 36) != 0 || BitConverter.ToInt64(bytes, 40) != 0)
@@ -60,7 +62,7 @@ internal static partial class Program
     private static int RunSphereFixtures(string output, RiceSolverMode solver)
     {
         const long s = FixtureUnit;
-        var prototype = new RiceGrainWorld(2, solver, RiceCollisionShape.Sphere);
+        var prototype = new RiceGrainWorld(2, solver, RiceCollisionShape.Sphere, 64);
         long radius = prototype.RadiusRaw >> 16;
         var z = new FixtureVector(0, 0, s);
         FixtureBody Body(long x, long y, long zz = 0, FixtureVector? direction = null, FixtureVector velocity = default)
@@ -72,7 +74,7 @@ internal static partial class Program
             ("sphere-bowl-single-point", [Body(0, radius - s / 100)], -1, 0, false),
             ("sphere-floor-single-point", [Body(12 * s, -4 * s + radius - s / 100)], -1, 2, false)
         ];
-        if (solver is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd)
+        if (solver is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive)
         {
             inputs.Add(("sphere-bowl-sliding-spin", [Body(0, radius - s / 100, velocity: new(8 * s, 0, 3 * s))], -1, 0, true));
             inputs.Add(("sphere-floor-sliding-spin", [Body(12 * s, -4 * s + radius - s / 100, velocity: new(8 * s, 0, 3 * s))], -1, 2, true));
@@ -119,7 +121,7 @@ internal static partial class Program
             results.Add(new(input.Name, steps.Count == 4 && steps.All(t => t.Accepted && t.WorkerExact && t.LoadExact
                 && t.Atomic && t.GeometryValid && t.SingleFeatureValid && t.SpinObserved != false && t.CoulombCircleValid), steps.ToArray()));
         }
-        if (solver is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd)
+        if (solver is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive)
         {
             byte[] input = ColdSphereSnapshot(solver,
                 [Body(12 * s, -4 * s + radius - s / 100, velocity: new(20 * s, 0, 12 * s))]);
@@ -188,7 +190,7 @@ internal static partial class Program
             bool reduced = oldNormal > 0 && currentNormal < oldNormal;
             // v8 can retain a speculative floor row with zero support while
             // the sphere is physically airborne inside the preparation skin.
-            bool airborne = BitConverter.ToInt32(save, 36) == 0 || solver == RiceSolverMode.SphereCcd
+            bool airborne = BitConverter.ToInt32(save, 36) == 0 || solver is RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive
                 && currentNormal == 0 && (first.Grains[0].Position.YRaw >> 16) - (first.RadiusRaw >> 16) + 4 * s > s / 160;
             bool? supported = airborne ? null : currentNormal > 0;
             steps.Add(new(first.Tick, accepted, failure, worker, load, atomic, geometry,
@@ -283,7 +285,7 @@ internal static partial class Program
     private static bool SphereSnapshotChecks(RiceSolverMode solver)
     {
         const long s = FixtureUnit;
-        var original = new RiceGrainWorld(2, solver, RiceCollisionShape.Sphere); byte[] cold = original.Save();
+        var original = new RiceGrainWorld(2, solver, RiceCollisionShape.Sphere, 64); byte[] cold = original.Save();
         var copy = original.Grains; copy[0] = default;
         var restored = RiceGrainWorld.Load(cold);
         if (!original.Save().AsSpan().SequenceEqual(cold) || restored.CollisionShape != RiceCollisionShape.Sphere
@@ -300,15 +302,15 @@ internal static partial class Program
         byte[] badAxis = (byte[])cold.Clone(); Array.Clear(badAxis, 48 + 24, 24);
         foreach (byte[] malformed in new[] { Mutate(cold, 32, 0, true), Mutate(cold, 32, 99, true), Mutate(cold, 28, 0, true), badAxis, [..cold, 0] })
             if (!Refused(malformed, RiceSolverMode.PersistentContacts, RiceCollisionShape.Capsule)) return false;
-        char version = solver switch { RiceSolverMode.SphereContacts => '7', RiceSolverMode.SphereCcd => '8', _ => '6' };
+        char version = solver switch { RiceSolverMode.SphereContacts => '7', RiceSolverMode.SphereCcd => '8', RiceSolverMode.SphereAdaptive => '9', _ => '6' };
         if (cold[7] != (byte)version) return false;
-        foreach (char otherVersion in new[] { '6', '7', '8' })
+        foreach (char otherVersion in new[] { '6', '7', '8', '9' })
             if (otherVersion != version && !Refused(WithSphereHeader(cold, otherVersion), RiceSolverMode.SphereCcd, RiceCollisionShape.Sphere)) return false;
-        var wrongMode = solver is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd ? RiceSolverMode.PersistentContacts : RiceSolverMode.SphereContacts;
+        var wrongMode = solver is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive ? RiceSolverMode.PersistentContacts : RiceSolverMode.SphereContacts;
         if (!Refused(Mutate(cold, 28, (int)wrongMode, true), RiceSolverMode.SphereCcd, RiceCollisionShape.Sphere)) return false;
-        foreach (var sphereOnly in new[] { RiceSolverMode.SphereContacts, RiceSolverMode.SphereCcd })
+        foreach (var sphereOnly in new[] { RiceSolverMode.SphereContacts, RiceSolverMode.SphereCcd, RiceSolverMode.SphereAdaptive })
         {
-            try { _ = new RiceGrainWorld(2, sphereOnly, RiceCollisionShape.Capsule); return false; } catch (RigidBodyException) { }
+            try { _ = new RiceGrainWorld(2, sphereOnly, RiceCollisionShape.Capsule, 64); return false; } catch (RigidBodyException) { }
             if (!Refused(cold, sphereOnly, RiceCollisionShape.Capsule)) return false;
         }
         // Invalid source spin must not become valid merely because the target capsule has larger transverse inertia.
@@ -316,7 +318,7 @@ internal static partial class Program
         foreach (var unsupported in new[] { RiceSolverMode.Legacy, RiceSolverMode.CachedContacts })
         {
             try { RiceGrainWorld.Load(cold, unsupported); return false; } catch (RigidBodyException) { }
-            try { _ = new RiceGrainWorld(2, unsupported, RiceCollisionShape.Sphere); return false; } catch (RigidBodyException) { }
+            try { _ = new RiceGrainWorld(2, unsupported, RiceCollisionShape.Sphere, 64); return false; } catch (RigidBodyException) { }
         }
         long radius = original.RadiusRaw >> 16;
         var z = new FixtureVector(0, 0, s);
@@ -324,7 +326,7 @@ internal static partial class Program
         restored = RiceGrainWorld.Load(input); restored.Step(); byte[] warm = restored.Save();
         int contacts = BitConverter.ToInt32(warm, 36), contactData = 48 + restored.Count * 96;
         if (contacts < 1 || !SphereFeatureState(warm, solver, 1, 0, true)) return false;
-        foreach (var mode in new[] { RiceSolverMode.PersistentContacts, RiceSolverMode.LocalContacts, RiceSolverMode.SphereContacts, RiceSolverMode.SphereCcd })
+        foreach (var mode in new[] { RiceSolverMode.PersistentContacts, RiceSolverMode.LocalContacts, RiceSolverMode.SphereContacts, RiceSolverMode.SphereCcd, RiceSolverMode.SphereAdaptive })
         {
             var converted = RiceGrainWorld.Load(warm, mode); byte[] bytes = converted.Save();
             if (converted.CollisionShape != RiceCollisionShape.Sphere || converted.Tick != restored.Tick
@@ -335,7 +337,7 @@ internal static partial class Program
         {
             byte[] capsule = RiceGrainWorld.Load(warm, mode, RiceCollisionShape.Capsule).Save(); int data = SnapshotDataOffset(capsule);
             if (!capsule.AsSpan(data, restored.Count * 96).SequenceEqual(warm.AsSpan(48, restored.Count * 96))) return false;
-            foreach (var sphereOnly in new[] { RiceSolverMode.SphereContacts, RiceSolverMode.SphereCcd })
+            foreach (var sphereOnly in new[] { RiceSolverMode.SphereContacts, RiceSolverMode.SphereCcd, RiceSolverMode.SphereAdaptive })
             { try { RiceGrainWorld.Load(capsule, sphereOnly); return false; } catch (RigidBodyException) { } }
             byte[] sphere = RiceGrainWorld.Load(capsule, solver, RiceCollisionShape.Sphere).Save();
             if (BitConverter.ToInt32(sphere, 36) != 0 || BitConverter.ToInt64(sphere, 40) != 0) return false;

@@ -1,0 +1,1874 @@
+{
+  "conditions": {
+    "parentHead": "86fa9c3443f74ef07716777b1c27eb59783f794c",
+    "dateJst": "2026-10-15",
+    "utc": "2026-10-15T00:04:18.407022+00:00",
+    "normal214Cs7ConfigUnchanged": true,
+    "comparison": "Each candidate same DLL false/true process ABBA. Original W09 warm retained; dry warm32/original reload/measured32, profile=true, own Replay32/Load16 and unchanged oracle. Separate time windows across candidate products cannot be compared as speedups.",
+    "categories": [
+      "static grid AVX2",
+      "Coverage known and completed earlier query",
+      "bowl guard L2 and planar lever"
+    ],
+    "thresholds": {
+      "dtRaw": 1024,
+      "budgetMs": 15.625,
+      "productionPenetrationMm": 0.25,
+      "oraclePenetrationMm": 0.2501,
+      "repairLimit": 32
+    },
+    "startupOnly": true,
+    "finalNormalCSharp": 216,
+    "finalNormalConfigs": 7,
+    "finalAdoption": "static grid SIMD only"
+  },
+  "scope": "Seven same-DLL ABBA groups, eight reports each (56 total); per report warm32, original input reload, measured32, own Replay32/Load16, unchanged double quality oracle. Two source trajectories are repeated, not 56 independent scenes. All OFF reports also byte-exact to prior unchanged numerical baseline. Guard focused late proof-path condition remains unverified/failed and guard is not adopted. Final adoption full Step mean is worse despite local gain; 64Hz not achieved.",
+  "groups": {
+    "grid-v2": {
+      "snapshot": "grid-v2",
+      "feature": "grid",
+      "adopted": false,
+      "windows": {
+        "first": {
+          "off": {
+            "meanMs": 21.135405046875,
+            "medianMs": 17.78632,
+            "overBudget": 42,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 292,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.24675989481601823,
+              "BowlMillimetres": 0.2302031440396135,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "targetGridBatches": 0,
+              "targetGridBuildCalls": 1.15625,
+              "targetGridBuildTicks": 2181314.75,
+              "targetGridScalarVisits": 0,
+              "targetGridVectorVisits": 0
+            },
+            "p95Ms": 42.748583,
+            "maxMs": 58.569092,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 11.671307,
+              "Velocity": 5.17998984375,
+              "CoverageTreeQuery": 1.3048470625,
+              "MotionGuard": 1.396450703125
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 44,
+              "SegmentRetries": 10,
+              "BodyIntegrations": 44000,
+              "VelocitySolves": 694878,
+              "PositionRepairs": 0
+            }
+          },
+          "on": {
+            "meanMs": 19.300138640625,
+            "medianMs": 15.566859000000001,
+            "overBudget": 31,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 292,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.24675989481601823,
+              "BowlMillimetres": 0.2302031440396135,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "targetGridBatches": 7371.09375,
+              "targetGridBuildCalls": 1.15625,
+              "targetGridBuildTicks": 1886687.296875,
+              "targetGridScalarVisits": 20183.96875,
+              "targetGridVectorVisits": 29484.375
+            },
+            "p95Ms": 37.991015,
+            "maxMs": 84.587624,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 10.637409703125,
+              "Velocity": 4.802357390625,
+              "CoverageTreeQuery": 1.1993916875,
+              "MotionGuard": 1.285092578125
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 44,
+              "SegmentRetries": 10,
+              "BodyIntegrations": 44000,
+              "VelocitySolves": 694878,
+              "PositionRepairs": 0
+            }
+          }
+        },
+        "second": {
+          "off": {
+            "meanMs": 23.37925965625,
+            "medianMs": 19.829812500000003,
+            "overBudget": 46,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 284,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.2464223107699992,
+              "BowlMillimetres": 0.20859273761208996,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "targetGridBatches": 0,
+              "targetGridBuildCalls": 1.375,
+              "targetGridBuildTicks": 2311491.84375,
+              "targetGridScalarVisits": 0,
+              "targetGridVectorVisits": 0
+            },
+            "p95Ms": 51.297236,
+            "maxMs": 62.214223,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 12.09076775,
+              "Velocity": 5.7054965,
+              "CoverageTreeQuery": 1.214578375,
+              "MotionGuard": 1.276155234375
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 49,
+              "SegmentRetries": 15,
+              "BodyIntegrations": 49000,
+              "VelocitySolves": 790941,
+              "PositionRepairs": 0
+            }
+          },
+          "on": {
+            "meanMs": 22.66771625,
+            "medianMs": 19.32707,
+            "overBudget": 45,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 284,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.2464223107699992,
+              "BowlMillimetres": 0.20859273761208996,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "targetGridBatches": 8824.34375,
+              "targetGridBuildCalls": 1.375,
+              "targetGridBuildTicks": 2523347.109375,
+              "targetGridScalarVisits": 23912,
+              "targetGridVectorVisits": 35297.375
+            },
+            "p95Ms": 53.494199,
+            "maxMs": 89.877554,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 11.048699734375,
+              "Velocity": 6.066195359375,
+              "CoverageTreeQuery": 1.084407359375,
+              "MotionGuard": 1.199279421875
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 49,
+              "SegmentRetries": 15,
+              "BodyIntegrations": 49000,
+              "VelocitySolves": 790941,
+              "PositionRepairs": 0
+            }
+          }
+        }
+      },
+      "cross": {
+        "first": {
+          "saveBytesEqual": {
+            "Warm": true,
+            "Measured": true
+          },
+          "differentRows": {
+            "Warm": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            },
+            "Measured": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            }
+          }
+        },
+        "second": {
+          "saveBytesEqual": {
+            "Warm": true,
+            "Measured": true
+          },
+          "differentRows": {
+            "Warm": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            },
+            "Measured": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            }
+          }
+        }
+      },
+      "product": {
+        "Engine.Physics.dll": "ae03473fecd01b78caacb04df1a68f84a5ecbb3ecc9c324e19f5f56036247f71",
+        "Engine.Physics.RiceRuntime.Probe.dll": "64d3d7e65c4a413876f7894f2ba23e0390d5a6d0390c9a375c2ad7850657bf94"
+      }
+    },
+    "coverage-known": {
+      "snapshot": "coverage",
+      "feature": "coverage-known",
+      "adopted": false,
+      "windows": {
+        "first": {
+          "off": {
+            "meanMs": 18.444905546875,
+            "medianMs": 14.629469,
+            "overBudget": 25,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 292,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.24675989481601823,
+              "BowlMillimetres": 0.2302031440396135,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "targetCoverageBatchFailures": 0,
+              "targetCoverageBatches": 2.6875,
+              "targetCoverageCompletedQueries": 458.46875,
+              "targetCoverageKnownSkips": 0,
+              "targetCoverageLeafOverlapTests": 22048.15625,
+              "targetCoverageMembershipLookups": 0,
+              "targetCoverageOverlapTests": 91344.78125,
+              "targetCoverageSymmetricSkips": 0
+            },
+            "p95Ms": 37.835982,
+            "maxMs": 57.620832,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 10.143646921875,
+              "Velocity": 4.603826390625,
+              "CoverageTreeQuery": 1.397765234375,
+              "MotionGuard": 1.050047953125
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 44,
+              "SegmentRetries": 10,
+              "BodyIntegrations": 44000,
+              "VelocitySolves": 694878,
+              "PositionRepairs": 0
+            }
+          },
+          "on": {
+            "meanMs": 19.387042546875,
+            "medianMs": 14.847693,
+            "overBudget": 28,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 292,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.24675989481601823,
+              "BowlMillimetres": 0.2302031440396135,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "targetCoverageBatchFailures": 0,
+              "targetCoverageBatches": 2.6875,
+              "targetCoverageCompletedQueries": 458.46875,
+              "targetCoverageKnownSkips": 9881.75,
+              "targetCoverageLeafOverlapTests": 12166.40625,
+              "targetCoverageMembershipLookups": 21589.6875,
+              "targetCoverageOverlapTests": 81463.03125,
+              "targetCoverageSymmetricSkips": 0
+            },
+            "p95Ms": 42.210298,
+            "maxMs": 71.905678,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 10.7324984375,
+              "Velocity": 4.914831890625,
+              "CoverageTreeQuery": 1.508572390625,
+              "MotionGuard": 1.242570015625
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 44,
+              "SegmentRetries": 10,
+              "BodyIntegrations": 44000,
+              "VelocitySolves": 694878,
+              "PositionRepairs": 0
+            }
+          }
+        },
+        "second": {
+          "off": {
+            "meanMs": 20.508695828125,
+            "medianMs": 17.9449235,
+            "overBudget": 43,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 284,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.2464223107699992,
+              "BowlMillimetres": 0.20859273761208996,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "targetCoverageBatchFailures": 0,
+              "targetCoverageBatches": 2.96875,
+              "targetCoverageCompletedQueries": 414.40625,
+              "targetCoverageKnownSkips": 0,
+              "targetCoverageLeafOverlapTests": 20076.5,
+              "targetCoverageMembershipLookups": 0,
+              "targetCoverageOverlapTests": 83614.28125,
+              "targetCoverageSymmetricSkips": 0
+            },
+            "p95Ms": 40.555836,
+            "maxMs": 53.358951,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 10.928603484375,
+              "Velocity": 4.977005171875,
+              "CoverageTreeQuery": 1.256809515625,
+              "MotionGuard": 1.133155828125
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 49,
+              "SegmentRetries": 15,
+              "BodyIntegrations": 49000,
+              "VelocitySolves": 790941,
+              "PositionRepairs": 0
+            }
+          },
+          "on": {
+            "meanMs": 20.330843765625,
+            "medianMs": 17.793376000000002,
+            "overBudget": 41,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 284,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.2464223107699992,
+              "BowlMillimetres": 0.20859273761208996,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "targetCoverageBatchFailures": 0,
+              "targetCoverageBatches": 2.96875,
+              "targetCoverageCompletedQueries": 414.40625,
+              "targetCoverageKnownSkips": 9119.9375,
+              "targetCoverageLeafOverlapTests": 10956.5625,
+              "targetCoverageMembershipLookups": 19662.09375,
+              "targetCoverageOverlapTests": 74494.34375,
+              "targetCoverageSymmetricSkips": 0
+            },
+            "p95Ms": 40.045919,
+            "maxMs": 51.530528,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 10.814014859375,
+              "Velocity": 4.950044859375,
+              "CoverageTreeQuery": 1.38316684375,
+              "MotionGuard": 1.111017671875
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 49,
+              "SegmentRetries": 15,
+              "BodyIntegrations": 49000,
+              "VelocitySolves": 790941,
+              "PositionRepairs": 0
+            }
+          }
+        }
+      },
+      "cross": {
+        "first": {
+          "saveBytesEqual": {
+            "Warm": true,
+            "Measured": true
+          },
+          "differentRows": {
+            "Warm": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            },
+            "Measured": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            }
+          }
+        },
+        "second": {
+          "saveBytesEqual": {
+            "Warm": true,
+            "Measured": true
+          },
+          "differentRows": {
+            "Warm": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            },
+            "Measured": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            }
+          }
+        }
+      },
+      "product": {
+        "Engine.Physics.dll": "0ed6fee67f41f994e5727b8f7d81e7fb387e7e0d9019c9abe25c8c9dc77dfcce",
+        "Engine.Physics.RiceRuntime.Probe.dll": "75b191b4c760079c35009fcf279aad9c3336edf2f287a4891f0c02c236c98184"
+      }
+    },
+    "coverage-symmetric": {
+      "snapshot": "coverage",
+      "feature": "coverage-symmetric",
+      "adopted": false,
+      "windows": {
+        "first": {
+          "off": {
+            "meanMs": 20.244829890625,
+            "medianMs": 15.464275,
+            "overBudget": 32,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 292,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.24675989481601823,
+              "BowlMillimetres": 0.2302031440396135,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "targetCoverageBatchFailures": 0,
+              "targetCoverageBatches": 2.6875,
+              "targetCoverageCompletedQueries": 458.46875,
+              "targetCoverageKnownSkips": 0,
+              "targetCoverageLeafOverlapTests": 22048.15625,
+              "targetCoverageMembershipLookups": 0,
+              "targetCoverageOverlapTests": 91344.78125,
+              "targetCoverageSymmetricSkips": 0
+            },
+            "p95Ms": 37.270412,
+            "maxMs": 124.09993,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 11.16615346875,
+              "Velocity": 5.091530046875,
+              "CoverageTreeQuery": 1.362557265625,
+              "MotionGuard": 1.301955140625
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 44,
+              "SegmentRetries": 10,
+              "BodyIntegrations": 44000,
+              "VelocitySolves": 694878,
+              "PositionRepairs": 0
+            }
+          },
+          "on": {
+            "meanMs": 19.136638015625,
+            "medianMs": 14.912653,
+            "overBudget": 27,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 292,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.24675989481601823,
+              "BowlMillimetres": 0.2302031440396135,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "targetCoverageBatchFailures": 0,
+              "targetCoverageBatches": 2.6875,
+              "targetCoverageCompletedQueries": 458.46875,
+              "targetCoverageKnownSkips": 0,
+              "targetCoverageLeafOverlapTests": 17167.03125,
+              "targetCoverageMembershipLookups": 0,
+              "targetCoverageOverlapTests": 86463.65625,
+              "targetCoverageSymmetricSkips": 4881.125
+            },
+            "p95Ms": 37.974539,
+            "maxMs": 59.17238,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 10.597433578125,
+              "Velocity": 4.942462015625,
+              "CoverageTreeQuery": 1.445724796875,
+              "MotionGuard": 1.085682109375
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 44,
+              "SegmentRetries": 10,
+              "BodyIntegrations": 44000,
+              "VelocitySolves": 694878,
+              "PositionRepairs": 0
+            }
+          }
+        },
+        "second": {
+          "off": {
+            "meanMs": 21.013691234375,
+            "medianMs": 18.922664500000003,
+            "overBudget": 43,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 284,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.2464223107699992,
+              "BowlMillimetres": 0.20859273761208996,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "targetCoverageBatchFailures": 0,
+              "targetCoverageBatches": 2.96875,
+              "targetCoverageCompletedQueries": 414.40625,
+              "targetCoverageKnownSkips": 0,
+              "targetCoverageLeafOverlapTests": 20076.5,
+              "targetCoverageMembershipLookups": 0,
+              "targetCoverageOverlapTests": 83614.28125,
+              "targetCoverageSymmetricSkips": 0
+            },
+            "p95Ms": 39.784751,
+            "maxMs": 56.114243,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 11.1234469375,
+              "Velocity": 5.09997496875,
+              "CoverageTreeQuery": 1.226684109375,
+              "MotionGuard": 1.1271673125
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 49,
+              "SegmentRetries": 15,
+              "BodyIntegrations": 49000,
+              "VelocitySolves": 790941,
+              "PositionRepairs": 0
+            }
+          },
+          "on": {
+            "meanMs": 21.143670875,
+            "medianMs": 18.986159999999998,
+            "overBudget": 42,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 284,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.2464223107699992,
+              "BowlMillimetres": 0.20859273761208996,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "targetCoverageBatchFailures": 0,
+              "targetCoverageBatches": 2.96875,
+              "targetCoverageCompletedQueries": 414.40625,
+              "targetCoverageKnownSkips": 0,
+              "targetCoverageLeafOverlapTests": 15833.03125,
+              "targetCoverageMembershipLookups": 0,
+              "targetCoverageOverlapTests": 79370.8125,
+              "targetCoverageSymmetricSkips": 4243.46875
+            },
+            "p95Ms": 42.079088,
+            "maxMs": 59.274116,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 11.287304109375,
+              "Velocity": 5.17961384375,
+              "CoverageTreeQuery": 1.307592125,
+              "MotionGuard": 1.18661115625
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 49,
+              "SegmentRetries": 15,
+              "BodyIntegrations": 49000,
+              "VelocitySolves": 790941,
+              "PositionRepairs": 0
+            }
+          }
+        }
+      },
+      "cross": {
+        "first": {
+          "saveBytesEqual": {
+            "Warm": true,
+            "Measured": true
+          },
+          "differentRows": {
+            "Warm": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            },
+            "Measured": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            }
+          }
+        },
+        "second": {
+          "saveBytesEqual": {
+            "Warm": true,
+            "Measured": true
+          },
+          "differentRows": {
+            "Warm": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            },
+            "Measured": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            }
+          }
+        }
+      },
+      "product": {
+        "Engine.Physics.dll": "0ed6fee67f41f994e5727b8f7d81e7fb387e7e0d9019c9abe25c8c9dc77dfcce",
+        "Engine.Physics.RiceRuntime.Probe.dll": "75b191b4c760079c35009fcf279aad9c3336edf2f287a4891f0c02c236c98184"
+      }
+    },
+    "guard-l2": {
+      "snapshot": "guard",
+      "feature": "guard-l2",
+      "adopted": false,
+      "windows": {
+        "first": {
+          "off": {
+            "meanMs": 19.78542259375,
+            "medianMs": 15.307211,
+            "overBudget": 31,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 292,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.24675989481601823,
+              "BowlMillimetres": 0.2302031440396135,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "adaptiveBowlGuardCalls": 0,
+              "adaptiveBowlGuardFallbackRows": 0,
+              "adaptiveBowlGuardL2Attempts": 0,
+              "adaptiveBowlGuardL2Bounded": 0,
+              "adaptiveBowlGuardL2Fallbacks": 0,
+              "adaptiveBowlGuardL2Tightened": 0,
+              "adaptiveBowlGuardOldBudgetRejects": 0,
+              "adaptiveBowlGuardPlanarAttempts": 0,
+              "adaptiveBowlGuardPlanarBounded": 0,
+              "adaptiveBowlGuardPlanarFallbacks": 0,
+              "adaptiveBowlGuardPlanarTightened": 0,
+              "adaptiveBowlGuardRecoveredBudgetRows": 0,
+              "adaptiveBowlGuardRecoveredLipRows": 0,
+              "adaptiveBowlGuardRelativeSavedRaw": 0,
+              "adaptiveBowlGuardRotationSavedRaw": 0,
+              "adaptiveBowlGuardTightenedRows": 0
+            },
+            "p95Ms": 39.264956,
+            "maxMs": 83.372234,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 10.832682375,
+              "Velocity": 5.051037328125,
+              "CoverageTreeQuery": 1.281005875,
+              "MotionGuard": 1.262206109375
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 44,
+              "SegmentRetries": 10,
+              "BodyIntegrations": 44000,
+              "VelocitySolves": 694878,
+              "PositionRepairs": 0
+            }
+          },
+          "on": {
+            "meanMs": 21.9869579375,
+            "medianMs": 18.347951000000002,
+            "overBudget": 40,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 260,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.2452552187988427,
+              "BowlMillimetres": 0.21147910156621208,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "adaptiveBowlGuardCalls": 1.625,
+              "adaptiveBowlGuardFallbackRows": 0.21875,
+              "adaptiveBowlGuardL2Attempts": 0.21875,
+              "adaptiveBowlGuardL2Bounded": 0.21875,
+              "adaptiveBowlGuardL2Fallbacks": 0,
+              "adaptiveBowlGuardL2Tightened": 0.21875,
+              "adaptiveBowlGuardOldBudgetRejects": 0.21875,
+              "adaptiveBowlGuardPlanarAttempts": 0,
+              "adaptiveBowlGuardPlanarBounded": 0,
+              "adaptiveBowlGuardPlanarFallbacks": 0,
+              "adaptiveBowlGuardPlanarTightened": 0,
+              "adaptiveBowlGuardRecoveredBudgetRows": 0.09375,
+              "adaptiveBowlGuardRecoveredLipRows": 0,
+              "adaptiveBowlGuardRelativeSavedRaw": 548.59375,
+              "adaptiveBowlGuardRotationSavedRaw": 0,
+              "adaptiveBowlGuardTightenedRows": 0.21875
+            },
+            "p95Ms": 41.094785,
+            "maxMs": 51.776311,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 11.869062765625,
+              "Velocity": 4.7877626875,
+              "CoverageTreeQuery": 1.185316171875,
+              "MotionGuard": 1.305529875
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 42,
+              "SegmentRetries": 10,
+              "BodyIntegrations": 42000,
+              "VelocitySolves": 676230,
+              "PositionRepairs": 0
+            }
+          }
+        },
+        "second": {
+          "off": {
+            "meanMs": 32.11723328125,
+            "medianMs": 26.510401,
+            "overBudget": 52,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 284,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.2464223107699992,
+              "BowlMillimetres": 0.20859273761208996,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "adaptiveBowlGuardCalls": 0,
+              "adaptiveBowlGuardFallbackRows": 0,
+              "adaptiveBowlGuardL2Attempts": 0,
+              "adaptiveBowlGuardL2Bounded": 0,
+              "adaptiveBowlGuardL2Fallbacks": 0,
+              "adaptiveBowlGuardL2Tightened": 0,
+              "adaptiveBowlGuardOldBudgetRejects": 0,
+              "adaptiveBowlGuardPlanarAttempts": 0,
+              "adaptiveBowlGuardPlanarBounded": 0,
+              "adaptiveBowlGuardPlanarFallbacks": 0,
+              "adaptiveBowlGuardPlanarTightened": 0,
+              "adaptiveBowlGuardRecoveredBudgetRows": 0,
+              "adaptiveBowlGuardRecoveredLipRows": 0,
+              "adaptiveBowlGuardRelativeSavedRaw": 0,
+              "adaptiveBowlGuardRotationSavedRaw": 0,
+              "adaptiveBowlGuardTightenedRows": 0
+            },
+            "p95Ms": 61.09221,
+            "maxMs": 148.758217,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 16.66151034375,
+              "Velocity": 8.02909284375,
+              "CoverageTreeQuery": 1.52557009375,
+              "MotionGuard": 1.635558734375
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 49,
+              "SegmentRetries": 15,
+              "BodyIntegrations": 49000,
+              "VelocitySolves": 790941,
+              "PositionRepairs": 0
+            }
+          },
+          "on": {
+            "meanMs": 23.33825378125,
+            "medianMs": 18.658551000000003,
+            "overBudget": 42,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 284,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.2464223107699992,
+              "BowlMillimetres": 0.20859273761208996,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "adaptiveBowlGuardCalls": 2.1875,
+              "adaptiveBowlGuardFallbackRows": 0.59375,
+              "adaptiveBowlGuardL2Attempts": 0.59375,
+              "adaptiveBowlGuardL2Bounded": 0.59375,
+              "adaptiveBowlGuardL2Fallbacks": 0,
+              "adaptiveBowlGuardL2Tightened": 0.59375,
+              "adaptiveBowlGuardOldBudgetRejects": 0.53125,
+              "adaptiveBowlGuardPlanarAttempts": 0,
+              "adaptiveBowlGuardPlanarBounded": 0,
+              "adaptiveBowlGuardPlanarFallbacks": 0,
+              "adaptiveBowlGuardPlanarTightened": 0,
+              "adaptiveBowlGuardRecoveredBudgetRows": 0.1875,
+              "adaptiveBowlGuardRecoveredLipRows": 0,
+              "adaptiveBowlGuardRelativeSavedRaw": 1306.625,
+              "adaptiveBowlGuardRotationSavedRaw": 0,
+              "adaptiveBowlGuardTightenedRows": 0.59375
+            },
+            "p95Ms": 47.428806,
+            "maxMs": 82.929577,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 12.1189454375,
+              "Velocity": 5.504520296875,
+              "CoverageTreeQuery": 1.299759546875,
+              "MotionGuard": 1.407343796875
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 49,
+              "SegmentRetries": 15,
+              "BodyIntegrations": 49000,
+              "VelocitySolves": 790941,
+              "PositionRepairs": 0
+            }
+          }
+        }
+      },
+      "cross": {
+        "first": {
+          "saveBytesEqual": {
+            "Warm": false,
+            "Measured": false
+          },
+          "differentRows": {
+            "Warm": {
+              "SaveSha256": 32,
+              "Statistics": 32,
+              "AdaptiveWork": 32,
+              "CoverageWork": 32,
+              "GeometryWork": 32
+            },
+            "Measured": {
+              "SaveSha256": 32,
+              "Statistics": 32,
+              "AdaptiveWork": 32,
+              "CoverageWork": 32,
+              "GeometryWork": 32
+            }
+          }
+        },
+        "second": {
+          "saveBytesEqual": {
+            "Warm": true,
+            "Measured": true
+          },
+          "differentRows": {
+            "Warm": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            },
+            "Measured": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            }
+          }
+        }
+      },
+      "product": {
+        "Engine.Physics.dll": "63d3f66cfcf73b76d466c0b683b4369f3415addf30c21d2cdf97ff03c555f34f",
+        "Engine.Physics.RiceRuntime.Probe.dll": "98a643231bc957433d12b6cc7481e26eb17e937dcbaf9218d1eaf4b0ed619e8a"
+      }
+    },
+    "guard-planar": {
+      "snapshot": "guard",
+      "feature": "guard-planar",
+      "adopted": false,
+      "windows": {
+        "first": {
+          "off": {
+            "meanMs": 23.027413046875,
+            "medianMs": 19.362213500000003,
+            "overBudget": 42,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 292,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.24675989481601823,
+              "BowlMillimetres": 0.2302031440396135,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "adaptiveBowlGuardCalls": 0,
+              "adaptiveBowlGuardFallbackRows": 0,
+              "adaptiveBowlGuardL2Attempts": 0,
+              "adaptiveBowlGuardL2Bounded": 0,
+              "adaptiveBowlGuardL2Fallbacks": 0,
+              "adaptiveBowlGuardL2Tightened": 0,
+              "adaptiveBowlGuardOldBudgetRejects": 0,
+              "adaptiveBowlGuardPlanarAttempts": 0,
+              "adaptiveBowlGuardPlanarBounded": 0,
+              "adaptiveBowlGuardPlanarFallbacks": 0,
+              "adaptiveBowlGuardPlanarTightened": 0,
+              "adaptiveBowlGuardRecoveredBudgetRows": 0,
+              "adaptiveBowlGuardRecoveredLipRows": 0,
+              "adaptiveBowlGuardRelativeSavedRaw": 0,
+              "adaptiveBowlGuardRotationSavedRaw": 0,
+              "adaptiveBowlGuardTightenedRows": 0
+            },
+            "p95Ms": 50.826762,
+            "maxMs": 68.044211,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 12.44628696875,
+              "Velocity": 5.8749564375,
+              "CoverageTreeQuery": 1.559996578125,
+              "MotionGuard": 1.37371421875
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 44,
+              "SegmentRetries": 10,
+              "BodyIntegrations": 44000,
+              "VelocitySolves": 694878,
+              "PositionRepairs": 0
+            }
+          },
+          "on": {
+            "meanMs": 23.676326109375,
+            "medianMs": 16.1480785,
+            "overBudget": 34,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 292,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.24675989481601823,
+              "BowlMillimetres": 0.2302031440396135,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "adaptiveBowlGuardCalls": 1.875,
+              "adaptiveBowlGuardFallbackRows": 0.375,
+              "adaptiveBowlGuardL2Attempts": 0,
+              "adaptiveBowlGuardL2Bounded": 0,
+              "adaptiveBowlGuardL2Fallbacks": 0,
+              "adaptiveBowlGuardL2Tightened": 0,
+              "adaptiveBowlGuardOldBudgetRejects": 0.25,
+              "adaptiveBowlGuardPlanarAttempts": 0.375,
+              "adaptiveBowlGuardPlanarBounded": 0.375,
+              "adaptiveBowlGuardPlanarFallbacks": 0,
+              "adaptiveBowlGuardPlanarTightened": 0.28125,
+              "adaptiveBowlGuardRecoveredBudgetRows": 0,
+              "adaptiveBowlGuardRecoveredLipRows": 0,
+              "adaptiveBowlGuardRelativeSavedRaw": 0,
+              "adaptiveBowlGuardRotationSavedRaw": 123.75,
+              "adaptiveBowlGuardTightenedRows": 0.28125
+            },
+            "p95Ms": 74.75127,
+            "maxMs": 81.103624,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 13.36476384375,
+              "Velocity": 5.751576125,
+              "CoverageTreeQuery": 1.705975265625,
+              "MotionGuard": 1.24249025
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 44,
+              "SegmentRetries": 10,
+              "BodyIntegrations": 44000,
+              "VelocitySolves": 694878,
+              "PositionRepairs": 0
+            }
+          }
+        },
+        "second": {
+          "off": {
+            "meanMs": 22.4799459375,
+            "medianMs": 19.824139,
+            "overBudget": 42,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 284,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.2464223107699992,
+              "BowlMillimetres": 0.20859273761208996,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "adaptiveBowlGuardCalls": 0,
+              "adaptiveBowlGuardFallbackRows": 0,
+              "adaptiveBowlGuardL2Attempts": 0,
+              "adaptiveBowlGuardL2Bounded": 0,
+              "adaptiveBowlGuardL2Fallbacks": 0,
+              "adaptiveBowlGuardL2Tightened": 0,
+              "adaptiveBowlGuardOldBudgetRejects": 0,
+              "adaptiveBowlGuardPlanarAttempts": 0,
+              "adaptiveBowlGuardPlanarBounded": 0,
+              "adaptiveBowlGuardPlanarFallbacks": 0,
+              "adaptiveBowlGuardPlanarTightened": 0,
+              "adaptiveBowlGuardRecoveredBudgetRows": 0,
+              "adaptiveBowlGuardRecoveredLipRows": 0,
+              "adaptiveBowlGuardRelativeSavedRaw": 0,
+              "adaptiveBowlGuardRotationSavedRaw": 0,
+              "adaptiveBowlGuardTightenedRows": 0
+            },
+            "p95Ms": 42.741526,
+            "maxMs": 77.547305,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 11.91729409375,
+              "Velocity": 5.704823828125,
+              "CoverageTreeQuery": 1.15446575,
+              "MotionGuard": 1.193368078125
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 49,
+              "SegmentRetries": 15,
+              "BodyIntegrations": 49000,
+              "VelocitySolves": 790941,
+              "PositionRepairs": 0
+            }
+          },
+          "on": {
+            "meanMs": 25.290380046875,
+            "medianMs": 19.250192,
+            "overBudget": 46,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 284,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.2464223107699992,
+              "BowlMillimetres": 0.20859273761208996,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "adaptiveBowlGuardCalls": 2.1875,
+              "adaptiveBowlGuardFallbackRows": 0.34375,
+              "adaptiveBowlGuardL2Attempts": 0,
+              "adaptiveBowlGuardL2Bounded": 0,
+              "adaptiveBowlGuardL2Fallbacks": 0,
+              "adaptiveBowlGuardL2Tightened": 0,
+              "adaptiveBowlGuardOldBudgetRejects": 0.34375,
+              "adaptiveBowlGuardPlanarAttempts": 0.34375,
+              "adaptiveBowlGuardPlanarBounded": 0.34375,
+              "adaptiveBowlGuardPlanarFallbacks": 0,
+              "adaptiveBowlGuardPlanarTightened": 0.28125,
+              "adaptiveBowlGuardRecoveredBudgetRows": 0,
+              "adaptiveBowlGuardRecoveredLipRows": 0,
+              "adaptiveBowlGuardRelativeSavedRaw": 0,
+              "adaptiveBowlGuardRotationSavedRaw": 298.8125,
+              "adaptiveBowlGuardTightenedRows": 0.28125
+            },
+            "p95Ms": 62.425391,
+            "maxMs": 93.539778,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 13.481601328125,
+              "Velocity": 6.275481546875,
+              "CoverageTreeQuery": 1.3539275625,
+              "MotionGuard": 1.509309671875
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 49,
+              "SegmentRetries": 15,
+              "BodyIntegrations": 49000,
+              "VelocitySolves": 790941,
+              "PositionRepairs": 0
+            }
+          }
+        }
+      },
+      "cross": {
+        "first": {
+          "saveBytesEqual": {
+            "Warm": true,
+            "Measured": true
+          },
+          "differentRows": {
+            "Warm": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            },
+            "Measured": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            }
+          }
+        },
+        "second": {
+          "saveBytesEqual": {
+            "Warm": true,
+            "Measured": true
+          },
+          "differentRows": {
+            "Warm": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            },
+            "Measured": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            }
+          }
+        }
+      },
+      "product": {
+        "Engine.Physics.dll": "63d3f66cfcf73b76d466c0b683b4369f3415addf30c21d2cdf97ff03c555f34f",
+        "Engine.Physics.RiceRuntime.Probe.dll": "98a643231bc957433d12b6cc7481e26eb17e937dcbaf9218d1eaf4b0ed619e8a"
+      }
+    },
+    "guard-both": {
+      "snapshot": "guard",
+      "feature": "guard-both",
+      "adopted": false,
+      "windows": {
+        "first": {
+          "off": {
+            "meanMs": 21.7430355625,
+            "medianMs": 15.8601605,
+            "overBudget": 33,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 292,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.24675989481601823,
+              "BowlMillimetres": 0.2302031440396135,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "adaptiveBowlGuardCalls": 0,
+              "adaptiveBowlGuardFallbackRows": 0,
+              "adaptiveBowlGuardL2Attempts": 0,
+              "adaptiveBowlGuardL2Bounded": 0,
+              "adaptiveBowlGuardL2Fallbacks": 0,
+              "adaptiveBowlGuardL2Tightened": 0,
+              "adaptiveBowlGuardOldBudgetRejects": 0,
+              "adaptiveBowlGuardPlanarAttempts": 0,
+              "adaptiveBowlGuardPlanarBounded": 0,
+              "adaptiveBowlGuardPlanarFallbacks": 0,
+              "adaptiveBowlGuardPlanarTightened": 0,
+              "adaptiveBowlGuardRecoveredBudgetRows": 0,
+              "adaptiveBowlGuardRecoveredLipRows": 0,
+              "adaptiveBowlGuardRelativeSavedRaw": 0,
+              "adaptiveBowlGuardRotationSavedRaw": 0,
+              "adaptiveBowlGuardTightenedRows": 0
+            },
+            "p95Ms": 40.464146,
+            "maxMs": 113.587896,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 12.3392966875,
+              "Velocity": 5.22303440625,
+              "CoverageTreeQuery": 1.43530359375,
+              "MotionGuard": 1.2562154375
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 44,
+              "SegmentRetries": 10,
+              "BodyIntegrations": 44000,
+              "VelocitySolves": 694878,
+              "PositionRepairs": 0
+            }
+          },
+          "on": {
+            "meanMs": 20.831780062500002,
+            "medianMs": 17.8191395,
+            "overBudget": 38,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 260,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.2452552187988427,
+              "BowlMillimetres": 0.21147910156621208,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "adaptiveBowlGuardCalls": 1.625,
+              "adaptiveBowlGuardFallbackRows": 0.21875,
+              "adaptiveBowlGuardL2Attempts": 0.21875,
+              "adaptiveBowlGuardL2Bounded": 0.21875,
+              "adaptiveBowlGuardL2Fallbacks": 0,
+              "adaptiveBowlGuardL2Tightened": 0.21875,
+              "adaptiveBowlGuardOldBudgetRejects": 0.21875,
+              "adaptiveBowlGuardPlanarAttempts": 0.21875,
+              "adaptiveBowlGuardPlanarBounded": 0.21875,
+              "adaptiveBowlGuardPlanarFallbacks": 0,
+              "adaptiveBowlGuardPlanarTightened": 0.21875,
+              "adaptiveBowlGuardRecoveredBudgetRows": 0.09375,
+              "adaptiveBowlGuardRecoveredLipRows": 0,
+              "adaptiveBowlGuardRelativeSavedRaw": 548.59375,
+              "adaptiveBowlGuardRotationSavedRaw": 50.125,
+              "adaptiveBowlGuardTightenedRows": 0.21875
+            },
+            "p95Ms": 37.888,
+            "maxMs": 42.610949,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 11.0283691875,
+              "Velocity": 4.572686171875,
+              "CoverageTreeQuery": 1.250997609375,
+              "MotionGuard": 1.074823203125
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 42,
+              "SegmentRetries": 10,
+              "BodyIntegrations": 42000,
+              "VelocitySolves": 676230,
+              "PositionRepairs": 0
+            }
+          }
+        },
+        "second": {
+          "off": {
+            "meanMs": 28.795980078125,
+            "medianMs": 23.0543895,
+            "overBudget": 53,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 284,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.2464223107699992,
+              "BowlMillimetres": 0.20859273761208996,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "adaptiveBowlGuardCalls": 0,
+              "adaptiveBowlGuardFallbackRows": 0,
+              "adaptiveBowlGuardL2Attempts": 0,
+              "adaptiveBowlGuardL2Bounded": 0,
+              "adaptiveBowlGuardL2Fallbacks": 0,
+              "adaptiveBowlGuardL2Tightened": 0,
+              "adaptiveBowlGuardOldBudgetRejects": 0,
+              "adaptiveBowlGuardPlanarAttempts": 0,
+              "adaptiveBowlGuardPlanarBounded": 0,
+              "adaptiveBowlGuardPlanarFallbacks": 0,
+              "adaptiveBowlGuardPlanarTightened": 0,
+              "adaptiveBowlGuardRecoveredBudgetRows": 0,
+              "adaptiveBowlGuardRecoveredLipRows": 0,
+              "adaptiveBowlGuardRelativeSavedRaw": 0,
+              "adaptiveBowlGuardRotationSavedRaw": 0,
+              "adaptiveBowlGuardTightenedRows": 0
+            },
+            "p95Ms": 63.78291,
+            "maxMs": 148.630031,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 16.109134203125,
+              "Velocity": 6.836033390625,
+              "CoverageTreeQuery": 1.326160828125,
+              "MotionGuard": 1.612447234375
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 49,
+              "SegmentRetries": 15,
+              "BodyIntegrations": 49000,
+              "VelocitySolves": 790941,
+              "PositionRepairs": 0
+            }
+          },
+          "on": {
+            "meanMs": 25.0422695,
+            "medianMs": 21.153297000000002,
+            "overBudget": 47,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 284,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.2464223107699992,
+              "BowlMillimetres": 0.20859273761208996,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {
+              "adaptiveBowlGuardCalls": 2.1875,
+              "adaptiveBowlGuardFallbackRows": 0.6875,
+              "adaptiveBowlGuardL2Attempts": 0.6875,
+              "adaptiveBowlGuardL2Bounded": 0.6875,
+              "adaptiveBowlGuardL2Fallbacks": 0,
+              "adaptiveBowlGuardL2Tightened": 0.6875,
+              "adaptiveBowlGuardOldBudgetRejects": 0.625,
+              "adaptiveBowlGuardPlanarAttempts": 0.6875,
+              "adaptiveBowlGuardPlanarBounded": 0.6875,
+              "adaptiveBowlGuardPlanarFallbacks": 0,
+              "adaptiveBowlGuardPlanarTightened": 0.5625,
+              "adaptiveBowlGuardRecoveredBudgetRows": 0.28125,
+              "adaptiveBowlGuardRecoveredLipRows": 0,
+              "adaptiveBowlGuardRelativeSavedRaw": 1466.125,
+              "adaptiveBowlGuardRotationSavedRaw": 390.1875,
+              "adaptiveBowlGuardTightenedRows": 0.6875
+            },
+            "p95Ms": 46.953148,
+            "maxMs": 65.795393,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 13.2957228125,
+              "Velocity": 5.76602896875,
+              "CoverageTreeQuery": 1.753655046875,
+              "MotionGuard": 1.41551446875
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 49,
+              "SegmentRetries": 15,
+              "BodyIntegrations": 49000,
+              "VelocitySolves": 790941,
+              "PositionRepairs": 0
+            }
+          }
+        }
+      },
+      "cross": {
+        "first": {
+          "saveBytesEqual": {
+            "Warm": false,
+            "Measured": false
+          },
+          "differentRows": {
+            "Warm": {
+              "SaveSha256": 32,
+              "Statistics": 32,
+              "AdaptiveWork": 32,
+              "CoverageWork": 32,
+              "GeometryWork": 32
+            },
+            "Measured": {
+              "SaveSha256": 32,
+              "Statistics": 32,
+              "AdaptiveWork": 32,
+              "CoverageWork": 32,
+              "GeometryWork": 32
+            }
+          }
+        },
+        "second": {
+          "saveBytesEqual": {
+            "Warm": true,
+            "Measured": true
+          },
+          "differentRows": {
+            "Warm": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            },
+            "Measured": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            }
+          }
+        }
+      },
+      "product": {
+        "Engine.Physics.dll": "63d3f66cfcf73b76d466c0b683b4369f3415addf30c21d2cdf97ff03c555f34f",
+        "Engine.Physics.RiceRuntime.Probe.dll": "98a643231bc957433d12b6cc7481e26eb17e937dcbaf9218d1eaf4b0ed619e8a"
+      }
+    },
+    "final-grid": {
+      "snapshot": "final-grid",
+      "feature": "grid",
+      "adopted": true,
+      "windows": {
+        "first": {
+          "off": {
+            "meanMs": 18.90153340625,
+            "medianMs": 14.941106000000001,
+            "overBudget": 28,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 292,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.24675989481601823,
+              "BowlMillimetres": 0.2302031440396135,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {},
+            "p95Ms": 38.547368,
+            "maxMs": 56.587773,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 10.243781015625,
+              "Velocity": 4.791810046875,
+              "CoverageTreeQuery": 1.222605265625,
+              "MotionGuard": 1.102994796875
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 44,
+              "SegmentRetries": 10,
+              "BodyIntegrations": 44000,
+              "VelocitySolves": 694878,
+              "PositionRepairs": 0
+            }
+          },
+          "on": {
+            "meanMs": 19.135753515625,
+            "medianMs": 14.930434,
+            "overBudget": 30,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 292,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.24675989481601823,
+              "BowlMillimetres": 0.2302031440396135,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {},
+            "p95Ms": 36.525897,
+            "maxMs": 72.40339,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 10.219300609375,
+              "Velocity": 4.985780859375,
+              "CoverageTreeQuery": 1.185829515625,
+              "MotionGuard": 1.091756875
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 44,
+              "SegmentRetries": 10,
+              "BodyIntegrations": 44000,
+              "VelocitySolves": 694878,
+              "PositionRepairs": 0
+            }
+          }
+        },
+        "second": {
+          "off": {
+            "meanMs": 21.454591796875,
+            "medianMs": 19.071165,
+            "overBudget": 47,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 284,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.2464223107699992,
+              "BowlMillimetres": 0.20859273761208996,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {},
+            "p95Ms": 40.150055,
+            "maxMs": 53.999142,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 11.432139765625,
+              "Velocity": 5.319568546875,
+              "CoverageTreeQuery": 1.161578328125,
+              "MotionGuard": 1.228932109375
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 49,
+              "SegmentRetries": 15,
+              "BodyIntegrations": 49000,
+              "VelocitySolves": 790941,
+              "PositionRepairs": 0
+            }
+          },
+          "on": {
+            "meanMs": 22.124988921875,
+            "medianMs": 19.172116000000003,
+            "overBudget": 43,
+            "gc": [
+              0,
+              0,
+              0
+            ],
+            "meanAllocatedBytes": 284,
+            "qualityMax": {
+              "PairChecks": 499500,
+              "PairMillimetres": 0.2464223107699992,
+              "BowlMillimetres": 0.20859273761208996,
+              "FloorMillimetres": 0
+            },
+            "targetMean": {},
+            "p95Ms": 51.009805,
+            "maxMs": 81.290183,
+            "count": 64,
+            "phaseMeanMs": {
+              "Preparation": 11.2054229375,
+              "Velocity": 5.428640765625,
+              "CoverageTreeQuery": 1.106253171875,
+              "MotionGuard": 1.170424765625
+            },
+            "statisticsTotalsPerTrajectory": {
+              "Substeps": 49,
+              "SegmentRetries": 15,
+              "BodyIntegrations": 49000,
+              "VelocitySolves": 790941,
+              "PositionRepairs": 0
+            }
+          }
+        }
+      },
+      "cross": {
+        "first": {
+          "saveBytesEqual": {
+            "Warm": true,
+            "Measured": true
+          },
+          "differentRows": {
+            "Warm": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            },
+            "Measured": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            }
+          }
+        },
+        "second": {
+          "saveBytesEqual": {
+            "Warm": true,
+            "Measured": true
+          },
+          "differentRows": {
+            "Warm": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            },
+            "Measured": {
+              "SaveSha256": 0,
+              "Statistics": 0,
+              "AdaptiveWork": 0,
+              "CoverageWork": 0,
+              "GeometryWork": 0
+            }
+          }
+        }
+      },
+      "product": {
+        "Engine.Physics.dll": "5930bac35bb3affef9367ee0585c0f7824bab03e54f168c355bb09a506ec3873",
+        "Engine.Physics.RiceRuntime.Probe.dll": "4e4e6c001b9d867c2bd7865f6d1e85381dd6f68a11281d10d75dfc6ca8627574"
+      }
+    }
+  },
+  "pairedStaticBuildCost": {
+    "prototype": {
+      "first": {
+        "offMedianMs": 1.4433,
+        "onMedianMs": 1.17805,
+        "offMeanMs": 1.8114857421875,
+        "onMeanMs": 1.5959439453125,
+        "onMedianLowerSamples": 30,
+        "samples": 32,
+        "perModeCalls": 512
+      },
+      "second": {
+        "offMedianMs": 1.41485,
+        "onMedianMs": 1.179,
+        "offMeanMs": 1.7120408203125,
+        "onMeanMs": 1.409780859375,
+        "onMedianLowerSamples": 31,
+        "samples": 32,
+        "perModeCalls": 512
+      }
+    },
+    "adoption": {
+      "first": {
+        "offMedianMs": 1.4031,
+        "onMedianMs": 1.2135,
+        "offMeanMs": 1.4929806640625,
+        "onMeanMs": 1.339019921875,
+        "onMedianLowerSamples": 31,
+        "samples": 32,
+        "perModeCalls": 512
+      },
+      "second": {
+        "offMedianMs": 1.4022000000000001,
+        "onMedianMs": 1.20635,
+        "offMeanMs": 1.7641572265625,
+        "onMeanMs": 1.5270041015625,
+        "onMedianLowerSamples": 28,
+        "samples": 32,
+        "perModeCalls": 512
+      }
+    }
+  },
+  "fixtures": {
+    "grid-v2-focused": {
+      "Passed": true,
+      "Avx2": true,
+      "MaskCases": 260,
+      "RoundingCases": 18,
+      "RosterCases": 17,
+      "CapacityCases": 5,
+      "RefusalCases": 2,
+      "Scope": "BigInteger RNE/axis oracle, original scalar ordered grid and refusal prefix, tails/cell/key boundaries, actual Step rejected Save29/public work/timing/diagnostic retention. Only current CPU AVX2 execution; fallback source remains scalar.",
+      "Failures": []
+    },
+    "coverage-focused": {
+      "Passed": true,
+      "Comparisons": 42,
+      "CapacityCases": 3,
+      "LifecycleCases": 5,
+      "BoundaryCases": 3,
+      "OverflowCases": 1,
+      "RefusalCases": 4,
+      "KnownElisions": 20,
+      "SymmetricElisions": 32,
+      "BitmapPayloadBytes1000": 128,
+      "Scope": "Original OFF traversal versus independent known/symmetric/BOTH flags. Logical node/leaf/pair visits and ordered pair/membership/capacity prefixes exact; touching/extreme/bitmap boundaries, standalone/cold/Begin/retry receipt lifecycle, original checked prediction overflow and actual full-Step capacity refusal preserve accepted Save29/public work/timing/diagnostic. Tree is a valid synthetic binary AABB hierarchy; no whole-scene timing or fresh quality claim. Bitmap1000 raw payload128 bytes; ordinary W09 replay/load/quality belongs to the separate runtime comparison.",
+      "Failures": []
+    },
+    "guard-v3-focused": {
+      "Passed": false,
+      "Scope": "Bounded BigInteger ceil-norm/metric checks, authored z-only pose proof, direct full guard recovery/budget/old overflow, three independent private modes with own replay/load and double all-pair/bowl/floor quality, and actual late refused Step state retention. No performance claim; no threshold or repair relaxation.",
+      "NormCases": 161,
+      "RelativeCases": 168,
+      "LeverCases": 15,
+      "AuthoredMetricCases": 13147,
+      "GuardCases": 5,
+      "OverflowCases": 2,
+      "ReplayTicks": 18,
+      "LoadTicks": 9,
+      "Refusals": 9,
+      "RecoveryCases": 3,
+      "ObservedFallbackRows": 9,
+      "Failures": [
+        "late-refusal-proof-1-0-actual-rows-0",
+        "late-refusal-proof-1-1-actual-rows-0",
+        "late-refusal-proof-1-2-actual-rows-0",
+        "late-refusal-proof-2-0-actual-rows-0",
+        "late-refusal-proof-2-1-actual-rows-0",
+        "late-refusal-proof-2-2-actual-rows-0",
+        "late-refusal-proof-3-0-actual-rows-0",
+        "late-refusal-proof-3-1-actual-rows-0",
+        "late-refusal-proof-3-2-actual-rows-0"
+      ]
+    },
+    "final-grid-focused": {
+      "Passed": true,
+      "Avx2": true,
+      "MaskCases": 260,
+      "RoundingCases": 18,
+      "RosterCases": 17,
+      "CapacityCases": 5,
+      "RefusalCases": 2,
+      "Scope": "BigInteger RNE/axis oracle, original scalar ordered grid and refusal prefix, tails/cell/key boundaries, actual Step rejected Save29/public work/timing/diagnostic retention. Only current CPU AVX2 execution; fallback source remains scalar.",
+      "Failures": []
+    },
+    "final-grid-avx2-disabled": {
+      "Passed": true,
+      "Avx2": false,
+      "MaskCases": 0,
+      "RoundingCases": 18,
+      "RosterCases": 17,
+      "CapacityCases": 0,
+      "RefusalCases": 2,
+      "Scope": "BigInteger RNE/axis oracle, original scalar ordered grid and refusal prefix, tails/cell/key boundaries, actual Step rejected Save29/public work/timing/diagnostic retention. Only current CPU AVX2 execution; fallback source remains scalar.",
+      "Failures": []
+    }
+  },
+  "cgroupDeltas": [
+    {
+      "group": "coverage-known-commands",
+      "nrThrottledDelta": 0,
+      "throttledUsecDelta": 0
+    },
+    {
+      "group": "coverage-symmetric-commands",
+      "nrThrottledDelta": 0,
+      "throttledUsecDelta": 0
+    },
+    {
+      "group": "final-grid-commands",
+      "nrThrottledDelta": 0,
+      "throttledUsecDelta": 0
+    },
+    {
+      "group": "grid-v2-commands",
+      "nrThrottledDelta": 0,
+      "throttledUsecDelta": 0
+    },
+    {
+      "group": "guard-both-commands",
+      "nrThrottledDelta": 0,
+      "throttledUsecDelta": 0
+    },
+    {
+      "group": "guard-l2-commands",
+      "nrThrottledDelta": 0,
+      "throttledUsecDelta": 0
+    },
+    {
+      "group": "guard-planar-commands",
+      "nrThrottledDelta": 0,
+      "throttledUsecDelta": 0
+    }
+  ],
+  "originalBaselineCross": {
+    "reports": 28,
+    "rows": 1792,
+    "exactFullSave29Public42_17_7": true
+  },
+  "legacyCcd": {
+    "freshGrains": 64,
+    "ticks": 16,
+    "fullFinalSaveExact": true,
+    "allTickStatistics29Exact": true,
+    "ownReplayTicks": 16,
+    "ownLoadSuffixTicks": 16
+  }
+}

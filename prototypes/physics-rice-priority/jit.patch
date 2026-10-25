@@ -1,0 +1,30 @@
+--- a/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
++++ b/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
+@@ -177,6 +177,7 @@
+     private void PreparePersistentContacts(GrainBowlPose pose, ref int tests, ref int maximumPairs)
+         => PreparePersistentContactsWithCoveragePrediction(pose, ref tests, ref maximumPairs, false);
+ 
++    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+     private void PreparePersistentContactsWithCoveragePrediction(GrainBowlPose pose, ref int tests,
+         ref int maximumPairs, bool predictionPrepared)
+     {
+--- a/src/Engine.Physics/Grains/RiceGrainSphereBoundsSimd.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereBoundsSimd.cs
+@@ -38,6 +38,7 @@
+ 
+     // Internal so the friend Probe can compare both enumeration paths with an
+     // independent old scalar oracle, including ref outputs on checked failure.
++    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+     internal bool EnumerateSphereSweepBounds(bool useSimd, ref bool added, ref bool needsReplay)
+     {
+         bool vectorized = useSimd && SphereBoundsSimdAvailable;
+--- a/src/Engine.Physics/Grains/RiceGrainSphereGridSimd.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereGridSimd.cs
+@@ -63,6 +63,7 @@
+         AppendSphereGridPair(positions, i, j, reach);
+     }
+ 
++    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+     private void BuildSphereGridPairsSimd(GrainVector[] positions)
+     {
+         long reach = Cell;

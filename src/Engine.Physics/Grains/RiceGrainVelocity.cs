@@ -28,6 +28,21 @@ public sealed partial class RiceGrainWorld
             Denominator = k, InverseMass = GrainScalar.One / k };
     }
 
+    private GrainVelocityAxis SphereFrictionAxis(int b, GrainVector armA, GrainVector direction)
+    {
+        // SphereCcd rows have opposite pair arms and isotropic inertia. RNE is
+        // odd, so the B Jacobian/response are exact negations of A and their
+        // rounded dot products are identical. Wall B arms/responses are zero.
+        bool pair = b >= 0;
+        var ja = GrainVector.Cross(armA, direction); var ra = ja * inverseTransverse;
+        var angular = GrainVector.Dot(ja, ra);
+        // Keep the generic denominator's left-associated rounded additions.
+        var k = F(pair ? 2 * S : S) * GrainVector.Dot(direction, direction) + angular;
+        if (pair) k += angular;
+        return new() { Direction = direction, JacobianA = ja, JacobianB = pair ? -ja : default,
+            ResponseA = ra, ResponseB = pair ? -ra : default, Denominator = k, InverseMass = GrainScalar.One / k };
+    }
+
     private void PrepareVelocity(ref GrainContactPlane row, GrainScalar dt)
     {
         row.VelocityPrepared = true;

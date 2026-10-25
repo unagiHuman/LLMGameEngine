@@ -1,0 +1,75 @@
+diff --git a/src/Engine.Physics/Batched/BatchedConstraintSolver.Blocks.cs b/src/Engine.Physics/Batched/BatchedConstraintSolver.Blocks.cs
+index d5c007a..814591e 100644
+--- a/src/Engine.Physics/Batched/BatchedConstraintSolver.Blocks.cs
++++ b/src/Engine.Physics/Batched/BatchedConstraintSolver.Blocks.cs
+@@ -16 +16 @@ internal sealed partial class BatchedConstraintSolver
+-    private JointBlock[] _ballBlocks = [], _hingeBlocks = [];
++    private readonly JointBlock[] _ballBlocks = [], _hingeBlocks = [];
+@@ -22 +22,5 @@ internal sealed partial class BatchedConstraintSolver
+-    /// <summary>Rebuilds mapping in both modes; numerical inverse receipts are private to this phase.</summary>
++    /// <summary>
++    /// Rebuilds mapping in both modes and consumes PrepareJoint's diagonal scratch once.
++    /// Call only after all joints were prepared; standalone or consecutive calls are invalid.
++    /// Numerical inverse receipts remain private to this phase.
++    /// </summary>
+@@ -27,2 +30,0 @@ internal sealed partial class BatchedConstraintSolver
+-        if (_ballBlocks.Length != _ballRows.Length / 3) _ballBlocks = new JointBlock[_ballRows.Length / 3];
+-        if (_hingeBlocks.Length != _hingeRows.Length / JointLanes) _hingeBlocks = new JointBlock[_hingeRows.Length / JointLanes];
+@@ -64 +66,4 @@ internal sealed partial class BatchedConstraintSolver
+-        block = default; block.RowStart = start; block.RowCount = count;
++        // PrepareJoint filled the first 3/5 inverse lanes with the successful
++        // MakeRow diagonal, before softness. Keep that scratch until the metric
++        // is complete, then TryInvertSymmetric overwrites the same storage.
++        block.RowStart = start; block.RowCount = count; block.Prepared = false;
+@@ -69 +74 @@ internal sealed partial class BatchedConstraintSolver
+-                metric[i * dimension + j] = BlockMetric(store, rows[start + i], rows[start + j]);
++                metric[i * dimension + j] = i == j ? block.Inverse[i] : BlockMetric(store, rows[start + i], rows[start + j]);
+diff --git a/src/Engine.Physics/Batched/BatchedConstraintSolver.cs b/src/Engine.Physics/Batched/BatchedConstraintSolver.cs
+index d94e2d4..1d76ef8 100644
+--- a/src/Engine.Physics/Batched/BatchedConstraintSolver.cs
++++ b/src/Engine.Physics/Batched/BatchedConstraintSolver.cs
+@@ -62,0 +63,2 @@ internal sealed partial class BatchedConstraintSolver
++        if (balls != 0) _ballBlocks = new JointBlock[balls];
++        if (hinges != 0) _hingeBlocks = new JointBlock[hinges];
+@@ -159 +161,7 @@ internal sealed partial class BatchedConstraintSolver
+-        for (int i = 0; i < _joints.Length; i++) PrepareJoint(store, _joints[i], i * JointLanes, settings, hRaw);
++        int ballBlock = 0, hingeBlock = 0;
++        for (int i = 0; i < _joints.Length; i++)
++        {
++            if (_joints[i].Kind == JointKind.BallSocket)
++                PrepareJoint(store, _joints[i], i * JointLanes, settings, hRaw, ref _ballBlocks[ballBlock++]);
++            else PrepareJoint(store, _joints[i], i * JointLanes, settings, hRaw, ref _hingeBlocks[hingeBlock++]);
++        }
+@@ -182,0 +191,5 @@ internal sealed partial class BatchedConstraintSolver
++    private static ScalarRow PointRow(BatchedBodyStore store, int a, int b, PhysicsVector3 ra, PhysicsVector3 rb,
++        PhysicsVector3 axis, long target, long softness, long minimum, long maximum, int impulseSlot, out long diagonal)
++        => MakeRow(store, a, b, -axis, axis, -PhysicsVector3.Cross(ra, axis), PhysicsVector3.Cross(rb, axis),
++            target, softness, minimum, maximum, impulseSlot, out diagonal);
++
+@@ -201 +214,2 @@ internal sealed partial class BatchedConstraintSolver
+-    private void PrepareJoint(BatchedBodyStore store, JointDefinition joint, int lane, BatchedSolverSettings settings, long hRaw)
++    private void PrepareJoint(BatchedBodyStore store, JointDefinition joint, int lane, BatchedSolverSettings settings, long hRaw,
++        ref JointBlock block)
+@@ -209,3 +223,8 @@ internal sealed partial class BatchedConstraintSolver
+-        rows[first] = PointRow(store, a, b, ra, rb, PhysicsVector3.UnitX, -Recovery(error.XRaw, settings, hRaw), settings.SoftnessRaw, -MaximumImpulse, MaximumImpulse, lane);
+-        rows[first + 1] = PointRow(store, a, b, ra, rb, PhysicsVector3.UnitY, -Recovery(error.YRaw, settings, hRaw), settings.SoftnessRaw, -MaximumImpulse, MaximumImpulse, lane + 1);
+-        rows[first + 2] = PointRow(store, a, b, ra, rb, PhysicsVector3.UnitZ, -Recovery(error.ZRaw, settings, hRaw), settings.SoftnessRaw, -MaximumImpulse, MaximumImpulse, lane + 2);
++        // Reuse existing inverse storage as phase-local diagonal scratch. Every
++        // Prepare overwrites all 3/5 block lanes before PrepareJointBlocks; no
++        // receipt is copied by ResetFrom or restored by Load. Scalar mode also
++        // writes these lanes, but Prepared=false prevents reading them as an inverse.
++        block.Prepared = false;
++        rows[first] = PointRow(store, a, b, ra, rb, PhysicsVector3.UnitX, -Recovery(error.XRaw, settings, hRaw), settings.SoftnessRaw, -MaximumImpulse, MaximumImpulse, lane, out block.Inverse[0]);
++        rows[first + 1] = PointRow(store, a, b, ra, rb, PhysicsVector3.UnitY, -Recovery(error.YRaw, settings, hRaw), settings.SoftnessRaw, -MaximumImpulse, MaximumImpulse, lane + 1, out block.Inverse[1]);
++        rows[first + 2] = PointRow(store, a, b, ra, rb, PhysicsVector3.UnitZ, -Recovery(error.ZRaw, settings, hRaw), settings.SoftnessRaw, -MaximumImpulse, MaximumImpulse, lane + 2, out block.Inverse[2]);
+@@ -226,2 +245,2 @@ internal sealed partial class BatchedConstraintSolver
+-        _hingeRows[_hingeCount++] = AngularRow(store, a, b, tangent, -Recovery(PhysicsVector3.Dot(alignment, tangent).Raw, settings, hRaw), settings.SoftnessRaw, false, lane + 3);
+-        _hingeRows[_hingeCount++] = AngularRow(store, a, b, bitangent, -Recovery(PhysicsVector3.Dot(alignment, bitangent).Raw, settings, hRaw), settings.SoftnessRaw, false, lane + 4);
++        _hingeRows[_hingeCount++] = AngularRow(store, a, b, tangent, -Recovery(PhysicsVector3.Dot(alignment, tangent).Raw, settings, hRaw), settings.SoftnessRaw, false, lane + 3, out block.Inverse[3]);
++        _hingeRows[_hingeCount++] = AngularRow(store, a, b, bitangent, -Recovery(PhysicsVector3.Dot(alignment, bitangent).Raw, settings, hRaw), settings.SoftnessRaw, false, lane + 4, out block.Inverse[4]);
+@@ -274,0 +294,5 @@ internal sealed partial class BatchedConstraintSolver
++    private static ScalarRow AngularRow(BatchedBodyStore store, int a, int b, PhysicsVector3 axis,
++        long target, long softness, bool unilateral, int impulseSlot, out long diagonal)
++        => MakeRow(store, a, b, default, default, -axis, axis, target, softness,
++            unilateral ? 0 : -MaximumImpulse, MaximumImpulse, impulseSlot, out diagonal);
++

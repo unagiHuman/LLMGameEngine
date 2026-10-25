@@ -17,7 +17,11 @@ internal readonly record struct GrainScalar(long Raw)
     internal static long Round(long value)
     {
         long floor = value >> 16, remainder = value & (Scale - 1);
-        return checked(floor + (remainder > Scale / 2 || remainder == Scale / 2 && (floor & 1) != 0 ? 1 : 0));
+        // floor is in [-2^47,2^47-1], remainder in [0,65535].
+        // Carry becomes one above half, or at half with an odd floor.
+        // Its numerator is in [32767,98303], so no addition can overflow.
+        long carry = unchecked((remainder + Scale / 2 - 1 + (floor & 1)) >> 16);
+        return checked(floor + carry);
     }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static GrainScalar operator +(GrainScalar a, GrainScalar b) => new(checked(a.Raw + b.Raw));
@@ -68,18 +72,7 @@ internal readonly record struct GrainVector(long XRaw, long YRaw, long ZRaw)
     internal long LengthRaw() => Root(checked(checked((ulong)(XRaw * XRaw) + (ulong)(YRaw * YRaw)) + (ulong)(ZRaw * ZRaw)));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static long Root(ulong value)
-    {
-        if (value == 0) return 0;
-        // Floating sqrt supplies only a search hint. Integer adjacent-square checks
-        // establish the exact floor, so hint rounding cannot change the result.
-        // A hint of 2^32 is possible near UInt64.MaxValue; clamp before squaring.
-        ulong root = Math.Min((ulong)Math.Sqrt(value), uint.MaxValue);
-        while (root * root > value) root--;
-        while (root < uint.MaxValue && (root + 1) * (root + 1) <= value) root++;
-        // There is no halfway integer input: (root + 1/2)^2 has fractional .25.
-        if (value - root * root > root) root++;
-        return checked((long)root);
-    }
+        => PhysicsMath.SqrtNearestUInt64(value);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TryNormalize(out GrainVector normal)
     {

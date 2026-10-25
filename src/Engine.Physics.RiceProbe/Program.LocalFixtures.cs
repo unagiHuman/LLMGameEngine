@@ -116,7 +116,7 @@ internal static partial class Program
 
     private static byte[] ColdLocalSnapshot(FixtureBody[] bodies)
     {
-        byte[] source = new RiceGrainWorld(bodies.Length, RiceSolverMode.LocalContacts).Save();
+        byte[] source = new RiceGrainWorld(bodies.Length, RiceSolverMode.LocalContacts, RiceCollisionShape.Capsule, 64).Save();
         if (SnapshotDataOffset(source) != 44 || BitConverter.ToInt32(source, 32) != 0 || BitConverter.ToInt64(source, 36) != 0)
             throw new InvalidOperationException("RICE_LOCAL_FIXTURE_COLD_FORMAT");
         static void Put(byte[] bytes, int offset, FixtureVector vector)

@@ -314,10 +314,10 @@ internal sealed partial class BatchedConstraintSolver
                 ref var contact = ref _contacts[i];
                 SolveRow(store, contact.Normal, ref contact.NormalImpulse, 0, MaximumImpulse);
                 long radius = contact.FrictionEnabled ? FrictionRadius(contact.NormalImpulse) : 0;
-                long x = contact.XImpulse, y = contact.YImpulse; ClampOctagon(ref x, ref y, radius);
+                long x = contact.XImpulse, y = contact.YImpulse;
+                ClampOctagon(ref x, ref y, radius, out long side, out long diagonal);
                 Apply(store, contact.X, checked(x - contact.XImpulse)); contact.XImpulse = x;
                 Apply(store, contact.Y, checked(y - contact.YImpulse)); contact.YImpulse = y;
-                OctagonBounds(radius, out long side, out long diagonal);
                 long boundX = Math.Min(side, diagonal - Math.Abs(contact.YImpulse));
                 SolveRow(store, contact.X, ref contact.XImpulse, -boundX, boundX);
                 long boundY = Math.Min(side, diagonal - Math.Abs(contact.XImpulse));
@@ -364,8 +364,11 @@ internal sealed partial class BatchedConstraintSolver
         long corner = checked((long)((Int128)radius * OctagonSin >> 32)); diagonal = checked(side + corner);
     }
     private static void ClampOctagon(ref long x, ref long y, long radius)
+        => ClampOctagon(ref x, ref y, radius, out _, out _);
+    private static void ClampOctagon(ref long x, ref long y, long radius, out long side, out long diagonal)
     {
-        OctagonBounds(radius, out long side, out long diagonal);
+        // These bounds remain valid while the two tangent impulses are applied.
+        OctagonBounds(radius, out side, out diagonal);
         y = Math.Clamp(y, -side, side); long limit = Math.Min(side, diagonal - Math.Abs(y)); x = Math.Clamp(x, -limit, limit);
     }
 

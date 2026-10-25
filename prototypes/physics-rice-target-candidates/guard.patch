@@ -1,0 +1,433 @@
+diff --git a/src/Engine.Physics.RiceProbe/Program.AdaptiveBowlGuardFixtures.cs b/src/Engine.Physics.RiceProbe/Program.AdaptiveBowlGuardFixtures.cs
+new file mode 100644
+--- /dev/null
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveBowlGuardFixtures.cs
+@@ -0,0 +1,238 @@
++using System.Numerics;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Engine.Physics;
++using Engine.Physics.Grains;
++
++internal sealed record RiceBowlGuardFixtureReport(bool Passed, string Scope, int NormCases, int RelativeCases,
++    int LeverCases, int AuthoredMetricCases, int GuardCases, int OverflowCases,
++    int ReplayTicks, int LoadTicks, int Refusals, int RecoveryCases, long ObservedFallbackRows, string[] Failures);
++[JsonSerializable(typeof(RiceBowlGuardFixtureReport))]
++internal partial class RiceBowlGuardJson : JsonSerializerContext { }
++
++internal static partial class Program
++{
++    private static int RunBowlTargetFixtures(string output)
++    {
++        var access = new PreparationAccess(); var failures = new List<string>();
++        const long s = FixtureUnit, limit = 1L << 30;
++        long radius = new RiceGrainWorld(1, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere).RadiusRaw >> 16;
++        int norms = 0, relatives = 0, levers = 0, metrics = 0, guards = 0, overflows = 0;
++        int replayTicks = 0, loadTicks = 0, refusals = 0, recoveries = 0;
++        long observedRows = 0;
++        void Check(string name, bool passed) => PreparationCheck(failures, name, passed);
++        RiceGrainWorld Enabled(byte[] bytes, int mode)
++        {
++            var world = RiceGrainWorld.Load(bytes); world.CollectTimings = true;
++            access.Set(world, "adaptiveBowlGuardL2Enabled", (mode & 1) != 0);
++            access.Set(world, "adaptiveBowlGuardPlanarLeverEnabled", (mode & 2) != 0);
++            return world;
++        }
++        bool Same(RiceGrainWorld a, RiceGrainWorld b) => a.Save().AsSpan().SequenceEqual(b.Save())
++            && a.LastStatistics == b.LastStatistics && a.LastAdaptiveWork == b.LastAdaptiveWork
++            && a.LastAdaptiveCoverageWork == b.LastAdaptiveCoverageWork && a.LastAdaptiveGeometryWork == b.LastAdaptiveGeometryWork;
++        void NormCase(string name, GrainVector value, bool planar)
++        {
++            bool expected = BigInteger.Abs(value.XRaw) <= limit && BigInteger.Abs(value.YRaw) <= limit
++                && (planar || BigInteger.Abs(value.ZRaw) <= limit);
++            bool actual = RiceGrainWorld.TryAdaptiveBowlGuardLengthCeiling(value, planar, out long length);
++            BigInteger square = (BigInteger)value.XRaw * value.XRaw + (BigInteger)value.YRaw * value.YRaw;
++            if (!planar) square += (BigInteger)value.ZRaw * value.ZRaw;
++            Check(name, actual == expected && (actual ? length == BowlGuardCeilRoot(square) : length == 0)); norms++;
++        }
++        GrainVector[] vectors = [default, new(3, 4, 0), new(5, 12, 84), new(-3, -4, -12),
++            new(limit, limit, limit), new(-limit, -limit, -limit), new(limit + 1, 0, 0), new(0, -limit - 1, 0),
++            new(0, 0, limit + 1), new(long.MinValue, 0, 0), new(0, long.MaxValue, 0), new(3, 4, long.MinValue)];
++        foreach (var vector in vectors) foreach (bool planar in new[] { false, true }) NormCase("norm-" + norms, vector, planar);
++        var random = new Random(0x424F574C);
++        for (int at = 0; at < 64; at++)
++        {
++            var v = new GrainVector(random.NextInt64(-limit, limit + 1), random.NextInt64(-limit, limit + 1), random.NextInt64(-limit, limit + 1));
++            NormCase("random-norm3-" + at, v, false); NormCase("random-norm2-" + at, v, true);
++        }
++        foreach (long x in new[] { 0L, 1, 2, 3, 65535, 65536, 65537, limit - 1, limit })
++            NormCase("near-square-" + x, new(x, 1, 0), false);
++
++        foreach (var velocity in vectors)
++        foreach (long dt in new long[] { 1, 16, 32, 64, 128, 256, 512, 1024, 0, -1, 3, 1025, 65536, long.MaxValue })
++        {
++            bool expected = dt > 0 && dt <= 1024 && (dt & (dt - 1)) == 0
++                && BigInteger.Abs(velocity.XRaw) <= limit && BigInteger.Abs(velocity.YRaw) <= limit && BigInteger.Abs(velocity.ZRaw) <= limit;
++            bool accepted = RiceGrainWorld.TryAdaptiveBowlGuardRelativeBound(velocity, dt, out long movement);
++            BigInteger square = (BigInteger)velocity.XRaw * velocity.XRaw + (BigInteger)velocity.YRaw * velocity.YRaw + (BigInteger)velocity.ZRaw * velocity.ZRaw;
++            BigInteger length = BowlGuardCeilRoot(square);
++            BigInteger metric = (length * (s + 4) + s - 1) / s;
++            BigInteger truth = expected ? (metric * dt + s - 1) / s : 0;
++            Check("relative-" + relatives, accepted == expected && movement == truth); relatives++;
++        }
++        foreach (var pivot in vectors)
++        {
++            var move = new GrainVector(3 * s, -4 * s, 7 * s); var shift = new GrainVector(s / 3, -s / 5, 0);
++            bool accepted = RiceGrainWorld.TryAdaptiveBowlGuardPlanarLever(pivot, move, shift, radius, out long lever);
++            bool expected = BigInteger.Abs(pivot.XRaw) <= limit && BigInteger.Abs(pivot.YRaw) <= limit;
++            BigInteger truth = expected ? BowlGuardCeilRoot((BigInteger)pivot.XRaw * pivot.XRaw + (BigInteger)pivot.YRaw * pivot.YRaw)
++                + radius + 8 + BowlGuardCeilRoot((BigInteger)move.XRaw * move.XRaw + (BigInteger)move.YRaw * move.YRaw)
++                + BowlGuardCeilRoot((BigInteger)shift.XRaw * shift.XRaw + (BigInteger)shift.YRaw * shift.YRaw) : 0;
++            Check("lever-" + levers, accepted == expected && lever == truth); levers++;
++        }
++        foreach (long badRadius in new[] { -1L, s + 1, long.MaxValue })
++        { Check("lever-radius-" + badRadius, !RiceGrainWorld.TryAdaptiveBowlGuardPlanarLever(default, default, default, badRadius, out long result) && result == 0); levers++; }
++
++        // Derive every authored raw u's rational Q16 coefficients with an
++        // independent BigInteger RNE oracle. The metric upper is not a looser
++        // penetration or movement threshold.
++        for (long u = -s / 10; u <= s / 10; u++)
++        {
++            long u2 = BowlGuardRoundDiv((BigInteger)u * u, s);
++            long c = BowlGuardRoundDiv((BigInteger)(s - u2) * s, s + u2);
++            long sn = BowlGuardRoundDiv((BigInteger)2 * u * s, s + u2);
++            Check("metric-" + u, (BigInteger)c * c + (BigInteger)sn * sn <= (BigInteger)(s + 4) * (s + 4)); metrics++;
++        }
++        var dummy = new RiceGrainWorld(1, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
++        for (int segment = 0; segment < 8; segment++) foreach (long offset in new[] { 0L, 1, s, 2 * s, 4 * s - 1 })
++        {
++            var pose = (GrainBowlPose)access.Invoke(dummy, "PoseAt", segment * 4 * s + offset, 0L)!;
++            Check("authored-pose-" + segment + "-" + offset, pose.AngularVelocity.XRaw == 0 && pose.AngularVelocity.YRaw == 0
++                && pose.Position.ZRaw == 0 && pose.LinearVelocity.ZRaw == 0
++                && (BigInteger)pose.CosRaw * pose.CosRaw + (BigInteger)pose.SinRaw * pose.SinRaw <= (BigInteger)(s + 4) * (s + 4)); metrics++;
++        }
++
++        // Full private guard at an unprepared inner surface: L1 rejects a
++        // diagonal translation, while the bounded L2 proof accepts it.
++        RiceGrainWorld Direct(int mode, GrainVector point, GrainVector velocity)
++        {
++            var w = access.World(1); access.Set(w, "adaptiveBowlGuardL2Enabled", (mode & 1) != 0);
++            access.Set(w, "adaptiveBowlGuardPlanarLeverEnabled", (mode & 2) != 0);
++            access.Get<GrainVector[]>(w, "candidatePosition")[0] = point;
++            access.Get<GrainVector[]>(w, "candidateVelocity")[0] = velocity;
++            access.Set(w, "pairCount", 0); access.Set(w, "adaptiveMappingValid", false);
++            return w;
++        }
++        bool Guard(RiceGrainWorld w, long dt, long clock, long start)
++            => (bool)access.Invoke(w, "AdaptiveSphereMotionFits", new GrainScalar(dt), clock, start, false)!;
++        {
++            var off = Direct(0, new(0, radius, 0), new(2 * s, 0, 3 * s));
++            var on = Direct(1, new(0, radius, 0), new(2 * s, 0, 3 * s)); byte[] accepted = on.Save();
++            Check("direct-l2-recovery", !Guard(off, 1024, 0, -1) && Guard(on, 1024, 0, -1)
++                && access.Get<long>(on, "adaptiveBowlGuardRecoveredBudgetRows") == 1 && on.Save().AsSpan().SequenceEqual(accepted)); guards++;
++        }
++        {
++            long radialY = (long)BowlGuardFloorRoot((BigInteger)(10 * s - radius) * (10 * s - radius) - (BigInteger)3 * s * 3 * s);
++            var point = new GrainVector(0, 10 * s - radialY, 3 * s);
++            var off = Direct(0, point, new(-8 * s, 8 * s, 0)); var on = Direct(2, point, new(-8 * s, 8 * s, 0));
++            Check("direct-planar-recovery", !Guard(off, 1024, 0, 0) && Guard(on, 1024, 0, 0)
++                && access.Get<long>(on, "adaptiveBowlGuardPlanarTightened") > 0
++                && access.Get<long>(on, "adaptiveBowlGuardRecoveredBudgetRows") > 0); guards++;
++        }
++        // Exact old movement-budget boundary with one axis. Metric inflation
++        // cannot relax the axis case because min retains its original L1 bound.
++        long budget = radius / 2 - 4;
++        foreach (long movement in new[] { budget - 1, budget, budget + 1 })
++        {
++            long speed = (movement - 8) * 64;
++            var off = Direct(0, new(0, radius, 0), new(speed, 0, 0));
++            var on = Direct(3, new(0, radius, 0), new(speed, 0, 0));
++            Check("budget-" + movement, Guard(off, 1024, 0, -1) == Guard(on, 1024, 0, -1)); guards++;
++        }
++        foreach (var invalidVelocity in new[] { new GrainVector(long.MinValue, 0, 0), new GrainVector(1L << 48, 0, 0) })
++        {
++            var off = Direct(0, new(0, radius, 0), invalidVelocity); var on = Direct(3, new(0, radius, 0), invalidVelocity);
++            string? a = PreparationError(() => Guard(off, 1024, 0, -1)), b = PreparationError(() => Guard(on, 1024, 0, -1));
++            Check("old-overflow-" + overflows, a == nameof(OverflowException) && a == b
++                && access.Get<long>(on, "adaptiveBowlGuardFallbackRows") == 0); overflows++;
++        }
++
++        FixtureBody Body(long x, long y, long z = 0, long vx = 0, long vy = 0, long vz = 0)
++            => new(new(x, y, z), new(0, 0, s), new(vx, vy, vz));
++        var pile = new FixtureBody[6];
++        for (int at = 0; at < pile.Length; at++) pile[at] = Body((at % 3 - 1) * (2 * radius + 32),
++            radius + s / 20 + (at / 3) * (2 * radius + 32), 0, vx: 40 * s, vz: 40 * s);
++        byte[] input = ColdSphereSnapshot(RiceSolverMode.SphereAdaptive, pile);
++        for (int mode = 1; mode <= 3; mode++)
++        {
++            var actual = Enabled(input, mode); var replay = Enabled(input, mode); RiceGrainWorld? loaded = null;
++            for (int tick = 0; tick < 6; tick++)
++            {
++                actual.Step(tick == 0); replay.Step(tick == 0);
++                Check("own-replay-" + mode + "-" + tick, Same(actual, replay)); replayTicks++;
++                var quality = BowlGuardQuality(actual);
++                Check("quality-" + mode + "-" + tick, quality.Pair <= .2501 && quality.Bowl <= .2501 && actual.LastStatistics.EscapedGrains == 0);
++                observedRows += access.Get<long>(actual, "adaptiveBowlGuardFallbackRows");
++                if (tick == 2) { loaded = Enabled(actual.Save(), mode); Check("warm-retained-" + mode, BitConverter.ToInt32(actual.Save(), 36) > 0 && loaded.Save().AsSpan().SequenceEqual(actual.Save())); }
++                else if (tick > 2) { loaded!.Step(false); Check("own-load-" + mode + "-" + tick, Same(actual, loaded)); loadTicks++; }
++            }
++            // Late RICE_POSITION after accepted nonzero state. A nearby moving
++            // bowl particle ensures this trial really evaluates a new bound.
++            byte[] lateInput = ColdSphereSnapshot(RiceSolverMode.SphereAdaptive,
++                [Body(64 * s - 3 * s / 4, 20 * s, vx: 20 * s), Body(0, radius + s / 20, vx: 40 * s, vz: 40 * s)]);
++            var late = Enabled(lateInput, mode); late.Step(true); late.Step(false);
++            byte[] before = late.Save(); var stats = late.LastStatistics; var time = late.LastTimings;
++            var aw = late.LastAdaptiveWork; var cw = late.LastAdaptiveCoverageWork; var gw = late.LastAdaptiveGeometryWork;
++            var diagnostics = late.LastCcdSubdivisionDiagnostics;
++            for (int attempt = 0; attempt < 3; attempt++)
++            {
++                string? refusal = null; try { late.Step(false); } catch (RigidBodyException e) { refusal = e.Code; }
++                Check("late-refusal-" + mode + "-" + attempt, refusal == "RICE_POSITION" && late.Save().AsSpan().SequenceEqual(before)
++                    && late.LastStatistics == stats && late.LastTimings == time && late.LastAdaptiveWork == aw
++                    && late.LastAdaptiveCoverageWork == cw && late.LastAdaptiveGeometryWork == gw
++                    && ReferenceEquals(late.LastCcdSubdivisionDiagnostics, diagnostics)
++                    && access.Get<long>(late, "adaptiveBowlGuardFallbackRows") > 0); refusals++;
++            }
++            // Public refusal preserved the accepted Save; external repair of
++            // only the far body can now recover exactly like a cold Load.
++            var authority = access.Get<GrainVector[]>(late, "position"); authority[0] = new(12 * s, 20 * s, 0);
++            var resumed = Enabled(late.Save(), mode); late.Step(false); resumed.Step(false);
++            Check("external-recovery-" + mode, Same(late, resumed)); recoveries++;
++        }
++        Check("new-proof-reached", observedRows > 0);
++        var report = new RiceBowlGuardFixtureReport(failures.Count == 0,
++            "Bounded BigInteger ceil-norm/metric checks, authored z-only pose proof, direct full guard recovery/budget/old overflow, three independent private modes with own replay/load and double all-pair/bowl/floor quality, and actual late refused Step state retention. No performance claim; no threshold or repair relaxation.",
++            norms, relatives, levers, metrics, guards, overflows, replayTicks, loadTicks, refusals, recoveries, observedRows, failures.ToArray());
++        string json = JsonSerializer.Serialize(report, RiceBowlGuardJson.Default.RiceBowlGuardFixtureReport);
++        File.WriteAllText(Path.Combine(output, "bowl-target-fixtures.json"), json); Console.WriteLine(json);
++        return report.Passed ? 0 : 1;
++    }
++
++    private static BigInteger BowlGuardFloorRoot(BigInteger square)
++    {
++        if (square == 0) return 0;
++        BigInteger x = BigInteger.One << ((int)square.GetBitLength() + 1) / 2;
++        while (true) { BigInteger next = (x + square / x) / 2; if (next >= x) return x; x = next; }
++    }
++    private static BigInteger BowlGuardCeilRoot(BigInteger square)
++    { BigInteger root = BowlGuardFloorRoot(square); return root * root == square ? root : root + 1; }
++    private static long BowlGuardRoundDiv(BigInteger numerator, BigInteger denominator)
++    {
++        bool negative = numerator < 0; numerator = BigInteger.Abs(numerator);
++        BigInteger q = BigInteger.DivRem(numerator, denominator, out var r);
++        if (2 * r > denominator || 2 * r == denominator && !q.IsEven) q++;
++        return (long)(negative ? -q : q);
++    }
++    private static (double Pair, double Bowl) BowlGuardQuality(RiceGrainWorld world)
++    {
++        const double q = 4294967296.0;
++        var grains = world.Grains; double radius = world.RadiusRaw / q, pair = 0, wall = 0;
++        var bowl = world.Bowl; double px = bowl.Position.XRaw / q, py = bowl.Position.YRaw / q, pz = bowl.Position.ZRaw / q;
++        double qx = bowl.Orientation.XRaw / q, qy = bowl.Orientation.YRaw / q, qz = bowl.Orientation.ZRaw / q, qw = bowl.Orientation.WRaw / q;
++        double norm = Math.Sqrt(qx * qx + qy * qy + qz * qz + qw * qw); qx /= norm; qy /= norm; qz /= norm; qw /= norm;
++        for (int i = 0; i < grains.Length; i++)
++        {
++            double x = grains[i].Position.XRaw / q, y = grains[i].Position.YRaw / q, z = grains[i].Position.ZRaw / q;
++            for (int j = i + 1; j < grains.Length; j++)
++            {
++                double dx = x - grains[j].Position.XRaw / q, dy = y - grains[j].Position.YRaw / q, dz = z - grains[j].Position.ZRaw / q;
++                pair = Math.Max(pair, (2 * radius - Math.Sqrt(dx * dx + dy * dy + dz * dz)) * 10);
++            }
++            wall = Math.Max(wall, (-4 - y + radius) * 10);
++            double rx = x - px, ry = y - py, rz = z - pz;
++            double tx = 2 * (-qy * rz + qz * ry), ty = 2 * (-qz * rx + qx * rz), tz = 2 * (-qx * ry + qy * rx);
++            double lx = rx + qw * tx - qy * tz + qz * ty, ly = ry + qw * ty - qz * tx + qx * tz, lz = rz + qw * tz - qx * ty + qy * tx;
++            if (ly <= world.BowlDepthRaw / q)
++            {
++                double br = world.BowlRadiusRaw / q, radial = Math.Sqrt(lx * lx + (ly - br) * (ly - br) + lz * lz);
++                if (radial <= br + 3 * radius) wall = Math.Max(wall, (radial - br + radius) * 10);
++            }
++        }
++        return (pair, wall);
++    }
++}
+diff --git a/src/Engine.Physics.RiceProbe/Program.cs b/src/Engine.Physics.RiceProbe/Program.cs
+--- a/src/Engine.Physics.RiceProbe/Program.cs
++++ b/src/Engine.Physics.RiceProbe/Program.cs
+@@ -35,7 +35,7 @@
+     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
+     private static int Main(string[] args)
+     {
+-        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics"];
++        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--bowl-target-fixtures", "--ccd-diagnostics"];
+         var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
+         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
+         for (int i = 0; i < args.Length; i++)
+@@ -73,6 +73,14 @@
+         if (ccdDiagnostics && solver != RiceSolverMode.SphereCcd) throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
+         if (ccdDiagnostics && (flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--local-fixtures")))
+             throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
++        if (flags.ContainsKey("--bowl-target-fixtures"))
++        {
++            if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
++                || flags.Keys.Any(k => k != "--bowl-target-fixtures" && k.EndsWith("-fixtures", StringComparison.Ordinal)) || ccdDiagnostics)
++                throw new ArgumentException("RICE_BOWL_TARGET_FIXTURE_OPTIONS");
++            Directory.CreateDirectory(output);
++            return RunBowlTargetFixtures(output);
++        }
+         if (flags.ContainsKey("--projection-fixtures"))
+         {
+             if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
+diff --git a/src/Engine.Physics/Grains/RiceGrainAdaptiveBowlGuard.cs b/src/Engine.Physics/Grains/RiceGrainAdaptiveBowlGuard.cs
+new file mode 100644
+--- /dev/null
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveBowlGuard.cs
+@@ -0,0 +1,119 @@
++namespace Engine.Physics.Grains;
++
++public sealed partial class RiceGrainWorld
++{
++    // Independent private trials. The original guard computes every checked
++    // prerequisite before these optional, bounded sufficient proofs run.
++    private bool adaptiveBowlGuardL2Enabled = false;
++    private bool adaptiveBowlGuardPlanarLeverEnabled = false;
++    private long adaptiveBowlGuardCalls, adaptiveBowlGuardFallbackRows;
++    private long adaptiveBowlGuardL2Attempts, adaptiveBowlGuardL2Bounded, adaptiveBowlGuardL2Tightened;
++    private long adaptiveBowlGuardL2Fallbacks, adaptiveBowlGuardRelativeSavedRaw;
++    private long adaptiveBowlGuardPlanarAttempts, adaptiveBowlGuardPlanarBounded, adaptiveBowlGuardPlanarTightened;
++    private long adaptiveBowlGuardPlanarFallbacks, adaptiveBowlGuardRotationSavedRaw;
++    private long adaptiveBowlGuardTightenedRows, adaptiveBowlGuardOldBudgetRejects;
++    private long adaptiveBowlGuardRecoveredBudgetRows, adaptiveBowlGuardRecoveredLipRows;
++    private const long AdaptiveBowlGuardNormBound = 1L << 30;
++
++    private void ResetAdaptiveBowlGuardWork()
++    {
++        adaptiveBowlGuardCalls = adaptiveBowlGuardFallbackRows = 0;
++        adaptiveBowlGuardL2Attempts = adaptiveBowlGuardL2Bounded = adaptiveBowlGuardL2Tightened = 0;
++        adaptiveBowlGuardL2Fallbacks = adaptiveBowlGuardRelativeSavedRaw = 0;
++        adaptiveBowlGuardPlanarAttempts = adaptiveBowlGuardPlanarBounded = adaptiveBowlGuardPlanarTightened = 0;
++        adaptiveBowlGuardPlanarFallbacks = adaptiveBowlGuardRotationSavedRaw = 0;
++        adaptiveBowlGuardTightenedRows = adaptiveBowlGuardOldBudgetRejects = 0;
++        adaptiveBowlGuardRecoveredBudgetRows = adaptiveBowlGuardRecoveredLipRows = 0;
++    }
++
++    // The admitted square is at most 3*2^60 < Int64.MaxValue. Its nearest
++    // integer root and the root-square correction both fit signed Int64.
++    // XY deliberately ignores Z; callers still evaluate the original complete
++    // 3D checked norm first, so this never rescues an original overflow.
++    internal static bool TryAdaptiveBowlGuardLengthCeiling(GrainVector value, bool planar, out long length)
++    {
++        length = 0;
++        const long limit = AdaptiveBowlGuardNormBound;
++        if (unchecked((ulong)(value.XRaw + limit)) > 2UL * (ulong)limit
++            || unchecked((ulong)(value.YRaw + limit)) > 2UL * (ulong)limit
++            || !planar && unchecked((ulong)(value.ZRaw + limit)) > 2UL * (ulong)limit) return false;
++        long square = checked(value.XRaw * value.XRaw + value.YRaw * value.YRaw);
++        if (!planar) square = checked(square + value.ZRaw * value.ZRaw);
++        long root = GrainVector.Root((ulong)square);
++        length = checked(root * root) < square ? root + 1 : root;
++        return true;
++    }
++
++    private static bool AdaptiveBowlGuardStepAdmitted(long dtRaw)
++        => dtRaw > 0 && dtRaw <= S / 64 && (dtRaw & (dtRaw - 1)) == 0;
++
++    // Euclidean speed bounds ideal rotating-frame translation. Authored
++    // PoseAt has |u|<=S/10: rounding u*u and rational division gives each
++    // matrix coefficient error <2raw, hence operator norm <1+3/S.
++    // S+4 is a conservative metric upper bound, including the non-unit
++    // constant plateau. Keep the original endpoint-rounding reserve as well.
++    internal static bool TryAdaptiveBowlGuardRelativeBound(GrainVector velocity, long dtRaw, out long movement)
++    {
++        movement = 0;
++        if (!AdaptiveBowlGuardStepAdmitted(dtRaw)
++            || !TryAdaptiveBowlGuardLengthCeiling(velocity, false, out long length)) return false;
++        movement = MultiplyCeiling(MultiplyCeiling(length, S + 4), dtRaw);
++        return true;
++    }
++
++    // For rotation only around Z, |omega cross r|=|omega|*|r.XY|.
++    // Triangle inequality on the complete contact neighbourhood bounds its
++    // XY lever throughout the segment. No Z extent contributes to rotation.
++    internal static bool TryAdaptiveBowlGuardPlanarLever(GrainVector pivotOffset, GrainVector move,
++        GrainVector translation, long radius, out long lever)
++    {
++        lever = 0;
++        if (radius < 0 || radius > S
++            || !TryAdaptiveBowlGuardLengthCeiling(pivotOffset, true, out long pivotLength)
++            || !TryAdaptiveBowlGuardLengthCeiling(move, true, out long moveLength)
++            || !TryAdaptiveBowlGuardLengthCeiling(translation, true, out long translationLength)) return false;
++        lever = checked(pivotLength + radius + 8 + moveLength + translationLength);
++        return true;
++    }
++
++    private long TightenAdaptiveBowlGuard(GrainVector point, GrainVector move, GrainVector velocity,
++        GrainBowlPose first, GrainBowlPose last, GrainScalar dt, long angleRate,
++        long oldRelative, long oldRotation, long oldRounding, long oldWallMove, long budget)
++    {
++        adaptiveBowlGuardFallbackRows++;
++        if (oldWallMove > budget) adaptiveBowlGuardOldBudgetRejects++;
++        long relative = oldRelative, rotation = oldRotation;
++        if (adaptiveBowlGuardL2Enabled)
++        {
++            adaptiveBowlGuardL2Attempts++;
++            // This same checked subtraction and L1/product already succeeded
++            // in the original guard immediately before this optional call.
++            if (TryAdaptiveBowlGuardRelativeBound(velocity - first.LinearVelocity, dt.Raw, out long next))
++            {
++                adaptiveBowlGuardL2Bounded++;
++                if (next < relative)
++                { adaptiveBowlGuardL2Tightened++; adaptiveBowlGuardRelativeSavedRaw += relative - next; relative = next; }
++            }
++            else adaptiveBowlGuardL2Fallbacks++;
++        }
++        if (adaptiveBowlGuardPlanarLeverEnabled)
++        {
++            adaptiveBowlGuardPlanarAttempts++;
++            if (AdaptiveBowlGuardStepAdmitted(dt.Raw) && angleRate >= 0 && angleRate <= 32 * (S / 5 + 2)
++                && TryAdaptiveBowlGuardPlanarLever(point - first.Position, move, last.Position - first.Position,
++                    Radius, out long lever))
++            {
++                adaptiveBowlGuardPlanarBounded++;
++                long next = MultiplyCeiling(MultiplyCeiling(angleRate, lever), dt.Raw);
++                if (next < rotation)
++                { adaptiveBowlGuardPlanarTightened++; adaptiveBowlGuardRotationSavedRaw += rotation - next; rotation = next; }
++            }
++            else adaptiveBowlGuardPlanarFallbacks++;
++        }
++        // Rounded transforms still use the complete original 3D lever.
++        // Each optional term is <= its original nonnegative counterpart.
++        long result = checked(relative + rotation + oldRounding + 8);
++        if (result < oldWallMove) adaptiveBowlGuardTightenedRows++;
++        return result;
++    }
++}
+diff --git a/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs b/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
+--- a/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
+@@ -169,6 +169,7 @@
+     // A speed bound remains the fallback for new / uncertified impacts.
+     private bool AdaptiveSphereMotionFits(GrainScalar dt, long clock, long start, bool pendingPrepared = false)
+     {
++        if (adaptiveBowlGuardL2Enabled || adaptiveBowlGuardPlanarLeverEnabled) adaptiveBowlGuardCalls++;
+         long budget = Radius / 2 - 4;
+         if (!pendingPrepared) UpdateAdaptivePendingMovement(dt);
+         bool mapped = adaptiveMappingValid && adaptiveMappingRevision == pairRevision;
+@@ -288,7 +289,16 @@
+             long rounding = angleRate == 0 ? 0 : 8 * ((lever + S - 1) / S);
+             if (translation != 0) rounding += 4;
+             long wallMove = checked(relative + rotation + rounding + 8);
++            long oldWallMove = wallMove;
++            if (adaptiveBowlGuardL2Enabled || adaptiveBowlGuardPlanarLeverEnabled)
++                wallMove = TightenAdaptiveBowlGuard(point, move, candidateVelocity[i], first, last, dt, angleRate,
++                    relative, rotation, rounding, wallMove, budget);
+             long localY = first.InverseRotate(point - first.Position).YRaw;
++            if (wallMove < oldWallMove && oldWallMove > budget && localY - Radius - oldWallMove <= BowlDepth)
++            {
++                if (localY - Radius - wallMove > BowlDepth) adaptiveBowlGuardRecoveredLipRows++;
++                else if (wallMove <= budget) adaptiveBowlGuardRecoveredBudgetRows++;
++            }
+             if (localY - Radius - wallMove > BowlDepth) continue;
+             if (wallMove > budget) return false;
+         }
+diff --git a/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs b/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
+--- a/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
+@@ -297,6 +297,7 @@
+ 
+     private void StepSphereCcd(bool toss)
+     {
++        ResetAdaptiveBowlGuardWork();
+         BeginCcdSubdivisionDiagnostics();
+         long total = ProfileStamp(), integration = 0, preparation = 0, velocityTime = 0, positionTime = 0, geometry = 0;
+         long coverageTime = 0, discoveryTime = 0, rowsTime = 0;

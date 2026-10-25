@@ -1,0 +1,197 @@
+--- /dev/null
++++ b/src/Engine.Physics.RiceProbe/Program.GuardNormReuseFixtures.cs
+@@ -0,0 +1,68 @@
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Engine.Physics.Grains;
++
++internal sealed record GuardNormReuseReport(bool Passed, int Cases, int RowBytes, string[] Failures);
++[JsonSerializable(typeof(GuardNormReuseReport))]
++internal partial class GuardNormReuseJson : JsonSerializerContext { }
++internal static partial class Program
++{
++    private static int RunGuardNormReuseFixtures(string output)
++    {
++        var failures = new List<string>(); int cases = 0; var access = new PreparationAccess(); var world = access.World(2);
++        var rows = access.Get<Array>(world, "sphereNormalRows");
++        void Check(string label, bool good) { cases++; if (!good) failures.Add(label); }
++        object Row(GrainVector n, int b = 1, bool prepared = false, bool unit = false)
++        {
++            object row = Activator.CreateInstance(access.RowType)!;
++            access.Row("Direction").SetValue(row,n); access.Row("B").SetValue(row,b);
++            access.Row("Prepared").SetValue(row,prepared); access.Row("GuardUnitNorm").SetValue(row,unit);
++            access.Row("InverseMassRaw").SetValue(row,12345L); return row;
++        }
++        foreach (int d in new[] {-33,-5,-4,-3,0,3,4,5,33}) foreach(int b in new[]{-1,1})
++        {
++            var n = new GrainVector(FixtureUnit+(d>>1),(d&1)!=0?182:0,0);
++            long expected = PreparationNormalOracle(n,b,out long norm);
++            object?[] args = [Row(n,b)]; access.Method("EnsureSphereNormalPrepared",1).Invoke(null,args); object row=args[0]!;
++            Check($"classification-{d}-{b}", norm==FixtureUnit+d && (bool)access.Row("Prepared").GetValue(row)!
++                && (bool)access.Row("GuardUnitNorm").GetValue(row)! == (d>=-4&&d<=4)
++                && (long)access.Row("InverseMassRaw").GetValue(row)! ==expected);
++        }
++        foreach (var (n,b) in new (GrainVector,int)[]{(default,-1),(new(1,0,0),1),(new(long.MaxValue,0,0),-1),(new(3_037_000_000,0,0),1)})
++        {
++            object row=Row(n,b); access.Row("TargetRaw").SetValue(row,FixtureUnit);access.Row("ImpulseRaw").SetValue(row,1L);rows.SetValue(row,0);
++            string? expected=PreparationError(()=>PreparationNormalOracle(n,b,out _));
++            string? actual=PreparationError(()=>access.Invoke(world,"SolveSphereNormal",0,GrainScalar.One,false));row=rows.GetValue(0)!;
++            Check("failed-prepare-"+cases, expected is not null && expected==actual && !(bool)access.Row("Prepared").GetValue(row)!
++                && !(bool)access.Row("GuardUnitNorm").GetValue(row)! && (long)access.Row("InverseMassRaw").GetValue(row)! ==12345);
++        }
++        void Guard(string label, object row, GrainVector n, bool enabled, bool hit)
++        {
++            rows.SetValue(row,0);access.Set(world,"adaptiveGuardNormReuseEnabled",enabled);
++            long before=access.Get<long>(world,"auditLoadPriorityNormHits"); bool expected=false,actual=false;
++            string? e=PreparationError(()=>{long v=PreparationRound(PreparationChecked((System.Numerics.BigInteger)n.XRaw*n.XRaw+(System.Numerics.BigInteger)n.YRaw*n.YRaw+(System.Numerics.BigInteger)n.ZRaw*n.ZRaw));expected=v>=FixtureUnit-4&&v<=FixtureUnit+4;});
++            string? a=PreparationError(()=>actual=(bool)access.Invoke(world,"AdaptiveGuardUnitNormal",0,n)!);
++            Check(label,e==a&&(e is not null||expected==actual)&&access.Get<long>(world,"auditLoadPriorityNormHits")-before==(hit?1:0));
++        }
++        Guard("positive-hit",Row(GrainVector.UnitX,prepared:true,unit:true),GrainVector.UnitX,true,true);
++        Guard("flag-off",Row(GrainVector.UnitX,prepared:true,unit:true),GrainVector.UnitX,false,false);
++        Guard("unprepared",Row(GrainVector.UnitX,unit:true),GrainVector.UnitX,true,false);
++        Guard("unknown",Row(GrainVector.UnitX,prepared:true),GrainVector.UnitX,true,false);
++        Guard("direction-change",Row(GrainVector.UnitX,prepared:true,unit:true),GrainVector.UnitY,true,false);
++        Guard("changed-direction-overflow",Row(GrainVector.UnitX,prepared:true,unit:true),new(long.MaxValue,0,0),true,false);
++        Guard("zero-default",Row(default),default,true,false);
++        Guard("false-unit",Row(new(FixtureUnit+3,0,0),prepared:true),new(FixtureUnit+3,0,0),true,false);
++        // Actual preparation must invalidate the certificate when direction/kind changes.
++        var contacts=access.Get<GrainPersistentContact[]>(world,"workingPersistentContacts");
++        foreach(var (normal,b) in new (GrainVector,int)[]{(GrainVector.UnitY,1),(GrainVector.UnitX,-1)})
++        {
++            rows.SetValue(Row(GrainVector.UnitX,prepared:true,unit:true),0);contacts[0]=new(){A=0,B=b,Normal=normal,Feature=b<0?2:0};
++            access.Invoke(world,"PrepareSphereCcdRow",0,new GrainBowlPose(default,FixtureUnit,0,default,default),new GrainScalar(1024),GrainScalar.Zero,GrainScalar.One,64L);
++            object row=rows.GetValue(0)!;Check("reprepare-reset-"+b,!(bool)access.Row("Prepared").GetValue(row)!&&!(bool)access.Row("GuardUnitNorm").GetValue(row)!);
++        }
++        var loaded=RiceGrainWorld.Load(world.Save());object fresh=access.Get<Array>(loaded,"sphereNormalRows").GetValue(0)!;
++        Check("load-no-scratch-authority",!(bool)access.Row("Prepared").GetValue(fresh)!&&!(bool)access.Row("GuardUnitNorm").GetValue(fresh)!);
++        access.Invoke(world,"PublishAdaptiveGeometryWork");int bytes=world.LastAdaptiveGeometryWork.NormalRowBytes;Check("row-size",bytes==88);
++        var report=new GuardNormReuseReport(failures.Count==0,cases,bytes,failures.ToArray());File.WriteAllText(Path.Combine(output,"norm-reuse-fixtures.json"),JsonSerializer.Serialize(report,GuardNormReuseJson.Default.GuardNormReuseReport));Console.WriteLine($"norm reuse {report.Passed}, {cases} cases");return report.Passed?0:1;
++    }
++}
+--- a/src/Engine.Physics.RiceProbe/Program.cs
++++ b/src/Engine.Physics.RiceProbe/Program.cs
+@@ -35,7 +35,7 @@
+     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
+     private static int Main(string[] args)
+     {
+-        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics", "--grid-simd-fixtures"];
++        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics", "--grid-simd-fixtures", "--norm-reuse-fixtures"];
+         var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
+         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
+         for (int i = 0; i < args.Length; i++)
+@@ -73,6 +73,13 @@
+         if (ccdDiagnostics && solver != RiceSolverMode.SphereCcd) throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
+         if (ccdDiagnostics && (flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--local-fixtures")))
+             throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
++        if (flags.ContainsKey("--norm-reuse-fixtures"))
++        {
++            if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
++                || flags.Keys.Any(k => k.EndsWith("-fixtures", StringComparison.Ordinal) && k != "--norm-reuse-fixtures"))
++                throw new ArgumentException("RICE_NORM_REUSE_FIXTURE_OPTIONS");
++            Directory.CreateDirectory(output); return RunGuardNormReuseFixtures(output);
++        }
+         if (flags.ContainsKey("--grid-simd-fixtures"))
+         {
+             if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
+--- a/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
+@@ -2,6 +2,8 @@
+ 
+ public sealed partial class RiceGrainWorld
+ {
++    private bool adaptiveGuardNormReuseEnabled = false;
++    private long auditLoadPriorityNormChecks, auditLoadPriorityNormHits;
+     private GrainScalar adaptiveDiscoveryStep;
+     private GrainBowlPose adaptiveDiscoveryEndPose;
+     private long adaptiveDiscoveryCurve;
+@@ -167,6 +169,20 @@
+ 
+     // v9 permits coarse support intervals when the complete sweep is safe.
+     // A speed bound remains the fallback for new / uncertified impacts.
++    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
++    private bool AdaptiveGuardUnitNormal(int slot, GrainVector normal)
++    {
++        if (adaptiveGuardNormReuseEnabled)
++        {
++            auditLoadPriorityNormChecks++;
++            ref var row = ref sphereNormalRows[slot];
++            if (row.Prepared && row.GuardUnitNorm && row.Direction == normal)
++            { auditLoadPriorityNormHits++; return true; }
++        }
++        long norm = GrainVector.Dot(normal, normal).Raw;
++        return norm >= S - 4 && norm <= S + 4;
++    }
++
+     private bool AdaptiveSphereMotionFits(GrainScalar dt, long clock, long start, bool pendingPrepared = false)
+     {
+         long budget = Radius / 2 - 4;
+@@ -227,9 +243,9 @@
+                 // A saved/fresh unit normal with rounded squared norm <= S+4
+                 // has true norm <S+4. Bound both line endpoints' projections;
+                 // eight raw covers dot and relative-integration rounding.
+-                long norm = GrainVector.Dot(normal, normal).Raw;
++                bool unit = AdaptiveGuardUnitNormal(slot, normal);
+                 long required = MultiplyCeiling(2 * Radius - InternalDepth, S + 4) + 8;
+-                if (norm >= S - 4 && norm <= S + 4
++                if (unit
+                     && Math.Min(GrainVector.Dot(delta, normal).Raw, GrainVector.Dot(delta + move, normal).Raw) >= required)
+                     continue;
+             }
+--- a/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
+@@ -297,6 +297,7 @@
+ 
+     private void StepSphereCcd(bool toss)
+     {
++        auditLoadPriorityNormChecks = auditLoadPriorityNormHits = 0;
+         BeginCcdSubdivisionDiagnostics();
+         long total = ProfileStamp(), integration = 0, preparation = 0, velocityTime = 0, positionTime = 0, geometry = 0;
+         long coverageTime = 0, discoveryTime = 0, rowsTime = 0;
+--- a/src/Engine.Physics/Grains/RiceGrainSphereRows.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereRows.cs
+@@ -12,6 +12,8 @@
+         internal GrainVector Direction, WallVelocity;
+         internal long TargetRaw, ImpulseRaw, InverseMassRaw;
+         internal bool Prepared;
++        // Positive certificate for the guard; uses existing alignment padding.
++        internal bool GuardUnitNorm;
+         // Fills the existing trailing alignment space; the friend Probe checks
+         // the managed row size. Zero means no position-owned pair gap.
+         internal int GapEpoch;
+@@ -119,6 +121,8 @@
+         // Keep the original checked Dot and denominator before this choice.
+         row.InverseMassRaw = bounded ? row.B >= 0 ? (2 * S - norm + 1) / 2 : 2 * S - norm
+             : (GrainScalar.One / denominator).Raw;
++        // Publish only after all original checked preparation succeeds.
++        row.GuardUnitNorm = norm >= S - 4 && norm <= S + 4;
+         row.Prepared = true;
+         return bounded;
+     }
+--- a/tests/Engine.Physics.RiceRuntime.Probe/Program.cs
++++ b/tests/Engine.Physics.RiceRuntime.Probe/Program.cs
+@@ -15,12 +15,14 @@
+     if (i + 1 >= args.Length || !args[i].StartsWith("--", StringComparison.Ordinal) || !argsMap.TryAdd(args[i][2..], args[i + 1]))
+         throw new ArgumentException("Unique --input FILE --output NEW_DIR [--label TEXT] pairs required.");
+ }
+-if (argsMap.Keys.Any(k => k is not ("input" or "output" or "label" or "contact-block" or "profile"))) throw new ArgumentException("Unknown argument");
++if (argsMap.Keys.Any(k => k is not ("input" or "output" or "label" or "contact-block" or "profile" or "feature"))) throw new ArgumentException("Unknown argument");
+ string inputFile = Path.GetFullPath(argsMap["input"]), output = Path.GetFullPath(argsMap["output"]);
+ if (Directory.Exists(output) || File.Exists(output)) throw new ArgumentException("New output directory required.");
+ Directory.CreateDirectory(output);
+ byte[] input = File.ReadAllBytes(inputFile);
+ string Hash(byte[] value) => Convert.ToHexString(SHA256.HashData(value)).ToLowerInvariant();
++string feature = argsMap.GetValueOrDefault("feature", "none");
++if (feature is not ("none" or "proof" or "norm")) throw new ArgumentException("Unknown feature");
+ bool profileEnabled = bool.Parse(argsMap.GetValueOrDefault("profile", "true"));
+ bool blockEnabled = bool.Parse(argsMap.GetValueOrDefault("contact-block", "false"));
+ var blockFields = typeof(RiceGrainWorld).GetFields(BindingFlags.NonPublic | BindingFlags.Instance)
+@@ -33,6 +35,8 @@
+         throw new ArgumentException("Original sphere Adaptive W09 input required.");
+     if (blockEnabled)
+         typeof(RiceGrainWorld).GetField("adaptiveContactBlockEnabled", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(value, true);
++    if (feature != "none")
++        typeof(RiceGrainWorld).GetField(feature == "proof" ? "adaptiveCombinedBudgetEnabled" : "adaptiveGuardNormReuseEnabled", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(value, true);
+     value.CollectTimings = profileEnabled;
+     if (!value.Save().AsSpan().SequenceEqual(bytes)) throw new InvalidOperationException("Input warm roundtrip changed.");
+     return value;

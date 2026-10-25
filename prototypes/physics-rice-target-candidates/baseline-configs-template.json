@@ -1,0 +1,11 @@
+{
+  "configs": {
+    "global.json": null,
+    "Directory.Build.props": null,
+    "src/Engine.Core/Engine.Core.csproj": null,
+    "src/Engine.Physics/Engine.Physics.csproj": null,
+    "src/Engine.Physics.RiceProbe/Engine.Physics.RiceProbe.csproj": null,
+    "tests/Engine.Physics.RiceComparison.Probe/Engine.Physics.RiceComparison.Probe.csproj": null,
+    "NuGet.Config": null
+  }
+}

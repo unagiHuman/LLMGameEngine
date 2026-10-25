@@ -1,0 +1,276 @@
+--- a/src/Engine.Physics/Grains/RiceGrainSphereTangents.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereTangents.cs
+@@ -53,16 +53,50 @@
+ 
+     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+     private GrainScalar SphereTangentRelativeSpeed(int a, int b, GrainVector relative, ref GrainSphereTangentRow row)
+-        => GrainVector.Dot(relative, row.Direction)
++        => SphereTangentLinearDot(relative, row.Direction)
+             + (b >= 0 ? GrainVector.Dot(solverOmega[b], row.JacobianB) : GrainScalar.Zero)
+             - GrainVector.Dot(solverOmega[a], row.JacobianA);
++
++    [MethodImpl(MethodImplOptions.AggressiveInlining)]
++    private static GrainScalar SphereTangentLinearDot(GrainVector relative, GrainVector direction)
++    {
++        // t0=Normalize(Cross(normal, UnitX/UnitY)) retains an exact X/Y zero.
++        // The caller already completed ALL three checked velocity differences.
++        // A zero product and its addition cannot throw. Evaluate the remaining
++        // products in their old order, then the same checked sum and one RNE.
++        if (direction.XRaw == 0)
++        {
++            long y = checked(relative.YRaw * direction.YRaw);
++            return F(GrainScalar.Round(checked(y + checked(relative.ZRaw * direction.ZRaw))));
++        }
++        if (direction.YRaw == 0)
++        {
++            long x = checked(relative.XRaw * direction.XRaw);
++            return F(GrainScalar.Round(checked(x + checked(relative.ZRaw * direction.ZRaw))));
++        }
++        return GrainVector.Dot(relative, direction);
++    }
++
++    [MethodImpl(MethodImplOptions.AggressiveInlining)]
++    private static GrainVector SphereTangentLinearProduct(GrainVector direction, GrainScalar change)
++    {
++        // Keep product/RNE order for each nonzero component. RNE(0)=0, and
++        // the complete vector still succeeds before the first Body write.
++        if (direction.XRaw == 0)
++            return new(0, GrainScalar.Round(checked(direction.YRaw * change.Raw)),
++                GrainScalar.Round(checked(direction.ZRaw * change.Raw)));
++        if (direction.YRaw == 0)
++            return new(GrainScalar.Round(checked(direction.XRaw * change.Raw)), 0,
++                GrainScalar.Round(checked(direction.ZRaw * change.Raw)));
++        return direction * change;
++    }
+ 
+     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+     private void ApplySphereTangentPrepared(int a, int b, ref GrainSphereTangentRow row, GrainScalar change)
+     {
+         // RNE(-x)=-RNE(x). Keep A/B mutation and raw-product overflow order,
+         // and register each successful velocity write before later arithmetic.
+-        var linear = row.Direction * change;
++        var linear = SphereTangentLinearProduct(row.Direction, change);
+         candidateVelocity[a] -= linear;
+         TrackAdaptiveSupportVelocityWrite(a);
+         var angular = SphereFrictionProduct(row.JacobianA, change, out bool angularOverflow);
+--- /dev/null
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveTangentZeroFixtures.cs
+@@ -0,0 +1,192 @@
++using System.Numerics;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Engine.Physics.Grains;
++
++internal sealed record RiceTangentZeroFixtureReport(bool Passed, string Scope, int DotCases, int ProductCases,
++    int DotOverflowCases, int ProductOverflowCases, int RelativeSpeedCases, int ApplyCases,
++    RiceSphereTangentPackingFixture Packing, RiceSphereRowFixture SphereRows,
++    int CheckedOrderCases, string[] Failures);
++[JsonSerializable(typeof(RiceTangentZeroFixtureReport))]
++internal partial class RiceTangentZeroJson : JsonSerializerContext { }
++
++internal static partial class Program
++{
++    private delegate GrainScalar TangentZeroSpeed(int a, int b, GrainVector relative, ref GrainSphereTangentRow row);
++    private delegate void TangentZeroApply(int a, int b, ref GrainSphereTangentRow row, GrainScalar change);
++
++    private static int RunAdaptiveTangentZeroFixtures(string output)
++    {
++        var access = new PreparationAccess(); var failures = new List<string>();
++        var dot = access.Method("SphereTangentLinearDot", 2).CreateDelegate<Func<GrainVector, GrainVector, GrainScalar>>();
++        var product = access.Method("SphereTangentLinearProduct", 2).CreateDelegate<Func<GrainVector, GrainScalar, GrainVector>>();
++        var actual = access.World(2); var reference = access.World(2);
++        var speed = access.Method("SphereTangentRelativeSpeed", 4).CreateDelegate<TangentZeroSpeed>(actual);
++        var apply = access.Method("ApplySphereTangentPrepared", 4).CreateDelegate<TangentZeroApply>(actual);
++        byte[] authority = actual.Save(); var statistics = actual.LastStatistics; var publicWork = actual.LastAdaptiveWork;
++        const long s = FixtureUnit;
++        int dots = 0, products = 0, dotOverflows = 0, productOverflows = 0, speeds = 0, applies = 0;
++        void Check(string name, bool passed) => PreparationCheck(failures, name, passed);
++
++        // Independent unbounded-integer oracle. Bound each old intermediate
++        // product/sum before floor/remainder nearest-even, including negative
++        // ties. No production Round, Dot or vector product is used here.
++        static long Bound(BigInteger value)
++        {
++            if (value < long.MinValue || value > long.MaxValue) throw new OverflowException();
++            return (long)value;
++        }
++        static long RoundOld(long value)
++        {
++            BigInteger wide = value, floor = wide >> 16, remainder = wide - (floor << 16);
++            return Bound(floor + (remainder > 32768 || remainder == 32768 && !floor.IsEven ? 1 : 0));
++        }
++        static long ProductOld(long a, long b) => Bound((BigInteger)a * b);
++        static GrainScalar DotOld(GrainVector a, GrainVector b)
++        {
++            long x = ProductOld(a.XRaw, b.XRaw), y = ProductOld(a.YRaw, b.YRaw);
++            long xy = Bound((BigInteger)x + y), z = ProductOld(a.ZRaw, b.ZRaw);
++            return new(RoundOld(Bound((BigInteger)xy + z)));
++        }
++        static GrainVector VectorOld(GrainVector value, GrainScalar change)
++            => new(RoundOld(ProductOld(value.XRaw, change.Raw)), RoundOld(ProductOld(value.YRaw, change.Raw)),
++                RoundOld(ProductOld(value.ZRaw, change.Raw)));
++        static GrainVector AddOld(GrainVector a, GrainVector b) => new(Bound((BigInteger)a.XRaw + b.XRaw),
++            Bound((BigInteger)a.YRaw + b.YRaw), Bound((BigInteger)a.ZRaw + b.ZRaw));
++        static GrainVector SubtractOld(GrainVector a, GrainVector b) => new(Bound((BigInteger)a.XRaw - b.XRaw),
++            Bound((BigInteger)a.YRaw - b.YRaw), Bound((BigInteger)a.ZRaw - b.ZRaw));
++
++        GrainVector[] directions = [default, GrainVector.UnitX, -GrainVector.UnitY, GrainVector.UnitZ,
++            new(0, 1, -3), new(1, 0, 5), new(1, -3, 5), new(0, 1, 0), new(1, 0, 0), new(0, -1, 0), new(-1, 0, 0),
++            new(0, 3, 2), new(3, 0, 2), new(0, s / 2, -s / 2), new(s / 2, 0, -s / 2),
++            new(s, s, s), new(0, long.MaxValue, 1), new(long.MinValue, 0, 1), new(1, 1, 0)];
++        long[] values = [0, 1, -1, s / 2, -s / 2, s / 2 + 1, -s / 2 - 1,
++            3 * s / 2, -3 * s / 2, (1L << 47) - 1, 1L << 47, -(1L << 47), -(1L << 47) - 1,
++            (1L << 48) - 1, 1L << 48, long.MaxValue, long.MinValue];
++        foreach (var direction in directions)
++        foreach (long value in values)
++        {
++            foreach (var relative in new[] { new GrainVector(value, value, value), new(long.MinValue, value, long.MaxValue),
++                new GrainVector(value, long.MinValue, long.MaxValue), new(long.MaxValue, long.MinValue, value) })
++            {
++                GrainScalar got = default, expected = default;
++                string? error = PreparationError(() => got = dot(relative, direction));
++                string? oldError = PreparationError(() => expected = DotOld(relative, direction));
++                Check($"tangent-zero-dot-{dots}", error == oldError && (error is not null || got == expected));
++                if (oldError is not null) dotOverflows++; dots++;
++            }
++            GrainVector actualProduct = default, oldProduct = default;
++            string? productError = PreparationError(() => actualProduct = product(direction, new GrainScalar(value)));
++            string? oldProductError = PreparationError(() => oldProduct = VectorOld(direction, new GrainScalar(value)));
++            Check($"tangent-zero-product-{products}", productError == oldProductError && (productError is not null || actualProduct == oldProduct));
++            if (oldProductError is not null) productOverflows++; products++;
++        }
++        Check("tangent-zero-meaningful-overflow-coverage", dotOverflows > 0 && dotOverflows < dots
++            && productOverflows > 0 && productOverflows < products);
++
++        // The surrounding angular terms retain the old B-before-A order and
++        // checked additions, including a successful linear Dot followed by an
++        // angular failure. Nonzero X/Y directions exercise generic fallback.
++        var omega = access.Get<GrainVector[]>(actual, "solverOmega");
++        foreach (int b in new[] { -1, 1 })
++        foreach (var direction in directions)
++        foreach (long value in new[] { 1L, s / 2, (1L << 47) - 1, long.MaxValue, long.MinValue })
++        {
++            var row = new GrainSphereTangentRow { Direction = direction, JacobianA = new(1, -3, 5), JacobianB = new(-7, 9, -11) };
++            var relative = new GrainVector(value, -1, 3);
++            omega[0] = new(value, 1, -1); omega[1] = new(-1, value, 1);
++            GrainScalar got = default, expected = default;
++            string? error = PreparationError(() => got = speed(0, b, relative, ref row));
++            string? oldError = PreparationError(() =>
++            {
++                long linear = DotOld(relative, row.Direction).Raw;
++                long partner = b >= 0 ? DotOld(omega[b], row.JacobianB).Raw : 0;
++                long sum = Bound((BigInteger)linear + partner);
++                expected = new(Bound((BigInteger)sum - DotOld(omega[0], row.JacobianA).Raw));
++            });
++            Check($"tangent-zero-relative-angular-order-{speeds}", error == oldError && (error is not null || got == expected)); speeds++;
++        }
++
++        // Apply oracle keeps each whole-vector store at the old position. Its
++        // A/B overflow receipt uses raw products, not rounded components.
++        GrainVector[] V(RiceGrainWorld world, string name) => access.Get<GrainVector[]>(world, name);
++        ulong expectedTouches = 0;
++        void OldApply(int b, GrainSphereTangentRow row, GrainScalar change)
++        {
++            var velocity = V(reference, "candidateVelocity"); var momentum = V(reference, "candidateMomentum");
++            var spin = V(reference, "solverOmega");
++            var linear = VectorOld(row.Direction, change);
++            velocity[0] = SubtractOld(velocity[0], linear); expectedTouches |= 1;
++            long ax = ProductOld(row.JacobianA.XRaw, change.Raw), ay = ProductOld(row.JacobianA.YRaw, change.Raw), az = ProductOld(row.JacobianA.ZRaw, change.Raw);
++            bool angularOverflow = ax == long.MinValue || ay == long.MinValue || az == long.MinValue;
++            var angular = new GrainVector(RoundOld(ax), RoundOld(ay), RoundOld(az));
++            momentum[0] = SubtractOld(momentum[0], angular);
++            long rx = ProductOld(row.ResponseA.XRaw, change.Raw), ry = ProductOld(row.ResponseA.YRaw, change.Raw), rz = ProductOld(row.ResponseA.ZRaw, change.Raw);
++            bool responseOverflow = rx == long.MinValue || ry == long.MinValue || rz == long.MinValue;
++            var response = new GrainVector(RoundOld(rx), RoundOld(ry), RoundOld(rz));
++            spin[0] = SubtractOld(spin[0], response);
++            if (b >= 0)
++            {
++                velocity[b] = AddOld(velocity[b], linear); expectedTouches |= 1UL << b;
++                if (angularOverflow) throw new OverflowException();
++                momentum[b] = SubtractOld(momentum[b], angular);
++                if (responseOverflow) throw new OverflowException();
++                spin[b] = SubtractOld(spin[b], response);
++            }
++        }
++        void ApplyCase(string label, int b, GrainSphereTangentRow row, long change, GrainVector initialVelocity = default,
++            GrainVector initialMomentum = default, GrainVector initialOmega = default,
++            ulong? expectedMarked = null, bool? expectedOverflow = null)
++        {
++            foreach (var world in new[] { actual, reference })
++            {
++                for (int body = 0; body < 2; body++)
++                { V(world, "candidateVelocity")[body] = initialVelocity; V(world, "candidateMomentum")[body] = initialMomentum; V(world, "solverOmega")[body] = initialOmega; }
++                access.Invoke(world, "ResetAdaptiveSupportVelocityTracking", true);
++            }
++            expectedTouches = 0;
++            string? error = PreparationError(() => apply(0, b, ref row, new GrainScalar(change)));
++            string? oldError = PreparationError(() => OldApply(b, row, new GrainScalar(change)));
++            bool passed = error == oldError && actual.Save().AsSpan().SequenceEqual(authority)
++                && actual.LastStatistics == statistics && actual.LastAdaptiveWork == publicWork
++                && access.Get<ulong[]>(actual, "adaptiveSupportVelocityTouched")[0] == expectedTouches;
++            foreach (string name in new[] { "candidateVelocity", "candidateMomentum", "solverOmega" })
++                passed &= V(actual, name).AsSpan().SequenceEqual(V(reference, name));
++            if (expectedMarked.HasValue) passed &= expectedTouches == expectedMarked.Value;
++            if (expectedOverflow.HasValue) passed &= (error == nameof(OverflowException)) == expectedOverflow.Value;
++            Check(label, passed); applies++;
++        }
++        foreach (int b in new[] { -1, 1 })
++        foreach (var direction in directions)
++        foreach (long change in new[] { 0L, 1, -1, s / 2, -s / 2, (1L << 47) - 1, 1L << 47, long.MinValue })
++            ApplyCase($"tangent-zero-apply-{applies}", b, new() { Direction = direction, JacobianA = new(1, -3, 5),
++                ResponseA = new(-7, 9, -11) }, change, new(3, -5, 7), new(-11, 13, -17), new(19, -23, 29));
++        foreach (var direction in new[] { new GrainVector(0, 1, -3), new GrainVector(1, 0, -3), new GrainVector(1, -3, 5) })
++        {
++            ApplyCase($"tangent-zero-angular-after-A-{applies}", 1, new() { Direction = direction, JacobianA = new(long.MaxValue, 0, 0) }, 2,
++                expectedMarked: 1, expectedOverflow: true);
++            ApplyCase($"tangent-zero-response-after-momentum-{applies}", 1, new() { Direction = direction,
++                JacobianA = new(1, -3, 5), ResponseA = new(long.MaxValue, 0, 0) }, 2, expectedMarked: 1, expectedOverflow: true);
++            var minDirection = direction.XRaw == 0 ? new GrainVector(0, 1, 0)
++                : direction.YRaw == 0 ? new GrainVector(1, 0, 0) : new GrainVector(1, 1, 1);
++            ApplyCase($"tangent-zero-B-angular-negation-{applies}", 1, new() { Direction = minDirection, JacobianA = new(2, 0, 0) }, -(1L << 62),
++                expectedMarked: 3, expectedOverflow: true);
++            ApplyCase($"tangent-zero-B-response-negation-{applies}", 1, new() { Direction = minDirection,
++                JacobianA = new(1, 0, 0), ResponseA = new(0, 2, 0) }, -(1L << 62), expectedMarked: 3, expectedOverflow: true);
++            ApplyCase($"tangent-zero-A-velocity-subtract-{applies}", 1, new() { Direction = direction }, s, new(long.MinValue, long.MinValue, long.MinValue),
++                expectedMarked: 0, expectedOverflow: true);
++            ApplyCase($"tangent-zero-A-momentum-subtract-{applies}", 1, new() { Direction = direction, JacobianA = GrainVector.UnitX }, 1,
++                initialMomentum: new(long.MinValue, 0, 0), expectedMarked: 1, expectedOverflow: true);
++        }
++        var packing = RunSphereTangentPackingFixture(); Check("tangent-zero-existing-packing-reference", packing.Passed);
++        var rows = RunSphereRowFixture(); Check("tangent-zero-existing-generic-apply-filter", rows.Passed);
++        var orderFailures = new List<string>(); int orderCases = PreparationFrictionOrderCases(orderFailures);
++        failures.AddRange(orderFailures.Select(x => "tangent-zero-existing-" + x));
++        var report = new RiceTangentZeroFixtureReport(failures.Count == 0,
++            "Exact zero-component arithmetic vs independent BigInteger generic checked/RNE; old packing/apply/filter/partial references. No timing claim.",
++            dots, products, dotOverflows, productOverflows, speeds, applies, packing, rows, orderCases, failures.ToArray());
++        string json = JsonSerializer.Serialize(report, RiceTangentZeroJson.Default.RiceTangentZeroFixtureReport);
++        File.WriteAllText(Path.Combine(output, "tangent-zero-fixtures.json"), json); Console.WriteLine(json);
++        return report.Passed ? 0 : 1;
++    }
++}
+--- a/src/Engine.Physics.RiceProbe/Program.cs
++++ b/src/Engine.Physics.RiceProbe/Program.cs
+@@ -35,7 +35,7 @@
+     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
+     private static int Main(string[] args)
+     {
+-        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--ccd-diagnostics"];
++        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--tangent-zero-fixtures", "--ccd-diagnostics"];
+         var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
+         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
+         for (int i = 0; i < args.Length; i++)
+@@ -73,6 +73,14 @@
+         if (ccdDiagnostics && solver != RiceSolverMode.SphereCcd) throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
+         if (ccdDiagnostics && (flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--local-fixtures")))
+             throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
++        if (flags.ContainsKey("--tangent-zero-fixtures"))
++        {
++            if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
++                || ccdDiagnostics || flags.ContainsKey("--local-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--adaptive-fixtures") || flags.ContainsKey("--preparation-fixtures") || flags.ContainsKey("--current-prediction-fixtures") || flags.ContainsKey("--support-tracking-fixtures") || flags.ContainsKey("--tangent-packing-fixtures") || flags.ContainsKey("--support-roster-fixtures"))
++                throw new ArgumentException("RICE_RANGE_FIXTURE_OPTIONS");
++            Directory.CreateDirectory(output);
++            return RunAdaptiveTangentZeroFixtures(output);
++        }
+         if (flags.ContainsKey("--support-tracking-fixtures"))
+         {
+             if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")

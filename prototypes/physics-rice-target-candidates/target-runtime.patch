@@ -1,0 +1,65 @@
+diff --git a/tests/Engine.Physics.RiceRuntime.Probe/Program.cs b/tests/Engine.Physics.RiceRuntime.Probe/Program.cs
+--- a/tests/Engine.Physics.RiceRuntime.Probe/Program.cs
++++ b/tests/Engine.Physics.RiceRuntime.Probe/Program.cs
+@@ -15,13 +15,18 @@
+     if (i + 1 >= args.Length || !args[i].StartsWith("--", StringComparison.Ordinal) || !argsMap.TryAdd(args[i][2..], args[i + 1]))
+         throw new ArgumentException("Unique --input FILE --output NEW_DIR [--label TEXT] pairs required.");
+ }
+-if (argsMap.Keys.Any(k => k is not ("input" or "output" or "label" or "contact-block"))) throw new ArgumentException("Unknown argument");
++if (argsMap.Keys.Any(k => k is not ("input" or "output" or "label" or "contact-block" or "feature"))) throw new ArgumentException("Unknown argument");
+ string inputFile = Path.GetFullPath(argsMap["input"]), output = Path.GetFullPath(argsMap["output"]);
+ if (Directory.Exists(output) || File.Exists(output)) throw new ArgumentException("New output directory required.");
+ Directory.CreateDirectory(output);
+ byte[] input = File.ReadAllBytes(inputFile);
+ string Hash(byte[] value) => Convert.ToHexString(SHA256.HashData(value)).ToLowerInvariant();
+ bool blockEnabled = bool.Parse(argsMap.GetValueOrDefault("contact-block", "false"));
++string feature = argsMap.GetValueOrDefault("feature", "none");
++if (feature is not ("none" or "grid" or "coverage-known" or "coverage-symmetric" or "guard-l2" or "guard-planar" or "guard-both")) throw new ArgumentException("Unknown feature");
++var targetFields = typeof(RiceGrainWorld).GetFields(BindingFlags.NonPublic | BindingFlags.Instance)
++    .Where(f => f.FieldType == typeof(long) && (f.Name.StartsWith("target", StringComparison.Ordinal) || f.Name.StartsWith("adaptiveBowlGuard", StringComparison.Ordinal)))
++    .OrderBy(f => f.Name, StringComparer.Ordinal).ToArray();
+ var blockFields = typeof(RiceGrainWorld).GetFields(BindingFlags.NonPublic | BindingFlags.Instance)
+     .Where(f => f.FieldType == typeof(long) && f.Name.StartsWith("adaptiveContactBlock", StringComparison.Ordinal))
+     .OrderBy(f => f.Name, StringComparer.Ordinal).ToArray();
+@@ -32,6 +37,13 @@
+         throw new ArgumentException("Original sphere Adaptive W09 input required.");
+     if (blockEnabled)
+         typeof(RiceGrainWorld).GetField("adaptiveContactBlockEnabled", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(value, true);
++    void Enable(string name) => (typeof(RiceGrainWorld).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
++        ?? throw new MissingFieldException(name)).SetValue(value, true);
++    if (feature == "grid") Enable("targetGridSimdEnabled");
++    if (feature == "coverage-known") Enable("targetCoverageKnownEnabled");
++    if (feature == "coverage-symmetric") Enable("targetCoverageSymmetricEnabled");
++    if (feature is "guard-l2" or "guard-both") Enable("adaptiveBowlGuardL2Enabled");
++    if (feature is "guard-planar" or "guard-both") Enable("adaptiveBowlGuardPlanarLeverEnabled");
+     value.CollectTimings = true;
+     if (!value.Save().AsSpan().SequenceEqual(bytes)) throw new InvalidOperationException("Input warm roundtrip changed.");
+     return value;
+@@ -91,7 +103,7 @@
+     times.Count(t => t > 15.625), measured.Count == 0 ? 0 : measured.Average(s => s.AllocatedBytes),
+     measured.Count == 0 ? 0 : measured.Average(s => s.ProcessAllocatedBytes), measured.Sum(s => s.Gen0), measured.Sum(s => s.Gen1), measured.Sum(s => s.Gen2));
+ var result = new Report(failure is null ? "passed" : "failed", failure, argsMap.GetValueOrDefault("label", "unspecified"), Hash(input), host,
+-    "Direct typed Step(bool) clock only. Independent processes; warm32 then original W09 bytes reload, measured32, profile=true, toss at relative0. Save/compressed traces/statistics/all-public-work/double oracle outside clocks. Compression and validation may affect following cache/GC; no forced GC. Runtime comparisons use predefined process ABBA, not same-process ALC. Byte traces are compared directly externally. OwnReplay32/Load16 checks full Save29/public42-17-7; clock frequencies and timings are not equality invariants. Private block counters are captured outside clocks and are excluded from own Load equality; public work retains its existing logical row meanings.",
++    "Direct typed Step(bool) clock only. Independent processes; warm32 then original W09 bytes reload, measured32, profile=true, toss at relative0. Save/compressed traces/statistics/all-public-work/double oracle outside clocks. Compression and validation may affect following cache/GC; no forced GC. Runtime comparisons use predefined process ABBA, not same-process ALC. Byte traces are compared directly externally. OwnReplay32/Load16 checks full Save29/public42-17-7; clock frequencies and timings are not equality invariants. Feature=" + feature + ". Private candidate counters are captured outside clocks and excluded from own Load equality. Private block counters are captured outside clocks and are excluded from own Load equality; public work retains its existing logical row meanings.",
+     15.625, failure is null ? 32 : 0, failure is null ? 16 : 0, warm.ToArray(), measured.ToArray(), summary);
+ File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(result, RuntimeJson.Default.Report));
+ Console.WriteLine(result.Status + " " + summary.MeanMilliseconds);
+@@ -100,7 +112,8 @@
+ Reading Capture(RiceGrainWorld world, int tick, string hash, double time, long allocated, long processAllocated, int gen0, int gen1, int gen2)
+     => new(tick, hash, time, allocated, processAllocated, gen0, gen1, gen2, world.LastStatistics, world.LastAdaptiveWork,
+         world.LastAdaptiveCoverageWork, world.LastAdaptiveGeometryWork, world.LastTimings, Oracle(world),
+-        blockFields.ToDictionary(f => f.Name, f => (long)f.GetValue(world)!, StringComparer.Ordinal));
++        blockFields.ToDictionary(f => f.Name, f => (long)f.GetValue(world)!, StringComparer.Ordinal),
++        targetFields.ToDictionary(f => f.Name, f => (long)f.GetValue(world)!, StringComparer.Ordinal));
+ static Quality Oracle(RiceGrainWorld world)
+ {
+     var grains = world.Grains; var bowl = world.Bowl; double unit = 4294967296.0;
+@@ -135,7 +148,7 @@
+ }
+ internal sealed record Reading(int RelativeTick, string SaveSha256, double Milliseconds, long AllocatedBytes, long ProcessAllocatedBytes,
+     int Gen0, int Gen1, int Gen2, RiceGrainStatistics Statistics, RiceAdaptiveCandidateWork AdaptiveWork, RiceAdaptiveCoverageWork CoverageWork,
+-    RiceAdaptiveGeometryWork GeometryWork, RiceGrainTimings Timings, Quality Quality, Dictionary<string, long> BlockWork);
++    RiceAdaptiveGeometryWork GeometryWork, RiceGrainTimings Timings, Quality Quality, Dictionary<string, long> BlockWork, Dictionary<string,long> TargetWork);
+ internal sealed record Quality(long PairChecks, double PairMillimetres, double BowlMillimetres, double FloorMillimetres);
+ internal sealed record Host(string Runtime, bool DynamicCodeSupported, bool DynamicCodeCompiled, bool Avx2, string OS, int LogicalProcessors, long StopwatchFrequency, string? CpuMax);
+ internal sealed record Summary(int Count, double MeanMilliseconds, double MedianMilliseconds, double P95Milliseconds, double MaximumMilliseconds,

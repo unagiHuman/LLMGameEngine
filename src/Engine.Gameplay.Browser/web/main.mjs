@@ -33,9 +33,8 @@ async function main(){
  for(const button of document.querySelectorAll('[data-drive]')){button.onpointerdown=e=>{button.setPointerCapture(e.pointerId);keys.add(button.dataset.drive);};button.onpointerup=button.onpointercancel=()=>keys.delete(button.dataset.drive);}
  document.querySelector('#gate').onclick=()=>gate=true;
  addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();keys.add(e.code);if(e.code==='Space'&&!e.repeat)gate=true;});addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>{keys.clear();gate=false;});
- document.addEventListener('visibilitychange',()=>{paused=document.hidden;keys.clear();gate=false;});
- let previous=performance.now(),accumulator=0;
- function frame(now){if(disposed)return;try{if(renderer.dead)throw new Error(report.errors.at(-1)||'WebGPU device lost');const elapsed=Math.min((now-previous)/1000,.1);previous=now;if(!paused){accumulator+=elapsed;let steps=0;while(accumulator>=1/60&&steps++<6){const drive=(keys.has('ArrowRight')||keys.has('KeyD')?1:0)-(keys.has('ArrowLeft')||keys.has('KeyA')?1:0);check(module._engine_tick(drive,gate?1:0));gate=false;accumulator-=1/60;}draw();}
+ document.addEventListener('visibilitychange',()=>{paused=document.hidden;keys.clear();gate=false;if(!disposed){try{check(module._engine_update(performance.now(),0,0,paused?1:0));}catch(error){fail(error);}}});
+ function frame(){if(disposed)return;try{if(renderer.dead)throw new Error(report.errors.at(-1)||'WebGPU device lost');const drive=(keys.has('ArrowRight')||keys.has('KeyD')?1:0)-(keys.has('ArrowLeft')||keys.has('KeyA')?1:0);check(module._engine_update(performance.now(),drive,gate?1:0,paused?1:0));gate=false;if(!paused)draw();
    const pointer=module._engine_frame(),packet=module.HEAPF32.subarray(pointer/4,pointer/4+4);status.textContent=`NativeAOT · WebGPU | Tick ${packet[1]} | ${['開始待ち','プレイ中','一時停止','ゴール'][packet[3]]} | 門 ${packet[2]?'開':'閉'}`;
    for(const button of document.querySelectorAll('[data-action]')){const action=button.dataset.action;button.disabled=action==='start'?packet[3]!==0:action==='pause'?packet[3]!==1:action==='resume'?packet[3]!==2:action==='save'?packet[3]===0:false;}
    if(report.frames%60===0)document.querySelector('#diagnostics').textContent=JSON.stringify(report,null,2);
