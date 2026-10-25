@@ -35,7 +35,7 @@ function Test-EngineBuildCondition([string]$Condition,[string]$Runtime,[bool]$De
 }
 function Test-EngineBuildDeclaration([xml]$Xml,[string]$Runtime='CoreCLR',[bool]$Development=$false){
     if($Xml.DocumentElement.NamespaceURI){throw 'BUILD_CACHE_UNSUPPORTED: XML namespace requires MSBuild evaluation.'}
-    $taskProperties=@('_LockedWindowsSdkRoot','AllowUnsafeBlocks','DefineConstants','IsAotCompatible','IsTrimmable','JsonSerializerIsReflectionEnabledByDefault','NuGetLockFilePath','OutputType','ReloadCodeFactor','ResolveAssemblyReferencesFindRelatedSatellites','SatelliteResourceLanguages','TargetFramework','LangVersion','Nullable','ImplicitUsings','TreatWarningsAsErrors','Deterministic','RestorePackagesWithLockFile','WindowsSdkPackageVersion','NuGetAudit')
+    $taskProperties=@('_LockedWindowsSdkRoot','AllowUnsafeBlocks','DefineConstants','IsAotCompatible','IsTrimmable','JsonSerializerIsReflectionEnabledByDefault','NuGetLockFilePath','OutputType','ReloadCodeFactor','ResolveAssemblyReferencesFindRelatedSatellites','SatelliteResourceLanguages','TargetFramework','LangVersion','Nullable','ImplicitUsings','TreatWarningsAsErrors','Deterministic','RestorePackagesWithLockFile','WindowsSdkPackageVersion','NuGetAudit','GenerateDocumentationFile','NoWarn')
     $taskItems=@('ProjectReference','Compile','Content','None','EmbeddedResource','AdditionalFiles','Analyzer','Reference','PackageReference','AssemblyAttribute','AdditionalNativeLibraryDirectories')
     if(@($Xml.SelectNodes('/Project/*') | Where-Object {$_.LocalName -cnotin @('PropertyGroup','ItemGroup','Target')}).Count -or @($Xml.SelectNodes('/Project/PropertyGroup/*') | Where-Object {$_.LocalName -cnotin $taskProperties}).Count -or @($Xml.SelectNodes('/Project/ItemGroup/*') | Where-Object {$_.LocalName -cnotin $taskItems}).Count){throw 'BUILD_CACHE_UNSUPPORTED: declaration outside the supported repository profile.'}
     if(@($Xml.SelectNodes('/Project/*[not(self::Target)]') | Where-Object {$_.OuterXml.Contains('$([')}).Count){throw 'BUILD_CACHE_UNSUPPORTED: property function can read external inputs.'}
@@ -518,7 +518,10 @@ function Get-EngineCliProduct {
         $taskStateWatch=[Diagnostics.Stopwatch]::StartNew()
         Assert-ProjectStorageSpace $taskRoot
         $taskArtifactScope=if($taskUnsupported){'fallback-'+[Guid]::NewGuid().ToString('N')}elseif($CompactPaths){'a'}else{$taskProfile}
-        $taskArtifacts=Join-Path $taskCacheRoot $(if($CompactPaths -and -not $taskUnsupported){'a'}else{'artifacts/'+$taskArtifactScope})
+        $taskKeepIntermediates=$env:ENGINE_BUILD_KEEP_INTERMEDIATES -ceq '1'
+        if($taskKeepIntermediates){$taskArtifactScope='r'+[Guid]::NewGuid().ToString('N').Substring(0,8)}
+        $taskArtifacts=Join-Path $taskCacheRoot $(if($taskKeepIntermediates){$taskArtifactScope}elseif($CompactPaths -and -not $taskUnsupported){'a'}else{'artifacts/'+$taskArtifactScope})
+        if($taskGraph){Assert-EngineBuildCompilerPaths $taskGraph $taskArtifacts $MaximumCompilerPathLength}
         $taskStateRoot=Join-Path $taskCacheRoot ('states/'+$taskArtifactScope);$null=New-Item -ItemType Directory -Path $taskStateRoot -Force
         $taskRestorePath=Join-Path $taskStateRoot ('restore-'+$taskScope+'.json');$taskRestoreSaved=$null
         if(Test-Path -LiteralPath $taskRestorePath){try{$taskRestoreSaved=Get-Content -LiteralPath $taskRestorePath -Raw | ConvertFrom-Json}catch{}}

@@ -9,9 +9,18 @@ public sealed record InputActionBinding(string Action, InputSource Source, strin
     InputActionMode Mode = InputActionMode.Button, int Minimum = 0, int Maximum = 1,
     int Deadzone = 0, int Polarity = 1);
 public sealed record InputControlSample(InputSource Source, string Device, string Control, int Value);
+/// <summary>Immutable action state for one snapshot. Active is the held/nonzero value; there is no Held property.
+/// Pressed and Released are accumulated edges since the previous snapshot, so a same-frame tap can set both.
+/// Repeated reads do not consume edges. The next TakeSnapshot clears edges, retaining Active while held.
+/// Cancelled marks input cancellation (focus loss / disconnect), which can also release the action.</summary>
+/// <param name="ValueRaw">Aggregated Q32.32 value; nonzero means Active.</param>
+/// <param name="Pressed">An activation edge occurred since the previous snapshot.</param>
+/// <param name="Released">A release edge occurred since the previous snapshot.</param>
+/// <param name="Cancelled">The input source was cancelled.</param>
 public readonly record struct InputActionState(long ValueRaw, bool Pressed, bool Released, bool Cancelled)
 {
     public float Value => (float)((double)ValueRaw / Fix64.Scale);
+    /// <summary>Held state: true when ValueRaw is nonzero. Use Active instead of a nonexistent Held member.</summary>
     public bool Active => ValueRaw != 0;
 }
 

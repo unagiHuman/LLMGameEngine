@@ -15,6 +15,8 @@ public sealed unsafe class GameWindow : IDisposable
     private readonly int owner = Environment.CurrentManagedThreadId;
     private readonly string className = "LLMGameEngine.GameWindow." + Guid.NewGuid().ToString("N");
     private readonly InputActionMap actions;
+    private readonly GameSmokeSession smoke = new();
+    private readonly HashSet<string> smokeKeys = new(StringComparer.Ordinal);
     private nint window;
     private bool focused, disposed, dragging;
     private int pointerX, pointerY, mouseButtons;
@@ -77,6 +79,18 @@ public sealed unsafe class GameWindow : IDisposable
         { WindowNative.Translate(ref message); WindowNative.Dispatch(ref message); }
         if (callbackError is { } error) { callbackError = null; throw new InvalidOperationException("WINDOW_CALLBACK", error); }
         if (focused && window != 0) PollControllers();
+        if (window != 0 && smoke.Enabled)
+        {
+            if (!smoke.TryBeginFrame()) Close();
+            else
+            {
+                foreach (string key in smokeKeys.Except(smoke.Keys))
+                    actions.Submit(new(InputSource.Keyboard, "smoke", key, 0));
+                foreach (string key in smoke.Keys.Except(smokeKeys))
+                    actions.Submit(new(InputSource.Keyboard, "smoke", key, 1));
+                smokeKeys.Clear(); smokeKeys.UnionWith(smoke.Keys);
+            }
+        }
         return actions.TakeSnapshot();
     }
     public void Close() { Own(); if (window != 0) WindowNative.Destroy(window); }

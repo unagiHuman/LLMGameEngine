@@ -69,6 +69,9 @@ public sealed class PrimitiveScene
         var session = MutableRigidSession.CreateWithInitialEntities(physics, bindings, owned.Select(o => o.Entity), schemas, seed, systems);
         return new(owned, session, physics);
     }
+    /// <summary>Typed physics-to-render binding. Assigns stable sequential objectIds starting at firstObjectId
+    /// (default 1), so authors do not supply an id for each instance. Reserve disjoint ranges for multiple
+    /// bindings on one builder; duplicate ids are rejected. The returned binding owns synchronization.</summary>
     public PrimitiveRenderBinding Bind(RenderSceneBuilder builder, string scope, uint firstObjectId = 1)
         => PrimitiveRenderBinding.Create(this, builder, scope, firstObjectId);
 }

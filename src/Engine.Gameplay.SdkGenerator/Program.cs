@@ -19,6 +19,12 @@ public static class Program
     {
         try
         {
+            if(args.Contains("--write-api-index",StringComparer.Ordinal))
+            {
+                ValidateBinaryArguments(args,["--write-api-index","--profiles"]);
+                ApiIndex.Write(Arg(args,"--write-api-index"),Arg(args,"--profiles"));
+                return 0;
+            }
             if(args.Contains("--prepare-scene-material",StringComparer.Ordinal))
             {
                 ValidateBinaryArguments(args,["--prepare-scene-material","--output"]);

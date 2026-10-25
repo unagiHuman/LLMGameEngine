@@ -29,3 +29,17 @@ AGENTS.md から原文の段落を移動。日付の新しい順（同日は元�
 2026-10-05のCoreCLR起動短縮「実装よろしく」で[Shader CacheとCLI製品再利用](plans/build-startup-performance-investigation.md)を追加。[開発Cook Cache契約](spec/shader-cook-cache-v1.md)の4 family永続owned製品、Job内工具全bytes検証1回とread-lock、入力／製品hashによるRestore／Build省略、小型Engine.GraphicsShowcase hostを実装した。Windows CoreCLRの同Sceneでfirst Present40.242秒→初回29.935秒→再起動12.584／最終13.115秒、再起動は19 disk hit・0 Cook／Slang・工具検証1回。1920×1080描画から1440×810子窓へ8実Present、全PNG bytes一致・通常画像CPU転送0、正常GPU／NT／process handle回収を確認。verification-v2は全比較passed、最終v3は不正name:null entryだけ再Cook・次PID全hitと通常default Cache経路passed。変更なしCoreCLR CLI準備約0.3〜0.5秒、壊れた製品やtimestampを保持したSource変更は再Buildする。製品subdirectoryがある構成はreuseを無効化する。残るRenderer初期化8.6〜10.4秒は内訳未分解。確認はeng/verify-startup-cache.ps1 -OutputDirectory <new> -Gpu。Shader品質／AOT Analyzerは維持し、今回NativeAOT／他Target／全旧回帰／CI／正式保存点は追加認証していない。
 
 2026-10-02のユーザー追加依頼で、エンジンCLIへ`project create` / `project open`を追加。入口は`eng/engine.ps1`、仕様・確認は[プロジェクトCLI](spec/project-cli.md)。SDK v2生成、既存impact維持、CoreCLR/NativeAOT CLI作成、CoreCLRゲームの可視Console起動・CLI終了後の存続・通常closeを主要経路確認済み。Windows x64先行で、今回のNativeAOTゲーム実オープンや他Targetを再検証済みと扱わない。日常確認は`eng/verify-projects.ps1`（実起動は`-Gpu`）を使う。全保存点受入とは区別する。
+
+2026-10-25: LLM friction item 1 adds a source-free metadata API index and XML summaries. See [progress](../engine-llm-friction-progress.md).
+
+2026-10-25: LLM friction item 2 adds run-game.ps1, bounded GameWindow smoke, key scheduling and generated launch instructions; 43 input checks passed.
+
+2026-10-25: LLM friction item 3 adds text measurement / fit and field diagnostics plus input semantics documentation. Text checks passed on CoreCLR / NativeAOT.
+
+2026-10-25: LLM friction item 4 adds public physics preflight / profile tables and body/value diagnostics; 13 targeted checks passed with limits unchanged.
+
+2026-10-25: LLM friction item 5 adds renderer factories, keeps old constructors and reports missing pipeline argument pairs; targeted Build / five checks passed.
+
+2026-10-25: LLM friction item 6 makes scene failures identify instance/objectId/reason and documents PrimitiveScene.Bind ids; 61 targeted checks passed.
+
+2026-10-25: LLM friction item 7 adds a generic Step/display/Inspect/checkpoint example and existing-example index; 14 checks passed on CoreCLR / NativeAOT. Final SDK / launch / publication receipts are linked in the report. No evaluation tasks, answers, limits or baselines changed.

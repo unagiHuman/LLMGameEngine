@@ -16,7 +16,7 @@ public static class RenderGrassWind
         scene.GpuGrassPopulation?.Validate(scene);
         if(scene.LodCrossfadeEnabled||scene.Meshes.Any(m=>m.FixedTopologyMotion)||scene.Materials.Any(m=>m.Blend!=ForwardMaterialBlend.Opaque))throw new RenderContractException("GRASS_WIND_SCOPE");
         foreach(var i in scene.Instances.Where(i=>i.GpuGrassWind)){
-            if(i.MeshIndex<0||i.MeshIndex>=scene.Meshes.Length)throw new RenderContractException("INSTANCE_INVALID");
+            if(i.MeshIndex<0||i.MeshIndex>=scene.Meshes.Length)throw new RenderContractException("INSTANCE_INVALID", $"instance={i.SourceEntityId}; objectId={i.ObjectId}; reason=meshIndex={i.MeshIndex}, allowed=0..{scene.Meshes.Length-1}");
             if(i.World.M14!=0||i.World.M24!=0||i.World.M34!=0||i.World.M44!=1||scene.Meshes[i.MeshIndex].Vertices.Any(v=>v.Position.Y<0||v.Position.Y>1||MathF.Abs(v.Position.X)>.65f||MathF.Abs(v.Position.Z)>.65f))throw new RenderContractException("GRASS_WIND_MESH");
             // Unreferenced corner vertices explicitly retain the entire bending envelope for CPU bounds/caster validation.
             var vertices=scene.Meshes[i.MeshIndex].Vertices;
