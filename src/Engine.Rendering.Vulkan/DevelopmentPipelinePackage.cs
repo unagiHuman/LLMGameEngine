@@ -108,6 +108,7 @@ public sealed partial class DevelopmentPipelinePackage
     {var info=new FileInfo(path);if(!info.Exists||info.Length is <=0 or >MaximumBytes)throw new RenderContractException("DEV_PIPELINE_FIXED_SIZE");byte[] bytes=File.ReadAllBytes(path);if(bytes.Length is <=0 or >MaximumBytes)throw new RenderContractException("DEV_PIPELINE_FIXED_SIZE");return bytes;}
     public static DevelopmentPipelinePackage Load(byte[] payload)
     {
+        if(payload is {Length:>=4}&&payload.AsSpan(0,4).SequenceEqual("DPV7"u8))throw new RenderContractException("DEV_PIPELINE_BUDGET_REQUIRED: DPV7には明示読込予算が必要です。");
         if(payload is null||payload.Length is <12 or >MaximumBytes)throw new RenderContractException("DEV_PIPELINE_SIZE");
         byte[] owned=payload.ToArray();
         if(owned.AsSpan(0,4).SequenceEqual("DPV5"u8))return LoadDeferred(owned);

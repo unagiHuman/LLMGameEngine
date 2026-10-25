@@ -8,7 +8,7 @@ public static partial class GBufferLightingShaderAuthoring
     /// <summary>Require the precise Compute entry, descriptor ownership, storage types, block sizes and eight-byte extent Push ABI.</summary>
     public static void ValidateReflection(string json, ShaderProgram program, RenderGBufferLayout layout)
     {
-        Validate(program, layout); if (Encoding.UTF8.GetByteCount(json) > 1048576) throw new RenderContractException("GBUFFER_LIGHTING_REFLECTION_SIZE");
+        Validate(program, layout); if (Encoding.UTF8.GetByteCount(json) > (program.Capacity==ShaderCapacity.DeviceBudget?program.InputBudgetBytes:1048576)) throw new RenderContractException("GBUFFER_LIGHTING_REFLECTION_SIZE");
         try
         {
             using var document = JsonDocument.Parse(json); var root = document.RootElement; var entries = root.GetProperty("entryPoints");

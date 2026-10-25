@@ -1,3 +1,8 @@
+2026-10-26：[エンジン上限 第1段階C](plans/engine-limits-phase1c-progress.md)を実装。Shader製品の明示入力予算、DPV7／TPB3、保存／展開／byte-plane一時量、Cook／driver cacheの予算と退役を接続。旧preset・既定・旧writer・親checkpoint／wireの上限は維持。
+CoreCLR／NativeAOTの各46＋保存代表200＋A・B75条件、各38 teardownのlive／allocation0を確認。Source1,256,118byte、合成SPIR-V1,200,000byte、25Shader／展開21,949,373byteの保存・別process復元・実GPU、拒否時の旧owner／History保持。旧DPV1〜6／TPB1・2／SPB・SPVの25fileは新旧DLLの結果とhash一致、新形式は旧readerでsizeまたはmagic／version拒否。
+roller v3の最大Shader相当を専用コピーでDeviceBudget Cookし1,037,404byte。画質・時間品質・60FPSは未受理。Catalog／Console・Liveの親encoding／SDK・Web公開統合、IR2MiB・Material実ABI等の残る包絡はD以後へ継続。
+作業はcodex/engine-limits-phase1c／artifacts/worktrees/engine-limits。今回のユーザー指定によりこのbranchへのcommitのみ。engineへのmerge、push、SDK公開なし。
+
 2026-10-26：[エンジン上限 第1段階A・B](plans/engine-limits-phase1ab-progress.md)を実装。実device能力・heap budget、明示DeviceBudgetと旧owner重複を含む確保検査、Graph／作者／Shaderの件数枠から入力・メモリ予算への切替を追加。旧preset・既定・旧schema／binary入口は維持。
 CoreCLR／NativeAOT各75条件・両GPUの353資源／180Pass、Native33／nodes4097／資源9、33Buffer／7History、再利用index0／32／64、候補拒否と旧History保持・各8全回収を確認。旧2例47／88条件・PNG3枚／Graph／native量は基点1292d4cと一致。
 海brk1相当は専用コピーのpreset宣言だけを変更し4Present、29作者Pass／5History、producer952／952・consumer25／25・全回収。画質・時間品質・60FPSは未受理。Shader／保存／cacheとLive／Catalog／SDK反映はC・Dへ継続。

@@ -64,7 +64,7 @@ public sealed partial class ShaderDevelopmentCooker
         cancellation.ThrowIfCancellationRequested(); MaterialShaderAuthoring.ValidateGBuffer(fragment, vertex, layout);
         if(RenderGrassPopulation.IsMaterial(fragment)&&!RenderGrassPopulation.IsIdentityVertex(vertex))throw new RenderContractException("GRASS_POPULATION_VERTEX");
         var (fixedSource, _) = FixedMaterialSources(engineRoot); string source = MaterialShaderAuthoring.WrapGBuffer(fragment, vertex, fixedSource, layout);
-        if (Encoding.UTF8.GetByteCount(source) > 1048576) throw new RenderContractException("GBUFFER_SOURCE_SIZE");
+        if (Encoding.UTF8.GetByteCount(source) > ShaderProductLimits.For(fragment,vertex)) throw new RenderContractException("GBUFFER_SOURCE_SIZE");
         string output = Path.GetFullPath(outputDirectory); Destination(output, "vertex.spv");
         void Write(string name, string text) => File.WriteAllText(Path.Combine(output, name), text, new UTF8Encoding(false));
         Write("fragment.ir.json", fragment.CanonicalJson); Write("vertex.ir.json", vertex.CanonicalJson); Write("layout.json", layout.CanonicalJson);
@@ -75,13 +75,13 @@ public sealed partial class ShaderDevelopmentCooker
         {
             string binary = Path.Combine(output, name + ".spv"), reflection = Path.Combine(output, name + ".reflection.json");
             Compile(verifiedCompiler, Path.Combine(output, "gbuffer.slang"), binary, entry, stage, Path.Combine(output, name + ".compiler.log"), cancellation,
-                (log, line) => { var origin = maps.FirstOrDefault(m => line >= m.GeneratedLineStart && line <= m.GeneratedLineEnd); return new("GBUFFER_COMPILER", "error", log, origin?.NodeId, origin?.Source, Hint: "Product=" + name + "; generatedLine=" + line); }, reflection, compilerStarted, compilerCompleted, reflectionEncoding);
+                (log, line) => { var origin = maps.FirstOrDefault(m => line >= m.GeneratedLineStart && line <= m.GeneratedLineEnd); return new("GBUFFER_COMPILER", "error", log, origin?.NodeId, origin?.Source, Hint: "Product=" + name + "; generatedLine=" + line); }, reflection, compilerStarted, compilerCompleted, reflectionEncoding,ShaderProductLimits.For(fragment,vertex));
             products.Add(new(name, entry, stage, HashFile(binary), HashFile(reflection)));
         }
         bool grass=RenderGrassPopulation.IsMaterial(fragment);
         if(grass){Write("grass-compute.slang",RenderGrassPopulationShader.For(fragment));foreach(var (name,entry) in new[]{("grass-place","grassPlaceMain"),("grass-compact","grassCompactMain")}){
             string binary=Path.Combine(output,name+".spv"),reflection=Path.Combine(output,name+".reflection.json");
-            Compile(verifiedCompiler,Path.Combine(output,"grass-compute.slang"),binary,entry,"compute",Path.Combine(output,name+".compiler.log"),cancellation,(log,line)=>new("GRASS_COMPILER","error",log),reflection,compilerStarted,compilerCompleted,reflectionEncoding);
+            Compile(verifiedCompiler,Path.Combine(output,"grass-compute.slang"),binary,entry,"compute",Path.Combine(output,name+".compiler.log"),cancellation,(log,line)=>new("GRASS_COMPILER","error",log),reflection,compilerStarted,compilerCompleted,reflectionEncoding,ShaderProductLimits.For(fragment,vertex));
             products.Add(new(name,entry,"compute",HashFile(binary),HashFile(reflection)));
         }}
         var manifest = new RenderGBufferManifest(grass?2:1, HashFile(verifiedCompiler), MaterialShaderAuthoring.AbiFor(fragment),

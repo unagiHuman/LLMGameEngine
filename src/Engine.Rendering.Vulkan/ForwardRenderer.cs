@@ -12,7 +12,7 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed record UiOverlayShaderPaths(string Vertex,string Fragment);
 public sealed record ForwardShaderPaths(string Vertex,string Fragment,string ShadowVertex,string UiVertex,string UiFragment,string ReflectionJson)
-{ public uint? PhysicalDeviceIndex {get;init;} public UiOverlayShaderPaths? OverlayShaders {get;init;} public MaterialShaderPackage? MaterialPackage { get; init; } public MaterialProgramLibrary? MaterialPrograms { get; init; } internal SpirvAsset? OwnedUiVertex { get; init; } internal SpirvAsset? OwnedUiFragment { get; init; } public byte[]? InitialForwardFragmentPayload{get;init;} public string? InitialForwardFragmentSourceSha256{get;init;} public bool HardwareSrgbTextures=>MaterialPackage is not null; }
+{ public DriverPipelineCacheBudget? PipelineCacheBudget {get;init;} public uint? PhysicalDeviceIndex {get;init;} public UiOverlayShaderPaths? OverlayShaders {get;init;} public MaterialShaderPackage? MaterialPackage { get; init; } public MaterialProgramLibrary? MaterialPrograms { get; init; } internal SpirvAsset? OwnedUiVertex { get; init; } internal SpirvAsset? OwnedUiFragment { get; init; } public byte[]? InitialForwardFragmentPayload{get;init;} public string? InitialForwardFragmentSourceSha256{get;init;} public bool HardwareSrgbTextures=>MaterialPackage is not null; }
 /// <summary>Opaque renderer-issued static asset handle. Native resource or asset epoch changes make old handles invalid.</summary>
 public sealed class ForwardPreparedPreview
 {
@@ -148,7 +148,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if(UsesForwardSurfaceData&&(paths.MaterialPackage?.HasScreenData!=true||_materialProgramLibrary?.Programs.Values.Any(p=>!p.HasScreenData)==true))throw new RenderContractException("MATERIAL_SCREEN_DATA_REQUIRED");
         _vertex=paths.MaterialPackage?.Asset("vertex")??SpirvAsset.Read(paths.Vertex,0);_fragment=paths.MaterialPackage?.Asset(UsesForwardSurfaceData?"surface":settings is null?"fragment":"hdr")??SpirvAsset.Read(paths.Fragment,4);_shadow=paths.MaterialPackage?.Asset("shadow")??SpirvAsset.Read(paths.ShadowVertex,0);_uiVertex=paths.OwnedUiVertex??SpirvAsset.Read(paths.UiVertex,0);_uiFragment=paths.OwnedUiFragment??SpirvAsset.Read(paths.UiFragment,4);
         if(paths.InitialForwardFragmentPayload is{} initialFragment){if(settings is not null)throw new RenderContractException("GPU_PRESENT_FRAGMENT_PIPELINE_CONFLICT");var decoded=ForwardReloadPayload.DecodeFragment(initialFragment.ToArray(),paths.InitialForwardFragmentSourceSha256??"");_fragment=SpirvAsset.Decode(Convert.FromBase64String(decoded.SpirvBase64),4,"initial-known-forward-fragment");}
-        ShaderLayoutJson=paths.MaterialPackage?.Reflection??File.ReadAllText(paths.ReflectionJson);if(ShaderLayoutJson.Length>1024*1024)throw new RenderContractException("REFLECTION_SIZE");ForwardLayout.ValidateReflection(ShaderLayoutJson);ValidateMaterialProgramLibrary();
+        ShaderLayoutJson=paths.MaterialPackage?.Reflection??File.ReadAllText(paths.ReflectionJson);if(System.Text.Encoding.UTF8.GetByteCount(ShaderLayoutJson)>(paths.MaterialPackage is {} reflectionMaterial?ShaderProductLimits.For(reflectionMaterial.Fragment,reflectionMaterial.Vertex):1048576))throw new RenderContractException("REFLECTION_SIZE");ForwardLayout.ValidateReflection(ShaderLayoutJson);ValidateMaterialProgramLibrary();
         InitializationStage("validation-shader-assets",ref initializationStage);
         _context=new();try{_vk=new(_context);}catch{_context.Dispose();throw;}
         InitializationStage("vulkan-loader",ref initializationStage);
@@ -163,7 +163,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(pipelinePaths?.ColorPipeline is {} bufferPlan)
                 foreach(var buffer in bufferPlan.Buffers){var extent=buffer.Extent.Resolve((int)_renderWidth,(int)_renderHeight);if(checked((ulong)extent.Width*(ulong)extent.Height*(uint)buffer.Format*4)>Capabilities.MaxStorageBufferRange)throw new RenderContractException("RENDER_BUFFER_DEVICE_RANGE");}
             InitializationStage("device-capabilities",ref initializationStage);
-            CreateDriverPipelineCache(pipelineCacheDirectory);
+            CreateDriverPipelineCache(pipelineCacheDirectory,paths.PipelineCacheBudget,paths.MaterialPackage is {} cacheMaterial?string.Join(":",cacheMaterial.Fragment.Capacity,cacheMaterial.Fragment.InputBudgetBytes,cacheMaterial.Vertex.Capacity,cacheMaterial.Vertex.InputBudgetBytes):"Compatibility");
             InitializationStage("driver-cache-load",ref initializationStage);
             CreateCommands();CreateLayouts();
             InitializationStage("commands-layouts",ref initializationStage);

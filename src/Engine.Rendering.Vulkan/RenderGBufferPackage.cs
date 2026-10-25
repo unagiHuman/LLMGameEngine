@@ -15,6 +15,7 @@ public sealed class RenderGBufferPackage
     private readonly RenderGBufferManifest manifest;
     private readonly Dictionary<string, SpirvAsset> assets;
     private readonly Dictionary<string, byte[]> ownedFiles;
+    internal (long Bytes,int Largest,int Count) ProductSize=>DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_PUBLISHABLE"):(ownedFiles.Values.Sum(v=>(long)v.Length),ownedFiles.Values.Max(v=>v.Length),ownedFiles.Count);
     public string PackagePath { get; }
     public RenderGBufferLayout Layout { get; }
     public ShaderProgram Fragment { get; }
@@ -50,13 +51,13 @@ public sealed class RenderGBufferPackage
     {
         path = Path.GetFullPath(path); string folder = Path.GetDirectoryName(path)!;
         if (Path.GetFileName(path) != "package.json") throw new RenderContractException("GBUFFER_PACKAGE_FILE");
-        var owned = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var owned = new Dictionary<string, byte[]>(StringComparer.Ordinal);int productLimit=1048576;
         byte[] ReadOwned(string name, int maximum = 1048576)
         {
             byte[] value;
             if (files is null)
-            { var file = new FileInfo(Path.Combine(folder, name)); if (!file.Exists || file.Length is <= 0 || file.Length > maximum) throw new RenderContractException("GBUFFER_PACKAGE_SIZE"); value = File.ReadAllBytes(file.FullName); }
-            else value = files.TryGetValue(name, out var supplied) && supplied is not null ? supplied.ToArray() : throw new RenderContractException("GBUFFER_PACKAGE_FILE");
+            { var file = new FileInfo(Path.Combine(folder, name)); if (!file.Exists || file.Length is <= 0 || file.Length > maximum) throw new RenderContractException("GBUFFER_PACKAGE_SIZE"); value = ShaderProductLimits.Read(file.FullName,maximum); }
+            else value = files.TryGetValue(name, out var supplied) && supplied is not null && supplied.Length<=maximum ? supplied.ToArray() : throw new RenderContractException("GBUFFER_PACKAGE_FILE");
             if (value.Length is <= 0 || value.Length > maximum) throw new RenderContractException("GBUFFER_PACKAGE_SIZE");
             owned.Add(name, value); return value;
         }
@@ -72,9 +73,12 @@ public sealed class RenderGBufferPackage
         var m = JsonSerializer.Deserialize(manifestBytes, GBufferPackageJson.Default.RenderGBufferManifest) ?? throw new RenderContractException("GBUFFER_PACKAGE_SCHEMA");
         if (m.SchemaVersion is not(1 or 2) || m.CompilerSha256 != PostShaderPackage.CompilerBinarySha256 || m.Products.Length != (m.SchemaVersion==2?4:2)) throw new RenderContractException("GBUFFER_PACKAGE_CONTRACT");
         if (new[] { m.LayoutSha256, m.FragmentIrSha256, m.VertexIrSha256, m.SourceSha256, m.CacheKey }.Any(h => !RenderMath.Hash(h)) || m.Products.Any(p => p is null || !RenderMath.Hash(p.BinarySha256) || !RenderMath.Hash(p.ReflectionSha256))) throw new RenderContractException("GBUFFER_PACKAGE_HASH");
-        byte[] layoutBytes = ReadOwned("layout.json", 65536), fragmentBytes = ReadOwned("fragment.ir.json"), vertexBytes = ReadOwned("vertex.ir.json"), source = ReadOwned("gbuffer.slang"), fixedSource = ReadOwned("fixed-forward.slang");
+        byte[] layoutBytes = ReadOwned("layout.json",65536), fragmentBytes = ReadOwned("fragment.ir.json",ShaderProductLimits.MaximumIrBytes), vertexBytes = ReadOwned("vertex.ir.json",ShaderProductLimits.MaximumIrBytes);
         var layout = RenderGBufferLayout.ParseJson(Encoding.UTF8.GetString(layoutBytes));
+        if(PostShaderPackage.Hash(fragmentBytes)!=m.FragmentIrSha256||PostShaderPackage.Hash(vertexBytes)!=m.VertexIrSha256)throw new RenderContractException("GBUFFER_PACKAGE_HASH");
         var fragment = ShaderProgram.ParseJson(Encoding.UTF8.GetString(fragmentBytes)); var vertex = ShaderProgram.ParseJson(Encoding.UTF8.GetString(vertexBytes));
+        productLimit=ShaderProductLimits.For(fragment,vertex);ShaderProductLimits.Check(fragmentBytes.Length,fragment);ShaderProductLimits.Check(vertexBytes.Length,vertex);
+        byte[] source=ReadOwned("gbuffer.slang"),fixedSource=ReadOwned("fixed-forward.slang");
         MaterialShaderAuthoring.ValidateGBuffer(fragment, vertex, layout);
         if(RenderGrassPopulation.IsMaterial(fragment)&&!RenderGrassPopulation.IsIdentityVertex(vertex))throw new RenderContractException("GRASS_POPULATION_VERTEX");
         if(RenderGrassPopulation.IsMaterial(fragment)&&!RenderGrassPopulation.IsIdentityVertex(vertex))throw new RenderContractException("GRASS_POPULATION_VERTEX");
@@ -96,7 +100,7 @@ public sealed class RenderGBufferPackage
                 using var reflected=JsonDocument.Parse(text);var reflectedEntries=reflected.RootElement.GetProperty("entryPoints");
                 if(reflectedEntries.GetArrayLength()!=1||reflectedEntries[0].GetProperty("name").GetString()!=p.Entry||reflectedEntries[0].GetProperty("stage").GetString()!="compute")throw new RenderContractException("GRASS_COMPUTE_REFLECTION");
             }else MaterialShaderAuthoring.ValidateGBufferReflection(text, fragment, layout, stage);
-            assets.Add(name, SpirvAsset.Decode(binary, execution, path)); if (name == "gbuffer") reflection = text;
+            assets.Add(name, SpirvAsset.Decode(binary, execution, path,productLimit)); if (name == "gbuffer") reflection = text;
         }
         if (files is not null && (files.Count != owned.Count || files.Keys.Any(k => !owned.ContainsKey(k)))) throw new RenderContractException("GBUFFER_PACKAGE_FILE");
         return new(path, m, layout, fragment, vertex, assets, owned, reflection);

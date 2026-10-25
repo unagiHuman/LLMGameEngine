@@ -9,21 +9,21 @@ internal sealed record SpirvAsset(string Path, string Sha256, uint[] Words)
 {
     internal byte[] Encode()
     {
-        var bytes=new byte[Words.Length*4];
+        var bytes=new byte[checked(Words.Length*4)];
         for(int i=0;i<Words.Length;i++)BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(i*4,4),Words[i]);
         return bytes;
     }
-    internal static SpirvAsset Read(string path, uint executionModel)
+    internal static SpirvAsset Read(string path, uint executionModel,long maximumBytes=1048576)
     {
         var info = new FileInfo(path);
-        if (!info.Exists || info.Length < 20 || info.Length > 1024 * 1024 || info.Length % 4 != 0)
+        if (!info.Exists || info.Length < 20 || info.Length > maximumBytes || info.Length % 4 != 0)
             throw new InvalidDataException("SPIRV_SIZE: expected 20..1048576 bytes aligned to 4 bytes.");
-        byte[] bytes = File.ReadAllBytes(path);
-        return Decode(bytes,executionModel,System.IO.Path.GetFullPath(path));
+        byte[] bytes = ShaderProductLimits.Read(path,checked((int)maximumBytes));
+        return Decode(bytes,executionModel,System.IO.Path.GetFullPath(path),maximumBytes);
     }
-    internal static SpirvAsset Decode(byte[] bytes,uint executionModel,string provenance)
+    internal static SpirvAsset Decode(byte[] bytes,uint executionModel,string provenance,long maximumBytes=1048576)
     {
-        if(bytes.Length<20||bytes.Length>1024*1024||bytes.Length%4!=0)throw new InvalidDataException("SPIRV_SIZE");
+        if(bytes.Length<20||bytes.Length>maximumBytes||bytes.Length%4!=0)throw new InvalidDataException("SPIRV_SIZE");
         var words = new uint[bytes.Length / 4];
         for (int i = 0; i < words.Length; i++)
             words[i] = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(i * 4, 4));
