@@ -4,10 +4,7 @@ using Engine.Rendering.Vulkan;
 
 namespace Samples.TidalCove;
 
-/// <summary>Continuous H/rho transmission over the real water/ground HDR result.
-/// Current density, thickness and advected material chart come from one atlas.
-/// Same Scene Sun/Sky/Shadow as the opaque surfaces;
-/// the explicit late raster owns no opaque depth or History. Every instance has CastShadow=false.</summary>
+/// <summary>共通密度場・流送 chart・所有 Texture と泡専用拡散照明。既存の premultiplied 層を使用する。</summary>
 internal static class ShoreFoamIntegrationMaterial
 {
     internal const string ProgramId = "tidalIntegratedShoreFoam";
@@ -28,19 +25,27 @@ internal static class ShoreFoamIntegrationMaterial
         RenderDirectionalShadow shadow, RenderStorageBuffer state)
     {
         var b = new RenderShaderBuilder(RenderShaderKind.Material); var g = b.Graph;
-        var surface = b.MaterialSurface(); b.SetLighting(lighting);
+        var surface = b.MaterialSurface();
         var point = g.Input<ShaderFloat3>("worldPosition", ShaderSemantic.WorldPosition);
         var view = g.Input<ShaderFloat3>("worldViewDirection", ShaderSemantic.WorldDirection);
         // Raster triangles conservatively support the current world field. The
         // fragment reads its actual density instead of interpolating a coarse
         // triangle's binary iso decision or a decorative opacity texture.
-        var field = RenderFieldBinding.BindCurrent(b,ShoreFoamIntegrationAuthoring.FieldLayout,state,"shoreCurrentState");
-        var metres = g.Vector2(g.Dot(point,g.Constant(Vector3.UnitX)),g.Dot(point,g.Constant(Vector3.UnitZ)));
-        var at = field.At(metres); // Explicit expression reuse: one mapping for all four records.
-        var sample = at.Sample("state").Record;
-        var world = at.Sample("world").Record;
-        var materialChart0 = at.Sample("chart0").Record;
-        var materialChart1 = at.Sample("chart1").Record;
+        var current = b.Buffer("shoreCurrentState", state, TextureFilter.Linear, TextureAddress.Clamp);
+        g.EnsureNative(new("shoreFoamWorldPoint", ShaderValueType.Float2, ShaderSemantic.None,
+            [new("point", ShaderValueType.Float3, ShaderSemantic.WorldPosition)],
+            "point.xz", [ShaderStage.Fragment], ["float32"]));
+        var metres = g.Call<ShaderFloat2>("shoreFoamWorldPoint", Source, ShaderValue.From(point));
+        g.EnsureNative(new("shoreFoamCurrentUv", ShaderValueType.Float2, ShaderSemantic.None,
+            [new("p", ShaderValueType.Float2)],
+            "(clamp(float2(p.x< -6.0?(p.x+32.0)*(96.0/26.0):(p.x<0.0?96.0+(p.x+6.0)*(320.0/6.0):416.0+p.x*(95.0/32.0)),"
+            +"p.y< -2.0?(p.y+6.0)*8.0:(p.y<6.0?32.0+(p.y+2.0)*24.0:224.0+(p.y-6.0)*(31.0/18.0))),float2(0.0,0.001),float2(511.0,254.999))+float2(0.5))/float2(512.0,1024.0)",
+            [ShaderStage.Fragment], ["float32"]));
+        var fieldUv = g.Call<ShaderFloat2>("shoreFoamCurrentUv", Source, ShaderValue.From(metres));
+        var sample = g.Sample(current, fieldUv, g.Constant(0f));
+        var world = g.Sample(current, g.Add(fieldUv,g.Constant(new Vector2(0,1f/4))), g.Constant(0f));
+        var materialChart0 = g.Sample(current, g.Add(fieldUv,g.Constant(new Vector2(0,2f/4))), g.Constant(0f));
+        var materialChart1 = g.Sample(current, g.Add(fieldUv,g.Constant(new Vector2(0,3f/4))), g.Constant(0f));
         // All four slots share the same current atlas. The scalar accessor serves
         // seat height and effective density without another sampled resource.
         g.EnsureNative(new("shoreFoamCurrentDensity", ShaderValueType.Float, ShaderSemantic.None,
@@ -66,12 +71,25 @@ internal static class ShoreFoamIntegrationMaterial
             =>g.Call<ShaderFloat4>("shoreFoamDensityGradient",Source,ShaderValue.From(metres),ShaderValue.From(scalar));
         ShaderExpr<ShaderFloat2> Pair(ShaderExpr<ShaderFloat4> packed)
             =>g.Call<ShaderFloat2>("tidalIntegratedFoamChart",Source,ShaderValue.From(packed));
-        var seatGradient = Pair(Gradient(seat));
+        // bilinear atlas の局所 ddx/ddy は texel の境界で跳ぶ。
+        // 世界単位の中央差分で連続化し、適用密度 .32 の矩形切れを抑える。
+        ShaderExpr<ShaderFloat4> ProbeSeat(Vector2 offset)
+        {
+            var uv = g.Call<ShaderFloat2>("shoreFoamCurrentUv",Source,ShaderValue.From(g.Add(metres,g.Constant(offset))));
+            return g.Sample(current,g.Add(uv,g.Constant(new Vector2(0,1f/4))),g.Constant(0f));
+        }
+        g.EnsureNative(new("shoreFoamContinuousSeatGradient",ShaderValueType.Float2,ShaderSemantic.None,
+            [new("left",ShaderValueType.Float4),new("right",ShaderValueType.Float4),
+             new("down",ShaderValueType.Float4),new("up",ShaderValueType.Float4)],
+            "float2((right.x-left.x)/0.125,(up.x-down.x)*12.0)",[ShaderStage.Fragment],["float32"]));
+        var seatGradient=g.Call<ShaderFloat2>("shoreFoamContinuousSeatGradient",Source,
+            ShaderValue.From(ProbeSeat(new(-.0625f,0))),ShaderValue.From(ProbeSeat(new(.0625f,0))),
+            ShaderValue.From(ProbeSeat(new(0,-1f/24))),ShaderValue.From(ProbeSeat(new(0,1f/24))));
         g.EnsureNative(new("shoreFoamPixelApplication",ShaderValueType.Float,ShaderSemantic.None,
-            [new("world",ShaderValueType.Float4),new("gradient",ShaderValueType.Float2)],
-            "(1.0-smoothstep(0.45,0.9,length(gradient)))*(1.0-smoothstep(0.08,0.18,world.y))",
+            [new("world",ShaderValueType.Float4),new("gradient",ShaderValueType.Float2),new("p",ShaderValueType.Float2)],
+            "(1.0-smoothstep(0.45,0.9,length(gradient)))*(1.0-smoothstep(0.08,0.18,world.y))*smoothstep(0.0,0.04,min(min(p.x+32.0,32.0-p.x),min(p.y+6.0,24.0-p.y)))",
             [ShaderStage.Fragment],["float32"]));
-        var application = g.Call<ShaderFloat>("shoreFoamPixelApplication", Source, ShaderValue.From(world), ShaderValue.From(seatGradient));
+        var application = g.Call<ShaderFloat>("shoreFoamPixelApplication", Source, ShaderValue.From(world), ShaderValue.From(seatGradient),ShaderValue.From(metres));
         g.EnsureNative(new("shoreFoamCurrentData", ShaderValueType.Float2, ShaderSemantic.None,
             [new("state", ShaderValueType.Float4),new("application",ShaderValueType.Float)],
             "float2("+ShoreFoamIntegrationAuthoring.ProfileThicknessExpression+",saturate(state.x)*application)",
@@ -118,25 +136,27 @@ internal static class ShoreFoamIntegrationMaterial
         // Each raft retains its own material phase. Conditional coverage of the
         // second layer gives 1-(1-C0)*(1-C1/(1-C0))=C0+C1 in the mean.
         var conditionalCoverage1=g.Saturate(g.Divide(coverage1,g.Max(g.Subtract(g.Constant(1f),coverage0),g.Constant(.000001f))));
-        surface = surface with { BaseColor = g.Constant(new Vector4(.84f,.86f,.84f,1), ShaderSemantic.LinearColor),
+        surface = surface with { BaseColor = g.Constant(new Vector4(.97f,.97f,.97f,1), ShaderSemantic.LinearColor),
             Metallic = g.Constant(0f), Roughness = g.Constant(.76f),
             Emission = g.Constant(Vector3.Zero, ShaderSemantic.LinearColor) };
         // Preserve smooth closed-shell normals. A per-fragment face cross exposed
         // the coarse interior triangles as hard facets in the native near capture.
         // Full contact-shear/ground Jacobian transport remains an explicit follow-up.
         var geometryNormal = surface.Normal;
-        var micro0 = FoamMicroSurface(g,surface,point,chart0,data,coverage0,confidence0);
-        var micro1 = FoamMicroSurface(g,surface,point,chart1,data,conditionalCoverage1,confidence1);
+        var foamTexture = b.Texture("foamCoverageTexture", FoamTexture.Value);
+        var micro0 = FoamMicroSurface(b,foamTexture,surface,point,chart0,data,coverage0,confidence0);
+        var micro1 = FoamMicroSurface(b,foamTexture,surface,point,chart1,data,conditionalCoverage1,confidence1);
         var mix=g.Saturate(g.Divide(coverage1,g.Max(g.Add(coverage0,coverage1),g.Constant(.000001f))));
         var mixedNormal=g.Lerp(micro0.Surface.Normal,micro1.Surface.Normal,mix);
         // Normalize with existing typed arithmetic: no additional Native or
         // backend special case. Both input normals remain same-facing.
         var unitMixedNormal=g.Scale(mixedNormal,g.Pow(g.Max(g.Dot(mixedNormal,mixedNormal),g.Constant(.00000001f)),g.Constant(-.5f)));
-        var micro=(Surface: surface with {Normal=unitMixedNormal,Roughness=g.Lerp(micro0.Surface.Roughness,micro1.Surface.Roughness,mix)},
+        var micro=(Surface: surface with {BaseColor=g.Lerp(micro0.Surface.BaseColor,micro1.Surface.BaseColor,mix),Normal=unitMixedNormal,Roughness=g.Lerp(micro0.Surface.Roughness,micro1.Surface.Roughness,mix)},
             Coverage:g.Subtract(g.Constant(1f),g.Multiply(g.Subtract(g.Constant(1f),micro0.Coverage),g.Subtract(g.Constant(1f),micro1.Coverage))));
         // Contour reconstruction uses effective coverage after the same
         // shallow/slope applicability that used to affect the extracted iso.
         var gradient = Pair(Gradient(density));
+        // 密度／接触の検査は保持。遠景の平均coverageを再びC倍せず、未解像の薄部は光学厚みで残す。
         string densityWidth = "max(0.0005*max(length(gradient),0.0001),0.5*(abs(ddx(data.y))+abs(ddy(data.y))))";
         g.EnsureNative(new("tidalIntegratedFoamOpacity", ShaderValueType.Float, ShaderSemantic.None,
             [new("data", ShaderValueType.Float2),new("gradient",ShaderValueType.Float2),
@@ -149,7 +169,7 @@ internal static class ShoreFoamIntegrationMaterial
             // once; Ceff only owns the silhouette/AA. H is the same raw-state
             // profile that seats geometry. Do not multiply by mean C again.
             "smoothstep(0.32-"+densityWidth+",0.32+"+densityWidth+",data.y)"
-            +"*saturate(coverage)*application*(1.0-exp(-max(data.x,0.0)*900.0))"
+            +"*saturate(coverage)*application*(1.0-exp(-max(data.x,0.0)*lerp(2400.0,6000.0,smoothstep(0.008,0.035,max(length(ddx(point.xz)),length(ddy(point.xz)))))))"
             +"*smoothstep(-0.015,0.035,dot(normalize(normal),normalize(view)))"
             // Keep the primitive steep/deep guard. This additional contact test
             // rejects interpolation bridges, rather than replacing that guard
@@ -164,149 +184,192 @@ internal static class ShoreFoamIntegrationMaterial
             "float4(color.rgb,saturate(opacity))", [ShaderStage.Fragment], ["float32"]));
         var color = g.Call<ShaderFloat4>("tidalIntegratedFoamAlpha", Source, ShaderValue.From(micro.Surface.BaseColor),
             ShaderValue.From(opacity));
-        g.EnsureNative(new("tidalIntegratedFoamWetRoughness", ShaderValueType.Float, ShaderSemantic.None,
-            [new("roughness", ShaderValueType.Float), new("opacity", ShaderValueType.Float)],
-            "lerp(0.16,roughness,saturate(opacity))", [ShaderStage.Fragment], ["float32"]));
-        var foam = micro.Surface with { BaseColor = color,
-            Roughness = g.Call<ShaderFloat>("tidalIntegratedFoamWetRoughness", Source,
-                ShaderValue.From(micro.Surface.Roughness), ShaderValue.From(opacity)) };
+        // 泡は拡散性の多重散乱体として近似し、鏡面環境反射を加えない。
+        // 下の水は coverage で露出する。薄部の roughness 低下は使わない。
+        var foam = micro.Surface with { BaseColor = color, Roughness = g.Constant(.86f) };
         var sunlight = b.Shadow("tidalSunDepth", shadow);
-        var radiance = g.Add(MaterialLighting.Direct(g, foam, sunlight),
-            MaterialEnvironment.Radiance(b, foam, environment, intensity: 1, name: "tidalEnvironment"));
+        var visibility = g.ShadowVisibility(sunlight, point);
+        var sun = lighting.Lights.Single(l => l.Id == shadow.LightId);
+        var sunDirection = b.Uniform("foamSunDirection", sun.DirectionToLight, ShaderSemantic.WorldDirection).Expression;
+        var sunEnergy = b.Uniform("foamSunIrradiance", sun.LinearColor * sun.Intensity, ShaderSemantic.LinearColor).Expression;
+        // 既存の法線半球積分済み Sky irradiance/pi を一度だけ使用する。
+        var sky = g.Rgb(g.SampleCube(b.Cube("foamDiffuseSky", environment.DiffuseCube), foam.Normal, g.Constant(0f)));
+        g.EnsureNative(new("tidalFoamDiffuseLighting", ShaderValueType.Float3, ShaderSemantic.LinearColor,
+            [new("albedo", ShaderValueType.Float3, ShaderSemantic.LinearColor),
+             new("normal", ShaderValueType.Float3, ShaderSemantic.WorldNormal),
+             new("sunDirection", ShaderValueType.Float3, ShaderSemantic.WorldDirection),
+             new("sunEnergy", ShaderValueType.Float3, ShaderSemantic.LinearColor),
+             new("sky", ShaderValueType.Float3, ShaderSemantic.LinearColor),
+             new("visibility", ShaderValueType.Float), new("data", ShaderValueType.Float2)],
+            // 泡の多重散乱を意図した作者側の無彩色拡散近似。Emissionは0。
+            "albedo*(float3(dot(sunEnergy,float3(0.2126,0.7152,0.0722)))"
+            +"*(4.5*saturate((dot(normalize(normal),normalize(sunDirection))+0.45)/1.45)*visibility/3.14159265359)"
+            +"+float3(dot(sky,float3(0.2126,0.7152,0.0722))))",
+            [ShaderStage.Fragment], ["float32"]));
+        var radiance = g.Call<ShaderFloat3>("tidalFoamDiffuseLighting", Source,
+            ShaderValue.From(g.Rgb(color)), ShaderValue.From(foam.Normal), ShaderValue.From(sunDirection),
+            ShaderValue.From(sunEnergy), ShaderValue.From(sky), ShaderValue.From(visibility), ShaderValue.From(data));
         return b.BuildPremultipliedSurface("tidalIntegratedShoreFoamSurface", foam with { LightingRadiance = radiance });
     }
 
-    private static (ShaderMaterialSurface Surface,ShaderExpr<ShaderFloat> Coverage) FoamMicroSurface(ShaderGraphBuilder g, ShaderMaterialSurface surface,
-        ShaderExpr<ShaderFloat3> point, ShaderExpr<ShaderFloat2> metres, ShaderExpr<ShaderFloat2> foamData,ShaderExpr<ShaderFloat> rawCoverage,ShaderExpr<ShaderFloat> confidence)
+    // 流送済みの二つの chart を共有し、追加の History や flow map は持たない。
+    private static (ShaderMaterialSurface Surface,ShaderExpr<ShaderFloat> Coverage) FoamMicroSurface(
+        RenderShaderBuilder b, ShaderSampled2D texture, ShaderMaterialSurface surface, ShaderExpr<ShaderFloat3> point,
+        ShaderExpr<ShaderFloat2> metres, ShaderExpr<ShaderFloat2> foamData,
+        ShaderExpr<ShaderFloat> rawCoverage, ShaderExpr<ShaderFloat> confidence)
     {
-        // A 48 cells/metre pore layer (2.1cm cells) joins a rotated
-        // 173 cells/metre layer (5.8mm cells). Both use advected chart metres,
-        // with bounded irregular sites/warp; no clock-switched random seeds.
-        // Each band's target p satisfies 1-(1-p)^2=C for the filtered union.
-        g.EnsureNative(new("shoreFoamMicroWeight",ShaderValueType.Float,ShaderSemantic.None,
-            [new("data",ShaderValueType.Float2),new("coverage",ShaderValueType.Float),new("mode",ShaderValueType.Float)],
-            "mode<0.5?(data.y>0.32?1.0:0.0):smoothstep(0.10,0.18,coverage)",[ShaderStage.Fragment],["float32"]));
-        var weight = g.Call<ShaderFloat>("shoreFoamMicroWeight",Source,ShaderValue.From(foamData),ShaderValue.From(rawCoverage),ShaderValue.From(g.Constant(0f)));
-        // Very sparse phases use their mean. In the resolved range C>=.10,
-        // calibrated hole radii fit the same 3x3 neighborhood; this avoids a
-        // large low-coverage hole reaching beyond the sampled sites.
-        var phaseResolution=g.Call<ShaderFloat>("shoreFoamMicroWeight",Source,ShaderValue.From(foamData),ShaderValue.From(rawCoverage),ShaderValue.From(g.Constant(1f)));
-        var resolvedConfidence=g.Multiply(confidence,phaseResolution);
-        var resolvedWeight=g.Multiply(weight,resolvedConfidence);
-        g.EnsureNative(new("shoreFoamBandTarget",ShaderValueType.Float,ShaderSemantic.None,
-            [new("coverage",ShaderValueType.Float)],"1.0-sqrt(1.0-saturate(coverage))",[ShaderStage.Fragment],["float32"]));
-        var target = g.Call<ShaderFloat>("shoreFoamBandTarget",Source,ShaderValue.From(rawCoverage));
-        var broad = FoamCells(g, metres, weight, target, 48f, new(.23f, .71f));
-        g.EnsureNative(new("shoreFoamFineChart",ShaderValueType.Float2,ShaderSemantic.None,
-            [new("point",ShaderValueType.Float2)],
-            "float2(0.921061*point.x-0.389418*point.y,0.389418*point.x+0.921061*point.y)",[ShaderStage.Fragment],["float32"]));
-        var fineChart=g.Call<ShaderFloat2>("shoreFoamFineChart",Source,ShaderValue.From(metres));
-        var fine = FoamCells(g, fineChart, weight, target, 173f, new(.61f, .19f));
-        g.EnsureNative(new("shoreFoamMicroFade", ShaderValueType.Float, ShaderSemantic.None,
-            [new("point", ShaderValueType.Float2)],
-            "1.0-smoothstep(0.0011,0.0045,max(length(ddx(point)),length(ddy(point))))",
+        var g = b.Graph;
+        g.EnsureNative(new("foamTextureUv", ShaderValueType.Float2, ShaderSemantic.None,
+            [new("p",ShaderValueType.Float2), new("scale",ShaderValueType.Float)],
+            "p/scale", [ShaderStage.Fragment], ["float32"]));
+        g.EnsureNative(new("foamTextureLod", ShaderValueType.Float, ShaderSemantic.None,
+            [new("uv",ShaderValueType.Float2)],
+            "clamp(log2(max(0.000001,256.0*max(length(ddx(uv)),length(ddy(uv))))),0.0,8.0)",
             [ShaderStage.Fragment], ["float32"]));
-        var fade = g.Call<ShaderFloat>("shoreFoamMicroFade", Source, ShaderValue.From(metres));
-        g.EnsureNative(new("shoreFoamMicroHeight", ShaderValueType.Float, ShaderSemantic.None,
-            [new("broad", ShaderValueType.Float), new("fine", ShaderValueType.Float), new("data", ShaderValueType.Float2)],
-            "min(0.00060,0.30*max(data.x,0.0))*smoothstep(0.08,0.65,saturate(data.y))*(0.60*broad+0.40*fine)",
+        var uv0 = g.Call<ShaderFloat2>("foamTextureUv", Source, ShaderValue.From(metres), ShaderValue.From(g.Constant(.60f)));
+        var uv1 = g.Call<ShaderFloat2>("foamTextureUv", Source, ShaderValue.From(metres), ShaderValue.From(g.Constant(.17f)));
+        // Aを低周波と数cmの第3帯域で共有する。全sampleで同じ有効mip制限を使う。
+        var uv2 = g.Call<ShaderFloat2>("foamTextureUv", Source, ShaderValue.From(metres), ShaderValue.From(g.Constant(.09f)));
+        var uvLow = g.Call<ShaderFloat2>("foamTextureUv", Source, ShaderValue.From(metres), ShaderValue.From(g.Constant(9.6f)));
+        var lod2 = g.Call<ShaderFloat>("foamTextureLod", Source, ShaderValue.From(uv2));
+        var lodLow = g.Call<ShaderFloat>("foamTextureLod", Source, ShaderValue.From(uvLow));
+        var tiny = g.Sample(texture, uv2, lod2);
+        var low = g.Sample(texture, uvLow, lodLow);
+        var lod0 = g.Call<ShaderFloat>("foamTextureLod", Source, ShaderValue.From(uv0));
+        var lod1 = g.Call<ShaderFloat>("foamTextureLod", Source, ShaderValue.From(uv1));
+        var broad = g.Sample(texture, uv0, lod0);
+        var fine = g.Sample(texture, g.Add(uv1,g.Constant(new Vector2(.371f,.619f))), lod1);
+        // 二帯域を別々に閾値化して union する。高さの平均による孔の消失を避ける。
+        g.EnsureNative(new("foamTextureBandTarget", ShaderValueType.Float, ShaderSemantic.None,
+            [new("coverage",ShaderValueType.Float),new("low",ShaderValueType.Float4)],
+            "1.0-sqrt(1.0-saturate(coverage+0.12*(low.a-0.5)*4.0*coverage*(1.0-coverage)))", [ShaderStage.Fragment], ["float32"]));
+        var target = g.Call<ShaderFloat>("foamTextureBandTarget",Source,ShaderValue.From(rawCoverage),ShaderValue.From(low));
+        string value = "(channel<0.5?tex.r:tex.b)";
+        string aa = "max(0.012,0.5*(abs(ddx("+value+"))+abs(ddy("+value+"))))";
+        // 縁の厚み幅.20は画素AAと独立。閾値直上はalpha約.15、芯は1。
+        string delta = "("+value+"-(1.0-target))";
+        string localBody = "smoothstep(1.0-target-"+aa+",1.0-target+"+aa+","+value+")"
+            +"*(0.15+0.85*smoothstep(0.0,0.20,"+delta+"))";
+        // rank高さを0..1で積分した近似。薄膜の平均も含め、遠景で二値に戻さない。
+        string meanBody = "(0.15*target+0.85*(target>=0.20?target-0.10:"
+            +"target*target*target/(0.20*0.20)-0.5*target*target*target*target/(0.20*0.20*0.20)))";
+        string film = "0.025*smoothstep(-0.12,-0.02,"+delta+")*(1.0-smoothstep(-0.02,0.02,"+delta+"))";
+        g.EnsureNative(new("foamTextureBandCoverage", ShaderValueType.Float, ShaderSemantic.None,
+            [new("tex",ShaderValueType.Float4),new("target",ShaderValueType.Float),new("confidence",ShaderValueType.Float),
+             new("lod",ShaderValueType.Float),new("channel",ShaderValueType.Float)],
+            "target<=0.0?0.0:(target>=1.0?1.0:lerp("+meanBody+"+0.0015*(1.0-target),"
+            +"saturate("+localBody+"+"+film+"),confidence*(1.0-smoothstep(1.5,4.0,lod))))",
             [ShaderStage.Fragment], ["float32"]));
-        var height = g.Call<ShaderFloat>("shoreFoamMicroHeight", Source, ShaderValue.From(broad), ShaderValue.From(fine), ShaderValue.From(foamData));
-        g.EnsureNative(new("shoreFoamMicroCross", ShaderValueType.Float3, ShaderSemantic.WorldNormal,
-            [new("point", ShaderValueType.Float3, ShaderSemantic.WorldPosition),
-                new("normal", ShaderValueType.Float3, ShaderSemantic.WorldNormal), new("height", ShaderValueType.Float)],
-            "cross(ddy(point)+normalize(normal)*clamp(ddy(height),-0.35*length(ddy(point)),0.35*length(ddy(point))),ddx(point)+normalize(normal)*clamp(ddx(height),-0.35*length(ddx(point)),0.35*length(ddx(point))))",
+        var c0 = g.Call<ShaderFloat>("foamTextureBandCoverage",Source,ShaderValue.From(broad),ShaderValue.From(target),
+            ShaderValue.From(confidence),ShaderValue.From(lod0),ShaderValue.From(g.Constant(0f)));
+        var c1 = g.Call<ShaderFloat>("foamTextureBandCoverage",Source,ShaderValue.From(fine),ShaderValue.From(target),
+            ShaderValue.From(confidence),ShaderValue.From(lod1),ShaderValue.From(g.Constant(1f)));
+        var baseCoverage = g.Subtract(g.Constant(1f),g.Multiply(g.Subtract(g.Constant(1f),c0),g.Subtract(g.Constant(1f),c1)));
+        g.EnsureNative(new("foamTextureThirdBand",ShaderValueType.Float,ShaderSemantic.None,
+            [new("coverage",ShaderValueType.Float),new("raw",ShaderValueType.Float),new("tiny",ShaderValueType.Float4),
+             new("lod",ShaderValueType.Float),new("confidence",ShaderValueType.Float),
+             new("fine",ShaderValueType.Float4),new("fineLod",ShaderValueType.Float)],
+            "saturate(coverage*(1.0-0.065*raw)"
+            +"+confidence*(1.0-smoothstep(1.5,4.0,fineLod))*raw*coverage"
+            +"*(0.065-0.26*(1.0-smoothstep(0.10,0.40,fine.a)))"
+            +"+confidence*(1.0-smoothstep(0.5,3.0,lod))"
+            +"*(0.07*(1.0-coverage)*smoothstep(0.66,0.90,tiny.a)"
+            +"-0.16*coverage*(1.0-smoothstep(0.18,0.42,tiny.a))))",[ShaderStage.Fragment],["float32"]));
+        var coverage=g.Call<ShaderFloat>("foamTextureThirdBand",Source,ShaderValue.From(baseCoverage),ShaderValue.From(rawCoverage),
+            ShaderValue.From(tiny),ShaderValue.From(lod2),ShaderValue.From(confidence),ShaderValue.From(fine),ShaderValue.From(lod1));
+        // 閾値の丸い肩を2.8mmの高さとみなす。陰影だけでGeometryは動かさない。
+        ShaderExpr<ShaderFloat> Rounded(ShaderExpr<ShaderFloat4> tex,int component)
+        {
+            var value=g.Call<ShaderFloat>("shoreFoamCurrentDensity",Source,ShaderValue.From(tex),ShaderValue.From(g.Constant(1f)),ShaderValue.From(g.Constant((float)component)));
+            var t=g.Saturate(g.Scale(g.Add(g.Subtract(value,g.Constant(.76f)),target),g.Constant(1f/.48f)));
+            return g.Multiply(g.Multiply(t,t),g.Subtract(g.Constant(3f),g.Scale(t,g.Constant(2f))));
+        }
+        var relief=g.Add(g.Scale(Rounded(broad,0),g.Constant(.0024f)),g.Scale(Rounded(fine,2),g.Constant(.0008f)));
+        g.EnsureNative(new("foamTextureAlbedo", ShaderValueType.Float4, ShaderSemantic.LinearColor,
+            [new("color",ShaderValueType.Float4,ShaderSemantic.LinearColor),new("coverage",ShaderValueType.Float),
+             new("lod",ShaderValueType.Float),new("data",ShaderValueType.Float2),new("confidence",ShaderValueType.Float),
+             new("broad",ShaderValueType.Float4),new("tiny",ShaderValueType.Float4),new("tinyLod",ShaderValueType.Float),
+             new("fine",ShaderValueType.Float4),new("fineLod",ShaderValueType.Float)],
+            "float4(color.rgb*(1.0+confidence*(1.0-smoothstep(1.5,4.0,lod))"
+            +"*(-0.10*(1.0-smoothstep(0.2,0.85,coverage))"
+            +"-0.045*(1.0-smoothstep(0.00015,0.004,data.x))*(1.0-coverage)"
+            +"+0.08*(broad.g-0.5)-0.12*(1.0-smoothstep(0.18,0.65,broad.r))"
+            +"-0.25*4.0*coverage*(1.0-coverage)*smoothstep(0.001,0.012,data.x))"
+            +"+confidence*(1.0-smoothstep(1.5,4.0,fineLod))*(-0.08*(1.0-smoothstep(0.10,0.40,fine.a))+0.020*4.0*fine.a*(1.0-fine.a))"
+            +"+confidence*(1.0-smoothstep(0.5,3.0,tinyLod))"
+            +"*(-0.055*(1.0-smoothstep(0.18,0.42,tiny.a))+0.018*4.0*tiny.a*(1.0-tiny.a))),color.a)",
             [ShaderStage.Fragment], ["float32"]));
-        var baseCross = g.Call<ShaderFloat3>("shoreFoamMicroCross", Source, ShaderValue.From(point),
-            ShaderValue.From(surface.Normal), ShaderValue.From(g.Constant(0f)));
-        var microCross = g.Call<ShaderFloat3>("shoreFoamMicroCross", Source, ShaderValue.From(point),
-            ShaderValue.From(surface.Normal), ShaderValue.From(height));
-        g.EnsureNative(new("shoreFoamMicroNormal", ShaderValueType.Float3, ShaderSemantic.WorldNormal,
-            [new("normal", ShaderValueType.Float3, ShaderSemantic.WorldNormal),
-                new("original", ShaderValueType.Float3, ShaderSemantic.WorldNormal),
-                new("perturbed", ShaderValueType.Float3, ShaderSemantic.WorldNormal),
-                new("fade", ShaderValueType.Float), new("weight", ShaderValueType.Float)],
-            "normalize(normal+weight*fade*((dot(perturbed,normal)<0.0?-perturbed:perturbed)/max(length(perturbed),0.00000001)-(dot(original,normal)<0.0?-original:original)/max(length(original),0.00000001)))",
+        var albedo = g.Call<ShaderFloat4>("foamTextureAlbedo", Source, ShaderValue.From(surface.BaseColor),
+            ShaderValue.From(baseCoverage), ShaderValue.From(lod0),ShaderValue.From(foamData),ShaderValue.From(confidence),ShaderValue.From(broad),ShaderValue.From(tiny),ShaderValue.From(lod2),ShaderValue.From(fine),ShaderValue.From(lod1));
+        string det="(ddx(point).x*ddy(point).z-ddx(point).z*ddy(point).x)";
+        string den="("+det+">=0.0?max("+det+",0.000000000001):min("+det+",-0.000000000001))";
+        g.EnsureNative(new("foamTextureNormal", ShaderValueType.Float3, ShaderSemantic.WorldNormal,
+            [new("point",ShaderValueType.Float3,ShaderSemantic.WorldPosition),
+             new("normal",ShaderValueType.Float3,ShaderSemantic.WorldNormal),new("height",ShaderValueType.Float),
+             new("confidence",ShaderValueType.Float),new("lod",ShaderValueType.Float)],
+            "normalize(normal-confidence*(1.0-smoothstep(1.5,4.0,lod))*float3("
+            +"clamp((ddx(height)*ddy(point).z-ddy(height)*ddx(point).z)/"+den+",-0.35,0.35),0.0,"
+            +"clamp((ddx(point).x*ddy(height)-ddy(point).x*ddx(height))/"+den+",-0.35,0.35)))",
             [ShaderStage.Fragment], ["float32"]));
-        var normal = g.Call<ShaderFloat3>("shoreFoamMicroNormal", Source, ShaderValue.From(surface.Normal),
-            ShaderValue.From(baseCross), ShaderValue.From(microCross), ShaderValue.From(fade), ShaderValue.From(resolvedWeight));
-        // Foam albedo is independent of the arbitrary cap seed. Scattering
-        // contrast comes from the common optical mass and real normal relief,
-        // rather than a second painted brightness pattern.
-        g.EnsureNative(new("shoreFoamMicroRoughness", ShaderValueType.Float, ShaderSemantic.None,
-            [new("roughness", ShaderValueType.Float), new("broad", ShaderValueType.Float), new("fine", ShaderValueType.Float),
-                new("fade", ShaderValueType.Float), new("weight", ShaderValueType.Float)],
-            "clamp(roughness+weight*fade*(0.085*(1.0-saturate(fine))-0.035*saturate(broad)),0.045,1.0)",
-            [ShaderStage.Fragment], ["float32"]));
-        var roughness = g.Call<ShaderFloat>("shoreFoamMicroRoughness", Source, ShaderValue.From(surface.Roughness),
-            ShaderValue.From(broad), ShaderValue.From(fine), ShaderValue.From(fade), ShaderValue.From(resolvedWeight));
-        var coverage = g.Subtract(g.Constant(1f),g.Multiply(g.Subtract(g.Constant(1f),broad),g.Subtract(g.Constant(1f),fine)));
-        return (surface with { Roughness = roughness, Normal = normal },g.Lerp(rawCoverage,coverage,resolvedConfidence));
+        var normal = g.Call<ShaderFloat3>("foamTextureNormal", Source, ShaderValue.From(point), ShaderValue.From(surface.Normal),
+            ShaderValue.From(relief),ShaderValue.From(confidence),ShaderValue.From(lod0));
+        return (surface with { BaseColor=albedo,Normal=normal },coverage);
     }
 
-    private static ShaderExpr<ShaderFloat> FoamCells(ShaderGraphBuilder g, ShaderExpr<ShaderFloat2> metres,
-        ShaderExpr<ShaderFloat> foam,ShaderExpr<ShaderFloat> target, float frequency, Vector2 shift)
+    private static readonly Lazy<Texture2DAsset> FoamTexture = new(BakeFoamTexture);
+    private static Texture2DAsset BakeFoamTexture()
     {
-        var original = g.Add(g.Scale(metres, g.Constant(frequency)), g.Constant(shift));
-        g.EnsureNative(new("shoreFoamCellWarp",ShaderValueType.Float2,ShaderSemantic.None,
-            [new("point",ShaderValueType.Float2)],
-            "point+0.12*sin(float2(dot(point,float2(0.73,1.13)),dot(point,float2(-1.17,0.61))))",
-            [ShaderStage.Fragment],["float32"]));
-        var q=g.Call<ShaderFloat2>("shoreFoamCellWarp",Source,ShaderValue.From(original));
-        g.EnsureNative(new("shoreFoamSiteCell", ShaderValueType.Float2, ShaderSemantic.None,
-            [new("point", ShaderValueType.Float2), new("offset", ShaderValueType.Float2)],
-            "floor(point)+offset", [ShaderStage.Fragment], ["float32"]));
-        g.EnsureNative(new("shoreFoamSiteHash", ShaderValueType.Float2, ShaderSemantic.None,
-            [new("cell", ShaderValueType.Float2),new("foam",ShaderValueType.Float)],
-            "foam>0.5?frac(sin(float2(dot(cell,float2(127.1,311.7)),dot(cell,float2(269.5,183.3))))*43758.5453):float2(0.0)",
-            [ShaderStage.Fragment], ["float32"]));
-        g.EnsureNative(new("shoreFoamCellDistance", ShaderValueType.Float, ShaderSemantic.None,
-            [new("point", ShaderValueType.Float2), new("cell", ShaderValueType.Float2), new("seed", ShaderValueType.Float2)],
-            "dot(point-cell-0.5-(seed-0.5)*0.84,point-cell-0.5-(seed-0.5)*0.84)/((0.65+0.70*frac(seed.x*7.31+seed.y*3.71))*(0.65+0.70*frac(seed.x*7.31+seed.y*3.71)))",
-            [ShaderStage.Fragment], ["float32"]));
-        g.EnsureNative(new("shoreFoamNearestPair",ShaderValueType.Float2,ShaderSemantic.None,
-            [new("nearest",ShaderValueType.Float2),new("d2",ShaderValueType.Float)],
-            "float2(min(nearest.x,d2),min(nearest.y,max(nearest.x,d2)))",[ShaderStage.Fragment],["float32"]));
-        var nearest = g.Constant(new Vector2(16f));
-        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++)
+        const int size=256;
+        // 固定整数 hash と周期格子。Random、外部画像、時刻に依存しない。
+        static uint Hash(int x,int y,uint seed)
         {
-            var cell = g.Call<ShaderFloat2>("shoreFoamSiteCell", Source, ShaderValue.From(q),
-                ShaderValue.From(g.Constant(new Vector2(x, y))));
-            var seed = g.Call<ShaderFloat2>("shoreFoamSiteHash", Source, ShaderValue.From(cell),ShaderValue.From(foam));
-            var distance = g.Call<ShaderFloat>("shoreFoamCellDistance", Source,
-                ShaderValue.From(q), ShaderValue.From(cell), ShaderValue.From(seed));
-            nearest=g.Call<ShaderFloat2>("shoreFoamNearestPair",Source,ShaderValue.From(nearest),ShaderValue.From(distance));
+            unchecked { uint h=(uint)x*0x8da6b343u^(uint)y*0xd8163841u^seed;
+                h^=h>>16;h*=0x7feb352du;h^=h>>15;h*=0x846ca68bu;return h^(h>>16); }
         }
-        g.EnsureNative(new("shoreFoamCellGap",ShaderValueType.Float,ShaderSemantic.None,
-            [new("nearest",ShaderValueType.Float2)],"sqrt(max(nearest.x,0.0))",[ShaderStage.Fragment],["float32"]));
-        var gap=g.Call<ShaderFloat>("shoreFoamCellGap",Source,ShaderValue.From(nearest));
-        // Approximate 1-p quantiles of variable-radius round-hole distance on
-        // a finite 400x400 float32 chart spanning 32x32 cells with this warp,
-        // jitter and hash. White lies outside the holes. This CDF calibration
-        // is not exact physical conservation; unresolved coverage is exact p.
-        float[] probabilities=[0,.05f,.10f,.20f,.35f,.50f,.65f,.80f,.90f,.95f,1];
-        float[] widths=[1.2372308f,.7378142f,.6651461f,.5769941f,.4859296f,.4093085f,.3340192f,.2489484f,.1752277f,.1236245f,.0015223131f];
-        string width=widths[^1].ToString("R",System.Globalization.CultureInfo.InvariantCulture);
-        for(int i=probabilities.Length-2;i>=0;i--)
+        static int Wrap(int x,int n)=>(x%n+n)%n;
+        static float Unit(uint h)=>(h>>8)*(1f/16777216f);
+        static float Noise(float u,float v,int n,uint seed)
         {
-            string a=probabilities[i].ToString("R",System.Globalization.CultureInfo.InvariantCulture),
-                b=probabilities[i+1].ToString("R",System.Globalization.CultureInfo.InvariantCulture),
-                lo=widths[i].ToString("R",System.Globalization.CultureInfo.InvariantCulture),
-                hi=widths[i+1].ToString("R",System.Globalization.CultureInfo.InvariantCulture);
-            width="(target<"+b+"?lerp("+lo+","+hi+",saturate((target-"+a+")/("+b+"-"+a+"))):"+width+")";
+            float px=u*n,py=v*n;int x=(int)MathF.Floor(px),y=(int)MathF.Floor(py);
+            float a=px-x,b=py-y;a=a*a*(3-2*a);b=b*b*(3-2*b);
+            float H(int dx,int dy)=>Unit(Hash(Wrap(x+dx,n),Wrap(y+dy,n),seed));
+            float lo=H(0,0)+(H(1,0)-H(0,0))*a,hi=H(0,1)+(H(1,1)-H(0,1))*a;
+            return lo+(hi-lo)*b;
         }
-        g.EnsureNative(new("shoreFoamWallWidth",ShaderValueType.Float,ShaderSemantic.None,
-            [new("target",ShaderValueType.Float)],width,[ShaderStage.Fragment],["float32"]));
-        var wallWidth=g.Call<ShaderFloat>("shoreFoamWallWidth",Source,ShaderValue.From(target));
-        string aa="max(0.0001,0.5*(abs(ddx(gap))+abs(ddy(gap))))";
-        g.EnsureNative(new("shoreFoamBandCoverage",ShaderValueType.Float,ShaderSemantic.None,
-            [new("gap",ShaderValueType.Float),new("width",ShaderValueType.Float),new("target",ShaderValueType.Float),
-                new("point",ShaderValueType.Float2),new("foam",ShaderValueType.Float)],
-            "target<=0.0?0.0:(target>=1.0?1.0:(foam>0.5?lerp(smoothstep(width-"+aa+",width+"+aa+",gap),"
-            +"target,smoothstep(0.28,0.80,max(length(ddx(point)),length(ddy(point))))):target))",
-            [ShaderStage.Fragment],["float32"]));
-        return g.Call<ShaderFloat>("shoreFoamBandCoverage",Source,ShaderValue.From(gap),ShaderValue.From(wallWidth),
-            ShaderValue.From(target),ShaderValue.From(q),ShaderValue.From(foam));
+        static float Worley(float u,float v,int n,uint seed)
+        {
+            float px=u*n,py=v*n;int x=(int)MathF.Floor(px),y=(int)MathF.Floor(py);float best=4;
+            for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)
+            {
+                uint h=Hash(Wrap(x+i,n),Wrap(y+j,n),seed);
+                float dx=px-(x+i+.15f+.7f*Unit(h)),dy=py-(y+j+.15f+.7f*Unit(Hash(Wrap(x+i,n),Wrap(y+j,n),seed^0x9e3779b9u)));
+                best=MathF.Min(best,dx*dx+dy*dy);
+            }
+            return MathF.Min(1,MathF.Sqrt(best));
+        }
+        static float Height(float u,float v,uint seed)
+        {
+            float wu=u+.065f*(Noise(u,v,4,seed+1)-.5f)+.025f*(Noise(u,v,8,seed+2)-.5f);
+            float wv=v+.065f*(Noise(u,v,4,seed+3)-.5f)+.025f*(Noise(u,v,8,seed+4)-.5f);
+            return .48f*Worley(wu,wv,17,seed)+.22f*Worley(wu,wv,37,seed+5)
+                +.10f*Worley(wu,wv,71,seed+6)+.14f*Noise(wu,wv,3,seed+7)+.06f*Noise(wu,wv,12,seed+8);
+        }
+        var r=new float[size*size];var variant=new float[r.Length];var small=new float[r.Length];
+        for(int y=0;y<size;y++)for(int x=0;x<size;x++)
+        {int at=y*size+x;float u=(x+.5f)/size,v=(y+.5f)/size;r[at]=Height(u,v,719u);variant[at]=Height(u,v,1907u);small[at]=Worley(u+.05f*Noise(u,v,3,411u),v,3,917u);}
+        // R/B の分布を rank 化し、同じ C で大小の孔・塊を連続的に閾値化する。
+        static byte[] Rank(float[] values)
+        {
+            var order=Enumerable.Range(0,values.Length).OrderBy(i=>values[i]).ThenBy(i=>i).ToArray();var result=new byte[values.Length];
+            for(int i=0;i<order.Length;i++)result[order[i]]=(byte)((long)i*255/(order.Length-1));return result;
+        }
+        var red=Rank(r);var blue=Rank(variant);var alpha=Rank(small);var bytes=new byte[r.Length*4];
+        for(int y=0;y<size;y++)for(int x=0;x<size;x++)
+        {
+            int at=y*size+x;bytes[at*4]=red[at];bytes[at*4+2]=blue[at];bytes[at*4+3]=alpha[at];
+            bytes[at*4+1]=(byte)Math.Clamp((int)(255*(.35f+.65f*Noise((x+.5f)/size,(y+.5f)/size,47,991u))),0,255);
+        }
+        return new Texture2DAsset(size,size,bytes,TextureColorSpace.Data,TextureFilter.Linear,TextureAddress.Repeat,generateMips:true);
     }
 
 }

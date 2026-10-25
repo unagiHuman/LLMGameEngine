@@ -19,15 +19,6 @@ internal sealed class ShoreFoamIntegrationAuthoring
     internal const string CoordinateFieldFormat = "continuous-unweighted-v1";
     internal static readonly RenderBufferExtent FieldExtent = new(512, 256);
     internal static readonly RenderBufferExtent AtlasExtent = RenderBufferExtent.LayeredRows(512, 256, 4);
-    // The coordinate/channel contract is scene data. The engine owns mapping,
-    // half-texel placement and slice isolation, not the foam's physical model.
-    internal static readonly RenderFieldLayout FieldLayout = new(
-        new(new RenderFieldAxis(new(-32,0),new(-6,96),new(0,416),new(32,511)),
-            new RenderFieldAxis(new(-6,0),new(-2,32),new(6,224),new(24,255))),
-        [new("state",new RenderFieldChannel<ShaderFloat>("coverage",0),new RenderFieldChannel<ShaderFloat>("volume",1)),
-         new("world",new RenderFieldChannel<ShaderFloat>("seat",0),new RenderFieldChannel<ShaderFloat2>("velocity",2,3)),
-         new("chart0",new RenderFieldChannel<ShaderFloat2>("coordinate",0,1)),
-         new("chart1",new RenderFieldChannel<ShaderFloat2>("coordinate",0,1))]);
     internal static readonly RenderBufferExtent VertexExtent = new(256, 504);
     internal const float CellSize = .0625f, DensityIso = .32f;
     // Variable name is part of this shared typed-Native expression contract.
@@ -238,14 +229,15 @@ internal sealed class ShoreFoamIntegrationAuthoring
         Native(b,"shoreFoamSurvival",ShaderValueType.Float4,[V("d"),F("dt"),P("rates")],
             "float4(d.x*exp(-rates.x*dt),d.y*exp(-rates.y*dt),min(d.z+dt*d.y,64.0*d.y)*exp(-rates.y*dt),0.0)");
         var survival=g.Call<ShaderFloat4>("shoreFoamSurvival",null,ShaderValue.From(donor),ShaderValue.From(dt),ShaderValue.From(drainRates));
+        // v4：出生機会のある全64mで網の谷にも低い連続成分を供給。輸送・排水・guardは保持。
         Native(b,"shoreFoamInjection",ShaderValueType.Float,[V("survival"),F("source"),F("dt"),F("network")],
-            "max(0.90*network-survival.x,0.0)*(1.0-exp(-8.0*source*dt))");
+            "max(max(0.42,0.90*network)-survival.x,0.0)*(1.0-exp(-8.0*source*dt))");
         var injection=g.Call<ShaderFloat>("shoreFoamInjection",null,ShaderValue.From(survival),ShaderValue.From(source),ShaderValue.From(dt),ShaderValue.From(network));
         Native(b,"shoreFoamAdvance",ShaderValueType.Float4,[V("current"),V("donor"),V("s"),F("birth"),F("time"),F("dt"),F("pattern")],
             Finite("donor")+"&&"+Finite("s")+"&&"+Finite("birth")+"&&"+Finite("dt")
             +"&&donor.x>=0.0&&donor.x<=1.00001&&donor.y>=0.0&&donor.y<=0.022*donor.x+0.00000001&&donor.z>=0.0&&donor.z<=64.0*donor.y+0.00000001?"
             +"(current.w==time?current:(current.w<0.0||time<current.w||time-current.w>0.25?float4(0.0,0.0,0.0,time):"
-            +"float4(s.x+birth,s.y+birth*(0.002+0.010*pow(smoothstep(0.55,0.95,pattern),2.0)),s.z,time))):float4(asfloat(2143289344))");
+            +"float4(s.x+birth,s.y+birth*(0.0025+0.0095*pow(smoothstep(0.55,0.95,pattern),2.0)),s.z,time))):float4(asfloat(2143289344))");
         var state=g.Call<ShaderFloat4>("shoreFoamAdvance",null,ShaderValue.From(current),ShaderValue.From(donor),ShaderValue.From(survival),
             ShaderValue.From(injection),ShaderValue.From(clock.Expression),ShaderValue.From(dt),ShaderValue.From(network));
         // Two smooth coordinate fields advect even where physical C is zero.
