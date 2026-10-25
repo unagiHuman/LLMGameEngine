@@ -132,8 +132,9 @@ internal sealed record ShowcaseMessage(string Kind, SharedGpuConnection? Connect
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? TestFault { get; init; }
 }
 internal sealed record ShowcaseWork(Guid Id, string Kind, int LeaseMilliseconds = 10000);
-internal sealed record ShowcaseKeyEvent(string Kind, int Key = 0, bool Active = true);
-internal sealed record ShowcaseInput(int[] Held, ShowcaseKeyEvent[] Events, bool Active);
+internal sealed record ShowcaseKeyEvent(string Kind, int Key = 0, bool Active = true, int X=32768, int Y=32768);
+internal sealed record ShowcaseInput(int[] Held, ShowcaseKeyEvent[] Events, bool Active)
+{ public int PointerX {get;init;}=32768;public int PointerY {get;init;}=32768;public bool PointerInside {get;init;} }
 // The lease is renewed by transport heartbeats, bounded by an absolute five-minute operation budget.
 internal sealed class ShowcasePeerLease(int producerId) : IDisposable
 {
@@ -188,7 +189,11 @@ internal sealed partial class ShowcaseWindow : IDisposable
     private bool registered, capture;
     private readonly HashSet<int> held = [];
     private readonly List<ShowcaseKeyEvent> events = [];
-    private bool active = true;
+    private bool active = true, primaryHeld, pointerInside;
+    private int pointerX=32768,pointerY=32768;
+    [DllImport("user32.dll")] private static extern nint SetCapture(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] private static extern bool GetClientRect(nint window,out NativeDemo.Rect rect);
     internal bool KeyboardMode { get; set; }
     internal nint Image { get; private set; }
     internal bool Paused { get; private set; }
@@ -232,7 +237,7 @@ internal sealed partial class ShowcaseWindow : IDisposable
     }
     internal bool TakeCaptureRequest() { bool value = capture; capture = false; return value; }
     internal ShowcaseInput TakeInput()
-    { var input = new ShowcaseInput(held.Order().ToArray(), events.ToArray(), active); events.Clear(); return input; }
+    { var input = new ShowcaseInput(held.Order().ToArray(), events.ToArray(), active){PointerX=pointerX,PointerY=pointerY,PointerInside=pointerInside}; events.Clear(); return input; }
     internal static void Pump()
     { while (NativeDemo.Peek(out var message, 0, 0, 0, 1) != 0) { if (HideSessionOnEscape(message)) continue; NativeDemo.Translate(ref message); NativeDemo.Dispatch(ref message); } }
     private static nint Route(nint hwnd, uint message, nuint wp, nint lp)
@@ -242,9 +247,22 @@ internal sealed partial class ShowcaseWindow : IDisposable
             if (message == 0x1c && window.active != (wp != 0))
             {
                 window.active = wp != 0;
-                if (!window.active) { window.held.Clear(); if (!window.KeyboardMode) window.Paused = true; }
+                if (!window.active) { window.held.Clear();window.primaryHeld=false;window.pointerInside=false; if (!window.KeyboardMode) window.Paused = true; }
                 if (window.KeyboardMode) window.events.Add(new("focus", Active: window.active));
             }
+            if(window.KeyboardMode&&hwnd==window.Image&&message is 0x200 or 0x201 or 0x202)
+            {
+                int x=(short)((long)lp&65535),y=(short)(((long)lp>>16)&65535);
+                if(GetClientRect(hwnd,out var rect)&&rect.Right>0&&rect.Bottom>0)
+                {
+                    window.pointerInside=x>=0&&y>=0&&x<rect.Right&&y<rect.Bottom;
+                    window.pointerX=(int)Math.Clamp((long)x*65535/rect.Right,0,65535);window.pointerY=(int)Math.Clamp((long)y*65535/rect.Bottom,0,65535);
+                    if(message==0x201&&!window.primaryHeld&&window.active&&window.pointerInside)
+                    { if(window.events.Count>=1024)throw new InvalidDataException("INPUT_EVENT_BUDGET");window.events.Add(new("primary",X:window.pointerX,Y:window.pointerY)); }
+                }
+                if(message==0x201){window.primaryHeld=true;SetCapture(hwnd);}if(message==0x202){window.primaryHeld=false;ReleaseCapture();}return 0;
+            }
+            if(message==0x215)window.primaryHeld=false;
             if (message == 0x101) { window.held.Remove((int)wp); return 0; }
             if (window.KeyboardMode && message == 0x100)
             {

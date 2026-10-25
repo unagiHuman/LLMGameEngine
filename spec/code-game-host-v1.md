@@ -1,3 +1,7 @@
+# 2026-10-18追補
+
+通常操作の方向はユーザー指定によりゲーム軸（+X右、+Z前）へ変更した。以下の画面基準の記載は前回実装の履歴。ポインターと3作品目の現行契約は[共通ポインター入力](code-game-pointer-v1.md)を参照。
+
 # コード制作ゲームの共通ホスト v1
 
 Lantern TrailとClockwork Crossingを同じWindows共有表示ホスト／WebGPUホストで実行する限定profile。ゲーム追加はC#の`CodeGameSession`実装とcatalog登録、素材・設定で行う。別の入力、通信、WASM export、float配列の実装は追加しない。

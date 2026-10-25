@@ -44,3 +44,29 @@ export async function withIsolatedGame(create,run) {
   try { return await run(game,memoryStorage()); }
   finally { game.dispose(); }
 }
+
+// The same input collector is used by keyboard, touch buttons and the canvas.
+export class GameInput {
+  held=new Set(); tapped=new Set(); presses=[]; pointer={x:32768,y:32768,inside:false}; sequence=0;
+  down(key,running) { this.held.add(key);if(running)this.tapped.add(key); }
+  up(key) { this.held.delete(key); }
+  clear() { this.held.clear();this.tapped.clear();this.presses.length=0; }
+  point(clientX,clientY,rect) {
+    const x=(clientX-rect.left)/rect.width,y=(clientY-rect.top)/rect.height;
+    this.pointer={x:Math.round(Math.max(0,Math.min(1,x))*65535),y:Math.round(Math.max(0,Math.min(1,y))*65535),inside:x>=0&&x<=1&&y>=0&&y<=1};
+    return {...this.pointer};
+  }
+  press(aim,running,cameraRevision=0) {
+    if(running&&this.pointer.inside) this.presses.push({sequence:++this.sequence,aim:{...aim},pointer:{...this.pointer},cameraRevision});
+  }
+  take() {
+    const down=k=>this.held.has(k)||this.tapped.has(k);
+    const movement={x:+(down('KeyD')||down('ArrowRight'))-+(down('KeyA')||down('ArrowLeft')),z:+(down('KeyW')||down('ArrowUp'))-+(down('KeyS')||down('ArrowDown')),dash:down('ShiftLeft')||down('ShiftRight')};
+    this.tapped.clear();return {...movement,primary:this.presses.shift()??null,pointer:{...this.pointer}};
+  }
+}
+// Closed hosts retain their terminal report; never query a disposed WASM instance.
+export function hostFocus(gate,input,active,refresh) {
+  if(gate.phase!=='open')return;
+  input.clear();gate.focus(active);refresh();
+}
