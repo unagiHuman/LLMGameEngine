@@ -14,3 +14,11 @@ dotnet build src/Engine.Rendering.PipelineProbe/Engine.Rendering.PipelineProbe.c
 - 切り分け：`PublishAot=true` のlocked restore後にCoreCLRを `--no-restore` でBuildする既存確認経路と、上記のplain locked Buildは区別する。確認経路の成功を本問題の解消と扱わない。
 
 調査証拠は共通rootの `artifacts/phase1d-lockfix-20261026-065604/`、詳細は [D進捗](engine-limits-phase1d-progress.md#2026-10-26merge後のnu1004切り分けと停止)。
+
+## Liveの既存参照不整合（2026-10-26再開時）
+
+`Engine.GraphicsShowcase.Live` の `restore -r win-x64 -p:PublishAot=true --locked-mode -p:NuGetAudit=false` でもNU1004が発生する。`Engine.Rendering.Live.Contracts` への新しいproject参照と、`Engine.Rendering.Live` の依存変更が追跡lockに反映されていない。対象は `Engine.Rendering.Live` と `Engine.GraphicsShowcase.Live`。上記4projectのCoreCLR／NativeAOT依存差とは別のlock不整合である。
+
+既存origin `a5768d0` と再開時engine `e559611` のLive csprojおよび両lockの差分は0。D初回の `artifacts/worktrees/engine-limits/artifacts/phase1d-edit/build-live-v1.log` にも同じ拒否があり、今回追加したGPU選択検証コードの不具合ではない。依存参照を含めたlock運用の別課題として修正する。追跡lock・解析設定は変更していない。
+
+再現原本：engine worktreeの `artifacts/phase1d-gpuselect-retry-20261026/restore-live.log`。ユーザーの「今回と無関係な失敗では停止」に従い、D Live検証・push・SDK公開は未実施。
