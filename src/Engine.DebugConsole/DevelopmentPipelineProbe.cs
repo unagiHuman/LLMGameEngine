@@ -8,20 +8,30 @@ namespace Engine.DebugConsole;
 
 internal static class DevelopmentPipelineProbe
 {
+    internal static DevelopmentPipelinePackage LoadPipeline(byte[] bytes)=>RenderPipelineArchive.Load(bytes,DevRenderPipelineBudget.InputBytes);
     internal static byte[] ReadPayload(string path)
     {
-        var info=new FileInfo(path);if(!info.Exists||info.Length is <=0 or >524288)throw new GameException("DEV_PIPELINE_PAYLOAD_BOUNDS");
+        var info=new FileInfo(path);if(!info.Exists||info.Length<4)throw new GameException("DEV_PIPELINE_PAYLOAD_BOUNDS");
+        using var input=File.OpenRead(path);Span<byte> magic=stackalloc byte[4];input.ReadExactly(magic);
+        if(!magic.SequenceEqual("DPA1"u8))return RenderPipelineArchive.Read(path,DevRenderPipelineBudget.InputBytes);
+        if(info.Length>524288)throw new GameException("DEV_PIPELINE_PAYLOAD_BOUNDS");
         byte[] bytes=File.ReadAllBytes(info.FullName);
         if(bytes.AsSpan().StartsWith("DPA1"u8))_=AtmospherePipelineAsset.Load(bytes);
-        else _=DevelopmentPipelinePackage.Load(bytes);
+        else _=LoadPipeline(bytes);
         return bytes;
     }
-    internal static DevAssetCandidate Candidate(byte[] bytes,long epoch)=>new(Guid.NewGuid().ToString("D"),"render-pipeline","render-pipeline",bytes.AsSpan().StartsWith("DPA1"u8)?4:1,GameFormat.Hash(bytes),GameFormat.Hash(bytes),bytes.Length,"Portable development Pipeline",Convert.ToBase64String(bytes),epoch,"Console development Pipeline");
+    internal static DevAssetCandidate Candidate(byte[] bytes,long epoch)
+    {
+        int encoding=bytes.AsSpan().StartsWith("DPA1"u8)?4:bytes.AsSpan().StartsWith("DPV7"u8)?5:
+            bytes.AsSpan().StartsWith("TPB3"u8)?6:bytes.AsSpan().StartsWith("TPB2"u8)?3:bytes.AsSpan().StartsWith("TPB1"u8)?2:1;
+        if(DevRenderPipelineBudget.IsBudgetEncoding(encoding))PipelineArchiveBudget.ValidateCheckpoint(bytes.Length,0,DevelopmentFormat.MaximumBytes);
+        return new(Guid.NewGuid().ToString("D"),"render-pipeline","render-pipeline",encoding,GameFormat.Hash(bytes),GameFormat.Hash(bytes),bytes.Length,"Portable development Pipeline",Convert.ToBase64String(bytes),epoch,"Console development Pipeline");
+    }
     internal static async Task Run(DevelopmentController controller,DevelopmentConfiguration config,string payloadPath,string? settingsPath,string? failurePath,List<GameCheck> checks,List<string> captures)
     {
         if(config.Cpu)throw new GameException("DEV_PIPELINE_GPU_REQUIRED");
         void Check(string name,bool passed,string detail=""){checks.Add(new(name,passed,detail));if(!passed)throw new GameException("DEV_PIPELINE_PROBE_"+name);}
-        var client=controller.Client;var initial=client.Accepted;int pid=client.ProcessId;byte[] payload=ReadPayload(payloadPath);var initialPackage=DevelopmentPipelinePackage.Load(payload);var settings=initialPackage.Settings;bool temporal=initialPackage.ColorPipeline?.InspectHistory().Length>0;
+        var client=controller.Client;var initial=client.Accepted;int pid=client.ProcessId;byte[] payload=ReadPayload(payloadPath);var initialPackage=LoadPipeline(payload);var settings=initialPackage.Settings;bool temporal=initialPackage.ColorPipeline?.InspectHistory().Length>0;
         long HistoryFrames(DevReply reply){using var doc=JsonDocument.Parse(reply.Frame!.RendererObservationJson);return doc.RootElement.GetProperty("temporalHistory").GetProperty("caches")[0].GetProperty("frames").GetInt64();}
         string Game(DevReply reply)=>JsonSerializer.Serialize(reply.Snapshot.State.Game,GameJson.Default.GameSave);
         Check("pipeline-original-v1-eight-assets",initial.Snapshot.State.Visual.Assets.Length==8&&!initial.Snapshot.State.Visual.Assets.Any(a=>a.Kind=="render-pipeline"));
@@ -40,11 +50,11 @@ internal static class DevelopmentPipelineProbe
         Check("pipeline-mesh-exchange",meshed.Status=="ok"&&meshed.Frame!.Key.ObjectIdsSha256!=textured.Frame!.Key.ObjectIdsSha256&&Game(meshed)==Game(initial));
         if(settingsPath is not null)
         {
-            byte[] alternate=ReadPayload(settingsPath);var alteredSettings=DevelopmentPipelinePackage.Load(alternate).Settings;var before=client.Accepted;
+            byte[] alternate=ReadPayload(settingsPath);var alteredSettings=LoadPipeline(alternate).Settings;var before=client.Accepted;
             Check("pipeline-settings-fixture-differs",!alternate.AsSpan().SequenceEqual(payload)&&alteredSettings.Exposure!=settings.Exposure&&alteredSettings.RenderWidth==settings.RenderWidth&&alteredSettings.RenderHeight==settings.RenderHeight);
             var adjusted=await client.Request("asset",asset:Candidate(alternate,before.Snapshot.State.RenderEpoch));
             Check("pipeline-settings-only-exchange",adjusted.Status=="ok"&&adjusted.Snapshot.State.RenderEpoch==before.Snapshot.State.RenderEpoch+1&&Game(adjusted)==Game(before)&&adjusted.Frame!.Key.ColorSha256!=before.Frame!.Key.ColorSha256);
-            payload=alternate;settings=alteredSettings;temporal=DevelopmentPipelinePackage.Load(alternate).ColorPipeline?.InspectHistory().Length>0;
+            payload=alternate;settings=alteredSettings;temporal=LoadPipeline(alternate).ColorPipeline?.InspectHistory().Length>0;
         }
         var played=await client.Request("play");long playedFrames=temporal?HistoryFrames(played):0;await client.AdvancePlayback(7);var preview=client.Preview;
         Check("pipeline-binary-preview",preview?.Frame is{ColorRgbaBytes:not null} frame&&frame.Width==settings.OutputWidth&&frame.Height==settings.OutputHeight&&preview.View.Game.Tick==7&&frame.Key.RenderEpoch==client.Accepted.Snapshot.State.RenderEpoch);
@@ -57,7 +67,7 @@ internal static class DevelopmentPipelineProbe
         Check("pipeline-snapshot-four-mib",new FileInfo(Path.Combine(captureDirectory,"snapshot.json")).Length<=DevelopmentFormat.MaximumBytes);
         using(var observation=JsonDocument.Parse(captured.Frame!.RendererObservationJson))
         {
-            var root=observation.RootElement;var package=DevelopmentPipelinePackage.Load(payload);var actual=root.GetProperty("pipelineSettings");
+            var root=observation.RootElement;var package=LoadPipeline(payload);var actual=root.GetProperty("pipelineSettings");
             Check("pipeline-owned-package-provenance",root.GetProperty("pipelinePayloadSha256").GetString()==captured.Snapshot.State.Visual.Assets.Single(a=>a.Kind=="render-pipeline").CookedSha256&&root.GetProperty("materialCacheKey").GetString()==package.MaterialCacheKey&&root.GetProperty("postCacheKey").GetString()==package.PostCacheKey&&actual.GetProperty("renderWidth").GetInt32()==settings.RenderWidth&&actual.GetProperty("renderHeight").GetInt32()==settings.RenderHeight&&actual.GetProperty("exposure").GetSingle()==settings.Exposure);
             Check("pipeline-material-abi-provenance",root.GetProperty("materialBindingAbi").GetString()==package.MaterialBindingAbi&&root.GetProperty("materialIrSchemaVersion").GetInt32()==package.MaterialIrSchemaVersion);
             if(package.MaterialSurfaceOutputs is {} surface){var fields=root.GetProperty("materialSurfaceOutputs");Check("pipeline-material-surface-provenance",fields.GetProperty("baseColor").GetInt32()==surface.BaseColor&&fields.GetProperty("metallic").GetInt32()==surface.Metallic&&fields.GetProperty("roughness").GetInt32()==surface.Roughness&&fields.GetProperty("emission").GetInt32()==surface.Emission&&fields.GetProperty("normal").GetInt32()==surface.Normal);}

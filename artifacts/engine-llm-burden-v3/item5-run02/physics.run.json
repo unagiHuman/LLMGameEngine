@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "status": "failed",
+  "stage": "Frames",
+  "project": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\game",
+  "runtime": "CoreCLR",
+  "productDirectory": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\product-physics",
+  "requestedFrames": 12,
+  "reachedFrames": 3,
+  "buildExitCode": null,
+  "childExitCode": 3,
+  "diagnosticCode": "GAME_RUN_CHILD_FAILED",
+  "exceptionCode": "DYNAMICS_BOUNDS",
+  "exceptionTick": 5,
+  "message": "GAME_RUN_CHILD_FAILED: exit=3; reached=3 requested=12; see C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\physics.stderr.log",
+  "rebuildCommand": "& 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\sdk\\build-game.ps1' -Project 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\game' -Runtime CoreCLR"
+}

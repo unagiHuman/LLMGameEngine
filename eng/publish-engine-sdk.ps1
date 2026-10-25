@@ -1,0 +1,66 @@
+param(
+    [string]$Destination = '',
+    [switch]$AllowUnpushed,
+    [switch]$KeepStaging
+)
+# Builds the binary SDK from the current `engine` commit and publishes it to the shared engine-sdk store.
+# Games in every session reference the SDK named by <store>/current.json. See spec/engine-sdk-publication-v1.md.
+$ErrorActionPreference = 'Stop'
+$taskRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+function Invoke-Git { $o = & git -c "safe.directory=*" -C $taskRoot @args; if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') failed." }; $o }
+
+$branch = Invoke-Git rev-parse --abbrev-ref HEAD
+if ($branch -ne 'engine') { throw "Publish only from branch engine (current: $branch)." }
+if (Invoke-Git status --porcelain --untracked-files=no) { throw 'Tracked changes exist. Commit or discard them before publishing.' }
+$commit = Invoke-Git rev-parse HEAD
+if (-not $AllowUnpushed) {
+    Invoke-Git fetch origin engine | Out-Null
+    if ((Invoke-Git rev-parse origin/engine) -ne $commit) { throw 'HEAD differs from origin/engine. Push (or pull) first so the published SDK matches a shared commit.' }
+}
+if (-not $Destination) {
+    $common = [IO.Path]::GetFullPath((Invoke-Git rev-parse --git-common-dir), $taskRoot)
+    $Destination = Join-Path (Split-Path $common) 'artifacts\engine-sdk'
+}
+$Destination = [IO.Path]::GetFullPath($Destination)
+$id = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '-' + $commit.Substring(0, 7)
+$staging = Join-Path $taskRoot "artifacts\engine-sdk-staging\$id"
+$build = Join-Path $Destination "builds\$id"
+if (Test-Path -LiteralPath $build) { throw "Destination already exists: $build" }
+$locksBefore = Invoke-Git ls-files -s -- '*packages*.lock.json'
+
+Write-Output "Building SDK for engine $commit"
+& pwsh -NoProfile -File (Join-Path $taskRoot 'eng/engine.ps1') sdk build --output $staging
+if ($LASTEXITCODE -ne 0) { throw "SDK build failed (exit $LASTEXITCODE). Nothing was published." }
+if (-not (Test-Path -LiteralPath (Join-Path $staging 'binary-sdk.json'))) { throw 'SDK build produced no binary-sdk.json. Nothing was published.' }
+if (Invoke-Git status --porcelain --untracked-files=no) { throw 'The SDK build changed tracked files (for example lock files). Nothing was published.' }
+if ((Invoke-Git ls-files -s -- '*packages*.lock.json' | Out-String) -ne ($locksBefore | Out-String)) { throw 'Lock files changed during the build. Nothing was published.' }
+
+$null = New-Item -ItemType Directory -Force (Join-Path $Destination 'builds')
+$target = Join-Path $build 'EngineSdk'
+$null = New-Item -ItemType Directory -Force $build
+Copy-Item -LiteralPath $staging -Destination $target -Recurse
+$dotnet = Join-Path $taskRoot '.tools\dotnet\dotnet.exe'
+& $dotnet (Join-Path $target 'tools\generator\Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $target
+if ($LASTEXITCODE -ne 0) { throw "Published copy failed --verify-binary-sdk (exit $LASTEXITCODE). current.json was not changed." }
+
+$manifestSha = (Get-FileHash -LiteralPath (Join-Path $target 'binary-sdk.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+$record = [ordered]@{
+    schemaVersion = 1
+    id = $id
+    branch = 'engine'
+    commit = $commit
+    sdk = $target
+    binarySdkJsonSha256 = $manifestSha
+    publishedAtUtc = [DateTime]::UtcNow.ToString('o')
+    builtIn = $taskRoot
+}
+$json = $record | ConvertTo-Json
+Set-Content -LiteralPath (Join-Path $build 'publish.json') -Value $json -Encoding utf8
+$tmp = Join-Path $Destination ('current.json.' + [Guid]::NewGuid().ToString('N'))
+Set-Content -LiteralPath $tmp -Value $json -Encoding utf8
+Move-Item -LiteralPath $tmp -Destination (Join-Path $Destination 'current.json') -Force
+Add-Content -LiteralPath (Join-Path $Destination 'history.jsonl') -Value ($record | ConvertTo-Json -Compress) -Encoding utf8
+if (-not $KeepStaging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+else { Write-Output "Staging retained: $staging" }
+Write-Output "Published $id -> $target"
+Write-Output "current.json updated: $(Join-Path $Destination 'current.json')"

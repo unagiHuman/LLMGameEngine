@@ -6,6 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Existing APIs without comments stay undocumented; all existing warnings remain errors. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <IsAotCompatible>true</IsAotCompatible>
     <NuGetLockFilePath Condition="'$(EnableGameDevelopment)' == 'true' and '$(PublishAot)' != 'true'">packages.development-coreclr.lock.json</NuGetLockFilePath>

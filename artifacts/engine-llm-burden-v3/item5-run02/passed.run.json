@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "status": "passed",
+  "stage": "Completed",
+  "project": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\game",
+  "runtime": "CoreCLR",
+  "productDirectory": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\product-passed",
+  "requestedFrames": 12,
+  "reachedFrames": 12,
+  "buildExitCode": null,
+  "childExitCode": 0,
+  "diagnosticCode": null,
+  "exceptionCode": null,
+  "exceptionTick": null,
+  "message": null,
+  "rebuildCommand": "& 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\sdk\\build-game.ps1' -Project 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\game' -Runtime CoreCLR"
+}

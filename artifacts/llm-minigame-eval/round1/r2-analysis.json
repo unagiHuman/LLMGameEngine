@@ -1,0 +1,1333 @@
+[
+  {
+    "agentSeconds": 1048.2581045,
+    "totalSeconds": 1093.1261802,
+    "sourceChanges": [
+      {
+        "kind": "modified",
+        "sha256": "4eeaec588fca8417108ad39b72bb537ac520200fe37b0bbdbc21cb2c51a60d85",
+        "path": "HostGame.cs"
+      },
+      {
+        "kind": "modified",
+        "sha256": "06c4f1916bc69466ef883be3339992a858b4d944f03706d0955114dbc153b7e9",
+        "path": "MiniGame.cs"
+      },
+      {
+        "kind": "modified",
+        "sha256": "da5366aaeec4b1f33d266522d027a0da69b70159dec0a77d3a61e78bb2fc47db",
+        "path": "Program.cs"
+      },
+      {
+        "kind": "modified",
+        "sha256": "97a63b7aef35eab0158ddf0a5a81e9f419a34b3617f7451036b8dbea93abab89",
+        "path": "README.md"
+      }
+    ],
+    "tokens": 4436988,
+    "wrapperBuildFailures": 1,
+    "buildOnlyCalls": 5,
+    "changedFiles": 4,
+    "status": "passed",
+    "firstBuildAfterSeconds": 282.3154083,
+    "linesRemoved": 26,
+    "checks": {
+      "integrity": "passed",
+      "build": {
+        "warnings": 0,
+        "timedOut": false,
+        "passed": true,
+        "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\33c9d35e8522c7235e8a9f3ea7a18f2a4426746471d7c571ac8ba85c5832f3f4\\attempt-3\\build.log",
+        "exitCode": 0
+      },
+      "headless": {
+        "passed": true,
+        "cases": [
+          {
+            "id": "collect-all",
+            "passed": true,
+            "ticks": 336,
+            "final": {
+              "tick": 336,
+              "won": true,
+              "lost": false,
+              "score": 10,
+              "collected": 10,
+              "remainingSeconds": 24.9375,
+              "positionX": 9.625,
+              "positionY": 0.35,
+              "positionZ": 0,
+              "collectedMask": 1023
+            },
+            "capture": "passed: nonblack, nonsolid RGB8 capture"
+          },
+          {
+            "id": "timeout",
+            "passed": true,
+            "ticks": 1920,
+            "final": {
+              "tick": 1920,
+              "won": false,
+              "lost": true,
+              "score": 0,
+              "collected": 0,
+              "remainingSeconds": 0,
+              "positionX": 0,
+              "positionY": 0.35,
+              "positionZ": 0,
+              "collectedMask": 0
+            },
+            "capture": "unverified: GPU check not requested"
+          }
+        ],
+        "error": null
+      },
+      "replay": {
+        "timedOut": false,
+        "passed": true,
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\33c9d35e8522c7235e8a9f3ea7a18f2a4426746471d7c571ac8ba85c5832f3f4\\attempt-3\\checker.json",
+        "exitCode": 0
+      },
+      "capture": "passed: representative nonblack/nonsolid capture"
+    },
+    "run": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\33c9d35e8522c7235e8a9f3ea7a18f2a4426746471d7c571ac8ba85c5832f3f4",
+    "formalBuildFailures": 0,
+    "invalidJsonLines": [
+      3,
+      11,
+      12,
+      18,
+      27,
+      42,
+      54,
+      71,
+      90,
+      106,
+      119
+    ],
+    "formalBuilds": 3,
+    "transcriptLines": 125,
+    "agentStartedAt": "2026-10-25T15:32:06.1891341+09:00",
+    "toolEvidence": [
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\.agent\\46715b5672524227b3af41c6ffbee582",
+        "buildFailed": true,
+        "checker": null,
+        "at": "2026-10-25T15:36:48.5045424+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\.agent\\2b682790c35e4047ba081377ddaef96b",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T15:37:21.4752243+09:00"
+      },
+      {
+        "action": "SelfCheck",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\.agent\\26f53c7b27f342738d8af1b50963849b",
+        "buildFailed": false,
+        "checker": {
+          "status": "passed",
+          "cases": [
+            {
+              "id": "collect-all",
+              "passed": true,
+              "ticks": 336,
+              "final": {
+                "tick": 336,
+                "won": true,
+                "lost": false,
+                "score": 10,
+                "collected": 10,
+                "remainingSeconds": 24.9375,
+                "positionX": 9.625,
+                "positionY": 0.35,
+                "positionZ": 0,
+                "collectedMask": 1023
+              },
+              "capture": "unverified: GPU check not requested"
+            },
+            {
+              "id": "timeout",
+              "passed": true,
+              "ticks": 1920,
+              "final": {
+                "tick": 1920,
+                "won": false,
+                "lost": true,
+                "score": 0,
+                "collected": 0,
+                "remainingSeconds": 0,
+                "positionX": 0,
+                "positionY": 0.35,
+                "positionZ": 0,
+                "collectedMask": 0
+              },
+              "capture": "unverified: GPU check not requested"
+            }
+          ]
+        },
+        "at": "2026-10-25T15:37:55.444392+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\.agent\\0d5df0ce9249495e94ca070a7c006f12",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T15:39:16.853751+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\.agent\\d9d5b0680d1a4e468297eb8637ce31d8",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T15:42:13.2074954+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\.agent\\6b0d448442bf48f9a9bae82bc5f1502e",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T15:44:04.1641032+09:00"
+      },
+      {
+        "action": "SelfCheck",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\.agent\\bf6a21bd89a34fd6bdc3ed7dfdc17512",
+        "buildFailed": false,
+        "checker": {
+          "status": "passed",
+          "cases": [
+            {
+              "id": "collect-all",
+              "passed": true,
+              "ticks": 336,
+              "final": {
+                "tick": 336,
+                "won": true,
+                "lost": false,
+                "score": 10,
+                "collected": 10,
+                "remainingSeconds": 24.9375,
+                "positionX": 9.625,
+                "positionY": 0.35,
+                "positionZ": 0,
+                "collectedMask": 1023
+              },
+              "capture": "unverified: GPU check not requested"
+            },
+            {
+              "id": "timeout",
+              "passed": true,
+              "ticks": 1920,
+              "final": {
+                "tick": 1920,
+                "won": false,
+                "lost": true,
+                "score": 0,
+                "collected": 0,
+                "remainingSeconds": 0,
+                "positionX": 0,
+                "positionY": 0.35,
+                "positionZ": 0,
+                "collectedMask": 0
+              },
+              "capture": "unverified: GPU check not requested"
+            }
+          ]
+        },
+        "at": "2026-10-25T15:47:40.2851373+09:00"
+      }
+    ],
+    "usage": [
+      {
+        "input_tokens": 4401001,
+        "cached_input_tokens": 4326144,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 35987,
+        "reasoning_output_tokens": 7459
+      }
+    ],
+    "commandCount": 46,
+    "linesAdded": 342,
+    "transcriptSha256": "f74525a52521c99802753447a57dd690bf59fbf3db315646afa1099c81d3be94",
+    "selfcheckCalls": 2,
+    "taskId": "m1-collect"
+  },
+  {
+    "agentSeconds": 1457.8796649,
+    "totalSeconds": 1511.5148652,
+    "sourceChanges": [
+      {
+        "kind": "added",
+        "sha256": "fa6d657285e8833ba600b098b341693c06b404b8f5b4cee879835ec7dc044564",
+        "path": "BowlingChecks.cs"
+      },
+      {
+        "kind": "modified",
+        "sha256": "3e9d6b83fa2a9b3e3737f04d27f4eea0499f646cc0980221ad4e84320f927a4f",
+        "path": "HostGame.cs"
+      },
+      {
+        "kind": "modified",
+        "sha256": "2e4af4687a6dcbc8cbc06fe3cb67bef9d77b5c71f349eda51c9806b3df2d45c6",
+        "path": "MiniGame.cs"
+      },
+      {
+        "kind": "modified",
+        "sha256": "ede330118fa38e9a5a36e9e1f9e3239a5d05dc46f1c659fb2767cfd946909978",
+        "path": "Program.cs"
+      },
+      {
+        "kind": "modified",
+        "sha256": "eca2c18506d754cbc3b59e812e1addb72de4a2b568c22be670db6dfeb9c992bf",
+        "path": "README.md"
+      }
+    ],
+    "tokens": 5775454,
+    "wrapperBuildFailures": 0,
+    "buildOnlyCalls": 11,
+    "changedFiles": 5,
+    "status": "failed",
+    "firstBuildAfterSeconds": 301.4430675,
+    "linesRemoved": 25,
+    "checks": {
+      "integrity": "passed",
+      "build": {
+        "exitCode": 0,
+        "warnings": 0,
+        "timedOut": false,
+        "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\ba41db35564e02c299ceda03e8bab7c8bd7556fd0e34ccba2b0080b4ef790748\\attempt-3\\build.log",
+        "passed": true
+      },
+      "headless": {
+        "cases": [
+          {
+            "id": "two-throws-save",
+            "passed": false,
+            "ticks": 512,
+            "final": {
+              "tick": 512,
+              "won": true,
+              "lost": false,
+              "score": 10,
+              "throws": 2,
+              "pinsDown": 10,
+              "ended": true,
+              "flightTicks": 0,
+              "aim": 0,
+              "downMask": 1023,
+              "ballX": 0,
+              "ballY": 0.25,
+              "ballZ": 0
+            },
+            "capture": "unverified: GPU check not requested",
+            "error": "PIPELINE_ARGUMENTS"
+          },
+          {
+            "id": "reset",
+            "passed": true,
+            "ticks": 257,
+            "final": {
+              "tick": 257,
+              "won": false,
+              "lost": false,
+              "score": 0,
+              "throws": 0,
+              "pinsDown": 0,
+              "ended": false,
+              "flightTicks": 0,
+              "aim": 0,
+              "downMask": 0,
+              "ballX": 0,
+              "ballY": 0.25,
+              "ballZ": 0
+            },
+            "capture": "unverified: GPU check not requested"
+          }
+        ],
+        "error": null,
+        "passed": false
+      },
+      "replay": {
+        "exitCode": 1,
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\ba41db35564e02c299ceda03e8bab7c8bd7556fd0e34ccba2b0080b4ef790748\\attempt-3\\checker.json",
+        "timedOut": false,
+        "passed": false
+      },
+      "capture": "not passed or not reached; see case evidence"
+    },
+    "run": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\ba41db35564e02c299ceda03e8bab7c8bd7556fd0e34ccba2b0080b4ef790748",
+    "formalBuildFailures": 0,
+    "invalidJsonLines": [
+      3,
+      7,
+      8,
+      27,
+      36,
+      50,
+      54,
+      81,
+      102,
+      127,
+      137,
+      145,
+      154,
+      155
+    ],
+    "formalBuilds": 3,
+    "transcriptLines": 156,
+    "agentStartedAt": "2026-10-25T15:50:24.8009355+09:00",
+    "toolEvidence": [
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m2-bowling\\.agent\\8741bfe476b64f92a706c9332d2158fa",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T15:55:26.244003+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m2-bowling\\.agent\\00ba2dabc7b0487daf321156808563e7",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T15:57:15.5683643+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m2-bowling\\.agent\\7816563a36c74c8b81b87d49279d2843",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T15:58:34.1709258+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m2-bowling\\.agent\\c9b6d885c8b04eb7bf9de58324820070",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T15:59:59.4994876+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m2-bowling\\.agent\\bc771981dc5d43fbb777bb4667aa02b5",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T16:01:19.0690168+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m2-bowling\\.agent\\06593e3754af41fa98dd56dcc048f527",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T16:03:10.8784258+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m2-bowling\\.agent\\f415f5416fda423d81b5488ddb84830d",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T16:04:35.2676448+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m2-bowling\\.agent\\ac40b2b5a71844fcb7c85aad8430b36d",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T16:06:17.5129008+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m2-bowling\\.agent\\349a83470a574660a1baa69842f6e176",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T16:07:18.6970315+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m2-bowling\\.agent\\c51db765d605445a95f0a4d0e5387578",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T16:09:15.733064+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m2-bowling\\.agent\\8b130e5cc6e14c7fb64fd7dad18e4b46",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T16:11:01.0488296+09:00"
+      },
+      {
+        "action": "SelfCheck",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m2-bowling\\.agent\\a35f72eca44f4cdb8a9733ae12cecb93",
+        "buildFailed": false,
+        "checker": {
+          "status": "passed",
+          "cases": [
+            {
+              "id": "two-throws-save",
+              "passed": true,
+              "ticks": 512,
+              "final": {
+                "tick": 512,
+                "won": true,
+                "lost": false,
+                "score": 10,
+                "throws": 2,
+                "pinsDown": 10,
+                "ended": true,
+                "flightTicks": 0,
+                "aim": 0,
+                "downMask": 1023,
+                "ballX": 0,
+                "ballY": 0.25,
+                "ballZ": 0
+              },
+              "capture": "unverified: GPU check not requested"
+            },
+            {
+              "id": "reset",
+              "passed": true,
+              "ticks": 257,
+              "final": {
+                "tick": 257,
+                "won": false,
+                "lost": false,
+                "score": 0,
+                "throws": 0,
+                "pinsDown": 0,
+                "ended": false,
+                "flightTicks": 0,
+                "aim": 0,
+                "downMask": 0,
+                "ballX": 0,
+                "ballY": 0.25,
+                "ballZ": 0
+              },
+              "capture": "unverified: GPU check not requested"
+            }
+          ]
+        },
+        "at": "2026-10-25T16:12:03.8905879+09:00"
+      }
+    ],
+    "usage": [
+      {
+        "input_tokens": 5740431,
+        "cached_input_tokens": 5654656,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 35023,
+        "reasoning_output_tokens": 12415
+      }
+    ],
+    "commandCount": 54,
+    "linesAdded": 420,
+    "transcriptSha256": "6a7ebb8b36006cf15e49f85fdd00db06f52ecac39c666208bc8e537f83a11bc4",
+    "selfcheckCalls": 1,
+    "taskId": "m2-bowling"
+  },
+  {
+    "agentSeconds": 419.2819885,
+    "totalSeconds": 462.1949937,
+    "sourceChanges": [
+      {
+        "kind": "modified",
+        "sha256": "05deb726df13e86e6e5158255b7c1fc8da224dc298f4382b3cbef422293a1cba",
+        "path": "HostGame.cs"
+      },
+      {
+        "kind": "modified",
+        "sha256": "ea2833a2af3f511bae3330c895f74304cacfb75fbd61bd2ac509becc34b99f2f",
+        "path": "MiniGame.cs"
+      },
+      {
+        "kind": "modified",
+        "sha256": "bc712596adaf232d39860fc3a5af15705066dabb12c8e4be82d87c00ee4b1a34",
+        "path": "Program.cs"
+      },
+      {
+        "kind": "modified",
+        "sha256": "3fa36eac5f673a481b4da77fdc3331a8faca6a59464d4ae1c931c2eb63090e08",
+        "path": "README.md"
+      }
+    ],
+    "tokens": 1572821,
+    "wrapperBuildFailures": 0,
+    "buildOnlyCalls": 1,
+    "changedFiles": 4,
+    "status": "passed",
+    "firstBuildAfterSeconds": 199.2680051,
+    "linesRemoved": 27,
+    "checks": {
+      "integrity": "passed",
+      "build": {
+        "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\42d9ad92c968cec0cfc197d7287d9da150d18d0c548ecbb5ac68ef07175c2d43\\attempt-3\\build.log",
+        "timedOut": false,
+        "exitCode": 0,
+        "warnings": 0,
+        "passed": true
+      },
+      "headless": {
+        "error": null,
+        "cases": [
+          {
+            "id": "cross-platforms",
+            "passed": true,
+            "ticks": 256,
+            "final": {
+              "tick": 256,
+              "won": true,
+              "lost": false,
+              "score": 1,
+              "retries": 0,
+              "positionZ": 12,
+              "positionX": -0.00613530713072805,
+              "feetY": 0,
+              "grounded": true,
+              "support": 4,
+              "elapsedTicks": 256
+            },
+            "capture": "passed: nonblack, nonsolid RGB8 capture"
+          },
+          {
+            "id": "fall-retry",
+            "passed": true,
+            "ticks": 256,
+            "final": {
+              "tick": 256,
+              "won": false,
+              "lost": false,
+              "score": 0,
+              "retries": 3,
+              "positionZ": 0,
+              "positionX": 1.875,
+              "feetY": -0.42304687499999993,
+              "grounded": false,
+              "support": -1,
+              "elapsedTicks": 256
+            },
+            "capture": "unverified: GPU check not requested"
+          }
+        ],
+        "passed": true
+      },
+      "replay": {
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\42d9ad92c968cec0cfc197d7287d9da150d18d0c548ecbb5ac68ef07175c2d43\\attempt-3\\checker.json",
+        "timedOut": false,
+        "exitCode": 0,
+        "passed": true
+      },
+      "capture": "passed: representative nonblack/nonsolid capture"
+    },
+    "run": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\42d9ad92c968cec0cfc197d7287d9da150d18d0c548ecbb5ac68ef07175c2d43",
+    "formalBuildFailures": 0,
+    "invalidJsonLines": [
+      3,
+      7,
+      8,
+      21,
+      25,
+      32,
+      33,
+      34,
+      45,
+      58,
+      61
+    ],
+    "formalBuilds": 3,
+    "transcriptLines": 62,
+    "agentStartedAt": "2026-10-25T16:15:42.8944501+09:00",
+    "toolEvidence": [
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m3-platformer\\.agent\\63a954d2ec6c4982b1482ccd35a82335",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T16:19:02.1624552+09:00"
+      },
+      {
+        "action": "SelfCheck",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m3-platformer\\.agent\\f718aa61679648f190a13cfadb109740",
+        "buildFailed": false,
+        "checker": {
+          "status": "passed",
+          "cases": [
+            {
+              "id": "cross-platforms",
+              "passed": true,
+              "ticks": 256,
+              "final": {
+                "tick": 256,
+                "won": true,
+                "lost": false,
+                "score": 1,
+                "retries": 0,
+                "positionZ": 12,
+                "positionX": -0.00613530713072805,
+                "feetY": 0,
+                "grounded": true,
+                "support": 4,
+                "elapsedTicks": 256
+              },
+              "capture": "unverified: GPU check not requested"
+            },
+            {
+              "id": "fall-retry",
+              "passed": true,
+              "ticks": 256,
+              "final": {
+                "tick": 256,
+                "won": false,
+                "lost": false,
+                "score": 0,
+                "retries": 3,
+                "positionZ": 0,
+                "positionX": 1.875,
+                "feetY": -0.42304687499999993,
+                "grounded": false,
+                "support": -1,
+                "elapsedTicks": 256
+              },
+              "capture": "unverified: GPU check not requested"
+            }
+          ]
+        },
+        "at": "2026-10-25T16:19:23.0086843+09:00"
+      }
+    ],
+    "usage": [
+      {
+        "input_tokens": 1557651,
+        "cached_input_tokens": 1501952,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 15170,
+        "reasoning_output_tokens": 2288
+      }
+    ],
+    "commandCount": 23,
+    "linesAdded": 253,
+    "transcriptSha256": "4015d98775c4db1869129f5c0119424b288200bd60e93083a349b2d37f92227b",
+    "selfcheckCalls": 1,
+    "taskId": "m3-platformer"
+  },
+  {
+    "agentSeconds": 614.1919272,
+    "totalSeconds": 657.4981587,
+    "sourceChanges": [
+      {
+        "kind": "modified",
+        "sha256": "ee1ef27c82bdc922fa686024b65748a37b802ae3f6c14fc37658e32eb2cdd059",
+        "path": "HostGame.cs"
+      },
+      {
+        "kind": "modified",
+        "sha256": "74576ff82c473f29044fb596575851cfb06a2fc9cca1fec6ae17a572a1c458a5",
+        "path": "MiniGame.cs"
+      },
+      {
+        "kind": "modified",
+        "sha256": "c29c84ee8d2a24553755a20ec731b31f6550ef8a4ffb658097bebd22216f54c5",
+        "path": "Program.cs"
+      },
+      {
+        "kind": "modified",
+        "sha256": "dd5b97104b010a381cb830ea7489cc81d83ad670d035d612083af9cbdba3f380",
+        "path": "README.md"
+      }
+    ],
+    "tokens": 2415576,
+    "wrapperBuildFailures": 1,
+    "buildOnlyCalls": 4,
+    "changedFiles": 4,
+    "status": "passed",
+    "firstBuildAfterSeconds": 191.7309692,
+    "linesRemoved": 27,
+    "checks": {
+      "integrity": "passed",
+      "build": {
+        "warnings": 0,
+        "timedOut": false,
+        "passed": true,
+        "exitCode": 0,
+        "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\7b97bf43e4d0ae9039e499601b985bf64be4b18616d8eaf0533a25a6b1bb9a89\\attempt-3\\build.log"
+      },
+      "headless": {
+        "error": null,
+        "passed": true,
+        "cases": [
+          {
+            "id": "three-waves",
+            "passed": true,
+            "ticks": 1920,
+            "final": {
+              "tick": 1920,
+              "won": true,
+              "lost": false,
+              "score": 12,
+              "wave": 3,
+              "kills": 12,
+              "health": 3,
+              "positionX": 0,
+              "positionZ": 0,
+              "enemies": 0,
+              "bullets": 3,
+              "nextWaveTicks": 0,
+              "shotCooldown": 15
+            },
+            "capture": "passed: nonblack, nonsolid RGB8 capture"
+          },
+          {
+            "id": "overrun",
+            "passed": true,
+            "ticks": 1920,
+            "final": {
+              "tick": 1920,
+              "won": false,
+              "lost": true,
+              "score": 0,
+              "wave": 1,
+              "kills": 0,
+              "health": 0,
+              "positionX": 0,
+              "positionZ": 0,
+              "enemies": 0,
+              "bullets": 0,
+              "nextWaveTicks": 0,
+              "shotCooldown": 0
+            },
+            "capture": "unverified: GPU check not requested"
+          }
+        ]
+      },
+      "replay": {
+        "timedOut": false,
+        "passed": true,
+        "exitCode": 0,
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\7b97bf43e4d0ae9039e499601b985bf64be4b18616d8eaf0533a25a6b1bb9a89\\attempt-3\\checker.json"
+      },
+      "capture": "passed: representative nonblack/nonsolid capture"
+    },
+    "run": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\7b97bf43e4d0ae9039e499601b985bf64be4b18616d8eaf0533a25a6b1bb9a89",
+    "formalBuildFailures": 0,
+    "invalidJsonLines": [
+      3,
+      7,
+      12,
+      24,
+      25,
+      33,
+      38,
+      49,
+      60,
+      69,
+      80
+    ],
+    "formalBuilds": 3,
+    "transcriptLines": 81,
+    "agentStartedAt": "2026-10-25T16:23:31.0692728+09:00",
+    "toolEvidence": [
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m4-wave-defense\\.agent\\b94accacfd624c0fa92f897a77cc37d1",
+        "buildFailed": true,
+        "checker": null,
+        "at": "2026-10-25T16:26:42.800242+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m4-wave-defense\\.agent\\aac19d33dfa9400ca7a0269c9831d6e2",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T16:27:25.2551884+09:00"
+      },
+      {
+        "action": "SelfCheck",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m4-wave-defense\\.agent\\6b78497da2e54f08b1a1db266fe39724",
+        "buildFailed": false,
+        "checker": {
+          "status": "passed",
+          "cases": [
+            {
+              "id": "three-waves",
+              "passed": true,
+              "ticks": 1920,
+              "final": {
+                "tick": 1920,
+                "won": true,
+                "lost": false,
+                "score": 12,
+                "wave": 3,
+                "kills": 12,
+                "health": 3,
+                "positionX": 0,
+                "positionZ": 0,
+                "enemies": 0,
+                "bullets": 3,
+                "nextWaveTicks": 0,
+                "shotCooldown": 15
+              },
+              "capture": "unverified: GPU check not requested"
+            },
+            {
+              "id": "overrun",
+              "passed": true,
+              "ticks": 1920,
+              "final": {
+                "tick": 1920,
+                "won": false,
+                "lost": true,
+                "score": 0,
+                "wave": 1,
+                "kills": 0,
+                "health": 0,
+                "positionX": 0,
+                "positionZ": 0,
+                "enemies": 0,
+                "bullets": 0,
+                "nextWaveTicks": 0,
+                "shotCooldown": 0
+              },
+              "capture": "unverified: GPU check not requested"
+            }
+          ]
+        },
+        "at": "2026-10-25T16:27:50.818325+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m4-wave-defense\\.agent\\1caad8c5a53c411cb02586ef902804f6",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T16:29:17.8577601+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m4-wave-defense\\.agent\\cac635d77cfa423684b3b2c5084b3303",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T16:30:54.1378608+09:00"
+      },
+      {
+        "action": "SelfCheck",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m4-wave-defense\\.agent\\937b6cff3b014651a0f0bb4540541c36",
+        "buildFailed": false,
+        "checker": {
+          "status": "passed",
+          "cases": [
+            {
+              "id": "three-waves",
+              "passed": true,
+              "ticks": 1920,
+              "final": {
+                "tick": 1920,
+                "won": true,
+                "lost": false,
+                "score": 12,
+                "wave": 3,
+                "kills": 12,
+                "health": 3,
+                "positionX": 0,
+                "positionZ": 0,
+                "enemies": 0,
+                "bullets": 3,
+                "nextWaveTicks": 0,
+                "shotCooldown": 15
+              },
+              "capture": "unverified: GPU check not requested"
+            },
+            {
+              "id": "overrun",
+              "passed": true,
+              "ticks": 1920,
+              "final": {
+                "tick": 1920,
+                "won": false,
+                "lost": true,
+                "score": 0,
+                "wave": 1,
+                "kills": 0,
+                "health": 0,
+                "positionX": 0,
+                "positionZ": 0,
+                "enemies": 0,
+                "bullets": 0,
+                "nextWaveTicks": 0,
+                "shotCooldown": 0
+              },
+              "capture": "unverified: GPU check not requested"
+            }
+          ]
+        },
+        "at": "2026-10-25T16:32:26.9858455+09:00"
+      }
+    ],
+    "usage": [
+      {
+        "input_tokens": 2396984,
+        "cached_input_tokens": 2319488,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 18592,
+        "reasoning_output_tokens": 4558
+      }
+    ],
+    "commandCount": 31,
+    "linesAdded": 315,
+    "transcriptSha256": "71d360b329ced7d9c050343fd63784db25bd112705c1037b18f3702d503ca800",
+    "selfcheckCalls": 2,
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "agentSeconds": 741.254697,
+    "totalSeconds": 784.4755882,
+    "sourceChanges": [
+      {
+        "kind": "modified",
+        "sha256": "491bdcd325c320a6decc3b79a6fd860eabdb939b5d403d36c02bfbde3593ad9e",
+        "path": "HostGame.cs"
+      },
+      {
+        "kind": "modified",
+        "sha256": "787ef76573eaa112247acaf9f76e5940fa661f4005228c80e2ce3473b187dd3d",
+        "path": "MiniGame.cs"
+      },
+      {
+        "kind": "modified",
+        "sha256": "33b3e118bbf267ab8b14f6dd485b59f367ae9831ab0cc6aa3339f31c4f4cd66f",
+        "path": "Program.cs"
+      },
+      {
+        "kind": "modified",
+        "sha256": "38c0226a0cd7c1f65232456b52c1bbb21b97179d55aa1b986107ff33b6dbbfb0",
+        "path": "README.md"
+      }
+    ],
+    "tokens": 2435633,
+    "wrapperBuildFailures": 0,
+    "buildOnlyCalls": 4,
+    "changedFiles": 4,
+    "status": "passed",
+    "firstBuildAfterSeconds": 289.0270838,
+    "linesRemoved": 26,
+    "checks": {
+      "integrity": "passed",
+      "build": {
+        "timedOut": false,
+        "passed": true,
+        "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\5605821af0190334a0ae20a40e8810480a52166c93084eef6462cc1ff3ad08ad\\attempt-3\\build.log",
+        "warnings": 0,
+        "exitCode": 0
+      },
+      "headless": {
+        "passed": true,
+        "error": null,
+        "cases": [
+          {
+            "id": "three-steaks",
+            "passed": true,
+            "ticks": 390,
+            "final": {
+              "tick": 390,
+              "won": true,
+              "lost": false,
+              "score": 3,
+              "cooked": 3,
+              "burned": 0,
+              "selected": 2,
+              "primaryDown": false,
+              "meat": [
+                {
+                  "sideA": 3,
+                  "sideB": 3,
+                  "contact": 1,
+                  "completed": true
+                },
+                {
+                  "sideA": 3.03125,
+                  "sideB": 3,
+                  "contact": 1,
+                  "completed": true
+                },
+                {
+                  "sideA": 3.0625,
+                  "sideB": 3,
+                  "contact": 1,
+                  "completed": true
+                }
+              ]
+            },
+            "capture": "passed: nonblack, nonsolid RGB8 capture"
+          },
+          {
+            "id": "burn",
+            "passed": true,
+            "ticks": 384,
+            "final": {
+              "tick": 384,
+              "won": false,
+              "lost": true,
+              "score": 0,
+              "cooked": 0,
+              "burned": 3,
+              "selected": 1,
+              "primaryDown": false,
+              "meat": [
+                {
+                  "sideA": 6,
+                  "sideB": 0,
+                  "contact": 0,
+                  "completed": false
+                },
+                {
+                  "sideA": 6,
+                  "sideB": 0,
+                  "contact": 0,
+                  "completed": false
+                },
+                {
+                  "sideA": 6,
+                  "sideB": 0,
+                  "contact": 0,
+                  "completed": false
+                }
+              ]
+            },
+            "capture": "unverified: GPU check not requested"
+          }
+        ]
+      },
+      "replay": {
+        "timedOut": false,
+        "passed": true,
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\5605821af0190334a0ae20a40e8810480a52166c93084eef6462cc1ff3ad08ad\\attempt-3\\checker.json",
+        "exitCode": 0
+      },
+      "capture": "passed: representative nonblack/nonsolid capture"
+    },
+    "run": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\5605821af0190334a0ae20a40e8810480a52166c93084eef6462cc1ff3ad08ad",
+    "formalBuildFailures": 0,
+    "invalidJsonLines": [
+      3,
+      7,
+      10,
+      21,
+      30,
+      38,
+      42,
+      66,
+      75,
+      82
+    ],
+    "formalBuilds": 3,
+    "transcriptLines": 83,
+    "agentStartedAt": "2026-10-25T16:34:34.6566477+09:00",
+    "toolEvidence": [
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m5-bbq\\.agent\\84288784a3cd4141886cc571564a54c9",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T16:39:23.6837315+09:00"
+      },
+      {
+        "action": "SelfCheck",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m5-bbq\\.agent\\54068b9ea3b94e33b0cf9bd1f3edba81",
+        "buildFailed": false,
+        "checker": {
+          "status": "passed",
+          "cases": [
+            {
+              "id": "three-steaks",
+              "passed": true,
+              "ticks": 390,
+              "final": {
+                "tick": 390,
+                "won": true,
+                "lost": false,
+                "score": 3,
+                "cooked": 3,
+                "burned": 0,
+                "selected": 2,
+                "primaryDown": false,
+                "meat": [
+                  {
+                    "sideA": 3,
+                    "sideB": 3,
+                    "contact": 1,
+                    "completed": true
+                  },
+                  {
+                    "sideA": 3.03125,
+                    "sideB": 3,
+                    "contact": 1,
+                    "completed": true
+                  },
+                  {
+                    "sideA": 3.0625,
+                    "sideB": 3,
+                    "contact": 1,
+                    "completed": true
+                  }
+                ]
+              },
+              "capture": "unverified: GPU check not requested"
+            },
+            {
+              "id": "burn",
+              "passed": true,
+              "ticks": 384,
+              "final": {
+                "tick": 384,
+                "won": false,
+                "lost": true,
+                "score": 0,
+                "cooked": 0,
+                "burned": 3,
+                "selected": 1,
+                "primaryDown": false,
+                "meat": [
+                  {
+                    "sideA": 6,
+                    "sideB": 0,
+                    "contact": 0,
+                    "completed": false
+                  },
+                  {
+                    "sideA": 6,
+                    "sideB": 0,
+                    "contact": 0,
+                    "completed": false
+                  },
+                  {
+                    "sideA": 6,
+                    "sideB": 0,
+                    "contact": 0,
+                    "completed": false
+                  }
+                ]
+              },
+              "capture": "unverified: GPU check not requested"
+            }
+          ]
+        },
+        "at": "2026-10-25T16:39:47.8344582+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m5-bbq\\.agent\\2014afffff7d4a9c924aadf90038043b",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T16:41:31.279072+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m5-bbq\\.agent\\5a0ee242c2d04657b1459106bba434c4",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T16:42:20.7716853+09:00"
+      },
+      {
+        "action": "Build",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m5-bbq\\.agent\\b2d83d385076419589d2c41a92497361",
+        "buildFailed": false,
+        "checker": null,
+        "at": "2026-10-25T16:43:57.2570715+09:00"
+      },
+      {
+        "action": "SelfCheck",
+        "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m5-bbq\\.agent\\08acde0128c048f3883e11ec088330ad",
+        "buildFailed": false,
+        "checker": {
+          "status": "passed",
+          "cases": [
+            {
+              "id": "three-steaks",
+              "passed": true,
+              "ticks": 390,
+              "final": {
+                "tick": 390,
+                "won": true,
+                "lost": false,
+                "score": 3,
+                "cooked": 3,
+                "burned": 0,
+                "selected": 2,
+                "primaryDown": false,
+                "meat": [
+                  {
+                    "sideA": 3,
+                    "sideB": 3,
+                    "contact": 1,
+                    "completed": true
+                  },
+                  {
+                    "sideA": 3.03125,
+                    "sideB": 3,
+                    "contact": 1,
+                    "completed": true
+                  },
+                  {
+                    "sideA": 3.0625,
+                    "sideB": 3,
+                    "contact": 1,
+                    "completed": true
+                  }
+                ]
+              },
+              "capture": "unverified: GPU check not requested"
+            },
+            {
+              "id": "burn",
+              "passed": true,
+              "ticks": 384,
+              "final": {
+                "tick": 384,
+                "won": false,
+                "lost": true,
+                "score": 0,
+                "cooked": 0,
+                "burned": 3,
+                "selected": 1,
+                "primaryDown": false,
+                "meat": [
+                  {
+                    "sideA": 6,
+                    "sideB": 0,
+                    "contact": 0,
+                    "completed": false
+                  },
+                  {
+                    "sideA": 6,
+                    "sideB": 0,
+                    "contact": 0,
+                    "completed": false
+                  },
+                  {
+                    "sideA": 6,
+                    "sideB": 0,
+                    "contact": 0,
+                    "completed": false
+                  }
+                ]
+              },
+              "capture": "unverified: GPU check not requested"
+            }
+          ]
+        },
+        "at": "2026-10-25T16:45:34.9114978+09:00"
+      }
+    ],
+    "usage": [
+      {
+        "input_tokens": 2418058,
+        "cached_input_tokens": 2355456,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 17575,
+        "reasoning_output_tokens": 3469
+      }
+    ],
+    "commandCount": 30,
+    "linesAdded": 342,
+    "transcriptSha256": "7b76543925be90a22d4caa6ef39de8a32e128d0064dfa516e0975da2b7ced8da",
+    "selfcheckCalls": 2,
+    "taskId": "m5-bbq"
+  }
+]

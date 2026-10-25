@@ -72,9 +72,9 @@ public sealed partial class ColorPipelineBuilder
     private long storageBufferBudget=DefaultStorageBufferBudget;
     /// <summary>Explicit logical byte budget for all numerical buffers after render-relative resolution.</summary>
     public void StorageBudget(long bytes)
-    {ValidateStorageBudget(bytes);storageBufferBudget=bytes;}
-    internal static void ValidateStorageBudget(long bytes)
-    {if(bytes is <1 or >MaximumStorageBufferBudget)throw new RenderContractException("RENDER_BUFFER_BUDGET");}
+    {ValidateStorageBudget(bytes,ResourceProfile);storageBufferBudget=bytes;}
+    internal static void ValidateStorageBudget(long bytes,RenderResourceProfile profile=RenderResourceProfile.Standard)
+    {if(bytes<1||profile!=RenderResourceProfile.DeviceBudget&&bytes>MaximumStorageBufferBudget)throw new RenderContractException("RENDER_BUFFER_BUDGET");}
     /// <summary>Store same-extent numeric float4 data for the next completed rendering frame.</summary>
     public void StoreHistory(RenderHistory history,RenderStorageBuffer source)
     {
@@ -104,7 +104,7 @@ public sealed partial class ColorPipelineBuilder
         extent.Validate();if(usage==0||(usage&~(RenderBufferUsage.All|RenderBufferUsage.VertexRead))!=0)throw new RenderContractException("RENDER_BUFFER_USAGE");
         if(!Enum.IsDefined(lifetime))throw new RenderContractException("RENDER_RESOURCE_LIFETIME");
         if(!Enum.IsDefined(format))throw new RenderContractException("RENDER_BUFFER_FORMAT");
-        if(buffers.Count>=BufferCapacity)throw new RenderContractException("RENDER_BUFFER_CAPACITY");
+        ChargeDeclaration(id); if(buffers.Count>=BufferCapacity)throw new RenderContractException("RENDER_BUFFER_CAPACITY");
         if(!ValidId(id)||buffers.ContainsKey(id))throw new RenderContractException("RENDER_BUFFER_ID");
         var value=new RenderStorageBuffer(this,id,extent,usage,lifetime,format);buffers.Add(id,value);return value;
     }
@@ -115,7 +115,7 @@ public sealed partial class ColorPipelineBuilder
     private void AddBufferPass(string id,string kind,string input,RenderStorageBuffer output,PostShaderPackage? shader,float[] values,Dictionary<string,float[]> uniforms,Dictionary<string,ColorSampleBinding> samples,RenderComputeUpdateMode updateMode=RenderComputeUpdateMode.EveryFrame,ComputePairBindingDefinition? pair=null)
     {
         if(bufferWriters.Contains(output.Id)||pair is {} second&&bufferWriters.Contains(second.SecondResource["user-buffer-".Length..]))throw new RenderContractException("RENDER_BUFFER_WRITER_DUPLICATE");
-        if(passes.Count>=PassCapacity)throw new RenderContractException("COLOR_PLAN_CAPACITY");
+        ChargeDeclaration(id,shader is null?0:System.Text.Encoding.UTF8.GetByteCount(shader.Program.CanonicalJson)); if(passes.Count>=PassCapacity)throw new RenderContractException("COLOR_PLAN_CAPACITY");
         if(!ValidId(id)||!ids.Add(id))throw new RenderContractException("COLOR_PLAN_ID");
         passes.Add(new("user-"+id,kind,input,null,output.ResourceId,ShaderSemantic.None,shader,values,uniforms){Samples=samples,UpdateMode=updateMode,ComputePair=pair});bufferWriters.Add(output.Id);
         if(pair is {} paired)bufferWriters.Add(paired.SecondResource["user-buffer-".Length..]);

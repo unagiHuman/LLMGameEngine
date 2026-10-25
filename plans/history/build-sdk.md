@@ -1,6 +1,26 @@
+2026-10-26：第1段階DのGPU選択修正。確認側はvendor・種別・実ドライバー名・UUIDで選択し、製品側は実ドライバーを優先する。明示indexと設計の実機値は維持。検証と公開結果は [D進捗](../engine-limits-phase1d-progress.md#2026-10-26gpu選択の番号依存を修正) と共通rootの artifacts/engine-limits-phase1d-gpuselect-last-message.md を参照。
+
+2026-10-26：[負担軽減v4](../engine-llm-burden-v4-progress.md)の作業指示1〜5を順に実装。署名検索、正式30秒枠selfcheckとmanifest v6、汎用Window入力／Inspect receipt、独立QUICKSTART、Text advice保持／物理診断重複縮小。主要確認・engine統合／SDK公開の証拠は[報告](../../artifacts/engine-llm-burden-v4/report.md)を参照。課題・replay・期待値・上限は保持、新LLM runなし。
+
+2026-10-25：[LLM friction v2](../engine-llm-friction-v2-progress.md)の作業指示1〜6を順に実装。寸法・shape・Text/Inputの事前検査、smoke失敗分類と製品出所、狭いAPI検索・template実名・状態例への導線を追加。対象Build・代表検証と統合／公開SDKの結果は[報告](../../artifacts/engine-llm-friction-v2/report.md)。評価課題・上限・baselineは保持、新LLM runなし。
+
 # build-sdk の作業履歴
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
+
+2026-10-26：第4回LLM制作評価r5a／r5bを既存記録だけでr4a／r4bと比較。合格10/10→9/10、1周平均token16,302,415.5→19,857,439.5（+21.8%）、agent時間4,486.06→4,608.53秒（+2.7%）。r5b m2は正式Check／Finishの30秒timeoutで、制限のないSelfCheck成功と区別。失敗時も正式FinishのGPU画像が残る。v3 find-apiの型付きMember引数とmemberループ変数の衝突による署名空行を、既存transcriptと読み取り専用probeで確認。m5は最初のGPU自己確認成功後にも両run約705秒を使い、独自Win32入力確認の探索・待機修正が残る。guideは16,558→27,513byte、索引command59→63。入力／extent／shape検査の利用増を残す一方、検索表示修正・同じ時間条件の自己確認・通常入力導線・短い入口を次候補とした。r5a/r5bはc54bc73/bc66a95の異なるSDKで因果効果は未確定。凍結入力4条件一致、旧r4指標一致、原本hash、正式Finish10枚の全RGB一致を確認。新LLM run・再採点・Build・ゲーム実行・課題／ハーネス／エンジンsource変更なし。[報告](../../artifacts/llm-minigame-eval/round4/report.md)。
+
+2026-10-26：第3回LLM制作評価r4a／r4bを既存記録だけでr2／r3と比較。改善v2 SDKで10/10合格、agent合計4138.08／4834.05秒、token13719403／18885428。find-api・状態例本体は全10本、Window非依存Captureも全10本、Measure/Fitは8本で利用。全文索引出力・Text高さ不足・m2の角速度/接触数/境界の往復は残る。m2のr4bは初回Build後→成功自己確認呼出まで約920秒、r4aは約211秒。正式Finishの10枚はすべて256pxで画素無変更PNGを保存し、r3とのCapture寸法差・少数試行・r2のハーネス版差から因果効果と順序効果を未確定とした。凍結task/replay10組の4条件一致、817入力hash・123非zero分類・10枚全RGB一致を検証。新LLM run・再採点・Build・ゲーム実行・エンジン本体変更なし。[報告](../../artifacts/llm-minigame-eval/round3/report.md)。
+
+2026-10-25：第2回LLM制作評価r3を既存記録だけでr2と比較。r2 4/5→r3 5/5、agent合計4280.87→4575.33秒、token 16,636,472→23,331,532。改善1〜7の実使用を照合し、CreateDefault全5本、Text実値診断による修正、Fit/ValidateBody/状態例の利用未確認を区別。速報のreflection0はm1のEngine.Rendering.dll probeで訂正。m3は初回成功後のCapture/Window/入力修正とsmoke timeout、m4は初回実装量と表示確認増を記録。凍結task/replay10組同byte、正式Finishの5PNGを画素無変更で保存。新LLM run・再採点・Build・ゲーム実行・エンジン本体変更なし、単発比較の因果効果は未断定。[報告](../../artifacts/llm-minigame-eval/round2/report.md)。
+
+2026-10-25：初回LLM評価r2を読取り解析し、元Workspace/保護runを維持したr2-regradeコピーへ固定ハーネスBuild→Check→Finish -Gpuを実行。両者4/5合格、m2は状態/保存成功後のForwardRenderer引数不整合で不合格を維持。GPU未伝達という指示書の仮説は4本の実Captureとm2例外で否定し、case撮影対象外/失敗表示を修正。manifest v5、GPU selfcheck指定、Build専用回数の分離、引数6条件とm2 CPU/GPU・m3 GPUの自己確認を追加。元480file変更0、task/replay/期待値不変、成功4本のnative256px PNGを保存。5本transcript/差分からSDK探索・起動・UI・物理等の候補を根拠付きで整理、新LLM run/エンジン本体の修正なし。[報告](../../artifacts/llm-minigame-eval/round1/report.md)。
+
+2026-10-25：ミニゲーム校正と隔離runnerを専用worktreeで実行。公開SDK 20261025-042722-d57b31e、参照5本の全10case・GPU Capture、実Window native入力、空ゲーム負例5本、sandbox内Build/selfcheck・書込み拒否とダミー通し確認を完了。task/replay/checker・期待値・30秒枠は不変、manifest v4と旧版・失敗原本を保持。参照解答はeval/minigame-referencesへ単独pushしengineへ含めない。実LLM run0、実agent起動・画質・性能・他Runtimeは未確認。[報告](../../artifacts/llm-minigame-eval/calibration-v1/report.md)。
+
+2026-10-25：Phase 1/2停止記録だけをengineの5063f1eへcommit後、codex/llm-minigame-eval専用worktreeへ指定draft24fileをSHA256照合して移動。負例Workspaceを保護領域外へ修正しguard維持、checkerの親AOT設定継承を遮断。新規v3で空ゲーム5本を各警告0/エラー0のBuild・headless後に期待したゲーム条件で拒否し、checker Compile・累積回数・変更行数・時刻・人/token field・集計を確認。v2のchecker Compile失敗原本は保持。評価計画・AGENTS目標2行を追加、LLM run0、正解校正/GPU/制作能力は未確認。[報告](../../artifacts/llm-minigame-eval/report.md)。
+
+2026-10-25：通常SDK v5・Showcase CoreCLR 2本・CPU28確認を成功し、e7958bfをorigin/engineへ通常push。評価基盤は5課題／凍結replay／入口をdraft作成したが、検証Workspaceを保護領域内へ指定した配置ミスで最初の空ゲーム準備がexit1。指示に従い修正retry・Phase2 commit／pushは停止。game生成・checker・LLM runは0。開始時のtracked lock259本は不変。[報告](../../artifacts/engine-followup/report.md)。
 
 2026-10-25：Surface SDK exporterのbug修正を明示許可により再開。既存RIDなしCook lockを全ProjectReferenceへglobal指定しlocked restoreへ変更、Engine.Assetsの専用Cook lockは既存通常lockと同byteで補完。AOT lock・入力再照合・hash・checkerを維持。通常SDK v5はexit0、Showcase CoreCLR 2本は各警告0／エラー0、free-camera-checkは28CPU checks passed。tracked lock全259本が開始時と同hashでgit status clean。結果と製品・証拠は[報告](../../artifacts/engine-followup/report.md)。
 
@@ -21,3 +41,21 @@ AGENTS.md から原文の段落を移動。日付の新しい順（同日は元�
 2026-10-05のCoreCLR起動短縮「実装よろしく」で[Shader CacheとCLI製品再利用](plans/build-startup-performance-investigation.md)を追加。[開発Cook Cache契約](spec/shader-cook-cache-v1.md)の4 family永続owned製品、Job内工具全bytes検証1回とread-lock、入力／製品hashによるRestore／Build省略、小型Engine.GraphicsShowcase hostを実装した。Windows CoreCLRの同Sceneでfirst Present40.242秒→初回29.935秒→再起動12.584／最終13.115秒、再起動は19 disk hit・0 Cook／Slang・工具検証1回。1920×1080描画から1440×810子窓へ8実Present、全PNG bytes一致・通常画像CPU転送0、正常GPU／NT／process handle回収を確認。verification-v2は全比較passed、最終v3は不正name:null entryだけ再Cook・次PID全hitと通常default Cache経路passed。変更なしCoreCLR CLI準備約0.3〜0.5秒、壊れた製品やtimestampを保持したSource変更は再Buildする。製品subdirectoryがある構成はreuseを無効化する。残るRenderer初期化8.6〜10.4秒は内訳未分解。確認はeng/verify-startup-cache.ps1 -OutputDirectory <new> -Gpu。Shader品質／AOT Analyzerは維持し、今回NativeAOT／他Target／全旧回帰／CI／正式保存点は追加認証していない。
 
 2026-10-02のユーザー追加依頼で、エンジンCLIへ`project create` / `project open`を追加。入口は`eng/engine.ps1`、仕様・確認は[プロジェクトCLI](spec/project-cli.md)。SDK v2生成、既存impact維持、CoreCLR/NativeAOT CLI作成、CoreCLRゲームの可視Console起動・CLI終了後の存続・通常closeを主要経路確認済み。Windows x64先行で、今回のNativeAOTゲーム実オープンや他Targetを再検証済みと扱わない。日常確認は`eng/verify-projects.ps1`（実起動は`-Gpu`）を使う。全保存点受入とは区別する。
+
+2026-10-25: LLM friction item 1 adds a source-free metadata API index and XML summaries. See [progress](../engine-llm-friction-progress.md).
+
+2026-10-25: LLM friction item 2 adds run-game.ps1, bounded GameWindow smoke, key scheduling and generated launch instructions; 43 input checks passed.
+
+2026-10-25: LLM friction item 3 adds text measurement / fit and field diagnostics plus input semantics documentation. Text checks passed on CoreCLR / NativeAOT.
+
+2026-10-25: LLM friction item 4 adds public physics preflight / profile tables and body/value diagnostics; 13 targeted checks passed with limits unchanged.
+
+2026-10-25: LLM friction item 5 adds renderer factories, keeps old constructors and reports missing pipeline argument pairs; targeted Build / five checks passed.
+
+2026-10-25: LLM friction item 6 makes scene failures identify instance/objectId/reason and documents PrimitiveScene.Bind ids; 61 targeted checks passed.
+
+2026-10-25: LLM friction item 7 adds a generic Step/display/Inspect/checkpoint example and existing-example index; 14 checks passed on CoreCLR / NativeAOT. Final SDK / launch / publication receipts are linked in the report. No evaluation tasks, answers, limits or baselines changed.
+
+2026-10-26: [LLM burden v3](../engine-llm-burden-v3-progress.md) started from ff95dcb; local physics diagnostics and tuning guide. See report for measured checks.
+
+2026-10-26: [LLM burden v3](../engine-llm-burden-v3-progress.md) items1–7 implemented: physics local diagnostics/production-Step preview, pinned SDK locator/candidate search, minimum-font canvas advice, staged run receipts, 6899-byte short reference and existing preflight at authoring boundaries. Physics owner retention/direct-Step equality, Text50/native GPU images, launcher7 isolated paths, checkpoint14/Window16 passed. Final SDK identity and published consumer Build/GPU evidence are linked in the dedicated report. LLM evaluation and all-target/performance acceptance remain unmeasured.

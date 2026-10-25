@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "taskId": "m3-platformer",
+  "tickRate": 64,
+  "cases": [
+    {
+      "id": "cross-platforms",
+      "segments": [
+        {
+          "primary": true,
+          "ticks": 1,
+          "z": 1
+        },
+        {
+          "ticks": 63,
+          "z": 1
+        },
+        {
+          "primary": true,
+          "ticks": 1,
+          "z": 1
+        },
+        {
+          "ticks": 63,
+          "z": 1
+        },
+        {
+          "primary": true,
+          "ticks": 1,
+          "z": 1
+        },
+        {
+          "ticks": 63,
+          "z": 1
+        },
+        {
+          "primary": true,
+          "ticks": 1,
+          "z": 1
+        },
+        {
+          "ticks": 63,
+          "z": 1
+        }
+      ],
+      "capture": true,
+      "initial": {
+        "won": false,
+        "score": 0,
+        "lost": false,
+        "retries": 0
+      },
+      "final": {
+        "positionZ": {
+          "min": 11,
+          "max": 14
+        },
+        "won": true,
+        "score": 1,
+        "lost": false,
+        "retries": 0
+      }
+    },
+    {
+      "id": "fall-retry",
+      "segments": [
+        {
+          "ticks": 256,
+          "x": 1
+        }
+      ],
+      "final": {
+        "won": false,
+        "score": 0,
+        "lost": false,
+        "retries": {
+          "min": 1,
+          "max": 10
+        }
+      },
+      "initial": {
+        "won": false,
+        "score": 0,
+        "lost": false,
+        "retries": 0
+      }
+    }
+  ]
+}

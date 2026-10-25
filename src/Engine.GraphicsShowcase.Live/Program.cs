@@ -513,7 +513,8 @@ internal static partial class LiveShowcaseProgram
             record.CookCpuBegin = cooker.InspectCpuWork();
             cooker.BeginJob(); var stage = Stopwatch.StartNew();
             var profile=(candidate.Instance as IRenderLiveTargetProfile)?.Profile??RenderTargetProfile.WindowsDeferred;
-            var build = new RenderAuthoringJob(cooker).Build(candidate.Instance.Compose, profile, capabilities, defaultSurface: paths.MaterialPackage!.Fragment);
+            var author = candidate.Instance;
+            var build = new RenderAuthoringJob(cooker).Build(c => RenderLiveAuthoring.Compose(author, c), profile, capabilities, defaultSurface: paths.MaterialPackage!.Fragment);
             record.AuthoringMilliseconds = stage.Elapsed.TotalMilliseconds;
             record.AuthoringCpuTiming = build.CpuTiming; record.CookCpuAfterBuild = cooker.InspectCpuWork();
             record.ShaderInspections = build.ShaderInspections; record.AuthoringDiagnostics = build.Diagnostics;

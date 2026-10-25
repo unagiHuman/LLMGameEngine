@@ -67,19 +67,37 @@ public sealed class RigidGeometry : IEquatable<RigidGeometry>
         return matrix;
     }
 
+    /// <summary>Preflight Sphere/Box/Capsule dimensions before constructing geometry or a Primitive mesh.
+    /// Dimensions are Q32.32 metres: Sphere=(radius,0,0), Box=(halfX,halfY,halfZ), Capsule=(radius,halfSegment,0).
+    /// Uses the constructor's unchanged checks and returns its first Code/Message; does not validate a body/world.</summary>
+    public static RigidProfileValidation ValidatePrimitiveDimensions(RigidGeometryKind shapeKind, PhysicsVector3 dimensions)
+    {
+        try { RequirePrimitiveDimensions(shapeKind, dimensions); return new(true, null, null); }
+        catch (RigidBodyException error) { return new(false, error.Code, error.Message); }
+    }
+    private static string DimensionDetail(RigidGeometryKind kind, PhysicsVector3 d) =>
+        $"shape={kind}; dimensions metres=({Fix64.FromRaw(d.XRaw)},{Fix64.FromRaw(d.YRaw)},{Fix64.FromRaw(d.ZRaw)}); raw Q32.32=({d.XRaw},{d.YRaw},{d.ZRaw}); " +
+        "Sphere: radius X=0.125..4, Y=Z=0; Box: half extents X/Y/Z=0.125..4; Capsule: radius X=0.125..4, half-segment Y=0..4, Z=0; units=metres; primitive children=0";
+    private static void RequirePrimitiveDimensions(RigidGeometryKind kind, PhysicsVector3 d)
+    {
+        bool Extent(long value) => value >= S / 8 && value <= 4 * S;
+        if (!Extent(d.XRaw)
+            || kind == RigidGeometryKind.Sphere && (d.YRaw != 0 || d.ZRaw != 0)
+            || kind == RigidGeometryKind.Box && (!Extent(d.YRaw) || !Extent(d.ZRaw))
+            || kind == RigidGeometryKind.Capsule && (d.YRaw < 0 || d.YRaw > 4 * S || d.ZRaw != 0)
+            || kind is not (RigidGeometryKind.Sphere or RigidGeometryKind.Box or RigidGeometryKind.Capsule))
+            throw new RigidBodyException("SHAPE_DIMENSIONS", DimensionDetail(kind, d));
+    }
+
     public RigidGeometry(RigidGeometryKind shapeKind, PhysicsVector3 dimensions, IEnumerable<RigidShapeChild>? children = null)
     {
         ShapeKind = shapeKind; Dimensions = dimensions;
         _children = (children ?? []).Take(9).OrderBy(c => c.Id).ToArray();
         if (shapeKind != RigidGeometryKind.Compound)
         {
-            bool Extent(long value) => value >= S / 8 && value <= 4 * S;
-            if (_children.Length != 0 || !Extent(dimensions.XRaw)
-                || shapeKind == RigidGeometryKind.Sphere && (dimensions.YRaw != 0 || dimensions.ZRaw != 0)
-                || shapeKind == RigidGeometryKind.Box && (!Extent(dimensions.YRaw) || !Extent(dimensions.ZRaw))
-                || shapeKind == RigidGeometryKind.Capsule && (dimensions.YRaw < 0 || dimensions.YRaw > 4 * S || dimensions.ZRaw != 0)
-                || shapeKind is not (RigidGeometryKind.Sphere or RigidGeometryKind.Box or RigidGeometryKind.Capsule))
-                throw new RigidBodyException("SHAPE_DIMENSIONS");
+            RequirePrimitiveDimensions(shapeKind, dimensions);
+            if (_children.Length != 0)
+                throw new RigidBodyException("SHAPE_DIMENSIONS", DimensionDetail(shapeKind, dimensions) + $"; primitive children={_children.Length}, required=0");
         }
         else
         {

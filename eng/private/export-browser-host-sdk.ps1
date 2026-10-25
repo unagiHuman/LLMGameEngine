@@ -11,6 +11,9 @@ function Export-BrowserHostSdkPayload {
             Copy-SdkFile (Join-Path $taskBrowserLib $taskBrowserDll) ('lib/browser-host/'+$taskBrowserRuntime+'/'+$taskBrowserDll)
         }
     }
+    foreach($taskBrowserRuntime in @('coreclr','nativeaot','wasm')){
+        Copy-SdkFile (Join-Path $taskBrowserLib 'Engine.Gameplay.Browser.Runtime.xml') ('lib/browser-host/'+$taskBrowserRuntime+'/Engine.Gameplay.Browser.Runtime.xml')
+    }
     foreach($taskBrowserLock in @('src/Engine.Gameplay.Browser.Runtime/packages.host.lock.json','examples/BrowserHostStarter/packages.host-CoreCLR.lock.json','examples/BrowserHostStarter/packages.host-NativeAOT.lock.json','examples/BrowserHostStarter/packages.host-Wasm.lock.json')){Add-SdkPackagesFromLock (Join-Path $taskRoot $taskBrowserLock)}
     Copy-SdkFile (Join-Path $taskRoot 'eng/binary-sdk/browser-host.props') 'build/browser-host.props'
     Copy-SdkFile (Join-Path $taskRoot 'eng/private/webgpu-environment.ps1') 'webgpu-environment.ps1'

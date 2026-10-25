@@ -7,7 +7,12 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace Engine.Gameplay;
 
-public sealed class GameException(string code) : Exception(code) { public string Code { get; } = code; }
+public sealed class GameException : Exception
+{
+    public string Code { get; }
+    public GameException(string code) : this(code, null) { }
+    public GameException(string code, string? detail) : base(detail is null ? code : code + ": " + detail) { Code = code; }
+}
 public readonly record struct RawVector(
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] long XRaw,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] long YRaw,

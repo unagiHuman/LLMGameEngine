@@ -1,0 +1,1 @@
+256x256; text=224x72; font=20; measuredInitiallyFits=True

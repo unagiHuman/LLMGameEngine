@@ -1,0 +1,127 @@
+{
+  "source": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine",
+  "destination": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-eval",
+  "verifiedAt": "2026-10-25T03:54:22.0699836+00:00",
+  "files": [
+    {
+      "path": "eng/eval-minigame.ps1",
+      "sha256": "bd9ffadf56a6d186e056893a7e4d35a17989b88bf9f2dbd3905b86d7181d1d04",
+      "bytes": 18620
+    },
+    {
+      "path": "eng/eval-summary.ps1",
+      "sha256": "0e9a6afc465d2ec3c665eb0c26d7fa4650d87ac9f57275da4cea552f1af7b058",
+      "bytes": 965
+    },
+    {
+      "path": "eng/verify-eval-minigame.ps1",
+      "sha256": "648250713bea325909569d98209c427e942727baeeaa9f666e5fdf79b4e631ea",
+      "bytes": 2258
+    },
+    {
+      "path": "eval/minigames/manifest.json",
+      "sha256": "087d4ec27b406bfa569fbd4a3853db615760bf88210d364c9cf1eb982d479bde",
+      "bytes": 3643
+    },
+    {
+      "path": "eval/minigames/m1-collect/task.md",
+      "sha256": "13add202235360060887fc49f76ad9c896c7bddecbedd57bf15079f0c13411ee",
+      "bytes": 3900
+    },
+    {
+      "path": "eval/minigames/m1-collect/check/README.md",
+      "sha256": "82cf4633c3840e602988cd2dd540730a118ee121136c657c81ea16714cda7067",
+      "bytes": 433
+    },
+    {
+      "path": "eval/minigames/m1-collect/check/replay.json",
+      "sha256": "bb7cb3eda577a04ab51d5b59ed3bcc5211c948b2e92651aae34cad9202a4b0e0",
+      "bytes": 1056
+    },
+    {
+      "path": "eval/minigames/m2-bowling/task.md",
+      "sha256": "4e3f96079caf10040360e5c7545113990ecb44a23f181176e395061be637fbae",
+      "bytes": 4274
+    },
+    {
+      "path": "eval/minigames/m2-bowling/check/README.md",
+      "sha256": "82cf4633c3840e602988cd2dd540730a118ee121136c657c81ea16714cda7067",
+      "bytes": 433
+    },
+    {
+      "path": "eval/minigames/m2-bowling/check/replay.json",
+      "sha256": "dbf5e17479774cfc8b772a81092c0c5c228c64d9327927a55f1a86d048e73278",
+      "bytes": 1464
+    },
+    {
+      "path": "eval/minigames/m3-platformer/task.md",
+      "sha256": "49a25774ac2c1a040c25ccbd7dd7d4a8f94a091eea99484c23224e57a3647d93",
+      "bytes": 4188
+    },
+    {
+      "path": "eval/minigames/m3-platformer/check/README.md",
+      "sha256": "82cf4633c3840e602988cd2dd540730a118ee121136c657c81ea16714cda7067",
+      "bytes": 433
+    },
+    {
+      "path": "eval/minigames/m3-platformer/check/replay.json",
+      "sha256": "a6a9d01eb511bfdc69f71e19a1d7244e066ea92bdde93703092d051a53ab0eec",
+      "bytes": 1567
+    },
+    {
+      "path": "eval/minigames/m4-wave-defense/task.md",
+      "sha256": "5db28b8f15c361f307e6d91c23f52877bd8abed95395e4677c22c1ac721b1955",
+      "bytes": 4091
+    },
+    {
+      "path": "eval/minigames/m4-wave-defense/check/README.md",
+      "sha256": "82cf4633c3840e602988cd2dd540730a118ee121136c657c81ea16714cda7067",
+      "bytes": 433
+    },
+    {
+      "path": "eval/minigames/m4-wave-defense/check/replay.json",
+      "sha256": "c060da0aef42c9e7f415e86875ce5bf149369a1814d7c87b65bd72a75882abd1",
+      "bytes": 970
+    },
+    {
+      "path": "eval/minigames/m5-bbq/task.md",
+      "sha256": "3d45676ba0c3a2799116b0cf83695acbfd0ca0aae5f877419c8e8b8f4f97acff",
+      "bytes": 4345
+    },
+    {
+      "path": "eval/minigames/m5-bbq/check/README.md",
+      "sha256": "82cf4633c3840e602988cd2dd540730a118ee121136c657c81ea16714cda7067",
+      "bytes": 433
+    },
+    {
+      "path": "eval/minigames/m5-bbq/check/replay.json",
+      "sha256": "8b5e64946b7fb510e80843d3e9b1fd2ea5722d49caa3a535c93b0956297cffcd",
+      "bytes": 1432
+    },
+    {
+      "path": "eval/minigames/shared/EmptyGame.cs.txt",
+      "sha256": "0ec3790b9a314b712ba56a3393ecba87ff959bcc9036be2b9ac5a49856116605",
+      "bytes": 1097
+    },
+    {
+      "path": "eval/minigames/shared/EvaluationContract.cs",
+      "sha256": "730edb7ab62afdcfac7da50edc5c961746f81be5ce9a90a2c4427b2baf01bf0d",
+      "bytes": 815
+    },
+    {
+      "path": "eval/minigames/shared/Program.cs",
+      "sha256": "c063725f032b2e0575bc5822d8d86a67ce4cf09eb00679abc2711f986ebee0d5",
+      "bytes": 8365
+    },
+    {
+      "path": "eval/minigames/shared/Runner.csproj",
+      "sha256": "1696b01b17ebe228409cf2fb6e6e62a2c4f414024b19fbe109d578d5f3d73293",
+      "bytes": 496
+    },
+    {
+      "path": "plans/llm-minigame-eval-harness-workorder.md",
+      "sha256": "ac0db91dcec4481be397bf3f6dcf2cc23e7fe059f24030ecf38478d255fe8bb6",
+      "bytes": 4821
+    }
+  ]
+}

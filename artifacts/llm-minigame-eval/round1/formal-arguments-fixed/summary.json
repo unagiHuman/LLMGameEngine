@@ -1,0 +1,32 @@
+[
+  {
+    "gpu": false,
+    "action": "Build",
+    "passed": true
+  },
+  {
+    "gpu": false,
+    "action": "Check",
+    "passed": true
+  },
+  {
+    "gpu": false,
+    "action": "Finish",
+    "passed": true
+  },
+  {
+    "gpu": true,
+    "action": "Build",
+    "passed": true
+  },
+  {
+    "gpu": true,
+    "action": "Check",
+    "passed": true
+  },
+  {
+    "gpu": true,
+    "action": "Finish",
+    "passed": true
+  }
+]

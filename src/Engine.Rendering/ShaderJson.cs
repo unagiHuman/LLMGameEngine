@@ -19,9 +19,10 @@ internal static class ShaderJson
         using (var writer = new Utf8JsonWriter(stream)) { write(writer); writer.Flush(); }
         return Encoding.UTF8.GetString(stream.GetBuffer(), 0, checked((int)stream.Length));
     }
-    internal static string Write(ShaderProgram program) => Json(writer =>
+    internal static string Write(ShaderProgram program) => program.Capacity==ShaderCapacity.DeviceBudget ? Json(writer => {writer.WriteStartObject();writer.WriteNumber("schemaVersion",34);writer.WriteString("capability",RenderBudgetPolicy.Capability);writer.WriteNumber("inputBudgetBytes",program.InputBudgetBytes);writer.WritePropertyName("program");writer.WriteRawValue(WriteCore(program));writer.WriteEndObject();}) : WriteCore(program);
+    private static string WriteCore(ShaderProgram program) => Json(writer =>
     {
-        writer.WriteStartObject(); writer.WriteNumber("schemaVersion", program.IrSchemaVersion); writer.WriteString("stage", program.Stage.ToString().ToLowerInvariant());
+        writer.WriteStartObject(); writer.WriteNumber("schemaVersion", program.SemanticSchemaVersion); writer.WriteString("stage", program.Stage.ToString().ToLowerInvariant());
         if(program.UsesOutlinedComputeValidation)writer.WriteString("computeValidation","FunctionCalls");
         if(program.UsesComputeConstantProofs)writer.WriteString("computeConstantProofs","FiniteLiterals");
         if(program.UsesOutlinedComputeNativeFunctions){writer.WriteStartArray("outlinedComputeNativeFunctions");foreach(string name in program.OutlinedComputeNativeFunctions)writer.WriteStringValue(name);writer.WriteEndArray();}
@@ -29,7 +30,7 @@ internal static class ShaderJson
         if(program.SurfaceOutputs is {} s)
         {writer.WriteStartObject("surfaceOutputs");writer.WriteNumber("baseColor",s.BaseColor);writer.WriteNumber("metallic",s.Metallic);writer.WriteNumber("roughness",s.Roughness);writer.WriteNumber("emission",s.Emission);writer.WriteNumber("normal",s.Normal);if(s.LightingRadiance is {} light)writer.WriteNumber("lightingRadiance",light);if(s.Temporal is {} temporal){writer.WriteStartObject("temporal");writer.WriteNumber("previousWorldPosition",temporal.PreviousWorldPosition);writer.WriteNumber("valid",temporal.Valid);writer.WriteNumber("identity",temporal.Identity);writer.WriteNumber("reactive",temporal.Reactive);writer.WriteEndObject();}writer.WriteEndObject();}
         if(program.ComputePairOutputs is {} pair)WriteComputePair(writer,pair);
-        if (program.ResourceData.Length != 0 || program.IrSchemaVersion is 7 or 12)
+        if (program.ResourceData.Length != 0 || program.SemanticSchemaVersion is 7 or 12)
         {
             writer.WriteStartArray("resources");
             foreach (var resource in program.ResourceData)
@@ -63,13 +64,25 @@ internal static class ShaderJson
         }
         writer.WriteEndArray(); writer.WriteEndObject();
     });
-    internal static ShaderProgram Read(string json)
+    internal static ShaderProgram Read(string json) => ReadCore(json,ShaderCapacity.Standard,2097152);
+    private static ShaderProgram ReadCore(string json,ShaderCapacity capacity,long inputBudgetBytes)
     {
         try
         {
             if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
-            int schema=root.GetProperty("schemaVersion").GetInt32();string stageText=String(root,"stage");
+            int schema=root.GetProperty("schemaVersion").GetInt32();
+            if(schema==34)
+            {
+                if(capacity!=ShaderCapacity.Standard)throw new RenderContractException("SHADER_BUDGET_ENVELOPE");
+                Keys(root,"schemaVersion","capability","inputBudgetBytes","program");
+                if(String(root,"capability")!=RenderBudgetPolicy.Capability)throw new RenderContractException("SHADER_BUDGET_CAPABILITY");
+                long limit=root.GetProperty("inputBudgetBytes").GetInt64();
+                if(limit is <1 or >2097152)throw new RenderContractException("SHADER_INPUT_BUDGET");
+                RenderDeclarationBudget.Check(Encoding.UTF8.GetByteCount(json),limit);
+                return ReadCore(root.GetProperty("program").GetRawText(),ShaderCapacity.DeviceBudget,limit);
+            }
+            string stageText=String(root,"stage");
             if(schema is not(1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 26 or 27 or 28 or 29 or 30 or 31 or 32 or 33))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Shader schema 1 through 33 are supported.");
             if(schema==31&&stageText!="compute")throw ShaderErrors.Fail("SHADER_IDENTITY_STAGE","Identity/Depth pairs require Compute.",actual:stageText);
             if(schema==30&&stageText!="compute")throw ShaderErrors.Fail("SHADER_PREVIOUS_VIEW_STAGE","Previous View rays require Compute.",actual:stageText);
@@ -91,7 +104,7 @@ internal static class ShaderJson
                 var keys=new List<string>{"schemaVersion","stage","entryPoint","outputNodeId","nodes","nativeFunctions"};
                 if(schema==28||schema is 29 or 30 or 31 or 32 or 33&&root.TryGetProperty("outlinedComputeNativeFunctions",out _))
                 {
-                    keys.Add("outlinedComputeNativeFunctions");var names=root.GetProperty("outlinedComputeNativeFunctions");Array(names,1,ShaderGraphBuilder.MaximumNativeFunctions);
+                    keys.Add("outlinedComputeNativeFunctions");var names=root.GetProperty("outlinedComputeNativeFunctions");Array(names,1,capacity==ShaderCapacity.DeviceBudget?int.MaxValue:ShaderGraphBuilder.MaximumNativeFunctions);
                     outlinedNative=names.EnumerateArray().Select(name=>name.ValueKind==JsonValueKind.String?name.GetString()!:throw ShaderErrors.Fail("SHADER_COMPUTE_NATIVE_NAMES","An outlined Native identifier must be a string.")).ToArray();
                 }
                 if(root.TryGetProperty("computeValidation",out var validation))
@@ -148,7 +161,7 @@ internal static class ShaderJson
             var resources = new List<ShaderResourceBinding>();
             if (schema is 3 or 5 or 6 or 7 or 8 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17 or 18 or 20 or 21 or 22 || schema is 9 or 19 or 23 or 24 or 25 or 26 or 27 or 28 or 29 or 30 or 31 or 32 or 33&&root.TryGetProperty("resources",out _))
             {
-                var resourceArray = root.GetProperty("resources"); Array(resourceArray, schema is 7 or 12 or 19 or 23 or 24 or 25 or 27 or 28 or 29 or 30 or 31 or 32 or 33?0:1, ShaderGraphBuilder.MaximumResources);
+                var resourceArray = root.GetProperty("resources"); Array(resourceArray, schema is 7 or 12 or 19 or 23 or 24 or 25 or 27 or 28 or 29 or 30 or 31 or 32 or 33?0:1, capacity==ShaderCapacity.DeviceBudget?int.MaxValue:ShaderGraphBuilder.MaximumResources);
                 foreach (var item in resourceArray.EnumerateArray())
                 {
                     Keys(item, "name", "kind", "type", "semantic");
@@ -159,7 +172,7 @@ internal static class ShaderJson
                     resources.Add(resource);
                 }
             }
-            var nodeArray = root.GetProperty("nodes"); Array(nodeArray, 1, ShaderGraphBuilder.MaximumNodes);
+            var nodeArray = root.GetProperty("nodes"); Array(nodeArray, 1, capacity==ShaderCapacity.DeviceBudget?int.MaxValue:ShaderGraphBuilder.MaximumNodes);
             if (schema is not(9 or 10 or 11 or 12 or 16 or 17 or 18 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30 or 31 or 32 or 33)&&(schema == 6) != resources.Any(r => RenderSurfaceSampling.IsSurfaceResource(r.Kind)))
                 throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Schema 6 requires a Forward surface data resource.");
             var nodes = new ShaderNode[nodeArray.GetArrayLength()];
@@ -175,7 +188,7 @@ internal static class ShaderJson
                 nodes[i] = new(item.GetProperty("id").GetInt32(), operation, EnumValue<ShaderValueType>(item, "type"),
                     EnumValue<ShaderSemantic>(item, "semantic"), ids, literals, name, new("<shader-asset>", 0, 0, entry + "/node/" + i));
             }
-            var functionArray = root.GetProperty("nativeFunctions"); Array(functionArray, 0, ShaderGraphBuilder.MaximumNativeFunctions);
+            var functionArray = root.GetProperty("nativeFunctions"); Array(functionArray, 0, capacity==ShaderCapacity.DeviceBudget?int.MaxValue:ShaderGraphBuilder.MaximumNativeFunctions);
             var functions = new List<ShaderNativeFunction>();
             foreach (JsonElement item in functionArray.EnumerateArray())
             {
@@ -208,7 +221,7 @@ internal static class ShaderJson
                 {var item=p.GetProperty(name);Keys(item,"name","nodeId");return new(String(item,"name"),item.GetProperty("nodeId").GetInt32());}
                 pair=new(Output("first"),Output("second"));
             }
-            var result = new ShaderProgram(entry, root.GetProperty("outputNodeId").GetInt32(), nodes, functions.OrderBy(function => function.Name, StringComparer.Ordinal).ToArray(),stage,resources.ToArray(),surface,pair,usesOutlinedComputeValidation:outlined,usesComputeConstantProofs:constantProofs,outlinedComputeNativeFunctions:outlinedNative);
+            var result = new ShaderProgram(entry, root.GetProperty("outputNodeId").GetInt32(), nodes, functions.OrderBy(function => function.Name, StringComparer.Ordinal).ToArray(),stage,resources.ToArray(),surface,pair,usesOutlinedComputeValidation:outlined,usesComputeConstantProofs:constantProofs,outlinedComputeNativeFunctions:outlinedNative,capacity:capacity,inputBudgetBytes:inputBudgetBytes);
             ShaderValidation.Program(result);
             if((schema==33)!=RenderViewShader.RequiresDepthBounds(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Depth bounds require schema33.");
             if(schema!=33&&(schema==32)!=result.UsesExtendedNumericExpressions)throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Extended typed numeric expressions require schema32, and schema32 requires that feature.");

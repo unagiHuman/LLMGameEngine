@@ -1,0 +1,74 @@
+{
+  "timeout": {
+    "action": "SelfCheck",
+    "build": {
+      "exitCode": 0,
+      "timedOut": false,
+      "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v4\\artifacts\\engine-llm-burden-v4\\item2-final\\workspace\\.agent\\757709ee8095452a86ea9f40cb8c2d18\\build.log",
+      "elapsedSeconds": 1.2998396
+    },
+    "productSha256": "ba44c62e2c765882666660bcc51ad0fa90ec15d9500380f68139cf8e3a6bfcbc",
+    "check": {
+      "exitCode": 124,
+      "timedOut": true,
+      "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v4\\artifacts\\engine-llm-burden-v4\\item2-final\\workspace\\.agent\\757709ee8095452a86ea9f40cb8c2d18\\checker.log",
+      "elapsedSeconds": 30.1726422
+    },
+    "cases": [
+      {
+        "id": "generic",
+        "passed": false,
+        "stageSeconds": {
+          "Simulation": 0.0003723,
+          "SaveRestore": 0,
+          "Capture": 0,
+          "Dispose": 0
+        },
+        "activeStage": "Simulation",
+        "stageStartedAt": "2026-10-26T07:19:19.2166515+09:00"
+      }
+    ],
+    "status": "failed"
+  },
+  "normal": {
+    "action": "SelfCheck",
+    "build": {
+      "exitCode": 0,
+      "timedOut": false,
+      "elapsedSeconds": 2.9272525,
+      "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v4\\artifacts\\engine-llm-burden-v4\\item2-final\\workspace\\.agent\\4e4288c75a044babbb21629a054c9b65\\build.log"
+    },
+    "productSha256": "ba44c62e2c765882666660bcc51ad0fa90ec15d9500380f68139cf8e3a6bfcbc",
+    "check": {
+      "exitCode": 0,
+      "timedOut": false,
+      "elapsedSeconds": 0.7383673,
+      "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v4\\artifacts\\engine-llm-burden-v4\\item2-final\\workspace\\.agent\\4e4288c75a044babbb21629a054c9b65\\checker.log"
+    },
+    "cases": [
+      {
+        "id": "generic",
+        "passed": true,
+        "stageSeconds": {
+          "Simulation": 0.08768139999999999,
+          "SaveRestore": 0.0012306,
+          "Capture": 0.1360142,
+          "Dispose": 0.000841
+        },
+        "activeStage": "Completed",
+        "stageStartedAt": "2026-10-26T07:19:16.2935589+09:00",
+        "ticks": 2,
+        "final": {
+          "tick": 2,
+          "won": false,
+          "lost": false,
+          "score": 0
+        },
+        "capture": "passed: nonblack, nonsolid RGB8 capture"
+      }
+    ],
+    "status": "passed"
+  },
+  "passed": true,
+  "noLlm": true
+}

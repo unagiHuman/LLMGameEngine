@@ -28,16 +28,16 @@ public sealed partial class RigidDynamicsWorld
     private void ValidateStabilizationV19Profile()
     {
         if (!_stabilizationV19Enabled) return;
-        if (!ContactManifoldCcdProfile) throw new RigidBodyException("STABILIZATION_V19_MANIFOLD");
-        if (_meshes.Length != 0) throw new RigidBodyException("STABILIZATION_V19_MESH");
-        if (_materialBindings.Any(b => b.Material.RestitutionRaw != 0)) throw new RigidBodyException("MATERIAL_STABILIZATION_RESTITUTION");
-        if (_settings.RestitutionRaw != 0) throw new RigidBodyException("STABILIZATION_V19_RESTITUTION");
+        if (!ContactManifoldCcdProfile) throw new RigidBodyException("STABILIZATION_V19_MANIFOLD", ProfileDescription + "; required=contactManifoldCcd:true");
+        if (_meshes.Length != 0) throw new RigidBodyException("STABILIZATION_V19_MESH", $"meshCount={_meshes.Length}; maximum=0; profile=v19; meshIds={string.Join(',', _meshes.Select(m => m.Id))}");
+        if (_materialBindings.Any(b => b.Material.RestitutionRaw != 0)) throw new RigidBodyException("MATERIAL_STABILIZATION_RESTITUTION", $"profile=v19; required restitutionRaw=0; colliders={string.Join(',', _materialBindings.Where(b => b.Material.RestitutionRaw != 0).Select(b => b.ColliderId + "=" + b.Material.RestitutionRaw))}");
+        if (_settings.RestitutionRaw != 0) throw new RigidBodyException("STABILIZATION_V19_RESTITUTION", $"restitutionRaw={_settings.RestitutionRaw}; required=0; profile=v19");
         foreach (var body in _bodies)
         {
             if (body.IsStatic && !body.IsKinematic) continue;
             var kind = body.Geometry?.ShapeKind ?? (RigidGeometryKind)body.State.Definition.Shape;
             if (kind is not (RigidGeometryKind.Sphere or RigidGeometryKind.Box or RigidGeometryKind.Capsule))
-                throw new RigidBodyException("STABILIZATION_V19_BODY_SHAPE");
+                throw new RigidBodyException("STABILIZATION_V19_BODY_SHAPE", $"body={body.State.Definition.Id}; shape={kind}; static={body.IsStatic}; kinematic={body.IsKinematic}; supported dynamic=Sphere|Box|Capsule; profile=v19");
         }
     }
 
@@ -53,30 +53,30 @@ public sealed partial class RigidDynamicsWorld
         writer.Write(nested.Length); writer.Write(nested); writer.Flush();
         var payload = stream.ToArray();
         if (payload.Length + 32 > MaximumStabilizationSnapshotBytes)
-            throw new RigidBodyException("STABILIZATION_V19_SNAPSHOT_LENGTH");
+            throw new RigidBodyException("STABILIZATION_V19_SNAPSHOT_LENGTH", $"actualBytes={payload.Length + 32}; maximum={MaximumStabilizationSnapshotBytes}; profile=v19");
         return [.. payload, .. SHA256.HashData(payload)];
     }
 
     private static RigidDynamicsWorld LoadStabilizationV19(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length < 160 || bytes.Length > MaximumStabilizationSnapshotBytes)
-            throw new RigidBodyException("STABILIZATION_V19_SNAPSHOT_LENGTH");
+            throw new RigidBodyException("STABILIZATION_V19_SNAPSHOT_LENGTH", $"actualBytes={bytes.Length}; minimum=160; maximum={MaximumStabilizationSnapshotBytes}; profile=v19");
         if (!SHA256.HashData(bytes[..^32]).AsSpan().SequenceEqual(bytes[^32..]))
-            throw new RigidBodyException("STABILIZATION_V19_SNAPSHOT_HASH");
+            throw new RigidBodyException("STABILIZATION_V19_SNAPSHOT_HASH", $"actualBytes={bytes.Length}; profile=v19; payload SHA256 mismatch");
         var reader = new DynamicsReader(bytes[..^32]);
         if (!reader.Bytes(8).SequenceEqual("PHYSTB19"u8) || reader.UInt() != 19
             || !reader.Bytes(32).SequenceEqual(StabilizationV19Fingerprint))
-            throw new RigidBodyException("STABILIZATION_V19_SNAPSHOT_FORMAT");
+            throw new RigidBodyException("STABILIZATION_V19_SNAPSHOT_FORMAT", $"actualBytes={bytes.Length}; profile=v19; expected=PHYSTB19/version19/current fingerprint");
         var nested = reader.Bytes(reader.Count(MaximumKinematicSnapshotBytes + 80));
         if (reader.Remaining != 0 || nested.Length < 8 || !nested[..8].SequenceEqual("PHYPAT13"u8))
-            throw new RigidBodyException("STABILIZATION_V19_SNAPSHOT_NESTED");
+            throw new RigidBodyException("STABILIZATION_V19_SNAPSHOT_NESTED", $"actualBytes={bytes.Length}; profile=v19; expected exactly one PHYPAT13 nested manifold envelope");
         // This exact lower-layer entry point plus its PHYSTB19 rejection keeps
         // the nesting depth fixed: v19 -> manifold -> the old legacy codec.
         var world = LoadContactManifoldCcd(nested);
         world._stabilizationV19Enabled = true;
         world.ValidateStabilizationV19Profile();
         if (!world.Save().AsSpan().SequenceEqual(bytes))
-            throw new RigidBodyException("STABILIZATION_V19_SNAPSHOT_CANONICAL");
+            throw new RigidBodyException("STABILIZATION_V19_SNAPSHOT_CANONICAL", $"actualBytes={bytes.Length}; profile=v19; re-serialized bytes differ from supplied snapshot");
         return world;
     }
 }

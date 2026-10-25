@@ -8,17 +8,34 @@ public sealed record RenderGraphDefinition(GraphResource[] Resources,GraphPass[]
 public sealed record GraphBarrier(string BeforePass,string ResourceId,string PreviousAccess,string NextAccess,string OldLayout,string NewLayout,string SourceStage,string DestinationStage,string SourceMask,string DestinationMask);
 public sealed record GraphLifetime(string ResourceId,int FirstPass,int LastPass,string? LastWriter);
 public sealed record CompiledRenderGraph(GraphResource[] Resources,GraphPass[] Passes,GraphBarrier[] Barriers,GraphLifetime[] Lifetimes,string Scope);
-public enum RenderGraphCapacity { Standard, Extended, ExtendedGeometry }
+public enum RenderGraphCapacity { Standard, Extended, ExtendedGeometry, DeviceBudget }
 
 public static class RenderGraphCompiler
 {
-    public static int ResourceLimit(RenderGraphCapacity capacity)=>capacity switch{RenderGraphCapacity.Standard=>64,RenderGraphCapacity.Extended=>96,RenderGraphCapacity.ExtendedGeometry=>128,_=>throw new RenderContractException("GRAPH_BOUNDS")};
-    public static int PassLimit(RenderGraphCapacity capacity)=>capacity switch{RenderGraphCapacity.Standard=>32,RenderGraphCapacity.Extended=>48,RenderGraphCapacity.ExtendedGeometry=>64,_=>throw new RenderContractException("GRAPH_BOUNDS")};
+    public static int ResourceLimit(RenderGraphCapacity capacity)=>capacity switch{RenderGraphCapacity.Standard=>64,RenderGraphCapacity.Extended=>96,RenderGraphCapacity.ExtendedGeometry=>128,RenderGraphCapacity.DeviceBudget=>int.MaxValue,_=>throw new RenderContractException("GRAPH_BOUNDS")};
+    public static int PassLimit(RenderGraphCapacity capacity)=>capacity switch{RenderGraphCapacity.Standard=>32,RenderGraphCapacity.Extended=>48,RenderGraphCapacity.ExtendedGeometry=>64,RenderGraphCapacity.DeviceBudget=>int.MaxValue,_=>throw new RenderContractException("GRAPH_BOUNDS")};
     private static readonly HashSet<string> Reads=["color-read-write","sampled-read","transfer-read","host-read","compute-read","compute-sampled-read","vertex-input-read","fragment-read"];
     private static readonly HashSet<string> Writes=["color-read-write","depth-write","color-write","transfer-write","compute-write","host-write"];
     public static CompiledRenderGraph Compile(RenderGraphDefinition definition,RenderGraphCapacity capacity=RenderGraphCapacity.Standard)
+        =>Compile(definition,capacity,RenderBudgetPolicy.DefaultInputBytes);
+    public static CompiledRenderGraph Compile(RenderGraphDefinition definition,RenderGraphCapacity capacity,long inputBudgetBytes)
     {
         if(!Enum.IsDefined(capacity)||definition.Resources is null||definition.Passes is null||definition.Resources.Length<1||definition.Passes.Length<1||definition.Resources.Length>ResourceLimit(capacity)||definition.Passes.Length>PassLimit(capacity))throw new RenderContractException("GRAPH_BOUNDS");
+        if(capacity==RenderGraphCapacity.DeviceBudget)
+        {
+            long bytes=0;
+            checked
+            {
+                foreach(var r in definition.Resources)bytes+=128+RenderDeclarationBudget.TextBytes(r.Id)+RenderDeclarationBudget.TextBytes(r.Kind)+RenderDeclarationBudget.TextBytes(r.Format)+RenderDeclarationBudget.TextBytes(r.InitialAccess)+RenderDeclarationBudget.TextBytes(r.ReleaseAfterPass);
+                foreach(var p in definition.Passes)
+                {
+                    bytes+=192+RenderDeclarationBudget.TextBytes(p.Id)+RenderDeclarationBudget.TextBytes(p.Label)+RenderDeclarationBudget.TextBytes(p.SourceSymbol)+RenderDeclarationBudget.TextBytes(p.ShaderSha256);
+                    foreach(var a in p.Accesses)bytes+=64+RenderDeclarationBudget.TextBytes(a.ResourceId)+RenderDeclarationBudget.TextBytes(a.Access);
+                    foreach(var a in p.After)bytes+=32+RenderDeclarationBudget.TextBytes(a);
+                }
+            }
+            RenderDeclarationBudget.Check(bytes,inputBudgetBytes);
+        }
         // Compilation owns the declaration arrays. A caller editing authoring arrays
         // after compilation cannot change the validated dependency/access plan.
         definition=new(definition.Resources.ToArray(),definition.Passes.Select(p=>p with{Accesses=p.Accesses.ToArray(),After=p.After.ToArray()}).ToArray());

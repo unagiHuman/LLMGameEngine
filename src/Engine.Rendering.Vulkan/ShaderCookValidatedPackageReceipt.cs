@@ -81,8 +81,8 @@ public sealed partial class ShaderDevelopmentCooker
         if (receipt is null) return;
         string id = ReceiptKey(family, key);
         long previous = validatedCookPackages.TryGetValue(id, out var old) ? old.PayloadBytes : 0;
-        if ((!validatedCookPackages.ContainsKey(id) && validatedCookPackages.Count >= MaximumEntries)
-            || validatedCookPackageBytes - previous + receipt.PayloadBytes > MaximumCacheBytes)
+        if ((!validatedCookPackages.ContainsKey(id) && validatedCookPackages.Count >= CacheBudget.MemoryEntries)
+            || validatedCookPackageBytes - previous + receipt.PayloadBytes > CacheBudget.MemoryBytes)
         { validatedCookPackageBudgetFallbacks++; return; }
         validatedCookPackages[id] = receipt;
         validatedCookPackageBytes += receipt.PayloadBytes - previous;

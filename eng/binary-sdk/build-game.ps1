@@ -63,14 +63,23 @@ try{
     $command=if($Runtime -in @('NativeAOT','Wasm')){'publish'}else{'build'}
     $buildArguments=@($command,$projectPath,'-c','Release','-r',$rid,'--no-restore',('-p:PublishAot='+$aot),'-o',$output,'-m:1','-nr:false','-p:UseSharedCompilation=false')
     if($BinaryLog){$buildArguments+=('-bl:'+$BinaryLog+';ProjectImports=None')}
+    . (Join-Path $sdk 'game-product.ps1')
+    $sourceBefore=Get-GameSourceFingerprint $gameRoot
     & $Dotnet @buildArguments
-    if($LASTEXITCODE -eq 0){
+    $buildExit=$LASTEXITCODE
+    if($buildExit -eq 0){
         if($binding.profileId -ceq 'browser-surface-v1'){Copy-Item -LiteralPath $CookedDirectory -Destination (Join-Path $output 'render') -Recurse}
         if($Runtime -ceq 'Wasm'){
             & (Join-Path $sdk 'publish-browser-game.ps1') -Project $gameRoot -Product $output -OutputDirectory (Join-Path $output 'site')
             if(-not $?){throw 'Browser publication failed'}
         }
+        $sourceAfter=Get-GameSourceFingerprint $gameRoot
+        if($sourceBefore -cne $sourceAfter){throw 'GAME_PRODUCT_SOURCE_CHANGED: rebuild from stable game inputs.'}
+        [ordered]@{schemaVersion=1;gameName=$gameName;runtime=$Runtime;profile=$binding.profileId;
+            sdkManifestSha256=$binding.manifestSha256;sourceFingerprint=$sourceAfter;
+            files=@(Get-GameProductFiles $output)} | ConvertTo-Json -Depth 6 |
+            Set-Content -LiteralPath (Join-Path $output 'game-product.json') -Encoding utf8
         Write-Host "Game products: $output"
     }
-    exit $LASTEXITCODE
+    exit $buildExit
 }finally{Set-Location -LiteralPath $oldLocation.Path}

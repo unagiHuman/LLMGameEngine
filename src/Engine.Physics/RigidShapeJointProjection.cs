@@ -156,7 +156,7 @@ internal static partial class RigidShapeJointProjection
         }
         internal int[] IndependentNormalIndices(ContactBody[] bodies,RigidContact[] contacts)
         {
-            if(contacts.Length>32)throw new RigidBodyException("JOINT_CCD_CONTACT_COUNT");
+            if(contacts.Length>32)throw RigidContactDiagnostics.Count(contacts, contacts.Length);
             // A finite patch may duplicate a rigid support row through several
             // triangles. Prefer distant points, then retain a deterministic
             // positive independent basis. The caller certifies every omitted
@@ -255,7 +255,7 @@ internal static partial class RigidShapeJointProjection
         }
         internal void SolveContactNormals(ContactBody[] bodies,JointState[] states,RigidContact[] contacts,long[] target,long[] normal,NormalMetricMemo? memo=null,bool allNormalConstraints=false)
         {
-            int n=contacts.Length;if(n>32)throw new RigidBodyException("JOINT_CCD_CONTACT_COUNT");
+            int n=contacts.Length;if(n>32)throw RigidContactDiagnostics.Count(contacts, contacts.Length);
             var k=new long[n,n];
             bool reuse=n!=0 && memo is not null && memo.TryBind(this,bodies,contacts);
             for(int i=0;i<n;i++)for(int j=0;j<n;j++)

@@ -11,5 +11,21 @@ if(-not $PSBoundParameters.ContainsKey('Dotnet')){
     $Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk
 }
 & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --binarySdk $sdk --template (Join-Path $sdk ('templates/'+$Template)) --name $Name --output $output
-if($LASTEXITCODE -eq 0){Write-Host "Game created: $output"}
+if($LASTEXITCODE -eq 0){
+    $readme=Join-Path $output 'README.md'
+    $quickstart=(Join-Path $sdk 'QUICKSTART.md').Replace('\','/')
+    [IO.File]::WriteAllText($readme,("[Start here: QUICKSTART]("+$quickstart+")"+[Environment]::NewLine+[Environment]::NewLine+[IO.File]::ReadAllText($readme)),[Text.UTF8Encoding]::new($false))
+    # Discovery locator mirrors the pinned binding, resolved against the locator directory.
+    $locator=Join-Path $output 'sdk-path.txt'
+    $binding=Get-Content -LiteralPath (Join-Path $output 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
+    [IO.File]::WriteAllText($locator,$binding.binarySdk.sdkRoot,[Text.UTF8Encoding]::new($false))
+    # README and locator are generation outputs; record their final bytes.
+    $manifestPath=Join-Path $output 'game-sdk-manifest.json'
+    $generated=Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $entry=[pscustomobject]@{path='README.md';sha256=(Get-FileHash -LiteralPath $readme -Algorithm SHA256).Hash.ToLowerInvariant();bytes=(Get-Item -LiteralPath $readme).Length}
+    $locatorEntry=[pscustomobject]@{path='sdk-path.txt';sha256=(Get-FileHash -LiteralPath $locator -Algorithm SHA256).Hash.ToLowerInvariant();bytes=(Get-Item -LiteralPath $locator).Length}
+    $generated.files=@(@($generated.files | Where-Object {$_.path -cnotin @('README.md','sdk-path.txt')})+$entry+$locatorEntry | Sort-Object path -CaseSensitive)
+    [IO.File]::WriteAllText($manifestPath,($generated | ConvertTo-Json -Depth 32),[Text.UTF8Encoding]::new($false))
+    Write-Host "Game created: $output"
+}
 exit $LASTEXITCODE

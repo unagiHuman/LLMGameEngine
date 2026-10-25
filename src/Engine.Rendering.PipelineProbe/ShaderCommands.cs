@@ -102,7 +102,11 @@ internal static partial class ShaderCommands
         else selected=nodes.Take(16).ToArray();
         return new(source,program.EntryPoint,program.Stage.ToString(),program.OutputSemantic.ToString(),nodes.Length,program.OutputNodeId,program.Parameters,selected,nodes.Length-selected.Length){Resources=program.Resources,SurfaceOutputs=program.SurfaceOutputs};
     }
-    private static string ReadGraph(string path){var f=new FileInfo(path);if(!f.Exists||f.Length is <=0 or >1048576)throw new RenderContractException("SHADER_IR_SIZE");return File.ReadAllText(path);}
+    private static string ReadGraph(string path)
+    {
+        byte[] bytes=ShaderProductLimits.Read(path,ShaderProductLimits.MaximumIrBytes);string json=Encoding.UTF8.GetString(bytes);
+        ShaderProductLimits.Check(bytes.Length,ShaderProgram.ParseJson(json));return json;
+    }
     private static string HashFile(string path)=>PostShaderPackage.Hash(File.ReadAllBytes(path));
     private static void Capabilities()=>Console.WriteLine(CapabilitiesJson());
     internal static string CapabilitiesJson()

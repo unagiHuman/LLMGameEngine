@@ -93,3 +93,15 @@ Build前後で、次の通常lock 4本が各22行減っていた。`eng/private/
 続いて `Engine.GraphicsShowcase` と `Engine.GraphicsShowcase.Live` をCoreCLRでBuildし、両方 **警告0・エラー0**。Liveのcustom targetは既存guardによりfull Buildへfallbackし、検査を迂回していない。新規Showcase製品に対する `free-camera-check` は **exit 0、28 CPU checks passed**。GPUは未実行。
 
 SDK後とShowcase／CPU後の両方で、**tracked lock全259本のSHA256は開始時と一致、git statusはclean、lock差分0**。通常lock 4本を復元する操作は不要で、一度も書き換わっていない。証拠は `phase1-20261025-v5/` のSDK／Showcase raw log・exit、`locks-before.json`、`sdk-validation.json`、`final-validation.json`、`showcase-builds.json`、`showcase-cpu-smoke.json`（拡張子にかかわらずCPU出力はplain text）に保存。結果をcommit後、許可された通常pushへ進む。
+
+## 追加 Phase 2 — 評価基盤の着手と停止（2026-10-25）
+
+Phase 1の全成功後、結果を `e7958bf` にcommitし、**`git push -u origin engine` はexit 0**。新規 `origin/engine` を作成して追跡設定した。forceなし、main更新なし。
+
+続いてrootの指示書を読み取り、`plans/llm-minigame-eval-harness-workorder.md` へコピーした。5課題の日本語仕様・固定replay、状態／step／保存／capture契約、空ゲームscaffold、共有C#判定器、Prepare／Build／Check／Finishと集計・負例確認のPowerShell入口を作成した。判定器／課題／scriptのSHA256を `eval/minigames/manifest.json` に記録し、PowerShell 3入口の構文解析は成功。ただしまだ未承認・未検証のdraftで、評価基盤の完成とは扱わない。
+
+**最初の空ゲーム準備でexit 1となり停止**。`eng/verify-eval-minigame.ps1 -OutputDirectory artifacts/llm-minigame-eval/negative-controls-v1 -Sdk artifacts/binary-sdk/EngineSdk-consolidation-v5` が、編集可能Workspaceを判定器の保護領域 `artifacts/llm-minigame-eval` 内に指定してしまい、`eng/eval-minigame.ps1:109` の配置guardに拒否された。これは今回作成した検証入口の配置ミス。m1のgame生成前であり、空ゲームBuild・C# checker実行・LLM評価runはいずれも **0**。ユーザーの「別の失敗なら停止」に従い、修正・retry・guard緩和・2回目のpushを行わない。失敗原本は `artifacts/llm-minigame-eval/negative-controls-v1.log` と同 `negative-controls-v1/m1-collect-prepare.log`、要約と未完了範囲は同 `report.md`／`summary.json` に保存した。
+
+未完了はWorkspace配置修正後の5負例確認、checker Compile／各計測の動作確認、`plans/llm-3d-minigame-evaluation-plan.md` とAGENTS目標2行、Phase 2のcommit／push。作成途中のファイルは未commitで保持し、削除しない。凍結replayの正解到達・GPU capture・画質／性能・LLM制作能力の評価は未確認。
+
+同時に別セッションが同じengine worktreeへ樹木品質・GIF追跡解除を統合し、最初のpush後に `c8a3859` をcommitした。この作業による変更ではなく、取り消し・stage・pushしていない。SDK／Showcase／CPUの証拠は先の `b0a144a` 製品に対応し、この別統合の再検証を意味しない。停止時点でも開始時からのtracked lock259本のhash変更0。root作業ファイルへの書込み、ファイル削除、force push、main更新はこの作業では0。

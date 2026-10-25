@@ -1,0 +1,149 @@
+[
+  {
+    "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2-regrade\\m2-bowling\\.agent\\8eba8f1f239c45f081346f8cc3271d4b",
+    "cases": [
+      {
+        "id": "two-throws-save",
+        "passed": true,
+        "ticks": 512,
+        "final": {
+          "tick": 512,
+          "won": true,
+          "lost": false,
+          "score": 10,
+          "throws": 2,
+          "pinsDown": 10,
+          "ended": true,
+          "flightTicks": 0,
+          "aim": 0,
+          "downMask": 1023,
+          "ballX": 0,
+          "ballY": 0.25,
+          "ballZ": 0
+        },
+        "capture": "unverified: GPU check not requested"
+      },
+      {
+        "id": "reset",
+        "passed": true,
+        "ticks": 257,
+        "final": {
+          "tick": 257,
+          "won": false,
+          "lost": false,
+          "score": 0,
+          "throws": 0,
+          "pinsDown": 0,
+          "ended": false,
+          "flightTicks": 0,
+          "aim": 0,
+          "downMask": 0,
+          "ballX": 0,
+          "ballY": 0.25,
+          "ballZ": 0
+        },
+        "capture": "not requested by this replay case"
+      }
+    ],
+    "gpuRequested": false,
+    "taskId": "m2-bowling",
+    "status": "passed"
+  },
+  {
+    "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2-regrade\\m2-bowling\\.agent\\d47a42e160a04294a452105b09b1d332",
+    "cases": [
+      {
+        "id": "two-throws-save",
+        "passed": false,
+        "ticks": 512,
+        "final": {
+          "tick": 512,
+          "won": true,
+          "lost": false,
+          "score": 10,
+          "throws": 2,
+          "pinsDown": 10,
+          "ended": true,
+          "flightTicks": 0,
+          "aim": 0,
+          "downMask": 1023,
+          "ballX": 0,
+          "ballY": 0.25,
+          "ballZ": 0
+        },
+        "capture": "requested: not completed",
+        "error": "PIPELINE_ARGUMENTS"
+      },
+      {
+        "id": "reset",
+        "passed": true,
+        "ticks": 257,
+        "final": {
+          "tick": 257,
+          "won": false,
+          "lost": false,
+          "score": 0,
+          "throws": 0,
+          "pinsDown": 0,
+          "ended": false,
+          "flightTicks": 0,
+          "aim": 0,
+          "downMask": 0,
+          "ballX": 0,
+          "ballY": 0.25,
+          "ballZ": 0
+        },
+        "capture": "not requested by this replay case"
+      }
+    ],
+    "gpuRequested": true,
+    "taskId": "m2-bowling",
+    "status": "failed"
+  },
+  {
+    "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2-regrade\\m3-platformer\\.agent\\a88a18919d6f4ad7b65e9f1f2561e0b0",
+    "cases": [
+      {
+        "id": "cross-platforms",
+        "passed": true,
+        "ticks": 256,
+        "final": {
+          "tick": 256,
+          "won": true,
+          "lost": false,
+          "score": 1,
+          "retries": 0,
+          "positionZ": 12,
+          "positionX": -0.00613530713072805,
+          "feetY": 0,
+          "grounded": true,
+          "support": 4,
+          "elapsedTicks": 256
+        },
+        "capture": "passed: nonblack, nonsolid RGB8 capture"
+      },
+      {
+        "id": "fall-retry",
+        "passed": true,
+        "ticks": 256,
+        "final": {
+          "tick": 256,
+          "won": false,
+          "lost": false,
+          "score": 0,
+          "retries": 3,
+          "positionZ": 0,
+          "positionX": 1.875,
+          "feetY": -0.42304687499999993,
+          "grounded": false,
+          "support": -1,
+          "elapsedTicks": 256
+        },
+        "capture": "not requested by this replay case"
+      }
+    ],
+    "gpuRequested": true,
+    "taskId": "m3-platformer",
+    "status": "passed"
+  }
+]

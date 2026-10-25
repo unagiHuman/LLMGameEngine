@@ -158,4 +158,25 @@ var share = PrimitiveScene.Create([new(new(E(1), "first"), box, Material("first"
 var sharedBuilder = new RenderSceneBuilder(); using var sharedBinding = share.Bind(sharedBuilder, "shared");
 Check(sharedBuilder.InspectAuthoring().Elements.Count(e => e.Kind.ToString() == "Geometry") == 1, "identical primitive geometry is shared across entities");
 File.WriteAllText(Path.Combine(output, "checks.json"), "{\"status\":\"passed\",\"checks\":" + checks + ",\"ticks\":400,\"gpuExecuted\":false}");
+
+void RenderReject(Action action,string code,string detail)
+{
+    try{action();throw new Exception("render acceptedScene invalid candidate");}
+    catch(RenderContractException e)when(e.Code==code){Check(e.Message.Contains(detail)&&e.Message.Contains("objectId="),"scene diagnostic "+detail);}
+}
+var diagnostics=new RenderSceneBuilder().AddCamera("main",ForwardCamera.Patch);
+diagnostics.AddMesh(ForwardGeometry.Quad("generic")).AddOpaqueMaterial("plain",Vector4.One)
+    .AddInstance("existing","generic","plain",Matrix4x4.Identity,17,false);
+RenderReject(()=>diagnostics.AddInstance("duplicate","generic","plain",Matrix4x4.Identity,17,false),"SCENE_BUILDER_OBJECT_ID","existingInstance=existing");
+RenderReject(()=>diagnostics.AddInstance("zero","generic","plain",Matrix4x4.Identity,0,false),"SCENE_BUILDER_OBJECT_ID","reason=zero");
+RenderReject(()=>diagnostics.SetTransform("existing",default),"INSTANCE_INVALID","non-invertible");
+var nonfinite=Matrix4x4.Identity;nonfinite.M11=float.NaN;
+RenderReject(()=>diagnostics.SetTransform("existing",nonfinite),"INSTANCE_INVALID","non-finite");
+var renderBinding=new ForwardBinding("generic",new string('0',64),"state",GameFormat.Hash("state"),new string('0',64),0,1,1);
+var acceptedScene=diagnostics.BuildFrame(renderBinding,"main",shadowEnabled:false).ToForwardFrameInput().Scene;
+Check(acceptedScene.Instances[0].World==Matrix4x4.Identity&&acceptedScene.Instances.Length==1,"rejected edits preserve acceptedScene transform and topology");
+var invalidScene=acceptedScene with{Instances=[acceptedScene.Instances[0] with{World=default}]};
+RenderReject(()=>invalidScene.Validate(),"INSTANCE_INVALID","instance=existing");
+RenderReject(()=>(acceptedScene with{Instances=[acceptedScene.Instances[0],acceptedScene.Instances[0]]}).Validate(),"INSTANCE_INVALID","duplicate objectId");
+RenderReject(()=>(acceptedScene with{Instances=[acceptedScene.Instances[0] with{MeshIndex=9}]}).Validate(),"INSTANCE_INVALID","meshIndex=9");
 Console.WriteLine($"Primitive scene: {checks} checks passed.");

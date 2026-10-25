@@ -1,0 +1,611 @@
+[
+  {
+    "line": 17,
+    "taskId": "m1-collect",
+    "round": "r4a",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu.",
+    "file": "EvaluationContract.cs"
+  },
+  {
+    "line": 76,
+    "taskId": "m1-collect",
+    "round": "r4a",
+    "text": "options = WindowsTextRasterizer.Fit(label, options, minimumFontSize: 10);",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 93,
+    "taskId": "m1-collect",
+    "round": "r4a",
+    "text": "private readonly GameWindow window;",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 98,
+    "taskId": "m1-collect",
+    "round": "r4a",
+    "text": "public PlayHost(CoinGame game, GameWindow window, string shaders)",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 101,
+    "taskId": "m1-collect",
+    "round": "r4a",
+    "text": "renderer = ForwardRenderer.CreateDefault(GameView.Shaders(shaders), gpuPresentation: true);",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 72,
+    "taskId": "m1-collect",
+    "round": "r4a",
+    "text": "public void CapturePpm(string newPath)",
+    "file": "MiniGame.cs"
+  },
+  {
+    "line": 76,
+    "taskId": "m1-collect",
+    "round": "r4a",
+    "text": "using var renderer = Engine.Rendering.Vulkan.ForwardRenderer.CreateDefault(GameView.Shaders(shaders));",
+    "file": "MiniGame.cs"
+  },
+  {
+    "line": 11,
+    "taskId": "m1-collect",
+    "round": "r4a",
+    "text": "var input = new InputActionMap(bindings);",
+    "file": "Program.cs"
+  },
+  {
+    "line": 12,
+    "taskId": "m1-collect",
+    "round": "r4a",
+    "text": "using var window = new GameWindow(input, new(\"COIN RUN | Collect 10 coins | WASD move | R restart | Esc exit\"));",
+    "file": "Program.cs"
+  },
+  {
+    "line": 17,
+    "taskId": "m2-bowling",
+    "round": "r4a",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu.",
+    "file": "EvaluationContract.cs"
+  },
+  {
+    "line": 109,
+    "taskId": "m2-bowling",
+    "round": "r4a",
+    "text": "if(!WindowsTextRasterizer.Measure(value,options).Fits)",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 110,
+    "taskId": "m2-bowling",
+    "round": "r4a",
+    "text": "options=WindowsTextRasterizer.Fit(value,options,minimumFontSize:8);",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 151,
+    "taskId": "m2-bowling",
+    "round": "r4a",
+    "text": "private readonly GameWindow window;",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 158,
+    "taskId": "m2-bowling",
+    "round": "r4a",
+    "text": "public BowlingHost(GameWindow window,BowlingGame game,string shaders)",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 161,
+    "taskId": "m2-bowling",
+    "round": "r4a",
+    "text": "renderer=ForwardRenderer.CreateDefault(BowlingView.Shaders(shaders),gpuPresentation:true);",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 128,
+    "taskId": "m2-bowling",
+    "round": "r4a",
+    "text": "public void CapturePpm(string newPath)",
+    "file": "MiniGame.cs"
+  },
+  {
+    "line": 132,
+    "taskId": "m2-bowling",
+    "round": "r4a",
+    "text": "using var renderer=ForwardRenderer.CreateDefault(BowlingView.Shaders(shaders));",
+    "file": "MiniGame.cs"
+  },
+  {
+    "line": 17,
+    "taskId": "m2-bowling",
+    "round": "r4a",
+    "text": "var input=new InputActionMap(bindings);",
+    "file": "Program.cs"
+  },
+  {
+    "line": 18,
+    "taskId": "m2-bowling",
+    "round": "r4a",
+    "text": "using var window=new GameWindow(input,new(\"TWO SHOT BOWLING | A/D aim | Space roll | R reset\"));",
+    "file": "Program.cs"
+  },
+  {
+    "line": 17,
+    "taskId": "m3-platformer",
+    "round": "r4a",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu.",
+    "file": "EvaluationContract.cs"
+  },
+  {
+    "line": 29,
+    "taskId": "m3-platformer",
+    "round": "r4a",
+    "text": "Renderer = ForwardRenderer.CreateDefault(paths, gpuPresentation: presenting);",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 66,
+    "taskId": "m3-platformer",
+    "round": "r4a",
+    "text": "options.Validate();",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 67,
+    "taskId": "m3-platformer",
+    "round": "r4a",
+    "text": "if (!WindowsTextRasterizer.Measure(value, options).Fits)",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 68,
+    "taskId": "m3-platformer",
+    "round": "r4a",
+    "text": "options = WindowsTextRasterizer.Fit(value, options, minimumFontSize: 12);",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 108,
+    "taskId": "m3-platformer",
+    "round": "r4a",
+    "text": "private readonly GameWindow window;",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 113,
+    "taskId": "m3-platformer",
+    "round": "r4a",
+    "text": "public PlayClient(GameWindow window, string shaders)",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 98,
+    "taskId": "m3-platformer",
+    "round": "r4a",
+    "text": "public void CapturePpm(string newPath)",
+    "file": "MiniGame.cs"
+  },
+  {
+    "line": 13,
+    "taskId": "m3-platformer",
+    "round": "r4a",
+    "text": "var input = new InputActionMap(bindings);",
+    "file": "Program.cs"
+  },
+  {
+    "line": 14,
+    "taskId": "m3-platformer",
+    "round": "r4a",
+    "text": "using var window = new GameWindow(input, new(\"SKYHOP | WASD move | Space jump | R restart | Esc exit\"));",
+    "file": "Program.cs"
+  },
+  {
+    "line": 17,
+    "taskId": "m4-wave-defense",
+    "round": "r4a",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu.",
+    "file": "EvaluationContract.cs"
+  },
+  {
+    "line": 128,
+    "taskId": "m4-wave-defense",
+    "round": "r4a",
+    "text": "public void CapturePpm(string newPath)",
+    "file": "MiniGame.cs"
+  },
+  {
+    "line": 132,
+    "taskId": "m4-wave-defense",
+    "round": "r4a",
+    "text": "using var renderer = Engine.Rendering.Vulkan.ForwardRenderer.CreateDefault(DefenseVisual.Shaders(shaders));",
+    "file": "MiniGame.cs"
+  },
+  {
+    "line": 10,
+    "taskId": "m4-wave-defense",
+    "round": "r4a",
+    "text": "var input=new InputActionMap(bindings);",
+    "file": "Program.cs"
+  },
+  {
+    "line": 11,
+    "taskId": "m4-wave-defense",
+    "round": "r4a",
+    "text": "using var window=new GameWindow(input,new(\"LAST LINE | WASD move | Hold SPACE fire | R restart | P pause | Esc exit\"));",
+    "file": "Program.cs"
+  },
+  {
+    "line": 31,
+    "taskId": "m4-wave-defense",
+    "round": "r4a",
+    "text": "private readonly GameWindow window;private readonly DefenseGame game;private readonly DefenseVisual visual;",
+    "file": "Program.cs"
+  },
+  {
+    "line": 34,
+    "taskId": "m4-wave-defense",
+    "round": "r4a",
+    "text": "public DefenseClient(GameWindow window,DefenseGame game,string shaders)",
+    "file": "Program.cs"
+  },
+  {
+    "line": 37,
+    "taskId": "m4-wave-defense",
+    "round": "r4a",
+    "text": "renderer=ForwardRenderer.CreateDefault(DefenseVisual.Shaders(shaders),gpuPresentation:true);",
+    "file": "Program.cs"
+  },
+  {
+    "line": 17,
+    "taskId": "m5-bbq",
+    "round": "r4a",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu.",
+    "file": "EvaluationContract.cs"
+  },
+  {
+    "line": 79,
+    "taskId": "m5-bbq",
+    "round": "r4a",
+    "text": "Renderer = ForwardRenderer.CreateDefault(paths, gpuPresentation: presentation);",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 149,
+    "taskId": "m5-bbq",
+    "round": "r4a",
+    "text": "options.Validate();",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 150,
+    "taskId": "m5-bbq",
+    "round": "r4a",
+    "text": "if (!WindowsTextRasterizer.Measure(value, options).Fits) options = WindowsTextRasterizer.Fit(value, options, minimumFontSize: 10);",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 88,
+    "taskId": "m5-bbq",
+    "round": "r4a",
+    "text": "public void CapturePpm(string newPath)",
+    "file": "MiniGame.cs"
+  },
+  {
+    "line": 7,
+    "taskId": "m5-bbq",
+    "round": "r4a",
+    "text": "var actions = new InputActionMap([",
+    "file": "Program.cs"
+  },
+  {
+    "line": 13,
+    "taskId": "m5-bbq",
+    "round": "r4a",
+    "text": "using var window = new GameWindow(actions, new(\"VENISON / Three cuts, one fire  |  Click + Space  |  R retry\", 1280, 800));",
+    "file": "Program.cs"
+  },
+  {
+    "line": 17,
+    "taskId": "m1-collect",
+    "round": "r4b",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu.",
+    "file": "EvaluationContract.cs"
+  },
+  {
+    "line": 30,
+    "taskId": "m1-collect",
+    "round": "r4b",
+    "text": "Renderer = ForwardRenderer.CreateDefault(paths, gpuPresentation: window);",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 92,
+    "taskId": "m1-collect",
+    "round": "r4b",
+    "text": "options.Validate();",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 93,
+    "taskId": "m1-collect",
+    "round": "r4b",
+    "text": "var fit = WindowsTextRasterizer.Measure(value, options).Fits ? options : WindowsTextRasterizer.Fit(value, options, minimumFontSize: 10);",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 79,
+    "taskId": "m1-collect",
+    "round": "r4b",
+    "text": "public void CapturePpm(string newPath)",
+    "file": "MiniGame.cs"
+  },
+  {
+    "line": 14,
+    "taskId": "m1-collect",
+    "round": "r4b",
+    "text": "game.CapturePpm(Path.Combine(output, \"initial.ppm\"));",
+    "file": "Program.cs"
+  },
+  {
+    "line": 20,
+    "taskId": "m1-collect",
+    "round": "r4b",
+    "text": "game.CapturePpm(Path.Combine(output, \"progress.ppm\"));",
+    "file": "Program.cs"
+  },
+  {
+    "line": 26,
+    "taskId": "m1-collect",
+    "round": "r4b",
+    "text": "game.CapturePpm(Path.Combine(output, \"won.ppm\"));",
+    "file": "Program.cs"
+  },
+  {
+    "line": 33,
+    "taskId": "m1-collect",
+    "round": "r4b",
+    "text": "game.CapturePpm(Path.Combine(output, \"lost.ppm\"));",
+    "file": "Program.cs"
+  },
+  {
+    "line": 38,
+    "taskId": "m1-collect",
+    "round": "r4b",
+    "text": "var input = new InputActionMap([",
+    "file": "Program.cs"
+  },
+  {
+    "line": 43,
+    "taskId": "m1-collect",
+    "round": "r4b",
+    "text": "using var window = new GameWindow(input, new(\"COIN RUN | WASD move | R restart | Esc exit\"));",
+    "file": "Program.cs"
+  },
+  {
+    "line": 17,
+    "taskId": "m2-bowling",
+    "round": "r4b",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu.",
+    "file": "EvaluationContract.cs"
+  },
+  {
+    "line": 97,
+    "taskId": "m2-bowling",
+    "round": "r4b",
+    "text": "options.Validate();if(!WindowsTextRasterizer.Measure(value,options).Fits)options=WindowsTextRasterizer.Fit(value,options,minimumFontSize:10);",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 163,
+    "taskId": "m2-bowling",
+    "round": "r4b",
+    "text": "public void CapturePpm(string newPath)",
+    "file": "MiniGame.cs"
+  },
+  {
+    "line": 166,
+    "taskId": "m2-bowling",
+    "round": "r4b",
+    "text": "using var renderer=ForwardRenderer.CreateDefault(ShaderPaths(shaders));",
+    "file": "MiniGame.cs"
+  },
+  {
+    "line": 21,
+    "taskId": "m2-bowling",
+    "round": "r4b",
+    "text": "var input=new InputActionMap(bindings);",
+    "file": "Program.cs"
+  },
+  {
+    "line": 22,
+    "taskId": "m2-bowling",
+    "round": "r4b",
+    "text": "using var window=new GameWindow(input,new(\"TWO THROWS | A/D aim | Space roll | R restart | F5/F9 save/load | Esc exit\"));",
+    "file": "Program.cs"
+  },
+  {
+    "line": 24,
+    "taskId": "m2-bowling",
+    "round": "r4b",
+    "text": "using var renderer=ForwardRenderer.CreateDefault(BowlingGame.ShaderPaths(shaders),gpuPresentation:true);",
+    "file": "Program.cs"
+  },
+  {
+    "line": 17,
+    "taskId": "m3-platformer",
+    "round": "r4b",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu.",
+    "file": "EvaluationContract.cs"
+  },
+  {
+    "line": 144,
+    "taskId": "m3-platformer",
+    "round": "r4b",
+    "text": "private readonly GameWindow window;",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 150,
+    "taskId": "m3-platformer",
+    "round": "r4b",
+    "text": "public PlatformHost(GameWindow window,string shaders)",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 153,
+    "taskId": "m3-platformer",
+    "round": "r4b",
+    "text": "renderer=ForwardRenderer.CreateDefault(CrossingView.Shaders(shaders),gpuPresentation:true);",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 116,
+    "taskId": "m3-platformer",
+    "round": "r4b",
+    "text": "public void CapturePpm(string newPath)",
+    "file": "MiniGame.cs"
+  },
+  {
+    "line": 121,
+    "taskId": "m3-platformer",
+    "round": "r4b",
+    "text": "using var renderer = ForwardRenderer.CreateDefault(CrossingView.Shaders(shaders));",
+    "file": "MiniGame.cs"
+  },
+  {
+    "line": 12,
+    "taskId": "m3-platformer",
+    "round": "r4b",
+    "text": "var input=new InputActionMap(bindings);",
+    "file": "Program.cs"
+  },
+  {
+    "line": 13,
+    "taskId": "m3-platformer",
+    "round": "r4b",
+    "text": "using var window=new GameWindow(input,new(\"DRIFT / CROSSING  |  WASD move  -  Space jump  -  R restart  -  Esc exit\"));",
+    "file": "Program.cs"
+  },
+  {
+    "line": 23,
+    "taskId": "m4-wave-defense",
+    "round": "r4b",
+    "text": "Renderer=ForwardRenderer.CreateDefault(new(S(\"forward.vert.spv\"),S(\"forward.frag.spv\"),S(\"shadow.vert.spv\"),S(\"ui.vert.spv\"),S(\"ui.frag.spv\"),S(\"forward.frag.spv.reflection.json\"))",
+    "file": "DefenseView.cs"
+  },
+  {
+    "line": 24,
+    "taskId": "m4-wave-defense",
+    "round": "r4b",
+    "text": "{ MaterialPackage=MaterialShaderPackage.Load(S(\"material-default/package.json\")), OverlayShaders=new(S(\"ui-overlay.vert.spv\"),S(\"ui-overlay.frag.spv\")) },gpuPresentation:window);",
+    "file": "DefenseView.cs"
+  },
+  {
+    "line": 99,
+    "taskId": "m4-wave-defense",
+    "round": "r4b",
+    "text": "opts=WindowsTextRasterizer.Fit(value,opts,minimumFontSize:7);",
+    "file": "DefenseView.cs"
+  },
+  {
+    "line": 17,
+    "taskId": "m4-wave-defense",
+    "round": "r4b",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu.",
+    "file": "EvaluationContract.cs"
+  },
+  {
+    "line": 135,
+    "taskId": "m4-wave-defense",
+    "round": "r4b",
+    "text": "public void CapturePpm(string newPath)",
+    "file": "MiniGame.cs"
+  },
+  {
+    "line": 6,
+    "taskId": "m4-wave-defense",
+    "round": "r4b",
+    "text": "var input=new InputActionMap([",
+    "file": "Program.cs"
+  },
+  {
+    "line": 11,
+    "taskId": "m4-wave-defense",
+    "round": "r4b",
+    "text": "using var window=new GameWindow(input,new(\"03 / Wave Defense | WASD Move | Hold Space Fire | R Restart\",1280,720));",
+    "file": "Program.cs"
+  },
+  {
+    "line": 17,
+    "taskId": "m5-bbq",
+    "round": "r4b",
+    "text": "void CapturePpm(string newPath); // Real renderer output, binary P6 RGB8, only with -Gpu.",
+    "file": "EvaluationContract.cs"
+  },
+  {
+    "line": 145,
+    "taskId": "m5-bbq",
+    "round": "r4b",
+    "text": "options = WindowsTextRasterizer.Fit(value, options, minimumFontSize: 6);",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 194,
+    "taskId": "m5-bbq",
+    "round": "r4b",
+    "text": "options = WindowsTextRasterizer.Fit(value, options, minimumFontSize: 6);",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 236,
+    "taskId": "m5-bbq",
+    "round": "r4b",
+    "text": "public void CapturePpm(string shaders, string path)",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 238,
+    "taskId": "m5-bbq",
+    "round": "r4b",
+    "text": "captureRenderer ??= ForwardRenderer.CreateDefault(Shaders(shaders));",
+    "file": "HostGame.cs"
+  },
+  {
+    "line": 104,
+    "taskId": "m5-bbq",
+    "round": "r4b",
+    "text": "public void CapturePpm(string newPath)",
+    "file": "MiniGame.cs"
+  },
+  {
+    "line": 108,
+    "taskId": "m5-bbq",
+    "round": "r4b",
+    "text": "view ??= new BarbecueView(this); view.CapturePpm(shaders, newPath);",
+    "file": "MiniGame.cs"
+  },
+  {
+    "line": 11,
+    "taskId": "m5-bbq",
+    "round": "r4b",
+    "text": "var input = new InputActionMap([",
+    "file": "Program.cs"
+  },
+  {
+    "line": 17,
+    "taskId": "m5-bbq",
+    "round": "r4b",
+    "text": "using var window = new GameWindow(input, new(\"鹿肉3枚の焼き加減 | VENISON / THREE\", 1280, 800));",
+    "file": "Program.cs"
+  },
+  {
+    "line": 18,
+    "taskId": "m5-bbq",
+    "round": "r4b",
+    "text": "using var renderer = ForwardRenderer.CreateDefault(BarbecueView.Shaders(shaders), gpuPresentation: true);",
+    "file": "Program.cs"
+  }
+]

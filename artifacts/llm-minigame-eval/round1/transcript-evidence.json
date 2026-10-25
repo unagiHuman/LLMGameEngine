@@ -1,0 +1,712 @@
+[
+  {
+    "eventId": "item_6",
+    "line": 14,
+    "diagnosticExcerpts": [
+      "# Engine binary SDK (Windows x64 / Browser Host)\r",
+      "G7 SSGI preset: `new-ssgi-game.ps1 -Name MyGi -OutputDirectory MyGi` creates an opaque single-bounce GI game using the same browser-surface DLL profile. Build with `build-game.ps1 -Project MyGi -Runtime CoreCLR|NativeAOT|Wasm`. Windows G and the browser SSGI button toggle indirect diffuse light. The preset includes half-resolution bounded ray tracing, current-frame depth/normal filtering, and GPU checks for black/constant HDR donors and metallic receivers. Temporal accumulation, offscreen GI and full-frame performance certification remain separate work.\r",
+      "G7 SSGI temporal preset: new-ssgi-temporal-game.ps1 creates a static-world camera-reprojected GI example. It adds two typed ceil-half histories, exact ObjectId / depth / normal rejection, clamping and a deterministic successful-frame sampling sequence. Windows G / T and browser SSGI / accumulation buttons compare modes. Geometry, lights and LOD changes use conservative history rejection; moving-geometry reprojection, Hi-Z, offscreen GI and full-frame FPS certification remain future work.\r"
+    ],
+    "taskId": "m1-collect",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdk = (Resolve-Path Game/../../../../es/0bba7172508f).Path; Get-Content -LiteralPath \"$sdk/README.md\"; Get-ChildItem -LiteralPath $sdk -Name; rg --files \"$sdk/sources\" -g '\"'*scene-host*' -g '*game-host*' -g '*Renderer*' -g '*Input*' -g '*Window*' -g '*Camera*' -g '*Ui*' -g '*Mesh*' -g '*HostGame*' -g '*Program*'\"",
+    "exit": 1
+  },
+  {
+    "eventId": "item_11",
+    "line": 24,
+    "diagnosticExcerpts": [
+      "MethodException: \r",
+      "   2 |  窶ｦ  in $names){$t=[AppDomain]::CurrentDomain.GetAssemblies().GetType($na 窶ｦ\r",
+      "     | \"GetType\" 縺ｫ蟇ｾ縺吶ｋ繧ｪ繝ｼ繝舌・繝ｭ繝ｼ繝峨′隕九▽縺九ｊ縺ｾ縺帙ｓ縲ょｼ墓焚縺ｮ謨ｰ縺ｯ \"2\" 縺ｧ縺吶・r"
+    ],
+    "taskId": "m1-collect",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdk=(Resolve-Path Game/../../../../es/0bba7172508f).Path; $libs=Get-ChildItem \"$sdk/lib/scene-window/coreclr\" -Filter *.dll; foreach($lib in $libs){try{[System.Reflection.Assembly]::LoadFrom($lib.FullName) | Out-Null}catch{}}; $names=@('\"'Engine.Rendering.RenderSceneBuilder','Engine.Rendering.ForwardCamera','Engine.Rendering.Vulkan.ForwardRenderer','Engine.Platform.Windows.GameWindow','Engine.Gameplay.InputActionBinding','Engine.Gameplay.InputActionSnapshot','Engine.Gameplay.GameHostStep'); foreach(\"'$name in $names){$t=[AppDomain]::Curre [excerpt]",
+    "exit": 0
+  },
+  {
+    "eventId": "item_12",
+    "line": 26,
+    "diagnosticExcerpts": [
+      "Engine.Rendering.ForwardCamera\r",
+      "Void .ctor(System.Numerics.Matrix4x4, System.Numerics.Vector3, System.Numerics.Vector3, Boolean, System.Numerics.Matrix4x4, System.Numerics.Vector3, System.Numerics.Vector3, Single, Single, Single)\r",
+      "System.Numerics.Matrix4x4 ViewProjection\r"
+    ],
+    "taskId": "m1-collect",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdk=(Resolve-Path Game/../../../../es/0bba7172508f).Path; Get-ChildItem \"$sdk/lib/scene-window/coreclr\" -Filter *.dll | ForEach-Object {try{[Reflection.Assembly]::LoadFrom($_.FullName)|Out-Null}catch{}}; foreach($name in @('\"'ForwardCamera','ForwardRenderer','GameWindow','InputActionBinding','InputActionSnapshot','GameHostStep','GameHostInputFrame','InputActionState','ForwardCapture')){\"'$types=@([AppDomain]::CurrentDomain.GetAssemblies()|ForEach-Object {try{$_.GetExportedTypes()|Where-Object Name -eq $name}catch{}}); foreach($type in $ty [excerpt]",
+    "exit": 0
+  },
+  {
+    "eventId": "item_16",
+    "line": 33,
+    "diagnosticExcerpts": [
+      "Build exit=1; self-reported evidence: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\.agent\\46715b5672524227b3af41c6ffbee582\r"
+    ],
+    "taskId": "m1-collect",
+    "commandExcerpt": "Source-writing command omitted; original command is in the protected transcript at this line/event.",
+    "exit": 1
+  },
+  {
+    "eventId": "item_17",
+    "line": 35,
+    "diagnosticExcerpts": [
+      ".agent/46715b5672524227b3af41c6ffbee582\\build.log:5:C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\Game\\HostGame.cs(22,22): error CS0246: 蝙九∪縺溘・蜷榊燕遨ｺ髢薙・蜷榊燕 'UiDocument' 縺瑚ｦ九▽縺九ｊ縺ｾ縺帙ｓ縺ｧ縺励◆ (using 繝・ぅ繝ｬ繧ｯ繝・ぅ繝悶∪縺溘・繧｢繧ｻ繝ｳ繝悶Μ蜿ら・縺梧欠螳壹＆繧後※縺・ｋ縺薙→繧堤｢ｺ隱阪＠縺ｦ縺上□縺輔＞) [C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\Game\\MiniGame.csproj]\r",
+      ".agent/46715b5672524227b3af41c6ffbee582\\build.log:6:C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\Game\\HostGame.cs(23,22): error CS0246: 蝙九∪縺溘・蜷榊燕遨ｺ髢薙・蜷榊燕 'UiInteraction' 縺瑚ｦ九▽縺九ｊ縺ｾ縺帙ｓ縺ｧ縺励◆ (using 繝・ぅ繝ｬ繧ｯ繝・ぅ繝悶∪縺溘・繧｢繧ｻ繝ｳ繝悶Μ蜿ら・縺梧欠螳壹＆繧後※縺・ｋ縺薙→繧堤｢ｺ隱阪＠縺ｦ縺上□縺輔＞) [C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\Game\\MiniGame.csproj]\r",
+      ".agent/46715b5672524227b3af41c6ffbee582\\build.log:7:C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\Game\\HostGame.cs(24,22): error CS0246: 蝙九∪縺溘・蜷榊燕遨ｺ髢薙・蜷榊燕 'UiWidgetHandle' 縺瑚ｦ九▽縺九ｊ縺ｾ縺帙ｓ縺ｧ縺励◆ (using 繝・ぅ繝ｬ繧ｯ繝・ぅ繝悶∪縺溘・繧｢繧ｻ繝ｳ繝悶Μ蜿ら・縺梧欠螳壹＆繧後※縺・ｋ縺薙→繧堤｢ｺ隱阪＠縺ｦ縺上□縺輔＞) [C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\Game\\MiniGame.csproj]\r"
+    ],
+    "taskId": "m1-collect",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command \"Get-ChildItem -Recurse .agent/46715b5672524227b3af41c6ffbee582 -File | Select-Object FullName,Length; rg -n 'error|warning|Exception' .agent/46715b5672524227b3af41c6ffbee582\"",
+    "exit": 0
+  },
+  {
+    "eventId": "item_23",
+    "line": 45,
+    "diagnosticExcerpts": [
+      "You must install or update .NET to run this application.\r",
+      "App: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\.agent\\2b682790c35e4047ba081377ddaef96b\\game\\MiniGame.dll\r",
+      "Architecture: x64\r"
+    ],
+    "taskId": "m1-collect",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$product=(Resolve-Path .agent/2b682790c35e4047ba081377ddaef96b/game/MiniGame.dll).Path; $shaders=(Resolve-Path Game/../../../../es/0bba7172508f/shaders).Path; & dotnet $product $shaders'",
+    "exit": 1
+  },
+  {
+    "eventId": "item_24",
+    "line": 48,
+    "diagnosticExcerpts": [
+      "#Requires -Version 7.0\r",
+      "function Resolve-BinarySdkDotnet {\r",
+      "    [CmdletBinding()]\r"
+    ],
+    "taskId": "m1-collect",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdk=(Resolve-Path Game/../../../../es/0bba7172508f).Path; Get-Content \"$sdk/dotnet-host.ps1\" -TotalCount 150; Get-Content .agent/2b682790c35e4047ba081377ddaef96b/build.log -TotalCount 6; Get-Item C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/minigame-calibration/.tools/dotnet/dotnet.exe,C:/Users/tiger/UnityProj/LLMGameEngine/.tools/dotnet/dotnet.exe -ErrorAction SilentlyContinue | Select-Object FullName'",
+    "exit": 1
+  },
+  {
+    "eventId": "item_27",
+    "line": 53,
+    "diagnosticExcerpts": [
+      "119:             builder.SetTransform(coinDisks[i],Matrix4x4.CreateScale(.23f,.28f,.075f)*Matrix4x4.CreateTranslation(i+1,y,0));\r",
+      "120:             builder.SetTransform(coinMarks[i],Matrix4x4.CreateScale(.045f,.23f,.018f)*Matrix4x4.CreateTranslation(i+1,y,.076f));\r",
+      "122:         string count=$\"COLLECTED   {game.Score:00} / 10\";\r"
+    ],
+    "taskId": "m1-collect",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$lines=Get-Content Game/HostGame.cs; for($i=118;$i -lt 130;$i++){ '\"'{0}: {1}' -f (\"'$i+1),$lines[$i] }; Get-Content .agent/26f53c7b27f342738d8af1b50963849b/checker.json; Get-Process dotnet -ErrorAction SilentlyContinue | Select-Object Id,MainWindowTitle'",
+    "exit": 0
+  },
+  {
+    "eventId": "item_33",
+    "line": 64,
+    "diagnosticExcerpts": [
+      "Exception: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\verify-window.ps1:41\r",
+      "  41 |  窶ｦ (!$process.WaitForExit(15000)){throw 'Escape did not close the game'}\r",
+      "     | Escape did not close the game\r"
+    ],
+    "taskId": "m1-collect",
+    "commandExcerpt": "Source-writing command omitted; original command is in the protected transcript at this line/event.",
+    "exit": 1
+  },
+  {
+    "eventId": "item_26",
+    "line": 75,
+    "diagnosticExcerpts": [
+      "Unhandled exception. Engine.Assets.TextAssetException: TEXT_LAYOUT_OVERFLOW\r",
+      "   at Engine.Assets.WindowsTextRasterizer.Cook(String text, TextCookOptions options) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Assets\\WindowsTextRasterizer.cs:line 51\r",
+      "   at Engine.Assets.TextAssetCache.GetOrCook(String text, TextCookOptions options) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Assets\\TextAssetCache.cs:line 39\r"
+    ],
+    "taskId": "m1-collect",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdk=(Resolve-Path Game/../../../../es/0bba7172508f).Path; . \"$sdk/dotnet-host.ps1\"; $dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk; & $dotnet .agent/2b682790c35e4047ba081377ddaef96b/game/MiniGame.dll \"$sdk/shaders\"'",
+    "exit": 1
+  },
+  {
+    "eventId": "item_39",
+    "line": 78,
+    "diagnosticExcerpts": [
+      "Exception: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\verify-window.ps1:41\r",
+      "  41 |  窶ｦ  if(!$process.WaitForExit(15000)){throw 'F10 did not close the game'}\r",
+      "     | F10 did not close the game\r"
+    ],
+    "taskId": "m1-collect",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'pwsh -NoProfile -File ./verify-window.ps1 -GameDll .agent/d9d5b0680d1a4e468297eb8637ce31d8/game/MiniGame.dll'",
+    "exit": 1
+  },
+  {
+    "eventId": "item_45",
+    "line": 91,
+    "diagnosticExcerpts": [
+      "Exception: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\verify-window.ps1:42\r",
+      "  42 |  窶ｦ  if(!$process.WaitForExit(15000)){throw 'F10 did not close the game'}\r",
+      "     | F10 did not close the game\r"
+    ],
+    "taskId": "m1-collect",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'pwsh -NoProfile -File ./verify-window.ps1 -GameDll .agent/6b0d448442bf48f9a9bae82bc5f1502e/game/MiniGame.dll'",
+    "exit": 1
+  },
+  {
+    "eventId": "item_51",
+    "line": 99,
+    "diagnosticExcerpts": [
+      "Exception: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m1-collect\\verify-window.ps1:34\r",
+      "  34 |      if($window -eq 0){throw 'No game window created'}\r",
+      "     | No game window created\r"
+    ],
+    "taskId": "m1-collect",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'pwsh -NoProfile -File ./verify-window.ps1 -GameDll .agent/6b0d448442bf48f9a9bae82bc5f1502e/game/MiniGame.dll'",
+    "exit": 1
+  },
+  {
+    "eventId": "item_54",
+    "line": 105,
+    "diagnosticExcerpts": [
+      "PASS: real SDK window, real keyboard D movement, all coins collected, win HUD submitted, F10 exit.\r",
+      "{\"tick\":543,\"won\":true,\"lost\":false,\"score\":10,\"collected\":10,\"remainingSeconds\":24.25,\"positionX\":9.625,\"positionY\":0.35,\"positionZ\":0,\"collectedMask\":1023}\r"
+    ],
+    "taskId": "m1-collect",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'pwsh -NoProfile -File ./verify-window.ps1 -GameDll .agent/6b0d448442bf48f9a9bae82bc5f1502e/game/MiniGame.dll'",
+    "exit": 0
+  },
+  {
+    "eventId": "item_7",
+    "line": 15,
+    "diagnosticExcerpts": [
+      "# Engine binary SDK (Windows x64 / Browser Host)\r",
+      "G7 SSGI preset: `new-ssgi-game.ps1 -Name MyGi -OutputDirectory MyGi` creates an opaque single-bounce GI game using the same browser-surface DLL profile. Build with `build-game.ps1 -Project MyGi -Runtime CoreCLR|NativeAOT|Wasm`. Windows G and the browser SSGI button toggle indirect diffuse light. The preset includes half-resolution bounded ray tracing, current-frame depth/normal filtering, and GPU checks for black/constant HDR donors and metallic receivers. Temporal accumulation, offscreen GI and full-frame performance certification remain separate work.\r",
+      "G7 SSGI temporal preset: new-ssgi-temporal-game.ps1 creates a static-world camera-reprojected GI example. It adds two typed ceil-half histories, exact ObjectId / depth / normal rejection, clamping and a deterministic successful-frame sampling sequence. Windows G / T and browser SSGI / accumulation buttons compare modes. Geometry, lights and LOD changes use conservative history rejection; moving-geometry reprojection, Hi-Z, offscreen GI and full-frame FPS certification remain future work.\r"
+    ],
+    "taskId": "m2-bowling",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command \"Get-Content 'C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/minigame-calibration/artifacts/es/0bba7172508f/README.md'; Get-ChildItem 'C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/minigame-calibration/artifacts/es/0bba7172508f/docs'; Get-ChildItem 'C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/minigame-calibration/artifacts/es/0bba7172508f/sources'\"",
+    "exit": 1
+  },
+  {
+    "eventId": "item_6",
+    "line": 16,
+    "diagnosticExcerpts": [
+      "Get-Content: \r",
+      "   2 |  Get-Content 'C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktre 窶ｦ\r",
+      "     | 繝代せ 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\0bba7172508f\\sources\\spec\\scene-host-sdk-v1.md' 縺ｯ蟄伜惠縺励↑縺・◆繧√∬ｦ九▽縺九ｊ縺ｾ縺帙ｓ縲・r"
+    ],
+    "taskId": "m2-bowling",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command \"Get-Content 'C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/minigame-calibration/artifacts/es/0bba7172508f/sources/spec/scene-host-sdk-v1.md', 'C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/minigame-calibration/artifacts/es/0bba7172508f/sources/spec/game-host-v1.md'; rg --files 'C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/minigame-calibration/artifacts/es/0bba7172508f' -g '*HostGame*' -g '*Program*' -g '*Physics*' -g '*Renderer*' -g '*Camera*' -g '*Mesh*'\"",
+    "exit": 0
+  },
+  {
+    "eventId": "item_9",
+    "line": 20,
+    "diagnosticExcerpts": [
+      "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/minigame-calibration/artifacts/es/0bba7172508f\\README.md",
+      "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/minigame-calibration/artifacts/es/0bba7172508f\\THIRD-PARTY-NOTICES.md",
+      "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/minigame-calibration/artifacts/es/0bba7172508f\\build\\scene.props"
+    ],
+    "taskId": "m2-bowling",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command \"rg --files 'C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/minigame-calibration/artifacts/es/0bba7172508f' -g '*.md' -g '*.xml' -g '*api*' -g '*API*' -g '*.props'\"",
+    "exit": 0
+  },
+  {
+    "eventId": "item_12",
+    "line": 26,
+    "diagnosticExcerpts": [
+      "Engine.Gameplay.PhysicsFoundationSettings\r",
+      "System.Reflection.ConstructorInfo[]\r",
+      "System.Reflection.PropertyInfo[]\r"
+    ],
+    "taskId": "m2-bowling",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdkPath = (Resolve-Path Game/../../../../es/0bba7172508f).Path\nGet-ChildItem \"$sdkPath/lib/scene-window/coreclr/*.dll\" | ForEach-Object { [void][System.Reflection.Assembly]::LoadFrom($_.FullName) }\n$names = '\"'PrimitiveSceneObject','PrimitiveScene','EcsPhysicsSession','RigidBodyState','RigidBodyDefinition','RigidBody','RigidWorld','PhysicsBody','PhysicsWorld','PhysicsQuaternion','ForwardRenderer','ForwardCamera','InputActionState'\n[AppDomain]::CurrentDomain.GetAssemblies().GetTypes() | Where-Object { \"'$_.IsPublic -and ($_.Name -in $names [excerpt]",
+    "exit": 0
+  },
+  {
+    "eventId": "item_15",
+    "line": 31,
+    "diagnosticExcerpts": [
+      "Engine.Assets.PrimitiveAsset\r",
+      "Engine.Assets.PrimitiveKind Kind\r",
+      "Engine.Assets.PrimitiveDimensions Dimensions\r"
+    ],
+    "taskId": "m2-bowling",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdkPath = (Resolve-Path Game/../../../../es/0bba7172508f).Path\nGet-ChildItem \"$sdkPath/lib/scene-window/coreclr/*.dll\" | ForEach-Object { [void][System.Reflection.Assembly]::LoadFrom($_.FullName) }\n$names = '\"'MutableRigidSession','ContactBody','RigidPlane','PrimitiveFactory','PrimitiveAsset','RigidGeometryKind','BodyImpulse','BodyWrench','RenderSceneBuilder','ForwardRenderer','ForwardRendererSettings','RenderInstanceHandle','TextAssetCache'\n[AppDomain]::CurrentDomain.GetAssemblies().GetTypes() | Where-Object { \"'$_.IsPublic -and $_.Name  [excerpt]",
+    "exit": 0
+  },
+  {
+    "eventId": "item_24",
+    "line": 48,
+    "diagnosticExcerpts": [
+      "You must install or update .NET to run this application.\r",
+      "App: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m2-bowling\\.agent\\8741bfe476b64f92a706c9332d2158fa\\game\\MiniGame.dll\r",
+      "Architecture: x64\r"
+    ],
+    "taskId": "m2-bowling",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'dotnet .agent/8741bfe476b64f92a706c9332d2158fa/game/MiniGame.dll --verify'",
+    "exit": 1
+  },
+  {
+    "eventId": "item_44",
+    "line": 83,
+    "diagnosticExcerpts": [
+      "Engine.Physics.RigidBodyException: RIGID_ANGULAR_SPEED [tick=134,substep=0,body=2,finalOmega=72248708043]\r",
+      "   at Engine.Physics.RigidDynamicsWorld.StepCandidate(IEnumerable`1 wrenches, IEnumerable`1 impulses, JobScheduler scheduler, SolverJobStatisticsBuilder jobStatistics) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Physics\\RigidDynamicsWorld.cs:line 289\r",
+      "   at Engine.Physics.RigidDynamicsWorld.Step(IEnumerable`1 wrenches, IEnumerable`1 impulses) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Physics\\RigidDynamicsWorld.cs:line 135\r"
+    ],
+    "taskId": "m2-bowling",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '. ./Game/../../../../es/0bba7172508f/dotnet-host.ps1\n$bowlingDotnet = Resolve-BinarySdkDotnet -SdkRoot (Resolve-Path Game/../../../../es/0bba7172508f).Path\n$bowlingBuild = (Get-Content agent-tools.jsonl | Select-Object -Last 1 | ConvertFrom-Json).output\n& $bowlingDotnet (Join-Path $bowlingBuild game/MiniGame.dll) --verify'",
+    "exit": 1
+  },
+  {
+    "eventId": "item_49",
+    "line": 93,
+    "diagnosticExcerpts": [
+      "Engine.Physics.RigidBodyException: RIGID_ANGULAR_SPEED [tick=33,substep=0,body=4,finalOmega=74442246397]\r",
+      "   at Engine.Physics.RigidDynamicsWorld.StepCandidate(IEnumerable`1 wrenches, IEnumerable`1 impulses, JobScheduler scheduler, SolverJobStatisticsBuilder jobStatistics) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Physics\\RigidDynamicsWorld.cs:line 289\r",
+      "   at Engine.Physics.RigidDynamicsWorld.Step(IEnumerable`1 wrenches, IEnumerable`1 impulses) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Physics\\RigidDynamicsWorld.cs:line 135\r"
+    ],
+    "taskId": "m2-bowling",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command './play.ps1 -Verify'",
+    "exit": 1
+  },
+  {
+    "eventId": "item_53",
+    "line": 101,
+    "diagnosticExcerpts": [
+      "Engine.Physics.RigidBodyException: RIGID_ANGULAR_SPEED [tick=197,substep=1,body=10,finalOmega=95660648087]\r",
+      "   at Engine.Physics.RigidDynamicsWorld.StepCandidate(IEnumerable`1 wrenches, IEnumerable`1 impulses, JobScheduler scheduler, SolverJobStatisticsBuilder jobStatistics) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Physics\\RigidDynamicsWorld.cs:line 289\r",
+      "   at Engine.Physics.RigidDynamicsWorld.Step(IEnumerable`1 wrenches, IEnumerable`1 impulses) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Physics\\RigidDynamicsWorld.cs:line 135\r"
+    ],
+    "taskId": "m2-bowling",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command './play.ps1 -Verify'",
+    "exit": 1
+  },
+  {
+    "eventId": "item_58",
+    "line": 110,
+    "diagnosticExcerpts": [
+      "Engine.Physics.RigidBodyException: STABILIZATION_V19_MANIFOLD\r",
+      "   at Engine.Physics.RigidDynamicsWorld.ValidateStabilizationV19Profile() in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Physics\\RigidStabilizationSnapshot.cs:line 31\r",
+      "   at Engine.Physics.RigidDynamicsWorld.WithStabilizationV19() in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Physics\\RigidStabilizationSnapshot.cs:line 22\r"
+    ],
+    "taskId": "m2-bowling",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command './play.ps1 -Verify'",
+    "exit": 1
+  },
+  {
+    "eventId": "item_62",
+    "line": 118,
+    "diagnosticExcerpts": [
+      "Engine.Physics.RigidBodyException: STABILIZATION_V19_RESTITUTION\r",
+      "   at Engine.Physics.RigidDynamicsWorld.ValidateStabilizationV19Profile() in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Physics\\RigidStabilizationSnapshot.cs:line 34\r",
+      "   at Engine.Physics.RigidDynamicsWorld.WithStabilizationV19() in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Physics\\RigidStabilizationSnapshot.cs:line 22\r"
+    ],
+    "taskId": "m2-bowling",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command './play.ps1 -Verify'",
+    "exit": 1
+  },
+  {
+    "eventId": "item_66",
+    "line": 126,
+    "diagnosticExcerpts": [
+      "Engine.Physics.RigidBodyException: BODY_STATE_WORLD_PROFILE_UNSUPPORTED\r",
+      "   at Engine.Physics.RigidDynamicsWorld.WithBodyStateChanges(IEnumerable`1 changes) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Physics\\RigidBodyStateChanges.cs:line 47\r",
+      "   at BowlingGame.Step(Int32 moveX, Int32 moveZ, Boolean primary, Boolean reset) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m2-bowling\\Game\\MiniGame.cs:line 81\r"
+    ],
+    "taskId": "m2-bowling",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command './play.ps1 -Verify'",
+    "exit": 1
+  },
+  {
+    "eventId": "item_76",
+    "line": 144,
+    "diagnosticExcerpts": [
+      "First delivery: {\"tick\":256,\"won\":false,\"lost\":false,\"score\":10,\"throws\":1,\"pinsDown\":10,\"ended\":false,\"flightTicks\":0,\"aim\":0,\"downMask\":1023,\"ballX\":0,\"ballY\":0.25,\"ballZ\":0}\r",
+      "PASS: 18 bowling checks; save 2738 bytes; final {\"tick\":512,\"won\":true,\"lost\":false,\"score\":10,\"throws\":2,\"pinsDown\":10,\"ended\":true,\"flightTicks\":0,\"aim\":0,\"downMask\":1023,\"ballX\":0,\"ballY\":0.25,\"ballZ\":0}\r"
+    ],
+    "taskId": "m2-bowling",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command './play.ps1 -Verify'",
+    "exit": 0
+  },
+  {
+    "eventId": "item_78",
+    "line": 147,
+    "diagnosticExcerpts": [
+      "SelfCheck exit=0; self-reported evidence: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m2-bowling\\.agent\\a35f72eca44f4cdb8a9733ae12cecb93\r"
+    ],
+    "taskId": "m2-bowling",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command ./selfcheck.ps1",
+    "exit": 0
+  },
+  {
+    "eventId": "item_5",
+    "line": 12,
+    "diagnosticExcerpts": [
+      "# Scene Host game\r",
+      "蜈ｱ騾哦ame Host繧剃ｽｿ縺・indows繧ｲ繝ｼ繝縲・4Hz縺ｮ蝗ｺ螳壽峩譁ｰ繧定｡ｨ遉ｺ鬆ｻ蠎ｦ縺九ｉ蛻・屬縺励・譖ｴ譁ｰframe縺ｮ蜈･蜉帙ｒ菫晉蕗縲∵ｬ｡縺ｮ蝗ｺ螳嘖tep縺ｧ荳蠎ｦ縺縺鷹←逕ｨ縺吶ｋ縲ゅご繝ｼ繝蛛ｴ縺ｮC#縺ｯHostGame・襲rogram・襲NG writer縺ｮ3file縲Ｃinary SDK菴ｿ逕ｨ譎ゅ・繧ｨ繝ｳ繧ｸ繝ｳ繧ｽ繝ｼ繧ｹ繧辰ompile縺励↑縺・・r",
+      "```powershell\r"
+    ],
+    "taskId": "m3-platformer",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'Get-Content Game/README.md; Get-Content Game/BINARY-SDK.md; Get-Content Game/MiniGame.csproj; Get-ChildItem ../../../../es/0bba7172508f'",
+    "exit": 1
+  },
+  {
+    "eventId": "item_6",
+    "line": 14,
+    "diagnosticExcerpts": [
+      "    繝・ぅ繝ｬ繧ｯ繝医Μ:C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\0bba71725\r",
+      "Mode                 LastWriteTime         Length Name\r",
+      "d----          2026/10/25    15:23                build\r"
+    ],
+    "taskId": "m3-platformer",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'Get-ChildItem ../../../es/0bba7172508f; Get-Content ../../../es/0bba7172508f/README.md; Get-Content ../../../es/0bba7172508f/sources/spec/scene-host-sdk-v1.md; Get-Content ../../../es/0bba7172508f/sources/spec/game-host-v1.md'",
+    "exit": 1
+  },
+  {
+    "eventId": "item_7",
+    "line": 16,
+    "diagnosticExcerpts": [
+      "Get-Content: \r",
+      "   2 |  Get-Content ../../../es/0bba7172508f/templates/scene-host/Program.cs; 窶ｦ\r",
+      "     | 繝代せ 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\0bba7172508f\\templates\\scene-host\\Program.cs' 縺ｯ蟄伜惠縺励↑縺・◆繧√∬ｦ九▽縺九ｊ縺ｾ縺帙ｓ縲・r"
+    ],
+    "taskId": "m3-platformer",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'Get-Content ../../../es/0bba7172508f/templates/scene-host/Program.cs; Get-Content ../../../es/0bba7172508f/templates/scene-host/HostGame.cs; Get-ChildItem ../../../es/0bba7172508f/lib -Recurse -Filter *.xml; Get-Content ../../../es/0bba7172508f/build/profiles/scene-host-v1.props'",
+    "exit": 0
+  },
+  {
+    "eventId": "item_9",
+    "line": 20,
+    "diagnosticExcerpts": [
+      "using Samples.Scene;\r",
+      "using System.Diagnostics;\r",
+      "using System.Numerics;\r"
+    ],
+    "taskId": "m3-platformer",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'Get-Content ../../../es/0bba7172508f/templates/scene-host/Program.cs.template; Get-Content ../../../es/0bba7172508f/templates/scene-host/HostGame.cs.template'",
+    "exit": 0
+  },
+  {
+    "eventId": "item_14",
+    "line": 29,
+    "diagnosticExcerpts": [
+      "using System.Numerics;\r",
+      "using Engine.Assets;\r",
+      "using Engine.Gameplay;\r"
+    ],
+    "taskId": "m3-platformer",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command \"Get-Content ../../../es/0bba7172508f/templates/scene-game/SceneCapture.cs.template | Select-Object -First 125; rg -n 'InputActionBinding|\\\\.Held|\\\\.IsDown|\\\\.Down' ../../../es/0bba7172508f/templates/scene-window/Program.cs.template\"",
+    "exit": 0
+  },
+  {
+    "eventId": "item_18",
+    "line": 36,
+    "diagnosticExcerpts": [
+      "Build exit=0; self-reported evidence: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m3-platformer\\.agent\\63a954d2ec6c4982b1482ccd35a82335\r"
+    ],
+    "taskId": "m3-platformer",
+    "commandExcerpt": "Source-writing command omitted; original command is in the protected transcript at this line/event.",
+    "exit": 0
+  },
+  {
+    "eventId": "item_19",
+    "line": 40,
+    "diagnosticExcerpts": [
+      "SelfCheck exit=0; self-reported evidence: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m3-platformer\\.agent\\f718aa61679648f190a13cfadb109740\r"
+    ],
+    "taskId": "m3-platformer",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command ./selfcheck.ps1",
+    "exit": 0
+  },
+  {
+    "eventId": "item_24",
+    "line": 47,
+    "diagnosticExcerpts": [
+      "../../../es/0bba7172508f/templates/scene-flow/Program.cs.template:28:var input=new InputActionMap(FreeCameraController.DefaultBindings.Concat(UiInteraction.DefaultBindings).Concat(new[]{new InputActionBinding(\"app.exit\",InputSource.Keyboard,\"key-79\"),new InputActionBinding(\"scene.next\",InputSource.Keyboard,\"n\"),new InputActionBinding(\"scene.fail\",InputSource.Keyboard,\"b\")}));\r",
+      "../../../es/0bba7172508f/templates/scene-flow/Program.cs.template:61:        if(snapshot[\"app.exit\"].Pressed){window.Close();break;}\r",
+      "../../../es/0bba7172508f/templates/scene-flow/Program.cs.template:111:        if(test&&frame>=60){Tap(0x79);if(!window.PumpEvents()[\"app.exit\"].Pressed)throw new Exception(\"F10_EXIT_NOT_BOUND\");window.Close();break;}\r"
+    ],
+    "taskId": "m3-platformer",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command \"rg -n '\\\"escape\\\"|\\\"esc\\\"|app.exit' ../../../es/0bba7172508f/templates/scene-window/Program.cs.template ../../../es/0bba7172508f/templates/scene-flow/Program.cs.template; \"'$playRoot=(Get-Location).Path; $productPath=Join-Path $playRoot '\"'.agent/f718aa61679648f190a13cfadb109740/game/MiniGame.dll'; \"'$shaderPath=(Resolve-Path '\"'../../../es/0bba7172508f/shaders').Path; \"'$proc=Start-Process -FilePath '\"'C:/Program Files/dotnet/dotnet.exe' -ArgumentList @(\"'$productPath,$shaderPath) -WorkingDirectory $playRoot -WindowStyle Hidden -RedirectS [excerpt]",
+    "exit": 0
+  },
+  {
+    "eventId": "item_25",
+    "line": 49,
+    "diagnosticExcerpts": [
+      "#Requires -Version 7.0\r",
+      "function Resolve-BinarySdkDotnet {\r",
+      "    [CmdletBinding()]\r"
+    ],
+    "taskId": "m3-platformer",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'Get-Content ../../../es/0bba7172508f/dotnet-host.ps1; Get-Content ../../../es/0bba7172508f/build-game.ps1 | Select-Object -First 65'",
+    "exit": 0
+  },
+  {
+    "eventId": "item_26",
+    "line": 55,
+    "diagnosticExcerpts": [
+      "False\r",
+      "Running process=39944 Window=0\r",
+      "False\r"
+    ],
+    "taskId": "m3-platformer",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '. ../../../es/0bba7172508f/dotnet-host.ps1\n$playRoot=(Get-Location).Path\n$sdkRoot=(Resolve-Path '\"'../../../es/0bba7172508f').Path\n\"'$dotnetHost=Resolve-BinarySdkDotnet -SdkRoot $sdkRoot\n$dotnetHost | Set-Content .cache/dotnet-path.txt\n$proc=Start-Process -FilePath $dotnetHost -ArgumentList @((Join-Path $playRoot '\"'.agent/f718aa61679648f190a13cfadb109740/game/MiniGame.dll'),(Join-Path \"'$sdkRoot '\"'shaders')) -WorkingDirectory \"'$playRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $playRoot '\"'play.stdout.log') -RedirectStanda [excerpt]",
+    "exit": 0
+  },
+  {
+    "eventId": "item_6",
+    "line": 14,
+    "diagnosticExcerpts": [
+      "# Engine binary SDK (Windows x64 / Browser Host)\r",
+      "G7 SSGI preset: `new-ssgi-game.ps1 -Name MyGi -OutputDirectory MyGi` creates an opaque single-bounce GI game using the same browser-surface DLL profile. Build with `build-game.ps1 -Project MyGi -Runtime CoreCLR|NativeAOT|Wasm`. Windows G and the browser SSGI button toggle indirect diffuse light. The preset includes half-resolution bounded ray tracing, current-frame depth/normal filtering, and GPU checks for black/constant HDR donors and metallic receivers. Temporal accumulation, offscreen GI and full-frame performance certification remain separate work.\r",
+      "G7 SSGI temporal preset: new-ssgi-temporal-game.ps1 creates a static-world camera-reprojected GI example. It adds two typed ceil-half histories, exact ObjectId / depth / normal rejection, clamping and a deterministic successful-frame sampling sequence. Windows G / T and browser SSGI / accumulation buttons compare modes. Geometry, lights and LOD changes use conservative history rejection; moving-geometry reprojection, Hi-Z, offscreen GI and full-frame FPS certification remain future work.\r"
+    ],
+    "taskId": "m4-wave-defense",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdk = (Resolve-Path '\"'Game\\\\..\\\\..\\\\..\\\\..\\\\es\\\\0bba7172508f').Path; Get-Content \\\"\"'$sdk'\"\\\\README.md\\\"; rg --files \\\"\"'$sdk'\"\\\\docs\\\" \\\"\"'$sdk'\"\\\\sources\\\\spec\\\" \\\"\"'$sdk'\"\\\\templates\\\" -g '*.md' -g 'Program.cs' -g 'HostGame.cs'\"",
+    "exit": 1
+  },
+  {
+    "eventId": "item_9",
+    "line": 20,
+    "diagnosticExcerpts": [
+      "using System.Numerics;\r",
+      "using System.Security.Cryptography;\r",
+      "using Engine.Assets;\r"
+    ],
+    "taskId": "m4-wave-defense",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdk = (Resolve-Path '\"'Game\\\\..\\\\..\\\\..\\\\..\\\\es\\\\0bba7172508f').Path; Get-Content \\\"\"'$sdk'\"\\\\templates\\\\scene-host\\\\HostGame.cs.template\\\"; Get-Content \\\"\"'$sdk'\"\\\\templates\\\\scene-host\\\\Program.cs.template\\\"; Get-Content \\\"\"'$sdk'\"\\\\templates\\\\scene-ui\\\\README.md\\\"\"",
+    "exit": 0
+  },
+  {
+    "eventId": "item_10",
+    "line": 22,
+    "diagnosticExcerpts": [
+      "Get-Content: \r",
+      "   2 |  窶ｦ 08f').Path; Get-Content \"$sdk\\templates\\scene-spawn-wave\\SceneGame.cs 窶ｦ\r",
+      "     | 繝代せ 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\0bba7172508f\\templates\\scene-spawn-wave\\SceneGame.cs.template' 縺ｯ蟄伜惠縺励↑縺・◆繧√∬ｦ九▽縺九ｊ縺ｾ縺帙ｓ縲・r"
+    ],
+    "taskId": "m4-wave-defense",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdk = (Resolve-Path '\"'Game\\\\..\\\\..\\\\..\\\\..\\\\es\\\\0bba7172508f').Path; Get-Content \\\"\"'$sdk'\"\\\\templates\\\\scene-spawn-wave\\\\SceneGame.cs.template\\\"; rg -n 'AddMesh|AddPrimitive|SetTransform|SetLocal|RenderSceneBuilder|CaptureDiagnostic|Render\\\\(' \\\"\"'$sdk'\"\\\\templates\\\\scene-game\\\" \\\"\"'$sdk'\"\\\\templates\\\\scene-combat\\\" \\\"\"'$sdk'\"\\\\templates\\\\scene-spawn-wave\\\"; Get-Content \\\"\"'$sdk'\"\\\\build\\\\profiles\\\\scene-host-v1.props\\\"; Get-ChildItem \\\"\"'$sdk'\"\\\\lib\\\" -Recurse | Select-Object -First 22\"",
+    "exit": 0
+  },
+  {
+    "eventId": "item_14",
+    "line": 29,
+    "diagnosticExcerpts": [
+      "Build exit=1; self-reported evidence: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m4-wave-defense\\.agent\\b94accacfd624c0fa92f897a77cc37d1\r"
+    ],
+    "taskId": "m4-wave-defense",
+    "commandExcerpt": "Source-writing command omitted; original command is in the protected transcript at this line/event.",
+    "exit": 1
+  },
+  {
+    "eventId": "item_17",
+    "line": 35,
+    "diagnosticExcerpts": [
+      "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\0bba7172508f\\templates\\browser-host\\Verification.cs.template:24:        Advance(Packet(50000,[Key(\"KeyD\",1)],[new(1,InputSource.Mouse,0,PointerEventKind.Down,50,20,PointerButton.Primary)]));\r",
+      "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\0bba7172508f\\templates\\browser-scene\\Verification.cs.template:24:        Advance(Packet(50000,[Key(\"KeyD\",1)],[new(1,InputSource.Mouse,0,PointerEventKind.Down,50,20,PointerButton.Primary)]));\r",
+      "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\0bba7172508f\\templates\\browser-host\\HostLab.cs.template:54:            PointerDowns+=input.Pointers.Count(p=>p.Kind==PointerEventKind.Down);\r"
+    ],
+    "taskId": "m4-wave-defense",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdk = (Resolve-Path '\"'Game\\\\..\\\\..\\\\..\\\\..\\\\es\\\\0bba7172508f').Path; rg -n '\\\\.(Down|IsDown|Value|Held)' \\\"\"'$sdk'\"\\\\templates\\\" -g '*.template' | Select-Object -First 30\"",
+    "exit": 0
+  },
+  {
+    "eventId": "item_18",
+    "line": 37,
+    "diagnosticExcerpts": [
+      "Build exit=0; self-reported evidence: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m4-wave-defense\\.agent\\aac19d33dfa9400ca7a0269c9831d6e2\r"
+    ],
+    "taskId": "m4-wave-defense",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command \"(Get-Content Game\\\\Program.cs -Raw).Replace('.Held','.Active') | Set-Content Game\\\\Program.cs\npwsh -NoProfile -File .\\\\build.ps1\"",
+    "exit": 0
+  },
+  {
+    "eventId": "item_26",
+    "line": 55,
+    "diagnosticExcerpts": [
+      "Unhandled exception. Engine.Assets.TextAssetException: TEXT_LAYOUT_OVERFLOW\r",
+      "   at Engine.Assets.WindowsTextRasterizer.Cook(String text, TextCookOptions options) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Assets\\WindowsTextRasterizer.cs:line 51\r",
+      "   at Engine.Assets.TextAssetCache.GetOrCook(String text, TextCookOptions options) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Assets\\TextAssetCache.cs:line 39\r"
+    ],
+    "taskId": "m4-wave-defense",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdk = (Resolve-Path '\"'Game\\\\..\\\\..\\\\..\\\\..\\\\es\\\\0bba7172508f').Path; . \\\"\"'$sdk'\"\\\\dotnet-host.ps1\\\"; \"'$env:DOTNET_CLI_HOME = Join-Path $PWD '\"'.cache\\\\d'; \"'$env:TEMP = Join-Path $PWD '\"'.cache\\\\t'; \"'$env:TMP=$env:TEMP; $hostExe = Resolve-BinarySdkDotnet -SdkRoot $sdk; & $hostExe '\"'.agent\\\\6b78497da2e54f08b1a1db266fe39724\\\\game\\\\MiniGame.dll' \\\"\"'$sdk'\"\\\\shaders\\\"\"",
+    "exit": 1
+  },
+  {
+    "eventId": "item_34",
+    "line": 66,
+    "diagnosticExcerpts": [
+      "SENTINEL: renderer and window ready.\r",
+      "SENTINEL: first frame presented.\r",
+      "SENTINEL: 8 frames presented; smoke test passed.\r"
+    ],
+    "taskId": "m4-wave-defense",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command \"pwsh -NoProfile -File .\\\\launch.ps1 -SmokeTest\"",
+    "exit": 0
+  },
+  {
+    "eventId": "item_37",
+    "line": 71,
+    "diagnosticExcerpts": [
+      "Exception: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m4-wave-defense\\verify-state.ps1:7\r",
+      "   7 |  窶ｦ , [string]$label) { if (-not $condition) { throw \"FAILED: $label\" } }\r",
+      "     | FAILED: next wave after 32 ticks\r"
+    ],
+    "taskId": "m4-wave-defense",
+    "commandExcerpt": "Source-writing command omitted; original command is in the protected transcript at this line/event.",
+    "exit": 1
+  },
+  {
+    "eventId": "item_39",
+    "line": 75,
+    "diagnosticExcerpts": [
+      "PASS: movement, cooldown, 32-tick wave delay, exact Save/Load, deterministic continuation, single kills, restart and reset latch.\r"
+    ],
+    "taskId": "m4-wave-defense",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$script = Get-Content verify-state.ps1 -Raw; $script = $script.Replace('\"'\"'$game.Wave -eq 2 -and $game.Enemies.Count -eq 4'\"','\"'$game.Wave -eq 2 -and ($game.Enemies.Count + $game.Score) -eq 7'\"'); Set-Content verify-state.ps1 \"'$script\npwsh -NoProfile -File .'\"\\\\verify-state.ps1 | Tee-Object -FilePath .agent\\\\state-verification.log\"",
+    "exit": 0
+  },
+  {
+    "eventId": "item_6",
+    "line": 14,
+    "diagnosticExcerpts": [
+      "<Project><Import Project=\"$(MSBuildThisFileDirectory)../scene-window.props\" /></Project>\r",
+      "    繝・ぅ繝ｬ繧ｯ繝医Μ:C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\0bba71725\r",
+      "08f\\templates\\scene-host\r"
+    ],
+    "taskId": "m5-bbq",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdk = (Resolve-Path Game/../../../../es/0bba7172508f).Path; Get-Content \"$sdk/build/profiles/scene-host-v1.props\"; Get-ChildItem \"$sdk/templates/scene-host\"; Get-Content \"$sdk/templates/scene-host/HostGame.cs\"; Get-Content \"$sdk/templates/scene-host/Program.cs\"'",
+    "exit": 1
+  },
+  {
+    "eventId": "item_7",
+    "line": 16,
+    "diagnosticExcerpts": [
+      "using System.Numerics;\r",
+      "using System.Security.Cryptography;\r",
+      "using Engine.Assets;\r"
+    ],
+    "taskId": "m5-bbq",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdk = (Resolve-Path Game/../../../../es/0bba7172508f).Path; Get-Content \"$sdk/templates/scene-host/HostGame.cs.template\"; Get-Content \"$sdk/templates/scene-host/Program.cs.template\"; Get-Content \"$sdk/build/scene-window.props\"; Get-ChildItem \"$sdk/lib\" -Recurse -Filter *.xml | Select-Object FullName'",
+    "exit": 0
+  },
+  {
+    "eventId": "item_9",
+    "line": 20,
+    "diagnosticExcerpts": [
+      "using System.Numerics;\r",
+      "using Engine.Assets;\r",
+      "using Engine.Gameplay;\r"
+    ],
+    "taskId": "m5-bbq",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdk = (Resolve-Path Game/../../../../es/0bba7172508f).Path; Get-Content \"$sdk/templates/scene-game/SceneCapture.cs.template\"; Get-Content \"$sdk/templates/scene-window/Program.cs.template\" -TotalCount 65; rg -n \"SetMaterial|AddPrimitive|AddMesh|AddMaterial|AddInstance|'\"\\\\.Held|\\\\.Down|IsDown\\\" \\\"\"'$sdk/templates\" -g '\"'*.cs.template' | Select-Object -First 65; Get-ChildItem \\\"\"'$sdk\" -Directory'",
+    "exit": 0
+  },
+  {
+    "eventId": "item_11",
+    "line": 23,
+    "diagnosticExcerpts": [
+      "        if(input[\"app.exit\"].Pressed){window.Close();break;}\r",
+      "        bool validSurface=nextViewport.Width>0&&nextViewport.Height>0;\r",
+      "        resized|=viewport.Width!=nextViewport.Width||viewport.Height!=nextViewport.Height;viewport=nextViewport;\r"
+    ],
+    "taskId": "m5-bbq",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdk = (Resolve-Path Game/../../../../es/0bba7172508f).Path; Get-Content \"$sdk/templates/scene-window/Program.cs.template\" | Select-Object -Skip 100 -First 48; Get-Content \"$sdk/templates/browser-surface/SceneDemo.cs.template\" -TotalCount 80; Get-Content \"$sdk/templates/browser-host/HostLab.cs.template\" | Select-Object -Skip 45 -First 18; Get-Content run.json'",
+    "exit": 0
+  },
+  {
+    "eventId": "item_16",
+    "line": 34,
+    "diagnosticExcerpts": [
+      "SelfCheck exit=0; self-reported evidence: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m5-bbq\\.agent\\54068b9ea3b94e33b0cf9bd1f3edba81\r"
+    ],
+    "taskId": "m5-bbq",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'pwsh -NoProfile -File ./selfcheck.ps1'",
+    "exit": 0
+  },
+  {
+    "eventId": "item_21",
+    "line": 52,
+    "diagnosticExcerpts": [
+      "Unhandled exception. Engine.Rendering.RenderContractException: SCENE_BUILDER_OBJECT_ID\r",
+      "   at Engine.Rendering.RenderSceneBuilder.AddInstance(String id, String meshId, String materialId, Matrix4x4 world, UInt32 objectId, Boolean castShadow) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Rendering\\RenderSceneBuilder.cs:line 233\r",
+      "   at BarbecueView.Box(String id, String material, Vector3 scale, Vector3 pos, UInt32 objectId) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-workspaces\\r2\\m5-bbq\\Game\\HostGame.cs:line 73\r"
+    ],
+    "taskId": "m5-bbq",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command \"& 'C:/Users/tiger/UnityProj/LLMGameEngine/.tools/dotnet/dotnet.exe' ./.agent/54068b9ea3b94e33b0cf9bd1f3edba81/game/MiniGame.dll (Resolve-Path Game/../../../../es/0bba7172508f/shaders).Path --smoke-test\"",
+    "exit": 1
+  },
+  {
+    "eventId": "item_25",
+    "line": 53,
+    "diagnosticExcerpts": [
+      "Unhandled exception. Engine.Rendering.RenderContractException: INSTANCE_INVALID\r",
+      "   at Engine.Rendering.RenderSceneBuilder.Transform(Matrix4x4 world) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Rendering\\RenderSceneBuilder.cs:line 363\r",
+      "   at Engine.Rendering.RenderSceneBuilder.SetTransform(String id, Matrix4x4 world) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Rendering\\RenderSceneBuilder.cs:line 243\r"
+    ],
+    "taskId": "m5-bbq",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command \"& 'C:/Users/tiger/UnityProj/LLMGameEngine/.tools/dotnet/dotnet.exe' ./.agent/2014afffff7d4a9c924aadf90038043b/game/MiniGame.dll (Resolve-Path Game/../../../../es/0bba7172508f/shaders).Path --smoke-test\"",
+    "exit": 1
+  },
+  {
+    "eventId": "item_29",
+    "line": 56,
+    "diagnosticExcerpts": [
+      "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\0bba7172508f/templates/scene-ui/Program.cs.template:18:Texture2DAsset Text(string value, int width = 390, int height = 60, float size = 26) => textCache.GetOrCook(value, new(FontSize: size, Width: width, Height: height)).Texture;\r",
+      "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\0bba7172508f/templates/scene-ui/Program.cs.template:19:var titleOptions = new TextCookOptions(FontSize: 29, Width: 390, Height: 60);\r",
+      "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\0bba7172508f/templates\\scene-host\\HostGame.cs.template:63:    private Texture2DAsset Texture(string s)=>text.GetOrCook(s,new(FontSize:18,Width:556,Height:150,Padding:0)).Texture;\r"
+    ],
+    "taskId": "m5-bbq",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdk=(Resolve-Path Game/../../../../es/0bba7172508f).Path; rg -n \"TextCookOptions|FontSize:|Width:\" \"$sdk/templates/scene-ui/Program.cs.template\" \"$sdk/templates\" -g '\"'*.cs.template' | Select-Object -First 35; \"'$PSVersionTable; Get-Content Game/HostGame.cs | Select-Object -Skip 124 -First 10'",
+    "exit": 0
+  },
+  {
+    "eventId": "item_30",
+    "line": 58,
+    "diagnosticExcerpts": [
+      "System.Reflection.ConstructorInfo[]\r",
+      "Name          PropertyType\r",
+      "FontFamily    System.String\r"
+    ],
+    "taskId": "m5-bbq",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdk=(Resolve-Path Game/../../../../es/0bba7172508f).Path; [void][Reflection.Assembly]::LoadFrom(\"$sdk/lib/scene-window/coreclr/Engine.Assets.dll\"); [Engine.Assets.TextCookOptions].GetConstructors().ToString(); [Engine.Assets.TextCookOptions].GetProperties() | Select-Object Name,PropertyType; [Engine.Assets.TextCookOptions].GetMethod('\"'Validate').GetMethodBody().GetILAsByteArray() | Format-Hex\"",
+    "exit": 1
+  },
+  {
+    "eventId": "item_31",
+    "line": 60,
+    "diagnosticExcerpts": [
+      "FontFamily Yu Gothic UI\r",
+      "FontSize 32\r",
+      "Width 512\r"
+    ],
+    "taskId": "m5-bbq",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command '$sdk=(Resolve-Path Game/../../../../es/0bba7172508f).Path; [void][Reflection.Assembly]::LoadFrom(\"$sdk/lib/scene-window/coreclr/Engine.Assets.dll\"); $ctor=[Engine.Assets.TextCookOptions].GetConstructors()[0]; $ctor.GetParameters() | ForEach-Object { \"$($_.Name) $($_.DefaultValue)\" }; $validate=[Engine.Assets.TextCookOptions].GetMethod('\"'Validate',[Reflection.BindingFlags]'Instance,NonPublic'); foreach(\"'$width in 556,1232,1600,1814) { $values=@($ctor.GetParameters() | ForEach-Object {$_.DefaultValue}); $values[1]=[float]27; $values[2]=$wi [excerpt]",
+    "exit": 0
+  },
+  {
+    "eventId": "item_28",
+    "line": 64,
+    "diagnosticExcerpts": [
+      "Unhandled exception. Engine.Assets.TextAssetException: TEXT_OPTIONS\r",
+      "   at Engine.Assets.TextCookOptions.Validate() in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Assets\\TextAsset.cs:line 21\r",
+      "   at Engine.Assets.TextAssetCache.GetOrCook(String text, TextCookOptions options) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\src\\Engine.Assets\\TextAssetCache.cs:line 30\r"
+    ],
+    "taskId": "m5-bbq",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command \"& 'C:/Users/tiger/UnityProj/LLMGameEngine/.tools/dotnet/dotnet.exe' ./.agent/5a0ee242c2d04657b1459106bba434c4/game/MiniGame.dll (Resolve-Path Game/../../../../es/0bba7172508f/shaders).Path --smoke-test\"",
+    "exit": 1
+  },
+  {
+    "eventId": "item_35",
+    "line": 68,
+    "diagnosticExcerpts": [
+      "Renderer smoke test passed: 90 frames presented, state {\"tick\":0,\"won\":false,\"lost\":false,\"score\":0,\"cooked\":0,\"burned\":0,\"selected\":0,\"primaryDown\":false,\"meat\":[{\"sideA\":0,\"sideB\":0,\"contact\":0,\"completed\":false},{\"sideA\":0,\"sideB\":0,\"contact\":0,\"completed\":false},{\"sideA\":0,\"sideB\":0,\"contact\":0,\"completed\":false}]}\r"
+    ],
+    "taskId": "m5-bbq",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command \"& 'C:/Users/tiger/UnityProj/LLMGameEngine/.tools/dotnet/dotnet.exe' ./.agent/b2d83d385076419589d2c41a92497361/game/MiniGame.dll (Resolve-Path Game/../../../../es/0bba7172508f/shaders).Path --smoke-test\"",
+    "exit": 0
+  },
+  {
+    "eventId": "item_40",
+    "line": 77,
+    "diagnosticExcerpts": [
+      "Renderer smoke test passed: 938 frames presented, state {\"tick\":400,\"won\":false,\"lost\":true,\"score\":0,\"cooked\":0,\"burned\":3,\"selected\":0,\"primaryDown\":false,\"meat\":[{\"sideA\":6,\"sideB\":0,\"contact\":0,\"completed\":false},{\"sideA\":6,\"sideB\":0,\"contact\":0,\"completed\":false},{\"sideA\":6,\"sideB\":0,\"contact\":0,\"completed\":false}]}\r"
+    ],
+    "taskId": "m5-bbq",
+    "commandExcerpt": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'pwsh -NoProfile -File ./run.ps1 -SmokeTest'",
+    "exit": 0
+  }
+]

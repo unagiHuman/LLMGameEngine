@@ -1,3 +1,18 @@
+2026-10-26：[第1段階D GPU選択修正](plans/engine-limits-phase1d-progress.md#2026-10-26gpu選択の番号依存を修正)。実ドライバー選択・UUID重複排除を追加。今回の確認・公開結果は専用報告を参照。
+
+2026-10-26：[エンジン上限 第1段階D](plans/engine-limits-phase1d-progress.md)を実装。LiveのModule明示予算・背景Reload・I診断、ConsoleのDPV7／TPB3・予算継承・保存復元、Catalog v91／Color Plan36、公開取得APIとSourceなしSDK例を接続。旧preset・const・既定・親予算は維持し、WebGPUの新方式は明示拒否。
+Catalog／API83条件・全体31,603byte、Live12＋別process復元4条件、Console新DPV7／TPB3各10・旧DPV1 7条件、NativeAOT Console＋CoreCLR runnerのTPB3 10条件、A・B75／C41条件と全回収を確認。Sourceなし・新規cacheのSDK例はCoreCLR／NativeAOT各141資源／139Pass・画像hash一致・全回収。brk1は32入力の予算宣言1行だけ変更し4Present・29作者Pass／5History・全回収。画質・時間品質・全frame60FPSは未受理。
+作業はcodex/engine-limits-phase1d／artifacts/worktrees/engine-limits。ユーザー指定によりこのbranchへのcommitのみ。engineへのmerge、push、SDK公開なし。通常locked Buildの基点依存不整合、長期メモリ逼迫、他Target等は専用進捗へ保持する。
+
+2026-10-26：[エンジン上限 第1段階C](plans/engine-limits-phase1c-progress.md)を実装。Shader製品の明示入力予算、DPV7／TPB3、保存／展開／byte-plane一時量、Cook／driver cacheの予算と退役を接続。旧preset・既定・旧writer・親checkpoint／wireの上限は維持。
+CoreCLR／NativeAOTの各46＋保存代表200＋A・B75条件、各38 teardownのlive／allocation0を確認。Source1,256,118byte、合成SPIR-V1,200,000byte、25Shader／展開21,949,373byteの保存・別process復元・実GPU、拒否時の旧owner／History保持。旧DPV1〜6／TPB1・2／SPB・SPVの25fileは新旧DLLの結果とhash一致、新形式は旧readerでsizeまたはmagic／version拒否。
+roller v3の最大Shader相当を専用コピーでDeviceBudget Cookし1,037,404byte。画質・時間品質・60FPSは未受理。Catalog／Console・Liveの親encoding／SDK・Web公開統合、IR2MiB・Material実ABI等の残る包絡はD以後へ継続。
+作業はcodex/engine-limits-phase1c／artifacts/worktrees/engine-limits。今回のユーザー指定によりこのbranchへのcommitのみ。engineへのmerge、push、SDK公開なし。
+
+2026-10-26：[エンジン上限 第1段階A・B](plans/engine-limits-phase1ab-progress.md)を実装。実device能力・heap budget、明示DeviceBudgetと旧owner重複を含む確保検査、Graph／作者／Shaderの件数枠から入力・メモリ予算への切替を追加。旧preset・既定・旧schema／binary入口は維持。
+CoreCLR／NativeAOT各75条件・両GPUの353資源／180Pass、Native33／nodes4097／資源9、33Buffer／7History、再利用index0／32／64、候補拒否と旧History保持・各8全回収を確認。旧2例47／88条件・PNG3枚／Graph／native量は基点1292d4cと一致。
+海brk1相当は専用コピーのpreset宣言だけを変更し4Present、29作者Pass／5History、producer952／952・consumer25／25・全回収。画質・時間品質・60FPSは未受理。Shader／保存／cacheとLive／Catalog／SDK反映はC・Dへ継続。
+作業はcodex/engine-limits-phase1ab／artifacts/worktrees/engine-limits。ユーザーの今回指定によりこのbranchへのcommitのみ。engineへのmerge、push、SDK公開なし。
 Unityのプロフェッショナル
 エンジニアであり、プランナーであり、デザイナーである。
 レベルデザイン、UIデザイン、プログラミングの領域に精通している。
@@ -16,6 +31,9 @@ Unityのプロフェッショナル
 
 ## 現在地
 
+- 最終目標：自然環境で鹿肉をバーベキューするゲーム。[評価計画](plans/llm-3d-minigame-evaluation-plan.md)。
+- 当面の目標：改善v2のr4は10/10、v3のr5は9/10。既存記録で平均token+21.8%・時間+2.7%、検索の署名空行・m2正式30秒timeout・m5追加入力検査の負担を特定。r5途中のSDK差と少数試行で因果効果は未確定、新LLM runなし。[第4回分析](artifacts/llm-minigame-eval/round4/report.md)。
+
 - 描画：SSGI受信面filterまで。[進捗](plans/instant-game-ssgi-surface-filter-progress.md)／[履歴](plans/history/rendering.md)。境界・少数ray品質、60FPSは継続。
 - 海：連続座標場による沿岸泡の改善。[進捗](plans/tidal-foam-shape-flow-progress.md)／[履歴](plans/history/ocean.md)。形態・自然破断は未受理。
 - 自然：N2樹木品質v3の不規則な層・葉房・樹皮まで。[進捗](plans/nature-tree-quality-progress.md)／[履歴](plans/history/nature.md)。card面・草proxy・時間品質、写実品質と全frame60FPSは継続・未受理。
@@ -23,7 +41,7 @@ Unityのプロフェッショナル
 - 物理：2D Collider／Trigger／Characterまで。[進捗](plans/instant-game-physics2d-progress.md)／[履歴](plans/history/physics.md)。固定品質・保存契約を維持し、長期64Hzは未達。
 - Gameplay／Web：G7 LOD crossfadeと追加入力確認まで。[進捗](plans/instant-game-lod-crossfade-progress.md)／[履歴](plans/history/gameplay-instant-game.md)。全49カテゴリの完成とは区別。
 - Thread／Live：ゲーム所有Cook／明示ReloadをSDKへ接続。[進捗](plans/instant-game-cook-reload-progress.md)／[履歴](plans/history/render-thread-live.md)。限定受入範囲を維持。
-- Build／SDK：Surface toolをlocked Cook profileへ修正、通常SDK v5・Showcase CoreCLR 2本・CPU28確認成功、tracked lock259本不変。[報告](artifacts/engine-followup/report.md)／[履歴](plans/history/build-sdk.md)。評価基盤工程は次。
+- Build／SDK：[負担軽減v4](plans/engine-llm-burden-v4-progress.md)1〜5を実装・主要確認（manifest v6、公開証拠は専用報告）。[LLM burden v3](plans/engine-llm-burden-v3-progress.md)を1〜7の順で実装・主要確認。物理preview／Text50／receipt7経路／checkpoint14、公開SDKの結果は専用報告へ。 [LLM friction改善](plans/engine-llm-friction-progress.md)1〜7の主要経路を確認、SDK公開証拠は報告参照。SDK v5／Showcase 2本／CPU28成功。公開SDKで参照5本の全10case・GPU／通常入力、負例5本・隔離ダミーを確認、LLM run0。[校正報告](artifacts/llm-minigame-eval/calibration-v1/report.md)／[履歴](plans/history/build-sdk.md)。 [v2進捗](plans/engine-llm-friction-v2-progress.md)：作業指示1〜6を実装・代表確認、統合／公開SDKの結果は専用報告へ。
 - その他：[現在の週](plans/current-week.md)／[履歴](plans/history/misc.md)。過去の「現在地」「次」は各時点の記録。
 
 作業の結果は専用の進捗文書と plans/history/ に書き、AGENTS.md には現在地の1行だけを更新する。
@@ -85,6 +103,8 @@ Unityのプロフェッショナル
 ## ブランチ運用
 
 エンジン変更は `engine` に集約する。ゲーム・実験はそこから分岐し、共通変更を小さく戻す。同時利用worktreeは原則3以下。詳細は[運用仕様](spec/git-branch-workflow-v1.md)。ブランチ削除にはユーザー承認を要する。
+
+2026-10-25・ユーザー指定：**エンジン本体の改良や、他セッションの作業でエンジンに反映すべき部分は、必ず `engine` へマージする。マージ・push後は `eng/publish-engine-sdk.ps1` でビルドしたSDKを `C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\engine-sdk\` へ公開する。どのセッションでもゲームを作成するときは `artifacts/engine-sdk/current.json` が指す公開済みエンジンビルドを参照する**（エンジンsourceを直接参照してゲームを作らない）。手順は[エンジンビルドの公開・参照](spec/engine-sdk-publication-v1.md)。
 
 ## 証拠の保存
 

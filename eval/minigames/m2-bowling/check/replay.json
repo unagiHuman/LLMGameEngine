@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "taskId": "m2-bowling",
+  "tickRate": 64,
+  "cases": [
+    {
+      "id": "two-throws-save",
+      "segments": [
+        {
+          "ticks": 1,
+          "primary": true
+        },
+        {
+          "expect": {
+            "ended": false,
+            "throws": 1
+          },
+          "ticks": 255,
+          "saveRestore": true
+        },
+        {
+          "ticks": 1,
+          "primary": true
+        },
+        {
+          "ticks": 255
+        }
+      ],
+      "capture": true,
+      "initial": {
+        "ended": false,
+        "won": false,
+        "score": 0,
+        "lost": false,
+        "throws": 0
+      },
+      "final": {
+        "score": {
+          "min": 1,
+          "max": 10
+        },
+        "won": true,
+        "lost": false,
+        "ended": true,
+        "throws": 2,
+        "pinsDown": {
+          "min": 1,
+          "max": 10
+        }
+      }
+    },
+    {
+      "id": "reset",
+      "segments": [
+        {
+          "ticks": 1,
+          "primary": true
+        },
+        {
+          "ticks": 255
+        },
+        {
+          "ticks": 1,
+          "reset": true
+        }
+      ],
+      "final": {
+        "score": 0,
+        "won": false,
+        "lost": false,
+        "ended": false,
+        "throws": 0,
+        "pinsDown": 0
+      },
+      "initial": {
+        "score": 0,
+        "throws": 0
+      }
+    }
+  ]
+}

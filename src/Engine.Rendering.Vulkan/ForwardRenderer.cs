@@ -12,7 +12,7 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed record UiOverlayShaderPaths(string Vertex,string Fragment);
 public sealed record ForwardShaderPaths(string Vertex,string Fragment,string ShadowVertex,string UiVertex,string UiFragment,string ReflectionJson)
-{ public UiOverlayShaderPaths? OverlayShaders {get;init;} public MaterialShaderPackage? MaterialPackage { get; init; } public MaterialProgramLibrary? MaterialPrograms { get; init; } internal SpirvAsset? OwnedUiVertex { get; init; } internal SpirvAsset? OwnedUiFragment { get; init; } public byte[]? InitialForwardFragmentPayload{get;init;} public string? InitialForwardFragmentSourceSha256{get;init;} public bool HardwareSrgbTextures=>MaterialPackage is not null; }
+{ public DriverPipelineCacheBudget? PipelineCacheBudget {get;init;} public uint? PhysicalDeviceIndex {get;init;} public UiOverlayShaderPaths? OverlayShaders {get;init;} public MaterialShaderPackage? MaterialPackage { get; init; } public MaterialProgramLibrary? MaterialPrograms { get; init; } internal SpirvAsset? OwnedUiVertex { get; init; } internal SpirvAsset? OwnedUiFragment { get; init; } public byte[]? InitialForwardFragmentPayload{get;init;} public string? InitialForwardFragmentSourceSha256{get;init;} public bool HardwareSrgbTextures=>MaterialPackage is not null; }
 /// <summary>Opaque renderer-issued static asset handle. Native resource or asset epoch changes make old handles invalid.</summary>
 public sealed class ForwardPreparedPreview
 {
@@ -60,6 +60,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private SpirvAsset _fragment;
     private int _ownerThread=Environment.CurrentManagedThreadId;
     private long _created,_destroyed,_allocation,_peakAllocation,_submitted,_completed;
+    private readonly uint? _requestedPhysicalDeviceIndex;
     private bool _disposed,_poisoned;private string? _poisonReason;private float _timestampPeriod;private uint _timestampBits;
     private uint _subPixelPrecisionBits;
     public VulkanDeviceInfo DeviceInfo{get;private set;}=null!;
@@ -70,12 +71,52 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private sealed class MeshTarget{public NativeBuffer Vertices=null!,Indices=null!;public uint IndexCount;public string Hash="";public byte[] VertexBytes=[],IndexBytes=[];}
     private sealed class MaterialTarget{public NativeImage Image=null!;public DescriptorPool Pool;public DescriptorSet Set;public Sampler Sampler;public ulong LogicalBytes;public string Hash="";public ForwardMaterialBlend Blend;public Pipeline AdditivePipeline,PremultipliedPipeline;public ProgramTarget? Program;public MaterialProgramBinding? Binding;public NativeBuffer? ProgramUniform,ProgramLights,ProgramShadow;public DescriptorPool ProgramPool;public DescriptorSet ProgramSet;public readonly Dictionary<string,NativeImage> ProgramImages=new(StringComparer.Ordinal);public string ValueHash="";public long UniformWrites;}
     private sealed class GpuFailure(string message):InvalidOperationException(message);
+    /// <summary>Create the default renderer without a pipeline settings/paths pair.
+    /// Minimal construction: ForwardRenderer.CreateDefault(shaderPaths, gpuPresentation: true).</summary>
+    public static ForwardRenderer CreateDefault(ForwardShaderPaths paths, bool gpuPresentation=false,
+        bool profileInitialization=false, string? pipelineCacheDirectory=null) =>
+        new(paths,null,null,null,gpuPresentation,profileInitialization,pipelineCacheDirectory);
+
+    /// <summary>Create an explicit pipeline renderer. Both settings and pipelinePaths are required;
+    /// the existing constructor remains available for compatibility.</summary>
+    public static ForwardRenderer CreatePipeline(ForwardShaderPaths paths, RenderPipelineSettings settings,
+        RenderPipelineShaderPaths pipelinePaths, FsrcnnModel? model=null, bool gpuPresentation=false,
+        bool profileInitialization=false, string? pipelineCacheDirectory=null)
+    {
+        if(settings is null || pipelinePaths is null)throw PipelineArguments(settings,pipelinePaths);
+        return new(paths,settings,pipelinePaths,model,gpuPresentation,profileInitialization,pipelineCacheDirectory);
+    }
+    private static RenderContractException PipelineArguments(RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths) =>
+        new("PIPELINE_ARGUMENTS",$"settings={(settings is null?"null":"provided")}; pipelinePaths={(pipelinePaths is null?"null":"provided")}; required=both provided or both null. Use ForwardRenderer.CreateDefault(paths, gpuPresentation: true), or CreatePipeline(paths, settings, pipelinePaths). See SDK docs/getting-started.md#renderer-construction.");
+
+    /// <summary>Query this live device and active profile, including fixed presentation or default extents.
+    /// Explicit offscreen pipelines accept independent render/output axes 16..512; no limit is raised.</summary>
+    public RenderExtentLimits QueryExtentLimits()
+    {
+        Own(); _vk.GetPhysicalDeviceProperties(_physical, out var properties);
+        int device = (int)Math.Min(properties.Limits.MaxImageDimension2D,
+            Math.Min(properties.Limits.MaxFramebufferWidth, properties.Limits.MaxFramebufferHeight));
+        bool fixedExtent = _gpuPresentation || _pipelineSettings is null;
+        int rw=(int)_renderWidth, rh=(int)_renderHeight;
+        int ow=_pipelineSettings?.OutputWidth ?? rw, oh=_pipelineSettings?.OutputHeight ?? rh;
+        int maximum=Math.Min(512,device);
+        return new(DeviceInfo.Name, _gpuPresentation ? "gpu-presentation" : _pipelineSettings is null ? "default-offscreen" : "pipeline-offscreen",
+            (int)properties.Limits.MaxImageDimension2D,
+            fixedExtent?rw:16, fixedExtent?Math.Min(rw,device):maximum,
+            fixedExtent?rh:16, fixedExtent?Math.Min(rh,device):maximum,
+            fixedExtent?ow:16, fixedExtent?Math.Min(ow,device):maximum,
+            fixedExtent?oh:16, fixedExtent?Math.Min(oh,device):maximum,
+            fixedExtent?rw*rh:262144, fixedExtent?ow*oh:262144, rw,rh,ow,oh,
+            _pipelineSettings is null ? "Capture / CapturePreview" : "CapturePipeline",
+            _neuralModel is not null ? "output=2*render; render axes<=256" : fixedExtent ? "fixed render/output dimensions; window client size independent" : "render/output independent; capture=output");
+    }
+
     public ForwardRenderer(ForwardShaderPaths paths):this(paths,null,null,null){}
     public ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model=null,bool gpuPresentation=false,bool profileInitialization=false,string? pipelineCacheDirectory=null)
     {
-        _profileInitialization=profileInitialization;long initializationStage=InitializationStart();
+        _requestedPhysicalDeviceIndex=paths.PhysicalDeviceIndex;_profileInitialization=profileInitialization;long initializationStage=InitializationStart();
         _gpuPresentation=gpuPresentation;_overlayShaderPaths=paths.OverlayShaders;
-        if((settings is null)!=(pipelinePaths is null))throw new RenderContractException("PIPELINE_ARGUMENTS");
+        if((settings is null)!=(pipelinePaths is null))throw PipelineArguments(settings,pipelinePaths);
         if(paths.MaterialPrograms is not null&&paths.MaterialPackage is null)throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_REQUIRED");
         if(paths.MaterialPackage is not null&&MaterialShaderAuthoring.IsBound(paths.MaterialPackage.Fragment))throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_BOUND");
         _materialProgramLibrary=paths.MaterialPrograms;
@@ -107,13 +148,13 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if(UsesForwardSurfaceData&&(paths.MaterialPackage?.HasScreenData!=true||_materialProgramLibrary?.Programs.Values.Any(p=>!p.HasScreenData)==true))throw new RenderContractException("MATERIAL_SCREEN_DATA_REQUIRED");
         _vertex=paths.MaterialPackage?.Asset("vertex")??SpirvAsset.Read(paths.Vertex,0);_fragment=paths.MaterialPackage?.Asset(UsesForwardSurfaceData?"surface":settings is null?"fragment":"hdr")??SpirvAsset.Read(paths.Fragment,4);_shadow=paths.MaterialPackage?.Asset("shadow")??SpirvAsset.Read(paths.ShadowVertex,0);_uiVertex=paths.OwnedUiVertex??SpirvAsset.Read(paths.UiVertex,0);_uiFragment=paths.OwnedUiFragment??SpirvAsset.Read(paths.UiFragment,4);
         if(paths.InitialForwardFragmentPayload is{} initialFragment){if(settings is not null)throw new RenderContractException("GPU_PRESENT_FRAGMENT_PIPELINE_CONFLICT");var decoded=ForwardReloadPayload.DecodeFragment(initialFragment.ToArray(),paths.InitialForwardFragmentSourceSha256??"");_fragment=SpirvAsset.Decode(Convert.FromBase64String(decoded.SpirvBase64),4,"initial-known-forward-fragment");}
-        ShaderLayoutJson=paths.MaterialPackage?.Reflection??File.ReadAllText(paths.ReflectionJson);if(ShaderLayoutJson.Length>1024*1024)throw new RenderContractException("REFLECTION_SIZE");ForwardLayout.ValidateReflection(ShaderLayoutJson);ValidateMaterialProgramLibrary();
+        ShaderLayoutJson=paths.MaterialPackage?.Reflection??File.ReadAllText(paths.ReflectionJson);if(System.Text.Encoding.UTF8.GetByteCount(ShaderLayoutJson)>(paths.MaterialPackage is {} reflectionMaterial?ShaderProductLimits.For(reflectionMaterial.Fragment,reflectionMaterial.Vertex):1048576))throw new RenderContractException("REFLECTION_SIZE");ForwardLayout.ValidateReflection(ShaderLayoutJson);ValidateMaterialProgramLibrary();
         InitializationStage("validation-shader-assets",ref initializationStage);
         _context=new();try{_vk=new(_context);}catch{_context.Dispose();throw;}
         InitializationStage("vulkan-loader",ref initializationStage);
         try
         {
-            CreateDevice();pipelinePaths?.ColorPipeline?.Composition?.ValidateDevice(Capabilities,pipelinePaths.ColorPipeline);
+            CreateDevice();ValidateInitialDeviceBudget(pipelinePaths?.ColorPipeline);pipelinePaths?.ColorPipeline?.Composition?.ValidateDevice(Capabilities,pipelinePaths.ColorPipeline);
             if(pipelinePaths?.ColorPipeline?.UsesNumericHistoryInputs==true&&!Capabilities.Supports(ColorPipelinePlan.NumericHistoryInputCapability))
                 throw new RenderContractException("NUMERIC_HISTORY_INPUT_DEVICE_UNSUPPORTED");
             if(pipelinePaths?.ColorPipeline?.UsesViewHistory==true&&!Capabilities.Supports(ColorPipelinePlan.ScopedHistoryCapability))throw new RenderContractException("SCOPED_HISTORY_DEVICE_UNSUPPORTED");
@@ -122,7 +163,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(pipelinePaths?.ColorPipeline is {} bufferPlan)
                 foreach(var buffer in bufferPlan.Buffers){var extent=buffer.Extent.Resolve((int)_renderWidth,(int)_renderHeight);if(checked((ulong)extent.Width*(ulong)extent.Height*(uint)buffer.Format*4)>Capabilities.MaxStorageBufferRange)throw new RenderContractException("RENDER_BUFFER_DEVICE_RANGE");}
             InitializationStage("device-capabilities",ref initializationStage);
-            CreateDriverPipelineCache(pipelineCacheDirectory);
+            CreateDriverPipelineCache(pipelineCacheDirectory,paths.PipelineCacheBudget,paths.MaterialPackage is {} cacheMaterial?string.Join(":",cacheMaterial.Fragment.Capacity,cacheMaterial.Fragment.InputBudgetBytes,cacheMaterial.Vertex.Capacity,cacheMaterial.Vertex.InputBudgetBytes):"Compatibility");
             InitializationStage("driver-cache-load",ref initializationStage);
             CreateCommands();CreateLayouts();
             InitializationStage("commands-layouts",ref initializationStage);
@@ -155,7 +196,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             SaveDriverPipelineCache();
             InitializationStage("driver-cache-save",ref initializationStage);_initializing=false;
         }
-        catch{Dispose();throw;}
+        catch(Exception error){Dispose();error.Data["RendererCandidateTeardown"]=Resources();throw;}
     }
     private uint DepthBytes=>_depthFormat==Format.D32Sfloat?4u:2u;
     // A zero-duration receipt is one omitted native creation, not measured work or a
@@ -183,6 +224,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private enum BufferMemoryRole { CpuMapped,GpuStorage }
     private NativeBuffer Buffer(ulong bytes,BufferUsageFlags usage,BufferMemoryRole role=BufferMemoryRole.CpuMapped)
     {
+        if(_deviceLimits is not null&&((usage&BufferUsageFlags.StorageBufferBit)!=0&&bytes>_deviceLimits.MaxStorageBufferRange||(usage&BufferUsageFlags.UniformBufferBit)!=0&&bytes>_deviceLimits.MaxUniformBufferRange))throw new RenderContractException("DEVICE_BUFFER_RANGE");
         var buffer=new NativeBuffer{Bytes=bytes};_buffers.Add(buffer);
         var create=new BufferCreateInfo{SType=StructureType.BufferCreateInfo,Size=bytes,Usage=usage|BufferUsageFlags.TransferDstBit,SharingMode=SharingMode.Exclusive};Check(_vk.CreateBuffer(_device,in create,null,out buffer.Handle),"CreateBuffer");Created();
         _vk.GetBufferMemoryRequirements(_device,buffer.Handle,out var requirements);
@@ -192,22 +234,23 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if(role==BufferMemoryRole.GpuStorage&&_gpuProfileLegacyBuffers)required=MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
         else if(role==BufferMemoryRole.GpuStorage&&_gpuPresentation&&_gpuProfileLocalBuffers)required|=MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
         var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=MemoryType(requirements.MemoryTypeBits,required)};
-        Check(_vk.AllocateMemory(_device,in allocate,null,out buffer.Memory),"AllocateBufferMemory");Created();buffer.MemoryTypeIndex=allocate.MemoryTypeIndex;buffer.Allocation=requirements.Size;AddAllocation(requirements.Size);Check(_vk.BindBufferMemory(_device,buffer.Handle,buffer.Memory,0),"BindBuffer");return buffer;
+        Check(AllocateBudgetMemory(_device,in allocate,null,out buffer.Memory),"AllocateBufferMemory");Created();buffer.MemoryTypeIndex=allocate.MemoryTypeIndex;buffer.Allocation=requirements.Size;AddAllocation(requirements.Size);Check(_vk.BindBufferMemory(_device,buffer.Handle,buffer.Memory,0),"BindBuffer");return buffer;
     }
     private NativeImage Image(uint width,uint height,Format format,ImageUsageFlags usage,ImageAspectFlags aspect,uint mipLevels=1,bool cube=false,bool mutableSrgb=false)
     {
+        if(_deviceLimits is not null&&(width>(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)||height>(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)))throw new RenderContractException("DEVICE_IMAGE_DIMENSION");
         var image=new NativeImage{Width=width,Height=height,Format=format,Aspect=aspect,MipLevels=mipLevels,Layers=cube?6u:1u};_images.Add(image);
         var create=new ImageCreateInfo{SType=StructureType.ImageCreateInfo,Flags=(cube?ImageCreateFlags.CreateCubeCompatibleBit:0)|(mutableSrgb?ImageCreateFlags.CreateMutableFormatBit:0),ImageType=ImageType.Type2D,Format=format,Extent=new(width,height,1),MipLevels=mipLevels,ArrayLayers=image.Layers,Samples=SampleCountFlags.Count1Bit,Tiling=ImageTiling.Optimal,Usage=usage,SharingMode=SharingMode.Exclusive,InitialLayout=ImageLayout.Undefined};
         Check(_vk.CreateImage(_device,in create,null,out image.Handle),"CreateImage");Created();_vk.GetImageMemoryRequirements(_device,image.Handle,out var requirements);
         var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=MemoryType(requirements.MemoryTypeBits,MemoryPropertyFlags.DeviceLocalBit)};
-        Check(_vk.AllocateMemory(_device,in allocate,null,out image.Memory),"AllocateImageMemory");Created();image.Allocation=requirements.Size;AddAllocation(requirements.Size);Check(_vk.BindImageMemory(_device,image.Handle,image.Memory,0),"BindImage");
+        Check(AllocateBudgetMemory(_device,in allocate,null,out image.Memory),"AllocateImageMemory");Created();image.Allocation=requirements.Size;AddAllocation(requirements.Size);Check(_vk.BindImageMemory(_device,image.Handle,image.Memory,0),"BindImage");
         var view=new ImageViewCreateInfo{SType=StructureType.ImageViewCreateInfo,Image=image.Handle,ViewType=cube?ImageViewType.TypeCube:ImageViewType.Type2D,Format=format,SubresourceRange=new(aspect,0,mipLevels,0,image.Layers)};Check(_vk.CreateImageView(_device,in view,null,out image.View),"CreateView");Created();return image;
     }
     private void AddAllocation(ulong bytes){_allocation=checked(_allocation+(long)bytes);_peakAllocation=Math.Max(_allocation,_peakAllocation);}
     private void Free(NativeBuffer buffer)
-    {if(buffer.Handle.Handle!=0){_vk.DestroyBuffer(_device,buffer.Handle,null);Destroyed();buffer.Handle=default;}if(buffer.Memory.Handle!=0){_vk.FreeMemory(_device,buffer.Memory,null);Destroyed();_allocation-=(long)buffer.Allocation;buffer.Memory=default;}_buffers.Remove(buffer);}
+    {if(buffer.Handle.Handle!=0){_vk.DestroyBuffer(_device,buffer.Handle,null);Destroyed();buffer.Handle=default;}if(buffer.Memory.Handle!=0){FreeBudgetMemory(_device,buffer.Memory,null);Destroyed();_allocation-=(long)buffer.Allocation;buffer.Memory=default;}_buffers.Remove(buffer);}
     private void Free(NativeImage image)
-    {if(image.View.Handle!=0){_vk.DestroyImageView(_device,image.View,null);Destroyed();image.View=default;}if(image.Handle.Handle!=0){_vk.DestroyImage(_device,image.Handle,null);Destroyed();image.Handle=default;}if(image.Memory.Handle!=0){_vk.FreeMemory(_device,image.Memory,null);Destroyed();_allocation-=(long)image.Allocation;image.Memory=default;}_images.Remove(image);}
+    {if(image.View.Handle!=0){_vk.DestroyImageView(_device,image.View,null);Destroyed();image.View=default;}if(image.Handle.Handle!=0){_vk.DestroyImage(_device,image.Handle,null);Destroyed();image.Handle=default;}if(image.Memory.Handle!=0){FreeBudgetMemory(_device,image.Memory,null);Destroyed();_allocation-=(long)image.Allocation;image.Memory=default;}_images.Remove(image);}
     private void Write(NativeBuffer buffer,ReadOnlySpan<byte> bytes,ulong offset=0)
     {
         if(offset>buffer.Bytes||(ulong)bytes.Length>buffer.Bytes-offset)throw new RenderContractException("GPU_BUFFER_BOUNDS");

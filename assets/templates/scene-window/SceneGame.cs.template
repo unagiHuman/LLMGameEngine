@@ -67,6 +67,7 @@ public sealed class WindowGameLogic
     private readonly LogicField<long> score;
     private readonly LogicInputActions inputs;
     public long Score=>player.Read(score);
+    public string Inspect()=>"{\"tick\":"+World.Tick+",\"score\":"+Score+"}";
     public WindowGameLogic()
     {
         var control=new LogicState("window.control");var click=control.Int64("clicks",minimum:0,maximum:4096);

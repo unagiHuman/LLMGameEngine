@@ -119,7 +119,7 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Compute,_finiteValidationLayout,0,1,in set,0,null);
         var p=new FiniteValidationParameters{Count=checked((uint)(buffer.Bytes/4)),CountStride=FiniteValidationStride,ResourceIndex=(uint)producer.Index};
         _vk.CmdPushConstants(_command,_finiteValidationLayout,ShaderStageFlags.ComputeBit,0,(uint)sizeof(FiniteValidationParameters),&p);
-        _vk.CmdDispatch(_command,(p.Count+FiniteValidationStride-1)/FiniteValidationStride,1,1);
+        BudgetDispatch(_command,(p.Count+FiniteValidationStride-1)/FiniteValidationStride,1,1);
         }
     }
     private void ValidateTransientFiniteOutputs()

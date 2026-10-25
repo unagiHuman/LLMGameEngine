@@ -1,0 +1,32 @@
+[
+  {
+    "mismatched": [],
+    "files": 13,
+    "taskId": "m1-collect",
+    "passed": true
+  },
+  {
+    "mismatched": [],
+    "files": 14,
+    "taskId": "m2-bowling",
+    "passed": true
+  },
+  {
+    "mismatched": [],
+    "files": 13,
+    "taskId": "m3-platformer",
+    "passed": true
+  },
+  {
+    "mismatched": [],
+    "files": 13,
+    "taskId": "m4-wave-defense",
+    "passed": true
+  },
+  {
+    "mismatched": [],
+    "files": 13,
+    "taskId": "m5-bbq",
+    "passed": true
+  }
+]

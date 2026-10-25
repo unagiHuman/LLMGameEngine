@@ -1,0 +1,34 @@
+{
+  "status": "failed",
+  "cases": [
+    {
+      "id": "collect-all",
+      "passed": false,
+      "ticks": 336,
+      "final": {
+        "tick": 336,
+        "won": true,
+        "lost": false,
+        "score": 10,
+        "collected": 10,
+        "remainingSeconds": 24.9375
+      },
+      "capture": "unverified: GPU check not requested",
+      "error": "MATERIAL_PACKAGE_SIZE"
+    },
+    {
+      "id": "timeout",
+      "passed": true,
+      "ticks": 1920,
+      "final": {
+        "tick": 1920,
+        "won": false,
+        "lost": true,
+        "score": 0,
+        "collected": 0,
+        "remainingSeconds": 0
+      },
+      "capture": "unverified: GPU check not requested"
+    }
+  ]
+}

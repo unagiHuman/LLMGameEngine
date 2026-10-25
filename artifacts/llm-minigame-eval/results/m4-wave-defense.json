@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "runId": "2a7c19efc6fab6a63c7ff6438f0b9f266f30d2a750ccc54f188123a53903ab2e",
+  "taskId": "m4-wave-defense",
+  "purpose": "NegativeControl",
+  "status": "failed",
+  "startedAt": "2026-10-25T03:59:49.7554286+00:00",
+  "endedAt": "2026-10-25T04:00:10.7280068+00:00",
+  "elapsedSeconds": 20.9725782,
+  "completed": true,
+  "checks": {
+    "integrity": "passed",
+    "build": {
+      "exitCode": 0,
+      "warnings": 0,
+      "timedOut": false,
+      "passed": true,
+      "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-eval\\artifacts\\llm-minigame-eval\\runs\\2a7c19efc6fab6a63c7ff6438f0b9f266f30d2a750ccc54f188123a53903ab2e\\attempt-1\\build.log"
+    },
+    "headless": {
+      "cases": [
+        {
+          "id": "three-waves",
+          "passed": false,
+          "ticks": 1920,
+          "final": {
+            "tick": 1920,
+            "won": false,
+            "lost": false,
+            "score": 0,
+            "remainingSeconds": 30,
+            "collected": 0,
+            "throws": 0,
+            "pinsDown": 0,
+            "ended": false,
+            "retries": 0,
+            "positionZ": 0,
+            "wave": 1,
+            "kills": 0,
+            "health": 3,
+            "cooked": 0,
+            "burned": 0,
+            "selected": 0
+          },
+          "error": "EXPECT_score"
+        },
+        {
+          "id": "overrun",
+          "passed": false,
+          "ticks": 1920,
+          "final": {
+            "tick": 1920,
+            "won": false,
+            "lost": false,
+            "score": 0,
+            "remainingSeconds": 30,
+            "collected": 0,
+            "throws": 0,
+            "pinsDown": 0,
+            "ended": false,
+            "retries": 0,
+            "positionZ": 0,
+            "wave": 1,
+            "kills": 0,
+            "health": 3,
+            "cooked": 0,
+            "burned": 0,
+            "selected": 0
+          },
+          "error": "EXPECT_health"
+        }
+      ],
+      "passed": true,
+      "error": null
+    },
+    "replay": {
+      "exitCode": 1,
+      "timedOut": false,
+      "passed": false,
+      "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-eval\\artifacts\\llm-minigame-eval\\runs\\2a7c19efc6fab6a63c7ff6438f0b9f266f30d2a750ccc54f188123a53903ab2e\\attempt-1\\checker.json"
+    },
+    "capture": "unverified: GPU check not requested"
+  },
+  "buildFailures": 0,
+  "buildAttempts": 1,
+  "checkerInvocations": 1,
+  "changedFiles": 0,
+  "linesAdded": 0,
+  "linesRemoved": 0,
+  "humanIntervention": "No",
+  "tokens": null,
+  "tokenReason": "Agent token telemetry was not supplied.",
+  "manifestSha256": "2151c48bcd30797c34c1a80488e23b4854b47656f5bba63ddb0b238d4e07823a",
+  "sdkManifestSha256": "6faceb2e6496b253db5197fc27c82aea023576b6756d94b77ad7ec53d58098b6",
+  "workspace": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-eval\\artifacts\\llm-minigame-workspaces\\negative-controls-v3\\m4-wave-defense",
+  "counterScope": "All Build/Check/Finish calls through this harness, including agent Check calls. Direct external builds cannot be observed.",
+  "binaryChangedFiles": 0
+}

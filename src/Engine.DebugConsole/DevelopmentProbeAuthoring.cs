@@ -37,7 +37,7 @@ internal sealed partial class DevelopmentGameViewHost
         if (manifestPath is null) return;
         if (!config.GpuDisplay) throw new GameException("DEV_PROBE_AUTHORING_REQUIRES_GPU_VIEW");
         var archive = DevelopmentProbePipelineAssets.Archive(Controller.Client.Accepted);
-        if (archive.Inspect().Version != 2) throw new GameException("DEV_PROBE_AUTHORING_REQUIRES_TPB2");
+        if (archive.Visibilities.Count == 0) throw new GameException("DEV_PROBE_AUTHORING_REQUIRES_TPB2");
         string full = Path.GetFullPath(manifestPath);
         var manifest = JsonSerializer.Deserialize(DevelopmentProbePipelineAssets.ReadBounded(full, 65536),
             DevelopmentProbeAuthoringJson.Default.DevelopmentProbeAuthoringManifest) ?? throw new GameException("DEV_PROBE_AUTHORING_MANIFEST");

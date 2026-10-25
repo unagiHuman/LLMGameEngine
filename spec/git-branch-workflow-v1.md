@@ -9,3 +9,5 @@
 push は対象 ref を明示して通常 push する。force push、履歴の無断書き換え、`main` の自動更新は行わない。Build 成功などのユーザー指定ゲートがあれば、それを満たすまで push しない。複数の工程に分けた作業は工程ごとに commit し、報告に実行結果と未実施範囲を残す。
 
 棚卸しの ahead / behind は、記録された `engine` revision とローカルにある refs に対する値。remote の現在値を保証せず、整理前には改めて照合する。[2026-10-25 の棚卸し](../plans/branch-inventory-2026-10-25.md)は読み取りだけで作成し、削除・tag 作成・worktree 変更を伴わない。
+
+2026-10-25追記：`engine` へのマージ・push後は、そのcommitからビルドしたSDKを公開し、ゲームはそれを参照する。[エンジンビルドの公開・参照](engine-sdk-publication-v1.md)。

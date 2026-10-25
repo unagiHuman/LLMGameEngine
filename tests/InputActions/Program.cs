@@ -76,4 +76,26 @@ for(int frame=0;frame<100;frame++)
     foreach(var packet in packets){a.Submit(packet);b.Submit(packet);} ca.Update(a.TakeSnapshot(),1f/60);cb.Update(b.TakeSnapshot(),1f/60);
 }
 Check(ca.Position==cb.Position&&ca.Direction==cb.Direction,"replayed source samples reproduce camera");
+
+var smokeNames = new[] { "LLM_GAME_SMOKE_FRAMES", "LLM_GAME_SMOKE_KEYS", "LLM_GAME_SMOKE_RECEIPT" };
+var smokeBefore = smokeNames.Select(Environment.GetEnvironmentVariable).ToArray();
+try
+{
+    string receipt = Path.Combine(Path.GetFullPath(args[0]), "smoke.json");
+    Directory.CreateDirectory(Path.GetDirectoryName(receipt)!);
+    Environment.SetEnvironmentVariable(smokeNames[0], "3");
+    Environment.SetEnvironmentVariable(smokeNames[1], "0:w+a;2:-");
+    Environment.SetEnvironmentVariable(smokeNames[2], receipt);
+    var smoke = new GameSmokeSession();
+    Check(smoke.TryBeginFrame() && smoke.Keys.SequenceEqual(new[] { "w", "a" }), "smoke first keys");
+    Check(smoke.TryBeginFrame() && smoke.Keys.Count == 2 && !File.Exists(receipt), "smoke held/no early receipt");
+    Check(smoke.TryBeginFrame() && smoke.Keys.Count == 0, "smoke release");
+    Check(!smoke.TryBeginFrame() && File.ReadAllText(receipt).Contains("\"frames\":3", StringComparison.Ordinal), "smoke bounded normal receipt");
+    Check(!smoke.TryBeginFrame(), "smoke repeated completion is inert");
+    Environment.SetEnvironmentVariable(smokeNames[1], "3:w");
+    try { _ = new GameSmokeSession(); throw new Exception("smoke invalid key accepted"); } catch (ArgumentException) { Check(true, "smoke schedule bound"); }
+    Environment.SetEnvironmentVariable(smokeNames[0], "4097");
+    try { _ = new GameSmokeSession(); throw new Exception("smoke excessive frame accepted"); } catch (ArgumentException) { Check(true, "smoke frame bound"); }
+}
+finally { for (int i=0;i<smokeNames.Length;i++) Environment.SetEnvironmentVariable(smokeNames[i],smokeBefore[i]); }
 Console.WriteLine($"Input actions/camera: {checks} checks passed.");

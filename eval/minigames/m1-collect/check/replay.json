@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "taskId": "m1-collect",
+  "tickRate": 64,
+  "cases": [
+    {
+      "id": "collect-all",
+      "segments": [
+        {
+          "ticks": 16,
+          "expect": {
+            "won": false,
+            "score": 0
+          }
+        },
+        {
+          "ticks": 320,
+          "x": 1
+        }
+      ],
+      "capture": true,
+      "initial": {
+        "collected": 0,
+        "won": false,
+        "score": 0,
+        "lost": false
+      },
+      "final": {
+        "collected": 10,
+        "remainingSeconds": {
+          "min": 20,
+          "max": 30
+        },
+        "won": true,
+        "score": 10,
+        "lost": false
+      }
+    },
+    {
+      "id": "timeout",
+      "segments": [
+        {
+          "ticks": 1920
+        }
+      ],
+      "final": {
+        "remainingSeconds": 0,
+        "won": false,
+        "score": 0,
+        "lost": true
+      },
+      "initial": {
+        "won": false,
+        "score": 0,
+        "lost": false
+      }
+    }
+  ]
+}

@@ -23,7 +23,7 @@ internal static partial class ProjectCli
     // Match DevelopmentPipelinePackage.Load, including Deferred DPV5 and compressed Color DPV6.
     private static bool IsOwnedPipelineHeader(ReadOnlySpan<byte> magic)
         => magic.SequenceEqual("DPV1"u8)||magic.SequenceEqual("DPV2"u8)||magic.SequenceEqual("DPV3"u8)
-        ||magic.SequenceEqual("DPV4"u8)||magic.SequenceEqual("DPV5"u8)||magic.SequenceEqual("DPV6"u8);
+        ||magic.SequenceEqual("DPV4"u8)||magic.SequenceEqual("DPV5"u8)||magic.SequenceEqual("DPV6"u8)||magic.SequenceEqual("DPV7"u8);
     internal static int Run(string[] args)
     {
         string command = args.Length > 0 ? args[0] : "help";
@@ -32,7 +32,7 @@ internal static partial class ProjectCli
             if (args.Length == 0 || args.Length == 1 && args[0] == "--help" || args.Length == 2 && args[1] == "--help")
                 return Reply(new("engine.project.help", true, "supported", Help: [
                     "project create --name <CSharpName> --path <new-directory> [--template GravityGate|PhysicsWalk|PhysicsWalkDevelopment|PhysicsMutableDevelopment|PhysicsMutableControllerDevelopment|PhysicsControllerDevelopment|PhysicsLargeMutableDevelopment] [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT]",
-                    "project open --path <project-directory|engine-project.json|game.csproj> [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT] [--pipeline <pipeline.dpv|pipeline.tpb>] [--water <water-recipe.json>] [--pipeline-reload <candidate.dpv>] [--probe-file <probe.spb>] [--visibility-file <visibility.spv>] [--probe-authoring <CSharp-manifest.json>] [--gpu-game-view] [--gpu-present-contexts 2|3] [--console] [--save <complete-save>] [--controller-profile dynamic16|joint18|yaw17|locomotion23|integrated24|route25|coupled26|material27|joint28 (omission inherits save profile)] [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23/Integrated24/Route25/Coupled26/Material27/Joint28 require true)] [--log-level play|test|detailed (SDK9/production)] [--history 1s|5s|10s|full (PHYCGM21/22/23/24/25/26/27/28/30)]",
+                    "project open --path <project-directory|engine-project.json|game.csproj> [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT] [--pipeline <pipeline.dpv|pipeline.tpb>] [--pipeline-input-bytes <bytes>] [--water <water-recipe.json>] [--pipeline-reload <candidate.dpv>] [--probe-file <probe.spb>] [--visibility-file <visibility.spv>] [--probe-authoring <CSharp-manifest.json>] [--gpu-game-view] [--gpu-present-contexts 2|3] [--console] [--save <complete-save>] [--controller-profile dynamic16|joint18|yaw17|locomotion23|integrated24|route25|coupled26|material27|joint28 (omission inherits save profile)] [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23/Integrated24/Route25/Coupled26/Material27/Joint28 require true)] [--log-level play|test|detailed (SDK9/production)] [--history 1s|5s|10s|full (PHYCGM21/22/23/24/25/26/27/28/30)]",
                     "SDK10 project open options: [--game-profile large1000|large4000 (default large1000; omission inherits save)] [--large-recipe Burst|NaturalSleep] [--large-initial-count N (fresh scenes only)] [--workers 1..32 (default4)] [--log-level play|test|detailed (defaulttest)]. Old SDK7 remains independent.",
                     "project impact --root <directory> --index <index-directory> --id <symbol-id> [--pageSize <1..128>] [--cursor <cursor>]"
                 ]));
@@ -41,7 +41,7 @@ internal static partial class ProjectCli
             var options = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 1; i < args.Length; i += 2)
                 if (!options.TryAdd(args[i], args[i + 1])) return Usage(command, "Duplicate option: " + args[i]);
-            string[] allowed = command == "create" ? ["--name", "--path", "--engine-root", "--runtime", "--template"] : ["--path", "--engine-root", "--runtime", "--pipeline", "--water", "--pipeline-reload", "--probe-file", "--visibility-file", "--probe-authoring", "--gpu-game-view", "--gpu-present-contexts", "--save","--console","--controller-profile","--stabilized","--scene-editing","--log-level","--history","--game-profile","--large-recipe","--large-initial-count","--workers"];
+            string[] allowed = command == "create" ? ["--name", "--path", "--engine-root", "--runtime", "--template"] : ["--path", "--engine-root", "--runtime", "--pipeline", "--pipeline-input-bytes", "--water", "--pipeline-reload", "--probe-file", "--visibility-file", "--probe-authoring", "--gpu-game-view", "--gpu-present-contexts", "--save","--console","--controller-profile","--stabilized","--scene-editing","--log-level","--history","--game-profile","--large-recipe","--large-initial-count","--workers"];
             if (command is not ("create" or "open") || options.Keys.Except(allowed).Any() || !options.ContainsKey("--path") || command == "create" && !options.ContainsKey("--name"))
                 return Usage(command, "Unknown command or incorrect option set. See project --help.");
             if (options.Values.Any(string.IsNullOrWhiteSpace)) return Usage(command, "Option values must not be empty.");
@@ -87,15 +87,38 @@ internal static partial class ProjectCli
         finally { if (Directory.Exists(stage)) Directory.Delete(stage, true); }
     }
 
+    private static void ValidateConsoleArchive(string path, long? inputBytes)
+    {
+        using var stream=File.OpenRead(path); Span<byte> magic=stackalloc byte[4];
+        if(stream.Length<12)throw new ArgumentException("DEV_PIPELINE_SIZE");stream.ReadExactly(magic);
+        bool modern=magic.SequenceEqual("DPV7"u8)||magic.SequenceEqual("TPB3"u8);
+        long limit=modern?inputBytes??throw new ArgumentException("DEV_PIPELINE_BUDGET_REQUIRED: --pipeline-input-bytesで読込予算(byte)を指定してください。"):524288;
+        if(stream.Length>limit)throw new ArgumentException($"DEV_PIPELINE_SIZE: 必要量={stream.Length} byte、読込予算={limit} byte");
+    }
     private static int Open(Dictionary<string, string> options, string? runtime)
     {
         if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("Project open currently supports Windows x64 development Console.");
         string? pipeline=options.TryGetValue("--pipeline",out var pipelineOption)?Path.GetFullPath(pipelineOption):null;
+        long? inputBytes=null;
+        if(options.TryGetValue("--pipeline-input-bytes",out var budgetText))
+        {
+            if(!long.TryParse(budgetText,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out long value)
+                ||value is <80 or >int.MaxValue)throw new ArgumentException("DEV_PIPELINE_BUDGET_POLICY: 80〜2147483647の整数byteを指定してください。");
+            inputBytes=value;
+        }
+        if(inputBytes is not null&&pipeline is null)throw new ArgumentException("--pipeline-input-bytesには--pipelineが必要です。");
         int probePipeline=0;
         if(pipeline is not null)
         {
-            var file=new FileInfo(pipeline);if(!file.Exists||file.Length is <12 or >524288)throw new ArgumentException("Use a bounded owned DPV1 through DPV6, TPB1 or TPB2 Pipeline.");
-            using var stream=File.OpenRead(pipeline);Span<byte> magic=stackalloc byte[4];stream.ReadExactly(magic);probePipeline=magic.SequenceEqual("TPB2"u8)?2:magic.SequenceEqual("TPB1"u8)?1:0;
+            ValidateConsoleArchive(pipeline,inputBytes);
+            var file=new FileInfo(pipeline);if(!file.Exists||file.Length <12)throw new ArgumentException("Use a bounded owned DPV1 through DPV6, TPB1 or TPB2 Pipeline.");
+            using var stream=File.OpenRead(pipeline);Span<byte> magic=stackalloc byte[4];stream.ReadExactly(magic);probePipeline=magic.SequenceEqual("TPB2"u8)||magic.SequenceEqual("TPB3"u8)?2:magic.SequenceEqual("TPB1"u8)?1:0;
+            if(magic.SequenceEqual("TPB3"u8))
+            {
+                Span<byte> contract=stackalloc byte[4];stream.Position=12;stream.ReadExactly(contract);
+                probePipeline=checked((int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(contract));
+                if(probePipeline is not(1 or 2))throw new ArgumentException("PROBE_PIPELINE_VERSION");
+            }
             if(probePipeline==0&&!IsOwnedPipelineHeader(magic)||probePipeline!=0&&file.Length<48)throw new ArgumentException("Use an owned DPV1 through DPV6, TPB1 or TPB2 Pipeline.");
         }
         string? water=options.TryGetValue("--water",out var waterOption)?Path.GetFullPath(waterOption):null;
@@ -108,9 +131,10 @@ internal static partial class ProjectCli
         if(pipelineReload is not null)
         {
             if(pipeline is null||!options.ContainsKey("--gpu-game-view"))throw new ArgumentException("--pipeline-reload requires --pipeline and --gpu-game-view.");
-            var file=new FileInfo(pipelineReload);if(!file.Exists||file.Length is <12 or >524288)throw new ArgumentException("Use a bounded existing owned DPV reload candidate.");
+            ValidateConsoleArchive(pipelineReload,inputBytes);
+            var file=new FileInfo(pipelineReload);if(!file.Exists||file.Length <12)throw new ArgumentException("Use a bounded existing owned DPV reload candidate.");
             using var stream=File.OpenRead(pipelineReload);Span<byte> magic=stackalloc byte[4];stream.ReadExactly(magic);
-            if(!IsOwnedPipelineHeader(magic))throw new ArgumentException("Use an owned DPV1 through DPV6 reload candidate.");
+            if(!IsOwnedPipelineHeader(magic)&&!magic.SequenceEqual("TPB3"u8))throw new ArgumentException("所有DPVまたは明示予算付きTPB3のReload候補を指定してください。");
         }
         string? probeFile=options.TryGetValue("--probe-file",out var probeOption)?Path.GetFullPath(probeOption):null;
         string? visibilityFile=options.TryGetValue("--visibility-file",out var visibilityOption)?Path.GetFullPath(visibilityOption):null;
@@ -187,6 +211,7 @@ internal static partial class ProjectCli
         foreach (string arg in new[] { "-NoProfile", "-File", Path.Combine(root, "eng/launch-project.ps1"), "-Game", isSample ? "Sample" : "SdkV2", "-Runtime", runtime, "-OutputDirectory", session, "-LaunchReceipt", receiptPath }) info.ArgumentList.Add(arg);
         if (!isSample) { info.ArgumentList.Add("-SdkProject"); info.ArgumentList.Add(selectedProject); }
         if(pipeline is not null){info.ArgumentList.Add("-Pipeline");info.ArgumentList.Add(pipeline);}
+        if(inputBytes is {} n){info.ArgumentList.Add("-PipelineInputBytes");info.ArgumentList.Add(n.ToString(System.Globalization.CultureInfo.InvariantCulture));}
         if(water is not null){info.ArgumentList.Add("-WaterConfiguration");info.ArgumentList.Add(water);}
         if(pipelineReload is not null){info.ArgumentList.Add("-PipelineReload");info.ArgumentList.Add(pipelineReload);}
         if(probeFile is not null){info.ArgumentList.Add("-ProbeFile");info.ArgumentList.Add(probeFile);}

@@ -203,7 +203,7 @@ public static partial class GBufferLightingShaderAuthoring
         }
         string resultGuard = program.OutputSemantic == ShaderSemantic.None ? "" : "||any(result.rgb<0)||result.w!=1";
         text.AppendLine("float4 result=" + program.EntryPoint + "(" + string.Join(',', program.Parameters.Select(Argument)) + ");\n_engineGBufferStore(index,(_engineSurfaceInvalid||!_engineSurfaceFinite(result)" + resultGuard + ")?invalid:result);\n}");
-        if (Encoding.UTF8.GetByteCount(text.ToString()) > 1048576) throw new RenderContractException("GBUFFER_LIGHTING_SOURCE_SIZE"); return text.ToString();
+        if (Encoding.UTF8.GetByteCount(text.ToString()) > (program.Capacity==ShaderCapacity.DeviceBudget?program.InputBudgetBytes:1048576)) throw new RenderContractException("GBUFFER_LIGHTING_SOURCE_SIZE"); return text.ToString();
     }
     private static string Guards()
     {

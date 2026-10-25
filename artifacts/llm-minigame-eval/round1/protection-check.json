@@ -1,0 +1,7 @@
+{
+  "files": 480,
+  "scope": "r2 Game sources and top-level workspace files; protected runs excluding game/runner/runner-build products. No r2 path is used as an output.",
+  "added": [],
+  "changed": [],
+  "passed": true
+}

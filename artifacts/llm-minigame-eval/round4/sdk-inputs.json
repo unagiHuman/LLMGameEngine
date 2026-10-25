@@ -1,0 +1,218 @@
+[
+  {
+    "sourceFingerprint": "e64b29d8c702ceba2f694166ee183dacb2ebf2dee5fd73790eb6ad28e9b37b2d",
+    "sourceRevision": "1292d4cf28cbf946a663ababa7ccc2ee928ebaca",
+    "round": "r4a",
+    "fileCount": 1451,
+    "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\84a9f5c1a507",
+    "selectedFiles": [
+      {
+        "path": "docs/api-index.json",
+        "sha256": "0cf5bb590c9a6f7e08644a7afc4d8bd38b328cd025b266245bb28db83b0e876d",
+        "bytes": 204468765
+      },
+      {
+        "path": "docs/api-index.md",
+        "sha256": "3717be93f3466f6881065463a1665a7b80844d092e73bceca7f95fbeee42a7cf",
+        "bytes": 4017017
+      },
+      {
+        "path": "docs/getting-started.md",
+        "sha256": "9b81eb0231c73f48e779d71e3d7f0f56438fde20fd94b5cedb8ded2b8272f5ed",
+        "bytes": 16558
+      },
+      {
+        "path": "docs/profiles.json",
+        "sha256": "3619d7440b98649f391e989ea14c523d896480a7e6765743a6db556440810ccd",
+        "bytes": 17608
+      },
+      {
+        "path": "find-api.ps1",
+        "sha256": "360f0bf4bddc2f8ab18605cef6490ed1819a34f81766601a284ce03440935ea8",
+        "bytes": 2894
+      },
+      {
+        "path": "lib/scene/coreclr/Engine.Physics.dll",
+        "sha256": "36c058632b03f916b8c3c8a5ca2d6c56c0f58782eb06c2363f803426ab2d8d6e",
+        "bytes": 1483776
+      },
+      {
+        "path": "lib/scene/coreclr/Engine.Rendering.dll",
+        "sha256": "8e1304ba117937bec160f6fb6e85f0bbce55e0058691847974a265a9ec7ece7a",
+        "bytes": 2429440
+      },
+      {
+        "path": "lib/scene/coreclr/Engine.Rendering.Vulkan.dll",
+        "sha256": "3e9e4a1641d211ecf049bae39b7d6938376df73f891dc6b96fb5f51661a0370c",
+        "bytes": 3741696
+      },
+      {
+        "path": "run-game.ps1",
+        "sha256": "c3e49d923f33c718d3472b2b2d3107ef26241fb0759ae2b7839cbd556cd21adc",
+        "bytes": 9142
+      }
+    ]
+  },
+  {
+    "sourceFingerprint": "e64b29d8c702ceba2f694166ee183dacb2ebf2dee5fd73790eb6ad28e9b37b2d",
+    "sourceRevision": "1292d4cf28cbf946a663ababa7ccc2ee928ebaca",
+    "round": "r4b",
+    "fileCount": 1451,
+    "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\84a9f5c1a507",
+    "selectedFiles": [
+      {
+        "path": "docs/api-index.json",
+        "sha256": "0cf5bb590c9a6f7e08644a7afc4d8bd38b328cd025b266245bb28db83b0e876d",
+        "bytes": 204468765
+      },
+      {
+        "path": "docs/api-index.md",
+        "sha256": "3717be93f3466f6881065463a1665a7b80844d092e73bceca7f95fbeee42a7cf",
+        "bytes": 4017017
+      },
+      {
+        "path": "docs/getting-started.md",
+        "sha256": "9b81eb0231c73f48e779d71e3d7f0f56438fde20fd94b5cedb8ded2b8272f5ed",
+        "bytes": 16558
+      },
+      {
+        "path": "docs/profiles.json",
+        "sha256": "3619d7440b98649f391e989ea14c523d896480a7e6765743a6db556440810ccd",
+        "bytes": 17608
+      },
+      {
+        "path": "find-api.ps1",
+        "sha256": "360f0bf4bddc2f8ab18605cef6490ed1819a34f81766601a284ce03440935ea8",
+        "bytes": 2894
+      },
+      {
+        "path": "lib/scene/coreclr/Engine.Physics.dll",
+        "sha256": "36c058632b03f916b8c3c8a5ca2d6c56c0f58782eb06c2363f803426ab2d8d6e",
+        "bytes": 1483776
+      },
+      {
+        "path": "lib/scene/coreclr/Engine.Rendering.dll",
+        "sha256": "8e1304ba117937bec160f6fb6e85f0bbce55e0058691847974a265a9ec7ece7a",
+        "bytes": 2429440
+      },
+      {
+        "path": "lib/scene/coreclr/Engine.Rendering.Vulkan.dll",
+        "sha256": "3e9e4a1641d211ecf049bae39b7d6938376df73f891dc6b96fb5f51661a0370c",
+        "bytes": 3741696
+      },
+      {
+        "path": "run-game.ps1",
+        "sha256": "c3e49d923f33c718d3472b2b2d3107ef26241fb0759ae2b7839cbd556cd21adc",
+        "bytes": 9142
+      }
+    ]
+  },
+  {
+    "sourceFingerprint": "a560211e1d6746d9be6be28188dbda189b1b3506a5cb0a78858e2c4b719d0a7b",
+    "sourceRevision": "c54bc7348e4638a639fd3afaf0378149f8c4ce4c",
+    "round": "r5a",
+    "fileCount": 1455,
+    "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\e486f6e50427",
+    "selectedFiles": [
+      {
+        "path": "docs/api-index.json",
+        "sha256": "f8b83819dfe54a999534b2b722dca954c2237b10468abe1b63fae7f55795a508",
+        "bytes": 206885427
+      },
+      {
+        "path": "docs/api-index.md",
+        "sha256": "1f89644c0646fced39e15ad27f578d6416bd4c9d124be6577bce309c5a07957d",
+        "bytes": 4056321
+      },
+      {
+        "path": "docs/getting-started.md",
+        "sha256": "8b904af7c6e3d348ec6802cab03cf9f6f01ad0269815befbd94be354e99cc296",
+        "bytes": 27513
+      },
+      {
+        "path": "docs/profiles.json",
+        "sha256": "3619d7440b98649f391e989ea14c523d896480a7e6765743a6db556440810ccd",
+        "bytes": 17608
+      },
+      {
+        "path": "find-api.ps1",
+        "sha256": "8e106846e96cbdfdf45e2cf1b51105ba4d1aa2d6f407bc4050fc02c4473060f5",
+        "bytes": 5747
+      },
+      {
+        "path": "lib/scene/coreclr/Engine.Physics.dll",
+        "sha256": "8275fadb3e5b85efd31def6a625e5448c8ab108ef296ee4b353e7bec9fd017ec",
+        "bytes": 1497088
+      },
+      {
+        "path": "lib/scene/coreclr/Engine.Rendering.dll",
+        "sha256": "39657090212132d3a69d6c650f4d66380b71a7c39e86a66709ed16d4848f2016",
+        "bytes": 2438656
+      },
+      {
+        "path": "lib/scene/coreclr/Engine.Rendering.Vulkan.dll",
+        "sha256": "567c1554798e34129483465a34be3a0cef0fa9d8f2b4b2d89ab75ea957e48d17",
+        "bytes": 3793920
+      },
+      {
+        "path": "run-game.ps1",
+        "sha256": "827090b35c755b0e842a77d699c94750e86debef6f50b400af62c3e0b5baeb84",
+        "bytes": 12726
+      }
+    ]
+  },
+  {
+    "sourceFingerprint": "27228cc33de7a845e15961d5d0a654cc8f8b365aee3fef967381da71aa5a55d6",
+    "sourceRevision": "bc66a95931246016b9c11ea8c8dc67ac3d41c4e2",
+    "round": "r5b",
+    "fileCount": 1455,
+    "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\078eeaed7102",
+    "selectedFiles": [
+      {
+        "path": "docs/api-index.json",
+        "sha256": "edddd6ee3f5f1d2acac380c15e48b1468c92fbc12bef03278985e0533bc854c6",
+        "bytes": 207410615
+      },
+      {
+        "path": "docs/api-index.md",
+        "sha256": "a917603536b15da0181447df138a19c3c1af5030febc23d928a89dc0554b5910",
+        "bytes": 4063530
+      },
+      {
+        "path": "docs/getting-started.md",
+        "sha256": "8b904af7c6e3d348ec6802cab03cf9f6f01ad0269815befbd94be354e99cc296",
+        "bytes": 27513
+      },
+      {
+        "path": "docs/profiles.json",
+        "sha256": "3619d7440b98649f391e989ea14c523d896480a7e6765743a6db556440810ccd",
+        "bytes": 17608
+      },
+      {
+        "path": "find-api.ps1",
+        "sha256": "8e106846e96cbdfdf45e2cf1b51105ba4d1aa2d6f407bc4050fc02c4473060f5",
+        "bytes": 5747
+      },
+      {
+        "path": "lib/scene/coreclr/Engine.Physics.dll",
+        "sha256": "459cfa1ec4eb6ff1d6d7306d991966f140b663317edf1aacaf441888ee3c28e6",
+        "bytes": 1497088
+      },
+      {
+        "path": "lib/scene/coreclr/Engine.Rendering.dll",
+        "sha256": "19c21b8afc16657d6773ec7dca38d430db38d27dc2f46f3c59a19f411d048ee9",
+        "bytes": 2438656
+      },
+      {
+        "path": "lib/scene/coreclr/Engine.Rendering.Vulkan.dll",
+        "sha256": "c0c0293ce7541b9472a12b041983daa118bebefb1757cfb78c2dbdef0f5b69e7",
+        "bytes": 3823616
+      },
+      {
+        "path": "run-game.ps1",
+        "sha256": "827090b35c755b0e842a77d699c94750e86debef6f50b400af62c3e0b5baeb84",
+        "bytes": 12726
+      }
+    ]
+  }
+]

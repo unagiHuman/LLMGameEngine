@@ -19,6 +19,12 @@ public static class Program
     {
         try
         {
+            if(args.Contains("--write-api-index",StringComparer.Ordinal))
+            {
+                ValidateBinaryArguments(args,["--write-api-index","--profiles"]);
+                ApiIndex.Write(Arg(args,"--write-api-index"),Arg(args,"--profiles"));
+                return 0;
+            }
             if(args.Contains("--prepare-scene-material",StringComparer.Ordinal))
             {
                 ValidateBinaryArguments(args,["--prepare-scene-material","--output"]);
@@ -52,7 +58,7 @@ public static class Program
         if(name.Length is <1 or >64 || !char.IsAsciiLetter(name[0]) || name.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='_') || reserved.Split(' ').Contains(name,StringComparer.Ordinal))throw new GameException("SDK_GAME_NAME");
         BinarySdkBinding? binary=binarySdk is null?null:BinarySdkBinding.Load(binarySdk);
         template=Path.GetFullPath(template);engineRoot=binary?.Root??Path.GetFullPath(engineRoot);output=Path.GetFullPath(output);if(binary is null)GameFormat.NewDirectory(output);byte[] bytes=File.ReadAllBytes(AssetCache.SafePath(template,"sdk-template.json"));using var strict=GameFormat.ParseStrict(bytes);var descriptor=JsonSerializer.Deserialize(bytes,SdkJson.Default.TemplateDescriptor)??throw new GameException("SDK_TEMPLATE");
-        if(descriptor.SchemaVersion==10){if(binary is not null)throw new GameException("SDK_BINARY_PROFILE");PhysicsLargeMutableDevelopmentTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output);return;}
+        if(descriptor.Id==PhysicsLargeMutableDevelopmentTemplate.Id){if(binary is not null)throw new GameException("SDK_BINARY_PROFILE");PhysicsLargeMutableDevelopmentTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output);return;}
         if(descriptor.SchemaVersion==9){if(binary is not null)throw new GameException("SDK_BINARY_PROFILE");PhysicsControllerDevelopmentTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output);return;}
         binary?.SelectProfile(descriptor.Id,descriptor.PublicProjects);
         binary?.PrepareOutput(output);

@@ -20,6 +20,10 @@ public sealed unsafe partial class WindowsGameView:IDisposable
     private GameSession session; private InputRouter router; private List<InputFrame> frames; private bool left,right,controllerA; private int priorAxis; private bool disposed;
     private GameViewImage? image; private readonly List<NativeUiObservation> ui=[]; private readonly List<ControllerObservation> controllers=[]; private readonly List<SoundObservation> sounds=[]; private FixedStepLoop fixedLoop=new(); private string? error; private string lastUi="";private bool syntheticKey;private uint selected=1;
     private int printClientCalls;
+    private readonly GameSmokeSession smoke = new();
+    private readonly HashSet<string> smokeKeys = new(StringComparer.Ordinal);
+    private static int SmokeKey(string control) => control.Length == 1 ? char.ToUpperInvariant(control[0]) : control switch
+    { "space"=>32,"enter"=>13,"escape"=>27,"left"=>37,"up"=>38,"right"=>39,"down"=>40,_=>throw new ArgumentException("GAME_SMOKE_KEY: unsupported legacy control "+control) };
     private readonly Func<bool> fixedUpdate;
     public GameSession Session=>session;
     public WindowsGameView(IGameModule module,Func<GameSession,GameViewImage> render,string savePath,bool visible,Func<uint,bool,string>? inspect=null)
@@ -107,6 +111,14 @@ public sealed unsafe partial class WindowsGameView:IDisposable
             {if(message.Id is 0x100 or 0x101){Keyboard((int)message.WParam,message.Id==0x100,message.LParam);continue;}NativeGame.Translate(ref message);NativeGame.Dispatch(ref message);}
             if(window==0)break;
             if(error is not null)throw new GameException(error);
+            if(smoke.Enabled)
+            {
+                if(!smoke.TryBeginFrame()){NativeGame.DestroyWindow(window);break;}
+                foreach(string key in smokeKeys.Except(smoke.Keys))SyntheticKeyboard(SmokeKey(key),false);
+                foreach(string key in smoke.Keys.Except(smokeKeys))SyntheticKeyboard(SmokeKey(key),true);
+                smokeKeys.Clear();smokeKeys.UnionWith(smoke.Keys);
+                if(session.State.Phase=="playing")Tick();else Refresh();continue;
+            }
             long timestamp=Stopwatch.GetTimestamp();bool playing=session.State.Phase=="playing";
             if(fixedLoop.TickHz!=session.FixedTicksPerSecond||fixedLoop.IsPaused==playing)RebaseFixedClock(timestamp);
             if(playing)

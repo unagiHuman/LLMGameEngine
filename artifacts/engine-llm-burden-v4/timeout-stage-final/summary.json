@@ -1,0 +1,76 @@
+{
+  "normal": {
+    "action": "SelfCheck",
+    "build": {
+      "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\artifacts\\engine-llm-burden-v4\\timeout-stage-final\\workspace\\.agent\\e4d8226af7b44bc5921864dd602fd269\\build.log",
+      "exitCode": 0,
+      "elapsedSeconds": 1.1031776,
+      "timedOut": false
+    },
+    "productSha256": "79f156b3fab38d3333048e34dc7c50b99498bca3d29a1f47ab18332be5ed62ec",
+    "check": {
+      "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\artifacts\\engine-llm-burden-v4\\timeout-stage-final\\workspace\\.agent\\e4d8226af7b44bc5921864dd602fd269\\checker.log",
+      "exitCode": 0,
+      "elapsedSeconds": 0.3714786,
+      "timedOut": false
+    },
+    "cases": [
+      {
+        "id": "generic",
+        "passed": true,
+        "stageSeconds": {
+          "Simulation": 0.061688400000000004,
+          "SaveRestore": 0.0013602,
+          "Capture": 0.0288024,
+          "Dispose": 0.0008292
+        },
+        "activeStage": "Completed",
+        "stageStartedAt": "2026-10-26T07:33:06.2717294+09:00",
+        "ticks": 2,
+        "final": {
+          "tick": 2,
+          "won": false,
+          "lost": false,
+          "score": 0
+        },
+        "capture": "passed: nonblack, nonsolid RGB8 capture"
+      }
+    ],
+    "status": "passed"
+  },
+  "noLlm": true,
+  "timeout": {
+    "action": "SelfCheck",
+    "build": {
+      "exitCode": 0,
+      "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\artifacts\\engine-llm-burden-v4\\timeout-stage-final\\workspace\\.agent\\1fe4842e8b054bf88eb04c362a548407\\build.log",
+      "elapsedSeconds": 0.9221101,
+      "timedOut": false
+    },
+    "productSha256": "79f156b3fab38d3333048e34dc7c50b99498bca3d29a1f47ab18332be5ed62ec",
+    "check": {
+      "exitCode": 124,
+      "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\artifacts\\engine-llm-burden-v4\\timeout-stage-final\\workspace\\.agent\\1fe4842e8b054bf88eb04c362a548407\\checker.log",
+      "elapsedSeconds": 30.0936345,
+      "timedOut": true
+    },
+    "cases": [
+      {
+        "id": "generic",
+        "passed": false,
+        "stageSeconds": {
+          "Simulation": 30.0002901,
+          "SaveRestore": 0,
+          "Capture": 0,
+          "Dispose": 0
+        },
+        "activeStage": "Simulation",
+        "stageStartedAt": "2026-10-26T07:33:08.6643941+09:00",
+        "timingIncomplete": true,
+        "interruptionObservedAtUtc": "2026-10-26T07:33:38.5998536+09:00"
+      }
+    ],
+    "status": "failed"
+  },
+  "passed": true
+}

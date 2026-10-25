@@ -1,0 +1,117 @@
+{
+  "passed": true,
+  "results": [
+    {
+      "exitCode": 0,
+      "sent": {
+        "windowHandle": 12127842,
+        "windowReadySeconds": 0.2179269,
+        "events": [
+          {
+            "atUtc": "2026-10-25T22:18:51.6954971+00:00",
+            "requestedAtMs": 0,
+            "sentAtMs": 128.2773,
+            "input": {
+              "atMs": 0,
+              "kind": "key",
+              "key": "space",
+              "down": true
+            }
+          },
+          {
+            "atUtc": "2026-10-25T22:18:51.7155560+00:00",
+            "requestedAtMs": 100,
+            "sentAtMs": 148.4368,
+            "input": {
+              "atMs": 100,
+              "kind": "pointerDown",
+              "y": 40,
+              "x": 40,
+              "button": "left"
+            }
+          },
+          {
+            "atUtc": "2026-10-25T22:18:51.7340656+00:00",
+            "requestedAtMs": 120,
+            "sentAtMs": 166.9456,
+            "input": {
+              "atMs": 120,
+              "kind": "pointerUp",
+              "y": 40,
+              "x": 40,
+              "button": "left"
+            }
+          },
+          {
+            "atUtc": "2026-10-25T22:18:51.7632295+00:00",
+            "requestedAtMs": 150,
+            "sentAtMs": 196.1111,
+            "input": {
+              "atMs": 150,
+              "kind": "key",
+              "key": "space",
+              "down": false
+            }
+          }
+        ]
+      },
+      "mode": "valid"
+    },
+    {
+      "exitCode": -532462766,
+      "sent": {
+        "windowHandle": 32574038,
+        "windowReadySeconds": 0.3640431,
+        "events": [
+          {
+            "atUtc": "2026-10-25T22:18:52.1873192+00:00",
+            "requestedAtMs": 0,
+            "sentAtMs": 17.6916,
+            "input": {
+              "atMs": 0,
+              "kind": "key",
+              "key": "space",
+              "down": true
+            }
+          },
+          {
+            "atUtc": "2026-10-25T22:18:52.2913804+00:00",
+            "requestedAtMs": 100,
+            "sentAtMs": 121.7523,
+            "input": {
+              "atMs": 100,
+              "kind": "pointerDown",
+              "y": 40,
+              "x": 40,
+              "button": "left"
+            }
+          },
+          {
+            "atUtc": "2026-10-25T22:18:52.3116563+00:00",
+            "requestedAtMs": 120,
+            "sentAtMs": 142.0284,
+            "input": {
+              "atMs": 120,
+              "kind": "pointerUp",
+              "y": 40,
+              "x": 40,
+              "button": "left"
+            }
+          },
+          {
+            "atUtc": "2026-10-25T22:18:52.3373562+00:00",
+            "requestedAtMs": 150,
+            "sentAtMs": 167.7283,
+            "input": {
+              "atMs": 150,
+              "kind": "key",
+              "key": "space",
+              "down": false
+            }
+          }
+        ]
+      },
+      "mode": "missing-inspector"
+    }
+  ]
+}
