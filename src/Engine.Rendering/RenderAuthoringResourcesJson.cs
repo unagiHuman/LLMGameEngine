@@ -137,11 +137,11 @@ public static partial class RenderAuthoringPlanJson
         writer.WriteStartObject("extent"); writer.WriteNumber("width", extent.Width); writer.WriteNumber("height", extent.Height);
         writer.WriteNumber("relativeLevel", extent.RelativeLevel); writer.WriteEndObject();
     }
-    private static RenderAuthoringBufferExtent ReadExtent(JsonElement value)
+    private static RenderAuthoringBufferExtent ReadExtent(JsonElement value,RenderBudgetPolicy? budget=null)
     {
         Keys(value, "width", "height", "relativeLevel");
         var extent = new RenderAuthoringBufferExtent(value.GetProperty("width").GetInt32(), value.GetProperty("height").GetInt32())
-        { RelativeLevel = value.GetProperty("relativeLevel").GetInt32() }; extent.Validate(); return extent;
+        { RelativeLevel = value.GetProperty("relativeLevel").GetInt32(),DeviceBudget=value.GetProperty("width").GetInt32()>512||value.GetProperty("height").GetInt32()>512?budget:null }; extent.Validate(); return extent;
     }
     private static float[] ReadVector(JsonElement value, int length)
     {
@@ -258,7 +258,7 @@ public static partial class RenderAuthoringPlanJson
         foreach (var value in buffersJson.EnumerateArray())
         {
             Keys(value, "id", "resource", "extent", "usage", "lifetime", "format");
-            var buffer = builder.StorageBuffer(Text(value, "id"), ReadExtent(value.GetProperty("extent")), (RenderAuthoringBufferUsage)value.GetProperty("usage").GetInt32(),
+            var buffer = builder.StorageBuffer(Text(value, "id"), ReadExtent(value.GetProperty("extent"),schema==13?RenderBudgetPolicy.Read(root.GetProperty("deviceBudget")):null), (RenderAuthoringBufferUsage)value.GetProperty("usage").GetInt32(),
                 EnumText<RenderAuthoringResourceLifetime>(Text(value, "lifetime")), EnumText<RenderAuthoringBufferFormat>(Text(value, "format")));
             if (Text(value, "resource") != buffer.ResourceId) throw new RenderContractException("AUTHORING_PLAN_RESOURCE_MISMATCH");
             if (!buffers.TryAdd(buffer.ResourceId, buffer)) throw new RenderContractException("AUTHORING_PLAN_RESOURCE_DUPLICATE");
@@ -267,7 +267,7 @@ public static partial class RenderAuthoringPlanJson
         foreach (var value in historiesJson.EnumerateArray())
         {
             Keys(value, "id", "resource", "nextResource", "source", "space", "initial", "extent", "resetScope", "appearanceScope");
-            var space = EnumText<ShaderSemantic>(Text(value, "space")); var extent = ReadExtent(value.GetProperty("extent"));
+            var space = EnumText<ShaderSemantic>(Text(value, "space")); var extent = ReadExtent(value.GetProperty("extent"),schema==13?RenderBudgetPolicy.Read(root.GetProperty("deviceBudget")):null);
             var initial = ReadVector(value.GetProperty("initial"), 4); var vector = new Vector4(initial[0], initial[1], initial[2], initial[3]);
             var history = space == ShaderSemantic.None ? builder.NumericHistory(Text(value, "id"), extent, vector) : builder.History(Text(value, "id"), extent, space, vector);
             if (history.Extent != extent || Text(value, "resource") != history.ResourceId || Text(value, "nextResource") != history.NextResourceId)

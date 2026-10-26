@@ -130,7 +130,7 @@ public sealed unsafe partial class ForwardRenderer
                     textureBytes+=binding.Textures.Values.Sum(t=>(long)t.LogicalBytes)+binding.Cubes.Values.Sum(t=>(long)t.LogicalBytes);
                 }
             }
-            if(textureBytes>64L*1024*1024)throw new RenderContractException("MATERIAL_PROGRAM_TEXTURE_BUDGET");
+            if(textureBytes>(scene.DeviceBudget is null?64L*1024*1024:Math.Min(scene.DeviceBudget.InputBytes,ActiveDeviceBudget?.InputBytes??0)))throw new RenderContractException("MATERIAL_PROGRAM_TEXTURE_BUDGET");
         }
         if(_materialProgramLibrary is not null)foreach(var material in scene.Materials)
         {

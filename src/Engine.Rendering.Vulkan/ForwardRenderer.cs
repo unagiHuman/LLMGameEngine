@@ -174,7 +174,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             _ids=Image(forwardWidth,forwardHeight,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|(_usesMotion?ImageUsageFlags.SampledBit:0),ImageAspectFlags.ColorBit);
             if(UsesSurfaceImage&&!UsesDirectDeferredGuide)_surfaceData=Image(_renderWidth,_renderHeight,Format.R32G32B32A32Sfloat,ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit|(IsDeferred?ImageUsageFlags.TransferDstBit:ImageUsageFlags.ColorAttachmentBit),ImageAspectFlags.ColorBit);
             _depth=Image(forwardWidth,forwardHeight,_depthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.TransferSrcBit|(pipelinePaths?.ColorPipeline is not null?ImageUsageFlags.SampledBit:0),ImageAspectFlags.DepthBit);
-            _uniform=Buffer(208,BufferUsageFlags.UniformBufferBit);_instances=Buffer(4096*160,BufferUsageFlags.VertexBufferBit);_ui=Buffer(CompactDeferredAllocations&&!_legacyDeferredDiagnosticStaging?16u:512*6*24,BufferUsageFlags.VertexBufferBit);
+            _uniform=Buffer(208,BufferUsageFlags.UniformBufferBit);_instances=Buffer((ulong)_instanceBytes.Length,BufferUsageFlags.VertexBufferBit);_ui=Buffer(CompactDeferredAllocations&&!_legacyDeferredDiagnosticStaging?16u:512*6*24,BufferUsageFlags.VertexBufferBit);
             _readback=Buffer(CompactDeferredAllocations?16u:_renderWidth*_renderHeight*(8+DepthBytes)+512*512*DepthBytes,BufferUsageFlags.TransferDstBit);
             InitializationStage("base-images-buffers",ref initializationStage);
             CreateTransparentTemporal();CreatePasses();CreateOpaqueDepthPhase();CreateShadow(512);CreateShadow(128);
@@ -238,7 +238,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     }
     private NativeImage Image(uint width,uint height,Format format,ImageUsageFlags usage,ImageAspectFlags aspect,uint mipLevels=1,bool cube=false,bool mutableSrgb=false)
     {
-        if(_deviceLimits is not null&&(width>(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)||height>(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)))throw new RenderContractException("DEVICE_IMAGE_DIMENSION");
+        if(_deviceLimits is not null&&(width>(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)||height>(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)))throw new RenderContractException("DEVICE_IMAGE_DIMENSION",$"必要寸法={width}x{height}、device上限={(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)}、cube={cube}");
         var image=new NativeImage{Width=width,Height=height,Format=format,Aspect=aspect,MipLevels=mipLevels,Layers=cube?6u:1u};_images.Add(image);
         var create=new ImageCreateInfo{SType=StructureType.ImageCreateInfo,Flags=(cube?ImageCreateFlags.CreateCubeCompatibleBit:0)|(mutableSrgb?ImageCreateFlags.CreateMutableFormatBit:0),ImageType=ImageType.Type2D,Format=format,Extent=new(width,height,1),MipLevels=mipLevels,ArrayLayers=image.Layers,Samples=SampleCountFlags.Count1Bit,Tiling=ImageTiling.Optimal,Usage=usage,SharingMode=SharingMode.Exclusive,InitialLayout=ImageLayout.Undefined};
         Check(_vk.CreateImage(_device,in create,null,out image.Handle),"CreateImage");Created();_vk.GetImageMemoryRequirements(_device,image.Handle,out var requirements);

@@ -6,7 +6,7 @@ namespace Engine.Rendering.Vulkan;
 /// <summary>Conservative local-space bounds of every generated vertex, for all declared animation values.</summary>
 public readonly record struct RenderGeometryBounds(Vector3 Minimum, Vector3 Maximum)
 {
-    internal void Validate()
+    internal void Validate(RenderBudgetPolicy? policy=null)
     {
         static bool Finite(Vector3 v)=>float.IsFinite(v.X)&&float.IsFinite(v.Y)&&float.IsFinite(v.Z);
         if(!Finite(Minimum)||!Finite(Maximum)||Minimum.X>Maximum.X||Minimum.Y>Maximum.Y||Minimum.Z>Maximum.Z)
@@ -25,10 +25,11 @@ public sealed record RenderGeometryPreviousWorld(string ResourceId,uint ObjectId
 /// <summary>Opt-in correspondence contract: one identity-World instance and the published fixed indexed-grid topology / UV.</summary>
 public sealed record RenderGeometryWorldGrid(int Width,int Height,uint ObjectId)
 {
-    internal void Validate()
+    internal void Validate(RenderBudgetPolicy? policy=null)
     {
-        if(Width is <2 or >256||Height is <2 or >512||(long)Width*Height>65536||6L*(Width-1)*(Height-1)>196608||ObjectId==0)
+        if(Width<2||Height<2||ObjectId==0||policy is null&&(Width>256||Height>512||(long)Width*Height>65536||6L*(Width-1)*(Height-1)>196608))
             throw new RenderContractException("GEOMETRY_WORLD_GRID_DOMAIN");
+        policy?.ValidateInput(checked((long)Width*Height*32+6L*(Width-1)*(Height-1)*4));
     }
 }
 
@@ -53,7 +54,7 @@ public sealed partial class ColorPipelineBuilder
     public void RequireWorldSpaceFixedGrid(string meshId,RenderStorageBuffer vertices,int width,int height,uint objectId)
     {
         OwnBuffer(vertices,RenderBufferUsage.VertexRead);
-        var grid=new RenderGeometryWorldGrid(width,height,objectId);grid.Validate();
+        var grid=new RenderGeometryWorldGrid(width,height,objectId);grid.Validate(ResourceProfile==RenderResourceProfile.DeviceBudget?deviceBudget:null);
         int index=geometryInputs.FindIndex(g=>g.MeshId==meshId);if(index<0)throw new RenderContractException("GEOMETRY_WORLD_GRID_BINDING_REQUIRED");
         if(geometryInputs[index].ResourceId!=vertices.ResourceId)throw new RenderContractException("GEOMETRY_WORLD_GRID_RESOURCE");
         if(geometryInputs[index].WorldGrid is not null)throw new RenderContractException("GEOMETRY_WORLD_GRID_DUPLICATE");
@@ -66,13 +67,13 @@ public sealed partial class ColorPipelineBuilder
         if(string.IsNullOrWhiteSpace(meshId)||meshId.Length>128)throw new RenderContractException("GEOMETRY_BUFFER_MESH_ID");
         OwnBuffer(vertices,RenderBufferUsage.VertexRead);
         ReadBuffer(vertices,RenderBufferUsage.VertexRead);
-        bounds.Validate();
+        bounds.Validate(ResourceProfile==RenderResourceProfile.DeviceBudget?deviceBudget:null);
         if(geometryInputs.Count>=16)throw new RenderContractException("GEOMETRY_BUFFER_CAPACITY");
         if(geometryInputs.Any(g=>g.MeshId==meshId))throw new RenderContractException("GEOMETRY_BUFFER_MESH_DUPLICATE");
         if(vertices.Lifetime!=RenderResourceLifetime.Retained||vertices.Format!=RenderBufferFormat.Rgba32Float||vertices.Extent.Width==0)
             throw new RenderContractException("GEOMETRY_BUFFER_LAYOUT");
         int elements=checked(vertices.Extent.Width*vertices.Extent.Height);
-        if(elements%2!=0||elements/2 is <3 or >65536)throw new RenderContractException("GEOMETRY_BUFFER_VERTEX_COUNT");
+        if(elements%2!=0||(elements/2<3||ResourceProfile!=RenderResourceProfile.DeviceBudget&&elements/2>65536))throw new RenderContractException("GEOMETRY_BUFFER_VERTEX_COUNT");
         geometryInputs.Add(new(meshId,vertices.ResourceId,bounds));
     }
 }
@@ -102,12 +103,12 @@ public sealed partial class ColorPipelinePlan
         foreach(var input in geometryInputs)
         {
             input.Bounds.Validate();
-            input.WorldGrid?.Validate();
+            input.WorldGrid?.Validate(ResourceProfile==RenderResourceProfile.DeviceBudget?BudgetPolicy:null);
             var buffer=buffers.SingleOrDefault(b=>b.Resource==input.ResourceId)??throw new RenderContractException("GEOMETRY_BUFFER_RESOURCE");
             if((buffer.Usage&RenderBufferUsage.VertexRead)==0||buffer.Format!=RenderBufferFormat.Rgba32Float||buffer.Lifetime!=RenderResourceLifetime.Retained||buffer.Extent.Width==0)
                 throw new RenderContractException("GEOMETRY_BUFFER_LAYOUT");
             int elements=checked(buffer.Extent.Width*buffer.Extent.Height);
-            if(elements%2!=0||elements/2 is <3 or >65536)throw new RenderContractException("GEOMETRY_BUFFER_VERTEX_COUNT");
+            if(elements%2!=0||(elements/2<3||ResourceProfile!=RenderResourceProfile.DeviceBudget&&elements/2>65536))throw new RenderContractException("GEOMETRY_BUFFER_VERTEX_COUNT");
             if(input.WorldGrid is {} grid&&(elements/2!=grid.Width*grid.Height||buffer.Extent.Width!=grid.Width*2||buffer.Extent.Height!=grid.Height))
                 throw new RenderContractException("GEOMETRY_WORLD_GRID_LAYOUT");
             RequireProducer(input.ResourceId);

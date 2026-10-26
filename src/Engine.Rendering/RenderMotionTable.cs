@@ -17,6 +17,7 @@ public sealed class RenderMotionFrame
     private readonly Dictionary<uint,string> objectMeshes;
     private readonly Dictionary<string,CpuDeformationSnapshot> cpuDeformations;
     private readonly string? temporalResetReason;
+    internal RenderBudgetPolicy? DeviceBudget {get;private init;}
     private HashSet<uint> crossfading = new();
     internal bool HasCrossfade(uint id) => crossfading.Contains(id);
     private sealed class CpuDeformationSnapshot
@@ -48,7 +49,7 @@ public sealed class RenderMotionFrame
         var objects=input.Scene.Instances.Select(i=>new RenderMotionObject(i.ObjectId,i.SourceEntityId,i.MotionIdentity,hashes[input.Scene.Meshes[i.MeshIndex].Id],materialVertexHashes is not null?materialVertexHashes[input.Scene.Materials[i.MaterialIndex].Id]:vertexHash,i.World)).OrderBy(i=>i.ObjectId).ToArray();
         var objectMeshes=input.Scene.Instances.ToDictionary(i=>i.ObjectId,i=>input.Scene.Meshes[i.MeshIndex].Id);
         var cpuDeformations=input.Scene.Meshes.Where(m=>m.FixedTopologyMotion).ToDictionary(m=>m.Id,m=>new CpuDeformationSnapshot(m),StringComparer.Ordinal);
-        return new(input.Binding,input.Scene.Camera,objects,objectMeshes,cpuDeformations,input.TemporalResetReason){crossfading=input.Scene.Instances.Where(i=>i.LodCrossfade is not null).Select(i=>i.ObjectId).ToHashSet()};
+        return new(input.Binding,input.Scene.Camera,objects,objectMeshes,cpuDeformations,input.TemporalResetReason){DeviceBudget=input.Scene.DeviceBudget,crossfading=input.Scene.Instances.Where(i=>i.LodCrossfade is not null).Select(i=>i.ObjectId).ToHashSet()};
     }
 
     /// <summary>Match this candidate's indexed CPU surface to a caller-supplied previous successful owner frame.
@@ -124,8 +125,11 @@ public sealed class RenderMotionTable
         var view=RenderViewInputs.Create(current.Camera);var old=previous is null?null:RenderViewInputs.Create(previous.Camera);
         var a=current.Binding;var b=previous?.Binding;
         bool valid=allowPrevious&&b is not null&&a.RunId==b.RunId&&a.BuildHash==b.BuildHash&&a.AssetHash==b.AssetHash&&a.SimEpoch==b.SimEpoch&&a.RenderEpoch==b.RenderEpoch&&a.Tick>=b.Tick&&current.Camera.Orthographic==previous!.Camera.Orthographic;
-        var objects=current.ObjectData.ToArray();if(objects.Length>MaximumObjects||objects.Any(o=>o.ObjectId==0)||objects.Select(o=>o.ObjectId).Distinct().Count()!=objects.Length)throw new RenderContractException("MOTION_OBJECTS");
-        int tail=HeaderFloatCount+objects.Length*ObjectFloatCount;
+        int count=current.ObjectData.Length;
+        if(count>16777216)throw new RenderContractException("MOTION_OBJECT_COUNT_FLOAT_PRECISION");
+        current.DeviceBudget?.ValidateInput(checked((long)HeaderFloatCount*4+(long)count*ObjectFloatCount*4+PreviousViewRayTailFloatCount*4));
+        var objects=current.ObjectData.ToArray();if(current.DeviceBudget is null&&objects.Length>MaximumObjects||objects.Any(o=>o.ObjectId==0)||objects.Select(o=>o.ObjectId).Distinct().Count()!=objects.Length)throw new RenderContractException("MOTION_OBJECTS");
+        int tail=checked(HeaderFloatCount+objects.Length*ObjectFloatCount);
         var values=new float[tail+(includePreviousViewRay?PreviousViewRayTailFloatCount:0)];WriteMatrix(values,0,view.InverseViewProjection);
         if(includePreviousViewRay){WriteMatrix(values,tail,old?.InverseViewProjection??Matrix4x4.Identity);values[tail+16]=old?.Orthographic==true?1:0;}
         WriteMatrix(values,16,old?.ViewProjection??Matrix4x4.Identity);values[32]=old?.Eye.X??0;values[33]=old?.Eye.Y??0;values[34]=old?.Eye.Z??0;values[35]=valid?1:0;

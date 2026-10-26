@@ -6,6 +6,7 @@ public sealed partial class ColorPipelineBuilder
 {
     private RenderBudgetPolicy deviceBudget = RenderBudgetPolicy.Compatibility;
     private long declarationBytes;
+    internal RenderBudgetPolicy? SceneScaleBudget=>ResourceProfile==RenderResourceProfile.DeviceBudget?deviceBudget:null;
     public void UseDeviceBudget(RenderBudgetPolicy policy)
     {
         ArgumentNullException.ThrowIfNull(policy);

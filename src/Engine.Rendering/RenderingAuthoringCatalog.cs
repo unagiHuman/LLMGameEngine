@@ -19,19 +19,19 @@ public sealed record RenderingAuthoringTargetState(string Target, string Backend
 public static class RenderingAuthoringCatalog
 {
     public const int SchemaVersion = 1;
-    public const string ApiVersion = "render-authoring-v91";
+    public const string ApiVersion = "render-authoring-v92";
     public const int ColorPlanSchemaVersion = 36;
 
     private static readonly RenderingAuthoringContract[] contracts =
     [
         new("device.budget", "execution-plan", "implemented-limited",
             "Vulkanの明示入力・実native予算。未指定は旧preset。件数とdevice能力を分離する。",
-            ["RenderBudgetPolicy", "ColorPipelineBuilder.UseDeviceBudget", "ShaderGraphBuilder(ShaderCapacity.DeviceBudget,inputBudgetBytes)", "RenderAuthoringBuilder(resourceProfile:DeviceBudget,deviceBudget:policy)", "ForwardRenderer.QueryMemoryBudget/InspectResourceBudget", "RenderDeviceCapabilities.Limits/Memory", "RenderBudgetSupport.Query", "RenderPipelineArchive.Read/Load/LoadProbe", "PipelineArchiveBudget.FromInputBytes", "IRenderLiveDeviceBudget"],
-            ["入力byte", "native byte", "in-flight/upload予約byte"], ["必要量/予算の診断", "旧owner保持"], [], [], [RenderBudgetPolicy.Capability],
+            ["RenderBudgetPolicy", "ColorPipelineBuilder.UseDeviceBudget", "ShaderGraphBuilder(ShaderCapacity.DeviceBudget,inputBudgetBytes)", "RenderAuthoringBuilder(resourceProfile:DeviceBudget,deviceBudget:policy)", "ForwardRenderer.QueryMemoryBudget/InspectResourceBudget", "RenderDeviceCapabilities.Limits/Memory", "RenderBudgetSupport.Query", "RenderPipelineArchive.Read/Load/LoadProbe", "PipelineArchiveBudget.FromInputBytes", "IRenderLiveDeviceBudget", "ForwardScene.DeviceBudget", "RenderSceneBuilder(RenderBudgetPolicy)", "RenderSceneDocumentJson.Load(path,policy)", "Texture2DAsset/TextureCubeAssetの明示予算constructor", "UiCanvas(width,height,policy)"],
+            ["入力byte", "native byte", "in-flight/upload予約byte"], ["必要量/予算の診断", "旧owner保持"], [], [], [RenderBudgetPolicy.Capability,RenderSceneBudget.Capability],
             [new("defaultInputBytes",RenderBudgetPolicy.DefaultInputBytes,"互換予算byte"),new("compatibilityNativeBytes",RenderBudgetPolicy.CompatibilityMemoryBytes,"互換予算byte")],
             ["WebGPU DeviceBudget", "全VRAM/process heap認証", "Material ABIの拡張"], ["spec/render-device-budget-v1.md"],
             "c.Resources.UseDeviceBudget(new RenderBudgetPolicy(nativeBytes:268435456,inputBytes:8388608));",
-            "実device取得はrendererから行う。CatalogはGPUを照会しない。DPV7/TPB3読込には呼出側の明示予算が必要。"),
+            "実device取得はrendererから行う。CatalogはGPUを照会しない。DPV7/TPB3・Scene10・library7の読込には明示予算が必要。Scene件数・Mesh・Texture寸法・UIは新方式で予算と実deviceを検査する。"),
         new("resource.field", "authoring", "implemented-limited",
             "Named numeric row-atlas slots and typed channels over an explicit uniform or piecewise world domain.",
             ["RenderFieldAxis", "RenderFieldDomain2D", "RenderFieldLayout", "RenderFieldSlot", "RenderFieldChannel<T>", "RenderFieldCoordinates", "RenderFieldBinding.BindCurrent/BindHistory"],
@@ -379,7 +379,7 @@ public static class RenderingAuthoringCatalog
         if(scopeShortened){writer.WriteBoolean("exampleScopeComplete",false);writer.WriteString("exampleScopeDetailsCommand","--shader catalog --id "+entry.Id);}
         writer.WriteEndObject();
     }
-    private static RenderingAuthoringLimit LegacyLimit(string id, RenderingAuthoringLimit limit) => id != "device.budget" && !limit.Unit.StartsWith("旧preset: ", StringComparison.Ordinal) && (limit.Name is "nodes" or "native-functions" or "nativeFunctions" or "sampledResources" or "images" or "extended-passes" or "extended-graph-resources" or "histories" or "extendedAuthorPasses" or "buffers" or "extendedBuffers" or "savedPipelineBytes" or "materialExpandedBytes" || id=="pipeline.color" && limit.Name=="authorPasses") ? limit with { Unit = "旧preset: " + limit.Unit } : limit;
+    private static RenderingAuthoringLimit LegacyLimit(string id, RenderingAuthoringLimit limit) => id != "device.budget" && !limit.Unit.StartsWith("旧preset: ", StringComparison.Ordinal) && (limit.Name is "nodes" or "native-functions" or "nativeFunctions" or "sampledResources" or "images" or "extended-passes" or "extended-graph-resources" or "histories" or "extendedAuthorPasses" or "buffers" or "extendedBuffers" or "savedPipelineBytes" or "materialExpandedBytes" || id=="scene.forward" && limit.Name is "meshCount" or "materialCount" or "instanceCount" || limit.Name=="rigidObjects" || id=="pipeline.color" && limit.Name=="authorPasses") ? limit with { Unit = "旧preset: " + limit.Unit } : limit;
     private static void Array(Utf8JsonWriter writer, string name, IEnumerable<string> items)
     { writer.WriteStartArray(name); foreach (string item in items) writer.WriteStringValue(item); writer.WriteEndArray(); }
 }

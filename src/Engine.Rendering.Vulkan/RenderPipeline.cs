@@ -41,7 +41,7 @@ public sealed unsafe partial class ForwardRenderer
     private PipelineFrameCapture? _pipelineDevelopmentCapture;
     private ForwardFrameInput? _pipelineRetainedInput;
     private bool _pipelineDevelopmentNeedsDiagnostics;
-    private readonly byte[] _pipelineUiBytes=new byte[512*32];
+    private byte[] _pipelineUiBytes=new byte[512*32];
     private uint _pipelineUiCount;
     private readonly bool _legacyFrameMetadata=Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_FRAME_METADATA")=="1";
     private readonly List<ForwardInstance> _pipelineInstances=[];
@@ -289,7 +289,7 @@ public sealed unsafe partial class ForwardRenderer
         ValidateUiOverlay(input.Overlay);ValidateMaterialPrograms(input.Scene);_cpuMaterialValidations++;ProfileMark("pipeline-material-program-validation");
         ValidateGeneratedGeometryFrame(input);
         var view=ValidateColorView(input.Scene.Camera);ValidateMotionInput(input);ProfileMark("pipeline-view-motion-validation");
-        if(_meshes.Keys.Concat(input.Scene.Meshes.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128||_materials.Keys.Concat(input.Scene.Materials.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128)throw new RenderContractException("GPU_CACHE_CAPACITY");
+        ValidateSceneCapacity(input.Scene);
         var frameUniforms=ValidateFrameColorUniforms(input.ColorUniforms);
         ProfileMark("pipeline-asset-capacity");
         Wait();PrepareUiOverlay(input.Overlay);if(!gpuOnly)EnsurePipelineReadbackCapacity();_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
@@ -484,6 +484,14 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void WritePipelineUi(UiQuad[] ui)
     {
+        int required=checked(ui.Length*32);
+        if(required>_pipelineUiBytes.Length)
+        {
+            if(ActiveDeviceBudget is null)throw new RenderContractException("FRAME_PROFILE");
+            var candidate=Buffer((ulong)required,BufferUsageFlags.StorageBufferBit);
+            try{var staging=new byte[required];BudgetHostStagingDelta(required-_pipelineUiBytes.Length);var old=_pipelineUi;_pipelineUi=candidate;_pipelineUiBytes=staging;RefreshSceneBufferDescriptors();if(old is not null)Free(old);}
+            catch{Free(candidate);throw;}
+        }
         _pipelineUiCount=checked((uint)ui.Length);
         Span<float> values=MemoryMarshal.Cast<byte,float>(_pipelineUiBytes.AsSpan());for(int i=0;i<ui.Length;i++){int o=i*8;values[o]=ui[i].X;values[o+1]=ui[i].Y;values[o+2]=ui[i].Width;values[o+3]=ui[i].Height;values[o+4]=ui[i].ColorLinear.X;values[o+5]=ui[i].ColorLinear.Y;values[o+6]=ui[i].ColorLinear.Z;values[o+7]=ui[i].ColorLinear.W;}if(ui.Length>0)Write(_pipelineUi!,_pipelineUiBytes.AsSpan(0,ui.Length*32));
     }

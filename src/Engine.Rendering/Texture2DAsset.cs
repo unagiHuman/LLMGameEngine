@@ -29,8 +29,11 @@ public sealed class Texture2DAsset
         TextureFilter filter=TextureFilter.Nearest,TextureAddress address=TextureAddress.Clamp,bool generateMips=false)
         :this(width,height,rgba,colorSpace,TextureSampler.Legacy(filter,address,generateMips)) {}
     public Texture2DAsset(int width,int height,byte[] rgba,TextureColorSpace colorSpace,TextureSampler sampler)
+        :this(width,height,rgba,colorSpace,sampler,null){}
+    public Texture2DAsset(int width,int height,byte[] rgba,TextureColorSpace colorSpace,TextureSampler sampler,RenderBudgetPolicy? deviceBudget)
     {
-        if(width is <1 or >1024||height is <1 or >1024||rgba is null||rgba.Length!=width*height*4||!Enum.IsDefined(colorSpace))throw new RenderContractException("TEXTURE_SHAPE");
+        RenderSceneBudget.TextureBytes(width,height,1,4,sampler.MipFilter!=TextureMipFilter.None,deviceBudget,1024);
+        if(rgba is null||rgba.LongLength!=(long)width*height*4||!Enum.IsDefined(colorSpace))throw new RenderContractException("TEXTURE_SHAPE");
         sampler.Validate(); if(width==1&&height==1)sampler=sampler with{MipFilter=TextureMipFilter.None};
         Width=width;Height=height;ColorSpace=colorSpace;Sampler=sampler;
         bool generateMips=sampler.MipFilter!=TextureMipFilter.None;

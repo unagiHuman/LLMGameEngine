@@ -13,7 +13,7 @@ public sealed unsafe partial class ForwardRenderer
 {
     private readonly UiOverlayShaderPaths? _overlayShaderPaths;
     private readonly Dictionary<string, MaterialTarget> _overlayTextures = new(StringComparer.Ordinal);
-    private readonly byte[] _overlayBytes = new byte[UiCanvas.MaximumQuads * 6 * 32];
+    private byte[] _overlayBytes = new byte[UiCanvas.MaximumQuads * 6 * 32];
     private NativeBuffer? _overlayVertices;
     private ImageView _overlayView;
     private Framebuffer _overlayFramebuffer;
@@ -53,13 +53,27 @@ public sealed unsafe partial class ForwardRenderer
         if (_overlayShaderPaths is null) throw new RenderContractException("UI_OVERLAY_SHADERS_REQUIRED");
         if (_recordingGpuFrame is not null) throw new RenderContractException("UI_OVERLAY_SYNCHRONOUS_FRAME_REQUIRED");
         var needed = layer.Quads.Select(q => q.Texture.ContentSha256).Distinct(StringComparer.Ordinal).ToArray();
-        if (needed.Length > UiCanvas.MaximumTextures)
+        if (layer.DeviceBudget is null&&needed.Length > UiCanvas.MaximumTextures)
             throw new RenderContractException("UI_TEXTURE_CACHE_CAPACITY");
+        if(layer.DeviceBudget is not null)
+        {
+            var policy=ActiveDeviceBudget??throw new RenderContractException("UI_DEVICE_BUDGET_PIPELINE_REQUIRED");
+            long bytes=checked((long)layer.Quads.Count*192+layer.Quads.DistinctBy(q=>q.Texture.ContentSha256).Sum(q=>(long)q.Texture.LogicalBytes));
+            layer.DeviceBudget.ValidateInput(bytes);policy.ValidateInput(bytes);
+            foreach(var quad in layer.Quads)ValidateSceneTexture(quad.Texture.Width,quad.Texture.Height,false);
+        }
     }
     private void PrepareUiOverlay(UiLayer? layer)
     {
         ValidateUiOverlay(layer);
         if (layer is null || layer.Quads.Count == 0) return;
+        int required=checked(layer.Quads.Count*192);
+        if(required>_overlayBytes.Length)
+        {
+            var candidate=Buffer((ulong)required,BufferUsageFlags.VertexBufferBit);
+            try{var staging=new byte[required];BudgetHostStagingDelta(required-_overlayBytes.Length);var old=_overlayVertices;_overlayVertices=candidate;_overlayBytes=staging;if(old is not null)Free(old);}
+            catch{Free(candidate);throw;}
+        }
         // The caller completed/drained the previous source Fence. Retire textures no longer referenced
         // by this frame, so a changing score/string does not consume a permanent cache slot.
         var wanted = layer.Quads.Select(q => q.Texture.ContentSha256).ToHashSet(StringComparer.Ordinal);

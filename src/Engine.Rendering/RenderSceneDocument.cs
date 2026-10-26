@@ -23,7 +23,8 @@ public sealed partial class RenderSceneDocument
     public long OwnedBytes { get; }
     public string CanonicalJson { get; }
     public string Sha256 { get; }
-    public int JsonSchemaVersion => scene.GpuGrassPopulation is not null ? 9 : scene.GpuGrassWindTick is not null ? 8 : scene.LodCrossfadeEnabled ? 7 : scene.Materials.Any(m => m.ProgramBinding?.Lighting is not null) ? 6 : scene.Materials.Any(m => m.BaseTexture is {HasLegacySampler:false} || m.ProgramBinding?.Textures.Values.Any(t=>!t.HasLegacySampler)==true) ? 5
+    public int JsonSchemaVersion => scene.DeviceBudget is not null ? 10 : LegacyJsonSchemaVersion;
+    internal int LegacyJsonSchemaVersion => scene.GpuGrassPopulation is not null ? 9 : scene.GpuGrassWindTick is not null ? 8 : scene.LodCrossfadeEnabled ? 7 : scene.Materials.Any(m => m.ProgramBinding?.Lighting is not null) ? 6 : scene.Materials.Any(m => m.BaseTexture is {HasLegacySampler:false} || m.ProgramBinding?.Textures.Values.Any(t=>!t.HasLegacySampler)==true) ? 5
         : scene.Meshes.Any(m => m.FixedTopologyMotion) || scene.Materials.Any(m => m.ProgramBinding?.Shadows.Count > 0) ? 4 : ShadowSceneId is not null ? 3 : scene.Materials.Any(m => m.ProgramBinding is not null) ? 2 : SchemaVersion;
 
     private RenderSceneDocument(ForwardScene source, Vector4 clearColor, bool shadowEnabled, string? shadowSceneId)
@@ -34,18 +35,19 @@ public sealed partial class RenderSceneDocument
         if (source.Meshes is null || source.Materials is null || source.Instances is null || source.Camera is null
             || source.Meshes.Any(m => m is null) || source.Materials.Any(m => m is null) || source.Instances.Any(i => i is null))
             throw new RenderContractException("SCENE_NULL");
-        if (source.Meshes.Length is < 1 or > 128 || source.Materials.Length is < 1 or > 128 || source.Instances.Length is < 1 or > 4096)
+        if (source.Meshes.Length<1||source.Materials.Length<1||source.Instances.Length<1||source.DeviceBudget is null&&(source.Meshes.Length>128||source.Materials.Length>128||source.Instances.Length>4096))
             throw new RenderContractException("SCENE_BOUNDS");
         foreach (var mesh in source.Meshes)
-            if (mesh.Vertices is not { Length: >= 3 and <= 65536 } || mesh.Indices is not { Length: >= 3 and <= 196608 }) throw new RenderContractException("MESH_SHAPE");
+            RenderSceneBudget.Mesh(mesh.Vertices?.Length??0,mesh.Indices?.Length??0,source.DeviceBudget);
         foreach (var material in source.Materials)
             if (material.BaseColorSrgbRgba is not { Length: 4 }) throw new RenderContractException("MATERIAL_UNSUPPORTED");
-        if (PayloadBytes(source) > MaximumOwnedBytes) throw new RenderContractException("SCENE_DOCUMENT_OWNED_BUDGET");
+        RenderSceneBudget.Validate(source);
+        if (PayloadBytes(source) > (source.DeviceBudget?.InputBytes??MaximumOwnedBytes)) throw new RenderContractException("SCENE_DOCUMENT_OWNED_BUDGET");
         // Validate the exact private arrays that will be exported. Concurrent caller mutation cannot
         // change an accepted document after this point, or race a prior external-array validation.
         var owned = Copy(source);
         OwnedBytes = PayloadBytes(owned);
-        if (OwnedBytes > MaximumOwnedBytes) throw new RenderContractException("SCENE_DOCUMENT_OWNED_BUDGET");
+        if (OwnedBytes > (source.DeviceBudget?.InputBytes??MaximumOwnedBytes)) throw new RenderContractException("SCENE_DOCUMENT_OWNED_BUDGET");
         owned.Validate();
         foreach (var mesh in owned.Meshes) Id(mesh.Id);
         foreach (var material in owned.Materials)
@@ -147,6 +149,7 @@ public sealed partial class RenderSceneDocument
         }
         if (coverage.CanonicalTarget == "webgpu")
         {
+            if(scene.DeviceBudget is not null)Reject("WEBGPU_DEVICE_BUDGET_UNSUPPORTED","Sceneの明示予算はVulkan専用です。","scene:budget","旧preset","DeviceBudget");
             foreach(var material in scene.Materials)
                 if(material.BaseTexture is {HasLegacySampler:false}||material.ProgramBinding?.Textures.Values.Any(t=>!t.HasLegacySampler)==true)
                     Reject("TARGET_TEXTURE_SAMPLER_UNSUPPORTED","The current WebGPU packet does not yet encode independent samplers.","material:"+material.Id,"legacy sampler","independent sampler");

@@ -187,7 +187,7 @@ public sealed unsafe partial class ForwardRenderer
         if(preparedAssets is null)
         {
             ForwardFrameValidation.Validate(input);_cpuFrameValidations++;ValidateMaterialPrograms(input.Scene);_cpuMaterialValidations++;
-            if(_meshes.Keys.Concat(input.Scene.Meshes.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128||_materials.Keys.Concat(input.Scene.Materials.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128)throw new RenderContractException("GPU_CACHE_CAPACITY");
+            ValidateSceneCapacity(input.Scene);
         }
         else RequirePreparedFrame(preparedAssets,input);
         ProfileMark("deferred-geometry-frame-validation");

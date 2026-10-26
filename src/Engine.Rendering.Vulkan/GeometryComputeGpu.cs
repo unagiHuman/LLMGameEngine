@@ -288,7 +288,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private static void ValidateWorldGridFrame(ForwardFrameInput input,ForwardMesh mesh,RenderGeometryWorldGrid grid)
     {
-        grid.Validate();
+        grid.Validate(input.Scene.DeviceBudget);
         if(mesh.Vertices.Length!=grid.Width*grid.Height||mesh.Indices.Length!=6*(grid.Width-1)*(grid.Height-1))throw new RenderContractException("GEOMETRY_WORLD_GRID_TOPOLOGY: "+mesh.Id);
         for(int z=0;z<grid.Height;z++)for(int x=0;x<grid.Width;x++)
             if(mesh.Vertices[z*grid.Width+x].Uv!=new Vector2((float)x/(grid.Width-1),(float)z/(grid.Height-1)))throw new RenderContractException("GEOMETRY_WORLD_GRID_UV: "+mesh.Id);

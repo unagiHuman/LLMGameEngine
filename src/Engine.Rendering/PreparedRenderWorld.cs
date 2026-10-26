@@ -4,7 +4,7 @@ namespace Engine.Rendering;
 
 public sealed class PreparedRenderWorld
 {
-    private readonly ForwardInstance?[] visible;
+    private ForwardInstance?[] visible;
     public int VisibleCount{get;private set;}public int CulledCount{get;private set;}
     public PreparedRenderWorld(int capacity){if(capacity is <1 or >4096)throw new RenderContractException("EXTRACTION_CAPACITY");visible=new ForwardInstance[capacity];}
     public ForwardInstance At(int index)=>visible[index]??throw new RenderContractException("EXTRACTION_INDEX");
@@ -28,7 +28,7 @@ public sealed class PreparedRenderWorld
     }
     public void Extract(ForwardScene scene)
     {
-        if(scene.Instances.Length>visible.Length)throw new RenderContractException("EXTRACTION_CAPACITY");VisibleCount=0;CulledCount=0;
+        if(scene.Instances.Length>visible.Length){if(scene.DeviceBudget is null)throw new RenderContractException("EXTRACTION_CAPACITY");scene.DeviceBudget.ValidateInput(checked((long)scene.Instances.Length*256));Array.Resize(ref visible,scene.Instances.Length);}VisibleCount=0;CulledCount=0;
         Span<bool> outside=stackalloc bool[6];
         foreach(var instance in scene.Instances)
         {

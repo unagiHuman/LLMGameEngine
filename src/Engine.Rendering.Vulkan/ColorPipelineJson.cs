@@ -76,7 +76,7 @@ public static class ColorPipelineJson
                         if(version<19||space!=ShaderSemantic.None&&version<35)throw new RenderContractException("COLOR_HISTORY_JSON_VERSION");
                         int level=h.TryGetProperty("renderLevel",out var historyLevel)?historyLevel.GetInt32():0;
                         if(h.TryGetProperty("renderLevel",out _)&&level==0)throw new RenderContractException("COLOR_HISTORY_EXTENT");
-                        extent=new(h.GetProperty("width").GetInt32(),h.GetProperty("height").GetInt32()){RelativeLevel=level,LayerRows=ReadLayerRows(h,version),SliceHeight=ReadSliceHeight(h,version)};extent.Validate();
+                        extent=new(h.GetProperty("width").GetInt32(),h.GetProperty("height").GetInt32()){RelativeLevel=level,LayerRows=ReadLayerRows(h,version),SliceHeight=ReadSliceHeight(h,version),DeviceBudget=version==36?RenderBudgetPolicy.Read(root.GetProperty("deviceBudget")):null};extent.Validate();
                         if(extent==RenderBufferExtent.Render)throw new RenderContractException("COLOR_HISTORY_JSON_VERSION");
                     }
                     var handle=space==ShaderSemantic.None?builder.NumericHistory(id,extent,color):builder.History(id,extent,space,color);

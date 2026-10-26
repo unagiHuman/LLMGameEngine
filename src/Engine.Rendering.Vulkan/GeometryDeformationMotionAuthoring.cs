@@ -38,12 +38,12 @@ public static class GeometryDeformationMotionAuthoring
         RenderResourceLifetime motionLifetime,string surfaceUvAttachment="surface-uv")
     {
         ArgumentNullException.ThrowIfNull(composer);ArgumentNullException.ThrowIfNull(view);ArgumentNullException.ThrowIfNull(vertices);
-        var grid=new RenderGeometryWorldGrid(width,height,objectId);grid.Validate();
+        var grid=new RenderGeometryWorldGrid(width,height,objectId);grid.Validate(composer.Resources.SceneScaleBudget);
         (width,height)=OceanGeometryGridLod.ResolveMotionShape(vertices,width,height);
-        grid=new RenderGeometryWorldGrid(width,height,objectId);grid.Validate();
+        grid=new RenderGeometryWorldGrid(width,height,objectId);grid.Validate(composer.Resources.SceneScaleBudget);
         if(!Enum.IsDefined(motionLifetime))throw new RenderContractException("RENDER_RESOURCE_LIFETIME");
         if(id is not{Length:>0 and <=32}||!id.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_'))throw new RenderContractException("GEOMETRY_MOTION_ID");
-        if(vertices.Extent!=new RenderBufferExtent(width*2,height)||vertices.Format!=RenderBufferFormat.Rgba32Float||vertices.Lifetime!=RenderResourceLifetime.Retained)
+        if((vertices.Extent.Width!=checked(width*2)||vertices.Extent.Height!=height)||vertices.Format!=RenderBufferFormat.Rgba32Float||vertices.Lifetime!=RenderResourceLifetime.Retained)
             throw new RenderContractException("GEOMETRY_WORLD_GRID_LAYOUT");
         var attachment=view.Layout.Attachments.SingleOrDefault(a=>a.Id==surfaceUvAttachment)??throw new RenderContractException("GEOMETRY_MOTION_UV_ATTACHMENT");
         if(attachment.Channel(0)!=RenderGBufferChannel.SurfaceUvX||attachment.Channel(1)!=RenderGBufferChannel.SurfaceUvY
