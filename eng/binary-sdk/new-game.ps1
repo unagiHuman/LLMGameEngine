@@ -24,12 +24,14 @@ if($LASTEXITCODE -eq 0){
     $locator=Join-Path $output 'sdk-path.txt'
     $binding=Get-Content -LiteralPath (Join-Path $output 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
     [IO.File]::WriteAllText($locator,$binding.binarySdk.sdkRoot,[Text.UTF8Encoding]::new($false))
-    # README and locator are generation outputs; record their final bytes.
+    [IO.File]::Copy((Join-Path $sdk 'check.ps1'),(Join-Path $output 'check.ps1'),$false)
+    # README, check entry and locator are generation outputs; record their final bytes.
     $manifestPath=Join-Path $output 'game-sdk-manifest.json'
     $generated=Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
     $entry=[pscustomobject]@{path='README.md';sha256=(Get-FileHash -LiteralPath $readme -Algorithm SHA256).Hash.ToLowerInvariant();bytes=(Get-Item -LiteralPath $readme).Length}
     $locatorEntry=[pscustomobject]@{path='sdk-path.txt';sha256=(Get-FileHash -LiteralPath $locator -Algorithm SHA256).Hash.ToLowerInvariant();bytes=(Get-Item -LiteralPath $locator).Length}
-    $generated.files=@(@($generated.files | Where-Object {$_.path -cnotin @('README.md','sdk-path.txt')})+$entry+$locatorEntry | Sort-Object path -CaseSensitive)
+    $checkEntry=[pscustomobject]@{path='check.ps1';sha256=(Get-FileHash -LiteralPath (Join-Path $output 'check.ps1') -Algorithm SHA256).Hash.ToLowerInvariant();bytes=(Get-Item -LiteralPath (Join-Path $output 'check.ps1')).Length}
+    $generated.files=@(@($generated.files | Where-Object {$_.path -cnotin @('README.md','sdk-path.txt')})+$entry+$locatorEntry+$checkEntry | Sort-Object path -CaseSensitive)
     if($Physics){
         $shellEntry=$generated.files | Where-Object path -CEQ 'GameShell.cs'
         $shellEntry.sha256=(Get-FileHash -LiteralPath $shell -Algorithm SHA256).Hash.ToLowerInvariant();$shellEntry.bytes=(Get-Item $shell).Length

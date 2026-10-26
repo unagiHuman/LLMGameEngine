@@ -7,8 +7,7 @@ Create a generic playable skeleton (default):
 Set-Location MyGame
 # Edit GameRules.cs: StateData, Step, Describe, Hud, Inspect. No host plumbing needed.
 $sdk = [IO.Path]::GetFullPath((Get-Content ./sdk-path.txt -Raw).Trim(), $PWD.Path)
-& "$sdk/build-game.ps1" -Project .
-& "$sdk/run-game.ps1" -Project . -Smoke
+pwsh ./check.ps1 -Smoke # Build, checkpoint selfcheck, bounded window run, ALL PASS
 ~~~
 
 StateData is saved automatically, including nested properties and fields. Keep serializable state in that type. F5/F9 save/restore; WASD/arrows, Space, R and pointer are inputs to your rules. Existing templates remain available through -Template.

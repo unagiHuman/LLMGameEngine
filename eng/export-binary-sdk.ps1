@@ -341,6 +341,8 @@ try{
         Copy-SdkFile (Join-Path $PSScriptRoot ('binary-sdk/examples/'+$example.path)) ('examples/'+$example.path)
     }
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/run-game.ps1') 'run-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/check-game.ps1') 'check-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/check.ps1') 'check.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/window-script.ps1') 'window-script.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/find-api.ps1') 'find-api.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/QUICKSTART.md') 'QUICKSTART.md'

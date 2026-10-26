@@ -1,3 +1,5 @@
+2026-10-26：[骨組みv5](../engine-llm-skeleton-v5-progress.md#2-one-command-check)項目2。生成check.ps1のBuild1回・自己確認・任意GPU／smoke／Script、短い要約と全ログ、成功時ALL PASSを追加。4成功／失敗経路、最大6行、失敗後の停止と診断を確認。
+
 2026-10-26：[骨組みv5](../engine-llm-skeleton-v5-progress.md)項目1。課題を含まないgame-skeleton既定、作者15行のGameRules、64Hz／入力端／HUD／保存／Inspect／offscreen Capture、任意Physicsとproduction previewを追加。主要確認と統合・公開の結果は専用報告を参照。旧template・上限・チェックは維持。
 
 2026-10-26：第1段階DのGPU選択修正。確認側はvendor・種別・実ドライバー名・UUIDで選択し、製品側は実ドライバーを優先する。明示indexと設計の実機値は維持。検証と公開結果は [D進捗](../engine-limits-phase1d-progress.md#2026-10-26gpu選択の番号依存を修正) と共通rootの artifacts/engine-limits-phase1d-gpuselect-last-message.md を参照。
