@@ -13,6 +13,7 @@ public sealed record RenderComputeOutputBinding(string Name,RenderStorageBuffer 
 /// <summary>A two dimensional numerical domain. Zero/zero follows render extent; the buffer format determines channels per element.</summary>
 public readonly record struct RenderBufferExtent(int Width,int Height)
 {
+    [System.Text.Json.Serialization.JsonIgnore] internal RenderBudgetPolicy? DeviceBudget {get;init;}
     public const int MaximumRenderLevel=11;
     public static RenderBufferExtent Render => new(0,0);
     /// <summary>Ceil(render extent / 2^level), independently on each axis. Level zero is Render.</summary>
@@ -47,7 +48,7 @@ public readonly record struct RenderBufferExtent(int Width,int Height)
             if(RelativeLevel!=0||Width is <1 or >512||SliceHeight is <1 or >512||LayerRows is <2 or >4
                 ||Height!=SliceHeight*LayerRows||Height>1024)throw new RenderContractException("RENDER_BUFFER_LAYERED_ROWS");
         }
-        else if((Width!=0||Height!=0)&&(Width is <1 or >512||Height is <1 or >512))throw new RenderContractException("RENDER_BUFFER_EXTENT");
+        else if((Width!=0||Height!=0)&&(Width<1||Height<1||DeviceBudget is null&&(Width>512||Height>512)))throw new RenderContractException("RENDER_BUFFER_EXTENT"); if(DeviceBudget is not null)RenderSceneBudget.BufferBytes(Width,Height,16,DeviceBudget);
     }
 }
 public sealed record RenderBufferInspection(string Id,string Resource,RenderBufferExtent Extent,RenderBufferUsage Usage)
@@ -101,7 +102,7 @@ public sealed partial class ColorPipelineBuilder
     private readonly HashSet<string> bufferWriters=new(StringComparer.Ordinal);
     public RenderStorageBuffer StorageBuffer(string id,RenderBufferExtent extent,RenderBufferUsage usage=RenderBufferUsage.All,RenderResourceLifetime lifetime=RenderResourceLifetime.Retained,RenderBufferFormat format=RenderBufferFormat.Rgba32Float)
     {
-        extent.Validate();if(usage==0||(usage&~(RenderBufferUsage.All|RenderBufferUsage.VertexRead))!=0)throw new RenderContractException("RENDER_BUFFER_USAGE");
+        extent=extent with{DeviceBudget=ResourceProfile==RenderResourceProfile.DeviceBudget&&(extent.Width>512||extent.Height>512)?deviceBudget:null}; extent.Validate();if(usage==0||(usage&~(RenderBufferUsage.All|RenderBufferUsage.VertexRead))!=0)throw new RenderContractException("RENDER_BUFFER_USAGE");
         if(!Enum.IsDefined(lifetime))throw new RenderContractException("RENDER_RESOURCE_LIFETIME");
         if(!Enum.IsDefined(format))throw new RenderContractException("RENDER_BUFFER_FORMAT");
         ChargeDeclaration(id); if(buffers.Count>=BufferCapacity)throw new RenderContractException("RENDER_BUFFER_CAPACITY");

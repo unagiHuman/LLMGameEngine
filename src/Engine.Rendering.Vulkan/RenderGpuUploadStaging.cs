@@ -15,7 +15,7 @@ internal readonly record struct RenderGpuUploadStorageObservation(int Count, int
 // A slot owns both its CPU snapshot storage and ordered metadata until successful Fence
 // completion. It never lends a mutable array or accepts a replacement while pending/terminal.
 // The native upload buffer has a separate lifetime, handled by the renderer's slot.
-internal sealed class RenderGpuUploadStaging<TTarget>(bool legacySnapshots,Action<long>? memoryDelta=null) where TTarget : class
+internal sealed class RenderGpuUploadStaging<TTarget>(bool legacySnapshots,Action<long>? memoryDelta=null,int maximumFrameBytes=64*1024*1024) where TTarget : class
 {
     internal const int MaximumFrameBytes = 64 * 1024 * 1024;
     internal readonly record struct Write(TTarget Target, ulong TargetOffset, int SourceOffset, int Length,
@@ -44,7 +44,7 @@ internal sealed class RenderGpuUploadStaging<TTarget>(bool legacySnapshots,Actio
             throw new RenderContractException("GPU_BUFFER_BOUNDS");
         if ((targetOffset & 3) != 0 || (source.Length & 3) != 0)
             throw new RenderContractException("GPU_FRAMES_UPLOAD_ALIGNMENT");
-        if (source.Length > MaximumFrameBytes - bytes)
+        if (source.Length > maximumFrameBytes - bytes)
             throw new RenderContractException("GPU_FRAMES_UPLOAD_BUDGET");
         if (source.Length == 0) return;
         int next = bytes + source.Length;
@@ -55,8 +55,8 @@ internal sealed class RenderGpuUploadStaging<TTarget>(bool legacySnapshots,Actio
         {
             if (next > storage.Length)
             {
-                int capacity = storage.Length == 0 ? 4096 : storage.Length;
-                while (capacity < next) capacity = Math.Min(MaximumFrameBytes, capacity * 2);
+                int capacity = storage.Length == 0 ? Math.Min(4096,maximumFrameBytes) : storage.Length;
+                while (capacity < next) capacity = (int)Math.Min(maximumFrameBytes,(long)capacity*2);
                 memoryDelta?.Invoke(capacity);byte[] grown;try{grown = new byte[capacity];}catch{memoryDelta?.Invoke(-capacity);throw;}storage.AsSpan(0, bytes).CopyTo(grown);int oldCapacity=storage.Length;storage = grown;memoryDelta?.Invoke(-oldCapacity);growths++;
             }
             else reuses++;

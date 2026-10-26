@@ -14,6 +14,7 @@ public enum RenderAuthoringHistoryAppearanceScope { AllAppearance, TransparentLa
 /// <summary>Fixed numerical extent or ceil(render extent / 2^RelativeLevel), with the legacy extent bounds.</summary>
 public readonly record struct RenderAuthoringBufferExtent(int Width, int Height)
 {
+    [System.Text.Json.Serialization.JsonIgnore] internal RenderBudgetPolicy? DeviceBudget {get;init;}
     public const int MaximumRenderLevel = 11;
     public int RelativeLevel { get; init; }
     public static RenderAuthoringBufferExtent Render => new(0, 0);
@@ -26,12 +27,13 @@ public readonly record struct RenderAuthoringBufferExtent(int Width, int Height)
         int scale = 1 << RelativeLevel;
         return (width / scale + (width % scale == 0 ? 0 : 1), height / scale + (height % scale == 0 ? 0 : 1));
     }
-    internal void Validate()
+    internal void Validate(RenderBudgetPolicy? policy=null)
     {
         if (RelativeLevel is < 0 or > MaximumRenderLevel || RelativeLevel != 0 && (Width != 0 || Height != 0))
             throw new RenderContractException("AUTHORING_BUFFER_RELATIVE_LEVEL");
-        if ((Width != 0 || Height != 0) && (Width is < 1 or > 512 || Height is < 1 or > 512))
+        if ((Width != 0 || Height != 0) && (Width<1||Height<1||DeviceBudget is null&&(Width>512||Height>512)))
             throw new RenderContractException("AUTHORING_BUFFER_EXTENT");
+        if(DeviceBudget is not null)RenderSceneBudget.BufferBytes(Width,Height,16,DeviceBudget);
     }
 }
 
@@ -75,7 +77,7 @@ public sealed record RenderAuthoringHistoryInspection(string Id, string Resource
 
 public readonly record struct RenderAuthoringGeometryBounds(Vector3 Minimum, Vector3 Maximum)
 {
-    internal void Validate()
+    internal void Validate(RenderBudgetPolicy? policy=null)
     {
         if (!Finite(Minimum) || !Finite(Maximum) || Minimum.X > Maximum.X || Minimum.Y > Maximum.Y || Minimum.Z > Maximum.Z)
             throw new RenderContractException("AUTHORING_GEOMETRY_BOUNDS");
@@ -84,11 +86,12 @@ public readonly record struct RenderAuthoringGeometryBounds(Vector3 Minimum, Vec
 }
 public sealed record RenderAuthoringWorldGrid(int Width, int Height, uint ObjectId)
 {
-    internal void Validate()
+    internal void Validate(RenderBudgetPolicy? policy=null)
     {
-        if (Width is < 2 or > 256 || Height is < 2 or > 512 || (long)Width * Height > 65536
-            || 6L * (Width - 1) * (Height - 1) > 196608 || ObjectId == 0)
+        if (Width<2||Height<2||ObjectId==0||policy is null&&(Width>256||Height>512||(long)Width*Height>65536
+            ||6L*(Width-1)*(Height-1)>196608))
             throw new RenderContractException("AUTHORING_GEOMETRY_WORLD_GRID");
+        policy?.ValidateInput(checked((long)Width*Height*32+6L*(Width-1)*(Height-1)*4));
     }
 }
 public sealed record RenderAuthoringGeometryInput(string MeshId, string ResourceId, RenderAuthoringGeometryBounds Bounds)
@@ -194,7 +197,7 @@ public sealed partial class RenderAuthoringBuilder
         RenderAuthoringResourceLifetime lifetime = RenderAuthoringResourceLifetime.Retained,
         RenderAuthoringBufferFormat format = RenderAuthoringBufferFormat.Rgba32Float)
     {
-        Identifier(id); extent.Validate();
+        Identifier(id); extent=extent with{DeviceBudget=resourceProfile==RenderAuthoringResourceProfile.DeviceBudget&&(extent.Width>512||extent.Height>512)?deviceBudget:null}; extent.Validate();
         if (id == "scene" || buffers.ContainsKey(id)) throw new RenderContractException("AUTHORING_BUFFER_ID");
         if (usage == 0 || (usage & ~(RenderAuthoringBufferUsage.All | RenderAuthoringBufferUsage.VertexRead)) != 0)
             throw new RenderContractException("AUTHORING_BUFFER_USAGE");
@@ -332,7 +335,7 @@ public sealed partial class RenderAuthoringBuilder
         => CreateHistory(id, ShaderSemantic.None, initial, extent);
     private RenderAuthoringHistory CreateHistory(string id, ShaderSemantic space, Vector4 initial, RenderAuthoringBufferExtent extent)
     {
-        Identifier(id); extent.Validate();
+        Identifier(id); extent=extent with{DeviceBudget=resourceProfile==RenderAuthoringResourceProfile.DeviceBudget&&(extent.Width>512||extent.Height>512)?deviceBudget:null}; extent.Validate();
         if (id == "scene" || histories.ContainsKey(id)) throw new RenderContractException("AUTHORING_HISTORY_ID");
         ChargeDeclaration(id); if (resourceProfile!=RenderAuthoringResourceProfile.DeviceBudget&&histories.Count >= MaximumHistories) throw new RenderContractException("AUTHORING_HISTORY_CAPACITY");
         if (!float.IsFinite(initial.X) || !float.IsFinite(initial.Y) || !float.IsFinite(initial.Z) || !float.IsFinite(initial.W))
@@ -419,19 +422,19 @@ public sealed partial class RenderAuthoringBuilder
     }
     public void RequireWorldSpaceFixedGrid(string meshId, RenderAuthoringStorageBuffer vertices, int width, int height, uint objectId)
     {
-        OwnBuffer(vertices, RenderAuthoringBufferUsage.VertexRead); var grid = new RenderAuthoringWorldGrid(width, height, objectId); grid.Validate();
+        OwnBuffer(vertices, RenderAuthoringBufferUsage.VertexRead); var grid = new RenderAuthoringWorldGrid(width, height, objectId); grid.Validate(resourceProfile==RenderAuthoringResourceProfile.DeviceBudget?deviceBudget:null);
         int index = geometryInputs.FindIndex(g => g.MeshId == meshId && g.ResourceId == vertices.ResourceId);
         if (index < 0) throw new RenderContractException("AUTHORING_GEOMETRY_WORLD_GRID_BINDING_REQUIRED");
         if (geometryInputs[index].WorldGrid is not null) throw new RenderContractException("AUTHORING_GEOMETRY_WORLD_GRID_DUPLICATE");
         if (vertices.Extent.Width != width * 2 || vertices.Extent.Height != height) throw new RenderContractException("AUTHORING_GEOMETRY_WORLD_GRID_LAYOUT");
         geometryInputs[index] = geometryInputs[index] with { WorldGrid = grid };
     }
-    private static void ValidateGeometryBuffer(RenderAuthoringStorageBuffer vertices)
+    private void ValidateGeometryBuffer(RenderAuthoringStorageBuffer vertices)
     {
         if (vertices.Lifetime != RenderAuthoringResourceLifetime.Retained || vertices.Format != RenderAuthoringBufferFormat.Rgba32Float || vertices.Extent.Width == 0)
             throw new RenderContractException("AUTHORING_GEOMETRY_LAYOUT");
         int elements = checked(vertices.Extent.Width * vertices.Extent.Height);
-        if (elements % 2 != 0 || elements / 2 is < 3 or > 65536) throw new RenderContractException("AUTHORING_GEOMETRY_VERTEX_COUNT");
+        if (elements % 2 != 0 || (elements/2<3||resourceProfile!=RenderAuthoringResourceProfile.DeviceBudget&&elements/2>65536)) throw new RenderContractException("AUTHORING_GEOMETRY_VERTEX_COUNT");
     }
     private string[] ValidateResources()
     {
@@ -466,7 +469,7 @@ public sealed partial class RenderAuthoringBuilder
         var required = new HashSet<string>(StringComparer.Ordinal); var visiting = new HashSet<string>(StringComparer.Ordinal);
         foreach (var geometry in geometryInputs)
         {
-            var buffer = buffers.Values.Single(b => b.ResourceId == geometry.ResourceId); ValidateGeometryBuffer(buffer); geometry.Bounds.Validate(); geometry.WorldGrid?.Validate();
+            var buffer = buffers.Values.Single(b => b.ResourceId == geometry.ResourceId); ValidateGeometryBuffer(buffer); geometry.Bounds.Validate(); geometry.WorldGrid?.Validate(resourceProfile==RenderAuthoringResourceProfile.DeviceBudget?deviceBudget:null);
             if (geometry.WorldGrid is { } grid && (buffer.Extent.Width != grid.Width * 2 || buffer.Extent.Height != grid.Height))
                 throw new RenderContractException("AUTHORING_GEOMETRY_WORLD_GRID_LAYOUT");
             RequireProducer(geometry.ResourceId);

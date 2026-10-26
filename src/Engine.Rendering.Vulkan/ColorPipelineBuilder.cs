@@ -214,7 +214,7 @@ public sealed partial class ColorPipelineBuilder
     {if(history is null||history.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");if(!Enum.IsDefined(scope))throw new RenderContractException("COLOR_HISTORY_RESET_SCOPE");history.ResetScope=scope;}
     private RenderHistory CreateHistory(string id,ShaderSemantic space,Vector4 initial,RenderBufferExtent extent)
     {
-        extent.Validate();
+        extent=extent with{DeviceBudget=SceneScaleBudget is not null&&(extent.Width>512||extent.Height>512)?SceneScaleBudget:null};extent.Validate();
         ChargeDeclaration(id); if(histories.Count>=HistoryCapacity)throw new RenderContractException("COLOR_HISTORY_CAPACITY");
         if(!ValidId(id)||histories.ContainsKey(id))throw new RenderContractException("COLOR_HISTORY_ID");
         if(space is not(ShaderSemantic.None or ShaderSemantic.LinearColor or ShaderSemantic.SrgbColor)||!float.IsFinite(initial.X)||!float.IsFinite(initial.Y)||!float.IsFinite(initial.Z)||!float.IsFinite(initial.W))throw new RenderContractException("COLOR_HISTORY_INITIAL");

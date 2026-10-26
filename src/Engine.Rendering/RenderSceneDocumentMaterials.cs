@@ -106,7 +106,7 @@ public static partial class RenderSceneDocumentJson
         writer.WriteEndObject();
     }
 
-    private static MaterialProgramBinding ReadBinding(JsonElement value)
+    private static MaterialProgramBinding ReadBinding(JsonElement value,RenderBudgetPolicy? budget=null)
     {
         var names = new List<string> { "programId", "contentSha256", "staticContentSha256", "uniforms", "textures", "fields" };
         if (value.TryGetProperty("shadows", out _)) names.Add("shadows");
@@ -121,7 +121,7 @@ public static partial class RenderSceneDocumentJson
             uniforms.Add(pair.Name, numbers);
         }
         var textures = new Dictionary<string, Texture2DAsset>(StringComparer.Ordinal);
-        foreach (var pair in BindingObject(value, "textures", MaterialProgramBinding.MaximumTextures)) textures.Add(pair.Name, ReadTexture(pair.Value));
+        foreach (var pair in BindingObject(value, "textures", MaterialProgramBinding.MaximumTextures)) textures.Add(pair.Name, ReadTexture(pair.Value,budget));
         var fields = new Dictionary<string, RenderMaterialFieldBinding>(StringComparer.Ordinal);
         foreach (var pair in BindingObject(value, "fields", MaterialProgramBinding.MaximumFields))
         {

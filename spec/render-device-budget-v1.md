@@ -193,3 +193,37 @@ SDKの `examples/device-budget/` は、生成したscene-windowゲームのC#だ
 WebGPUには今回DeviceBudgetを実装しない。共通Plan／Shaderのtarget検査、Vulkan compositionのWebGPU指定、Liveの明示Module、WebGPU Shader Cookから `WEBGPU_DEVICE_BUDGET_UNSUPPORTED` で拒否する。Vulkanの取得値や予算をWebGPUへ転用しない。旧WebGPU presetの経路は維持する。
 
 既定を新方式へ変えるには、既存Sceneの解像度・共有表示・旧新owner・staging・in-flightの必要量、heap変動、自動policyの比率と上限、WebGPUの独立契約を別に判断する。今回の代表成功を画質、時間品質、長時間のメモリ逼迫、全frame60FPSやUnity相当全体の認証にはしない。
+
+## 第2段階a：Scene・Mesh・Texture・UIの容量
+
+2026-10-26。`ForwardScene.DeviceBudget` または `RenderSceneBuilder(policy)` と、同じ制作条件のDeviceBudget Planを明示する。未指定のSceneと旧presetは従来の件数・寸法・byte上限を使う。MaterialのUniform／Texture slot／Program／Light ABIは変更しない。
+
+```csharp
+var policy = new RenderBudgetPolicy(
+    nativeBytes: 2L * 1024 * 1024 * 1024,
+    inputBytes: 256L * 1024 * 1024);
+var scene = existingScene with { DeviceBudget = policy };
+var texture = new Texture2DAsset(width, height, rgba, TextureColorSpace.Srgb,
+    TextureSampler.Legacy(TextureFilter.Nearest, TextureAddress.Clamp, false), policy);
+var canvas = new UiCanvas(1920, 1080, policy);
+var builder = new RenderSceneBuilder(policy);
+```
+
+上の2GiB／256MiBは確認例であり、既定値ではない。Meshは `mesh.Validate(policy)`、独立したcontent hashは `new RenderMeshContentHasher(policy)` で検査する。Sceneの入力見積りは `RenderSceneBudget.InputBytes(scene)` で取得する。共有Textureの参照も保守的に課金する入力検査であり、全managed heapの実測ではない。hashのfloat bit・index順序は保持する。
+
+Texture2D／Cubeはコピー・mip生成・hashより前に積算量を検査する。実GPUでは `maxImageDimension2D`／`maxImageDimensionCube` とnative予算、Motion／生成geometryではstorage rangeも検査する。全資産cacheと候補の重複も検査対象。拒否した候補は破棄し、採用済みownerとHistoryを保持する。画像寸法拒否は `DEVICE_IMAGE_DIMENSION` に必要寸法・device上限を含める。
+
+InstanceとUIのCPU／GPU配列、Motion tableは旧初期容量を保ち、使用量に応じて拡張する。拡張したhost stagingはnative allocationと別に計上する。in-flight bufferを交換するときは使用中frameを完了させ、descriptorを更新する。旧presetの通常Sceneに大規模用の初期確保を追加しない。
+
+world gridはDeviceBudgetで幅256／高さ512・65,536頂点／196,608 indexの固定判定を外し、入力byte・storage rangeで判定する。頂点32byte、頂点stream2 texel、uint index、三角形整合、identity World、UV／topologyと有限性の契約は保持する。Motionの件数はfloatで正確な16,777,216以下とし、ObjectIdは従来どおりuint bitcastで保持する。
+
+### 保存と読込側予算
+
+- Scene schema10は `schemaVersion:10`、`capability:"device-budget-scene-v1"`、`budget`、`scene` の4field。内側sceneは従来schema1～9の構造。`RenderSceneDocumentJson.Parse(json, policy)`／`Load(path, policy)` を使う。保存物の要求native/inputを読込側の予算で検査してから内側を読む。旧readerは新schema／fieldを拒否する。
+- Material library schema7は同じcapabilityと `budget`、従来のlibrary構造を持つ `library` で包む。`MaterialProgramLibrary(..., deviceBudget)` と `MaterialProgramLibraryJson.Load(path, policy)` を使う。DPV7内のlibraryも外側で承認された予算から読む。Program8、各bindingのUniform16／Texture4／Field4は保持する。
+- 旧Scene／libraryを予算付きAPIへ渡しても旧契約で読む。旧writer・canonical hashは保持する。Scene JSONの既存128MiB安全包絡は維持する。
+- FMV1、FTX2／3、CUB1の旧Reload／保存上限は保持する。新しい大容量assetを旧形式へ自動的に詰め直さない。必要な新Reload形式は別工程とする。
+
+Catalogは `render-authoring-v92`。`device.budget` にScene・Texture・UIの公開入口と `device-budget-scene-v1` を追加し、Scene／Motionの固定件数を旧presetとして表示する。全体32KiB／選択契約8KiBの検査は維持する。
+
+確認入口は `eng/verify-engine-limits-phase2a.ps1`。CoreCLR／NativeAOT各46条件、RTX／Intelの大容量描画と全回収、旧代表3PNGと15 ownerのnative確保ピーク／生成数一致を確認した。詳細な実行条件と結果は[第2段階aの記録](../plans/engine-limits-phase2a-progress.md#再開4の最終確認)を参照する。

@@ -16,10 +16,12 @@ public sealed record ForwardMesh(string Id,ForwardVertex[] Vertices,uint[] Indic
     /// vertex program must still match. Change MotionIdentity or reset History when reassigning vertex identities.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool FixedTopologyMotion {get;init;}
-    public void Validate()
+    public void Validate()=>Validate(null);
+    public void Validate(RenderBudgetPolicy? policy)
     {
         using var diagnostic=RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.MeshValidation);
-        if(string.IsNullOrEmpty(Id)||Vertices is not {Length:>=3 and <=65536}||Indices is not {Length:>=3 and <=196608}||Indices.Length%3!=0)throw new RenderContractException("MESH_SHAPE");
+        if(string.IsNullOrEmpty(Id)||Vertices is null||Indices is null)throw new RenderContractException("MESH_SHAPE");
+        RenderSceneBudget.Mesh(Vertices.Length,Indices.Length,policy);
         foreach(var vertex in Vertices)if(!RenderMath.Finite(vertex.Position)||!RenderMath.Finite(vertex.Normal)||!float.IsFinite(vertex.Normal.LengthSquared())||vertex.Normal.LengthSquared()<1e-8f||!float.IsFinite(vertex.Uv.X)||!float.IsFinite(vertex.Uv.Y))throw new RenderContractException("MESH_NONFINITE");
         foreach(uint index in Indices)if(index>=Vertices.Length)throw new RenderContractException("MESH_INDEX");
         if(!RenderMath.Hash(AssetSha256)||string.IsNullOrWhiteSpace(SourceSymbol)||SourceSymbol.Length>4096)throw new RenderContractException("ASSET_PROVENANCE");
@@ -85,6 +87,8 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
 public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materials,ForwardInstance[] Instances,ForwardCamera Camera)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public RenderBudgetPolicy? DeviceBudget {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? GpuGrassWindTick {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public RenderGrassPopulation? GpuGrassPopulation {get;init;}
@@ -97,18 +101,19 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
         =>ValidateWithVertexReuse(null);
     internal void ValidateWithVertexReuse(Func<ForwardInstance,bool>? reuseVertices,Func<ForwardMesh,bool>? reuseMesh=null)
     {
-        using(RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.SceneAssetsValidation)){ValidateShape();foreach(var mesh in Meshes)if(reuseMesh?.Invoke(mesh)!=true)mesh.Validate();foreach(var material in Materials)material.Validate();if(Materials.Sum(m=>(long)(m.BaseTexture?.LogicalBytes??4))>64*1024*1024)throw new RenderContractException("TEXTURE_SCENE_BUDGET");}
+        using(RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.SceneAssetsValidation)){ValidateShape();RenderSceneBudget.Validate(this);foreach(var mesh in Meshes)if(reuseMesh?.Invoke(mesh)!=true)mesh.Validate(DeviceBudget);foreach(var material in Materials)material.Validate();if(DeviceBudget is null&&Materials.Sum(m=>(long)(m.BaseTexture?.LogicalBytes??4))>64*1024*1024)throw new RenderContractException("TEXTURE_SCENE_BUDGET");}
         ValidateDynamicCore(true,reuseVertices);
     }
     private void ValidateShape()
     {
-        if(Meshes is not {Length:>=1 and <=128}||Materials is not {Length:>=1 and <=128}||Instances is not {Length:>=1 and <=4096})throw new RenderContractException("SCENE_BOUNDS");
+        if(Meshes is not {Length:>=1}||Materials is not {Length:>=1}||Instances is not {Length:>=1}||DeviceBudget is null&&(Meshes.Length>128||Materials.Length>128||Instances.Length>4096))throw new RenderContractException("SCENE_BOUNDS");
         if(Camera is null||Meshes.Any(m=>m is null)||Materials.Any(m=>m is null)||Instances.Any(i=>i is null))throw new RenderContractException("SCENE_NULL");
     }
     internal void ValidateDynamic()
     {
         // Static arrays here belong to ForwardPreviewAssets and were validated when its private copy was prepared.
-        if(Instances is not {Length:>=1 and <=4096})throw new RenderContractException("SCENE_BOUNDS");
+        if(Instances is not {Length:>=1}||DeviceBudget is null&&Instances.Length>4096)throw new RenderContractException("SCENE_BOUNDS");
+        if(DeviceBudget is not null)RenderSceneBudget.Validate(this);
         if(Camera is null||Instances.Any(i=>i is null))throw new RenderContractException("SCENE_NULL");
         ValidateDynamicCore(false);
     }

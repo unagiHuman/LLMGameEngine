@@ -43,9 +43,14 @@ public sealed class TextureCubeAsset
     public int LogicalBytes {get;}
     public string ContentSha256 {get;}
     public TextureCubeAsset(int size,float[][] faces):this(size,new[]{faces}){}
+    public TextureCubeAsset(int size,float[][] faces,RenderBudgetPolicy deviceBudget):this(size,new[]{faces},deviceBudget){}
     private TextureCubeAsset(int size,float[][][] levels)
+        :this(size,levels,null){}
+    private TextureCubeAsset(int size,float[][][] levels,RenderBudgetPolicy? deviceBudget)
     {
-        if(size is <1 or >MaximumSize||levels.Length<1||levels.Length>FullMipCount(size))throw new RenderContractException("CUBE_SHAPE");
+        if(size<1||deviceBudget is null&&size>MaximumSize||levels.Length<1||levels.Length>1+(int)Math.Log2(size))throw new RenderContractException("CUBE_SHAPE");
+        long expected=0;for(int mip=0;mip<levels.Length;mip++)expected=checked(expected+RenderSceneBudget.TextureBytes(Math.Max(1,size>>mip),Math.Max(1,size>>mip),6,16,false,deviceBudget,MaximumSize));
+        if(expected>int.MaxValue)throw new RenderContractException("CUBE_SHAPE");deviceBudget?.ValidateInput(expected);
         Size=size;mips=new float[levels.Length][][];
         for(int mip=0;mip<levels.Length;mip++)
         {
@@ -61,13 +66,22 @@ public sealed class TextureCubeAsset
                 mips[mip][face]=data.ToArray();LogicalBytes+=data.Length*sizeof(float);
             }
         }
-        ContentSha256=Convert.ToHexStringLower(SHA256.HashData(CubePayload.Encode(this)));
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);Span<byte> header=stackalloc byte[16];"CUB1"u8.CopyTo(header);BinaryPrimitives.WriteInt32LittleEndian(header[4..],Size);BinaryPrimitives.WriteInt32LittleEndian(header[8..],MipCount);BinaryPrimitives.WriteInt32LittleEndian(header[12..],LogicalBytes);hash.AppendData(header);
+        foreach(var faces in mips)foreach(var face in faces)hash.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(face.AsSpan()));ContentSha256=Convert.ToHexStringLower(hash.GetHashAndReset());
     }
     public static TextureCubeAsset FromMips(int size,IEnumerable<IEnumerable<float[]>> mipFaces)
     {
         ArgumentNullException.ThrowIfNull(mipFaces);
         var levels=mipFaces.Take(FullMipCount(size)+1).Select(faces=>faces?.Take(7).ToArray()??throw new RenderContractException("CUBE_SHAPE")).ToArray();
         return new(size,levels);
+    }
+    public static TextureCubeAsset FromMips(int size,IEnumerable<IEnumerable<float[]>> mipFaces,RenderBudgetPolicy deviceBudget)
+    {
+        ArgumentNullException.ThrowIfNull(mipFaces);ArgumentNullException.ThrowIfNull(deviceBudget);
+        RenderSceneBudget.TextureBytes(size,size,6,16,false,deviceBudget,MaximumSize);
+        int count=1+(int)Math.Log2(size);
+        var levels=mipFaces.Take(count+1).Select(faces=>faces?.Take(7).ToArray()??throw new RenderContractException("CUBE_SHAPE")).ToArray();
+        return new(size,levels,deviceBudget);
     }
     public static int FullMipCount(int size)
     {

@@ -9,6 +9,7 @@ public sealed partial class RenderAuthoringBuilder
 {
     private readonly RenderBudgetPolicy deviceBudget;
     private long declarationBytes;
+    internal RenderBudgetPolicy? SceneScaleBudget=>resourceProfile==RenderAuthoringResourceProfile.DeviceBudget?deviceBudget:null;
     private void ChargeDeclaration(string id, long additionalBytes = 0)
     {
         if (resourceProfile != RenderAuthoringResourceProfile.DeviceBudget) return;

@@ -13,7 +13,7 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed unsafe partial class ForwardRenderer
 {
-    private readonly byte[] _uniformBytes=new byte[208],_instanceBytes=new byte[4096*160],_uiBytes=new byte[512*6*24];
+    private readonly byte[] _uniformBytes=new byte[208]; private byte[] _instanceBytes=new byte[4096*160],_uiBytes=new byte[512*6*24];
     private void EnsureMesh(ForwardMesh mesh)
     {
         var vertexData=MemoryMarshal.AsBytes(mesh.Vertices.AsSpan());var indexData=MemoryMarshal.AsBytes(mesh.Indices.AsSpan());
@@ -91,7 +91,7 @@ public sealed unsafe partial class ForwardRenderer
         if(!preparedAssets)
         {
             ForwardFrameValidation.Validate(input);
-            if(_meshes.Keys.Concat(input.Scene.Meshes.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128||_materials.Keys.Concat(input.Scene.Materials.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128)throw new RenderContractException("GPU_CACHE_CAPACITY");
+            ValidateSceneCapacity(input.Scene);
         }
         ValidateUiOverlay(input.Overlay);ValidateMaterialPrograms(input.Scene);
         Wait();PrepareUiOverlay(input.Overlay);if(!preparedAssets){foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);foreach(var material in input.Scene.Materials)EnsureMaterial(material);}
@@ -126,7 +126,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void WriteInstances(ForwardScene scene,List<ForwardInstance> instances)
     {
-        if(ReuseInstancePacking(scene,instances) is {} reused){UploadInstances(reused);return;}
+        EnsureSceneBufferCapacity(scene,instances.Count); if(ReuseInstancePacking(scene,instances) is {} reused){UploadInstances(reused);return;}
         _cpuInstancePacks++;
         _instanceBytes.AsSpan(0,checked(instances.Count*160)).Clear();for(int i=0;i<instances.Count;i++)
         {
@@ -140,7 +140,7 @@ public sealed unsafe partial class ForwardRenderer
     private static void Matrix(Span<float> data,int index,Matrix4x4 m){Vector(data,index,new(m.M11,m.M12,m.M13,m.M14));Vector(data,index+4,new(m.M21,m.M22,m.M23,m.M24));Vector(data,index+8,new(m.M31,m.M32,m.M33,m.M34));Vector(data,index+12,new(m.M41,m.M42,m.M43,m.M44));}
     private uint WriteUi(UiQuad[] quads)
     {
-        int vertex=0;foreach(var q in quads){Vector2[] positions=[new(q.X,q.Y),new(q.X+q.Width,q.Y),new(q.X+q.Width,q.Y+q.Height),new(q.X,q.Y),new(q.X+q.Width,q.Y+q.Height),new(q.X,q.Y+q.Height)];foreach(var p in positions){Span<float> data=MemoryMarshal.Cast<byte,float>(_uiBytes.AsSpan(vertex++*24,24));data[0]=2*p.X-1;data[1]=2*p.Y-1;Vector(data,2,q.ColorLinear);}}if(vertex>0)Write(_ui,_uiBytes.AsSpan(0,vertex*24));return (uint)vertex;
+        EnsureUiBufferCapacity(quads.Length); int vertex=0;foreach(var q in quads){Vector2[] positions=[new(q.X,q.Y),new(q.X+q.Width,q.Y),new(q.X+q.Width,q.Y+q.Height),new(q.X,q.Y),new(q.X+q.Width,q.Y+q.Height),new(q.X,q.Y+q.Height)];foreach(var p in positions){Span<float> data=MemoryMarshal.Cast<byte,float>(_uiBytes.AsSpan(vertex++*24,24));data[0]=2*p.X-1;data[1]=2*p.Y-1;Vector(data,2,q.ColorLinear);}}if(vertex>0)Write(_ui,_uiBytes.AsSpan(0,vertex*24));return (uint)vertex;
     }
     private void Viewport(uint size)=>Viewport(size,size);
     private void Viewport(uint width,uint height){var viewport=new Viewport(0,0,width,height,0,1);var scissor=new Rect2D(new(0,0),new(width,height));_vk.CmdSetViewport(_command,0,1,in viewport);_vk.CmdSetScissor(_command,0,1,in scissor);}

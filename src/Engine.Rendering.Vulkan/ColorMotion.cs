@@ -145,7 +145,20 @@ public sealed unsafe partial class ForwardRenderer
     private RenderMotionTable? PrepareMotionTable(RenderMotionFrame? frame,bool allowPrevious)
         =>frame is null?null:RenderMotionTable.Create(frame,TemporalMotionPrevious,(int)_renderWidth,(int)_renderHeight,allowPrevious,includePreviousViewRay:_usesPreviousViewRay);
     private void WriteMotionTable(RenderMotionTable? table)
-    {if(table is null)return;Write(_pipelineBuffers[RenderMotionSampling.TableResourceId],MemoryMarshal.AsBytes(table.Data));}
+    {
+        if(table is null)return;var bytes=MemoryMarshal.AsBytes(table.Data);var old=_pipelineBuffers[RenderMotionSampling.TableResourceId];
+        if((ulong)bytes.Length>old.Bytes)
+        {
+            GrowMotionTable(bytes.Length);old=_pipelineBuffers[RenderMotionSampling.TableResourceId];
+        }
+        Write(old,bytes);
+    }
+    private void GrowMotionTable(int bytes)
+    {
+        if(ActiveDeviceBudget is null)throw new RenderContractException("MOTION_OBJECTS");
+        var old=_pipelineBuffers[RenderMotionSampling.TableResourceId];var candidate=Buffer((ulong)bytes,BufferUsageFlags.StorageBufferBit);
+        _pipelineBuffers[RenderMotionSampling.TableResourceId]=candidate;RefreshSceneBufferDescriptors();Free(old);
+    }
     private void ResetMotionState(string reason)
     {_motionPrevious=null;_motionObservation=null;_cpuDeformationObservation=null;_geometryPreviousWorldObservation=null;_geometryPreviousWorldVertices.Clear();_motionFrames=0;_motionGeneration++;_motionResetReason=reason;_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;ClearScheduledTemporal();}
     public void ResetTemporalHistory(string reason="explicit")
