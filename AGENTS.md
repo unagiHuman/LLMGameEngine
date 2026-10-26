@@ -41,7 +41,7 @@ Unityのプロフェッショナル
 - 当面の目標：改善v2のr4は10/10、v3のr5は9/10。既存記録で平均token+21.8%・時間+2.7%、検索の署名空行・m2正式30秒timeout・m5追加入力検査の負担を特定。r5途中のSDK差と少数試行で因果効果は未確定、新LLM runなし。[第4回分析](artifacts/llm-minigame-eval/round4/report.md)。
 
 - 描画：SSGI受信面filterまで。[進捗](plans/instant-game-ssgi-surface-filter-progress.md)／[履歴](plans/history/rendering.md)。境界・少数ray品質、60FPSは継続。
-- 海：洗い波tex6／砕波v3を統合し、v4候補をCPU確認。[進捗](plans/breaker-whitewater-texture-progress.md)／[履歴](plans/history/ocean.md)。GPU比較・画質・時間品質・60FPSは未受理。
+- 海：洗い波tex6／砕波v3を基準にv4を実GPU比較。[進捗](plans/breaker-whitewater-texture-progress.md)／[履歴](plans/history/ocean.md)。丸孔は改善、遠景白帯・均一膜が残り画質・時間品質・60FPSは未受理。
 - 自然：N2樹木品質v2まで。[進捗](plans/nature-tree-quality-progress.md)／[履歴](plans/history/nature.md)。形状・時間品質、写実品質と全frame60FPSは継続・未受理。
 - VFX：参照画像へ向けた夜の焚き火。[進捗](plans/vfx-campfire-reference-progress.md)／[履歴](plans/history/vfx.md)。限定受入・未対応を維持。
 - 物理：2D Collider／Trigger／Characterまで。[進捗](plans/instant-game-physics2d-progress.md)／[履歴](plans/history/physics.md)。固定品質・保存契約を維持し、長期64Hzは未達。

@@ -2083,12 +2083,12 @@ internal sealed partial class TidalCovePipeline
             "saturate((1.0-exp(-10.0*support))*(0.60+0.22*smoothstep(-0.16,0.10,q)+0.10*low.g)"
             +"*(1.0-0.12*smoothstep(3.4,4.8,phase))*(0.96+0.08*(low.a-0.5)))");
         var density=g.Call<ShaderFloat>("breakerFoamDensity",null,ShaderValue.From(support),ShaderValue.From(q),ShaderValue.From(phase),ShaderValue.From(g.Compose(broad,g.Dot(broad,g.Constant(Vector3.UnitZ)))));
-        var target=density;
+        var target=g.Scale(density,g.Constant(.72f));
         Native(g,"breakerFoamBand",ShaderValueType.Float,ShaderSemantic.None,
             [new("value",ShaderValueType.Float),new("target",ShaderValueType.Float),new("lod",ShaderValueType.Float)],
-            "lerp((0.24+0.76*smoothstep(1.0-target-0.065,1.0-target+0.065,value))"
+            "lerp((0.05+0.95*smoothstep(1.0-target-0.065,1.0-target+0.065,value))"
             +"*(0.72+0.28*smoothstep(0.0,0.12,value-(1.0-target))),"
-            +"0.173+0.827*target,smoothstep(1.5,4.0,lod))");
+            +"0.05+0.95*target,smoothstep(1.5,4.0,lod))");
         var a=g.Call<ShaderFloat>("breakerFoamBand",null,ShaderValue.From(g.Dot(broad,g.Constant(Vector3.UnitX))),ShaderValue.From(target),ShaderValue.From(lod));
         var c=g.Call<ShaderFloat>("breakerFoamBand",null,ShaderValue.From(g.Dot(fine,g.Constant(Vector3.UnitX))),ShaderValue.From(target),ShaderValue.From(fineLod));
         // 未解像の細帯域で大きな孔を埋めず、既存の泡内の厚みだけを細かく変える。

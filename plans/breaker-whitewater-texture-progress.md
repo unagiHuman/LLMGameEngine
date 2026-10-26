@@ -468,3 +468,43 @@ pwsh -NoProfile -File eng/build-pipeline-shaders.ps1 -OutputDirectory "$taskRun/
 補助CPU harnessでは、最初のidentity不正、失敗processによる再Build先ロック、仮deviceのfeature宣言不足、Cube付きPlanを既定JSON writerへ渡したexport拒否を記録した。harnessを修正し、最終 `cook-v3.json.build.json`／`cook-v4-final.json.build.json` と論理予算Inspectが成功した。エンジンの検査を緩めて通してはいない。失敗原本を保持した。
 
 未完了は指示書の工程3（基準の実GPU再撮影）と工程4の実GPU比較・必要な調整・代表画像・画素値／GPU時間・回収確認。連続時間品質、写実、立体roller／飛沫／着水泡、全frame60FPS、既存tex6の遠景前縁の残務も引き続き未受理／未認証。
+
+### GPU再開・調整と比較（2026-10-27）
+
+GPU解放報告を確認後、rootの `codex/tidal-foam-texture` に `origin/engine` 4395764をマージした。衝突はAGENTS.mdのみで、engine側の構成・新規記録を採り、海の現在地の1行を保持した。共有engine worktreeには書き込まず、共有 `.tools` と `.cache` は読取りに使用した。専用出力 `artifacts/ocean-whitewater-devicebudget-20261027/` でLive 6 projectをlocked restore・Windows CoreCLR win-x64 Release Build（警告0／エラー0）、固定Shaderを再生成した。以前のruntimeは使っていない。
+
+`eng/play-tidal-cove-foam.ps1` を使用し、凍結v3と変更後のassetsを同じruntime・固定Shader・CoastalDay・1920×1080・固定Camera・animation step .04・履歴初期化条件で撮影。Breaker／Scene／Closeを各375 frame、各frameをPNG保存、Profile有効。v3の90 frameは既存縮小代表画像の波形・白波位置・構図と目視上ほぼ同等で、旧原本が消失しているため厳密な画素一致は未確認。最初のv4候補は90の前縁が一様な白帯になった。別コピーで目標密度を.72倍、薄膜下限と未解像平均を.05へ下げて91 frameの中間撮影1回を行い、網の再出現を確認してassetsへ反映し、最終3カメラを撮影した。最初の調整起動は隣接Source不足でGPU起動前にCompile失敗、原本を保持し、共通Sourceの複製後に再実行した。
+
+再現は上記入口へ `-ProductDirectory artifacts/ocean-whitewater-devicebudget-20261027/runtime -ShaderDirectory artifacts/ocean-whitewater-devicebudget-20261027/fixed-shaders/a -Camera Breaker -Frames 375 -CaptureEvery 1 -AnimationStep .04 -Profile -OutputDirectory <新規出力先>` を渡す。基準はさらに `-SourceDirectory artifacts/ocean-whitewater-devicebudget-20261026/baseline/tidal-cove` を指定する。新規出力先を用い、同時にGPUを起動しない。
+
+全5時刻の[Breaker全景・等倍crop・Scene全景の2列比較](../artifacts/ocean-whitewater-devicebudget-20261027/compare/)は左がv3、右が調整v4。Close166／365も同所に保存。代表4枚は縮小版、各1MB未満。
+
+![Breaker 90](images/breaker-whitewater-v4/breaker-90.png)
+
+![波頭 90](images/breaker-whitewater-v4/breaker-crop-90.png)
+
+![Scene 90](images/breaker-whitewater-v4/scene-90.png)
+
+![Close 166](images/breaker-whitewater-v4/close-166.png)
+
+| 観察項目 | v3との判定 | 根拠・残務 |
+| --- | --- | --- |
+| 網・孔 | 改善 | 90の規則的な濃い丸孔が細かく不規則な網に変わる。ただし細孔が密で、下の均一な灰白色膜も目立つ。立体的な泡ではない |
+| 孔の透け | 改善 | 90で孔は真っ黒ではなく、下地が灰青色に見える。ただし薄膜と下地の寄与を分離計測していない |
+| 白さ | 改善、一部過剰 | Scene 40／65の明部が明るくなった一方、Breaker 65／90の明部代理値は235を超える。局所白さの範囲全体を認証したものではない |
+| 範囲 | ほぼ変化なし | 40〜90は峰と前縁、中腹は青く残る。120／180では両版とも対象の白波が消える。ただし膜で前縁の見える面積は増加 |
+| 遠目 | 悪化 | Scene 90で前縁が滑らかな白帯になり、40／65でも峰が連続した細い白線に見える。自然な不規則さが不足 |
+
+固定した波頭付近の矩形で、RGB各成分180以上・成分差12以下・各成分254未満の画素の輝度上位25%を明部の代理として集計した。領域と画素選択は[集計JSON](../artifacts/ocean-whitewater-devicebudget-20261027/core-proxy-metrics.json)に記載。泡だけの分離maskではなく、両版で選択画素も異なるため従来のbrk0差分maskの芯値と直接比較できず、目標達成の証明ではない。120／180に対象の泡芯はない。
+
+| frame | Breaker v3 → v4 RGB／彩度 | Scene v3 → v4 RGB／彩度 |
+| ---: | --- | --- |
+| 40 | 233.3,233.7,233.9／.003 → 228.1,228.8,229.1／.004 | 226.2,227.3,228.3／.009 → 232.4,233.0,233.6／.005 |
+| 65 | 236.3,236.5,236.6／.001 → 238.0,238.2,238.3／.001 | 221.5,222.8,224.2／.013 → 226.3,227.2,228.3／.009 |
+| 90 | 235.9,236.0,236.1／.001 → 239.4,239.6,239.7／.001 | 228.3,228.7,229.1／.004 → 227.5,227.9,228.5／.004 |
+
+両View・全5時刻の全画面黒画素（全RGB≤1）は両版とも0。波頭の固定ROI内の成分≥254の画素は、Breaker 40／65／90／120／180でv3 1728／1483／97／2232／81、v4 1728／1483／96／2232／81、Sceneはv3 311／134／74／102／259、v4 312／134／74／102／259。太陽反射を含むので泡の白飛び数とは扱わない。上記狭い明部ROI内のclipはBreaker 90のv3で1、他は0。Close 166／365の基準・最終PNGは各々SHA-256一致し、洗い波に画像差はない。
+
+実GPUはRTX 4070、全6本375 Present、failure／cleanupFailureなし。作者Passは両版29、History 5。producer profileの先頭frameのPass記録はv3 46／v4 58、メモリ記録は各94（これらは計測記録数でありGraph総資源数ではない）。CPU計画の既知論理payloadの項目は各99、実GPU Graph総資源数はこの記録から確定できていない。producer nativeピークはv3 1,000,513,872／v4 1,000,865,168 byte、作成／破棄はv3 947／947、v4 952／952、consumerは各25／25、全live／allocation 0、handle 9／9。先頭30を除く345 frameのGPU stage中央値／p95はBreaker v3 36.77／52.57ms、v4 36.48／52.91ms、Scene v3 35.88／55.84ms、v4 37.29／52.41ms。PNG連続保存・同一PCの目安で、厳密な速度比や全frame60FPSではない。
+
+調整版は実行可能な候補として保存するが、遠景白帯・均一膜が残るため画質採用・写実・連続時間品質は未受理。次は被覆の空間変動と遠景filterを改善し、実写・短いCamera移動・時間的ちらつきを確認する。立体roller／飛沫／着水泡と全Target・60FPSも未認証。
