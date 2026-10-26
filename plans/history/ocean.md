@@ -2,6 +2,8 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-10-26：[砕波v4工程](plans/breaker-whitewater-texture-progress.md#v4-工程devicebudget-と泡テクスチャ)。rootのcodex/tidal-foam-textureへorigin/engine 6dba26bをmerge（feb672c）。旧tex6／v3を凍結し、native4GiB／入力64MiB・共有所有Textureの三面投影・薄膜alpha・無彩色拡散照明を候補実装。最新Liveの6projectは警告0error0、32入力Compile・両版CPU Cook／Plan生成が成功、33Shader中31IR同一。追跡入口eng/play-tidal-cove-foam.ps1と未解放時のGPU起動前拒否を確認。解放報告が未作成でGPU0、中間撮影0／3、基準の再撮影・新版比較・代表画像・画素値／GPU時間・回収は未実施。画質・時間品質・60FPSは未受理／未認証。共有engine worktree・.tools・.cacheへ書込みなし、pushなし。
+
 2026-10-25：[砕波v3の保存点](plans/breaker-whitewater-texture-progress.md#v3-保存点2026-10-25)を採用。洗い波はtex6保存点（`975f4d7`）から変更なし。assetsはPipeline.csだけをv3本番Sourceと同byteで採用する。
 砕波は水面の白波としてlip／前縁へ限定し、3D Worley・泡専用照明を接続。暗い丸い孔の反復、Sceneでの白さ不足、立体感の欠如は残務。画質・写実・時間品質・全frame60FPSは未受理／未認証。
 [roller試作は停止](plans/breaker-roller-progress.md#停止の判断2026-10-25)。案Cの4m一片をv1〜v3で試作し、v3は撮影対応128資源／57Pass・洗い波全6tileの指定領域の全bit一致を確認したが、白い樋状の形で未受理のためassetsへ採用しない。

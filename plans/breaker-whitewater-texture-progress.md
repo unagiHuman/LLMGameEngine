@@ -400,3 +400,71 @@ AGENTS.mdは先頭を洗い波tex6維持・砕波v3採用・roller停止の4行�
 作業指示書 `ocean-whitewater-devicebudget-workorder.md` に従い、rootの `codex/tidal-foam-texture` に取得時の origin/engine `6dba26b` を統合した。AGENTS.mdはengine側の構成を採り、洗い波tex6・砕波v3・roller停止の詳細を `plans/history/ocean.md` へ移した。Pipeline.csの衝突はCRLF/LF差で、engine側には共通祖先から意味上の変更がないため海の採用版を保持した。READMEのengine側の追記は保持した。統合を妨げた未追跡文書6件は `artifacts/ocean-whitewater-devicebudget-20261026/untracked-originals/` へ保全した。
 
 最新SourceのLive閉包6projectをWindows CoreCLR／win-x64でlocked restore・Release Build（54.23秒、警告0／エラー0）。中間物・NuGet書込先を専用artifactsへ隔離し、共有packageはfallback読取りとした。最初のRIDなしrestoreはNU1004で失敗し、固定lockのwin-x64指定で解消した。Liveの `--inspect-source` による32入力のCPU Compile／初期化も成功（`compile-merged.json`）。この確認はGPUを起動しない。GPU解放ファイル待ちの間に実施した。
+
+## v4 工程（DeviceBudget と泡テクスチャ）
+
+2026-10-26。**CPU側の実装・Compile／Cook／Plan生成まで。GPU解放条件が未成立のため、基準の再撮影・新版の撮影・画質判定は未実施。v4の画質採用／保存点の確定ではない。** 旧採用版tex6＋砕波v3は `artifacts/ocean-whitewater-devicebudget-20261026/baseline/` に32入力を凍結してある。前節のmerge `feb672c` 後のSourceを比較基準とし、旧engineで撮影した画像を今回のbaselineへ代用しない。
+
+### 実行の入口
+
+追跡する入口を `eng/play-tidal-cove-foam.ps1` とした。標準Liveの `Engine.GraphicsShowcase.Live.dll` を直接使い、旧runのCoastSun／Continuous／CoastalDay／Spectral／Material／Reflection／Air Half／Lens Low設定を明示する。Close／Overview／Breaker／Sceneの固定Camera、Frames／CaptureEvery／AnimationStepを公開し、FreeCameraは明示した場合だけ有効。GPU起動前に `artifacts/engine-limits-phase2b-last-message.md` の存在を必須とし、存在しない場合の起動前拒否・出力未作成を実際に確認した（`gpu-guard.json`）。CompileOnlyはGPUを作成しない。
+
+```powershell
+$taskRun = 'artifacts/ocean-whitewater-devicebudget-20261026'
+pwsh -NoProfile -File eng/play-tidal-cove-foam.ps1 -CompileOnly -Camera Breaker `
+  -ProductDirectory "$taskRun/runtime" -OutputDirectory "$taskRun/compile-new.json"
+
+# 以下はGPU解放報告の作成後にだけ実行する。
+pwsh -NoProfile -File "$taskRun/capture-baseline.ps1"
+pwsh -NoProfile -File eng/play-tidal-cove-foam.ps1 -Camera Breaker `
+  -Frames 91 -CaptureEvery 1 -AnimationStep .04 -Profile `
+  -ProductDirectory "$taskRun/runtime" -ShaderDirectory "$taskRun/fixed-shaders/a" `
+  -OutputDirectory "$taskRun/preview-v4-1"
+```
+
+`capture-baseline.ps1` は凍結v3のBreaker／Scene／Closeを各375frameで逐次撮影する。比較対象はBreaker／Sceneのframe40／65／90／120／180、Closeの166／365。新版の中間撮影はまだ0回で、残り上限3回。中間画像で調整を終えた後、新版のBreaker／Sceneを各375frame、Closeを375frameで撮り、同じframeを比較する。native等倍cropと両全景の2列比較を作り、代表3〜4枚を各1MB以下で `plans/images/breaker-whitewater-v4/` へ保存する。この撮影・比較画像作成は未実施。
+
+ビルドの再生成はrootで次のように行う（出力先は新規名を使う）。共有 `.tools`／`.cache` には書き込まない。固定工具と共有NuGet packageを読取り、書込み先は専用artifactsへ分離する。
+
+```powershell
+$taskRun = Join-Path (Get-Location) 'artifacts/ocean-whitewater-devicebudget-20261026'
+$env:DOTNET_CLI_HOME = "$taskRun/dotnet-home"
+$env:NUGET_PACKAGES = "$taskRun/packages"
+& ./.tools/dotnet/dotnet.exe restore src/Engine.GraphicsShowcase.Live/Engine.GraphicsShowcase.Live.csproj `
+  -r win-x64 --locked-mode --artifacts-path "$taskRun/build" `
+  "-p:RestoreFallbackFolders=$(Join-Path (Get-Location) '.cache/nuget/packages')" `
+  -p:NuGetAudit=false --disable-parallel -m:1
+& ./.tools/dotnet/dotnet.exe build src/Engine.GraphicsShowcase.Live/Engine.GraphicsShowcase.Live.csproj `
+  -r win-x64 -c Release --no-restore --artifacts-path "$taskRun/build" -o "$taskRun/runtime" -m:1
+pwsh -NoProfile -File eng/build-pipeline-shaders.ps1 -OutputDirectory "$taskRun/fixed-shaders"
+```
+
+これは既存showcaseのSource／Live確認であり、新しい独立ゲームの生成やSDK参照の変更ではない。今回エンジン本体を改良しておらず、engineへの追加merge・SDK再公開・pushは行わない。
+
+### 白波の候補変更
+
+- 統合PipelineとCoastSun Live moduleにnative 4GiB／入力64MiBの `RenderBudgetPolicy` を明示。旧構成の数値StorageBudgetは256MiBのまま。
+- Shader内の各27近傍3D Worleyを撤去し、洗い波の同じ所有Data Textureを共有するgetterだけを追加。Textureの生成・R／B／Aの内容・mipと洗い波材質の実装は保持した。
+- v3の世界XYZ（Xのみphase×.11mを引く）を保持し、3面へ同じ世界尺度で投影。法線絶対値の4乗を正規化してblendする。大帯域.60m／小帯域.17m、低周波9.6mで、R／Bのrank済み多段WorleyとAを使用。3D Textureではなく三面投影であり、投影blendと遠景mipの画質は未確認。
+- 孔を薄膜alpha約.173へ連続に残し、芯へ向かって厚くする。非解像時は密度による平均へ戻す。実際に孔の下の水が明るく透けるかは実画像で未確認。
+- 泡だけの無彩色拡散項をSun8→12.5／Sky2→2.6とした。水・空・砂・露出・Emissionは変更しない。Scene芯RGB220〜235へ届くか、近景の白飛びが増えないかは未計測。
+- v3のlip／前縁のq・phase・支持・高さ・可視性gateは保持。Geometry／History／洗い波の流送・厚み・年齢は変更しない。
+
+### CPU確認と未実施範囲
+
+[証拠フォルダ](../artifacts/ocean-whitewater-devicebudget-20261026/)。32入力のCompile成功後、公開 `RenderAuthoringComposer.InitializeDeclarations` で実際の宣言を組み立て、GPUなし／compiler起動0・27個のPass IDを確認した。これはDeferred等を含む合成BackendのPass総数ではない。初回に同じTexture名の二重登録を検出し、1ハンドルを両帯域へ渡す修正後に成功した。
+
+`ShaderDevelopmentCooker` と `RenderAuthoringJob.Build` で凍結v3と新版をCPU Cook／Plan生成した。仮の能力宣言であって実device照会ではない。両版とも成功・authoring診断0、全33 Shader中31のIR hashが一致し、変化はwater-signal／water-colourだけ。洗い波のMaterialはgetter1行を除き全文一致（`wash-source-preservation.json`）。
+
+| CPU確認 | v3 | v4候補 |
+| --- | ---: | ---: |
+| water-signalの作者nodes／Native定義／資源 | 1953／26／4 | 1243／21／5 |
+| water-colourの作者nodes／Native定義／資源 | 1557／32／8 | 1557／32／8 |
+| 1080pの既知論理payload | 954,818,896byte | 954,818,896byte |
+| 既知byte枠 | 範囲内 | 範囲内 |
+
+論理payloadはnative確保／全VRAMではなく、外部Material／Scene Texture等を除く公開Inspectの値。資源総数・合成Pass数・GPU stage時間・全回収・芯RGB／彩度・黒画素・白飛びはGPU未実行につき未計測。模様、孔の透け、白さ、範囲、遠目の改善／変化なし／悪化は全て**未判定**。既存代表画像は再閲覧したが、それを新版の評価と扱わない。
+
+補助CPU harnessでは、最初のidentity不正、失敗processによる再Build先ロック、仮deviceのfeature宣言不足、Cube付きPlanを既定JSON writerへ渡したexport拒否を記録した。harnessを修正し、最終 `cook-v3.json.build.json`／`cook-v4-final.json.build.json` と論理予算Inspectが成功した。エンジンの検査を緩めて通してはいない。失敗原本を保持した。
+
+未完了は指示書の工程3（基準の実GPU再撮影）と工程4の実GPU比較・必要な調整・代表画像・画素値／GPU時間・回収確認。連続時間品質、写実、立体roller／飛沫／着水泡、全frame60FPS、既存tex6の遠景前縁の残務も引き続き未受理／未認証。

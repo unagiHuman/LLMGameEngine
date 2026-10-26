@@ -103,12 +103,13 @@ public sealed class TidalCoveShallowsLiveModule : IRenderLiveBackgroundModule, I
     public RenderLiveSourceInspection InspectSource() => TidalCoveSourceInspection.Describe(scene, "Shallows");
 }
 
-public sealed class TidalCoveCoastSunLiveModule : IRenderLiveBackgroundModule, IRenderLiveDeltaModule, IRenderLiveParameters, IRenderLiveSourceInspection, IRenderLiveTargetProfile, IRenderLiveView
+public sealed class TidalCoveCoastSunLiveModule : IRenderLiveDeviceBudget, IRenderLiveBackgroundModule, IRenderLiveDeltaModule, IRenderLiveParameters, IRenderLiveSourceInspection, IRenderLiveTargetProfile, IRenderLiveView
 {
     private readonly TidalCoveScene scene;
     private readonly TidalCovePipeline pipeline;
     public string SceneId => "world";
     public RenderTargetProfile Profile => TidalCovePipeline.SurfaceProfile;
+    public RenderBudgetPolicy DeviceBudget => TidalCovePipeline.WhitewaterDeviceBudget;
     public TidalCoveCoastSunLiveModule(string identity)
     { scene = new(identity, view: TidalCoveView.CoastSun); pipeline = new(scene); }
     public void SetViewCamera(ForwardCamera camera) => scene.SetViewCamera(camera);

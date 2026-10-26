@@ -335,6 +335,7 @@ internal static class ShoreFoamIntegrationMaterial
         return (surface with { BaseColor=albedo,Normal=normal },coverage);
     }
 
+    internal static Texture2DAsset SharedFoamTexture => FoamTexture.Value;
     private static readonly Lazy<Texture2DAsset> FoamTexture = new(BakeFoamTexture);
     private static Texture2DAsset BakeFoamTexture()
     {
