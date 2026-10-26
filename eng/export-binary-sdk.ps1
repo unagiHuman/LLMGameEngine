@@ -215,11 +215,11 @@ try{
         Copy-SdkFile $nuspec ('notices/'+$package.name+'-'+$package.version+'/'+$package.name+'.nuspec')
     }
     $taskProfiles=@()
-    foreach($directory in @('gravity-gate','gravity-gate-development','physics-walk','physics-walk-development','physics-mutable-development-legacy-v1','physics-mutable-development-legacy-v2','physics-mutable-development','physics-mutable-controller-development','scene-game','scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','browser-host','browser-scene','browser-surface')){
+    foreach($directory in @('gravity-gate','gravity-gate-development','physics-walk','physics-walk-development','physics-mutable-development-legacy-v1','physics-mutable-development-legacy-v2','physics-mutable-development','physics-mutable-controller-development','scene-game','scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','game-skeleton','browser-host','browser-scene','browser-surface')){
         $template=Join-Path $taskRoot ('assets/templates/'+$directory)
         $descriptor=Get-Content -LiteralPath (Join-Path $template 'sdk-template.json') -Raw | ConvertFrom-Json
         foreach($file in Get-SdkFiles $template){Copy-SdkFile (Join-Path $template $file.path) ('templates/'+$directory+'/'+$file.path)}
-        $family=if($directory -ceq 'browser-surface'){'browser-surface'}elseif($directory -ceq 'browser-scene'){'browser-scene'}elseif($directory -ceq 'browser-host'){'browser-host'}elseif($directory.StartsWith('gravity-')){'gravity'}elseif($directory -ceq 'scene-game'){'scene'}elseif($directory -cin @('scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','browser-host','browser-scene','browser-surface')){'scene-window'}else{'physics'}
+        $family=if($directory -ceq 'browser-surface'){'browser-surface'}elseif($directory -ceq 'browser-scene'){'browser-scene'}elseif($directory -ceq 'browser-host'){'browser-host'}elseif($directory.StartsWith('gravity-')){'gravity'}elseif($directory -ceq 'scene-game'){'scene'}elseif($directory -cin @('scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','game-skeleton','browser-host','browser-scene','browser-surface')){'scene-window'}else{'physics'}
         $props='build/profiles/'+$descriptor.id+'.props'
         Write-SdkText $props ('<Project><Import Project="$(MSBuildThisFileDirectory)../'+$family+'.props" /></Project>')
         $taskProfile=[ordered]@{templateId=$descriptor.id;propsPath=$props;publicAssemblies=@($descriptor.publicProjects);binariesPathCoreClr=('lib/'+$family+'/coreclr');binariesPathNativeAot=('lib/'+$family+'/nativeaot')}
@@ -341,6 +341,8 @@ try{
         Copy-SdkFile (Join-Path $PSScriptRoot ('binary-sdk/examples/'+$example.path)) ('examples/'+$example.path)
     }
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/run-game.ps1') 'run-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/check-game.ps1') 'check-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/check.ps1') 'check.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/window-script.ps1') 'window-script.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/find-api.ps1') 'find-api.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/QUICKSTART.md') 'QUICKSTART.md'

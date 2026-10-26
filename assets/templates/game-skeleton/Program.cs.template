@@ -1,0 +1,58 @@
+using System.Diagnostics;
+using Engine.Gameplay;
+using Engine.Platform.Windows;
+
+if (args.Length == 1 && args[0] == "--self-test")
+{
+    using var tested = GameShell.Create(); tested.Step(new(1,0,true,false)); var saved = tested.Save();
+    tested.Step(new(0,1,false,false)); tested.Load(saved);
+    if (!saved.SequenceEqual(tested.Save())) throw new Exception("SKELETON_RESTORE_MISMATCH");
+    var bad = saved.ToArray(); bad[^1] ^= 1;
+    try { tested.Load(bad); throw new Exception("SKELETON_BAD_SAVE_ACCEPTED"); }
+    catch (InvalidOperationException e) when (e.Message == "SKELETON_SAVE_HASH") { }
+    if (!saved.SequenceEqual(tested.Save())) throw new Exception("SKELETON_FAILED_LOAD_MUTATED");
+    Console.WriteLine("Skeleton save/restore and rejected candidate: PASS"); return;
+}
+if (args.Length == 2 && args[0] == "--capture")
+{
+    using var captured = GameShell.Create(); captured.CapturePpm(args[1]); Console.WriteLine("Offscreen GPU capture: PASS"); return;
+}
+if (args.Length != 2) throw new ArgumentException("shaders new-output | --self-test");
+string output = Path.GetFullPath(args[1]); if (Directory.Exists(output)) throw new IOException("OUTPUT_EXISTS"); Directory.CreateDirectory(output);
+var bindings = new List<InputActionBinding>();
+void Bind(string action, params string[] keys) { foreach (string key in keys) bindings.Add(new(action,InputSource.Keyboard,key)); }
+Bind("left","a","left"); Bind("right","d","right"); Bind("forward","w","up"); Bind("back","s","down");
+Bind("primary","space"); Bind("reset","r"); Bind("save","key-74"); Bind("load","key-78"); Bind("exit","escape");
+bindings.Add(new("pointer",InputSource.Mouse,"left"));
+var map = new InputActionMap(bindings); using var window = new GameWindow(map, new("Game | F5 save / F9 load / Esc close"));
+using var game = GameShell.Create(args[0]); window.InspectState = game.Inspect;
+var renderer = game.Renderer(true); using var presenter = renderer.CreateWindowPresenter(window.Handle);
+long size = window.SizeRevision; var clock = Stopwatch.StartNew(); double last = clock.Elapsed.TotalSeconds, debt = 0;
+
+while (window.IsOpen)
+{
+    var snapshot = window.PumpEvents(); window.TakePointerEvents(); if (!window.IsOpen) break;
+    if (snapshot["exit"].Pressed) { window.Close(); break; }
+    var pointer = window.PointerPosition;
+    game.QueueInput(new((snapshot["right"].Active?1:0)-(snapshot["left"].Active?1:0), (snapshot["forward"].Active?1:0)-(snapshot["back"].Active?1:0),
+        snapshot["primary"].Active, snapshot["reset"].Active, snapshot["primary"].Pressed, snapshot["reset"].Pressed,
+        pointer.X,pointer.Y,snapshot["pointer"].Active,snapshot["pointer"].Pressed));
+    if (snapshot["save"].Pressed) File.WriteAllBytes(Path.Combine(output,"state.bin"), game.Save());
+    if (snapshot["load"].Pressed && File.Exists(Path.Combine(output,"state.bin"))) { game.Load(File.ReadAllBytes(Path.Combine(output,"state.bin"))); debt=0; }
+    double now = clock.Elapsed.TotalSeconds; debt += Math.Min(now-last,.25); last=now;
+    while (debt >= 1d/64)
+    {
+        game.StepQueued(); debt-=1d/64;
+    }
+    if (window.Width > 0 && window.Height > 0)
+    {
+        if (size != window.SizeRevision) { presenter.Resize((uint)window.Width,(uint)window.Height); size=window.SizeRevision; }
+        presenter.Present(game.Frame(window.Width,window.Height));
+    }
+    Thread.Sleep(1);
+}
+File.WriteAllText(Path.Combine(output,"inspect.json"), game.Inspect());
+presenter.Dispose(); game.Dispose();
+var native = presenter.Resources(); var gpu = renderer.Resources();
+if (native.Live != 0 || native.AllocationBytes != 0 || native.NtHandlesOpened != native.NtHandlesClosed) throw new Exception("SKELETON_PRESENTER_RETAINED");
+Console.WriteLine($"Present={native.PresentCount}; renderer={gpu.Created}/{gpu.Destroyed}; presenter={native.Created}/{native.Destroyed}; handles={native.NtHandlesOpened}/{native.NtHandlesClosed}; peakBytes={gpu.PeakAllocationBytes}");

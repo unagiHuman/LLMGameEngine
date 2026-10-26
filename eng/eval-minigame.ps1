@@ -138,30 +138,33 @@ if($Action -ceq 'Prepare'){
     if(Test-Path -LiteralPath (Join-Path $sourceFree 'sources')){throw 'Evaluation SDK must not contain reference sources.'}
     if((Get-EvalHash (Join-Path $sourceFree 'binary-sdk.json')) -cne $sdkHash){throw 'Source-free SDK manifest changed.'}
     $game=Join-Path $taskWorkspace 'Game'
-    $creation=Invoke-EvalProcess 'pwsh' @('-NoProfile','-File',(Join-Path $sourceFree 'new-game.ps1'),'-Template','scene-host','-Name','MiniGame','-OutputDirectory',$game,'-Dotnet',$dotnet) (Join-Path $taskRun 'generate.log')
+    $creation=Invoke-EvalProcess 'pwsh' @('-NoProfile','-File',(Join-Path $sourceFree 'new-game.ps1'),'-Template','game-skeleton','-Name','MiniGame','-OutputDirectory',$game,'-Dotnet',$dotnet) (Join-Path $taskRun 'generate.log')
     if($creation.exitCode -ne 0){throw ('SDK game generation failed: '+$creation.log)}
-    # Preserve the generated examples outside the agent workspace, then start from empty sources.
-    $original=Join-Path $taskRun 'generated-originals';$null=[IO.Directory]::CreateDirectory($original)
-    foreach($name in @('HostGame.cs','Png.cs','Program.cs')){
-        [IO.File]::Copy((Join-Path $game $name),(Join-Path $original $name),$false)
-        [IO.File]::WriteAllText((Join-Path $game $name),"// Empty minigame scaffold.`n",$taskUtf8)
-    }
-    [IO.File]::WriteAllText((Join-Path $game 'Program.cs'),"Console.WriteLine(`"Implement the visible game here; the checker calls MiniGameEntry.Create().`");`n",$taskUtf8)
+    [IO.File]::Copy((Join-Path $taskRoot 'eval/minigames/shared/SkeletonRules.cs.txt'),(Join-Path $game 'GameRules.cs'),$true)
     [IO.File]::Copy((Join-Path $taskRoot 'eval/minigames/shared/EvaluationContract.cs'),(Join-Path $game 'EvaluationContract.cs'),$false)
-    [IO.File]::Copy((Join-Path $taskRoot 'eval/minigames/shared/EmptyGame.cs.txt'),(Join-Path $game 'MiniGame.cs'),$false)
+    [IO.File]::Copy((Join-Path $taskRoot 'eval/minigames/shared/SkeletonAdapter.cs.txt'),(Join-Path $game 'MiniGame.cs'),$false)
+    # Preserve the EXACT v6 empty-state defaults, outside the SDK template and thin adapter.
+    # Only their initial projection is used; all ticks/updates/checkpoints/rendering use the skeleton.
+    $legacy=[IO.File]::ReadAllText((Join-Path $taskRoot 'eval/minigames/shared/EmptyGame.cs.txt')).Replace('MiniGameEntry','LegacyEmptyEntry').Replace('EmptyMiniGame','LegacyEmptyGame')
+    $legacy+="`npublic static class EvaluationInitialState { public static System.Collections.Generic.Dictionary<string,System.Text.Json.JsonElement> Create() { using var legacy = new LegacyEmptyGame(); using var doc = System.Text.Json.JsonDocument.Parse(legacy.Inspect()); return System.Linq.Enumerable.ToDictionary(System.Linq.Enumerable.Where(doc.RootElement.EnumerateObject(), p => p.Name != `"tick`"), p => p.Name, p => p.Value.Clone()); } }`n"
+    [IO.File]::WriteAllText((Join-Path $game 'EvaluationInitialState.cs'),$legacy,$taskUtf8)
     [IO.File]::Copy((Join-Path $taskRoot ('eval/minigames/'+$Task+'/task.md')),(Join-Path $taskWorkspace 'task.md'),$false)
-    $initial=@{}
-    foreach($file in Get-EvalSources $game){
-        $relative=[IO.Path]::GetRelativePath($game,$file).Replace('\','/');$initial[$relative]=Get-EvalHash $file
-        $copy=Join-Path $taskRun ('baseline/'+$relative);$null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($copy));[IO.File]::Copy($file,$copy,$false)
-    }
     [IO.File]::WriteAllText((Join-Path $taskRun 'empty'),'',$taskUtf8)
     # Capture an immutable-by-hash checker snapshot outside the editable workspace.
     foreach($file in $manifest.files){$copy=Join-Path $taskRun ('frozen/'+$file.path);$null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($copy));[IO.File]::Copy((Join-Path $taskRoot $file.path),$copy,$false)}
     [IO.File]::Copy((Join-Path $taskRoot 'eval/minigames/manifest.json'),(Join-Path $taskRun 'manifest.json'),$false)
     $state=[ordered]@{schemaVersion=1;taskId=$Task;workspace=$taskWorkspace;game=$game;sdk=$sourceFree;dotnet=$dotnet;purpose=$Purpose
         startedAt=[DateTimeOffset]::UtcNow.ToString('O');manifestSha256=Get-EvalHash (Join-Path $taskRoot 'eval/minigames/manifest.json');sdkManifestSha256=$sdkHash
-        buildAttempts=0;buildFailures=0;checkerInvocations=0;initialSources=$initial;attempts=@();humanIntervention='Unknown';tokens=$null;tokenReason=$TokenReason;completed=$false}
+        formalGpu=$Gpu.IsPresent;buildAttempts=0;buildFailures=0;checkerInvocations=0;initialSources=@{};attempts=@();humanIntervention='Unknown';tokens=$null;tokenReason=$TokenReason;completed=$false}
+    Write-EvalJson $taskStatePath $state
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'eval-workspace-tools.ps1') -StatePath $taskStatePath
+    if($LASTEXITCODE){throw 'Workspace check entry installation failed.'}
+    $initial=@{}
+    foreach($file in Get-EvalSources $game){
+        $relative=[IO.Path]::GetRelativePath($game,$file).Replace('\','/');$initial[$relative]=Get-EvalHash $file
+        $copy=Join-Path $taskRun ('baseline/'+$relative);$null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($copy));[IO.File]::Copy($file,$copy,$false)
+    }
+    $state.initialSources=$initial
     Write-EvalJson $taskStatePath $state
     Write-EvalJson (Join-Path $taskWorkspace 'run.json') @{taskId=$Task;runId=$taskKey;trustedRun=$taskRun;sdk=$sourceFree;game=$game;action='Implement task.md, then use -Action Check or -Action Finish with the original workspace.'}
     Write-Output ('Prepared empty '+$Task+' game: '+$taskWorkspace)

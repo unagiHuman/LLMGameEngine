@@ -48,7 +48,7 @@ pwsh -File ../EngineSdk/build-game.ps1
 pwsh -File ../EngineSdk/build-game.ps1 -Runtime NativeAOT
 ```
 
-必要なコマンドだけを実行する。生成の既定は `gravity-gate-development`、Buildの既定はCoreCLR。Physicsなどを指定されたらSDKの `templates/`／manifestで対応を確認し、`-Template` で選ぶ。ゲームを新規作成するために既存の同名フォルダを消さない。
+必要なコマンドだけを実行する。生成の既定は `game-skeleton`（`GameRules.cs` だけを編集、任意 `-Physics`）、Buildの既定はCoreCLR。Physicsなどを指定されたらSDKの `templates/`／manifestで対応を確認し、`-Template` で選ぶ。ゲームを新規作成するために既存の同名フォルダを消さない。
 
 wrapperはSDKの祖先 `.tools/dotnet/`、`DOTNET_ROOT`、PATHから固定.NET 10.0.401を選ぶ。Source内なら `sdk setup` のhostを利用する。見つからなければ固定versionを用意するか `-Dotnet <dotnet.exe>` で指定する。配布wrapperはdownloadしない。
 

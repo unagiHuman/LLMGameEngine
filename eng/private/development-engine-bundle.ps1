@@ -313,7 +313,7 @@ function Get-DevelopmentEngineBundle {
     # Validate all copied lock transforms before the first possible engine build.
     $null=Get-DevelopmentBundleLockPlans $taskMirror $taskDefinition.Packages $taskDefinition.LockProjects ($RestoreMode -ceq 'Locked')
     $taskScope=(Get-EngineBuildHash (@('engine-bundle-source-v1')+$taskDefinition.Direct)).Substring(0,32)
-    $taskEngineRoot=Join-Path $taskRoot '.cache/engine-build';$taskSource=Join-Path $taskEngineRoot ('sources/'+$taskScope)
+    $taskEngineRoot=Join-Path $taskRoot '.cache/eb';$taskSource=Join-Path $taskEngineRoot ('sources/'+$taskScope)
     Assert-EngineBuildDirectory $taskEngineRoot $taskRoot
     Assert-DevelopmentInheritedControls $taskSource $taskRoot
     $null=New-Item -ItemType Directory -Path $taskSource -Force
@@ -336,7 +336,7 @@ function Get-DevelopmentEngineBundle {
         # not merely the aggregate root that contains the proof JSON. Separate
         # the complete state/artifact namespace without lengthening its paths.
         $taskCacheScope=(Get-EngineBuildHash @('engine-bundle-packages-v1',$taskScope,$taskPackageProof.Key)).Substring(0,32)
-        $taskCache=Join-Path $taskEngineRoot ('cache/'+$taskCacheScope)
+        $taskCache=Join-Path $taskEngineRoot ('c/'+$taskCacheScope)
         Write-DevelopmentBytes $taskProject ([Text.Encoding]::UTF8.GetBytes($taskAggregate.OuterXml)) $taskSource
         Write-DevelopmentBytes (Join-Path $taskSource 'Program.cs') ([Text.Encoding]::UTF8.GetBytes("// Managed engine bundle host; never used as a game Runner.`ninternal static class Program { private static void Main() { } }`n")) $taskSource
         Write-DevelopmentBytes (Join-Path $taskSource 'engine-package-proof.json') ([Text.Encoding]::UTF8.GetBytes($taskPackageProof.Json+"`n")) $taskSource

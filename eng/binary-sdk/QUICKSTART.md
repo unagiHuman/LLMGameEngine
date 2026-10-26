@@ -1,5 +1,17 @@
 # Quickstart
 
+Create a generic playable skeleton (default):
+
+~~~powershell
+& ./EngineSdk/new-game.ps1 -Name MyGame # add -Physics for a rigid World
+Set-Location MyGame
+# Edit GameRules.cs: StateData, Step, Describe, Hud, Inspect. No host plumbing needed.
+$sdk = [IO.Path]::GetFullPath((Get-Content ./sdk-path.txt -Raw).Trim(), $PWD.Path)
+pwsh ./check.ps1 -Smoke # Build, checkpoint selfcheck, bounded window run, ALL PASS
+~~~
+
+StateData is saved automatically, including nested properties and fields. Keep serializable state in that type. F5/F9 save/restore; WASD/arrows, Space, R and pointer are inputs to your rules. Existing templates remain available through -Template.
+
 Use PowerShell 7. Resolve the SDK pinned by this game from any directory:
 
 ~~~powershell

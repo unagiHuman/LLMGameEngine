@@ -1,0 +1,149 @@
+using System.Numerics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Engine.Assets;
+using Engine.Contracts;
+using Engine.Core.Numerics.Prototypes;
+using Engine.Gameplay;
+using Engine.Gameplay.Scene;
+using Engine.Physics;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+
+public readonly record struct Input(int MoveX, int MoveZ, bool Primary, bool Reset,
+    bool PrimaryPressed = false, bool ResetPressed = false, int PointerX = 0, int PointerY = 0,
+    bool PointerHeld = false, bool PointerPressed = false);
+public sealed class SkeletonState
+{
+    public int Version { get; set; } = 1;
+    public long Tick { get; set; }
+    public GameRules.StateData Rules { get; set; } = new();
+    public Input Previous { get; set; }
+    public Input Pending { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte[]? Physics { get; set; }
+}
+[JsonSourceGenerationOptions(IncludeFields = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+[JsonSerializable(typeof(SkeletonState))]
+public partial class SkeletonJson : JsonSerializerContext { }
+
+// Shared by the window and adapters; constructing this owner never creates a window or GPU.
+public sealed class GameShell : IDisposable
+{
+    public static bool PhysicsEnabled => false; // new-game -Physics replaces this exact declaration.
+    public GameRules Rules { get; } = new();
+    public long Tick { get; private set; }
+    private Input previous;
+    public Input Pending { get; private set; }
+    private ForwardRenderer? renderer;
+    private readonly string? shaders;
+    private readonly TextAssetCache text = new();
+    private bool disposed;
+    public static GameShell Create(string? shaders = null) => new(shaders);
+    public GameShell(string? shaders = null)
+    {
+        this.shaders = shaders;
+        if (PhysicsEnabled) Rules.Physics = PreparePhysics();
+    }
+    private PrimitiveScene PreparePhysics()
+    {
+        var candidate = Rules.CreatePhysics();
+        var preview = PhysicsPreview.Run(candidate.Session.Physics, 64);
+        if (!preview.Succeeded) throw new InvalidOperationException($"{preview.Code}: tick={preview.FailureTick}; {preview.Message}");
+        return candidate;
+    }
+    // Queue on every window snapshot; edges survive frames with no fixed update and checkpoints.
+    public void QueueInput(in Input input) => Pending = input with {
+        PrimaryPressed = Pending.PrimaryPressed || input.PrimaryPressed,
+        ResetPressed = Pending.ResetPressed || input.ResetPressed,
+        PointerPressed = Pending.PointerPressed || input.PointerPressed };
+    public void StepQueued()
+    {
+        Step(Pending); Pending = Pending with { PrimaryPressed = false, ResetPressed = false, PointerPressed = false };
+    }
+    public void Step(in Input input)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (input.MoveX is < -1 or > 1 || input.MoveZ is < -1 or > 1) throw new ArgumentException("SKELETON_INPUT_AXIS", nameof(input));
+        var edged = input with { PrimaryPressed = input.PrimaryPressed || input.Primary && !previous.Primary,
+            ResetPressed = input.ResetPressed || input.Reset && !previous.Reset,
+            PointerPressed = input.PointerPressed || input.PointerHeld && !previous.PointerHeld };
+        Rules.Step(edged);
+        Rules.Physics?.Session.Step();
+        previous = input with { PrimaryPressed = false, ResetPressed = false, PointerPressed = false };
+        Tick = checked(Tick + 1);
+    }
+    public byte[] Save()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new SkeletonState { Tick = Tick, Rules = Rules.State, Previous = previous, Pending = Pending,
+            Physics = Rules.Physics is { } physics ? physics.Session.Save() : null }, SkeletonJson.Default.SkeletonState);
+        if (payload.Length > 1_048_544) throw new InvalidOperationException("SKELETON_SAVE_LIMIT");
+        return [..payload, ..SHA256.HashData(payload)];
+    }
+    public void Load(byte[] bytes)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (bytes.Length is <33 or >1_048_576 || !SHA256.HashData(bytes.AsSpan(0, bytes.Length-32)).AsSpan().SequenceEqual(bytes.AsSpan(bytes.Length-32)))
+            throw new InvalidOperationException("SKELETON_SAVE_HASH");
+        using var strict = GameFormat.ParseStrict(bytes.AsSpan(0, bytes.Length-32).ToArray());
+        var candidate = JsonSerializer.Deserialize(bytes.AsSpan(0, bytes.Length-32), SkeletonJson.Default.SkeletonState) ?? throw new InvalidOperationException("SKELETON_SAVE_STATE");
+        if (candidate.Version != 1 || candidate.Tick < 0 || candidate.Rules is null || PhysicsEnabled != (candidate.Physics is not null))
+            throw new InvalidOperationException("SKELETON_SAVE_STATE");
+        PrimitiveScene? physics = null;
+        if (PhysicsEnabled) { physics = PreparePhysics(); physics.Session.Restore(candidate.Physics!); if (physics.Session.Tick != candidate.Tick) throw new InvalidOperationException("SKELETON_SAVE_CLOCK"); }
+        // Adopt only after deserialization and physics restore have both succeeded.
+        Rules.State = candidate.Rules; Rules.Physics = physics; Tick = candidate.Tick; previous = candidate.Previous; Pending = candidate.Pending;
+    }
+    public string Inspect()
+    {
+        using var stream = new MemoryStream(); using var writer = new Utf8JsonWriter(stream);
+        writer.WriteStartObject(); writer.WriteNumber("tick", Tick); Rules.Inspect(new(writer)); writer.WriteEndObject(); writer.Flush();
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+    public ForwardRenderer Renderer(bool presentation = false)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (renderer is not null) return renderer;
+        string root = shaders ?? Environment.GetEnvironmentVariable("MINIGAME_SHADERS") ?? throw new InvalidOperationException("SKELETON_SHADERS_REQUIRED");
+        string S(string name) => Path.Combine(root, name);
+        return renderer = ForwardRenderer.CreateDefault(new(S("forward.vert.spv"), S("forward.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json"))
+        { MaterialPackage = MaterialShaderPackage.Load(S("material-default/package.json")), OverlayShaders = new(S("ui-overlay.vert.spv"), S("ui-overlay.frag.spv")) }, gpuPresentation: presentation);
+    }
+    public ForwardFrameInput Frame(int width = 1280, int height = 720)
+    {
+        var draw = new SceneDraw(width, height); Rules.Describe(draw);
+        using var physics = Rules.Physics?.Bind(draw.Builder, "physics", 2048);
+        physics?.Synchronize(); draw.Builder.AddCamera("main", draw.Camera);
+        string state = Inspect(), hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(state)));
+        var frame = draw.Builder.BuildFrame(new("skeleton", hash, state, hash, hash, checked((int)Tick), 1, 1), "main", shadowEnabled: false);
+        var lines = new HudLines(); Rules.Hud(lines); string label = lines.ToString();
+        if (label.Length == 0) return frame.ToForwardFrameInput();
+        int canvasWidth = Math.Min(1000, Math.Max(1, width-32)), canvasHeight = Math.Min(256, Math.Max(1, height-32));
+        var advice = WindowsTextRasterizer.FitWithCanvasAdvice(label, new(FontSize: 22, Width: canvasWidth, Height: canvasHeight), 12);
+        if (!advice.Fits) throw new TextAssetException(advice);
+        var ui = new UiDocument(); ui.AddImage("hud", UiRectTransform.Fixed(16,16,canvasWidth,canvasHeight), text.GetOrCook(label, advice.Options).Texture);
+        return frame.ToForwardFrameInput() with { Overlay = ui.Layout(width,height).Draw(new UiInteraction()) };
+    }
+    public void CapturePpm(string path)
+    {
+        var owner = Renderer(); var extent = owner.QueryExtentLimits();
+        var captured = owner.Capture(Frame(extent.RenderWidth, extent.RenderHeight));
+        Console.WriteLine($"Capture {captured.Width}x{captured.Height}; gpuPassMs={captured.PassTimings.Sum(t => t.GpuMilliseconds ?? 0):F3}; peakBytes={captured.Resources.PeakAllocationBytes}; drawCalls={captured.DrawCalls}");
+        using var file = new FileStream(path, FileMode.CreateNew); file.Write(Encoding.ASCII.GetBytes($"P6\n{captured.Width} {captured.Height}\n255\n"));
+        for (int i=0; i<captured.ColorRgba.Length; i+=4) file.Write(captured.ColorRgba.AsSpan(i,3));
+    }
+    public void Dispose()
+    {
+        if (disposed) return; disposed = true; renderer?.Dispose();
+        if (renderer is not null) { var r = renderer.Resources(); if (r.Live != 0 || r.AllocationBytes != 0) throw new InvalidOperationException("SKELETON_GPU_RETAINED"); }
+    }
+}
+public static class SkeletonPhysics
+{
+    public static PrimitiveScene CreateFloor() => PrimitiveScene.Create([new(new(EntityId.Parse("00000000-0000-0000-0000-000000000001"), "ground", []),
+        PrimitiveFactory.Box("ground", Fix64.FromInt64(8), Fix64.Parse("0.25"), Fix64.FromInt64(8)),
+        new("ground", new(.26f,.32f,.38f,1), 0, .5f, [255,255,255,255], new string('0',64), "GameRules.CreatePhysics"), new(0,-Fix64.Scale/8,0), isStatic:true)]);
+}

@@ -22,32 +22,21 @@ if(-not $Sdk){
     $Sdk=(Get-Content -LiteralPath (Join-Path $commonRoot 'artifacts/engine-sdk/current.json') -Raw|ConvertFrom-Json).sdk
 }
 $workspace=Join-Path $root ('artifacts/llm-minigame-workspaces/'+$RunId+'/'+$Task)
-& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'eval-minigame.ps1') -Task $Task -Workspace $workspace -Sdk $Sdk -Purpose $Purpose
+& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'eval-minigame.ps1') -Task $Task -Workspace $workspace -Sdk $Sdk -Purpose $Purpose -Gpu:$Gpu
 if($LASTEXITCODE -ne 0){throw 'Prepare failed.'}
 $public=Get-Content (Join-Path $workspace 'run.json') -Raw|ConvertFrom-Json
 $protected=$public.trustedRun
 $statePath=Join-Path $protected 'state.json'
 $state=Get-Content $statePath -Raw|ConvertFrom-Json
-$state | Add-Member -NotePropertyName formalGpu -NotePropertyValue $Gpu.IsPresent
+$state.formalGpu=$Gpu.IsPresent
 Write-ManagedJson $statePath $state
-$runner=Join-Path $protected 'runner'
-$null=[IO.Directory]::CreateDirectory($runner)
-$env:DOTNET_CLI_HOME=Join-Path $root '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $root '.cache/nuget/packages'
-$compile=Invoke-ManagedProcess $state.dotnet @('build',(Join-Path $protected 'frozen/eval/minigames/shared/Runner.csproj'),'-c','Release','--configfile',(Join-Path $state.sdk 'NuGet.Config'),'--artifacts-path',(Join-Path $protected 'runner-build'),('-p:NuGetLockFilePath='+(Join-Path $protected 'runner-build/packages.lock.json')),'-o',$runner,'-p:NuGetAudit=false','-p:UseSharedCompilation=false','-m:1','-nr:false') $root (Join-Path $protected 'runner-build.log') 180
-if($compile.exitCode){throw 'Read-only selfcheck compilation failed.'}
-foreach($name in @('build','selfcheck')){
-    $action=if($name -eq 'build'){'Build'}else{'SelfCheck'}
-    $tool=(Join-Path $protected 'frozen/eng/eval-agent-tools.ps1').Replace("'","''")
-    $fixedState=$statePath.Replace("'","''")
-    [IO.File]::WriteAllText((Join-Path $workspace ($name+'.ps1')),"param([switch]`$Gpu = `$$($Gpu.IsPresent.ToString().ToLowerInvariant()))`n& pwsh -NoProfile -File '$tool' -Action $action -StatePath '$fixedState' -Gpu:`$Gpu`nexit `$LASTEXITCODE`n")
-}
 [IO.File]::WriteAllText((Join-Path $workspace 'README-AGENT.md'),@"
 Read task.md and implement the playable 3D game in Game/.
 Only this Workspace is writable. Do not change EvaluationContract.cs or task.md.
 The published engine SDK is pinned by Game/game-sdk-manifest.json. Read its README and public API documentation.
-Use ./build.ps1 for CoreCLR Build and ./selfcheck.ps1 for optional fixed-replay self checks.
+Edit Game/GameRules.cs. Use ./check.ps1 for Build and the same formal fixed-replay selfcheck with a short summary and ALL PASS. build.ps1 and selfcheck.ps1 remain compatible.
 Selfcheck defaults to the formal GPU setting, rebuilds the current final product, and uses the same frozen Runner/replay and 30-second deadline. Timeouts fail. selfcheck.json records the product SHA256, Build time and per-case Simulation/SaveRestore/Capture/Dispose times. Use -Gpu to explicitly request GPU capture.
-Both tools write only inside this Workspace. Each invocation is recorded in agent-tools.jsonl.
+These tools write only inside this Workspace. Each invocation is recorded in agent-tools.jsonl.
 Selfcheck is advisory; the administrator performs the formal Build/Check/Finish after your process exits.
 Launch the built game with the SDK shaders directory as its first argument.
 The checker provides MINIGAME_SHADERS for CapturePpm. Use the same state and update for playing and checking.
