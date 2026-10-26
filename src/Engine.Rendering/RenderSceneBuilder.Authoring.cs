@@ -171,7 +171,7 @@ public sealed partial class RenderSceneBuilder
         var entry = Find(materials, material.Id); var binding = entry.Material.ProgramBinding ?? throw new RenderContractException("SCENE_BUILDER_PROGRAM_MISSING");
         var values = binding.Textures.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         if (!values.ContainsKey(name)) { diagnosticPath = [diagnosticSubject!, "texture:" + name]; throw new RenderContractException("SCENE_BUILDER_TEXTURE_BINDING_MISSING"); }
-        values[name] = texture; var updated = new MaterialProgramBinding(binding.ProgramId, binding.Uniforms, values,binding.Lighting,binding.Cubes,binding.Shadows,binding.Fields);
+        values[name] = texture; var updated = new MaterialProgramBinding(binding.ProgramId, binding.Uniforms, values,binding.Lighting,binding.Cubes,binding.Shadows,binding.Fields,binding.DeviceBudget);
         materials[material.Id] = entry with { Material = entry.Material with { ProgramBinding = updated }, GeneratedIdentity = true };
         Changed(RenderSceneChangeImpact.Resources); return this;
     }

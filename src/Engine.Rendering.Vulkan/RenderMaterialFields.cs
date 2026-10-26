@@ -24,7 +24,7 @@ public sealed partial class ColorPipelineBuilder
         if(!Enum.IsDefined(filter)||!Enum.IsDefined(address))throw new RenderContractException("MATERIAL_FIELD_SAMPLER");
         if(field.Lifetime!=RenderResourceLifetime.Retained||field.Format!=RenderBufferFormat.Rgba32Float||field.Extent.Width==0)
             throw new RenderContractException("MATERIAL_FIELD_LAYOUT");
-        if(materialInputs.Count>=32||materialInputs.Any(i=>i.ProgramId==programId&&i.SampleName==sampleName))throw new RenderContractException("MATERIAL_FIELD_CAPACITY");
+        ChargeDeclaration(sampleName);if(SceneScaleBudget is null&&materialInputs.Count>=32||materialInputs.Any(i=>i.ProgramId==programId&&i.SampleName==sampleName))throw new RenderContractException("MATERIAL_FIELD_CAPACITY");
         materialInputs.Add(new(programId,sampleName,field.ResourceId,field.Extent.Width,field.Extent.Height,filter,address){LayerRows=field.Extent.LayerRows,SliceHeight=field.Extent.SliceHeight});
     }
 }
@@ -42,8 +42,8 @@ public sealed partial class ColorPipelinePlan
     private HashSet<string> ValidateMaterialInputs()
     {
         var required=new HashSet<string>(StringComparer.Ordinal);var visiting=new HashSet<string>(StringComparer.Ordinal);
-        if(materialInputs.Length>32||materialInputs.Select(i=>(i.ProgramId,i.SampleName)).Distinct().Count()!=materialInputs.Length
-            ||materialInputs.GroupBy(i=>i.ProgramId).Any(g=>g.Count()>4))throw new RenderContractException("MATERIAL_FIELD_CAPACITY");
+        if(ResourceProfile!=RenderResourceProfile.DeviceBudget&&materialInputs.Length>32||materialInputs.Select(i=>(i.ProgramId,i.SampleName)).Distinct().Count()!=materialInputs.Length
+            ||ResourceProfile!=RenderResourceProfile.DeviceBudget&&materialInputs.GroupBy(i=>i.ProgramId).Any(g=>g.Count()>4))throw new RenderContractException("MATERIAL_FIELD_CAPACITY");
         foreach(var input in materialInputs)
         {
             if(!ShaderTypes.Identifier(input.ProgramId)||!ShaderTypes.Identifier(input.SampleName)||!Enum.IsDefined(input.Filter)||!Enum.IsDefined(input.Address))throw new RenderContractException("MATERIAL_FIELD_ID");

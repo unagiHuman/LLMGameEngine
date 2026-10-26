@@ -170,7 +170,7 @@ public sealed partial class ShaderGraphBuilder
     {
         Mutable(); Identifier(name);
         if (symbols.Contains(name)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "A parameter or function already uses this name.", actual: name);
-        if (nodes.Count(node => node.Operation is ShaderOperation.Input or ShaderOperation.Uniform) >= MaximumParameters)
+        if (Capacity!=ShaderCapacity.DeviceBudget && nodes.Count(node => node.Operation is ShaderOperation.Input or ShaderOperation.Uniform) >= MaximumParameters)
             throw ShaderErrors.Fail("SHADER_PARAMETER_BOUNDS", "The parameter limit is exceeded.");
         ShaderExpr<T> result = Append<T>(operation, semantic, [], [], name, source); symbols.Add(name); return result;
     }
@@ -284,12 +284,15 @@ public sealed partial class ShaderGraphBuilder
     }
 
     public ShaderProgram BuildSurface(string entry,ShaderMaterialSurface surface)
+        =>BuildSurface(entry,surface,false);
+    /// <summary>新Material ABIを明示選択する。DeviceBudgetの入力予算と実device検査が必要。</summary>
+    public ShaderProgram BuildSurface(string entry,ShaderMaterialSurface surface,bool deviceMaterialAbi)
     {
         Mutable();RequireClosedConditionalConstruction();RequireClosedFoldConstruction();RequireComponentStage(ShaderStage.Fragment);Identifier(entry);ArgumentNullException.ThrowIfNull(surface);
         if(symbols.Contains(entry))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","The entry point conflicts with a parameter or native function.");
         var outputs=new ShaderSurfaceOutputs(Own(surface.BaseColor).Id,Own(surface.Metallic).Id,Own(surface.Roughness).Id,Own(surface.Emission).Id,Own(surface.Normal).Id,surface.LightingRadiance is {} lighting?Own(lighting).Id:null);
         if(surface.Temporal is {} temporal)outputs=outputs with{Temporal=new(Own(temporal.PreviousWorldPosition).Id,Own(temporal.Valid).Id,Own(temporal.Identity).Id,Own(temporal.Reactive).Id)};
-        var program=new ShaderProgram(entry,outputs.BaseColor,nodes.ToArray(),functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Fragment,resources.Values.ToArray(),outputs,usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes);
+        var program=new ShaderProgram(entry,outputs.BaseColor,nodes.ToArray(),functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Fragment,resources.Values.ToArray(),outputs,usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,usesDeviceMaterialAbi:deviceMaterialAbi);
         ShaderValidation.Program(program);frozen=true;return program;
     }
 

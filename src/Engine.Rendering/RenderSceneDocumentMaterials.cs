@@ -82,7 +82,7 @@ public static partial class RenderSceneDocumentJson
 {
     private static void WriteBinding(Utf8JsonWriter writer, MaterialProgramBinding binding)
     {
-        writer.WriteStartObject("programBinding"); writer.WriteString("programId", binding.ProgramId);
+        writer.WriteStartObject("programBinding"); writer.WriteString("programId", binding.ProgramId);if(binding.DeviceBudget is{} policy){writer.WriteString("abi",MaterialShaderAuthoring.DeviceBindingAbi);writer.WritePropertyName("budget");policy.WriteTo(writer);}
         writer.WriteString("contentSha256", binding.ContentSha256); writer.WriteString("staticContentSha256", binding.StaticContentSha256);
         writer.WriteStartObject("uniforms");
         foreach (var pair in binding.Uniforms.OrderBy(p => p.Key, StringComparer.Ordinal)) Numbers(writer, pair.Key, pair.Value);
@@ -111,9 +111,10 @@ public static partial class RenderSceneDocumentJson
         var names = new List<string> { "programId", "contentSha256", "staticContentSha256", "uniforms", "textures", "fields" };
         if (value.TryGetProperty("shadows", out _)) names.Add("shadows");
         if (value.TryGetProperty("lighting", out _)) names.Add("lighting");
+        RenderBudgetPolicy? bindingBudget=null;if(value.TryGetProperty("abi",out var abi)){names.Add("abi");names.Add("budget");if(budget is null||abi.GetString()!=MaterialShaderAuthoring.DeviceBindingAbi)throw new RenderContractException("SCENE_MATERIAL_DEVICE_ABI_REQUIRED");bindingBudget=RenderBudgetPolicy.Read(value.GetProperty("budget"));if(bindingBudget.NativeBytes>budget.NativeBytes||bindingBudget.InputBytes>budget.InputBytes)throw new RenderContractException("SCENE_MATERIAL_READER_BUDGET");}
         Fields(value, names.ToArray());
         var uniforms = new Dictionary<string, float[]>(StringComparer.Ordinal);
-        foreach (var pair in BindingObject(value, "uniforms", MaterialProgramBinding.MaximumUniforms))
+        foreach (var pair in BindingObject(value, "uniforms", bindingBudget is null?MaterialProgramBinding.MaximumUniforms:(int)Math.Min(bindingBudget.InputBytes/96,int.MaxValue)))
         {
             if (pair.Value.ValueKind != JsonValueKind.Array || pair.Value.GetArrayLength() is < 1 or > 4) throw new RenderContractException("MATERIAL_UNIFORM_VALUE");
             var numbers = pair.Value.EnumerateArray().Select(v => v.GetSingle()).ToArray();
@@ -121,9 +122,9 @@ public static partial class RenderSceneDocumentJson
             uniforms.Add(pair.Name, numbers);
         }
         var textures = new Dictionary<string, Texture2DAsset>(StringComparer.Ordinal);
-        foreach (var pair in BindingObject(value, "textures", MaterialProgramBinding.MaximumTextures)) textures.Add(pair.Name, ReadTexture(pair.Value,budget));
+        foreach (var pair in BindingObject(value, "textures", bindingBudget is null?MaterialProgramBinding.MaximumTextures:(int)Math.Min(bindingBudget.InputBytes/128,int.MaxValue))) textures.Add(pair.Name, ReadTexture(pair.Value,budget));
         var fields = new Dictionary<string, RenderMaterialFieldBinding>(StringComparer.Ordinal);
-        foreach (var pair in BindingObject(value, "fields", MaterialProgramBinding.MaximumFields))
+        foreach (var pair in BindingObject(value, "fields", bindingBudget is null?MaterialProgramBinding.MaximumFields:(int)Math.Min(bindingBudget.InputBytes/128,int.MaxValue)))
         {
             Fields(pair.Value, "resource", "width", "height", "filter", "address");
             fields.Add(pair.Name, new(Text(pair.Value, "resource"), pair.Value.GetProperty("width").GetInt32(), pair.Value.GetProperty("height").GetInt32(),
@@ -132,7 +133,7 @@ public static partial class RenderSceneDocumentJson
         var shadows = new Dictionary<string, RenderDirectionalShadow>(StringComparer.Ordinal);
         if (value.TryGetProperty("shadows", out _)) foreach (var pair in BindingObject(value, "shadows", RenderDirectionalShadow.MaximumMaps))
             shadows.Add(pair.Name, RenderDirectionalShadow.ParseJson(pair.Value.GetRawText()));
-        var binding = new MaterialProgramBinding(Text(value, "programId"), uniforms, textures, value.TryGetProperty("lighting", out var lighting) ? RenderLighting.ParseJson(lighting.GetRawText()) : null, null, shadows, fields);
+        var binding = new MaterialProgramBinding(Text(value, "programId"), uniforms, textures, value.TryGetProperty("lighting", out var lighting) ? RenderLighting.ParseJson(lighting.GetRawText(),bindingBudget) : null, null, shadows, fields,bindingBudget);
         if (binding.ContentSha256 != Text(value, "contentSha256") || binding.StaticContentSha256 != Text(value, "staticContentSha256"))
             throw new RenderContractException("SCENE_DOCUMENT_MATERIAL_BINDING_HASH");
         return binding;

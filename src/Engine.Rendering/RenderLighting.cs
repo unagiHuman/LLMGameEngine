@@ -69,15 +69,18 @@ public sealed class RenderLighting
     public const float MinimumDistanceSquared=.0001f;
     private readonly RenderLight[] lights;
     private readonly byte[] buffer;
+    public RenderBudgetPolicy? DeviceBudget {get;}
+    public int BufferBytes=>buffer.Length;
     public RenderLight[] Lights=>lights.ToArray();
     public int Count=>lights.Length;
     public string ContentSha256 {get;}
-    public RenderLighting(IEnumerable<RenderLight>? lights=null)
+    public RenderLighting(IEnumerable<RenderLight>? lights=null):this(lights,null){}
+    public RenderLighting(IEnumerable<RenderLight>? lights,RenderBudgetPolicy? deviceBudget)
     {
-        var owned=lights?.Take(MaximumLights+1).ToArray()??[];
-        if(owned.Length>MaximumLights||owned.Any(l=>l is null))throw new RenderContractException("RENDER_LIGHT_CAPACITY");
+        DeviceBudget=deviceBudget;int limit=deviceBudget is null?MaximumLights:(int)Math.Min(Math.Max(0,(deviceBudget.InputBytes-16)/64),16777216);var owned=lights?.Take(checked(limit+1)).ToArray()??[];deviceBudget?.ValidateInput(checked(16L+owned.Length*64L));
+        if(owned.Length>limit||owned.Any(l=>l is null))throw new RenderContractException("RENDER_LIGHT_CAPACITY");
         if(owned.Select(l=>l.Id).Distinct(StringComparer.Ordinal).Count()!=owned.Length)throw new RenderContractException("RENDER_LIGHT_DUPLICATE_ID");
-        this.lights=owned.OrderBy(l=>l.Id,StringComparer.Ordinal).ToArray();buffer=new byte[LightBufferBytes];
+        this.lights=owned.OrderBy(l=>l.Id,StringComparer.Ordinal).ToArray();buffer=new byte[deviceBudget is null?LightBufferBytes:checked(16+64*owned.Length)];
         void Float(int index,float value)=>BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(index*4,4),BitConverter.SingleToInt32Bits(value));
         Float(0,owned.Length);
         for(int i=0;i<this.lights.Length;i++)
@@ -89,21 +92,21 @@ public sealed class RenderLighting
             Float(o+12,MathF.Cos(light.InnerRadians));Float(o+13,MathF.Cos(light.OuterRadians));
         }
         // IDs participate in ownership/value identity; they do not become GPU floating-point data.
-        ContentSha256=ShaderTypes.Hash("render-lighting-v1\n"+string.Join('\n',this.lights.Select(l=>l.Id))+"\n"+Convert.ToHexStringLower(buffer));
+        ContentSha256=ShaderTypes.Hash((deviceBudget is null?"render-lighting-v1\n":"render-lighting-device-v2\n")+string.Join('\n',this.lights.Select(l=>l.Id))+"\n"+Convert.ToHexStringLower(buffer));
         if(this.lights.Any(l=>l.CastShadow))ContentSha256=ShaderTypes.Hash("render-lighting-shadow-v1\n"+ContentSha256+"\n"+string.Join('\n',this.lights.Where(l=>l.CastShadow).Select(l=>l.Id)));
     }
     public RenderLighting WithLight(RenderLight light)
-    {ArgumentNullException.ThrowIfNull(light);return new(lights.Where(l=>l.Id!=light.Id).Append(light));}
+    {ArgumentNullException.ThrowIfNull(light);return new(lights.Where(l=>l.Id!=light.Id).Append(light),DeviceBudget);}
     public RenderLighting WithoutLight(string id)
-    {RenderLight.ValidateId(id);if(!lights.Any(l=>l.Id==id))throw new RenderContractException("RENDER_LIGHT_ID_UNKNOWN");return new(lights.Where(l=>l.Id!=id));}
+    {RenderLight.ValidateId(id);if(!lights.Any(l=>l.Id==id))throw new RenderContractException("RENDER_LIGHT_ID_UNKNOWN");return new(lights.Where(l=>l.Id!=id),DeviceBudget);}
     public byte[] ExportBuffer()=>buffer.ToArray();
     public void WriteBuffer(Span<byte> destination)
-    {if(destination.Length<LightBufferBytes)throw new ArgumentException("Light storage requires 1040 bytes.",nameof(destination));buffer.CopyTo(destination);}
+    {if(destination.Length<buffer.Length)throw new ArgumentException("照明bufferの領域が不足しています。",nameof(destination));buffer.CopyTo(destination);}
     public string ToJson()
     {using var stream=new MemoryStream();using(var writer=new Utf8JsonWriter(stream))WriteTo(writer);return Encoding.UTF8.GetString(stream.ToArray());}
     public void WriteTo(Utf8JsonWriter writer)
     {
-        ArgumentNullException.ThrowIfNull(writer);writer.WriteStartObject();writer.WriteNumber("schemaVersion",1);writer.WriteStartArray("lights");
+        ArgumentNullException.ThrowIfNull(writer);writer.WriteStartObject();writer.WriteNumber("schemaVersion",DeviceBudget is null?1:2);if(DeviceBudget is{} policy){writer.WriteString("capability",MaterialShaderAuthoring.DeviceMaterialCapability);writer.WritePropertyName("budget");policy.WriteTo(writer);}writer.WriteStartArray("lights");
         void Vector(string name,Vector3 value){writer.WriteStartArray(name);writer.WriteNumberValue(value.X);writer.WriteNumberValue(value.Y);writer.WriteNumberValue(value.Z);writer.WriteEndArray();}
         foreach(var light in lights)
         {
@@ -113,14 +116,15 @@ public sealed class RenderLighting
         }
         writer.WriteEndArray();writer.WriteEndObject();
     }
-    public static RenderLighting ParseJson(string json)
+    public static RenderLighting ParseJson(string json)=>ParseJson(json,null);
+    public static RenderLighting ParseJson(string json,RenderBudgetPolicy? budget)
     {
-        if(json is null||Encoding.UTF8.GetByteCount(json)>16384)throw new RenderContractException("RENDER_LIGHT_JSON_SIZE");
+        if(json is null||Encoding.UTF8.GetByteCount(json)>(budget?.InputBytes??16384))throw new RenderContractException("RENDER_LIGHT_JSON_SIZE");
         try
         {
-            using var document=JsonDocument.Parse(json,new(){MaxDepth=5});var root=document.RootElement;Keys(root,"schemaVersion","lights");
-            if(root.GetProperty("schemaVersion").GetInt32()!=1)throw new RenderContractException("RENDER_LIGHT_JSON_VERSION");
-            var entries=root.GetProperty("lights");if(entries.ValueKind!=JsonValueKind.Array||entries.GetArrayLength()>MaximumLights)throw new RenderContractException("RENDER_LIGHT_CAPACITY");
+            using var document=JsonDocument.Parse(json,new(){MaxDepth=5});var root=document.RootElement;int version=root.GetProperty("schemaVersion").GetInt32();if(version==2){if(budget is null)throw new RenderContractException("RENDER_LIGHT_DEVICE_BUDGET_REQUIRED");Keys(root,"schemaVersion","capability","budget","lights");if(root.GetProperty("capability").GetString()!=MaterialShaderAuthoring.DeviceMaterialCapability)throw new RenderContractException("RENDER_LIGHT_JSON_VERSION");var saved=RenderBudgetPolicy.Read(root.GetProperty("budget"));if(saved.InputBytes>budget.InputBytes||saved.NativeBytes>budget.NativeBytes)throw new RenderContractException("RENDER_LIGHT_READER_BUDGET");budget=saved;}else {Keys(root,"schemaVersion","lights");if(version!=1)throw new RenderContractException("RENDER_LIGHT_JSON_VERSION");budget=null;}
+
+            var entries=root.GetProperty("lights");if(entries.ValueKind!=JsonValueKind.Array||entries.GetArrayLength()>(budget is null?MaximumLights:Math.Min((budget.InputBytes-16)/64,16777216)))throw new RenderContractException("RENDER_LIGHT_CAPACITY");
             Vector3 Vector(JsonElement value){if(value.ValueKind!=JsonValueKind.Array||value.GetArrayLength()!=3)throw new RenderContractException("RENDER_LIGHT_JSON_SCHEMA");return new(value[0].GetSingle(),value[1].GetSingle(),value[2].GetSingle());}
             var lights=new List<RenderLight>();
             foreach(var entry in entries.EnumerateArray())
@@ -129,7 +133,7 @@ public sealed class RenderLighting
                 string text=entry.GetProperty("type").GetString()??"";if(!Enum.TryParse<RenderLightType>(text,false,out var type)||!Enum.IsDefined(type)||type.ToString()!=text)throw new RenderContractException("RENDER_LIGHT_TYPE");
                 lights.Add(RenderLight.Restore(entry.GetProperty("id").GetString()??"",type,Vector(entry.GetProperty("position")),Vector(entry.GetProperty("direction")),Vector(entry.GetProperty("linearColor")),entry.GetProperty("intensity").GetSingle(),entry.GetProperty("range").GetSingle(),entry.GetProperty("innerRadians").GetSingle(),entry.GetProperty("outerRadians").GetSingle(),entry.GetProperty("castShadow").GetBoolean()));
             }
-            return new(lights);
+            return new(lights,budget);
         }
         catch(Exception error)when(error is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException or ArgumentException){throw new RenderContractException("RENDER_LIGHT_JSON_SCHEMA");}
     }

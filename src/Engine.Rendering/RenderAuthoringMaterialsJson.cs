@@ -25,14 +25,14 @@ public static partial class RenderAuthoringPlanJson
 
     private static void ReadMaterials(JsonElement root, RenderAuthoringBuilder builder, Dictionary<string, RenderAuthoringStorageBuffer> buffers)
     {
-        var programs = root.GetProperty("materialPrograms"); Array(programs, RenderAuthoringBuilder.MaximumMaterialPrograms);
+        var programs = root.GetProperty("materialPrograms"); Array(programs,builder.SceneScaleBudget is null?RenderAuthoringBuilder.MaximumMaterialPrograms:(int)Math.Min(builder.SceneScaleBudget.InputBytes/256,int.MaxValue));
         foreach (var program in programs.EnumerateArray())
         {
             Keys(program, "id", "fragment", "vertex");
             builder.MaterialProgram(Text(program, "id"), ShaderProgram.ParseJson(program.GetProperty("fragment").GetRawText()),
                 ShaderProgram.ParseJson(program.GetProperty("vertex").GetRawText()));
         }
-        var inputs = root.GetProperty("materialInputs"); Array(inputs, RenderAuthoringBuilder.MaximumMaterialInputs);
+        var inputs = root.GetProperty("materialInputs"); Array(inputs,builder.SceneScaleBudget is null?RenderAuthoringBuilder.MaximumMaterialInputs:(int)Math.Min(builder.SceneScaleBudget.InputBytes/128,int.MaxValue));
         foreach (var input in inputs.EnumerateArray())
         {
             Keys(input, "programId", "sampleName", "resource", "width", "height", "filter", "address");
