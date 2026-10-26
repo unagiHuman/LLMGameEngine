@@ -9,6 +9,7 @@ public sealed class RenderDeferredPipelineDefinition
     public const long DefaultMemoryBudget = 64L * 1024 * 1024;
     public const long MaximumMemoryBudget = 256L * 1024 * 1024;
     private readonly IReadOnlyDictionary<string, RenderGBufferPackage> geometryPrograms;
+    public RenderBudgetPolicy? DeviceBudget { get; }
     public string Id { get; }
     public string SceneId { get; }
     public string ViewId { get; }
@@ -31,7 +32,15 @@ public sealed class RenderDeferredPipelineDefinition
         RenderGBufferLightingPackage? guides = null, IReadOnlyDictionary<string, RenderDeferredLightingOutput>? outputs = null,
         RenderDeferredGuideStorage guideStorage = RenderDeferredGuideStorage.Decoded,
         IReadOnlyDictionary<string, RenderDeferredLayerDefinition>? layers = null)
+        : this(id, sceneId, viewId, defaultGeometry, lighting, binding, geometryPrograms, memoryBudget, guides, outputs, guideStorage, layers, null) { }
+    public RenderDeferredPipelineDefinition(string id, string sceneId, string viewId,
+        RenderGBufferPackage defaultGeometry, RenderGBufferLightingPackage lighting, RenderGBufferLightingBinding binding,
+        IReadOnlyDictionary<string, RenderGBufferPackage>? geometryPrograms, long memoryBudget,
+        RenderGBufferLightingPackage? guides, IReadOnlyDictionary<string, RenderDeferredLightingOutput>? outputs,
+        RenderDeferredGuideStorage guideStorage,
+        IReadOnlyDictionary<string, RenderDeferredLayerDefinition>? layers, RenderBudgetPolicy? deviceBudget)
     {
+        DeviceBudget = deviceBudget; deviceBudget?.ValidateInput(checked((long)(geometryPrograms?.Count ?? 0) * 256));
         RenderCompositionDeclaration.Id(id); RenderCompositionDeclaration.Id(sceneId); RenderCompositionDeclaration.Id(viewId);
         ArgumentNullException.ThrowIfNull(defaultGeometry); ArgumentNullException.ThrowIfNull(lighting); ArgumentNullException.ThrowIfNull(binding);
         if (memoryBudget is < 1048576 or > MaximumMemoryBudget) throw new RenderContractException("DEFERRED_MEMORY_BUDGET");
@@ -41,7 +50,7 @@ public sealed class RenderDeferredPipelineDefinition
         if (guideStorage == RenderDeferredGuideStorage.GBufferImage) _ = RenderDeferredGuideContract.Attachment(defaultGeometry.Layout);
         if (guides is not null) RenderDeferredGuidesAuthoring.Validate(guides, defaultGeometry.Layout);
         var owned = new Dictionary<string, RenderGBufferPackage>(StringComparer.Ordinal);
-        if ((geometryPrograms?.Count ?? 0) > MaterialProgramLibrary.MaximumPrograms) throw new RenderContractException("GBUFFER_PROGRAM_CAPACITY");
+        if (deviceBudget is null&&(geometryPrograms?.Count ?? 0) > MaterialProgramLibrary.MaximumPrograms) throw new RenderContractException("GBUFFER_PROGRAM_CAPACITY");
         foreach (var pair in geometryPrograms ?? new Dictionary<string, RenderGBufferPackage>())
         {
             _ = new MaterialProgramBinding(pair.Key); ArgumentNullException.ThrowIfNull(pair.Value);
@@ -84,6 +93,8 @@ public sealed class RenderDeferredPipelineDefinition
                 // Independent attachment storage keeps the same Scene Material intent;
                 // the layout can change, while shader identities and named assignments cannot.
                 var layerPrograms=layer.GeometryPrograms!;
+                if (deviceBudget is null && layerPrograms.Count > MaterialProgramLibrary.MaximumPrograms) throw new RenderContractException("GBUFFER_PROGRAM_CAPACITY");
+                deviceBudget?.ValidateInput(checked((long)layerPrograms.Count * 256));
                 if(layer.DefaultGeometry.Fragment.IrSha256!=defaultGeometry.Fragment.IrSha256
                     ||layer.DefaultGeometry.Vertex.IrSha256!=defaultGeometry.Vertex.IrSha256
                     ||!layerPrograms.Keys.OrderBy(k=>k,StringComparer.Ordinal).SequenceEqual(owned.Keys.OrderBy(k=>k,StringComparer.Ordinal)))
@@ -101,12 +112,12 @@ public sealed class RenderDeferredPipelineDefinition
         this.geometryPrograms = new ReadOnlyDictionary<string, RenderGBufferPackage>(owned); MemoryBudget = memoryBudget;
     }
     public RenderDeferredPipelineDefinition WithBinding(RenderGBufferLightingBinding binding)
-        => new(Id, SceneId, ViewId, DefaultGeometry, Lighting, binding, GeometryPrograms, MemoryBudget, Guides, Outputs, GuideStorage, Layers);
+        => new(Id, SceneId, ViewId, DefaultGeometry, Lighting, binding, GeometryPrograms, MemoryBudget, Guides, Outputs, GuideStorage, Layers,DeviceBudget);
     public RenderDeferredPipelineDefinition WithMemoryBudget(long bytes)
-        => new(Id, SceneId, ViewId, DefaultGeometry, Lighting, Binding, GeometryPrograms, bytes, Guides, Outputs, GuideStorage, Layers);
+        => new(Id, SceneId, ViewId, DefaultGeometry, Lighting, Binding, GeometryPrograms, bytes, Guides, Outputs, GuideStorage, Layers,DeviceBudget);
     /// <summary>Replace only authored lighting over the identical Surface layout; Geometry, guides and memory budget remain owned.</summary>
     public RenderDeferredPipelineDefinition WithLighting(RenderGBufferLightingPackage lighting, RenderGBufferLightingBinding binding)
-        => new(Id, SceneId, ViewId, DefaultGeometry, lighting, binding, GeometryPrograms, MemoryBudget, Guides, Outputs, GuideStorage, Layers);
+        => new(Id, SceneId, ViewId, DefaultGeometry, lighting, binding, GeometryPrograms, MemoryBudget, Guides, Outputs, GuideStorage, Layers,DeviceBudget);
     /// <summary>Replace selected existing lighting outputs together. Unspecified outputs and all geometry remain owned.</summary>
     public RenderDeferredPipelineDefinition WithLightingOutputs(RenderGBufferLightingPackage? lighting = null,
         RenderGBufferLightingBinding? binding = null, IReadOnlyDictionary<string, RenderDeferredLightingOutput>? outputs = null,
@@ -126,7 +137,7 @@ public sealed class RenderDeferredPipelineDefinition
             nextLayers[pair.Key] = pair.Value;
         }
         return new(Id, SceneId, ViewId, DefaultGeometry, lighting ?? Lighting, binding ?? Binding,
-            GeometryPrograms, MemoryBudget, Guides, next, GuideStorage, nextLayers);
+            GeometryPrograms, MemoryBudget, Guides, next, GuideStorage, nextLayers,DeviceBudget);
     }
     /// <summary>Logical dedicated GPU bytes. Allocation alignment and requested diagnostic readback are inspected separately.</summary>
     public long LogicalBytes(int width, int height, int depthBytes = 4, bool includeSurfaceGuides = false, bool includeGuideImage = true)

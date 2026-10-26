@@ -1,3 +1,5 @@
+2026-10-27：[エンジン上限 第2段階b](plans/engine-limits-phase2b-progress.md)。Materialの明示予算ABIと代表GPU・保存を確認。統合・公開結果は専用報告を参照。
+
 2026-10-26：[エンジン上限 第2段階a](plans/engine-limits-phase2a-progress.md#再開4の最終確認)。DeviceBudgetでMesh／Scene／Instance／Motion／Texture／UIを容量予算と実deviceへ接続。Scene10／library7、Catalog v92、旧preset・既定・旧保存形式を保持。工具／NuGet cache復旧後、CoreCLR／NativeAOT各46条件、A・B各79、C保存119／本体46、D API83／Live12＋復元4条件成功。代表3PNG同byte・15 ownerのnative確保ピーク／生成数一致。統合・push・SDK公開の結果は共通rootの `artifacts/engine-limits-phase2a-last-message.md` を参照。共有engine worktreeへ書込みなし。Material ABI／大容量Reload／WebGPU・自然環境増量・画質／全frame60FPSは対象外。
 
 2026-10-26：[lock分離とSDK公開](plans/engine-infra-lock-publish-progress.md)。通常Source／Liveのlock不整合とdetached公開を修正。PhysicsのGameplay追加意図を履歴・仕様で確認し、DLL名完全一致と固定lock許可リストを修正、bundle33条件成功。統合・SDK公開の最終結果は共通rootの `artifacts/engine-infra-lock-publish-last-message.md` を参照。共有engine worktreeへ書込みなし。
@@ -39,7 +41,7 @@ Unityのプロフェッショナル
 - 当面の目標：改善v2のr4は10/10、v3のr5は9/10。既存記録で平均token+21.8%・時間+2.7%、検索の署名空行・m2正式30秒timeout・m5追加入力検査の負担を特定。r5途中のSDK差と少数試行で因果効果は未確定、新LLM runなし。[第4回分析](artifacts/llm-minigame-eval/round4/report.md)。
 
 - 描画：SSGI受信面filterまで。[進捗](plans/instant-game-ssgi-surface-filter-progress.md)／[履歴](plans/history/rendering.md)。境界・少数ray品質、60FPSは継続。
-- 海：洗い波tex6／砕波v3を最新engineへ統合し、v4候補をCPU確認。[進捗](plans/breaker-whitewater-texture-progress.md)／[履歴](plans/history/ocean.md)。DeviceBudget／泡TextureはGPU排他待ち、画質・時間品質・60FPSは未受理。
+- 海：洗い波tex6／砕波v3を統合し、v4候補をCPU確認。[進捗](plans/breaker-whitewater-texture-progress.md)／[履歴](plans/history/ocean.md)。GPU比較・画質・時間品質・60FPSは未受理。
 - 自然：N2樹木品質v2まで。[進捗](plans/nature-tree-quality-progress.md)／[履歴](plans/history/nature.md)。形状・時間品質、写実品質と全frame60FPSは継続・未受理。
 - VFX：参照画像へ向けた夜の焚き火。[進捗](plans/vfx-campfire-reference-progress.md)／[履歴](plans/history/vfx.md)。限定受入・未対応を維持。
 - 物理：2D Collider／Trigger／Characterまで。[進捗](plans/instant-game-physics2d-progress.md)／[履歴](plans/history/physics.md)。固定品質・保存契約を維持し、長期64Hzは未達。

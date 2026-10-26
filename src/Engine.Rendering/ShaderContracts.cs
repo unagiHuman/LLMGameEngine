@@ -116,7 +116,8 @@ public sealed class ShaderProgram
     public ShaderStage Stage { get; }
     public ShaderCapacity Capacity {get;}
     public long InputBudgetBytes {get;}
-    public int IrSchemaVersion => Capacity==ShaderCapacity.DeviceBudget?34:SemanticSchemaVersion;
+    public bool UsesDeviceMaterialAbi {get;}
+    public int IrSchemaVersion => UsesDeviceMaterialAbi?35:Capacity==ShaderCapacity.DeviceBudget?34:SemanticSchemaVersion;
     internal int SemanticSchemaVersion => RenderViewShader.RequiresDepthBounds(this)?33: UsesExtendedNumericExpressions?32:RenderIdentitySampling.RequiresIdentity(this)?31:RenderPreviousViewShader.RequiresIncidentDirection(this)?30:UsesFoldRanges?29:UsesOutlinedComputeNativeFunctions?28:UsesNumericComponents?27:SurfaceOutputs?.Temporal is not null?26:RenderViewShader.RequiresProjectedViewDepth(this)?25:UsesConditionalRegions || UsesComputeConstantProofs ? 24 : UsesOutlinedComputeValidation?23:RenderShadowSampling.RequiresInterpolated(this)?22:RenderPreviousViewShader.RequiresPreviousView(this)?21:nodes.Any(n=>n.Operation==ShaderOperation.SampleBufferTexel)?20:ComputePairOutputs is not null?19:RenderCubeSampling.IsGeneric(this)?RenderCubeSampling.IrSchemaVersion:RenderShadowSampling.IsGeneric(this)?17:RenderSurfaceSampling.RequiresBuffer(this)?16:resources.Any(r=>r.Kind==RenderShadowSampling.CascadeKind)?15:resources.Any(r=>r.Kind==RenderGBufferSampling.Kind)?14:resources.Any(r=>r.Kind==RenderShadowSampling.Kind)?13:nodes.Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic)?12:nodes.Any(n=>n.Operation==ShaderOperation.SampleSurfaceIdentity)?11:resources.Any(r=>r.Kind==RenderMotionSampling.Kind)?10:nodes.Any(n=>RenderViewShader.IsOperation(n.Operation))?9:resources.Any(r=>r.Kind=="textureCube")?8:SurfaceOutputs?.LightingRadiance is not null ? 7 : resources.Any(r => RenderSurfaceSampling.IsSurfaceResource(r.Kind)) ? 6 : SurfaceOutputs is not null ? (resources.Length>0?5:4) : resources.Length != 0 ? 3 : Stage==ShaderStage.Compute?1:2;
     /// <summary>Explicit compiler policy: built-in Compute finite/exponential checks, guarded division and
     /// raw-buffer reads remain function calls on the verified target. Authored Native functions are unaffected.</summary>
@@ -155,9 +156,10 @@ public sealed class ShaderProgram
     internal ShaderProgram(string entry, int output, ShaderNode[] nodes, ShaderNativeFunction[] functions,ShaderStage stage=ShaderStage.Compute,
         ShaderResourceBinding[]? resources = null,ShaderSurfaceOutputs? surfaceOutputs=null,ShaderComputePairOutputs? computePairOutputs=null,
         bool usesOutlinedComputeValidation=false, bool usesComputeConstantProofs=false,string[]? outlinedComputeNativeFunctions=null,
-        ShaderComponentDeclaration[]? componentDeclarations=null,ShaderCapacity capacity=ShaderCapacity.Standard,long inputBudgetBytes=2097152)
+        ShaderComponentDeclaration[]? componentDeclarations=null,ShaderCapacity capacity=ShaderCapacity.Standard,long inputBudgetBytes=2097152,bool usesDeviceMaterialAbi=false)
     {
-        Capacity=capacity;InputBudgetBytes=inputBudgetBytes;
+        Capacity=capacity;InputBudgetBytes=inputBudgetBytes;UsesDeviceMaterialAbi=usesDeviceMaterialAbi;
+        if(usesDeviceMaterialAbi&&(capacity!=ShaderCapacity.DeviceBudget||stage!=ShaderStage.Fragment||surfaceOutputs is null))throw new RenderContractException("SHADER_MATERIAL_DEVICE_ABI");
         if(!Enum.IsDefined(capacity)||inputBudgetBytes is <1 or >2097152)throw new RenderContractException("SHADER_INPUT_BUDGET");
         if(!Enum.IsDefined(stage))throw ShaderErrors.Fail("SHADER_STAGE_UNSUPPORTED","Unknown Shader stage.");
         if(usesOutlinedComputeValidation&&stage!=ShaderStage.Compute)throw ShaderErrors.Fail("SHADER_COMPUTE_VALIDATION_STAGE","Outlined Compute validation requires the Compute stage.",actual:stage.ToString());

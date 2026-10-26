@@ -57,7 +57,12 @@ public sealed class RenderDeferredLayerDefinition
     public RenderDeferredLayerDefinition(string id, RenderSceneSelection selection, RenderGBufferLightingPackage package,
         RenderGBufferLightingBinding binding,RenderGBufferPackage? defaultGeometry,
         IReadOnlyDictionary<string,RenderGBufferPackage>? geometryPrograms)
+        : this(id, selection, package, binding, defaultGeometry, geometryPrograms, null) { }
+    public RenderDeferredLayerDefinition(string id, RenderSceneSelection selection, RenderGBufferLightingPackage package,
+        RenderGBufferLightingBinding binding, RenderGBufferPackage? defaultGeometry,
+        IReadOnlyDictionary<string,RenderGBufferPackage>? geometryPrograms, RenderBudgetPolicy? deviceBudget)
     {
+        deviceBudget?.ValidateInput(checked((long)(geometryPrograms?.Count ?? 0) * 256));
         RenderCompositionDeclaration.Id(id); ArgumentNullException.ThrowIfNull(selection); ArgumentNullException.ThrowIfNull(package); ArgumentNullException.ThrowIfNull(binding);
         if (id.Length > 64) throw new RenderContractException("DEFERRED_LAYER_ID");
         if (package.Program.OutputSemantic != ShaderSemantic.LinearColor) throw new RenderContractException("DEFERRED_LAYER_LINEAR_COLOR_REQUIRED");
@@ -67,7 +72,7 @@ public sealed class RenderDeferredLayerDefinition
         else
         {
             if(defaultGeometry.Layout.ContentSha256!=package.Layout.ContentSha256)throw new RenderContractException("DEFERRED_LAYER_GEOMETRY_LAYOUT");
-            if((geometryPrograms?.Count??0)>MaterialProgramLibrary.MaximumPrograms)throw new RenderContractException("GBUFFER_PROGRAM_CAPACITY");
+            if(deviceBudget is null && (geometryPrograms?.Count??0)>MaterialProgramLibrary.MaximumPrograms)throw new RenderContractException("GBUFFER_PROGRAM_CAPACITY");
             var owned=new Dictionary<string,RenderGBufferPackage>(StringComparer.Ordinal);
             foreach(var pair in geometryPrograms??new Dictionary<string,RenderGBufferPackage>())
             {

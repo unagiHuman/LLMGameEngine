@@ -195,9 +195,12 @@ public sealed class RenderShaderBuilder
         return new(owner, Kind, Graph.Build(entry, output), uniforms, samples, historyClocks: historyClocks, numericHistoryInputs: numericHistoryInputs);
     }
     public RenderShaderDefinition BuildSurface(string entry, ShaderMaterialSurface surface)
+        =>BuildSurface(entry,surface,false);
+    /// <summary>明示DeviceBudgetの可変Material ABIでSurfaceを構築する。</summary>
+    public RenderShaderDefinition BuildSurface(string entry, ShaderMaterialSurface surface,bool deviceMaterialAbi)
     {
         if (Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
-        return new(owner, Kind, Graph.BuildSurface(entry, surface), uniforms, samples,lighting,cubes,shadows);
+        return new(owner, Kind, Graph.BuildSurface(entry, surface,deviceMaterialAbi), uniforms, samples,lighting,cubes,shadows);
     }
     /// <summary>Opaque binary cutout for Forward and Deferred. BaseColor.w is finite coverage in [0,1];
     /// fragments below .5 are discarded after numeric validation. Surviving RGB is not premultiplied.
@@ -383,7 +386,7 @@ public sealed class RenderShaderDefinition
             if (pair.Value.Asset is not { } texture) throw new RenderContractException("MATERIAL_RESOURCE_UNSUPPORTED");
             textures.Add(pair.Key, texture);
         }
-        var binding = new MaterialProgramBinding(programId, uniforms, textures,Lighting,cubes,shadows,fields);
+        var binding = new MaterialProgramBinding(programId, uniforms, textures,Lighting,cubes,shadows,fields,MaterialShaderAuthoring.UsesDeviceAbi(Program)?new RenderBudgetPolicy(inputBytes:Program.InputBudgetBytes):null);
         MaterialShaderAuthoring.ValidateBinding(Program, binding); return binding;
     }
 }

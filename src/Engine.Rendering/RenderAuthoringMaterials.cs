@@ -16,6 +16,7 @@ public sealed record RenderAuthoringMaterialProgram(string Id, ShaderProgram Fra
         foreach (var resource in Fragment.Resources)
             if (resource.Kind != "texture2D" && resource.Kind != "storageBuffer" && !(resource.Kind == "sceneLights" && MaterialShaderAuthoring.IsStraightAlpha(Fragment)) && !RenderShadowSampling.IsShadow(resource.Kind))
                 Reject("TARGET_MATERIAL_RESOURCE_UNSUPPORTED", "The common Browser Material supports Texture2D, retained RGBA32F fields and owned Shadow.", "texture2D, storageBuffer or owned Shadow", resource.Kind + ":" + resource.Name);
+        if(MaterialShaderAuthoring.UsesDeviceAbi(Fragment))Reject("TARGET_MATERIAL_DEVICE_ABI_UNSUPPORTED","新Material ABIはVulkanの実device上限検査を必要とします。","Vulkan",MaterialShaderAuthoring.DeviceBindingAbi);
         // Material worldPosition/worldNormal inputs are raster varyings, not the Color/Compute implicit View inputs.
         if (Fragment.Nodes.Any(n => n.Operation.StartsWith("View", StringComparison.Ordinal) || n.Operation.StartsWith("PreviousView", StringComparison.Ordinal)))
             Reject("TARGET_MATERIAL_VIEW_UNSUPPORTED", "Material Surface does not provide the Color/Compute View reconstruction ABI.", "raster Material inputs", "View shader node");
@@ -52,7 +53,7 @@ public sealed partial class RenderAuthoringBuilder
         if (fragment.Nodes.Any(n => n.Operation.StartsWith("View", StringComparison.Ordinal) || n.Operation.StartsWith("PreviousView", StringComparison.Ordinal)))
             throw new RenderContractException("AUTHORING_MATERIAL_VIEW_UNSUPPORTED");
         MaterialShaderAuthoring.Validate(fragment, vertex);
-        if (materialPrograms.Count >= MaximumMaterialPrograms) throw new RenderContractException("AUTHORING_MATERIAL_PROGRAM_CAPACITY");
+        ChargeDeclaration(id);if (SceneScaleBudget is null&&materialPrograms.Count >= MaximumMaterialPrograms) throw new RenderContractException("AUTHORING_MATERIAL_PROGRAM_CAPACITY");
         if (!materialPrograms.TryAdd(id, new(id, fragment, vertex))) throw new RenderContractException("AUTHORING_MATERIAL_PROGRAM_DUPLICATE");
     }
 
@@ -64,7 +65,7 @@ public sealed partial class RenderAuthoringBuilder
         if (!ShaderTypes.Identifier(programId) || !ShaderTypes.Identifier(sampleName)) throw new RenderContractException("AUTHORING_MATERIAL_FIELD_ID");
         if (!Enum.IsDefined(filter) || !Enum.IsDefined(address)) throw new RenderContractException("AUTHORING_MATERIAL_FIELD_SAMPLER");
         ValidateMaterialFieldBuffer(field);
-        if (materialInputs.Count >= MaximumMaterialInputs || materialInputs.Count(i => i.ProgramId == programId) >= MaterialProgramBinding.MaximumFields)
+        ChargeDeclaration(sampleName);if (SceneScaleBudget is null&&(materialInputs.Count >= MaximumMaterialInputs || materialInputs.Count(i => i.ProgramId == programId) >= MaterialProgramBinding.MaximumFields))
             throw new RenderContractException("AUTHORING_MATERIAL_FIELD_CAPACITY");
         if (materialInputs.Any(i => i.ProgramId == programId && i.SampleName == sampleName)) throw new RenderContractException("AUTHORING_MATERIAL_FIELD_DUPLICATE");
         materialInputs.Add(new(programId, sampleName, field.ResourceId, field.Extent.Width, field.Extent.Height, filter, address));

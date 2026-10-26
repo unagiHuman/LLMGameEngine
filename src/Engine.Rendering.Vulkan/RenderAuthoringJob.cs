@@ -96,10 +96,10 @@ public sealed partial class RenderAuthoringComposer
                 var layerPrograms=new Dictionary<string,RenderGBufferPackage>(StringComparer.Ordinal);
                 foreach(var program in programs)if(!MaterialShaderAuthoring.IsPremultiplied(program.Value.Fragment))layerPrograms.Add(program.Key,cooker.CookGBuffer(program.Value.Fragment,layer.Lighting.Layout,cancellation:cancellation).Package);
                 layerDefinitions.Add(layer.Id,new(layer.Id,layer.Selection,cooker.CookGBufferLighting(layer.Lighting,cancellation).Package,
-                    layer.Lighting.Binding,layerGeometry,layerPrograms));
+                    layer.Lighting.Binding,layerGeometry,layerPrograms,Resources.SceneScaleBudget));
             }
         }
-        var definition=new RenderDeferredPipelineDefinition(id,sceneId,viewId,geometry,light,lighting.Binding,named,memoryBudget,guides,extra,guideStorage,layerDefinitions);
+        var definition=new RenderDeferredPipelineDefinition(id,sceneId,viewId,geometry,light,lighting.Binding,named,memoryBudget,guides,extra,guideStorage,layerDefinitions,Resources.SceneScaleBudget);
         var result=Graph.Deferred(id,sceneId,viewId,definition);deferred=definition;return result;
     }
     /// <summary>Declare an owned depth producer. Bind its typed handle in Material, Color or numerical Compute.</summary>
@@ -171,7 +171,7 @@ public sealed partial class RenderAuthoringComposer
         foreach(var shadow in binding.Shadows.Values)
             if(!shadows.TryGetValue(shadow.Id,out var declared)||!ReferenceEquals(declared,shadow))throw new RenderContractException("RENDER_SHADOW_OWNER");
         if (programs.ContainsKey(id)) throw new RenderContractException("MATERIAL_PROGRAM_ID");
-        if (programs.Count >= MaterialProgramLibrary.MaximumPrograms) throw new RenderContractException("MATERIAL_PROGRAM_CAPACITY");
+        if (Resources.SceneScaleBudget is null&&programs.Count >= MaterialProgramLibrary.MaximumPrograms) throw new RenderContractException("MATERIAL_PROGRAM_CAPACITY");
         foreach(var sample in shader.Samples.Where(p=>p.Value.BufferProducer is not null))
             Resources.MaterialField(id,sample.Key,sample.Value.BufferProducer!,sample.Value.Filter,sample.Value.Address);
         programs.Add(id, cooker.CookMaterial(shader.Program, cancellation: cancellation,screenData:true).Package);
@@ -179,7 +179,7 @@ public sealed partial class RenderAuthoringComposer
         return binding;
     }
     // Deferred owns its lighting maps in Definition.Binding. Do not also create legacy Forward shadow producers for those maps.
-    internal MaterialProgramLibrary? Programs => programs.Count == 0 ? null : new(programs,shadows:deferred is null?shadows:materialShadows);
+    internal MaterialProgramLibrary? Programs => programs.Count == 0 ? null : new(programs,shadows:deferred is null?shadows:materialShadows,defaults:null,deviceBudget:Resources.SceneScaleBudget);
     private void ValidateSampleShadows(RenderShaderDefinition shader)
     {foreach(var sample in shader.Samples.Values)if(sample.ShadowProducer is {} shadow&&(!shadows.TryGetValue(shadow.Id,out var declared)||!ReferenceEquals(declared,shadow)))throw new RenderContractException("RENDER_SHADOW_OWNER");}
     internal void ValidateShadows(ColorPipelinePlan plan)

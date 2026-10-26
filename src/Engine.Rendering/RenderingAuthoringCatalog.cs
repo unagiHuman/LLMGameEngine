@@ -19,7 +19,7 @@ public sealed record RenderingAuthoringTargetState(string Target, string Backend
 public static class RenderingAuthoringCatalog
 {
     public const int SchemaVersion = 1;
-    public const string ApiVersion = "render-authoring-v92";
+    public const string ApiVersion = "render-authoring-v93";
     public const int ColorPlanSchemaVersion = 36;
 
     private static readonly RenderingAuthoringContract[] contracts =
@@ -29,9 +29,18 @@ public static class RenderingAuthoringCatalog
             ["RenderBudgetPolicy", "ColorPipelineBuilder.UseDeviceBudget", "ShaderGraphBuilder(ShaderCapacity.DeviceBudget,inputBudgetBytes)", "RenderAuthoringBuilder(resourceProfile:DeviceBudget,deviceBudget:policy)", "ForwardRenderer.QueryMemoryBudget/InspectResourceBudget", "RenderDeviceCapabilities.Limits/Memory", "RenderBudgetSupport.Query", "RenderPipelineArchive.Read/Load/LoadProbe", "PipelineArchiveBudget.FromInputBytes", "IRenderLiveDeviceBudget", "ForwardScene.DeviceBudget", "RenderSceneBuilder(RenderBudgetPolicy)", "RenderSceneDocumentJson.Load(path,policy)", "Texture2DAsset/TextureCubeAssetの明示予算constructor", "UiCanvas(width,height,policy)"],
             ["入力byte", "native byte", "in-flight/upload予約byte"], ["必要量/予算の診断", "旧owner保持"], [], [], [RenderBudgetPolicy.Capability,RenderSceneBudget.Capability],
             [new("defaultInputBytes",RenderBudgetPolicy.DefaultInputBytes,"互換予算byte"),new("compatibilityNativeBytes",RenderBudgetPolicy.CompatibilityMemoryBytes,"互換予算byte")],
-            ["WebGPU DeviceBudget", "全VRAM/process heap認証", "Material ABIの拡張"], ["spec/render-device-budget-v1.md"],
+            ["WebGPU DeviceBudget", "全VRAM/process heap認証"], ["spec/render-device-budget-v1.md", "spec/material-device-abi-v1.md"],
             "c.Resources.UseDeviceBudget(new RenderBudgetPolicy(nativeBytes:268435456,inputBytes:8388608));",
             "実device取得はrendererから行う。CatalogはGPUを照会しない。DPV7/TPB3・Scene10・library7の読込には明示予算が必要。Scene件数・Mesh・Texture寸法・UIは新方式で予算と実deviceを検査する。"),
+        new("material.device-abi", "authoring", "implemented-limited",
+            "明示予算と実deviceに基づく可変Uniform・Texture・Field・Program・Light。旧ABIは保持する。",
+            ["ShaderGraphBuilder.BuildSurface(entry,surface,deviceMaterialAbi:true)", "RenderShaderBuilder.BuildSurface(entry,surface,deviceMaterialAbi:true)", "MaterialProgramBinding(...,deviceBudget)", "MaterialProgramLibrary(...,deviceBudget)", "RenderLighting(lights,deviceBudget)", "MaterialShaderAuthoring.InspectDeviceAbi", "ForwardRenderer.InspectMaterialPrograms"],
+            ["DeviceBudgetのPlanとScene", "Shader入力byte予算", "実deviceのUBO/storage range・stage別descriptor制限"],
+            ["IR35", "Material package3/4", "library8", "DPV7可変slot", "全Light走査の費用診断"],
+            ["Fragment Surface"], ["texture2D", "textureCube", "storageBuffer", "sceneLights"], [MaterialShaderAuthoring.DeviceMaterialCapability], [],
+            ["WebGPU", "clustered lights", "Shadow cascade構成の拡張", "push constant構造の変更"], ["spec/material-device-abi-v1.md"],
+            "var g=new ShaderGraphBuilder(ShaderCapacity.DeviceBudget); var p=g.BuildSurface(\"surface\",surface,deviceMaterialAbi:true);",
+            "UBOは16byte slot。自動追加bindingを含む最終layoutを検査する。Lightは各fragmentで全件走査し、件数と費用をInspectへ報告する。"),
         new("resource.field", "authoring", "implemented-limited",
             "Named numeric row-atlas slots and typed channels over an explicit uniform or piecewise world domain.",
             ["RenderFieldAxis", "RenderFieldDomain2D", "RenderFieldLayout", "RenderFieldSlot", "RenderFieldChannel<T>", "RenderFieldCoordinates", "RenderFieldBinding.BindCurrent/BindHistory"],

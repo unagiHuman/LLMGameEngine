@@ -93,13 +93,13 @@ public sealed unsafe partial class ForwardRenderer
     private uint WriteMaterialFieldDescriptors(MaterialTarget target,ShaderProgram program,MaterialProgramBinding binding,
         DescriptorBufferInfo* buffers,WriteDescriptorSet* writes,uint writeCount)
     {
-        if(!LibraryUsesMaterialFields)return writeCount;
+        bool deviceAbi=MaterialShaderAuthoring.UsesDeviceAbi(program);if(!LibraryUsesMaterialFields)return writeCount;
         var resources=MaterialShaderAuthoring.FieldResources(program);
-        for(uint index=0;index<4;index++)
+        for(uint index=0;index<(deviceAbi?resources.Length:4);index++)
         {
             var buffer=index<resources.Length?_pipelineBuffers[binding.Fields[resources[index].Name].ResourceId]:_pipelineBuffers["dummy"];
             buffers[index]=new(buffer.Handle,0,buffer.Bytes);
-            writes[writeCount++]=new(){SType=StructureType.WriteDescriptorSet,DstSet=target.ProgramSet,DstBinding=12+index,
+            writes[writeCount++]=new(){SType=StructureType.WriteDescriptorSet,DstSet=target.ProgramSet,DstBinding=(uint)MaterialShaderAuthoring.FieldBinding(program,(int)index),
                 DescriptorCount=1,DescriptorType=DescriptorType.StorageBuffer,PBufferInfo=&buffers[index]};
         }
         return writeCount;
