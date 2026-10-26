@@ -18,3 +18,12 @@
 新SDK v5-sdk-item2の生成check.ps1から、Build1回→骨組みcheckpoint自己確認／任意self-test.ps1→任意Gpu Capture・smoke／Script→短い要約を接続。全ログ／summary.jsonはゲームの兄弟.checks/<name>/<新世代>へ保存し、製品のsource fingerprintに混ぜない。Runtime・custom自己確認を含む再実行コマンドを失敗時に表示する。成功した指定段階だけがALL PASSを出す。
 
 eng/verify-game-check.ps1、artifacts/v5-i2/results.jsonでGPU+smoke、実入力Script、自己確認exit7、C# compile failureを確認。成功6／5行、失敗6／4行。各Build1回、自己確認失敗後のGpu／Runなし、Build失敗後のSelfCheckなし、失敗時ALL PASSなし。エラーCS8803とGameRules.cs(16,1)、CHECK_PROBE_REJECT:value7を保持。既存のbinding／製品hash／上限／smoke receipt検査を維持。
+## 3. Evaluation harness v7
+
+Prepareをgame-skeleton生成＋薄いIMiniGame adapterへ接続。状態・Step・Inspect・Save/Load・Capture・Disposeは実Windowと同じGameShell。従来のEmptyGame初期投影だけを評価専用で維持し、SDKテンプレート／adapterに課題のルールや値を入れない。Workspace/check.ps1とGame/check.ps1はBuild1回→新製品のSDK／source／payload検査→同じfrozen Runner／replay／正式30秒監視→短い要約へ。build.ps1／selfcheck.ps1は互換で保持。[契約](../spec/llm-skeleton-evaluation-v7.md)。
+
+manifest v7（99b4c47948c037f88d0d673f88d0a5f3858862fb55a871e78a9c9fb49d768d13）へ更新し、v6の原bytesをspec/eval-manifests/manifest-v6.jsonに保存。17個のtask／replay・期待値／Runner／EvaluationContract入力hashは開始時と一致。正式30秒の呼出しと共通監視helperは維持。
+
+artifacts/v5-neg/negative-controls.json：5空ゲームを全て警告0でBuildし、10caseとも従来のEXPECT_*条件による不合格を確認（検証器を変更・緩和せず）。artifacts/v5-adapter/result.json：adapterのStep／Inspect、同byte保存復元、不正保存時の旧状態、実GPU offscreen Captureを凍結した正式PPM判定器で確認、Dispose成功（1.513秒）。Workspace/checkの6行要約と互換selfcheckも同じ拒否。Game/check経由で正式Gpu既定trueがCheckProductへ伝わり、同じEXPECT条件で不合格。正式引数6条件も成功。
+
+参照解答の骨組みへの移植・全5本の再校正は行わず、既存判定器の動作を上記で確認。新LLM runなし、課題・replay・期待値・正式枠・上限・検査の変更なし。engine統合と公開SDK idは専用報告へ追記する。

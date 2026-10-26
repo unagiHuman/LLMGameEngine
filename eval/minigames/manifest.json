@@ -11,12 +11,36 @@
   ],
   "files": [
     {
+      "path": "eng/eval-agent-tools.ps1",
+      "sha256": "855165a6372a0ca2b520ebe6c8ccfc6e3dfc7fdfff305be9440c3aa993de1df0"
+    },
+    {
       "path": "eng/eval-minigame.ps1",
-      "sha256": "f78c4365d5e582a07ab3f6aca0f2fabfac7ce25303c12bb2d609e82d80cfe14f"
+      "sha256": "81008bfba7f2e1750b235a265bf9dd72a2c274f7627738cc58df0d4c92339f6a"
+    },
+    {
+      "path": "eng/eval-run-agent.ps1",
+      "sha256": "f611cc97f1b0872b3c166b86f9282e10e652ff20132e07d99a1dce7576f62cf7"
+    },
+    {
+      "path": "eng/eval-run-process.ps1",
+      "sha256": "456cec9720bc8e154efd06edcfe49a925cc000d15ceea89fd16be9b8ce798658"
     },
     {
       "path": "eng/eval-summary.ps1",
       "sha256": "b91ff9328d0f97088eec0b0fdb1b4e54b319b99660d7358b01cdab335450e73e"
+    },
+    {
+      "path": "eng/eval-workspace-tools.ps1",
+      "sha256": "c35cbdae7eee76ef86fd45358c7adf21d5b32e888b3a7316d53ae7f5b71e843d"
+    },
+    {
+      "path": "eng/regrade-minigame-round1.ps1",
+      "sha256": "f799b204c6b2c2eeebfbe30cb5c277ce19c146b21823e578aed723b7721366ec"
+    },
+    {
+      "path": "eng/verify-eval-formal-arguments.ps1",
+      "sha256": "f215c8a0eb84a29747ce03ba781e6885a480f3bc439d1c8e9c9e81b8e20c5d0a"
     },
     {
       "path": "eng/verify-eval-minigame.ps1",
@@ -99,28 +123,16 @@
       "sha256": "704cd3dd8352c5f8e1da13d3b936d57296f40debb820e72d4a7db8a429e8c1bb"
     },
     {
-      "path": "eng/eval-agent-tools.ps1",
-      "sha256": "1ee74509684e6240672267842a71bd9a0013e8f14f00a65d3539f90b67a644f4"
+      "path": "eval/minigames/shared/SkeletonAdapter.cs.txt",
+      "sha256": "b0bca83dc9262e1c16e582dee485665a6a8ae19c2d24bcdfd28a3301cdb71f64"
     },
     {
-      "path": "eng/eval-run-agent.ps1",
-      "sha256": "07d719d5197746ef3dee2884d90b405903f92a5adeac9e9f8b44fcdc9c22fc35"
-    },
-    {
-      "path": "eng/eval-run-process.ps1",
-      "sha256": "456cec9720bc8e154efd06edcfe49a925cc000d15ceea89fd16be9b8ce798658"
-    },
-    {
-      "path": "eng/regrade-minigame-round1.ps1",
-      "sha256": "f799b204c6b2c2eeebfbe30cb5c277ce19c146b21823e578aed723b7721366ec"
-    },
-    {
-      "path": "eng/verify-eval-formal-arguments.ps1",
-      "sha256": "f215c8a0eb84a29747ce03ba781e6885a480f3bc439d1c8e9c9e81b8e20c5d0a"
+      "path": "eval/minigames/shared/SkeletonRules.cs.txt",
+      "sha256": "1db505a482b4be2937c56576b7bc93aca663ecb3719042fe99d585028369979d"
     }
   ],
-  "version": 6,
-  "changeReason": "v6: selfcheck uses fresh final product, frozen formal Runner/replay/GPU default and the same supervised 30-second deadline; SHA256 and durable stage timings. Tasks/replays/expectations and verdict rules unchanged. Results from different manifest versions are not equivalent conditions.",
-  "previousManifest": "spec/eval-manifests/manifest-v5.json",
-  "previousManifestSha256": "28e0abcda7a7368ed6ca30c154283237b91b59c80aedf40bb434cf89ea60c0cf"
+  "version": 7,
+  "changeReason": "v7: Prepare uses the generic game-skeleton and a thin GameShell adapter; former empty-state defaults stay evaluation-only. check.ps1 builds once and checks the validated product with the same frozen Runner/replay/GPU setting and supervised 30-second deadline. Tasks, replays, expectations, contract and verdict rules unchanged. Different manifest versions are different evaluation conditions.",
+  "previousManifest": "spec/eval-manifests/manifest-v6.json",
+  "previousManifestSha256": "6c850d484d955b7ffe4e99fbb26416dfaf34fbc443c900c6805072b0d5fc0b40"
 }
