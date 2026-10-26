@@ -1,0 +1,45 @@
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
+@@ -123,6 +123,7 @@
+             sphereFrictionRosterRows = sphereFrictionSolveRows = 0;
+             adaptiveFuturePreparedSkips = adaptiveFutureRankWords = 0;
+             adaptiveCurrentAllowanceEvaluations = adaptiveCurrentAllowanceReuses = adaptivePairLengthSquareReuses = 0;
++            auditLoadEarlyEligible = auditLoadEarlySafe = auditLoadEarlyHits = 0;
+             adaptiveNormalMassFastRows = adaptiveFrictionLinearReuses = 0;
+             adaptiveSupportTopologyBuildRows = adaptiveSupportTopologyReuseRows = adaptiveSupportCutoffDivisorReuses = 0;
+             adaptiveSupportVelocityBodyChecks = adaptiveSupportVelocityCopyBodies = adaptiveSupportVelocityTrackedCalls = adaptiveSupportRosterReceiptCalls = adaptiveSupportRosterReceiptRows = adaptiveSupportRankPrefixReuses = 0;
+@@ -484,6 +485,8 @@
+         return range < (1UL << 26) && unchecked((ulong)adaptiveDiscoveryStep.Raw) <= (ulong)S;
+     }
+ 
++    private long auditLoadEarlyEligible, auditLoadEarlySafe, auditLoadEarlyHits;
++
+     private void RecheckAdaptivePair(int slot, ref int tests)
+     {
+         adaptivePairRechecks++;
+@@ -495,12 +498,19 @@
+         bool currentContact = axisNear && currentSquare.GetValueOrDefault() <= (ulong)(reach * reach);
+         // Only bypass pure prediction arithmetic after proving that its old
+         // checked operations cannot reject. Unknown slots retain the old order.
+-        if (!currentContact && axisNear && pair.ContactSlot >= 0
+-            && AdaptiveWarmPredictionArithmeticSafe(a, b)
+-            && PersistentPairDriftValid(pair.ContactSlot, delta))
+-        {
+-            reusedManifolds++; ActivatePersistent(pair.ContactSlot);
+-            SetAdaptiveActive(slot, AdaptivePairState.Active); return;
++        if (!currentContact && axisNear && pair.ContactSlot >= 0)
++        {
++            auditLoadEarlyEligible++;
++            if (AdaptiveWarmPredictionArithmeticSafe(a, b))
++            {
++                auditLoadEarlySafe++;
++                if (PersistentPairDriftValid(pair.ContactSlot, delta))
++                {
++                    auditLoadEarlyHits++;
++                    reusedManifolds++; ActivatePersistent(pair.ContactSlot);
++                    SetAdaptiveActive(slot, AdaptivePairState.Active); return;
++                }
++            }
+         }
+         bool futureContact = false;
+         if (!futureContact && !currentContact)

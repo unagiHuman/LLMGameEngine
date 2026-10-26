@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <IlcInstructionSet>avx2</IlcInstructionSet>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="NativeExports.cs" />
+    <Compile Include="../Engine.Physics/AabbBatchKernel.cs" Link="AabbBatchKernel.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/um/x64" />
+    <AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/ucrt/x64" />
+  </ItemGroup>
+  <Target Name="CheckLockedWindowsSdk" BeforeTargets="LinkNative" Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <Error Condition="!Exists('$(_LockedWindowsSdkRoot)/um/x64/AdvAPI32.Lib') or !Exists('$(_LockedWindowsSdkRoot)/ucrt/x64/ucrt.lib')" Text="The pinned Windows SDK libraries must exist in the shared NuGet cache before NativeAOT publish." />
+  </Target>
+</Project>

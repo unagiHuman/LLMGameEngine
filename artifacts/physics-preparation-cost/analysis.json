@@ -1,0 +1,524 @@
+{
+  "schema": "physics-preparation-cost-independent-analysis-v1",
+  "status": "passed",
+  "source": "final/report.json",
+  "scope": "Independent aggregation of immutable accepted short-window reports. Forced-GC TieredCompilation=0 diagnostic, not natural-GC playtest or stable64Hz certification. Means come from actual Step Wall; allocations are all-thread block observation. No builds/tests rerun.",
+  "productionReadOnlyReview": {
+    "blockingIssuesFound": 0,
+    "scalarOrder": "Sparse LDL uses ascending structural intersections and unchanged nonzero products/pivots. DotSparse skips only exact zero scalar terms. Contact endpoint response preserves self-row B overwrite.",
+    "scratch": "Phase-private roster and all receipts are cleared on disposal/failure. Reusable BodyMath buffers belong to one Step serial phase or isolated island slot; busy nested scopes use temporary buffers. Public authority/schema/fingerprint unchanged."
+  },
+  "finalActualVerification": {
+    "blocks": 36,
+    "measuredEventTicks": 288,
+    "actualTerminalPhysicsComparisons": 36,
+    "actualTerminalCompletePairComparisons": 16,
+    "warmEventChecks": 72,
+    "intermediateMeasuredStatesDirectlyCaptured": false,
+    "intermediateStateScope": "Separate untimed companion verifies original reference states."
+  },
+  "cleanBlocks": 32,
+  "phaseBlocks": 4,
+  "finalRoutes": [
+    {
+      "route": "raw-world:0",
+      "before": {
+        "product": "before2bce347",
+        "blocks": 4,
+        "timedTicks": 32,
+        "meanMilliseconds": 10.95963125,
+        "maximumMilliseconds": 16.3175,
+        "over15_625Milliseconds": 3,
+        "allThreadAllocatedBytesPerTick": 1602692.0,
+        "maximumTick": 97,
+        "maximumTickGcPauseMilliseconds": 0
+      },
+      "after": {
+        "product": "final-preparation",
+        "blocks": 4,
+        "timedTicks": 32,
+        "meanMilliseconds": 10.889578125,
+        "maximumMilliseconds": 16.4915,
+        "over15_625Milliseconds": 3,
+        "allThreadAllocatedBytesPerTick": 1572626.5,
+        "maximumTick": 97,
+        "maximumTickGcPauseMilliseconds": 0
+      },
+      "fasterPairs": 2,
+      "pairs": [
+        {
+          "pair": 0,
+          "firstProduct": "before2bce347",
+          "beforeMeanMilliseconds": 10.7985,
+          "afterMeanMilliseconds": 10.48115,
+          "afterMinusBeforeMilliseconds": -0.31735000000000113
+        },
+        {
+          "pair": 1,
+          "firstProduct": "final-preparation",
+          "beforeMeanMilliseconds": 10.87165,
+          "afterMeanMilliseconds": 10.8878,
+          "afterMinusBeforeMilliseconds": 0.016149999999999665
+        },
+        {
+          "pair": 2,
+          "firstProduct": "final-preparation",
+          "beforeMeanMilliseconds": 11.077424999999998,
+          "afterMeanMilliseconds": 10.8258375,
+          "afterMinusBeforeMilliseconds": -0.25158749999999763
+        },
+        {
+          "pair": 3,
+          "firstProduct": "before2bce347",
+          "beforeMeanMilliseconds": 11.09095,
+          "afterMeanMilliseconds": 11.363525000000001,
+          "afterMinusBeforeMilliseconds": 0.27257500000000157
+        }
+      ]
+    },
+    {
+      "route": "raw-world:4",
+      "before": {
+        "product": "before2bce347",
+        "blocks": 4,
+        "timedTicks": 32,
+        "meanMilliseconds": 14.742475000000002,
+        "maximumMilliseconds": 51.3093,
+        "over15_625Milliseconds": 11,
+        "allThreadAllocatedBytesPerTick": 1678168.0,
+        "maximumTick": 97,
+        "maximumTickGcPauseMilliseconds": 0
+      },
+      "after": {
+        "product": "final-preparation",
+        "blocks": 4,
+        "timedTicks": 32,
+        "meanMilliseconds": 12.423290625000002,
+        "maximumMilliseconds": 23.4281,
+        "over15_625Milliseconds": 7,
+        "allThreadAllocatedBytesPerTick": 1649482.0,
+        "maximumTick": 93,
+        "maximumTickGcPauseMilliseconds": 0
+      },
+      "fasterPairs": 3,
+      "pairs": [
+        {
+          "pair": 0,
+          "firstProduct": "before2bce347",
+          "beforeMeanMilliseconds": 12.46865,
+          "afterMeanMilliseconds": 15.5974,
+          "afterMinusBeforeMilliseconds": 3.12875
+        },
+        {
+          "pair": 1,
+          "firstProduct": "final-preparation",
+          "beforeMeanMilliseconds": 21.0144875,
+          "afterMeanMilliseconds": 10.524899999999999,
+          "afterMinusBeforeMilliseconds": -10.489587500000003
+        },
+        {
+          "pair": 2,
+          "firstProduct": "final-preparation",
+          "beforeMeanMilliseconds": 13.4363,
+          "afterMeanMilliseconds": 12.713050000000003,
+          "afterMinusBeforeMilliseconds": -0.7232499999999966
+        },
+        {
+          "pair": 3,
+          "firstProduct": "before2bce347",
+          "beforeMeanMilliseconds": 12.050462499999998,
+          "afterMeanMilliseconds": 10.857812499999998,
+          "afterMinusBeforeMilliseconds": -1.1926500000000004
+        }
+      ]
+    },
+    {
+      "route": "shared-ecs-session:0",
+      "before": {
+        "product": "before2bce347",
+        "blocks": 4,
+        "timedTicks": 32,
+        "meanMilliseconds": 14.921546875,
+        "maximumMilliseconds": 25.9565,
+        "over15_625Milliseconds": 14,
+        "allThreadAllocatedBytesPerTick": 3084254.0,
+        "maximumTick": 97,
+        "maximumTickGcPauseMilliseconds": 0
+      },
+      "after": {
+        "product": "final-preparation",
+        "blocks": 4,
+        "timedTicks": 32,
+        "meanMilliseconds": 13.169690625000001,
+        "maximumMilliseconds": 22.186,
+        "over15_625Milliseconds": 10,
+        "allThreadAllocatedBytesPerTick": 3054064.0,
+        "maximumTick": 96,
+        "maximumTickGcPauseMilliseconds": 0.442
+      },
+      "fasterPairs": 3,
+      "pairs": [
+        {
+          "pair": 0,
+          "firstProduct": "before2bce347",
+          "beforeMeanMilliseconds": 13.1947375,
+          "afterMeanMilliseconds": 12.22295,
+          "afterMinusBeforeMilliseconds": -0.9717874999999996
+        },
+        {
+          "pair": 1,
+          "firstProduct": "final-preparation",
+          "beforeMeanMilliseconds": 17.0717875,
+          "afterMeanMilliseconds": 13.6841625,
+          "afterMinusBeforeMilliseconds": -3.387625
+        },
+        {
+          "pair": 2,
+          "firstProduct": "final-preparation",
+          "beforeMeanMilliseconds": 15.603462500000001,
+          "afterMeanMilliseconds": 12.453712500000002,
+          "afterMinusBeforeMilliseconds": -3.149749999999999
+        },
+        {
+          "pair": 3,
+          "firstProduct": "before2bce347",
+          "beforeMeanMilliseconds": 13.816199999999998,
+          "afterMeanMilliseconds": 14.317937499999998,
+          "afterMinusBeforeMilliseconds": 0.5017374999999991
+        }
+      ]
+    },
+    {
+      "route": "shared-ecs-session:4",
+      "before": {
+        "product": "before2bce347",
+        "blocks": 4,
+        "timedTicks": 32,
+        "meanMilliseconds": 12.95693125,
+        "maximumMilliseconds": 20.148,
+        "over15_625Milliseconds": 9,
+        "allThreadAllocatedBytesPerTick": 3176051.0,
+        "maximumTick": 97,
+        "maximumTickGcPauseMilliseconds": 0
+      },
+      "after": {
+        "product": "final-preparation",
+        "blocks": 4,
+        "timedTicks": 32,
+        "meanMilliseconds": 11.432540625000005,
+        "maximumMilliseconds": 16.7698,
+        "over15_625Milliseconds": 2,
+        "allThreadAllocatedBytesPerTick": 3147236.5,
+        "maximumTick": 97,
+        "maximumTickGcPauseMilliseconds": 0
+      },
+      "fasterPairs": 3,
+      "pairs": [
+        {
+          "pair": 0,
+          "firstProduct": "before2bce347",
+          "beforeMeanMilliseconds": 11.906875,
+          "afterMeanMilliseconds": 12.164787500000003,
+          "afterMinusBeforeMilliseconds": 0.2579125000000033
+        },
+        {
+          "pair": 1,
+          "firstProduct": "final-preparation",
+          "beforeMeanMilliseconds": 11.6676625,
+          "afterMeanMilliseconds": 11.4817375,
+          "afterMinusBeforeMilliseconds": -0.185925000000001
+        },
+        {
+          "pair": 2,
+          "firstProduct": "final-preparation",
+          "beforeMeanMilliseconds": 15.629150000000001,
+          "afterMeanMilliseconds": 11.2326125,
+          "afterMinusBeforeMilliseconds": -4.396537500000001
+        },
+        {
+          "pair": 3,
+          "firstProduct": "before2bce347",
+          "beforeMeanMilliseconds": 12.6240375,
+          "afterMeanMilliseconds": 10.851025000000002,
+          "afterMinusBeforeMilliseconds": -1.7730124999999983
+        }
+      ]
+    }
+  ],
+  "finalFocusedChecks": 54,
+  "finalContactPreparationChecks": 14,
+  "finalContinuation": {
+    "totalPairComparisons": 320,
+    "totalEventComparisons": 320,
+    "originalPairComparisons": 128,
+    "originalEventComparisons": 128,
+    "positionIterationsAcross128Ticks": 536,
+    "maximumPositionIterationsPerTick": 11,
+    "coupledFallbacksAcross128Ticks": 0
+  },
+  "phaseObservations": [
+    {
+      "product": "before2bce347",
+      "workers": 0,
+      "ticks": 8,
+      "meanWallMilliseconds": 11.0391375,
+      "meanPositionMilliseconds": 5.779137500000001,
+      "meanPositionJointMilliseconds": 1.5192125,
+      "meanPositionCorrectionMilliseconds": 2.27835
+    },
+    {
+      "product": "final-preparation",
+      "workers": 0,
+      "ticks": 8,
+      "meanWallMilliseconds": 10.9018875,
+      "meanPositionMilliseconds": 5.346075,
+      "meanPositionJointMilliseconds": 1.3366625,
+      "meanPositionCorrectionMilliseconds": 2.110175
+    },
+    {
+      "product": "final-preparation",
+      "workers": 4,
+      "ticks": 8,
+      "meanWallMilliseconds": 14.102562500000001,
+      "meanPositionMilliseconds": 7.511575000000001,
+      "meanPositionJointMilliseconds": 1.7619750000000003,
+      "meanPositionCorrectionMilliseconds": 2.9585375000000003
+    },
+    {
+      "product": "before2bce347",
+      "workers": 4,
+      "ticks": 8,
+      "meanWallMilliseconds": 13.104762500000001,
+      "meanPositionMilliseconds": 6.839700000000001,
+      "meanPositionJointMilliseconds": 1.8251000000000002,
+      "meanPositionCorrectionMilliseconds": 2.63485
+    }
+  ],
+  "phaseScope": "One block per product/worker; overlapping subphases and timing overhead mean observations cannot be summed or treated as repeated performance proof.",
+  "intermediateRuns": [
+    {
+      "stage": "factor",
+      "source": "factor/report.json",
+      "scope": "Separate four-pair ECS4 preliminary run; versions and host time differ from final comparison. No combined percentages.",
+      "actualVerification": {
+        "blocks": 8,
+        "measuredEventTicks": 64,
+        "actualTerminalPhysicsComparisons": 8,
+        "actualTerminalCompletePairComparisons": 8,
+        "warmEventChecks": 16,
+        "intermediateMeasuredStatesDirectlyCaptured": false,
+        "intermediateStateScope": "Separate untimed companion verifies original reference states."
+      },
+      "routes": [
+        {
+          "route": "shared-ecs-session:4",
+          "before": {
+            "product": "before2bce347",
+            "blocks": 4,
+            "timedTicks": 32,
+            "meanMilliseconds": 10.858168749999999,
+            "maximumMilliseconds": 15.7109,
+            "over15_625Milliseconds": 1,
+            "allThreadAllocatedBytesPerTick": 3175916.0,
+            "maximumTick": 97,
+            "maximumTickGcPauseMilliseconds": 0
+          },
+          "after": {
+            "product": "factor-sparse",
+            "blocks": 4,
+            "timedTicks": 32,
+            "meanMilliseconds": 11.143840624999998,
+            "maximumMilliseconds": 16.9849,
+            "over15_625Milliseconds": 1,
+            "allThreadAllocatedBytesPerTick": 3175934.0,
+            "maximumTick": 95,
+            "maximumTickGcPauseMilliseconds": 0
+          },
+          "fasterPairs": 0,
+          "pairs": [
+            {
+              "pair": 0,
+              "firstProduct": "before2bce347",
+              "beforeMeanMilliseconds": 10.7914125,
+              "afterMeanMilliseconds": 11.08645,
+              "afterMinusBeforeMilliseconds": 0.2950374999999994
+            },
+            {
+              "pair": 1,
+              "firstProduct": "factor-sparse",
+              "beforeMeanMilliseconds": 10.7380625,
+              "afterMeanMilliseconds": 10.837287500000002,
+              "afterMinusBeforeMilliseconds": 0.09922500000000234
+            },
+            {
+              "pair": 2,
+              "firstProduct": "factor-sparse",
+              "beforeMeanMilliseconds": 10.8376375,
+              "afterMeanMilliseconds": 10.8620125,
+              "afterMinusBeforeMilliseconds": 0.024375000000000924
+            },
+            {
+              "pair": 3,
+              "firstProduct": "before2bce347",
+              "beforeMeanMilliseconds": 11.0655625,
+              "afterMeanMilliseconds": 11.789612500000002,
+              "afterMinusBeforeMilliseconds": 0.7240500000000019
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stage": "contact",
+      "source": "contact/report.json",
+      "scope": "Separate four-pair ECS4 preliminary run; versions and host time differ from final comparison. No combined percentages.",
+      "actualVerification": {
+        "blocks": 8,
+        "measuredEventTicks": 64,
+        "actualTerminalPhysicsComparisons": 8,
+        "actualTerminalCompletePairComparisons": 8,
+        "warmEventChecks": 16,
+        "intermediateMeasuredStatesDirectlyCaptured": false,
+        "intermediateStateScope": "Separate untimed companion verifies original reference states."
+      },
+      "routes": [
+        {
+          "route": "shared-ecs-session:4",
+          "before": {
+            "product": "factor-sparse",
+            "blocks": 4,
+            "timedTicks": 32,
+            "meanMilliseconds": 11.759825,
+            "maximumMilliseconds": 18.2924,
+            "over15_625Milliseconds": 5,
+            "allThreadAllocatedBytesPerTick": 3175902.5,
+            "maximumTick": 97,
+            "maximumTickGcPauseMilliseconds": 0
+          },
+          "after": {
+            "product": "contact-sparse",
+            "blocks": 4,
+            "timedTicks": 32,
+            "meanMilliseconds": 13.886099999999999,
+            "maximumMilliseconds": 22.9075,
+            "over15_625Milliseconds": 10,
+            "allThreadAllocatedBytesPerTick": 3172710.0,
+            "maximumTick": 95,
+            "maximumTickGcPauseMilliseconds": 0
+          },
+          "fasterPairs": 0,
+          "pairs": [
+            {
+              "pair": 0,
+              "firstProduct": "factor-sparse",
+              "beforeMeanMilliseconds": 13.190212500000001,
+              "afterMeanMilliseconds": 15.4103625,
+              "afterMinusBeforeMilliseconds": 2.2201499999999985
+            },
+            {
+              "pair": 1,
+              "firstProduct": "contact-sparse",
+              "beforeMeanMilliseconds": 11.167087500000001,
+              "afterMeanMilliseconds": 11.620975,
+              "afterMinusBeforeMilliseconds": 0.45388749999999867
+            },
+            {
+              "pair": 2,
+              "firstProduct": "contact-sparse",
+              "beforeMeanMilliseconds": 11.137225,
+              "afterMeanMilliseconds": 12.3519625,
+              "afterMinusBeforeMilliseconds": 1.2147375
+            },
+            {
+              "pair": 3,
+              "firstProduct": "factor-sparse",
+              "beforeMeanMilliseconds": 11.544774999999998,
+              "afterMeanMilliseconds": 16.1611,
+              "afterMinusBeforeMilliseconds": 4.616325000000003
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stage": "body-math",
+      "source": "body-math/report.json",
+      "scope": "Separate four-pair ECS4 preliminary run; versions and host time differ from final comparison. No combined percentages.",
+      "actualVerification": {
+        "blocks": 8,
+        "measuredEventTicks": 64,
+        "actualTerminalPhysicsComparisons": 8,
+        "actualTerminalCompletePairComparisons": 8,
+        "warmEventChecks": 16,
+        "intermediateMeasuredStatesDirectlyCaptured": false,
+        "intermediateStateScope": "Separate untimed companion verifies original reference states."
+      },
+      "routes": [
+        {
+          "route": "shared-ecs-session:4",
+          "before": {
+            "product": "contact-sparse",
+            "blocks": 4,
+            "timedTicks": 32,
+            "meanMilliseconds": 12.032512500000001,
+            "maximumMilliseconds": 20.7362,
+            "over15_625Milliseconds": 6,
+            "allThreadAllocatedBytesPerTick": 3172719.0,
+            "maximumTick": 96,
+            "maximumTickGcPauseMilliseconds": 0.309
+          },
+          "after": {
+            "product": "bodymath-reuse",
+            "blocks": 4,
+            "timedTicks": 32,
+            "meanMilliseconds": 12.33604375,
+            "maximumMilliseconds": 20.9419,
+            "over15_625Milliseconds": 9,
+            "allThreadAllocatedBytesPerTick": 3147110.5,
+            "maximumTick": 96,
+            "maximumTickGcPauseMilliseconds": 0.386
+          },
+          "fasterPairs": 1,
+          "pairs": [
+            {
+              "pair": 0,
+              "firstProduct": "contact-sparse",
+              "beforeMeanMilliseconds": 11.2739375,
+              "afterMeanMilliseconds": 12.548350000000001,
+              "afterMinusBeforeMilliseconds": 1.2744125000000004
+            },
+            {
+              "pair": 1,
+              "firstProduct": "bodymath-reuse",
+              "beforeMeanMilliseconds": 11.1439875,
+              "afterMeanMilliseconds": 11.660337499999999,
+              "afterMinusBeforeMilliseconds": 0.5163499999999992
+            },
+            {
+              "pair": 2,
+              "firstProduct": "bodymath-reuse",
+              "beforeMeanMilliseconds": 14.269812499999999,
+              "afterMeanMilliseconds": 12.844087499999999,
+              "afterMinusBeforeMilliseconds": -1.425725
+            },
+            {
+              "pair": 3,
+              "firstProduct": "contact-sparse",
+              "beforeMeanMilliseconds": 11.4423125,
+              "afterMeanMilliseconds": 12.2914,
+              "afterMinusBeforeMilliseconds": 0.8490874999999996
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "interpretation": [
+    "Raw serial final mean changes little and its maximum becomes slightly worse; no robust universal speedup.",
+    "Raw4 baseline contains a roughly51ms maximum. Keep that observation; do not attribute its whole mean reduction to production computation.",
+    "ECS final routes improve in this short paired run, while the separate preliminary contact run worsened. The final candidate additionally restores exact-zero scalar skips in common DotSparse; preliminary stage gains are not additive.",
+    "Some final ticks exceed15.625ms. Stable64Hz remains unproven.",
+    "Actual measured events and actual terminal states are directly checked. Clean measured intermediate states were not directly captured; separate untimed companion verifies reference states."
+  ],
+  "sourceObservedBeforeWhitespaceCompactionSha256": "352110a6190932035b819b65a99d99104c0490986a241cd5ddc7ebf381ee4cda"
+}

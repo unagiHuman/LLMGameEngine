@@ -1,0 +1,234 @@
+--- a/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
++++ b/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
+@@ -637,6 +637,79 @@
+     {
+         if (stepping) throw new RigidBodyException("RICE_REENTRANT");
+         stepping = true;
++        peakGuardPost = false;
++        auditLoadPeakGuardCount = 0;
++        auditLoadPeakGuardTruncated = 0;
++        auditLoadPeakGuardPostPair = 0;
++        auditLoadPeakGuardPostFloor = 0;
++        auditLoadPeakGuardPostBowl = 0;
++        auditLoadPeakGuardGrowthPair = 0;
++        auditLoadPeakGuardGrowthFloor = 0;
++        auditLoadPeakGuardGrowthBowl = 0;
++        auditLoadPeakGuardEvent0Kind = 0;
++        auditLoadPeakGuardEvent0Post = 0;
++        auditLoadPeakGuardEvent0A = 0;
++        auditLoadPeakGuardEvent0B = 0;
++        auditLoadPeakGuardEvent0Clock = 0;
++        auditLoadPeakGuardEvent0Width = 0;
++        auditLoadPeakGuardEvent0Move = 0;
++        auditLoadPeakGuardEvent0Budget = 0;
++        auditLoadPeakGuardEvent1Kind = 0;
++        auditLoadPeakGuardEvent1Post = 0;
++        auditLoadPeakGuardEvent1A = 0;
++        auditLoadPeakGuardEvent1B = 0;
++        auditLoadPeakGuardEvent1Clock = 0;
++        auditLoadPeakGuardEvent1Width = 0;
++        auditLoadPeakGuardEvent1Move = 0;
++        auditLoadPeakGuardEvent1Budget = 0;
++        auditLoadPeakGuardEvent2Kind = 0;
++        auditLoadPeakGuardEvent2Post = 0;
++        auditLoadPeakGuardEvent2A = 0;
++        auditLoadPeakGuardEvent2B = 0;
++        auditLoadPeakGuardEvent2Clock = 0;
++        auditLoadPeakGuardEvent2Width = 0;
++        auditLoadPeakGuardEvent2Move = 0;
++        auditLoadPeakGuardEvent2Budget = 0;
++        auditLoadPeakGuardEvent3Kind = 0;
++        auditLoadPeakGuardEvent3Post = 0;
++        auditLoadPeakGuardEvent3A = 0;
++        auditLoadPeakGuardEvent3B = 0;
++        auditLoadPeakGuardEvent3Clock = 0;
++        auditLoadPeakGuardEvent3Width = 0;
++        auditLoadPeakGuardEvent3Move = 0;
++        auditLoadPeakGuardEvent3Budget = 0;
++        auditLoadPeakGuardEvent4Kind = 0;
++        auditLoadPeakGuardEvent4Post = 0;
++        auditLoadPeakGuardEvent4A = 0;
++        auditLoadPeakGuardEvent4B = 0;
++        auditLoadPeakGuardEvent4Clock = 0;
++        auditLoadPeakGuardEvent4Width = 0;
++        auditLoadPeakGuardEvent4Move = 0;
++        auditLoadPeakGuardEvent4Budget = 0;
++        auditLoadPeakGuardEvent5Kind = 0;
++        auditLoadPeakGuardEvent5Post = 0;
++        auditLoadPeakGuardEvent5A = 0;
++        auditLoadPeakGuardEvent5B = 0;
++        auditLoadPeakGuardEvent5Clock = 0;
++        auditLoadPeakGuardEvent5Width = 0;
++        auditLoadPeakGuardEvent5Move = 0;
++        auditLoadPeakGuardEvent5Budget = 0;
++        auditLoadPeakGuardEvent6Kind = 0;
++        auditLoadPeakGuardEvent6Post = 0;
++        auditLoadPeakGuardEvent6A = 0;
++        auditLoadPeakGuardEvent6B = 0;
++        auditLoadPeakGuardEvent6Clock = 0;
++        auditLoadPeakGuardEvent6Width = 0;
++        auditLoadPeakGuardEvent6Move = 0;
++        auditLoadPeakGuardEvent6Budget = 0;
++        auditLoadPeakGuardEvent7Kind = 0;
++        auditLoadPeakGuardEvent7Post = 0;
++        auditLoadPeakGuardEvent7A = 0;
++        auditLoadPeakGuardEvent7B = 0;
++        auditLoadPeakGuardEvent7Clock = 0;
++        auditLoadPeakGuardEvent7Width = 0;
++        auditLoadPeakGuardEvent7Move = 0;
++        auditLoadPeakGuardEvent7Budget = 0;
+         try
+         {
+             // Consume before any trial work; a refused or retried whole trial
+@@ -777,8 +850,10 @@
+                             }
+                             profile = ProfileStamp();
+                         }
++                        peakGuardPost = true;
+                         bool fits = covered && FixedSphereCcdMotionFits(dt, Tick * S + clock, proposedToss, width,
+                             RiceCcdSubdivisionContext.PostImpulse, adaptivePendingPrepared);
++                        peakGuardPost = false;
+                         if (!covered && SolverMode == RiceSolverMode.SphereAdaptive)
+                         {
+                             if (width == S / 32) throw new RigidBodyException("RICE_PAIR_COUNT");
+--- a/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
+@@ -245,6 +245,7 @@
+             if (lower > 2 * Radius + 16) continue;
+             if (slot >= 0 && activePersistentFlags[slot]
+                 && lower >= 2 * Radius - InternalDepth) continue;
++            AuditPeakGuardFailure(1, a, b, clock, clockWidth, Manhattan(move), budget);
+             return false;
+         }
+         // The old loop counts the complete pair prefix before testing walls,
+@@ -272,7 +273,10 @@
+                 int floorSlot = sphereWallContactSlots[i * 2 + 1];
+                 bool prepared = floorSlot >= 0 && activePersistentFlags[floorSlot];
+                 if (!(floorMinimum >= -4 * S + Radius - InternalDepth + 4 && (move.YRaw >= 0 || prepared)))
++                {
++                    AuditPeakGuardFailure(2, i, -1, clock, clockWidth, Math.Abs(move.YRaw) + 4, budget);
+                     return false;
++                }
+             }
+             long initialRadius = LengthCeiling(point - center0);
+             long radius = Math.Max(initialRadius, LengthCeiling(end - center1));
+@@ -296,7 +300,11 @@
+             long wallMove = checked(relative + rotation + rounding + 8);
+             long localY = first.InverseRotate(point - first.Position).YRaw;
+             if (localY - Radius - wallMove > BowlDepth) continue;
+-            if (wallMove > budget) return false;
++            if (wallMove > budget)
++            {
++                AuditPeakGuardFailure(3, i, -1, clock, clockWidth, wallMove, budget);
++                return false;
++            }
+         }
+         return true;
+     }
+--- /dev/null
++++ b/src/Engine.Physics/Grains/RiceGrainPeakGuardObserver.cs
+@@ -0,0 +1,104 @@
++namespace Engine.Physics.Grains;
++public sealed partial class RiceGrainWorld
++{
++    private bool peakGuardPost;
++    private long auditLoadPeakGuardCount;
++    private long auditLoadPeakGuardTruncated;
++    private long auditLoadPeakGuardPostPair;
++    private long auditLoadPeakGuardPostFloor;
++    private long auditLoadPeakGuardPostBowl;
++    private long auditLoadPeakGuardGrowthPair;
++    private long auditLoadPeakGuardGrowthFloor;
++    private long auditLoadPeakGuardGrowthBowl;
++    private long auditLoadPeakGuardEvent0Kind;
++    private long auditLoadPeakGuardEvent0Post;
++    private long auditLoadPeakGuardEvent0A;
++    private long auditLoadPeakGuardEvent0B;
++    private long auditLoadPeakGuardEvent0Clock;
++    private long auditLoadPeakGuardEvent0Width;
++    private long auditLoadPeakGuardEvent0Move;
++    private long auditLoadPeakGuardEvent0Budget;
++    private long auditLoadPeakGuardEvent1Kind;
++    private long auditLoadPeakGuardEvent1Post;
++    private long auditLoadPeakGuardEvent1A;
++    private long auditLoadPeakGuardEvent1B;
++    private long auditLoadPeakGuardEvent1Clock;
++    private long auditLoadPeakGuardEvent1Width;
++    private long auditLoadPeakGuardEvent1Move;
++    private long auditLoadPeakGuardEvent1Budget;
++    private long auditLoadPeakGuardEvent2Kind;
++    private long auditLoadPeakGuardEvent2Post;
++    private long auditLoadPeakGuardEvent2A;
++    private long auditLoadPeakGuardEvent2B;
++    private long auditLoadPeakGuardEvent2Clock;
++    private long auditLoadPeakGuardEvent2Width;
++    private long auditLoadPeakGuardEvent2Move;
++    private long auditLoadPeakGuardEvent2Budget;
++    private long auditLoadPeakGuardEvent3Kind;
++    private long auditLoadPeakGuardEvent3Post;
++    private long auditLoadPeakGuardEvent3A;
++    private long auditLoadPeakGuardEvent3B;
++    private long auditLoadPeakGuardEvent3Clock;
++    private long auditLoadPeakGuardEvent3Width;
++    private long auditLoadPeakGuardEvent3Move;
++    private long auditLoadPeakGuardEvent3Budget;
++    private long auditLoadPeakGuardEvent4Kind;
++    private long auditLoadPeakGuardEvent4Post;
++    private long auditLoadPeakGuardEvent4A;
++    private long auditLoadPeakGuardEvent4B;
++    private long auditLoadPeakGuardEvent4Clock;
++    private long auditLoadPeakGuardEvent4Width;
++    private long auditLoadPeakGuardEvent4Move;
++    private long auditLoadPeakGuardEvent4Budget;
++    private long auditLoadPeakGuardEvent5Kind;
++    private long auditLoadPeakGuardEvent5Post;
++    private long auditLoadPeakGuardEvent5A;
++    private long auditLoadPeakGuardEvent5B;
++    private long auditLoadPeakGuardEvent5Clock;
++    private long auditLoadPeakGuardEvent5Width;
++    private long auditLoadPeakGuardEvent5Move;
++    private long auditLoadPeakGuardEvent5Budget;
++    private long auditLoadPeakGuardEvent6Kind;
++    private long auditLoadPeakGuardEvent6Post;
++    private long auditLoadPeakGuardEvent6A;
++    private long auditLoadPeakGuardEvent6B;
++    private long auditLoadPeakGuardEvent6Clock;
++    private long auditLoadPeakGuardEvent6Width;
++    private long auditLoadPeakGuardEvent6Move;
++    private long auditLoadPeakGuardEvent6Budget;
++    private long auditLoadPeakGuardEvent7Kind;
++    private long auditLoadPeakGuardEvent7Post;
++    private long auditLoadPeakGuardEvent7A;
++    private long auditLoadPeakGuardEvent7B;
++    private long auditLoadPeakGuardEvent7Clock;
++    private long auditLoadPeakGuardEvent7Width;
++    private long auditLoadPeakGuardEvent7Move;
++    private long auditLoadPeakGuardEvent7Budget;
++    private void AuditPeakGuardFailure(int kind, int a, int b, long clock, int width, long move, long budget)
++    {
++        if (peakGuardPost)
++        {
++            if (kind == 1) auditLoadPeakGuardPostPair++;
++            else if (kind == 2) auditLoadPeakGuardPostFloor++;
++            else auditLoadPeakGuardPostBowl++;
++        }
++        else
++        {
++            if (kind == 1) auditLoadPeakGuardGrowthPair++;
++            else if (kind == 2) auditLoadPeakGuardGrowthFloor++;
++            else auditLoadPeakGuardGrowthBowl++;
++        }
++        switch (auditLoadPeakGuardCount++)
++        {
++            case 0: auditLoadPeakGuardEvent0Kind = kind; auditLoadPeakGuardEvent0Post = peakGuardPost ? 1 : 0; auditLoadPeakGuardEvent0A = a; auditLoadPeakGuardEvent0B = b; auditLoadPeakGuardEvent0Clock = clock; auditLoadPeakGuardEvent0Width = width; auditLoadPeakGuardEvent0Move = move; auditLoadPeakGuardEvent0Budget = budget; break;
++            case 1: auditLoadPeakGuardEvent1Kind = kind; auditLoadPeakGuardEvent1Post = peakGuardPost ? 1 : 0; auditLoadPeakGuardEvent1A = a; auditLoadPeakGuardEvent1B = b; auditLoadPeakGuardEvent1Clock = clock; auditLoadPeakGuardEvent1Width = width; auditLoadPeakGuardEvent1Move = move; auditLoadPeakGuardEvent1Budget = budget; break;
++            case 2: auditLoadPeakGuardEvent2Kind = kind; auditLoadPeakGuardEvent2Post = peakGuardPost ? 1 : 0; auditLoadPeakGuardEvent2A = a; auditLoadPeakGuardEvent2B = b; auditLoadPeakGuardEvent2Clock = clock; auditLoadPeakGuardEvent2Width = width; auditLoadPeakGuardEvent2Move = move; auditLoadPeakGuardEvent2Budget = budget; break;
++            case 3: auditLoadPeakGuardEvent3Kind = kind; auditLoadPeakGuardEvent3Post = peakGuardPost ? 1 : 0; auditLoadPeakGuardEvent3A = a; auditLoadPeakGuardEvent3B = b; auditLoadPeakGuardEvent3Clock = clock; auditLoadPeakGuardEvent3Width = width; auditLoadPeakGuardEvent3Move = move; auditLoadPeakGuardEvent3Budget = budget; break;
++            case 4: auditLoadPeakGuardEvent4Kind = kind; auditLoadPeakGuardEvent4Post = peakGuardPost ? 1 : 0; auditLoadPeakGuardEvent4A = a; auditLoadPeakGuardEvent4B = b; auditLoadPeakGuardEvent4Clock = clock; auditLoadPeakGuardEvent4Width = width; auditLoadPeakGuardEvent4Move = move; auditLoadPeakGuardEvent4Budget = budget; break;
++            case 5: auditLoadPeakGuardEvent5Kind = kind; auditLoadPeakGuardEvent5Post = peakGuardPost ? 1 : 0; auditLoadPeakGuardEvent5A = a; auditLoadPeakGuardEvent5B = b; auditLoadPeakGuardEvent5Clock = clock; auditLoadPeakGuardEvent5Width = width; auditLoadPeakGuardEvent5Move = move; auditLoadPeakGuardEvent5Budget = budget; break;
++            case 6: auditLoadPeakGuardEvent6Kind = kind; auditLoadPeakGuardEvent6Post = peakGuardPost ? 1 : 0; auditLoadPeakGuardEvent6A = a; auditLoadPeakGuardEvent6B = b; auditLoadPeakGuardEvent6Clock = clock; auditLoadPeakGuardEvent6Width = width; auditLoadPeakGuardEvent6Move = move; auditLoadPeakGuardEvent6Budget = budget; break;
++            case 7: auditLoadPeakGuardEvent7Kind = kind; auditLoadPeakGuardEvent7Post = peakGuardPost ? 1 : 0; auditLoadPeakGuardEvent7A = a; auditLoadPeakGuardEvent7B = b; auditLoadPeakGuardEvent7Clock = clock; auditLoadPeakGuardEvent7Width = width; auditLoadPeakGuardEvent7Move = move; auditLoadPeakGuardEvent7Budget = budget; break;
++            default: auditLoadPeakGuardTruncated++; break;
++        }
++    }
++}

@@ -12,11 +12,11 @@ public sealed partial class DevelopmentPipelinePackage
         var deferred = current.Deferred ?? throw new RenderContractException("PROBE_AUTHORING_DEFERRED_REQUIRED");
         if (deferred.Id != targetId) throw new RenderContractException("PROBE_AUTHORING_TARGET");
         var plan = new ColorPipelinePlan(current.Passes, current.OutputResource, current.Histories, current.Buffers,
-            current.StorageBufferBudget, current.Images,current.ResourceProfile,current.GeometryInputs,current.MaterialInputs)
+            current.StorageBufferBudget, current.Images,current.ResourceProfile,current.GeometryInputs,current.MaterialInputs,current.BudgetPolicy)
         { Deferred = deferred.WithLighting(lighting, binding) };
         if (current.Composition is { } declaration)
             plan = new ColorPipelinePlan(plan.Passes, plan.OutputResource, plan.Histories, plan.Buffers,
-                plan.StorageBufferBudget, plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs)
+                plan.StorageBufferBudget, plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs,plan.BudgetPolicy)
             { Deferred = plan.Deferred, Composition = new RenderCompositionDeclaration(declaration.GeometryId,
                 declaration.SceneId, declaration.ViewId, declaration.Profile, declaration.CompiledAgainst, declaration.Requirements, plan) };
         byte[] Fixed(string name) => (name switch
@@ -44,11 +44,11 @@ public sealed partial class DevelopmentPipelinePackage
         {
             if (plan?.Deferred is null) throw new RenderContractException("PROBE_PIPELINE_TARGET");
             plan = new ColorPipelinePlan(plan.Passes, plan.OutputResource, plan.Histories, plan.Buffers,
-                plan.StorageBufferBudget, plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs)
+                plan.StorageBufferBudget, plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs,plan.BudgetPolicy)
             { Deferred = plan.Deferred.WithLightingOutputs(binding: lighting, outputs: outputs?.ToDictionary(p => p.Key,
                 p => new RenderDeferredLightingOutput(p.Key, plan.Deferred.Outputs[p.Key].Package, p.Value), StringComparer.Ordinal)) };
             if (ColorPipeline!.Composition is { } declaration)
-                plan = new(plan.Passes, plan.OutputResource, plan.Histories, plan.Buffers, plan.StorageBufferBudget, plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs)
+                plan = new(plan.Passes, plan.OutputResource, plan.Histories, plan.Buffers, plan.StorageBufferBudget, plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs,plan.BudgetPolicy)
                 { Deferred = plan.Deferred, Composition = new(declaration.GeometryId, declaration.SceneId, declaration.ViewId,
                     declaration.Profile, declaration.CompiledAgainst, declaration.Requirements, plan) };
         }

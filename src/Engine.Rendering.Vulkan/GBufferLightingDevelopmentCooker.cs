@@ -54,11 +54,12 @@ public sealed partial class ShaderDevelopmentCooker
     {
         cancellation.ThrowIfCancellationRequested(); var generated = GBufferLightingShaderAuthoring.Generate(program); Require(generated);
         string source = GBufferLightingShaderAuthoring.Wrap(program, layout, generated), output = Path.GetFullPath(outputDirectory); Destination(output, "lighting.spv");
+        ShaderProductLimits.Check(Encoding.UTF8.GetByteCount(source),program);
         void Write(string name, string text) => File.WriteAllText(Path.Combine(output, name), text, new UTF8Encoding(false));
         Write("program.ir.json", program.CanonicalJson); Write("layout.json", layout.CanonicalJson); Write("lighting.slang", source);
         string binary = Path.Combine(output, "lighting.spv"), reflection = Path.Combine(output, "lighting.reflection.json");
         Compile(compiler, Path.Combine(output, "lighting.slang"), binary, GBufferLightingShaderAuthoring.EntryPoint, "compute", Path.Combine(output, "compiler.log"), cancellation,
-            (log, line) => generated.CompilerDiagnostic(log, line), reflection, compilerStarted, compilerCompleted, reflectionEncoding);
+            (log, line) => generated.CompilerDiagnostic(log, line), reflection, compilerStarted, compilerCompleted, reflectionEncoding,ShaderProductLimits.For(program));
         var products = new[] { new MaterialShaderProduct("lighting", GBufferLightingShaderAuthoring.EntryPoint, "compute", HashFile(binary), HashFile(reflection)) };
         var manifest = new RenderGBufferLightingManifest(1, HashFile(compiler), GBufferLightingShaderAuthoring.AbiFor(program), layout.ContentSha256, program.IrSha256, PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source)), products, "");
         manifest = manifest with { CacheKey = RenderGBufferLightingPackage.ComputeKey(manifest) }; Write("package.json", JsonSerializer.Serialize(manifest, GBufferLightingPackageJson.Default.RenderGBufferLightingManifest));

@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "baselineCommit": "302b910",
+  "baselineAcceptedImplementationCommit": "6903464",
+  "verifiedSourceFiles": 173,
+  "mismatches": [],
+  "referenceLedger": "stage18-surface-metric-v1/product-CoreCLR.json",
+  "reproductionPatchDryRun": "passed",
+  "extraProbeSourcePresent": false,
+  "scope": "Production compiled inputs restored byte-for-byte to the accepted173-source baseline. Measured174-source prototype remains archived; no previous successful suite repeated."
+}

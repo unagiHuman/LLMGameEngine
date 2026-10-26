@@ -1,0 +1,18 @@
+--- a/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
++++ b/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
+@@ -795,8 +795,13 @@
+                     }
+                     else if (SegmentMotionFits(dt, moving, Tick * S + clock, proposedToss, relativeBowl: true)) break;
+                     if (width == S / 32) throw new RigidBodyException("RICE_SWEEP_SPEED");
+-                    segmentVelocity.CopyTo(candidateVelocity, 0); segmentMomentum.CopyTo(candidateMomentum, 0);
+-                    if (SolverMode == RiceSolverMode.SphereAdaptive) RestoreAdaptiveTrialWarm();
++                    // Adaptive guard failures already restored bodies and warm
++                    // values above. No write intervenes before this half-width
++                    // retry; the coverage-failure route continued separately.
++                    if (SolverMode != RiceSolverMode.SphereAdaptive)
++                    {
++                        segmentVelocity.CopyTo(candidateVelocity, 0); segmentMomentum.CopyTo(candidateMomentum, 0);
++                    }
+                     width /= 2; segmentRetries++; resetSweep = true; predictionAttempts = 0;
+                 }
+                 profile = ProfileStamp();

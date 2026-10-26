@@ -2,8 +2,9 @@ namespace Engine.Physics;
 
 public sealed partial class RigidDynamicsWorld
 {
-    // Scoped to one ordinary position phase. Mesh/CCD/activity retain their old
-    // transient-dependent path. A new geometry receipt drops all prior witnesses.
+    // Receipts are scoped to one ordinary position phase. Tick-owned dictionary
+    // capacity may survive a substep, but ResetPhase drops every proof. Mesh/CCD/
+    // activity retain their old transient-dependent path.
     private sealed class PositionWitnessMemo
     {
         private RigidContact[]? _geometry;
@@ -15,6 +16,14 @@ public sealed partial class RigidDynamicsWorld
         }
         private readonly record struct Witness(Pose OriginalA, Pose OriginalB, Pose CurrentA, Pose CurrentB,
             PhysicsVector3 A, PhysicsVector3 B, long Depth);
+        internal void ResetPhase()
+        {
+            // Even the same geometry array can recur in another substep. No
+            // witness or unchanged-input receipt may cross that boundary.
+            _geometry = null;
+            _unchangedInputs = null;
+            _entries.Clear();
+        }
         internal void BeginGeometry(RigidContact[] geometry)
         {
             if (ReferenceEquals(_geometry, geometry)) return;
@@ -48,6 +57,11 @@ public sealed partial class RigidDynamicsWorld
             // Successful exact arithmetic only; storage is bounded by this contact
             // array's capacity. Velocity/momentum are not inputs to this expression.
             if (_entries.Count >= MaximumCache && !_entries.ContainsKey(contact)) return;
+            // The completed geometry array bounds the rows this phase can visit.
+            // Reserve on the first successful witness, avoiding several large
+            // dictionary growth copies. Clear retains capacity for later geometry;
+            // no allocation is needed for a phase with no successful witnesses.
+            if (_entries.Count == 0) _entries.EnsureCapacity(Math.Min(MaximumCache, _geometry?.Length ?? 0));
             _entries[contact] = new(Pose.From(originalA), Pose.From(originalB), Pose.From(currentA), Pose.From(currentB),
                 result.A, result.B, result.Depth);
         }

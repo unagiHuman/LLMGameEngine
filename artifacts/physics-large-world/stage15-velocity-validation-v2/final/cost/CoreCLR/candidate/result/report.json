@@ -1,0 +1,284 @@
+{
+  "schema": 1,
+  "status": "passed",
+  "case": "cost15serial",
+  "runtime": "CoreCLR",
+  "variant": "candidate",
+  "legacyPreparation": false,
+  "framework": ".NET 10.0.12",
+  "os": "Microsoft Windows 10.0.26200",
+  "architecture": "X64",
+  "processorCount": 16,
+  "dynamicCodeSupported": true,
+  "serverGc": false,
+  "vector128HardwareAccelerated": true,
+  "vector256HardwareAccelerated": true,
+  "avx2Supported": true,
+  "nativeAotTarget": "win-x64 default portable x64 instruction set; no IlcInstructionSet override",
+  "jitEnvironment": {
+    "DOTNET_TieredCompilation": null,
+    "COMPlus_TieredCompilation": null,
+    "DOTNET_TieredPGO": null,
+    "COMPlus_TieredPGO": null,
+    "DOTNET_TC_QuickJit": null,
+    "COMPlus_TC_QuickJit": null
+  },
+  "warmTicks": 32,
+  "measuredTicks": 32,
+  "timingEnabled": false,
+  "costScope": "Serial",
+  "windows": [
+    {
+      "fixture": "dense64",
+      "workers": 0,
+      "bodies": 64,
+      "initialSaveSha256": "627d1e4b53eb75e3b9346f7e9bd95c1e27994035e9896e1bfb316f6f500fd77b",
+      "startSaveSha256": "a63b1d93858d6165be9c9a8695b17afbefd01ee57029a79b694e421040cf2cb7",
+      "finalSaveSha256": "898c671b00206fdadc9814dfd3764f687c6d7b50dd5ec361a1e22bbdd297f675",
+      "untimedEventTraceSha256": "bafb022aec7ae0d9698e54c81ea8c5b0c7f461da54549daa3e8c9c863db1a3a2",
+      "windowMilliseconds": 1325.9989,
+      "meanMilliseconds": 41.42945625000001,
+      "medianMilliseconds": 39.1608,
+      "p95Milliseconds": 54.0076,
+      "maxMilliseconds": 68.7511,
+      "exceed15_625": 32,
+      "hostManagedAllThreadAllocatedBytes": 333777344,
+      "allocatedBytesPerTick": 10430542,
+      "collections": [
+        64,
+        59,
+        54
+      ],
+      "ticks": [
+        {
+          "wallMilliseconds": 54.0076,
+          "allocatedBytes": 10415600,
+          "gen0": 1,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 52.9761,
+          "allocatedBytes": 10432824,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 38.7528,
+          "allocatedBytes": 10430232,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 68.7511,
+          "allocatedBytes": 10432344,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 48.2895,
+          "allocatedBytes": 10421816,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 41.3284,
+          "allocatedBytes": 10418592,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 44.0464,
+          "allocatedBytes": 10440968,
+          "gen0": 2,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 38.9805,
+          "allocatedBytes": 10424008,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 37.3981,
+          "allocatedBytes": 10424296,
+          "gen0": 1,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 39.1608,
+          "allocatedBytes": 10437280,
+          "gen0": 3,
+          "gen1": 3,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 39.2748,
+          "allocatedBytes": 10431832,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 40.1458,
+          "allocatedBytes": 10434400,
+          "gen0": 1,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 38.963,
+          "allocatedBytes": 10439376,
+          "gen0": 3,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 39.4835,
+          "allocatedBytes": 10434920,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 38.7104,
+          "allocatedBytes": 10422296,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 40.0701,
+          "allocatedBytes": 10424968,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 40.4793,
+          "allocatedBytes": 10433552,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 41.2259,
+          "allocatedBytes": 10428976,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 38.3807,
+          "allocatedBytes": 10429656,
+          "gen0": 2,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 38.6124,
+          "allocatedBytes": 10434696,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 38.0268,
+          "allocatedBytes": 10430288,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 40.7529,
+          "allocatedBytes": 10435664,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 39.0589,
+          "allocatedBytes": 10429416,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 38.0898,
+          "allocatedBytes": 10437080,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 38.7651,
+          "allocatedBytes": 10423464,
+          "gen0": 2,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 40.0335,
+          "allocatedBytes": 10439248,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 38.8568,
+          "allocatedBytes": 10440664,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 37.4348,
+          "allocatedBytes": 10427536,
+          "gen0": 3,
+          "gen1": 3,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 37.9167,
+          "allocatedBytes": 10420640,
+          "gen0": 1,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 39.7535,
+          "allocatedBytes": 10435872,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 39.4688,
+          "allocatedBytes": 10438184,
+          "gen0": 3,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 38.5478,
+          "allocatedBytes": 10420648,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        }
+      ],
+      "allUntimedReplayNarrowphaseAdopted": false,
+      "untimedReplayVelocityPoseValidationReuses": 0,
+      "allUntimedReplayVelocityPoseValidationReuses": false
+    }
+  ],
+  "scope": "Stage15 revised Step1 v2 eligibility policy, one dense64 serial whole-Tick cell. The prior v1 Jobs regressions stay in their original frozen output; the revised candidate is limited to owner serial/worker1, not repeated timing of the same candidate. Warm32/measured32, timingOFF natural GC/JIT. No getter, Save/Load, JSON/hash, derived statistics, constructor or replay inside measured window. Clock/all-thread GC accounting adds diagnostic bookkeeping. Measured event arrays are discarded; measured final full Save equals both untimed serial and same-route replay, whose complete events are compared. Narrowphase adoption checked on every untimed same-scene replay Tick, not directly observed during measured Ticks. No forced GC, phase profile, repeat search for faster results, early-exit mode, old143/Numeric/Session/GPU/Console/SDK, host64Hz or long-play certification."
+}

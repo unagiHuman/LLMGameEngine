@@ -38,6 +38,29 @@ public interface IRenderLiveTargetProfile
     RenderTargetProfile Profile {get;}
 }
 
+/// <summary>作者が明示する入力・native所有予算。未実装のmoduleは旧presetを維持する。</summary>
+public interface IRenderLiveDeviceBudget
+{
+    RenderBudgetPolicy DeviceBudget { get; }
+}
+
+/// <summary>通常準備と背景Reloadで同一の作者予算を適用する。</summary>
+public static class RenderLiveAuthoring
+{
+    public static RenderColor Compose(IRenderLiveModule module, RenderAuthoringComposer composer)
+    {
+        ArgumentNullException.ThrowIfNull(module); ArgumentNullException.ThrowIfNull(composer);
+        if (module is IRenderLiveDeviceBudget budget)
+        {
+            var profile = (module as IRenderLiveTargetProfile)?.Profile ?? RenderTargetProfile.WindowsDeferred;
+            if (profile.Target == "webgpu") throw new RenderContractException("WEBGPU_DEVICE_BUDGET_UNSUPPORTED",
+                "DeviceBudgetはVulkan専用です。WebGPUは旧presetと独立したdevice limitsを使用してください。");
+            composer.Resources.UseDeviceBudget(budget.DeviceBudget);
+        }
+        return module.Compose(composer);
+    }
+}
+
 /// <summary>Optional game-side numeric updates for the already accepted Pass declarations.
 /// Called after Compose and before drawing; no Cook or graph replacement. Use declared
 /// HistoryClockUniforms for time, and a complete candidate for resource/topology changes.</summary>

@@ -1,0 +1,15 @@
+using System.Globalization;
+
+namespace Samples.PhysicsMutable;
+
+internal static class Program
+{
+    public static int Main(string[] args)
+    {
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
+        if (args.Contains("--development-runner", StringComparer.Ordinal)) return DevelopmentProgram.Run(args);
+        Console.Error.WriteLine("Use --development-runner --game-profile large1000|large4000 --output <new> --shaders <directory> or --cpu.");
+        return 1;
+    }
+}

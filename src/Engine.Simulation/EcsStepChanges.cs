@@ -58,8 +58,14 @@ public sealed partial class EcsWorld
 
     private EcsStepChangesResult CaptureChanges(Storage prior, Storage candidate)
     {
+        bool sameLifetimes = ReferenceEquals(prior.Identities, candidate.Identities)
+            && ReferenceEquals(prior.Generations, candidate.Generations);
+        if (sameLifetimes && prior.Components.Count == candidate.Components.Count
+            && prior.Components.All(set => candidate.Components.TryGetValue(set.Key, out var current) && set.Value.SharesAllPages(current)))
+            return new(candidate.Tick, [], [], []);
         var created = new List<EcsEntityState>(); var destroyed = new List<EcsEntityLifetime>();
         var changes = new List<EcsComponentChange>();
+        if (!sameLifetimes)
         foreach (var old in prior.Identities.OrderBy(p => p.Value.Id))
             if (!SameLifetime(prior, candidate, old.Key, old.Value.Id))
                 destroyed.Add(new(old.Value.Id, new(old.Key, prior.Generations[old.Key])));
@@ -71,7 +77,7 @@ public sealed partial class EcsWorld
             {
                 prior.Components.TryGetValue(schema.Id, out var oldSet);
                 candidate.Components.TryGetValue(schema.Id, out var newSet);
-                if (oldSet is not null && newSet is not null && oldSet.SharesPage(newSet, index)) continue;
+                if (oldSet is not null && newSet is not null && (oldSet.SharesPage(newSet, index) || oldSet.SameValue(newSet, index))) continue;
                 EcsComponent? oldValue = null, newValue = null;
                 if (oldSet is not null && oldSet.TryGetValue(index, out var oldFound)) oldValue = oldFound;
                 if (newSet is not null && newSet.TryGetValue(index, out var newFound)) newValue = newFound;

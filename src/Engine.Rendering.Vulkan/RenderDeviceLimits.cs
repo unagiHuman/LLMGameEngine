@@ -1,0 +1,125 @@
+using Engine.Rendering;
+using Silk.NET.Vulkan;
+
+namespace Engine.Rendering.Vulkan;
+
+public readonly record struct RenderLimit3(uint X,uint Y,uint Z);
+/// <summary>通常descriptorの物理device取得値。update-after-bindの値ではない。</summary>
+public sealed record RenderDeviceLimits
+{
+    public uint MaxPerStageDescriptorSamplers {get;init;}
+    public uint MaxPerStageDescriptorUniformBuffers {get;init;}
+    public uint MaxPerStageDescriptorStorageBuffers {get;init;}
+    public uint MaxPerStageDescriptorSampledImages {get;init;}
+    public uint MaxPerStageDescriptorStorageImages {get;init;}
+    public uint MaxPerStageDescriptorInputAttachments {get;init;}
+    public uint MaxPerStageResources {get;init;}
+    public uint MaxDescriptorSetSamplers {get;init;}
+    public uint MaxDescriptorSetUniformBuffers {get;init;}
+    public uint MaxDescriptorSetStorageBuffers {get;init;}
+    public uint MaxDescriptorSetSampledImages {get;init;}
+    public uint MaxDescriptorSetStorageImages {get;init;}
+    public uint MaxDescriptorSetInputAttachments {get;init;}
+    public uint MaxDescriptorSetUniformBuffersDynamic {get;init;}
+    public uint MaxDescriptorSetStorageBuffersDynamic {get;init;}
+    public uint MaxBoundDescriptorSets {get;init;}
+    public uint MaxUniformBufferRange {get;init;}
+    public uint MaxStorageBufferRange {get;init;}
+    public uint MaxPushConstantsSize {get;init;}
+    public uint MaxImageDimension1D {get;init;}
+    public uint MaxImageDimension2D {get;init;}
+    public uint MaxImageDimension3D {get;init;}
+    public uint MaxImageDimensionCube {get;init;}
+    public uint MaxImageArrayLayers {get;init;}
+    public uint MaxComputeWorkGroupInvocations {get;init;}
+    public uint MaxComputeSharedMemorySize {get;init;}
+    public uint MaxMemoryAllocationCount {get;init;}
+    public uint MaxColorAttachments {get;init;}
+    public uint MaxFragmentOutputAttachments {get;init;}
+    public uint MaxFramebufferWidth {get;init;}
+    public uint MaxFramebufferHeight {get;init;}
+    public uint MaxVertexInputAttributes {get;init;}
+    public uint MaxVertexInputBindings {get;init;}
+    public uint MaxVertexInputBindingStride {get;init;}
+    public RenderLimit3 MaxComputeWorkGroupSize {get;init;}
+    public RenderLimit3 MaxComputeWorkGroupCount {get;init;}
+    internal static unsafe RenderDeviceLimits From(PhysicalDeviceLimits value) => new()
+    {
+        MaxPerStageDescriptorSamplers=value.MaxPerStageDescriptorSamplers,
+        MaxPerStageDescriptorUniformBuffers=value.MaxPerStageDescriptorUniformBuffers,
+        MaxPerStageDescriptorStorageBuffers=value.MaxPerStageDescriptorStorageBuffers,
+        MaxPerStageDescriptorSampledImages=value.MaxPerStageDescriptorSampledImages,
+        MaxPerStageDescriptorStorageImages=value.MaxPerStageDescriptorStorageImages,
+        MaxPerStageDescriptorInputAttachments=value.MaxPerStageDescriptorInputAttachments,
+        MaxPerStageResources=value.MaxPerStageResources,
+        MaxDescriptorSetSamplers=value.MaxDescriptorSetSamplers,
+        MaxDescriptorSetUniformBuffers=value.MaxDescriptorSetUniformBuffers,
+        MaxDescriptorSetStorageBuffers=value.MaxDescriptorSetStorageBuffers,
+        MaxDescriptorSetSampledImages=value.MaxDescriptorSetSampledImages,
+        MaxDescriptorSetStorageImages=value.MaxDescriptorSetStorageImages,
+        MaxDescriptorSetInputAttachments=value.MaxDescriptorSetInputAttachments,
+        MaxDescriptorSetUniformBuffersDynamic=value.MaxDescriptorSetUniformBuffersDynamic,
+        MaxDescriptorSetStorageBuffersDynamic=value.MaxDescriptorSetStorageBuffersDynamic,
+        MaxBoundDescriptorSets=value.MaxBoundDescriptorSets,
+        MaxUniformBufferRange=value.MaxUniformBufferRange,
+        MaxStorageBufferRange=value.MaxStorageBufferRange,
+        MaxPushConstantsSize=value.MaxPushConstantsSize,
+        MaxImageDimension1D=value.MaxImageDimension1D,
+        MaxImageDimension2D=value.MaxImageDimension2D,
+        MaxImageDimension3D=value.MaxImageDimension3D,
+        MaxImageDimensionCube=value.MaxImageDimensionCube,
+        MaxImageArrayLayers=value.MaxImageArrayLayers,
+        MaxComputeWorkGroupInvocations=value.MaxComputeWorkGroupInvocations,
+        MaxComputeSharedMemorySize=value.MaxComputeSharedMemorySize,
+        MaxMemoryAllocationCount=value.MaxMemoryAllocationCount,
+        MaxColorAttachments=value.MaxColorAttachments,
+        MaxFragmentOutputAttachments=value.MaxFragmentOutputAttachments,
+        MaxFramebufferWidth=value.MaxFramebufferWidth,
+        MaxFramebufferHeight=value.MaxFramebufferHeight,
+        MaxVertexInputAttributes=value.MaxVertexInputAttributes,
+        MaxVertexInputBindings=value.MaxVertexInputBindings,
+        MaxVertexInputBindingStride=value.MaxVertexInputBindingStride,
+        MaxComputeWorkGroupSize=new(value.MaxComputeWorkGroupSize[0],value.MaxComputeWorkGroupSize[1],value.MaxComputeWorkGroupSize[2]),
+        MaxComputeWorkGroupCount=new(value.MaxComputeWorkGroupCount[0],value.MaxComputeWorkGroupCount[1],value.MaxComputeWorkGroupCount[2])
+    };
+}
+/// <summary>budgetとusageは取得時点の値。共有heapを専用VRAMとして扱わない。</summary>
+public sealed record RenderMemoryHeap(uint Index,ulong Size,bool DeviceLocal,ulong? Budget,ulong? ProcessUsage);
+public sealed class RenderDeviceMemory
+{
+    private readonly RenderMemoryHeap[] heaps;
+    public bool HasMemoryBudget {get;}
+    public RenderMemoryHeap[] Heaps => heaps.ToArray();
+    internal RenderDeviceMemory(IEnumerable<RenderMemoryHeap> heaps,bool hasMemoryBudget)
+    {this.heaps=heaps.ToArray();HasMemoryBudget=hasMemoryBudget;}
+    /// <summary>暫定：device-local利用可能量の1/16、最大256MiB。代表Scene評価前の実験preset。</summary>
+    public RenderBudgetPolicy CreateConservativeAutomaticPolicy(long inputBytes=RenderBudgetPolicy.DefaultInputBytes)
+    {
+        ulong available=heaps.Where(h=>h.DeviceLocal).Select(h=>Math.Min(h.Size,h.Budget??h.Size)-Math.Min(h.ProcessUsage??0,Math.Min(h.Size,h.Budget??h.Size))).DefaultIfEmpty(0UL).Min();
+        long bytes=checked((long)Math.Min(256UL*1024*1024,available/16));
+        if(bytes<1)throw new RenderContractException("DEVICE_BUDGET_NO_HEADROOM");
+        return new(bytes,inputBytes);
+    }
+}
+
+public sealed unsafe partial class ForwardRenderer
+{
+    private RenderDeviceLimits _deviceLimits=null!;
+    private bool _memoryBudgetSupported;
+    private string _memoryDeviceKey="";
+    private RenderDeviceMemory QueryDeviceMemory()
+    {
+        var budget=new PhysicalDeviceMemoryBudgetPropertiesEXT{SType=StructureType.PhysicalDeviceMemoryBudgetPropertiesExt};
+        var memory=new PhysicalDeviceMemoryProperties2{SType=StructureType.PhysicalDeviceMemoryProperties2,PNext=_memoryBudgetSupported?&budget:null};
+        _vk.GetPhysicalDeviceMemoryProperties2(_physical,&memory);
+        var heaps=new RenderMemoryHeap[memory.MemoryProperties.MemoryHeapCount];
+        for(uint i=0;i<heaps.Length;i++)
+        {
+            var heap=memory.MemoryProperties.MemoryHeaps[(int)i];
+            heaps[i]=new(i,heap.Size,(heap.Flags&MemoryHeapFlags.DeviceLocalBit)!=0,
+                _memoryBudgetSupported?budget.HeapBudget[(int)i]:null,_memoryBudgetSupported?budget.HeapUsage[(int)i]:null);
+        }
+        return new(heaps,_memoryBudgetSupported);
+    }
+    public RenderDeviceMemory QueryMemoryBudget(){Own();return QueryDeviceMemory();}
+}

@@ -1,0 +1,69 @@
+{
+  "status": "passed",
+  "requestedTarget": "64Hz 15.625ms/Tick",
+  "performanceTargetMet": false,
+  "scope": "Exact kernel/allocation improvement, unchanged Converged and legacy profiles",
+  "builds": {
+    "final": "passed 0 warning/error",
+    "baseline": "passed 0 warning/error after duplicate Core Compile item mapping repaired",
+    "kernelsV1": "passed 0 warning/error"
+  },
+  "numericOracle": "891 products,1708 divisions,2716 vectors,190 matrices,722 roots,192 projections; independent exact oracle passed",
+  "contactOracle": "110 checks; all28 case contacts/hashes exactly match retained original",
+  "lateBefore": 175,
+  "lateKernelsV1": 175,
+  "lateFinal": 175,
+  "oldModeSuffix": 175,
+  "fullConvergedScene": 581,
+  "original128TickStateEventsJointMetricsExact": true,
+  "positionIterationTotal": 1886,
+  "positionIterationMaximum": 99,
+  "remaining": "Coupled Joint/contact position solve dominates; normal scene maximum serial36.0624ms / workers4 35.1824ms; long real-time64Hz, Native and other targets not certified",
+  "cleanup": {
+    "scope": "Only this task generated cache and SHA-identical duplicate outputs",
+    "cache": [
+      {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-small-kernels\\.work",
+        "files": 738,
+        "bytes": 199724451,
+        "reason": "Task-private before/current Sample builds, obj, CLI, lockfiles and original source override",
+        "deleted": true
+      }
+    ],
+    "duplicates": [
+      {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-small-kernels\\scene-final\\midpoint.ragecs",
+        "retainedOriginal": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-64hz\\accepted-converged\\midpoint.ragecs",
+        "sha256": "ea18545f15696e53bae446a45a1c252f9077b15113a8373a03ffc694b5390f3b",
+        "bytes": 48298,
+        "deleted": true
+      },
+      {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-small-kernels\\scene-final\\late-midpoint.ragecs",
+        "retainedOriginal": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-64hz\\accepted-converged\\late-midpoint.ragecs",
+        "sha256": "375e7fdc3d9d21182dc2b3009d976d693561151df38adb00dd84269b8b6f9a68",
+        "bytes": 48170,
+        "deleted": true
+      },
+      {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-small-kernels\\scene-final\\final.ragecs",
+        "retainedOriginal": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-64hz\\accepted-converged\\final.ragecs",
+        "sha256": "ff145bd47775f0e9872ea442e7d9d9fc1f3dbb58d8b1fc0e4fe1344f65150338",
+        "bytes": 47274,
+        "deleted": true
+      },
+      {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-small-kernels\\scene-final\\pending-hit.game",
+        "retainedOriginal": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-64hz\\accepted-converged\\pending-hit.game",
+        "sha256": "cfd32252f304509bb241bb1aea9305ed0b792ce0d17cc54217604cfe02d97dfe",
+        "bytes": 46870,
+        "deleted": true
+      }
+    ],
+    "deletedFiles": 742,
+    "deletedBytes": 199915063,
+    "sharedToolsAndNugetUntouched": true,
+    "originalAcceptedCheckpointsUntouched": true
+  },
+  "performedGpuConsoleNativeCi": false
+}

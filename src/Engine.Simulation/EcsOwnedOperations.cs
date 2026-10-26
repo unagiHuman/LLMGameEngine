@@ -6,14 +6,15 @@ public readonly record struct EcsComponentUpdate(EcsEntityHandle Handle, EcsComp
 
 public sealed partial class EcsWorld
 {
-    private EcsWorld(EcsWorld accepted)
+    private EcsWorld(EcsWorld accepted, bool detachStorage = false)
     {
-        // Definitions and registry bytes are private immutable data. Mutable allocator,
-        // sparse sets, pending FIFO, RNG and clock all belong to the independent copy.
+        // Public mutations always copy Storage before writing. Accepted Forks
+        // can therefore share the complete read-only state until the first
+        // transaction. The private owned-Step entrance explicitly detaches.
         _schemas = accepted._schemas; _systems = accepted._systems; _schemaMap = accepted._schemaMap;
         _registryBytes = accepted._registryBytes; _fingerprint = accepted._fingerprint;
         _scaleProfile = accepted._scaleProfile; _scaleLimits = accepted._scaleLimits; _scaleFingerprint = accepted._scaleFingerprint;
-        _state = accepted._state.Copy();
+        _state = detachStorage ? accepted._state.Copy() : accepted._state;
         if (ReferenceEquals(accepted._snapshotStorage, accepted._state))
         { _snapshotStorage = _state; _acceptedSnapshot = accepted._acceptedSnapshot; _acceptedSnapshotLength = accepted._acceptedSnapshotLength; }
     }

@@ -1,0 +1,9 @@
+{
+  "status": "passed",
+  "processId": 12800,
+  "runtime": "CoreCLR",
+  "buildHash": "bcd275635e8e5c1985167749f07d177a772f61ae4a4e27b6cc7927b3e698a141",
+  "failure": null,
+  "resources": null,
+  "largeCaptures": null
+}

@@ -1,0 +1,1052 @@
+{
+  "schema": 1,
+  "status": "passed",
+  "case": "cost",
+  "runtime": "CoreCLR",
+  "variant": "candidate",
+  "legacyPreparation": false,
+  "framework": ".NET 10.0.12",
+  "os": "Microsoft Windows 10.0.26200",
+  "architecture": "X64",
+  "processorCount": 16,
+  "dynamicCodeSupported": true,
+  "serverGc": false,
+  "vector128HardwareAccelerated": true,
+  "vector256HardwareAccelerated": true,
+  "avx2Supported": true,
+  "nativeAotTarget": "win-x64 default portable x64 instruction set; no IlcInstructionSet override",
+  "jitEnvironment": {
+    "DOTNET_TieredCompilation": null,
+    "COMPlus_TieredCompilation": null,
+    "DOTNET_TieredPGO": null,
+    "COMPlus_TieredPGO": null,
+    "DOTNET_TC_QuickJit": null,
+    "COMPlus_TC_QuickJit": null
+  },
+  "warmTicks": 32,
+  "measuredTicks": 32,
+  "timingEnabled": false,
+  "windows": [
+    {
+      "fixture": "dense64",
+      "bodies": 64,
+      "workers": 0,
+      "initialContacts": 1096,
+      "initialJoints": 0,
+      "startSaveSha256": "a63b1d93858d6165be9c9a8695b17afbefd01ee57029a79b694e421040cf2cb7",
+      "finalSaveSha256": "898c671b00206fdadc9814dfd3764f687c6d7b50dd5ec361a1e22bbdd297f675",
+      "untimedEventTraceSha256": "bafb022aec7ae0d9698e54c81ea8c5b0c7f461da54549daa3e8c9c863db1a3a2",
+      "windowMilliseconds": 1521.1534,
+      "meanMilliseconds": 47.527543749999985,
+      "medianMilliseconds": 44.4834,
+      "p95Milliseconds": 62.6748,
+      "maxMilliseconds": 69.1246,
+      "exceed15_625": 32,
+      "hostManagedAllThreadAllocatedBytes": 334337424,
+      "allocatedBytesPerTick": 10448044.5,
+      "collections": [
+        64,
+        60,
+        53
+      ],
+      "ticks": [
+        {
+          "wallMilliseconds": 45.3485,
+          "allocatedBytes": 10437280,
+          "gen0": 2,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 60.3516,
+          "allocatedBytes": 10450344,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 44.1069,
+          "allocatedBytes": 10437808,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 58.8439,
+          "allocatedBytes": 10456968,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 62.6748,
+          "allocatedBytes": 10450360,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 44.6237,
+          "allocatedBytes": 10436624,
+          "gen0": 2,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 43.9935,
+          "allocatedBytes": 10457232,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 44.7502,
+          "allocatedBytes": 10447344,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 44.0204,
+          "allocatedBytes": 10438624,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 43.3035,
+          "allocatedBytes": 10460400,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 41.9592,
+          "allocatedBytes": 10451384,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 43.269,
+          "allocatedBytes": 10438808,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 41.2164,
+          "allocatedBytes": 10469336,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 44.1908,
+          "allocatedBytes": 10448752,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 42.2238,
+          "allocatedBytes": 10445040,
+          "gen0": 3,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 43.3209,
+          "allocatedBytes": 10449872,
+          "gen0": 1,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 44.1698,
+          "allocatedBytes": 10445496,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 43.3406,
+          "allocatedBytes": 10442064,
+          "gen0": 3,
+          "gen1": 3,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 45.5643,
+          "allocatedBytes": 10450200,
+          "gen0": 1,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 59.9631,
+          "allocatedBytes": 10449904,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 55.7103,
+          "allocatedBytes": 10462408,
+          "gen0": 3,
+          "gen1": 3,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 46.1662,
+          "allocatedBytes": 10440008,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 44.4834,
+          "allocatedBytes": 10440616,
+          "gen0": 1,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 43.6551,
+          "allocatedBytes": 10451544,
+          "gen0": 3,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 44.2374,
+          "allocatedBytes": 10442200,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 44.4216,
+          "allocatedBytes": 10455816,
+          "gen0": 1,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 46.2421,
+          "allocatedBytes": 10442760,
+          "gen0": 3,
+          "gen1": 3,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 69.1246,
+          "allocatedBytes": 10445640,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 48.3643,
+          "allocatedBytes": 10453392,
+          "gen0": 1,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 45.5593,
+          "allocatedBytes": 10448528,
+          "gen0": 3,
+          "gen1": 3,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 44.4927,
+          "allocatedBytes": 10450480,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 47.1895,
+          "allocatedBytes": 10443304,
+          "gen0": 1,
+          "gen1": 1,
+          "gen2": 1
+        }
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "bodies": 64,
+      "workers": 4,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 864,
+        "velocityWaveJobRanges": 1092,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      },
+      "initialContacts": 1096,
+      "initialJoints": 0,
+      "startSaveSha256": "a63b1d93858d6165be9c9a8695b17afbefd01ee57029a79b694e421040cf2cb7",
+      "finalSaveSha256": "898c671b00206fdadc9814dfd3764f687c6d7b50dd5ec361a1e22bbdd297f675",
+      "untimedEventTraceSha256": "bafb022aec7ae0d9698e54c81ea8c5b0c7f461da54549daa3e8c9c863db1a3a2",
+      "windowMilliseconds": 2351.6287,
+      "meanMilliseconds": 73.48629062500001,
+      "medianMilliseconds": 71.4803,
+      "p95Milliseconds": 89.9562,
+      "maxMilliseconds": 91.44,
+      "exceed15_625": 32,
+      "hostManagedAllThreadAllocatedBytes": 395398904,
+      "allocatedBytesPerTick": 12356215.75,
+      "collections": [
+        50,
+        34,
+        34
+      ],
+      "ticks": [
+        {
+          "wallMilliseconds": 66.6749,
+          "allocatedBytes": 12378688,
+          "gen0": 2,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 68.3035,
+          "allocatedBytes": 12313144,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 70.3209,
+          "allocatedBytes": 12374272,
+          "gen0": 2,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 63.6481,
+          "allocatedBytes": 12287056,
+          "gen0": 1,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 85.1011,
+          "allocatedBytes": 12404072,
+          "gen0": 3,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 84.9076,
+          "allocatedBytes": 12408032,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 89.9562,
+          "allocatedBytes": 12341632,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 83.1172,
+          "allocatedBytes": 12468032,
+          "gen0": 1,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 80.8291,
+          "allocatedBytes": 12370040,
+          "gen0": 3,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 72.416,
+          "allocatedBytes": 12412144,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 71.4803,
+          "allocatedBytes": 12226216,
+          "gen0": 2,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 81.4086,
+          "allocatedBytes": 12442240,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 73.4478,
+          "allocatedBytes": 12194024,
+          "gen0": 1,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 91.44,
+          "allocatedBytes": 12472832,
+          "gen0": 2,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 76.1145,
+          "allocatedBytes": 12279216,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 74.7835,
+          "allocatedBytes": 12382960,
+          "gen0": 2,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 75.7597,
+          "allocatedBytes": 12458624,
+          "gen0": 1,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 68.651,
+          "allocatedBytes": 12376320,
+          "gen0": 3,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 63.9584,
+          "allocatedBytes": 12332032,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 76.8233,
+          "allocatedBytes": 12381824,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 62.362,
+          "allocatedBytes": 12263328,
+          "gen0": 1,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 76.1807,
+          "allocatedBytes": 12248576,
+          "gen0": 3,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 71.5699,
+          "allocatedBytes": 12378672,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 64.9989,
+          "allocatedBytes": 12296200,
+          "gen0": 2,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 67.32,
+          "allocatedBytes": 12428448,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 71.3648,
+          "allocatedBytes": 12453424,
+          "gen0": 2,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 67.1403,
+          "allocatedBytes": 12404304,
+          "gen0": 1,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 69.1081,
+          "allocatedBytes": 12222880,
+          "gen0": 3,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 68.3899,
+          "allocatedBytes": 12341456,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 74.3373,
+          "allocatedBytes": 12457624,
+          "gen0": 2,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "wallMilliseconds": 68.4581,
+          "allocatedBytes": 12321360,
+          "gen0": 2,
+          "gen1": 2,
+          "gen2": 2
+        },
+        {
+          "wallMilliseconds": 71.1896,
+          "allocatedBytes": 12314064,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        }
+      ]
+    },
+    {
+      "fixture": "coupled6",
+      "bodies": 6,
+      "workers": 0,
+      "initialContacts": 24,
+      "initialJoints": 3,
+      "startSaveSha256": "30411cb35910e91974d3c34f48d6b6e36cbdbdb71a2f8abbc55df6fda79a7b8e",
+      "finalSaveSha256": "f35531a5d7edf68093cbe20a08c8210f9403f71129a43f9cda939cb51498cfc7",
+      "untimedEventTraceSha256": "80db94dcb2c91785785ae0fb87262bd6f5447b326254e9a5125537f159ea3a9e",
+      "windowMilliseconds": 41.8327,
+      "meanMilliseconds": 1.3068843749999999,
+      "medianMilliseconds": 1.2057,
+      "p95Milliseconds": 1.5865,
+      "maxMilliseconds": 2.9951,
+      "exceed15_625": 0,
+      "hostManagedAllThreadAllocatedBytes": 5417080,
+      "allocatedBytesPerTick": 169283.75,
+      "collections": [
+        1,
+        0,
+        0
+      ],
+      "ticks": [
+        {
+          "wallMilliseconds": 1.1888,
+          "allocatedBytes": 165064,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.2973,
+          "allocatedBytes": 171152,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.2075,
+          "allocatedBytes": 171672,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.3599,
+          "allocatedBytes": 163272,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.259,
+          "allocatedBytes": 171456,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.2404,
+          "allocatedBytes": 171688,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.1659,
+          "allocatedBytes": 171432,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.1536,
+          "allocatedBytes": 163496,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.1937,
+          "allocatedBytes": 171472,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.1637,
+          "allocatedBytes": 171432,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.1415,
+          "allocatedBytes": 163768,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.1919,
+          "allocatedBytes": 171200,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.1632,
+          "allocatedBytes": 171920,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.1446,
+          "allocatedBytes": 171176,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.1656,
+          "allocatedBytes": 163256,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.2095,
+          "allocatedBytes": 172016,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.1852,
+          "allocatedBytes": 167280,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.3055,
+          "allocatedBytes": 171456,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.5193,
+          "allocatedBytes": 164584,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.352,
+          "allocatedBytes": 175224,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.1804,
+          "allocatedBytes": 168968,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.1529,
+          "allocatedBytes": 169272,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.1673,
+          "allocatedBytes": 169272,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.172,
+          "allocatedBytes": 169272,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.3966,
+          "allocatedBytes": 169272,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.3402,
+          "allocatedBytes": 169272,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.2057,
+          "allocatedBytes": 169272,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.5865,
+          "allocatedBytes": 169272,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.2915,
+          "allocatedBytes": 169272,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.4796,
+          "allocatedBytes": 169272,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 2.9951,
+          "allocatedBytes": 169272,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.2444,
+          "allocatedBytes": 169272,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        }
+      ]
+    },
+    {
+      "fixture": "coupled6",
+      "bodies": 6,
+      "workers": 4,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 12,
+        "velocityJobRanges": 12,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 6,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      },
+      "initialContacts": 24,
+      "initialJoints": 3,
+      "startSaveSha256": "30411cb35910e91974d3c34f48d6b6e36cbdbdb71a2f8abbc55df6fda79a7b8e",
+      "finalSaveSha256": "f35531a5d7edf68093cbe20a08c8210f9403f71129a43f9cda939cb51498cfc7",
+      "untimedEventTraceSha256": "80db94dcb2c91785785ae0fb87262bd6f5447b326254e9a5125537f159ea3a9e",
+      "windowMilliseconds": 26.879,
+      "meanMilliseconds": 0.83950625,
+      "medianMilliseconds": 0.7706,
+      "p95Milliseconds": 1.005,
+      "maxMilliseconds": 2.4061,
+      "exceed15_625": 0,
+      "hostManagedAllThreadAllocatedBytes": 7315832,
+      "allocatedBytesPerTick": 228619.75,
+      "collections": [
+        1,
+        0,
+        0
+      ],
+      "ticks": [
+        {
+          "wallMilliseconds": 0.8675,
+          "allocatedBytes": 230312,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7195,
+          "allocatedBytes": 229248,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7109,
+          "allocatedBytes": 228888,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7419,
+          "allocatedBytes": 228408,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7671,
+          "allocatedBytes": 227808,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7485,
+          "allocatedBytes": 227768,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7706,
+          "allocatedBytes": 229304,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7611,
+          "allocatedBytes": 228216,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7628,
+          "allocatedBytes": 228904,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7236,
+          "allocatedBytes": 228560,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7626,
+          "allocatedBytes": 230136,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7442,
+          "allocatedBytes": 228368,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7649,
+          "allocatedBytes": 229576,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7296,
+          "allocatedBytes": 228408,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7612,
+          "allocatedBytes": 228888,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7743,
+          "allocatedBytes": 228088,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.8853,
+          "allocatedBytes": 228088,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.8198,
+          "allocatedBytes": 228600,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7781,
+          "allocatedBytes": 228648,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7789,
+          "allocatedBytes": 228848,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.75,
+          "allocatedBytes": 228328,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.8934,
+          "allocatedBytes": 228896,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7712,
+          "allocatedBytes": 228000,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7939,
+          "allocatedBytes": 228648,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7887,
+          "allocatedBytes": 235296,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.8046,
+          "allocatedBytes": 214480,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.7474,
+          "allocatedBytes": 229656,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.8402,
+          "allocatedBytes": 229048,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.8631,
+          "allocatedBytes": 229304,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 0.8282,
+          "allocatedBytes": 229584,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 1.005,
+          "allocatedBytes": 213048,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "wallMilliseconds": 2.4061,
+          "allocatedBytes": 242872,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        }
+      ]
+    }
+  ],
+  "scope": "Four public World windows: dense64/coupled6 times serial/Jobs4, timing-OFF warm32/measured32. Optional timing-ON warm2/measured4 is separate and not requested by default. Normal JIT and natural GC, no forced collection. Constructor, Save/Load, getters, hash, JSON, new public-property observations and complete serial replay are outside windows. Discarded measured events are checked by untimed complete replay with the same final Save. Phase retained events are compared outside timing. Per-Tick clocks/GC/all-thread allocation add bookkeeping overhead. Narrow detail timers are coordinator ThreadStatic only and do not include worker Narrow calls; Tick boundary wall includes Complete. Overlapping phase fields are not added to total. Coupled6 remains an existing fallback numeric mode, not a Projection/wave speed proof. Portable x64 NativeAOT without instruction override; no GPU/host/64Hz certification."
+}

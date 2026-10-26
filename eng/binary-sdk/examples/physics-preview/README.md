@@ -1,0 +1,7 @@
+# Headless physics preview
+
+Generate `scene-game`, replace its Program.cs with this file and build with the pinned SDK. Run the resulting DLL with the fixed dotnet host. This generic body/world setup needs no graphics.
+
+Start with `Engine.Physics.PhysicsPreview.Run(world, ticks)`. It clones the complete saved World and calls its production Step. Optional `input: tick => new PhysicsPreviewInput(Impulses: [...])` supplies the same forces/impulses as normal Step at each absolute tick. Keep that callback pure; it must not modify the original World. Kinematic target/controller gameplay updates outside World.Step require their own game-level replay and are not simulated by this input callback.
+
+Results include each body's maximum angular speed and linear speed magnitude, maximum simultaneous geometric contact rows and minimum centre-position component margin to ±1024m, in raw Q32.32. Divide raw values by Fix64.Scale for display units. Samples include the initial state, integrated state, end of velocity solve and validated position phases. They do not certify every transient solver iterate, continuous TOI contact, or a rejected candidate. FailureTick is the absolute attempted tick (zero at a fresh World); CompletedTicks counts accepted Steps. Code/Message preserve the actual failure. FinalSnapshot holds the last accepted state. The source World and its saved state are unchanged, including on failure. This is authoring feedback, not a proof of future safety or a timing benchmark.

@@ -1,0 +1,63 @@
+{
+  "status": "superseded-before-verification",
+  "reason": "Strengthened actual prepared nonzero normal and surface friction warm reuse assertions after independent review",
+  "buildStatus": "passed",
+  "sourceFiles": 176,
+  "commands": [
+    {
+      "name": "CoreCLR-restore",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "restore",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-warm-merge-v1\\.work\\source\\src\\Engine.Physics.BatchedProbe\\Engine.Physics.BatchedProbe.csproj",
+        "-r",
+        "win-x64",
+        "-m:1",
+        "-nr:false",
+        "--artifacts-path",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-warm-merge-v1\\.work\\build-CoreCLR",
+        "-p:PublishAot=false",
+        "-p:NuGetAudit=false",
+        "-p:RestoreLockedMode=false",
+        "-p:RestorePackagesWithLockFile=false",
+        "-p:NuGetLockFilePath=C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-warm-merge-v1\\.work\\build-CoreCLR\\unused.lock.json",
+        "--source",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.cache\\nuget\\packages",
+        "-v:minimal"
+      ],
+      "exitCode": 0,
+      "milliseconds": 3148.2684
+    },
+    {
+      "name": "CoreCLR-build",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "build",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-warm-merge-v1\\.work\\source\\src\\Engine.Physics.BatchedProbe\\Engine.Physics.BatchedProbe.csproj",
+        "-r",
+        "win-x64",
+        "-m:1",
+        "-nr:false",
+        "--artifacts-path",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-warm-merge-v1\\.work\\build-CoreCLR",
+        "-p:PublishAot=false",
+        "-p:NuGetAudit=false",
+        "-p:RestoreLockedMode=false",
+        "-p:RestorePackagesWithLockFile=false",
+        "-p:NuGetLockFilePath=C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-warm-merge-v1\\.work\\build-CoreCLR\\unused.lock.json",
+        "-c",
+        "Release",
+        "--no-restore",
+        "-p:UseSharedCompilation=false",
+        "-o",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-warm-merge-v1\\products\\CoreCLR",
+        "-v:minimal"
+      ],
+      "exitCode": 0,
+      "milliseconds": 20742.5532
+    }
+  ],
+  "scope": "No verify or cost was executed for this intermediate product",
+  "removedUnusedBuildLedgerSha256": "7092d8493afbd5ac25f0c080b300af9824b02d0b72e0aaa6f9e9b6d50cd25478",
+  "removedUnusedBuildLedgerBytes": 37685
+}

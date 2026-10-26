@@ -12,6 +12,40 @@ void Reject(string code,Action action)
     throw new Exception("Expected "+code);
 }
 string output=args.Length==1?Path.GetFullPath(args[0]):throw new ArgumentException("new output directory");GameFormat.NewDirectory(output);
+var measureBefore=WindowsTextRasterizer.NativeObservation();
+var compact=WindowsTextRasterizer.Measure("A",new(Width:512,Height:128,FontSize:20));
+Check(compact.Fits&&compact.RequiredWidth<512&&compact.RequiredHeight<128,"measure returns actual dimensions rather than canvas");
+var aligned=WindowsTextRasterizer.Measure("A",new(Width:512,Height:128,FontSize:20,Alignment:TextAlignment.Center));
+Check(aligned.Fits&&aligned.RequiredWidth==compact.RequiredWidth,"alignment does not inflate required extent");
+var narrow=new TextCookOptions(Width:80,Height:48,FontSize:32,Wrap:false);
+var measurement=WindowsTextRasterizer.Measure("A long generic label",narrow);
+Check(!measurement.Fits&&measurement.RequiredWidth>narrow.Width,"measurement predicts width overflow");
+Check(WindowsTextRasterizer.NativeObservation().Live==measureBefore.Live,"measurement releases native resources");
+try{WindowsTextRasterizer.Cook("A long generic label",narrow);throw new Exception("overflow accepted");}
+catch(TextAssetException e)when(e.Code=="TEXT_LAYOUT_OVERFLOW"){Check(e.Message.Contains("requiredWidth=")&&e.Message.Contains("Width=80"),"overflow includes actual and required dimensions");}
+var fitted=WindowsTextRasterizer.Fit("A long generic label",narrow);
+Check(fitted.FontSize<narrow.FontSize&&!WindowsTextRasterizer.Cook("A long generic label",fitted).Metrics.Clipped,"explicit fit cooks without clipping");
+Check(WindowsTextRasterizer.Cook("A long generic label",narrow with{AllowClipping=true}).Metrics.Clipped,"explicit clip remains opt in");
+try{WindowsTextRasterizer.Measure("label",narrow with{Width=1025});throw new Exception("option accepted");}
+catch(TextAssetException e)when(e.Code=="TEXT_OPTIONS"){Check(e.Message.Contains("Width=1025")&&e.Message.Contains("1..1024"),"options identify field value bound");}
+var wrapped=WindowsTextRasterizer.Measure("generic label generic label",new(Width:128,Height:256,FontSize:20,Wrap:true));
+Check(wrapped.Fits&&wrapped.LineCount>1,"explicit wrapping measured");
+Reject("TEXT_LAYOUT_OVERFLOW",()=>WindowsTextRasterizer.Fit("generic label",new(Width:12,Height:12,FontSize:32),minimumFontSize:16));
+var adviceBefore=WindowsTextRasterizer.NativeObservation();
+var tinyOptions=new TextCookOptions(FontSize:32,Width:80,Height:20,Wrap:false);
+var advice=WindowsTextRasterizer.FitWithCanvasAdvice("Generic status label",tinyOptions,minimumFontSize:18);
+Check(!advice.Fits&&advice.Code=="TEXT_LAYOUT_OVERFLOW"&&advice.RequiredCanvasWidth>tinyOptions.Width,"minimum-font canvas advice");
+var retainedAdvice = new TextAssetException(advice);
+Check(retainedAdvice.Code==advice.Code && retainedAdvice.Message==advice.Message
+    && ReferenceEquals(retainedAdvice.Advice,advice) && retainedAdvice.Advice.RequiredCanvasWidth==advice.RequiredCanvasWidth
+    && retainedAdvice.Advice.RequiredCanvasHeight==advice.RequiredCanvasHeight,"exception preserves complete text advice and dimensions");
+Check(advice.SuggestedCanvasOptions is not null&&WindowsTextRasterizer.Measure("Generic status label",advice.SuggestedCanvasOptions).Fits,"canvas suggestion remeasured");
+Check(!WindowsTextRasterizer.Cook("Generic status label",advice.SuggestedCanvasOptions).Metrics.Clipped,"explicit canvas adoption without clipping");
+var impossible=WindowsTextRasterizer.FitWithCanvasAdvice(new string('W',1000),tinyOptions,minimumFontSize:18);
+Check(!impossible.Fits&&impossible.RequiredCanvasWidth>1024&&impossible.SuggestedCanvasOptions is null,"oversize suggestion rejected without raising bound");
+Reject("TEXT_OPTIONS",()=>WindowsTextRasterizer.FitWithCanvasAdvice("label",tinyOptions with{Width=1025}));
+Check(WindowsTextRasterizer.FitWithCanvasAdvice("OK",new(Width:256,Height:64),12).Fits,"fit advice success");
+Check(WindowsTextRasterizer.NativeObservation().Live==adviceBefore.Live,"canvas advice native handles recovered");
 var before=WindowsTextRasterizer.NativeObservation();
 var jp=WindowsTextRasterizer.Cook("日本語の描画\n海の夕景と自由な視点",new(Width:640,Height:160,FontSize:40));
 Png.Write(Path.Combine(output,"japanese.png"),jp.Texture.Rgba,jp.Texture.Width,jp.Texture.Height);

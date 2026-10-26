@@ -1,0 +1,38 @@
+{
+  "status": "passed",
+  "phase": "19.1",
+  "baseCommit": "6b4b219",
+  "sourceFiles": 174,
+  "selectedSubsteps": 1,
+  "selectedVelocityIterations": 8,
+  "selection": "Fixed quality order, no timing-based selection",
+  "publicDefaultsChanged": false,
+  "coreBuildWarnings": 0,
+  "coreBuildErrors": 0,
+  "verifyOriginalSha256": "0dd419bb16100cde8ee5a8301b8d29faeb64985404fca10b7152720ca5cb5ad2",
+  "exactSerialJobs4ComparedTicks": 320,
+  "additionalWorkerComparedTicks": 32,
+  "loadForkSuffixSteps": 48,
+  "lateFailureDrainAndRetry": "passed",
+  "main": {
+    "CoreCLR": {
+      "denseBaselineMs": 38.23466875,
+      "denseSelectedMs": 12.47380625,
+      "denseSelectedMaxMs": 19.1697,
+      "ragBaselineMs": 4.6252,
+      "ragSelectedMs": 1.86256875
+    },
+    "NativeAOT": {
+      "denseBaselineMs": 55.46175625,
+      "denseSelectedMs": 18.21719375,
+      "denseSelectedMaxMs": 19.2553,
+      "ragBaselineMs": 6.78075625,
+      "ragSelectedMs": 1.95866875
+    }
+  },
+  "stable64HzCertified": false,
+  "privateCacheRemovedBytes": 167182530,
+  "duplicateOriginalRemovedBytes": 502898,
+  "scope": "Explicit Surface/Swept/LocalBlocks/Colored budget on short fixed fixtures; no defaults/Game/ECS/host/512/long-term claim",
+  "next": "19.2a structural schedule reuse; separate frozen products"
+}

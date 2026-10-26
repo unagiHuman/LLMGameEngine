@@ -1,0 +1,434 @@
+diff --git a/src/Engine.Physics.RiceProbe/Program.AdaptiveExplorationFixtures.cs b/src/Engine.Physics.RiceProbe/Program.AdaptiveExplorationFixtures.cs
+new file mode 100644
+--- /dev/null
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveExplorationFixtures.cs
+@@ -0,0 +1,197 @@
++using System.Reflection;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Engine.Core.Jobs;
++using Engine.Physics.Grains;
++
++internal sealed record RiceAdaptiveExplorationFixtureReport(bool Passed, string Scope,
++    int SuccessCases, int OverflowCases, int DispatchCases, int LifecycleCases,
++    int ResultBytes, int ResultCapacity, long FixedResultPayloadBytes,
++    long Dispatches, long Batches, long Predicates, string[] Failures);
++[JsonSerializable(typeof(RiceAdaptiveExplorationFixtureReport))]
++internal partial class RiceExplorationJson : JsonSerializerContext { }
++
++internal static partial class Program
++{
++    private static int RunAdaptiveExplorationFixtures(string output)
++    {
++        const int count = 48, pairs = count * (count - 1) / 2;
++        const long s = FixtureUnit;
++        var access = new PreparationAccess(); var failures = new List<string>();
++        int success = 0, overflow = 0, dispatch = 0, lifecycle = 0;
++        long dispatches = 0, batches = 0, predicates = 0;
++        void Check(string name, bool passed) => PreparationCheck(failures, name, passed);
++        void PairField(object pair, string name, object value)
++            => access.PairType.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(pair, value);
++        RiceGrainWorld World(bool repeated = false)
++        {
++            var world = access.World(count);
++            var positions = access.Get<GrainVector[]>(world, "candidatePosition");
++            var velocities = access.Get<GrainVector[]>(world, "candidateVelocity");
++            for (int body = 0; body < count; body++)
++            {
++                positions[body] = new((body % 8) * s / 2, (body / 8) * s / 2, 0);
++                velocities[body] = new((body % 5 - 2) * 2 * s, (body % 3 - 1) * s, 0);
++            }
++            positions[1] = new(s / 4, 0, 0);
++            var slots = access.Get<Array>(world, "adaptivePairSlots");
++            var mapping = access.Get<int[]>(world, "adaptivePairMapping");
++            var queue = access.Get<int[]>(world, "adaptivePairQueue");
++            int at = 0;
++            for (int a = 0; a < count; a++) for (int b = a + 1; b < count; b++)
++            {
++                object pair = Activator.CreateInstance(access.PairType)!;
++                PairField(pair, "A", repeated ? 0 : a); PairField(pair, "B", repeated ? 1 : b);
++                PairField(pair, "ContactSlot", -2); PairField(pair, "ActiveIndex", -1);
++                PairField(pair, "NextA", -1); PairField(pair, "NextB", -1);
++                PairField(pair, "RosterIndex", at);
++                slots.SetValue(pair, at); mapping[at] = queue[at] = at; at++;
++            }
++            access.Set(world, "adaptivePairCount", pairs); access.Set(world, "adaptiveMappedPairCount", pairs);
++            access.Set(world, "adaptiveQueueCount", pairs);
++            access.Set(world, "adaptiveDiscoveryStep", new GrainScalar(s / 4));
++            return world;
++        }
++        void Configure(RiceGrainWorld world, int workers, JobScheduler? scheduler)
++        {
++            access.Set(world, "adaptiveExplorationWorkers", workers);
++            access.Set(world, "adaptiveExplorationScheduler", scheduler!);
++        }
++        bool SameArray(Array actual, Array expected)
++        {
++            if (actual.Length != expected.Length) return false;
++            for (int index = 0; index < actual.Length; index++)
++                if (!Equals(actual.GetValue(index), expected.GetValue(index))) return false;
++            return true;
++        }
++        bool Same(RiceGrainWorld actual, RiceGrainWorld expected)
++        {
++            bool same = actual.Save().AsSpan().SequenceEqual(expected.Save()) && actual.LastStatistics == expected.LastStatistics
++                && actual.LastAdaptiveWork == expected.LastAdaptiveWork && actual.LastAdaptiveCoverageWork == expected.LastAdaptiveCoverageWork;
++            foreach (string field in new[] { "adaptivePairSlots", "adaptiveActivePairs", "adaptiveMinimumExpiry", "adaptiveExpiryChanged",
++                "adaptiveCurrentAllowances", "adaptiveCurrentAllowanceValid", "adaptivePreparedPairRanks", "persistentContacts",
++                "workingPersistentContacts", "activePersistent", "activePersistentFlags", "persistentKeys", "persistentSlots", "persistentStamps", "persistentEnabled", "sphereNormalRows", "candidatePosition", "candidateVelocity" })
++                same &= SameArray(access.Get<Array>(actual, field), access.Get<Array>(expected, field));
++            foreach (string field in new[] { "adaptivePairRechecks", "adaptiveDensePairVisits", "adaptiveDirtyBodies",
++                "adaptiveActivePairVisits", "adaptiveNegativeProofReuses", "adaptiveCurrentAllowanceEvaluations",
++                "adaptiveCurrentAllowanceReuses", "sphereSeparationProofReuses", "manifoldRefreshes", "reusedManifolds",
++                "adaptiveActiveCount", "adaptiveCurrentSeparated", "activePersistentCount", "persistentContactCount", "workingPersistentContactCount" })
++                same &= Equals(access.Get<object>(actual, field), access.Get<object>(expected, field));
++            return same;
++        }
++        string? Error(Action action)
++        {
++            try { action(); return null; }
++            catch (TargetInvocationException exception) when (exception.InnerException is not null)
++            { return exception.InnerException.GetType().Name; }
++            catch (Exception exception) { return exception.GetType().Name; }
++        }
++        int Dense(RiceGrainWorld world)
++        {
++            object?[] arguments = [0, count];
++            access.Method("PrepareDenseAdaptivePairs", 2).Invoke(world, arguments);
++            return (int)arguments[0]!;
++        }
++        int Queued(RiceGrainWorld world)
++        {
++            var queue = access.Get<int[]>(world, "adaptivePairQueue");
++            bool ready = (bool)access.Invoke(world, "PrepareAdaptiveExploration", queue, pairs, false)!;
++            int tests = 0;
++            for (int index = 0; index < pairs; index++)
++            {
++                object?[] arguments = ready ? [queue[index], tests, index] : [queue[index], tests];
++                access.Method(ready ? "RecheckAdaptiveExplorationPair" : "RecheckAdaptivePair", arguments.Length).Invoke(world, arguments);
++                tests = (int)arguments[1]!;
++            }
++            return tests;
++        }
++        for (int workers = 1; workers <= 4; workers *= 2)
++        {
++            using var pool = workers == 1 ? null : new JobScheduler(workers);
++            var actual = World(); var expected = World(); Configure(actual, workers, pool);
++            int actualTests = Dense(actual), expectedTests = Dense(expected);
++            Check($"dense-first-worker-{workers}", actualTests == expectedTests && Same(actual, expected)); success++;
++            actualTests = Dense(actual); expectedTests = Dense(expected);
++            Check($"dense-retained-proof-worker-{workers}", actualTests == expectedTests && Same(actual, expected)); success++;
++            Check($"dense-predicate-skip-worker-{workers}", workers == 1
++                || access.Get<long>(actual, "adaptiveExplorationPredicates") < 2L * pairs);
++            dispatches += access.Get<long>(actual, "adaptiveExplorationDispatches");
++            batches += access.Get<long>(actual, "adaptiveExplorationBatches");
++            predicates += access.Get<long>(actual, "adaptiveExplorationPredicates");
++            actual = World(); expected = World(); Configure(actual, workers, pool);
++            Check($"queue-canonical-worker-{workers}", Queued(actual) == Queued(expected) && Same(actual, expected)); success++;
++            Check($"worker-{workers}-authority-published-only-by-caller", actual.Tick == expected.Tick);
++            access.Set(actual, "adaptiveQueueCount", 0);
++            Check($"small-fallback-worker-{workers}", !(bool)access.Invoke(actual, "PrepareAdaptiveExploration", new int[8], 8, false)!);
++            lifecycle++;
++        }
++        // Multiple independently failing lanes must be fully drained; the first
++        // roster failure and every prior authority write match the serial code.
++        foreach (int workers in new[] { 2, 4 })
++        {
++            using var pool = new JobScheduler(workers);
++            var actual = World(true); var expected = World(true); Configure(actual, workers, pool);
++            foreach (var world in new[] { actual, expected })
++            {
++                var positions = access.Get<GrainVector[]>(world, "candidatePosition");
++                positions[0] = default; positions[1] = new(2 * s, 0, 0);
++                positions[2] = new(long.MinValue, 0, 0); positions[3] = new(0, long.MinValue, 0);
++                Array.Clear(access.Get<GrainVector[]>(world, "candidateVelocity"));
++                var slots = access.Get<Array>(world, "adaptivePairSlots");
++                object firstFailure = slots.GetValue(7)!; PairField(firstFailure, "B", 2); slots.SetValue(firstFailure, 7);
++                object laterFailure = slots.GetValue(800)!; PairField(laterFailure, "B", 3); slots.SetValue(laterFailure, 800);
++            }
++            string? actualError = Error(() => Dense(actual)), expectedError = Error(() => Dense(expected));
++            Check($"overflow-first-lane-partial-worker-{workers}", actualError == nameof(OverflowException)
++                && actualError == expectedError && Same(actual, expected)
++                && access.Get<long>(actual, "adaptivePairRechecks") == 8);
++            overflow++;
++            foreach (var world in new[] { actual, expected })
++            {
++                var positions = access.Get<GrainVector[]>(world, "candidatePosition");
++                positions[2] = new(3 * s, 0, 0); positions[3] = new(4 * s, 0, 0);
++            }
++            Check($"overflow-drain-retry-worker-{workers}", Dense(actual) == Dense(expected) && Same(actual, expected));
++            lifecycle++;
++        }
++        {
++            var world = World(); byte[] authority = world.Save();
++            Configure(world, 3, null);
++            Check("invalid-workers-rejected", Error(() => Dense(world)) == "RigidBodyException" && world.Save().AsSpan().SequenceEqual(authority)); dispatch++;
++            Configure(world, 2, null);
++            Check("missing-pool-rejected", Error(() => Dense(world)) == "RigidBodyException" && world.Save().AsSpan().SequenceEqual(authority)); dispatch++;
++            using (var wrong = new JobScheduler(4))
++            {
++                Configure(world, 2, wrong);
++                Check("mismatched-pool-rejected", Error(() => Dense(world)) == "RigidBodyException" && world.Save().AsSpan().SequenceEqual(authority)); dispatch++;
++            }
++            var disposed = new JobScheduler(2); disposed.Dispose(); Configure(world, 2, disposed);
++            Check("disposed-pool-rejected", Error(() => Dense(world)) == nameof(ObjectDisposedException)
++                && world.Save().AsSpan().SequenceEqual(authority)); dispatch++;
++            using var replacement = new JobScheduler(2); Configure(world, 2, replacement);
++            Check("failed-dispatch-retry-drained", Error(() => Dense(world)) is null
++                && world.Save().AsSpan().SequenceEqual(authority)); lifecycle++;
++        }
++        // A worker callback cannot recursively dispatch the same scheduler.
++        // Core must drain the graph before returning the failure and retry.
++        using (var pool = new JobScheduler(2))
++        {
++            var world = World(); Configure(world, 2, pool); byte[] authority = world.Save();
++            var graph = new JobGraph(); graph.Add(() => Dense(world));
++            Check("nested-worker-dispatch-rejected", Error(() => pool.Schedule(graph).Complete()) == nameof(JobExecutionException)
++                && world.Save().AsSpan().SequenceEqual(authority)); dispatch++;
++            Check("nested-worker-drain-retry", Error(() => Dense(world)) is null); lifecycle++;
++        }
++        // Read a concrete private helper without dynamically instantiating
++        // a generic Unsafe.SizeOf<T> reflection method.
++        int resultBytes = (int)access.Invoke(World(), "AdaptiveExplorationResultBytes")!;
++        var report = new RiceAdaptiveExplorationFixtureReport(failures.Count == 0,
++            "Private opt-in current predicate lanes only; canonical append/proof/checked failures; caller-owned Core pool; no Save/public-work schema change",
++            success, overflow, dispatch, lifecycle, resultBytes, 65536, (long)resultBytes * 65536,
++            dispatches, batches, predicates, failures.ToArray());
++        File.WriteAllText(Path.Combine(output, "exploration-fixtures.json"),
++            JsonSerializer.Serialize(report, RiceExplorationJson.Default.RiceAdaptiveExplorationFixtureReport));
++        Console.WriteLine($"Exploration fixtures: {success} success, {overflow} overflow, {dispatch} dispatch, {lifecycle} lifecycle; failures {failures.Count}");
++        return failures.Count == 0 ? 0 : 1;
++    }
++}
+diff --git a/src/Engine.Physics.RiceProbe/Program.cs b/src/Engine.Physics.RiceProbe/Program.cs
+--- a/src/Engine.Physics.RiceProbe/Program.cs
++++ b/src/Engine.Physics.RiceProbe/Program.cs
+@@ -35,7 +35,7 @@
+     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
+     private static int Main(string[] args)
+     {
+-        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics"];
++        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--exploration-fixtures", "--ccd-diagnostics"];
+         var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
+         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
+         for (int i = 0; i < args.Length; i++)
+@@ -73,6 +73,14 @@
+         if (ccdDiagnostics && solver != RiceSolverMode.SphereCcd) throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
+         if (ccdDiagnostics && (flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--local-fixtures")))
+             throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
++        if (flags.ContainsKey("--exploration-fixtures"))
++        {
++            if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
++                || ccdDiagnostics || switches.Any(key => key != "--exploration-fixtures" && key.EndsWith("-fixtures", StringComparison.Ordinal) && flags.ContainsKey(key)))
++                throw new ArgumentException("RICE_EXPLORATION_FIXTURE_OPTIONS");
++            Directory.CreateDirectory(output);
++            return RunAdaptiveExplorationFixtures(output);
++        }
+         if (flags.ContainsKey("--projection-fixtures"))
+         {
+             if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
+diff --git a/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs b/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
+@@ -114,6 +114,7 @@
+         BeginAdaptiveSupport();
+         if (resetWork)
+         {
++            ResetAdaptiveExplorationWork();
+             adaptiveDirtyBodies = adaptiveIncidentVisits = adaptivePairRechecks = 0;
+             adaptiveCandidateSyncs = adaptiveCandidateMappings = adaptiveNegativeProofReuses = adaptiveActivePairVisits = adaptiveDensePairVisits = adaptiveGuardProofReuses = adaptiveSupportRowChecks = adaptiveSupportSolves = 0;
+             adaptiveFutureRows = adaptiveLocalUpdates = 0;
+@@ -208,12 +209,14 @@
+         // Discovery writes disjoint pair-owned witnesses, without applying any
+         // impulse. The caller orders ALL active rows canonically before solving.
+         // Sorting this discovery queue would not change authority.
++        bool explorationPrepared = PrepareAdaptiveExploration(adaptivePairQueue, adaptiveQueueCount, false);
+         int separatedVisits = 0;
+         for (int at = 0; at < adaptiveQueueCount; at++)
+         {
+             int slot = adaptivePairQueue[at];
+             if (adaptivePairSlots[slot].State == AdaptivePairState.Separated) separatedVisits++;
+-            RecheckAdaptivePair(slot, ref tests);
++            if (explorationPrepared) RecheckAdaptiveExplorationPair(slot, ref tests, at);
++            else RecheckAdaptivePair(slot, ref tests);
+         }
+         long retained = initiallySeparated - separatedVisits;
+         adaptiveNegativeProofReuses += retained;
+@@ -249,6 +252,7 @@
+         adaptiveDirtyBodies += dirty;
+         adaptiveActivePairVisits += adaptiveActiveCount;
+         Array.Fill(adaptiveMinimumExpiry, long.MaxValue);
++        bool explorationPrepared = PrepareAdaptiveExploration(adaptivePairMapping, adaptiveMappedPairCount, true);
+         for (int p = 0; p < adaptiveMappedPairCount; p++)
+         {
+             int slot = adaptivePairMapping[p]; ref var pair = ref adaptivePairSlots[slot];
+@@ -257,6 +261,7 @@
+                 && CurrentAdaptiveAllowance(pair.A) < pair.ExpiryA
+                 && CurrentAdaptiveAllowance(pair.B) < pair.ExpiryB)
+             { adaptiveNegativeProofReuses++; sphereSeparationProofReuses++; }
++            else if (explorationPrepared) RecheckAdaptiveExplorationPair(slot, ref tests, p);
+             else RecheckAdaptivePair(slot, ref tests);
+             // Recheck changes only this pair's state/expiry. Fold the endpoint
+             // minimum rebuild into the same ordered discovery pass.
+diff --git a/src/Engine.Physics/Grains/RiceGrainAdaptiveExploration.cs b/src/Engine.Physics/Grains/RiceGrainAdaptiveExploration.cs
+new file mode 100644
+--- /dev/null
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveExploration.cs
+@@ -0,0 +1,157 @@
++using Engine.Core.Jobs;
++using System.Runtime.ExceptionServices;
++
++namespace Engine.Physics.Grains;
++
++public sealed partial class RiceGrainWorld
++{
++    // Experimental opt-in only. The probe/harness owns and drains/disposes
++    // this reusable pool; worlds never allocate or retain worker Threads.
++    private int adaptiveExplorationWorkers = 1;
++    private JobScheduler? adaptiveExplorationScheduler = null;
++    private const int AdaptiveExplorationMinimumPairs = 1024;
++    private struct AdaptiveExplorationResult
++    {
++        internal GrainVector Delta;
++        internal ulong CurrentSquare;
++        internal ExceptionDispatchInfo? Failure;
++        internal bool Evaluated, AxisNear, CurrentContact, FutureContact;
++    }
++    private AdaptiveExplorationResult[] adaptiveExplorationResults = [];
++    private JobGraph? adaptiveExplorationGraph;
++    private int adaptiveExplorationGraphWorkers;
++    private int[] adaptiveExplorationSlots = [];
++    private int adaptiveExplorationCount;
++    private bool adaptiveExplorationDense;
++    private readonly int[] adaptiveExplorationLaneEvaluations = new int[4];
++    private long adaptiveExplorationDispatches, adaptiveExplorationBatches, adaptiveExplorationPredicates;
++    private long adaptiveExplorationSerialFallbackCalls, adaptiveExplorationSerialFallbackPairs;
++
++    private static int AdaptiveExplorationResultBytes()
++        => System.Runtime.CompilerServices.Unsafe.SizeOf<AdaptiveExplorationResult>();
++
++    private void ResetAdaptiveExplorationWork()
++    {
++        adaptiveExplorationDispatches = adaptiveExplorationBatches = adaptiveExplorationPredicates = 0;
++        adaptiveExplorationSerialFallbackCalls = adaptiveExplorationSerialFallbackPairs = 0;
++    }
++
++    private bool PrepareAdaptiveExploration(int[] slots, int count, bool dense)
++    {
++        int workers = adaptiveExplorationWorkers;
++        if (workers is not (1 or 2 or 4)
++            || workers != 1 && (adaptiveExplorationScheduler is null || adaptiveExplorationScheduler.WorkerCount != workers))
++            throw new RigidBodyException("RICE_ADAPTIVE_EXPLORATION_WORKERS");
++        if (workers == 1 || SolverMode != RiceSolverMode.SphereAdaptive || count < AdaptiveExplorationMinimumPairs)
++        {
++            adaptiveExplorationSerialFallbackCalls++;
++            adaptiveExplorationSerialFallbackPairs += count;
++            return false;
++        }
++        if (adaptiveExplorationResults.Length == 0)
++            adaptiveExplorationResults = new AdaptiveExplorationResult[AdaptivePairCapacity];
++        if (adaptiveExplorationGraph is null || adaptiveExplorationGraphWorkers != workers)
++        {
++            var graph = new JobGraph();
++            for (int lane = 0; lane < workers; lane++)
++            {
++                int capturedLane = lane;
++                graph.Add(() => ExecuteAdaptiveExplorationLane(capturedLane));
++            }
++            adaptiveExplorationGraph = graph;
++            adaptiveExplorationGraphWorkers = workers;
++        }
++        adaptiveExplorationSlots = slots; adaptiveExplorationCount = count; adaptiveExplorationDense = dense;
++        Array.Clear(adaptiveExplorationLaneEvaluations);
++        // Completion drains every callback, even when dispatch fails. Only
++        // private result cells are touched before canonical serial publication.
++        adaptiveExplorationScheduler!.Schedule(adaptiveExplorationGraph).Complete();
++        adaptiveExplorationDispatches++; adaptiveExplorationBatches += workers;
++        for (int lane = 0; lane < workers; lane++) adaptiveExplorationPredicates += adaptiveExplorationLaneEvaluations[lane];
++        return true;
++    }
++
++    private void ExecuteAdaptiveExplorationLane(int lane)
++    {
++        int first = (int)((long)adaptiveExplorationCount * lane / adaptiveExplorationGraphWorkers);
++        int end = (int)((long)adaptiveExplorationCount * (lane + 1) / adaptiveExplorationGraphWorkers);
++        int evaluations = 0;
++        for (int index = first; index < end; index++)
++        {
++            ref var result = ref adaptiveExplorationResults[index]; result = default;
++            ref readonly var pair = ref adaptivePairSlots[adaptiveExplorationSlots[index]];
++            try
++            {
++                // This is pure read-only proof selection. The caller still
++                // performs the original allowance calls, short-circuiting and
++                // counters in roster order before deciding to consume a result.
++                if (adaptiveExplorationDense && pair.State == AdaptivePairState.Separated
++                    && AdaptiveExplorationAllowance(pair.A) < pair.ExpiryA
++                    && AdaptiveExplorationAllowance(pair.B) < pair.ExpiryB) continue;
++                evaluations++;
++                long reach = 2 * Radius + S / 10;
++                var delta = candidatePosition[pair.B] - candidatePosition[pair.A];
++                bool axisNear = Math.Abs(delta.XRaw) <= reach + 4 && Math.Abs(delta.YRaw) <= reach + 4 && Math.Abs(delta.ZRaw) <= reach + 4;
++                ulong square = axisNear ? Squared(delta) : 0;
++                bool currentContact = axisNear && square <= (ulong)(reach * reach);
++                bool futureContact = false;
++                if (!currentContact)
++                {
++                    var predicted = (candidateVelocity[pair.B] - candidateVelocity[pair.A]) * adaptiveDiscoveryStep;
++                    futureContact = AdaptiveFutureImpact(delta, predicted);
++                }
++                result.Delta = delta; result.CurrentSquare = square;
++                result.AxisNear = axisNear; result.CurrentContact = currentContact; result.FutureContact = futureContact;
++                result.Evaluated = true;
++            }
++            catch (Exception exception) { result.Failure = ExceptionDispatchInfo.Capture(exception); }
++        }
++        adaptiveExplorationLaneEvaluations[lane] = evaluations;
++    }
++
++    private long AdaptiveExplorationAllowance(int body)
++        => adaptiveCurrentAllowanceValid[body] ? adaptiveCurrentAllowances[body]
++            : checked(adaptiveMovementClocks[body] + adaptivePendingMovement[body]);
++
++    private void RecheckAdaptiveExplorationPair(int slot, ref int tests, int index)
++    {
++        adaptivePairRechecks++;
++        ref var pair = ref adaptivePairSlots[slot];
++        int a = pair.A, b = pair.B; long reach = 2 * Radius + S / 10;
++        ref readonly var result = ref adaptiveExplorationResults[index];
++        // Workers have no authority writes. Replay the first predicate failure
++        // only when this exact slot reaches the old canonical Recheck boundary.
++        result.Failure?.Throw();
++        if (!result.Evaluated) throw new RigidBodyException("RICE_ADAPTIVE_EXPLORATION_RESULT");
++        var delta = result.Delta;
++        bool axisNear = result.AxisNear, currentContact = result.CurrentContact, futureContact = result.FutureContact;
++        ulong? currentSquare = axisNear ? result.CurrentSquare : null;
++        if (!futureContact && !axisNear)
++        {
++            CertifyAdaptiveSeparatedPair(slot, delta, reach);
++            return;
++        }
++        int first = pair.ContactSlot;
++        if (first == -2) pair.ContactSlot = first = FindPersistent(a, b, 0);
++        // Positive warm correspondence always precedes a negative proof.
++        if (first >= 0 && PersistentPairDriftValid(first, delta))
++        {
++            reusedManifolds++; ActivatePersistent(first);
++            SetAdaptiveActive(slot, AdaptivePairState.Active); return;
++        }
++        if (!futureContact && pair.State == AdaptivePairState.Separated
++            && Manhattan(delta - pair.RelativePosition) < pair.Margin)
++        {
++            adaptiveNegativeProofReuses++; sphereSeparationProofReuses++;
++            CertifyAdaptiveSeparatedPair(slot, delta, reach); return;
++        }
++        manifoldRefreshes++; tests++;
++        if (futureContact || currentContact)
++        {
++            pair.ContactSlot = AppendPersistentPair(a, b, 0, candidatePosition[a], candidatePosition[b], delta, first, currentSquare);
++            SetAdaptiveActive(slot, AdaptivePairState.Active);
++        }
++        else CertifyAdaptiveSeparatedPair(slot, delta, reach);
++    }
++
++}

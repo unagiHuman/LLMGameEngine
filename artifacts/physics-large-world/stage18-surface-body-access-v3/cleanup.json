@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "removedBytes": 163389167,
+  "removedTargets": [
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-surface-body-access-v3\\.work",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-surface-body-access-v3\\products"
+  ],
+  "retainedFiles": 16,
+  "retainedBytes": 221362,
+  "sharedToolsAndPackagesDeleted": false
+}

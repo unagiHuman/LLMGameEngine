@@ -1,0 +1,43 @@
+{
+  "status": "failed",
+  "failure": "Focused report failed; retain raw identities and stop before further Native/Cost",
+  "action": "Verify",
+  "variant": "Both",
+  "runtime": "CoreCLR",
+  "gitHead": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+  "stage": "Step1",
+  "requestedBaseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+  "baseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+  "commands": [
+    {
+      "name": "CoreCLR-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v2\\baseline\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "position17",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v2\\final\\verify\\CoreCLR\\baseline\\result"
+      ],
+      "exitCode": 1,
+      "elapsedMilliseconds": 3279.3796
+    }
+  ],
+  "results": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "report": "final/verify/CoreCLR/baseline/result/report.json",
+      "reportSha256": "6daa1e0529f04c1cedc6ee12676ad598c77c807ed3510fd12d2dc13ca23ed01a",
+      "productLedgerSha256": "d4daf9d5f0b5b297199e3e33cc681c58cead994b401c29a2d8a864e158f21790",
+      "sourceAndProductHeld": true,
+      "status": "failed",
+      "authorityEqual": false
+    }
+  ],
+  "scope": "Stage17 sequential solver experiments; only Step1 position pure math is implemented here. Immutable predecessor/current source and same diagnostic overlay. Source/product SHA held, new focused position17 quality before Cost. Native requires same frozen Core Verify+Cost and explicit root decision. Two Jobs4 cells warm32/measured32 natural GC/JIT; Save/getters/reflection/JSON outside timing. No original full Body copy removal, preceding case/suite rerun, later stage premature execution or favorable timing search."
+}

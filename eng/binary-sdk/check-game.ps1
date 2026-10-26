@@ -1,0 +1,53 @@
+#Requires -Version 7.0
+[CmdletBinding()]
+param([string]$Project='.',[switch]$Gpu,[switch]$Smoke,[string]$Script,
+      [ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',[string]$SelfCheckScript,[string]$Dotnet)
+$ErrorActionPreference='Stop'
+$sdk=$PSScriptRoot
+$projectPath=[IO.Path]::GetFullPath($Project)
+$game=if([IO.Directory]::Exists($projectPath)){$projectPath}else{Split-Path $projectPath}
+$manifest=Get-Content (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
+if(-not $manifest.binarySdk -or [IO.Path]::GetFullPath((Join-Path $game $manifest.binarySdk.sdkRoot)) -ine $sdk){throw 'GAME_CHECK_BINDING'}
+if($Smoke -and $Script){throw 'GAME_SCRIPT_MODE: choose -Smoke or -Script'}
+if(-not $Dotnet){. (Join-Path $sdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk}
+$root=Join-Path (Split-Path $game) ('.checks/'+$manifest.gameName+'/'+[guid]::NewGuid().ToString('N').Substring(0,12))
+if(Test-Path -LiteralPath $root){throw 'GAME_CHECK_OUTPUT_EXISTS'}
+$null=[IO.Directory]::CreateDirectory($root)
+$product=Join-Path $root 'product';$stages=[Collections.Generic.List[object]]::new();$failed=$false
+function Stage([string]$Name,[scriptblock]$Body){
+    $log=Join-Path $root ($Name+'.log');$watch=[Diagnostics.Stopwatch]::StartNew();$global:LASTEXITCODE=0
+    try{& $Body *> $log;$code=$LASTEXITCODE}catch{$_|Out-String|Add-Content -LiteralPath $log;$code=1}
+    $stage=[ordered]@{name=$Name;passed=($code -eq 0);exitCode=$code;seconds=[math]::Round($watch.Elapsed.TotalSeconds,3);log=$log}
+    $stages.Add($stage)
+    Write-Output ('{0} {1} ({2:F2}s)' -f $Name,$(if($stage.passed){'PASS'}else{'FAIL'}),$stage.seconds)
+    if($code -ne 0){
+        $script:failed=$true
+        $lines=Get-Content -LiteralPath $log
+        $diagnostic=$lines|Where-Object {$_ -match '(\berror\b|\b[A-Z][A-Z0-9]+_[A-Z0-9_]+\b|EXPECT_)'}|Select-Object -First 1
+        if($code -eq 124 -and -not $diagnostic){$diagnostic='GAME_CHECK_TIMEOUT: exit=124'}
+        if(-not $diagnostic){$diagnostic=$lines|Where-Object {$_}|Select-Object -First 1}
+        Write-Output ('Diagnostic: '+([string]$diagnostic).Trim())
+        Write-Output ('Next: pwsh -NoProfile -File "'+(Join-Path $sdk 'check-game.ps1')+'" -Project "'+$game+'" -Runtime '+$Runtime+$(if($SelfCheckScript){' -SelfCheckScript "'+$SelfCheckScript+'"'}else{''})+$(if($Gpu){' -Gpu'}else{''})+$(if($Smoke){' -Smoke'}else{''})+$(if($Script){' -Script "'+$Script+'"'}else{''}))
+    }
+}
+Stage 'Build' { & pwsh -NoProfile -File (Join-Path $sdk 'build-game.ps1') -Project $game -Runtime $Runtime -OutputDirectory $product -Dotnet $Dotnet }
+if(-not $failed){
+    if(-not $SelfCheckScript -and (Test-Path (Join-Path $game 'self-test.ps1'))){$SelfCheckScript=Join-Path $game 'self-test.ps1'}
+    if($SelfCheckScript){Stage 'SelfCheck' { & pwsh -NoProfile -File $SelfCheckScript -ProductDirectory $product -Gpu:$Gpu }}
+    elseif($manifest.templateId -ceq 'game-skeleton-v1'){
+        Stage 'SelfCheck' { if($Runtime -eq 'CoreCLR'){& $Dotnet (Join-Path $product ($manifest.gameName+'.dll')) --self-test}else{& (Join-Path $product ($manifest.gameName+'.exe')) --self-test} }
+    }
+}
+if(-not $failed -and $Gpu -and -not $SelfCheckScript){
+    if($manifest.templateId -ceq 'game-skeleton-v1'){
+        Stage 'Gpu' { $env:MINIGAME_SHADERS=Join-Path $sdk 'shaders'; if($Runtime -eq 'CoreCLR'){& $Dotnet (Join-Path $product ($manifest.gameName+'.dll')) --capture (Join-Path $root 'capture.ppm')}else{& (Join-Path $product ($manifest.gameName+'.exe')) --capture (Join-Path $root 'capture.ppm')} }
+    }else{Stage 'Gpu' { throw 'GAME_CHECK_GPU_UNSUPPORTED: provide self-test.ps1 -ProductDirectory -Gpu for this template.' }}
+}
+if(-not $failed -and ($Smoke -or $Script)){
+    Stage 'Run' { $opts=@{Project=$game;ProductDirectory=$product;Runtime=$Runtime;Dotnet=$Dotnet};if($Smoke){$opts.Smoke=$true};if($Script){$opts.Script=$Script}; & pwsh -NoProfile -File (Join-Path $sdk 'run-game.ps1') @opts }
+}
+[IO.File]::WriteAllText((Join-Path $root 'summary.json'),(@{status=$(if($failed){'failed'}else{'passed'});stages=$stages.ToArray();product=$product}|ConvertTo-Json -Depth 10),[Text.UTF8Encoding]::new($false))
+Write-Output ('Logs: '+$root)
+if($failed){exit 1}
+Write-Output 'ALL PASS'
+exit 0

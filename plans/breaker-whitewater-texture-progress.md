@@ -394,3 +394,9 @@ PNG連続撮影を含む区間であり、全frame時間・同clock性能比・�
 ![Scene90frameの比較・縮小版](images/breaker-whitewater/whitewater-v3-scene-90.png)
 
 AGENTS.mdは先頭を洗い波tex6維持・砕波v3採用・roller停止の4行へ整理した。他工程に内容の削除・書換えはなく、一部行の改行コードだけの差をHEAD原本へ戻した。[roller停止の判断](breaker-roller-progress.md#停止の判断2026-10-25)と指示書・設計・進捗・代表画像を同じ追加1commitに保存する。無関係の作業指示書3fileは対象外、pushなし。
+
+## 最新engineへの統合（2026-10-26）
+
+作業指示書 `ocean-whitewater-devicebudget-workorder.md` に従い、rootの `codex/tidal-foam-texture` に取得時の origin/engine `6dba26b` を統合した。AGENTS.mdはengine側の構成を採り、洗い波tex6・砕波v3・roller停止の詳細を `plans/history/ocean.md` へ移した。Pipeline.csの衝突はCRLF/LF差で、engine側には共通祖先から意味上の変更がないため海の採用版を保持した。READMEのengine側の追記は保持した。統合を妨げた未追跡文書6件は `artifacts/ocean-whitewater-devicebudget-20261026/untracked-originals/` へ保全した。
+
+最新SourceのLive閉包6projectをWindows CoreCLR／win-x64でlocked restore・Release Build（54.23秒、警告0／エラー0）。中間物・NuGet書込先を専用artifactsへ隔離し、共有packageはfallback読取りとした。最初のRIDなしrestoreはNU1004で失敗し、固定lockのwin-x64指定で解消した。Liveの `--inspect-source` による32入力のCPU Compile／初期化も成功（`compile-merged.json`）。この確認はGPUを起動しない。GPU解放ファイル待ちの間に実施した。

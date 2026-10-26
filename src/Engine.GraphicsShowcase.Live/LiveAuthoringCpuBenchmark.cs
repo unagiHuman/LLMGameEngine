@@ -81,7 +81,7 @@ internal static class LiveAuthoringCpuBenchmark
             var clock = Stopwatch.StartNew(); cooker.BeginJob(); if (seed is not null) cooker.RestoreCache(seed);
             var profile = (candidate.Instance as IRenderLiveTargetProfile)?.Profile ?? RenderTargetProfile.WindowsDeferred;
             var buildClock = Stopwatch.StartNew();
-            var build = new RenderAuthoringJob(cooker).Build(candidate.Instance.Compose, profile, caps,
+            var build = new RenderAuthoringJob(cooker).Build(c=>RenderLiveAuthoring.Compose(candidate.Instance,c), profile, caps,
                 defaultSurface: MaterialShaderAuthoring.SurfaceFragment());
             double buildMilliseconds = buildClock.Elapsed.TotalMilliseconds;
             var afterBuild = cooker.InspectCpuWork();

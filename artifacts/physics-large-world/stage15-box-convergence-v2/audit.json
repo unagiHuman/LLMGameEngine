@@ -1,0 +1,413 @@
+{
+  "status": "validation-passed-timing-mixed",
+  "stage": "Step3",
+  "baseline": "227333c617f166659f57a3e5e958d75c2ec5dc3b",
+  "builds": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "status": "passed",
+      "sourceCount": 238,
+      "productCount": 20,
+      "ledger": "baseline/product-CoreCLR.json",
+      "ledgerSha256": "b5e04c36bc55b13ef7b13476d2919b405f19428bd9fde3335aaf48447fa5a377",
+      "warnings": 0,
+      "errors": 0
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "status": "passed",
+      "sourceCount": 239,
+      "productCount": 20,
+      "ledger": "candidate/product-CoreCLR.json",
+      "ledgerSha256": "6d8cc0eaf7aea7f43e56ce6498b0756d3126a4ff145ee853a6d37e88af90bb48",
+      "warnings": 0,
+      "errors": 0
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "status": "passed",
+      "sourceCount": 238,
+      "productCount": 7,
+      "ledger": "baseline/product-NativeAOT.json",
+      "ledgerSha256": "2125388779978acee1de98f968203e8b96048d86d57bddbe59042591d45d528a",
+      "warnings": 0,
+      "errors": 0
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "status": "passed",
+      "sourceCount": 239,
+      "productCount": 7,
+      "ledger": "candidate/product-NativeAOT.json",
+      "ledgerSha256": "d05d60d75141be4dfb4073d9d5c866d7bb0c0f50aaafdc896b4c2df3dd96894b",
+      "warnings": 0,
+      "errors": 0
+    }
+  ],
+  "reports": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "case": "verify",
+      "path": "core-v2/verify/CoreCLR/baseline/result/report.json",
+      "sha256": "04169826f307466dc1504787460c85aa28cd7fe0278bbef00211e632c7311b9b",
+      "status": "passed"
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "case": "mode",
+      "path": "core-v2/mode/CoreCLR/baseline/result/report.json",
+      "sha256": "1db53ddb90a108ee23049479a6494cb48b6562a7bf5dceeef5bb6c0c61386711",
+      "status": "passed"
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "case": "cost",
+      "path": "core-v2/cost/CoreCLR/baseline/result/report.json",
+      "sha256": "4258d0be0e34eca3096eae00f10f0bedffebf827fca2181df3428fb2d883fef3",
+      "status": "passed"
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "case": "verify",
+      "path": "core-v2/verify/CoreCLR/candidate/result/report.json",
+      "sha256": "a611765456a7f7fe676a3e1c6cd2d156caabcb17685d87befd1fcbb90adb040a",
+      "status": "passed"
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "case": "mode",
+      "path": "core-v2/mode/CoreCLR/candidate/result/report.json",
+      "sha256": "8c003c96314a313717e504021ee13d56c9840a9ebcdca27e9092cf7a14277a8c",
+      "status": "passed"
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "case": "cost",
+      "path": "core-v2/cost/CoreCLR/candidate/result/report.json",
+      "sha256": "487909ae720ecb66f6f026528af24104466bf54cbf4e9ba15aeea157d136a92a",
+      "status": "passed"
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "case": "verify",
+      "path": "native-v2/verify/NativeAOT/baseline/result/report.json",
+      "sha256": "fc5ab22abe6e6f05015ff2869022f69a132f6e443e0f4ae3a3c16536d31d3dbe",
+      "status": "passed"
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "case": "mode",
+      "path": "native-v2/mode/NativeAOT/baseline/result/report.json",
+      "sha256": "6e368b70f018f37b4369eb0e9fa03ba5576bfd9fcf2ef5b6352ba0229e71fdaa",
+      "status": "passed"
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "case": "cost",
+      "path": "native-v2/cost/NativeAOT/baseline/result/report.json",
+      "sha256": "22cd300ea829252fea8c330f91dd01d48b4d685de1003a52d46ae37cbdc6dac2",
+      "status": "passed"
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "case": "verify",
+      "path": "native-v2/verify/NativeAOT/candidate/result/report.json",
+      "sha256": "630d960daa899d434988658f8acf0aec9d85abc9dc0b155fb66ca10ac51c17db",
+      "status": "passed"
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "case": "mode",
+      "path": "native-v2/mode/NativeAOT/candidate/result/report.json",
+      "sha256": "8bae14b16b13b46248cfdc77cb6056e0b83c0655309bfda09e4ecd97004938cc",
+      "status": "passed"
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "case": "cost",
+      "path": "native-v2/cost/NativeAOT/candidate/result/report.json",
+      "sha256": "35b86fb48a39cfc68341fd1d2238b89fc2e19a2fd5baee2937cc5ba75888aa04",
+      "status": "passed"
+    }
+  ],
+  "authorityComparisons": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "verifyStatus": "passed",
+      "verifyChecks": 121,
+      "default29Count": 29,
+      "default29Equal": true,
+      "modeStatus": "passed",
+      "modeChecks": 1,
+      "modeExecuted": false,
+      "modeQualityPassed": false,
+      "default195Count": 195,
+      "default195Equal": true,
+      "mode208Count": 0,
+      "mode208Equal": null,
+      "qualityRows": 0
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "verifyStatus": "passed",
+      "verifyChecks": 121,
+      "default29Count": 29,
+      "default29Equal": true,
+      "modeStatus": "passed",
+      "modeChecks": 820,
+      "modeExecuted": true,
+      "modeQualityPassed": true,
+      "default195Count": 195,
+      "default195Equal": true,
+      "mode208Count": 208,
+      "mode208Equal": true,
+      "qualityRows": 96
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "verifyStatus": "passed",
+      "verifyChecks": 121,
+      "default29Count": 29,
+      "default29Equal": true,
+      "modeStatus": "passed",
+      "modeChecks": 1,
+      "modeExecuted": false,
+      "modeQualityPassed": false,
+      "default195Count": 195,
+      "default195Equal": true,
+      "mode208Count": 0,
+      "mode208Equal": null,
+      "qualityRows": 0
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "verifyStatus": "passed",
+      "verifyChecks": 121,
+      "default29Count": 29,
+      "default29Equal": true,
+      "modeStatus": "passed",
+      "modeChecks": 820,
+      "modeExecuted": true,
+      "modeQualityPassed": true,
+      "default195Count": 195,
+      "default195Equal": true,
+      "mode208Count": 208,
+      "mode208Equal": true,
+      "qualityRows": 96
+    }
+  ],
+  "cost": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "fixture": "dense64",
+      "workers": 4,
+      "mean": 61.995678125,
+      "p95": 92.4523,
+      "max": 100.9636,
+      "bytesPerTick": 10187946.25,
+      "collections": [
+        65,
+        62,
+        55
+      ],
+      "over15_625": 32,
+      "initial": "627d1e4b53eb75e3b9346f7e9bd95c1e27994035e9896e1bfb316f6f500fd77b",
+      "start": "a63b1d93858d6165be9c9a8695b17afbefd01ee57029a79b694e421040cf2cb7",
+      "final": "898c671b00206fdadc9814dfd3764f687c6d7b50dd5ec361a1e22bbdd297f675",
+      "completeUntimedEvents": "bafb022aec7ae0d9698e54c81ea8c5b0c7f461da54549daa3e8c9c863db1a3a2",
+      "mode": false,
+      "minIterations": 0,
+      "maxIterations": 0
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "mean": 18.676212500000002,
+      "p95": 26.8935,
+      "max": 29.39,
+      "bytesPerTick": 12881767,
+      "collections": [
+        50,
+        24,
+        24
+      ],
+      "over15_625": 30,
+      "initial": "e4762de373fefe0288176205eb6bbbe74c4e30ce80d17bd50b8facf103e8a04b",
+      "start": "95690651f89febffedc19505b2364b0f288cf6e8425e1932e327a4369d772ff3",
+      "final": "7cc9e00d65807396d0dc87c34dfd975179d63eca2770e64f250b46d426c0e90d",
+      "completeUntimedEvents": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8",
+      "mode": false,
+      "minIterations": 0,
+      "maxIterations": 0
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "fixture": "dense64",
+      "workers": 4,
+      "mean": 48.627590624999996,
+      "p95": 63.7186,
+      "max": 66.4015,
+      "bytesPerTick": 10465662.5,
+      "collections": [
+        65,
+        63,
+        54
+      ],
+      "over15_625": 32,
+      "initial": "f426ed0d8a338e6f1f3861264b25b778a1a5bf10dce1bba9c6ba81ce33476be1",
+      "start": "d1685beb3b937f38fa72da3f4554bd5a733cdc0f9fac054dd4dd644a2d54b59c",
+      "final": "f68f0a58fee757cc0004a1c914ec20c49e25e29d632a918615ecf79b13fb2ac1",
+      "completeUntimedEvents": "bafb022aec7ae0d9698e54c81ea8c5b0c7f461da54549daa3e8c9c863db1a3a2",
+      "mode": true,
+      "minIterations": 4,
+      "maxIterations": 4
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "mean": 16.880915625,
+      "p95": 22.7355,
+      "max": 33.7786,
+      "bytesPerTick": 13160705,
+      "collections": [
+        50,
+        24,
+        24
+      ],
+      "over15_625": 17,
+      "initial": "18f6357c7901f331d9a2c03435f453338fb0977db07c19fb018e37d2a0d5eff5",
+      "start": "fb1f129b2d28d82f99c1f1fe025e97932249465d2f90a3204846cdc4c0821284",
+      "final": "5e48414de843082434ca7a59830dfa507774dc1e0106bd2b7bb35f759455ae74",
+      "completeUntimedEvents": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8",
+      "mode": true,
+      "minIterations": 4,
+      "maxIterations": 4
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "fixture": "dense64",
+      "workers": 4,
+      "mean": 88.80661562499999,
+      "p95": 91.4302,
+      "max": 91.6328,
+      "bytesPerTick": 10401786.75,
+      "collections": [
+        64,
+        62,
+        54
+      ],
+      "over15_625": 32,
+      "initial": "627d1e4b53eb75e3b9346f7e9bd95c1e27994035e9896e1bfb316f6f500fd77b",
+      "start": "a63b1d93858d6165be9c9a8695b17afbefd01ee57029a79b694e421040cf2cb7",
+      "final": "898c671b00206fdadc9814dfd3764f687c6d7b50dd5ec361a1e22bbdd297f675",
+      "completeUntimedEvents": "bafb022aec7ae0d9698e54c81ea8c5b0c7f461da54549daa3e8c9c863db1a3a2",
+      "mode": false,
+      "minIterations": 0,
+      "maxIterations": 0
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "fixture": "dense64",
+      "workers": 4,
+      "mean": 89.952153125,
+      "p95": 97.0537,
+      "max": 97.7554,
+      "bytesPerTick": 10399540.75,
+      "collections": [
+        64,
+        61,
+        53
+      ],
+      "over15_625": 32,
+      "initial": "f426ed0d8a338e6f1f3861264b25b778a1a5bf10dce1bba9c6ba81ce33476be1",
+      "start": "d1685beb3b937f38fa72da3f4554bd5a733cdc0f9fac054dd4dd644a2d54b59c",
+      "final": "f68f0a58fee757cc0004a1c914ec20c49e25e29d632a918615ecf79b13fb2ac1",
+      "completeUntimedEvents": "bafb022aec7ae0d9698e54c81ea8c5b0c7f461da54549daa3e8c9c863db1a3a2",
+      "mode": true,
+      "minIterations": 4,
+      "maxIterations": 4
+    }
+  ],
+  "costRuntimeSubsetComparisons": [
+    {
+      "variant": "baseline",
+      "commonCell": "dense64/4",
+      "initialStartFinalCompleteEventEqual": true
+    },
+    {
+      "variant": "candidate",
+      "commonCell": "dense64/4",
+      "initialStartFinalCompleteEventEqual": true
+    }
+  ],
+  "boundary": {
+    "CoreStatus": "passed",
+    "NativeStatus": "passed",
+    "completeReportSameSha": true,
+    "checks": 295,
+    "authorityCount": 324,
+    "qualityTicks": 32,
+    "firstTickIterations": 12,
+    "firstTickNewBCPair": true,
+    "freshResidualMaximum": 906496.0,
+    "references": [
+      {
+        "path": "../stage15-box-boundary/report.json",
+        "sha256": "a5ad5e2f9d6dec28b54f27245f4df2fd2dd3e4652d62f20d8d9abeca7697a18a"
+      },
+      {
+        "path": "../stage15-box-boundary/report-native.json",
+        "sha256": "a5ad5e2f9d6dec28b54f27245f4df2fd2dd3e4652d62f20d8d9abeca7697a18a"
+      },
+      {
+        "path": "../stage15-box-boundary/runtime-native.json",
+        "sha256": "a98cbb389356004786cac0f3067a9145f983932348e36ac16594cd1dfde974cc"
+      },
+      {
+        "path": "../stage15-box-boundary/run.json",
+        "sha256": "6b19645463d20942165a720c3fceb90eb8b25d82bcb295774fa8486158890423"
+      },
+      {
+        "path": "../stage15-box-boundary/run-native.json",
+        "sha256": "86a1c29d1194ca2ee4d6dec223c39fef32e4a7533dc16f571c7eb359d8737d2f"
+      },
+      {
+        "path": "../stage15-box-boundary/run-native-retry.json",
+        "sha256": "f063962bc54d0dcdc548fb30ff916dc73e672b10af689e2e7a8b443279ee513c"
+      }
+    ],
+    "owner": "stage15_buffers: separately compiled standalone linked frozen engine DLLs; engine not rebuilt by the boundary verification"
+  },
+  "sourceProductCheckoutMismatch": [],
+  "foreground": "All main probe Build/Verify/Mode/Cost child processes completed; agent stopped, no source edits or extra runs. Boundary final stop/audit is reported separately by its owner.",
+  "scope": "Same v2 five-engine freeze; common default29 across four products, common default195 across four products and candidate mode208 Core/Native exact. Scoped mode quality in three32Tick fixtures plus real correction/new-contact boundary. Core dense/moving Jobs4 and Native dense Jobs4 only, one warm32/measured32 pair each. Variant-specific cost full replay and runtime common-cell initial/start/final/all event authorities equal; old default and candidate mode are intentionally not compared for complete Save equality. No Core rerun/moving Native/old suite/threshold exploration.",
+  "limitations": "Core short-pair mean/p95 improve; Core moving max and both allocations worsen. Native dense mean/p95/max worsen, tiny allocation reduction, all32Ticks above15.625ms. No overall64Hz or universal speed/accuracy claim. New mode remains explicit and eligible ownedBox/Plane only. Original v1 setup failure and all raw bad timing samples retained."
+}

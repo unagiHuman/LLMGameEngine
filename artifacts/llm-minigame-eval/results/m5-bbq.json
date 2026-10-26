@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "runId": "5bd4e1956a6cefc27d50987dde2d7434e5a8324b72088b51019641e26281487b",
+  "taskId": "m5-bbq",
+  "purpose": "NegativeControl",
+  "status": "failed",
+  "startedAt": "2026-10-25T04:00:16.8207734+00:00",
+  "endedAt": "2026-10-25T04:00:33.3535861+00:00",
+  "elapsedSeconds": 16.5328127,
+  "completed": true,
+  "checks": {
+    "integrity": "passed",
+    "build": {
+      "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-eval\\artifacts\\llm-minigame-eval\\runs\\5bd4e1956a6cefc27d50987dde2d7434e5a8324b72088b51019641e26281487b\\attempt-1\\build.log",
+      "warnings": 0,
+      "timedOut": false,
+      "passed": true,
+      "exitCode": 0
+    },
+    "headless": {
+      "error": null,
+      "passed": true,
+      "cases": [
+        {
+          "id": "three-steaks",
+          "passed": false,
+          "ticks": 390,
+          "final": {
+            "tick": 390,
+            "won": false,
+            "lost": false,
+            "score": 0,
+            "remainingSeconds": 30,
+            "collected": 0,
+            "throws": 0,
+            "pinsDown": 0,
+            "ended": false,
+            "retries": 0,
+            "positionZ": 0,
+            "wave": 1,
+            "kills": 0,
+            "health": 3,
+            "cooked": 0,
+            "burned": 0,
+            "selected": 0
+          },
+          "error": "EXPECT_selected"
+        },
+        {
+          "id": "burn",
+          "passed": false,
+          "ticks": 384,
+          "final": {
+            "tick": 384,
+            "won": false,
+            "lost": false,
+            "score": 0,
+            "remainingSeconds": 30,
+            "collected": 0,
+            "throws": 0,
+            "pinsDown": 0,
+            "ended": false,
+            "retries": 0,
+            "positionZ": 0,
+            "wave": 1,
+            "kills": 0,
+            "health": 3,
+            "cooked": 0,
+            "burned": 0,
+            "selected": 0
+          },
+          "error": "EXPECT_RANGE_burned"
+        }
+      ]
+    },
+    "replay": {
+      "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-eval\\artifacts\\llm-minigame-eval\\runs\\5bd4e1956a6cefc27d50987dde2d7434e5a8324b72088b51019641e26281487b\\attempt-1\\checker.json",
+      "timedOut": false,
+      "passed": false,
+      "exitCode": 1
+    },
+    "capture": "unverified: GPU check not requested"
+  },
+  "buildFailures": 0,
+  "buildAttempts": 1,
+  "checkerInvocations": 1,
+  "changedFiles": 0,
+  "linesAdded": 0,
+  "linesRemoved": 0,
+  "humanIntervention": "No",
+  "tokens": null,
+  "tokenReason": "Agent token telemetry was not supplied.",
+  "manifestSha256": "2151c48bcd30797c34c1a80488e23b4854b47656f5bba63ddb0b238d4e07823a",
+  "sdkManifestSha256": "6faceb2e6496b253db5197fc27c82aea023576b6756d94b77ad7ec53d58098b6",
+  "workspace": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-eval\\artifacts\\llm-minigame-workspaces\\negative-controls-v3\\m5-bbq",
+  "counterScope": "All Build/Check/Finish calls through this harness, including agent Check calls. Direct external builds cannot be observed.",
+  "binaryChangedFiles": 0
+}

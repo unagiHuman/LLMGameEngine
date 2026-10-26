@@ -104,18 +104,33 @@ public static class RigidShapeMassProperties
     internal static void Validate(ContactBody body, bool validateAngularSpeed = true)
     {
         var state = body.State; var d = state.Definition; var g = body.Geometry!;
-        if (d.Id == 0 || d.MassRaw < S || d.MassRaw > 16 * S || d.Shape != (RigidShape)g.ShapeKind || d.Dimensions != g.Dimensions) throw new RigidBodyException("SHAPE_BODY_DEFINITION");
-        DynamicsMath.Bound(state.Position, 1024 * S); DynamicsMath.Bound(state.Velocity, 32 * S); DynamicsMath.Bound(state.AngularMomentum, 4096 * S);
-        PhysicsMatrix3 rotation;
-        try { rotation = g.MatrixForOrientation(state.Orientation); if (state.Orientation != state.Orientation.Canonicalize()) throw new RigidBodyException("RIGID_ORIENTATION"); }
-        catch (ArgumentException) { throw new RigidBodyException("RIGID_ORIENTATION"); }
+        bool validatedPose = !RigidSolverPreparationPolicy.Legacy
+            && RigidBodyValidationReceipt.Current?.TryReuseShapePose(body) == true;
+        if (!validatedPose)
+        {
+            if (d.Id == 0 || d.MassRaw < S || d.MassRaw > 16 * S || d.Shape != (RigidShape)g.ShapeKind || d.Dimensions != g.Dimensions) throw new RigidBodyException("SHAPE_BODY_DEFINITION");
+            DynamicsMath.Bound(state.Position, 1024 * S, "Position", d.Id);
+        }
+        // These mutable fields retain their original validation order. A pose
+        // receipt never certifies a new velocity, momentum or angular speed.
+        DynamicsMath.Bound(state.Velocity, 32 * S, "Velocity", d.Id); DynamicsMath.Bound(state.AngularMomentum, 4096 * S, "AngularMomentum", d.Id);
+        PhysicsMatrix3 rotation = default;
+        if (!validatedPose || validateAngularSpeed && state.AngularMomentum != default)
+        {
+            try
+            {
+                rotation = g.MatrixForOrientation(state.Orientation);
+                if (!validatedPose && state.Orientation != state.Orientation.Canonicalize()) throw new RigidBodyException("RIGID_ORIENTATION");
+            }
+            catch (ArgumentException) { throw new RigidBodyException("RIGID_ORIENTATION"); }
+        }
         // Even a static body must not author a nonzero velocity/momentum (checked by caller).
         if (validateAngularSpeed && state.AngularMomentum != default)
         {
             // Reuse only the matrix just validated for this exact immutable State.
             // Keep the three rounded transforms; do not reassociate a world tensor.
             var omega = rotation.Transform(BodyInverseInertia(body).Transform(rotation.Transpose().Transform(state.AngularMomentum)));
-            if (omega.LengthRaw() > 16 * S) throw new RigidBodyException("RIGID_ANGULAR_SPEED");
+            if (omega.LengthRaw() > 16 * S) throw FreeRigidBodyWorld.AngularSpeedError(state, omega, "shape-" + g.ShapeKind);
         }
     }
 }

@@ -1,0 +1,31 @@
+{
+  "status": "passed",
+  "decision": "Pre-execution diagnostic nullable-flow compile failure; retain original failed ledgers and excerpt, fix one setup guard, proceed to new v2 freeze. No quality or performance result.",
+  "candidateCurrentProductionHeld": true,
+  "candidateProductionComparisons": 137,
+  "checks": [
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "buildStatus": "passed",
+      "baseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+      "sourceCount": 164,
+      "productCount": 11,
+      "sourceHeld": true,
+      "productHeld": true
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "buildStatus": "failed",
+      "baseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+      "sourceCount": 165,
+      "productCount": 6,
+      "sourceHeld": true,
+      "productHeld": true
+    }
+  ],
+  "runs": [],
+  "foregroundRunsCompleted": true,
+  "scope": "Frozen source/product/report SHA verified before private deletion; candidate source evidence precedes any explicit rollback."
+}

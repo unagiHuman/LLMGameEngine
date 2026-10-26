@@ -1,0 +1,81 @@
+diff --git "a/C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation\\candidate\\.work\\source\\src\\Engine.Physics.WorldProbe/Program.cs" "b/C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation-v2\\candidate\\.work\\source\\src\\Engine.Physics.WorldProbe/Program.cs"
+index b9a1b53..cc182da 100644
+--- "a/C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation\\candidate\\.work\\source\\src\\Engine.Physics.WorldProbe/Program.cs"
++++ "b/C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation-v2\\candidate\\.work\\source\\src\\Engine.Physics.WorldProbe/Program.cs"
+@@ -44,7 +44,7 @@ internal static class Program
+                 || !options.TryGetValue("--runtime", out string? runtime) || runtime is not "CoreCLR" and not "NativeAOT"
+                 || !options.TryGetValue("--variant", out string? variant) || variant is not "baseline" and not "candidate"
+                 || !options.TryGetValue("--output", out output) || !Path.IsPathFullyQualified(output) || Directory.Exists(output))
+-                throw new ArgumentException("--case capabilities|verify|session|stats|cost|phase|residuals14|numeric14|cost14|iterations15|cost15 --runtime CoreCLR|NativeAOT --variant baseline|candidate --output new-absolute-directory");
++                throw new ArgumentException("--case capabilities|verify|session|stats|cost|phase|residuals14|numeric14|cost14|iterations15|cost15|cost15serial --runtime CoreCLR|NativeAOT --variant baseline|candidate --output new-absolute-directory");
+             Directory.CreateDirectory(output);
+             using var file = File.Create(Path.Combine(output, "report.json"));
+             using var writer = new Utf8JsonWriter(file, new() { Indented = true });
+@@ -60,6 +60,7 @@ internal static class Program
+ #if WORLD_ITERATION_CHECKS
+                 case "iterations15": WorldIterationChecks.Verify(writer); break;
+                 case "cost15": WorldIterationChecks.Measure(writer); break;
++                case "cost15serial": WorldIterationChecks.Measure(writer, serialOnly: true); break;
+ #endif
+ #if WORLD_SESSION_CHECKS
+                 case "session": WorldSessionChecks.Verify(writer); break;
+diff --git "a/C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation\\candidate\\.work\\source\\src\\Engine.Physics.WorldProbe/WorldIterationChecks.cs" "b/C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation-v2\\candidate\\.work\\source\\src\\Engine.Physics.WorldProbe/WorldIterationChecks.cs"
+index 583b98e..f26d782 100644
+--- "a/C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation\\candidate\\.work\\source\\src\\Engine.Physics.WorldProbe/WorldIterationChecks.cs"
++++ "b/C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation-v2\\candidate\\.work\\source\\src\\Engine.Physics.WorldProbe/WorldIterationChecks.cs"
+@@ -94,9 +94,10 @@ internal static class WorldIterationChecks
+                         && Program.Events(actual).AsSpan().SequenceEqual(expected[tick].Events), name + "-worker" + workers + "-tick" + tick);
+                     var statistics = world.LastSolverJobStatistics;
+                     long poseReuses = PoseReuses(statistics); observations.Add((name, workers, tick, poseReuses));
+-                    if (PoseReuseProperty is not null && name is ("dense64" or "rotated-geometry-plane"))
+-                        Check(poseReuses > 0, name + "-pose-validation-adopted-worker" + workers + "-tick" + tick);
+-                    if (name is "raw-fallback" or "joint-fallback")
++                    if (PoseReuseProperty is not null && workers == 1 && name is ("dense64" or "rotated-geometry-plane"))
++                        Check(poseReuses > 0,
++                            name + "-pose-validation-single-worker-gate" + workers + "-tick" + tick);
++                    if (workers > 1 || name is "raw-fallback" or "joint-fallback")
+                         Check(poseReuses == 0, name + "-pose-validation-fallback-worker" + workers + "-tick" + tick);
+                     Check(statistics.PositionWaves == 0 && statistics.PositionWaveJobRanges == 0 && statistics.PositionWaveGroups == 0,
+                         name + "-default-position-waves-disabled-worker" + workers + "-tick" + tick);
+@@ -138,15 +139,17 @@ internal static class WorldIterationChecks
+         }
+         writer.WriteEndArray();
+         writer.WriteStartObject("authorityHashes"); foreach (var pair in hashes) writer.WriteString(pair.Key, pair.Value); writer.WriteEndObject();
+-        writer.WriteString("scope", "Stage15 exact optimization steps1/2 only: five GeometryBox/rotatedBox/Plane/Static/raw/Joint fixtures, serial reference and workers1/2/4 for two Ticks, midpoint Load and Fork, late-bound owner Save held and repaired-input retry. Full Save/events across predecessor/candidate; ordinary position waves stay disabled. No early-exit numeric mode, private reflection/receipt/cache mutation, old143/Numeric/Session/GPU/Console or long-play certification.");
++        writer.WriteString("scope", "Stage15 exact optimization steps1/2 only: five GeometryBox/rotatedBox/Plane/Static/raw/Joint fixtures, serial reference and workers1/2/4 for two Ticks, midpoint Load and Fork, late-bound owner Save held and repaired-input retry. Full Save/events across predecessor/candidate; ordinary position waves stay disabled. Step1 v2 uses the revised owner serial/worker1 validation-reuse policy: Geometry Box worker1 adopts, workers2/4 and raw/Joint retain zero. Prior v1 Jobs regressions remain in their original frozen output; this is a changed eligibility policy, not repeated timing of the same candidate. No early-exit numeric mode, private reflection/receipt/cache mutation, old143/Numeric/Session/GPU/Console or long-play certification.");
+     }
+ 
+-    internal static void Measure(Utf8JsonWriter writer)
++    internal static void Measure(Utf8JsonWriter writer, bool serialOnly = false)
+     {
+         const int warm = 32, count = 32;
+         writer.WriteNumber("warmTicks", warm); writer.WriteNumber("measuredTicks", count); writer.WriteBoolean("timingEnabled", false);
++        writer.WriteString("costScope", serialOnly ? "Serial" : "All");
+         writer.WriteStartArray("windows");
+-        foreach (var cell in new (string Name, int Workers)[] { ("dense64", 0), ("dense64", 4), ("dense64-moving", 4) })
++        (string Name, int Workers)[] cells = serialOnly ? [("dense64", 0)] : [("dense64", 0), ("dense64", 4), ("dense64-moving", 4)];
++        foreach (var cell in cells)
+         {
+             using var scheduler = cell.Workers == 0 ? null : new JobScheduler(cell.Workers);
+             var world = Fixture(cell.Name); byte[] initial = world.Save();
+@@ -175,7 +178,8 @@ internal static class WorldIterationChecks
+                 var statistics = replay.LastSolverJobStatistics;
+                 long poseReuses = PoseReuses(statistics); replayPoseReuses += poseReuses; allReplayPoseReuses &= poseReuses > 0;
+                 if (PoseReuseProperty is not null && scheduler is not null)
+-                    Program.Require(poseReuses > 0, "cost15-pose-validation-adopted-untimed-replay");
++                    Program.Require(scheduler.WorkerCount == 1 ? poseReuses > 0 : poseReuses == 0,
++                        "cost15-pose-validation-single-worker-gate-untimed-replay");
+                 Program.Require(statistics.PositionWaves == 0 && statistics.PositionWaveJobRanges == 0 && statistics.PositionWaveGroups == 0,
+                     "cost15-default-position-waves-disabled");
+                 if (cell.Name == "dense64-moving") narrowAdopted &= statistics.NarrowphaseBodyPairs > 0 && statistics.NarrowphaseJobRanges > 0;
+@@ -202,6 +206,9 @@ internal static class WorldIterationChecks
+             writer.WriteNumber("untimedReplayVelocityPoseValidationReuses", replayPoseReuses);
+             writer.WriteBoolean("allUntimedReplayVelocityPoseValidationReuses", allReplayPoseReuses); writer.WriteEndObject();
+         }
+-        writer.WriteEndArray(); writer.WriteString("scope", "Stage15 three whole-Tick cells only: dense64 serial/normalJobs4 and moving normalJobs4, warm32/measured32, timingOFF natural GC/JIT. No getter, Save/Load, JSON/hash, derived statistics, constructor or replay inside measured window. Clock/all-thread GC accounting adds diagnostic bookkeeping. Measured event arrays are discarded; measured final full Save equals both untimed serial and same-route replay, whose complete events are compared. Narrowphase adoption checked on every untimed same-scene replay Tick, not directly observed during measured Ticks. No forced GC, phase profile, repeat search for faster results, early-exit mode, old143/Numeric/Session/GPU/Console/SDK, host64Hz or long-play certification.");
++        writer.WriteEndArray(); writer.WriteString("scope", (serialOnly
++            ? "Stage15 revised Step1 v2 eligibility policy, one dense64 serial whole-Tick cell. The prior v1 Jobs regressions stay in their original frozen output; the revised candidate is limited to owner serial/worker1, not repeated timing of the same candidate. "
++            : "Stage15 three whole-Tick cells only: dense64 serial/normalJobs4 and moving normalJobs4. ")
++            + "Warm32/measured32, timingOFF natural GC/JIT. No getter, Save/Load, JSON/hash, derived statistics, constructor or replay inside measured window. Clock/all-thread GC accounting adds diagnostic bookkeeping. Measured event arrays are discarded; measured final full Save equals both untimed serial and same-route replay, whose complete events are compared. Narrowphase adoption checked on every untimed same-scene replay Tick, not directly observed during measured Ticks. No forced GC, phase profile, repeat search for faster results, early-exit mode, old143/Numeric/Session/GPU/Console/SDK, host64Hz or long-play certification.");
+     }
+ }

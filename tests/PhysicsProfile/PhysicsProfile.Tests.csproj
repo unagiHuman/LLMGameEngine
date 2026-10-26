@@ -1,0 +1,1 @@
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><UseAppHost>false</UseAppHost></PropertyGroup><ItemGroup><ProjectReference Include="../../src/Engine.Physics/Engine.Physics.csproj" /></ItemGroup></Project>

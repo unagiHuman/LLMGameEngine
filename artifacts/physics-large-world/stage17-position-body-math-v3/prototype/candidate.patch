@@ -1,0 +1,102 @@
+diff --git a/src/Engine.Physics/RigidContactSolver.cs b/src/Engine.Physics/RigidContactSolver.cs
+index 5083c19..2b1e18d 100644
+--- a/src/Engine.Physics/RigidContactSolver.cs
++++ b/src/Engine.Physics/RigidContactSolver.cs
+@@ -35,6 +35,12 @@ public static class RigidContactSolver
+         if (body.Geometry is not null)
+         {
+             if (RigidBodyMathPreparation.Current is { } preparation && preparation.TryWorldInverseInertia(body, vector, out var prepared)) return prepared;
++            if (RigidPositionPoseMathMemo.Current is { } position)
++            {
++                var poseRotation = position.Matrix(body, false, static b => b.Geometry!.MatrixForOrientation(b.State.Orientation));
++                var poseInverse = position.Inverse(body, RigidShapeMassProperties.BodyInverseInertia);
++                return poseRotation.Transform(poseInverse.Transform(poseRotation.Transpose().Transform(vector)));
++            }
+             var rotation = body.Geometry.MatrixForOrientation(body.State.Orientation);
+             return rotation.Transform(RigidShapeMassProperties.BodyInverseInertia(body).Transform(rotation.Transpose().Transform(vector)));
+         }
+diff --git a/src/Engine.Physics/RigidDynamicsWorld.cs b/src/Engine.Physics/RigidDynamicsWorld.cs
+index 44e78df..5d3bbcc 100644
+--- a/src/Engine.Physics/RigidDynamicsWorld.cs
++++ b/src/Engine.Physics/RigidDynamicsWorld.cs
+@@ -605,6 +605,14 @@ public sealed partial class RigidDynamicsWorld
+             return;
+         }
+         var originals=workspace?.Originals(candidate) ?? (ContactBody[])candidate.Clone();
++        bool preparePoseMath = projection is null && island is null && projectedBodies is null && layout is null
++            && !RigidSolverPreparationPolicy.Legacy && _joints.Length == 0 && !_jointTypesProfileEnabled
++            && _sleepSettings is null && _meshes.Length == 0 && _continuousBodies.Length == 0
++            && !CcdPositionGuardActive && !ContactManifoldCcdProfile && !KinematicProfile && _controllerExecutionPolicy == ControllerExecutionPolicy.Legacy
++            && candidate.All(body => body.Geometry is { ShapeKind: RigidGeometryKind.Box } && !body.IsKinematic
++                && body.KinematicYawRateRaw == 0 && body.KinematicAngularVelocity == default && !body.CoupledControllerContext);
++        using var poseMath = workspace is null ? RigidPositionPoseMathMemo.Begin(candidate, preparePoseMath)
++            : workspace.BeginPoseMath(candidate, preparePoseMath);
+         // A narrow plan may choose the owner loop. Its groups still have the
+         // exact stable order, so do not rebuild the same grouping a second time.
+         var groups = workspace?.WavePlan is { Shapes: true } plan && ReferenceEquals(plan.Geometry, geometryContacts)
+@@ -618,8 +626,8 @@ public sealed partial class RigidDynamicsWorld
+             (PhysicsVector3 A,PhysicsVector3 B,long Depth) Witness(RigidContact c,ContactBody ca,ContactBody cb)
+             {
+                 if(witnessMemo is not null && witnessMemo.TryRead(c,originalA,originalB,ca,cb,out var held))return held;
+-                var pa=ca.State.Position+PositionRotate(ca,PositionLocal(originalA,c.Point));
+-                var pb=cb.State.Position+PositionRotate(cb,PositionLocal(originalB,c.Point));
++                var pa=ca.State.Position+PositionRotate(ca,PositionLocal(originalA,c.Point,original:true));
++                var pb=cb.State.Position+PositionRotate(cb,PositionLocal(originalB,c.Point,original:true));
+                 var result=(pa,pb,MeshCorrectionDepth(c,checked(c.PenetrationRaw-PhysicsVector3.Dot(pb-pa,c.Normal).Raw)));
+                 witnessMemo?.Remember(c,originalA,originalB,ca,cb,result);return result;
+             }
+@@ -645,21 +653,33 @@ public sealed partial class RigidDynamicsWorld
+         }
+         finally { FinishPositionTiming(correctionStarted, ref _positionCorrectionTicks); }
+     }
+-    private static PhysicsVector3 PositionLocal(ContactBody body, PhysicsVector3 point)
++    private static PhysicsVector3 PositionLocal(ContactBody body, PhysicsVector3 point, bool original = false)
+     {
+         // Retain the checked conjugation and point difference in their original
+         // order. For the same quaternion, its conjugate matrix is exactly the
+         // transpose: every signed polynomial and nearest-even result agrees.
+         var inverse = body.State.Orientation.Conjugate();
+         var relative = point - body.State.Position;
+-        return !RigidSolverPreparationPolicy.Legacy && body.Geometry is { } geometry
+-            ? geometry.MatrixForOrientation(body.State.Orientation).Transpose().Transform(relative)
+-            : inverse.Rotate(relative);
++        if (!RigidSolverPreparationPolicy.Legacy && body.Geometry is { } geometry)
++        {
++            var rotation = RigidPositionPoseMathMemo.Current is { } memo
++                ? memo.Matrix(body, original, static b => b.Geometry!.MatrixForOrientation(b.State.Orientation))
++                : geometry.MatrixForOrientation(body.State.Orientation);
++            return rotation.Transpose().Transform(relative);
++        }
++        return inverse.Rotate(relative);
+     }
+     private static PhysicsVector3 PositionRotate(ContactBody body, PhysicsVector3 local)
+-        => !RigidSolverPreparationPolicy.Legacy && body.Geometry is { } geometry
+-            ? geometry.MatrixForOrientation(body.State.Orientation).Transform(local)
+-            : body.State.Orientation.Rotate(local);
++    {
++        if (!RigidSolverPreparationPolicy.Legacy && body.Geometry is { } geometry)
++        {
++            var rotation = RigidPositionPoseMathMemo.Current is { } memo
++                ? memo.Matrix(body, false, static b => b.Geometry!.MatrixForOrientation(b.State.Orientation))
++                : geometry.MatrixForOrientation(body.State.Orientation);
++            return rotation.Transform(local);
++        }
++        return body.State.Orientation.Rotate(local);
++    }
+     private void PoseDrift(ContactBody[] candidate, long duration,BodySleepState[]? activity=null)
+     {
+         if (duration == 0) return;
+diff --git a/src/Engine.Physics/RigidTickPositionWorkspace.cs b/src/Engine.Physics/RigidTickPositionWorkspace.cs
+index 6f90f9c..1bc6490 100644
+--- a/src/Engine.Physics/RigidTickPositionWorkspace.cs
++++ b/src/Engine.Physics/RigidTickPositionWorkspace.cs
+@@ -13,6 +13,9 @@ public sealed partial class RigidDynamicsWorld
+         private readonly Dictionary<int, ContactBatch> _batches = new();
+         private PositionIterationMemo? _iterations;
+         private PositionWitnessMemo? _witnesses;
++        private RigidPositionPoseMathMemo? _poseMath;
++        internal RigidPositionPoseMathMemo.Scope BeginPoseMath(ContactBody[] bodies, bool eligible)
++            => RigidPositionPoseMathMemo.BeginReusable(bodies, eligible, ref _poseMath);
+         internal PositionWavePlan? WavePlan;
+         private PositionWitnessMemo[] _groupWitnesses = [];
+         internal void BeginWavePhase()

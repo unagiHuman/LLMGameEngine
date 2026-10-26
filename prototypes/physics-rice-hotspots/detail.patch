@@ -1,0 +1,564 @@
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
+@@ -268,12 +268,13 @@
+ 
+     private void UpdateAdaptiveMovementClocks()
+     {
++        long auditMovementStamp = ProfileStamp(); bool auditSamePosition = true; auditLoadMovementClockCalls++; auditLoadMovementClockScannedBodies += 2 * Count;
+         adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
+         long x = 0, y = 0, z = 0;
+         for (int body = 0; body < Count; body++)
+         {
+             var movement = candidatePosition[body] - adaptiveLastPositions[body];
+-            adaptiveMovements[body] = movement;
++            adaptiveMovements[body] = movement; if (movement != default) auditSamePosition = false;
+             x = checked(x + movement.XRaw); y = checked(y + movement.YRaw); z = checked(z + movement.ZRaw);
+         }
+         // Any one shared translation cancels exactly from pair deltas. Measure
+@@ -286,6 +287,8 @@
+                 + Manhattan(adaptiveMovements[body] - common));
+             adaptiveLastPositions[body] = candidatePosition[body];
+         }
++        if (auditSamePosition) auditLoadMovementClockSamePositionCalls++;
++        auditLoadMovementClockTicks += ProfileElapsed(auditMovementStamp);
+     }
+ 
+     private void UpdateAdaptivePendingMovement(GrainScalar dt)
+@@ -483,6 +486,7 @@
+         bool futureContact = false;
+         if (!futureContact && !currentContact)
+         {
++            auditLoadCurrentFutureTests++;
+             var predicted = (candidateVelocity[b] - candidateVelocity[a]) * adaptiveDiscoveryStep;
+             // Outside the current skin, a smaller move cannot reach the
+             // narrower future-impact neighborhood. Avoid an Int128 projection.
+@@ -498,6 +502,7 @@
+         // Positive warm correspondence always precedes a negative proof.
+         if (first >= 0 && PersistentPairDriftValid(first, delta))
+         {
++            auditLoadCurrentWarmHits++; if (!currentContact) auditLoadCurrentFutureBeforeWarmHits++;
+             reusedManifolds++; ActivatePersistent(first);
+             SetAdaptiveActive(slot, AdaptivePairState.Active); return;
+         }
+@@ -520,6 +525,7 @@
+     {
+         adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
+         ref var pair = ref adaptivePairSlots[slot];
++        auditLoadCurrentSeparatedCalls++;
+         long margin = checked(LengthFloor(delta) - reach - 64);
+         if (margin <= 0) { SetAdaptiveActive(slot, AdaptivePairState.Unknown); return; }
+         // L1 of relative drift <= the sum of both endpoint clock increments.
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs
+@@ -174,6 +174,8 @@
+         for (int at = 0; at < expandedCount; at++)
+             RefitAdaptiveCoverageLeaf(adaptiveCoverageExpandedBodies[at]);
+         profilingCoverageTreeRefit += ProfileElapsed(refitProfile);
++        Array.Clear(auditLoadExpandedBodies);
++        for (int at = 0; at < expandedCount; at++) auditLoadExpandedBodies[adaptiveCoverageExpandedBodies[at]] = true;
+         bool complete = true;
+         long queryProfile = ProfileStamp();
+         for (int at = 0; at < expandedCount; at++)
+@@ -309,7 +311,12 @@
+             adaptiveCoverageNodeVisits++;
+             if (node.Body >= 0) adaptiveCoverageLeafVisits++;
+             if (node.Body >= 0 && node.Body != body) adaptiveCoveragePairTests++;
++            bool auditKnownLeaf = node.Body >= 0 && node.Body != body && AuditKnownCoveragePair(body,node.Body);
++            if (node.Body == body) auditLoadCoverageSelfLeafVisits++;
++            else if (node.Body >= 0) { if (auditKnownLeaf) auditLoadCoverageKnownLeafVisits++; else auditLoadCoverageUnknownLeafVisits++;
++                if (auditLoadExpandedBodies[node.Body]) { auditLoadCoverageBothExpandedLeafVisits++; if (node.Body < body) auditLoadCoverageEarlierExpandedLeafVisits++; } }
+             if (!AdaptiveCoverageBoundsOverlap(in domain, in node.Bounds)) continue;
++            if (node.Body >= 0 && node.Body != body) { if (auditKnownLeaf) auditLoadCoverageKnownOverlaps++; else auditLoadCoverageNewOverlaps++; }
+             if (node.Body >= 0)
+             {
+                 // This inclusive leaf gate has already proved domain overlap.
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveSupport.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveSupport.cs
+@@ -212,6 +212,7 @@
+             ResetAdaptiveSupportVelocityTracking(trackVelocity);
+             return;
+         }
++        auditLoadSparseSupportCalls++;
+         bool reuseTrackedVelocities = trackVelocity && adaptiveSupportVelocityTrackingValid;
+         BeginAdaptiveSupportTopology();
+         long cutoffDivisor = SphereGapSpeedScale(dt);
+@@ -255,6 +256,7 @@
+         int words = (activePersistentCount + 63) / 64;
+         for (int pass = 0; pass < 4; pass++)
+         {
++            auditLoadSparsePasses++;
+             Array.Clear(adaptiveSupportChangedBody); adaptiveSupportChangedCount = 0;
+             bool changed = false;
+             for (int word = 0; word < words; word++)
+@@ -262,6 +264,7 @@
+                 // neighbor into the same word during this pass.
+                 while (adaptiveSupportCurrent[word] != 0)
+                 {
++                    auditLoadSparseDequeues++;
+                     int bit = BitOperations.TrailingZeroCount(adaptiveSupportCurrent[word]);
+                     adaptiveSupportCurrent[word] &= ~(1UL << bit);
+                     int rank = (word << 6) + bit, index = activePersistent[rank];
+@@ -321,14 +324,17 @@
+ 
+     private void SolveDenseAdaptiveSupport(GrainScalar dt)
+     {
++        auditLoadDenseSupportCalls++;
+         long cutoffDivisor = SphereGapSpeedScale(dt);
+         for (int pass = 0; pass < 4; pass++)
+         {
++            auditLoadDensePasses++;
+             bool changed = false;
+             for (int rank = 0; rank < activePersistentCount; rank++)
+             {
+                 int index = activePersistent[rank]; ref var row = ref sphereNormalRows[index];
+-                if (pass != 0 && !adaptiveSupportUnsafe[index] && !AdaptiveSupportGateChanged(index)) continue;
++                auditLoadDenseRosterVisits++;
++                if (pass != 0 && !adaptiveSupportUnsafe[index] && !AdaptiveSupportGateChanged(index)) { auditLoadDenseGateSkips++; continue; }
+                 if (pass == 0) PrepareAdaptiveSupportCutoffWithDivisor(index, cutoffDivisor);
+                 adaptiveSupportDirty[index] = false;
+                 adaptiveSupportGateGeneration[index] = adaptiveSupportGeneration;
+@@ -338,6 +344,7 @@
+                 bool unsafeRow = AdaptiveSupportUnsafeAtSpeed(index, speed, dt);
+                 adaptiveSupportUnsafe[index] = unsafeRow;
+                 if (!unsafeRow) continue;
++                auditLoadDenseUnsafeRows++;
+                 long before = row.ImpulseRaw;
+                 SolveAdaptiveSupportNormal(index, speed); adaptiveSupportSolves++;
+                 if (row.ImpulseRaw == before) continue;
+--- a/src/Engine.Physics/Grains/RiceGrainContacts.cs
++++ b/src/Engine.Physics/Grains/RiceGrainContacts.cs
+@@ -225,6 +225,7 @@
+ 
+     private (long Pair, long Bowl) ContactResidual(GrainBowlPose pose, ref int maximumPairs, ref int tests)
+     {
++        auditLoadResidualCalls++; long auditResidualStamp = ProfileStamp();
+         EnsurePairs(ref maximumPairs);
+         ulong minimum = (ulong)(4 * Radius * Radius), maximumWall = 0;
+         long maximumFloor = 0;
+@@ -238,10 +239,13 @@
+             tests++; ClosestGrain(candidatePosition[a], candidateAxis[a], candidatePosition[b], candidateAxis[b], out var pa, out var pb);
+             minimum = Math.Min(minimum, Squared(pb - pa));
+         }
++        auditLoadResidualPairTicks += ProfileElapsed(auditResidualStamp); auditResidualStamp = ProfileStamp();
+         for (int i = 0; i < Count; i++)
+         {
++            if (CollisionShape == RiceCollisionShape.Sphere && halfAxes[i] == default) auditLoadResidualDuplicateEndpoints++;
+             for (int end = -1; end <= 1; end += 2)
+             {
++                auditLoadResidualBowlEndpointReads++;
+                 var point = pose.InverseRotate(candidatePosition[i] + halfAxes[i] * F(end * S) - pose.Position);
+                 if (point.YRaw > BowlDepth) continue;
+                 ulong square = Squared(point - new GrainVector(0, BowlRadius, 0));
+@@ -250,6 +254,7 @@
+             }
+             maximumFloor = Math.Max(maximumFloor, -4 * S - (candidatePosition[i].YRaw - Math.Abs(halfAxes[i].YRaw) - Radius));
+         }
++        auditLoadResidualBowlTicks += ProfileElapsed(auditResidualStamp);
+         long wall = maximumWall == 0 ? 0 : Math.Max(0, GrainVector.Root(maximumWall) - (BowlRadius - Radius));
+         return (Math.Max(0, 2 * Radius - GrainVector.Root(minimum)), Math.Max(wall, maximumFloor));
+     }
+--- /dev/null
++++ b/src/Engine.Physics/Grains/RiceGrainLoadAudit.cs
+@@ -0,0 +1,146 @@
++namespace Engine.Physics.Grains;
++public sealed partial class RiceGrainWorld
++{
++    private long auditLoadNormalTicks;
++    private long auditLoadFrictionTicks;
++    private long auditLoadSupportTicks;
++    private long auditLoadRelaxNormalTicks;
++    private long auditLoadRelaxFrictionTicks;
++    private long auditLoadCurrentPairsTicks;
++    private long auditLoadCurrentBowlTicks;
++    private long auditLoadCurrentOrderTicks;
++    private long auditLoadFinalBuildTicks;
++    private long auditLoadFinalResidualTicks;
++    private long auditLoadFinalAuthorityTicks;
++    private long auditLoadTrialWarmCopyTicks;
++    private long auditLoadDenseSupportCalls;
++    private long auditLoadDensePasses;
++    private long auditLoadDenseRosterVisits;
++    private long auditLoadDenseGateSkips;
++    private long auditLoadDenseUnsafeRows;
++    private long auditLoadSparseSupportCalls;
++    private long auditLoadSparsePasses;
++    private long auditLoadSparseDequeues;
++    private long auditLoadCoverageKnownLeafVisits;
++    private long auditLoadCoverageUnknownLeafVisits;
++    private long auditLoadCoverageKnownOverlaps;
++    private long auditLoadCoverageNewOverlaps;
++    private long auditLoadCoverageSelfLeafVisits;
++    private long auditLoadCoverageBothExpandedLeafVisits;
++    private long auditLoadCoverageEarlierExpandedLeafVisits;
++    private long auditLoadCurrentFutureTests;
++    private long auditLoadCurrentWarmHits;
++    private long auditLoadCurrentFutureBeforeWarmHits;
++    private long auditLoadCurrentSeparatedCalls;
++    private long auditLoadFutureNeedsCalls;
++    private long auditLoadFutureLowerEvaluations;
++    private long auditLoadCurrentLowerEvaluations;
++    private long auditLoadFutureSafeLowerProofs;
++    private long auditLoadZeroRowFutureCalls;
++    private long auditLoadGuardLowerEvaluations;
++    private long auditLoadGuardActualLowerRepeats;
++    private long auditLoadGuardSafeLowerRepeats;
++    private long auditLoadGuardNormalNormDots;
++    private long auditLoadPredictionResponseBodies;
++    private long auditLoadAdvanceResponseBodies;
++    private long auditLoadAdvanceTangentTouchedBodies;
++    private long auditLoadTangentBodyWrites;
++    private long auditLoadTangentDistinctBodies;
++    private long auditLoadWholeTrials;
++    private long auditLoadMovementClockTicks;
++    private long auditLoadMovementClockCalls;
++    private long auditLoadMovementClockSamePositionCalls;
++    private long auditLoadMovementClockScannedBodies;
++    private long auditLoadResidualCalls;
++    private long auditLoadResidualPairTicks;
++    private long auditLoadResidualBowlTicks;
++    private long auditLoadResidualBowlEndpointReads;
++    private long auditLoadResidualDuplicateEndpoints;
++    private long auditLoadFinalInsideDepthCalls;
++
++    private bool[] auditLoadTangentBodies = [], auditLoadSegmentBodies = [], auditLoadFutureLowerMarks = [], auditLoadExpandedBodies = [];
++    private GrainVector[] auditLoadFutureDeltas = [], auditLoadFutureMoves = [];
++    private long[] auditLoadFutureLowers = [];
++    private int auditLoadFutureRank = -1;
++    private bool auditLoadZeroFutureReceipt;
++    private long auditLoadFutureDt;
++    private void ResetLoadAudit()
++    {
++        auditLoadNormalTicks = 0;
++        auditLoadFrictionTicks = 0;
++        auditLoadSupportTicks = 0;
++        auditLoadRelaxNormalTicks = 0;
++        auditLoadRelaxFrictionTicks = 0;
++        auditLoadCurrentPairsTicks = 0;
++        auditLoadCurrentBowlTicks = 0;
++        auditLoadCurrentOrderTicks = 0;
++        auditLoadFinalBuildTicks = 0;
++        auditLoadFinalResidualTicks = 0;
++        auditLoadFinalAuthorityTicks = 0;
++        auditLoadTrialWarmCopyTicks = 0;
++        auditLoadDenseSupportCalls = 0;
++        auditLoadDensePasses = 0;
++        auditLoadDenseRosterVisits = 0;
++        auditLoadDenseGateSkips = 0;
++        auditLoadDenseUnsafeRows = 0;
++        auditLoadSparseSupportCalls = 0;
++        auditLoadSparsePasses = 0;
++        auditLoadSparseDequeues = 0;
++        auditLoadCoverageKnownLeafVisits = 0;
++        auditLoadCoverageUnknownLeafVisits = 0;
++        auditLoadCoverageKnownOverlaps = 0;
++        auditLoadCoverageNewOverlaps = 0;
++        auditLoadCoverageSelfLeafVisits = 0;
++        auditLoadCoverageBothExpandedLeafVisits = 0;
++        auditLoadCoverageEarlierExpandedLeafVisits = 0;
++        auditLoadCurrentFutureTests = 0;
++        auditLoadCurrentWarmHits = 0;
++        auditLoadCurrentFutureBeforeWarmHits = 0;
++        auditLoadCurrentSeparatedCalls = 0;
++        auditLoadFutureNeedsCalls = 0;
++        auditLoadFutureLowerEvaluations = 0;
++        auditLoadCurrentLowerEvaluations = 0;
++        auditLoadFutureSafeLowerProofs = 0;
++        auditLoadZeroRowFutureCalls = 0;
++        auditLoadGuardLowerEvaluations = 0;
++        auditLoadGuardActualLowerRepeats = 0;
++        auditLoadGuardSafeLowerRepeats = 0;
++        auditLoadGuardNormalNormDots = 0;
++        auditLoadPredictionResponseBodies = 0;
++        auditLoadAdvanceResponseBodies = 0;
++        auditLoadAdvanceTangentTouchedBodies = 0;
++        auditLoadTangentBodyWrites = 0;
++        auditLoadTangentDistinctBodies = 0;
++        auditLoadWholeTrials = 0;
++        auditLoadMovementClockTicks = 0;
++        auditLoadMovementClockCalls = 0;
++        auditLoadMovementClockSamePositionCalls = 0;
++        auditLoadMovementClockScannedBodies = 0;
++        auditLoadResidualCalls = 0;
++        auditLoadResidualPairTicks = 0;
++        auditLoadResidualBowlTicks = 0;
++        auditLoadResidualBowlEndpointReads = 0;
++        auditLoadResidualDuplicateEndpoints = 0;
++        auditLoadFinalInsideDepthCalls = 0;
++
++        if (auditLoadTangentBodies.Length != Count)
++        {
++            auditLoadTangentBodies = new bool[Count]; auditLoadSegmentBodies = new bool[Count]; auditLoadExpandedBodies = new bool[Count];
++            auditLoadFutureLowerMarks = new bool[AdaptivePairCapacity];
++            auditLoadFutureDeltas = new GrainVector[AdaptivePairCapacity]; auditLoadFutureMoves = new GrainVector[AdaptivePairCapacity];
++            auditLoadFutureLowers = new long[AdaptivePairCapacity];
++        }
++        Array.Clear(auditLoadTangentBodies); Array.Clear(auditLoadSegmentBodies); Array.Clear(auditLoadFutureLowerMarks);
++        auditLoadFutureRank = -1; auditLoadZeroFutureReceipt = false;
++    }
++    private void AuditTangentBody(int body)
++    {
++        auditLoadTangentBodyWrites++; auditLoadSegmentBodies[body] = true;
++        if (!auditLoadTangentBodies[body]) { auditLoadTangentBodies[body] = true; auditLoadTangentDistinctBodies++; }
++    }
++    private bool AuditKnownCoveragePair(int a, int b)
++    {
++        int first = Math.Min(a,b), second = Math.Max(a,b), stride = (Count+63)/64;
++        return (sphereSweepMembers[first*stride+second/64] & (1UL << (second%64))) != 0;
++    }
++}
+--- a/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
++++ b/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
+@@ -196,6 +196,7 @@
+             spherePairContactSlots.AsSpan(0, pairCount).Fill(-2);
+             spherePairSlotRevision = pairRevision; spherePairSlotsValid = true;
+         }
++        long auditDiscoveryStamp = ProfileStamp();
+         long reach = 2 * Radius + S / 10;
+         if (SolverMode == RiceSolverMode.SphereAdaptive)
+             PrepareAdaptivePairContactsWithCoveragePrediction(ref tests, predictionPrepared);
+@@ -258,6 +259,7 @@
+                 else CertifySeparatedPair(p, a, b, pb - pa, reach);
+             }
+         }
++        auditLoadCurrentPairsTicks += ProfileElapsed(auditDiscoveryStamp); auditDiscoveryStamp = ProfileStamp();
+         for (int i = 0; i < Count; i++)
+         for (int end = 0; end < (CollisionShape == RiceCollisionShape.Sphere ? 1 : 2); end++)
+         {
+@@ -302,10 +304,12 @@
+                 ActivatePersistent(index);
+             }
+         }
++        auditLoadCurrentBowlTicks += ProfileElapsed(auditDiscoveryStamp); auditDiscoveryStamp = ProfileStamp();
+         // Deterministic body/feature order, independent of hash traversal or scratch lifetime.
+         if (sphereSlots) OrderSphereActiveContacts();
+         else Array.Sort(activePersistent, 0, activePersistentCount, persistentActiveComparer);
+         if (tickPreparation) { sphereBowlSamplePose = pose; sphereBowlSamplesValid = true; }
++        auditLoadCurrentOrderTicks += ProfileElapsed(auditDiscoveryStamp);
+     }
+ 
+     private void OrderSphereActiveContacts()
+@@ -638,6 +642,7 @@
+         stepping = true;
+         try
+         {
++            auditLoadWholeTrials++;
+             // Consume before any trial work; a refused or retried whole trial
+             // cannot reuse a roster that its scratch may have overwritten.
+             bool reuseInitialGrid = SolverMode == RiceSolverMode.SphereAdaptive && BeginAdaptiveInitialGrid();
+@@ -680,7 +685,10 @@
+                 int width = ccd ? SuggestedSphereCcdWidth(clock, proposedToss, ccdWidthLimit)
+                     : SuggestedPersistentWidth(clock, proposedToss);
+                 candidateVelocity.CopyTo(segmentVelocity, 0); candidateMomentum.CopyTo(segmentMomentum, 0);
++                Array.Clear(auditLoadSegmentBodies);
++                long auditWarmStamp = ProfileStamp();
+                 if (SolverMode == RiceSolverMode.SphereAdaptive) BackupAdaptiveTrialWarm();
++                auditLoadTrialWarmCopyTicks += ProfileElapsed(auditWarmStamp);
+                 GrainScalar dt;
+                 bool resetSweep = true; int predictionAttempts = 0;
+                 while (true)
+@@ -695,6 +703,7 @@
+                         candidateVelocity[i] += new GrainVector(0, -981 * S, 0) * dt;
+                         if (CollisionShape != RiceCollisionShape.Sphere) halfAxes[i] = candidateAxis[i] * F(Half);
+                         solverOmega[i] = Response(candidateMomentum[i], candidateAxis[i]);
++                        auditLoadPredictionResponseBodies++;
+                     }
+                     long predictionIntegration = ProfileElapsed(profile);
+                     profilingIntegration += predictionIntegration; profilingPredictionIntegration += predictionIntegration;
+@@ -734,10 +743,14 @@
+                     if (ccd) PrepareSphereCcdRows(moving, dt); else PreparePersistentRows(moving, dt);
+                     if (ccd) profilingContactRows += ProfileElapsed(detail);
+                     profilingPreparation += ProfileElapsed(profile); profile = ProfileStamp();
++                    long auditVelocityStamp = ProfileStamp();
+                     if (ccd) SolveSphereCcdNormals(dt); else SolvePersistentNormals(dt, true);
+                     if (!SphereLowIteration) SolvePersistentNormals(dt, true);
++                    auditLoadNormalTicks += ProfileElapsed(auditVelocityStamp); auditVelocityStamp = ProfileStamp();
+                     if (ccd) SolveSphereCcdFriction(); else SolvePersistentFriction();
++                    auditLoadFrictionTicks += ProfileElapsed(auditVelocityStamp); auditVelocityStamp = ProfileStamp();
+                     if (SolverMode == RiceSolverMode.SphereAdaptive) SolveAdaptiveSupportTracked(dt);
++                    auditLoadSupportTicks += ProfileElapsed(auditVelocityStamp);
+                     profilingVelocity += ProfileElapsed(profile);
+                     if (ccd)
+                     {
+@@ -806,6 +819,7 @@
+                         candidateAxis[i] = Normalize(candidateAxis[i] + GrainVector.Cross(Response(candidateMomentum[i], candidateAxis[i]), candidateAxis[i]) * dt);
+                     if (CollisionShape != RiceCollisionShape.Sphere) halfAxes[i] = candidateAxis[i] * F(Half);
+                     solverOmega[i] = Response(candidateMomentum[i], candidateAxis[i]);
++                    auditLoadAdvanceResponseBodies++; if (auditLoadSegmentBodies[i]) auditLoadAdvanceTangentTouchedBodies++;
+                 }
+                 if (SolverMode == RiceSolverMode.SphereAdaptive) AdvanceAdaptiveGeometryPosition();
+                 long advanceIntegration = ProfileElapsed(profile);
+@@ -824,8 +838,11 @@
+                 clock += width; substeps++;
+             }
+             profile = ProfileStamp();
++            long auditFinalStamp = ProfileStamp();
+             if (ccd) { sphereSweptPairs = false; BuildPairs(candidatePosition); }
++            auditLoadFinalBuildTicks += ProfileElapsed(auditFinalStamp); auditFinalStamp = ProfileStamp();
+             var final = ContactResidual(pose, ref maximumPairs, ref tests); geometryChecks++;
++            auditLoadFinalResidualTicks += ProfileElapsed(auditFinalStamp);
+             profilingGeometry += ProfileElapsed(profile);
+             // Bounded geometric repair remains a guard fallback, not the primary support solver.
+             long repairProfile = ProfileStamp();
+@@ -850,6 +867,7 @@
+             }
+             profilingFinalRepair += ProfileElapsed(repairProfile);
+             if (final.Pair > InternalDepth || final.Bowl > InternalDepth) throw ResidualException(final.Pair, final.Bowl, projectionPasses);
++            long auditAuthorityStamp = ProfileStamp();
+             int airborne = 0, escaped = 0;
+             for (int i = 0; i < Count; i++)
+             {
+@@ -858,6 +876,7 @@
+                 if (Math.Abs(GrainVector.Dot(candidateAxis[i], candidateAxis[i]).Raw - S) > 4) throw new RigidBodyException("RICE_AXIS_NORM");
+                 var local = pose.InverseRotate(candidatePosition[i] - pose.Position);
+                 var direction = pose.InverseRotate(candidateAxis[i]) * F(Half);
++                auditLoadFinalInsideDepthCalls += 2;
+                 long depth = Math.Max(InsideDepth(local + direction), InsideDepth(local - direction));
+                 if (local.YRaw > BowlDepth || candidateVelocity[i].YRaw > 5 * S && depth == 0) airborne++;
+                 if (local.YRaw < BowlDepth && (local - new GrainVector(0, BowlRadius, 0)).LengthRaw() > BowlRadius + Radius) escaped++;
+@@ -866,6 +885,7 @@
+             candidatePosition.CopyTo(position, 0); candidateAxis.CopyTo(axis, 0);
+             candidateVelocity.CopyTo(velocity, 0); candidateMomentum.CopyTo(momentum, 0);
+             tossStart = proposedToss; Tick = checked(Tick + 1); acceptedBowl = PoseAt(Tick * S, proposedToss);
++            auditLoadFinalAuthorityTicks += ProfileElapsed(auditAuthorityStamp);
+             LastStatistics = new(substeps, activePersistentCount, maximumPairs, final.Pair << 16, final.Bowl << 16,
+                 escaped, airborne, projectionPasses, 0, tests, velocitySolveCount, geometryChecks, projectionPasses, segmentRetries)
+             { ManifoldRefreshes = manifoldRefreshes, WarmStartedContacts = warmStartedContacts,
+--- a/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
+@@ -23,7 +23,15 @@
+         if (Math.Min(delta.XRaw, end.XRaw) > threshold || Math.Max(delta.XRaw, end.XRaw) < -threshold
+             || Math.Min(delta.YRaw, end.YRaw) > threshold || Math.Max(delta.YRaw, end.YRaw) < -threshold
+             || Math.Min(delta.ZRaw, end.ZRaw) > threshold || Math.Max(delta.ZRaw, end.ZRaw) < -threshold) return false;
+-        return SphereSweepDistanceLower(delta, move) <= 2 * Radius + 16;
++        long auditLower = SphereSweepDistanceLower(delta, move);
++        if (auditLoadFutureRank >= 0)
++        {
++            auditLoadFutureLowerEvaluations++;
++            int p = auditLoadFutureRank; auditLoadFutureLowerMarks[p] = true; auditLoadFutureDeltas[p] = delta; auditLoadFutureMoves[p] = move; auditLoadFutureLowers[p] = auditLower;
++            if (auditLower > 2 * Radius + 16) auditLoadFutureSafeLowerProofs++;
++        }
++        else auditLoadCurrentLowerEvaluations++;
++        return auditLower <= 2 * Radius + 16;
+     }
+ 
+     private bool AdaptiveFuturePairNeedsPreparation(int a, int b, GrainScalar dt, int knownSlot = -2, bool currentChecked = false)
+@@ -40,6 +48,7 @@
+ 
+     private bool PrepareAdaptiveFutureRows(GrainBowlPose pose, GrainScalar dt, ref int tests, bool predictionPrepared = false)
+     {
++        Array.Clear(auditLoadFutureLowerMarks); auditLoadZeroFutureReceipt = false; auditLoadFutureDt = dt.Raw;
+         long profile = ProfileStamp();
+         if (predictionPrepared) ReuseAdaptiveCoveragePrediction();
+         else UpdateAdaptivePendingMovement(dt);
+@@ -72,8 +81,11 @@
+             if (!subset) AddAdaptiveSubsetPair(p);
+             if (pair.State == AdaptivePairState.Active && pair.ContactSlot >= 0
+                 && activePersistentFlags[pair.ContactSlot]) continue;
+-            if (!AdaptiveFuturePairNeedsPreparation(a, b, dt, pair.ContactSlot,
+-                currentChecked: pair.State != AdaptivePairState.Unknown)) continue;
++            auditLoadFutureNeedsCalls++; auditLoadFutureRank = p;
++            bool auditNeeds;
++            try { auditNeeds = AdaptiveFuturePairNeedsPreparation(a, b, dt, pair.ContactSlot, currentChecked: pair.State != AdaptivePairState.Unknown); }
++            finally { auditLoadFutureRank = -1; }
++            if (!auditNeeds) continue;
+             int knownSlot = pair.ContactSlot == -2 ? FindPersistent(a, b, 0) : pair.ContactSlot;
+             var delta = candidatePosition[b] - candidatePosition[a];
+             pair.ContactSlot = AppendPersistentPair(a, b, 0, candidatePosition[a], candidatePosition[b], delta, knownSlot);
+@@ -83,6 +95,7 @@
+         }
+         if (count == 0)
+         {
++            auditLoadZeroRowFutureCalls++; auditLoadZeroFutureReceipt = true;
+             if (!subset)
+             {
+                 adaptiveSubsetDense = false;
+@@ -124,7 +137,9 @@
+                 SolveSphereNormal(index, GrainScalar.One, false);
+                 SolveSphereCcdFrictionRow(index);
+             }
++            long auditSupportStamp = ProfileStamp();
+             SolveAdaptiveSupportTrackedWithRosterReceipt(dt, count, supportRosterPrepared);
++            auditLoadSupportTicks += ProfileElapsed(auditSupportStamp);
+             profilingVelocity += ProfileElapsed(profile);
+             return true;
+         }
+@@ -227,6 +242,7 @@
+                 // A saved/fresh unit normal with rounded squared norm <= S+4
+                 // has true norm <S+4. Bound both line endpoints' projections;
+                 // eight raw covers dot and relative-integration rounding.
++                auditLoadGuardNormalNormDots++;
+                 long norm = GrainVector.Dot(normal, normal).Raw;
+                 long required = MultiplyCeiling(2 * Radius - InternalDepth, S + 4) + 8;
+                 if (norm >= S - 4 && norm <= S + 4
+@@ -238,7 +254,15 @@
+             Int128 dot = (Int128)delta.XRaw * move.XRaw + (Int128)delta.YRaw * move.YRaw
+                 + (Int128)delta.ZRaw * move.ZRaw;
+             if (dot >= 0 && LengthFloor(delta) - 4 >= 2 * Radius - InternalDepth) continue;
++            auditLoadGuardLowerEvaluations++;
++            bool auditRepeat = auditLoadZeroFutureReceipt && auditLoadFutureDt == dt.Raw && auditLoadFutureLowerMarks[p]
++                && delta == auditLoadFutureDeltas[p] && move == auditLoadFutureMoves[p];
+             long lower = SphereSweepDistanceLower(delta, move);
++            if (auditRepeat)
++            {
++                if (lower != auditLoadFutureLowers[p]) throw new InvalidOperationException("Identical diagnostic sweep input changed result");
++                auditLoadGuardActualLowerRepeats++; if (lower > 2 * Radius + 16) auditLoadGuardSafeLowerRepeats++;
++            }
+             if (lower > 2 * Radius + 16) continue;
+             if (slot >= 0 && activePersistentFlags[slot]
+                 && lower >= 2 * Radius - InternalDepth) continue;
+--- a/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
+@@ -297,6 +297,7 @@
+ 
+     private void StepSphereCcd(bool toss)
+     {
++        ResetLoadAudit();
+         BeginCcdSubdivisionDiagnostics();
+         long total = ProfileStamp(), integration = 0, preparation = 0, velocityTime = 0, positionTime = 0, geometry = 0;
+         long coverageTime = 0, discoveryTime = 0, rowsTime = 0;
+--- a/src/Engine.Physics/Grains/RiceGrainSphereRows.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereRows.cs
+@@ -247,6 +247,7 @@
+ 
+     private void RelaxSphereCcdRows(GrainBowlPose pose, GrainScalar dt)
+     {
++        long auditRelaxStamp = ProfileStamp();
+         long speedScale = SphereGapSpeedScale(dt);
+         // Normal solves change velocity only. COM, pose and normal stay fixed,
+         // so preparing each gap immediately before its solve preserves ordering.
+@@ -261,6 +262,7 @@
+             row.TargetRaw = gap > 0 ? SphereGapTarget(gap, dt, speedScale).Raw : 0;
+             SolveSphereNormal(index, GrainScalar.One, false);
+         }
++        auditLoadRelaxNormalTicks += ProfileElapsed(auditRelaxStamp); auditRelaxStamp = ProfileStamp();
+         // Friction still follows ALL normal solves. Saving a row's warm values
+         // cannot affect later clamps, which read body velocity and numeric rows.
+         for (int at = 0; at < activePersistentCount; at++)
+@@ -284,6 +286,7 @@
+             contact.NormalImpulse = row.ImpulseRaw;
+             contact.TangentImpulse0 = t0.Impulse.Raw; contact.TangentImpulse1 = t1.Impulse.Raw;
+         }
++        auditLoadRelaxFrictionTicks += ProfileElapsed(auditRelaxStamp);
+         workingPersistentStepRaw = dt.Raw;
+     }
+ }
+--- a/src/Engine.Physics/Grains/RiceGrainSphereTangents.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereTangents.cs
+@@ -68,7 +68,7 @@
+         var angular = SphereFrictionProduct(row.JacobianA, change, out bool angularOverflow);
+         candidateMomentum[a] -= angular;
+         var response = SphereFrictionProduct(row.ResponseA, change, out bool responseOverflow);
+-        solverOmega[a] -= response;
++        solverOmega[a] -= response; AuditTangentBody(a);
+         if (b >= 0)
+         {
+             candidateVelocity[b] += linear;
+@@ -76,7 +76,7 @@
+             if (angularOverflow) throw new OverflowException();
+             candidateMomentum[b] -= angular;
+             if (responseOverflow) throw new OverflowException();
+-            solverOmega[b] -= response;
++            solverOmega[b] -= response; AuditTangentBody(b);
+         }
+     }
+ }

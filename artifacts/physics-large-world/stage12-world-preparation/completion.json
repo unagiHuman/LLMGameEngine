@@ -1,0 +1,104 @@
+{
+  "status": "passed",
+  "baseline": "ce3f700",
+  "allInventoryUnchanged": true,
+  "allRunReportHashesUnchanged": true,
+  "rawProductLedgersUnchangedSinceRun": true,
+  "sharedProbeHelperEqual": true,
+  "checksPerVerify": 79,
+  "authorityEntriesPerVerify": 47,
+  "normalAndLegacy": "4products each; all47 authority entries identical",
+  "cost": "timingOFF warm32/measured32,2cells x4products once; complete start/final Save and untimed replay event traces identical",
+  "phase": "separate timingON warm2/measured4,2cells x4products once; four measured returned event arrays equal untimed replay and final Save",
+  "runtimes": "CoreCLR DynamicCodeSupported true; default portable x64 NativeAOT false; WorkstationGC both; normal JIT flags unset",
+  "limitations": "Short one-pair comparison. Dense allocation increased and all32 Ticks exceeded15.625ms in both runtimes. CoreCLR short Phase worsened; no cause assigned. Coupled positionJoint0 so joint-containing ordinary Tick only, no Projection performance claim. No host/GPU/64Hz/general-large certification",
+  "products": [
+    {
+      "variant": "baseline",
+      "sourceFiles": 150,
+      "productFiles": 15,
+      "rawLedgerSha256": "4e101e6ecb588b91d71527cbacfb945d30f37b744c184f4676b31e76c3418ef6",
+      "commands": [
+        {
+          "name": "baseline-CoreCLR-restore",
+          "exitCode": 0,
+          "elapsedMilliseconds": 1525.9951
+        },
+        {
+          "name": "baseline-CoreCLR-build",
+          "exitCode": 0,
+          "elapsedMilliseconds": 17401.3867
+        },
+        {
+          "name": "baseline-capabilities",
+          "exitCode": 0,
+          "elapsedMilliseconds": 404.6141
+        },
+        {
+          "name": "baseline-NativeAOT-restore",
+          "exitCode": 0,
+          "elapsedMilliseconds": 1239.8255
+        },
+        {
+          "name": "baseline-NativeAOT-publish",
+          "exitCode": 1,
+          "elapsedMilliseconds": 22809.0353
+        },
+        {
+          "name": "baseline-NativeAOT-publish-recovery",
+          "exitCode": 0,
+          "elapsedMilliseconds": 10544.2854
+        }
+      ]
+    },
+    {
+      "variant": "candidate",
+      "sourceFiles": 150,
+      "productFiles": 15,
+      "rawLedgerSha256": "93456742c3c7da701aed3c030325eda6e02e5f64b41d521656a689950982f9ca",
+      "commands": [
+        {
+          "name": "candidate-CoreCLR-restore",
+          "exitCode": 0,
+          "elapsedMilliseconds": 1116.8997
+        },
+        {
+          "name": "candidate-CoreCLR-build",
+          "exitCode": 0,
+          "elapsedMilliseconds": 15201.4015
+        },
+        {
+          "name": "candidate-capabilities",
+          "exitCode": 0,
+          "elapsedMilliseconds": 382.9786
+        },
+        {
+          "name": "candidate-NativeAOT-restore",
+          "exitCode": 0,
+          "elapsedMilliseconds": 1076.2924
+        },
+        {
+          "name": "candidate-NativeAOT-publish",
+          "exitCode": 0,
+          "elapsedMilliseconds": 25764.2032
+        }
+      ]
+    }
+  ],
+  "shared": [
+    {
+      "path": "src/Engine.Physics.WorldProbe/Program.cs",
+      "sha256": "8db239d937bff8b47ee12a033d3c00d02ebdc464f6152b1c25af3528e3482154"
+    },
+    {
+      "path": "src/Engine.Physics.WorldProbe/Engine.Physics.WorldProbe.csproj",
+      "sha256": "eba01a6a2bb41ff2dc41559c51e73d72110616f6e109122ca3317548c006591d"
+    },
+    {
+      "path": "eng/verify-physics-world-preparation.ps1",
+      "sha256": "ed7fae960963aea00cd05c87b0a85aa8bb8efca1ac06b245c88da485f3ff4fef"
+    }
+  ],
+  "foregroundSessions": "All completed:14902 initial build failed,28249 identical native publish recovery exit0,76927 candidate build exit0,8563 Verify exit0,68998 Legacy exit0,60610 Cost exit0,75564 Phase exit0",
+  "failureSummary": "baseline/taskhost-failure.json and original baseline/product-failed.json retained; same frozen publish recovered, no source or toolchain changes"
+}

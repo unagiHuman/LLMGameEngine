@@ -1,0 +1,12 @@
+{
+  "status": "passed",
+  "filesRemoved": 1040,
+  "bytesRemoved": 344038191.0,
+  "targets": [
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-tick-buffers\\baseline\\.work",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-tick-buffers\\baseline\\products",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-tick-buffers\\candidate\\.work",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-tick-buffers\\candidate\\products"
+  ],
+  "scope": "Stage15.2 foreground stopped, source/product/run/checkouts audited. Resolved workspace prefix, ancestor and descendant reparse checks passed before native PowerShell removal of private source/build/CLI/products and redundant command logs. JSON reports/ledgers retained; shared tools/NuGet/other tasks unchanged."
+}

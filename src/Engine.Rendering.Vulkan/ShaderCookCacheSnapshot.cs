@@ -12,6 +12,7 @@ public sealed class ShaderCookCacheSnapshot
     private readonly Dictionary<string, ShaderCookValidatedPackageReceipt> receipts;
     private readonly Dictionary<string, ShaderCookDependencyReceipt> dependencies;
     public string Recipe { get; }
+    private readonly ShaderCookCacheBudget budget;
     public string DependencyRecipe { get; }
     public ShaderCookReflectionEncoding ReflectionEncoding { get; }
     public int EntryCount { get; }
@@ -25,12 +26,12 @@ public sealed class ShaderCookCacheSnapshot
     public int DependencyEntries { get; }
     public long DependencyPayloadBytes { get; }
 
-    internal ShaderCookCacheSnapshot(string recipe, ShaderCookReflectionEncoding encoding,
+    internal ShaderCookCacheSnapshot(string recipe, ShaderCookReflectionEncoding encoding,ShaderCookCacheBudget budget,
         IReadOnlyDictionary<string, ShaderCookValidatedPackageReceipt> validated,
         IReadOnlyDictionary<string, ShaderCookDependencyReceipt> generatedDependencies,
         params (string Name, Dictionary<string, Dictionary<string, byte[]>> Entries)[] source)
     {
-        Recipe = recipe; ReflectionEncoding = encoding; DependencyRecipe = ShaderDevelopmentCooker.DependencyRecipe;
+        this.budget=budget;Recipe = recipe; ReflectionEncoding = encoding; DependencyRecipe = ShaderDevelopmentCooker.DependencyRecipe;
         EntryCount = source.Sum(f => f.Entries.Count);
         StorageBytes = source.Sum(f => f.Entries.Values.Sum(files => files.Values.Sum(bytes => (long)bytes.Length)));
         ValidateBudget();
@@ -52,12 +53,12 @@ public sealed class ShaderCookCacheSnapshot
 
     internal void ValidateBudget()
     {
-        if (EntryCount > ShaderDevelopmentCooker.MaximumEntries)
+        if (EntryCount > budget.MemoryEntries)
             throw new RenderContractException("AUTHORING_COOK_CACHE_CAPACITY");
-        if (StorageBytes > ShaderDevelopmentCooker.MaximumCacheBytes)
+        if (StorageBytes > budget.MemoryBytes)
             throw new RenderContractException("AUTHORING_COOK_CACHE_BYTES");
-        if (ValidatedPackageEntries > ShaderDevelopmentCooker.MaximumEntries
-            || ValidatedPackagePayloadBytes > ShaderDevelopmentCooker.MaximumCacheBytes)
+        if (ValidatedPackageEntries > budget.MemoryEntries
+            || ValidatedPackagePayloadBytes > budget.MemoryBytes)
             throw new RenderContractException("AUTHORING_COOK_RECEIPT_CAPACITY");
         if (DependencyEntries > ShaderDevelopmentCooker.MaximumDependencyEntries
             || DependencyPayloadBytes > ShaderDevelopmentCooker.MaximumDependencyPayloadBytes)
@@ -89,7 +90,7 @@ public sealed partial class ShaderDevelopmentCooker
     public ShaderCookCacheSnapshot ExportCache()
     {
         Own(); using var measurement = MeasureCpu(CookCpuStage.SnapshotExport);
-        var snapshot = new ShaderCookCacheSnapshot(CookRecipe, ReflectionEncoding, validatedCookPackages, dependencyReceipts, ("post", postCache), ("material", materialCache),
+        var snapshot = new ShaderCookCacheSnapshot(CookRecipe, ReflectionEncoding,CacheBudget, validatedCookPackages, dependencyReceipts, ("post", postCache), ("material", materialCache),
             ("gbuffer", gBufferCache), ("gbuffer-lighting", gBufferLightingCache));
         cpuStageBytes[(int)CookCpuStage.SnapshotExport] += snapshot.StorageBytes;
         return snapshot;

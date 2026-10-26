@@ -57,6 +57,8 @@ public sealed partial class RenderSceneBuilder
     // published only after the actual copied Mesh and the complete frame passed validation.
     private HashSet<ForwardMesh> meshValidationReceipts=new(ReferenceEqualityComparer.Instance);
     private long meshScans,meshScanReuses;
+    private readonly RenderBudgetPolicy? deviceBudget;
+    public RenderSceneBuilder(RenderBudgetPolicy deviceBudget):this(){this.deviceBudget=deviceBudget??throw new ArgumentNullException(nameof(deviceBudget));}
     public RenderSceneBuilder():this(Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_BUILDER_VALIDATION")=="1"){}
     private RenderSceneBuilder(bool legacyBuilderValidation)=>this.legacyBuilderValidation=legacyBuilderValidation;
     public RenderSceneValidationObservation InspectValidation()=>new(legacyBuilderValidation?"legacy-comparison":"exact-owned-instance-vertices",vertexScans,vertexScanReuses,vertexValidationReceipts.Count)
@@ -136,7 +138,8 @@ public sealed partial class RenderSceneBuilder
     {
         BeginEdit(RenderSceneElementKind.Geometry, mesh?.Id);
         ArgumentNullException.ThrowIfNull(mesh);
-        Id(mesh.Id); mesh.Validate(); Capacity(meshes.Count, 128);
+        Id(mesh.Id); mesh.Validate(deviceBudget); Capacity(meshes.Count, 128);
+        ValidateRegistrationBudget(checked((long)mesh.Vertices.Length*32+(long)mesh.Indices.Length*4));
         Add(meshes, mesh.Id, CopyMesh(mesh));
         Register(RenderSceneElementKind.Geometry, mesh.Id); Changed(RenderSceneChangeImpact.Resources | RenderSceneChangeImpact.Topology);
         return this;
@@ -147,6 +150,7 @@ public sealed partial class RenderSceneBuilder
     {
         BeginEdit(RenderSceneElementKind.Texture, id);
         Id(id); ArgumentNullException.ThrowIfNull(texture); Capacity(textures.Count, 128);
+        ValidateRegistrationBudget(texture.LogicalBytes);
         if (texture.ColorSpace != TextureColorSpace.Srgb)
             throw new RenderContractException("SCENE_BUILDER_TEXTURE_UNSUPPORTED");
         Add(textures, id, texture);
@@ -196,6 +200,7 @@ public sealed partial class RenderSceneBuilder
         if (textureId is not null && material.BaseTexture is not null)
             throw new RenderContractException("SCENE_BUILDER_TEXTURE_AMBIGUOUS");
         material.Validate(); Capacity(materials.Count, 128);
+        ValidateRegistrationBudget(checked((material.BaseTexture?.LogicalBytes??4)+(material.ProgramBinding?.Textures.Values.Sum(t=>(long)t.LogicalBytes)??0)+(material.ProgramBinding?.Cubes.Values.Sum(t=>(long)t.LogicalBytes)??0)));
         Add(materials, material.Id, new(CopyMaterial(material), textureId, generatedIdentity));
         Register(RenderSceneElementKind.Material, material.Id); Changed(RenderSceneChangeImpact.Resources | RenderSceneChangeImpact.Topology);
         return this;
@@ -228,9 +233,10 @@ public sealed partial class RenderSceneBuilder
         bool castShadow = true)
     {
         BeginEdit(RenderSceneElementKind.Instance, id);
-        Id(id); Id(meshId); Id(materialId); Transform(world); Capacity(instances.Count, 4096);
+        Id(id); Id(meshId); Id(materialId); Transform(world, id, objectId); Capacity(instances.Count, 4096);
         if (instances.ContainsKey(id)) throw new RenderContractException("SCENE_BUILDER_DUPLICATE_ID");
-        if (objectId == 0 || !objectIds.Add(objectId)) throw new RenderContractException("SCENE_BUILDER_OBJECT_ID");
+        if (objectId == 0) throw new RenderContractException("SCENE_BUILDER_OBJECT_ID", $"instance={id}; objectId=0; reason=zero; allowed=nonzero unique uint. Use typed PrimitiveScene.Bind for assigned ids.");
+        if (!objectIds.Add(objectId)) throw new RenderContractException("SCENE_BUILDER_OBJECT_ID", $"instance={id}; objectId={objectId}; reason=duplicate; existingInstance={instances.First(p => p.Value.ObjectId == objectId).Key}. Use distinct ids or a nonoverlapping PrimitiveScene.Bind range.");
         instances.Add(id, new(meshId, materialId, world, objectId, castShadow));
         Register(RenderSceneElementKind.Instance, id); Changed(RenderSceneChangeImpact.Topology);
         return this;
@@ -240,7 +246,7 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder SetTransform(string id, Matrix4x4 world)
     {
         BeginEdit(RenderSceneElementKind.Instance, id);
-        Id(id); Transform(world);
+        Id(id); Transform(world, id, instances.TryGetValue(id, out var known) ? known.ObjectId : null);
         var instance = Find(instances, id);
         instances[id] = instance with { World = world };
         Changed(RenderSceneChangeImpact.Values);
@@ -310,7 +316,7 @@ public sealed partial class RenderSceneBuilder
             Find(meshIndices, pair.Value.MeshId), Find(materialIndices, pair.Value.MaterialId), pair.Value.World,
             pair.Value.CastShadow, pair.Key){MotionIdentity=owner.MotionId+":"+Generation(RenderSceneElementKind.Instance,pair.Key).ToString(System.Globalization.CultureInfo.InvariantCulture)}).ToArray();
         var input = new ForwardFrameInput(binding, new(meshArray, materialArray, instanceArray, camera)
-            {DirectionalShadowSelectionCamera=directionalShadowSelectionCamera}, profile,
+            {DeviceBudget=deviceBudget,DirectionalShadowSelectionCamera=directionalShadowSelectionCamera}, profile,
             shadowEnabled, instanced, ui.ToArray());
         var nextReceipts=new Dictionary<string,VertexValidationReceipt>(StringComparer.Ordinal);
         bool ReuseVertices(ForwardInstance instance)
@@ -353,14 +359,23 @@ public sealed partial class RenderSceneBuilder
     {
         if (string.IsNullOrWhiteSpace(id) || id.Length > 4096) throw new RenderContractException("SCENE_BUILDER_ID");
     }
-    private static void Capacity(int count, int maximum)
+    private void Capacity(int count, int maximum)
     {
-        if (count >= maximum) throw new RenderContractException("SCENE_BUILDER_CAPACITY");
+        if (deviceBudget is null && count >= maximum) throw new RenderContractException("SCENE_BUILDER_CAPACITY");
+        ValidateRegistrationBudget(256);
     }
-    private static void Transform(Matrix4x4 world)
+    private void ValidateRegistrationBudget(long extra)
     {
-        if (!RenderMath.Finite(world) || !Matrix4x4.Invert(world, out var inverse) || !RenderMath.Finite(inverse))
-            throw new RenderContractException("INSTANCE_INVALID");
+        if(deviceBudget is null)return;
+        long bytes=checked(extra+(long)instances.Count*256+(long)ui.Count*144+(long)(meshes.Count+materials.Count+textures.Count+cameras.Count)*256
+            +meshes.Values.Sum(m=>checked((long)m.Vertices.Length*32+(long)m.Indices.Length*4))+textures.Values.Sum(t=>(long)t.LogicalBytes)
+            +materials.Values.Sum(m=>checked((m.Material.BaseTexture?.LogicalBytes??4)+(m.Material.ProgramBinding?.Textures.Values.Sum(t=>(long)t.LogicalBytes)??0)+(m.Material.ProgramBinding?.Cubes.Values.Sum(t=>(long)t.LogicalBytes)??0))));
+        deviceBudget.ValidateInput(bytes);
+    }
+    private static void Transform(Matrix4x4 world, string id, uint? objectId)
+    {
+        string? reason = RenderInstanceDiagnostics.TransformReason(world);
+        if (reason is not null) throw new RenderContractException("INSTANCE_INVALID", $"instance={id}; objectId={objectId?.ToString() ?? "unknown"}; reason={reason}; world={world}");
     }
     private static void Add<T>(IDictionary<string, T> items, string id, T value)
     {

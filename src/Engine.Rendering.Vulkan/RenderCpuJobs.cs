@@ -55,7 +55,7 @@ internal sealed class RenderCpuJobService : IDisposable
     {
         Own();
         ArgumentNullException.ThrowIfNull(immutable);
-        if (immutable.Length > 128 || immutable.Any(mesh => mesh is null || mesh.Vertices is null || mesh.Indices is null))
+        if (immutable.Any(mesh => mesh is null || mesh.Vertices is null || mesh.Indices is null))
             throw new RenderContractException("CPU_PREPARATION_INPUT");
         long vertices = immutable.Sum(mesh => (long)mesh.Vertices.Length);
         var output = new ForwardMesh[immutable.Length];
@@ -88,7 +88,7 @@ internal sealed class RenderCpuJobService : IDisposable
         ArgumentNullException.ThrowIfNull(scene);
         ArgumentNullException.ThrowIfNull(instances);
         ArgumentNullException.ThrowIfNull(forceVisible);
-        if (instances.Count > 4096 || forceVisible.Length != instances.Count || scene.Meshes is null
+        if (scene.DeviceBudget is null && instances.Count > 4096 || forceVisible.Length != instances.Count || scene.Meshes is null
             || scene.Camera is null || instances.Any(instance => instance is null || instance.MeshIndex < 0
                 || instance.MeshIndex >= scene.Meshes.Length || scene.Meshes[instance.MeshIndex]?.Vertices is null))
             throw new RenderContractException("RENDER_CPU_JOBS_CULL_INPUT");
@@ -120,7 +120,7 @@ internal sealed class RenderCpuJobService : IDisposable
             catch { failedRuns++; throw; }
             return;
         }
-        int batchCount = (length - 1) / batchSize + 1;
+        batchSize=Math.Max(batchSize,(int)(((long)length+JobGraph.MaximumJobs-2)/(JobGraph.MaximumJobs-1))); int batchCount = (length - 1) / batchSize + 1;
         if (batchCount + 1 > JobGraph.MaximumJobs)
             throw new RenderContractException("RENDER_CPU_JOBS_CAPACITY");
         var threads = new int[batchCount];

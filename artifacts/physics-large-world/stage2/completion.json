@@ -1,0 +1,18 @@
+{
+  "status": "passed",
+  "diagnosticSourceMismatch": 0,
+  "focusedAfter": 67,
+  "comparisonSha256": "c54bae241f0bcab9cb494a5f7d1d3e73f0b05366b8733ad3a1b1766ba23b3a56",
+  "cleanup": {
+    "sharedToolsUntouched": true,
+    "removedFiles": 766,
+    "removedBytes": 29600547.0,
+    "reparsePoints": 0,
+    "target": "stage2/.work"
+  },
+  "limits": "Dense solver adapter/full detach/page comparison and allocator copy remain. No 1000/4000 or real-time claim. Sleep short-window mean worsened.",
+  "beforeCommit": "7e09532",
+  "buildWarnings": 0,
+  "focusedBefore": 36,
+  "buildErrors": 0
+}

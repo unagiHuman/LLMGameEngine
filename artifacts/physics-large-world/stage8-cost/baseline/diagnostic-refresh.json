@@ -1,0 +1,191 @@
+{
+  "status": "passed",
+  "variant": "baseline",
+  "production": "Frozen production from product-cost.json",
+  "diagnostics": [
+    {
+      "path": "src/Samples.PhysicsMutable/LargeMutableTrialChecks.cs",
+      "bytes": 27030,
+      "sha256": "cedd058dee47c6512094d134b798bb26c16f85d02f4d8ca83271072deb0ce6d5"
+    },
+    {
+      "path": "src/Samples.PhysicsMutable/LargeMutableBodyReceiptChecks.cs",
+      "bytes": 15565,
+      "sha256": "4b89cdddab106c161a9576ca8d5c5788fd4da9389c7f751237b20c2dff8f7211"
+    }
+  ],
+  "products": [
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Contracts.dll",
+      "bytes": 37376,
+      "sha256": "0541813937f6c962e9b5cb1b555d8cd970359a112f5eaa7218d630967519ed5b"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Contracts.pdb",
+      "bytes": 23752,
+      "sha256": "f6bc043d0b11a549355ded35ace4bec9d9a37ae0b51155af01dae31768114cba"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Core.dll",
+      "bytes": 22016,
+      "sha256": "7f6f445eaebba428113dba8bf569c9d2f0cc7f26ecbb5b3e9356a0002d6c06be"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Core.pdb",
+      "bytes": 25792,
+      "sha256": "8f8223173a45fd90d555e455b80c516d3e8f354dac4938dfafe410878ca8c869"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Development.dll",
+      "bytes": 144896,
+      "sha256": "1ddc04627b52756622e0b4096fe5d3708cf60a25794184f1bff445142661574a"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Development.pdb",
+      "bytes": 93092,
+      "sha256": "11b93a4bc014089b1411d9d4de590a1cc34565e9dc225100134cc28d29020399"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Physics.dll",
+      "bytes": 1062912,
+      "sha256": "3d941a4a82168fa51ccf5be7aa2dae1f668b6c106e655278e6f52070e8f3b74f"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Physics.pdb",
+      "bytes": 633396,
+      "sha256": "502c6f171f5bd36063ecf4cf7cafe3a2208141b24c8fcecf935c5d6ec89148b7"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Physics.Session.dll",
+      "bytes": 460288,
+      "sha256": "cf29979bfa03d529c41f41e22aaf53e1d5ef7a97f5f422e1a43586ce4157dee1"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Physics.Session.pdb",
+      "bytes": 260440,
+      "sha256": "a926cbdc7d784597de8025111f5e1548c222ddd7ad335f23c3610dd542a9b223"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Reload.CoreClr.deps.json",
+      "bytes": 4882,
+      "sha256": "b105b57b82aacaac48cf68ff6d3a817ad98c2c474465825c370ac940fcabedc7"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Reload.CoreClr.dll",
+      "bytes": 244224,
+      "sha256": "5db2819b48deb28e2a8e3a9e787b3dd7195b9d3deb23378ba915799e2effda5e"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Reload.CoreClr.exe",
+      "bytes": 162816,
+      "sha256": "8b12628066d40a31ab9c66d37e1c28d16098d69c40f95fcd4b258c589b8a92c5"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Reload.CoreClr.pdb",
+      "bytes": 127044,
+      "sha256": "e73cb73bca6b231dd7ea2b53caf47452e97b8d50490d3ad7b768ada97a4b5710"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Reload.CoreClr.runtimeconfig.json",
+      "bytes": 420,
+      "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Reload.dll",
+      "bytes": 232448,
+      "sha256": "89fba19ae2119202c95b0f28474e47aba2586a2486a244c66122efc3bf7b9dfb"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Reload.pdb",
+      "bytes": 151296,
+      "sha256": "2ccb441150470527bbd3dff906e403ecd9926c1359dea073bda6e74b2e964a70"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Rendering.dll",
+      "bytes": 1112576,
+      "sha256": "476975c4f996a763bc7e704cb60ae5efbeae0294f18bb6d594769c0e5fff391a"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Rendering.pdb",
+      "bytes": 486144,
+      "sha256": "cd329855e4444fa19346c3d96ebe74a4479404ac8ad98d0c0087e19ab67d59cd"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Rendering.Vulkan.dll",
+      "bytes": 1240576,
+      "sha256": "6cf500b6e20022a14d750520dc0eb440248a6e15a6bda4dcc86479ecd044d1b3"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Rendering.Vulkan.pdb",
+      "bytes": 657984,
+      "sha256": "630d2c40d2600502cc733acac66f66ed6e730ac0503e9bdf77af92635ad8d8da"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Simulation.dll",
+      "bytes": 108544,
+      "sha256": "0491949a2d22c9cde60f1cb2caa9380af5e7fa216f4525ecd2db698703aa6b64"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Engine.Simulation.pdb",
+      "bytes": 67392,
+      "sha256": "f7151a85efe7e694cb774a2c004db169429afc6683f702a57a46a54f72e5cde1"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Microsoft.CodeAnalysis.CSharp.dll",
+      "bytes": 19191592,
+      "sha256": "12b0428203faae6555858d2ff856cef7450d2764cf00c57e7516587a04885870"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Microsoft.CodeAnalysis.dll",
+      "bytes": 8292136,
+      "sha256": "03b3ab9d73d477d259fbc0ae167dd8caf4775c3c8688f1fdc5e0d3603255c3f4"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Microsoft.DotNet.PlatformAbstractions.dll",
+      "bytes": 23424,
+      "sha256": "b1f4ad169fb192747f5d2d3111c01db4257e3ec1f7f18f301f7fc4be3b869ff3"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Microsoft.Extensions.DependencyModel.dll",
+      "bytes": 85280,
+      "sha256": "48cb00c7cb7debe78133f435d66dfe92c951897c608b58fb993d73254d0973ac"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Samples.PhysicsMutable.deps.json",
+      "bytes": 10869,
+      "sha256": "4905047505bbe220317480aba05435427587e5392143d294a294b5dc89304cfc"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Samples.PhysicsMutable.dll",
+      "bytes": 373248,
+      "sha256": "3faada4de7ca018f8c5590301bfab82eb2584f19a825ff4bd004edb5e19b7c9a"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Samples.PhysicsMutable.exe",
+      "bytes": 162816,
+      "sha256": "37705c5b589c6cb704b082d961cc1e2c4c4a4c26f877a6021a2d81ccacbb75d2"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Samples.PhysicsMutable.pdb",
+      "bytes": 217912,
+      "sha256": "314759f1fde9dbcf108c32c7f73295845fe6736e982c484a97ef2e8f9f69bf88"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Samples.PhysicsMutable.runtimeconfig.json",
+      "bytes": 420,
+      "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Silk.NET.Core.dll",
+      "bytes": 310032,
+      "sha256": "56e4a018bd9a4e0fb94f97331191db7e86af98b0e23082ea36863f146e217a5c"
+    },
+    {
+      "path": "bin/Samples.PhysicsMutable/release_win-x64/Silk.NET.Vulkan.dll",
+      "bytes": 3251984,
+      "sha256": "5a56f1fe4db712091b6db94e16b6f7e71049027e48f0ee72e001846f1d7a5f45"
+    }
+  ],
+  "scope": "Sample-only incremental focused diagnostic refresh; no production source overwritten.",
+  "correction": "Original unchanged-production label corrected; measured outputs are unmodified."
+}

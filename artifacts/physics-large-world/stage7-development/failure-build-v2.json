@@ -1,0 +1,12 @@
+{
+  "status": "failed",
+  "checkpoint": "46c272a",
+  "phase": "second attempt, ordinary Console CoreCLR restore",
+  "code": "NU1004",
+  "errors": 12,
+  "warnings": 0,
+  "sampleBuildPassedMilliseconds": 7720,
+  "consoleRestoreMilliseconds": 1320,
+  "reason": "Ordinary packages.lock.json pins Native ILCompiler but PublishAot=false removes this package.",
+  "repair": "Follow existing CoreCLR private build convention: explicit offline cache-only restore with private unlocked graph and no repository lock writes."
+}

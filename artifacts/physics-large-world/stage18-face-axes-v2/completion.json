@@ -1,0 +1,281 @@
+{
+  "status": "complete",
+  "stage": "18.4e",
+  "decision": "not-adopted",
+  "baseCommit": "302b910",
+  "measuredSourceFiles": 174,
+  "restoredProductionSourceFiles": 173,
+  "fullVerifyReportSha256": "062bc78a2ebef065e79448532c97fcc5dd6cb52a20a873a6e4dd4ee9f1cdd09a",
+  "runtimeIdentity": "passed",
+  "kernelPairCalls": 18,
+  "kernelPlaneCalls": 1,
+  "worldFullSaveEveryStatisticComparedTicks": 37,
+  "additionalWorkerComparedTicks": 8,
+  "loadForkSuffixSteps": 16,
+  "lateFailureVariants": 2,
+  "decisionReason": "Dense Core main mean and both runtime p95/max regressed; Native dense mean benefit <1% with unchanged allocations. Separate Collision reductions and actual43988 removed normalizations retained, insufficient stable whole Tick gain. Rag main face-work0 negative controls cannot attribute timings.",
+  "runtimes": [
+    {
+      "runtime": "CoreCLR",
+      "buildStatus": "passed",
+      "sourceFiles": 174,
+      "compilerWarningDiagnostics": 0,
+      "compilerErrorDiagnostics": 0,
+      "buildLogSha256": "272b67c3f12e8e274600e5ee79555557507ed520f8350497b6615cc74830384e",
+      "costStatus": "passed",
+      "mainWindows": [
+        {
+          "fixture": "dense64",
+          "variants": [
+            {
+              "faceAxes": "LegacyPerSideNormalize",
+              "meanMilliseconds": 34.205256250000005,
+              "medianMilliseconds": 33.5222,
+              "p95Milliseconds": 38.5548,
+              "maxMilliseconds": 38.5548,
+              "allocatedBytesPerTick": 2830778.5,
+              "sumAttemptedStepFaceAxisReuses": 0,
+              "sumAttemptedStepLegacyFaceAxisNormalizations": 43988
+            },
+            {
+              "faceAxes": "ReuseSatAxes",
+              "meanMilliseconds": 36.11956875,
+              "medianMilliseconds": 33.4241,
+              "p95Milliseconds": 55.4792,
+              "maxMilliseconds": 55.4792,
+              "allocatedBytesPerTick": 2830778.5,
+              "sumAttemptedStepFaceAxisReuses": 43988,
+              "sumAttemptedStepLegacyFaceAxisNormalizations": 0
+            }
+          ]
+        },
+        {
+          "fixture": "ragdoll4",
+          "variants": [
+            {
+              "faceAxes": "LegacyPerSideNormalize",
+              "meanMilliseconds": 6.58756875,
+              "medianMilliseconds": 6.3204,
+              "p95Milliseconds": 11.4451,
+              "maxMilliseconds": 11.4451,
+              "allocatedBytesPerTick": 259031,
+              "sumAttemptedStepFaceAxisReuses": 0,
+              "sumAttemptedStepLegacyFaceAxisNormalizations": 0
+            },
+            {
+              "faceAxes": "ReuseSatAxes",
+              "meanMilliseconds": 5.937731250000001,
+              "medianMilliseconds": 5.8323,
+              "p95Milliseconds": 7.5597,
+              "maxMilliseconds": 7.5597,
+              "allocatedBytesPerTick": 259025.5,
+              "sumAttemptedStepFaceAxisReuses": 0,
+              "sumAttemptedStepLegacyFaceAxisNormalizations": 0
+            }
+          ]
+        }
+      ],
+      "separateProfiles": [
+        {
+          "fixture": "dense64",
+          "faceAxes": "LegacyPerSideNormalize",
+          "meanTotalMilliseconds": 37.3065,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.0306125,
+            "Broadphase": 0.1691875,
+            "BodyPreparation": 0.296725,
+            "Collision": 11.077350000000001,
+            "ConstraintPreparation": 6.7582,
+            "Solver": 14.901487500000002,
+            "IntegrationAndValidation": 0.4788375,
+            "FinalQuality": 3.5901625000000004
+          }
+        },
+        {
+          "fixture": "dense64",
+          "faceAxes": "ReuseSatAxes",
+          "meanTotalMilliseconds": 36.417137499999995,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.03225,
+            "Broadphase": 0.20597500000000002,
+            "BodyPreparation": 0.27856250000000005,
+            "Collision": 10.426037500000001,
+            "ConstraintPreparation": 6.603225,
+            "Solver": 14.8526375,
+            "IntegrationAndValidation": 0.4064375,
+            "FinalQuality": 3.6081125000000003
+          }
+        },
+        {
+          "fixture": "ragdoll4",
+          "faceAxes": "LegacyPerSideNormalize",
+          "meanTotalMilliseconds": 5.9146374999999995,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.017375,
+            "Broadphase": 0.058825,
+            "BodyPreparation": 0.214325,
+            "Collision": 0.29978750000000004,
+            "ConstraintPreparation": 1.762525,
+            "Solver": 3.0517125000000007,
+            "IntegrationAndValidation": 0.293325,
+            "FinalQuality": 0.21503750000000002
+          }
+        },
+        {
+          "fixture": "ragdoll4",
+          "faceAxes": "ReuseSatAxes",
+          "meanTotalMilliseconds": 5.480337499999999,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.013425000000000001,
+            "Broadphase": 0.0514,
+            "BodyPreparation": 0.1831625,
+            "Collision": 0.25957500000000006,
+            "ConstraintPreparation": 1.504,
+            "Solver": 2.9269625000000006,
+            "IntegrationAndValidation": 0.2837625,
+            "FinalQuality": 0.25653750000000003
+          }
+        }
+      ]
+    },
+    {
+      "runtime": "NativeAOT",
+      "buildStatus": "passed",
+      "sourceFiles": 174,
+      "compilerWarningDiagnostics": 0,
+      "compilerErrorDiagnostics": 0,
+      "buildLogSha256": "6c504e15cd016f90bc1cc8a67f162980d90c60e50d8e3017d1f5684e775d90da",
+      "costStatus": "passed",
+      "mainWindows": [
+        {
+          "fixture": "dense64",
+          "variants": [
+            {
+              "faceAxes": "LegacyPerSideNormalize",
+              "meanMilliseconds": 55.12090000000001,
+              "medianMilliseconds": 54.8445,
+              "p95Milliseconds": 57.0105,
+              "maxMilliseconds": 57.0105,
+              "allocatedBytesPerTick": 2818108.5,
+              "sumAttemptedStepFaceAxisReuses": 0,
+              "sumAttemptedStepLegacyFaceAxisNormalizations": 43988
+            },
+            {
+              "faceAxes": "ReuseSatAxes",
+              "meanMilliseconds": 54.674956249999994,
+              "medianMilliseconds": 54.1764,
+              "p95Milliseconds": 59.6725,
+              "maxMilliseconds": 59.6725,
+              "allocatedBytesPerTick": 2818108.5,
+              "sumAttemptedStepFaceAxisReuses": 43988,
+              "sumAttemptedStepLegacyFaceAxisNormalizations": 0
+            }
+          ]
+        },
+        {
+          "fixture": "ragdoll4",
+          "variants": [
+            {
+              "faceAxes": "LegacyPerSideNormalize",
+              "meanMilliseconds": 6.782993750000001,
+              "medianMilliseconds": 6.754,
+              "p95Milliseconds": 7.1444,
+              "maxMilliseconds": 7.1444,
+              "allocatedBytesPerTick": 305004.5,
+              "sumAttemptedStepFaceAxisReuses": 0,
+              "sumAttemptedStepLegacyFaceAxisNormalizations": 0
+            },
+            {
+              "faceAxes": "ReuseSatAxes",
+              "meanMilliseconds": 6.80938125,
+              "medianMilliseconds": 6.7213,
+              "p95Milliseconds": 8.0008,
+              "maxMilliseconds": 8.0008,
+              "allocatedBytesPerTick": 305001.5,
+              "sumAttemptedStepFaceAxisReuses": 0,
+              "sumAttemptedStepLegacyFaceAxisNormalizations": 0
+            }
+          ]
+        }
+      ],
+      "separateProfiles": [
+        {
+          "fixture": "dense64",
+          "faceAxes": "LegacyPerSideNormalize",
+          "meanTotalMilliseconds": 56.746012500000006,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.027075000000000002,
+            "Broadphase": 0.18453750000000002,
+            "BodyPreparation": 0.5193375,
+            "Collision": 19.29275,
+            "ConstraintPreparation": 11.083025000000003,
+            "Solver": 18.8272875,
+            "IntegrationAndValidation": 0.6830375000000001,
+            "FinalQuality": 6.127612500000001
+          }
+        },
+        {
+          "fixture": "dense64",
+          "faceAxes": "ReuseSatAxes",
+          "meanTotalMilliseconds": 56.01415000000001,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.027174999999999998,
+            "Broadphase": 0.204275,
+            "BodyPreparation": 0.525825,
+            "Collision": 18.4232625,
+            "ConstraintPreparation": 11.092087500000002,
+            "Solver": 18.828250000000004,
+            "IntegrationAndValidation": 0.7344,
+            "FinalQuality": 6.177625
+          }
+        },
+        {
+          "fixture": "ragdoll4",
+          "faceAxes": "LegacyPerSideNormalize",
+          "meanTotalMilliseconds": 7.391275,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.0130125,
+            "Broadphase": 0.04402500000000001,
+            "BodyPreparation": 0.38197499999999995,
+            "Collision": 0.40606250000000005,
+            "ConstraintPreparation": 2.3128125,
+            "Solver": 3.4034,
+            "IntegrationAndValidation": 0.5041125000000001,
+            "FinalQuality": 0.32504999999999995
+          }
+        },
+        {
+          "fixture": "ragdoll4",
+          "faceAxes": "ReuseSatAxes",
+          "meanTotalMilliseconds": 7.035512500000002,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.013775,
+            "Broadphase": 0.051937500000000004,
+            "BodyPreparation": 0.3887125,
+            "Collision": 0.403375,
+            "ConstraintPreparation": 2.2081625,
+            "Solver": 3.195525,
+            "IntegrationAndValidation": 0.48305000000000003,
+            "FinalQuality": 0.2901
+          }
+        }
+      ]
+    }
+  ],
+  "reproduction": "prototype/tracked.patch and prototype/src/Engine.Physics.BatchedProbe/FaceAxesStages.cs",
+  "productionRestoration": "passed173-source byte identity with accepted ledger; patch apply dry run passed; no successful old suite repeated",
+  "v1Failure": "Probe reference-b halfExtent S/10 below public minimum S/8; fixture corrected only; failure summary and report retained; no v1 Cost/Native",
+  "nextCandidate": "Collision-only RoundRatio(Int128) quotient/remainder shared calculation; JIT fusion/performance unverified, not implemented",
+  "limits": "Same Windows x64 host and explicit short fixtures only; dense64Hz,512ragdoll,largeactive,ECSproduction migration,crossCPU,long-term not certified",
+  "cacheCleanup": {
+    "status": "passed",
+    "v1PrivateCacheRemovedBytes": 8056659,
+    "v1UnusedProductLedgerRemovedBytes": 37262,
+    "v2PrivateCacheRemovedBytes": 165915739,
+    "totalRemovedBytes": 174009660,
+    "sharedToolsAndPackagesDeleted": false,
+    "retainedFiles": 22,
+    "retainedBytesBeforeThisFinalMetadataWrite": 224898.0,
+    "scope": "Only these two private stage outputs; final count includes completion metadata and one reproduction source. No unrelated artifacts/tools/shared package caches removed."
+  }
+}

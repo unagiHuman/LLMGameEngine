@@ -1,0 +1,130 @@
+{
+  "baseCommit": "8d9ab8a109f39ee216b88948c1bf67d06b648439",
+  "branch": "codex/physics-controller-next",
+  "unchangedInputScene": "RagdollMixedScene.BoxHit at Tick1; 15bones + 3Dynamic boxes + plane; 128ticks",
+  "originalInputs": [
+    {
+      "path": "artifacts/ragdoll-64hz/accepted-converged/late-midpoint.ragecs",
+      "bytes": 48170,
+      "sha256": "375e7fdc3d9d21182dc2b3009d976d693561151df38adb00dd84269b8b6f9a68"
+    },
+    {
+      "path": "artifacts/ragdoll-64hz/accepted-converged/report.json",
+      "bytes": 77122,
+      "sha256": "04f2932abf1ef0f2add4500afe1b97a5de2c60594b1a9b4339f395a9b81a0c79"
+    },
+    {
+      "path": "artifacts/ragdoll-mixed/midpoint.ragecs",
+      "bytes": 48170,
+      "sha256": "8b44e28636e46933e118eb15aae09641a4698107f5cf1f5f17b460eebd73621e"
+    },
+    {
+      "path": "artifacts/ragdoll-mixed/report.json",
+      "bytes": 49054,
+      "sha256": "ce66f57636ffedc516c809cffe6e68743c615d011df5287ae79309a7b6c6fd27"
+    }
+  ],
+  "finalChangedSources": [
+    {
+      "path": "eng/physics-console.ps1",
+      "bytes": 17509,
+      "sha256": "e35c7c5417d3afff1806bf9018f6a6898897ba54e2ded28c08eeab3c72fe9f9d"
+    },
+    {
+      "path": "src/Engine.DebugConsole/PhysicsDevelopmentController.cs",
+      "bytes": 4215,
+      "sha256": "835fd4548c45118b47e0dad95142bd59d256ec35a1af07e10d1f3fd35b438758"
+    },
+    {
+      "path": "src/Engine.DebugConsole/PhysicsDevelopmentProgram.cs",
+      "bytes": 21339,
+      "sha256": "4d87553708c30f4108849634393c13dd88b689ebf080989e6a2486c938e80998"
+    },
+    {
+      "path": "src/Engine.DebugConsole/PhysicsRagdollDevelopment.cs",
+      "bytes": 10731,
+      "sha256": "f1710e10b806dc17c9ede858ee203577eddbcdad7e9e794cbf7103e4719b2898"
+    },
+    {
+      "path": "src/Engine.Physics.Lab/RagdollLabProgram.cs",
+      "bytes": 18854,
+      "sha256": "7810337bb74dc1b889ba90cdcd449de4f1867e59659629c0a0a51f39fca9a6c9"
+    },
+    {
+      "path": "src/Engine.Physics.Lab/RagdollLabSession.cs",
+      "bytes": 6068,
+      "sha256": "4d55c48532f5bb24bd3d0af8f2e6d3eb01b6c10a95c6926092f5d6348adfe2fa"
+    },
+    {
+      "path": "src/Engine.Physics.Lab/RagdollLabWindow.cs",
+      "bytes": 19178,
+      "sha256": "fd5cf26a0552e97e8f4cebc0a0553df59b0798f1a4dda2d0d605aa86853c89cc"
+    },
+    {
+      "path": "src/Engine.Physics.Session/RagdollPoseBridge.cs",
+      "bytes": 25003,
+      "sha256": "a1f85f0919581c55ca804c96cae5c1292b3e65624300a28c3fc3323987309344"
+    },
+    {
+      "path": "src/Engine.Physics/RigidDiscreteJointPosition.cs",
+      "bytes": 10918,
+      "sha256": "e45222be280492ead8a15202469afe8d5123653416a3fba02c1a22a9c94618dc"
+    },
+    {
+      "path": "src/Engine.Physics/RigidDynamicsOwnedFork.cs",
+      "bytes": 3864,
+      "sha256": "bad2ab9d20606a8bb78a57f8016fda53dcc4b4b24e167146a2f03f3b30b98869"
+    },
+    {
+      "path": "src/Engine.Physics/RigidDynamicsSnapshot.cs",
+      "bytes": 12998,
+      "sha256": "06f39b61ac40a1f3c1fd0dbd2369808672aefb26a9cb4cf88f13d3c1388c17da"
+    },
+    {
+      "path": "src/Engine.Physics/RigidDynamicsWorld.cs",
+      "bytes": 45892,
+      "sha256": "222064d950b0c5201f772c30d36ea0d60e81369a92f1998ca3afc16efede0891"
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapeJointProjection.Coupled64.cs",
+      "bytes": 18432,
+      "sha256": "e5ba00f99870f0aed8ba74e4a4e4b52a99bde089596c449736f062bc89f6b6ce"
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapeJointProjection.cs",
+      "bytes": 31583,
+      "sha256": "8e8283566d4a7002fb2b0bb8aca90d26208e457756f07f455d69a740977a99c5"
+    },
+    {
+      "path": "src/Samples.PhysicsController/DevelopmentProgram.cs",
+      "bytes": 11323,
+      "sha256": "9a1b243861ca5fd3373d8c21912802f4bc3bf4d0bb833966dd281073aaf337ea"
+    },
+    {
+      "path": "src/Samples.PhysicsController/Program.cs",
+      "bytes": 3588,
+      "sha256": "5bd1f0bac5d5ae52ba37c1b784094bc2eaeb4ecd6c6d864143aeb5c42fc27aa4"
+    },
+    {
+      "path": "src/Samples.PhysicsController/RagdollCostChecks.cs",
+      "bytes": 20448,
+      "sha256": "f0a8f7311dbcbbf2de70bea9b375539e2a89c0a496a6282ac98ab802d394d662"
+    },
+    {
+      "path": "src/Samples.PhysicsController/RagdollGame.cs",
+      "bytes": 20441,
+      "sha256": "fbcb892668cd4e378385d02a11954e7e50754dc60f969a18e13fbba763de6556"
+    },
+    {
+      "path": "src/Samples.PhysicsController/RagdollMixedChecks.cs",
+      "bytes": 46464,
+      "sha256": "dde57f87a6d9f739761eb04db15ab66456dfe18b4a47a879904a330bf39108f7"
+    },
+    {
+      "path": "src/Samples.PhysicsController/RagdollMixedScene.cs",
+      "bytes": 4343,
+      "sha256": "b890edb581fc47b301230ed96701a8a84f75373af3f54b2f09de497d0d60eefc"
+    }
+  ],
+  "finalBuildScope": "Windows x64 SDK10.0.401 CoreCLR10.0.12 Release; Sample, Lab, DebugConsole, Physics.Probe; task-local --artifacts-path, EnableGameDevelopment=true, shared compilation=false, m:1, no locked restore mutation"
+}

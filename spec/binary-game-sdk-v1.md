@@ -22,6 +22,7 @@ PowerShell wrapper には PowerShell 7 が必要。`.NET SDK 10.0.401` は利用
 
 | `new-game.ps1 -Template` | templateId | template schemaVersion |
 |---|---|---:|
+| `game-skeleton` | `game-skeleton-v1` | 35 |
 | `gravity-gate` | `gravity-gate-public-sdk-v1` | 1 |
 | `gravity-gate-development` | `gravity-gate-public-sdk-development-v2` | 2 |
 | `physics-walk` | `physics-walk-v1` | 3 |
@@ -146,3 +147,11 @@ source checkout の `ProjectCli.Open`／Consoleと、その候補Build・State�
 
 
 2026-10-22: `browser-surface` のゲーム所有Cookは、primary GBufferLighting → SortedAlphaLayer → ToneMapも受け付ける。共通schema11／Vulkan ColorPlan34、通常33profileを維持する。影なし・単一既定alpha層の制約とGPU上のHDR／Depth合成は [deferred-sorted-alpha-v1](deferred-sorted-alpha-v1.md)、source-free 3Runtime／実GPUの結果は [進捗](../plans/instant-game-deferred-alpha-progress.md) を参照。
+
+## 2026-10-25: source-free authoring / launch update
+
+Current normal exports omit sources/; its manifest fields remain reserved for v1 compatibility and sourceFingerprint still identifies hashed source inputs. Read docs/getting-started.md, docs/api-index.md / .json and docs/profiles.json instead. The index reads distributed public DLL metadata with compiler XML summaries and lists each runtime variant. No evaluation tasks or answers are exported.
+
+run-game.ps1 resolves the fixed host, pinned binding, new product and SDK shaders. GameWindow and the default Gravity host implement bounded smoke / scheduled keyboard controls; unsupported legacy Physics smoke and CPU-only window launches reject explicitly. The generic examples/state-checkpoint sources demonstrate owned game state and saved input/phase; generated games compile those as game code only.
+
+For explicit no-cleanup operation, ENGINE_BUILD_KEEP_INTERMEDIATES=1 uses a new checked compiler generation on cache misses, retaining old compiler folders and all input/product/lock checks. eng/publish-engine-sdk.ps1 -KeepStaging retains the SDK staging tree. Normal publication integrity and current.json adoption remain unchanged.

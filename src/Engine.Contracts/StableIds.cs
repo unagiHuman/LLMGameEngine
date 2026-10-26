@@ -15,7 +15,7 @@ public readonly record struct EntityId : IComparable<EntityId>
         return valid;
     }
     public override string ToString() => value.ToString("D");
-    public int CompareTo(EntityId other) => StringComparer.Ordinal.Compare(ToString(), other.ToString());
+    public int CompareTo(EntityId other) => StableUuid.CompareOrdinal(value, other.value);
 }
 
 /// <summary>Stable component type identity, independent of the type name or internal layout.</summary>
@@ -33,7 +33,7 @@ public readonly record struct ComponentId : IComparable<ComponentId>
         return valid;
     }
     public override string ToString() => value.ToString("D");
-    public int CompareTo(ComponentId other) => StringComparer.Ordinal.Compare(ToString(), other.ToString());
+    public int CompareTo(ComponentId other) => StableUuid.CompareOrdinal(value, other.value);
 }
 
 /// <summary>Stable field identity retained across an explicit field rename or schema migration.</summary>
@@ -51,11 +51,16 @@ public readonly record struct FieldId : IComparable<FieldId>
         return valid;
     }
     public override string ToString() => value.ToString("D");
-    public int CompareTo(FieldId other) => StringComparer.Ordinal.Compare(ToString(), other.ToString());
+    public int CompareTo(FieldId other) => StableUuid.CompareOrdinal(value, other.value);
 }
 
 internal static class StableUuid
 {
+    // Guid compares the unsigned a/b/c fields, then d..k bytes. Those are the
+    // fixed-width hexadecimal groups of canonical lowercase D format in the
+    // same order, including Guid.Empty. Compare by sign without formatting.
+    internal static int CompareOrdinal(Guid a, Guid b) => a.CompareTo(b);
+
     public static bool TryParse(string? text, out Guid value) =>
         Guid.TryParseExact(text, "D", out value) && value != Guid.Empty &&
         string.Equals(value.ToString("D"), text, StringComparison.Ordinal);

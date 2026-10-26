@@ -1,0 +1,524 @@
+{
+  "stage": "18.4d",
+  "status": "experiment-complete-not-adopted",
+  "date": "2026-10-10",
+  "baselineCommit": "6903464",
+  "measuredSourceFiles": 176,
+  "productionRestoredSourceFiles": 173,
+  "verifyBytesSha256": "28b2252419ed22f2e19f110945f97f8cd4c2453824b9d200a73f7384b520b036",
+  "completeSaveEveryStatisticComparisons": 122,
+  "workerControls": 8,
+  "loadForkSteps": 24,
+  "preparedTransitionCases": 5,
+  "lateFailureVariantCases": 3,
+  "mainWindows": [
+    {
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "variant": "LegacyDictionaries",
+      "meanMilliseconds": 38.05564375,
+      "medianMilliseconds": 35.5909,
+      "p95Milliseconds": 51.0608,
+      "allocatedBytesPerTick": 2839894,
+      "collections": [
+        4,
+        0,
+        0
+      ],
+      "jobs": 992,
+      "finalPrepareSamples": {
+        "contactLegacyEntries": 15656,
+        "contactLookups": 15635,
+        "contactHits": 13295,
+        "contactMergeComparisons": 0,
+        "surfaceLegacyEntries": 4384,
+        "surfaceLookups": 4384,
+        "surfaceHits": 3490,
+        "surfaceMergeComparisons": 0
+      }
+    },
+    {
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "variant": "ContactMerge",
+      "meanMilliseconds": 38.438056249999995,
+      "medianMilliseconds": 35.8033,
+      "p95Milliseconds": 47.5939,
+      "allocatedBytesPerTick": 2830809,
+      "collections": [
+        4,
+        0,
+        0
+      ],
+      "jobs": 992,
+      "finalPrepareSamples": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 15635,
+        "contactHits": 13295,
+        "contactMergeComparisons": 17996,
+        "surfaceLegacyEntries": 4384,
+        "surfaceLookups": 4384,
+        "surfaceHits": 3490,
+        "surfaceMergeComparisons": 0
+      }
+    },
+    {
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "variant": "ContactAndSurfaceMerge",
+      "meanMilliseconds": 65.65048125,
+      "medianMilliseconds": 61.9536,
+      "p95Milliseconds": 94.3968,
+      "allocatedBytesPerTick": 2830809,
+      "collections": [
+        3,
+        0,
+        0
+      ],
+      "jobs": 992,
+      "finalPrepareSamples": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 15635,
+        "contactHits": 13295,
+        "contactMergeComparisons": 17996,
+        "surfaceLegacyEntries": 0,
+        "surfaceLookups": 4384,
+        "surfaceHits": 3490,
+        "surfaceMergeComparisons": 5278
+      }
+    },
+    {
+      "runtime": "CoreCLR",
+      "fixture": "ragdoll4",
+      "variant": "LegacyDictionaries",
+      "meanMilliseconds": 5.8584375,
+      "medianMilliseconds": 5.3363,
+      "p95Milliseconds": 12.2273,
+      "allocatedBytesPerTick": 255491.5,
+      "collections": [
+        0,
+        0,
+        0
+      ],
+      "jobs": 256,
+      "finalPrepareSamples": {
+        "contactLegacyEntries": 76,
+        "contactLookups": 72,
+        "contactHits": 72,
+        "contactMergeComparisons": 0,
+        "surfaceLegacyEntries": 72,
+        "surfaceLookups": 72,
+        "surfaceHits": 72,
+        "surfaceMergeComparisons": 0
+      }
+    },
+    {
+      "runtime": "CoreCLR",
+      "fixture": "ragdoll4",
+      "variant": "ContactMerge",
+      "meanMilliseconds": 7.599475000000001,
+      "medianMilliseconds": 6.006,
+      "p95Milliseconds": 21.0823,
+      "allocatedBytesPerTick": 256257,
+      "collections": [
+        1,
+        0,
+        0
+      ],
+      "jobs": 256,
+      "finalPrepareSamples": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 72,
+        "contactHits": 72,
+        "contactMergeComparisons": 75,
+        "surfaceLegacyEntries": 72,
+        "surfaceLookups": 72,
+        "surfaceHits": 72,
+        "surfaceMergeComparisons": 0
+      }
+    },
+    {
+      "runtime": "CoreCLR",
+      "fixture": "ragdoll4",
+      "variant": "ContactAndSurfaceMerge",
+      "meanMilliseconds": 9.035518750000001,
+      "medianMilliseconds": 6.6335,
+      "p95Milliseconds": 30.4816,
+      "allocatedBytesPerTick": 255486,
+      "collections": [
+        0,
+        0,
+        0
+      ],
+      "jobs": 256,
+      "finalPrepareSamples": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 72,
+        "contactHits": 72,
+        "contactMergeComparisons": 75,
+        "surfaceLegacyEntries": 0,
+        "surfaceLookups": 72,
+        "surfaceHits": 72,
+        "surfaceMergeComparisons": 72
+      }
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "variant": "LegacyDictionaries",
+      "meanMilliseconds": 55.82586874999999,
+      "medianMilliseconds": 54.6475,
+      "p95Milliseconds": 68.035,
+      "allocatedBytesPerTick": 2818171.5,
+      "collections": [
+        4,
+        0,
+        0
+      ],
+      "jobs": 992,
+      "finalPrepareSamples": {
+        "contactLegacyEntries": 15656,
+        "contactLookups": 15635,
+        "contactHits": 13295,
+        "contactMergeComparisons": 0,
+        "surfaceLegacyEntries": 4384,
+        "surfaceLookups": 4384,
+        "surfaceHits": 3490,
+        "surfaceMergeComparisons": 0
+      }
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "variant": "ContactMerge",
+      "meanMilliseconds": 54.3041875,
+      "medianMilliseconds": 54.1067,
+      "p95Milliseconds": 56.8652,
+      "allocatedBytesPerTick": 2818169,
+      "collections": [
+        3,
+        0,
+        0
+      ],
+      "jobs": 992,
+      "finalPrepareSamples": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 15635,
+        "contactHits": 13295,
+        "contactMergeComparisons": 17996,
+        "surfaceLegacyEntries": 4384,
+        "surfaceLookups": 4384,
+        "surfaceHits": 3490,
+        "surfaceMergeComparisons": 0
+      }
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "variant": "ContactAndSurfaceMerge",
+      "meanMilliseconds": 54.903006250000004,
+      "medianMilliseconds": 54.0213,
+      "p95Milliseconds": 61.8285,
+      "allocatedBytesPerTick": 2818169,
+      "collections": [
+        4,
+        0,
+        0
+      ],
+      "jobs": 992,
+      "finalPrepareSamples": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 15635,
+        "contactHits": 13295,
+        "contactMergeComparisons": 17996,
+        "surfaceLegacyEntries": 0,
+        "surfaceLookups": 4384,
+        "surfaceHits": 3490,
+        "surfaceMergeComparisons": 5278
+      }
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "ragdoll4",
+      "variant": "LegacyDictionaries",
+      "meanMilliseconds": 6.892300000000001,
+      "medianMilliseconds": 6.7835,
+      "p95Milliseconds": 8.5138,
+      "allocatedBytesPerTick": 301465,
+      "collections": [
+        0,
+        0,
+        0
+      ],
+      "jobs": 256,
+      "finalPrepareSamples": {
+        "contactLegacyEntries": 76,
+        "contactLookups": 72,
+        "contactHits": 72,
+        "contactMergeComparisons": 0,
+        "surfaceLegacyEntries": 72,
+        "surfaceLookups": 72,
+        "surfaceHits": 72,
+        "surfaceMergeComparisons": 0
+      }
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "ragdoll4",
+      "variant": "ContactMerge",
+      "meanMilliseconds": 6.8095937499999994,
+      "medianMilliseconds": 6.7899,
+      "p95Milliseconds": 7.3058,
+      "allocatedBytesPerTick": 301462,
+      "collections": [
+        0,
+        0,
+        0
+      ],
+      "jobs": 256,
+      "finalPrepareSamples": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 72,
+        "contactHits": 72,
+        "contactMergeComparisons": 75,
+        "surfaceLegacyEntries": 72,
+        "surfaceLookups": 72,
+        "surfaceHits": 72,
+        "surfaceMergeComparisons": 0
+      }
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "ragdoll4",
+      "variant": "ContactAndSurfaceMerge",
+      "meanMilliseconds": 7.6659125,
+      "medianMilliseconds": 6.8383,
+      "p95Milliseconds": 10.0751,
+      "allocatedBytesPerTick": 301462,
+      "collections": [
+        0,
+        0,
+        0
+      ],
+      "jobs": 256,
+      "finalPrepareSamples": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 72,
+        "contactHits": 72,
+        "contactMergeComparisons": 75,
+        "surfaceLegacyEntries": 0,
+        "surfaceLookups": 72,
+        "surfaceHits": 72,
+        "surfaceMergeComparisons": 72
+      }
+    }
+  ],
+  "separateProfiles": [
+    {
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "variant": "LegacyDictionaries",
+      "totalMilliseconds": 50.6777125,
+      "phases": {
+        "InputAndCopy": 0.0502875,
+        "Broadphase": 0.222825,
+        "BodyPreparation": 0.3635625,
+        "Collision": 13.607949999999999,
+        "ConstraintPreparation": 9.805375,
+        "Solver": 20.8457,
+        "IntegrationAndValidation": 0.575975,
+        "FinalQuality": 5.199512500000001
+      }
+    },
+    {
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "variant": "ContactMerge",
+      "totalMilliseconds": 44.821600000000004,
+      "phases": {
+        "InputAndCopy": 0.025712500000000003,
+        "Broadphase": 0.18722500000000003,
+        "BodyPreparation": 0.3190625,
+        "Collision": 13.0879125,
+        "ConstraintPreparation": 7.914562500000001,
+        "Solver": 19.097275000000003,
+        "IntegrationAndValidation": 0.48036249999999997,
+        "FinalQuality": 3.7036499999999997
+      }
+    },
+    {
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "variant": "ContactAndSurfaceMerge",
+      "totalMilliseconds": 40.3615,
+      "phases": {
+        "InputAndCopy": 0.0247125,
+        "Broadphase": 0.20782500000000004,
+        "BodyPreparation": 0.2799375,
+        "Collision": 10.842025000000001,
+        "ConstraintPreparation": 6.681425000000001,
+        "Solver": 17.7151,
+        "IntegrationAndValidation": 0.4381375,
+        "FinalQuality": 4.168075
+      }
+    },
+    {
+      "runtime": "CoreCLR",
+      "fixture": "ragdoll4",
+      "variant": "LegacyDictionaries",
+      "totalMilliseconds": 5.42775,
+      "phases": {
+        "InputAndCopy": 0.0127875,
+        "Broadphase": 0.05115000000000001,
+        "BodyPreparation": 0.20215,
+        "Collision": 0.2609125,
+        "ConstraintPreparation": 1.5015375,
+        "Solver": 2.9311875,
+        "IntegrationAndValidation": 0.3219375,
+        "FinalQuality": 0.1445
+      }
+    },
+    {
+      "runtime": "CoreCLR",
+      "fixture": "ragdoll4",
+      "variant": "ContactMerge",
+      "totalMilliseconds": 4.32405,
+      "phases": {
+        "InputAndCopy": 0.01115,
+        "Broadphase": 0.048425,
+        "BodyPreparation": 0.1508,
+        "Collision": 0.20235,
+        "ConstraintPreparation": 1.1276125000000001,
+        "Solver": 2.4135375000000003,
+        "IntegrationAndValidation": 0.2361375,
+        "FinalQuality": 0.1327375
+      }
+    },
+    {
+      "runtime": "CoreCLR",
+      "fixture": "ragdoll4",
+      "variant": "ContactAndSurfaceMerge",
+      "totalMilliseconds": 5.5146125,
+      "phases": {
+        "InputAndCopy": 0.0156625,
+        "Broadphase": 0.05491250000000001,
+        "BodyPreparation": 0.19918750000000002,
+        "Collision": 0.2818875,
+        "ConstraintPreparation": 1.4961375000000001,
+        "Solver": 2.9091625,
+        "IntegrationAndValidation": 0.3751,
+        "FinalQuality": 0.18103750000000002
+      }
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "variant": "LegacyDictionaries",
+      "totalMilliseconds": 56.09451250000001,
+      "phases": {
+        "InputAndCopy": 0.027312500000000003,
+        "Broadphase": 0.18685000000000002,
+        "BodyPreparation": 0.4948125,
+        "Collision": 18.846962499999997,
+        "ConstraintPreparation": 11.000287500000002,
+        "Solver": 19.0319,
+        "IntegrationAndValidation": 0.6498125,
+        "FinalQuality": 5.855200000000001
+      }
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "variant": "ContactMerge",
+      "totalMilliseconds": 60.9284875,
+      "phases": {
+        "InputAndCopy": 0.02405,
+        "Broadphase": 0.19566250000000002,
+        "BodyPreparation": 0.8216625,
+        "Collision": 20.2245625,
+        "ConstraintPreparation": 11.641275,
+        "Solver": 20.6005375,
+        "IntegrationAndValidation": 0.7305625000000001,
+        "FinalQuality": 6.688500000000001
+      }
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "variant": "ContactAndSurfaceMerge",
+      "totalMilliseconds": 59.772762500000006,
+      "phases": {
+        "InputAndCopy": 0.022212500000000003,
+        "Broadphase": 0.20911249999999998,
+        "BodyPreparation": 0.5403625000000001,
+        "Collision": 20.070437500000004,
+        "ConstraintPreparation": 11.7991875,
+        "Solver": 19.7918375,
+        "IntegrationAndValidation": 0.7065,
+        "FinalQuality": 6.6316
+      }
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "ragdoll4",
+      "variant": "LegacyDictionaries",
+      "totalMilliseconds": 8.462037500000001,
+      "phases": {
+        "InputAndCopy": 0.0129,
+        "Broadphase": 0.0656125,
+        "BodyPreparation": 0.43413750000000007,
+        "Collision": 0.48148750000000007,
+        "ConstraintPreparation": 2.9080875,
+        "Solver": 3.6054375,
+        "IntegrationAndValidation": 0.5751625000000001,
+        "FinalQuality": 0.37815
+      }
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "ragdoll4",
+      "variant": "ContactMerge",
+      "totalMilliseconds": 6.681812500000001,
+      "phases": {
+        "InputAndCopy": 0.01025,
+        "Broadphase": 0.042687499999999996,
+        "BodyPreparation": 0.3508,
+        "Collision": 0.38535,
+        "ConstraintPreparation": 2.1225125,
+        "Solver": 3.0080375000000004,
+        "IntegrationAndValidation": 0.47475,
+        "FinalQuality": 0.28665
+      }
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "ragdoll4",
+      "variant": "ContactAndSurfaceMerge",
+      "totalMilliseconds": 7.1159875,
+      "phases": {
+        "InputAndCopy": 0.0125375,
+        "Broadphase": 0.04328749999999999,
+        "BodyPreparation": 0.35961250000000006,
+        "Collision": 0.3951875,
+        "ConstraintPreparation": 2.2642,
+        "Solver": 3.2384500000000003,
+        "IntegrationAndValidation": 0.49295000000000005,
+        "FinalQuality": 0.30877499999999997
+      }
+    }
+  ],
+  "decision": "Reject normal adoption: exact Q32 results but no stable whole-Tick speed win. Core main dense/rag regressed, Native surface merge rag regressed, and profile direction differed. Retain reproducible small prototype and restore production byte-exact173source accepted baseline; do not remeasure until successful.",
+  "attribution": "Ordering/JIT/GC/CPU contention contributions were not separated; do not assert the merge alone caused or solved the observed wall-clock regression.",
+  "limits": "No old math/codec/Box/Surface/GPU/Console/SDK suites repeated. No dense64Hz,512ragdoll,active-thousands,host60FPS,long-term,crossCPU certification.",
+  "next": "One bounded exact candidate: reuse pair-local pre-CanonicalAxis normalized6 Box SAT axes in Face clipping; retain SAT order/early return and all contact outputs. BigInteger edge needs wider arithmetic or guarded fallback and is separate.",
+  "intermediate": "v1 build only was superseded by stronger nonzero prepared warm assertions before any verification/cost. Private cache and unused full build ledger removed; build summary, supersede reason and removed ledger SHA retained.",
+  "cleanup": {
+    "status": "passed",
+    "finalPrivateCacheBytesRemoved": 166520810,
+    "intermediatePrivateCacheBytesRemoved": 8065242,
+    "additionalUnusedLogBytesRemoved": 37685,
+    "totalRemovedBytes": 174623737,
+    "sharedToolsAndPackagesDeleted": false,
+    "remaining": "Small verification/cost reports, source/product hashes, restoration proof, reproduction patch and3new sources; no private source snapshot, binaries,build,CLI cache"
+  }
+}

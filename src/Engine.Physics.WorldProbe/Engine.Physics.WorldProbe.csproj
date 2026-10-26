@@ -1,0 +1,79 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Physics/Engine.Physics.csproj" />
+  </ItemGroup>
+  <PropertyGroup Condition="Exists('WorldIterationChecks.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_ITERATION_CHECKS</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="Exists('WorldColumnMemoryChecks.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_COLUMN_MEMORY_CHECKS</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="Exists('WorldSolverKernelChecks.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_SOLVER_KERNEL_CHECKS</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="Exists('WorldPreparedDivisionChecks.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_PREPARED_DIVISION_CHECKS</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(IncludeSessionChecks)' == 'true' and Exists('WorldFrontLoadedVelocityChecks.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_FRONT_LOADED_VELOCITY_CHECKS</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="Exists('../Engine.Physics/RigidFrontLoadedBoxVelocity.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_FRONT_LOADED_BOX_VELOCITY</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="Exists('../Engine.Physics/RigidPreparedDivision128.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_PREPARED_DIVISION</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('../Engine.Physics/RigidPreparedDivision128.cs')">
+    <Compile Include="../Engine.Physics/RigidPreparedDivision128.cs" Link="Diagnostic/RigidPreparedDivision128.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="Exists('../Engine.Physics/RigidPositionPoseMathMemo.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_POSITION_POSE_MATH_MEMO</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('../Engine.Physics/RigidPositionPoseMathMemo.cs')">
+    <Compile Include="../Engine.Physics/RigidPositionPoseMathMemo.cs" Link="Diagnostic/RigidPositionPoseMathMemo.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="Exists('../Engine.Physics/RigidVelocityColumnIterationMemo.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_COLUMN_ITERATION_MEMO</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('../Engine.Physics/RigidVelocityColumnIterationMemo.cs')">
+    <Compile Include="../Engine.Physics/RigidVelocityColumnIterationMemo.cs" Link="Diagnostic/RigidVelocityColumnIterationMemo.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="Exists('../Engine.Physics/RigidVelocityIslandArrays.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_VELOCITY_ISLAND_ARRAYS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('../Engine.Physics/RigidVelocityIslandArrays.cs')">
+    <Compile Include="../Engine.Physics/RigidVelocityIslandArrays.cs" Link="Diagnostic/RigidVelocityIslandArrays.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(IncludeSessionChecks)' == 'true' and Exists('WorldBoxPositionChecks.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_BOX_POSITION_CHECKS</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(IncludeSessionChecks)' == 'true'">
+    <DefineConstants>$(DefineConstants);WORLD_SESSION_CHECKS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IncludeSessionChecks)' == 'true'">
+    <ProjectReference Include="../Engine.Physics.Session/Engine.Physics.Session.csproj" />
+  </ItemGroup>
+  <PropertyGroup Condition="Exists('../Engine.Physics/RigidConstraintWaves.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_CONSTRAINT_WAVES</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('../Engine.Physics/RigidConstraintWaves.cs')">
+    <Compile Include="../Engine.Physics/RigidConstraintWaves.cs" Link="Diagnostic/RigidConstraintWaves.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(IncludeSessionChecks)' == 'true' and Exists('../Engine.Simulation/EcsNumericColumns.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_NUMERIC_COLUMNS</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/um/x64" />
+    <AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/ucrt/x64" />
+  </ItemGroup>
+  <Target Name="CheckLockedWindowsSdk" BeforeTargets="LinkNative" Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <Error Condition="!Exists('$(_LockedWindowsSdkRoot)/um/x64/AdvAPI32.Lib') or !Exists('$(_LockedWindowsSdkRoot)/ucrt/x64/ucrt.lib')" Text="The pinned Windows SDK libraries must exist in the shared NuGet cache before NativeAOT publish." />
+  </Target>
+</Project>

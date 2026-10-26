@@ -1,0 +1,6 @@
+{
+  "status": "passed",
+  "sourceFiles": 174,
+  "scope": "Exactly the 174 source files compiled for this phase; future uncompiled ScheduleStages.cs is excluded",
+  "mismatchCount": 0
+}

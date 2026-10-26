@@ -1,0 +1,87 @@
+--- a/src/Engine.Physics.RiceProbe/Program.RetainedTopologyFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.RetainedTopologyFixtures.cs
+@@ -154,12 +154,13 @@
+         var failures = new List<string>(); int cases = 0, restores = 0, cold = 0, invalidations = 0, overflow = 0;
+         long retainedRows = 0;
+         void Check(bool value,string label) { if (!value && failures.Count < 40) failures.Add(label); cases++; }
+-        foreach (string scenario in new[] { "same-dt", "changed-dt", "dt-only", "rank-permutation", "append-front", "remove", "endpoint", "membership", "empty", "wrap", "begin" })
++        foreach (string scenario in new[] { "same-dt", "changed-dt", "dt-only", "rank-permutation", "append-front", "remove", "remove-wall", "remove-many", "remove-append", "reactivate", "endpoint", "membership", "inactive-endpoint", "inactive-membership", "empty", "wrap", "begin" })
+         {
+             var twin = new RetainedTopologyTwin(); var a = twin.Access;
+             long before = a.Get<long>(twin.Actual,"auditLoadTopologyRestoreCalls");
+-            bool expectedRestore = scenario is "same-dt" or "changed-dt" or "dt-only" or "rank-permutation" or "append-front";
+-            if (scenario == "append-front")
++            bool expectedRestore = scenario is "same-dt" or "changed-dt" or "dt-only" or "rank-permutation" or "append-front"
++                or "remove" or "remove-wall" or "remove-many" or "remove-append" or "reactivate" or "empty";
++            if (scenario is "append-front" or "remove-append")
+             {
+                 foreach (var world in twin.Worlds)
+                 {
+@@ -168,20 +169,30 @@
+                 }
+                 twin.Count++;
+             }
+-            if (scenario is "remove" or "empty")
+-                foreach (var world in twin.Worlds)
+-                {
+-                    if (scenario == "empty") Array.Clear(a.Get<bool[]>(world,"activePersistentFlags"));
+-                    else a.Get<bool[]>(world,"activePersistentFlags")[1] = false;
+-                    a.Set(world,"activePersistentCount",scenario == "empty" ? 0 : twin.Count-1); twin.Order(world);
+-                }
+-            if (scenario == "endpoint")
++            if (scenario is "remove" or "remove-wall" or "remove-many" or "remove-append" or "reactivate"
++                or "inactive-endpoint" or "inactive-membership" or "empty")
++                foreach (var world in twin.Worlds)
++                {
++                    var flags = a.Get<bool[]>(world,"activePersistentFlags");
++                    if (scenario == "empty") Array.Clear(flags);
++                    else if (scenario == "remove-many") { flags[0]=flags[1]=flags[4]=false; }
++                    else flags[scenario is "remove-wall" or "inactive-endpoint" or "inactive-membership" ? 0 : 1] = false;
++                    a.Set(world,"activePersistentCount",scenario == "empty" ? 0 : twin.Count-(scenario == "remove-many" ? 3 : 1));
++                    twin.Order(world);
++                }
++            if (scenario is "endpoint" or "inactive-endpoint")
+                 foreach (var world in twin.Worlds)
+                 {
+                     var rows = a.Get<GrainPersistentContact[]>(world,"workingPersistentContacts");
+-                    var row = rows[0]; row.A = 12; rows[0] = row; twin.Order(world);
+-                }
+-            if (scenario == "membership")
++                    var row = rows[0]; row.A = 12; rows[0] = row;
++                    if (scenario == "inactive-endpoint")
++                    {
++                        var normal = a.Get<Array>(world,"sphereNormalRows"); object prepared = normal.GetValue(0)!;
++                        a.Row("A").SetValue(prepared,12); normal.SetValue(prepared,0);
++                    }
++                    twin.Order(world);
++                }
++            if (scenario is "membership" or "inactive-membership")
+                 foreach (var world in twin.Worlds) a.Get<int[]>(world,"adaptiveSupportTopologyMembership")[0] = 0;
+             if (scenario == "wrap")
+                 foreach (var world in twin.Worlds)
+@@ -200,6 +211,25 @@
+             else twin.FullPrepare(new(scenario == "changed-dt" ? 655 : 1311), scenario == "rank-permutation");
+             bool reused = a.Get<long>(twin.Actual,"auditLoadTopologyRestoreCalls") > before;
+             Check(twin.Same() && reused == expectedRestore,"topology-"+scenario);
++            if (scenario is "remove" or "remove-wall" or "remove-many" or "remove-append" or "reactivate" or "empty")
++            {
++                int removed = scenario == "empty" ? twin.Count : scenario == "remove-many" ? 3 : 1;
++                long pruned = a.Get<long>(twin.Actual,"auditLoadTopologyPrunedRows");
++                long visits = a.Get<long>(twin.Actual,"auditLoadTopologyPruneVisits");
++                Check(pruned == removed && visits > 0 && visits <= 2*twin.Count,"pruned-linear-"+scenario);
++                if (scenario == "reactivate")
++                {
++                    long priorRestore = a.Get<long>(twin.Actual,"auditLoadTopologyRestoreCalls");
++                    foreach (var world in twin.Worlds)
++                    {
++                        a.Get<bool[]>(world,"activePersistentFlags")[1]=true;
++                        a.Set(world,"activePersistentCount",twin.Count); twin.Order(world);
++                    }
++                    twin.FullPrepare(new(1311));
++                    Check(twin.Same() && a.Get<long>(twin.Actual,"auditLoadTopologyRestoreCalls")==priorRestore+1,
++                        "reactivated-edge-registers-again");
++                }
++            }
+             if (expectedRestore) restores++; else cold++;
+             if (scenario == "wrap") Check(a.Get<int>(twin.Actual,"adaptiveSupportTopologyGeneration")==1,"generation-wrap-cold");
+             retainedRows += a.Get<long>(twin.Actual,"auditLoadTopologyRetainedRows");

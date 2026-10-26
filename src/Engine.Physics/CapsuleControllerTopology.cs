@@ -21,6 +21,7 @@ public sealed partial class CapsuleControllerWorld
         ArgumentNullException.ThrowIfNull(world);
         if (world.Tick != Tick) throw new RigidBodyException("CONTROLLER_TOPOLOGY_TICK");
         if (world.Settings != _world.Settings) throw new RigidBodyException("CONTROLLER_TOPOLOGY_SETTINGS");
+        if (_largeWorldEnabled && world.ScaleProfile != _world.ScaleProfile) throw new RigidBodyException("CONTROLLER_TOPOLOGY_PROFILE");
         var bytes = world.Save();
         // Exact numeric contents are required. A forced lifetime boundary must
         // still discard the step certificate even when all numeric bytes match.
@@ -38,6 +39,6 @@ public sealed partial class CapsuleControllerWorld
             Stepped = false,
             StepProgress = null
         };
-        return new(candidate, Settings, state, _pendingInput);
+        return new(candidate, Settings, state, _pendingInput, _largeWorldEnabled);
     }
 }

@@ -1,0 +1,254 @@
+--- /dev/null
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveWarmWidthFixtures.cs
+@@ -0,0 +1,186 @@
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Engine.Physics;
++using Engine.Physics.Grains;
++
++internal sealed record RiceAdaptiveWarmWidthFixtureReport(bool Passed, string Scope, int DirectSelectorCases,
++    int CodecChecks, long SeededWarmStepRaw, int SeededFirstWidth, int SeededFirstDtRaw,
++    int AcceptedReplayTicks, int LoadSuffixTicks, int LateAcceptedPrefixTicks, int RepeatedLateRefusals,
++    int RecoveryTicks, double MaximumPairMillimetres, double MaximumBowlMillimetres, string[] Failures);
++[JsonSerializable(typeof(RiceAdaptiveWarmWidthFixtureReport))]
++internal partial class RiceAdaptiveWarmWidthJson : JsonSerializerContext { }
++
++internal static partial class Program
++{
++    private sealed record AdaptiveWidthAcceptedState(byte[] Save, RiceGrainStatistics Statistics, RiceGrainTimings Timings,
++        RiceAdaptiveCandidateWork Work, RiceAdaptiveCoverageWork Coverage, RiceAdaptiveGeometryWork Geometry,
++        RiceCcdSubdivisionDiagnostics Diagnostics);
++    private static AdaptiveWidthAcceptedState CaptureAdaptiveWidthState(RiceGrainWorld world)
++        => new(world.Save(), world.LastStatistics, world.LastTimings, world.LastAdaptiveWork,
++            world.LastAdaptiveCoverageWork, world.LastAdaptiveGeometryWork, world.LastCcdSubdivisionDiagnostics);
++    private static bool RetainsAdaptiveWidthState(RiceGrainWorld world, AdaptiveWidthAcceptedState state)
++        => world.Save().AsSpan().SequenceEqual(state.Save) && world.LastStatistics == state.Statistics
++            && world.LastTimings == state.Timings && world.LastAdaptiveWork == state.Work
++            && world.LastAdaptiveCoverageWork == state.Coverage && world.LastAdaptiveGeometryWork == state.Geometry
++            && ReferenceEquals(world.LastCcdSubdivisionDiagnostics, state.Diagnostics);
++    private static bool AdaptiveWidthAcceptedExact(RiceGrainWorld a, RiceGrainWorld b)
++        => a.Save().AsSpan().SequenceEqual(b.Save()) && a.LastStatistics == b.LastStatistics
++            && a.LastAdaptiveWork == b.LastAdaptiveWork && a.LastAdaptiveCoverageWork == b.LastAdaptiveCoverageWork
++            && a.LastAdaptiveGeometryWork == b.LastAdaptiveGeometryWork;
++
++    private static int RunAdaptiveWarmWidthFixtures(string output)
++    {
++        const int unit = (int)FixtureUnit;
++        var access = new PreparationAccess(); var failures = new List<string>();
++        int direct = 0, codec = 0, replayTicks = 0, loadTicks = 0, prefixTicks = 0, lateRefusals = 0, recoveryTicks = 0;
++        int seededWidth = 0; double maxPair = 0, maxBowl = 0;
++        void Check(string name, bool condition) => PreparationCheck(failures, name, condition);
++        void Enable(RiceGrainWorld world, bool enabled = true) => access.Set(world, "adaptiveWarmWidthHintEnabled", enabled);
++        RiceGrainWorld LoadEnabled(byte[] bytes)
++        { var world = RiceGrainWorld.Load(bytes); Enable(world); return world; }
++        string? StepError(RiceGrainWorld world)
++        { try { world.Step(); return null; } catch (RigidBodyException error) { return error.Code; } }
++        void Quality(string name, RiceGrainWorld world)
++        {
++            var geometry = Oracle(world);
++            Check(name + "-quality", double.IsFinite(geometry.Pair) && double.IsFinite(geometry.Bowl)
++                && geometry.Pair <= .2501 && geometry.Bowl <= .2501 && world.LastStatistics.PositionIterations <= 32);
++            if (double.IsFinite(geometry.Pair)) maxPair = Math.Max(maxPair, geometry.Pair);
++            if (double.IsFinite(geometry.Bowl)) maxBowl = Math.Max(maxBowl, geometry.Bowl);
++        }
++        var selectorWorld = new RiceGrainWorld(1, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
++        var suggest = access.Method("SuggestedSphereCcdWidth", 3).CreateDelegate<Func<int, long, int, int>>(selectorWorld);
++        var hint = access.Method("SuggestedAdaptiveWarmStartWidth", 1).CreateDelegate<Func<int, int>>(selectorWorld);
++        void Direct(string name, long step, int contacts, bool enabled, int limit, int expected)
++        {
++            Enable(selectorWorld, enabled); access.Set(selectorWorld, "workingPersistentStepRaw", step);
++            access.Set(selectorWorld, "workingPersistentContactCount", contacts);
++            Check(name + "-width", suggest(0, -1, limit) == expected && hint(limit) == expected);
++            Check(name + "-dt", suggest(0, -1, limit) / 64 == expected / 64); direct++;
++        }
++        // Explicit width contracts avoid using the production multiplication as
++        // the oracle. Each limit also checks whole-trial retry clipping.
++        foreach (var (step, width) in new (long, int)[]
++            { (16, 2048), (32, 4096), (64, 8192), (128, 16384), (256, 32768), (512, 65536), (1024, 65536) })
++        foreach (int limit in new[] { unit, unit / 8, unit / 32 })
++            Direct($"legal-step-{step}-limit-{limit}", step, 1, true, limit, width > limit ? limit : width);
++        foreach (long step in new[] { long.MinValue, -1L, 0L, 1L, 17L, 2048L, long.MaxValue })
++            Direct($"invalid-step-{step}", step, 1, true, unit, unit);
++        foreach (int contacts in new[] { -1, 0, int.MaxValue })
++            Direct($"invalid-contact-count-{contacts}", 64, contacts, true, unit, unit);
++        Direct("flag-false-legal", 64, 1, false, unit, unit);
++        Direct("flag-false-malformed", long.MaxValue, int.MaxValue, false, unit / 4, unit / 4);
++        // Nonzero clocks and the old CCD continue through their original guard-
++        // based growth. Compare enabled/disabled dispatch on identical scratch.
++        access.Set(selectorWorld, "workingPersistentStepRaw", 64L);
++        access.Set(selectorWorld, "workingPersistentContactCount", 1); Enable(selectorWorld);
++        int laterEnabled = suggest(unit / 2, -1, unit); Enable(selectorWorld, false);
++        Check("nonzero-clock-original-growth", laterEnabled == suggest(unit / 2, -1, unit)); direct++;
++        var oldCcd = new RiceGrainWorld(1, RiceSolverMode.SphereCcd, RiceCollisionShape.Sphere);
++        access.Set(oldCcd, "workingPersistentStepRaw", 64L); access.Set(oldCcd, "workingPersistentContactCount", 1);
++        var oldSuggest = access.Method("SuggestedSphereCcdWidth", 3).CreateDelegate<Func<int, long, int, int>>(oldCcd);
++        Enable(oldCcd); int oldEnabled = oldSuggest(0, -1, unit); Enable(oldCcd, false);
++        Check("old-ccd-original-growth", oldEnabled == oldSuggest(0, -1, unit)); direct++;
++        var capsule = new RiceGrainWorld(1, RiceSolverMode.PersistentContacts, RiceCollisionShape.Capsule);
++        Enable(capsule); access.Set(capsule, "workingPersistentStepRaw", 64L); access.Set(capsule, "workingPersistentContactCount", 1);
++        var capsuleHint = access.Method("SuggestedAdaptiveWarmStartWidth", 1).CreateDelegate<Func<int, int>>(capsule);
++        Check("capsule-fallback", capsuleHint(unit) == unit); direct++;
++
++        long radius = selectorWorld.RadiusRaw >> 16;
++        FixtureBody Body(long x, long y, long vx = 0)
++            => new(new(x, y, 0), new(0, 0, unit), new(vx, 0, 0));
++        byte[] cold = ColdSphereSnapshot(RiceSolverMode.SphereAdaptive, [Body(12 * unit, -4 * unit + radius)]);
++        var warmSource = RiceGrainWorld.Load(cold); var coldEnabled = LoadEnabled(cold);
++        string? coldError = StepError(warmSource), coldEnabledError = StepError(coldEnabled);
++        Check("cold-flag-fallback-exact", coldError is null && coldEnabledError is null && AdaptiveWidthAcceptedExact(warmSource, coldEnabled));
++        Quality("cold-floor", warmSource);
++        byte[] warm = warmSource.Save();
++        bool hasWarm = BitConverter.ToInt32(warm, 36) > 0;
++        Check("warm-contact-seed", hasWarm); codec++;
++        if (hasWarm)
++        {
++            // Deliberately change only a codec-legal global warm step to force
++            // the small hint. This synthetic seed tests replay and rejection,
++            // not old-algorithm state or normal throughput equivalence.
++            BitConverter.GetBytes(64L).CopyTo(warm, 40);
++            var first = LoadEnabled(warm); var replay = LoadEnabled(warm);
++            Check("codec-round-trip-and-policy-cold", first.Save().AsSpan().SequenceEqual(warm)
++                && !(bool)access.Get<bool>(RiceGrainWorld.Load(warm), "adaptiveWarmWidthHintEnabled")); codec++;
++            access.Invoke(first, "BeginPersistentContacts"); access.Invoke(replay, "BeginPersistentContacts");
++            var warmSuggest = access.Method("SuggestedSphereCcdWidth", 3).CreateDelegate<Func<int, long, int, int>>(first);
++            seededWidth = warmSuggest(0, -1, unit);
++            Check("codec-hint-and-dt", seededWidth == 8192 && seededWidth / 64 == 128); codec++;
++            for (int tick = 0; tick < 3; tick++)
++            {
++                var loaded = LoadEnabled(first.Save());
++                string? a = StepError(first), b = StepError(replay), c = StepError(loaded);
++                Check($"warm-replay-load-{tick}", a is null && b is null && c is null
++                    && AdaptiveWidthAcceptedExact(first, replay) && AdaptiveWidthAcceptedExact(first, loaded));
++                if (a is null) { replayTicks++; Quality($"warm-suffix-{tick}", first); }
++                if (c is null) loadTicks++;
++                if (a is not null || b is not null || c is not null) break;
++            }
++            byte[] invalid = (byte[])warm.Clone(); BitConverter.GetBytes(17L).CopyTo(invalid, 40);
++            string? invalidError = null;
++            try { RiceGrainWorld.Load(invalid); } catch (RigidBodyException error) { invalidError = error.Code; }
++            Check("codec-invalid-step-refused", invalidError == "RICE_SNAPSHOT_CONTACT_STEP"); codec++;
++        }
++        byte[] invalidCold = (byte[])cold.Clone(); BitConverter.GetBytes(64L).CopyTo(invalidCold, 40);
++        string? invalidColdError = null;
++        try { RiceGrainWorld.Load(invalidCold); } catch (RigidBodyException error) { invalidColdError = error.Code; }
++        Check("codec-cold-nonzero-step-refused", invalidColdError == "RICE_SNAPSHOT_CONTACT_STEP"); codec++;
++
++        byte[] lateInput = ColdSphereSnapshot(RiceSolverMode.SphereAdaptive,
++            [Body(12 * unit, -4 * unit + radius), Body(64 * unit - 3 * unit / 4, 20 * unit, 20 * unit)]);
++        var late = LoadEnabled(lateInput); var lateReplay = LoadEnabled(lateInput);
++        for (int tick = 0; tick < 2; tick++)
++        {
++            string? a = StepError(late), b = StepError(lateReplay);
++            Check($"late-prefix-{tick}", a is null && b is null && AdaptiveWidthAcceptedExact(late, lateReplay));
++            if (a is not null || b is not null) break;
++            prefixTicks++; Quality($"late-prefix-{tick}", late);
++        }
++        if (prefixTicks == 2)
++        {
++            Check("late-prefix-real-work-and-warm", late.LastStatistics.VelocitySolves > 0
++                && late.LastAdaptiveWork != default && late.LastAdaptiveCoverageWork != default
++                && access.Get<int>(late, "persistentContactCount") > 0);
++            // Seed a legal saved step on both already accepted worlds so the
++            // refusal retains nonzero published work while the hint is active.
++            access.Set(late, "persistentStepRaw", 64L); access.Set(lateReplay, "persistentStepRaw", 64L);
++            var lateLoaded = LoadEnabled(late.Save());
++            access.Invoke(lateLoaded, "BeginPersistentContacts");
++            var lateSuggest = access.Method("SuggestedSphereCcdWidth", 3).CreateDelegate<Func<int, long, int, int>>(lateLoaded);
++            Check("late-refusal-hint-active", lateSuggest(0, -1, unit) == 8192);
++            var state = CaptureAdaptiveWidthState(late); var replayState = CaptureAdaptiveWidthState(lateReplay);
++            var loadedState = CaptureAdaptiveWidthState(lateLoaded);
++            for (int attempt = 0; attempt < 3; attempt++)
++            {
++                string? a = StepError(late), b = StepError(lateReplay), c = StepError(lateLoaded);
++                Check($"late-refusal-{attempt}", a == "RICE_POSITION" && a == b && a == c
++                    && RetainsAdaptiveWidthState(late, state) && RetainsAdaptiveWidthState(lateReplay, replayState)
++                    && RetainsAdaptiveWidthState(lateLoaded, loadedState));
++                if (a == "RICE_POSITION") lateRefusals++;
++            }
++            Quality("late-retained", late);
++            byte[] repaired = (byte[])state.Save.Clone();
++            // External valid Load stops the isolated outgoing body. Warm floor
++            // data is kept; the refused original world remains untouched.
++            BitConverter.GetBytes(0L).CopyTo(repaired, SnapshotDataOffset(repaired) + 96 + 48);
++            var repairedFirst = LoadEnabled(repaired); var repairedReplay = LoadEnabled(repaired);
++            string? ra = StepError(repairedFirst), rb = StepError(repairedReplay);
++            Check("external-repaired-load-retry", ra is null && rb is null && AdaptiveWidthAcceptedExact(repairedFirst, repairedReplay)
++                && RetainsAdaptiveWidthState(late, state));
++            if (ra is null) { recoveryTicks++; Quality("external-repaired", repairedFirst); }
++        }
++        Check("required-fixture-coverage", direct == 36 && codec == 5 && seededWidth == 8192
++            && replayTicks == 3 && loadTicks == 3 && prefixTicks == 2 && lateRefusals == 3 && recoveryTicks == 1);
++        var report = new RiceAdaptiveWarmWidthFixtureReport(failures.Count == 0,
++            "Experimental initial-width selection only. Direct legal/fallback/limit/dt/old-CCD tests, synthetic codec-legal saved step64 replay/load, warm late-position refusal and external repaired Load. Existing guard/repair32/quality oracle retained; old-algorithm Save/work equality and whole-scene speed are not claimed.",
++            direct, codec, 64, seededWidth, seededWidth / 64, replayTicks, loadTicks, prefixTicks, lateRefusals,
++            recoveryTicks, maxPair, maxBowl, failures.ToArray());
++        string json = JsonSerializer.Serialize(report, RiceAdaptiveWarmWidthJson.Default.RiceAdaptiveWarmWidthFixtureReport);
++        File.WriteAllText(Path.Combine(output, "warm-width-fixtures.json"), json); Console.WriteLine(json);
++        return report.Passed ? 0 : 1;
++    }
++}
+--- a/src/Engine.Physics.RiceProbe/Program.cs
++++ b/src/Engine.Physics.RiceProbe/Program.cs
+@@ -35,7 +35,7 @@
+     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
+     private static int Main(string[] args)
+     {
+-        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics"];
++        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics", "--warm-width-fixtures"];
+         var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
+         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
+         for (int i = 0; i < args.Length; i++)
+@@ -73,6 +73,14 @@
+         if (ccdDiagnostics && solver != RiceSolverMode.SphereCcd) throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
+         if (ccdDiagnostics && (flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--local-fixtures")))
+             throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
++        if (flags.ContainsKey("--warm-width-fixtures"))
++        {
++            if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
++                || switches.Any(key => key != "--warm-width-fixtures" && flags.ContainsKey(key)))
++                throw new ArgumentException("RICE_WARM_WIDTH_FIXTURE_OPTIONS");
++            Directory.CreateDirectory(output);
++            return RunAdaptiveWarmWidthFixtures(output);
++        }
+         if (flags.ContainsKey("--projection-fixtures"))
+         {
+             if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
+--- /dev/null
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveWarmWidth.cs
+@@ -0,0 +1,24 @@
++namespace Engine.Physics.Grains;
++
++public sealed partial class RiceGrainWorld
++{
++    // Isolated algorithm candidate. Its policy must be reapplied after Load;
++    // every input to the hint itself comes from the accepted saved warm state.
++    private bool adaptiveWarmWidthHintEnabled = false;
++
++    private int SuggestedAdaptiveWarmStartWidth(int coarseWidth)
++    {
++        if (!adaptiveWarmWidthHintEnabled || SolverMode != RiceSolverMode.SphereAdaptive
++            || CollisionShape != RiceCollisionShape.Sphere
++            || workingPersistentContactCount is <= 0 or > PersistentContactCapacity
++            || workingPersistentStepRaw is not (16 or 32 or 64 or 128 or 256 or 512 or 1024)) return coarseWidth;
++        // BeginPersistentContacts copies this step from accepted W09 warm data,
++        // including after Load and a whole-trial retry. Width=stepRaw*64, so
++        // *128 grows the last successful width by one dyadic level. The codec
++        // bounds make the checked product <=131072; no extra cache is needed.
++        // This is a trial-width hint, not a safety proof: the original post-
++        // Impulse sweep, subdivision, final guard and 32 repairs still apply.
++        int hint = Math.Max((int)S / 32, checked((int)workingPersistentStepRaw * 128));
++        return Math.Min(coarseWidth, hint);
++    }
++}
+--- a/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
+@@ -19,7 +19,8 @@
+     private int SuggestedSphereCcdWidth(int clock, long start, int limit)
+     {
+         int remaining = 1 << BitOperations.Log2((uint)(S - clock));
+-        if (SolverMode == RiceSolverMode.SphereAdaptive && clock == 0) return Math.Min(limit, remaining);
++        if (SolverMode == RiceSolverMode.SphereAdaptive && clock == 0)
++            return SuggestedAdaptiveWarmStartWidth(Math.Min(limit, remaining));
+         // A saved warm step supplies a deterministic hint after Load as well.
+         // Grow only when the incoming relative sweeps already fit; the actual
+         // post-Impulse guard remains authoritative in either case.

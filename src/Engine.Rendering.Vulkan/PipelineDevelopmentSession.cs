@@ -35,6 +35,7 @@ public sealed partial class PipelineDevelopmentSession:IDisposable
             ?SpirvAsset.Read(paths.ImagePackingCompute??Path.Combine(Path.GetDirectoryName(paths.EffectsCompute)!,DevelopmentPipelinePackage.ImagePackingName),5):null)};
     public PipelineFrameCapture Capture(ForwardFrameInput input){Own();return current.CapturePipeline(input);}
     public ForwardNativeResources Resources()=>current.Resources();
+    public RenderRuntimeBudgetInspection InspectResourceBudget(){Own();return current.InspectResourceBudget();}
     public TransientBufferReuseObservation InspectTransientBufferReuse(){Own();return current.InspectTransientBufferReuse();}
     public RenderComputeReuseObservation[] InspectComputeReuse(){Own();return current.InspectComputeReuse();}
     public RenderGeometryValidationObservation[] InspectGeometryValidation(){Own();return current.InspectGeometryValidation();}
@@ -139,7 +140,7 @@ public sealed partial class PipelineDevelopmentSession:IDisposable
                 {subject="pass:"+producer.Id;connection=[subject,"resource:"+resource];}
             }
             var geometryFailure=PipelineCandidateFailure.Snapshot(error);
-            ForwardNativeResources? teardown=null;if(candidate is not null){candidate.Dispose();teardown=candidate.Resources();}
+            ForwardNativeResources? teardown=error.Data["RendererCandidateTeardown"] as ForwardNativeResources;if(candidate is not null){candidate.Dispose();teardown=candidate.Resources();}
             return new(false,Revision,error is RenderContractException contract?contract.Code:error.GetType().Name,null,teardown,null)
             {GeometryFailure=geometryFailure,AuthoringDiagnostics=[geometryFailure is not null
                 ?geometryFailure.ToAuthoringDiagnostic(Revision,effects.ColorPipeline?.Composition?.Profile.Target)

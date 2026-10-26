@@ -1,0 +1,22 @@
+{
+  "BaseCommit": "fc030521ffc5ba1953fbee28b3820972a9858b29",
+  "BaseSourceSha256": "a5bb8f5cbefe7b2ee4a156a9f97022b1c516b2c70d83d05c13838286464ee921",
+  "Candidates": [
+    {
+      "Candidate": "oneway",
+      "SourceSha256": "e3259c61137812483e79d69df10ea12e58685edea9d15d121f85f628f0ca612b",
+      "PatchSha256": "22fe88368fc5ea1c18571742f6e9fd807d1dd28e660d745b5e6443f80d0f7bb4",
+      "FrozenActualBuild": "artifacts/soft-meat-deadlines/products/oneway-v1"
+    },
+    {
+      "Candidate": "bundle",
+      "SourceSha256": "c408ccdaa4a9b85d87102245c2061a09ed2b9d615cddc4ac3dbdd84e6d45b756",
+      "PatchSha256": "4775869445f6d875b3d14c46bd590279d1dba55a4498662687b3ba16d6f2e1db",
+      "FrozenActualBuild": "artifacts/soft-meat-deadlines/products/bundle-v1"
+    }
+  ],
+  "PatchContextLines": 0,
+  "ApplyOptions": [
+    "--unidiff-zero"
+  ]
+}

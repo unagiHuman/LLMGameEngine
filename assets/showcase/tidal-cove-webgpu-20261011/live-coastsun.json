@@ -1,0 +1,21 @@
+{
+  "type": "Samples.TidalCove.TidalCoveCoastSunLiveModule",
+  "files": [
+    "Scene.cs",
+    "Pipeline.cs",
+    "Module.cs",
+    "AppearanceAssets.cs",
+    "AtmosphereAppearance.cs",
+    "CoastalRecipe.cs",
+    "CausticsRecipe.cs",
+    "CausticSurfaceRecipe.cs",
+    "NearCausticsRecipe.cs",
+    "RefractionRecipe.cs",
+    "AirRecipe.cs",
+    "SkyCloudRecipe.cs",
+    "GlareRecipe.cs",
+    "FineWaveRecipe.cs",
+    "GeometryDetailRecipe.cs",
+    "FineWaveTemporalRecipe.cs"
+  ]
+}

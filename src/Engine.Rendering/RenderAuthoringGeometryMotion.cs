@@ -30,10 +30,10 @@ public static class RenderAuthoringGeometryMotion
         ArgumentNullException.ThrowIfNull(builder); ArgumentNullException.ThrowIfNull(surface); ArgumentNullException.ThrowIfNull(vertices);
         if (!ReferenceEquals(surface.Owner, builder)) throw new RenderContractException("AUTHORING_GBUFFER_OWNER");
         if (!ReferenceEquals(vertices.Owner, builder)) throw new RenderContractException("AUTHORING_BUFFER_OWNER");
-        var grid = new RenderAuthoringWorldGrid(width, height, objectId); grid.Validate();
+        var grid = new RenderAuthoringWorldGrid(width, height, objectId); grid.Validate(builder.SceneScaleBudget);
         if (!Enum.IsDefined(motionLifetime)) throw new RenderContractException("AUTHORING_BUFFER_LAYOUT");
         if (id is not { Length: > 0 and <= 32 } || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')) throw new RenderContractException("GEOMETRY_MOTION_ID");
-        if (vertices.Extent != new RenderAuthoringBufferExtent(width * 2, height) || vertices.Format != RenderAuthoringBufferFormat.Rgba32Float
+        if ((vertices.Extent.Width!=checked(width*2)||vertices.Extent.Height!=height) || vertices.Format != RenderAuthoringBufferFormat.Rgba32Float
             || vertices.Lifetime != RenderAuthoringResourceLifetime.Retained) throw new RenderContractException("AUTHORING_GEOMETRY_WORLD_GRID_LAYOUT");
         if (!surface.Layout.UsesSurfaceUv) throw new RenderContractException("GEOMETRY_MOTION_FULL_PRECISION_UV");
         var attachment = surface.Layout.Attachments.Single(a => a.Channels.Contains(RenderGBufferChannel.SurfaceUvX));
@@ -87,7 +87,7 @@ public static class RenderAuthoringGeometryMotion
     /// <summary>Shared fixed indexed-grid CPU contract; dynamic generated positions are checked by the owning GPU guard.</summary>
     internal static void ValidateWorldGridScene(ForwardScene scene, ForwardMesh mesh, RenderAuthoringWorldGrid grid)
     {
-        grid.Validate();
+        grid.Validate(scene.DeviceBudget);
         if (mesh.Vertices.Length != grid.Width * grid.Height || mesh.Indices.Length != 6 * (grid.Width - 1) * (grid.Height - 1)) throw new RenderContractException("GEOMETRY_WORLD_GRID_TOPOLOGY");
         for (int z = 0; z < grid.Height; z++) for (int x = 0; x < grid.Width; x++)
             if (mesh.Vertices[z * grid.Width + x].Uv != new Vector2((float)x / (grid.Width - 1), (float)z / (grid.Height - 1))) throw new RenderContractException("GEOMETRY_WORLD_GRID_UV");

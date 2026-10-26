@@ -18,11 +18,13 @@ Frame-transient buffers share physical storage by default. For a diagnostic comp
 
 On Windows, keep the generated Game's parent path short. Pinned Emscripten 3.1.56 can reject a mixed-separator linker input at 260 characters even when the file exists. Generating the same SDK game under a shorter directory avoids this without changing compiler packages.
 
+
 The browser requests `high-performance` by default. This is a preference; inspect the reported actual adapter before comparing with Windows. For a repeatable paused check open `/?diagnostics&width=1920&height=1080`. The diagnostic controls step the Native game by 1/60 second or measure the current accepted frame with four warmup and twelve GPU timestamp samples. `powerPreference=default` or `powerPreference=low-power` changes the request. Normal play does not display diagnostic controls.
 
 `attachmentBytes=32` or `attachmentBytes=52` limits the requested color-attachment bytes per sample (default 52, capped by the adapter limit). This selects the compatible raster path and lets the same adapter compare both paths. Inspect `requestedDeviceLimits`, `deviceLimits` and the publication's `rasterModes` for the actual selection. `report.preparation` records bounded compilation counts, cache hits and CPU startup stages; compare cold runs with matching adapter, resolution and assets to assess startup time.
 
 Diagnostic GPU measurement reports stable Pass labels/categories, per-Pass median/p95 and raw samples, with bounded query storage and explicit resource cleanup. `gpuTiming.legacyStageSum` preserves the old timing scope; `stageSum` now also includes commit Resolve and Present. GPU copies, queue gaps and compositor time remain outside those Pass timestamps. `cpuWall.segments` are exclusive wall intervals for encoding, guard receipt/map, validation scopes and commit completion waits; they overlap GPU execution and must not be added to the GPU totals. Query readback time is reported separately after draw. Measuring repeats the accepted frozen rendering frame without Native prepare/update/commit or simulation advance; Renderer History still advances after successful draws. Normal play adds no timing queries or diagnostic readbacks.
+
 
 The Host prepares a candidate and accepts C# state/clock only after a successful drawing transaction. A failed draw retains the same candidate for retry or explicit discard. Input updates are bounded and ownership is checked.
 

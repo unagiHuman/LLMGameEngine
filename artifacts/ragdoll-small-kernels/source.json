@@ -1,0 +1,80 @@
+{
+  "baseCommit": "024ebb6a7fa7f07d21cd385ca82f50d43f2287d7",
+  "baselineSources": [
+    {
+      "source": "src/Engine.Core/Numerics/Prototypes/Fix64.cs",
+      "commitBlob": "961af4480fc3033888dcca4779e57f9a23092c0f",
+      "compiledOverrideSha256": "eca5e7a5ebcae5370d39bb00682a19d2150097f92764f3fcbfca790b1e0ed193"
+    },
+    {
+      "source": "src/Engine.Physics/PhysicsMath.cs",
+      "commitBlob": "2548ed178f037a3bd69d46c967fa905b2e3b4d14",
+      "compiledOverrideSha256": "37be36e86b604e8abd81c58954c190002cbf51e273bbf0e79387d20f8e3891a6"
+    },
+    {
+      "source": "src/Engine.Physics/RigidShapeCollision.cs",
+      "commitBlob": "99031d97f9ffa231079c44968711d1e46ed77418",
+      "compiledOverrideSha256": "66872297aa5b6be3b39fac29bf49b0122e96bec07ac5dd2064be5f1db8913905"
+    },
+    {
+      "source": "src/Engine.Physics/RigidJointSolver.cs",
+      "commitBlob": "342a208670d758ef92d898fc958268563619387d",
+      "compiledOverrideSha256": "cfe2f47cd590f08c38758b2645cf7704f8a745f37b80b412ee7e6dcf425e99be"
+    },
+    {
+      "source": "src/Engine.Physics/RigidDynamicsWorld.cs",
+      "commitBlob": "7732a0bc410d8a71adc53e883bea087dd096214f",
+      "compiledOverrideSha256": "34df06e31b05301dfe036d3aca42016c351088ccdf71db57e0913e59ece5ca79"
+    },
+    {
+      "source": "src/Engine.Physics/RigidBodyValidationReceipt.cs",
+      "commitBlob": "490d7230afefddf7449b13bbff69319d049fc2fb",
+      "compiledOverrideSha256": "3cca927b5216053cf32567e8b37d57575247ecb4d9e278fedd951dc6083ffb5e"
+    },
+    {
+      "source": "src/Engine.Physics/RigidShapeGeometry.cs",
+      "commitBlob": "5727b75d80f97beacdacb458d7020a7f2aa7e600",
+      "compiledOverrideSha256": "ac9c752815cd56f5ee0814a1c5772388c282f14413383aed71e881384c8eea26"
+    }
+  ],
+  "baselineOverrideTargets": "<Project>\n <Target Name=\"UseAcceptedKernelBaseline\" BeforeTargets=\"CoreCompile\" Condition=\"'$(MSBuildProjectName)' == 'Engine.Core'\">\n  <ItemGroup><Compile Remove=\"@(Compile)\" Condition=\"'%(Compile.Filename)%(Compile.Extension)' == 'Fix64.cs'\"/><Compile Include=\"$(MSBuildThisFileDirectory)base-source/Fix64.cs\"/></ItemGroup>\n </Target>\n <Target Name=\"UseAcceptedPhysicsBaseline\" BeforeTargets=\"CoreCompile\" Condition=\"'$(MSBuildProjectName)' == 'Engine.Physics'\">\n  <ItemGroup><Compile Remove=\"PhysicsMath.cs;RigidShapeCollision.cs;RigidJointSolver.cs;RigidDynamicsWorld.cs\"/>\n   <Compile Include=\"$(MSBuildThisFileDirectory)base-source/PhysicsMath.cs\"/>\n   <Compile Include=\"$(MSBuildThisFileDirectory)base-source/RigidShapeCollision.cs\"/>\n   <Compile Include=\"$(MSBuildThisFileDirectory)base-source/RigidJointSolver.cs\"/>\n   <Compile Include=\"$(MSBuildThisFileDirectory)base-source/RigidDynamicsWorld.cs\"/>\n  </ItemGroup>\n </Target>\n</Project>",
+  "currentSources": [
+    {
+      "path": "src/Engine.Core/Numerics/Prototypes/Fix64.cs",
+      "sha256": "ca55bf4ec45fbf4d2a5939aa5c5fd1cf48e58968d58bbebe81445d71d46f74da"
+    },
+    {
+      "path": "src/Engine.Physics/PhysicsMath.cs",
+      "sha256": "5a34b75a0fb01080b1457b29a2df54f6c06b8322cb0a17e210d4fe675d6ae155"
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapeCollision.cs",
+      "sha256": "9f315d452ba48f76489dc5600fd91d0b50f44dda8761e334064cf4ea8ea0445f"
+    },
+    {
+      "path": "src/Engine.Physics/RigidBodyValidationReceipt.cs",
+      "sha256": "4ce8b994569d5cf729210265cab65517cb953c4082004f565e45109f457e99ec"
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapeGeometry.cs",
+      "sha256": "fcbdfccc2bb7d04b86de6dc7fefe02353b823b191e5d6053804db92f9cac7396"
+    },
+    {
+      "path": "src/Engine.Physics/RigidDynamicsWorld.cs",
+      "sha256": "4a2f6de1e6ee03ee88d98672a4e52a1053edffc69e8110807a8aa7a0fa06422e"
+    },
+    {
+      "path": "src/Samples.PhysicsController/DenseNumericChecks.cs",
+      "sha256": "83b1e46e2db7c10a57a974ad1a869f31efca578274f5966f993f95db95e1b7d1"
+    }
+  ],
+  "baselineCompileOverrides": [
+    "src/Engine.Core/Numerics/Prototypes/Fix64.cs",
+    "src/Engine.Physics/PhysicsMath.cs",
+    "src/Engine.Physics/RigidShapeCollision.cs",
+    "src/Engine.Physics/RigidJointSolver.cs",
+    "src/Engine.Physics/RigidDynamicsWorld.cs"
+  ],
+  "baselineScope": "Five original Core/Physics Compile items overridden from accepted024ebb6. All other source used the normal unchanged HEAD at baseline build. Additional two matrix receipt original source hashes are proof only; those files were not yet edited during baseline build.",
+  "intermediateKernelStage": "kernels-v1 includes Fix64, PhysicsMath, RigidShapeCollision and expanded Numeric checks. BodyValidationReceipt, ShapeGeometry and DynamicsWorld were still originalHEAD. Final adds phase-owned matrix cache and position witness transforms."
+}

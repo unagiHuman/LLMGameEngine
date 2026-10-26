@@ -1,0 +1,1502 @@
+[
+  {
+    "minimum": 695.8527414,
+    "range": 97.04486889999998,
+    "values": [
+      792.8976103,
+      695.8527414
+    ],
+    "maximum": 792.8976103,
+    "metric": "agentSeconds",
+    "mean": 744.37517585,
+    "taskId": "m1-collect"
+  },
+  {
+    "minimum": 1241.6230527,
+    "range": 502.3170697999999,
+    "values": [
+      1241.6230527,
+      1743.9401225
+    ],
+    "maximum": 1743.9401225,
+    "metric": "agentSeconds",
+    "mean": 1492.7815876,
+    "taskId": "m2-bowling"
+  },
+  {
+    "minimum": 757.9787585,
+    "range": 34.57230670000001,
+    "values": [
+      757.9787585,
+      792.5510652
+    ],
+    "maximum": 792.5510652,
+    "metric": "agentSeconds",
+    "mean": 775.2649118500001,
+    "taskId": "m3-platformer"
+  },
+  {
+    "minimum": 678.5055671,
+    "range": 78.94261319999998,
+    "values": [
+      678.5055671,
+      757.4481803
+    ],
+    "maximum": 757.4481803,
+    "metric": "agentSeconds",
+    "mean": 717.9768736999999,
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "minimum": 667.0703733,
+    "range": 177.1882898,
+    "values": [
+      667.0703733,
+      844.2586631
+    ],
+    "maximum": 844.2586631,
+    "metric": "agentSeconds",
+    "mean": 755.6645182,
+    "taskId": "m5-bbq"
+  },
+  {
+    "minimum": 246.4745773,
+    "range": 83.61611930000001,
+    "values": [
+      330.0906966,
+      246.4745773
+    ],
+    "maximum": 330.0906966,
+    "metric": "firstWrapperBuildAfterSeconds",
+    "mean": 288.28263695,
+    "taskId": "m1-collect"
+  },
+  {
+    "minimum": 383.4033373,
+    "range": 13.69805690000004,
+    "values": [
+      397.1013942,
+      383.4033373
+    ],
+    "maximum": 397.1013942,
+    "metric": "firstWrapperBuildAfterSeconds",
+    "mean": 390.25236574999997,
+    "taskId": "m2-bowling"
+  },
+  {
+    "minimum": 376.2581011,
+    "range": 76.3392126,
+    "values": [
+      376.2581011,
+      452.5973137
+    ],
+    "maximum": 452.5973137,
+    "metric": "firstWrapperBuildAfterSeconds",
+    "mean": 414.4277074,
+    "taskId": "m3-platformer"
+  },
+  {
+    "minimum": 310.1741342,
+    "range": 95.5277529,
+    "values": [
+      405.7018871,
+      310.1741342
+    ],
+    "maximum": 405.7018871,
+    "metric": "firstWrapperBuildAfterSeconds",
+    "mean": 357.93801065,
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "minimum": 266.9410953,
+    "range": 45.070389000000034,
+    "values": [
+      312.0114843,
+      266.9410953
+    ],
+    "maximum": 312.0114843,
+    "metric": "firstWrapperBuildAfterSeconds",
+    "mean": 289.4762898,
+    "taskId": "m5-bbq"
+  },
+  {
+    "minimum": 757.1993836,
+    "range": 107.4542639,
+    "values": [
+      864.6536475,
+      757.1993836
+    ],
+    "maximum": 864.6536475,
+    "metric": "totalSeconds",
+    "mean": 810.92651555,
+    "taskId": "m1-collect"
+  },
+  {
+    "minimum": 1317.4682475,
+    "range": 491.5579626000001,
+    "values": [
+      1317.4682475,
+      1809.0262101
+    ],
+    "maximum": 1809.0262101,
+    "metric": "totalSeconds",
+    "mean": 1563.2472288,
+    "taskId": "m2-bowling"
+  },
+  {
+    "minimum": 840.8307435,
+    "range": 16.59237989999997,
+    "values": [
+      840.8307435,
+      857.4231234
+    ],
+    "maximum": 857.4231234,
+    "metric": "totalSeconds",
+    "mean": 849.12693345,
+    "taskId": "m3-platformer"
+  },
+  {
+    "minimum": 742.9374822,
+    "range": 119.09398350000004,
+    "values": [
+      742.9374822,
+      862.0314657
+    ],
+    "maximum": 862.0314657,
+    "metric": "totalSeconds",
+    "mean": 802.4844739499999,
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "minimum": 738.0914634,
+    "range": 184.61701920000007,
+    "values": [
+      738.0914634,
+      922.7084826
+    ],
+    "maximum": 922.7084826,
+    "metric": "totalSeconds",
+    "mean": 830.399973,
+    "taskId": "m5-bbq"
+  },
+  {
+    "minimum": 2.0,
+    "range": 0.0,
+    "values": [
+      2,
+      2
+    ],
+    "maximum": 2.0,
+    "metric": "buildOnlyCalls",
+    "mean": 2.0,
+    "taskId": "m1-collect"
+  },
+  {
+    "minimum": 3.0,
+    "range": 1.0,
+    "values": [
+      3,
+      4
+    ],
+    "maximum": 4.0,
+    "metric": "buildOnlyCalls",
+    "mean": 3.5,
+    "taskId": "m2-bowling"
+  },
+  {
+    "minimum": 1.0,
+    "range": 1.0,
+    "values": [
+      1,
+      2
+    ],
+    "maximum": 2.0,
+    "metric": "buildOnlyCalls",
+    "mean": 1.5,
+    "taskId": "m3-platformer"
+  },
+  {
+    "minimum": 1.0,
+    "range": 1.0,
+    "values": [
+      1,
+      2
+    ],
+    "maximum": 2.0,
+    "metric": "buildOnlyCalls",
+    "mean": 1.5,
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "minimum": 2.0,
+    "range": 2.0,
+    "values": [
+      2,
+      4
+    ],
+    "maximum": 4.0,
+    "metric": "buildOnlyCalls",
+    "mean": 3.0,
+    "taskId": "m5-bbq"
+  },
+  {
+    "minimum": 0.0,
+    "range": 0.0,
+    "values": [
+      0,
+      0
+    ],
+    "maximum": 0.0,
+    "metric": "selfcheckCpu",
+    "mean": 0.0,
+    "taskId": "m1-collect"
+  },
+  {
+    "minimum": 0.0,
+    "range": 1.0,
+    "values": [
+      0,
+      1
+    ],
+    "maximum": 1.0,
+    "metric": "selfcheckCpu",
+    "mean": 0.5,
+    "taskId": "m2-bowling"
+  },
+  {
+    "minimum": 0.0,
+    "range": 0.0,
+    "values": [
+      0,
+      0
+    ],
+    "maximum": 0.0,
+    "metric": "selfcheckCpu",
+    "mean": 0.0,
+    "taskId": "m3-platformer"
+  },
+  {
+    "minimum": 0.0,
+    "range": 0.0,
+    "values": [
+      0,
+      0
+    ],
+    "maximum": 0.0,
+    "metric": "selfcheckCpu",
+    "mean": 0.0,
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "minimum": 0.0,
+    "range": 0.0,
+    "values": [
+      0,
+      0
+    ],
+    "maximum": 0.0,
+    "metric": "selfcheckCpu",
+    "mean": 0.0,
+    "taskId": "m5-bbq"
+  },
+  {
+    "minimum": 2.0,
+    "range": 0.0,
+    "values": [
+      2,
+      2
+    ],
+    "maximum": 2.0,
+    "metric": "selfcheckGpu",
+    "mean": 2.0,
+    "taskId": "m1-collect"
+  },
+  {
+    "minimum": 5.0,
+    "range": 4.0,
+    "values": [
+      5,
+      9
+    ],
+    "maximum": 9.0,
+    "metric": "selfcheckGpu",
+    "mean": 7.0,
+    "taskId": "m2-bowling"
+  },
+  {
+    "minimum": 1.0,
+    "range": 2.0,
+    "values": [
+      3,
+      1
+    ],
+    "maximum": 3.0,
+    "metric": "selfcheckGpu",
+    "mean": 2.0,
+    "taskId": "m3-platformer"
+  },
+  {
+    "minimum": 1.0,
+    "range": 1.0,
+    "values": [
+      1,
+      2
+    ],
+    "maximum": 2.0,
+    "metric": "selfcheckGpu",
+    "mean": 1.5,
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "minimum": 2.0,
+    "range": 2.0,
+    "values": [
+      2,
+      4
+    ],
+    "maximum": 4.0,
+    "metric": "selfcheckGpu",
+    "mean": 3.0,
+    "taskId": "m5-bbq"
+  },
+  {
+    "minimum": 0.0,
+    "range": 0.0,
+    "values": [
+      0,
+      0
+    ],
+    "maximum": 0.0,
+    "metric": "wrapperCompileFailures",
+    "mean": 0.0,
+    "taskId": "m1-collect"
+  },
+  {
+    "minimum": 1.0,
+    "range": 0.0,
+    "values": [
+      1,
+      1
+    ],
+    "maximum": 1.0,
+    "metric": "wrapperCompileFailures",
+    "mean": 1.0,
+    "taskId": "m2-bowling"
+  },
+  {
+    "minimum": 0.0,
+    "range": 0.0,
+    "values": [
+      0,
+      0
+    ],
+    "maximum": 0.0,
+    "metric": "wrapperCompileFailures",
+    "mean": 0.0,
+    "taskId": "m3-platformer"
+  },
+  {
+    "minimum": 0.0,
+    "range": 0.0,
+    "values": [
+      0,
+      0
+    ],
+    "maximum": 0.0,
+    "metric": "wrapperCompileFailures",
+    "mean": 0.0,
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "minimum": 1.0,
+    "range": 1.0,
+    "values": [
+      1,
+      2
+    ],
+    "maximum": 2.0,
+    "metric": "wrapperCompileFailures",
+    "mean": 1.5,
+    "taskId": "m5-bbq"
+  },
+  {
+    "minimum": 1831950.0,
+    "range": 719468.0,
+    "values": [
+      1831950,
+      2551418
+    ],
+    "maximum": 2551418.0,
+    "metric": "tokens",
+    "mean": 2191684.0,
+    "taskId": "m1-collect"
+  },
+  {
+    "minimum": 4417423.0,
+    "range": 3086617.0,
+    "values": [
+      4417423,
+      7504040
+    ],
+    "maximum": 7504040.0,
+    "metric": "tokens",
+    "mean": 5960731.5,
+    "taskId": "m2-bowling"
+  },
+  {
+    "minimum": 2672151.0,
+    "range": 340733.0,
+    "values": [
+      3012884,
+      2672151
+    ],
+    "maximum": 3012884.0,
+    "metric": "tokens",
+    "mean": 2842517.5,
+    "taskId": "m3-platformer"
+  },
+  {
+    "minimum": 2360616.0,
+    "range": 85350.0,
+    "values": [
+      2360616,
+      2445966
+    ],
+    "maximum": 2445966.0,
+    "metric": "tokens",
+    "mean": 2403291.0,
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "minimum": 2096530.0,
+    "range": 1615323.0,
+    "values": [
+      2096530,
+      3711853
+    ],
+    "maximum": 3711853.0,
+    "metric": "tokens",
+    "mean": 2904191.5,
+    "taskId": "m5-bbq"
+  },
+  {
+    "minimum": 4.0,
+    "range": 0.0,
+    "values": [
+      4,
+      4
+    ],
+    "maximum": 4.0,
+    "metric": "changedFiles",
+    "mean": 4.0,
+    "taskId": "m1-collect"
+  },
+  {
+    "minimum": 5.0,
+    "range": 1.0,
+    "values": [
+      5,
+      6
+    ],
+    "maximum": 6.0,
+    "metric": "changedFiles",
+    "mean": 5.5,
+    "taskId": "m2-bowling"
+  },
+  {
+    "minimum": 3.0,
+    "range": 1.0,
+    "values": [
+      3,
+      4
+    ],
+    "maximum": 4.0,
+    "metric": "changedFiles",
+    "mean": 3.5,
+    "taskId": "m3-platformer"
+  },
+  {
+    "minimum": 3.0,
+    "range": 1.0,
+    "values": [
+      3,
+      4
+    ],
+    "maximum": 4.0,
+    "metric": "changedFiles",
+    "mean": 3.5,
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "minimum": 4.0,
+    "range": 2.0,
+    "values": [
+      4,
+      6
+    ],
+    "maximum": 6.0,
+    "metric": "changedFiles",
+    "mean": 5.0,
+    "taskId": "m5-bbq"
+  },
+  {
+    "minimum": 255.0,
+    "range": 38.0,
+    "values": [
+      255,
+      293
+    ],
+    "maximum": 293.0,
+    "metric": "linesAdded",
+    "mean": 274.0,
+    "taskId": "m1-collect"
+  },
+  {
+    "minimum": 414.0,
+    "range": 75.0,
+    "values": [
+      414,
+      489
+    ],
+    "maximum": 489.0,
+    "metric": "linesAdded",
+    "mean": 451.5,
+    "taskId": "m2-bowling"
+  },
+  {
+    "minimum": 264.0,
+    "range": 66.0,
+    "values": [
+      264,
+      330
+    ],
+    "maximum": 330.0,
+    "metric": "linesAdded",
+    "mean": 297.0,
+    "taskId": "m3-platformer"
+  },
+  {
+    "minimum": 320.0,
+    "range": 18.0,
+    "values": [
+      338,
+      320
+    ],
+    "maximum": 338.0,
+    "metric": "linesAdded",
+    "mean": 329.0,
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "minimum": 382.0,
+    "range": 142.0,
+    "values": [
+      382,
+      524
+    ],
+    "maximum": 524.0,
+    "metric": "linesAdded",
+    "mean": 453.0,
+    "taskId": "m5-bbq"
+  },
+  {
+    "minimum": 35.0,
+    "range": 5.0,
+    "values": [
+      40,
+      35
+    ],
+    "maximum": 40.0,
+    "metric": "linesRemoved",
+    "mean": 37.5,
+    "taskId": "m1-collect"
+  },
+  {
+    "minimum": 33.0,
+    "range": 6.0,
+    "values": [
+      33,
+      39
+    ],
+    "maximum": 39.0,
+    "metric": "linesRemoved",
+    "mean": 36.0,
+    "taskId": "m2-bowling"
+  },
+  {
+    "minimum": 17.0,
+    "range": 22.0,
+    "values": [
+      17,
+      39
+    ],
+    "maximum": 39.0,
+    "metric": "linesRemoved",
+    "mean": 28.0,
+    "taskId": "m3-platformer"
+  },
+  {
+    "minimum": 20.0,
+    "range": 14.0,
+    "values": [
+      20,
+      34
+    ],
+    "maximum": 34.0,
+    "metric": "linesRemoved",
+    "mean": 27.0,
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "minimum": 39.0,
+    "range": 2.0,
+    "values": [
+      41,
+      39
+    ],
+    "maximum": 41.0,
+    "metric": "linesRemoved",
+    "mean": 40.0,
+    "taskId": "m5-bbq"
+  },
+  {
+    "minimum": 28.0,
+    "range": 0.0,
+    "values": [
+      28,
+      28
+    ],
+    "maximum": 28.0,
+    "metric": "commandCount",
+    "mean": 28.0,
+    "taskId": "m1-collect"
+  },
+  {
+    "minimum": 45.0,
+    "range": 29.0,
+    "values": [
+      45,
+      74
+    ],
+    "maximum": 74.0,
+    "metric": "commandCount",
+    "mean": 59.5,
+    "taskId": "m2-bowling"
+  },
+  {
+    "minimum": 28.0,
+    "range": 3.0,
+    "values": [
+      28,
+      31
+    ],
+    "maximum": 31.0,
+    "metric": "commandCount",
+    "mean": 29.5,
+    "taskId": "m3-platformer"
+  },
+  {
+    "minimum": 29.0,
+    "range": 1.0,
+    "values": [
+      30,
+      29
+    ],
+    "maximum": 30.0,
+    "metric": "commandCount",
+    "mean": 29.5,
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "minimum": 27.0,
+    "range": 13.0,
+    "values": [
+      27,
+      40
+    ],
+    "maximum": 40.0,
+    "metric": "commandCount",
+    "mean": 33.5,
+    "taskId": "m5-bbq"
+  },
+  {
+    "minimum": 1816043.0,
+    "range": 716488.0,
+    "values": [
+      1816043.0,
+      2532531.0
+    ],
+    "maximum": 2532531.0,
+    "metric": "input_tokens",
+    "mean": 2174287.0,
+    "taskId": "m1-collect"
+  },
+  {
+    "minimum": 4389674.0,
+    "range": 3080219.0,
+    "values": [
+      4389674.0,
+      7469893.0
+    ],
+    "maximum": 7469893.0,
+    "metric": "input_tokens",
+    "mean": 5929783.5,
+    "taskId": "m2-bowling"
+  },
+  {
+    "minimum": 2649545.0,
+    "range": 338802.0,
+    "values": [
+      2988347.0,
+      2649545.0
+    ],
+    "maximum": 2988347.0,
+    "metric": "input_tokens",
+    "mean": 2818946.0,
+    "taskId": "m3-platformer"
+  },
+  {
+    "minimum": 2339998.0,
+    "range": 83737.0,
+    "values": [
+      2339998.0,
+      2423735.0
+    ],
+    "maximum": 2423735.0,
+    "metric": "input_tokens",
+    "mean": 2381866.5,
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "minimum": 2077907.0,
+    "range": 1608471.0,
+    "values": [
+      2077907.0,
+      3686378.0
+    ],
+    "maximum": 3686378.0,
+    "metric": "input_tokens",
+    "mean": 2882142.5,
+    "taskId": "m5-bbq"
+  },
+  {
+    "minimum": 1753088.0,
+    "range": 708864.0,
+    "values": [
+      1753088.0,
+      2461952.0
+    ],
+    "maximum": 2461952.0,
+    "metric": "cached_input_tokens",
+    "mean": 2107520.0,
+    "taskId": "m1-collect"
+  },
+  {
+    "minimum": 4253696.0,
+    "range": 3089792.0,
+    "values": [
+      4253696.0,
+      7343488.0
+    ],
+    "maximum": 7343488.0,
+    "metric": "cached_input_tokens",
+    "mean": 5798592.0,
+    "taskId": "m2-bowling"
+  },
+  {
+    "minimum": 2573440.0,
+    "range": 331776.0,
+    "values": [
+      2905216.0,
+      2573440.0
+    ],
+    "maximum": 2905216.0,
+    "metric": "cached_input_tokens",
+    "mean": 2739328.0,
+    "taskId": "m3-platformer"
+  },
+  {
+    "minimum": 2260224.0,
+    "range": 93696.0,
+    "values": [
+      2260224.0,
+      2353920.0
+    ],
+    "maximum": 2353920.0,
+    "metric": "cached_input_tokens",
+    "mean": 2307072.0,
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "minimum": 2008448.0,
+    "range": 1597440.0,
+    "values": [
+      2008448.0,
+      3605888.0
+    ],
+    "maximum": 3605888.0,
+    "metric": "cached_input_tokens",
+    "mean": 2807168.0,
+    "taskId": "m5-bbq"
+  },
+  {
+    "minimum": 15907.0,
+    "range": 2980.0,
+    "values": [
+      15907.0,
+      18887.0
+    ],
+    "maximum": 18887.0,
+    "metric": "output_tokens",
+    "mean": 17397.0,
+    "taskId": "m1-collect"
+  },
+  {
+    "minimum": 27749.0,
+    "range": 6398.0,
+    "values": [
+      27749.0,
+      34147.0
+    ],
+    "maximum": 34147.0,
+    "metric": "output_tokens",
+    "mean": 30948.0,
+    "taskId": "m2-bowling"
+  },
+  {
+    "minimum": 22606.0,
+    "range": 1931.0,
+    "values": [
+      24537.0,
+      22606.0
+    ],
+    "maximum": 24537.0,
+    "metric": "output_tokens",
+    "mean": 23571.5,
+    "taskId": "m3-platformer"
+  },
+  {
+    "minimum": 20618.0,
+    "range": 1613.0,
+    "values": [
+      20618.0,
+      22231.0
+    ],
+    "maximum": 22231.0,
+    "metric": "output_tokens",
+    "mean": 21424.5,
+    "taskId": "m4-wave-defense"
+  },
+  {
+    "minimum": 18623.0,
+    "range": 6852.0,
+    "values": [
+      18623.0,
+      25475.0
+    ],
+    "maximum": 25475.0,
+    "metric": "output_tokens",
+    "mean": 22049.0,
+    "taskId": "m5-bbq"
+  },
+  {
+    "mean": 2.0,
+    "metric": "selfcheckBuilds",
+    "values": [
+      2,
+      2
+    ],
+    "minimum": 2.0,
+    "taskId": "m1-collect",
+    "maximum": 2.0,
+    "range": 0.0
+  },
+  {
+    "mean": 7.5,
+    "metric": "selfcheckBuilds",
+    "values": [
+      5,
+      10
+    ],
+    "minimum": 5.0,
+    "taskId": "m2-bowling",
+    "maximum": 10.0,
+    "range": 5.0
+  },
+  {
+    "mean": 2.0,
+    "metric": "selfcheckBuilds",
+    "values": [
+      3,
+      1
+    ],
+    "minimum": 1.0,
+    "taskId": "m3-platformer",
+    "maximum": 3.0,
+    "range": 2.0
+  },
+  {
+    "mean": 1.5,
+    "metric": "selfcheckBuilds",
+    "values": [
+      1,
+      2
+    ],
+    "minimum": 1.0,
+    "taskId": "m4-wave-defense",
+    "maximum": 2.0,
+    "range": 1.0
+  },
+  {
+    "mean": 3.0,
+    "metric": "selfcheckBuilds",
+    "values": [
+      2,
+      4
+    ],
+    "minimum": 2.0,
+    "taskId": "m5-bbq",
+    "maximum": 4.0,
+    "range": 2.0
+  },
+  {
+    "mean": 3.0,
+    "metric": "formalBuilds",
+    "values": [
+      3,
+      3
+    ],
+    "minimum": 3.0,
+    "taskId": "m1-collect",
+    "maximum": 3.0,
+    "range": 0.0
+  },
+  {
+    "mean": 3.0,
+    "metric": "formalBuilds",
+    "values": [
+      3,
+      3
+    ],
+    "minimum": 3.0,
+    "taskId": "m2-bowling",
+    "maximum": 3.0,
+    "range": 0.0
+  },
+  {
+    "mean": 3.0,
+    "metric": "formalBuilds",
+    "values": [
+      3,
+      3
+    ],
+    "minimum": 3.0,
+    "taskId": "m3-platformer",
+    "maximum": 3.0,
+    "range": 0.0
+  },
+  {
+    "mean": 3.0,
+    "metric": "formalBuilds",
+    "values": [
+      3,
+      3
+    ],
+    "minimum": 3.0,
+    "taskId": "m4-wave-defense",
+    "maximum": 3.0,
+    "range": 0.0
+  },
+  {
+    "mean": 3.0,
+    "metric": "formalBuilds",
+    "values": [
+      3,
+      3
+    ],
+    "minimum": 3.0,
+    "taskId": "m5-bbq",
+    "maximum": 3.0,
+    "range": 0.0
+  },
+  {
+    "mean": 0.0,
+    "metric": "formalBuildFailures",
+    "values": [
+      0,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m1-collect",
+    "maximum": 0.0,
+    "range": 0.0
+  },
+  {
+    "mean": 0.0,
+    "metric": "formalBuildFailures",
+    "values": [
+      0,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m2-bowling",
+    "maximum": 0.0,
+    "range": 0.0
+  },
+  {
+    "mean": 0.0,
+    "metric": "formalBuildFailures",
+    "values": [
+      0,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m3-platformer",
+    "maximum": 0.0,
+    "range": 0.0
+  },
+  {
+    "mean": 0.0,
+    "metric": "formalBuildFailures",
+    "values": [
+      0,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m4-wave-defense",
+    "maximum": 0.0,
+    "range": 0.0
+  },
+  {
+    "mean": 0.0,
+    "metric": "formalBuildFailures",
+    "values": [
+      0,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m5-bbq",
+    "maximum": 0.0,
+    "range": 0.0
+  },
+  {
+    "mean": 3.5,
+    "metric": "nonzeroCommands",
+    "values": [
+      3,
+      4
+    ],
+    "minimum": 3.0,
+    "taskId": "m1-collect",
+    "maximum": 4.0,
+    "range": 1.0
+  },
+  {
+    "mean": 14.5,
+    "metric": "nonzeroCommands",
+    "values": [
+      8,
+      21
+    ],
+    "minimum": 8.0,
+    "taskId": "m2-bowling",
+    "maximum": 21.0,
+    "range": 13.0
+  },
+  {
+    "mean": 2.0,
+    "metric": "nonzeroCommands",
+    "values": [
+      1,
+      3
+    ],
+    "minimum": 1.0,
+    "taskId": "m3-platformer",
+    "maximum": 3.0,
+    "range": 2.0
+  },
+  {
+    "mean": 4.0,
+    "metric": "nonzeroCommands",
+    "values": [
+      3,
+      5
+    ],
+    "minimum": 3.0,
+    "taskId": "m4-wave-defense",
+    "maximum": 5.0,
+    "range": 2.0
+  },
+  {
+    "mean": 2.5,
+    "metric": "nonzeroCommands",
+    "values": [
+      2,
+      3
+    ],
+    "minimum": 2.0,
+    "taskId": "m5-bbq",
+    "maximum": 3.0,
+    "range": 1.0
+  },
+  {
+    "mean": 2.0,
+    "metric": "categoryE",
+    "values": [
+      2,
+      2
+    ],
+    "minimum": 2.0,
+    "taskId": "m1-collect",
+    "maximum": 2.0,
+    "range": 0.0
+  },
+  {
+    "mean": 2.5,
+    "metric": "categoryE",
+    "values": [
+      2,
+      3
+    ],
+    "minimum": 2.0,
+    "taskId": "m2-bowling",
+    "maximum": 3.0,
+    "range": 1.0
+  },
+  {
+    "mean": 1.0,
+    "metric": "categoryE",
+    "values": [
+      0,
+      2
+    ],
+    "minimum": 0.0,
+    "taskId": "m3-platformer",
+    "maximum": 2.0,
+    "range": 2.0
+  },
+  {
+    "mean": 2.5,
+    "metric": "categoryE",
+    "values": [
+      2,
+      3
+    ],
+    "minimum": 2.0,
+    "taskId": "m4-wave-defense",
+    "maximum": 3.0,
+    "range": 1.0
+  },
+  {
+    "mean": 1.0,
+    "metric": "categoryE",
+    "values": [
+      1,
+      1
+    ],
+    "minimum": 1.0,
+    "taskId": "m5-bbq",
+    "maximum": 1.0,
+    "range": 0.0
+  },
+  {
+    "mean": 0.0,
+    "metric": "categoryB",
+    "values": [
+      0,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m1-collect",
+    "maximum": 0.0,
+    "range": 0.0
+  },
+  {
+    "mean": 1.0,
+    "metric": "categoryB",
+    "values": [
+      1,
+      1
+    ],
+    "minimum": 1.0,
+    "taskId": "m2-bowling",
+    "maximum": 1.0,
+    "range": 0.0
+  },
+  {
+    "mean": 0.0,
+    "metric": "categoryB",
+    "values": [
+      0,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m3-platformer",
+    "maximum": 0.0,
+    "range": 0.0
+  },
+  {
+    "mean": 0.0,
+    "metric": "categoryB",
+    "values": [
+      0,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m4-wave-defense",
+    "maximum": 0.0,
+    "range": 0.0
+  },
+  {
+    "mean": 1.0,
+    "metric": "categoryB",
+    "values": [
+      1,
+      1
+    ],
+    "minimum": 1.0,
+    "taskId": "m5-bbq",
+    "maximum": 1.0,
+    "range": 0.0
+  },
+  {
+    "mean": 0.0,
+    "metric": "categoryR",
+    "values": [
+      0,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m1-collect",
+    "maximum": 0.0,
+    "range": 0.0
+  },
+  {
+    "mean": 8.0,
+    "metric": "categoryR",
+    "values": [
+      2,
+      14
+    ],
+    "minimum": 2.0,
+    "taskId": "m2-bowling",
+    "maximum": 14.0,
+    "range": 12.0
+  },
+  {
+    "mean": 0.5,
+    "metric": "categoryR",
+    "values": [
+      1,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m3-platformer",
+    "maximum": 1.0,
+    "range": 1.0
+  },
+  {
+    "mean": 0.0,
+    "metric": "categoryR",
+    "values": [
+      0,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m4-wave-defense",
+    "maximum": 0.0,
+    "range": 0.0
+  },
+  {
+    "mean": 0.5,
+    "metric": "categoryR",
+    "values": [
+      0,
+      1
+    ],
+    "minimum": 0.0,
+    "taskId": "m5-bbq",
+    "maximum": 1.0,
+    "range": 1.0
+  },
+  {
+    "mean": 0.5,
+    "metric": "categoryW",
+    "values": [
+      0,
+      1
+    ],
+    "minimum": 0.0,
+    "taskId": "m1-collect",
+    "maximum": 1.0,
+    "range": 1.0
+  },
+  {
+    "mean": 0.5,
+    "metric": "categoryW",
+    "values": [
+      1,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m2-bowling",
+    "maximum": 1.0,
+    "range": 1.0
+  },
+  {
+    "mean": 0.0,
+    "metric": "categoryW",
+    "values": [
+      0,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m3-platformer",
+    "maximum": 0.0,
+    "range": 0.0
+  },
+  {
+    "mean": 0.0,
+    "metric": "categoryW",
+    "values": [
+      0,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m4-wave-defense",
+    "maximum": 0.0,
+    "range": 0.0
+  },
+  {
+    "mean": 0.0,
+    "metric": "categoryW",
+    "values": [
+      0,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m5-bbq",
+    "maximum": 0.0,
+    "range": 0.0
+  },
+  {
+    "mean": 1.0,
+    "metric": "categoryP",
+    "values": [
+      1,
+      1
+    ],
+    "minimum": 1.0,
+    "taskId": "m1-collect",
+    "maximum": 1.0,
+    "range": 0.0
+  },
+  {
+    "mean": 1.0,
+    "metric": "categoryP",
+    "values": [
+      1,
+      1
+    ],
+    "minimum": 1.0,
+    "taskId": "m2-bowling",
+    "maximum": 1.0,
+    "range": 0.0
+  },
+  {
+    "mean": 0.5,
+    "metric": "categoryP",
+    "values": [
+      0,
+      1
+    ],
+    "minimum": 0.0,
+    "taskId": "m3-platformer",
+    "maximum": 1.0,
+    "range": 1.0
+  },
+  {
+    "mean": 0.5,
+    "metric": "categoryP",
+    "values": [
+      1,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m4-wave-defense",
+    "maximum": 1.0,
+    "range": 1.0
+  },
+  {
+    "mean": 0.0,
+    "metric": "categoryP",
+    "values": [
+      0,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m5-bbq",
+    "maximum": 0.0,
+    "range": 0.0
+  },
+  {
+    "mean": 0.0,
+    "metric": "categoryD",
+    "values": [
+      0,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m1-collect",
+    "maximum": 0.0,
+    "range": 0.0
+  },
+  {
+    "mean": 1.5,
+    "metric": "categoryD",
+    "values": [
+      1,
+      2
+    ],
+    "minimum": 1.0,
+    "taskId": "m2-bowling",
+    "maximum": 2.0,
+    "range": 1.0
+  },
+  {
+    "mean": 0.0,
+    "metric": "categoryD",
+    "values": [
+      0,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m3-platformer",
+    "maximum": 0.0,
+    "range": 0.0
+  },
+  {
+    "mean": 1.0,
+    "metric": "categoryD",
+    "values": [
+      0,
+      2
+    ],
+    "minimum": 0.0,
+    "taskId": "m4-wave-defense",
+    "maximum": 2.0,
+    "range": 2.0
+  },
+  {
+    "mean": 0.0,
+    "metric": "categoryD",
+    "values": [
+      0,
+      0
+    ],
+    "minimum": 0.0,
+    "taskId": "m5-bbq",
+    "maximum": 0.0,
+    "range": 0.0
+  }
+]

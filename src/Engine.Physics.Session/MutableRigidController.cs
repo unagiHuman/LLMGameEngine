@@ -22,7 +22,7 @@ public sealed partial class MutableRigidSession
         {
             ValidateCommand(command);
             if (command.Kind is Kind.CreateJoint or Kind.DestroyJoint) throw new EcsException("MUTCTL_JOINT_PROFILE");
-            if (command.Kind == Kind.CreateBody && !DecodeBody(command.Body!).Body.IsStatic)
+            if (command.Kind == Kind.CreateBody && !BodyAddition(command).Body.IsStatic)
                 throw new EcsException("MUTCTL_DYNAMIC_BODY");
             if ((command.Kind is Kind.Destroy or Kind.DestroyTerrain) && command.Ecs.Handle == handle)
                 throw new EcsException("MUTCTL_PINNED_CONTROLLER");

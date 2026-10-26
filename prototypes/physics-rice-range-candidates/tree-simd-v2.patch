@@ -1,0 +1,574 @@
+diff --git a/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs b/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs
+index 98e1bba..03248f4 100644
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs
+@@ -1,4 +1,5 @@
+ using System.Runtime.CompilerServices;
++using System.Runtime.Intrinsics;
+ 
+ namespace Engine.Physics.Grains;
+ 
+@@ -11,7 +12,8 @@ public readonly record struct RiceAdaptiveCoverageWork(long CoverageChecks, long
+     long DenseExpansionBatches = 0, long PredictionBodies = 0, long PredictionReuseCalls = 0,
+     long PredictionReuseBodies = 0, long BoundsSimdBuilds = 0, long BoundsCopiedBodies = 0,
+     long BoundsSimdBatches = 0, long BoundsScalarTests = 0,
+-    long CurrentPredictionReuseCalls = 0, long CurrentPredictionReuseBodies = 0);
++    long CurrentPredictionReuseCalls = 0, long CurrentPredictionReuseBodies = 0,
++    long TreeBoundsSimdTests = 0, long TreeBoundsScalarTests = 0, long TreeBoundsPreparedNodes = 0);
+ 
+ public sealed partial class RiceGrainWorld
+ {
+@@ -23,6 +25,9 @@ public sealed partial class RiceGrainWorld
+     {
+         internal GrainSweepBox Bounds;
+         internal int Left, Right, Parent, Body;
++        // v2 duplicates the position-owned bounds as two prepared vectors.
++        // This adds 64 bytes per node, including on CPUs using the scalar path.
++        internal Vector256<long> MinimumVector, MaximumVector;
+     }
+     private AdaptiveCoverageNode[] adaptiveCoverageTree = [];
+     private int[] adaptiveCoverageLeaves = [], adaptiveCoverageQueryStack = [];
+@@ -59,6 +64,7 @@ public sealed partial class RiceGrainWorld
+         }
+         adaptiveCoverageInitialized = adaptiveCoverageOverflowed = false;
+         adaptiveCoverageTreeCount = 0;
++        InvalidateAdaptiveCoverageTreeVectors();
+         if (resetWork)
+         {
+             adaptiveCoverageChecks = adaptiveCoverageExpansionCount = adaptiveCoveragePairTests = adaptiveCoverageGlobalQueries = 0;
+@@ -66,6 +72,8 @@ public sealed partial class RiceGrainWorld
+             adaptiveCoverageDenseExpansionBatches = 0;
+             adaptivePredictionBodies = adaptivePredictionReuseCalls = adaptivePredictionReuseBodies = 0;
+             adaptiveCurrentPredictionReuseCalls = adaptiveCurrentPredictionReuseBodies = 0;
++            adaptiveTreeBoundsSimdTests = adaptiveTreeBoundsScalarTests = 0;
++            adaptiveTreeBoundsPreparedNodes = 0;
+             sphereBoundsSimdBuilds = sphereBoundsCopiedBodies = sphereBoundsSimdBatches = sphereBoundsScalarTests = 0;
+         }
+         // Public work remains the most recent accepted Tick after any refusal.
+@@ -77,7 +85,8 @@ public sealed partial class RiceGrainWorld
+             adaptiveCoverageLeafVisits, adaptiveCoverageRefits, adaptiveCoverageDenseExpansionBatches,
+             adaptivePredictionBodies, adaptivePredictionReuseCalls, adaptivePredictionReuseBodies,
+             sphereBoundsSimdBuilds, sphereBoundsCopiedBodies, sphereBoundsSimdBatches, sphereBoundsScalarTests,
+-            adaptiveCurrentPredictionReuseCalls, adaptiveCurrentPredictionReuseBodies);
++            adaptiveCurrentPredictionReuseCalls, adaptiveCurrentPredictionReuseBodies,
++            adaptiveTreeBoundsSimdTests, adaptiveTreeBoundsScalarTests, adaptiveTreeBoundsPreparedNodes);
+ 
+     private bool PrepareAdaptiveCoverage(GrainScalar dt)
+         => UpdateAdaptiveCoverage(dt, out _, false, out _);
+@@ -106,6 +115,11 @@ public sealed partial class RiceGrainWorld
+ 
+     private bool UpdateAdaptiveCoverageCore(GrainScalar dt, out bool added, bool preparePrediction,
+         out bool predictionPrepared, bool prepareCurrentPrediction)
++        => UpdateAdaptiveCoverageWithTreeBoundsMode(dt, out added, preparePrediction, out predictionPrepared,
++            prepareCurrentPrediction, true);
++
++    private bool UpdateAdaptiveCoverageWithTreeBoundsMode(GrainScalar dt, out bool added, bool preparePrediction,
++        out bool predictionPrepared, bool prepareCurrentPrediction, bool useSimd)
+     {
+         adaptiveCoverageChecks++; added = predictionPrepared = false;
+         // A failed query can leave expanded domains and a partial candidate union.
+@@ -178,7 +192,7 @@ public sealed partial class RiceGrainWorld
+         long queryProfile = ProfileStamp();
+         for (int at = 0; at < expandedCount; at++)
+         {
+-            if (QueryAdaptiveCoverageDomain(adaptiveCoverageExpandedBodies[at], ref added)) continue;
++            if (QueryAdaptiveCoverageDomainWithBoundsMode(adaptiveCoverageExpandedBodies[at], ref added, useSimd)) continue;
+             complete = false; break;
+         }
+         profilingCoverageTreeQuery += ProfileElapsed(queryProfile);
+@@ -205,6 +219,7 @@ public sealed partial class RiceGrainWorld
+ 
+     private void BuildAdaptiveCoverageTree()
+     {
++        InvalidateAdaptiveCoverageTreeVectors();
+         adaptiveCoverageTreeCount = 0;
+         long lowX = long.MaxValue, lowY = long.MaxValue, lowZ = long.MaxValue;
+         long highX = long.MinValue, highY = long.MinValue, highZ = long.MinValue;
+@@ -231,6 +246,9 @@ public sealed partial class RiceGrainWorld
+         // splits keep bounded depth even if every key is identical.
+         Array.Sort(sphereSweepOrder, adaptiveCoverageMortonComparer);
+         BuildAdaptiveCoverageNode(0, Count, -1);
++        // All original checked centroid/range/quantization and tree operations
++        // succeeded before any vector preparation can become reusable.
++        PrepareAdaptiveCoverageTreeVectors();
+     }
+ 
+     private static GrainVector AdaptiveCoverageDoubledCentroid(in GrainSweepBox bounds)
+@@ -284,6 +302,7 @@ public sealed partial class RiceGrainWorld
+         var bounds = adaptiveCoverageDomains[body];
+         adaptiveCoverageTree[leaf].Bounds = bounds;
+         adaptiveCoverageRefits++;
++        if (adaptiveCoverageTreeVectorsValid) PrepareAdaptiveCoverageNodeVectors(leaf);
+         for (int index = adaptiveCoverageTree[leaf].Parent; index >= 0; index = adaptiveCoverageTree[index].Parent)
+         {
+             ref var node = ref adaptiveCoverageTree[index];
+@@ -293,14 +312,22 @@ public sealed partial class RiceGrainWorld
+             if (node.Bounds.Contains(bounds.Minimum) && node.Bounds.Contains(bounds.Maximum)) break;
+             node.Bounds.Include(bounds.Minimum, 0); node.Bounds.Include(bounds.Maximum, 0);
+             adaptiveCoverageRefits++;
++            if (adaptiveCoverageTreeVectorsValid) PrepareAdaptiveCoverageNodeVectors(index);
+         }
+     }
+ 
+     private bool QueryAdaptiveCoverageDomain(int body, ref bool added)
++        => QueryAdaptiveCoverageDomainWithBoundsMode(body, ref added, false);
++
++    private bool QueryAdaptiveCoverageDomainWithBoundsMode(int body, ref bool added, bool useSimd)
+     {
+         int stackCount = 0;
+         adaptiveCoverageQueryStack[stackCount++] = 0;
+         ref readonly var domain = ref adaptiveCoverageDomains[body];
++        bool vectorized = useSimd && SolverMode == RiceSolverMode.SphereAdaptive
++            && AdaptiveCoverageTreeSimdAvailable && adaptiveCoverageTreeVectorsValid;
++        var minimum = vectorized ? AdaptiveCoverageTreeVector(domain.Minimum) : default;
++        var maximum = vectorized ? AdaptiveCoverageTreeVector(domain.Maximum) : default;
+         while (stackCount != 0)
+         {
+             int index = adaptiveCoverageQueryStack[--stackCount];
+@@ -308,7 +335,18 @@ public sealed partial class RiceGrainWorld
+             adaptiveCoverageNodeVisits++;
+             if (node.Body >= 0) adaptiveCoverageLeafVisits++;
+             if (node.Body >= 0 && node.Body != body) adaptiveCoveragePairTests++;
+-            if (!AdaptiveCoverageBoundsOverlap(in domain, in node.Bounds)) continue;
++            bool overlap;
++            if (vectorized)
++            {
++                adaptiveTreeBoundsSimdTests++;
++                overlap = AdaptiveCoveragePreparedVectorOverlap(minimum, maximum, node.MinimumVector, node.MaximumVector);
++            }
++            else
++            {
++                adaptiveTreeBoundsScalarTests++;
++                overlap = AdaptiveCoverageBoundsOverlap(in domain, in node.Bounds);
++            }
++            if (!overlap) continue;
+             if (node.Body >= 0)
+             {
+                 // This inclusive leaf gate has already proved domain overlap.
+diff --git a/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverageSimd.cs b/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverageSimd.cs
+new file mode 100644
+index 0000000..86b5ac2
+--- /dev/null
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverageSimd.cs
+@@ -0,0 +1,72 @@
++using System.Runtime.CompilerServices;
++using System.Runtime.Intrinsics;
++using System.Runtime.Intrinsics.X86;
++
++namespace Engine.Physics.Grains;
++
++public sealed partial class RiceGrainWorld
++{
++    private static bool AdaptiveCoverageTreeSimdAvailable => Avx2.IsSupported;
++    private long adaptiveTreeBoundsSimdTests, adaptiveTreeBoundsScalarTests;
++    private long adaptiveTreeBoundsPreparedNodes;
++    private bool adaptiveCoverageTreeVectorsValid;
++
++    private static int AdaptiveCoverageNodeBytes() => Unsafe.SizeOf<AdaptiveCoverageNode>();
++
++    // Raw friend fixtures retain their scalar entry. A fixture that mutates
++    // node bounds before requesting SIMD must explicitly invalidate this owner.
++    private void InvalidateAdaptiveCoverageTreeVectors() => adaptiveCoverageTreeVectorsValid = false;
++
++    private void PrepareAdaptiveCoverageTreeVectors()
++    {
++        if (SolverMode != RiceSolverMode.SphereAdaptive || !AdaptiveCoverageTreeSimdAvailable) return;
++        for (int index = 0; index < adaptiveCoverageTreeCount; index++) PrepareAdaptiveCoverageNodeVectors(index);
++        adaptiveCoverageTreeVectorsValid = true;
++    }
++
++    [MethodImpl(MethodImplOptions.AggressiveInlining)]
++    private void PrepareAdaptiveCoverageNodeVectors(int index)
++    {
++        ref var node = ref adaptiveCoverageTree[index];
++        node.MinimumVector = AdaptiveCoverageTreeVector(node.Bounds.Minimum);
++        node.MaximumVector = AdaptiveCoverageTreeVector(node.Bounds.Maximum);
++        adaptiveTreeBoundsPreparedNodes++;
++    }
++
++    [MethodImpl(MethodImplOptions.AggressiveInlining)]
++    private static Vector256<long> AdaptiveCoverageTreeVector(GrainVector value)
++        // Safe scalar packing: no read extends beyond a 24-byte GrainVector.
++        // The fourth lane is padding, excluded by the three-lane hit mask.
++        => Vector256.Create(value.XRaw, value.YRaw, value.ZRaw, 0L);
++
++    [MethodImpl(MethodImplOptions.AggressiveInlining)]
++    private static bool AdaptiveCoverageTreeVectorOverlap(Vector256<long> minimum, Vector256<long> maximum,
++        in GrainVector nodeMinimum, in GrainVector nodeMaximum)
++        => AdaptiveCoveragePreparedVectorOverlap(minimum, maximum,
++            AdaptiveCoverageTreeVector(nodeMinimum), AdaptiveCoverageTreeVector(nodeMaximum));
++
++    [MethodImpl(MethodImplOptions.AggressiveInlining)]
++    private static bool AdaptiveCoveragePreparedVectorOverlap(Vector256<long> minimum, Vector256<long> maximum,
++        Vector256<long> nodeMinimum, Vector256<long> nodeMaximum)
++    {
++        var rejected = Avx2.CompareGreaterThan(nodeMinimum, maximum);
++        rejected = Avx2.Or(rejected, Avx2.CompareGreaterThan(minimum, nodeMaximum));
++        // AsDouble only views lane sign bits; there is no floating arithmetic.
++        // Strict signed greater-than rejects separation, preserving inclusive
++        // comparisons at equality and both Int64 extremes without subtraction.
++        return (Avx.MoveMask(rejected.AsDouble()) & 7) == 0;
++    }
++
++    // Focused primitive entry. The collector prepares its domain vectors once
++    // per query instead of paying this setup for each visited node.
++    private static bool AdaptiveCoverageTreeOverlapWithBoundsMode(GrainVector minimum, GrainVector maximum,
++        GrainVector nodeMinimum, GrainVector nodeMaximum, bool useSimd)
++    {
++        if (useSimd && AdaptiveCoverageTreeSimdAvailable)
++            return AdaptiveCoverageTreeVectorOverlap(AdaptiveCoverageTreeVector(minimum),
++                AdaptiveCoverageTreeVector(maximum), in nodeMinimum, in nodeMaximum);
++        return nodeMinimum.XRaw <= maximum.XRaw && minimum.XRaw <= nodeMaximum.XRaw
++            && nodeMinimum.YRaw <= maximum.YRaw && minimum.YRaw <= nodeMaximum.YRaw
++            && nodeMinimum.ZRaw <= maximum.ZRaw && minimum.ZRaw <= nodeMaximum.ZRaw;
++    }
++}
+diff --git a/src/Engine.Physics.RiceProbe/Program.CoverageTreeSimdFixtures.cs b/src/Engine.Physics.RiceProbe/Program.CoverageTreeSimdFixtures.cs
+new file mode 100644
+index 0000000..55c09ce
+--- /dev/null
++++ b/src/Engine.Physics.RiceProbe/Program.CoverageTreeSimdFixtures.cs
+@@ -0,0 +1,317 @@
++using System.Reflection;
++using System.Runtime.Intrinsics.X86;
++using System.Runtime.Intrinsics;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Engine.Physics.Grains;
++
++internal sealed record RiceCoverageTreeSimdFixtureReport(bool Passed, string Scope, bool Avx2Available,
++    int PredicateCases, int CollectorCalls, int RefusalCalls, int RefitCases, int UpdateCases,
++    int ResetCases, int VectorLifecycleCases, int NodeBytes, long AdditionalPayloadAt1000Bodies,
++    bool OldCcdScalar, string[] Failures);
++[JsonSerializable(typeof(RiceCoverageTreeSimdFixtureReport))]
++internal partial class RiceCoverageTreeSimdJson : JsonSerializerContext { }
++
++internal static partial class Program
++{
++    private delegate bool CoverageTreePredicateFixture(GrainVector minimum, GrainVector maximum,
++        GrainVector nodeMinimum, GrainVector nodeMaximum, bool useSimd);
++    private delegate bool CoverageTreeQueryFixture(int body, ref bool added, bool useSimd);
++    private delegate bool CoverageTreeUpdateFixture(GrainScalar dt, out bool added, bool preparePrediction,
++        out bool predictionPrepared, bool prepareCurrentPrediction, bool useSimd);
++
++    private static bool CoverageTreeOverlapOracle(SphereBoundsFixtureBox a, SphereBoundsFixtureBox b)
++        => b.Minimum.XRaw <= a.Maximum.XRaw && a.Minimum.XRaw <= b.Maximum.XRaw
++            && b.Minimum.YRaw <= a.Maximum.YRaw && a.Minimum.YRaw <= b.Maximum.YRaw
++            && b.Minimum.ZRaw <= a.Maximum.ZRaw && a.Minimum.ZRaw <= b.Maximum.ZRaw;
++
++    private static int RunCoverageTreeSimdFixtures(string output)
++    {
++        var access = new PreparationAccess(); var failures = new List<string>();
++        int predicates = 0, collectors = 0, refusals = 0, refits = 0, updates = 0, resets = 0;
++        int vectorLifecycle = 0;
++        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
++        Type boxType = typeof(RiceGrainWorld).GetNestedType("GrainSweepBox", BindingFlags.NonPublic)!;
++        Type nodeType = typeof(RiceGrainWorld).GetNestedType("AdaptiveCoverageNode", BindingFlags.NonPublic)!;
++        var minField = boxType.GetField("Minimum", flags)!; var maxField = boxType.GetField("Maximum", flags)!;
++        var nodeBounds = nodeType.GetField("Bounds", flags)!; var nodeBody = nodeType.GetField("Body", flags)!;
++        var nodeLeft = nodeType.GetField("Left", flags)!; var nodeRight = nodeType.GetField("Right", flags)!;
++        var nodeMinimumVector = nodeType.GetField("MinimumVector", flags)!;
++        var nodeMaximumVector = nodeType.GetField("MaximumVector", flags)!;
++        var predicate = access.Method("AdaptiveCoverageTreeOverlapWithBoundsMode", 5).CreateDelegate<CoverageTreePredicateFixture>();
++        void Check(string label, bool passed) => PreparationCheck(failures, label, passed);
++        SphereBoundsFixtureBox Box(long x, long y, long z, long xx, long yy, long zz) => new(new(x, y, z), new(xx, yy, zz));
++        GrainVector Axis(GrainVector value, int axis, long raw) => axis switch
++            { 0 => new(raw, value.YRaw, value.ZRaw), 1 => new(value.XRaw, raw, value.ZRaw), _ => new(value.XRaw, value.YRaw, raw) };
++        void Predicate(SphereBoundsFixtureBox a, SphereBoundsFixtureBox b)
++        {
++            bool expected = CoverageTreeOverlapOracle(a, b);
++            foreach (bool mode in new[] { false, true })
++                Check($"tree-predicate-{predicates}-{mode}", predicate(a.Minimum, a.Maximum, b.Minimum, b.Maximum, mode) == expected);
++            predicates++;
++        }
++        long[] values = [long.MinValue, long.MinValue + 1, -1, 0, 1, long.MaxValue - 1, long.MaxValue];
++        for (int axis = 0; axis < 3; axis++)
++        for (int lo = 0; lo < values.Length; lo++) for (int hi = lo; hi < values.Length; hi++)
++        for (int otherLo = 0; otherLo < values.Length; otherLo++) for (int otherHi = otherLo; otherHi < values.Length; otherHi++)
++            Predicate(new(Axis(default, axis, values[lo]), Axis(default, axis, values[hi])),
++                new(Axis(default, axis, values[otherLo]), Axis(default, axis, values[otherHi])));
++        var random = new Random(0x54524545);
++        long Raw() => random.NextInt64(long.MinValue, long.MaxValue);
++        for (int sample = 0; sample < 4096; sample++)
++        {
++            var a = new SphereBoundsFixtureBox(new(Raw(), Raw(), Raw()), new(Raw(), Raw(), Raw()));
++            var b = new SphereBoundsFixtureBox(new(Raw(), Raw(), Raw()), new(Raw(), Raw(), Raw()));
++            // Include reversed intervals: the predicate remains the exact six
++            // comparisons even on synthetic private input with no valid volume.
++            Predicate(a, b);
++        }
++
++        RiceGrainWorld World(int count, RiceSolverMode solver = RiceSolverMode.SphereAdaptive)
++        {
++            var world = new RiceGrainWorld(count, solver, RiceCollisionShape.Sphere);
++            access.Invoke(world, "BeginPersistentContacts"); access.Invoke(world, "BeginAdaptiveCoverage", true);
++            return world;
++        }
++        void SetDomain(RiceGrainWorld world, int body, SphereBoundsFixtureBox box)
++        {
++            object value = Activator.CreateInstance(boxType)!;
++            minField.SetValue(value, box.Minimum); maxField.SetValue(value, box.Maximum);
++            access.Get<Array>(world, "adaptiveCoverageDomains").SetValue(value, body);
++        }
++        SphereBoundsFixtureBox ReadBox(object box) => new((GrainVector)minField.GetValue(box)!, (GrainVector)maxField.GetValue(box)!);
++        void Build(RiceGrainWorld world, SphereBoundsFixtureBox[] boxes)
++        {
++            for (int body = 0; body < boxes.Length; body++)
++            { SetDomain(world, body, boxes[body]); access.Get<int[]>(world, "sphereSweepOrder")[body] = body; }
++            access.Invoke(world, "BuildAdaptiveCoverageTree");
++        }
++        void Seed(RiceGrainWorld world, int freeSlots = -1, bool duplicate = false)
++        {
++            var pairs = access.Get<(int A, int B)[]>(world, "pairs"); Array.Clear(pairs);
++            var members = access.Get<ulong[]>(world, "sphereSweepMembers"); Array.Clear(members);
++            int count = freeSlots < 0 ? 0 : pairs.Length - freeSlots;
++            if (duplicate && world.Count > 1)
++            { if (count == 0) count = 1; pairs[0] = (0, 1); members[0] |= 2; }
++            access.Set(world, "pairCount", count); access.Set(world, "pairRevision", int.MaxValue);
++        }
++        bool Same(RiceGrainWorld actual, RiceGrainWorld reference)
++        {
++            access.Invoke(actual, "PublishAdaptiveCoverageWork"); access.Invoke(reference, "PublishAdaptiveCoverageWork");
++            var a = actual.LastAdaptiveCoverageWork with { TreeBoundsSimdTests = 0, TreeBoundsScalarTests = 0, TreeBoundsPreparedNodes = 0 };
++            var r = reference.LastAdaptiveCoverageWork with { TreeBoundsSimdTests = 0, TreeBoundsScalarTests = 0, TreeBoundsPreparedNodes = 0 };
++            return a == r && actual.Save().AsSpan().SequenceEqual(reference.Save()) && actual.LastStatistics == reference.LastStatistics
++                && access.Get<int>(actual, "pairCount") == access.Get<int>(reference, "pairCount")
++                && access.Get<int>(actual, "pairRevision") == access.Get<int>(reference, "pairRevision")
++                && access.Get<(int A, int B)[]>(actual, "pairs").AsSpan().SequenceEqual(access.Get<(int A, int B)[]>(reference, "pairs"))
++                && access.Get<ulong[]>(actual, "sphereSweepMembers").AsSpan().SequenceEqual(access.Get<ulong[]>(reference, "sphereSweepMembers"));
++        }
++        bool OracleQuery(RiceGrainWorld world, int body, ref bool added)
++        {
++            var tree = access.Get<Array>(world, "adaptiveCoverageTree");
++            var domain = ReadBox(access.Get<Array>(world, "adaptiveCoverageDomains").GetValue(body)!);
++            var stack = access.Get<int[]>(world, "adaptiveCoverageQueryStack"); int stackCount = 0; stack[stackCount++] = 0;
++            var pairs = access.Get<(int A, int B)[]>(world, "pairs"); var members = access.Get<ulong[]>(world, "sphereSweepMembers");
++            int pairCount = access.Get<int>(world, "pairCount");
++            long visits = access.Get<long>(world, "adaptiveCoverageNodeVisits"), leaves = access.Get<long>(world, "adaptiveCoverageLeafVisits");
++            long tests = access.Get<long>(world, "adaptiveCoveragePairTests");
++            try
++            {
++                while (stackCount != 0)
++                {
++                    object node = tree.GetValue(stack[--stackCount])!; int partner = (int)nodeBody.GetValue(node)!;
++                    visits++; if (partner >= 0) leaves++; if (partner >= 0 && partner != body) tests++;
++                    if (!CoverageTreeOverlapOracle(domain, ReadBox(nodeBounds.GetValue(node)!))) continue;
++                    if (partner >= 0)
++                    {
++                        if (partner == body) continue;
++                        int first = Math.Min(body, partner), second = Math.Max(body, partner), stride = (world.Count + 63) / 64;
++                        int index = first * stride + second / 64; ulong bit = 1UL << (second & 63);
++                        if ((members[index] & bit) != 0) continue;
++                        if (pairCount == pairs.Length) return false;
++                        members[index] |= bit; pairs[pairCount++] = (first, second); added = true;
++                        continue;
++                    }
++                    stack[stackCount++] = (int)nodeRight.GetValue(node)!;
++                    stack[stackCount++] = (int)nodeLeft.GetValue(node)!;
++                }
++                return true;
++            }
++            finally
++            {
++                access.Set(world, "pairCount", pairCount); access.Set(world, "adaptiveCoverageNodeVisits", visits);
++                access.Set(world, "adaptiveCoverageLeafVisits", leaves); access.Set(world, "adaptiveCoveragePairTests", tests);
++            }
++        }
++        foreach (int count in new[] { 1, 2, 5, 17, 73, 128 })
++        for (int pattern = 0; pattern < 3; pattern++)
++        {
++            var actual = World(count); var reference = World(count); var boxes = new SphereBoundsFixtureBox[count];
++            for (int body = 0; body < count; body++) boxes[body] = pattern switch
++            {
++                0 => Box(-1000, -1000, -1000, 1000, 1000, 1000),
++                1 => Box(body * 100, -100, -100, body * 100 + 100, 100, 100),
++                _ => Box(body * 37 - 200, body % 3 * 100 - 200, -body * 13 - 200,
++                    body * 37 + 200, body % 3 * 100 + 200, -body * 13 + 200)
++            };
++            Build(actual, boxes); Build(reference, boxes); Seed(actual); Seed(reference);
++            var query = access.Method("QueryAdaptiveCoverageDomainWithBoundsMode", 3).CreateDelegate<CoverageTreeQueryFixture>(actual);
++            for (int phase = 0; phase < 2; phase++)
++            {
++                if (phase != 0)
++                {
++                    boxes[count - 1] = Box(-5000, -5000, -5000, 5000, 5000, 5000);
++                    foreach (var world in new[] { actual, reference })
++                    { SetDomain(world, count - 1, boxes[count - 1]); access.Invoke(world, "RefitAdaptiveCoverageLeaf", count - 1); }
++                    refits++;
++                }
++                for (int body = 0; body < count; body++)
++                {
++                    bool aAdded = false, rAdded = false;
++                    bool aComplete = query(body, ref aAdded, true), rComplete = OracleQuery(reference, body, ref rAdded);
++                    Check($"tree-collector-{count}-{pattern}-{phase}-{body}", aComplete == rComplete && aAdded == rAdded && Same(actual, reference));
++                    collectors++;
++                }
++            }
++            foreach (int free in new[] { 0, 1, 3 })
++            {
++                Seed(actual, free, count > 1); Seed(reference, free, count > 1);
++                bool aAdded = false, rAdded = false;
++                bool aComplete = query(count - 1, ref aAdded, true), rComplete = OracleQuery(reference, count - 1, ref rAdded);
++                Check($"tree-capacity-prefix-{count}-{pattern}-{free}", aComplete == rComplete && aAdded == rAdded && Same(actual, reference));
++                collectors++; if (!aComplete) refusals++;
++            }
++            var work = actual.LastAdaptiveCoverageWork;
++            Check($"tree-diagnostic-node-partition-{count}-{pattern}", work.TreeBoundsSimdTests + work.TreeBoundsScalarTests == work.TreeNodeVisits
++                && (Avx2.IsSupported ? work.TreeBoundsSimdTests > 0 && work.TreeBoundsScalarTests == 0 : work.TreeBoundsSimdTests == 0));
++        }
++
++        // Full production update compares forced scalar, including monotone
++        // refits, candidate append order, revision wrap and partial refusal.
++        foreach (bool capacity in new[] { false, true })
++        {
++            var actual = World(17); var reference = World(17);
++            var aUpdate = access.Method("UpdateAdaptiveCoverageWithTreeBoundsMode", 6).CreateDelegate<CoverageTreeUpdateFixture>(actual);
++            var rUpdate = access.Method("UpdateAdaptiveCoverageWithTreeBoundsMode", 6).CreateDelegate<CoverageTreeUpdateFixture>(reference);
++            foreach (var world in new[] { actual, reference })
++            {
++                var positions = access.Get<GrainVector[]>(world, "candidatePosition");
++                for (int body = 0; body < 17; body++) positions[body] = new(body * 3L * FixtureUnit, 0, 0);
++            }
++            bool aAdded, rAdded, aReceipt, rReceipt;
++            bool aComplete = aUpdate(new(1024), out aAdded, false, out aReceipt, false, true);
++            bool rComplete = rUpdate(new(1024), out rAdded, false, out rReceipt, false, false);
++            Check($"tree-full-initial-{capacity}", aComplete == rComplete && aAdded == rAdded && aReceipt == rReceipt && Same(actual, reference)); updates++;
++            foreach (var world in new[] { actual, reference })
++            {
++                access.Set(world, "pairRevision", int.MaxValue);
++                if (capacity) access.Set(world, "pairCount", access.Get<(int A, int B)[]>(world, "pairs").Length);
++                Array.Clear(access.Get<GrainVector[]>(world, "candidatePosition"));
++            }
++            aComplete = aUpdate(new(1024), out aAdded, true, out aReceipt, false, true);
++            rComplete = rUpdate(new(1024), out rAdded, true, out rReceipt, false, false);
++            Check($"tree-full-refit-wrap-refusal-{capacity}", aComplete == rComplete && aAdded == rAdded && aReceipt == rReceipt && Same(actual, reference)
++                && (capacity ? !aComplete && !aReceipt : aComplete && aAdded && access.Get<int>(actual, "pairRevision") == int.MinValue)); updates++;
++            var accepted = actual.LastAdaptiveCoverageWork; long oldTests = access.Get<long>(actual, "adaptiveTreeBoundsSimdTests") + access.Get<long>(actual, "adaptiveTreeBoundsScalarTests");
++            access.Invoke(actual, "BeginAdaptiveCoverage", false);
++            Check($"tree-reset-false-retains-work-{capacity}", actual.LastAdaptiveCoverageWork == accepted
++                && oldTests == access.Get<long>(actual, "adaptiveTreeBoundsSimdTests") + access.Get<long>(actual, "adaptiveTreeBoundsScalarTests")
++                && !access.Get<bool>(actual, "adaptiveCoverageTreeVectorsValid")); resets++;
++            access.Invoke(actual, "BeginAdaptiveCoverage", true);
++            Check($"tree-reset-true-does-not-publish-{capacity}", actual.LastAdaptiveCoverageWork == accepted
++                && access.Get<long>(actual, "adaptiveTreeBoundsSimdTests") == 0 && access.Get<long>(actual, "adaptiveTreeBoundsScalarTests") == 0
++                && access.Get<long>(actual, "adaptiveTreeBoundsPreparedNodes") == 0
++                && !access.Get<bool>(actual, "adaptiveCoverageTreeVectorsValid")); resets++;
++        }
++        var oldCcd = World(2, RiceSolverMode.SphereCcd);
++        Build(oldCcd, [Box(-1, -1, -1, 1, 1, 1), Box(-1, -1, -1, 1, 1, 1)]);
++        bool oldAdded = false;
++        var oldQuery = access.Method("QueryAdaptiveCoverageDomainWithBoundsMode", 3).CreateDelegate<CoverageTreeQueryFixture>(oldCcd);
++        bool oldCcdScalar = oldQuery(0, ref oldAdded, true) && oldAdded
++            && access.Get<long>(oldCcd, "adaptiveTreeBoundsSimdTests") == 0 && access.Get<long>(oldCcd, "adaptiveTreeBoundsScalarTests") == 3;
++        Check("tree-old-ccd-scalar", oldCcdScalar);
++
++        bool VectorsMatch(RiceGrainWorld world)
++        {
++            if (!Avx2.IsSupported) return !access.Get<bool>(world, "adaptiveCoverageTreeVectorsValid");
++            bool passed = access.Get<bool>(world, "adaptiveCoverageTreeVectorsValid");
++            var tree = access.Get<Array>(world, "adaptiveCoverageTree");
++            for (int index = 0; index < access.Get<int>(world, "adaptiveCoverageTreeCount"); index++)
++            {
++                object node = tree.GetValue(index)!; var bounds = ReadBox(nodeBounds.GetValue(node)!);
++                var min = (Vector256<long>)nodeMinimumVector.GetValue(node)!;
++                var max = (Vector256<long>)nodeMaximumVector.GetValue(node)!;
++                passed &= min.GetElement(0) == bounds.Minimum.XRaw && min.GetElement(1) == bounds.Minimum.YRaw
++                    && min.GetElement(2) == bounds.Minimum.ZRaw && min.GetElement(3) == 0
++                    && max.GetElement(0) == bounds.Maximum.XRaw && max.GetElement(1) == bounds.Maximum.YRaw
++                    && max.GetElement(2) == bounds.Maximum.ZRaw && max.GetElement(3) == 0;
++            }
++            return passed;
++        }
++        {
++            var world = World(3);
++            SphereBoundsFixtureBox[] boxes = [Box(-1, -1, -1, 1, 1, 1), Box(-1, -1, -1, 1, 1, 1), Box(-1, -1, -1, 1, 1, 1)];
++            Build(world, boxes);
++            Check("tree-v2-build-prepares-after-success", VectorsMatch(world)
++                && access.Get<long>(world, "adaptiveTreeBoundsPreparedNodes") == (Avx2.IsSupported ? 5 : 0)); vectorLifecycle++;
++            long before = access.Get<long>(world, "adaptiveTreeBoundsPreparedNodes"), oldRefits = access.Get<long>(world, "adaptiveCoverageRefits");
++            access.Invoke(world, "RefitAdaptiveCoverageLeaf", 0);
++            Check("tree-v2-refit-contains-earlybreak", VectorsMatch(world)
++                && access.Get<long>(world, "adaptiveCoverageRefits") - oldRefits == 1
++                && access.Get<long>(world, "adaptiveTreeBoundsPreparedNodes") - before == (Avx2.IsSupported ? 1 : 0)); vectorLifecycle++;
++            before = access.Get<long>(world, "adaptiveTreeBoundsPreparedNodes"); oldRefits = access.Get<long>(world, "adaptiveCoverageRefits");
++            SetDomain(world, 0, Box(-2, -2, -2, 2, 2, 2)); access.Invoke(world, "RefitAdaptiveCoverageLeaf", 0);
++            Check("tree-v2-refit-prepares-updated-leaf-and-ancestors", VectorsMatch(world)
++                && access.Get<long>(world, "adaptiveCoverageRefits") - oldRefits == 2
++                && access.Get<long>(world, "adaptiveTreeBoundsPreparedNodes") - before == (Avx2.IsSupported ? 2 : 0)); vectorLifecycle++;
++            access.Invoke(world, "PublishAdaptiveCoverageWork"); var accepted = world.LastAdaptiveCoverageWork;
++            before = access.Get<long>(world, "adaptiveTreeBoundsPreparedNodes");
++            SetDomain(world, 1, Box(long.MaxValue, 0, 0, long.MaxValue, 0, 0));
++            string? error = PreparationError(() => access.Invoke(world, "BuildAdaptiveCoverageTree"));
++            Check("tree-v2-failed-build-invalidates-old-vectors", error == nameof(OverflowException)
++                && !access.Get<bool>(world, "adaptiveCoverageTreeVectorsValid")
++                && access.Get<long>(world, "adaptiveTreeBoundsPreparedNodes") == before && world.LastAdaptiveCoverageWork == accepted); vectorLifecycle++;
++        }
++        {
++            var actual = World(3); var reference = World(3);
++            SphereBoundsFixtureBox[] oldBoxes = [Box(-1, -1, -1, 1, 1, 1), Box(10, 10, 10, 11, 11, 11), Box(20, 20, 20, 21, 21, 21)];
++            Build(actual, oldBoxes); Build(reference, oldBoxes);
++            long before = access.Get<long>(actual, "adaptiveTreeBoundsPreparedNodes");
++            foreach (var world in new[] { actual, reference })
++            {
++                access.Invoke(world, "InvalidateAdaptiveCoverageTreeVectors");
++                var tree = access.Get<Array>(world, "adaptiveCoverageTree");
++                var near = Box(-1, -1, -1, 1, 1, 1);
++                for (int body = 0; body < 3; body++) SetDomain(world, body, near);
++                for (int index = 0; index < access.Get<int>(world, "adaptiveCoverageTreeCount"); index++)
++                {
++                    object node = tree.GetValue(index)!; object bounds = Activator.CreateInstance(boxType)!;
++                    minField.SetValue(bounds, near.Minimum); maxField.SetValue(bounds, near.Maximum);
++                    nodeBounds.SetValue(node, bounds); tree.SetValue(node, index);
++                }
++                Seed(world);
++            }
++            var query = access.Method("QueryAdaptiveCoverageDomainWithBoundsMode", 3).CreateDelegate<CoverageTreeQueryFixture>(actual);
++            bool aAdded = false, rAdded = false;
++            bool aComplete = query(0, ref aAdded, true), rComplete = OracleQuery(reference, 0, ref rAdded);
++            Check("tree-v2-manual-node-edit-invalidates-to-scalar", aComplete == rComplete && aAdded == rAdded && Same(actual, reference)
++                && !access.Get<bool>(actual, "adaptiveCoverageTreeVectorsValid")
++                && access.Get<long>(actual, "adaptiveTreeBoundsSimdTests") == 0
++                && access.Get<long>(actual, "adaptiveTreeBoundsScalarTests") == 5
++                && access.Get<long>(actual, "adaptiveTreeBoundsPreparedNodes") == before); vectorLifecycle++;
++            Build(actual, [Box(-1, -1, -1, 1, 1, 1), Box(-1, -1, -1, 1, 1, 1), Box(-1, -1, -1, 1, 1, 1)]);
++            Check("tree-v2-manual-invalidation-rebuild-restores-vectors", VectorsMatch(actual)
++                && access.Get<long>(actual, "adaptiveTreeBoundsPreparedNodes") - before == (Avx2.IsSupported ? 5 : 0)); vectorLifecycle++;
++        }
++        int nodeBytes = (int)access.Invoke(oldCcd, "AdaptiveCoverageNodeBytes")!;
++        Check("tree-v2-doubled-node-payload", nodeBytes == 128);
++
++        var report = new RiceCoverageTreeSimdFixtureReport(failures.Count == 0,
++            "v2 signed integer predicate and complete DFS/capacity differential fixtures. Node vectors are prepared after successful Build and real Refit updates. The 64-byte duplicate node payload also exists on scalar CPUs. No timing or whole-scene quality claim.",
++            Avx2.IsSupported, predicates, collectors, refusals, refits, updates, resets, vectorLifecycle,
++            nodeBytes, (long)(nodeBytes - 64) * (2 * 1000 - 1), oldCcdScalar, failures.ToArray());
++        string json = JsonSerializer.Serialize(report, RiceCoverageTreeSimdJson.Default.RiceCoverageTreeSimdFixtureReport);
++        File.WriteAllText(Path.Combine(output, "coverage-tree-simd-fixtures.json"), json); Console.WriteLine(json);
++        return report.Passed ? 0 : 1;
++    }
++}
+--- a/src/Engine.Physics.RiceProbe/Program.cs
++++ b/src/Engine.Physics.RiceProbe/Program.cs
+@@ -35,7 +35,7 @@
+     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
+     private static int Main(string[] args)
+     {
+-        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--ccd-diagnostics"];
++        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--coverage-tree-simd-fixtures", "--ccd-diagnostics"];
+         var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
+         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
+         for (int i = 0; i < args.Length; i++)
+@@ -73,6 +73,14 @@
+         if (ccdDiagnostics && solver != RiceSolverMode.SphereCcd) throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
+         if (ccdDiagnostics && (flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--local-fixtures")))
+             throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
++        if (flags.ContainsKey("--coverage-tree-simd-fixtures"))
++        {
++            if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
++                || ccdDiagnostics || flags.ContainsKey("--local-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--adaptive-fixtures") || flags.ContainsKey("--preparation-fixtures") || flags.ContainsKey("--current-prediction-fixtures"))
++                throw new ArgumentException("RICE_RANGE_FIXTURE_OPTIONS");
++            Directory.CreateDirectory(output);
++            return RunCoverageTreeSimdFixtures(output);
++        }
+         if (flags.ContainsKey("--current-prediction-fixtures"))
+         {
+             if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")

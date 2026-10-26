@@ -74,14 +74,14 @@ public sealed unsafe partial class ForwardRenderer
         var bindings=stackalloc DescriptorSetLayoutBinding[3];
         for(uint i=0;i<3;i++)bindings[i]=new(i,DescriptorType.StorageBuffer,1,ShaderStageFlags.ComputeBit);
         var dl=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=3,PBindings=bindings};
-        Check(_vk.CreateDescriptorSetLayout(_device,in dl,null,out _geometryValidationDescriptorLayout),"CreateGeometryValidationDescriptorLayout");Created();
+        Check(CreateBudgetDescriptorSetLayout(_device,in dl,null,out _geometryValidationDescriptorLayout),"CreateGeometryValidationDescriptorLayout");Created();
         DescriptorSetLayout descriptor=_geometryValidationDescriptorLayout;
         var range=new PushConstantRange(ShaderStageFlags.ComputeBit,0,(uint)sizeof(GeometryValidationParameters));
         var layout=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=1,PSetLayouts=&descriptor,PushConstantRangeCount=1,PPushConstantRanges=&range};
-        Check(_vk.CreatePipelineLayout(_device,in layout,null,out _geometryValidationLayout),"CreateGeometryValidationLayout");Created();
+        Check(CreateBudgetPipelineLayout(_device,in layout,null,out _geometryValidationLayout),"CreateGeometryValidationLayout");Created();
         var size=new DescriptorPoolSize(DescriptorType.StorageBuffer,(uint)plan.GeometryInputs.Count*3);
         var pool=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=(uint)plan.GeometryInputs.Count,PoolSizeCount=1,PPoolSizes=&size};
-        Check(_vk.CreateDescriptorPool(_device,in pool,null,out _geometryValidationPool),"CreateGeometryValidationPool");Created();
+        Check(CreateBudgetDescriptorPool(_device,in pool,null,out _geometryValidationPool),"CreateGeometryValidationPool");Created();
         DescriptorBufferInfo* infos=stackalloc DescriptorBufferInfo[3];WriteDescriptorSet* writes=stackalloc WriteDescriptorSet[3];
         for(int i=0;i<plan.GeometryInputs.Count;i++)
         {
@@ -157,7 +157,7 @@ public sealed unsafe partial class ForwardRenderer
         if(!passes.Where((p,i)=>!ReferenceEquals(p,graph.Passes[i])).Any())return graph;
         var resources=graph.Resources.Concat(vertexResources.Where(id=>!graph.Resources.Any(r=>r.Id==id))
             .Select(id=>new GraphResource(id,"buffer","float32",true,null){InitialAccess=id==GeometryPreviousWorldInvalidResource?"transfer-write":"compute-write"})).ToArray();
-        var augmented=RenderGraphCompiler.Compile(new(resources,passes),PipelineGraphCapacity);
+        var augmented=RenderGraphCompiler.Compile(new(resources,passes),PipelineGraphCapacity,_pipelinePaths?.ColorPipeline?.BudgetPolicy.InputBytes??RenderBudgetPolicy.DefaultInputBytes);
         if(!_legacyFrameMetadata)_geometrySourceGraphs[cacheId]=(graph,augmented);
         return augmented;
     }
@@ -202,7 +202,7 @@ public sealed unsafe partial class ForwardRenderer
                 _vk.CmdBindPipeline(_command,PipelineBindPoint.Compute,_geometryValidationPipeline);DescriptorSet set=s.Set;
                 _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Compute,_geometryValidationLayout,0,1,in set,0,null);
                 _vk.CmdPushConstants(_command,_geometryValidationLayout,ShaderStageFlags.ComputeBit,0,(uint)sizeof(GeometryValidationParameters),&p);
-                _vk.CmdDispatch(_command,(p.Count+63)/64,1,1);return true;
+                BudgetDispatch(_command,(p.Count+63)/64,1,1);return true;
             }
             if(!batched&&passId==GeometryCopyPass(s.Index))
             {
@@ -288,7 +288,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private static void ValidateWorldGridFrame(ForwardFrameInput input,ForwardMesh mesh,RenderGeometryWorldGrid grid)
     {
-        grid.Validate();
+        grid.Validate(input.Scene.DeviceBudget);
         if(mesh.Vertices.Length!=grid.Width*grid.Height||mesh.Indices.Length!=6*(grid.Width-1)*(grid.Height-1))throw new RenderContractException("GEOMETRY_WORLD_GRID_TOPOLOGY: "+mesh.Id);
         for(int z=0;z<grid.Height;z++)for(int x=0;x<grid.Width;x++)
             if(mesh.Vertices[z*grid.Width+x].Uv!=new Vector2((float)x/(grid.Width-1),(float)z/(grid.Height-1)))throw new RenderContractException("GEOMETRY_WORLD_GRID_UV: "+mesh.Id);

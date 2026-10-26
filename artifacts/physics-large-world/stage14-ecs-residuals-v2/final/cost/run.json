@@ -1,0 +1,64 @@
+{
+  "status": "passed",
+  "failure": null,
+  "action": "Cost",
+  "variant": "Both",
+  "runtime": "CoreCLR",
+  "gitHead": "1b5624166c8f906ddc4b7bdb44b887d7b5f51189",
+  "baseline": "1b56241",
+  "commands": [
+    {
+      "name": "CoreCLR-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage14-ecs-residuals-v2\\baseline\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "cost14",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage14-ecs-residuals-v2\\final\\cost\\CoreCLR\\baseline\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 19133.9615
+    },
+    {
+      "name": "CoreCLR-candidate",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage14-ecs-residuals-v2\\candidate\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "cost14",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "candidate",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage14-ecs-residuals-v2\\final\\cost\\CoreCLR\\candidate\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 18264.9866
+    }
+  ],
+  "results": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "report": "final/cost/CoreCLR/baseline/result/report.json",
+      "reportSha256": "ad00a3732f1bb50713ef3f03415a87bc38b4919062c344d5600cd034436bf47d",
+      "productLedgerSha256": "930a75153e3474f5fd295e49d02612bae405e1c7040571c865212c9167dd6e77",
+      "authorityEqual": true
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "report": "final/cost/CoreCLR/candidate/result/report.json",
+      "reportSha256": "73737c6bc5638c1ff3262ccf8fdd17898e33d59cd36ee1bee66ab69112f79a9b",
+      "productLedgerSha256": "a667c87d7848bc20b8f8cd9d85ff9447246e2b6330cd3a6d9acafa3cd3502e2e",
+      "authorityEqual": true
+    }
+  ],
+  "scope": "Stage14 residuals only, sequential CoreCLR/default portable x64 NativeAOT with immutable per-runtime ledgers and matching Core Verify before native publish. Five-engine closure for both runtimes. Focused position plus public numeric API/generic ECS and actual Mutable Session failure/retry. Core five World/one Session cost cells, Native three position cells; compare all present common cost cells without requiring absent Core-only cells on Native. No old143, Legacy/Phase, forced GC/JIT overrides, concurrent measurement, Sample/SDK/GPU or prior broad suites."
+}

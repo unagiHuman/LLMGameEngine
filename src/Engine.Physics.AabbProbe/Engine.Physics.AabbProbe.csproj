@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <IlcInstructionSet Condition="'$(PublishAot)' == 'true'">avx2</IlcInstructionSet>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="../Engine.Physics/AabbBatchKernel.cs" Link="AabbBatchKernel.cs" />
+    <Compile Include="../Engine.Core/Jobs/JobScheduler.cs" Link="Jobs/JobScheduler.cs" />
+    <Compile Include="../Engine.Core/Jobs/JobGraph.cs" Link="Jobs/JobGraph.cs" />
+    <Compile Include="../Engine.Core/Jobs/JobHandle.cs" Link="Jobs/JobHandle.cs" />
+    <Compile Include="../Engine.Core/Jobs/JobCompletion.cs" Link="Jobs/JobCompletion.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/um/x64" />
+    <AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/ucrt/x64" />
+  </ItemGroup>
+  <Target Name="CheckLockedWindowsSdk" BeforeTargets="LinkNative" Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <Error Condition="!Exists('$(_LockedWindowsSdkRoot)/um/x64/AdvAPI32.Lib') or !Exists('$(_LockedWindowsSdkRoot)/ucrt/x64/ucrt.lib')" Text="The pinned Windows SDK libraries must exist in the shared NuGet cache before NativeAOT publish." />
+  </Target>
+</Project>

@@ -1,0 +1,33 @@
+--- a/tests/Engine.Physics.RiceFixedStep.Probe/Program.cs
++++ b/tests/Engine.Physics.RiceFixedStep.Probe/Program.cs
+@@ -16,12 +16,12 @@
+     if (i + 1 >= args.Length || !args[i].StartsWith("--", StringComparison.Ordinal) || !argsMap.TryAdd(args[i][2..], args[i + 1]))
+         throw new ArgumentException("Unique --input FILE --output NEW_DIR [--label TEXT] pairs required.");
+ }
+-if (argsMap.Keys.Any(k => k is not ("input" or "output" or "label" or "profile" or "mode" or "fixed-hz"))) throw new ArgumentException("Unknown argument");
++if (argsMap.Keys.Any(k => k is not ("input" or "output" or "label" or "profile" or "mode" or "fixed-hz" or "adaptive-profile"))) throw new ArgumentException("Unknown argument");
+ string output = Path.GetFullPath(argsMap["output"]);
+ if (Directory.Exists(output) || File.Exists(output)) throw new ArgumentException("New output directory required.");
+ Directory.CreateDirectory(output);
+ string mode = argsMap.GetValueOrDefault("mode", "measure");
+-if (mode == "seeds") return CreateSeeds(output, int.Parse(argsMap.GetValueOrDefault("fixed-hz", "50")));
++if (mode == "seeds") return CreateSeeds(output, int.Parse(argsMap.GetValueOrDefault("fixed-hz", "50")), argsMap.GetValueOrDefault("adaptive-profile", "compatible"));
+ if (mode == "loop-fixtures") return CheckLoop(output);
+ if (mode != "measure") throw new ArgumentException("Unknown mode.");
+ byte[] input = File.ReadAllBytes(Path.GetFullPath(argsMap["input"]));
+@@ -143,9 +143,12 @@
+         throw new InvalidOperationException("Independent sphere oracle/escape failed.");
+     return new Quality((long)grains.Length * (grains.Length - 1) / 2, pair, wall, floor);
+ }
+-static int CreateSeeds(string output, int hz)
+-{
+-    var world = new RiceGrainWorld(1000, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, hz);
++static int CreateSeeds(string output, int hz, string adaptiveProfile)
++{
++    var world = new RiceGrainWorld(1000, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, hz,
++        hz == 50 ? RiceBowlMotionProfile.TickAligned50 : RiceBowlMotionProfile.Continuous,
++        adaptiveProfile switch { "compatible" => RiceAdaptiveSolverProfile.Compatible, "refined" => RiceAdaptiveSolverProfile.Refined,
++            _ => throw new ArgumentException("RICE_ADAPTIVE_PROFILE_OPTION") });
+     var qualities = new List<Quality>();
+     string? failure = null;
+     try

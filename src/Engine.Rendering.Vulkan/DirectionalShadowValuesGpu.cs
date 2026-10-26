@@ -84,7 +84,7 @@ public sealed unsafe partial class ForwardRenderer
         if(frame is not null)
         {
             var copied=CopyInput(frame);ForwardFrameValidation.Validate(copied);ValidateMaterialPrograms(copied.Scene,values);_=ValidateColorView(copied.Scene.Camera);ValidateMotionInput(copied);
-            if(_meshes.Keys.Concat(copied.Scene.Meshes.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128||_materials.Keys.Concat(copied.Scene.Materials.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128)throw new RenderContractException("GPU_CACHE_CAPACITY");
+            ValidateSceneCapacity(copied.Scene);
             ValidateDirectionalShadowScene(values,copied.Scene);
             if(_pipelineRetainedInput is{} retained)ValidateSameAssets(retained.Scene,copied.Scene,values);
             if(_developmentInput is not null){if(copied.Binding.RenderEpoch!=_developmentEpoch||copied.Binding.AssetHash!=_developmentManifest)throw new RenderContractException("RELOAD_BINDING_EPOCH");ValidateSameAssets(_developmentInput.Scene,copied.Scene,values);}

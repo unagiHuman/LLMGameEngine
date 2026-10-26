@@ -1,0 +1,68 @@
+{
+  "status": "passed",
+  "failure": null,
+  "action": "Verify",
+  "variant": "Both",
+  "runtime": "NativeAOT",
+  "gitHead": "2b83d8795fda4084fc60ac8da852ed9bb2628fbe",
+  "stage": "Step2",
+  "requestedBaseline": "2b83d8795fda4084fc60ac8da852ed9bb2628fbe",
+  "baseline": "2b83d8795fda4084fc60ac8da852ed9bb2628fbe",
+  "commands": [
+    {
+      "name": "NativeAOT-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-prepared-division\\baseline\\products\\NativeAOT\\Engine.Physics.WorldProbe.exe",
+      "arguments": [
+        "--case",
+        "division17",
+        "--runtime",
+        "NativeAOT",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-prepared-division\\native\\verify\\NativeAOT\\baseline\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 125.713
+    },
+    {
+      "name": "NativeAOT-candidate",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-prepared-division\\candidate\\products\\NativeAOT\\Engine.Physics.WorldProbe.exe",
+      "arguments": [
+        "--case",
+        "division17",
+        "--runtime",
+        "NativeAOT",
+        "--variant",
+        "candidate",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-prepared-division\\native\\verify\\NativeAOT\\candidate\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 159.7472
+    }
+  ],
+  "results": [
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "report": "native/verify/NativeAOT/baseline/result/report.json",
+      "reportSha256": "746391ca30185ed833882beae6693cff7d9565ee2f2595f4fe84ca3ee9100013",
+      "productLedgerSha256": "3ff03cce866884493e070f9e57ee355d430de23d4b01f093c3bafc3efd418df2",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "report": "native/verify/NativeAOT/candidate/result/report.json",
+      "reportSha256": "1d99092e3f6122c9e1a75996b4f95723d6763c2bc94cbf9adf0c63133a66f4d3",
+      "productLedgerSha256": "3acc649f7eb4029a0649c49b0d41719a92f5440a796bdbb46ecd6b532fecc267",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true
+    }
+  ],
+  "scope": "Stage17 sequential experiments; Step1 position17/cost17position, Step2 division17/cost17division only pure kernel and no World integration. Immutable predecessor/current source and same diagnostic overlay, source/product SHA held. Step2 explicit input/result/count/class authority, fixed first12distinct initial-contact representatives per fixture, prep+two divides at2/12iterations, warm32/measured32 repetitions1024 naturalGC/JIT; corpus/oracle/digests/JSON outside timing. Native requires same frozen Core Verify+Cost and explicit root decision. No preceding case/suite rerun, Stage3 premature execution or favorable timing search."
+}

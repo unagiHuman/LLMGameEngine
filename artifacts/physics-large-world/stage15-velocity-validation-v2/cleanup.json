@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "filesRemoved": 1516,
+  "bytesRemoved": 357228079.0,
+  "targets": [
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation\\baseline\\.work",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation\\baseline\\products",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation\\candidate\\.work",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation\\candidate\\products",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation-v2\\baseline\\.work",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation-v2\\baseline\\products",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation-v2\\candidate\\.work",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation-v2\\candidate\\products"
+  ],
+  "scope": "Stage15.1 foreground stopped and frozen ledgers audited. Exact workspace prefix and every ancestor/descendant reparse checks passed; task private sources/build/CLI/products and redundant stdout logs removed. JSON ledgers/reports and two v1 patches retained; shared tools/NuGet/other task evidence untouched."
+}

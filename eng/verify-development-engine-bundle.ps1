@@ -90,8 +90,18 @@ foreach($taskFamily in @('Gravity','Physics')){
         Invoke-BundleCase $taskCaseName {
             $taskFixture=New-BundleFixture $taskCaseName $taskFamily
             $taskDefinition=Get-DevelopmentBundleDefinition $taskFixture.Root $taskFixture.Xml $taskFixture.Mirror $taskRuntime
-            $taskExpectedCount=if($taskFamily -ceq 'Gravity'){if($taskRuntime -ceq 'CoreCLR'){8}else{7}}else{if($taskRuntime -ceq 'CoreCLR'){10}else{8}}
-            Assert-Bundle ($taskDefinition.Projects.Count -eq $taskExpectedCount) 'Unexpected engine DLL closure.'
+            $taskExpectedDlls=if($taskFamily -ceq 'Gravity'){
+                @('Engine.Core.dll','Engine.Gameplay.dll','Engine.Gameplay.Windows.dll','Engine.Gameplay.Development.dll','Engine.Rendering.dll','Engine.Rendering.Vulkan.dll','Engine.Reload.dll')
+            }else{
+                @('Engine.Contracts.dll','Engine.Core.dll','Engine.Development.dll','Engine.Gameplay.dll','Engine.Physics.dll','Engine.Physics.Session.dll','Engine.Rendering.dll','Engine.Rendering.Vulkan.dll','Engine.Simulation.dll')
+            }
+            if($taskRuntime -ceq 'CoreCLR'){
+                $taskExpectedDlls+=@('Engine.Reload.CoreClr.dll')
+                if($taskFamily -ceq 'Physics'){$taskExpectedDlls+=@('Engine.Reload.dll')}
+            }
+            $taskExpectedDllNames=($taskExpectedDlls | Sort-Object -CaseSensitive) -join '|'
+            $taskActualDllNames=(@($taskDefinition.Projects | ForEach-Object {$_.Name+'.dll'}) | Sort-Object -CaseSensitive) -join '|'
+            Assert-Bundle ($taskActualDllNames -ceq $taskExpectedDllNames) ('Unexpected engine DLL closure. Expected: '+$taskExpectedDllNames+'; actual: '+$taskActualDllNames)
             Assert-Bundle ((@($taskDefinition.Projects | Where-Object Name -CEQ 'Engine.Reload.CoreClr').Count -eq 1) -eq ($taskRuntime -ceq 'CoreCLR')) 'Reload runtime isolation failed.'
             $taskOriginalLocks=@{}
             foreach($taskFile in Get-ChildItem -LiteralPath $taskFixture.Mirror -File -Filter 'packages*.lock.json'){
@@ -103,7 +113,8 @@ foreach($taskFamily in @('Gravity','Physics')){
             $taskBundle=[pscustomobject]@{References=$taskReferences;Sidecars=@($taskSidecars);Runtime=$taskRuntime;RestoreMode='Locked';Packages=$taskDefinition.Packages;OriginalDirectNames=$taskDefinition.AllDirect;AllowedLockProjects=$taskDefinition.LockProjects}
             Apply-DevelopmentEngineReferences $taskFixture.Xml $taskBundle $taskFixture.Mirror
             Assert-Bundle ($taskFixture.Xml.SelectNodes('//ProjectReference').Count -eq 0) 'ProjectReference survived the game transform.'
-            Assert-Bundle ($taskFixture.Xml.SelectNodes('//Reference[starts-with(@Include,"Engine.")]').Count -eq $taskExpectedCount) 'Binary reference closure is incomplete.'
+            $taskReferenceDllNames=(@($taskFixture.Xml.SelectNodes('//Reference[starts-with(@Include,"Engine.")]') | ForEach-Object {$_.Include+'.dll'}) | Sort-Object -CaseSensitive) -join '|'
+            Assert-Bundle ($taskReferenceDllNames -ceq $taskExpectedDllNames) 'Binary reference closure does not match the exact expected DLL names.'
             Assert-Bundle ($taskFixture.Xml.SelectNodes('//Content[starts-with(Link,"Engine.Reload.CoreClr")]').Count -eq $(if($taskRuntime -ceq 'CoreCLR'){3}else{0})) 'Executable sidecar isolation failed.'
             foreach($taskFile in Get-ChildItem -LiteralPath $taskFixture.Mirror -File -Filter 'packages*.lock.json'){
                 $taskBefore=$taskOriginalLocks[$taskFile.FullName]
@@ -120,6 +131,14 @@ foreach($taskFamily in @('Gravity','Physics')){
             Assert-Bundle ($script:HarnessStageCalls -eq 0) 'Positive transformation invoked a build.'
         }
     }
+}
+Invoke-BundleCase 'source-lock-unknown-runtime-condition-rejected' {
+    $taskFixture=New-BundleFixture 'source-lock-unknown-runtime-condition-rejected'
+    $taskPath=Join-Path $taskFixture.Root 'src/Engine.Core/Engine.Core.csproj'
+    [xml]$taskXml=Get-Content -LiteralPath $taskPath -Raw
+    $taskXml.SelectSingleNode('//NuGetLockFilePath').SetAttribute('Condition', "'`$(PublishAot)' == 'true'")
+    Write-BundleXml $taskPath $taskXml
+    Assert-BundleRejection {Get-DevelopmentBundleDefinition $taskFixture.Root $taskFixture.Xml $taskFixture.Mirror CoreCLR} 'engine IL depends on the publication profile'
 }
 Invoke-BundleCase 'ancestor-native-constants-rejected' {
     $taskFixture=New-BundleFixture 'ancestor-native-constants-rejected'

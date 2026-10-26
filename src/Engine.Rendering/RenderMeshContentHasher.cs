@@ -17,6 +17,9 @@ public sealed class RenderMeshContentHasher : IDisposable
     private string? digest;
     private bool disposed;
     private long requests, reuses, hashes;
+    private readonly RenderBudgetPolicy? deviceBudget;
+    public RenderMeshContentHasher(){}
+    public RenderMeshContentHasher(RenderBudgetPolicy deviceBudget)=>this.deviceBudget=deviceBudget??throw new ArgumentNullException(nameof(deviceBudget));
 
     public string Compute(ReadOnlySpan<ForwardVertex> vertices, ReadOnlySpan<uint> indices)
     {
@@ -25,8 +28,9 @@ public sealed class RenderMeshContentHasher : IDisposable
         // Do not change float bits, normals, signed zero, index order or the SHA256 algorithm.
         if (!BitConverter.IsLittleEndian || Unsafe.SizeOf<ForwardVertex>() != 32)
             throw new RenderContractException("MESH_CONTENT_LAYOUT");
-        if (vertices.Length is < 3 or > 65536 || indices.Length is < 3 or > 196608 || indices.Length % 3 != 0)
-            throw new RenderContractException("MESH_SHAPE");
+        RenderSceneBudget.Mesh(vertices.Length,indices.Length,deviceBudget);
+        long length=checked((long)vertices.Length*32+(long)indices.Length*4);
+        if(length>Array.MaxLength)throw new RenderContractException("MESH_SHAPE");
         var v = MemoryMarshal.AsBytes(vertices);
         var i = MemoryMarshal.AsBytes(indices);
         lock (gate)

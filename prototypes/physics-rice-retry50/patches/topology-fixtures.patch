@@ -1,0 +1,263 @@
+--- a/src/Engine.Physics.RiceProbe/Program.RefinedFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.RefinedFixtures.cs
+@@ -13,6 +13,7 @@
+ {
+     private static int RunRefinedFixtures(string output)
+     {
++        if (RunRetainedTopologyFixtures(output) != 0) return 1;
+         const long unit = 65536;
+         const BindingFlags access = BindingFlags.Instance | BindingFlags.NonPublic;
+         var failures = new List<string>();
+--- /dev/null
++++ b/src/Engine.Physics.RiceProbe/Program.RetainedTopologyFixtures.cs
+@@ -0,0 +1,250 @@
++using System.Reflection;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Engine.Physics;
++using Engine.Physics.Grains;
++
++internal sealed record RiceRetainedTopologyFixtureReport(bool Passed, int Cases, int RestoredCases,
++    int ColdCases, int InvalidationCases, int OverflowCases, long RetainedRows, string[] Failures);
++[JsonSerializable(typeof(RiceRetainedTopologyFixtureReport))]
++internal partial class RiceRetainedTopologyJson : JsonSerializerContext { }
++
++internal static partial class Program
++{
++    private sealed class RetainedTopologyTwin
++    {
++        internal readonly PreparationAccess Access = new();
++        internal readonly RiceGrainWorld Actual, Reference;
++        internal readonly byte[] Authority;
++        internal int Count = 6;
++        internal readonly GrainScalar Dt = new(1311);
++        internal RetainedTopologyTwin()
++        {
++            Actual = New(); Reference = New(); Authority = Actual.Save();
++            foreach (var world in Worlds)
++            {
++                Access.Invoke(world, "BeginPersistentContacts");
++                Access.Invoke(world, "BeginAdaptivePairFrontier", true);
++                for (int slot = 0; slot < Count; slot++) SetRow(world, slot, 1 + slot / 2, slot % 2 == 0 ? -1 : 2 + slot / 2);
++                Access.Set(world, "workingPersistentContactCount", Count); Access.Set(world, "activePersistentCount", Count);
++                Access.Get<GrainVector[]>(world, "candidateVelocity")[1] = new(4 * FixtureUnit, 0, 0);
++                Order(world);
++                Access.Invoke(world, "SolveAdaptiveSupportTracked", Dt);
++                Access.Invoke(world, "SolveAdaptiveSupportTracked", Dt);
++            }
++        }
++        internal RiceGrainWorld New() => new(16, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 50,
++            RiceBowlMotionProfile.TickAligned50, RiceAdaptiveSolverProfile.Refined);
++        internal RiceGrainWorld[] Worlds => [Actual, Reference];
++        internal void SetRow(RiceGrainWorld world, int slot, int a, int b)
++        {
++            Access.Get<GrainPersistentContact[]>(world, "workingPersistentContacts")[slot] = new()
++                { A = a, B = b, Feature = b < 0 ? 2 : 0, Normal = GrainVector.UnitX, AxisA = GrainVector.UnitZ, AxisB = GrainVector.UnitZ };
++            Access.Get<bool[]>(world, "activePersistentFlags")[slot] = true;
++            object row = Activator.CreateInstance(Access.RowType)!;
++            Access.Row("A").SetValue(row, a); Access.Row("B").SetValue(row, b);
++            Access.Row("Direction").SetValue(row, GrainVector.UnitX);
++            Access.Row("TargetRaw").SetValue(row, 0L); Access.Row("ImpulseRaw").SetValue(row, 0L);
++            Access.Row("InverseMassRaw").SetValue(row, b < 0 ? FixtureUnit : FixtureUnit / 2);
++            Access.Row("Prepared").SetValue(row, true);
++            Access.Get<Array>(world, "sphereNormalRows").SetValue(row, slot);
++            Access.Get<long[]>(world, "persistentGaps")[slot] = -FixtureUnit;
++            Access.Get<bool[]>(world, "adaptiveSupportDirty")[slot] = true;
++        }
++        internal void Order(RiceGrainWorld world)
++        {
++            // Endpoint mutation is a focused adversary; production keys are
++            // stable within a Tick. Re-sort its fixture roster explicitly.
++            var slots = Access.Get<int[]>(world, "sphereCanonicalSlots");
++            int count = Access.Get<int>(world, "sphereCanonicalCount");
++            if (count > 0) Array.Sort(slots, 0, count, Access.Get<IComparer<int>>(world, "persistentActiveComparer"));
++            Access.Invoke(world, "OrderSphereActiveContacts");
++        }
++        internal void OriginalCold(RiceGrainWorld world)
++        {
++            // This is the old topology behavior at the exact original cold
++            // boundary. It never forces a warm numerical cache to stay valid.
++            Access.Set(world, "refinedSupportTopologyRetained", false);
++            Access.Set(world, "adaptiveSupportTopologyValid", false);
++        }
++        internal void FullPrepare(GrainScalar dt, bool reorder = false)
++        {
++            foreach (var world in Worlds)
++            {
++                if (reorder) Array.Reverse(Access.Get<int[]>(world, "activePersistent"), 0, Access.Get<int>(world, "activePersistentCount"));
++                Access.Invoke(world, "PrepareSphereCcdRows", new GrainBowlPose(default, FixtureUnit, 0, default, default), dt);
++                if (ReferenceEquals(world, Reference)) OriginalCold(world);
++                Access.Invoke(world, "SolveAdaptiveSupportTracked", dt); // Same dense/cold path in both.
++                Access.Invoke(world, "SolveAdaptiveSupportTracked", dt); // Re-register or restore edges.
++            }
++        }
++        internal void ChangedDtOnly(GrainScalar dt)
++        {
++            OriginalCold(Reference); // The old dt change invalidates topology.
++            foreach (var world in Worlds)
++            {
++                Access.Invoke(world, "SolveAdaptiveSupportTracked", dt);
++                Access.Invoke(world, "SolveAdaptiveSupportTracked", dt);
++            }
++        }
++        internal bool Same(bool graph = true)
++        {
++            bool same = Actual.Save().AsSpan().SequenceEqual(Authority) && Reference.Save().AsSpan().SequenceEqual(Authority)
++                && Actual.LastStatistics == Reference.LastStatistics && Actual.LastAdaptiveWork == Reference.LastAdaptiveWork;
++            foreach (string name in new[] { "candidateVelocity", "candidateMomentum", "solverOmega", "adaptiveSupportLastVelocity" })
++                same &= Access.Get<GrainVector[]>(Actual, name).AsSpan().SequenceEqual(Access.Get<GrainVector[]>(Reference, name));
++            foreach (string name in new[] { "adaptiveSupportBodyGeneration", "adaptiveSupportGateGeneration", "adaptiveSupportCutoff" })
++                same &= Access.Get<long[]>(Actual, name).AsSpan().SequenceEqual(Access.Get<long[]>(Reference, name));
++            foreach (string name in new[] { "adaptiveSupportCurrent", "adaptiveSupportNext", "adaptiveSupportVelocityTouched" })
++                same &= Access.Get<ulong[]>(Actual, name).AsSpan().SequenceEqual(Access.Get<ulong[]>(Reference, name));
++            foreach (string name in new[] { "adaptiveSupportDirty", "adaptiveSupportUnsafe", "adaptiveSupportCutoffValid", "activePersistentFlags" })
++                same &= Access.Get<bool[]>(Actual, name).AsSpan().SequenceEqual(Access.Get<bool[]>(Reference, name));
++            foreach (var field in typeof(RiceGrainWorld).GetFields(BindingFlags.Instance | BindingFlags.NonPublic))
++                if (field.FieldType == typeof(long) && field.Name.StartsWith("adaptive", StringComparison.Ordinal)
++                    && field.Name is not ("adaptiveSupportTopologyBuildRows" or "adaptiveSupportTopologyReuseRows"))
++                    same &= Equals(field.GetValue(Actual), field.GetValue(Reference));
++            foreach (string name in new[] { "velocitySolveCount", "activePersistentCount", "workingPersistentContactCount",
++                "adaptiveSupportChangedCount", "adaptiveSupportRosterRankedCount" })
++                same &= Access.Get<int>(Actual, name) == Access.Get<int>(Reference, name);
++            foreach (string name in new[] { "adaptiveSupportCacheValid", "adaptiveSupportVelocityTrackingValid" })
++                same &= Access.Get<bool>(Actual, name) == Access.Get<bool>(Reference, name);
++            long Sum(RiceGrainWorld w) => Access.Get<long>(w,"adaptiveSupportTopologyBuildRows") + Access.Get<long>(w,"adaptiveSupportTopologyReuseRows");
++            same &= Sum(Actual) == Sum(Reference);
++            foreach (string name in new[] { "sphereNormalRows", "workingPersistentContacts", "contactPlanes" })
++            {
++                var a = Access.Get<Array>(Actual,name); var b = Access.Get<Array>(Reference,name);
++                for (int slot = 0; slot < Count; slot++) same &= a.GetValue(slot)!.Equals(b.GetValue(slot)!);
++            }
++            return same && (!graph || GraphValid(Actual) && GraphValid(Reference));
++        }
++        internal bool GraphValid(RiceGrainWorld world)
++        {
++            if (!Access.Get<bool>(world,"adaptiveSupportTopologyValid")) return false;
++            var rows = Access.Get<Array>(world,"sphereNormalRows"); var active = Access.Get<int[]>(world,"activePersistent");
++            int count = Access.Get<int>(world,"activePersistentCount"), generation = Access.Get<int>(world,"adaptiveSupportTopologyGeneration");
++            var membership = Access.Get<int[]>(world,"adaptiveSupportTopologyMembership"); var ranks = Access.Get<int[]>(world,"adaptiveSupportRanks");
++            for (int rank = 0; rank < count; rank++) if (membership[active[rank]] != generation || ranks[active[rank]] != rank) return false;
++            var heads = Access.Get<int[]>(world,"adaptiveSupportHeads"); var nextA = Access.Get<int[]>(world,"adaptiveSupportNextA");
++            var nextB = Access.Get<int[]>(world,"adaptiveSupportNextB");
++            for (int body = 0; body < world.Count; body++)
++            {
++                var expected = new HashSet<int>(); var actual = new HashSet<int>();
++                for (int rank = 0; rank < count; rank++)
++                {
++                    object row = rows.GetValue(active[rank])!;
++                    int a = (int)Access.Row("A").GetValue(row)!, b = (int)Access.Row("B").GetValue(row)!;
++                    if (a == body || b == body) expected.Add(active[rank]);
++                }
++                for (int slot = heads[body]; slot >= 0;)
++                {
++                    if (slot >= Count || !actual.Add(slot)) return false;
++                    object row = rows.GetValue(slot)!;
++                    int a = (int)Access.Row("A").GetValue(row)!, b = (int)Access.Row("B").GetValue(row)!;
++                    if (a != body && b != body) return false;
++                    slot = a == body ? nextA[slot] : nextB[slot];
++                }
++                if (!actual.SetEquals(expected)) return false;
++            }
++            return true;
++        }
++    }
++
++    private static int RunRetainedTopologyFixtures(string output)
++    {
++        var failures = new List<string>(); int cases = 0, restores = 0, cold = 0, invalidations = 0, overflow = 0;
++        long retainedRows = 0;
++        void Check(bool value,string label) { if (!value && failures.Count < 40) failures.Add(label); cases++; }
++        foreach (string scenario in new[] { "same-dt", "changed-dt", "dt-only", "rank-permutation", "append-front", "remove", "endpoint", "membership", "empty", "wrap", "begin" })
++        {
++            var twin = new RetainedTopologyTwin(); var a = twin.Access;
++            long before = a.Get<long>(twin.Actual,"auditLoadTopologyRestoreCalls");
++            bool expectedRestore = scenario is "same-dt" or "changed-dt" or "dt-only" or "rank-permutation" or "append-front";
++            if (scenario == "append-front")
++            {
++                foreach (var world in twin.Worlds)
++                {
++                    twin.SetRow(world,twin.Count,0,-1); a.Set(world,"workingPersistentContactCount",twin.Count+1);
++                    a.Set(world,"activePersistentCount",twin.Count+1); twin.Order(world);
++                }
++                twin.Count++;
++            }
++            if (scenario is "remove" or "empty")
++                foreach (var world in twin.Worlds)
++                {
++                    if (scenario == "empty") Array.Clear(a.Get<bool[]>(world,"activePersistentFlags"));
++                    else a.Get<bool[]>(world,"activePersistentFlags")[1] = false;
++                    a.Set(world,"activePersistentCount",scenario == "empty" ? 0 : twin.Count-1); twin.Order(world);
++                }
++            if (scenario == "endpoint")
++                foreach (var world in twin.Worlds)
++                {
++                    var rows = a.Get<GrainPersistentContact[]>(world,"workingPersistentContacts");
++                    var row = rows[0]; row.A = 12; rows[0] = row; twin.Order(world);
++                }
++            if (scenario == "membership")
++                foreach (var world in twin.Worlds) a.Get<int[]>(world,"adaptiveSupportTopologyMembership")[0] = 0;
++            if (scenario == "wrap")
++                foreach (var world in twin.Worlds)
++                {
++                    a.Set(world,"adaptiveSupportTopologyGeneration",int.MaxValue);
++                    a.Set(world,"refinedSupportTopologyGeneration",int.MaxValue);
++                    var members = a.Get<int[]>(world,"adaptiveSupportTopologyMembership");
++                    for (int slot = 0; slot < twin.Count; slot++) members[slot] = int.MaxValue;
++                }
++            if (scenario == "begin")
++            {
++                foreach (var world in twin.Worlds) a.Invoke(world,"BeginAdaptiveSupport");
++                before = 0; invalidations++;
++            }
++            if (scenario == "dt-only") twin.ChangedDtOnly(new(655));
++            else twin.FullPrepare(new(scenario == "changed-dt" ? 655 : 1311), scenario == "rank-permutation");
++            bool reused = a.Get<long>(twin.Actual,"auditLoadTopologyRestoreCalls") > before;
++            Check(twin.Same() && reused == expectedRestore,"topology-"+scenario);
++            if (expectedRestore) restores++; else cold++;
++            if (scenario == "wrap") Check(a.Get<int>(twin.Actual,"adaptiveSupportTopologyGeneration")==1,"generation-wrap-cold");
++            retainedRows += a.Get<long>(twin.Actual,"auditLoadTopologyRetainedRows");
++        }
++        {
++            var twin = new RetainedTopologyTwin(); var a = twin.Access;
++            foreach (var world in twin.Worlds)
++            {
++                a.Set(world,"adaptiveSupportGeneration",long.MaxValue);
++                var rows = a.Get<Array>(world,"sphereNormalRows");
++                for (int slot = 0; slot < twin.Count; slot++)
++                {
++                    object row = rows.GetValue(slot)!; a.Row("TargetRaw").SetValue(row,16*FixtureUnit);
++                    a.Row("ImpulseRaw").SetValue(row,0L); rows.SetValue(row,slot);
++                    a.Get<bool[]>(world,"adaptiveSupportDirty")[slot]=true;
++                }
++                Array.Clear(a.Get<GrainVector[]>(world,"candidateVelocity"));
++            }
++            string? ae=PreparationError(()=>a.Invoke(twin.Actual,"SolveAdaptiveSupportTracked",twin.Dt));
++            string? be=PreparationError(()=>a.Invoke(twin.Reference,"SolveAdaptiveSupportTracked",twin.Dt));
++            Check(ae==nameof(OverflowException) && ae==be && twin.Same(false)
++                && !a.Get<bool>(twin.Actual,"adaptiveSupportTopologyValid")
++                && !a.Get<bool>(twin.Actual,"refinedSupportTopologyRetained"),"checked-support-exception"); overflow++;
++        }
++        {
++            var a = new PreparationAccess(); var compatible = a.World(4);
++            Check(a.Get<int[]>(compatible,"refinedSupportTopologySlots").Length==0
++                && a.Get<long[]>(compatible,"refinedSupportTopologyKeys").Length==0,"compatible-no-arrays");
++            var world = new RiceGrainWorld(1,RiceSolverMode.SphereAdaptive,RiceCollisionShape.Sphere,50,
++                RiceBowlMotionProfile.TickAligned50,RiceAdaptiveSolverProfile.Refined);
++            var loaded = RiceGrainWorld.Load(world.Save());
++            Check(!a.Get<bool>(loaded,"adaptiveSupportTopologyValid") && !a.Get<bool>(loaded,"refinedSupportTopologyRetained")
++                && a.Get<int>(loaded,"refinedSupportTopologyCount")==0,"load-cold"); invalidations++;
++            a.Get<GrainVector[]>(world,"position")[0]=new(63*FixtureUnit,20*FixtureUnit,0);
++            a.Get<GrainVector[]>(world,"velocity")[0]=new(20*FixtureUnit,0,0);
++            world.Step(); world.Step(); byte[] before=world.Save(); var statistics=world.LastStatistics; var work=world.LastAdaptiveWork;
++            string? error=null; try { world.Step(true); } catch (RigidBodyException e) { error=e.Code; }
++            Check(error=="RICE_POSITION" && world.Save().AsSpan().SequenceEqual(before) && world.LastStatistics==statistics
++                && world.LastAdaptiveWork==work && !a.Get<bool>(world,"adaptiveSupportTopologyValid")
++                && !a.Get<bool>(world,"refinedSupportTopologyRetained") && a.Get<int>(world,"refinedSupportTopologyCount")==0,
++                "late-step-refusal-cold-and-authority-retained"); invalidations++;
++        }
++        var report = new RiceRetainedTopologyFixtureReport(failures.Count==0,cases,restores,cold,invalidations,overflow,retainedRows,failures.ToArray());
++        string json=JsonSerializer.Serialize(report,RiceRetainedTopologyJson.Default.RiceRetainedTopologyFixtureReport);
++        File.WriteAllText(Path.Combine(output,"retained-topology-fixtures.json"),json); Console.WriteLine(json);
++        return report.Passed?0:1;
++    }
++}

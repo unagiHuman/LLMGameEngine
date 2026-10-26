@@ -1,0 +1,20 @@
+{
+  "runtime": "CoreCLR",
+  "case": "verify",
+  "commands": [
+    {
+      "name": "CoreCLR-verify",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-surface-metric-v1\\products\\CoreCLR\\Engine.Physics.BatchedProbe.dll",
+        "--case",
+        "surface-metric-verify",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-surface-metric-v1\\CoreCLR\\verify"
+      ],
+      "exitCode": 0,
+      "milliseconds": 3207.2028
+    }
+  ],
+  "productLedgerSha256": "7ebe57b3a0ee5988c062c0bd7782d9a3492530c9515e368588c3c9b4aae58f0b"
+}

@@ -1,0 +1,74 @@
+{
+  "status": "complete",
+  "decision": "Predecessor rejected diagnostic Jobs1 route assumption; numeric correction equality passed. Retain failed raw report and source/product SHA, correct only route assertion for common v3 overlay; no Cost executed.",
+  "privateTargets": [
+    {
+      "path": "baseline/.work",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v2\\baseline\\.work",
+      "files": 227,
+      "bytes": 4751992
+    },
+    {
+      "path": "baseline/products",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v2\\baseline\\products",
+      "files": 11,
+      "bytes": 2214935
+    },
+    {
+      "path": "candidate/.work",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v2\\candidate\\.work",
+      "files": 228,
+      "bytes": 4779886
+    },
+    {
+      "path": "candidate/products",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v2\\candidate\\products",
+      "files": 11,
+      "bytes": 2232963
+    }
+  ],
+  "removedFiles": 478,
+  "removedBytes": 13979812,
+  "removedExternalLogs": 1,
+  "retainedFiles": 7,
+  "retainedBytes": 93534,
+  "retainedShaHeld": true,
+  "retainedEvidence": [
+    {
+      "path": "baseline/product-CoreCLR.json",
+      "bytes": 36021,
+      "sha256": "d4daf9d5f0b5b297199e3e33cc681c58cead994b401c29a2d8a864e158f21790"
+    },
+    {
+      "path": "build-CoreCLR-final.json",
+      "bytes": 6863,
+      "sha256": "4a08cff16aad5227e0818f33e8620f2c9a9d8f03cb62450d3cf87d24b902e3a0"
+    },
+    {
+      "path": "candidate/product-CoreCLR.json",
+      "bytes": 36218,
+      "sha256": "672aacb590c54455d4422b5f3f32b8386db5409812a32df79e22f208659a3f7d"
+    },
+    {
+      "path": "failure-excerpt.json",
+      "bytes": 711,
+      "sha256": "e8e8494e2f98bccd87f08c100ac7d0977aa9f585cf6d88a0847e1c0116cc3b94"
+    },
+    {
+      "path": "final-audit.json",
+      "bytes": 1298,
+      "sha256": "105a9af24bf925199865cc41f13baa839896e42108761019b10cf09427558e57"
+    },
+    {
+      "path": "final/verify/CoreCLR/baseline/result/report.json",
+      "bytes": 10191,
+      "sha256": "6daa1e0529f04c1cedc6ee12676ad598c77c807ed3510fd12d2dc13ca23ed01a"
+    },
+    {
+      "path": "final/verify/run.json",
+      "bytes": 2232,
+      "sha256": "e598f9d2b6cdbb4d4b7acd710e8899f53c7dec1be3037ba6f1aafaedeaebaa39"
+    }
+  ],
+  "scope": "Only the exact named stage private source/build/CLI/products and logs removed after all path checks and provenance audit; shared tools/NuGet and other tasks unchanged."
+}

@@ -288,3 +288,18 @@ Hi-Zの遮蔽率・実装費は未測定。cameraと独立した影mapとcutout 
 card面／層の反復・樹皮、草proxy／根元反復、FOV・subpixelと風Motion／Temporal、両面透過・枝階層の風、impostor／Hi-Z／streaming、N3以後／49カテゴリ、写実品質と全frame性能を残す。
 試遊は`pwsh -NoProfile -File eng/play-nature-tree-quality.ps1`（Web8901）、Windowsは`-Runtime CoreCLR`／`NativeAOT`。
 `consumer-stable/report.json`を既定にし、生成入口は`new-nature-tree-quality-v2-game.ps1`。AGENTS.md冒頭と自然環境ロードマップのN2行・§6を最新へ更新した。
+
+## engine統合確認（2026-10-25）
+
+作業指示に従い、engineの`e7958bf`へ`codex/learning-walk-experiment`の`a701ed0`をmergeで統合。対象は`6349ab3`（GIF・計測ログの除外）と`a701ed0`（樹木品質v1・v2とSDK入口）の2コミット。
+
+- `AGENTS.md`の衝突はengineの規則・現在地の構成を維持して解消。樹木v2・v1の2段落は原文のまま[自然履歴](history/nature.md)の先頭へ移し、現在地の自然の1行と証拠保存のGIF説明を更新。
+- `assets/showcase/vfx-fire-lab/preview.gif`のmodify/delete衝突は追跡解除を採用。既存preview GIF8本のローカル内容を保持する。
+- SDK exporterの樹木生成入口2本・SampleのCopy-SdkFile行2本と、engineのSurface toolのlocked Cook profile修正を保持。ロードマップ、索引・metadata、ignore規則は両側の変更を統合する。
+- 確認はPowerShell 7のparserによる`eng/export-binary-sdk.ps1`の構文解析とGit差分レビュー。SDK全体の再Build・GPU試験は今回の指示により実施せず、既存の画質・性能の未受理範囲を維持する。
+
+PowerShell 7.6.8でexporter本体と直接呼び出すSurface exporterを構文解析し、エラー0。樹木Sample・追加スクリプト等の非競合部分は取り込み元と同じblob、engineのlocked Cook修正と専用lockは変更なし。履歴の2段落は原文一致、対象GIF8本は開始時と同hashで追跡0、未解消衝突0、作業指示書2件は同hash。engine独自のsoft-meat GIF2本は今回の追跡解除対象に含めない。
+
+`git diff --cached --check`はexit 2で、取り込み元由来のCRLF等の空白警告を保持する。元コミットのdiffとの照合では新しい警告0（元AGENTS.mdの1件は移動方針により消失）。Sampleのbyteを変更する空白整理は行わず、警告原本と照合結果を保存した。
+
+実行証拠は`artifacts/engine-merge-tree-quality/run-20261025-124514/`。未追跡の作業指示書2件は変更・stageせず、push・ブランチ切替・root checkoutの作業ファイルへの書込みは行わない。

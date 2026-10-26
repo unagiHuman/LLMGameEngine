@@ -1,0 +1,248 @@
+{
+  "schema": "physics-ecs-structure-cleanup-v1",
+  "date": "2026-10-09",
+  "status": "passed",
+  "taskRoots": [
+    "stage13-ecs-structure",
+    "stage13-ecs-structure-v2",
+    "stage13-ecs-structure-v3"
+  ],
+  "checked": "Resolved absolute task/workspace prefix; every ancestor and descendant free of ReparsePoint; retained SHA before and after",
+  "removedFiles": 2839,
+  "removedBytes": 382887084.0,
+  "removedDirectories": [
+    "stage13-ecs-structure/baseline/.work",
+    "stage13-ecs-structure/baseline/products",
+    "stage13-ecs-structure/candidate/.work",
+    "stage13-ecs-structure/candidate/products",
+    "stage13-ecs-structure-v2/baseline/.work",
+    "stage13-ecs-structure-v2/baseline/products",
+    "stage13-ecs-structure-v2/candidate/.work",
+    "stage13-ecs-structure-v2/candidate/products",
+    "stage13-ecs-structure-v3/baseline/.work",
+    "stage13-ecs-structure-v3/baseline/products",
+    "stage13-ecs-structure-v3/candidate/.work",
+    "stage13-ecs-structure-v3/candidate/products",
+    "stage13-ecs-structure/stats-proof/.work"
+  ],
+  "retainedFilesBeforeCleanupLedger": 43,
+  "retainedBytesBeforeCleanupLedger": 1027157.0,
+  "retained": [
+    {
+      "path": "stage13-ecs-structure/build-CoreCLR-final.json",
+      "bytes": 8257,
+      "sha256": "201f55a1b729f53424bebb6f63a078881688a7c6afe760d6f0e1112c68984c5f"
+    },
+    {
+      "path": "stage13-ecs-structure/baseline/product-CoreCLR.json",
+      "bytes": 50342,
+      "sha256": "9e415299ae8a833ed27e2efa07fa77cb323395d44b0ccf723a07392f0eb5c9ce"
+    },
+    {
+      "path": "stage13-ecs-structure/candidate/product-CoreCLR.json",
+      "bytes": 51090,
+      "sha256": "b08fedbd85ab3f945942b6ce58ac94b9cc20e33167881ca5652393eaa87308d8"
+    },
+    {
+      "path": "stage13-ecs-structure/final/verify/run.json",
+      "bytes": 2967,
+      "sha256": "11120db9288805bca47a4abd96fb5e682eb10202019223ce882d1f4a685325d2"
+    },
+    {
+      "path": "stage13-ecs-structure/final/verify/CoreCLR/baseline/result/report.json",
+      "bytes": 52707,
+      "sha256": "d13a9829166dd8953e58c3ed9b4eb4713438888bae1a94ddc3b44c5430258c37"
+    },
+    {
+      "path": "stage13-ecs-structure/final/verify/CoreCLR/candidate/result/failure.json",
+      "bytes": 113,
+      "sha256": "a5a62aa670ec8c88e1dbcc1731159a0cfa71ef8457c1d25395796bc05a9e2458"
+    },
+    {
+      "path": "stage13-ecs-structure/final/verify/CoreCLR/candidate/result/report.json",
+      "bytes": 768,
+      "sha256": "5ef4c73d9c62d46048511f4a687dd1cb5e183955037bf6da2f52bd8e5c2c59ee"
+    },
+    {
+      "path": "stage13-ecs-structure/stats-proof/build.json",
+      "bytes": 2824,
+      "sha256": "aec57518a8b063c67f6f585c9a243dc3ffdb86c44425af77b220681bd02fecb6"
+    },
+    {
+      "path": "stage13-ecs-structure/stats-proof/result/report.json",
+      "bytes": 1993,
+      "sha256": "1261a8fab72e413d37d711b45b69ff604bea388c3f44fe8f748753b2074d23fc"
+    },
+    {
+      "path": "stage13-ecs-structure-v2/build-CoreCLR-final.json",
+      "bytes": 8310,
+      "sha256": "ad5ec2fdaa46389836e76b1447ded0a64902e1a3e6cf0f4606d7be15ba943554"
+    },
+    {
+      "path": "stage13-ecs-structure-v2/baseline/product-CoreCLR.json",
+      "bytes": 50369,
+      "sha256": "985c1dd902a5dd8ff49bbcec0871278c4a362a6c1702d554542a2e4327305436"
+    },
+    {
+      "path": "stage13-ecs-structure-v2/candidate/product-CoreCLR.json",
+      "bytes": 51116,
+      "sha256": "fb7d16ad1a7764ee4d1e1c42a777b3c6255e4b1c7b82761f0ef3924e43e59c55"
+    },
+    {
+      "path": "stage13-ecs-structure-v2/final/cost/run.json",
+      "bytes": 3136,
+      "sha256": "7d9979183aaee1a06e777cfbd49833e4f9856633bf9ff63e063efe64be85f538"
+    },
+    {
+      "path": "stage13-ecs-structure-v2/final/cost/CoreCLR/baseline/result/report.json",
+      "bytes": 27101,
+      "sha256": "433de2a670d1d659b1de88a71bc0bcedb0265309716363ee353deeda0c2e6eec"
+    },
+    {
+      "path": "stage13-ecs-structure-v2/final/cost/CoreCLR/candidate/result/report.json",
+      "bytes": 27075,
+      "sha256": "ff86541c7f7bf434b15eef6ad254570fc4c429ee6c9ab42523e0248917786ac1"
+    },
+    {
+      "path": "stage13-ecs-structure-v2/final/session/run.json",
+      "bytes": 3155,
+      "sha256": "337fdff4b748efac77201195c6ccc02165ed559d3505a7072d54d189ea8f927f"
+    },
+    {
+      "path": "stage13-ecs-structure-v2/final/session/CoreCLR/baseline/result/report.json",
+      "bytes": 2022,
+      "sha256": "b2d901e6d1d4dd6b57dd99bbc41fc09dc8f6cdcce76d9e413f021ff14cc03232"
+    },
+    {
+      "path": "stage13-ecs-structure-v2/final/session/CoreCLR/candidate/result/report.json",
+      "bytes": 2023,
+      "sha256": "c3533e2196494589ff151bbb8e764db46ca19700ec72ac74ecd8229681d74f11"
+    },
+    {
+      "path": "stage13-ecs-structure-v2/final/verify/run.json",
+      "bytes": 3148,
+      "sha256": "aa95e45348205b66e58f06a1e7d0734180b882ef0f1a8efe2f70892ad758029f"
+    },
+    {
+      "path": "stage13-ecs-structure-v2/final/verify/CoreCLR/baseline/result/report.json",
+      "bytes": 52707,
+      "sha256": "d13a9829166dd8953e58c3ed9b4eb4713438888bae1a94ddc3b44c5430258c37"
+    },
+    {
+      "path": "stage13-ecs-structure-v2/final/verify/CoreCLR/candidate/result/report.json",
+      "bytes": 52415,
+      "sha256": "fca8b55d6a3287d004bf512185ab0cb3d93a97e8092f6eb433d4883f67b2775a"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/build-CoreCLR-final.json",
+      "bytes": 8310,
+      "sha256": "79809d3356a368ecf192b28ac077507e92c07616350f6d68f24901b662a2a7e9"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/build-NativeAOT-final.json",
+      "bytes": 6716,
+      "sha256": "2994681c1c7898d4c9b14681fa729645b42a6cbfd120c607e77266ae66f08bf6"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/baseline/product-CoreCLR.json",
+      "bytes": 50368,
+      "sha256": "163a9de48b27975e1fc670fee7b62b787451032996865ddd0cc5f7a06e0ef2d5"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/baseline/product-NativeAOT.json",
+      "bytes": 46983,
+      "sha256": "01141b0aab254e182f588ed999d37ba0245c33ec6bfb9e5c3a5259f2c1eb2bec"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/candidate/product-CoreCLR.json",
+      "bytes": 51117,
+      "sha256": "981c31c4073bae1ab98908c754b42031d456288e206cc133b29ef6c2676aa2f2"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/candidate/product-NativeAOT.json",
+      "bytes": 47726,
+      "sha256": "48bb79ec48ba78beeea010d729a385c49889b6b42215f5f8e5fd041ce6f2f149"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/final/cost/run.json",
+      "bytes": 3136,
+      "sha256": "6f3dafdea5872f52148a3254332cde93876b6972966dc16abb337c84686c02aa"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/final/cost/CoreCLR/baseline/result/report.json",
+      "bytes": 27194,
+      "sha256": "3f26e25ac860f428d44c1c486ae5bd6fba2fa26f05351f295aaa2aed54f83f0f"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/final/cost/CoreCLR/candidate/result/report.json",
+      "bytes": 27147,
+      "sha256": "87ce9e064eb0653445e531d670a9ccbc4e23f892f1cfea321d1f7196e000920a"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/final/session/run.json",
+      "bytes": 3155,
+      "sha256": "53d4a5f2eff16a8b83a91ef299fdbf7f4ed4e12a9a5afda864892f24ec3d5d2f"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/final/session/CoreCLR/baseline/result/report.json",
+      "bytes": 2022,
+      "sha256": "b2d901e6d1d4dd6b57dd99bbc41fc09dc8f6cdcce76d9e413f021ff14cc03232"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/final/session/CoreCLR/candidate/result/report.json",
+      "bytes": 2023,
+      "sha256": "c3533e2196494589ff151bbb8e764db46ca19700ec72ac74ecd8229681d74f11"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/final/verify/run.json",
+      "bytes": 3148,
+      "sha256": "6efab0a334d1a28523edc7a0874bec1d13a81c5620d407a8db1445650f83b765"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/final/verify/CoreCLR/baseline/result/report.json",
+      "bytes": 52922,
+      "sha256": "b1e72910967b6ed91ab6cd3442eb079ff0e4b8fdaf7f3de28058f15f61366add"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/final/verify/CoreCLR/candidate/result/report.json",
+      "bytes": 55778,
+      "sha256": "c8c93b1e3bbffc78a07c518980fe19456990003670a297989f787f5cecc2d858"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/final-native/cost/run.json",
+      "bytes": 2953,
+      "sha256": "cab764375b851a6ebcd557d500fca8960015da56d61b26a5af1a2968ed8f63e4"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/final-native/cost/NativeAOT/baseline/result/report.json",
+      "bytes": 27215,
+      "sha256": "2837bff6e26af451bea409e85d6510bab22fd515ae7afed6ccdc03f18b9f953a"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/final-native/cost/NativeAOT/candidate/result/report.json",
+      "bytes": 27166,
+      "sha256": "302d321cb1a67ecef7ea1d97fcdbea5c716245b8c025815d872a8c38d6bcf739"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/final-native/verify/run.json",
+      "bytes": 2966,
+      "sha256": "d243e52da70045bc482f600b6b9489d13831331df3a69206aa61ad255ca0590c"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/final-native/verify/NativeAOT/baseline/result/report.json",
+      "bytes": 52927,
+      "sha256": "58fb0b02350c5a67623df4e7a1e14bc4f6a961dd3b5ae3667a98e88d0032cef4"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/final-native/verify/NativeAOT/candidate/result/report.json",
+      "bytes": 55783,
+      "sha256": "34454115434111958f2fbaf705908658b46f3fa634dbaa4be5e966baacb20b45"
+    },
+    {
+      "path": "stage13-ecs-structure-v3/completion.json",
+      "bytes": 16764,
+      "sha256": "3928d4c30a920c7946992ef0cb0c307c3be4d080ce0effb1d6d152d86aa53771"
+    }
+  ],
+  "scope": "Only this Stage13 private build/source/product/CLI caches and redundant stdout/logs. Shared tools/NuGet and other tasks untouched. Raw success/failure reports, source/product SHA and run ledgers retained unchanged."
+}

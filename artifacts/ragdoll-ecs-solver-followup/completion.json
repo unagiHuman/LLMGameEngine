@@ -1,0 +1,105 @@
+{
+  "status": "passed",
+  "fourImprovementsImplemented": true,
+  "generalEcsChecks": 358,
+  "coreJobsChecks": 199,
+  "mathSafetyChecks": 15,
+  "physicsIslandChecks": 642,
+  "physicsIslandOriginalHashMatches": 112,
+  "shortRouteChecksPerStage": 229,
+  "fullSceneChecksPerStage": 772,
+  "old641": 175,
+  "old642": 175,
+  "legacyCcdResume": 1,
+  "legacyCcdOriginalMatches": 2,
+  "source": "source.json",
+  "executedProducts": [
+    "products-before.json",
+    "products-ecs-stage.json",
+    "products-math-stage.json",
+    "products-island-before.json",
+    "products-after.json"
+  ],
+  "comparison": "comparison.json",
+  "reports": [
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-ecs-solver-followup\\before\\report.json",
+      "bytes": 20068,
+      "sha256": "0c439fcf0107a6753bddf83b17fab7bdf5f05b88a923a5defc60ad2d55a86aa3"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-ecs-solver-followup\\ecs-stage\\report.json",
+      "bytes": 20157,
+      "sha256": "a759dd6c8143635d856708d2f41b5deaed0c7f517c1d15ce6941aa664694b32a"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-ecs-solver-followup\\math-stage\\report.json",
+      "bytes": 20113,
+      "sha256": "730147574b6978c7ed266e07b8b6b6a7133008a1b6460e2c17838baad31566c2"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-ecs-solver-followup\\after\\report.json",
+      "bytes": 20122,
+      "sha256": "66c0f8d4fb272764200392b2673aaf28dc16d73bb80cda06ea0d9e3ce67c7aaa"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-ecs-solver-followup\\scene-ecs-stage\\report.json",
+      "bytes": 90570,
+      "sha256": "c663af0aed4adf16477cbd90deaf5368f1b5d2681e3a4580131df8351dccc08d"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-ecs-solver-followup\\scene-final\\report.json",
+      "bytes": 90587,
+      "sha256": "797bd0bdb1111e1625842f3f73dcf183b8b5460c85a9017eabf6ebc05a44de00"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-ecs-solver-followup\\ecs-focused\\report.json",
+      "bytes": 34754,
+      "sha256": "2d8f334fa4ee263b570e5f52bf9e95d0481b57c90b99ad19552b5e5dc37da5cb"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-ecs-solver-followup\\jobs-focused.json",
+      "bytes": 8924,
+      "sha256": "ba1883ba02b6e59b4dacdac032eb0572d99245a492a63aaa5bb72827125d971d"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-ecs-solver-followup\\math-focused\\report.json",
+      "bytes": 23331,
+      "sha256": "4a9dd50978054c80f7da90c857eb6372755da0d35d8b396ea010b3fd4d889bd3"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-ecs-solver-followup\\island-before.json",
+      "bytes": 1989,
+      "sha256": "6e5d7326c413ef1c4debc77159e05e0027b0c21e76a9025b58af5cc801811603"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-ecs-solver-followup\\island-after.json",
+      "bytes": 1961,
+      "sha256": "96d98a1db3ec68ac19ff3c276ba588c3c0177a1f597148b76c75256c5442ece3"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-ecs-solver-followup\\island-focused.json",
+      "bytes": 59002,
+      "sha256": "d89e099075873c9594fb99e6d9bf49dea629d0c59f190c16d2d48ebcc1d0bccb"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-ecs-solver-followup\\old641\\report.json",
+      "bytes": 16566,
+      "sha256": "6ae43ab469d71b5036f45c5599b8689cba01d3f804905d28f0fc6986e8beaf03"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-ecs-solver-followup\\old642\\report.json",
+      "bytes": 16937,
+      "sha256": "a48e3b4cae54c968d7db8fe269c5e103c100918d03e7d36f6194c323ca950ec3"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-ecs-solver-followup\\legacy-ccd\\report.json",
+      "bytes": 3294,
+      "sha256": "2853f43a1f342f8f15920326383c9fc30f6d5baf2d67784a1143d78f80b21d33"
+    }
+  ],
+  "cacheCleanup": "cleanup.json",
+  "stable64HzVerified": false,
+  "gpuConsoleNativeSdkFullOldSuitesSoak": "not run",
+  "remaining": "Mixed-scene >15.625ms tails, current-pose joint/contact numeric work and serial Joint position phase. No uniform CPU speedup claim for this single short mixed-scene window."
+}

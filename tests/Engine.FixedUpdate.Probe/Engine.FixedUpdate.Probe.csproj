@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Engine.Gameplay.Browser.Runtime/Engine.Gameplay.Browser.Runtime.csproj" />
+    <ProjectReference Include="../../src/Engine.Gameplay.Windows/Engine.Gameplay.Windows.csproj" />
+    <ProjectReference Include="../../src/Engine.Physics/Engine.Physics.csproj" />
+    <Compile Include="../../src/Engine.Gameplay.Browser/BrowserExports.cs" Link="BrowserExports.cs" />
+    <Compile Include="../../src/Samples.GravityGate/GravityGateModule.cs" Link="GravityGateModule.cs" />
+  </ItemGroup>
+</Project>

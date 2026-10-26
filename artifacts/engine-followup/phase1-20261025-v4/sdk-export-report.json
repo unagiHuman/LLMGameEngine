@@ -1,0 +1,250 @@
+{
+  "schemaVersion": 1,
+  "status": "failed",
+  "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\artifacts\\binary-sdk\\EngineSdk-consolidation-v4",
+  "nugetContentHashTools": [
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\.tools\\dotnet\\sdk\\10.0.401\\NuGet.Common.dll",
+      "sha256": "537a15963cf134fc30e1314007cb276778309beb7672d4735d32fa8b022536b5"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\.tools\\dotnet\\sdk\\10.0.401\\NuGet.Versioning.dll",
+      "sha256": "adda58969d521ba89cbd47c3c1de03198403b23d7ffde9c98edf41be197001ba"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\.tools\\dotnet\\sdk\\10.0.401\\NuGet.Frameworks.dll",
+      "sha256": "cb7aa8739f1e2fb4db7f021f89dc1951e8476e521a9679cbc2cf575524a2bf23"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine\\.tools\\dotnet\\sdk\\10.0.401\\NuGet.Packaging.dll",
+      "sha256": "634860396d6941beb5b007ff0e467e3817b4582dd8e7a15ab089fa6aec66375c"
+    }
+  ],
+  "bundles": [
+    {
+      "family": "gravity",
+      "runtime": "CoreCLR",
+      "inputKey": "95bc3e5a8f2151599a4918428833cc47dfbd16ee484782f3130b1fade7bcb727",
+      "cacheHit": false,
+      "projects": [
+        "Engine.Core",
+        "Engine.Gameplay.Development",
+        "Engine.Gameplay.Windows",
+        "Engine.Gameplay",
+        "Engine.Reload.CoreClr",
+        "Engine.Reload",
+        "Engine.Rendering.Vulkan",
+        "Engine.Rendering"
+      ]
+    },
+    {
+      "family": "gravity",
+      "runtime": "NativeAOT",
+      "inputKey": "2850d08cf31428322453a207b7238610eea009ede9961a86d4e1e70f8448a3a7",
+      "cacheHit": false,
+      "projects": [
+        "Engine.Core",
+        "Engine.Gameplay.Development",
+        "Engine.Gameplay.Windows",
+        "Engine.Gameplay",
+        "Engine.Reload",
+        "Engine.Rendering.Vulkan",
+        "Engine.Rendering"
+      ]
+    },
+    {
+      "family": "physics",
+      "runtime": "CoreCLR",
+      "inputKey": "f0567dc401ba8e451940ebad5f4e1d7f36a7fe1db2244a9fc9efc5c89d9b988a",
+      "cacheHit": false,
+      "projects": [
+        "Engine.Contracts",
+        "Engine.Core",
+        "Engine.Development",
+        "Engine.Gameplay",
+        "Engine.Physics.Session",
+        "Engine.Physics",
+        "Engine.Reload.CoreClr",
+        "Engine.Reload",
+        "Engine.Rendering.Vulkan",
+        "Engine.Rendering",
+        "Engine.Simulation"
+      ]
+    },
+    {
+      "family": "physics",
+      "runtime": "NativeAOT",
+      "inputKey": "a4022aada26d34c916cd51011b14495906a5a63bc1a295691e5556c4bb7d0d07",
+      "cacheHit": false,
+      "projects": [
+        "Engine.Contracts",
+        "Engine.Core",
+        "Engine.Development",
+        "Engine.Gameplay",
+        "Engine.Physics.Session",
+        "Engine.Physics",
+        "Engine.Rendering.Vulkan",
+        "Engine.Rendering",
+        "Engine.Simulation"
+      ]
+    },
+    {
+      "family": "scene",
+      "runtime": "CoreCLR",
+      "inputKey": "ff3b59d91069fc3465f662760b9a3b104a9cdf04c8518e3125bdd3a57cf5692f",
+      "cacheHit": false,
+      "projects": [
+        "Engine.Assets",
+        "Engine.Contracts",
+        "Engine.Core",
+        "Engine.Gameplay.Scene",
+        "Engine.Gameplay",
+        "Engine.Physics.Session",
+        "Engine.Physics",
+        "Engine.Rendering.Vulkan",
+        "Engine.Rendering",
+        "Engine.Simulation"
+      ]
+    },
+    {
+      "family": "scene",
+      "runtime": "NativeAOT",
+      "inputKey": "ff3b59d91069fc3465f662760b9a3b104a9cdf04c8518e3125bdd3a57cf5692f",
+      "cacheHit": true,
+      "projects": [
+        "Engine.Assets",
+        "Engine.Contracts",
+        "Engine.Core",
+        "Engine.Gameplay.Scene",
+        "Engine.Gameplay",
+        "Engine.Physics.Session",
+        "Engine.Physics",
+        "Engine.Rendering.Vulkan",
+        "Engine.Rendering",
+        "Engine.Simulation"
+      ]
+    },
+    {
+      "family": "scene-window",
+      "runtime": "CoreCLR",
+      "inputKey": "07eed4a1773efed62ea9f0d98b8cc43464d0e76c0f0bc8cca18e7642e1feac84",
+      "cacheHit": false,
+      "projects": [
+        "Engine.Assets",
+        "Engine.Contracts",
+        "Engine.Core",
+        "Engine.Gameplay.Scene",
+        "Engine.Gameplay",
+        "Engine.Physics.Session",
+        "Engine.Physics",
+        "Engine.Platform.Windows",
+        "Engine.Rendering.Vulkan",
+        "Engine.Rendering",
+        "Engine.Simulation"
+      ]
+    },
+    {
+      "family": "scene-window",
+      "runtime": "NativeAOT",
+      "inputKey": "07eed4a1773efed62ea9f0d98b8cc43464d0e76c0f0bc8cca18e7642e1feac84",
+      "cacheHit": true,
+      "projects": [
+        "Engine.Assets",
+        "Engine.Contracts",
+        "Engine.Core",
+        "Engine.Gameplay.Scene",
+        "Engine.Gameplay",
+        "Engine.Physics.Session",
+        "Engine.Physics",
+        "Engine.Platform.Windows",
+        "Engine.Rendering.Vulkan",
+        "Engine.Rendering",
+        "Engine.Simulation"
+      ]
+    }
+  ],
+  "packages": [
+    {
+      "name": "microsoft.aspnetcore.app.runtime.win-x64",
+      "version": "10.0.12",
+      "contentHash": "W017+ITNnqIsYwmtQllvLTKbEDA86hEsrHCgLVoHutuhngNEFacJHEHoHrcOUZXDS11fcpeZ+3vc09Ugg3npAQ=="
+    },
+    {
+      "name": "microsoft.dotnet.ilcompiler",
+      "version": "10.0.12",
+      "contentHash": "AawF393Q+VkdrnrnI1gu612zh5iqpa1AGSvnKCQ3IkMgSKJXIQbO1sXYRgEzOU4f0cPZ6MaCCF29xZSGWlmbuQ=="
+    },
+    {
+      "name": "microsoft.dotnet.ilcompiler.llvm",
+      "version": "10.0.0-rc.1.26357.1",
+      "contentHash": "XrIZBfXRkiJX15BQUuMKui65GzhFtS/xfTvt0ueWup0kPvwIma4xXyS9aJJkcqsBrU8vHttcNREOx1rdg/WCKw=="
+    },
+    {
+      "name": "microsoft.dotnet.platformabstractions",
+      "version": "3.1.6",
+      "contentHash": "jek4XYaQ/PGUwDKKhwR8K47Uh1189PFzMeLqO83mXrXQVIpARZCcfuDedH50YDTepBkfijCZN5U/vZi++erxtg=="
+    },
+    {
+      "name": "microsoft.extensions.dependencymodel",
+      "version": "9.0.9",
+      "contentHash": "fNGvKct2De8ghm0Bpfq0iWthtzIWabgOTi+gJhNOPhNJIowXNEUE2eZNW/zNCzrHVA3PXg2yZ+3cWZndC2IqYA=="
+    },
+    {
+      "name": "microsoft.net.illink.tasks",
+      "version": "10.0.12",
+      "contentHash": "xi+BDjFpW+Sb+MHFHaH6Y/gV9I8BluFwRXc1QyCdoZbIK26eNiBeFuMTe/FMwc33G1wdHCyDg7CVTmb8OdQrMQ=="
+    },
+    {
+      "name": "microsoft.netcore.app.runtime.nativeaot.win-x64",
+      "version": "10.0.12",
+      "contentHash": "MPm78CKSJf8Sb0nbXgvzedp2uwFQX4JONl618NhEeAEznK9JLzQ6ETfJZ+UcoW5ScTqa27a+JGQDXD3bUAMTrA=="
+    },
+    {
+      "name": "microsoft.netcore.app.runtime.win-x64",
+      "version": "10.0.12",
+      "contentHash": "H3eh1w8Yevp6yO2+R3zbOPfwJ1vs2c/5PKa1ez7igGCF8EIycnzZr8gTjeVBAKjCPbyGuOdMSazLUnNqMsfTkw=="
+    },
+    {
+      "name": "microsoft.windows.sdk.cpp",
+      "version": "10.0.26100.9169",
+      "contentHash": "357SoEk5j07H8CcCiV15QQHGrIzreYcnVd52DXoz7VIONQgfz79bnKfjw7l3fEwE+xfVKsioBgkEtZDGm2Vt2Q=="
+    },
+    {
+      "name": "microsoft.windows.sdk.cpp.x64",
+      "version": "10.0.26100.9169",
+      "contentHash": "8KWwf4LS3WpgHeEjn8MotdjxP9+umniNJhTcnIo+gEI4l5ebzwzmz+NXw8AgF5aetT+Yn5a3EwaJQem/G6hv6g=="
+    },
+    {
+      "name": "microsoft.windowsdesktop.app.runtime.win-x64",
+      "version": "10.0.12",
+      "contentHash": "VsVtDEmt6l3gyhSs1G6B2u5BJoW2a7p9S4Kllui9YZv8jEwnlfpxpcZm9U3Wuc29zvw7iQ7bwddsc36KvGtwwg=="
+    },
+    {
+      "name": "runtime.browser-wasm.microsoft.dotnet.ilcompiler.llvm",
+      "version": "10.0.0-rc.1.26357.1",
+      "contentHash": "aSmhsGDMsAnMPxT18btcanqanmc0VWTHyQ1lRuJZCtT9ivRu9s0HhG4VWXcXSUs3kDNEY75Ps7DEiI48gnTl5A=="
+    },
+    {
+      "name": "runtime.win-x64.microsoft.dotnet.ilcompiler",
+      "version": "10.0.12",
+      "contentHash": "clsgU9GnioCJ+PBzQTCoJHxLXRU+7O/BzYrwRT8CUP7jgyYjNgJmNsQ/kbzAA7MG5kDvFoFvIBGHGzYdINh/EQ=="
+    },
+    {
+      "name": "runtime.win-x64.microsoft.dotnet.ilcompiler.llvm",
+      "version": "10.0.0-rc.1.26357.1",
+      "contentHash": "zyb5LZvJAEy8P0LNhhy6iNtj36HCrHkpITm6HJK+XN/oleyiUKcSJvy2zw49QTgHLq61WqbKk8U7j4HFwz1zcA=="
+    },
+    {
+      "name": "silk.net.core",
+      "version": "2.23.0",
+      "contentHash": "D7AT/nnwlB+4RZ84XY8QNGBZMJI5z9l4CSSETIJ1wCfRJzRt/341y3MRZ4HbnFz4r/IGaWOEZr86iE+0/65yyQ=="
+    },
+    {
+      "name": "silk.net.vulkan",
+      "version": "2.23.0",
+      "contentHash": "3/irtlSWXZ3eTi8N6nelI6L34NTB8ZJHpqVMNzZx2aX7Ek9YEQ34NoQW8/Tljrtmkg8KRhHW8hKTEzZaKV8PgA=="
+    }
+  ],
+  "sourceFiles": 0,
+  "diagnostic": "Engine source/tool/package inputs changed during game build; previous products remain available."
+}

@@ -107,7 +107,7 @@ public sealed partial class EcsWorld
                 var entity = ReadEntity(ref reader); world.ValidateDefinition(entity);
                 if (!storage.ById.TryAdd(entity.Id, index)) throw new EcsException("ECS_ENTITY_DUPLICATE");
                 storage.Identities.Add(index, new(entity.Id, entity.Name));
-                foreach (var component in entity.ComponentSpan) SetValue(storage, index, component);
+                foreach (var component in entity.ComponentSpan) world.SetValue(storage, index, component);
             }
         }
         int freeCount = reader.Count(limits.EntityCapacity); int previousFree = -1;

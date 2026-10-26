@@ -62,11 +62,13 @@ public sealed partial class RigidContactWorld
     // This entry point is only for a RigidDynamicsWorld's private, accepted
     // topology. IDs/indices and planes are owned immutable authoring values;
     // current pose, velocity and momentum still receive every original check.
-    // No input body array escapes or is modified, and no geometry is cached.
+    // No input body array escapes or is modified. A restricted owner's optional
+    // Plane-row provider is called only after all current validation/filtering.
     internal static RigidContact[] ContactsForAcceptedTopology(ContactBody[] bodies,
         RigidPlane[] planes, Dictionary<uint, int> indices, IReadOnlySet<(uint, uint)> excluded, int bodyCapacity = MaximumBodies,
         Func<uint, uint, bool>? physicalAllowed = null, RigidSpatialIndex? index = null,
-        int contactCapacity = RigidDynamicsWorld.MaximumCache, int candidateCapacity = int.MaxValue)
+        int contactCapacity = RigidDynamicsWorld.MaximumCache, int candidateCapacity = int.MaxValue,
+        Func<ContactBody, RigidPlane, RigidContact[]>? planeRowProvider = null)
     {
         // A subset, reordered ID array, or new topology must keep the original
         // complete construction/validation path and its diagnostic order.
@@ -95,7 +97,7 @@ public sealed partial class RigidContactWorld
                 canonical[i] = body;
             }
         }
-        return BuildContacts(canonical, planes, indices, excluded, physicalAllowed, index, validatedBodies: true, contactCapacity, candidateCapacity);
+        return BuildContacts(canonical, planes, indices, excluded, physicalAllowed, index, validatedBodies: true, contactCapacity, candidateCapacity, planeRowProvider);
     }
 
     private static void ValidatePlane(RigidPlane plane)
@@ -145,25 +147,32 @@ public sealed partial class RigidContactWorld
     private static RigidContact[] BuildContacts(ContactBody[] bodies, RigidPlane[] planes,
         Dictionary<uint, int> indices, IReadOnlySet<(uint, uint)>? excluded,
         Func<uint, uint, bool>? physicalAllowed = null, RigidSpatialIndex? index = null, bool validatedBodies = false,
-        int contactCapacity = RigidDynamicsWorld.MaximumCache, int candidateCapacity = int.MaxValue)
+        int contactCapacity = RigidDynamicsWorld.MaximumCache, int candidateCapacity = int.MaxValue,
+        Func<ContactBody, RigidPlane, RigidContact[]>? planeRowProvider = null)
     {
         var contacts = new List<RigidContact>();
         bool boundedShapes = bodies.Any(b=>b.Geometry is not null);
         if (!validatedBodies) ValidatePairBodies(bodies);
         index ??= new RigidSpatialIndex(); index.Sync(bodies);
-        foreach (var pair in index.PairsBounded(physicalAllowed, false, candidateCapacity))
+        var pairs = index.PairsBounded(physicalAllowed, false, candidateCapacity);
+        if (RigidContactBatchScope.Current is not { } batch
+            || !batch.TryAppendPairs(pairs, bodies, indices, excluded, contacts, boundedShapes, contactCapacity))
         {
-            if (excluded?.Contains((pair.BodyA,pair.BodyB)) == true) continue;
-            var a = bodies[indices[pair.BodyA]]; var b = bodies[indices[pair.BodyB]];
-            contacts.AddRange(a.Geometry is null && b.Geometry is null ? RigidCollision.Between(a.State, b.State) : RigidShapeCollision.BetweenOverlappingRoots(a, b));
-            if ((boundedShapes || contactCapacity != RigidDynamicsWorld.MaximumCache) && contacts.Count > contactCapacity)
-                throw new RigidBodyException(boundedShapes ? "SHAPE_CONTACT_COUNT" : "WORLD_SCALE_CONTACT_COUNT");
+            foreach (var pair in pairs)
+            {
+                if (excluded?.Contains((pair.BodyA,pair.BodyB)) == true) continue;
+                var a = bodies[indices[pair.BodyA]]; var b = bodies[indices[pair.BodyB]];
+                contacts.AddRange(a.Geometry is null && b.Geometry is null ? RigidCollision.Between(a.State, b.State) : RigidShapeCollision.BetweenOverlappingRoots(a, b));
+                if ((boundedShapes || contactCapacity != RigidDynamicsWorld.MaximumCache) && contacts.Count > contactCapacity)
+                    throw new RigidBodyException(boundedShapes ? "SHAPE_CONTACT_COUNT" : "WORLD_SCALE_CONTACT_COUNT");
+            }
         }
         foreach (var body in bodies) if (!body.IsStatic) foreach (var plane in planes)
         {
             if (excluded?.Contains((Math.Min(body.State.Definition.Id,plane.Id),Math.Max(body.State.Definition.Id,plane.Id))) == true) continue;
             if (physicalAllowed is not null && !physicalAllowed(Math.Min(body.State.Definition.Id, plane.Id), Math.Max(body.State.Definition.Id, plane.Id))) continue;
-            contacts.AddRange(body.Geometry is null ? RigidCollision.AgainstPlane(body.State, plane) : RigidShapeCollision.AgainstPlane(body, plane));
+            contacts.AddRange(planeRowProvider is not null ? planeRowProvider(body, plane)
+                : body.Geometry is null ? RigidCollision.AgainstPlane(body.State, plane) : RigidShapeCollision.AgainstPlane(body, plane));
             if ((boundedShapes || contactCapacity != RigidDynamicsWorld.MaximumCache) && contacts.Count > contactCapacity)
                 throw new RigidBodyException(boundedShapes ? "SHAPE_CONTACT_COUNT" : "WORLD_SCALE_CONTACT_COUNT");
         }

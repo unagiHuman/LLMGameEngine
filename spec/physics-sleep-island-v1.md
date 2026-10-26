@@ -1,0 +1,53 @@
+# 大規模WorldのSleep・Island契約
+
+2026-10-09。明示Test1024／Test4096の独立Island準備と、flat Scale Worldの限定全Sleep処理を改善する。権威ある数値、固定Tick、旧codec・容量・拒否条件を維持する。実測と確認の現在地は[進捗](../plans/physics-large-world-progress.md)へ記録する。
+
+## 全Sleepの受理証明
+
+Test256／Test1024／Test4096、Sleepあり、Sphere／Boxの単純形状とPlaneの限定構成を対象とする。正常Stepが全数値・最終残差・Activity・Triggerを検査して受理し、全DynamicがQuietTicks上限までSleep、速度・角運動量0、warm cache0の場合にだけ私有証明を発行する。Joint、kinematic、CCD、Mesh、安定化、JointTypes／JP64、Controller政策・回復経路は対象外。
+
+証明はexact owner、失効token、immutable Body page、Tick、Settings／profile、Sleep・Joint・cache・Trigger・terrain・material・filter・pending targetの私有所有へ束縛する。受理Bodyの配列参照やTickだけを証明にしない。公開Forkは正常な受理状態からのみ再束縛して継承する。内部編集候補は継承せず、Body受理、Restore、target変更で失効する。外部Load、初期constructor、公開SaveによってStepの証明を発行しない。
+
+入力列の取得・件数・ID・Dynamic対象・外力とoffsetの全検査、およびTick上限は従来どおり先に検査する。wrench／impulseが1件でもあれば通常経路へ戻る。StepJobsは仕事が0件でもschedulerの寿命、busy、worker内再入を検査する。
+
+証明が一致する空入力TickではBody／Sleep／warm／geometryを保持し、Tickを一つ進めて旧順のTrigger Stayを返す。完全結果と次の証明を用意してから公開し、数値積分・Solver・dense Body detachを省く。Query用proxyは維持する。公開`LastIdleTickSkipped`とBody page統計で実採用を観測でき、これらはSave外の診断値である。
+
+## 正確な保存長
+
+内部`MeasureSnapshotLength`が通常の完全payload writerによる検査と正確な長測定に成功した場合、その長を上記の所有証明へ束縛できる。その後の全Sleep Tickでは固定幅Tick以外の保存値が変わらないため、同じ長と上限を再利用する。測定済み長のないowner、Load／Restore／編集後、通常Step後は従来の完全writerで測る。`LastSnapshotLengthReused`で採用を観測する。
+
+公開Saveは従来の全意味検査・容量検査・完全byte列・SHA生成を維持し、この内部省略を使用しない。外部Loadも完全canonical検査を維持する。未保存状態のForkと途中失敗で、受理原本・保留入力・RNG・証明を変更しない。
+
+## Islandの仕事量
+
+各IslandのBody scratchは、そのDynamicと拘束が参照するrigid endpointだけを集める。world indexを昇順に並べ、BinarySearchでlocal indexへ対応付ける。各IslandごとのWorld全長map初期化・全World列走査を除き、元のBody ID順を保つ。Plane／Meshは従来の合成proxyを読み、共有Staticは私有copyとして読む。coordinatorはDynamicの数値と担当拘束行だけを旧Island順でmergeする。
+
+Test1024／Test4096の16以上の独立Islandは、最大worker数の連続区間Jobへまとめる。区間内は旧Island順で実行し、区間の最初の失敗とschedulerの最小Job IDで、元の最小失敗Islandを選ぶ。全区間の完了後にだけmergeする。16未満と旧profileは元の各Island Job方式を維持する。
+
+`LastSolverJobStatistics.VelocityIslandJobs`／`PositionIslandJobs`は処理した論理Island作業数を維持する。新`VelocityJobRanges`／`PositionJobRanges`は実際にscheduleしたJob数を示す。`MaxIslandCount`をJob数と取り違えない。
+
+## 部分activeと限界
+
+### 同値位置反復とTick内の数値検査
+
+Test1024／Test4096の単純Sphere／Box／Plane、Joint／CCD／kinematic／Mesh／安定化／Controller／JP64／JointTypesなしに限定し、既存Legacy preparation切替が無効な場合に適用する。位置memoはserialかSleepありの経路だけで、Sleepなしの位置Jobsは従来経路を維持する。これにより元のscheduler検査を省略・追加しない。
+
+私有Tick bufferを4substepで使い回すが、各PositionSolve入口で証明を失効する。元の位置passが完全成功した後、全BodyのDefinition・位置・回転・速度・角運動量・Geometry参照・Static／kinematic・追加rate／contextとSleep全fieldの前後一致を確認する。次pass入口で同じ完全入力を再確認し、残りの私有passが変更・callback・scheduleを含まないことから残り回数をまとめて省く。論理16反復と最終の接触／Joint残差検査は維持する。`LastNoChangePositionIterationCount`は正常Tickで省略した実passの数で、保存状態には含めない。Jobsの`SerialPositionIterations`は実行したpassを数え、省略分はこの新counterで別に示す。
+
+Tick内の数値検査receiptは入力列の全検査と全Sleep判定の後に開始し、成功した完全Body値と厳密Angular検査の有無を保持する。変更Bodyは再検査し、厳密Angular検査を未完了のentryを厳密問い合わせへ流用しない。ThreadStaticでworkerの検査とは分離し、成功・例外のどちらでもStep終了時に破棄する。外部Load・公開Save、入力iteratorや後続ECS callbackへ持ち越さない。接触・warm・Activity・Trigger・全体容量の検査は従来どおり行う。
+
+### 静止BodyのPlane接触行
+
+同じ限定primitive profileのcoordinatorだけが、成功したBody／Plane行を再利用する。Bodyの完全State・Geometry参照・Static／kinematic・追加rate／context、PlaneのID／Normal／Offsetがすべて一致した場合に、接触配列または空配列を読む。正規化後のNormalやposeだけを一致証明にしない。全Bodyのcanonical数値検査、現在の除外pairとfilter、hit時のPlane検査とIDguard、接触総数上限、最終整列と残差を維持する。失敗したNarrowphaseを記録しない。Materialの応答やSleep／wakeの結果をこの行へ保存しない。
+
+表はaccepted Body数×Plane数以下で、同じIDの行を置換する。accepted topologyのindices／Plane所有参照が変われば新しい表、Restoreでは失効する。immutableな行を公開せず、assembled contactへvalueをコピーする。Forkは別wrapperで共有し、成功行を書き換える前にdictionaryを分離する。workerへこのownerのproviderを渡さない。公開Load／Saveの全canonical検査も維持し、その際にできる行は純粋な幾何結果であって全Sleepや数値検査のauthority proofではない。
+
+`LastPlaneContactRowBuildCount`／`LastPlaneContactRowReuseCount`は正常Tickで実計算／再利用した行の数を示す。全Sleep省略Tickは両0。公開Forkは観測値をコピーし、保存には含めない。
+
+大規模WorldでJointがなく、完全接触検査の結果が空の場合、Activityの位置反復は候補を変更しないため、その反復のIsland別処理を省く。接触があれば従来の各Island順へ戻り、先行Islandの補正後のgeometryを再計算する。Sleep graph、分裂・合流・wake、最終残差の全検査は維持する。
+
+部分activeでは全Bodyのdense copy、数値検査、Sleep graph、全体の保存整合・ECS mirrorなどがまだ残る。全Sleepの短縮を、active数だけに比例する一般Solverや接触集中時の高速化の証明にはしない。Joint／CCD／Controllerの大規模化、密な接触、Game／Lab／Console／SDK接続と長時間の64Hzは別の受入である。
+
+### ECS identityの順
+
+EntityId／ComponentId／FieldIdの比較は、固定幅小文字UUID D形式のOrdinal順を維持する。Guidのa／b／cの数値順と後続byte順は同じ順序で、比較ごとの文字列生成を要しない。Guid.Emptyを含む同値0と比較の符号を保持する。Parse／表示・等値・hash・registry fingerprint・保存形式は従来どおり。変更pageの選択、RNG／FIFO、TriggerやQueryの物理ID順の変更には使わない。

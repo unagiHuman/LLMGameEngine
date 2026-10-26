@@ -1,0 +1,14 @@
+{
+  "status": "passed",
+  "scope": "Only this task private source mirrors, bin/obj, restore and CLI cache deleted. Source/product metadata and both short reports retained; all runner/scheduler Close completed before removal.",
+  "deletedTarget": "artifacts/physics-coupled-solve-cost/.work",
+  "deletedFiles": 731,
+  "deletedBytes": 27173393.0,
+  "deletedDirectories": 108,
+  "checks": [
+    "resolved absolute target strictly within task",
+    "all ancestors/descendants have no reparse point",
+    "target absent after removal"
+  ],
+  "retained": "Accepted original snapshots/report, previous small evidence, shared .tools and NuGet junction/target"
+}

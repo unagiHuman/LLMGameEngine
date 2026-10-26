@@ -1,0 +1,885 @@
+{
+  "capturedAt": "2026-10-25T11:46:46.6173682+09:00",
+  "engine": "e1e69ae98ccbc33ff8e271bf593329336cf87c44",
+  "refs": [
+    {
+      "ref": "refs/heads/codex/binary-game-sdk",
+      "head": "85bcd912bb7f2cfa440df26889a88ae8848b1ab4",
+      "date": "2026-10-07T14:02:42+09:00",
+      "ahead": 0,
+      "behind": 228,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/build-speed",
+      "head": "ad78a1e1d6ea4809a72ad75580d2ebc139d5c590",
+      "date": "2026-10-06T18:06:22+09:00",
+      "ahead": 0,
+      "behind": 234,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/build-speed-validation",
+      "head": "88d3d69a3cdac0c6a2d20987ff585e0c8ecb669d",
+      "date": "2026-10-06T18:57:16+09:00",
+      "ahead": 0,
+      "behind": 233,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/console-rebuild-speed",
+      "head": "0b31c93cdfa0ff7c7074a556c1d8f252d905c989",
+      "date": "2026-10-06T21:55:22+09:00",
+      "ahead": 0,
+      "behind": 232,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/console-rebuild-validation-speed",
+      "head": "f582d4da80f19e2f694019b869b4019709f487bf",
+      "date": "2026-10-06T23:52:39+09:00",
+      "ahead": 0,
+      "behind": 231,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/deterministic-physics-plan",
+      "head": "cdba8f3b09aec8a28ee9fc997b071376f875726c",
+      "date": "2026-10-06T00:07:30+09:00",
+      "ahead": 0,
+      "behind": 235,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/game-engine-build-separation",
+      "head": "4d9fe1be1bbff055e6073fb6db0212cbffa22856",
+      "date": "2026-10-07T02:14:55+09:00",
+      "ahead": 0,
+      "behind": 230,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/integration-vfx-20261009-main-start",
+      "head": "095e02a571ff0be02cada79b607ca3b5b903fcc9",
+      "date": "2026-10-08T16:08:46+09:00",
+      "ahead": 0,
+      "behind": 226,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/integration-vfx-20261009-physics",
+      "head": "1734f5fa02cdc24eca63e6a77e8640ad3c419c09",
+      "date": "2026-10-09T00:20:37+09:00",
+      "ahead": 0,
+      "behind": 196,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/integration-vfx-20261009-render",
+      "head": "1b2d6a6e3f7f253a9143a97231b97d181040adb3",
+      "date": "2026-10-09T00:20:38+09:00",
+      "ahead": 0,
+      "behind": 218,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/integration-vfx-20261009-root",
+      "head": "c758f1d0b0cbcfe31a183f3c79bb5975b0c21c53",
+      "date": "2026-10-09T00:20:37+09:00",
+      "ahead": 0,
+      "behind": 234,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/lantern-trail-delivery",
+      "head": "c0547f4b391839f469063b4687d3c3c05511d486",
+      "date": "2026-10-18T00:31:23+09:00",
+      "ahead": 4,
+      "behind": 61,
+      "worktrees": [],
+      "recommendation": "保持",
+      "reason": "ゲーム／実験の固有履歴。共通変更だけ別途抽出",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/lantern-trail-gpu-view",
+      "head": "ca4c51f30cc226a0380a3cd6ea9a1379641ba5e1",
+      "date": "2026-10-17T21:30:50+09:00",
+      "ahead": 0,
+      "behind": 61,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/learning-walk-experiment",
+      "head": "6349ab311fdd910436192d80cd46741e25ed2107",
+      "date": "2026-10-25T11:10:00+09:00",
+      "ahead": 1,
+      "behind": 219,
+      "worktrees": [
+        "C:/Users/tiger/UnityProj/LLMGameEngine"
+      ],
+      "recommendation": "保持",
+      "reason": "統合先／保護対象／別checkoutで作業中",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/llm-collect-game",
+      "head": "16ceb55aa3c186a407faa5fd23f2d114f3259533",
+      "date": "2026-10-17T17:46:52+09:00",
+      "ahead": 0,
+      "behind": 65,
+      "worktrees": [
+        "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/llm-collect-game"
+      ],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/local-main-integration-20261011",
+      "head": "a2ebd6515f31437a3bd4c4ce4543ef06a3bdd689",
+      "date": "2026-10-11T09:56:05+09:00",
+      "ahead": 0,
+      "behind": 76,
+      "worktrees": [
+        "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/main-integration-20261011"
+      ],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/local-snapshot-graphics-overlay-20261011-initial",
+      "head": "bcbf2bcd53fede1e5ea628fe303546cb10135612",
+      "date": "2026-10-11T09:36:49+09:00",
+      "ahead": 1,
+      "behind": 230,
+      "worktrees": [],
+      "recommendation": "engine へ載せ直す候補",
+      "reason": "engine外の履歴あり。差分を確認し共通変更だけ小さく取り込む",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/local-snapshot-root-20261011-final",
+      "head": "07db7dc82dca759a9221152bde380600c57fd1a9",
+      "date": "2026-10-11T09:44:18+09:00",
+      "ahead": 0,
+      "behind": 230,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/local-snapshot-root-20261011-initial",
+      "head": "3714cc8c6c1a108335bf7493bd90549f08cf6233",
+      "date": "2026-10-11T09:36:46+09:00",
+      "ahead": 0,
+      "behind": 231,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/local-snapshot-root-20261011-stopped",
+      "head": "07db7dc82dca759a9221152bde380600c57fd1a9",
+      "date": "2026-10-11T09:44:18+09:00",
+      "ahead": 0,
+      "behind": 230,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/local-snapshot-venison-20261011-initial",
+      "head": "c801e5811cd5c4af786160ee2a2b0b6052f55595",
+      "date": "2026-10-11T09:35:48+09:00",
+      "ahead": 0,
+      "behind": 107,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/local-snapshot-webgpu-20261011-final",
+      "head": "bbd792120e8499e83e7aa61b90cf250477ed700b",
+      "date": "2026-10-11T09:44:19+09:00",
+      "ahead": 0,
+      "behind": 110,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/local-snapshot-webgpu-20261011-initial",
+      "head": "88995c11566236fbb7806c47440e01af1927cea6",
+      "date": "2026-10-11T09:36:47+09:00",
+      "ahead": 0,
+      "behind": 111,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/local-snapshot-webgpu-20261011-stopped",
+      "head": "bbd792120e8499e83e7aa61b90cf250477ed700b",
+      "date": "2026-10-11T09:44:19+09:00",
+      "ahead": 0,
+      "behind": 110,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/physics-controller-next",
+      "head": "f5bd2ec7bc29581cd824c8782b9ec2d458d98afd",
+      "date": "2026-10-11T09:23:56+09:00",
+      "ahead": 0,
+      "behind": 137,
+      "worktrees": [
+        "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/physics-next/worktree"
+      ],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/project-cli",
+      "head": "268db696370a6997f044204caf484c3087755043",
+      "date": "2026-10-02T10:48:56+09:00",
+      "ahead": 0,
+      "behind": 246,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/render-thread",
+      "head": "7f7a914d1d36102d2ad5ef36d1cfd70f518a3015",
+      "date": "2026-10-09T01:07:16+09:00",
+      "ahead": 0,
+      "behind": 218,
+      "worktrees": [
+        "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/render-thread"
+      ],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/rendering-main-integration",
+      "head": "095e02a571ff0be02cada79b607ca3b5b903fcc9",
+      "date": "2026-10-08T16:08:46+09:00",
+      "ahead": 0,
+      "behind": 226,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/rendering-snapshot",
+      "head": "b1a6c1504f678a13da0521d26dd513e95fe81c59",
+      "date": "2026-10-08T15:59:19+09:00",
+      "ahead": 0,
+      "behind": 234,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/river-fish-life",
+      "head": "860d34494fc8980856c41e615e639d94d8c3cd19",
+      "date": "2026-10-18T11:18:20+09:00",
+      "ahead": 9,
+      "behind": 61,
+      "worktrees": [],
+      "recommendation": "保持",
+      "reason": "ゲーム／実験の固有履歴。共通変更だけ別途抽出",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/river-observation-loop",
+      "head": "7620055b69cc6013d24c890912f7deb1d82e7b8f",
+      "date": "2026-10-18T13:32:05+09:00",
+      "ahead": 10,
+      "behind": 61,
+      "worktrees": [
+        "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/lantern-trail-gpu-view"
+      ],
+      "recommendation": "保持",
+      "reason": "ゲーム／実験の固有履歴。共通変更だけ別途抽出",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/river-spear",
+      "head": "9e3ee92725a3fb440086842b687f8b79d87c7da2",
+      "date": "2026-10-18T09:17:02+09:00",
+      "ahead": 5,
+      "behind": 61,
+      "worktrees": [],
+      "recommendation": "保持",
+      "reason": "ゲーム／実験の固有履歴。共通変更だけ別途抽出",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/river-spear-playtest-20261018",
+      "head": "e0a7eab324794dbabf2898e4ba93476486ecd76e",
+      "date": "2026-10-18T18:42:35+09:00",
+      "ahead": 7,
+      "behind": 61,
+      "worktrees": [
+        "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/river-spear-minimal"
+      ],
+      "recommendation": "保持",
+      "reason": "ゲーム／実験の固有履歴。共通変更だけ別途抽出",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/sample-project-open",
+      "head": "299815c021c0077cae60aa1af624d87406461780",
+      "date": "2026-10-03T16:13:59+09:00",
+      "ahead": 0,
+      "behind": 236,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/venison-butchery",
+      "head": "3098116c49eb9f1ad938ac57b35a6654e18c276f",
+      "date": "2026-10-23T23:56:46+09:00",
+      "ahead": 41,
+      "behind": 45,
+      "worktrees": [
+        "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/venison-butchery"
+      ],
+      "recommendation": "保持",
+      "reason": "ゲーム／実験の固有履歴。共通変更だけ別途抽出",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/vfx",
+      "head": "7f33b713d413be09af92a964a5aaa28276e33781",
+      "date": "2026-10-09T05:12:58+09:00",
+      "ahead": 0,
+      "behind": 169,
+      "worktrees": [
+        "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/vfx"
+      ],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/vfx-campfire",
+      "head": "d0af0eff20a398a308ae212dc7ea7e2e0851dd26",
+      "date": "2026-10-09T17:48:26+09:00",
+      "ahead": 0,
+      "behind": 168,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/vfx-lightning",
+      "head": "bd5749a456749c3457cb559a80e3d4f39a88c3b7",
+      "date": "2026-10-10T00:09:29+09:00",
+      "ahead": 0,
+      "behind": 167,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/codex/webgpu",
+      "head": "3dfcde7b1b350669b282114b45e8c7d6fd8ca128",
+      "date": "2026-10-10T22:30:50+09:00",
+      "ahead": 0,
+      "behind": 112,
+      "worktrees": [
+        "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/webgpu"
+      ],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/engine",
+      "head": "e1e69ae98ccbc33ff8e271bf593329336cf87c44",
+      "date": "2026-10-25T11:44:04+09:00",
+      "ahead": 0,
+      "behind": 0,
+      "worktrees": [
+        "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/engine"
+      ],
+      "recommendation": "保持",
+      "reason": "統合先／保護対象／別checkoutで作業中",
+      "symref": ""
+    },
+    {
+      "ref": "refs/heads/main",
+      "head": "af23924fd86de55a898b33266502a918bc5b5a47",
+      "date": "2026-10-11T10:19:07+09:00",
+      "ahead": 0,
+      "behind": 75,
+      "worktrees": [
+        "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/build-speed"
+      ],
+      "recommendation": "保持",
+      "reason": "統合先／保護対象／別checkoutで作業中",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/binary-game-sdk",
+      "head": "85bcd912bb7f2cfa440df26889a88ae8848b1ab4",
+      "date": "2026-10-07T14:02:42+09:00",
+      "ahead": 0,
+      "behind": 228,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/game-design-critique-skill-20261018",
+      "head": "be1a2238ac4d6f949c1f90ab1537b7556a2cb695",
+      "date": "2026-10-18T12:19:15+09:00",
+      "ahead": 12,
+      "behind": 61,
+      "worktrees": [],
+      "recommendation": "保持",
+      "reason": "ゲーム／実験の固有履歴。共通変更だけ別途抽出",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/lantern-trail-delivery",
+      "head": "c0547f4b391839f469063b4687d3c3c05511d486",
+      "date": "2026-10-18T00:31:23+09:00",
+      "ahead": 4,
+      "behind": 61,
+      "worktrees": [],
+      "recommendation": "保持",
+      "reason": "ゲーム／実験の固有履歴。共通変更だけ別途抽出",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/lantern-trail-gpu-view",
+      "head": "2b780d1737406ed6e663f076efca5d53075221f5",
+      "date": "2026-10-17T21:29:46+09:00",
+      "ahead": 0,
+      "behind": 63,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/learning-walk-experiment",
+      "head": "6a2284f6767358432d4e14709c0febced56b4915",
+      "date": "2026-10-11T21:32:22+09:00",
+      "ahead": 0,
+      "behind": 224,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/llm-authoring-composition-20261017",
+      "head": "d5d3b107af4ea4b8036dc29681c018191af31298",
+      "date": "2026-10-17T12:19:34+09:00",
+      "ahead": 0,
+      "behind": 73,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/llm-authoring-host-bridge-20261017",
+      "head": "cadea13706ef7f9f6f066eb8b21fe9ffcf711634",
+      "date": "2026-10-17T13:02:08+09:00",
+      "ahead": 0,
+      "behind": 71,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/llm-collect-game",
+      "head": "16ceb55aa3c186a407faa5fd23f2d114f3259533",
+      "date": "2026-10-17T17:46:52+09:00",
+      "ahead": 0,
+      "behind": 65,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/llm-rendering-authoring-review-20261017",
+      "head": "b232c118699716d0a5d68733cf3b43ce25342381",
+      "date": "2026-10-17T14:32:24+09:00",
+      "ahead": 0,
+      "behind": 69,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/render-thread",
+      "head": "7f7a914d1d36102d2ad5ef36d1cfd70f518a3015",
+      "date": "2026-10-09T01:07:16+09:00",
+      "ahead": 0,
+      "behind": 218,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/rice-relative-com-reuse",
+      "head": "169fa96cdfa9277009df47ab66733cd9b1a51fb1",
+      "date": "2026-10-16T00:14:33Z",
+      "ahead": 0,
+      "behind": 45,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/river-fish-life",
+      "head": "860d34494fc8980856c41e615e639d94d8c3cd19",
+      "date": "2026-10-18T11:18:20+09:00",
+      "ahead": 9,
+      "behind": 61,
+      "worktrees": [],
+      "recommendation": "保持",
+      "reason": "ゲーム／実験の固有履歴。共通変更だけ別途抽出",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/river-observation-loop",
+      "head": "7620055b69cc6013d24c890912f7deb1d82e7b8f",
+      "date": "2026-10-18T13:32:05+09:00",
+      "ahead": 10,
+      "behind": 61,
+      "worktrees": [],
+      "recommendation": "保持",
+      "reason": "ゲーム／実験の固有履歴。共通変更だけ別途抽出",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/river-spear",
+      "head": "9e3ee92725a3fb440086842b687f8b79d87c7da2",
+      "date": "2026-10-18T09:17:02+09:00",
+      "ahead": 5,
+      "behind": 61,
+      "worktrees": [],
+      "recommendation": "保持",
+      "reason": "ゲーム／実験の固有履歴。共通変更だけ別途抽出",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/river-spear-playtest-20261018",
+      "head": "e0a7eab324794dbabf2898e4ba93476486ecd76e",
+      "date": "2026-10-18T18:42:35+09:00",
+      "ahead": 7,
+      "behind": 61,
+      "worktrees": [],
+      "recommendation": "保持",
+      "reason": "ゲーム／実験の固有履歴。共通変更だけ別途抽出",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/venison-butchery",
+      "head": "53841c54f08a51281ab3a76e2da8b2a6da8432c3",
+      "date": "2026-10-10T15:24:59+09:00",
+      "ahead": 0,
+      "behind": 115,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/vfx-campfire",
+      "head": "d0af0eff20a398a308ae212dc7ea7e2e0851dd26",
+      "date": "2026-10-09T17:48:26+09:00",
+      "ahead": 0,
+      "behind": 168,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/vfx-lightning",
+      "head": "bd5749a456749c3457cb559a80e3d4f39a88c3b7",
+      "date": "2026-10-10T00:09:29+09:00",
+      "ahead": 0,
+      "behind": 167,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/webgpu",
+      "head": "3dfcde7b1b350669b282114b45e8c7d6fd8ca128",
+      "date": "2026-10-10T22:30:50+09:00",
+      "ahead": 0,
+      "behind": 112,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/webgpu-generic-build-linux",
+      "head": "1115ca32a252aa4084fd727f9bb8e88f351906ac",
+      "date": "2026-10-11T07:07:49Z",
+      "ahead": 0,
+      "behind": 70,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/codex/webgpu-ocean-local-20261011",
+      "head": "540f1fb615c6bcdd0d18825efa4f8756e115f1f5",
+      "date": "2026-10-11T20:14:59+09:00",
+      "ahead": 0,
+      "behind": 69,
+      "worktrees": [],
+      "recommendation": "tag 化して削除候補",
+      "reason": "先端履歴はengineに包含。tag保存・dirty確認・削除承認が前提",
+      "symref": ""
+    },
+    {
+      "ref": "refs/remotes/origin/main",
+      "head": "ca4c51f30cc226a0380a3cd6ea9a1379641ba5e1",
+      "date": "2026-10-17T21:30:50+09:00",
+      "ahead": 0,
+      "behind": 61,
+      "worktrees": [],
+      "recommendation": "保持",
+      "reason": "統合先／保護対象／別checkoutで作業中",
+      "symref": ""
+    }
+  ],
+  "worktrees": [
+    {
+      "path": "C:/Users/tiger/UnityProj/LLMGameEngine",
+      "head": "6349ab311fdd910436192d80cd46741e25ed2107",
+      "branch": "refs/heads/codex/learning-walk-experiment",
+      "date": "2026-10-25T11:10:00+09:00",
+      "ahead": 1,
+      "behind": 219,
+      "recommendation": "保持",
+      "exists": true
+    },
+    {
+      "path": "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/graphics-showcase-main/source",
+      "head": "4d9fe1be1bbff055e6073fb6db0212cbffa22856",
+      "branch": "detached",
+      "date": "2026-10-07T02:14:55+09:00",
+      "ahead": 0,
+      "behind": 230,
+      "recommendation": "保持（detachedの用途・未保存差分を確認）",
+      "exists": true
+    },
+    {
+      "path": "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/physics-next/worktree",
+      "head": "f5bd2ec7bc29581cd824c8782b9ec2d458d98afd",
+      "branch": "refs/heads/codex/physics-controller-next",
+      "date": "2026-10-11T09:23:56+09:00",
+      "ahead": 0,
+      "behind": 137,
+      "recommendation": "tag 化して削除候補",
+      "exists": true
+    },
+    {
+      "path": "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/build-speed",
+      "head": "af23924fd86de55a898b33266502a918bc5b5a47",
+      "branch": "refs/heads/main",
+      "date": "2026-10-11T10:19:07+09:00",
+      "ahead": 0,
+      "behind": 75,
+      "recommendation": "保持",
+      "exists": true
+    },
+    {
+      "path": "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/engine",
+      "head": "e1e69ae98ccbc33ff8e271bf593329336cf87c44",
+      "branch": "refs/heads/engine",
+      "date": "2026-10-25T11:44:04+09:00",
+      "ahead": 0,
+      "behind": 0,
+      "recommendation": "保持",
+      "exists": true
+    },
+    {
+      "path": "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/lantern-trail-gpu-view",
+      "head": "7620055b69cc6013d24c890912f7deb1d82e7b8f",
+      "branch": "refs/heads/codex/river-observation-loop",
+      "date": "2026-10-18T13:32:05+09:00",
+      "ahead": 10,
+      "behind": 61,
+      "recommendation": "保持",
+      "exists": true
+    },
+    {
+      "path": "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/llm-authoring-fix",
+      "head": "d5d3b107af4ea4b8036dc29681c018191af31298",
+      "branch": "detached",
+      "date": "2026-10-17T12:19:34+09:00",
+      "ahead": 0,
+      "behind": 73,
+      "recommendation": "保持（detachedの用途・未保存差分を確認）",
+      "exists": true
+    },
+    {
+      "path": "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/llm-collect-game",
+      "head": "16ceb55aa3c186a407faa5fd23f2d114f3259533",
+      "branch": "refs/heads/codex/llm-collect-game",
+      "date": "2026-10-17T17:46:52+09:00",
+      "ahead": 0,
+      "behind": 65,
+      "recommendation": "tag 化して削除候補",
+      "exists": true
+    },
+    {
+      "path": "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/llm-host-review",
+      "head": "cadea13706ef7f9f6f066eb8b21fe9ffcf711634",
+      "branch": "detached",
+      "date": "2026-10-17T13:02:08+09:00",
+      "ahead": 0,
+      "behind": 71,
+      "recommendation": "保持（detachedの用途・未保存差分を確認）",
+      "exists": true
+    },
+    {
+      "path": "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/llm-render-enhance",
+      "head": "b232c118699716d0a5d68733cf3b43ce25342381",
+      "branch": "detached",
+      "date": "2026-10-17T14:32:24+09:00",
+      "ahead": 0,
+      "behind": 69,
+      "recommendation": "保持（detachedの用途・未保存差分を確認）",
+      "exists": true
+    },
+    {
+      "path": "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/main-integration-20261011",
+      "head": "a2ebd6515f31437a3bd4c4ce4543ef06a3bdd689",
+      "branch": "refs/heads/codex/local-main-integration-20261011",
+      "date": "2026-10-11T09:56:05+09:00",
+      "ahead": 0,
+      "behind": 76,
+      "recommendation": "tag 化して削除候補",
+      "exists": true
+    },
+    {
+      "path": "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/render-thread",
+      "head": "7f7a914d1d36102d2ad5ef36d1cfd70f518a3015",
+      "branch": "refs/heads/codex/render-thread",
+      "date": "2026-10-09T01:07:16+09:00",
+      "ahead": 0,
+      "behind": 218,
+      "recommendation": "tag 化して削除候補",
+      "exists": true
+    },
+    {
+      "path": "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/river-spear-minimal",
+      "head": "e0a7eab324794dbabf2898e4ba93476486ecd76e",
+      "branch": "refs/heads/codex/river-spear-playtest-20261018",
+      "date": "2026-10-18T18:42:35+09:00",
+      "ahead": 7,
+      "behind": 61,
+      "recommendation": "保持",
+      "exists": true
+    },
+    {
+      "path": "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/venison-butchery",
+      "head": "3098116c49eb9f1ad938ac57b35a6654e18c276f",
+      "branch": "refs/heads/codex/venison-butchery",
+      "date": "2026-10-23T23:56:46+09:00",
+      "ahead": 41,
+      "behind": 45,
+      "recommendation": "保持",
+      "exists": true
+    },
+    {
+      "path": "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/vfx",
+      "head": "7f33b713d413be09af92a964a5aaa28276e33781",
+      "branch": "refs/heads/codex/vfx",
+      "date": "2026-10-09T05:12:58+09:00",
+      "ahead": 0,
+      "behind": 169,
+      "recommendation": "tag 化して削除候補",
+      "exists": true
+    },
+    {
+      "path": "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/webgpu",
+      "head": "3dfcde7b1b350669b282114b45e8c7d6fd8ca128",
+      "branch": "refs/heads/codex/webgpu",
+      "date": "2026-10-10T22:30:50+09:00",
+      "ahead": 0,
+      "behind": 112,
+      "recommendation": "tag 化して削除候補",
+      "exists": true
+    }
+  ]
+}

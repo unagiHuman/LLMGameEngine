@@ -1,6 +1,6 @@
 ---
 name: llmgameengine-build
-description: "LLMGameEngineのエンジンDLL・配布SDK・ゲーム単体をビルドし、初回準備やConsole開発の入口を案内する。エンジンとゲームのビルド方法、SDK生成、CoreCLR／NativeAOTの選択、ビルド失敗の調査で使う。Unity Editorのビルドや物理・GPUの全回帰検証には使わない。"
+description: "LLMGameEngineのエンジンDLL・配布SDK・ゲーム単体をビルドし、初回準備やConsole開発の入口を案内する。エンジンとゲームのビルド方法、SDK生成、CoreCLR／NativeAOTの選択、WebGPU公開、ビルド失敗の調査で使う。Unity Editorのビルドや物理・GPUの全回帰検証には使わない。"
 ---
 
 # LLMGameEngineのビルド
@@ -48,7 +48,7 @@ pwsh -File ../EngineSdk/build-game.ps1
 pwsh -File ../EngineSdk/build-game.ps1 -Runtime NativeAOT
 ```
 
-必要なコマンドだけを実行する。生成の既定は `gravity-gate-development`、Buildの既定はCoreCLR。Physicsなどを指定されたらSDKの `templates/`／manifestで対応を確認し、`-Template` で選ぶ。ゲームを新規作成するために既存の同名フォルダを消さない。
+必要なコマンドだけを実行する。生成の既定は `game-skeleton`（`GameRules.cs` だけを編集、任意 `-Physics`）、Buildの既定はCoreCLR。Physicsなどを指定されたらSDKの `templates/`／manifestで対応を確認し、`-Template` で選ぶ。ゲームを新規作成するために既存の同名フォルダを消さない。
 
 wrapperはSDKの祖先 `.tools/dotnet/`、`DOTNET_ROOT`、PATHから固定.NET 10.0.401を選ぶ。Source内なら `sdk setup` のhostを利用する。見つからなければ固定versionを用意するか `-Dotnet <dotnet.exe>` で指定する。配布wrapperはdownloadしない。
 
@@ -61,3 +61,20 @@ Source SDK／Sampleを開く依頼には、対応checkoutで `pwsh -File eng/eng
 配布DLLが実装で、SDKの `sources/` はAI／人間向けの対応snapshot。参照sourceの編集はDLLに反映されない。NativeAOTもエンジンのC# Compileを省くが、ゲームとengine ILの全体ILC／linkは残る。
 
 完了時は実行先、Runtime、実際のBuild結果、製品／SDKの絶対pathを短く伝える。Build成功をCPU／GPU／Consoleの動作認証と呼ばない。障害、前提不足、旧SDK、更新、ログ整理が関係する場合だけ[詳細](references/details.md)を読む。
+## WebGPU公開とBrowser SDK
+
+Web公開を指定された場合、既存Live source／共通描画gameには `spec/webgpu-render-game-v1.md`、GravityGateには `spec/webgpu-browser-profile-v1.md` を読む。Windows CoreCLR／Vulkanの普段の入口は維持する。
+
+```powershell
+pwsh -File eng/engine.ps1 webgpu setup
+pwsh -File eng/engine.ps1 project publish --path src/Samples.GravityGate --target webgpu
+pwsh -File eng/engine.ps1 webgpu sdk build
+```
+
+`setup` は初回工具の準備、`publish` は新しい静的site、`sdk build` は独立Browser SDKを生成する。成功時に表示した絶対pathを使う。Slang CLIはfallbackで、既存C++工具からAPI bridgeを作る任意入口は `webgpu shader-setup`。無変更ShaderはTarget別cacheを再利用する。
+
+既存Live sourceを使う場合は、作者のmanifest／presetを固定して `render export-source --manifest <live.json> --configuration <owned-values.json> --output <new-declarations>` → `render publish --plan <declarations>/plan.json --scene <declarations>/scene.json --target webgpu --output <new-site>` → `webgpu sdk build --render-publication <site> --output <new-sdk>` の順に進める。Source exporterは元のComposeをcompilerなしで実行して共通Planを生成し、同じ作者C#の静的factoryと更新経路をSDKへ渡す。未対応宣言を削って通さない。
+
+Browser SDKでは `new-game.ps1 -Path <new-game>` → `build-game.ps1 -Project <game> -EmsdkRoot <fixed-emsdk>` を使う。engine ILの固定依存closureを参照し、`sources/` はAI参照だけに使う。作者の `RuntimeSources/` はgameとしてコンパイルする。配布wrapperは工具をdownloadしない。固定.NET10.0.401とEmscripten3.1.56が必要。
+
+Runtimeは実験版NativeAOT-LLVMで、Mono WASM AOTに読み替えない。共通profileはCompute／Geometry／Material Field／Shadow／Layer／History／Motionを明示宣言して検査する。固定topologyのCPU Mesh更新は32byte頂点streamと不変index SHA256を使い、描画成功後だけ旧形状を進める。任意Console game／全Targetの自動変換を意味しない。`BoundedComposition` のWebGPU owner上限2GiBは既存256MiB profileとは別であり、実必要容量のpreflight報告とdevice上限を確認する。Nodeの実WASM、WGSL生成、実Browser描画を区別し、Browser検証を頼まれたときは専用Browser操作を使う。公開Hostへはsite全体をHTTPS配信する。buildの指示だけで外部へdeployしない。

@@ -1,0 +1,538 @@
+{
+  "status": "passed",
+  "schemaVersion": 10,
+  "checks": 18,
+  "results": [
+    {
+      "check": "namespace-only-generated-source",
+      "path": "PhysicsLargeMutableGame.cs.template",
+      "sha256": "ff4caa350c79268eddc0517b4259544c1ed9c6de320f8f561b44329e25246bb0"
+    },
+    {
+      "check": "namespace-only-generated-source",
+      "path": "LargeMutableScene.cs.template",
+      "sha256": "1aaa736d883eec45ff3ac80e3b991e01839bc5d16bdc6cb03c6865a66679c2a0"
+    },
+    {
+      "check": "namespace-only-generated-source",
+      "path": "LargeMutableGameSnapshot.cs.template",
+      "sha256": "a071d28b229c1727cfbeb37c5ae90c09fa22e3ff8557d7431910c9955c96286b"
+    },
+    {
+      "check": "namespace-only-generated-source",
+      "path": "LargeMutableDisplay.cs.template",
+      "sha256": "38519f991c4856f4a78a4d422667c40cb8a5e61b2314c79e52392ffd777b7966"
+    },
+    {
+      "check": "namespace-only-generated-source",
+      "path": "PhysicsLargeMutablePresentation.cs.template",
+      "sha256": "2a7b9e97bffd0550bc7364e86c62aef2f894c0ae9265835e162f831fc4d1bccc"
+    },
+    {
+      "check": "namespace-only-generated-source",
+      "path": "PhysicsLargeMutableCapture.cs.template",
+      "sha256": "fa21564972c815177dd94c5bc5c2e7b871d8a27b3d013a1991f53265006ab532"
+    },
+    {
+      "check": "namespace-only-generated-source",
+      "path": "PhysicsMutableLogic.cs.template",
+      "sha256": "83b8ba333628d6c91a5edef534297c9709e3b2dd5e95918b808157a3bfbe066d"
+    },
+    {
+      "check": "namespace-only-generated-source",
+      "path": "DevelopmentCode.cs.template",
+      "sha256": "2b681983af1c290651f6282ba1d796671a6edf4f3a5a9fa697bfc258ce112ea2"
+    },
+    {
+      "check": "namespace-only-generated-source",
+      "path": "DevelopmentProgram.cs.template",
+      "sha256": "7819ac1bdb1b7c0c05780c02cf8b1efb83efdd97cfa5b809c4f30cae24e1605e"
+    },
+    {
+      "check": "namespace-only-generated-source",
+      "path": "Program.cs.template",
+      "sha256": "a9fc10d7b0a07a6fdfd4741070f4893c8253c86e6de9b5ab77c4dc95cedc118b"
+    },
+    {
+      "check": "exact-current-production-template",
+      "path": "PhysicsLargeMutableGame.cs",
+      "sha256": "28f3bda985b0ea77b74a877f74e7ea2ba17b3825e5d04a0a62fe242c4e3f3e2d"
+    },
+    {
+      "check": "exact-current-production-template",
+      "path": "LargeMutableScene.cs",
+      "sha256": "604ef6d51f9365a3d6f39d025b0acb1ce80f516919f53f29f22212c66bd2c6ad"
+    },
+    {
+      "check": "exact-current-production-template",
+      "path": "LargeMutableGameSnapshot.cs",
+      "sha256": "d1485d245d6fd5bff66790c1cd97cccea96f3e9956e159fb15270101adf52d57"
+    },
+    {
+      "check": "exact-current-production-template",
+      "path": "LargeMutableDisplay.cs",
+      "sha256": "f011a07b7a847397d4e894b1306311d2f727f68daf9ebfa688ed3df418cfb6af"
+    },
+    {
+      "check": "exact-current-production-template",
+      "path": "PhysicsLargeMutablePresentation.cs",
+      "sha256": "aff74a3f06ea04198d36496cab1a87107c2ab525ec432c1b230f826c5c8dc8cd"
+    },
+    {
+      "check": "exact-current-production-template",
+      "path": "PhysicsLargeMutableCapture.cs",
+      "sha256": "c205c7f30f2cd3ef6c77fdf2e404ac13319d1027d2e9e5afe083b4ce3b82d773"
+    },
+    {
+      "check": "exact-current-production-template",
+      "path": "PhysicsMutableLogic.cs",
+      "sha256": "83b8ba333628d6c91a5edef534297c9709e3b2dd5e95918b808157a3bfbe066d"
+    },
+    {
+      "check": "exact-current-production-template",
+      "path": "DevelopmentCode.cs",
+      "sha256": "78694210eaecd8370f334519b3ddeba3e0227ea2716dd058889655eb9803d3cb"
+    }
+  ],
+  "buildMilliseconds": 50131.6187,
+  "manifest": {
+    "schemaVersion": 10,
+    "gameName": "LargeSdk",
+    "templateId": "physics-large-mutable-development-v1",
+    "templateSha256": "36b53300600f429c376f32d8b5aa0dc9605ae10e5994e2894470bcb150668e74",
+    "engineRoot": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-sdk\\.work\\current-source",
+    "publicProjectReferences": [
+      "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-sdk\\.work\\current-source\\src\\Engine.Contracts\\Engine.Contracts.csproj",
+      "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-sdk\\.work\\current-source\\src\\Engine.Core\\Engine.Core.csproj",
+      "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-sdk\\.work\\current-source\\src\\Engine.Physics\\Engine.Physics.csproj",
+      "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-sdk\\.work\\current-source\\src\\Engine.Physics.Session\\Engine.Physics.Session.csproj",
+      "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-sdk\\.work\\current-source\\src\\Engine.Simulation\\Engine.Simulation.csproj",
+      "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-sdk\\.work\\current-source\\src\\Engine.Rendering\\Engine.Rendering.csproj",
+      "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-sdk\\.work\\current-source\\src\\Engine.Rendering.Vulkan\\Engine.Rendering.Vulkan.csproj",
+      "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-sdk\\.work\\current-source\\src\\Engine.Development\\Engine.Development.csproj"
+    ],
+    "factory": "Generated.LargeSdk.PhysicsLargeMutableGame",
+    "serializer": "DEVHOST1/LMUTGM01/RIGSES37",
+    "saveMigration": "current-only-version1-strict-no-profile-or-layout-migration",
+    "shaderFiles": [
+      "forward.vert.spv",
+      "forward.frag.spv",
+      "shadow.vert.spv",
+      "ui.vert.spv",
+      "ui.frag.spv",
+      "forward.frag.spv.reflection.json"
+    ],
+    "files": [
+      {
+        "path": "DevelopmentCode.cs",
+        "sha256": "2b681983af1c290651f6282ba1d796671a6edf4f3a5a9fa697bfc258ce112ea2",
+        "bytes": 3222
+      },
+      {
+        "path": "DevelopmentProgram.cs",
+        "sha256": "7819ac1bdb1b7c0c05780c02cf8b1efb83efdd97cfa5b809c4f30cae24e1605e",
+        "bytes": 8531
+      },
+      {
+        "path": "LargeMutableDisplay.cs",
+        "sha256": "38519f991c4856f4a78a4d422667c40cb8a5e61b2314c79e52392ffd777b7966",
+        "bytes": 2311
+      },
+      {
+        "path": "LargeMutableGameSnapshot.cs",
+        "sha256": "a071d28b229c1727cfbeb37c5ae90c09fa22e3ff8557d7431910c9955c96286b",
+        "bytes": 22868
+      },
+      {
+        "path": "LargeMutableScene.cs",
+        "sha256": "1aaa736d883eec45ff3ac80e3b991e01839bc5d16bdc6cb03c6865a66679c2a0",
+        "bytes": 5471
+      },
+      {
+        "path": "LargeSdk.csproj",
+        "sha256": "b24545324075b368abe2faef60b6f8669a28b046d0a67b4564d4bc5bbb9724bd",
+        "bytes": 5618
+      },
+      {
+        "path": "PhysicsLargeMutableCapture.cs",
+        "sha256": "fa21564972c815177dd94c5bc5c2e7b871d8a27b3d013a1991f53265006ab532",
+        "bytes": 5013
+      },
+      {
+        "path": "PhysicsLargeMutableGame.cs",
+        "sha256": "ff4caa350c79268eddc0517b4259544c1ed9c6de320f8f561b44329e25246bb0",
+        "bytes": 23852
+      },
+      {
+        "path": "PhysicsLargeMutablePresentation.cs",
+        "sha256": "2a7b9e97bffd0550bc7364e86c62aef2f894c0ae9265835e162f831fc4d1bccc",
+        "bytes": 9830
+      },
+      {
+        "path": "PhysicsMutableLogic.cs",
+        "sha256": "83b8ba333628d6c91a5edef534297c9709e3b2dd5e95918b808157a3bfbe066d",
+        "bytes": 127
+      },
+      {
+        "path": "Program.cs",
+        "sha256": "a9fc10d7b0a07a6fdfd4741070f4893c8253c86e6de9b5ab77c4dc95cedc118b",
+        "bytes": 557
+      },
+      {
+        "path": "README.md",
+        "sha256": "4b560eb10080fa9ebb8441bf138aed7c988eb12b4f9369266cb524d79220e39a",
+        "bytes": 1907
+      }
+    ],
+    "scope": "Windows x64 explicit Large1000/4000 with Burst or NaturalSleep recipe. Independent current-only LMUTGM01 Game, RIGSES37 World/ECS Session and bounded DEVHOST1 history. Full-lifetime commands, reusable slots, synchronous spawn batches or explicit durable split256/Tick, exact accepted Fork and staged derived projection. Caller-owned workers1..32 default4, test logging default. Startup recipe/seed/profile inherit authenticated snapshots; explicit mismatches are rejected. No old SDK7 widening, implicit profile migration, large Controller integration, GPU Present or real-time64 certification."
+  },
+  "descriptor": {
+    "schemaVersion": 10,
+    "id": "physics-large-mutable-development-v1",
+    "targetFramework": "net10.0",
+    "runtime": "win-x64",
+    "factory": "PhysicsLargeMutableGame",
+    "serializer": "DEVHOST1/LMUTGM01/RIGSES37",
+    "saveMigration": "current-only-version1-strict-no-profile-or-layout-migration",
+    "sourceFiles": [
+      "PhysicsLargeMutableGame.cs.template",
+      "LargeMutableScene.cs.template",
+      "LargeMutableGameSnapshot.cs.template",
+      "LargeMutableDisplay.cs.template",
+      "PhysicsLargeMutablePresentation.cs.template",
+      "PhysicsLargeMutableCapture.cs.template",
+      "PhysicsMutableLogic.cs.template",
+      "DevelopmentCode.cs.template",
+      "DevelopmentProgram.cs.template",
+      "Program.cs.template"
+    ],
+    "contentFiles": [],
+    "publicProjects": [
+      "Engine.Contracts",
+      "Engine.Core",
+      "Engine.Physics",
+      "Engine.Physics.Session",
+      "Engine.Simulation",
+      "Engine.Rendering",
+      "Engine.Rendering.Vulkan",
+      "Engine.Development"
+    ],
+    "shaderFiles": [
+      "forward.vert.spv",
+      "forward.frag.spv",
+      "shadow.vert.spv",
+      "ui.vert.spv",
+      "ui.frag.spv",
+      "forward.frag.spv.reflection.json"
+    ]
+  },
+  "products": [
+    {
+      "path": "bin/LargeSdk/release_win-x64/Content/PhysicsMutableLogic.cs",
+      "bytes": 127,
+      "sha256": "83b8ba333628d6c91a5edef534297c9709e3b2dd5e95918b808157a3bfbe066d"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/cs/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 453928,
+      "sha256": "720ecbdd92e8225fe5abe6a6bca5472607bf4532e37b8e011cecb2bdaa1cda68"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/cs/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 41256,
+      "sha256": "204334cd4d22125ffba7a572e138a9327173bdc606cf2ee4d74d4b56df1ff48d"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/de/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 485672,
+      "sha256": "3c03df1964c69764f2f260ffc1538cc93fa98179d9e1da86537d44a4b5e525fc"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/de/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 42832,
+      "sha256": "fb8fda367872127bce6ff38709dcac1956dec3b7072d99ee8ca4b1a4de31152d"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Contracts.dll",
+      "bytes": 37376,
+      "sha256": "1c9fbdf67895872e6dbe2588d9491c7905f256ddb37292c118b9901911c5d6cf"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Contracts.pdb",
+      "bytes": 23732,
+      "sha256": "f18cec6a75cf3d3b1faefa21acd57ed8e4ec968201193822e2757516b809be98"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Core.dll",
+      "bytes": 22016,
+      "sha256": "e98d15e0826272e06027fe4cc8665f043f419b2c89a5829075e0a60e9c947092"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Core.pdb",
+      "bytes": 25768,
+      "sha256": "e653d3f6f733b7400e9237c69b722d44d694eaebc8eac47e1bdb095f6f0f06af"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Development.dll",
+      "bytes": 144896,
+      "sha256": "f816922d5493d1bdf32d45aaa35311a258a341c613a1204d526bb29be7924ed7"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Development.pdb",
+      "bytes": 93040,
+      "sha256": "eb1f35c39822afa379d2508c638c066092d920ffca24bfdf8683ac0add9e5c85"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Physics.dll",
+      "bytes": 1062912,
+      "sha256": "22fcb8d3b20f1610c33020f29e450a1e134aca82b268351f7cf4b6c097ca9ddc"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Physics.pdb",
+      "bytes": 633136,
+      "sha256": "6d6b72dd82441c02fd2cf60ec97684166be976d584b66b1d201fb31cc9c525bb"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Physics.Session.dll",
+      "bytes": 460288,
+      "sha256": "f7d15272bbf91872f59dbd8ff684e4e3b033be0e41a8fbb7c706558459b554b7"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Physics.Session.pdb",
+      "bytes": 260336,
+      "sha256": "cacbcc7f4c27709fee7dcbe5c90442623cad8f6b03da644adc41f25123418e89"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Reload.CoreClr.deps.json",
+      "bytes": 4882,
+      "sha256": "b105b57b82aacaac48cf68ff6d3a817ad98c2c474465825c370ac940fcabedc7"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Reload.CoreClr.dll",
+      "bytes": 244224,
+      "sha256": "ca80352789b718294fb8897f7db41eaf5d2a2bb8765ddc9db03c2ce0d002c965"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Reload.CoreClr.exe",
+      "bytes": 162816,
+      "sha256": "e05e870326dde82216f0c297ba8bcc84126f0af3663b981c1cfd7a0587e7e301"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Reload.CoreClr.pdb",
+      "bytes": 126992,
+      "sha256": "51df51bc61895c113f5da39e0a2ffc53de4e15891e4c470c3b3fc85259a5ec2d"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Reload.CoreClr.runtimeconfig.json",
+      "bytes": 420,
+      "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Reload.dll",
+      "bytes": 232448,
+      "sha256": "11840b6bfa293fd18c20b6b92e5ad1a0e800c1523ad9d26c0c32f29943e01557"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Reload.pdb",
+      "bytes": 151216,
+      "sha256": "dbcf12edd22eab46586476c57b3e58fe9dd524b1947c2335bbc4503c41583937"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Rendering.dll",
+      "bytes": 1112576,
+      "sha256": "1d1b4a2b0ede98af05b08fb04246ba67d8c2f73b2ec802b928c9d298480e07d4"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Rendering.pdb",
+      "bytes": 485928,
+      "sha256": "9db86019ff78ba7296780bd7059e532f6a3c0d10ebe0a2a3ac500939f576ad08"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Rendering.Vulkan.dll",
+      "bytes": 1240576,
+      "sha256": "ebf32c7f431be0090fd462ea8cdea62f8045683ab79c27f2fac654273c2532fc"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Rendering.Vulkan.pdb",
+      "bytes": 657712,
+      "sha256": "e7d87285210ba14a5636cacc5698cfb37e1a712caba986f7a8bee2f15ace0c99"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Simulation.dll",
+      "bytes": 108544,
+      "sha256": "3c0f3e3451044e68b3a629e105b3636956a4c1dc515ee8ecf98293cc05142a1d"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Engine.Simulation.pdb",
+      "bytes": 67356,
+      "sha256": "ace001dee8564aa03213a10bc48618de3a1173ba85f042e9aa9eb614ee17a20e"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/es/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 474920,
+      "sha256": "c988c6d176de9a10faa3f08d70ec864a96e6cf6a4f0003bb8d58fbaef40515a6"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/es/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 42320,
+      "sha256": "507d15de782a041762801d94020f718465949725d544e954b232c8f5b454b0b0"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/fr/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 488744,
+      "sha256": "67744e8c4456d44a60ef736e024ca73a3cfeb701683da257f2842e9691001a9c"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/fr/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 42792,
+      "sha256": "e45a172400f82d6e30e31db31d64067d721dfa32cea9256fa8bee058c245603e"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/it/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 481104,
+      "sha256": "6c953e9e2880768655257bbae56b419cb137a9efe185da86b8a8df2731c6b025"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/it/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 42792,
+      "sha256": "f2a7abc2cca9f1dbef8ecdde0ac21e659d35b979a7f129186776e723743be7e9"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/ja/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 530728,
+      "sha256": "5f5da19f274b8694896bdd44f06624540febad57ae1c2cdae1e30dd3564ce6fe"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/ja/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 45352,
+      "sha256": "d38b0f7333332dcc447d0fbfd6408934a57204b31fc04ef6ee1c78df7418b7d2"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/ko/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 486696,
+      "sha256": "bb8d170be752e57eb78e416debc1c558790127e6860f7f870c904cf62c5899cf"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/ko/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 42792,
+      "sha256": "cba4c0cffa5db6144abb43f5a97f0574d15121b1670eafab5c40d4a5701e2895"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/LargeSdk.deps.json",
+      "bytes": 11021,
+      "sha256": "8caff07096c0da3fb44dd81973883b88a84f93c660eadf584116f5d948ac142a"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/LargeSdk.dll",
+      "bytes": 117248,
+      "sha256": "e6ee05b4c1d268bf6adf101e1da8253959b8b5445c888a28cee44b622e4f0a8d"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/LargeSdk.exe",
+      "bytes": 162304,
+      "sha256": "94f2990a1ab1d8d992d01e5a10331d2e7ae06f9790c2996447f6cd2409ccfcbf"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/LargeSdk.pdb",
+      "bytes": 72780,
+      "sha256": "9d3ad7c4252360b5c86cd1d7fcbec665c83a7a51440e9b0cc3eaa1fe26efd021"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/LargeSdk.runtimeconfig.json",
+      "bytes": 420,
+      "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Microsoft.CodeAnalysis.CSharp.dll",
+      "bytes": 19191592,
+      "sha256": "12b0428203faae6555858d2ff856cef7450d2764cf00c57e7516587a04885870"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Microsoft.CodeAnalysis.dll",
+      "bytes": 8292136,
+      "sha256": "03b3ab9d73d477d259fbc0ae167dd8caf4775c3c8688f1fdc5e0d3603255c3f4"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Microsoft.DotNet.PlatformAbstractions.dll",
+      "bytes": 23424,
+      "sha256": "b1f4ad169fb192747f5d2d3111c01db4257e3ec1f7f18f301f7fc4be3b869ff3"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Microsoft.Extensions.DependencyModel.dll",
+      "bytes": 85280,
+      "sha256": "48cb00c7cb7debe78133f435d66dfe92c951897c608b58fb993d73254d0973ac"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/pl/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 488232,
+      "sha256": "eb506618f0f95b8e60c603c53365818c28b01ef3d049d7d3dbca54684fe0648f"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/pl/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 42792,
+      "sha256": "47b79447647e5a4db0f0e5864f78d8849ae7720a1ba4719b2059d52e6785f283"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/pt-BR/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 466216,
+      "sha256": "aab667eaa1cd4017876d3e9e13dd402eb98f0bcfc3e434efab2f2de440b8b000"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/pt-BR/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 41768,
+      "sha256": "c04c5731431291e53b7ab607852fb49fe21cd443c6b62ab87ade74cae055a6a2"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/ru/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 640808,
+      "sha256": "78b68e1867c0cdb2d0c9d3532964b47f3acefa15177b7a51e2855ecb6e32cff8"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/ru/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 51496,
+      "sha256": "da517962df261ef80ddcafaa76b60848c97ff9b970e4404d4c0021ec3f149422"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Silk.NET.Core.dll",
+      "bytes": 310032,
+      "sha256": "56e4a018bd9a4e0fb94f97331191db7e86af98b0e23082ea36863f146e217a5c"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/Silk.NET.Vulkan.dll",
+      "bytes": 3251984,
+      "sha256": "5a56f1fe4db712091b6db94e16b6f7e71049027e48f0ee72e001846f1d7a5f45"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/tr/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 462120,
+      "sha256": "2902fd9b88f094e74c966cdce37f1d6881e3f3aa8c2b441365f849f0c6ef12ae"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/tr/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 41256,
+      "sha256": "21da9186aee2f3a0e4120ae7cff811e2e6e14eabb6cd710e44ea2116511ab183"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/zh-Hans/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 411432,
+      "sha256": "f1052646b155bd02a4a984d0ec4c399401ec098616601b1e52dac606524ff039"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/zh-Hans/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 38696,
+      "sha256": "9f6bfdbcdd0dbeb7a08ebac242f0e02882edd68a902817d28a9bd2ffca01ffed"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/zh-Hant/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 410920,
+      "sha256": "f184c0f39cef5d73862579d087080bea468a1c4da4d1875706b454042e2850c5"
+    },
+    {
+      "path": "bin/LargeSdk/release_win-x64/zh-Hant/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 38696,
+      "sha256": "218c250e39980f0c930282d8ccb65d0c8b4e6d191803929b5884f0b1e5a00abe"
+    }
+  ],
+  "directoryBuildProps": "Empty private parent prevents inheritance from engine checkout",
+  "scope": "Actual CLI-generated standalone SDK10 CoreCLR project, namespace-only copy and manifest receipts. Full own framework/language/development properties; eleven-project closure. No Sample assembly dependency, NativeAOT or GPU."
+}

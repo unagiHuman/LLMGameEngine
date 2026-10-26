@@ -39,8 +39,11 @@ public sealed partial class CapsuleControllerWorld
     public RigidDynamicsWorld World => RigidDynamicsWorld.Load(_world.Save());
 
     public CapsuleControllerWorld(RigidDynamicsWorld world, CapsuleControllerSettings settings)
+        : this(world, settings, false) { }
+    private CapsuleControllerWorld(RigidDynamicsWorld world, CapsuleControllerSettings settings, bool largeWorldEnabled)
     {
         ArgumentNullException.ThrowIfNull(world); ValidateSettings(settings); Settings = settings;
+        _largeWorldEnabled = largeWorldEnabled;
         _world = RigidDynamicsWorld.Load(world.Save()); ValidateProfile(_world);
         if (Controller(_world).State.Velocity != default) throw new RigidBodyException("CONTROLLER_INITIAL_VELOCITY");
         var query = QueryView(_world); var body = Controller(_world); ValidateClearance(query, body);
@@ -48,8 +51,9 @@ public sealed partial class CapsuleControllerWorld
         ValidateState();
     }
     private CapsuleControllerWorld(RigidDynamicsWorld world, CapsuleControllerSettings settings,
-        CapsuleControllerState state, CapsuleControllerInput? input)
+        CapsuleControllerState state, CapsuleControllerInput? input, bool largeWorldEnabled = false)
     {
+        _largeWorldEnabled = largeWorldEnabled;
         ValidateSettings(settings); Settings = settings; _world = world; _state = state; _pendingInput = input;
         ValidateProfile(_world); ValidateState();
     }
@@ -59,6 +63,7 @@ public sealed partial class CapsuleControllerWorld
     private CapsuleControllerWorld(CapsuleControllerWorld accepted)
     {
         Settings = accepted.Settings; _world = RigidDynamicsWorld.Load(accepted._world.Save());
+        _largeWorldEnabled = accepted._largeWorldEnabled;
         _state = accepted._state; _pendingInput = accepted._pendingInput;
     }
     private static void ValidateSettings(CapsuleControllerSettings s)
@@ -73,7 +78,8 @@ public sealed partial class CapsuleControllerWorld
         => world.Bodies.Single(b => b.State.Definition.Id == Settings.BodyId);
     private void ValidateProfile(RigidDynamicsWorld world)
     {
-        if (world.ScaleProfileEnabled) throw new RigidBodyException("CONTROLLER_WORLD_SCALE_UNSUPPORTED");
+        if (_largeWorldEnabled) _ = RequireLargeProfile(world.ScaleProfile);
+        else if (world.ScaleProfileEnabled) throw new RigidBodyException("CONTROLLER_WORLD_SCALE_UNSUPPORTED");
         if (world.DiscreteJointPosition64Enabled) throw new RigidBodyException("CONTROLLER_JOINT_POSITION64_UNSUPPORTED");
         if(world.JointTypesProfileEnabled)throw new RigidBodyException("CONTROLLER_JOINT_TYPES_PROFILE");
         if (world.StabilizationV19Enabled) throw new RigidBodyException("CONTROLLER_STABILIZATION_UNSUPPORTED");
@@ -83,6 +89,7 @@ public sealed partial class CapsuleControllerWorld
         if (found.Length != 1 || !found[0].IsKinematic || found[0].Geometry is not { ShapeKind: RigidGeometryKind.Capsule }
             || found[0].State.Orientation != PhysicsQuaternion.Identity || found[0].State.AngularMomentum != default)
             throw new RigidBodyException("CONTROLLER_BODY");
+        if (_largeWorldEnabled) ValidateLargeTerrainProfile(world, bodies);
         if (world.CollisionConfiguration?.For(Settings.BodyId).IsTrigger == true) throw new RigidBodyException("CONTROLLER_BODY_TRIGGER");
         if (world.PendingKinematicTargets.Any(t => t.BodyId == Settings.BodyId)) throw new RigidBodyException("CONTROLLER_PENDING_TARGET");
     }
@@ -114,9 +121,11 @@ public sealed partial class CapsuleControllerWorld
         if (ignored != 0)
         {
             var original = collision?.For(ignored) ?? new ColliderCollisionFilter(ignored, 1, uint.MaxValue);
-            collision = new((collision?.Filters ?? []).Where(f => f.Id != ignored).Append(original with { Mask = 0 }), collision?.DisabledPairs);
+            collision = new((collision?.Filters ?? []).Where(f => f.Id != ignored).Append(original with { Mask = 0 }), collision?.DisabledPairs,
+                scaleProfile: _largeWorldEnabled ? world.ScaleProfile : null);
         }
-        return new(authored, world.Planes, world.Settings, meshes: world.Meshes, collision: collision);
+        return new(authored, world.Planes, world.Settings, meshes: world.Meshes, collision: collision,
+            scaleProfile: _largeWorldEnabled ? world.ScaleProfile : null);
     }
     private void ValidateClearance(RigidDynamicsWorld query, ContactBody body)
     {
@@ -166,7 +175,7 @@ public sealed partial class CapsuleControllerWorld
         var state = new CapsuleControllerState(next.Ground is not null, next.Ground?.TargetId ?? 0, next.Ground?.Normal ?? default,
             next.VerticalSpeed, next.Stepped, carry, displacement) { StepProgress = next.Progress };
         // Validate all saved invariants on private authority before publishing either layer.
-        var accepted = new CapsuleControllerWorld(candidate, Settings, state, null);
+        var accepted = new CapsuleControllerWorld(candidate, Settings, state, null, _largeWorldEnabled);
         var ownedHits = hits.ToArray();
         _world = accepted._world; _state = accepted._state; _pendingInput = null;
         return new(dynamics, state, ownedHits);

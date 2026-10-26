@@ -1,0 +1,67 @@
+{
+  "status": "passed",
+  "failure": null,
+  "action": "Cost",
+  "variant": "Both",
+  "runtime": "CoreCLR",
+  "gitHead": "3e6ba740f1822f0af027734c6c124c0ecf5e725b",
+  "stage": "Step1",
+  "costScope": "Serial",
+  "requestedBaseline": "3e6ba740f1822f0af027734c6c124c0ecf5e725b",
+  "baseline": "3e6ba740f1822f0af027734c6c124c0ecf5e725b",
+  "commands": [
+    {
+      "name": "CoreCLR-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation-v2\\baseline\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "cost15serial",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation-v2\\final\\cost\\CoreCLR\\baseline\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 6843.0104
+    },
+    {
+      "name": "CoreCLR-candidate",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation-v2\\candidate\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "cost15serial",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "candidate",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-velocity-validation-v2\\final\\cost\\CoreCLR\\candidate\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 6092.42
+    }
+  ],
+  "results": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "report": "final/cost/CoreCLR/baseline/result/report.json",
+      "reportSha256": "3ca2d0c8f996bc331c653e1e1d5c99c7a9b50261b1568b9bfe274d860c486f14",
+      "productLedgerSha256": "bdd3fdf4ddb1bd2b3e909d47da4df11827f93c42c3f12a983cb88764105f2393",
+      "authorityEqual": true
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "report": "final/cost/CoreCLR/candidate/result/report.json",
+      "reportSha256": "d0bca196e4e62148c4727cd39ae22d0fe8db75c662059092395f64991e42af3d",
+      "productLedgerSha256": "09d59d4a98f349350cb3b0a117c09f511999f7677467ede86f07f888493aecd1",
+      "authorityEqual": true
+    }
+  ],
+  "scope": "Stage15 exact steps1/2 only. Immutable full baseline commit and stage identified in every ledger; accepted step1 predecessor commit is supplied for step2, or unchanged initial predecessor when step1 is rejected. CostScope All is the three dense serial/Jobs4/movingJobs4 cells; Serial is only dense serial, selected by root for changed Step1 v2 owner-serial/worker1 eligibility policy while keeping the original v1 Jobs regressions. This specification change is not a search for favorable timing of the same candidate. Native only on root instruction after a promising Core result, same freeze requires matching Core Verify. Two-engine closure, serial and Jobs1/2/4 scoped World traces, warm32/measured32, Save/getters/JSON/replay outside measured window. No early-exit mode, old143/Legacy/Phase/Numeric/Session/GPU/Console/SDK/full solution, forced GC/JIT overrides or repeat search for a favorable cost."
+}

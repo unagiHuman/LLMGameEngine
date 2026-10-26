@@ -1,0 +1,21 @@
+{
+  "status": "passed",
+  "baseline": "7dc1248",
+  "diagnosticFiles": 15,
+  "focusedBefore": 126,
+  "focusedAfter": 196,
+  "semanticHashes": 41,
+  "rejections": 11,
+  "workerCounts": [
+    1,
+    2,
+    4
+  ],
+  "privateCleanup": {
+    "files": 787,
+    "bytes": null,
+    "removed": true,
+    "byteCountUnavailable": "Exact byte inventory unavailable; incorrect collection length aggregate discarded."
+  },
+  "scope": "Limited idle proof / exact measured length / compact islands and contiguous job ranges. Six short performance cells; partial-active ~100ms remains, no tail or64Hz certification."
+}

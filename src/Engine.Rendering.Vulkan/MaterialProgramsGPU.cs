@@ -130,7 +130,7 @@ public sealed unsafe partial class ForwardRenderer
                     textureBytes+=binding.Textures.Values.Sum(t=>(long)t.LogicalBytes)+binding.Cubes.Values.Sum(t=>(long)t.LogicalBytes);
                 }
             }
-            if(textureBytes>64L*1024*1024)throw new RenderContractException("MATERIAL_PROGRAM_TEXTURE_BUDGET");
+            if(textureBytes>(scene.DeviceBudget is null?64L*1024*1024:Math.Min(scene.DeviceBudget.InputBytes,ActiveDeviceBudget?.InputBytes??0)))throw new RenderContractException("MATERIAL_PROGRAM_TEXTURE_BUDGET");
         }
         if(_materialProgramLibrary is not null)foreach(var material in scene.Materials)
         {
@@ -206,10 +206,10 @@ public sealed unsafe partial class ForwardRenderer
             uint bindingCount=5;if(cubes)bindings[bindingCount++]=new(5,DescriptorType.Sampler,1,ShaderStageFlags.FragmentBit);if(lights)bindings[bindingCount++]=new(6,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit);
             AddMaterialFieldLayoutBindings(bindings,ref bindingCount);
             var create=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=bindingCount,PBindings=bindings};
-            Check(_vk.CreateDescriptorSetLayout(_device,in create,null,out _programInputLayout),"CreateMaterialProgramInputLayout");Created();
+            Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out _programInputLayout),"CreateMaterialProgramInputLayout");Created();
             DescriptorSetLayout* layouts=stackalloc DescriptorSetLayout[3]{_frameLayout,_materialLayout,_programInputLayout};
             var layout=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=3,PSetLayouts=layouts};
-            Check(_vk.CreatePipelineLayout(_device,in layout,null,out _programPipelineLayout),"CreateMaterialProgramPipelineLayout");Created();
+            Check(CreateBudgetPipelineLayout(_device,in layout,null,out _programPipelineLayout),"CreateMaterialProgramPipelineLayout");Created();
             if(cubes){var sampler=new SamplerCreateInfo{SType=StructureType.SamplerCreateInfo,MagFilter=Filter.Linear,MinFilter=Filter.Linear,MipmapMode=SamplerMipmapMode.Linear,AddressModeU=SamplerAddressMode.ClampToEdge,AddressModeV=SamplerAddressMode.ClampToEdge,AddressModeW=SamplerAddressMode.ClampToEdge,MaxLod=6};Check(_vk.CreateSampler(_device,in sampler,null,out _programCubeSampler),"CreateMaterialCubeSampler");Created();}
         }
         CreateShadowMaterialProgramLayout();
@@ -273,7 +273,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[4]{new(DescriptorType.UniformBuffer,program.HasShadow?3u:2u),new(DescriptorType.SampledImage,program.HasCascades?8u:program.HasShadow?5u:4u),new(DescriptorType.Sampler,1),new(DescriptorType.StorageBuffer,4)};
         var create=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=1,PoolSizeCount=LibraryUsesMaterialFields?4u:3u,PPoolSizes=sizes};
-        Check(_vk.CreateDescriptorPool(_device,in create,null,out target.ProgramPool),"CreateMaterialProgramPool");Created();
+        Check(CreateBudgetDescriptorPool(_device,in create,null,out target.ProgramPool),"CreateMaterialProgramPool");Created();
         DescriptorSetLayout layout=program.HasCascades?_cascadeProgramInputLayout:program.HasShadow?_shadowProgramInputLayout:_programInputLayout;var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=target.ProgramPool,DescriptorSetCount=1,PSetLayouts=&layout};
         Check(_vk.AllocateDescriptorSets(_device,in allocate,out target.ProgramSet),"AllocateMaterialProgramSet");Created();
         var uniform=new DescriptorBufferInfo(uniformBuffer.Handle,0,(ulong)uniformBytes);
@@ -437,8 +437,8 @@ public sealed unsafe partial class ForwardRenderer
         for(uint i=1;i<=4;i++)bindings[count++]=new(i,DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit);
         if(cubes)bindings[count++]=new(5,DescriptorType.Sampler,1,ShaderStageFlags.FragmentBit);bindings[count++]=new(6,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit);bindings[count++]=new(7,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit);bindings[count++]=new(8,DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit);
         AddMaterialFieldLayoutBindings(bindings,ref count);
-        var create=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=count,PBindings=bindings};Check(_vk.CreateDescriptorSetLayout(_device,in create,null,out _shadowProgramInputLayout),"CreateShadowMaterialInputLayout");Created();
-        DescriptorSetLayout* layouts=stackalloc DescriptorSetLayout[3]{_frameLayout,_materialLayout,_shadowProgramInputLayout};var layout=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=3,PSetLayouts=layouts};Check(_vk.CreatePipelineLayout(_device,in layout,null,out _shadowProgramPipelineLayout),"CreateShadowMaterialPipelineLayout");Created();
+        var create=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=count,PBindings=bindings};Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out _shadowProgramInputLayout),"CreateShadowMaterialInputLayout");Created();
+        DescriptorSetLayout* layouts=stackalloc DescriptorSetLayout[3]{_frameLayout,_materialLayout,_shadowProgramInputLayout};var layout=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=3,PSetLayouts=layouts};Check(CreateBudgetPipelineLayout(_device,in layout,null,out _shadowProgramPipelineLayout),"CreateShadowMaterialPipelineLayout");Created();
     }
     private void CreateCascadeMaterialProgramLayout()
     {
@@ -453,7 +453,7 @@ public sealed unsafe partial class ForwardRenderer
         bindings[count++]=new(6,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit);bindings[count++]=new(7,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit);
         for(uint index=8;index<=11;index++)bindings[count++]=new(index,DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit);
         AddMaterialFieldLayoutBindings(bindings,ref count);
-        var create=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=count,PBindings=bindings};Check(_vk.CreateDescriptorSetLayout(_device,in create,null,out _cascadeProgramInputLayout),"CreateCascadeMaterialInputLayout");Created();
-        DescriptorSetLayout* layouts=stackalloc DescriptorSetLayout[3]{_frameLayout,_materialLayout,_cascadeProgramInputLayout};var layout=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=3,PSetLayouts=layouts};Check(_vk.CreatePipelineLayout(_device,in layout,null,out _cascadeProgramPipelineLayout),"CreateCascadeMaterialPipelineLayout");Created();
+        var create=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=count,PBindings=bindings};Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out _cascadeProgramInputLayout),"CreateCascadeMaterialInputLayout");Created();
+        DescriptorSetLayout* layouts=stackalloc DescriptorSetLayout[3]{_frameLayout,_materialLayout,_cascadeProgramInputLayout};var layout=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=3,PSetLayouts=layouts};Check(CreateBudgetPipelineLayout(_device,in layout,null,out _cascadeProgramPipelineLayout),"CreateCascadeMaterialPipelineLayout");Created();
     }
 }

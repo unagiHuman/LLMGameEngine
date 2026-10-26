@@ -1,0 +1,271 @@
+{
+  "status": "passed",
+  "scope": "Only four exact task-private .work/products directories. NativeAOT/CoreCLR products and source/build/CLI caches removed after all recorded foreground sessions completed. Shared tools/NuGet/other tasks/Git/docs untouched. Raw source/product/build/failure/recovery/completion/run ledgers and all Verify/Legacy/Cost/Phase reports preserved byte-for-byte; Cost32 scalar samples retained and no authoritative per-Tick Save/event trace was produced. Redundant passed stdout16files/524bytes removed by non-recursive LiteralPath file deletes; run exit0 and report passed already preserve their meaning. All remaining files are JSON.",
+  "absoluteTaskRoot": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage12-world-preparation",
+  "prefixAndAllAncestorsChecked": true,
+  "allDescendantReparsePoints": 0,
+  "allForegroundEndedEvidence": "All completed:14902 initial build failed,28249 identical native publish recovery exit0,76927 candidate build exit0,8563 Verify exit0,68998 Legacy exit0,60610 Cost exit0,75564 Phase exit0",
+  "supplementaryProcessAudit": "CIM unavailable: client could not access CIM resource; no global process absence claim",
+  "removed": [
+    {
+      "path": "baseline/.work",
+      "files": 492,
+      "bytes": 134842429
+    },
+    {
+      "path": "baseline/products",
+      "files": 15,
+      "bytes": 25499223
+    },
+    {
+      "path": "candidate/.work",
+      "files": 491,
+      "bytes": 134866956
+    },
+    {
+      "path": "candidate/products",
+      "files": 15,
+      "bytes": 25512999
+    },
+    {
+      "path": "final/cost/CoreCLR/baseline/CoreCLR-baseline.log",
+      "files": 1,
+      "bytes": 30
+    },
+    {
+      "path": "final/cost/CoreCLR/candidate/CoreCLR-candidate.log",
+      "files": 1,
+      "bytes": 31
+    },
+    {
+      "path": "final/cost/NativeAOT/baseline/NativeAOT-baseline.log",
+      "files": 1,
+      "bytes": 32
+    },
+    {
+      "path": "final/cost/NativeAOT/candidate/NativeAOT-candidate.log",
+      "files": 1,
+      "bytes": 33
+    },
+    {
+      "path": "final/legacy/CoreCLR/baseline/CoreCLR-baseline.log",
+      "files": 1,
+      "bytes": 32
+    },
+    {
+      "path": "final/legacy/CoreCLR/candidate/CoreCLR-candidate.log",
+      "files": 1,
+      "bytes": 33
+    },
+    {
+      "path": "final/legacy/NativeAOT/baseline/NativeAOT-baseline.log",
+      "files": 1,
+      "bytes": 34
+    },
+    {
+      "path": "final/legacy/NativeAOT/candidate/NativeAOT-candidate.log",
+      "files": 1,
+      "bytes": 35
+    },
+    {
+      "path": "final/phase/CoreCLR/baseline/CoreCLR-baseline.log",
+      "files": 1,
+      "bytes": 31
+    },
+    {
+      "path": "final/phase/CoreCLR/candidate/CoreCLR-candidate.log",
+      "files": 1,
+      "bytes": 32
+    },
+    {
+      "path": "final/phase/NativeAOT/baseline/NativeAOT-baseline.log",
+      "files": 1,
+      "bytes": 33
+    },
+    {
+      "path": "final/phase/NativeAOT/candidate/NativeAOT-candidate.log",
+      "files": 1,
+      "bytes": 34
+    },
+    {
+      "path": "final/verify/CoreCLR/baseline/CoreCLR-baseline.log",
+      "files": 1,
+      "bytes": 32
+    },
+    {
+      "path": "final/verify/CoreCLR/candidate/CoreCLR-candidate.log",
+      "files": 1,
+      "bytes": 33
+    },
+    {
+      "path": "final/verify/NativeAOT/baseline/NativeAOT-baseline.log",
+      "files": 1,
+      "bytes": 34
+    },
+    {
+      "path": "final/verify/NativeAOT/candidate/NativeAOT-candidate.log",
+      "files": 1,
+      "bytes": 35
+    }
+  ],
+  "removedFiles": 1029,
+  "removedBytes": 320722131,
+  "allTargetsAbsent": true,
+  "retainedFilesBeforeCleanupRecord": 28,
+  "retainedBytesBeforeCleanupRecord": 321131,
+  "allRetainedRecordHashesUnchanged": true,
+  "rawProductReferences": [
+    {
+      "variant": "baseline",
+      "productLedgerSha256": "4e101e6ecb588b91d71527cbacfb945d30f37b744c184f4676b31e76c3418ef6",
+      "allRawRunReferencesUnchanged": true
+    },
+    {
+      "variant": "candidate",
+      "productLedgerSha256": "93456742c3c7da701aed3c030325eda6e02e5f64b41d521656a689950982f9ca",
+      "allRawRunReferencesUnchanged": true
+    }
+  ],
+  "retained": [
+    {
+      "path": "build-candidate-build.json",
+      "bytes": 7285,
+      "sha256": "e5bec352737d7fc67fd6858aa3347b00faa45a0a37260d12c20df5154186558c"
+    },
+    {
+      "path": "build-initial.json",
+      "bytes": 7448,
+      "sha256": "b7bb2775735ab03575cd8a242af19966d556b0a19ddab75470a5941c8cab643a"
+    },
+    {
+      "path": "completion.json",
+      "bytes": 3999,
+      "sha256": "01e1f5a742bf9b1d1f913ec1c88353ba96a6bf201f4f77cd34612e7ae7766f97"
+    },
+    {
+      "path": "baseline/product-failed.json",
+      "bytes": 37082,
+      "sha256": "00170f261c7d342196fdad0df47f0f0bd1f0d9ae1e1953f586544f6a8809e04b"
+    },
+    {
+      "path": "baseline/product.json",
+      "bytes": 39372,
+      "sha256": "4e101e6ecb588b91d71527cbacfb945d30f37b744c184f4676b31e76c3418ef6"
+    },
+    {
+      "path": "baseline/taskhost-failure.json",
+      "bytes": 1967,
+      "sha256": "6d8b9cf714f2f62bb1910e2eb81c0931bc31d8dfe00cde9ac3f218c7e7d24ebf"
+    },
+    {
+      "path": "baseline/taskhost-recovery.json",
+      "bytes": 1656,
+      "sha256": "fbceabea0e24028a23aa67fafa4657eb48e5ed6d899e557d5a91067f90c9d63f"
+    },
+    {
+      "path": "candidate/product.json",
+      "bytes": 37616,
+      "sha256": "93456742c3c7da701aed3c030325eda6e02e5f64b41d521656a689950982f9ca"
+    },
+    {
+      "path": "final/cost/run.json",
+      "bytes": 5183,
+      "sha256": "338b6ef1a9c3d6b0851078382fa6aedb420da06bcd04926001d3b16935f6f6d9"
+    },
+    {
+      "path": "final/cost/CoreCLR/baseline/result/report.json",
+      "bytes": 13988,
+      "sha256": "065ac7179bd47ac6b5f5828a10e25ce9204c5066f7d9fc6121c28588ab863fc5"
+    },
+    {
+      "path": "final/cost/CoreCLR/candidate/result/report.json",
+      "bytes": 13987,
+      "sha256": "8e01a2fb2a9a501b9e4ad1f1c6d892645632c2076da178ff0cc2370a81a61b4f"
+    },
+    {
+      "path": "final/cost/NativeAOT/baseline/result/report.json",
+      "bytes": 13990,
+      "sha256": "fdff26ae91380c33b8c48c8e4a19ed3c854620e44b0ab11d3e5aca3dec9ac12a"
+    },
+    {
+      "path": "final/cost/NativeAOT/candidate/result/report.json",
+      "bytes": 13977,
+      "sha256": "00a118c1625099924b664e0313de3f6e858cbd6cf9b3acfc877fb4039aaa46ee"
+    },
+    {
+      "path": "final/legacy/run.json",
+      "bytes": 5209,
+      "sha256": "c995aa48616c2edbdf7f22fe7059214db812b0ef1918d14abee05369d1eff53c"
+    },
+    {
+      "path": "final/legacy/CoreCLR/baseline/result/report.json",
+      "bytes": 8939,
+      "sha256": "cfb032c924475fee0c2c7a0a34e263e1cf73ddfb95a991d6fffc64e52cf969b6"
+    },
+    {
+      "path": "final/legacy/CoreCLR/candidate/result/report.json",
+      "bytes": 8940,
+      "sha256": "0fd4a339326aac1637542328f76ca1993f64f912b57ae40df1f3188ffa3f3ba3"
+    },
+    {
+      "path": "final/legacy/NativeAOT/baseline/result/report.json",
+      "bytes": 8944,
+      "sha256": "01959106e25d2a41cb8e14260328c88c8f5ee3d72105618b099e6c00963bc0fc"
+    },
+    {
+      "path": "final/legacy/NativeAOT/candidate/result/report.json",
+      "bytes": 8945,
+      "sha256": "ae7b854b6b1337c1335a636baa0b1539f04991f85a63fd974366ac3a24fef9d2"
+    },
+    {
+      "path": "final/phase/run.json",
+      "bytes": 5197,
+      "sha256": "041e2eeb4de288c3c5867bfd61f9da6677bff68a67d21eac207b234ac0f17dcf"
+    },
+    {
+      "path": "final/phase/CoreCLR/baseline/result/report.json",
+      "bytes": 9131,
+      "sha256": "b7cb07f54211ac4e2121b578851f7b558b5c148a07c291104eb366ff5e4eb50c"
+    },
+    {
+      "path": "final/phase/CoreCLR/candidate/result/report.json",
+      "bytes": 9081,
+      "sha256": "d2b84af0c94c0a2c23deddb7ae19fcc9e69232f8ac7f1440ef4d4c05db82e70f"
+    },
+    {
+      "path": "final/phase/NativeAOT/baseline/result/report.json",
+      "bytes": 9172,
+      "sha256": "1a631116d7c71f2c90d8d1feadd20d61c95b0429ce48fd826f44a6484857986b"
+    },
+    {
+      "path": "final/phase/NativeAOT/candidate/result/report.json",
+      "bytes": 9042,
+      "sha256": "756007194dfb5a1d715db96198d00f01f4410fe739db08b5587359439f41b998"
+    },
+    {
+      "path": "final/verify/run.json",
+      "bytes": 5209,
+      "sha256": "2eb71e0dfb084b95cce50ee3a5f4b7cc4e54b1845fee1eb7e169e7647c4101c9"
+    },
+    {
+      "path": "final/verify/CoreCLR/baseline/result/report.json",
+      "bytes": 8940,
+      "sha256": "200b5ad8e7d15b144f549d5b68ff0c9fbd2f5a7f65e52bcd0b53c92f99378eff"
+    },
+    {
+      "path": "final/verify/CoreCLR/candidate/result/report.json",
+      "bytes": 8941,
+      "sha256": "3049060f81f590a84bbe66645812772ac659c57041bccfc874143e92b325c210"
+    },
+    {
+      "path": "final/verify/NativeAOT/baseline/result/report.json",
+      "bytes": 8945,
+      "sha256": "fd8b7c04f3c803c9d2f4690512c94b8968ecffc0ee191951289389e29037e1da"
+    },
+    {
+      "path": "final/verify/NativeAOT/candidate/result/report.json",
+      "bytes": 8946,
+      "sha256": "f8b3262efa02daa7cd270ec7171ea323f2c86e25c185d7819922252803f48875"
+    }
+  ]
+}

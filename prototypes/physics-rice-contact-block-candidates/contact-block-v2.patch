@@ -1,0 +1,214 @@
+--- a/src/Engine.Physics.RiceProbe/Program.AdaptiveContactBlockFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveContactBlockFixtures.cs
+@@ -90,6 +90,10 @@
+         // is even and the second odd; no production division/Round is the oracle.
+         Kernel("kernel-rne-even-half-tie", 131073, -65535, 131073, 1, 54614, cap, cap, true, expected0: 18204);
+         Kernel("kernel-rne-odd-half-tie", 131074, -65534, 131074, 1, 16384, cap, cap, true, expected0: 5462);
++        Kernel("kernel-second-correction-zero", 2*s, -s, 2*s, s, 0, cap, cap, true, expected0: 43691);
++        Kernel("kernel-second-correction-negative-quarter", 2*s, -s, 2*s, s, -s/4, cap, cap, true, expected0: 38229);
++        Kernel("kernel-second-correction-negative-small", 2*s, -s, 2*s, s, -1, cap, cap, true);
++        Kernel("kernel-second-inactive-boundary-just-above", 2*s, -s, 2*s, s, -s/2+1, cap, cap, true, expected0: s/2);
+         foreach (var (name, d0, cross, d1, e0, e1, c0, c1, reason) in new (string, long, long, long, long, long, long, long, int)[]
+         {
+             ("kernel-cap-first", 2*s, -s, 2*s, s, s, s-1, cap, 3),
+@@ -98,7 +102,15 @@
+             ("kernel-cap-negative", 2*s, -s, 2*s, s, s, -1, cap, 1),
+             ("kernel-cap-above-bound", 2*s, -s, 2*s, s, s, cap+1, cap, 1),
+             ("kernel-first-correction-zero", 2*s, -s, 2*s, 0, s, cap, cap, 1),
+-            ("kernel-second-correction-zero", 2*s, -s, 2*s, s, 0, cap, cap, 1),
++            ("kernel-second-inactive-boundary", 2*s, -s, 2*s, s, -s/2, cap, cap, 4),
++            ("kernel-second-inactive-boundary-below", 2*s, -s, 2*s, s, -s/2-1, cap, cap, 4),
++            ("kernel-first-numerator-zero", 2*s, -s, 2*s, s, -2*s, cap, cap, 4),
++            ("kernel-second-positive-numerator-rounds-zero", 2*s, -s/4, 2*s, 1, 0, cap, cap, 4),
++            ("kernel-second-negative-lower-bound", 2*s, -s, 2*s, cap, -cap, cap, cap, 4),
++            ("kernel-second-below-negative-bound", 2*s, -s, 2*s, cap, -cap-1, cap, cap, 1),
++            ("kernel-negative-correction-cap-first", 2*s, -s, 2*s, s, -s/4, 38228, cap, 3),
++            ("kernel-negative-correction-cap-second", 2*s, -s, 2*s, s, -s/4, cap, 10922, 3),
++            ("kernel-second-above-positive-bound", 2*s, -s, 2*s, s, cap+1, cap, cap, 1),
+             ("kernel-correction-negative", 2*s, -s, 2*s, -1, s, cap, cap, 1),
+             ("kernel-correction-above-bound", 2*s, -s, 2*s, cap+1, s, cap, cap, 1),
+             ("kernel-cross-positive", 2*s, s, 2*s, s, s, cap, cap, 1),
+@@ -170,6 +182,19 @@
+         Check("warm-canonical-delta-not-reapply", TryPair(warmed, s) && Impulse(warmed,0) == 2*s && Impulse(warmed,1) == 2*s
+             && warmedVelocity[0] == new GrainVector(-2*s,0,0) && warmedVelocity[1] == default
+             && warmedVelocity[2] == new GrainVector(2*s,0,0)); incidence++;
++        var safeDepth=Make(3,[chain[0],chain[1] with { Gap=0 }]);
++        Check("safe-partner-depth-propagation",TryPair(safeDepth) && Impulse(safeDepth,0)==s && Impulse(safeDepth,1)==s
++            && access.Get<long>(safeDepth,"adaptiveContactBlockSafePartnerCandidates")==1
++            && access.Get<long>(safeDepth,"adaptiveContactBlockSafePartnerAcceptedPairs")==1
++            && access.Get<long>(safeDepth,"adaptiveContactBlockPartnerGateFallbacks")==0);incidence++;
++        // The initially separating partner has a negative correction. Exact
++        // axis increments (7S/4,S/2) still make both final support gates safe.
++        var safeSpeed=Make(3,[chain[0] with { Target=3*s },chain[1] with { Target=-3*s/4 }]);
++        Check("safe-partner-negative-correction-propagation",TryPair(safeSpeed) && Impulse(safeSpeed,0)==7*s/4
++            && Impulse(safeSpeed,1)==s/2 && access.Get<int>(safeSpeed,"velocitySolveCount")==2
++            && access.Get<long>(safeSpeed,"adaptiveContactBlockSafePartnerCandidates")==1
++            && access.Get<long>(safeSpeed,"adaptiveContactBlockSafePartnerAcceptedPairs")==1
++            && access.Get<long>(safeSpeed,"adaptiveContactBlockPartnerGateFallbacks")==0);incidence++;
+ 
+         void RefusedPair(string name, ContactBlockRow[] rows, Action<RiceGrainWorld>? arrange = null,
+             long firstSpeed = 0, string? counter = null)
+@@ -197,8 +222,8 @@
+         RefusedPair("fallback-two-shared-bodies", [chain[0],chain[0]], counter:"adaptiveContactBlockIncidenceFallbacks");
+         RefusedPair("fallback-both-walls", [new(0,-1,GrainVector.UnitX,s,-s),new(0,-1,-GrainVector.UnitX,s,-s)], counter:"adaptiveContactBlockIncidenceFallbacks");
+         RefusedPair("fallback-norm-outside", [chain[0],chain[1] with { Direction = new(2*s,0,0) }], counter:"adaptiveContactBlockBoundsFallbacks");
+-        RefusedPair("fallback-partner-safe-speed", [chain[0],chain[1] with { Target = 0 }], counter:"adaptiveContactBlockPartnerGateFallbacks");
+-        RefusedPair("fallback-partner-safe-depth", [chain[0],chain[1] with { Gap = 0 }], counter:"adaptiveContactBlockPartnerGateFallbacks");
++        RefusedPair("fallback-rounded-postgate-unsafe", [chain[0],chain[1] with { Target = 0 }], counter:"adaptiveContactBlockResidualFallbacks");
++        RefusedPair("fallback-nonpositive-free-partner", [chain[0],chain[1] with { Target = -s/2 }], counter:"adaptiveContactBlockNonPositiveFallbacks");
+         RefusedPair("fallback-cap-exhausted", [chain[0] with { Impulse = cap },chain[1]], counter:"adaptiveContactBlockCapFallbacks");
+         RefusedPair("fallback-correction-bound", [chain[0] with { Target = cap+1 },chain[1]], counter:"adaptiveContactBlockBoundsFallbacks");
+         RefusedPair("dryrun-second-apply-overflow", [chain[0] with { Target = 1 },chain[1] with { Target = 2*s }], world =>
+@@ -220,7 +245,7 @@
+             ("dense-positive-coupling-scalar",[chain[0],new(0,2,GrainVector.UnitX,s,-s)]),
+             ("dense-cap-scalar",[chain[0] with { Impulse=cap },chain[1]]),
+             ("dense-odd-single-scalar",[chain[0]]),
+-            ("dense-partner-safe-scalar",[chain[0],chain[1] with { Target=0,Gap=0 }])
++            ("dense-nonpositive-free-scalar",[chain[0],chain[1] with { Target=-s/2,Gap=0 }])
+         })
+         {
+             var candidate = Make(3,rows); var reference = Make(3,rows,false);
+@@ -237,6 +262,13 @@
+         Check("dense-chain-block-and-pass-bound",Impulse(dense,0)==s && Impulse(dense,1)==s
+             && access.Get<long>(dense,"adaptiveContactBlockAcceptedPairs")==1
+             && access.Get<long>(dense,"adaptiveContactBlockDensePasses") is >=1 and <=4); denseCases++;
++        var denseSafePartner=Make(3,[chain[0],chain[1] with { Target=0,Gap=0 }]);
++        access.Invoke(denseSafePartner,"SolveDenseAdaptiveSupport",new GrainScalar(16));
++        Check("dense-initially-safe-partner-block",Impulse(denseSafePartner,0)==43691 && Impulse(denseSafePartner,1)==21845
++            && access.Get<long>(denseSafePartner,"adaptiveContactBlockAcceptedPairs")==1
++            && access.Get<long>(denseSafePartner,"adaptiveContactBlockSafePartnerAcceptedPairs")==1
++            && access.Get<int>(denseSafePartner,"velocitySolveCount")==2
++            && access.Get<long>(denseSafePartner,"adaptiveContactBlockDensePasses") is >=1 and <=4);denseCases++;
+         var weakDirection=new GrainVector(13107,64212,0);
+         ContactBlockRow[] weakChain=Enumerable.Range(0,5).Select(at=>new ContactBlockRow(at,at+1,
+             at%2==0?GrainVector.UnitX:weakDirection,s,-s)).ToArray();
+@@ -321,11 +353,11 @@
+             Check("external-repaired-load-recovery",ra is null && rb is null && AcceptedExact(first,second) && Retains(late,old));
+             if(ra is null) { recoveryTicks++;Quality("external-repaired",first); }
+         }
+-        Check("required-focused-coverage",kernels==27 && incidence==5 && fallbacks==12 && dryRuns==3 && denseCases==8
++        Check("required-focused-coverage",kernels==39 && incidence==7 && fallbacks==12 && dryRuns==3 && denseCases==9
+             && warmRestores==1 && codecs==2 && replayTicks==4 && loadTicks==4 && prefixTicks==2 && prefixBlockPairs>0
+             && refusals==3 && refusalBlockPairs>0 && recoveryTicks==1);
+         var report=new RiceAdaptiveContactBlockFixtureReport(failures.Count==0,
+-            "Private SphereAdaptive dense-support adjacent two-row negative-coupling hard-positive increment trial. Independent BigInteger solve/RNE, signed incidence, immutable refusal preflight and generation/touched tracking, scalar fallback, warm codec/replay/load/direct restore, actual block pile, block commits during every late refused Step and external recovery. LateRefusalBlockPairs sums the main world's three refused-Step private counters; replay and loaded refusal counters are also each required positive. Soft blocks, impulse release/cap-active solves, sparse/local blocks, internal Step subdivision retry, old-algorithm whole-scene equality and performance are outside this fixture scope; original quality/repair32/64Hz remain unchanged.",
++            "Private SphereAdaptive dense-support adjacent two-row negative-coupling positive-increment trial. The first gate is unsafe; an initially safe partner with a signed correction is admitted only when the free two-row solution has two positive rounded increments within capacity and both final gates are safe. Independent BigInteger solve/RNE including negative/zero corrections and inactive boundaries, signed incidence, immutable refusal preflight and generation/touched tracking, scalar fallback, warm codec/replay/load/direct restore, actual block pile, block commits during every late refused Step and external recovery. LateRefusalBlockPairs sums the main world's three refused-Step private counters; replay and loaded refusal counters are also each required positive. Soft blocks, impulse release/cap-active solves, sparse/local blocks, internal Step subdivision retry, old-algorithm whole-scene equality and performance are outside this fixture scope; original quality/repair32/64Hz remain unchanged.",
+             kernels,incidence,fallbacks,dryRuns,denseCases,warmRestores,codecs,replayTicks,loadTicks,prefixTicks,prefixBlockPairs,
+             refusals,refusalBlockPairs,recoveryTicks,maxPair,maxBowl,failures.ToArray());
+         string json=JsonSerializer.Serialize(report,RiceAdaptiveContactBlockJson.Default.RiceAdaptiveContactBlockFixtureReport);
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveContactBlock.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveContactBlock.cs
+@@ -6,6 +6,8 @@
+ {
+     // Private trial switch: no controller choice or block receipt is saved.
+     // Every decision uses the current canonical rows and candidate velocity.
++    // v2 admits a currently safe partner when the free simultaneous solution
++    // needs positive impulses on both rows; the first dense row stays unsafe.
+     private bool adaptiveContactBlockEnabled = false;
+     private long adaptiveContactBlockAttempts, adaptiveContactBlockEligiblePairs;
+     private long adaptiveContactBlockAcceptedPairs, adaptiveContactBlockSolvedRows;
+@@ -13,6 +15,8 @@
+     private long adaptiveContactBlockCapFallbacks, adaptiveContactBlockMathFallbacks;
+     private long adaptiveContactBlockPartnerGateFallbacks, adaptiveContactBlockPartnerGateChecks;
+     private long adaptiveContactBlockResidualFallbacks, adaptiveContactBlockDensePasses;
++    private long adaptiveContactBlockSafePartnerCandidates, adaptiveContactBlockSafePartnerAcceptedPairs;
++    private long adaptiveContactBlockNonPositiveFallbacks;
+ 
+     private void ResetAdaptiveContactBlockWork()
+     {
+@@ -20,8 +24,13 @@
+         adaptiveContactBlockAcceptedPairs = adaptiveContactBlockSolvedRows = 0;
+         adaptiveContactBlockIncidenceFallbacks = adaptiveContactBlockBoundsFallbacks = 0;
+         adaptiveContactBlockCapFallbacks = adaptiveContactBlockMathFallbacks = 0;
+-        adaptiveContactBlockPartnerGateFallbacks = adaptiveContactBlockPartnerGateChecks = 0;
++        // Retain the v1 diagnostic name. A safe partner alone no longer refuses
++        // a v2 block, so this legacy counter remains zero after reset.
++        if (adaptiveContactBlockPartnerGateFallbacks != 0) adaptiveContactBlockPartnerGateFallbacks = 0;
++        adaptiveContactBlockPartnerGateChecks = 0;
+         adaptiveContactBlockResidualFallbacks = adaptiveContactBlockDensePasses = 0;
++        adaptiveContactBlockSafePartnerCandidates = adaptiveContactBlockSafePartnerAcceptedPairs = 0;
++        adaptiveContactBlockNonPositiveFallbacks = 0;
+     }
+ 
+     private static bool AdaptiveContactBlockDiagonalAdmitted(long diagonal)
+@@ -37,9 +46,12 @@
+         return value;
+     }
+ 
+-    // Coefficients, corrections and capacities are Q16 raw. Positive negative-
+-    // coupled corrections give the free nonnegative two-row solution. A cap
+-    // activates the unchanged scalar path instead of clamping its components.
++    // Coefficients, corrections and capacities are Q16 raw. The first
++    // correction is positive; the second may be signed. With cross=-q<0,
++    // q*correction0+diagonal0*correction1>0 admits a safe partner that would
++    // close under the first row's impulse. Only positive rounded free
++    // increments are committed. A cap activates the unchanged scalar path
++    // instead of clamping the components or solving another active set.
+     // Failure publishes zero outputs; the helper has no mutable solver state.
+     internal static bool TryAdaptiveContactBlockIncrements(long diagonal0, long cross, long diagonal1,
+         long correction0, long correction1, long capacity0, long capacity1,
+@@ -51,20 +63,25 @@
+             || diagonal0 < 2 * S - 64 && diagonal1 < 2 * S - 64
+             || cross < -S - 33 || cross > -S / 4
+             || correction0 <= 0 || correction0 > 512 * S
+-            || correction1 <= 0 || correction1 > 512 * S
++            || correction1 < -512 * S || correction1 > 512 * S
+             || capacity0 < 0 || capacity0 > 512 * S
+             || capacity1 < 0 || capacity1 > 512 * S) return false;
+-        // Admitted products give det <1.8e10 and each positive numerator
+-        // S*(diag*correction-cross*correction) <4.4e17, all within Int64.
++        // Admitted products give det <1.8e10 and each signed numerator
++        // |S*(diag*correction-cross*correction)| <4.4e17, all within Int64.
+         long determinant = checked(diagonal0 * diagonal1 - cross * cross);
+         refusal = 2;
+         if (determinant < S * S / 2) return false;
+         long numerator0 = checked(S * checked(diagonal1 * correction0 - cross * correction1));
+         long numerator1 = checked(S * checked(diagonal0 * correction1 - cross * correction0));
++        refusal = 4;
++        // The ratio helper accepts positive numerators only. An inactive free
++        // row or an RNE zero increment uses the existing scalar solve instead.
++        if (numerator0 <= 0 || numerator1 <= 0) return false;
+         long value0 = AdaptiveContactBlockRoundPositiveRatio(numerator0, determinant);
+         long value1 = AdaptiveContactBlockRoundPositiveRatio(numerator1, determinant);
++        if (value0 <= 0 || value1 <= 0) return false;
+         refusal = 3;
+-        if (value0 <= 0 || value1 <= 0 || value0 > capacity0 || value1 > capacity1) return false;
++        if (value0 > capacity0 || value1 > capacity1) return false;
+         increment0 = value0; increment1 = value1; refusal = 0;
+         return true;
+     }
+@@ -101,6 +118,7 @@
+             || second.ImpulseRaw < 0 || second.ImpulseRaw > 512 * S)
+         { adaptiveContactBlockBoundsFallbacks++; return false; }
+         long increment0, increment1, firstGeneration, secondGeneration;
++        bool safePartner;
+         try
+         {
+             long norm0 = GrainVector.Dot(first.Direction, first.Direction).Raw;
+@@ -114,8 +132,8 @@
+             long secondSpeed = GrainVector.Dot((second.B >= 0 ? candidateVelocity[second.B] : second.WallVelocity)
+                 - candidateVelocity[second.A], second.Direction).Raw;
+             adaptiveSupportRowChecks++; adaptiveContactBlockPartnerGateChecks++;
+-            if (!AdaptiveContactBlockUnsafeAtSpeed(secondIndex, secondSpeed, dt))
+-            { adaptiveContactBlockPartnerGateFallbacks++; return false; }
++            safePartner = !AdaptiveContactBlockUnsafeAtSpeed(secondIndex, secondSpeed, dt);
++            if (safePartner) adaptiveContactBlockSafePartnerCandidates++;
+             long correction0 = checked(first.TargetRaw - firstSpeed), correction1 = checked(second.TargetRaw - secondSpeed);
+             if (!TryAdaptiveContactBlockIncrements((first.B >= 0 ? 2 : 1) * norm0, cross,
+                 (second.B >= 0 ? 2 : 1) * norm1, correction0, correction1,
+@@ -123,6 +141,7 @@
+                 out increment0, out increment1, out int refusal))
+             {
+                 if (refusal == 3) adaptiveContactBlockCapFallbacks++;
++                else if (refusal == 4) adaptiveContactBlockNonPositiveFallbacks++;
+                 else if (refusal == 1) adaptiveContactBlockBoundsFallbacks++;
+                 else adaptiveContactBlockMathFallbacks++;
+                 return false;
+@@ -189,6 +208,7 @@
+         adaptiveSupportUnsafe[firstIndex] = adaptiveSupportUnsafe[secondIndex] = false;
+         velocitySolveCount += 2; adaptiveSupportSolves += 2;
+         adaptiveContactBlockAcceptedPairs++; adaptiveContactBlockSolvedRows += 2;
++        if (safePartner) adaptiveContactBlockSafePartnerAcceptedPairs++;
+         return true;
+     }
+ }

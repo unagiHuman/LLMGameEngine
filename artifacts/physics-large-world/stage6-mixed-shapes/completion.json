@@ -1,0 +1,15 @@
+{
+  "status": "passed",
+  "privateCleanup": {
+    "removed": true,
+    "bytes": 16508262.0,
+    "files": 408
+  },
+  "diagnosticFiles": 22,
+  "verification": "single-current-product",
+  "scope": "Existing Large37 mixed shape support, single current build and independent public all-pair small Narrowphase oracle. SmallLoad/Fork/workers1/2/4, allDynamic1000/4000 oneTick/canonical, oldasset/max2356snapshot/RagdollHull refusal. No newproduction or before/performance/128Tick/host/GPU suite.",
+  "rejections": 6,
+  "semanticHashes": 9,
+  "productionCommit": "1b32614",
+  "focusedChecks": 35
+}

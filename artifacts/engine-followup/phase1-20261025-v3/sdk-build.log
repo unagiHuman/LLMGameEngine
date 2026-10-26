@@ -1,0 +1,2030 @@
+Preparing gravity CoreCLR engine DLLs
+  復元対象のプロジェクトを決定しています...
+  復元対象のすべてのプロジェクトは最新です。
+  Engine.Core -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\0c60398237f51da172922752e4768e74\a\bin\Engine.Core\release\Engine.Core.dll
+  Engine.Gameplay -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\0c60398237f51da172922752e4768e74\a\bin\Engine.Gameplay\release\Engine.Gameplay.dll
+  Engine.Reload -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\0c60398237f51da172922752e4768e74\a\bin\Engine.Reload\release\Engine.Reload.dll
+  Engine.Gameplay.Windows -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\0c60398237f51da172922752e4768e74\a\bin\Engine.Gameplay.Windows\release\Engine.Gameplay.Windows.dll
+  Engine.Reload.CoreClr -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\0c60398237f51da172922752e4768e74\a\bin\Engine.Reload.CoreClr\release_win-x64\Engine.Reload.CoreClr.dll
+  Engine.Gameplay.Development -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\0c60398237f51da172922752e4768e74\a\bin\Engine.Gameplay.Development\release\Engine.Gameplay.Development.dll
+  Engine.Rendering -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\0c60398237f51da172922752e4768e74\a\bin\Engine.Rendering\release\Engine.Rendering.dll
+  Engine.Rendering.Vulkan -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\0c60398237f51da172922752e4768e74\a\bin\Engine.Rendering.Vulkan\release\Engine.Rendering.Vulkan.dll
+  Engine.GameBundle -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\0c60398237f51da172922752e4768e74\a\bin\Engine.GameBundle\release_win-x64\Engine.GameBundle.dll
+
+プロジェクト評価パフォーマンスの概要:
+       23 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay.Development\Engine.Gameplay.Development.csproj   1 回呼び出し
+       98 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay\Engine.Gameplay.csproj   1 回呼び出し
+      105 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering\Engine.Rendering.csproj   1 回呼び出し
+      112 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay.Windows\Engine.Gameplay.Windows.csproj   1 回呼び出し
+      137 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Reload.CoreClr\Engine.Reload.CoreClr.csproj   2 回呼び出し
+      177 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering.Vulkan\Engine.Rendering.Vulkan.csproj   1 回呼び出し
+      253 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\sources\48239bc3e4c0c5a02a8798cf8b7ca284\Engine.GameBundle.csproj   1 回呼び出し
+      309 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Reload\Engine.Reload.csproj   1 回呼び出し
+      312 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Core\Engine.Core.csproj   1 回呼び出し
+
+プロジェクト パフォーマンスの概要:
+     4105 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Core\Engine.Core.csproj  28 回呼び出し
+                 50 ミリ秒  GetTargetFrameworks                        7 回呼び出し
+                  1 ミリ秒  GetNativeManifest                          7 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              7 回呼び出し
+    15763 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay\Engine.Gameplay.csproj  12 回呼び出し
+                 13 ミリ秒  GetTargetFrameworks                        3 回呼び出し
+                  1 ミリ秒  GetNativeManifest                          3 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              3 回呼び出し
+    15926 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Reload\Engine.Reload.csproj  12 回呼び出し
+                 50 ミリ秒  GetTargetFrameworks                        3 回呼び出し
+                  1 ミリ秒  GetNativeManifest                          3 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              3 回呼び出し
+    18336 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay.Windows\Engine.Gameplay.Windows.csproj   4 回呼び出し
+                  9 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    19304 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Reload.CoreClr\Engine.Reload.CoreClr.csproj   4 回呼び出し
+                  9 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    20968 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay.Development\Engine.Gameplay.Development.csproj   4 回呼び出し
+                  5 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    24741 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering\Engine.Rendering.csproj   8 回呼び出し
+                  9 ミリ秒  GetTargetFrameworks                        2 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          2 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              2 回呼び出し
+    56690 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering.Vulkan\Engine.Rendering.Vulkan.csproj   4 回呼び出し
+                  8 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    60680 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\sources\48239bc3e4c0c5a02a8798cf8b7ca284\Engine.GameBundle.csproj   1 回呼び出し
+
+ターゲット パフォーマンスの概要:
+        0 ミリ秒  ResGen                                     9 回呼び出し
+        0 ミリ秒  AfterBuild                                 9 回呼び出し
+        0 ミリ秒  BeforeResGen                               9 回呼び出し
+        0 ミリ秒  PrepareResourceNames                       9 回呼び出し
+        0 ミリ秒  InitializeSourceControlInformation         9 回呼び出し
+        0 ミリ秒  BeforeBuild                                9 回呼び出し
+        0 ミリ秒  RejectUnsupportedBuild                     1 回呼び出し
+        0 ミリ秒  CoreBuild                                  9 回呼び出し
+        0 ミリ秒  PrepareResources                           9 回呼び出し
+        0 ミリ秒  BeforeCompile                              9 回呼び出し
+        0 ミリ秒  _InitializeSourceControlInformationFromSourceControlManager   9 回呼び出し
+        0 ミリ秒  ResolvePackageDependenciesForBuild         9 回呼び出し
+        0 ミリ秒  CreateSatelliteAssemblies                  9 回呼び出し
+        0 ミリ秒  _InitializeSourceRootMappedPathsOpt        9 回呼び出し
+        0 ミリ秒  PrepareForRun                              9 回呼び出し
+        0 ミリ秒  _InitializeSourceRootMappedPathsFromSourceControl   9 回呼び出し
+        0 ミリ秒  Compile                                    9 回呼び出し
+        0 ミリ秒  _CopySourceItemsToOutputDirectory          9 回呼び出し
+        0 ミリ秒  GetFrameworkPaths                          9 回呼び出し
+        0 ミリ秒  CreateCustomManifestResourceNames          9 回呼び出し
+        0 ミリ秒  GetReferenceAssemblyPaths                  9 回呼び出し
+        0 ミリ秒  _SetEmbeddedFilesFromSourceControlManagerUntrackedFiles   9 回呼び出し
+        0 ミリ秒  GenerateSourceLinkFile                     9 回呼び出し
+        0 ミリ秒  ValidateCommandLineProperties              9 回呼び出し
+        0 ミリ秒  GetTargetPath                              9 回呼び出し
+        0 ミリ秒  AfterCompile                               9 回呼び出し
+        0 ミリ秒  GenerateAssemblyInfo                       9 回呼び出し
+        0 ミリ秒  SetWin32ManifestProperties                 9 回呼び出し
+        0 ミリ秒  _CheckForMismatchingPlatform               2 回呼び出し
+        0 ミリ秒  GenerateMSBuildEditorConfigFile            9 回呼び出し
+        0 ミリ秒  AfterResolveReferences                     9 回呼び出し
+        0 ミリ秒  _CheckRIDAsserts                           2 回呼び出し
+        0 ミリ秒  PrepareProjectReferences                   9 回呼び出し
+        0 ミリ秒  AddDepsJsonAndRuntimeConfigToCopyItemsForReferencingProjects   2 回呼び出し
+        0 ミリ秒  BeforeResolveReferences                    9 回呼び出し
+        0 ミリ秒  _GetAppHostCreationConfiguration           2 回呼び出し
+        0 ミリ秒  Build                                      9 回呼び出し
+        0 ミリ秒  AfterResGen                                9 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedAppHostUsage           2 回呼び出し
+        0 ミリ秒  _GetAppHostPaths                           2 回呼び出し
+        0 ミリ秒  _AddOutputPathToGlobalPropertiesToRemove   9 回呼び出し
+        0 ミリ秒  ExpandSDKReferences                        9 回呼び出し
+        0 ミリ秒  BuildOnlySettings                          9 回呼び出し
+        0 ミリ秒  _PopulateCommonStateForGetCopyToOutputDirectoryItems   9 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedHostingUsage           9 回呼び出し
+        0 ミリ秒  EnableIntermediateOutputPathMismatchWarning   9 回呼び出し
+        0 ミリ秒  _SetSourceLinkFilePath                     9 回呼び出し
+        0 ミリ秒  _DefaultMicrosoftNETPlatformLibrary        9 回呼び出し
+        0 ミリ秒  IncludeTransitiveProjectReferences         9 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedCppNETCoreVersion      9 回呼び出し
+        0 ミリ秒  ResolveLockFileAnalyzers                   9 回呼び出し
+        0 ミリ秒  CopyAdditionalFiles                        9 回呼び出し
+        0 ミリ秒  _CheckForLanguageAndFeatureCombinationSupport   9 回呼び出し
+        0 ミリ秒  _ComputeNETCoreBuildOutputFiles            9 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedArtifactsPath          9 回呼び出し
+        0 ミリ秒  _CheckForObsoleteDotNetCliToolReferences   9 回呼び出し
+        0 ミリ秒  ResolveSDKReferences                       9 回呼び出し
+        1 ミリ秒  _SetTargetFrameworkMonikerAttribute        9 回呼び出し
+        1 ミリ秒  _CheckForUnsupportedNETCoreVersion         9 回呼び出し
+        1 ミリ秒  _BeforeVBCSCoreCompile                     9 回呼び出し
+        1 ミリ秒  _IncludeContentItemsWithOnlyPublishMetadata   9 回呼び出し
+        1 ミリ秒  _CheckAndUnsetUnsupportedPrefer32Bit       9 回呼び出し
+        1 ミリ秒  AddSourceRevisionToInformationalVersion    9 回呼び出し
+        1 ミリ秒  AddImplicitDefineConstants                 9 回呼び出し
+        1 ミリ秒  IgnoreJavaScriptOutputAssembly             9 回呼び出し
+        1 ミリ秒  ResolveLockFileCopyLocalFiles              9 回呼び出し
+        1 ミリ秒  GetTargetPathWithTargetPlatformMoniker     9 回呼び出し
+        1 ミリ秒  GenerateMSBuildEditorConfigFileShouldRun   9 回呼び出し
+        1 ミリ秒  SourceControlManagerPublishTranslatedUrls   9 回呼び出し
+        1 ミリ秒  _GenerateSatelliteAssemblyInputs           9 回呼び出し
+        1 ミリ秒  _GenerateCompileInputs                     9 回呼び出し
+        2 ミリ秒  GetNativeManifest                          8 回呼び出し
+        2 ミリ秒  ResolveReferences                          9 回呼び出し
+        2 ミリ秒  _ComputeSkipAnalyzers                      9 回呼び出し
+        2 ミリ秒  _ComputeUserRuntimeAssemblies              9 回呼び出し
+        2 ミリ秒  _CheckContainersPackage                    9 回呼び出し
+        2 ミリ秒  CoreResGen                                 9 回呼び出し
+        3 ミリ秒  _GetCopyToOutputDirectoryItemsFromThisProject   9 回呼び出し
+        3 ミリ秒  GetAssemblyAttributes                      9 回呼び出し
+        4 ミリ秒  _GenerateRuntimeConfigurationFilesInputCache   2 回呼び出し
+        4 ミリ秒  _CheckForCompileOutputs                    9 回呼び出し
+        5 ミリ秒  AddGlobalAnalyzerConfigForPackage_MicrosoftCodeAnalysisCSharpCodeStyle   9 回呼び出し
+        5 ミリ秒  GetAssemblyVersion                         9 回呼び出し
+        5 ミリ秒  _ComputeReferenceAssemblies                9 回呼び出し
+        6 ミリ秒  _ComputePackageReferencePublish            9 回呼び出し
+        6 ミリ秒  _BlockWinMDsOnUnsupportedTFMs              9 回呼び出し
+        6 ミリ秒  _SplitProjectReferencesByFileExistence     9 回呼び出し
+        6 ミリ秒  GenerateTargetFrameworkDefineConstants     9 回呼び出し
+        6 ミリ秒  _CopyOutOfDateSourceItemsToOutputDirectory   2 回呼び出し
+        7 ミリ秒  CheckForImplicitPackageReferenceOverrides   9 回呼び出し
+        8 ミリ秒  ValidateExecutableReferences               9 回呼び出し
+        9 ミリ秒  _GetRestoreProjectStyle                    9 回呼び出し
+        9 ミリ秒  InitializeSourceRootMappedPaths            9 回呼び出し
+       10 ミリ秒  SplitResourcesByCulture                    9 回呼び出し
+       10 ミリ秒  ResolveLockFileReferences                  9 回呼び出し
+       11 ミリ秒  ResolveRuntimePackAssets                   1 回呼び出し
+       11 ミリ秒  _CheckForInvalidConfigurationAndPlatform   9 回呼び出し
+       11 ミリ秒  _CalculateIsVSTestTestProject             10 回呼び出し
+       12 ミリ秒  GetTargetFrameworks                        8 回呼び出し
+       14 ミリ秒  UpdateAspNetToFrameworkReference           8 回呼び出し
+       15 ミリ秒  AssignProjectConfiguration                 7 回呼び出し
+       16 ミリ秒  _ComputeToolPackInputsToProcessFrameworkReferences   9 回呼び出し
+       17 ミリ秒  AddGlobalAnalyzerConfigForPackage_MicrosoftCodeAnalysisNetAnalyzers   9 回呼び出し
+       19 ミリ秒  GenerateNETCompatibleDefineConstants       9 回呼び出し
+       22 ミリ秒  _InitializeBitbucketGitSourceLinkUrl      18 回呼び出し
+       23 ミリ秒  CollectPackageReferences                   9 回呼び出し
+       24 ミリ秒  _InitializeGitLabSourceLinkUrl            18 回呼び出し
+       25 ミリ秒  CheckForDuplicateItems                     9 回呼び出し
+       28 ミリ秒  IncrementalClean                           9 回呼び出し
+       30 ミリ秒  ApplyImplicitVersions                      8 回呼び出し
+       30 ミリ秒  _CleanGetCurrentAndPriorFileWrites         9 回呼び出し
+       30 ミリ秒  ResolveFrameworkReferences                 9 回呼び出し
+       30 ミリ秒  AssignTargetPaths                          9 回呼び出し
+       30 ミリ秒  _SetEmbeddedWin32ManifestProperties        9 回呼び出し
+       31 ミリ秒  _InitializeAzureReposGitSourceLinkUrl     18 回呼び出し
+       33 ミリ秒  GenerateTargetFrameworkMonikerAttribute    9 回呼び出し
+       34 ミリ秒  ResolveOffByDefaultAnalyzers               9 回呼び出し
+       39 ミリ秒  CreateGeneratedAssemblyInfoInputsCacheFile   9 回呼び出し
+       40 ミリ秒  _GenerateSourceLinkFile                    9 回呼び出し
+       42 ミリ秒  PrepareForBuild                            9 回呼び出し
+       46 ミリ秒  _SourceLinkHasSingleProvider               9 回呼び出し
+       47 ミリ秒  _GenerateCompileDependencyCache            9 回呼び出し
+       59 ミリ秒  _GetCopyToOutputDirectoryItemsFromTransitiveProjectReferences   9 回呼び出し
+       61 ミリ秒  _CollectTargetFrameworkForTelemetry        9 回呼び出し
+       64 ミリ秒  ResolveTargetingPackAssets                 9 回呼び出し
+       67 ミリ秒  TranslateGitHubUrlsInSourceControlInformation   9 回呼び出し
+       68 ミリ秒  _InitializeGitHubSourceLinkUrl            18 回呼び出し
+       71 ミリ秒  TranslateBitbucketGitUrlsInSourceControlInformation   9 回呼び出し
+       74 ミリ秒  TranslateAzureReposGitUrlsInSourceControlInformation   9 回呼び出し
+       75 ミリ秒  _HandlePackageFileConflicts                9 回呼び出し
+       77 ミリ秒  TranslateGitLabUrlsInSourceControlInformation   9 回呼び出し
+       82 ミリ秒  CopyFilesToOutputDirectory                 9 回呼び出し
+       84 ミリ秒  GenerateMSBuildEditorConfigFileCore        9 回呼び出し
+       92 ミリ秒  GetCopyToOutputDirectoryItems              9 回呼び出し
+       96 ミリ秒  GetTargetFrameworksWithPlatformForSingleTargetFramework   8 回呼び出し
+       96 ミリ秒  SetEmbeddedFilesFromSourceControlManagerUntrackedFiles   9 回呼び出し
+       96 ミリ秒  GenerateBuildRuntimeConfigurationFiles     2 回呼び出し
+       97 ミリ秒  GenerateGlobalUsings                       9 回呼び出し
+       98 ミリ秒  CoreGenerateAssemblyInfo                   9 回呼び出し
+      101 ミリ秒  _CopyFilesMarkedCopyLocal                  7 回呼び出し
+      107 ミリ秒  FindReferenceAssembliesForReferences       9 回呼び出し
+      135 ミリ秒  ProcessFrameworkReferences                 9 回呼び出し
+      309 ミリ秒  GenerateBuildDependencyFile                9 回呼び出し
+      401 ミリ秒  InitializeSourceControlInformationFromSourceControlManager   9 回呼び出し
+      786 ミリ秒  ResolvePackageAssets                       9 回呼び出し
+     1101 ミリ秒  _CreateAppHost                             2 回呼び出し
+     1347 ミリ秒  _GetProjectReferenceTargetFrameworkProperties   9 回呼び出し
+     3842 ミリ秒  ResolveAssemblyReferences                  9 回呼び出し
+    90081 ミリ秒  CoreCompile                                9 回呼び出し
+    136033 ミリ秒  ResolveProjectReferences                   9 回呼び出し
+
+タスク パフォーマンスの概要:
+        1 ミリ秒  Delete                                     9 回呼び出し
+        2 ミリ秒  GetAssemblyVersion                         9 回呼び出し
+        2 ミリ秒  AssignCulture                              9 回呼び出し
+        3 ミリ秒  ReadLinesFromFile                          9 回呼び出し
+        3 ミリ秒  CheckForUnsupportedWinMDReferences         9 回呼び出し
+        3 ミリ秒  RemoveDuplicates                          18 回呼び出し
+        3 ミリ秒  ConvertToAbsolutePath                      9 回呼び出し
+        3 ミリ秒  ResolveFrameworkReferences                 9 回呼び出し
+        3 ミリ秒  SetRidAgnosticValueForProjects             9 回呼び出し
+        4 ミリ秒  FindAppConfigFile                          9 回呼び出し
+        4 ミリ秒  CheckForDuplicateFrameworkReferences       9 回呼び出し
+        4 ミリ秒  CheckForImplicitPackageReferenceOverrides   9 回呼び出し
+        4 ミリ秒  ApplyImplicitVersions                      8 回呼び出し
+        5 ミリ秒  Microsoft.SourceLink.Common.SourceLinkHasSingleProvider   9 回呼び出し
+        5 ミリ秒  JoinItems                                  9 回呼び出し
+        6 ミリ秒  CheckForDuplicateNuGetItemsTask            9 回呼び出し
+        6 ミリ秒  GetRestoreProjectStyleTask                 9 回呼び出し
+        6 ミリ秒  ValidateExecutableReferences               9 回呼び出し
+        6 ミリ秒  CombineXmlElements                         8 回呼び出し
+        6 ミリ秒  Microsoft.CodeAnalysis.BuildTasks.MapSourceRoots   9 回呼び出し
+        9 ミリ秒  Message                                   27 回呼び出し
+        9 ミリ秒  ResolveAppHosts                            9 回呼び出し
+       10 ミリ秒  AssignProjectConfiguration                 7 回呼び出し
+       10 ミリ秒  Touch                                      7 回呼び出し
+       10 ミリ秒  FindUnderPath                             36 回呼び出し
+       11 ミリ秒  ResolveRuntimePackAssets                   1 回呼び出し
+       11 ミリ秒  CheckIfPackageReferenceShouldBeFrameworkReference  16 回呼び出し
+       17 ミリ秒  GetPackageDirectory                       90 回呼び出し
+       18 ミリ秒  Microsoft.SourceLink.Bitbucket.Git.GetSourceLinkUrl  18 回呼び出し
+       20 ミリ秒  Microsoft.SourceLink.GitLab.GetSourceLinkUrl  18 回呼び出し
+       20 ミリ秒  CheckForDuplicateItems                    27 回呼び出し
+       20 ミリ秒  CopyRefAssembly                            9 回呼び出し
+       23 ミリ秒  AllowEmptyTelemetry                        9 回呼び出し
+       24 ミリ秒  GetFrameworkPath                           9 回呼び出し
+       25 ミリ秒  Hash                                      20 回呼び出し
+       26 ミリ秒  GenerateMSBuildEditorConfig                9 回呼び出し
+       26 ミリ秒  AssignTargetPath                          54 回呼び出し
+       27 ミリ秒  Microsoft.SourceLink.Bitbucket.Git.TranslateRepositoryUrls   9 回呼び出し
+       27 ミリ秒  Microsoft.SourceLink.AzureRepos.Git.TranslateRepositoryUrls   9 回呼び出し
+       28 ミリ秒  Microsoft.SourceLink.GitLab.TranslateRepositoryUrls   9 回呼び出し
+       28 ミリ秒  Microsoft.SourceLink.AzureRepos.Git.GetSourceLinkUrl  18 回呼び出し
+       30 ミリ秒  Microsoft.SourceLink.GitHub.TranslateRepositoryUrls   9 回呼び出し
+       32 ミリ秒  MakeDir                                    9 回呼び出し
+       32 ミリ秒  CombineTargetFrameworkInfoProperties       8 回呼び出し
+       36 ミリ秒  Microsoft.SourceLink.Common.GenerateSourceLinkFile   9 回呼び出し
+       52 ミリ秒  Microsoft.SourceLink.GitHub.GetSourceLinkUrl  18 回呼び出し
+       58 ミリ秒  ResolveTargetingPackAssets                 9 回呼び出し
+       59 ミリ秒  GenerateGlobalUsings                       9 回呼び出し
+       64 ミリ秒  ResolvePackageFileConflicts                9 回呼び出し
+       82 ミリ秒  CallTarget                                18 回呼び出し
+       93 ミリ秒  WriteCodeFragment                          9 回呼び出し
+       94 ミリ秒  Microsoft.Build.Tasks.Git.GetUntrackedFiles   9 回呼び出し
+       95 ミリ秒  GenerateRuntimeConfigurationFiles          2 回呼び出し
+      104 ミリ秒  ProcessFrameworkReferences                 9 回呼び出し
+      134 ミリ秒  WriteLinesToFile                          47 回呼び出し
+      141 ミリ秒  Copy                                      27 回呼び出し
+      223 ミリ秒  GetReferenceNearestTargetFrameworkTask     7 回呼び出し
+      300 ミリ秒  GenerateDepsFile                           9 回呼び出し
+      370 ミリ秒  Microsoft.Build.Tasks.Git.LocateRepository   9 回呼び出し
+      778 ミリ秒  ResolvePackageAssets                       9 回呼び出し
+     1101 ミリ秒  CreateAppHost                              2 回呼び出し
+     3829 ミリ秒  ResolveAssemblyReference                   9 回呼び出し
+    90062 ミリ秒  Csc                                        9 回呼び出し
+    137163 ミリ秒  MSBuild                                   30 回呼び出し
+
+ビルドに成功しました。
+    0 個の警告
+    0 エラー
+
+BinaryLogger を次の場所に書き込みました: C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\artifacts\binary-sdk-export\1142dc8376e74a4ead87fbea2712ac2a\gravity-CoreCLR\build.binlog
+
+経過時間 00:01:01.00
+Preparing gravity NativeAOT engine DLLs
+  復元対象のプロジェクトを決定しています...
+  復元対象のすべてのプロジェクトは最新です。
+  Engine.Core -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\fd520455ec10c08290c759beed8417de\a\bin\Engine.Core\release\Engine.Core.dll
+  Engine.Reload -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\fd520455ec10c08290c759beed8417de\a\bin\Engine.Reload\release\Engine.Reload.dll
+  Engine.Gameplay -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\fd520455ec10c08290c759beed8417de\a\bin\Engine.Gameplay\release\Engine.Gameplay.dll
+  Engine.Gameplay.Windows -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\fd520455ec10c08290c759beed8417de\a\bin\Engine.Gameplay.Windows\release\Engine.Gameplay.Windows.dll
+  Engine.Gameplay.Development -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\fd520455ec10c08290c759beed8417de\a\bin\Engine.Gameplay.Development\release\Engine.Gameplay.Development.dll
+  Engine.Rendering -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\fd520455ec10c08290c759beed8417de\a\bin\Engine.Rendering\release\Engine.Rendering.dll
+  Engine.Rendering.Vulkan -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\fd520455ec10c08290c759beed8417de\a\bin\Engine.Rendering.Vulkan\release\Engine.Rendering.Vulkan.dll
+  Engine.GameBundle -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\fd520455ec10c08290c759beed8417de\a\bin\Engine.GameBundle\release_win-x64\Engine.GameBundle.dll
+
+プロジェクト評価パフォーマンスの概要:
+       20 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay.Development\Engine.Gameplay.Development.csproj   1 回呼び出し
+       20 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Reload\Engine.Reload.csproj   1 回呼び出し
+       23 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay.Windows\Engine.Gameplay.Windows.csproj   1 回呼び出し
+       44 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay\Engine.Gameplay.csproj   1 回呼び出し
+       47 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering\Engine.Rendering.csproj   1 回呼び出し
+       54 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Core\Engine.Core.csproj   1 回呼び出し
+       57 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering.Vulkan\Engine.Rendering.Vulkan.csproj   1 回呼び出し
+      231 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\sources\1956a1770fd0b2374fc9345953f3c94b\Engine.GameBundle.csproj   1 回呼び出し
+
+プロジェクト パフォーマンスの概要:
+      273 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Core\Engine.Core.csproj  24 回呼び出し
+                  4 ミリ秒  GetTargetFrameworks                        6 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          6 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              6 回呼び出し
+     4288 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Reload\Engine.Reload.csproj   8 回呼び出し
+                  3 ミリ秒  GetTargetFrameworks                        2 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          2 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              2 回呼び出し
+     4295 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay\Engine.Gameplay.csproj  12 回呼び出し
+                  3 ミリ秒  GetTargetFrameworks                        3 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          3 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              3 回呼び出し
+     5168 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay.Windows\Engine.Gameplay.Windows.csproj   4 回呼び出し
+                  3 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+     6231 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay.Development\Engine.Gameplay.Development.csproj   4 回呼び出し
+                  5 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  1 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+     6352 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering\Engine.Rendering.csproj   8 回呼び出し
+                  3 ミリ秒  GetTargetFrameworks                        2 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          2 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              2 回呼び出し
+    21048 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering.Vulkan\Engine.Rendering.Vulkan.csproj   4 回呼び出し
+                  4 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    24310 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\sources\1956a1770fd0b2374fc9345953f3c94b\Engine.GameBundle.csproj   1 回呼び出し
+
+ターゲット パフォーマンスの概要:
+        0 ミリ秒  ResGen                                     8 回呼び出し
+        0 ミリ秒  BeforeBuild                                8 回呼び出し
+        0 ミリ秒  ResolvePackageDependenciesForBuild         8 回呼び出し
+        0 ミリ秒  PrepareResourceNames                       8 回呼び出し
+        0 ミリ秒  BeforeResGen                               8 回呼び出し
+        0 ミリ秒  BeforeCompile                              8 回呼び出し
+        0 ミリ秒  InitializeSourceControlInformation         8 回呼び出し
+        0 ミリ秒  _InitializeSourceRootMappedPathsFromSourceControl   8 回呼び出し
+        0 ミリ秒  AfterBuild                                 8 回呼び出し
+        0 ミリ秒  PrepareResources                           8 回呼び出し
+        0 ミリ秒  _InitializeSourceControlInformationFromSourceControlManager   8 回呼び出し
+        0 ミリ秒  GetReferenceAssemblyPaths                  8 回呼び出し
+        0 ミリ秒  GetFrameworkPaths                          8 回呼び出し
+        0 ミリ秒  ValidateCommandLineProperties              8 回呼び出し
+        0 ミリ秒  _CopySourceItemsToOutputDirectory          8 回呼び出し
+        0 ミリ秒  AfterResGen                                8 回呼び出し
+        0 ミリ秒  _InitializeSourceRootMappedPathsOpt        8 回呼び出し
+        0 ミリ秒  Compile                                    8 回呼び出し
+        0 ミリ秒  CoreBuild                                  8 回呼び出し
+        0 ミリ秒  CreateCustomManifestResourceNames          8 回呼び出し
+        0 ミリ秒  CreateSatelliteAssemblies                  8 回呼び出し
+        0 ミリ秒  PrepareProjectReferences                   8 回呼び出し
+        0 ミリ秒  PrepareForRun                              8 回呼び出し
+        0 ミリ秒  _CheckForMismatchingPlatform               1 回呼び出し
+        0 ミリ秒  SetWin32ManifestProperties                 8 回呼び出し
+        0 ミリ秒  AfterCompile                               8 回呼び出し
+        0 ミリ秒  GetTargetPath                              8 回呼び出し
+        0 ミリ秒  GenerateMSBuildEditorConfigFile            8 回呼び出し
+        0 ミリ秒  BeforeResolveReferences                    8 回呼び出し
+        0 ミリ秒  AfterResolveReferences                     8 回呼び出し
+        0 ミリ秒  GenerateSourceLinkFile                     8 回呼び出し
+        0 ミリ秒  _CheckRIDAsserts                           1 回呼び出し
+        0 ミリ秒  GenerateAssemblyInfo                       8 回呼び出し
+        0 ミリ秒  _SetEmbeddedFilesFromSourceControlManagerUntrackedFiles   8 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedHostingUsage           8 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedAppHostUsage           1 回呼び出し
+        0 ミリ秒  AddDepsJsonAndRuntimeConfigToCopyItemsForReferencingProjects   1 回呼び出し
+        0 ミリ秒  _GetAppHostCreationConfiguration           1 回呼び出し
+        0 ミリ秒  IncludeTransitiveProjectReferences         8 回呼び出し
+        0 ミリ秒  _AddOutputPathToGlobalPropertiesToRemove   8 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedArtifactsPath          8 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedCppNETCoreVersion      8 回呼び出し
+        0 ミリ秒  _CheckForLanguageAndFeatureCombinationSupport   8 回呼び出し
+        0 ミリ秒  ExpandSDKReferences                        8 回呼び出し
+        0 ミリ秒  EnableIntermediateOutputPathMismatchWarning   8 回呼び出し
+        0 ミリ秒  ResolveLockFileAnalyzers                   8 回呼び出し
+        0 ミリ秒  BuildOnlySettings                          8 回呼び出し
+        0 ミリ秒  _DefaultMicrosoftNETPlatformLibrary        8 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedNETCoreVersion         8 回呼び出し
+        0 ミリ秒  _ComputeNETCoreBuildOutputFiles            8 回呼び出し
+        0 ミリ秒  _GetAppHostPaths                           1 回呼び出し
+        0 ミリ秒  CopyAdditionalFiles                        8 回呼び出し
+        0 ミリ秒  _CheckForObsoleteDotNetCliToolReferences   8 回呼び出し
+        0 ミリ秒  _PopulateCommonStateForGetCopyToOutputDirectoryItems   8 回呼び出し
+        0 ミリ秒  Build                                      8 回呼び出し
+        0 ミリ秒  _SetSourceLinkFilePath                     8 回呼び出し
+        0 ミリ秒  _SetTargetFrameworkMonikerAttribute        8 回呼び出し
+        0 ミリ秒  _CheckAndUnsetUnsupportedPrefer32Bit       8 回呼び出し
+        0 ミリ秒  ResolveSDKReferences                       8 回呼び出し
+        0 ミリ秒  ResolveLockFileCopyLocalFiles              8 回呼び出し
+        0 ミリ秒  _BeforeVBCSCoreCompile                     8 回呼び出し
+        0 ミリ秒  IgnoreJavaScriptOutputAssembly             8 回呼び出し
+        0 ミリ秒  AddImplicitDefineConstants                 8 回呼び出し
+        0 ミリ秒  _CalculateIsVSTestTestProject              8 回呼び出し
+        0 ミリ秒  ResolveReferences                          8 回呼び出し
+        1 ミリ秒  _GenerateCompileInputs                     8 回呼び出し
+        1 ミリ秒  _GenerateSatelliteAssemblyInputs           8 回呼び出し
+        1 ミリ秒  GenerateMSBuildEditorConfigFileShouldRun   8 回呼び出し
+        1 ミリ秒  _IncludeContentItemsWithOnlyPublishMetadata   8 回呼び出し
+        1 ミリ秒  AddSourceRevisionToInformationalVersion    8 回呼び出し
+        1 ミリ秒  GetTargetPathWithTargetPlatformMoniker     8 回呼び出し
+        1 ミリ秒  SourceControlManagerPublishTranslatedUrls   8 回呼び出し
+        1 ミリ秒  CoreResGen                                 8 回呼び出し
+        1 ミリ秒  _ComputePackageReferencePublish            8 回呼び出し
+        1 ミリ秒  _ComputeSkipAnalyzers                      8 回呼び出し
+        1 ミリ秒  _CheckContainersPackage                    8 回呼び出し
+        1 ミリ秒  _GetCopyToOutputDirectoryItemsFromThisProject   8 回呼び出し
+        2 ミリ秒  _ComputeUserRuntimeAssemblies              8 回呼び出し
+        2 ミリ秒  GetAssemblyAttributes                      8 回呼び出し
+        2 ミリ秒  GetNativeManifest                          7 回呼び出し
+        2 ミリ秒  _CopyOutOfDateSourceItemsToOutputDirectory   1 回呼び出し
+        2 ミリ秒  _GenerateRuntimeConfigurationFilesInputCache   1 回呼び出し
+        2 ミリ秒  GenerateTargetFrameworkDefineConstants     8 回呼び出し
+        2 ミリ秒  AddGlobalAnalyzerConfigForPackage_MicrosoftCodeAnalysisCSharpCodeStyle   8 回呼び出し
+        3 ミリ秒  _CheckForCompileOutputs                    8 回呼び出し
+        3 ミリ秒  _SplitProjectReferencesByFileExistence     8 回呼び出し
+        3 ミリ秒  _ComputeReferenceAssemblies                8 回呼び出し
+        3 ミリ秒  ValidateExecutableReferences               8 回呼び出し
+        4 ミリ秒  ResolveRuntimePackAssets                   1 回呼び出し
+        4 ミリ秒  GetAssemblyVersion                         8 回呼び出し
+        5 ミリ秒  _BlockWinMDsOnUnsupportedTFMs              8 回呼び出し
+        5 ミリ秒  CheckForImplicitPackageReferenceOverrides   8 回呼び出し
+        5 ミリ秒  InitializeSourceRootMappedPaths            8 回呼び出し
+        5 ミリ秒  GetTargetFrameworks                        7 回呼び出し
+        5 ミリ秒  _CheckForInvalidConfigurationAndPlatform   8 回呼び出し
+        6 ミリ秒  AddGlobalAnalyzerConfigForPackage_MicrosoftCodeAnalysisNetAnalyzers   8 回呼び出し
+        6 ミリ秒  _ComputeToolPackInputsToProcessFrameworkReferences   8 回呼び出し
+        6 ミリ秒  ApplyImplicitVersions                      8 回呼び出し
+        6 ミリ秒  CheckForDuplicateItems                     8 回呼び出し
+        6 ミリ秒  SplitResourcesByCulture                    8 回呼び出し
+        6 ミリ秒  AssignTargetPaths                          8 回呼び出し
+        7 ミリ秒  _SetEmbeddedWin32ManifestProperties        8 回呼び出し
+        7 ミリ秒  GenerateNETCompatibleDefineConstants       8 回呼び出し
+        7 ミリ秒  UpdateAspNetToFrameworkReference           8 回呼び出し
+        8 ミリ秒  ResolveLockFileReferences                  8 回呼び出し
+        8 ミリ秒  AssignProjectConfiguration                 6 回呼び出し
+        8 ミリ秒  _InitializeBitbucketGitSourceLinkUrl      16 回呼び出し
+        9 ミリ秒  _InitializeAzureReposGitSourceLinkUrl     16 回呼び出し
+       10 ミリ秒  ResolveOffByDefaultAnalyzers               8 回呼び出し
+       12 ミリ秒  TranslateBitbucketGitUrlsInSourceControlInformation   8 回呼び出し
+       13 ミリ秒  TranslateGitHubUrlsInSourceControlInformation   8 回呼び出し
+       13 ミリ秒  TranslateGitLabUrlsInSourceControlInformation   8 回呼び出し
+       14 ミリ秒  ResolveFrameworkReferences                 8 回呼び出し
+       14 ミリ秒  _GenerateSourceLinkFile                    8 回呼び出し
+       15 ミリ秒  GetTargetFrameworksWithPlatformForSingleTargetFramework   7 回呼び出し
+       15 ミリ秒  _InitializeGitHubSourceLinkUrl            16 回呼び出し
+       16 ミリ秒  TranslateAzureReposGitUrlsInSourceControlInformation   8 回呼び出し
+       18 ミリ秒  ResolveTargetingPackAssets                 8 回呼び出し
+       18 ミリ秒  _CollectTargetFrameworkForTelemetry        8 回呼び出し
+       18 ミリ秒  _InitializeGitLabSourceLinkUrl            16 回呼び出し
+       18 ミリ秒  _CleanGetCurrentAndPriorFileWrites         8 回呼び出し
+       21 ミリ秒  GenerateMSBuildEditorConfigFileCore        8 回呼び出し
+       23 ミリ秒  IncrementalClean                           8 回呼び出し
+       23 ミリ秒  _GetCopyToOutputDirectoryItemsFromTransitiveProjectReferences   8 回呼び出し
+       26 ミリ秒  PrepareForBuild                            8 回呼び出し
+       27 ミリ秒  CreateGeneratedAssemblyInfoInputsCacheFile   8 回呼び出し
+       28 ミリ秒  _GenerateCompileDependencyCache            8 回呼び出し
+       30 ミリ秒  _GetRestoreProjectStyle                    8 回呼び出し
+       31 ミリ秒  SetEmbeddedFilesFromSourceControlManagerUntrackedFiles   8 回呼び出し
+       31 ミリ秒  CoreGenerateAssemblyInfo                   8 回呼び出し
+       33 ミリ秒  CollectPackageReferences                   8 回呼び出し
+       34 ミリ秒  GetCopyToOutputDirectoryItems              8 回呼び出し
+       37 ミリ秒  GenerateGlobalUsings                       8 回呼び出し
+       39 ミリ秒  GenerateBuildRuntimeConfigurationFiles     1 回呼び出し
+       40 ミリ秒  FindReferenceAssembliesForReferences       8 回呼び出し
+       43 ミリ秒  _SourceLinkHasSingleProvider               8 回呼び出し
+       44 ミリ秒  _CopyFilesMarkedCopyLocal                  6 回呼び出し
+       45 ミリ秒  GenerateTargetFrameworkMonikerAttribute    8 回呼び出し
+       55 ミリ秒  _HandlePackageFileConflicts                8 回呼び出し
+       58 ミリ秒  CopyFilesToOutputDirectory                 8 回呼び出し
+       59 ミリ秒  _CreateAppHost                             1 回呼び出し
+       87 ミリ秒  GenerateBuildDependencyFile                8 回呼び出し
+       98 ミリ秒  ProcessFrameworkReferences                 8 回呼び出し
+      149 ミリ秒  InitializeSourceControlInformationFromSourceControlManager   8 回呼び出し
+      310 ミリ秒  ResolvePackageAssets                       8 回呼び出し
+      346 ミリ秒  _GetProjectReferenceTargetFrameworkProperties   8 回呼び出し
+     4430 ミリ秒  ResolveAssemblyReferences                  8 回呼び出し
+    29202 ミリ秒  CoreCompile                                8 回呼び出し
+    36234 ミリ秒  ResolveProjectReferences                   8 回呼び出し
+
+タスク パフォーマンスの概要:
+        2 ミリ秒  RemoveDuplicates                          16 回呼び出し
+        2 ミリ秒  ConvertToAbsolutePath                      8 回呼び出し
+        2 ミリ秒  SetRidAgnosticValueForProjects             8 回呼び出し
+        2 ミリ秒  ValidateExecutableReferences               8 回呼び出し
+        3 ミリ秒  Microsoft.SourceLink.Common.SourceLinkHasSingleProvider   8 回呼び出し
+        3 ミリ秒  Delete                                     8 回呼び出し
+        3 ミリ秒  CheckForUnsupportedWinMDReferences         8 回呼び出し
+        3 ミリ秒  GetAssemblyVersion                         8 回呼び出し
+        3 ミリ秒  CheckForImplicitPackageReferenceOverrides   8 回呼び出し
+        3 ミリ秒  Microsoft.CodeAnalysis.BuildTasks.MapSourceRoots   8 回呼び出し
+        3 ミリ秒  ResolveFrameworkReferences                 8 回呼び出し
+        3 ミリ秒  Message                                   24 回呼び出し
+        3 ミリ秒  ReadLinesFromFile                          8 回呼び出し
+        3 ミリ秒  FindAppConfigFile                          8 回呼び出し
+        3 ミリ秒  CombineXmlElements                         7 回呼び出し
+        4 ミリ秒  ResolveRuntimePackAssets                   1 回呼び出し
+        4 ミリ秒  GetFrameworkPath                           8 回呼び出し
+        4 ミリ秒  AssignCulture                              8 回呼び出し
+        4 ミリ秒  CheckForDuplicateNuGetItemsTask            8 回呼び出し
+        5 ミリ秒  ApplyImplicitVersions                      8 回呼び出し
+        5 ミリ秒  CheckForDuplicateItems                    24 回呼び出し
+        5 ミリ秒  AssignTargetPath                          48 回呼び出し
+        5 ミリ秒  GetRestoreProjectStyleTask                 8 回呼び出し
+        5 ミリ秒  FindUnderPath                             32 回呼び出し
+        5 ミリ秒  JoinItems                                  8 回呼び出し
+        6 ミリ秒  AssignProjectConfiguration                 6 回呼び出し
+        6 ミリ秒  CheckIfPackageReferenceShouldBeFrameworkReference  16 回呼び出し
+        6 ミリ秒  AllowEmptyTelemetry                        8 回呼び出し
+        6 ミリ秒  CombineTargetFrameworkInfoProperties       7 回呼び出し
+        6 ミリ秒  Microsoft.SourceLink.Bitbucket.Git.GetSourceLinkUrl  16 回呼び出し
+        7 ミリ秒  GenerateGlobalUsings                       8 回呼び出し
+        7 ミリ秒  Hash                                      17 回呼び出し
+        7 ミリ秒  GetPackageDirectory                       80 回呼び出し
+        7 ミリ秒  Touch                                      6 回呼び出し
+        7 ミリ秒  Microsoft.SourceLink.GitLab.GetSourceLinkUrl  16 回呼び出し
+        7 ミリ秒  Microsoft.SourceLink.AzureRepos.Git.GetSourceLinkUrl  16 回呼び出し
+        8 ミリ秒  Microsoft.SourceLink.Bitbucket.Git.TranslateRepositoryUrls   8 回呼び出し
+        9 ミリ秒  Microsoft.SourceLink.GitLab.TranslateRepositoryUrls   8 回呼び出し
+        9 ミリ秒  Microsoft.SourceLink.GitHub.TranslateRepositoryUrls   8 回呼び出し
+       11 ミリ秒  ResolveAppHosts                            8 回呼び出し
+       12 ミリ秒  GenerateMSBuildEditorConfig                8 回呼び出し
+       12 ミリ秒  CopyRefAssembly                            8 回呼び出し
+       12 ミリ秒  Microsoft.SourceLink.AzureRepos.Git.TranslateRepositoryUrls   8 回呼び出し
+       13 ミリ秒  Microsoft.SourceLink.GitHub.GetSourceLinkUrl  16 回呼び出し
+       13 ミリ秒  Microsoft.SourceLink.Common.GenerateSourceLinkFile   8 回呼び出し
+       15 ミリ秒  CheckForDuplicateFrameworkReferences       8 回呼び出し
+       15 ミリ秒  ResolveTargetingPackAssets                 8 回呼び出し
+       21 ミリ秒  MakeDir                                    8 回呼び出し
+       28 ミリ秒  WriteCodeFragment                          8 回呼び出し
+       30 ミリ秒  Microsoft.Build.Tasks.Git.GetUntrackedFiles   8 回呼び出し
+       30 ミリ秒  CallTarget                                16 回呼び出し
+       32 ミリ秒  ResolvePackageFileConflicts                8 回呼び出し
+       39 ミリ秒  GenerateRuntimeConfigurationFiles          1 回呼び出し
+       58 ミリ秒  CreateAppHost                              1 回呼び出し
+       64 ミリ秒  GetReferenceNearestTargetFrameworkTask     6 回呼び出し
+       65 ミリ秒  ProcessFrameworkReferences                 8 回呼び出し
+       75 ミリ秒  Copy                                      23 回呼び出し
+       81 ミリ秒  GenerateDepsFile                           8 回呼び出し
+      132 ミリ秒  WriteLinesToFile                          41 回呼び出し
+      145 ミリ秒  Microsoft.Build.Tasks.Git.LocateRepository   8 回呼び出し
+      307 ミリ秒  ResolvePackageAssets                       8 回呼び出し
+     4427 ミリ秒  ResolveAssemblyReference                   8 回呼び出し
+    29191 ミリ秒  Csc                                        8 回呼び出し
+    36522 ミリ秒  MSBuild                                   26 回呼び出し
+
+ビルドに成功しました。
+    0 個の警告
+    0 エラー
+
+BinaryLogger を次の場所に書き込みました: C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\artifacts\binary-sdk-export\1142dc8376e74a4ead87fbea2712ac2a\gravity-NativeAOT\build.binlog
+
+経過時間 00:00:24.60
+Preparing physics CoreCLR engine DLLs
+  復元対象のプロジェクトを決定しています...
+  復元対象のすべてのプロジェクトは最新です。
+  Engine.Core -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\9f8f756caaafbc693e0bfe39941affc8\a\bin\Engine.Core\release\Engine.Core.dll
+  Engine.Contracts -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\9f8f756caaafbc693e0bfe39941affc8\a\bin\Engine.Contracts\release\Engine.Contracts.dll
+  Engine.Reload -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\9f8f756caaafbc693e0bfe39941affc8\a\bin\Engine.Reload\release\Engine.Reload.dll
+  Engine.Simulation -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\9f8f756caaafbc693e0bfe39941affc8\a\bin\Engine.Simulation\release\Engine.Simulation.dll
+  Engine.Gameplay -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\9f8f756caaafbc693e0bfe39941affc8\a\bin\Engine.Gameplay\release\Engine.Gameplay.dll
+  Engine.Development -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\9f8f756caaafbc693e0bfe39941affc8\a\bin\Engine.Development\release\Engine.Development.dll
+  Engine.Rendering -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\9f8f756caaafbc693e0bfe39941affc8\a\bin\Engine.Rendering\release\Engine.Rendering.dll
+  Engine.Reload.CoreClr -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\9f8f756caaafbc693e0bfe39941affc8\a\bin\Engine.Reload.CoreClr\release_win-x64\Engine.Reload.CoreClr.dll
+  Engine.Physics -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\9f8f756caaafbc693e0bfe39941affc8\a\bin\Engine.Physics\release\Engine.Physics.dll
+  Engine.Physics.Session -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\9f8f756caaafbc693e0bfe39941affc8\a\bin\Engine.Physics.Session\release\Engine.Physics.Session.dll
+  Engine.Rendering.Vulkan -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\9f8f756caaafbc693e0bfe39941affc8\a\bin\Engine.Rendering.Vulkan\release\Engine.Rendering.Vulkan.dll
+  Engine.GameBundle -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\9f8f756caaafbc693e0bfe39941affc8\a\bin\Engine.GameBundle\release_win-x64\Engine.GameBundle.dll
+
+プロジェクト評価パフォーマンスの概要:
+       26 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Development\Engine.Development.csproj   1 回呼び出し
+       33 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering.Vulkan\Engine.Rendering.Vulkan.csproj   1 回呼び出し
+       43 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay\Engine.Gameplay.csproj   1 回呼び出し
+       57 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Physics.Session\Engine.Physics.Session.csproj   1 回呼び出し
+       74 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Reload.CoreClr\Engine.Reload.CoreClr.csproj   2 回呼び出し
+       96 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Contracts\Engine.Contracts.csproj   1 回呼び出し
+      108 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Core\Engine.Core.csproj   1 回呼び出し
+      108 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Physics\Engine.Physics.csproj   1 回呼び出し
+      263 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\sources\b455a2736dcf387522a1b6ce8c0bb6e1\Engine.GameBundle.csproj   1 回呼び出し
+      372 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Simulation\Engine.Simulation.csproj   1 回呼び出し
+      385 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Reload\Engine.Reload.csproj   1 回呼び出し
+      391 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering\Engine.Rendering.csproj   1 回呼び出し
+
+プロジェクト パフォーマンスの概要:
+      298 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Core\Engine.Core.csproj  36 回呼び出し
+                  4 ミリ秒  GetTargetFrameworks                        9 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          9 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              9 回呼び出し
+      374 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Contracts\Engine.Contracts.csproj  16 回呼び出し
+                  5 ミリ秒  GetTargetFrameworks                        4 回呼び出し
+                 13 ミリ秒  GetNativeManifest                          4 回呼び出し
+                  1 ミリ秒  GetCopyToOutputDirectoryItems              4 回呼び出し
+     5933 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Reload\Engine.Reload.csproj   8 回呼び出し
+                 43 ミリ秒  GetTargetFrameworks                        2 回呼び出し
+                  1 ミリ秒  GetNativeManifest                          2 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              2 回呼び出し
+     7989 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Simulation\Engine.Simulation.csproj   8 回呼び出し
+                 39 ミリ秒  GetTargetFrameworks                        2 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          2 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              2 回呼び出し
+     8848 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay\Engine.Gameplay.csproj   8 回呼び出し
+                  4 ミリ秒  GetTargetFrameworks                        2 回呼び出し
+                  3 ミリ秒  GetNativeManifest                          2 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              2 回呼び出し
+    10288 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Development\Engine.Development.csproj   4 回呼び出し
+                  6 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  1 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    10414 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Reload.CoreClr\Engine.Reload.CoreClr.csproj   4 回呼び出し
+                  3 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    10415 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering\Engine.Rendering.csproj   8 回呼び出し
+                 43 ミリ秒  GetTargetFrameworks                        2 回呼び出し
+                  1 ミリ秒  GetNativeManifest                          2 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              2 回呼び出し
+    10823 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Physics\Engine.Physics.csproj   8 回呼び出し
+                  3 ミリ秒  GetTargetFrameworks                        2 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          2 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              2 回呼び出し
+    18420 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Physics.Session\Engine.Physics.Session.csproj   4 回呼び出し
+                  3 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    23050 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering.Vulkan\Engine.Rendering.Vulkan.csproj   4 回呼び出し
+                  3 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    26692 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\sources\b455a2736dcf387522a1b6ce8c0bb6e1\Engine.GameBundle.csproj   1 回呼び出し
+
+ターゲット パフォーマンスの概要:
+        0 ミリ秒  RejectUnsupportedBuild                     1 回呼び出し
+        0 ミリ秒  BeforeBuild                               12 回呼び出し
+        0 ミリ秒  InitializeSourceControlInformation        12 回呼び出し
+        0 ミリ秒  ResolvePackageDependenciesForBuild        12 回呼び出し
+        0 ミリ秒  ResGen                                    12 回呼び出し
+        0 ミリ秒  _InitializeSourceRootMappedPathsFromSourceControl  12 回呼び出し
+        0 ミリ秒  _InitializeSourceControlInformationFromSourceControlManager  12 回呼び出し
+        0 ミリ秒  PrepareResourceNames                      12 回呼び出し
+        0 ミリ秒  _InitializeSourceRootMappedPathsOpt       12 回呼び出し
+        0 ミリ秒  BeforeCompile                             12 回呼び出し
+        0 ミリ秒  BeforeResGen                              12 回呼び出し
+        0 ミリ秒  PrepareResources                          12 回呼び出し
+        0 ミリ秒  AfterBuild                                12 回呼び出し
+        0 ミリ秒  GenerateSourceLinkFile                    12 回呼び出し
+        0 ミリ秒  Compile                                   12 回呼び出し
+        0 ミリ秒  AfterResGen                               12 回呼び出し
+        0 ミリ秒  GetReferenceAssemblyPaths                 12 回呼び出し
+        0 ミリ秒  _CopySourceItemsToOutputDirectory         12 回呼び出し
+        0 ミリ秒  _CheckRIDAsserts                           2 回呼び出し
+        0 ミリ秒  GetFrameworkPaths                         12 回呼び出し
+        0 ミリ秒  _CheckForMismatchingPlatform               2 回呼び出し
+        0 ミリ秒  CreateSatelliteAssemblies                 12 回呼び出し
+        0 ミリ秒  PrepareForRun                             12 回呼び出し
+        0 ミリ秒  CreateCustomManifestResourceNames         12 回呼び出し
+        0 ミリ秒  ValidateCommandLineProperties             12 回呼び出し
+        0 ミリ秒  CoreBuild                                 12 回呼び出し
+        0 ミリ秒  AfterCompile                              12 回呼び出し
+        0 ミリ秒  PrepareProjectReferences                  12 回呼び出し
+        0 ミリ秒  _GetAppHostCreationConfiguration           2 回呼び出し
+        0 ミリ秒  SetWin32ManifestProperties                12 回呼び出し
+        0 ミリ秒  _SetEmbeddedFilesFromSourceControlManagerUntrackedFiles  12 回呼び出し
+        0 ミリ秒  AfterResolveReferences                    12 回呼び出し
+        0 ミリ秒  BeforeResolveReferences                   12 回呼び出し
+        0 ミリ秒  GenerateMSBuildEditorConfigFile           12 回呼び出し
+        0 ミリ秒  GetTargetPath                             12 回呼び出し
+        0 ミリ秒  AddDepsJsonAndRuntimeConfigToCopyItemsForReferencingProjects   2 回呼び出し
+        0 ミリ秒  GenerateAssemblyInfo                      12 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedAppHostUsage           2 回呼び出し
+        0 ミリ秒  _GetAppHostPaths                           2 回呼び出し
+        0 ミリ秒  IncludeTransitiveProjectReferences        12 回呼び出し
+        0 ミリ秒  _AddOutputPathToGlobalPropertiesToRemove  12 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedHostingUsage          12 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedArtifactsPath         12 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedCppNETCoreVersion     12 回呼び出し
+        0 ミリ秒  _DefaultMicrosoftNETPlatformLibrary       12 回呼び出し
+        0 ミリ秒  BuildOnlySettings                         12 回呼び出し
+        0 ミリ秒  EnableIntermediateOutputPathMismatchWarning  12 回呼び出し
+        0 ミリ秒  Build                                     12 回呼び出し
+        0 ミリ秒  ExpandSDKReferences                       12 回呼び出し
+        0 ミリ秒  _CheckForLanguageAndFeatureCombinationSupport  12 回呼び出し
+        0 ミリ秒  _CheckForObsoleteDotNetCliToolReferences  12 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedNETCoreVersion        12 回呼び出し
+        0 ミリ秒  ResolveLockFileAnalyzers                  12 回呼び出し
+        0 ミリ秒  _SetSourceLinkFilePath                    12 回呼び出し
+        0 ミリ秒  _CheckAndUnsetUnsupportedPrefer32Bit      12 回呼び出し
+        0 ミリ秒  _ComputeNETCoreBuildOutputFiles           12 回呼び出し
+        1 ミリ秒  _SetTargetFrameworkMonikerAttribute       12 回呼び出し
+        1 ミリ秒  CopyAdditionalFiles                       12 回呼び出し
+        1 ミリ秒  ResolveSDKReferences                      12 回呼び出し
+        1 ミリ秒  _BeforeVBCSCoreCompile                    12 回呼び出し
+        1 ミリ秒  _IncludeContentItemsWithOnlyPublishMetadata  12 回呼び出し
+        1 ミリ秒  AddImplicitDefineConstants                12 回呼び出し
+        1 ミリ秒  AddSourceRevisionToInformationalVersion   12 回呼び出し
+        1 ミリ秒  IgnoreJavaScriptOutputAssembly            12 回呼び出し
+        1 ミリ秒  ResolveReferences                         12 回呼び出し
+        1 ミリ秒  GenerateMSBuildEditorConfigFileShouldRun  12 回呼び出し
+        1 ミリ秒  ResolveLockFileCopyLocalFiles             12 回呼び出し
+        1 ミリ秒  GetTargetPathWithTargetPlatformMoniker    12 回呼び出し
+        1 ミリ秒  _GenerateCompileInputs                    12 回呼び出し
+        2 ミリ秒  _GenerateSatelliteAssemblyInputs          12 回呼び出し
+        2 ミリ秒  _ComputeSkipAnalyzers                     12 回呼び出し
+        2 ミリ秒  GetNativeManifest                         11 回呼び出し
+        2 ミリ秒  CoreResGen                                12 回呼び出し
+        3 ミリ秒  GetAssemblyAttributes                     12 回呼び出し
+        3 ミリ秒  _ComputeUserRuntimeAssemblies             12 回呼び出し
+        3 ミリ秒  GenerateTargetFrameworkDefineConstants    12 回呼び出し
+        3 ミリ秒  _CheckContainersPackage                   12 回呼び出し
+        4 ミリ秒  _ComputePackageReferencePublish           12 回呼び出し
+        4 ミリ秒  _GenerateRuntimeConfigurationFilesInputCache   2 回呼び出し
+        4 ミリ秒  ResolveRuntimePackAssets                   1 回呼び出し
+        5 ミリ秒  AddGlobalAnalyzerConfigForPackage_MicrosoftCodeAnalysisCSharpCodeStyle  12 回呼び出し
+        6 ミリ秒  _CopyOutOfDateSourceItemsToOutputDirectory   2 回呼び出し
+        6 ミリ秒  _SplitProjectReferencesByFileExistence    12 回呼び出し
+        7 ミリ秒  SourceControlManagerPublishTranslatedUrls  12 回呼び出し
+        7 ミリ秒  ValidateExecutableReferences              12 回呼び出し
+        8 ミリ秒  CheckForImplicitPackageReferenceOverrides  12 回呼び出し
+        8 ミリ秒  _BlockWinMDsOnUnsupportedTFMs             12 回呼び出し
+        8 ミリ秒  _ComputeReferenceAssemblies               12 回呼び出し
+        8 ミリ秒  ApplyImplicitVersions                     11 回呼び出し
+        8 ミリ秒  _GetCopyToOutputDirectoryItemsFromThisProject  12 回呼び出し
+        8 ミリ秒  _PopulateCommonStateForGetCopyToOutputDirectoryItems  12 回呼び出し
+        9 ミリ秒  InitializeSourceRootMappedPaths           12 回呼び出し
+        9 ミリ秒  GetAssemblyVersion                        12 回呼び出し
+       10 ミリ秒  _CheckForInvalidConfigurationAndPlatform  12 回呼び出し
+       11 ミリ秒  UpdateAspNetToFrameworkReference          11 回呼び出し
+       11 ミリ秒  GetTargetFrameworks                       11 回呼び出し
+       11 ミリ秒  _CheckForCompileOutputs                   12 回呼び出し
+       11 ミリ秒  AddGlobalAnalyzerConfigForPackage_MicrosoftCodeAnalysisNetAnalyzers  12 回呼び出し
+       12 ミリ秒  _GetRestoreProjectStyle                   12 回呼び出し
+       13 ミリ秒  ResolveLockFileReferences                 12 回呼び出し
+       13 ミリ秒  GenerateNETCompatibleDefineConstants      12 回呼び出し
+       13 ミリ秒  CheckForDuplicateItems                    12 回呼び出し
+       15 ミリ秒  _CalculateIsVSTestTestProject             13 回呼び出し
+       16 ミリ秒  _SourceLinkHasSingleProvider              12 回呼び出し
+       18 ミリ秒  _InitializeAzureReposGitSourceLinkUrl     24 回呼び出し
+       19 ミリ秒  _ComputeToolPackInputsToProcessFrameworkReferences  12 回呼び出し
+       20 ミリ秒  ResolveOffByDefaultAnalyzers              12 回呼び出し
+       23 ミリ秒  AssignProjectConfiguration                 9 回呼び出し
+       24 ミリ秒  _InitializeGitLabSourceLinkUrl            24 回呼び出し
+       26 ミリ秒  SplitResourcesByCulture                   12 回呼び出し
+       37 ミリ秒  ResolveFrameworkReferences                12 回呼び出し
+       38 ミリ秒  _GenerateSourceLinkFile                   12 回呼び出し
+       39 ミリ秒  TranslateGitLabUrlsInSourceControlInformation  12 回呼び出し
+       39 ミリ秒  _InitializeGitHubSourceLinkUrl            24 回呼び出し
+       41 ミリ秒  GenerateTargetFrameworkMonikerAttribute   12 回呼び出し
+       41 ミリ秒  _CleanGetCurrentAndPriorFileWrites        12 回呼び出し
+       44 ミリ秒  ResolveTargetingPackAssets                12 回呼び出し
+       45 ミリ秒  PrepareForBuild                           12 回呼び出し
+       51 ミリ秒  IncrementalClean                          12 回呼び出し
+       53 ミリ秒  CollectPackageReferences                  12 回呼び出し
+       59 ミリ秒  _GenerateCompileDependencyCache           12 回呼び出し
+       61 ミリ秒  _CollectTargetFrameworkForTelemetry       12 回呼び出し
+       71 ミリ秒  _SetEmbeddedWin32ManifestProperties       12 回呼び出し
+       72 ミリ秒  TranslateAzureReposGitUrlsInSourceControlInformation  12 回呼び出し
+       74 ミリ秒  AssignTargetPaths                         12 回呼び出し
+       76 ミリ秒  GenerateBuildRuntimeConfigurationFiles     2 回呼び出し
+       87 ミリ秒  TranslateGitHubUrlsInSourceControlInformation  12 回呼び出し
+       87 ミリ秒  GenerateGlobalUsings                      12 回呼び出し
+       89 ミリ秒  CopyFilesToOutputDirectory                12 回呼び出し
+       91 ミリ秒  GetTargetFrameworksWithPlatformForSingleTargetFramework  11 回呼び出し
+      104 ミリ秒  FindReferenceAssembliesForReferences      12 回呼び出し
+      107 ミリ秒  _HandlePackageFileConflicts               12 回呼び出し
+      110 ミリ秒  _InitializeBitbucketGitSourceLinkUrl      24 回呼び出し
+      112 ミリ秒  GenerateMSBuildEditorConfigFileCore       12 回呼び出し
+      115 ミリ秒  TranslateBitbucketGitUrlsInSourceControlInformation  12 回呼び出し
+      116 ミリ秒  CreateGeneratedAssemblyInfoInputsCacheFile  12 回呼び出し
+      133 ミリ秒  SetEmbeddedFilesFromSourceControlManagerUntrackedFiles  12 回呼び出し
+      165 ミリ秒  CoreGenerateAssemblyInfo                  12 回呼び出し
+      171 ミリ秒  ProcessFrameworkReferences                12 回呼び出し
+      360 ミリ秒  _GetCopyToOutputDirectoryItemsFromTransitiveProjectReferences  12 回呼び出し
+      421 ミリ秒  _CreateAppHost                             2 回呼び出し
+      429 ミリ秒  GetCopyToOutputDirectoryItems             12 回呼び出し
+      435 ミリ秒  GenerateBuildDependencyFile               12 回呼び出し
+      459 ミリ秒  InitializeSourceControlInformationFromSourceControlManager  12 回呼び出し
+      489 ミリ秒  _CopyFilesMarkedCopyLocal                  9 回呼び出し
+      630 ミリ秒  ResolvePackageAssets                      12 回呼び出し
+     1908 ミリ秒  _GetProjectReferenceTargetFrameworkProperties  12 回呼び出し
+     6298 ミリ秒  ResolveAssemblyReferences                 12 回呼び出し
+    59160 ミリ秒  CoreCompile                               12 回呼び出し
+    60406 ミリ秒  ResolveProjectReferences                  12 回呼び出し
+
+タスク パフォーマンスの概要:
+        3 ミリ秒  ConvertToAbsolutePath                     12 回呼び出し
+        3 ミリ秒  SetRidAgnosticValueForProjects            12 回呼び出し
+        3 ミリ秒  GetAssemblyVersion                        12 回呼び出し
+        3 ミリ秒  Delete                                    12 回呼び出し
+        4 ミリ秒  ResolveRuntimePackAssets                   1 回呼び出し
+        4 ミリ秒  RemoveDuplicates                          24 回呼び出し
+        4 ミリ秒  CheckForDuplicateFrameworkReferences      12 回呼び出し
+        5 ミリ秒  ReadLinesFromFile                         12 回呼び出し
+        5 ミリ秒  Microsoft.SourceLink.Common.SourceLinkHasSingleProvider  12 回呼び出し
+        5 ミリ秒  CheckForImplicitPackageReferenceOverrides  12 回呼び出し
+        5 ミリ秒  CheckForUnsupportedWinMDReferences        12 回呼び出し
+        5 ミリ秒  ValidateExecutableReferences              12 回呼び出し
+        5 ミリ秒  FindAppConfigFile                         12 回呼び出し
+        6 ミリ秒  Microsoft.CodeAnalysis.BuildTasks.MapSourceRoots  12 回呼び出し
+        6 ミリ秒  ApplyImplicitVersions                     11 回呼び出し
+        6 ミリ秒  CombineXmlElements                        11 回呼び出し
+        7 ミリ秒  Message                                   36 回呼び出し
+        8 ミリ秒  CheckIfPackageReferenceShouldBeFrameworkReference  22 回呼び出し
+        8 ミリ秒  ResolveFrameworkReferences                12 回呼び出し
+        9 ミリ秒  GetRestoreProjectStyleTask                12 回呼び出し
+        9 ミリ秒  JoinItems                                 12 回呼び出し
+       11 ミリ秒  ResolveAppHosts                           12 回呼び出し
+       11 ミリ秒  CheckForDuplicateItems                    36 回呼び出し
+       13 ミリ秒  Hash                                      26 回呼び出し
+       13 ミリ秒  FindUnderPath                             48 回呼び出し
+       15 ミリ秒  Microsoft.SourceLink.AzureRepos.Git.GetSourceLinkUrl  24 回呼び出し
+       17 ミリ秒  AllowEmptyTelemetry                       12 回呼び出し
+       18 ミリ秒  AssignCulture                             12 回呼び出し
+       19 ミリ秒  AssignProjectConfiguration                 9 回呼び出し
+       19 ミリ秒  GenerateMSBuildEditorConfig               12 回呼び出し
+       19 ミリ秒  GetPackageDirectory                      120 回呼び出し
+       21 ミリ秒  Microsoft.SourceLink.GitLab.GetSourceLinkUrl  24 回呼び出し
+       22 ミリ秒  CopyRefAssembly                           12 回呼び出し
+       22 ミリ秒  Microsoft.SourceLink.GitLab.TranslateRepositoryUrls  12 回呼び出し
+       26 ミリ秒  Microsoft.SourceLink.AzureRepos.Git.TranslateRepositoryUrls  12 回呼び出し
+       27 ミリ秒  CombineTargetFrameworkInfoProperties      11 回呼び出し
+       27 ミリ秒  Touch                                      9 回呼び出し
+       31 ミリ秒  GenerateGlobalUsings                      12 回呼び出し
+       32 ミリ秒  CheckForDuplicateNuGetItemsTask           12 回呼び出し
+       33 ミリ秒  Microsoft.SourceLink.GitHub.GetSourceLinkUrl  24 回呼び出し
+       35 ミリ秒  MakeDir                                   12 回呼び出し
+       36 ミリ秒  Microsoft.SourceLink.Common.GenerateSourceLinkFile  12 回呼び出し
+       39 ミリ秒  ResolveTargetingPackAssets                12 回呼び出し
+       56 ミリ秒  AssignTargetPath                          72 回呼び出し
+       60 ミリ秒  GetFrameworkPath                          12 回呼び出し
+       68 ミリ秒  ResolvePackageFileConflicts               12 回呼び出し
+       75 ミリ秒  Microsoft.SourceLink.GitHub.TranslateRepositoryUrls  12 回呼び出し
+       75 ミリ秒  GenerateRuntimeConfigurationFiles          2 回呼び出し
+      102 ミリ秒  Microsoft.SourceLink.Bitbucket.Git.TranslateRepositoryUrls  12 回呼び出し
+      107 ミリ秒  Microsoft.SourceLink.Bitbucket.Git.GetSourceLinkUrl  24 回呼び出し
+      130 ミリ秒  Microsoft.Build.Tasks.Git.GetUntrackedFiles  12 回呼び出し
+      144 ミリ秒  ProcessFrameworkReferences                12 回呼び出し
+      155 ミリ秒  WriteCodeFragment                         12 回呼び出し
+      158 ミリ秒  GetReferenceNearestTargetFrameworkTask     9 回呼び出し
+      270 ミリ秒  WriteLinesToFile                          62 回呼び出し
+      384 ミリ秒  CallTarget                                24 回呼び出し
+      418 ミリ秒  GenerateDepsFile                          12 回呼び出し
+      421 ミリ秒  CreateAppHost                              2 回呼び出し
+      441 ミリ秒  Microsoft.Build.Tasks.Git.LocateRepository  12 回呼び出し
+      495 ミリ秒  Copy                                      35 回呼び出し
+      624 ミリ秒  ResolvePackageAssets                      12 回呼び出し
+     6255 ミリ秒  ResolveAssemblyReference                  12 回呼び出し
+    59145 ミリ秒  Csc                                       12 回呼び出し
+    62479 ミリ秒  MSBuild                                   39 回呼び出し
+
+ビルドに成功しました。
+    0 個の警告
+    0 エラー
+
+BinaryLogger を次の場所に書き込みました: C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\artifacts\binary-sdk-export\1142dc8376e74a4ead87fbea2712ac2a\physics-CoreCLR\build.binlog
+
+経過時間 00:00:27.03
+Preparing physics NativeAOT engine DLLs
+  復元対象のプロジェクトを決定しています...
+  復元対象のすべてのプロジェクトは最新です。
+  Engine.Core -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\d6862c8cd3ac923b3f79c4ffe9e410c5\a\bin\Engine.Core\release\Engine.Core.dll
+  Engine.Contracts -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\d6862c8cd3ac923b3f79c4ffe9e410c5\a\bin\Engine.Contracts\release\Engine.Contracts.dll
+  Engine.Gameplay -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\d6862c8cd3ac923b3f79c4ffe9e410c5\a\bin\Engine.Gameplay\release\Engine.Gameplay.dll
+  Engine.Simulation -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\d6862c8cd3ac923b3f79c4ffe9e410c5\a\bin\Engine.Simulation\release\Engine.Simulation.dll
+  Engine.Development -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\d6862c8cd3ac923b3f79c4ffe9e410c5\a\bin\Engine.Development\release\Engine.Development.dll
+  Engine.Rendering -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\d6862c8cd3ac923b3f79c4ffe9e410c5\a\bin\Engine.Rendering\release\Engine.Rendering.dll
+  Engine.Physics -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\d6862c8cd3ac923b3f79c4ffe9e410c5\a\bin\Engine.Physics\release\Engine.Physics.dll
+  Engine.Physics.Session -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\d6862c8cd3ac923b3f79c4ffe9e410c5\a\bin\Engine.Physics.Session\release\Engine.Physics.Session.dll
+  Engine.Rendering.Vulkan -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\d6862c8cd3ac923b3f79c4ffe9e410c5\a\bin\Engine.Rendering.Vulkan\release\Engine.Rendering.Vulkan.dll
+  Engine.GameBundle -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\d6862c8cd3ac923b3f79c4ffe9e410c5\a\bin\Engine.GameBundle\release_win-x64\Engine.GameBundle.dll
+
+プロジェクト評価パフォーマンスの概要:
+       25 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Simulation\Engine.Simulation.csproj   1 回呼び出し
+       26 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Development\Engine.Development.csproj   1 回呼び出し
+       35 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Physics.Session\Engine.Physics.Session.csproj   1 回呼び出し
+       38 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Contracts\Engine.Contracts.csproj   1 回呼び出し
+       52 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Core\Engine.Core.csproj   1 回呼び出し
+       53 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering\Engine.Rendering.csproj   1 回呼び出し
+       54 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering.Vulkan\Engine.Rendering.Vulkan.csproj   1 回呼び出し
+       62 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Physics\Engine.Physics.csproj   1 回呼び出し
+       70 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay\Engine.Gameplay.csproj   1 回呼び出し
+      287 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\sources\5298ebe77daf7856bfb8f27558ebef58\Engine.GameBundle.csproj   1 回呼び出し
+
+プロジェクト パフォーマンスの概要:
+      260 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Core\Engine.Core.csproj  28 回呼び出し
+                  2 ミリ秒  GetTargetFrameworks                        7 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          7 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              7 回呼び出し
+      377 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Contracts\Engine.Contracts.csproj  16 回呼び出し
+                  4 ミリ秒  GetTargetFrameworks                        4 回呼び出し
+                  1 ミリ秒  GetNativeManifest                          4 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              4 回呼び出し
+     4328 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay\Engine.Gameplay.csproj   8 回呼び出し
+                  2 ミリ秒  GetTargetFrameworks                        2 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          2 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              2 回呼び出し
+     5725 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Simulation\Engine.Simulation.csproj   8 回呼び出し
+                  2 ミリ秒  GetTargetFrameworks                        2 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          2 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              2 回呼び出し
+     9646 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Development\Engine.Development.csproj   4 回呼び出し
+                  5 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  1 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    10479 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering\Engine.Rendering.csproj   8 回呼び出し
+                  4 ミリ秒  GetTargetFrameworks                        2 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          2 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              2 回呼び出し
+    12680 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Physics\Engine.Physics.csproj   8 回呼び出し
+                  4 ミリ秒  GetTargetFrameworks                        2 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          2 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              2 回呼び出し
+    18749 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Physics.Session\Engine.Physics.Session.csproj   4 回呼び出し
+                  2 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    25199 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering.Vulkan\Engine.Rendering.Vulkan.csproj   4 回呼び出し
+                  4 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    27402 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\sources\5298ebe77daf7856bfb8f27558ebef58\Engine.GameBundle.csproj   1 回呼び出し
+
+ターゲット パフォーマンスの概要:
+        0 ミリ秒  ResGen                                    10 回呼び出し
+        0 ミリ秒  BeforeBuild                               10 回呼び出し
+        0 ミリ秒  InitializeSourceControlInformation        10 回呼び出し
+        0 ミリ秒  ResolvePackageDependenciesForBuild        10 回呼び出し
+        0 ミリ秒  _InitializeSourceControlInformationFromSourceControlManager  10 回呼び出し
+        0 ミリ秒  BeforeCompile                             10 回呼び出し
+        0 ミリ秒  _InitializeSourceRootMappedPathsFromSourceControl  10 回呼び出し
+        0 ミリ秒  PrepareResources                          10 回呼び出し
+        0 ミリ秒  PrepareResourceNames                      10 回呼び出し
+        0 ミリ秒  GetReferenceAssemblyPaths                 10 回呼び出し
+        0 ミリ秒  BeforeResGen                              10 回呼び出し
+        0 ミリ秒  _InitializeSourceRootMappedPathsOpt       10 回呼び出し
+        0 ミリ秒  GetFrameworkPaths                         10 回呼び出し
+        0 ミリ秒  AfterResGen                               10 回呼び出し
+        0 ミリ秒  AfterBuild                                10 回呼び出し
+        0 ミリ秒  ValidateCommandLineProperties             10 回呼び出し
+        0 ミリ秒  PrepareForRun                             10 回呼び出し
+        0 ミリ秒  Compile                                   10 回呼び出し
+        0 ミリ秒  CoreBuild                                 10 回呼び出し
+        0 ミリ秒  _CopySourceItemsToOutputDirectory         10 回呼び出し
+        0 ミリ秒  SetWin32ManifestProperties                10 回呼び出し
+        0 ミリ秒  GenerateAssemblyInfo                      10 回呼び出し
+        0 ミリ秒  GenerateSourceLinkFile                    10 回呼び出し
+        0 ミリ秒  BeforeResolveReferences                   10 回呼び出し
+        0 ミリ秒  PrepareProjectReferences                  10 回呼び出し
+        0 ミリ秒  CreateSatelliteAssemblies                 10 回呼び出し
+        0 ミリ秒  GenerateMSBuildEditorConfigFile           10 回呼び出し
+        0 ミリ秒  _CheckForMismatchingPlatform               1 回呼び出し
+        0 ミリ秒  CreateCustomManifestResourceNames         10 回呼び出し
+        0 ミリ秒  AddDepsJsonAndRuntimeConfigToCopyItemsForReferencingProjects   1 回呼び出し
+        0 ミリ秒  _GetAppHostCreationConfiguration           1 回呼び出し
+        0 ミリ秒  _SetEmbeddedFilesFromSourceControlManagerUntrackedFiles  10 回呼び出し
+        0 ミリ秒  GetTargetPath                             10 回呼び出し
+        0 ミリ秒  AfterCompile                              10 回呼び出し
+        0 ミリ秒  IncludeTransitiveProjectReferences        10 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedHostingUsage          10 回呼び出し
+        0 ミリ秒  _AddOutputPathToGlobalPropertiesToRemove  10 回呼び出し
+        0 ミリ秒  AfterResolveReferences                    10 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedAppHostUsage           1 回呼び出し
+        0 ミリ秒  _CheckRIDAsserts                           1 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedCppNETCoreVersion     10 回呼び出し
+        0 ミリ秒  EnableIntermediateOutputPathMismatchWarning  10 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedArtifactsPath         10 回呼び出し
+        0 ミリ秒  BuildOnlySettings                         10 回呼び出し
+        0 ミリ秒  _DefaultMicrosoftNETPlatformLibrary       10 回呼び出し
+        0 ミリ秒  ResolveLockFileAnalyzers                  10 回呼び出し
+        0 ミリ秒  ExpandSDKReferences                       10 回呼び出し
+        0 ミリ秒  _CheckForLanguageAndFeatureCombinationSupport  10 回呼び出し
+        0 ミリ秒  _CheckForObsoleteDotNetCliToolReferences  10 回呼び出し
+        0 ミリ秒  Build                                     10 回呼び出し
+        0 ミリ秒  _GetAppHostPaths                           1 回呼び出し
+        0 ミリ秒  _SetSourceLinkFilePath                    10 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedNETCoreVersion        10 回呼び出し
+        0 ミリ秒  _PopulateCommonStateForGetCopyToOutputDirectoryItems  10 回呼び出し
+        0 ミリ秒  _SetTargetFrameworkMonikerAttribute       10 回呼び出し
+        0 ミリ秒  _ComputeNETCoreBuildOutputFiles           10 回呼び出し
+        0 ミリ秒  CopyAdditionalFiles                       10 回呼び出し
+        0 ミリ秒  AddImplicitDefineConstants                10 回呼び出し
+        0 ミリ秒  _IncludeContentItemsWithOnlyPublishMetadata  10 回呼び出し
+        0 ミリ秒  IgnoreJavaScriptOutputAssembly            10 回呼び出し
+        0 ミリ秒  _CalculateIsVSTestTestProject             10 回呼び出し
+        0 ミリ秒  ResolveLockFileCopyLocalFiles             10 回呼び出し
+        1 ミリ秒  _CheckAndUnsetUnsupportedPrefer32Bit      10 回呼び出し
+        1 ミリ秒  AddSourceRevisionToInformationalVersion   10 回呼び出し
+        1 ミリ秒  ResolveSDKReferences                      10 回呼び出し
+        1 ミリ秒  SourceControlManagerPublishTranslatedUrls  10 回呼び出し
+        1 ミリ秒  GenerateMSBuildEditorConfigFileShouldRun  10 回呼び出し
+        1 ミリ秒  GetTargetPathWithTargetPlatformMoniker    10 回呼び出し
+        1 ミリ秒  _GenerateCompileInputs                    10 回呼び出し
+        1 ミリ秒  _GenerateSatelliteAssemblyInputs          10 回呼び出し
+        1 ミリ秒  _ComputePackageReferencePublish           10 回呼び出し
+        1 ミリ秒  CoreResGen                                10 回呼び出し
+        1 ミリ秒  GetAssemblyAttributes                     10 回呼び出し
+        2 ミリ秒  _CheckContainersPackage                   10 回呼び出し
+        2 ミリ秒  _GenerateRuntimeConfigurationFilesInputCache   1 回呼び出し
+        2 ミリ秒  _ComputeSkipAnalyzers                     10 回呼び出し
+        2 ミリ秒  _CopyOutOfDateSourceItemsToOutputDirectory   1 回呼び出し
+        2 ミリ秒  GetNativeManifest                          9 回呼び出し
+        2 ミリ秒  GenerateTargetFrameworkDefineConstants    10 回呼び出し
+        2 ミリ秒  _ComputeUserRuntimeAssemblies             10 回呼び出し
+        2 ミリ秒  _GetCopyToOutputDirectoryItemsFromThisProject  10 回呼び出し
+        3 ミリ秒  AddGlobalAnalyzerConfigForPackage_MicrosoftCodeAnalysisCSharpCodeStyle  10 回呼び出し
+        4 ミリ秒  ValidateExecutableReferences              10 回呼び出し
+        4 ミリ秒  InitializeSourceRootMappedPaths           10 回呼び出し
+        4 ミリ秒  _ComputeReferenceAssemblies               10 回呼び出し
+        5 ミリ秒  _SplitProjectReferencesByFileExistence    10 回呼び出し
+        5 ミリ秒  ResolveRuntimePackAssets                   1 回呼び出し
+        5 ミリ秒  GetTargetFrameworks                        9 回呼び出し
+        5 ミリ秒  CheckForImplicitPackageReferenceOverrides  10 回呼び出し
+        5 ミリ秒  _BlockWinMDsOnUnsupportedTFMs             10 回呼び出し
+        5 ミリ秒  ApplyImplicitVersions                     10 回呼び出し
+        5 ミリ秒  _CheckForInvalidConfigurationAndPlatform  10 回呼び出し
+        6 ミリ秒  UpdateAspNetToFrameworkReference          10 回呼び出し
+        6 ミリ秒  CheckForDuplicateItems                    10 回呼び出し
+        7 ミリ秒  AddGlobalAnalyzerConfigForPackage_MicrosoftCodeAnalysisNetAnalyzers  10 回呼び出し
+        7 ミリ秒  ResolveOffByDefaultAnalyzers              10 回呼び出し
+        7 ミリ秒  _InitializeBitbucketGitSourceLinkUrl      20 回呼び出し
+        7 ミリ秒  ResolveLockFileReferences                 10 回呼び出し
+        7 ミリ秒  _ComputeToolPackInputsToProcessFrameworkReferences  10 回呼び出し
+        7 ミリ秒  SplitResourcesByCulture                   10 回呼び出し
+        8 ミリ秒  GenerateNETCompatibleDefineConstants      10 回呼び出し
+        8 ミリ秒  _GetRestoreProjectStyle                   10 回呼び出し
+        8 ミリ秒  AssignTargetPaths                         10 回呼び出し
+        8 ミリ秒  _CheckForCompileOutputs                   10 回呼び出し
+        9 ミリ秒  _InitializeAzureReposGitSourceLinkUrl     20 回呼び出し
+        9 ミリ秒  _SetEmbeddedWin32ManifestProperties       10 回呼び出し
+       10 ミリ秒  TranslateGitLabUrlsInSourceControlInformation  10 回呼び出し
+       10 ミリ秒  _InitializeGitLabSourceLinkUrl            20 回呼び出し
+       11 ミリ秒  AssignProjectConfiguration                 7 回呼び出し
+       13 ミリ秒  GetAssemblyVersion                        10 回呼び出し
+       13 ミリ秒  TranslateGitHubUrlsInSourceControlInformation  10 回呼び出し
+       16 ミリ秒  ResolveReferences                         10 回呼び出し
+       17 ミリ秒  _BeforeVBCSCoreCompile                    10 回呼び出し
+       18 ミリ秒  _GenerateSourceLinkFile                   10 回呼び出し
+       18 ミリ秒  ResolveFrameworkReferences                10 回呼び出し
+       19 ミリ秒  GetTargetFrameworksWithPlatformForSingleTargetFramework   9 回呼び出し
+       20 ミリ秒  _InitializeGitHubSourceLinkUrl            20 回呼び出し
+       21 ミリ秒  GenerateMSBuildEditorConfigFileCore       10 回呼び出し
+       23 ミリ秒  ResolveTargetingPackAssets                10 回呼び出し
+       23 ミリ秒  _CollectTargetFrameworkForTelemetry       10 回呼び出し
+       23 ミリ秒  TranslateBitbucketGitUrlsInSourceControlInformation  10 回呼び出し
+       23 ミリ秒  _SourceLinkHasSingleProvider              10 回呼び出し
+       31 ミリ秒  IncrementalClean                          10 回呼び出し
+       33 ミリ秒  PrepareForBuild                           10 回呼び出し
+       34 ミリ秒  _CleanGetCurrentAndPriorFileWrites        10 回呼び出し
+       37 ミリ秒  CollectPackageReferences                  10 回呼び出し
+       39 ミリ秒  CreateGeneratedAssemblyInfoInputsCacheFile  10 回呼び出し
+       39 ミリ秒  SetEmbeddedFilesFromSourceControlManagerUntrackedFiles  10 回呼び出し
+       41 ミリ秒  GenerateBuildRuntimeConfigurationFiles     1 回呼び出し
+       45 ミリ秒  _CreateAppHost                             1 回呼び出し
+       52 ミリ秒  GenerateGlobalUsings                      10 回呼び出し
+       57 ミリ秒  CoreGenerateAssemblyInfo                  10 回呼び出し
+       59 ミリ秒  _CopyFilesMarkedCopyLocal                  7 回呼び出し
+       64 ミリ秒  _HandlePackageFileConflicts               10 回呼び出し
+       75 ミリ秒  GenerateTargetFrameworkMonikerAttribute   10 回呼び出し
+      107 ミリ秒  FindReferenceAssembliesForReferences      10 回呼び出し
+      128 ミリ秒  ProcessFrameworkReferences                10 回呼び出し
+      130 ミリ秒  CopyFilesToOutputDirectory                10 回呼び出し
+      130 ミリ秒  _GenerateCompileDependencyCache           10 回呼び出し
+      141 ミリ秒  InitializeSourceControlInformationFromSourceControlManager  10 回呼び出し
+      141 ミリ秒  TranslateAzureReposGitUrlsInSourceControlInformation  10 回呼び出し
+      148 ミリ秒  GenerateBuildDependencyFile               10 回呼び出し
+      300 ミリ秒  _GetCopyToOutputDirectoryItemsFromTransitiveProjectReferences  10 回呼び出し
+      309 ミリ秒  ResolvePackageAssets                      10 回呼び出し
+      316 ミリ秒  GetCopyToOutputDirectoryItems             10 回呼び出し
+      575 ミリ秒  _GetProjectReferenceTargetFrameworkProperties  10 回呼び出し
+     4125 ミリ秒  ResolveAssemblyReferences                 10 回呼び出し
+    53334 ミリ秒  ResolveProjectReferences                  10 回呼び出し
+    54046 ミリ秒  CoreCompile                               10 回呼び出し
+
+タスク パフォーマンスの概要:
+        1 ミリ秒  Delete                                    10 回呼び出し
+        2 ミリ秒  SetRidAgnosticValueForProjects            10 回呼び出し
+        2 ミリ秒  Microsoft.CodeAnalysis.BuildTasks.MapSourceRoots  10 回呼び出し
+        2 ミリ秒  RemoveDuplicates                          20 回呼び出し
+        2 ミリ秒  CheckForDuplicateFrameworkReferences      10 回呼び出し
+        3 ミリ秒  ValidateExecutableReferences              10 回呼び出し
+        3 ミリ秒  CombineXmlElements                         9 回呼び出し
+        3 ミリ秒  CheckForUnsupportedWinMDReferences        10 回呼び出し
+        3 ミリ秒  FindAppConfigFile                         10 回呼び出し
+        3 ミリ秒  AssignCulture                             10 回呼び出し
+        3 ミリ秒  CheckForImplicitPackageReferenceOverrides  10 回呼び出し
+        3 ミリ秒  ResolveFrameworkReferences                10 回呼び出し
+        3 ミリ秒  Microsoft.SourceLink.Common.SourceLinkHasSingleProvider  10 回呼び出し
+        3 ミリ秒  ReadLinesFromFile                         10 回呼び出し
+        4 ミリ秒  Message                                   30 回呼び出し
+        4 ミリ秒  GetFrameworkPath                          10 回呼び出し
+        4 ミリ秒  ApplyImplicitVersions                     10 回呼び出し
+        4 ミリ秒  ResolveRuntimePackAssets                   1 回呼び出し
+        5 ミリ秒  CheckIfPackageReferenceShouldBeFrameworkReference  20 回呼び出し
+        5 ミリ秒  CheckForDuplicateNuGetItemsTask           10 回呼び出し
+        5 ミリ秒  JoinItems                                 10 回呼び出し
+        5 ミリ秒  CheckForDuplicateItems                    30 回呼び出し
+        5 ミリ秒  CombineTargetFrameworkInfoProperties       9 回呼び出し
+        6 ミリ秒  GetRestoreProjectStyleTask                10 回呼び出し
+        6 ミリ秒  Microsoft.SourceLink.GitLab.TranslateRepositoryUrls  10 回呼び出し
+        6 ミリ秒  Microsoft.SourceLink.Bitbucket.Git.GetSourceLinkUrl  20 回呼び出し
+        6 ミリ秒  Microsoft.SourceLink.GitLab.GetSourceLinkUrl  20 回呼び出し
+        6 ミリ秒  AssignTargetPath                          60 回呼び出し
+        6 ミリ秒  Microsoft.SourceLink.GitHub.TranslateRepositoryUrls  10 回呼び出し
+        7 ミリ秒  Microsoft.SourceLink.AzureRepos.Git.GetSourceLinkUrl  20 回呼び出し
+        7 ミリ秒  Microsoft.SourceLink.Bitbucket.Git.TranslateRepositoryUrls  10 回呼び出し
+        7 ミリ秒  AllowEmptyTelemetry                       10 回呼び出し
+        7 ミリ秒  FindUnderPath                             40 回呼び出し
+        8 ミリ秒  GenerateGlobalUsings                      10 回呼び出し
+        8 ミリ秒  ResolveAppHosts                           10 回呼び出し
+        8 ミリ秒  Hash                                      21 回呼び出し
+        8 ミリ秒  AssignProjectConfiguration                 7 回呼び出し
+        9 ミリ秒  ConvertToAbsolutePath                     10 回呼び出し
+        9 ミリ秒  Touch                                      7 回呼び出し
+       10 ミリ秒  GetPackageDirectory                      100 回呼び出し
+       11 ミリ秒  GenerateMSBuildEditorConfig               10 回呼び出し
+       11 ミリ秒  GetAssemblyVersion                        10 回呼び出し
+       14 ミリ秒  CopyRefAssembly                           10 回呼び出し
+       16 ミリ秒  Microsoft.SourceLink.Common.GenerateSourceLinkFile  10 回呼び出し
+       18 ミリ秒  Microsoft.SourceLink.GitHub.GetSourceLinkUrl  20 回呼び出し
+       19 ミリ秒  ResolveTargetingPackAssets                10 回呼び出し
+       28 ミリ秒  MakeDir                                   10 回呼び出し
+       31 ミリ秒  ResolvePackageFileConflicts               10 回呼び出し
+       37 ミリ秒  GetReferenceNearestTargetFrameworkTask     7 回呼び出し
+       37 ミリ秒  Microsoft.Build.Tasks.Git.GetUntrackedFiles  10 回呼び出し
+       40 ミリ秒  GenerateRuntimeConfigurationFiles          1 回呼び出し
+       44 ミリ秒  CreateAppHost                              1 回呼び出し
+       53 ミリ秒  WriteCodeFragment                         10 回呼び出し
+      108 ミリ秒  ProcessFrameworkReferences                10 回呼び出し
+      124 ミリ秒  Microsoft.Build.Tasks.Git.LocateRepository  10 回呼び出し
+      127 ミリ秒  GenerateDepsFile                          10 回呼び出し
+      131 ミリ秒  Microsoft.SourceLink.AzureRepos.Git.TranslateRepositoryUrls  10 回呼び出し
+      154 ミリ秒  Copy                                      28 回呼び出し
+      292 ミリ秒  WriteLinesToFile                          51 回呼び出し
+      306 ミリ秒  ResolvePackageAssets                      10 回呼び出し
+      311 ミリ秒  CallTarget                                20 回呼び出し
+     4119 ミリ秒  ResolveAssemblyReference                  10 回呼び出し
+    54032 ミリ秒  Csc                                       10 回呼び出し
+    54150 ミリ秒  MSBuild                                   31 回呼び出し
+
+ビルドに成功しました。
+    0 個の警告
+    0 エラー
+
+BinaryLogger を次の場所に書き込みました: C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\artifacts\binary-sdk-export\1142dc8376e74a4ead87fbea2712ac2a\physics-NativeAOT\build.binlog
+
+経過時間 00:00:27.76
+Preparing scene CoreCLR engine DLLs
+  復元対象のプロジェクトを決定しています...
+  復元対象のすべてのプロジェクトは最新です。
+  Engine.Core -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\4b6b85bb484a6a2806a1e282818956fa\a\bin\Engine.Core\release\Engine.Core.dll
+  Engine.Contracts -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\4b6b85bb484a6a2806a1e282818956fa\a\bin\Engine.Contracts\release\Engine.Contracts.dll
+  Engine.Gameplay -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\4b6b85bb484a6a2806a1e282818956fa\a\bin\Engine.Gameplay\release\Engine.Gameplay.dll
+  Engine.Simulation -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\4b6b85bb484a6a2806a1e282818956fa\a\bin\Engine.Simulation\release\Engine.Simulation.dll
+  Engine.Rendering -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\4b6b85bb484a6a2806a1e282818956fa\a\bin\Engine.Rendering\release\Engine.Rendering.dll
+  Engine.Physics -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\4b6b85bb484a6a2806a1e282818956fa\a\bin\Engine.Physics\release\Engine.Physics.dll
+  Engine.Assets -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\4b6b85bb484a6a2806a1e282818956fa\a\bin\Engine.Assets\release\Engine.Assets.dll
+  Engine.Physics.Session -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\4b6b85bb484a6a2806a1e282818956fa\a\bin\Engine.Physics.Session\release\Engine.Physics.Session.dll
+  Engine.Gameplay.Scene -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\4b6b85bb484a6a2806a1e282818956fa\a\bin\Engine.Gameplay.Scene\release\Engine.Gameplay.Scene.dll
+  Engine.Rendering.Vulkan -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\4b6b85bb484a6a2806a1e282818956fa\a\bin\Engine.Rendering.Vulkan\release\Engine.Rendering.Vulkan.dll
+  Engine.GameBundle -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\4b6b85bb484a6a2806a1e282818956fa\a\bin\Engine.GameBundle\release_win-x64\Engine.GameBundle.dll
+
+プロジェクト評価パフォーマンスの概要:
+       27 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay.Scene\Engine.Gameplay.Scene.csproj   1 回呼び出し
+       35 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Contracts\Engine.Contracts.csproj   1 回呼び出し
+       36 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering.Vulkan\Engine.Rendering.Vulkan.csproj   1 回呼び出し
+       37 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Core\Engine.Core.csproj   1 回呼び出し
+       42 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay\Engine.Gameplay.csproj   1 回呼び出し
+       47 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Simulation\Engine.Simulation.csproj   1 回呼び出し
+       50 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering\Engine.Rendering.csproj   1 回呼び出し
+       51 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Assets\Engine.Assets.csproj   1 回呼び出し
+       61 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Physics\Engine.Physics.csproj   1 回呼び出し
+      113 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Physics.Session\Engine.Physics.Session.csproj   1 回呼び出し
+      322 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\sources\803a18bcb3eadd4d5411b4cb50d70915\Engine.GameBundle.csproj   1 回呼び出し
+
+プロジェクト パフォーマンスの概要:
+      514 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Core\Engine.Core.csproj  32 回呼び出し
+                  2 ミリ秒  GetTargetFrameworks                        8 回呼び出し
+                  1 ミリ秒  GetNativeManifest                          8 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              8 回呼び出し
+      547 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Contracts\Engine.Contracts.csproj  16 回呼び出し
+                  3 ミリ秒  GetTargetFrameworks                        4 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          4 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              4 回呼び出し
+     7970 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay\Engine.Gameplay.csproj  12 回呼び出し
+                  2 ミリ秒  GetTargetFrameworks                        3 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          3 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              3 回呼び出し
+     8884 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Simulation\Engine.Simulation.csproj  12 回呼び出し
+                  2 ミリ秒  GetTargetFrameworks                        3 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          3 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              3 回呼び出し
+     9471 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering\Engine.Rendering.csproj  16 回呼び出し
+                  2 ミリ秒  GetTargetFrameworks                        4 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          4 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              4 回呼び出し
+     9742 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Physics\Engine.Physics.csproj  12 回呼び出し
+                  2 ミリ秒  GetTargetFrameworks                        3 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          3 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              3 回呼び出し
+    14617 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Assets\Engine.Assets.csproj   8 回呼び出し
+                  3 ミリ秒  GetTargetFrameworks                        2 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          2 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              2 回呼び出し
+    18661 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Physics.Session\Engine.Physics.Session.csproj   8 回呼び出し
+                  3 ミリ秒  GetTargetFrameworks                        2 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          2 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              2 回呼び出し
+    20956 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay.Scene\Engine.Gameplay.Scene.csproj   4 回呼び出し
+                  8 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  1 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    25748 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering.Vulkan\Engine.Rendering.Vulkan.csproj   4 回呼び出し
+                  2 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    27398 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\sources\803a18bcb3eadd4d5411b4cb50d70915\Engine.GameBundle.csproj   1 回呼び出し
+
+ターゲット パフォーマンスの概要:
+        0 ミリ秒  BeforeCompile                             11 回呼び出し
+        0 ミリ秒  PrepareResourceNames                      11 回呼び出し
+        0 ミリ秒  ResolvePackageDependenciesForBuild        11 回呼び出し
+        0 ミリ秒  ResGen                                    11 回呼び出し
+        0 ミリ秒  InitializeSourceControlInformation        11 回呼び出し
+        0 ミリ秒  BeforeBuild                               11 回呼び出し
+        0 ミリ秒  AfterBuild                                11 回呼び出し
+        0 ミリ秒  GetReferenceAssemblyPaths                 11 回呼び出し
+        0 ミリ秒  _InitializeSourceRootMappedPathsFromSourceControl  11 回呼び出し
+        0 ミリ秒  _InitializeSourceControlInformationFromSourceControlManager  11 回呼び出し
+        0 ミリ秒  BeforeResGen                              11 回呼び出し
+        0 ミリ秒  PrepareResources                          11 回呼び出し
+        0 ミリ秒  _InitializeSourceRootMappedPathsOpt       11 回呼び出し
+        0 ミリ秒  AfterResGen                               11 回呼び出し
+        0 ミリ秒  GetFrameworkPaths                         11 回呼び出し
+        0 ミリ秒  ValidateCommandLineProperties             11 回呼び出し
+        0 ミリ秒  CreateCustomManifestResourceNames         11 回呼び出し
+        0 ミリ秒  GenerateSourceLinkFile                    11 回呼び出し
+        0 ミリ秒  _GetAppHostCreationConfiguration           1 回呼び出し
+        0 ミリ秒  CreateSatelliteAssemblies                 11 回呼び出し
+        0 ミリ秒  Compile                                   11 回呼び出し
+        0 ミリ秒  PrepareProjectReferences                  11 回呼び出し
+        0 ミリ秒  GenerateAssemblyInfo                      11 回呼び出し
+        0 ミリ秒  GenerateMSBuildEditorConfigFile           11 回呼び出し
+        0 ミリ秒  _CopySourceItemsToOutputDirectory         11 回呼び出し
+        0 ミリ秒  _SetEmbeddedFilesFromSourceControlManagerUntrackedFiles  11 回呼び出し
+        0 ミリ秒  CoreBuild                                 11 回呼び出し
+        0 ミリ秒  PrepareForRun                             11 回呼び出し
+        0 ミリ秒  _CheckRIDAsserts                           1 回呼び出し
+        0 ミリ秒  _CheckForMismatchingPlatform               1 回呼び出し
+        0 ミリ秒  AfterResolveReferences                    11 回呼び出し
+        0 ミリ秒  AfterCompile                              11 回呼び出し
+        0 ミリ秒  GetTargetPath                             11 回呼び出し
+        0 ミリ秒  BeforeResolveReferences                   11 回呼び出し
+        0 ミリ秒  AddDepsJsonAndRuntimeConfigToCopyItemsForReferencingProjects   1 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedAppHostUsage           1 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedHostingUsage          11 回呼び出し
+        0 ミリ秒  _GetAppHostPaths                           1 回呼び出し
+        0 ミリ秒  SetWin32ManifestProperties                11 回呼び出し
+        0 ミリ秒  _AddOutputPathToGlobalPropertiesToRemove  11 回呼び出し
+        0 ミリ秒  IncludeTransitiveProjectReferences        11 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedArtifactsPath         11 回呼び出し
+        0 ミリ秒  ResolveLockFileAnalyzers                  11 回呼び出し
+        0 ミリ秒  _DefaultMicrosoftNETPlatformLibrary       11 回呼び出し
+        0 ミリ秒  ExpandSDKReferences                       11 回呼び出し
+        0 ミリ秒  _ComputeNETCoreBuildOutputFiles           11 回呼び出し
+        0 ミリ秒  _CheckForLanguageAndFeatureCombinationSupport  11 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedCppNETCoreVersion     11 回呼び出し
+        0 ミリ秒  _CheckForObsoleteDotNetCliToolReferences  11 回呼び出し
+        0 ミリ秒  Build                                     11 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedNETCoreVersion        11 回呼び出し
+        0 ミリ秒  EnableIntermediateOutputPathMismatchWarning  11 回呼び出し
+        0 ミリ秒  CopyAdditionalFiles                       11 回呼び出し
+        0 ミリ秒  _SetSourceLinkFilePath                    11 回呼び出し
+        0 ミリ秒  _IncludeContentItemsWithOnlyPublishMetadata  11 回呼び出し
+        0 ミリ秒  BuildOnlySettings                         11 回呼び出し
+        0 ミリ秒  _CheckAndUnsetUnsupportedPrefer32Bit      11 回呼び出し
+        0 ミリ秒  _SetTargetFrameworkMonikerAttribute       11 回呼び出し
+        0 ミリ秒  ResolveSDKReferences                      11 回呼び出し
+        0 ミリ秒  AddImplicitDefineConstants                11 回呼び出し
+        0 ミリ秒  _BeforeVBCSCoreCompile                    11 回呼び出し
+        0 ミリ秒  AddSourceRevisionToInformationalVersion   11 回呼び出し
+        1 ミリ秒  _CalculateIsVSTestTestProject             11 回呼び出し
+        1 ミリ秒  IgnoreJavaScriptOutputAssembly            11 回呼び出し
+        1 ミリ秒  ResolveLockFileCopyLocalFiles             11 回呼び出し
+        1 ミリ秒  ResolveReferences                         11 回呼び出し
+        1 ミリ秒  SourceControlManagerPublishTranslatedUrls  11 回呼び出し
+        1 ミリ秒  GetTargetPathWithTargetPlatformMoniker    11 回呼び出し
+        1 ミリ秒  GenerateMSBuildEditorConfigFileShouldRun  11 回呼び出し
+        1 ミリ秒  _GenerateSatelliteAssemblyInputs          11 回呼び出し
+        1 ミリ秒  CoreResGen                                11 回呼び出し
+        1 ミリ秒  _ComputePackageReferencePublish           11 回呼び出し
+        2 ミリ秒  GetAssemblyAttributes                     11 回呼び出し
+        2 ミリ秒  _CheckContainersPackage                   11 回呼び出し
+        2 ミリ秒  _ComputeUserRuntimeAssemblies             11 回呼び出し
+        2 ミリ秒  _GetCopyToOutputDirectoryItemsFromThisProject  11 回呼び出し
+        2 ミリ秒  GetNativeManifest                         10 回呼び出し
+        2 ミリ秒  GenerateTargetFrameworkDefineConstants    11 回呼び出し
+        2 ミリ秒  _CopyOutOfDateSourceItemsToOutputDirectory   1 回呼び出し
+        3 ミリ秒  _ComputeSkipAnalyzers                     11 回呼び出し
+        4 ミリ秒  _GenerateRuntimeConfigurationFilesInputCache   1 回呼び出し
+        4 ミリ秒  _ComputeReferenceAssemblies               11 回呼び出し
+        4 ミリ秒  CheckForImplicitPackageReferenceOverrides  11 回呼び出し
+        5 ミリ秒  ResolveRuntimePackAssets                   1 回呼び出し
+        5 ミリ秒  GetTargetFrameworks                       10 回呼び出し
+        5 ミリ秒  GetAssemblyVersion                        11 回呼び出し
+        5 ミリ秒  _CheckForCompileOutputs                   11 回呼び出し
+        5 ミリ秒  ApplyImplicitVersions                     11 回呼び出し
+        5 ミリ秒  AddGlobalAnalyzerConfigForPackage_MicrosoftCodeAnalysisNetAnalyzers  11 回呼び出し
+        5 ミリ秒  UpdateAspNetToFrameworkReference          11 回呼び出し
+        5 ミリ秒  InitializeSourceRootMappedPaths           11 回呼び出し
+        6 ミリ秒  _InitializeAzureReposGitSourceLinkUrl     22 回呼び出し
+        6 ミリ秒  ResolveOffByDefaultAnalyzers              11 回呼び出し
+        6 ミリ秒  _BlockWinMDsOnUnsupportedTFMs             11 回呼び出し
+        6 ミリ秒  _SourceLinkHasSingleProvider              11 回呼び出し
+        6 ミリ秒  _InitializeGitLabSourceLinkUrl            22 回呼び出し
+        6 ミリ秒  _InitializeBitbucketGitSourceLinkUrl      22 回呼び出し
+        6 ミリ秒  SplitResourcesByCulture                   11 回呼び出し
+        7 ミリ秒  _GetRestoreProjectStyle                   11 回呼び出し
+        7 ミリ秒  _ComputeToolPackInputsToProcessFrameworkReferences  11 回呼び出し
+        7 ミリ秒  _PopulateCommonStateForGetCopyToOutputDirectoryItems  11 回呼び出し
+        7 ミリ秒  _CheckForInvalidConfigurationAndPlatform  11 回呼び出し
+        7 ミリ秒  CheckForDuplicateItems                    11 回呼び出し
+        7 ミリ秒  AssignTargetPaths                         11 回呼び出し
+        9 ミリ秒  GenerateNETCompatibleDefineConstants      11 回呼び出し
+        9 ミリ秒  ValidateExecutableReferences              11 回呼び出し
+        9 ミリ秒  ResolveLockFileReferences                 11 回呼び出し
+       12 ミリ秒  _InitializeGitHubSourceLinkUrl            22 回呼び出し
+       13 ミリ秒  TranslateAzureReposGitUrlsInSourceControlInformation  11 回呼び出し
+       13 ミリ秒  TranslateGitLabUrlsInSourceControlInformation  11 回呼び出し
+       13 ミリ秒  TranslateBitbucketGitUrlsInSourceControlInformation  11 回呼び出し
+       13 ミリ秒  AssignProjectConfiguration                 8 回呼び出し
+       16 ミリ秒  ResolveTargetingPackAssets                11 回呼び出し
+       17 ミリ秒  _GenerateSourceLinkFile                   11 回呼び出し
+       17 ミリ秒  ResolveFrameworkReferences                11 回呼び出し
+       17 ミリ秒  GetTargetFrameworksWithPlatformForSingleTargetFramework  10 回呼び出し
+       22 ミリ秒  TranslateGitHubUrlsInSourceControlInformation  11 回呼び出し
+       22 ミリ秒  _CleanGetCurrentAndPriorFileWrites        11 回呼び出し
+       23 ミリ秒  _GenerateCompileInputs                    11 回呼び出し
+       24 ミリ秒  _SetEmbeddedWin32ManifestProperties       11 回呼び出し
+       24 ミリ秒  _CollectTargetFrameworkForTelemetry       11 回呼び出し
+       27 ミリ秒  AddGlobalAnalyzerConfigForPackage_MicrosoftCodeAnalysisCSharpCodeStyle  11 回呼び出し
+       28 ミリ秒  CoreGenerateAssemblyInfo                  11 回呼び出し
+       31 ミリ秒  GenerateMSBuildEditorConfigFileCore       11 回呼び出し
+       33 ミリ秒  SetEmbeddedFilesFromSourceControlManagerUntrackedFiles  11 回呼び出し
+       36 ミリ秒  _SplitProjectReferencesByFileExistence    11 回呼び出し
+       41 ミリ秒  _CreateAppHost                             1 回呼び出し
+       42 ミリ秒  GenerateTargetFrameworkMonikerAttribute   11 回呼び出し
+       42 ミリ秒  CollectPackageReferences                  11 回呼び出し
+       43 ミリ秒  _HandlePackageFileConflicts               11 回呼び出し
+       47 ミリ秒  GenerateBuildRuntimeConfigurationFiles     1 回呼び出し
+       54 ミリ秒  _GenerateCompileDependencyCache           11 回呼び出し
+       59 ミリ秒  PrepareForBuild                           11 回呼び出し
+       78 ミリ秒  FindReferenceAssembliesForReferences      11 回呼び出し
+       79 ミリ秒  IncrementalClean                          11 回呼び出し
+       80 ミリ秒  GenerateGlobalUsings                      11 回呼び出し
+       87 ミリ秒  ProcessFrameworkReferences                11 回呼び出し
+       88 ミリ秒  InitializeSourceControlInformationFromSourceControlManager  11 回呼び出し
+      111 ミリ秒  CopyFilesToOutputDirectory                11 回呼び出し
+      155 ミリ秒  CreateGeneratedAssemblyInfoInputsCacheFile  11 回呼び出し
+      165 ミリ秒  _CopyFilesMarkedCopyLocal                  8 回呼び出し
+      194 ミリ秒  GenerateBuildDependencyFile               11 回呼び出し
+      199 ミリ秒  _GetCopyToOutputDirectoryItemsFromTransitiveProjectReferences  11 回呼び出し
+      212 ミリ秒  GetCopyToOutputDirectoryItems             11 回呼び出し
+      532 ミリ秒  ResolvePackageAssets                      11 回呼び出し
+     1462 ミリ秒  _GetProjectReferenceTargetFrameworkProperties  11 回呼び出し
+     5759 ミリ秒  ResolveAssemblyReferences                 11 回呼び出し
+    61241 ミリ秒  CoreCompile                               11 回呼び出し
+    73270 ミリ秒  ResolveProjectReferences                  11 回呼び出し
+
+タスク パフォーマンスの概要:
+        2 ミリ秒  RemoveDuplicates                          22 回呼び出し
+        2 ミリ秒  SetRidAgnosticValueForProjects            11 回呼び出し
+        2 ミリ秒  ConvertToAbsolutePath                     11 回呼び出し
+        2 ミリ秒  CheckForDuplicateFrameworkReferences      11 回呼び出し
+        2 ミリ秒  CheckForImplicitPackageReferenceOverrides  11 回呼び出し
+        2 ミリ秒  GetAssemblyVersion                        11 回呼び出し
+        2 ミリ秒  Delete                                    11 回呼び出し
+        3 ミリ秒  CombineXmlElements                        10 回呼び出し
+        3 ミリ秒  Microsoft.SourceLink.Common.SourceLinkHasSingleProvider  11 回呼び出し
+        3 ミリ秒  ResolveFrameworkReferences                11 回呼び出し
+        3 ミリ秒  Microsoft.CodeAnalysis.BuildTasks.MapSourceRoots  11 回呼び出し
+        3 ミリ秒  CheckForUnsupportedWinMDReferences        11 回呼び出し
+        3 ミリ秒  AssignCulture                             11 回呼び出し
+        4 ミリ秒  ApplyImplicitVersions                     11 回呼び出し
+        4 ミリ秒  CheckIfPackageReferenceShouldBeFrameworkReference  22 回呼び出し
+        4 ミリ秒  ReadLinesFromFile                         11 回呼び出し
+        4 ミリ秒  FindAppConfigFile                         11 回呼び出し
+        4 ミリ秒  Microsoft.SourceLink.AzureRepos.Git.GetSourceLinkUrl  22 回呼び出し
+        4 ミリ秒  ResolveRuntimePackAssets                   1 回呼び出し
+        4 ミリ秒  Microsoft.SourceLink.GitLab.GetSourceLinkUrl  22 回呼び出し
+        4 ミリ秒  Message                                   33 回呼び出し
+        4 ミリ秒  GetRestoreProjectStyleTask                11 回呼び出し
+        4 ミリ秒  GetFrameworkPath                          11 回呼び出し
+        5 ミリ秒  Microsoft.SourceLink.Bitbucket.Git.GetSourceLinkUrl  22 回呼び出し
+        5 ミリ秒  CheckForDuplicateNuGetItemsTask           11 回呼び出し
+        5 ミリ秒  FindUnderPath                             44 回呼び出し
+        6 ミリ秒  CheckForDuplicateItems                    33 回呼び出し
+        6 ミリ秒  AssignTargetPath                          66 回呼び出し
+        6 ミリ秒  AllowEmptyTelemetry                       11 回呼び出し
+        6 ミリ秒  CombineTargetFrameworkInfoProperties      10 回呼び出し
+        6 ミリ秒  JoinItems                                 11 回呼び出し
+        8 ミリ秒  ResolveAppHosts                           11 回呼び出し
+        8 ミリ秒  ValidateExecutableReferences              11 回呼び出し
+        8 ミリ秒  Microsoft.SourceLink.Bitbucket.Git.TranslateRepositoryUrls  11 回呼び出し
+        9 ミリ秒  GenerateGlobalUsings                      11 回呼び出し
+        9 ミリ秒  GetPackageDirectory                      110 回呼び出し
+        9 ミリ秒  Microsoft.SourceLink.AzureRepos.Git.TranslateRepositoryUrls  11 回呼び出し
+        9 ミリ秒  Microsoft.SourceLink.GitLab.TranslateRepositoryUrls  11 回呼び出し
+       10 ミリ秒  Microsoft.SourceLink.GitHub.GetSourceLinkUrl  22 回呼び出し
+       10 ミリ秒  AssignProjectConfiguration                 8 回呼び出し
+       11 ミリ秒  Touch                                      8 回呼び出し
+       13 ミリ秒  ResolveTargetingPackAssets                11 回呼び出し
+       16 ミリ秒  Microsoft.SourceLink.Common.GenerateSourceLinkFile  11 回呼び出し
+       17 ミリ秒  CopyRefAssembly                           11 回呼び出し
+       17 ミリ秒  Hash                                      23 回呼び出し
+       18 ミリ秒  Microsoft.SourceLink.GitHub.TranslateRepositoryUrls  11 回呼び出し
+       21 ミリ秒  GenerateMSBuildEditorConfig               11 回呼び出し
+       24 ミリ秒  WriteCodeFragment                         11 回呼び出し
+       32 ミリ秒  Microsoft.Build.Tasks.Git.GetUntrackedFiles  11 回呼び出し
+       36 ミリ秒  ResolvePackageFileConflicts               11 回呼び出し
+       39 ミリ秒  GetReferenceNearestTargetFrameworkTask     8 回呼び出し
+       41 ミリ秒  CreateAppHost                              1 回呼び出し
+       46 ミリ秒  GenerateRuntimeConfigurationFiles          1 回呼び出し
+       53 ミリ秒  MakeDir                                   11 回呼び出し
+       68 ミリ秒  ProcessFrameworkReferences                11 回呼び出し
+       85 ミリ秒  Microsoft.Build.Tasks.Git.LocateRepository  11 回呼び出し
+      180 ミリ秒  GenerateDepsFile                          11 回呼び出し
+      207 ミリ秒  CallTarget                                22 回呼び出し
+      238 ミリ秒  Copy                                      31 回呼び出し
+      367 ミリ秒  WriteLinesToFile                          56 回呼び出し
+      528 ミリ秒  ResolvePackageAssets                      11 回呼び出し
+     5752 ミリ秒  ResolveAssemblyReference                  11 回呼び出し
+    61194 ミリ秒  Csc                                       11 回呼び出し
+    74867 ミリ秒  MSBuild                                   35 回呼び出し
+
+ビルドに成功しました。
+    0 個の警告
+    0 エラー
+
+BinaryLogger を次の場所に書き込みました: C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\artifacts\binary-sdk-export\1142dc8376e74a4ead87fbea2712ac2a\scene-CoreCLR\build.binlog
+
+経過時間 00:00:27.78
+Preparing scene NativeAOT engine DLLs
+[startup] products reused; restore/build skipped
+Preparing scene-window CoreCLR engine DLLs
+  復元対象のプロジェクトを決定しています...
+  復元対象のすべてのプロジェクトは最新です。
+  Engine.Contracts -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\900acaf406e89a41fdadb6114ff34797\a\bin\Engine.Contracts\release\Engine.Contracts.dll
+  Engine.Core -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\900acaf406e89a41fdadb6114ff34797\a\bin\Engine.Core\release\Engine.Core.dll
+  Engine.Simulation -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\900acaf406e89a41fdadb6114ff34797\a\bin\Engine.Simulation\release\Engine.Simulation.dll
+  Engine.Gameplay -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\900acaf406e89a41fdadb6114ff34797\a\bin\Engine.Gameplay\release\Engine.Gameplay.dll
+  Engine.Platform.Windows -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\900acaf406e89a41fdadb6114ff34797\a\bin\Engine.Platform.Windows\release\Engine.Platform.Windows.dll
+  Engine.Rendering -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\900acaf406e89a41fdadb6114ff34797\a\bin\Engine.Rendering\release\Engine.Rendering.dll
+  Engine.Physics -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\900acaf406e89a41fdadb6114ff34797\a\bin\Engine.Physics\release\Engine.Physics.dll
+  Engine.Assets -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\900acaf406e89a41fdadb6114ff34797\a\bin\Engine.Assets\release\Engine.Assets.dll
+  Engine.Physics.Session -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\900acaf406e89a41fdadb6114ff34797\a\bin\Engine.Physics.Session\release\Engine.Physics.Session.dll
+  Engine.Gameplay.Scene -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\900acaf406e89a41fdadb6114ff34797\a\bin\Engine.Gameplay.Scene\release\Engine.Gameplay.Scene.dll
+  Engine.Rendering.Vulkan -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\900acaf406e89a41fdadb6114ff34797\a\bin\Engine.Rendering.Vulkan\release\Engine.Rendering.Vulkan.dll
+  Engine.GameBundle -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\cache\900acaf406e89a41fdadb6114ff34797\a\bin\Engine.GameBundle\release_win-x64\Engine.GameBundle.dll
+
+プロジェクト評価パフォーマンスの概要:
+       22 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Assets\Engine.Assets.csproj   1 回呼び出し
+       22 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay.Scene\Engine.Gameplay.Scene.csproj   1 回呼び出し
+       40 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Physics.Session\Engine.Physics.Session.csproj   1 回呼び出し
+       42 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Contracts\Engine.Contracts.csproj   1 回呼び出し
+       45 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Platform.Windows\Engine.Platform.Windows.csproj   1 回呼び出し
+       50 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Simulation\Engine.Simulation.csproj   1 回呼び出し
+       62 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering.Vulkan\Engine.Rendering.Vulkan.csproj   1 回呼び出し
+       75 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Physics\Engine.Physics.csproj   1 回呼び出し
+      102 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering\Engine.Rendering.csproj   1 回呼び出し
+      104 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay\Engine.Gameplay.csproj   1 回呼び出し
+      113 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Core\Engine.Core.csproj   1 回呼び出し
+      290 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\sources\e41a08843ecfa721e14abb9c0fedf19e\Engine.GameBundle.csproj   1 回呼び出し
+
+プロジェクト パフォーマンスの概要:
+      378 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Contracts\Engine.Contracts.csproj  16 回呼び出し
+                  2 ミリ秒  GetTargetFrameworks                        4 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          4 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              4 回呼び出し
+      380 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Core\Engine.Core.csproj  36 回呼び出し
+                  3 ミリ秒  GetTargetFrameworks                        9 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          9 回呼び出し
+                  1 ミリ秒  GetCopyToOutputDirectoryItems              9 回呼び出し
+     6225 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Simulation\Engine.Simulation.csproj  12 回呼び出し
+                  3 ミリ秒  GetTargetFrameworks                        3 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          3 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              3 回呼び出し
+     8225 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay\Engine.Gameplay.csproj  16 回呼び出し
+                  3 ミリ秒  GetTargetFrameworks                        4 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          4 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              4 回呼び出し
+     9618 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Platform.Windows\Engine.Platform.Windows.csproj   4 回呼び出し
+                 15 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    10786 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering\Engine.Rendering.csproj  16 回呼び出し
+                  2 ミリ秒  GetTargetFrameworks                        4 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          4 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              4 回呼び出し
+    11034 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Physics\Engine.Physics.csproj  12 回呼び出し
+                  4 ミリ秒  GetTargetFrameworks                        3 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          3 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              3 回呼び出し
+    14385 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Assets\Engine.Assets.csproj   8 回呼び出し
+                  2 ミリ秒  GetTargetFrameworks                        2 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          2 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              2 回呼び出し
+    20188 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Physics.Session\Engine.Physics.Session.csproj   8 回呼び出し
+                 15 ミリ秒  GetTargetFrameworks                        2 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          2 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              2 回呼び出し
+    22648 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay.Scene\Engine.Gameplay.Scene.csproj   4 回呼び出し
+                  5 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  1 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    28473 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering.Vulkan\Engine.Rendering.Vulkan.csproj   4 回呼び出し
+                  2 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    30210 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\engine-build\sources\e41a08843ecfa721e14abb9c0fedf19e\Engine.GameBundle.csproj   1 回呼び出し
+
+ターゲット パフォーマンスの概要:
+        0 ミリ秒  GetReferenceAssemblyPaths                 12 回呼び出し
+        0 ミリ秒  BeforeBuild                               12 回呼び出し
+        0 ミリ秒  PrepareResourceNames                      12 回呼び出し
+        0 ミリ秒  BeforeResGen                              12 回呼び出し
+        0 ミリ秒  BeforeCompile                             12 回呼び出し
+        0 ミリ秒  ResolvePackageDependenciesForBuild        12 回呼び出し
+        0 ミリ秒  _InitializeSourceRootMappedPathsFromSourceControl  12 回呼び出し
+        0 ミリ秒  ResGen                                    12 回呼び出し
+        0 ミリ秒  InitializeSourceControlInformation        12 回呼び出し
+        0 ミリ秒  ValidateCommandLineProperties             12 回呼び出し
+        0 ミリ秒  PrepareResources                          12 回呼び出し
+        0 ミリ秒  AfterBuild                                12 回呼び出し
+        0 ミリ秒  _InitializeSourceRootMappedPathsOpt       12 回呼び出し
+        0 ミリ秒  SetWin32ManifestProperties                12 回呼び出し
+        0 ミリ秒  _InitializeSourceControlInformationFromSourceControlManager  12 回呼び出し
+        0 ミリ秒  GetFrameworkPaths                         12 回呼び出し
+        0 ミリ秒  AfterResGen                               12 回呼び出し
+        0 ミリ秒  _GetAppHostCreationConfiguration           1 回呼び出し
+        0 ミリ秒  _CheckForMismatchingPlatform               1 回呼び出し
+        0 ミリ秒  GenerateSourceLinkFile                    12 回呼び出し
+        0 ミリ秒  Compile                                   12 回呼び出し
+        0 ミリ秒  _SetEmbeddedFilesFromSourceControlManagerUntrackedFiles  12 回呼び出し
+        0 ミリ秒  GenerateMSBuildEditorConfigFile           12 回呼び出し
+        0 ミリ秒  GenerateAssemblyInfo                      12 回呼び出し
+        0 ミリ秒  _CopySourceItemsToOutputDirectory         12 回呼び出し
+        0 ミリ秒  CreateSatelliteAssemblies                 12 回呼び出し
+        0 ミリ秒  CoreBuild                                 12 回呼び出し
+        0 ミリ秒  PrepareForRun                             12 回呼び出し
+        0 ミリ秒  CreateCustomManifestResourceNames         12 回呼び出し
+        0 ミリ秒  GetTargetPath                             12 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedHostingUsage          12 回呼び出し
+        0 ミリ秒  AfterCompile                              12 回呼び出し
+        0 ミリ秒  BeforeResolveReferences                   12 回呼び出し
+        0 ミリ秒  AddDepsJsonAndRuntimeConfigToCopyItemsForReferencingProjects   1 回呼び出し
+        0 ミリ秒  AfterResolveReferences                    12 回呼び出し
+        0 ミリ秒  _GetAppHostPaths                           1 回呼び出し
+        0 ミリ秒  _CheckRIDAsserts                           1 回呼び出し
+        0 ミリ秒  BuildOnlySettings                         12 回呼び出し
+        0 ミリ秒  _AddOutputPathToGlobalPropertiesToRemove  12 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedCppNETCoreVersion     12 回呼び出し
+        0 ミリ秒  EnableIntermediateOutputPathMismatchWarning  12 回呼び出し
+        0 ミリ秒  _CheckForLanguageAndFeatureCombinationSupport  12 回呼び出し
+        0 ミリ秒  ExpandSDKReferences                       12 回呼び出し
+        0 ミリ秒  IncludeTransitiveProjectReferences        12 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedArtifactsPath         12 回呼び出し
+        0 ミリ秒  _DefaultMicrosoftNETPlatformLibrary       12 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedAppHostUsage           1 回呼び出し
+        0 ミリ秒  _CheckForObsoleteDotNetCliToolReferences  12 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedNETCoreVersion        12 回呼び出し
+        0 ミリ秒  _SetSourceLinkFilePath                    12 回呼び出し
+        0 ミリ秒  _ComputeNETCoreBuildOutputFiles           12 回呼び出し
+        0 ミリ秒  Build                                     12 回呼び出し
+        0 ミリ秒  _PopulateCommonStateForGetCopyToOutputDirectoryItems  12 回呼び出し
+        0 ミリ秒  PrepareProjectReferences                  12 回呼び出し
+        0 ミリ秒  ResolveLockFileAnalyzers                  12 回呼び出し
+        0 ミリ秒  ResolveSDKReferences                      12 回呼び出し
+        0 ミリ秒  _CheckAndUnsetUnsupportedPrefer32Bit      12 回呼び出し
+        0 ミリ秒  _SetTargetFrameworkMonikerAttribute       12 回呼び出し
+        0 ミリ秒  CopyAdditionalFiles                       12 回呼び出し
+        0 ミリ秒  _IncludeContentItemsWithOnlyPublishMetadata  12 回呼び出し
+        0 ミリ秒  AddImplicitDefineConstants                12 回呼び出し
+        1 ミリ秒  _BeforeVBCSCoreCompile                    12 回呼び出し
+        1 ミリ秒  _CalculateIsVSTestTestProject             12 回呼び出し
+        1 ミリ秒  IgnoreJavaScriptOutputAssembly            12 回呼び出し
+        1 ミリ秒  AddSourceRevisionToInformationalVersion   12 回呼び出し
+        1 ミリ秒  ResolveReferences                         12 回呼び出し
+        1 ミリ秒  SourceControlManagerPublishTranslatedUrls  12 回呼び出し
+        1 ミリ秒  GetTargetPathWithTargetPlatformMoniker    12 回呼び出し
+        1 ミリ秒  ResolveLockFileCopyLocalFiles             12 回呼び出し
+        1 ミリ秒  _GenerateSatelliteAssemblyInputs          12 回呼び出し
+        1 ミリ秒  GenerateMSBuildEditorConfigFileShouldRun  12 回呼び出し
+        2 ミリ秒  _ComputePackageReferencePublish           12 回呼び出し
+        2 ミリ秒  _CheckContainersPackage                   12 回呼び出し
+        2 ミリ秒  GenerateTargetFrameworkDefineConstants    12 回呼び出し
+        2 ミリ秒  _ComputeSkipAnalyzers                     12 回呼び出し
+        2 ミリ秒  _ComputeUserRuntimeAssemblies             12 回呼び出し
+        2 ミリ秒  GetNativeManifest                         11 回呼び出し
+        2 ミリ秒  _GetCopyToOutputDirectoryItemsFromThisProject  12 回呼び出し
+        3 ミリ秒  _CopyOutOfDateSourceItemsToOutputDirectory   1 回呼び出し
+        4 ミリ秒  _GenerateRuntimeConfigurationFilesInputCache   1 回呼び出し
+        4 ミリ秒  CheckForImplicitPackageReferenceOverrides  12 回呼び出し
+        4 ミリ秒  GetAssemblyVersion                        12 回呼び出し
+        4 ミリ秒  ApplyImplicitVersions                     12 回呼び出し
+        5 ミリ秒  _BlockWinMDsOnUnsupportedTFMs             12 回呼び出し
+        5 ミリ秒  AddGlobalAnalyzerConfigForPackage_MicrosoftCodeAnalysisCSharpCodeStyle  12 回呼び出し
+        5 ミリ秒  GetTargetFrameworks                       11 回呼び出し
+        5 ミリ秒  ResolveRuntimePackAssets                   1 回呼び出し
+        5 ミリ秒  _ComputeReferenceAssemblies               12 回呼び出し
+        6 ミリ秒  ValidateExecutableReferences              12 回呼び出し
+        6 ミリ秒  AddGlobalAnalyzerConfigForPackage_MicrosoftCodeAnalysisNetAnalyzers  12 回呼び出し
+        6 ミリ秒  _CheckForInvalidConfigurationAndPlatform  12 回呼び出し
+        6 ミリ秒  InitializeSourceRootMappedPaths           12 回呼び出し
+        6 ミリ秒  _InitializeAzureReposGitSourceLinkUrl     24 回呼び出し
+        6 ミリ秒  GetAssemblyAttributes                     12 回呼び出し
+        6 ミリ秒  SplitResourcesByCulture                   12 回呼び出し
+        6 ミリ秒  _SplitProjectReferencesByFileExistence    12 回呼び出し
+        6 ミリ秒  _CheckForCompileOutputs                   12 回呼び出し
+        6 ミリ秒  _ComputeToolPackInputsToProcessFrameworkReferences  12 回呼び出し
+        6 ミリ秒  CheckForDuplicateItems                    12 回呼び出し
+        6 ミリ秒  _GenerateCompileInputs                    12 回呼び出し
+        7 ミリ秒  GenerateNETCompatibleDefineConstants      12 回呼び出し
+        7 ミリ秒  AssignTargetPaths                         12 回呼び出し
+        8 ミリ秒  _InitializeGitLabSourceLinkUrl            24 回呼び出し
+        8 ミリ秒  CoreResGen                                12 回呼び出し
+        9 ミリ秒  _InitializeBitbucketGitSourceLinkUrl      24 回呼び出し
+        9 ミリ秒  ResolveLockFileReferences                 12 回呼び出し
+        9 ミリ秒  _SetEmbeddedWin32ManifestProperties       12 回呼び出し
+       10 ミリ秒  UpdateAspNetToFrameworkReference          12 回呼び出し
+       10 ミリ秒  AssignProjectConfiguration                 9 回呼び出し
+       11 ミリ秒  ResolveOffByDefaultAnalyzers              12 回呼び出し
+       11 ミリ秒  _SourceLinkHasSingleProvider              12 回呼び出し
+       12 ミリ秒  TranslateGitLabUrlsInSourceControlInformation  12 回呼び出し
+       13 ミリ秒  _GetRestoreProjectStyle                   12 回呼び出し
+       14 ミリ秒  TranslateGitHubUrlsInSourceControlInformation  12 回呼び出し
+       14 ミリ秒  TranslateAzureReposGitUrlsInSourceControlInformation  12 回呼び出し
+       16 ミリ秒  TranslateBitbucketGitUrlsInSourceControlInformation  12 回呼び出し
+       18 ミリ秒  _GenerateSourceLinkFile                   12 回呼び出し
+       21 ミリ秒  _CollectTargetFrameworkForTelemetry       12 回呼び出し
+       25 ミリ秒  _InitializeGitHubSourceLinkUrl            24 回呼び出し
+       26 ミリ秒  _CleanGetCurrentAndPriorFileWrites        12 回呼び出し
+       28 ミリ秒  ResolveTargetingPackAssets                12 回呼び出し
+       35 ミリ秒  GenerateMSBuildEditorConfigFileCore       12 回呼び出し
+       38 ミリ秒  CollectPackageReferences                  12 回呼び出し
+       41 ミリ秒  CreateGeneratedAssemblyInfoInputsCacheFile  12 回呼び出し
+       42 ミリ秒  _CreateAppHost                             1 回呼び出し
+       44 ミリ秒  _GenerateCompileDependencyCache           12 回呼び出し
+       44 ミリ秒  GetTargetFrameworksWithPlatformForSingleTargetFramework  11 回呼び出し
+       46 ミリ秒  IncrementalClean                          12 回呼び出し
+       52 ミリ秒  GenerateBuildRuntimeConfigurationFiles     1 回呼び出し
+       59 ミリ秒  SetEmbeddedFilesFromSourceControlManagerUntrackedFiles  12 回呼び出し
+       63 ミリ秒  _HandlePackageFileConflicts               12 回呼び出し
+       65 ミリ秒  ResolveFrameworkReferences                12 回呼び出し
+       71 ミリ秒  GenerateGlobalUsings                      12 回呼び出し
+       72 ミリ秒  FindReferenceAssembliesForReferences      12 回呼び出し
+       75 ミリ秒  PrepareForBuild                           12 回呼び出し
+       80 ミリ秒  CoreGenerateAssemblyInfo                  12 回呼び出し
+       81 ミリ秒  ProcessFrameworkReferences                12 回呼び出し
+      107 ミリ秒  GenerateTargetFrameworkMonikerAttribute   12 回呼び出し
+      160 ミリ秒  CopyFilesToOutputDirectory                12 回呼び出し
+      164 ミリ秒  InitializeSourceControlInformationFromSourceControlManager  12 回呼び出し
+      289 ミリ秒  GenerateBuildDependencyFile               12 回呼び出し
+      325 ミリ秒  _CopyFilesMarkedCopyLocal                  9 回呼び出し
+      454 ミリ秒  ResolvePackageAssets                      12 回呼び出し
+      568 ミリ秒  _GetCopyToOutputDirectoryItemsFromTransitiveProjectReferences  12 回呼び出し
+      586 ミリ秒  GetCopyToOutputDirectoryItems             12 回呼び出し
+     1081 ミリ秒  _GetProjectReferenceTargetFrameworkProperties  12 回呼び出し
+     5811 ミリ秒  ResolveAssemblyReferences                 12 回呼び出し
+    60879 ミリ秒  CoreCompile                               12 回呼び出し
+    91282 ミリ秒  ResolveProjectReferences                  12 回呼び出し
+
+タスク パフォーマンスの概要:
+        2 ミリ秒  SetRidAgnosticValueForProjects            12 回呼び出し
+        2 ミリ秒  CheckForDuplicateFrameworkReferences      12 回呼び出し
+        2 ミリ秒  RemoveDuplicates                          24 回呼び出し
+        2 ミリ秒  FindAppConfigFile                         12 回呼び出し
+        2 ミリ秒  GetAssemblyVersion                        12 回呼び出し
+        2 ミリ秒  CheckForImplicitPackageReferenceOverrides  12 回呼び出し
+        2 ミリ秒  CombineXmlElements                        11 回呼び出し
+        3 ミリ秒  ResolveFrameworkReferences                12 回呼び出し
+        3 ミリ秒  ConvertToAbsolutePath                     12 回呼び出し
+        3 ミリ秒  ApplyImplicitVersions                     12 回呼び出し
+        3 ミリ秒  CheckForUnsupportedWinMDReferences        12 回呼び出し
+        3 ミリ秒  Delete                                    12 回呼び出し
+        3 ミリ秒  Microsoft.SourceLink.Common.SourceLinkHasSingleProvider  12 回呼び出し
+        3 ミリ秒  AssignCulture                             12 回呼び出し
+        4 ミリ秒  Microsoft.CodeAnalysis.BuildTasks.MapSourceRoots  12 回呼び出し
+        4 ミリ秒  Message                                   36 回呼び出し
+        4 ミリ秒  CheckIfPackageReferenceShouldBeFrameworkReference  24 回呼び出し
+        4 ミリ秒  GetRestoreProjectStyleTask                12 回呼び出し
+        4 ミリ秒  GetFrameworkPath                          12 回呼び出し
+        4 ミリ秒  Microsoft.SourceLink.AzureRepos.Git.GetSourceLinkUrl  24 回呼び出し
+        4 ミリ秒  ValidateExecutableReferences              12 回呼び出し
+        5 ミリ秒  ReadLinesFromFile                         12 回呼び出し
+        5 ミリ秒  CheckForDuplicateNuGetItemsTask           12 回呼び出し
+        5 ミリ秒  ResolveRuntimePackAssets                   1 回呼び出し
+        5 ミリ秒  CombineTargetFrameworkInfoProperties      11 回呼び出し
+        5 ミリ秒  CheckForDuplicateItems                    36 回呼び出し
+        5 ミリ秒  Microsoft.SourceLink.GitLab.GetSourceLinkUrl  24 回呼び出し
+        5 ミリ秒  FindUnderPath                             48 回呼び出し
+        6 ミリ秒  AllowEmptyTelemetry                       12 回呼び出し
+        6 ミリ秒  JoinItems                                 12 回呼び出し
+        6 ミリ秒  AssignTargetPath                          72 回呼び出し
+        6 ミリ秒  GenerateGlobalUsings                      12 回呼び出し
+        7 ミリ秒  AssignProjectConfiguration                 9 回呼び出し
+        7 ミリ秒  Microsoft.SourceLink.Bitbucket.Git.GetSourceLinkUrl  24 回呼び出し
+        7 ミリ秒  ResolveAppHosts                           12 回呼び出し
+        8 ミリ秒  Microsoft.SourceLink.GitLab.TranslateRepositoryUrls  12 回呼び出し
+        9 ミリ秒  Microsoft.SourceLink.AzureRepos.Git.TranslateRepositoryUrls  12 回呼び出し
+        9 ミリ秒  Microsoft.SourceLink.GitHub.TranslateRepositoryUrls  12 回呼び出し
+        9 ミリ秒  Hash                                      25 回呼び出し
+        9 ミリ秒  Microsoft.SourceLink.Bitbucket.Git.TranslateRepositoryUrls  12 回呼び出し
+        9 ミリ秒  GetPackageDirectory                      120 回呼び出し
+       13 ミリ秒  Touch                                      9 回呼び出し
+       13 ミリ秒  GenerateMSBuildEditorConfig               12 回呼び出し
+       13 ミリ秒  ResolveTargetingPackAssets                12 回呼び出し
+       16 ミリ秒  Microsoft.SourceLink.Common.GenerateSourceLinkFile  12 回呼び出し
+       21 ミリ秒  Microsoft.SourceLink.GitHub.GetSourceLinkUrl  24 回呼び出し
+       27 ミリ秒  CopyRefAssembly                           12 回呼び出し
+       41 ミリ秒  CreateAppHost                              1 回呼び出し
+       49 ミリ秒  ResolvePackageFileConflicts               12 回呼び出し
+       51 ミリ秒  GenerateRuntimeConfigurationFiles          1 回呼び出し
+       57 ミリ秒  Microsoft.Build.Tasks.Git.GetUntrackedFiles  12 回呼び出し
+       64 ミリ秒  ProcessFrameworkReferences                12 回呼び出し
+       70 ミリ秒  MakeDir                                   12 回呼び出し
+       75 ミリ秒  WriteCodeFragment                         12 回呼び出し
+       78 ミリ秒  GetReferenceNearestTargetFrameworkTask     9 回呼び出し
+      161 ミリ秒  Microsoft.Build.Tasks.Git.LocateRepository  12 回呼び出し
+      269 ミリ秒  WriteLinesToFile                          61 回呼び出し
+      279 ミリ秒  GenerateDepsFile                          12 回呼び出し
+      431 ミリ秒  Copy                                      34 回呼び出し
+      450 ミリ秒  ResolvePackageAssets                      12 回呼び出し
+      578 ミリ秒  CallTarget                                24 回呼び出し
+     5800 ミリ秒  ResolveAssemblyReference                  12 回呼び出し
+    60861 ミリ秒  Csc                                       12 回呼び出し
+    92824 ミリ秒  MSBuild                                   39 回呼び出し
+
+ビルドに成功しました。
+    0 個の警告
+    0 エラー
+
+BinaryLogger を次の場所に書き込みました: C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\artifacts\binary-sdk-export\1142dc8376e74a4ead87fbea2712ac2a\scene-window-CoreCLR\build.binlog
+
+経過時間 00:00:30.57
+Preparing scene-window NativeAOT engine DLLs
+[startup] products reused; restore/build skipped
+  復元対象のプロジェクトを決定しています...
+  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay.Browser.Runtime\Engine.Gameplay.Browser.Runtime.csproj を復元しました (165 ミリ秒)。
+  Engine.Gameplay.Browser.Runtime -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\artifacts\binary-sdk-export\1142dc8376e74a4ead87fbea2712ac2a\browser-host\lib\Engine.Gameplay.Browser.Runtime.dll
+
+ビルドに成功しました。
+    0 個の警告
+    0 エラー
+
+経過時間 00:00:04.15
+Browser Host: three binary profiles, fixed LLVM local feed and JS input/audio adapter prepared
+Shared Scene: existing ForwardScene DLLs, owned WebGPU resource adapter and cooked default material shaders prepared
+Preparing independent game generator
+  復元対象のプロジェクトを決定しています...
+  復元対象のすべてのプロジェクトは最新です。
+  Engine.Core -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\cli-build\artifacts\coreclr-False\bin\Engine.Core\release\Engine.Core.dll
+  Engine.Gameplay -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\cli-build\artifacts\coreclr-False\bin\Engine.Gameplay\release\Engine.Gameplay.dll
+  Engine.Rendering -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\cli-build\artifacts\coreclr-False\bin\Engine.Rendering\release\Engine.Rendering.dll
+  Engine.Rendering.Vulkan -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\cli-build\artifacts\coreclr-False\bin\Engine.Rendering.Vulkan\release\Engine.Rendering.Vulkan.dll
+  Engine.Gameplay.SdkGenerator -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\.cache\cli-build\artifacts\coreclr-False\bin\Engine.Gameplay.SdkGenerator\release_win-x64\Engine.Gameplay.SdkGenerator.dll
+
+プロジェクト評価パフォーマンスの概要:
+       33 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering\Engine.Rendering.csproj   1 回呼び出し
+       35 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering.Vulkan\Engine.Rendering.Vulkan.csproj   1 回呼び出し
+       36 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay\Engine.Gameplay.csproj   1 回呼び出し
+       51 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Core\Engine.Core.csproj   1 回呼び出し
+      234 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay.SdkGenerator\Engine.Gameplay.SdkGenerator.csproj   1 回呼び出し
+
+プロジェクト パフォーマンスの概要:
+      296 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Core\Engine.Core.csproj  12 回呼び出し
+                  3 ミリ秒  GetTargetFrameworks                        3 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          3 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              3 回呼び出し
+     4965 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay\Engine.Gameplay.csproj   4 回呼び出し
+                  8 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  1 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+     8042 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering\Engine.Rendering.csproj   8 回呼び出し
+                  2 ミリ秒  GetTargetFrameworks                        2 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          2 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              2 回呼び出し
+    23620 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering.Vulkan\Engine.Rendering.Vulkan.csproj   4 回呼び出し
+                  2 ミリ秒  GetTargetFrameworks                        1 回呼び出し
+                  0 ミリ秒  GetNativeManifest                          1 回呼び出し
+                  0 ミリ秒  GetCopyToOutputDirectoryItems              1 回呼び出し
+    26334 ミリ秒  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay.SdkGenerator\Engine.Gameplay.SdkGenerator.csproj   1 回呼び出し
+
+ターゲット パフォーマンスの概要:
+        0 ミリ秒  PrepareResourceNames                       5 回呼び出し
+        0 ミリ秒  BeforeResGen                               5 回呼び出し
+        0 ミリ秒  ResGen                                     5 回呼び出し
+        0 ミリ秒  BeforeBuild                                5 回呼び出し
+        0 ミリ秒  AfterBuild                                 5 回呼び出し
+        0 ミリ秒  InitializeSourceControlInformation         5 回呼び出し
+        0 ミリ秒  GetReferenceAssemblyPaths                  5 回呼び出し
+        0 ミリ秒  ResolvePackageDependenciesForBuild         5 回呼び出し
+        0 ミリ秒  PrepareResources                           5 回呼び出し
+        0 ミリ秒  _InitializeSourceRootMappedPathsFromSourceControl   5 回呼び出し
+        0 ミリ秒  CreateCustomManifestResourceNames          5 回呼び出し
+        0 ミリ秒  _InitializeSourceControlInformationFromSourceControlManager   5 回呼び出し
+        0 ミリ秒  ValidateCommandLineProperties              5 回呼び出し
+        0 ミリ秒  GetFrameworkPaths                          5 回呼び出し
+        0 ミリ秒  AfterResGen                                5 回呼び出し
+        0 ミリ秒  SetWin32ManifestProperties                 5 回呼び出し
+        0 ミリ秒  GenerateSourceLinkFile                     5 回呼び出し
+        0 ミリ秒  _CopySourceItemsToOutputDirectory          5 回呼び出し
+        0 ミリ秒  CreateSatelliteAssemblies                  5 回呼び出し
+        0 ミリ秒  Compile                                    5 回呼び出し
+        0 ミリ秒  PrepareProjectReferences                   5 回呼び出し
+        0 ミリ秒  GenerateMSBuildEditorConfigFile            5 回呼び出し
+        0 ミリ秒  _SetEmbeddedFilesFromSourceControlManagerUntrackedFiles   5 回呼び出し
+        0 ミリ秒  CoreBuild                                  5 回呼び出し
+        0 ミリ秒  PrepareForRun                              5 回呼び出し
+        0 ミリ秒  AfterCompile                               5 回呼び出し
+        0 ミリ秒  _CheckForMismatchingPlatform               1 回呼び出し
+        0 ミリ秒  BeforeResolveReferences                    5 回呼び出し
+        0 ミリ秒  AfterResolveReferences                     5 回呼び出し
+        0 ミリ秒  _InitializeSourceRootMappedPathsOpt        5 回呼び出し
+        0 ミリ秒  BeforeCompile                              5 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedHostingUsage           5 回呼び出し
+        0 ミリ秒  AddDepsJsonAndRuntimeConfigToCopyItemsForReferencingProjects   1 回呼び出し
+        0 ミリ秒  _AddOutputPathToGlobalPropertiesToRemove   5 回呼び出し
+        0 ミリ秒  EnableIntermediateOutputPathMismatchWarning   5 回呼び出し
+        0 ミリ秒  BuildOnlySettings                          5 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedAppHostUsage           1 回呼び出し
+        0 ミリ秒  _CheckRIDAsserts                           1 回呼び出し
+        0 ミリ秒  IncludeTransitiveProjectReferences         5 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedCppNETCoreVersion      5 回呼び出し
+        0 ミリ秒  GenerateAssemblyInfo                       5 回呼び出し
+        0 ミリ秒  ExpandSDKReferences                        5 回呼び出し
+        0 ミリ秒  Build                                      5 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedArtifactsPath          5 回呼び出し
+        0 ミリ秒  _CheckForLanguageAndFeatureCombinationSupport   5 回呼び出し
+        0 ミリ秒  GetTargetPath                              5 回呼び出し
+        0 ミリ秒  _CheckForUnsupportedNETCoreVersion         5 回呼び出し
+        0 ミリ秒  ResolveLockFileAnalyzers                   5 回呼び出し
+        0 ミリ秒  CopyAdditionalFiles                        5 回呼び出し
+        0 ミリ秒  _ComputeNETCoreBuildOutputFiles            5 回呼び出し
+        0 ミリ秒  _GetAppHostCreationConfiguration           1 回呼び出し
+        0 ミリ秒  _PopulateCommonStateForGetCopyToOutputDirectoryItems   5 回呼び出し
+        0 ミリ秒  _CheckForObsoleteDotNetCliToolReferences   5 回呼び出し
+        0 ミリ秒  _SetTargetFrameworkMonikerAttribute        5 回呼び出し
+        0 ミリ秒  _DefaultMicrosoftNETPlatformLibrary        5 回呼び出し
+        0 ミリ秒  _IncludeContentItemsWithOnlyPublishMetadata   5 回呼び出し
+        0 ミリ秒  ResolveSDKReferences                       5 回呼び出し
+        0 ミリ秒  _BeforeVBCSCoreCompile                     5 回呼び出し
+        0 ミリ秒  _CheckAndUnsetUnsupportedPrefer32Bit       5 回呼び出し
+        0 ミリ秒  AddImplicitDefineConstants                 5 回呼び出し
+        0 ミリ秒  _SetSourceLinkFilePath                     5 回呼び出し
+        0 ミリ秒  _GetAppHostPaths                           1 回呼び出し
+        0 ミリ秒  ResolveReferences                          5 回呼び出し
+        0 ミリ秒  _CalculateIsVSTestTestProject              5 回呼び出し
+        0 ミリ秒  IgnoreJavaScriptOutputAssembly             5 回呼び出し
+        0 ミリ秒  AddSourceRevisionToInformationalVersion    5 回呼び出し
+        0 ミリ秒  ResolveLockFileCopyLocalFiles              5 回呼び出し
+        0 ミリ秒  _GenerateCompileInputs                     5 回呼び出し
+        0 ミリ秒  GenerateMSBuildEditorConfigFileShouldRun   5 回呼び出し
+        0 ミリ秒  SourceControlManagerPublishTranslatedUrls   5 回呼び出し
+        0 ミリ秒  GetTargetPathWithTargetPlatformMoniker     5 回呼び出し
+        1 ミリ秒  _GenerateSatelliteAssemblyInputs           5 回呼び出し
+        1 ミリ秒  CoreResGen                                 5 回呼び出し
+        1 ミリ秒  GetNativeManifest                          4 回呼び出し
+        1 ミリ秒  _CheckContainersPackage                    5 回呼び出し
+        1 ミリ秒  _ComputeUserRuntimeAssemblies              5 回呼び出し
+        1 ミリ秒  _ComputeSkipAnalyzers                      5 回呼び出し
+        1 ミリ秒  GenerateTargetFrameworkDefineConstants     5 回呼び出し
+        1 ミリ秒  _GetCopyToOutputDirectoryItemsFromThisProject   5 回呼び出し
+        1 ミリ秒  GetAssemblyAttributes                      5 回呼び出し
+        1 ミリ秒  _ComputePackageReferencePublish            5 回呼び出し
+        2 ミリ秒  GetTargetFrameworks                        4 回呼び出し
+        2 ミリ秒  _SplitProjectReferencesByFileExistence     5 回呼び出し
+        2 ミリ秒  AddGlobalAnalyzerConfigForPackage_MicrosoftCodeAnalysisCSharpCodeStyle   5 回呼び出し
+        2 ミリ秒  _BlockWinMDsOnUnsupportedTFMs              5 回呼び出し
+        2 ミリ秒  _CheckForCompileOutputs                    5 回呼び出し
+        2 ミリ秒  ValidateExecutableReferences               5 回呼び出し
+        2 ミリ秒  GetAssemblyVersion                         5 回呼び出し
+        3 ミリ秒  ApplyImplicitVersions                      5 回呼び出し
+        3 ミリ秒  CheckForImplicitPackageReferenceOverrides   5 回呼び出し
+        3 ミリ秒  SplitResourcesByCulture                    5 回呼び出し
+        3 ミリ秒  _ComputeReferenceAssemblies                5 回呼び出し
+        3 ミリ秒  _GenerateRuntimeConfigurationFilesInputCache   1 回呼び出し
+        4 ミリ秒  _CopyOutOfDateSourceItemsToOutputDirectory   1 回呼び出し
+        4 ミリ秒  AddGlobalAnalyzerConfigForPackage_MicrosoftCodeAnalysisNetAnalyzers   5 回呼び出し
+        4 ミリ秒  _GetRestoreProjectStyle                    5 回呼び出し
+        4 ミリ秒  CheckForDuplicateItems                     5 回呼び出し
+        5 ミリ秒  UpdateAspNetToFrameworkReference           5 回呼び出し
+        5 ミリ秒  AssignProjectConfiguration                 3 回呼び出し
+        5 ミリ秒  InitializeSourceRootMappedPaths            5 回呼び出し
+        5 ミリ秒  AssignTargetPaths                          5 回呼び出し
+        5 ミリ秒  ResolveRuntimePackAssets                   1 回呼び出し
+        5 ミリ秒  ResolveLockFileReferences                  5 回呼び出し
+        5 ミリ秒  _ComputeToolPackInputsToProcessFrameworkReferences   5 回呼び出し
+        6 ミリ秒  _SourceLinkHasSingleProvider               5 回呼び出し
+        8 ミリ秒  _InitializeBitbucketGitSourceLinkUrl      10 回呼び出し
+        8 ミリ秒  GetTargetFrameworksWithPlatformForSingleTargetFramework   4 回呼び出し
+        9 ミリ秒  _CheckForInvalidConfigurationAndPlatform   5 回呼び出し
+       10 ミリ秒  ResolveFrameworkReferences                 5 回呼び出し
+       10 ミリ秒  TranslateAzureReposGitUrlsInSourceControlInformation   5 回呼び出し
+       11 ミリ秒  ResolveTargetingPackAssets                 5 回呼び出し
+       11 ミリ秒  _GenerateSourceLinkFile                    5 回呼び出し
+       12 ミリ秒  ResolveOffByDefaultAnalyzers               5 回呼び出し
+       13 ミリ秒  _InitializeGitLabSourceLinkUrl            10 回呼び出し
+       13 ミリ秒  TranslateGitHubUrlsInSourceControlInformation   5 回呼び出し
+       13 ミリ秒  _CleanGetCurrentAndPriorFileWrites         5 回呼び出し
+       13 ミリ秒  _InitializeAzureReposGitSourceLinkUrl     10 回呼び出し
+       14 ミリ秒  GenerateMSBuildEditorConfigFileCore        5 回呼び出し
+       15 ミリ秒  IncrementalClean                           5 回呼び出し
+       15 ミリ秒  _CollectTargetFrameworkForTelemetry        5 回呼び出し
+       16 ミリ秒  GenerateTargetFrameworkMonikerAttribute    5 回呼び出し
+       16 ミリ秒  _GetCopyToOutputDirectoryItemsFromTransitiveProjectReferences   5 回呼び出し
+       16 ミリ秒  _InitializeGitHubSourceLinkUrl            10 回呼び出し
+       17 ミリ秒  TranslateGitLabUrlsInSourceControlInformation   5 回呼び出し
+       17 ミリ秒  CreateGeneratedAssemblyInfoInputsCacheFile   5 回呼び出し
+       19 ミリ秒  GenerateNETCompatibleDefineConstants       5 回呼び出し
+       19 ミリ秒  _HandlePackageFileConflicts                5 回呼び出し
+       19 ミリ秒  PrepareForBuild                            5 回呼び出し
+       20 ミリ秒  TranslateBitbucketGitUrlsInSourceControlInformation   5 回呼び出し
+       21 ミリ秒  _SetEmbeddedWin32ManifestProperties        5 回呼び出し
+       25 ミリ秒  GetCopyToOutputDirectoryItems              5 回呼び出し
+       26 ミリ秒  CoreGenerateAssemblyInfo                   5 回呼び出し
+       26 ミリ秒  _GenerateCompileDependencyCache            5 回呼び出し
+       31 ミリ秒  SetEmbeddedFilesFromSourceControlManagerUntrackedFiles   5 回呼び出し
+       34 ミリ秒  _CopyFilesMarkedCopyLocal                  3 回呼び出し
+       34 ミリ秒  GenerateGlobalUsings                       5 回呼び出し
+       38 ミリ秒  CollectPackageReferences                   5 回呼び出し
+       55 ミリ秒  ProcessFrameworkReferences                 5 回呼び出し
+       56 ミリ秒  GenerateBuildRuntimeConfigurationFiles     1 回呼び出し
+       62 ミリ秒  CopyFilesToOutputDirectory                 5 回呼び出し
+       65 ミリ秒  GenerateBuildDependencyFile                5 回呼び出し
+      114 ミリ秒  InitializeSourceControlInformationFromSourceControlManager   5 回呼び出し
+      144 ミリ秒  FindReferenceAssembliesForReferences       5 回呼び出し
+      173 ミリ秒  ResolvePackageAssets                       5 回呼び出し
+      395 ミリ秒  _GetProjectReferenceTargetFrameworkProperties   5 回呼び出し
+      527 ミリ秒  _CreateAppHost                             1 回呼び出し
+     2465 ミリ秒  ResolveAssemblyReferences                  5 回呼び出し
+    26657 ミリ秒  CoreCompile                                5 回呼び出し
+    31853 ミリ秒  ResolveProjectReferences                   5 回呼び出し
+
+タスク パフォーマンスの概要:
+        1 ミリ秒  CombineXmlElements                         4 回呼び出し
+        1 ミリ秒  Delete                                     5 回呼び出し
+        1 ミリ秒  SetRidAgnosticValueForProjects             5 回呼び出し
+        1 ミリ秒  GetAssemblyVersion                         5 回呼び出し
+        1 ミリ秒  CheckForUnsupportedWinMDReferences         5 回呼び出し
+        1 ミリ秒  FindAppConfigFile                          5 回呼び出し
+        1 ミリ秒  AssignCulture                              5 回呼び出し
+        1 ミリ秒  RemoveDuplicates                          10 回呼び出し
+        1 ミリ秒  ConvertToAbsolutePath                      5 回呼び出し
+        1 ミリ秒  ResolveFrameworkReferences                 5 回呼び出し
+        1 ミリ秒  ValidateExecutableReferences               5 回呼び出し
+        2 ミリ秒  CheckForDuplicateFrameworkReferences       5 回呼び出し
+        2 ミリ秒  Microsoft.SourceLink.Common.SourceLinkHasSingleProvider   5 回呼び出し
+        2 ミリ秒  ReadLinesFromFile                          5 回呼び出し
+        2 ミリ秒  CheckForImplicitPackageReferenceOverrides   5 回呼び出し
+        2 ミリ秒  ApplyImplicitVersions                      5 回呼び出し
+        3 ミリ秒  GetRestoreProjectStyleTask                 5 回呼び出し
+        3 ミリ秒  CheckForDuplicateNuGetItemsTask            5 回呼び出し
+        3 ミリ秒  JoinItems                                  5 回呼び出し
+        3 ミリ秒  Microsoft.CodeAnalysis.BuildTasks.MapSourceRoots   5 回呼び出し
+        3 ミリ秒  AssignProjectConfiguration                 3 回呼び出し
+        3 ミリ秒  CheckIfPackageReferenceShouldBeFrameworkReference  10 回呼び出し
+        3 ミリ秒  FindUnderPath                             20 回呼び出し
+        4 ミリ秒  CheckForDuplicateItems                    15 回呼び出し
+        4 ミリ秒  CombineTargetFrameworkInfoProperties       4 回呼び出し
+        4 ミリ秒  AllowEmptyTelemetry                        5 回呼び出し
+        4 ミリ秒  AssignTargetPath                          30 回呼び出し
+        4 ミリ秒  ResolveRuntimePackAssets                   1 回呼び出し
+        4 ミリ秒  ResolveAppHosts                            5 回呼び出し
+        5 ミリ秒  Touch                                      3 回呼び出し
+        5 ミリ秒  GetPackageDirectory                       50 回呼び出し
+        5 ミリ秒  Microsoft.SourceLink.GitLab.GetSourceLinkUrl  10 回呼び出し
+        6 ミリ秒  Microsoft.SourceLink.AzureRepos.Git.TranslateRepositoryUrls   5 回呼び出し
+        7 ミリ秒  Microsoft.SourceLink.Bitbucket.Git.GetSourceLinkUrl  10 回呼び出し
+        7 ミリ秒  GenerateMSBuildEditorConfig                5 回呼び出し
+        7 ミリ秒  GenerateGlobalUsings                       5 回呼び出し
+        7 ミリ秒  Microsoft.SourceLink.GitLab.TranslateRepositoryUrls   5 回呼び出し
+        8 ミリ秒  Microsoft.SourceLink.GitHub.TranslateRepositoryUrls   5 回呼び出し
+        8 ミリ秒  Message                                   15 回呼び出し
+        9 ミリ秒  ResolveTargetingPackAssets                 5 回呼び出し
+       10 ミリ秒  Microsoft.SourceLink.Common.GenerateSourceLinkFile   5 回呼び出し
+       10 ミリ秒  CopyRefAssembly                            5 回呼び出し
+       11 ミリ秒  Microsoft.SourceLink.AzureRepos.Git.GetSourceLinkUrl  10 回呼び出し
+       12 ミリ秒  Hash                                      11 回呼び出し
+       14 ミリ秒  Microsoft.SourceLink.GitHub.GetSourceLinkUrl  10 回呼び出し
+       15 ミリ秒  ResolvePackageFileConflicts                5 回呼び出し
+       16 ミリ秒  Microsoft.SourceLink.Bitbucket.Git.TranslateRepositoryUrls   5 回呼び出し
+       17 ミリ秒  MakeDir                                    5 回呼び出し
+       18 ミリ秒  GetFrameworkPath                           5 回呼び出し
+       22 ミリ秒  WriteCodeFragment                          5 回呼び出し
+       22 ミリ秒  CallTarget                                10 回呼び出し
+       30 ミリ秒  Microsoft.Build.Tasks.Git.GetUntrackedFiles   5 回呼び出し
+       34 ミリ秒  GetReferenceNearestTargetFrameworkTask     3 回呼び出し
+       44 ミリ秒  ProcessFrameworkReferences                 5 回呼び出し
+       55 ミリ秒  GenerateRuntimeConfigurationFiles          1 回呼び出し
+       59 ミリ秒  GenerateDepsFile                           5 回呼び出し
+       65 ミリ秒  Copy                                      14 回呼び出し
+       80 ミリ秒  WriteLinesToFile                          26 回呼び出し
+      110 ミリ秒  Microsoft.Build.Tasks.Git.LocateRepository   5 回呼び出し
+      170 ミリ秒  ResolvePackageAssets                       5 回呼び出し
+      527 ミリ秒  CreateAppHost                              1 回呼び出し
+     2462 ミリ秒  ResolveAssemblyReference                   5 回呼び出し
+    26652 ミリ秒  Csc                                        5 回呼び出し
+    32216 ミリ秒  MSBuild                                   14 回呼び出し
+
+ビルドに成功しました。
+    0 個の警告
+    0 エラー
+
+BinaryLogger を次の場所に書き込みました: C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\artifacts\binary-sdk-export\1142dc8376e74a4ead87fbea2712ac2a\generator\build.binlog
+
+経過時間 00:00:26.62
+Preparing fixed template shaders
+Preparing versioned default Scene Material
+Engine.Rendering.RenderContractException: MATERIAL_WRAPPER_SOURCE
+   at Engine.Rendering.Vulkan.ShaderDevelopmentCooker.FixedMaterialSources(String root) in C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering.Vulkan\ShaderDevelopmentCooker.cs:line 256
+   at Engine.Rendering.Vulkan.ShaderDevelopmentCooker.CookMaterialCore(ShaderProgram fragment, ShaderProgram vertex, String engineRoot, String outputDirectory, CancellationToken cancellation, String verifiedCompiler, Boolean screenData, Action compilerStarted, Action`1 compilerCompleted, ShaderCookReflectionEncoding reflectionEncoding) in C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering.Vulkan\ShaderDevelopmentCooker.cs:line 200
+   at Engine.Rendering.Vulkan.ShaderDevelopmentCooker.CookMaterialToDirectory(ShaderProgram fragment, ShaderProgram vertex, String engineRoot, String outputDirectory, CancellationToken cancellation) in C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Rendering.Vulkan\ShaderDevelopmentCooker.cs:line 192
+   at Engine.Gameplay.SdkGenerator.Program.Main(String[] args) in C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine\src\Engine.Gameplay.SdkGenerator\Program.cs:line 25
+Default Scene Material cook failed.

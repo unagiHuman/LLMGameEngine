@@ -1,0 +1,73 @@
+{
+  "status": "passed",
+  "failure": null,
+  "action": "Mode",
+  "variant": "Both",
+  "runtime": "CoreCLR",
+  "gitHead": "227333c617f166659f57a3e5e958d75c2ec5dc3b",
+  "stage": "Step3",
+  "costScope": "All",
+  "requestedBaseline": "227333c617f166659f57a3e5e958d75c2ec5dc3b",
+  "baseline": "227333c617f166659f57a3e5e958d75c2ec5dc3b",
+  "commands": [
+    {
+      "name": "CoreCLR-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-box-convergence-v2\\baseline\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "position15",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-box-convergence-v2\\core-v2\\mode\\CoreCLR\\baseline\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 3517.6487
+    },
+    {
+      "name": "CoreCLR-candidate",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-box-convergence-v2\\candidate\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "position15",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "candidate",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-box-convergence-v2\\core-v2\\mode\\CoreCLR\\candidate\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 16118.0345
+    }
+  ],
+  "results": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "report": "core-v2/mode/CoreCLR/baseline/result/report.json",
+      "reportSha256": "1db53ddb90a108ee23049479a6494cb48b6562a7bf5dceeef5bb6c0c61386711",
+      "productLedgerSha256": "b5e04c36bc55b13ef7b13476d2919b405f19428bd9fde3335aaf48447fa5a377",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true,
+      "defaultAuthorityEqual": true
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "report": "core-v2/mode/CoreCLR/candidate/result/report.json",
+      "reportSha256": "8c003c96314a313717e504021ee13d56c9840a9ebcdca27e9092cf7a14277a8c",
+      "productLedgerSha256": "6d8cc0eaf7aea7f43e56ce6498b0756d3126a4ff145ee853a6d37e88af90bb48",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true,
+      "defaultAuthorityEqual": true
+    }
+  ],
+  "scope": "Stage15 Step3 explicit bounded Box/Plane position mode. Five-engine closure compiles Session but runs only commondefault29 and new default32Tick195 authority/candidate-only mode quality, workers1/2/4 exact traces, midpoint Load/Fork/profile and one real transactional Session. Candidate Core mode must execute and pass immutable bounds before Native or Cost. A valid failed quality report plus source/product identities is retained and stops further work. Core dense/moving Jobs4 and Native dense Jobs4 cost are a single warm32/measured32 pair; baseline default and candidate mode are not required to equal numerically. Each mode full replay must equal itself and Core/AOT present cells compare within each variant. No broad Session suite. Same frozen source/Product SHA, offline builds/analyzers, portable AOT, explicit root Native permission, warm32/measured32 natural GC/JIT, Save/getters/JSON/reflection/metrics outside timed window. No old143/Legacy/Phase/Numeric/GPU/Console/SDK/full solution, forced GC/JIT or repeated search for favorable cost."
+}

@@ -1,0 +1,84 @@
+{
+  "status": "passed",
+  "baseline": "5ae98f905e351a1a4f131f5150268b77ebe74831",
+  "existingProductionFiles": [
+    {
+      "path": "src/Engine.Physics.Session/MutableRigidSnapshot.cs",
+      "sha256": "e50f013fd894a6e88e0268afc9ede4f4c3c4bb1a30b468d2dad65305d0fefea5",
+      "baselineByteExact": true
+    },
+    {
+      "path": "src/Engine.Physics.Session/RagdollPoseBridge.cs",
+      "sha256": "2af2023a74634bb990792de8370b195dfdfb181dd7d58c0a85de0e6f36139a06",
+      "baselineByteExact": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidBodyDefinitionTopology.cs",
+      "sha256": "b74a1f90c22db8ecb98d9d2063793555978cca24b5dda2e1544577f1cc192694",
+      "baselineByteExact": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidBodyTopology.cs",
+      "sha256": "c859e4f0e67ecdf487bb184251731aef18fd97c8d5628227e5ee5dad50df243b",
+      "baselineByteExact": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidConvergedBoxPosition.cs",
+      "sha256": "be15f46aad4a3be52db980f824a924f0b16bbe9da6eded8f2631b65767d517f1",
+      "baselineByteExact": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidCountingSnapshot.cs",
+      "sha256": "4156b2f02f6b81c07cf85bf11538f688695a227f3bd4fce7547a401497b10092",
+      "baselineByteExact": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidDiscreteJointPosition.cs",
+      "sha256": "2f8581593115e8f18221eb3127c3b9bf429893dcc0ee6492eac1ee0de2a4d364",
+      "baselineByteExact": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidDynamicsOwnedFork.cs",
+      "sha256": "02d5c58e6cb5fe55ae5240e2aa499f2c83b4d33f668e9a74860a314b569d3be6",
+      "baselineByteExact": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidDynamicsSnapshot.cs",
+      "sha256": "18de4b13dc3ce3e2dbebdd6959ab9557c14a118602f3054377605aaf059baa54",
+      "baselineByteExact": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidDynamicsWorld.cs",
+      "sha256": "4fb3524a2ca6cb5a2f377d692b8d7839b5f626a6ebcab9fd195c83ece6283c0c",
+      "baselineByteExact": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidJointTopology.cs",
+      "sha256": "a53a00f4b4c18699ed1678d447eb8c15858e127bf8ba85b952ae37dccf300c24",
+      "baselineByteExact": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidRagdollSnapshotReceipt.cs",
+      "sha256": "c3c1194c4f1d6671e00b939489eb7d02f76f3ee51869d524030d670b41691ee3",
+      "baselineByteExact": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidSolverJobs.cs",
+      "sha256": "2d170cc55ef852f3cb88713baced8b0f8157dfe5815a45365bf99eebd74f3161",
+      "baselineByteExact": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidTerrainTopology.cs",
+      "sha256": "9b0b315c84440cb21dd0cb6c39437bded68fedd4a4c7df3175ac46a944867aba",
+      "baselineByteExact": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidVelocityColumnSolve.cs",
+      "sha256": "a03a0df67e02bbf3605ee816da3927e6a4c422e28f82cede68e06f58b7ff388b",
+      "baselineByteExact": true
+    }
+  ],
+  "newHelperAbsent": true,
+  "prototypeHeld": true,
+  "scope": "Physics and Session restored by Git archive byte copies after source/product audit and cache cleanup. Complete saved prototype includes new helper and existing-file diff; no broad tests re-run after exact restore."
+}

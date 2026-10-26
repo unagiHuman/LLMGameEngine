@@ -1,50 +1,39 @@
-using Engine.Gameplay;
+using Engine.Core.Timing;
 
 namespace Engine.Development;
 
+/// <summary>Compatibility frame; scheduling diagnostics are never saved simulation state.</summary>
 public readonly record struct DevelopmentFixedStepFrame(int StepCount, double InterpolationAlpha,
     double ElapsedSeconds, double CappedElapsedSeconds, double DiscardedElapsedSeconds);
 
-/// <summary>Compatible development adapter over the shared game host accumulator.</summary>
+/// <summary>Development facade over the engine's common fixed-update owner.</summary>
 public sealed class DevelopmentFixedStepLoop
 {
-    private readonly GameFixedStepClock clock;
-    public DevelopmentFixedStepLoop(long timestampFrequency, int tickHz, int maximumCatchUpSteps = 8)
-        => clock = new(timestampFrequency, tickHz, maximumCatchUpSteps);
-    public long TimestampFrequency => clock.TimestampFrequency;
-    public int TickHz => clock.TickHz;
-    public int MaximumCatchUpSteps => clock.MaximumCatchUpSteps;
-    public bool IsPaused => clock.IsPaused;
-    public int PendingStepCount => clock.PendingStepCount;
-    public double InterpolationAlpha => clock.InterpolationAlpha;
-    public double TotalDiscardedElapsedSeconds => clock.TotalDiscardedElapsedSeconds;
-    public DevelopmentFixedStepFrame Advance(long timestamp)
-    {
-        try
-        {
-            var f = clock.Advance(timestamp);
-            return new(f.StepCount, f.InterpolationAlpha, f.ElapsedSeconds, f.CappedElapsedSeconds, f.DiscardedElapsedSeconds);
-        }
-        catch (ArgumentOutOfRangeException e) when (e.Message.Contains("FIXED_STEP_CLOCK_REVERSED", StringComparison.Ordinal))
-        { throw new ArgumentOutOfRangeException(nameof(timestamp), "DEVELOPMENT_FIXED_STEP_CLOCK_REVERSED"); }
-    }
-    public void ConsumeStep() => ConsumeSteps(1);
-    public void ConsumeSteps(int count)
-    {
-        try { clock.ConsumeSteps(count); }
-        catch (InvalidOperationException) { throw new InvalidOperationException("DEVELOPMENT_FIXED_STEP_NOT_DUE"); }
-    }
-    public void Reset(long timestamp, bool paused = false) => clock.Reset(timestamp, paused);
-    public void Pause(long timestamp)
-    {
-        try { clock.Pause(timestamp); }
-        catch (ArgumentOutOfRangeException e) when (e.Message.Contains("FIXED_STEP_CLOCK_REVERSED", StringComparison.Ordinal))
-        { throw new ArgumentOutOfRangeException(nameof(timestamp), "DEVELOPMENT_FIXED_STEP_CLOCK_REVERSED"); }
-    }
-    public void Resume(long timestamp)
-    {
-        try { clock.Resume(timestamp); }
-        catch (ArgumentOutOfRangeException e) when (e.Message.Contains("FIXED_STEP_CLOCK_REVERSED", StringComparison.Ordinal))
-        { throw new ArgumentOutOfRangeException(nameof(timestamp), "DEVELOPMENT_FIXED_STEP_CLOCK_REVERSED"); }
-    }
+    public const int DefaultTickHz = FixedStepLoop.DefaultTickHz;
+    private readonly FixedStepLoop loop;
+    public DevelopmentFixedStepLoop() => loop = new();
+    public DevelopmentFixedStepLoop(long timestampFrequency, int tickHz = DefaultTickHz, int maximumCatchUpSteps = 8)
+        => loop = new(timestampFrequency, tickHz, maximumCatchUpSteps);
+    public long TimestampFrequency => loop.TimestampFrequency;
+    public int TickHz => loop.TickHz;
+    public int MaximumCatchUpSteps => loop.MaximumCatchUpSteps;
+    public double FixedDeltaSeconds => loop.FixedDeltaSeconds;
+    public bool IsPaused => loop.IsPaused;
+    public int PendingStepCount => loop.PendingStepCount;
+    public double InterpolationAlpha => loop.InterpolationAlpha;
+    public double TotalDiscardedElapsedSeconds => loop.TotalDiscardedElapsedSeconds;
+    public DevelopmentFixedStepFrame Advance(long timestamp) => Frame(loop.Advance(timestamp));
+    public DevelopmentFixedStepFrame Advance(long timestamp, Action fixedUpdate) => Frame(loop.Advance(timestamp, fixedUpdate));
+    public DevelopmentFixedStepFrame Advance(long timestamp, Func<bool> tryFixedUpdate) => Frame(loop.Advance(timestamp, tryFixedUpdate));
+    public DevelopmentFixedStepFrame Advance(long timestamp, int simulationTickHz, Action fixedUpdate)
+        => Frame(loop.Advance(timestamp, simulationTickHz, fixedUpdate));
+    public DevelopmentFixedStepFrame Advance(long timestamp, int simulationTickHz, Func<bool> tryFixedUpdate)
+        => Frame(loop.Advance(timestamp, simulationTickHz, tryFixedUpdate));
+    public void ConsumeStep() => loop.ConsumeStep();
+    public void ConsumeSteps(int count) => loop.ConsumeSteps(count);
+    public void Reset(long timestamp, bool paused = false) => loop.Reset(timestamp, paused);
+    public void Pause(long timestamp) => loop.Pause(timestamp);
+    public void Resume(long timestamp) => loop.Resume(timestamp);
+    private static DevelopmentFixedStepFrame Frame(FixedStepFrame frame) => new(frame.StepCount, frame.InterpolationAlpha,
+        frame.ElapsedSeconds, frame.CappedElapsedSeconds, frame.DiscardedElapsedSeconds);
 }

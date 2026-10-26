@@ -1,0 +1,11 @@
+--- a/src/Engine.Physics/Grains/RiceGrainFixedTime.cs
++++ b/src/Engine.Physics/Grains/RiceGrainFixedTime.cs
+@@ -68,6 +68,8 @@
+ 
+     private int SuggestedFixed50CcdWidth(int clock, long start, int limit)
+     {
++        if (BowlMotionProfile == RiceBowlMotionProfile.TickAligned50 && FixedTossActive(Tick * S + clock, start))
++            limit = Math.Min(limit, (int)S / 2);
+         int remaining = Fixed50RemainingWidth(clock, start);
+         if (clock == 0) return Math.Min(limit, remaining);
+         int hint = (int)S / 4;

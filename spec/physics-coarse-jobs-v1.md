@@ -1,0 +1,23 @@
+# Batchedの色順を保持する粗いworker実行
+
+工程19.3の比較用契約。**試行後に通常採用を見送り、productionは19.2bへ復元した。** 以下は保存prototypeの契約で、現在のWorldに接続された実装とは区別する。計算式・warm保存・公開設定・Snapshot v4は変更しない。採否と同productの費用は[進捗](../plans/physics-large-world-progress.md#工程193callbackを粗くまとめて比較し通常採用を見送る)へ記録する。
+
+## 分担と同期
+
+stable greedy color・正規group順と固定16group rangeを維持する。同色で同じDynamic Bodyを更新するgroupが無いことを毎Prepareで証明する。新graphは `N=min(WorkerCount,ceil(MaximumColorWidth/16))` 個のcallbackを持つ。laneはrange `r % N` を担当し、全反復・全色をそのcallback内で実行する。group内の演算順は不変で、各色の末尾だけ全参加者を同期する。N=1は同期lockを使わない。
+
+旧group16以上・幅2以上の条件と、旧estimated node数が1024を超えたときのserial fallbackを維持する。大Sceneの実行policyを同時に拡張しない。graphの寿命は配置・反復数・参加数に依存し、callbackは毎submissionの最新store／rowを読む。worker数は保存authorityへ加えない。公開ScheduledJobCountは実際のcallback数へ変わる。
+
+JobSchedulerの単一active graphと専用workerを前提に、参加数をWorkerCount以下に制限する。callback内でSchedule／Complete／Disposeを呼ばない。cached objectのMonitor・generation・arrival数でrendezvousし、待機はgeneration条件を再確認する。待機中のThreadInterruptedExceptionでは登録済み参加者を脱落させない。
+
+## 失敗と公開
+
+通常の拘束失敗はordinalごとに記録し、同じ色の全rangeが終了してから最小canonical ordinalを選ぶ。以後の色を実行せず、ownerは全callbackのdrain後にその失敗を返す。
+
+callback／finishのinfrastructure失敗ではabortを公開し、世代更新・PulseAllをfinallyで保証する。finishはphase lock内でabortを設定してから待機者を解放する。途中のcandidateは公開せず、ownerが全callbackをdrainしてから記録済みlane昇順の失敗を返す。infrastructure abortで未完了の色について通常拘束失敗の優先順位は追加保証しない。成功・失敗ともdrainまで最新storeを保持し、その後にrun状態をclearする。再開・Fork・retryは別ownerまたはreset済みscratchを使う。
+
+## 変更に必要な確認
+
+`-Probe CoarseJobs`。準備済み64独立groupのworker1／2／4、反復・配置・store変更とsmall／旧node予算fallbackを確認する。実geometryのdense・rag・滑り・Ball・Hingeと旧4substep PointRowsを旧graph／新worker／serialで完全Save照合し、実callback数だけを統計比較から除外する。cold Load／Forkでは派生ScheduleReusedも除外する。正規拘束失敗・callback／finish故障・late boundsの状態保持、全drain、同scheduler再利用・serial一致retryを確認する。
+
+同じ凍結SourceのCoreCLR／NativeAOTで全focused verify bytesを比較する。Costはpaired warm16／measure16・自然GC、別profile8。Save／getter／品質・全thread割当取得をStep時計の外へ置き、全測定統計と最終Saveを対向serial replayで確認する。Monitor同期の費用も含めたwhole Tickで判断し、callback数の削減だけを速度改善としない。旧全suite、GPU／SDK／Game、512rag・数千activeや長期host64Hzは今回の確認に含めない。

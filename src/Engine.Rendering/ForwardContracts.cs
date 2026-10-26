@@ -16,10 +16,12 @@ public sealed record ForwardMesh(string Id,ForwardVertex[] Vertices,uint[] Indic
     /// vertex program must still match. Change MotionIdentity or reset History when reassigning vertex identities.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool FixedTopologyMotion {get;init;}
-    public void Validate()
+    public void Validate()=>Validate(null);
+    public void Validate(RenderBudgetPolicy? policy)
     {
         using var diagnostic=RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.MeshValidation);
-        if(string.IsNullOrEmpty(Id)||Vertices is not {Length:>=3 and <=65536}||Indices is not {Length:>=3 and <=196608}||Indices.Length%3!=0)throw new RenderContractException("MESH_SHAPE");
+        if(string.IsNullOrEmpty(Id)||Vertices is null||Indices is null)throw new RenderContractException("MESH_SHAPE");
+        RenderSceneBudget.Mesh(Vertices.Length,Indices.Length,policy);
         foreach(var vertex in Vertices)if(!RenderMath.Finite(vertex.Position)||!RenderMath.Finite(vertex.Normal)||!float.IsFinite(vertex.Normal.LengthSquared())||vertex.Normal.LengthSquared()<1e-8f||!float.IsFinite(vertex.Uv.X)||!float.IsFinite(vertex.Uv.Y))throw new RenderContractException("MESH_NONFINITE");
         foreach(uint index in Indices)if(index>=Vertices.Length)throw new RenderContractException("MESH_INDEX");
         if(!RenderMath.Hash(AssetSha256)||string.IsNullOrWhiteSpace(SourceSymbol)||SourceSymbol.Length>4096)throw new RenderContractException("ASSET_PROVENANCE");
@@ -85,6 +87,8 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
 public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materials,ForwardInstance[] Instances,ForwardCamera Camera)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public RenderBudgetPolicy? DeviceBudget {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? GpuGrassWindTick {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public RenderGrassPopulation? GpuGrassPopulation {get;init;}
@@ -97,18 +101,19 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
         =>ValidateWithVertexReuse(null);
     internal void ValidateWithVertexReuse(Func<ForwardInstance,bool>? reuseVertices,Func<ForwardMesh,bool>? reuseMesh=null)
     {
-        using(RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.SceneAssetsValidation)){ValidateShape();foreach(var mesh in Meshes)if(reuseMesh?.Invoke(mesh)!=true)mesh.Validate();foreach(var material in Materials)material.Validate();if(Materials.Sum(m=>(long)(m.BaseTexture?.LogicalBytes??4))>64*1024*1024)throw new RenderContractException("TEXTURE_SCENE_BUDGET");}
+        using(RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.SceneAssetsValidation)){ValidateShape();RenderSceneBudget.Validate(this);foreach(var mesh in Meshes)if(reuseMesh?.Invoke(mesh)!=true)mesh.Validate(DeviceBudget);foreach(var material in Materials)material.Validate();if(DeviceBudget is null&&Materials.Sum(m=>(long)(m.BaseTexture?.LogicalBytes??4))>64*1024*1024)throw new RenderContractException("TEXTURE_SCENE_BUDGET");}
         ValidateDynamicCore(true,reuseVertices);
     }
     private void ValidateShape()
     {
-        if(Meshes is not {Length:>=1 and <=128}||Materials is not {Length:>=1 and <=128}||Instances is not {Length:>=1 and <=4096})throw new RenderContractException("SCENE_BOUNDS");
+        if(Meshes is not {Length:>=1}||Materials is not {Length:>=1}||Instances is not {Length:>=1}||DeviceBudget is null&&(Meshes.Length>128||Materials.Length>128||Instances.Length>4096))throw new RenderContractException("SCENE_BOUNDS");
         if(Camera is null||Meshes.Any(m=>m is null)||Materials.Any(m=>m is null)||Instances.Any(i=>i is null))throw new RenderContractException("SCENE_NULL");
     }
     internal void ValidateDynamic()
     {
         // Static arrays here belong to ForwardPreviewAssets and were validated when its private copy was prepared.
-        if(Instances is not {Length:>=1 and <=4096})throw new RenderContractException("SCENE_BOUNDS");
+        if(Instances is not {Length:>=1}||DeviceBudget is null&&Instances.Length>4096)throw new RenderContractException("SCENE_BOUNDS");
+        if(DeviceBudget is not null)RenderSceneBudget.Validate(this);
         if(Camera is null||Instances.Any(i=>i is null))throw new RenderContractException("SCENE_NULL");
         ValidateDynamicCore(false);
     }
@@ -121,7 +126,13 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
         if(validateAssetIds&&(Meshes.Select(mesh=>mesh.Id).Distinct(StringComparer.Ordinal).Count()!=Meshes.Length||Materials.Select(material=>material.Id).Distinct(StringComparer.Ordinal).Count()!=Materials.Length))throw new RenderContractException("ASSET_DUPLICATE_ID");
         var ids=new HashSet<uint>();int premultipliedInstances=0;foreach(var instance in Instances)
         {
-            if(instance.ObjectId==0||!ids.Add(instance.ObjectId)||instance.MeshIndex<0||instance.MeshIndex>=Meshes.Length||instance.MaterialIndex<0||instance.MaterialIndex>=Materials.Length||!RenderMath.Finite(instance.World)||!Matrix4x4.Invert(instance.World,out var inverse)||!RenderMath.Finite(inverse)||string.IsNullOrWhiteSpace(instance.SourceEntityId))throw new RenderContractException("INSTANCE_INVALID");
+            Matrix4x4 inverse=default;
+            string? reason=instance.ObjectId==0?"zero objectId":!ids.Add(instance.ObjectId)?"duplicate objectId":
+                instance.MeshIndex<0||instance.MeshIndex>=Meshes.Length?$"meshIndex={instance.MeshIndex}; allowed=0..{Meshes.Length-1}":
+                instance.MaterialIndex<0||instance.MaterialIndex>=Materials.Length?$"materialIndex={instance.MaterialIndex}; allowed=0..{Materials.Length-1}":
+                RenderInstanceDiagnostics.TransformReason(instance.World,out inverse);
+            if(reason is null&&string.IsNullOrWhiteSpace(instance.SourceEntityId))reason="empty sourceEntityId";
+            if(reason is not null)throw new RenderContractException("INSTANCE_INVALID",$"instance={instance.SourceEntityId}; objectId={instance.ObjectId}; reason={reason}; world={instance.World}");
             if(instance.CastShadow&&Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Additive)throw new RenderContractException("MATERIAL_ADDITIVE_CAST_SHADOW_UNSUPPORTED");
             if(Materials[instance.MaterialIndex].Blend is ForwardMaterialBlend.AlphaBlend or ForwardMaterialBlend.AlphaAdditive)
             {
@@ -133,9 +144,9 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
             if(Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Premultiplied&&++premultipliedInstances>1
                 &&Materials.Any(m=>m.Blend==ForwardMaterialBlend.Premultiplied&&!m.AuthorOrderedPremultiplied))
                 throw new RenderContractException("MATERIAL_PREMULTIPLIED_SINGLE_INSTANCE_REQUIRED");
-            var clip=instance.World*Camera.ViewProjection;var lightClip=instance.World*Camera.LightViewProjection;var normal=Matrix4x4.Transpose(inverse);if(!RenderMath.Finite(clip)||!RenderMath.Finite(lightClip))throw new RenderContractException("INSTANCE_NONFINITE");
+            var clip=instance.World*Camera.ViewProjection;var lightClip=instance.World*Camera.LightViewProjection;var normal=Matrix4x4.Transpose(inverse);if(!RenderMath.Finite(clip)||!RenderMath.Finite(lightClip))throw new RenderContractException("INSTANCE_NONFINITE",$"instance={instance.SourceEntityId}; objectId={instance.ObjectId}; reason=non-finite derived clip/vertex/normal; world={instance.World}");
             if(reuseVertices?.Invoke(instance)==true)continue;
-            foreach(var vertex in Meshes[instance.MeshIndex].Vertices.Concat(instance.LodCrossfade is{} fade?Meshes[fade.PreviousMeshIndex].Vertices:[])){var p=new Vector4(vertex.Position,1);var world=Vector4.Transform(p,instance.World);var n=Vector3.TransformNormal(vertex.Normal,normal);var eyeDirection=Camera.Eye-new Vector3(world.X,world.Y,world.Z);if(!RenderMath.Finite(world)||!RenderMath.Finite(Vector4.Transform(p,clip))||!RenderMath.Finite(Vector4.Transform(p,lightClip))||!RenderMath.Finite(n)||!float.IsFinite(n.LengthSquared())||n.LengthSquared()<1e-8f||!Camera.Orthographic&&(!RenderMath.Finite(eyeDirection)||!float.IsFinite(eyeDirection.LengthSquared())))throw new RenderContractException("INSTANCE_NONFINITE");}
+            foreach(var vertex in Meshes[instance.MeshIndex].Vertices.Concat(instance.LodCrossfade is{} fade?Meshes[fade.PreviousMeshIndex].Vertices:[])){var p=new Vector4(vertex.Position,1);var world=Vector4.Transform(p,instance.World);var n=Vector3.TransformNormal(vertex.Normal,normal);var eyeDirection=Camera.Eye-new Vector3(world.X,world.Y,world.Z);if(!RenderMath.Finite(world)||!RenderMath.Finite(Vector4.Transform(p,clip))||!RenderMath.Finite(Vector4.Transform(p,lightClip))||!RenderMath.Finite(n)||!float.IsFinite(n.LengthSquared())||n.LengthSquared()<1e-8f||!Camera.Orthographic&&(!RenderMath.Finite(eyeDirection)||!float.IsFinite(eyeDirection.LengthSquared())))throw new RenderContractException("INSTANCE_NONFINITE",$"instance={instance.SourceEntityId}; objectId={instance.ObjectId}; reason=non-finite derived clip/vertex/normal; world={instance.World}");}
         }
     }
 }
@@ -145,6 +156,8 @@ public sealed record ForwardFrameInput(ForwardBinding Binding,ForwardScene Scene
 {
     /// <summary>Optional image/text overlay after color processing. Independent of the legacy opaque rectangle list.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public UiLayer? Overlay {get;init;}
+    /// <summary>Complete numeric values for declared Color/Compute passes, applied after frame validation. No IR or resource changes.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public IReadOnlyDictionary<string,IReadOnlyDictionary<string,float[]>>? ColorUniforms {get;init;}
     /// <summary>A cut/discontinuity resets derived Color History and previous poses together after input validation.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public string? TemporalResetReason {get;init;}
 }
@@ -183,7 +196,12 @@ public sealed record ForwardFrameCapture(int Width,int Height,byte[] ColorRgba,f
     public ForwardAssetNativeBinding[] NativeBindings{get;init;}=[];
     public ForwardGpuTimestamp[] GpuTimestamps{get;init;}=[];
 }
-public sealed class RenderContractException(string code):Exception(code){public string Code{get;}=code;}
+public sealed class RenderContractException : Exception
+{
+    public string Code { get; }
+    public RenderContractException(string code) : this(code, null) { }
+    public RenderContractException(string code, string? detail) : base(detail is null ? code : code + ": " + detail) { Code = code; }
+}
 public static class RenderMath
 {
     public static bool Hash(string value)=>value is {Length:64}&&value.All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f');

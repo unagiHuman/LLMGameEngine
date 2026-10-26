@@ -1,0 +1,15 @@
+# 残留負荷3候補の個別比較
+
+親`46ff73ced2307af1cbd245b2b25b7a8d13c2c118`の216 C#／7設定を基準に、JIT対象method指定→分離証明の両端残余予算→normal単位長分類共有の順で判断する。前回の[計測](../plans/physics-rice-hotspots-progress.md)で候補を絞っており、支持no-opや低優先候補を追加しない。
+
+元の二W09を保持し、各processでwarm32→元入力再Load→measured32、各自Replay32／Load16suffixと独立pair／鍋／床oracleを実行する。1候補につきOFF→ON→ON→OFFの独立processを二入力で各2回ずつ、全8report。JIT指定はcompile時属性なので同じconsumer sourceの基準／候補DLLを使う。他候補は可能なら同一DLLのprivate flagだけを切り替える。primaryは`CollectTimings=false`の外Step時計、phase帰属が必要なら別計測とする。最初のwarm Stepも計時し、cold費を記録する。Build・engine計測は直列。
+
+全Save byte・品質・自己Replay／Loadの一致を必須とする。JIT／norm共有は29統計・公開work42／17／7も全一致。分離proofは再認証とproof走査量が変わるため、計測前に許容するwork項目を明示し、候補・接触・solve順／反復／warm／拒否保持を確認する。29統計のうち、証明の仕事量を表す`SeparationProofReuses`だけはOFF／ON間で変化を許容し、残る28項と全Saveは厳密一致とする。自己Replay／Loadはこの1項と新しい公開workも含め全一致。初稿の29項全一致からこの1項を分けたのは候補のengine計測前であり、再利用件数を旧値へ補正するshadow処理は入れない。保存形式・公開API、production侵入0.25mm／oracle0.2501mm・repair32・escape0、dt1024raw＝1/64秒・15.625ms予算を変更しない。
+
+JITは前回OSRを確認したCurrent準備・static grid SIMD・sweep列挙の3methodを先に対象とする。global tiering／PGO／GC／affinityは維持し、指定methodのdynamic PGOを失う影響と初回コンパイル費も採否へ含める。必要な新traceでOSRが消えたかを確かめるが、JIT区間をwallから引いて期待短縮量にしない。
+
+証明の残余予算では、古いexpiryを放置した単純skipを採らず、warm優先・checked順・minimum更新と寿命を維持する。normal共有ではPreparedだけで単位長とせず、同じDirectionに対する実分類を共有し、未知は旧Dotへfallbackする。
+
+proofの公開work差を許容するのはAdaptiveWorkの18項だけ：DirtyBodies、IncidentVisits、PairRechecks、NegativeProofReuses、ActivePairVisits、DensePairVisits、GuardProofReuses、SubsetBodyChecks、SubsetIncidentVisits、SubsetActiveVisits、SubsetDenseFallbacks、SubsetRosterVisits、FuturePairVisits、GuardPairVisits、FuturePreparedSkips、FutureRankWords、CurrentAllowanceEvaluations、CurrentAllowanceReuses。残るAdaptive24項、Coverage17、Geometry7は全一致。これは期限の再配分から生じる訪問量だけを分けたもので、solve・支持・候補集合・Coverageの変更を許容しない。
+
+平均・中央値・p95・最大・予算超過・割当／GCと対象仕事量を記録する。別時間帯・別consumer・観測用counterの時間差を速度利益へ流用せず、安定利益が確認できない案は通常採用せず再構成patchへ残す。入力／source／製品hash、commands、失敗を含む原本は新しいignoredフォルダへ保持し、SDK／cache／tool／DLL／測定原本はpushしない。Linux managed CPU限定で、描画・他ISA・長期64Hzの認証ではない。

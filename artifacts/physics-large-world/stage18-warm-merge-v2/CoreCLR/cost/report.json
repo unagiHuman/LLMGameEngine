@@ -1,0 +1,1940 @@
+{
+  "schema": 1,
+  "case": "warm-merge-cost",
+  "framework": ".NET 10.0.12",
+  "architecture": "X64",
+  "os": "Microsoft Windows 10.0.26200",
+  "processorCount": 16,
+  "contactCapRaw": 33554432,
+  "anchorAxisLimitCapRaw": 67108864,
+  "qualityContract": "Experimental velocity-only solver: final-pose contact \u003C=1/128m; anchor \u003C=1/64m, hinge axis-vector error and angle-limit violation \u003C=1/64. Looser than the existing strict contact1/2048m contract. Worker and collision equivalence claims are limited to the explicit stage fixtures. No cross-backend bit identity, crossCPU, host64Hz or512ragdoll certification.",
+  "warmTicks": 16,
+  "measuredTicks": 16,
+  "windows": [
+    {
+      "fixture": "dense64",
+      "warmLookup": "LegacyDictionaries",
+      "meanMilliseconds": 38.05564375,
+      "medianMilliseconds": 35.5909,
+      "p95Milliseconds": 51.0608,
+      "maxMilliseconds": 51.0608,
+      "allThreadAllocatedBytes": 45438304,
+      "allocatedBytesPerTick": 2839894,
+      "sumOfMeasuredFinalPrepareLookupSamples": {
+        "contactLegacyEntries": 15656,
+        "contactLookups": 15635,
+        "contactHits": 13295,
+        "contactMergeComparisons": 0,
+        "surfaceLegacyEntries": 4384,
+        "surfaceLookups": 4384,
+        "surfaceHits": 3490,
+        "surfaceMergeComparisons": 0
+      },
+      "measuredFinalPrepareSamplesHaveNoEligibleWarmLookups": false,
+      "collections": [
+        4,
+        0,
+        0
+      ],
+      "freshContactMaxRaw": 625074,
+      "anchorMaxRaw": 0,
+      "axisVectorMaxRaw": 0,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 1009,
+      "worstAnchorJoint": 0,
+      "maxAbsoluteHingeAngleRaw": 0,
+      "localBlockCount": 0,
+      "blockFallbackCount": 0,
+      "colorCount": 9,
+      "maximumColorWidth": 36,
+      "scheduledJobCount": 992,
+      "scheduleReused": false,
+      "broadphaseBuilds": 2,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 1650,
+      "contactCount": 995,
+      "constraintCount": 274,
+      "rowCount": 1817,
+      "nonconflictProofCount": 1936,
+      "solverNarrowphasePasses": 4,
+      "qualityNarrowphasePasses": 1,
+      "manifoldRefreshes": 0,
+      "speculativeContactCount": 0,
+      "manifoldFallbackCount": 0,
+      "contactManifoldCount": 274,
+      "surfaceFrictionFallbackCount": 0,
+      "finalPrepareLookups": {
+        "contactLegacyEntries": 995,
+        "contactLookups": 956,
+        "contactHits": 823,
+        "contactMergeComparisons": 0,
+        "surfaceLegacyEntries": 274,
+        "surfaceLookups": 274,
+        "surfaceHits": 218,
+        "surfaceMergeComparisons": 0
+      },
+      "finalSaveSha256": "f899a436cb6e0dd9c4ffe82178c94e95363a4264441af67d2d9b61c9a7c843c0",
+      "ticks": [
+        [
+          17,
+          36.5527,
+          2818584,
+          0,
+          0,
+          0
+        ],
+        [
+          18,
+          37.432,
+          2873664,
+          0,
+          0,
+          0
+        ],
+        [
+          19,
+          34.443,
+          2797624,
+          1,
+          0,
+          0
+        ],
+        [
+          20,
+          35.5909,
+          2860672,
+          0,
+          0,
+          0
+        ],
+        [
+          21,
+          46.9182,
+          2836088,
+          0,
+          0,
+          0
+        ],
+        [
+          22,
+          35.2605,
+          2862704,
+          0,
+          0,
+          0
+        ],
+        [
+          23,
+          36.4526,
+          2803832,
+          1,
+          0,
+          0
+        ],
+        [
+          24,
+          38.4198,
+          2868776,
+          0,
+          0,
+          0
+        ],
+        [
+          25,
+          44.9541,
+          2847184,
+          0,
+          0,
+          0
+        ],
+        [
+          26,
+          51.0608,
+          2848704,
+          0,
+          0,
+          0
+        ],
+        [
+          27,
+          34.17,
+          2862016,
+          0,
+          0,
+          0
+        ],
+        [
+          28,
+          34.0939,
+          2807184,
+          1,
+          0,
+          0
+        ],
+        [
+          29,
+          41.35,
+          2825480,
+          0,
+          0,
+          0
+        ],
+        [
+          30,
+          33.0058,
+          2823984,
+          0,
+          0,
+          0
+        ],
+        [
+          31,
+          35.4649,
+          2846008,
+          0,
+          0,
+          0
+        ],
+        [
+          32,
+          33.7211,
+          2823224,
+          1,
+          0,
+          0
+        ]
+      ],
+      "failure": null,
+      "status": "passed"
+    },
+    {
+      "fixture": "dense64",
+      "warmLookup": "ContactMerge",
+      "meanMilliseconds": 38.438056249999995,
+      "medianMilliseconds": 35.8033,
+      "p95Milliseconds": 47.5939,
+      "maxMilliseconds": 47.5939,
+      "allThreadAllocatedBytes": 45292944,
+      "allocatedBytesPerTick": 2830809,
+      "sumOfMeasuredFinalPrepareLookupSamples": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 15635,
+        "contactHits": 13295,
+        "contactMergeComparisons": 17996,
+        "surfaceLegacyEntries": 4384,
+        "surfaceLookups": 4384,
+        "surfaceHits": 3490,
+        "surfaceMergeComparisons": 0
+      },
+      "measuredFinalPrepareSamplesHaveNoEligibleWarmLookups": false,
+      "collections": [
+        4,
+        0,
+        0
+      ],
+      "freshContactMaxRaw": 625074,
+      "anchorMaxRaw": 0,
+      "axisVectorMaxRaw": 0,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 1009,
+      "worstAnchorJoint": 0,
+      "maxAbsoluteHingeAngleRaw": 0,
+      "localBlockCount": 0,
+      "blockFallbackCount": 0,
+      "colorCount": 9,
+      "maximumColorWidth": 36,
+      "scheduledJobCount": 992,
+      "scheduleReused": false,
+      "broadphaseBuilds": 2,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 1650,
+      "contactCount": 995,
+      "constraintCount": 274,
+      "rowCount": 1817,
+      "nonconflictProofCount": 1936,
+      "solverNarrowphasePasses": 4,
+      "qualityNarrowphasePasses": 1,
+      "manifoldRefreshes": 0,
+      "speculativeContactCount": 0,
+      "manifoldFallbackCount": 0,
+      "contactManifoldCount": 274,
+      "surfaceFrictionFallbackCount": 0,
+      "finalPrepareLookups": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 956,
+        "contactHits": 823,
+        "contactMergeComparisons": 1128,
+        "surfaceLegacyEntries": 274,
+        "surfaceLookups": 274,
+        "surfaceHits": 218,
+        "surfaceMergeComparisons": 0
+      },
+      "finalSaveSha256": "f899a436cb6e0dd9c4ffe82178c94e95363a4264441af67d2d9b61c9a7c843c0",
+      "ticks": [
+        [
+          17,
+          33.952,
+          2802728,
+          0,
+          0,
+          0
+        ],
+        [
+          18,
+          35.8033,
+          2845032,
+          1,
+          0,
+          0
+        ],
+        [
+          19,
+          34.2683,
+          2817984,
+          0,
+          0,
+          0
+        ],
+        [
+          20,
+          36.5999,
+          2811976,
+          0,
+          0,
+          0
+        ],
+        [
+          21,
+          35.7906,
+          2819688,
+          0,
+          0,
+          0
+        ],
+        [
+          22,
+          47.2368,
+          2796224,
+          1,
+          0,
+          0
+        ],
+        [
+          23,
+          47.5939,
+          2846072,
+          0,
+          0,
+          0
+        ],
+        [
+          24,
+          35.2315,
+          2852408,
+          0,
+          0,
+          0
+        ],
+        [
+          25,
+          40.7106,
+          2845352,
+          0,
+          0,
+          0
+        ],
+        [
+          26,
+          37.1434,
+          2811040,
+          1,
+          0,
+          0
+        ],
+        [
+          27,
+          34.701,
+          2878400,
+          0,
+          0,
+          0
+        ],
+        [
+          28,
+          44.7948,
+          2831512,
+          0,
+          0,
+          0
+        ],
+        [
+          29,
+          32.8366,
+          2827240,
+          0,
+          0,
+          0
+        ],
+        [
+          30,
+          38.8147,
+          2823952,
+          0,
+          0,
+          0
+        ],
+        [
+          31,
+          43.9977,
+          2803512,
+          1,
+          0,
+          0
+        ],
+        [
+          32,
+          35.5338,
+          2873144,
+          0,
+          0,
+          0
+        ]
+      ],
+      "failure": null,
+      "status": "passed"
+    },
+    {
+      "fixture": "dense64",
+      "warmLookup": "ContactAndSurfaceMerge",
+      "meanMilliseconds": 65.65048125,
+      "medianMilliseconds": 61.9536,
+      "p95Milliseconds": 94.3968,
+      "maxMilliseconds": 94.3968,
+      "allThreadAllocatedBytes": 45292944,
+      "allocatedBytesPerTick": 2830809,
+      "sumOfMeasuredFinalPrepareLookupSamples": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 15635,
+        "contactHits": 13295,
+        "contactMergeComparisons": 17996,
+        "surfaceLegacyEntries": 0,
+        "surfaceLookups": 4384,
+        "surfaceHits": 3490,
+        "surfaceMergeComparisons": 5278
+      },
+      "measuredFinalPrepareSamplesHaveNoEligibleWarmLookups": false,
+      "collections": [
+        3,
+        0,
+        0
+      ],
+      "freshContactMaxRaw": 625074,
+      "anchorMaxRaw": 0,
+      "axisVectorMaxRaw": 0,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 1009,
+      "worstAnchorJoint": 0,
+      "maxAbsoluteHingeAngleRaw": 0,
+      "localBlockCount": 0,
+      "blockFallbackCount": 0,
+      "colorCount": 9,
+      "maximumColorWidth": 36,
+      "scheduledJobCount": 992,
+      "scheduleReused": false,
+      "broadphaseBuilds": 2,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 1650,
+      "contactCount": 995,
+      "constraintCount": 274,
+      "rowCount": 1817,
+      "nonconflictProofCount": 1936,
+      "solverNarrowphasePasses": 4,
+      "qualityNarrowphasePasses": 1,
+      "manifoldRefreshes": 0,
+      "speculativeContactCount": 0,
+      "manifoldFallbackCount": 0,
+      "contactManifoldCount": 274,
+      "surfaceFrictionFallbackCount": 0,
+      "finalPrepareLookups": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 956,
+        "contactHits": 823,
+        "contactMergeComparisons": 1128,
+        "surfaceLegacyEntries": 0,
+        "surfaceLookups": 274,
+        "surfaceHits": 218,
+        "surfaceMergeComparisons": 330
+      },
+      "finalSaveSha256": "f899a436cb6e0dd9c4ffe82178c94e95363a4264441af67d2d9b61c9a7c843c0",
+      "ticks": [
+        [
+          17,
+          94.3968,
+          2826448,
+          0,
+          0,
+          0
+        ],
+        [
+          18,
+          61.9536,
+          2857232,
+          0,
+          0,
+          0
+        ],
+        [
+          19,
+          82.6704,
+          2815296,
+          0,
+          0,
+          0
+        ],
+        [
+          20,
+          74.4793,
+          2812720,
+          0,
+          0,
+          0
+        ],
+        [
+          21,
+          61.5632,
+          2804440,
+          1,
+          0,
+          0
+        ],
+        [
+          22,
+          75.0001,
+          2838104,
+          0,
+          0,
+          0
+        ],
+        [
+          23,
+          55.9875,
+          2817904,
+          0,
+          0,
+          0
+        ],
+        [
+          24,
+          69.163,
+          2844272,
+          0,
+          0,
+          0
+        ],
+        [
+          25,
+          71.2018,
+          2817624,
+          1,
+          0,
+          0
+        ],
+        [
+          26,
+          79.1568,
+          2869952,
+          0,
+          0,
+          0
+        ],
+        [
+          27,
+          63.2772,
+          2862112,
+          0,
+          0,
+          0
+        ],
+        [
+          28,
+          54.0544,
+          2820904,
+          0,
+          0,
+          0
+        ],
+        [
+          29,
+          50.1761,
+          2797992,
+          1,
+          0,
+          0
+        ],
+        [
+          30,
+          57.082,
+          2848440,
+          0,
+          0,
+          0
+        ],
+        [
+          31,
+          49.9031,
+          2839464,
+          0,
+          0,
+          0
+        ],
+        [
+          32,
+          50.3424,
+          2853064,
+          0,
+          0,
+          0
+        ]
+      ],
+      "failure": null,
+      "status": "passed"
+    },
+    {
+      "fixture": "ragdoll4",
+      "warmLookup": "LegacyDictionaries",
+      "meanMilliseconds": 5.8584375,
+      "medianMilliseconds": 5.3363,
+      "p95Milliseconds": 12.2273,
+      "maxMilliseconds": 12.2273,
+      "allThreadAllocatedBytes": 4087864,
+      "allocatedBytesPerTick": 255491.5,
+      "sumOfMeasuredFinalPrepareLookupSamples": {
+        "contactLegacyEntries": 76,
+        "contactLookups": 72,
+        "contactHits": 72,
+        "contactMergeComparisons": 0,
+        "surfaceLegacyEntries": 72,
+        "surfaceLookups": 72,
+        "surfaceHits": 72,
+        "surfaceMergeComparisons": 0
+      },
+      "measuredFinalPrepareSamplesHaveNoEligibleWarmLookups": false,
+      "collections": [
+        0,
+        0,
+        0
+      ],
+      "freshContactMaxRaw": 7401122,
+      "anchorMaxRaw": 1445411,
+      "axisVectorMaxRaw": 76448,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 8,
+      "worstAnchorJoint": 7,
+      "maxAbsoluteHingeAngleRaw": 2799771902,
+      "localBlockCount": 56,
+      "blockFallbackCount": 0,
+      "colorCount": 4,
+      "maximumColorWidth": 20,
+      "scheduledJobCount": 256,
+      "scheduleReused": true,
+      "broadphaseBuilds": 2,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 292,
+      "contactCount": 0,
+      "constraintCount": 56,
+      "rowCount": 232,
+      "nonconflictProofCount": 448,
+      "solverNarrowphasePasses": 4,
+      "qualityNarrowphasePasses": 1,
+      "manifoldRefreshes": 0,
+      "speculativeContactCount": 0,
+      "manifoldFallbackCount": 0,
+      "contactManifoldCount": 0,
+      "surfaceFrictionFallbackCount": 0,
+      "finalPrepareLookups": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 0,
+        "contactHits": 0,
+        "contactMergeComparisons": 0,
+        "surfaceLegacyEntries": 0,
+        "surfaceLookups": 0,
+        "surfaceHits": 0,
+        "surfaceMergeComparisons": 0
+      },
+      "finalSaveSha256": "9e42f3b87076b47a09c026b4c9fd0fdc77fa8683c62c051522cfde769a07719d",
+      "ticks": [
+        [
+          17,
+          5.282,
+          221408,
+          0,
+          0,
+          0
+        ],
+        [
+          18,
+          5.2248,
+          229632,
+          0,
+          0,
+          0
+        ],
+        [
+          19,
+          5.9406,
+          221400,
+          0,
+          0,
+          0
+        ],
+        [
+          20,
+          5.3844,
+          262424,
+          0,
+          0,
+          0
+        ],
+        [
+          21,
+          5.3363,
+          262488,
+          0,
+          0,
+          0
+        ],
+        [
+          22,
+          5.2536,
+          246112,
+          0,
+          0,
+          0
+        ],
+        [
+          23,
+          5.3414,
+          246056,
+          0,
+          0,
+          0
+        ],
+        [
+          24,
+          5.1297,
+          237800,
+          0,
+          0,
+          0
+        ],
+        [
+          25,
+          5.2172,
+          246024,
+          0,
+          0,
+          0
+        ],
+        [
+          26,
+          5.6503,
+          246048,
+          0,
+          0,
+          0
+        ],
+        [
+          27,
+          5.3243,
+          287024,
+          0,
+          0,
+          0
+        ],
+        [
+          28,
+          5.2367,
+          278808,
+          0,
+          0,
+          0
+        ],
+        [
+          29,
+          5.5868,
+          236016,
+          0,
+          0,
+          0
+        ],
+        [
+          30,
+          5.3891,
+          237800,
+          0,
+          0,
+          0
+        ],
+        [
+          31,
+          12.2273,
+          303400,
+          0,
+          0,
+          0
+        ],
+        [
+          32,
+          6.2105,
+          328016,
+          0,
+          0,
+          0
+        ]
+      ],
+      "failure": null,
+      "status": "passed"
+    },
+    {
+      "fixture": "ragdoll4",
+      "warmLookup": "ContactMerge",
+      "meanMilliseconds": 7.599475000000001,
+      "medianMilliseconds": 6.006,
+      "p95Milliseconds": 21.0823,
+      "maxMilliseconds": 21.0823,
+      "allThreadAllocatedBytes": 4100112,
+      "allocatedBytesPerTick": 256257,
+      "sumOfMeasuredFinalPrepareLookupSamples": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 72,
+        "contactHits": 72,
+        "contactMergeComparisons": 75,
+        "surfaceLegacyEntries": 72,
+        "surfaceLookups": 72,
+        "surfaceHits": 72,
+        "surfaceMergeComparisons": 0
+      },
+      "measuredFinalPrepareSamplesHaveNoEligibleWarmLookups": false,
+      "collections": [
+        1,
+        0,
+        0
+      ],
+      "freshContactMaxRaw": 7401122,
+      "anchorMaxRaw": 1445411,
+      "axisVectorMaxRaw": 76448,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 8,
+      "worstAnchorJoint": 7,
+      "maxAbsoluteHingeAngleRaw": 2799771902,
+      "localBlockCount": 56,
+      "blockFallbackCount": 0,
+      "colorCount": 4,
+      "maximumColorWidth": 20,
+      "scheduledJobCount": 256,
+      "scheduleReused": true,
+      "broadphaseBuilds": 2,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 292,
+      "contactCount": 0,
+      "constraintCount": 56,
+      "rowCount": 232,
+      "nonconflictProofCount": 448,
+      "solverNarrowphasePasses": 4,
+      "qualityNarrowphasePasses": 1,
+      "manifoldRefreshes": 0,
+      "speculativeContactCount": 0,
+      "manifoldFallbackCount": 0,
+      "contactManifoldCount": 0,
+      "surfaceFrictionFallbackCount": 0,
+      "finalPrepareLookups": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 0,
+        "contactHits": 0,
+        "contactMergeComparisons": 0,
+        "surfaceLegacyEntries": 0,
+        "surfaceLookups": 0,
+        "surfaceHits": 0,
+        "surfaceMergeComparisons": 0
+      },
+      "finalSaveSha256": "9e42f3b87076b47a09c026b4c9fd0fdc77fa8683c62c051522cfde769a07719d",
+      "ticks": [
+        [
+          17,
+          12.9817,
+          221400,
+          0,
+          0,
+          0
+        ],
+        [
+          18,
+          5.4899,
+          221440,
+          0,
+          0,
+          0
+        ],
+        [
+          19,
+          5.9493,
+          221464,
+          0,
+          0,
+          0
+        ],
+        [
+          20,
+          6.006,
+          270640,
+          0,
+          0,
+          0
+        ],
+        [
+          21,
+          5.4608,
+          254200,
+          0,
+          0,
+          0
+        ],
+        [
+          22,
+          6.303,
+          246024,
+          0,
+          0,
+          0
+        ],
+        [
+          23,
+          6.8702,
+          246056,
+          0,
+          0,
+          0
+        ],
+        [
+          24,
+          7.525,
+          246088,
+          0,
+          0,
+          0
+        ],
+        [
+          25,
+          5.6088,
+          258328,
+          0,
+          0,
+          0
+        ],
+        [
+          26,
+          21.0823,
+          223488,
+          1,
+          0,
+          0
+        ],
+        [
+          27,
+          6.259,
+          295160,
+          0,
+          0,
+          0
+        ],
+        [
+          28,
+          5.7918,
+          287000,
+          0,
+          0,
+          0
+        ],
+        [
+          29,
+          5.8013,
+          237840,
+          0,
+          0,
+          0
+        ],
+        [
+          30,
+          5.93,
+          229624,
+          0,
+          0,
+          0
+        ],
+        [
+          31,
+          7.1696,
+          311664,
+          0,
+          0,
+          0
+        ],
+        [
+          32,
+          7.3629,
+          319800,
+          0,
+          0,
+          0
+        ]
+      ],
+      "failure": null,
+      "status": "passed"
+    },
+    {
+      "fixture": "ragdoll4",
+      "warmLookup": "ContactAndSurfaceMerge",
+      "meanMilliseconds": 9.035518750000001,
+      "medianMilliseconds": 6.6335,
+      "p95Milliseconds": 30.4816,
+      "maxMilliseconds": 30.4816,
+      "allThreadAllocatedBytes": 4087776,
+      "allocatedBytesPerTick": 255486,
+      "sumOfMeasuredFinalPrepareLookupSamples": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 72,
+        "contactHits": 72,
+        "contactMergeComparisons": 75,
+        "surfaceLegacyEntries": 0,
+        "surfaceLookups": 72,
+        "surfaceHits": 72,
+        "surfaceMergeComparisons": 72
+      },
+      "measuredFinalPrepareSamplesHaveNoEligibleWarmLookups": false,
+      "collections": [
+        0,
+        0,
+        0
+      ],
+      "freshContactMaxRaw": 7401122,
+      "anchorMaxRaw": 1445411,
+      "axisVectorMaxRaw": 76448,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 8,
+      "worstAnchorJoint": 7,
+      "maxAbsoluteHingeAngleRaw": 2799771902,
+      "localBlockCount": 56,
+      "blockFallbackCount": 0,
+      "colorCount": 4,
+      "maximumColorWidth": 20,
+      "scheduledJobCount": 256,
+      "scheduleReused": true,
+      "broadphaseBuilds": 2,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 292,
+      "contactCount": 0,
+      "constraintCount": 56,
+      "rowCount": 232,
+      "nonconflictProofCount": 448,
+      "solverNarrowphasePasses": 4,
+      "qualityNarrowphasePasses": 1,
+      "manifoldRefreshes": 0,
+      "speculativeContactCount": 0,
+      "manifoldFallbackCount": 0,
+      "contactManifoldCount": 0,
+      "surfaceFrictionFallbackCount": 0,
+      "finalPrepareLookups": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 0,
+        "contactHits": 0,
+        "contactMergeComparisons": 0,
+        "surfaceLegacyEntries": 0,
+        "surfaceLookups": 0,
+        "surfaceHits": 0,
+        "surfaceMergeComparisons": 0
+      },
+      "finalSaveSha256": "9e42f3b87076b47a09c026b4c9fd0fdc77fa8683c62c051522cfde769a07719d",
+      "ticks": [
+        [
+          17,
+          10.6426,
+          229600,
+          0,
+          0,
+          0
+        ],
+        [
+          18,
+          12.2788,
+          221432,
+          0,
+          0,
+          0
+        ],
+        [
+          19,
+          5.5132,
+          221416,
+          0,
+          0,
+          0
+        ],
+        [
+          20,
+          6.8815,
+          262400,
+          0,
+          0,
+          0
+        ],
+        [
+          21,
+          5.8567,
+          262440,
+          0,
+          0,
+          0
+        ],
+        [
+          22,
+          5.3986,
+          245184,
+          0,
+          0,
+          0
+        ],
+        [
+          23,
+          5.3019,
+          246120,
+          0,
+          0,
+          0
+        ],
+        [
+          24,
+          5.2828,
+          246056,
+          0,
+          0,
+          0
+        ],
+        [
+          25,
+          30.4816,
+          237800,
+          0,
+          0,
+          0
+        ],
+        [
+          26,
+          6.0512,
+          246000,
+          0,
+          0,
+          0
+        ],
+        [
+          27,
+          6.6335,
+          287024,
+          0,
+          0,
+          0
+        ],
+        [
+          28,
+          10.9889,
+          278800,
+          0,
+          0,
+          0
+        ],
+        [
+          29,
+          12.0315,
+          237816,
+          0,
+          0,
+          0
+        ],
+        [
+          30,
+          6.525,
+          237856,
+          0,
+          0,
+          0
+        ],
+        [
+          31,
+          7.7294,
+          303400,
+          0,
+          0,
+          0
+        ],
+        [
+          32,
+          6.9711,
+          328040,
+          0,
+          0,
+          0
+        ]
+      ],
+      "failure": null,
+      "status": "passed"
+    }
+  ],
+  "separateProfileWindows": [
+    {
+      "fixture": "dense64",
+      "warmLookup": "LegacyDictionaries",
+      "ticks": [
+        [
+          17,
+          48.293600000000005,
+          0.0821,
+          0.19820000000000002,
+          0.3423,
+          13.6485,
+          9.3604,
+          18.9932,
+          0.5571,
+          5.1043
+        ],
+        [
+          18,
+          44.88,
+          0.024,
+          0.155,
+          0.2737,
+          11.478200000000001,
+          8.2049,
+          18.8641,
+          0.47290000000000004,
+          5.4017
+        ],
+        [
+          19,
+          53.5225,
+          0.027700000000000002,
+          0.2149,
+          0.37270000000000003,
+          15.083,
+          9.329500000000001,
+          21.358700000000002,
+          0.6218,
+          6.5072
+        ],
+        [
+          20,
+          52.074600000000004,
+          0.0651,
+          0.3018,
+          0.43870000000000003,
+          16.0795,
+          9.219800000000001,
+          21.5811,
+          0.5988,
+          3.7832000000000003
+        ],
+        [
+          21,
+          62.325500000000005,
+          0.0359,
+          0.1701,
+          0.3039,
+          13.135100000000001,
+          18.418,
+          25.6448,
+          0.46140000000000003,
+          4.1492
+        ],
+        [
+          22,
+          49.2821,
+          0.030500000000000003,
+          0.1943,
+          0.4771,
+          13.522,
+          8.223600000000001,
+          19.5181,
+          0.8427,
+          6.4675
+        ],
+        [
+          23,
+          50.958600000000004,
+          0.0763,
+          0.2675,
+          0.38070000000000004,
+          15.796800000000001,
+          9.199300000000001,
+          21.0119,
+          0.5858,
+          3.6333
+        ],
+        [
+          24,
+          44.0848,
+          0.060700000000000004,
+          0.2808,
+          0.3194,
+          10.1205,
+          6.487500000000001,
+          19.7937,
+          0.46730000000000005,
+          6.5497000000000005
+        ]
+      ],
+      "meanTotalMilliseconds": 50.6777125,
+      "meanPhaseMilliseconds": {
+        "InputAndCopy": 0.0502875,
+        "Broadphase": 0.222825,
+        "BodyPreparation": 0.3635625,
+        "Collision": 13.607949999999999,
+        "ConstraintPreparation": 9.805375,
+        "Solver": 20.8457,
+        "IntegrationAndValidation": 0.575975,
+        "FinalQuality": 5.199512500000001
+      },
+      "finalPrepareLookups": {
+        "contactLegacyEntries": 937,
+        "contactLookups": 985,
+        "contactHits": 794,
+        "contactMergeComparisons": 0,
+        "surfaceLegacyEntries": 274,
+        "surfaceLookups": 274,
+        "surfaceHits": 210,
+        "surfaceMergeComparisons": 0
+      },
+      "finalSaveSha256": "fa9256270b376eef1799e543307e42346734b4f0eb0c4f0cffc27018eb10b8b5"
+    },
+    {
+      "fixture": "dense64",
+      "warmLookup": "ContactMerge",
+      "ticks": [
+        [
+          17,
+          55.8059,
+          0.0275,
+          0.184,
+          0.40590000000000004,
+          15.552700000000002,
+          10.3962,
+          21.9246,
+          0.7089000000000001,
+          6.598000000000001
+        ],
+        [
+          18,
+          54.9303,
+          0.049,
+          0.2866,
+          0.46240000000000003,
+          18.1583,
+          10.7925,
+          21.241300000000003,
+          0.5659000000000001,
+          3.3673
+        ],
+        [
+          19,
+          39.4369,
+          0.023100000000000002,
+          0.18510000000000001,
+          0.23900000000000002,
+          10.1173,
+          6.2953,
+          19.0697,
+          0.3699,
+          3.133
+        ],
+        [
+          20,
+          41.9866,
+          0.020300000000000002,
+          0.1655,
+          0.2411,
+          11.9597,
+          6.3245000000000005,
+          19.168200000000002,
+          0.37470000000000003,
+          3.7276000000000002
+        ],
+        [
+          21,
+          41.871,
+          0.0235,
+          0.1859,
+          0.31670000000000004,
+          12.6483,
+          6.3823,
+          18.5665,
+          0.48000000000000004,
+          3.2618
+        ],
+        [
+          22,
+          39.0405,
+          0.021400000000000002,
+          0.1597,
+          0.2354,
+          10.270100000000001,
+          6.449400000000001,
+          18.3906,
+          0.36360000000000003,
+          3.1456
+        ],
+        [
+          23,
+          43.2946,
+          0.0198,
+          0.17650000000000002,
+          0.33240000000000003,
+          12.8574,
+          8.3465,
+          17.9342,
+          0.4907,
+          3.1316
+        ],
+        [
+          24,
+          42.207,
+          0.0211,
+          0.1545,
+          0.3196,
+          13.1395,
+          8.3298,
+          16.4831,
+          0.4892,
+          3.2643
+        ]
+      ],
+      "meanTotalMilliseconds": 44.821600000000004,
+      "meanPhaseMilliseconds": {
+        "InputAndCopy": 0.025712500000000003,
+        "Broadphase": 0.18722500000000003,
+        "BodyPreparation": 0.3190625,
+        "Collision": 13.0879125,
+        "ConstraintPreparation": 7.914562500000001,
+        "Solver": 19.097275000000003,
+        "IntegrationAndValidation": 0.48036249999999997,
+        "FinalQuality": 3.7036499999999997
+      },
+      "finalPrepareLookups": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 985,
+        "contactHits": 794,
+        "contactMergeComparisons": 1128,
+        "surfaceLegacyEntries": 274,
+        "surfaceLookups": 274,
+        "surfaceHits": 210,
+        "surfaceMergeComparisons": 0
+      },
+      "finalSaveSha256": "fa9256270b376eef1799e543307e42346734b4f0eb0c4f0cffc27018eb10b8b5"
+    },
+    {
+      "fixture": "dense64",
+      "warmLookup": "ContactAndSurfaceMerge",
+      "ticks": [
+        [
+          17,
+          40.033500000000004,
+          0.0205,
+          0.155,
+          0.24860000000000002,
+          10.247900000000001,
+          8.1488,
+          17.7829,
+          0.3643,
+          3.0608
+        ],
+        [
+          18,
+          39.7813,
+          0.0182,
+          0.1995,
+          0.3095,
+          10.6213,
+          6.2075000000000005,
+          18.4507,
+          0.4671,
+          3.5026
+        ],
+        [
+          19,
+          41.995400000000004,
+          0.0206,
+          0.1764,
+          0.3115,
+          12.7234,
+          7.7235000000000005,
+          17.3096,
+          0.47050000000000003,
+          3.2562
+        ],
+        [
+          20,
+          40.6674,
+          0.0229,
+          0.17650000000000002,
+          0.308,
+          10.6392,
+          6.4081,
+          18.526,
+          0.5754,
+          4.0062
+        ],
+        [
+          21,
+          40.8631,
+          0.021,
+          0.1688,
+          0.2335,
+          9.897,
+          6.423,
+          17.110400000000002,
+          0.4587,
+          6.5455000000000005
+        ],
+        [
+          22,
+          39.732600000000005,
+          0.0392,
+          0.3004,
+          0.29710000000000003,
+          12.0861,
+          6.1839,
+          17.3317,
+          0.35650000000000004,
+          3.1335
+        ],
+        [
+          23,
+          42.0768,
+          0.0179,
+          0.19290000000000002,
+          0.2303,
+          9.860700000000001,
+          6.2202,
+          18.479200000000002,
+          0.46140000000000003,
+          6.610600000000001
+        ],
+        [
+          24,
+          37.7419,
+          0.0374,
+          0.2931,
+          0.301,
+          10.6606,
+          6.1364,
+          16.7303,
+          0.3512,
+          3.2292
+        ]
+      ],
+      "meanTotalMilliseconds": 40.3615,
+      "meanPhaseMilliseconds": {
+        "InputAndCopy": 0.0247125,
+        "Broadphase": 0.20782500000000004,
+        "BodyPreparation": 0.2799375,
+        "Collision": 10.842025000000001,
+        "ConstraintPreparation": 6.681425000000001,
+        "Solver": 17.7151,
+        "IntegrationAndValidation": 0.4381375,
+        "FinalQuality": 4.168075
+      },
+      "finalPrepareLookups": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 985,
+        "contactHits": 794,
+        "contactMergeComparisons": 1128,
+        "surfaceLegacyEntries": 0,
+        "surfaceLookups": 274,
+        "surfaceHits": 210,
+        "surfaceMergeComparisons": 338
+      },
+      "finalSaveSha256": "fa9256270b376eef1799e543307e42346734b4f0eb0c4f0cffc27018eb10b8b5"
+    },
+    {
+      "fixture": "ragdoll4",
+      "warmLookup": "LegacyDictionaries",
+      "ticks": [
+        [
+          17,
+          5.4049000000000005,
+          0.0118,
+          0.0516,
+          0.2335,
+          0.2723,
+          1.5395,
+          2.8296,
+          0.3294,
+          0.1351
+        ],
+        [
+          18,
+          4.2968,
+          0.0086,
+          0.0477,
+          0.1466,
+          0.1883,
+          1.0281,
+          2.512,
+          0.23120000000000002,
+          0.1331
+        ],
+        [
+          19,
+          7.5802000000000005,
+          0.010700000000000001,
+          0.046400000000000004,
+          0.319,
+          0.4037,
+          2.4302,
+          3.6020000000000003,
+          0.5614,
+          0.2043
+        ],
+        [
+          20,
+          5.781000000000001,
+          0.0151,
+          0.06380000000000001,
+          0.2164,
+          0.2873,
+          1.6475000000000002,
+          3.0865,
+          0.32480000000000003,
+          0.1381
+        ],
+        [
+          21,
+          4.6355,
+          0.0224,
+          0.0523,
+          0.15710000000000002,
+          0.2026,
+          1.1611,
+          2.6719,
+          0.2328,
+          0.1343
+        ],
+        [
+          22,
+          4.6067,
+          0.0091,
+          0.0526,
+          0.1454,
+          0.19840000000000002,
+          1.1320000000000001,
+          2.7007000000000003,
+          0.2348,
+          0.1326
+        ],
+        [
+          23,
+          5.4226,
+          0.0098,
+          0.052700000000000004,
+          0.20400000000000001,
+          0.26580000000000004,
+          1.5367000000000002,
+          2.8786,
+          0.33480000000000004,
+          0.1386
+        ],
+        [
+          24,
+          5.6943,
+          0.0148,
+          0.042100000000000005,
+          0.1952,
+          0.26890000000000003,
+          1.5372000000000001,
+          3.1682,
+          0.32630000000000003,
+          0.1399
+        ]
+      ],
+      "meanTotalMilliseconds": 5.42775,
+      "meanPhaseMilliseconds": {
+        "InputAndCopy": 0.0127875,
+        "Broadphase": 0.05115000000000001,
+        "BodyPreparation": 0.20215,
+        "Collision": 0.2609125,
+        "ConstraintPreparation": 1.5015375,
+        "Solver": 2.9311875,
+        "IntegrationAndValidation": 0.3219375,
+        "FinalQuality": 0.1445
+      },
+      "finalPrepareLookups": {
+        "contactLegacyEntries": 8,
+        "contactLookups": 8,
+        "contactHits": 8,
+        "contactMergeComparisons": 0,
+        "surfaceLegacyEntries": 8,
+        "surfaceLookups": 8,
+        "surfaceHits": 8,
+        "surfaceMergeComparisons": 0
+      },
+      "finalSaveSha256": "77ba2054b64695d532b9cd41d5407611d1432e3f0e274b4ab451ce88a11066e8"
+    },
+    {
+      "fixture": "ragdoll4",
+      "warmLookup": "ContactMerge",
+      "ticks": [
+        [
+          17,
+          4.6368,
+          0.0097,
+          0.0511,
+          0.1558,
+          0.2006,
+          1.0348,
+          2.8172,
+          0.23320000000000002,
+          0.1328
+        ],
+        [
+          18,
+          4.9972,
+          0.0109,
+          0.0478,
+          0.1567,
+          0.2084,
+          1.0968,
+          3.1002,
+          0.2439,
+          0.1313
+        ],
+        [
+          19,
+          3.9727,
+          0.0122,
+          0.042800000000000005,
+          0.1471,
+          0.194,
+          1.1245,
+          2.0889,
+          0.2325,
+          0.12940000000000002
+        ],
+        [
+          20,
+          3.906,
+          0.01,
+          0.0506,
+          0.1464,
+          0.20020000000000002,
+          1.121,
+          2.0121,
+          0.23450000000000001,
+          0.1301
+        ],
+        [
+          21,
+          4.2114,
+          0.0161,
+          0.052700000000000004,
+          0.15480000000000002,
+          0.2041,
+          1.2648000000000001,
+          2.1449000000000003,
+          0.2388,
+          0.1343
+        ],
+        [
+          22,
+          3.9007,
+          0.008700000000000001,
+          0.0492,
+          0.14500000000000002,
+          0.1963,
+          1.1301,
+          2.0034,
+          0.2306,
+          0.1359
+        ],
+        [
+          23,
+          4.332,
+          0.0097,
+          0.0409,
+          0.1429,
+          0.1976,
+          1.1232,
+          2.4486000000000003,
+          0.234,
+          0.1337
+        ],
+        [
+          24,
+          4.6356,
+          0.0119,
+          0.0523,
+          0.1577,
+          0.21760000000000002,
+          1.1257000000000001,
+          2.693,
+          0.2416,
+          0.13440000000000002
+        ]
+      ],
+      "meanTotalMilliseconds": 4.32405,
+      "meanPhaseMilliseconds": {
+        "InputAndCopy": 0.01115,
+        "Broadphase": 0.048425,
+        "BodyPreparation": 0.1508,
+        "Collision": 0.20235,
+        "ConstraintPreparation": 1.1276125000000001,
+        "Solver": 2.4135375000000003,
+        "IntegrationAndValidation": 0.2361375,
+        "FinalQuality": 0.1327375
+      },
+      "finalPrepareLookups": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 8,
+        "contactHits": 8,
+        "contactMergeComparisons": 8,
+        "surfaceLegacyEntries": 8,
+        "surfaceLookups": 8,
+        "surfaceHits": 8,
+        "surfaceMergeComparisons": 0
+      },
+      "finalSaveSha256": "77ba2054b64695d532b9cd41d5407611d1432e3f0e274b4ab451ce88a11066e8"
+    },
+    {
+      "fixture": "ragdoll4",
+      "warmLookup": "ContactAndSurfaceMerge",
+      "ticks": [
+        [
+          17,
+          4.8432,
+          0.011600000000000001,
+          0.047900000000000005,
+          0.1519,
+          0.2893,
+          1.0528,
+          2.6415,
+          0.3468,
+          0.29910000000000003
+        ],
+        [
+          18,
+          5.071000000000001,
+          0.0211,
+          0.0766,
+          0.2081,
+          0.2477,
+          1.4012,
+          2.7363,
+          0.24150000000000002,
+          0.137
+        ],
+        [
+          19,
+          5.3174,
+          0.0137,
+          0.041,
+          0.2033,
+          0.26280000000000003,
+          1.4663000000000002,
+          2.8647,
+          0.3332,
+          0.131
+        ],
+        [
+          20,
+          4.8139,
+          0.010700000000000001,
+          0.051500000000000004,
+          0.1408,
+          0.194,
+          1.0915000000000001,
+          2.958,
+          0.2306,
+          0.1361
+        ],
+        [
+          21,
+          6.1568000000000005,
+          0.018600000000000002,
+          0.0434,
+          0.2519,
+          0.3254,
+          1.9507,
+          3.0180000000000002,
+          0.41150000000000003,
+          0.1358
+        ],
+        [
+          22,
+          6.7064,
+          0.0111,
+          0.0522,
+          0.2534,
+          0.3791,
+          1.9444000000000001,
+          3.2414,
+          0.49760000000000004,
+          0.3256
+        ],
+        [
+          23,
+          6.363,
+          0.0198,
+          0.0745,
+          0.2399,
+          0.3549,
+          1.9280000000000002,
+          2.9001,
+          0.6986,
+          0.14500000000000002
+        ],
+        [
+          24,
+          4.8452,
+          0.0187,
+          0.0522,
+          0.1442,
+          0.2019,
+          1.1342,
+          2.9133,
+          0.24100000000000002,
+          0.13870000000000002
+        ]
+      ],
+      "meanTotalMilliseconds": 5.5146125,
+      "meanPhaseMilliseconds": {
+        "InputAndCopy": 0.0156625,
+        "Broadphase": 0.05491250000000001,
+        "BodyPreparation": 0.19918750000000002,
+        "Collision": 0.2818875,
+        "ConstraintPreparation": 1.4961375000000001,
+        "Solver": 2.9091625,
+        "IntegrationAndValidation": 0.3751,
+        "FinalQuality": 0.18103750000000002
+      },
+      "finalPrepareLookups": {
+        "contactLegacyEntries": 0,
+        "contactLookups": 8,
+        "contactHits": 8,
+        "contactMergeComparisons": 8,
+        "surfaceLegacyEntries": 0,
+        "surfaceLookups": 8,
+        "surfaceHits": 8,
+        "surfaceMergeComparisons": 8
+      },
+      "finalSaveSha256": "77ba2054b64695d532b9cd41d5407611d1432e3f0e274b4ab451ce88a11066e8"
+    }
+  ],
+  "counterScope": "FinalPrepare counters sample the accepted solver\u0027s last successful Prepare phase, not full Tick work. Main window sums add that sample per measured Tick. Counters stay outside Save/Statistics.",
+  "scope": "Same frozen product LegacyDictionaries\u2192ContactMerge\u2192ContactAndSurfaceMerge, all Surface/Swept/LocalBlocks/Colored Jobs4 with earlier exact optimizations retained, warm16/measure16 naturalGC/JIT. Main clocks disabled; raw samples/all-thread allocation retained. Opposite-variant exact final Save/all-statistics replay and independent every measured-Tick quality outside timing. Separate warm16/profile8 diagnosis: ConstraintPreparation includes WarmStart, Solver includes scheduler wait and warm-state finish, FinalQuality remains legacy fresh geometry. Rag4 without eligible contacts is a no-op negative control. Canonical ascending merge replaces only dictionary warm indexing/lookup, numerical acceptance/order/fallback stay unchanged. No pure arithmetic attribution, SIMD or long-term/host64Hz certification.",
+  "status": "passed"
+}

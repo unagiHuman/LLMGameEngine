@@ -1,0 +1,8 @@
+error: unexpected argument '--permission-profile' found
+
+  tip: to pass '--permission-profile' as a value, use '-- --permission-profile'
+
+Usage: codex [OPTIONS] [PROMPT]
+       codex [OPTIONS] <COMMAND> [ARGS]
+
+For more information, try '--help'.

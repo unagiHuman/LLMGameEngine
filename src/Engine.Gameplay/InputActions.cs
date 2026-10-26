@@ -9,9 +9,18 @@ public sealed record InputActionBinding(string Action, InputSource Source, strin
     InputActionMode Mode = InputActionMode.Button, int Minimum = 0, int Maximum = 1,
     int Deadzone = 0, int Polarity = 1);
 public sealed record InputControlSample(InputSource Source, string Device, string Control, int Value);
+/// <summary>Immutable action state for one snapshot. Active is the held/nonzero value; there is no Held property.
+/// Pressed and Released are accumulated edges since the previous snapshot, so a same-frame tap can set both.
+/// Repeated reads do not consume edges. The next TakeSnapshot clears edges, retaining Active while held.
+/// Cancelled marks input cancellation (focus loss / disconnect), which can also release the action.</summary>
+/// <param name="ValueRaw">Aggregated Q32.32 value; nonzero means Active.</param>
+/// <param name="Pressed">An activation edge occurred since the previous snapshot.</param>
+/// <param name="Released">A release edge occurred since the previous snapshot.</param>
+/// <param name="Cancelled">The input source was cancelled.</param>
 public readonly record struct InputActionState(long ValueRaw, bool Pressed, bool Released, bool Cancelled)
 {
     public float Value => (float)((double)ValueRaw / Fix64.Scale);
+    /// <summary>Held state: true when ValueRaw is nonzero. Use Active instead of a nonexistent Held member.</summary>
     public bool Active => ValueRaw != 0;
 }
 
@@ -30,6 +39,16 @@ public sealed class InputActionSnapshot
 /// Each source/device/control has independent state. Snapshots clear edges/deltas, never held values.</summary>
 public sealed class InputActionMap
 {
+    /// <summary>Existing total binding capacity, across every source/action in one map.</summary>
+    public const int MaximumBindings = 256;
+    public int BindingCount => bindings.Length;
+    public int RemainingBindingCapacity => MaximumBindings - bindings.Length;
+    /// <summary>Check the proposed total before constructing a map. Does not validate each binding or change an existing map.</summary>
+    public static void ValidateBindingCount(int count)
+    {
+        if (count is < 1 or > MaximumBindings)
+            throw new GameException("ACTION_BINDINGS_LIMIT", $"currentCount={count}; minimum=1; maximum={MaximumBindings}; units=bindings per map. Check the full candidate count with InputActionMap.ValidateBindingCount before construction; no clipping occurs.");
+    }
     private readonly InputActionBinding[] bindings;
     private readonly Dictionary<(InputSource Source, string Device, string Control), int> controls = [];
     private readonly Dictionary<string, InputActionMode> modes = new(StringComparer.Ordinal);
@@ -40,7 +59,7 @@ public sealed class InputActionMap
     {
         ArgumentNullException.ThrowIfNull(bindings);
         this.bindings = bindings.ToArray();
-        if (this.bindings.Length is < 1 or > 256) throw new GameException("ACTION_BINDINGS_LIMIT");
+        ValidateBindingCount(this.bindings.Length);
         var unique = new HashSet<(string, InputSource, string)>();
         foreach (var binding in this.bindings)
         {

@@ -3,7 +3,22 @@ using Engine.Rendering;
 
 namespace Engine.Assets;
 
-public sealed class TextAssetException(string code) : Exception(code) { public string Code { get; } = code; }
+public sealed class TextAssetException : Exception
+{
+    public string Code { get; }
+    /// <summary>Original minimum-font advice, including required dimensions and any certified canvas suggestion.</summary>
+    public TextFitAdvice? Advice { get; }
+    /// <summary>Preserve the complete diagnostic and structured advice when the caller cannot adopt its canvas.</summary>
+    public TextAssetException(TextFitAdvice advice) : base(advice?.Message)
+    {
+        ArgumentNullException.ThrowIfNull(advice);
+        if (advice.Fits) throw new ArgumentException("Expected failed text advice.", nameof(advice));
+        Code = advice.Code ?? "TEXT_LAYOUT_OVERFLOW";
+        Advice = advice;
+    }
+    public TextAssetException(string code) : this(code, null) { }
+    public TextAssetException(string code, string? detail) : base(detail is null ? code : code + ": " + detail) { Code = code; }
+}
 public enum TextAlignment { Leading, Trailing, Center }
 public enum TextDirection { LeftToRight, RightToLeft }
 public enum TextFontStyle { Normal, Oblique, Italic }
@@ -13,13 +28,36 @@ public sealed record TextCookOptions(string FontFamily = "Yu Gothic UI", float F
     TextDirection Direction = TextDirection.LeftToRight, int Weight = 400, TextFontStyle Style = TextFontStyle.Normal,
     string Locale = "ja-jp", bool AllowClipping = false)
 {
-    internal void Validate()
+    public const int MaximumCanvasDimension = 1024;
+    /// <summary>Validate canvas/font/padding options before Measure/Fit/Cook, with no native layout or texture allocation.
+    /// Width/Height remain 1..1024 pixels; this checks options only, not whether a string fits.</summary>
+    public void Validate()
     {
-        if (!TextAsset.ValidString(FontFamily, 128, false) || !TextAsset.ValidString(Locale, 85, false)
-            || !float.IsFinite(FontSize) || FontSize is < 1 or > 256 || Width is < 1 or > 1024 || Height is < 1 or > 1024
-            || Padding < 0 || Padding > 128 || 2 * Padding >= Width || 2 * Padding >= Height || Weight is < 100 or > 900
-            || !Enum.IsDefined(Alignment) || !Enum.IsDefined(Direction) || !Enum.IsDefined(Style)) throw new TextAssetException("TEXT_OPTIONS");
+        static void Require(bool valid, string field, object? value, string allowed)
+        {
+            if (!valid) throw new TextAssetException("TEXT_OPTIONS", $"{field}={value ?? "null"}; allowed={allowed}");
+        }
+        Require(TextAsset.ValidString(FontFamily, 128, false), nameof(FontFamily), FontFamily, "nonblank valid UTF-16, length 1..128");
+        Require(TextAsset.ValidString(Locale, 85, false), nameof(Locale), Locale, "nonblank valid UTF-16, length 1..85");
+        Require(float.IsFinite(FontSize) && FontSize is >= 1 and <= 256, nameof(FontSize), FontSize, "finite 1..256 pixels");
+        Require(Width is >= 1 and <= MaximumCanvasDimension, nameof(Width), Width, "1..1024 pixels");
+        Require(Height is >= 1 and <= MaximumCanvasDimension, nameof(Height), Height, "1..1024 pixels");
+        Require(Padding is >= 0 and <= 128 && 2 * Padding < Width && 2 * Padding < Height, nameof(Padding), Padding, $"0..128; 2*Padding < Width={Width} and Height={Height}");
+        Require(Weight is >= 100 and <= 900, nameof(Weight), Weight, "100..900");
+        Require(Enum.IsDefined(Alignment), nameof(Alignment), Alignment, "Leading|Trailing|Center");
+        Require(Enum.IsDefined(Direction), nameof(Direction), Direction, "LeftToRight|RightToLeft");
+        Require(Enum.IsDefined(Style), nameof(Style), Style, "Normal|Oblique|Italic");
     }
+}
+/// <summary>DirectWrite measurement at the supplied canvas / wrapping width, including padding and glyph overhang.
+/// Required dimensions describe the logical/ink extent including padding; Fits also checks overhang against each canvas edge.
+/// Fonts and fallback match Cook on this machine; measuring retains no native font handles.</summary>
+public sealed record TextMeasurement(int RequiredWidth, int RequiredHeight, int ProvidedWidth, int ProvidedHeight, int LineCount, bool Fits)
+{
+    public float LeftOverhang { get; init; }
+    public float TopOverhang { get; init; }
+    public float RightOverhang { get; init; }
+    public float BottomOverhang { get; init; }
 }
 public sealed record TextLineMetrics(int Utf16Length, int TrailingWhitespaceLength, int NewlineLength, float Height, float Baseline);
 public sealed record TextLayoutMetrics(float Width, float WidthIncludingTrailingWhitespace, float Height, int LineCount,

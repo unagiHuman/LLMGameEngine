@@ -1,0 +1,95 @@
+{
+  "status": "complete",
+  "decision": "rejected for normal adoption",
+  "reason": "Small one-window time differences (Core1.5/3.1%, Native0.8/1.9%) with allocation regression; added cache complexity not justified. Exact numerical agreement passed. Restore predecessor production byte-for-byte after provenance audit.",
+  "baseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+  "oldChecks": 152,
+  "newChecks": 210,
+  "fullAuthorityEntries": 101,
+  "coreNativeAuthorityEqual": true,
+  "performance": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "fixture": "dense64",
+      "meanMilliseconds": 50.217081250000014,
+      "p95Milliseconds": 66.723,
+      "maxMilliseconds": 69.4937,
+      "allocatedBytesPerTick": 10187780.5,
+      "exceed15_625": 32
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "fixture": "dense64-moving",
+      "meanMilliseconds": 58.995259375,
+      "p95Milliseconds": 61.147,
+      "maxMilliseconds": 76.6973,
+      "allocatedBytesPerTick": 9518039.75,
+      "exceed15_625": 32
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "fixture": "dense64",
+      "meanMilliseconds": 49.486684374999996,
+      "p95Milliseconds": 66.663,
+      "maxMilliseconds": 69.6614,
+      "allocatedBytesPerTick": 10500596,
+      "exceed15_625": 32
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "fixture": "dense64-moving",
+      "meanMilliseconds": 57.140303125,
+      "p95Milliseconds": 59.1198,
+      "maxMilliseconds": 59.3904,
+      "allocatedBytesPerTick": 9711054,
+      "exceed15_625": 32
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "fixture": "dense64",
+      "meanMilliseconds": 89.36325625,
+      "p95Milliseconds": 93.2496,
+      "maxMilliseconds": 93.5773,
+      "allocatedBytesPerTick": 10402506.75,
+      "exceed15_625": 32
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "fixture": "dense64-moving",
+      "meanMilliseconds": 103.39669375,
+      "p95Milliseconds": 105.1661,
+      "maxMilliseconds": 125.566,
+      "allocatedBytesPerTick": 9654607,
+      "exceed15_625": 32
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "fixture": "dense64",
+      "meanMilliseconds": 88.674715625,
+      "p95Milliseconds": 91.9003,
+      "maxMilliseconds": 92.4146,
+      "allocatedBytesPerTick": 10431562.75,
+      "exceed15_625": 32
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "fixture": "dense64-moving",
+      "meanMilliseconds": 101.45001875,
+      "p95Milliseconds": 105.8092,
+      "maxMilliseconds": 107.4766,
+      "allocatedBytesPerTick": 9684814.25,
+      "exceed15_625": 32
+    }
+  ],
+  "candidateSourceEvidence": "Before explicit rollback",
+  "costGuardFailure": "First Native Cost selected Core verification run name for Native guard; stopped before benchmark. native-cost uses matching Native quality; only one real Native pair executed.",
+  "dense64HzAchieved": false
+}

@@ -1,0 +1,161 @@
+--- /dev/null
++++ b/src/Engine.Physics.RiceProbe/Program.GuardProofFixtures.cs
+@@ -0,0 +1,148 @@
++using System.Globalization;
++using System.Numerics;
++using System.Reflection;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Engine.Physics.Grains;
++
++internal sealed record RiceGuardProofFixtureReport(bool Passed, int PolynomialCases, int GeometricEvaluations,
++    int FallbackCases, int TraceCases, string[] Failures);
++[JsonSerializable(typeof(RiceGuardProofFixtureReport))]
++internal partial class RiceGuardProofJson : JsonSerializerContext { }
++
++internal static partial class Program
++{
++    private delegate bool GuardClosedDelegate(GrainVector q0, GrainVector q1, long u0, long u1, long allowed);
++    private delegate void GuardCoefficientDelegate(GrainVector q0, GrainVector q1, long u0, long u1, long allowed, Span<Int128> coefficients);
++    private delegate void GuardBernsteinDelegate(Span<Int128> coefficients);
++    private delegate bool GuardSweepDelegate(GrainVector point, GrainVector move, GrainBowlPose first, GrainBowlPose last,
++        long initialRadius, int slot, long clock, long start, int width);
++
++    private static int RunGuardProofFixtures(string output)
++    {
++        const long s = 65536, r = 10 * s, radius = 9707, margin = 256;
++        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
++        const BindingFlags statics = BindingFlags.Static | BindingFlags.NonPublic;
++        var failures = new List<string>(); int cases = 0, evaluations = 0, fallbacks = 0, traces = 0;
++        void Check(bool value, string name) { if (!value && failures.Count < 40) failures.Add(name); }
++        var world = new RiceGrainWorld(8, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 50,
++            RiceBowlMotionProfile.TickAligned50, RiceAdaptiveSolverProfile.Refined);
++        var type = typeof(RiceGrainWorld);
++        var closed = type.GetMethod("RefinedBowlClosedCover", instance)!.CreateDelegate<GuardClosedDelegate>(world);
++        var coefficients = type.GetMethod("RefinedBowlPolynomialCoefficients", statics)!.CreateDelegate<GuardCoefficientDelegate>();
++        var toBernstein = type.GetMethod("RefinedBowlToBernstein", statics)!.CreateDelegate<GuardBernsteinDelegate>();
++        var sweep = type.GetMethod("TryRefinedBowlSweepProof", instance)!.CreateDelegate<GuardSweepDelegate>(world);
++        var poseMethod = type.GetMethod("FixedPoseAt", instance)!;
++        GrainBowlPose Pose(RiceGrainWorld target, long clock, long start) => (GrainBowlPose)poseMethod.Invoke(target, [clock, start])!;
++
++        // Direct rational geometry, scaled by denominator^4. This does not
++        // use the production coefficient expansion or integer scalar type.
++        static BigInteger Direct(GrainVector q0, GrainVector q1, long u0, long u1, long allowed, int n, int denominator)
++        {
++            BigInteger d = denominator;
++            BigInteger x = (BigInteger)q0.XRaw * d + (BigInteger)(q1.XRaw - q0.XRaw) * n;
++            BigInteger y = (BigInteger)q0.YRaw * d + (BigInteger)(q1.YRaw - q0.YRaw) * n;
++            BigInteger z = (BigInteger)q0.ZRaw * d + (BigInteger)(q1.ZRaw - q0.ZRaw) * n;
++            BigInteger u = (BigInteger)u0 * d + (BigInteger)(u1 - u0) * n, d2 = d * d;
++            return (x * x + y * y + z * z + ((BigInteger)r * r - (BigInteger)allowed * allowed) * d2)
++                * ((BigInteger)s * s * d2 + u * u) + (BigInteger)4 * r * s * u * x * d2
++                - (BigInteger)2 * r * ((BigInteger)s * s * d2 - u * u) * y * d;
++        }
++        static BigInteger[] OraclePower(GrainVector q0, GrainVector q1, long u0, long u1, long allowed)
++        {
++            // Newton forward interpolation through five exact geometric
++            // evaluations at 0,1/4,1/2,3/4,1. This is independent of the
++            // production's c0/c1/c2 expansion.
++            BigInteger[] values = Enumerable.Range(0, 5).Select(i => Direct(q0, q1, u0, u1, allowed, i, 4)).ToArray();
++            BigInteger[] numerator = new BigInteger[5], falling = [1, 0, 0, 0, 0];
++            int[] factorial = [1, 1, 2, 6, 24];
++            for (int k = 0; k < 5; k++)
++            {
++                for (int j = 0; j < 5; j++) numerator[j] += values[0] * (24 / factorial[k]) * falling[j];
++                for (int j = 0; j < 4 - k; j++) values[j] = values[j + 1] - values[j];
++                for (int j = 4; j >= 0; j--) falling[j] = (j == 0 ? 0 : 4 * falling[j - 1]) - k * falling[j];
++            }
++            return numerator.Select(v => {
++                var quotient = BigInteger.DivRem(v, 24 * 256, out var remainder);
++                if (remainder != 0) throw new InvalidOperationException("GUARD_ORACLE_INTERPOLATION");
++                return quotient;
++            }).ToArray();
++        }
++        static BigInteger[] OracleBernstein(BigInteger[] a) => [12 * a[0], 12 * a[0] + 3 * a[1],
++            12 * a[0] + 6 * a[1] + 2 * a[2], 12 * a[0] + 9 * a[1] + 6 * a[2] + 3 * a[3],
++            12 * a.Aggregate(BigInteger.Zero, (x,y) => x+y)];
++        void Polynomial(GrainVector q0, GrainVector q1, long u0, long u1, long allowed, string name, bool? expected = null)
++        {
++            var reference = OraclePower(q0, q1, u0, u1, allowed); evaluations += 5;
++            Span<Int128> actual = stackalloc Int128[5]; coefficients(q0, q1, u0, u1, allowed, actual);
++            for (int i = 0; i < 5; i++) Check((BigInteger)actual[i] == reference[i], name + "-power-" + i);
++            for (int n = 0; n <= 8; n++)
++            {
++                BigInteger value = 0;
++                for (int i = 0; i < 5; i++) value += reference[i] * BigInteger.Pow(n, i) * BigInteger.Pow(8, 4 - i);
++                Check(value == Direct(q0, q1, u0, u1, allowed, n, 8), name + "-geometry-" + n); evaluations++;
++            }
++            var bernstein = OracleBernstein(reference); toBernstein(actual);
++            for (int i = 0; i < 5; i++) Check((BigInteger)actual[i] == bernstein[i], name + "-bernstein-" + i);
++            bool oracle = bernstein.All(v => v <= 0), result = closed(q0, q1, u0, u1, allowed);
++            Check(result == oracle && (expected is null || result == expected), name + "-closed"); cases++;
++        }
++        long a = r - radius - margin;
++        Polynomial(new(0, s, 0), new(0, s, 0), 0, 0, a, "static-inside", true);
++        Polynomial(new(0, r - a, 0), new(0, r - a, 0), 0, 0, a, "zero-boundary", true);
++        Polynomial(new(0, r - a - 1, 0), new(0, r - a - 1, 0), 0, 0, a, "one-raw-outside", false);
++        Polynomial(new(-16*s, -16*s, -16*s), new(16*s, 16*s, 16*s), -s/4, s/4, r, "maximum-coefficient-domain");
++        long near = r - a + s / 100;
++        Polynomial(new(8 * near / 17, 15 * near / 17, 0), new(-8 * near / 17, 15 * near / 17, 0), -s/4, s/4, a,
++            "endpoints-inside-interior-unsafe", false);
++        var random = new Random(1729);
++        for (int i = 0; i < 128; i++)
++        {
++            GrainVector V() => new(random.NextInt64(-16*s, 16*s+1), random.NextInt64(-16*s, 16*s+1), random.NextInt64(-16*s, 16*s+1));
++            Polynomial(V(), V(), random.NextInt64(-s/4, s/4+1), random.NextInt64(-s/4, s/4+1), random.NextInt64(1, r+1), "random-" + i);
++        }
++        foreach (var bad in new[] {
++            (new GrainVector(long.MinValue, 0, 0), new GrainVector(0,s,0), 0L, 0L, a),
++            (new GrainVector(0,s,0), new GrainVector(16*s+1,s,0), 0L, 0L, a),
++            (new GrainVector(0,s,0), new GrainVector(0,s,0), -s/4-1, 0L, a),
++            (new GrainVector(0,s,0), new GrainVector(0,s,0), 0L, s/4+1, a),
++            (new GrainVector(0,s,0), new GrainVector(0,s,0), 0L, 0L, 0L),
++            (new GrainVector(0,s,0), new GrainVector(0,s,0), 0L, 0L, r+1) })
++        { Check(!closed(bad.Item1,bad.Item2,bad.Item3,bad.Item4,bad.Item5), "domain-fallback"); fallbacks++; }
++
++        var active = (bool[])type.GetField("activePersistentFlags", instance)!.GetValue(world)!; active[0] = true;
++        long internalDepth = (long)type.GetField("InternalDepth", statics)!.GetRawConstantValue()!;
++        Check(internalDepth == 1630, "trace-internal-depth-contract");
++        // Four unique Refined postguard records from the original measured
++        // trace. They are exact inputs, not newly generated success examples.
++        foreach (var row in new[] {
++            (new GrainVector(-103160,23751,-58659),new GrainVector(-98945,15588,-59806),-1092L,1092L,110L,100L,646173L),
++            (new GrainVector(-186891,33543,-61139),new GrainVector(-183085,18584,-58550),1092L,3276L,111L,100L,645904L),
++            (new GrainVector(-172723,39363,24999),new GrainVector(-169115,25703,26007),-1092L,1092L,210L,200L,646131L),
++            (new GrainVector(-180170,30605,-51937),new GrainVector(-174533,16484,-50089),1092L,3276L,211L,200L,646250L) })
++        {
++            Polynomial(row.Item1,row.Item2,row.Item3,row.Item4,r-radius+internalDepth-margin,"trace-"+row.Item5,true);
++            long clock = row.Item5*s; var first = Pose(world,clock,row.Item6); var last = Pose(world,clock+s,row.Item6);
++            var point = row.Item1+first.Position; var move = row.Item2-row.Item1+last.Position-first.Position;
++            Check(sweep(point,move,first,last,row.Item7,0,clock,row.Item6,(int)s), "trace-entry-"+row.Item5); traces++;
++            Check(!sweep(point,move,first,last,row.Item7,-1,clock,row.Item6,(int)s), "unprepared-no-depth"); fallbacks++;
++            Check(!sweep(point,move,first,last,r+1,0,clock,row.Item6,(int)s), "exterior-no-depth"); fallbacks++;
++            active[0] = false;
++            Check(!sweep(point,move,first,last,row.Item7,0,clock,row.Item6,(int)s), "inactive-no-depth"); fallbacks++;
++            active[0] = true;
++        }
++        var p0 = Pose(world,100*s,100); var p1 = Pose(world,101*s,100);
++        foreach (var bad in new[] { (100*s,100L,0), (100*s,100L,-1), (100*s,100L,(int)s+1),
++            (100*s,-1L,(int)s), (100*s-1,100L,(int)s), (125*s,100L,(int)s), (111*s+s/2,100L,(int)s) })
++        { Check(!sweep(new(0,s,0),default,p0,p1,0,-1,bad.Item1,bad.Item2,bad.Item3), "key-clock-fallback"); fallbacks++; }
++        var compatible = new RiceGrainWorld(8,RiceSolverMode.SphereAdaptive,RiceCollisionShape.Sphere,50);
++        var compatibleSweep = type.GetMethod("TryRefinedBowlSweepProof",instance)!.CreateDelegate<GuardSweepDelegate>(compatible);
++        byte[] before = compatible.Save();
++        Check(!compatibleSweep(new(0,s,0),default,p0,p1,0,-1,100*s,100,(int)s)
++            && compatible.Save().AsSpan().SequenceEqual(before), "compatible-remains-disabled"); fallbacks++;
++        var report = new RiceGuardProofFixtureReport(failures.Count == 0,cases,evaluations,fallbacks,traces,failures.ToArray());
++        File.WriteAllText(Path.Combine(output,"guard-proof-fixtures.json"),JsonSerializer.Serialize(report,RiceGuardProofJson.Default.RiceGuardProofFixtureReport));
++        Console.WriteLine($"guard proof {report.Passed} polynomial={cases} evaluations={evaluations} fallbacks={fallbacks} trace={traces}");
++        return report.Passed ? 0 : 1;
++    }
++}
+--- a/src/Engine.Physics.RiceProbe/Program.RefinedFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.RefinedFixtures.cs
+@@ -13,6 +13,7 @@
+ {
+     private static int RunRefinedFixtures(string output)
+     {
++        if (RunGuardProofFixtures(output) != 0) return 1;
+         const long unit = 65536;
+         const BindingFlags access = BindingFlags.Instance | BindingFlags.NonPublic;
+         var failures = new List<string>();

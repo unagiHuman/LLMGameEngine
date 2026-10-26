@@ -11,19 +11,34 @@ public static class MaterialProgramLibraryJson
         path=Path.GetFullPath(path);var info=new FileInfo(path);if(!info.Exists||info.Length is <=0 or >1048576)throw new RenderContractException("MATERIAL_LIBRARY_SIZE");
         return Read(File.ReadAllBytes(path),Path.GetDirectoryName(path)!);
     }
-    internal static MaterialProgramLibrary Read(byte[] bytes,string baseDirectory,Func<string,MaterialShaderPackage>? programResolver=null,Func<string,Texture2DAsset>? textureResolver=null,Func<string,TextureCubeAsset>? cubeResolver=null)
+    public static MaterialProgramLibrary Load(string path,RenderBudgetPolicy budget)
+    {
+        ArgumentNullException.ThrowIfNull(budget);path=Path.GetFullPath(path);budget.ValidateInput(new FileInfo(path).Length);
+        return Read(File.ReadAllBytes(path),Path.GetDirectoryName(path)!,budget:budget);
+    }
+    internal static MaterialProgramLibrary Read(byte[] bytes,string baseDirectory,Func<string,MaterialShaderPackage>? programResolver=null,Func<string,Texture2DAsset>? textureResolver=null,Func<string,TextureCubeAsset>? cubeResolver=null,RenderBudgetPolicy? budget=null,bool extended=false)
     {
         programResolver??=p=>MaterialShaderPackage.Load(Path.GetFullPath(p,baseDirectory));textureResolver??=p=>{var info=new FileInfo(Path.GetFullPath(p,baseDirectory));if(!info.Exists||info.Length is <=0 or >1048576)throw new RenderContractException("MATERIAL_TEXTURE_SIZE");return ForwardTexturePayload.Decode(File.ReadAllBytes(info.FullName));};
         cubeResolver??=p=>{var info=new FileInfo(Path.GetFullPath(p,baseDirectory));if(!info.Exists||info.Length is <=0 or >CubePayload.MaximumBytes)throw new RenderContractException("MATERIAL_CUBE_SIZE");return CubePayload.Decode(File.ReadAllBytes(info.FullName));};
         try
         {
-            using var doc=JsonDocument.Parse(bytes,new(){MaxDepth=12});var root=doc.RootElement;int version=root.GetProperty("schemaVersion").GetInt32();if(version is <1 or >6)throw new RenderContractException("MATERIAL_LIBRARY_VERSION");
+            budget?.ValidateInput(bytes.Length);
+            using var doc=JsonDocument.Parse(bytes,new(){MaxDepth=14});var root=doc.RootElement;int version=root.GetProperty("schemaVersion").GetInt32();
+            if(version==7)
+            {
+                if(budget is null)throw new RenderContractException("MATERIAL_LIBRARY_BUDGET_REQUIRED");Keys(root,"schemaVersion","capability","budget","library");
+                if(root.GetProperty("capability").GetString()!=RenderSceneBudget.Capability)throw new RenderContractException("MATERIAL_LIBRARY_VERSION");
+                var policy=RenderBudgetPolicy.Read(root.GetProperty("budget"));if(policy.InputBytes>budget.InputBytes||policy.NativeBytes>budget.NativeBytes)throw new RenderContractException("MATERIAL_LIBRARY_READER_BUDGET");
+                return Read(Encoding.UTF8.GetBytes(root.GetProperty("library").GetRawText()),baseDirectory,programResolver,textureResolver,cubeResolver,policy,true);
+            }
+            if(!extended)budget=null;
+            if(version is <1 or >6)throw new RenderContractException("MATERIAL_LIBRARY_VERSION");
             Keys(root,version>=4?["schemaVersion","programs","defaults","shadows"]:["schemaVersion","programs","defaults"]);
             var shadows=new Dictionary<string,RenderDirectionalShadow>(StringComparer.Ordinal);
             if(version>=4){var maps=root.GetProperty("shadows");Object(maps,1);foreach(var p in maps.EnumerateObject()){var map=RenderDirectionalShadow.ParseJson(p.Value.GetRawText());if(map.Id!=p.Name)throw new RenderContractException("RENDER_SHADOW_ID");shadows.Add(p.Name,map);}}
             var programs=new Dictionary<string,MaterialShaderPackage>(StringComparer.Ordinal);var entries=root.GetProperty("programs");Object(entries,8);
             foreach(var p in entries.EnumerateObject())programs.Add(p.Name,programResolver(p.Value.GetString()??throw new RenderContractException("MATERIAL_LIBRARY_REFERENCE")));
-            var defaults=new Dictionary<string,MaterialProgramBinding>(StringComparer.Ordinal);var assignments=root.GetProperty("defaults");Object(assignments,128);
+            var defaults=new Dictionary<string,MaterialProgramBinding>(StringComparer.Ordinal);var assignments=root.GetProperty("defaults");Object(assignments,budget is null?128:(int)Math.Min(budget.InputBytes/256,int.MaxValue));
             foreach(var assignment in assignments.EnumerateObject())
             {
                 var value=assignment.Value;bool hasLighting=value.TryGetProperty("lighting",out var lightingValue),hasCubes=value.TryGetProperty("cubes",out var cubeValues),hasShadows=value.TryGetProperty("shadows",out var shadowValues),hasFields=value.TryGetProperty("fields",out var fieldValues);
@@ -47,11 +62,18 @@ public static class MaterialProgramLibraryJson
                 }}
                 defaults.Add(assignment.Name,new(value.GetProperty("program").GetString()!,uniforms,textures,hasLighting?RenderLighting.ParseJson(lightingValue.GetRawText()):null,cubes,bindings,fields));
             }
-            return new(programs,defaults,shadows);
+            return new(programs,defaults,shadows,budget);
         }catch(Exception e)when(e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException){throw new RenderContractException("MATERIAL_LIBRARY_SCHEMA");}
     }
     public static string Write(MaterialProgramLibrary library)=>Write(library,p=>p.PackagePath,_=>throw new RenderContractException("MATERIAL_TEXTURE_EXPORT_REQUIRED"));
     public static string Write(MaterialProgramLibrary library,Func<MaterialShaderPackage,string> programReference,Func<Texture2DAsset,string> textureReference,Func<TextureCubeAsset,string>? cubeReference=null)
+        =>library.DeviceBudget is{} policy?RenderLibraryBudgetJson(library,policy,programReference,textureReference,cubeReference):WriteCore(library,programReference,textureReference,cubeReference);
+    private static string RenderLibraryBudgetJson(MaterialProgramLibrary library,RenderBudgetPolicy policy,Func<MaterialShaderPackage,string> programs,Func<Texture2DAsset,string> textures,Func<TextureCubeAsset,string>? cubes)
+    {
+        using var stream=new MemoryStream();using(var writer=new Utf8JsonWriter(stream)){writer.WriteStartObject();writer.WriteNumber("schemaVersion",7);writer.WriteString("capability",RenderSceneBudget.Capability);writer.WritePropertyName("budget");policy.WriteTo(writer);writer.WritePropertyName("library");writer.WriteRawValue(WriteCore(library,programs,textures,cubes));writer.WriteEndObject();}
+        policy.ValidateInput(stream.Length);return Encoding.UTF8.GetString(stream.ToArray());
+    }
+    private static string WriteCore(MaterialProgramLibrary library,Func<MaterialShaderPackage,string> programReference,Func<Texture2DAsset,string> textureReference,Func<TextureCubeAsset,string>? cubeReference)
     {
         cubeReference??=_=>throw new RenderContractException("MATERIAL_CUBE_EXPORT_REQUIRED");
         using var stream=new MemoryStream();using(var w=new Utf8JsonWriter(stream))

@@ -1,0 +1,61 @@
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveWarmWidth.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveWarmWidth.cs
+@@ -13,12 +13,12 @@
+             || workingPersistentContactCount is <= 0 or > PersistentContactCapacity
+             || workingPersistentStepRaw is not (16 or 32 or 64 or 128 or 256 or 512 or 1024)) return coarseWidth;
+         // BeginPersistentContacts copies this step from accepted W09 warm data,
+-        // including after Load and a whole-trial retry. Width=stepRaw*64, so
+-        // *128 grows the last successful width by one dyadic level. The codec
+-        // bounds make the checked product <=131072; no extra cache is needed.
++        // including after Load and a whole-trial retry. Width=stepRaw*64 uses
++        // the last successful width directly, bounded by the minimum width.
++        // The codec makes the checked product <=65536; no extra cache is needed.
+         // This is a trial-width hint, not a safety proof: the original post-
+         // Impulse sweep, subdivision, final guard and 32 repairs still apply.
+-        int hint = Math.Max((int)S / 32, checked((int)workingPersistentStepRaw * 128));
++        int hint = Math.Max((int)S / 32, checked((int)workingPersistentStepRaw * 64));
+         return Math.Min(coarseWidth, hint);
+     }
+ }
+--- a/src/Engine.Physics.RiceProbe/Program.AdaptiveWarmWidthFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveWarmWidthFixtures.cs
+@@ -61,7 +61,7 @@
+         // Explicit width contracts avoid using the production multiplication as
+         // the oracle. Each limit also checks whole-trial retry clipping.
+         foreach (var (step, width) in new (long, int)[]
+-            { (16, 2048), (32, 4096), (64, 8192), (128, 16384), (256, 32768), (512, 65536), (1024, 65536) })
++            { (16, 2048), (32, 2048), (64, 4096), (128, 8192), (256, 16384), (512, 32768), (1024, 65536) })
+         foreach (int limit in new[] { unit, unit / 8, unit / 32 })
+             Direct($"legal-step-{step}-limit-{limit}", step, 1, true, limit, width > limit ? limit : width);
+         foreach (long step in new[] { long.MinValue, -1L, 0L, 1L, 17L, 2048L, long.MaxValue })
+@@ -109,7 +109,7 @@
+             access.Invoke(first, "BeginPersistentContacts"); access.Invoke(replay, "BeginPersistentContacts");
+             var warmSuggest = access.Method("SuggestedSphereCcdWidth", 3).CreateDelegate<Func<int, long, int, int>>(first);
+             seededWidth = warmSuggest(0, -1, unit);
+-            Check("codec-hint-and-dt", seededWidth == 8192 && seededWidth / 64 == 128); codec++;
++            Check("codec-hint-and-dt", seededWidth == 4096 && seededWidth / 64 == 64); codec++;
+             for (int tick = 0; tick < 3; tick++)
+             {
+                 var loaded = LoadEnabled(first.Save());
+@@ -151,7 +151,7 @@
+             var lateLoaded = LoadEnabled(late.Save());
+             access.Invoke(lateLoaded, "BeginPersistentContacts");
+             var lateSuggest = access.Method("SuggestedSphereCcdWidth", 3).CreateDelegate<Func<int, long, int, int>>(lateLoaded);
+-            Check("late-refusal-hint-active", lateSuggest(0, -1, unit) == 8192);
++            Check("late-refusal-hint-active", lateSuggest(0, -1, unit) == 4096);
+             var state = CaptureAdaptiveWidthState(late); var replayState = CaptureAdaptiveWidthState(lateReplay);
+             var loadedState = CaptureAdaptiveWidthState(lateLoaded);
+             for (int attempt = 0; attempt < 3; attempt++)
+@@ -173,10 +173,10 @@
+                 && RetainsAdaptiveWidthState(late, state));
+             if (ra is null) { recoveryTicks++; Quality("external-repaired", repairedFirst); }
+         }
+-        Check("required-fixture-coverage", direct == 36 && codec == 5 && seededWidth == 8192
++        Check("required-fixture-coverage", direct == 36 && codec == 5 && seededWidth == 4096
+             && replayTicks == 3 && loadTicks == 3 && prefixTicks == 2 && lateRefusals == 3 && recoveryTicks == 1);
+         var report = new RiceAdaptiveWarmWidthFixtureReport(failures.Count == 0,
+-            "Experimental initial-width selection only. Direct legal/fallback/limit/dt/old-CCD tests, synthetic codec-legal saved step64 replay/load, warm late-position refusal and external repaired Load. Existing guard/repair32/quality oracle retained; old-algorithm Save/work equality and whole-scene speed are not claimed.",
++            "Experimental initial-width selection v2 uses the last accepted warm width directly (stepRaw*64). Direct legal/fallback/limit/dt/old-CCD tests, synthetic codec-legal saved step64 replay/load, warm late-position refusal and external repaired Load. Existing guard/repair32/quality oracle retained; old-algorithm Save/work equality and whole-scene speed are not claimed.",
+             direct, codec, 64, seededWidth, seededWidth / 64, replayTicks, loadTicks, prefixTicks, lateRefusals,
+             recoveryTicks, maxPair, maxBowl, failures.ToArray());
+         string json = JsonSerializer.Serialize(report, RiceAdaptiveWarmWidthJson.Default.RiceAdaptiveWarmWidthFixtureReport);

@@ -1,0 +1,595 @@
+{
+  "status": "passed",
+  "fixture": "contact-solver-preparation-public-v1",
+  "ticksPerCase": 16,
+  "eventEncoding": "little-endian full DynamicsStepResult: ordered contact events and fields, warm/CCD/discard counts, ordered trigger events; v1",
+  "bodyMathSafety": [
+    "body-math-private-phase-scope-installed",
+    "body-math-complete-pose-definition-geometry-momentum-key-three-transform-exact",
+    "body-math-invalid-orientation-inertia-order-and-failure-not-adopted",
+    "body-math-transform-overflow-keeps-next-successful-omega",
+    "body-math-static-priority-keeps-original-unused-math",
+    "body-math-kinematic-explicit-angular-before-yaw-before-static-priority",
+    "body-math-geometry-null-sphere-and-box-stay-on-original-path",
+    "body-math-warm-pure-math-does-not-certify-body-validation",
+    "body-math-disabled-nested-phase-suspends-outer-scope",
+    "body-math-disabled-nested-phase-restores-outer-scope",
+    "body-math-enabled-nested-phase-has-independent-roster",
+    "body-math-enabled-nested-phase-restores-outer-receipt",
+    "body-math-workers-own-independent-scopes-with-shared-geometry",
+    "body-math-phase-dispose-restores-prior-scope",
+    "body-math-failed-phase-restores-prior-scope"
+  ],
+  "cases": [
+    {
+      "name": "rotating-sliding-box-plane",
+      "passed": true,
+      "stage": "complete",
+      "initialSha256": "4aaa75637435a21316611cf81ab18947f0885c32f5da339c518e167a84f5be92",
+      "initialBytes": 355,
+      "finalSha256": "02ee836ce41927d1868319619cc1f1310b4c40e3fe4879dbb9aca63b59a3927c",
+      "finalBytes": 867,
+      "hadNormalImpulse": true,
+      "hadTangentImpulse": true,
+      "ticks": [
+        {
+          "tick": 1,
+          "stateSha256": "4eeabd87ad757821ca38f46200bc454e02744df0f27e7095a492818121b9f97c",
+          "eventSha256": "a1c5dc99f4e3af5dd00371869993e504823c7499085fb6dc3c4f02571fdc384b",
+          "events": 4,
+          "warmContacts": 0,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 2,
+          "stateSha256": "4942100a118c99daa90fd916cf58f96c474cf25182c6a7f63331f839af905549",
+          "eventSha256": "895c607361d12436b3c82f8e233278f594d1de2ac032fd9534670a26f9bd5ce5",
+          "events": 0,
+          "warmContacts": 0,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 3,
+          "stateSha256": "6ecc14f739c4ae289beb8e6917b1c5e81c5fb0602e2607454e965576a5ccb2e9",
+          "eventSha256": "895c607361d12436b3c82f8e233278f594d1de2ac032fd9534670a26f9bd5ce5",
+          "events": 0,
+          "warmContacts": 0,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 4,
+          "stateSha256": "58ab4be0d4bdc0b91f8fa37f55c04ac84173d260d97532980f82ec1c7e3f2484",
+          "eventSha256": "895c607361d12436b3c82f8e233278f594d1de2ac032fd9534670a26f9bd5ce5",
+          "events": 0,
+          "warmContacts": 0,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 5,
+          "stateSha256": "a12abfb97b5fe8b8e5d1b92b75abdba080cc83ac748dea5a5531634c05039c0b",
+          "eventSha256": "0788b2585a5522a8882952c9f6fe8c7ad653ed77c1f8cdc7a46bf998071d01f8",
+          "events": 4,
+          "warmContacts": 0,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 6,
+          "stateSha256": "8816888cf4146423c2dab02debb4a9dd476d0efeda5eceafc8e68eaa784c528e",
+          "eventSha256": "53cab52ecfc5571cdc781e9be5f3ac549523404c22d52218205e65c8b7410f4b",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 7,
+          "stateSha256": "6aeca67798bb1bb802b674515a0fecc71fca04ead5d1df31e82a07c60096604f",
+          "eventSha256": "ba6fb2bb8450295f94a0bf4ed8b6cc29ace46eb104dd991facff0fba458d6a8d",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 8,
+          "stateSha256": "1c8c6584c16a440e3775307f9f92ef56b4cc09521279a63a067fd00cfe29490b",
+          "eventSha256": "94c3f9474100509cf8be0cae37a8dd47613305ed7f50246eb4f56adf936f6a65",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 9,
+          "stateSha256": "1b26e321a836a4b4e71bf3351cecc6d4454999373fded75e7f54349ebe4bc019",
+          "eventSha256": "8ac766b7877150fb8bc3fc8e433a08147b29fb4eefcf7bc921ff33a28d9edce6",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 10,
+          "stateSha256": "94c431741931a9ab1855a41a66f6dc3fb97df3780f0c21100f4c6d70ba790270",
+          "eventSha256": "e8f8179d85479134a2bd8327f3b87894216293f4fdb2e1cec2cf4711c804c2ff",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 11,
+          "stateSha256": "3e3ecccb4e6d63f043919682ce66a143977ac1391eea012977b2b21e5ea444f8",
+          "eventSha256": "688381e3055bd7760ab62c30d25101031d7e2d2caae822008f51e79fc8a31011",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 12,
+          "stateSha256": "671ab0e09785fb9a207770e2333c3b391ff0f153f08e327c964627d3e33a8066",
+          "eventSha256": "e84ffcf82a0ec29ab3587e600baf8b9407766f5f184936fa1ec29a9c51373e3c",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 13,
+          "stateSha256": "d589ee073d79ed39cbe6f50b80960728339e9840f193143a538fe03b9e45fcc8",
+          "eventSha256": "3c50902c450b1aa7295e07ad520f6603e3ffd2c4086efd5268d30c63ab55dddd",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 14,
+          "stateSha256": "2828947f48d7244d61c09ed12f12df0149a9321219641beb8845d6c38ea3586d",
+          "eventSha256": "ee3f9c7cf165aa8c117bd1f54cf185fe12f2a13811f6d76e528f9731aa1f752f",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 15,
+          "stateSha256": "7bd0ff419d1748d6de9f9ee6a16ff02d4b7d989bf6113414ee0a8b7d87828863",
+          "eventSha256": "081eaeebd216734f1eb3a146fa62937fe08b22127550fd765d520af797322c0e",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 16,
+          "stateSha256": "02ee836ce41927d1868319619cc1f1310b4c40e3fe4879dbb9aca63b59a3927c",
+          "eventSha256": "839229797e812696578a1268189c391df8a12e30f357b588c0e4613fc76ea2d2",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        }
+      ]
+    },
+    {
+      "name": "capsule-plane",
+      "passed": true,
+      "stage": "complete",
+      "initialSha256": "60abe7b7dd5f2246efbcea7cdb847ce1efba9f89157c75ab1b8d55a18d0bde6f",
+      "initialBytes": 355,
+      "finalSha256": "3df5f06e43099bdb7dbbf08a584da704cecd060ea83b0a92067b8be6d09f5ac8",
+      "finalBytes": 483,
+      "hadNormalImpulse": true,
+      "hadTangentImpulse": true,
+      "ticks": [
+        {
+          "tick": 1,
+          "stateSha256": "9c9c42f0aac25c238be5513b56922c1d244806b719e157ec7d88441eccd91f4b",
+          "eventSha256": "895c607361d12436b3c82f8e233278f594d1de2ac032fd9534670a26f9bd5ce5",
+          "events": 0,
+          "warmContacts": 0,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 2,
+          "stateSha256": "998b1e51e7e11dc14f63b11528fb28681956df22eb459d79c3dc609572e3e73f",
+          "eventSha256": "94c9b40b7125f4bbdbd73c440c25233f5ece10e45498195827f91dd093269c64",
+          "events": 1,
+          "warmContacts": 0,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 3,
+          "stateSha256": "a722589a8b318433527d570039e2fca2aa57bb887d4af6614b82eb135d811a70",
+          "eventSha256": "c93a07887eff9026634f754872076b638f881e0f72d5d5df08c99f601d1e4b31",
+          "events": 4,
+          "warmContacts": 3,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 4,
+          "stateSha256": "915bfce41a0e9f8d6c414b092a908ae64bd72931d9f3c0647accd2ef9540efcc",
+          "eventSha256": "258ce3f30f5f112875d8127d06f784d75cd9c9b7d29c724559d675c4033771af",
+          "events": 4,
+          "warmContacts": 4,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 5,
+          "stateSha256": "1f91dc2e801bbfaef122faf8beec6020e7940b34bd76c8064bae3b9b7439085a",
+          "eventSha256": "2884478b8049751b702ff78fc50f4480defa789e026c1ce7e055ed250fffe0f5",
+          "events": 4,
+          "warmContacts": 4,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 6,
+          "stateSha256": "a2e6ab6d33167a67125a4ec360d8d845a4b0d63a83108af66dd0b4130e4f1f9d",
+          "eventSha256": "590456cce1e806ff60f1fab948f622c8af28c037fb12d906c57ef589c5a7e5f9",
+          "events": 4,
+          "warmContacts": 4,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 7,
+          "stateSha256": "c2f6db15feb365db4cb5f15bd6d35775399b8b882da3a32ee1b369204dd99692",
+          "eventSha256": "ef761e39372bd390555a55a8815492d46c6688be6681e97c0b6a7b3832504f2f",
+          "events": 4,
+          "warmContacts": 4,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 8,
+          "stateSha256": "c0b7d596ac7a3d3f351799afa702841ebec470a4d52a2c7e4a6f5b1559570577",
+          "eventSha256": "512527f8370bfc38a18b533eb37935a3e40be4582ffaa71798902e57c651336c",
+          "events": 4,
+          "warmContacts": 4,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 9,
+          "stateSha256": "d33fd3f96f2ecac5b248f8c2d5674e8673120050e5910cbb2dcf2109305d2f0a",
+          "eventSha256": "d8d73b3e5045cf1cf17b558e804eee2424ccb43346a09d5ff92bca95cfe01895",
+          "events": 4,
+          "warmContacts": 4,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 10,
+          "stateSha256": "43b92ad132c7ed64ebabc9129565da6725e475696ae4fe9fcab7e0dec249b211",
+          "eventSha256": "fed789a6f8bfe6a29cbfcbebd0d09a42164b1fd0645ea0b523041b782a39ec13",
+          "events": 4,
+          "warmContacts": 4,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 11,
+          "stateSha256": "71bcc93fe6aec98e71b46891d68490ad7b2fe977b55dc19dd8ab3494adb9133b",
+          "eventSha256": "50c9432a57ed139a6654446e0290a4e380266bf6507676f9282b496644f2dbfa",
+          "events": 4,
+          "warmContacts": 4,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 12,
+          "stateSha256": "ca46a394a7bca68444e7d71cbd7925b320f4a94cee34b77d2ed6dd060e0456e2",
+          "eventSha256": "5f7ecaaa1ae48ab80bc4d769da5438e1063d7033939546bd69cde352191e18f2",
+          "events": 4,
+          "warmContacts": 4,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 13,
+          "stateSha256": "aeff78b1480c95ca6edd3b6580c77e9342349dfb59c2253bbb0d24b124e34ca0",
+          "eventSha256": "6907af11f6842e0862467b18e646b54bb4a58b5e7a7b36bafd50686388d31e5b",
+          "events": 4,
+          "warmContacts": 4,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 14,
+          "stateSha256": "3567ceeb0a56e46c933903913de652198a06feed3fc0c008ae69fdbb6c6e47e5",
+          "eventSha256": "bd0e12368805cabcc843ec5a64bb7d5d99f10132da2d4db2461a5790bb11c183",
+          "events": 4,
+          "warmContacts": 4,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 15,
+          "stateSha256": "c5fe4d1b2cace415b9196f77ec7229aaa1e27a4489a4449a83d14998fc51da6b",
+          "eventSha256": "da7df5e7f704c5235ef1b5111a529d83f3791870d043d866ee3f0968e859c910",
+          "events": 4,
+          "warmContacts": 4,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 16,
+          "stateSha256": "3df5f06e43099bdb7dbbf08a584da704cecd060ea83b0a92067b8be6d09f5ac8",
+          "eventSha256": "9de4c3044d6a306aa0c852dea34b17713f65ee44b75511febcfb025ff82798bb",
+          "events": 4,
+          "warmContacts": 4,
+          "continuousImpacts": 0
+        }
+      ]
+    },
+    {
+      "name": "mixed-mass-compound-static-box",
+      "passed": true,
+      "stage": "complete",
+      "initialSha256": "4c8354b6acb1c1880a9428309199037c53330ae0c5a338fe3bd04ae00097aaf3",
+      "initialBytes": 1059,
+      "finalSha256": "ad6a3c72b767f4cc0622449ad75f8daaa70edeb1b71082cfe942fd276ea27355",
+      "finalBytes": 1571,
+      "hadNormalImpulse": true,
+      "hadTangentImpulse": true,
+      "ticks": [
+        {
+          "tick": 1,
+          "stateSha256": "2a76be837ef7d46a8182bd6d42f40a5aa111ade0f6d2946714c2f385f6a6d32d",
+          "eventSha256": "895c607361d12436b3c82f8e233278f594d1de2ac032fd9534670a26f9bd5ce5",
+          "events": 0,
+          "warmContacts": 0,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 2,
+          "stateSha256": "6eb9f41f41ca66cf6292aee4ea1135500f544cc19260269d8b8ad1de271e30df",
+          "eventSha256": "234bff2006889997254b488e1f931e91306ee724168d4a538b556582776605c8",
+          "events": 6,
+          "warmContacts": 4,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 3,
+          "stateSha256": "e9cbd95a10d0eb42437c723c4714a857c251bd6a81c8e03ad4c6036c0c01d9cd",
+          "eventSha256": "f55da06fcb7325e9e964ec6857f8158702db0687e0457fb17d92a46a255eeb1b",
+          "events": 8,
+          "warmContacts": 8,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 4,
+          "stateSha256": "f9c2b861c1e35c4c5dd5a87aeb3f6c816358aecd29a8ce5a1fcd9b294b9937ea",
+          "eventSha256": "f91b31c0d283da0d2016b18c6a1a3eb79d3fd7971617353597c43a5ccae89e1a",
+          "events": 8,
+          "warmContacts": 8,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 5,
+          "stateSha256": "2d1cdaf46b871db4abe2bc51dbfff5cb5b2e7320e8dc1934a8a326ed6495a762",
+          "eventSha256": "89e2551d5d53a146868ed4a13fa38599b4c5d99b1d7e97f20da5d74df2d75bb8",
+          "events": 7,
+          "warmContacts": 5,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 6,
+          "stateSha256": "01ce59d8b6174193baa1879728233b2fe2aa687d3701f2fdec6ba527593b81bc",
+          "eventSha256": "4969e349d7a3401feebe3a749768169bb359a0fa8ba9d2ddcab8236694ba040c",
+          "events": 5,
+          "warmContacts": 3,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 7,
+          "stateSha256": "74cb0acd2e1ff22520c8187c73a58769b826792aea6b1d6a5a4bc8dbe9c37db9",
+          "eventSha256": "366f1cadb9e32e6e9604cce690a74a800beba83180da45bbb6c8cbe9b53df5e0",
+          "events": 12,
+          "warmContacts": 11,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 8,
+          "stateSha256": "17e5408ba3673f7e90d6485d1a7d7b55f33067e941332e240057ecf0af5dfb2e",
+          "eventSha256": "c4577b7bc36ace90fcb06ae37d43ea69cbf2ce2d2de65f2ac754231e570b060f",
+          "events": 15,
+          "warmContacts": 14,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 9,
+          "stateSha256": "5becde5e63c51ee70cfa1d56088b153f5f35bf9e01a14cdf4566cc144ffa67d5",
+          "eventSha256": "2a54b305152ae98bdcaaca6675a050cec1a4346fa7f4cd1b02324c658a1c2698",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 10,
+          "stateSha256": "9e96124ec807dd6d419b835a267b7fcdd1de8f86fb51abf0f1461f75eb7e01b9",
+          "eventSha256": "2fb9a67af00a4c024a75c422393538a5fd36d46d9e62abba12ee06c32ad5f96b",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 11,
+          "stateSha256": "4cdfb91ae1ace200d0ddd794dffc55fed17c18824c29d8c60c717015af4b06b5",
+          "eventSha256": "5cc8317b5ceb68953fc8d8f6d1237a26cac1a3ba5644a2a4377546926e10190f",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 12,
+          "stateSha256": "7079ddd72464d8437717514e61ec766db0854d98aec370ab30fde2e749e685cc",
+          "eventSha256": "d17ef7cd29085a01f8bf3d7b179923be0cde004ee063ce28aac5ed8da831b595",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 13,
+          "stateSha256": "cfb8e90a2ad38fe8423e792f118435e705a6f820637d24f1470def869d31152c",
+          "eventSha256": "ef968759af0fcbef11047d593f0cc87b5b34a203e5b3a27e2d065b53c267566f",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 14,
+          "stateSha256": "ab56252065e156996f7018227d6a4422aaf7de3e0cdf84fb30ea803b466e6ea8",
+          "eventSha256": "2491b3a1a24cae4e4018c4627852f8b7769d9d1734322fe98577ba6da5d37faa",
+          "events": 15,
+          "warmContacts": 14,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 15,
+          "stateSha256": "a960dfa9567ca2103a219cdfe082140c6f574839f5ca064cb4e3a11d40571316",
+          "eventSha256": "a9bfb64bbba939b572a630e124f316039d49d41e3e8bb39d0f7f0865f95dd360",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 16,
+          "stateSha256": "ad6a3c72b767f4cc0622449ad75f8daaa70edeb1b71082cfe942fd276ea27355",
+          "eventSha256": "cb3c8a4fdc66d0be1473622840baa8281934a8ff120ae02d76809369922acd60",
+          "events": 16,
+          "warmContacts": 16,
+          "continuousImpacts": 0
+        }
+      ]
+    },
+    {
+      "name": "ball-hinge-plane-chain",
+      "passed": true,
+      "stage": "complete",
+      "initialSha256": "1973a258b92f1c1d770a71813ec5279c6f32a7012c0f94bb9bfa28293ec18abf",
+      "initialBytes": 1235,
+      "finalSha256": "a64cc3fbeb2a327244d255cb247bf3a9792d854e93314c544647fd6bc425d701",
+      "finalBytes": 2771,
+      "hadNormalImpulse": true,
+      "hadTangentImpulse": true,
+      "ticks": [
+        {
+          "tick": 1,
+          "stateSha256": "0e7000dc57b0f34c5f5f2ec20f07d97ceba73e45c94365a436a904fb04a8ce37",
+          "eventSha256": "77ef8b0eff6ee7c6a7c506fde49e729735f80e69edf317c52b430134d301a898",
+          "events": 48,
+          "warmContacts": 36,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 2,
+          "stateSha256": "e73734c843e0261bafdefa6d3f539a0026106a0576cf2a30bcc1c99230b7a82d",
+          "eventSha256": "2e323f4fbf20a2621bb53371843116d46aabdcc2b7cbcfae3cf9cb5a91d0f568",
+          "events": 48,
+          "warmContacts": 48,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 3,
+          "stateSha256": "0135c5bb8eaf26c98984de747f2776de1908cc734ea20186a87b04b3cba9bfa9",
+          "eventSha256": "51f1599611b8fb52f001d5946de1391485d0a3532cc625b524c5b69ae96fabd4",
+          "events": 48,
+          "warmContacts": 48,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 4,
+          "stateSha256": "f6afc4b4027df53a37fc02476f148486c7ef6bcf1acd5c3e5d9844411e031b93",
+          "eventSha256": "b30611240ac6e04e2d5fea958ead341e661546226e0c57134a342745234702c8",
+          "events": 48,
+          "warmContacts": 48,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 5,
+          "stateSha256": "1588c3979ae1756fe2e0adf8a2365aa98235d93410b3ca00485606e2c988ff3b",
+          "eventSha256": "31da8522fc2eab72e27c8928e975f9d5d0b8bc95d9543a63dabae0f3ff9100b4",
+          "events": 48,
+          "warmContacts": 48,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 6,
+          "stateSha256": "23ccfebeafca1a42555f0e5e93c752dfb13b1cd55cbd4d0f481c4559c4c520e2",
+          "eventSha256": "3830b4f5c2407347cf1b770f61de2b6d00fcd2a72cbcd9bf616e39ca823f152a",
+          "events": 48,
+          "warmContacts": 48,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 7,
+          "stateSha256": "2e8ba02d24c439467f913248e315edfadfda09b13d3f791cc0214e571c83e5f1",
+          "eventSha256": "0b2fa282cc7c1049994f35094bd531ae3f0eb092eda770e2f6daf71284c165c8",
+          "events": 48,
+          "warmContacts": 48,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 8,
+          "stateSha256": "bc19e3ba5cc1532b68c510f789178ca9fac2eeef11e984cc76273b17dd9b42ca",
+          "eventSha256": "e34eebf37b66d6ff9752209a69fb688610d0a8f1d8d2c05630bdf87128468b77",
+          "events": 48,
+          "warmContacts": 48,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 9,
+          "stateSha256": "1daf5551cd554b1a20d803ba84fa2917cd30d3e56f74cf6a0bc4efabf67eea97",
+          "eventSha256": "0afe3b10f475c7d311e2063196a2573f464ec2bd6effdcfefa83afc01cc6ca07",
+          "events": 48,
+          "warmContacts": 48,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 10,
+          "stateSha256": "3c9e346f0b6f286fc83f43b4ffb7a62f77f362cfe24aa8ef8adf7513aa596f91",
+          "eventSha256": "f4e0089eaaf424a92f03f8e0f3e7ef86eb1e01c3306ab156ab9f269a1c5ffc92",
+          "events": 48,
+          "warmContacts": 48,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 11,
+          "stateSha256": "48519a1ed5f877cd87bbfb4e9db75214760f3c00a3dc69f72a5e98a39fc3c165",
+          "eventSha256": "c667f63deb6e5d93f0e7a4aa68d88aac2798f270777eaeb8d6bbb8a3594edf9f",
+          "events": 48,
+          "warmContacts": 48,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 12,
+          "stateSha256": "6ecfbaa48661937bee580abcb74b379cb7cd2c58c5209aa3a4bd46ab2286a988",
+          "eventSha256": "be85f19ab2fa7b3502f09fa2c6c10717e637a7c359613b0ace19630f1ee4e19f",
+          "events": 48,
+          "warmContacts": 48,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 13,
+          "stateSha256": "f1066d15c38d52bc7858fc21748836db7e2506dba0660b6db557efb331d0d2ab",
+          "eventSha256": "cf9fbc16f4daf2323a50af3a3ef7fc4f2ceaaf246277ff564eecddc28717a048",
+          "events": 48,
+          "warmContacts": 48,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 14,
+          "stateSha256": "c0ef1310a615263676c09474022332379236d4d105efd624349c346b09e6d9bf",
+          "eventSha256": "b26a9fa8ce4d25ad90b8c26552f333c0f8ab65ad19e0ad46a716e1f2e98eb0e7",
+          "events": 48,
+          "warmContacts": 48,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 15,
+          "stateSha256": "73a29c260589d54eb42076e525d66a17736348032ef8f5d55c901a51542e8604",
+          "eventSha256": "f0e0fdc6d24b9da750f5d94cc1afc9d0b240a5fefa5cab546cf757e7e90a70af",
+          "events": 48,
+          "warmContacts": 48,
+          "continuousImpacts": 0
+        },
+        {
+          "tick": 16,
+          "stateSha256": "a64cc3fbeb2a327244d255cb247bf3a9792d854e93314c544647fd6bc425d701",
+          "eventSha256": "8039de2d59651a34e570588f0571b08d618a0fa0556187bf0215023bd4a220df",
+          "events": 48,
+          "warmContacts": 48,
+          "continuousImpacts": 0
+        }
+      ]
+    }
+  ],
+  "inputRefusal": {
+    "passed": true,
+    "code": "DYNAMICS_BOUNDS",
+    "beforeSha256": "4aaa75637435a21316611cf81ab18947f0885c32f5da339c518e167a84f5be92",
+    "afterSha256": "4aaa75637435a21316611cf81ab18947f0885c32f5da339c518e167a84f5be92"
+  }
+}

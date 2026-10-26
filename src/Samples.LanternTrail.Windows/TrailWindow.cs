@@ -1,0 +1,154 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Engine.Rendering.PipelineProbe;
+using Samples.LanternTrail;
+
+namespace Samples.LanternTrail.Windows;
+
+internal sealed class TrailWindow : IDisposable
+{
+    private readonly TrailRuntime runtime;
+    internal readonly TrailGpuView View;
+    private readonly string output;
+    private int[] keys = [];
+    private bool paused, previewing, closed;
+    private bool focused = true;
+    private string? pauseReason;
+    internal (string State, string? Reason) Playback => !focused ? ("paused", "focus-lost") : previewing ? ("previewing", "preview") : paused ? ("paused", pauseReason) : ("running", null);
+    private int captures;
+    private string? error;
+    private long requestSequence;
+    private string? requestHash;
+    private long requestWrite = -1, requestLength = -1;
+    internal sealed record Request(long Sequence, string Action, TrailLook? Look = null, string? Name = null, long? ExpectedRevision = null);
+    internal sealed record Response(long? Sequence, string Status, string? Reason, object Current);
+    internal TrailWindow(TrailRuntime runtime, string output)
+    {
+        this.runtime = runtime; this.output = output;
+        View = new(runtime.Package(), runtime.Frame(), Path.Combine(output, "gpu-view")); runtime.View = View;
+        runtime.Playback = () => Playback;
+    }
+    private void Action(int key)
+    {
+        if (!focused && key != 27) return;
+        if (key == 27) closed = true;
+        else if (key == 32) { paused = !paused; pauseReason = paused ? "user" : null; }
+        else if (key is 49 or 50)
+        {
+            if (runtime.Preview(key == 49 ? TrailLook.Day : TrailLook.Night)) previewing = true;
+        }
+        else if (key == 13) { runtime.Commit(); previewing = false; }
+        else if (key == 8) { if (runtime.Revert()) previewing = false; }
+        else if (key == 80) { paused = true; pauseReason = "capture"; runtime.Capture("manual-" + (++captures), native1080: true); }
+        else if (key == 73) File.WriteAllText(Path.Combine(output, "current.json"), JsonSerializer.Serialize(runtime.Inspect(), TrailRuntime.Json));
+    }
+    internal ShowcaseMessage Draw(bool capture = false)
+    {
+        var progress = runtime.Game.Capture().Get("progress");
+        string phase = progress.Read(runtime.Game.State.Won) ? "CLEAR!" : $"LIGHTS {progress.Read(runtime.Game.State.Count)}/3";
+        var reply = View.Present(runtime.Frame(), $"LANTERN TRAIL | {phase} | {(paused || previewing ? "PAUSED" : "PLAYING")} | Tick {runtime.Game.World.Tick} | {runtime.Shown.Id} | WASD/Shift | Space pause | 1/2 preview | Enter accept | Backspace revert | P capture | I inspect | Esc", capture);
+        closed |= reply.Close;
+        if (reply.Input is { } input)
+        {
+            keys = input.Held;
+            foreach (var item in input.Events)
+            {
+                if (item.Kind == "focus") { focused = item.Active; if (!focused) { paused = true; pauseReason = "focus-lost"; } }
+                else if (item.Kind == "press") Action(item.Key);
+                else throw new InvalidDataException("INPUT_EVENT_KIND");
+            }
+            focused = input.Active;
+            if (!focused) { paused = true; pauseReason = "focus-lost"; keys = []; }
+        }
+        if (reply.Paused) paused = true; // Includes focus loss: the consumer clears its held keys.
+        if (reply.Capture) { paused = true; pauseReason = "capture"; runtime.Capture("manual-" + (++captures), native1080: true); }
+        return reply;
+    }
+    internal void Run()
+    {
+        var clock = Stopwatch.StartNew(); double previous = 0, accumulator = 0;
+        while (!closed)
+        {
+            ReadRequest();
+            double now = clock.Elapsed.TotalSeconds; accumulator += Math.Min(now - previous, .125); previous = now;
+            int catchup = 0;
+            while (accumulator >= 1d / TrailGame.TicksPerSecond && catchup++ < 8)
+            {
+                accumulator -= 1d / TrailGame.TicksPerSecond;
+                Advance();
+            }
+            if (accumulator >= 1d / TrailGame.TicksPerSecond) accumulator = 0;
+            Draw();
+        }
+    }
+    internal void StepKeys()
+    {
+        bool Held(int key) => keys.Contains(key);
+        runtime.Game.Step(new((Held(68) || Held(39) ? 1 : 0) - (Held(65) || Held(37) ? 1 : 0),
+            (Held(87) || Held(38) ? 1 : 0) - (Held(83) || Held(40) ? 1 : 0), Held(16)));
+    }
+    internal void Advance(TrailInput? input = null)
+    {
+        if (paused || previewing || !focused) return;
+        if (input is { } value) runtime.Game.Step(value); else StepKeys();
+    }
+    internal Response Apply(Request request)
+    {
+        try
+        {
+            if (request.Sequence <= requestSequence) return Reply(request.Sequence, "duplicate", "SEQUENCE_ALREADY_SEEN");
+            requestSequence = request.Sequence;
+            if (request.Action is "preview" or "accept" or "revert" or "pause" or "resume")
+            {
+                if (!request.ExpectedRevision.HasValue) throw new InvalidOperationException("EXPECTED_REVISION_REQUIRED");
+                if (request.ExpectedRevision != runtime.Revision) throw new InvalidOperationException("STALE_REVISION: inspect and retry with the current revision");
+            }
+            switch (request.Action)
+            {
+                case "inspect": break;
+                case "pause": paused = true; pauseReason = "user"; break;
+                case "resume":
+                    if (!focused) throw new InvalidOperationException("FOCUS_REQUIRED");
+                    if (runtime.Pending) throw new InvalidOperationException("ACCEPT_OR_REVERT_FIRST");
+                    paused = previewing = false; pauseReason = null; break;
+                case "preview":
+                    if (!runtime.Preview(request.Look ?? throw new InvalidDataException("LOOK_REQUIRED"))) throw new InvalidOperationException(runtime.Error);
+                    previewing = true; break;
+                case "accept": runtime.Commit(); previewing = false; break;
+                case "revert": if (!runtime.Revert()) throw new InvalidOperationException(runtime.Error); previewing = false; break;
+                case "capture": paused = true; pauseReason = "capture"; runtime.Capture(request.Name ?? ("request-" + request.Sequence), native1080: true); break;
+                default: throw new InvalidDataException("REQUEST_ACTION");
+            }
+            error = null; return Reply(request.Sequence, "applied", null);
+        }
+        catch (Exception e) when (e is JsonException or IOException or InvalidDataException or ArgumentException or InvalidOperationException)
+        { error = e.Message; return Reply(request.Sequence, "rejected", error); }
+    }
+    internal void ReadRequest()
+    {
+        string path = Path.Combine(output, "request.json");
+        if (!File.Exists(path)) return;
+        try
+        {
+            var info = new FileInfo(path);
+            if (info.LastWriteTimeUtc.Ticks == requestWrite && info.Length == requestLength) return;
+            requestWrite = info.LastWriteTimeUtc.Ticks; requestLength = info.Length;
+            if (requestLength > 64 * 1024) throw new InvalidDataException("REQUEST_TOO_LARGE");
+            byte[] bytes = File.ReadAllBytes(path); string hash = TrailRuntime.Hash(bytes);
+            if (hash == requestHash) return;
+            requestHash = hash;
+            Apply(JsonSerializer.Deserialize<Request>(bytes, TrailRuntime.Json) ?? throw new InvalidDataException("REQUEST_NULL"));
+        }
+        catch (Exception e) when (e is JsonException or IOException or InvalidDataException or ArgumentException)
+        { error = e.Message; Reply(null, "rejected", error); }
+    }
+    private Response Reply(long? sequence, string status, string? reason)
+    {
+        runtime.Operations.Add(new { operation = "host-request", sequence, status, reason, tick = runtime.Game.World.Tick, revision = runtime.Revision });
+        var result = new Response(sequence, status, reason, runtime.Inspect());
+        string path = Path.Combine(output, "response.json");
+        File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(result, TrailRuntime.Json)); File.Move(path + ".tmp", path, overwrite: true);
+        return result;
+    }
+    public void Dispose() { runtime.Playback = null; runtime.View = null; View.Dispose(); }
+}

@@ -1,0 +1,45 @@
+{
+  "status": "draft-not-built-not-applied",
+  "baseHead": "6b4b219ea340ecffc0d034b55fce328bc7e025d4",
+  "branch": "codex/physics-controller-next",
+  "productionBase": {
+    "path": "src/Engine.Physics/RigidCollision.BoxWorkspace.cs",
+    "sha256": "63f276c51a095641606de5cdcf1672e98ab142e674ae42b15e4b57c800567c34",
+    "hook": "internal sealed class BoxWorkspace => internal sealed partial class BoxWorkspace",
+    "hookLine": 37
+  },
+  "patchDryRun": "passed",
+  "productionNewSourceAbsent": true,
+  "changedProductionFiles": [
+    "src/Engine.Physics/RigidCollision.BoxWorkspace.cs",
+    "src/Engine.Physics/RigidCollision.BoxSeeds.cs"
+  ],
+  "newSourceLines": 232,
+  "newAlgorithmScope": "disjoint BoxBox face seeds only; exact support-projection Empty certificate; existing geometry fallback for overlap/touch/cross-axis/uncertain face",
+  "build": "not-run",
+  "performance": "not-measured",
+  "identity": "new same-algorithm only, no old separated trajectory equality claimed",
+  "publicSettingsOrCodecChanges": "none",
+  "files": [
+    {
+      "path": "RigidCollision.BoxWorkspace.cs",
+      "bytes": 13675,
+      "sha256": "15f6121e61776d1721265e1cd0c8dcb4af62706a01800d016baaef3f1a0c9ee2"
+    },
+    {
+      "path": "RigidCollision.BoxSeeds.cs",
+      "bytes": 13974,
+      "sha256": "185f0d07b4734901865758c6cfa2924f26a642c341429ccdda6610aba07ee26a"
+    },
+    {
+      "path": "tracked.patch",
+      "bytes": 15038,
+      "sha256": "b8a5da6501cf649b856b451fec513825b0628ba642acd5aaf35843aa0b50c98d"
+    },
+    {
+      "path": "README.md",
+      "bytes": 5769,
+      "sha256": "9635100657755a73e7802b72e7ae6ab752f2683ad5b271dcd305675562e87a8a"
+    }
+  ]
+}

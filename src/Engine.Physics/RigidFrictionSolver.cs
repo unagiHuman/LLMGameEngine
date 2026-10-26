@@ -26,6 +26,15 @@ internal static class DynamicsMath
         }
         else
         {
+            // Contact determinants and their Q32 numerators often share an
+            // exact 2^32 factor. Cancel it before the wide division: the
+            // rational value, quotient and nearest-even decision are identical.
+            // The unsigned magnitude also covers Int128.MinValue safely.
+            if ((n & uint.MaxValue) == 0 && (d & uint.MaxValue) == 0)
+            {
+                n >>= 32;
+                d >>= 32;
+            }
             q = n / d;
             // q*d <= n, so this exact remainder needs no second wide divide.
             r = n - q * d;
@@ -40,10 +49,10 @@ internal static class DynamicsMath
         if (max == 0) throw new RigidBodyException("DYNAMICS_ZERO_AXIS");
         var scaled = v / Fix64.FromRaw(max); return scaled / scaled.Length();
     }
-    internal static void Bound(PhysicsVector3 v, long bound)
+    internal static void Bound(PhysicsVector3 v, long bound, string field = "vector", uint? body = null)
     {
         if (v.XRaw < -bound || v.XRaw > bound || v.YRaw < -bound || v.YRaw > bound || v.ZRaw < -bound || v.ZRaw > bound)
-            throw new RigidBodyException("DYNAMICS_BOUNDS");
+            throw new RigidBodyException("DYNAMICS_BOUNDS", $"body={body?.ToString() ?? "see activeProfile/caller"}; field={field}; actualRaw=({v.XRaw},{v.YRaw},{v.ZRaw}); minimumRaw={-bound}; maximumRaw={bound}; units=Q32.32");
     }
 }
 
@@ -65,7 +74,7 @@ public static class RigidFrictionSolver
     private static PreparedMetric PrepareMetric(ContactBody a, ContactBody b, RigidContact c,
         PhysicsVector3 x, PhysicsVector3 y)
     {
-        long kxx = Metric(a, b, c, x, x), kyy = Metric(a, b, c, y, y), kxy = Metric(a, b, c, x, y);
+        long kxx = MetricDiagonal(a, b, c, x), kyy = MetricDiagonal(a, b, c, y), kxy = Metric(a, b, c, x, y);
         return new(x, y, kxx, kyy, kxy, 0);
     }
     internal static PhysicsVector3 RelativeVelocity(ContactBody a, ContactBody b, RigidContact c) =>
@@ -79,16 +88,42 @@ public static class RigidFrictionSolver
             + PhysicsVector3.Dot(xa, RigidContactSolver.WorldInverseInertia(a, ya))
             + PhysicsVector3.Dot(xb, RigidContactSolver.WorldInverseInertia(b, yb))).Raw;
     }
+    private static long MetricDiagonal(ContactBody a, ContactBody b, RigidContact c, PhysicsVector3 direction)
+    {
+        var armA = PhysicsVector3.Cross(c.Point - a.State.Position, direction);
+        var armB = PhysicsVector3.Cross(c.Point - b.State.Position, direction);
+        // The old diagonal Metric computed these same checked arms twice.
+        // Reuse only their successful values; keep the mass, transform and
+        // rounded sum order identical to Metric(direction, direction).
+        return ((RigidContactSolver.InverseMass(a) + RigidContactSolver.InverseMass(b)) * PhysicsVector3.Dot(direction, direction)
+            + PhysicsVector3.Dot(armA, RigidContactSolver.WorldInverseInertia(a, armA))
+            + PhysicsVector3.Dot(armB, RigidContactSolver.WorldInverseInertia(b, armB))).Raw;
+    }
     internal static PhysicsVector3 Clamp(PhysicsVector3 tangent, PhysicsVector3 normal, long normalRaw, long frictionRaw)
     {
-        Int128 dot = checked((Int128)tangent.XRaw * normal.XRaw + (Int128)tangent.YRaw * normal.YRaw + (Int128)tangent.ZRaw * normal.ZRaw);
-        Int128 square = checked((Int128)normal.XRaw * normal.XRaw + (Int128)normal.YRaw * normal.YRaw + (Int128)normal.ZRaw * normal.ZRaw);
-        tangent -= new PhysicsVector3(DynamicsMath.Divide(checked((Int128)normal.XRaw * dot), square),
-            DynamicsMath.Divide(checked((Int128)normal.YRaw * dot), square), DynamicsMath.Divide(checked((Int128)normal.ZRaw * dot), square));
+        tangent = ProjectTangent(tangent, normal);
         long radius = (Fix64.FromRaw(normalRaw) * Fix64.FromRaw(frictionRaw)).Raw;
         long length = tangent.LengthRaw();
         if (length > radius) tangent = new(DynamicsMath.Divide((Int128)tangent.XRaw * radius, length),
             DynamicsMath.Divide((Int128)tangent.YRaw * radius, length), DynamicsMath.Divide((Int128)tangent.ZRaw * radius, length));
+        return tangent;
+    }
+    private static PhysicsVector3 ProjectTangent(PhysicsVector3 tangent, PhysicsVector3 normal)
+    {
+        // For an exact signed coordinate axis, square is S*S and each
+        // nonzero numerator is tangentAxis*S*S. Even long.MinValue fits
+        // Int128 exactly; RNE returns that same raw component. Its checked
+        // subtraction is zero, while the other components subtract zero.
+        if (normal.YRaw == 0 && normal.ZRaw == 0 && (normal.XRaw == S || normal.XRaw == -S))
+            return new(0, tangent.YRaw, tangent.ZRaw);
+        if (normal.XRaw == 0 && normal.ZRaw == 0 && (normal.YRaw == S || normal.YRaw == -S))
+            return new(tangent.XRaw, 0, tangent.ZRaw);
+        if (normal.XRaw == 0 && normal.YRaw == 0 && (normal.ZRaw == S || normal.ZRaw == -S))
+            return new(tangent.XRaw, tangent.YRaw, 0);
+        Int128 dot = checked((Int128)tangent.XRaw * normal.XRaw + (Int128)tangent.YRaw * normal.YRaw + (Int128)tangent.ZRaw * normal.ZRaw);
+        Int128 square = checked((Int128)normal.XRaw * normal.XRaw + (Int128)normal.YRaw * normal.YRaw + (Int128)normal.ZRaw * normal.ZRaw);
+        tangent -= new PhysicsVector3(DynamicsMath.Divide(checked((Int128)normal.XRaw * dot), square),
+            DynamicsMath.Divide(checked((Int128)normal.YRaw * dot), square), DynamicsMath.Divide(checked((Int128)normal.ZRaw * dot), square));
         return tangent;
     }
     public static PhysicsVector3 ProjectImpulse(PhysicsVector3 tangent, PhysicsVector3 normal, long normalImpulseRaw, long frictionRaw)
@@ -103,10 +138,7 @@ public static class RigidFrictionSolver
         long staticFrictionRaw, long dynamicFrictionRaw)
     {
         if (staticFrictionRaw == dynamicFrictionRaw) return Clamp(proposal, normal, normalRaw, staticFrictionRaw);
-        Int128 dot = checked((Int128)proposal.XRaw * normal.XRaw + (Int128)proposal.YRaw * normal.YRaw + (Int128)proposal.ZRaw * normal.ZRaw);
-        Int128 square = checked((Int128)normal.XRaw * normal.XRaw + (Int128)normal.YRaw * normal.YRaw + (Int128)normal.ZRaw * normal.ZRaw);
-        proposal -= new PhysicsVector3(DynamicsMath.Divide(checked((Int128)normal.XRaw * dot), square),
-            DynamicsMath.Divide(checked((Int128)normal.YRaw * dot), square), DynamicsMath.Divide(checked((Int128)normal.ZRaw * dot), square));
+        proposal = ProjectTangent(proposal, normal);
         long capacity = (Fix64.FromRaw(normalRaw) * Fix64.FromRaw(staticFrictionRaw)).Raw;
         return Clamp(proposal, normal, normalRaw, proposal.LengthRaw() <= capacity ? staticFrictionRaw : dynamicFrictionRaw);
     }

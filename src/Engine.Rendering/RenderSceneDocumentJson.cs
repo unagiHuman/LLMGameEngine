@@ -12,7 +12,9 @@ public static partial class RenderSceneDocumentJson
         if (new FileInfo(path).Length > RenderSceneDocument.MaximumJsonUtf8Bytes) throw new RenderContractException("SCENE_DOCUMENT_JSON_BUDGET");
         return Parse(File.ReadAllText(path));
     }
-    public static RenderSceneDocument Parse(string json)
+    public static RenderSceneDocument Parse(string json)=>ParseCore(json,null);
+    public static RenderSceneDocument Parse(string json,RenderBudgetPolicy budget)=>ParseBudget(json,budget);
+    private static RenderSceneDocument ParseCore(string json,RenderBudgetPolicy? budget)
     {
         ArgumentNullException.ThrowIfNull(json);
         if (Encoding.UTF8.GetByteCount(json) > RenderSceneDocument.MaximumJsonUtf8Bytes) throw new RenderContractException("SCENE_DOCUMENT_JSON_BUDGET");
@@ -25,53 +27,55 @@ public static partial class RenderSceneDocumentJson
             if(schema>=8)fields=fields.Append("gpuGrassWindTick").ToArray();if(schema==9)fields=fields.Append("gpuGrassPopulation").ToArray();
             Fields(root, schema == 3 || schema >= 4 && root.TryGetProperty("shadowSceneId", out _) ? fields.Append("shadowSceneId").ToArray() : fields);
             if (schema is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9) || Text(root, "format") != "render-scene-v1") throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
+            long Charge(long used,long extra){long next=checked(used+extra);if(next>(budget?.InputBytes??RenderSceneDocument.MaximumOwnedBytes))throw new RenderContractException("SCENE_DOCUMENT_OWNED_BUDGET");return next;}
             long bytes = 0;
-            var meshes = Array(root, "meshes", 1, 128).Select(mesh =>
+            var meshes = Array(root, "meshes", 1, budget is null?128:Math.Min(int.MaxValue,(int)Math.Min(budget.InputBytes/128,int.MaxValue))).Select(mesh =>
             {
                 Fields(mesh, schema >= 4 ? ["id", "vertices", "indices", "assetSha256", "sourceSymbol", "fixedTopologyMotion"] : ["id", "vertices", "indices", "assetSha256", "sourceSymbol"]);
-                var vertices = FloatArray(mesh, "vertices", 24, 65536 * 8); if (vertices.Length % 8 != 0) throw new RenderContractException("MESH_SHAPE");
+                var vertices = FloatArray(mesh, "vertices", 24, budget is null?65536*8:(int)Math.Min(budget.InputBytes/4,int.MaxValue)); if (vertices.Length % 8 != 0) throw new RenderContractException("MESH_SHAPE");
                 var vertexArray = new ForwardVertex[vertices.Length / 8];
                 for (int i = 0; i < vertexArray.Length; i++) { int n = i * 8; vertexArray[i] = new(new(vertices[n], vertices[n + 1], vertices[n + 2]), new(vertices[n + 3], vertices[n + 4], vertices[n + 5]), new(vertices[n + 6], vertices[n + 7])); }
-                var indices = Array(mesh, "indices", 3, 196608).Select(v => v.GetUInt32()).ToArray();
-                bytes = Budget(bytes, (long)vertexArray.Length * 32 + (long)indices.Length * 4);
+                var indices = Array(mesh, "indices", 3, budget is null?196608:(int)Math.Min(budget.InputBytes/4,int.MaxValue)).Select(v => v.GetUInt32()).ToArray();
+                bytes = Charge(bytes, (long)vertexArray.Length * 32 + (long)indices.Length * 4);
                 return new ForwardMesh(Text(mesh, "id"), vertexArray, indices, Text(mesh, "assetSha256"), Text(mesh, "sourceSymbol")) { FixedTopologyMotion = schema >= 4 && mesh.GetProperty("fixedTopologyMotion").GetBoolean() };
             }).ToArray();
-            var materials = Array(root, "materials", 1, 128).Select(material =>
+            var materials = Array(root, "materials", 1, budget is null?128:(int)Math.Min(budget.InputBytes/256,int.MaxValue)).Select(material =>
             {
                 if (schema >= 2) Fields(material, "id", "baseColorLinear", "metallic", "roughness", "baseColorSrgbRgba", "assetSha256", "sourceSymbol", "blend", "baseTexture", "importSourceSha256", "importTextureSha256", "importAdapter", "programBinding");
                 else Fields(material, "id", "baseColorLinear", "metallic", "roughness", "baseColorSrgbRgba", "assetSha256", "sourceSymbol", "blend", "baseTexture", "importSourceSha256", "importTextureSha256", "importAdapter");
                 byte[] pixel = Base64(material.GetProperty("baseColorSrgbRgba"), 4); if (pixel.Length != 4) throw new RenderContractException("MATERIAL_UNSUPPORTED");
-                var texture = material.GetProperty("baseTexture").ValueKind == JsonValueKind.Null ? null : ReadTexture(material.GetProperty("baseTexture"));
-                bytes = Budget(bytes, texture?.LogicalBytes ?? 4);
-                var binding = schema >= 2 && material.GetProperty("programBinding").ValueKind != JsonValueKind.Null ? ReadBinding(material.GetProperty("programBinding")) : null;
-                bytes = Budget(bytes, (binding?.Textures.Values.Sum(t => (long)t.LogicalBytes) ?? 0) + (binding?.Lighting is null ? 0 : RenderLighting.LightBufferBytes));
+                var texture = material.GetProperty("baseTexture").ValueKind == JsonValueKind.Null ? null : ReadTexture(material.GetProperty("baseTexture"),budget);
+                bytes = Charge(bytes, texture?.LogicalBytes ?? 4);
+                var binding = schema >= 2 && material.GetProperty("programBinding").ValueKind != JsonValueKind.Null ? ReadBinding(material.GetProperty("programBinding"),budget) : null;
+                bytes = Charge(bytes, (binding?.Textures.Values.Sum(t => (long)t.LogicalBytes) ?? 0) + (binding?.Lighting is null ? 0 : RenderLighting.LightBufferBytes));
                 return new ForwardMaterial(Text(material, "id"), Vector4Value(material, "baseColorLinear"), Number(material, "metallic"), Number(material, "roughness"), pixel, Text(material, "assetSha256"), Text(material, "sourceSymbol"))
                 { Blend = EnumValue<ForwardMaterialBlend>(material, "blend"), BaseTexture = texture, ProgramBinding = binding, ImportSourceSha256 = NullableText(material, "importSourceSha256"), ImportTextureSha256 = NullableText(material, "importTextureSha256"), ImportAdapter = NullableText(material, "importAdapter") };
             }).ToArray();
             var meshIndices = meshes.Select((mesh, index) => (mesh.Id, index)).ToDictionary(p => p.Id, p => p.index, StringComparer.Ordinal);
             var materialIndices = materials.Select((material, index) => (material.Id, index)).ToDictionary(p => p.Id, p => p.index, StringComparer.Ordinal);
-            var instances = Array(root, "instances", 1, 4096).Select(instance =>
+            var instances = Array(root, "instances", 1, budget is null?4096:(int)Math.Min(budget.InputBytes/256,int.MaxValue)).Select(instance =>
             {
                 string[] names=["objectId", "meshId", "materialId", "world", "castShadow", "sourceEntityId", "motionIdentity"];Fields(instance,schema>=8?names.Append("gpuGrassWind").ToArray():schema==7?names.Append("lodCrossfade").ToArray():names);
-                if (!meshIndices.TryGetValue(Text(instance, "meshId"), out int mesh) || !materialIndices.TryGetValue(Text(instance, "materialId"), out int material)) throw new RenderContractException("INSTANCE_INVALID");
+                if (!meshIndices.TryGetValue(Text(instance, "meshId"), out int mesh) || !materialIndices.TryGetValue(Text(instance, "materialId"), out int material)) throw new RenderContractException("INSTANCE_INVALID", $"instance={instance.GetProperty("sourceEntityId").ToString()}; objectId={instance.GetProperty("objectId").GetRawText()}; reason=unresolved meshId={Text(instance, "meshId")} or materialId={Text(instance, "materialId")}");
                 RenderLodCrossfade? fade=null;
                 if(schema==7&&instance.GetProperty("lodCrossfade") is var cf&&cf.ValueKind!=JsonValueKind.Null){Fields(cf,"previousMeshId","weight","targetUsesLowerMask");if(!meshIndices.TryGetValue(Text(cf,"previousMeshId"),out int previous))throw new RenderContractException("LOD_CROSSFADE_VALUE");fade=new(previous,Number(cf,"weight"),cf.GetProperty("targetUsesLowerMask").GetBoolean());}
                 return new ForwardInstance(instance.GetProperty("objectId").GetUInt32(), mesh, material, MatrixValue(instance, "world"), instance.GetProperty("castShadow").GetBoolean(), Text(instance, "sourceEntityId")) { MotionIdentity = NullableText(instance, "motionIdentity"),LodCrossfade=fade,GpuGrassWind=schema>=8&&instance.GetProperty("gpuGrassWind").GetBoolean() };
             }).ToArray();
             var selection = root.GetProperty("directionalShadowSelectionCamera");
-            var scene = new ForwardScene(meshes, materials, instances, ReadCamera(root.GetProperty("camera"))) { DirectionalShadowSelectionCamera = selection.ValueKind == JsonValueKind.Null ? null : ReadCamera(selection),LodCrossfadeEnabled=schema==7&&root.GetProperty("lodCrossfadeEnabled").GetBoolean(),GpuGrassWindTick=schema>=8?root.GetProperty("gpuGrassWindTick").GetInt64():null,GpuGrassPopulation=schema==9?RenderGrassPopulation.Parse(root.GetProperty("gpuGrassPopulation").GetRawText()):null };
+            var scene = new ForwardScene(meshes, materials, instances, ReadCamera(root.GetProperty("camera"))) { DeviceBudget=budget,DirectionalShadowSelectionCamera = selection.ValueKind == JsonValueKind.Null ? null : ReadCamera(selection),LodCrossfadeEnabled=schema==7&&root.GetProperty("lodCrossfadeEnabled").GetBoolean(),GpuGrassWindTick=schema>=8?root.GetProperty("gpuGrassWindTick").GetInt64():null,GpuGrassPopulation=schema==9?RenderGrassPopulation.Parse(root.GetProperty("gpuGrassPopulation").GetRawText()):null };
             var result = RenderSceneDocument.FromScene(scene, Vector4Value(root, "clear"), root.GetProperty("shadowEnabled").GetBoolean(), root.TryGetProperty("shadowSceneId", out var shadowId) ? shadowId.GetString() : null);
-            if (result.JsonSchemaVersion != schema) throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
+            if (result.LegacyJsonSchemaVersion != schema) throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
             return result;
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException or OverflowException or KeyNotFoundException or ArgumentException)
         { throw new RenderContractException("SCENE_DOCUMENT_JSON"); }
     }
 
-    internal static string Write(RenderSceneDocument document) => Json(writer =>
+    internal static string Write(RenderSceneDocument document) => document.OwnedScene.DeviceBudget is{} policy?Json(writer=>{writer.WriteStartObject();writer.WriteNumber("schemaVersion",10);writer.WriteString("capability",RenderSceneBudget.Capability);writer.WritePropertyName("budget");policy.WriteTo(writer);writer.WritePropertyName("scene");writer.WriteRawValue(WriteLegacy(document));writer.WriteEndObject();}):WriteLegacy(document);
+    private static string WriteLegacy(RenderSceneDocument document) => Json(writer =>
     {
         var scene = document.OwnedScene;
-        writer.WriteStartObject(); writer.WriteNumber("schemaVersion", document.JsonSchemaVersion); writer.WriteString("format", "render-scene-v1");
+        writer.WriteStartObject(); writer.WriteNumber("schemaVersion", document.LegacyJsonSchemaVersion); writer.WriteString("format", "render-scene-v1");
         if(scene.LodCrossfadeEnabled)writer.WriteBoolean("lodCrossfadeEnabled",true);
         if(scene.GpuGrassWindTick is{} tick)writer.WriteNumber("gpuGrassWindTick",tick);if(scene.GpuGrassPopulation is{} population){writer.WritePropertyName("gpuGrassPopulation");writer.WriteRawValue(population.CanonicalJson);}
         Numbers(writer, "clear", [document.ClearColor.X, document.ClearColor.Y, document.ClearColor.Z, document.ClearColor.W]); writer.WriteBoolean("shadowEnabled", document.ShadowEnabled);
@@ -82,7 +86,7 @@ public static partial class RenderSceneDocumentJson
             writer.WriteStartObject(); writer.WriteString("id", mesh.Id);
             Numbers(writer, "vertices", mesh.Vertices.SelectMany(v => new[] { v.Position.X, v.Position.Y, v.Position.Z, v.Normal.X, v.Normal.Y, v.Normal.Z, v.Uv.X, v.Uv.Y }));
             writer.WriteStartArray("indices"); foreach (uint index in mesh.Indices) writer.WriteNumberValue(index); writer.WriteEndArray();
-            writer.WriteString("assetSha256", mesh.AssetSha256); writer.WriteString("sourceSymbol", mesh.SourceSymbol); if (document.JsonSchemaVersion >= 4) writer.WriteBoolean("fixedTopologyMotion", mesh.FixedTopologyMotion); writer.WriteEndObject();
+            writer.WriteString("assetSha256", mesh.AssetSha256); writer.WriteString("sourceSymbol", mesh.SourceSymbol); if (document.LegacyJsonSchemaVersion >= 4) writer.WriteBoolean("fixedTopologyMotion", mesh.FixedTopologyMotion); writer.WriteEndObject();
         }
         writer.WriteEndArray(); writer.WriteStartArray("materials");
         foreach (var material in scene.Materials)
@@ -92,7 +96,7 @@ public static partial class RenderSceneDocumentJson
             writer.WriteString("assetSha256", material.AssetSha256); writer.WriteString("sourceSymbol", material.SourceSymbol); writer.WriteString("blend", material.Blend.ToString());
             if (material.BaseTexture is null) writer.WriteNull("baseTexture"); else Texture(writer, "baseTexture", material.BaseTexture);
             writer.WriteString("importSourceSha256", material.ImportSourceSha256); writer.WriteString("importTextureSha256", material.ImportTextureSha256); writer.WriteString("importAdapter", material.ImportAdapter);
-            if (document.JsonSchemaVersion >= 2) { if (material.ProgramBinding is null) writer.WriteNull("programBinding"); else WriteBinding(writer, material.ProgramBinding); }
+            if (document.LegacyJsonSchemaVersion >= 2) { if (material.ProgramBinding is null) writer.WriteNull("programBinding"); else WriteBinding(writer, material.ProgramBinding); }
             writer.WriteEndObject();
         }
         writer.WriteEndArray(); writer.WriteStartArray("instances");
@@ -125,22 +129,22 @@ public static partial class RenderSceneDocumentJson
         writer.WriteString("contentSha256", texture.ContentSha256);
         writer.WriteStartArray("mips"); for (int i = 0; i < texture.MipCount; i++) writer.WriteBase64StringValue(texture.Mip(i)); writer.WriteEndArray(); writer.WriteEndObject();
     }
-    private static Texture2DAsset ReadTexture(JsonElement value)
+    private static Texture2DAsset ReadTexture(JsonElement value,RenderBudgetPolicy? budget=null)
     {
         bool descriptor=value.TryGetProperty("sampler",out var sampler);
         Fields(value, descriptor?["width", "height", "colorSpace", "sampler", "contentSha256", "mips"]:["width", "height", "colorSpace", "filter", "address", "contentSha256", "mips"]);
         int width = value.GetProperty("width").GetInt32(), height = value.GetProperty("height").GetInt32();
-        if (width is < 1 or > 1024 || height is < 1 or > 1024) throw new RenderContractException("TEXTURE_SHAPE");
-        var levels = Array(value, "mips", 1, 11); var level0 = Base64(levels[0], checked(width * height * 4));
+        RenderSceneBudget.TextureBytes(width,height,1,4,false,budget,1024);
+        var levels = Array(value, "mips", 1, budget is null?11:31); var level0 = Base64(levels[0], checked(width * height * 4));
         Texture2DAsset texture;
         if(descriptor)
         {
             Fields(sampler,"minFilter","magFilter","mipFilter","wrapU","wrapV");
             texture=new(width,height,level0,EnumValue<TextureColorSpace>(value,"colorSpace"),new(EnumValue<TextureFilter>(sampler,"minFilter"),EnumValue<TextureFilter>(sampler,"magFilter"),
-                EnumValue<TextureMipFilter>(sampler,"mipFilter"),EnumValue<TextureWrap>(sampler,"wrapU"),EnumValue<TextureWrap>(sampler,"wrapV")));
+                EnumValue<TextureMipFilter>(sampler,"mipFilter"),EnumValue<TextureWrap>(sampler,"wrapU"),EnumValue<TextureWrap>(sampler,"wrapV")),budget);
             if(texture.HasLegacySampler)throw new RenderContractException("SCENE_DOCUMENT_TEXTURE_SAMPLER_CANONICAL");
         }
-        else texture = new(width, height, level0, EnumValue<TextureColorSpace>(value, "colorSpace"), EnumValue<TextureFilter>(value, "filter"), EnumValue<TextureAddress>(value, "address"), levels.Length > 1);
+        else texture = new(width, height, level0, EnumValue<TextureColorSpace>(value, "colorSpace"), TextureSampler.Legacy(EnumValue<TextureFilter>(value, "filter"), EnumValue<TextureAddress>(value, "address"), levels.Length > 1),budget);
         if (texture.MipCount != levels.Length || texture.ContentSha256 != Text(value, "contentSha256")) throw new RenderContractException("SCENE_DOCUMENT_TEXTURE_HASH");
         for (int i = 1; i < levels.Length; i++)
         { var extent = texture.Extent(i); if (!texture.Mip(i).SequenceEqual(Base64(levels[i], extent.Width * extent.Height * 4))) throw new RenderContractException("SCENE_DOCUMENT_TEXTURE_MIP"); }

@@ -26,6 +26,7 @@
 
 # Tidal Cove — 公開C#で組み立てる海の統合Scene
 
+
 2026-10-14：[泡body・孔縁・水膜の共通支持](../../../plans/breaker-foam-shared-support-progress.md)／[制作契約](../../../spec/breaker-foam-shared-support-v1.md)。既存current Coastの接触・残留qを閉泡own／peer LifeとMotionへ一度接続し、Signalの同q gateとcoarse W、Colorの公開foam係数から浅水Filmへ接続。粗い.50×.4375m envelopeで、REST／world座標と細孔の完全一致ではない。27Pass／6History・464shell／33,408頂点を保持、新Pass／History／buffer0、Engine Build0／23runtime再利用。最終v3同Sourceで近景288＋全景288Present、限定Motion204・通常転送0・全回収。Geometry3027／25／5、Motion858／22／6、Signal3201／32／8、Color1447／32／8。実204の64活動neck・World／Previous有限、短clockのv2／v3実49PNG同byte。共通支持の接続のみ受理、見た目は小変化で灰膜・角片・wet seat一体化と参考品質は未達。v1 CS8126原本保持、初回新Cook／GPU準備の待ち時間は残る。NoProfileでGPU速度／60FPS未認証。次は同座標の局所footprintと密な気泡面・孔縁の接続。実GIF・製品・保存点は専用進捗へ。以下は履歴。
 
 2026-10-14：[小泡の接触網と不均等な消散](../../../plans/breaker-foam-contact-net-progress.md)／[制作契約](../../../spec/breaker-foam-contact-net-v1.md)。保存した実水接触chartの間へ二列の不等siteを配置し、現在GPU水面を読むpeerへ低い閉neckを接続。接続が先に細り小群・残片へ縮む段階を制作。Washの沈み込みを除き、薄片化したv8を不採用としてv9で厚みを戻した。同GraphのState共有でBodyWash load24→12。固定464shell枠／33,408頂点、27Pass／6History、Engine Build0／23runtime再利用。最終v9同Sourceの近景288＋全景288Present、通常画像転送0・全回収。Geometry2959／21／4、Motion790／18／5。限定GPU204で64活動neck・World／Previous有限・現在XZ Bounds内。低い輪・枝と段階的縮小だけ局所受理、角張った薄片・灰色斑点・Film分離・自然連続破断と参考品質は未達。v4 Cook timeout、v5／6 DeviceLostの原本を保持。NoProfileでGPU速度／60FPS未認証。次はbody・孔縁・水膜の共通支持。実GIF・凍結Source／製品・保存点は専用進捗へ。以下は履歴。
@@ -296,3 +297,7 @@ CPUだけの波診断は `pwsh -File assets/showcase/tidal-cove/inspect-waves.ps
 
 `run.ps1 -FreeCamera` で自由視点から開始します。WASD移動、右マウス押下中のlook、Q/E昇降、Shift加速、Fで自動カメラへ復帰。Escはlook中のカーソル解除、それ以外は終了です。省略時もFまたは右マウスで自由視点へ切替できます。一時停止中にも移動できます。新しい共通hostとRendering.Live製品が必要です。[操作と確認済み製品の起動方法](../../../spec/showcase-free-camera-v1.md)。
 
+
+統合時に保持した origin/main の完全な旧版は [tidal-cove-main-20261017](../tidal-cove-main-20261017/README.md)。現行版と独立した module として保持する。
+
+WebGPU海ブランチの完全な旧版は [tidal-cove-webgpu-20261011](../tidal-cove-webgpu-20261011/README.md) に保持。

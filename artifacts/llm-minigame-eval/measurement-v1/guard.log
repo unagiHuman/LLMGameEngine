@@ -1,0 +1,5 @@
+Exception: C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\minigame-eval\eng\eval-minigame.ps1:111
+Line |
+ 111 |  … gnoreCase)){throw 'Workspace cannot be inside trusted evaluator stora …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Workspace cannot be inside trusted evaluator storage.

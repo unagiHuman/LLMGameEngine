@@ -45,6 +45,14 @@ public static partial class MaterialSpecularProbe
             StaticLocalProbeShader.Reflection(graph, surface.Normal, source), probe, source);
     }
 
+    /// <summary>Build specular radiance from the declared reflection donors.</summary>
+    /// <param name="builder">Material shader builder.</param>
+    /// <param name="surface">Receiver surface.</param>
+    /// <param name="probes">Declared reflection donors.</param>
+    /// <param name="intensity">Radiance multiplier.</param>
+    /// <param name="name">Expression name.</param>
+    /// <param name="coverage">Optional influence expression.</param>
+    /// <param name="sampleDirection">Optional donor lookup direction.</param>
     /// <param name="outsideRadiance">Already shaded LinearColor radiance used outside the donor influence. It is not unweighted incident illumination.</param>
     public static ShaderExpr<ShaderFloat3> Radiance(RenderShaderBuilder builder,ShaderMaterialSurface surface,
         IEnumerable<StaticSpecularProbe> probes,float intensity=1,Vector3 outsideRadiance=default,string name="reflection",StaticProbeCoverageBuilder? coverage=null,StaticSpecularProbeDirectionBuilder? sampleDirection=null)

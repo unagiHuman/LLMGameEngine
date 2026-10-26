@@ -1,0 +1,82 @@
+{
+  "status": "passed",
+  "filesExcludingStorage": 9,
+  "scope": "Whitespace-only JSON compaction after independent analysis; exact number tokens and all values retained. originalSha256 resolves hashes in analysis created before compaction.",
+  "storedBytesExcludingStorage": 565729.0,
+  "privateCacheAbsent": true,
+  "files": [
+    {
+      "originalSha256": "4845505c0f2e5880998f8c3879f7f50366fd963b1f9fab16aee62511753d5023",
+      "storedSha256": "5be0a2eefacc8473ffed7929daf7898ed4aba387691adeeeae9780aecaf9796a",
+      "originalBytes": 22880,
+      "path": "analysis-final.json",
+      "storedBytes": 15843,
+      "deepEquals": true
+    },
+    {
+      "originalSha256": "a1ca8e053cd2b6278c7753e683f7281a8619d85a151f74117b447664a9d47fb4",
+      "storedSha256": "980b209f15c45a4d67f690c0d6f1dc1a4713ab64ba4b6d220abc18a2de0cf9d7",
+      "originalBytes": 1065,
+      "path": "cleanup.json",
+      "storedBytes": 946,
+      "deepEquals": true
+    },
+    {
+      "originalSha256": "53e5239fce2cec8c505e30277dfaa8856019da5ac5cbda45e7898957f395faef",
+      "storedSha256": "5f5a3047f8bac7e5d94edc78a3cb9df743cc414ac1c6b601712774d1a66427a2",
+      "originalBytes": 41029,
+      "path": "completion.json",
+      "storedBytes": 33694,
+      "deepEquals": true
+    },
+    {
+      "originalSha256": "020103eff6ff7c49fb325d89365f63eb50fa7d81f1decac78b1653c6c6546703",
+      "storedSha256": "81036a468110c7c10a38a69183cb7612ffcca6ff4fe358f8eeb498fdb5a1d1a0",
+      "originalBytes": 40418,
+      "path": "product-before-initial.json",
+      "storedBytes": 32831,
+      "deepEquals": true
+    },
+    {
+      "originalSha256": "acb98ddb713c5ebdb396a896b934a7a7913fcb28e867ce243f4ce443409e8052",
+      "storedSha256": "ef813d06b833bfd3a5da94e992f7b0dd450828cbf0eaaa508fe25db28ec4a1c1",
+      "originalBytes": 40418,
+      "path": "product-before.json",
+      "storedBytes": 32831,
+      "deepEquals": true
+    },
+    {
+      "originalSha256": "f9350fda559dd4e59519dcbac0da3ccce06bffc24111d91674cb3d36dde00a9a",
+      "storedSha256": "eb1e8ae01a0fb4ec512448d66904cd597194f43b74fc96cf924523d77a30e47d",
+      "originalBytes": 40791,
+      "path": "product-current-initial.json",
+      "storedBytes": 33136,
+      "deepEquals": true
+    },
+    {
+      "originalSha256": "ffad55d9c7ef28974de5a21ecd5d1115e4c75816f7600bd6d2c8698a1f4cb763",
+      "storedSha256": "5f76dbb30852dd777f000b68e6e4953fb47516c6230cccc7346d32778d994f75",
+      "originalBytes": 40791,
+      "path": "product-current.json",
+      "storedBytes": 33136,
+      "deepEquals": true
+    },
+    {
+      "originalSha256": "3b73b1867ba0c88b32dc93bf82292e955c6968d4543379dc8e39014d5d5c3839",
+      "storedSha256": "a1cffd91b012e1ea6ac53285ea0c4f09e203634071769b41eaf6fb558b63f686",
+      "originalBytes": 462599,
+      "path": "final/report.json",
+      "storedBytes": 314967,
+      "deepEquals": true
+    },
+    {
+      "originalSha256": "133970aadeb6d23c0765ac610beae68a3bfe5f1d01bd3a9ac49daac17b950c4c",
+      "storedSha256": "6aab0faac0ca0b2c48f99cb13fb9e7c68320eaf48459e0ec2ad8cb7293ebcc60",
+      "originalBytes": 98144,
+      "path": "initial/report.json",
+      "storedBytes": 68345,
+      "deepEquals": true
+    }
+  ],
+  "originalBytesExcludingStorage": 788135.0
+}

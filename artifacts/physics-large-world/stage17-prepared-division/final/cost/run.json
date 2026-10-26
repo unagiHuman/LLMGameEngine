@@ -1,0 +1,70 @@
+{
+  "status": "passed",
+  "failure": null,
+  "action": "Cost",
+  "variant": "Both",
+  "runtime": "CoreCLR",
+  "gitHead": "2b83d8795fda4084fc60ac8da852ed9bb2628fbe",
+  "stage": "Step2",
+  "requestedBaseline": "2b83d8795fda4084fc60ac8da852ed9bb2628fbe",
+  "baseline": "2b83d8795fda4084fc60ac8da852ed9bb2628fbe",
+  "commands": [
+    {
+      "name": "CoreCLR-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-prepared-division\\baseline\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "cost17division",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-prepared-division\\final\\cost\\CoreCLR\\baseline\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 827.7491
+    },
+    {
+      "name": "CoreCLR-candidate",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-prepared-division\\candidate\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "cost17division",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "candidate",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-prepared-division\\final\\cost\\CoreCLR\\candidate\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 653.0905
+    }
+  ],
+  "results": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "report": "final/cost/CoreCLR/baseline/result/report.json",
+      "reportSha256": "23d3e51a06af2f1622c10117c07882808e83852a4d981225cad3d81361ef950e",
+      "productLedgerSha256": "dd09032cb804b49bb36a45b41c740ab492a27a6a47b0cd7176b27a8640aabf14",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "report": "final/cost/CoreCLR/candidate/result/report.json",
+      "reportSha256": "1a32dc25bc414745ab9e84a9a10ef7a96d3976d30857d6f319e7d32e4ca7301b",
+      "productLedgerSha256": "7a7f307b11528e35ff201cfd403ff7e4ca0b68ea40c8c37f9dbc09127c73c651",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true
+    }
+  ],
+  "scope": "Stage17 sequential experiments; Step1 position17/cost17position, Step2 division17/cost17division only pure kernel and no World integration. Immutable predecessor/current source and same diagnostic overlay, source/product SHA held. Step2 explicit input/result/count/class authority, fixed first12distinct initial-contact representatives per fixture, prep+two divides at2/12iterations, warm32/measured32 repetitions1024 naturalGC/JIT; corpus/oracle/digests/JSON outside timing. Native requires same frozen Core Verify+Cost and explicit root decision. No preceding case/suite rerun, Stage3 premature execution or favorable timing search."
+}

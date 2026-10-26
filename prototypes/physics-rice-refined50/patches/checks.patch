@@ -1,0 +1,12 @@
+--- a/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
++++ b/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
+@@ -843,7 +843,8 @@
+                 for (int i = 0; i < Count; i++) SolveBowl(i, pose, pose, false);
+                 projectionPasses++; profilingPosition += ProfileElapsed(profile);
+                 // Fresh checks at geometric budgets, rather than after every repair sweep.
+-                if ((projectionPasses & (projectionPasses - 1)) == 0 || projectionPasses == 32)
++                if ((projectionPasses & (projectionPasses - 1)) == 0 || projectionPasses == 32
++                    || AdaptiveSolverProfile == RiceAdaptiveSolverProfile.Refined && projectionPasses > 8 && (projectionPasses & 1) == 0)
+                 {
+                     profile = ProfileStamp(); final = ContactResidual(pose, ref maximumPairs, ref tests); geometryChecks++;
+                     profilingGeometry += ProfileElapsed(profile);

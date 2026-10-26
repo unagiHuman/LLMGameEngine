@@ -1,0 +1,20 @@
+{
+  "runtime": "CoreCLR",
+  "case": "verify",
+  "commands": [
+    {
+      "name": "CoreCLR-verify",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-warm-merge-v2\\products\\CoreCLR\\Engine.Physics.BatchedProbe.dll",
+        "--case",
+        "warm-merge-verify",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-warm-merge-v2\\CoreCLR\\verify"
+      ],
+      "exitCode": 0,
+      "milliseconds": 3815.2367
+    }
+  ],
+  "productLedgerSha256": "33a06648105f1fdff7f4873d10ab87e6bb11e82c775a6a982b3af0f30a57eac5"
+}

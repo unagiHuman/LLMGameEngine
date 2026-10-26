@@ -1,0 +1,82 @@
+[
+  {
+    "sdkSnapshot": "84a9f5c1a507",
+    "plainExit": 0,
+    "plainLines": 17,
+    "blankLines": 0,
+    "plainSignatureLines": 14,
+    "jsonMembers": 14,
+    "jsonNonemptySignatures": 14,
+    "plainOutput": [
+      "Engine.Rendering.UiCanvas [UI / Text]",
+      "  public type Engine.Rendering.UiCanvas : System.Object",
+      "    Generic text/image/panel drawing in one virtual pixel canvas. Texture assets are immutable and shared across snapshots.",
+      "  public System.Int32 get_Count()",
+      "  public System.Int32 get_Width()",
+      "  public System.Int32 get_Height()",
+      "  public System.Void .ctor(System.Int32 width, System.Int32 height)",
+      "  public Engine.Rendering.UiCanvas AddPanel(Engine.Rendering.UiBounds bounds, System.Numerics.Vector4 colorLinear, System.Nullable{Engine.Rendering.UiBounds} clip = default)",
+      "  public Engine.Rendering.UiCanvas AddImage(Engine.Rendering.Texture2DAsset texture, Engine.Rendering.UiBounds bounds, System.Nullable{System.Numerics.Vector4} colorLinear = default, System.Nullable{System.Numerics.Vector4} uv = default, System.Nullable{Engine.Rendering.UiBounds} clip = default)",
+      "  public Engine.Rendering.UiLayer Build()",
+      "  public Engine.Rendering.UiCanvas AddImageQuad(Engine.Rendering.Texture2DAsset texture, Engine.Rendering.UiQuadCorners corners, System.Nullable{System.Numerics.Vector4} colorLinear = default, System.Nullable{System.Numerics.Vector4} uv = default)",
+      "    Unclipped convex geometry; the GPU clips to the viewport. UV endpoints may be reversed for Flip or equal for a one-texel region.",
+      "  public System.Int32 Count { get; }",
+      "  public System.Int32 Width { get; }",
+      "  public System.Int32 Height { get; }",
+      "  public const System.Int32 MaximumQuads = 512",
+      "  public const System.Int32 MaximumTextures = 32"
+    ]
+  },
+  {
+    "sdkSnapshot": "e486f6e50427",
+    "plainExit": 0,
+    "plainLines": 15,
+    "blankLines": 14,
+    "plainSignatureLines": 0,
+    "jsonMembers": 14,
+    "jsonNonemptySignatures": 14,
+    "plainOutput": [
+      "Engine.Rendering.UiCanvas [UI / Text]",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  "
+    ]
+  },
+  {
+    "sdkSnapshot": "078eeaed7102",
+    "plainExit": 0,
+    "plainLines": 15,
+    "blankLines": 14,
+    "plainSignatureLines": 0,
+    "jsonMembers": 14,
+    "jsonNonemptySignatures": 14,
+    "plainOutput": [
+      "Engine.Rendering.UiCanvas [UI / Text]",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  ",
+      "  "
+    ]
+  }
+]

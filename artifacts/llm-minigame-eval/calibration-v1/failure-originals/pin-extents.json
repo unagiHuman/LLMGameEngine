@@ -1,0 +1,15 @@
+{
+  "status": "failed",
+  "cases": [
+    {
+      "id": "two-throws-save",
+      "passed": false,
+      "error": "SHAPE_DIMENSIONS"
+    },
+    {
+      "id": "reset",
+      "passed": false,
+      "error": "SHAPE_DIMENSIONS"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "status": "retained-for-reproduction",
+  "baseCommit": "6903464",
+  "trackedPatch": "tracked.patch",
+  "additionalSources": [
+    "src/Engine.Physics/Batched/BatchedConstraintSolver.WarmLookup.cs",
+    "src/Engine.Physics/Batched/BatchedConstraintSolver.WarmLookupProbe.cs",
+    "src/Engine.Physics.BatchedProbe/WarmMergeStages.cs"
+  ],
+  "reason": "Full Tick speed improvement was not stable: Core dense/rag main windows regressed; Native surface merge rag also regressed. Production restored to baseline after measured-source match.",
+  "scope": "Apply tracked.patch and copy the three additional source files to baseline; final v2 product/source ledgers describe measured prototype, not the restored production source"
+}

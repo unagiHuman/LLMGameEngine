@@ -1,0 +1,12 @@
+{
+  "status": "retained-for-reproduction",
+  "baseCommit": "302b910",
+  "trackedPatch": "tracked.patch",
+  "trackedPatchSha256": "568a05712b970cd8641ccd741e1a710fb1fb4eb323bbae47c14c529c0495e54d",
+  "additionalSources": [
+    "src/Engine.Physics.BatchedProbe/FaceAxesStages.cs"
+  ],
+  "additionalSourceSha256": "8893051a0884383157256828b92aa76bb80e67bafabb4e249aa89a0beddbb7ef",
+  "reason": "Whole Tick improvement was insufficient: Native dense mean gain <1%, Core mean and both runtime p95/max regressed; phase savings kept as separate observations.",
+  "scope": "Apply tracked.patch and copy the additional source file to baseCommit; measured174-source ledgers describe this prototype, not restored173-source production."
+}

@@ -38,8 +38,9 @@ public sealed record UiImageQuad(Texture2DAsset Texture, UiBounds Bounds, Vector
 /// <summary>Owned UI display list; order is painter's order. It never changes world Depth/ObjectIds or performs input routing.</summary>
 public sealed class UiLayer
 {
-    internal UiLayer(int width, int height, UiImageQuad[] quads)
-    { Width = width; Height = height; Quads = Array.AsReadOnly(quads); }
+    internal UiLayer(int width, int height, UiImageQuad[] quads,RenderBudgetPolicy? deviceBudget=null)
+    { Width = width; Height = height; Quads = Array.AsReadOnly(quads);DeviceBudget=deviceBudget; }
+    public RenderBudgetPolicy? DeviceBudget {get;}
     public int Width { get; }
     public int Height { get; }
     public ReadOnlyCollection<UiImageQuad> Quads { get; }
@@ -50,9 +51,11 @@ public sealed class UiLayer
         if (layers.Length == 0 || layers.Any(l=>l is null)) throw new RenderContractException("UI_LAYER_EXTENT");
         int width=layers[0].Width,height=layers[0].Height;
         if (layers.Any(l=>l.Width!=width||l.Height!=height)) throw new RenderContractException("UI_LAYER_EXTENT");
-        if (layers.Sum(l=>(long)l.Quads.Count)>UiCanvas.MaximumQuads || layers.SelectMany(l=>l.Quads).Select(q=>q.Texture.ContentSha256).Distinct(StringComparer.Ordinal).Count()>UiCanvas.MaximumTextures)
+        var policy=layers[0].DeviceBudget;if(layers.Any(l=>l.DeviceBudget!=policy))throw new RenderContractException("UI_LAYER_BUDGET_MISMATCH");
+        if (policy is null&&(layers.Sum(l=>(long)l.Quads.Count)>UiCanvas.MaximumQuads || layers.SelectMany(l=>l.Quads).Select(q=>q.Texture.ContentSha256).Distinct(StringComparer.Ordinal).Count()>UiCanvas.MaximumTextures))
             throw new RenderContractException("UI_CANVAS_CAPACITY");
-        return new(width,height,layers.SelectMany(l=>l.Quads).ToArray());
+        policy?.ValidateInput(checked(layers.Sum(l=>(long)l.Quads.Count)*192+layers.SelectMany(l=>l.Quads).DistinctBy(q=>q.Texture.ContentSha256).Sum(q=>(long)q.Texture.LogicalBytes)));
+        return new(width,height,layers.SelectMany(l=>l.Quads).ToArray(),policy);
     }
 }
 
@@ -64,13 +67,17 @@ public sealed class UiCanvas
     private static readonly Texture2DAsset white = new(1, 1, [255, 255, 255, 255], TextureColorSpace.Data);
     private readonly List<UiImageQuad> quads = [];
     private readonly HashSet<string> textures = new(StringComparer.Ordinal);
+    private readonly RenderBudgetPolicy? deviceBudget;
+    private long textureBytes;
     public int Count => quads.Count;
     public int Width { get; }
     public int Height { get; }
     public UiCanvas(int width, int height)
+        :this(width,height,null){}
+    public UiCanvas(int width,int height,RenderBudgetPolicy? deviceBudget)
     {
         if (width is < 1 or > 32768 || height is < 1 or > 32768) throw new RenderContractException("UI_CANVAS_EXTENT");
-        Width = width; Height = height;
+        Width = width; Height = height;this.deviceBudget=deviceBudget;
     }
     public UiCanvas AddPanel(UiBounds bounds, Vector4 colorLinear, UiBounds? clip = null) => AddImage(white, bounds, colorLinear, clip: clip);
     public UiCanvas AddImage(Texture2DAsset texture, UiBounds bounds, Vector4? colorLinear = null, Vector4? uv = null, UiBounds? clip = null)
@@ -85,15 +92,16 @@ public sealed class UiCanvas
         if (clip is { } requested) { requested.Validate(); area = Intersect(area, requested); }
         var visible = Intersect(area, bounds);
         if (visible.Width <= 0 || visible.Height <= 0 || color.W == 0) return this;
-        if (quads.Count >= MaximumQuads || !textures.Contains(texture.ContentSha256) && textures.Count >= MaximumTextures)
+        if (deviceBudget is null&&(quads.Count >= MaximumQuads || !textures.Contains(texture.ContentSha256) && textures.Count >= MaximumTextures))
             throw new RenderContractException("UI_CANVAS_CAPACITY");
+        Charge(texture);
         float u0 = coordinates.X + (coordinates.Z - coordinates.X) * ((visible.X - bounds.X) / bounds.Width);
         float v0 = coordinates.Y + (coordinates.W - coordinates.Y) * ((visible.Y - bounds.Y) / bounds.Height);
         float u1 = coordinates.X + (coordinates.Z - coordinates.X) * ((visible.X + visible.Width - bounds.X) / bounds.Width);
         float v1 = coordinates.Y + (coordinates.W - coordinates.Y) * ((visible.Y + visible.Height - bounds.Y) / bounds.Height);
         quads.Add(new(texture, visible, new(u0, v0, u1, v1), color)); textures.Add(texture.ContentSha256); return this;
     }
-    public UiLayer Build() => new(Width, Height, quads.ToArray());
+    public UiLayer Build() => new(Width, Height, quads.ToArray(),deviceBudget);
     /// <summary>Unclipped convex geometry; the GPU clips to the viewport. UV endpoints may be reversed for Flip or equal for a one-texel region.</summary>
     public UiCanvas AddImageQuad(Texture2DAsset texture, UiQuadCorners corners, Vector4? colorLinear = null, Vector4? uv = null)
     {
@@ -103,12 +111,19 @@ public sealed class UiCanvas
             || !RenderMath.Finite(coordinates) || coordinates.X is <0 or >1 || coordinates.Y is <0 or >1 || coordinates.Z is <0 or >1 || coordinates.W is <0 or >1 || texture.MipCount!=1)
             throw new RenderContractException("UI_IMAGE");
         if (bounds.X+bounds.Width<=0 || bounds.Y+bounds.Height<=0 || bounds.X>=Width || bounds.Y>=Height || color.W==0) return this;
-        if (quads.Count>=MaximumQuads || !textures.Contains(texture.ContentSha256)&&textures.Count>=MaximumTextures) throw new RenderContractException("UI_CANVAS_CAPACITY");
+        if (deviceBudget is null&&(quads.Count>=MaximumQuads || !textures.Contains(texture.ContentSha256)&&textures.Count>=MaximumTextures)) throw new RenderContractException("UI_CANVAS_CAPACITY");
+        Charge(texture);
         quads.Add(new(texture,bounds,coordinates,color){Corners=corners}); textures.Add(texture.ContentSha256); return this;
     }
     private static UiBounds Intersect(UiBounds a, UiBounds b)
     {
         float x = Math.Max(a.X, b.X), y = Math.Max(a.Y, b.Y);
         return new(x, y, Math.Max(0, Math.Min(a.X + a.Width, b.X + b.Width) - x), Math.Max(0, Math.Min(a.Y + a.Height, b.Y + b.Height) - y));
+    }
+    private void Charge(Texture2DAsset texture)
+    {
+        if(deviceBudget is null&&(texture.Width>1024||texture.Height>1024))throw new RenderContractException("TEXTURE_SHAPE");
+        long next=checked(textureBytes+(textures.Contains(texture.ContentSha256)?0:texture.LogicalBytes));
+        deviceBudget?.ValidateInput(checked(next+((long)quads.Count+1)*192));textureBytes=next;
     }
 }

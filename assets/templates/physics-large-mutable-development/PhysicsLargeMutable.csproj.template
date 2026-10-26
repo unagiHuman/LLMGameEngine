@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework><LangVersion>14.0</LangVersion><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors><Deterministic>true</Deterministic><IsAotCompatible>true</IsAotCompatible>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile><WindowsSdkPackageVersion>10.0.26100.9169</WindowsSdkPackageVersion>
+    <EnableGameDevelopment>true</EnableGameDevelopment><OutputType>Exe</OutputType><JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(PublishAot)' != 'true'"><NuGetLockFilePath>packages.development-coreclr.lock.json</NuGetLockFilePath></PropertyGroup>
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'"><NuGetLockFilePath>packages.development-native.lock.json</NuGetLockFilePath><DefineConstants>$(DefineConstants);NATIVE_AOT_PHYSICS_DEVELOPMENT</DefineConstants></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Contracts/Engine.Contracts.csproj" /><ProjectReference Include="../Engine.Core/Engine.Core.csproj" />
+    <ProjectReference Include="../Engine.Physics/Engine.Physics.csproj" /><ProjectReference Include="../Engine.Physics.Session/Engine.Physics.Session.csproj" />
+    <ProjectReference Include="../Engine.Simulation/Engine.Simulation.csproj" /><ProjectReference Include="../Engine.Rendering/Engine.Rendering.csproj" />
+    <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" /><ProjectReference Include="../Engine.Development/Engine.Development.csproj" />
+    <Content Include="PhysicsMutableLogic.cs"><Link>Content/PhysicsMutableLogic.cs</Link><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory><CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory></Content>
+  </ItemGroup>
+  <ItemGroup Condition="'$(PublishAot)' != 'true'">
+    <ProjectReference Include="../Engine.Reload.CoreClr/Engine.Reload.CoreClr.csproj" />
+    <Reference Include="Microsoft.CodeAnalysis"><HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll</HintPath><Private>true</Private></Reference>
+  </ItemGroup>
+  <Target Name="BindPhysicsCompiledSource" BeforeTargets="CoreCompile">
+    <GetFileHash Files="PhysicsMutableLogic.cs" Algorithm="SHA256"><Output TaskParameter="Items" ItemName="_LogicHash" /></GetFileHash>
+    <PropertyGroup><_LogicIdentityPath>$(IntermediateOutputPath)DevelopmentCompiledIdentity.g.cs</_LogicIdentityPath><_LogicSha>@(_LogicHash->'%(FileHash)')</_LogicSha></PropertyGroup>
+    <WriteLinesToFile File="$(_LogicIdentityPath)" Lines="namespace Samples.PhysicsMutable%3B public static class DevelopmentCompiledIdentity { public const string LogicSha256 = &quot;$([System.String]::Copy('$(_LogicSha)').ToLowerInvariant())&quot;%3B }" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup><Compile Include="$(_LogicIdentityPath)" /></ItemGroup>
+  </Target>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot></PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/um/x64" /><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/ucrt/x64" /></ItemGroup>
+  <Target Name="CheckLockedWindowsSdk" BeforeTargets="LinkNative" Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><Error Condition="!Exists('$(_LockedWindowsSdkRoot)/um/x64/AdvAPI32.Lib')" Text="Restore eng/WindowsSdk/WindowsSdk.csproj before NativeAOT publishing." /></Target>
+</Project>

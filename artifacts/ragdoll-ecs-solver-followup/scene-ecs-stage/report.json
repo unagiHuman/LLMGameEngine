@@ -1,0 +1,2398 @@
+{
+  "status": "passed",
+  "contract": "ragdoll-sharedworld-fixedroots-protectedpose-batchmirror-ecs-jobs-one-tick-atomicpair-fullsave-v1",
+  "count": 772,
+  "convergedJointPosition64": true,
+  "coupledJointPosition64": true,
+  "tieredCompilationEnvironment": "1",
+  "positionIterationsAcross128Ticks": 536,
+  "maximumPositionIterationsPerTick": 11,
+  "coupledFallbacksAcross128Ticks": 0,
+  "stage": "batch-ecs-and-short-cost",
+  "lastAcceptedTick": 129,
+  "lastAcceptedStateHash": "fa9005609ba54f8ac7b214f7eb8abedd666948a2d1a42713eb0ea37c4208088c",
+  "mixedSceneEvidence": {
+    "physicsTick": 128,
+    "boxRagdollContactEvents": 278,
+    "floorImpulseEvents": 6665,
+    "pelvisPositionRaw": [
+      175423971,
+      2371273458,
+      -341216935
+    ],
+    "pelvisOrientationRaw": [
+      1605537875,
+      93997224,
+      -103763716,
+      3981129214
+    ],
+    "pelvisHeightMeters": 0.5521051255054772,
+    "pelvisWorldUpDotRaw": 3089594310,
+    "pelvisWorldUpDot": 0.7193522318266332,
+    "pelvisTiltPast60Degrees": false,
+    "maximumJointAnchorErrorRaw": 4165700,
+    "maximumJointAxisErrorRaw": 3575922,
+    "maximumHingeLimitViolationRaw": 7033161,
+    "maximumContactPenetrationRaw": 2061349,
+    "fallCheckScope": "Downward movement is required; complete toppling is observed separately from pelvis tilt."
+  },
+  "checks": [
+    "coupled-mass16-pair-fixture-has-two-active-capsule-witnesses",
+    "coupled-mass16-pair-fixture-joint-starts-aligned",
+    "coupled-mass16-two-witness-tick1-serial-workers4-world",
+    "coupled-mass16-two-witness-tick1-serial-workers4-events",
+    "coupled-mass16-two-witness-tick1-complete-residual-certificate",
+    "coupled-mass16-two-witness-correction-keeps-both-connected-bodies-supported",
+    "coupled-mass16-two-witness-positive-metric-needs-no-fallback",
+    "coupled-mass16-two-witness-tick2-serial-workers4-world",
+    "coupled-mass16-two-witness-tick2-serial-workers4-events",
+    "coupled-mass16-two-witness-tick2-complete-residual-certificate",
+    "coupled-mass16-two-witness-tick3-serial-workers4-world",
+    "coupled-mass16-two-witness-tick3-serial-workers4-events",
+    "coupled-mass16-two-witness-tick3-midpoint-world",
+    "coupled-mass16-two-witness-tick3-midpoint-events",
+    "coupled-mass16-two-witness-tick3-complete-residual-certificate",
+    "coupled-mass16-two-witness-tick4-serial-workers4-world",
+    "coupled-mass16-two-witness-tick4-serial-workers4-events",
+    "coupled-mass16-two-witness-tick4-midpoint-world",
+    "coupled-mass16-two-witness-tick4-midpoint-events",
+    "coupled-mass16-two-witness-tick4-complete-residual-certificate",
+    "coupled-opposed-hinge-fixture-excludes-only-connected-collision-pair",
+    "coupled-opposed-hinge-uses-prepose-pgs-fallback-and-certifies",
+    "coupled-opposed-hinge-fallback-serial-workers4-world",
+    "coupled-opposed-hinge-fallback-serial-workers4-events",
+    "coupled-opposed-hinge-failed-step-keeps-fallback-and-iteration-diagnostics",
+    "coupled-opposed-hinge-failed-step-keeps-complete-world",
+    "coupled-opposed-hinge-postfallback-resume-world",
+    "coupled-opposed-hinge-postfallback-resume-events",
+    "coupled-profile-explicit-and-canonical",
+    "converged-profile-authenticated-unknown-fingerprint-refused",
+    "converged-profile-authenticated-nested-profile-refused",
+    "solver-profile-restore-mismatch-keeps-original-pair",
+    "coupled-restore-into-previous-mode-False-refused",
+    "coupled-restore-into-previous-mode-False-keeps-pair",
+    "coupled-world-restore-into-previous-mode-False-refused",
+    "coupled-world-restore-into-previous-mode-False-keeps-world",
+    "coupled-restore-into-previous-mode-True-refused",
+    "coupled-restore-into-previous-mode-True-keeps-pair",
+    "coupled-world-restore-into-previous-mode-True-refused",
+    "coupled-world-restore-into-previous-mode-True-keeps-world",
+    "coupled-explicit-selection-cannot-alias-previous-contracts",
+    "coupled-previous-selection-clears-new-solver",
+    "coupled-row64-cap-rejects-66-row-tree",
+    "coupled-row-cap-rejection-keeps-source-world",
+    "coupled-row64-cap-admits-63-row-tree",
+    "coupled-row-boundary-canonical-roundtrip",
+    "coupled-tree-cycle-refused",
+    "coupled-tree-cycle-rejection-keeps-source-world",
+    "coupled-ccd-unsupported-profile-refused",
+    "coupled-ccd-rejection-keeps-source-world",
+    "coupled-sleep-unsupported-profile-refused",
+    "coupled-sleep-rejection-keeps-source-world",
+    "coupled-kinematic-unsupported-profile-refused",
+    "coupled-kinematic-rejection-keeps-source-world",
+    "solver-profile-only-selected-at-initial-tick",
+    "coupled-failed-step-keeps-success-diagnostics",
+    "coupled-failed-step-keeps-complete-world",
+    "coupled-diagnostics-excluded-from-authority",
+    "coupled-diagnostic-reset-keeps-canonical-world",
+    "mapped-bones-discoverable-as-15-ecs-entities",
+    "all-18-bodies-one-pose-mirror-and-19-fixed-colliders",
+    "two-gameplay-systems-independent",
+    "tick-1-serial-workers4-complete-pair",
+    "tick-1-serial-workers4-full-events",
+    "tick-1-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-1-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-2-serial-workers4-complete-pair",
+    "tick-2-serial-workers4-full-events",
+    "tick-2-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-2-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-3-serial-workers4-complete-pair",
+    "tick-3-serial-workers4-full-events",
+    "tick-3-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-3-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-4-serial-workers4-complete-pair",
+    "tick-4-serial-workers4-full-events",
+    "tick-4-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-4-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-5-serial-workers4-complete-pair",
+    "tick-5-serial-workers4-full-events",
+    "tick-5-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-5-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-6-serial-workers4-complete-pair",
+    "tick-6-serial-workers4-full-events",
+    "tick-6-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-6-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-7-serial-workers4-complete-pair",
+    "tick-7-serial-workers4-full-events",
+    "tick-7-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-7-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-8-serial-workers4-complete-pair",
+    "tick-8-serial-workers4-full-events",
+    "tick-8-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-8-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-9-serial-workers4-complete-pair",
+    "tick-9-serial-workers4-full-events",
+    "tick-9-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-9-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-10-serial-workers4-complete-pair",
+    "tick-10-serial-workers4-full-events",
+    "tick-10-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-10-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-11-serial-workers4-complete-pair",
+    "tick-11-serial-workers4-full-events",
+    "tick-11-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-11-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-12-serial-workers4-complete-pair",
+    "tick-12-serial-workers4-full-events",
+    "tick-12-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-12-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-13-serial-workers4-complete-pair",
+    "tick-13-serial-workers4-full-events",
+    "tick-13-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-13-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-14-serial-workers4-complete-pair",
+    "tick-14-serial-workers4-full-events",
+    "tick-14-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-14-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-15-serial-workers4-complete-pair",
+    "tick-15-serial-workers4-full-events",
+    "tick-15-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-15-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-16-serial-workers4-complete-pair",
+    "tick-16-serial-workers4-full-events",
+    "tick-16-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-16-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-17-serial-workers4-complete-pair",
+    "tick-17-serial-workers4-full-events",
+    "tick-17-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-17-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-18-serial-workers4-complete-pair",
+    "tick-18-serial-workers4-full-events",
+    "tick-18-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-18-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-19-serial-workers4-complete-pair",
+    "tick-19-serial-workers4-full-events",
+    "tick-19-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-19-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-20-serial-workers4-complete-pair",
+    "tick-20-serial-workers4-full-events",
+    "tick-20-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-20-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-21-serial-workers4-complete-pair",
+    "tick-21-serial-workers4-full-events",
+    "tick-21-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-21-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-22-serial-workers4-complete-pair",
+    "tick-22-serial-workers4-full-events",
+    "tick-22-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-22-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-23-serial-workers4-complete-pair",
+    "tick-23-serial-workers4-full-events",
+    "tick-23-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-23-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-24-serial-workers4-complete-pair",
+    "tick-24-serial-workers4-full-events",
+    "tick-24-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-24-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-25-serial-workers4-complete-pair",
+    "tick-25-serial-workers4-full-events",
+    "tick-25-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-25-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-26-serial-workers4-complete-pair",
+    "tick-26-serial-workers4-full-events",
+    "tick-26-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-26-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-27-serial-workers4-complete-pair",
+    "tick-27-serial-workers4-full-events",
+    "tick-27-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-27-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-28-serial-workers4-complete-pair",
+    "tick-28-serial-workers4-full-events",
+    "tick-28-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-28-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-29-serial-workers4-complete-pair",
+    "tick-29-serial-workers4-full-events",
+    "tick-29-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-29-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-30-serial-workers4-complete-pair",
+    "tick-30-serial-workers4-full-events",
+    "tick-30-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-30-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-31-serial-workers4-complete-pair",
+    "tick-31-serial-workers4-full-events",
+    "tick-31-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-31-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-32-serial-workers4-complete-pair",
+    "tick-32-serial-workers4-full-events",
+    "tick-32-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-32-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-33-serial-workers4-complete-pair",
+    "tick-33-serial-workers4-full-events",
+    "tick-33-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-33-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-34-serial-workers4-complete-pair",
+    "tick-34-serial-workers4-full-events",
+    "tick-34-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-34-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-35-serial-workers4-complete-pair",
+    "tick-35-serial-workers4-full-events",
+    "tick-35-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-35-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-36-serial-workers4-complete-pair",
+    "tick-36-serial-workers4-full-events",
+    "tick-36-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-36-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-37-serial-workers4-complete-pair",
+    "tick-37-serial-workers4-full-events",
+    "tick-37-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-37-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-38-serial-workers4-complete-pair",
+    "tick-38-serial-workers4-full-events",
+    "tick-38-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-38-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-39-serial-workers4-complete-pair",
+    "tick-39-serial-workers4-full-events",
+    "tick-39-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-39-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-40-serial-workers4-complete-pair",
+    "tick-40-serial-workers4-full-events",
+    "tick-40-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-40-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-41-serial-workers4-complete-pair",
+    "tick-41-serial-workers4-full-events",
+    "tick-41-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-41-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-42-serial-workers4-complete-pair",
+    "tick-42-serial-workers4-full-events",
+    "tick-42-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-42-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-43-serial-workers4-complete-pair",
+    "tick-43-serial-workers4-full-events",
+    "tick-43-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-43-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-44-serial-workers4-complete-pair",
+    "tick-44-serial-workers4-full-events",
+    "tick-44-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-44-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-45-serial-workers4-complete-pair",
+    "tick-45-serial-workers4-full-events",
+    "tick-45-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-45-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-46-serial-workers4-complete-pair",
+    "tick-46-serial-workers4-full-events",
+    "tick-46-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-46-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-47-serial-workers4-complete-pair",
+    "tick-47-serial-workers4-full-events",
+    "tick-47-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-47-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-48-serial-workers4-complete-pair",
+    "tick-48-serial-workers4-full-events",
+    "tick-48-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-48-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-49-serial-workers4-complete-pair",
+    "tick-49-serial-workers4-full-events",
+    "tick-49-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-49-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-50-serial-workers4-complete-pair",
+    "tick-50-serial-workers4-full-events",
+    "tick-50-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-50-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-51-serial-workers4-complete-pair",
+    "tick-51-serial-workers4-full-events",
+    "tick-51-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-51-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-52-serial-workers4-complete-pair",
+    "tick-52-serial-workers4-full-events",
+    "tick-52-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-52-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-53-serial-workers4-complete-pair",
+    "tick-53-serial-workers4-full-events",
+    "tick-53-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-53-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-54-serial-workers4-complete-pair",
+    "tick-54-serial-workers4-full-events",
+    "tick-54-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-54-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-55-serial-workers4-complete-pair",
+    "tick-55-serial-workers4-full-events",
+    "tick-55-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-55-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-56-serial-workers4-complete-pair",
+    "tick-56-serial-workers4-full-events",
+    "tick-56-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-56-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-57-serial-workers4-complete-pair",
+    "tick-57-serial-workers4-full-events",
+    "tick-57-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-57-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-58-serial-workers4-complete-pair",
+    "tick-58-serial-workers4-full-events",
+    "tick-58-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-58-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-59-serial-workers4-complete-pair",
+    "tick-59-serial-workers4-full-events",
+    "tick-59-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-59-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-60-serial-workers4-complete-pair",
+    "tick-60-serial-workers4-full-events",
+    "tick-60-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-60-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-61-serial-workers4-complete-pair",
+    "tick-61-serial-workers4-full-events",
+    "tick-61-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-61-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-62-serial-workers4-complete-pair",
+    "tick-62-serial-workers4-full-events",
+    "tick-62-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-62-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-63-serial-workers4-complete-pair",
+    "tick-63-serial-workers4-full-events",
+    "tick-63-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-63-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-64-serial-workers4-complete-pair",
+    "tick-64-serial-workers4-full-events",
+    "tick-64-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-64-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-65-serial-workers4-complete-pair",
+    "tick-65-serial-workers4-full-events",
+    "tick-65-restored-midpoint-complete-pair",
+    "tick-65-restored-midpoint-full-events",
+    "tick-65-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-65-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-66-serial-workers4-complete-pair",
+    "tick-66-serial-workers4-full-events",
+    "tick-66-restored-midpoint-complete-pair",
+    "tick-66-restored-midpoint-full-events",
+    "tick-66-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-66-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-67-serial-workers4-complete-pair",
+    "tick-67-serial-workers4-full-events",
+    "tick-67-restored-midpoint-complete-pair",
+    "tick-67-restored-midpoint-full-events",
+    "tick-67-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-67-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-68-serial-workers4-complete-pair",
+    "tick-68-serial-workers4-full-events",
+    "tick-68-restored-midpoint-complete-pair",
+    "tick-68-restored-midpoint-full-events",
+    "tick-68-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-68-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-69-serial-workers4-complete-pair",
+    "tick-69-serial-workers4-full-events",
+    "tick-69-restored-midpoint-complete-pair",
+    "tick-69-restored-midpoint-full-events",
+    "tick-69-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-69-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-70-serial-workers4-complete-pair",
+    "tick-70-serial-workers4-full-events",
+    "tick-70-restored-midpoint-complete-pair",
+    "tick-70-restored-midpoint-full-events",
+    "tick-70-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-70-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-71-serial-workers4-complete-pair",
+    "tick-71-serial-workers4-full-events",
+    "tick-71-restored-midpoint-complete-pair",
+    "tick-71-restored-midpoint-full-events",
+    "tick-71-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-71-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-72-serial-workers4-complete-pair",
+    "tick-72-serial-workers4-full-events",
+    "tick-72-restored-midpoint-complete-pair",
+    "tick-72-restored-midpoint-full-events",
+    "tick-72-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-72-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-73-serial-workers4-complete-pair",
+    "tick-73-serial-workers4-full-events",
+    "tick-73-restored-midpoint-complete-pair",
+    "tick-73-restored-midpoint-full-events",
+    "tick-73-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-73-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-74-serial-workers4-complete-pair",
+    "tick-74-serial-workers4-full-events",
+    "tick-74-restored-midpoint-complete-pair",
+    "tick-74-restored-midpoint-full-events",
+    "tick-74-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-74-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-75-serial-workers4-complete-pair",
+    "tick-75-serial-workers4-full-events",
+    "tick-75-restored-midpoint-complete-pair",
+    "tick-75-restored-midpoint-full-events",
+    "tick-75-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-75-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-76-serial-workers4-complete-pair",
+    "tick-76-serial-workers4-full-events",
+    "tick-76-restored-midpoint-complete-pair",
+    "tick-76-restored-midpoint-full-events",
+    "tick-76-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-76-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-77-serial-workers4-complete-pair",
+    "tick-77-serial-workers4-full-events",
+    "tick-77-restored-midpoint-complete-pair",
+    "tick-77-restored-midpoint-full-events",
+    "tick-77-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-77-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-78-serial-workers4-complete-pair",
+    "tick-78-serial-workers4-full-events",
+    "tick-78-restored-midpoint-complete-pair",
+    "tick-78-restored-midpoint-full-events",
+    "tick-78-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-78-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-79-serial-workers4-complete-pair",
+    "tick-79-serial-workers4-full-events",
+    "tick-79-restored-midpoint-complete-pair",
+    "tick-79-restored-midpoint-full-events",
+    "tick-79-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-79-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-80-serial-workers4-complete-pair",
+    "tick-80-serial-workers4-full-events",
+    "tick-80-restored-midpoint-complete-pair",
+    "tick-80-restored-midpoint-full-events",
+    "tick-80-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-80-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-81-serial-workers4-complete-pair",
+    "tick-81-serial-workers4-full-events",
+    "tick-81-restored-midpoint-complete-pair",
+    "tick-81-restored-midpoint-full-events",
+    "tick-81-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-81-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-82-serial-workers4-complete-pair",
+    "tick-82-serial-workers4-full-events",
+    "tick-82-restored-midpoint-complete-pair",
+    "tick-82-restored-midpoint-full-events",
+    "tick-82-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-82-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-83-serial-workers4-complete-pair",
+    "tick-83-serial-workers4-full-events",
+    "tick-83-restored-midpoint-complete-pair",
+    "tick-83-restored-midpoint-full-events",
+    "tick-83-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-83-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-84-serial-workers4-complete-pair",
+    "tick-84-serial-workers4-full-events",
+    "tick-84-restored-midpoint-complete-pair",
+    "tick-84-restored-midpoint-full-events",
+    "tick-84-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-84-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-85-serial-workers4-complete-pair",
+    "tick-85-serial-workers4-full-events",
+    "tick-85-restored-midpoint-complete-pair",
+    "tick-85-restored-midpoint-full-events",
+    "tick-85-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-85-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-86-serial-workers4-complete-pair",
+    "tick-86-serial-workers4-full-events",
+    "tick-86-restored-midpoint-complete-pair",
+    "tick-86-restored-midpoint-full-events",
+    "tick-86-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-86-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-87-serial-workers4-complete-pair",
+    "tick-87-serial-workers4-full-events",
+    "tick-87-restored-midpoint-complete-pair",
+    "tick-87-restored-midpoint-full-events",
+    "tick-87-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-87-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-88-serial-workers4-complete-pair",
+    "tick-88-serial-workers4-full-events",
+    "tick-88-restored-midpoint-complete-pair",
+    "tick-88-restored-midpoint-full-events",
+    "tick-88-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-88-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-89-serial-workers4-complete-pair",
+    "tick-89-serial-workers4-full-events",
+    "tick-89-restored-midpoint-complete-pair",
+    "tick-89-restored-midpoint-full-events",
+    "tick-89-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-89-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-90-serial-workers4-complete-pair",
+    "tick-90-serial-workers4-full-events",
+    "tick-90-restored-midpoint-complete-pair",
+    "tick-90-restored-midpoint-full-events",
+    "tick-90-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-90-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-91-serial-workers4-complete-pair",
+    "tick-91-serial-workers4-full-events",
+    "tick-91-restored-midpoint-complete-pair",
+    "tick-91-restored-midpoint-full-events",
+    "tick-91-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-91-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-92-serial-workers4-complete-pair",
+    "tick-92-serial-workers4-full-events",
+    "tick-92-restored-midpoint-complete-pair",
+    "tick-92-restored-midpoint-full-events",
+    "tick-92-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-92-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-93-serial-workers4-complete-pair",
+    "tick-93-serial-workers4-full-events",
+    "tick-93-restored-midpoint-complete-pair",
+    "tick-93-restored-midpoint-full-events",
+    "tick-93-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-93-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-94-serial-workers4-complete-pair",
+    "tick-94-serial-workers4-full-events",
+    "tick-94-restored-midpoint-complete-pair",
+    "tick-94-restored-midpoint-full-events",
+    "tick-94-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-94-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-95-serial-workers4-complete-pair",
+    "tick-95-serial-workers4-full-events",
+    "tick-95-restored-midpoint-complete-pair",
+    "tick-95-restored-midpoint-full-events",
+    "tick-95-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-95-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-96-serial-workers4-complete-pair",
+    "tick-96-serial-workers4-full-events",
+    "tick-96-restored-midpoint-complete-pair",
+    "tick-96-restored-midpoint-full-events",
+    "tick-96-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-96-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-97-serial-workers4-complete-pair",
+    "tick-97-serial-workers4-full-events",
+    "tick-97-restored-midpoint-complete-pair",
+    "tick-97-restored-midpoint-full-events",
+    "tick-97-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-97-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-98-serial-workers4-complete-pair",
+    "tick-98-serial-workers4-full-events",
+    "tick-98-restored-midpoint-complete-pair",
+    "tick-98-restored-midpoint-full-events",
+    "tick-98-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-98-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-99-serial-workers4-complete-pair",
+    "tick-99-serial-workers4-full-events",
+    "tick-99-restored-midpoint-complete-pair",
+    "tick-99-restored-midpoint-full-events",
+    "tick-99-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-99-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-100-serial-workers4-complete-pair",
+    "tick-100-serial-workers4-full-events",
+    "tick-100-restored-midpoint-complete-pair",
+    "tick-100-restored-midpoint-full-events",
+    "tick-100-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-100-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-101-serial-workers4-complete-pair",
+    "tick-101-serial-workers4-full-events",
+    "tick-101-restored-midpoint-complete-pair",
+    "tick-101-restored-midpoint-full-events",
+    "tick-101-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-101-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-102-serial-workers4-complete-pair",
+    "tick-102-serial-workers4-full-events",
+    "tick-102-restored-midpoint-complete-pair",
+    "tick-102-restored-midpoint-full-events",
+    "tick-102-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-102-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-103-serial-workers4-complete-pair",
+    "tick-103-serial-workers4-full-events",
+    "tick-103-restored-midpoint-complete-pair",
+    "tick-103-restored-midpoint-full-events",
+    "tick-103-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-103-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-104-serial-workers4-complete-pair",
+    "tick-104-serial-workers4-full-events",
+    "tick-104-restored-midpoint-complete-pair",
+    "tick-104-restored-midpoint-full-events",
+    "tick-104-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-104-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-105-serial-workers4-complete-pair",
+    "tick-105-serial-workers4-full-events",
+    "tick-105-restored-midpoint-complete-pair",
+    "tick-105-restored-midpoint-full-events",
+    "tick-105-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-105-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-106-serial-workers4-complete-pair",
+    "tick-106-serial-workers4-full-events",
+    "tick-106-restored-midpoint-complete-pair",
+    "tick-106-restored-midpoint-full-events",
+    "tick-106-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-106-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-107-serial-workers4-complete-pair",
+    "tick-107-serial-workers4-full-events",
+    "tick-107-restored-midpoint-complete-pair",
+    "tick-107-restored-midpoint-full-events",
+    "tick-107-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-107-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-108-serial-workers4-complete-pair",
+    "tick-108-serial-workers4-full-events",
+    "tick-108-restored-midpoint-complete-pair",
+    "tick-108-restored-midpoint-full-events",
+    "tick-108-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-108-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-109-serial-workers4-complete-pair",
+    "tick-109-serial-workers4-full-events",
+    "tick-109-restored-midpoint-complete-pair",
+    "tick-109-restored-midpoint-full-events",
+    "tick-109-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-109-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-110-serial-workers4-complete-pair",
+    "tick-110-serial-workers4-full-events",
+    "tick-110-restored-midpoint-complete-pair",
+    "tick-110-restored-midpoint-full-events",
+    "tick-110-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-110-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-111-serial-workers4-complete-pair",
+    "tick-111-serial-workers4-full-events",
+    "tick-111-restored-midpoint-complete-pair",
+    "tick-111-restored-midpoint-full-events",
+    "tick-111-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-111-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-112-serial-workers4-complete-pair",
+    "tick-112-serial-workers4-full-events",
+    "tick-112-restored-midpoint-complete-pair",
+    "tick-112-restored-midpoint-full-events",
+    "tick-112-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-112-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-113-serial-workers4-complete-pair",
+    "tick-113-serial-workers4-full-events",
+    "tick-113-restored-midpoint-complete-pair",
+    "tick-113-restored-midpoint-full-events",
+    "tick-113-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-113-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-114-serial-workers4-complete-pair",
+    "tick-114-serial-workers4-full-events",
+    "tick-114-restored-midpoint-complete-pair",
+    "tick-114-restored-midpoint-full-events",
+    "tick-114-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-114-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-115-serial-workers4-complete-pair",
+    "tick-115-serial-workers4-full-events",
+    "tick-115-restored-midpoint-complete-pair",
+    "tick-115-restored-midpoint-full-events",
+    "tick-115-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-115-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-116-serial-workers4-complete-pair",
+    "tick-116-serial-workers4-full-events",
+    "tick-116-restored-midpoint-complete-pair",
+    "tick-116-restored-midpoint-full-events",
+    "tick-116-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-116-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-117-serial-workers4-complete-pair",
+    "tick-117-serial-workers4-full-events",
+    "tick-117-restored-midpoint-complete-pair",
+    "tick-117-restored-midpoint-full-events",
+    "tick-117-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-117-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-118-serial-workers4-complete-pair",
+    "tick-118-serial-workers4-full-events",
+    "tick-118-restored-midpoint-complete-pair",
+    "tick-118-restored-midpoint-full-events",
+    "tick-118-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-118-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-119-serial-workers4-complete-pair",
+    "tick-119-serial-workers4-full-events",
+    "tick-119-restored-midpoint-complete-pair",
+    "tick-119-restored-midpoint-full-events",
+    "tick-119-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-119-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-120-serial-workers4-complete-pair",
+    "tick-120-serial-workers4-full-events",
+    "tick-120-restored-midpoint-complete-pair",
+    "tick-120-restored-midpoint-full-events",
+    "tick-120-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-120-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-121-serial-workers4-complete-pair",
+    "tick-121-serial-workers4-full-events",
+    "tick-121-restored-midpoint-complete-pair",
+    "tick-121-restored-midpoint-full-events",
+    "tick-121-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-121-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-122-serial-workers4-complete-pair",
+    "tick-122-serial-workers4-full-events",
+    "tick-122-restored-midpoint-complete-pair",
+    "tick-122-restored-midpoint-full-events",
+    "tick-122-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-122-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-123-serial-workers4-complete-pair",
+    "tick-123-serial-workers4-full-events",
+    "tick-123-restored-midpoint-complete-pair",
+    "tick-123-restored-midpoint-full-events",
+    "tick-123-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-123-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-124-serial-workers4-complete-pair",
+    "tick-124-serial-workers4-full-events",
+    "tick-124-restored-midpoint-complete-pair",
+    "tick-124-restored-midpoint-full-events",
+    "tick-124-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-124-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-125-serial-workers4-complete-pair",
+    "tick-125-serial-workers4-full-events",
+    "tick-125-restored-midpoint-complete-pair",
+    "tick-125-restored-midpoint-full-events",
+    "tick-125-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-125-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-126-serial-workers4-complete-pair",
+    "tick-126-serial-workers4-full-events",
+    "tick-126-restored-midpoint-complete-pair",
+    "tick-126-restored-midpoint-full-events",
+    "tick-126-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-126-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-127-serial-workers4-complete-pair",
+    "tick-127-serial-workers4-full-events",
+    "tick-127-restored-midpoint-complete-pair",
+    "tick-127-restored-midpoint-full-events",
+    "tick-127-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-127-coupled-profile-and-bounded-fallback-diagnostic",
+    "tick-128-serial-workers4-complete-pair",
+    "tick-128-serial-workers4-full-events",
+    "tick-128-restored-midpoint-complete-pair",
+    "tick-128-restored-midpoint-full-events",
+    "tick-128-exact-certificate-within-fixed-256-iteration-cap",
+    "tick-128-coupled-profile-and-bounded-fallback-diagnostic",
+    "real-box-ragdoll-contact",
+    "real-shared-floor-contact",
+    "ragdoll-actually-falls",
+    "physics-ecs-one-common-128-tick",
+    "gameplay-observer-sees-current-mirrored-tick",
+    "shared-solver-used-island-jobs",
+    "recovery-keeps-presentation-source",
+    "recovery-shared-numeric-world-continues",
+    "recovery-mapped-bodies-remain-dynamic",
+    "recovery-full-save-roundtrip",
+    "reentry-keeps-common-clock-and-unmapped-raw-state",
+    "reentry-keeps-unrelated-warm-state",
+    "reentry-generation-and-mapped-cold-constraints",
+    "public-world-copy-has-no-authority",
+    "bridge-public-arrays-cannot-change-accepted-definitions-or-animation",
+    "session-public-bridge-and-body-arrays-cannot-change-pair",
+    "fork-recovery-animation-replacements-cannot-change-shared-immutable-inputs",
+    "fork-animation-replacement-roundtrip",
+    "session-fork-pending-is-independent",
+    "bone-binding-is-protected",
+    "protected-write-owner-held",
+    "decoded-protected-pending-rejected",
+    "decoded-root-destroy-pending-rejected",
+    "postphysics-ecs-failure-drains-independent-system",
+    "postphysics-ecs-failure-keeps-complete-pair-and-pending",
+    "postphysics-ecs-failed-pair-retry-serial-save",
+    "postphysics-ecs-failed-pair-retry-serial-events",
+    "same-body-pending-hit-duplicate-rejected",
+    "same-body-pending-hit-duplicate-keeps-full-game",
+    "coupled-game-load-profile-and-inspect",
+    "coupled-game-reset-retains-solver",
+    "coupled-game-fork-retains-solver",
+    "coupled-game-load-into-old-mode-False-rejected",
+    "coupled-game-load-into-old-mode-False-keeps-state",
+    "coupled-game-load-into-old-mode-True-rejected",
+    "coupled-game-load-into-old-mode-True-keeps-state",
+    "mixed-game-pending-hit-fullsave",
+    "mixed-game-pending-canonical-roundtrip",
+    "postphysics-game-logic-failure",
+    "postphysics-game-logic-keeps-all-pending-and-world",
+    "pending-hit-retry-replay-exact",
+    "mixed-game-one-tick-consumes-pending",
+    "old-game-header-kept",
+    "old-default-game-roundtrip",
+    "old-default-warm-roundtrip",
+    "batch-mirror-identical-to-per-component-set",
+    "batch-duplicate-rejected",
+    "batch-duplicate-keeps-all-old-state",
+    "batch-late-stale-full-handle-rejected",
+    "batch-late-error-rolls-back-earlier-update",
+    "ecs-fork-rng-owned",
+    "batch-cost-False-sample-0-complete-state",
+    "batch-cost-False-sample-1-complete-state",
+    "batch-cost-False-sample-2-complete-state",
+    "batch-cost-False-sample-3-complete-state",
+    "batch-cost-False-sample-4-complete-state",
+    "batch-cost-False-sample-5-complete-state",
+    "batch-cost-False-sample-6-complete-state",
+    "batch-cost-False-sample-7-complete-state",
+    "batch-cost-True-sample-0-complete-state",
+    "batch-cost-True-sample-1-complete-state",
+    "batch-cost-True-sample-2-complete-state",
+    "batch-cost-True-sample-3-complete-state",
+    "batch-cost-True-sample-4-complete-state",
+    "batch-cost-True-sample-5-complete-state",
+    "batch-cost-True-sample-6-complete-state",
+    "batch-cost-True-sample-7-complete-state",
+    "mixed-short-cost-final-state-exact",
+    "mixed-short-cost-full-events-exact",
+    "mixed-short-cost-same-fixture"
+  ],
+  "ticks": [
+    {
+      "tick": 1,
+      "stateHash": "657662c0a9c4fddb1f4e81bb59b3407c983cbb83759dcd1cbee6e1c670f4a77b",
+      "eventHash": "2e95dbddb370889708926a0e885c753cd5cd754661e9213082ccd259d271fc07"
+    },
+    {
+      "tick": 2,
+      "stateHash": "18f6a0942dfe1ef8bb8799a915cf01f80b1359f21e2cd27daa1061e3e4a89bdd",
+      "eventHash": "b52c9c8dacbc8d816425018fdd1043b1161d794b61005b9c2b9059b9b02d947c"
+    },
+    {
+      "tick": 3,
+      "stateHash": "3130e7669c235c1c050cbd98c99de6b3cc5b75e8f8b292e11b1adfab6815f89f",
+      "eventHash": "63e361abfd1c6b6e216ad1aad55e8da05e42a5289486e1d1abcdc0620eb8989c"
+    },
+    {
+      "tick": 4,
+      "stateHash": "c4010fdbabd8c24c87e9283d333f44381b7acb836e76137b0ce578cdbb5a73bf",
+      "eventHash": "d77eab44e618a1c63e70a1cc230228e482dba8a517ad9339e5e97e29e404ab9d"
+    },
+    {
+      "tick": 5,
+      "stateHash": "8b1b708e4d1ad1eae35f10021265b5462f96bc7adca4de36cd9b1bf46d867e43",
+      "eventHash": "53129a22081448cf44b2c269856a9928799f0e46944face88510db6d089ddca4"
+    },
+    {
+      "tick": 6,
+      "stateHash": "ee705710d98aa76326fdccd03db9413e83acb9faa65c683ef7a42a875a0a52e4",
+      "eventHash": "f60d7629ff894cde75c5a5551d01159f0e195b6700f572c4d1cdce1af746c9df"
+    },
+    {
+      "tick": 7,
+      "stateHash": "cb5076151e17aa0af63bf44c88270e55922f6d1e2e84f885a15afecb89b27920",
+      "eventHash": "21b6e210ae26423d8102c694094cbc7eef528a38dcd59765dad98f4201cd438d"
+    },
+    {
+      "tick": 8,
+      "stateHash": "6d2c970fd3bc790132666261349839af390f9c60eae5f37d2b80338241bfda66",
+      "eventHash": "1bf517f9c89791012163f52106d3d9864daf2efe8a18d9b9807ed2cd08e37e13"
+    },
+    {
+      "tick": 9,
+      "stateHash": "b3d7aa150cd7f351f4d1a2292f399e2c52f00ebaac2d373cf515d3beaf41a772",
+      "eventHash": "d41cfd3f86be2867eb5fe5868eb660a5d43e7df12bf60c98be1152db560be576"
+    },
+    {
+      "tick": 10,
+      "stateHash": "32617c74082263006792e3df05699a0c834c551156feb8c047da23418f713e94",
+      "eventHash": "6063143974da1e3d16a82ba2077afcc3908ce09db26f9734646d1efc5fa12330"
+    },
+    {
+      "tick": 11,
+      "stateHash": "e933d1f3188902042ade788c01c68ee56c8921ac9271b059a91d9a1d42de1db5",
+      "eventHash": "9a572828d95fdbce548485cb977c7d2a682a18c52d7a7cd2aaaf0fe7badfaaae"
+    },
+    {
+      "tick": 12,
+      "stateHash": "15cfa9262bad67022e9f87d04c6be0c510e2801e81f304b80f45f001152798a9",
+      "eventHash": "ed5f9e498721d8a0a97e09cb5493b5af0186121369ac1b7996ddc8481f6e6bb6"
+    },
+    {
+      "tick": 13,
+      "stateHash": "198436d45ba03d7d372e4d66a6b01f3c9fe04fb585a839239e0dc3816626150e",
+      "eventHash": "f5b01bc544f97dcdf35e3a2495c4787e81090216c0dec93557f83a7628b5fb9c"
+    },
+    {
+      "tick": 14,
+      "stateHash": "c247c01b693c2eda750089bdf83ae67e5cb712cd9da3843d2c1e552cfcea465b",
+      "eventHash": "3311c36f8919395792dadee33f25acdd99189002ebbaa935c5eeb1fe97bc6777"
+    },
+    {
+      "tick": 15,
+      "stateHash": "84af945613da69179de685ef252f58c69861211ee79a5e354185929578644ccd",
+      "eventHash": "addcb29b554d2b96897a2064e18213b535a8d9f980330b7bd8663316df89ef3f"
+    },
+    {
+      "tick": 16,
+      "stateHash": "86e68eb8fab12149b6e08f8164eb33c179b61f7633e86e53116c28c39dd0527e",
+      "eventHash": "13d63d1455c27adec0f457caf5dd3286a47dc4f702212e2d41a42ac40f1e8f0b"
+    },
+    {
+      "tick": 17,
+      "stateHash": "e0d9ab6efc3e71e2017de77d08b5091c004fc72a91a80e8706c6fe69d83beb43",
+      "eventHash": "4fd19c875ec247e8f2851ba7cbe3d4ad1db9f4240afdfe4d2d670109ca64f30a"
+    },
+    {
+      "tick": 18,
+      "stateHash": "efa4b82ac4d459c5133a209d00781fd42088a3c1a373d7de736e44f509a99524",
+      "eventHash": "b17872016dacd1b33a0384b4ef952eeb2243ed2066e8792365486170cbd97e5a"
+    },
+    {
+      "tick": 19,
+      "stateHash": "6ea7b1d8800cba0389422be5fa32eeb791a99ba69cb168096fc7c5899d0bb3e8",
+      "eventHash": "b42423d575055933b11facbfdeb7d20dd0f41df85a2581f7015899a632adf759"
+    },
+    {
+      "tick": 20,
+      "stateHash": "18202c23e75a4897dc0124607c8fedc3d3dae403f2c6fef9b2b087c02b1e7ed2",
+      "eventHash": "8a26c7f71005b954438ea77a79df4c511b706604b627fe05d9adcb6aabcab641"
+    },
+    {
+      "tick": 21,
+      "stateHash": "65004bb6bc23e7a4141b1ed1e189f532891921727148e1641c893a8470b92654",
+      "eventHash": "60cde7dd432d7ffd6a4e3d4d8f9bb7023a3af05c240d90f9a2a16f736132ffe3"
+    },
+    {
+      "tick": 22,
+      "stateHash": "1c77f13cc9a7acff04a2951386158787055148b62a2a9b429eabbaa8b97d416f",
+      "eventHash": "84f0d4a7f4954c6c88ef45f11ccb9197825492b3267e6dc0aadb8278f789431b"
+    },
+    {
+      "tick": 23,
+      "stateHash": "5aac44ba74ec5267db702a1fd56e2f4d109d77e38cf3c40f16cb2f1f9a6c84e3",
+      "eventHash": "5316449306aa9830de7cab504a32097756008f210149bfaf5b8c039384b878a9"
+    },
+    {
+      "tick": 24,
+      "stateHash": "ec840316875959ea2a771ff3d54481892eb858b3d0c197066b0fcded55b6d6ed",
+      "eventHash": "35fdfb47ae6bc8b6b713ca99c505ff2c35a36ff7e422e0b854adeab821ffa49b"
+    },
+    {
+      "tick": 25,
+      "stateHash": "5a4ec2a9ca4e68b8756c42560d0c83a7ebd0e497f05eba3b874de8b0c4b6cc4d",
+      "eventHash": "979ac2adedb4b7167e559d267f56a9c3f775b89c1e3413a1681fa3957f9725bd"
+    },
+    {
+      "tick": 26,
+      "stateHash": "74c6181ba33bd8e2c80e662fca9dcfefde786c22e0b096dede6186ad6b7d47b2",
+      "eventHash": "9a6d6863ecaf6565a980ef519c1844e03a1427f94090b5ac3a23697d59c8db1d"
+    },
+    {
+      "tick": 27,
+      "stateHash": "343ce706630da2c5c5a80b52cdaa1b4f1cdd49fee911b2758b024371f91ff716",
+      "eventHash": "203436213618e100b47f962e4641aaec44f9512c27b9c855b7251448e45b1532"
+    },
+    {
+      "tick": 28,
+      "stateHash": "f3761d2574f09077376ab3defe8ccaf5f1d7bcdaf3de400f041988291995e4d5",
+      "eventHash": "a4391becfad80fd6d2d42b53481c0158d1c39fbf2b3ca04d166e250189137591"
+    },
+    {
+      "tick": 29,
+      "stateHash": "0fe9368e882f2167ec47180886cc282a710741ee0bfbf3ca2e2cd50383dde903",
+      "eventHash": "a64c1603ea7a0bd4ebc7f3fd424cf903c12f5b960fad75ca4bd474d79ad023ae"
+    },
+    {
+      "tick": 30,
+      "stateHash": "b31da93452faabae98dd7977a5f6bd4b8c47e4e236b34ee881b3b193496ebb41",
+      "eventHash": "2aef34f223613aa53fad7d3654207e10a8066bda83f694154b9e72c81ebc6880"
+    },
+    {
+      "tick": 31,
+      "stateHash": "78ce89ef5569ce8e25d43388386a5db64f20da8119a9574f1c1d22deddfee77d",
+      "eventHash": "d09e715fd286eff721f9136447084a834d039650d8d8eb1c190fa378b1d3d21a"
+    },
+    {
+      "tick": 32,
+      "stateHash": "c0b477c7194748a55ba520fccfbf3becfce02676f0224d749f5f7c4cb61ad614",
+      "eventHash": "64ee794a45249d0a820e14b1e274481d23c801a8105b7938045858b62ffbb97a"
+    },
+    {
+      "tick": 33,
+      "stateHash": "e099462ffaf91dcf22f088a6dcad137c303a85a0f11fca52d0ddfc922ab5c71d",
+      "eventHash": "c38b21fd4fb44726a5f33e9367473a763add60956e952c4ecb188be018c8a8d4"
+    },
+    {
+      "tick": 34,
+      "stateHash": "6eaa85aa20be1ba59f00ab8cdf4957481397ad7f1f3b3dc7c09018db887a3eab",
+      "eventHash": "927c7466e9b26479ca8ac958bfaf2c53303b603b3065c2d23024ac8f6b039b56"
+    },
+    {
+      "tick": 35,
+      "stateHash": "af2f0385ad34abeb8326ef1af371cfd4b81176132d0ed6788998d7b633ceb8f9",
+      "eventHash": "04cc83d6dcc1eb0e8fc1cfab9712b1cbf6140e855ffc4f69e785e4b376d99435"
+    },
+    {
+      "tick": 36,
+      "stateHash": "3c56d0f7a0f66c514c1857e2f5e140ee71e887b62e98cbd9e333faab79fc8621",
+      "eventHash": "9b4a4df76bd40304f75a0d7763ebe85b2181142287545ba7ba375702871a471c"
+    },
+    {
+      "tick": 37,
+      "stateHash": "48fda28e3ed2bbbc8e9c9fdaa8021522f67e5e6e8249c9ca36140abf30dc6214",
+      "eventHash": "0e6a54dca10b2be800a7df8974353e0ae5ae0ca7ad9420258af1b03f480414e2"
+    },
+    {
+      "tick": 38,
+      "stateHash": "c8cb9c2dfb302565377e444945bbbff6869b1e959587e4a25dbda96870e1a270",
+      "eventHash": "a3b6bbe28c29230a023358f2722a6e08eb0799ddebcd4cd29299fc99b5ed5d4e"
+    },
+    {
+      "tick": 39,
+      "stateHash": "bf1d8700c7e63ad4bb704e7276dde6fc4e525ec4886a06420c6ff20411dde954",
+      "eventHash": "2350034e38653664ff9c91e207e6ee9a2cb3b8ba8f7e1158d1a5edbe0855860b"
+    },
+    {
+      "tick": 40,
+      "stateHash": "51e29420288863abc38ef25668b22c1456cb65c70dbaa08f9a6d1896507fbb11",
+      "eventHash": "13c0b46373bfea3838905077333eda3c3994872f999735814e56698d4853f502"
+    },
+    {
+      "tick": 41,
+      "stateHash": "7925b7c4e210d495176ea28e4fb495af5568ce10a46795ab8ff61192fff16336",
+      "eventHash": "84701a3bd7255cccd9480dd7a4e57203fa8576f925018da2396b645da27ae9a7"
+    },
+    {
+      "tick": 42,
+      "stateHash": "59ad95b762fb4933aaaa4120ca19e900064477f147ca29274c9e7fbfa1fa5657",
+      "eventHash": "d8b0263f4e4b32671d755fddd38068032c7aebe1175838ba70bfb539b11d5fd6"
+    },
+    {
+      "tick": 43,
+      "stateHash": "4de4013c4c91c951d25aaa960d1af3f21ba2a8e9d57efcdedf7f5a39893b888f",
+      "eventHash": "4999a98372794191ec388a71373b7b1c6c7cfb2f75de1427939ee146607cef33"
+    },
+    {
+      "tick": 44,
+      "stateHash": "8734329cb4f7f09047cff382571176779f1859f1570ac96f3e0ac77f8e2ecc27",
+      "eventHash": "9ed66702751cde1e365c047111ed4a5b71a997878de976e0aa8d9e9a4712a266"
+    },
+    {
+      "tick": 45,
+      "stateHash": "c4a388de241863fea049dd688321c5d5a60a9ff04430995259062858c050fba8",
+      "eventHash": "adf52cac58a2a5d961e5e7b4c748b36c904fcec25aed348c3851f8705d22931b"
+    },
+    {
+      "tick": 46,
+      "stateHash": "50167f64a33e98670c719453b6c1b9960d8f8398e430bd0689f33a75dcd57b0a",
+      "eventHash": "99299a3043c3daa810b66e2e1741a06c42d2bd24ee45d7d327a42a96475cbf25"
+    },
+    {
+      "tick": 47,
+      "stateHash": "d8bfad019a3b47260ab6132c1e1d09e0b0b8f45b0ff111b953ab2cacff4a5aee",
+      "eventHash": "0f0f408962b16253f0f85d6d0ace273ad1238de67b124a8de25e8643a86197e7"
+    },
+    {
+      "tick": 48,
+      "stateHash": "40ece4ad26ab1230a6a9675591bccd744130800b1272e2ee7db1b972b9193f73",
+      "eventHash": "5d7cf6c166dcc5e7d773fb00d49314017aa68d0b827b20623ae2339da0a2c456"
+    },
+    {
+      "tick": 49,
+      "stateHash": "beaaa71c4b274dc44e0e58cb1dcb0c85033d23169be7f27d7720319f129fff84",
+      "eventHash": "590cd9fbba5110a99b0afa9e0541d0afdf35ea0c78d4edc767da34d848cc26c8"
+    },
+    {
+      "tick": 50,
+      "stateHash": "753ba4bb8ef0e58e73451fa54c2f87c7b90e133c8176384d00f02ddc25e90727",
+      "eventHash": "bc3ffff46b16a924e7496e124d07ec261682038a40fb2bc0d9ea3a2b94460711"
+    },
+    {
+      "tick": 51,
+      "stateHash": "6ed1cee031d22a9a78fa3ea49ee346d5a9d259d01a7e50aa2f541a535bb2ea6c",
+      "eventHash": "70c3d465d0e9a417cb27cb27b9efebe9483c9c6e29b2e2a1f28218cf0da9489f"
+    },
+    {
+      "tick": 52,
+      "stateHash": "20356e4e70ec75cf00ed709afea49f09709b6ebfc50be825d8fcff7fe406003a",
+      "eventHash": "38e38e6d04dcd7deb05be6ef6d61e10024598a7ff5a47a57585a176e78284a36"
+    },
+    {
+      "tick": 53,
+      "stateHash": "c2d057ff1da80d6d338e32ca929148838394058250e359ff90eabab3b00031a6",
+      "eventHash": "f3b6c5ead63a45f54dd218f84895e271e9ff89fc59076c112e189fdfca9602fc"
+    },
+    {
+      "tick": 54,
+      "stateHash": "b5cc9601c7f414321cbac7d4dcf972717566615f220d9e6a3b0ce559c9ae57e8",
+      "eventHash": "4d87796252c49d78d6389a28b8903eafe98a20ea9b3d61c2b524b99a077d4e3f"
+    },
+    {
+      "tick": 55,
+      "stateHash": "07be8cce33386ad4ab6ea483b3137ed3f85e005703bfc25cfe86b771da3b37fb",
+      "eventHash": "4c3dc2afbb2cc507d002c216da573bf15b4ffce0e8acd8534f0d880a5e3242c6"
+    },
+    {
+      "tick": 56,
+      "stateHash": "91a01b76ff6fe51119f769b27927ed9e2ebf699bd12da1d3dfb0ecd088c07226",
+      "eventHash": "886e3e4eba05687239f234ad9e538f05e36369e61332d017808ab5a62ab15106"
+    },
+    {
+      "tick": 57,
+      "stateHash": "b57e00cf68bf1f4124e6efd32e8d5c4559a1c7c8e869169097095198aa0ce1cd",
+      "eventHash": "0e6c4da7bc94918751f3c44e511a4d63b30c541da05648c174c59ecf057753b5"
+    },
+    {
+      "tick": 58,
+      "stateHash": "99c258c3d6c31204b34fdecea34923c9c13ed3926d97e5ad44f545b574be98ed",
+      "eventHash": "fce492b63790ebbe38c92f1ad21266cd6a875744e6cc0978f5a0680c2e14e659"
+    },
+    {
+      "tick": 59,
+      "stateHash": "4b1c8610b0d3d3f18395837ab375e72553027f1a81b3472fa1b39bbcb72705ad",
+      "eventHash": "2ea2e36802057d0dcee51c1f5c69fae28738a4c918a634d133fdf6f59979b884"
+    },
+    {
+      "tick": 60,
+      "stateHash": "8650aacacfdd60cf9145a06d46c6ea7999e0fa3b6e2a17a7a991135ed8c05a7b",
+      "eventHash": "e57a5a3baf70e121bee5ec2d6630eeb9d3fddf24252c0476e50e09b9028fba35"
+    },
+    {
+      "tick": 61,
+      "stateHash": "26aef3cfbd597b60e985c477ad0599e66f32b5184751905b8db68778f9df76f9",
+      "eventHash": "12b9f5f820507b5bd6ab4862f935011cd12fe3858d983e9a5ddfd7fdea5d4d75"
+    },
+    {
+      "tick": 62,
+      "stateHash": "2ed4197daa2fa3d89a3b410e06648161249de221f6fed02c4f12cbf8c933b34a",
+      "eventHash": "0165eea6fcd84ee608e1a175fa99ccc4e27d938b13106530ac0c3d125d95abff"
+    },
+    {
+      "tick": 63,
+      "stateHash": "3f097ad045835db9d17bf279ddee531704663346eca7eedb46803f69bc3d217b",
+      "eventHash": "e9f1edaebab111ef055238e0d85f4e6cb3a6088632948f2a0fcfb7bf25c52deb"
+    },
+    {
+      "tick": 64,
+      "stateHash": "354d071274c4a06e8c8714224291b885fd44cb884731e2e296c93586671a4956",
+      "eventHash": "5c353595a78b9a73a8b7f53813c02e690b42bee29347c31f785c50a3be783e37"
+    },
+    {
+      "tick": 65,
+      "stateHash": "708f7c3e71a0c01904641617bd0d9e489a8c45ae3ddbb14ff305f05b9dd44683",
+      "eventHash": "fb98bf904e0ceb4d93e345ab1eaa4e04c630202f71ea59dfdfbe7f2e38f3e597"
+    },
+    {
+      "tick": 66,
+      "stateHash": "16fabdc67d1fec951c5a680e4dd3f0108695f14e8f9a3112bc04d4023e6258a2",
+      "eventHash": "73ba675c655f876b01bfb2317984fa74fef184059b5c0a3a0b114b834dad6a06"
+    },
+    {
+      "tick": 67,
+      "stateHash": "7780f374e5b17803f4a84549de3ab4fde50d9d03e87f9aaf736a3a0c8ff99e72",
+      "eventHash": "09721c0d8022d63ae1e57061121c620e87111ab24c6c9f244847678244e9029c"
+    },
+    {
+      "tick": 68,
+      "stateHash": "7311a04da73f20ea66b4933c8d324db7f96c3a91e28c578c25e2b648dbfefbca",
+      "eventHash": "9ec22acafaa3f2d4de4ad75df602c33d1209777053cd98fa7d43c1e819ef6963"
+    },
+    {
+      "tick": 69,
+      "stateHash": "24de9ed7c5411977522d3b4c4669ffdfe013034975e63bed2ca31174ecab72ac",
+      "eventHash": "7cfff53ba6f1c624b8754588c7e3cd0be04fe5efee0a49a21be02c0ca27f7fbe"
+    },
+    {
+      "tick": 70,
+      "stateHash": "b895fc69ff702180a669172347b5ca8e5b80e7f36c821a69f2eb1aee9a2e761b",
+      "eventHash": "9ff69ac3bfb1ba5b30a39fb7ec56f4b1a0bd009014c0e889d6cced7871e1faf2"
+    },
+    {
+      "tick": 71,
+      "stateHash": "7c8769ded7c6f1671a80bb125327e56bf0170639786a221034b2c4ff69ea3910",
+      "eventHash": "946e4ed500059a790d626d982286daefe03c6805373c4c4402b53fc2c8e7707f"
+    },
+    {
+      "tick": 72,
+      "stateHash": "47c328bc0352a3c04bde36fb8cc527f6b6fde3cfbb32be9464b009af1ed2f34e",
+      "eventHash": "ccf93c18cc2cfd1206e56e0999edc71b3df0ad594dd9f0a9478a023e7012ad5b"
+    },
+    {
+      "tick": 73,
+      "stateHash": "24bec02ad9e4403903c7ca775fdb3875f9220bce03324f8a57e081f251f1c392",
+      "eventHash": "1ccbf24eeae1a71326f9d555563753a95138e2d28a870a3e5e22426c314c7315"
+    },
+    {
+      "tick": 74,
+      "stateHash": "3d570ac5175e47eda0288aa11c8f1cd0223b3f31578bc3c179e1ef7e216ece9e",
+      "eventHash": "180f63f9d7cd322305dd2093dfca408b1b90706a3fd2f606b9cdcb2458c02066"
+    },
+    {
+      "tick": 75,
+      "stateHash": "7b0e87bb03960bb21e7268d872c0f2791a663ef2e0ff09cd235461f4c1efa3dd",
+      "eventHash": "20423316632bb79428d23b2639c85d7ff408cbaaae4e3042461b5bcc9ad5d9d2"
+    },
+    {
+      "tick": 76,
+      "stateHash": "987ce85d13af04ae3c76681ebed5474620ed2cf417fd64695a884144dbb82c20",
+      "eventHash": "b77d7a8f80475bae5a451dabc0640126724b331d8da237951f07be47aa397f8e"
+    },
+    {
+      "tick": 77,
+      "stateHash": "c2be7e5faeb863d3f55948a3d9cf769615e4e85d24a0ff76e1a009f100494c48",
+      "eventHash": "5e102abaefe2ee1d7969b91b6cbe5c5f85d9939d4574b88d917848f64b92de00"
+    },
+    {
+      "tick": 78,
+      "stateHash": "c6de77c3725e0f05d66c6134e126e33f44586ec5ce63f200385d88f2f64a1bb6",
+      "eventHash": "0209ff3ede74c7f077bb4ff19416cd4f4d941e5ca30c0fc2acdd68439af50866"
+    },
+    {
+      "tick": 79,
+      "stateHash": "64ef8e0535da81a9ff1af9d3599ed3aa3067ada49085576fa0e5da67e43c8aae",
+      "eventHash": "9a6cfd5f4fa61457fcca96488074f600e8aaa7bfcac620669d82c83828b63b84"
+    },
+    {
+      "tick": 80,
+      "stateHash": "7d0ca3283011fba47d61e230b1f0f04d952323fc0ddcdae8adff95cb37e7d452",
+      "eventHash": "d9bd7d9f4aeb8b84434478e7f71cc510f5e70e2329d8d94a0642506cae296db2"
+    },
+    {
+      "tick": 81,
+      "stateHash": "aa82a6658315cfc4843aaba2d9503eb89454b56636f05e2eef8d510ff8e4548a",
+      "eventHash": "cb7d7e2ee39159985e16fc9d02368265364af4023feff4d1577668b66fafcf7d"
+    },
+    {
+      "tick": 82,
+      "stateHash": "febab209b861042e189aae88b5384cb55e57acd228c97976fab57a64e988139f",
+      "eventHash": "d377acba9eaa0a11449eaa3c8222c5d284af56505d2ae98d81300848a8e50bd5"
+    },
+    {
+      "tick": 83,
+      "stateHash": "48f972f3fde75d5259d4161f99ec5c9638d542648e337a6d798e9370b4f2187d",
+      "eventHash": "f212e426cb719b1f29cf29dff6197ce40994d53debb301f1528eefec3277c2ab"
+    },
+    {
+      "tick": 84,
+      "stateHash": "34e5e90255d48589a9802af99231635cd3f90786d2afa16d39d6a4670be88a4b",
+      "eventHash": "ffbfa601d41279ed38c76d864ea3c14c3b4fdfc4ebb8811b64af0053ee68aad3"
+    },
+    {
+      "tick": 85,
+      "stateHash": "22ecd3fcc6bf31fb27e824a8418e13f4863dcfe10b7005f7a217b71ccbf3e3f2",
+      "eventHash": "c927442c2d0b9354f2458445df8f6618c60607229fe6c7f123b11ac80f08dc9d"
+    },
+    {
+      "tick": 86,
+      "stateHash": "9c7326e067ace25ebe28f0865e1f8cec094a5d4cb4fa44e425a7f516a61832e4",
+      "eventHash": "bacdc12207a7f99ec4a2a912589d973c84a817009cbb18cae49cc8bbcfcd36ac"
+    },
+    {
+      "tick": 87,
+      "stateHash": "52204ecb6b32d34f5b4d8b243ded1e496783ffa3d12724af72ff1b395f80a09f",
+      "eventHash": "db3ddf1373f9af296816e9f4d1ab72ff8f484597ae26791afcd6525229a72396"
+    },
+    {
+      "tick": 88,
+      "stateHash": "ab48cda2b673f00c76630c544c866aca27ac3d850e5e7d52efe06e82faa7424e",
+      "eventHash": "33f345a895eeb71ea176eb5d590b9652b484203e472eb83acac10ef63a505a3b"
+    },
+    {
+      "tick": 89,
+      "stateHash": "fb8602246139e8ed4ff92f3373d51cb30c64b00453fe6a17243c136fd6552461",
+      "eventHash": "338ef46d4a4996383050c65b6f323b9848b8c986931d1599f2700b99bf32edb5"
+    },
+    {
+      "tick": 90,
+      "stateHash": "4e7bb757c5b5c08b066f68f93e397c09394b00e1257c75ba3c97ec6562ccb95d",
+      "eventHash": "f64befa555a090ea4620c858f11e37a9c5d04d7b57d85d5b4ba6bd3c7e4c0b6e"
+    },
+    {
+      "tick": 91,
+      "stateHash": "f8a6c194fc390a5b8cd6f7222e7acb62c58e5a9f8d08d43e3a146391588df975",
+      "eventHash": "5619c193cc145bf978e0a276c3300c29d7c8fd9a422266c469f521bcc0be9283"
+    },
+    {
+      "tick": 92,
+      "stateHash": "eb2582152f03364ae308a3e150b28c0c9c2d2db929715264dc2fc49452b694a7",
+      "eventHash": "c799d35d0afa22e82c461dcddef5af7bb2ba00362b0e625239af6188dab00c8b"
+    },
+    {
+      "tick": 93,
+      "stateHash": "9c1ab1454046e43fc74a78238484adebaa6a886e0c58ee92386656ce1a1c6570",
+      "eventHash": "0b5f0d345b59b6e7c299ff0685879f12885b8ada04c2bba10f068218d5065cc6"
+    },
+    {
+      "tick": 94,
+      "stateHash": "95ecefb90e92d2084ae1c030fd72be4d4512b7ebea42c74d03676f516d7b58f6",
+      "eventHash": "67d138ada3fc067f7d910ad4542f959c499da3090a8f1cfd0fda26b9d2410cf4"
+    },
+    {
+      "tick": 95,
+      "stateHash": "f8cd63b771bce66dfc246df21a47d22879d0b2d6453d84487fa7ff7163de4191",
+      "eventHash": "c0aacef7543be488640d37f8944bd59e94bb581e1bcac3af5cf5bbe2970ce72c"
+    },
+    {
+      "tick": 96,
+      "stateHash": "b7bda95f1702dccaa479c9eede555a646207b7a159b63d43f70ccbeba6b44cf1",
+      "eventHash": "f3c3e2be16ae46d748bb2ca9140f28f9a02d6aadd9cfb134695878680a3e44c9"
+    },
+    {
+      "tick": 97,
+      "stateHash": "90f5381f8a960ba074cd75a00c6469811fc84c6cd4e78abb60d857e414aaed3f",
+      "eventHash": "24e170a51b45fb9e4f45c3f4b49f3f2f09bbb28f52a07611f14f6f1462903249"
+    },
+    {
+      "tick": 98,
+      "stateHash": "6e3b840a83d3ed27985c94dd5f22146fd8cbef1baa7b3726a47c268cdf6dd8c4",
+      "eventHash": "d155a9e9610e4fb89ad7b8f0083ed3401b3fa3c7037a80bd4cf740182314bf79"
+    },
+    {
+      "tick": 99,
+      "stateHash": "660986c896b37825ced21e39d505e6fadff695525d8c88003a94cf0590d979c0",
+      "eventHash": "93270f3fac192fa12c6ebd4c5e2e016a5178565b3fdf7802cfea0062dae04f88"
+    },
+    {
+      "tick": 100,
+      "stateHash": "8071abb907938b9dd0942e7b9e1611296bb6651e2e601e114466a8b54be17061",
+      "eventHash": "12aa5aad1cce3cd15751238a94d40a2abeecacfd7cb79beeb3dcbfdd244e70d7"
+    },
+    {
+      "tick": 101,
+      "stateHash": "e754ffc92a45b9559386993f72771f32e7dc54b614b6326402c1d98cf3419b78",
+      "eventHash": "0ab6bddfae1efe08774997b1081c09703223507c7d167590d7239c09bb030b3d"
+    },
+    {
+      "tick": 102,
+      "stateHash": "e5dfcf1348a28620e47c1c014ece473b20b9911434a7facbc8b8253896ce6f64",
+      "eventHash": "e1e3b21d7017f1000d104f38f95a18cdbf5827417fe43cf6ff0fbdb898b1ce08"
+    },
+    {
+      "tick": 103,
+      "stateHash": "b994c90346e4a3f55df39968aeea1e4ca8c9358d280b68223fc8995e9ca86e87",
+      "eventHash": "de856da47501db89cd20d4cac3c827f931801b81bb69cf738c74dcaa772ffe73"
+    },
+    {
+      "tick": 104,
+      "stateHash": "be201c02a8da3fb79877f5102c3b08c0a940ae00a7601fcb13ab037192d7a89d",
+      "eventHash": "11e3d81c4069d9c0d0233d1a003a69cac450384d580ab6344d90511afa6c7933"
+    },
+    {
+      "tick": 105,
+      "stateHash": "8263fc665bb4225192b6ea2e8968d88138d642509dee415879341f38bff69d2d",
+      "eventHash": "e6814f04fe0ec1a90768f7842dcc011398f964de8155878f3275b84a9cfb9a46"
+    },
+    {
+      "tick": 106,
+      "stateHash": "b9af3b12a8dc2dd84b56abfb981bb0244c431a859920f289f0d1fe1b6003f50b",
+      "eventHash": "ad12208c818fe5124fbcc7216be3614a7f995ba519cbc8cc4251d49a2d709271"
+    },
+    {
+      "tick": 107,
+      "stateHash": "a674dd8528f7a4294ba6ed4f5f943cc19e6b18000e16e2fc1313b7a98315ff18",
+      "eventHash": "c2f6a0241cb0956ad0e624ebc239087138f35d06ff34670b7615fabe62be148c"
+    },
+    {
+      "tick": 108,
+      "stateHash": "3b1d74c6115ae48701a361992691db296b9164e69bc2de3dafe89e772b834752",
+      "eventHash": "fb78ecf02a5837a70b20319506e1fb0c3100eb1d60d7340d984a333db2f065ad"
+    },
+    {
+      "tick": 109,
+      "stateHash": "ce1d21e101c297849ed47f46dc779077c1e0492c9dfaf6c5458937051a15e334",
+      "eventHash": "f6326d78f98de16b712758b168c95b0bcc0dad0b7acf7057d6d8edc1512e2c3e"
+    },
+    {
+      "tick": 110,
+      "stateHash": "c3bc2d797844046f8f714628139c128001d996b3b8c8bc87a06371d88678115f",
+      "eventHash": "fc9c2103c4fc1310978c942bfd5fae1c52b06572a2b1188965e2c7a2affc1470"
+    },
+    {
+      "tick": 111,
+      "stateHash": "4132b01188ef47e8a8c3946bab56a0cacdbec1a9c81ab4c7a32b00d0c8820c6f",
+      "eventHash": "53275e755910b3269a6cc12d25f4858a005c0437e6688accdc0482a95754613d"
+    },
+    {
+      "tick": 112,
+      "stateHash": "8ced781768916af94f37ecd025f385471d304103bf47a98462d6764ef7239ac6",
+      "eventHash": "bf939a6b4073c2e0b3879a3c9408e72b0c05529d9f3cd65b7a69911fc316b1be"
+    },
+    {
+      "tick": 113,
+      "stateHash": "546f03e72e2285a97fb4563502b49087a73f5f72284041c2606b18d03e70f142",
+      "eventHash": "98b37a969c060ef8c8866996e1f8fe5cd79efc4f7ba44e7fa1730d24574e0427"
+    },
+    {
+      "tick": 114,
+      "stateHash": "602e034c96b4300fdd7b155e0c023dac1b7dea63350f3858c48436548ca8b309",
+      "eventHash": "e28f4c569527b6eee38ac346a285b0330450c42e20fa147076aa3dfb85f199a2"
+    },
+    {
+      "tick": 115,
+      "stateHash": "6d0252e55044ddd00ee649c52444499292ac993ec45e8e5cc482885244bb69d7",
+      "eventHash": "b85e7dca8c01ebf02cc0573dab71ea75d9a7fa8236b63f6f51713370825834fe"
+    },
+    {
+      "tick": 116,
+      "stateHash": "621cf5adfb8094e14497c4b56aecaa0d7a07566178a69c4d1e6829e4d55dc9ae",
+      "eventHash": "3f51e868b21e1c61197ebe419f88398ee6f1ac45095ef84e49aa5d3be51acbfe"
+    },
+    {
+      "tick": 117,
+      "stateHash": "f620285a622eb777596783a17f7953f02c8c47424b0a17049ee5cf139733af71",
+      "eventHash": "0d830102e1d64c9f261f807c1c133d468ee09928198dd5b98d1001ef4d4d4462"
+    },
+    {
+      "tick": 118,
+      "stateHash": "01894e5413622962d0881c09dce1655cca5b90aa7fe832eb18283f32cefcbb07",
+      "eventHash": "1c47d1e6f9ed74cb55933596140f8ae9116fbf765e238a43f9b8400a5c891c1d"
+    },
+    {
+      "tick": 119,
+      "stateHash": "2dcbf087ce4bb871eca9d054439b929c59ad9e3ffdac5842228110b3f4b94cd5",
+      "eventHash": "574ccaf759a57a71aad0ceafb514357844a01e2d1af971343f6e4e39b2b9054f"
+    },
+    {
+      "tick": 120,
+      "stateHash": "59f4feaefee97b0161c394ff81168b91bfab106d3bcb12586690c28a90b8de54",
+      "eventHash": "3647178ef4514cadf00688120750cf566484981aecbf2c718b5d3f9f1aee5730"
+    },
+    {
+      "tick": 121,
+      "stateHash": "f001a119efc25cd674c86701b08bc2c801fc1173605ce55c6e14740df661e147",
+      "eventHash": "2cb7a4bd2982af8c6af696fc3acef7329385c56422b7613a59a2ee5e2d66415c"
+    },
+    {
+      "tick": 122,
+      "stateHash": "94c25dd4b7aa4225735ea1138132950fd5623663b0ca90c2ea4bce3d88c36301",
+      "eventHash": "5b4eb13b1bc72a33591c89a35f3b147c674a35d56ef0a1acecd371c922879b1b"
+    },
+    {
+      "tick": 123,
+      "stateHash": "a2d8b445abb821a36dfb69dfba36832adfe8ea7e86ecb577b2b855cb96dfda73",
+      "eventHash": "4e5ecf586e19c94881731788a217b5500dd7cb1c34c2e58cacf801a3763d05a6"
+    },
+    {
+      "tick": 124,
+      "stateHash": "944ccd6a60574db053c5feab77d82c4fc7c16a16472e4e5323bde0aff7f8cb30",
+      "eventHash": "147af8764daf8f8aed4ce1e463330ef363d7850abda9f9928708a3fd2e0618b4"
+    },
+    {
+      "tick": 125,
+      "stateHash": "a31d2cf130be99b68c01562ce6d74180b5b71f71334ef0d3a85b70fb45706284",
+      "eventHash": "b72bd2479464ad8d95935e3bf34973af5241c325e59231c1ce23a3b19659487d"
+    },
+    {
+      "tick": 126,
+      "stateHash": "ef98c6998164f606467080432f99012919732087f12e4d359a710d1ebfcbeece",
+      "eventHash": "f494055e2df30c5f7cdcc9a401dc7592835bb80ab6463dd54f2d78580bd1f774"
+    },
+    {
+      "tick": 127,
+      "stateHash": "89e5f6a39bb5006a7d6d1db22e8ec4f09d112715a973562d0794b1bf676673a7",
+      "eventHash": "0871b333e5ada6267134617d1db90cf34924d649b120ac0deacb328f56a70050"
+    },
+    {
+      "tick": 128,
+      "stateHash": "1c2a3718f4b5af07c9cc9259dc7f48285b779818e9d34f39bf0c05f37fda8670",
+      "eventHash": "609318a943da28849d5129a207ff7d8c2de59fcd156fa4dc2326bd10abab9a21"
+    }
+  ],
+  "sceneTimingScope": "Step CPU only; per-tick observation includes Physics/mirror/ECS/validation/encode and system invocation construction. All Save/event hash/resume checks are outside timing. Workers4 follows serial per tick; other checks occur between ticks. First32 are warm scene ticks, not a cold/startup or long realtime certification. Scene allocation is unmeasured.",
+  "sceneStepTiming": [
+    {
+      "tick": 1,
+      "serialMilliseconds": 27.2868,
+      "workers4Milliseconds": 19.9475,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 2,
+      "serialMilliseconds": 20.6414,
+      "workers4Milliseconds": 11.5626,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 3,
+      "serialMilliseconds": 19.7641,
+      "workers4Milliseconds": 12.6342,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 4,
+      "serialMilliseconds": 19.4602,
+      "workers4Milliseconds": 11.663,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 5,
+      "serialMilliseconds": 19.7443,
+      "workers4Milliseconds": 12.1672,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 6,
+      "serialMilliseconds": 19.4464,
+      "workers4Milliseconds": 11.7283,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 7,
+      "serialMilliseconds": 19.791,
+      "workers4Milliseconds": 12.9252,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 8,
+      "serialMilliseconds": 20.0509,
+      "workers4Milliseconds": 11.7205,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 9,
+      "serialMilliseconds": 25.9324,
+      "workers4Milliseconds": 12.8864,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 10,
+      "serialMilliseconds": 11.1356,
+      "workers4Milliseconds": 7.7116,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 11,
+      "serialMilliseconds": 7.458,
+      "workers4Milliseconds": 6.29,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 12,
+      "serialMilliseconds": 6.7257,
+      "workers4Milliseconds": 6.4827,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 13,
+      "serialMilliseconds": 5.1571,
+      "workers4Milliseconds": 4.9026,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 14,
+      "serialMilliseconds": 5.4007,
+      "workers4Milliseconds": 5.6987,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 15,
+      "serialMilliseconds": 4.8963,
+      "workers4Milliseconds": 4.8445,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 16,
+      "serialMilliseconds": 5.3375,
+      "workers4Milliseconds": 5.0933,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 17,
+      "serialMilliseconds": 5.3969,
+      "workers4Milliseconds": 6.4609,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 18,
+      "serialMilliseconds": 6.669,
+      "workers4Milliseconds": 6.2159,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 19,
+      "serialMilliseconds": 6.7096,
+      "workers4Milliseconds": 7.1513,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 20,
+      "serialMilliseconds": 6.4504,
+      "workers4Milliseconds": 7.2024,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 21,
+      "serialMilliseconds": 6.3981,
+      "workers4Milliseconds": 5.6903,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 22,
+      "serialMilliseconds": 8.278,
+      "workers4Milliseconds": 5.5621,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 23,
+      "serialMilliseconds": 4.7641,
+      "workers4Milliseconds": 5.2818,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 24,
+      "serialMilliseconds": 7.5002,
+      "workers4Milliseconds": 5.0019,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 25,
+      "serialMilliseconds": 5.68,
+      "workers4Milliseconds": 5.7024,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 26,
+      "serialMilliseconds": 4.9511,
+      "workers4Milliseconds": 4.439,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 27,
+      "serialMilliseconds": 13.7643,
+      "workers4Milliseconds": 9.9272,
+      "positionIterations": 5,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 28,
+      "serialMilliseconds": 21.9024,
+      "workers4Milliseconds": 11.1312,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 29,
+      "serialMilliseconds": 7.0888,
+      "workers4Milliseconds": 10.1451,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 30,
+      "serialMilliseconds": 5.6689,
+      "workers4Milliseconds": 5.8189,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 31,
+      "serialMilliseconds": 17.7571,
+      "workers4Milliseconds": 9.3134,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 32,
+      "serialMilliseconds": 6.1013,
+      "workers4Milliseconds": 6.4193,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 33,
+      "serialMilliseconds": 6.4836,
+      "workers4Milliseconds": 9.5973,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 34,
+      "serialMilliseconds": 7.5562,
+      "workers4Milliseconds": 9.1581,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 35,
+      "serialMilliseconds": 10.4336,
+      "workers4Milliseconds": 9.1089,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 36,
+      "serialMilliseconds": 6.7652,
+      "workers4Milliseconds": 5.9874,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 37,
+      "serialMilliseconds": 5.9493,
+      "workers4Milliseconds": 7.2839,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 38,
+      "serialMilliseconds": 7.0099,
+      "workers4Milliseconds": 6.3763,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 39,
+      "serialMilliseconds": 5.857,
+      "workers4Milliseconds": 5.885,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 40,
+      "serialMilliseconds": 6.6077,
+      "workers4Milliseconds": 6.6423,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 41,
+      "serialMilliseconds": 6.1318,
+      "workers4Milliseconds": 6.1537,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 42,
+      "serialMilliseconds": 7.1418,
+      "workers4Milliseconds": 6.4438,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 43,
+      "serialMilliseconds": 6.5849,
+      "workers4Milliseconds": 6.4006,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 44,
+      "serialMilliseconds": 6.3275,
+      "workers4Milliseconds": 6.7257,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 45,
+      "serialMilliseconds": 8.4291,
+      "workers4Milliseconds": 7.8246,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 46,
+      "serialMilliseconds": 6.7109,
+      "workers4Milliseconds": 6.5878,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 47,
+      "serialMilliseconds": 6.6077,
+      "workers4Milliseconds": 6.5558,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 48,
+      "serialMilliseconds": 6.4066,
+      "workers4Milliseconds": 6.7487,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 49,
+      "serialMilliseconds": 6.2602,
+      "workers4Milliseconds": 6.4525,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 50,
+      "serialMilliseconds": 6.4986,
+      "workers4Milliseconds": 6.3038,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 51,
+      "serialMilliseconds": 6.4258,
+      "workers4Milliseconds": 6.4335,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 52,
+      "serialMilliseconds": 6.7025,
+      "workers4Milliseconds": 6.4604,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 53,
+      "serialMilliseconds": 6.3347,
+      "workers4Milliseconds": 6.5097,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 54,
+      "serialMilliseconds": 6.3103,
+      "workers4Milliseconds": 6.5899,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 55,
+      "serialMilliseconds": 6.4472,
+      "workers4Milliseconds": 6.5648,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 56,
+      "serialMilliseconds": 8.0299,
+      "workers4Milliseconds": 9.3148,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 57,
+      "serialMilliseconds": 7.6774,
+      "workers4Milliseconds": 7.8977,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 58,
+      "serialMilliseconds": 6.4019,
+      "workers4Milliseconds": 6.5062,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 59,
+      "serialMilliseconds": 6.8062,
+      "workers4Milliseconds": 8.6242,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 60,
+      "serialMilliseconds": 6.6473,
+      "workers4Milliseconds": 6.5447,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 61,
+      "serialMilliseconds": 6.6395,
+      "workers4Milliseconds": 6.8242,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 62,
+      "serialMilliseconds": 8.4378,
+      "workers4Milliseconds": 7.0944,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 63,
+      "serialMilliseconds": 7.4718,
+      "workers4Milliseconds": 7.667,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 64,
+      "serialMilliseconds": 7.5765,
+      "workers4Milliseconds": 7.063,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 65,
+      "serialMilliseconds": 9.0998,
+      "workers4Milliseconds": 8.8796,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 66,
+      "serialMilliseconds": 9.4395,
+      "workers4Milliseconds": 10.2873,
+      "positionIterations": 5,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 67,
+      "serialMilliseconds": 8.9341,
+      "workers4Milliseconds": 9.5917,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 68,
+      "serialMilliseconds": 9.6965,
+      "workers4Milliseconds": 11.9908,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 69,
+      "serialMilliseconds": 12.7325,
+      "workers4Milliseconds": 9.2394,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 70,
+      "serialMilliseconds": 10.0263,
+      "workers4Milliseconds": 7.4497,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 71,
+      "serialMilliseconds": 8.8128,
+      "workers4Milliseconds": 8.8912,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 72,
+      "serialMilliseconds": 8.2743,
+      "workers4Milliseconds": 8.0673,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 73,
+      "serialMilliseconds": 7.8867,
+      "workers4Milliseconds": 8.5364,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 74,
+      "serialMilliseconds": 6.6964,
+      "workers4Milliseconds": 6.9867,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 75,
+      "serialMilliseconds": 8.6989,
+      "workers4Milliseconds": 9.3654,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 76,
+      "serialMilliseconds": 8.3636,
+      "workers4Milliseconds": 8.3446,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 77,
+      "serialMilliseconds": 6.3261,
+      "workers4Milliseconds": 7.0858,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 78,
+      "serialMilliseconds": 7.1021,
+      "workers4Milliseconds": 6.4518,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 79,
+      "serialMilliseconds": 11.3174,
+      "workers4Milliseconds": 12.1486,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 80,
+      "serialMilliseconds": 9.7424,
+      "workers4Milliseconds": 8.3874,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 81,
+      "serialMilliseconds": 6.4031,
+      "workers4Milliseconds": 7.2247,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 82,
+      "serialMilliseconds": 8.2084,
+      "workers4Milliseconds": 8.3608,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 83,
+      "serialMilliseconds": 6.8123,
+      "workers4Milliseconds": 6.8079,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 84,
+      "serialMilliseconds": 7.641,
+      "workers4Milliseconds": 7.6477,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 85,
+      "serialMilliseconds": 6.0672,
+      "workers4Milliseconds": 6.632,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 86,
+      "serialMilliseconds": 6.5576,
+      "workers4Milliseconds": 7.3074,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 87,
+      "serialMilliseconds": 7.7346,
+      "workers4Milliseconds": 8.1706,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 88,
+      "serialMilliseconds": 11.5784,
+      "workers4Milliseconds": 12.9159,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 89,
+      "serialMilliseconds": 11.0893,
+      "workers4Milliseconds": 12.049,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 90,
+      "serialMilliseconds": 11.7806,
+      "workers4Milliseconds": 10.7568,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 91,
+      "serialMilliseconds": 11.3774,
+      "workers4Milliseconds": 10.9956,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 92,
+      "serialMilliseconds": 10.03,
+      "workers4Milliseconds": 10.3819,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 93,
+      "serialMilliseconds": 12.8887,
+      "workers4Milliseconds": 12.6851,
+      "positionIterations": 5,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 94,
+      "serialMilliseconds": 15.2972,
+      "workers4Milliseconds": 16.6398,
+      "positionIterations": 6,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 95,
+      "serialMilliseconds": 18.7044,
+      "workers4Milliseconds": 19.4502,
+      "positionIterations": 8,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 96,
+      "serialMilliseconds": 18.6468,
+      "workers4Milliseconds": 19.3193,
+      "positionIterations": 8,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 97,
+      "serialMilliseconds": 22.764,
+      "workers4Milliseconds": 23.0452,
+      "positionIterations": 11,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 98,
+      "serialMilliseconds": 11.986,
+      "workers4Milliseconds": 11.8252,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 99,
+      "serialMilliseconds": 9.6362,
+      "workers4Milliseconds": 10.3129,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 100,
+      "serialMilliseconds": 8.5896,
+      "workers4Milliseconds": 9.347,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 101,
+      "serialMilliseconds": 12.0088,
+      "workers4Milliseconds": 12.4025,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 102,
+      "serialMilliseconds": 6.3528,
+      "workers4Milliseconds": 6.784,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 103,
+      "serialMilliseconds": 5.9141,
+      "workers4Milliseconds": 5.9076,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 104,
+      "serialMilliseconds": 5.8152,
+      "workers4Milliseconds": 6.1725,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 105,
+      "serialMilliseconds": 6.9837,
+      "workers4Milliseconds": 6.4243,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 106,
+      "serialMilliseconds": 6.7513,
+      "workers4Milliseconds": 6.5168,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 107,
+      "serialMilliseconds": 6.0905,
+      "workers4Milliseconds": 6.2319,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 108,
+      "serialMilliseconds": 8.3456,
+      "workers4Milliseconds": 8.0301,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 109,
+      "serialMilliseconds": 6.2873,
+      "workers4Milliseconds": 5.9553,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 110,
+      "serialMilliseconds": 5.9398,
+      "workers4Milliseconds": 6.0001,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 111,
+      "serialMilliseconds": 10.8322,
+      "workers4Milliseconds": 12.4091,
+      "positionIterations": 5,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 112,
+      "serialMilliseconds": 6.2652,
+      "workers4Milliseconds": 7.1193,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 113,
+      "serialMilliseconds": 9.9979,
+      "workers4Milliseconds": 9.2469,
+      "positionIterations": 5,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 114,
+      "serialMilliseconds": 10.8061,
+      "workers4Milliseconds": 11.4366,
+      "positionIterations": 5,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 115,
+      "serialMilliseconds": 8.1689,
+      "workers4Milliseconds": 8.4356,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 116,
+      "serialMilliseconds": 6.1323,
+      "workers4Milliseconds": 6.0118,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 117,
+      "serialMilliseconds": 7.3524,
+      "workers4Milliseconds": 6.7464,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 118,
+      "serialMilliseconds": 6.9237,
+      "workers4Milliseconds": 6.7524,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 119,
+      "serialMilliseconds": 6.6418,
+      "workers4Milliseconds": 6.3818,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 120,
+      "serialMilliseconds": 6.5797,
+      "workers4Milliseconds": 6.2409,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 121,
+      "serialMilliseconds": 6.6039,
+      "workers4Milliseconds": 6.4914,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 122,
+      "serialMilliseconds": 8.1622,
+      "workers4Milliseconds": 8.0639,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 123,
+      "serialMilliseconds": 8.8906,
+      "workers4Milliseconds": 8.5043,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 124,
+      "serialMilliseconds": 9.911,
+      "workers4Milliseconds": 10.1099,
+      "positionIterations": 5,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 125,
+      "serialMilliseconds": 8.4735,
+      "workers4Milliseconds": 8.966,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 126,
+      "serialMilliseconds": 10.6117,
+      "workers4Milliseconds": 10.8137,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 127,
+      "serialMilliseconds": 8.1463,
+      "workers4Milliseconds": 8.0916,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    },
+    {
+      "tick": 128,
+      "serialMilliseconds": 9.0305,
+      "workers4Milliseconds": 8.3063,
+      "positionIterations": 4,
+      "coupledFallbacks": 0
+    }
+  ],
+  "cost": [
+    {
+      "name": "18 Pose updates: individual Set; 8 samples",
+      "medianMs": 1.957,
+      "maximumMs": 2.4365,
+      "sampleCount": 8,
+      "allThreadAllocatedBytes": 71394912
+    },
+    {
+      "name": "18 Pose updates: one atomic batch; 8 samples",
+      "medianMs": 0.12505,
+      "maximumMs": 0.3791,
+      "sampleCount": 8,
+      "allThreadAllocatedBytes": 4570816
+    },
+    {
+      "name": "coupled collision-scene serial; ticks33-128; 32 warm scene ticks",
+      "medianMs": 7.56635,
+      "maximumMs": 22.764,
+      "sampleCount": 96,
+      "allThreadAllocatedBytes": null
+    },
+    {
+      "name": "coupled collision-scene workers4; ticks33-128; 32 warm scene ticks",
+      "medianMs": 7.65735,
+      "maximumMs": 23.0452,
+      "sampleCount": 96,
+      "allThreadAllocatedBytes": null
+    },
+    {
+      "name": "mixed18 bodies \u002B ECS; workers 0; warm2 \u002B timed8",
+      "medianMs": 6.64475,
+      "maximumMs": 7.2472,
+      "sampleCount": 8,
+      "allThreadAllocatedBytes": 16937320
+    },
+    {
+      "name": "mixed18 bodies \u002B ECS; workers 4; warm2 \u002B timed8",
+      "medianMs": 6.4443,
+      "maximumMs": 7.3305,
+      "sampleCount": 8,
+      "allThreadAllocatedBytes": 17917864
+    }
+  ]
+}

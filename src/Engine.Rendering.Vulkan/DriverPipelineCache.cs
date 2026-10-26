@@ -13,7 +13,8 @@ public sealed record DriverPipelineCacheObservation(bool Enabled, string? Path, 
 
 public sealed unsafe partial class ForwardRenderer
 {
-    private const int MaximumDriverCacheBytes = 64 * 1024 * 1024;
+    private int MaximumDriverCacheBytes=>_driverCacheBudget?.EntryBytes??64*1024*1024;
+    private DriverPipelineCacheBudget? _driverCacheBudget;
     private PipelineCache _driverPipelineCache;
     private string? _driverCachePath;
     private byte[] _driverCacheHeader = [];
@@ -32,9 +33,9 @@ public sealed unsafe partial class ForwardRenderer
             catch (DirectoryNotFoundException) { }
         }
     }
-    private void CreateDriverPipelineCache(string? directory)
+    private void CreateDriverPipelineCache(string? directory,DriverPipelineCacheBudget? budget,string productProfile)
     {
-        if (directory is null) return;
+        _driverCacheBudget=budget;if (directory is null) return;
         byte[] payload = [];
         try
         {
@@ -48,13 +49,13 @@ public sealed unsafe partial class ForwardRenderer
             new ReadOnlySpan<byte>(properties.PipelineCacheUuid, 16).CopyTo(_driverCacheHeader.AsSpan(16));
             var identity = SharedGpuNative.Uuids(_vk, _physical);
             string key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("|",
-                "engine-driver-pipeline-cache-v1", RuntimeInformation.ProcessArchitecture, properties.DriverVersion,
-                properties.ApiVersion, Convert.ToHexStringLower(_driverCacheHeader), identity.Device, identity.Driver))));
+                "engine-driver-pipeline-cache-v2",PostShaderPackage.CompilerBinarySha256,"shader-abi-v1",productProfile,ActiveDeviceBudget is {} policy?"DeviceBudget:"+policy.InputBytes.ToString(System.Globalization.CultureInfo.InvariantCulture)+":"+policy.NativeBytes.ToString(System.Globalization.CultureInfo.InvariantCulture):"Compatibility", RuntimeInformation.ProcessArchitecture, properties.DriverVersion,
+                properties.ApiVersion, Convert.ToHexStringLower(_driverCacheHeader), identity.Device, identity.Driver,budget is null?"Compatibility":string.Join(":",budget.EntryBytes,budget.RetainedBytes,budget.Entries)))));
             _driverCachePath = System.IO.Path.Combine(root, key + ".vpc"); DriverCachePath(_driverCachePath);
             if (File.Exists(_driverCachePath))
             {
                 using var stream = new FileStream(_driverCachePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                if (stream.Length is < 72 or > MaximumDriverCacheBytes + 40) throw new RenderContractException("DRIVER_CACHE_SIZE");
+                if (stream.Length<72||stream.Length>MaximumDriverCacheBytes+40L) throw new RenderContractException("DRIVER_CACHE_SIZE");
                 byte[] envelope = new byte[checked((int)stream.Length)]; stream.ReadExactly(envelope);
                 int bytes = BinaryPrimitives.ReadInt32LittleEndian(envelope.AsSpan(4));
                 if (!envelope.AsSpan(0, 4).SequenceEqual("VPC1"u8) || bytes != envelope.Length - 40 ||
@@ -93,7 +94,7 @@ public sealed unsafe partial class ForwardRenderer
         try
         {
             nuint bytes = 0;
-            if (_vk.GetPipelineCacheData(_device, _driverPipelineCache, &bytes, null) != Result.Success || bytes is < 32 or > MaximumDriverCacheBytes)
+            if (_vk.GetPipelineCacheData(_device, _driverPipelineCache, &bytes, null) != Result.Success || bytes<32||bytes>(nuint)MaximumDriverCacheBytes)
                 throw new RenderContractException("DRIVER_CACHE_SIZE");
             byte[] envelope = new byte[checked((int)bytes + 40)];
             fixed (byte* destination = envelope)
@@ -107,7 +108,19 @@ public sealed unsafe partial class ForwardRenderer
             string root = System.IO.Path.GetDirectoryName(_driverCachePath)!; DriverCachePath(root); DriverCachePath(_driverCachePath);
             string lockPath = System.IO.Path.Combine(root, "cache.lock"); DriverCachePath(lockPath);
             using var gate = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            if (!File.Exists(_driverCachePath) && Directory.EnumerateFiles(root, "*.vpc").Take(9).Count() >= 8)
+            if(_driverCacheBudget is {} policy)
+            {
+                var entries=Directory.EnumerateFiles(root,"*.vpc").Take(policy.Entries+1).Select(p=>new FileInfo(p)).ToArray();
+                if(entries.Length>policy.Entries)throw new RenderContractException("DRIVER_CACHE_CAPACITY");
+                foreach(var entry in entries)DriverCachePath(entry.FullName);
+                long retained=entries.Sum(f=>f.Length);int count=entries.Length;
+                var existing=entries.SingleOrDefault(f=>f.FullName==_driverCachePath);
+                bool Exceeds()=>count+(existing is null?1:0)>policy.Entries||checked(retained-(existing?.Length??0)+envelope.Length)>policy.RetainedBytes;
+                foreach(var entry in entries.Where(f=>f.FullName!=_driverCachePath).OrderBy(f=>f.LastWriteTimeUtc).ThenBy(f=>f.Name,StringComparer.Ordinal))
+                {if(!Exceeds())break;long size=entry.Length;File.Delete(entry.FullName);retained-=size;count--;}
+                if(Exceeds())throw new RenderContractException("DRIVER_CACHE_CAPACITY");
+            }
+            else if (!File.Exists(_driverCachePath) && Directory.EnumerateFiles(root, "*.vpc").Take(9).Count() >= 8)
                 throw new RenderContractException("DRIVER_CACHE_CAPACITY");
             temporary = _driverCachePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))

@@ -1,0 +1,56 @@
+--- a/src/Engine.Physics.RiceProbe/Program.AdaptiveContactBlockFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveContactBlockFixtures.cs
+@@ -7,7 +7,7 @@
+ internal sealed record RiceAdaptiveContactBlockFixtureReport(bool Passed, string Scope, int KernelCases,
+     int IncidenceCases, int FallbackCases, int DryRunCases, int DenseCases, int WarmRestoreCases,
+     int CodecChecks, int ReplayTicks, int LoadSuffixTicks, int LateAcceptedPrefixTicks, long LatePrefixBlockPairs,
+-    int RepeatedLateRefusals, int RecoveryTicks, double MaximumPairMillimetres, double MaximumBowlMillimetres,
++    int RepeatedLateRefusals, long LateRefusalBlockPairs, int RecoveryTicks, double MaximumPairMillimetres, double MaximumBowlMillimetres,
+     string[] Failures);
+ [JsonSerializable(typeof(RiceAdaptiveContactBlockFixtureReport))]
+ internal partial class RiceAdaptiveContactBlockJson : JsonSerializerContext { }
+@@ -33,7 +33,7 @@
+         var access = new PreparationAccess(); var failures = new List<string>();
+         int kernels = 0, incidence = 0, fallbacks = 0, dryRuns = 0, denseCases = 0, warmRestores = 0;
+         int codecs = 0, replayTicks = 0, loadTicks = 0, prefixTicks = 0, refusals = 0, recoveryTicks = 0;
+-        long prefixBlockPairs = 0; double maxPair = 0, maxBowl = 0;
++        long prefixBlockPairs = 0, refusalBlockPairs = 0; double maxPair = 0, maxBowl = 0;
+         void Check(string name, bool condition) => PreparationCheck(failures, name, condition);
+         void Enable(RiceGrainWorld world, bool enabled = true) => access.Set(world, "adaptiveContactBlockEnabled", enabled);
+         RiceGrainWorld LoadEnabled(byte[] bytes)
+@@ -262,7 +262,7 @@
+ 
+         long radius = new RiceGrainWorld(1,RiceSolverMode.SphereAdaptive,RiceCollisionShape.Sphere).RadiusRaw >> 16;
+         FixtureBody Body(long x,long y,long vy=0,long vx=0) => new(new(x,y,0),new(0,0,s),new(vx,vy,0));
+-        FixtureBody[] pile = Enumerable.Range(0,6).Select(level => Body(12*s,-4*s+radius+level*(2*radius-s/200),
++        FixtureBody[] pile = Enumerable.Range(0,6).Select(level => Body(0,radius+level*(2*radius-s/200),
+             -s/2-level*s/4)).ToArray();
+         byte[] cold = ColdSphereSnapshot(RiceSolverMode.SphereAdaptive,pile);
+         var live=LoadEnabled(cold); var replay=LoadEnabled(cold);
+@@ -307,6 +307,11 @@
+             for(int attempt=0;attempt<3;attempt++)
+             {
+                 string? a=StepError(late),b=StepError(lateReplay),c=StepError(lateLoaded);
++                long livePairs=access.Get<long>(late,"adaptiveContactBlockAcceptedPairs");
++                long replayPairs=access.Get<long>(lateReplay,"adaptiveContactBlockAcceptedPairs");
++                long loadedPairs=access.Get<long>(lateLoaded,"adaptiveContactBlockAcceptedPairs");
++                Check("late-refusal-exercised-block-"+attempt,livePairs>0 && replayPairs>0 && loadedPairs>0);
++                refusalBlockPairs+=livePairs;
+                 Check("late-refusal-"+attempt,a=="RICE_POSITION" && a==b && a==c && Retains(late,old)
+                     && Retains(lateReplay,other) && Retains(lateLoaded,loadedOld));
+                 if(a=="RICE_POSITION") refusals++;
+@@ -318,11 +323,11 @@
+         }
+         Check("required-focused-coverage",kernels==27 && incidence==5 && fallbacks==12 && dryRuns==3 && denseCases==8
+             && warmRestores==1 && codecs==2 && replayTicks==4 && loadTicks==4 && prefixTicks==2 && prefixBlockPairs>0
+-            && refusals==3 && recoveryTicks==1);
++            && refusals==3 && refusalBlockPairs>0 && recoveryTicks==1);
+         var report=new RiceAdaptiveContactBlockFixtureReport(failures.Count==0,
+-            "Private SphereAdaptive dense-support adjacent two-row negative-coupling hard-positive increment trial. Independent BigInteger solve/RNE, signed incidence, immutable refusal preflight and generation/touched tracking, scalar fallback, warm codec/replay/load/direct restore, actual block pile and late position refusal/external recovery. Soft blocks, impulse release/cap-active solves, sparse/local blocks, internal Step subdivision retry, old-algorithm whole-scene equality and performance are outside this fixture scope; original quality/repair32/64Hz remain unchanged.",
++            "Private SphereAdaptive dense-support adjacent two-row negative-coupling hard-positive increment trial. Independent BigInteger solve/RNE, signed incidence, immutable refusal preflight and generation/touched tracking, scalar fallback, warm codec/replay/load/direct restore, actual block pile, block commits during every late refused Step and external recovery. LateRefusalBlockPairs sums the main world's three refused-Step private counters; replay and loaded refusal counters are also each required positive. Soft blocks, impulse release/cap-active solves, sparse/local blocks, internal Step subdivision retry, old-algorithm whole-scene equality and performance are outside this fixture scope; original quality/repair32/64Hz remain unchanged.",
+             kernels,incidence,fallbacks,dryRuns,denseCases,warmRestores,codecs,replayTicks,loadTicks,prefixTicks,prefixBlockPairs,
+-            refusals,recoveryTicks,maxPair,maxBowl,failures.ToArray());
++            refusals,refusalBlockPairs,recoveryTicks,maxPair,maxBowl,failures.ToArray());
+         string json=JsonSerializer.Serialize(report,RiceAdaptiveContactBlockJson.Default.RiceAdaptiveContactBlockFixtureReport);
+         File.WriteAllText(Path.Combine(output,"contact-block-fixtures.json"),json);Console.WriteLine(json);
+         return report.Passed?0:1;

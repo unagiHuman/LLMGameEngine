@@ -1,0 +1,57 @@
+{
+  "contract": "physics-island-jobs-focused-v1",
+  "passed": true,
+  "checkCount": 6,
+  "runtime": ".NET 10.0.12",
+  "checks": [
+    "benchmark-w1-state",
+    "benchmark-w1-events",
+    "benchmark-w2-state",
+    "benchmark-w2-events",
+    "benchmark-w4-state",
+    "benchmark-w4-events"
+  ],
+  "scenarios": [],
+  "benchmarks": [
+    {
+      "name": "64 independent Box floor islands; warm2 \u002B timed8",
+      "workers": 0,
+      "medianMs": 12.5853,
+      "maximumMs": 14.1044,
+      "totalMs": 102.19260000000001,
+      "totalManagedAllocatedBytes": 26155544,
+      "stateHash": "52e976fed663e667cf84b4d80916a9d13d59a8d78cdae408969ab861749bf338",
+      "eventHash": "04c8629240f2687d5b652fb74d8b9671f8b01d17329d6be79671987ee7bb487f"
+    },
+    {
+      "name": "64 independent Box floor islands; warm2 \u002B timed8",
+      "workers": 1,
+      "medianMs": 13.4665,
+      "maximumMs": 14.9531,
+      "totalMs": 109.4284,
+      "totalManagedAllocatedBytes": 27731168,
+      "stateHash": "52e976fed663e667cf84b4d80916a9d13d59a8d78cdae408969ab861749bf338",
+      "eventHash": "04c8629240f2687d5b652fb74d8b9671f8b01d17329d6be79671987ee7bb487f"
+    },
+    {
+      "name": "64 independent Box floor islands; warm2 \u002B timed8",
+      "workers": 2,
+      "medianMs": 9.74935,
+      "maximumMs": 11.9649,
+      "totalMs": 81.3373,
+      "totalManagedAllocatedBytes": 27730496,
+      "stateHash": "52e976fed663e667cf84b4d80916a9d13d59a8d78cdae408969ab861749bf338",
+      "eventHash": "04c8629240f2687d5b652fb74d8b9671f8b01d17329d6be79671987ee7bb487f"
+    },
+    {
+      "name": "64 independent Box floor islands; warm2 \u002B timed8",
+      "workers": 4,
+      "medianMs": 8.1972,
+      "maximumMs": 8.7037,
+      "totalMs": 65.8762,
+      "totalManagedAllocatedBytes": 27730496,
+      "stateHash": "52e976fed663e667cf84b4d80916a9d13d59a8d78cdae408969ab861749bf338",
+      "eventHash": "04c8629240f2687d5b652fb74d8b9671f8b01d17329d6be79671987ee7bb487f"
+    }
+  ]
+}

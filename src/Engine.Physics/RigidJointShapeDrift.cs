@@ -283,7 +283,7 @@ public sealed partial class RigidDynamicsWorld
                 foreach(var body in local)Store(bodies,body);
             }
             foreach(var body in bodies)
-            {try{RigidContactSolver.Validate(body);}catch(RigidBodyException e){var detail=string.Join(';',simultaneous.Select(h=>$"{h.BodyA}/{h.BodyB}:{h.Point}:{h.Normal}"));throw new RigidBodyException(e.Code,$"tick={Tick},substep={substep},body={body.State.Definition.Id},omegaRaw={RigidContactSolver.AngularVelocity(body).LengthRaw()},manifold={ContactManifoldCcdProfile},contacts={allContacts.Length},basis={contacts.Length},hits={detail}");}}
+            {try{RigidContactSolver.Validate(body);}catch(RigidBodyException e){var detail=string.Join(';',simultaneous.Select(h=>$"{h.BodyA}/{h.BodyB}:{h.Point}:{h.Normal}"));throw e.WithContext($"tick={Tick}; substep={substep}; body={body.State.Definition.Id}; omegaRaw={RigidContactSolver.AngularVelocity(body).LengthRaw()}; manifold={ContactManifoldCcdProfile}; contacts={allContacts.Length}; basis={contacts.Length}; hits={detail}");}}
             foreach(int j in joints)
             {
                 var d=_joints[j];var a=Read(bodies,d.BodyA);var b=Read(bodies,d.BodyB);
@@ -366,7 +366,7 @@ public sealed partial class RigidDynamicsWorld
         // contacts, remembered pairs, or unverified remote mesh constraints.
         var contacts=collected.OrderBy(c=>c.BodyA).ThenBy(c=>c.BodyB).ThenBy(c=>c.ChildA).ThenBy(c=>c.ChildB).ThenBy(c=>c.FeatureId)
             .GroupBy(c=>(c.BodyA,c.BodyB,c.ChildA,c.ChildB,c.Point,c.Normal)).Select(g=>g.First()).ToArray();
-        if(contacts.Length>32)throw new RigidBodyException("JOINT_CCD_CONTACT_COUNT");
+        if(contacts.Length>32)throw RigidContactDiagnostics.Count(contacts, contacts.Length);
         return contacts;
     }
     private RigidContact[] RecoverJointControllerCcdContacts(ContactBody[] bodies,RigidContact[] impacts,HashSet<uint> affected)
@@ -414,7 +414,7 @@ public sealed partial class RigidDynamicsWorld
         // finalized. Meshes retain only their existing finite impact manifold.
         var contacts=collected.OrderBy(c=>c.BodyA).ThenBy(c=>c.BodyB).ThenBy(c=>c.ChildA).ThenBy(c=>c.ChildB).ThenBy(c=>c.FeatureId)
             .GroupBy(c=>(c.BodyA,c.BodyB,c.ChildA,c.ChildB,c.Point,c.Normal)).Select(g=>g.First()).ToArray();
-        if(contacts.Length>32)throw new RigidBodyException("JOINT_CCD_CONTACT_COUNT");
+        if(contacts.Length>32)throw RigidContactDiagnostics.Count(contacts, contacts.Length);
         return contacts;
     }
     private static bool MeshBandContact(RigidContact c,RigidStaticMeshCollider mesh)

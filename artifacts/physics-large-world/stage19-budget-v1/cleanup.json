@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "removedBytes": 167182530,
+  "removedTargets": [
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage19-budget-v1\\.work",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage19-budget-v1\\products"
+  ],
+  "retainedFiles": 12,
+  "retainedBytes": 1335661,
+  "sharedToolsAndPackagesDeleted": false
+}

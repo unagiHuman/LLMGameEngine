@@ -40,3 +40,15 @@ LastBodyPageStatisticsは受理ページの件数・変更／共有件数を示�
 ## 確認
 
 旧／新の完全保存・event・再開を同seedで照合する。32slot境界をまたぐFork両側の変更、同値ページ共有、世代再利用、外部Save所有、worker1／2／4のwave merge・失敗drain、Bodyの変更ページ・Joint transport保存を小さいfixtureで確認する。短い性能結果と残務は[進捗](../plans/physics-large-world-progress.md)へ記録する。
+
+## 受理済みMutable Sessionの公開Fork
+
+工程7.1aで `MutableRigidSession.Fork()` を追加する。入口で既存の再入検査を行い、受理済みSessionからだけ独立ownerを作る。外部byte列を受理するLoad／Restoreや公開Saveの完全検査は変更しない。
+
+ECS／Physicsはそれぞれの公開Forkを使い、Tick・RNG・allocator世代・Body／Joint状態と受理ページを既存の所有契約で引き継ぐ。固定Binding・lineage・Joint寿命辞書・保留FIFOとBody payloadは新しいcontainerへcopyする。保留commandの順序、Entity定義、全profile／容量、Joint／authoring／controller flags、次のJoint世代を保持する。immutable component値だけを共有し、cloneの再入状態は未実行から始める。
+
+このaccepted専用入口はSave→Loadや外部decoded constructorを呼ばない。外部からの未検査状態や別lineageを内部Forkとして扱う入口は設けない。Fork後のQueue・RNG・Stepによって親のFIFOや完全保存は変わらず、親側の変更もForkへ伝播しない。Game側でこのAPIを使っても、hostの完全checkpoint生成やGame全体の保存費用がなくなるわけではない。
+
+## 受理済みSessionの正確な保存長
+
+工程7.1bの公開 `MutableRigidSession.MeasureSnapshotLength()` は入口で再入を検査し、既存の外側計数writer・ECS受理済み子の正確な長さ・Physicsの公開計数から、保留FIFOを含む完全保存の長さを返す。byte配列やSHAを生成しない。新Large Gameの候補はこの値と外側の固定長／寿命／予約／入力の実件数から12MiB受入を検査する。外部Loadの意味検査とcanonical照合、公開Saveの完全生成・長さ一致検査は維持する。計数値を未検査byte列の受理証明へ使わない。

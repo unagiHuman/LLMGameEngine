@@ -1,0 +1,2545 @@
+{
+  "parent": "46ff73ced2307af1cbd245b2b25b7a8d13c2c118",
+  "scope": "Three trials, independent process OFF/ON/ON/OFF, original two W09 warm32/reload/measured32, profile=false, own Replay32/Load16, full Saves/oracle outside Step clocks. JIT uses compile-time attribute across 2 DLLs; proof and norm each use same DLL flag. Two trace consumers are separate attribution, not speed. Repeated two trajectories, not independent scenes.",
+  "normal216SourceChangedFiles": [
+    "src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs",
+    "src/Engine.Physics/Grains/RiceGrainSphereBoundsSimd.cs",
+    "src/Engine.Physics/Grains/RiceGrainSphereGridSimd.cs"
+  ],
+  "normal7ConfigsUnchanged": true,
+  "normalMatchesFrozenJitSource": true,
+  "adopted": [
+    "JIT three method AggressiveOptimization attributes"
+  ],
+  "adoptionDecisions": {
+    "jit": "Both windows mean/median/p95/max/overBudget improved in this ABBA; targeted measured JIT intervals absent in new traces. First warm Step increased; dynamic PGO tradeoff retained.",
+    "proof": "Deferred: first mean improves but p95 worsens; second mean increases. PairTests and ManifoldRefreshes exceed predeclared diagnostic allowlist; later pair/guard visits increase. All Save bytes and own replay/load quality pass. v2 late-refusal new-path arrival still fails3.",
+    "norm": "Deferred: positive hits present and exact Save29/publicwork, but mean -0.27%/+0.31% and second overBudget36->40/64 show no stable full-Step benefit."
+  },
+  "deferred": [
+    "Current-only sum-preserving separation budget redistribution",
+    "Positive prepared normal unit-norm certificate sharing"
+  ],
+  "trials": {
+    "jit": {
+      "off": {
+        "first": {
+          "meanMs": 23.80182859375,
+          "medianMs": 19.850525,
+          "p95Ms": 53.18506,
+          "maxMs": 94.095246,
+          "overBudget": 42,
+          "gc": [
+            0,
+            0,
+            0
+          ],
+          "allocMeanBytes": 292,
+          "coldFirstStepMs": [
+            202.01281,
+            222.651373
+          ],
+          "warmTotalMs": [
+            1070.565698,
+            1227.626705
+          ],
+          "workMeans": {
+            "Statistics": {
+              "Substeps": 1.375,
+              "Contacts": 5075.28125,
+              "CandidatePairs": 12737.21875,
+              "MaximumPairPenetrationRaw": 82100224,
+              "MaximumBowlPenetrationRaw": 56012800,
+              "EscapedGrains": 0,
+              "AirborneGrains": 191.5,
+              "PositionIterations": 0.9375,
+              "RetryCount": 0,
+              "PairTests": 6387.90625,
+              "VelocitySolves": 21714.9375,
+              "GeometryChecks": 1.4375,
+              "RefinementPasses": 0.9375,
+              "SegmentRetries": 0.3125,
+              "ManifoldRefreshes": 5358.03125,
+              "WarmStartedContacts": 5961.78125,
+              "ReusedManifolds": 4633.0625,
+              "PersistentContacts": 5075.28125,
+              "LocalGroups": 0,
+              "BodyIntegrations": 1375,
+              "PredictionRestarts": 0.96875,
+              "CandidateExpansions": 2.25,
+              "PairPreparationEntries": 0,
+              "SeparationProofReuses": 3247.59375,
+              "PreparationCacheResets": 0,
+              "BowlGeometryReuses": 1136.1875,
+              "JobPhases": 0,
+              "JobBatches": 0,
+              "PositionRepairs": 0
+            },
+            "AdaptiveWork": {
+              "DirtyBodies": 601.84375,
+              "IncidentVisits": 21480.90625,
+              "PairRechecks": 15911.53125,
+              "StoredCandidates": 11054.8125,
+              "CurrentCandidates": 11054.8125,
+              "CandidateSyncs": 3.5625,
+              "CandidateMappings": 11054.8125,
+              "NegativeProofReuses": 3247.59375,
+              "ActivePairVisits": 13700.1875,
+              "DensePairVisits": 7286.78125,
+              "GuardProofReuses": 4908.875,
+              "SupportRowChecks": 34671.90625,
+              "SupportSolves": 6307.71875,
+              "FutureRows": 4.25,
+              "LocalUpdates": 0.96875,
+              "SupportGraphRows": 4957.28125,
+              "SupportSeeds": 9049.96875,
+              "SubsetBodyChecks": 2843.75,
+              "SubsetIncidentVisits": 0,
+              "SubsetActiveVisits": 0,
+              "SubsetDenseFallbacks": 2.84375,
+              "SubsetRosterVisits": 18959.0625,
+              "FuturePairVisits": 17782.21875,
+              "GuardPairVisits": 14302.5,
+              "GuardSubsetReuses": 1.6875,
+              "FrictionRosterRows": 8494.03125,
+              "FrictionSolveRows": 4259.59375,
+              "FuturePreparedSkips": 11553.28125,
+              "FutureRankWords": 459.625,
+              "CurrentAllowanceEvaluations": 687.375,
+              "CurrentAllowanceReuses": 6957.28125,
+              "PairLengthSquareReuses": 2724.03125,
+              "FrictionLinearReuses": 4259.59375,
+              "SupportTopologyBuildRows": 4467.125,
+              "SupportTopologyReuseRows": 490.15625,
+              "SupportCutoffDivisorReuses": 8498.28125,
+              "SupportVelocityBodyChecks": 7.96875,
+              "SupportVelocityCopyBodies": 2100.21875,
+              "SupportVelocityTrackedCalls": 0.96875,
+              "SupportRosterReceiptCalls": 0.09375,
+              "SupportRosterReceiptRows": 490.25,
+              "SupportRankPrefixReuses": 170.75
+            },
+            "CoverageWork": {
+              "CoverageChecks": 4.34375,
+              "ExpandedDomains": 458.46875,
+              "DomainPairTests": 21589.6875,
+              "GlobalQueries": 0,
+              "TreeNodeVisits": 91344.78125,
+              "TreeLeafVisits": 22048.15625,
+              "TreeRefits": 1382.25,
+              "DenseExpansionBatches": 1.15625,
+              "PredictionBodies": 2656.25,
+              "PredictionReuseCalls": 2.65625,
+              "PredictionReuseBodies": 2656.25,
+              "BoundsSimdBuilds": 1,
+              "BoundsCopiedBodies": 1000,
+              "BoundsSimdBatches": 19684.0625,
+              "BoundsScalarTests": 2484.34375,
+              "CurrentPredictionReuseCalls": 1.6875,
+              "CurrentPredictionReuseBodies": 1687.5
+            },
+            "GeometryWork": {
+              "GapEvaluations": 10596.8125,
+              "GapReuses": 2763.78125,
+              "NormalRowBytes": 88,
+              "BowlEvaluations": 1375,
+              "BowlReuses": 312.5,
+              "BowlNormalEvaluations": 975.59375,
+              "BowlNormalReuses": 160.59375
+            }
+          }
+        },
+        "second": {
+          "meanMs": 26.5707530625,
+          "medianMs": 21.037475999999998,
+          "p95Ms": 59.023514,
+          "maxMs": 89.130782,
+          "overBudget": 48,
+          "gc": [
+            0,
+            0,
+            0
+          ],
+          "allocMeanBytes": 284,
+          "coldFirstStepMs": [
+            206.644787,
+            280.156636
+          ],
+          "warmTotalMs": [
+            1455.4992340000001,
+            1737.830642
+          ],
+          "workMeans": {
+            "Statistics": {
+              "Substeps": 1.53125,
+              "Contacts": 5066.8125,
+              "CandidatePairs": 13003.15625,
+              "MaximumPairPenetrationRaw": 84033536,
+              "MaximumBowlPenetrationRaw": 43075584,
+              "EscapedGrains": 0,
+              "AirborneGrains": 191.0625,
+              "PositionIterations": 2.75,
+              "RetryCount": 0,
+              "PairTests": 8979.0625,
+              "VelocitySolves": 24716.90625,
+              "GeometryChecks": 2.25,
+              "RefinementPasses": 2.75,
+              "SegmentRetries": 0.46875,
+              "ManifoldRefreshes": 5386.34375,
+              "WarmStartedContacts": 7200.75,
+              "ReusedManifolds": 6173.0625,
+              "PersistentContacts": 5066.8125,
+              "LocalGroups": 0,
+              "BodyIntegrations": 1531.25,
+              "PredictionRestarts": 0.8125,
+              "CandidateExpansions": 2.46875,
+              "PairPreparationEntries": 0,
+              "SeparationProofReuses": 4891.53125,
+              "PreparationCacheResets": 0,
+              "BowlGeometryReuses": 1328.625,
+              "JobPhases": 0,
+              "JobBatches": 0,
+              "PositionRepairs": 0
+            },
+            "AdaptiveWork": {
+              "DirtyBodies": 868.0625,
+              "IncidentVisits": 21701.9375,
+              "PairRechecks": 18274.5625,
+              "StoredCandidates": 11159.6875,
+              "CurrentCandidates": 11159.6875,
+              "CandidateSyncs": 3.9375,
+              "CandidateMappings": 11159.6875,
+              "NegativeProofReuses": 4891.53125,
+              "ActivePairVisits": 15267.96875,
+              "DensePairVisits": 10686.5,
+              "GuardProofReuses": 6420,
+              "SupportRowChecks": 38393.40625,
+              "SupportSolves": 6929.3125,
+              "FutureRows": 3.875,
+              "LocalUpdates": 0.8125,
+              "SupportGraphRows": 4148.75,
+              "SupportSeeds": 8153.3125,
+              "SubsetBodyChecks": 3000,
+              "SubsetIncidentVisits": 0,
+              "SubsetActiveVisits": 0,
+              "SubsetDenseFallbacks": 3,
+              "SubsetRosterVisits": 19873.1875,
+              "FuturePairVisits": 18992.8125,
+              "GuardPairVisits": 15991.8125,
+              "GuardSubsetReuses": 2,
+              "FrictionRosterRows": 10104.65625,
+              "FrictionSolveRows": 5590.9375,
+              "FuturePreparedSkips": 12278.34375,
+              "FutureRankWords": 489.96875,
+              "CurrentAllowanceEvaluations": 999.75,
+              "CurrentAllowanceReuses": 10248.4375,
+              "PairLengthSquareReuses": 2602.46875,
+              "FrictionLinearReuses": 5590.9375,
+              "SupportTopologyBuildRows": 3691.34375,
+              "SupportTopologyReuseRows": 457.40625,
+              "SupportCutoffDivisorReuses": 10108.53125,
+              "SupportVelocityBodyChecks": 6.8125,
+              "SupportVelocityCopyBodies": 2370.125,
+              "SupportVelocityTrackedCalls": 0.8125,
+              "SupportRosterReceiptCalls": 0.09375,
+              "SupportRosterReceiptRows": 457.5,
+              "SupportRankPrefixReuses": 195.09375
+            },
+            "CoverageWork": {
+              "CoverageChecks": 4.8125,
+              "ExpandedDomains": 414.40625,
+              "DomainPairTests": 19662.09375,
+              "GlobalQueries": 0,
+              "TreeNodeVisits": 83614.28125,
+              "TreeLeafVisits": 20076.5,
+              "TreeRefits": 1231.53125,
+              "DenseExpansionBatches": 1.09375,
+              "PredictionBodies": 2812.5,
+              "PredictionReuseCalls": 2.8125,
+              "PredictionReuseBodies": 2812.5,
+              "BoundsSimdBuilds": 1,
+              "BoundsCopiedBodies": 1000,
+              "BoundsSimdBatches": 19693.8125,
+              "BoundsScalarTests": 2477.59375,
+              "CurrentPredictionReuseCalls": 2,
+              "CurrentPredictionReuseBodies": 2000
+            },
+            "GeometryWork": {
+              "GapEvaluations": 11434.0625,
+              "GapReuses": 4065.5,
+              "NormalRowBytes": 88,
+              "BowlEvaluations": 1531.25,
+              "BowlReuses": 468.75,
+              "BowlNormalEvaluations": 1083.03125,
+              "BowlNormalReuses": 245.59375
+            }
+          }
+        }
+      },
+      "on": {
+        "first": {
+          "meanMs": 19.21308934375,
+          "medianMs": 15.130366500000001,
+          "p95Ms": 39.615467,
+          "maxMs": 63.125187,
+          "overBudget": 31,
+          "gc": [
+            0,
+            0,
+            0
+          ],
+          "allocMeanBytes": 292,
+          "coldFirstStepMs": [
+            307.947536,
+            230.121694
+          ],
+          "warmTotalMs": [
+            1312.167996,
+            1108.716627
+          ],
+          "workMeans": {
+            "Statistics": {
+              "Substeps": 1.375,
+              "Contacts": 5075.28125,
+              "CandidatePairs": 12737.21875,
+              "MaximumPairPenetrationRaw": 82100224,
+              "MaximumBowlPenetrationRaw": 56012800,
+              "EscapedGrains": 0,
+              "AirborneGrains": 191.5,
+              "PositionIterations": 0.9375,
+              "RetryCount": 0,
+              "PairTests": 6387.90625,
+              "VelocitySolves": 21714.9375,
+              "GeometryChecks": 1.4375,
+              "RefinementPasses": 0.9375,
+              "SegmentRetries": 0.3125,
+              "ManifoldRefreshes": 5358.03125,
+              "WarmStartedContacts": 5961.78125,
+              "ReusedManifolds": 4633.0625,
+              "PersistentContacts": 5075.28125,
+              "LocalGroups": 0,
+              "BodyIntegrations": 1375,
+              "PredictionRestarts": 0.96875,
+              "CandidateExpansions": 2.25,
+              "PairPreparationEntries": 0,
+              "SeparationProofReuses": 3247.59375,
+              "PreparationCacheResets": 0,
+              "BowlGeometryReuses": 1136.1875,
+              "JobPhases": 0,
+              "JobBatches": 0,
+              "PositionRepairs": 0
+            },
+            "AdaptiveWork": {
+              "DirtyBodies": 601.84375,
+              "IncidentVisits": 21480.90625,
+              "PairRechecks": 15911.53125,
+              "StoredCandidates": 11054.8125,
+              "CurrentCandidates": 11054.8125,
+              "CandidateSyncs": 3.5625,
+              "CandidateMappings": 11054.8125,
+              "NegativeProofReuses": 3247.59375,
+              "ActivePairVisits": 13700.1875,
+              "DensePairVisits": 7286.78125,
+              "GuardProofReuses": 4908.875,
+              "SupportRowChecks": 34671.90625,
+              "SupportSolves": 6307.71875,
+              "FutureRows": 4.25,
+              "LocalUpdates": 0.96875,
+              "SupportGraphRows": 4957.28125,
+              "SupportSeeds": 9049.96875,
+              "SubsetBodyChecks": 2843.75,
+              "SubsetIncidentVisits": 0,
+              "SubsetActiveVisits": 0,
+              "SubsetDenseFallbacks": 2.84375,
+              "SubsetRosterVisits": 18959.0625,
+              "FuturePairVisits": 17782.21875,
+              "GuardPairVisits": 14302.5,
+              "GuardSubsetReuses": 1.6875,
+              "FrictionRosterRows": 8494.03125,
+              "FrictionSolveRows": 4259.59375,
+              "FuturePreparedSkips": 11553.28125,
+              "FutureRankWords": 459.625,
+              "CurrentAllowanceEvaluations": 687.375,
+              "CurrentAllowanceReuses": 6957.28125,
+              "PairLengthSquareReuses": 2724.03125,
+              "FrictionLinearReuses": 4259.59375,
+              "SupportTopologyBuildRows": 4467.125,
+              "SupportTopologyReuseRows": 490.15625,
+              "SupportCutoffDivisorReuses": 8498.28125,
+              "SupportVelocityBodyChecks": 7.96875,
+              "SupportVelocityCopyBodies": 2100.21875,
+              "SupportVelocityTrackedCalls": 0.96875,
+              "SupportRosterReceiptCalls": 0.09375,
+              "SupportRosterReceiptRows": 490.25,
+              "SupportRankPrefixReuses": 170.75
+            },
+            "CoverageWork": {
+              "CoverageChecks": 4.34375,
+              "ExpandedDomains": 458.46875,
+              "DomainPairTests": 21589.6875,
+              "GlobalQueries": 0,
+              "TreeNodeVisits": 91344.78125,
+              "TreeLeafVisits": 22048.15625,
+              "TreeRefits": 1382.25,
+              "DenseExpansionBatches": 1.15625,
+              "PredictionBodies": 2656.25,
+              "PredictionReuseCalls": 2.65625,
+              "PredictionReuseBodies": 2656.25,
+              "BoundsSimdBuilds": 1,
+              "BoundsCopiedBodies": 1000,
+              "BoundsSimdBatches": 19684.0625,
+              "BoundsScalarTests": 2484.34375,
+              "CurrentPredictionReuseCalls": 1.6875,
+              "CurrentPredictionReuseBodies": 1687.5
+            },
+            "GeometryWork": {
+              "GapEvaluations": 10596.8125,
+              "GapReuses": 2763.78125,
+              "NormalRowBytes": 88,
+              "BowlEvaluations": 1375,
+              "BowlReuses": 312.5,
+              "BowlNormalEvaluations": 975.59375,
+              "BowlNormalReuses": 160.59375
+            }
+          }
+        },
+        "second": {
+          "meanMs": 21.88874134375,
+          "medianMs": 18.6443935,
+          "p95Ms": 39.63695,
+          "maxMs": 54.061423,
+          "overBudget": 43,
+          "gc": [
+            0,
+            0,
+            0
+          ],
+          "allocMeanBytes": 284,
+          "coldFirstStepMs": [
+            480.3564,
+            292.066151
+          ],
+          "warmTotalMs": [
+            1865.792566,
+            1346.86341
+          ],
+          "workMeans": {
+            "Statistics": {
+              "Substeps": 1.53125,
+              "Contacts": 5066.8125,
+              "CandidatePairs": 13003.15625,
+              "MaximumPairPenetrationRaw": 84033536,
+              "MaximumBowlPenetrationRaw": 43075584,
+              "EscapedGrains": 0,
+              "AirborneGrains": 191.0625,
+              "PositionIterations": 2.75,
+              "RetryCount": 0,
+              "PairTests": 8979.0625,
+              "VelocitySolves": 24716.90625,
+              "GeometryChecks": 2.25,
+              "RefinementPasses": 2.75,
+              "SegmentRetries": 0.46875,
+              "ManifoldRefreshes": 5386.34375,
+              "WarmStartedContacts": 7200.75,
+              "ReusedManifolds": 6173.0625,
+              "PersistentContacts": 5066.8125,
+              "LocalGroups": 0,
+              "BodyIntegrations": 1531.25,
+              "PredictionRestarts": 0.8125,
+              "CandidateExpansions": 2.46875,
+              "PairPreparationEntries": 0,
+              "SeparationProofReuses": 4891.53125,
+              "PreparationCacheResets": 0,
+              "BowlGeometryReuses": 1328.625,
+              "JobPhases": 0,
+              "JobBatches": 0,
+              "PositionRepairs": 0
+            },
+            "AdaptiveWork": {
+              "DirtyBodies": 868.0625,
+              "IncidentVisits": 21701.9375,
+              "PairRechecks": 18274.5625,
+              "StoredCandidates": 11159.6875,
+              "CurrentCandidates": 11159.6875,
+              "CandidateSyncs": 3.9375,
+              "CandidateMappings": 11159.6875,
+              "NegativeProofReuses": 4891.53125,
+              "ActivePairVisits": 15267.96875,
+              "DensePairVisits": 10686.5,
+              "GuardProofReuses": 6420,
+              "SupportRowChecks": 38393.40625,
+              "SupportSolves": 6929.3125,
+              "FutureRows": 3.875,
+              "LocalUpdates": 0.8125,
+              "SupportGraphRows": 4148.75,
+              "SupportSeeds": 8153.3125,
+              "SubsetBodyChecks": 3000,
+              "SubsetIncidentVisits": 0,
+              "SubsetActiveVisits": 0,
+              "SubsetDenseFallbacks": 3,
+              "SubsetRosterVisits": 19873.1875,
+              "FuturePairVisits": 18992.8125,
+              "GuardPairVisits": 15991.8125,
+              "GuardSubsetReuses": 2,
+              "FrictionRosterRows": 10104.65625,
+              "FrictionSolveRows": 5590.9375,
+              "FuturePreparedSkips": 12278.34375,
+              "FutureRankWords": 489.96875,
+              "CurrentAllowanceEvaluations": 999.75,
+              "CurrentAllowanceReuses": 10248.4375,
+              "PairLengthSquareReuses": 2602.46875,
+              "FrictionLinearReuses": 5590.9375,
+              "SupportTopologyBuildRows": 3691.34375,
+              "SupportTopologyReuseRows": 457.40625,
+              "SupportCutoffDivisorReuses": 10108.53125,
+              "SupportVelocityBodyChecks": 6.8125,
+              "SupportVelocityCopyBodies": 2370.125,
+              "SupportVelocityTrackedCalls": 0.8125,
+              "SupportRosterReceiptCalls": 0.09375,
+              "SupportRosterReceiptRows": 457.5,
+              "SupportRankPrefixReuses": 195.09375
+            },
+            "CoverageWork": {
+              "CoverageChecks": 4.8125,
+              "ExpandedDomains": 414.40625,
+              "DomainPairTests": 19662.09375,
+              "GlobalQueries": 0,
+              "TreeNodeVisits": 83614.28125,
+              "TreeLeafVisits": 20076.5,
+              "TreeRefits": 1231.53125,
+              "DenseExpansionBatches": 1.09375,
+              "PredictionBodies": 2812.5,
+              "PredictionReuseCalls": 2.8125,
+              "PredictionReuseBodies": 2812.5,
+              "BoundsSimdBuilds": 1,
+              "BoundsCopiedBodies": 1000,
+              "BoundsSimdBatches": 19693.8125,
+              "BoundsScalarTests": 2477.59375,
+              "CurrentPredictionReuseCalls": 2,
+              "CurrentPredictionReuseBodies": 2000
+            },
+            "GeometryWork": {
+              "GapEvaluations": 11434.0625,
+              "GapReuses": 4065.5,
+              "NormalRowBytes": 88,
+              "BowlEvaluations": 1531.25,
+              "BowlReuses": 468.75,
+              "BowlNormalEvaluations": 1083.03125,
+              "BowlNormalReuses": 245.59375
+            }
+          }
+        }
+      }
+    },
+    "proof": {
+      "off": {
+        "first": {
+          "meanMs": 19.165322828125,
+          "medianMs": 15.0037405,
+          "p95Ms": 38.324554,
+          "maxMs": 63.847777,
+          "overBudget": 26,
+          "gc": [
+            0,
+            0,
+            0
+          ],
+          "allocMeanBytes": 292,
+          "coldFirstStepMs": [
+            226.611459,
+            217.757493
+          ],
+          "warmTotalMs": [
+            1088.31341,
+            1105.892196
+          ],
+          "workMeans": {
+            "Statistics": {
+              "Substeps": 1.375,
+              "Contacts": 5075.28125,
+              "CandidatePairs": 12737.21875,
+              "MaximumPairPenetrationRaw": 82100224,
+              "MaximumBowlPenetrationRaw": 56012800,
+              "EscapedGrains": 0,
+              "AirborneGrains": 191.5,
+              "PositionIterations": 0.9375,
+              "RetryCount": 0,
+              "PairTests": 6387.90625,
+              "VelocitySolves": 21714.9375,
+              "GeometryChecks": 1.4375,
+              "RefinementPasses": 0.9375,
+              "SegmentRetries": 0.3125,
+              "ManifoldRefreshes": 5358.03125,
+              "WarmStartedContacts": 5961.78125,
+              "ReusedManifolds": 4633.0625,
+              "PersistentContacts": 5075.28125,
+              "LocalGroups": 0,
+              "BodyIntegrations": 1375,
+              "PredictionRestarts": 0.96875,
+              "CandidateExpansions": 2.25,
+              "PairPreparationEntries": 0,
+              "SeparationProofReuses": 3247.59375,
+              "PreparationCacheResets": 0,
+              "BowlGeometryReuses": 1136.1875,
+              "JobPhases": 0,
+              "JobBatches": 0,
+              "PositionRepairs": 0
+            },
+            "AdaptiveWork": {
+              "DirtyBodies": 601.84375,
+              "IncidentVisits": 21480.90625,
+              "PairRechecks": 15911.53125,
+              "StoredCandidates": 11054.8125,
+              "CurrentCandidates": 11054.8125,
+              "CandidateSyncs": 3.5625,
+              "CandidateMappings": 11054.8125,
+              "NegativeProofReuses": 3247.59375,
+              "ActivePairVisits": 13700.1875,
+              "DensePairVisits": 7286.78125,
+              "GuardProofReuses": 4908.875,
+              "SupportRowChecks": 34671.90625,
+              "SupportSolves": 6307.71875,
+              "FutureRows": 4.25,
+              "LocalUpdates": 0.96875,
+              "SupportGraphRows": 4957.28125,
+              "SupportSeeds": 9049.96875,
+              "SubsetBodyChecks": 2843.75,
+              "SubsetIncidentVisits": 0,
+              "SubsetActiveVisits": 0,
+              "SubsetDenseFallbacks": 2.84375,
+              "SubsetRosterVisits": 18959.0625,
+              "FuturePairVisits": 17782.21875,
+              "GuardPairVisits": 14302.5,
+              "GuardSubsetReuses": 1.6875,
+              "FrictionRosterRows": 8494.03125,
+              "FrictionSolveRows": 4259.59375,
+              "FuturePreparedSkips": 11553.28125,
+              "FutureRankWords": 459.625,
+              "CurrentAllowanceEvaluations": 687.375,
+              "CurrentAllowanceReuses": 6957.28125,
+              "PairLengthSquareReuses": 2724.03125,
+              "FrictionLinearReuses": 4259.59375,
+              "SupportTopologyBuildRows": 4467.125,
+              "SupportTopologyReuseRows": 490.15625,
+              "SupportCutoffDivisorReuses": 8498.28125,
+              "SupportVelocityBodyChecks": 7.96875,
+              "SupportVelocityCopyBodies": 2100.21875,
+              "SupportVelocityTrackedCalls": 0.96875,
+              "SupportRosterReceiptCalls": 0.09375,
+              "SupportRosterReceiptRows": 490.25,
+              "SupportRankPrefixReuses": 170.75
+            },
+            "CoverageWork": {
+              "CoverageChecks": 4.34375,
+              "ExpandedDomains": 458.46875,
+              "DomainPairTests": 21589.6875,
+              "GlobalQueries": 0,
+              "TreeNodeVisits": 91344.78125,
+              "TreeLeafVisits": 22048.15625,
+              "TreeRefits": 1382.25,
+              "DenseExpansionBatches": 1.15625,
+              "PredictionBodies": 2656.25,
+              "PredictionReuseCalls": 2.65625,
+              "PredictionReuseBodies": 2656.25,
+              "BoundsSimdBuilds": 1,
+              "BoundsCopiedBodies": 1000,
+              "BoundsSimdBatches": 19684.0625,
+              "BoundsScalarTests": 2484.34375,
+              "CurrentPredictionReuseCalls": 1.6875,
+              "CurrentPredictionReuseBodies": 1687.5
+            },
+            "GeometryWork": {
+              "GapEvaluations": 10596.8125,
+              "GapReuses": 2763.78125,
+              "NormalRowBytes": 88,
+              "BowlEvaluations": 1375,
+              "BowlReuses": 312.5,
+              "BowlNormalEvaluations": 975.59375,
+              "BowlNormalReuses": 160.59375
+            }
+          },
+          "privateMeans": {
+            "auditLoadPriorityProofAccepted": 0,
+            "auditLoadPriorityProofAttempts": 0,
+            "auditLoadPriorityProofBudgetFallbacks": 0,
+            "auditLoadPriorityProofDenseAccepted": 0,
+            "auditLoadPriorityProofDomainFallbacks": 0,
+            "auditLoadPriorityProofExpiryADecreased": 0,
+            "auditLoadPriorityProofExpiryBDecreased": 0,
+            "auditLoadPriorityProofReceiptFallbacks": 0,
+            "auditLoadPriorityProofSparseAccepted": 0,
+            "auditLoadPriorityProofStateFallbacks": 0,
+            "auditLoadPriorityProofSumInvariantFailures": 0
+          }
+        },
+        "second": {
+          "meanMs": 20.0588515625,
+          "medianMs": 18.232048,
+          "p95Ms": 38.819727,
+          "maxMs": 55.643856,
+          "overBudget": 41,
+          "gc": [
+            0,
+            0,
+            0
+          ],
+          "allocMeanBytes": 284,
+          "coldFirstStepMs": [
+            201.23648,
+            225.127512
+          ],
+          "warmTotalMs": [
+            1167.194851,
+            1258.480807
+          ],
+          "workMeans": {
+            "Statistics": {
+              "Substeps": 1.53125,
+              "Contacts": 5066.8125,
+              "CandidatePairs": 13003.15625,
+              "MaximumPairPenetrationRaw": 84033536,
+              "MaximumBowlPenetrationRaw": 43075584,
+              "EscapedGrains": 0,
+              "AirborneGrains": 191.0625,
+              "PositionIterations": 2.75,
+              "RetryCount": 0,
+              "PairTests": 8979.0625,
+              "VelocitySolves": 24716.90625,
+              "GeometryChecks": 2.25,
+              "RefinementPasses": 2.75,
+              "SegmentRetries": 0.46875,
+              "ManifoldRefreshes": 5386.34375,
+              "WarmStartedContacts": 7200.75,
+              "ReusedManifolds": 6173.0625,
+              "PersistentContacts": 5066.8125,
+              "LocalGroups": 0,
+              "BodyIntegrations": 1531.25,
+              "PredictionRestarts": 0.8125,
+              "CandidateExpansions": 2.46875,
+              "PairPreparationEntries": 0,
+              "SeparationProofReuses": 4891.53125,
+              "PreparationCacheResets": 0,
+              "BowlGeometryReuses": 1328.625,
+              "JobPhases": 0,
+              "JobBatches": 0,
+              "PositionRepairs": 0
+            },
+            "AdaptiveWork": {
+              "DirtyBodies": 868.0625,
+              "IncidentVisits": 21701.9375,
+              "PairRechecks": 18274.5625,
+              "StoredCandidates": 11159.6875,
+              "CurrentCandidates": 11159.6875,
+              "CandidateSyncs": 3.9375,
+              "CandidateMappings": 11159.6875,
+              "NegativeProofReuses": 4891.53125,
+              "ActivePairVisits": 15267.96875,
+              "DensePairVisits": 10686.5,
+              "GuardProofReuses": 6420,
+              "SupportRowChecks": 38393.40625,
+              "SupportSolves": 6929.3125,
+              "FutureRows": 3.875,
+              "LocalUpdates": 0.8125,
+              "SupportGraphRows": 4148.75,
+              "SupportSeeds": 8153.3125,
+              "SubsetBodyChecks": 3000,
+              "SubsetIncidentVisits": 0,
+              "SubsetActiveVisits": 0,
+              "SubsetDenseFallbacks": 3,
+              "SubsetRosterVisits": 19873.1875,
+              "FuturePairVisits": 18992.8125,
+              "GuardPairVisits": 15991.8125,
+              "GuardSubsetReuses": 2,
+              "FrictionRosterRows": 10104.65625,
+              "FrictionSolveRows": 5590.9375,
+              "FuturePreparedSkips": 12278.34375,
+              "FutureRankWords": 489.96875,
+              "CurrentAllowanceEvaluations": 999.75,
+              "CurrentAllowanceReuses": 10248.4375,
+              "PairLengthSquareReuses": 2602.46875,
+              "FrictionLinearReuses": 5590.9375,
+              "SupportTopologyBuildRows": 3691.34375,
+              "SupportTopologyReuseRows": 457.40625,
+              "SupportCutoffDivisorReuses": 10108.53125,
+              "SupportVelocityBodyChecks": 6.8125,
+              "SupportVelocityCopyBodies": 2370.125,
+              "SupportVelocityTrackedCalls": 0.8125,
+              "SupportRosterReceiptCalls": 0.09375,
+              "SupportRosterReceiptRows": 457.5,
+              "SupportRankPrefixReuses": 195.09375
+            },
+            "CoverageWork": {
+              "CoverageChecks": 4.8125,
+              "ExpandedDomains": 414.40625,
+              "DomainPairTests": 19662.09375,
+              "GlobalQueries": 0,
+              "TreeNodeVisits": 83614.28125,
+              "TreeLeafVisits": 20076.5,
+              "TreeRefits": 1231.53125,
+              "DenseExpansionBatches": 1.09375,
+              "PredictionBodies": 2812.5,
+              "PredictionReuseCalls": 2.8125,
+              "PredictionReuseBodies": 2812.5,
+              "BoundsSimdBuilds": 1,
+              "BoundsCopiedBodies": 1000,
+              "BoundsSimdBatches": 19693.8125,
+              "BoundsScalarTests": 2477.59375,
+              "CurrentPredictionReuseCalls": 2,
+              "CurrentPredictionReuseBodies": 2000
+            },
+            "GeometryWork": {
+              "GapEvaluations": 11434.0625,
+              "GapReuses": 4065.5,
+              "NormalRowBytes": 88,
+              "BowlEvaluations": 1531.25,
+              "BowlReuses": 468.75,
+              "BowlNormalEvaluations": 1083.03125,
+              "BowlNormalReuses": 245.59375
+            }
+          },
+          "privateMeans": {
+            "auditLoadPriorityProofAccepted": 0,
+            "auditLoadPriorityProofAttempts": 0,
+            "auditLoadPriorityProofBudgetFallbacks": 0,
+            "auditLoadPriorityProofDenseAccepted": 0,
+            "auditLoadPriorityProofDomainFallbacks": 0,
+            "auditLoadPriorityProofExpiryADecreased": 0,
+            "auditLoadPriorityProofExpiryBDecreased": 0,
+            "auditLoadPriorityProofReceiptFallbacks": 0,
+            "auditLoadPriorityProofSparseAccepted": 0,
+            "auditLoadPriorityProofStateFallbacks": 0,
+            "auditLoadPriorityProofSumInvariantFailures": 0
+          }
+        }
+      },
+      "on": {
+        "first": {
+          "meanMs": 18.16407884375,
+          "medianMs": 13.9444485,
+          "p95Ms": 43.884804,
+          "maxMs": 58.198177,
+          "overBudget": 25,
+          "gc": [
+            0,
+            0,
+            0
+          ],
+          "allocMeanBytes": 292,
+          "coldFirstStepMs": [
+            209.514079,
+            206.589138
+          ],
+          "warmTotalMs": [
+            1099.006236,
+            1070.450946
+          ],
+          "workMeans": {
+            "Statistics": {
+              "Substeps": 1.375,
+              "Contacts": 5075.28125,
+              "CandidatePairs": 12737.21875,
+              "MaximumPairPenetrationRaw": 82100224,
+              "MaximumBowlPenetrationRaw": 56012800,
+              "EscapedGrains": 0,
+              "AirborneGrains": 191.5,
+              "PositionIterations": 0.9375,
+              "RetryCount": 0,
+              "PairTests": 6388.09375,
+              "VelocitySolves": 21714.9375,
+              "GeometryChecks": 1.4375,
+              "RefinementPasses": 0.9375,
+              "SegmentRetries": 0.3125,
+              "ManifoldRefreshes": 5358.21875,
+              "WarmStartedContacts": 5961.78125,
+              "ReusedManifolds": 4633.0625,
+              "PersistentContacts": 5075.28125,
+              "LocalGroups": 0,
+              "BodyIntegrations": 1375,
+              "PredictionRestarts": 0.96875,
+              "CandidateExpansions": 2.25,
+              "PairPreparationEntries": 0,
+              "SeparationProofReuses": 3216.375,
+              "PreparationCacheResets": 0,
+              "BowlGeometryReuses": 1136.1875,
+              "JobPhases": 0,
+              "JobBatches": 0,
+              "PositionRepairs": 0
+            },
+            "AdaptiveWork": {
+              "DirtyBodies": 604.40625,
+              "IncidentVisits": 21480.90625,
+              "PairRechecks": 15957.84375,
+              "StoredCandidates": 11054.8125,
+              "CurrentCandidates": 11054.8125,
+              "CandidateSyncs": 3.5625,
+              "CandidateMappings": 11054.8125,
+              "NegativeProofReuses": 3216.375,
+              "ActivePairVisits": 13700.1875,
+              "DensePairVisits": 7286.78125,
+              "GuardProofReuses": 4798.875,
+              "SupportRowChecks": 34671.90625,
+              "SupportSolves": 6307.71875,
+              "FutureRows": 4.25,
+              "LocalUpdates": 0.96875,
+              "SupportGraphRows": 4957.28125,
+              "SupportSeeds": 9049.96875,
+              "SubsetBodyChecks": 2843.75,
+              "SubsetIncidentVisits": 0,
+              "SubsetActiveVisits": 0,
+              "SubsetDenseFallbacks": 2.84375,
+              "SubsetRosterVisits": 18959.0625,
+              "FuturePairVisits": 17782.21875,
+              "GuardPairVisits": 14396.625,
+              "GuardSubsetReuses": 1.6875,
+              "FrictionRosterRows": 8494.03125,
+              "FrictionSolveRows": 4259.59375,
+              "FuturePreparedSkips": 11553.28125,
+              "FutureRankWords": 459.625,
+              "CurrentAllowanceEvaluations": 687.375,
+              "CurrentAllowanceReuses": 6906.90625,
+              "PairLengthSquareReuses": 2724.03125,
+              "FrictionLinearReuses": 4259.59375,
+              "SupportTopologyBuildRows": 4467.125,
+              "SupportTopologyReuseRows": 490.15625,
+              "SupportCutoffDivisorReuses": 8498.28125,
+              "SupportVelocityBodyChecks": 7.96875,
+              "SupportVelocityCopyBodies": 2100.21875,
+              "SupportVelocityTrackedCalls": 0.96875,
+              "SupportRosterReceiptCalls": 0.09375,
+              "SupportRosterReceiptRows": 490.25,
+              "SupportRankPrefixReuses": 170.75
+            },
+            "CoverageWork": {
+              "CoverageChecks": 4.34375,
+              "ExpandedDomains": 458.46875,
+              "DomainPairTests": 21589.6875,
+              "GlobalQueries": 0,
+              "TreeNodeVisits": 91344.78125,
+              "TreeLeafVisits": 22048.15625,
+              "TreeRefits": 1382.25,
+              "DenseExpansionBatches": 1.15625,
+              "PredictionBodies": 2656.25,
+              "PredictionReuseCalls": 2.65625,
+              "PredictionReuseBodies": 2656.25,
+              "BoundsSimdBuilds": 1,
+              "BoundsCopiedBodies": 1000,
+              "BoundsSimdBatches": 19684.0625,
+              "BoundsScalarTests": 2484.34375,
+              "CurrentPredictionReuseCalls": 1.6875,
+              "CurrentPredictionReuseBodies": 1687.5
+            },
+            "GeometryWork": {
+              "GapEvaluations": 10596.8125,
+              "GapReuses": 2763.78125,
+              "NormalRowBytes": 88,
+              "BowlEvaluations": 1375,
+              "BowlReuses": 312.5,
+              "BowlNormalEvaluations": 975.59375,
+              "BowlNormalReuses": 160.59375
+            }
+          },
+          "privateMeans": {
+            "auditLoadPriorityProofAccepted": 371.46875,
+            "auditLoadPriorityProofAttempts": 2230.15625,
+            "auditLoadPriorityProofBudgetFallbacks": 1858.6875,
+            "auditLoadPriorityProofDenseAccepted": 369.46875,
+            "auditLoadPriorityProofDomainFallbacks": 0,
+            "auditLoadPriorityProofExpiryADecreased": 188.21875,
+            "auditLoadPriorityProofExpiryBDecreased": 183.25,
+            "auditLoadPriorityProofReceiptFallbacks": 0,
+            "auditLoadPriorityProofSparseAccepted": 2,
+            "auditLoadPriorityProofStateFallbacks": 0,
+            "auditLoadPriorityProofSumInvariantFailures": 0
+          }
+        },
+        "second": {
+          "meanMs": 20.233957953125,
+          "medianMs": 18.3539495,
+          "p95Ms": 39.387086,
+          "maxMs": 52.491073,
+          "overBudget": 38,
+          "gc": [
+            0,
+            0,
+            0
+          ],
+          "allocMeanBytes": 284,
+          "coldFirstStepMs": [
+            209.771606,
+            223.161733
+          ],
+          "warmTotalMs": [
+            1189.155746,
+            1282.873985
+          ],
+          "workMeans": {
+            "Statistics": {
+              "Substeps": 1.53125,
+              "Contacts": 5066.8125,
+              "CandidatePairs": 13003.15625,
+              "MaximumPairPenetrationRaw": 84033536,
+              "MaximumBowlPenetrationRaw": 43075584,
+              "EscapedGrains": 0,
+              "AirborneGrains": 191.0625,
+              "PositionIterations": 2.75,
+              "RetryCount": 0,
+              "PairTests": 8979.1875,
+              "VelocitySolves": 24716.90625,
+              "GeometryChecks": 2.25,
+              "RefinementPasses": 2.75,
+              "SegmentRetries": 0.46875,
+              "ManifoldRefreshes": 5386.46875,
+              "WarmStartedContacts": 7200.75,
+              "ReusedManifolds": 6173.0625,
+              "PersistentContacts": 5066.8125,
+              "LocalGroups": 0,
+              "BodyIntegrations": 1531.25,
+              "PredictionRestarts": 0.8125,
+              "CandidateExpansions": 2.46875,
+              "PairPreparationEntries": 0,
+              "SeparationProofReuses": 4851.90625,
+              "PreparationCacheResets": 0,
+              "BowlGeometryReuses": 1328.625,
+              "JobPhases": 0,
+              "JobBatches": 0,
+              "PositionRepairs": 0
+            },
+            "AdaptiveWork": {
+              "DirtyBodies": 873.40625,
+              "IncidentVisits": 21701.9375,
+              "PairRechecks": 18337.125,
+              "StoredCandidates": 11159.6875,
+              "CurrentCandidates": 11159.6875,
+              "CandidateSyncs": 3.9375,
+              "CandidateMappings": 11159.6875,
+              "NegativeProofReuses": 4851.90625,
+              "ActivePairVisits": 15267.96875,
+              "DensePairVisits": 10686.5,
+              "GuardProofReuses": 6264.5,
+              "SupportRowChecks": 38393.40625,
+              "SupportSolves": 6929.3125,
+              "FutureRows": 3.875,
+              "LocalUpdates": 0.8125,
+              "SupportGraphRows": 4148.75,
+              "SupportSeeds": 8153.3125,
+              "SubsetBodyChecks": 3000,
+              "SubsetIncidentVisits": 0,
+              "SubsetActiveVisits": 0,
+              "SubsetDenseFallbacks": 3,
+              "SubsetRosterVisits": 19873.1875,
+              "FuturePairVisits": 18992.8125,
+              "GuardPairVisits": 16138.125,
+              "GuardSubsetReuses": 2,
+              "FrictionRosterRows": 10104.65625,
+              "FrictionSolveRows": 5590.9375,
+              "FuturePreparedSkips": 12278.34375,
+              "FutureRankWords": 489.96875,
+              "CurrentAllowanceEvaluations": 999.75,
+              "CurrentAllowanceReuses": 10192.1875,
+              "PairLengthSquareReuses": 2602.46875,
+              "FrictionLinearReuses": 5590.9375,
+              "SupportTopologyBuildRows": 3691.34375,
+              "SupportTopologyReuseRows": 457.40625,
+              "SupportCutoffDivisorReuses": 10108.53125,
+              "SupportVelocityBodyChecks": 6.8125,
+              "SupportVelocityCopyBodies": 2370.125,
+              "SupportVelocityTrackedCalls": 0.8125,
+              "SupportRosterReceiptCalls": 0.09375,
+              "SupportRosterReceiptRows": 457.5,
+              "SupportRankPrefixReuses": 195.09375
+            },
+            "CoverageWork": {
+              "CoverageChecks": 4.8125,
+              "ExpandedDomains": 414.40625,
+              "DomainPairTests": 19662.09375,
+              "GlobalQueries": 0,
+              "TreeNodeVisits": 83614.28125,
+              "TreeLeafVisits": 20076.5,
+              "TreeRefits": 1231.53125,
+              "DenseExpansionBatches": 1.09375,
+              "PredictionBodies": 2812.5,
+              "PredictionReuseCalls": 2.8125,
+              "PredictionReuseBodies": 2812.5,
+              "BoundsSimdBuilds": 1,
+              "BoundsCopiedBodies": 1000,
+              "BoundsSimdBatches": 19693.8125,
+              "BoundsScalarTests": 2477.59375,
+              "CurrentPredictionReuseCalls": 2,
+              "CurrentPredictionReuseBodies": 2000
+            },
+            "GeometryWork": {
+              "GapEvaluations": 11434.0625,
+              "GapReuses": 4065.5,
+              "NormalRowBytes": 88,
+              "BowlEvaluations": 1531.25,
+              "BowlReuses": 468.75,
+              "BowlNormalEvaluations": 1083.03125,
+              "BowlNormalReuses": 245.59375
+            }
+          },
+          "privateMeans": {
+            "auditLoadPriorityProofAccepted": 555.78125,
+            "auditLoadPriorityProofAttempts": 3035.0625,
+            "auditLoadPriorityProofBudgetFallbacks": 2479.28125,
+            "auditLoadPriorityProofDenseAccepted": 554.15625,
+            "auditLoadPriorityProofDomainFallbacks": 0,
+            "auditLoadPriorityProofExpiryADecreased": 281.09375,
+            "auditLoadPriorityProofExpiryBDecreased": 274.6875,
+            "auditLoadPriorityProofReceiptFallbacks": 0,
+            "auditLoadPriorityProofSparseAccepted": 1.625,
+            "auditLoadPriorityProofStateFallbacks": 0,
+            "auditLoadPriorityProofSumInvariantFailures": 0
+          }
+        }
+      }
+    },
+    "norm": {
+      "off": {
+        "first": {
+          "meanMs": 17.848809609375,
+          "medianMs": 13.611821500000001,
+          "p95Ms": 38.035887,
+          "maxMs": 60.741531,
+          "overBudget": 24,
+          "gc": [
+            0,
+            0,
+            0
+          ],
+          "allocMeanBytes": 292,
+          "coldFirstStepMs": [
+            206.083451,
+            205.655706
+          ],
+          "warmTotalMs": [
+            1057.444262,
+            1029.682124
+          ],
+          "workMeans": {
+            "Statistics": {
+              "Substeps": 1.375,
+              "Contacts": 5075.28125,
+              "CandidatePairs": 12737.21875,
+              "MaximumPairPenetrationRaw": 82100224,
+              "MaximumBowlPenetrationRaw": 56012800,
+              "EscapedGrains": 0,
+              "AirborneGrains": 191.5,
+              "PositionIterations": 0.9375,
+              "RetryCount": 0,
+              "PairTests": 6387.90625,
+              "VelocitySolves": 21714.9375,
+              "GeometryChecks": 1.4375,
+              "RefinementPasses": 0.9375,
+              "SegmentRetries": 0.3125,
+              "ManifoldRefreshes": 5358.03125,
+              "WarmStartedContacts": 5961.78125,
+              "ReusedManifolds": 4633.0625,
+              "PersistentContacts": 5075.28125,
+              "LocalGroups": 0,
+              "BodyIntegrations": 1375,
+              "PredictionRestarts": 0.96875,
+              "CandidateExpansions": 2.25,
+              "PairPreparationEntries": 0,
+              "SeparationProofReuses": 3247.59375,
+              "PreparationCacheResets": 0,
+              "BowlGeometryReuses": 1136.1875,
+              "JobPhases": 0,
+              "JobBatches": 0,
+              "PositionRepairs": 0
+            },
+            "AdaptiveWork": {
+              "DirtyBodies": 601.84375,
+              "IncidentVisits": 21480.90625,
+              "PairRechecks": 15911.53125,
+              "StoredCandidates": 11054.8125,
+              "CurrentCandidates": 11054.8125,
+              "CandidateSyncs": 3.5625,
+              "CandidateMappings": 11054.8125,
+              "NegativeProofReuses": 3247.59375,
+              "ActivePairVisits": 13700.1875,
+              "DensePairVisits": 7286.78125,
+              "GuardProofReuses": 4908.875,
+              "SupportRowChecks": 34671.90625,
+              "SupportSolves": 6307.71875,
+              "FutureRows": 4.25,
+              "LocalUpdates": 0.96875,
+              "SupportGraphRows": 4957.28125,
+              "SupportSeeds": 9049.96875,
+              "SubsetBodyChecks": 2843.75,
+              "SubsetIncidentVisits": 0,
+              "SubsetActiveVisits": 0,
+              "SubsetDenseFallbacks": 2.84375,
+              "SubsetRosterVisits": 18959.0625,
+              "FuturePairVisits": 17782.21875,
+              "GuardPairVisits": 14302.5,
+              "GuardSubsetReuses": 1.6875,
+              "FrictionRosterRows": 8494.03125,
+              "FrictionSolveRows": 4259.59375,
+              "FuturePreparedSkips": 11553.28125,
+              "FutureRankWords": 459.625,
+              "CurrentAllowanceEvaluations": 687.375,
+              "CurrentAllowanceReuses": 6957.28125,
+              "PairLengthSquareReuses": 2724.03125,
+              "FrictionLinearReuses": 4259.59375,
+              "SupportTopologyBuildRows": 4467.125,
+              "SupportTopologyReuseRows": 490.15625,
+              "SupportCutoffDivisorReuses": 8498.28125,
+              "SupportVelocityBodyChecks": 7.96875,
+              "SupportVelocityCopyBodies": 2100.21875,
+              "SupportVelocityTrackedCalls": 0.96875,
+              "SupportRosterReceiptCalls": 0.09375,
+              "SupportRosterReceiptRows": 490.25,
+              "SupportRankPrefixReuses": 170.75
+            },
+            "CoverageWork": {
+              "CoverageChecks": 4.34375,
+              "ExpandedDomains": 458.46875,
+              "DomainPairTests": 21589.6875,
+              "GlobalQueries": 0,
+              "TreeNodeVisits": 91344.78125,
+              "TreeLeafVisits": 22048.15625,
+              "TreeRefits": 1382.25,
+              "DenseExpansionBatches": 1.15625,
+              "PredictionBodies": 2656.25,
+              "PredictionReuseCalls": 2.65625,
+              "PredictionReuseBodies": 2656.25,
+              "BoundsSimdBuilds": 1,
+              "BoundsCopiedBodies": 1000,
+              "BoundsSimdBatches": 19684.0625,
+              "BoundsScalarTests": 2484.34375,
+              "CurrentPredictionReuseCalls": 1.6875,
+              "CurrentPredictionReuseBodies": 1687.5
+            },
+            "GeometryWork": {
+              "GapEvaluations": 10596.8125,
+              "GapReuses": 2763.78125,
+              "NormalRowBytes": 88,
+              "BowlEvaluations": 1375,
+              "BowlReuses": 312.5,
+              "BowlNormalEvaluations": 975.59375,
+              "BowlNormalReuses": 160.59375
+            }
+          },
+          "privateMeans": {
+            "auditLoadPriorityNormChecks": 0,
+            "auditLoadPriorityNormHits": 0
+          }
+        },
+        "second": {
+          "meanMs": 19.3580800625,
+          "medianMs": 17.747172,
+          "p95Ms": 36.884968,
+          "maxMs": 48.103001,
+          "overBudget": 36,
+          "gc": [
+            0,
+            0,
+            0
+          ],
+          "allocMeanBytes": 284,
+          "coldFirstStepMs": [
+            203.620225,
+            205.929834
+          ],
+          "warmTotalMs": [
+            1239.677696,
+            1167.438835
+          ],
+          "workMeans": {
+            "Statistics": {
+              "Substeps": 1.53125,
+              "Contacts": 5066.8125,
+              "CandidatePairs": 13003.15625,
+              "MaximumPairPenetrationRaw": 84033536,
+              "MaximumBowlPenetrationRaw": 43075584,
+              "EscapedGrains": 0,
+              "AirborneGrains": 191.0625,
+              "PositionIterations": 2.75,
+              "RetryCount": 0,
+              "PairTests": 8979.0625,
+              "VelocitySolves": 24716.90625,
+              "GeometryChecks": 2.25,
+              "RefinementPasses": 2.75,
+              "SegmentRetries": 0.46875,
+              "ManifoldRefreshes": 5386.34375,
+              "WarmStartedContacts": 7200.75,
+              "ReusedManifolds": 6173.0625,
+              "PersistentContacts": 5066.8125,
+              "LocalGroups": 0,
+              "BodyIntegrations": 1531.25,
+              "PredictionRestarts": 0.8125,
+              "CandidateExpansions": 2.46875,
+              "PairPreparationEntries": 0,
+              "SeparationProofReuses": 4891.53125,
+              "PreparationCacheResets": 0,
+              "BowlGeometryReuses": 1328.625,
+              "JobPhases": 0,
+              "JobBatches": 0,
+              "PositionRepairs": 0
+            },
+            "AdaptiveWork": {
+              "DirtyBodies": 868.0625,
+              "IncidentVisits": 21701.9375,
+              "PairRechecks": 18274.5625,
+              "StoredCandidates": 11159.6875,
+              "CurrentCandidates": 11159.6875,
+              "CandidateSyncs": 3.9375,
+              "CandidateMappings": 11159.6875,
+              "NegativeProofReuses": 4891.53125,
+              "ActivePairVisits": 15267.96875,
+              "DensePairVisits": 10686.5,
+              "GuardProofReuses": 6420,
+              "SupportRowChecks": 38393.40625,
+              "SupportSolves": 6929.3125,
+              "FutureRows": 3.875,
+              "LocalUpdates": 0.8125,
+              "SupportGraphRows": 4148.75,
+              "SupportSeeds": 8153.3125,
+              "SubsetBodyChecks": 3000,
+              "SubsetIncidentVisits": 0,
+              "SubsetActiveVisits": 0,
+              "SubsetDenseFallbacks": 3,
+              "SubsetRosterVisits": 19873.1875,
+              "FuturePairVisits": 18992.8125,
+              "GuardPairVisits": 15991.8125,
+              "GuardSubsetReuses": 2,
+              "FrictionRosterRows": 10104.65625,
+              "FrictionSolveRows": 5590.9375,
+              "FuturePreparedSkips": 12278.34375,
+              "FutureRankWords": 489.96875,
+              "CurrentAllowanceEvaluations": 999.75,
+              "CurrentAllowanceReuses": 10248.4375,
+              "PairLengthSquareReuses": 2602.46875,
+              "FrictionLinearReuses": 5590.9375,
+              "SupportTopologyBuildRows": 3691.34375,
+              "SupportTopologyReuseRows": 457.40625,
+              "SupportCutoffDivisorReuses": 10108.53125,
+              "SupportVelocityBodyChecks": 6.8125,
+              "SupportVelocityCopyBodies": 2370.125,
+              "SupportVelocityTrackedCalls": 0.8125,
+              "SupportRosterReceiptCalls": 0.09375,
+              "SupportRosterReceiptRows": 457.5,
+              "SupportRankPrefixReuses": 195.09375
+            },
+            "CoverageWork": {
+              "CoverageChecks": 4.8125,
+              "ExpandedDomains": 414.40625,
+              "DomainPairTests": 19662.09375,
+              "GlobalQueries": 0,
+              "TreeNodeVisits": 83614.28125,
+              "TreeLeafVisits": 20076.5,
+              "TreeRefits": 1231.53125,
+              "DenseExpansionBatches": 1.09375,
+              "PredictionBodies": 2812.5,
+              "PredictionReuseCalls": 2.8125,
+              "PredictionReuseBodies": 2812.5,
+              "BoundsSimdBuilds": 1,
+              "BoundsCopiedBodies": 1000,
+              "BoundsSimdBatches": 19693.8125,
+              "BoundsScalarTests": 2477.59375,
+              "CurrentPredictionReuseCalls": 2,
+              "CurrentPredictionReuseBodies": 2000
+            },
+            "GeometryWork": {
+              "GapEvaluations": 11434.0625,
+              "GapReuses": 4065.5,
+              "NormalRowBytes": 88,
+              "BowlEvaluations": 1531.25,
+              "BowlReuses": 468.75,
+              "BowlNormalEvaluations": 1083.03125,
+              "BowlNormalReuses": 245.59375
+            }
+          },
+          "privateMeans": {
+            "auditLoadPriorityNormChecks": 0,
+            "auditLoadPriorityNormHits": 0
+          }
+        }
+      },
+      "on": {
+        "first": {
+          "meanMs": 17.799839765625,
+          "medianMs": 13.8397065,
+          "p95Ms": 37.053055,
+          "maxMs": 78.359576,
+          "overBudget": 23,
+          "gc": [
+            0,
+            0,
+            0
+          ],
+          "allocMeanBytes": 292,
+          "coldFirstStepMs": [
+            202.167837,
+            203.188085
+          ],
+          "warmTotalMs": [
+            1000.138061,
+            1017.667695
+          ],
+          "workMeans": {
+            "Statistics": {
+              "Substeps": 1.375,
+              "Contacts": 5075.28125,
+              "CandidatePairs": 12737.21875,
+              "MaximumPairPenetrationRaw": 82100224,
+              "MaximumBowlPenetrationRaw": 56012800,
+              "EscapedGrains": 0,
+              "AirborneGrains": 191.5,
+              "PositionIterations": 0.9375,
+              "RetryCount": 0,
+              "PairTests": 6387.90625,
+              "VelocitySolves": 21714.9375,
+              "GeometryChecks": 1.4375,
+              "RefinementPasses": 0.9375,
+              "SegmentRetries": 0.3125,
+              "ManifoldRefreshes": 5358.03125,
+              "WarmStartedContacts": 5961.78125,
+              "ReusedManifolds": 4633.0625,
+              "PersistentContacts": 5075.28125,
+              "LocalGroups": 0,
+              "BodyIntegrations": 1375,
+              "PredictionRestarts": 0.96875,
+              "CandidateExpansions": 2.25,
+              "PairPreparationEntries": 0,
+              "SeparationProofReuses": 3247.59375,
+              "PreparationCacheResets": 0,
+              "BowlGeometryReuses": 1136.1875,
+              "JobPhases": 0,
+              "JobBatches": 0,
+              "PositionRepairs": 0
+            },
+            "AdaptiveWork": {
+              "DirtyBodies": 601.84375,
+              "IncidentVisits": 21480.90625,
+              "PairRechecks": 15911.53125,
+              "StoredCandidates": 11054.8125,
+              "CurrentCandidates": 11054.8125,
+              "CandidateSyncs": 3.5625,
+              "CandidateMappings": 11054.8125,
+              "NegativeProofReuses": 3247.59375,
+              "ActivePairVisits": 13700.1875,
+              "DensePairVisits": 7286.78125,
+              "GuardProofReuses": 4908.875,
+              "SupportRowChecks": 34671.90625,
+              "SupportSolves": 6307.71875,
+              "FutureRows": 4.25,
+              "LocalUpdates": 0.96875,
+              "SupportGraphRows": 4957.28125,
+              "SupportSeeds": 9049.96875,
+              "SubsetBodyChecks": 2843.75,
+              "SubsetIncidentVisits": 0,
+              "SubsetActiveVisits": 0,
+              "SubsetDenseFallbacks": 2.84375,
+              "SubsetRosterVisits": 18959.0625,
+              "FuturePairVisits": 17782.21875,
+              "GuardPairVisits": 14302.5,
+              "GuardSubsetReuses": 1.6875,
+              "FrictionRosterRows": 8494.03125,
+              "FrictionSolveRows": 4259.59375,
+              "FuturePreparedSkips": 11553.28125,
+              "FutureRankWords": 459.625,
+              "CurrentAllowanceEvaluations": 687.375,
+              "CurrentAllowanceReuses": 6957.28125,
+              "PairLengthSquareReuses": 2724.03125,
+              "FrictionLinearReuses": 4259.59375,
+              "SupportTopologyBuildRows": 4467.125,
+              "SupportTopologyReuseRows": 490.15625,
+              "SupportCutoffDivisorReuses": 8498.28125,
+              "SupportVelocityBodyChecks": 7.96875,
+              "SupportVelocityCopyBodies": 2100.21875,
+              "SupportVelocityTrackedCalls": 0.96875,
+              "SupportRosterReceiptCalls": 0.09375,
+              "SupportRosterReceiptRows": 490.25,
+              "SupportRankPrefixReuses": 170.75
+            },
+            "CoverageWork": {
+              "CoverageChecks": 4.34375,
+              "ExpandedDomains": 458.46875,
+              "DomainPairTests": 21589.6875,
+              "GlobalQueries": 0,
+              "TreeNodeVisits": 91344.78125,
+              "TreeLeafVisits": 22048.15625,
+              "TreeRefits": 1382.25,
+              "DenseExpansionBatches": 1.15625,
+              "PredictionBodies": 2656.25,
+              "PredictionReuseCalls": 2.65625,
+              "PredictionReuseBodies": 2656.25,
+              "BoundsSimdBuilds": 1,
+              "BoundsCopiedBodies": 1000,
+              "BoundsSimdBatches": 19684.0625,
+              "BoundsScalarTests": 2484.34375,
+              "CurrentPredictionReuseCalls": 1.6875,
+              "CurrentPredictionReuseBodies": 1687.5
+            },
+            "GeometryWork": {
+              "GapEvaluations": 10596.8125,
+              "GapReuses": 2763.78125,
+              "NormalRowBytes": 88,
+              "BowlEvaluations": 1375,
+              "BowlReuses": 312.5,
+              "BowlNormalEvaluations": 975.59375,
+              "BowlNormalReuses": 160.59375
+            }
+          },
+          "privateMeans": {
+            "auditLoadPriorityNormChecks": 1275.1875,
+            "auditLoadPriorityNormHits": 985.9375
+          }
+        },
+        "second": {
+          "meanMs": 19.41821396875,
+          "medianMs": 17.634321999999997,
+          "p95Ms": 37.42778,
+          "maxMs": 50.628642,
+          "overBudget": 40,
+          "gc": [
+            0,
+            0,
+            0
+          ],
+          "allocMeanBytes": 284,
+          "coldFirstStepMs": [
+            204.992814,
+            204.997096
+          ],
+          "warmTotalMs": [
+            1240.475162,
+            1156.995236
+          ],
+          "workMeans": {
+            "Statistics": {
+              "Substeps": 1.53125,
+              "Contacts": 5066.8125,
+              "CandidatePairs": 13003.15625,
+              "MaximumPairPenetrationRaw": 84033536,
+              "MaximumBowlPenetrationRaw": 43075584,
+              "EscapedGrains": 0,
+              "AirborneGrains": 191.0625,
+              "PositionIterations": 2.75,
+              "RetryCount": 0,
+              "PairTests": 8979.0625,
+              "VelocitySolves": 24716.90625,
+              "GeometryChecks": 2.25,
+              "RefinementPasses": 2.75,
+              "SegmentRetries": 0.46875,
+              "ManifoldRefreshes": 5386.34375,
+              "WarmStartedContacts": 7200.75,
+              "ReusedManifolds": 6173.0625,
+              "PersistentContacts": 5066.8125,
+              "LocalGroups": 0,
+              "BodyIntegrations": 1531.25,
+              "PredictionRestarts": 0.8125,
+              "CandidateExpansions": 2.46875,
+              "PairPreparationEntries": 0,
+              "SeparationProofReuses": 4891.53125,
+              "PreparationCacheResets": 0,
+              "BowlGeometryReuses": 1328.625,
+              "JobPhases": 0,
+              "JobBatches": 0,
+              "PositionRepairs": 0
+            },
+            "AdaptiveWork": {
+              "DirtyBodies": 868.0625,
+              "IncidentVisits": 21701.9375,
+              "PairRechecks": 18274.5625,
+              "StoredCandidates": 11159.6875,
+              "CurrentCandidates": 11159.6875,
+              "CandidateSyncs": 3.9375,
+              "CandidateMappings": 11159.6875,
+              "NegativeProofReuses": 4891.53125,
+              "ActivePairVisits": 15267.96875,
+              "DensePairVisits": 10686.5,
+              "GuardProofReuses": 6420,
+              "SupportRowChecks": 38393.40625,
+              "SupportSolves": 6929.3125,
+              "FutureRows": 3.875,
+              "LocalUpdates": 0.8125,
+              "SupportGraphRows": 4148.75,
+              "SupportSeeds": 8153.3125,
+              "SubsetBodyChecks": 3000,
+              "SubsetIncidentVisits": 0,
+              "SubsetActiveVisits": 0,
+              "SubsetDenseFallbacks": 3,
+              "SubsetRosterVisits": 19873.1875,
+              "FuturePairVisits": 18992.8125,
+              "GuardPairVisits": 15991.8125,
+              "GuardSubsetReuses": 2,
+              "FrictionRosterRows": 10104.65625,
+              "FrictionSolveRows": 5590.9375,
+              "FuturePreparedSkips": 12278.34375,
+              "FutureRankWords": 489.96875,
+              "CurrentAllowanceEvaluations": 999.75,
+              "CurrentAllowanceReuses": 10248.4375,
+              "PairLengthSquareReuses": 2602.46875,
+              "FrictionLinearReuses": 5590.9375,
+              "SupportTopologyBuildRows": 3691.34375,
+              "SupportTopologyReuseRows": 457.40625,
+              "SupportCutoffDivisorReuses": 10108.53125,
+              "SupportVelocityBodyChecks": 6.8125,
+              "SupportVelocityCopyBodies": 2370.125,
+              "SupportVelocityTrackedCalls": 0.8125,
+              "SupportRosterReceiptCalls": 0.09375,
+              "SupportRosterReceiptRows": 457.5,
+              "SupportRankPrefixReuses": 195.09375
+            },
+            "CoverageWork": {
+              "CoverageChecks": 4.8125,
+              "ExpandedDomains": 414.40625,
+              "DomainPairTests": 19662.09375,
+              "GlobalQueries": 0,
+              "TreeNodeVisits": 83614.28125,
+              "TreeLeafVisits": 20076.5,
+              "TreeRefits": 1231.53125,
+              "DenseExpansionBatches": 1.09375,
+              "PredictionBodies": 2812.5,
+              "PredictionReuseCalls": 2.8125,
+              "PredictionReuseBodies": 2812.5,
+              "BoundsSimdBuilds": 1,
+              "BoundsCopiedBodies": 1000,
+              "BoundsSimdBatches": 19693.8125,
+              "BoundsScalarTests": 2477.59375,
+              "CurrentPredictionReuseCalls": 2,
+              "CurrentPredictionReuseBodies": 2000
+            },
+            "GeometryWork": {
+              "GapEvaluations": 11434.0625,
+              "GapReuses": 4065.5,
+              "NormalRowBytes": 88,
+              "BowlEvaluations": 1531.25,
+              "BowlReuses": 468.75,
+              "BowlNormalEvaluations": 1083.03125,
+              "BowlNormalReuses": 245.59375
+            }
+          },
+          "privateMeans": {
+            "auditLoadPriorityNormChecks": 1043.09375,
+            "auditLoadPriorityNormHits": 796.15625
+          }
+        }
+      }
+    }
+  },
+  "reportValidation": [
+    {
+      "name": "jit-off-a-first",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "jit-off-a-second",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "jit-off-b-first",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "jit-off-b-second",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "jit-on-a-first",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "jit-on-a-second",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "jit-on-b-first",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "jit-on-b-second",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "proof-off-a-first",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "proof-off-a-second",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "proof-off-b-first",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "proof-off-b-second",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "proof-on-a-first",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "proof-on-a-second",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "proof-on-b-first",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "proof-on-b-second",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "norm-off-a-first",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "norm-off-a-second",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "norm-off-b-first",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "norm-off-b-second",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "norm-on-a-first",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "norm-on-a-second",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "norm-on-b-first",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "norm-on-b-second",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16
+    },
+    {
+      "name": "jit-trace-first",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16,
+      "separateAttribution": true
+    },
+    {
+      "name": "jit-trace-second",
+      "status": "passed",
+      "replayTicks": 32,
+      "loadSuffixTicks": 16,
+      "separateAttribution": true
+    }
+  ],
+  "trace": {
+    "first": {
+      "EventsLost": 0,
+      "Starts": 112,
+      "Ends": 112,
+      "UnmatchedStarts": 0,
+      "UnmatchedEnds": 0,
+      "JitMatched": 2446,
+      "JitUnmatched": 0,
+      "GcMatched": 6,
+      "GcUnmatched": 0,
+      "MeasuredSamples": 508,
+      "targetMeasuredJitIntervals": [],
+      "anyMainThreadJitTicks": 5,
+      "measuredGcOverlapTicks": 0,
+      "jitRows": [
+        {
+          "tick": 4,
+          "jit": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.PrepareAdaptiveSupportRosterFromReceipt",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 2407.884405,
+              "End": 2409.070406,
+              "Milliseconds": 1.186001000000033
+            }
+          ]
+        },
+        {
+          "tick": 14,
+          "jit": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.UpdateAdaptivePendingMovement",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 2725.565791,
+              "End": 2726.803222,
+              "Milliseconds": 1.237431000000015
+            }
+          ]
+        },
+        {
+          "tick": 17,
+          "jit": [
+            {
+              "Name": "Engine.Physics.Grains.GrainGrid.Build",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 2830.28553,
+              "End": 2831.534611,
+              "Milliseconds": 1.2490809999999328
+            }
+          ]
+        },
+        {
+          "tick": 22,
+          "jit": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.CopySortedSphereBounds",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 2999.640116,
+              "End": 3000.38002,
+              "Milliseconds": 0.7399040000000241
+            },
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.SealAdaptiveInitialGrid",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 3012.984183,
+              "End": 3013.807776,
+              "Milliseconds": 0.8235930000000735
+            }
+          ]
+        },
+        {
+          "tick": 23,
+          "jit": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.BeginAdaptiveInitialGrid",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 3028.011606,
+              "End": 3028.601021,
+              "Milliseconds": 0.5894149999999172
+            }
+          ]
+        }
+      ]
+    },
+    "second": {
+      "EventsLost": 0,
+      "Starts": 112,
+      "Ends": 112,
+      "UnmatchedStarts": 0,
+      "UnmatchedEnds": 0,
+      "JitMatched": 2443,
+      "JitUnmatched": 0,
+      "GcMatched": 6,
+      "GcUnmatched": 0,
+      "MeasuredSamples": 586,
+      "targetMeasuredJitIntervals": [],
+      "anyMainThreadJitTicks": 6,
+      "measuredGcOverlapTicks": 0,
+      "jitRows": [
+        {
+          "tick": 0,
+          "jit": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.UpdateAdaptiveMovementClocks",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 1961.737079,
+              "End": 1962.791577,
+              "Milliseconds": 1.0544979999999669
+            },
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.PrepareAdaptivePairContactsWithCoveragePrediction",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 1963.265626,
+              "End": 1965.817528,
+              "Milliseconds": 2.5519019999999273
+            }
+          ]
+        },
+        {
+          "tick": 2,
+          "jit": [
+            {
+              "Name": "Engine.Physics.Grains.GrainGrid.Build",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 2070.986631,
+              "End": 2072.199264,
+              "Milliseconds": 1.2126329999996415
+            }
+          ]
+        },
+        {
+          "tick": 4,
+          "jit": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.UpdateAdaptivePendingMovement",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 2151.044706,
+              "End": 2152.443116,
+              "Milliseconds": 1.3984099999997852
+            }
+          ]
+        },
+        {
+          "tick": 10,
+          "jit": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.PrepareAdaptiveSupportRosterFromReceipt",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 2348.332718,
+              "End": 2349.41392,
+              "Milliseconds": 1.0812019999998483
+            },
+            {
+              "Name": "dynamicClass.IL_STUB_PInvoke",
+              "Flags": "Dynamic, Jitted",
+              "Tier": "Optimized",
+              "Start": 2355.198312,
+              "End": 2355.42331,
+              "Milliseconds": 0.22499800000014147
+            }
+          ]
+        },
+        {
+          "tick": 20,
+          "jit": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.CopySortedSphereBounds",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 2673.20819,
+              "End": 2673.649439,
+              "Milliseconds": 0.4412489999999707
+            },
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.SealAdaptiveInitialGrid",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 2687.368412,
+              "End": 2687.932234,
+              "Milliseconds": 0.5638220000000729
+            }
+          ]
+        },
+        {
+          "tick": 23,
+          "jit": [
+            {
+              "Name": "Engine.Physics.Grains.RiceGrainWorld.BeginAdaptiveInitialGrid",
+              "Flags": "Jitted",
+              "Tier": "OptimizedTier1OSR",
+              "Start": 2747.80121,
+              "End": 2748.405855,
+              "Milliseconds": 0.6046449999998913
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "proofComparisonContract": {
+    "allowChanges": {
+      "Statistics": [
+        "SeparationProofReuses"
+      ],
+      "AdaptiveWork": [
+        "DirtyBodies",
+        "IncidentVisits",
+        "PairRechecks",
+        "NegativeProofReuses",
+        "ActivePairVisits",
+        "DensePairVisits",
+        "GuardProofReuses",
+        "SubsetBodyChecks",
+        "SubsetIncidentVisits",
+        "SubsetActiveVisits",
+        "SubsetDenseFallbacks",
+        "SubsetRosterVisits",
+        "FuturePairVisits",
+        "GuardPairVisits",
+        "FuturePreparedSkips",
+        "FutureRankWords",
+        "CurrentAllowanceEvaluations",
+        "CurrentAllowanceReuses"
+      ]
+    },
+    "allOtherStatisticsWorkAndAllSaveBytesExact": true,
+    "reason": "Only proof expiry/reuse and resulting traversal counts may change. This contract is declared before candidate engine runs; no shadow work or relaxed physical thresholds."
+  },
+  "proofExhaustiveCross": {
+    "first": {
+      "off-b": {
+        "differentFullSaves": [],
+        "changedFields": {},
+        "firstDifferences": {}
+      },
+      "on-a": {
+        "differentFullSaves": [],
+        "changedFields": {
+          "Statistics.PairTests": 6,
+          "Statistics.ManifoldRefreshes": 6,
+          "Statistics.SeparationProofReuses": 14,
+          "AdaptiveWork.DirtyBodies": 14,
+          "AdaptiveWork.PairRechecks": 14,
+          "AdaptiveWork.NegativeProofReuses": 14,
+          "AdaptiveWork.GuardProofReuses": 14,
+          "AdaptiveWork.GuardPairVisits": 14,
+          "AdaptiveWork.CurrentAllowanceReuses": 14
+        },
+        "firstDifferences": {
+          "Statistics.PairTests": [
+            "warm",
+            0,
+            5359,
+            5360
+          ],
+          "Statistics.ManifoldRefreshes": [
+            "warm",
+            0,
+            5347,
+            5348
+          ],
+          "Statistics.SeparationProofReuses": [
+            "warm",
+            0,
+            20931,
+            20930
+          ],
+          "AdaptiveWork.DirtyBodies": [
+            "warm",
+            0,
+            2454,
+            2458
+          ],
+          "AdaptiveWork.PairRechecks": [
+            "warm",
+            0,
+            34823,
+            34832
+          ],
+          "AdaptiveWork.NegativeProofReuses": [
+            "warm",
+            0,
+            20931,
+            20930
+          ],
+          "AdaptiveWork.GuardProofReuses": [
+            "warm",
+            0,
+            26327,
+            25759
+          ],
+          "AdaptiveWork.GuardPairVisits": [
+            "warm",
+            0,
+            47874,
+            48377
+          ],
+          "AdaptiveWork.CurrentAllowanceReuses": [
+            "warm",
+            0,
+            36771,
+            36743
+          ]
+        }
+      },
+      "on-b": {
+        "differentFullSaves": [],
+        "changedFields": {
+          "Statistics.PairTests": 6,
+          "Statistics.ManifoldRefreshes": 6,
+          "Statistics.SeparationProofReuses": 14,
+          "AdaptiveWork.DirtyBodies": 14,
+          "AdaptiveWork.PairRechecks": 14,
+          "AdaptiveWork.NegativeProofReuses": 14,
+          "AdaptiveWork.GuardProofReuses": 14,
+          "AdaptiveWork.GuardPairVisits": 14,
+          "AdaptiveWork.CurrentAllowanceReuses": 14
+        },
+        "firstDifferences": {
+          "Statistics.PairTests": [
+            "warm",
+            0,
+            5359,
+            5360
+          ],
+          "Statistics.ManifoldRefreshes": [
+            "warm",
+            0,
+            5347,
+            5348
+          ],
+          "Statistics.SeparationProofReuses": [
+            "warm",
+            0,
+            20931,
+            20930
+          ],
+          "AdaptiveWork.DirtyBodies": [
+            "warm",
+            0,
+            2454,
+            2458
+          ],
+          "AdaptiveWork.PairRechecks": [
+            "warm",
+            0,
+            34823,
+            34832
+          ],
+          "AdaptiveWork.NegativeProofReuses": [
+            "warm",
+            0,
+            20931,
+            20930
+          ],
+          "AdaptiveWork.GuardProofReuses": [
+            "warm",
+            0,
+            26327,
+            25759
+          ],
+          "AdaptiveWork.GuardPairVisits": [
+            "warm",
+            0,
+            47874,
+            48377
+          ],
+          "AdaptiveWork.CurrentAllowanceReuses": [
+            "warm",
+            0,
+            36771,
+            36743
+          ]
+        }
+      }
+    },
+    "second": {
+      "off-b": {
+        "differentFullSaves": [],
+        "changedFields": {},
+        "firstDifferences": {}
+      },
+      "on-a": {
+        "differentFullSaves": [],
+        "changedFields": {
+          "Statistics.PairTests": 4,
+          "Statistics.ManifoldRefreshes": 4,
+          "Statistics.SeparationProofReuses": 18,
+          "AdaptiveWork.DirtyBodies": 18,
+          "AdaptiveWork.PairRechecks": 24,
+          "AdaptiveWork.NegativeProofReuses": 18,
+          "AdaptiveWork.GuardProofReuses": 24,
+          "AdaptiveWork.GuardPairVisits": 24,
+          "AdaptiveWork.CurrentAllowanceReuses": 24
+        },
+        "firstDifferences": {
+          "Statistics.PairTests": [
+            "warm",
+            0,
+            4867,
+            4868
+          ],
+          "Statistics.ManifoldRefreshes": [
+            "warm",
+            0,
+            4850,
+            4851
+          ],
+          "Statistics.SeparationProofReuses": [
+            "warm",
+            0,
+            21351,
+            21343
+          ],
+          "AdaptiveWork.DirtyBodies": [
+            "warm",
+            0,
+            2315,
+            2319
+          ],
+          "AdaptiveWork.PairRechecks": [
+            "warm",
+            0,
+            33783,
+            33803
+          ],
+          "AdaptiveWork.NegativeProofReuses": [
+            "warm",
+            0,
+            21351,
+            21343
+          ],
+          "AdaptiveWork.GuardProofReuses": [
+            "warm",
+            0,
+            29594,
+            29182
+          ],
+          "AdaptiveWork.GuardPairVisits": [
+            "warm",
+            0,
+            51928,
+            52274
+          ],
+          "AdaptiveWork.CurrentAllowanceReuses": [
+            "warm",
+            0,
+            35707,
+            35658
+          ]
+        }
+      },
+      "on-b": {
+        "differentFullSaves": [],
+        "changedFields": {
+          "Statistics.PairTests": 4,
+          "Statistics.ManifoldRefreshes": 4,
+          "Statistics.SeparationProofReuses": 18,
+          "AdaptiveWork.DirtyBodies": 18,
+          "AdaptiveWork.PairRechecks": 24,
+          "AdaptiveWork.NegativeProofReuses": 18,
+          "AdaptiveWork.GuardProofReuses": 24,
+          "AdaptiveWork.GuardPairVisits": 24,
+          "AdaptiveWork.CurrentAllowanceReuses": 24
+        },
+        "firstDifferences": {
+          "Statistics.PairTests": [
+            "warm",
+            0,
+            4867,
+            4868
+          ],
+          "Statistics.ManifoldRefreshes": [
+            "warm",
+            0,
+            4850,
+            4851
+          ],
+          "Statistics.SeparationProofReuses": [
+            "warm",
+            0,
+            21351,
+            21343
+          ],
+          "AdaptiveWork.DirtyBodies": [
+            "warm",
+            0,
+            2315,
+            2319
+          ],
+          "AdaptiveWork.PairRechecks": [
+            "warm",
+            0,
+            33783,
+            33803
+          ],
+          "AdaptiveWork.NegativeProofReuses": [
+            "warm",
+            0,
+            21351,
+            21343
+          ],
+          "AdaptiveWork.GuardProofReuses": [
+            "warm",
+            0,
+            29594,
+            29182
+          ],
+          "AdaptiveWork.GuardPairVisits": [
+            "warm",
+            0,
+            51928,
+            52274
+          ],
+          "AdaptiveWork.CurrentAllowanceReuses": [
+            "warm",
+            0,
+            35707,
+            35658
+          ]
+        }
+      }
+    }
+  },
+  "fixtures": {
+    "jit-current-fixtures": {
+      "Passed": true,
+      "Scope": "Immediate private-phase differential fixtures and independent Q16 pending oracle; no Step timing or whole-scene quality claim.",
+      "Cases": 26,
+      "InitialCases": 4,
+      "ContainedCases": 4,
+      "SparseExpansionCases": 4,
+      "DenseExpansionCases": 4,
+      "RefusalCases": 3,
+      "OverflowCases": 2,
+      "MovementOrderCases": 1,
+      "ResetCases": 3,
+      "OldCcdNoReceipt": true,
+      "FuturePrediction": {
+        "Passed": true,
+        "Cases": 16,
+        "InitialFallback": true,
+        "RefusalFallback": true,
+        "RoundedMovementBound": true
+      },
+      "Failures": []
+    },
+    "jit-grid-fixtures": {
+      "Passed": true,
+      "Avx2": true,
+      "MaskCases": 260,
+      "RoundingCases": 18,
+      "RosterCases": 17,
+      "CapacityCases": 5,
+      "RefusalCases": 2,
+      "Scope": "BigInteger RNE/axis oracle, original scalar ordered grid and refusal prefix, tails/cell/key boundaries, actual Step rejected Save29/public work/timing/diagnostic retention. Only current CPU AVX2 execution; fallback source remains scalar.",
+      "Failures": []
+    },
+    "norm-fixtures-v1": {
+      "Passed": true,
+      "Cases": 34,
+      "RowBytes": 88,
+      "Failures": []
+    },
+    "proof-fixtures-v1": {
+      "Passed": false,
+      "Scope": "Current-only budget redistribution. Independent BigInteger preflight, atomic outputs, strict total proof, private-state refusal retention, real sparse/dense Current minima and warm precedence, receipt lifetime and old Length overflow. Actual scene uses one fixed construction: own full Save29/public42-17-7 replay/load and independent pair/bowl/floor quality; OFF/ON Save+28stat exact except SeparationProofReuses. Late refusal requires same-Step proof acceptance; zero remains a failed/unverified condition. No timing claim.",
+      "KernelCases": 59,
+      "StateCases": 20,
+      "CurrentCases": 3,
+      "LifecycleCases": 2,
+      "OverflowCases": 2,
+      "ReplayTicks": 4,
+      "LoadTicks": 2,
+      "RefusalCases": 3,
+      "RecoveryCases": 1,
+      "CurrentAccepted": 2,
+      "StepAccepted": 0,
+      "LateRefusalAccepted": 0,
+      "MaximumPairMm": 0,
+      "MaximumBowlMm": 0,
+      "MaximumFloorMm": 0.0164794921875,
+      "Failures": [
+        "quality-off-0",
+        "quality-on-0",
+        "quality-off-1",
+        "quality-on-1",
+        "late-proof-arrival-0-actual-0",
+        "late-proof-arrival-1-actual-0",
+        "late-proof-arrival-2-actual-0",
+        "quality-recovered"
+      ]
+    },
+    "proof-fixtures-v2": {
+      "Passed": false,
+      "Scope": "Current-only budget redistribution. Independent BigInteger preflight, atomic outputs, strict total proof, private-state refusal retention, real sparse/dense Current minima and warm precedence, receipt lifetime and old Length overflow. Actual scene uses one fixed construction: own full Save29/public42-17-7 replay/load and independent pair/bowl/floor quality; OFF/ON Save+28stat exact except SeparationProofReuses. Late refusal requires same-Step proof acceptance; zero remains a failed/unverified condition. No timing claim.",
+      "KernelCases": 59,
+      "StateCases": 20,
+      "CurrentCases": 3,
+      "LifecycleCases": 2,
+      "OverflowCases": 2,
+      "ReplayTicks": 4,
+      "LoadTicks": 2,
+      "RefusalCases": 3,
+      "RecoveryCases": 1,
+      "CurrentAccepted": 2,
+      "StepAccepted": 0,
+      "LateRefusalAccepted": 0,
+      "MaximumPairMm": 0,
+      "MaximumBowlMm": 0.0164794921875,
+      "MaximumFloorMm": 0,
+      "Failures": [
+        "late-proof-arrival-0-actual-0",
+        "late-proof-arrival-1-actual-0",
+        "late-proof-arrival-2-actual-0"
+      ]
+    }
+  },
+  "cgroupDeltas": {
+    "jit-off-a-first": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "jit-off-a-second": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "jit-off-b-first": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "jit-off-b-second": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "jit-on-a-first": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "jit-on-a-second": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "jit-on-b-first": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "jit-on-b-second": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "proof-off-a-first": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "proof-off-a-second": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "proof-off-b-first": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "proof-off-b-second": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "proof-on-a-first": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "proof-on-a-second": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "proof-on-b-first": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "proof-on-b-second": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "norm-off-a-first": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "norm-off-a-second": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "norm-off-b-first": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "norm-off-b-second": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "norm-on-a-first": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "norm-on-a-second": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "norm-on-b-first": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "norm-on-b-second": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    }
+  },
+  "products": {
+    "baseline": {
+      "sourceManifest": "baseline-source-manifest.json",
+      "Physics": "58c943357b1719e70f31d58cc920f6e7f00905bde3d5e3f72cf25767622c11d7"
+    },
+    "jit": {
+      "sourceManifest": "jit-source-manifest.json",
+      "Physics": "11bbf9c9fe7002ebe0aab420cb417b4ce9441c73c1412ee6ff29af4ea8b8c6de"
+    },
+    "proof": {
+      "sourceManifest": "proof-source-manifest.json",
+      "Physics": "f7db54c16f11fff70289090a3aae268f3abc7373f85d862d269fe298b73021e2"
+    },
+    "norm": {
+      "sourceManifest": "norm-source-manifest.json",
+      "Physics": "dca7145b29fdcb4e28f80bb59df77ee76e7b25db31e841426379769da2e73e55"
+    }
+  },
+  "oldCcdComparison": {
+    "scope": "Fresh SphereCcd 64 grains, 16Tick no toss, same consumer and exact baseline/JIT numerical DLLs, clocks not cross-equality fields.",
+    "fullFinalSaveEqual": true,
+    "allTick29StatisticsEqual": true,
+    "ownReplayTicks": 16,
+    "ownLoadSuffixTicks": 16,
+    "finalSaveSha256": "57eb75b9a32fbc0c64095a397c9977ef20508c27d9bc31601cd2e0a22396d621",
+    "maximumPairMm": [
+      0.15838623046875,
+      0.15838623046875
+    ],
+    "maximumBowlMm": [
+      0.090789794921875,
+      0.090789794921875
+    ]
+  }
+}

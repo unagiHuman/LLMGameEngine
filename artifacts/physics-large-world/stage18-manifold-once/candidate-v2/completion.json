@@ -1,0 +1,478 @@
+{
+  "schema": 1,
+  "status": "passed",
+  "completedDate": "2026-10-10",
+  "baseline": "cddaa3a",
+  "branch": "codex/physics-controller-next",
+  "contract": "physics-batched-speculative-manifold-q32-v3-experimental",
+  "selection": "Opt-in SpeculativeManifold; default FullSubsteps and old production World unchanged. Narrowphase reduction implemented, not a universal performance improvement.",
+  "sourceFiles": 162,
+  "currentSourceMatchesFrozen": true,
+  "runtimeIdentity": {
+    "status": "passed",
+    "sourceFiles": 162,
+    "comparedFields": [
+      "schema",
+      "case",
+      "contactCapRaw",
+      "anchorAxisLimitCapRaw",
+      "qualityContract",
+      "fixedTicks",
+      "supportEnergyGrowthCapRaw",
+      "ragdollEnergyGrowthCapRaw",
+      "fixtures",
+      "noInputEnergyFixtures",
+      "codecBoundsAndFailure",
+      "serialPrimaryCasesPassed",
+      "exactWorkerComparedTicks",
+      "remainingCoverageStoppedAfterFailure",
+      "scope",
+      "status"
+    ],
+    "coreReportSha256": "ea4c6f0c48a1d96bd00793e1f4b3cc06154598c7fa5ad5b946e168b654b94798",
+    "nativeReportSha256": "ea4c6f0c48a1d96bd00793e1f4b3cc06154598c7fa5ad5b946e168b654b94798",
+    "scope": "All deterministic stage verification fields, including local oracle, worker/state traces, collision equivalence, failure and codec. Same frozen source and Windows x64 host; not crossCPU or long-term certification."
+  },
+  "qualityChecks": {
+    "CoreCLR": {
+      "primaryFixtures": [
+        {
+          "fixture": "ragdoll4",
+          "completedSerialTicks": 32,
+          "normal": 31,
+          "fallback": 1,
+          "completeSaveTraceSha256": "53bead4cd0b094afe77e0f1ed510152744a48dd99d2201da3aa63415d410d219",
+          "finalSaveSha256": "caaf6c480fc2191647270a7ef58d8444c23cd924fdfa07f3c3baa8f874b3bc4c"
+        },
+        {
+          "fixture": "dense64",
+          "completedSerialTicks": 32,
+          "normal": 32,
+          "fallback": 0,
+          "completeSaveTraceSha256": "4bf47a128e29f2af056f2bbe505898cb3cd2ea87cf8084d666a9d69590a57c96",
+          "finalSaveSha256": "019981fd8def49e9ed5a210ad7e89afec54efe2dac117919721577a434988b1a"
+        },
+        {
+          "fixture": "manifold-fast-gap",
+          "completedSerialTicks": 32,
+          "normal": 32,
+          "fallback": 0,
+          "completeSaveTraceSha256": "37d03e73a1d23ec4cd8028e4fafeb0df92cd1c9fc770343390f10f3dcb76b2a3",
+          "finalSaveSha256": "f5dc8c3a62c8fc1ee0e2b5725e6b021415991deffe8ac2def18830c78fc76dd8"
+        },
+        {
+          "fixture": "rotating-box",
+          "completedSerialTicks": 32,
+          "normal": 32,
+          "fallback": 0,
+          "completeSaveTraceSha256": "303ca1d05fd342286f2e03a8bd258f5aa133b30d3223a55c3ce2232ab26f8eea",
+          "finalSaveSha256": "1d71f3e21e4985840a6278512e4c3a9a8db2544325b7c3926c22c82c31acf199"
+        },
+        {
+          "fixture": "contact-swap",
+          "completedSerialTicks": 32,
+          "normal": 32,
+          "fallback": 0,
+          "completeSaveTraceSha256": "7b9920a00e6ce53ac35b53972610385a508930614230f346ad266835c6ac792f",
+          "finalSaveSha256": "0fdef0f8c41a245bb481ee556376453149ad73505c951024d02f47730c1ee921"
+        },
+        {
+          "fixture": "manifold-mixed-pairs",
+          "completedSerialTicks": 32,
+          "normal": 32,
+          "fallback": 0,
+          "completeSaveTraceSha256": "5b61714e5c4ec8c90864aa5f3ebded90781adc7ce417f4dfc768948b8515d7eb",
+          "finalSaveSha256": "3fbbaaf5d51b8e24c75f9f8dd0b6a7b74a5d016f4482ef7786f8075471b5b17c"
+        },
+        {
+          "fixture": "manifold-rotation-fallback",
+          "completedSerialTicks": 1,
+          "normal": 0,
+          "fallback": 1,
+          "completeSaveTraceSha256": "9af2626d305cf874647ed4face3fc583569a8b3f2ca7b9dbc7c83641b2b6d048",
+          "finalSaveSha256": "5d11e9137ab949a6bd42d255e4ddd98f12d0ae72d229f4bff59b445220e294f6"
+        }
+      ],
+      "exactWorkerComparedTicks": 579,
+      "noInputEnergy": [
+        {
+          "fixture": "rest-sphere-min",
+          "ticks": 64,
+          "normal": 64,
+          "fallback": 0,
+          "maximumEnergyGrowthRaw": "0",
+          "completeSaveTraceSha256": "0c90da78404bf70d7c56bb38dfc2b4a13ea2a3fa294bdc155ea0ce47de73f89e"
+        },
+        {
+          "fixture": "rest-box-min",
+          "ticks": 64,
+          "normal": 64,
+          "fallback": 0,
+          "maximumEnergyGrowthRaw": "0",
+          "completeSaveTraceSha256": "e500f84fe2bff0779473fab750714023be47018d4a2cb89ec168630f0699a7c9"
+        },
+        {
+          "fixture": "ragdoll1-no-input",
+          "ticks": 64,
+          "normal": 62,
+          "fallback": 2,
+          "maximumEnergyGrowthRaw": "0",
+          "completeSaveTraceSha256": "ce4b04fc5eda4b23ec7505237f67c445bea71165887b58b4bfc2c81b84915afa"
+        }
+      ],
+      "codecBoundsAndFailure": {
+        "velocityBoundarySaveSha256": "d5f713a8b993ed8f3c4ad0c07d1d5537ad1d73707cbd76fdec19c28d9132db02",
+        "invalidModeObservedFailure": "BATCHED_SETTINGS",
+        "aboveAngular16ObservedFailure": "RIGID_ANGULAR_SPEED",
+        "legacyV2Fixture": "hinge-limit",
+        "legacyV2PrefixTicks": 16,
+        "legacyV2ExactSuffixTicks": 16,
+        "legacyV2EmptySaveSha256": "09bf464c4e315d8f95889e4616e8f121095df36b84084f9bcdb995915c0a7b14",
+        "legacyV2WarmSaveSha256": "2003e64638c410c82e9a04c8884d43d30e8a6b4bdd64acaad2e409dda6285399",
+        "legacyV2FinalSaveSha256": "3d07703a6977ed344aa14de930d9d96f3f26a3b5bd0802b43142e3848373e8e8",
+        "legacyV2Scope": "Artificial predecessor schema from current SweptPairs authority by replacing only version/fingerprint; no old product rebuild or old Stages case execution. Same-source continuation preserves old format and complete warm state.",
+        "lateObservedFailure": "DYNAMICS_BOUNDS",
+        "drainProbeCompletedJobs": 1,
+        "failedHeldSaveSha256": "201ef7e7d50e7dd7eecbf725c90c5664e144c52a0f2a2ca578e8742acf2e1464",
+        "exactRetrySaveSha256": "a6a3944422fe6d196443ab6868471d50238d046300b50055615d93f9b81544bf",
+        "status": "passed"
+      }
+    },
+    "NativeAOT": {
+      "primaryFixtures": [
+        {
+          "fixture": "ragdoll4",
+          "completedSerialTicks": 32,
+          "normal": 31,
+          "fallback": 1,
+          "completeSaveTraceSha256": "53bead4cd0b094afe77e0f1ed510152744a48dd99d2201da3aa63415d410d219",
+          "finalSaveSha256": "caaf6c480fc2191647270a7ef58d8444c23cd924fdfa07f3c3baa8f874b3bc4c"
+        },
+        {
+          "fixture": "dense64",
+          "completedSerialTicks": 32,
+          "normal": 32,
+          "fallback": 0,
+          "completeSaveTraceSha256": "4bf47a128e29f2af056f2bbe505898cb3cd2ea87cf8084d666a9d69590a57c96",
+          "finalSaveSha256": "019981fd8def49e9ed5a210ad7e89afec54efe2dac117919721577a434988b1a"
+        },
+        {
+          "fixture": "manifold-fast-gap",
+          "completedSerialTicks": 32,
+          "normal": 32,
+          "fallback": 0,
+          "completeSaveTraceSha256": "37d03e73a1d23ec4cd8028e4fafeb0df92cd1c9fc770343390f10f3dcb76b2a3",
+          "finalSaveSha256": "f5dc8c3a62c8fc1ee0e2b5725e6b021415991deffe8ac2def18830c78fc76dd8"
+        },
+        {
+          "fixture": "rotating-box",
+          "completedSerialTicks": 32,
+          "normal": 32,
+          "fallback": 0,
+          "completeSaveTraceSha256": "303ca1d05fd342286f2e03a8bd258f5aa133b30d3223a55c3ce2232ab26f8eea",
+          "finalSaveSha256": "1d71f3e21e4985840a6278512e4c3a9a8db2544325b7c3926c22c82c31acf199"
+        },
+        {
+          "fixture": "contact-swap",
+          "completedSerialTicks": 32,
+          "normal": 32,
+          "fallback": 0,
+          "completeSaveTraceSha256": "7b9920a00e6ce53ac35b53972610385a508930614230f346ad266835c6ac792f",
+          "finalSaveSha256": "0fdef0f8c41a245bb481ee556376453149ad73505c951024d02f47730c1ee921"
+        },
+        {
+          "fixture": "manifold-mixed-pairs",
+          "completedSerialTicks": 32,
+          "normal": 32,
+          "fallback": 0,
+          "completeSaveTraceSha256": "5b61714e5c4ec8c90864aa5f3ebded90781adc7ce417f4dfc768948b8515d7eb",
+          "finalSaveSha256": "3fbbaaf5d51b8e24c75f9f8dd0b6a7b74a5d016f4482ef7786f8075471b5b17c"
+        },
+        {
+          "fixture": "manifold-rotation-fallback",
+          "completedSerialTicks": 1,
+          "normal": 0,
+          "fallback": 1,
+          "completeSaveTraceSha256": "9af2626d305cf874647ed4face3fc583569a8b3f2ca7b9dbc7c83641b2b6d048",
+          "finalSaveSha256": "5d11e9137ab949a6bd42d255e4ddd98f12d0ae72d229f4bff59b445220e294f6"
+        }
+      ],
+      "exactWorkerComparedTicks": 579,
+      "noInputEnergy": [
+        {
+          "fixture": "rest-sphere-min",
+          "ticks": 64,
+          "normal": 64,
+          "fallback": 0,
+          "maximumEnergyGrowthRaw": "0",
+          "completeSaveTraceSha256": "0c90da78404bf70d7c56bb38dfc2b4a13ea2a3fa294bdc155ea0ce47de73f89e"
+        },
+        {
+          "fixture": "rest-box-min",
+          "ticks": 64,
+          "normal": 64,
+          "fallback": 0,
+          "maximumEnergyGrowthRaw": "0",
+          "completeSaveTraceSha256": "e500f84fe2bff0779473fab750714023be47018d4a2cb89ec168630f0699a7c9"
+        },
+        {
+          "fixture": "ragdoll1-no-input",
+          "ticks": 64,
+          "normal": 62,
+          "fallback": 2,
+          "maximumEnergyGrowthRaw": "0",
+          "completeSaveTraceSha256": "ce4b04fc5eda4b23ec7505237f67c445bea71165887b58b4bfc2c81b84915afa"
+        }
+      ],
+      "codecBoundsAndFailure": {
+        "velocityBoundarySaveSha256": "d5f713a8b993ed8f3c4ad0c07d1d5537ad1d73707cbd76fdec19c28d9132db02",
+        "invalidModeObservedFailure": "BATCHED_SETTINGS",
+        "aboveAngular16ObservedFailure": "RIGID_ANGULAR_SPEED",
+        "legacyV2Fixture": "hinge-limit",
+        "legacyV2PrefixTicks": 16,
+        "legacyV2ExactSuffixTicks": 16,
+        "legacyV2EmptySaveSha256": "09bf464c4e315d8f95889e4616e8f121095df36b84084f9bcdb995915c0a7b14",
+        "legacyV2WarmSaveSha256": "2003e64638c410c82e9a04c8884d43d30e8a6b4bdd64acaad2e409dda6285399",
+        "legacyV2FinalSaveSha256": "3d07703a6977ed344aa14de930d9d96f3f26a3b5bd0802b43142e3848373e8e8",
+        "legacyV2Scope": "Artificial predecessor schema from current SweptPairs authority by replacing only version/fingerprint; no old product rebuild or old Stages case execution. Same-source continuation preserves old format and complete warm state.",
+        "lateObservedFailure": "DYNAMICS_BOUNDS",
+        "drainProbeCompletedJobs": 1,
+        "failedHeldSaveSha256": "201ef7e7d50e7dd7eecbf725c90c5664e144c52a0f2a2ca578e8742acf2e1464",
+        "exactRetrySaveSha256": "a6a3944422fe6d196443ab6868471d50238d046300b50055615d93f9b81544bf",
+        "status": "passed"
+      }
+    }
+  },
+  "costWindows": [
+    {
+      "runtime": "CoreCLR",
+      "fixture": "ragdoll4",
+      "mode": "SweptPairs",
+      "meanMilliseconds": 11.203556249999998,
+      "p95Milliseconds": 16.6461,
+      "maximumMilliseconds": 16.6461,
+      "allocatedBytesPerTick": 325330,
+      "over15_625msTicks": 1,
+      "measuredTicks": 16,
+      "normalSpeculativeMeasuredTicks": 0,
+      "fallbackMeasuredTicks": 0,
+      "untimedQualityTicks": 16,
+      "status": "passed"
+    },
+    {
+      "runtime": "CoreCLR",
+      "fixture": "ragdoll4",
+      "mode": "SpeculativeManifold",
+      "meanMilliseconds": 51.395224999999996,
+      "p95Milliseconds": 105.733,
+      "maximumMilliseconds": 105.733,
+      "allocatedBytesPerTick": 7716095.5,
+      "over15_625msTicks": 11,
+      "measuredTicks": 16,
+      "normalSpeculativeMeasuredTicks": 16,
+      "fallbackMeasuredTicks": 0,
+      "untimedQualityTicks": 16,
+      "status": "passed"
+    },
+    {
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "mode": "SweptPairs",
+      "meanMilliseconds": 52.15256874999999,
+      "p95Milliseconds": 55.1627,
+      "maximumMilliseconds": 55.1627,
+      "allocatedBytesPerTick": 9832269,
+      "over15_625msTicks": 16,
+      "measuredTicks": 16,
+      "normalSpeculativeMeasuredTicks": 0,
+      "fallbackMeasuredTicks": 0,
+      "untimedQualityTicks": 16,
+      "status": "passed"
+    },
+    {
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "mode": "SpeculativeManifold",
+      "meanMilliseconds": 44.1961,
+      "p95Milliseconds": 47.4925,
+      "maximumMilliseconds": 47.4925,
+      "allocatedBytesPerTick": 5556160,
+      "over15_625msTicks": 16,
+      "measuredTicks": 16,
+      "normalSpeculativeMeasuredTicks": 16,
+      "fallbackMeasuredTicks": 0,
+      "untimedQualityTicks": 16,
+      "status": "passed"
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "ragdoll4",
+      "mode": "SweptPairs",
+      "meanMilliseconds": 6.989718750000001,
+      "p95Milliseconds": 7.5012,
+      "maximumMilliseconds": 7.5012,
+      "allocatedBytesPerTick": 334331.5,
+      "over15_625msTicks": 0,
+      "measuredTicks": 16,
+      "normalSpeculativeMeasuredTicks": 0,
+      "fallbackMeasuredTicks": 0,
+      "untimedQualityTicks": 16,
+      "status": "passed"
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "ragdoll4",
+      "mode": "SpeculativeManifold",
+      "meanMilliseconds": 22.641756249999997,
+      "p95Milliseconds": 44.7883,
+      "maximumMilliseconds": 44.7883,
+      "allocatedBytesPerTick": 8072517.5,
+      "over15_625msTicks": 10,
+      "measuredTicks": 16,
+      "normalSpeculativeMeasuredTicks": 16,
+      "fallbackMeasuredTicks": 0,
+      "untimedQualityTicks": 16,
+      "status": "passed"
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "mode": "SweptPairs",
+      "meanMilliseconds": 94.8780375,
+      "p95Milliseconds": 104.2184,
+      "maximumMilliseconds": 104.2184,
+      "allocatedBytesPerTick": 9770233,
+      "over15_625msTicks": 16,
+      "measuredTicks": 16,
+      "normalSpeculativeMeasuredTicks": 0,
+      "fallbackMeasuredTicks": 0,
+      "untimedQualityTicks": 16,
+      "status": "passed"
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "mode": "SpeculativeManifold",
+      "meanMilliseconds": 80.67184375000001,
+      "p95Milliseconds": 112.1241,
+      "maximumMilliseconds": 112.1241,
+      "allocatedBytesPerTick": 5536220,
+      "over15_625msTicks": 16,
+      "measuredTicks": 16,
+      "normalSpeculativeMeasuredTicks": 16,
+      "fallbackMeasuredTicks": 0,
+      "untimedQualityTicks": 16,
+      "status": "passed"
+    }
+  ],
+  "firstCandidate": {
+    "status": "Core quality and four cost cells passed",
+    "nativeExecuted": false,
+    "reason": "Broad speculative margin increased ragdoll cost/allocations; conditional V/angular prediction and initial AABB reuse added in final candidate. Original reports retained; quality caps not changed."
+  },
+  "cleanup": {
+    "removedBytes": 169008117,
+    "privateWorkAndProductsAbsent": true,
+    "sharedToolsAndPackagesDeleted": false
+  },
+  "retainedEvidence": [
+    {
+      "path": "candidate-v1/cleanup.json",
+      "bytes": 504,
+      "sha256": "47ca45c8d5dfc29ee267e736b71342478b811c1b9d4cab75ff5f7b5af3240710"
+    },
+    {
+      "path": "candidate-v1/CoreCLR/cost/report.json",
+      "bytes": 67064,
+      "sha256": "e0357cde826167f6864b786b0116f8bd4cc0f1bd66e2c110180286683716ea3a"
+    },
+    {
+      "path": "candidate-v1/CoreCLR/verify/report.json",
+      "bytes": 428847,
+      "sha256": "031be2369eb79bbdbc692737dd566d7b492d29037a17cd2fda56fe71cb9482b0"
+    },
+    {
+      "path": "candidate-v1/product-CoreCLR.json",
+      "bytes": 35021,
+      "sha256": "7fc5f3a4ef2c96d458a84c395430d133e62691592d57ea26d6a66a2da8d4cbdb"
+    },
+    {
+      "path": "candidate-v1/run-CoreCLR-cost.json",
+      "bytes": 878,
+      "sha256": "95c6a56a5bf25463af432554745a76db343fdd7764037e277061a9ac3aa4fa6a"
+    },
+    {
+      "path": "candidate-v1/run-CoreCLR-verify.json",
+      "bytes": 886,
+      "sha256": "cc9d71e8b5d62dd95c6484b080946a0e368da7328d41e3726e5eb10808df7c27"
+    },
+    {
+      "path": "candidate-v2/cleanup.json",
+      "bytes": 508,
+      "sha256": "62fbbc474160ca9f1a984b4d9c4b4172e4a73ce6179e6cdc271d6456ba7b9d0c"
+    },
+    {
+      "path": "candidate-v2/CoreCLR/cost/report.json",
+      "bytes": 67041,
+      "sha256": "15875d5d8524158fa49b8952bfe9d590fa7edc7bdb2ffc3abf7d44c43f6880ef"
+    },
+    {
+      "path": "candidate-v2/CoreCLR/verify/report.json",
+      "bytes": 428844,
+      "sha256": "ea4c6f0c48a1d96bd00793e1f4b3cc06154598c7fa5ad5b946e168b654b94798"
+    },
+    {
+      "path": "candidate-v2/NativeAOT/cost/report.json",
+      "bytes": 67027,
+      "sha256": "d92aee8a27d355b54cbde6e4180b5e70de11e9083dcd19477dcb47ee79b78e7c"
+    },
+    {
+      "path": "candidate-v2/NativeAOT/verify/report.json",
+      "bytes": 428844,
+      "sha256": "ea4c6f0c48a1d96bd00793e1f4b3cc06154598c7fa5ad5b946e168b654b94798"
+    },
+    {
+      "path": "candidate-v2/product-CoreCLR.json",
+      "bytes": 35021,
+      "sha256": "b5175018341af784f2a5e32e8c9132345c3fd1dc1467faf2ba12b902f472951a"
+    },
+    {
+      "path": "candidate-v2/product-NativeAOT.json",
+      "bytes": 33868,
+      "sha256": "864c118cbd78b34943a41a9107e626fd0a34fcdd1d9fe37581636a2a694f9c9d"
+    },
+    {
+      "path": "candidate-v2/run-CoreCLR-cost.json",
+      "bytes": 877,
+      "sha256": "54048145560e8f56237a1621270da3273a4f8ca3818af4417c90ab1ffdc4750f"
+    },
+    {
+      "path": "candidate-v2/run-CoreCLR-verify.json",
+      "bytes": 886,
+      "sha256": "706921c012d9c331cfbac7131f59a9d6e89203c7e5ec13d2e4e3034307900840"
+    },
+    {
+      "path": "candidate-v2/run-NativeAOT-cost.json",
+      "bytes": 768,
+      "sha256": "37bfde82919fe9b3d490c7c5796319275a1baa87989600ff7fc21305506844bb"
+    },
+    {
+      "path": "candidate-v2/run-NativeAOT-verify.json",
+      "bytes": 776,
+      "sha256": "bad5022a7d5276baa55c638fb18ef7b498de4816395cbe53ddc4912bbecb5dfd"
+    },
+    {
+      "path": "candidate-v2/runtime-identity.json",
+      "bytes": 899,
+      "sha256": "a4a29d9d8cb3de3a4fd078ed2eb833d875fe1e8625cbd5438c9e119ffcac80bf"
+    }
+  ],
+  "limitations": [
+    "Normal Solver narrowphase1 plus final fresh quality1 = total2; retry calls counted",
+    "Distinct Speculative/Swept numerical trajectories, no cross-mode equivalence claim except forced first-Tick fallback reset fixture",
+    "All timing is local StepJobs only, warm16/measure16, Save/getters/oracle outside clocks",
+    "Dense still above64Hz budget; Native dense p95 and both ragdoll windows regressed",
+    "No general CCD/stale-feature/energy conservation/long-term/512ragdoll/Game-ECS-Lab-Console-SDK certification",
+    "Cold exact separated distance and extra speculative row cost need next-stage restructuring"
+  ]
+}

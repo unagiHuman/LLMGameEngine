@@ -22,22 +22,23 @@ internal static class DevelopmentProbePipelineAssets
     }
     internal static DevAssetCandidate PipelineCandidate(byte[] bytes,long epoch)
     {
-        int encoding;if(bytes.AsSpan().StartsWith("TPB1"u8)||bytes.AsSpan().StartsWith("TPB2"u8)){var archive=StaticProbePipelineAsset.Load(bytes);encoding=archive.Inspect().Version+1;}
-        else{_=DevelopmentPipelinePackage.Load(bytes);encoding=1;}
+        int encoding;if(bytes.AsSpan().StartsWith("TPB1"u8)||bytes.AsSpan().StartsWith("TPB2"u8)||bytes.AsSpan().StartsWith("TPB3"u8)){var archive=RenderPipelineArchive.LoadProbe(bytes,DevRenderPipelineBudget.InputBytes);encoding=bytes.AsSpan().StartsWith("TPB3"u8)?6:archive.Inspect().Version+1;}
+        else{_=RenderPipelineArchive.Load(bytes,DevRenderPipelineBudget.InputBytes);encoding=bytes.AsSpan().StartsWith("DPV7"u8)?5:1;}
         return Candidate(bytes,epoch,encoding);
     }
     internal static DevAssetCandidate Candidate(byte[] bytes,long epoch,int encoding=0)
     {
-        if(encoding==0)encoding=bytes.AsSpan().StartsWith("TPB2"u8)?3:2;
+        if(encoding==0)encoding=bytes.AsSpan().StartsWith("TPB3"u8)?6:bytes.AsSpan().StartsWith("TPB2"u8)?3:2;
+        if(DevRenderPipelineBudget.IsBudgetEncoding(encoding))PipelineArchiveBudget.ValidateCheckpoint(bytes.Length,0,DevelopmentFormat.MaximumBytes);
         return new(Guid.NewGuid().ToString("D"),"render-pipeline","render-pipeline",encoding,GameFormat.Hash(bytes),GameFormat.Hash(bytes),bytes.Length,
             encoding switch{2=>"Owned static Probe Pipeline TPB1",3=>"Owned Probe and visibility Pipeline TPB2",_=>"Portable development Pipeline"},Convert.ToBase64String(bytes),epoch,"Console owned Pipeline candidate");
     }
     internal static StaticProbePipelineAsset Archive(DevReply reply)
     {
         var asset=reply.Snapshot.State.Visual.Assets.SingleOrDefault(a=>a.Kind=="render-pipeline");
-        if(asset is null||asset.EncodingVersion is not(2 or 3))throw new GameException("DEV_PROBE_PIPELINE_REQUIRED");
-        var archive=StaticProbePipelineAsset.Load(Convert.FromBase64String(asset.PayloadBase64));
-        if(archive.Inspect().Version+1!=asset.EncodingVersion)throw new GameException("DEV_PIPELINE_ENCODING");return archive;
+        if(asset is null||asset.EncodingVersion is not(2 or 3 or 6))throw new GameException("DEV_PROBE_PIPELINE_REQUIRED");
+        var archive=RenderPipelineArchive.LoadProbe(Convert.FromBase64String(asset.PayloadBase64),DevRenderPipelineBudget.InputBytes);
+        if((asset.EncodingVersion==6?archive.Inspect().Version!=3:archive.Inspect().Version+1!=asset.EncodingVersion))throw new GameException("DEV_PIPELINE_ENCODING");return archive;
     }
     internal static async Task<DevelopmentProbeFileResult> ApplyFile(DevelopmentClient client,string path,string? visibilityPath=null)
     {
@@ -49,13 +50,13 @@ internal static class DevelopmentProbePipelineAssets
             prior=Archive(client.Accepted);
             if(visibilityPath is not null)
             {
-                if(prior.Inspect().Version!=2)throw new GameException("DEV_PROBE_VISIBILITY_PIPELINE_REQUIRED");
+                if(prior.Visibilities.Count==0)throw new GameException("DEV_PROBE_VISIBILITY_PIPELINE_REQUIRED");
                 byte[] visibilityBytes=ReadBounded(visibilityFull,StaticProbeVisibilityAsset.MaximumBytes);attemptedVisibility=GameFormat.Hash(visibilityBytes);visibility=StaticProbeVisibilityAsset.Load(visibilityBytes);
                 visibility.RequireProbe(probe.DiffuseProbe);next=prior.WithProbe(probe,visibility);
             }
             else
             {
-                if(prior.Inspect().Version==2)throw new GameException("DEV_PROBE_VISIBILITY_FILE_REQUIRED");next=prior.WithProbe(probe);
+                if(prior.Visibilities.Count>0)throw new GameException("DEV_PROBE_VISIBILITY_FILE_REQUIRED");next=prior.WithProbe(probe);
             }
         }
         catch(Exception error)when(error is RenderContractException or GameException or IOException or UnauthorizedAccessException or FormatException or InvalidOperationException or ArgumentException)

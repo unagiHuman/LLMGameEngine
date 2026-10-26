@@ -1,0 +1,164 @@
+{
+  "status": "complete",
+  "decision": "Reject normal adoption after exact four-product quality and one performance pair; preserve small prototype, audit before explicit predecessor byte rollback.",
+  "privateTargets": [
+    {
+      "path": "baseline/.work",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v3\\baseline\\.work",
+      "files": 503,
+      "bytes": 145296564
+    },
+    {
+      "path": "baseline/products",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v3\\baseline\\products",
+      "files": 15,
+      "bytes": 30242711
+    },
+    {
+      "path": "candidate/.work",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v3\\candidate\\.work",
+      "files": 504,
+      "bytes": 145542128
+    },
+    {
+      "path": "candidate/products",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v3\\candidate\\products",
+      "files": 15,
+      "bytes": 30343911
+    }
+  ],
+  "removedFiles": 1045,
+  "removedBytes": 351425630,
+  "removedExternalLogs": 8,
+  "retainedFiles": 25,
+  "retainedBytes": 383620,
+  "retainedShaHeld": true,
+  "retainedEvidence": [
+    {
+      "path": "baseline/product-CoreCLR.json",
+      "bytes": 36021,
+      "sha256": "2df901cb778c7b7063fe15a29e789f04bcfdf52f805eaa21b21b5929e70c96da"
+    },
+    {
+      "path": "baseline/product-NativeAOT.json",
+      "bytes": 34932,
+      "sha256": "fb5a512424410adada0c6ca8fbd661937cb5cd87e9181cf427bd4fab0eaee069"
+    },
+    {
+      "path": "build-CoreCLR-final.json",
+      "bytes": 6863,
+      "sha256": "741d572f80f3fbaa6b72e93d7af64888f8bbd28bd3ade30e74fab518924a7b38"
+    },
+    {
+      "path": "build-NativeAOT-native.json",
+      "bytes": 6893,
+      "sha256": "7905498b72623f8f1a71a26b5df181a34e4c0f61a3b0c45c1fa759067131a2d0"
+    },
+    {
+      "path": "candidate/product-CoreCLR.json",
+      "bytes": 36218,
+      "sha256": "8d115607f6c3370663d52d3706e86f46da8662b475136e209bbd245526d0e216"
+    },
+    {
+      "path": "candidate/product-NativeAOT.json",
+      "bytes": 35127,
+      "sha256": "4e1b8870a43f1359991029ef94a14a32fcd286dc19861778d1a4913dad8be1bb"
+    },
+    {
+      "path": "completion.json",
+      "bytes": 3129,
+      "sha256": "83d14e38d3db4f4c49ca8538f7a6f177bab6201a4966f0ff31d0f6b9b89d5ed4"
+    },
+    {
+      "path": "core-audit.json",
+      "bytes": 397,
+      "sha256": "bdf168669d976c7f31e7bf38d6b59f5cc3c1038696d974976af81c5dd2fbda22"
+    },
+    {
+      "path": "final-audit.json",
+      "bytes": 2555,
+      "sha256": "c67908ebd6ad19350e94dfc5a23db885c11b62257a24fca7e2425ac7f16848be"
+    },
+    {
+      "path": "final/cost/CoreCLR/baseline/result/report.json",
+      "bytes": 13844,
+      "sha256": "bae169a426b2487ea3e2392c96210d1b4f9eb38fb7b5ffe1be58dab7c5b46686"
+    },
+    {
+      "path": "final/cost/CoreCLR/candidate/result/report.json",
+      "bytes": 13849,
+      "sha256": "aa3f90316bbd6b91578bdfd54eada5c5d7c9d465bf995f673ce289d22f3d5522"
+    },
+    {
+      "path": "final/cost/run.json",
+      "bytes": 3414,
+      "sha256": "1aade20aaee36337db7719fefdf489b8ff970ed05c5fe88cb9707bda83a76637"
+    },
+    {
+      "path": "final/verify/CoreCLR/baseline/result/report.json",
+      "bytes": 32569,
+      "sha256": "408d479aec6d59a36acf1a6bffc7a13882362e0cacf7e809e5ace96104da24d6"
+    },
+    {
+      "path": "final/verify/CoreCLR/candidate/result/report.json",
+      "bytes": 37077,
+      "sha256": "219aab55157bc869fb0fc5f8eebe226b90586ece8ee3318e0935720319dbdfb9"
+    },
+    {
+      "path": "final/verify/run.json",
+      "bytes": 3414,
+      "sha256": "e87c80782d776391603f01de79528c27da7dd765dd92025cc17303f749df06f5"
+    },
+    {
+      "path": "native-cost/cost/NativeAOT/baseline/result/report.json",
+      "bytes": 13879,
+      "sha256": "3e86ce20a8cfb207223c9fdf661cd08d83b7935b2fd2169e2f8e0ad63cd7ed7d"
+    },
+    {
+      "path": "native-cost/cost/NativeAOT/candidate/result/report.json",
+      "bytes": 13873,
+      "sha256": "87e66b6152ec75ce96e04c3c17b66493b33c0fe90b0c20d1646b150699898afc"
+    },
+    {
+      "path": "native-cost/cost/run.json",
+      "bytes": 3228,
+      "sha256": "580a5c2bcb9f318b6a264cd5fad17679d45b623a0dc1fc29cdbecb92deab360e"
+    },
+    {
+      "path": "native/cost/run.json",
+      "bytes": 937,
+      "sha256": "e5e497c5024fac27c23029698fd45e09732d52ca0830a661faabcc1f39d987f8"
+    },
+    {
+      "path": "native/verify/NativeAOT/baseline/result/report.json",
+      "bytes": 32574,
+      "sha256": "320518e89e5d73042ff651edab4822916afde762597fd57d479aaac20e8347e5"
+    },
+    {
+      "path": "native/verify/NativeAOT/candidate/result/report.json",
+      "bytes": 37082,
+      "sha256": "c0967ef907f94cd5307343e0aafd8189493a9f4baf5e5dc0e786de663e65ea34"
+    },
+    {
+      "path": "native/verify/run.json",
+      "bytes": 3208,
+      "sha256": "3fe7bf6a67bbc3959e794c23ba7bdb0f6987e8915bee2c2393961383f76ea9c3"
+    },
+    {
+      "path": "prototype/candidate.patch",
+      "bytes": 6989,
+      "sha256": "6cc7390e394f969e85819d80516924ba49af04c78c209d0e282ea9e7e0c66cc2"
+    },
+    {
+      "path": "prototype/RigidPositionPoseMathMemo.cs",
+      "bytes": 4555,
+      "sha256": "f4635398b54274e87af106a2266734e98a7770f8619a504572b6021862728892"
+    },
+    {
+      "path": "rollback.json",
+      "bytes": 993,
+      "sha256": "8b74e72143e609ca458281b889eb586351be8839dd4f1eb5387bae389d16ee6e"
+    }
+  ],
+  "scope": "Only the exact named stage private source/build/CLI/products and logs removed after all path checks and provenance audit; shared tools/NuGet and other tasks unchanged."
+}

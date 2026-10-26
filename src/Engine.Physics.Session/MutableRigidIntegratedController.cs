@@ -21,7 +21,7 @@ public sealed partial class MutableRigidSession
                 throw new EcsException("INTCTL_PINNED_CONTROLLER");
             if (command.Kind == Kind.CreateBody)
             {
-                var addition = DecodeBody(command.Body!); var body = addition.Body;
+                var addition = BodyAddition(command); var body = addition.Body;
                 if (body.State.Definition.Id == settings.BodyId || body.Geometry?.ShapeKind is not (RigidGeometryKind.Sphere or RigidGeometryKind.Box or RigidGeometryKind.Capsule)) throw new EcsException("INTCTL_BODY_PROFILE");
                 if (!body.IsStatic && !addition.Continuous) throw new EcsException("INTCTL_DYNAMIC_CCD_REQUIRED");
             }

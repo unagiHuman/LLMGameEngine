@@ -1,0 +1,106 @@
+{
+  "status": "complete",
+  "baseCommit": "94ff129",
+  "runtime": ".NET 10.0.12",
+  "tieredCompilation": "0",
+  "serverGc": false,
+  "productionSource": [
+    {
+      "path": "src/Engine.Physics/RigidShapeJointProjection.Coupled64.cs",
+      "bytes": 25352,
+      "sha256": "bfc409f6462ee707261bb02193ca782bb1906701dbdfe038b342a435185a9b71"
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapeJointProjection.cs",
+      "bytes": 34836,
+      "sha256": "ae3557dd881f24586cad30beca93e4ba77e33351ddad7a1fb29c59e02b861715"
+    }
+  ],
+  "build": {
+    "warnings": 0,
+    "errors": 0,
+    "scope": "Minimal six projects per product; repeat rebuilt only diagnostic host and all five Engine DLL hashes remained identical"
+  },
+  "verification": {
+    "focusedChecks": 54,
+    "originalSceneTicks": 128,
+    "completePairComparisons": 320,
+    "eventComparisons": 320,
+    "positionIterations": 536,
+    "maximumPositionIterations": 11,
+    "coupledFallbacks": 0,
+    "primaryCleanBlocks": 32,
+    "primaryPhaseBlocks": 4,
+    "repeatCleanBlocks": 8,
+    "actualMeasuredEventTicks": 352,
+    "actualTerminalPhysicsComparisons": 44,
+    "actualTerminalPairComparisons": 16,
+    "intermediateTimingScope": "Clean measured intermediate states are not directly captured; separate untimed companion validates reference states."
+  },
+  "decision": [
+    "Two requested exact optimizations implemented; no solver/profile/fingerprint/schema change",
+    "Shared ECS main comparison improved all four pairs in serial and jobs routes",
+    "Raw4 wall-time sign reverses between primary and repeat, so no stable raw4 speedup/regression claim",
+    "Managed allocation increased approximately5.35KB/Tick for traversal data",
+    "Stable64Hz remains unverified; shared ECS maxima exceed15.625ms"
+  ],
+  "cleanup": {
+    "privateWorkAbsent": true,
+    "deletedFiles": 731,
+    "deletedBytes": 27173393.0,
+    "deletedDirectories": 108,
+    "acceptedInputsUnchanged": true
+  },
+  "retention": {
+    "filesBeforeThisRecord": 9,
+    "bytesBeforeThisRecord": 448159.0,
+    "scope": "Small JSON metadata/reports only, no generated source mirror/build/CLI cache or binary products"
+  },
+  "files": [
+    {
+      "path": "analysis.json",
+      "bytes": 11203,
+      "sha256": "8d2cb3ebcdd554a0e4276868303a6ddc50aa763377bb67cdd7a4cdad803781ff"
+    },
+    {
+      "path": "cleanup.json",
+      "bytes": 654,
+      "sha256": "05f99cac3d873f62c5522f34f06330505d0c34dd4ca4af5f55826b1dbd2e44fe"
+    },
+    {
+      "path": "paired\\report.json",
+      "bytes": 295435,
+      "sha256": "e26430399df9343b98d27c3d3ce058c3c5220b677aad950af5de7715f3449eb4"
+    },
+    {
+      "path": "products-primary.json",
+      "bytes": 3340,
+      "sha256": "c0c63338ed08d6fd7a7213fcc52e39253de53730b0d185ae5ca78368a2285943"
+    },
+    {
+      "path": "repeat-products-and-inputs.json",
+      "bytes": 4639,
+      "sha256": "b3c4b2e2b6ac36c2a8139d7a95e7b9c85cfc935cb3c87b12c0aaa7797dc93748"
+    },
+    {
+      "path": "repeat-raw4\\report.json",
+      "bytes": 63474,
+      "sha256": "957cf5b684e42e5b8b37f053ea25a888b4ddd8dedc70015fabb3a73dce60d2e9"
+    },
+    {
+      "path": "source-after-primary.json",
+      "bytes": 34433,
+      "sha256": "4e8e60aeb753fc44d3fe69d9442da7632e3fbb0bc6c608700fb465ea45df56c7"
+    },
+    {
+      "path": "source-before-primary.json",
+      "bytes": 34241,
+      "sha256": "1b010308d52da06e9a0e64918dd129c700d10d2f70e87f95cfe195c9553332ee"
+    },
+    {
+      "path": "storage.json",
+      "bytes": 740,
+      "sha256": "66f3516b0e12601bbc03f477777f30eadde9349c22c7026c0376da32a837310f"
+    }
+  ]
+}

@@ -1,0 +1,300 @@
+{
+  "status": "passed",
+  "stage": "Step2",
+  "baseline": "818e563bb78f8b943a4d6697a5e593473f0be8a8",
+  "costScope": "All",
+  "ledgers": [
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "ledger": "baseline/product-CoreCLR.json",
+      "sha256": "c1a2f195f56dd0b01a9d70ce2eade4e3a6fd15a60b47b01d560ec1de287f793c",
+      "sourceCount": 160,
+      "productCount": 11,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": false,
+      "warnings": 0,
+      "errors": 0,
+      "compileLog": "baseline/.work/baseline-CoreCLR-build.log",
+      "compileLogSha256": "69b28427fa3b5db162b078441817ad223f28cf1bdf6d5db7a7d5253d1bf86e69"
+    },
+    {
+      "variant": "baseline",
+      "runtime": "NativeAOT",
+      "ledger": "baseline/product-NativeAOT.json",
+      "sha256": "4c2c5fde139196f6768629d169435b4389890dfbf03fc49cd36abb2294a85ce9",
+      "sourceCount": 160,
+      "productCount": 4,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": false,
+      "warnings": 0,
+      "errors": 0,
+      "compileLog": "baseline/.work/baseline-NativeAOT-publish.log",
+      "compileLogSha256": "cb45cbf1d9424750d04487281fd5916c27eae171620aabc02884c51751d82c2d"
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "ledger": "candidate/product-CoreCLR.json",
+      "sha256": "49a6f8398b5a7d59304b6e123b70b285453d5708c47e10acfec54f66cab3e545",
+      "sourceCount": 160,
+      "productCount": 11,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": true,
+      "warnings": 0,
+      "errors": 0,
+      "compileLog": "candidate/.work/candidate-CoreCLR-build.log",
+      "compileLogSha256": "9721308ce1090d0cdbac3d5195188fead91db7d851076598be8fab23925f2f10"
+    },
+    {
+      "variant": "candidate",
+      "runtime": "NativeAOT",
+      "ledger": "candidate/product-NativeAOT.json",
+      "sha256": "958df7cf3f360eebab98e7b45e48a539765d24086934227ea95f59d1bf9bf9f5",
+      "sourceCount": 160,
+      "productCount": 4,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": true,
+      "warnings": 0,
+      "errors": 0,
+      "compileLog": "candidate/.work/candidate-NativeAOT-publish.log",
+      "compileLogSha256": "8cfdaf3ebf5ed5297ccc248c9cafc2fd8796e890e6f0d5c2e38c5b6adc990a94"
+    }
+  ],
+  "runs": [
+    {
+      "run": "final/verify/run.json",
+      "sha256": "2e59f7eb38ec3f34a8b0565e2f35cbe4b86dda02accf65770410cb74536cb749",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    },
+    {
+      "run": "final/cost/run.json",
+      "sha256": "a8d84134c7f25c54710d41d969779d83bec7611303b8eb64f5c2350ad20965d2",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    },
+    {
+      "run": "final-native/verify/run.json",
+      "sha256": "b52f4023162abb47ab3007c59d389c511453a4afe6825dc3a93d96719158597f",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    },
+    {
+      "run": "final-native/cost/run.json",
+      "sha256": "f86ee3c1b33b6c72d87af1d1f1df8b32dfd588c9ff3e4cfec5a6c9192dc42f88",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    }
+  ],
+  "commonDiagnosticUnchanged": true,
+  "changedProductionSources": [
+    {
+      "path": "src/Engine.Physics/RigidDynamicsWorld.cs",
+      "sha256": "12c907e733fd8eb86a5f328b6f5e68e4e281a4e6bee73b7efde43b2cbf7e1e8b"
+    },
+    {
+      "path": "src/Engine.Physics/RigidSolverJobs.cs",
+      "sha256": "a8b7e1f27c14af6e86d540ad14cbe58922d5dbeabef42e4224e5cda54413b3ae"
+    },
+    {
+      "path": "src/Engine.Physics/RigidVelocityColumnSolve.cs",
+      "sha256": "a03a0df67e02bbf3605ee816da3927e6a4c422e28f82cede68e06f58b7ff388b"
+    },
+    {
+      "path": "src/Engine.Physics/RigidVelocitySolveWorkspace.cs",
+      "sha256": "0ce3bd8ed47949aa94f4fdfbc0126bbfb5baefdc0b2324b0c3ca1b0295548a9f"
+    }
+  ],
+  "rootFreezeSHAEqual": true,
+  "worldChecks": [
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "checks": 121,
+      "commonAuthorityEntries": 29
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "checks": 121,
+      "commonAuthorityEntries": 29
+    },
+    {
+      "variant": "baseline",
+      "runtime": "NativeAOT",
+      "checks": 121,
+      "commonAuthorityEntries": 29
+    },
+    {
+      "variant": "candidate",
+      "runtime": "NativeAOT",
+      "checks": 121,
+      "commonAuthorityEntries": 29
+    }
+  ],
+  "fullSaveEventsCrossRuntimeAuthorityEqual": true,
+  "completeCostSaveEventsCrossRuntimeAuthorityEqual": true,
+  "commonCostCells": 3,
+  "cost": [
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "workers": 0,
+      "meanMilliseconds": 42.126028125,
+      "p95Milliseconds": 57.0695,
+      "maxMilliseconds": 60.1518,
+      "allocatedBytesPerTick": 10430711,
+      "Gen2": 54,
+      "exceed15_625": 32,
+      "allUntimedReplayNarrowphaseAdopted": false
+    },
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "workers": 4,
+      "meanMilliseconds": 46.777746875,
+      "p95Milliseconds": 49.3661,
+      "maxMilliseconds": 50.5141,
+      "allocatedBytesPerTick": 10765914.25,
+      "Gen2": 25,
+      "exceed15_625": 32,
+      "allUntimedReplayNarrowphaseAdopted": false
+    },
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "meanMilliseconds": 15.628512499999998,
+      "p95Milliseconds": 20.489,
+      "maxMilliseconds": 32.904,
+      "allocatedBytesPerTick": 13462083,
+      "Gen2": 24,
+      "exceed15_625": 5,
+      "allUntimedReplayNarrowphaseAdopted": true
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "workers": 0,
+      "meanMilliseconds": 39.40655000000001,
+      "p95Milliseconds": 53.2965,
+      "maxMilliseconds": 54.5368,
+      "allocatedBytesPerTick": 10131218,
+      "Gen2": 54,
+      "exceed15_625": 32,
+      "allUntimedReplayNarrowphaseAdopted": false
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "workers": 4,
+      "meanMilliseconds": 46.13659999999999,
+      "p95Milliseconds": 52.8612,
+      "maxMilliseconds": 56.1869,
+      "allocatedBytesPerTick": 10466014.5,
+      "Gen2": 20,
+      "exceed15_625": 32,
+      "allUntimedReplayNarrowphaseAdopted": false
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "meanMilliseconds": 15.518453124999999,
+      "p95Milliseconds": 24.3547,
+      "maxMilliseconds": 28.6546,
+      "allocatedBytesPerTick": 13161768.75,
+      "Gen2": 24,
+      "exceed15_625": 4,
+      "allUntimedReplayNarrowphaseAdopted": true
+    },
+    {
+      "variant": "baseline",
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "workers": 0,
+      "meanMilliseconds": 79.48799374999999,
+      "p95Milliseconds": 85.5877,
+      "maxMilliseconds": 89.1582,
+      "allocatedBytesPerTick": 10363716.5,
+      "Gen2": 54,
+      "exceed15_625": 32,
+      "allUntimedReplayNarrowphaseAdopted": false
+    },
+    {
+      "variant": "baseline",
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "workers": 4,
+      "meanMilliseconds": 88.97413437499999,
+      "p95Milliseconds": 95.7931,
+      "maxMilliseconds": 109.5214,
+      "allocatedBytesPerTick": 10698631,
+      "Gen2": 30,
+      "exceed15_625": 32,
+      "allUntimedReplayNarrowphaseAdopted": false
+    },
+    {
+      "variant": "baseline",
+      "runtime": "NativeAOT",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "meanMilliseconds": 28.516025000000006,
+      "p95Milliseconds": 45.0143,
+      "maxMilliseconds": 66.1848,
+      "allocatedBytesPerTick": 13348924,
+      "Gen2": 25,
+      "exceed15_625": 32,
+      "allUntimedReplayNarrowphaseAdopted": true
+    },
+    {
+      "variant": "candidate",
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "workers": 0,
+      "meanMilliseconds": 79.682890625,
+      "p95Milliseconds": 87.7543,
+      "maxMilliseconds": 92.7245,
+      "allocatedBytesPerTick": 10063066.5,
+      "Gen2": 54,
+      "exceed15_625": 32,
+      "allUntimedReplayNarrowphaseAdopted": false
+    },
+    {
+      "variant": "candidate",
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "workers": 4,
+      "meanMilliseconds": 87.65398749999997,
+      "p95Milliseconds": 92.7429,
+      "maxMilliseconds": 98.2372,
+      "allocatedBytesPerTick": 10399205.25,
+      "Gen2": 29,
+      "exceed15_625": 32,
+      "allUntimedReplayNarrowphaseAdopted": false
+    },
+    {
+      "variant": "candidate",
+      "runtime": "NativeAOT",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "meanMilliseconds": 26.567012499999997,
+      "p95Milliseconds": 27.9371,
+      "maxMilliseconds": 29.927,
+      "allocatedBytesPerTick": 13048429.5,
+      "Gen2": 24,
+      "exceed15_625": 32,
+      "allUntimedReplayNarrowphaseAdopted": true
+    }
+  ],
+  "foregroundRunsEnded": true,
+  "furtherRunsPlanned": false,
+  "scope": "Step2 private tick-buffer/canonical-row/bounded endpoint/view reuse only, four production SHA match root freeze, immutable accepted Step1 commit baseline and unchanged common Stage15 helper/probe. Five World fixtures121checks in every product, all29 Save/event authority entries match old/new Core/Native. One All cost pair per runtime with warm32/measured32 dense serial/denseJobs4/movingJobs4. Complete initial/warm/final Save and untimed same-route/serial replay events match every cell across all four products; moving replay Narrowphase adopts every Tick. Measured loop excludes getter/Save/JSON/metadata/replay. All allocation reductions and mean/p95/max/Gen2 outcomes retained, including Core p95 and Native serial regressions. Native explicitly root-authorized after Core mean/alloc results; no repeat search, phase profile, early-exit/old143/Numeric/Session/GPU/Console/SDK/full solution or64Hz stability certification."
+}

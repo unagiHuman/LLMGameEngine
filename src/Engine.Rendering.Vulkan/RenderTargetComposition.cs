@@ -367,6 +367,9 @@ public sealed class RenderCompositionDeclaration
     }
     private void ValidatePlan(ColorPipelinePlan plan)
     {
+        if(Profile.Target=="webgpu" && (plan.ResourceProfile==RenderResourceProfile.DeviceBudget
+            || plan.Passes.Any(p=>p.Shader?.Program.Capacity==ShaderCapacity.DeviceBudget)))
+            throw new RenderContractException("WEBGPU_DEVICE_BUDGET_UNSUPPORTED", "DeviceBudgetはVulkan専用です。WebGPUのdevice limitsと予算は未接続です。");
         var generic=plan.Passes.SelectMany(p=>p.Samples.Values).Where(s=>s.ShadowProducer is not null).Select(s=>s.ShadowProducer!).GroupBy(s=>s.Id,StringComparer.Ordinal).ToArray();
         if(generic.Length>RenderDirectionalShadow.MaximumMaps)throw new RenderContractException("RENDER_SHADOW_CAPACITY");
         if(generic.Any(g=>g.Select(s=>s.ContentSha256).Distinct(StringComparer.Ordinal).Count()!=1))throw new RenderContractException("COLOR_SHADOW_PRODUCER_REQUIRED");
@@ -454,7 +457,7 @@ public sealed class RenderTargetCompositionBuilder
         if(forward is null)throw new RenderContractException("TARGET_FORWARD_REQUIRED");ArgumentNullException.ThrowIfNull(profile);ArgumentNullException.ThrowIfNull(capabilities);
         var requested=requirements?.ToArray()??[new("geometry",true,[deferred is null?"forward-v1":"deferred-surface-v1"]),new("bloom",false,["bloom-v1","omit"]),new("anti-aliasing",false,["fxaa-v1","omit"])];
         var original=Colors.BuildLinear(linearOutput);
-        if(deferred is not null)original=new(original.Passes,original.OutputResource,original.Histories,original.Buffers,original.StorageBufferBudget,original.Images,original.ResourceProfile,original.GeometryInputs,original.MaterialInputs){Deferred=deferred};
+        if(deferred is not null)original=new(original.Passes,original.OutputResource,original.Histories,original.Buffers,original.StorageBufferBudget,original.Images,original.ResourceProfile,original.GeometryInputs,original.MaterialInputs,original.BudgetPolicy){Deferred=deferred};
         return CompileOriginal(forward,scene!,view!,original,profile,capabilities,requested);
     }
     /// <summary>Recompile only explicitly profile-owned effects. Authored shaders, bindings and history stores are retained.</summary>
@@ -462,7 +465,7 @@ public sealed class RenderTargetCompositionBuilder
     {
         ArgumentNullException.ThrowIfNull(plan);var declaration=plan.Composition??throw new RenderContractException("TARGET_DECLARATION_REQUIRED");
         var tone=plan.Passes.Single(p=>p.Id=="user-target-tone");var bloom=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-bloom");
-        var original=new ColorPipelinePlan(plan.Passes.Where(p=>p.Id is not("user-target-bloom" or "user-target-tone" or "user-target-fxaa")),bloom?.Input??tone.Input,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs){Deferred=plan.Deferred};
+        var original=new ColorPipelinePlan(plan.Passes.Where(p=>p.Id is not("user-target-bloom" or "user-target-tone" or "user-target-fxaa")),bloom?.Input??tone.Input,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs,plan.BudgetPolicy){Deferred=plan.Deferred};
         return CompileOriginal(declaration.ForwardId,declaration.SceneId,declaration.ViewId,original,profile,capabilities,declaration.Requirements);
     }
     private static ColorPipelinePlan CompileOriginal(string forward,string scene,string view,ColorPipelinePlan original,RenderTargetProfile profile,RenderDeviceCapabilities capabilities,RenderRequirement[] requested)
@@ -491,6 +494,6 @@ public sealed class RenderTargetCompositionBuilder
             error.Data["previousWorldFallback"]=previousWorld;error.Data["surface"]=surface;error.Data["motion"]=motion;error.Data["shadowMaps"]=shadowMaps;
             throw error;
         }
-        var plan=new ColorPipelinePlan(passes,output,original.Histories,original.Buffers,original.StorageBufferBudget,original.Images,original.ResourceProfile,original.GeometryInputs,original.MaterialInputs){Deferred=original.Deferred};return new(passes,output,original.Histories,original.Buffers,original.StorageBufferBudget,original.Images,original.ResourceProfile,original.GeometryInputs,original.MaterialInputs){Deferred=original.Deferred,Composition=new(forward,scene,view,profile,capabilities,requested,plan)};
+        var plan=new ColorPipelinePlan(passes,output,original.Histories,original.Buffers,original.StorageBufferBudget,original.Images,original.ResourceProfile,original.GeometryInputs,original.MaterialInputs,original.BudgetPolicy){Deferred=original.Deferred};return new(passes,output,original.Histories,original.Buffers,original.StorageBufferBudget,original.Images,original.ResourceProfile,original.GeometryInputs,original.MaterialInputs,original.BudgetPolicy){Deferred=original.Deferred,Composition=new(forward,scene,view,profile,capabilities,requested,plan)};
     }
 }

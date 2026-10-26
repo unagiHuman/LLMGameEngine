@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "runId": "efb82324a6686ce7586db75459873e0092bd80613d759f85173cacd53c36c147",
+  "taskId": "m1-collect",
+  "purpose": "NegativeControl",
+  "status": "failed",
+  "startedAt": "2026-10-25T03:59:15.7521333+00:00",
+  "endedAt": "2026-10-25T03:59:30.8999276+00:00",
+  "elapsedSeconds": 15.1477943,
+  "completed": false,
+  "checks": {
+    "integrity": "passed",
+    "build": {
+      "passed": false,
+      "log": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-eval\\artifacts\\llm-minigame-eval\\runs\\efb82324a6686ce7586db75459873e0092bd80613d759f85173cacd53c36c147\\attempt-1\\build.log",
+      "exitCode": 1,
+      "warnings": 0,
+      "timedOut": false
+    },
+    "headless": "not-run",
+    "replay": "not-run",
+    "capture": "unverified: GPU check not requested"
+  },
+  "buildFailures": 1,
+  "buildAttempts": 1,
+  "checkerInvocations": 0,
+  "changedFiles": 1,
+  "linesAdded": 2,
+  "linesRemoved": 0,
+  "humanIntervention": "Unknown",
+  "tokens": null,
+  "tokenReason": "Agent token telemetry was not supplied.",
+  "manifestSha256": "2151c48bcd30797c34c1a80488e23b4854b47656f5bba63ddb0b238d4e07823a",
+  "sdkManifestSha256": "6faceb2e6496b253db5197fc27c82aea023576b6756d94b77ad7ec53d58098b6",
+  "workspace": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-eval\\artifacts\\llm-minigame-workspaces\\measurement-v1",
+  "counterScope": "All Build/Check/Finish calls through this harness, including agent Check calls. Direct external builds cannot be observed.",
+  "binaryChangedFiles": 0
+}

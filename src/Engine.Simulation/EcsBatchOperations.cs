@@ -49,6 +49,41 @@ public sealed partial class EcsWorld
         finally { _executing = false; }
     }
 
+    /// <summary>Atomically destroys full handles in input order. Every deletion keeps
+    /// its own reference boundary: a later deletion cannot repair an earlier unresolved
+    /// reference. Duplicate handles retain the single-Destroy stale-handle diagnostic.</summary>
+    public void DestroyEntities(IEnumerable<EcsEntityHandle> handles)
+    {
+        Outside(); ArgumentNullException.ThrowIfNull(handles); _executing = true;
+        try
+        {
+            var owned = handles.Take(EntityCapacity + 1).ToArray();
+            if (owned.Length > EntityCapacity) throw new EcsException("ECS_DESTROY_COUNT");
+            var candidate = _state.Copy(); bool references = HasEntityReferences(candidate);
+            foreach (var handle in owned)
+            {
+                Destroy(candidate, handle);
+                // Reference-free deletion cannot invalidate another value. With
+                // references, preserve the complete single-Destroy boundary check.
+                if (references) ValidateStorage(candidate);
+            }
+            // Entity encoding shrinks by at least 44 bytes while the free list
+            // grows by four, so accepted size cannot overflow at a delete prefix.
+            Publish(candidate);
+        }
+        finally { _executing = false; }
+    }
+
+    internal bool AcceptedHasEntityReferencesForOwner() { Outside(); return HasEntityReferences(_state); }
+    private static bool HasEntityReferences(Storage storage)
+    {
+        foreach (var set in storage.Components.Values.Where(set => !set.IsNumeric))
+            foreach (var entry in set)
+                foreach (var field in entry.Value.FieldSpan)
+                    if (field.Value.Reference is not null) return true;
+        return false;
+    }
+
     /// <summary>Atomically accepts owned immutable commands in input order, checking syntax
     /// and current full handles against this accepted state. Like the single Queue methods,
     /// structural effects are applied only by the next Step. The allocator, RNG and all

@@ -1,5 +1,6 @@
 using Engine.Core.Jobs;
 using Engine.Core.Numerics.Prototypes;
+using Engine.Core.Timing;
 using System.Text.Json;
 
 namespace Engine.Gameplay.Browser;
@@ -16,7 +17,13 @@ public sealed class BrowserGame : IDisposable
     private int drive;
     private long sequence;
     private GameSession session;
+    private FixedStepLoop? fixedLoop;
+    private readonly Func<bool> fixedUpdate;
+    private long lastFrameTimestamp;
+    private int frameDrive;
+    private int pendingGatePresses;
     public GameState State => session.State;
+    public int FixedTicksPerSecond => session.FixedTicksPerSecond;
     public const int InstanceFloats = 40;
     public const int MaximumInstances = 32;
     public readonly float[] Frame = new float[4 + MaximumInstances * InstanceFloats];
@@ -28,6 +35,7 @@ public sealed class BrowserGame : IDisposable
         var prefab = JsonSerializer.Deserialize(prefabJson, GameJson.Default.GamePrefab) ?? throw new GameException("GAME_PREFAB");
         scene = ScenePrefab.Instantiate(prefab, sceneId, assetHash, []);
         session = new(module, scene, EmptyTape(), liveInput: true);
+        fixedUpdate = TryFixedUpdate;
         RefreshFrame();
     }
     private InputTape EmptyTape() => new(1, InputRouter.Default, router.BindingSha256, [], []);
@@ -44,16 +52,65 @@ public sealed class BrowserGame : IDisposable
             if (!reset.Applied) return reset;
             session = nextSession; router = nextRouter;
             raw.Clear(); frames.Clear(); sequence = 0; drive = 0;
+            RebaseFixedUpdates();
             RefreshFrame(); return reset;
         }
+        string phase = session.State.Phase;
         var result = session.Handle(new(session.NextUiSequence, action, value));
+        if (result.Applied && phase != session.State.Phase) RebaseFixedUpdates();
         RefreshFrame(); return result;
     }
+    /// <summary>One render-frame notification. The engine owns all fixed updates and input-edge consumption.</summary>
+    public FixedStepFrame AdvanceFrame(double timestampMilliseconds, int requestedDrive, bool gate, bool suspended = false)
+    {
+        if (!double.IsFinite(timestampMilliseconds) || timestampMilliseconds < 0)
+            throw new ArgumentOutOfRangeException(nameof(timestampMilliseconds));
+        long timestamp = checked((long)Math.Floor(timestampMilliseconds * 1000d));
+        if (requestedDrive is < -1 or > 1) throw new GameException("INPUT_RANGE");
+        if (fixedLoop is not null && timestamp < lastFrameTimestamp)
+            throw new ArgumentOutOfRangeException(nameof(timestampMilliseconds), "FIXED_STEP_CLOCK_REVERSED");
+        bool stopped = suspended || session.State.Phase != "playing";
+        if (fixedLoop is null || fixedLoop.TickHz != session.FixedTicksPerSecond)
+        {
+            fixedLoop = new(1_000_000, session.FixedTicksPerSecond);
+            fixedLoop.Reset(timestamp, paused: stopped);
+        }
+        lastFrameTimestamp = timestamp;
+        if (stopped)
+        {
+            pendingGatePresses = 0; fixedLoop.Pause(timestamp);
+            return fixedLoop.Advance(timestamp, session.FixedTicksPerSecond, fixedUpdate);
+        }
+        if (fixedLoop.IsPaused) fixedLoop.Resume(timestamp);
+        if (gate && pendingGatePresses == 31) throw new GameException("INPUT_FRAME_SCHEMA");
+        frameDrive = requestedDrive; if (gate) pendingGatePresses++;
+        var frame = fixedLoop.Advance(timestamp, session.FixedTicksPerSecond, fixedUpdate);
+        if (session.State.Phase != "playing") { pendingGatePresses = 0; fixedLoop.Pause(timestamp); }
+        if (frame.StepCount != 0 || session.State.Phase != "playing") RefreshFrame();
+        return frame;
+    }
+    private bool TryFixedUpdate()
+    {
+        if (!TickCore(frameDrive, pendingGatePresses, refresh: false)) return false;
+        pendingGatePresses = 0; return true;
+    }
+    private void RebaseFixedUpdates() { fixedLoop = null; pendingGatePresses = 0; }
+    /// <summary>Explicit single-step diagnostic API, independent of wall-clock scheduling.</summary>
     public void Tick(int requestedDrive, bool gate)
     {
+        TickCore(requestedDrive, gate ? 1 : 0, refresh: true);
+        RebaseFixedUpdates();
+    }
+    private bool TickCore(int requestedDrive, int gatePresses, bool refresh)
+    {
         if (requestedDrive is < -1 or > 1) throw new GameException("INPUT_RANGE");
-        if (session.State.Phase != "playing") return;
-        if (session.State.Tick >= 4096) { Action("pause"); return; }
+        if (session.State.Phase != "playing") return false;
+        if (session.State.Tick >= 4096)
+        { session.Handle(new(session.NextUiSequence, "pause")); if (refresh) RefreshFrame(); return false; }
+        int rawCount = raw.Count, frameCount = frames.Count, oldDrive = drive;
+        long oldSequence = sequence;
+        try
+        {
         long tick = session.State.Tick + 1;
         var events = new List<ActionEvent>();
         void Capture(string control, int value, string edge)
@@ -62,13 +119,22 @@ public sealed class BrowserGame : IDisposable
             raw.Add(packet); var routed = router.Route(packet); if (routed is not null) events.Add(routed);
         }
         if (drive != requestedDrive) { Capture("right", requestedDrive, requestedDrive == 0 ? "up" : "sample"); drive = requestedDrive; }
-        if (gate) { Capture("gate", 1, "down"); Capture("gate", 0, "up"); }
+        for (int press = 0; press < gatePresses; press++) { Capture("gate", 1, "down"); Capture("gate", 0, "up"); }
         frames.Add(new(tick, [..events]));
         var tape = new InputTape(1, InputRouter.Default, router.BindingSha256, [..raw], [..frames]);
         var graph = new JobGraph();
-        var step = graph.Add(() => { var result = session.StepLive(tape); if (!result.Applied) throw new GameException(result.Code ?? "GAME_STEP"); });
-        graph.Add(RefreshFrame, step);
+        graph.Add(() => { var result = session.StepLive(tape); if (!result.Applied) throw new GameException(result.Code ?? "GAME_STEP"); });
         scheduler.Schedule(graph).Complete();
+        }
+        catch
+        {
+            raw.RemoveRange(rawCount, raw.Count - rawCount); frames.RemoveRange(frameCount, frames.Count - frameCount);
+            sequence = oldSequence; drive = oldDrive; router = new(InputRouter.Default);
+            foreach (var packet in raw) router.Route(packet);
+            throw;
+        }
+        if (refresh) RefreshFrame();
+        return true;
     }
     public string Save() => JsonSerializer.Serialize(session.Snapshot(), GameJson.Default.GameSave);
     public string CanonicalState() => GameFormat.Canonical(session.State);
@@ -83,6 +149,7 @@ public sealed class BrowserGame : IDisposable
             foreach (var packet in tape.RawPackets) router.Route(packet);
             raw.Clear(); raw.AddRange(tape.RawPackets); frames.Clear(); frames.AddRange(tape.Frames);
             sequence = router.Sequence; drive = Math.Sign(session.State.HeldDriveRaw);
+            RebaseFixedUpdates();
         }
         RefreshFrame(); return result;
     }

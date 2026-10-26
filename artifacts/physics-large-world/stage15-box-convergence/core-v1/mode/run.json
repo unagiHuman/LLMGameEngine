@@ -1,0 +1,44 @@
+{
+  "status": "failed",
+  "failure": "Step3 complete default32Tick authority is missing",
+  "action": "Mode",
+  "variant": "Both",
+  "runtime": "CoreCLR",
+  "gitHead": "227333c617f166659f57a3e5e958d75c2ec5dc3b",
+  "stage": "Step3",
+  "costScope": "All",
+  "requestedBaseline": "227333c617f166659f57a3e5e958d75c2ec5dc3b",
+  "baseline": "227333c617f166659f57a3e5e958d75c2ec5dc3b",
+  "commands": [
+    {
+      "name": "CoreCLR-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-box-convergence\\baseline\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "position15",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-box-convergence\\core-v1\\mode\\CoreCLR\\baseline\\result"
+      ],
+      "exitCode": 1,
+      "elapsedMilliseconds": 3341.5855
+    }
+  ],
+  "results": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "report": "core-v1/mode/CoreCLR/baseline/result/report.json",
+      "reportSha256": "8f6ca1a24023808b5f79d8ac94cd46397f2a3c2c823260ad6ea908125733fd79",
+      "productLedgerSha256": "a55a5746e03e982971e75990104a3d028c5bac95dc44dca28602a1acaa25d533",
+      "sourceAndProductHeld": true,
+      "status": "failed",
+      "authorityEqual": false
+    }
+  ],
+  "scope": "Stage15 Step3 explicit bounded Box/Plane position mode. Five-engine closure compiles Session but runs only commondefault29 and new default32Tick195 authority/candidate-only mode quality, workers1/2/4 exact traces, midpoint Load/Fork/profile and one real transactional Session. Candidate Core mode must execute and pass immutable bounds before Native or Cost. A valid failed quality report plus source/product identities is retained and stops further work. Core dense/moving Jobs4 and Native dense Jobs4 cost are a single warm32/measured32 pair; baseline default and candidate mode are not required to equal numerically. Each mode full replay must equal itself and Core/AOT present cells compare within each variant. No broad Session suite. Same frozen source/Product SHA, offline builds/analyzers, portable AOT, explicit root Native permission, warm32/measured32 natural GC/JIT, Save/getters/JSON/reflection/metrics outside timed window. No old143/Legacy/Phase/Numeric/GPU/Console/SDK/full solution, forced GC/JIT or repeated search for favorable cost."
+}

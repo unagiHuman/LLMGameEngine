@@ -1,0 +1,254 @@
+{
+  "status": "passed",
+  "stage": "Step1",
+  "baseline": "40ebf13c77d9fa2f571339f8677db2642b76b86d",
+  "currentGitHead": "40ebf13c77d9fa2f571339f8677db2642b76b86d",
+  "candidateCurrentSourceHeld": true,
+  "candidateCurrentSourceMismatches": [],
+  "fullAuthorityEqualAcrossFourProducts": true,
+  "commonAuthorityCount": 92,
+  "checks": [
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "sourceCount": 162,
+      "productCount": 11,
+      "sourceHeld": true,
+      "productHeld": true,
+      "sourceMismatches": [],
+      "productMismatches": []
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "sourceCount": 163,
+      "productCount": 11,
+      "sourceHeld": true,
+      "productHeld": true,
+      "sourceMismatches": [],
+      "productMismatches": []
+    },
+    {
+      "variant": "baseline",
+      "runtime": "NativeAOT",
+      "sourceCount": 162,
+      "productCount": 4,
+      "sourceHeld": true,
+      "productHeld": true,
+      "sourceMismatches": [],
+      "productMismatches": []
+    },
+    {
+      "variant": "candidate",
+      "runtime": "NativeAOT",
+      "sourceCount": 163,
+      "productCount": 4,
+      "sourceHeld": true,
+      "productHeld": true,
+      "sourceMismatches": [],
+      "productMismatches": []
+    }
+  ],
+  "cells": [
+    {
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "workers": 0,
+      "oldMeanMilliseconds": 41.627412500000005,
+      "newMeanMilliseconds": 40.76941562499999,
+      "meanChangePercent": -2.0611342946189937,
+      "oldP95Milliseconds": 55.6891,
+      "newP95Milliseconds": 53.7305,
+      "oldMaxMilliseconds": 56.7541,
+      "newMaxMilliseconds": 64.5112,
+      "oldAllocatedBytesPerTick": 10131065.5,
+      "newAllocatedBytesPerTick": 10122723.5,
+      "allocationChangeBytesPerTick": -8342.0,
+      "oldBudgetExceeds": 32,
+      "newBudgetExceeds": 32
+    },
+    {
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "workers": 4,
+      "oldMeanMilliseconds": 46.67929375,
+      "newMeanMilliseconds": 45.232046874999995,
+      "meanChangePercent": -3.100404395042944,
+      "oldP95Milliseconds": 48.0362,
+      "newP95Milliseconds": 47.599,
+      "oldMaxMilliseconds": 50.2776,
+      "newMaxMilliseconds": 52.6191,
+      "oldAllocatedBytesPerTick": 10465598,
+      "newAllocatedBytesPerTick": 10457448.75,
+      "allocationChangeBytesPerTick": -8149.25,
+      "oldBudgetExceeds": 32,
+      "newBudgetExceeds": 32
+    },
+    {
+      "runtime": "CoreCLR",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "oldMeanMilliseconds": 58.573899999999995,
+      "newMeanMilliseconds": 55.13135624999999,
+      "meanChangePercent": -5.877265727568092,
+      "oldP95Milliseconds": 61.4987,
+      "newP95Milliseconds": 58.1643,
+      "oldMaxMilliseconds": 62.0909,
+      "newMaxMilliseconds": 58.5638,
+      "oldAllocatedBytesPerTick": 9681249.75,
+      "newAllocatedBytesPerTick": 9650364.25,
+      "allocationChangeBytesPerTick": -30885.5,
+      "oldBudgetExceeds": 32,
+      "newBudgetExceeds": 32
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "workers": 0,
+      "oldMeanMilliseconds": 78.02249687499999,
+      "newMeanMilliseconds": 81.853503125,
+      "meanChangePercent": 4.910130287342218,
+      "oldP95Milliseconds": 81.6485,
+      "newP95Milliseconds": 102.9041,
+      "oldMaxMilliseconds": 90.4387,
+      "newMaxMilliseconds": 117.305,
+      "oldAllocatedBytesPerTick": 10063151.25,
+      "newAllocatedBytesPerTick": 10053651,
+      "allocationChangeBytesPerTick": -9500.25,
+      "oldBudgetExceeds": 32,
+      "newBudgetExceeds": 32
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "workers": 4,
+      "oldMeanMilliseconds": 89.7171125,
+      "newMeanMilliseconds": 99.46214687499999,
+      "meanChangePercent": 10.8619572157987,
+      "oldP95Milliseconds": 92.0114,
+      "newP95Milliseconds": 121.0692,
+      "oldMaxMilliseconds": 92.0975,
+      "newMaxMilliseconds": 155.679,
+      "oldAllocatedBytesPerTick": 10399378.75,
+      "newAllocatedBytesPerTick": 10390661.5,
+      "allocationChangeBytesPerTick": -8717.25,
+      "oldBudgetExceeds": 32,
+      "newBudgetExceeds": 32
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "oldMeanMilliseconds": 122.68811562499998,
+      "newMeanMilliseconds": 115.71410625,
+      "meanChangePercent": -5.684339790755488,
+      "oldP95Milliseconds": 158.3,
+      "newP95Milliseconds": 154.3743,
+      "oldMaxMilliseconds": 166.2653,
+      "newMaxMilliseconds": 165.6126,
+      "oldAllocatedBytesPerTick": 9655517.5,
+      "newAllocatedBytesPerTick": 9623562.25,
+      "allocationChangeBytesPerTick": -31955.25,
+      "oldBudgetExceeds": 32,
+      "newBudgetExceeds": 32
+    }
+  ],
+  "raw": [
+    {
+      "path": "core-audit.json",
+      "bytes": 4241,
+      "sha256": "ae22a3ab3bab8538ca702d0825eb99aac6ebaa3623c89682591f91ef2f2fd4c9"
+    },
+    {
+      "path": "build-CoreCLR-final.json",
+      "bytes": 6647,
+      "sha256": "5c0e020b801f73c81a8e6a5a206a2d34a0dbc630ef6def310eb4b64ed30c29eb"
+    },
+    {
+      "path": "build-NativeAOT-native.json",
+      "bytes": 6680,
+      "sha256": "8df0ae1bd9a48f4646e59d0c3bdc38348b479e1c981c2900a2b37a59a5115b1b"
+    },
+    {
+      "path": "baseline/product-CoreCLR.json",
+      "bytes": 35561,
+      "sha256": "e413c106f38358d0fc08b3695f203c3a78014f8a14db50c5ff4115ac5489f24a"
+    },
+    {
+      "path": "candidate/product-CoreCLR.json",
+      "bytes": 35764,
+      "sha256": "7a576af55a620daf8e6a004d42598788a634a4a22d2092bd6715ec3bc24be8bd"
+    },
+    {
+      "path": "baseline/product-NativeAOT.json",
+      "bytes": 34471,
+      "sha256": "8351282584229695047d4ae6132a2d594c81b298acea085b8b4507230e007227"
+    },
+    {
+      "path": "candidate/product-NativeAOT.json",
+      "bytes": 34677,
+      "sha256": "65cc843abd67f7af871604c17954cd1fd6f57c5913bc4c297b58b9a704781d41"
+    },
+    {
+      "path": "final/verify/run.json",
+      "bytes": 3275,
+      "sha256": "cdc81ebe043f325c105b2881723dffb322557640d6e4e8a7d3a14c50c9de52dd"
+    },
+    {
+      "path": "final/verify/CoreCLR/baseline/result/report.json",
+      "bytes": 58326,
+      "sha256": "70ce554593094ad839ba14bf504b504535ca12573edb107c4ff1ccbfd1cb17c7"
+    },
+    {
+      "path": "final/verify/CoreCLR/candidate/result/report.json",
+      "bytes": 59514,
+      "sha256": "c8893280b7b089bce7c5c8aabd094a43df0bd2fe1be145515e5045e705acabaf"
+    },
+    {
+      "path": "final/cost/run.json",
+      "bytes": 3275,
+      "sha256": "35de61ea1494a93d48c39515845620878e8b01acb6bcd907ccb12f2745a05750"
+    },
+    {
+      "path": "final/cost/CoreCLR/baseline/result/report.json",
+      "bytes": 20056,
+      "sha256": "39bd8cd45904c0d4987eae4df9a0b1091d436cf0cc6e492eda08344fe950cf9f"
+    },
+    {
+      "path": "final/cost/CoreCLR/candidate/result/report.json",
+      "bytes": 20066,
+      "sha256": "eebdb3530cc65dc33e35cd43f6d804d64c1b38fc02d8e1a0cca7cd25d7b2f27d"
+    },
+    {
+      "path": "native/verify/run.json",
+      "bytes": 3069,
+      "sha256": "283a6424fc4b5f10676b1a73d84fe4ca0967a51ebe596b832dec1abdc4f7396d"
+    },
+    {
+      "path": "native/verify/NativeAOT/baseline/result/report.json",
+      "bytes": 58331,
+      "sha256": "7c61bc71492c7686ed42d9108ad15d84c7df42b67d611a4db0fc939bbfcba429"
+    },
+    {
+      "path": "native/verify/NativeAOT/candidate/result/report.json",
+      "bytes": 59519,
+      "sha256": "05ae3241b487d07d2931f54eb1a929b5e5cf26a0f9a243b4708e1e6dca0e209c"
+    },
+    {
+      "path": "native/cost/run.json",
+      "bytes": 3069,
+      "sha256": "f4cc8188f99e35460e53bd5236497b6c8048048e9fa3ef32bc1b0a2fdac4caeb"
+    },
+    {
+      "path": "native/cost/NativeAOT/baseline/result/report.json",
+      "bytes": 20087,
+      "sha256": "a3673ce9a2ef38006c77391edd1b2dccd0087e1f725a70de91ad98c883428e24"
+    },
+    {
+      "path": "native/cost/NativeAOT/candidate/result/report.json",
+      "bytes": 20108,
+      "sha256": "2e57b9c577b5f519d3168255655bf41e5d963daac1dfd5180d03c5a56f66537b"
+    }
+  ],
+  "scope": "Sequential authorized one Core pair then one Native pair, same frozen mirrors. Both runtimes132/159 focused checks,92fullSave/event/contact authority hashes equal. Runtime cost gates compare exact initial/start/finalSave and complete untimed events for all common cells; measured endpoints equal full serial and route replay. Portable x64 AOT, analyzers on, offline restore, direct known require_escalated NativeBuild succeeded with no taskhost failure. Core all mean improved; Native serial/Jobs regressions retained. All32Tick budget exceeds; no general64Hz, repeated favorable timing or prior suite. Production adoption decision remains parent-owned."
+}

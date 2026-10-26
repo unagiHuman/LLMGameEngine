@@ -1,0 +1,157 @@
+{
+  "case": "burst1000",
+  "processId": 27308,
+  "exitCode": 0,
+  "wallMilliseconds": 31732.1977,
+  "sampledPrivatePeakBytes": 70234112,
+  "sampleCount": 29,
+  "intervalSeconds": 1,
+  "samples": [
+    {
+      "parentElapsedSeconds": 2.0265182,
+      "privateMemoryBytes": 70234112,
+      "workingSetBytes": 90394624
+    },
+    {
+      "parentElapsedSeconds": 3.0424899,
+      "privateMemoryBytes": 64229376,
+      "workingSetBytes": 84471808
+    },
+    {
+      "parentElapsedSeconds": 4.0483776,
+      "privateMemoryBytes": 54181888,
+      "workingSetBytes": 75751424
+    },
+    {
+      "parentElapsedSeconds": 5.0596367,
+      "privateMemoryBytes": 45084672,
+      "workingSetBytes": 66125824
+    },
+    {
+      "parentElapsedSeconds": 6.0676069,
+      "privateMemoryBytes": 42885120,
+      "workingSetBytes": 64143360
+    },
+    {
+      "parentElapsedSeconds": 7.0929175,
+      "privateMemoryBytes": 41209856,
+      "workingSetBytes": 62992384
+    },
+    {
+      "parentElapsedSeconds": 8.0949837,
+      "privateMemoryBytes": 45441024,
+      "workingSetBytes": 66760704
+    },
+    {
+      "parentElapsedSeconds": 9.1098497,
+      "privateMemoryBytes": 43384832,
+      "workingSetBytes": 63959040
+    },
+    {
+      "parentElapsedSeconds": 10.1162773,
+      "privateMemoryBytes": 42020864,
+      "workingSetBytes": 62926848
+    },
+    {
+      "parentElapsedSeconds": 11.1257727,
+      "privateMemoryBytes": 42020864,
+      "workingSetBytes": 62926848
+    },
+    {
+      "parentElapsedSeconds": 12.1338193,
+      "privateMemoryBytes": 39051264,
+      "workingSetBytes": 60293120
+    },
+    {
+      "parentElapsedSeconds": 13.1423297,
+      "privateMemoryBytes": 45056000,
+      "workingSetBytes": 65794048
+    },
+    {
+      "parentElapsedSeconds": 14.1440766,
+      "privateMemoryBytes": 42311680,
+      "workingSetBytes": 63356928
+    },
+    {
+      "parentElapsedSeconds": 15.1516742,
+      "privateMemoryBytes": 42905600,
+      "workingSetBytes": 63799296
+    },
+    {
+      "parentElapsedSeconds": 16.1573238,
+      "privateMemoryBytes": 39297024,
+      "workingSetBytes": 60538880
+    },
+    {
+      "parentElapsedSeconds": 17.1721693,
+      "privateMemoryBytes": 41639936,
+      "workingSetBytes": 62795776
+    },
+    {
+      "parentElapsedSeconds": 18.1786107,
+      "privateMemoryBytes": 40386560,
+      "workingSetBytes": 61673472
+    },
+    {
+      "parentElapsedSeconds": 19.18828,
+      "privateMemoryBytes": 43368448,
+      "workingSetBytes": 64221184
+    },
+    {
+      "parentElapsedSeconds": 20.195905,
+      "privateMemoryBytes": 43405312,
+      "workingSetBytes": 64159744
+    },
+    {
+      "parentElapsedSeconds": 21.2052242,
+      "privateMemoryBytes": 39010304,
+      "workingSetBytes": 60284928
+    },
+    {
+      "parentElapsedSeconds": 22.2173025,
+      "privateMemoryBytes": 43237376,
+      "workingSetBytes": 64155648
+    },
+    {
+      "parentElapsedSeconds": 23.2251298,
+      "privateMemoryBytes": 39763968,
+      "workingSetBytes": 60948480
+    },
+    {
+      "parentElapsedSeconds": 24.2324016,
+      "privateMemoryBytes": 40402944,
+      "workingSetBytes": 61460480
+    },
+    {
+      "parentElapsedSeconds": 25.2401019,
+      "privateMemoryBytes": 41312256,
+      "workingSetBytes": 62459904
+    },
+    {
+      "parentElapsedSeconds": 26.2505374,
+      "privateMemoryBytes": 43466752,
+      "workingSetBytes": 64491520
+    },
+    {
+      "parentElapsedSeconds": 27.2569502,
+      "privateMemoryBytes": 44826624,
+      "workingSetBytes": 65523712
+    },
+    {
+      "parentElapsedSeconds": 28.2678594,
+      "privateMemoryBytes": 44957696,
+      "workingSetBytes": 65675264
+    },
+    {
+      "parentElapsedSeconds": 29.2691822,
+      "privateMemoryBytes": 45084672,
+      "workingSetBytes": 65781760
+    },
+    {
+      "parentElapsedSeconds": 30.2797724,
+      "privateMemoryBytes": 43397120,
+      "workingSetBytes": 64196608
+    }
+  ],
+  "scope": "Parent samples actual child private/working bytes only while window-active exists and window-complete does not. Sampling allocation is outside child all-thread totals. Private peak is sampled at one-second intervals, not an exact instantaneous maximum; constructor/warm and explicit Save/Load are excluded. Child peak WorkingSet is separately a process lifetime peak."
+}

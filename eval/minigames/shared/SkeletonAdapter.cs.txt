@@ -1,0 +1,22 @@
+using System.Text.Json;
+
+// Thin projection only. Rules, state, rendering and checkpoints all belong to GameShell.
+public static class MiniGameEntry
+{
+    public static IMiniGame Create() => new SkeletonMiniGame();
+}
+public sealed class SkeletonMiniGame : IMiniGame
+{
+    private readonly GameShell game = GameShell.Create();
+    public long Tick => game.Tick;
+    private bool Flag(string name) { using var doc = JsonDocument.Parse(game.Inspect()); return doc.RootElement.GetProperty(name).GetBoolean(); }
+    public bool Won => Flag("won");
+    public bool Lost => Flag("lost");
+    public int Score { get { using var doc = JsonDocument.Parse(game.Inspect()); return doc.RootElement.GetProperty("score").GetInt32(); } }
+    public void Step(int moveX, int moveZ, bool primary, bool reset) => game.Step(new(moveX,moveZ,primary,reset));
+    public string Inspect() => game.Inspect();
+    public byte[] Save() => game.Save();
+    public void Load(byte[] state) => game.Load(state);
+    public void CapturePpm(string newPath) => game.CapturePpm(newPath);
+    public void Dispose() => game.Dispose();
+}

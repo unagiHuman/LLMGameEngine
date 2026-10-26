@@ -1,4 +1,5 @@
 import {validateSortedAlpha,validateSortedAlphaFrame,prepareSortedAlpha,encodeSortedAlpha} from './webgpu-sorted-alpha.mjs';
+import { colorFrameUpdates } from './webgpu-color-frame.mjs';
 import { WebGpuRenderer } from './webgpu-renderer.mjs';
 import {validateCrossfadeFrame,crossfadeDrawFrame} from './webgpu-lod-crossfade.mjs';
 import { WebGpuPreparation } from './webgpu-preparation.mjs';
@@ -862,6 +863,19 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
     if(this.canvas.width!==this.authoring.width||this.canvas.height!==this.authoring.height)throw fail('WEBGPU_AUTHORING_RESIZE_REQUIRES_REBUILD');
     return this.drawOwned(this.authoring,frame,true,timing);
   }
+  // Explicit multi-page host: each page retains the existing 32-instance contract. The ordinary draw API stays bounded to 32.
+  async drawPages(pages,timing=null) {
+    if(this.dead||this.disposed)throw fail('WEBGPU_AUTHORING_STOPPED');
+    if(this.preparing||this.applying||this.reading)throw fail('WEBGPU_AUTHORING_BUSY');
+    if(this.batchFrames||this.busy||!Array.isArray(pages)||pages.length<1||pages.length>4||!this.sceneAssets)throw fail('WEBGPU_PAGE_CONTRACT');
+    if(this.authoring?.motionTable||this.authoring?.manifest.geometryPrepassIds.length||this.authoring?.gbuffer||this.authoring?.layers.size||this.authoring?.shadows.size||this.sceneAssets.scene.lodCrossfadeEnabled||this.sceneAssets.scene.gpuGrassWindEnabled)throw fail('WEBGPU_PAGE_PROFILE_UNSUPPORTED');
+    for(const p of pages){validateForwardFrame(p,this.sceneAssets.scene.materials);if(JSON.stringify(p.uniform)!==JSON.stringify(pages[0].uniform)||JSON.stringify(p.clear)!==JSON.stringify(pages[0].clear)||JSON.stringify(p.colorUniforms)!==JSON.stringify(pages[0].colorUniforms))throw fail('WEBGPU_PAGE_CAMERA');}
+    const instances=pages.flatMap(p=>p.instances);
+    if(new Set(instances.map(p=>p.objectId)).size!==instances.length)throw fail('WEBGPU_PAGE_OBJECT_ID');
+    this.batchInstances??=this.buffer('paged-frame-instances',new Float32Array(4*32*40),GPUBufferUsage.VERTEX);
+    this.batchFrames=pages;const ordinaryInstances=this.instances;this.instances=this.batchInstances;
+    try{return await this.draw({...pages[0],instances},timing);}finally{this.instances=ordinaryInstances;this.batchFrames=null;}
+  }
   async drawOwned(owner,frame,present=true,timing=null,meshUpdates=[]) {
     if(this.busy)throw fail('WEBGPU_AUTHORING_BUSY');this.busy=true;
     const cpu=timing?(timing.cpu=new CpuFrameTiming(undefined,timing.completionDetails===true)):null;
@@ -873,8 +887,8 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
       cpu?.detail('frame-clone');
       if(owner.motionTable||owner.layers.size||owner.shadows.size)frame=clone(frame);
       cpu?.detail('frame-validation');
-      if(frame.uniform.length!==52||!frame.uniform.every(finite)||frame.uniform[48]!==0||!Array.isArray(frame.instances)||frame.instances.length>sceneInstanceCapacity(this.sceneAssets?.scene||{})||new Set(frame.instances.map(x=>x.objectId)).size!==frame.instances.length||(frame.clear&&(!Array.isArray(frame.clear)||frame.clear.length!==4||!frame.clear.every(finite))))throw fail('WEBGPU_AUTHORING_FRAME');
-      if(this.sceneAssets){validateForwardFrame(frame,this.sceneAssets.scene.materials,sceneInstanceCapacity(this.sceneAssets.scene),this.sceneAssets.scene.gpuGrassWindEnabled===true);validateGrassFrame(frame,this.sceneAssets.scene,owner.manifest);}
+      if(frame.uniform.length!==52||!frame.uniform.every(finite)||frame.uniform[48]!==0||!Array.isArray(frame.instances)||frame.instances.length>(this.batchFrames?128:sceneInstanceCapacity(this.sceneAssets?.scene||{}))||new Set(frame.instances.map(x=>x.objectId)).size!==frame.instances.length||(frame.clear&&(!Array.isArray(frame.clear)||frame.clear.length!==4||!frame.clear.every(finite))))throw fail('WEBGPU_AUTHORING_FRAME');
+      if(this.sceneAssets){validateForwardFrame(frame,this.sceneAssets.scene.materials,this.batchFrames?128:sceneInstanceCapacity(this.sceneAssets.scene),this.sceneAssets.scene.gpuGrassWindEnabled===true);validateGrassFrame(frame,this.sceneAssets.scene,owner.manifest);}
       validateCrossfadeFrame(frame,this.sceneAssets?.scene,owner.manifest);
       if(this.sceneAssets)validateSortedAlphaFrame(this.sceneAssets.scene,owner.manifest,frame);
       validateWorldGridFrame(frame,owner.plan.geometryInputs);
@@ -882,6 +896,8 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
       // Motion / temporal identity owns one semantic instance, never the private two-mesh raster expansion.
       const semanticFrame=frame;
       frame=crossfadeDrawFrame(frame,this.sceneAssets?.scene);
+      const frameUpdates=colorFrameUpdates(frame.colorUniforms,owner.passes);
+      for(const [pass,name,values] of frameUpdates)owner.setUniform(pass,name,values);
       cpu?.detail('view-uniforms');
       if(owner.gbuffer||owner.manifest.passes.some(p=>p.viewUniformFloatCount))owner.view=currentViewUniforms(frame,this.width,this.height);
       cpu?.detail('mesh-staging');
@@ -901,7 +917,7 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
       owner.reuse.begin();
       owner.temporal?.begin(semanticFrame,motion);
       cpu?.detail('instance-packet');
-      const packet=new ArrayBuffer(sceneInstanceCapacity(this.sceneAssets?.scene||{})*160),floats=new Float32Array(packet),uints=new Uint32Array(packet);
+      const packet=new ArrayBuffer((this.batchFrames?128:sceneInstanceCapacity(this.sceneAssets?.scene||{}))*160),floats=new Float32Array(packet),uints=new Uint32Array(packet);
       for(let i=0;i<frame.instances.length;i++){const x=frame.instances[i];if(!Array.isArray(x.values)||x.values.length!==40||!x.values.every(finite)||!Number.isInteger(x.objectId)||x.objectId<1||x.objectId>0xffffffff)throw fail('WEBGPU_AUTHORING_INSTANCE');floats.set(x.values,i*40);uints[i*40+36]=x.objectId;const g=owner.safe.get(x.meshId);if(g)this.rigid(x.values);if(!this.meshes.some(m=>m.name===x.meshId))throw fail('WEBGPU_AUTHORING_MESH',x.meshId);if(this.sceneAssets&&!this.sceneAssets.materials.has(x.materialId))throw fail('WEBGPU_AUTHORING_MATERIAL',x.materialId);}
       owner.distanceLodFrame=frame;
       cpu?.detail('topology-plan');
@@ -912,7 +928,8 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
       cpu?.detail('frame-uploads');
       uploadShadowValues(owner,shadowCandidate);
       if(motion)this.device.queue.writeBuffer(owner.motionTable,0,motion.data);
-      this.device.queue.writeBuffer(this.instances,0,new Uint8Array(packet));this.device.queue.writeBuffer(this.uniform,0,new Float32Array(frame.uniform));
+      const instanceBuffer=this.batchFrames?this.batchInstances:this.instances;
+      this.device.queue.writeBuffer(instanceBuffer,0,new Uint8Array(packet));this.device.queue.writeBuffer(this.uniform,0,new Float32Array(frame.uniform));
       const pre=new Set(owner.manifest.geometryPrepassIds),preOutputs=new Set();
       cpu?.phase('encode-geometry-prepass');
       cpu?.detail('geometry-validation-encode');

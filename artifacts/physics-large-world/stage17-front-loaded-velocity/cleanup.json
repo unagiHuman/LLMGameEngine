@@ -1,0 +1,114 @@
+{
+  "status": "complete",
+  "decision": "Fixed4222 Box velocity mode rejected after CoreCLR dense whole-Tick and allocation regression. Fixed quality passed; Native build/quality/cost intentionally skipped.",
+  "privateTargets": [
+    {
+      "path": "baseline/.work",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-front-loaded-velocity\\baseline\\.work",
+      "files": 362,
+      "bytes": 7377192
+    },
+    {
+      "path": "baseline/products",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-front-loaded-velocity\\baseline\\products",
+      "files": 20,
+      "bytes": 3330943
+    },
+    {
+      "path": "candidate/.work",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-front-loaded-velocity\\candidate\\.work",
+      "files": 363,
+      "bytes": 7395011
+    },
+    {
+      "path": "candidate/products",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-front-loaded-velocity\\candidate\\products",
+      "files": 20,
+      "bytes": 3338427
+    }
+  ],
+  "removedFiles": 769,
+  "removedBytes": 21441719,
+  "removedExternalLogs": 4,
+  "retainedFiles": 15,
+  "retainedBytes": 365566,
+  "retainedShaHeld": true,
+  "retainedEvidence": [
+    {
+      "path": "baseline/product-CoreCLR.json",
+      "bytes": 52566,
+      "sha256": "b9779a28bdfdf96b8660fc7acd0952adb03fca40188483c1826b8a7f86c0e71a"
+    },
+    {
+      "path": "build-CoreCLR-final.json",
+      "bytes": 6928,
+      "sha256": "456fd1be270ef98395518d50e1532c825f711bdd47f4e273bf56a9281f131274"
+    },
+    {
+      "path": "candidate/product-CoreCLR.json",
+      "bytes": 52765,
+      "sha256": "4c39eb4ba520f6d93658526dbec5fc0cd956960471ecf60b88fd597e39b95606"
+    },
+    {
+      "path": "completion.json",
+      "bytes": 2625,
+      "sha256": "04b155f3ed5708615c85c805336cf48f650a72bf8756a9312f230b77c05727c0"
+    },
+    {
+      "path": "final-audit.json",
+      "bytes": 1437,
+      "sha256": "932faebb4616396a7d1cba6e252a97886ce4616570694331985877d6cf624dfc"
+    },
+    {
+      "path": "final/cost/CoreCLR/baseline/result/report.json",
+      "bytes": 14305,
+      "sha256": "784e1bdab6b5f3866a14d61282b9f9de2d7ebec693002e59b0c24e83b0f5ba59"
+    },
+    {
+      "path": "final/cost/CoreCLR/candidate/result/report.json",
+      "bytes": 14310,
+      "sha256": "98540bdf8ec38614aec66ba28d6ca6f012f9e7c38b875913a71879bc00b14869"
+    },
+    {
+      "path": "final/cost/run.json",
+      "bytes": 3478,
+      "sha256": "e68c80d4d933e71b1c7544872593fe4d3122c908dc62f46d037742665fac08ac"
+    },
+    {
+      "path": "final/verify/CoreCLR/baseline/result/report.json",
+      "bytes": 21492,
+      "sha256": "b94f77eff4574e2f8162c3156e10b12abff95dde8244a146b88234dc3ddc1797"
+    },
+    {
+      "path": "final/verify/CoreCLR/candidate/result/report.json",
+      "bytes": 151889,
+      "sha256": "cce709219e04f78025c880664465b1bd392beede80ffcb8d04d626e5fa0a2063"
+    },
+    {
+      "path": "final/verify/run.json",
+      "bytes": 3554,
+      "sha256": "8041e1cbfee9766ce39e5ac2d9b5123ba6d69ad9b16fccc500983d356453a888"
+    },
+    {
+      "path": "pretrial.json",
+      "bytes": 4494,
+      "sha256": "7fe6394ddbae4c7e7b682a386fe64be0ae068592803ad710a973a0d7264677f4"
+    },
+    {
+      "path": "prototype/candidate.patch",
+      "bytes": 25064,
+      "sha256": "fd34540f424a54a4be0870604fcd470c35dfdc34656bcf841d8c0709620be161"
+    },
+    {
+      "path": "prototype/RigidFrontLoadedBoxVelocity.cs",
+      "bytes": 7309,
+      "sha256": "e5698fc460f2a942c0d0e832504918606d47f07a62af226e6f9675ba0ed384e8"
+    },
+    {
+      "path": "rollback.json",
+      "bytes": 3350,
+      "sha256": "9568f3ab9f33a2117a4fc085b321824f0456a6b576ba3106e66a502c7e9db9af"
+    }
+  ],
+  "scope": "Only the exact named stage private source/build/CLI/products and logs removed after all path checks and provenance audit; shared tools/NuGet and other tasks unchanged."
+}

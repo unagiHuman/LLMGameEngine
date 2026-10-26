@@ -1,0 +1,74 @@
+{
+  "status": "passed",
+  "variant": "candidate",
+  "scope": "Actual CPU Large1000 Burst owner, workers4; eight warm manual steps then32 client Send(step)\u002B16 Reply getter/HUD reads. Wall latency includes child Game, host complete checkpoint/codec, wire and client receive validation; parent-process all-thread allocation excludes child allocations. No GPU/native window, 64Hz certification, old suite or method/source update. Candidate-only ownership checks run after common measurements.",
+  "clientProcessId": 30592,
+  "runnerProcessId": 31276,
+  "runtime": "CoreCLR",
+  "buildHash": "beca1c9c272f3f7a9ab78d2f429505b9b9683a2b0f49c3fd2d10f35bb8fa9719",
+  "moduleVersionId": "86f20fef-2aa8-4f0e-a62a-af3bd312e820",
+  "warmTicks": 8,
+  "measuredOperations": 32,
+  "replyGetterReadsPerOperation": 16,
+  "p50Milliseconds": 34.3044,
+  "p95Milliseconds": 50.9963,
+  "p99Milliseconds": 62.6863,
+  "maxMilliseconds": 62.6863,
+  "meanMilliseconds": 36.154975000000015,
+  "operationsOver15_625Milliseconds": 32,
+  "parentAllThreadAllocatedBytes": 339579704,
+  "parentBytesPerOperation": 10611865.75,
+  "gen0Collections": 23,
+  "gen1Collections": 23,
+  "gen2Collections": 23,
+  "checksum": 51583,
+  "separateCosts": {
+    "fixedStep8": {
+      "milliseconds": 175.8574,
+      "parentAllThreadAllocatedBytes": 10624840
+    },
+    "acceptedCheckpointCopyAndWrite": {
+      "milliseconds": 1.1995,
+      "parentAllThreadAllocatedBytes": 2229608
+    },
+    "fullRestartLoadAndReady": {
+      "milliseconds": 2455.5483,
+      "parentAllThreadAllocatedBytes": 47329752
+    },
+    "checkpointScope": "One defensive accepted DEVHOST1 packet State copy and disk write, outside the step window; restart uses the actual runner\u0027s full Load/replay and ready receive validation."
+  },
+  "checkpointBytes": 2219710,
+  "commonHashes": {
+    "ready": "0c8e07ef7bddfd569a2ec1490b0bd481431ceb5ad5c51684278ba2f5f1ecd727",
+    "measuredTick40": "8537d01312ce693eee2c0cb39d39baf1d9fcb6486b29688fc61effee32afab9e",
+    "pausedTick48": "c35b7027601cfad04712fcc66bd89dcd16377142848244862497cad02383e10c",
+    "restartSuffixTick49": "284d39bae72a9cd5996bf385bb6b3d0f3270ae739a2db111bd8305856ae7319a"
+  },
+  "candidateOwnershipChecks": 8,
+  "checks": [
+    "actual-large1000-ready",
+    "warm-step-0",
+    "warm-step-1",
+    "warm-step-2",
+    "warm-step-3",
+    "warm-step-4",
+    "warm-step-5",
+    "warm-step-6",
+    "warm-step-7",
+    "bounded-eight-warm-thirty-two-measured-ticks",
+    "play-before-fixed-eight",
+    "fixed-eight-accepted",
+    "fixed-eight-then-pause-tick48",
+    "restart-full-DEVHOST1-exact",
+    "restart-one-step-suffix",
+    "restart-full-suffix-exact",
+    "current-all-arrays-independent",
+    "current-caller-mutation-held",
+    "reply-entity-fields-independent",
+    "synthetic-CodeResult-diagnostics-independent",
+    "received-binding-reject-held",
+    "received-sequence-reject-held",
+    "actual-corrupt-restore-full-state-held",
+    "send-returned-reply-independent"
+  ]
+}

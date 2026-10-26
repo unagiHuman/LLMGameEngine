@@ -12,7 +12,7 @@ internal static partial class RigidShapeJointProjection
             RigidContact[] contacts, long[] targets, long[] oldNormal, Motion[] trialVelocity)
         {
             int n = contacts.Length;
-            if (n > 32) throw new RigidBodyException("JOINT_CCD_CONTACT_COUNT");
+            if (n > 32) throw RigidContactDiagnostics.Count(contacts, contacts.Length);
             if (targets.Length != n || oldNormal.Length != n || trialVelocity.Length != bodies.Length)
                 throw new RigidBodyException("JNTCTL_FRICTION_LAYOUT");
             CheckIndices(bodies);

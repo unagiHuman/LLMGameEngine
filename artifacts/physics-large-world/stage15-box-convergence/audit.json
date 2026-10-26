@@ -1,0 +1,43 @@
+{
+  "status": "setup-failed",
+  "stage": "Step3",
+  "baseline": "227333c617f166659f57a3e5e958d75c2ec5dc3b",
+  "builds": [
+    {
+      "variant": "baseline",
+      "ledgerSha256": "a55a5746e03e982971e75990104a3d028c5bac95dc44dca28602a1acaa25d533",
+      "sourceCount": 238,
+      "productCount": 20,
+      "build": "passed",
+      "warningCount": 0,
+      "errorCount": 0
+    },
+    {
+      "variant": "candidate",
+      "ledgerSha256": "bb78d4e6d94766a6e3f53f35b38d70aedbf4e471fab267e69ee6a9216db2b5c8",
+      "sourceCount": 239,
+      "productCount": 20,
+      "build": "passed",
+      "warningCount": 0,
+      "errorCount": 0
+    }
+  ],
+  "commonVerify": {
+    "baselineChecks": 121,
+    "candidateChecks": 121,
+    "authorityCount": 29,
+    "equal": true
+  },
+  "mode": {
+    "status": "failed",
+    "failure": "SHAPE_DIMENSIONS: SHAPE_DIMENSIONS",
+    "modeExecuted": false,
+    "defaultAuthorityCount": 130,
+    "qualityRows": 0,
+    "rawReport": "core-v1/mode/CoreCLR/baseline/result/report.json",
+    "rawReportSha256": "8f6ca1a24023808b5f79d8ac94cd46397f2a3c2c823260ad6ea908125733fd79"
+  },
+  "sourceProductCheckoutMismatch": [],
+  "foreground": "all child processes completed; no Native or Cost",
+  "scope": "Initial diagnostic setup error: anisotropic Box Z half extent below public S/8 authoring minimum, rejected in baseline before mode execution. This is not a mode quality failure and no acceptance threshold or production code changed. Original failed report and freeze retained for a new separately identified diagnostic repair."
+}

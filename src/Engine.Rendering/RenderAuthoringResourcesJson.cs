@@ -12,6 +12,7 @@ public static partial class RenderAuthoringPlanJson
         using (var writer = new Utf8JsonWriter(stream))
         {
             writer.WriteStartObject(); writer.WriteNumber("schemaVersion", plan.JsonSchemaVersion);
+            if(plan.ResourceProfile==RenderAuthoringResourceProfile.DeviceBudget){writer.WriteString("capability",RenderBudgetPolicy.Capability);writer.WritePropertyName("deviceBudget");plan.BudgetPolicy.WriteTo(writer);}
             writer.WriteString("geometry", plan.InspectGBuffer() is null ? "forward-v1" : "deferred-surface-v1"); writer.WriteString("output", plan.OutputResource);
             if (plan.InspectGBuffer() is { } gbuffer)
             {
@@ -136,11 +137,11 @@ public static partial class RenderAuthoringPlanJson
         writer.WriteStartObject("extent"); writer.WriteNumber("width", extent.Width); writer.WriteNumber("height", extent.Height);
         writer.WriteNumber("relativeLevel", extent.RelativeLevel); writer.WriteEndObject();
     }
-    private static RenderAuthoringBufferExtent ReadExtent(JsonElement value)
+    private static RenderAuthoringBufferExtent ReadExtent(JsonElement value,RenderBudgetPolicy? budget=null)
     {
         Keys(value, "width", "height", "relativeLevel");
         var extent = new RenderAuthoringBufferExtent(value.GetProperty("width").GetInt32(), value.GetProperty("height").GetInt32())
-        { RelativeLevel = value.GetProperty("relativeLevel").GetInt32() }; extent.Validate(); return extent;
+        { RelativeLevel = value.GetProperty("relativeLevel").GetInt32(),DeviceBudget=value.GetProperty("width").GetInt32()>512||value.GetProperty("height").GetInt32()>512?budget:null }; extent.Validate(); return extent;
     }
     private static float[] ReadVector(JsonElement value, int length)
     {
@@ -151,10 +152,10 @@ public static partial class RenderAuthoringPlanJson
     private static RenderAuthoringPlan ParseResources(JsonElement root)
     {
         int schema = root.GetProperty("schemaVersion").GetInt32();
-        if (schema is 7 or 8 or 9 or 10 or 11 or 12)
+        if (schema is 7 or 8 or 9 or 10 or 11 or 12 or 13)
         {
             var fields = new List<string> { "schemaVersion", "geometry", "output", schema == 7 ? "cubes" : schema == 8 ? "shadows" : schema == 9 ? "cubeBindings" : "requiredFeatures", "requiredFeatures", "resourceProfile", "storageBufferBudget", "buffers", "histories", "geometryInputs", "materialPrograms", "materialInputs", "passes" };
-            if (schema >= 10) fields.RemoveAt(3);
+            if (schema >= 10) fields.RemoveAt(3); if(schema==13){fields.Add("capability");fields.Add("deviceBudget");}
             string[] optionalFields = schema switch
             {
                 7 => ["gbuffer", "layers", "lightingBindings"],
@@ -174,11 +175,11 @@ public static partial class RenderAuthoringPlanJson
         else if (schema == 4) Keys(root, "schemaVersion", "geometry", "output", "gbuffer", "requiredFeatures", "resourceProfile", "storageBufferBudget", "buffers", "histories", "geometryInputs", "materialPrograms", "materialInputs", "passes");
         else if (schema == 3) Keys(root, "schemaVersion", "geometry", "output", "requiredFeatures", "resourceProfile", "storageBufferBudget", "buffers", "histories", "geometryInputs", "materialPrograms", "materialInputs", "passes");
         else Keys(root, "schemaVersion", "geometry", "output", "requiredFeatures", "resourceProfile", "storageBufferBudget", "buffers", "histories", "geometryInputs", "passes");
-        bool hasGBuffer = schema is 7 or 8 or 9 or 10 or 11 or 12 ? root.TryGetProperty("gbuffer", out _) : schema >= 4;
-        if (schema is not (2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12) || Text(root, "geometry") != (hasGBuffer ? "deferred-surface-v1" : "forward-v1")
+        bool hasGBuffer = schema is 7 or 8 or 9 or 10 or 11 or 12 or 13 ? root.TryGetProperty("gbuffer", out _) : schema >= 4;
+        if (schema is not (2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13) || Text(root, "geometry") != (hasGBuffer ? "deferred-surface-v1" : "forward-v1")
             || schema == 9 && (!hasGBuffer || !root.TryGetProperty("cubes", out _))
             || !hasGBuffer && (root.TryGetProperty("layers", out _) || root.TryGetProperty("lightingBindings", out _))) throw new RenderContractException("AUTHORING_PLAN_JSON_VERSION");
-        var profile = EnumText<RenderAuthoringResourceProfile>(Text(root, "resourceProfile")); var builder = new RenderAuthoringBuilder(profile);
+        var profile = EnumText<RenderAuthoringResourceProfile>(Text(root, "resourceProfile")); if((schema==13)!=(profile==RenderAuthoringResourceProfile.DeviceBudget))throw new RenderContractException("AUTHORING_DEVICE_BUDGET_VERSION");if(schema==13&&Text(root,"capability")!=RenderBudgetPolicy.Capability)throw new RenderContractException("AUTHORING_DEVICE_BUDGET_CAPABILITY");var builder = new RenderAuthoringBuilder(profile,schema==13?RenderBudgetPolicy.Read(root.GetProperty("deviceBudget")):null);
         RenderAuthoringGBuffer? gbuffer = null;
         if (hasGBuffer)
         {
@@ -211,7 +212,7 @@ public static partial class RenderAuthoringPlanJson
         var lightingDeclarations = new Dictionary<string, RenderLighting>(StringComparer.Ordinal); var usedLighting = new HashSet<string>(StringComparer.Ordinal);
         if (schema >= 6 && root.TryGetProperty("lightingBindings", out _))
         {
-            var declarations = root.GetProperty("lightingBindings"); Array(declarations, profile == RenderAuthoringResourceProfile.BoundedComposition ? RenderAuthoringBuilder.MaximumCompositionPasses : RenderAuthoringBuilder.MaximumExtendedPasses);
+            var declarations = root.GetProperty("lightingBindings"); Array(declarations, profile==RenderAuthoringResourceProfile.DeviceBudget?int.MaxValue:profile == RenderAuthoringResourceProfile.BoundedComposition ? RenderAuthoringBuilder.MaximumCompositionPasses : RenderAuthoringBuilder.MaximumExtendedPasses);
             if (declarations.GetArrayLength() == 0) throw new RenderContractException("AUTHORING_PLAN_JSON_VERSION");
             foreach (var value in declarations.EnumerateArray())
             {
@@ -253,20 +254,20 @@ public static partial class RenderAuthoringPlanJson
         var historyStores = new List<(RenderAuthoringHistory History, string Source)>();
         RenderAuthoringColor Color(string id) => colors.TryGetValue(id, out var color) ? color : throw new RenderContractException("AUTHORING_PLAN_RESOURCE_UNDEFINED");
         RenderAuthoringStorageBuffer Buffer(string id) => buffers.TryGetValue(id, out var buffer) ? buffer : throw new RenderContractException("AUTHORING_PLAN_RESOURCE_UNDEFINED");
-        var buffersJson = root.GetProperty("buffers"); Array(buffersJson, profile == RenderAuthoringResourceProfile.Standard ? RenderAuthoringBuilder.MaximumBuffers : RenderAuthoringBuilder.MaximumExtendedBuffers);
+        var buffersJson = root.GetProperty("buffers"); Array(buffersJson, profile==RenderAuthoringResourceProfile.DeviceBudget?int.MaxValue:profile == RenderAuthoringResourceProfile.Standard ? RenderAuthoringBuilder.MaximumBuffers : RenderAuthoringBuilder.MaximumExtendedBuffers);
         foreach (var value in buffersJson.EnumerateArray())
         {
             Keys(value, "id", "resource", "extent", "usage", "lifetime", "format");
-            var buffer = builder.StorageBuffer(Text(value, "id"), ReadExtent(value.GetProperty("extent")), (RenderAuthoringBufferUsage)value.GetProperty("usage").GetInt32(),
+            var buffer = builder.StorageBuffer(Text(value, "id"), ReadExtent(value.GetProperty("extent"),schema==13?RenderBudgetPolicy.Read(root.GetProperty("deviceBudget")):null), (RenderAuthoringBufferUsage)value.GetProperty("usage").GetInt32(),
                 EnumText<RenderAuthoringResourceLifetime>(Text(value, "lifetime")), EnumText<RenderAuthoringBufferFormat>(Text(value, "format")));
             if (Text(value, "resource") != buffer.ResourceId) throw new RenderContractException("AUTHORING_PLAN_RESOURCE_MISMATCH");
             if (!buffers.TryAdd(buffer.ResourceId, buffer)) throw new RenderContractException("AUTHORING_PLAN_RESOURCE_DUPLICATE");
         }
-        var historiesJson = root.GetProperty("histories"); Array(historiesJson, RenderAuthoringBuilder.MaximumHistories);
+        var historiesJson = root.GetProperty("histories"); Array(historiesJson, profile==RenderAuthoringResourceProfile.DeviceBudget?int.MaxValue:RenderAuthoringBuilder.MaximumHistories);
         foreach (var value in historiesJson.EnumerateArray())
         {
             Keys(value, "id", "resource", "nextResource", "source", "space", "initial", "extent", "resetScope", "appearanceScope");
-            var space = EnumText<ShaderSemantic>(Text(value, "space")); var extent = ReadExtent(value.GetProperty("extent"));
+            var space = EnumText<ShaderSemantic>(Text(value, "space")); var extent = ReadExtent(value.GetProperty("extent"),schema==13?RenderBudgetPolicy.Read(root.GetProperty("deviceBudget")):null);
             var initial = ReadVector(value.GetProperty("initial"), 4); var vector = new Vector4(initial[0], initial[1], initial[2], initial[3]);
             var history = space == ShaderSemantic.None ? builder.NumericHistory(Text(value, "id"), extent, vector) : builder.History(Text(value, "id"), extent, space, vector);
             if (history.Extent != extent || Text(value, "resource") != history.ResourceId || Text(value, "nextResource") != history.NextResourceId)
@@ -276,7 +277,7 @@ public static partial class RenderAuthoringPlanJson
             if (!histories.TryAdd(history.ResourceId, history)) throw new RenderContractException("AUTHORING_PLAN_RESOURCE_DUPLICATE");
             historyStores.Add((history, Text(value, "source")));
         }
-        var passesJson = root.GetProperty("passes"); Array(passesJson, profile == RenderAuthoringResourceProfile.BoundedComposition ? RenderAuthoringBuilder.MaximumCompositionPasses : profile == RenderAuthoringResourceProfile.Extended ? RenderAuthoringBuilder.MaximumExtendedPasses : RenderAuthoringBuilder.MaximumPasses);
+        var passesJson = root.GetProperty("passes"); Array(passesJson, profile==RenderAuthoringResourceProfile.DeviceBudget?int.MaxValue:profile == RenderAuthoringResourceProfile.BoundedComposition ? RenderAuthoringBuilder.MaximumCompositionPasses : profile == RenderAuthoringResourceProfile.Extended ? RenderAuthoringBuilder.MaximumExtendedPasses : RenderAuthoringBuilder.MaximumPasses);
         foreach (var value in passesJson.EnumerateArray())
         {
             string[] passKeys=["id", "kind", "input", "auxiliaryInput", "output", "outputSpace", "program", "uniforms", "samples", "updateMode", "computePair", "historyClocks", "numericHistoryInputs"];
@@ -288,7 +289,7 @@ public static partial class RenderAuthoringPlanJson
             ShaderProgram? program = programJson.ValueKind == JsonValueKind.Null ? null : programJson.ValueKind == JsonValueKind.Object ? ShaderProgram.ParseJson(programJson.GetRawText()) : throw new RenderContractException("AUTHORING_PLAN_JSON_SCHEMA");
             var uniforms = ReadUniforms(value.GetProperty("uniforms")); var samples = new Dictionary<string, RenderAuthoringSample>(StringComparer.Ordinal);
             var samplesJson = value.GetProperty("samples"); Object(samplesJson);
-            if (samplesJson.EnumerateObject().Count() > ShaderGraphBuilder.MaximumResources) throw new RenderContractException("AUTHORING_PLAN_JSON_BOUNDS");
+            if (profile!=RenderAuthoringResourceProfile.DeviceBudget&&samplesJson.EnumerateObject().Count() > ShaderGraphBuilder.MaximumResources) throw new RenderContractException("AUTHORING_PLAN_JSON_BOUNDS");
             foreach (var binding in samplesJson.EnumerateObject())
             {
                 var sampleJson = binding.Value; Keys(sampleJson, "kind", "resource", "semantic", "filter", "address");

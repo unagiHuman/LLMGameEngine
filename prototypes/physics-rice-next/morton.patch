@@ -1,0 +1,165 @@
+--- /dev/null
++++ b/src/Engine.Physics.RiceProbe/Program.MortonPackedFixtures.cs
+@@ -0,0 +1,57 @@
++using System.Numerics;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Engine.Physics.Grains;
++internal sealed record MortonPackedReport(bool Passed,int OrderCases,int OverflowCases,string[] Failures);
++[JsonSerializable(typeof(MortonPackedReport))]
++internal partial class MortonPackedJson:JsonSerializerContext { }
++internal static partial class Program
++{
++    private static int RunMortonPackedFixtures(string output)
++    {
++        var fail=new List<string>();int cases=0,overflows=0;var access=new PreparationAccess();
++        void Check(string label,bool ok){if(!ok)fail.Add(label);}
++        uint Key(GrainSweepBox box,long[] lo,long[] range)
++        {
++            long[] c=[checked(box.Minimum.XRaw+box.Maximum.XRaw),checked(box.Minimum.YRaw+box.Maximum.YRaw),checked(box.Minimum.ZRaw+box.Maximum.ZRaw)];
++            uint[] q=new uint[3];for(int axis=0;axis<3;axis++)q[axis]=range[axis]==0?0:(uint)(((BigInteger)c[axis]-lo[axis])*1023/range[axis]);
++            uint key=0;for(int bit=0;bit<10;bit++)for(int axis=0;axis<3;axis++)key|=((q[axis]>>bit)&1u)<<(3*bit+axis);return key;
++        }
++        foreach(int count in new[]{1,2,3,7,31,64,65,127,129,1000})
++        {
++            var a=access.World(count);var b=access.World(count);access.Set(b,"adaptiveMortonPackedEnabled",true);
++            var da=access.Get<GrainSweepBox[]>(a,"adaptiveCoverageDomains");var db=access.Get<GrainSweepBox[]>(b,"adaptiveCoverageDomains");
++            for(int variant=0;variant<3;variant++)
++            {
++                long[] lo=[long.MaxValue,long.MaxValue,long.MaxValue],hi=[long.MinValue,long.MinValue,long.MinValue];
++                for(int i=0;i<count;i++)
++                {
++                    long x=variant==0?17:(i*7919L%127-63)*100,y=variant==0?-5:(i*3571L%97-48)*100,z=variant<2?0:(i*1013L%83-41)*100;
++                    da[i]=db[i]=new(){Minimum=new(x,y,z),Maximum=new(x+(i%3),y+(i%5),z+(i%7))};
++                    long[] c=[2*x+i%3,2*y+i%5,2*z+i%7];for(int axis=0;axis<3;axis++){lo[axis]=Math.Min(lo[axis],c[axis]);hi[axis]=Math.Max(hi[axis],c[axis]);}
++                }
++                long[] range=[hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]];
++                int[] expected=Enumerable.Range(0,count).OrderBy(i=>Key(da[i],lo,range)).ThenBy(i=>i).ToArray();
++                for(int i=0;i<count;i++){access.Get<int[]>(a,"sphereSweepOrder")[i]=count-i-1;access.Get<int[]>(b,"sphereSweepOrder")[i]=count-i-1;}
++                byte[] saved=a.Save();access.Invoke(a,"BuildAdaptiveCoverageTree");access.Invoke(b,"BuildAdaptiveCoverageTree");
++                Check($"order-{count}-{variant}",access.Get<int[]>(a,"sphereSweepOrder").SequenceEqual(expected)&&access.Get<int[]>(b,"sphereSweepOrder").SequenceEqual(expected));
++                var ta=access.Get<Array>(a,"adaptiveCoverageTree");var tb=access.Get<Array>(b,"adaptiveCoverageTree");
++                Check($"tree-{count}-{variant}",Enumerable.Range(0,2*count-1).All(i=>ta.GetValue(i)!.Equals(tb.GetValue(i)))&&access.Get<int[]>(a,"adaptiveCoverageLeaves").SequenceEqual(access.Get<int[]>(b,"adaptiveCoverageLeaves")));
++                Check($"authority-{count}-{variant}",a.Save().AsSpan().SequenceEqual(saved)&&b.Save().AsSpan().SequenceEqual(saved));cases++;
++            }
++        }
++        foreach(int kind in new[]{0,1,2})
++        {
++            var a=access.World(2);var b=access.World(2);access.Set(b,"adaptiveMortonPackedEnabled",true);
++            foreach(var world in new[]{a,b})
++            {
++                var domains=access.Get<GrainSweepBox[]>(world,"adaptiveCoverageDomains");long x=kind==0?long.MaxValue:kind==1?long.MinValue/2:0,y=kind==0?0:kind==1?long.MaxValue/2:1L<<59;
++                domains[0]=new(){Minimum=new(x,0,0),Maximum=new(x,0,0)};domains[1]=new(){Minimum=new(y,0,0),Maximum=new(y,0,0)};
++            }
++            byte[] saved=a.Save();string? ea=PreparationError(()=>access.Invoke(a,"BuildAdaptiveCoverageTree")),eb=PreparationError(()=>access.Invoke(b,"BuildAdaptiveCoverageTree"));
++            Check("overflow-"+kind,ea==nameof(OverflowException)&&ea==eb&&a.Save().AsSpan().SequenceEqual(saved)&&b.Save().AsSpan().SequenceEqual(saved)
++                &&access.Get<int[]>(a,"sphereSweepOrder").SequenceEqual(access.Get<int[]>(b,"sphereSweepOrder"))&&access.Get<uint[]>(a,"adaptiveCoverageMortonKeys").SequenceEqual(access.Get<uint[]>(b,"adaptiveCoverageMortonKeys")));overflows++;
++        }
++        var report=new MortonPackedReport(fail.Count==0,cases,overflows,fail.ToArray());File.WriteAllText(Path.Combine(output,"morton-packed-fixtures.json"),JsonSerializer.Serialize(report,MortonPackedJson.Default.MortonPackedReport));Console.WriteLine($"Morton packed {report.Passed}, cases {cases}, overflow {overflows}");return report.Passed?0:1;
++    }
++}
+--- a/src/Engine.Physics.RiceProbe/Program.cs
++++ b/src/Engine.Physics.RiceProbe/Program.cs
+@@ -35,7 +35,7 @@
+     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
+     private static int Main(string[] args)
+     {
+-        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics", "--grid-simd-fixtures"];
++        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics", "--grid-simd-fixtures", "--morton-packed-fixtures"];
+         var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
+         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
+         for (int i = 0; i < args.Length; i++)
+@@ -73,6 +73,13 @@
+         if (ccdDiagnostics && solver != RiceSolverMode.SphereCcd) throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
+         if (ccdDiagnostics && (flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--local-fixtures")))
+             throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
++        if (flags.ContainsKey("--morton-packed-fixtures"))
++        {
++            if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
++                || flags.Keys.Any(k => k.EndsWith("-fixtures", StringComparison.Ordinal) && k != "--morton-packed-fixtures"))
++                throw new ArgumentException("RICE_MORTON_PACKED_FIXTURE_OPTIONS");
++            Directory.CreateDirectory(output); return RunMortonPackedFixtures(output);
++        }
+         if (flags.ContainsKey("--grid-simd-fixtures"))
+         {
+             if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs
+@@ -27,6 +27,9 @@
+     private AdaptiveCoverageNode[] adaptiveCoverageTree = [];
+     private int[] adaptiveCoverageLeaves = [], adaptiveCoverageQueryStack = [];
+     private uint[] adaptiveCoverageMortonKeys = [];
++    private ulong[] adaptiveCoveragePackedMortonKeys = [];
++    private bool adaptiveMortonPackedEnabled = false;
++    private long auditLoadNextMortonBuilds, auditLoadNextMortonKeys;
+     private IComparer<int>? adaptiveCoverageMortonComparer;
+     private int adaptiveCoverageTreeCount;
+     private bool adaptiveCoverageInitialized, adaptiveCoverageOverflowed;
+@@ -51,6 +54,7 @@
+             adaptiveCoverageLeaves = new int[Count];
+             adaptiveCoverageQueryStack = new int[2 * Count - 1];
+             adaptiveCoverageMortonKeys = new uint[Count];
++            adaptiveCoveragePackedMortonKeys = new ulong[Count];
+             adaptiveCoverageMortonComparer = Comparer<int>.Create((a, b) =>
+             {
+                 int order = adaptiveCoverageMortonKeys[a].CompareTo(adaptiveCoverageMortonKeys[b]);
+@@ -66,6 +70,7 @@
+             adaptiveCoverageDenseExpansionBatches = 0;
+             adaptivePredictionBodies = adaptivePredictionReuseCalls = adaptivePredictionReuseBodies = 0;
+             adaptiveCurrentPredictionReuseCalls = adaptiveCurrentPredictionReuseBodies = 0;
++            auditLoadNextMortonBuilds = auditLoadNextMortonKeys = 0;
+             sphereBoundsSimdBuilds = sphereBoundsCopiedBodies = sphereBoundsSimdBatches = sphereBoundsScalarTests = 0;
+         }
+         // Public work remains the most recent accepted Tick after any refusal.
+@@ -225,12 +230,23 @@
+             uint z = QuantizeAdaptiveCoverageCentroid(center.ZRaw, lowZ, rangeZ);
+             adaptiveCoverageMortonKeys[body] = SpreadAdaptiveCoverageMortonBits(x)
+                 | SpreadAdaptiveCoverageMortonBits(y) << 1 | SpreadAdaptiveCoverageMortonBits(z) << 2;
++            if (adaptiveMortonPackedEnabled)
++                adaptiveCoveragePackedMortonKeys[body] = ((ulong)adaptiveCoverageMortonKeys[body] << 32) | (uint)body;
+         }
+         // The existing initial minX scan has already registered every overlap.
+         // Its order scratch is free after that scan. Morton keys group nearby
+         // centroids in all three axes; Body breaks quantization ties. Median
+         // splits keep bounded depth even if every key is identical.
+-        Array.Sort(sphereSweepOrder, adaptiveCoverageMortonComparer);
++        if (adaptiveMortonPackedEnabled)
++        {
++            // Morton key has 30 bits; nonnegative Body occupies the low 32.
++            // Numeric UInt64 order is exactly the old key-then-Body comparer.
++            Array.Sort(adaptiveCoveragePackedMortonKeys);
++            for (int rank = 0; rank < Count; rank++)
++                sphereSweepOrder[rank] = unchecked((int)(uint)adaptiveCoveragePackedMortonKeys[rank]);
++            auditLoadNextMortonBuilds++; auditLoadNextMortonKeys += Count;
++        }
++        else Array.Sort(sphereSweepOrder, adaptiveCoverageMortonComparer);
+         BuildAdaptiveCoverageNode(0, Count, -1);
+     }
+ 
+--- a/tests/Engine.Physics.RiceRuntime.Probe/Program.cs
++++ b/tests/Engine.Physics.RiceRuntime.Probe/Program.cs
+@@ -15,12 +15,14 @@
+     if (i + 1 >= args.Length || !args[i].StartsWith("--", StringComparison.Ordinal) || !argsMap.TryAdd(args[i][2..], args[i + 1]))
+         throw new ArgumentException("Unique --input FILE --output NEW_DIR [--label TEXT] pairs required.");
+ }
+-if (argsMap.Keys.Any(k => k is not ("input" or "output" or "label" or "contact-block" or "profile"))) throw new ArgumentException("Unknown argument");
++if (argsMap.Keys.Any(k => k is not ("input" or "output" or "label" or "contact-block" or "profile" or "feature"))) throw new ArgumentException("Unknown argument");
+ string inputFile = Path.GetFullPath(argsMap["input"]), output = Path.GetFullPath(argsMap["output"]);
+ if (Directory.Exists(output) || File.Exists(output)) throw new ArgumentException("New output directory required.");
+ Directory.CreateDirectory(output);
+ byte[] input = File.ReadAllBytes(inputFile);
+ string Hash(byte[] value) => Convert.ToHexString(SHA256.HashData(value)).ToLowerInvariant();
++string feature = argsMap.GetValueOrDefault("feature", "none");
++if (feature is not ("none" or "support" or "morton")) throw new ArgumentException("Unknown feature");
+ bool profileEnabled = bool.Parse(argsMap.GetValueOrDefault("profile", "true"));
+ bool blockEnabled = bool.Parse(argsMap.GetValueOrDefault("contact-block", "false"));
+ var blockFields = typeof(RiceGrainWorld).GetFields(BindingFlags.NonPublic | BindingFlags.Instance)
+@@ -33,6 +35,8 @@
+         throw new ArgumentException("Original sphere Adaptive W09 input required.");
+     if (blockEnabled)
+         typeof(RiceGrainWorld).GetField("adaptiveContactBlockEnabled", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(value, true);
++    if (feature != "none")
++        typeof(RiceGrainWorld).GetField(feature == "support" ? "adaptiveSupportUnionEnabled" : "adaptiveMortonPackedEnabled", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(value, true);
+     value.CollectTimings = profileEnabled;
+     if (!value.Save().AsSpan().SequenceEqual(bytes)) throw new InvalidOperationException("Input warm roundtrip changed.");
+     return value;

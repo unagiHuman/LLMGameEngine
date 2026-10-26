@@ -17,6 +17,16 @@ public readonly record struct BodyImpulse(uint BodyId, PhysicsVector3 Impulse, P
 public sealed class RigidBodyException(string code, string? detail = null) : Exception(detail is null ? code : code + " [" + detail + "]")
 {
     public string Code { get; } = code;
+    private string? Detail { get; } = detail;
+    // Add diagnostic context once; keep every distinct local value, without nested copies of Code/cause.
+    internal RigidBodyException WithContext(string context)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var parts = new List<string>();
+        foreach (string part in (context + ";" + Detail).Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            if (!part.Contains('=') || seen.Add(part)) parts.Add(part);
+        return new(Code, string.Join("; ", parts));
+    }
 }
 
 /// <summary>
@@ -150,6 +160,9 @@ public sealed class FreeRigidBodyWorld
         throw new RigidBodyException("RIGID_UNKNOWN_BODY");
     }
 
+    internal static RigidBodyException AngularSpeedError(FreeRigidBody body, PhysicsVector3 omega, string profile) =>
+        new("RIGID_ANGULAR_SPEED", $"body={body.Definition.Id}; actualRaw={omega.LengthRaw()}; maximumRaw={16 * S}; maximum=16 rad/s; omegaRaw=({omega.XRaw},{omega.YRaw},{omega.ZRaw}); profile={profile}; reduce momentum or choose supported mass/geometry, not a higher limit");
+
     private static void ValidateDefinition(RigidBodyDefinition d)
     {
         if (d.Id == 0 || d.MassRaw < S || d.MassRaw > 16 * S) throw new RigidBodyException("RIGID_DEFINITION");
@@ -173,7 +186,7 @@ public sealed class FreeRigidBodyWorld
             if (b.Orientation != b.Orientation.Canonicalize()) throw new RigidBodyException("RIGID_ORIENTATION");
         }
         catch (ArgumentException) { throw new RigidBodyException("RIGID_ORIENTATION"); }
-        if (validateAngularSpeed && AngularVelocity(b).LengthRaw() > 16 * S) throw new RigidBodyException("RIGID_ANGULAR_SPEED");
+        if (validateAngularSpeed && AngularVelocity(b).LengthRaw() > 16 * S) throw AngularSpeedError(b, AngularVelocity(b), "free-rigid");
     }
 
     internal static FreeRigidBody AdvanceSubstep(FreeRigidBody b, PhysicsVector3 acceleration, PhysicsVector3 torque)
@@ -185,7 +198,7 @@ public sealed class FreeRigidBodyWorld
             AngularMomentum = b.AngularMomentum + torque * H
         };
         var omega = AngularVelocity(b);
-        if (omega.LengthRaw() > 16 * S) throw new RigidBodyException("RIGID_ANGULAR_SPEED");
+        if (omega.LengthRaw() > 16 * S) throw AngularSpeedError(b, omega, "free-rigid-substep");
         var derivative = new PhysicsQuaternion(omega.XRaw, omega.YRaw, omega.ZRaw, 0) * b.Orientation;
         var q = b.Orientation + derivative * HalfH;
         if (!q.TryNormalize(out q)) throw new RigidBodyException("RIGID_ORIENTATION");

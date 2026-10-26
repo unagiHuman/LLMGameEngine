@@ -1,0 +1,30 @@
+using System.Text.Json;
+using Engine.Gameplay.Scene;
+
+// Author only this class. The evaluator preserves the former empty contract defaults;
+// they are inert initial data, not game rules, and are never exported in the SDK template.
+public sealed class GameRules
+{
+    public sealed class StateData
+    {
+        public Dictionary<string,JsonElement> Fields { get; set; } = EvaluationInitialState.Create();
+    }
+    public StateData State { get; set; } = new();
+    public PrimitiveScene? Physics { get; internal set; }
+    public void Step(in Input input) { }
+    public void Describe(SceneDraw draw) { if (Physics is null) draw.Plane("floor",12,12); }
+    public void Hud(HudLines hud) => hud.Add("Edit GameRules.cs to create your game.");
+    public void Inspect(JsonFields fields)
+    {
+        foreach (var pair in State.Fields)
+            switch(pair.Value.ValueKind)
+            {
+                case JsonValueKind.True: case JsonValueKind.False: fields.Add(pair.Key,pair.Value.GetBoolean()); break;
+                case JsonValueKind.Number:
+                    if(pair.Value.TryGetInt64(out long integer)) fields.Add(pair.Key,integer); else fields.Add(pair.Key,pair.Value.GetDouble()); break;
+                case JsonValueKind.String: fields.Add(pair.Key,pair.Value.GetString()!); break;
+                default: throw new InvalidOperationException("EVALUATION_INITIAL_FIELD_KIND: "+pair.Key);
+            }
+    }
+    public PrimitiveScene CreatePhysics() => SkeletonPhysics.CreateFloor();
+}

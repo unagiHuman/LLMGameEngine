@@ -1,0 +1,15 @@
+{
+  "status": "passed",
+  "scope": "Only this diagnostic task private .work source mirrors, bin/obj, restore and CLI cache. Accepted originals, previous small reports, shared .tools and NuGet junction/target retained.",
+  "deletedTarget": "artifacts/physics-cost-diagnosis/.work",
+  "deletedFiles": 729,
+  "deletedBytes": null,
+  "deletedDirectories": 108,
+  "checks": [
+    "resolved absolute target strictly under this task",
+    "all ancestors and descendants have no reparse point",
+    "all measured workers closed before cleanup",
+    "target absent after removal"
+  ],
+  "deletedBytesScope": "Total file bytes were not captured correctly before deletion; array Length was the file count. No total size is claimed. File and directory counts and path/reparse checks are valid."
+}

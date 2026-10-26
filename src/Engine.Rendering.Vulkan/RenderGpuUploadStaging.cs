@@ -15,7 +15,7 @@ internal readonly record struct RenderGpuUploadStorageObservation(int Count, int
 // A slot owns both its CPU snapshot storage and ordered metadata until successful Fence
 // completion. It never lends a mutable array or accepts a replacement while pending/terminal.
 // The native upload buffer has a separate lifetime, handled by the renderer's slot.
-internal sealed class RenderGpuUploadStaging<TTarget>(bool legacySnapshots) where TTarget : class
+internal sealed class RenderGpuUploadStaging<TTarget>(bool legacySnapshots,Action<long>? memoryDelta=null,int maximumFrameBytes=64*1024*1024) where TTarget : class
 {
     internal const int MaximumFrameBytes = 64 * 1024 * 1024;
     internal readonly record struct Write(TTarget Target, ulong TargetOffset, int SourceOffset, int Length,
@@ -44,20 +44,20 @@ internal sealed class RenderGpuUploadStaging<TTarget>(bool legacySnapshots) wher
             throw new RenderContractException("GPU_BUFFER_BOUNDS");
         if ((targetOffset & 3) != 0 || (source.Length & 3) != 0)
             throw new RenderContractException("GPU_FRAMES_UPLOAD_ALIGNMENT");
-        if (source.Length > MaximumFrameBytes - bytes)
+        if (source.Length > maximumFrameBytes - bytes)
             throw new RenderContractException("GPU_FRAMES_UPLOAD_BUDGET");
         if (source.Length == 0) return;
         int next = bytes + source.Length;
         writes.EnsureCapacity(writes.Count + 1);
         byte[]? snapshot = null;
-        if (legacySnapshots) { snapshot = source.ToArray(); growths++; }
+        if (legacySnapshots) { memoryDelta?.Invoke(source.Length);try{snapshot = source.ToArray();}catch{memoryDelta?.Invoke(-source.Length);throw;}growths++; }
         else
         {
             if (next > storage.Length)
             {
-                int capacity = storage.Length == 0 ? 4096 : storage.Length;
-                while (capacity < next) capacity = Math.Min(MaximumFrameBytes, capacity * 2);
-                var grown = new byte[capacity]; storage.AsSpan(0, bytes).CopyTo(grown); storage = grown; growths++;
+                int capacity = storage.Length == 0 ? Math.Min(4096,maximumFrameBytes) : storage.Length;
+                while (capacity < next) capacity = (int)Math.Min(maximumFrameBytes,(long)capacity*2);
+                memoryDelta?.Invoke(capacity);byte[] grown;try{grown = new byte[capacity];}catch{memoryDelta?.Invoke(-capacity);throw;}storage.AsSpan(0, bytes).CopyTo(grown);int oldCapacity=storage.Length;storage = grown;memoryDelta?.Invoke(-oldCapacity);growths++;
             }
             else reuses++;
             source.CopyTo(storage.AsSpan(bytes, source.Length));
@@ -107,7 +107,7 @@ internal sealed class RenderGpuUploadStaging<TTarget>(bool legacySnapshots) wher
     // unlike successful CompleteFence, Clear never authorizes another frame on this slot.
     internal void Clear()
     {
-        Own(); Reset(); storage = []; writes.Capacity = 0; state = State.Retired;
+        Own(); Reset(); memoryDelta?.Invoke(-storage.Length);storage = []; writes.Capacity = 0; state = State.Retired;
     }
 
     internal RenderGpuUploadStorageObservation Inspect()
@@ -116,7 +116,7 @@ internal sealed class RenderGpuUploadStaging<TTarget>(bool legacySnapshots) wher
             appends, reuses, growths, legacySnapshots ? bytes : storage.Length, copiedBytes);
     }
 
-    private void Reset() { writes.Clear(); bytes = recorded = 0; }
+    private void Reset() { if(legacySnapshots)memoryDelta?.Invoke(-bytes);writes.Clear(); bytes = recorded = 0; }
     private void Require(State expected)
     { if (state != expected) throw new RenderContractException("GPU_FRAMES_UPLOAD_STATE"); }
     private void Own()

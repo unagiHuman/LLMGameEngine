@@ -1,0 +1,1275 @@
+{
+  "baselineCommit": "51e4b31",
+  "source": [
+    {
+      "path": "Directory.Build.props",
+      "sha256": "1ef6530b2bf17f5260e229f36bcb60a0da1caf43828b36cfa5e8833d3313099b",
+      "bytes": 819
+    },
+    {
+      "path": "global.json",
+      "sha256": "4e7d5022b2a5a8d02bb951bb264a4c8613eabc332572a0af5f9743d23f23d84e",
+      "bytes": 105
+    },
+    {
+      "path": "NuGet.Config",
+      "sha256": "aec93b5637ab6d62470979a008990a4a336a287ab83a3f2541849ae735674055",
+      "bytes": 197
+    },
+    {
+      "path": "src/Engine.Contracts/Components/ComponentCodec.cs",
+      "sha256": "099534d409e71e6c3170a293094a12713cb558f8b44ac408577566d77532ec0b",
+      "bytes": 4994
+    },
+    {
+      "path": "src/Engine.Contracts/Components/ContractAttributes.cs",
+      "sha256": "12080a2f25b48915941a0957cc7fe8a244c73289b220398932a9a4c933857f8c",
+      "bytes": 1445
+    },
+    {
+      "path": "src/Engine.Contracts/Components/MotionComponent.cs",
+      "sha256": "bad65e9806d2ea192ac34ca00f127078a935b2ce7e4c7e9fff29da16d9c74886",
+      "bytes": 1241
+    },
+    {
+      "path": "src/Engine.Contracts/Engine.Contracts.csproj",
+      "sha256": "8d654c44b7bebb6b31a9f2f606927f45b5072193adc4eef8cce3f3cf3b278df3",
+      "bytes": 36
+    },
+    {
+      "path": "src/Engine.Contracts/Generated/MotionComponent.generated.cs",
+      "sha256": "11015a6d2bcf32bf20e3cea07b75a2977cb14a09d42b0730533ac5aa7ee33cd5",
+      "bytes": 5082
+    },
+    {
+      "path": "src/Engine.Contracts/Generated/MotionComponent.schema.json",
+      "sha256": "590740f7b14700c864ca293457003f72baf060b1e46b10856a03b205b0a46838",
+      "bytes": 1846
+    },
+    {
+      "path": "src/Engine.Contracts/Generated/MotionComponent.source-map.json",
+      "sha256": "d64fd2c114a8ec37e72160941629f67d2463d7a7b1359fdd1f429d6e01ae1da0",
+      "bytes": 1450
+    },
+    {
+      "path": "src/Engine.Contracts/packages.development-coreclr.lock.json",
+      "sha256": "48a0e3c08afa535d511503d2008d02f644b77a0e057af5c4fb4986534cc537f6",
+      "bytes": 359
+    },
+    {
+      "path": "src/Engine.Contracts/packages.development-native.lock.json",
+      "sha256": "8ee9e0e4585905baef0430dea36164a9bd027943f008c766d099a413e4063b59",
+      "bytes": 1237
+    },
+    {
+      "path": "src/Engine.Contracts/packages.lock.json",
+      "sha256": "8ee9e0e4585905baef0430dea36164a9bd027943f008c766d099a413e4063b59",
+      "bytes": 1237
+    },
+    {
+      "path": "src/Engine.Contracts/SceneContracts.cs",
+      "sha256": "ed73dab4018f0b5ac430025422ed6634a25262039f6bc00fa237b0d3eae72540",
+      "bytes": 3387
+    },
+    {
+      "path": "src/Engine.Contracts/StableIds.cs",
+      "sha256": "6643619b34ad61f3a8015f268232fc5f4a1ece3aaeae0e14ec76b01c46beef81",
+      "bytes": 3156
+    },
+    {
+      "path": "src/Engine.Core/Engine.Core.csproj",
+      "sha256": "8d654c44b7bebb6b31a9f2f606927f45b5072193adc4eef8cce3f3cf3b278df3",
+      "bytes": 36
+    },
+    {
+      "path": "src/Engine.Core/EngineBootstrap.cs",
+      "sha256": "76f240ca2f4768f81009a31569634bc835d82e8e3cfe8e3a5a96415a262f27b1",
+      "bytes": 253
+    },
+    {
+      "path": "src/Engine.Core/Jobs/JobCompletion.cs",
+      "sha256": "a7fc9cc5a88b5128feac2a9a96fbbc21fb7855e4b878df788d76ba62b1ac5120",
+      "bytes": 985
+    },
+    {
+      "path": "src/Engine.Core/Jobs/JobGraph.cs",
+      "sha256": "b70d405fe2454e53e65fc0c66cb20baebd974683b973f64a07b891655e3067cb",
+      "bytes": 4065
+    },
+    {
+      "path": "src/Engine.Core/Jobs/JobHandle.cs",
+      "sha256": "851c1d6b5c7812eb5a8b21869b62ef2f135a7ad9362b86894cc4aee10072f41b",
+      "bytes": 917
+    },
+    {
+      "path": "src/Engine.Core/Jobs/JobScheduler.cs",
+      "sha256": "c7622cd7f7b2c4a8f0814343397dba9d780e3dfe07250b6fc7943182116b4c59",
+      "bytes": 7263
+    },
+    {
+      "path": "src/Engine.Core/Numerics/Prototypes/Fix64.cs",
+      "sha256": "ca55bf4ec45fbf4d2a5939aa5c5fd1cf48e58968d58bbebe81445d71d46f74da",
+      "bytes": 10387
+    },
+    {
+      "path": "src/Engine.Core/Numerics/Prototypes/SphereMotion.cs",
+      "sha256": "7c69a0cbb5e9e98cfb68f6aea2c6f45ec0f6128dd87a21b856ac7718a1523cd7",
+      "bytes": 1790
+    },
+    {
+      "path": "src/Engine.Core/packages.development-coreclr.lock.json",
+      "sha256": "48a0e3c08afa535d511503d2008d02f644b77a0e057af5c4fb4986534cc537f6",
+      "bytes": 359
+    },
+    {
+      "path": "src/Engine.Core/packages.development-native.lock.json",
+      "sha256": "8ee9e0e4585905baef0430dea36164a9bd027943f008c766d099a413e4063b59",
+      "bytes": 1237
+    },
+    {
+      "path": "src/Engine.Core/packages.lock.json",
+      "sha256": "8ee9e0e4585905baef0430dea36164a9bd027943f008c766d099a413e4063b59",
+      "bytes": 1237
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/ComparisonRunner.cs",
+      "sha256": "781e8ce425831f4665f09b4535cd6007a02dd615f378c748067ddf1e4a74a5b2",
+      "bytes": 32706
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/CoupledProjectionChecks.ContactJobs.cs",
+      "sha256": "dfa599095e1d67054fead19c9895e1c6f64dc317667d46bdeb78221779b2fd5e",
+      "bytes": 18266
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/CoupledProjectionChecks.cs",
+      "sha256": "c7d986a939880a0d190b32270039e2fcf62f3e12cc663833610d240eb7617504",
+      "bytes": 20130
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/DeferredSnapshotChecks.cs",
+      "sha256": "d64ac7875f049ef085242eb1705dfbe889f4fa250d06bfacd53b6b658a21403d",
+      "bytes": 29759
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/Engine.Physics.CostProbe.csproj",
+      "sha256": "2a44b45965e4dd47a4586976c0f67241326f48d09fd954276b03b03766c7ec34",
+      "bytes": 561
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/LargeRagdollEcsChecks.cs",
+      "sha256": "4e79a0d714ac32dbb3dd274e9519ff28de726caa400f1b62f88c6fd140fc4eaa",
+      "bytes": 34063
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/LargeScaleChecks.cs",
+      "sha256": "000cf48084b22e099a72ddb6a6f0b7a244ecc91f6186038e4aae393d3582227d",
+      "bytes": 33754
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/MutableBurstChecks.cs",
+      "sha256": "06fbdb97b60a054cd9e3069bda5b4666a13279f2d18b40fda4df7ba258f10220",
+      "bytes": 16880
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/MutableIdOrderChecks.cs",
+      "sha256": "2314c455af44be56b6aa6b43e0ae93d4ea2c3e2200448270ea8df76ca6c23ef2",
+      "bytes": 26959
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/MutablePageChecks.cs",
+      "sha256": "99eb3cf3dcf147777393ce2bb5527f71d91ceba0d293d239425c2f413e03ef8f",
+      "bytes": 33371
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/MutablePlaneReuseChecks.cs",
+      "sha256": "e1fe777cdaf21aaaf134856b217c90179cd4c9792ad0f9312845949cd65bdedc",
+      "bytes": 26608
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/MutablePositionReuseChecks.cs",
+      "sha256": "5e28413596c08007f4648261c4ba96197cbe84c3c61d8fa8a3d80c8f3b31f774",
+      "bytes": 22245
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/MutableScaleChecks.cs",
+      "sha256": "933dd3e48ac5800af495ee9cb7a995911bb331a9a8ef19332630019ddcd1ce15",
+      "bytes": 19825
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/MutableScaleRunner.cs",
+      "sha256": "39a24f12a21440e6b4956494b520a0ed97ed66f4a5b87f088b57a70ad5a424f6",
+      "bytes": 23910
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/MutableSleepChecks.cs",
+      "sha256": "ae719f3e2e951bab774fa415f3de21b6822edf6c94a8502f8144435cd51d1a29",
+      "bytes": 37281
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/PreparationCostChecks.cs",
+      "sha256": "1c531350420fd64f3341a25398931f83743440f87948159271d39599bbcaf773",
+      "bytes": 22355
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/Program.cs",
+      "sha256": "a8e521d3167afb84c20e06863190364dc71ff5ada693f2b0100c886ec9f1cac7",
+      "bytes": 18790
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/RawSphereCcdCandidateChecks.cs",
+      "sha256": "64622fd994ab958ed30334b1ac315b0b7c000370d61135fb6a332dd3dc7a21b1",
+      "bytes": 26703
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/SpatialIndexChecks.cs",
+      "sha256": "1ce8d7b42faee4c1cb58418d925a952b2115ff679fd23866f75f505cb57acff9",
+      "bytes": 39816
+    },
+    {
+      "path": "src/Engine.Physics.Session/ControllerSceneAuthoring.cs",
+      "sha256": "65335ee19a1efdc6174659c94ccc627ebc96565630749b593c14a57e1c206080",
+      "bytes": 2213
+    },
+    {
+      "path": "src/Engine.Physics.Session/CoupledControllerSession.cs",
+      "sha256": "7456533914ef68d74ca36b1ab220173a396b6ee5e5e8292c18b4df48ae117410",
+      "bytes": 21963
+    },
+    {
+      "path": "src/Engine.Physics.Session/CoupledControllerSnapshot.cs",
+      "sha256": "ffb9c15f61e376ef01399214ee495fea5373c9cf691d59b9ad63cc2be34f5009",
+      "bytes": 10336
+    },
+    {
+      "path": "src/Engine.Physics.Session/EcsPhysicsSession.cs",
+      "sha256": "1ca587bf70dac550f2530c27d664ed4cfbca585d60049744468543f122d2a928",
+      "bytes": 14304
+    },
+    {
+      "path": "src/Engine.Physics.Session/EcsPhysicsSnapshot.cs",
+      "sha256": "f615c1fad346c02815491e6aed5d5f76db881bac038c6aa0ec01ab2de4b12d4b",
+      "bytes": 3302
+    },
+    {
+      "path": "src/Engine.Physics.Session/EditableControllerSession.cs",
+      "sha256": "a5bd4c77e921432494cd66e68c871490b7e7a4a122eb6cd9977a2d1693945f82",
+      "bytes": 15384
+    },
+    {
+      "path": "src/Engine.Physics.Session/EditableControllerSnapshot.cs",
+      "sha256": "dcb382912034e33adaf88f2c0e1a3d508b6b8cad8055857db48daec34e9ff8e8",
+      "bytes": 6737
+    },
+    {
+      "path": "src/Engine.Physics.Session/Engine.Physics.Session.csproj",
+      "sha256": "75d352acb57eb1bb39a249a0def4758713a394a63a04bf3196d6c49ea2a0f690",
+      "bytes": 309
+    },
+    {
+      "path": "src/Engine.Physics.Session/EntityPhysicsQueries.cs",
+      "sha256": "039cadc69544b9425bab77efe0b87a326877c615bb79724bb569d3b74b9197b4",
+      "bytes": 10463
+    },
+    {
+      "path": "src/Engine.Physics.Session/HumanoidRagdollRecipe.cs",
+      "sha256": "029ae52987ba3bf24ff6744f892789f2f9608a39e62e7417e5c426faf38c3fa4",
+      "bytes": 9461
+    },
+    {
+      "path": "src/Engine.Physics.Session/IntegratedControllerSession.cs",
+      "sha256": "56b13beed9ce7d60e9f30c7bb555415dae2b42a00b4c1175804d6e09ff3f92c9",
+      "bytes": 18029
+    },
+    {
+      "path": "src/Engine.Physics.Session/IntegratedControllerSnapshot.cs",
+      "sha256": "4b9849f32e919f13e6d64c258df7e5459116f38d5cb98f68226f65c3980073ed",
+      "bytes": 8171
+    },
+    {
+      "path": "src/Engine.Physics.Session/LocomotionControllerSession.cs",
+      "sha256": "74da46ea268a23a58255b4335f3ab5cb576faf7cef430f8477f4f6d595d4a38f",
+      "bytes": 14718
+    },
+    {
+      "path": "src/Engine.Physics.Session/LocomotionControllerSnapshot.cs",
+      "sha256": "e0d00cb9fd7350ed98de2e948bf02fb1cddf0aa38148c75b43be8038d5c1cf81",
+      "bytes": 6518
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableControllerSession.cs",
+      "sha256": "1f8803cf8af24f7adde54659617a012f01b78b6c3607d31c5aa298cb6a4ebde9",
+      "bytes": 20825
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableControllerSnapshot.cs",
+      "sha256": "d55b61a59275da8983f81249e95cfb34e76d2a3a94087ca5ae5e343651af005c",
+      "bytes": 9839
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableDynamicControllerSession.cs",
+      "sha256": "9ea56ec0443ba4ce0dad41eb63654b5bd54bcbc8d53399b5b095e1f1853bd843",
+      "bytes": 13037
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableDynamicControllerSnapshot.cs",
+      "sha256": "5f99be46b1e73c9879028d8cd59b2909fdd5fac5bee470bdc54c50b46ad2df30",
+      "bytes": 13440
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableJointControllerSession.cs",
+      "sha256": "ba85429f2b487985b903052bf033a224961eb85a1bc2459a1f91005b52d95b0f",
+      "bytes": 13287
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableJointControllerSnapshot.cs",
+      "sha256": "00585e05e7f828911df03ed7029efa3243fb6adacee456b7be4662b892e00743",
+      "bytes": 14385
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableRigidAuthoring.cs",
+      "sha256": "848e1f61ad503641fe2ea054019923ba788be5456c9616c69d72ca579c214e63",
+      "bytes": 11590
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableRigidController.cs",
+      "sha256": "c6bd3e9d109d74851bf743c1bf406b3ef9d8c712f85160a7dc899e4066db8c22",
+      "bytes": 5434
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableRigidCoupledController.cs",
+      "sha256": "6b5e642492ab2a7f24a815bdf78f1eea2976f6d7983f1f9589716bed729865b0",
+      "bytes": 6532
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableRigidDeferredSnapshot.cs",
+      "sha256": "6f98b9025ff511c8791a629039fe5036b23396d5d633aad9f54663e6fb5fb7f9",
+      "bytes": 1274
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableRigidDynamicController.cs",
+      "sha256": "93c4abf3d73e5d634f7854924417727302fe3bbb66ed1dae0846427477f473b7",
+      "bytes": 7729
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableRigidEditableController.cs",
+      "sha256": "3091de00b9c94c56c927109cafa8e9d08257b7b1e96b1b080b211c994e0bd74f",
+      "bytes": 7979
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableRigidIntegratedController.cs",
+      "sha256": "1b825a48598ecacfbd9ea03d02767cb7a6a09ddb3da1b3b67280c85781ced018",
+      "bytes": 5455
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableRigidJointController.cs",
+      "sha256": "10708c9fc5132e179658ffd9b1a5b4d2241545e847af5228af0eea4c8916ed39",
+      "bytes": 9688
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableRigidJoints.cs",
+      "sha256": "06e65f8efcd8d1ce2bcca2a44154ca32e2ea4860fcdcc106abed413709200251",
+      "bytes": 3933
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableRigidJointTypes.cs",
+      "sha256": "32bbd7e2339be86488dc9ca066ef3ccd265b3520f82f55b3ebf91cb132a3cb17",
+      "bytes": 2479
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableRigidMaterials.cs",
+      "sha256": "7910619d98b1512d94d11fe6a634e02266ff8aa016103efbd312e3530da04277",
+      "bytes": 3060
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableRigidScaleProfile.cs",
+      "sha256": "a891b160f6b119450d8526e1e9ff48ab161dd04e5afd3a9be16617128d732d62",
+      "bytes": 3462
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableRigidSession.cs",
+      "sha256": "b1f18fbd7fa6375bbe05e27cdc2960e34b4b490ce7a20e2a84982ae9b7e29c5d",
+      "bytes": 43251
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableRigidSnapshot.cs",
+      "sha256": "7d85b3e4a1b6793256b2be3e8405590c4cf880f2aa3b9977ca84cffc7d5d8fc8",
+      "bytes": 30489
+    },
+    {
+      "path": "src/Engine.Physics.Session/packages.development-coreclr.lock.json",
+      "sha256": "136fb31662845f5e4ede34a30170d2b827249fef3d6e2ffa0350c45988f9b4eb",
+      "bytes": 815
+    },
+    {
+      "path": "src/Engine.Physics.Session/packages.development-native.lock.json",
+      "sha256": "daf235871211f7b683ed49329727090f2ff6d939308ad289cbb065d93f431f6b",
+      "bytes": 1693
+    },
+    {
+      "path": "src/Engine.Physics.Session/packages.lock.json",
+      "sha256": "daf235871211f7b683ed49329727090f2ff6d939308ad289cbb065d93f431f6b",
+      "bytes": 1693
+    },
+    {
+      "path": "src/Engine.Physics.Session/PhysicsSession.cs",
+      "sha256": "7028302fc1ab4533d7ab2b70ced935e2f9ae8b486fa98a277b76ee48c081f736",
+      "bytes": 8127
+    },
+    {
+      "path": "src/Engine.Physics.Session/PhysicsSessionSnapshot.cs",
+      "sha256": "f63c9de34a32a80a8e887370895eb1b1b0cf890da1b41cfe60248c3433a4666f",
+      "bytes": 4120
+    },
+    {
+      "path": "src/Engine.Physics.Session/RagdollDeferredSnapshot.cs",
+      "sha256": "beb2477e9afcb4a3e079f9efed82877f33ee8c2829e6847e02b5341107d8b1f7",
+      "bytes": 1619
+    },
+    {
+      "path": "src/Engine.Physics.Session/RagdollEcsPairPreparation.cs",
+      "sha256": "162bea3b8ec6615853e3492379636fa100d1f2db1e9e230bf4bf41b9b40aca49",
+      "bytes": 2447
+    },
+    {
+      "path": "src/Engine.Physics.Session/RagdollEcsScaleProfile.cs",
+      "sha256": "9c92bc0d8c859948e94921298ca75fec58b433ef743e5f16e10f181cee0bcd9b",
+      "bytes": 6953
+    },
+    {
+      "path": "src/Engine.Physics.Session/RagdollEcsSession.cs",
+      "sha256": "c011870606144cff12d90d5b51b2ec66aae0fc83a6d2ceda136065a4e5736873",
+      "bytes": 26288
+    },
+    {
+      "path": "src/Engine.Physics.Session/RagdollLargeSharedWorld.cs",
+      "sha256": "5e9ae7bb7b650b122f1d44ce8c0e412eec393248f417fd3e456519b1c0594d52",
+      "bytes": 3330
+    },
+    {
+      "path": "src/Engine.Physics.Session/RagdollPoseBridge.cs",
+      "sha256": "b646edc734720a9a736f75fe66ead9f825c6b8354127ae4b54d0e79e24382ea8",
+      "bytes": 28855
+    },
+    {
+      "path": "src/Engine.Physics.Session/RagdollPoseSnapshot.cs",
+      "sha256": "5a548207517f1603dd2d3922542de81005947d1e427274cdc46120f188c17b4d",
+      "bytes": 9194
+    },
+    {
+      "path": "src/Engine.Physics.Session/RoutedControllerSession.cs",
+      "sha256": "84184ad269b09ec3f63caf95ecedce5bca9183760192aca936b7a0570f584b6e",
+      "bytes": 18730
+    },
+    {
+      "path": "src/Engine.Physics.Session/RoutedControllerSnapshot.cs",
+      "sha256": "c6f18b631fe6c28031310a8a5a9d82b2bc31cca971646a552d703bfb83e63548",
+      "bytes": 6072
+    },
+    {
+      "path": "src/Engine.Physics/CapsuleControllerIntegratedPlanning.cs",
+      "sha256": "7b4f6c2cf8a866b95ba61b68f839dc7aba10c848797f700370176186bcd3d8ec",
+      "bytes": 4316
+    },
+    {
+      "path": "src/Engine.Physics/CapsuleControllerMovement.cs",
+      "sha256": "ddff3682c400ed52cf3d430157a92de660ad75346a6859e6f82fcf30ef980cba",
+      "bytes": 18562
+    },
+    {
+      "path": "src/Engine.Physics/CapsuleControllerSnapshot.cs",
+      "sha256": "b10669b195568f358581cd5fede577124290c579ca47eb3626d4deb543b1ff77",
+      "bytes": 5660
+    },
+    {
+      "path": "src/Engine.Physics/CapsuleControllerTopology.cs",
+      "sha256": "e53a22bc8ff10d497be50c55578cb0d740d711374b2a2a8016e6f2f1021f25b8",
+      "bytes": 2319
+    },
+    {
+      "path": "src/Engine.Physics/CapsuleControllerWorld.cs",
+      "sha256": "3e8b58e958a1b14a77c0b18fbbf091d2787ff7a69e5debdba09e2f5171bb90bb",
+      "bytes": 12738
+    },
+    {
+      "path": "src/Engine.Physics/CoupledCapsuleControllers.cs",
+      "sha256": "f03e4cb2469a9ec3110911083f6f3020da6f21d968725deb594f800ef868d88c",
+      "bytes": 23033
+    },
+    {
+      "path": "src/Engine.Physics/DynamicCapsuleControllerSnapshot.cs",
+      "sha256": "9982f7db401b2b03fed06b2eb3f949b7bdb6e4459c7d81092b5f5b992ae15abe",
+      "bytes": 6931
+    },
+    {
+      "path": "src/Engine.Physics/DynamicCapsuleControllerWorld.cs",
+      "sha256": "45e2176360c62123f5f73bedfed0bc507225ad332e9c484fb544ff128812f8db",
+      "bytes": 18353
+    },
+    {
+      "path": "src/Engine.Physics/Engine.Physics.csproj",
+      "sha256": "df55675cbedc8a810633472c9562843a6e4cd2c471aba5fba80a5569fde06aac",
+      "bytes": 135
+    },
+    {
+      "path": "src/Engine.Physics/FreeRigidBodyWorld.cs",
+      "sha256": "236f91d492093934da9e2bd9f92704a22a8d10aae40041a7e1955f8886c04f64",
+      "bytes": 13951
+    },
+    {
+      "path": "src/Engine.Physics/IntegratedCapsuleController.cs",
+      "sha256": "01116deb1bc23fe8c712e29643c55094606869d793c0fa9328d9327d2ed3b06d",
+      "bytes": 15119
+    },
+    {
+      "path": "src/Engine.Physics/JointAdvancedSettings.cs",
+      "sha256": "2e22903af7043a5aa81b532ccb4362a0166efbd1fa3bd531a40c163572536073",
+      "bytes": 2626
+    },
+    {
+      "path": "src/Engine.Physics/JointCapsuleControllerSnapshot.cs",
+      "sha256": "617171e5d8ecc3df092e37801e6b60cd6a155e3d32a6a7e37e22412911b6a3d5",
+      "bytes": 6894
+    },
+    {
+      "path": "src/Engine.Physics/JointCapsuleControllerWorld.cs",
+      "sha256": "d9f7610d8c5bd0bc856d56949f91bf9b7df9e20182d2704ff1a4ada7ca6ea28e",
+      "bytes": 20293
+    },
+    {
+      "path": "src/Engine.Physics/JointDefinitionCodec.cs",
+      "sha256": "995788e3742af128ee04aae5b1fad667bd20d9f574b5dc58b59848ffa0e5a5a0",
+      "bytes": 4654
+    },
+    {
+      "path": "src/Engine.Physics/packages.development-coreclr.lock.json",
+      "sha256": "4363bc682509423953e811ca632bd4b92166e4b4d3b779613aaff513ab03ae9d",
+      "bytes": 420
+    },
+    {
+      "path": "src/Engine.Physics/packages.development-native.lock.json",
+      "sha256": "fbe7c022acb9b6055f063496489860680bc5e1ca608b32e4fcab97f10dfa845b",
+      "bytes": 1298
+    },
+    {
+      "path": "src/Engine.Physics/packages.lock.json",
+      "sha256": "fbe7c022acb9b6055f063496489860680bc5e1ca608b32e4fcab97f10dfa845b",
+      "bytes": 1298
+    },
+    {
+      "path": "src/Engine.Physics/PhysicsMaterial.cs",
+      "sha256": "99155d0f719f1a8f0e64ca054f8ecad2a444a12d6751a84c529e9ba1a1b59714",
+      "bytes": 2745
+    },
+    {
+      "path": "src/Engine.Physics/PhysicsMath.cs",
+      "sha256": "5a34b75a0fb01080b1457b29a2df54f6c06b8322cb0a17e210d4fe675d6ae155",
+      "bytes": 9735
+    },
+    {
+      "path": "src/Engine.Physics/PhysicsMatrix3.cs",
+      "sha256": "f470a9d6b0c19ce3b6ec36110e32827f055acb0c10ecbce2cabf54346615ba86",
+      "bytes": 2771
+    },
+    {
+      "path": "src/Engine.Physics/PhysicsQuaternion.cs",
+      "sha256": "f474675c54c2b6bb006d3aca18f94e40c5fb66e3e88f144401736ff7bc6b568c",
+      "bytes": 7242
+    },
+    {
+      "path": "src/Engine.Physics/RigidActivity.cs",
+      "sha256": "ea490174a59d707b9d18d296f9e3ff90db71321f20a2b095e21e023c93124ac3",
+      "bytes": 13203
+    },
+    {
+      "path": "src/Engine.Physics/RigidActivityMembership.cs",
+      "sha256": "b0e5a6738884123989026777f81fd483aae34199daf42f6c50555702a4db8fe5",
+      "bytes": 868
+    },
+    {
+      "path": "src/Engine.Physics/RigidActivitySnapshot.cs",
+      "sha256": "9400b990ace0c9c37d7a2331089bbf5aaf54ee405013cc93bf071d30e6a68b86",
+      "bytes": 5261
+    },
+    {
+      "path": "src/Engine.Physics/RigidAdvancedJointSolver.cs",
+      "sha256": "1cba940ef73b40468fc91b6d93e0506014d17737307f853584747db046a226b5",
+      "bytes": 22390
+    },
+    {
+      "path": "src/Engine.Physics/RigidBodyDefinitionTopology.cs",
+      "sha256": "4c3a1842d311cbd3789547f0d200ba9ff79ac17377d6447785fc719ac5a38f11",
+      "bytes": 9951
+    },
+    {
+      "path": "src/Engine.Physics/RigidBodyMathPreparation.cs",
+      "sha256": "426fcbc970437198d514e2991b4d65b9da73455c41a0bbf96923b8d4ca9ee98b",
+      "bytes": 6313
+    },
+    {
+      "path": "src/Engine.Physics/RigidBodyPages.cs",
+      "sha256": "d11b651ea19877aa86f33be99d6b990638abf3c12ff10accb72a9341642658c8",
+      "bytes": 2463
+    },
+    {
+      "path": "src/Engine.Physics/RigidBodyStateChanges.cs",
+      "sha256": "5efa59dae55c66f047580ee5f90d3b05bcd1fb5693bef71ec93ab68de6f0de6c",
+      "bytes": 5705
+    },
+    {
+      "path": "src/Engine.Physics/RigidBodyTopology.cs",
+      "sha256": "694fa73d3651397c38a39bc0f5bb0f2006608ab7fa7e71af0f61cc82041aaa3a",
+      "bytes": 8576
+    },
+    {
+      "path": "src/Engine.Physics/RigidBodyValidationReceipt.cs",
+      "sha256": "adbaf63acf77c9c2156605958f3462f002a89bafa2ae7de5d0d06c1796c160eb",
+      "bytes": 3459
+    },
+    {
+      "path": "src/Engine.Physics/RigidCollision.cs",
+      "sha256": "41888d6bb9f10ba6c86b91a74940460a94ba5ff45074c356991d2141fe0e1e14",
+      "bytes": 27627
+    },
+    {
+      "path": "src/Engine.Physics/RigidCollisionFiltering.cs",
+      "sha256": "8d2998628b98c23f5048bbe4002dca1720a2e32f530e00ed01b6a2b41db48cc2",
+      "bytes": 9656
+    },
+    {
+      "path": "src/Engine.Physics/RigidCollisionSnapshot.cs",
+      "sha256": "277a6eecf9ac719589992c7f9aa85670ea04b717c6b2ef2f3739bbcea860bf22",
+      "bytes": 3918
+    },
+    {
+      "path": "src/Engine.Physics/RigidCompoundHullProfile.cs",
+      "sha256": "2e6150066811e06a5ca121fd6ccf8f13262a656db99cd9998035fd5335b83bce",
+      "bytes": 1545
+    },
+    {
+      "path": "src/Engine.Physics/RigidContactIdentityLookup.cs",
+      "sha256": "26676f097afa50c77527cad0dd7d44ff6f959f1a7d0adf64ff4bf03f5971a5a1",
+      "bytes": 1759
+    },
+    {
+      "path": "src/Engine.Physics/RigidContactManifoldSnapshot.cs",
+      "sha256": "9fd1ba7494f3b3da5615cf791d9a7a317f911cfa17cd3f10599caf0709e55311",
+      "bytes": 2374
+    },
+    {
+      "path": "src/Engine.Physics/RigidContactPreparationCache.cs",
+      "sha256": "a1d7028457302ff271ee75e993d9a772b17b24e09d495b0347ae54bf910ba985",
+      "bytes": 5365
+    },
+    {
+      "path": "src/Engine.Physics/RigidContactSnapshot.cs",
+      "sha256": "bf2fe2c521357eff8b1fbbfe8d3ef6c4898f5444b8365c6a6df8954ae4b2c14e",
+      "bytes": 5889
+    },
+    {
+      "path": "src/Engine.Physics/RigidContactSolver.cs",
+      "sha256": "22bbed0b320ae8e4e4a99cab57717c5b059d640a3d84f3d28cc7a4f5eda8223c",
+      "bytes": 8782
+    },
+    {
+      "path": "src/Engine.Physics/RigidContactWorld.cs",
+      "sha256": "2ac5cca6d7dce7956ee0c2c973013e6819417af9a55d538180806da8d1e383af",
+      "bytes": 17729
+    },
+    {
+      "path": "src/Engine.Physics/RigidControllerBoxPlaneBand.cs",
+      "sha256": "417f6eab40cfdadda4128bb5228552b533b1875b061bddc6212a2dc4b9632ca1",
+      "bytes": 4031
+    },
+    {
+      "path": "src/Engine.Physics/RigidControllerBoxPlanePrefix.cs",
+      "sha256": "090b17307c65b1fdae07cca72c0a0b7dcccbabb9f00af02dc7d418342718ad66",
+      "bytes": 2333
+    },
+    {
+      "path": "src/Engine.Physics/RigidControllerCcd.cs",
+      "sha256": "52dd5ff689ef53667fd2b782cd0ae8aa1bb3ef7fa4ce6229d1a581d6cab98a22",
+      "bytes": 3403
+    },
+    {
+      "path": "src/Engine.Physics/RigidControllerJointFriction.cs",
+      "sha256": "10d1feaed403828d76810040e27141b6cf8ea0db5a1daa93a4e9ae0a098b4ca3",
+      "bytes": 25425
+    },
+    {
+      "path": "src/Engine.Physics/RigidControllerJointVelocity.cs",
+      "sha256": "d89afba54e7bb96f97dc9cd36d52cca04a63d5ed77de78a5532dd56afd67fca9",
+      "bytes": 9503
+    },
+    {
+      "path": "src/Engine.Physics/RigidControllerPolynomialProof.cs",
+      "sha256": "0ad51c399add9c4d3fd133fdffe37a9a059f5284c9f3c4a1766bc64101f31151",
+      "bytes": 1874
+    },
+    {
+      "path": "src/Engine.Physics/RigidControllerPredictiveNormal.cs",
+      "sha256": "c1af9005237d6b5c4d70b8f1b15bf24294d1367ecff4aec873156509755bacd8",
+      "bytes": 7580
+    },
+    {
+      "path": "src/Engine.Physics/RigidControllerQuantizedFrictionRest.cs",
+      "sha256": "af996ee018f0b1f88c86aa97f2968b021cd9f86dba9c399d3694e24b31a3437f",
+      "bytes": 4300
+    },
+    {
+      "path": "src/Engine.Physics/RigidControllerSphereBoxBand.cs",
+      "sha256": "1e3aa733a8736d8e5676f04e57dd8dc7ce805aae69c6e6cc0ff2fed4fa78f75b",
+      "bytes": 12212
+    },
+    {
+      "path": "src/Engine.Physics/RigidControllerSphereBoxDistanceSquared.cs",
+      "sha256": "37a8b9090e830a5e8fd644a6978bef12ffe26ff1ecbeab15e9932b239cbc5af2",
+      "bytes": 7384
+    },
+    {
+      "path": "src/Engine.Physics/RigidControllerSphereBoxFixedNormal.cs",
+      "sha256": "8d650fbd99b3894529da91e7859aad763ec322bcda87cbb86998e9cc38025748",
+      "bytes": 8915
+    },
+    {
+      "path": "src/Engine.Physics/RigidControllerSphereBoxMovingSupport.cs",
+      "sha256": "bf7d54d7637c46552a8e078d91f11696a717b95d23f9ff9cb24967f55c8880b6",
+      "bytes": 6074
+    },
+    {
+      "path": "src/Engine.Physics/RigidControllerSphereBoxPrefix.cs",
+      "sha256": "54fde32d020da5577839a435b89b5c7a8fde546c4c3ca2b46a4f8fcc938c6890",
+      "bytes": 3252
+    },
+    {
+      "path": "src/Engine.Physics/RigidControllerSphereBoxSeparatedIntervals.cs",
+      "sha256": "03bbb734f082acf48e196d5f63ebab1eae187d9a3b5ad379e59f7ee75ad32165",
+      "bytes": 1313
+    },
+    {
+      "path": "src/Engine.Physics/RigidControllerSphereBoxSeparatedPrefix.cs",
+      "sha256": "c99e2a6032eb825564a025e8c488e37ff54b79dc52ebe5f20d30f6650c070aa7",
+      "bytes": 3155
+    },
+    {
+      "path": "src/Engine.Physics/RigidControllerYawBoxRest.cs",
+      "sha256": "236c4ac4ce12b2f4a1f015024e34694ac74bf632d82e6c8db697dc3304b329d9",
+      "bytes": 12714
+    },
+    {
+      "path": "src/Engine.Physics/RigidConvexCollision.cs",
+      "sha256": "3856a961184c508416318c26a35ab39ea35645a5c8ec6d67f61e53b7c2ee6a33",
+      "bytes": 10546
+    },
+    {
+      "path": "src/Engine.Physics/RigidConvexGeometry.cs",
+      "sha256": "755dbec0ad1a41d5a2970fac5b2f17e3e4d7844dcd8b2e2a795717156f167631",
+      "bytes": 6748
+    },
+    {
+      "path": "src/Engine.Physics/RigidConvexHull.cs",
+      "sha256": "c3a29646957a88b75d0b4d291b1bb92f25485e0594930f07f1c47b7ece3f028b",
+      "bytes": 11773
+    },
+    {
+      "path": "src/Engine.Physics/RigidConvexHullProfile.cs",
+      "sha256": "40161cbb407359ccb636d78117f80b7ea8e76d9066af6bac7a653f416075fdac",
+      "bytes": 363
+    },
+    {
+      "path": "src/Engine.Physics/RigidCountingSnapshot.cs",
+      "sha256": "4156b2f02f6b81c07cf85bf11538f688695a227f3bd4fce7547a401497b10092",
+      "bytes": 3261
+    },
+    {
+      "path": "src/Engine.Physics/RigidCoupledCapsuleBoxProof.cs",
+      "sha256": "77a7e16b6fdb00fa1e80063d5c676ccfbbd97d092999d411821732ab14af69f4",
+      "bytes": 9065
+    },
+    {
+      "path": "src/Engine.Physics/RigidDiscreteJointPosition.cs",
+      "sha256": "2f8581593115e8f18221eb3127c3b9bf429893dcc0ee6492eac1ee0de2a4d364",
+      "bytes": 11550
+    },
+    {
+      "path": "src/Engine.Physics/RigidDynamicsOwnedFork.cs",
+      "sha256": "4879f06229bc16f7b24b2087061c2df8e6fdc92ec39be98711f85c7d70ac0448",
+      "bytes": 3460
+    },
+    {
+      "path": "src/Engine.Physics/RigidDynamicsSnapshot.cs",
+      "sha256": "978382f5fe552eebb58235300e3344fca833679d8e1c5e93a10d796565ceeab8",
+      "bytes": 13031
+    },
+    {
+      "path": "src/Engine.Physics/RigidDynamicsWorld.cs",
+      "sha256": "9dad87c65b4ada8ed52aecd4413fdce77bfd02187c3d1a6e6a348a8351ea3676",
+      "bytes": 52299
+    },
+    {
+      "path": "src/Engine.Physics/RigidFrictionSolver.cs",
+      "sha256": "eb8097473d051120804a65bb6c2f941d287d51ad0ee074436cf7a84c96ade7f2",
+      "bytes": 12634
+    },
+    {
+      "path": "src/Engine.Physics/RigidIdleTickProof.cs",
+      "sha256": "eae8a3611607f86eade62bfd3b6919d2a10e01f3e1d6a6863417790da46d553a",
+      "bytes": 9242
+    },
+    {
+      "path": "src/Engine.Physics/RigidJointShapeDrift.cs",
+      "sha256": "e1d67e50c4652359eef5cec58718ec3923c92046a8b4628fe72c22f5b5f84d27",
+      "bytes": 31145
+    },
+    {
+      "path": "src/Engine.Physics/RigidJointSolver.cs",
+      "sha256": "23c3934ea93609ad3313ded634a900fb877f7bfc44cbbc3de9ec92f24d786a5e",
+      "bytes": 33283
+    },
+    {
+      "path": "src/Engine.Physics/RigidJointTopology.cs",
+      "sha256": "3a9f35c0d00cdfcfbd75c7f876c6de3d414f3a9b24392879bb40dffa3aa61682",
+      "bytes": 4440
+    },
+    {
+      "path": "src/Engine.Physics/RigidJointTypes.cs",
+      "sha256": "b0cdfe6023b64beb214da869b0b837501330948d2b2aad31d0ec4d9e898c070a",
+      "bytes": 2982
+    },
+    {
+      "path": "src/Engine.Physics/RigidJointTypesSnapshot.cs",
+      "sha256": "47cc235085643dfbc989fd75726e4513c27675850839e73fa82d64f9683d71ce",
+      "bytes": 4576
+    },
+    {
+      "path": "src/Engine.Physics/RigidJointVelocityPreparation.cs",
+      "sha256": "d1d0ac5ac7f59830a38c2e29589e0ce75c094ae8c553c7a2ac5d608197645f9a",
+      "bytes": 4664
+    },
+    {
+      "path": "src/Engine.Physics/RigidJointVelocitySolvePreparation.cs",
+      "sha256": "b5a9b31ee8fd1c1a817f9002377c088c0044079db7beaaa3b225237570049232",
+      "bytes": 4252
+    },
+    {
+      "path": "src/Engine.Physics/RigidKinematics.cs",
+      "sha256": "c12919e4b202b1c184dc6342c9d0adb375c079b0d83e289e2dc1c714323ade15",
+      "bytes": 8339
+    },
+    {
+      "path": "src/Engine.Physics/RigidKinematicSnapshot.cs",
+      "sha256": "e40eeac7819bd96200b06f767a086c6af5574fcd658ba6782f763916362ef1b3",
+      "bytes": 2894
+    },
+    {
+      "path": "src/Engine.Physics/RigidMaterialSnapshot.cs",
+      "sha256": "10096951ed0682111095ce2bcff63e305b8ab2715dcbab8cf6d4719ee9490f7b",
+      "bytes": 4659
+    },
+    {
+      "path": "src/Engine.Physics/RigidMeshCollision.cs",
+      "sha256": "f70131ec46fce86fbd8dde69afa541b5a1c74ea7ee03b1f8af282508f3a85ea0",
+      "bytes": 51232
+    },
+    {
+      "path": "src/Engine.Physics/RigidMeshSweep.cs",
+      "sha256": "d993bc2a27c2093aafb9ea5464949e155df4b27d96fe92069ed99f6b04f90be7",
+      "bytes": 14897
+    },
+    {
+      "path": "src/Engine.Physics/RigidMeshWorld.cs",
+      "sha256": "136a053173e15ec69afc18b7464d9ec7951564c203f48f728148a7ea5b736d31",
+      "bytes": 10600
+    },
+    {
+      "path": "src/Engine.Physics/RigidNarrowTimingScope.cs",
+      "sha256": "26691aebe825c3f9039449ecf428dc0a8c0be956fcd4f7b849eb4f696bdc9702",
+      "bytes": 2053
+    },
+    {
+      "path": "src/Engine.Physics/RigidNoChangePositionMemo.cs",
+      "sha256": "3beb57fcd19b71f2a1e9a8ae8299101f6c6a255314a162c10a43cbade41eea9d",
+      "bytes": 4028
+    },
+    {
+      "path": "src/Engine.Physics/RigidPhysicsMaterials.cs",
+      "sha256": "6f81b93aa9d79c629b818f973af8a4934734f6b174ef46ecd9e01292cce5c603",
+      "bytes": 7281
+    },
+    {
+      "path": "src/Engine.Physics/RigidPhysicsQueries.cs",
+      "sha256": "c1de675af2d8382b775194bfaf0674c3d2b45fcb8c1b7f58364e0a2d6b34953e",
+      "bytes": 4650
+    },
+    {
+      "path": "src/Engine.Physics/RigidPlaneContactRows.cs",
+      "sha256": "8a4e60ca55f16305957ab6ec40af6fdfc2792a9a4a34f250faff30feb0565191",
+      "bytes": 5818
+    },
+    {
+      "path": "src/Engine.Physics/RigidPositionIterationMemo.cs",
+      "sha256": "ca427d4d567fab2e224d2cf37fb8f1e1aa1415776b9f6f1a7f976956284cbe19",
+      "bytes": 4012
+    },
+    {
+      "path": "src/Engine.Physics/RigidPositionWitnessMemo.cs",
+      "sha256": "4650dd5acccda6c16fe26311e9bec50011c92a449c37cfe33b16be6981329917",
+      "bytes": 3271
+    },
+    {
+      "path": "src/Engine.Physics/RigidQueryGeometry.cs",
+      "sha256": "b9668f671aba8d84ab12cfd07a4a4229bb4e4bf132b1cbb3e148674ed7b40eb6",
+      "bytes": 20550
+    },
+    {
+      "path": "src/Engine.Physics/RigidQueryShape.cs",
+      "sha256": "aa3a57fee78c6f4faffb1d624847f84f97ca7e9a502f835e87579bc48369e406",
+      "bytes": 4900
+    },
+    {
+      "path": "src/Engine.Physics/RigidQuerySpatialIndex.cs",
+      "sha256": "6b52804195cd6364e46ec97b79fcbe40e4d29feb7d5cc9fc406987d5d4712785",
+      "bytes": 905
+    },
+    {
+      "path": "src/Engine.Physics/RigidQuerySweep.cs",
+      "sha256": "bec904ae26a56e8cfe225c4db620dfe2931b1f134aafe3e8349eb054384b647f",
+      "bytes": 8222
+    },
+    {
+      "path": "src/Engine.Physics/RigidQuietPlaneSupport.cs",
+      "sha256": "53ebca13abf25cf8c9397f8d0bbf78fe54fadda3f32f638168eb99fcf76b3b2a",
+      "bytes": 11368
+    },
+    {
+      "path": "src/Engine.Physics/RigidRagdollAcceptedAccess.cs",
+      "sha256": "c8ccde82d872b171185836e728ac217ae68f1ee27ea0847fe574225b0c184f58",
+      "bytes": 1031
+    },
+    {
+      "path": "src/Engine.Physics/RigidRagdollSnapshotReceipt.cs",
+      "sha256": "6867f72796d353c3b5521a8d878211bb3a176716d4c0f0c255318a63cee84106",
+      "bytes": 5719
+    },
+    {
+      "path": "src/Engine.Physics/RigidRawSphereCcdCandidates.cs",
+      "sha256": "2273eec4ed74bd672f2fcb4d5f05e18173a5d673291d38278ea5455d5e7c107b",
+      "bytes": 5847
+    },
+    {
+      "path": "src/Engine.Physics/RigidScaleSnapshot.cs",
+      "sha256": "9da30d2be67b68fa185dc41f9e26073eed7397beba9eb896b6b8786012f1162e",
+      "bytes": 15717
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapeCollision.cs",
+      "sha256": "9f315d452ba48f76489dc5600fd91d0b50f44dda8761e334064cf4ea8ea0445f",
+      "bytes": 38689
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapeDrift.cs",
+      "sha256": "0ec52ff2c5550b27b613ed03c2bc833ec463c8d01325ba8d0cde9ae24b4a4d45",
+      "bytes": 4155
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapeGeometry.cs",
+      "sha256": "fcbdfccc2bb7d04b86de6dc7fefe02353b823b191e5d6053804db92f9cac7396",
+      "bytes": 14359
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapeJointProjection.ContactJobs.cs",
+      "sha256": "bf6e1f9097585e7799d84b3847677976bbbc31cf37df9723f6e5137a61ccb07b",
+      "bytes": 6319
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapeJointProjection.Coupled64.cs",
+      "sha256": "f19e030c713a06e1dda20d3994d273cde4227167014c3834816af6d786f1ab97",
+      "bytes": 31496
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapeJointProjection.cs",
+      "sha256": "ae3557dd881f24586cad30beca93e4ba77e33351ddad7a1fb29c59e02b861715",
+      "bytes": 34836
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapeJointProjection.Workspace.cs",
+      "sha256": "3b40b8cac63761772ba8637f9639edb42e9927076c89c4c5731905805abb7553",
+      "bytes": 6182
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapeManifoldRest.cs",
+      "sha256": "8fe69275853517443edfe0cb9e015f64919472aa0dbf8f1e75d27470f9eb4468",
+      "bytes": 9507
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapeMassProperties.cs",
+      "sha256": "9114856dc93d3db8a59bab6a5e877261ea34c3b42ac307886330cc4d06a22c97",
+      "bytes": 8175
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapePositionSolver.cs",
+      "sha256": "864f384b4363044589b775fa9af88df78cb3c476dd5eec9e3a52ff78b2f713da",
+      "bytes": 4927
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapeSnapshot.cs",
+      "sha256": "62f6c73689280ada0babedebccfa6fb9e7653ad06a459452b6aad108eedcd498",
+      "bytes": 12247
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapeSweep.cs",
+      "sha256": "9f0a982de57620de0c8b33376902a95448754026b1d6f5373ce0c67884c948ef",
+      "bytes": 47423
+    },
+    {
+      "path": "src/Engine.Physics/RigidSolverJobs.cs",
+      "sha256": "5542b9d40f72a6d818dc078ce19d090b69fa7173467ada7cd6231fa8dbe6cd0b",
+      "bytes": 20328
+    },
+    {
+      "path": "src/Engine.Physics/RigidSpatialIndex.cs",
+      "sha256": "e0658e06ec5d12cd27403d3ac8bc496fda379910ca3c622f31d4cc8c98043d7a",
+      "bytes": 13611
+    },
+    {
+      "path": "src/Engine.Physics/RigidStabilizationSnapshot.cs",
+      "sha256": "35d380d269a742385ebcccee28b38b369212a4747aa1f492de5be4919e31d3a7",
+      "bytes": 6318
+    },
+    {
+      "path": "src/Engine.Physics/RigidStabilizedDynamicVelocity.cs",
+      "sha256": "001c972caeb1e230be7a72e4ccb4a64fde132b9c8b47df5c5fc9b2381504c93e",
+      "bytes": 3818
+    },
+    {
+      "path": "src/Engine.Physics/RigidStabilizedFrictionNormalAmounts.cs",
+      "sha256": "33fe1c057bd8dc4fe7edc4261a752bd64f24132b77172d0c0dffc44addf1a06f",
+      "bytes": 3601
+    },
+    {
+      "path": "src/Engine.Physics/RigidStabilizedSupportWake.cs",
+      "sha256": "40de61403d911c5f4db14133e63c81e42121cc9007d5ad0e9a462d33a330f6ad",
+      "bytes": 2219
+    },
+    {
+      "path": "src/Engine.Physics/RigidStaticMesh.cs",
+      "sha256": "d7bdafda7a093c98d409be11530ff2ba3794ef06ec975cc22a0c691d6e70caa9",
+      "bytes": 14674
+    },
+    {
+      "path": "src/Engine.Physics/RigidStepTiming.cs",
+      "sha256": "cbfee5c1648107e5724823376051e694c6478690f05cff369e3804e15fbd2881",
+      "bytes": 2663
+    },
+    {
+      "path": "src/Engine.Physics/RigidSweep.cs",
+      "sha256": "a4e24d0f84d4280419f6d6afab463b8edab5afd8a9eb20f06699e26254a7f8dc",
+      "bytes": 13783
+    },
+    {
+      "path": "src/Engine.Physics/RigidTerrainTopology.cs",
+      "sha256": "131cd8abeea9ee66f6a9da36ae652c0c20b90dfd76de1f41f366ae866ae37e40",
+      "bytes": 8812
+    },
+    {
+      "path": "src/Engine.Physics/RigidTickPositionWorkspace.cs",
+      "sha256": "e48d4de908f19a1053865012d88b169b703697a542d7b0f2b1a1520abbfe2574",
+      "bytes": 2099
+    },
+    {
+      "path": "src/Engine.Physics/RigidVelocityIterationMemo.cs",
+      "sha256": "304f1b8669334bad1213d66b07578d8a9e7c149d30a7ca518cf060c502f3c1e4",
+      "bytes": 1129
+    },
+    {
+      "path": "src/Engine.Physics/RigidVelocitySolveWorkspace.cs",
+      "sha256": "bbf38a9c8d42c17bda233ad32df2e6438374c357f235c280dda06941237ea6eb",
+      "bytes": 2047
+    },
+    {
+      "path": "src/Engine.Physics/RigidWorldQueries.cs",
+      "sha256": "40acf0c0014d91925d74fb3492870d13b56f6054194e38f00e7d9a4d54f7892e",
+      "bytes": 10467
+    },
+    {
+      "path": "src/Engine.Physics/RigidWorldScaleProfile.cs",
+      "sha256": "0f74f18d97bdf76b047247c82ec2ef9d06a14d49beaaf29efe64a33fb21636df",
+      "bytes": 2749
+    },
+    {
+      "path": "src/Engine.Physics/YawBoxCarrySnapshot.cs",
+      "sha256": "c181891f87eb8c196a44ec9e33f0f293c2864859090c8d3a3afcb7ff857aea74",
+      "bytes": 7784
+    },
+    {
+      "path": "src/Engine.Physics/YawBoxCarryWorld.cs",
+      "sha256": "d4afb874226071d58ea0a6e2954e0179476b436d809b556c9d0eb5e0566756f0",
+      "bytes": 22302
+    },
+    {
+      "path": "src/Engine.Simulation/DeterministicWorld.cs",
+      "sha256": "ce5cba642560771a93b91c85af6554e4aee790559415719ff81b5fab1cdb7a83",
+      "bytes": 19256
+    },
+    {
+      "path": "src/Engine.Simulation/EcsAcceptedComponentAccess.cs",
+      "sha256": "c3a1f235eecdff4fa8219c837598ed544b437729b5ada7075c95226dcfa70a4f",
+      "bytes": 807
+    },
+    {
+      "path": "src/Engine.Simulation/EcsBatchOperations.cs",
+      "sha256": "c8334a7aefd6ee86467e9b655562dcd0c7515c543c6d1141a7dbe64c76d36b2a",
+      "bytes": 4436
+    },
+    {
+      "path": "src/Engine.Simulation/EcsJobs.cs",
+      "sha256": "071b3922d3bdd68b22ffd7f6e19bf1aeba91f9acda86ec5294dc8f37efdb51c0",
+      "bytes": 5272
+    },
+    {
+      "path": "src/Engine.Simulation/EcsOwnedOperations.cs",
+      "sha256": "00fdbf7cc2f3852a0f314d64c9064701c4287b78ee6a5af5eec349d52b00f877",
+      "bytes": 2544
+    },
+    {
+      "path": "src/Engine.Simulation/EcsPagedComponentSet.cs",
+      "sha256": "21dc19749f4f7f3bcaeaa53b373e42839a867e387f2aa60290aaf7e1d7c88518",
+      "bytes": 3846
+    },
+    {
+      "path": "src/Engine.Simulation/EcsRagdollOwnedCandidate.cs",
+      "sha256": "ae00398e110f83b9b83d351985df8aedd0adf5d38d3bbe19ff04a17d64b88e68",
+      "bytes": 4955
+    },
+    {
+      "path": "src/Engine.Simulation/EcsScaleProfile.cs",
+      "sha256": "3e840f9d891ab54141eacec9a41ea56ebfbc31fe89b9e6af66d7b78bf9e32729",
+      "bytes": 2100
+    },
+    {
+      "path": "src/Engine.Simulation/EcsSnapshot.cs",
+      "sha256": "fb4cf09226005ed0b5a1e54c55c350e46fd47bfe4c2264bec1100e2b125b2e15",
+      "bytes": 17224
+    },
+    {
+      "path": "src/Engine.Simulation/EcsStepChanges.cs",
+      "sha256": "143b5825ee581b2c0b7d4f3d412788d4d4cd1bb5a7a10844f4e1b182d8199292",
+      "bytes": 4583
+    },
+    {
+      "path": "src/Engine.Simulation/EcsTypes.cs",
+      "sha256": "893e7e9b01f5e9fd02781e68d8a8290cd157b906a3e894315063ea9cb9208331",
+      "bytes": 9342
+    },
+    {
+      "path": "src/Engine.Simulation/EcsWorld.cs",
+      "sha256": "f3dba10695dd29f7940dd7b3aaac5aee55b2d3e39efbb32e366ae8a168b94909",
+      "bytes": 23963
+    },
+    {
+      "path": "src/Engine.Simulation/Engine.Simulation.csproj",
+      "sha256": "bf424c710a6a46550df8b88bcb33b6d4850b816811194d412181d0a11f1d6032",
+      "bytes": 222
+    },
+    {
+      "path": "src/Engine.Simulation/packages.development-coreclr.lock.json",
+      "sha256": "bd28b263b9832ad088938248926accd6cf529f0cd4fad3c4992f5cdf249f4369",
+      "bytes": 486
+    },
+    {
+      "path": "src/Engine.Simulation/packages.development-native.lock.json",
+      "sha256": "335feb7c94347b5da52bcb859c72a82294d9edb5f3da9a10d25b1dc80326bb1a",
+      "bytes": 1364
+    },
+    {
+      "path": "src/Engine.Simulation/packages.lock.json",
+      "sha256": "335feb7c94347b5da52bcb859c72a82294d9edb5f3da9a10d25b1dc80326bb1a",
+      "bytes": 1364
+    },
+    {
+      "path": "src/Samples.PhysicsController/RagdollMixedScene.cs",
+      "sha256": "b890edb581fc47b301230ed96701a8a84f75373af3f54b2f09de497d0d60eefc",
+      "bytes": 4343
+    }
+  ],
+  "status": "passed",
+  "scope": "Minimal six-project raw Git baseline / current mirror, identical current diagnostic source, Release win-x64 CoreCLR",
+  "products": [
+    {
+      "path": "Engine.Contracts.dll",
+      "sha256": "de16ec3ce1d4d180e735963665ab59ef404471f515282cb38afc58c27c077d1b",
+      "bytes": 37376
+    },
+    {
+      "path": "Engine.Contracts.pdb",
+      "sha256": "f5d5bf8530c75abcbb9187c8093ddadde6eb824d3ac0d5602578d89f86cbd6b5",
+      "bytes": 23748
+    },
+    {
+      "path": "Engine.Core.dll",
+      "sha256": "a64319b6b93468c6198d79a4327cca00bb24c0de44282b1ca191e032c3c30496",
+      "bytes": 22016
+    },
+    {
+      "path": "Engine.Core.pdb",
+      "sha256": "67681c1ad7654fac82a2ab2da29751df370ec5072f9bb0f43b7db5c02d5a8b96",
+      "bytes": 25784
+    },
+    {
+      "path": "Engine.Physics.CostProbe.deps.json",
+      "sha256": "92ccbdc058bd79c0b3ec6fd6ad2423c85bd6079ca78d31e852f55eeabb001981",
+      "bytes": 2572
+    },
+    {
+      "path": "Engine.Physics.CostProbe.dll",
+      "sha256": "7afe2267d70bea826c01fcbebdf30258421a88a299d602e26de3f51980894039",
+      "bytes": 492032
+    },
+    {
+      "path": "Engine.Physics.CostProbe.exe",
+      "sha256": "a4ad1521811c6c756a79f842b0881da12900558ec553dc492febb8920234a331",
+      "bytes": 162816
+    },
+    {
+      "path": "Engine.Physics.CostProbe.pdb",
+      "sha256": "81733863b3de7d3e0cc7ccef9ef15e178e45e9caa4803b2f24174457a966c891",
+      "bytes": 252276
+    },
+    {
+      "path": "Engine.Physics.CostProbe.runtimeconfig.json",
+      "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1",
+      "bytes": 420
+    },
+    {
+      "path": "Engine.Physics.dll",
+      "sha256": "dec78774b6ed6973d0fb30713b7be105871260cccd12b76b0ea638354579052f",
+      "bytes": 1058304
+    },
+    {
+      "path": "Engine.Physics.pdb",
+      "sha256": "76195187aef2425ec4114dd58d03eb8ce4190dc0fa2946097df26ed529fbab26",
+      "bytes": 629112
+    },
+    {
+      "path": "Engine.Physics.Session.dll",
+      "sha256": "eed0601dc951d65668fdfab4b938b3a13f0749bbce88b6e01df82217f6ea08b1",
+      "bytes": 459776
+    },
+    {
+      "path": "Engine.Physics.Session.pdb",
+      "sha256": "1f340593b9b794d8ed976c964632e18a103e389b87ca65676a50e9d501cbdc66",
+      "bytes": 258968
+    },
+    {
+      "path": "Engine.Simulation.dll",
+      "sha256": "b4c4325bfccb67b12c862a52865e54d867d4839226e4f691155fa236dfe5ba80",
+      "bytes": 108544
+    },
+    {
+      "path": "Engine.Simulation.pdb",
+      "sha256": "ce7633f5447b004216618c08a937d468ddd0f352e2bf7c941d89249b3cb37bb0",
+      "bytes": 67380
+    }
+  ],
+  "variant": "current"
+}

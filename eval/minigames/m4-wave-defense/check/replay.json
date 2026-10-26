@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "taskId": "m4-wave-defense",
+  "tickRate": 64,
+  "cases": [
+    {
+      "id": "three-waves",
+      "segments": [
+        {
+          "ticks": 1920,
+          "primary": true
+        }
+      ],
+      "capture": true,
+      "initial": {
+        "health": 3,
+        "won": false,
+        "score": 0,
+        "wave": 1,
+        "lost": false
+      },
+      "final": {
+        "score": 12,
+        "won": true,
+        "lost": false,
+        "wave": 3,
+        "kills": 12,
+        "health": {
+          "min": 1,
+          "max": 3
+        }
+      }
+    },
+    {
+      "id": "overrun",
+      "segments": [
+        {
+          "ticks": 1920
+        }
+      ],
+      "final": {
+        "won": false,
+        "score": 0,
+        "health": 0,
+        "lost": true
+      },
+      "initial": {
+        "won": false,
+        "score": 0,
+        "health": 3,
+        "lost": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,159 @@
+{
+  "status": "passed",
+  "deletedFiles": 701,
+  "deletedBytes": 142409979,
+  "retained": "New PHYJP643 accepted scene checkpoints, Lab checkpoint, small result reports and source/product identities; original641/642/CCD inputs and shared .tools/NuGet supplies kept",
+  "targets": [
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\scene-control\\midpoint.ragecs",
+      "kind": "duplicate-old-accepted",
+      "files": 1,
+      "bytes": 48298,
+      "sha256": "ea18545f15696e53bae446a45a1c252f9077b15113a8373a03ffc694b5390f3b",
+      "original": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-64hz\\accepted-converged\\midpoint.ragecs"
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\scene-v3\\midpoint.ragecs",
+      "kind": "duplicate-new-accepted",
+      "files": 1,
+      "bytes": 48298,
+      "sha256": "354d071274c4a06e8c8714224291b885fd44cb884731e2e296c93586671a4956",
+      "original": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-coupled-position\\scene-final\\midpoint.ragecs"
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\scene-v1\\midpoint.ragecs",
+      "kind": "unadopted-solver-checkpoint-report-and-product-identity-retained",
+      "files": 1,
+      "bytes": 48170,
+      "sha256": "071534eb92df87794d9ae90d0ff8eb49e36610dbbbb44a51f3c9997fbfdaaee5",
+      "original": ""
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\scene-v2\\midpoint.ragecs",
+      "kind": "unadopted-solver-checkpoint-report-and-product-identity-retained",
+      "files": 1,
+      "bytes": 48298,
+      "sha256": "d605581abf3abb506d90d6a93127bbad7c7437ae022530217170dfc08f3b58d6",
+      "original": ""
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\scene-control\\late-midpoint.ragecs",
+      "kind": "duplicate-old-accepted",
+      "files": 1,
+      "bytes": 48170,
+      "sha256": "375e7fdc3d9d21182dc2b3009d976d693561151df38adb00dd84269b8b6f9a68",
+      "original": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-64hz\\accepted-converged\\late-midpoint.ragecs"
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\scene-v3\\late-midpoint.ragecs",
+      "kind": "duplicate-new-accepted",
+      "files": 1,
+      "bytes": 48298,
+      "sha256": "8ced781768916af94f37ecd025f385471d304103bf47a98462d6764ef7239ac6",
+      "original": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-coupled-position\\scene-final\\late-midpoint.ragecs"
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\scene-v1\\late-midpoint.ragecs",
+      "kind": "unadopted-solver-checkpoint-report-and-product-identity-retained",
+      "files": 1,
+      "bytes": 47786,
+      "sha256": "78c6c73fffa03bd26a5c4df3d9912a3422ad95e0e93a4b2c6919394c3182cd7d",
+      "original": ""
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\scene-v2\\late-midpoint.ragecs",
+      "kind": "unadopted-solver-checkpoint-report-and-product-identity-retained",
+      "files": 1,
+      "bytes": 47914,
+      "sha256": "4f4839a440ed469f0728990360867ccdca3a12c8a6f4a0bf95ec4bc798868846",
+      "original": ""
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\scene-control\\final.ragecs",
+      "kind": "duplicate-old-accepted",
+      "files": 1,
+      "bytes": 47274,
+      "sha256": "ff145bd47775f0e9872ea442e7d9d9fc1f3dbb58d8b1fc0e4fe1344f65150338",
+      "original": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-64hz\\accepted-converged\\final.ragecs"
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\scene-v3\\final.ragecs",
+      "kind": "duplicate-new-accepted",
+      "files": 1,
+      "bytes": 47018,
+      "sha256": "fa9005609ba54f8ac7b214f7eb8abedd666948a2d1a42713eb0ea37c4208088c",
+      "original": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-coupled-position\\scene-final\\final.ragecs"
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\scene-v1\\final.ragecs",
+      "kind": "unadopted-solver-checkpoint-report-and-product-identity-retained",
+      "files": 1,
+      "bytes": 47274,
+      "sha256": "c85430f777a3c0f20d4cc769d078ff0ec9d8da477efabc68b7086aa96a28ca6b",
+      "original": ""
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\scene-v2\\final.ragecs",
+      "kind": "unadopted-solver-checkpoint-report-and-product-identity-retained",
+      "files": 1,
+      "bytes": 47018,
+      "sha256": "5a005ce329ecffce94e2ea59c5c462c97604f4afc456f9335cabcf88eda4decd",
+      "original": ""
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\scene-control\\pending-hit.game",
+      "kind": "duplicate-old-accepted",
+      "files": 1,
+      "bytes": 46870,
+      "sha256": "cfd32252f304509bb241bb1aea9305ed0b792ce0d17cc54217604cfe02d97dfe",
+      "original": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-64hz\\accepted-converged\\pending-hit.game"
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\scene-v3\\pending-hit.game",
+      "kind": "duplicate-new-accepted",
+      "files": 1,
+      "bytes": 46870,
+      "sha256": "315b4e1988fd99235a45297aae76cb73d223c10ad60b727a47f06a4fa8333796",
+      "original": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-coupled-position\\scene-final\\pending-hit.game"
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\scene-v1\\pending-hit.game",
+      "kind": "unadopted-solver-checkpoint-report-and-product-identity-retained",
+      "files": 1,
+      "bytes": 46870,
+      "sha256": "9f16d9190b397afe93b5861c22f8211eb157a49611744b6f414b9fa4dce21144",
+      "original": ""
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\scene-v2\\pending-hit.game",
+      "kind": "unadopted-solver-checkpoint-report-and-product-identity-retained",
+      "files": 1,
+      "bytes": 46870,
+      "sha256": "3c1ac517ab9b1fd29969ec49177c16103db964e14757fe53b52d9927eb61149c",
+      "original": ""
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\legacy-ccd-resume\\payload.tsv",
+      "kind": "duplicate-ccd-evidence",
+      "files": 1,
+      "bytes": 187292,
+      "sha256": "430b0c01de74e0eaef8ed5f0ee126ae47111672625d38e393934af4923ca11b1",
+      "original": "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/physics/joint-ccd-20261004-v1/CoreCLR/joint-ccd-resume-expected.tsv"
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\legacy-ccd-resume\\final.bin",
+      "kind": "duplicate-ccd-evidence",
+      "files": 1,
+      "bytes": 1026,
+      "sha256": "9ab4067be79bff75394cc4c1c4db9187d2ca709f9b1d8543f74930a2583d369b",
+      "original": "C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/physics/joint-ccd-20261004-v1/CoreCLR/joint-ccd-resume-final.bin"
+    },
+    {
+      "path": "artifacts\\ragdoll-coupled-position\\.work",
+      "kind": "private-build-obj-cli-and-build-logs",
+      "files": 683,
+      "bytes": 141460365,
+      "boundaryAndAllReparseChecks": true
+    }
+  ]
+}

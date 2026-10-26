@@ -1,0 +1,20 @@
+{
+  "status": "passed",
+  "baseline": "51e4b31",
+  "diagnosticFiles": 19,
+  "focusedBefore": 14,
+  "focusedAfter": 74,
+  "semanticHashes": 8,
+  "newCodecHashes": 5,
+  "workerCounts": [
+    1,
+    2,
+    4
+  ],
+  "privateCleanup": {
+    "files": 806,
+    "bytes": 32992642.0,
+    "removed": true
+  },
+  "scope": "Explicit new LargeRagdoll/ECSpair codec, old bytes/accepted smallnewECSchild preserved. Independent publicWorld/ECS reference1000/4000, newLoadRestoreFork and smallworker/failure/header boundaries. New-only serial17.5/71.8ms short windows; no old large Session performance rate; eagerlarge snapshot-length fallback retained."
+}

@@ -1,0 +1,121 @@
+{
+  "cleanup": "cleanup.json",
+  "scope": "Limited existing Coupled64 StepJobs contact response + all directed metric preparation; canonical PGS, acceptance and Apply remain serial. Final source manifest matches checkout. No push/GPU/Console/Native/SDK/CI/old-mode full suite/long-run acceptance.",
+  "inputs": [
+    {
+      "path": "artifacts/ragdoll-coupled-position/scene-final/midpoint.ragecs",
+      "sha256": "354d071274c4a06e8c8714224291b885fd44cb884731e2e296c93586671a4956",
+      "unchanged": true,
+      "bytes": 48298
+    },
+    {
+      "path": "artifacts/ragdoll-coupled-position/scene-final/report.json",
+      "sha256": "0fd42181d98145d51ee421130be075ed764d88f6f90a76cb5ac5e9f1234dd58b",
+      "unchanged": true,
+      "bytes": 90318
+    }
+  ],
+  "processorCount": 16,
+  "closeEvidence": "Program emits successful report only after every runner Close; all build and probe command sessions returned exit0.",
+  "tieredCompilation": "0",
+  "status": "complete",
+  "runtime": ".NET 10.0.12",
+  "performance": {
+    "finalEcs4BudgetExceededBefore": 3,
+    "extraEcs4ManagedBytesPerTick": 71036,
+    "ticksPerCellProduct": 32,
+    "finalEcs4MaximumBeforeMs": 17.4167,
+    "finalReport": "final-v2/report.json",
+    "finalEcs4MaximumAfterMs": 14.1318,
+    "finalEcs4MeanAfterMs": 10.3866125,
+    "retainedIntermediateReports": [
+      "initial/report.json",
+      "final/report.json"
+    ],
+    "scope": "Forced-GC fixed-JIT short windows; initialv1 slowed, serial means worsened, parallel medians slightly worsened; no general/long-run64Hz claim.",
+    "independentAnalysis": "analysis-final.json",
+    "finalEcs4MeanBeforeMs": 11.032153125,
+    "finalEcs4BudgetExceededAfter": 0
+  },
+  "branch": "codex/physics-controller-next",
+  "baseCommit": "40d4218",
+  "eligibility": {
+    "minimumContacts": 16,
+    "minimumWorkers": 2,
+    "fixedRanges": 4,
+    "requiresStepWorkspaceAndCoupledFactor": true
+  },
+  "allStartedTaskBuildAndProbeCommandsCompleted": true,
+  "files": [
+    {
+      "path": "analysis-final.json",
+      "sha256": "3f01c2917c4d5db7970e0aadf1185f6017fd3e6e1570c55d1bc6ee88c94c3ec9",
+      "bytes": 18607
+    },
+    {
+      "path": "analysis-independent.json",
+      "sha256": "806463f0b8c2e6e1450f09c0c7e8bc806a73bdf3a1c9a2bd41c3a89328508f1d",
+      "bytes": 23344
+    },
+    {
+      "path": "final-v2/report.json",
+      "sha256": "0f921d1cb5a38c164bab6046bb8ff5713b5ec4c9dd45c13d177fae2747e79ab9",
+      "bytes": 312147
+    },
+    {
+      "path": "final/report.json",
+      "sha256": "96c9e3a3b073fa41f699b45dabbe0fcf90d27e97a577d17829006ff25088ea83",
+      "bytes": 312424
+    },
+    {
+      "path": "initial/report.json",
+      "sha256": "172b843c15dbb311e6b2e3c2067264b6b048c0a662b33c0d99152fe7113fc32d",
+      "bytes": 67382
+    },
+    {
+      "path": "product-before.json",
+      "sha256": "00a54878a73c8bf6b53fce79391a22b7737e5d9bc0ea98a53245c2c21854938b",
+      "bytes": 40510
+    },
+    {
+      "path": "product-current.json",
+      "sha256": "9418f893187b8af9021fa71950a8bc37a89ce99b9a13acd9a82dd8ccda582aa1",
+      "bytes": 40707
+    },
+    {
+      "path": "product-first.json",
+      "sha256": "a9110414a20b3548213f0d7e42e290e76897a11b3a9660e6f0c2b1b41b7c461e",
+      "bytes": 40707
+    },
+    {
+      "path": "storage.json",
+      "sha256": "88daf84045314abd1fe2ce5ca9534ce8a75c33794aea0c309ae1fa1ef3dcd25d",
+      "bytes": 1229
+    }
+  ],
+  "serverGc": false,
+  "verification": {
+    "allThreeRunsFinalPairChecks": 40,
+    "pairComparisons": 448,
+    "restoredSuffixTicks": 64,
+    "allThreeRunsFinalPhysicsChecks": 80,
+    "existingFocusedChecks": 54,
+    "workerCounts": [
+      2,
+      4
+    ],
+    "allThreeRunsMeasuredEventTicks": 640,
+    "twoWorkerAdoptedBatches": 73,
+    "maximumPositionIterations": 11,
+    "allThreeRunsShortBlocks": 80,
+    "newFocusedChecks": 43,
+    "finalAssertions": 97,
+    "fourWorkerAdoptedBatches": 73,
+    "coupledFallbacks": 0,
+    "freshTicks": 128,
+    "positionIterations": 536,
+    "eventComparisons": 448
+  },
+  "probeContextsClosed": true,
+  "finalSourceFilesVerified": 206
+}

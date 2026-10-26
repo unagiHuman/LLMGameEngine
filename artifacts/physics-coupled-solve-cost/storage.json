@@ -1,0 +1,20 @@
+{
+  "status": "passed",
+  "scope": "Whitespace-only report compaction, JsonElement.DeepEquals passed; all numeric values and hash checks retained.",
+  "reports": [
+    {
+      "path": "paired/report.json",
+      "beforeBytes": 441658,
+      "beforeSha256": "8d6f5e0cb9b9f328ffffb77f84b3623f817a70e615fe9a85f85ff3db248d805c",
+      "afterBytes": 295435,
+      "afterSha256": "e26430399df9343b98d27c3d3ce058c3c5220b677aad950af5de7715f3449eb4"
+    },
+    {
+      "path": "repeat-raw4/report.json",
+      "beforeBytes": 94452,
+      "beforeSha256": "33641dc786f6589f038b336a6f548c07bb798acac444cabc7b39cee50f27e2d6",
+      "afterBytes": 63474,
+      "afterSha256": "957cf5b684e42e5b8b37f053ea25a888b4ddd8dedc70015fabb3a73dce60d2e9"
+    }
+  ]
+}

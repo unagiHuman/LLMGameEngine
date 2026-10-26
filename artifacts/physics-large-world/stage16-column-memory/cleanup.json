@@ -1,0 +1,158 @@
+{
+  "status": "complete",
+  "privateTargets": [
+    {
+      "path": "baseline/.work",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage16-column-memory\\baseline\\.work",
+      "files": 501,
+      "bytes": 144560056
+    },
+    {
+      "path": "baseline/products",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage16-column-memory\\baseline\\products",
+      "files": 15,
+      "bytes": 29943491
+    },
+    {
+      "path": "candidate/.work",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage16-column-memory\\candidate\\.work",
+      "files": 502,
+      "bytes": 144743703
+    },
+    {
+      "path": "candidate/products",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage16-column-memory\\candidate\\products",
+      "files": 15,
+      "bytes": 30015595
+    }
+  ],
+  "removedPrivateFiles": 1041,
+  "removedPrivateBytes": 349263145,
+  "removedExternalLogCount": 8,
+  "retainedFiles": 24,
+  "retainedBytes": 506797,
+  "retainedShaHeld": true,
+  "retainedEvidence": [
+    {
+      "path": "baseline/product-CoreCLR.json",
+      "bytes": 35561,
+      "sha256": "e413c106f38358d0fc08b3695f203c3a78014f8a14db50c5ff4115ac5489f24a"
+    },
+    {
+      "path": "baseline/product-NativeAOT.json",
+      "bytes": 34471,
+      "sha256": "8351282584229695047d4ae6132a2d594c81b298acea085b8b4507230e007227"
+    },
+    {
+      "path": "build-CoreCLR-final.json",
+      "bytes": 6647,
+      "sha256": "5c0e020b801f73c81a8e6a5a206a2d34a0dbc630ef6def310eb4b64ed30c29eb"
+    },
+    {
+      "path": "build-NativeAOT-native.json",
+      "bytes": 6680,
+      "sha256": "8df0ae1bd9a48f4646e59d0c3bdc38348b479e1c981c2900a2b37a59a5115b1b"
+    },
+    {
+      "path": "candidate/product-CoreCLR.json",
+      "bytes": 35764,
+      "sha256": "7a576af55a620daf8e6a004d42598788a634a4a22d2092bd6715ec3bc24be8bd"
+    },
+    {
+      "path": "candidate/product-NativeAOT.json",
+      "bytes": 34677,
+      "sha256": "65cc843abd67f7af871604c17954cd1fd6f57c5913bc4c297b58b9a704781d41"
+    },
+    {
+      "path": "completion.json",
+      "bytes": 2203,
+      "sha256": "60d141abb69e96ea29c8c213daf66a2e18f5c616dd9cb18edfd974dfd5f1755a"
+    },
+    {
+      "path": "core-audit.json",
+      "bytes": 4241,
+      "sha256": "ae22a3ab3bab8538ca702d0825eb99aac6ebaa3623c89682591f91ef2f2fd4c9"
+    },
+    {
+      "path": "final-audit.json",
+      "bytes": 8952,
+      "sha256": "8c6059b433af3e2f8611fb7c5351686f4985d6c66e858fe4ab39d91f2a082033"
+    },
+    {
+      "path": "final/cost/CoreCLR/baseline/result/report.json",
+      "bytes": 20056,
+      "sha256": "39bd8cd45904c0d4987eae4df9a0b1091d436cf0cc6e492eda08344fe950cf9f"
+    },
+    {
+      "path": "final/cost/CoreCLR/candidate/result/report.json",
+      "bytes": 20066,
+      "sha256": "eebdb3530cc65dc33e35cd43f6d804d64c1b38fc02d8e1a0cca7cd25d7b2f27d"
+    },
+    {
+      "path": "final/cost/run.json",
+      "bytes": 3275,
+      "sha256": "35de61ea1494a93d48c39515845620878e8b01acb6bcd907ccb12f2745a05750"
+    },
+    {
+      "path": "final/verify/CoreCLR/baseline/result/report.json",
+      "bytes": 58326,
+      "sha256": "70ce554593094ad839ba14bf504b504535ca12573edb107c4ff1ccbfd1cb17c7"
+    },
+    {
+      "path": "final/verify/CoreCLR/candidate/result/report.json",
+      "bytes": 59514,
+      "sha256": "c8893280b7b089bce7c5c8aabd094a43df0bd2fe1be145515e5045e705acabaf"
+    },
+    {
+      "path": "final/verify/run.json",
+      "bytes": 3275,
+      "sha256": "cdc81ebe043f325c105b2881723dffb322557640d6e4e8a7d3a14c50c9de52dd"
+    },
+    {
+      "path": "native/cost/NativeAOT/baseline/result/report.json",
+      "bytes": 20087,
+      "sha256": "a3673ce9a2ef38006c77391edd1b2dccd0087e1f725a70de91ad98c883428e24"
+    },
+    {
+      "path": "native/cost/NativeAOT/candidate/result/report.json",
+      "bytes": 20108,
+      "sha256": "2e57b9c577b5f519d3168255655bf41e5d963daac1dfd5180d03c5a56f66537b"
+    },
+    {
+      "path": "native/cost/run.json",
+      "bytes": 3069,
+      "sha256": "f4cc8188f99e35460e53bd5236497b6c8048048e9fa3ef32bc1b0a2fdac4caeb"
+    },
+    {
+      "path": "native/verify/NativeAOT/baseline/result/report.json",
+      "bytes": 58331,
+      "sha256": "7c61bc71492c7686ed42d9108ad15d84c7df42b67d611a4db0fc939bbfcba429"
+    },
+    {
+      "path": "native/verify/NativeAOT/candidate/result/report.json",
+      "bytes": 59519,
+      "sha256": "05ae3241b487d07d2931f54eb1a929b5e5cf26a0f9a243b4708e1e6dca0e209c"
+    },
+    {
+      "path": "native/verify/run.json",
+      "bytes": 3069,
+      "sha256": "283a6424fc4b5f10676b1a73d84fe4ca0967a51ebe596b832dec1abdc4f7396d"
+    },
+    {
+      "path": "prototype/column-memory.patch",
+      "bytes": 5400,
+      "sha256": "c11bf1c7585d94cd9e24fd484d4b9f6262965e52ae609c2debc2040671eb9de9"
+    },
+    {
+      "path": "prototype/RigidVelocityColumnIterationMemo.cs",
+      "bytes": 2014,
+      "sha256": "f20ff7e5b6519bc30734281723c8cce8e249a911688e14537aeb8e709b75159e"
+    },
+    {
+      "path": "rollback.json",
+      "bytes": 1492,
+      "sha256": "0016f913c5632f2f1e9996e71346795829b01ab799b5f03db2d85f06b09ca973"
+    }
+  ],
+  "scope": "Absolute targets and ancestors/descendants checked within physics workspace without ReparsePoint. No shared tools/NuGet/cache, other task evidence or foreground product removed."
+}

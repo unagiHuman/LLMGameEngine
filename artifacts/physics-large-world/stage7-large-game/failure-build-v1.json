@@ -1,0 +1,17 @@
+{
+  "status": "failed",
+  "phase": "initial-current-build",
+  "checkpoint": "3bb100d",
+  "code": "CS0136",
+  "file": "LargeMutableGameSnapshot.cs",
+  "lines": [
+    160,
+    170
+  ],
+  "reason": "selected validation out variable current has method-block scope and conflicts with inner validation locals",
+  "sourceSha256": "a5ece6fe400abc5eb9dd48832841857aa17805e492540ba64d92f3441e7dab40",
+  "warnings": 0,
+  "errors": 2,
+  "elapsedSeconds": 50.95,
+  "repair": "Rename selection lookup local only; no codec or validation behavior change"
+}

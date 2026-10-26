@@ -1,0 +1,11 @@
+--- a/tests/Engine.Physics.RiceRuntime.Probe/Program.cs
++++ b/tests/Engine.Physics.RiceRuntime.Probe/Program.cs
+@@ -39,7 +39,7 @@
+         typeof(RiceGrainWorld).GetField("adaptiveContactBlockEnabled", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(value, true);
+     void Enable(string name) => (typeof(RiceGrainWorld).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
+         ?? throw new MissingFieldException(name)).SetValue(value, true);
+-    if (feature == "grid") Enable("targetGridSimdEnabled");
++    typeof(RiceGrainWorld).GetField("sphereGridSimdEnabled", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(value, feature == "grid");
+     if (feature == "coverage-known") Enable("targetCoverageKnownEnabled");
+     if (feature == "coverage-symmetric") Enable("targetCoverageSymmetricEnabled");
+     if (feature is "guard-l2" or "guard-both") Enable("adaptiveBowlGuardL2Enabled");

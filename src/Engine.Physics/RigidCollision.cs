@@ -17,7 +17,7 @@ public readonly record struct PhysicsAabb(PhysicsVector3 Min, PhysicsVector3 Max
 /// fifteen axes, and manifold selection has no hash/enumeration/random dependency.
 /// The 64-raw geometry margin is distinct from a solver's penetration slop.
 /// </summary>
-public static class RigidCollision
+public static partial class RigidCollision
 {
     public const string ContractId = "physics-obb-sat15-manifold4-q32.32-v0";
     public const long ContactMarginRaw = 64;

@@ -1,0 +1,34 @@
+{
+  "r2MetricMatches": 5,
+  "passed": true,
+  "captures": [
+    {
+      "equal": true,
+      "pixelsCompared": 147456,
+      "taskId": "m1-collect"
+    },
+    {
+      "equal": true,
+      "pixelsCompared": 2073600,
+      "taskId": "m2-bowling"
+    },
+    {
+      "equal": true,
+      "pixelsCompared": 2073600,
+      "taskId": "m3-platformer"
+    },
+    {
+      "equal": true,
+      "pixelsCompared": 2073600,
+      "taskId": "m4-wave-defense"
+    },
+    {
+      "equal": true,
+      "pixelsCompared": 2073600,
+      "taskId": "m5-bbq"
+    }
+  ],
+  "transcriptsUnchanged": 10,
+  "scope": "Offline evidence verification; no build, evaluation, or game execution",
+  "frozenInputPairs": 10
+}

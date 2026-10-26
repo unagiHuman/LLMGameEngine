@@ -1,0 +1,402 @@
+diff --git a/src/Engine.Physics.RiceProbe/Program.CoverageLeafFixtures.cs b/src/Engine.Physics.RiceProbe/Program.CoverageLeafFixtures.cs
+new file mode 100644
+--- /dev/null
++++ b/src/Engine.Physics.RiceProbe/Program.CoverageLeafFixtures.cs
+@@ -0,0 +1,192 @@
++using System.Diagnostics.CodeAnalysis;
++using System.Reflection;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Engine.Physics;
++using Engine.Physics.Grains;
++
++internal sealed record CoverageLeafFixtureReport(bool Passed, int Comparisons, int CapacityCases, int LifecycleCases,
++    int BoundaryCases, int OverflowCases, int RefusalCases, long KnownElisions, long SymmetricElisions,
++    int BitmapPayloadBytes1000, string Scope, string[] Failures);
++[JsonSerializable(typeof(CoverageLeafFixtureReport))]
++internal partial class CoverageLeafJson : JsonSerializerContext { }
++
++internal static partial class Program
++{
++    private readonly record struct CoverageFixtureBox(GrainVector Minimum, GrainVector Maximum);
++    private sealed class CoverageLeafAccess
++    {
++        internal PreparationAccess Access { get; } = new();
++        private const BindingFlags Flags = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
++        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)]
++        private readonly Type boxType = typeof(RiceGrainWorld).GetNestedType("GrainSweepBox", BindingFlags.NonPublic)!;
++        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)]
++        private readonly Type nodeType = typeof(RiceGrainWorld).GetNestedType("AdaptiveCoverageNode", BindingFlags.NonPublic)!;
++        private object Box(CoverageFixtureBox value)
++        {
++            object box = Activator.CreateInstance(boxType)!;
++            boxType.GetField("Minimum",Flags)!.SetValue(box,value.Minimum);
++            boxType.GetField("Maximum",Flags)!.SetValue(box,value.Maximum);return box;
++        }
++        internal RiceGrainWorld World(CoverageFixtureBox[] boxes, bool known, bool symmetric,
++            (int A,int B)[] members, int initialCount=0)
++        {
++            var world=new RiceGrainWorld(boxes.Length,RiceSolverMode.SphereAdaptive,RiceCollisionShape.Sphere);
++            Access.Set(world,"targetCoverageKnownEnabled",known);Access.Set(world,"targetCoverageSymmetricEnabled",symmetric);
++            var domains=Access.Get<Array>(world,"adaptiveCoverageDomains");var tree=Access.Get<Array>(world,"adaptiveCoverageTree");
++            var leaves=Access.Get<int[]>(world,"adaptiveCoverageLeaves");int next=0;
++            int Build(int first,int length,int parent,out CoverageFixtureBox bounds)
++            {
++                int index=next++,left=-1,right=-1,body=-1;
++                if(length==1) {body=first;bounds=boxes[first];leaves[first]=index;}
++                else
++                {
++                    int half=length/2;left=Build(first,half,index,out var a);right=Build(first+half,length-half,index,out var b);
++                    bounds=new(new(Math.Min(a.Minimum.XRaw,b.Minimum.XRaw),Math.Min(a.Minimum.YRaw,b.Minimum.YRaw),Math.Min(a.Minimum.ZRaw,b.Minimum.ZRaw)),
++                        new(Math.Max(a.Maximum.XRaw,b.Maximum.XRaw),Math.Max(a.Maximum.YRaw,b.Maximum.YRaw),Math.Max(a.Maximum.ZRaw,b.Maximum.ZRaw)));
++                }
++                object node=Activator.CreateInstance(nodeType)!;
++                nodeType.GetField("Bounds",Flags)!.SetValue(node,Box(bounds));nodeType.GetField("Left",Flags)!.SetValue(node,left);
++                nodeType.GetField("Right",Flags)!.SetValue(node,right);nodeType.GetField("Parent",Flags)!.SetValue(node,parent);
++                nodeType.GetField("Body",Flags)!.SetValue(node,body);tree.SetValue(node,index);return index;
++            }
++            for(int i=0;i<boxes.Length;i++) domains.SetValue(Box(boxes[i]),i);
++            Build(0,boxes.Length,-1,out _);Access.Set(world,"adaptiveCoverageTreeCount",next);
++            Access.Set(world,"adaptiveCoverageInitialized",true);
++            var bits=Access.Get<ulong[]>(world,"sphereSweepMembers");var pairs=Access.Get<(int,int)[]>(world,"pairs");
++            int stride=(boxes.Length+63)/64;
++            for(int i=0;i<members.Length;i++)
++            {
++                var (a,b)=members[i];int x=Math.Min(a,b),y=Math.Max(a,b);bits[x*stride+y/64]|=1UL<<(y&63);pairs[i]=(x,y);
++            }
++            Access.Set(world,"pairCount",Math.Max(initialCount,members.Length));return world;
++        }
++    }
++
++    private static int RunCoverageLeafFixtures(string output)
++    {
++        var helper=new CoverageLeafAccess();var access=helper.Access;var failures=new List<string>();
++        int comparisons=0,capacityCases=0,lifecycle=0,boundaries=0,overflows=0,refusals=0;
++        long knownElisions=0,symmetricElisions=0;
++        void Check(string name,bool passed) {if(!passed) failures.Add(name);}
++        CoverageFixtureBox Box(long lo,long hi)=>new(new(lo,lo,lo),new(hi,hi,hi));
++        bool Clean(RiceGrainWorld world)=>!access.Get<bool>(world,"targetCoverageReceiptValid")
++            && access.Get<ulong[]>(world,"targetCoverageCompletedBodies").All(x=>x==0);
++        string? Error(Action action)
++        {
++            try {action();return null;}
++            catch(TargetInvocationException error) when(error.InnerException is RigidBodyException rigid) {return rigid.Code;}
++            catch(TargetInvocationException error) when(error.InnerException is OverflowException or DivideByZeroException)
++            {return error.InnerException!.GetType().Name;}
++            catch(RigidBodyException error) {return error.Code;}
++            catch(Exception error) when(error is OverflowException or DivideByZeroException) {return error.GetType().Name;}
++        }
++        bool Query(RiceGrainWorld world,int body,out bool added)
++        {object?[] args=[body,false];bool result=(bool)access.Method("QueryAdaptiveCoverageDomain",2).Invoke(world,args)!;added=(bool)args[1]!;return result;}
++        bool Batch(RiceGrainWorld world,int[] bodies,out bool added)
++        {
++            bodies.CopyTo(access.Get<int[]>(world,"adaptiveCoverageExpandedBodies"),0);
++            object?[] args=[bodies.Length,false];bool result=(bool)access.Method("QueryTargetCoverageBatch",2).Invoke(world,args)!;
++            added=(bool)args[1]!;return result;
++        }
++        void Equal(string name,RiceGrainWorld baseline,RiceGrainWorld candidate,bool a,bool b,bool addedA,bool addedB)
++        {
++            int ca=access.Get<int>(baseline,"pairCount"),cb=access.Get<int>(candidate,"pairCount");
++            bool equal=a==b && addedA==addedB && ca==cb && access.Get<(int,int)[]>(baseline,"pairs").AsSpan(0,ca)
++                .SequenceEqual(access.Get<(int,int)[]>(candidate,"pairs").AsSpan(0,cb))
++                && access.Get<ulong[]>(baseline,"sphereSweepMembers").AsSpan().SequenceEqual(access.Get<ulong[]>(candidate,"sphereSweepMembers"));
++            foreach(string field in new[]{"adaptiveCoverageNodeVisits","adaptiveCoverageLeafVisits","adaptiveCoveragePairTests"})
++                equal &= access.Get<long>(baseline,field)==access.Get<long>(candidate,field);
++            Check(name+"-exact-prefix-and-public-visits",equal);
++            long known=access.Get<long>(candidate,"targetCoverageKnownSkips"),symmetric=access.Get<long>(candidate,"targetCoverageSymmetricSkips");
++            Check(name+"-actual-comparison-partition",access.Get<long>(candidate,"targetCoverageOverlapTests")+known+symmetric
++                ==access.Get<long>(candidate,"adaptiveCoverageNodeVisits")
++                && access.Get<long>(candidate,"targetCoverageLeafOverlapTests")+known+symmetric
++                ==access.Get<long>(candidate,"adaptiveCoverageLeafVisits"));
++            Check(name+"-receipt-cleared",Clean(candidate));knownElisions+=known;symmetricElisions+=symmetric;comparisons++;
++        }
++        void Case(string name,CoverageFixtureBox[] boxes,(int A,int B)[] members,int[] bodies,bool batch,int count=0)
++        {
++            foreach(var mode in new[]{(Known:true,Symmetric:false),(Known:false,Symmetric:true),(Known:true,Symmetric:true)})
++            {
++                var baseline=helper.World(boxes,false,false,members,count);var candidate=helper.World(boxes,mode.Known,mode.Symmetric,members,count);
++                bool aa,ab,ra,rb;
++                if(batch){ra=Batch(baseline,bodies,out aa);rb=Batch(candidate,bodies,out ab);}
++                else {ra=Query(baseline,bodies[0],out aa);rb=Query(candidate,bodies[0],out ab);}
++                Equal(name+"-"+mode,baseline,candidate,ra,rb,aa,ab);
++            }
++        }
++        Case("known-overlap",[Box(-10,10),Box(-10,10)],[(0,1)],[0],false);
++        Case("known-nonoverlap",[Box(-10,10),Box(11,20)],[(0,1)],[0],false);
++        Case("known-at-capacity",[Box(-10,10),Box(-10,10)],[(0,1)],[0],false,65536);capacityCases++;
++        Case("unknown-touching",[Box(-10,10),Box(10,20)],[],[0],false);boundaries++;
++        Case("unknown-nonoverlap",[Box(-10,10),Box(11,20)],[],[0],false);
++        Case("self-only",[Box(-10,10)],[],[0],false);
++        Case("earlier-expanded-overlap",[Box(-10,10),Box(-10,10),Box(-5,5)],[],[0,1,2],true);
++        Case("earlier-expanded-nonoverlap",[Box(-10,10),Box(20,30),Box(5,25)],[],[0,1,2],true);
++        Case("unqueried-earlier-and-later-expanded",[Box(-10,10),Box(-10,10),Box(-10,10)],[],[1,2],true);
++        Case("capacity-first-unknown",[Box(-10,10),Box(-10,10),Box(-10,10),Box(-10,10)],[],[0,1,2,3],true,65536);capacityCases++;
++        Case("capacity-one-prefix",[Box(-10,10),Box(-10,10),Box(-10,10),Box(-10,10)],[],[0,1,2,3],true,65535);capacityCases++;
++        Case("extreme-boxes-pure-comparisons",[Box(long.MinValue,long.MinValue+10),Box(long.MinValue+10,long.MaxValue),Box(long.MaxValue-10,long.MaxValue)],[],[0,1,2],true);boundaries++;
++        var large=Enumerable.Range(0,1000).Select(i=>Box(i*10000L,i*10000L+10)).ToArray();
++        large[0]=large[63]=large[64]=large[999]=Box(-10,10);
++        Case("bitmap-63-64-999",large,[],[0,63,64,999],true);boundaries++;
++        Case("empty-expansion-batch",[Box(-10,10),Box(-10,10)],[],[],true);lifecycle++;
++
++        // A synthetic stale receipt must never authorize the legacy private
++        // query. The wrapper invalidates it before the original traversal.
++        var stale=helper.World([Box(-10,10),Box(-10,10)],false,true,[]);
++        access.Get<ulong[]>(stale,"targetCoverageCompletedBodies")[0]=1;access.Set(stale,"targetCoverageReceiptValid",true);
++        bool staleResult=Query(stale,1,out bool staleAdded);
++        Check("standalone-stale-receipt",staleResult && staleAdded && access.Get<int>(stale,"pairCount")==1
++            && access.Get<long>(stale,"targetCoverageSymmetricSkips")==0 && Clean(stale));lifecycle++;
++        foreach(bool resetWork in new[]{false,true})
++        {
++            access.Get<ulong[]>(stale,"targetCoverageCompletedBodies")[0]=3;access.Set(stale,"targetCoverageReceiptValid",true);
++            access.Invoke(stale,"BeginAdaptiveCoverage",resetWork);Check("begin-invalidates-"+resetWork,Clean(stale));lifecycle++;
++        }
++        var reset=helper.World([Box(-10,10),Box(-10,10)],true,true,[(0,1)]);
++        Query(reset,0,out _);long before=access.Get<long>(reset,"targetCoverageKnownSkips");
++        access.Invoke(reset,"BeginAdaptiveCoverage",false);
++        Check("begin-false-retains-whole-step-counters",before>0 && access.Get<long>(reset,"targetCoverageKnownSkips")==before);
++        access.Invoke(reset,"ResetTargetCoverageWork");Check("outer-reset-clears-counter",access.Get<long>(reset,"targetCoverageKnownSkips")==0 && Clean(reset));lifecycle++;
++
++        // Checked prediction fails before a query receipt. Compare the same
++        // original physical prefix with both optimizations enabled/disabled.
++        var overflowA=new RiceGrainWorld(2,RiceSolverMode.SphereAdaptive,RiceCollisionShape.Sphere);
++        var overflowB=new RiceGrainWorld(2,RiceSolverMode.SphereAdaptive,RiceCollisionShape.Sphere);
++        access.Set(overflowB,"targetCoverageKnownEnabled",true);access.Set(overflowB,"targetCoverageSymmetricEnabled",true);
++        object?[] initialA=[new GrainScalar(1024),false,false,false],initialB=[new GrainScalar(1024),false,false,false];
++        access.Method("CheckAdaptiveCoverage",4).Invoke(overflowA,initialA);access.Method("CheckAdaptiveCoverage",4).Invoke(overflowB,initialB);
++        access.Get<GrainVector[]>(overflowA,"candidateVelocity")[0]=new(long.MaxValue,0,0);
++        access.Get<GrainVector[]>(overflowB,"candidateVelocity")[0]=new(long.MaxValue,0,0);
++        string? ea=Error(()=>access.Method("CheckAdaptiveCoverage",4).Invoke(overflowA,[new GrainScalar(1024),false,false,false]));
++        string? eb=Error(()=>access.Method("CheckAdaptiveCoverage",4).Invoke(overflowB,[new GrainScalar(1024),false,false,false]));
++        Check("checked-prediction-overflow",ea==nameof(OverflowException) && ea==eb
++            && access.Get<GrainVector[]>(overflowA,"candidateVelocity").AsSpan().SequenceEqual(access.Get<GrainVector[]>(overflowB,"candidateVelocity"))
++            && access.Get<long[]>(overflowA,"adaptivePendingMovement").AsSpan().SequenceEqual(access.Get<long[]>(overflowB,"adaptivePendingMovement"))
++            && access.Get<Array>(overflowA,"adaptiveCoverageDomains").Cast<object>().SequenceEqual(access.Get<Array>(overflowB,"adaptiveCoverageDomains").Cast<object>())
++            && overflowA.Save().AsSpan().SequenceEqual(overflowB.Save()) && Clean(overflowB));overflows++;
++
++        foreach(var mode in new[]{(Known:false,Symmetric:false),(Known:true,Symmetric:false),(Known:false,Symmetric:true),(Known:true,Symmetric:true)})
++        {
++            var world=new RiceGrainWorld(1000,RiceSolverMode.SphereAdaptive,RiceCollisionShape.Sphere);
++            access.Set(world,"targetCoverageKnownEnabled",mode.Known);access.Set(world,"targetCoverageSymmetricEnabled",mode.Symmetric);
++            Array.Clear(access.Get<GrainVector[]>(world,"position"));
++            byte[] save=world.Save();var stats=world.LastStatistics;var timings=world.LastTimings;
++            var work=world.LastAdaptiveWork;var coverage=world.LastAdaptiveCoverageWork;var geometry=world.LastAdaptiveGeometryWork;
++            var diagnostic=world.LastCcdSubdivisionDiagnostics;string? error=Error(()=>world.Step(false));
++            Check("step-capacity-refusal-"+mode,error=="RICE_PAIR_COUNT" && world.Save().AsSpan().SequenceEqual(save)
++                && world.LastStatistics==stats && world.LastTimings==timings && world.LastAdaptiveWork==work
++                && world.LastAdaptiveCoverageWork==coverage && world.LastAdaptiveGeometryWork==geometry
++                && ReferenceEquals(world.LastCcdSubdivisionDiagnostics,diagnostic) && Clean(world));refusals++;
++        }
++        Check("required-focused-coverage",comparisons==42 && capacityCases==3 && lifecycle==5 && boundaries==3
++            && overflows==1 && refusals==4 && knownElisions>0 && symmetricElisions>0);
++        var report=new CoverageLeafFixtureReport(failures.Count==0,comparisons,capacityCases,lifecycle,boundaries,overflows,refusals,
++            knownElisions,symmetricElisions,16*sizeof(ulong),
++            "Original OFF traversal versus independent known/symmetric/BOTH flags. Logical node/leaf/pair visits and ordered pair/membership/capacity prefixes exact; touching/extreme/bitmap boundaries, standalone/cold/Begin/retry receipt lifecycle, original checked prediction overflow and actual full-Step capacity refusal preserve accepted Save29/public work/timing/diagnostic. Tree is a valid synthetic binary AABB hierarchy; no whole-scene timing or fresh quality claim. Bitmap1000 raw payload128 bytes; ordinary W09 replay/load/quality belongs to the separate runtime comparison.",failures.ToArray());
++        string json=JsonSerializer.Serialize(report,CoverageLeafJson.Default.CoverageLeafFixtureReport);
++        File.WriteAllText(Path.Combine(output,"coverage-leaf-fixtures.json"),json);Console.WriteLine(json);return report.Passed?0:1;
++    }
++}
+diff --git a/src/Engine.Physics.RiceProbe/Program.cs b/src/Engine.Physics.RiceProbe/Program.cs
+--- a/src/Engine.Physics.RiceProbe/Program.cs
++++ b/src/Engine.Physics.RiceProbe/Program.cs
+@@ -35,7 +35,7 @@
+     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
+     private static int Main(string[] args)
+     {
+-        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics"];
++        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics", "--coverage-leaf-fixtures"];
+         var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
+         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
+         for (int i = 0; i < args.Length; i++)
+@@ -73,6 +73,13 @@
+         if (ccdDiagnostics && solver != RiceSolverMode.SphereCcd) throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
+         if (ccdDiagnostics && (flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--local-fixtures")))
+             throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
++        if (flags.ContainsKey("--coverage-leaf-fixtures"))
++        {
++            if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
++                || flags.Keys.Any(k => k.EndsWith("-fixtures", StringComparison.Ordinal) && k != "--coverage-leaf-fixtures"))
++                throw new ArgumentException("RICE_COVERAGE_LEAF_FIXTURE_OPTIONS");
++            Directory.CreateDirectory(output); return RunCoverageLeafFixtures(output);
++        }
+         if (flags.ContainsKey("--projection-fixtures"))
+         {
+             if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
+diff --git a/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs b/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs
+@@ -3,7 +3,8 @@
+ namespace Engine.Physics.Grains;
+ 
+ /// <summary>Accepted v9 coverage work. ExpandedDomains counts expansion events, not distinct Bodies.
+-/// DomainPairTests counts partner leaf overlap tests after the initial swept broadphase.
++/// DomainPairTests retains logical partner leaf tests after the initial swept broadphase,
++/// including a leaf whose actual comparison is elided by a proven no-op receipt.
+ /// GlobalQueries counts full-roster queries (zero with the tree). TreeNodeVisits includes
+ /// rejected nodes; TreeLeafVisits counts reached leaves and TreeRefits changed bounds.</summary>
+ public readonly record struct RiceAdaptiveCoverageWork(long CoverageChecks, long ExpandedDomains,
+@@ -42,6 +43,7 @@
+     private void BeginAdaptiveCoverage(bool resetWork = true)
+     {
+         InitializeSphereSweeps();
++        InitializeTargetCoverageState();
+         if (adaptiveCoverageDomains.Length != Count)
+         {
+             adaptiveCoverageDomains = new GrainSweepBox[Count];
+@@ -174,13 +176,8 @@
+         for (int at = 0; at < expandedCount; at++)
+             RefitAdaptiveCoverageLeaf(adaptiveCoverageExpandedBodies[at]);
+         profilingCoverageTreeRefit += ProfileElapsed(refitProfile);
+-        bool complete = true;
+         long queryProfile = ProfileStamp();
+-        for (int at = 0; at < expandedCount; at++)
+-        {
+-            if (QueryAdaptiveCoverageDomain(adaptiveCoverageExpandedBodies[at], ref added)) continue;
+-            complete = false; break;
+-        }
++        bool complete = QueryTargetCoverageBatch(expandedCount, ref added);
+         profilingCoverageTreeQuery += ProfileElapsed(queryProfile);
+         if (added) pairRevision = unchecked(pairRevision + 1);
+         sphereSweptPairs = true;
+@@ -299,6 +296,12 @@
+ 
+     private bool QueryAdaptiveCoverageDomain(int body, ref bool added)
+     {
++        InvalidateTargetCoverageReceipt();
++        return QueryAdaptiveCoverageDomainCore(body, ref added, false);
++    }
++
++    private bool QueryAdaptiveCoverageDomainCore(int body, ref bool added, bool batchReceipt)
++    {
+         int stackCount = 0;
+         adaptiveCoverageQueryStack[stackCount++] = 0;
+         ref readonly var domain = ref adaptiveCoverageDomains[body];
+@@ -309,14 +312,39 @@
+             adaptiveCoverageNodeVisits++;
+             if (node.Body >= 0) adaptiveCoverageLeafVisits++;
+             if (node.Body >= 0 && node.Body != body) adaptiveCoveragePairTests++;
++            int first = 0, second = 0, memberSlot = -1; ulong memberBit = 0;
++            if ((uint)node.Body < (uint)Count && (uint)body < (uint)Count && node.Body != body)
++            {
++                // Logical public visits remain at their original points. Only
++                // the actual leaf comparison and no-op append may be elided.
++                if (TargetCoverageEarlierQueryCompleted(body, node.Body, batchReceipt))
++                { targetCoverageSymmetricSkips++; continue; }
++                int stride = (Count + 63) / 64;
++                if (targetCoverageKnownEnabled && SolverMode == RiceSolverMode.SphereAdaptive
++                    && sphereSweepMembers.Length == Count * stride)
++                {
++                    first = Math.Min(body, node.Body); second = Math.Max(body, node.Body);
++                    memberSlot = first * stride + second / 64; memberBit = 1UL << (second & 63);
++                    targetCoverageMembershipLookups++;
++                    if ((sphereSweepMembers[memberSlot] & memberBit) != 0)
++                    { targetCoverageKnownSkips++; continue; }
++                }
++            }
++            targetCoverageOverlapTests++;
++            if (node.Body >= 0) targetCoverageLeafOverlapTests++;
+             if (!AdaptiveCoverageBoundsOverlap(in domain, in node.Bounds)) continue;
+             if (node.Body >= 0)
+             {
+                 // This inclusive leaf gate has already proved domain overlap.
+                 // Collecting candidates applies no impulses; the caller orders
+                 // the later row phases canonically. No hit buffer is required.
+-                if (node.Body != body && !AppendAdaptiveDomainPair(body, node.Body, ref added))
+-                    return false;
++                if (node.Body != body)
++                {
++                    bool appended = memberSlot >= 0
++                        ? AppendTargetCoverageAbsentPair(first, second, memberSlot, memberBit, ref added)
++                        : AppendAdaptiveDomainPair(body, node.Body, ref added);
++                    if (!appended) return false;
++                }
+                 continue;
+             }
+             adaptiveCoverageQueryStack[stackCount++] = node.Right;
+diff --git a/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs b/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
+--- a/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
+@@ -297,6 +297,7 @@
+ 
+     private void StepSphereCcd(bool toss)
+     {
++        ResetTargetCoverageWork();
+         BeginCcdSubdivisionDiagnostics();
+         long total = ProfileStamp(), integration = 0, preparation = 0, velocityTime = 0, positionTime = 0, geometry = 0;
+         long coverageTime = 0, discoveryTime = 0, rowsTime = 0;
+diff --git a/src/Engine.Physics/Grains/RiceGrainTargetCoverage.cs b/src/Engine.Physics/Grains/RiceGrainTargetCoverage.cs
+new file mode 100644
+--- /dev/null
++++ b/src/Engine.Physics/Grains/RiceGrainTargetCoverage.cs
+@@ -0,0 +1,72 @@
++using System.Runtime.CompilerServices;
++
++namespace Engine.Physics.Grains;
++
++public sealed partial class RiceGrainWorld
++{
++    private bool targetCoverageKnownEnabled = false, targetCoverageSymmetricEnabled = false;
++    private ulong[] targetCoverageCompletedBodies = [];
++    private bool targetCoverageReceiptValid;
++    private long targetCoverageKnownSkips, targetCoverageSymmetricSkips, targetCoverageMembershipLookups;
++    private long targetCoverageOverlapTests, targetCoverageLeafOverlapTests;
++    private long targetCoverageBatches, targetCoverageCompletedQueries, targetCoverageBatchFailures;
++
++    private void InitializeTargetCoverageState()
++    {
++        int words = (Count + 63) / 64;
++        if (targetCoverageCompletedBodies.Length != words) targetCoverageCompletedBodies = new ulong[words];
++        InvalidateTargetCoverageReceipt();
++    }
++
++    private void InvalidateTargetCoverageReceipt()
++    {
++        targetCoverageReceiptValid = false;
++        Array.Clear(targetCoverageCompletedBodies);
++    }
++
++    private void ResetTargetCoverageWork()
++    {
++        targetCoverageKnownSkips = targetCoverageSymmetricSkips = targetCoverageMembershipLookups = 0;
++        targetCoverageOverlapTests = targetCoverageLeafOverlapTests = 0;
++        targetCoverageBatches = targetCoverageCompletedQueries = targetCoverageBatchFailures = 0;
++        InvalidateTargetCoverageReceipt();
++    }
++
++    // Called only after every expanded domain has been refitted. Queries are
++    // ascending by Body, and only a complete query establishes its receipt.
++    // The original private single-query entrance never consumes this receipt.
++    private bool QueryTargetCoverageBatch(int expandedCount, ref bool added)
++    {
++        bool symmetric = targetCoverageSymmetricEnabled && SolverMode == RiceSolverMode.SphereAdaptive;
++        InvalidateTargetCoverageReceipt(); targetCoverageReceiptValid = symmetric;
++        targetCoverageBatches++;
++        try
++        {
++            for (int at = 0; at < expandedCount; at++)
++            {
++                int body = adaptiveCoverageExpandedBodies[at];
++                if (!QueryAdaptiveCoverageDomainCore(body, ref added, symmetric))
++                { targetCoverageBatchFailures++; return false; }
++                targetCoverageCompletedQueries++;
++                if (symmetric) targetCoverageCompletedBodies[body >> 6] |= 1UL << (body & 63);
++            }
++            return true;
++        }
++        finally { InvalidateTargetCoverageReceipt(); }
++    }
++
++    [MethodImpl(MethodImplOptions.AggressiveInlining)]
++    private bool TargetCoverageEarlierQueryCompleted(int body, int other, bool batchReceipt)
++        => batchReceipt && targetCoverageReceiptValid && other < body
++            && (targetCoverageCompletedBodies[other >> 6] & (1UL << (other & 63))) != 0;
++
++    // No membership writer runs between this successful absent lookup and its
++    // overlap comparison. Preserve the original capacity check and append order.
++    [MethodImpl(MethodImplOptions.AggressiveInlining)]
++    private bool AppendTargetCoverageAbsentPair(int first, int second, int memberSlot, ulong memberBit, ref bool added)
++    {
++        if (pairCount == pairs.Length) return false;
++        sphereSweepMembers[memberSlot] |= memberBit; pairs[pairCount++] = (first, second); added = true;
++        return true;
++    }
++}

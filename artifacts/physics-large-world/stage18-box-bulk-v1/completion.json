@@ -1,0 +1,34 @@
+{
+  "status": "passed",
+  "stage": "18.4a",
+  "baseCommit": "ac93df6",
+  "branch": "codex/physics-controller-next",
+  "compiledSourceFiles": 170,
+  "currentCompiledSourceMatchesFrozen": true,
+  "builds": [
+    {
+      "runtime": "CoreCLR",
+      "status": "passed",
+      "buildMilliseconds": 20403.8466,
+      "loggedWarningOrErrorCount": 0
+    },
+    {
+      "runtime": "NativeAOT",
+      "status": "passed",
+      "buildMilliseconds": 25073.6902,
+      "loggedWarningOrErrorCount": 0
+    }
+  ],
+  "runtimeVerifyBytesIdentical": true,
+  "verifyReportSha256": "4c4eb55b2d2ec23d5727104599ea1fb2a7e7b63cb93ce6a1d141ae4bc694cf24",
+  "kernelPairCases": 234,
+  "kernelPlaneCases": 48,
+  "adapterCases": 4,
+  "completeSaveComparedTicks": 89,
+  "additionalWorkerTicks": 16,
+  "loadForkSuffixSteps": 56,
+  "independentReview": "kernel, integration, focused probe; no blocking findings",
+  "decision": "Retain prepared scalar Box workspace and reusable Swept contact output in the experimental backend for exact collision identity and allocation reduction. Dense short main/profile windows improved in both runtimes; ragdoll separate profiles worsened, so no established universal speedup.",
+  "scope": "Same-source Windows x64 CoreCLR/NativeAOT, Surface/Swept/LocalBlocks/Colored Jobs4, main warm16/measure16 naturalGC/JIT and clocks disabled; separate profile warm16/8. Legacy fresh quality and public Contacts retained. Point/default/oldWorld/production entrypoints unchanged. No old full-suite rerun, SIMD, initial Speculative/cold-distance optimization,64Hz/512ragdoll/crossCPU/long-term certification.",
+  "cleanup": "Completed; private .work and products removed:164115799bytes. Preserve13small JSON reports and ledgers (~156KB), shared tools/packages retained; see cleanup.json."
+}

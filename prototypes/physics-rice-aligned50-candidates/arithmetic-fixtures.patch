@@ -1,0 +1,170 @@
+--- /dev/null
++++ b/src/Engine.Physics.RiceProbe/Program.Aligned50ArithmeticFixtures.cs
+@@ -0,0 +1,157 @@
++using System.Numerics;
++using System.Reflection;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Engine.Physics.Grains;
++
++internal sealed record RiceAligned50ArithmeticReport(bool Passed, string Mode, int CutoffCases,
++    int CutoffFastCases, int NonDyadicFastCases, int CutoffFallbackCases, int CutoffOverflowCases,
++    int CutoffHalfTieCases, int GapCases, int GapHelperHits, int GapOverflowCases, int GapZeroCases, string[] Failures);
++[JsonSerializable(typeof(RiceAligned50ArithmeticReport))]
++internal partial class RiceAligned50ArithmeticJson : JsonSerializerContext { }
++
++internal static partial class Program
++{
++    private delegate bool Aligned50TryGap(long gap, GrainScalar dt, out GrainScalar target);
++
++    private static int RunAligned50ArithmeticFixtures(string output)
++    {
++        const long s = 65536, safe = long.MaxValue / s;
++        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
++        const BindingFlags statics = BindingFlags.Static | BindingFlags.NonPublic;
++        var failures = new List<string>();
++        int cutoffCases = 0, fastCases = 0, nonDyadicFastCases = 0, fallbackCases = 0, overflowCases = 0, ties = 0;
++        int gapCases = 0, gapHelperHits = 0, gapOverflow = 0, gapZero = 0;
++        var type = typeof(RiceGrainWorld);
++        bool cutoffCandidate = type.GetMethod("TryAdaptiveSupportCutoffWithStep", statics) is not null;
++        var gapHelper = type.GetMethod("TrySphereGapTargetFixed50", statics)?.CreateDelegate<Aligned50TryGap>();
++        bool gapCandidate = gapHelper is not null;
++        string mode = cutoffCandidate ? "cutoff" : gapCandidate ? "gap" : "baseline";
++        var world = new RiceGrainWorld(1, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 50);
++        var rows = (Array)type.GetField("sphereNormalRows", instance)!.GetValue(world)!;
++        var gaps = (long[])type.GetField("persistentGaps", instance)!.GetValue(world)!;
++        var valid = (bool[])type.GetField("adaptiveSupportCutoffValid", instance)!.GetValue(world)!;
++        var cutoffValues = (long[])type.GetField("adaptiveSupportCutoff", instance)!.GetValue(world)!;
++        var rowType = type.GetNestedType("GrainSphereNormalRow", BindingFlags.NonPublic)!;
++        var targetField = rowType.GetField("TargetRaw", instance)!;
++        var prepare = type.GetMethod("PrepareAdaptiveSupportCutoff", instance)!.CreateDelegate<Action<int, GrainScalar>>(world);
++        var predicate = type.GetMethod("AdaptiveSupportUnsafeAtSpeed", instance)!.CreateDelegate<Func<int, long, GrainScalar, bool>>(world);
++        var gapTarget = type.GetMethod("SphereGapTarget", statics)!.CreateDelegate<Func<long, GrainScalar, long, GrainScalar>>();
++        long internalDepth = (long)type.GetField("InternalDepth", statics)!.GetRawConstantValue()!;
++        long h = -internalDepth / 2;
++        long[] steps = [20,21,40,41,81,82,163,164,327,328,655,656,1310,1311];
++        void Check(bool condition, string label) { if (!condition && failures.Count < 40) failures.Add(label); }
++        static long Rne(BigInteger numerator, BigInteger denominator)
++        {
++            bool negative = numerator.Sign < 0; numerator = BigInteger.Abs(numerator);
++            BigInteger q = BigInteger.DivRem(numerator, denominator, out var r);
++            if (r * 2 > denominator || r * 2 == denominator && !q.IsEven) q++;
++            return (long)(negative ? -q : q);
++        }
++        static long Ceil(BigInteger numerator, BigInteger denominator)
++        {
++            BigInteger q = BigInteger.DivRem(numerator, denominator, out var r);
++            return (long)(q + (r.Sign > 0 ? 1 : 0));
++        }
++        void Cutoff(long d, long gap, long target, long speed)
++        {
++            object row = rows.GetValue(0)!; targetField.SetValue(row, target); rows.SetValue(row, 0); gaps[0] = gap;
++            var dt = new GrainScalar(d);
++            try { prepare(0, dt); } catch (Exception error) { Check(false, "preparation-threw-" + error.GetType().Name); return; }
++            bool fast = valid[0] && unchecked((ulong)(speed + safe)) <= 2UL * (ulong)safe;
++            if (fast) { fastCases++; if (d > 0 && (d & (d - 1)) != 0) nonDyadicFastCases++; }
++            else fallbackCases++;
++            bool expected = false, actual = false; string? expectedError = null, actualError = null;
++            try
++            {
++                if (speed < target)
++                {
++                    long product = checked(speed * d);
++                    if (BigInteger.Abs(new BigInteger(product)) % s == s / 2) ties++;
++                    expected = checked(gap + Rne(product, s)) < h;
++                }
++            }
++            catch (OverflowException) { expectedError = nameof(OverflowException); }
++            try { actual = predicate(0, speed, dt); }
++            catch (OverflowException) { actualError = nameof(OverflowException); }
++            Check(expectedError == actualError && (expectedError is not null || expected == actual), $"cutoff-{d}-{gap}-{target}-{speed}");
++            if (expectedError is not null) overflowCases++;
++            if (valid[0] && d > 0 && d <= s)
++            {
++                BigInteger l = (BigInteger)h - gap;
++                long expectedBoundary = Math.Min(target, Ceil(s * l - s / 2 + (long)(l & 1), d));
++                Check(cutoffValues[0] == expectedBoundary, "cutoff-boundary");
++            }
++            cutoffCases++;
++        }
++        foreach (long d in steps)
++            foreach (long l in Enumerable.Range(-16, 33).Select(i => (long)i).Concat(new[] { -s, s }))
++            {
++                long gap = h - l;
++                long boundary = Ceil((BigInteger)s * l - s / 2 + (l & 1), d);
++                foreach (long speed in new[] { boundary - 1, boundary, boundary + 1 })
++                    foreach (long target in new[] { long.MinValue, boundary - 1, boundary, boundary + 1, long.MaxValue })
++                        Cutoff(d, gap, target, speed);
++            }
++        long[] exceptionalSteps = [s, s/2, 1, 0, -1, 3, 5, s-1, s+1, long.MinValue, long.MaxValue, 20, 1311];
++        long[] exceptionalGaps = [long.MinValue, long.MinValue+safe-1, long.MinValue+safe,
++            long.MaxValue-safe, long.MaxValue-safe+1, long.MaxValue, 0, h-((1L<<47)-1), h+(1L<<47)];
++        long[] exceptionalSpeeds = [long.MinValue, -safe-1, -safe, -s, -1, 0, 1, s, safe, safe+1, long.MaxValue];
++        foreach (long d in exceptionalSteps) foreach (long gap in exceptionalGaps) foreach (long speed in exceptionalSpeeds)
++        { Cutoff(d, gap, long.MaxValue, speed); Cutoff(d, gap, speed, speed); }
++
++        static long OriginalGap(long gap, long d, long speedScale)
++        {
++            if (speedScale != 0 && gap <= safe) return checked(-gap * speedScale);
++            long negative = checked(-gap);
++            if (d == 0) throw new DivideByZeroException();
++            long numerator = checked(negative * s);
++            // Match the original abs checks before the independent BigInteger oracle.
++            _ = Math.Abs(numerator); _ = Math.Abs(d);
++            bool negativeResult = (numerator < 0) != (d < 0);
++            long magnitude = Rne(BigInteger.Abs(new BigInteger(numerator)), BigInteger.Abs(new BigInteger(d)));
++            return negativeResult ? -magnitude : magnitude;
++        }
++        void Gap(long gap, long d, long? forcedScale = null)
++        {
++            long scale = forcedScale ?? (d > 0 && d <= s && (d & (d - 1)) == 0 ? s / d : 0);
++            long expected = 0, actual = 0; string? expectedError = null, actualError = null;
++            try { expected = OriginalGap(gap, d, scale); }
++            catch (Exception error) when (error is OverflowException or DivideByZeroException) { expectedError = error.GetType().Name; }
++            try { actual = gapTarget(gap, new GrainScalar(d), scale).Raw; }
++            catch (Exception error) when (error is OverflowException or DivideByZeroException) { actualError = error.GetType().Name; }
++            Check(expectedError == actualError && (expectedError is not null || expected == actual), $"gap-{gap}-{d}-{scale}");
++            if (gapHelper is not null)
++            {
++                bool admitted = gapHelper(gap, new GrainScalar(d), out var helperResult);
++                Check(admitted == (gap > 0 && gap <= safe && steps.Contains(d)), "gap-helper-admission");
++                if (admitted)
++                {
++                    gapHelperHits++;
++                    Check(helperResult.Raw == -Rne((BigInteger)gap * s, d), "gap-helper-result");
++                }
++            }
++            if (expectedError == nameof(OverflowException)) gapOverflow++;
++            if (expectedError == nameof(DivideByZeroException)) gapZero++;
++            gapCases++;
++        }
++        foreach (long d in steps)
++        {
++            for (long gap = 1; gap <= 4096; gap++) Gap(gap, d);
++            foreach (long gap in new[] { safe-1, safe, safe+1, -safe-1, -safe, -1, 0, long.MinValue, long.MaxValue }) Gap(gap, d);
++        }
++        foreach (long d in exceptionalSteps)
++            foreach (long gap in new[] { long.MinValue, long.MinValue+1, -safe-1, -safe, -1, 0, 1, safe, safe+1, long.MaxValue })
++            { Gap(gap, d); Gap(gap, d, 0); }
++        Gap(1, 0, 2); Gap(long.MinValue, 20, 2); // Preserve the original leading fast-branch order too.
++        Check(fastCases > 0 && fallbackCases > 0 && overflowCases > 0 && ties > 0, "cutoff-coverage");
++        Check(!cutoffCandidate || nonDyadicFastCases > 0, "new-cutoff-path-reached");
++        Check(gapOverflow > 0 && gapZero > 0, "gap-exception-coverage");
++        Check(!gapCandidate || gapHelperHits > 0, "new-gap-path-reached");
++        var report = new RiceAligned50ArithmeticReport(failures.Count == 0, mode, cutoffCases, fastCases,
++            nonDyadicFastCases, fallbackCases, overflowCases, ties, gapCases, gapHelperHits, gapOverflow, gapZero, failures.ToArray());
++        File.WriteAllText(Path.Combine(output, "aligned50-arithmetic-fixtures.json"), JsonSerializer.Serialize(report, RiceAligned50ArithmeticJson.Default.RiceAligned50ArithmeticReport));
++        Console.WriteLine($"aligned50 arithmetic {report.Passed} mode={mode} cutoff={cutoffCases} fast={fastCases} gap={gapCases}");
++        return report.Passed ? 0 : 1;
++    }
++}
+--- a/src/Engine.Physics.RiceProbe/Program.Aligned50Fixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.Aligned50Fixtures.cs
+@@ -14,6 +14,7 @@
+ {
+     private static int RunAligned50Fixtures(string output)
+     {
++        if (RunAligned50ArithmeticFixtures(output) != 0) return 1;
+         const long unit = 65536;
+         const BindingFlags access = BindingFlags.Instance | BindingFlags.NonPublic;
+         var failures = new List<string>(); int poseCases = 0, guardCases = 0, codecCases = 0, replayTicks = 0, restartCases = 0, refusalCases = 0;

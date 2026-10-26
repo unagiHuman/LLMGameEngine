@@ -1,0 +1,111 @@
+--- a/src/Engine.Physics/Grains/RiceGrainSphereRows.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereRows.cs
+@@ -9,7 +9,7 @@
+     private struct GrainSphereNormalRow
+     {
+         internal int A, B;
+-        internal GrainVector Direction, WallVelocity;
++        internal GrainVector Direction;
+         internal long TargetRaw, ImpulseRaw, InverseMassRaw;
+         internal bool Prepared;
+         // Fills the existing trailing alignment space; the friend Probe checks
+@@ -17,6 +17,8 @@
+         internal int GapEpoch;
+     }
+     private GrainSphereNormalRow[] sphereNormalRows = [];
++    // Wall values are cold for pair rows; keep identical slot identity.
++    private GrainVector[] sphereNormalWallVelocities = [];
+     private int[] sphereFrictionRows = [];
+     private int sphereFrictionCount;
+     private long sphereFrictionRosterRows, sphereFrictionSolveRows;
+@@ -24,6 +26,7 @@
+     private void InitializeSphereNormalRows()
+     {
+         sphereNormalRows = new GrainSphereNormalRow[PersistentContactCapacity];
++        sphereNormalWallVelocities = new GrainVector[PersistentContactCapacity];
+         sphereFrictionRows = new int[PersistentContactCapacity];
+         InitializeSphereTangents();
+         InitializeAdaptiveGeometry();
+@@ -69,13 +72,14 @@
+             var arm = contact.Normal * F(Radius);
+             plane = new() { ArmA = arm, ArmB = contact.B >= 0 ? -arm : default, Normal = contact.Normal };
+             row = new() { Direction = contact.Normal };
++            sphereNormalWallVelocities[index] = default;
+             sphereTangentVelocity0[index] = sphereTangentVelocity1[index] = default;
+             frictionPrepared[index] = false;
+         }
+         plane.A = row.A = contact.A; plane.B = row.B = contact.B;
+         long gap = SolverMode == RiceSolverMode.SphereAdaptive && contact.B >= 0
+             ? AdaptiveSpherePairGap(index, pose, ref contact, ref row, plane.ArmA, plane.ArmB, true)
+-            : PersistentSphereGap(ref contact, pose, plane.ArmA, plane.ArmB, true, out row.WallVelocity);
++            : PersistentSphereGap(ref contact, pose, plane.ArmA, plane.ArmB, true, out sphereNormalWallVelocities[index]);
+         persistentGaps[index] = gap;
+         row.TargetRaw = gap > 0 ? SphereGapTarget(gap, dt, speedScale).Raw
+             : (-F(Math.Min(0, gap + PositionSlop)) * response).Raw;
+@@ -159,7 +163,7 @@
+     {
+         ref var row = ref sphereNormalRows[index]; var old = F(row.ImpulseRaw);
+         var correction = F(row.TargetRaw) - GrainVector.Dot(
+-            (row.B >= 0 ? candidateVelocity[row.B] : row.WallVelocity) - candidateVelocity[row.A], row.Direction);
++            (row.B >= 0 ? candidateVelocity[row.B] : sphereNormalWallVelocities[index]) - candidateVelocity[row.A], row.Direction);
+         if (old.Raw == 0 && correction.Raw <= 0) { velocitySolveCount++; return; }
+         if (EnsureSphereNormalPrepared(ref row) && SolverMode == RiceSolverMode.SphereAdaptive)
+             adaptiveNormalMassFastRows++;
+@@ -228,7 +232,7 @@
+         {
+             // Both axes read the same linear velocity before either impulse
+             // is applied. Keep t0's checked update before evaluating t1.
+-            var relative = (normal.B >= 0 ? candidateVelocity[normal.B] : normal.WallVelocity) - candidateVelocity[normal.A];
++            var relative = (normal.B >= 0 ? candidateVelocity[normal.B] : sphereNormalWallVelocities[index]) - candidateVelocity[normal.A];
+             t0.Impulse -= SphereTangentRelativeSpeed(normal.A, normal.B, relative, ref t0) * t0.InverseMass;
+             t1.Impulse -= SphereTangentRelativeSpeed(normal.A, normal.B, relative, ref t1) * t1.InverseMass;
+             if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveFrictionLinearReuses++;
+@@ -256,7 +260,7 @@
+             ref var row = ref sphereNormalRows[index]; ref var plane = ref contactPlanes[index];
+             long gap = SolverMode == RiceSolverMode.SphereAdaptive && contact.B >= 0
+                 ? AdaptiveSpherePairGap(index, pose, ref contact, ref row, plane.ArmA, plane.ArmB, false)
+-                : PersistentSphereGap(ref contact, pose, plane.ArmA, plane.ArmB, false, out row.WallVelocity);
++                : PersistentSphereGap(ref contact, pose, plane.ArmA, plane.ArmB, false, out sphereNormalWallVelocities[index]);
+             persistentGaps[index] = gap;
+             row.TargetRaw = gap > 0 ? SphereGapTarget(gap, dt, speedScale).Raw : 0;
+             SolveSphereNormal(index, GrainScalar.One, false);
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveGeometry.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveGeometry.cs
+@@ -90,7 +90,7 @@
+         // A pair has no wall velocity. The prepared plane's arms depend only
+         // on its exact Direction and pair kind; that existing row reset clears
+         // GapEpoch as well. A/B changes explicitly clear it before assignment.
+-        row.WallVelocity = default;
++        sphereNormalWallVelocities[index] = default;
+         bool sameInputs = contact.B >= 0 && row.A == contact.A && row.B == contact.B && row.Direction == contact.Normal;
+         if (adaptiveGeometryPositionEpoch != 0 && row.GapEpoch == adaptiveGeometryPositionEpoch && sameInputs)
+         {
+@@ -100,7 +100,7 @@
+         adaptiveGeometryGapEvaluations++;
+         // Preserve the old checked left-associated endpoint/arm arithmetic and
+         // Dot rounding. Cache only after every original operation succeeds.
+-        long gap = PersistentSphereGap(ref contact, pose, armA, armB, allowDiscoverySample, out row.WallVelocity);
++        long gap = PersistentSphereGap(ref contact, pose, armA, armB, allowDiscoverySample, out sphereNormalWallVelocities[index]);
+         persistentGaps[index] = gap;
+         row.GapEpoch = sameInputs ? adaptiveGeometryPositionEpoch : 0;
+         return gap;
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveSupport.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveSupport.cs
+@@ -280,7 +280,7 @@
+                         adaptiveSupportDirty[index] = false;
+                         adaptiveSupportGateGeneration[index] = adaptiveSupportGeneration;
+                         adaptiveSupportRowChecks++;
+-                        long speed = GrainVector.Dot((row.B >= 0 ? candidateVelocity[row.B] : row.WallVelocity)
++                        long speed = GrainVector.Dot((row.B >= 0 ? candidateVelocity[row.B] : sphereNormalWallVelocities[index])
+                             - candidateVelocity[row.A], row.Direction).Raw;
+                         bool unsafeRow = AdaptiveSupportUnsafeAtSpeed(index, speed, dt);
+                         adaptiveSupportUnsafe[index] = unsafeRow;
+@@ -346,7 +346,7 @@
+                 adaptiveSupportDirty[index] = false;
+                 adaptiveSupportGateGeneration[index] = adaptiveSupportGeneration;
+                 adaptiveSupportRowChecks++;
+-                long speed = GrainVector.Dot((row.B >= 0 ? candidateVelocity[row.B] : row.WallVelocity)
++                long speed = GrainVector.Dot((row.B >= 0 ? candidateVelocity[row.B] : sphereNormalWallVelocities[index])
+                     - candidateVelocity[row.A], row.Direction).Raw;
+                 bool unsafeRow = AdaptiveSupportUnsafeAtSpeed(index, speed, dt);
+                 adaptiveSupportUnsafe[index] = unsafeRow;

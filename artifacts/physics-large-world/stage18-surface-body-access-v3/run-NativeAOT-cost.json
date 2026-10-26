@@ -1,0 +1,19 @@
+{
+  "runtime": "NativeAOT",
+  "case": "cost",
+  "commands": [
+    {
+      "name": "NativeAOT-cost",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-surface-body-access-v3\\products\\NativeAOT\\Engine.Physics.BatchedProbe.exe",
+      "arguments": [
+        "--case",
+        "body-access-cost",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-surface-body-access-v3\\NativeAOT\\cost"
+      ],
+      "exitCode": 0,
+      "milliseconds": 12310.3886
+    }
+  ],
+  "productLedgerSha256": "fc5a805834fd3bb2388dce5f9356710511ff2e2f39389b06bb9220f7ffcd67d0"
+}

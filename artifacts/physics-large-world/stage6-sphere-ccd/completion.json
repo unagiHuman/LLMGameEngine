@@ -1,0 +1,20 @@
+{
+  "status": "passed",
+  "baseline": "eb86d72",
+  "diagnosticFiles": 18,
+  "focusedBefore": 33,
+  "focusedAfter": 61,
+  "semanticHashes": 22,
+  "rejections": 3,
+  "workerCounts": [
+    1,
+    2,
+    4
+  ],
+  "privateCleanup": {
+    "files": 801,
+    "bytes": 32616013.0,
+    "removed": true
+  },
+  "scope": "Restricted rawSphere CCD swept candidates, complete Save/events/refusals preserved. Serial sparse Session1000/4000 with32CCD warm1/measured2 only. Remaining ~67ms at4000; general Shape/Joint/Controller CCD and dense/tail/64Hz remain."
+}

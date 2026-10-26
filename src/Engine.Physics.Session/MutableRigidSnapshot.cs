@@ -27,7 +27,18 @@ public sealed partial class MutableRigidSession
     private static byte[] ScaleFingerprint => SHA256.HashData([.. JointTypesFingerprint,
         .. Utf8.GetBytes(WorldScaleContractId + "|" + RigidDynamicsWorld.WorldScaleContractId)]);
 
-    private static byte[] EncodeBody(BodyTopologyAddition addition)
+    private static Command CreateBodyCommand(EcsEntityDefinition entity, BodyTopologyAddition addition)
+    {
+        var bytes = EncodeBody(addition, out var receipt);
+        return new(Kind.CreateBody, new(EcsCommandKind.Create, Entity: entity), bytes, BodyReceipt: receipt);
+    }
+    private static BodyTopologyAddition BodyAddition(Command command)
+    {
+        if (command.Body is not { } bytes) throw new EcsException("MUTABLE_COMMAND_BODY");
+        return command.BodyReceipt is { } receipt && ReferenceEquals(receipt.Bytes, bytes)
+            ? receipt.Addition : DecodeBody(bytes);
+    }
+    private static byte[] EncodeBody(BodyTopologyAddition addition, out BodyAuthoringReceipt receipt)
     {
         uint id = addition.Body.State.Definition.Id;
         if (addition.Filter is { } filter && filter.Id != id) throw new EcsException("MUTABLE_BODY_FILTER");
@@ -36,7 +47,7 @@ public sealed partial class MutableRigidSession
         if (authoring.Bodies[0] != addition.Body) throw new EcsException("MUTABLE_BODY_CANONICAL");
         var bytes = authoring.Save();
         if (bytes.Length > MaximumBodyAuthoringBytes) throw new EcsException("MUTABLE_BODY_SIZE");
-        _ = DecodeBody(bytes); return bytes;
+        receipt = new(bytes, DecodeBody(bytes)); return bytes;
     }
     private static BodyTopologyAddition DecodeBody(ReadOnlySpan<byte> bytes)
     {
@@ -255,13 +266,15 @@ public sealed partial class MutableRigidSession
             }
             else if (kind is Kind.CreateBody or Kind.Create)
             {
-                var entity = ReadEntity(ref r); byte[]? body = null;
+                var entity = ReadEntity(ref r); byte[]? body = null; BodyAuthoringReceipt? receipt = null;
                 if (kind == Kind.CreateBody)
                 {
                     body = ReadPendingAuthoring(ref r, MaximumBodyAuthoringBytes, largeScale, pendingStartRemaining, limits.PendingPayloadByteCapacity);
-                    _ = DecodeBody(body);
+                    // External bytes always take the full canonical decoder before
+                    // an internal exact-byte receipt can be issued.
+                    receipt = new(body, DecodeBody(body));
                 }
-                pending[i] = new(kind, new(EcsCommandKind.Create, Entity: entity), body);
+                pending[i] = new(kind, new(EcsCommandKind.Create, Entity: entity), body, BodyReceipt: receipt);
             }
             else
             {
@@ -314,6 +327,7 @@ public sealed partial class MutableRigidSession
     }
     private static bool FixedContractSame(RigidDynamicsWorld a, RigidDynamicsWorld b, bool jointTopology, bool authoringTopology = false)
     {
+        if (a.ConvergedBoxPosition16Enabled != b.ConvergedBoxPosition16Enabled) return false;
         if (a.ScaleProfile != b.ScaleProfile || a.StabilizationV19Enabled != b.StabilizationV19Enabled || a.MaterialProfileEnabled != b.MaterialProfileEnabled || a.JointTypesProfileEnabled != b.JointTypesProfileEnabled) return false;
         if (authoringTopology)
             return a.ContactManifoldCcdProfile == b.ContactManifoldCcdProfile && a.Settings == b.Settings && a.SleepConfiguration == b.SleepConfiguration;

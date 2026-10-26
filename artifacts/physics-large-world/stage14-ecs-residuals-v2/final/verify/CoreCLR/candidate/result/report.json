@@ -1,0 +1,780 @@
+{
+  "schema": 1,
+  "status": "passed",
+  "case": "residuals14",
+  "runtime": "CoreCLR",
+  "variant": "candidate",
+  "legacyPreparation": false,
+  "framework": ".NET 10.0.12",
+  "os": "Microsoft Windows 10.0.26200",
+  "architecture": "X64",
+  "processorCount": 16,
+  "dynamicCodeSupported": true,
+  "serverGc": false,
+  "vector128HardwareAccelerated": true,
+  "vector256HardwareAccelerated": true,
+  "avx2Supported": true,
+  "nativeAotTarget": "win-x64 default portable x64 instruction set; no IlcInstructionSet override",
+  "jitEnvironment": {
+    "DOTNET_TieredCompilation": null,
+    "COMPlus_TieredCompilation": null,
+    "DOTNET_TieredPGO": null,
+    "COMPlus_TieredPGO": null,
+    "DOTNET_TC_QuickJit": null,
+    "COMPlus_TC_QuickJit": null
+  },
+  "checks": [
+    "dense64-default-worker1-tick0",
+    "dense64-position-serial-worker1-trialFalse-tick0",
+    "dense64-default-worker1-tick1",
+    "dense64-position-serial-worker1-trialFalse-tick1",
+    "dense64-trial-worker1-tick0",
+    "dense64-position-serial-worker1-trialTrue-tick0",
+    "dense64-trial-worker1-tick1",
+    "dense64-position-serial-worker1-trialTrue-tick1",
+    "dense64-default-worker2-tick0",
+    "dense64-default-worker2-tick1",
+    "dense64-trial-worker2-tick0",
+    "dense64-position-adopted-worker2-trialTrue-tick0",
+    "dense64-trial-worker2-tick1",
+    "dense64-position-adopted-worker2-trialTrue-tick1",
+    "dense64-default-worker4-tick0",
+    "dense64-default-worker4-tick1",
+    "dense64-trial-worker4-tick0",
+    "dense64-position-adopted-worker4-trialTrue-tick0",
+    "dense64-trial-worker4-tick1",
+    "dense64-position-adopted-worker4-trialTrue-tick1",
+    "dense64-fork-held",
+    "primitive64-default-worker1-tick0",
+    "primitive64-position-serial-worker1-trialFalse-tick0",
+    "primitive64-default-worker1-tick1",
+    "primitive64-position-serial-worker1-trialFalse-tick1",
+    "primitive64-trial-worker1-tick0",
+    "primitive64-position-serial-worker1-trialTrue-tick0",
+    "primitive64-trial-worker1-tick1",
+    "primitive64-position-serial-worker1-trialTrue-tick1",
+    "primitive64-default-worker2-tick0",
+    "primitive64-default-worker2-tick1",
+    "primitive64-trial-worker2-tick0",
+    "primitive64-position-adopted-worker2-trialTrue-tick0",
+    "primitive64-trial-worker2-tick1",
+    "primitive64-position-adopted-worker2-trialTrue-tick1",
+    "primitive64-default-worker4-tick0",
+    "primitive64-default-worker4-tick1",
+    "primitive64-trial-worker4-tick0",
+    "primitive64-position-adopted-worker4-trialTrue-tick0",
+    "primitive64-trial-worker4-tick1",
+    "primitive64-position-adopted-worker4-trialTrue-tick1",
+    "primitive64-fork-held",
+    "ladder64-default-worker1-tick0",
+    "ladder64-position-serial-worker1-trialFalse-tick0",
+    "ladder64-default-worker1-tick1",
+    "ladder64-position-serial-worker1-trialFalse-tick1",
+    "ladder64-trial-worker1-tick0",
+    "ladder64-position-serial-worker1-trialTrue-tick0",
+    "ladder64-trial-worker1-tick1",
+    "ladder64-position-serial-worker1-trialTrue-tick1",
+    "ladder64-default-worker2-tick0",
+    "ladder64-position-adopted-worker2-trialFalse-tick0",
+    "ladder64-default-worker2-tick1",
+    "ladder64-position-adopted-worker2-trialFalse-tick1",
+    "ladder64-trial-worker2-tick0",
+    "ladder64-position-adopted-worker2-trialTrue-tick0",
+    "ladder64-trial-worker2-tick1",
+    "ladder64-position-adopted-worker2-trialTrue-tick1",
+    "ladder64-default-worker4-tick0",
+    "ladder64-position-adopted-worker4-trialFalse-tick0",
+    "ladder64-default-worker4-tick1",
+    "ladder64-position-adopted-worker4-trialFalse-tick1",
+    "ladder64-trial-worker4-tick0",
+    "ladder64-position-adopted-worker4-trialTrue-tick0",
+    "ladder64-trial-worker4-tick1",
+    "ladder64-position-adopted-worker4-trialTrue-tick1",
+    "ladder64-fork-held",
+    "dense64-moving-default-worker1-tick0",
+    "dense64-moving-position-serial-worker1-trialFalse-tick0",
+    "dense64-moving-default-worker1-tick1",
+    "dense64-moving-position-serial-worker1-trialFalse-tick1",
+    "dense64-moving-trial-worker1-tick0",
+    "dense64-moving-position-serial-worker1-trialTrue-tick0",
+    "dense64-moving-trial-worker1-tick1",
+    "dense64-moving-position-serial-worker1-trialTrue-tick1",
+    "dense64-moving-default-worker2-tick0",
+    "dense64-moving-real-narrow-worker2-tick0",
+    "dense64-moving-default-worker2-tick1",
+    "dense64-moving-real-narrow-worker2-tick1",
+    "dense64-moving-trial-worker2-tick0",
+    "dense64-moving-real-narrow-worker2-tick0",
+    "dense64-moving-trial-worker2-tick1",
+    "dense64-moving-real-narrow-worker2-tick1",
+    "dense64-moving-default-worker4-tick0",
+    "dense64-moving-real-narrow-worker4-tick0",
+    "dense64-moving-default-worker4-tick1",
+    "dense64-moving-real-narrow-worker4-tick1",
+    "dense64-moving-trial-worker4-tick0",
+    "dense64-moving-real-narrow-worker4-tick0",
+    "dense64-moving-trial-worker4-tick1",
+    "dense64-moving-real-narrow-worker4-tick1",
+    "dense64-moving-fork-held",
+    "position-entry-late-bound-held-worker1",
+    "position-entry-retry-worker1",
+    "position-entry-late-bound-held-worker2",
+    "position-entry-retry-worker2",
+    "position-entry-late-bound-held-worker4",
+    "position-entry-retry-worker4",
+    "position-helper-canonical-fault-drain-worker1",
+    "position-helper-canonical-fault-drain-worker2",
+    "position-helper-canonical-fault-drain-worker4"
+  ],
+  "observations": [
+    {
+      "scene": "dense64",
+      "workers": 1,
+      "explicitPosition": false,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64",
+      "workers": 1,
+      "explicitPosition": false,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64",
+      "workers": 1,
+      "explicitPosition": true,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64",
+      "workers": 1,
+      "explicitPosition": true,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64",
+      "workers": 2,
+      "explicitPosition": false,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 216,
+        "positionWaveJobRanges": 12,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 210,
+        "narrowphaseJobRanges": 2
+      }
+    },
+    {
+      "scene": "dense64",
+      "workers": 2,
+      "explicitPosition": false,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 216,
+        "positionWaveJobRanges": 12,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64",
+      "workers": 2,
+      "explicitPosition": true,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 216,
+        "positionWaveJobRanges": 12,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 210,
+        "narrowphaseJobRanges": 2
+      }
+    },
+    {
+      "scene": "dense64",
+      "workers": 2,
+      "explicitPosition": true,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 216,
+        "positionWaveJobRanges": 12,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64",
+      "workers": 4,
+      "explicitPosition": false,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 216,
+        "positionWaveJobRanges": 20,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 210,
+        "narrowphaseJobRanges": 4
+      }
+    },
+    {
+      "scene": "dense64",
+      "workers": 4,
+      "explicitPosition": false,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 216,
+        "positionWaveJobRanges": 20,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64",
+      "workers": 4,
+      "explicitPosition": true,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 216,
+        "positionWaveJobRanges": 20,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 210,
+        "narrowphaseJobRanges": 4
+      }
+    },
+    {
+      "scene": "dense64",
+      "workers": 4,
+      "explicitPosition": true,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 216,
+        "positionWaveJobRanges": 20,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "primitive64",
+      "workers": 1,
+      "explicitPosition": false,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "primitive64",
+      "workers": 1,
+      "explicitPosition": false,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "primitive64",
+      "workers": 1,
+      "explicitPosition": true,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "primitive64",
+      "workers": 1,
+      "explicitPosition": true,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "primitive64",
+      "workers": 2,
+      "explicitPosition": false,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 210,
+        "narrowphaseJobRanges": 2
+      }
+    },
+    {
+      "scene": "primitive64",
+      "workers": 2,
+      "explicitPosition": false,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "primitive64",
+      "workers": 2,
+      "explicitPosition": true,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 3456,
+        "positionWaveJobRanges": 4160,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 210,
+        "narrowphaseJobRanges": 2
+      }
+    },
+    {
+      "scene": "primitive64",
+      "workers": 2,
+      "explicitPosition": true,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 3456,
+        "positionWaveJobRanges": 4160,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "primitive64",
+      "workers": 4,
+      "explicitPosition": false,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 210,
+        "narrowphaseJobRanges": 4
+      }
+    },
+    {
+      "scene": "primitive64",
+      "workers": 4,
+      "explicitPosition": false,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "primitive64",
+      "workers": 4,
+      "explicitPosition": true,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 3456,
+        "positionWaveJobRanges": 4800,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 210,
+        "narrowphaseJobRanges": 4
+      }
+    },
+    {
+      "scene": "primitive64",
+      "workers": 4,
+      "explicitPosition": true,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 3456,
+        "positionWaveJobRanges": 4800,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "ladder64",
+      "workers": 1,
+      "explicitPosition": false,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "ladder64",
+      "workers": 1,
+      "explicitPosition": false,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "ladder64",
+      "workers": 1,
+      "explicitPosition": true,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "ladder64",
+      "workers": 1,
+      "explicitPosition": true,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "ladder64",
+      "workers": 2,
+      "explicitPosition": false,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 132,
+        "positionWaveJobRanges": 20,
+        "positionWaveGroups": 95,
+        "narrowphaseBodyPairs": 63,
+        "narrowphaseJobRanges": 2
+      }
+    },
+    {
+      "scene": "ladder64",
+      "workers": 2,
+      "explicitPosition": false,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 132,
+        "positionWaveJobRanges": 20,
+        "positionWaveGroups": 95,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "ladder64",
+      "workers": 2,
+      "explicitPosition": true,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 132,
+        "positionWaveJobRanges": 20,
+        "positionWaveGroups": 95,
+        "narrowphaseBodyPairs": 63,
+        "narrowphaseJobRanges": 2
+      }
+    },
+    {
+      "scene": "ladder64",
+      "workers": 2,
+      "explicitPosition": true,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 132,
+        "positionWaveJobRanges": 20,
+        "positionWaveGroups": 95,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "ladder64",
+      "workers": 4,
+      "explicitPosition": false,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 132,
+        "positionWaveJobRanges": 36,
+        "positionWaveGroups": 95,
+        "narrowphaseBodyPairs": 63,
+        "narrowphaseJobRanges": 4
+      }
+    },
+    {
+      "scene": "ladder64",
+      "workers": 4,
+      "explicitPosition": false,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 132,
+        "positionWaveJobRanges": 36,
+        "positionWaveGroups": 95,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "ladder64",
+      "workers": 4,
+      "explicitPosition": true,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 132,
+        "positionWaveJobRanges": 36,
+        "positionWaveGroups": 95,
+        "narrowphaseBodyPairs": 63,
+        "narrowphaseJobRanges": 4
+      }
+    },
+    {
+      "scene": "ladder64",
+      "workers": 4,
+      "explicitPosition": true,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 132,
+        "positionWaveJobRanges": 36,
+        "positionWaveGroups": 95,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64-moving",
+      "workers": 1,
+      "explicitPosition": false,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64-moving",
+      "workers": 1,
+      "explicitPosition": false,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64-moving",
+      "workers": 1,
+      "explicitPosition": true,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64-moving",
+      "workers": 1,
+      "explicitPosition": true,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 0,
+        "positionWaveJobRanges": 0,
+        "positionWaveGroups": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64-moving",
+      "workers": 2,
+      "explicitPosition": false,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 216,
+        "positionWaveJobRanges": 12,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 840,
+        "narrowphaseJobRanges": 8
+      }
+    },
+    {
+      "scene": "dense64-moving",
+      "workers": 2,
+      "explicitPosition": false,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 216,
+        "positionWaveJobRanges": 12,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 840,
+        "narrowphaseJobRanges": 8
+      }
+    },
+    {
+      "scene": "dense64-moving",
+      "workers": 2,
+      "explicitPosition": true,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 216,
+        "positionWaveJobRanges": 12,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 840,
+        "narrowphaseJobRanges": 8
+      }
+    },
+    {
+      "scene": "dense64-moving",
+      "workers": 2,
+      "explicitPosition": true,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 216,
+        "positionWaveJobRanges": 12,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 840,
+        "narrowphaseJobRanges": 8
+      }
+    },
+    {
+      "scene": "dense64-moving",
+      "workers": 4,
+      "explicitPosition": false,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 216,
+        "positionWaveJobRanges": 20,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 840,
+        "narrowphaseJobRanges": 16
+      }
+    },
+    {
+      "scene": "dense64-moving",
+      "workers": 4,
+      "explicitPosition": false,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 216,
+        "positionWaveJobRanges": 20,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 840,
+        "narrowphaseJobRanges": 16
+      }
+    },
+    {
+      "scene": "dense64-moving",
+      "workers": 4,
+      "explicitPosition": true,
+      "tick": 0,
+      "jobStatistics": {
+        "positionWaves": 216,
+        "positionWaveJobRanges": 20,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 840,
+        "narrowphaseJobRanges": 16
+      }
+    },
+    {
+      "scene": "dense64-moving",
+      "workers": 4,
+      "explicitPosition": true,
+      "tick": 1,
+      "jobStatistics": {
+        "positionWaves": 216,
+        "positionWaveJobRanges": 20,
+        "positionWaveGroups": 274,
+        "narrowphaseBodyPairs": 840,
+        "narrowphaseJobRanges": 16
+      }
+    }
+  ],
+  "authorityHashes": {
+    "dense64-moving/initial": "e4762de373fefe0288176205eb6bbbe74c4e30ce80d17bd50b8facf103e8a04b",
+    "dense64-moving/tick0/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick0/save": "e107eb280fd69917fee7c02a44e71f295a39230341744c3fd179db0be38b2ec2",
+    "dense64-moving/tick1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick1/save": "b41be9dc0e37347ad4c0c230508b2ef82ac1767907108d18d4fd64791f8b1841",
+    "dense64/initial": "627d1e4b53eb75e3b9346f7e9bd95c1e27994035e9896e1bfb316f6f500fd77b",
+    "dense64/tick0/events": "0676024f139c4b9e1bdbb1928893b0a65ff9611c5278625006f51e40042db751",
+    "dense64/tick0/save": "a63b1a471b0f108981cfa858f25b567b7c1f54ec83047fd36daf78a4aa0f4baf",
+    "dense64/tick1/events": "19212ecc92ccab4b95b6dd4e09783db8023a54deadb860a625c07a4666307b70",
+    "dense64/tick1/save": "cd93b834449b29a6c3f7efbd2638f17f962f286904b664a0e30604058bbb1279",
+    "failure/code": "DYNAMICS_BOUNDS",
+    "failure/initial": "b1e344f4a9a9e28bb74b04a76d4ff096a9eba7d305136d223b3cd2961133ee0f",
+    "ladder64/initial": "57f37382cc6f65115d4f1963cdb7d72cc56d9224fd60cd4f24af69e9e64e46c5",
+    "ladder64/tick0/events": "529ea6d6ed6e7e639c1504a4f3a3aacf05b52592486803e8e5038516fb4b12ed",
+    "ladder64/tick0/save": "ff9e1231aa7c49ab2b5c9451c1bf81bbdd5735197b97516a68e730e96f36a271",
+    "ladder64/tick1/events": "6418bd534b2d4eee9c55b2307316ee6a2526724acbc260b1ab334dcca653a278",
+    "ladder64/tick1/save": "d384d008d60eed721a25055dbc300e48fe03bfec0320a4226d2139694b6f6fce",
+    "primitive64/initial": "e81aa18b586edf7ed219c31ea439552204e187368a597d496e7f0c036799aa62",
+    "primitive64/tick0/events": "0676024f139c4b9e1bdbb1928893b0a65ff9611c5278625006f51e40042db751",
+    "primitive64/tick0/save": "09d21e98ab824fe79c0865470bff987c18040dc43db26b12ee4302ea4bd35171",
+    "primitive64/tick1/events": "19212ecc92ccab4b95b6dd4e09783db8023a54deadb860a625c07a4666307b70",
+    "primitive64/tick1/save": "5ec7116fd04016ce538b0b86956d81dd175d537601cefb4c425b9c1e55985d21"
+  },
+  "scope": "Stage14 four position/Narrowphase fixtures only, two public Ticks, workers1/2/4, normal and fixed-signature trial entry (missing baseline trial falls back to normal Jobs), midpoint Load and Fork. Full Save/events and late-bound held/retry; linked unchanged pure wave helper verifies first canonical exception after peer drain. Public derived adoption is excluded from common authority hashes. No old143 suite, Legacy/Phase, GPU, private reflection/cache mutation or long-play certification."
+}

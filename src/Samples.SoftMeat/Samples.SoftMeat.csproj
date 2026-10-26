@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>false</IsAotCompatible>
+    <IsTrimmable>false</IsTrimmable>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- Compile the bounded cut/solve paths with optimizing JIT on their first
+         call, instead of changing their code tier during the interaction. -->
+    <TieredCompilation>false</TieredCompilation>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets/*.rgba" />
+    <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
+    <Compile Include="../Engine.Rendering.PipelineProbe/NativeDemo.cs" Link="NativeDemo.cs" />
+    <Compile Include="../Engine.Rendering.PipelineProbe/PngCapture.cs" Link="PngCapture.cs" />
+  </ItemGroup>
+</Project>

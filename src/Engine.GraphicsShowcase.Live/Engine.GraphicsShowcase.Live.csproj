@@ -13,6 +13,7 @@
     <Compile Include="../Engine.Rendering.PipelineProbe/GraphicsShowcase.cs" Link="GraphicsShowcase.cs" />
     <Compile Include="../Engine.Rendering.PipelineProbe/GraphicsShowcaseScene.cs" Link="GraphicsShowcaseScene.cs" />
     <Compile Include="../Engine.Rendering.PipelineProbe/GraphicsShowcasePipeline.cs" Link="GraphicsShowcasePipeline.cs" />
+    <Compile Include="../Engine.Rendering.PipelineProbe/GraphicsShowcaseConsumer.cs" Link="GraphicsShowcaseConsumer.cs" />
     <Compile Include="../Engine.Rendering.PipelineProbe/NativeDemo.cs" Link="NativeDemo.cs" />
     <Compile Include="../Engine.Rendering.PipelineProbe/ShowcaseFreeCamera.cs" Link="ShowcaseFreeCamera.cs" />
     <Compile Include="../Engine.Rendering.PipelineProbe/ShowcaseWindow.Input.cs" Link="ShowcaseWindow.Input.cs" />
@@ -23,4 +24,8 @@
   <Target Name="RejectLiveAot" BeforeTargets="PrepareForBuild" Condition="'$(PublishAot)' == 'true'">
     <Error Text="RENDER_LIVE_CORECLR_ONLY: Cook the accepted rendering plan for NativeAOT shipping." />
   </Target>
+  <!-- 通常SourceのCoreCLR用lock。NativeAOT・開発用・明示指定のlockは維持する。 -->
+  <PropertyGroup>
+    <NuGetLockFilePath Condition="'$(EnableGameDevelopment)' != 'true' and '$(PublishAot)' != 'true'">packages.source-coreclr.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
 </Project>

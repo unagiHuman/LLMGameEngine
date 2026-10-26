@@ -1,0 +1,77 @@
+{
+  "status": "passed",
+  "runners": [
+    {
+      "runner": "runner-0001",
+      "processId": 28880,
+      "status": "passed",
+      "buildHash": "bd8515f9e5aefadb533a7035301ec03e6d2cb5a5c17c67cec2b6fd5eb08d198e",
+      "resources": {
+        "created": 97,
+        "destroyed": 97,
+        "live": 0,
+        "allocationBytes": 0,
+        "peakAllocationBytes": 4476352,
+        "submittedSerial": 21,
+        "completedSerial": 21,
+        "poisoned": false,
+        "poisonReason": null
+      },
+      "moduleUnloaded": true
+    },
+    {
+      "runner": "runner-0002",
+      "processId": 23136,
+      "status": "passed",
+      "buildHash": "bd8515f9e5aefadb533a7035301ec03e6d2cb5a5c17c67cec2b6fd5eb08d198e",
+      "resources": {
+        "created": 97,
+        "destroyed": 97,
+        "live": 0,
+        "allocationBytes": 0,
+        "peakAllocationBytes": 4476352,
+        "submittedSerial": 11,
+        "completedSerial": 11,
+        "poisoned": false,
+        "poisonReason": null
+      },
+      "moduleUnloaded": true
+    },
+    {
+      "runner": "runner-0003",
+      "processId": 15548,
+      "status": "passed",
+      "buildHash": "51552031da090c1c52415b7ab4f6cccfd808de97fa59cafbc6be75391e71fa39",
+      "resources": {
+        "created": 97,
+        "destroyed": 97,
+        "live": 0,
+        "allocationBytes": 0,
+        "peakAllocationBytes": 4476352,
+        "submittedSerial": 9,
+        "completedSerial": 9,
+        "poisoned": false,
+        "poisonReason": null
+      },
+      "moduleUnloaded": true
+    },
+    {
+      "runner": "runner-0004",
+      "processId": 29096,
+      "status": "passed",
+      "buildHash": "51552031da090c1c52415b7ab4f6cccfd808de97fa59cafbc6be75391e71fa39",
+      "resources": {
+        "created": 97,
+        "destroyed": 97,
+        "live": 0,
+        "allocationBytes": 0,
+        "peakAllocationBytes": 4476352,
+        "submittedSerial": 6,
+        "completedSerial": 6,
+        "poisoned": false,
+        "poisonReason": null
+      },
+      "moduleUnloaded": true
+    }
+  ]
+}

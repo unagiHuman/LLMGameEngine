@@ -130,7 +130,7 @@ public sealed partial class DevelopmentPresentation : IDevBackgroundStagedAssetP
         var pipeline = visual.Assets.SingleOrDefault(a => a.Kind == "render-pipeline")
             ?? throw new GameException("DEV_STAGED_PIPELINE_REQUIRED");
         byte[] bytes = Convert.FromBase64String(pipeline.PayloadBase64);
-        var archive = pipeline.EncodingVersion is 2 or 3 ? ReadProbePipeline(pipeline.EncodingVersion, bytes) : null;
+        var archive = pipeline.EncodingVersion is 2 or 3 or 6 ? ReadProbePipeline(pipeline.EncodingVersion, bytes) : null;
         var atmosphere = pipeline.EncodingVersion == 4 ? AtmospherePipelineAsset.Load(bytes) : null;
         var package = atmosphere?.Package ?? archive?.Package ?? ReadPipeline(pipeline.EncodingVersion, bytes);
         RequireWaterVisual(visual,package);return new(CopyVisual(visual), meshes, materials, package, archive, atmosphere);

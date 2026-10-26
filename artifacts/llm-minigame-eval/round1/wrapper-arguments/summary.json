@@ -1,0 +1,22 @@
+[
+  {
+    "passed": true,
+    "gpu": false,
+    "wrapper": "build"
+  },
+  {
+    "passed": true,
+    "gpu": true,
+    "wrapper": "build"
+  },
+  {
+    "passed": true,
+    "gpu": false,
+    "wrapper": "selfcheck"
+  },
+  {
+    "passed": true,
+    "gpu": true,
+    "wrapper": "selfcheck"
+  }
+]

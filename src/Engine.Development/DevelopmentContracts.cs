@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Engine.Core.Timing;
 
 namespace Engine.Development;
 
@@ -13,7 +14,7 @@ public interface IDevelopmentGame
 {
     string Profile {get;}
     string Contract {get;}
-    int TickHz {get;}
+    int TickHz => FixedStepLoop.DefaultTickHz;
     long Tick {get;}
     byte[] Save();
     IDevelopmentGame Load(byte[] save);

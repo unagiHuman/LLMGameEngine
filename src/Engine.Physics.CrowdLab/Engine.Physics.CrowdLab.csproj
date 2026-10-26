@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Physics/Engine.Physics.csproj" />
+    <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
+    <Compile Include="../Engine.Physics.Lab/NativeLab.cs" Link="NativeLab.cs" />
+    <Compile Include="../Engine.Physics.Lab/PngCapture.cs" Link="PngCapture.cs" />
+    <Compile Include="../Engine.Development/DevelopmentFixedStepLoop.cs" Link="DevelopmentFixedStepLoop.cs" />
+  </ItemGroup>
+</Project>

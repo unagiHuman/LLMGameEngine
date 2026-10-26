@@ -1,0 +1,363 @@
+{
+  "schema": 1,
+  "status": "passed",
+  "case": "iterations15",
+  "runtime": "NativeAOT",
+  "variant": "candidate",
+  "legacyPreparation": false,
+  "framework": ".NET 10.0.12",
+  "os": "Microsoft Windows 10.0.26200",
+  "architecture": "X64",
+  "processorCount": 16,
+  "dynamicCodeSupported": false,
+  "serverGc": false,
+  "vector128HardwareAccelerated": true,
+  "vector256HardwareAccelerated": false,
+  "avx2Supported": false,
+  "nativeAotTarget": "win-x64 default portable x64 instruction set; no IlcInstructionSet override",
+  "jitEnvironment": {
+    "DOTNET_TieredCompilation": null,
+    "COMPlus_TieredCompilation": null,
+    "DOTNET_TieredPGO": null,
+    "COMPlus_TieredPGO": null,
+    "DOTNET_TC_QuickJit": null,
+    "COMPlus_TC_QuickJit": null
+  },
+  "checks": [
+    "dense64-initial-codec",
+    "dense64-worker1-tick0",
+    "dense64-pose-validation-single-worker-gate1-tick0",
+    "dense64-default-position-waves-disabled-worker1-tick0",
+    "dense64-mid-load-worker1",
+    "dense64-worker1-tick1",
+    "dense64-pose-validation-single-worker-gate1-tick1",
+    "dense64-default-position-waves-disabled-worker1-tick1",
+    "dense64-worker2-tick0",
+    "dense64-pose-validation-fallback-worker2-tick0",
+    "dense64-default-position-waves-disabled-worker2-tick0",
+    "dense64-mid-load-worker2",
+    "dense64-worker2-tick1",
+    "dense64-pose-validation-fallback-worker2-tick1",
+    "dense64-default-position-waves-disabled-worker2-tick1",
+    "dense64-worker4-tick0",
+    "dense64-pose-validation-fallback-worker4-tick0",
+    "dense64-default-position-waves-disabled-worker4-tick0",
+    "dense64-mid-load-worker4",
+    "dense64-worker4-tick1",
+    "dense64-pose-validation-fallback-worker4-tick1",
+    "dense64-default-position-waves-disabled-worker4-tick1",
+    "dense64-fork-held",
+    "geometry-plane-static-initial-codec",
+    "geometry-plane-static-worker1-tick0",
+    "geometry-plane-static-default-position-waves-disabled-worker1-tick0",
+    "geometry-plane-static-mid-load-worker1",
+    "geometry-plane-static-worker1-tick1",
+    "geometry-plane-static-default-position-waves-disabled-worker1-tick1",
+    "geometry-plane-static-worker2-tick0",
+    "geometry-plane-static-pose-validation-fallback-worker2-tick0",
+    "geometry-plane-static-default-position-waves-disabled-worker2-tick0",
+    "geometry-plane-static-mid-load-worker2",
+    "geometry-plane-static-worker2-tick1",
+    "geometry-plane-static-pose-validation-fallback-worker2-tick1",
+    "geometry-plane-static-default-position-waves-disabled-worker2-tick1",
+    "geometry-plane-static-worker4-tick0",
+    "geometry-plane-static-pose-validation-fallback-worker4-tick0",
+    "geometry-plane-static-default-position-waves-disabled-worker4-tick0",
+    "geometry-plane-static-mid-load-worker4",
+    "geometry-plane-static-worker4-tick1",
+    "geometry-plane-static-pose-validation-fallback-worker4-tick1",
+    "geometry-plane-static-default-position-waves-disabled-worker4-tick1",
+    "geometry-plane-static-fork-held",
+    "rotated-geometry-plane-initial-codec",
+    "rotated-geometry-plane-worker1-tick0",
+    "rotated-geometry-plane-pose-validation-single-worker-gate1-tick0",
+    "rotated-geometry-plane-default-position-waves-disabled-worker1-tick0",
+    "rotated-geometry-plane-mid-load-worker1",
+    "rotated-geometry-plane-worker1-tick1",
+    "rotated-geometry-plane-pose-validation-single-worker-gate1-tick1",
+    "rotated-geometry-plane-default-position-waves-disabled-worker1-tick1",
+    "rotated-geometry-plane-worker2-tick0",
+    "rotated-geometry-plane-pose-validation-fallback-worker2-tick0",
+    "rotated-geometry-plane-default-position-waves-disabled-worker2-tick0",
+    "rotated-geometry-plane-mid-load-worker2",
+    "rotated-geometry-plane-worker2-tick1",
+    "rotated-geometry-plane-pose-validation-fallback-worker2-tick1",
+    "rotated-geometry-plane-default-position-waves-disabled-worker2-tick1",
+    "rotated-geometry-plane-worker4-tick0",
+    "rotated-geometry-plane-pose-validation-fallback-worker4-tick0",
+    "rotated-geometry-plane-default-position-waves-disabled-worker4-tick0",
+    "rotated-geometry-plane-mid-load-worker4",
+    "rotated-geometry-plane-worker4-tick1",
+    "rotated-geometry-plane-pose-validation-fallback-worker4-tick1",
+    "rotated-geometry-plane-default-position-waves-disabled-worker4-tick1",
+    "rotated-geometry-plane-fork-held",
+    "raw-fallback-initial-codec",
+    "raw-fallback-worker1-tick0",
+    "raw-fallback-pose-validation-fallback-worker1-tick0",
+    "raw-fallback-default-position-waves-disabled-worker1-tick0",
+    "raw-fallback-mid-load-worker1",
+    "raw-fallback-worker1-tick1",
+    "raw-fallback-pose-validation-fallback-worker1-tick1",
+    "raw-fallback-default-position-waves-disabled-worker1-tick1",
+    "raw-fallback-worker2-tick0",
+    "raw-fallback-pose-validation-fallback-worker2-tick0",
+    "raw-fallback-default-position-waves-disabled-worker2-tick0",
+    "raw-fallback-mid-load-worker2",
+    "raw-fallback-worker2-tick1",
+    "raw-fallback-pose-validation-fallback-worker2-tick1",
+    "raw-fallback-default-position-waves-disabled-worker2-tick1",
+    "raw-fallback-worker4-tick0",
+    "raw-fallback-pose-validation-fallback-worker4-tick0",
+    "raw-fallback-default-position-waves-disabled-worker4-tick0",
+    "raw-fallback-mid-load-worker4",
+    "raw-fallback-worker4-tick1",
+    "raw-fallback-pose-validation-fallback-worker4-tick1",
+    "raw-fallback-default-position-waves-disabled-worker4-tick1",
+    "raw-fallback-fork-held",
+    "joint-fallback-initial-codec",
+    "joint-fallback-worker1-tick0",
+    "joint-fallback-pose-validation-fallback-worker1-tick0",
+    "joint-fallback-default-position-waves-disabled-worker1-tick0",
+    "joint-fallback-mid-load-worker1",
+    "joint-fallback-worker1-tick1",
+    "joint-fallback-pose-validation-fallback-worker1-tick1",
+    "joint-fallback-default-position-waves-disabled-worker1-tick1",
+    "joint-fallback-worker2-tick0",
+    "joint-fallback-pose-validation-fallback-worker2-tick0",
+    "joint-fallback-default-position-waves-disabled-worker2-tick0",
+    "joint-fallback-mid-load-worker2",
+    "joint-fallback-worker2-tick1",
+    "joint-fallback-pose-validation-fallback-worker2-tick1",
+    "joint-fallback-default-position-waves-disabled-worker2-tick1",
+    "joint-fallback-worker4-tick0",
+    "joint-fallback-pose-validation-fallback-worker4-tick0",
+    "joint-fallback-default-position-waves-disabled-worker4-tick0",
+    "joint-fallback-mid-load-worker4",
+    "joint-fallback-worker4-tick1",
+    "joint-fallback-pose-validation-fallback-worker4-tick1",
+    "joint-fallback-default-position-waves-disabled-worker4-tick1",
+    "joint-fallback-fork-held",
+    "late-bound-held-worker0",
+    "late-bound-retry-worker0",
+    "late-bound-held-worker1",
+    "late-bound-retry-worker1",
+    "late-bound-held-worker2",
+    "late-bound-retry-worker2",
+    "late-bound-held-worker4",
+    "late-bound-retry-worker4"
+  ],
+  "observations": [
+    {
+      "fixture": "dense64",
+      "workers": 1,
+      "tick": 0,
+      "velocityPoseValidationReuses": 143008
+    },
+    {
+      "fixture": "dense64",
+      "workers": 1,
+      "tick": 1,
+      "velocityPoseValidationReuses": 69440
+    },
+    {
+      "fixture": "dense64",
+      "workers": 2,
+      "tick": 0,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "dense64",
+      "workers": 2,
+      "tick": 1,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "dense64",
+      "workers": 4,
+      "tick": 0,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "dense64",
+      "workers": 4,
+      "tick": 1,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "geometry-plane-static",
+      "workers": 1,
+      "tick": 0,
+      "velocityPoseValidationReuses": 300
+    },
+    {
+      "fixture": "geometry-plane-static",
+      "workers": 1,
+      "tick": 1,
+      "velocityPoseValidationReuses": 156
+    },
+    {
+      "fixture": "geometry-plane-static",
+      "workers": 2,
+      "tick": 0,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "geometry-plane-static",
+      "workers": 2,
+      "tick": 1,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "geometry-plane-static",
+      "workers": 4,
+      "tick": 0,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "geometry-plane-static",
+      "workers": 4,
+      "tick": 1,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "rotated-geometry-plane",
+      "workers": 1,
+      "tick": 0,
+      "velocityPoseValidationReuses": 86
+    },
+    {
+      "fixture": "rotated-geometry-plane",
+      "workers": 1,
+      "tick": 1,
+      "velocityPoseValidationReuses": 90
+    },
+    {
+      "fixture": "rotated-geometry-plane",
+      "workers": 2,
+      "tick": 0,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "rotated-geometry-plane",
+      "workers": 2,
+      "tick": 1,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "rotated-geometry-plane",
+      "workers": 4,
+      "tick": 0,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "rotated-geometry-plane",
+      "workers": 4,
+      "tick": 1,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "raw-fallback",
+      "workers": 1,
+      "tick": 0,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "raw-fallback",
+      "workers": 1,
+      "tick": 1,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "raw-fallback",
+      "workers": 2,
+      "tick": 0,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "raw-fallback",
+      "workers": 2,
+      "tick": 1,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "raw-fallback",
+      "workers": 4,
+      "tick": 0,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "raw-fallback",
+      "workers": 4,
+      "tick": 1,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "joint-fallback",
+      "workers": 1,
+      "tick": 0,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "joint-fallback",
+      "workers": 1,
+      "tick": 1,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "joint-fallback",
+      "workers": 2,
+      "tick": 0,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "joint-fallback",
+      "workers": 2,
+      "tick": 1,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "joint-fallback",
+      "workers": 4,
+      "tick": 0,
+      "velocityPoseValidationReuses": 0
+    },
+    {
+      "fixture": "joint-fallback",
+      "workers": 4,
+      "tick": 1,
+      "velocityPoseValidationReuses": 0
+    }
+  ],
+  "authorityHashes": {
+    "dense64/initial": "627d1e4b53eb75e3b9346f7e9bd95c1e27994035e9896e1bfb316f6f500fd77b",
+    "dense64/tick0/events": "0676024f139c4b9e1bdbb1928893b0a65ff9611c5278625006f51e40042db751",
+    "dense64/tick0/save": "a63b1a471b0f108981cfa858f25b567b7c1f54ec83047fd36daf78a4aa0f4baf",
+    "dense64/tick1/events": "19212ecc92ccab4b95b6dd4e09783db8023a54deadb860a625c07a4666307b70",
+    "dense64/tick1/save": "cd93b834449b29a6c3f7efbd2638f17f962f286904b664a0e30604058bbb1279",
+    "geometry-plane-static/initial": "1977b04c5f24430ca5d67c5d8f263cdc2fc1eee4ef09a983d88bc4c3e80d5e1d",
+    "geometry-plane-static/tick0/events": "867c5edece6ceba82f7b6931f2b4c7da6696749d310055b5a63d808cd5cd9760",
+    "geometry-plane-static/tick0/save": "d6749c9902a723e6ec6da269e74feb49fb7b9d4d8b353da0c6ee3d62b8c05e23",
+    "geometry-plane-static/tick1/events": "17083ad1154adb3bcfe0cf0ab1c24e76d13a60a526fcfe963757950f9710c672",
+    "geometry-plane-static/tick1/save": "a53bda4b7e6644b94a866b927ae2f6e33b8f3a2c7489c706354e7bda3d77dd49",
+    "joint-fallback/initial": "b1489e2565384a0c3922bc85000ef893851b29755d5194badf564dd9834f62ea",
+    "joint-fallback/tick0/events": "2d8370cde0d48a66ae8e1158b7bdadca74804b87e3aa21d00f098de91a1ba838",
+    "joint-fallback/tick0/save": "0f0d90b8ecd2610b71db7aabcbb3fda782d29b7c395f3bd79b5e7b806e18590a",
+    "joint-fallback/tick1/events": "fbaaa149f26bc6a7a06d5fe91f8391bd73895ab847a4df75e402193b59bce885",
+    "joint-fallback/tick1/save": "452b3dbb135d894fbd2afc17b6404c598c3a24759ca96cdcdc19981bbdd036ca",
+    "late-bound/code": "DYNAMICS_BOUNDS",
+    "late-bound/initial": "b1e344f4a9a9e28bb74b04a76d4ff096a9eba7d305136d223b3cd2961133ee0f",
+    "late-bound/retry-events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "late-bound/retry-save": "43dda25da84764187980497bc3e4ea998c6370f825204f1e414131dfd070a646",
+    "raw-fallback/initial": "8fa6bea887ce5e524a6df7374aa07f984aacf702bc38c28484afc0d7bcf4614e",
+    "raw-fallback/tick0/events": "b7ec1cf7bd9ead8cb531123fc4191449b3721a80abce0c4d5db52e9c77614be6",
+    "raw-fallback/tick0/save": "e57fa5f3967f35755244bd5e9d0febd3cc17fdc79523439cbf152533f5653e06",
+    "raw-fallback/tick1/events": "b4aef477b028aefbddbc524283ede8bfb3c1ab65a9fa6bbf676fbb53d2e76f88",
+    "raw-fallback/tick1/save": "d604cacbbaade93df281502ff132d938b23ac7cc12f7e30d61e637c4504aea91",
+    "rotated-geometry-plane/initial": "67ae27dbd97539f8358d9f190c858841d049408b7bc9e013c0ce3245d7310e16",
+    "rotated-geometry-plane/tick0/events": "9adaa30c6109d2bc2327b4993aa82863fe6c32afd5159ec149e8d638429a26e3",
+    "rotated-geometry-plane/tick0/save": "f9f6fa67daea3fe75d15214543c1588a04fed5fd166912a5f4704c5d4bac413d",
+    "rotated-geometry-plane/tick1/events": "b78b00cab04db9730c832d997d7e86c9aeddd9149fb2f79a87306054c39b9bca",
+    "rotated-geometry-plane/tick1/save": "ff24ab6a6535d7f0ee3c89a5ab4e02ace83af862aa8d4537850d6c5c53dff046"
+  },
+  "scope": "Stage15 exact optimization steps1/2 only: five GeometryBox/rotatedBox/Plane/Static/raw/Joint fixtures, serial reference and workers1/2/4 for two Ticks, midpoint Load and Fork, late-bound owner Save held and repaired-input retry. Full Save/events across predecessor/candidate; ordinary position waves stay disabled. Step1 v2 uses the revised owner serial/worker1 validation-reuse policy: Geometry Box worker1 adopts, workers2/4 and raw/Joint retain zero. Prior v1 Jobs regressions remain in their original frozen output; this is a changed eligibility policy, not repeated timing of the same candidate. No early-exit numeric mode, private reflection/receipt/cache mutation, old143/Numeric/Session/GPU/Console or long-play certification."
+}

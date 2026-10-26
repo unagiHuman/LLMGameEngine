@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "status": "failed",
+  "stage": "Frames",
+  "project": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\game",
+  "runtime": "CoreCLR",
+  "productDirectory": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\product-incomplete",
+  "requestedFrames": 12,
+  "reachedFrames": null,
+  "buildExitCode": null,
+  "childExitCode": 0,
+  "diagnosticCode": "GAME_RUN_SMOKE_INCOMPLETE",
+  "exceptionCode": null,
+  "exceptionTick": null,
+  "message": "GAME_RUN_SMOKE_INCOMPLETE: reached=unknown (host reported no progress) requested=12; no completed receipt; host must implement GameWindow / GameSmokeSession and close normally.",
+  "rebuildCommand": "& 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\sdk\\build-game.ps1' -Project 'C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\llm-burden-v3\\artifacts\\engine-llm-burden-v3\\item5-run02\\game' -Runtime CoreCLR"
+}

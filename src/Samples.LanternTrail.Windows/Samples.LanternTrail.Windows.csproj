@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><UseAppHost>false</UseAppHost><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>false</IsAotCompatible><IsTrimmable>false</IsTrimmable>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Samples.LanternTrail/Samples.LanternTrail.csproj" />
+    <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
+    <Compile Include="../Engine.Rendering.PipelineProbe/GraphicsShowcaseConsumer.cs" Link="GraphicsShowcaseConsumer.cs" />
+    <Compile Include="../Engine.Rendering.PipelineProbe/NativeDemo.cs" Link="NativeDemo.cs" />
+    <Compile Include="../Engine.Rendering.PipelineProbe/PngCapture.cs" Link="PngCapture.cs" />
+  </ItemGroup>
+</Project>

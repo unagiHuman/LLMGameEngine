@@ -1,0 +1,34 @@
+{
+  "status": "complete",
+  "baseline": "40ebf13c77d9fa2f571339f8677db2642b76b86d",
+  "decision": "Not adopted due to Native dense time regressions. Original production restored exactly after frozen prototype audit/cleanup.",
+  "production": [
+    {
+      "path": "src/Engine.Physics/RigidVelocityColumns.cs",
+      "bytes": 8541,
+      "sha256": "ac144d7555d1ba25293c0d7a33e10dd995fe685bb15034839652eaafc929bb12",
+      "baselineGitBlob": "35bc2cad14118130e8e73c8b65dbccd5fc297e9b",
+      "restoredExact": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidVelocityColumnSolve.cs",
+      "bytes": 9380,
+      "sha256": "a03a0df67e02bbf3605ee816da3927e6a4c422e28f82cede68e06f58b7ff388b",
+      "baselineGitBlob": "b6e3d6668c244d9c16aebbbe9139afccac185364",
+      "restoredExact": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidVelocitySolveWorkspace.cs",
+      "bytes": 5004,
+      "sha256": "0ce3bd8ed47949aa94f4fdfbc0126bbfb5baefdc0b2324b0c3ca1b0295548a9f",
+      "baselineGitBlob": "f2684d042a05cc03a982c2e136c13e1f3af94d0c",
+      "restoredExact": true
+    }
+  ],
+  "newMemoProductionAbsent": true,
+  "prototype": [
+    "prototype/column-memory.patch",
+    "prototype/RigidVelocityColumnIterationMemo.cs"
+  ],
+  "scope": "Previous measured candidate remains archived; final-audit candidate SHA refers to pre-rollback audit. Diagnostic overlay remains available; restored production is prior passed baseline, no further old-suite rerun."
+}

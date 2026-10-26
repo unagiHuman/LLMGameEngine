@@ -8,6 +8,9 @@ public sealed partial class RigidDynamicsWorld
     // One fully owned entry, bounded by the world's body/contact limits. No authority is cached.
     private ContactBody[]? _preparedContactBodies;
     private RigidContact[]? _preparedContacts;
+    // A successful geometry entry has its own identity even when the contact
+    // result is Array.Empty and is therefore shared by unrelated preparations.
+    private object? _preparedContactGeometryToken;
     private long _contactPreparationRequests, _contactPreparationReuses, _contactPreparationBuilds;
     public ContactPreparationStatistics ContactPreparationStatistics
         => new(_contactPreparationRequests, _contactPreparationReuses, _contactPreparationBuilds);
@@ -43,8 +46,10 @@ public sealed partial class RigidDynamicsWorld
         var contacts = ComputeContactsFor(bodies);
         if (_meshes.Length == 0)
         {
+            var geometryToken = CanPrepareActivityGraph(bodies.Length) ? new object() : null;
             RememberPreparedBodies(bodies);
             _preparedContacts = contacts;
+            _preparedContactGeometryToken = geometryToken;
         }
         return contacts;
     }

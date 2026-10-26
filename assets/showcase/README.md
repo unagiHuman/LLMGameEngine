@@ -10,6 +10,9 @@ preview GIFはローカルのみのLLM解析用で、リポジトリには含ま
 
 | 素材 | 用途 | 参照 |
 | --- | --- | --- |
+| `material.venison-soft-cut` | 鹿肉の色・筋繊維・湿った艶、別の切断面画像、変形する肉片に追従する材料UV | [metadata](soft-meat-appearance/ai-sample.json)・[制作ガイドとPrompt](soft-meat-appearance/README.md)・[実録画](soft-meat-appearance/softer-preview.gif) |
+| `vfx.campfire-volume-flow` | 夜の森の焚き火、立て薪と体積炎／細い補助層、炭床と石囲い、煙の横流れと巻き込み・火の粉・暖色光・Heat／Bloom | [metadata](vfx-fire-lab/ai-sample.json)・[制作ガイド](vfx-fire-lab/README.md)・[実録画](vfx-fire-lab/preview.gif) |
+
 | `ocean.sunset-open-water` | 外洋の夕景、実GPU FFT波、青緑の海、金色の反射、近景・遠景と18秒のカメラ移動 | [metadata](sunset-ocean/ai-sample.json)・[制作ガイド](sunset-ocean/README.md)・[実録画](sunset-ocean/preview.gif) |
 | `vfx.campfire-volume-flow` | 夜の森の焚き火、立て薪と体積炎／細い補助層、炭床と石囲い、煙・火の粉・暖色光・Heat／Bloom | [metadata](vfx-fire-lab/ai-sample.json)・[制作ガイド](vfx-fire-lab/README.md)・[実録画](vfx-fire-lab/preview.gif) |
 | `vfx.magic-birth-path` | 二次曲線を飛ぶ芯、出生位置へ残る青紫の残光、時刻指定の着弾火花、青PointLight／Bloom | [metadata](vfx-magic-lab/ai-sample.json)・[制作ガイド](vfx-magic-lab/README.md)・[実録画](vfx-magic-lab/preview.gif) |

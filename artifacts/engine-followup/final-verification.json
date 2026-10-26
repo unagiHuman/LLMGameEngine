@@ -1,0 +1,47 @@
+{
+  "capturedAt": "2026-10-25T11:52:51.4950479+09:00",
+  "branch": "engine",
+  "headBeforeFinalCommit": "cba4d2410cf7f812b28084f0aaae9f93314ccc98",
+  "rootHead": "6349ab311fdd910436192d80cd46741e25ed2107",
+  "rootHeadUnchanged": true,
+  "rootStatusUnchanged": false,
+  "rootTrackedStatusUnchanged": true,
+  "rootStatusChanges": [
+    {
+      "InputObject": "?? plans/llm-minigame-eval-harness-workorder.md",
+      "SideIndicator": "=>"
+    },
+    {
+      "InputObject": "?? spec/nature-tree-quality-v2.md",
+      "SideIndicator": "=>"
+    }
+  ],
+  "otherRefsUnchanged": true,
+  "otherRefChanges": [],
+  "paragraphs": 522,
+  "paragraphsMissing": 0,
+  "originalAgentsBlobMatches": true,
+  "agentsBytes": 14979,
+  "missingAgentsLinks": [],
+  "locks": [
+    {
+      "actualBlob": "41a69d0ce3ffd3b262697d4dbd6ffd4cc5a6f301",
+      "match": true,
+      "mainBlob": "41a69d0ce3ffd3b262697d4dbd6ffd4cc5a6f301",
+      "project": "Engine.Gameplay"
+    },
+    {
+      "actualBlob": "4e111a5656aa493d20c7e70e848d51e2e4872eb4",
+      "match": true,
+      "mainBlob": "4e111a5656aa493d20c7e70e848d51e2e4872eb4",
+      "project": "Engine.Rendering"
+    },
+    {
+      "actualBlob": "e9f18593dd20e3c2cf7493c8c434fca869e0f08b",
+      "match": true,
+      "mainBlob": "e9f18593dd20e3c2cf7493c8c434fca869e0f08b",
+      "project": "Engine.Rendering.Vulkan"
+    }
+  ],
+  "pushAttempted": false
+}

@@ -13,7 +13,7 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed unsafe partial class ForwardRenderer
 {
-    private readonly byte[] _uniformBytes=new byte[208],_instanceBytes=new byte[4096*160],_uiBytes=new byte[512*6*24];
+    private readonly byte[] _uniformBytes=new byte[208]; private byte[] _instanceBytes=new byte[4096*160],_uiBytes=new byte[512*6*24];
     private void EnsureMesh(ForwardMesh mesh)
     {
         var vertexData=MemoryMarshal.AsBytes(mesh.Vertices.AsSpan());var indexData=MemoryMarshal.AsBytes(mesh.Indices.AsSpan());
@@ -49,7 +49,7 @@ public sealed unsafe partial class ForwardRenderer
         // Every caller has completed the previous submission (or drained all
         // in-flight frames). Equal-size geometry can update its owned buffers
         // without allocating and retiring Vulkan memory on every deformation.
-        if(!_legacyCpuPreparation&&_recordingGpuFrame is null&&old is not null&&old.Vertices.Bytes==(ulong)vertexData.Length&&old.Indices.Bytes==(ulong)indexData.Length&&old.VertexBytes.Length==vertexData.Length&&old.IndexBytes.Length==indexData.Length)
+        if(!_legacyCpuPreparation&&_recordingGpuFrame is null&&!HasPendingGpuFrames&&_completed==_submitted&&old is not null&&old.Vertices.Bytes==(ulong)vertexData.Length&&old.Indices.Bytes==(ulong)indexData.Length&&old.VertexBytes.Length==vertexData.Length&&old.IndexBytes.Length==indexData.Length)
         {
             Write(old.Vertices,vertexData);Write(old.Indices,indexData);
             old.Hash=hash;old.IndexCount=(uint)mesh.Indices.Length;
@@ -71,27 +71,27 @@ public sealed unsafe partial class ForwardRenderer
     }
     public ForwardFrameCapture Capture(ForwardFrameInput input)
     {
-        if(_pipelineSettings is not null)throw new RenderContractException("PIPELINE_CAPTURE_REQUIRED");
-        var recorded=RecordFrame(input,false);byte[] raw=Readback(_readback.Bytes);int pixels=checked((int)(Width*Height));byte[] color=raw.AsSpan(0,pixels*4).ToArray();float[] depth=Depth(raw.AsSpan(pixels*4,pixels*(int)DepthBytes));uint[] ids=new uint[pixels];int idOffset=pixels*(4+(int)DepthBytes);for(int i=0;i<pixels;i++)ids[i]=BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(idOffset+i*4,4));float[] shadowDepth=Depth(raw.AsSpan(pixels*(8+(int)DepthBytes),(int)(recorded.ShadowSize*recorded.ShadowSize*DepthBytes)));
+        if(_pipelineSettings is not null)throw new RenderContractException("PIPELINE_CAPTURE_REQUIRED", $"configured render={_pipelineSettings.RenderWidth}x{_pipelineSettings.RenderHeight}, output={_pipelineSettings.OutputWidth}x{_pipelineSettings.OutputHeight}; use CapturePipeline(input) returning PipelineFrameCapture (OutputWidth, OutputHeight, ColorRgba); Capture/CapturePreview require CreateDefault(paths).");
+        var recorded=RecordFrame(input,false);byte[] raw=Readback(_readback.Bytes);int pixels=checked((int)(_renderWidth*_renderHeight));byte[] color=raw.AsSpan(0,pixels*4).ToArray();float[] depth=Depth(raw.AsSpan(pixels*4,pixels*(int)DepthBytes));uint[] ids=new uint[pixels];int idOffset=pixels*(4+(int)DepthBytes);for(int i=0;i<pixels;i++)ids[i]=BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(idOffset+i*4,4));float[] shadowDepth=Depth(raw.AsSpan(pixels*(8+(int)DepthBytes),(int)(recorded.ShadowSize*recorded.ShadowSize*DepthBytes)));
         if(depth.Any(value=>!float.IsFinite(value)||value is <0 or >1)||shadowDepth.Any(value=>!float.IsFinite(value)||value is <0 or >1))throw new RenderContractException("GPU_DEPTH_INVALID");
         var passTimings=PassTimings(recorded,out var timestampRecords);
         var provenance=input.Scene.Instances.Select(instance=>new ForwardObjectProvenance(instance.ObjectId,instance.SourceEntityId,input.Scene.Meshes[instance.MeshIndex].Id,input.Scene.Materials[instance.MaterialIndex].Id,input.Scene.Meshes[instance.MeshIndex].AssetSha256,input.Scene.Materials[instance.MaterialIndex].AssetSha256,input.Scene.Materials[instance.MaterialIndex].SourceSymbol)).ToArray();
-        return new((int)Width,(int)Height,color,depth,ids,shadowDepth,_depthFormat.ToString(),input.Binding,input.Profile,recorded.Graph,passTimings,provenance,_prepared.VisibleCount,_prepared.CulledCount,recorded.DrawCalls,recorded.InstanceDrawCalls,Resources(),"vulkan-gpu-attachment-readback","Opaque GGX / directional shadow / CPU skin vertex buffers / actual indexed instancing / UI rectangles. Single queue synchronous frame; last512 submission history bounded. Depth D16 uses normalized u16/65535 if D32 unavailable. Aggregate mesh/material IDs <=128 per renderer session; new IDs beyond cap rejected, arbitrary GPU streaming unsupported. Light components/intensity/ambient/exposure bounded <=10000. No general glTF, transparent materials, IBL, Metal/mobile hardware, physics feedback or driver-internal memory proof.") {ExecutedBarriers=_executedBarriers.ToArray(),Submissions=_submissions.ToArray(),NativeBindings=NativeBindings(input.Scene),GpuTimestamps=timestampRecords};
+        return new((int)_renderWidth,(int)_renderHeight,color,depth,ids,shadowDepth,_depthFormat.ToString(),input.Binding,input.Profile,recorded.Graph,passTimings,provenance,_prepared.VisibleCount,_prepared.CulledCount,recorded.DrawCalls,recorded.InstanceDrawCalls,Resources(),"vulkan-gpu-attachment-readback","Opaque GGX / directional shadow / CPU skin vertex buffers / actual indexed instancing / UI rectangles. Single queue synchronous frame; last512 submission history bounded. Depth D16 uses normalized u16/65535 if D32 unavailable. Aggregate mesh/material IDs <=128 per renderer session; new IDs beyond cap rejected, arbitrary GPU streaming unsupported. Light components/intensity/ambient/exposure bounded <=10000. No general glTF, transparent materials, IBL, Metal/mobile hardware, physics feedback or driver-internal memory proof.") {ExecutedBarriers=_executedBarriers.ToArray(),Submissions=_submissions.ToArray(),NativeBindings=NativeBindings(input.Scene),GpuTimestamps=timestampRecords};
     }
     private ForwardColorCapture CaptureColor(ForwardFrameInput input,bool preparedAssets=false)
     {
-        var recorded=RecordFrame(input,true,preparedAssets);byte[] color=Readback((ulong)Width*Height*4);var passTimings=PassTimings(recorded,out var timestampRecords);
-        return new((int)Width,(int)Height,color,input.Binding,input.Profile,recorded.Graph,passTimings,_prepared.VisibleCount,_prepared.CulledCount,recorded.DrawCalls,recorded.InstanceDrawCalls,Resources(),LastReadbackObservation()!,"vulkan-gpu-color-attachment-readback","Forward color preview only. Shadow drawing/sampling, depth and object ID attachments are retained. Only RGBA8 color is copied into the existing buffer and mapped after the completed fence; diagnostic planes require a full capture.") {ExecutedBarriers=_executedBarriers.ToArray(),GpuTimestamps=timestampRecords};
+        var recorded=RecordFrame(input,true,preparedAssets);byte[] color=Readback((ulong)_renderWidth*_renderHeight*4);var passTimings=PassTimings(recorded,out var timestampRecords);
+        return new((int)_renderWidth,(int)_renderHeight,color,input.Binding,input.Profile,recorded.Graph,passTimings,_prepared.VisibleCount,_prepared.CulledCount,recorded.DrawCalls,recorded.InstanceDrawCalls,Resources(),LastReadbackObservation()!,"vulkan-gpu-color-attachment-readback","Forward color preview only. Shadow drawing/sampling, depth and object ID attachments are retained. Only RGBA8 color is copied into the existing buffer and mapped after the completed fence; diagnostic planes require a full capture.") {ExecutedBarriers=_executedBarriers.ToArray(),GpuTimestamps=timestampRecords};
     }
     private sealed record FrameRecording(CompiledRenderGraph Graph,double[] CpuRecordMilliseconds,uint ShadowSize,int DrawCalls,int InstanceDrawCalls);
     private FrameRecording RecordFrame(ForwardFrameInput input,bool colorOnly,bool preparedAssets=false,bool gpuOnly=false)
     {
         Own();
-        if(_pipelineSettings is not null)throw new RenderContractException("PIPELINE_CAPTURE_REQUIRED");
+        if(_pipelineSettings is not null)throw new RenderContractException("PIPELINE_CAPTURE_REQUIRED", $"configured render={_pipelineSettings.RenderWidth}x{_pipelineSettings.RenderHeight}, output={_pipelineSettings.OutputWidth}x{_pipelineSettings.OutputHeight}; use CapturePipeline(input) returning PipelineFrameCapture (OutputWidth, OutputHeight, ColorRgba); Capture/CapturePreview require CreateDefault(paths).");
         if(!preparedAssets)
         {
             ForwardFrameValidation.Validate(input);
-            if(_meshes.Keys.Concat(input.Scene.Meshes.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128||_materials.Keys.Concat(input.Scene.Materials.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128)throw new RenderContractException("GPU_CACHE_CAPACITY");
+            ValidateSceneCapacity(input.Scene);
         }
         ValidateUiOverlay(input.Overlay);ValidateMaterialPrograms(input.Scene);
         Wait();PrepareUiOverlay(input.Overlay);if(!preparedAssets){foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);foreach(var material in input.Scene.Materials)EnsureMaterial(material);}
@@ -126,7 +126,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void WriteInstances(ForwardScene scene,List<ForwardInstance> instances)
     {
-        if(ReuseInstancePacking(scene,instances) is {} reused){UploadInstances(reused);return;}
+        EnsureSceneBufferCapacity(scene,instances.Count); if(ReuseInstancePacking(scene,instances) is {} reused){UploadInstances(reused);return;}
         _cpuInstancePacks++;
         _instanceBytes.AsSpan(0,checked(instances.Count*160)).Clear();for(int i=0;i<instances.Count;i++)
         {
@@ -140,7 +140,7 @@ public sealed unsafe partial class ForwardRenderer
     private static void Matrix(Span<float> data,int index,Matrix4x4 m){Vector(data,index,new(m.M11,m.M12,m.M13,m.M14));Vector(data,index+4,new(m.M21,m.M22,m.M23,m.M24));Vector(data,index+8,new(m.M31,m.M32,m.M33,m.M34));Vector(data,index+12,new(m.M41,m.M42,m.M43,m.M44));}
     private uint WriteUi(UiQuad[] quads)
     {
-        int vertex=0;foreach(var q in quads){Vector2[] positions=[new(q.X,q.Y),new(q.X+q.Width,q.Y),new(q.X+q.Width,q.Y+q.Height),new(q.X,q.Y),new(q.X+q.Width,q.Y+q.Height),new(q.X,q.Y+q.Height)];foreach(var p in positions){Span<float> data=MemoryMarshal.Cast<byte,float>(_uiBytes.AsSpan(vertex++*24,24));data[0]=2*p.X-1;data[1]=2*p.Y-1;Vector(data,2,q.ColorLinear);}}if(vertex>0)Write(_ui,_uiBytes.AsSpan(0,vertex*24));return (uint)vertex;
+        EnsureUiBufferCapacity(quads.Length); int vertex=0;foreach(var q in quads){Vector2[] positions=[new(q.X,q.Y),new(q.X+q.Width,q.Y),new(q.X+q.Width,q.Y+q.Height),new(q.X,q.Y),new(q.X+q.Width,q.Y+q.Height),new(q.X,q.Y+q.Height)];foreach(var p in positions){Span<float> data=MemoryMarshal.Cast<byte,float>(_uiBytes.AsSpan(vertex++*24,24));data[0]=2*p.X-1;data[1]=2*p.Y-1;Vector(data,2,q.ColorLinear);}}if(vertex>0)Write(_ui,_uiBytes.AsSpan(0,vertex*24));return (uint)vertex;
     }
     private void Viewport(uint size)=>Viewport(size,size);
     private void Viewport(uint width,uint height){var viewport=new Viewport(0,0,width,height,0,1);var scissor=new Rect2D(new(0,0),new(width,height));_vk.CmdSetViewport(_command,0,1,in viewport);_vk.CmdSetScissor(_command,0,1,in scissor);}
@@ -240,10 +240,10 @@ public sealed unsafe partial class ForwardRenderer
     private static AccessFlags Mask(string value)=>value switch{"depth-write"=>AccessFlags.DepthStencilAttachmentWriteBit,"color-write"=>AccessFlags.ColorAttachmentWriteBit,"color-read-write"=>AccessFlags.ColorAttachmentReadBit|AccessFlags.ColorAttachmentWriteBit,"shader-read"=>AccessFlags.ShaderReadBit,"vertex-attribute-read"=>AccessFlags.VertexAttributeReadBit,"transfer-read"=>AccessFlags.TransferReadBit,"transfer-write"=>AccessFlags.TransferWriteBit,"host-read"=>AccessFlags.HostReadBit,_=>0};
     private void RecordReadback(ShadowTarget shadow,bool colorOnly)
     {
-        Copy("color",_color,0,(ulong)Width*Height*4);
+        Copy("color",_color,0,(ulong)_renderWidth*_renderHeight*4);
         if(colorOnly)return;
-        ulong depth=Width*Height*4,ids=Width*Height*(4+DepthBytes),shadowOffset=Width*Height*(8+DepthBytes);
-        Copy("depth",_depth,depth,(ulong)Width*Height*DepthBytes);Copy("objectId",_ids,ids,(ulong)Width*Height*4);Copy("shadow",shadow.Image,shadowOffset,(ulong)shadow.Image.Width*shadow.Image.Height*DepthBytes);
+        ulong depth=(ulong)_renderWidth*_renderHeight*4,ids=(ulong)_renderWidth*_renderHeight*(4+DepthBytes),shadowOffset=(ulong)_renderWidth*_renderHeight*(8+DepthBytes);
+        Copy("depth",_depth,depth,(ulong)_renderWidth*_renderHeight*DepthBytes);Copy("objectId",_ids,ids,(ulong)_renderWidth*_renderHeight*4);Copy("shadow",shadow.Image,shadowOffset,(ulong)shadow.Image.Width*shadow.Image.Height*DepthBytes);
     }
     private void Copy(string resourceId,NativeImage image,ulong offset,ulong bytes)
     {

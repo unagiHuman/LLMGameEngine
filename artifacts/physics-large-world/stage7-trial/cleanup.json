@@ -1,0 +1,103 @@
+{
+  "status": "passed",
+  "deletedFileCount": 2267.0,
+  "deletedBytes": 258411351.0,
+  "deleted": [
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/.work",
+      "files": 798,
+      "bytes": 108041481
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-sdk/.work",
+      "files": 1445,
+      "bytes": 150317663
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/startup-sample",
+      "files": 5,
+      "bytes": 18308
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/startup-sample-final/runner/baseline-module",
+      "files": 3,
+      "bytes": 3499
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/startup-sdk-final/runner/baseline-module",
+      "files": 3,
+      "bytes": 3499
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/startup-sdk-final/startup.devhost",
+      "files": 1,
+      "bytes": 13146
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/startup-sdk-final/runner/last-checkpoint.devhost",
+      "files": 1,
+      "bytes": 13410
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/cache-final/process.log",
+      "files": 1,
+      "bytes": 35
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/startup-sample-final/process.log",
+      "files": 1,
+      "bytes": 36
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/startup-sample-final/stderr.txt",
+      "files": 1,
+      "bytes": 0
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/startup-sdk-final/process.log",
+      "files": 1,
+      "bytes": 36
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/startup-sdk-final/stderr.txt",
+      "files": 1,
+      "bytes": 0
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/window-final/burst1000/process.log",
+      "files": 1,
+      "bytes": 38
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/window-final/burst1000/window-active.json",
+      "files": 1,
+      "bytes": 38
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/window-final/burst1000/window-complete.json",
+      "files": 1,
+      "bytes": 44
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/window-final/sleep4000/process.log",
+      "files": 1,
+      "bytes": 38
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/window-final/sleep4000/window-active.json",
+      "files": 1,
+      "bytes": 37
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/window-final/sleep4000/window-complete.json",
+      "files": 1,
+      "bytes": 43
+    }
+  ],
+  "retainedCheckpointCount": 2,
+  "deduplicatedCheckpointCount": 2,
+  "remainingFiles": 24,
+  "remainingBytes": 216496.0,
+  "freeBytes": 52151504896,
+  "scope": "Exact resolved stage7 private work/build/generated SDK/offline CLI caches and exited compiler modules only; no reparse points. Remove redundant diagnostics/process logs/markers and identical SDK checkpoints after hash comparison. Shared .tools/.cache/nuget and previous accepted evidence untouched. Retain compact reports, source/product hashes, one short startup failure and two necessary initial/last checkpoints."
+}

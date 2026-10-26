@@ -1,0 +1,191 @@
+diff --git a/tests/Engine.Physics.RiceComparison.Probe/Program.cs b/tests/Engine.Physics.RiceComparison.Probe/Program.cs
+--- a/tests/Engine.Physics.RiceComparison.Probe/Program.cs
++++ b/tests/Engine.Physics.RiceComparison.Probe/Program.cs
+@@ -54,8 +54,12 @@
+         .Select(value => int.Parse(value, CultureInfo.InvariantCulture)).ToHashSet();
+     if (tossAt.Any(tick => tick < 0 || tick >= measuredTicks))
+         throw new ArgumentException("--toss-at values must fall within the measured relative tick range.");
+-    var baseline = new Product("baseline", baselineDir);
+-    var candidate = new Product("candidate", candidateDir);
++    int baselineWorkers = int.Parse(arguments.GetValueOrDefault("baseline-exploration-workers", "1"), CultureInfo.InvariantCulture);
++    int candidateWorkers = int.Parse(arguments.GetValueOrDefault("candidate-exploration-workers", "1"), CultureInfo.InvariantCulture);
++    using var baseline = new Product("baseline", baselineDir, baselineWorkers);
++    using var candidate = new Product("candidate", candidateDir, candidateWorkers);
++    report["explorationWorkers"] = new { baseline = baselineWorkers, candidate = candidateWorkers };
++    report["explorationScope"] = "Process CPU uses Linux x64 CLOCK_PROCESS_CPUTIME_ID=2 around Step and includes all process threads plus nearby clock overhead. Process-wide allocation uses precise GC.GetTotalAllocatedBytes around Step, including workers and nearby bookkeeping; background work can contribute. Candidate-only caller-owned scheduler, shared among that product's serially executed worlds. Independent exploration only; canonical mutation/exception order and all Save/statistics/public-work checks unchanged. Pool created outside Step, drained by product before return and disposed after all replay/load checks. Current-thread allocation/CPU excludes worker work; process-wide allocation is additionally recorded. Private diagnostic fields are collected outside clocks, and are performance data rather than public-work invariants.";
+     report["baselineProduct"] = ProductMetadata(baselineDir, arguments.GetValueOrDefault("baseline-source"));
+     report["candidateProduct"] = ProductMetadata(candidateDir, arguments.GetValueOrDefault("candidate-source"));
+     report["input"] = new { path = inputPath, bytes = input.Length, sha256 = Hash(input) };
+@@ -76,6 +80,7 @@
+         RunExact(baseline, candidate, input, profile, warm, measuredTicks, tossAt, runStep, report,
+             baselineSamples, candidateSamples, ref comparedWarmTicks, ref comparedMeasuredTicks);
+     }
++    report["explorationSetup"] = new { baseline = baseline.SetupMetadata(), candidate = candidate.SetupMetadata() };
+     report["status"] = "passed";
+ }
+ catch (Exception exception)
+@@ -105,7 +110,7 @@
+         if (!result.TryAdd(args[index][2..], args[index + 1]))
+             throw new ArgumentException("Duplicate argument: " + args[index]);
+     }
+-    string[] known = ["baseline", "candidate", "input", "output", "warm", "ticks", "profile", "trace-markers", "toss-at", "baseline-source", "candidate-source", "comparison", "baseline-solver", "candidate-solver"];
++    string[] known = ["baseline", "candidate", "input", "output", "warm", "ticks", "profile", "trace-markers", "toss-at", "baseline-source", "candidate-source", "comparison", "baseline-solver", "candidate-solver", "baseline-exploration-workers", "candidate-exploration-workers"];
+     if (result.Keys.Any(key => !known.Contains(key))) throw new ArgumentException("Unknown argument.");
+     return result;
+ }
+@@ -164,19 +169,22 @@
+ static void Run(World world, bool toss, int tick, List<Sample>? samples, string phase)
+ {
+     if (samples is null) { world.Step(toss); return; }
++    long processAllocated = GC.GetTotalAllocatedBytes(precise: true);
+     long allocated = GC.GetAllocatedBytesForCurrentThread();
+     int gen0 = GC.CollectionCount(0), gen1 = GC.CollectionCount(1), gen2 = GC.CollectionCount(2);
++    long? processCpuStart = ThreadCpuClock.ReadProcessNanoseconds();
+     long? cpuStart = ThreadCpuClock.ReadNanoseconds();
+     long start = Stopwatch.GetTimestamp();
+     world.Step(toss);
+     long elapsed = Stopwatch.GetTimestamp() - start;
+     long? cpuEnd = ThreadCpuClock.ReadNanoseconds();
++    long? processCpuEnd = ThreadCpuClock.ReadProcessNanoseconds();
+     allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+     double? cpuMilliseconds = cpuStart.HasValue && cpuEnd.HasValue ? checked(cpuEnd.Value - cpuStart.Value) / 1_000_000.0 : null;
+     if (cpuMilliseconds < 0) throw new InvalidOperationException("Thread CPU clock moved backwards.");
+     samples.Add(new Sample(tick, elapsed * 1000.0 / Stopwatch.Frequency, allocated,
+         GC.CollectionCount(0) - gen0, GC.CollectionCount(1) - gen1, GC.CollectionCount(2) - gen2)
+-        { NullableThreadCpuMilliseconds = cpuMilliseconds });
++        { NullableThreadCpuMilliseconds = cpuMilliseconds, NullableProcessCpuMilliseconds = processCpuStart.HasValue && processCpuEnd.HasValue ? checked(processCpuEnd.Value - processCpuStart.Value) / 1_000_000.0 : null, ProcessAllocatedBytes = GC.GetTotalAllocatedBytes(precise: true) - processAllocated });
+ }
+ 
+ static void RunTraced(World world, bool toss, int tick, List<Sample>? samples, string phase)
+@@ -400,6 +408,7 @@
+     sample.GeometryWork = product.GeometryWork(world);
+     sample.InitialGridReused = product.InitialGridReuse(world);
+     sample.NormalMassFastRows = product.NormalMassFastRows(world);
++    sample.ExplorationDiagnostics = product.ExplorationDiagnostics(world);
+     if (profile) sample.Phases = product.Timings(world);
+ }
+ 
+@@ -548,6 +557,8 @@
+         overBudgetCount = times.Count(time => time > 15.625),
+         initialGridReuseSampleCount = samples.Count(sample => sample.InitialGridReused.HasValue),
+         initialGridReuseCount = samples.Count(sample => sample.InitialGridReused == true),
++        meanProcessCpuMilliseconds = samples.Any(sample => sample.NullableProcessCpuMilliseconds.HasValue) ? samples.Average(sample => sample.NullableProcessCpuMilliseconds) : null,
++        processAllocatedBytesPerTick = samples.Count == 0 ? 0 : samples.Average(sample => sample.ProcessAllocatedBytes),
+         normalMassFastRowsSampleCount = samples.Count(sample => sample.NormalMassFastRows.HasValue),
+         normalMassFastRowsTotal = samples.Any(sample => sample.NormalMassFastRows.HasValue)
+             ? samples.Sum(sample => sample.NormalMassFastRows ?? 0) : (long?)null,
+@@ -580,9 +591,11 @@
+         catch { IsSupported = false; throw; }
+     }
+ 
+-    private static long ReadNativeNanoseconds()
+-    {
+-        if (ClockGetTime(3, out TimeSpec value) != 0)
++    public static long? ReadProcessNanoseconds() => IsSupported ? ReadNativeNanoseconds(2) : null;
++
++    private static long ReadNativeNanoseconds(int clockId = 3)
++    {
++        if (ClockGetTime(clockId, out TimeSpec value) != 0)
+             throw new InvalidOperationException("clock_gettime(CLOCK_THREAD_CPUTIME_ID) failed; errno=" + Marshal.GetLastPInvokeError());
+         if (value.Seconds < 0 || value.Nanoseconds is < 0 or >= 1_000_000_000)
+             throw new InvalidOperationException("Thread CPU clock returned an invalid timespec.");
+@@ -606,9 +619,17 @@
+     }
+ }
+ 
+-sealed class Product
++sealed class Product : IDisposable
+ {
+     private readonly string name;
++    private readonly int explorationWorkers;
++    private readonly FieldInfo? explorationWorkersField, explorationSchedulerField;
++    private readonly FieldInfo[] explorationDiagnostics;
++    private readonly IDisposable? explorationScheduler;
++    private readonly MethodInfo? prepareExplorationStorage;
++    private int explorationSetupCalls;
++    private long explorationSetupAllocation;
++    private double explorationSetupMilliseconds;
+     private readonly Type worldType;
+     private readonly MethodInfo load, convert;
+     private readonly Type solverType, shapeType;
+@@ -622,12 +643,25 @@
+     public bool HasGeometryWork => geometryWork is not null;
+     public bool HasNormalMassFastRows => normalMassFastRows is not null;
+ 
+-    public Product(string name, string directory)
++    public Product(string name, string directory, int explorationWorkers)
+     {
+         this.name = name;
++        if (explorationWorkers is not (1 or 2 or 4)) throw new ArgumentException("Exploration workers must be 1, 2 or 4.");
++        this.explorationWorkers = explorationWorkers;
+         var context = new ProductContext(name, directory);
+         Assembly assembly = context.LoadFromAssemblyPath(Path.Combine(directory, "Engine.Physics.dll"));
+         worldType = assembly.GetType("Engine.Physics.Grains.RiceGrainWorld", throwOnError: true)!;
++        prepareExplorationStorage = worldType.GetMethod("PrepareAdaptiveExplorationStorage", BindingFlags.Instance | BindingFlags.NonPublic);
++        explorationWorkersField = worldType.GetField("adaptiveExplorationWorkers", BindingFlags.Instance | BindingFlags.NonPublic);
++        explorationSchedulerField = worldType.GetField("adaptiveExplorationScheduler", BindingFlags.Instance | BindingFlags.NonPublic);
++        explorationDiagnostics = worldType.GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
++            .Where(f => f.FieldType == typeof(long) && (f.Name.StartsWith("adaptiveExploration", StringComparison.Ordinal) || f.Name.StartsWith("adaptiveLocal", StringComparison.Ordinal)))
++            .OrderBy(f => f.Name, StringComparer.Ordinal).ToArray();
++        if (explorationWorkers != 1)
++        {
++            if (explorationWorkersField?.FieldType != typeof(int) || explorationSchedulerField is null)
++                throw new InvalidOperationException("Product lacks exploration worker configuration.");
++        }
+         load = worldType.GetMethod("Load", [typeof(byte[])])!;
+         solverType = assembly.GetType("Engine.Physics.Grains.RiceSolverMode", throwOnError: true)!;
+         shapeType = assembly.GetType("Engine.Physics.Grains.RiceCollisionShape", throwOnError: true)!;
+@@ -648,6 +682,9 @@
+         timingProperties = timings.PropertyType.GetProperties(BindingFlags.Instance | BindingFlags.Public).Where(property => property.Name != "Frequency").OrderBy(property => property.Name, StringComparer.Ordinal).ToArray();
+         if (statisticProperties.Any(property => property.PropertyType != typeof(int) && property.PropertyType != typeof(long)))
+             throw new InvalidOperationException("Statistics contain a non-integer property.");
++        // Create owned workers only after every potentially throwing binding/validation.
++        if (explorationWorkers != 1)
++            explorationScheduler = (IDisposable)Activator.CreateInstance(explorationSchedulerField!.FieldType, [explorationWorkers])!;
+     }
+ 
+     public World Load(byte[] bytes, bool profile, string? solver = null)
+@@ -660,12 +697,33 @@
+                 throw new ArgumentException("Unknown named solver: " + solver);
+             instance = convert.Invoke(null, [bytes, Enum.Parse(solverType, solver), Enum.Parse(shapeType, "Sphere")])!;
+         }
++        if (explorationWorkersField is not null) explorationWorkersField.SetValue(instance, explorationWorkers);
++        if (explorationSchedulerField is not null) explorationSchedulerField.SetValue(instance, explorationScheduler);
++        if (explorationWorkers != 1 && prepareExplorationStorage is not null)
++        {
++            long setupAllocated = GC.GetAllocatedBytesForCurrentThread();
++            long setupStart = Stopwatch.GetTimestamp();
++            prepareExplorationStorage.Invoke(instance, null);
++            explorationSetupMilliseconds += (Stopwatch.GetTimestamp() - setupStart) * 1000.0 / Stopwatch.Frequency;
++            explorationSetupAllocation += GC.GetAllocatedBytesForCurrentThread() - setupAllocated;
++            explorationSetupCalls++;
++        }
+         collectTimings.SetValue(instance, profile);
+         var step = worldType.GetMethod("Step", [typeof(bool)])!.CreateDelegate<Action<bool>>(instance);
+         var save = worldType.GetMethod("Save", Type.EmptyTypes)!.CreateDelegate<Func<byte[]>>(instance);
+         return new World(name, instance, step, save);
+     }
+ 
++    public object SetupMetadata() => new { calls = explorationSetupCalls,
++        currentThreadAllocatedBytes = explorationSetupAllocation, totalMilliseconds = explorationSetupMilliseconds,
++        scope = "Optional candidate v2 scratch/graph preparation per Load outside Step. Includes reflection and nearby clocks. Cost is relocated to explicit setup, not removed. Pool construction and ordinary world Load are separate and not included here." };
++    public void Dispose() => explorationScheduler?.Dispose();
++    public SortedDictionary<string, long> ExplorationDiagnostics(World world)
++    {
++        var result = new SortedDictionary<string, long>(StringComparer.Ordinal);
++        foreach (var f in explorationDiagnostics) result.Add(f.Name, (long)f.GetValue(world.Instance)!);
++        return result;
++    }
+     public object Describe(World world) => new
+     {
+         count = worldType.GetProperty("Count")!.GetValue(world.Instance),
+@@ -762,6 +820,9 @@
+ sealed record Sample(int RelativeTick, double Milliseconds, long AllocatedBytes, int Gen0, int Gen1, int Gen2)
+ {
+     public double? NullableThreadCpuMilliseconds { get; set; }
++    public double? NullableProcessCpuMilliseconds { get; set; }
++    public long ProcessAllocatedBytes { get; set; }
++    public SortedDictionary<string, long>? ExplorationDiagnostics { get; set; }
+     public SortedDictionary<string, long> Phases { get; set; } = new(StringComparer.Ordinal);
+     public SortedDictionary<string, long>? Statistics { get; set; }
+     public SortedDictionary<string, long>? AdaptiveWork { get; set; }

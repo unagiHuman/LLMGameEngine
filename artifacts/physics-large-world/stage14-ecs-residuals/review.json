@@ -1,0 +1,11 @@
+{
+  "status": "build-passed-verification-not-run",
+  "reason": "Read-only review found diagnostic MixedSchema reusing Numbers FieldId X; EcsWorld forbids duplicate FieldId across schemas. No Verify/Numeric/Cost was launched. Candidate and baseline Build remained passed with original frozen mirrors/products. Diagnostic setup corrected with independent MixedX Field(7) in fresh v2; production unchanged.",
+  "next": "stage14-ecs-residuals-v2",
+  "baseline": "1b56241",
+  "source": [
+    "Program.cs",
+    "WorldNumericChecks.cs"
+  ],
+  "retainedOriginal": true
+}

@@ -1,0 +1,195 @@
+diff --git a/eng/verify-physics-batched-foundation.ps1 b/eng/verify-physics-batched-foundation.ps1
+index 3c64858..7935c51 100644
+--- a/eng/verify-physics-batched-foundation.ps1
++++ b/eng/verify-physics-batched-foundation.ps1
+@@ -3,7 +3,7 @@
+ param(
+     [ValidateSet('Build','Verify','Identity','Cost','Cleanup')][string]$Action='Verify',
+     [ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',
+-    [ValidateSet('Foundation','Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric')][string]$Probe='Foundation',
++    [ValidateSet('Foundation','Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric','FaceAxes')][string]$Probe='Foundation',
+     [string]$OutputDirectory='artifacts/physics-large-world/stage18-batched-foundation'
+ )
+ $ErrorActionPreference='Stop'
+@@ -75,7 +75,7 @@ try{
+         $taskCoreLedger=Get-Content -LiteralPath (Join-Path $taskOutput 'product-CoreCLR.json') -Raw|ConvertFrom-Json
+         $taskNativeLedger=Get-Content -LiteralPath (Join-Path $taskOutput 'product-NativeAOT.json') -Raw|ConvertFrom-Json
+         if(($taskCoreLedger.source|ConvertTo-Json -Depth 8 -Compress) -cne ($taskNativeLedger.source|ConvertTo-Json -Depth 8 -Compress)){throw 'Runtime source ledgers differ'}
+-        if($Probe -in @('Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric')){
++        if($Probe -in @('Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric','FaceAxes')){
+             $taskCompared=@()
+             foreach($taskProperty in $taskCoreReport.PSObject.Properties){
+                 if($taskProperty.Name -in @('framework','architecture','os','processorCount')){continue}
+@@ -180,7 +180,7 @@ try{
+         $taskExecutable=if($Runtime -eq 'NativeAOT'){Join-Path $taskProduct 'Engine.Physics.BatchedProbe.exe'}else{$taskDotnet}
+         [string[]]$taskArguments=if($Runtime -eq 'NativeAOT'){@()}else{@((Join-Path $taskProduct 'Engine.Physics.BatchedProbe.dll'))}
+         try{
+-            $taskCase=switch($Probe){'Stages'{'stages-'+$taskMode};'Manifold'{'manifold-'+$taskMode};'Surface'{'surface-'+$taskMode};'BodyAccess'{'body-access-'+$taskMode};'BulkBox'{'bulk-box-'+$taskMode};'PreparationJobs'{'preparation-jobs-'+$taskMode};'SurfaceMetric'{'surface-metric-'+$taskMode};default{$taskMode}}
++            $taskCase=switch($Probe){'Stages'{'stages-'+$taskMode};'Manifold'{'manifold-'+$taskMode};'Surface'{'surface-'+$taskMode};'BodyAccess'{'body-access-'+$taskMode};'BulkBox'{'bulk-box-'+$taskMode};'PreparationJobs'{'preparation-jobs-'+$taskMode};'SurfaceMetric'{'surface-metric-'+$taskMode};'FaceAxes'{'face-axes-'+$taskMode};default{$taskMode}}
+             Invoke-TaskCommand ($Runtime+'-'+$taskMode) $taskExecutable ($taskArguments+@('--case',$taskCase,'--output',$taskReportDirectory))
+             Assert-TaskPassed $taskMode $Runtime
+         }finally{
+diff --git a/src/Engine.Physics.BatchedProbe/Program.cs b/src/Engine.Physics.BatchedProbe/Program.cs
+index d38d367..7f1ab09 100644
+--- a/src/Engine.Physics.BatchedProbe/Program.cs
++++ b/src/Engine.Physics.BatchedProbe/Program.cs
+@@ -48,9 +48,9 @@ internal static partial class Program
+             var flags = new Dictionary<string, string>(StringComparer.Ordinal);
+             for (int i = 0; i < args.Length; i += 2)
+                 if (i + 1 == args.Length || !flags.TryAdd(args[i], args[i + 1])) throw new ArgumentException("paired unique flags required");
+-            if (flags.Count != 2 || !flags.TryGetValue("--case", out string? mode) || mode is not ("verify" or "cost" or "stages-verify" or "stages-cost" or "manifold-verify" or "manifold-cost" or "surface-verify" or "surface-cost" or "body-access-verify" or "body-access-cost" or "bulk-box-verify" or "bulk-box-cost" or "preparation-jobs-verify" or "preparation-jobs-cost" or "surface-metric-verify" or "surface-metric-cost")
++            if (flags.Count != 2 || !flags.TryGetValue("--case", out string? mode) || mode is not ("verify" or "cost" or "stages-verify" or "stages-cost" or "manifold-verify" or "manifold-cost" or "surface-verify" or "surface-cost" or "body-access-verify" or "body-access-cost" or "bulk-box-verify" or "bulk-box-cost" or "preparation-jobs-verify" or "preparation-jobs-cost" or "surface-metric-verify" or "surface-metric-cost" or "face-axes-verify" or "face-axes-cost")
+                 || !flags.TryGetValue("--output", out output) || !Path.IsPathFullyQualified(output) || Directory.Exists(output))
+-                throw new ArgumentException("--case verify|cost|stages-verify|stages-cost|manifold-verify|manifold-cost|surface-verify|surface-cost|body-access-verify|body-access-cost|bulk-box-verify|bulk-box-cost|preparation-jobs-verify|preparation-jobs-cost|surface-metric-verify|surface-metric-cost --output new-absolute-directory");
++                throw new ArgumentException("--case verify|cost|stages-verify|stages-cost|manifold-verify|manifold-cost|surface-verify|surface-cost|body-access-verify|body-access-cost|bulk-box-verify|bulk-box-cost|preparation-jobs-verify|preparation-jobs-cost|surface-metric-verify|surface-metric-cost|face-axes-verify|face-axes-cost --output new-absolute-directory");
+             Directory.CreateDirectory(output);
+             using var stream = File.Create(Path.Combine(output, "report.json"));
+             using var writer = new Utf8JsonWriter(stream, new() { Indented = true });
+@@ -65,7 +65,8 @@ internal static partial class Program
+                 "body-access-verify" => VerifyBodyAccess(writer), "body-access-cost" => CostBodyAccess(writer),
+                 "bulk-box-verify" => VerifyBulkBox(writer), "bulk-box-cost" => CostBulkBox(writer),
+                 "preparation-jobs-verify" => VerifyPreparationJobs(writer), "preparation-jobs-cost" => CostPreparationJobs(writer),
+-                "surface-metric-verify" => VerifySurfaceMetric(writer), _ => CostSurfaceMetric(writer) };
++                "surface-metric-verify" => VerifySurfaceMetric(writer), "surface-metric-cost" => CostSurfaceMetric(writer),
++                "face-axes-verify" => VerifyFaceAxes(writer), _ => CostFaceAxes(writer) };
+             writer.WriteString("status", passed ? "passed" : "failed"); writer.WriteEndObject(); writer.Flush();
+             return passed ? 0 : 1;
+         }
+diff --git a/src/Engine.Physics/Batched/BatchedRigidWorld.Collision.cs b/src/Engine.Physics/Batched/BatchedRigidWorld.Collision.cs
+index d20a1ee..9b89f6b 100644
+--- a/src/Engine.Physics/Batched/BatchedRigidWorld.Collision.cs
++++ b/src/Engine.Physics/Batched/BatchedRigidWorld.Collision.cs
+@@ -173,7 +173,7 @@ public sealed partial class BatchedRigidWorld
+             if (body.State.Definition.Shape == RigidShape.Box)
+             {
+                 _preparedBoxes[i] = RigidCollision.PrepareBoxUnchecked(body.State);
+-                _boxWorkspace ??= new();
++                _boxWorkspace ??= new() { LegacyFaceAxisNormalization = _legacyFaceAxisNormalizationForProbe };
+             }
+         }
+         for (int i = 0; i < _sweptPairCount; i++)
+@@ -183,7 +183,16 @@ public sealed partial class BatchedRigidWorld
+             if (pair.Type == 4)
+             {
+                 var workspace = _boxWorkspace!;
+-                int count = RigidCollision.BetweenPreparedBoxes(_preparedBoxes[pair.A], _preparedBoxes[pair.B], workspace, workspace.Output);
++                int count;
++                try
++                {
++                    count = RigidCollision.BetweenPreparedBoxes(_preparedBoxes[pair.A], _preparedBoxes[pair.B], workspace, workspace.Output);
++                }
++                finally
++                {
++                    _boxFaceAxesReusedForProbe += workspace.FaceAxisReuseCountForProbe;
++                    _boxFaceAxesLegacyNormalizedForProbe += workspace.FaceAxisLegacyNormalizationCountForProbe;
++                }
+                 AppendBufferedContacts(workspace.Output[..count]);
+             }
+             else
+diff --git a/src/Engine.Physics/Batched/BatchedRigidWorld.Diagnostics.cs b/src/Engine.Physics/Batched/BatchedRigidWorld.Diagnostics.cs
+index 7eb43a4..44c6765 100644
+--- a/src/Engine.Physics/Batched/BatchedRigidWorld.Diagnostics.cs
++++ b/src/Engine.Physics/Batched/BatchedRigidWorld.Diagnostics.cs
+@@ -9,6 +9,9 @@ namespace Engine.Physics.Batched;
+ internal enum BatchedMeasuredPhase { InputAndCopy, Broadphase, BodyPreparation, Collision,
+     ConstraintPreparation, Solver, IntegrationAndValidation, FinalQuality }
+ 
++// Entire attempted Step, including speculative fallback work; not accepted authority.
++internal readonly record struct BoxFaceAxisDiagnostics(long Reused, long LegacyNormalized);
++
+ internal sealed class BatchedPhaseClock
+ {
+     private readonly long[] _ticks = new long[8];
+@@ -27,6 +30,8 @@ public sealed partial class BatchedRigidWorld
+     private BatchedPhaseClock? _phaseClockForProbe;
+     private bool _forceSurfaceFallbackForProbe;
+     private bool _legacyBoxCollisionForProbe;
++    private bool _legacyFaceAxisNormalizationForProbe;
++    private long _boxFaceAxesReusedForProbe, _boxFaceAxesLegacyNormalizedForProbe;
+     private int _contactBufferLimitForProbe = MaximumContacts;
+     internal BatchedPhaseClock? PhaseClockForProbe => _phaseClockForProbe;
+     internal void EnablePhaseClockForProbe()
+@@ -59,6 +64,14 @@ public sealed partial class BatchedRigidWorld
+         if (_stepping) throw new RigidBodyException("BATCHED_REENTRANT");
+         _legacyBoxCollisionForProbe = legacy;
+     }
++    internal void SetLegacyFaceAxisNormalizationForProbe(bool legacy)
++    {
++        if (_stepping) throw new RigidBodyException("BATCHED_REENTRANT");
++        _legacyFaceAxisNormalizationForProbe = legacy;
++        if (_boxWorkspace is not null) _boxWorkspace.LegacyFaceAxisNormalization = legacy;
++    }
++    internal BoxFaceAxisDiagnostics BoxFaceAxisDiagnosticsForProbe =>
++        new(_boxFaceAxesReusedForProbe, _boxFaceAxesLegacyNormalizedForProbe);
+     internal void SetContactBufferLimitForProbe(int limit)
+     {
+         if (_stepping) throw new RigidBodyException("BATCHED_REENTRANT");
+diff --git a/src/Engine.Physics/Batched/BatchedRigidWorld.cs b/src/Engine.Physics/Batched/BatchedRigidWorld.cs
+index e83f33d..e73733a 100644
+--- a/src/Engine.Physics/Batched/BatchedRigidWorld.cs
++++ b/src/Engine.Physics/Batched/BatchedRigidWorld.cs
+@@ -143,6 +143,7 @@ public sealed partial class BatchedRigidWorld
+         _stepping = true;
+         try
+         {
++            _boxFaceAxesReusedForProbe = _boxFaceAxesLegacyNormalizedForProbe = 0;
+             var phaseClock = _phaseClockForProbe;
+             phaseClock?.Clear();
+             long stepStarted = phaseClock?.Start() ?? 0;
+diff --git a/src/Engine.Physics/RigidCollision.BoxWorkspace.cs b/src/Engine.Physics/RigidCollision.BoxWorkspace.cs
+index 104ca19..f1090b1 100644
+--- a/src/Engine.Physics/RigidCollision.BoxWorkspace.cs
++++ b/src/Engine.Physics/RigidCollision.BoxWorkspace.cs
+@@ -41,12 +41,20 @@ public static partial class RigidCollision
+         private readonly ClipVertex[] _clipFirst = new ClipVertex[ClipCapacity];
+         private readonly ClipVertex[] _clipSecond = new ClipVertex[ClipCapacity];
+         private readonly RigidContact[] _candidates = new RigidContact[ClipCapacity];
++        private readonly PhysicsVector3[] _normalizedFaceAxes = new PhysicsVector3[6];
++        internal bool LegacyFaceAxisNormalization { get; set; }
++        internal int FaceAxisReuseCountForProbe { get; private set; }
++        internal int FaceAxisLegacyNormalizationCountForProbe { get; private set; }
++        // Last Between only; AgainstPlane leaves these diagnostics unchanged.
++        // 0: no face path, 1: canonical A reference, 2: canonical B reference.
++        internal int LastFaceReferenceForProbe { get; private set; }
+ 
+         internal Span<RigidContact> Output => _output;
+         private readonly RigidContact[] _output = new RigidContact[ContactCapacity];
+ 
+         internal int Between(in PreparedBox first, in PreparedBox second, Span<RigidContact> output, long marginRaw)
+         {
++            FaceAxisReuseCountForProbe = FaceAxisLegacyNormalizationCountForProbe = LastFaceReferenceForProbe = 0;
+             if (output.Length < ContactCapacity) throw new ArgumentException("Four contact slots are required.", nameof(output));
+             if (first.Body.Definition.Id == second.Body.Definition.Id) throw new RigidBodyException("RIGID_CONTACT_ID");
+             var preparedA = first.Body.Definition.Id < second.Body.Definition.Id ? first : second;
+@@ -66,6 +74,10 @@ public static partial class RigidCollision
+                     int cross = index - 6;
+                     if (!CrossAxis(a.Axis(cross / 3), b.Axis(cross % 3), out axis)) continue;
+                 }
++                // Cache only at the original evaluation point. Faces is reached
++                // after all six slots have been overwritten by this pair.
++                // Preserve the raw normalized sign before SAT canonicalization.
++                if (index < 6 && !LegacyFaceAxisNormalization) _normalizedFaceAxes[index] = axis;
+                 axis = CanonicalAxis(axis);
+                 long separation = Dot(delta, axis);
+                 long gap = checked(Abs(separation) - Radius(a, axis) - Radius(b, axis));
+@@ -111,6 +123,7 @@ public static partial class RigidCollision
+         private int Faces(Box a, Box b, SatResult sat, Span<RigidContact> output, long marginRaw)
+         {
+             bool referenceA = sat.AxisIndex < 3;
++            LastFaceReferenceForProbe = referenceA ? 1 : 2;
+             var reference = referenceA ? a : b; var incident = referenceA ? b : a;
+             int referenceAxis = referenceA ? sat.AxisIndex : sat.AxisIndex - 3;
+             var outward = referenceA ? sat.Normal : -sat.Normal;
+@@ -142,7 +155,11 @@ public static partial class RigidCollision
+             {
+                 int clipAxis = side < 2 ? referenceTangents.First : referenceTangents.Second;
+                 int sign = (side & 1) != 0 ? 1 : -1;
+-                var planeNormal = Normalize(reference.Axis(clipAxis)) * Fix64.FromInt64(sign);
++                var clipNormal = LegacyFaceAxisNormalization ? Normalize(reference.Axis(clipAxis))
++                    : _normalizedFaceAxes[(referenceA ? 0 : 3) + clipAxis];
++                if (LegacyFaceAxisNormalization) FaceAxisLegacyNormalizationCountForProbe++;
++                else FaceAxisReuseCountForProbe++;
++                var planeNormal = clipNormal * Fix64.FromInt64(sign);
+                 var planePoint = center + reference.Axis(clipAxis) * Fix64.FromRaw(sign * reference.Extent(clipAxis));
+                 polygonCount = ClipInto(polygon.AsSpan(0, polygonCount), scratch, planePoint, planeNormal, side);
+                 (polygon, scratch) = (scratch, polygon);

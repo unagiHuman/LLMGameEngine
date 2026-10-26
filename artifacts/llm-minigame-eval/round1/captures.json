@@ -1,0 +1,47 @@
+[
+  {
+    "pixelPayloadRoundtrip": true,
+    "height": 256,
+    "png": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\round1\\m1-collect.png",
+    "width": 256,
+    "ppm": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\bec285d5b890728e93c057d9f5bf0dfd09afeebbd2e65fc19f872f49faa3c04c\\attempt-3\\collect-all.ppm",
+    "ppmSha256": "cf53356e5262bd0317c20238d05545213b9152eb4195d73db61869f31674b4df",
+    "taskId": "m1-collect",
+    "pngSha256": "16646829e47f379c9fe4d5f358f1aeed7ecede2f2dbc2f3edbbdc047aa9ba196"
+  },
+  {
+    "png": null,
+    "taskId": "m2-bowling",
+    "reason": "Capture failed before producing pixels; original exception is preserved in r2-regrade.json."
+  },
+  {
+    "pixelPayloadRoundtrip": true,
+    "height": 256,
+    "png": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\round1\\m3-platformer.png",
+    "width": 256,
+    "ppm": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\dca7bf7d68c2ed7577bbf6aa805479afa0a4e48507ed78b050fa064c5004c21a\\attempt-3\\cross-platforms.ppm",
+    "ppmSha256": "bff6af386ff3a06fdb9cf13711f47d771bc22aafb90c12efd9189b21f4617c7d",
+    "taskId": "m3-platformer",
+    "pngSha256": "23869cee6b68e300d2d4347d5f943157bed2bec556b9b1667f64bf529b8dc1d4"
+  },
+  {
+    "pixelPayloadRoundtrip": true,
+    "height": 256,
+    "png": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\round1\\m4-wave-defense.png",
+    "width": 256,
+    "ppm": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\95a7bed9b6f1308a7e07c5fd44e4b6c7e4273a16245de500fd225c27db1a66d4\\attempt-3\\three-waves.ppm",
+    "ppmSha256": "1b2af89d1f1c24711f377c5adc92b5838a0e3d89e5cb22e8219f865252c30337",
+    "taskId": "m4-wave-defense",
+    "pngSha256": "8a79d73aa84bd18512829c51b0de0efc00ecac7c798e1e99c21ef8c51c552512"
+  },
+  {
+    "pixelPayloadRoundtrip": true,
+    "height": 256,
+    "png": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\round1\\m5-bbq.png",
+    "width": 256,
+    "ppm": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\69ddde2eb505fad6b73db914f086e971379b19eca481a8e1ae411c6628abd1bb\\attempt-3\\three-steaks.ppm",
+    "ppmSha256": "78c70d2d7e5f9d288d1d97ef127dc9ebe14db4d8a69bfbc6fe5d49f55eb93882",
+    "taskId": "m5-bbq",
+    "pngSha256": "d1efd9b81f40d9dc8fbddd085ce40cebbbf1441cc5a474cef1f7478d3517338e"
+  }
+]

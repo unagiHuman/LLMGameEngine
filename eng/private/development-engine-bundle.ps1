@@ -103,7 +103,12 @@ function Get-DevelopmentBundleDefinition([string]$Root,[xml]$Xml,[string]$Mirror
         if($taskEngineXml.SelectNodes('/Project/ItemGroup/Content | /Project/ItemGroup/None').Count){throw 'BUILD_CACHE_UNSUPPORTED: engine distribution assets require explicit bundle propagation.'}
         # Core-built IL is shared only where the engine has no Native conditional
         # compilation or project graph. Reload.CoreClr is a separate Core-only exe.
-        if($taskName -cne 'Engine.Reload.CoreClr' -and ($taskEngineXml.OuterXml -imatch '\$\((PublishAot|RuntimeIdentifier)\)' -or @($taskEngineXml.SelectNodes('//DefineConstants')).Count)){throw 'BUILD_CACHE_UNSUPPORTED: engine IL depends on the publication profile.'}
+        # lock選択だけのRuntime条件はCompileを変えない。その他の条件は従来どおり拒否する。
+        $taskCompilationXml=$taskEngineXml.Clone()
+        foreach($taskLockNode in @($taskCompilationXml.SelectNodes('//NuGetLockFilePath'))){
+            if([string]$taskLockNode.InnerText -ceq 'packages.source-coreclr.lock.json' -and [string]$taskLockNode.Condition -ceq "'`$(EnableGameDevelopment)' != 'true' and '`$(PublishAot)' != 'true'" -and $taskLockNode.Attributes.Count -eq 1 -and -not $taskLockNode.SelectNodes('ancestor::*[@Condition]').Count){$null=$taskLockNode.ParentNode.RemoveChild($taskLockNode)}
+        }
+        if($taskName -cne 'Engine.Reload.CoreClr' -and ($taskCompilationXml.OuterXml -imatch '\$\((PublishAot|RuntimeIdentifier)\)' -or @($taskEngineXml.SelectNodes('//DefineConstants')).Count)){throw 'BUILD_CACHE_UNSUPPORTED: engine IL depends on the publication profile.'}
         foreach($taskAssemblyName in $taskEngineXml.SelectNodes('//AssemblyName | //TargetName')){throw 'BUILD_CACHE_UNSUPPORTED: custom engine assembly name.'}
         foreach($taskRef in $taskEngineXml.SelectNodes('/Project/ItemGroup/ProjectReference')){
             if(-not(Test-DevelopmentBundleActive $taskRef 'CoreCLR')){continue}
@@ -125,7 +130,7 @@ function Get-DevelopmentBundleDefinition([string]$Root,[xml]$Xml,[string]$Mirror
         $taskSdk=Get-Content -LiteralPath (Join-Path $Root 'global.json') -Raw | ConvertFrom-Json
         if($taskSdk.sdk.version -isnot [string] -or $taskSdk.sdk.version -cne '10.0.401' -or $taskSdk.sdk.rollForward -cne 'disable'){throw 'BUILD_CACHE_UNSUPPORTED: CoreCLR bundle requires fixed SDK 10.0.401 Roslyn.'}
     }
-    $taskLockProjects=if($taskAllRefs.Count -eq 6){@('Engine.Gameplay','Engine.Gameplay.Windows','Engine.Rendering','Engine.Rendering.Vulkan','Engine.Gameplay.Development','Engine.Reload.CoreClr','Engine.Core','Engine.Reload')}else{@('Engine.Physics.Session','Engine.Rendering.Vulkan','Engine.Development','Engine.Reload.CoreClr','Engine.Physics','Engine.Contracts','Engine.Simulation','Engine.Core','Engine.Rendering','Engine.Reload')}
+    $taskLockProjects=if($taskAllRefs.Count -eq 6){@('Engine.Gameplay','Engine.Gameplay.Windows','Engine.Rendering','Engine.Rendering.Vulkan','Engine.Gameplay.Development','Engine.Reload.CoreClr','Engine.Core','Engine.Reload')}else{@('Engine.Physics.Session','Engine.Rendering.Vulkan','Engine.Development','Engine.Gameplay','Engine.Reload.CoreClr','Engine.Physics','Engine.Contracts','Engine.Simulation','Engine.Core','Engine.Rendering','Engine.Reload')}
     if($taskScene){$taskLockProjects=@('Engine.Gameplay.Scene','Engine.Assets','Engine.Gameplay','Engine.Rendering.Vulkan','Engine.Core','Engine.Contracts','Engine.Simulation','Engine.Physics','Engine.Physics.Session','Engine.Rendering')}
     if($taskWindow){$taskLockProjects=@('Engine.Gameplay.Scene','Engine.Platform.Windows','Engine.Assets','Engine.Gameplay','Engine.Rendering.Vulkan','Engine.Core','Engine.Contracts','Engine.Simulation','Engine.Physics','Engine.Physics.Session','Engine.Rendering')}
     [pscustomobject]@{Direct=$taskActive.ToArray();AllDirect=@($taskAllRefs | ForEach-Object {[IO.Path]::GetFileNameWithoutExtension([string]$_.Include)});Projects=@($taskProjects | Sort-Object Path -CaseSensitive);Packages=@($taskPackages.Values | Sort-Object Name -CaseSensitive);LockProjects=$taskLockProjects}
@@ -308,7 +313,7 @@ function Get-DevelopmentEngineBundle {
     # Validate all copied lock transforms before the first possible engine build.
     $null=Get-DevelopmentBundleLockPlans $taskMirror $taskDefinition.Packages $taskDefinition.LockProjects ($RestoreMode -ceq 'Locked')
     $taskScope=(Get-EngineBuildHash (@('engine-bundle-source-v1')+$taskDefinition.Direct)).Substring(0,32)
-    $taskEngineRoot=Join-Path $taskRoot '.cache/engine-build';$taskSource=Join-Path $taskEngineRoot ('sources/'+$taskScope)
+    $taskEngineRoot=Join-Path $taskRoot '.cache/eb';$taskSource=Join-Path $taskEngineRoot ('sources/'+$taskScope)
     Assert-EngineBuildDirectory $taskEngineRoot $taskRoot
     Assert-DevelopmentInheritedControls $taskSource $taskRoot
     $null=New-Item -ItemType Directory -Path $taskSource -Force
@@ -331,7 +336,7 @@ function Get-DevelopmentEngineBundle {
         # not merely the aggregate root that contains the proof JSON. Separate
         # the complete state/artifact namespace without lengthening its paths.
         $taskCacheScope=(Get-EngineBuildHash @('engine-bundle-packages-v1',$taskScope,$taskPackageProof.Key)).Substring(0,32)
-        $taskCache=Join-Path $taskEngineRoot ('cache/'+$taskCacheScope)
+        $taskCache=Join-Path $taskEngineRoot ('c/'+$taskCacheScope)
         Write-DevelopmentBytes $taskProject ([Text.Encoding]::UTF8.GetBytes($taskAggregate.OuterXml)) $taskSource
         Write-DevelopmentBytes (Join-Path $taskSource 'Program.cs') ([Text.Encoding]::UTF8.GetBytes("// Managed engine bundle host; never used as a game Runner.`ninternal static class Program { private static void Main() { } }`n")) $taskSource
         Write-DevelopmentBytes (Join-Path $taskSource 'engine-package-proof.json') ([Text.Encoding]::UTF8.GetBytes($taskPackageProof.Json+"`n")) $taskSource

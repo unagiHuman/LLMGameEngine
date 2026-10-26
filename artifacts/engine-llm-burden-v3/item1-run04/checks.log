@@ -1,0 +1,2 @@
+PASS: local input/late-drift diagnostics and byte-identical retained state.
+PASS: 36 contacts rejected at unchanged maximum 32, active profile and retained owner.

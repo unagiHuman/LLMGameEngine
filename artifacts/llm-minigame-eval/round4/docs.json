@@ -1,0 +1,34 @@
+[
+  {
+    "sha256": "9b81eb0231c73f48e779d71e3d7f0f56438fde20fd94b5cedb8ded2b8272f5ed",
+    "bytes": 16558,
+    "round": "r4a",
+    "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\84a9f5c1a507\\docs\\getting-started.md",
+    "characters": 16550,
+    "lines": 149
+  },
+  {
+    "sha256": "9b81eb0231c73f48e779d71e3d7f0f56438fde20fd94b5cedb8ded2b8272f5ed",
+    "bytes": 16558,
+    "round": "r4b",
+    "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\84a9f5c1a507\\docs\\getting-started.md",
+    "characters": 16550,
+    "lines": 149
+  },
+  {
+    "sha256": "8b904af7c6e3d348ec6802cab03cf9f6f01ad0269815befbd94be354e99cc296",
+    "bytes": 27513,
+    "round": "r5a",
+    "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\e486f6e50427\\docs\\getting-started.md",
+    "characters": 27489,
+    "lines": 251
+  },
+  {
+    "sha256": "8b904af7c6e3d348ec6802cab03cf9f6f01ad0269815befbd94be354e99cc296",
+    "bytes": 27513,
+    "round": "r5b",
+    "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\es\\078eeaed7102\\docs\\getting-started.md",
+    "characters": 27489,
+    "lines": 251
+  }
+]

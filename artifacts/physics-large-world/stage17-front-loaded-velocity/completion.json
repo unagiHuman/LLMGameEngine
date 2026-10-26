@@ -1,0 +1,70 @@
+{
+  "stage": "17.3",
+  "baseline": "5ae98f905e351a1a4f131f5150268b77ebe74831",
+  "decision": "rejected-after-CoreCLR-whole-Tick-cost",
+  "reason": "Fixed quality/determinism/restart/Session checks passed, but primary dense64 cost and allocation regressed; no Native/extra cost runs justified.",
+  "fixedBudget": [
+    4,
+    2,
+    2,
+    2
+  ],
+  "selectedTotalUpperBudget": 10,
+  "positionUpperPerSubstep": 16,
+  "qualityPassedTicks": 96,
+  "workerPassedTicks": 288,
+  "defaultAuthorityCount": 195,
+  "modeAuthorityCount": 208,
+  "profileAndFailurePassed": true,
+  "sessionPassed": true,
+  "nativeBuildExecuted": false,
+  "nativeQualityExecuted": false,
+  "nativeCostExecuted": false,
+  "warmTicks": 32,
+  "measureTicks": 32,
+  "qualityScope": "Three limited fixtures32Tick each. Core only. Cost after warm32 is a separate longer trajectory; no per-Tick quality assertion for its remaining32Tick, no general long-term quality certification.",
+  "movingFixtureScope": "Stage15 one-axis velocity S/64 with zero angular momentum/gravity. Different initial Save from Stage17.1 two-axis velocity plus momentum fixture; performance differences are not combined.",
+  "windows": [
+    {
+      "variant": "baseline",
+      "fixture": "dense64",
+      "meanMs": 48.8347375,
+      "p95Ms": 63.6428,
+      "maxMs": 65.3828,
+      "allocatedBytesPerTick": 10188671.75,
+      "exceedBudgetTicks": 32,
+      "initialSaveSha256": "627d1e4b53eb75e3b9346f7e9bd95c1e27994035e9896e1bfb316f6f500fd77b"
+    },
+    {
+      "variant": "baseline",
+      "fixture": "dense64-moving",
+      "meanMs": 18.743603125,
+      "p95Ms": 30.9259,
+      "maxMs": 34.6118,
+      "allocatedBytesPerTick": 12880932,
+      "exceedBudgetTicks": 29,
+      "initialSaveSha256": "e4762de373fefe0288176205eb6bbbe74c4e30ce80d17bd50b8facf103e8a04b"
+    },
+    {
+      "variant": "candidate",
+      "fixture": "dense64",
+      "meanMs": 61.48189999999999,
+      "p95Ms": 77.4867,
+      "maxMs": 89.8091,
+      "allocatedBytesPerTick": 15065560.75,
+      "exceedBudgetTicks": 32,
+      "initialSaveSha256": "c08fe1ef8c14deaa72810f938f1ee7b3e95aa0cf398fde9ca33e2e6f8195ad55"
+    },
+    {
+      "variant": "candidate",
+      "fixture": "dense64-moving",
+      "meanMs": 15.247871875000003,
+      "p95Ms": 16.859,
+      "maxMs": 17.001,
+      "allocatedBytesPerTick": 12882924.25,
+      "exceedBudgetTicks": 8,
+      "initialSaveSha256": "c6cb3f57c44a72af50044f3d26a31a70fed4a039ba2f26a4f436780b0820bd8c"
+    }
+  ],
+  "prototypeSha256": "e5698fc460f2a942c0d0e832504918606d47f07a62af226e6f9675ba0ed384e8"
+}

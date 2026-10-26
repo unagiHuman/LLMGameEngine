@@ -10,7 +10,7 @@ public sealed record RenderGpuInFlightObservation(int Capacity, int Pending, int
 
 public sealed unsafe partial class ForwardRenderer
 {
-    private sealed class GpuFrameSlot(bool legacySnapshots)
+    private sealed class GpuFrameSlot(bool legacySnapshots,Action<long> memoryDelta,int maximumUploadBytes)
     {
         internal CommandPool Pool; internal CommandBuffer Command; internal Fence Fence;
         internal NativeBuffer? Upload;
@@ -18,7 +18,7 @@ public sealed unsafe partial class ForwardRenderer
         internal DescriptorPool EffectPool;
         internal readonly Dictionary<string,DescriptorSet> EffectSets=new(StringComparer.Ordinal);
         internal readonly Dictionary<string,NativeBuffer> GeometryReceipts=new(StringComparer.Ordinal);
-        internal readonly RenderGpuUploadStaging<NativeBuffer> Uploads = new(legacySnapshots);
+        internal readonly RenderGpuUploadStaging<NativeBuffer> Uploads = new(legacySnapshots,memoryDelta,maximumUploadBytes);
         internal RenderThreadDeferredCompletion<RenderFrameCompletion>? Completion;
         internal RenderOwnedMeshCopyCache.Batch? MeshCopies;
         internal SharedGpuPublication Publication;
@@ -51,7 +51,7 @@ public sealed unsafe partial class ForwardRenderer
         _baseCommandForFrames=_command;_baseFenceForFrames=_fence;
         for (int i = 0; i < capacity; i++)
         {
-            var slot = new GpuFrameSlot(_legacyGpuUploadSnapshots); _gpuFrames.Add(slot);
+            var slot = new GpuFrameSlot(_legacyGpuUploadSnapshots,BudgetHostStagingDelta,(int)Math.Min(Array.MaxLength,ActiveDeviceBudget?.InputBytes??RenderGpuUploadStaging<NativeBuffer>.MaximumFrameBytes)); _gpuFrames.Add(slot);
             var create = new CommandPoolCreateInfo { SType = StructureType.CommandPoolCreateInfo,
                 QueueFamilyIndex = DeviceInfo.QueueFamily, Flags = CommandPoolCreateFlags.ResetCommandBufferBit };
             Check(_vk.CreateCommandPool(_device, in create, null, out slot.Pool), "FramePool"); Created();
@@ -66,13 +66,13 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void CreateGpuFrameDescriptors(GpuFrameSlot slot)
     {
-        uint sampled=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>!RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.Shader is {} shader&&RenderShadowSampling.RequiresCascades(shader.Program)?3:0));
+        uint sampled=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>!RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.Shader is {} shader&&RenderShadowSampling.RequiresCascades(shader.Program)?3:0)+(p.Custom?.Shader is {} identityShader?RenderIdentitySampling.DescriptorCount(identityShader.Program):0));
         uint storage=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.ReadsMotion==true?1:0));
         uint samplers=(uint)_effectSteps.Count(p=>p.Custom?.Shader is{} shader&&RenderCubeSampling.RequiresCube(shader.Program));
-        DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[3];sizes[0]=new(DescriptorType.SampledImage,(uint)_effectSteps.Count+sampled);
-        sizes[1]=new(DescriptorType.StorageBuffer,(uint)_effectSteps.Count*4+storage);if(samplers>0)sizes[2]=new(DescriptorType.Sampler,samplers);
+        DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[3];sizes[0]=new(DescriptorType.SampledImage,checked((uint)_effectSteps.Count+sampled));
+        sizes[1]=new(DescriptorType.StorageBuffer,checked((uint)_effectSteps.Count*4+storage));if(samplers>0)sizes[2]=new(DescriptorType.Sampler,samplers);
         var pool=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=(uint)_effectSteps.Count,PoolSizeCount=samplers>0?3u:2u,PPoolSizes=sizes};
-        Check(_vk.CreateDescriptorPool(_device,in pool,null,out slot.EffectPool),"CreateFrameEffectPool");Created();
+        Check(CreateBudgetDescriptorPool(_device,in pool,null,out slot.EffectPool),"CreateFrameEffectPool");Created();
         foreach(var step in _effectSteps.Where(s=>s.Mode is not(7 or 9)))
         {
             var layout=_colorDescriptorLayouts.GetValueOrDefault(step.Id,_effectDescriptorLayout);
@@ -172,9 +172,18 @@ public sealed unsafe partial class ForwardRenderer
     private void PrepareGpuFrameAssets(ForwardFrameInput input)
     {
         ForwardFrameValidation.Validate(input); ValidateMaterialPrograms(input.Scene);
-        if (_meshes.Keys.Concat(input.Scene.Meshes.Select(m => m.Id)).Distinct(StringComparer.Ordinal).Count() > 128
-            || _materials.Keys.Concat(input.Scene.Materials.Select(m => m.Id)).Distinct(StringComparer.Ordinal).Count() > 128)
-            throw new RenderContractException("GPU_CACHE_CAPACITY");
+        ValidateSceneCapacity(input.Scene);
+        if(input.Scene.DeviceBudget is not null)
+        {
+            int count=checked(input.Scene.Instances.Length+input.Scene.Instances.Count(i=>i.LodCrossfade is not null));
+            int motionBytes=checked((RenderMotionTable.HeaderFloatCount+input.Scene.Instances.Length*RenderMotionTable.ObjectFloatCount+RenderMotionTable.PreviousViewRayTailFloatCount)*4);
+            bool growMotion=_usesMotion&&(ulong)motionBytes>_pipelineBuffers[RenderMotionSampling.TableResourceId].Bytes;
+            bool growUi=checked((long)input.Ui.Length*32)>_pipelineUiBytes.Length;
+            if(checked((long)count*160)>(long)_instances.Bytes||growMotion||growUi)
+            {
+                DrainGpuFrames();EnsureSceneBufferCapacity(input.Scene,count);if(growMotion)GrowMotionTable(motionBytes);if(growUi)WritePipelineUi(input.Ui);
+            }
+        }
         bool replace = input.Scene.Meshes.Any(m => !_meshes.TryGetValue(m.Id, out var old)
             || !System.Runtime.InteropServices.MemoryMarshal.AsBytes(m.Vertices.AsSpan()).SequenceEqual(old.VertexBytes)
             || !System.Runtime.InteropServices.MemoryMarshal.AsBytes(m.Indices.AsSpan()).SequenceEqual(old.IndexBytes))

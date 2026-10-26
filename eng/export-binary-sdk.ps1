@@ -215,16 +215,28 @@ try{
         Copy-SdkFile $nuspec ('notices/'+$package.name+'-'+$package.version+'/'+$package.name+'.nuspec')
     }
     $taskProfiles=@()
-    foreach($directory in @('gravity-gate','gravity-gate-development','physics-walk','physics-walk-development','physics-mutable-development-legacy-v1','physics-mutable-development-legacy-v2','physics-mutable-development','physics-mutable-controller-development','scene-game','scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','browser-host','browser-scene','browser-surface')){
+    foreach($directory in @('gravity-gate','gravity-gate-development','physics-walk','physics-walk-development','physics-mutable-development-legacy-v1','physics-mutable-development-legacy-v2','physics-mutable-development','physics-mutable-controller-development','scene-game','scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','game-skeleton','browser-host','browser-scene','browser-surface')){
         $template=Join-Path $taskRoot ('assets/templates/'+$directory)
         $descriptor=Get-Content -LiteralPath (Join-Path $template 'sdk-template.json') -Raw | ConvertFrom-Json
         foreach($file in Get-SdkFiles $template){Copy-SdkFile (Join-Path $template $file.path) ('templates/'+$directory+'/'+$file.path)}
-        $family=if($directory -ceq 'browser-surface'){'browser-surface'}elseif($directory -ceq 'browser-scene'){'browser-scene'}elseif($directory -ceq 'browser-host'){'browser-host'}elseif($directory.StartsWith('gravity-')){'gravity'}elseif($directory -ceq 'scene-game'){'scene'}elseif($directory -cin @('scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','browser-host','browser-scene','browser-surface')){'scene-window'}else{'physics'}
+        $family=if($directory -ceq 'browser-surface'){'browser-surface'}elseif($directory -ceq 'browser-scene'){'browser-scene'}elseif($directory -ceq 'browser-host'){'browser-host'}elseif($directory.StartsWith('gravity-')){'gravity'}elseif($directory -ceq 'scene-game'){'scene'}elseif($directory -cin @('scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','game-skeleton','browser-host','browser-scene','browser-surface')){'scene-window'}else{'physics'}
         $props='build/profiles/'+$descriptor.id+'.props'
         Write-SdkText $props ('<Project><Import Project="$(MSBuildThisFileDirectory)../'+$family+'.props" /></Project>')
         $taskProfile=[ordered]@{templateId=$descriptor.id;propsPath=$props;publicAssemblies=@($descriptor.publicProjects);binariesPathCoreClr=('lib/'+$family+'/coreclr');binariesPathNativeAot=('lib/'+$family+'/nativeaot')}
         if($family -cin @('browser-host','browser-scene','browser-surface')){$taskProfile.binariesPathWasm=('lib/'+$family+'/wasm')}
         $taskProfiles+=@($taskProfile)
+    }
+    foreach($profile in $taskProfiles){
+        foreach($runtimePath in @($profile.binariesPathCoreClr,$profile.binariesPathNativeAot,$profile.binariesPathWasm) | Where-Object {$_}){
+            foreach($assembly in $profile.publicAssemblies){
+                $relative=$runtimePath+'/'+$assembly+'.xml'
+                if(Test-Path -LiteralPath (Join-Path $script:SdkOutput $relative)){continue}
+                $doc=Get-ChildItem -LiteralPath (Join-Path $script:SdkOutput 'lib') -Filter ($assembly+'.xml') -File -Recurse | Select-Object -First 1
+                $source=if($doc){$doc.FullName}else{throw ('SDK_XML_MISSING: '+$assembly)}
+                if(-not(Test-Path -LiteralPath $source)){throw ('SDK_XML_MISSING: '+$assembly)}
+                Copy-SdkFile $source $relative
+            }
+        }
     }
     $common=@'
 <Project>
@@ -236,7 +248,7 @@ try{
     <_BinaryDotnet Condition="'$(_BinaryDotnet)' == ''">$(MSBuildToolsPath)/../../dotnet.exe</_BinaryDotnet>
   </PropertyGroup>
   <Target Name="VerifyEngineBinarySdk" BeforeTargets="PrepareForBuild">
-    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.401' or '$(TargetFramework)' != 'net10.0'" Text="Binary SDK requires .NET SDK 10.0.401 and net10.0." />
+    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.401' or '$(TargetFramework)' != 'net10.0'" Text="Binary SDK requires .NET SDK 10.0.401 and net10.0. Use SDK run-game.ps1 or build-game.ps1 to resolve the fixed dotnet host; PATH dotnet may be incompatible." />
     <Error Condition="'$(RuntimeIdentifier)' != '' and '$(RuntimeIdentifier)' != 'win-x64' and !('$(RuntimeIdentifier)' == 'browser-wasm' and '$(EngineBinarySdkAllowWasm)' == 'true' and ('$(EngineBinarySdkProfile)' == 'browser-host-v1' or '$(EngineBinarySdkProfile)' == 'browser-scene-v1' or '$(EngineBinarySdkProfile)' == 'browser-surface-v1'))" Text="This binary SDK profile does not support the selected runtime." />
     <Error Condition="'$(EngineBinarySdkRoot)' == '' or '$(EngineBinarySdkManifestSha256)' == '' or '$(EngineBinarySdkProfile)' == ''" Text="Missing generated binary SDK binding." />
     <Exec Command="&quot;$(_BinaryDotnet)&quot; &quot;$(EngineBinarySdkRoot)tools/generator/Engine.Gameplay.SdkGenerator.dll&quot; --verify-binary-sdk &quot;$(EngineBinarySdkRoot)&quot; --profile &quot;$(EngineBinarySdkProfile)&quot; --manifest-sha256 &quot;$(EngineBinarySdkManifestSha256)&quot;" />
@@ -325,6 +337,16 @@ try{
     foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SsgiVerification.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
         Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi/'+$ssgiFile)) ('tools/ssgi/'+$ssgiFile)
     }
+    foreach($example in Get-SdkFiles (Join-Path $PSScriptRoot 'binary-sdk/examples')){
+        Copy-SdkFile (Join-Path $PSScriptRoot ('binary-sdk/examples/'+$example.path)) ('examples/'+$example.path)
+    }
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/run-game.ps1') 'run-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/check-game.ps1') 'check-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/check.ps1') 'check.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/window-script.ps1') 'window-script.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/find-api.ps1') 'find-api.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/QUICKSTART.md') 'QUICKSTART.md'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/game-product.ps1') 'game-product.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/build-game.ps1') 'build-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dotnet-host.ps1') 'dotnet-host.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/framework-downloads.json') 'build/framework-downloads.json'
@@ -337,17 +359,21 @@ try{
     Write-SdkText 'README.md' @'
 # Engine binary SDK (Windows x64 / Browser Host)
 
+Search first: `./find-api.ps1 -Type RenderPipelineSettings`, `-Category Input`, or `-Code SHAPE_DIMENSIONS`. Exact template paths are listed below and in docs/api-index.json.
+
+Read first: [QUICKSTART](QUICKSTART.md).
+
 G7 SSGI preset: `new-ssgi-game.ps1 -Name MyGi -OutputDirectory MyGi` creates an opaque single-bounce GI game using the same browser-surface DLL profile. Build with `build-game.ps1 -Project MyGi -Runtime CoreCLR|NativeAOT|Wasm`. Windows G and the browser SSGI button toggle indirect diffuse light. The preset includes half-resolution bounded ray tracing, current-frame depth/normal filtering, and GPU checks for black/constant HDR donors and metallic receivers. Temporal accumulation, offscreen GI and full-frame performance certification remain separate work.
 
 G7 SSGI temporal preset: new-ssgi-temporal-game.ps1 creates a static-world camera-reprojected GI example. It adds two typed ceil-half histories, exact ObjectId / depth / normal rejection, clamping and a deterministic successful-frame sampling sequence. Windows G / T and browser SSGI / accumulation buttons compare modes. Geometry, lights and LOD changes use conservative history rejection; moving-geometry reprojection, Hi-Z, offscreen GI and full-frame FPS certification remain future work.
 
-G7 Surface Cook / Reload: `new-game.ps1 -Template browser-surface -Name MySurface`, then the normal `build-game.ps1 -Runtime CoreCLR|NativeAOT|Wasm`. This profile automatically compiles the game's SurfaceRecipe / SceneDemo and cooks owned render products with distributed IL and pinned Slang; engine src/sources are not inputs. `cook-game.ps1 -Project MySurface -OutputDirectory <new-generation>` cooks a render update. Native R and the browser render-update control adopt fully prepared candidates and preserve the accepted generation on failure. Code changes use rebuild/restart with explicit checkpoint and camera restoration. See the generated README and sources/spec/game-cook-reload-v1.md. Compiler archive, binaries and bundled notices are included as development tools, not runtime dependencies.
+G7 Surface Cook / Reload: `new-game.ps1 -Template browser-surface -Name MySurface`, then the normal `build-game.ps1 -Runtime CoreCLR|NativeAOT|Wasm`. This profile automatically compiles the game's SurfaceRecipe / SceneDemo and cooks owned render products with distributed IL and pinned Slang; engine src/sources are not inputs. `cook-game.ps1 -Project MySurface -OutputDirectory <new-generation>` cooks a render update. Native R and the browser render-update control adopt fully prepared candidates and preserve the accepted generation on failure. Code changes use rebuild/restart with explicit checkpoint and camera restoration. See the generated README and docs/getting-started.md. Compiler archive, binaries and bundled notices are included as development tools, not runtime dependencies.
 
 G7 portable Web Host: `new-game.ps1 -Template browser-host -Name MyGame`, then `build-game.ps1 -Project MyGame -Runtime CoreCLR|NativeAOT|Wasm`. Wasm needs `-EmsdkRoot <fixed Emscripten 3.1.56>`, and emits a standalone `site/` next to its real WASM product. The SDK contains three engine DLLs for each profile, pinned LLVM packages in the local feed, DOM input and Web Audio adapters. No engine sources are compiled by games. Run CoreCLR/NativeAOT with one new JSON result path; use `tools/browser-host/verify-game.cjs` and `preview.cjs` as described in the generated README. Full Scene Web migration, general template portability and frame performance remain separate work.
 
-G7 shared Host: use `-Template scene-host` (schema31), build with either CoreCLR or NativeAOT. Three owned C# files use GameHost fixed scheduling, ordered input batches and explicit client checkpoints. `--self-test` covers 180 presents / 138 updates, real-window input, file save/resume, focus pause and native near/far/mouse travel. Web and real-time performance remain separate work; see `sources/spec/scene-host-sdk-v1.md`.
+G7 shared Host: use `-Template scene-host` (schema31), build with either CoreCLR or NativeAOT. Three owned C# files use GameHost fixed scheduling, ordered input batches and explicit client checkpoints. `--self-test` covers 180 presents / 138 updates, real-window input, file save/resume, focus pause and native near/far/mouse travel. Web and real-time performance remain separate work; see `docs/getting-started.md`.
 
-G6 templates: `scene-navigation-npc`, `scene-combat`, `scene-spawn-wave`, `scene-inventory`, `scene-dialogue` (schema 26–30). Each uses the scene-window DLL family and owns only its game sources. Generate with `new-game.ps1 -Template scene-dialogue -Name MyDialogue`; build with `build-game.ps1 -Project MyDialogue [-Runtime NativeAOT]`. Run the resulting DLL or exe with `EngineSdk/shaders new-output-directory [--self-test]`. The bounded self-test exercises 180 presents, real input, save/resume, rejected candidates, near/far/travel and resource recovery. Omit `--self-test` for manual play: RMB drag looks, WASD/QE moves, F10 closes. See the generated README and `sources/spec/scene-g6-sdk-v1.md` for each feature and limits.
+G6 templates: `scene-navigation-npc`, `scene-combat`, `scene-spawn-wave`, `scene-inventory`, `scene-dialogue` (schema 26–30). Each uses the scene-window DLL family and owns only its game sources. Generate with `new-game.ps1 -Template scene-dialogue -Name MyDialogue`; build with `build-game.ps1 -Project MyDialogue [-Runtime NativeAOT]`. Run the resulting DLL or exe with `EngineSdk/shaders new-output-directory [--self-test]`. The bounded self-test exercises 180 presents, real input, save/resume, rejected candidates, near/far/travel and resource recovery. Omit `--self-test` for manual play: RMB drag looks, WASD/QE moves, F10 closes. See the generated README and `docs/getting-started.md` for each feature and limits.
 
 Install .NET SDK 10.0.401 and PowerShell 7. NativeAOT also requires Visual Studio C++ tools. The SDK contains engine IL DLLs, fixed dependency packages, templates and the game generator. NativeAOT still converts and links engine and game together.
 
@@ -360,39 +386,45 @@ The fixed template shader files are in `shaders/`; pass this path to the standal
 
 For an interactive general scene, generate with `-Template scene-window`. Run its produced DLL with `dotnet path/to/MyWindow.dll EngineSdk/shaders new-run-directory` (or the NativeAOT exe with the same arguments). Left click selects bodies, dragging the purple cube edits its SceneGraph, RMB drag looks, WASD/QE moves, Shift speeds up, Space adds Score and Esc closes. Actions and Pointer samples are recorded to input.json; append `--replay previous-run/input.json` to drive the same update path from that history. Append `--self-test` for a bounded real-window picking/camera/Logic check with near/far/travel diagnostic PNGs. Session and Logic snapshots are separate state owners, not a full-game checkpoint. The CLI/capture `scene-game` template remains available separately.
 
-For Japanese text and retained UI, generate with `-Template scene-ui`. The same two runtime profiles expose TextAssetCache / AssetCache and UiDocument / UiInteraction without compiling engine source. Run the game with `EngineSdk/shaders new-run-directory --self-test` for the bounded UI, Logic, resize and camera check. See `sources/spec/scene-ui-sdk-v1.md` for scope and remaining work.
+For Japanese text and retained UI, generate with `-Template scene-ui`. The same two runtime profiles expose TextAssetCache / AssetCache and UiDocument / UiInteraction without compiling engine source. Run the game with `EngineSdk/shaders new-run-directory --self-test` for the bounded UI, Logic, resize and camera check. See `docs/getting-started.md` for scope and remaining work.
 
-For WAV assets, looping BGM and simultaneous effects, generate with `-Template scene-audio`. Run the game with `EngineSdk/shaders new-run-directory --self-test` for the bounded audio/UI/camera check, or omit `--self-test` to play. The same scene-window DLL family exposes WaveAudioImport / AudioClip / AudioMixer / WindowsAudioOutput; 4 game sources and no engine source compilation. See `sources/spec/scene-audio-sdk-v1.md` for usage and limits.
+For WAV assets, looping BGM and simultaneous effects, generate with `-Template scene-audio`. Run the game with `EngineSdk/shaders new-run-directory --self-test` for the bounded audio/UI/camera check, or omit `--self-test` to play. The same scene-window DLL family exposes WaveAudioImport / AudioClip / AudioMixer / WindowsAudioOutput; 4 game sources and no engine source compilation. See `docs/getting-started.md` for usage and limits.
 
-For shared events and composable game rules, use `-Template scene-events` or `-Template scene-kit` (4 game sources each). For Title/Play/Pause/GameOver/Retry, actual scene replacement and explicit physics+Logic checkpoint, use `-Template scene-flow` (3 game sources). Run with `EngineSdk/shaders new-run-directory --self-test`, or omit the final flag for interactive play. These templates share the scene-window DLL family. Camera/UI/audio state and cross-owner simulation-step atomicity are outside the checkpoint. See `sources/spec/scene-gameplay-sdk-v1.md`.
+For shared events and composable game rules, use `-Template scene-events` or `-Template scene-kit` (4 game sources each). For Title/Play/Pause/GameOver/Retry, actual scene replacement and explicit physics+Logic checkpoint, use `-Template scene-flow` (3 game sources). Run with `EngineSdk/shaders new-run-directory --self-test`, or omit the final flag for interactive play. These templates share the scene-window DLL family. Camera/UI/audio state and cross-owner simulation-step atomicity are outside the checkpoint. See `docs/getting-started.md`.
 
-For G4 camera rigs, Tween/Curve, world sprites, flipbooks, 2D character physics and tilemaps, use `-Template scene-camera`, `scene-tween`, `scene-sprite`, `scene-flipbook`, `scene-physics2d` or `scene-tilemap`. Run with `EngineSdk/shaders new-run-directory --self-test` for bounded real-window input/save/near/far/travel checks, or omit the final flag to play. These share the 11-assembly scene-window family; only 3 or 4 game C# files are compiled. See `sources/spec/scene-g4-sdk-v1.md` for controls, state owners and limits.
+For G4 camera rigs, Tween/Curve, world sprites, flipbooks, 2D character physics and tilemaps, use `-Template scene-camera`, `scene-tween`, `scene-sprite`, `scene-flipbook`, `scene-physics2d` or `scene-tilemap`. Run with `EngineSdk/shaders new-run-directory --self-test` for bounded real-window input/save/near/far/travel checks, or omit the final flag to play. These share the 11-assembly scene-window family; only 3 or 4 game C# files are compiled. See `docs/getting-started.md` for controls, state owners and limits.
 
-For G5 skeletal clips, crossfade/events and animation state graphs, use `-Template scene-skeletal`, `scene-animation-mixer` or `scene-animation-state`. Each game carries its own GLB and attribution/licenses in Content and runs with `EngineSdk/shaders new-run-directory [--self-test]`. See `sources/spec/scene-g5-sdk-v1.md` for controls and bounded contracts.
+For G5 skeletal clips, crossfade/events and animation state graphs, use `-Template scene-skeletal`, `scene-animation-mixer` or `scene-animation-state`. Each game carries its own GLB and attribution/licenses in Content and runs with `EngineSdk/shaders new-run-directory [--self-test]`. See `docs/getting-started.md` for controls and bounded contracts.
 
-AI reference: read `sources/README.md` and `sources/source-manifest.json`, then `sources/src/Engine.*` and `sources/spec`. These are reference snapshots and are excluded from game compilation and SDK binary verification. Engine edits require a source checkout and a new SDK export. Never treat an edited reference file as the implementation inside the distributed DLLs.
+Public API: start with [getting started](docs/getting-started.md), then [API index](docs/api-index.md) or machine-readable docs/api-index.json. This SDK contains no engine sources. Engine edits require a source checkout and a new SDK export.
 
 The binary manifest fixes payload lengths and SHA256. Each generated game pins its exact binary manifest. Changing SDK version requires explicit regeneration/rebinding. .NET/MSVC installations and expanded consumer NuGet caches remain external prerequisites. Existing source-checkout Console / ProjectCli.Open integration is a separate path; this SDK supplies independent generation, build and standalone game execution.
 '@
-    Write-Output 'Copying AI reference source snapshot'
+    # Hash source inputs for provenance, but never distribute engine source snapshots.
     $sourcePaths=@(Get-SdkReferencePaths $taskRoot | Sort-Object -CaseSensitive)
-    foreach($source in $sourcePaths | Sort-Object -CaseSensitive){Copy-SdkFile $source ('sources/'+[IO.Path]::GetRelativePath($taskRoot,$source).Replace('\','/'))}
-    $taskSourceFiles=@(Get-SdkFiles (Join-Path $script:SdkOutput 'sources'))
-    foreach($file in $taskSourceFiles){if((Get-FileHash -LiteralPath (Join-Path $taskRoot $file.path) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $file.sha256){throw 'Reference sources changed during export.'}}
-    if(($sourcePaths -join "`n") -cne (@(Get-SdkReferencePaths $taskRoot | Sort-Object -CaseSensitive) -join "`n")){throw 'Reference source file list changed during export.'}
+    $taskSourceFiles=@(foreach($source in $sourcePaths){
+        [pscustomobject]@{path=[IO.Path]::GetRelativePath($taskRoot,$source).Replace('\','/');sha256=(Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant();bytes=(Get-Item -LiteralPath $source).Length}
+    })
+    Write-SdkText 'docs/profiles.json' ($taskProfiles | ConvertTo-Json -Depth 8)
+    & $taskDotnet (Join-Path $script:SdkOutput 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --write-api-index $script:SdkOutput --profiles (Join-Path $script:SdkOutput 'docs/profiles.json')
+    if($LASTEXITCODE -ne 0){throw 'Public API indexing failed.'}
+    foreach($doc in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'binary-sdk/docs') -File){
+        Copy-SdkFile $doc.FullName ('docs/'+$doc.Name)
+    }
+    foreach($source in $taskSourceFiles){
+        if((Get-FileHash -LiteralPath (Join-Path $taskRoot $source.path) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $source.sha256){throw 'Source inputs changed during export.'}
+    }
+    if(($sourcePaths -join [Environment]::NewLine) -cne (@(Get-SdkReferencePaths $taskRoot | Sort-Object -CaseSensitive) -join [Environment]::NewLine)){throw 'Source input file list changed during export.'}
     foreach($bundle in $taskBundles.Values){Test-DevelopmentEngineBundleCurrent -Root $taskRoot -Bundle $bundle}
     foreach($taskBrowserInput in $script:SdkBrowserInputs){if((Get-FileHash -LiteralPath $taskBrowserInput.path).Hash-cne$taskBrowserInput.sha256){throw 'Browser Host inputs changed during export'}}
     $generatorCurrent=Get-EngineCliInputGraph $taskRoot (Join-Path $taskRoot 'src/Engine.Gameplay.SdkGenerator/Engine.Gameplay.SdkGenerator.csproj') $taskDotnet CoreCLR $false '' Locked $false
     if($generatorCurrent.InputKey -cne $generator.InputKey){throw 'Generator source/tool/package inputs changed during SDK export.'}
     foreach($tool in $taskNugetTools){if((Get-FileHash -LiteralPath $tool.path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $tool.sha256){throw 'NuGet content hash tools changed during export.'}}
     $taskSourceKey=Get-EngineBuildHash @($taskSourceFiles | ForEach-Object {$_.path+'|'+$_.sha256+'|'+$_.bytes})
-    $taskRevision=(& git -c "safe.directory=$($taskRoot.Replace('\','/'))" -C $taskRoot rev-parse HEAD).Trim()
+    $taskRevision=(& git -c 'safe.directory=*' -C $taskRoot rev-parse HEAD).Trim()
     if($LASTEXITCODE -ne 0){throw 'Source revision cannot be read.'}
-    Write-SdkText 'sources/source-manifest.json' (([ordered]@{schemaVersion=1;contract='engine-reference-sources-v1';sourceRevision=$taskRevision;sourceFingerprint=$taskSourceKey;scope='export-time workspace source snapshot; exact file hashes, may include uncommitted SDK tooling changes';files=$taskSourceFiles}) | ConvertTo-Json -Depth 8)
-    Write-SdkText 'sources/README.md' "# AI reference sources`n`nSource revision: $taskRevision`nSource fingerprint: $taskSourceKey`n`nThe exported file hashes identify the reference snapshot. Sources are not build inputs. Read the binary SDK manifest for the accepted DLLs; source edits do not change them.`n"
-    $taskReport.sourceFiles=$taskSourceFiles.Count
     $files=@(Get-SdkFiles $script:SdkOutput | Where-Object {-not $_.path.StartsWith('sources/',[StringComparison]::Ordinal)})
-    $manifest=[ordered]@{schemaVersion=1;contract='engine-binary-sdk-v1';sdkVersion='10.0.401';targetFramework='net10.0';runtimeIdentifier='win-x64';sourceRevision=$taskRevision;sourceFingerprint=$taskSourceKey;sourcesPath='sources';sourceManifestPath='sources/source-manifest.json';profiles=$taskProfiles;files=$files}
+    $manifest=[ordered]@{schemaVersion=1;contract='engine-binary-sdk-v1';sdkVersion='10.0.401';targetFramework='net10.0';runtimeIdentifier='win-x64';sourceRevision=$taskRevision;sourceFingerprint=$taskSourceKey;sourcesPath='sources';sourceManifestPath=$null;profiles=$taskProfiles;files=$files}
     Write-SdkText 'binary-sdk.json' ($manifest | ConvertTo-Json -Depth 12)
     & $taskDotnet (Join-Path $script:SdkOutput 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $script:SdkOutput
     if($LASTEXITCODE -ne 0){throw 'Exported SDK payload verification failed.'}

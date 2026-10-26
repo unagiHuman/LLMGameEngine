@@ -1,0 +1,225 @@
+{
+  "parent": "2aff1d335d0f705668b683f6e375226c1e1ac3c6",
+  "sourceChange": [
+    "src/Engine.Physics/Batched/BatchedConstraintSolver.Blocks.cs",
+    "src/Engine.Physics/Batched/BatchedConstraintSolver.cs"
+  ],
+  "pinning": {
+    "base": {
+      "sourceInputs": 225,
+      "sourceManifestSha256": "98af4f7000bbb3c7f75a07bf4fda3e41428bfecd53b4177dadd984a691b25cc4",
+      "productManifestSha256": "d12c835ac6aad01f14a379eaaf141e07f06a0a003bff1e72c2f502a92f0c43fa",
+      "physicsSha256": "f4daff6fd7b1ada4f0428fad53aede4643c930d3c66d71cc675f3b9af678a31f"
+    },
+    "reuse": {
+      "sourceInputs": 225,
+      "sourceManifestSha256": "735ebea0f106853e22e490755a06f28406092b52235fa0168d1810ab4d55c720",
+      "productManifestSha256": "268ea36bd3c61e97b5e7005ef083515929f327db6f87c7f8e0c0ac3d26fb7730",
+      "physicsSha256": "e5b644f8dde2577a1551ec9a8b1e840618ad91af2cc0981e1a5d9cbdd100b0c8"
+    }
+  },
+  "verification": {
+    "reports": 6,
+    "exactVerifyReport": true,
+    "statisticsFields": 24,
+    "verifyPrimaryTicks": 304,
+    "verifySuffixSteps": 208,
+    "costReplayTicksCompared": 384,
+    "timedSamples": 192,
+    "sameConsumerAndCore": true
+  },
+  "performance": [
+    {
+      "id": "joint-ragdoll1",
+      "baseMilliseconds": {
+        "n": 32,
+        "mean": 15.33295625,
+        "median": 17.11485,
+        "p95": 19.3902,
+        "maximum": 22.4633
+      },
+      "reuseMilliseconds": {
+        "n": 32,
+        "mean": 15.509215625,
+        "median": 17.86375,
+        "p95": 19.2922,
+        "maximum": 19.607
+      },
+      "meanChangePercent": 1.1495459331268831,
+      "allocatedBytes": {
+        "base": 2384992,
+        "reuse": 2393216
+      },
+      "collections": {
+        "base": [
+          0,
+          0,
+          0
+        ],
+        "reuse": [
+          0,
+          0,
+          0
+        ]
+      },
+      "processMeans": {
+        "cost-a1": 15.2897875,
+        "cost-b1": 15.7491,
+        "cost-b2": 15.26933125,
+        "cost-a2": 15.376125
+      }
+    },
+    {
+      "id": "joint-ragdoll4",
+      "baseMilliseconds": {
+        "n": 32,
+        "mean": 12.46253125,
+        "median": 12.393049999999999,
+        "p95": 13.7711,
+        "maximum": 19.5804
+      },
+      "reuseMilliseconds": {
+        "n": 32,
+        "mean": 13.709878125,
+        "median": 13.9998,
+        "p95": 16.5112,
+        "maximum": 21.2563
+      },
+      "meanChangePercent": 10.008776306980183,
+      "allocatedBytes": {
+        "base": 9146960,
+        "reuse": 9146984
+      },
+      "collections": {
+        "base": [
+          0,
+          0,
+          0
+        ],
+        "reuse": [
+          0,
+          0,
+          0
+        ]
+      },
+      "processMeans": {
+        "cost-a1": 11.98770625,
+        "cost-b1": 14.6459125,
+        "cost-b2": 12.77384375,
+        "cost-a2": 12.93735625
+      }
+    },
+    {
+      "id": "joint-chain43",
+      "baseMilliseconds": {
+        "n": 32,
+        "mean": 4.46654375,
+        "median": 4.49235,
+        "p95": 4.9941,
+        "maximum": 5.5232
+      },
+      "reuseMilliseconds": {
+        "n": 32,
+        "mean": 4.364190625,
+        "median": 4.4178999999999995,
+        "p95": 4.9489,
+        "maximum": 5.1703
+      },
+      "meanChangePercent": -2.2915509335378115,
+      "allocatedBytes": {
+        "base": 4197712,
+        "reuse": 4205904
+      },
+      "collections": {
+        "base": [
+          0,
+          0,
+          0
+        ],
+        "reuse": [
+          0,
+          0,
+          0
+        ]
+      },
+      "processMeans": {
+        "cost-a1": 4.33098125,
+        "cost-b1": 4.63875,
+        "cost-b2": 4.08963125,
+        "cost-a2": 4.60210625
+      }
+    }
+  ],
+  "cgroupDeltas": {
+    "base-verify": {
+      "usage_usec": 6935080,
+      "user_usec": 5107395,
+      "system_usec": 1827684,
+      "nice_usec": 0,
+      "nr_periods": 40,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "reuse-verify": {
+      "usage_usec": 6307419,
+      "user_usec": 4742560,
+      "system_usec": 1564859,
+      "nice_usec": 0,
+      "nr_periods": 39,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "cost-a1": {
+      "usage_usec": 2697226,
+      "user_usec": 2002631,
+      "system_usec": 694595,
+      "nice_usec": 0,
+      "nr_periods": 19,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "cost-b1": {
+      "usage_usec": 3094598,
+      "user_usec": 2257306,
+      "system_usec": 837292,
+      "nice_usec": 0,
+      "nr_periods": 21,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "cost-b2": {
+      "usage_usec": 2894169,
+      "user_usec": 2126454,
+      "system_usec": 767714,
+      "nice_usec": 0,
+      "nr_periods": 18,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "cost-a2": {
+      "usage_usec": 2807266,
+      "user_usec": 2085315,
+      "system_usec": 721951,
+      "nice_usec": 0,
+      "nr_periods": 19,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    }
+  },
+  "scope": "One independent-process ABBA, natural JIT/GC, Jobs4, 16 warm + 16 measured ticks per fixture. Linux CPU only. Save/statistics/quality evidence from untimed exact replay. No all-World, Rice, GPU, SDK or other ISA performance claim.",
+  "adopted": false,
+  "currentSourceVariant": "base",
+  "candidatePatchSha256": "361ea14563552e593ab189edabcf53fc055cc6ea337167dcad099639b0ffb89e"
+}

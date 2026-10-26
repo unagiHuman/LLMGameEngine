@@ -1,0 +1,33 @@
+# 稼働Bodyと密集接触の準備費用
+
+2026-10-09。[数千Body計画](../plans/physics-large-world-plan.md)の追加工程9。結果は[進捗](../plans/physics-large-world-progress.md)へ記録する。数値演算の順、反復数、容量、保存形式・fingerprint、外部Loadの完全検査を維持する。
+
+## Islandの成功結果
+
+Large WorldのMeshなし・Legacy無効時だけ、完全に作成できたIsland graphをowner私有の準備結果として保持する。元のContactsForを省略せず、接触の全検査が成功してから再利用を判断する。同じgeometry成功tokenは、空配列の共通参照とは別のidentityを持つ。
+
+tokenが変わった場合は、BodyのId／IsStatic、全Joint定義、完成contactの順序付きBodyA／BodyBを完全一致で照合する。graphが読む全入力が同じ場合だけ、union/find・GroupBy・並べ替え・BodyIds配列の再作成を省く。位置や接触点の変化だけで同じ接続関係を作り直す必要はない。接触が出現・消失して辺列が変わった場合は元のgraph作成へ戻る。旧Joint処理を先行させないwarm経路は、同じowner索引・Body数・成功済み全Joint witnessにより、その処理が例外を発生させず副作用もない場合に限定する。
+
+呼出元がcontactを渡す場合は、現在のprepared entryへの所属とSamePreparedPosesも確認する。古いcontactを後の姿勢へ使う証明にはしない。失敗したquery／graph作成は完成entryを採用しない。Fork／Loadはscratchなしから始め、public Islandsは各BodyIds／JointIdsを独立配列として返す。Sleep状態、wakeの条件、membership件数更新の順、QuietTicksと保存値を変えない。
+
+## 形状と姿勢の成功検査
+
+既存のTick／位置phase私有RigidBodyValidationReceiptに、完全Body検査の成功から派生した形状・姿勢の証明を使う。Definition、Position、Orientation、Geometryのexact参照、Static／Kinematic、yaw rate、angular velocity、Controller contextが全て同じ場合だけ再利用する。Currentなし・Legacy・いずれかの不一致は元の検査へ戻る。
+
+速度と角運動量はImpulseごとに変わるため、元の順に毎回boundsを検査する。strict angular検査が必要で角運動量が非ゼロなら、元の行列と逆慣性による三つの丸め付き変換と角速度上限検査を残す。deferred検査の成功をstrict角速度検査の成功と取り違えない。呼出元のStatic／Kinematic guardも毎回維持する。Rememberは全Core検査成功後だけで、失敗入力は証明にならない。ThreadStatic scope、nested復元、worker隔離、Disposeによる回収を維持する。
+
+## 摩擦の整数演算と慣性応答
+
+接触法線がraw値まで正確に±UnitX／UnitY／UnitZである場合だけ、接平面への射影を該当座標のゼロ化で行う。旧squareは2^64、非ゼロnumeratorはtangentAxis×2^64で、任意long入力についてInt128の範囲内となる。旧nearest-even除算は元の座標そのものを返し、そのchecked減算はゼロとなる。long.MinValueも旧Divideの専用分岐と同じ結果になる。任意法線、半径、Length、円錐へのClamp、Bound、Impulse適用は元の演算・例外順を維持する。単純Clampと異なる静止／動摩擦のMaterial Clampは同じ射影関数を使う。
+
+既存のphase／worker私有BodyMath preparationへ、最後の成功した入力Vectorと慣性応答を1組だけ保持する。full pose witnessとraw Vectorが同じ場合だけ再利用し、pose変更・scope終了で失効する。元のTranspose→Inverse→Rotationによる三つの丸め付き変換が全て成功してから採用し、失敗入力を成功証明にしない。Momentumの値に依存するOmegaの証明とは別に保持する。摩擦のy/y metric直後のx/y metricは同じ第2方向Vectorを使うため、その重複を省ける。
+
+## 必要な確認
+
+`eng/verify-physics-active-cost.ps1`は旧production `3032a9a` と候補を別の私有source mirrorへ固定する。同じdiagnosticを最小Sample closureだけへRelease CoreCLRでcompileし、raw source／product SHAを記録する。Refreshはdiagnosticだけを更新し、凍結productionを変更しない。
+
+public診断は自然Sleep、force／Impulse wake、接触によるIsland結合・分離、Trigger、両方向Fork、公開BodyIdsの所有、workersとmidpoint Load、基本Joint／Kinematicの旧fallback、後段ECS失敗・drain／retryを確認する。形状境界診断だけは内部scope／Validateの呼出をreflectionで行い、正規入力を使う。private証明やsnapshotの書換えは行わない。旧／新の保存・全event／compact delta hashと拒否診断を比較する。
+
+費用窓は4,000総Body中128／256稼働のraw World／Mutable Sessionと、64 Geometry Boxの1096接触一島を分ける。通常JIT・自然GC、timing無効、warm32／測定96Tick。保存・再開と全event照合は窓外の独立replayで行う。公開timing有効のwarm2／測定8Tickはphase診断専用で、性能改善率に使わない。host、描画、長期Play、一般4,000全稼働と64Hz認証はこの窓の対象外。
+
+形状・姿勢再利用とIsland graphだけの中間候補で5窓を実行した後、密集の時間改善がなかったため、摩擦射影と同Vector応答を追加した。密集1条件だけを旧版と再比較する。途中のreadonly参照引数候補は実測で悪化し、元のvalue引数へ戻した。旧版controlも大きく振れたため原因や通常実行の改善率は確定しない。最後のDenseFixed一組はTieredCompilation／TieredPGOを無効にした費用診断として扱い、通常Playとは区別する。中間結果も保持し、異なる窓やProductの改善率を合算しない。Projection診断は小さいpublic入力／signed axisのlong境界と、BodyMath scopeの反復・pose変更・失敗後retryを比較する。

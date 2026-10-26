@@ -1,0 +1,1393 @@
+{
+  "schema": 1,
+  "case": "column16",
+  "runtime": "NativeAOT",
+  "variant": "baseline",
+  "legacyPreparation": false,
+  "framework": ".NET 10.0.12",
+  "os": "Microsoft Windows 10.0.26200",
+  "architecture": "X64",
+  "processorCount": 16,
+  "dynamicCodeSupported": false,
+  "serverGc": false,
+  "vector128HardwareAccelerated": true,
+  "vector256HardwareAccelerated": false,
+  "avx2Supported": false,
+  "nativeAotTarget": "win-x64 default portable x64 instruction set; no IlcInstructionSet override",
+  "jitEnvironment": {
+    "DOTNET_TieredCompilation": null,
+    "COMPlus_TieredCompilation": null,
+    "DOTNET_TieredPGO": null,
+    "COMPlus_TieredPGO": null,
+    "DOTNET_TC_QuickJit": null,
+    "COMPlus_TC_QuickJit": null
+  },
+  "checks": [
+    "dense64-initial-codec",
+    "dense64-worker1-tick0",
+    "dense64-mid-fork-owner-held-worker1",
+    "dense64-mid-load-worker1",
+    "dense64-worker1-tick1",
+    "dense64-worker1-tick2",
+    "dense64-worker2-tick0",
+    "dense64-mid-fork-owner-held-worker2",
+    "dense64-mid-load-worker2",
+    "dense64-worker2-tick1",
+    "dense64-worker2-tick2",
+    "dense64-worker4-tick0",
+    "dense64-mid-fork-owner-held-worker4",
+    "dense64-mid-load-worker4",
+    "dense64-worker4-tick1",
+    "dense64-worker4-tick2",
+    "dense64-initial-fork-owner-held",
+    "dense64-moving-initial-codec",
+    "dense64-moving-worker1-tick0",
+    "dense64-moving-mid-fork-owner-held-worker1",
+    "dense64-moving-mid-load-worker1",
+    "dense64-moving-worker1-tick1",
+    "dense64-moving-worker1-tick2",
+    "dense64-moving-worker2-tick0",
+    "dense64-moving-mid-fork-owner-held-worker2",
+    "dense64-moving-mid-load-worker2",
+    "dense64-moving-worker2-tick1",
+    "dense64-moving-worker2-tick2",
+    "dense64-moving-worker4-tick0",
+    "dense64-moving-mid-fork-owner-held-worker4",
+    "dense64-moving-mid-load-worker4",
+    "dense64-moving-worker4-tick1",
+    "dense64-moving-worker4-tick2",
+    "dense64-moving-initial-fork-owner-held",
+    "rotated-unreferenced-initial-codec",
+    "rotated-unreferenced-worker1-tick0",
+    "rotated-unreferenced-mid-fork-owner-held-worker1",
+    "rotated-unreferenced-mid-load-worker1",
+    "rotated-unreferenced-worker1-tick1",
+    "rotated-unreferenced-worker1-tick2",
+    "rotated-unreferenced-worker2-tick0",
+    "rotated-unreferenced-mid-fork-owner-held-worker2",
+    "rotated-unreferenced-mid-load-worker2",
+    "rotated-unreferenced-worker2-tick1",
+    "rotated-unreferenced-worker2-tick2",
+    "rotated-unreferenced-worker4-tick0",
+    "rotated-unreferenced-mid-fork-owner-held-worker4",
+    "rotated-unreferenced-mid-load-worker4",
+    "rotated-unreferenced-worker4-tick1",
+    "rotated-unreferenced-worker4-tick2",
+    "rotated-unreferenced-initial-fork-owner-held",
+    "raw-contact-initial-codec",
+    "raw-contact-worker1-tick0",
+    "raw-contact-mid-fork-owner-held-worker1",
+    "raw-contact-mid-load-worker1",
+    "raw-contact-worker1-tick1",
+    "raw-contact-worker1-tick2",
+    "raw-contact-worker2-tick0",
+    "raw-contact-mid-fork-owner-held-worker2",
+    "raw-contact-mid-load-worker2",
+    "raw-contact-worker2-tick1",
+    "raw-contact-worker2-tick2",
+    "raw-contact-worker4-tick0",
+    "raw-contact-mid-fork-owner-held-worker4",
+    "raw-contact-mid-load-worker4",
+    "raw-contact-worker4-tick1",
+    "raw-contact-worker4-tick2",
+    "raw-contact-initial-fork-owner-held",
+    "joint-fallback-initial-codec",
+    "joint-fallback-worker1-tick0",
+    "joint-fallback-mid-fork-owner-held-worker1",
+    "joint-fallback-mid-load-worker1",
+    "joint-fallback-worker1-tick1",
+    "joint-fallback-worker1-tick2",
+    "joint-fallback-worker2-tick0",
+    "joint-fallback-mid-fork-owner-held-worker2",
+    "joint-fallback-mid-load-worker2",
+    "joint-fallback-worker2-tick1",
+    "joint-fallback-worker2-tick2",
+    "joint-fallback-worker4-tick0",
+    "joint-fallback-mid-fork-owner-held-worker4",
+    "joint-fallback-mid-load-worker4",
+    "joint-fallback-worker4-tick1",
+    "joint-fallback-worker4-tick2",
+    "joint-fallback-initial-fork-owner-held",
+    "box16-initial-codec",
+    "box16-worker1-tick0",
+    "box16-explicit-mode-kept-worker1-tick0",
+    "box16-mid-fork-owner-held-worker1",
+    "box16-mid-load-worker1",
+    "box16-worker1-tick1",
+    "box16-explicit-mode-kept-worker1-tick1",
+    "box16-worker1-tick2",
+    "box16-explicit-mode-kept-worker1-tick2",
+    "box16-worker2-tick0",
+    "box16-explicit-mode-kept-worker2-tick0",
+    "box16-mid-fork-owner-held-worker2",
+    "box16-mid-load-worker2",
+    "box16-worker2-tick1",
+    "box16-explicit-mode-kept-worker2-tick1",
+    "box16-worker2-tick2",
+    "box16-explicit-mode-kept-worker2-tick2",
+    "box16-worker4-tick0",
+    "box16-explicit-mode-kept-worker4-tick0",
+    "box16-mid-fork-owner-held-worker4",
+    "box16-mid-load-worker4",
+    "box16-worker4-tick1",
+    "box16-explicit-mode-kept-worker4-tick1",
+    "box16-worker4-tick2",
+    "box16-explicit-mode-kept-worker4-tick2",
+    "box16-initial-fork-owner-held",
+    "late-bound-contact-phase-before-drift-fault",
+    "late-bound-owner-held-worker0",
+    "late-bound-retry-worker0",
+    "late-bound-owner-held-worker1",
+    "late-bound-retry-worker1",
+    "late-bound-owner-held-worker2",
+    "late-bound-retry-worker2",
+    "late-bound-owner-held-worker4",
+    "late-bound-retry-worker4",
+    "contact-arithmetic-centered-sphere-support-row-present",
+    "contact-arithmetic-owner-held-worker0",
+    "contact-arithmetic-drained-retry-worker0",
+    "contact-arithmetic-owner-held-worker1",
+    "contact-arithmetic-drained-retry-worker1",
+    "contact-arithmetic-owner-held-worker2",
+    "contact-arithmetic-drained-retry-worker2",
+    "contact-arithmetic-owner-held-worker4",
+    "contact-arithmetic-drained-retry-worker4",
+    "column16-canonical-error-after-peer-drain-worker1",
+    "column16-canonical-error-after-peer-drain-worker2",
+    "column16-canonical-error-after-peer-drain-worker4"
+  ],
+  "failure": null,
+  "observations": [
+    {
+      "fixture": "dense64",
+      "workers": 1,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        898,
+        914,
+        1001,
+        1011
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "workers": 1,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        1004,
+        1030,
+        1036,
+        1024
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "workers": 1,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        1030,
+        1033,
+        1035,
+        1039
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "workers": 2,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        898,
+        914,
+        1001,
+        1011
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "workers": 2,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        1004,
+        1030,
+        1036,
+        1024
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "workers": 2,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        1030,
+        1033,
+        1035,
+        1039
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "workers": 4,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        898,
+        914,
+        1001,
+        1011
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "workers": 4,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        1004,
+        1030,
+        1036,
+        1024
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "workers": 4,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        1030,
+        1033,
+        1035,
+        1039
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "workers": 1,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        580,
+        281,
+        102,
+        54
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,7,8,9,10,11,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,30,31,32,33,34,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63",
+        "1,2,3,10,11,14,15,16,19,20,22,24,25,26,27,28,30,31,32,33,34,36,37,38,39,40,41,42,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,60,61,62,63"
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "workers": 1,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        32,
+        20,
+        24,
+        23
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,9,10,11,13,15,16,17,19,20,22,24,25,28,31,32,33,34,36,38,39,40,41,42,44,45,46,47,48,49,50,53,54,57,61",
+        "1,2,11,15,19,22,24,26,28,31,32,34,36,40,41,42,44,48,49,50,53,54,55,57,58",
+        "1,9,11,16,17,18,19,22,24,25,26,28,30,31,32,33,34,36,40,41,42,44,46,48,49,50,51,54,57,58",
+        "1,9,11,16,17,19,22,24,25,31,32,33,34,36,38,40,41,42,44,46,48,49,50,53,54,57,58,61"
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "workers": 1,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        25,
+        29,
+        30,
+        32
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,9,11,16,17,19,24,25,26,32,33,34,36,40,41,42,44,45,46,48,49,50,51,53,54,57,58,61",
+        "1,9,11,14,15,18,19,20,22,24,26,27,28,32,33,34,36,38,40,41,42,43,44,45,46,49,50,51,53,54,55,57,58,59,61,63",
+        "1,9,11,14,15,17,18,19,20,22,24,25,26,28,32,33,34,36,38,40,41,42,43,44,46,48,49,50,51,52,54,55,57,58,59,60,63",
+        "1,2,9,11,14,16,18,19,20,22,24,25,26,27,28,32,33,34,36,38,40,41,42,43,44,46,48,49,50,51,52,54,55,56,57,58,59,60"
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "workers": 2,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        580,
+        281,
+        102,
+        54
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,7,8,9,10,11,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,30,31,32,33,34,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63",
+        "1,2,3,10,11,14,15,16,19,20,22,24,25,26,27,28,30,31,32,33,34,36,37,38,39,40,41,42,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,60,61,62,63"
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "workers": 2,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        32,
+        20,
+        24,
+        23
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,9,10,11,13,15,16,17,19,20,22,24,25,28,31,32,33,34,36,38,39,40,41,42,44,45,46,47,48,49,50,53,54,57,61",
+        "1,2,11,15,19,22,24,26,28,31,32,34,36,40,41,42,44,48,49,50,53,54,55,57,58",
+        "1,9,11,16,17,18,19,22,24,25,26,28,30,31,32,33,34,36,40,41,42,44,46,48,49,50,51,54,57,58",
+        "1,9,11,16,17,19,22,24,25,31,32,33,34,36,38,40,41,42,44,46,48,49,50,53,54,57,58,61"
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "workers": 2,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        25,
+        29,
+        30,
+        32
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,9,11,16,17,19,24,25,26,32,33,34,36,40,41,42,44,45,46,48,49,50,51,53,54,57,58,61",
+        "1,9,11,14,15,18,19,20,22,24,26,27,28,32,33,34,36,38,40,41,42,43,44,45,46,49,50,51,53,54,55,57,58,59,61,63",
+        "1,9,11,14,15,17,18,19,20,22,24,25,26,28,32,33,34,36,38,40,41,42,43,44,46,48,49,50,51,52,54,55,57,58,59,60,63",
+        "1,2,9,11,14,16,18,19,20,22,24,25,26,27,28,32,33,34,36,38,40,41,42,43,44,46,48,49,50,51,52,54,55,56,57,58,59,60"
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        580,
+        281,
+        102,
+        54
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,7,8,9,10,11,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,30,31,32,33,34,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63",
+        "1,2,3,10,11,14,15,16,19,20,22,24,25,26,27,28,30,31,32,33,34,36,37,38,39,40,41,42,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,60,61,62,63"
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        32,
+        20,
+        24,
+        23
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,9,10,11,13,15,16,17,19,20,22,24,25,28,31,32,33,34,36,38,39,40,41,42,44,45,46,47,48,49,50,53,54,57,61",
+        "1,2,11,15,19,22,24,26,28,31,32,34,36,40,41,42,44,48,49,50,53,54,55,57,58",
+        "1,9,11,16,17,18,19,22,24,25,26,28,30,31,32,33,34,36,40,41,42,44,46,48,49,50,51,54,57,58",
+        "1,9,11,16,17,19,22,24,25,31,32,33,34,36,38,40,41,42,44,46,48,49,50,53,54,57,58,61"
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        25,
+        29,
+        30,
+        32
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,9,11,16,17,19,24,25,26,32,33,34,36,40,41,42,44,45,46,48,49,50,51,53,54,57,58,61",
+        "1,9,11,14,15,18,19,20,22,24,26,27,28,32,33,34,36,38,40,41,42,43,44,45,46,49,50,51,53,54,55,57,58,59,61,63",
+        "1,9,11,14,15,17,18,19,20,22,24,25,26,28,32,33,34,36,38,40,41,42,43,44,46,48,49,50,51,52,54,55,57,58,59,60,63",
+        "1,2,9,11,14,16,18,19,20,22,24,25,26,27,28,32,33,34,36,38,40,41,42,43,44,46,48,49,50,51,52,54,55,56,57,58,59,60"
+      ]
+    },
+    {
+      "fixture": "rotated-unreferenced",
+      "workers": 1,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 1,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000"
+      ]
+    },
+    {
+      "fixture": "rotated-unreferenced",
+      "workers": 1,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 1,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000"
+      ]
+    },
+    {
+      "fixture": "rotated-unreferenced",
+      "workers": 1,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 1,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000"
+      ]
+    },
+    {
+      "fixture": "rotated-unreferenced",
+      "workers": 2,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 1,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000"
+      ]
+    },
+    {
+      "fixture": "rotated-unreferenced",
+      "workers": 2,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 1,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000"
+      ]
+    },
+    {
+      "fixture": "rotated-unreferenced",
+      "workers": 2,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 1,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000"
+      ]
+    },
+    {
+      "fixture": "rotated-unreferenced",
+      "workers": 4,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 1,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000"
+      ]
+    },
+    {
+      "fixture": "rotated-unreferenced",
+      "workers": 4,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 1,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000"
+      ]
+    },
+    {
+      "fixture": "rotated-unreferenced",
+      "workers": 4,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 1,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000",
+        "17,37,1000000"
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 1,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 1,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 1,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 2,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 2,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 2,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 4,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 4,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 4,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    },
+    {
+      "fixture": "joint-fallback",
+      "workers": 1,
+      "tick": 0,
+      "velocityIslandJobs": 12,
+      "velocityJobRanges": 12,
+      "velocityColumnBodies": 6,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000"
+      ]
+    },
+    {
+      "fixture": "joint-fallback",
+      "workers": 1,
+      "tick": 1,
+      "velocityIslandJobs": 12,
+      "velocityJobRanges": 12,
+      "velocityColumnBodies": 6,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000"
+      ]
+    },
+    {
+      "fixture": "joint-fallback",
+      "workers": 1,
+      "tick": 2,
+      "velocityIslandJobs": 12,
+      "velocityJobRanges": 12,
+      "velocityColumnBodies": 6,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000"
+      ]
+    },
+    {
+      "fixture": "joint-fallback",
+      "workers": 2,
+      "tick": 0,
+      "velocityIslandJobs": 12,
+      "velocityJobRanges": 12,
+      "velocityColumnBodies": 6,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000"
+      ]
+    },
+    {
+      "fixture": "joint-fallback",
+      "workers": 2,
+      "tick": 1,
+      "velocityIslandJobs": 12,
+      "velocityJobRanges": 12,
+      "velocityColumnBodies": 6,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000"
+      ]
+    },
+    {
+      "fixture": "joint-fallback",
+      "workers": 2,
+      "tick": 2,
+      "velocityIslandJobs": 12,
+      "velocityJobRanges": 12,
+      "velocityColumnBodies": 6,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000"
+      ]
+    },
+    {
+      "fixture": "joint-fallback",
+      "workers": 4,
+      "tick": 0,
+      "velocityIslandJobs": 12,
+      "velocityJobRanges": 12,
+      "velocityColumnBodies": 6,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000"
+      ]
+    },
+    {
+      "fixture": "joint-fallback",
+      "workers": 4,
+      "tick": 1,
+      "velocityIslandJobs": 12,
+      "velocityJobRanges": 12,
+      "velocityColumnBodies": 6,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000"
+      ]
+    },
+    {
+      "fixture": "joint-fallback",
+      "workers": 4,
+      "tick": 2,
+      "velocityIslandJobs": 12,
+      "velocityJobRanges": 12,
+      "velocityColumnBodies": 6,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000",
+        "1,2,3,4,5,6,1000000"
+      ]
+    },
+    {
+      "fixture": "box16",
+      "workers": 1,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        898,
+        914,
+        1001,
+        1011
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    },
+    {
+      "fixture": "box16",
+      "workers": 1,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        1004,
+        1030,
+        1036,
+        1024
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    },
+    {
+      "fixture": "box16",
+      "workers": 1,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        1030,
+        1033,
+        1035,
+        1039
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    },
+    {
+      "fixture": "box16",
+      "workers": 2,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        898,
+        914,
+        1001,
+        1011
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    },
+    {
+      "fixture": "box16",
+      "workers": 2,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        1004,
+        1030,
+        1036,
+        1024
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    },
+    {
+      "fixture": "box16",
+      "workers": 2,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        1030,
+        1033,
+        1035,
+        1039
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    },
+    {
+      "fixture": "box16",
+      "workers": 4,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        898,
+        914,
+        1001,
+        1011
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    },
+    {
+      "fixture": "box16",
+      "workers": 4,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        1004,
+        1030,
+        1036,
+        1024
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    },
+    {
+      "fixture": "box16",
+      "workers": 4,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        1030,
+        1033,
+        1035,
+        1039
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000",
+        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,1000000"
+      ]
+    }
+  ],
+  "authorityHashes": {
+    "box16/initial": "f426ed0d8a338e6f1f3861264b25b778a1a5bf10dce1bba9c6ba81ce33476be1",
+    "box16/initial-contacts": "7a48e69da7122b6578cbc45827c6aa1f9dd28f96f1d140932a02e6bf6bb182ac",
+    "box16/tick0/contacts": "d02f87c7fdda6019c147161edf5b980ec91e48deadb8e9f2ba91828a4baca989",
+    "box16/tick0/events": "0676024f139c4b9e1bdbb1928893b0a65ff9611c5278625006f51e40042db751",
+    "box16/tick0/save": "f22827a330dfd94ea32dac92eb40c49fc78880b9447b9308e859e9518f1dec2a",
+    "box16/tick1/contacts": "d02f87c7fdda6019c147161edf5b980ec91e48deadb8e9f2ba91828a4baca989",
+    "box16/tick1/events": "19212ecc92ccab4b95b6dd4e09783db8023a54deadb860a625c07a4666307b70",
+    "box16/tick1/save": "a9321ea7e6cec59c7307badd030fc1822706a3c95ca9726abf6c1ca4afd5a8c5",
+    "box16/tick2/contacts": "d02f87c7fdda6019c147161edf5b980ec91e48deadb8e9f2ba91828a4baca989",
+    "box16/tick2/events": "ed92440326e45c4d8affd56d3c15d0b065aa6f3656f535fe3fae88b4a2f82099",
+    "box16/tick2/save": "fdad1390cc34d0477977ae0ae32c28d55f85f99700adebb095c922846da70733",
+    "contact-arithmetic/initial": "22138c3d52acc48f43ccd8a7270a143552e602f3290aa221ec8669c72c0b7062",
+    "contact-arithmetic/worker0/code": "DYNAMICS_IMPULSE_BOUNDS",
+    "contact-arithmetic/worker0/retry-events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "contact-arithmetic/worker0/retry-save": "1b6c7cf08bf677d871ba8b61a2a05c3ddeb91e2461cbfb902aa5ac95c07c16ca",
+    "contact-arithmetic/worker1/code": "DYNAMICS_IMPULSE_BOUNDS",
+    "contact-arithmetic/worker1/retry-events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "contact-arithmetic/worker1/retry-save": "1b6c7cf08bf677d871ba8b61a2a05c3ddeb91e2461cbfb902aa5ac95c07c16ca",
+    "contact-arithmetic/worker2/code": "DYNAMICS_IMPULSE_BOUNDS",
+    "contact-arithmetic/worker2/retry-events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "contact-arithmetic/worker2/retry-save": "1b6c7cf08bf677d871ba8b61a2a05c3ddeb91e2461cbfb902aa5ac95c07c16ca",
+    "contact-arithmetic/worker4/code": "DYNAMICS_IMPULSE_BOUNDS",
+    "contact-arithmetic/worker4/retry-events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "contact-arithmetic/worker4/retry-save": "1b6c7cf08bf677d871ba8b61a2a05c3ddeb91e2461cbfb902aa5ac95c07c16ca",
+    "dense64-moving/initial": "2d78f62290367b6de7a5c2943ee4e64b3638a866a8b7bdf656cd2f3d7dd41ec3",
+    "dense64-moving/initial-contacts": "7a48e69da7122b6578cbc45827c6aa1f9dd28f96f1d140932a02e6bf6bb182ac",
+    "dense64-moving/tick0/contacts": "d69c7d1b081d958ecf8c91f5497c961cd1d802963609111cd379828430d99dfa",
+    "dense64-moving/tick0/events": "733b13121d547a2c6317c16045ec6267cec8677ed610b50f0b2d6be4e2c1f829",
+    "dense64-moving/tick0/save": "0f582c38946720ad036581a84f0d80edfc607f51e4e040405149dc9e969c4c86",
+    "dense64-moving/tick1/contacts": "21040ed47b8426e2c15a78df86820196fde8fc2f0b015dbd5292d3177c86a4d5",
+    "dense64-moving/tick1/events": "d04ff277b0f85c145977a9fcbf0aef753f7f87bcd2f480bb2d1ef003989da7e0",
+    "dense64-moving/tick1/save": "4f77adf135f7b4eccb34bb23c5b2b83686980e5955f9a71b5cb8e61faf40fb75",
+    "dense64-moving/tick2/contacts": "384d7b08f49cf7cdd48ae9deee6d69cd97a72857ed234dae61e824f25718bf75",
+    "dense64-moving/tick2/events": "d14a1a988122cbc8bdffeb8c4f77840f4d0c14662306f920128d49b18954cae5",
+    "dense64-moving/tick2/save": "4cf2ab69e47027a12b3d438f12e240d2b9bc7341fc7c164128ffb77242b815f4",
+    "dense64/initial": "627d1e4b53eb75e3b9346f7e9bd95c1e27994035e9896e1bfb316f6f500fd77b",
+    "dense64/initial-contacts": "7a48e69da7122b6578cbc45827c6aa1f9dd28f96f1d140932a02e6bf6bb182ac",
+    "dense64/tick0/contacts": "d02f87c7fdda6019c147161edf5b980ec91e48deadb8e9f2ba91828a4baca989",
+    "dense64/tick0/events": "0676024f139c4b9e1bdbb1928893b0a65ff9611c5278625006f51e40042db751",
+    "dense64/tick0/save": "a63b1a471b0f108981cfa858f25b567b7c1f54ec83047fd36daf78a4aa0f4baf",
+    "dense64/tick1/contacts": "d02f87c7fdda6019c147161edf5b980ec91e48deadb8e9f2ba91828a4baca989",
+    "dense64/tick1/events": "19212ecc92ccab4b95b6dd4e09783db8023a54deadb860a625c07a4666307b70",
+    "dense64/tick1/save": "cd93b834449b29a6c3f7efbd2638f17f962f286904b664a0e30604058bbb1279",
+    "dense64/tick2/contacts": "d02f87c7fdda6019c147161edf5b980ec91e48deadb8e9f2ba91828a4baca989",
+    "dense64/tick2/events": "ed92440326e45c4d8affd56d3c15d0b065aa6f3656f535fe3fae88b4a2f82099",
+    "dense64/tick2/save": "ee32f8eaf818c4dfdbd6b02979f2b98a27d0fdc0f1ee7b2251a603fcbbe5ae7b",
+    "joint-fallback/initial": "b1489e2565384a0c3922bc85000ef893851b29755d5194badf564dd9834f62ea",
+    "joint-fallback/initial-contacts": "f64a77d26d27f37ab2ff2c609cfb96b428807f4f8c20fc1c8d39332334c16428",
+    "joint-fallback/tick0/contacts": "b224b821f342d62e0266a421bf728c7c9e2039ac08a61e5dd85c81e3fc8f3781",
+    "joint-fallback/tick0/events": "2d8370cde0d48a66ae8e1158b7bdadca74804b87e3aa21d00f098de91a1ba838",
+    "joint-fallback/tick0/save": "0f0d90b8ecd2610b71db7aabcbb3fda782d29b7c395f3bd79b5e7b806e18590a",
+    "joint-fallback/tick1/contacts": "b224b821f342d62e0266a421bf728c7c9e2039ac08a61e5dd85c81e3fc8f3781",
+    "joint-fallback/tick1/events": "fbaaa149f26bc6a7a06d5fe91f8391bd73895ab847a4df75e402193b59bce885",
+    "joint-fallback/tick1/save": "452b3dbb135d894fbd2afc17b6404c598c3a24759ca96cdcdc19981bbdd036ca",
+    "joint-fallback/tick2/contacts": "b224b821f342d62e0266a421bf728c7c9e2039ac08a61e5dd85c81e3fc8f3781",
+    "joint-fallback/tick2/events": "8330a8f0ed2682924e2d9d5119b881eafbc9d0f15607cee2ccea7d97de9ed463",
+    "joint-fallback/tick2/save": "61ed4727a85435ada1f10af14111a1ec36449db03b05c5ed3c1a09275d5fe215",
+    "late-bound/initial": "da7808b02e8c11fec46c30fc294c8375b668ab38c5b10188a0026a036fcc880f",
+    "late-bound/worker0/code": "DYNAMICS_BOUNDS",
+    "late-bound/worker0/retry-events": "dad67a7b41767c476631358a917921aa4eab3551ac3ba98a0c80b0dbaf5317d6",
+    "late-bound/worker0/retry-save": "6a62f4559ee84514449d2edcfa05c0d57b6de98388e6ffb8f4bfbbd2e8a6d03d",
+    "late-bound/worker1/code": "DYNAMICS_BOUNDS",
+    "late-bound/worker1/retry-events": "dad67a7b41767c476631358a917921aa4eab3551ac3ba98a0c80b0dbaf5317d6",
+    "late-bound/worker1/retry-save": "6a62f4559ee84514449d2edcfa05c0d57b6de98388e6ffb8f4bfbbd2e8a6d03d",
+    "late-bound/worker2/code": "DYNAMICS_BOUNDS",
+    "late-bound/worker2/retry-events": "dad67a7b41767c476631358a917921aa4eab3551ac3ba98a0c80b0dbaf5317d6",
+    "late-bound/worker2/retry-save": "6a62f4559ee84514449d2edcfa05c0d57b6de98388e6ffb8f4bfbbd2e8a6d03d",
+    "late-bound/worker4/code": "DYNAMICS_BOUNDS",
+    "late-bound/worker4/retry-events": "dad67a7b41767c476631358a917921aa4eab3551ac3ba98a0c80b0dbaf5317d6",
+    "late-bound/worker4/retry-save": "6a62f4559ee84514449d2edcfa05c0d57b6de98388e6ffb8f4bfbbd2e8a6d03d",
+    "raw-contact/initial": "8fa6bea887ce5e524a6df7374aa07f984aacf702bc38c28484afc0d7bcf4614e",
+    "raw-contact/initial-contacts": "18508df7b2dfc2485c929b934a567847b555e6d93216d4239217dfadf8d705bc",
+    "raw-contact/tick0/contacts": "0244a64ba1ec83326a4ff61b3e96a5be8e295eaf963a3929f9580da7b0cc41ee",
+    "raw-contact/tick0/events": "b7ec1cf7bd9ead8cb531123fc4191449b3721a80abce0c4d5db52e9c77614be6",
+    "raw-contact/tick0/save": "e57fa5f3967f35755244bd5e9d0febd3cc17fdc79523439cbf152533f5653e06",
+    "raw-contact/tick1/contacts": "0244a64ba1ec83326a4ff61b3e96a5be8e295eaf963a3929f9580da7b0cc41ee",
+    "raw-contact/tick1/events": "b4aef477b028aefbddbc524283ede8bfb3c1ab65a9fa6bbf676fbb53d2e76f88",
+    "raw-contact/tick1/save": "d604cacbbaade93df281502ff132d938b23ac7cc12f7e30d61e637c4504aea91",
+    "raw-contact/tick2/contacts": "0244a64ba1ec83326a4ff61b3e96a5be8e295eaf963a3929f9580da7b0cc41ee",
+    "raw-contact/tick2/events": "61087bf129740c8626e1823b5097adad249712395d06b1ae104bb6c343dd61f5",
+    "raw-contact/tick2/save": "4862df6c64a27603452b63e8b0cf33c549dd7fef34e3f10f03a63717fc93cb97",
+    "rotated-unreferenced/initial": "1d9f1bab2628558618cf4e60826527bfc4ce4225777978dac9536ae924c2013f",
+    "rotated-unreferenced/initial-contacts": "fcb2bb3b6499fd3906d175c8ea338283058147face0137b6b8a608e5516d48d7",
+    "rotated-unreferenced/tick0/contacts": "c7beb8cc292e7f1c1dbb80d539fa5e8ec76b6a76f72047fb56620b06e667c21d",
+    "rotated-unreferenced/tick0/events": "cc7034bd5a0339f7804384c67f91098e6122fd2c5e5a28ec254a90dd0ea35173",
+    "rotated-unreferenced/tick0/save": "849d0152e2b40eaf872921b1e77403fc37607ef87a1ba0cca3f926b1583d4782",
+    "rotated-unreferenced/tick1/contacts": "ec90584d05a953348554835257f636798eb8566ef07a580a13962a0b5477cfd7",
+    "rotated-unreferenced/tick1/events": "fac561599028de412f40311001b1d2795d19847413b7e50786e61fa70f3b12c1",
+    "rotated-unreferenced/tick1/save": "a5b822db0a5b0654dd9eb7e46864d210cd513ac88fff00a27985d00f12407a33",
+    "rotated-unreferenced/tick2/contacts": "65150e673e1047d98d9ff743040002632736171539f0d053bf8daa4904c3c00b",
+    "rotated-unreferenced/tick2/events": "6e308012ad9e4024d2578ea6d58edc58a3e14ba2d2a1331751ca18293347ddc2",
+    "rotated-unreferenced/tick2/save": "c967d7a2698db9b607052db68e56d1abc212c8edd940e41ca21b1065c5382a3a"
+  },
+  "actualColumnMemoHelperLinked": false,
+  "scope": "Step1 focused exact column-memory optimization. Dense/moving friction, rotated Geometry Box with shared static Body/Plane and unreferenced Bodies, raw contact, mixed Joint, explicit BoxPosition16 mode, actual helper equality properties, full Save/events/contact records, workers1/2/4, midpoint Load/Fork, late-bound held/retry, canonical wave failure after peer drain. No previous suite rerun.",
+  "status": "passed"
+}

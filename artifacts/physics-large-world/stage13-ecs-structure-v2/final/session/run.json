@@ -1,0 +1,64 @@
+{
+  "status": "passed",
+  "failure": null,
+  "action": "Session",
+  "variant": "Both",
+  "runtime": "CoreCLR",
+  "gitHead": "f4369c58348707d2c9a42d2a01f1440b67f1dd6b",
+  "baseline": "f4369c5",
+  "commands": [
+    {
+      "name": "CoreCLR-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage13-ecs-structure-v2\\baseline\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "session",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage13-ecs-structure-v2\\final\\session\\CoreCLR\\baseline\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 1494.4301
+    },
+    {
+      "name": "CoreCLR-candidate",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage13-ecs-structure-v2\\candidate\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "session",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "candidate",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage13-ecs-structure-v2\\final\\session\\CoreCLR\\candidate\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 1649.1348
+    }
+  ],
+  "results": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "report": "final/session/CoreCLR/baseline/result/report.json",
+      "reportSha256": "b2d901e6d1d4dd6b57dd99bbc41fc09dc8f6cdcce76d9e413f021ff14cc03232",
+      "productLedgerSha256": "985c1dd902a5dd8ff49bbcec0871278c4a362a6c1702d554542a2e4327305436",
+      "authorityEqual": true
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "report": "final/session/CoreCLR/candidate/result/report.json",
+      "reportSha256": "c3533e2196494589ff151bbb8e764db46ca19700ec72ac74ecd8229681d74f11",
+      "productLedgerSha256": "fb7d16ad1a7764ee4d1e1c42a777b3c6255e4b1c7b82761f0ef3924e43e59c55",
+      "authorityEqual": true
+    }
+  ],
+  "scope": "Sequential World CoreCLR/default portable x64 NativeAOT, immutable per-runtime ledgers. CoreCLR Verify precedes NativeAOT publish; separate Core-only Mutable session verifies physics+ECS jobs failure/retry. Four timing-OFF whole-Tick cost windows; optional Phase separately requested. Complete public snapshot/event hashes, fixed public-property counters and current-only linked pure-wave fault fixture. Legacy independent process policy. No forced GC/JIT overrides, concurrent measurement, Sample/SDK/GPU or prior broad suites."
+}

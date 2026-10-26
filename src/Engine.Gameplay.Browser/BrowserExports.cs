@@ -42,6 +42,9 @@ public static unsafe class BrowserExports
             game=candidate; frame=candidateFrame;
         });
     [UnmanagedCallersOnly(EntryPoint="engine_tick")] public static int Tick(int drive, int gate) => Attempt(() => (game ?? throw new GameException("BROWSER_NOT_INITIALIZED")).Tick(drive, gate!=0));
+    [UnmanagedCallersOnly(EntryPoint="engine_update")]
+    public static int Update(double timestampMilliseconds, int drive, int gate, int suspended)
+        => Attempt(() => (game ?? throw new GameException("BROWSER_NOT_INITIALIZED")).AdvanceFrame(timestampMilliseconds, drive, gate!=0, suspended!=0));
     [UnmanagedCallersOnly(EntryPoint="engine_action")] public static int Action(byte* action,int bytes,int value) => Attempt(() => { var result=(game ?? throw new GameException("BROWSER_NOT_INITIALIZED")).Action(Read(action,bytes),value); if(!result.Applied) throw new GameException(result.Code??"BROWSER_ACTION"); });
     [UnmanagedCallersOnly(EntryPoint="engine_frame")]
     public static nint Frame()
