@@ -18,8 +18,8 @@ public sealed class MaterialProgramLibrary
     {
         ArgumentNullException.ThrowIfNull(programs);
         DeviceBudget=deviceBudget;
-        if(programs.Count is <1 or >MaximumPrograms||deviceBudget is null&&(defaults?.Count??0)>MaximumMaterials)throw new RenderContractException("MATERIAL_PROGRAM_CAPACITY");
-        deviceBudget?.ValidateInput(checked((long)(defaults?.Count??0)*256));
+        if(programs.Count<1||deviceBudget is null&&(programs.Count>MaximumPrograms||(defaults?.Count??0)>MaximumMaterials))throw new RenderContractException("MATERIAL_PROGRAM_CAPACITY");
+        deviceBudget?.ValidateInput(checked((long)((defaults?.Count??0)+programs.Count)*256));
         this.programs=new(StringComparer.Ordinal);this.defaults=new(StringComparer.Ordinal);this.shadows=new(StringComparer.Ordinal);
         if((shadows?.Count??0)>1)throw new RenderContractException("RENDER_SHADOW_CAPACITY");
         foreach(var p in shadows??new Dictionary<string,RenderDirectionalShadow>()){if(p.Value is null||p.Key!=p.Value.Id)throw new RenderContractException("RENDER_SHADOW_ID");this.shadows.Add(p.Key,p.Value);}
@@ -33,6 +33,7 @@ public sealed class MaterialProgramLibrary
     public MaterialShaderPackage Package(string id)=>programs.TryGetValue(id,out var package)?package:throw new RenderContractException("MATERIAL_PROGRAM_MISSING");
     public void Validate(MaterialProgramBinding binding)
     {
+        if(binding.DeviceBudget is not null&&DeviceBudget is null)throw new RenderContractException("MATERIAL_LIBRARY_BUDGET_REQUIRED");
         MaterialShaderAuthoring.ValidateBinding(Package(binding.ProgramId).Fragment,binding);
         foreach(var map in binding.Shadows.Values)
             if(!shadows.TryGetValue(map.Id,out var declared)||declared.ContentSha256!=map.ContentSha256)throw new RenderContractException("RENDER_SHADOW_PRODUCER_REQUIRED");

@@ -15,8 +15,8 @@ public static class RenderDeferredPipelineJson
         ArgumentNullException.ThrowIfNull(definition); ArgumentNullException.ThrowIfNull(geometryReference); ArgumentNullException.ThrowIfNull(lightingReference); ArgumentNullException.ThrowIfNull(cubeReference);
         using var stream = new MemoryStream(); using (var writer = new Utf8JsonWriter(stream))
         {
-            writer.WriteStartObject(); writer.WriteNumber("schemaVersion", definition.Layers.Values.Any(l=>l.DefaultGeometry is not null) ? 5 : definition.Layers.Count > 0 ? 4 : definition.GuideStorage != RenderDeferredGuideStorage.Decoded || definition.Outputs.Values.Any(o=>o.Binding.Shadows.Count>0) ? 3 : definition.Outputs.Count == 0 ? 1 : 2);
-            if(definition.Layers.Count > 0 || definition.GuideStorage != RenderDeferredGuideStorage.Decoded || definition.Outputs.Values.Any(o=>o.Binding.Shadows.Count>0))writer.WriteString("guideStorage",definition.GuideStorage.ToString()); writer.WriteString("method", "deferred-v1");
+            writer.WriteStartObject(); writer.WriteNumber("schemaVersion",definition.DeviceBudget is not null?6: definition.Layers.Values.Any(l=>l.DefaultGeometry is not null) ? 5 : definition.Layers.Count > 0 ? 4 : definition.GuideStorage != RenderDeferredGuideStorage.Decoded || definition.Outputs.Values.Any(o=>o.Binding.Shadows.Count>0) ? 3 : definition.Outputs.Count == 0 ? 1 : 2);
+            if(definition.DeviceBudget is not null||definition.Layers.Count > 0 || definition.GuideStorage != RenderDeferredGuideStorage.Decoded || definition.Outputs.Values.Any(o=>o.Binding.Shadows.Count>0))writer.WriteString("guideStorage",definition.GuideStorage.ToString()); if(definition.DeviceBudget is{} policy){writer.WriteString("capability",MaterialShaderAuthoring.DeviceMaterialCapability);writer.WritePropertyName("budget");policy.WriteTo(writer);}writer.WriteString("method", "deferred-v1");
             writer.WriteString("id", definition.Id); writer.WriteString("sceneId", definition.SceneId); writer.WriteString("viewId", definition.ViewId);
             writer.WriteNumber("memoryBudget", definition.MemoryBudget); writer.WriteString("layoutHash", definition.DefaultGeometry.Layout.ContentSha256);
             void Geometry(RenderGBufferPackage package) { writer.WriteStartObject(); writer.WriteString("path", geometryReference(package)); writer.WriteString("hash", package.Manifest.CacheKey); writer.WriteEndObject(); }
@@ -24,7 +24,7 @@ public static class RenderDeferredPipelineJson
             foreach (var program in definition.GeometryPrograms.OrderBy(p => p.Key, StringComparer.Ordinal)) { writer.WritePropertyName(program.Key); Geometry(program.Value); }
             writer.WriteEndObject(); writer.WriteStartObject("lighting"); writer.WriteString("path", lightingReference(definition.Lighting)); writer.WriteString("hash", definition.Lighting.Manifest.CacheKey); writer.WriteEndObject();
             if (definition.Guides is { } guides) { writer.WriteStartObject("guides"); writer.WriteString("path", lightingReference(guides)); writer.WriteString("hash", guides.Manifest.CacheKey); writer.WriteEndObject(); }
-            if (definition.Layers.Count > 0 || definition.Outputs.Count != 0 || definition.GuideStorage != RenderDeferredGuideStorage.Decoded)
+            if (definition.DeviceBudget is not null||definition.Layers.Count > 0 || definition.Outputs.Count != 0 || definition.GuideStorage != RenderDeferredGuideStorage.Decoded)
             {
                 writer.WriteStartObject("outputs");
                 foreach(var o in definition.Outputs.OrderBy(p=>p.Key,StringComparer.Ordinal))
@@ -34,7 +34,7 @@ public static class RenderDeferredPipelineJson
                 }
                 writer.WriteEndObject();
             }
-            if (definition.Layers.Count > 0)
+            if (definition.DeviceBudget is not null||definition.Layers.Count > 0)
             {
                 writer.WriteStartObject("layers");
                 foreach (var layer in definition.Layers.OrderBy(p => p.Key, StringComparer.Ordinal))
@@ -79,10 +79,11 @@ public static class RenderDeferredPipelineJson
             if(version>=2)fields=[..fields,"outputs"];
             if(version>=3)fields=[..fields,"guideStorage"];
             if(version>=4)fields=[..fields,"layers"];
+            RenderBudgetPolicy? deviceBudget=null;if(version==6){fields=[..fields,"capability","budget"];if(root.GetProperty("capability").GetString()!=MaterialShaderAuthoring.DeviceMaterialCapability)throw new RenderContractException("DEFERRED_PIPELINE_JSON_VERSION");deviceBudget=RenderBudgetPolicy.Read(root.GetProperty("budget"));}
             Fields(root,fields);
-            if (version is not (1 or 2 or 3 or 4 or 5) || Text(root, "method") != "deferred-v1") throw new RenderContractException("DEFERRED_PIPELINE_JSON_VERSION");
+            if (version is not (1 or 2 or 3 or 4 or 5 or 6) || Text(root, "method") != "deferred-v1") throw new RenderContractException("DEFERRED_PIPELINE_JSON_VERSION");
             RenderGBufferPackage Geometry(JsonElement value) { Fields(value, "path", "hash"); var package = geometryResolver(Text(value, "path")); if (package.Manifest.CacheKey != Text(value, "hash")) throw new RenderContractException("DEFERRED_PIPELINE_GEOMETRY_HASH"); return package; }
-            var geometry = Geometry(root.GetProperty("defaultGeometry")); var programs = new Dictionary<string, RenderGBufferPackage>(StringComparer.Ordinal); var entries = root.GetProperty("geometryPrograms"); Object(entries, MaterialProgramLibrary.MaximumPrograms);
+            var geometry = Geometry(root.GetProperty("defaultGeometry")); var programs = new Dictionary<string, RenderGBufferPackage>(StringComparer.Ordinal); var entries = root.GetProperty("geometryPrograms"); Object(entries,deviceBudget is null?MaterialProgramLibrary.MaximumPrograms:(int)Math.Min(deviceBudget.InputBytes/256,int.MaxValue));
             foreach (var entry in entries.EnumerateObject()) programs.Add(entry.Name, Geometry(entry.Value));
             var lightingValue = root.GetProperty("lighting"); Fields(lightingValue, "path", "hash"); var lighting = lightingResolver(Text(lightingValue, "path"));
             if (lighting.Manifest.CacheKey != Text(lightingValue, "hash")) throw new RenderContractException("DEFERRED_PIPELINE_LIGHTING_HASH");
@@ -103,7 +104,7 @@ public static class RenderDeferredPipelineJson
                 }
             }
             var layers = new Dictionary<string, RenderDeferredLayerDefinition>(StringComparer.Ordinal);
-            if (version >= 4)
+            if (version >= 4&&version!=6||version==6&&root.GetProperty("layers").EnumerateObject().Any())
             {
                 var layerValues = root.GetProperty("layers"); Object(layerValues, RenderDeferredLayerDefinition.MaximumLayers);
                 if (!layerValues.EnumerateObject().Any()) throw new RenderContractException("DEFERRED_PIPELINE_JSON_SCHEMA");
@@ -121,15 +122,15 @@ public static class RenderDeferredPipelineJson
                     if(ownGeometry)
                     {
                         layerDefault=Geometry(layerGeometry);layerPrograms=new(StringComparer.Ordinal);
-                        var layerProgramValues=layer.Value.GetProperty("geometryPrograms");Object(layerProgramValues,MaterialProgramLibrary.MaximumPrograms);
+                        var layerProgramValues=layer.Value.GetProperty("geometryPrograms");Object(layerProgramValues,deviceBudget is null?MaterialProgramLibrary.MaximumPrograms:(int)Math.Min(deviceBudget.InputBytes/256,int.MaxValue));
                         foreach(var program in layerProgramValues.EnumerateObject())layerPrograms.Add(program.Name,Geometry(program.Value));
                     }
                     layers.Add(layer.Name, new(layer.Name, new(mode, ids.EnumerateArray().Select(v => v.GetUInt32())), package,
-                        RenderGBufferLightingBindingJson.Read(layer.Value.GetProperty("binding"), baseDirectory, cubeResolver),layerDefault,layerPrograms));
+                        RenderGBufferLightingBindingJson.Read(layer.Value.GetProperty("binding"), baseDirectory, cubeResolver),layerDefault,layerPrograms,deviceBudget));
                 }
             }
-            if((version==5)!=layers.Values.Any(l=>l.DefaultGeometry is not null))throw new RenderContractException("DEFERRED_PIPELINE_JSON_VERSION");
-            return new(Text(root, "id"), Text(root, "sceneId"), Text(root, "viewId"), geometry, lighting, binding, programs, root.GetProperty("memoryBudget").GetInt64(), guides, outputs, version>=3&&Enum.TryParse<RenderDeferredGuideStorage>(Text(root,"guideStorage"),false,out var storage)&&Enum.IsDefined(storage)?storage:version>=3?throw new RenderContractException("DEFERRED_GUIDE_STORAGE"):RenderDeferredGuideStorage.Decoded, layers);
+            if(version!=6&&(version==5)!=layers.Values.Any(l=>l.DefaultGeometry is not null))throw new RenderContractException("DEFERRED_PIPELINE_JSON_VERSION");
+            return new(Text(root, "id"), Text(root, "sceneId"), Text(root, "viewId"), geometry, lighting, binding, programs, root.GetProperty("memoryBudget").GetInt64(), guides, outputs, version>=3&&Enum.TryParse<RenderDeferredGuideStorage>(Text(root,"guideStorage"),false,out var storage)&&Enum.IsDefined(storage)?storage:version>=3?throw new RenderContractException("DEFERRED_GUIDE_STORAGE"):RenderDeferredGuideStorage.Decoded, layers,deviceBudget);
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException or ArgumentException)
         { throw new RenderContractException("DEFERRED_PIPELINE_JSON_SCHEMA"); }

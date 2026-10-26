@@ -114,7 +114,7 @@ public static partial class VulkanRenderAuthoring
             var result = builder.Build(colors[declaration.OutputResource]);
             if(deferred is not null)result=new(result.Passes,result.OutputResource,result.Histories,result.Buffers,result.StorageBufferBudget,result.Images,result.ResourceProfile,result.GeometryInputs,result.MaterialInputs,result.BudgetPolicy){Deferred=deferred};
             var shadows=declaration.InspectShadows().ToDictionary(s=>s.Id,s=>s.Definition,StringComparer.Ordinal);
-            return new(true, result, materialPackages.Count == 0 && shadows.Count==0 ? null : new MaterialProgramLibrary(materialPackages,shadows:shadows), [], cooker.CookCount - cooked, cooker.CacheHits - hits);
+            return new(true, result, materialPackages.Count == 0 && shadows.Count==0 ? null : new MaterialProgramLibrary(materialPackages,defaults:null,shadows:shadows,deviceBudget:declaration.ResourceProfile==RenderAuthoringResourceProfile.DeviceBudget?declaration.BudgetPolicy:null), [], cooker.CookCount - cooked, cooker.CacheHits - hits);
         }
         catch (Exception error) when (error is ShaderBuildException or RenderContractException or IOException
             or InvalidDataException or InvalidOperationException or ArgumentException or OperationCanceledException)

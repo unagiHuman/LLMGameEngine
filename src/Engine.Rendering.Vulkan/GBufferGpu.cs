@@ -69,7 +69,7 @@ public sealed unsafe partial class ForwardRenderer
         if(memoryBudget is <1048576 or >268435456)throw new RenderContractException("GBUFFER_MEMORY_BUDGET");
         MatchGBufferPackage(defaultPackage,_defaultMaterialPackage);
         var named=programs is null?new Dictionary<string,RenderGBufferPackage>(StringComparer.Ordinal):new(programs,StringComparer.Ordinal);
-        if(named.Count>MaterialProgramLibrary.MaximumPrograms)throw new RenderContractException("GBUFFER_PROGRAM_CAPACITY");
+        if(ActiveDeviceBudget is null&&named.Count>MaterialProgramLibrary.MaximumPrograms)throw new RenderContractException("GBUFFER_PROGRAM_CAPACITY");
         foreach(var pair in named)
         {
             if(_materialProgramLibrary is null||!_materialProgramLibrary.Programs.TryGetValue(pair.Key,out var material))throw new RenderContractException("GBUFFER_MATERIAL_PROGRAM");
