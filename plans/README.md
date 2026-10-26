@@ -1,3 +1,5 @@
+2026-10-26：[LLM skeleton v5](engine-llm-skeleton-v5-progress.md)を追加。汎用骨組み→1コマンド確認→評価ハーネス版更新の順に実装・確認。
+
 2026-10-26: [LLM burden v3](engine-llm-burden-v3-progress.md) items1–7; implementation, primary checks and published SDK evidence are in the dedicated report.
 
 2026-10-25：[ミニゲーム評価校正・隔離runner](llm-minigame-calibration-progress.md)を追加。公開SDKで参照5本全10case・GPU／通常入力、負例5本、sandboxダミー通しを確認。参照解答は独立branch、実LLM run0。

@@ -22,6 +22,7 @@ PowerShell wrapper には PowerShell 7 が必要。`.NET SDK 10.0.401` は利用
 
 | `new-game.ps1 -Template` | templateId | template schemaVersion |
 |---|---|---:|
+| `game-skeleton` | `game-skeleton-v1` | 35 |
 | `gravity-gate` | `gravity-gate-public-sdk-v1` | 1 |
 | `gravity-gate-development` | `gravity-gate-public-sdk-development-v2` | 2 |
 | `physics-walk` | `physics-walk-v1` | 3 |

@@ -1,3 +1,5 @@
+2026-10-26：[骨組みv5](../engine-llm-skeleton-v5-progress.md)項目1。課題を含まないgame-skeleton既定、作者15行のGameRules、64Hz／入力端／HUD／保存／Inspect／offscreen Capture、任意Physicsとproduction previewを追加。主要確認と統合・公開の結果は専用報告を参照。旧template・上限・チェックは維持。
+
 2026-10-26：第1段階DのGPU選択修正。確認側はvendor・種別・実ドライバー名・UUIDで選択し、製品側は実ドライバーを優先する。明示indexと設計の実機値は維持。検証と公開結果は [D進捗](../engine-limits-phase1d-progress.md#2026-10-26gpu選択の番号依存を修正) と共通rootの artifacts/engine-limits-phase1d-gpuselect-last-message.md を参照。
 
 2026-10-26：[負担軽減v4](../engine-llm-burden-v4-progress.md)の作業指示1〜5を順に実装。署名検索、正式30秒枠selfcheckとmanifest v6、汎用Window入力／Inspect receipt、独立QUICKSTART、Text advice保持／物理診断重複縮小。主要確認・engine統合／SDK公開の証拠は[報告](../../artifacts/engine-llm-burden-v4/report.md)を参照。課題・replay・期待値・上限は保持、新LLM runなし。
