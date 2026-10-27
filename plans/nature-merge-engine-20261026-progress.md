@@ -1,7 +1,7 @@
 # natureへのengine取り込み（2026-10-26）
 
 [作業指示](nature-merge-engine-20261026-workorder.md)に従う。作業branchは`codex/nature-quality`、場所は`artifacts/worktrees/nature`。
-**merge・SDK準備済み。CoreCLR Build／実行／新しいnear・far画像はGPU・Build排他待ちで未確認。作業指示全体の完了ではない。**
+**2026-10-28にWindows CoreCLRの生成・Build・実行と近遠6camera／短い移動の確認を完了。写実画質と全frame 60FPSは引き続き未受理。**
 
 ## mergeと保持判断
 
@@ -30,7 +30,7 @@ SDK検査成功：既存1,466 payloadをhash確認して保持、v3の15fileを�
 証拠は`published-engine.json`、`sdk.provenance.json`、`sdk-summary.json`、`sdk-export.log`。
 これは配布payloadの検査であり、新engineでのゲームBuild・描画成功を意味しない。
 
-## 排他待ちと残る通常確認
+## 2026-10-26時点の排他待ちと確認計画
 
 着手前に`codex exec`／`dotnet`／`MSBuild`、ゲーム・Pythonプロセスと`nvidia-smi`を確認した。
 他セッションのミニゲーム校正はm2からm3へ進み、Build処理を観測。
@@ -71,3 +71,30 @@ SDK／製品／cache／GIF／生計測／待機ログはcommit対象に含めな
 指定の`run-validation.ps1`を起動し、空きを待った。今回のCoreCLR生成・Build・実行、180 Present、6camera・短い移動のCaptureは**未開始**で、結果画像も未生成。
 旧画像の再確認は新旧比較の完了を意味しない。GPUの利用が終わった後、スクリプトを再開し、結果と目視比較をこの文書へ追記する。
 予算・検査・Sample C#の変更はない。push・既存engine作業フォルダ変更・root branch切替・新規subst作成もない。
+
+## 2026-10-28 CoreCLR検証と画像比較
+
+開始前に別の`codex exec`、`dotnet`／`MSBuild`／`slangc`、Python CUDA演算がないことをprocess一覧と`nvidia-smi`で確認した。GPUに表示された他のprocessはWindows／通常のデスクトップであり、Python CUDAはなかった。
+`run-validation.ps1`から`eng/verify-nature-tree-quality-v3-sdk.ps1 -Runtimes CoreCLR`を実行。固定公開SDK `3fd1900`＋v3 presetを、sourceなし・新規package／CLI cacheから生成・Build・実行した。
+Buildは警告0・エラー0、Host 31／Scene 111条件成功、gameのC# 9file・Engine ProjectReference 0・7配布DLL参照を確認。予算による拒否は発生せず、Sample C#・予算・検査・baselineの変更はない。
+
+RTX 4070 Laptop GPUでWindows self-testは180 Present成功。renderer 544生成／544回収、presenter 23／23、handle 9／9、通常readback 0。草の配置・選別、風と影、無効候補での旧状態保持も検証scriptの条件を通過した。`consumer/report.json`、`consumer/CoreCLR-verification.json`、`consumer/CoreCLR-verification.json.scene.json`、`windows/CoreCLR/window.json`を証拠rootに保存した。
+
+撮影補助projectの初回Buildは、生成ゲームで使う`AllowUnsafeBlocks`が補助projectに欠け、`CS0227`で失敗した。失敗原本`review-build.log`は保持。補助projectとローカルの撮影scriptに同じ設定を加え、補助projectのみ再Buildして警告0・エラー0となった。検証対象のgame、engine、判定値は変更していない。指定script全体の初回終了コードはこの補助Build失敗により1であり、その後の補助Build・撮影を個別に再開した。成功済みのCoreCLR検証を再実行していない。
+
+同じRTX・CoreCLR、1920×1080、露出1、Tick0、Historyなしで、旧`matched-finite/current/`と同じcamera／樹木28・座標を使用。6cameraの形・葉房・草・陰影を旧画像とそれぞれ目視比較し、変更点は見つからなかった。PNGのSHA256も6組すべて同一であり、差の原因調査は不要。camera座標・角度・対象樹木・草／樹木pixel数も旧記録と一致した。これは対象条件での一致であり、他camera／環境での全画素一致や写実品質の受理を意味しない。
+
+今回の各画像（基点は`artifacts/nature-merge-engine-20261026/run-082808/`）：
+
+| camera | 今回の画像 |
+|---|---|
+| near | [matched/near.png](../artifacts/nature-merge-engine-20261026/run-082808/matched/near.png) |
+| middle | [matched/middle.png](../artifacts/nature-merge-engine-20261026/run-082808/matched/middle.png) |
+| far | [matched/far.png](../artifacts/nature-merge-engine-20261026/run-082808/matched/far.png) |
+| window-move | [matched/window-move.png](../artifacts/nature-merge-engine-20261026/run-082808/matched/window-move.png) |
+| tree-close | [matched/tree-close.png](../artifacts/nature-merge-engine-20261026/run-082808/matched/tree-close.png) |
+| tree-side | [matched/tree-side.png](../artifacts/nature-merge-engine-20261026/run-082808/matched/tree-side.png) |
+
+短い横移動と風は24 Presentし、途中`matched/move-00.png`／`move-06.png`／`move-12.png`／`move-18.png`を旧v3とそれぞれ目視比較、4組とも同一hash。連続録画や全frameの時間品質検査ではない。撮影renderer 542生成／542回収、handle 9／9。各画像hashと条件の照合は`comparison-summary.json`、実撮影条件は`matched/conditions.json`。
+
+近景の広いcard面・尖端・穴と上部の疎らさ、草proxy・根元反復、subpixel／時間品質の既知課題は残る。NativeAOT／WASM／Chrome、他OS／GPU、長期性能・全frame 60FPSは今回未確認。新規substは作成せず、既存`V:`は変更していない。push・engine作業フォルダ変更・root checkoutのbranch切替は行っていない。

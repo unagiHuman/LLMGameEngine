@@ -2,6 +2,8 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-10-28：engine `3fd1900`統合後の樹木v3をWindows CoreCLRで確認。sourceなしSDKから生成・Build・Host31／Scene111条件、180 Presentと全回収が成功。旧v3と同条件の6camera・短い移動4枚は目視差なし、10組のPNG hash同一。撮影補助projectのunsafe設定不足を修正して撮影を再開し、失敗原本を保持。Sample・予算・baseline変更なし。既知のcard面・草proxy・時間品質、写実画質・全frame 60FPSは未受理。[進捗](../nature-merge-engine-20261026-progress.md#2026-10-28-coreclr検証と画像比較)。
+
 2026-10-27：樹木v3のengine merge後のCoreCLR／6camera確認を再開。別セッションのCUDA学習が実際にGPUを使用していたため、指定スクリプトは排他待ち。Build・実行・描画比較は未開始で、予算変更・画質受理なし。[進捗](../nature-merge-engine-20261026-progress.md#2026-10-27-再開時の排他待ち)。
 
 2026-10-26：最新engine `3fd1900`をnatureへmerge（`381d5c6`、衝突0）。AGENTSはengineを基準に自然v3行のみ保持し、共通SDK更新とv3 preset追加、nature固有文書・Sampleを保持。公開SDKの既存1,466payload＋v3の15file／33profileの検査成功。v3専用exporterはsource snapshot非配布SDKへ対応。Sample C#・予算変更なし。他セッションのCUDA学習・評価とミニゲームBuildのためCoreCLR Build／実行・近遠Captureは排他待ちで未確認、完了・画質受理とはしない。push・engine作業フォルダ変更・root branch切替・subst作成なし。[取り込み進捗](../nature-merge-engine-20261026-progress.md)。
