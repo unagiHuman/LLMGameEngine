@@ -2,6 +2,8 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-10-27：樹木v3のengine merge後のCoreCLR／6camera確認を再開。別セッションのCUDA学習が実際にGPUを使用していたため、指定スクリプトは排他待ち。Build・実行・描画比較は未開始で、予算変更・画質受理なし。[進捗](../nature-merge-engine-20261026-progress.md#2026-10-27-再開時の排他待ち)。
+
 2026-10-26：最新engine `3fd1900`をnatureへmerge（`381d5c6`、衝突0）。AGENTSはengineを基準に自然v3行のみ保持し、共通SDK更新とv3 preset追加、nature固有文書・Sampleを保持。公開SDKの既存1,466payload＋v3の15file／33profileの検査成功。v3専用exporterはsource snapshot非配布SDKへ対応。Sample C#・予算変更なし。他セッションのCUDA学習・評価とミニゲームBuildのためCoreCLR Build／実行・近遠Captureは排他待ちで未確認、完了・画質受理とはしない。push・engine作業フォルダ変更・root branch切替・subst作成なし。[取り込み進捗](../nature-merge-engine-20261026-progress.md)。
 
 2026-10-26：[N2 樹木品質v3](plans/nature-tree-quality-progress.md#v3-修正工程2026-10-25)を追加。c8a3859からcodex/nature-quality／nature worktreeへ分離。9層の段高・枝数4〜6／詳細1・半径／垂れをseedで揺らし、非共面の葉房・灰褐色の樹皮ridgeと根張りを追加。415／433／421三角形／木、針葉被覆40.173→43.848%。遠景Tick0のpow定義域拒否を作者UV clampで修正し、旧Sample28file／SDK1297payload・Population v6／草18432候補・影削減／compaction／全予算を保持。SDK33profile／1312payload、Sourceなし3空cacheの3Runtime各142条件、両Windows180Present・12PNG組同byte・全回収、実Chrome23＋Scene111・GPU0／audio closed。同一Chrome process・Tick0・10秒待機・Intel880×424のstage中央値はv2近14.352／遠13.042→v3近13.107／遠11.928ms（-8.68／-8.54%）。比較6camera・実写／移動を確認。近景card面・尖端・穴と上部の疎らさ、草proxy・時間品質／Hi-Z／streaming／N3以後を残し、写実品質と全frame60FPSは未受理。試遊eng/play-nature-tree-quality.ps1（Web8911）。push・mergeなし。

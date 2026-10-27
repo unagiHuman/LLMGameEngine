@@ -59,3 +59,15 @@ root checkoutは開始時`codex/tidal-foam-texture`、engineは`3fd1900`のま�
 新しいworktree・subst driveは作っていない。既存の`V:`割当は変更しない。
 作業指示書`plans/nature-merge-engine-20261026-workorder.md`は開始時から未追跡で、そのまま保持・stageしない。
 SDK／製品／cache／GIF／生計測／待機ログはcommit対象に含めない。
+
+## 2026-10-27 再開時の排他待ち
+
+ユーザーの再開指示を受け、`codex/nature-quality`の状態と待機スクリプト、旧v3画像・撮影条件を再確認した。
+`artifacts/worktrees/engine`は進んでいたが、今回の対象はmerge済みの`3fd1900`とその公開SDKを固定している。
+他セッションの`d009_train.py --torch-device cuda`（PID 2668）はRTX 4070 Laptop GPUを保持して実行中だった。
+8秒間のCPU時間は約3.53秒増加し、`nvidia-smi pmon`でもGPU演算を観測した。単に終了済みの待機processとは扱えない。
+6つの学習環境processも存在した。これらのprocessの停止や変更はしていない。
+
+指定の`run-validation.ps1`を起動し、空きを待った。今回のCoreCLR生成・Build・実行、180 Present、6camera・短い移動のCaptureは**未開始**で、結果画像も未生成。
+旧画像の再確認は新旧比較の完了を意味しない。GPUの利用が終わった後、スクリプトを再開し、結果と目視比較をこの文書へ追記する。
+予算・検査・Sample C#の変更はない。push・既存engine作業フォルダ変更・root branch切替・新規subst作成もない。
