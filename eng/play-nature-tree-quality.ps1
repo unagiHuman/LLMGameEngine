@@ -2,7 +2,7 @@
 param([ValidateSet('CoreCLR','NativeAOT','Wasm')][string]$Runtime='Wasm',[int]$Port=8911,
     [string]$ConsumerReport='',[switch]$SelfTest)
 $ErrorActionPreference='Stop';$taskRoot=Split-Path $PSScriptRoot -Parent
-if(-not$ConsumerReport){$ConsumerReport='artifacts/instant-game-nature-tree-quality-v3-20261025/consumer-finite/report.json'}
+if(-not$ConsumerReport){$ConsumerReport='artifacts/nature-tree-quality-v4/stage3-work/sdk-consumer/report.json'}
 . (Join-Path $PSScriptRoot 'sdk-consumer-report.ps1')
 $taskReportPath=if([IO.Path]::IsPathRooted($ConsumerReport)){[IO.Path]::GetFullPath($ConsumerReport)}else{Join-Path $taskRoot $ConsumerReport};$taskReport=Read-SdkConsumerReport -Path $taskReportPath
 if($taskReport.status-cne'passed'){throw 'Verified Source-free consumer required'}

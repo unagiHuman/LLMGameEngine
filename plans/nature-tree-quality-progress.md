@@ -431,3 +431,11 @@ N:はnature worktreeだけを参照する短いpathとして用意し、NativeAO
 残務はcard面・尖端・穴と上部の疎らさ、枝階層の形／風、樹皮細密化・透過、草proxy／根元反復、subpixel／Motion／Temporal、Hi-Z／streaming、N3以後／49カテゴリ。
 Hi-Zの遮蔽率と実装費は今回測定しておらず、影側も費用を持つためcamera側のHi-Zで削れる量を仮定しない。
 全旧suite・clone／CI・他OS／GPU・長期／全frame性能は、作者Sample変更に絞る通常確認方針に従って省略する。
+
+## v4 修正工程（2026-10-28）
+
+`codex/nature-quality`／nature worktree で段階1〜3を実施。主枝に沿う小枝房、各段の内側房、先細りの梢、描画時の個体差を追加した。Population v6 の record・root・高さ・yaw と旧 Sample を保持する。Stage 2 の初回は Vulkan 遠景 +19.52%、Scene 7,229,612 byte が既存4MiBを超えたため、保持房を２三角形へ簡略化し palette を整理、上限や閾値を変えず最終 Scene 3,992,680 byte とした。最終は1,006／1,042／1,018三角形／木、木28近景の樹冠247,632px（同SDK v3:210,245、過去v2:232,122）。同SDKの６camera・移動４時点と観察・仮説は[段階3報告](../artifacts/nature-tree-quality-v4/stage3/report.md)。
+
+同一process・Tick0・初期10秒・warmup4／12sample の最終 Vulkan/CoreCLR stage中央値は v3近2.658／遠2.385 → v4近2.766／遠2.502ms（+4.09／+4.88%）。実 Chrome／Intel 880×424 は近13.304／遠12.059 → 近12.190／遠16.384ms（-8.37／**+35.87%**）。遠景は+15%目安未達。初回 v4 Chrome は4MiB超過のため計測不能、削減後の再測定は１回だけ。GPU clockは固定せず、p95・pass別内訳と失敗を報告に残す。
+
+公開 SDK `4395764` を基に v3／v4 preset を加え、旧1,491 payload・v1／v2／v3 45ファイル同byte。Sourceなし生成ゲームの CoreCLR／NativeAOT／Wasm 各Host31・Scene111、Windows両180 Present・544／544・handle9／9、草18,432 rootのCPU参照と候補拒否保持、実Chrome23＋Scene111・GPU0／audio closedを確認。全63木のv3／v4 population record・rootも一致。通常 SDK exporter に v4 preset を接続し、試遊入口 `eng/play-nature-tree-quality.ps1` を今回の検証済み製品へ更新。明るい平面・孤立して見える房・暗い葉裏・card面／穴と遠景反復、Chrome遠景費用、時間品質、`--restart-state` のv3表示文字列を残す。写実品質と全frame60FPSは未受理。commitのみ、push・engine merge・SDK公開なし。

@@ -1,0 +1,25 @@
+{
+  "status": "passed",
+  "parserErrors": 0,
+  "substNRemoved": true,
+  "runs": [
+    {
+      "runtime": "CoreCLR",
+      "sdkPinMatches": true,
+      "sdkResolved": true,
+      "productExists": true
+    },
+    {
+      "runtime": "NativeAOT",
+      "sdkPinMatches": true,
+      "sdkResolved": true,
+      "productExists": true
+    },
+    {
+      "runtime": "Wasm",
+      "sdkPinMatches": true,
+      "sdkResolved": true,
+      "productExists": true
+    }
+  ]
+}

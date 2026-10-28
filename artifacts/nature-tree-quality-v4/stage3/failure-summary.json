@@ -1,0 +1,12 @@
+{
+  "stage2ScenePacketBytes": 7229612,
+  "unchangedSceneLimitBytes": 4194304,
+  "initialSceneCheck": "N2_VERIFY: bounded 4MiB scene is paged through unchanged 1MiB per-call ABI",
+  "reducedFirstSceneCheck": "N2_VERIFY: every pine vertex uses the owned dyadic grid inside unit-height crown bounds with unit normals",
+  "reducedInitialMaxLocalRadius": 0.3283021,
+  "fixedLimitRadius": 0.3,
+  "wasmAttempt1": "Emscripten libc input reported No such file or directory at long Windows path",
+  "wasmAttempt2": "ValueError: path is on mount N:, start on mount C:",
+  "resolution": "short worktree TEMP and EM_CACHE with Emscripten on C:; new output",
+  "chromeInitial": "not attempted: stage2 packet exceeds host 16 chunk capacity"
+}

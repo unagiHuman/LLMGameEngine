@@ -1,0 +1,61 @@
+{
+  "status": "passed",
+  "runs": [
+    {
+      "runtime": "CoreCLR",
+      "checks": 31,
+      "sceneChecks": 111,
+      "sourceAbsent": true
+    },
+    {
+      "runtime": "NativeAOT",
+      "checks": 31,
+      "sceneChecks": 111,
+      "sourceAbsent": true
+    },
+    {
+      "runtime": "Wasm",
+      "checks": 31,
+      "sceneChecks": 111,
+      "sourceAbsent": true
+    }
+  ],
+  "windows": [
+    {
+      "runtime": "CoreCLR",
+      "status": "passed",
+      "presents": 180,
+      "rendererCreated": 544,
+      "rendererDestroyed": 544,
+      "handlesOpened": 9,
+      "handlesClosed": 9,
+      "rootsMatchCpuReference": true,
+      "capacity": 18432,
+      "overlappingRootsExact": 24320,
+      "frustumPixelsExact": true,
+      "rejectionHeld": true
+    },
+    {
+      "runtime": "NativeAOT",
+      "status": "passed",
+      "presents": 180,
+      "rendererCreated": 544,
+      "rendererDestroyed": 544,
+      "handlesOpened": 9,
+      "handlesClosed": 9,
+      "rootsMatchCpuReference": true,
+      "capacity": 18432,
+      "overlappingRootsExact": 24320,
+      "frustumPixelsExact": true,
+      "rejectionHeld": true
+    }
+  ],
+  "browser": {
+    "status": "passed",
+    "browser": "real Chrome headless",
+    "checks": 23,
+    "sceneChecks": 111,
+    "gpuFinal": 0,
+    "audioFinal": "closed"
+  }
+}

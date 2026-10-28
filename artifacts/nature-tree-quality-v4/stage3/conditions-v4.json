@@ -1,0 +1,134 @@
+{
+  "status": "passed",
+  "product": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\nature\\artifacts\\nature-tree-quality-v4\\stage3-work\\core-v4-reduced",
+  "gpu": "NVIDIA GeForce RTX 4070 Laptop GPU",
+  "width": 1920,
+  "height": 1080,
+  "windTick": 0,
+  "history": "none",
+  "exposure": 1,
+  "treeId": 28,
+  "treeRoot": [
+    -13.267,
+    5.006,
+    -10.8220005
+  ],
+  "triangles": [
+    {
+      "variant": 0,
+      "retained": 690,
+      "detail": 216,
+      "trunk": 100
+    },
+    {
+      "variant": 1,
+      "retained": 726,
+      "detail": 216,
+      "trunk": 100
+    },
+    {
+      "variant": 2,
+      "retained": 702,
+      "detail": 216,
+      "trunk": 100
+    }
+  ],
+  "bounds": {
+    "maxRootError": 0,
+    "maxRadiusRatio": 0.5332832,
+    "minHeight": 0.051879883,
+    "maxHeight": 0.9749756,
+    "trees": 63
+  },
+  "presents": 24,
+  "created": 542,
+  "destroyed": 542,
+  "handlesOpened": 9,
+  "handlesClosed": 9,
+  "cameras": [
+    {
+      "label": "near",
+      "eye": [
+        -12.000001,
+        6.9810004,
+        2
+      ],
+      "yaw": 0.45,
+      "pitch": -0.16,
+      "grassPixels": 426464,
+      "treePixels": 225683,
+      "selectedCrownPixels": 113549,
+      "selectedBarkPixels": 6253
+    },
+    {
+      "label": "middle",
+      "eye": [
+        -36,
+        12,
+        -36
+      ],
+      "yaw": 0.68,
+      "pitch": -0.18,
+      "grassPixels": 531681,
+      "treePixels": 127261,
+      "selectedCrownPixels": 0,
+      "selectedBarkPixels": 0
+    },
+    {
+      "label": "far",
+      "eye": [
+        -75,
+        32,
+        80
+      ],
+      "yaw": 0.68,
+      "pitch": -0.36,
+      "grassPixels": 161643,
+      "treePixels": 200215,
+      "selectedCrownPixels": 755,
+      "selectedBarkPixels": 19
+    },
+    {
+      "label": "window-move",
+      "eye": [
+        -32.5,
+        12,
+        -36
+      ],
+      "yaw": 0.68,
+      "pitch": -0.18,
+      "grassPixels": 528813,
+      "treePixels": 137777,
+      "selectedCrownPixels": 0,
+      "selectedBarkPixels": 0
+    },
+    {
+      "label": "tree-close",
+      "eye": [
+        -13.267,
+        7.006,
+        -3.8220005
+      ],
+      "yaw": 0,
+      "pitch": 0.45,
+      "grassPixels": 62955,
+      "treePixels": 391944,
+      "selectedCrownPixels": 247632,
+      "selectedBarkPixels": 9094
+    },
+    {
+      "label": "tree-side",
+      "eye": [
+        -6.267,
+        8.0060005,
+        -10.8220005
+      ],
+      "yaw": -1.5707964,
+      "pitch": 0.35,
+      "grassPixels": 135013,
+      "treePixels": 396961,
+      "selectedCrownPixels": 267860,
+      "selectedBarkPixels": 6430
+    }
+  ]
+}

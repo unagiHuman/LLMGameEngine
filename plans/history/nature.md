@@ -2,6 +2,8 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-10-28：[樹木品質v4](../nature-tree-quality-progress.md#v4-修正工程2026-10-28)を段階1〜3で制作。小枝階層・内側房・梢と個体差を追加し、4MiB超過と Vulkan 遠景費用を受けて保持房を簡略化。1,006／1,042／1,018三角形、木28樹冠247,632px（同SDK v3 210,245）。SourceなしSDK３runtime各31＋111条件、Windows両180 Present・全回収、実Chrome23＋111条件を確認。削減後Vulkan近+4.09／遠+4.88%、Chrome近-8.37／遠+35.87%でChrome遠景は目安未達。板・暗部・時間品質と写実／全frame60FPSは未受理。詳細・画像・失敗原本は専用報告。
+
 2026-10-28：engine `3fd1900`統合後の樹木v3をWindows CoreCLRで確認。sourceなしSDKから生成・Build・Host31／Scene111条件、180 Presentと全回収が成功。旧v3と同条件の6camera・短い移動4枚は目視差なし、10組のPNG hash同一。撮影補助projectのunsafe設定不足を修正して撮影を再開し、失敗原本を保持。Sample・予算・baseline変更なし。既知のcard面・草proxy・時間品質、写実画質・全frame 60FPSは未受理。[進捗](../nature-merge-engine-20261026-progress.md#2026-10-28-coreclr検証と画像比較)。
 
 2026-10-27：樹木v3のengine merge後のCoreCLR／6camera確認を再開。別セッションのCUDA学習が実際にGPUを使用していたため、指定スクリプトは排他待ち。Build・実行・描画比較は未開始で、予算変更・画質受理なし。[進捗](../nature-merge-engine-20261026-progress.md#2026-10-27-再開時の排他待ち)。

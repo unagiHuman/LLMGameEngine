@@ -1,0 +1,471 @@
+{
+  "nativeInitial": {
+    "variants": {
+      "baseline": {
+        "near": {
+          "stage": {
+            "median": 2.653152,
+            "p95": 9.535136
+          },
+          "passes": {
+            "geometry": {
+              "median": 0.91216,
+              "p95": 7.8096
+            },
+            "shadow": {
+              "median": 0.125952,
+              "p95": 0.129024
+            },
+            "lighting": {
+              "median": 0.416768,
+              "p95": 0.418208
+            }
+          }
+        },
+        "far": {
+          "stage": {
+            "median": 2.341984,
+            "p95": 2.5252479999999995
+          },
+          "passes": {
+            "geometry": {
+              "median": 0.644032,
+              "p95": 0.694528
+            },
+            "shadow": {
+              "median": 0.118784,
+              "p95": 0.123904
+            },
+            "lighting": {
+              "median": 0.395264,
+              "p95": 0.415744
+            }
+          }
+        }
+      },
+      "current": {
+        "near": {
+          "stage": {
+            "median": 2.948448,
+            "p95": 59.426559999999995
+          },
+          "passes": {
+            "geometry": {
+              "median": 1.014848,
+              "p95": 12.10976
+            },
+            "shadow": {
+              "median": 0.197632,
+              "p95": 1.937408
+            },
+            "lighting": {
+              "median": 0.41984,
+              "p95": 6.4768
+            }
+          }
+        },
+        "far": {
+          "stage": {
+            "median": 2.799232,
+            "p95": 3.018592
+          },
+          "passes": {
+            "geometry": {
+              "median": 0.88256,
+              "p95": 0.885952
+            },
+            "shadow": {
+              "median": 0.216064,
+              "p95": 0.223232
+            },
+            "lighting": {
+              "median": 0.48512,
+              "p95": 0.497664
+            }
+          }
+        }
+      }
+    },
+    "increasePercent": {
+      "near": 11.13000687484169,
+      "far": 19.523959173077188
+    }
+  },
+  "nativeReduced": {
+    "variants": {
+      "baseline": {
+        "near": {
+          "stage": {
+            "median": 2.657632,
+            "p95": 61.168735999999996
+          },
+          "passes": {
+            "geometry": {
+              "median": 0.916512,
+              "p95": 11.293408
+            },
+            "shadow": {
+              "median": 0.124928,
+              "p95": 0.884736
+            },
+            "lighting": {
+              "median": 0.416768,
+              "p95": 9.322496
+            }
+          }
+        },
+        "far": {
+          "stage": {
+            "median": 2.3852480000000003,
+            "p95": 2.530176
+          },
+          "passes": {
+            "geometry": {
+              "median": 0.633024,
+              "p95": 0.670272
+            },
+            "shadow": {
+              "median": 0.115712,
+              "p95": 0.124928
+            },
+            "lighting": {
+              "median": 0.39424,
+              "p95": 0.417792
+            }
+          }
+        }
+      },
+      "current": {
+        "near": {
+          "stage": {
+            "median": 2.76624,
+            "p95": 2.9985600000000003
+          },
+          "passes": {
+            "geometry": {
+              "median": 0.973984,
+              "p95": 0.997952
+            },
+            "shadow": {
+              "median": 0.175104,
+              "p95": 0.178176
+            },
+            "lighting": {
+              "median": 0.418816,
+              "p95": 0.41936
+            }
+          }
+        },
+        "far": {
+          "stage": {
+            "median": 2.5015359999999998,
+            "p95": 2.641248
+          },
+          "passes": {
+            "geometry": {
+              "median": 0.732256,
+              "p95": 0.752288
+            },
+            "shadow": {
+              "median": 0.15872,
+              "p95": 0.161792
+            },
+            "lighting": {
+              "median": 0.416768,
+              "p95": 0.432128
+            }
+          }
+        }
+      }
+    },
+    "increasePercent": {
+      "near": 4.0866455551408,
+      "far": 4.875300178430053
+    }
+  },
+  "chromeReduced": {
+    "variants": {
+      "baseline": {
+        "near": {
+          "stage": {
+            "median": 13.303807999999998,
+            "p95": 14.024704
+          },
+          "passes": [
+            {
+              "name": "grass-placement",
+              "median": 0.196608,
+              "p95": 0.196608
+            },
+            {
+              "name": "grass-compaction",
+              "median": 1.245184,
+              "p95": 1.31072
+            },
+            {
+              "name": "shadow-sun-shadow-sun-shadow",
+              "median": 2.94912,
+              "p95": 3.014656
+            },
+            {
+              "name": "common-gbuffer",
+              "median": 4.390912,
+              "p95": 5.177344
+            },
+            {
+              "name": "current-device-depth",
+              "median": 0.065536,
+              "p95": 0.131072
+            },
+            {
+              "name": "lighting",
+              "median": 2.818048,
+              "p95": 2.883584
+            },
+            {
+              "name": "sky",
+              "median": 0.524288,
+              "p95": 0.589824
+            },
+            {
+              "name": "tone",
+              "median": 0.196608,
+              "p95": 0.196608
+            },
+            {
+              "name": "validate:resource-batch",
+              "median": 0.65536,
+              "p95": 0.720896
+            },
+            {
+              "name": "history-copies",
+              "median": 0,
+              "p95": 0
+            },
+            {
+              "name": "commit-resolve",
+              "median": 0.131072,
+              "p95": 0.196608
+            },
+            {
+              "name": "present",
+              "median": 0.065536,
+              "p95": 0.065536
+            }
+          ]
+        },
+        "far": {
+          "stage": {
+            "median": 12.058623999999998,
+            "p95": 12.320768
+          },
+          "passes": [
+            {
+              "name": "grass-placement",
+              "median": 0.131072,
+              "p95": 0.196608
+            },
+            {
+              "name": "grass-compaction",
+              "median": 1.245184,
+              "p95": 1.31072
+            },
+            {
+              "name": "shadow-sun-shadow-sun-shadow",
+              "median": 3.080192,
+              "p95": 3.211264
+            },
+            {
+              "name": "common-gbuffer",
+              "median": 3.145728,
+              "p95": 3.145728
+            },
+            {
+              "name": "current-device-depth",
+              "median": 0.065536,
+              "p95": 0.131072
+            },
+            {
+              "name": "lighting",
+              "median": 2.752512,
+              "p95": 2.818048
+            },
+            {
+              "name": "sky",
+              "median": 0.524288,
+              "p95": 0.589824
+            },
+            {
+              "name": "tone",
+              "median": 0.196608,
+              "p95": 0.196608
+            },
+            {
+              "name": "validate:resource-batch",
+              "median": 0.720896,
+              "p95": 0.720896
+            },
+            {
+              "name": "history-copies",
+              "median": 0,
+              "p95": 0
+            },
+            {
+              "name": "commit-resolve",
+              "median": 0.131072,
+              "p95": 0.131072
+            },
+            {
+              "name": "present",
+              "median": 0.065536,
+              "p95": 0.065536
+            }
+          ]
+        }
+      },
+      "current": {
+        "near": {
+          "stage": {
+            "median": 12.189696,
+            "p95": 14.876672
+          },
+          "passes": [
+            {
+              "name": "grass-placement",
+              "median": 0.131072,
+              "p95": 0.131072
+            },
+            {
+              "name": "grass-compaction",
+              "median": 0.98304,
+              "p95": 1.179648
+            },
+            {
+              "name": "shadow-sun-shadow-sun-shadow",
+              "median": 3.801088,
+              "p95": 4.653056
+            },
+            {
+              "name": "common-gbuffer",
+              "median": 3.866624,
+              "p95": 4.718592
+            },
+            {
+              "name": "current-device-depth",
+              "median": 0.065536,
+              "p95": 0.065536
+            },
+            {
+              "name": "lighting",
+              "median": 2.162688,
+              "p95": 2.62144
+            },
+            {
+              "name": "sky",
+              "median": 0.393216,
+              "p95": 0.524288
+            },
+            {
+              "name": "tone",
+              "median": 0.131072,
+              "p95": 0.196608
+            },
+            {
+              "name": "validate:resource-batch",
+              "median": 0.524288,
+              "p95": 0.65536
+            },
+            {
+              "name": "history-copies",
+              "median": 0,
+              "p95": 0
+            },
+            {
+              "name": "commit-resolve",
+              "median": 0.131072,
+              "p95": 0.131072
+            },
+            {
+              "name": "present",
+              "median": 0.065536,
+              "p95": 0.065536
+            }
+          ]
+        },
+        "far": {
+          "stage": {
+            "median": 16.384,
+            "p95": 16.646144000000003
+          },
+          "passes": [
+            {
+              "name": "grass-placement",
+              "median": 0.131072,
+              "p95": 0.196608
+            },
+            {
+              "name": "grass-compaction",
+              "median": 1.31072,
+              "p95": 1.376256
+            },
+            {
+              "name": "shadow-sun-shadow-sun-shadow",
+              "median": 5.177344,
+              "p95": 5.505024
+            },
+            {
+              "name": "common-gbuffer",
+              "median": 4.718592,
+              "p95": 5.308416
+            },
+            {
+              "name": "current-device-depth",
+              "median": 0.065536,
+              "p95": 0.131072
+            },
+            {
+              "name": "lighting",
+              "median": 2.818048,
+              "p95": 3.014656
+            },
+            {
+              "name": "sky",
+              "median": 0.524288,
+              "p95": 0.589824
+            },
+            {
+              "name": "tone",
+              "median": 0.196608,
+              "p95": 0.262144
+            },
+            {
+              "name": "validate:resource-batch",
+              "median": 0.720896,
+              "p95": 0.720896
+            },
+            {
+              "name": "history-copies",
+              "median": 0,
+              "p95": 0
+            },
+            {
+              "name": "commit-resolve",
+              "median": 0.131072,
+              "p95": 0.196608
+            },
+            {
+              "name": "present",
+              "median": 0.065536,
+              "p95": 0.065536
+            }
+          ]
+        }
+      }
+    },
+    "increasePercent": {
+      "near": -8.374384236453192,
+      "far": 35.86956521739133
+    },
+    "initialV4": "not measurable: scene packet exceeds 4MiB"
+  }
+}
