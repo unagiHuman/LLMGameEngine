@@ -32,9 +32,36 @@ public static class RenderTargetCompositionJson
             w.WriteStartArray("passes");foreach(var p in value.InspectPasses()){w.WriteStartObject();w.WriteString("id",p.Id);w.WriteString("kind",p.Kind);Strings(w,"inputs",p.Inputs);Strings(w,"outputs",p.Outputs);Strings(w,"requiredImplementations",p.RequiredImplementations);Strings(w,"loweredPasses",p.LoweredPasses);w.WriteString("shaderCacheKey",p.ShaderCacheKey);w.WriteEndObject();}w.WriteEndArray();
             w.WriteStartArray("resources");foreach(var r in value.InspectResources()){w.WriteStartObject();w.WriteString("id",r.Id);w.WriteString("kind",r.Kind);w.WriteString("format",r.Format);w.WriteString("meaning",r.Meaning);w.WriteString("extent",r.Extent);Strings(w,"usage",r.Usage);w.WriteString("ownership",r.Ownership);w.WriteString("producer",r.Producer);w.WriteString("loweredResource",r.LoweredResource);w.WriteEndObject();}w.WriteEndArray();w.WriteEndObject();
         }
-        if(stream.Length<=65536)return Encoding.UTF8.GetString(stream.ToArray());
+        if(stream.Length<=value.InspectBudgetBytes)return Encoding.UTF8.GetString(stream.ToArray());
         }
-        throw new RenderContractException("TARGET_INSPECT_BOUNDS");
+        throw new RenderContractException("TARGET_INSPECT_BOUNDS", $"実際={stream.Length} byte、上限={value.InspectBudgetBytes} byte、出所={value.InspectBudgetSource}");
+    }
+    /// <summary>Summarize a bounded composition inspection, with the largest entries measured in UTF-8 bytes.</summary>
+    public static string WriteSummary(RenderCompositionDeclaration value, int top = 5)
+    {
+        if(top is <1 or >100)throw new RenderContractException("TARGET_INSPECT_TOP");
+        string full=Write(value);using var doc=JsonDocument.Parse(full);var root=doc.RootElement;
+        using var stream=new MemoryStream();using(var w=new Utf8JsonWriter(stream,new(){Indented=true}))
+        {
+            w.WriteStartObject();w.WriteNumber("bytes",Encoding.UTF8.GetByteCount(full));w.WriteNumber("budgetBytes",value.InspectBudgetBytes);w.WriteString("budgetSource",value.InspectBudgetSource);
+            w.WriteNumber("passCount",root.GetProperty("passes").GetArrayLength());w.WriteNumber("resourceCount",root.GetProperty("resources").GetArrayLength());
+            w.WritePropertyName("selections");root.GetProperty("selections").WriteTo(w);
+            foreach(string kind in new[]{"passes","resources"})
+            {
+                w.WriteStartArray(kind);foreach(var entry in root.GetProperty(kind).EnumerateArray().Select(e=>(Element:e,Bytes:Encoding.UTF8.GetByteCount(e.GetRawText()))).OrderByDescending(e=>e.Bytes).ThenBy(e=>e.Element.GetProperty("id").GetString(),StringComparer.Ordinal).Take(top))
+                {w.WriteStartObject();w.WriteString("id",entry.Element.GetProperty("id").GetString());w.WriteNumber("bytes",entry.Bytes);w.WriteEndObject();}w.WriteEndArray();
+            }
+            w.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+    /// <summary>Inspect exactly one pass or resource by its declared id.</summary>
+    public static string WriteDetail(RenderCompositionDeclaration value, string kind, string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);if(kind is not ("pass" or "resource"))throw new RenderContractException("TARGET_INSPECT_KIND");
+        using var doc=JsonDocument.Parse(Write(value));var entries=doc.RootElement.GetProperty(kind=="pass"?"passes":"resources");
+        foreach(var entry in entries.EnumerateArray())if(entry.GetProperty("id").GetString()==id)return entry.GetRawText();
+        throw new RenderContractException("TARGET_INSPECT_ID", $"kind={kind}、id={id}");
     }
     public static string WriteCapabilities(RenderDeviceCapabilities c)
     {using var stream=new MemoryStream();using(var w=new Utf8JsonWriter(stream))WriteCapabilities(w,c);return Encoding.UTF8.GetString(stream.ToArray());}

@@ -81,6 +81,8 @@ internal static partial class Program
         var capabilities=TargetDeclaredCapabilities();var exposed=capabilities.Implementations;exposed[0]="mutated";
         Check("target-owned-capabilities",!capabilities.Implementations.Contains("mutated")&&capabilities.Supports("forward-v1")&&capabilities.Origin=="declared","Declared compile facts are owned and distinguishable from live physical-device observations.");
         var standard=TargetPlan(fog,RenderTargetProfile.WindowsStandard,capabilities);var light=TargetPlan(fog,RenderTargetProfile.WindowsLight,capabilities);
+        using(var summary=JsonDocument.Parse(RenderTargetCompositionJson.WriteSummary(standard.Composition!)))
+            Check("target-legacy-inspect-budget",summary.RootElement.GetProperty("budgetBytes").GetInt64()==65536&&summary.RootElement.GetProperty("budgetSource").GetString()=="legacy-profile","旧presetのInspect上限を維持。");
         Check("target-profile-passes",standard.Inspect().Select(p=>p.Kind).SequenceEqual(new[]{"shader","bloom","tone","fxaa"})&&light.Inspect().Select(p=>p.Kind).SequenceEqual(new[]{"shader","tone"}),"Both retain the same authored Fog pass; permitted quality effects alone differ.");
         Check("target-producer-resource-closure",standard.Composition!.InspectPasses().SelectMany(p=>p.Outputs).All(id=>standard.Composition.InspectResources().Any(r=>r.Id==id)),"Every declared Forward and compute output resolves a named owned resource declaration.");
         Check("target-public-forward-handles",new RenderTargetCompositionBuilder().Forward("geometry","scene","view").Color.ColorSpace==ShaderSemantic.LinearColor,"Public Forward exposes an owned linear HDR color producer.");

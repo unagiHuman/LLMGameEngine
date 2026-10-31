@@ -11,7 +11,8 @@ public static class ColorPipelineJson
     public static ColorPipelinePlan Load(string path)
     {
         path = Path.GetFullPath(path); var file = new FileInfo(path);
-        if (!file.Exists || file.Length is <= 0 or > 1048576) throw new RenderContractException("COLOR_PLAN_JSON_SIZE");
+        if (!file.Exists) throw new RenderContractException("COLOR_PLAN_JSON_SIZE", "入力ファイルがありません。");
+        if (file.Length is <= 0 or > 1048576) throw new RenderContractException("COLOR_PLAN_JSON_SIZE", $"実際={file.Length} byte、上限=1048576 byte、出所=ColorPipelineJson.Load");
         byte[] bytes=File.ReadAllBytes(path);
         return Read(bytes, Path.GetDirectoryName(path)!);
     }
@@ -19,7 +20,7 @@ public static class ColorPipelineJson
         Func<string, PostShaderPackage>? packageResolver = null, Func<string, ColorSampleBinding>? textureResolver = null,
         Func<JsonElement, RenderDeferredPipelineDefinition>? deferredResolver = null,Func<string,ColorSampleBinding>? cubeResolver=null)
     {
-        if (json.Length is <= 0 or > 1048576) throw new RenderContractException("COLOR_PLAN_JSON_SIZE");
+        if (json.Length is <= 0 or > 1048576) throw new RenderContractException("COLOR_PLAN_JSON_SIZE", $"実際={json.Length} byte、上限=1048576 byte、出所=ColorPipelineJson.Read");
         packageResolver ??= reference => PostShaderPackage.Load(Path.GetFullPath(reference, baseDirectory));
         textureResolver ??= reference => ColorSampleBinding.TextureFile(Path.GetFullPath(reference, baseDirectory));
         cubeResolver ??= reference => ColorSampleBinding.CubeFile(Path.GetFullPath(reference,baseDirectory));

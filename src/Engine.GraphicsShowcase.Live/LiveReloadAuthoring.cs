@@ -52,6 +52,7 @@ internal static partial class LiveShowcaseProgram
             record.AuthoringCpuTiming = build.CpuTiming; record.CookCpuAfterBuild = cooker.InspectCpuWork();
             record.ShaderInspections = build.ShaderInspections; record.AuthoringDiagnostics = build.Diagnostics;
             if (!build.Succeeded) throw new RenderContractException(string.Join("\n", build.Diagnostics.Select(d => d.Code + ": " + d.Message)));
+            if (build.RequirePlan().Composition is { } inspection) _ = RenderTargetCompositionJson.Write(inspection);
             var descriptor = new RenderThreadRendererDescriptor(paths with { MaterialPrograms = build.MaterialPrograms }, settings,
                 effects with { ColorPipeline = build.RequirePlan() }, gpuPresentation: true,
                 profileInitialization: true, pipelineCacheDirectory: driverCache);

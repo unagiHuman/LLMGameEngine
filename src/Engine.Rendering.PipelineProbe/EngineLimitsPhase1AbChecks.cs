@@ -26,6 +26,8 @@ internal static partial class Program
             var scalar=EngineLimitsScalar();var native=EngineLimitsNative(ShaderCapacity.DeviceBudget);var nodes=EngineLimitsNodes(ShaderCapacity.DeviceBudget);
             var samples=EngineLimitsSamples(ShaderCapacity.DeviceBudget,9);
             var packages=new[]{scalar,native,nodes,samples}.Select(p=>cooker.Cook(p,RenderShaderKind.Compute).Package).ToArray();
+            CompositionInspectBudgetChecks(packages[0],output);
+            CompositionInspectLegacyBoundary(packages[0],cooker.Cook(EngineLimitsSamples(ShaderCapacity.Standard,8),RenderShaderKind.Compute).Package,output);
             Check("limits-cook-boundaries",packages[1].Program.NativeFunctions.Length==33&&packages[2].Program.Nodes.Length==4097&&packages[3].Program.Resources.Length==9,"Native33、nodes4097、資源9を実Cookし、既存1MiB製品契約を維持。");
             var large=EngineLimitsPlan(packages,RenderResourceProfile.DeviceBudget);
             File.WriteAllText(Path.Combine(output,"large-color.json"),ColorPipelineJson.Write(large));
@@ -51,6 +53,63 @@ internal static partial class Program
         catch(Exception e){report.Status="failed";report.Failure=e.ToString();Console.Error.WriteLine(e);}
         report.Checks=Checks.ToArray();File.WriteAllText(Path.Combine(output,"report.json"),JsonSerializer.Serialize(report,PipelineJson.Default.PipelineReport));
         Console.WriteLine(report.Status+" "+Path.Combine(output,"report.json"));return report.Status=="passed"?0:1;
+    }
+    private static void CompositionInspectLegacyBoundary(PostShaderPackage scalar,PostShaderPackage sampled,string output)
+    {
+        var names=Enumerable.Range(0,15).Select(i=>"alternative"+i.ToString("D2")+new string('x',35)).Concat(["omit"]).ToArray();
+        var requests=new List<RenderRequirement>{new("geometry",true,["forward-v1"])};
+        for(int i=0;i<15;i++)requests.Add(new("optional"+i.ToString("D2"),false,names));
+        ColorPipelinePlan Make(bool device)
+        {
+            var b=new RenderTargetCompositionBuilder();if(device)b.Colors.UseDeviceBudget(new RenderBudgetPolicy());else b.Colors.UseResourceProfile(RenderResourceProfile.ComposedGeometry);
+            var f=b.Forward("geometry","scene","view");var buffers=new List<RenderStorageBuffer>();
+            for(int i=0;i<31;i++)
+            {
+                string suffix=i.ToString("D2")+new string('x',45);var buffer=b.Colors.StorageBuffer("b"+suffix,new(2,2));
+                if(i<8)b.Colors.Compute("p"+suffix,scalar,buffer,RenderComputeUpdateMode.WhenInputsChange,new Dictionary<string,float[]>{{"gain",[.25f]}});
+                else b.Colors.Compute("p"+suffix,sampled,buffer,samples:Enumerable.Range(0,8).ToDictionary(n=>"sample"+n,n=>ColorSampleBinding.Buffer(buffers[n],TextureFilter.Nearest)));
+                buffers.Add(buffer);
+            }
+            return b.Compile(f.Color,RenderTargetProfile.WindowsLight,TargetDeclaredCapabilities(),requests);
+        }
+        var devicePlan=Make(true);var legacyPlan=Make(false);string full=RenderTargetCompositionJson.Write(devicePlan.Composition!);
+        var a=devicePlan.Composition!;var b=legacyPlan.Composition!;var ap=a.InspectPasses();var bp=b.InspectPasses();var ar=a.InspectResources();var br=b.InspectResources();
+        Check("inspect-legacy-boundary-equivalent",a.Identity!=b.Identity&&ap.Length==bp.Length&&ar.Length==br.Length&&
+            ap.Zip(bp).All(x=>x.First.Id==x.Second.Id&&x.First.Kind==x.Second.Kind&&x.First.Inputs.SequenceEqual(x.Second.Inputs)&&x.First.Outputs.SequenceEqual(x.Second.Outputs)&&x.First.RequiredImplementations.SequenceEqual(x.Second.RequiredImplementations)&&x.First.LoweredPasses.SequenceEqual(x.Second.LoweredPasses)&&x.First.ShaderCacheKey==x.Second.ShaderCacheKey)&&
+            ar.Zip(br).All(x=>x.First.Id==x.Second.Id&&x.First.Kind==x.Second.Kind&&x.First.Format==x.Second.Format&&x.First.Meaning==x.Second.Meaning&&x.First.Extent==x.Second.Extent&&x.First.Usage.SequenceEqual(x.Second.Usage)&&x.First.Ownership==x.Second.Ownership&&x.First.Producer==x.Second.Producer&&x.First.LoweredResource==x.Second.LoweredResource),"両profileのPass／Resourceは一致。Identityは既存どおりresource profileを含むため異なる。");
+        long bytes=Encoding.UTF8.GetByteCount(full);File.WriteAllText(Path.Combine(output,"composition-legacy-boundary.json"),full);
+        Check("inspect-legacy-boundary-large",bytes>65536,$"同じ旧件数内の宣言：DeviceBudget全文 {bytes} byte。");
+        try{_=RenderTargetCompositionJson.Write(legacyPlan.Composition!);throw new InvalidOperationException("旧presetのInspect上限で拒否されなかった");}
+        catch(RenderContractException e){Check("inspect-legacy-boundary-reject",e.Code=="TARGET_INSPECT_BOUNDS"&&e.Message.Contains("65536",StringComparison.Ordinal)&&e.Message.Contains("legacy-profile",StringComparison.Ordinal),e.Message);}
+    }
+    private static void CompositionInspectBudgetChecks(PostShaderPackage scalar,string output)
+    {
+        ColorPipelinePlan Make(long budget)
+        {
+            var b=new RenderTargetCompositionBuilder();b.Colors.UseDeviceBudget(new RenderBudgetPolicy().WithCompositionInspectBudget(budget));
+            var forward=b.Forward("geometry","scene","view");
+            for(int i=0;i<350;i++)
+            {
+                var buffer=b.Colors.StorageBuffer("inspection-buffer-"+i,new(2,2));
+                b.Colors.Compute("inspection-compute-"+i,scalar,buffer,RenderComputeUpdateMode.WhenInputsChange,new Dictionary<string,float[]>{{"gain",[.25f]}});
+            }
+            return b.Compile(forward.Color,RenderTargetProfile.WindowsLight,TargetDeclaredCapabilities());
+        }
+        var plan=Make(RenderBudgetPolicy.DefaultCompositionInspectBytes);var composition=plan.Composition!;
+        string full=RenderTargetCompositionJson.Write(composition);long bytes=Encoding.UTF8.GetByteCount(full);
+        var passes=composition.InspectPasses();var resources=composition.InspectResources();string summary=RenderTargetCompositionJson.WriteSummary(composition);string detail=RenderTargetCompositionJson.WriteDetail(composition,"pass",passes[0].Id);string resource=RenderTargetCompositionJson.WriteDetail(composition,"resource",resources[0].Id);
+        using var summaryDoc=JsonDocument.Parse(summary);using var detailDoc=JsonDocument.Parse(detail);using var resourceDoc=JsonDocument.Parse(resource);
+        Check("inspect-large-full-summary-detail",bytes>65536&&summaryDoc.RootElement.GetProperty("passCount").GetInt32()==passes.Length&&summaryDoc.RootElement.GetProperty("resourceCount").GetInt32()==resources.Length&&detailDoc.RootElement.GetProperty("id").GetString()==passes[0].Id&&resourceDoc.RootElement.GetProperty("id").GetString()==resources[0].Id,$"全文 {bytes} byte、要約と指定Pass／Resource詳細。");
+        EngineLimitsReject("inspect-missing-id",()=>RenderTargetCompositionJson.WriteDetail(composition,"pass","not-present"));
+        File.WriteAllText(Path.Combine(output,"composition-large.json"),full);
+        string serialized=ColorPipelineJson.Write(plan);File.WriteAllText(Path.Combine(output,"composition-large-plan.json"),serialized);
+        Check("inspect-budget-roundtrip",RenderTargetCompositionJson.Write(ColorPipelineJson.Load(Path.Combine(output,"composition-large-plan.json")).Composition!)==full,"保存復元後も全文同byte。");
+        var limited=Make(65536);File.WriteAllText(Path.Combine(output,"composition-limited-plan.json"),ColorPipelineJson.Write(limited));
+        var restoredLimited=ColorPipelineJson.Load(Path.Combine(output,"composition-limited-plan.json"));
+        Check("inspect-explicit-budget-roundtrip",restoredLimited.BudgetPolicy.CompositionInspectBytes==65536,"明示した Inspect 予算を保存復元。");
+        try{_=RenderTargetCompositionJson.Write(restoredLimited.Composition!);throw new InvalidOperationException("予算超過を拒否しなかった");}
+        catch(RenderContractException e){Check("inspect-declared-budget-reject",e.Code=="TARGET_INSPECT_BOUNDS"&&e.Message.Contains("65536",StringComparison.Ordinal)&&e.Message.Contains("DeviceBudget.CompositionInspectBytes",StringComparison.Ordinal),e.Message);}
+        EngineLimitsReject("inspect-budget-maximum",()=>new RenderBudgetPolicy().WithCompositionInspectBudget(RenderBudgetPolicy.MaximumCompositionInspectBytes+1));
     }
     private static void EngineLimitsReject(string name,Action action)
     {

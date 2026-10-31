@@ -1,5 +1,21 @@
 # 公開Forward構成・要求・Target Profile v1
 
+## Composition Inspect の予算と部分表示
+
+`DeviceBudget` の構成は `RenderBudgetPolicy.CompositionInspectBytes` を使う。既定は 1 MiB、`WithCompositionInspectBudget` で 1 byte〜16 MiB を明示できる。旧 preset／既定構成は 65,536 byte。全文は従来の schema と byte 表現を維持し、字下げ付きが予算を超えた場合だけ詰めて再出力する。詰めた結果も超えると `TARGET_INSPECT_BOUNDS` に実際の byte、上限、出所を示す。既定と異なる値だけを保存し、既定値の旧保存表現は変えない。保存形式の別予算は別途適用される。
+
+```csharp
+var builder = new RenderTargetCompositionBuilder();
+builder.Colors.UseDeviceBudget(new RenderBudgetPolicy().WithCompositionInspectBudget(2 * 1024 * 1024));
+var forward = builder.Forward("geometry", "scene", "view");
+var plan = builder.Compile(forward.Color, RenderTargetProfile.WindowsLight, capabilities);
+string full = RenderTargetCompositionJson.Write(plan.Composition!);
+string summary = RenderTargetCompositionJson.WriteSummary(plan.Composition!);
+string pass = RenderTargetCompositionJson.WriteDetail(plan.Composition!, "pass", "geometry");
+```
+
+要約は全文 byte、予算、件数、選択と byte 数上位を返し、詳細は `pass` または `resource` の完全一致 ID を一つ返す。対象なしは `TARGET_INSPECT_ID`。PipelineProbe では `development-pipeline target composition-inspect --color-plan <plan.json> --mode summary`、詳細は `--mode detail --kind pass --id geometry`。`--mode full` で全文。`--payload <pipeline>` でも読め、DPV7 は読込側の `--input-budget <byte>` を明示する。DPV や Color Plan の独立上限は変更しない。
+
 2026-10-04の後続で[一般Pass](general-render-passes-v1.md)と[Target宣言移植性 v2](render-target-portability-v2.md)を追加した。本書の初回Windows限定・一般Buffer未対応という記述はv1着手時点の範囲として読み、現在の確認は[追加進捗](../plans/general-render-passes-progress.md)を参照する。
 
 2026-10-04。[公開Render GraphとTarget別構成の提案](render-target-composition-proposal.md)を、現在のForward実行系へ接続する最初の限定契約。LLMと人間は同じ公開C# APIでGeometryの出力、独自Shader、Resource Binding、品質要求を組み立てる。実装の接続点は `RenderTargetComposition.cs`、`RenderTargetCompositionJson.cs`、`ForwardComposition.cs` と既存のColor Pipeline／Development Session。検証結果や対象Runtimeの認証は進捗資料へ分け、本書だけを実行成功の証拠にしない。
