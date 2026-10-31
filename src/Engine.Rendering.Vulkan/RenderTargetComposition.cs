@@ -127,6 +127,8 @@ public sealed class RenderCompositionDeclaration
     public RenderTargetProfile Profile {get;}
     public RenderDeviceCapabilities CompiledAgainst {get;}
     public string Identity {get;}
+    internal long InspectBudgetBytes {get;}
+    internal string InspectBudgetSource {get;}
     private readonly bool hasViewHistory;
     public string HistoryPolicy=>hasViewHistory?"failed-candidate-keeps-old; view-cut-preserves-shared-state; identity-discontinuity-all-cold; restore-cold-initial":"failed-candidate-keeps-old; successful-profile-swap-cold-reset; restore-cold-initial";
     public RenderRequirement[] Requirements=>requirements.ToArray();
@@ -138,6 +140,8 @@ public sealed class RenderCompositionDeclaration
     internal RenderCompositionDeclaration(string forward,string scene,string view,RenderTargetProfile profile,RenderDeviceCapabilities capabilities,RenderRequirement[] requirements,ColorPipelinePlan plan)
     {
         Id(forward);Id(scene);Id(view);ForwardId=forward;SceneId=scene;ViewId=view;Profile=profile;CompiledAgainst=capabilities;
+        InspectBudgetBytes=plan.ResourceProfile==RenderResourceProfile.DeviceBudget?plan.BudgetPolicy.CompositionInspectBytes:65536;
+        InspectBudgetSource=plan.ResourceProfile==RenderResourceProfile.DeviceBudget?"DeviceBudget.CompositionInspectBytes":"legacy-profile";
         GeometryKind=plan.Deferred is null?"forward":"deferred";hasViewHistory=plan.UsesViewHistory;
         if(plan.Deferred is {} deferred&&(deferred.Id!=forward||deferred.SceneId!=scene||deferred.ViewId!=view))throw new RenderContractException("DEFERRED_DECLARATION_MISMATCH");
         this.requirements=requirements.ToArray();selections=Select(profile,capabilities,requirements,GeometryKind);

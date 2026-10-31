@@ -73,6 +73,30 @@ internal static partial class DevelopmentPipelineCommands
     {
         if(args.Length==1&&args[0]=="catalog")
         {Console.WriteLine(RenderTargetCatalog.Write());return 0;}
+        if(args.Length>0&&args[0]=="composition-inspect")
+        {
+            var fields=new Dictionary<string,string>(StringComparer.Ordinal);
+            for(int i=1;i<args.Length;i++)if(i+1>=args.Length||args[i] is not("--payload" or "--color-plan" or "--input-budget" or "--mode" or "--kind" or "--id")||!fields.TryAdd(args[i],args[++i]))return 2;
+            if(fields.ContainsKey("--payload")==fields.ContainsKey("--color-plan")||!fields.TryGetValue("--mode",out var mode)||mode is not("full" or "summary" or "detail")||
+                (mode=="detail" ? !fields.ContainsKey("--kind")||!fields.ContainsKey("--id") : fields.ContainsKey("--kind")||fields.ContainsKey("--id"))||
+                fields.ContainsKey("--input-budget")&&!fields.ContainsKey("--payload"))return 2;
+            try
+            {
+                ColorPipelinePlan? plan;
+                if(fields.TryGetValue("--color-plan",out var path))plan=ColorPipelineJson.Load(path);
+                else
+                {
+                    PipelineArchiveBudget? budget=null;
+                    if(fields.TryGetValue("--input-budget",out var raw))
+                    {if(!long.TryParse(raw,NumberStyles.None,CultureInfo.InvariantCulture,out var bytes))throw new RenderContractException("DEV_PIPELINE_BUDGET_POLICY");budget=PipelineArchiveBudget.FromInputBytes(bytes);}
+                    plan=DevelopmentPipelinePackage.ReadFile(fields["--payload"],budget).ColorPipeline;
+                }
+                var composition=plan?.Composition??throw new RenderContractException("TARGET_DECLARATION_REQUIRED");
+                Console.WriteLine(mode switch {"full"=>RenderTargetCompositionJson.Write(composition),"summary"=>RenderTargetCompositionJson.WriteSummary(composition),_=>RenderTargetCompositionJson.WriteDetail(composition,fields["--kind"],fields["--id"])});return 0;
+            }
+            catch(Exception error)when(error is RenderContractException or IOException or InvalidDataException or JsonException or OverflowException)
+            {Console.Error.WriteLine(error.Message);return 1;}
+        }
         if(args.Length==0||args[0] is not("compile" or "inspect"))return 2;
         var options=new Dictionary<string,string>(StringComparer.Ordinal);
         for(int i=1;i<args.Length;i++)if(i+1>=args.Length||args[i] is not("--payload" or "--target-profile-json" or "--capabilities" or "--output")||!options.TryAdd(args[i],args[++i]))return 2;

@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-10-31：[Composition Inspect の予算化](plans/composition-inspect-budget-progress.md)を実装・確認中。旧presetの全文同byte、DeviceBudget大規模構成・Live候補拒否・代表GPUを確認。統合・公開は未完。
+
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
 2026-10-24：[SSGIの受信面フィルター](plans/instant-game-ssgi-surface-filter-progress.md)を追加。View Z閾値による遠景の全tap拒否・横縞を解析し、明示SurfacePlaneFilteringを半解像度spatial／全解像度resolveへ接続。SDK33profile／1115payload・参照2353file。Sourceなし3空cache／空EM_CACHEの3Runtime各204条件、保存／PCM同byte・Scene差0。Windows各180Present・全回収、Chrome109＋Scene173／Intel880×424・trusted15／右drag・W/S・近遠・LOD、終了GPU0／audio closed。32位相raw平均への遠景GI MSE旧比Vulkan0.54565／Chrome0.47464、解析平面3extentの全tap拒否は新0。旧411payload／完全Plan・rayを維持、1MiB／64MiB／Web256MiB枠保持。GPU stage中央値Core7.473／Native7.454／Chrome34.603ms（全frame時間ではない）。専用中間物／Temp論理4920900397byte整理。起動eng/play-ssgi-surface-filter.ps1。少数ray斑点／画面内発光面sampling、深度・frustum境界／BVH・自動capture／変形、49カテゴリ・全frame60FPSは継続。

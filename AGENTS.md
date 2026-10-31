@@ -1,3 +1,5 @@
+2026-10-31：[Composition Inspect予算化](plans/composition-inspect-budget-progress.md)を実装・確認中。旧preset互換と大規模Live候補拒否を確認、統合・公開は未完。
+
 2026-10-27：[エンジン上限 第2段階b](plans/engine-limits-phase2b-progress.md)。Materialの明示予算ABIと代表GPU・保存を確認。統合・公開結果は専用報告を参照。
 
 2026-10-26：[エンジン上限 第2段階a](plans/engine-limits-phase2a-progress.md#再開4の最終確認)。DeviceBudgetでMesh／Scene／Instance／Motion／Texture／UIを容量予算と実deviceへ接続。Scene10／library7、Catalog v92、旧preset・既定・旧保存形式を保持。工具／NuGet cache復旧後、CoreCLR／NativeAOT各46条件、A・B各79、C保存119／本体46、D API83／Live12＋復元4条件成功。代表3PNG同byte・15 ownerのnative確保ピーク／生成数一致。統合・push・SDK公開の結果は共通rootの `artifacts/engine-limits-phase2a-last-message.md` を参照。共有engine worktreeへ書込みなし。Material ABI／大容量Reload／WebGPU・自然環境増量・画質／全frame60FPSは対象外。

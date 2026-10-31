@@ -9,35 +9,51 @@ public sealed record RenderBudgetPolicy
     public const string Capability = "device-budget-v1";
     public const long DefaultInputBytes = 8L * 1024 * 1024;
     public const long CompatibilityMemoryBytes = 64L * 1024 * 1024;
+    public const long DefaultCompositionInspectBytes = 1024L * 1024;
+    public const long MaximumCompositionInspectBytes = 16L * 1024 * 1024;
     public long InputBytes { get; }
     public long NativeBytes { get; }
     public long ReservedInFlightBytes { get; }
     public long ReservedUploadBytes { get; }
+    public long CompositionInspectBytes { get; }
     public static RenderBudgetPolicy Compatibility { get; } = new();
     public RenderBudgetPolicy(long nativeBytes = CompatibilityMemoryBytes, long inputBytes = DefaultInputBytes,
         long reservedInFlightBytes = 0, long reservedUploadBytes = 0)
+        : this(nativeBytes, inputBytes, reservedInFlightBytes, reservedUploadBytes, DefaultCompositionInspectBytes) { }
+    private RenderBudgetPolicy(long nativeBytes, long inputBytes, long reservedInFlightBytes, long reservedUploadBytes, long compositionInspectBytes)
     {
         if (nativeBytes < 1 || inputBytes < 1 || reservedInFlightBytes < 0 || reservedUploadBytes < 0
             || reservedInFlightBytes > nativeBytes || reservedUploadBytes > nativeBytes - reservedInFlightBytes)
             throw new RenderContractException("DEVICE_BUDGET_POLICY");
+        if (compositionInspectBytes < 1 || compositionInspectBytes > MaximumCompositionInspectBytes)
+            throw new RenderContractException("TARGET_INSPECT_BUDGET", $"予算={compositionInspectBytes} byte、許容範囲=1..{MaximumCompositionInspectBytes} byte");
         NativeBytes = nativeBytes; InputBytes = inputBytes;
         ReservedInFlightBytes = reservedInFlightBytes; ReservedUploadBytes = reservedUploadBytes;
+        CompositionInspectBytes = compositionInspectBytes;
     }
+    /// <summary>Return a policy with an explicit composition inspection byte budget.</summary>
+    public RenderBudgetPolicy WithCompositionInspectBudget(long bytes)
+        => new(NativeBytes, InputBytes, ReservedInFlightBytes, ReservedUploadBytes, bytes);
     public void ValidateInput(long bytes)
     { if (bytes < 0 || bytes > InputBytes) throw new RenderContractException("DEVICE_BUDGET_INPUT", $"必要量={bytes} byte、入力予算={InputBytes} byte"); }
     public void WriteTo(Utf8JsonWriter writer)
     {
         writer.WriteStartObject(); writer.WriteNumber("nativeBytes", NativeBytes); writer.WriteNumber("inputBytes", InputBytes);
-        writer.WriteNumber("reservedInFlightBytes", ReservedInFlightBytes); writer.WriteNumber("reservedUploadBytes", ReservedUploadBytes); writer.WriteEndObject();
+        writer.WriteNumber("reservedInFlightBytes", ReservedInFlightBytes); writer.WriteNumber("reservedUploadBytes", ReservedUploadBytes);
+        if (CompositionInspectBytes != DefaultCompositionInspectBytes) writer.WriteNumber("compositionInspectBytes", CompositionInspectBytes);
+        writer.WriteEndObject();
     }
     public static RenderBudgetPolicy Read(JsonElement value)
     {
         string[] fields = ["nativeBytes", "inputBytes", "reservedInFlightBytes", "reservedUploadBytes"];
+        bool hasInspect = value.ValueKind == JsonValueKind.Object && value.TryGetProperty("compositionInspectBytes", out _);
+        if (hasInspect) fields = [..fields, "compositionInspectBytes"];
         if (value.ValueKind != JsonValueKind.Object || value.EnumerateObject().Count() != fields.Length
             || value.EnumerateObject().Select(p => p.Name).Distinct(StringComparer.Ordinal).Count() != fields.Length
             || value.EnumerateObject().Any(p => !fields.Contains(p.Name))) throw new RenderContractException("DEVICE_BUDGET_POLICY");
         return new(value.GetProperty(fields[0]).GetInt64(), value.GetProperty(fields[1]).GetInt64(),
-            value.GetProperty(fields[2]).GetInt64(), value.GetProperty(fields[3]).GetInt64());
+            value.GetProperty(fields[2]).GetInt64(), value.GetProperty(fields[3]).GetInt64(),
+            hasInspect ? value.GetProperty("compositionInspectBytes").GetInt64() : DefaultCompositionInspectBytes);
     }
 }
 
