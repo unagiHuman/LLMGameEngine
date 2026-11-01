@@ -168,12 +168,12 @@ internal static class ShaderJson
                     var resource = new ShaderResourceBinding(String(item, "name"), String(item, "kind"),
                         EnumValue<ShaderValueType>(item, "type"), EnumValue<ShaderSemantic>(item, "semantic"));
                     ShaderValidation.Resource(resource);
-                    if (RenderSurfaceSampling.IsSurfaceResource(resource.Kind) && schema is not(6 or 9 or 10 or 11 or 12 or 16 or 17 or 18 or 20 or 21 or 22 or 23 or 24 or 25 or 26 or 27 or 28 or 29 or 30 or 31 or 32 or 33)) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Surface sampling requires schema 6 or coordinate/motion/identity schema 9/10/11, buffer/shadow schema 16/17, generic Cube schema 18 or raw buffer schema 20.");
+                    if (RenderSurfaceSampling.IsSurfaceResource(resource.Kind) && schema is not(6 or 9 or 10 or 11 or 12 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30 or 31 or 32 or 33)) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Surface sampling requires schema 6 or coordinate/motion/identity schema 9/10/11, buffer/shadow schema 16/17, generic Cube schema 18 or raw buffer schema 20.");
                     resources.Add(resource);
                 }
             }
             var nodeArray = root.GetProperty("nodes"); Array(nodeArray, 1, capacity==ShaderCapacity.DeviceBudget?int.MaxValue:ShaderGraphBuilder.MaximumNodes);
-            if (schema is not(9 or 10 or 11 or 12 or 16 or 17 or 18 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30 or 31 or 32 or 33)&&(schema == 6) != resources.Any(r => RenderSurfaceSampling.IsSurfaceResource(r.Kind)))
+            if (schema is not(9 or 10 or 11 or 12 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30 or 31 or 32 or 33)&&(schema == 6) != resources.Any(r => RenderSurfaceSampling.IsSurfaceResource(r.Kind)))
                 throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Schema 6 requires a Forward surface data resource.");
             var nodes = new ShaderNode[nodeArray.GetArrayLength()];
             for (int i = 0; i < nodes.Length; i++)

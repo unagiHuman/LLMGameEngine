@@ -196,3 +196,5 @@ VolumetricCloudLightingLutAuthoring.Buildで、雲自身の太陽側RGB透過率
 2026-10-03「1-3の順に実装」で、opt-inの可変解像度/中間HDR/Graph接続→Bloom/色調整/基本方向FXAA→実FSRCNN-small x2のVulkan推論を追加。[起動・条件・進捗](plans/render-pipeline-progress.md)、[事前範囲](spec/render-pipeline-v1.md)を参照。両Runtime各132検査/実GPU、各9 Renderer live0、CPU参照と元GraphDef別解釈oracle/全5層、返却Graph/重み隔離/拒否/fallbackを確認。初期Neural GPU18.441ms超過は原runを保持、連続channel dispatch後は短時間p95 Core3.838/Native2.915ms。今回画質はbilinearが上なのでNeural既定無効。API/CLIと旧256²Console/完全Snapshotを分離し、新pipelineを既存Console/Reloadへ接続済みと扱わない。通常確認は`eng/verify-render-pipeline.ps1 -OutputDirectory <new> -Gpu -Neural`。他Target/P7全受入/一般ONNX/temporal/全旧回帰/fresh clone/CI/正式保存点/安定60/Presentは未認証。
 
 2026-10-27：Material DeviceBudget ABI の Uniform／Texture／Field／Program／Light を実装し、代表 GPU・保存・既存段階を確認。[第2段階b進捗](../engine-limits-phase2b-progress.md)。
+
+2026-11-01：Shader IR writerがsurface resource付きschema 14／15／19を出力できる一方、readerが拒否していた不一致を修正。別process往復・2出力のCPU参照と生成source／cache key、旧保存IR18件と固定goldenを確認。[進捗](../shader-surface-schema-progress.md)。
