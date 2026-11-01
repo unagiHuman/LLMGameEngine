@@ -39,6 +39,8 @@ Unityのプロフェッショナル
 
 入口は[計画索引](plans/README.md)、[長期計画](plans/CSharp_LLM_First_Engine_LongTerm_Plan_2026-09-30.md)、[描画制作](plans/llm-rendering-authoring-roadmap.md)、[自然環境](plans/nature-world-expression-roadmap.md)。関連する節を読む。計画・CLI例は全工程の実行許可や実装の証拠ではない。実行範囲と最新の明示指示を優先する。
 
+2026-11-01：[History appearance 初期化](plans/engine-history-appearance-scope-progress.md)。既定契約を維持し、History単位の明示保持と原因診断を追加。確認・統合・公開結果は専用報告を参照。
+
 ## 現在地
 
 - 最終目標：自然環境で鹿肉をバーベキューするゲーム。[評価計画](plans/llm-3d-minigame-evaluation-plan.md)。

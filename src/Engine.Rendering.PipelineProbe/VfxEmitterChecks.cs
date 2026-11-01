@@ -12,10 +12,11 @@ internal static partial class Program
 {
     private static int VfxEmittersRun(string[] args)
     {
-        var options=new Dictionary<string,string>();bool gpu=false;
+        var options=new Dictionary<string,string>();bool gpu=false,appearanceOnly=false;
         for(int i=0;i<args.Length;i++)
         {
             if(args[i]=="--gpu"){gpu=true;continue;}
+            if(args[i]=="--appearance-only"){appearanceOnly=true;continue;}
             if(i+1>=args.Length||args[i] is not("--output" or "--engine-root" or "--shaders" or "--restore-pipeline" or "--snapshot")
                 ||!options.TryAdd(args[i],args[++i]))return 2;
         }
@@ -48,7 +49,7 @@ internal static partial class Program
                 Check("emitter-capability-and-v1-optin",!rejected.Succeeded&&rejected.Diagnostics.Any(d=>d.Message.Contains(ColorPipelinePlan.NumericHistoryInputCapability))
                     &&oldJson.RootElement.GetProperty("schemaVersion").GetInt32()==25&&!v1.RequirePlan().UsesNumericHistoryInputs,
                     "Missing numerical input capability is refused; the original burst keeps JSON25 and its cold-restart contract.");
-                if(gpu){VfxEmitterGpu(job,cooker,options["--shaders"],output,report);report.GpuStatus="passed";}
+                if(gpu){if(appearanceOnly){var shaders=options["--shaders"];var paths=new ForwardShaderPaths(Path.Combine(shaders,"forward.vert.spv"),Path.Combine(shaders,"hdr.frag.spv"),Path.Combine(shaders,"shadow.vert.spv"),Path.Combine(shaders,"ui.vert.spv"),Path.Combine(shaders,"ui.frag.spv"),Path.Combine(shaders,"forward.frag.spv.reflection.json"));AppearancePreservationRepro(job,paths,new(192,128,192,128),new(Path.Combine(shaders,"effects.comp.spv")),fixture,report);}else VfxEmitterGpu(job,cooker,options["--shaders"],output,report);report.GpuStatus="passed";}
             }
             report.Status="passed";
         }
@@ -293,10 +294,57 @@ internal static partial class Program
             controller.Seek(2.125f);Update();session.Draw(input);VfxEmitterOracleCheck("emitter-second-kill",session,fixture,controller.Frame());
             VfxEmitterUniformRoleGpu(job,paths,settings,effects,fixture,report,false);
             VfxEmitterUniformRoleGpu(job,paths,settings,effects,fixture,report,true);
+            AppearancePreservationRepro(job,paths,settings,effects,fixture,report);
         }
         finally{session.Dispose();report.Teardowns.Add(session.Resources());}
         Check("emitter-native-reclaimed",report.Teardowns.All(value=>value.Created==value.Destroyed&&value.Live==0&&value.AllocationBytes==0),
             "Accepted, rejected, restored and generic numerical-input owners reclaim every tracked native resource.");
+    }
+
+    private static void AppearancePreservationRepro(RenderAuthoringJob job,ForwardShaderPaths paths,RenderPipelineSettings settings,
+        RenderPipelineShaderPaths effects,VfxEmitterFixture fixture,PipelineReport report)
+    {
+        using var session=job.CreateSession(paths,settings,effects);RenderShaderDefinition? trigger=null;RenderShaderParameter<ShaderFloat4>? parameter=null;
+        try
+        {
+            var applied=job.TryApply(session,session.Revision,fixture.Source,"world",settings,effects,c=>
+            {
+                var shared=c.Resources.NumericHistory("shared",new RenderBufferExtent(8,8));
+                var kept=c.Resources.NumericHistory("kept",new RenderBufferExtent(8,8));
+                c.Resources.HistoryResetScope(kept,RenderHistoryResetScope.PreserveAppearance);
+                foreach(var pair in new[]{("shared",shared),("kept",kept)})
+                {
+                    var target=c.Resources.StorageBuffer(pair.Item1,new(8,8));var shader=new RenderShaderBuilder(RenderShaderKind.Compute);var g=shader.Graph;
+                    var old=g.Sample(shader.NumericHistory("previous",pair.Item2,TextureFilter.Nearest),g.Input<ShaderFloat2>("uv"),g.Constant(0f));
+                    c.Compute(pair.Item1,target,shader.Build("advance"+pair.Item1,g.Add(old,g.Constant(Vector4.One))));c.Resources.StoreHistory(pair.Item2,target);
+                }
+                var change=c.Resources.StorageBuffer("trigger",new(8,8));var b=new RenderShaderBuilder(RenderShaderKind.Compute);
+                parameter=b.Uniform("changing",Vector4.One);trigger=b.Build("appearanceTrigger",parameter.Expression);c.Compute("trigger",change,trigger);
+                c.Material("sparkSurface",fixture.Material);var color=c.Forward("scene","world","view").Color;
+                var colorHistory=c.Resources.History("color");c.Resources.StoreHistory(colorHistory,color);return color;
+            },RenderTargetProfile.WindowsLight);AtmosphereTeardowns(applied,report);
+            if(!applied.Applied)throw new RenderContractException("APPEARANCE_REPRO: "+string.Join(';',applied.Diagnostics.Select(d=>d.Message)));
+            var plan=session.ExportColorPipeline();var saved=job.SaveCurrent(session);var restored=DevelopmentPipelinePackage.Load(saved).ColorPipeline!;
+            Check("appearance-preserved-owned-save",restored.InspectHistory().Single(h=>h.Id=="kept").ResetScope==RenderHistoryResetScope.PreserveAppearance
+                &&ColorPipelineJson.Write(plan).Contains("\"schemaVersion\": 37",StringComparison.Ordinal)
+                &&!plan.CheckTarget("webgpu").CanExecute,"Explicit policy survives owned save and is rejected by WebGPU preflight.");
+            var input=fixture.Source.ToForwardFrameInput();session.ResetTemporalHistory("repro-cold");session.Draw(input);
+            for(int frame=1;frame<=30;frame++)
+            {
+                job.SetParameters(session,session.Revision,"user-trigger",trigger!.WithParameter(parameter!,new Vector4(frame+1)));
+                session.Draw(input);
+                var states=session.InspectColorHistory();var shared=states.Single(h=>h.Id=="shared");var kept=states.Single(h=>h.Id=="kept");var color=states.Single(h=>h.Id=="color");
+                var sharedValues=session.ReadColorHistory("shared");var keptValues=session.ReadColorHistory("kept");
+                Check("appearance-preserved-repro-"+frame,shared.Frames==1&&color.Frames==1&&kept.Frames==frame+1
+                    &&shared.ResetReason=="appearance-change"&&color.ResetReason=="appearance-change"
+                    &&sharedValues.All(v=>v==1)&&keptValues.All(v=>v==frame+1),$"The ordinary pass Uniform resets Shared/color while independent opt-in state advances. shared={shared.Frames}/{shared.ResetReason} [{string.Join(',',sharedValues.Distinct())}], kept={kept.Frames}/{kept.ResetReason} [{string.Join(',',keptValues.Distinct())}], color={color.Frames}/{color.ResetReason}.");
+            }
+            var diagnostic=session.InspectAppearanceReset();Check("appearance-preserved-diagnostic",diagnostic is {ConsecutiveFrames:30,Warning:not null}
+                &&diagnostic.Causes.Contains("pass user-trigger uniform changing")&&diagnostic.Warning.Contains("NumericHistoryInputUniform")&&diagnostic.Warning.Contains("View")&&diagnostic.Warning.Contains("PreserveAppearance"),"Inspect reports the exact cause and actionable repeated-reset warning.");
+            foreach(var changed in new[]{input with{Binding=input.Binding with{RunId="new-run"}},input with{Binding=input.Binding with{SimEpoch=input.Binding.SimEpoch+1}},input with{Binding=input.Binding with{RenderEpoch=input.Binding.RenderEpoch+1}}})
+            {session.Draw(changed);Check("appearance-preserved-discontinuity-"+changed.Binding.RunId+"-"+changed.Binding.SimEpoch+"-"+changed.Binding.RenderEpoch,session.InspectColorHistory().All(h=>h.Frames==1),"Identity and simulation changes reset all histories.");}
+        }
+        finally{session.Dispose();report.Teardowns.Add(session.Resources());}
     }
 
     private static void VfxEmitterUniformRoleGpu(RenderAuthoringJob job,ForwardShaderPaths paths,RenderPipelineSettings settings,

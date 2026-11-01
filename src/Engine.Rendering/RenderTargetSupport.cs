@@ -98,7 +98,7 @@ public static class RenderTargetSupport
         "history-v1", "buffer-copy-v1", "sampled-image-v1", "depth-sampling-v1", "surface-data-v1", "rigid-motion-v1",
         "hdr-cube-sampling-v1", "deferred-surface-v1", "compute-geometry-v1", "compute-geometry-history-v1",
         "forward-material-program-v1", "material-field-v1", "forward-material-field-v1", "numeric-history-input-v1", "scoped-temporal-history-v1",
-        "transparent-layer-history-appearance-v1", "forward-transparent-temporal-v1", "forward-additive-hdr-v1",
+        "transparent-layer-history-appearance-v1", "preserve-appearance-history-v1", "forward-transparent-temporal-v1", "forward-additive-hdr-v1",
         "forward-premultiplied-hdr-v1", "external-gpu-sharing-v1", "directional-shadow-v1", "directional-shadow-cascades-v1",
         "directional-shadow-interpolated-v1", "same-view-deferred-layer-v1", "generic-shadow-v1", "sorted-alpha-layer-v1"
     };
@@ -148,6 +148,7 @@ public static class RenderTargetSupport
         {
             var required = new List<string> { "history-v1" };
             if (histories[i].ResetScope == RenderAuthoringHistoryResetScope.View) required.Add("scoped-temporal-history-v1");
+            if (histories[i].ResetScope == RenderAuthoringHistoryResetScope.PreserveAppearance) required.Add("preserve-appearance-history-v1");
             if (histories[i].AppearanceScope == RenderAuthoringHistoryAppearanceScope.TransparentLayer) required.Add("transparent-layer-history-appearance-v1");
             passes.Add(new("history:" + i, "history", required.ToArray()));
         }

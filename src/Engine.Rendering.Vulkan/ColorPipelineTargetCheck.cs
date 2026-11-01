@@ -42,6 +42,7 @@ public sealed partial class ColorPipelinePlan
             var history = histories[index];
             var required = new List<string> { "history-v1" };
             if (history.ResetScope == RenderHistoryResetScope.View) required.Add(ScopedHistoryCapability);
+            if (history.ResetScope == RenderHistoryResetScope.PreserveAppearance) required.Add("preserve-appearance-history-v1");
             if (history.AppearanceScope == RenderHistoryAppearanceScope.TransparentLayer) required.Add(TransparentLayerHistoryAppearanceCapability);
             checks.Add(new("target:history:" + index, "history", required.ToArray()));
         }

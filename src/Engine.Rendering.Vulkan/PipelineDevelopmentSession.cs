@@ -80,6 +80,7 @@ public sealed partial class PipelineDevelopmentSession:IDisposable
         current.SetDirectionalShadowValues(values,frame?.ToForwardFrameInput());return ++Revision;
     }
     public ColorHistoryState[] InspectColorHistory() { Own(); return current.InspectColorHistory(); }
+    public RenderAppearanceResetObservation? InspectAppearanceReset() { Own(); return current.InspectAppearanceReset(); }
     public RenderMotionObservation? InspectRenderMotion(){Own();return current.InspectRenderMotion();}
     public void ResetTemporalHistory(string reason="explicit"){Own();current.ResetTemporalHistory(reason);}
     public void ResetViewHistory(string reason="camera-cut"){Own();current.ResetViewHistory(reason);}

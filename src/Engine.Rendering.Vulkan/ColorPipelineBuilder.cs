@@ -31,7 +31,7 @@ public sealed record ColorHistoryInspection(string Id,string Resource,string Sou
 [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]public RenderHistoryAppearanceScope AppearanceScope {get;init;}}
 /// <summary>Shared preserves the original all-History reset contract. View is an explicit camera/appearance cache;
 /// run, owner, render identity and simulation discontinuities still reset every scope.</summary>
-public enum RenderHistoryResetScope { Shared=0, View=1 }
+public enum RenderHistoryResetScope { Shared=0, View=1, PreserveAppearance=2 }
 public sealed record RenderComputeOutputInspection(string Name,string Resource);
 internal sealed record ComputePairBindingDefinition(string FirstName,string SecondName,string SecondResource);
 internal sealed record ColorHistoryDefinition(string Id,string Resource,string NextResource,string Source,ShaderSemantic Space,Vector4 Initial)
@@ -140,6 +140,7 @@ public sealed partial class ColorPipelinePlan
     public bool UsesNumericHistoryInputs=>passes.Any(p=>p.NumericHistoryInputUniforms.Length>0);
     public bool UsesTransparentTemporalInputs=>passes.SelectMany(p=>p.Samples.Values).Any(s=>s.ImageProducer?.ForwardTemporalAttachment is not null);
     public bool UsesViewHistory=>histories.Any(h=>h.ResetScope==RenderHistoryResetScope.View);
+    public bool UsesAppearancePreservedHistory=>histories.Any(h=>h.ResetScope==RenderHistoryResetScope.PreserveAppearance);
     public bool UsesDeferredAttachments=>passes.Any(p=>p.Samples.Values.Any(s=>s.ImageProducer?.DeferredAttachment is not null));
     private readonly RenderImageDefinition[] images;
     internal IReadOnlyList<RenderImageDefinition> Images=>images;

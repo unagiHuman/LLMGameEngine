@@ -54,12 +54,13 @@ public sealed unsafe partial class ForwardRenderer
     }
     /// <summary>Clear the derived per-renderer cache after a camera cut or simulation branch. Does not change simulation state.</summary>
     public void ResetColorHistory(string reason="explicit")=>ResetColorHistories(reason,false);
-    private void ResetColorHistories(string reason,bool viewOnly)
+    private void ResetColorHistories(string reason,bool viewOnly,bool appearanceOnly=false)
     {
         Own();if(reason is not{Length:>0 and <=128})throw new RenderContractException("COLOR_HISTORY_RESET_REASON");
         if(_colorHistories.Count==0)throw new RenderContractException("COLOR_HISTORY_NOT_CONFIGURED");
-        var selected=_colorHistories.Values.Where(h=>!viewOnly||h.ResetScope==RenderHistoryResetScope.View).ToArray();
-        if(selected.Length==0)throw new RenderContractException("VIEW_HISTORY_NOT_CONFIGURED");
+        var selected=_colorHistories.Values.Where(h=>(!viewOnly||h.ResetScope==RenderHistoryResetScope.View)&&(!appearanceOnly||h.ResetScope!=RenderHistoryResetScope.PreserveAppearance)).ToArray();
+        if(selected.Length==0&&!appearanceOnly)throw new RenderContractException("VIEW_HISTORY_NOT_CONFIGURED");
+        if(selected.Length==0){if(_usesMotion){Wait();ResetMotionState(reason);}ResetTransparentCamera();return;}
         Wait();var uploads=new List<NativeBuffer>();bool compact=CompactHistoryInitialization;
         long beforeAllocation=_allocation,withUploads=beforeAllocation;ulong targetBytes=0,uploadBytes=0,uploadAllocation=0;
         int copyCommands=0,fillCommands=0,nonzeroHistories=0;
@@ -159,10 +160,10 @@ public sealed unsafe partial class ForwardRenderer
     public ColorHistoryState[] InspectColorHistory()
     {
         Own();return _colorHistories.Values.Select(h=>new ColorHistoryState(h.Id,h.Resource,h.Source,h.Space,h.Initial,
-            _pipelinePaths?.ColorPipeline?.UsesViewHistory==true?_historyReceipts[h.Id].Valid:_historyValid,
-            _pipelinePaths?.ColorPipeline?.UsesViewHistory==true?_historyReceipts[h.Id].Frames:_historyFrames,
-            _pipelinePaths?.ColorPipeline?.UsesViewHistory==true?_historyReceipts[h.Id].Generation:_historyGeneration,
-            _pipelinePaths?.ColorPipeline?.UsesViewHistory==true?_historyReceipts[h.Id].Reason:_historyResetReason,
+            _pipelinePaths?.ColorPipeline is { } plan&&(plan.UsesViewHistory||plan.UsesAppearancePreservedHistory)?_historyReceipts[h.Id].Valid:_historyValid,
+            _pipelinePaths?.ColorPipeline is { } plan2&&(plan2.UsesViewHistory||plan2.UsesAppearancePreservedHistory)?_historyReceipts[h.Id].Frames:_historyFrames,
+            _pipelinePaths?.ColorPipeline is { } plan3&&(plan3.UsesViewHistory||plan3.UsesAppearancePreservedHistory)?_historyReceipts[h.Id].Generation:_historyGeneration,
+            _pipelinePaths?.ColorPipeline is { } plan4&&(plan4.UsesViewHistory||plan4.UsesAppearancePreservedHistory)?_historyReceipts[h.Id].Reason:_historyResetReason,
             _completedHistoryBuffers[h.Id].Read.Handle.Handle,_completedHistoryBuffers[h.Id].Write.Handle.Handle,h.Extent.Resolve((int)_renderWidth,(int)_renderHeight).Width,h.Extent.Resolve((int)_renderWidth,(int)_renderHeight).Height)).ToArray();
     }
     /// <summary>Explicit allocating readback of history for the next frame. Never called by normal rendering.</summary>

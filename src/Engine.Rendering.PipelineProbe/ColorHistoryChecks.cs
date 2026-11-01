@@ -24,6 +24,10 @@ internal static partial class Program
     {
         File.WriteAllText(Path.Combine(output,"history-alternate-plan.json"),ColorPipelineJson.Write(HistoryPlan(package,.75f)),new UTF8Encoding(false));
         var plan=HistoryPlan(package);Check("history-distinct-resources",plan.InspectHistory().Select(h=>h.Resource).Distinct().Count()==2,"Ambiguous raw IDs trail / next-trail have disjoint read and write namespaces.");
+        var selected=new ColorPipelinePlan(plan.Passes,plan.OutputResource,plan.Histories.Select(h=>h.Id=="trail"?h with{ResetScope=RenderHistoryResetScope.PreserveAppearance}:h),plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs,plan.BudgetPolicy);
+        var selectedJson=ColorPipelineJson.Write(selected);var selectedRoundtrip=ColorPipelineJson.Read(Encoding.UTF8.GetBytes(selectedJson),output);
+        Check("history-preserve-appearance-roundtrip",selectedJson.Contains("\"schemaVersion\": 37",StringComparison.Ordinal)&&selectedRoundtrip.InspectHistory().Single(h=>h.Id=="trail").ResetScope==RenderHistoryResetScope.PreserveAppearance
+            &&!selected.CheckTarget("webgpu").CanExecute&&plan.InspectHistory().All(h=>h.ResetScope==RenderHistoryResetScope.Shared),"Only explicit selection changes schema and unsupported WebGPU is rejected.");
         int jsonChecks=DevelopmentColorPipelinePackageChecks.VerifyHistoryManifest(plan,output);Check("history-manifest-contract",jsonChecks==7,"Schema3 preserves history bindings, initialization and store source; invalid references/space/schema rejected.");
         var b=new ColorPipelineBuilder();var h=b.History("held");var tone=b.ToneMap("encode",b.SceneColor);
         Reject("history-missing-store",()=>b.Build(tone));Reject("history-foreign-store",()=>new ColorPipelineBuilder().StoreHistory(h,b.SceneColor));

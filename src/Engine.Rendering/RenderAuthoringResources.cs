@@ -8,7 +8,7 @@ public enum RenderAuthoringBufferFormat { R32Float = 1, Rg32Float = 2, Rgba32Flo
 public enum RenderAuthoringResourceLifetime { Retained, FrameTransient }
 public enum RenderAuthoringComputeUpdateMode { EveryFrame, WhenInputsChange }
 public enum RenderAuthoringResourceProfile { Standard, Extended, BoundedComposition, DeviceBudget=4 }
-public enum RenderAuthoringHistoryResetScope { Shared, View }
+public enum RenderAuthoringHistoryResetScope { Shared, View, PreserveAppearance }
 public enum RenderAuthoringHistoryAppearanceScope { AllAppearance, TransparentLayer }
 
 /// <summary>Fixed numerical extent or ceil(render extent / 2^RelativeLevel), with the legacy extent bounds.</summary>

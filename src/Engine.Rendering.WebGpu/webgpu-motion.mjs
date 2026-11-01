@@ -29,13 +29,21 @@ function appearance(frame,owner){
   if(owner.shadows?.size)base.push(frame.instances.map(i=>[i.objectId,i.castShadow]));
   return JSON.stringify(base);
 }
+function appearanceDetails(frame,owner){
+  const result={'light/camera':JSON.stringify([frame.uniform.slice(16,32),frame.uniform[35],frame.uniform.slice(40,48)])};
+  for(const i of frame.instances)result['material '+i.materialId+' object '+i.objectId]=JSON.stringify(i.values.slice(28,36));
+  if(owner.shadows?.size)result['shadow assignments']=JSON.stringify(frame.instances.map(i=>[i.objectId,i.castShadow]));
+  for(const p of owner.passes.values())for(const [name,value] of Object.entries(p.uniforms))
+    if(!(p.recipe.historyClocks||[]).includes(name)&&!(p.recipe.numericHistoryInputs||[]).includes(name))result['pass '+p.recipe.id+' uniform '+name]=JSON.stringify(value);
+  return result;
+}
 /** Owned CPU metadata only. Mesh pixels and simulation state are never retained here. */
 export function prepareMotionFrame(host,owner,frame){
   validateMotionFrame(frame);if(!host.sceneAssets)throw fail('WEBGPU_MOTION_SCENE_REQUIRED');
   const view=currentViewUniforms(frame,host.width,host.height),old=owner.motionPrevious;
   const definitions=host.sceneAssets.candidateMeshes?.definitions||host.sceneAssets.meshDefinitions,hashes=host.sceneAssets.candidateMeshes?.hashes||host.sceneAssets.motionMeshHashes;
   for(const mesh of definitions.values())if(mesh.fixedTopologyMotion&&(frame.instances.filter(i=>i.meshId===mesh.name).length!==1||owner.safe.has(mesh.name)))throw fail('WEBGPU_CPU_DEFORMATION_CONTRACT');
-  const current={binding:structuredClone(frame.motion.binding),jitterPixels:frame.motion.jitterPixels.map(f),view:Array.from(view),appearance:appearance(frame,owner),
+  const current={binding:structuredClone(frame.motion.binding),jitterPixels:frame.motion.jitterPixels.map(f),view:Array.from(view),appearance:appearance(frame,owner),appearanceDetails:appearanceDetails(frame,owner),
     objects:frame.instances.map(i=>{const definition=definitions.get(i.meshId),snapshot=definition?.fixedTopologyMotion?host.sceneAssets.cpuDeformationSnapshot?.(definition):null;return {objectId:i.objectId,sourceEntityId:i.sourceEntityId,motionIdentity:i.motionIdentity,crossfading:i.crossfade!=null,world:i.values.slice(0,16).map(f),meshId:i.meshId,meshHash:hashes.get(i.meshId),
       cpuDeformation:definition?.fixedTopologyMotion===true,
       positions:definition?.fixedTopologyMotion?(snapshot?.positions||definition.vertices.filter((_,k)=>k%8<3).map(f)):null,
@@ -85,7 +93,8 @@ export function prepareMotionFrame(host,owner,frame){
     if(!declared.length){zeroStreamUploads++;zeroStreamUploadBytes+=data.byteLength;}
   }
   const tail=44+current.objects.length*20;data.set(old?.view.slice(0,16)||[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],tail);data[tail+16]=old?.view[40]||0;
-  return{current,data,discontinuity:!!old&&!!reason,
+  const changes=reason==='appearance-change'&&old?[...new Set([...Object.keys(old.appearanceDetails||{}),...Object.keys(current.appearanceDetails)])].filter(k=>old.appearanceDetails?.[k]!==current.appearanceDetails[k]).sort():[];
+  return{current,data,discontinuity:!!old&&!!reason,appearanceCauses:changes.length?changes:reason==='appearance-change'?['appearance (details unavailable)']:[],
     fullHistoryReset:bindingReset||geometryReset||requestedFull,
     observation:{valid,resetReason:reason||'none',objectCount:current.objects.length,matchedObjects:matched,cpuDeformationDeclared:cpuDeclared,cpuDeformationMatched:cpuMatched,cpuDeformationUploadBytes:cpuUploadBytes,zeroStreamUploads,zeroStreamUploadBytes,zeroStreamReuses,currentViewProjection:current.view.slice(24,40),previousViewProjection:old?.view.slice(24,40)||null,currentJitterPixels:current.jitterPixels,previousJitterPixels:old?.jitterPixels||null}};
 }
