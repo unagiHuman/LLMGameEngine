@@ -61,7 +61,7 @@ internal static partial class Program
         {
             WaterSurfaceCpuChecks(); OceanFftCpuChecks();
             using var cooker = new ShaderDevelopmentCooker(options["--engine-root"], Path.Combine(output, "cook"));
-            if (gpu) { OceanFftGpuChecks(cooker, options["--shaders"], output, report); WaterSurfaceGpu(cooker, options["--shaders"], output, report); report.GpuStatus = "passed"; }
+            if (gpu) { OceanFftGpuChecks(cooker, options["--shaders"], output, report); WaterSurfaceGpu(cooker, options["--shaders"], output, report); WaterLowResolutionGpuChecks(cooker, options["--shaders"], output, report); report.GpuStatus = "passed"; }
             Check("water-scope", true, "One air-side screen refraction layer, depth absorption, instantaneous shallow/slope foam and one N8/16 GPU FFT patch. No underwater, multi-layer transparency, choppy FFT, foam History or large ocean cascade certification.");
             report.Status = "passed";
         }

@@ -138,3 +138,7 @@ Device ownerごとに、材料ID・exact ShaderProgram参照・immutable resolve
 
 一人称のゲーム側最小例は `assets/showcase/prism-atrium/live-first-person.json`。`run.ps1 -FirstPerson` で起動する。bounded Camera移動と明示Cascade選択を使い、任意の移動範囲への影自動配置やControllerの入力契約を追加したものではない。
 Live hostの `--animation-step` は0超〜.1秒を受け、pause中は進めず、それ以外は各frameに同じstepを与える。制作の既定は壁時計。比較は同じstep、同Product、同Sourceで行い、`--fixed-time` の停止測定と区別する。Live reportは実 `gpuProfilingEnabled`、`deferredFrameSubmissionMode`、`cameraChangedFrames`、初期/最終Capture Camera値を記録し、通常のscalar観測上限4096は維持する。
+
+### Surface resourceを含む既存schemaの読込（2026-11-01）
+
+Surface samplingを含むComputeは、G-bufferならschema 14、cascade併用なら15、ComputePairなら19をwriterが選択できる。readerもそれらのresourceを受理し、stage・resource・pairの既存検査は引き続き適用する。schema 6以外の旧schemaへの偽装は受理しない。writer・canonical JSON・既存保存形式・生成Shaderは変更しない。`eng/verify-shader-surface-schema.ps1` はschema 14／15／19と旧schemaを別process間で保存・再読込し、schema 19の2出力を同一入力のCPU参照・生成source・cache keyで照合する。

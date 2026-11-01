@@ -54,7 +54,7 @@ public static class ComputeShaderAuthoring
         foreach (var parameter in program.Parameters)
         {
             bool valid = parameter.Kind == "uniform"
-                ? parameter.Type != ShaderValueType.Bool && parameter.Semantic == ShaderSemantic.None
+                ? parameter.Type != ShaderValueType.Bool && (parameter.Semantic == ShaderSemantic.None || parameter.Semantic == ShaderSemantic.LinearColor && parameter.Type is ShaderValueType.Float3 or ShaderValueType.Float4)
                     && parameter.Name is not ("color" or "auxColor" or "depth" or "uv") && !Reserved(parameter.Name)
                 : parameter.Kind == "input" && parameter.Name == "uv" && parameter.Type == ShaderValueType.Float2 && parameter.Semantic == ShaderSemantic.None;
             if (!valid) throw new RenderContractException("COMPUTE_SHADER_PARAMETER");
