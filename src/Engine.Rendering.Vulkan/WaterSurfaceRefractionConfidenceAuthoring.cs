@@ -19,7 +19,7 @@ public static partial class WaterSurfaceAuthoring
         ShaderExpr<ShaderFloat3> direction, ShaderExpr<ShaderFloat> path)
     {
         ArgumentNullException.ThrowIfNull(shader); ArgumentNullException.ThrowIfNull(callback);
-        if (shader.Kind != RenderShaderKind.Color) throw new RenderContractException("WATER_REFRACTION_DONOR_CONFIDENCE_STAGE");
+        if (shader.Kind is not (RenderShaderKind.Color or RenderShaderKind.Compute)) throw new RenderContractException("WATER_REFRACTION_DONOR_CONFIDENCE_STAGE");
         var g = shader.Graph;
         var value = g.Divide(callback(shader, world, direction, path), g.Constant(1f));
         Native(g, "waterAppearanceAuthoredDonorConfidence", ShaderValueType.Float, ShaderSemantic.None,
