@@ -51,8 +51,8 @@ public sealed class OceanCascadeDefinition
         var fields = bands.Select((b, i) => b.Recipe.ComposeFields(composer, prefix + "-band" + i, includeChoppyMetrics: false)).ToArray();
         var vertices = composer.Resources.StorageBuffer(prefix + "-vertices", Grid.BufferExtent, RenderBufferUsage.All | RenderBufferUsage.VertexRead);
         var metrics = composer.Resources.StorageBuffer(prefix + "-metrics", new(Grid.Width - 1, Grid.Height - 1));
-        var packed = OceanCascadeAuthoring.CreateShader(this, fields, vertexOutput: true);
-        var measured = OceanCascadeAuthoring.CreateShader(this, fields, vertexOutput: false);
+        var packed = OceanCascadeAuthoring.CreateShader(this, fields, vertexOutput: true, composer, prefix + "-vertices");
+        var measured = OceanCascadeAuthoring.CreateShader(this, fields, vertexOutput: false, composer, prefix + "-metrics");
         composer.Compute(prefix + "-vertices", vertices, packed.Shader);
         composer.Compute(prefix + "-metrics", metrics, measured.Shader);
         composer.Resources.GeometryVertices(meshId, vertices, Bounds);
@@ -176,9 +176,9 @@ public static class OceanCascadeAuthoring
     }
 
     internal static (RenderShaderDefinition Shader, RenderShaderParameter<ShaderFloat3> Eye) CreateShader(
-        OceanCascadeDefinition recipe, OceanFftFieldComposition[] fields, bool vertexOutput)
+        OceanCascadeDefinition recipe, OceanFftFieldComposition[] fields, bool vertexOutput, RenderAuthoringComposer composer, string passId)
     {
-        var b = new RenderShaderBuilder(RenderShaderKind.Compute); var g = b.Graph; var grid = recipe.Grid;
+        var b = composer.CreateShaderBuilder(RenderShaderKind.Compute, passId); var g = b.Graph; var grid = recipe.Grid;
         var invocation = g.Input<ShaderFloat2>("uv"); var eye = b.Uniform("oceanCascadeLodEye", recipe.InitialLodEye);
         Native(g, "oceanCascadeVertexUv", ShaderValueType.Float2, [V2("uv"), V2("grid")],
             "float2(floor(floor(uv.x*grid.x*2.0)*0.5)/(grid.x-1.0),floor(uv.y*grid.y)/(grid.y-1.0))");

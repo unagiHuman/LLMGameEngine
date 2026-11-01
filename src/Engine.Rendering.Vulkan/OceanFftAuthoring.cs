@@ -65,7 +65,7 @@ public sealed class OceanFftFieldComposition
     public OceanFftSpatialLayout SpatialLayout => Recipe.Settings.Choppiness == 0 ? OceanFftSpatialLayout.HeightAndSlopes : OceanFftSpatialLayout.HeightAndHorizontalDisplacement;
     public IReadOnlyList<OceanFftStage> Stages => Array.AsReadOnly(stages.ToArray());
     public string TimePassId => stages[0].PassId;
-    public RenderShaderDefinition WithTime(float seconds) => Recipe.WithTime(seconds);
+    public RenderShaderDefinition WithTime(float seconds) { OceanWaveAuthoring.ValidateTime(seconds); return stages[0].Shader.WithParameter(Recipe.Time, seconds); }
     internal OceanFftFieldComposition(OceanFftDefinition recipe, OceanFftStage[] stages, RenderStorageBuffer spatial, RenderStorageBuffer? metrics)
     { Recipe = recipe; this.stages = stages.ToArray(); SpatialBuffer = spatial; ChoppyMetrics = metrics; }
 }
@@ -85,7 +85,7 @@ public sealed class OceanFftComposition
     public RenderStorageBuffer? ChoppyMetrics { get; }
     public IReadOnlyList<OceanFftStage> Stages => Array.AsReadOnly(stages.ToArray());
     public string TimePassId => stages[0].PassId;
-    public RenderShaderDefinition WithTime(float seconds) => Recipe.WithTime(seconds);
+    public RenderShaderDefinition WithTime(float seconds) { OceanWaveAuthoring.ValidateTime(seconds); return stages[0].Shader.WithParameter(Recipe.Time, seconds); }
     internal OceanFftComposition(OceanFftDefinition recipe, OceanFftStage[] stages, RenderStorageBuffer spatial, RenderStorageBuffer vertices, RenderStorageBuffer? choppyMetrics = null)
     { Recipe = recipe; this.stages = stages.ToArray(); SpatialBuffer = spatial; Vertices = vertices; ChoppyMetrics = choppyMetrics; }
 }
@@ -131,7 +131,7 @@ public sealed partial class OceanFftDefinition
         var fields = ComposeFields(composer, prefix); var current = fields.SpatialBuffer;
         var stages = fields.Stages.ToList(); int n = Settings.Resolution;
         var vertices = composer.Resources.StorageBuffer(prefix + "-vertices", Grid.BufferExtent, RenderBufferUsage.All | RenderBufferUsage.VertexRead);
-        var pack = Settings.Choppiness == 0 ? OceanFftAuthoring.Pack(current, Grid, n) : OceanChoppyAuthoring.Pack(current, Grid, n, Settings.Choppiness);
+        var pack = Settings.Choppiness == 0 ? OceanFftAuthoring.Pack(current, Grid, n, composer, prefix + "-vertices") : OceanChoppyAuthoring.Pack(current, Grid, n, Settings.Choppiness, composer, prefix + "-vertices");
         composer.Compute(prefix + "-vertices", vertices, pack);
         stages.Add(new(prefix + "-vertices", vertices, pack)); composer.Resources.GeometryVertices(meshId, vertices, Bounds);
         return new(this, stages.ToArray(), current, vertices, fields.ChoppyMetrics);
@@ -145,7 +145,8 @@ public sealed partial class OceanFftDefinition
             throw new RenderContractException("OCEAN_FFT_PREFIX");
         var stages = new List<OceanFftStage>(); int n = Settings.Resolution;
         var current = composer.Resources.StorageBuffer(prefix + "-spectrum", new(n, n));
-        composer.Compute(prefix + "-spectrum", current, Shader); stages.Add(new(prefix + "-spectrum", current, Shader));
+        var spectrumShader = composer.Resources.ResourceProfile == RenderResourceProfile.DeviceBudget ? Shader.WithSceneDeviceBudget() : Shader;
+        composer.Compute(prefix + "-spectrum", current, spectrumShader); stages.Add(new(prefix + "-spectrum", current, spectrumShader));
         for (int axis = 0; axis < 2; axis++) for (int span = 2; span <= n;)
         {
             int group = 1;
@@ -153,8 +154,8 @@ public sealed partial class OceanFftDefinition
             int finalSpan = span * (1 << (group - 1));
             string id = prefix + (axis == 0 ? "-row-" : "-column-") + finalSpan;
             var next = composer.Resources.StorageBuffer(id, new(n, n));
-            var definition = group == 3 ? OceanFftAuthoring.ButterflyTriple(current, n, span, axis)
-                : group == 2 ? OceanFftAuthoring.ButterflyPair(current, n, span, axis) : OceanFftAuthoring.Butterfly(current, n, span, axis);
+            var definition = group == 3 ? OceanFftAuthoring.ButterflyTriple(current, n, span, axis, composer, id)
+                : group == 2 ? OceanFftAuthoring.ButterflyPair(current, n, span, axis, composer, id) : OceanFftAuthoring.Butterfly(current, n, span, axis, composer, id);
             composer.Compute(id, next, definition); stages.Add(new(id, next, definition)); current = next;
             span = finalSpan * 2;
         }
@@ -163,7 +164,7 @@ public sealed partial class OceanFftDefinition
         {
             string metricsId = prefix + "-choppy-metrics";
             metrics = composer.Resources.StorageBuffer(metricsId, new(n, n));
-            var definition = OceanChoppyAuthoring.Metrics(current, n, Settings.Size, Settings.Choppiness);
+            var definition = OceanChoppyAuthoring.Metrics(current, n, Settings.Size, Settings.Choppiness, composer, metricsId);
             composer.Compute(metricsId, metrics, definition); stages.Add(new(metricsId, metrics, definition));
         }
         return new(this, stages.ToArray(), current, metrics);
@@ -296,9 +297,9 @@ public static partial class OceanFftAuthoring
             "(index.x==" + F(n / 2) + "||index.y==" + F(n / 2) + "||(index.x==0.0&&index.y==0.0))?float4(0.0):float4(h,-k.x*h.y-k.y*h.x,k.x*h.x-k.y*h.y)");
     }
 
-    internal static RenderShaderDefinition Butterfly(RenderStorageBuffer previous, int n, int span, int axis)
+    internal static RenderShaderDefinition Butterfly(RenderStorageBuffer previous, int n, int span, int axis, RenderAuthoringComposer composer, string passId)
     {
-        var b = new RenderShaderBuilder(RenderShaderKind.Compute); var g = b.Graph; string component = axis == 0 ? "x" : "y", other = axis == 0 ? "y" : "x";
+        var b = composer.CreateShaderBuilder(RenderShaderKind.Compute, passId); var g = b.Graph; string component = axis == 0 ? "x" : "y", other = axis == 0 ? "y" : "x";
         string Modulo(int period) => "frac(floor(uv." + component + "*" + F(n) + ")/" + F(period) + ")*" + F(period);
         string Base() => "floor(floor(uv." + component + "*" + F(n) + ")/" + F(span) + ")*" + F(span) + "+" + Modulo(span / 2);
         string Coordinate(bool right)
@@ -321,9 +322,9 @@ public static partial class OceanFftAuthoring
     }
 
     /// <summary>Fuse two adjacent radix-2 stages. Each output reads four preceding-stage elements; no direct Fourier sum, hidden shared state or new backend ABI.</summary>
-    internal static RenderShaderDefinition ButterflyPair(RenderStorageBuffer previous, int n, int span, int axis)
+    internal static RenderShaderDefinition ButterflyPair(RenderStorageBuffer previous, int n, int span, int axis, RenderAuthoringComposer composer, string passId)
     {
-        var b = new RenderShaderBuilder(RenderShaderKind.Compute); var g = b.Graph;
+        var b = composer.CreateShaderBuilder(RenderShaderKind.Compute, passId); var g = b.Graph;
         string component = axis == 0 ? "x" : "y", other = axis == 0 ? "y" : "x";
         string Modulo(int period) => "frac(floor(uv." + component + "*" + F(n) + ")/" + F(period) + ")*" + F(period);
         string block = "floor(floor(uv." + component + "*" + F(n) + ")/" + F(span * 2) + ")*" + F(span * 2);
@@ -352,9 +353,9 @@ public static partial class OceanFftAuthoring
             ShaderValue.From(left), ShaderValue.From(right), ShaderValue.From(secondTwiddle)));
     }
 
-    internal static RenderShaderDefinition ButterflyTriple(RenderStorageBuffer previous, int n, int span, int axis)
+    internal static RenderShaderDefinition ButterflyTriple(RenderStorageBuffer previous, int n, int span, int axis, RenderAuthoringComposer composer, string passId)
     {
-        var b = new RenderShaderBuilder(RenderShaderKind.Compute); var g = b.Graph;
+        var b = composer.CreateShaderBuilder(RenderShaderKind.Compute, passId); var g = b.Graph;
         string component = axis == 0 ? "x" : "y", other = axis == 0 ? "y" : "x";
         string Modulo(int period) => "frac(floor(uv." + component + "*" + F(n) + ")/" + F(period) + ")*" + F(period);
         string block = "floor(floor(uv." + component + "*" + F(n) + ")/" + F(span * 4) + ")*" + F(span * 4);
@@ -387,9 +388,9 @@ public static partial class OceanFftAuthoring
         return b.Build("oceanFftButterflyTripleStage", values[0]);
     }
 
-    internal static RenderShaderDefinition Pack(RenderStorageBuffer spatial, OceanGridDefinition grid, int spectrumResolution = 0)
+    internal static RenderShaderDefinition Pack(RenderStorageBuffer spatial, OceanGridDefinition grid, int spectrumResolution, RenderAuthoringComposer composer, string passId)
     {
-        var b = new RenderShaderBuilder(RenderShaderKind.Compute); var g = b.Graph; int n = spectrumResolution == 0 ? grid.Width - 1 : spectrumResolution;
+        var b = composer.CreateShaderBuilder(RenderShaderKind.Compute, passId); var g = b.Graph; int n = spectrumResolution == 0 ? grid.Width - 1 : spectrumResolution;
         Native(g, "oceanFftGridUv", ShaderValueType.Float2, [new("uv", ShaderValueType.Float2)],
             "float2(floor(floor(uv.x*" + F(grid.Width * 2) + ")*0.5)/" + F(grid.Width - 1) + ",floor(uv.y*" + F(grid.Height) + ")/" + F(grid.Height - 1) + ")");
         Native(g, "oceanFftSpatialUv", ShaderValueType.Float2, [new("uv", ShaderValueType.Float2)], "(frac(floor(uv*" + F(n) + ")/" + F(n) + ")*" + F(n) + "+0.5)/" + F(n));

@@ -70,7 +70,7 @@ internal sealed class RenderUniformPreparationState
         Func<ColorSampleBinding,ColorSampleBinding,bool> sameAcceptedShadow)
     {
         if(values.Kind is not(RenderShaderKind.Color or RenderShaderKind.Compute))throw new RenderContractException("AUTHORING_SHADER_KIND");
-        if(program.IrSha256!=values.Program.IrSha256||(compute!=(values.Kind==RenderShaderKind.Compute)))
+        if(!values.MatchesAcceptedProgram(program)||(compute!=(values.Kind==RenderShaderKind.Compute)))
             throw new RenderContractException("AUTHORING_PARAMETER_PROGRAM");
         if(!historyClocks.SequenceEqual(values.HistoryClockUniforms,StringComparer.Ordinal))
             throw new RenderContractException("AUTHORING_PARAMETER_HISTORY_CLOCKS_CHANGED");
@@ -111,7 +111,7 @@ internal sealed class RenderUniformPreparationState
         Func<ColorSampleBinding,ColorSampleBinding,bool> sameAcceptedShadow)
     {
         if(values.Kind is not(RenderShaderKind.Color or RenderShaderKind.Compute))throw new RenderContractException("AUTHORING_SHADER_KIND");
-        if(program.IrSha256!=values.Program.IrSha256||(compute!=(values.Kind==RenderShaderKind.Compute)))
+        if(!values.MatchesAcceptedProgram(program)||(compute!=(values.Kind==RenderShaderKind.Compute)))
             throw new RenderContractException("AUTHORING_PARAMETER_PROGRAM");
         if(!values.OwnedHistoryClockUniforms.SequenceEqual(historyClocks))
             throw new RenderContractException("AUTHORING_PARAMETER_HISTORY_CLOCKS_CHANGED");

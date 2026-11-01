@@ -147,7 +147,7 @@ public static partial class OceanInteractionAuthoring
         options ??= new(); ValidateEvents(events, options); OceanWaveAuthoring.ValidateTime(initialTime);
         float cell = MathF.Max(options.Size.X, options.Size.Y) / options.Resolution;
         if (options.MinimumWavelength < 2 * cell || options.MinimumWidth < cell) throw new RenderContractException("OCEAN_INTERACTION_NYQUIST");
-        var b = new RenderShaderBuilder(RenderShaderKind.Compute); var g = b.Graph;
+        var b = composer.CreateShaderBuilder(RenderShaderKind.Compute, id); var g = b.Graph;
         var time = b.HistoryClockUniform("oceanInteractionTime", initialTime);
         var point = g.Add(g.Constant(options.Origin), g.Multiply(g.Input<ShaderFloat2>("uv"), g.Constant(options.Size)));
         var expression = SampleExpressions(b, point, time.Expression, events, options);

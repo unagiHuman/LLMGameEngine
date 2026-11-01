@@ -111,7 +111,7 @@ public static class OceanGeometryAuthoring
         if (string.IsNullOrWhiteSpace(meshId) || meshId.Length > 128) throw new RenderContractException("GEOMETRY_BUFFER_MESH_ID");
         if (id is not { Length: > 0 and <= 32 } || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
             throw new RenderContractException("OCEAN_GEOMETRY_ID");
-        var b = new RenderShaderBuilder(RenderShaderKind.Compute); var g = b.Graph;
+        var b = composer.CreateShaderBuilder(RenderShaderKind.Compute, id); var g = b.Graph;
         void Native(string name, ShaderValueType result, ShaderNativeParameter[] parameters, string expression)
             => g.RegisterNative(new(name, result, ShaderSemantic.None, parameters, expression, [ShaderStage.Compute], ["float32"])
             { Source = new("<OceanGeometryAuthoring>", Symbol: name) });
@@ -158,7 +158,7 @@ public static class OceanGeometryAuthoring
         if (string.IsNullOrWhiteSpace(meshId) || meshId.Length > 128) throw new RenderContractException("GEOMETRY_BUFFER_MESH_ID");
         if (id is not { Length: > 0 and <= 32 } || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
             throw new RenderContractException("OCEAN_GEOMETRY_ID");
-        var b = new RenderShaderBuilder(RenderShaderKind.Compute); var g = b.Graph;
+        var b = composer.CreateShaderBuilder(RenderShaderKind.Compute, id); var g = b.Graph;
         void Native(string name, ShaderValueType result, ShaderNativeParameter[] parameters, string expression)
             => g.RegisterNative(new(name, result, ShaderSemantic.None, parameters, expression, [ShaderStage.Compute], ["float32"])
             { Source = new("<OceanGeometryAuthoring>", Symbol: name) });

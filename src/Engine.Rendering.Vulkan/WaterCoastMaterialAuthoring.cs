@@ -110,7 +110,7 @@ public static partial class WaterFoamAuthoring
         var history = composer.Resources.NumericHistory(id + "-history", extent);
         var field = composer.Resources.StorageBuffer(id + "-field", extent);
         var flowField = options.Coast.ExportFlowField ? composer.Resources.StorageBuffer(id + "-flow", extent) : null;
-        var shader = new RenderShaderBuilder(RenderShaderKind.Compute); var g = shader.Graph;
+        var shader = composer.CreateShaderBuilder(RenderShaderKind.Compute, id + "-field"); var g = shader.Graph;
         var atlasUv = g.Input<ShaderFloat2>("uv");
         MaterialNative(g, "waterCoastMaterialLocalUv", ShaderValueType.Float2, [new("uv", ShaderValueType.Float2)],
             "(" + Finite("uv") + "&&all(uv>=0.0)&&all(uv<=1.0)?float2(frac(uv.x*2.0),uv.y):float2(" + Invalid + "))");

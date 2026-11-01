@@ -95,7 +95,7 @@ public static class UnderwaterAuthoring
         if (input.Owner != composer.Resources || depth.Owner != composer.Resources) throw new RenderContractException("COLOR_PLAN_OWNER");
         if (input.ColorSpace != ShaderSemantic.LinearColor) throw new RenderContractException("COLOR_PLAN_SPACE");
         options ??= new(); options.Validate();
-        var shader = new RenderShaderBuilder(RenderShaderKind.Color); var graph = shader.Graph;
+        var shader = composer.CreateShaderBuilder(RenderShaderKind.Color, id); var graph = shader.Graph;
         var uv = graph.Input<ShaderFloat2>("uv"); var color = graph.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor);
         var maximum = shader.Uniform("underwaterMaximumDistance", options.MaximumDistanceWorldUnits);
         var extinction = shader.Uniform("underwaterExtinction", options.ExtinctionPerWorldUnit);

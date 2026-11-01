@@ -18,6 +18,7 @@ internal static partial class Program
     private static void Reject(string name,Action action){try{action();}catch(RenderContractException e){Check(name,true,e.Code);return;}throw new RenderContractException("VERIFY_REJECTION_"+name);}
     private static int Main(string[] args)
     {
+        if(args.Length==4&&args[0]=="water-authoring-budget")return WaterAuthoringBudgetChecks.Run(args[1],args[2],args[3]);
         if(args.Length==3&&args[0]=="engine-limits-phase2b")return EngineLimitsPhase2BRun(args[1..]);
         if(args.Length==3&&args[0]=="engine-limits-phase2b-restore")return EngineLimitsPhase2BRestore(args[1..]);
         if(args.Length==3&&args[0]=="engine-limits-phase2a")return EngineLimitsPhase2ARun(args[1..]);

@@ -189,6 +189,13 @@ public sealed class ShaderProgram
         CanonicalJson = ShaderJson.Write(this); if(capacity==ShaderCapacity.DeviceBudget)RenderDeclarationBudget.Check(System.Text.Encoding.UTF8.GetByteCount(CanonicalJson),inputBudgetBytes); IrSha256 = ShaderTypes.Hash(CanonicalJson);
     }
     public static ShaderProgram ParseJson(string json) => ShaderJson.Read(json);
+    // Used only for an already-built fixed convenience recipe when it is attached to
+    // an explicitly budgeted scene. The typed declaration and authoring receipts are retained.
+    internal ShaderProgram WithDeviceBudget()
+        => Capacity == ShaderCapacity.DeviceBudget ? this : new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage,
+            resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs,
+            outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null,
+            ShaderCapacity.DeviceBudget, InputBudgetBytes, UsesDeviceMaterialAbi);
 }
 
 public sealed record ShaderTargetProfile(string CompilerId = "slang-2026.19", string Backend = "spirv", string Profile = "spirv_1_3",

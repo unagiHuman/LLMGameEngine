@@ -126,7 +126,7 @@ public static partial class WaterFoamAuthoring
         var history = composer.Resources.NumericHistory(id + "-history", extent);
         var field = composer.Resources.StorageBuffer(id + "-field", extent);
         var flowField=exportFlowField?composer.Resources.StorageBuffer(id+"-flow",extent):null;
-        var shader = new RenderShaderBuilder(RenderShaderKind.Compute); var g = shader.Graph;
+        var shader = composer.CreateShaderBuilder(RenderShaderKind.Compute, id + "-field"); var g = shader.Graph;
         var uv = g.Input<ShaderFloat2>("uv");
         var time = shader.HistoryClockUniform("waterFoamTime", initialTime);
         var world = PlaneWorld(g, uv, options);

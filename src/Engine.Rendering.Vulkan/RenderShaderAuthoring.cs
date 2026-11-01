@@ -30,6 +30,7 @@ public sealed class RenderShaderBuilder
     private RenderLighting? lighting;
     public ShaderGraphBuilder Graph { get; }
     public RenderShaderKind Kind { get; }
+    internal string BudgetSource { get; set; } = "explicit-shader-builder";
     public void SetLighting(RenderLighting lighting)
     {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");ArgumentNullException.ThrowIfNull(lighting);this.lighting=lighting;}
     public RenderShaderBuilder(RenderShaderKind kind = RenderShaderKind.Color):this(kind,ShaderCapacity.Standard){}
@@ -192,7 +193,7 @@ public sealed class RenderShaderBuilder
     public RenderShaderDefinition Build(string entry, ShaderExpr<ShaderFloat4> output)
     {
         if (Kind == RenderShaderKind.Material) throw new RenderContractException("AUTHORING_MATERIAL_SURFACE_REQUIRED");
-        return new(owner, Kind, Graph.Build(entry, output), uniforms, samples, historyClocks: historyClocks, numericHistoryInputs: numericHistoryInputs);
+        return new(owner, Kind, Graph.Build(entry, output), uniforms, samples, historyClocks: historyClocks, numericHistoryInputs: numericHistoryInputs) { BudgetSource = BudgetSource };
     }
     public RenderShaderDefinition BuildSurface(string entry, ShaderMaterialSurface surface)
         =>BuildSurface(entry,surface,false);
@@ -200,7 +201,7 @@ public sealed class RenderShaderBuilder
     public RenderShaderDefinition BuildSurface(string entry, ShaderMaterialSurface surface,bool deviceMaterialAbi)
     {
         if (Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
-        return new(owner, Kind, Graph.BuildSurface(entry, surface,deviceMaterialAbi), uniforms, samples,lighting,cubes,shadows);
+        return new(owner, Kind, Graph.BuildSurface(entry, surface,deviceMaterialAbi), uniforms, samples,lighting,cubes,shadows) { BudgetSource = BudgetSource };
     }
     /// <summary>Opaque binary cutout for Forward and Deferred. BaseColor.w is finite coverage in [0,1];
     /// fragments below .5 are discarded after numeric validation. Surviving RGB is not premultiplied.
@@ -239,13 +240,14 @@ public sealed class RenderShaderBuilder
     public RenderShaderDefinition BuildComputePair(string entry, ShaderComputeOutput first, ShaderComputeOutput second)
     {
         if (Kind != RenderShaderKind.Compute) throw new RenderContractException("AUTHORING_SHADER_KIND");
-        return new(owner, Kind, Graph.BuildComputePair(entry, first, second), uniforms, samples, historyClocks: historyClocks, numericHistoryInputs: numericHistoryInputs);
+        return new(owner, Kind, Graph.BuildComputePair(entry, first, second), uniforms, samples, historyClocks: historyClocks, numericHistoryInputs: numericHistoryInputs) { BudgetSource = BudgetSource };
     }
 }
 
 /// <summary>Owned shader intent. WithParameter changes values, retaining the identical IR and Cook dependency.</summary>
 public sealed class RenderShaderDefinition
 {
+    private static readonly ConditionalWeakTable<ShaderProgram, ShaderProgram> SceneBudgetVariants = new();
     private readonly object owner;
     private readonly Dictionary<string, float[]> uniforms;
     private readonly Dictionary<string, ColorSampleBinding> samples;
@@ -255,6 +257,8 @@ public sealed class RenderShaderDefinition
     private readonly string[] numericHistoryInputs;
     private readonly bool legacyValueUpdates;
     public ShaderProgram Program { get; }
+    internal string BudgetSource { get; set; } = "explicit-shader-builder";
+    internal bool FixedRecipeSceneBudget { get; set; }
     public RenderShaderKind Kind { get; }
     public RenderLighting? Lighting {get;}
     /// <summary>Constructor-fixed policy used by future WithParameter calls, not the initial declaration validation.</summary>
@@ -324,6 +328,8 @@ public sealed class RenderShaderDefinition
     private RenderShaderDefinition(RenderShaderDefinition source, Dictionary<string, float[]> values)
     {
         owner = source.owner; Kind = source.Kind; Program = source.Program; Lighting = source.Lighting;
+        BudgetSource = source.BudgetSource;
+        FixedRecipeSceneBudget = source.FixedRecipeSceneBudget;
         uniforms = values; samples = source.samples; cubes = source.cubes; shadows = source.shadows;
         historyClocks = source.historyClocks; numericHistoryInputs = source.numericHistoryInputs; legacyValueUpdates = source.legacyValueUpdates;
     }
@@ -331,11 +337,17 @@ public sealed class RenderShaderDefinition
     public RenderShaderDefinition WithParameter(RenderShaderParameter<ShaderFloat2> parameter, Vector2 value) => Change(parameter, [value.X, value.Y]);
     public RenderShaderDefinition WithParameter(RenderShaderParameter<ShaderFloat3> parameter, Vector3 value) => Change(parameter, [value.X, value.Y, value.Z]);
     public RenderShaderDefinition WithParameter(RenderShaderParameter<ShaderFloat4> parameter, Vector4 value) => Change(parameter, [value.X, value.Y, value.Z, value.W]);
+    internal RenderShaderDefinition WithSceneDeviceBudget()
+        => Program.Capacity == ShaderCapacity.DeviceBudget ? this : new(owner, Kind, SceneBudgetVariants.GetValue(Program, p => p.WithDeviceBudget()), uniforms, samples,
+            Lighting, cubes, shadows, historyClocks, legacyValueUpdates, numericHistoryInputs) { BudgetSource = "scene-device-budget:default-shader-input", FixedRecipeSceneBudget = FixedRecipeSceneBudget };
+    internal bool MatchesAcceptedProgram(ShaderProgram accepted)
+        => accepted.IrSha256 == Program.IrSha256 || FixedRecipeSceneBudget && Program.Capacity == ShaderCapacity.Standard
+            && accepted.Capacity == ShaderCapacity.DeviceBudget && accepted.IrSha256 == SceneBudgetVariants.GetValue(Program, p => p.WithDeviceBudget()).IrSha256;
     public RenderShaderDefinition WithLighting(RenderLighting lighting)
     {
         if (Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
         ArgumentNullException.ThrowIfNull(lighting);
-        return new(owner, Kind, Program, uniforms, samples, lighting, cubes,shadows,historyClocks,legacyValueUpdates,numericHistoryInputs);
+        return new(owner, Kind, Program, uniforms, samples, lighting, cubes,shadows,historyClocks,legacyValueUpdates,numericHistoryInputs) { BudgetSource = BudgetSource, FixedRecipeSceneBudget = FixedRecipeSceneBudget };
     }
     private RenderShaderDefinition Change<T>(RenderShaderParameter<T> parameter, float[] values) where T : struct
     {

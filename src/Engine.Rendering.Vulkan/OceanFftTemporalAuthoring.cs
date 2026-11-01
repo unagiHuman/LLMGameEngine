@@ -39,7 +39,7 @@ public sealed partial class OceanFftDefinition
         if (prefix is not { Length: > 0 and <= 32 } || !prefix.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
             throw new RenderContractException("OCEAN_FFT_PREFIX");
         int n = Settings.Resolution;
-        var evolution = OceanFftTemporalAuthoring.Evolution(this);
+        var evolution = OceanFftTemporalAuthoring.Evolution(this, composer, prefix + "-spectrum");
         var current = composer.Resources.StorageBuffer(prefix + "-spectrum", new(2 * n, n));
         var stages = new List<OceanFftStage>();
         composer.Compute(prefix + "-spectrum", current, evolution.Shader);
@@ -51,7 +51,7 @@ public sealed partial class OceanFftDefinition
             int finalSpan = span * (1 << (group - 1));
             string id = prefix + (axis == 0 ? "-row-" : "-column-") + finalSpan;
             var next = composer.Resources.StorageBuffer(id, new(2 * n, n));
-            var shader = OceanFftTemporalAuthoring.Butterfly(current, n, span, axis, group);
+            var shader = OceanFftTemporalAuthoring.Butterfly(current, n, span, axis, group, composer, id);
             composer.Compute(id, next, shader); stages.Add(new(id, next, shader)); current = next;
             span = finalSpan * 2;
         }
@@ -103,10 +103,10 @@ internal static class OceanFftTemporalAuthoring
         => graph.EnsureNative(new(name, type, ShaderSemantic.None, parameters, expression, [ShaderStage.Compute], ["float32"])
         { Source = Source with { Symbol = name } });
 
-    internal static (RenderShaderDefinition Shader, RenderShaderParameter<ShaderFloat> Time) Evolution(OceanFftDefinition recipe)
+    internal static (RenderShaderDefinition Shader, RenderShaderParameter<ShaderFloat> Time) Evolution(OceanFftDefinition recipe, RenderAuthoringComposer composer, string passId)
     {
         int n = recipe.Settings.Resolution;
-        var b = new RenderShaderBuilder(RenderShaderKind.Compute); var g = b.Graph;
+        var b = composer.CreateShaderBuilder(RenderShaderKind.Compute, passId); var g = b.Graph;
         var time = b.HistoryClockUniform("oceanFftTime", recipe.Shader.Uniforms[recipe.Time.Name][0]);
         var invocation = g.Input<ShaderFloat2>("uv");
         string Reverse(string axis) => string.Join("+", Enumerable.Range(0, BitOperations.Log2((uint)n)).Select(bit =>
@@ -149,9 +149,9 @@ internal static class OceanFftTemporalAuthoring
             ShaderValue.From(h), ShaderValue.From(k), ShaderValue.From(index))), time);
     }
 
-    internal static RenderShaderDefinition Butterfly(RenderStorageBuffer previous, int n, int span, int axis, int group)
+    internal static RenderShaderDefinition Butterfly(RenderStorageBuffer previous, int n, int span, int axis, int group, RenderAuthoringComposer composer, string passId)
     {
-        var b = new RenderShaderBuilder(RenderShaderKind.Compute); var g = b.Graph;
+        var b = composer.CreateShaderBuilder(RenderShaderKind.Compute, passId); var g = b.Graph;
         string component = axis == 0 ? "frac(uv.x*2.0)" : "uv.y";
         string Modulo(int period) => "frac(floor((" + component + ")*" + F(n) + ")/" + F(period) + ")*" + F(period);
         int finalPeriod = span * (1 << (group - 1));
