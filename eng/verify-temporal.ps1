@@ -4,6 +4,7 @@ $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskOutput=[IO.Path]::GetFullPath($OutputDirectory,$taskRoot)
 if(-not $taskOutput.StartsWith($taskRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)-or(Test-Path -LiteralPath $taskOutput)){throw 'Verification requires a new workspace directory.'}
 [IO.Directory]::CreateDirectory($taskOutput)|Out-Null
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home'
 $env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
 $env:NuGetAudit='false'

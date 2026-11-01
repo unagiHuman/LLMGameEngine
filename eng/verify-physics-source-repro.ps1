@@ -576,6 +576,7 @@ try {
     # An empty MSBuildSDKsPath overrides SDK discovery, so remove the entry.
     foreach ($name in $resolverOverrides) { Remove-Item -LiteralPath ('Env:' + $name) -ErrorAction SilentlyContinue }
     $taskCache = Join-Path $taskClone '.cache/nuget/packages'
+    $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
     $env:DOTNET_ROOT = Join-Path $taskClone '.tools/dotnet'; $env:DOTNET_CLI_HOME = Join-Path $taskOutput 'h'; $env:NUGET_PACKAGES = $taskCache
     $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
     $env:NUGET_HTTP_CACHE_PATH = Join-Path $taskOutput 'h/http'; $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_NOLOGO = '1'

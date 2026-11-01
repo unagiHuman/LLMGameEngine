@@ -20,6 +20,7 @@ if (-not $OutputPath) {
 }
 $OutputPath = [IO.Path]::GetFullPath($OutputPath)
 if (Test-Path -LiteralPath $OutputPath) { throw 'Choose a new output path.' }
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME = Join-Path $tidalRoot '.cache/dotnet-home'
 $env:NUGET_PACKAGES = Join-Path $tidalRoot '.cache/nuget/packages'
 & (Join-Path $tidalRoot '.tools/dotnet/dotnet.exe') (Join-Path $tidalProduct 'Engine.GraphicsShowcase.Live.dll') graphics-showcase --inspect-source --engine-root $tidalRoot --live-source (Join-Path $PSScriptRoot $tidalManifestName) --output $OutputPath | Out-Null

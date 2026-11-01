@@ -1,6 +1,8 @@
 #Requires -Version 7.0
 [CmdletBinding()]param([string]$Project='.',[Parameter(Mandatory)][string]$OutputDirectory,[string]$AuthoringDirectory,[string]$Dotnet)
 $ErrorActionPreference='Stop'
+# Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $taskSdk=[IO.Path]::GetFullPath($PSScriptRoot);$taskGame=[IO.Path]::GetFullPath($Project);$taskOutput=[IO.Path]::GetFullPath($OutputDirectory)
 $taskManifest=Get-Content -LiteralPath (Join-Path $taskGame 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
 if($taskManifest.binarySdk.profileId-cne'browser-surface-v1'-or[IO.Path]::GetFullPath((Join-Path $taskGame $taskManifest.binarySdk.sdkRoot))-ine$taskSdk){throw 'Game Cook requires a browser-surface game bound to this SDK'}

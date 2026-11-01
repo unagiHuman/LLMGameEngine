@@ -3,6 +3,8 @@
 param([string]$Project='.',[switch]$Gpu,[switch]$Smoke,[string]$Script,
       [ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',[string]$SelfCheckScript,[string]$Dotnet)
 $ErrorActionPreference='Stop'
+# Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $sdk=$PSScriptRoot
 $projectPath=[IO.Path]::GetFullPath($Project)
 $game=if([IO.Directory]::Exists($projectPath)){$projectPath}else{Split-Path $projectPath}

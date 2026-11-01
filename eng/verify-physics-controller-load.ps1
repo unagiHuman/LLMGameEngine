@@ -5,6 +5,7 @@ $ErrorActionPreference='Stop';$taskRoot=[IO.Path]::GetFullPath((Split-Path $PSSc
 $taskBaseline=[IO.Path]::GetFullPath($BaselineDirectory,$taskRoot);$taskOutput=[IO.Path]::GetFullPath($OutputDirectory,$taskRoot)
 if(-not$taskOutput.StartsWith($taskRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)-or(Test-Path -LiteralPath $taskOutput)){throw 'Use a new workspace output.'}
 $null=New-Item -ItemType Directory -Path $taskOutput
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe';$env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages';$env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1';$env:DOTNET_MODIFIABLE_ASSEMBLIES='debug'
 $taskSave=Join-Path $taskBaseline 'artifacts/cdev-v1/Console-Sample-CoreCLR/user.devhost';$taskShaders=Join-Path $taskBaseline 'artifacts/cdev-v1/shaders/a'
 $taskCommands=[Collections.Generic.List[object]]::new();$taskReports=[Collections.Generic.List[object]]::new();$taskComparisons=[Collections.Generic.List[object]]::new();$taskChecks=[Collections.Generic.List[object]]::new();$taskFailure=$null

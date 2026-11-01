@@ -42,6 +42,7 @@ function New-FoundationFixture([string]$Name,[string]$Source){
     return $taskProject
 }
 try{
+    $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
     $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home'
     $env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
     $taskCommon=@('-c','Release','-m:1','-p:UseSharedCompilation=false','-p:RestorePackagesWithLockFile=false','-p:NuGetAudit=false','--source',(Join-Path $taskRoot '.cache/nuget/packages'),'-v:minimal')

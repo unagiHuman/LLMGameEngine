@@ -19,6 +19,7 @@ if ($Offline) {
     if (-not (Test-Path -LiteralPath $taskCachedPackages -PathType Container)) { throw 'Offline physics verification requires the populated package cache.' }
     $taskRestoreSourceArgs = @('--source', $taskCachedPackages, '-p:NuGetAudit=false')
 }
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME = Join-Path $taskRoot '.cache/dotnet-home'
 $env:NUGET_PACKAGES = Join-Path $taskRoot '.cache/nuget/packages'
 $env:NUGET_HTTP_CACHE_PATH = Join-Path $taskRoot '.cache/nuget/http'

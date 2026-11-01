@@ -65,6 +65,7 @@ try {
     $taskEnvironment=@{}
     try {
         foreach($taskName in @('DOTNET_CLI_HOME','NUGET_PACKAGES','NUGET_HTTP_CACHE_PATH','NUGET_SCRATCH','NUGET_PLUGINS_CACHE_PATH')){$taskEnvironment[$taskName]=[Environment]::GetEnvironmentVariable($taskName,'Process')}
+        $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
         $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
         $env:NUGET_HTTP_CACHE_PATH=Join-Path $taskRoot '.cache/nuget/http';$env:NUGET_SCRATCH=Join-Path $taskRoot '.cache/nuget/scratch';$env:NUGET_PLUGINS_CACHE_PATH=Join-Path $taskRoot '.cache/nuget/plugins'
         & (Join-Path $taskRoot '.tools/dotnet/dotnet.exe') restore $taskProject --configfile (Join-Path $taskRoot 'NuGet.Config')

@@ -18,6 +18,7 @@ $oceanResourceProject=@"
 "@
 $oceanResourceProjectPath=Join-Path $oceanResourceOutput 'OceanResourceShaderComponentChecks.csproj'
 [IO.File]::WriteAllText($oceanResourceProjectPath,$oceanResourceProject,[Text.UTF8Encoding]::new($false))
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME=Join-Path $oceanResourceRoot '.cache/dotnet-home'
 $env:NUGET_PACKAGES=Join-Path $oceanResourceRoot '.cache/nuget/packages'
 & (Join-Path $oceanResourceRoot '.tools/dotnet/dotnet.exe') build $oceanResourceProjectPath -c Release -m:1 -p:UseSharedCompilation=false -p:RestoreLockedMode=false -o (Join-Path $oceanResourceOutput 'products') -v:minimal 2>&1 | Tee-Object -FilePath (Join-Path $oceanResourceOutput 'build.log')

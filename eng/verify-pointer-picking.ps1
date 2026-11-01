@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $taskRoot = Split-Path -Parent $PSScriptRoot
 $taskDotnet = Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME = Join-Path $taskRoot '.cache/dotnet-home'
 $env:NUGET_PACKAGES = Join-Path $taskRoot '.cache/nuget/packages'
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $taskRoot ('artifacts/pointer-picking/' + [Guid]::NewGuid().ToString('N')) }

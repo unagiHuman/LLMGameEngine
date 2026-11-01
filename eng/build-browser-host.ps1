@@ -10,6 +10,7 @@ $taskOutput=[IO.Path]::GetFullPath($OutputDirectory);if(Test-Path -LiteralPath $
 $taskProducts=[IO.Path]::GetFullPath($EngineProductRoot)
 if(-not(Test-Path -LiteralPath (Join-Path $taskProducts 'Engine.Gameplay.dll'))){throw 'Engine products missing'}
 $null=New-Item -ItemType Directory -Path $taskOutput
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
 $env:MSBuildEnableWorkloadResolver='false';$env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
 $taskLib=Join-Path $taskOutput 'lib';$null=New-Item -ItemType Directory -Path $taskLib

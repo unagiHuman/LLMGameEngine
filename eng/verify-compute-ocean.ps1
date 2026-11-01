@@ -23,6 +23,7 @@ if($Gpu){
     }
     $taskArguments+=@('--gpu','--shaders',$taskShaders)
 }
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home'
 $env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
 & $taskDotnet $taskDll @taskArguments

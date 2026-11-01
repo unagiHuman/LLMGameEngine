@@ -164,6 +164,7 @@ try {
     if ($ProductDirectory) {
         if (-not $ShaderDirectory) { throw 'A supplied product requires its explicit fixed ShaderDirectory.' }
         $tidalProduct = [IO.Path]::GetFullPath($ProductDirectory)
+        $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
         $env:DOTNET_CLI_HOME = Join-Path $tidalRoot '.cache/dotnet-home'
         $env:NUGET_PACKAGES = Join-Path $tidalRoot '.cache/nuget/packages'
         # A supplied product is used exactly; the default path prepares the current workspace engine.

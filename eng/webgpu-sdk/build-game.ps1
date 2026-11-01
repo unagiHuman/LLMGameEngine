@@ -21,6 +21,7 @@ $taskOutput=[IO.Path]::GetFullPath($OutputDirectory);if(Test-Path -LiteralPath $
 foreach($taskInputRoot in @($taskSdk,$taskProject)){if($taskOutput.Equals($taskInputRoot,[StringComparison]::OrdinalIgnoreCase)-or$taskOutput.StartsWith($taskInputRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)-or$taskInputRoot.StartsWith($taskOutput+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Output must not overlap SDK or game inputs.'}}
 for($taskAncestor=Split-Path $taskOutput -Parent;$taskAncestor;$taskAncestor=[IO.Path]::GetDirectoryName($taskAncestor)){if(Test-Path -LiteralPath $taskAncestor){if((Get-Item -LiteralPath $taskAncestor -Force).Attributes-band[IO.FileAttributes]::ReparsePoint){throw 'Output cannot follow redirected ancestors.'}}}
 $taskStage=$taskOutput+'.preparing-'+[guid]::NewGuid().ToString('N');New-Item -ItemType Directory -Path $taskStage -Force|Out-Null
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME=Join-Path (Split-Path $taskProject -Parent) '.build/dotnet-home';$env:NUGET_PACKAGES=Join-Path (Split-Path $taskProject -Parent) '.build/nuget';$env:MSBuildEnableWorkloadResolver='false';$env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
 $taskCsproj=Join-Path $taskProject 'BrowserGame.csproj';$taskArgs=@('restore',$taskCsproj,'-p:RuntimeIdentifier=browser-wasm','-p:NuGetLockFilePath=packages.browser-nativeaot.lock.json','--configfile',(Join-Path $taskProject 'NuGet.Config'))
 $taskRestoreReceipt=Join-Path $taskProject 'packages.browser-nativeaot.restore-inputs'

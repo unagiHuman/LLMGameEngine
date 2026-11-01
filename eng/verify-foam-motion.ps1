@@ -24,6 +24,7 @@ if($Phase-eq'cost'){
     if([string]::IsNullOrWhiteSpace($PackagePath)-or[string]::IsNullOrWhiteSpace($BaselinePath)){throw 'PackagePath and BaselinePath required.'}
     $taskArguments+=@('--package',[IO.Path]::GetFullPath($PackagePath,$taskRoot),'--baseline',[IO.Path]::GetFullPath($BaselinePath,$taskRoot))
 }
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home'
 $env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
 & (Join-Path $taskRoot '.tools/dotnet/dotnet.exe') $taskDll @taskArguments

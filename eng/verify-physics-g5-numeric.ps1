@@ -935,6 +935,7 @@ try {
         packageSupply = $taskCache; cookedAssets = @(); packageSupplyFreshCloneCertified = $false
         scope = 'Identical explicit root imports for both private offline builds. Existing shared locks are immutable; absent root targets remain absent. Primitive authored fixtures have no cooked asset dependencies. Existing offline cache is not fresh-package/clone certification.'
     })
+    $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
     $env:DOTNET_CLI_HOME = Join-Path $taskRoot '.cache/dotnet-home'; $env:NUGET_PACKAGES = $taskCache
     $env:DOTNET_NOLOGO = '1'; $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_CLI_USE_MSBUILD_SERVER = '0'
     $taskStage = 'private-offline-build'

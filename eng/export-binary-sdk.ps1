@@ -141,6 +141,7 @@ $taskEnvironment=@{};foreach($name in @('DOTNET_CLI_HOME','NUGET_PACKAGES','NUGE
 $taskReport=[ordered]@{schemaVersion=1;status='failed';output=$script:SdkOutput;nugetContentHashTools=$taskNugetTools;bundles=@();packages=@();sourceFiles=0;diagnostic=$null}
 $script:SdkPackages=@{}
 try{
+    $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
     $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
     $env:NUGET_HTTP_CACHE_PATH=Join-Path $taskRoot '.cache/nuget/http';$env:NUGET_SCRATCH=Join-Path $taskRoot '.cache/nuget/scratch';$env:NUGET_PLUGINS_CACHE_PATH=Join-Path $taskRoot '.cache/nuget/plugins'
     $taskBundles=@{}

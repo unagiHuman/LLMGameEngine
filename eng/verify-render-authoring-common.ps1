@@ -23,6 +23,7 @@ while (-not (Test-Path -LiteralPath $taskDotnet -PathType Leaf)) {
 $taskShaders = if ($ShaderDirectory) { [IO.Path]::GetFullPath($ShaderDirectory, $taskRoot) } else { $null }
 if ($taskShaders -and -not (Test-Path -LiteralPath (Join-Path $taskShaders 'effects.comp.spv'))) { throw 'Fixed pipeline shaders are required.' }
 [IO.Directory]::CreateDirectory($taskOutput) | Out-Null
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME = Join-Path $taskRoot '.cache/dotnet-home'
 if (-not $env:NUGET_PACKAGES) { $env:NUGET_PACKAGES = Join-Path $taskTools '.cache/nuget/packages' }
 $env:DOTNET_NOLOGO = '1'; $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'

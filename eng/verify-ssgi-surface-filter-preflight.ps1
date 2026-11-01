@@ -9,6 +9,7 @@ foreach($taskFile in $taskRefs){$taskXml+='<Reference Include="'+$taskFile.BaseN
 $taskXml+='</ItemGroup></Project>';[IO.File]::WriteAllText((Join-Path $OutputDirectory 'Quality.csproj'),$taskXml)
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'verify-ssgi-surface-filter.cs') -Destination (Join-Path $OutputDirectory 'Program.cs')
 [IO.File]::WriteAllText((Join-Path $OutputDirectory 'QualityRecipe.cs'),[IO.File]::ReadAllText((Join-Path $taskRoot 'assets/showcase/ssgi-surface-filter/SurfaceRecipe.cs')).Replace('namespace Samples.BrowserSurface;','namespace Quality;'))
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages';$taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
 & $taskDotnet build (Join-Path $OutputDirectory 'Quality.csproj') -c Release --configfile (Join-Path $taskSdk 'NuGet.Config') -v quiet *> (Join-Path $OutputDirectory 'build.log');if($LASTEXITCODE-ne0){throw 'Quality compile failed'}
 & $taskDotnet (Join-Path $OutputDirectory 'bin/Release/net10.0/Quality.dll') $OutputDirectory *> (Join-Path $OutputDirectory 'export.log');if($LASTEXITCODE-ne0){throw 'Quality authoring failed'}

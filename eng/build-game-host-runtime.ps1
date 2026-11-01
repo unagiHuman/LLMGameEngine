@@ -10,6 +10,7 @@ $taskRuntime=Join-Path $OutputDirectory 'runtime';$null=New-Item -ItemType Direc
 Copy-Item -LiteralPath @(Get-ChildItem -LiteralPath $Baseline -Filter '*.dll'|Select-Object -ExpandProperty FullName) -Destination $taskRuntime
 Copy-Item -LiteralPath $DevelopmentBaseline -Destination (Join-Path $taskRuntime 'Engine.Development.dll')
 $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
 $taskProof=@()
 foreach($taskCase in @(@('Engine.Gameplay',@('Engine.Core')),@('Engine.Platform.Windows',@('Engine.Gameplay')),@('Engine.Development',@('Engine.Contracts','Engine.Gameplay')))){

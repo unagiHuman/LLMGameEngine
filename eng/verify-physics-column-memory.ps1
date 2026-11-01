@@ -134,6 +134,7 @@ try{
                     Copy-Item -LiteralPath (Assert-TaskPath (Join-Path $taskRoot $taskRelative) $taskRoot) -Destination $taskDestination
                 }
             }
+            $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
             $env:DOTNET_CLI_HOME=Join-Path $taskWork 'cli-home'
             $taskSource=Get-TaskInventory $taskMirror;$taskVariantStatus='failed';$taskVariantFailure=$null;$taskCommandStart=$taskCommands.Count
             try{

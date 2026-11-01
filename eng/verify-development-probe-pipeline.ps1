@@ -43,6 +43,7 @@ $taskSdk=$SdkV2.IsPresent-or$SdkOnly.IsPresent
 if($taskSdk-and$Runtime-ceq'NativeAOT'){throw 'SDK verification currently selects CoreCLR; choose Both or CoreCLR.'}
 New-Item -ItemType Directory -Path $taskOutput|Out-Null
 $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages';$env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1';$env:NuGetAudit='false'
 $taskCommands=[Collections.Generic.List[object]]::new();$taskChecks=[Collections.Generic.List[object]]::new();$taskCases=[Collections.Generic.List[object]]::new();$taskFailure=$null
 function Confirm-Screen([string]$Name,[bool]$Passed){$taskChecks.Add([ordered]@{name=$Name;passed=$Passed});if(-not$Passed){throw ('Screen Pipeline integration failed: '+$Name)}}
