@@ -29,7 +29,7 @@ public static partial class WaterSurfaceAuthoring
         ShaderExpr<ShaderFloat3> incident, ShaderExpr<ShaderFloat> maximum)
     {
         ArgumentNullException.ThrowIfNull(shader); ArgumentNullException.ThrowIfNull(callback);
-        if (shader.Kind != RenderShaderKind.Color) throw new RenderContractException("WATER_SURFACE_OPTICAL_PATH_STAGE");
+        if (shader.Kind is not (RenderShaderKind.Color or RenderShaderKind.Compute)) throw new RenderContractException("WATER_SURFACE_OPTICAL_PATH_STAGE");
         var g = shader.Graph;
         // Validate the entire returned expression even if confidence or the final water mask hides the radiance.
         var result = g.Divide(callback(shader, world, incident, maximum), g.Constant(1f));

@@ -221,7 +221,7 @@ public static partial class WaterSurfaceAuthoring
     private static ShaderExpr<ShaderFloat3> AppearanceFoamRadiance(RenderShaderBuilder b, WaterSurfaceFoamRadiance callback,
         ShaderExpr<ShaderFloat3> world, ShaderExpr<ShaderFloat3> normal, ShaderExpr<ShaderFloat> coverage)
     {
-        if (b.Kind != RenderShaderKind.Color) throw new RenderContractException("WATER_SURFACE_FOAM_RADIANCE_STAGE");
+        if (b.Kind is not (RenderShaderKind.Color or RenderShaderKind.Compute)) throw new RenderContractException("WATER_SURFACE_FOAM_RADIANCE_STAGE");
         var g = b.Graph;
         // Divide records invalid values monotonically even when visibility or a structural diagnostic
         // excludes the foam contribution. Native call validation retains ownership and LinearColor meaning.
@@ -239,7 +239,7 @@ public static partial class WaterSurfaceAuthoring
         ShaderExpr<ShaderFloat3> incident, ShaderExpr<ShaderFloat> coverage,
         ShaderExpr<ShaderFloat3> foamDefault, ShaderExpr<ShaderFloat3> scatterDefault)
     {
-        if (b.Kind != RenderShaderKind.Color) throw new RenderContractException("WATER_SURFACE_RADIANCE_STAGE");
+        if (b.Kind is not (RenderShaderKind.Color or RenderShaderKind.Compute)) throw new RenderContractException("WATER_SURFACE_RADIANCE_STAGE");
         var g = b.Graph;
         var foam = appearance.FoamRadiance is { } foamCallback
             ? g.Divide(foamCallback(b, world, normal, coverage), g.Constant(Vector3.One)) : foamDefault;

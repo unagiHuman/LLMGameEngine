@@ -103,7 +103,7 @@ public static partial class WaterSurfaceAuthoring
     private static ShaderExpr<ShaderFloat> AppearanceRefractionDonorSurfaceConfidence(RenderShaderBuilder b,
         WaterSurfaceRefractionDonorSurfaceConfidence callback, WaterSurfaceRefractionDonorContext donor)
     {
-        if (b.Kind != RenderShaderKind.Color) throw new RenderContractException("WATER_REFRACTION_SURFACE_CONFIDENCE_STAGE");
+        if (b.Kind is not (RenderShaderKind.Color or RenderShaderKind.Compute)) throw new RenderContractException("WATER_REFRACTION_SURFACE_CONFIDENCE_STAGE");
         var g = b.Graph;
         var value = g.Divide(callback(b, donor), g.Constant(1f));
         Native(g, "waterAppearanceDonorSurfaceConfidence", ShaderValueType.Float, ShaderSemantic.None,

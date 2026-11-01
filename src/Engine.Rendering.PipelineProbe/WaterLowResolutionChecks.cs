@@ -118,6 +118,44 @@ internal static partial class Program
                         &&session.Revision==revision&&job.SaveCurrent(session).SequenceEqual(accepted),"An unsupported Half reflection is diagnosed and the accepted candidate is retained.");
                 }
             }
+            // The real coastal scene supplies authored foam, scattering and transmission.
+            // Exercise both the foam-only and combined eager radiance guards on Half colour.
+            RenderAuthoringApplyResult ApplyRadiance(bool combined,int invalid)
+                =>job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>
+                {
+                    c.Resources.UseResourceProfile(RenderResourceProfile.Extended);fft.Compose(c,"fft","water");
+                    var view=c.Deferred("waterGeometry","world","view",lighting,guideStorage:RenderDeferredGuideStorage.GBufferImage,
+                        layers:[new("background",RenderSceneSelection.Exclude(1),background)]);
+                    var appearance=new WaterSurfaceAppearance
+                    {
+                        FoamRadiance=(b,p,n,f)=>b.Graph.Constant(invalid==1?new Vector3(-1,0,0):new Vector3(.8f),ShaderSemantic.LinearColor),
+                        ScatteringRadiance=combined?(b,p,n,i)=>b.Graph.Constant(new Vector3(.1f,.2f,.3f),ShaderSemantic.LinearColor):null,
+                        TransmissionRadiance=combined?(b,p,n,i)=>b.Graph.Constant(new Vector3(.05f),ShaderSemantic.LinearColor):null,
+                        RefractedFallbackOpticalPath=combined?(b,p,i,n,r,m)=>b.Graph.Constant(invalid==2?-1f:1f):null,
+                        FallbackRadiance=combined?(b,p,i)=>b.Graph.Constant(invalid==3?new Vector4(-1,0,0,1):new Vector4(.1f,.2f,.3f,1),ShaderSemantic.LinearColor):null,
+                        RefractionDonorConfidence=combined?(b,p,r,path)=>b.Graph.Constant(invalid==4?-1f:.8f):null,
+                        RefractionDonorSurfaceConfidence=combined?(b,donor)=>b.Graph.Constant(invalid==5?-1f:.8f):null
+                    };
+                    return WaterSurfaceAuthoring.BuildAuthoredShared(c,view,view.Layers["background"],"water",appearance,
+                        (b,p,n)=>new(n,b.Graph.Constant(.1f)),shared=>
+                        {
+                            var b=shared.CreateReflectionShader("water-reflection");var g=b.Graph;
+                            var rgba=g.Constant(new Vector4(.1f,.2f,.3f,1),ShaderSemantic.LinearColor);
+                            return shared.BuildReflection("water-reflection",view.Color,b,"waterLowRadianceReflection",rgba);
+                        },options:new(){ColourResolution=WaterPassResolution.Half,ReflectionResolution=WaterPassResolution.Half}).Color;
+                },RenderTargetProfile.WindowsDeferred);
+            foreach(bool combined in new[]{false,true})
+            {
+                var radiance=ApplyRadiance(combined,0);AtmosphereTeardowns(radiance,report);
+                Check("water-lowres-authored-radiance-"+combined,radiance.Applied,string.Join(";",radiance.Diagnostics.Select(d=>d.Code+":"+d.Message)));
+                _=session.Capture(input);long revision=session.Revision;var accepted=job.SaveCurrent(session);
+                for(int bad=1;bad<=(combined?5:1);bad++)
+                {
+                    var invalid=ApplyRadiance(combined,bad);AtmosphereTeardowns(invalid,report);
+                    Check("water-lowres-radiance-guard-"+combined+"-"+bad,!invalid.Applied&&session.Revision==revision&&job.SaveCurrent(session).SequenceEqual(accepted),
+                        "Invalid authored values are rejected without replacing the accepted Half candidate: "+string.Join(";",invalid.Diagnostics.Select(d=>d.Code)));
+                }
+            }
         }
         finally{session.Dispose();report.Teardowns.Add(session.Resources());}
         Check("water-lowres-reclaimed",report.Teardowns.All(t=>t.Created==t.Destroyed&&t.Live==0&&t.AllocationBytes==0),"Every attempted low-resolution owner is recovered.");

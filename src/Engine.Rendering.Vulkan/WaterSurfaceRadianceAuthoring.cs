@@ -20,7 +20,7 @@ public static partial class WaterSurfaceAuthoring
         WaterSurfaceFallbackRadiance callback, ShaderExpr<ShaderFloat3> world, ShaderExpr<ShaderFloat3> incident)
     {
         ArgumentNullException.ThrowIfNull(shader); ArgumentNullException.ThrowIfNull(callback);
-        if (shader.Kind != RenderShaderKind.Color) throw new RenderContractException("WATER_SURFACE_FALLBACK_RADIANCE_STAGE");
+        if (shader.Kind is not (RenderShaderKind.Color or RenderShaderKind.Compute)) throw new RenderContractException("WATER_SURFACE_FALLBACK_RADIANCE_STAGE");
         var g = shader.Graph;
         var value = g.Divide(callback(shader, world, incident), g.Constant(Vector4.One));
         Native(g, "waterAppearanceAuthoredFallbackRadiance", ShaderValueType.Float4, ShaderSemantic.LinearColor,
