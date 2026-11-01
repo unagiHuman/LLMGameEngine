@@ -63,13 +63,19 @@ internal static partial class Program
                     cg.RegisterNative(new("captureWater",ShaderValueType.Float4,ShaderSemantic.None,[new("c",ShaderValueType.Float4,ShaderSemantic.LinearColor)],"c",[ShaderStage.Compute],["float32"]));
                     hdr=c.Resources.StorageBuffer("water-hdr-witness",RenderBufferExtent.Render);
                     c.Compute("water-hdr-witness",hdr,captureBuilder.Build("waterHdrWitness",cg.Call<ShaderFloat4>("captureWater",null,ShaderValue.From(sample))));
-                    return water.Color;
+                    // The lens consumes unit-alpha HDR and rejects invalid values.
+                    // Exercise it on frame zero, including Half colour reconstruction.
+                    return LensPsfAuthoring.Build(c,"water-lowres-lens",water.Color,
+                        LensPsfKernel.FromPupil(LensPsfQuality.Low),new());
                 },RenderTargetProfile.WindowsDeferred);
                 AtmosphereTeardowns(applied,report);
                 Check("water-lowres-apply-"+index,applied.Applied,string.Join(";",applied.Diagnostics.Select(d=>d.Code+":"+d.Message)));
                 var active=water!;var capture=session.Capture(input);SaveCompositionCapture("water-lowres-"+index,capture,report,output);
                 var values=session.ReadPipelineTensor(active.Signal.ResourceId);
                 var hdrValues=session.ReadPipelineTensor(hdr!.ResourceId);
+                Check("water-lowres-colour-finite-alpha-"+index,
+                    hdrValues.All(float.IsFinite)&&hdrValues.Where((_,i)=>i%4==3).All(x=>x>=0&&x<=1),
+                    "Frame-zero reconstructed HDR is finite and its alpha stays in [0,1], including before the validating lens.");
                 var saved=job.SaveCurrent(session);var package=DevelopmentPipelinePackage.Load(saved);var buffers=package.ColorPipeline!.InspectBuffers();
                 bool HasHalf(string id)=>buffers.Any(x=>x.Id==id&&x.Extent.RelativeLevel==1);
                 Check("water-lowres-inspect-"+index,
