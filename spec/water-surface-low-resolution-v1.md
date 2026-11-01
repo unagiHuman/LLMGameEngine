@@ -28,3 +28,5 @@ colour Half の作者 `FoamRadiance`／`ScatteringRadiance`／`TransmissionRadia
 Half buffer は render extent の各辺を切り上げて 1/2 にし、普通の DeviceBudget と寿命の検査に含む。元の大きさへ戻す際は、同一 view の Full depth、surface identity、geometric normal を使って四点を重み付けする。同じ identity、相対 view-depth 差 2.5% 以下、法線内積 0.95 以上の tap だけを使い、境界をまたぐ補間を避ける。有効 tap が無い場所は signal を無効、reflection を黒、colour を元の画面／指定背景とする。薄い泡が Half signal の標本に入らない場合は復元できないため、目的の画面と動きで確認して signal を Full に保つ選択を行う。
 
 構築済みプランの `InspectBuffers()` は `water-signal-half`、`water-colour-half`、reflection ID に `-half` を付けた buffer と `Extent.RelativeLevel == 1` を示す。Composition Inspect ではそれらの resource と `-reconstruct` pass、`InspectResourceBudget` では関連する資源量を確認できる。低解像度化による性能や細い泡の品質は場面ごとに実測する。
+
+colour Half の再構成では各tapの有限性とαが [0,1] であることを検査する。有効なtapの凸結合は数学上 [0,1] にあるため、正規化の丸めでのみ外れた結果を範囲内に戻す。入力自体が不正な場合は非有限診断を維持し、隠さない。

@@ -31,11 +31,23 @@ internal static class WaterSurfaceReconstruction
         RenderStorageBuffer? signal=null,bool rejectedBackground=false)
     {
         var b=composer.CreateShaderBuilder(RenderShaderKind.Color,id);var g=b.Graph;var uv=g.Input<ShaderFloat2>("uv");
-        var sampled=Sample(b,surface,low,uv,"waterLowColour");
+        var sampled=Sample(b,surface,low,uv,"waterLowColour",validateColourDomain:signal is not null);
         g.EnsureNative(new("waterLowLinearColour",ShaderValueType.Float4,ShaderSemantic.LinearColor,
             [new("c",ShaderValueType.Float4)],"c",[ShaderStage.Compute],["float32"])
             {Source=new("<WaterSurfaceReconstruction>",Symbol:"waterLowLinearColour")});
         var color=g.Call<ShaderFloat4>("waterLowLinearColour",null,ShaderValue.From(sampled.Value));
+        if(signal is not null)
+        {
+            // Valid unit-alpha taps have a unit-alpha weighted average. A final
+            // reciprocal multiplication can round that average just above one.
+            // Tap validation below keeps genuinely invalid inputs observable;
+            // this bounds only the mathematical convex combination's roundoff.
+            g.EnsureNative(new("waterLowColourUnitAlpha",ShaderValueType.Float4,ShaderSemantic.LinearColor,
+                [new("c",ShaderValueType.Float4,ShaderSemantic.LinearColor)],
+                "all((asuint(c)&2139095040)!=2139095040)?float4(c.rgb,clamp(c.a,0.0,1.0)):float4(asfloat(2143289344))",
+                [ShaderStage.Compute],["float32"]) {Source=new("<WaterSurfaceReconstruction>",Symbol:"waterLowColourUnitAlpha")});
+            color=g.Call<ShaderFloat4>("waterLowColourUnitAlpha",null,ShaderValue.From(color));
+        }
         var fallback=reflection?g.Constant(new Vector4(0,0,0,1),ShaderSemantic.LinearColor):g.Input<ShaderFloat4>("color",ShaderSemantic.LinearColor);
         if(clearBackground is not null)
         {
@@ -52,7 +64,7 @@ internal static class WaterSurfaceReconstruction
         return composer.Color(id,input,b.Build("waterLowColourReconstruct",g.Select(valid,color,fallback)));
     }
     internal static Result Sample(RenderShaderBuilder b, IRenderScreenOutputs surface, RenderStorageBuffer buffer,
-        ShaderExpr<ShaderFloat2> uv, string binding,bool optical=false)
+        ShaderExpr<ShaderFloat2> uv, string binding,bool optical=false,bool validateColourDomain=false)
     {
         var g=b.Graph;
         void Native(string name,ShaderValueType type,ShaderNativeParameter[] args,string body)
@@ -83,6 +95,13 @@ internal static class WaterSurfaceReconstruction
             var bilinear=g.Call<ShaderFloat>("waterLowBilinear",null,ShaderValue.From(uv),ShaderValue.From(extent),ShaderValue.From(offset));
             var weight=g.Call<ShaderFloat>("waterLowWeight",null,ShaderValue.From(identity),ShaderValue.From(tapId),ShaderValue.From(viewZ),ShaderValue.From(tapZ),ShaderValue.From(normal),ShaderValue.From(tapNormal),ShaderValue.From(bilinear));
             var sample=g.Sample(low,tap,g.Constant(0f));
+            // Check source alpha before bounding the valid weighted result.
+            if(validateColourDomain)
+            {
+                Native("waterLowValidateColour",ShaderValueType.Float4,[new("c",ShaderValueType.Float4)],
+                    "all((asuint(c)&2139095040)!=2139095040)&&c.a>=0.0&&c.a<=1.0?c:float4(asfloat(2143289344))");
+                sample=g.Call<ShaderFloat4>("waterLowValidateColour",null,ShaderValue.From(sample));
+            }
             if(optical)weight=g.Select(g.Less(g.Constant(-.5f),g.Component(sample,0)),weight,g.Constant(0f));
             sum=g.Add(sum,g.Scale(sample,weight));weights=g.Add(weights,weight);
         }

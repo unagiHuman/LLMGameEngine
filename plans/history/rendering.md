@@ -200,3 +200,5 @@ VolumetricCloudLightingLutAuthoring.Buildで、雲自身の太陽側RGB透過率
 2026-10-27：Material DeviceBudget ABI の Uniform／Texture／Field／Program／Light を実装し、代表 GPU・保存・既存段階を確認。[第2段階b進捗](../engine-limits-phase2b-progress.md)。
 
 2026-11-01：Shader IR writerがsurface resource付きschema 14／15／19を出力できる一方、readerが拒否していた不一致を修正。別process往復・2出力のCPU参照と生成source／cache key、旧保存IR18件と固定goldenを確認。[進捗](../shader-surface-schema-progress.md)。
+
+2026-11-01：水面colour Half再構成のα丸め超過を修正。入力値域の検査を維持し、frame 0の有限性とレンズを小水面で実GPU確認。[進捗](../water-surface-low-resolution-progress.md)。
