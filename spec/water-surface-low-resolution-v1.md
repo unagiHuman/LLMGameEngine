@@ -1,0 +1,28 @@
+# WaterSurfaceAuthoring の低解像度 pass
+
+`WaterSurfaceOptions.SignalResolution`、`ColourResolution`、`ReflectionResolution` はそれぞれ `WaterPassResolution.Full`（既定）または `Half` を選ぶ。変更は構造変更なので、新しい候補を構築する。`WithOptions` に解像度変更を渡すと `WATER_RESOLUTION_REQUIRES_REBUILD` で拒否する。既定の Full は従来の pass と保存・cache を維持する。
+
+例えば、共有 shading を使う reflection のみを Half にする場合、既存の scene、surface、background、foam、reflection 式の構築に次を組み込む。
+
+```csharp
+var options = new WaterSurfaceOptions {
+    ReflectionResolution = WaterPassResolution.Half
+};
+var water = WaterSurfaceAuthoring.BuildAuthoredShared(
+    composer, surface, background, "water", appearance, shadingFactory,
+    shared => {
+        var shader = shared.CreateReflectionShader("reflection");
+        var uv = shader.Graph.Input<ShaderFloat2>("uv");
+        var normal = shared.Sample(shader, uv).Normal;
+        // 色と空などの入力を、この shader の graph から構築する。
+        var rgba = BuildReflectionColour(shader, uv, normal);
+        return shared.BuildReflection("reflection", surface.Color,
+            shader, "reflectionMain", rgba);
+    }, options: options);
+```
+
+`BuildReflectionColour` は作者が用意する式である。reflection Half では同じ `shared` の `CreateReflectionShader`／`BuildReflection` を使用する。任意の Full `RenderColor` を渡すだけでは Half 計算にならないため、factory 不在は `WATER_LOW_RESOLUTION_REFLECTION_FACTORY_REQUIRED`、未宣言の戻り値は `WATER_LOW_RESOLUTION_REFLECTION_DECLARATION_REQUIRED` として拒否する。shader 内の入力も compute で対応するものに限る。
+
+Half buffer は render extent の各辺を切り上げて 1/2 にし、普通の DeviceBudget と寿命の検査に含む。元の大きさへ戻す際は、同一 view の Full depth、surface identity、geometric normal を使って四点を重み付けする。同じ identity、相対 view-depth 差 2.5% 以下、法線内積 0.95 以上の tap だけを使い、境界をまたぐ補間を避ける。有効 tap が無い場所は signal を無効、reflection を黒、colour を元の画面／指定背景とする。薄い泡が Half signal の標本に入らない場合は復元できないため、目的の画面と動きで確認して signal を Full に保つ選択を行う。
+
+構築済みプランの `InspectBuffers()` は `water-signal-half`、`water-colour-half`、reflection ID に `-half` を付けた buffer と `Extent.RelativeLevel == 1` を示す。Composition Inspect ではそれらの resource と `-reconstruct` pass、`InspectResourceBudget` では関連する資源量を確認できる。低解像度化による性能や細い泡の品質は場面ごとに実測する。

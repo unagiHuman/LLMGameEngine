@@ -15,7 +15,7 @@ public delegate ShaderWaterSurfaceShading WaterSurfaceShadingFactory(RenderShade
 /// The water Signal's existing UV sentinel controls visibility; this field is finite at every pixel.
 /// Sample at the current View's full-resolution pixel, never at a refracted/reprojected donor or another View.
 /// FrameTransient fields remain valid through their declared consumers only; they are not History.</summary>
-public sealed class WaterSurfaceShadingData
+public sealed partial class WaterSurfaceShadingData
 {
     public const float MaximumFootprint = 10000;
     private const string ValidRecord = "all((asuint(v)&2139095040)!=2139095040)"
@@ -24,11 +24,11 @@ public sealed class WaterSurfaceShadingData
     /// <summary>The numeric second output. It has the Signal's Render extent and selected lifetime.</summary>
     public RenderStorageBuffer Buffer { get; }
 
-    internal WaterSurfaceShadingData(RenderStorageBuffer buffer)
+    internal WaterSurfaceShadingData(RenderStorageBuffer buffer,RenderAuthoringComposer composer,IRenderScreenOutputs surface,WaterPassResolution reflectionResolution)
     {
         if (buffer.Extent != RenderBufferExtent.Render || buffer.Format != RenderBufferFormat.Rgba32Float)
             throw new RenderContractException("WATER_SHARED_SHADING_LAYOUT");
-        Buffer = buffer;
+        Buffer = buffer;this.composer=composer;this.surface=surface;this.reflectionResolution=reflectionResolution;
     }
 
     /// <summary>Nearest, clamp, mip-zero lookup at the current full-resolution View pixel.

@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-01：[水面passの低解像度化](../water-surface-low-resolution-progress.md)。独立Full／Halfとdepth・ID・法線による再構成、既定Full同byte、予算・保存復元と代表GPUを確認。細い泡と実場面の速度・画質は別途確認。
+
 2026-11-01：[水面作者 Shader の場面予算](../water-authoring-device-budget-progress.md)。DeviceBudget の便利 API で大規模 Shader と旧設定互換を確認。固定 compiler の非 outlined 大規模式に残る制限は進捗参照。
 
 2026-10-31：[Composition Inspect の予算化](plans/composition-inspect-budget-progress.md)を実装・主要確認。旧presetの全文同byte、DeviceBudget大規模構成・Live候補拒否・代表GPUを確認。統合・公開結果は専用報告を参照。

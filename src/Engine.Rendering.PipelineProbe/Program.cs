@@ -83,6 +83,7 @@ internal static partial class Program
         if(args.Length>0&&args[0]=="water-foam-fft")return WaterFoamFftRun(args[1..]);
         if(args.Length>0&&args[0]=="water-1080p")return Water1080Run(args[1..]);
         if(args.Length>0&&args[0]=="water-surface")return WaterSurfaceRun(args[1..]);
+        if(args.Length>0&&args[0]=="water-lowres-probe")return WaterLowResolutionRun(args[1..]);
         if(args.Length==1&&args[0]=="water-api-probe")
         {
             var waterApiReport=new PipelineReport{GpuStatus="not-requested",Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT"};

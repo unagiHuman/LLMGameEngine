@@ -6,7 +6,7 @@ namespace Engine.Rendering.Vulkan;
 public enum WaterReflectionConvention { IncidentRadiance, AlreadyWeighted }
 
 /// <summary>Air-side screen refraction, Beer-Lambert colour and instantaneous shallow/slope foam. Distances use Scene world units.</summary>
-public sealed record WaterSurfaceOptions
+public sealed partial record WaterSurfaceOptions
 {
     public float IndexOfRefraction { get; init; } = 1.333f;
     public float RefractionStrength { get; init; } = 1;
@@ -28,7 +28,7 @@ public sealed record WaterSurfaceOptions
         if (!Range(IndexOfRefraction, 1, 2.5f) || !Range(RefractionStrength, 0, 1) || !Range(MaximumOpticalPath, .001f, 10000)
             || !V(Absorption, 100) || !V(ScatteringColour, 65536) || !V(FoamColour, 65536)
             || !Range(ShoreFoamDepth, .0001f, 1000) || !Range(CrestFoamSlope, 0, 1) || !Range(CrestFoamWidth, .0001f, 1)
-            || !Range(FoamStrength, 0, 1) || !Enum.IsDefined(ReflectionConvention)
+            || !Range(FoamStrength, 0, 1) || !Enum.IsDefined(ReflectionConvention) || !ValidResolution()
             || !float.IsFinite(Up.LengthSquared()) || MathF.Abs(Up.LengthSquared() - 1) > .0001f)
             throw new RenderContractException("WATER_SURFACE_OPTIONS");
     }
@@ -43,15 +43,15 @@ public sealed class WaterSurfaceComposition
     public string CompositePassId { get; }
     public RenderShaderDefinition SignalShader { get; }
     public RenderShaderDefinition CompositeShader { get; }
-    private readonly Func<WaterSurfaceOptions, RenderShaderDefinition> signalValues, compositeValues;
+    private readonly Func<WaterSurfaceOptions, RenderShaderDefinition> signalValues, compositeValues; private readonly WaterSurfaceOptions structuralOptions;
     internal WaterSurfaceComposition(RenderColor color, RenderStorageBuffer signal, string signalId, string compositeId,
         RenderShaderDefinition signalShader, RenderShaderDefinition compositeShader,
-        Func<WaterSurfaceOptions, RenderShaderDefinition> signalValues, Func<WaterSurfaceOptions, RenderShaderDefinition> compositeValues)
+        Func<WaterSurfaceOptions, RenderShaderDefinition> signalValues, Func<WaterSurfaceOptions, RenderShaderDefinition> compositeValues, WaterSurfaceOptions structuralOptions)
     { Color = color; Signal = signal; SignalPassId = signalId; CompositePassId = compositeId; SignalShader = signalShader;
-        CompositeShader = compositeShader; this.signalValues = signalValues; this.compositeValues = compositeValues; }
+        CompositeShader = compositeShader; this.signalValues = signalValues; this.compositeValues = compositeValues; this.structuralOptions=structuralOptions; }
     /// <summary>Update both definitions before the next Draw. This creates no IR/Cook/native resource; it is not an atomic two-pass setter.</summary>
     public (RenderShaderDefinition Signal, RenderShaderDefinition Composite) WithOptions(WaterSurfaceOptions options)
-    { options.Validate(); return (signalValues(options), compositeValues(options)); }
+    { options.Validate(); if(options.SignalResolution!=structuralOptions.SignalResolution || options.ColourResolution!=structuralOptions.ColourResolution || options.ReflectionResolution!=structuralOptions.ReflectionResolution) throw new RenderContractException("WATER_RESOLUTION_REQUIRES_REBUILD"); return (signalValues(options), compositeValues(options)); }
 }
 
 /// <summary>Water is an ordinary public numeric Compute plus Color Pass. The background layer must exclude exactly the water objects.</summary>
@@ -105,7 +105,7 @@ public static partial class WaterSurfaceAuthoring
         Func<WaterSurfaceShadingData, RenderColor>? reflectionFactory = null)
     {
         ArgumentNullException.ThrowIfNull(composer); ArgumentNullException.ThrowIfNull(surface); ArgumentNullException.ThrowIfNull(background);
-        options ??= new(); options.Validate(); RenderCompositionDeclaration.Id(id);
+        options ??= new(); options.Validate(); RenderCompositionDeclaration.Id(id); if (options.ReflectionResolution == WaterPassResolution.Half && reflectionFactory is null) throw new RenderContractException("WATER_LOW_RESOLUTION_REFLECTION_FACTORY_REQUIRED");
         if (!Enum.IsDefined(signalLifetime)) throw new RenderContractException("RENDER_RESOURCE_LIFETIME");
         if (id.Length > 40) throw new RenderContractException("WATER_SURFACE_ID");
         if (background.Selection.Mode != RenderSceneSelectionMode.Exclude || background.Selection.ObjectIds.Count == 0)
@@ -250,30 +250,43 @@ public static partial class WaterSurfaceAuthoring
             opticalRecord = g.Select(mask, record, g.Constant(new Vector4(-1, -1, 0, 0)));
         }
         string signalId = id + "-signal", compositeId = id + "-colour";
-        var buffer = composer.Resources.StorageBuffer(signalId, RenderBufferExtent.Render, lifetime: signalLifetime);
+        bool halfSignal = options.SignalResolution == WaterPassResolution.Half;
+        var buffer = composer.Resources.StorageBuffer(halfSignal ? signalId + "-half" : signalId,
+            halfSignal ? RenderBufferExtent.RenderLevel(1) : RenderBufferExtent.Render, lifetime: signalLifetime);
         RenderShaderDefinition signalShader;
         WaterSurfaceShadingData? sharedShading = null;
         if (sharedFootprint is { } footprint)
         {
-            var shadingBuffer = composer.Resources.StorageBuffer(id + "-shading", RenderBufferExtent.Render, lifetime: signalLifetime);
+            var shadingBuffer = composer.Resources.StorageBuffer(id + (halfSignal ? "-shading-half" : "-shading"),
+                halfSignal ? RenderBufferExtent.RenderLevel(1) : RenderBufferExtent.Render, lifetime: signalLifetime);
             signalShader = b.BuildComputePair("waterSignalMain", new("optical", opticalRecord),
                 new("shading", scopedSharedRecord ?? SharedShadingRecord(b, normal, footprint)));
             composer.ComputePair(signalId, signalShader, new("optical", buffer), new("shading", shadingBuffer));
-            sharedShading = new(shadingBuffer);
+            if (halfSignal)
+            {
+                var reconstructed=ReconstructSignal(composer,surface,id,buffer,shadingBuffer,signalLifetime);
+                buffer=reconstructed.Signal;shadingBuffer=reconstructed.Shading!;
+            }
+            sharedShading = new(shadingBuffer,composer,surface,options.ReflectionResolution);
             reflection = reflectionFactory!(sharedShading) ?? throw new RenderContractException("WATER_SHARED_REFLECTION_REQUIRED");
             if (reflection.Owner != composer.Resources) throw new RenderContractException("COLOR_PLAN_OWNER");
+            if(options.ReflectionResolution==WaterPassResolution.Half && !sharedShading.HasDeclaredReflection(reflection))
+                throw new RenderContractException("WATER_LOW_RESOLUTION_REFLECTION_DECLARATION_REQUIRED");
         }
         else
         {
             signalShader = b.Build("waterSignalMain", opticalRecord);
             composer.Compute(signalId, buffer, signalShader);
+            if (halfSignal) buffer=ReconstructSignal(composer,surface,id,buffer,null,signalLifetime).Signal;
         }
 
 #line 220
         bool authoredFoamRadiance = appearance?.FoamRadiance is not null;
         bool authoredWaterRadiance = appearance?.ScatteringRadiance is not null || appearance?.TransmissionRadiance is not null;
-        var c = composer.CreateShaderBuilder(RenderShaderKind.Color, id + "-colour"); var h = c.Graph; ColourMath(h, includeOpticalColour: !authoredFoamRadiance && !authoredWaterRadiance);
-        var pixelUv = h.Input<ShaderFloat2>("uv"); var input = h.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor);
+        bool halfColour=options.ColourResolution==WaterPassResolution.Half;
+#line 222
+        var c = composer.CreateShaderBuilder(halfColour?RenderShaderKind.Compute:RenderShaderKind.Color, id + "-colour"); var h = c.Graph; ColourMath(h, includeOpticalColour: !authoredFoamRadiance && !authoredWaterRadiance);
+        var pixelUv = h.Input<ShaderFloat2>("uv"); var input = halfColour ? h.Sample(c.Color("waterLowInput",surface.Color,TextureFilter.Nearest),pixelUv,h.Constant(0f)) : h.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor);
         var signalSample = c.Buffer("waterSignal", buffer, TextureFilter.Nearest);
         var backgroundSample = c.Color("waterBackground", backgroundColour ?? background.Color, TextureFilter.Linear);
         var reflectionSample = reflection is null ? null : c.Color("waterReflection", reflection, TextureFilter.Nearest);
@@ -399,8 +412,17 @@ public static partial class WaterSurfaceAuthoring
                 h.Sample(backgroundSample,pixelUv,h.Constant(0f)));
         }
 #line 303
-        var compositeShader = c.Build("waterCompositeMain",composite);
-        var output = composer.Color(compositeId, surface.Color, compositeShader);
+        var compositeShader = c.Build("waterCompositeMain",halfColour?WaterSurfaceReconstruction.NumericColour(c,composite):composite);
+        RenderColor output;
+        if(halfColour)
+        {
+            var low=composer.Resources.StorageBuffer(id+"-colour-half",RenderBufferExtent.RenderLevel(1),lifetime:RenderResourceLifetime.FrameTransient);
+            composer.Compute(compositeId,low,compositeShader);
+            output=WaterSurfaceReconstruction.Colour(composer,surface,surface.Color,low,id+"-colour-reconstruct",
+                appearance?.CompositeClearBackground==true||appearance?.CompositeRejectedSurfaceWithBackground==true?backgroundColour??background.Color:null,
+                signal:buffer,rejectedBackground:appearance?.CompositeRejectedSurfaceWithBackground==true);
+        }
+        else output = composer.Color(compositeId, surface.Color, compositeShader);
         return new(output, buffer, signalId, compositeId, signalShader, compositeShader,
             next => signalShader.WithParameter(ior, next.IndexOfRefraction).WithParameter(strength, next.RefractionStrength)
                 .WithParameter(maximum, next.MaximumOpticalPath).WithParameter(foam, new Vector4(next.ShoreFoamDepth, next.CrestFoamSlope, next.CrestFoamWidth, next.FoamStrength)).WithParameter(up, next.Up),
@@ -413,7 +435,7 @@ public static partial class WaterSurfaceAuthoring
                     .WithParameter(c.RequireParameter<ShaderFloat>("waterConfidenceRefraction"), next.RefractionStrength)
                     .WithParameter(c.RequireParameter<ShaderFloat>("waterConfidenceMaximumPath"), next.MaximumOpticalPath);
                 return values;
-            });
+            }, options);
     }
 
     /// <summary>Independent CPU scalar optical reference, for diagnostics only.</summary>
