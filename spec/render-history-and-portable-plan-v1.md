@@ -38,6 +38,14 @@ var plan = builder.Build(builder.ToneMap("encode", blend));
 
 `InspectHistory()`は静的宣言、`InspectColorHistory()`はValid/Frames/Generation/ResetReason・現在のread/write native対応を返す。native値はそのRendererの診断値で永続IDではない。FrameのGraph/実行barrierはその描画時の対応で、完了後のInspectは次frameのread対応である。`render inspect`は保存済みHistory captureのPass/資源/状態を局所取得する。
 
+### appearance 変更の診断と明示的な保持
+
+`InspectAppearanceReset()` は最後に完了した `appearance-change` の変更原因と、同一原因による連続 frame 数を返す。原因は `pass user-g uniform impactView`、material、light、shadow などの識別子であり、値そのものは出さない。30 frame 連続すると警告し、連続入力には `NumericHistoryInputUniform` または View 入力を使う方法、独立した状態には下記の選択を示す。原因はログにも出る。WebGPU の `inspectAppearanceReset()` も同じ項目を返す。
+
+既定の `RenderHistoryResetScope.Shared` は従来どおり appearance 変更で全 History を初期化する。独立した History に限り `builder.HistoryResetScope(history, RenderHistoryResetScope.PreserveAppearance)` と明示すると、その History は appearance 変更では初期化されない。作者は当該状態が変更された入力に依存しないことを判断する。これは依存グラフの自動解析ではなく、連続入力宣言の代替として無条件に推奨するものではない。run、render identity、simulation epoch／巻き戻し、形状変更や明示 Reset は従来どおり初期化する。既存の View の選択・契約も維持する。
+
+この宣言は Plan Inspect、所有保存と Cook identity に含まれる。無指定の場合の保存形式・identity は従来どおりであり、明示宣言には Color Plan schema 37 を使う。WebGPU は `PreserveAppearance` を実行せず、target preflight と runtime で明示的に拒否する。
+
 ## Planの保存とConsole
 
 Authoring JSON schema3にHistory初期値・参照・Store元を保存する。GPU cacheの内容は含めず、再読込はcold。HistoryなしのJSON schema1/2と既存Shader/DPV1は維持する。

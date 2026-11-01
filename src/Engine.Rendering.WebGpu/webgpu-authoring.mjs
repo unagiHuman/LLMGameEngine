@@ -248,6 +248,7 @@ export async function validateManifest(m) {
   const histories=p.histories||[];
   if(new Set(histories.map(h=>h.id)).size!==histories.length||new Set(histories.map(h=>h.resource)).size!==histories.length)throw fail('WEBGPU_AUTHORING_HISTORY_SCOPE');
   for(const h of histories){
+    if(h.resetScope==='PreserveAppearance')throw fail('WEBGPU_HISTORY_PRESERVE_APPEARANCE_UNSUPPORTED',h.id);
     if(!['Shared','View'].includes(h.resetScope)||h.appearanceScope!=='AllAppearance'||!Array.isArray(h.initial)||h.initial.length!==4||!h.initial.every(finite)||!seen.has(h.source))throw fail('WEBGPU_AUTHORING_HISTORY_SCOPE');
     const output=(p.buffers||[]).find(b=>b.resource===h.source);
     if(output?output.format!=='Rgba32Float'||!same(output.extent,h.extent):h.source!=='extracted'&&!producer.has(h.source)||h.extent.width!==0||h.extent.height!==0||h.extent.relativeLevel!==0)throw fail('WEBGPU_AUTHORING_HISTORY_EXTENT');
@@ -661,7 +662,12 @@ class Owner {
       if(this.frameHistoryReset?.has(r.id)){r.generation++;r.frames=0;r.resetReason=this.frameResetReason;}
       r.frames++;r.valid=true;
     }
-    this.pendingHistoryReset=null;
+    const causes=motion?.observation.resetReason==='appearance-change'?motion.appearanceCauses:[...(this.pendingAppearanceCauses||[])].sort();
+    if(causes.length){const key=causes.join(', ');this.appearanceResetFrames=this.lastAppearanceCause===key?(this.appearanceResetFrames||0)+1:1;this.lastAppearanceCause=key;
+      const warning=this.appearanceResetFrames>=30?`${key} has reset History for ${this.appearanceResetFrames} consecutive frames. For continuous inputs use NumericHistoryInputUniform or View input; PreserveAppearance is unsupported on WebGPU.`:null;
+      this.appearanceResetObservation={causes,consecutiveFrames:this.appearanceResetFrames,warning};console.info('[render] appearance-change: '+key);if(this.appearanceResetFrames===30)console.warn('[render warning] '+warning);
+    }else{this.lastAppearanceCause=null;this.appearanceResetFrames=0;}
+    this.pendingAppearanceCauses=null;this.pendingHistoryReset=null;
   }
   setUniform(id,name,values) {
     const p=this.passes.get(id),u=p?.metadata.uniforms.find(x=>x.name===name);
@@ -670,6 +676,7 @@ class Owner {
     p.uniforms[name]=values.slice();
     if((p.recipe.historyClocks||[]).includes(name)||(p.recipe.numericHistoryInputs||[]).includes(name))return;
     if(this.motionTable)return; // Compare appearance against the last successful frame.
+    (this.pendingAppearanceCauses??=new Set()).add('pass '+id+' uniform '+name);
     this.resetHistory(this.histories.some(r=>r.definition.resetScope==='View'),'appearance-change');
   }
   group(pass,pipeline=pass.pipeline,bindings=pass.metadata.artifact.bindings,upload=true) {
@@ -829,25 +836,25 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
     const lightWrites=stageSceneLights(owner,lightingUpdates);
     if(!Array.isArray(updates)||updates.length>96||typeof present!=='boolean')throw fail('WEBGPU_AUTHORING_UNIFORM');
     if(this.canvas.width!==owner.width||this.canvas.height!==owner.height)throw fail('WEBGPU_AUTHORING_RESIZE_REQUIRES_REBUILD');
-    const staged=new Map(),previous=new Map(),seen=new Set();let appearance=lightWrites.some(w=>w.bytes.some((b,i)=>b!==w.prior[i]));
+    const staged=new Map(),previous=new Map(),seen=new Set(),appearanceCauses=new Set(lightWrites.filter(w=>w.bytes.some((b,i)=>b!==w.prior[i])).map(w=>'light '+w.id));let appearance=appearanceCauses.size>0;
     for(const update of updates){
       if(!update||Object.keys(update).sort().join()!=='name,passId,values')throw fail('WEBGPU_AUTHORING_UNIFORM');
       const {passId,name,values}=update,p=owner.passes.get(passId),u=p?.metadata.uniforms.find(x=>x.name===name),key=passId+'/'+name;
       if(!u||seen.has(key)||!Array.isArray(values)||values.length!==u.count||!values.every(finite))throw fail('WEBGPU_AUTHORING_UNIFORM');seen.add(key);
       if(!staged.has(p)){previous.set(p,p.uniforms);staged.set(p,{...p.uniforms});}
       staged.get(p)[name]=values.slice();
-      if(!values.every((v,i)=>Object.is(v,p.uniforms[name][i]))&&!(p.recipe.historyClocks||[]).includes(name)&&!(p.recipe.numericHistoryInputs||[]).includes(name))appearance=true;
+      if(!values.every((v,i)=>Object.is(v,p.uniforms[name][i]))&&!(p.recipe.historyClocks||[]).includes(name)&&!(p.recipe.numericHistoryInputs||[]).includes(name)){appearance=true;appearanceCauses.add('pass '+passId+' uniform '+name);}
     }
-    const pending=owner.pendingHistoryReset,reset=owner.frameHistoryReset,reason=owner.frameResetReason;
+    const pending=owner.pendingHistoryReset,reset=owner.frameHistoryReset,reason=owner.frameResetReason,oldCauses=owner.pendingAppearanceCauses;
     for(const [p,values] of staged)p.uniforms=values;
-    if(appearance&&!owner.motionTable){const viewOnly=owner.histories.some(r=>r.definition.resetScope==='View');if(!pending||!viewOnly)owner.pendingHistoryReset={reason:'appearance-change',viewOnly};}
+    if(appearance&&!owner.motionTable){const viewOnly=owner.histories.some(r=>r.definition.resetScope==='View');if(!pending||!viewOnly){owner.pendingHistoryReset={reason:'appearance-change',viewOnly};owner.pendingAppearanceCauses=new Set([...(oldCauses||[]),...appearanceCauses]);}}
     try{
       for(const w of lightWrites)this.device.queue.writeBuffer(w.buffer,0,w.bytes);
       const result=await this.drawOwned(owner,frame,present,null,meshUpdates);
       owner.sceneLightValues??=new Map();for(const w of lightWrites)owner.sceneLightValues.set(w.id,w.bytes);
       this.report.sceneLightValueWrites=(this.report.sceneLightValueWrites??0)+lightWrites.length;return result;
     }
-    catch(error){for(const w of lightWrites)this.device.queue.writeBuffer(w.buffer,0,w.prior);for(const [p,values] of previous)p.uniforms=values;owner.pendingHistoryReset=pending;owner.frameHistoryReset=reset;owner.frameResetReason=reason;throw error;}
+    catch(error){for(const w of lightWrites)this.device.queue.writeBuffer(w.buffer,0,w.prior);for(const [p,values] of previous)p.uniforms=values;owner.pendingHistoryReset=pending;owner.frameHistoryReset=reset;owner.frameResetReason=reason;owner.pendingAppearanceCauses=oldCauses;throw error;}
   }
   resetHistory(reason='explicit') { if(this.measuring||this.busy||this.preparing||this.applying||this.reading)throw fail('WEBGPU_AUTHORING_BUSY');if(!this.authoring)throw fail('WEBGPU_AUTHORING_NOT_READY');this.authoring.requestHistoryReset(reason); }
   resetViewHistory(reason='camera-cut') { if(this.measuring||this.busy||this.preparing||this.applying||this.reading)throw fail('WEBGPU_AUTHORING_BUSY');if(!this.authoring)throw fail('WEBGPU_AUTHORING_NOT_READY');this.authoring.requestHistoryReset(reason,true); }
@@ -1092,6 +1099,7 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
     for(let i=0;i<3;i++)for(let j=0;j<3;j++)if(Math.abs(v[16+i*4+j]-rows[i][j])>1e-4)throw fail('WEBGPU_AUTHORING_NORMAL_WORLD_REQUIRED');
   }
   inspectMotion(){return this.authoring?.motionObservation?clone(this.authoring.motionObservation):null;}
+  inspectAppearanceReset(){return this.authoring?.appearanceResetObservation?clone(this.authoring.appearanceResetObservation):null;}
   inspectFrustumCulling(){return this.authoring?.cullingObservation?clone(this.authoring.cullingObservation):null;}
   inspectShadows(){return [...(this.authoring?.shadows?.values()||[])].map(p=>({id:p.metadata.id,resource:p.metadata.resource,mapCount:p.metadata.mapCount,arraySize:p.metadata.arraySize,generation:p.generation,contentSha256:p.metadata.contentSha256}));}
   async readGrassPopulation(first=0,count){if(this.busy||this.preparing||this.applying||this.reading||this.measuring||this.disposed)throw fail('WEBGPU_AUTHORING_BUSY');this.reading=true;try{return await captureGrassPopulation(this.authoring,first,count);}finally{this.reading=false;}}

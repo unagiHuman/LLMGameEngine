@@ -44,6 +44,8 @@ internal static partial class Program
             PostShaderPackage? sampled=null,invalidSample=null,encodedSample=null;
             if(sampling){SamplingShaderCpuChecks();sampled=CookSampling(options["--engine-root"],output,"sampling",SamplingProgram());invalidSample=CookSampling(options["--engine-root"],output,"invalid-sampling",SamplingProgram(true));encodedSample=CookSampling(options["--engine-root"],output,"encoded-sampling",EncodedSamplingProgram());SamplingPlanCpuChecks(sampled,output);
                 if(history)PortableColorFixtures(sampled,invalidSample,output);}
+            // The history-only entry runs independently of the sampling regression suite.
+            if(history&&!sampling&&gpu)encodedSample=CookSampling(options["--engine-root"],output,"encoded-sampling",EncodedSamplingProgram());
             PostShaderPackage? historyShader=null,invalidHistory=null;
             if(history){historyShader=CookSampling(options["--engine-root"],output,"history",HistoryProgram());invalidHistory=CookSampling(options["--engine-root"],output,"invalid-history",HistoryProgram(true));HistoryCpuChecks(historyShader,output);File.WriteAllText(Path.Combine(output,"history-failure-plan.json"),ColorPipelineJson.Write(HistoryPlan(invalidHistory)),new System.Text.UTF8Encoding(false));}
             if (gpu)

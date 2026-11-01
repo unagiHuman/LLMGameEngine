@@ -35,10 +35,10 @@ public sealed unsafe partial class ForwardRenderer
     private void ClearScheduledTemporal()
     {
         _scheduledTemporalValid=false;_scheduledHistoryFrames=0;_scheduledMotionFrames=0;_scheduledHistoryParity=false;
-        _scheduledMotionPrevious=null;_scheduledTemporalBinding=null;_scheduledAppearance=null;
+        _scheduledMotionPrevious=null;_scheduledTemporalBinding=null;_scheduledAppearance=null;_scheduledAppearanceDetails=null;
     }
     private Dictionary<string,(NativeBuffer Read,NativeBuffer Write)> ScheduleTemporalFrame(
-        RenderMotionFrame? motion,ForwardBinding binding,byte[]? appearance)
+        RenderMotionFrame? motion,ForwardBinding binding,byte[]? appearance,Dictionary<string,string>? appearanceDetails)
     {
         long history=_scheduledTemporalValid?_scheduledHistoryFrames:_historyFrames;
         long motionFrames=_scheduledTemporalValid?_scheduledMotionFrames:_motionFrames;
@@ -51,7 +51,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         _scheduledHistoryFrames=history+(_colorHistories.Count==0?0:1);_scheduledMotionFrames=motionFrames+(motion is null?0:1);
         if(_colorHistories.Count!=0)_scheduledHistoryParity=!_scheduledHistoryParity;
-        _scheduledMotionPrevious=motion;_scheduledAppearance=appearance;
+        _scheduledMotionPrevious=motion;_scheduledAppearance=appearance;_scheduledAppearanceDetails=appearanceDetails;
         _scheduledTemporalBinding=new(binding.RunId,binding.BuildHash,binding.AssetHash,binding.Tick,binding.SimEpoch,binding.RenderEpoch);
         _scheduledTemporalValid=true;return result;
     }
@@ -59,15 +59,16 @@ public sealed unsafe partial class ForwardRenderer
     {
         if(histories.Count==0)return;
         foreach(var h in histories)_completedHistoryBuffers[h.Key]=h.Value;
-        _historyValid=true;_historyFrames=frames;foreach(var receipt in _historyReceipts.Values){receipt.Valid=true;receipt.Frames=frames;}
+        _historyValid=true;_historyFrames=frames;foreach(var receipt in _historyReceipts.Values){receipt.Valid=true;receipt.Frames++;}
         // The scheduling map may already point at a later accepted frame. Do not swap it here.
     }
-    private void ResetFrameTemporalHistory(string reason,bool viewOnly=false)
+    private void ResetFrameTemporalHistory(string reason,bool viewOnly=false,bool appearanceOnly=false)
     {
-        if(_recordingGpuFrame is null){if(viewOnly)ResetViewHistory(reason);else ResetTemporalHistory(reason);return;}
+        void Reset(){if(appearanceOnly&&_colorHistories.Count>0)ResetColorHistories(reason,viewOnly,true);else if(viewOnly)ResetViewHistory(reason);else ResetTemporalHistory(reason);}
+        if(_recordingGpuFrame is null){Reset();return;}
         var slot=_recordingGpuFrame;var command=_command;var fence=_fence;
         _recordingGpuFrame=null;_command=_baseCommandForFrames;_fence=_baseFenceForFrames;
-        try{DrainGpuFrames();if(viewOnly)ResetViewHistory(reason);else ResetTemporalHistory(reason);}
+        try{DrainGpuFrames();Reset();}
         finally{_recordingGpuFrame=slot;_command=command;_fence=fence;}
     }
 }

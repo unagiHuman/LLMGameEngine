@@ -426,6 +426,7 @@ public sealed class RenderThreadRenderer : IDisposable
     public Task<RenderUniformPreparationObservation> InspectUniformPreparationAsync()=>host.Control(Id,r=>r.InspectUniformPreparation(),drain:false);
     public Task<RenderMaterialHashObservation> InspectMaterialHashesAsync()=>host.Control(Id,r=>r.InspectMaterialHashes(),drain:false);
     public Task<RenderMotionObservation?> InspectRenderMotionAsync() => host.Control(Id, r => r.InspectRenderMotion());
+    public Task<RenderAppearanceResetObservation?> InspectAppearanceResetAsync() => host.Control(Id, r => r.InspectAppearanceReset());
     public Task ResetTemporalHistoryAsync(string reason) => host.Control(Id, r => { r.ResetTemporalHistory(reason); return true; });
     public Task ResetViewHistoryAsync(string reason) => host.Control(Id,r=>{r.ResetViewHistory(reason);return true;});
     public Task ResetColorHistoryAsync(string reason) => host.Control(Id, r => { r.ResetColorHistory(reason); return true; });
