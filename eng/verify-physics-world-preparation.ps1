@@ -80,6 +80,7 @@ try{
             $taskProducts=Assert-TaskPath (Join-Path $taskVariantRoot 'products') $taskVariantRoot
             if((Test-Path -LiteralPath $taskWork)-or(Test-Path -LiteralPath $taskProducts)-or(Test-Path -LiteralPath (Join-Path $taskVariantRoot 'product.json'))){throw 'Build requires a new private variant directory and ledger'}
             [IO.Directory]::CreateDirectory($taskMirror)|Out-Null
+            $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
             $env:DOTNET_CLI_HOME=Join-Path $taskWork 'cli-home'
             if($taskVariant -eq 'baseline'){
                 $taskArchive=Assert-TaskPath (Join-Path $taskWork 'baseline.zip') $taskWork

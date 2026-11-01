@@ -9,6 +9,7 @@ $null=New-Item -ItemType Directory -Path $taskOutput
 $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
 $env:NUGET_PACKAGES=Join-Path $taskOutput 'packages'
 $env:NUGET_HTTP_CACHE_PATH=Join-Path $taskOutput 'http'
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME=Join-Path $taskOutput 'dotnet-home'
 $env:GIT_CONFIG_COUNT='1';$env:GIT_CONFIG_KEY_0='safe.directory';$env:GIT_CONFIG_VALUE_0='*'
 if(Test-Path (Join-Path $taskSdk 'sources')){throw 'SourceなしのSDKを指定してください。'}

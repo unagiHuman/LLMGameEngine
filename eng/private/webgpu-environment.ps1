@@ -53,6 +53,7 @@ function Find-WebGpuTool([string]$Root,[string]$Relative,[string]$Explicit='') {
     throw ('WebGPU tool missing: '+$Relative+'. Prepare the fixed build-host tools.')
 }
 function Set-WebGpuBuildHostEnvironment([string]$Root) {
+    $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
     if(-not$env:DOTNET_CLI_HOME){$env:DOTNET_CLI_HOME=Join-Path $Root '.cache/dotnet-home'}
     if(-not$env:NUGET_PACKAGES){$env:NUGET_PACKAGES=Join-Path $Root '.cache/nuget/packages'}
     $env:MSBuildEnableWorkloadResolver='false';$env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'

@@ -3,6 +3,8 @@
 param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT','Wasm')][string]$Runtime='CoreCLR',
       [string]$OutputDirectory,[string]$Dotnet,[string]$BinaryLog,[string]$EmsdkRoot,[string]$CookedDirectory)
 $ErrorActionPreference='Stop'
+# Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $Runtime=if($Runtime -ieq 'NativeAOT'){'NativeAOT'}elseif($Runtime -ieq 'Wasm'){'Wasm'}else{'CoreCLR'}
 $sdk=[IO.Path]::GetFullPath($PSScriptRoot)
 $projectPath=[IO.Path]::GetFullPath($Project)

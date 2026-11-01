@@ -32,6 +32,7 @@ $taskOldReuse=$env:MSBUILDDISABLENODEREUSE
 try{
     $null=New-Item -ItemType Directory -Path $taskBuild -Force
     $env:NUGET_PACKAGES=Join-Path $taskToolsRoot '.cache/nuget/packages'
+    $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
     $env:DOTNET_CLI_HOME=Join-Path $taskRoot 'artifacts/soft-meat/dotnet-home'
     $env:MSBUILDDISABLENODEREUSE='1'
     & $taskDotnet build $taskProject -c Release -r win-x64 --artifacts-path $taskBuild --disable-build-servers -m:1 -p:EnableGameDevelopment=true -p:NuGetAudit=false -p:RestoreLockedMode=true --verbosity minimal

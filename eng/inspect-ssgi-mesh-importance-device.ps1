@@ -12,6 +12,7 @@ var renderer=DevelopmentPipelinePackage.Load(File.ReadAllBytes(args[0])).CreateG
 try{using var file=File.Create(args[1]);using var json=new Utf8JsonWriter(file);json.WriteStartObject();json.WriteString("name",renderer.DeviceInfo.Name);json.WriteNumber("vendorId",renderer.DeviceInfo.VendorId);json.WriteNumber("deviceId",renderer.DeviceInfo.DeviceId);json.WriteNumber("driverVersionRaw",renderer.DeviceInfo.DriverVersionRaw);json.WriteString("scope","Final SDK CoreCLR DLL and final game Cook DPV, default adapter selection, queried after exclusive Window tests.");json.WriteEndObject();}finally{renderer.Dispose();}
 if(renderer.Resources().Live!=0)throw new Exception("Device query renderer resources remain live");
 '@)
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages';$taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
 & $taskDotnet build (Join-Path $OutputDirectory 'Device.csproj') -c Release --configfile (Join-Path $taskReport.sdk 'NuGet.Config') -v quiet *> (Join-Path $OutputDirectory 'build.log');if($LASTEXITCODE-ne0){throw 'Device query compile failed'}
 & $taskDotnet (Join-Path $OutputDirectory 'bin/Release/net10.0/Device.dll') (Join-Path $taskCore.product 'render/native/surface.dpv') (Join-Path (Split-Path $OutputDirectory -Parent) 'native-device.json');if($LASTEXITCODE-ne0){throw 'Device query failed'}

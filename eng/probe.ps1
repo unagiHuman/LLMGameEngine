@@ -18,6 +18,7 @@ try{
         }
         . (Join-Path $PSScriptRoot 'private/cli-build-cache.ps1')
         $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
+        $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
         $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages';$env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
         $taskProduct=(Get-EngineCliProduct $taskRoot 'src/Engine.Rendering.PipelineProbe/Engine.Rendering.PipelineProbe.csproj' 'rendering-probe' 'Engine.Rendering.PipelineProbe').Products
         $taskEntry=if($taskArguments[0]-ceq'dynamic-gi-hitch'){'probe-dynamic-gi-hitch'}elseif($taskArguments[0]-ceq'dynamic-gi-runtime'){'probe-dynamic-gi-runtime'}else{'probe-dynamic-gi'}

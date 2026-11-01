@@ -98,6 +98,7 @@ try{
             }else{
             if((Test-Path -LiteralPath $taskProducts)-or @(Get-ChildItem -LiteralPath $taskVariantRoot -Filter 'product*.json' -File -ErrorAction SilentlyContinue).Count){throw 'Build requires a new private variant directory and ledger'}
             [IO.Directory]::CreateDirectory($taskMirror)|Out-Null
+            $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
             $env:DOTNET_CLI_HOME=Join-Path $taskWork 'cli-home'
             if($taskVariant -eq 'baseline'){
                 $taskArchive=Assert-TaskPath (Join-Path $taskWork 'baseline.zip') $taskWork

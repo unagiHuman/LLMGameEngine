@@ -18,6 +18,7 @@ $surfaceProject=@"
 "@
 $surfaceProjectPath=Join-Path $surfaceOutput 'OceanSurfaceDataChecks.csproj'
 [IO.File]::WriteAllText($surfaceProjectPath,$surfaceProject,[Text.UTF8Encoding]::new($false))
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME=Join-Path $surfaceRoot '.cache/dotnet-home'
 $env:NUGET_PACKAGES=Join-Path $surfaceRoot '.cache/nuget/packages'
 & (Join-Path $surfaceRoot '.tools/dotnet/dotnet.exe') build $surfaceProjectPath -c Release -m:1 -p:UseSharedCompilation=false -p:RestoreLockedMode=false -o (Join-Path $surfaceOutput 'products') -v:minimal

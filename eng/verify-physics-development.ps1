@@ -7,6 +7,7 @@ if(-not$OutputDirectory){$OutputDirectory='artifacts/physics-ecs-dev/run-'+[Date
 $taskOutput=[IO.Path]::GetFullPath($OutputDirectory,$taskRoot)
 if(-not$taskOutput.StartsWith($taskRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)-or(Test-Path -LiteralPath $taskOutput)){throw 'Use a fresh directory inside the workspace.'}
 New-Item -ItemType Directory -Path $taskOutput|Out-Null
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe';$env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages';$env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
 $taskCommands=[Collections.Generic.List[object]]::new();$taskComparisons=[Collections.Generic.List[object]]::new();$taskReports=[Collections.Generic.List[object]]::new();$taskResumes=[Collections.Generic.List[object]]::new();$taskFailure=$null
 function Invoke-Dev([string]$Name,[string]$Executable,[string[]]$Arguments,[int]$Expected=0){

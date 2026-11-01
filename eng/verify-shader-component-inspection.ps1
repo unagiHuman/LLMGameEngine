@@ -30,6 +30,7 @@ $componentInspectionProject = @"
 "@
 $componentInspectionProjectPath = Join-Path $componentInspectionOutput 'ShaderComponentInspectionChecks.csproj'
 [IO.File]::WriteAllText($componentInspectionProjectPath, $componentInspectionProject, [Text.UTF8Encoding]::new($false))
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME = Join-Path $componentInspectionRoot '.cache/dotnet-home'
 $env:NUGET_PACKAGES = Join-Path $componentInspectionRoot '.cache/nuget/packages'
 $env:DOTNET_NOLOGO = '1'

@@ -22,6 +22,7 @@ if($Scope-ne'Cpu'-and-not(Test-Path -LiteralPath $taskShaders -PathType Containe
     throw 'A built ShaderDirectory is required for GPU checks.'
 }
 [IO.Directory]::CreateDirectory($taskOutput)|Out-Null
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home'
 $env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
 if($Scope-ne'Gpu'){

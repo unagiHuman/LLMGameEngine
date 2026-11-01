@@ -31,6 +31,7 @@ if (!(Test-Path -LiteralPath $PythonPath)) { throw 'Supply -PythonPath with a Py
 $env:PYTHONDONTWRITEBYTECODE = '1'
 $env:PYTHONUTF8 = '1'
 $env:DOTNET_ROOT = Split-Path -Parent $dotnetPath
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME = Join-Path $projectRoot '.cache/dotnet-home'
 $env:NUGET_PACKAGES = Join-Path $projectRoot '.cache/nuget/packages'
 $env:NUGET_HTTP_CACHE_PATH = Join-Path $projectRoot '.cache/nuget/http'

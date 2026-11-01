@@ -381,6 +381,7 @@ try {
         targetsExist = Test-Path -LiteralPath $taskTargets; restoreConfigFile = $taskNuget; globalJson = $taskGlobal; dotnet = $taskDotnet
         packageSupply = $taskCache; packageSupplyFreshCloneCertified = $false; privateArtifacts = 'a'; privateProducts = 'b'; privateCliHome = 'h'
         scope = 'CoreCLR only; explicit root imports; absent targets stay absent; existing shared locks remain immutable. No GPU/environment side commands and no fresh-clone package certification.' })
+    $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
     $env:DOTNET_CLI_HOME = Join-Path $taskOutput 'h'; $env:NUGET_PACKAGES = $taskCache
     $env:DOTNET_NOLOGO = '1'; $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_CLI_USE_MSBUILD_SERVER = '0'
     $taskStage = 'private-core-build'; $program = Build-Smoke

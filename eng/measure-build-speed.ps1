@@ -27,6 +27,7 @@ $taskLegacy=Join-Path $taskOutput 'baseline-helper.ps1'
 $taskBaseline=@(& git -c ('safe.directory='+$taskRoot.Replace('\','/')) show ($BaselineRef+':eng/private/cli-build-cache.ps1'))
 if($LASTEXITCODE -ne 0 -or ($taskBaseline -join "`n") -notmatch 'build-coreclr-full-on-miss'){throw 'Baseline must contain the previous full-on-miss cache implementation.'}
 [IO.File]::WriteAllText($taskLegacy,($taskBaseline -join "`n"))
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
 $env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
 $taskRows=[Collections.Generic.List[object]]::new();$taskStatus='failed';$taskFailure=$null

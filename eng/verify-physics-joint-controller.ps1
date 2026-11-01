@@ -531,6 +531,7 @@ try {
         restoreConfigFile = $taskNuget; sdkSelectionGlobalJson = $taskGlobal; workingDirectory = $taskRoot; dotnet = $taskDotnet
         scope = 'Identical explicit imports in both private restore/build commands; existing shared locks remain untouched. Missing root targets stay explicitly selected and absent.'
     })
+    $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
     $env:DOTNET_CLI_HOME = Join-Path $taskRoot '.cache/dotnet-home'; $env:NUGET_PACKAGES = $taskCache
     $env:DOTNET_NOLOGO = '1'; $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
     $taskStage = 'private-offline-build'

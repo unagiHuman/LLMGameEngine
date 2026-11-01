@@ -6,6 +6,7 @@ $out=[IO.Path]::GetFullPath($OutputDirectory,$root)
 if(!$out.StartsWith($root+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or (Test-Path $out)){throw 'A new output directory inside the workspace is required.'}
 New-Item -ItemType Directory -Path $out | Out-Null
 $dot=Join-Path $root '.tools/dotnet/dotnet.exe'
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME=Join-Path $root '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $root '.cache/nuget/packages';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
 $engine=Join-Path $root 'src/Engine.Rendering/Engine.Rendering.csproj'
 $probe=Join-Path $root 'tests/Engine.Rendering.SurfaceSchema.Probe/Engine.Rendering.SurfaceSchema.Probe.csproj'

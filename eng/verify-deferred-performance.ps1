@@ -22,6 +22,7 @@ $taskPayload=[IO.File]::ReadAllBytes($taskPipeline)
 if($taskPayload.Length-gt524288-or$taskPayload.Length-lt13-or[Text.Encoding]::ASCII.GetString($taskPayload,0,4)-cne'DPV5'){throw 'A bounded owned DPV5 is required.'}
 [IO.Directory]::CreateDirectory($taskOutput)|Out-Null
 $taskOwned=Join-Path $taskOutput 'owned-input.dpv';[IO.File]::WriteAllBytes($taskOwned,$taskPayload)
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe';$env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages';$env:NuGetAudit='false'
 $taskCommands=[Collections.Generic.List[object]]::new();$taskChecks=[Collections.Generic.List[object]]::new();$taskMeasurements=[Collections.Generic.List[object]]::new();$taskMemory=[Collections.Generic.List[object]]::new();$taskFailure=$null
 $taskWrap=[Numerics.BigInteger]::Pow(2,64)

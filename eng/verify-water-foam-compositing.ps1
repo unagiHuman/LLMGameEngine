@@ -36,6 +36,7 @@ $foamProject = @"
 "@
 $foamProjectPath = Join-Path $foamOutput 'WaterFoamCompositingChecks.csproj'
 [IO.File]::WriteAllText($foamProjectPath, $foamProject, [Text.UTF8Encoding]::new($false))
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME = Join-Path $foamWorkspace '.cache/dotnet-home'
 $env:NUGET_PACKAGES = Join-Path $foamWorkspace '.cache/nuget/packages'
 $foamDotnet = Join-Path $foamWorkspace '.tools/dotnet/dotnet.exe'

@@ -279,6 +279,7 @@ try{
     # The focused test is normally outside the matrix source inventory. Record it explicitly if included.
     if($rows.ContainsKey($taskTestPath)){$taskExpectedRows=@($taskBeforeRows|ForEach-Object{if($_.path-ceq$taskTestPath){[ordered]@{path=$taskTestPath;exists=$true;bytes=$fixedTest.bytes;sha256=$fixedTest.sha256}}else{$_}})}
     Guard-Proof 'before-start' $taskExpectedRows
+    $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
     $env:DOTNET_CLI_HOME=Join-Path $taskSource '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskSource '.cache/nuget/packages'
     $env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1';$env:DOTNET_MODIFIABLE_ASSEMBLIES='debug'
     $taskStage='before-build'

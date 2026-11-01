@@ -17,6 +17,7 @@ $taskExecutable=if($Runtime-eq'CoreCLR'){Join-Path $taskRoot '.tools/dotnet/dotn
 if(-not(Test-Path -LiteralPath $taskExecutable -PathType Leaf)-or-not(Test-Path -LiteralPath (Join-Path $taskShaders 'finite-validation.comp.spv') -PathType Leaf)){throw 'Built probe and fixed pipeline/finite-validation shaders are required.'}
 if($Runtime-eq'CoreCLR'-and-not(Test-Path -LiteralPath (Join-Path $taskProduct 'Engine.Rendering.PipelineProbe.dll') -PathType Leaf)){throw 'CoreCLR probe DLL is required.'}
 [IO.Directory]::CreateDirectory($taskOutput)|Out-Null
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
 $taskCommands=[Collections.Generic.List[object]]::new()
 foreach($taskCase in @('packed-buffer-probe','guide-buffer-probe')){

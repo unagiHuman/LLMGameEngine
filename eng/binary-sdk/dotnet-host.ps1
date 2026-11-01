@@ -1,4 +1,6 @@
 #Requires -Version 7.0
+# Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 function Resolve-BinarySdkDotnet {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$SdkRoot)

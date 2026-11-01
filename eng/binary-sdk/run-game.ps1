@@ -4,6 +4,8 @@ param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT')][string]$Runtime=
       [switch]$Smoke,[ValidateRange(1,4096)][int]$Frames=120,[string]$Keys='',
       [string]$ProductDirectory,[string]$OutputDirectory,[string]$Dotnet,[string]$Script)
 $ErrorActionPreference='Stop'
+# Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $runReceipt=$null;$runState=$null;$runFailureExit=1
 function Write-GameRunReceipt {
     if($runReceipt -and $runState){[IO.File]::WriteAllText($runReceipt,($runState | ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false))}

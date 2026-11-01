@@ -14,6 +14,7 @@ $taskXml+='</ItemGroup></Project>'
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'verify-ssgi-mesh-probe-encoding.cs') -Destination (Join-Path $taskOutput 'Program.cs')
 $taskLegacy=[IO.File]::ReadAllText((Join-Path $taskRoot 'assets/showcase/ssgi-importance/SurfaceRecipe.cs')).Replace('namespace Samples.BrowserSurface;','namespace Legacy;')
 [IO.File]::WriteAllText((Join-Path $taskOutput 'LegacyRecipe.cs'),$taskLegacy)
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
 & $taskDotnet build (Join-Path $taskOutput 'Probe.csproj') -c Release --configfile (Join-Path $taskSdk 'NuGet.Config') -v quiet *> (Join-Path $taskOutput 'build.log')
 if($LASTEXITCODE-ne0){throw 'Encoding fixture compile failed'}

@@ -3,6 +3,8 @@
 param([ValidateSet('gravity-gate','gravity-gate-development','physics-walk','physics-walk-development','physics-mutable-development-legacy-v1','physics-mutable-development-legacy-v2','physics-mutable-development','physics-mutable-controller-development','scene-game','scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','game-skeleton','browser-host','browser-scene','browser-surface')][string]$Template='game-skeleton',
       [Parameter(Mandatory)][string]$Name,[string]$OutputDirectory,[string]$Dotnet,[switch]$Physics)
 $ErrorActionPreference='Stop'
+# Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 if($Physics -and $Template -cne 'game-skeleton'){throw 'SDK_PHYSICS_TEMPLATE: -Physics requires game-skeleton'}
 $sdk=[IO.Path]::GetFullPath($PSScriptRoot)
 if(-not $OutputDirectory){$OutputDirectory=Join-Path (Get-Location).Path $Name}
