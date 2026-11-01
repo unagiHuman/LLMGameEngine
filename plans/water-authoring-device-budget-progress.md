@@ -1,0 +1,9 @@
+# 水面作者 Shader の場面予算（2026-11-01）
+
+origin/engine `f5dddb8` を基点とする。水面・泡・海の composer が作る Shader を場面の `DeviceBudget` に接続し、旧 preset は Standard のまま保持。独立 OceanWave／OceanFft の固定 recipe と時間更新も接続した。Shader ごと 2 MiB、場面全体と製品の予算は別。pass の capacity・予算・出所は Build の Shader Inspect で確認できる。[契約と最小例](../spec/water-authoring-device-budget-v1.md)。
+
+CoreCLR 対象 Build は警告・エラー 0。GPU 境界 fixture は旧 Native／node 上限拒否、2 MiB 超過の実量・予算・pass・出所、Native 48／nodes 4,488 の実描画、波・FFT の時間更新と別 Shader 拒否、各所有者の全回収を確認。旧設定の Target Standard・Light と Compute Reuse の3 PNG、旧2 Shader の IR・cache key・SPIR-V・package は基点と byte 一致。採用 tidal-cove の候補 preflight は対象 pass の DeviceBudget と既存 Buffer／Geometry／Deferred／Device の予算・使用量一致を確認した。個々の確認と失敗原本は共通 root の `artifacts/water-authoring-device-budget/` に保存する。
+
+Shader compiler の既存 `-O2` は、非 outlined の大規模 fixture で stack overflow した。公開 outlining・定数 proof 再利用の fixture は同じ Native／node の要求を満たして実 GPU で成功。全ての大規模式形状の Cook 成功は未保証。検査を無効にせず失敗原本を保持。
+
+今回対象外：AtmosphereAuthoring／AtmosphereGpuAuthoring／AtmosphereLookupAuthoring／AtmosphereLowResolutionAuthoring／AtmosphereSkyAuthoring、BoundedVolumeAuthoring、CameraHeightfieldLatticeAuthoring、CloudTemporalAuthoring、GeometryDeformationMotionAuthoring、GpuBillboardAppearanceAuthoring／GpuBillboardParticleAuthoring／GpuParticleAuthoring／GpuParticleEffectAuthoring／GpuParticleEffectGeometry／GpuParticleEffectMaterial／GpuParticleEmitterAuthoring、GridSplatAuthoring／GridTiledSplatAuthoring、HeatDistortionAuthoring、LensPsfAuthoring、MultiScaleBloomAuthoring、RenderLineAuthoring、ScreenDepthHierarchyAuthoring／ScreenReflectionAuthoring／ScreenSpaceEffectsAuthoring、TemporalSurfaceHistoryAuthoring／TransparentTemporalHistoryAuthoring、VolumeFogAuthoring／VolumeTransportAuthoring、VolumetricCloudAuthoring／VolumetricCloudLightingLutAuthoring。独立の固定 FFT／Wave recipe を作る旧入口は Standard を維持し、DeviceBudget の場面に接続する際に適用する。

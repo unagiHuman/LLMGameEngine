@@ -58,7 +58,8 @@ public sealed class OceanWaveShaderDefinition
         var vertices = composer.Resources.StorageBuffer(bufferId, Grid.BufferExtent,
             RenderBufferUsage.All | RenderBufferUsage.VertexRead, RenderResourceLifetime.Retained, RenderBufferFormat.Rgba32Float);
         OceanGeometryGridLod.RegisterBuffer(vertices, Grid);
-        composer.Compute(passId, vertices, Shader);
+        var selected = composer.Resources.ResourceProfile == RenderResourceProfile.DeviceBudget ? Shader.WithSceneDeviceBudget() : Shader;
+        composer.Compute(passId, vertices, selected);
         composer.Resources.GeometryVertices(meshId, vertices, Bounds);
         return vertices;
     }
@@ -144,13 +145,22 @@ public static class OceanWaveAuthoring
     public static OceanWaveShaderDefinition Build(OceanGridDefinition grid, IReadOnlyList<OceanWave> waves, float initialTime = 0f)
         => BuildCore(grid, waves, initialTime, resolveTargetGrid: true);
 
+    /// <summary>Build a reusable wave recipe for a specific scene profile, before composing its pass.
+    /// The returned recipe's WithTime retains exactly the capacity selected here.</summary>
+    public static OceanWaveShaderDefinition Build(RenderAuthoringComposer composer, string passId,
+        OceanGridDefinition grid, IReadOnlyList<OceanWave> waves, float initialTime = 0f)
+    {
+        ArgumentNullException.ThrowIfNull(composer);
+        return BuildCore(grid, waves, initialTime, resolveTargetGrid: true, composer, passId);
+    }
+
     // FFT/Cascade own separate vertex packers and authored dimensions. Their flat initial
     // mesh must not acquire Wave's target quality without changing the matching producer.
     internal static OceanWaveShaderDefinition BuildUnreduced(OceanGridDefinition grid, IReadOnlyList<OceanWave> waves)
         => BuildCore(grid, waves, 0f, resolveTargetGrid: false);
 
     private static OceanWaveShaderDefinition BuildCore(OceanGridDefinition grid, IReadOnlyList<OceanWave> waves,
-        float initialTime, bool resolveTargetGrid)
+        float initialTime, bool resolveTargetGrid, RenderAuthoringComposer? composer = null, string? passId = null)
     {
         grid.Validate(); ValidateTime(initialTime); ArgumentNullException.ThrowIfNull(waves);
         if (resolveTargetGrid) grid = OceanGeometryGridLod.ResolveGrid(grid);
@@ -180,7 +190,8 @@ public static class OceanWaveAuthoring
         var bounds = new RenderGeometryBounds(grid.Origin - envelope, grid.Origin + envelope);
         bounds.Validate();
 
-        var shader = new RenderShaderBuilder(RenderShaderKind.Compute); var g = shader.Graph;
+        var shader = composer is null ? new RenderShaderBuilder(RenderShaderKind.Compute)
+            : composer.CreateShaderBuilder(RenderShaderKind.Compute, passId!); var g = shader.Graph;
         var time = shader.Uniform("oceanTime", initialTime); RegisterMath(g);
         var invocation = g.Input<ShaderFloat2>("uv"); var dimensions = g.Constant(new Vector2(grid.Width * 2, grid.Height));
         var uv = g.Call<ShaderFloat2>("oceanGridUv", null, ShaderValue.From(invocation), ShaderValue.From(dimensions));
@@ -201,6 +212,7 @@ public static class OceanWaveAuthoring
         var second = g.Call<ShaderFloat4>("oceanVertexSecond", null, ShaderValue.From(normal), ShaderValue.From(uv));
         var element = g.Call<ShaderFloat>("oceanVertexElement", null, ShaderValue.From(invocation), ShaderValue.From(dimensions));
         var definition = shader.Build("oceanVertices", g.Select(g.Less(element, g.Constant(.25f)), first, second));
+        definition.FixedRecipeSceneBudget = true;
         return new(grid, owned, definition, time, bounds);
     }
 

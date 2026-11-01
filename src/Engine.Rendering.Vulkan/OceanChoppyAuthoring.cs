@@ -126,18 +126,18 @@ internal static class OceanChoppyAuthoring
             g.Call<ShaderFloat3>("oceanChoppyTangentZ", Source, ShaderValue.From(dz), ShaderValue.From(g.Constant(choppiness))));
     }
 
-    internal static RenderShaderDefinition Metrics(RenderStorageBuffer spatial, int n, Vector2 size, float choppiness)
+    internal static RenderShaderDefinition Metrics(RenderStorageBuffer spatial, int n, Vector2 size, float choppiness, RenderAuthoringComposer composer, string passId)
     {
-        var b = new RenderShaderBuilder(RenderShaderKind.Compute); var g = b.Graph;
+        var b = composer.CreateShaderBuilder(RenderShaderKind.Compute, passId); var g = b.Graph;
         var values = Neighborhood(b, spatial, g.Input<ShaderFloat2>("uv"), n, size, choppiness);
         Native(g, "oceanChoppyJacobian", ShaderValueType.Float4,
             [new("tx", ShaderValueType.Float3), new("tz", ShaderValueType.Float3)], "float4(tx.x*tz.z-tz.x*tx.z,tx.x,tz.z,tz.x*tx.z)");
         return b.Build("oceanChoppyMetrics", g.Call<ShaderFloat4>("oceanChoppyJacobian", Source, ShaderValue.From(values.X), ShaderValue.From(values.Z)));
     }
 
-    internal static RenderShaderDefinition Pack(RenderStorageBuffer spatial, OceanGridDefinition grid, int n, float choppiness)
+    internal static RenderShaderDefinition Pack(RenderStorageBuffer spatial, OceanGridDefinition grid, int n, float choppiness, RenderAuthoringComposer composer, string passId)
     {
-        var b = new RenderShaderBuilder(RenderShaderKind.Compute); var g = b.Graph;
+        var b = composer.CreateShaderBuilder(RenderShaderKind.Compute, passId); var g = b.Graph;
         var invocation = g.Input<ShaderFloat2>("uv");
         Native(g, "oceanChoppyGridUv", ShaderValueType.Float2,
             [new("uv", ShaderValueType.Float2), new("grid", ShaderValueType.Float2)], "float2(floor(floor(uv.x*grid.x*2.0)*0.5)/(grid.x-1.0),floor(uv.y*grid.y)/(grid.y-1.0))");

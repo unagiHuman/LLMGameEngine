@@ -77,7 +77,7 @@ public static partial class OceanInteractionAuthoring
         float cell = MathF.Max(options.Size.X, options.Size.Y) / options.Resolution;
         if (options.MinimumWavelength < 2 * cell || options.MinimumWidth < cell)
             throw new RenderContractException("OCEAN_INTERACTION_NYQUIST");
-        var builder = new RenderShaderBuilder(RenderShaderKind.Compute); var graph = builder.Graph;
+        var builder = composer.CreateShaderBuilder(RenderShaderKind.Compute, id); var graph = builder.Graph;
         var uv = graph.Input<ShaderFloat2>("uv");
         TemporalNative(graph, "oceanInteractionTemporalLocalUv", ShaderValueType.Float2, [V2("uv")],
             "(" + Finite("uv") + "&&all(uv>=0.0)&&all(uv<=1.0)?float2(frac(uv.x*2.0),uv.y):float2(" + Invalid + "))");

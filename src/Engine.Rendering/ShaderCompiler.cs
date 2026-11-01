@@ -129,7 +129,7 @@ public static class ShaderCompiler
             if (storageCompute)
                 foreach (ShaderValueType type in new[] { ShaderValueType.Float, ShaderValueType.Float2, ShaderValueType.Float3, ShaderValueType.Float4 })
                 {lines.Add($"{ShaderTypes.Slang(type)} _engineComputeCheck({ShaderTypes.Slang(type)} v);");lines.Add($"{ShaderTypes.Slang(type)} _engineComputeExp({ShaderTypes.Slang(type)} v);");}
-            if(program.IrSchemaVersion==12||program.IrSchemaVersion is 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 31 or 32 or 33&&program.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))
+            if(program.SemanticSchemaVersion==12||program.SemanticSchemaVersion is 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 31 or 32 or 33&&program.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))
             {
                 lines.Add("void _engineConditionalCoordinates(float2 uv,float lod);");lines.Add("void _engineConditionalFallback(float v); void _engineConditionalFallback(float4 v);");
                 foreach(var type in program.NodeData.ToArray().Where(n=>n.Operation==ShaderOperation.Sample2DWhen&&n.Type is ShaderValueType.Float2 or ShaderValueType.Float3).Select(n=>n.Type).Distinct())
@@ -335,7 +335,16 @@ public static class ShaderCompiler
             else lines.Add(structuredControl?$"    return _engineWhenInvalid?float4(asfloat(2143289344)):_engineN{program.OutputNodeId};":$"    return _engineN{program.OutputNodeId};");
             lines.Add("}");
             string source = string.Join("\n", lines) + "\n";
-            if (Encoding.UTF8.GetByteCount(source) > (program.Capacity==ShaderCapacity.DeviceBudget?program.InputBudgetBytes:1048576)) throw ShaderErrors.Fail("SHADER_SOURCE_BOUNDS", "生成Sourceが選択した入力予算を超えています。");
+            long sourceBytes = Encoding.UTF8.GetByteCount(source);
+            long sourceLimit = program.Capacity == ShaderCapacity.DeviceBudget ? program.InputBudgetBytes : 1048576;
+            if (sourceBytes > sourceLimit)
+            {
+                if (program.Capacity == ShaderCapacity.DeviceBudget)
+                    throw ShaderErrors.Fail("SHADER_SOURCE_BOUNDS", "生成Sourceが選択した入力予算を超えています。",
+                        expected: sourceLimit.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        actual: sourceBytes.ToString(System.Globalization.CultureInfo.InvariantCulture), hint: "ShaderProgram.InputBudgetBytes");
+                throw ShaderErrors.Fail("SHADER_SOURCE_BOUNDS", "生成Sourceが選択した入力予算を超えています。");
+            }
             string sourceHash = ShaderTypes.Hash(source);
             string[] sortedCapabilities = capabilities.Order(StringComparer.Ordinal).ToArray();
             bindingAbi=requestedBindingAbi;

@@ -1,5 +1,7 @@
 # 実device能力と制作予算の公開契約 v1
 
+2026-11-01：水面・海の便利 API が使う Shader の場面予算と Inspect は [水面作者 Shader 予算](water-authoring-device-budget-v1.md) を参照する。
+
 2026-10-26。第1段階A・B・C・D。旧presetを既定に保ち、明示した `DeviceBudget` だけに適用する。Live・Console・Catalog・検証用SDKへの接続は末尾のD節を参照する。公開済みSDKの更新は別判断である。
 
 ## 能力の出所

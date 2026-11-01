@@ -19,19 +19,35 @@ public sealed partial class RenderAuthoringComposer
     internal int InspectionCount { get; private set; }
     internal RenderAuthoredShaderInspection[] ShaderInspections => shaderInspections.Values.ToArray();
     private void CaptureShader(string subject, ShaderProgram program,
-        IReadOnlyDictionary<string, ColorSampleBinding>? samples = null)
+        IReadOnlyDictionary<string, ColorSampleBinding>? samples = null, string budgetSource = "shader-program")
     {
+        PendingShaderBudgetSource = null;
+        LastShaderBudgetSource = budgetSource;
         long start = Stopwatch.GetTimestamp();
         try { shaderInspections[subject] = new(subject, program.EntryPoint, program.Stage, program.IrSha256,
             program.HasComponentAuthoringMetadata, ShaderAuthoringInspection.InspectCost(program),
-            ShaderAuthoringInspection.InspectComponents(program)) { NativeExpressions = ShaderAuthoringInspection.InspectNative(program), Bindings = samples is null ? [] : samples
+            ShaderAuthoringInspection.InspectComponents(program)) { Capacity = program.Capacity, InputBudgetBytes = program.InputBudgetBytes, BudgetSource = budgetSource, NativeExpressions = ShaderAuthoringInspection.InspectNative(program), Bindings = samples is null ? [] : samples
                 .Select(p => new RenderAuthoredResourceInspection(p.Key, p.Value.Kind, p.Value.Resource,
                     p.Value.Filter, p.Value.Address)).ToArray() }; }
         finally { InspectionTicks += Stopwatch.GetTimestamp() - start; InspectionCount++; }
     }
     internal string? Subject { get; private set; }
+    internal string? PendingShaderBudgetSource { get; private set; }
+    internal string? LastShaderBudgetSource { get; private set; }
     public RenderTargetCompositionBuilder Graph { get; } = new();
     public ColorPipelineBuilder Resources => Graph.Colors;
+    /// <summary>Create a convenience shader using the scene's resource profile. The per-shader
+    /// declaration limit is the existing fixed 2 MiB ShaderBudget, independent of scene input bytes.</summary>
+    public RenderShaderBuilder CreateShaderBuilder(RenderShaderKind kind, string passId)
+    {
+        RenderCompositionDeclaration.Id(passId);
+        Subject = "pass:user-" + passId;
+        PendingShaderBudgetSource = Resources.ResourceProfile == RenderResourceProfile.DeviceBudget
+            ? "scene-device-budget:default-shader-input" : null;
+        return Resources.ResourceProfile == RenderResourceProfile.DeviceBudget
+            ? new RenderShaderBuilder(kind, ShaderCapacity.DeviceBudget) { BudgetSource = "scene-device-budget:default-shader-input" }
+            : new RenderShaderBuilder(kind) { BudgetSource = "legacy-shader-default" };
+    }
     /// <summary>Release the bounded development Cook cache at an explicit authoring
     /// phase boundary. Previously returned owned packages and graph declarations remain
     /// valid; later repeated recipes may load from disk or compile again. No files,
@@ -130,7 +146,7 @@ public sealed partial class RenderAuthoringComposer
     public RenderColor Color(string id, RenderColor input, RenderShaderDefinition shader, RenderColor? auxiliary = null)
     {
         Subject = "pass:user-" + id;
-        ArgumentNullException.ThrowIfNull(shader); CaptureShader(Subject, shader.Program, shader.Samples);
+        ArgumentNullException.ThrowIfNull(shader); CaptureShader(Subject, shader.Program, shader.Samples, shader.BudgetSource);
         if (shader.Kind != RenderShaderKind.Color) throw new RenderContractException("AUTHORING_SHADER_KIND");
         ValidateSampleShadows(shader);var package = cooker.Cook(shader, cancellation).Package;
         var output = Resources.Shader(id, input, package, shader.Uniforms, auxiliary, shader.Samples);
@@ -143,7 +159,7 @@ public sealed partial class RenderAuthoringComposer
     public void Compute(string id, RenderStorageBuffer output, RenderShaderDefinition shader, RenderComputeUpdateMode updateMode)
     {
         Subject = "pass:user-" + id;
-        ArgumentNullException.ThrowIfNull(shader); CaptureShader(Subject, shader.Program, shader.Samples);
+        ArgumentNullException.ThrowIfNull(shader); CaptureShader(Subject, shader.Program, shader.Samples, shader.BudgetSource);
         if (shader.Kind != RenderShaderKind.Compute) throw new RenderContractException("AUTHORING_SHADER_KIND");
         ValidateSampleShadows(shader);var package = cooker.Cook(shader, output.Format,cancellation).Package;
         Resources.Compute(id, package, output, updateMode, shader.Uniforms, shader.Samples);
@@ -153,7 +169,7 @@ public sealed partial class RenderAuthoringComposer
     public void ComputePair(string id,RenderShaderDefinition shader,RenderComputeOutputBinding first,RenderComputeOutputBinding second,RenderComputeUpdateMode updateMode=RenderComputeUpdateMode.EveryFrame)
     {
         Subject="pass:user-"+id;ArgumentNullException.ThrowIfNull(shader);ArgumentNullException.ThrowIfNull(first);ArgumentNullException.ThrowIfNull(second);
-        CaptureShader(Subject, shader.Program, shader.Samples);
+        CaptureShader(Subject, shader.Program, shader.Samples, shader.BudgetSource);
         if(shader.Kind!=RenderShaderKind.Compute)throw new RenderContractException("AUTHORING_SHADER_KIND");
         ValidateSampleShadows(shader);var package=cooker.Cook(shader,RenderBufferFormat.Rgba32Float,cancellation).Package;
         Resources.ComputePair(id,package,first,second,updateMode,shader.Uniforms,shader.Samples);
@@ -163,7 +179,7 @@ public sealed partial class RenderAuthoringComposer
     public MaterialProgramBinding Material(string id, RenderShaderDefinition shader)
     {
         Subject = "material-program:" + id;
-        ArgumentNullException.ThrowIfNull(shader); CaptureShader(Subject, shader.Program, shader.Samples);
+        ArgumentNullException.ThrowIfNull(shader); CaptureShader(Subject, shader.Program, shader.Samples, shader.BudgetSource);
         if(deferred is not null)throw new RenderContractException("DEFERRED_MATERIAL_REGISTRATION_ORDER");
         if (shader.Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
         // Validate the public ID and binding before invoking the compiler.
@@ -257,6 +273,10 @@ public sealed partial class RenderAuthoringJob
             else if (currentStage == 3) libraryMilliseconds = failedMilliseconds;
             var diagnostic = RenderingAuthoringDiagnostics.FromException(e, builder.Subject, target: profile.Target,
                 connectionPath: builder.Subject is { } subject ? [subject] : []);
+            if (e is RenderContractException { Code: "DEVICE_BUDGET_INPUT" } && builder.PendingShaderBudgetSource is { } source)
+                diagnostic = diagnostic with { Message = diagnostic.Message + "; shader budget source=" + source };
+            if (diagnostic.Code == "SHADER_SOURCE_BOUNDS" && builder.LastShaderBudgetSource is { } shaderSource)
+                diagnostic = diagnostic with { Hint = (diagnostic.Hint ?? "") + "; shader budget source=" + shaderSource };
             return Finish(new(false, null, null, [diagnostic], cooker.CookCount - cooked, cooker.CacheHits - hits));
         }
     }

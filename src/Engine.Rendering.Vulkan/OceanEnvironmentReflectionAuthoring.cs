@@ -115,7 +115,7 @@ public static class OceanEnvironmentReflectionAuthoring
             cloud.LightingLut?.ValidateConsumer(composer.Resources, cloud.Medium, cloud.Density);
         }
 
-        var shader = new RenderShaderBuilder(RenderShaderKind.Color); var graph = shader.Graph;
+        var shader = composer.CreateShaderBuilder(RenderShaderKind.Color, id + "-sky"); var graph = shader.Graph;
         var surface = Surface(shader, source); var cube = shader.Cube("oceanReflectionSky", sky.Radiance);
         var zero = graph.Constant(Vector3.Zero, ShaderSemantic.LinearColor);
         RenderShaderParameter<ShaderFloat>? roughness = null;
@@ -170,7 +170,7 @@ public static class OceanEnvironmentReflectionAuthoring
         RenderShaderDefinition? cloudDefinition = null; var output = skyOutput;
         if (cloud is not null)
         {
-            var b = new RenderShaderBuilder(RenderShaderKind.Color); var g = b.Graph; var hit = Surface(b, source); var p = cloud.Medium;
+            var b = composer.CreateShaderBuilder(RenderShaderKind.Color, id + "-cloud"); var g = b.Graph; var hit = Surface(b, source); var p = cloud.Medium;
             var minimum = b.Uniform("oceanCloudMinimum", p.LayerMinimum); var maximum = b.Uniform("oceanCloudMaximum", p.LayerMaximum);
             var extinction = b.Uniform("oceanCloudExtinction", p.ExtinctionPerWorldUnit); var albedo = b.Uniform("oceanCloudAlbedo", p.SingleScatteringAlbedo);
             var sun = b.Uniform("oceanCloudSun", p.SunDirection); var solar = b.Uniform("oceanCloudSolar", p.SolarIrradiance);

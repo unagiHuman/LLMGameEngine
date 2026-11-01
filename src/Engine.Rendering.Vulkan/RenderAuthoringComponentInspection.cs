@@ -8,6 +8,10 @@ public sealed record RenderAuthoredShaderInspection(string Subject, string Entry
     string IrSha256, bool HasComponentAuthoringMetadata, ShaderExpressionCost Cost,
     ShaderComponentDeclaration[] Components)
 {
+    /// <summary>Shader declaration capacity and its selected input budget.</summary>
+    public ShaderCapacity Capacity { get; init; }
+    public long InputBudgetBytes { get; init; }
+    public string BudgetSource { get; init; } = "shader-program";
     /// <summary>Producer/resource identities copied from ordinary RenderShaderDefinition.Samples.
     /// Separate lighting/Cube/Shadow bindings and direct package wiring are not inferred here.</summary>
     public RenderAuthoredResourceInspection[] Bindings { get; init; } = [];
