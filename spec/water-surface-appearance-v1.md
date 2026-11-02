@@ -39,3 +39,7 @@ screen-space近似のため、画面外の屈折先・遮蔽物の背後・複�
 ## 発見と確認
 
 Catalog `pipeline.numeric-buffer` から入口とこの契約を取得する。実装に一致する細波／泡の例は [Tidal Cove Pipeline](../assets/showcase/tidal-cove/Pipeline.cs)。focused commandは `Engine.Rendering.PipelineProbe water-appearance --engine-root ... --shaders ... --output 新規directory`。GPUを使い、有限signal、clear画素のidentity法線、compiler-free cold復元、値更新、NaN候補の旧版保持、通常画像転送0、owner回収を確認する。成功済み全suiteの再実行を要求しない。
+
+## 明示的な Water Signal 実行範囲（PC）
+
+`WaterSurfaceOptions.SignalEvaluation` の既定値 `Eager` は従来の全画素評価と検査を維持する。`WaterSignalEvaluation.Scoped` は Signal の optical body のみを water mask の真の場合に実行し、偽の場合は従来と同じ `(-1,-1,0,0)` を返す。偽の画素では実行されない body 内の途中値・sample・作者 callback の有限性検査は行われない。入力、uniform、mask、共有 shading、fallback と選択結果、および実行された body の検査は維持する。Colour や他 pass の意味は変えない。変更には composition の再構築が必要で、共有 shading または Colour を独自に条件付きとする target policy との併用は `WATER_SIGNAL_SCOPE_INCOMPATIBLE_TARGET_POLICY` で拒否する。
