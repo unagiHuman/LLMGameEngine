@@ -124,6 +124,7 @@ public sealed unsafe partial class ForwardRenderer
         if(_pipelinePaths.AuthoredPost is not null)_authoredPostPipeline=ComputePipeline(_pipelinePaths.AuthoredPost.Asset(),_effectLayout);
         foreach(var step in _effectSteps.Where(p=>p.Custom?.Shader is not null))_colorPipelines.Add(step.Id,ComputePipeline(step.Custom!.Shader!.Asset(),_colorLayouts.GetValueOrDefault(step.Id,_effectLayout)));
         if(_neuralModel is not null){var neuralShader=SpirvAsset.Read(_pipelinePaths.NeuralCompute!,5);_neuralShaderHash=neuralShader.Sha256;_neuralPipeline=ComputePipeline(neuralShader,_effectLayout);}
+        WritePipelineStatistics();
         _pipelineGraph=BuildPipelineGraph();_pipelineDiagnosticGraph=BuildPipelineGraph(!IsDeferred);_pipelineGpuGraph=BuildPipelineGraph(gpuOnly:true);
         if(!IsDeferred)
         {
@@ -164,7 +165,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private Pipeline ComputePipeline(SpirvAsset asset,PipelineLayout layout)
     {
-        ShaderModule module=Module(asset);try{byte* entry=stackalloc byte[]{109,97,105,110,0};var ci=new ComputePipelineCreateInfo{SType=StructureType.ComputePipelineCreateInfo,Layout=layout,BasePipelineIndex=-1,Stage=new(){SType=StructureType.PipelineShaderStageCreateInfo,Stage=ShaderStageFlags.ComputeBit,Module=module,PName=entry}};long timing=InitializationStart();var result=_vk.CreateComputePipelines(_device,_driverPipelineCache,1,in ci,null,out Pipeline pipeline);InitializationEnd("compute-pipeline",timing,asset.Sha256);Check(result,"CreateEffectPipeline");Created();return pipeline;}finally{_vk.DestroyShaderModule(_device,module,null);Destroyed();}
+        ShaderModule module=Module(asset);try{byte* entry=stackalloc byte[]{109,97,105,110,0};var ci=new ComputePipelineCreateInfo{SType=StructureType.ComputePipelineCreateInfo,Flags=_pipelineStatsEnabled?PipelineCreateFlags.CreateCaptureStatisticsBitKhr:0,Layout=layout,BasePipelineIndex=-1,Stage=new(){SType=StructureType.PipelineShaderStageCreateInfo,Stage=ShaderStageFlags.ComputeBit,Module=module,PName=entry}};long timing=InitializationStart();var result=_vk.CreateComputePipelines(_device,_driverPipelineCache,1,in ci,null,out Pipeline pipeline);InitializationEnd("compute-pipeline",timing,asset.Sha256);Check(result,"CreateEffectPipeline");Created();return pipeline;}finally{_vk.DestroyShaderModule(_device,module,null);Destroyed();}
     }
     private CompiledRenderGraph BuildPipelineGraph(bool diagnostics=false,bool gpuOnly=false)
     {

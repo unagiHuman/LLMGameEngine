@@ -126,6 +126,7 @@ public static partial class WaterSurfaceAuthoring
         }
         var b = composer.CreateShaderBuilder(RenderShaderKind.Compute, id + "-signal"); var g = b.Graph; SignalMath(g);
         var uv = g.Input<ShaderFloat2>("uv"); var primary = b.Depth("waterDepth", surface.Depth);
+        b.ConfigureWaterPixel(uv,options.SignalResolution == WaterPassResolution.Full);
         var opaque = b.Depth("opaqueDepth", background.Depth); var normals = b.Normal("waterNormal", surface.Normal);
         var ior = b.Uniform("waterIor", options.IndexOfRefraction); var strength = b.Uniform("waterRefraction", options.RefractionStrength);
         var maximum = b.Uniform("waterMaximumPath", options.MaximumOpticalPath);
@@ -295,6 +296,7 @@ public static partial class WaterSurfaceAuthoring
 #line 222
         var c = composer.CreateShaderBuilder(halfColour?RenderShaderKind.Compute:RenderShaderKind.Color, id + "-colour"); var h = c.Graph; ColourMath(h, includeOpticalColour: !authoredFoamRadiance && !authoredWaterRadiance);
         var pixelUv = h.Input<ShaderFloat2>("uv"); var input = halfColour ? h.Sample(c.Color("waterLowInput",surface.Color,TextureFilter.Nearest),pixelUv,h.Constant(0f)) : h.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor);
+        c.ConfigureWaterPixel(pixelUv,!halfColour);
         var signalSample = c.Buffer("waterSignal", buffer, TextureFilter.Nearest);
         var backgroundSample = c.Color("waterBackground", backgroundColour ?? background.Color, TextureFilter.Linear);
         var reflectionSample = reflection is null ? null : c.Color("waterReflection", reflection, TextureFilter.Nearest);

@@ -16,11 +16,16 @@ internal static partial class Program
         string output = Path.GetFullPath(values["--output"]);
         if (Directory.Exists(output) || File.Exists(output)) return 2;
         Directory.CreateDirectory(output);
-        var report = new PipelineReport { Runtime = "CoreCLR", ProcessId = Environment.ProcessId, HostPath = Environment.ProcessPath! };
-        report.BuildHash = Hash(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Engine.Rendering.PipelineProbe.dll")));
+        bool aot=!System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported;
+        var report = new PipelineReport { Runtime = aot?"NativeAOT":"CoreCLR", ProcessId = Environment.ProcessId, HostPath = Environment.ProcessPath! };
+        report.BuildHash = Hash(File.ReadAllBytes(aot?Environment.ProcessPath!:Path.Combine(AppContext.BaseDirectory, "Engine.Rendering.PipelineProbe.dll")));
         try
         {
             new WaterSurfaceAppearance().Validate();
+            Check("pipeline-stats-unavailable-reasons",ForwardRenderer.PipelineStatisticsUnavailable(true,false,false)=="VK_KHR_pipeline_executable_properties is unavailable"
+                &&ForwardRenderer.PipelineStatisticsUnavailable(true,true,false)=="pipelineExecutableInfo feature is unavailable"
+                &&ForwardRenderer.PipelineStatisticsUnavailable(false,false,false) is null,"Simulated unavailable extension and unavailable feature are distinct; disabled is unchanged.");
+            Reject("water-pixel-outside-water", () => new RenderShaderBuilder(RenderShaderKind.Material).CurrentWaterPixel());
             Reject("water-appearance-invalid-budget", () => (new WaterSurfaceAppearance { RefractionRayErrorWorldUnits = float.NaN }).Validate());
             Reject("water-appearance-invalid-edge", () => (new WaterSurfaceAppearance { RefractionEdgeFadeUv = 0 }).Validate());
             using var cooker = new ShaderDevelopmentCooker(values["--engine-root"], Path.Combine(output, "cook"));
@@ -30,22 +35,38 @@ internal static partial class Program
             var effects = new RenderPipelineShaderPaths(Path.Combine(shaders, "effects.comp.spv"));
             var fft = WaterFft(); var scene = WaterScene(report.BuildHash, fft); var input = scene.ToForwardFrameInput();
             WaterSurfaceComposition? authored = null;
-            RenderColor Compose(RenderAuthoringComposer c, bool quality, bool invalid = false)
+            RenderColor Compose(RenderAuthoringComposer c, bool quality, bool invalid = false, bool pixel = false, bool halfPixel = false, bool wrongPixelExtent = false)
             {
                 c.Resources.UseResourceProfile(RenderResourceProfile.Extended); fft.Compose(c, "fft", "water");
                 var view = c.Deferred("waterGeometry", "world", "view", WaterBaseLighting("main"),
                     guideStorage: RenderDeferredGuideStorage.GBufferImage,
                     layers: [new("background", RenderSceneSelection.Exclude(1), WaterBaseLighting("background"))]);
-                var optics = new WaterSurfaceOptions { FoamStrength = 0 };
+                var optics = new WaterSurfaceOptions { FoamStrength = 0, SignalResolution=halfPixel?WaterPassResolution.Half:WaterPassResolution.Full };
                 if (!quality) return WaterSurfaceAuthoring.Build(c, view, view.Layers["background"], "water", optics).Color;
+                RenderStorageBuffer? pixelBuffer=null;
+                if(pixel)
+                {
+                    var producer=c.CreateShaderBuilder(RenderShaderKind.Compute,"pixel-fixture");var graph=producer.Graph;
+                    var uv=graph.Input<ShaderFloat2>("uv");
+                    var rgb=graph.Add(graph.Scale(graph.Constant(Vector3.UnitX),graph.Component(uv,0)),graph.Scale(graph.Constant(Vector3.UnitY),graph.Component(uv,1)));
+                    pixelBuffer=c.Resources.StorageBuffer("pixel-fixture",wrongPixelExtent?new RenderBufferExtent(8,8):RenderBufferExtent.Render);
+                    c.Compute("pixel-fixture",pixelBuffer,producer.Build("pixelFixture",graph.Compose(rgb,graph.Constant(0f))));
+                }
                 authored = WaterSurfaceAuthoring.BuildAuthored(c, view, view.Layers["background"], "water", new()
                 {
                     Normal = (b, world, normal) => normal,
-                    FoamCoverage = invalid ? (b, world, normal, foam) =>
+                    FoamCoverage = pixel ? (b,world,normal,foam) =>
+                    {
+                        var g=b.Graph;
+                        var sample=b.LoadCurrentWaterPixel("pixelFixtureRead",pixelBuffer!);
+                        return g.Component(sample,0);
+                    } : invalid ? (b, world, normal, foam) =>
                     {
                         b.Graph.RegisterNative(new("invalidAppearance", ShaderValueType.Float, ShaderSemantic.None, [], "asfloat(2143289344)", [ShaderStage.Compute], ["float32"]));
                         return b.Graph.Call<ShaderFloat>("invalidAppearance", null);
-                    } : null
+                    } : null,
+                    FoamRadiance = pixel ? (b,world,normal,foam) =>
+                        b.Graph.Scale(b.Graph.Constant(Vector3.One,ShaderSemantic.LinearColor),b.Graph.Component(b.CurrentWaterPixel().Uv,0)) : null
                 }, options: optics);
                 return authored.Color;
             }
@@ -76,6 +97,29 @@ internal static partial class Program
                 AtmosphereTeardowns(bad, report);
                 Check("water-appearance-nan-old-hold", !bad.Applied && session.Revision == revision && job.SaveCurrent(session).SequenceEqual(saved) && session.Capture(input).ColorRgba.SequenceEqual(editedCapture.ColorRgba), "A nonfinite callback cannot be hidden by zero foam/visibility/confidence and cannot replace the accepted image/owned state: " + string.Join(";", bad.Diagnostics.Select(d => d.Code)));
                 Check("water-appearance-normal-image-transfer-zero", session.Draw(input).ColorRgba.Length == 0, "Diagnostic Capture is separate from ordinary drawing.");
+                var pixelCandidate=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>Compose(c,true,pixel:true),RenderTargetProfile.WindowsDeferred);
+                AtmosphereTeardowns(pixelCandidate,report);
+                Check("water-pixel-callback-apply",pixelCandidate.Applied,string.Join(";",pixelCandidate.Diagnostics.Select(d=>d.Code+":"+d.Message)));
+                session.Capture(input);var pixelSignal=session.ReadPipelineTensor(authored!.Signal.ResourceId);
+                int verified=0;bool correct=true;
+                for(int i=0;i<pixelSignal.Length/4;i++)if(pixelSignal[i*4]>=0)
+                {
+                    float expected=((i%OceanWidth)+.5f)/OceanWidth;
+                    if(MathF.Abs(pixelSignal[i*4+3]-expected)>1e-5f)correct=false;
+                    verified++;
+                }
+                Check("water-pixel-same-texel",correct&&verified>10,$"{verified} water pixels; nearest raw load returns producer pixel-center x.");
+                var pixelSaved=job.SaveCurrent(session);long pixelRevision=session.Revision;
+                var half=job.TryApply(session,pixelRevision,scene,"world",settings,effects,c=>Compose(c,true,pixel:true,halfPixel:true),RenderTargetProfile.WindowsDeferred);
+                AtmosphereTeardowns(half,report);
+                Check("water-pixel-half-rejected-old-hold",!half.Applied&&session.Revision==pixelRevision&&job.SaveCurrent(session).SequenceEqual(pixelSaved)
+                    &&half.Diagnostics.Any(d=>d.Code.Contains("WATER_PIXEL_FULL_EXTENT_REQUIRED",StringComparison.Ordinal)),
+                    "Half Signal rejects full-render pixel access and keeps the previous candidate: "+string.Join(";",half.Diagnostics.Select(d=>d.Code)));
+                var wrongExtent=job.TryApply(session,pixelRevision,scene,"world",settings,effects,c=>Compose(c,true,pixel:true,wrongPixelExtent:true),RenderTargetProfile.WindowsDeferred);
+                AtmosphereTeardowns(wrongExtent,report);
+                Check("water-pixel-wrong-buffer-rejected-old-hold",!wrongExtent.Applied&&session.Revision==pixelRevision&&job.SaveCurrent(session).SequenceEqual(pixelSaved)
+                    &&wrongExtent.Diagnostics.Any(d=>d.Code.Contains("WATER_PIXEL_BUFFER_EXTENT",StringComparison.Ordinal)),
+                    "Non-render-sized buffer is rejected: "+string.Join(";",wrongExtent.Diagnostics.Select(d=>d.Code)));
             }
             finally { session.Dispose(); report.Teardowns.Add(session.Resources()); }
             Check("water-appearance-resources-recovered", report.Teardowns.All(t => t.Live == 0 && t.AllocationBytes == 0 && t.Created == t.Destroyed), "Candidate, cold and accepted owners recover normally.");
