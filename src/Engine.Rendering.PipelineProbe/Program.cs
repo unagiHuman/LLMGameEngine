@@ -25,6 +25,7 @@ internal static partial class Program
         if(args is ["engine-limits-phase1d-api"])return CoastalFocusedRun(EngineLimitsPhase1DApiChecks);
         if(args.Length==5&&args[0]=="engine-limits-phase1d-tpb")return EngineLimitsPhase1DProbeArchive(args[1],args[2],args[3],args[4]);
         if(args.Length==5&&args[0]=="engine-limits-phase1d-restore")return EngineLimitsPhase1DRestore(args[1],long.Parse(args[2],System.Globalization.CultureInfo.InvariantCulture),args[3],args[4]);
+        if(args.Length>0&&args[0]=="water-optical-scope")return WaterOpticalScopeRun(args[1..]);
         if(args.Length>0&&args[0]=="engine-limits-phase1c-storage")return EngineLimitsPhase1CStorageRun(args[1..]);
         if(args.Length>0&&args[0]=="engine-limits-phase1c")return EngineLimitsPhase1CRun(args[1..]);
         if(args.Length>0&&args[0]=="pipeline-archive")return PipelineArchiveRun(args[1..]);

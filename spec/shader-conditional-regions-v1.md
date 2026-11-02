@@ -42,3 +42,7 @@ Compute限定で、公開Colorと数値Computeに使う。Vertex／Fragmentは`S
 ## Tidal Coveでの接続
 
 反射の全式を水面可視条件で囲み、Cloudの合成を同じrayのBox交差条件で囲む。密度の3 noise帯はpuffのsupportが0の点で省略し、最終の密度/domain検査は範囲外へ残す。波、雲の積分step数、自己照明LUTの8 tap、SSRの歩進数、出力解像度は維持する。GPUがbranch内を実際に省略する費用と、画像差は同Productで測定して判定する。
+
+## 明示的な Water Signal 実行範囲（PC）
+
+`WaterSurfaceOptions.SignalEvaluation` の既定値 `Eager` は従来の全画素評価と検査を維持する。`WaterSignalEvaluation.Scoped` は Signal の optical body のみを water mask の真の場合に実行し、偽の場合は従来と同じ `(-1,-1,0,0)` を返す。偽の画素では実行されない body 内の途中値・sample・作者 callback の有限性検査は行われない。入力、uniform、mask、共有 shading、fallback と選択結果、および実行された body の検査は維持する。Colour や他 pass の意味は変えない。変更には composition の再構築が必要で、共有 shading または Colour を独自に条件付きとする target policy との併用は `WATER_SIGNAL_SCOPE_INCOMPATIBLE_TARGET_POLICY` で拒否する。

@@ -5,9 +5,14 @@ namespace Engine.Rendering.Vulkan;
 
 public enum WaterReflectionConvention { IncidentRadiance, AlreadyWeighted }
 
+/// <summary>Signal optical-body evaluation. Scoped skips intermediate checks only in the unexecuted body when the water mask is false.</summary>
+public enum WaterSignalEvaluation { Eager, Scoped }
+
 /// <summary>Air-side screen refraction, Beer-Lambert colour and instantaneous shallow/slope foam. Distances use Scene world units.</summary>
 public sealed partial record WaterSurfaceOptions
 {
+    /// <summary>Eager preserves the all-pixel contract. Scoped evaluates only the optical Signal body under the water mask; its inactive intermediate, sample, and callback checks are omitted. Inputs, uniforms, mask, shared shading, fallback, selected result, and the executed body remain checked. Changing this option requires rebuilding the composition.</summary>
+    public WaterSignalEvaluation SignalEvaluation { get; init; } = WaterSignalEvaluation.Eager;
     public float IndexOfRefraction { get; init; } = 1.333f;
     public float RefractionStrength { get; init; } = 1;
     public float MaximumOpticalPath { get; init; } = 30;
@@ -28,7 +33,7 @@ public sealed partial record WaterSurfaceOptions
         if (!Range(IndexOfRefraction, 1, 2.5f) || !Range(RefractionStrength, 0, 1) || !Range(MaximumOpticalPath, .001f, 10000)
             || !V(Absorption, 100) || !V(ScatteringColour, 65536) || !V(FoamColour, 65536)
             || !Range(ShoreFoamDepth, .0001f, 1000) || !Range(CrestFoamSlope, 0, 1) || !Range(CrestFoamWidth, .0001f, 1)
-            || !Range(FoamStrength, 0, 1) || !Enum.IsDefined(ReflectionConvention) || !ValidResolution()
+            || !Range(FoamStrength, 0, 1) || !Enum.IsDefined(ReflectionConvention) || !Enum.IsDefined(SignalEvaluation) || !ValidResolution()
             || !float.IsFinite(Up.LengthSquared()) || MathF.Abs(Up.LengthSquared() - 1) > .0001f)
             throw new RenderContractException("WATER_SURFACE_OPTIONS");
     }
@@ -51,7 +56,7 @@ public sealed class WaterSurfaceComposition
         CompositeShader = compositeShader; this.signalValues = signalValues; this.compositeValues = compositeValues; this.structuralOptions=structuralOptions; }
     /// <summary>Update both definitions before the next Draw. This creates no IR/Cook/native resource; it is not an atomic two-pass setter.</summary>
     public (RenderShaderDefinition Signal, RenderShaderDefinition Composite) WithOptions(WaterSurfaceOptions options)
-    { options.Validate(); if(options.SignalResolution!=structuralOptions.SignalResolution || options.ColourResolution!=structuralOptions.ColourResolution || options.ReflectionResolution!=structuralOptions.ReflectionResolution) throw new RenderContractException("WATER_RESOLUTION_REQUIRES_REBUILD"); return (signalValues(options), compositeValues(options)); }
+    { options.Validate(); if(options.SignalEvaluation != structuralOptions.SignalEvaluation) throw new RenderContractException("WATER_SIGNAL_EVALUATION_REQUIRES_REBUILD"); if(options.SignalResolution!=structuralOptions.SignalResolution || options.ColourResolution!=structuralOptions.ColourResolution || options.ReflectionResolution!=structuralOptions.ReflectionResolution) throw new RenderContractException("WATER_RESOLUTION_REQUIRES_REBUILD"); return (signalValues(options), compositeValues(options)); }
 }
 
 /// <summary>Water is an ordinary public numeric Compute plus Color Pass. The background layer must exclude exactly the water objects.</summary>
@@ -105,7 +110,10 @@ public static partial class WaterSurfaceAuthoring
         Func<WaterSurfaceShadingData, RenderColor>? reflectionFactory = null)
     {
         ArgumentNullException.ThrowIfNull(composer); ArgumentNullException.ThrowIfNull(surface); ArgumentNullException.ThrowIfNull(background);
-        options ??= new(); options.Validate(); RenderCompositionDeclaration.Id(id); if (options.ReflectionResolution == WaterPassResolution.Half && reflectionFactory is null) throw new RenderContractException("WATER_LOW_RESOLUTION_REFLECTION_FACTORY_REQUIRED");
+        options ??= new(); options.Validate();
+        if (options.SignalEvaluation == WaterSignalEvaluation.Scoped && (RenderBuildConfiguration.UseScopedWaterSignalShadingDomain || RenderBuildConfiguration.UseScopedWaterColourDomain))
+            throw new RenderContractException("WATER_SIGNAL_SCOPE_INCOMPATIBLE_TARGET_POLICY");
+        RenderCompositionDeclaration.Id(id); if (options.ReflectionResolution == WaterPassResolution.Half && reflectionFactory is null) throw new RenderContractException("WATER_LOW_RESOLUTION_REFLECTION_FACTORY_REQUIRED");
         if (!Enum.IsDefined(signalLifetime)) throw new RenderContractException("RENDER_RESOURCE_LIFETIME");
         if (id.Length > 40) throw new RenderContractException("WATER_SURFACE_ID");
         if (background.Selection.Mode != RenderSceneSelectionMode.Exclude || background.Selection.ObjectIds.Count == 0)
@@ -236,7 +244,7 @@ public static partial class WaterSurfaceAuthoring
         return g.Call<ShaderFloat4>("waterSignal", null, ShaderValue.From(acceptedUv), ShaderValue.From(optical), ShaderValue.From(coverage));
         }
         ShaderExpr<ShaderFloat4> opticalRecord;
-        if (RenderBuildConfiguration.UseScopedComputeDomains)
+        if (options.SignalEvaluation == WaterSignalEvaluation.Scoped || RenderBuildConfiguration.UseScopedComputeDomains)
         {
             // Explicit target authoring policy: the optical body is meaningful only on
             // air-side water. Mask/View and every Input/Uniform remain eager; v4 owns
