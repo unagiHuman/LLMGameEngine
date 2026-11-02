@@ -36,6 +36,8 @@ pwsh -File artifacts/showcase-free-camera/start-demo.ps1
 
 `RenderSceneFrame.WithCamera(camera, preserveDirectionalShadowSelection: false)` は検査済みのowned CPU snapshotを返す。既存の資産・binding・authoring identityは保持し、元snapshotの配列を外へ出さない。新しいviewについて既存frame検査を行う。
 
+Builderが完全検証した私有Frameでは、検証済みの同一Mesh・Worldに限り、現在Cameraの数値headroomを確認したうえで頂点走査の結果を再利用する。CameraとCascade選択の検査は毎回実施し、証明がない場合やheadroom不足・LOD crossfadeでは従来の完全走査を行う。失敗時は元Frameを保持する。詳細は `render-60fps-priority-v1.md`。
+
 ホストの閲覧modeでは `preserveDirectionalShadowSelection: true` を指定する。作者の既存Cascade選択viewを保持し、既存Shadow mapを再利用する。これはShadow mapの追従・再fitではない。作者のShadow領域を越える閲覧時の品質は別工程である。
 
 カメラ依存の公開Pass値を持つLive moduleは任意の `IRenderLiveView` を実装する。
