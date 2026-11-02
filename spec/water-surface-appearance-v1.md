@@ -43,3 +43,17 @@ Catalog `pipeline.numeric-buffer` から入口とこの契約を取得する。�
 ## 明示的な Water Signal 実行範囲（PC）
 
 `WaterSurfaceOptions.SignalEvaluation` の既定値 `Eager` は従来の全画素評価と検査を維持する。`WaterSignalEvaluation.Scoped` は Signal の optical body のみを water mask の真の場合に実行し、偽の場合は従来と同じ `(-1,-1,0,0)` を返す。偽の画素では実行されない body 内の途中値・sample・作者 callback の有限性検査は行われない。入力、uniform、mask、共有 shading、fallback と選択結果、および実行された body の検査は維持する。Colour や他 pass の意味は変えない。変更には composition の再構築が必要で、共有 shading または Colour を独自に条件付きとする target policy との併用は `WATER_SIGNAL_SCOPE_INCOMPATIBLE_TARGET_POLICY` で拒否する。
+
+## 水面 callback の画素位置
+
+Signal・Colour の作者 callback は `b.CurrentWaterPixel()` で現在の `Uv` と `Texel` を取得できる。`Texel` は整数値を持つ Float2 の index であり、公開 `LoadBufferTexel` の型に一致する。水面外・頂点等は `WATER_PIXEL_CONTEXT_REQUIRED`、半解像度の Signal／Colour では `WATER_PIXEL_FULL_EXTENT_REQUIRED`。何も呼ばない既存 callback の式は変わらない。
+
+```csharp
+FoamCoverageWithVisibility = (b, world, normal, foam, active) => {
+    var pixel = b.CurrentWaterPixel();
+    var value = b.LoadCurrentWaterPixel("foamByPixel", renderExtentFoamBuffer);
+    return b.Graph.Component(value, 0);
+};
+```
+
+`LoadCurrentWaterPixel` は Compute の raw buffer 用で、`RenderBufferExtent.Render` 以外を `WATER_PIXEL_BUFFER_EXTENT` として拒否する。座標と読んだ値は通常の Compute の検査と同じ有限性検査を通る。Colour の callback は `Uv` と既存の sample API を使えるが、source と目的 pass が同じ render extent であることを作者が宣言する。入力・所有権・範囲・有限性の既存契約と Scoped の実行範囲は変えない。

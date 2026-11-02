@@ -6,6 +6,9 @@ namespace Engine.Rendering.Vulkan;
 
 public enum RenderShaderKind { Color, Compute, Material, Post }
 
+/// <summary>The current full-resolution water pixel. Texel contains integral Float2 indices suitable for LoadBufferTexel.</summary>
+public readonly record struct WaterPixelPosition(ShaderExpr<ShaderFloat2> Uv, ShaderExpr<ShaderFloat2> Texel);
+
 /// <summary>A typed uniform in one authoring definition; neither its name nor CLR type grants ownership.</summary>
 public sealed class RenderShaderParameter<T> where T : struct
 {
@@ -30,6 +33,27 @@ public sealed class RenderShaderBuilder
     private RenderLighting? lighting;
     public ShaderGraphBuilder Graph { get; }
     public RenderShaderKind Kind { get; }
+    private ShaderExpr<ShaderFloat2>? waterPixelUv;
+    private bool waterPixelFullExtent;
+    internal void ConfigureWaterPixel(ShaderExpr<ShaderFloat2> uv,bool fullExtent)
+    { waterPixelUv=uv; waterPixelFullExtent=fullExtent; }
+    /// <summary>Return the current render-extent pixel for a water Signal or Colour authoring callback.
+    /// Unavailable outside that context and for reduced-resolution water passes; no implicit coordinate conversion is performed.</summary>
+    public WaterPixelPosition CurrentWaterPixel()
+    {
+        if(waterPixelUv is not {} uv)throw new RenderContractException("WATER_PIXEL_CONTEXT_REQUIRED");
+        if(!waterPixelFullExtent)throw new RenderContractException("WATER_PIXEL_FULL_EXTENT_REQUIRED");
+        var texel=Graph.Floor(Graph.Divide(uv,RenderViewShader.TexelSize(Graph)));
+        return new(uv,texel);
+    }
+    /// <summary>Load this water pixel from an explicitly render-sized numerical buffer. Its owner, coordinates and finite values use the ordinary checked buffer path.</summary>
+    public ShaderExpr<ShaderFloat4> LoadCurrentWaterPixel(string name,RenderStorageBuffer buffer)
+    {
+        ArgumentNullException.ThrowIfNull(buffer);
+        if(buffer.Extent!=RenderBufferExtent.Render)throw new RenderContractException("WATER_PIXEL_BUFFER_EXTENT");
+        if(Kind!=RenderShaderKind.Compute)throw new RenderContractException("WATER_PIXEL_RAW_LOAD_COMPUTE_REQUIRED");
+        return Graph.LoadBufferTexel(Buffer(name,buffer,TextureFilter.Nearest),CurrentWaterPixel().Texel);
+    }
     internal string BudgetSource { get; set; } = "explicit-shader-builder";
     public void SetLighting(RenderLighting lighting)
     {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");ArgumentNullException.ThrowIfNull(lighting);this.lighting=lighting;}
