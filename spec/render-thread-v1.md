@@ -201,6 +201,27 @@ Submit前の失敗は未提出の準備を破棄し、成功状態と先の受�
 
 実測の範囲、失敗原本、Product hashと次の工程は[追加工程の進捗](../plans/render-temporal-inflight-progress.md)へ記録する。短時間の海／Console確認を、安定60FPS、scanout、全SDK／NativeAOT／他Targetの認証へ拡張しない。
 
+## 遅い透明 layer と View History の GPU2
+
+明示的な容量2の fused Deferred に、背景の後で合成する Premultiplied／Sorted alpha layer と View reset scope の History を追加する。透明 layer の固定 descriptor は共有し、frame 毎に変わる upload／effect descriptor は既存の slot 所有を使う。共有 scratch と各 image の使用は前後の全 frame 境界 memory dependency で順序付ける。通常の有限性・geometry guard・所有権・資源予算は維持する。
+
+View scope を含む plan では、History の2面と直前 frame の読み取り、reset の範囲・順序、最後の成功状態を保つため、次の native frame の記録前に先行 frame を drain して guard を確認する。CPU 側では複数 packet を受理できるが、この構成では native の2 frame 先行を主張しない。View scope がない History は従来どおり native 2 submission を先行できる。候補の構築失敗は現在の owner を交換しない。GPU submit 後の terminal failure と別候補の拒否は前節の契約のまま区別する。
+
+明示の GPU profiler は引き続き `GPU_FRAMES_PROFILE_UNSUPPORTED`、透明 Temporal は `SCOPED_HISTORY_FORWARD_GPU1_REQUIRED`、GPU2 中の shader 差替えは `COLOR_SHADER_REPLACEMENT_GPU1_REQUIRED` で拒否する。既定は GPU1 のままであり、GPU2 の選択を暗黙に行わない。
+
+制作側の最小例（`view` は `Deferred` が返す View、`opaque` はその後段の色、対象 selection は事前に用意する）：
+
+```csharp
+var history = c.Resources.History("viewHistory");
+c.Resources.HistoryResetScope(history, RenderHistoryResetScope.View);
+// resolved は直前 history を参照して組み立てた Color 出力。
+c.Resources.StoreHistory(history, resolved);
+var composed = c.PremultipliedLayer("transparent", resolved, view.Depth, selection);
+// 必要な premultiplied layer capability を Target profile に明示する。
+```
+
+完全な executable fixture は `src/Engine.Rendering.PipelineProbe/Gpu2ViewLayerChecks.cs` を参照する。
+
 ## CPU Job System と host 診断の接続
 
 2026-10-08、immutable Mesh のコピーと Deferred culling を共通 CPU Job System へ接続した。公開 `RenderCpuJobOptions`、worker所有／join／失敗の契約と scalar timing の読み方は[Render CPU Jobs v1](render-cpu-jobs-v1.md)。既定 worker0 の inline を維持し、Vulkan と History commit は専用 render owner に残す。同条件の6000通常frame比較は[host／Present進捗](../plans/render-host-tail-progress.md)で判定する。初回GPU2／Consoleの成功済み工程を未着手として再開しない。

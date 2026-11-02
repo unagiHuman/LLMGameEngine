@@ -77,6 +77,7 @@ internal static partial class Program
         if(args.Length==1&&args[0]=="render-thread-api-probe")return RenderThreadApiRun();
         if(args.Length==1&&args[0]=="render-temporal-inflight-api-probe")return RenderTemporalInFlightApiRun();
         if(args.Length>0&&args[0]=="render-temporal-guard-probe")return RenderTemporalGuardRun(args[1..]);
+        if(args.Length>0&&args[0]=="gpu2-view-layer-probe")return Gpu2ViewLayerRun(args[1..]);
         if(args.Length>0&&args[0]=="material-fields")return MaterialFieldRun(args[1..]);
         if(args.Length>0&&args[0]=="water-appearance")return WaterAppearanceRun(args[1..]);
         if(args.Length>0&&args[0]=="foam-motion")return FoamMotionRun(args[1..]);
