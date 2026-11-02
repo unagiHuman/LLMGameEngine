@@ -114,10 +114,20 @@ internal static partial class GpuSharingProbe
             Check("view-layer-reset-after-pending",afterPendingReset.Single(h=>h.Id==viewBefore.Id) is{Valid:false,Frames:0,ResetReason:"fixture-pending-camera-cut"}
                 &&afterPendingReset.Single(h=>h.Id==sharedBefore.Id).Frames==sharedBefore.Frames+3,"Reset control follows the accepted frame and retains Shared state.");
             Check("view-layer-submit-after-reset",renderer.TrySubmit(packet(6),out var afterReset),"Frame accepted after pending reset.");Present(afterReset!);
-            Write(child.StandardInput,new("close"));var result=Read(child.StandardOutput);closed=true;
-            Check("view-layer-consumer-reclaimed",result.Kind=="closed"&&result.Resources is{Live:0,AllocationBytes:0}&&result.Resources.Created==result.Resources.Destroyed&&result.Resources.NtHandlesOpened==result.Resources.NtHandlesClosed,"Consumer drained and reclaimed.");
-            var retirement=renderer.DisposeAsync(connection.Id).GetAwaiter().GetResult();
-            Check("view-layer-producer-reclaimed",retirement.Resources is{Live:0,AllocationBytes:0}&&retirement.Resources.Created==retirement.Resources.Destroyed&&retirement.Temporal?.Pending==0,"Producer drained and reclaimed.");
+            Check("view-layer-close-submit",renderer.TrySubmit(packet(7),out var closingTicket),"Last frame accepted before Close.");
+            Check("view-layer-close-request-pending",!closingTicket!.IsCompleted,"Close begins while the accepted frame ticket is not yet complete.");
+            // App-level Close must first drain the accepted frame, Present it, and
+            // acknowledge its exact Release. Only then can it retire the shared
+            // consumer connection and close the producer without inventing an Ack.
+            var close=Task.Run(()=>
+            {
+                Present(closingTicket!);
+                Write(child.StandardInput,new("close"));var result=Read(child.StandardOutput);closed=true;
+                Check("view-layer-consumer-reclaimed",result.Kind=="closed"&&result.Resources is{Live:0,AllocationBytes:0}&&result.Resources.Created==result.Resources.Destroyed&&result.Resources.NtHandlesOpened==result.Resources.NtHandlesClosed,"Consumer drained and reclaimed.");
+                var retirement=renderer.DisposeAsync(connection.Id).GetAwaiter().GetResult();
+                Check("view-layer-producer-reclaimed",retirement.Resources is{Live:0,AllocationBytes:0}&&retirement.Resources.Created==retirement.Resources.Destroyed&&retirement.Temporal?.Pending==0,"Producer drained and reclaimed.");
+            });
+            close.WaitAsync(TimeSpan.FromSeconds(60)).GetAwaiter().GetResult();
             File.WriteAllLines(Path.Combine(output,"hashes.txt"),hashes);if(!child.WaitForExit(10000)||child.ExitCode!=0)throw new IOException("VIEW_LAYER_CHILD_EXIT");
         }
         catch(Exception error){File.WriteAllText(Path.Combine(output,"fixture-error.txt"),error.ToString());throw;}

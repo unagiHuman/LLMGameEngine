@@ -1,5 +1,11 @@
 # Temporalを含むFrame別GPU所有の計画・進捗
 
+## 2026-11-03：遅い透明 layer と View History の GPU2（未統合）
+
+`codex/gpu2-ocean-frames` の実装 commit `09725e3` で、fused Deferred の遅い透明 layer と View scope の History を GPU2 の明示 opt-in に接続した。View History を含む plan は既存の History 2 面・直前 frame／reset・guard を維持するため、次の native 記録前に先行 frame を drain する。Shared-only History は従来の2 submission を使う。GPU query profiler、透明 Temporal、旧比較経路、一般 Forward は引き続き明示拒否する。
+
+小 fixture の Premultiplied layer＋View／Shared History は GPU1／GPU2 の7 frame 一致、View 限定／受付後 reset、候補拒否と旧状態、未完了 ticket 確認後の Close 要求・返却・回収を確認。Sorted alpha 単独の GPU 比較は未実施。既存 Temporal 46・render-thread 47 項目成功、既知4失敗は基点と同じ。GPU1 の現行海は production6 と471/471 frame 一致し、同環境 GPU1／GPU2 の3画角各2組は frame 8・最終の12/12 画像が一致した。Close 固定 step の Present 呼出し戻り間隔は GPU1 中央42.487〜42.772 ms、GPU2 32.267〜32.293 ms。GPU stage、実際の GPU 完了前に次の描画を開始した割合、frame ごとの fence 待ちは未測定。詳細・残課題は共通 root の `artifacts/ocean-gpu/stage11/report.md`。engine merge・push・SDK 公開はしていない。
+
 2026-10-08、`codex/render-thread` の `6d5c93e` を基礎とする追加工程。対象はHistory／Motion／generated Geometry guard／Retained ComputeのGPU容量2と、Consoleの有界非同期IPC。[前工程の確定結果](render-thread-inflight-progress.md)／[公開thread契約](../spec/render-thread-v1.md)へ接続する。**Windows CoreCLRの同じTidal CoveをGPU1／GPU2各48Frame、最終観測入り各16Frameで比較し、4 Historyとconsumer画像一致・通常画像転送0・正常回収を確認した。** focused API5／guard22、最終海46／実Console78確認passed。Consoleも4 History水面の容量2・有界Submit／Complete・Reload／cold Restart／完了中Closeを確認した。前工程のCPU24、stateless GPU2、Console GPU1の成功を今回のTemporal GPU2認証へ読み替えない。
 
 ## 守る境界
