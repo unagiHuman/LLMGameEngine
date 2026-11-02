@@ -27,6 +27,7 @@ internal static partial class LiveShowcaseProgram
         if (args.Length == 3 && args[0] == "compiler-check" && args[1] == "--output") return LiveCompilerChecks.Run(args[2]);
         if (args.Length == 3 && args[0] == "source-monitor-check" && args[1] == "--output") return LiveSourceMonitorChecks.Run(args[2]);
         if (args.Length == 3 && args[0] == "completion-wait-check" && args[1] == "--output") return LiveCompletionWaitChecks.Run(args[2]);
+        if (args.Length == 1 && args[0] == "focus-pause-check") return FocusPauseChecks.Run();
         if (args.Length == 3 && args[0] == "reload-preparation-check" && args[1] == "--output") return LiveReloadPreparationChecks.Run(args[2]);
         if (args.Length == 3 && args[0] == "declaration-delta-check" && args[1] == "--output") return LiveDeclarationDeltaChecks.Run(args[2]);
         if (args.Length == 3 && args[0] == "structural-preparation-check" && args[1] == "--output") return LiveStructuralPreparationChecks.Run(args[2]);
@@ -65,6 +66,7 @@ internal static partial class LiveShowcaseProgram
         RenderLiveCompiler? liveCompiler = null;
         LiveBackgroundReload? backgroundReload = null;
         bool renderThreadEnabled = Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_RENDER_THREAD") == "1";
+        report.ContinueUnfocused = Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_CONTINUE_UNFOCUSED") == "1";
         string? gpuFramesRequested=Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_GPU_FRAMES_IN_FLIGHT");
         if(!string.IsNullOrWhiteSpace(gpuFramesRequested)&&(gpuFramesRequested is not("1" or "2")||gpuFramesRequested=="2"&&!renderThreadEnabled))
             throw new RenderContractException("LIVE_GPU_FRAMES_RENDER_THREAD_REQUIRED");
@@ -153,7 +155,7 @@ internal static partial class LiveShowcaseProgram
             Write(child, new("connect", Connection: connection) { FreeCamera = options.GetValueOrDefault("--free-camera") == "true" });
             if (Read(child).Kind != "handles-adopted") throw new IOException("LIVE_HANDLE_ADOPTION");
             active.ConnectionImported(connection.Id);
-            var ready = Read(child); if (ready.Kind != "ready") throw new IOException("LIVE_READY"); report.Window = ready.Window;
+            var ready = Read(child); if (ready.Kind != "ready") throw new IOException("LIVE_READY"); report.Window = ready.Window; report.FocusLossCount = ready.FocusLossCount;
             presentationState.AcceptCameraInput(ready.CameraInput);
             var freeCamera = new ShowcaseFreeCamera();
             string observed = initialFingerprint, attempted = initialFingerprint; long changedAt = 0, nextPoll = 0, nextComponentPoll = 0;
@@ -203,7 +205,9 @@ internal static partial class LiveShowcaseProgram
                 }
                 if (presentationState.CloseRequested) break;
                 double now = clock.Elapsed.TotalSeconds; float cameraDelta = (float)Math.Min(.1, now - last);
-                if (!presentationState.Paused && !preview.Paused) animation += animationStep ?? cameraDelta; last = now;
+                if (ShowcasePausePolicy.AdvanceClock(presentationState.Paused,preview.Paused)) animation += animationStep ?? cameraDelta;
+                else report.PausedClockFrames++;
+                last = now;
                 preview.Advance(animationStep ?? cameraDelta, presentationState.Paused);
                 if (presentationState.SessionCommands.TryDequeue(out var uiCommand))
                 {
@@ -731,6 +735,7 @@ internal static partial class LiveShowcaseProgram
         var acknowledgement = pending.Owner.AcknowledgeSharedGpuRelease(release);
         state.Pending.Dequeue(); if (state.Pending.Count == 0) state.LastReplyRead = null;
         state.Paused = presented.Paused; state.RequestedCapture |= presented.Capture; state.CloseRequested |= presented.Close;
+        report.FocusLossCount = presented.FocusLossCount;
         state.AcceptCameraInput(presented.CameraInput);
         AcceptSessionUiCommand(state, report, presented.SessionCommand, pending.Frame.Sequence);
         state.PendingAcknowledgements.Enqueue(new(pending, reply, acknowledgement){ProcessingStartedTicks=processingStart,AcknowledgementRequestedTicks=acknowledgementStart});
@@ -1051,6 +1056,9 @@ internal sealed class LiveShowcaseReport
     public RenderThreadHostObservation? RenderThread { get; set; }
     public double FirstPresentMilliseconds { get; set; }
     public string PresentationSchedulingMode { get; set; } = "synchronous";
+    public bool ContinueUnfocused { get; set; }
+    public long PausedClockFrames { get; set; }
+    public long FocusLossCount { get; set; }
     public int MaximumPendingFrames { get; set; } = 1;
     public int PeakPendingFrames { get; set; }
     public bool GpuProfilingEnabled { get; set; }

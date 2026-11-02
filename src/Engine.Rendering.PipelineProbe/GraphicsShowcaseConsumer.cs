@@ -33,7 +33,7 @@ internal static class GraphicsShowcaseConsumer
             var initial = Read(reader);
             var connection = initial.Connection ?? throw new IOException("SHOWCASE_CONNECT");
             if (connection.ConsumerProcessId != Environment.ProcessId) throw new IOException("SHOWCASE_CONSUMER_PID");
-            window = new(); window.ConfigureCamera(initial.FreeCamera); Write(writer, new("handles-adopted")); presenter = new(window.Image, connection); Write(writer, new("ready", Window: window.Inspect()) { CameraInput = window.TakeCameraInput() });
+            window = new(); window.ConfigureCamera(initial.FreeCamera); Write(writer, new("handles-adopted")); presenter = new(window.Image, connection); Write(writer, new("ready", Window: window.Inspect()) { CameraInput = window.TakeCameraInput(), FocusLossCount = window.FocusLossCount });
             bool keyboard = initial.Title is not null;
             window.KeyboardMode = keyboard;
             using var lease = new ShowcasePeerLease(connection.ProducerProcessId);
@@ -67,7 +67,7 @@ internal static class GraphicsShowcaseConsumer
                 if (message.Kind == "poll")
                 {
                     ShowcaseWindow.Pump(); Write(writer, new("state", Paused: window.Paused, Close: window.CloseRequested,
-                        Capture: window.TakeCaptureRequest()) { Input = keyboard ? window.TakeInput() : null, CameraInput = window.TakeCameraInput() }); continue;
+                        Capture: window.TakeCaptureRequest()) { Input = keyboard ? window.TakeInput() : null, CameraInput = window.TakeCameraInput(), FocusLossCount = window.FocusLossCount }); continue;
                 }
                 var frame = message.Frame ?? throw new IOException("SHOWCASE_FRAME");
                 long received=observe?Stopwatch.GetTimestamp():0;
@@ -87,6 +87,7 @@ internal static class GraphicsShowcaseConsumer
                 if (message.TestFault == "missing-reply") continue;
                 Write(writer, new("presented", Release: message.TestFault == "missing-release" ? null : release, Present: observation, CapturePath: path,
                     Paused: window.Paused, Close: window.CloseRequested, Capture: window.TakeCaptureRequest()){
+                    FocusLossCount = window.FocusLossCount,
                     Input = keyboard ? window.TakeInput() : null,
                     CameraInput = window.TakeCameraInput(), SessionCommand = window.TakeSessionCommand(), SessionUiTest = sessionTest,
                     FrameTiming=observe?new(frame.Sequence,received,presentStarted,presentReturned,diagnosticDone,uiDone,Stopwatch.GetTimestamp(),Stopwatch.Frequency,presenter.LastFrameTiming):null});
@@ -111,11 +112,25 @@ internal static class GraphicsShowcaseConsumer
 
 }
 
+internal sealed class ShowcasePausePolicy(bool continueUnfocused)
+{
+    internal bool Paused { get; private set; }
+    internal long FocusLossCount { get; private set; }
+    internal void LoseFocus(bool keyboardMode)
+    {
+        FocusLossCount++;
+        if (!keyboardMode && !continueUnfocused) Paused = true;
+    }
+    internal void SetPaused(bool value) => Paused = value;
+    internal static bool AdvanceClock(bool windowPaused, bool previewPaused) => !windowPaused && !previewPaused;
+}
+
 internal sealed record ShowcaseMessage(string Kind, SharedGpuConnection? Connection = null, SharedGpuFrame? Frame = null,
     SharedGpuRelease? Release = null, SharedGpuResources? Resources = null, SharedGpuPresentObservation? Present = null,
     string? CapturePath = null, bool Capture = false, bool Paused = false, bool Close = false, string? Failure = null,
     ShowcaseWindowInfo? Window = null)
 {
+    public long FocusLossCount { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ShowcaseConsumerFrameTiming? FrameTiming { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool FreeCamera { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseCameraInput? CameraInput { get; init; }
@@ -196,7 +211,9 @@ internal sealed partial class ShowcaseWindow : IDisposable
     [DllImport("user32.dll")] private static extern bool GetClientRect(nint window,out NativeDemo.Rect rect);
     internal bool KeyboardMode { get; set; }
     internal nint Image { get; private set; }
-    internal bool Paused { get; private set; }
+    private readonly ShowcasePausePolicy pausePolicy = new(Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_CONTINUE_UNFOCUSED") == "1");
+    internal bool Paused { get => pausePolicy.Paused; private set => pausePolicy.SetPaused(value); }
+    internal long FocusLossCount => pausePolicy.FocusLossCount;
     internal bool CloseRequested { get; private set; }
     internal ShowcaseWindow()
     {
@@ -247,7 +264,7 @@ internal sealed partial class ShowcaseWindow : IDisposable
             if (message == 0x1c && window.active != (wp != 0))
             {
                 window.active = wp != 0;
-                if (!window.active) { window.held.Clear();window.primaryHeld=false;window.pointerInside=false; if (!window.KeyboardMode) window.Paused = true; }
+                if (!window.active) { window.held.Clear();window.primaryHeld=false;window.pointerInside=false; window.pausePolicy.LoseFocus(window.KeyboardMode); }
                 if (window.KeyboardMode) window.events.Add(new("focus", Active: window.active));
             }
             if(window.KeyboardMode&&hwnd==window.Image&&message is 0x200 or 0x201 or 0x202)
