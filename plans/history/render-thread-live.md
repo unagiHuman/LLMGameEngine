@@ -2,6 +2,8 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-11-02：[固定step撮影のfocus指定](plans/capture-focus-pause-progress.md)。明示時だけフォーカス喪失による自動pauseを抑止し、手動pause・入力解除と既定契約を維持。pause frame／focus喪失数をLive reportへ記録。CPU主要確認・実GPU予備170 frame一致、既知4失敗は基点と診断一致。描画threadの競合は未再現であり不存在の証明ではない。統合・公開・正式撮影は専用報告へ。
+
 2026-10-21：[G7 ゲーム所有Cook／明示Reload](plans/instant-game-cook-reload-progress.md)を追加。通常SDK33profile／971payload・参照2274fileへ配布Cook hostと固定Slangを同梱。Sourceなし・3空cache／空EM_CACHEからCoreCLR／NativeAOT／実WASM各43条件、C#変更後の3再Buildと40byte／camera復元を確認。両Windowsは更新／新製品再起動の計720Present、renderer各1234/1234・presenter115/115・handle45/45。実Chrome21＋更新8条件・新WASM21条件、実コード再起動でshots3／tick2240／遠景camera復元・終了GPU0／audio closed。Webの2世代容量を既存256MiB以内で計算し実1480×712／peak248.68MB、過大候補は事前拒否。通常画像転送0、旧32template294file同byte。不正CookとSwapchain接続失敗も旧版保持。不要旧製品／cache等9.38GB論理を整理。起動eng/play-game-reload.ps1。次はLight／LOD、watcher／EnC・全game保存・全49カテゴリ等を継続。近景帯状濃淡・写実品質／60FPSは未受理・未認証。
 
 2026-10-17：Lantern Trailの[レビュー境界・配布工程](plans/lantern-trail-delivery-progress.md)。順序付きpress／focus、明示停止状態、期限付き処理leaseと通信異常の回収順を追補。実35秒の旧画素維持、採用後終了／不正JSON／Release・返信欠落、Producer死亡時のConsumer自律回収を確認。元Showcase NativeAOT4Presentも確認。Windows／Web配布と影は続行工程。

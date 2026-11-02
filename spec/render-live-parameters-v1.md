@@ -20,3 +20,5 @@ Live CLIの`--save-pipeline true`はopt-in。`--save-size 256x144`のように�
 保存内容はowned描画宣言と数値で、GPUの泡／Motion／Temporal画素を含まない。C#のSceneと時刻scheduleは別assetである。1080p extentそのもののDPV保存、NativeAOTでのC#動的Compile、今回Sceneのshipping／cold Restart／GravityGate Console設定への接続はこの確認範囲に含めない。
 
 10.58の `--capture-every N`（0で無効、1〜4096）は、宣言したframe間隔で既存の明示Captureを要求する。sampleの `-CaptureEvery` から使う。`live.json` の `captureEveryFrames` と各frameの `capture` に記録し、画像転送・PNG保存をGPU／通常表示の測定から除く。固定 `--animation-step` の連番PNGは動く波／Cameraの比較映像へ変換できるが、映像の再生速度を実Presentや物理scanout FPSとして報告しない。
+
+固定step撮影ではプロセス環境に `ENGINE_SHOWCASE_CONTINUE_UNFOCUSED=1` を明示すると、ウィンドウのフォーカス喪失による自動pauseだけを抑止する。既定は従来どおり自動pauseし、指定時もSpace／Sessionの手動pauseとフォーカス喪失時の入力解除は維持する。`live.json` の `continueUnfocused`、`focusLossCount`、`pausedClockFrames` を確認し、連番比較では `pausedClockFrames` が0でなければ失敗とする。描画資源の同期やGPU完了を意味する設定ではない。
