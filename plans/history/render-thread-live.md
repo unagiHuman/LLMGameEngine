@@ -94,3 +94,5 @@ true NoProfile・Camera599変更、old/newの同seq8／600 Capture RGBA一致・
 2026-10-02の追加依頼で、新ゲームの開発Console・Reload統合をSource `03c3186` に実装し、WindowsのGravity Gate/SDK v2×CoreCLR/NativeAOTのfresh clone・実GPU4ケースと[同Source CPU CI 36928867563](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36928867563)で主要経路を確認した。[進捗・起動・制約](plans/p6-development-progress.md)を参照する。重大な機能不具合は今回の範囲で検出なし。初回Data p95 219.3158ms未達と今回CoreCLR197.6913ms/予算200msの余裕不足は改善Backlogに保持する。ユーザー指示で追加の全保存監査・stable copy・CI bundle結合・残る旧whole回帰・統合freeze/ZIPは後回し。新GPU監査フォルダは凍結済みで追記しない。実装済み・主要経路確認済みと、追加保存点の正式受入済みを区別し、下記の検証範囲方針に従って次の開発へ進む。
 
 2026-11-01：[History appearance 初期化](plans/engine-history-appearance-scope-progress.md)。既定 Shared を維持し、History ごとの明示保持と原因・連続警告を追加。実 GPU の代表確認・既定画像互換と既知失敗、統合・公開状況は専用報告を参照。
+
+2026-11-03：`RenderSceneFrame.WithCamera` で完全検証済みの私有Mesh／Worldのreceiptを再利用し、現在Cameraのheadroomを検査。proofなし・不足・LODでは全走査へ戻す。CoreCLRのfull oracle／不正Camera／fallback／旧Frame保持を確認。海GPU2の自由Camera入力なしでは入力構築中央値が約11〜12→0.17〜0.19 ms。作者Cameraのp95は組ごとの変動が残る。[進捗](plans/render-60fps-priority-progress.md#2026-11-03withcamera-の検証済み-receipt-再利用)。

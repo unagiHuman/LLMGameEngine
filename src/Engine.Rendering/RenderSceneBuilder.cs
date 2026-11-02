@@ -65,8 +65,8 @@ public sealed partial class RenderSceneBuilder
     {CameraHeadroomReuses=cameraHeadroomReuses,CameraHeadroomFallbacks=cameraHeadroomFallbacks,MeshScans=meshScans,MeshScanReuses=meshScanReuses,CachedMeshes=meshValidationReceipts.Count};
     // Mesh references in these receipts come only from this builder's private copied arrays. No
     // mutator changes those arrays in place; a replacement always installs a new private copy.
-    private readonly record struct MaximumPosition(double X,double Y,double Z);
-    private sealed record VertexValidationReceipt(ForwardMesh Mesh,Matrix4x4 World,Matrix4x4 ViewProjection,
+    internal readonly record struct MaximumPosition(double X,double Y,double Z);
+    internal sealed record VertexValidationReceipt(ForwardMesh Mesh,Matrix4x4 World,Matrix4x4 ViewProjection,
         Matrix4x4 LightViewProjection,Vector3 Eye,bool Orthographic,MaximumPosition PositionMaximum,MaximumPosition WorldMaximum)
     {
         internal bool Matches(ForwardMesh mesh,ForwardInstance instance,ForwardCamera camera)=>ReferenceEquals(Mesh,mesh)
@@ -352,7 +352,9 @@ public sealed partial class RenderSceneBuilder
         // One entry per current instance retains at most 4096 proofs, with no accumulating pose history.
         vertexValidationReceipts=nextReceipts;
         meshValidationReceipts=nextMeshReceipts;
-        return new(input, cameraId, lightId, Revision, LastChange?.Impact ?? RenderSceneChangeImpact.None,validated);
+        // Snapshot the proofs; subsequent edits to this builder must not mutate a prior frame's proof.
+        var cameraProof=legacyBuilderValidation?null:new RenderSceneFrame.CameraValidationProof(input,privateMeshes,nextReceipts);
+        return new(input, cameraId, lightId, Revision, LastChange?.Impact ?? RenderSceneChangeImpact.None,validated,cameraProof);
     }
 
     private static void Id(string id)
@@ -414,6 +416,31 @@ public sealed partial class RenderSceneBuilder
 public sealed class RenderSceneFrame
 {
     private readonly ForwardFrameInput input;
+    private readonly CameraValidationProof? cameraProof;
+    // Private counters give the repository's independent probe direct evidence of both paths,
+    // without extending the public API or changing validation policy.
+    private readonly int cameraVertexReuses, cameraVertexScans, cameraMeshReuses;
+    internal sealed class CameraValidationProof
+    {
+        private readonly ForwardMesh[] meshes;
+        private readonly ForwardInstance[] instances;
+        private readonly Dictionary<string,RenderSceneBuilder.VertexValidationReceipt> vertices;
+        internal CameraValidationProof(ForwardFrameInput input,ForwardMesh[] meshes,Dictionary<string,RenderSceneBuilder.VertexValidationReceipt> vertices)
+        {
+            this.meshes=meshes;instances=input.Scene.Instances;
+            this.vertices=new(vertices,StringComparer.Ordinal);
+        }
+        internal bool Matches(ForwardFrameInput input)=>ReferenceEquals(meshes,input.Scene.Meshes)&&ReferenceEquals(instances,input.Scene.Instances);
+        internal bool ReuseMesh(ForwardMesh mesh)=>Array.Exists(meshes,m=>ReferenceEquals(m,mesh));
+        internal bool ReuseVertices(ForwardInstance instance,ForwardScene scene)
+        {
+            // Previous-LOD vertices are included by the full validator. Builder receipts cover
+            // the primary Mesh only, so any LOD crossfade always takes the exact fallback.
+            if(instance.LodCrossfade is not null||!vertices.TryGetValue(instance.SourceEntityId,out var receipt))return false;
+            var mesh=scene.Meshes[instance.MeshIndex];
+            return receipt.MatchesWorld(mesh,instance)&&(receipt.Matches(mesh,instance,scene.Camera)||receipt.HasCameraHeadroom(instance,scene.Camera));
+        }
+    }
     public string CameraId { get; }
     public string? LightId { get; }
     public ForwardBinding Binding => input.Binding;
@@ -427,11 +454,14 @@ public sealed class RenderSceneFrame
     public RenderSceneChangeImpact ChangeImpact { get; }
 
     internal RenderSceneFrame(ForwardFrameInput ownedInput, string cameraId, string? lightId, long authoringRevision,
-        RenderSceneChangeImpact changeImpact,ForwardFrameValidation.ValidatedFrame? validated=null)
+        RenderSceneChangeImpact changeImpact,ForwardFrameValidation.ValidatedFrame? validated=null,CameraValidationProof? proof=null,
+        int vertexReuses=0,int vertexScans=0,int meshReuses=0)
     {
         // Every constructor path validates the exact private frame before it can issue a render copy.
         if(validated is null)ForwardFrameValidation.Validate(ownedInput);else validated.Require(ownedInput);
-        input = ownedInput; CameraId = cameraId; LightId = lightId; AuthoringRevision = authoringRevision; ChangeImpact = changeImpact;
+        input = ownedInput; cameraProof=validated is not null&&proof?.Matches(ownedInput)==true?proof:null;
+        cameraVertexReuses=vertexReuses;cameraVertexScans=vertexScans;cameraMeshReuses=meshReuses;
+        CameraId = cameraId; LightId = lightId; AuthoringRevision = authoringRevision; ChangeImpact = changeImpact;
     }
 
     public ForwardFrameInput ToForwardFrameInput() => CopyInput();
@@ -446,7 +476,19 @@ public sealed class RenderSceneFrame
         var scene = input.Scene with { Camera = camera,
             DirectionalShadowSelectionCamera = preserveDirectionalShadowSelection
                 ? input.Scene.DirectionalShadowSelectionCamera ?? input.Scene.Camera : input.Scene.DirectionalShadowSelectionCamera };
-        return new(input with { Scene = scene }, CameraId, LightId, AuthoringRevision, ChangeImpact);
+        var next=input with { Scene = scene };
+        if(cameraProof is null||!cameraProof.Matches(input))return new(next,CameraId,LightId,AuthoringRevision,ChangeImpact);
+        int reused=0,scanned=0,meshes=0;
+        bool ReuseVertices(ForwardInstance instance)
+        {
+            if(cameraProof.ReuseVertices(instance,scene)){reused++;return true;}
+            scanned++;return false;
+        }
+        bool ReuseMesh(ForwardMesh mesh){if(!cameraProof.ReuseMesh(mesh))return false;meshes++;return true;}
+        // The full validation path, ordering and current Camera/selection checks are unchanged.
+        // Only exact private Mesh and bounded vertices can reuse completed prior checks.
+        var validated=ForwardFrameValidation.ValidateOwned(next,ReuseVertices,ReuseMesh);
+        return new(next,CameraId,LightId,AuthoringRevision,ChangeImpact,validated,cameraProof,reused,scanned,meshes);
     }
     private ForwardFrameInput CopyInput(Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null) => input with
     {

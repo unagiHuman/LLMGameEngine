@@ -35,6 +35,7 @@ internal static partial class Program
 
     private static void MovingCameraPreparationCpuChecks()
     {
+        WithCameraValidationReuseChecks();
         const string variable="ENGINE_RENDER_LEGACY_BUILDER_VALIDATION";string? previous=Environment.GetEnvironmentVariable(variable);
         try
         {
@@ -141,6 +142,52 @@ internal static partial class Program
                 builder.RemoveInstance("instance");Check("moving-camera-removal-reclaims-"+legacy,builder.InspectValidation().CachedInstances==0,
                     "No removed instance proof or private geometry reference is retained.");
             }
+        }
+        finally{Environment.SetEnvironmentVariable(variable,previous);}
+    }
+
+    private static void WithCameraValidationReuseChecks()
+    {
+        const string variable="ENGINE_RENDER_LEGACY_BUILDER_VALIDATION";var previous=Environment.GetEnvironmentVariable(variable);
+        try
+        {
+            Environment.SetEnvironmentVariable(variable,null);
+            var template=Input(new string('a',64));var mesh=ForwardGeometry.Cube("cube");var camera=ForwardCamera.Patch;
+            var builder=new RenderSceneBuilder().AddMesh(mesh).AddMaterial(template.Scene.Materials[0] with{Id="surface"})
+                .AddInstance("instance","cube","surface",Matrix4x4.Identity,1,false).AddCamera("view",camera);
+            var original=builder.BuildFrame(template.Binding,"view",shadowEnabled:false);var source=original.ToForwardFrameInput();
+            static string Outcome(Action action){try{action();return "accepted";}catch(RenderContractException e){return e.Code+"|"+e.Message;}}
+            static int Counter(RenderSceneFrame frame,string name)=>(int)(typeof(RenderSceneFrame).GetField(name,System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)?.GetValue(frame)??throw new InvalidOperationException("missing private proof counter"));
+            var changed=camera with{Eye=new(1,0,4),Orthographic=false};
+            var observed=original.WithCamera(changed,true);var output=observed.ToForwardFrameInput();
+            var oracle=source with{Scene=source.Scene with{Camera=changed,DirectionalShadowSelectionCamera=source.Scene.Camera}};
+            Check("with-camera-proof-reuse",Counter(observed,"cameraVertexReuses")==1&&Counter(observed,"cameraVertexScans")==0&&Counter(observed,"cameraMeshReuses")==1,
+                "The owned frame reuses its exact validated mesh and a conservative current-camera vertex proof.");
+            Check("with-camera-preserves-output",output.Scene.Camera==oracle.Scene.Camera&&output.Scene.DirectionalShadowSelectionCamera==oracle.Scene.DirectionalShadowSelectionCamera
+                &&output.Scene.Meshes[0].Vertices.SequenceEqual(oracle.Scene.Meshes[0].Vertices)&&output.Scene.Instances.SequenceEqual(oracle.Scene.Instances)
+                &&Outcome(()=>ForwardFrameValidation.Validate(output))==Outcome(()=>ForwardFrameValidation.Validate(oracle)),"Full public validation and returned snapshot agree with the original path.");
+            foreach(var test in new[]{("nan",changed with{Eye=new(float.NaN,0,0)}),("jitter",changed with{JitterPixels=new(2,0)}),("overflow",changed with{Eye=new(1e20f,0,0)})})
+            {
+                var invalid=source with{Scene=source.Scene with{Camera=test.Item2}};
+                var expected=Outcome(()=>ForwardFrameValidation.Validate(invalid));var actual=Outcome(()=>original.WithCamera(test.Item2));
+                Check("with-camera-diagnostic-"+test.Item1,expected!="accepted"&&actual==expected,"The complete public validator preserves the exact rejection and diagnostic: "+expected);
+            }
+            var full=original.WithTemporalReset("fallback");int fullMeshChecks=0;
+            using(RenderCpuPreparationDiagnostics.Observe((phase,_,_)=>{if(phase==RenderCpuPreparationPhase.MeshValidation)fullMeshChecks++;}))
+            {var fallback=full.WithCamera(changed);Check("with-camera-unproven-fallback",Counter(fallback,"cameraVertexReuses")==0&&fullMeshChecks==1,"An owned frame without a reusable proof takes the complete original validation path.");}
+            builder.SetTransform("instance",Matrix4x4.CreateTranslation(1e19f,0,0));var distant=builder.BuildFrame(template.Binding,"view",shadowEnabled:false);
+            var farCamera=camera with{Eye=new(1e19f,0,0),Orthographic=false};var distantSource=distant.ToForwardFrameInput();
+            var farOracle=distantSource with{Scene=distantSource.Scene with{Camera=farCamera}};
+            var far=distant.WithCamera(farCamera);
+            Check("with-camera-headroom-fallback",Counter(far,"cameraVertexReuses")==0&&Counter(far,"cameraVertexScans")==1
+                &&Outcome(()=>ForwardFrameValidation.Validate(farOracle))=="accepted","Insufficient conservative headroom uses the original exact scan and accepts valid cancellation.");
+            var farMesh=ForwardGeometry.Cube("cube");for(int i=0;i<farMesh.Vertices.Length;i++)farMesh.Vertices[i].Position*=2e20f;
+            builder.SetGeometry("cube",farMesh);builder.SetTransform("instance",Matrix4x4.Identity);var huge=builder.BuildFrame(template.Binding,"view",shadowEnabled:false);
+            var perspective=camera with{Orthographic=false};var hugeSource=huge.ToForwardFrameInput();var hugeOracle=hugeSource with{Scene=hugeSource.Scene with{Camera=perspective}};
+            var rejection=Outcome(()=>ForwardFrameValidation.Validate(hugeOracle));
+            Check("with-camera-headroom-rejection",rejection.StartsWith("INSTANCE_NONFINITE|")&&Outcome(()=>huge.WithCamera(perspective))==rejection,
+                "A previously valid orthographic frame cannot hide perspective overflow; exact diagnostics match.");
+            Check("with-camera-old-proof-after-rejection",Counter(original.WithCamera(changed),"cameraVertexReuses")==1,"A rejected camera never changes a previously validated immutable frame.");
         }
         finally{Environment.SetEnvironmentVariable(variable,previous);}
     }

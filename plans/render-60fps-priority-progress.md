@@ -184,3 +184,11 @@ v9 `gpu-profile-v9.json` のFrame batch GPU span中央値11.295104／p95 13.0278
 真の複数frame GPU同時進行は、frame別Uniform／descriptor／command／Fence／Query／History・transient所有の別工程。単にWaitを消さない。
 SSR rawは約2msの主GPU費用として残る。conditional一括の悪化を保持し、GPU品質設定を自動で下げない。
 薄形状・雲輪郭のfallback／Temporal／雲lighting 3D LUT・雲影、一般GI品質、2 Probe完全保存容量の延期は維持する。
+
+## 2026-11-03：WithCamera の検証済み receipt 再利用
+
+`RenderSceneFrame.WithCamera` に、Builderの完全成功済み私有Mesh・instance配列へ結び付いたproofを渡す。MeshとWorldが一致し、同じCameraまたは現在Cameraの保守的headroomが成立する場合だけ、以前成功したMesh／頂点の検証結果を再利用する。Camera・Cascade選択、shape、material、instance、Binding、UIと派生行列は今までどおり検査する。proofなし、LOD crossfade、headroom不足では従来の完全走査を行う。Builderの後続編集・失敗を元Frameのproofに混ぜず、公開可変exportにはproofを渡さない。公開APIと拒否規則は維持する。
+
+CoreCLR moving-camera probe 142条件、scene-frame preparation probe 成功。追加9条件は再利用数、元の公開完全検証との出力・診断一致、非有限／範囲外Camera、大座標の有効cancellationとoverflow、proofなしfallback、拒否後の旧Frame保持を確認。既知のsampling／history／temporal／emitterの4失敗は基点と同じ診断。海のGPU2・自由Camera入力なしでは、入力構築中央値が固定stepの2組で11.741→0.174／11.431→0.171 ms、実時間で11.172→0.186／11.629→0.181 ms。Present中央値も各組で短縮。作者Cameraの2組は中央値の差が−0.163／＋0.265 msで、p95は1組が増加し別組が減少しており、残る変動を過小評価しない。
+
+海の作者Cameraの候補はGPU2でproduction6と471/471 frame一致し、自由Camera入力なしの固定stepは基準とframe 8／135が2組とも一致。実際のカメラ入力、他のScene／Target、NativeAOTの追加確認、長期安定60 FPSは今回未確認。統合および公開結果は作業報告を参照する。
