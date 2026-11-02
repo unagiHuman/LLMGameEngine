@@ -1,0 +1,141 @@
+using System.Diagnostics;
+using System.Numerics;
+using System.Text.Json;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+
+namespace Engine.Rendering.PipelineProbe;
+
+internal static partial class Program
+{
+    private static int Gpu2ViewLayerRun(string[] args)
+    {
+        if(args.Length!=4||!int.TryParse(args[3],out int frames)||frames is not (1 or 2))return 2;
+        string root=args[0],shaders=args[1],output=Path.GetFullPath(args[2]);
+        if(Directory.Exists(output))return 2;Directory.CreateDirectory(output);
+        try
+        {
+            using var host=new RenderThreadHost();
+            var paths=new ForwardShaderPaths(Path.Combine(shaders,"forward.vert.spv"),Path.Combine(shaders,"hdr.frag.spv"),Path.Combine(shaders,"shadow.vert.spv"),Path.Combine(shaders,"ui.vert.spv"),Path.Combine(shaders,"ui.frag.spv"),Path.Combine(shaders,"forward.frag.spv.reflection.json"));
+            var settings=new RenderPipelineSettings(64,48,64,48);var effects=new RenderPipelineShaderPaths(Path.Combine(shaders,"effects.comp.spv"));
+            var discovery=host.CreateRendererAsync(new(paths,settings,effects)).GetAwaiter().GetResult();var caps=discovery.Capabilities;
+            var discoveryRetired=discovery.DisposeAsync().GetAwaiter().GetResult();
+            Check("view-layer-discovery-retired",discoveryRetired.Resources is{Live:0,AllocationBytes:0}&&discoveryRetired.Resources.Created==discoveryRetired.Resources.Destroyed,"Discovery resources retired.");
+            using var cooker=new ShaderDevelopmentCooker(root,Path.Combine(output,"cook"));
+            paths=paths with{MaterialPackage=cooker.CookMaterial(MaterialShaderAuthoring.SurfaceFragment(),screenData:true).Package};
+            var mb=new RenderShaderBuilder(RenderShaderKind.Material);var mg=mb.Graph;var tint=mg.Constant(new Vector3(.4f,.3f,.2f),ShaderSemantic.LinearColor);
+            var material=mb.BuildPremultipliedSurface("fixtureSurface",new(mg.Compose(tint,mg.Constant(.5f)),mg.Constant(0f),mg.Constant(1f),mg.Constant(Vector3.Zero,ShaderSemantic.LinearColor),mg.Input<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal)){LightingRadiance=tint});
+            var light=new RenderGBufferLightingBuilder(RenderGBufferLayout.StandardHalf);
+            var lighting=light.BuildRadiance("fixtureLighting",light.Graph.Rgb(light.Surface.BaseColor),addEmission:false);
+            var job=new RenderAuthoringJob(cooker);
+            var profile=new RenderTargetProfile("windows-view-layer-fixture",1,"windows",["deferred-surface-v1","fxaa-v1"],requiredFeatures:[RenderPremultipliedLayerDefinition.Capability]);
+            var build=job.Build(c=>
+            {
+                c.Material("surface",material);
+                var rootView=c.Deferred("fixtureGeometry","world","view",lighting,memoryBudget:256L*1024*1024,guideStorage:RenderDeferredGuideStorage.GBufferImage);
+                var view=c.Resources.History("viewCache");c.Resources.HistoryResetScope(view,RenderHistoryResetScope.View);
+                var shared=c.Resources.History("sharedCache");var b=new RenderShaderBuilder();var g=b.Graph;var uv=g.Input<ShaderFloat2>("uv");
+                var current=g.Input<ShaderFloat4>("color",ShaderSemantic.LinearColor);
+                var blend=g.Lerp(current,g.Sample(b.History("oldView",view),uv,g.Constant(0f)),g.Constant(.25f));
+                var color=c.Color("fixtureTemporal",rootView.Color,b.Build("fixtureTemporal",g.Lerp(blend,g.Sample(b.History("oldShared",shared),uv,g.Constant(0f)),g.Constant(.125f))));
+                c.Resources.StoreHistory(view,color);c.Resources.StoreHistory(shared,color);
+                return c.PremultipliedLayer("fixtureLayer",color,rootView.Depth,RenderSceneSelection.Include(3u));
+            },profile,caps,defaultSurface:paths.MaterialPackage!.Fragment);
+            var plan=build.RequirePlan();
+            var displaySettings=settings with{RenderWidth=1920,RenderHeight=1080,OutputWidth=1920,OutputHeight=1080};
+            var renderer=host.CreateRendererAsync(new(paths with{MaterialPrograms=build.MaterialPrograms},displaySettings,effects with{ColorPipeline=plan},gpuPresentation:true,gpuFramesInFlight:frames)).GetAwaiter().GetResult();
+            var scene=new RenderSceneBuilder().AddMesh(ForwardGeometry.Quad("layers",.6f)).AddMesh(ForwardGeometry.Quad("wall",.8f))
+                .AddMaterial(new("transparent",new(0,0,0,1),0,.5f,[0,0,0,255],Hash("fixture"u8),"fixture"){Blend=ForwardMaterialBlend.Premultiplied,ProgramBinding=material.MaterialBinding("surface")})
+                .AddOpaqueMaterial("wall-material",new(.02f,.03f,.04f,1)).AddInstance("layers-object","layers","transparent",Matrix4x4.Identity,3,false)
+                .AddInstance("wall-object","wall","wall-material",Matrix4x4.Identity,1,false).AddCamera("view",ForwardCamera.Patch);
+            var binding=Input(Hash("fixture"u8)).Binding;
+            RenderFramePacket Packet(int sequence)=>new(scene.BuildFrame(binding with{Tick=sequence},"view",shadowEnabled:false,instanced:false),"world",sequence,[]);
+            GpuSharingProbe.Gpu2ViewLayer(host,renderer,Packet,frames,output,()=>
+            {
+                bool rejected=false;try{_=job.Build(c=>{c.Resources.History("duplicate");c.Resources.History("duplicate");return c.Deferred("bad","world","view",lighting).Color;},RenderTargetProfile.WindowsDeferred,caps,defaultSurface:paths.MaterialPackage!.Fragment).RequirePlan();}catch(RenderContractException){rejected=true;}
+                Check("view-layer-bad-candidate-rejected",rejected,"Invalid duplicate resource is rejected before replacing the accepted owner.");
+                bool nativeRejected=false;
+                try{_=host.CreateRendererAsync(new(paths with{MaterialPrograms=build.MaterialPrograms},settings,effects with{ColorPipeline=plan},gpuPresentation:false,gpuFramesInFlight:2)).GetAwaiter().GetResult();}
+                catch(RenderContractException error)when(error.Code=="GPU_FRAMES_FUSED_DEFERRED_REQUIRED"){nativeRejected=true;}
+                var candidates=host.Inspect().CandidateTeardowns;
+                Check("view-layer-native-candidate-rejected",nativeRejected&&candidates.Length>0&&candidates.All(r=>r.Live==0&&r.AllocationBytes==0&&r.Created==r.Destroyed),"Invalid GPU2 candidate is rejected after creation and all candidate resources are reclaimed.");
+            });
+            File.WriteAllText(Path.Combine(output,"checks.json"),JsonSerializer.Serialize(Checks.ToArray(),PipelineJson.Default.PipelineCheckArray));
+            return 0;
+        }
+        catch(Exception error){File.WriteAllText(Path.Combine(output,"error.txt"),error.ToString());Console.Error.WriteLine(error);return 1;}
+    }
+}
+
+internal static partial class GpuSharingProbe
+{
+    internal static void Gpu2ViewLayer(RenderThreadHost host,RenderThreadRenderer renderer,Func<int,RenderFramePacket> packet,int count,string output,Action rejectCandidate)
+    {
+        void Check(string id,bool ok,string detail)=>Program.TemporalGuardCheck(id,ok,detail);
+        string consumerOutput=Path.Combine(output,"consumer");Directory.CreateDirectory(consumerOutput);
+        var start=new ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
+        if(string.Equals(Path.GetFileNameWithoutExtension(Environment.ProcessPath),"dotnet",StringComparison.OrdinalIgnoreCase))start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory,typeof(GpuSharingProbe).Assembly.GetName().Name+".dll"));
+        foreach(string arg in new[]{"gpu-share-probe","--consumer","--output",consumerOutput})start.ArgumentList.Add(arg);
+        using var child=Process.Start(start)??throw new IOException("VIEW_LAYER_START_CHILD");var stderr=child.StandardError.ReadToEndAsync();bool closed=false;var hashes=new List<string>();
+        try
+        {
+            var connection=renderer.ConfigureGpuSharingAsync(child.Id).GetAwaiter().GetResult();Write(child.StandardInput,new("connect",Connection:connection));
+            var adoption=Read(child.StandardOutput);Check("view-layer-adoption",adoption.Kind=="handles-adopted","Consumer adopted handles.");
+            renderer.ConnectionImportedAsync(connection.Id).GetAwaiter().GetResult();Check("view-layer-import",Read(child.StandardOutput).Kind=="ready","Consumer imported images.");
+            void Present(Task<RenderFrameCompletion> ticket)
+            {
+                var completed=ticket.WaitAsync(TimeSpan.FromSeconds(60)).GetAwaiter().GetResult();Write(child.StandardInput,new("frame",Frame:completed.Frame,CaptureDiagnostic:true));
+                var presented=Read(child.StandardOutput);Check("view-layer-present-"+completed.Frame.Sequence,presented.Kind=="presented"&&presented.Release?.Sequence==completed.Frame.Sequence&&presented.DiagnosticSha256?.Length==64,"Completed frame is captured and released.");
+                hashes.Add(presented.DiagnosticSha256!);renderer.AcknowledgeSharedGpuReleaseAsync(presented.Release!).GetAwaiter().GetResult();
+            }
+            void Pair(int first)
+            {
+                Check("view-layer-submit-"+first,renderer.TrySubmit(packet(first),out var a),"First packet accepted.");
+                if(count==2){Check("view-layer-submit-"+(first+1),renderer.TrySubmit(packet(first+1),out var b),"Second packet accepted before waiting.");Present(a!);Present(b!);}
+                else{Present(a!);Check("view-layer-submit-"+(first+1),renderer.TrySubmit(packet(first+1),out var b),"Second packet accepted.");Present(b!);}
+            }
+            Pair(1);var before=renderer.InspectColorHistoryAsync().GetAwaiter().GetResult();
+            Check("view-layer-warm",before.Length==2&&before.All(h=>h.Valid&&h.Frames==2),"Both View and Shared histories advanced.");
+            if(count==2)
+            {
+                var native=renderer.InspectGpuInFlightAsync().GetAwaiter().GetResult();
+                Check("view-layer-two-surfaces-serial-native",native.PeakPending==1&&native.SubmissionsBeforeFirstCompletion==1,"View History keeps the two-surface contract and waits for the preceding guard before another native write.");
+            }
+            rejectCandidate();var retained=renderer.InspectColorHistoryAsync().GetAwaiter().GetResult();
+            Check("view-layer-candidate-retains-history",before.SequenceEqual(retained),"Rejected candidate leaves accepted History receipts and physical references unchanged.");
+            renderer.ResetViewHistoryAsync("fixture-camera-cut").GetAwaiter().GetResult();var reset=renderer.InspectColorHistoryAsync().GetAwaiter().GetResult();
+            var viewBefore=before.Single(x=>x.Id.Contains("viewCache"));var viewReset=reset.Single(x=>x.Id==viewBefore.Id);
+            var sharedBefore=before.Single(x=>x.Id.Contains("sharedCache"));var sharedReset=reset.Single(x=>x.Id==sharedBefore.Id);
+            Check("view-layer-reset-scope",!viewReset.Valid&&viewReset.Frames==0&&viewReset.Generation==viewBefore.Generation+1&&sharedReset.Valid&&sharedReset.Frames==sharedBefore.Frames&&sharedReset.Generation==sharedBefore.Generation,"Only View receipt is reset; Shared receipt stays warm.");
+            Pair(3);
+            Check("view-layer-submit-before-reset",renderer.TrySubmit(packet(5),out var pending),"Frame accepted before View reset control.");
+            var pendingReset=renderer.ResetViewHistoryAsync("fixture-pending-camera-cut");Present(pending!);pendingReset.GetAwaiter().GetResult();
+            var afterPendingReset=renderer.InspectColorHistoryAsync().GetAwaiter().GetResult();
+            Check("view-layer-reset-after-pending",afterPendingReset.Single(h=>h.Id==viewBefore.Id) is{Valid:false,Frames:0,ResetReason:"fixture-pending-camera-cut"}
+                &&afterPendingReset.Single(h=>h.Id==sharedBefore.Id).Frames==sharedBefore.Frames+3,"Reset control follows the accepted frame and retains Shared state.");
+            Check("view-layer-submit-after-reset",renderer.TrySubmit(packet(6),out var afterReset),"Frame accepted after pending reset.");Present(afterReset!);
+            Check("view-layer-close-submit",renderer.TrySubmit(packet(7),out var closingTicket),"Last frame accepted before Close.");
+            Check("view-layer-close-request-pending",!closingTicket!.IsCompleted,"Close begins while the accepted frame ticket is not yet complete.");
+            // App-level Close must first drain the accepted frame, Present it, and
+            // acknowledge its exact Release. Only then can it retire the shared
+            // consumer connection and close the producer without inventing an Ack.
+            var close=Task.Run(()=>
+            {
+                Present(closingTicket!);
+                Write(child.StandardInput,new("close"));var result=Read(child.StandardOutput);closed=true;
+                Check("view-layer-consumer-reclaimed",result.Kind=="closed"&&result.Resources is{Live:0,AllocationBytes:0}&&result.Resources.Created==result.Resources.Destroyed&&result.Resources.NtHandlesOpened==result.Resources.NtHandlesClosed,"Consumer drained and reclaimed.");
+                var retirement=renderer.DisposeAsync(connection.Id).GetAwaiter().GetResult();
+                Check("view-layer-producer-reclaimed",retirement.Resources is{Live:0,AllocationBytes:0}&&retirement.Resources.Created==retirement.Resources.Destroyed&&retirement.Temporal?.Pending==0,"Producer drained and reclaimed.");
+            });
+            close.WaitAsync(TimeSpan.FromSeconds(60)).GetAwaiter().GetResult();
+            File.WriteAllLines(Path.Combine(output,"hashes.txt"),hashes);if(!child.WaitForExit(10000)||child.ExitCode!=0)throw new IOException("VIEW_LAYER_CHILD_EXIT");
+        }
+        catch(Exception error){File.WriteAllText(Path.Combine(output,"fixture-error.txt"),error.ToString());throw;}
+        finally
+        {
+            if(!child.HasExited&&!closed){try{Write(child.StandardInput,new("close"));_=Read(child.StandardOutput);}catch{}}
+            if(!child.HasExited&&!child.WaitForExit(5000)){child.Kill(entireProcessTree:true);child.WaitForExit();}
+            File.WriteAllText(Path.Combine(output,"consumer-stderr.txt"),stderr.GetAwaiter().GetResult());
+        }
+    }
+}

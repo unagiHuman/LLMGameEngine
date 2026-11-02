@@ -43,8 +43,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own(); if (capacity == 1) return;
         if (capacity != 2) throw new RenderContractException("GPU_FRAMES_CAPACITY");
-        if(UsesLateTransparentLayer)throw new RenderContractException("PREMULTIPLIED_LAYER_GPU1_REQUIRED");
-        if(_pipelinePaths?.ColorPipeline?.UsesViewHistory==true||UsesTransparentTemporal)throw new RenderContractException("SCOPED_HISTORY_FORWARD_GPU1_REQUIRED");
+        if(UsesTransparentTemporal)throw new RenderContractException("SCOPED_HISTORY_FORWARD_GPU1_REQUIRED");
         if (!_gpuPresentation || !FusedDeferredFrame) throw new RenderContractException("GPU_FRAMES_FUSED_DEFERRED_REQUIRED");
         if (_gpuProfileEnabled) throw new RenderContractException("GPU_FRAMES_PROFILE_UNSUPPORTED");
         if (_legacySharedCopy || _legacyCpuPreparation) throw new RenderContractException("GPU_FRAMES_LEGACY_UNSUPPORTED");
@@ -73,7 +72,7 @@ public sealed unsafe partial class ForwardRenderer
         sizes[1]=new(DescriptorType.StorageBuffer,checked((uint)_effectSteps.Count*4+storage));if(samplers>0)sizes[2]=new(DescriptorType.Sampler,samplers);
         var pool=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=(uint)_effectSteps.Count,PoolSizeCount=samplers>0?3u:2u,PPoolSizes=sizes};
         Check(CreateBudgetDescriptorPool(_device,in pool,null,out slot.EffectPool),"CreateFrameEffectPool");Created();
-        foreach(var step in _effectSteps.Where(s=>s.Mode is not(7 or 9)))
+        foreach(var step in _effectSteps.Where(s=>s.Mode is not(7 or 9 or 15)))
         {
             var layout=_colorDescriptorLayouts.GetValueOrDefault(step.Id,_effectDescriptorLayout);
             var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=slot.EffectPool,DescriptorSetCount=1,PSetLayouts=&layout};
@@ -124,6 +123,11 @@ public sealed unsafe partial class ForwardRenderer
         RenderOwnedMeshCopyCache.Batch? meshCopies)
     {
         Own();
+        // View-scoped reset must keep the last accepted two-surface History
+        // intact until the prior frame's GPU guards succeed.  A second write
+        // could overwrite it, so complete that frame before recording the next.
+        // Shared-only histories retain the ordinary two-submission pipeline.
+        if (_pipelinePaths?.ColorPipeline?.UsesViewHistory == true && _pendingGpuFrames.Count != 0) DrainGpuFrames();
         // A caller may configure three CPU admission slots with two native slots.
         // Backpressure the owner instead of rejecting an already accepted frame.
         if (_gpuFrames.All(s => s.Completion is not null)) DrainGpuFrames();
