@@ -52,7 +52,11 @@ internal static partial class Program
                 void RejectSettings(string name,RenderPipelineSettings settings,RenderPipelineShaderPaths effects,string code)
                 {
                     bool rejected=false;try{using var invalid=new ForwardRenderer(paths,settings,effects,gpuPresentation:true);}
-                    catch(RenderContractException e)when(e.Code==code){rejected=true;}
+                    catch(RenderContractException e)when(e.Code==code){
+                        rejected=true;
+                        if(e.Data["RendererCandidateTeardown"] is ForwardNativeResources retired)
+                            Check(name+"-candidate-reclaimed",retired.Live==0&&retired.AllocationBytes==0&&retired.Created==retired.Destroyed,"Rejected native candidate resources reclaimed.");
+                    }
                     Check(name,rejected,"Rejected with "+code);
                     Check(name+"-old-owner",renderer.CapturePipeline(input).ColorRgba.SequenceEqual(previous),"Existing renderer remains intact after rejection.");
                 }
@@ -71,6 +75,15 @@ internal static partial class Program
                 var frame=edge.CapturePipeline(input);edge.ValidatePipelineFiniteOutputs();
                 Check("upscale-edge-output",frame.ColorRgba.Length==bilinear.Length&&!frame.ColorRgba.SequenceEqual(bilinear),"Edge-aware output is finite, correctly sized and differs from bilinear on this fixture.");
                 edge.Dispose();teardowns.Add(edge.Resources());
+            }
+            var heightOnly=full with{RenderHeight=1079};byte[] heightBilinear;
+            using(var vertical=new ForwardRenderer(paths,heightOnly,currentEffects with{PresentationUpscale=RenderSpatialUpscale.Bilinear},gpuPresentation:true))
+            {heightBilinear=vertical.CapturePipeline(input).ColorRgba;vertical.ValidatePipelineFiniteOutputs();vertical.Dispose();teardowns.Add(vertical.Resources());}
+            using(var verticalEdge=new ForwardRenderer(paths,heightOnly,currentEffects with{PresentationUpscale=RenderSpatialUpscale.EdgeAware},gpuPresentation:true))
+            {
+                var frame=verticalEdge.CapturePipeline(input);verticalEdge.ValidatePipelineFiniteOutputs();
+                Check("upscale-height-only-edge",!frame.ColorRgba.SequenceEqual(heightBilinear),"The explicit edge mode is also used when only height differs.");
+                verticalEdge.Dispose();teardowns.Add(verticalEdge.Resources());
             }
             Check("upscale-resources",teardowns.All(t=>t.Live==0&&t.AllocationBytes==0&&t.Created==t.Destroyed),"All fixture owners reclaimed.");
             File.WriteAllText(Path.Combine(output,"checks.json"),JsonSerializer.Serialize(Checks.ToArray(),PipelineJson.Default.PipelineCheckArray));
