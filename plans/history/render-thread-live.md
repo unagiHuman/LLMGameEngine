@@ -96,3 +96,5 @@ true NoProfile・Camera599変更、old/newの同seq8／600 Capture RGBA一致・
 2026-11-01：[History appearance 初期化](plans/engine-history-appearance-scope-progress.md)。既定 Shared を維持し、History ごとの明示保持と原因・連続警告を追加。実 GPU の代表確認・既定画像互換と既知失敗、統合・公開状況は専用報告を参照。
 
 2026-11-03：`RenderSceneFrame.WithCamera` で完全検証済みの私有Mesh／Worldのreceiptを再利用し、現在Cameraのheadroomを検査。proofなし・不足・LODでは全走査へ戻す。CoreCLRのfull oracle／不正Camera／fallback／旧Frame保持を確認。海GPU2の自由Camera入力なしでは入力構築中央値が約11〜12→0.17〜0.19 ms。作者Cameraのp95は組ごとの変動が残る。[進捗](plans/render-60fps-priority-progress.md#2026-11-03withcamera-の検証済み-receipt-再利用)。
+
+2026-11-03：GPU2 の renderer 専用 frame copy で、検証済み私有 source と mesh metadata・全 payload byte を照合し、同じ instance／Camera／budget の既存 receipt を再利用。不一致・証明不足は完全検査へ戻す。CoreCLR full oracle と不正値・変更済み copy・旧 frame 保持、render-thread CPU 確認を実施。[進捗](../render-owned-validation-copy-progress.md)／[契約](../../spec/render-owned-validation-copy-v1.md)。

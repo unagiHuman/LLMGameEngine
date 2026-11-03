@@ -52,7 +52,7 @@ Unityのプロフェッショナル
 - VFX：参照画像へ向けた夜の焚き火。[進捗](plans/vfx-campfire-reference-progress.md)／[履歴](plans/history/vfx.md)。限定受入・未対応を維持。
 - 物理：2D Collider／Trigger／Characterまで。[進捗](plans/instant-game-physics2d-progress.md)／[履歴](plans/history/physics.md)。固定品質・保存契約を維持し、長期64Hzは未達。
 - Gameplay／Web：G7 LOD crossfadeと追加入力確認まで。[進捗](plans/instant-game-lod-crossfade-progress.md)／[履歴](plans/history/gameplay-instant-game.md)。全49カテゴリの完成とは区別。
-- Thread／Live：`WithCamera` は検証済み私有FrameのMesh／頂点receiptを、現在Cameraのheadroomを確認して再利用。証明不足時は従来の全走査に戻す。主要確認と海での測定は[進捗](plans/render-60fps-priority-progress.md#2026-11-03withcamera-の検証済み-receipt-再利用)／[履歴](plans/history/render-thread-live.md)。
+- Thread／Live：`WithCamera` と GPU2 の renderer 専用 frame copy は、検証済み私有Mesh／頂点receiptを同一性・Cameraの証明後に再利用し、証明不足時は全検査へ戻す。主要確認と統合状況は[進捗](plans/render-owned-validation-copy-progress.md)／[履歴](plans/history/render-thread-live.md)。
 - Build／SDK：[骨組みv5](plans/engine-llm-skeleton-v5-progress.md)項目1〜3を実装・主要確認（骨組み／check／manifest v7、統合・公開SDK証拠は専用報告）。[負担軽減v4](plans/engine-llm-burden-v4-progress.md)1〜5を実装・主要確認（manifest v6、公開証拠は専用報告）。[LLM burden v3](plans/engine-llm-burden-v3-progress.md)を1〜7の順で実装・主要確認。物理preview／Text50／receipt7経路／checkpoint14、公開SDKの結果は専用報告へ。 [LLM friction改善](plans/engine-llm-friction-progress.md)1〜7の主要経路を確認、SDK公開証拠は報告参照。SDK v5／Showcase 2本／CPU28成功。公開SDKで参照5本の全10case・GPU／通常入力、負例5本・隔離ダミーを確認、LLM run0。[校正報告](artifacts/llm-minigame-eval/calibration-v1/report.md)／[履歴](plans/history/build-sdk.md)。 [v2進捗](plans/engine-llm-friction-v2-progress.md)：作業指示1〜6を実装・代表確認、統合／公開SDKの結果は専用報告へ。
 - その他：[現在の週](plans/current-week.md)／[履歴](plans/history/misc.md)。過去の「現在地」「次」は各時点の記録。
 

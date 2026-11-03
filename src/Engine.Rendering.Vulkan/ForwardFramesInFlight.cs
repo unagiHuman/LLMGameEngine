@@ -134,7 +134,7 @@ public sealed unsafe partial class ForwardRenderer
         var slot = _gpuFrames.First(s => s.Completion is null);
         // Resource/layout replacement and new asset uploads run only with no pending native users.
         // Values-only updates below are captured into private bytes for this frame's GPU upload.
-        PrepareGpuFrameAssets(input);
+        PrepareGpuFrameAssets(input,prepared);
         slot.Uploads.BeginFrame();
         var command = _command; var fence = _fence;
         slot.Completion = target??new(static()=>{});slot.MeshCopies=meshCopies;
@@ -173,9 +173,9 @@ public sealed unsafe partial class ForwardRenderer
         }
         finally { _recordingGpuFrame = null; _command = command; _fence = fence; }
     }
-    private void PrepareGpuFrameAssets(ForwardFrameInput input)
+    private void PrepareGpuFrameAssets(ForwardFrameInput input,RenderSceneFrame.RenderInput? prepared)
     {
-        ForwardFrameValidation.Validate(input); ValidateMaterialPrograms(input.Scene);
+        if(prepared is null)ForwardFrameValidation.Validate(input);else prepared.Validate(input); ValidateMaterialPrograms(input.Scene);
         ValidateSceneCapacity(input.Scene);
         if(input.Scene.DeviceBudget is not null)
         {

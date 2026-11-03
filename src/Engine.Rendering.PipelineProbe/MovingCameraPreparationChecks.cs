@@ -36,6 +36,7 @@ internal static partial class Program
     private static void MovingCameraPreparationCpuChecks()
     {
         WithCameraValidationReuseChecks();
+        RenderCopyValidationChecks();
         const string variable="ENGINE_RENDER_LEGACY_BUILDER_VALIDATION";string? previous=Environment.GetEnvironmentVariable(variable);
         try
         {
@@ -144,6 +145,43 @@ internal static partial class Program
             }
         }
         finally{Environment.SetEnvironmentVariable(variable,previous);}
+    }
+
+    private static void RenderCopyValidationChecks()
+    {
+        var builder=OwnedMeshBuilder(ForwardGeometry.Quad("mesh"));var frame=OwnedMeshFrame(builder);
+        (RenderSceneFrame.RenderInput Token,ForwardFrameInput Input) Fresh()
+        {
+            var token=frame.CopyForRendering();return(token,token.Input);
+        }
+        string Full(ForwardFrameInput input){try{ForwardFrameValidation.Validate(input);return "accepted";}catch(RenderContractException e){return e.Code;}}
+        string Proven(RenderSceneFrame.RenderInput token,ForwardFrameInput input)
+        {
+            try{token.Validate(input);return "accepted";}catch(RenderContractException c){return c.Code;}
+        }
+        var exact=Fresh();int meshChecks=0;
+        using(RenderCpuPreparationDiagnostics.Observe((p,t,b)=>{if(p==RenderCpuPreparationPhase.MeshValidation)meshChecks++;}))
+            Check("render-copy-valid-proof",Proven(exact.Token,exact.Input)==Full(exact.Input),"Exact private copy agrees with the complete validator.");
+        // The oracle performs one Mesh validation; a proven exact copy performs none.
+        Check("render-copy-proof-reuses-mesh",meshChecks==1,"Only the independent full oracle rescans an unchanged mesh.");
+        void Compare(string name,Action<ForwardFrameInput> mutate)
+        {
+            var value=Fresh();mutate(value.Input);string expected=Full(value.Input),actual=Proven(value.Token,value.Input);
+            Check("render-copy-oracle-"+name,actual==expected&&expected!="accepted","Modified private data falls back and preserves the full validator's diagnostic: "+expected);
+        }
+        Compare("nan-vertex",x=>x.Scene.Meshes[0].Vertices[0].Position.X=float.NaN);
+        Compare("invalid-index",x=>x.Scene.Meshes[0].Indices[0]=uint.MaxValue);
+        Compare("provenance",x=>x.Scene.Meshes[0]=x.Scene.Meshes[0] with{SourceSymbol=""});
+        Compare("normal",x=>x.Scene.Meshes[0].Vertices[0].Normal=Vector3.Zero);
+        Compare("derived-overflow",x=>{x.Scene.Meshes[0].Vertices[0].Position.X=float.MaxValue;x.Scene.Instances[0]=x.Scene.Instances[0] with{World=Matrix4x4.CreateScale(2)};});
+        Compare("instance",x=>x.Scene.Instances[0]=x.Scene.Instances[0] with{ObjectId=0});
+        Compare("material",x=>x.Scene.Materials[0]=x.Scene.Materials[0] with{Metallic=float.NaN});
+        var validChanged=Fresh();validChanged.Input.Scene.Meshes[0].Vertices[0].Position.X+=.125f;int rescans=0;
+        using(RenderCpuPreparationDiagnostics.Observe((p,t,b)=>{if(p==RenderCpuPreparationPhase.MeshValidation)rescans++;}))
+            Check("render-copy-changed-valid",Proven(validChanged.Token,validChanged.Input)=="accepted","A changed but valid private copy takes the original validation path.");
+        Check("render-copy-changed-rescanned",rescans==1,"A byte mismatch is not eligible for the prior mesh receipt.");
+        var after=Fresh();Check("render-copy-rejection-keeps-source",Proven(after.Token,after.Input)=="accepted","Rejected copied input cannot change the original frame proof.");
+        var foreign=after.Input with{};Check("render-copy-rejects-other-input",Proven(after.Token,foreign)=="CPU_PREPARATION_INPUT","The proof is bound to the exact private copy.");
     }
 
     private static void WithCameraValidationReuseChecks()
