@@ -39,4 +39,4 @@ var effects = new RenderPipelineShaderPaths(effectsPath) {
 using var renderer = ForwardRenderer.CreatePipeline(paths, settings, effects, gpuPresentation: true);
 ```
 
-Live の撮影では `ENGINE_SHOWCASE_RENDER_SCALE=0.75`、`ENGINE_SHOWCASE_UPSCALE=fsr1` または `nis`、必要に応じ `ENGINE_SHOWCASE_UPSCALE_SHARPNESS=0.5` を明示する。指定なしのゲームには適用されない。GPU fixture の各中間出力は `tests/render-pipeline/fsr1-cpu-oracle.cjs`／`nis-cpu-oracle.cjs` で元式と比較できる。
+Live の撮影では `ENGINE_SHOWCASE_RENDER_SCALE=0.75`、`ENGINE_SHOWCASE_UPSCALE=fsr1` または `nis`、必要に応じ `ENGINE_SHOWCASE_UPSCALE_SHARPNESS=0.5` を明示する。指定なしのゲームには適用されない。GPU fixture は `ENGINE_SPATIAL_UPSCALE_TEST=1` のときに追加の参照検証を行う。`tests/render-pipeline/make-spatial-tiny-shaders.cjs` は通常の寸法契約を変えず小入力用 shader を生成し、`make-nis-reference-small.cjs` は別途取得した公式 source から元 shader を生成する。FSR 1 は `fsr1-cpu-oracle.cjs`、NIS は元 shader と全画素比較する。NIS の CPU 参照 `nis-cpu-oracle.cjs` は方向判定の厳密な同値付近で GPU 丸めと分岐が変わりうるため、代表画素の補助確認とする。

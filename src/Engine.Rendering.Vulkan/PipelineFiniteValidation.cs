@@ -121,7 +121,7 @@ public sealed unsafe partial class ForwardRenderer
             if (flags[2] != uint.MaxValue || flags[3] != uint.MaxValue || flags[0] > 1 ||
                 (flags[0] == 0 ? flags[1] != uint.MaxValue : flags[1] >= ids.Length))
                 throw new RenderContractException("PIPELINE_FINITE_VALIDATION_RESULT");
-            if (flags[0] != 0) throw new RenderContractException("PIPELINE_NONFINITE_RESULT: resource=" + ids[flags[1]]);
+            if (flags[0] != 0) throw PipelineNonfiniteError(ids[flags[1]]);
         }
         finally { _vk.UnmapMemory(_device, _finiteValidationReadback.Memory); }
         cancellation.ThrowIfCancellationRequested();

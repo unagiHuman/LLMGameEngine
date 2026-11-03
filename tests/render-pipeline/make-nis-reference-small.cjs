@@ -1,0 +1,13 @@
+// Test-only reference from the original NVIDIA MIT source; upstream files remain in artifacts.
+const fs=require('fs'),path=require('path');if(process.argv.length<4)throw Error('usage: node make-nis-reference-small.cjs <upstream-dir> <output>');
+const root=path.resolve(__dirname,'../..'),up=path.resolve(process.argv[2]),out=path.resolve(process.argv[3]);
+let src=fs.readFileSync(path.join(up,'NIS_Scaler.h'),'utf8').replace(/\r\n/g,'\n'),cfg=fs.readFileSync(path.join(up,'NIS_Config.h'),'utf8').replace(/\r\n/g,'\n');
+let adapter=fs.readFileSync(path.join(root,'src/Engine.Rendering.Vulkan/Shaders/nis-upscale.slang'),'utf8').replace(/\r\n/g,'\n');adapter=adapter.slice(adapter.indexOf('[[vk::binding'),adapter.indexOf('static const float coef_scale'));
+const array=(name)=>{let m=cfg.match(new RegExp('constexpr float '+name+'\\[kPhaseCount\\]\\[kFilterSize\\] = (\\{[\\s\\S]*?\\});'));if(!m)throw name;return `static const float ${name}[64][8] = ${m[1]};\n`};
+let body=src.slice(src.indexOf('// NVScaler enable by default.'),src.indexOf('\n#else\n\n#ifndef NIS_BLOCK_WIDTH',src.indexOf('void NVScaler(')))+'\n#endif\n';
+body=body.replace('#define NVTEX_LOAD(x, pos) x[pos]','#define NVTEX_LOAD(arr, pos) float4(arr[(pos)[1]][(pos)[0]*4],arr[(pos)[1]][(pos)[0]*4+1],arr[(pos)[1]][(pos)[0]*4+2],arr[(pos)[1]][(pos)[0]*4+3])').replace('#define NVTEX_SAMPLE(x, sampler, pos) x.SampleLevel(sampler, pos, 0)','#define NVTEX_SAMPLE(x, sampler, pos) nisSample(pos)').replace('#define NVTEX_STORE(x, pos, v) x[pos] = v','#define NVTEX_STORE(x, pos, v) nisStore(int2(pos), v)');
+const pre=`#define coef_scaler coef_scale\n#define NIS_GLSL 0\n#define NIS_HLSL_6_2 0\n#define NIS_CLAMP_OUTPUT 0\n#define NIS_NV12_SUPPORT 0\n#define NIS_HLSL 1\n#define NIS_SCALER 1\n#define NIS_THREAD_GROUP_SIZE 64\n#define NIS_BLOCK_WIDTH 8\n#define NIS_BLOCK_HEIGHT 8\n`;
+adapter=adapter.replace('#define sl (params18.pad2-0.5)','#define sl (0.5-0.5)');
+let effects=fs.readFileSync(path.join(root,'assets/shaders/pipeline/effects.slang'),'utf8').replace(/\r\n/g,'\n');effects=effects.slice(effects.indexOf('float4 pixel(')).replace(/\bp\./g,'params18.').replace('[shader("compute")]\n[numthreads(8,8,1)]\nvoid effectsMain(uint3 tid:SV_DispatchThreadID)','void baseEffects(uint3 tid)');
+const entry='\n[shader("compute")]\n[numthreads(8,8,1)]\nvoid effectsMain(uint3 tid:SV_DispatchThreadID,uint3 group:SV_GroupID,uint3 local:SV_GroupThreadID){if(params18.mode==4){NVScaler(group.xy,local.y*8+local.x);return;}baseEffects(tid);}\n';
+fs.writeFileSync(out,src.split('\n').slice(0,20).join('\n')+'\n'+pre+adapter+array('coef_scale')+array('coef_usm')+body+'\n'+effects+entry);

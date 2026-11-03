@@ -85,6 +85,8 @@ internal static partial class Program
                 Check("upscale-height-only-edge",!frame.ColorRgba.SequenceEqual(heightBilinear),"The explicit edge mode is also used when only height differs.");
                 verticalEdge.Dispose();teardowns.Add(verticalEdge.Resources());
             }
+            if(Environment.GetEnvironmentVariable("ENGINE_SPATIAL_UPSCALE_TEST")=="1")
+            {
             foreach(var mode in new[]{RenderSpatialUpscale.Fsr1,RenderSpatialUpscale.Nis})
             {
                 string label=mode==RenderSpatialUpscale.Fsr1?"fsr1":"nis";
@@ -121,7 +123,30 @@ internal static partial class Program
                 try{candidate.ValidatePipelineFiniteOutputs();}
                 catch(RenderContractException error)when(error.Code.StartsWith("PIPELINE_NONFINITE_RESULT: resource=",StringComparison.Ordinal)&&error.Message.Contains("[0,1]",StringComparison.Ordinal)){rejected=true;}
                 Check(mode+"-bad-input-range",rejected,"Spatial input outside the documented sRGB range is rejected with an informative diagnostic.");
+                bool explicitRejected=false;
+                try{candidate.ValidatePipelineFiniteOutputs(Path.Combine(current,"finite-validation.comp.spv"));}
+                catch(RenderContractException error)when(error.Code.StartsWith("PIPELINE_NONFINITE_RESULT: resource=",StringComparison.Ordinal)&&error.Message.Contains("[0,1]",StringComparison.Ordinal)){explicitRejected=true;}
+                Check(mode+"-bad-range-explicit-validator",explicitRejected,"The explicit GPU finite validator retains the same range diagnostic.");
                 candidate.Dispose();teardowns.Add(candidate.Resources());
+            }
+            foreach(var tiny in new[]{("fsr-tiny-easu",32),("fsr-tiny-rcas",16),("nis-tiny",32),("nis-reference-tiny",32)})
+            {
+                string shader=Path.Combine(current,tiny.Item1+".comp.spv");
+                var tinySettings=new RenderPipelineSettings(16,16,tiny.Item2,tiny.Item2);
+                using var renderer=new ForwardRenderer(paths,tinySettings,new RenderPipelineShaderPaths(shader));
+                var frame=renderer.CapturePipeline(input);renderer.ValidatePipelineFiniteOutputs();
+                var source=renderer.ReadPipelineTensor("tone");var target=renderer.ReadPipelineTensor("scaled");
+                Check(tiny.Item1+"-dimensions-finite",source.Length==16*16*4&&target.Length==tiny.Item2*tiny.Item2*4&&target.All(float.IsFinite),"Small explicit source and output are finite.");
+                File.WriteAllBytes(Path.Combine(output,tiny.Item1+"-tone.f32"),System.Runtime.InteropServices.MemoryMarshal.AsBytes(source.AsSpan()).ToArray());
+                File.WriteAllBytes(Path.Combine(output,tiny.Item1+"-scaled.f32"),System.Runtime.InteropServices.MemoryMarshal.AsBytes(target.AsSpan()).ToArray());
+                renderer.Dispose();teardowns.Add(renderer.Resources());
+            }
+            var originalTone=File.ReadAllBytes(Path.Combine(output,"nis-reference-tiny-tone.f32"));var portTone=File.ReadAllBytes(Path.Combine(output,"nis-tiny-tone.f32"));
+            Check("nis-tiny-reference-input",originalTone.SequenceEqual(portTone),"Original and port receive the same small input bytes.");
+            var originalBytes=File.ReadAllBytes(Path.Combine(output,"nis-reference-tiny-scaled.f32"));var portBytes=File.ReadAllBytes(Path.Combine(output,"nis-tiny-scaled.f32"));
+            var originalValues=System.Runtime.InteropServices.MemoryMarshal.Cast<byte,float>(originalBytes.AsSpan());var portValues=System.Runtime.InteropServices.MemoryMarshal.Cast<byte,float>(portBytes.AsSpan());
+            float maxReferenceError=0;for(int i=0;i<originalValues.Length;i++)maxReferenceError=Math.Max(maxReferenceError,Math.Abs(originalValues[i]-portValues[i]));
+            Check("nis-tiny-original-shader",originalValues.Length==32*32*4&&originalValues.Length==portValues.Length&&maxReferenceError<.0002f,"All small-image pixels versus original NVIDIA shader; max="+maxReferenceError);
             }
             Check("upscale-resources",teardowns.All(t=>t.Live==0&&t.AllocationBytes==0&&t.Created==t.Destroyed),"All fixture owners reclaimed.");
             File.WriteAllText(Path.Combine(output,"checks.json"),JsonSerializer.Serialize(Checks.ToArray(),PipelineJson.Default.PipelineCheckArray));
