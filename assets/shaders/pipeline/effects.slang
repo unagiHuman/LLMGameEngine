@@ -8,6 +8,7 @@ float4 pixel(int2 xy) { xy=clamp(xy,int2(0),int2(p.width-1,p.height-1));uint i=(
 float4 samplePixel(float2 xy) { float2 q=clamp(xy,float2(0),float2(p.width-1,p.height-1));int2 a=int2(floor(q));float2 f=frac(q);return lerp(lerp(pixel(a),pixel(a+int2(1,0)),f.x),lerp(pixel(a+int2(0,1)),pixel(a+1),f.x),f.y); }
 float3 srgb(float3 l) {return float3(l.x<=.0031308?l.x*12.92:1.055*pow(l.x,1/2.4)-.055,l.y<=.0031308?l.y*12.92:1.055*pow(l.y,1/2.4)-.055,l.z<=.0031308?l.z*12.92:1.055*pow(l.z,1/2.4)-.055);}
 float luma(float3 v){return dot(v,float3(.299,.587,.114));}
+bool finite4(float4 v){return all((asuint(v)&uint4(0x7f800000u))!=uint4(0x7f800000u));}
 float3 fxaa(int2 xy)
 {
  float3 m=pixel(xy).rgb,nw=pixel(xy+int2(-1,-1)).rgb,ne=pixel(xy+int2(1,-1)).rgb,sw=pixel(xy+int2(-1,1)).rgb,se=pixel(xy+int2(1,1)).rgb;
@@ -24,7 +25,23 @@ void effectsMain(uint3 tid:SV_DispatchThreadID)
  else if(p.mode==1){v=pixel(xy);float3 bright=0;for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++)bright+=max(pixel(xy+int2(x,y)).rgb-p.threshold,0);v.rgb+=bright*(p.intensity/25);}
  else if(p.mode==2){float3 c=pixel(xy).rgb*p.exposure;float l=dot(c,float3(.2126,.7152,.0722));c=max((lerp(float3(l),c,p.saturation)-.18)*p.contrast+.18,0);v=float4(saturate(srgb(c/(1+c))),1);}
  else if(p.mode==3)v=float4(fxaa(xy),1);
- else if(p.mode==4)v=samplePixel((float2(xy)+.5)*float2(p.width,p.height)/float2(p.outWidth,p.outHeight)-.5);
+ else if(p.mode==4){
+  float2 source=(float2(xy)+.5)*float2(p.width,p.height)/float2(p.outWidth,p.outHeight)-.5;
+  v=samplePixel(source);
+  if(p.pad1==2){
+   float4 l=samplePixel(source+float2(-1,0)),r=samplePixel(source+float2(1,0));
+   float4 t=samplePixel(source+float2(0,-1)),b=samplePixel(source+float2(0,1));
+   if(!finite4(v)||!finite4(l)||!finite4(r)||!finite4(t)||!finite4(b))v=float4(asfloat(0x7fc00000u));
+   else {
+    float gx=abs(luma(r.rgb)-luma(l.rgb)),gy=abs(luma(b.rgb)-luma(t.rgb));
+    float edge=saturate(abs(gx-gy)*4);float3 along=gx>gy?(t.rgb+b.rgb)*.5:(l.rgb+r.rgb)*.5;
+    float3 sharp=v.rgb+(v.rgb-(l.rgb+r.rgb+t.rgb+b.rgb)*.25)*(.15*edge);
+    float3 lo=min(v.rgb,min(min(l.rgb,r.rgb),min(t.rgb,b.rgb))),hi=max(v.rgb,max(max(l.rgb,r.rgb),max(t.rgb,b.rgb)));
+    v.rgb=clamp(lerp(sharp,along,.1*edge),lo,hi);
+   }
+  }
+  if(p.pad1!=0&&!finite4(v))v=float4(asfloat(0x7fc00000u));
+ }
  else if(p.mode==5){v=pixel(xy);float2 uv=(float2(xy)+.5)/float2(p.outWidth,p.outHeight);for(uint i=0;i<p.uiCount;i++){uint j=i*8;float4 rect=float4(auxiliary[j],auxiliary[j+1],auxiliary[j+2],auxiliary[j+3]);if(all(uv>=rect.xy)&&all(uv<rect.xy+rect.zw))v=float4(saturate(srgb(max(float3(auxiliary[j+4],auxiliary[j+5],auxiliary[j+6]),0))),1);}uint4 b=uint4(floor(saturate(v)*255+.5));outputValues[tid.y*p.outWidth+tid.x]=asfloat(b.x|(b.y<<8)|(b.z<<16)|(255u<<24));return;}
  outputValues[index]=v.x;outputValues[index+1]=v.y;outputValues[index+2]=v.z;outputValues[index+3]=v.w;
 }

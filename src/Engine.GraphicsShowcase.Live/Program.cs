@@ -112,6 +112,18 @@ internal static partial class LiveShowcaseProgram
                 Path.Combine(shaders, "forward.frag.spv.reflection.json")) { MaterialPackage = material };
             var effects = new RenderPipelineShaderPaths(Path.Combine(shaders, "effects.comp.spv"));
             var settings = new RenderPipelineSettings(1920, 1080, 1920, 1080, true, .65f, .32f, .90f, 1.08f, 1.12f, true);
+            string? renderScale=Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_RENDER_SCALE");
+            string? upscaleMode=Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_UPSCALE");
+            if(renderScale is not null||upscaleMode is not null)
+            {
+                if(renderScale is null||!float.TryParse(renderScale,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out float scale)
+                    ||!float.IsFinite(scale)||scale<.5f||scale>1f)
+                    throw new RenderContractException("LIVE_RENDER_SCALE", "specify a finite scale from 0.5 to 1.0");
+                var mode=upscaleMode switch {null or "bilinear"=>RenderSpatialUpscale.Bilinear,"edge"=>RenderSpatialUpscale.EdgeAware,
+                    _=>throw new RenderContractException("LIVE_UPSCALE", "expected bilinear or edge")};
+                settings=settings with{RenderWidth=(int)MathF.Round(1920*scale,MidpointRounding.AwayFromZero),RenderHeight=(int)MathF.Round(1080*scale,MidpointRounding.AwayFromZero)};
+                effects=effects with{PresentationUpscale=mode};
+            }
             var requestedTensors = RequestedTensorCaptures(options);
             var saveSettings = settings;
             if (options.TryGetValue("--save-size", out var saveSize))
@@ -124,7 +136,7 @@ internal static partial class LiveShowcaseProgram
             string? driverCache = options.GetValueOrDefault("--pipeline-cache") == "off" ? null
                 : options.GetValueOrDefault("--pipeline-cache", Path.Combine(root, ".cache/vulkan-pipeline-v1"));
             RenderDeviceCapabilities capabilities;
-            using (var discovery = LiveRenderOwner.Create(renderHost, paths, new(16, 16, 16, 16), effects))
+            using (var discovery = LiveRenderOwner.Create(renderHost, paths, new(16, 16, 16, 16), effects with { PresentationUpscale = null }))
             { capabilities = discovery.Capabilities; discovery.Dispose(); report.DiscoveryTeardown = discovery.Resources(); }
             var initial = Prepare(renderHost, compiler, cooker, paths, settings, effects, capabilities, driverCache, 0, 1, output, finiteReference, savePipeline, saveSettings, rejectedOwners, out module, out active);
             report.Reloads.Add(initial);
