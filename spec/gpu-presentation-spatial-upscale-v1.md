@@ -26,7 +26,7 @@ Live では `ENGINE_SHOWCASE_RENDER_SCALE` に 0.5〜1.0 の有限値、`ENGINE_
 
 `PresentationSharpness` は有限の0〜1、既定0.5。NIS には公式 slider 値をそのまま渡す。FSR 1 は値0を2 stops、値1を0 stops とする線形変換を行い、RCAS に公式の `2^(-stops)` を渡す。範囲外・非有限は `GPU_PRESENT_UPSCALE_SHARPNESS` で新 renderer 構築を拒否する。両軸が等倍の場合は従来どおり再構成せず、既存の1.0出力を使う。
 
-入力は既存の `ColorPipelineBuilder.Build` が要求する `SrgbColor`、または標準 tone の sRGB 表示色で、RGB は0〜1、RGBA は有限でなければならない。両社の SDR 要件に従い tone mapping と OETF の後、UI の前に適用する。範囲外や非有限入力は新方式の出力に非有限 marker を伝播させ、既存の完全有限性候補検査で `PIPELINE_NONFINITE_RESULT` と入力条件の詳細を示して拒否する。EASU の中間結果と最終の `scaled` を検査し、旧資源の検査は減らさない。UI は従来どおり出力解像度で後から合成する。HDR／PQ、単独 RCAS、film grain の順序制御は対象外。
+入力は既存の `ColorPipelineBuilder.Build` が要求する `SrgbColor`、または標準 tone の sRGB 表示色で、RGB は0〜1、RGBA は有限でなければならない。両社の SDR 要件に従い tone mapping と OETF の後、UI の前に適用する。範囲外や非有限入力は新方式の出力に非有限 marker を伝播させ、既存の完全有限性候補検査で `PIPELINE_NONFINITE_RESULT` と入力条件の詳細を示して拒否する。EASU の中間結果と最終の `scaled` を検査し、旧資源の検査は減らさない。UI は従来どおり出力解像度で後から合成する。HDR／PQ、単独 RCAS、film grain の順序制御は対象外。AMD の原文が推奨する banding や大きいノイズのない入力は画質上の前提であり、静的な型検査では保証しない。NIS の最初の block では、公式式の signed／unsigned 座標演算に依存した端の sampling が生じうるため、境界の見た目は別途確認する。
 
 指定なし、従来 `Bilinear`／`EdgeAware` の経路と固定 effects shader の認証は変えない。新方式は固定 shader `fsr1-upscale.comp.spv`／`nis-upscale.comp.spv` の hash を照合し、一致しない場合は `GPU_PRESENT_SPATIAL_SHADER_UNSUPPORTED` を返す。新しい shader は SDK の `shaders/` に同梱され、対応する MIT notice と取得元は `notices/` にある。
 
