@@ -505,11 +505,41 @@ public sealed class RenderSceneFrame
     internal sealed class RenderInput
     {
         internal ForwardFrameInput Input { get; }
-        private RenderInput(ForwardFrameInput input) => Input = input;
-        internal static RenderInput Copy(RenderSceneFrame frame,Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null) => new(frame.CopyInput(copyMeshes));
+        private readonly RenderSceneFrame source;
+        private RenderInput(RenderSceneFrame source,ForwardFrameInput input) { this.source=source;Input=input; }
+        internal static RenderInput Copy(RenderSceneFrame frame,Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null) => new(frame,frame.CopyInput(copyMeshes));
         internal void Require(ForwardFrameInput candidate)
         {
             if (!ReferenceEquals(Input, candidate)) throw new RenderContractException("CPU_PREPARATION_INPUT");
+        }
+        // The copied arrays are private to this joined renderer owner. Reuse only a complete
+        // prior validation receipt, after proving the copied mesh metadata and every payload
+        // byte equal to the receipt's private source. Everything else takes the full validator.
+        internal void Validate(ForwardFrameInput candidate)
+        {
+            Require(candidate);
+            var proof=source.cameraProof;var original=source.input.Scene;var scene=candidate.Scene;
+            if(proof is null||!proof.Matches(source.input)||scene.Meshes is null||scene.Instances is null
+                ||scene.Meshes.Length!=original.Meshes.Length||!ReferenceEquals(scene.Camera,original.Camera)
+                ||!ReferenceEquals(scene.DeviceBudget,original.DeviceBudget))
+            {ForwardFrameValidation.Validate(candidate);return;}
+            var matching=new Dictionary<ForwardMesh,bool>(ReferenceEqualityComparer.Instance);
+            for(int i=0;i<scene.Meshes.Length;i++)
+            {
+                var copy=scene.Meshes[i];var prior=original.Meshes[i];if(copy is null||prior is null){ForwardFrameValidation.Validate(candidate);return;}
+                bool same=proof.ReuseMesh(prior)&&copy.Id==prior.Id&&copy.AssetSha256==prior.AssetSha256
+                    &&copy.SourceSymbol==prior.SourceSymbol&&copy.FixedTopologyMotion==prior.FixedTopologyMotion
+                    &&copy.Vertices is not null&&copy.Indices is not null&&prior.Vertices is not null&&prior.Indices is not null
+                    &&MemoryMarshal.AsBytes(copy.Vertices.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(prior.Vertices.AsSpan()))
+                    &&copy.Indices.AsSpan().SequenceEqual(prior.Indices.AsSpan());
+                if(matching.TryGetValue(copy,out bool earlier))matching[copy]=earlier&&same;else matching.Add(copy,same);
+            }
+            var instances=new HashSet<ForwardInstance>(original.Instances,ReferenceEqualityComparer.Instance);
+            bool ReuseMesh(ForwardMesh mesh)=>matching.TryGetValue(mesh,out bool same)&&same;
+            bool ReuseVertices(ForwardInstance instance)=>instances.Contains(instance)
+                &&instance.MeshIndex>=0&&instance.MeshIndex<scene.Meshes.Length
+                &&ReuseMesh(scene.Meshes[instance.MeshIndex])&&proof.ReuseVertices(instance,original);
+            _=ForwardFrameValidation.ValidateOwned(candidate,ReuseVertices,ReuseMesh);
         }
     }
     internal RenderInput CopyForRendering(Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null) => RenderInput.Copy(this,copyMeshes);
