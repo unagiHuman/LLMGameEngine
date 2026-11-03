@@ -119,10 +119,14 @@ internal static partial class LiveShowcaseProgram
                 if(renderScale is null||!float.TryParse(renderScale,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out float scale)
                     ||!float.IsFinite(scale)||scale<.5f||scale>1f)
                     throw new RenderContractException("LIVE_RENDER_SCALE", "specify a finite scale from 0.5 to 1.0");
-                var mode=upscaleMode switch {null or "bilinear"=>RenderSpatialUpscale.Bilinear,"edge"=>RenderSpatialUpscale.EdgeAware,
-                    _=>throw new RenderContractException("LIVE_UPSCALE", "expected bilinear or edge")};
+                var mode=upscaleMode switch {null or "bilinear"=>RenderSpatialUpscale.Bilinear,"edge"=>RenderSpatialUpscale.EdgeAware,"fsr1"=>RenderSpatialUpscale.Fsr1,"nis"=>RenderSpatialUpscale.Nis,
+                    _=>throw new RenderContractException("LIVE_UPSCALE", "expected bilinear, edge, fsr1 or nis")};
                 settings=settings with{RenderWidth=(int)MathF.Round(1920*scale,MidpointRounding.AwayFromZero),RenderHeight=(int)MathF.Round(1080*scale,MidpointRounding.AwayFromZero)};
-                effects=effects with{PresentationUpscale=mode};
+                string? sharpnessText=Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_UPSCALE_SHARPNESS");
+                float sharpness=0.5f;
+                if(sharpnessText is not null&&(!float.TryParse(sharpnessText,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out sharpness)||!float.IsFinite(sharpness)||sharpness<0||sharpness>1))
+                    throw new RenderContractException("LIVE_UPSCALE_SHARPNESS", "expected a finite value from 0 to 1");
+                effects=effects with{PresentationUpscale=mode,PresentationSharpness=sharpness};
             }
             var requestedTensors = RequestedTensorCaptures(options);
             var saveSettings = settings;

@@ -27,6 +27,8 @@ public sealed partial class PipelineDevelopmentSession:IDisposable
         OwnedUiVertex=paths.OwnedUiVertex??SpirvAsset.Read(paths.UiVertex,0),OwnedUiFragment=paths.OwnedUiFragment??SpirvAsset.Read(paths.UiFragment,4)};
     private static RenderPipelineShaderPaths OwnFixed(RenderPipelineShaderPaths paths)=>paths with{
         OwnedEffects=paths.OwnedEffects??SpirvAsset.Read(paths.EffectsCompute,5),
+        OwnedFsr1=paths.OwnedFsr1??(paths.PresentationUpscale==RenderSpatialUpscale.Fsr1?SpirvAsset.Read(paths.Fsr1Compute??Path.Combine(Path.GetDirectoryName(paths.EffectsCompute)!,"fsr1-upscale.comp.spv"),5):null),
+        OwnedNis=paths.OwnedNis??(paths.PresentationUpscale==RenderSpatialUpscale.Nis?SpirvAsset.Read(paths.NisCompute??Path.Combine(Path.GetDirectoryName(paths.EffectsCompute)!,"nis-upscale.comp.spv"),5):null),
         OwnedGeometryValidation=paths.OwnedGeometryValidation??(paths.ColorPipeline?.UsesComputeGeometry==true
             ?SpirvAsset.Read(paths.GeometryValidationCompute??Path.Combine(Path.GetDirectoryName(paths.EffectsCompute)!,DevelopmentPipelinePackage.GeometryValidationName),5):null),
         OwnedTransientValidation=paths.OwnedTransientValidation??(paths.ColorPipeline?.Buffers.Any(b=>b.Lifetime==RenderResourceLifetime.FrameTransient)==true
