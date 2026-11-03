@@ -202,3 +202,5 @@ VolumetricCloudLightingLutAuthoring.Buildで、雲自身の太陽側RGB透過率
 2026-11-01：Shader IR writerがsurface resource付きschema 14／15／19を出力できる一方、readerが拒否していた不一致を修正。別process往復・2出力のCPU参照と生成source／cache key、旧保存IR18件と固定goldenを確認。[進捗](../shader-surface-schema-progress.md)。
 
 2026-11-01：水面colour Half再構成のα丸め超過を修正。入力値域の検査を維持し、frame 0の有限性とレンズを小水面で実GPU確認。[進捗](../water-surface-low-resolution-progress.md)。
+
+2026-11-03：GPU presentation に明示 opt-in の内部解像度と bilinear／edge-aware 空間拡大を追加。UI は出力解像度、既定の固定 extent と History 契約は維持。[進捗](../gpu-presentation-upscale-progress.md)。

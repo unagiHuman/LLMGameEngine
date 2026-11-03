@@ -28,9 +28,14 @@ public sealed unsafe partial class ForwardRenderer
             _transientBufferIds.Count,_transientPhysicalBuffers,_transientSavedAllocationBytes,
             _transientBufferIds.Count==0?"":_finiteValidationShaderHash,_transientAllocations.ToArray()){InlineFiniteScans=_inlineTransientValidationIds.Count};
     }
-    private string[] FiniteOutputIds()=> (_pipelinePaths!.ColorPipeline is {} plan
-        ?plan.Passes.SelectMany(p=>p.Kind=="image"?[ImagePackingResource(plan.Images.Single(i=>i.Resource==p.Output).Id)]:p.OutputResources).Prepend("extracted").Concat(plan.Deferred?.Outputs.Values.Select(o=>o.ResourceId)??[]).Concat(plan.Deferred?.Layers.Values.Select(layer=>layer.ColorResourceId)??[])
-        :new[]{"extracted","tone"}).Distinct(StringComparer.Ordinal).ToArray();
+    private string[] FiniteOutputIds()
+    {
+        var ids=_pipelinePaths!.ColorPipeline is {} plan
+            ?plan.Passes.SelectMany(p=>p.Kind=="image"?[ImagePackingResource(plan.Images.Single(i=>i.Resource==p.Output).Id)]:p.OutputResources).Prepend("extracted").Concat(plan.Deferred?.Outputs.Values.Select(o=>o.ResourceId)??[]).Concat(plan.Deferred?.Layers.Values.Select(layer=>layer.ColorResourceId)??[])
+            :new[]{"extracted","tone"};
+        if(_pipelinePaths.PresentationUpscale is not null&&_pipelineSettings is {} s&&(s.RenderWidth!=s.OutputWidth||s.RenderHeight!=s.OutputHeight))ids=ids.Append("scaled");
+        return ids.Distinct(StringComparer.Ordinal).ToArray();
+    }
 
     private void PrepareTransientReuseProduct()
     {

@@ -128,7 +128,25 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if(pipelinePaths?.AuthoredPost is {} legacyPost&&legacyPost.Manifest.BindingAbi!=PostShaderPackage.Abi)throw new RenderContractException("POST_PIPELINE_ABI");
         if(pipelinePaths?.ColorPipeline is not null&&pipelinePaths.AuthoredPost is not null)throw new RenderContractException("COLOR_PLAN_POST_CONFLICT");
         if(pipelinePaths?.ColorPipeline?.Composition is not null&&model is not null)throw new RenderContractException("TARGET_NEURAL_COMPOSITION_UNSUPPORTED");
-        if(gpuPresentation){if(model is not null)throw new RenderContractException("GPU_PRESENT_NEURAL_UNSUPPORTED");if(settings is not null)(settings with{RenderWidth=256,RenderHeight=256,OutputWidth=256,OutputHeight=256}).Validate();_renderWidth=1920;_renderHeight=1080;if(settings is not null&&(settings.RenderWidth!=1920||settings.RenderHeight!=1080||settings.OutputWidth!=1920||settings.OutputHeight!=1080))throw new RenderContractException("GPU_PRESENT_EXTENT");}else settings?.Validate();_pipelineSettings=settings;_pipelinePaths=pipelinePaths;_hardwareSrgbTextures=paths.HardwareSrgbTextures;
+        if(gpuPresentation)
+        {
+            if(model is not null)throw new RenderContractException("GPU_PRESENT_NEURAL_UNSUPPORTED");
+            if(settings is not null)(settings with{RenderWidth=256,RenderHeight=256,OutputWidth=256,OutputHeight=256}).Validate();
+            _renderWidth=1920;_renderHeight=1080;
+            if(pipelinePaths?.PresentationUpscale is {} upscale)
+            {
+                if(!Enum.IsDefined(upscale))throw new RenderContractException("GPU_PRESENT_UPSCALE_MODE");
+                if(settings is null)throw new RenderContractException("GPU_PRESENT_UPSCALE_SETTINGS_REQUIRED");
+                if(settings.OutputWidth!=1920||settings.OutputHeight!=1080)throw new RenderContractException("GPU_PRESENT_OUTPUT_EXTENT", "output must be 1920x1080");
+                if(settings.RenderWidth<960||settings.RenderHeight<540||settings.RenderWidth>1920||settings.RenderHeight>1080)
+                    throw new RenderContractException("GPU_PRESENT_RENDER_EXTENT", "render axes must be 960..1920 by 540..1080");
+                if(Math.Abs((long)settings.RenderWidth*1080-(long)settings.RenderHeight*1920)>1920)
+                    throw new RenderContractException("GPU_PRESENT_RENDER_ASPECT", "render must match 16:9 within one pixel");
+            }
+            else if(settings is not null&&(settings.RenderWidth!=1920||settings.RenderHeight!=1080||settings.OutputWidth!=1920||settings.OutputHeight!=1080))throw new RenderContractException("GPU_PRESENT_EXTENT");
+        }
+        else { if(pipelinePaths?.PresentationUpscale is not null)throw new RenderContractException("GPU_PRESENT_UPSCALE_ONLY");settings?.Validate(); }
+        _pipelineSettings=settings;_pipelinePaths=pipelinePaths;_hardwareSrgbTextures=paths.HardwareSrgbTextures;
         if(model is not null&&(settings is null||pipelinePaths?.NeuralCompute is null||settings.RenderWidth>256||settings.RenderHeight>256||settings.OutputWidth!=settings.RenderWidth*2||settings.OutputHeight!=settings.RenderHeight*2))throw new RenderContractException("NEURAL_PIPELINE_SHAPE");_neuralModel=model;
         if(settings is not null){_renderWidth=(uint)settings.RenderWidth;_renderHeight=(uint)settings.RenderHeight;}
         if(pipelinePaths?.ColorPipeline is {} general)
