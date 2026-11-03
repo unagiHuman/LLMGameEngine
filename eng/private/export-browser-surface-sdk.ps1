@@ -5,6 +5,9 @@ function Export-BrowserSurfaceSdkPayload {
     $taskSurfaceFixed=Join-Path $taskSurfaceStage 'fixed'
     & (Join-Path $taskRoot 'eng/build-pipeline-shaders.ps1') -OutputDirectory $taskSurfaceFixed
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/effects.comp.spv') 'shaders/effects.comp.spv'
+    Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/fsr1-upscale.comp.spv') 'shaders/fsr1-upscale.comp.spv'
+    Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/nis-upscale.comp.spv') 'shaders/nis-upscale.comp.spv'
+    foreach($taskSpatial in @('amd-fidelityfx-fsr1-1.0.2','nvidia-image-scaling-1.0.3')){foreach($taskFile in @('LICENSE.md','provenance.json')){Copy-SdkFile (Join-Path $taskRoot ('third_party/'+$taskSpatial+'/'+$taskFile)) ('notices/'+$taskSpatial+'/'+$taskFile)}}
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/hdr-alpha.frag.spv') 'shaders/hdr-alpha.frag.spv'
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/hdr-alpha.frag.spv.reflection.json') 'shaders/hdr-alpha.frag.spv.reflection.json'
     # Select the RID-less Cook locks for the entire project closure, preserving the normal AOT locks.

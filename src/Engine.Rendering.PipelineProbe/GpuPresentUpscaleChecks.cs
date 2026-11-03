@@ -85,6 +85,44 @@ internal static partial class Program
                 Check("upscale-height-only-edge",!frame.ColorRgba.SequenceEqual(heightBilinear),"The explicit edge mode is also used when only height differs.");
                 verticalEdge.Dispose();teardowns.Add(verticalEdge.Resources());
             }
+            foreach(var mode in new[]{RenderSpatialUpscale.Fsr1,RenderSpatialUpscale.Nis})
+            {
+                string label=mode==RenderSpatialUpscale.Fsr1?"fsr1":"nis";
+                var chosen=currentEffects with{PresentationUpscale=mode,PresentationSharpness=.5f};
+                using var renderer=new ForwardRenderer(paths,small,chosen,gpuPresentation:true);
+                var frame=renderer.CapturePipeline(input);renderer.ValidatePipelineFiniteOutputs();
+                var tone=renderer.ReadPipelineTensor("tone");var scaled=renderer.ReadPipelineTensor("scaled");
+                Check(label+"-shape-finite",frame.ColorRgba.Length==1920*1080*4&&scaled.Length==1920*1080*4&&scaled.All(float.IsFinite),"Output is finite at the output extent.");
+                File.WriteAllBytes(Path.Combine(output,label+"-tone.f32"),System.Runtime.InteropServices.MemoryMarshal.AsBytes(tone.AsSpan()).ToArray());
+                File.WriteAllBytes(Path.Combine(output,label+"-scaled.f32"),System.Runtime.InteropServices.MemoryMarshal.AsBytes(scaled.AsSpan()).ToArray());
+                if(mode==RenderSpatialUpscale.Fsr1){var easu=renderer.ReadPipelineTensor("fsr-easu");File.WriteAllBytes(Path.Combine(output,label+"-easu.f32"),System.Runtime.InteropServices.MemoryMarshal.AsBytes(easu.AsSpan()).ToArray());}
+                var uiInput=input with{Ui=[new(0,0,.25f,.25f,new(0,1,0,1))]};var uiFrame=renderer.CapturePipeline(uiInput).ColorRgba;
+                Check(label+"-ui-output-resolution",uiFrame[0]==0&&uiFrame[1]==255&&uiFrame[2]==0,"UI is composed after spatial reconstruction at output extent.");
+                var previous=renderer.CapturePipeline(input).ColorRgba;
+                foreach(float bad in new[]{-.01f,1.01f,float.NaN,float.PositiveInfinity})
+                {
+                    bool rejected=false;
+                    try{using var invalid=new ForwardRenderer(paths,small,chosen with{PresentationSharpness=bad},gpuPresentation:true);}
+                    catch(RenderContractException ex)when(ex.Code=="GPU_PRESENT_UPSCALE_SHARPNESS"){rejected=true;}
+                    Check(label+"-sharpness-"+bad,rejected,"Out-of-range sharpness is rejected.");
+                    Check(label+"-old-owner-"+bad,renderer.CapturePipeline(input).ColorRgba.SequenceEqual(previous),"Old owner remains intact.");
+                }
+                renderer.Dispose();teardowns.Add(renderer.Resources());
+            }
+            var badGraph=new ShaderGraphBuilder();
+            var badProgram=badGraph.Build("spatialBadRange",badGraph.Constant(new Vector4(1.5f,.25f,.5f,1),ShaderSemantic.SrgbColor));
+            var badPackage=CookSampling(Path.GetDirectoryName(old)!,output,"spatial-bad-range",badProgram);
+            var builder=new ColorPipelineBuilder();var encoded=builder.ToneMap("encode",builder.SceneColor);
+            var badPlan=builder.Build(builder.Shader("bad-range",encoded,badPackage));
+            foreach(var mode in new[]{RenderSpatialUpscale.Fsr1,RenderSpatialUpscale.Nis})
+            {
+                using var candidate=new ForwardRenderer(paths,small,currentEffects with{ColorPipeline=badPlan,PresentationUpscale=mode},gpuPresentation:true);
+                candidate.CapturePipeline(input);bool rejected=false;
+                try{candidate.ValidatePipelineFiniteOutputs();}
+                catch(RenderContractException error)when(error.Code.StartsWith("PIPELINE_NONFINITE_RESULT: resource=",StringComparison.Ordinal)&&error.Message.Contains("[0,1]",StringComparison.Ordinal)){rejected=true;}
+                Check(mode+"-bad-input-range",rejected,"Spatial input outside the documented sRGB range is rejected with an informative diagnostic.");
+                candidate.Dispose();teardowns.Add(candidate.Resources());
+            }
             Check("upscale-resources",teardowns.All(t=>t.Live==0&&t.AllocationBytes==0&&t.Created==t.Destroyed),"All fixture owners reclaimed.");
             File.WriteAllText(Path.Combine(output,"checks.json"),JsonSerializer.Serialize(Checks.ToArray(),PipelineJson.Default.PipelineCheckArray));
             return 0;

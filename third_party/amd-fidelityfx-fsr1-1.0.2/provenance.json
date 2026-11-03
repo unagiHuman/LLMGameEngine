@@ -1,0 +1,17 @@
+{
+  "repository": "https://github.com/GPUOpen-Effects/FidelityFX-FSR",
+  "tag": "v1.0.2",
+  "commit": "a21ffb8f6c13233ba336352bdff293894c706575",
+  "license": "MIT",
+  "sourceFiles": [
+    {
+      "file": "ffx_fsr1.h",
+      "sha256": "93c3922362ea7fc99cbcc698ca30c98de4f8c246d1fbb0b09e015ddef38ce3a5"
+    },
+    {
+      "file": "ffx_a.h",
+      "sha256": "f60e2722fcd13989523b9164d776ab382b3692791767f3bf8bb19967f763f3fb"
+    }
+  ],
+  "note": "32-bit EASU and RCAS, plus the float approximation concepts attributed to Michal Drobot."
+}

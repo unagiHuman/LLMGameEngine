@@ -136,6 +136,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(pipelinePaths?.PresentationUpscale is {} upscale)
             {
                 if(!Enum.IsDefined(upscale))throw new RenderContractException("GPU_PRESENT_UPSCALE_MODE");
+                if(upscale is RenderSpatialUpscale.Fsr1 or RenderSpatialUpscale.Nis && (!float.IsFinite(pipelinePaths.PresentationSharpness)||pipelinePaths.PresentationSharpness<0||pipelinePaths.PresentationSharpness>1))
+                    throw new RenderContractException("GPU_PRESENT_UPSCALE_SHARPNESS", "expected a finite value from 0 to 1");
                 if(settings is null)throw new RenderContractException("GPU_PRESENT_UPSCALE_SETTINGS_REQUIRED");
                 if(settings.OutputWidth!=1920||settings.OutputHeight!=1080)throw new RenderContractException("GPU_PRESENT_OUTPUT_EXTENT", "output must be 1920x1080");
                 if(settings.RenderWidth<960||settings.RenderHeight<540||settings.RenderWidth>1920||settings.RenderHeight>1080)
