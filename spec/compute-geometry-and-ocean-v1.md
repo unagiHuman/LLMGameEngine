@@ -110,3 +110,7 @@ owned packageにはCompute製品と`geometry-validate.comp.spv` guard製品を�
 |`OCEAN_TIME_DOMAIN`|helperのTime範囲外|
 
 FFT spectrum、透明／屈折、泡、岸・深度との相互作用、前frame変形Motion、underwater、LOD／tessellation、流れ・浮力Simulation、Console／SDKの完全制作統合、他Target、一般品質・長期60FPSは後続。
+
+## 網目の外側への続き（2026-11-06）
+
+有限の網目の外に水面を続ける `OceanFarFieldAuthoring` は [水面を水平線までつなぐ v1](ocean-far-field-v1.md) を参照する。物体の陰で波を弱める場は [物体で波が弱まる場 v1](world-obstacle-field-v1.md)。
