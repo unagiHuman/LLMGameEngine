@@ -65,6 +65,9 @@ internal static partial class Program
         if(args.Length>0&&args[0]=="coastal-runup-gpu")return CoastalRunupGpuRun(args[1..]);
         if(args.Length>0&&args[0]=="water-foam-detail-gpu")return FoamDetailGpuRun(args[1..]);
         if(args.Length==1&&args[0]=="world-terrain-height-api")return WorldTerrainHeightApiRun();
+        if(args.Length==1&&args[0]=="world-obstacle-field-api")return WorldObstacleFieldApiRun();
+        if(args.Length>0&&args[0]=="world-obstacle-field-gpu")return WorldObstacleFieldGpuRun(args[1..]);
+        if(args.Length>0&&args[0]=="ocean-far-field-gpu")return OceanFarFieldGpuRun(args[1..]);
         if(args.Length==1&&args[0]=="water-optical-diagnostic-api")return WaterOpticalDiagnosticRun();
         if(args.Length==1&&args[0]=="ocean-spectrum-api")return OceanSpectrumRun();
         if(args.Length==1&&args[0]=="water-foam-detail-api")return WaterFoamDetailApiRun();
