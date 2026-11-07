@@ -2,7 +2,15 @@ using System.Numerics;
 
 namespace Engine.Rendering;
 
-/// <summary>Explicit approximation. An unmatched full-resolution surface receives identity transport.</summary>
+/// <summary>What a full-resolution surface receives when none of its four reduced taps passes the
+/// depth test. Identity (default) keeps the original contract: no transport. SameClassDepthBlend blends
+/// the taps of the same Depth class (geometry or background) by inverse view-depth distance, so between
+/// two taps of one column the result is linear in view depth. Geometry and background never mix; a
+/// surface without any same-class tap still receives identity.</summary>
+public enum VolumeTransportUnmatchedPolicy { Identity = 0, SameClassDepthBlend = 1 }
+
+/// <summary>Explicit approximation. By default an unmatched full-resolution surface receives identity transport;
+/// see <see cref="VolumeTransportUnmatchedPolicy"/>.</summary>
 public sealed record VolumeTransportResolutionOptions
 {
     public int DownsampleLevel { get; init; } = 2;
@@ -10,14 +18,18 @@ public sealed record VolumeTransportResolutionOptions
     /// <summary>Explicit named two-output Compute: evaluate S and T once on one typed graph.
     /// False retains the former two-dispatch recipe and its saved single-output products.</summary>
     public bool UseComputePair { get; init; }
+    /// <summary>Reconstruction of a surface whose four taps all fail the depth test. Default Identity.</summary>
+    public VolumeTransportUnmatchedPolicy Unmatched { get; init; }
     internal int? OwnedDownsampleLevel { get; init; }
     public void Validate()
     {
         if (DownsampleLevel is < 0 or > 3) throw new RenderContractException("VOLUME_RESOLUTION_LEVEL");
         if (!float.IsFinite(RelativeDepthTolerance) || RelativeDepthTolerance is < 0f or > 1f)
             throw new RenderContractException("VOLUME_RESOLUTION_DEPTH_TOLERANCE");
+        if (!Enum.IsDefined(Unmatched)) throw new RenderContractException("VOLUME_RESOLUTION_UNMATCHED_POLICY");
     }
 }
+/// <summary>WeightSum is the strict depth-tested weight; under SameClassDepthBlend an unmatched surface reports its blend weight instead.</summary>
 public sealed record VolumeTransportUpsampleResult(ShaderAtmosphereAerialResult Transport,
     ShaderExpr<ShaderFloat> WeightSum, ShaderExpr<ShaderBool> Valid);
 
@@ -65,12 +77,23 @@ public static class VolumeTransportShader
              new("tapViewZ", ShaderValueType.Float), new("tolerance", ShaderValueType.Float), new("bilinear", ShaderValueType.Float)],
             "(all((asuint(float4(z,tapZ,viewZ,tapViewZ))&2139095040)!=2139095040)&&z>=0.0&&z<=1.0&&tapZ>=0.0&&tapZ<=1.0?"
             + "((z==1.0)!=(tapZ==1.0)?0.0:(z==1.0||abs(viewZ-tapViewZ)<=tolerance*max(max(abs(viewZ),abs(tapViewZ)),0.01)?bilinear:0.0)):asfloat(2143289344))");
+        bool blend = options.Unmatched == VolumeTransportUnmatchedPolicy.SameClassDepthBlend;
+        // Same class and finite checks as volumeLowWeight; weight 1/(|dz| + 0.001*max(|viewZ|,0.01)).
+        if (blend) Native(g, "volumeLowBlendWeight", ShaderValueType.Float,
+            [new("z", ShaderValueType.Float), new("tapZ", ShaderValueType.Float), new("viewZ", ShaderValueType.Float),
+             new("tapViewZ", ShaderValueType.Float)],
+            "(all((asuint(float4(z,tapZ,viewZ,tapViewZ))&2139095040)!=2139095040)&&z>=0.0&&z<=1.0&&tapZ>=0.0&&tapZ<=1.0?"
+            + "((z==1.0)!=(tapZ==1.0)?0.0:1.0/(abs(viewZ-tapViewZ)+0.001*max(abs(viewZ),0.01))):asfloat(2143289344))");
         var extent = g.Call<ShaderFloat2>("volumeLowExtent", Source,
             ShaderValue.From(RenderViewShader.TexelSize(g)), ShaderValue.From(g.Constant((float)(1 << options.DownsampleLevel))));
         var viewZ = RenderViewShader.Reconstruct(g, uv, currentDepth).ViewDepth;
         var sumS = g.Constant(Vector3.Zero, ShaderSemantic.LinearColor);
         var sumT = g.Constant(Vector3.Zero);
         var weightSum = g.Constant(0f);
+        // Created only under SameClassDepthBlend so the Identity graph has no extra nodes.
+        ShaderExpr<ShaderFloat3>? blendS = blend ? g.Constant(Vector3.Zero, ShaderSemantic.LinearColor) : null;
+        ShaderExpr<ShaderFloat3>? blendT = blend ? g.Constant(Vector3.Zero) : null;
+        ShaderExpr<ShaderFloat>? blendSum = blend ? g.Constant(0f) : null;
         for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++)
         {
             var offset = g.Constant(new Vector2(x, y));
@@ -82,9 +105,28 @@ public static class VolumeTransportShader
             var spatial = g.Call<ShaderFloat>("volumeLowBilinear", Source, ShaderValue.From(uv), ShaderValue.From(extent), ShaderValue.From(offset));
             var weight = g.Call<ShaderFloat>("volumeLowWeight", Source, ShaderValue.From(currentDepth), ShaderValue.From(tapZ),
                 ShaderValue.From(viewZ), ShaderValue.From(tapViewZ), ShaderValue.From(g.Constant(options.RelativeDepthTolerance)), ShaderValue.From(spatial));
-            sumS = g.Add(sumS, g.Scale(VolumeFogShader.LinearRadiance(g, g.Rgb(s)), weight));
-            sumT = g.Add(sumT, g.Scale(g.Call<ShaderFloat3>("volumeLowUnitRgb", Source, ShaderValue.From(t)), weight));
+            // Keep the Identity-policy expression order unchanged (same generated shader).
+            var tapS = VolumeFogShader.LinearRadiance(g, g.Rgb(s));
+            sumS = g.Add(sumS, g.Scale(tapS, weight));
+            var tapT = g.Call<ShaderFloat3>("volumeLowUnitRgb", Source, ShaderValue.From(t));
+            sumT = g.Add(sumT, g.Scale(tapT, weight));
             weightSum = g.Add(weightSum, weight);
+            if (blend)
+            {
+                var fallback = g.Call<ShaderFloat>("volumeLowBlendWeight", Source, ShaderValue.From(currentDepth), ShaderValue.From(tapZ),
+                    ShaderValue.From(viewZ), ShaderValue.From(tapViewZ));
+                blendS = g.Add(blendS!.Value, g.Scale(tapS, fallback));
+                blendT = g.Add(blendT!.Value, g.Scale(tapT, fallback));
+                blendSum = g.Add(blendSum!.Value, fallback);
+            }
+        }
+        if (blend)
+        {
+            // Only a surface with no strict tap uses the blend; strict surfaces keep the Identity-policy result.
+            var strict = g.Less(g.Constant(1e-8f), weightSum);
+            sumS = g.Select(strict, sumS, blendS!.Value);
+            sumT = g.Select(strict, sumT, blendT!.Value);
+            weightSum = g.Select(strict, weightSum, blendSum!.Value);
         }
         var valid = g.Less(g.Constant(1e-8f), weightSum);
         var denominator = g.Max(weightSum, g.Constant(1e-8f));

@@ -77,6 +77,20 @@ geometryのViewDepth相対差が `RelativeDepthTolerance` を超えるtapも除�
 正規化値とweightのfinite検査を通してからunit範囲へ閉じる。weightゼロのidentityもその検査後に選び、NaNをclampやfallbackで隠さない。
 
 一致tapが無い場合は**identity S0/T1**。背景の雲・霧を手前へ混ぜる漏れを抑える代わりに、細い形状の霧や雲が欠けることがある。
+
+### 一致tapが無い画素の扱い（`Unmatched`、2026-11-07追加）
+
+`VolumeTransportResolutionOptions.Unmatched` で選ぶ。既定 `Identity` は上の契約のままで、生成Shaderも変えない。
+`SameClassDepthBlend` は、4tapとも深さ検査に落ちた画素だけ、同じDepth class（geometryか背景）のtapを
+`1/(|viewZ-tapViewZ| + 0.001*max(|viewZ|,0.01))` で重み付けして混ぜる。縦に並んだ2tapの間では、ViewDepthについての直線補間になる。
+geometryと背景は混ぜない。同classのtapが1つも無い画素（背景の前の細い形状など）は、引き続きidentity。
+深さ検査に通るtapが1つでもある画素は、既定と同じ結果になる。
+
+- 用途：低い視点から遠い水面・地面を見ると、低解像度の1行ごとにViewDepthが許容差を超えて変わる。既定では行全体がidentityになり、霧の抜けた横縞が出る（tidal-coveで確認、許容差を10%に広げても残った）。
+- 代償：深さの大きく違う同classの面（手前の柱と奥の壁など）の境では、奥の霧が手前へ少し混ざり得る。
+- `VolumeTransportUpsampleResult.WeightSum` は、blendを使った画素ではblendの重みの和を返す。
+- 確認：`volume-resolution-gpu-probe` の `level2-blend`。手前の板の前に置いた1列の柱（4tapとも同class・深さ不一致）12画素がblendを受け、CPUの独立計算と一致。背景の前の細い柱はidentityのまま。既定policyの既存checkは変更なしで通過。
+- 未確認：WebGPU（既定policyの経路のみ従来どおり検証済み）、NativeAOT。
 全解像度raymarch fallbackやTemporalはこのv1に含めない。
 解像度level0で比較し、品質上必要なら低解像度APIのlevelを下げる／直接経路を選ぶ。
 

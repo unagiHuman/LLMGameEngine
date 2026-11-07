@@ -91,6 +91,7 @@ internal static partial class Program
         Reject("atmosphere-low-direction", () => AtmosphereSkyViewShader.ReferenceCoordinate(frame, Vector3.Zero, 16, 32));
         Reject("atmosphere-low-resolution", () => (new VolumeTransportResolutionOptions { DownsampleLevel = 4 }).Validate());
         Reject("atmosphere-low-depth-policy", () => (new VolumeTransportResolutionOptions { RelativeDepthTolerance = float.NaN }).Validate());
+        Reject("volume-low-unmatched-policy", () => (new VolumeTransportResolutionOptions { Unmatched = (VolumeTransportUnmatchedPolicy)2 }).Validate());
     }
 
     private static ShaderAtmosphereGpuFrame LowCheckFrame(ShaderGraphBuilder g, AtmosphereModel model)
