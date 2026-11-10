@@ -31,16 +31,16 @@ internal static class SurfaceGameCook
         string S(string p)=>Path.Combine(shaders,p);
         var paths=new ForwardShaderPaths(S("forward.vert.spv"),S("forward.frag.spv"),S("shadow.vert.spv"),S("ui.vert.spv"),S("ui.frag.spv"),S("forward.frag.spv.reflection.json"));
         string sdkManifest=Path.Combine(Path.GetDirectoryName(shaders)!,"binary-sdk.json");
-        string? dependencies=File.Exists(sdkManifest)?SurfaceCookReuse.Dependencies(sdkManifest,compiler,root,shaders):null;
+        SurfaceCookStaticInputs? dependencies=File.Exists(sdkManifest)?SurfaceCookReuse.Dependencies(sdkManifest,compiler,root,shaders):null;
         void RecheckInputs()
         {
             if(sourcePlan!=SurfaceCookReuse.FileHash(planPath)||sourceScene!=SurfaceCookReuse.FileHash(scenePath)||dependencies is not null&&dependencies!=SurfaceCookReuse.Dependencies(sdkManifest,compiler,root,shaders))
                 throw new IOException("GAME_COOK_INPUT_CHANGED: inputs changed during Cook; previous generation remains unchanged.");
         }
-        string? key;
+        SurfaceCookKeyInputs? key;
         {
         using var probe=new ForwardRenderer(paths with{MaterialPackage=MaterialShaderPackage.Load(S("material-default/package.json"))});
-        key=dependencies is null?null:SurfaceCookReuse.Key(plan.Sha256,scene.Sha256,dependencies,probe);
+        key=dependencies is null?null:SurfaceCookReuse.Inputs(plan.Sha256,scene.Sha256,dependencies,probe);
         if(previous is not null&&key is null)Console.Error.WriteLine("GAME_COOK_REUSE_MISS: SDK manifest unavailable; performing a new Cook.");
         if(previous is not null&&key is not null&&SurfaceCookReuse.TryCopy(previous,output,key,plan.Sha256,scene.Sha256)){RecheckInputs();return;}
         Directory.CreateDirectory(output);

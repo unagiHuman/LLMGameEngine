@@ -144,4 +144,21 @@ For a shader/scene-only change use `cook-game.ps1 -Project <game> -OutputDirecto
 
 Daily `check-game.ps1` / Build or capture `summary.json` is not a distribution receipt. For delivery, publish NativeAOT and run the game's complete verification and archive checks, including the original audit, input and post-ZIP comparisons; do not use daily checks as a substitute. A game must supply its own full validation and packaging scripts; for Coastal Shallows these are `build-product.ps1`, `verify.ps1`, and `package-zip.ps1`. This SDK does not certify arbitrary game-specific validation.
 
+`package-game.ps1 -ProductDirectory <product> -Receipt <receipt> -OutputZip <new-zip> -FullValidationScript <adapter.ps1> -PackageVerificationScript <adapter.ps1>` is a distribution entry. It rejects daily receipts before either adapter runs. It requires a game-owned receipt with `receiptKind: distribution-validation`, `distributionValidated: true`, `status: passed` and the matching absolute `productDirectory`, followed by both mandatory game-owned adapters. The full-validation adapter receives `-ProductDirectory`; the package adapter receives `-ProductDirectory` and `-OutputZip`. Each adapter must exit nonzero for every failed original audit, input, archive or post-ZIP test. Existing game scripts may need adapters that inspect their result JSON as well as exit codes; for example, Coastal Shallows' scripts write pass fields and cannot be treated as passing solely on exit code. Receipt fields are not a security signature or a substitute for those checks; the SDK does not create a general distribution receipt.
+
 Cook diagnostics: `ShaderDevelopmentCooker.CacheHits` counts in-process memory hits; `PersistentCacheHits`, `PersistentCacheMisses`, `PersistentCacheWriteFailures` and `PersistentCacheLastDiagnostic` report the separate disk cache. `InspectCpuWork()` also reports compiler starts and time. Compatibility disk-cache files are bounded to 1 MiB each; a larger product is cooked normally when it cannot be cached. An explicitly budgeted `ShaderCookCacheBudget` can be selected when the game's declared limits allow it; it does not alter the compatibility default or skip product validation.
+
+For example, a game that explicitly accepts up to 2 MiB per cache file can opt in without changing the compatibility default:
+
+```csharp
+var cacheBudget = new ShaderCookCacheBudget(
+    fileBytes: 2 * 1024 * 1024, entryBytes: 32L << 20,
+    memoryBytes: 64L << 20, persistentBytes: 256L << 20,
+    memoryEntries: 32, persistentEntries: 256);
+using var cooker = new ShaderDevelopmentCooker(engineRoot, newCookDirectory,
+    persistentCacheDirectory, ShaderCookReflectionEncoding.CompilerJson, cacheBudget);
+```
+
+Use a new Cook output directory for each generation and a persistent cache directory owned by the game. Explicit budgets can retire old cache entries; returned products keep their ownership. The file, entry, memory and disk budgets must satisfy `ShaderCookCacheBudget`'s validation, and this only allows caching a larger product; it does not change Shader input or device limits.
+
+`GAME_COOK_REUSE_KEY` reports the previous and current component hashes (not their underlying values). Receipts from before component diagnostics have no component hashes and conservatively cause a new Cook.
