@@ -10,4 +10,11 @@
 
 B と新規ゲームの変更→撮影、Shader Cook、起動、NativeAOT と配布向け検証を各1回ずつ計測。新規 game の統合 NativeAOT は長い作業 path で失敗し、短い path・SDK参照の別診断では成功。B の初回 ZIP は計測 fixture の名前違いで失敗、修正後に元の全検査を通過。最初の B 3系列の事前 CPU 採取は不備で復元不能、失敗・単回値・監視負荷と cache 条件を含む詳細は共通 root の `artifacts/engine-speed-parts-integration/I2/report.md`。B の水平境界・画質は引き続き未受理。
 
-engine への統合、push、SDK の公開は行っていない。
+## I3 と Backlog
+
+engine への反映・公開結果と公開 SDK の短いパスでの NativeAOT 検証は、共通rootの `artifacts/engine-speed-parts-integration/I3/report.md` を参照。
+
+- B の View 7 の水平境界は package に追随するが、その中の原因・画質は未受理。
+- 新規 game のロジック変更は Scene の key 不一致で再 Cook し、I2 単回で34.85秒。Scene identity の分離と export／Build の短縮を検討する。
+- I2 の深い game では NativeAOT DLL への未正規化参照が基点256文字／統合261文字。game 側の深い配置は共通で、SDK の公開版と I1 の隔離版の置き場所の差が5文字。長い相対参照の正規化・短縮による限界の緩和は別工程で検討し、この工程では SDK を変更しない。
+- WebGPU Shader cache の総容量・件数の自動退役、既定 Forward template の GPU2、GPU2 overlay・動く方向光の影は別工程。

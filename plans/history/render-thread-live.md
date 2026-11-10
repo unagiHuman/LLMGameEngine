@@ -1,5 +1,7 @@
 # render-thread-live の作業履歴
 
+2026-11-11：[CPU／GPUフレーム重複の統合](../engine-frame-overlap-progress.md)。B／tidal-coveでGPU2 timestampの重なりと単回時間を確認。旧B GPU2非対応、平均16.7msと長期60FPSは未達。条件・負荷欠測は共通rootのI2報告、反映・公開はI3報告を参照。
+
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
 2026-11-10：[CPU／GPUフレーム重複・区切り1](plans/engine-frame-overlap-progress.md)。既存GPU2とSDK同期経路、frame検査・資源寿命を調査し、代表条件を測定して次工程案を提示。本体変更・engine統合・SDK公開は行わない。

@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-11：[標準部品と速度の統合](../engine-standard-parts-profile-tonemap-progress.md)。既定画像を保持しB近景境界はpackageに追随すると確認、原因と画質は未受理。反映・公開は共通rootのI3報告を参照。
+
 2026-11-11：[速度と標準部品の統合 I2](../engine-speed-parts-integration-progress.md)。B／tidal-cove の単回描画・試行時間と配布検証を記録。B旧GPU2非対応、事前負荷の一部欠測・NativeAOT長パス失敗・ZIP fixture失敗を保持、60FPS・画質未受理。
 
 2026-11-11：[速度と標準部品の統合 I1](../engine-speed-parts-integration-progress.md)。隔離 branch で3系統を統合し GPU2 cache と代表 GPU／SDK 経路を確認。B 近景の水平境界は未受理、時間測定・engine 反映・公開は未実施。

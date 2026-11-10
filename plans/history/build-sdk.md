@@ -1,3 +1,5 @@
+2026-11-11：[速度と標準部品の統合](../engine-speed-parts-integration-progress.md)。cache・Cook再利用・日常／配布入口の代表計測とB完全検証を記録。深いパスのNativeAOT失敗と短いパスの診断、反映・公開結果は共通rootのI2／I3報告を参照。
+
 2026-11-11：[SDK試行時間 区切り2c](../engine-sdk-iteration-speed-progress.md)。ゲーム所有native／WebGPU Shader cache、logic変更で全hit、Shader変更で各1 miss、cacheあり／なし出力一致と破損拒否を確認。WebGPU総量の自動退役は未実装。詳細は共通rootの専用報告へ。engine merge、push、SDK公開なし。
 
 2026-11-11：[SDK試行時間 区切り2b](../engine-sdk-iteration-speed-progress.md)。Cook入力のhash差分を診断し、Scene identityの出力依存を確認。Bは明示cache予算で再Cook 14 hit、日常receiptは新配布入口で拒否。履歴・残件は共通rootの専用報告へ。engine merge、push、SDK公開なし。

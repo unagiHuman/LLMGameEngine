@@ -1,5 +1,9 @@
 # SDK試行時間の区切り1
 
+## 2026-11-11：統合 I1／I2
+
+3系統を統合し、GPU2 local window に package・device・driver を照合する明示 pipeline cache を接続。破損・不一致、失敗時の旧 owner／History 保持を CoreCLR／NativeAOT で確認した。Bの単回計測では旧／統合のロジック変更から撮影13.77／14.22秒、Shader変更から撮影48.35／45.13秒。生成ゲームのロジック変更では Scene key 不一致で再 Cook、Shader cache は全 hit だったが34.85秒。比較条件・負荷の欠測・失敗原本は共通rootの `artifacts/engine-speed-parts-integration/I2/report.md`、反映・公開は `I3/report.md` を参照。Scene identity と authoring／Build の短縮、WebGPU cache 総量管理は継続。
+
 ## 2026-11-11：区切り2c
 
 browser-surfaceの通常Cookにゲーム所有 `.cache/shader` を接続し、nativeの既存互換 `ShaderCookCacheBudget` とWebGPUの既存内容hash cacheを利用する。完全世代の照合・Scene identity・既定上限は維持。WebGPU cacheには総容量／件数の自動退役がなく、Shader変更で増え得る。

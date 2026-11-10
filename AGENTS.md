@@ -51,7 +51,7 @@ Unityのプロフェッショナル
 
 ## 現在地
 
-- 速度と標準部品：[統合 I2](plans/engine-speed-parts-integration-progress.md)。前後の単回計測を記録、B近景と60FPSは未受理。engine反映・公開は未実施。
+- 速度と標準部品：[統合 I3](plans/engine-speed-parts-integration-progress.md)。主要確認・単回計測と反映／公開の証拠は専用報告へ。B近景と60FPSは未受理。
 
 - 描画のCPU／GPU重複：区切り3aでB写しのGPU2画像一致、local native候補失敗・旧版保持、既定templateの対象外を確認。[進捗](plans/engine-frame-overlap-progress.md)／専用報告参照。正式性能比較・engine統合・SDK公開は次工程待ち。
 

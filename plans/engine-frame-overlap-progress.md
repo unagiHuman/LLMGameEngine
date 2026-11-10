@@ -1,5 +1,9 @@
 # CPU／GPU フレーム重複
 
+## 統合 I1／I2（2026-11-11）
+
+SDK local GPU2 に cache identity を接続し、実 GPU の候補拒否・資源回収と既定画像を確認。B GPU2 の30秒平均／p95は視点1で17.56／23.61ms、視点7で17.81／22.78ms。旧 B SDK GPU2 は非対応。tidal-cove の統合 GPU2 producer 間隔は26.34／40.26ms、24.84／29.37ms。timestamp の校正後、前 GPU と次 CPU の重なりを確認したが、平均16.7msと長期安定60 FPSは未達。単回・事前CPU記録の一部欠測を含む詳細は共通rootの `artifacts/engine-speed-parts-integration/I2/report.md`、反映・公開は `I3/report.md` を参照する。
+
 ## 区切り3a（2026-11-11）
 
 既定 `game-skeleton` の `ForwardRenderer.CreateDefault` は fused Deferred ではないため、GPU1 のまま。B の隔離コピーに公開 C# GPU2 opt-in を追加し、CoreCLR 視点1／7と NativeAOT 視点1で GPU1／GPU2 の固定画像同 byte を確認。native 初期化後に拒否される local-window 候補の回収と旧 owner／History の保持も実 GPU で確認した。
