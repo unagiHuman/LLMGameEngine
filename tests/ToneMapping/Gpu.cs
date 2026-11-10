@@ -71,6 +71,7 @@ static class Gpu
         long revision = session.Revision;
         try { Make((ToneMapOperator)99); throw new Exception("unknown accepted"); }
         catch (RenderContractException e) { Check(e.Code == "TONEMAP_OPERATOR_UNSUPPORTED" && session.Revision == revision && frame.ColorRgba.SequenceEqual(session.Capture(scene).ColorRgba), "rejected-keeps-gpu-owner"); }
+        ProfileGpu.Run(job, paths, effects, settings, scene, oldPixels, session.Capabilities, output, RichScene);
         session.Dispose();
         Check(session.Resources() is { Live: 0, AllocationBytes: 0 }, "gpu-teardown");
     }

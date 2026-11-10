@@ -8,6 +8,8 @@ if (args.Length != 0)
     return;
 }
 
+try
+{
 static void Check(bool condition, string name)
 {
     if (!condition) throw new Exception(name);
@@ -44,3 +46,6 @@ foreach (float x in new[] { -1f, 0f, .0001f, .001f, .01f, .18f, 1f, 4f, 20f })
     var actual = ShaderEvaluator.Evaluate(shader, new Dictionary<string, Vector4> { ["color"] = new(x, x, x, 1) });
     Check(Math.Abs(actual.X - Reference(x)) < .00001, $"independent-patch-{x}");
 }
+ProfileTests.Run();
+}
+catch (Exception error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }

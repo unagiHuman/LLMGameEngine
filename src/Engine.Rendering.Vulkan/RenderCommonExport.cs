@@ -134,7 +134,9 @@ public sealed partial class RenderAuthoringComposer
         if(final.ColorSpace==ShaderSemantic.LinearColor)
         {
             if(profile.Implementations.Contains("bloom-v1",StringComparer.Ordinal))final=builder.Bloom("target-bloom",final);
-            final=builder.ToneMap("target-tone",final);
+            final=composer.Graph.ExplicitTone is {} selected
+                ?builder.Shader("target-tone",final,selected.Program)
+                :builder.ToneMap("target-tone",final);
             if(profile.Implementations.Contains("fxaa-v1",StringComparer.Ordinal))final=builder.Fxaa("target-fxaa",final);
         }
         return new(builder.Build(final),source.Passes.Count,cooker.CompilerStarts,passIds);

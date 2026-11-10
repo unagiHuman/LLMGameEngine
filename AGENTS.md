@@ -1,3 +1,5 @@
+2026-11-11：[profile のトーンマップと露出](plans/engine-standard-parts-profile-tonemap-progress.md)。明示方式・露出の保存／再CompileとBコピーを確認、既定画像維持。B画質未受理、統合・公開なし。
+
 2026-11-11：[トーンマップ選択](plans/engine-standard-parts-tonemap-progress.md)。直接作者PlanのReinhard／ACES、保存・色式・既定画像とGPUを確認。profile最終段は未接続、統合・公開なし。
 
 2026-11-10：[Shader式の入口](plans/shader-expression-compiler-progress.md)。型付きGraphへの式変換、SDK発見性、CoreCLR／NativeAOT各80条件、B水面と全体Cook、GPU出力一致・旧版保持・回収を確認。統合・公開なし。

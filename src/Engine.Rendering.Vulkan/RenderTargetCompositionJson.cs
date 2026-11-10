@@ -13,9 +13,10 @@ public static class RenderTargetCompositionJson
     private static void Strings(Utf8JsonWriter w,string name,IEnumerable<string> values){w.WriteStartArray(name);foreach(string v in values)w.WriteStringValue(v);w.WriteEndArray();}
     private static void WriteCore(Utf8JsonWriter w,RenderCompositionDeclaration value,bool capabilities)
     {
-        w.WriteStartObject();w.WriteNumber("version",value.GeometryKind=="deferred"?3:2);
+        w.WriteStartObject();w.WriteNumber("version",value.ToneMapExposure.HasValue?(value.GeometryKind=="deferred"?5:4):(value.GeometryKind=="deferred"?3:2));
         if(value.GeometryKind=="deferred"){w.WriteString("geometryKind",value.GeometryKind);w.WriteString("geometry",value.GeometryId);}else w.WriteString("forward",value.ForwardId);
         w.WriteString("scene",value.SceneId);w.WriteString("view",value.ViewId);
+        if(value.ToneMapExposure is {} exposure){w.WriteString("toneOperator",value.ToneMapOperator.ToString());w.WriteNumber("toneExposure",exposure);}
         w.WriteStartObject("profile");w.WriteString("id",value.Profile.Id);w.WriteNumber("version",value.Profile.Version);w.WriteString("target",value.Profile.Target);w.WriteString("backend",value.Profile.Backend);Strings(w,"implementations",value.Profile.Implementations);Strings(w,"requiredFeatures",value.Profile.RequiredFeatures);w.WriteEndObject();
         w.WriteStartArray("requirements");foreach(var r in value.Requirements){w.WriteStartObject();w.WriteString("id",r.Id);w.WriteBoolean("required",r.Required);Strings(w,"allowed",r.AllowedImplementations);w.WriteEndObject();}w.WriteEndArray();
         if(capabilities){w.WritePropertyName("compiledAgainst");WriteCapabilities(w,value.CompiledAgainst,false);}w.WriteEndObject();
@@ -27,7 +28,7 @@ public static class RenderTargetCompositionJson
         {
         stream.SetLength(0);stream.Position=0;using(var w=new Utf8JsonWriter(stream,new(){Indented=attempt==0}))
         {
-            w.WriteStartObject();w.WriteString("identity",value.Identity);w.WriteString("historyPolicy",value.HistoryPolicy);var status=RenderTargetCatalog.Get(value.Profile.Target);w.WriteStartObject("targetStatus");w.WriteString("target",status.Target);w.WriteString("backend",status.Backend);w.WriteBoolean("compilerImplemented",status.CompilerImplemented);w.WriteBoolean("runtimeImplemented",status.RuntimeImplemented);w.WriteString("integrationRoute",status.IntegrationRoute);w.WriteString("verificationStatus",status.VerificationStatus);w.WriteEndObject();w.WritePropertyName("declaration");WriteSaved(w,value);
+            w.WriteStartObject();w.WriteString("identity",value.Identity);w.WriteString("historyPolicy",value.HistoryPolicy);w.WriteStartObject("toneMap");w.WriteString("operator",value.ToneMapOperator.ToString());w.WriteString("exposureSource",value.ToneMapExposure.HasValue?"explicit":"RenderPipelineSettings");if(value.ToneMapExposure is {} toneExposure)w.WriteNumber("exposure",toneExposure);w.WriteEndObject();var status=RenderTargetCatalog.Get(value.Profile.Target);w.WriteStartObject("targetStatus");w.WriteString("target",status.Target);w.WriteString("backend",status.Backend);w.WriteBoolean("compilerImplemented",status.CompilerImplemented);w.WriteBoolean("runtimeImplemented",status.RuntimeImplemented);w.WriteString("integrationRoute",status.IntegrationRoute);w.WriteString("verificationStatus",status.VerificationStatus);w.WriteEndObject();w.WritePropertyName("declaration");WriteSaved(w,value);
             w.WriteStartArray("selections");foreach(var s in value.InspectSelections()){w.WriteStartObject();w.WriteString("requirement",s.Requirement);w.WriteBoolean("required",s.Required);Strings(w,"allowed",s.Allowed);w.WriteString("selected",s.Selected);w.WriteString("reason",s.Reason);w.WriteEndObject();}w.WriteEndArray();
             w.WriteStartArray("passes");foreach(var p in value.InspectPasses()){w.WriteStartObject();w.WriteString("id",p.Id);w.WriteString("kind",p.Kind);Strings(w,"inputs",p.Inputs);Strings(w,"outputs",p.Outputs);Strings(w,"requiredImplementations",p.RequiredImplementations);Strings(w,"loweredPasses",p.LoweredPasses);w.WriteString("shaderCacheKey",p.ShaderCacheKey);w.WriteEndObject();}w.WriteEndArray();
             w.WriteStartArray("resources");foreach(var r in value.InspectResources()){w.WriteStartObject();w.WriteString("id",r.Id);w.WriteString("kind",r.Kind);w.WriteString("format",r.Format);w.WriteString("meaning",r.Meaning);w.WriteString("extent",r.Extent);Strings(w,"usage",r.Usage);w.WriteString("ownership",r.Ownership);w.WriteString("producer",r.Producer);w.WriteString("loweredResource",r.LoweredResource);w.WriteEndObject();}w.WriteEndArray();w.WriteEndObject();
@@ -88,15 +89,25 @@ public static class RenderTargetCompositionJson
     }
     internal static RenderCompositionDeclaration Read(JsonElement root,ColorPipelinePlan plan)
     {
-        int version=root.GetProperty("version").GetInt32();if(version is not(1 or 2 or 3))throw new RenderContractException("TARGET_DECLARATION_VERSION");
-        if(version==3){Fields(root,"version","geometryKind","geometry","scene","view","profile","requirements","compiledAgainst");if(Text(root,"geometryKind")!="deferred"||plan.Deferred is null)throw new RenderContractException("DEFERRED_DECLARATION_MISMATCH");}
-        else{Fields(root,"version","forward","scene","view","profile","requirements","compiledAgainst");if(plan.Deferred is not null)throw new RenderContractException("DEFERRED_DECLARATION_MISMATCH");}
+        int version=root.GetProperty("version").GetInt32();if(version is not(1 or 2 or 3 or 4 or 5))throw new RenderContractException("TARGET_DECLARATION_VERSION");
+        bool deferred=version is 3 or 5,explicitTone=version is 4 or 5;
+        if(deferred){if(explicitTone)Fields(root,"version","geometryKind","geometry","scene","view","toneOperator","toneExposure","profile","requirements","compiledAgainst");else Fields(root,"version","geometryKind","geometry","scene","view","profile","requirements","compiledAgainst");if(Text(root,"geometryKind")!="deferred"||plan.Deferred is null)throw new RenderContractException("DEFERRED_DECLARATION_MISMATCH");}
+        else{if(explicitTone)Fields(root,"version","forward","scene","view","toneOperator","toneExposure","profile","requirements","compiledAgainst");else Fields(root,"version","forward","scene","view","profile","requirements","compiledAgainst");if(plan.Deferred is not null)throw new RenderContractException("DEFERRED_DECLARATION_MISMATCH");}
         var p=root.GetProperty("profile");if(version==1)Fields(p,"id","version","target","implementations");else Fields(p,"id","version","target","backend","implementations","requiredFeatures");
         var profile=new RenderTargetProfile(Text(p,"id"),p.GetProperty("version").GetInt32(),Text(p,"target"),Array(p,"implementations",16),version==1?"vulkan-forward-v1":Text(p,"backend"),version==1?[]:Array(p,"requiredFeatures",16));
         var rq=root.GetProperty("requirements");if(rq.ValueKind!=JsonValueKind.Array||rq.GetArrayLength() is <1 or >16)throw new RenderContractException("TARGET_REQUIREMENT");
         var requirements=rq.EnumerateArray().Select(r=>{Fields(r,"id","required","allowed");return new RenderRequirement(Text(r,"id"),r.GetProperty("required").GetBoolean(),Array(r,"allowed",16));}).ToArray();
         var caps=ReadCapabilities(root.GetProperty("compiledAgainst"),version==1);
-        return new(Text(root,version==3?"geometry":"forward"),Text(root,"scene"),Text(root,"view"),profile,caps,requirements,plan);
+        var result=new RenderCompositionDeclaration(Text(root,deferred?"geometry":"forward"),Text(root,"scene"),Text(root,"view"),profile,caps,requirements,plan);
+        if(explicitTone)
+        {
+            string toneName=Text(root,"toneOperator");
+            if(!Enum.TryParse<ToneMapOperator>(toneName,false,out var tone)||!Enum.IsDefined(tone)||tone.ToString()!=toneName)throw new RenderContractException("TONEMAP_OPERATOR_UNSUPPORTED");
+            float exposure=root.GetProperty("toneExposure").GetSingle();
+            if(result.ToneMapExposure!=exposure||result.ToneMapOperator!=tone)throw new RenderContractException("TONEMAP_PROFILE_DECLARATION");
+        }
+        else if(result.ToneMapExposure.HasValue)throw new RenderContractException("TONEMAP_PROFILE_DECLARATION");
+        return result;
     }
     private static string Text(JsonElement root,string name)=>root.GetProperty(name).GetString()??throw new RenderContractException("TARGET_JSON_SCHEMA");
     private static string[] Array(JsonElement root,string name,int maximum){var a=root.GetProperty(name);if(a.ValueKind!=JsonValueKind.Array||a.GetArrayLength()>maximum)throw new RenderContractException("TARGET_JSON_SCHEMA");return a.EnumerateArray().Select(s=>s.GetString()??throw new RenderContractException("TARGET_JSON_SCHEMA")).ToArray();}

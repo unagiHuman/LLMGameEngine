@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-11：[profile のトーンマップと露出](../engine-standard-parts-profile-tonemap-progress.md)。既定を保持し明示方式・露出の保存／再Compile・Bコピーを確認。Bの近景境界・UIなど画質未受理、統合・公開なし。
+
 2026-11-11：[標準部品・トーンマップ選択](../engine-standard-parts-tonemap-progress.md)。直接作者 Plan に Reinhard／ACES filmic を追加し、既定画像・保存・独立色式・GPUを確認。profile-owned 最終段は未接続、統合・公開なし。
 
 2026-11-01：[水面passの低解像度化](../water-surface-low-resolution-progress.md)。独立Full／Halfとdepth・ID・法線による再構成、既定Full同byte、予算・保存復元と代表GPUを確認。細い泡と実場面の速度・画質は別途確認。
