@@ -25,6 +25,8 @@ public sealed unsafe partial class ForwardRenderer
     private long _sharedCopySubmitted;
     public SharedGpuConnection ConfigureGpuSharing(int consumerProcessId,uint width=1920,uint height=1080)
         => ConfigureGpuSharingCore(consumerProcessId,width,height,false);
+    internal SharedGpuConnection ConfigureLocalGpuSharing()
+        => ConfigureGpuSharingCore(Environment.ProcessId,_renderWidth,_renderHeight,true);
     private SharedGpuConnection ConfigureGpuSharingCore(int consumerProcessId,uint width,uint height,bool localPresentation)
     {
         Own();if(!_gpuSharingSupported)throw new NotSupportedException("GPU_SHARED_DEVICE_EXTENSIONS");if(consumerProcessId<=0||consumerProcessId==Environment.ProcessId&&!localPresentation)throw new RenderContractException("GPU_SHARED_CONSUMER_PID");if(_sharedConnection is not null)throw new RenderContractException("GPU_SHARED_ALREADY_CONNECTED");SharedGpuNative.ValidateCapabilities(_vk,_physical,width,height);
@@ -105,6 +107,7 @@ public sealed unsafe partial class ForwardRenderer
     private void SubmitSharedGpuPublication(SharedGpuPublication publication)
     {
         ValidateSharedGpuPublication(publication);var slot=publication.Slot;
+        EndGpuFrameTiming();
         Check(_vk.EndCommandBuffer(_command),"SharedEnd");Fence fence=_fence;Check(_vk.ResetFences(_device,1,in fence),"SharedResetFence");
         CommandBuffer command=_command;VkSemaphore ready=slot.Ready,released=slot.Released;PipelineStageFlags stage=PipelineStageFlags.AllCommandsBit;
         var submit=new SubmitInfo{SType=StructureType.SubmitInfo,CommandBufferCount=1,PCommandBuffers=&command,SignalSemaphoreCount=1,PSignalSemaphores=&ready,

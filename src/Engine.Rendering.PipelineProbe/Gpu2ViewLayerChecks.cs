@@ -60,6 +60,14 @@ internal static partial class Program
                 var candidates=host.Inspect().CandidateTeardowns;
                 Check("view-layer-native-candidate-rejected",nativeRejected&&candidates.Length>0&&candidates.All(r=>r.Live==0&&r.AllocationBytes==0&&r.Created==r.Destroyed),"Invalid GPU2 candidate is rejected after creation and all candidate resources are reclaimed.");
             });
+            if(frames==2)
+            {
+                byte[] encoded=DevelopmentPipelinePackage.Create(paths.MaterialPackage!,null,settings,paths,effects.EffectsCompute,plan,build.MaterialPrograms);
+                var package=DevelopmentPipelinePackage.Load(encoded);
+                byte[] nonDeferred=DevelopmentPipelinePackage.Create(paths.MaterialPackage!,null,settings,paths,effects.EffectsCompute);
+                var invalidGpu2Package=DevelopmentPipelinePackage.Load(nonDeferred);
+                GpuSharingProbe.Gpu2LocalWindowFixture(package,invalidGpu2Package,i=>Packet(i).Scene,output);
+            }
             File.WriteAllText(Path.Combine(output,"checks.json"),JsonSerializer.Serialize(Checks.ToArray(),PipelineJson.Default.PipelineCheckArray));
             return 0;
         }
@@ -69,6 +77,63 @@ internal static partial class Program
 
 internal static partial class GpuSharingProbe
 {
+    internal static void Gpu2LocalWindowFixture(DevelopmentPipelinePackage package,DevelopmentPipelinePackage invalidGpu2Package,Func<int,RenderSceneFrame> scene,string output)
+    {
+        void Check(string id,bool ok,string detail)=>Program.TemporalGuardCheck(id,ok,detail);
+        using var window=new GpuShareWindow(1920,1080);
+        byte[] baseline;ColorHistoryState[] oldHistory;Dictionary<string,byte[]> oldHistoryBytes;
+        using(var renderer=package.CreateGpuPresentationRenderer())
+        {
+            using var presenter=renderer.CreateWindowPresenter(window.Child);
+            for(int i=1;i<=4;i++)presenter.Present(scene(i),"world",captureDiagnostic:i==4);
+            baseline=presenter.CaptureDiagnosticRgba();oldHistory=renderer.InspectColorHistory();
+            oldHistoryBytes=oldHistory.ToDictionary(h=>h.Id,h=>System.Runtime.InteropServices.MemoryMarshal.AsBytes(renderer.ReadColorHistory(h.Id).AsSpan()).ToArray());
+        }
+        var options=new RenderWindowPresentationOptions(2,Path.Combine(output,"gpu2-timing"));
+        var candidate=package.CreateThreadedWindowPresenter(window.Child,options);
+        try
+        {
+            for(int i=1;i<=4;i+=2)
+            {
+                Check("local-submit-"+i,candidate.TrySubmit(scene(i),"world"),"First owned scene accepted.");
+                Check("local-submit-"+(i+1),candidate.TrySubmit(scene(i+1),"world"),"Second owned scene accepted.");
+                Check("local-capacity-"+i,!candidate.TrySubmit(scene(i+1),"world"),"The third scene is not accepted.");
+                Check("local-present-"+i,candidate.TryPresentNext(true,out _),"Oldest completion presented and exactly released.");
+                Check("local-present-"+(i+1),candidate.TryPresentNext(true,out _,captureDiagnostic:i==3),"Next completion presented and exactly released.");
+            }
+            var image=candidate.CaptureDiagnosticRgba();var history=candidate.InspectColorHistory();
+            Check("local-gpu1-gpu2-image",baseline.AsSpan().SequenceEqual(image),"Local GPU1 and GPU2 diagnostic RGBA bytes match.");
+            File.WriteAllLines(Path.Combine(output,"local-history-receipts.txt"),oldHistory.Select(h=>"GPU1 "+h).Concat(history.Select(h=>"GPU2 "+h)));
+            Check("local-gpu1-gpu2-history",oldHistory.Select(h=>h with{ReadBuffer=0,WriteBuffer=0}).SequenceEqual(history.Select(h=>h with{ReadBuffer=0,WriteBuffer=0})),
+                "Logical History receipts agree; native buffer handles are local to their separate owners.");
+            Check("local-gpu1-gpu2-history-bytes",history.All(h=>oldHistoryBytes.TryGetValue(h.Id,out var expected)
+                &&System.Runtime.InteropServices.MemoryMarshal.AsBytes(candidate.ReadColorHistory(h.Id).AsSpan()).SequenceEqual(expected)),
+                "Explicit diagnostic readback compares the actual completed History payload bytes.");
+            RenderThreadHostObservation? failedObservation=null;bool nativeRejected=false;
+            try{_=invalidGpu2Package.CreateThreadedWindowPresenter(window.Child,new(2),observation=>failedObservation=observation);}
+            catch(RenderContractException e)when(e.Code=="GPU_FRAMES_FUSED_DEFERRED_REQUIRED"){nativeRejected=true;}
+            Check("local-native-candidate-rejected",nativeRejected&&failedObservation?.CandidateTeardowns is {Length:>0} retired
+                &&retired.All(r=>r.Created>0&&r.Live==0&&r.AllocationBytes==0&&r.Created==r.Destroyed),
+                "Non-Deferred candidate fails after native creation, and the candidate owner retires all native resources.");
+            var retained=candidate.InspectColorHistory();
+            Check("local-native-candidate-preserves-history",history.SequenceEqual(retained)
+                &&retained.All(h=>oldHistoryBytes.TryGetValue(h.Id,out var bytes)
+                    &&System.Runtime.InteropServices.MemoryMarshal.AsBytes(candidate.ReadColorHistory(h.Id).AsSpan()).SequenceEqual(bytes)),
+                "Failed native candidate preserves the accepted owner's exact History handles, receipts and bytes.");
+            Check("local-native-candidate-old-usable",candidate.TrySubmit(scene(5),"world")&&candidate.TryPresentNext(true,out _),
+                "Accepted local owner can submit and present after the native candidate fails.");
+            Check("local-submit-before-resize",candidate.TrySubmit(scene(5),"world"),"A frame is accepted before Resize.");
+            candidate.Resize(1280,720);Check("local-resize-drain",candidate.Pending==0,"Resize presents and releases accepted work first.");
+            bool rejected=false;try{_=package.CreateThreadedWindowPresenter(window.Child,new(3));}catch(RenderContractException e)when(e.Code=="GPU_FRAMES_CAPACITY"){rejected=true;}
+            Check("local-candidate-rejected-old-kept",rejected&&candidate.TrySubmit(scene(6),"world"),"Rejected candidate leaves the accepted owner usable.");
+            candidate.Dispose();
+            Check("local-close-recovery",candidate.Retirement?.Resources is {Live:0,AllocationBytes:0} r&&r.Created==r.Destroyed
+                &&candidate.ConsumerRetirement is {Live:0,AllocationBytes:0,DeviceDestroyed:true} c&&c.Created==c.Destroyed&&c.NtHandlesOpened==c.NtHandlesClosed,
+                "Close drains submitted frames, releases imported handles and retires producer and consumer resources.");
+            File.WriteAllText(Path.Combine(output,"local-gpu2-rgba.sha256"),Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(image)));
+        }
+        finally{candidate.Dispose();}
+    }
     internal static void Gpu2ViewLayer(RenderThreadHost host,RenderThreadRenderer renderer,Func<int,RenderFramePacket> packet,int count,string output,Action rejectCandidate)
     {
         void Check(string id,bool ok,string detail)=>Program.TemporalGuardCheck(id,ok,detail);

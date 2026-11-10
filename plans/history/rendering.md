@@ -204,3 +204,7 @@ VolumetricCloudLightingLutAuthoring.Buildで、雲自身の太陽側RGB透過率
 2026-11-01：水面colour Half再構成のα丸め超過を修正。入力値域の検査を維持し、frame 0の有限性とレンズを小水面で実GPU確認。[進捗](../water-surface-low-resolution-progress.md)。
 
 2026-11-03：GPU presentation に明示 opt-in の内部解像度と bilinear／edge-aware 空間拡大を追加。UI は出力解像度、既定の固定 extent と History 契約は維持。[進捗](../gpu-presentation-upscale-progress.md)。
+
+2026-11-10：CPU／GPU重複の区切り2。SDK local windowへ明示GPU2、slot別timestamp／CPU QPC、exact private assetコピー再利用を追加。GPU1／GPU2画像・Historyと資源回収、tidal-cove既定画像の旧／候補一致などの条件・制限は[進捗](../engine-frame-overlap-progress.md)と共通rootの `artifacts/engine-frame-overlap/stage2/report.md` を参照。正式性能比較・engine統合・公開は次工程。
+
+2026-11-11：CPU／GPU重複の区切り3a。B写しの明示GPU2とGPU1の固定画像一致、local native候補失敗時の旧History保持・回収を確認。既定templateはForwardで対象外、性能比較は未実施。並行SDK作業との統合注意を[進捗](../engine-frame-overlap-progress.md)と共通rootの `artifacts/engine-frame-overlap/stage3a/report.md` に記録。
