@@ -1,4 +1,4 @@
-2026-11-10：[SDK試行時間 区切り1](plans/engine-sdk-iteration-speed-progress.md)。Bのコピーと公開SDKでBuild／Cook／起動・配布検証を計測し、改善案を整理。次区切りは追加指示後。
+2026-11-11：[SDK試行時間 区切り2](plans/engine-sdk-iteration-speed-progress.md)。起動cache等を実装・代表確認、B独自Cookと生成ゲームの日常Buildでの自動再利用は未達。次区切りは追加指示後。
 
 2026-11-01：[水面作者 Shader の場面予算](plans/water-authoring-device-budget-progress.md)。水面・海の便利 API を DeviceBudget に接続し、旧 preset と固定 recipe の時間更新を保持。統合・公開結果は専用報告を参照。
 
