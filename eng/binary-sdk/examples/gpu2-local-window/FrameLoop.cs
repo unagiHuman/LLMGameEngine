@@ -7,10 +7,12 @@ using Engine.Rendering.Vulkan;
 public static class FrameLoop
 {
     public static void Run(DevelopmentPipelinePackage package, nint window,
-        Func<int, ForwardFrameInput> buildFrame, Action pumpWindow, int frames, string? timingDirectory = null)
+        Func<int, ForwardFrameInput> buildFrame, Action pumpWindow, int frames, string? timingDirectory = null,
+        string? pipelineCacheDirectory = null)
     {
         using var presenter = package.CreateThreadedWindowPresenter(window,
-            new RenderWindowPresentationOptions(GpuFramesInFlight: 2, GpuFrameTimingDirectory: timingDirectory));
+            new RenderWindowPresentationOptions(GpuFramesInFlight: 2, GpuFrameTimingDirectory: timingDirectory)
+            { PipelineCacheDirectory = pipelineCacheDirectory });
         for (int i = 0; i < frames; i++)
         {
             pumpWindow();

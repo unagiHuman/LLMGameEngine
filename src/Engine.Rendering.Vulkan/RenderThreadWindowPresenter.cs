@@ -3,7 +3,11 @@ using Engine.Rendering;
 namespace Engine.Rendering.Vulkan;
 
 /// <summary>Explicit local-window frame capacity. The existing synchronous presenter remains the default.</summary>
-public sealed record RenderWindowPresentationOptions(int GpuFramesInFlight = 2,string? GpuFrameTimingDirectory = null);
+public sealed record RenderWindowPresentationOptions(int GpuFramesInFlight = 2,string? GpuFrameTimingDirectory = null)
+{
+    /// <summary>Optional renderer-owned driver cache directory; null preserves the uncached default.</summary>
+    public string? PipelineCacheDirectory { get; init; }
+}
 
 public sealed partial class DevelopmentPipelinePackage
 {
@@ -23,7 +27,7 @@ public sealed partial class DevelopmentPipelinePackage
         var host=new RenderThreadHost(frameCapacity:2);RenderThreadRenderer? renderer=null;SharedGpuConnection? connection=null;
         try
         {
-            renderer=host.CreateRendererWithTimingAsync(this,true,null,2,options.GpuFrameTimingDirectory).GetAwaiter().GetResult();
+            renderer=host.CreateRendererWithTimingAsync(this,true,options.PipelineCacheDirectory,2,options.GpuFrameTimingDirectory).GetAwaiter().GetResult();
             connection=renderer.ConfigureLocalGpuSharingAsync().GetAwaiter().GetResult();
             // As with the synchronous presenter, the importing constructor owns all duplicated
             // handles, including its failure cleanup. Do not revoke those handles twice.
@@ -109,6 +113,9 @@ public sealed class RenderThreadWindowPresenter : IDisposable
     {Own();return renderer.InspectGpuInFlightAsync().GetAwaiter().GetResult();}
     public string? InspectGpuFrameTimingFailure()
     {Own();return renderer.InspectGpuFrameTimingFailureAsync().GetAwaiter().GetResult();}
+    /// <summary>Reports cache load and rejection diagnostics on the renderer's owning thread.</summary>
+    public DriverPipelineCacheObservation InspectDriverPipelineCache()
+    {Own();return renderer.DriverPipelineCacheObservationAsync().GetAwaiter().GetResult();}
     public ColorPassInspection[] InspectColorPipeline()
     {Own();Drain();return renderer.InspectColorPipelineAsync().GetAwaiter().GetResult();}
     public ColorHistoryState[] InspectColorHistory()

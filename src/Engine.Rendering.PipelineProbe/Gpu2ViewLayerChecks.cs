@@ -66,7 +66,9 @@ internal static partial class Program
                 var package=DevelopmentPipelinePackage.Load(encoded);
                 byte[] nonDeferred=DevelopmentPipelinePackage.Create(paths.MaterialPackage!,null,settings,paths,effects.EffectsCompute);
                 var invalidGpu2Package=DevelopmentPipelinePackage.Load(nonDeferred);
-                GpuSharingProbe.Gpu2LocalWindowFixture(package,invalidGpu2Package,i=>Packet(i).Scene,output);
+                byte[] other=DevelopmentPipelinePackage.Create(paths.MaterialPackage!,null,settings with{Exposure=1.25f},paths,effects.EffectsCompute,plan,build.MaterialPrograms);
+                var otherPackage=DevelopmentPipelinePackage.Load(other);
+                GpuSharingProbe.Gpu2LocalWindowFixture(package,invalidGpu2Package,otherPackage,i=>Packet(i).Scene,output);
             }
             File.WriteAllText(Path.Combine(output,"checks.json"),JsonSerializer.Serialize(Checks.ToArray(),PipelineJson.Default.PipelineCheckArray));
             return 0;
@@ -77,7 +79,7 @@ internal static partial class Program
 
 internal static partial class GpuSharingProbe
 {
-    internal static void Gpu2LocalWindowFixture(DevelopmentPipelinePackage package,DevelopmentPipelinePackage invalidGpu2Package,Func<int,RenderSceneFrame> scene,string output)
+    internal static void Gpu2LocalWindowFixture(DevelopmentPipelinePackage package,DevelopmentPipelinePackage invalidGpu2Package,DevelopmentPipelinePackage otherPackage,Func<int,RenderSceneFrame> scene,string output)
     {
         void Check(string id,bool ok,string detail)=>Program.TemporalGuardCheck(id,ok,detail);
         using var window=new GpuShareWindow(1920,1080);
@@ -89,10 +91,14 @@ internal static partial class GpuSharingProbe
             baseline=presenter.CaptureDiagnosticRgba();oldHistory=renderer.InspectColorHistory();
             oldHistoryBytes=oldHistory.ToDictionary(h=>h.Id,h=>System.Runtime.InteropServices.MemoryMarshal.AsBytes(renderer.ReadColorHistory(h.Id).AsSpan()).ToArray());
         }
-        var options=new RenderWindowPresentationOptions(2,Path.Combine(output,"gpu2-timing"));
+        var cacheDirectory=Path.Combine(output,"driver-cache");
+        var options=new RenderWindowPresentationOptions(2,Path.Combine(output,"gpu2-timing")){PipelineCacheDirectory=cacheDirectory};
         var candidate=package.CreateThreadedWindowPresenter(window.Child,options);
         try
         {
+            var firstCache=candidate.InspectDriverPipelineCache();
+            Check("local-cache-created",firstCache.Enabled&&firstCache.Path is not null&&File.Exists(firstCache.Path)&&firstCache.SavedBytes>0&&!firstCache.Rejected,
+                "The GPU2 owner creates an optional package-specific driver cache.");
             for(int i=1;i<=4;i+=2)
             {
                 Check("local-submit-"+i,candidate.TrySubmit(scene(i),"world"),"First owned scene accepted.");
@@ -110,7 +116,7 @@ internal static partial class GpuSharingProbe
                 &&System.Runtime.InteropServices.MemoryMarshal.AsBytes(candidate.ReadColorHistory(h.Id).AsSpan()).SequenceEqual(expected)),
                 "Explicit diagnostic readback compares the actual completed History payload bytes.");
             RenderThreadHostObservation? failedObservation=null;bool nativeRejected=false;
-            try{_=invalidGpu2Package.CreateThreadedWindowPresenter(window.Child,new(2),observation=>failedObservation=observation);}
+            try{_=invalidGpu2Package.CreateThreadedWindowPresenter(window.Child,new(2){PipelineCacheDirectory=cacheDirectory},observation=>failedObservation=observation);}
             catch(RenderContractException e)when(e.Code=="GPU_FRAMES_FUSED_DEFERRED_REQUIRED"){nativeRejected=true;}
             Check("local-native-candidate-rejected",nativeRejected&&failedObservation?.CandidateTeardowns is {Length:>0} retired
                 &&retired.All(r=>r.Created>0&&r.Live==0&&r.AllocationBytes==0&&r.Created==r.Destroyed),
@@ -122,6 +128,35 @@ internal static partial class GpuSharingProbe
                 "Failed native candidate preserves the accepted owner's exact History handles, receipts and bytes.");
             Check("local-native-candidate-old-usable",candidate.TrySubmit(scene(5),"world")&&candidate.TryPresentNext(true,out _),
                 "Accepted local owner can submit and present after the native candidate fails.");
+            using(var otherWindow=new GpuShareWindow(1920,1080))
+            {
+                var cacheOptions=new RenderWindowPresentationOptions(2){PipelineCacheDirectory=cacheDirectory};
+                var same=package.CreateThreadedWindowPresenter(otherWindow.Child,cacheOptions);
+                var warm=same.InspectDriverPipelineCache();same.Dispose();
+                Check("local-cache-same-package",warm.Enabled&&!warm.Rejected&&warm.LoadedBytes>0&&warm.Path==firstCache.Path,
+                    "The same package and device reload the recorded cache; this is not a per-pipeline hit claim.");
+                Check("local-cache-same-retirement",same.Retirement?.Resources is {Live:0,AllocationBytes:0} sameResources&&sameResources.Created==sameResources.Destroyed,
+                    "The warm candidate owner retires normally.");
+                var otherOwner=otherPackage.CreateThreadedWindowPresenter(otherWindow.Child,cacheOptions);
+                var otherCache=otherOwner.InspectDriverPipelineCache();otherOwner.Dispose();
+                Check("local-cache-other-package-key",otherPackage.PayloadSha256!=package.PayloadSha256&&otherCache.Path is not null&&otherCache.Path!=firstCache.Path
+                    &&otherCache.LoadedBytes==0&&!otherCache.Rejected&&otherCache.Diagnostic?.StartsWith("DRIVER_CACHE_KEY_MISS",StringComparison.Ordinal)==true,
+                    "A different owned package has another key and does not load the first package's cache.");
+                File.Copy(firstCache.Path!,otherCache.Path!,true);
+                var mismatchOwner=otherPackage.CreateThreadedWindowPresenter(otherWindow.Child,cacheOptions);
+                var mismatch=mismatchOwner.InspectDriverPipelineCache();mismatchOwner.Dispose();
+                Check("local-cache-wrong-package-rejected",mismatch.Rejected&&mismatch.LoadedBytes==0&&mismatch.Diagnostic=="DRIVER_CACHE_IDENTITY",
+                    "A cache file copied under another package's key is rejected before driver import.");
+                var damaged=File.ReadAllBytes(otherCache.Path!);damaged[^1]^=0x80;File.WriteAllBytes(otherCache.Path!,damaged);
+                var corruptOwner=otherPackage.CreateThreadedWindowPresenter(otherWindow.Child,cacheOptions);
+                var corrupt=corruptOwner.InspectDriverPipelineCache();corruptOwner.Dispose();
+                Check("local-cache-corruption-rejected",corrupt.Rejected&&corrupt.LoadedBytes==0&&corrupt.Diagnostic=="DRIVER_CACHE_DATA",
+                    "A damaged cache payload is rejected before driver import.");
+                Check("local-cache-candidate-recovery",new[]{otherOwner,mismatchOwner,corruptOwner}.All(x=>x.Retirement?.Resources is {Live:0,AllocationBytes:0} resources&&resources.Created==resources.Destroyed),
+                    "All cache test candidates retire their native resources.");
+            }
+            Check("local-cache-failure-old-usable",candidate.TrySubmit(scene(6),"world")&&candidate.TryPresentNext(true,out _),
+                "The accepted owner remains usable after cache misses and rejected cache candidates.");
             Check("local-submit-before-resize",candidate.TrySubmit(scene(5),"world"),"A frame is accepted before Resize.");
             candidate.Resize(1280,720);Check("local-resize-drain",candidate.Pending==0,"Resize presents and releases accepted work first.");
             bool rejected=false;try{_=package.CreateThreadedWindowPresenter(window.Child,new(3));}catch(RenderContractException e)when(e.Code=="GPU_FRAMES_CAPACITY"){rejected=true;}
