@@ -1,5 +1,11 @@
 # SDK試行時間の区切り1
 
+## 2026-11-11：区切り2c
+
+browser-surfaceの通常Cookにゲーム所有 `.cache/shader` を接続し、nativeの既存互換 `ShaderCookCacheBudget` とWebGPUの既存内容hash cacheを利用する。完全世代の照合・Scene identity・既定上限は維持。WebGPU cacheには総容量／件数の自動退役がなく、Shader変更で増え得る。
+
+新SDKの新規ゲームはカメラ操作のみ変更後、Scene差で新世代を作りながらnative 5 hit／WebGPU 7 hit、compiler起動0。再Build全体35.153秒、固定作者入力を使うwarm Cook単独7.152秒、cacheなしCook15.703秒。両者の27 fileは同byte。照明Shader変更時は各backendとも1 miss／compiler 1、変更後のcacheあり／なし出力も27 file同byte。両cacheの破損拒否、旧世代保持、WebGPU工具100条件と完全世代再利用の対象verifyを確認した。時間は並行作業中の単回値。詳細は共通rootの `artifacts/engine-sdk-iteration/stage2c/report.md`。engine merge・push・SDK公開なし。
+
 ## 2026-11-11：区切り2b
 
 Cook再利用receiptにplan／scene／SDK／工具／環境／device等の要素別hashを追加し、不一致時に差分を表示する。新SDKから生成したbrowser-surfaceゲームはカメラ操作だけの変更後、Sceneのmotion identityが変わったと診断して安全に再Cookした。同じ作者入力を明示した別wrapperでは再利用、環境差の負例は値を表示せずhash差を診断した。区切り2の旧receiptには要素別hashがなく、その時の固定入力不一致は遡って特定できない。

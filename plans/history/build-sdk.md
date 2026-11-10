@@ -1,3 +1,5 @@
+2026-11-11：[SDK試行時間 区切り2c](../engine-sdk-iteration-speed-progress.md)。ゲーム所有native／WebGPU Shader cache、logic変更で全hit、Shader変更で各1 miss、cacheあり／なし出力一致と破損拒否を確認。WebGPU総量の自動退役は未実装。詳細は共通rootの専用報告へ。engine merge、push、SDK公開なし。
+
 2026-11-11：[SDK試行時間 区切り2b](../engine-sdk-iteration-speed-progress.md)。Cook入力のhash差分を診断し、Scene identityの出力依存を確認。Bは明示cache予算で再Cook 14 hit、日常receiptは新配布入口で拒否。履歴・残件は共通rootの専用報告へ。engine merge、push、SDK公開なし。
 
 2026-11-11：[SDK試行時間 区切り2](../engine-sdk-iteration-speed-progress.md)。package cacheとCook再利用を実装し起動・cache破損拒否・資源回収を確認。B独自Cookおよび生成ゲームの日常Buildでは自動再利用が未達。失敗原本と制約は共通rootの専用報告へ。engine merge、push、SDK公開なし。
