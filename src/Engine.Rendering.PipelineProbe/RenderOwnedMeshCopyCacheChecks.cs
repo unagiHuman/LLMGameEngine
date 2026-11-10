@@ -12,6 +12,25 @@ internal static partial class Program
         OwnedMeshCopyIsolationChecks();
         OwnedMeshCopyPendingAndFailureChecks();
         OwnedMeshCopyOrderingAndBoundsChecks();
+        OwnedMaterialCopyChecks();
+    }
+
+    private static void OwnedMaterialCopyChecks()
+    {
+        var material=Input(Hash("owned-material-copy"u8)).Scene.Materials[0];
+        var cache=new RenderOwnedMaterialCopyCache();var first=cache.Prepare([material]);cache.Commit(first);
+        var same=material with{BaseColorSrgbRgba=material.BaseColorSrgbRgba.ToArray()};
+        var hit=cache.Prepare([same]);
+        Check("owned-material-exact-copy-hit",ReferenceEquals(hit.Copies[0],first.Copies[0])&&cache.Hits==1,
+            "A private material with identical metadata, bits, pixels and immutable binding references reuses the completed copy.");
+        cache.Discard(hit);
+        var changed=same with{BaseColorSrgbRgba=[1,2,3,255]};var miss=cache.Prepare([changed]);
+        Check("owned-material-byte-change-misses",!ReferenceEquals(miss.Copies[0],first.Copies[0]),
+            "Changed material bytes require a new private copy even with the same declared identity.");
+        cache.Discard(miss);var retained=cache.Prepare([same]);
+        Check("owned-material-discard-keeps-old",ReferenceEquals(retained.Copies[0],first.Copies[0]),
+            "A rejected candidate cannot replace the last committed material copy.");
+        cache.Discard(retained);cache.Clear();
     }
 
     private static void OwnedMeshCopyReject(string name, string code, Action action)
@@ -76,6 +95,18 @@ internal static partial class Program
             && service.Inspect().MeshCopyCalls == 1,
             "A new private frame array reuses only the committed exact immutable mesh incarnation.");
         cache.Commit(warm);
+        var equalBuilder = OwnedMeshBuilder(ForwardGeometry.Quad("mesh"));
+        var equalFrame = OwnedMeshFrame(equalBuilder);
+        var equal = cache.Prepare(equalFrame, service.CopyFrames);
+        Check("owned-mesh-copy-equal-content-hit", !ReferenceEquals(equal.Sources[0], cold.Sources[0])
+            && ReferenceEquals(equal.Copies[0], cold.Copies[0]) && service.Inspect().MeshCopyCalls == 1,
+            "A different private source reuses the accepted copy only after exact metadata and vertex/index byte comparison.");
+        cache.Discard(equal);
+        var topologyBuilder = OwnedMeshBuilder(ForwardGeometry.Quad("mesh") with { FixedTopologyMotion = true });
+        var topology = cache.Prepare(OwnedMeshFrame(topologyBuilder), service.CopyFrames);
+        Check("owned-mesh-copy-metadata-change-misses", !ReferenceEquals(topology.Copies[0],cold.Copies[0]),
+            "Changing the topology-motion contract invalidates the cached copy even when all vertex and index bytes match.");
+        cache.Discard(topology);
         var replacement = ForwardGeometry.Quad("mesh", .5f) with { AssetSha256 = cold.Sources[0].AssetSha256 };
         builder.SetGeometry("mesh", replacement); var changed = OwnedMeshFrame(builder);
         var staged = cache.Prepare(changed, service.CopyFrames);

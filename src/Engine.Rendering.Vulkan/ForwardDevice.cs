@@ -98,6 +98,8 @@ public sealed unsafe partial class ForwardRenderer
         var extensions=SharedGpuNative.DeviceExtensions(_vk,_physical);_memoryBudgetSupported=extensions.Contains("VK_EXT_memory_budget");_deviceLimits=RenderDeviceLimits.From(selectedProperties.Limits);var deviceId=new PhysicalDeviceIDProperties{SType=StructureType.PhysicalDeviceIDProperties};var identity=new PhysicalDeviceProperties2{SType=StructureType.PhysicalDeviceProperties2,PNext=&deviceId};_vk.GetPhysicalDeviceProperties2(_physical,&identity);_memoryDeviceKey=Convert.ToHexString(new ReadOnlySpan<byte>(deviceId.DeviceUuid,16));_gpuSharingSupported=extensions.Contains(SharedGpuNative.MemoryExtension)&&extensions.Contains(SharedGpuNative.SemaphoreExtension);
         byte[] memoryExtension=Encoding.UTF8.GetBytes(SharedGpuNative.MemoryExtension+"\0"),semaphoreExtension=Encoding.UTF8.GetBytes(SharedGpuNative.SemaphoreExtension+"\0");byte[] budgetExtension=Encoding.UTF8.GetBytes("VK_EXT_memory_budget\0");
         byte[] statsExtension=Encoding.UTF8.GetBytes("VK_KHR_pipeline_executable_properties\0");
+        byte[] timingExtension=Encoding.UTF8.GetBytes("VK_EXT_calibrated_timestamps\0");
+        _gpuFrameCalibrated=_gpuFrameTimingDirectory is not null && extensions.Contains("VK_EXT_calibrated_timestamps");
         var statsFeatures=new PhysicalDevicePipelineExecutablePropertiesFeaturesKHR{SType=StructureType.PhysicalDevicePipelineExecutablePropertiesFeaturesKhr};
         if(_pipelineStatsRequested && extensions.Contains("VK_KHR_pipeline_executable_properties"))
         {
@@ -107,7 +109,7 @@ public sealed unsafe partial class ForwardRenderer
             else _pipelineStatsUnavailable=PipelineStatisticsUnavailable(true,true,false);
         }
         else if(_pipelineStatsRequested)_pipelineStatsUnavailable=PipelineStatisticsUnavailable(true,false,false);
-        fixed(byte* memoryName=memoryExtension)fixed(byte* semaphoreName=semaphoreExtension)fixed(byte* budgetName=budgetExtension)fixed(byte* statsName=statsExtension){byte** names=stackalloc byte*[4];uint extensionCount=0;if(_gpuSharingSupported){names[extensionCount++]=memoryName;names[extensionCount++]=semaphoreName;}if(_memoryBudgetSupported)names[extensionCount++]=budgetName;if(_pipelineStatsEnabled)names[extensionCount++]=statsName;deviceCreate.EnabledExtensionCount=extensionCount;deviceCreate.PpEnabledExtensionNames=names;Check(_vk.CreateDevice(_physical, in deviceCreate, null, out _device), "CreateDevice");}
+        fixed(byte* memoryName=memoryExtension)fixed(byte* semaphoreName=semaphoreExtension)fixed(byte* budgetName=budgetExtension)fixed(byte* statsName=statsExtension)fixed(byte* timingName=timingExtension){byte** names=stackalloc byte*[5];uint extensionCount=0;if(_gpuSharingSupported){names[extensionCount++]=memoryName;names[extensionCount++]=semaphoreName;}if(_memoryBudgetSupported)names[extensionCount++]=budgetName;if(_pipelineStatsEnabled)names[extensionCount++]=statsName;if(_gpuFrameCalibrated)names[extensionCount++]=timingName;deviceCreate.EnabledExtensionCount=extensionCount;deviceCreate.PpEnabledExtensionNames=names;Check(_vk.CreateDevice(_physical, in deviceCreate, null, out _device), "CreateDevice");}
         Created();
         _vk.GetDeviceQueue(_device, selectedFamily, 0, out _queue);
         string deviceName;
@@ -118,6 +120,7 @@ public sealed unsafe partial class ForwardRenderer
         _subPixelPrecisionBits = selectedProperties.Limits.SubPixelPrecisionBits;
         string[] enabledExtensions=_gpuSharingSupported?(_memoryBudgetSupported?[SharedGpuNative.MemoryExtension,SharedGpuNative.SemaphoreExtension,"VK_EXT_memory_budget"]:[SharedGpuNative.MemoryExtension,SharedGpuNative.SemaphoreExtension]):_memoryBudgetSupported?["VK_EXT_memory_budget"]:[];
         if(_pipelineStatsEnabled)enabledExtensions=[..enabledExtensions,"VK_KHR_pipeline_executable_properties"];
+        if(_gpuFrameCalibrated)enabledExtensions=[..enabledExtensions,"VK_EXT_calibrated_timestamps"];
         DeviceInfo = new(deviceName, selectedProperties.DeviceType.ToString(), selectedProperties.VendorID,
             selectedProperties.DeviceID, selectedProperties.DriverVersion, VersionText(selectedProperties.ApiVersion),
             VersionText(loaderVersion), selectedFamily, "1.1.0", enabledExtensions, "not-enabled-unverified",

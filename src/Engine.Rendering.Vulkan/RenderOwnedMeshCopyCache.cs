@@ -56,7 +56,7 @@ internal sealed class RenderOwnedMeshCopyCache
         for (int i = 0; i < sources.Length; i++)
         {
             var source = sources[i];
-            if (entries.TryGetValue(source.Id, out var entry) && ReferenceEquals(entry.Source, source))
+            if (entries.TryGetValue(source.Id, out var entry) && SameSource(entry.Source, source))
             { output[i] = entry.Copy; hits++; }
             else { missing.Add(source); misses++; }
         }
@@ -129,6 +129,15 @@ internal sealed class RenderOwnedMeshCopyCache
 
     internal RenderOwnedMeshCopyObservation Inspect()
     { Own(); return new(ownerThreadId, hits, misses, commits, entries.Count, copiedPayloadBytes); }
+
+    // Both objects are private immutable frame inputs. A matching declared hash alone is
+    // never a proof: compare every metadata field and the actual payload bytes. Cache
+    // publication remains tied to the successfully completed renderer generation.
+    private static bool SameSource(ForwardMesh a, ForwardMesh b)
+        => ReferenceEquals(a,b) || (a.Id==b.Id && a.AssetSha256==b.AssetSha256
+            && a.SourceSymbol==b.SourceSymbol && a.FixedTopologyMotion==b.FixedTopologyMotion
+            && MemoryMarshal.AsBytes(a.Vertices.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(b.Vertices.AsSpan()))
+            && a.Indices.AsSpan().SequenceEqual(b.Indices));
 
     private void Require(Batch batch)
     {

@@ -1,4 +1,12 @@
-# CPU／GPU フレーム重複：区切り1
+# CPU／GPU フレーム重複
+
+## 区切り2（2026-11-10）
+
+SDK local window に有界 render-thread GPU2 の明示 opt-in、slot ごとの GPU timestamp と CPU QPC、成功済み private mesh／material コピーの厳密一致再利用を追加した。同期 Presenter と新規 template の既定は GPU1 のまま。View History の drain と exact Release を維持する。local window の自動 Reload はなく、候補の準備・採用は呼出元が担う。
+
+CoreCLR の対象 Build と CPU主要確認、実 GPU の local window GPU1／GPU2 画像・History readback 一致、4 History scene の固定画像・終了時回収を確認。tidal-cove 既定表示の旧／候補16 frame PNG は同 byte、12 History の世代・frame 数も一致。検証条件・失敗原本、Reload／SDKの結果、作業中の証明書に関する逸脱は共通 root の `artifacts/engine-frame-overlap/stage2/report.md` を参照。測定値は限定的な動作確認で、B の前後比較・安定60 FPS・画質の受理ではない。engineへの merge、push、SDK公開は行わない。
+
+## 区切り1
 
 2026-11-10。`origin/engine` の `ac8107c` を基点に、区切り1として既存 GPU2／SDK 経路と毎 frame の検査を調査し、代表 workload の Profile なし実時間測定と次工程を設計した。本体の変更はない。
 

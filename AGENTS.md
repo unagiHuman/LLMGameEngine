@@ -43,7 +43,7 @@ Unityのプロフェッショナル
 
 ## 現在地
 
-- 描画のCPU／GPU重複：区切り1の調査・計測・設計を[進捗](plans/engine-frame-overlap-progress.md)に記録。実装・engine統合・SDK公開は次工程待ち。
+- 描画のCPU／GPU重複：区切り2でSDK local windowの明示GPU2、軽量timestamp、私有assetコピー再利用を実装し代表確認。[進捗](plans/engine-frame-overlap-progress.md)／専用報告参照。正式性能比較・engine統合・SDK公開は次工程待ち。
 
 - 最終目標：自然環境で鹿肉をバーベキューするゲーム。[評価計画](plans/llm-3d-minigame-evaluation-plan.md)。
 - 当面の目標：改善v2のr4は10/10、v3のr5は9/10。既存記録で平均token+21.8%・時間+2.7%、検索の署名空行・m2正式30秒timeout・m5追加入力検査の負担を特定。r5途中のSDK差と少数試行で因果効果は未確定、新LLM runなし。[第4回分析](artifacts/llm-minigame-eval/round4/report.md)。

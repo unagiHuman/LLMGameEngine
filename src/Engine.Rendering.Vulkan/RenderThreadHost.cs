@@ -15,9 +15,14 @@ public sealed class RenderThreadRendererDescriptor
     public bool ProfileInitialization { get; }
     public string? PipelineCacheDirectory { get; }
     public int GpuFramesInFlight { get; }
+    public string? GpuFrameTimingDirectory { get; }
     public RenderThreadRendererDescriptor(ForwardShaderPaths paths, RenderPipelineSettings? settings = null,
         RenderPipelineShaderPaths? pipelinePaths = null, bool gpuPresentation = false,
         bool profileInitialization = false, string? pipelineCacheDirectory = null, int gpuFramesInFlight = 1)
+        : this(paths,settings,pipelinePaths,gpuPresentation,profileInitialization,pipelineCacheDirectory,gpuFramesInFlight,null) { }
+    internal RenderThreadRendererDescriptor(ForwardShaderPaths paths, RenderPipelineSettings? settings,
+        RenderPipelineShaderPaths? pipelinePaths, bool gpuPresentation, bool profileInitialization,
+        string? pipelineCacheDirectory, int gpuFramesInFlight, string? gpuFrameTimingDirectory)
     {
         ArgumentNullException.ThrowIfNull(paths);
         this.paths = paths with { InitialForwardFragmentPayload = paths.InitialForwardFragmentPayload?.ToArray() };
@@ -25,6 +30,7 @@ public sealed class RenderThreadRendererDescriptor
         ProfileInitialization = profileInitialization; PipelineCacheDirectory = pipelineCacheDirectory;
         if(gpuFramesInFlight is <1 or >2)throw new RenderContractException("GPU_FRAMES_CAPACITY");
         GpuFramesInFlight=gpuFramesInFlight;
+        GpuFrameTimingDirectory=gpuFrameTimingDirectory;
     }
 }
 
@@ -45,7 +51,7 @@ public sealed class RenderForwardFramePacket
     {
         ArgumentNullException.ThrowIfNull(input);
         if (sequence <= 0) throw new RenderContractException("RENDER_THREAD_FRAME_IDENTITY");
-        this.input = StaticDiffuseProbeBakeJob.CopySource(input) with { Ui = input.Ui.ToArray() };
+        this.input = CopyFrame(input);
         ForwardFrameValidation.Validate(this.input); Sequence = sequence;
         this.uniformUpdates=CopyUniforms((uniformUpdates??[]).Take(129).ToArray());
     }
@@ -58,7 +64,15 @@ public sealed class RenderForwardFramePacket
             throw new RenderContractException("RENDER_THREAD_PARAMETERS");
         return values.Select(v=>new RenderShaderUniformUpdate(v.PassId,v.Values.ToDictionary(p=>p.Key,p=>p.Value.ToArray(),StringComparer.Ordinal))).ToArray();
     }
-    public ForwardFrameInput Export() => StaticDiffuseProbeBakeJob.CopySource(input) with { Ui = input.Ui.ToArray() };
+    private static ForwardFrameInput CopyFrame(ForwardFrameInput frame)
+        => StaticDiffuseProbeBakeJob.CopySource(frame) with
+        {
+            Ui = frame.Ui.ToArray(),
+            ColorUniforms = frame.ColorUniforms?.ToDictionary(p => p.Key,
+                p => p.Value is null ? null! : (IReadOnlyDictionary<string,float[]>)p.Value.ToDictionary(v => v.Key,
+                    v => v.Value is null ? null! : v.Value.ToArray(), StringComparer.Ordinal), StringComparer.Ordinal)
+        };
+    public ForwardFrameInput Export() => CopyFrame(input);
 }
 
 /// <summary>An immutable owned scene and eagerly evaluated updates. No game callback or mutable FrameInput is retained.</summary>
@@ -219,9 +233,9 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
         return lane.EnqueueControl(s =>
         {
             if (s.Renderers.Count >= 8) throw new RenderContractException("RENDER_THREAD_RENDERER_CAPACITY");
-            var renderer = new ForwardRenderer(descriptor.OwnedPaths, descriptor.Settings, descriptor.PipelinePaths,
+            var renderer = new ForwardRenderer(descriptor.OwnedPaths, descriptor.Settings, descriptor.PipelinePaths, model:null,
                 gpuPresentation: descriptor.GpuPresentation, profileInitialization: descriptor.ProfileInitialization,
-                pipelineCacheDirectory: descriptor.PipelineCacheDirectory);
+                pipelineCacheDirectory: descriptor.PipelineCacheDirectory, gpuFrameTimingDirectory: descriptor.GpuFrameTimingDirectory);
             try
             {
                 renderer.ConfigureGpuFramesInFlight(descriptor.GpuFramesInFlight);
@@ -236,11 +250,14 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
     }
     public Task<RenderThreadRenderer> CreateRendererAsync(DevelopmentPipelinePackage package,
         bool gpuPresentation = true, string? pipelineCacheDirectory = null,int gpuFramesInFlight=1)
+        => CreateRendererWithTimingAsync(package,gpuPresentation,pipelineCacheDirectory,gpuFramesInFlight,null);
+    internal Task<RenderThreadRenderer> CreateRendererWithTimingAsync(DevelopmentPipelinePackage package,
+        bool gpuPresentation,string? pipelineCacheDirectory,int gpuFramesInFlight,string? gpuFrameTimingDirectory)
     {
         ArgumentNullException.ThrowIfNull(package);
         var paths = package.OwnedRuntimePaths();
         var settings = gpuPresentation ? package.Settings with { RenderWidth = 1920, RenderHeight = 1080, OutputWidth = 1920, OutputHeight = 1080 } : package.Settings;
-        return CreateRendererAsync(new(paths.Forward, settings, paths.Effects, gpuPresentation, true, pipelineCacheDirectory,gpuFramesInFlight));
+        return CreateRendererAsync(new(paths.Forward, settings, paths.Effects, gpuPresentation, true, pipelineCacheDirectory,gpuFramesInFlight,gpuFrameTimingDirectory));
     }
     internal Task<RenderThreadRenderer> AdoptIdleAsync(ForwardRenderer.IdleTransfer transfer,int gpuFramesInFlight=1)
     {
@@ -442,6 +459,8 @@ public sealed class RenderThreadRenderer : IDisposable
         IEnumerable<RenderShaderParameterUpdate>? updates = null) => host.Draw(Id, new(scene, sceneId, 1, updates), true);
     public Task SetShaderParametersAsync(string passId, RenderShaderDefinition values)
         => host.Control(Id, r => { r.SetShaderParameters(passId, values); return true; });
+    internal Task SetDeferredLightingAsync(RenderGBufferLightingDefinition values)
+        => host.Control(Id, r => { r.SetDeferredLighting(values); return true; });
     /// <summary>Runs on the permanent GPU owner after queued frames complete. The request
     /// carries engine-owned immutable declarations, never a game module or authoring callback.</summary>
     public Task<ColorShaderReplacementResult> TryReplaceColorShaderAsync(ColorPipelinePlan candidate,string finiteValidationShaderPath)
@@ -454,6 +473,8 @@ public sealed class RenderThreadRenderer : IDisposable
         => host.Control(Id, r => { if (shaderPath is null) r.ValidatePipelineFiniteOutputs(); else r.ValidatePipelineFiniteOutputs(shaderPath); return true; });
     public Task<SharedGpuConnection> ConfigureGpuSharingAsync(int consumerProcessId, uint width = 1920, uint height = 1080)
         => host.Control(Id, r => r.ConfigureGpuSharing(consumerProcessId, width, height));
+    internal Task<SharedGpuConnection> ConfigureLocalGpuSharingAsync()
+        => host.Control(Id, r => r.ConfigureLocalGpuSharing());
     public Task ConnectionImportedAsync(Guid connectionId)
         => host.Control(Id, r => { r.ConnectionImported(connectionId); return true; });
     public Task AcknowledgeSharedGpuReleaseAsync(SharedGpuRelease release)
@@ -462,12 +483,14 @@ public sealed class RenderThreadRenderer : IDisposable
     public Task<long> AcknowledgeSharedGpuReleaseCompletionAsync(SharedGpuRelease release)
         => host.Control(Id, r => { r.AcknowledgeSharedGpuRelease(release); return Stopwatch.GetTimestamp(); },false);
     public Task<RenderGpuInFlightObservation> InspectGpuInFlightAsync()=>host.Control(Id,r=>r.InspectGpuInFlight(),false);
+    public Task<string?> InspectGpuFrameTimingFailureAsync()=>host.Control(Id,r=>r.InspectGpuFrameTimingFailure(),false);
     public Task<RenderGpuTemporalObservation> InspectGpuTemporalAsync()=>host.Control(Id,r=>r.InspectGpuTemporal(),false);
     public Task<RenderComputeReuseObservation[]> InspectComputeReuseAsync()=>host.Control(Id,r=>r.InspectComputeReuse());
     public Task<ColorPassInspection[]> InspectColorPipelineAsync() => host.Control(Id, r => r.InspectColorPipeline());
     /// <summary>Explicit allocating diagnostic on the owner lane after queued frames complete. Retained resources only.</summary>
     public Task<float[]> ReadPipelineTensorAsync(string resourceId) => host.Control(Id, r => r.ReadPipelineTensor(resourceId));
     public Task<ColorHistoryState[]> InspectColorHistoryAsync() => host.Control(Id, r => r.InspectColorHistory());
+    public Task<float[]> ReadColorHistoryAsync(string id) => host.Control(Id, r => r.ReadColorHistory(id));
     public Task<ColorPipelinePlan> ExportColorPipelineAsync() => host.Control(Id, r => r.ExportColorPipeline());
     public Task<ForwardReadbackObservation?> LastReadbackObservationAsync() => host.Control(Id, r => r.LastReadbackObservation());
     public Task<ForwardReadbackObservation?> LastPipelineTensorReadbackObservationAsync() => host.Control(Id, r => r.LastPipelineTensorReadbackObservation());
