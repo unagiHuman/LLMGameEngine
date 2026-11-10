@@ -1,3 +1,5 @@
+2026-11-10：[SDK試行時間 区切り1](../engine-sdk-iteration-speed-progress.md)。Bの記録と公開SDKの実測、改善候補・未確認は共通rootの専用報告へ。engine本体変更、merge、push、SDK公開なし。
+
 2026-10-26：[骨組みv5](../engine-llm-skeleton-v5-progress.md#3-evaluation-harness-v7)項目3。Prepareの汎用骨組み＋薄いadapter、check.ps1のBuild1回と同じ正式Runner／30秒枠、manifest v7／旧v6保存。5負例・10caseの意味的拒否、adapter保存／実GPUと凍結PPM判定器、既定GPU委譲、互換selfcheck・正式引数6条件を確認。課題等17入力hash維持、新LLM runなし。
 
 2026-10-26：[骨組みv5](../engine-llm-skeleton-v5-progress.md#2-one-command-check)項目2。生成check.ps1のBuild1回・自己確認・任意GPU／smoke／Script、短い要約と全ログ、成功時ALL PASSを追加。4成功／失敗経路、最大6行、失敗後の停止と診断を確認。
