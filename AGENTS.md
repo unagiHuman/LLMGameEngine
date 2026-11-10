@@ -51,6 +51,8 @@ Unityのプロフェッショナル
 
 ## 現在地
 
+- 速度と標準部品：[統合 I1](plans/engine-speed-parts-integration-progress.md)。隔離 branch で主要経路を確認。B近景の水平境界は未受理、時間測定・engine反映・公開は未実施。
+
 - 描画のCPU／GPU重複：区切り3aでB写しのGPU2画像一致、local native候補失敗・旧版保持、既定templateの対象外を確認。[進捗](plans/engine-frame-overlap-progress.md)／専用報告参照。正式性能比較・engine統合・SDK公開は次工程待ち。
 
 - 最終目標：自然環境で鹿肉をバーベキューするゲーム。[評価計画](plans/llm-3d-minigame-evaluation-plan.md)。

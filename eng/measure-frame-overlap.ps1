@@ -2,20 +2,20 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][switch]$RunWhenIdle)
 $ErrorActionPreference='Stop'
-if(-not$RunWhenIdle){throw 'Run only after the stage 3b instruction, when other work is idle.'}
+if(-not$RunWhenIdle){throw 'Run only after the stage I2 instruction, when other work is idle.'}
 $root='C:/Users/tiger/UnityProj/LLMGameEngine'
 $base=Join-Path $root 'artifacts/engine-frame-overlap'
-$stage1=Join-Path $base 'stage1';$stage2=Join-Path $base 'stage2';$stage3a=Join-Path $base 'stage3a'
+$stage1=Join-Path $base 'stage1';$stage2=Join-Path $base 'stage2';$integrated=Join-Path $root 'artifacts/engine-speed-parts-integration/I1'
 $runtime=Join-Path $root 'artifacts/tidal-cove-runtime/20261107-015646-ac8107c'
-$out=Join-Path $base ('stage3/run-'+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,6))
+$out=Join-Path $root ('artifacts/engine-speed-parts-integration/I2/run-'+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,6))
 $lock=Join-Path $root 'artifacts/breaker-swash-r4/gpu.lock'
-$oldB=Join-Path $stage1 'b-product/CoastalShallows.exe';$newB=Join-Path $stage3a 'b-product-aot/CoastalShallows.exe'
-$oldPackage=Join-Path $stage1 'b-product/render/coast.dpv';$newPackage=Join-Path $stage3a 'b-product-aot/render/coast.dpv'
-$oldLive=Join-Path $runtime 'runtime/Engine.GraphicsShowcase.Live.dll';$newLive=Join-Path $stage2 'live-v11/Engine.GraphicsShowcase.Live.dll'
+$oldB=Join-Path $stage1 'b-product/CoastalShallows.exe';$newB=Join-Path $integrated 'b-overlap-product-aot/CoastalShallows.exe'
+$oldPackage=Join-Path $stage1 'b-product/render/coast.dpv';$newPackage=Join-Path $integrated 'b-overlap-product-aot/render/coast.dpv'
+$oldLive=Join-Path $runtime 'runtime/Engine.GraphicsShowcase.Live.dll';$newLive=Join-Path $integrated 'live/Engine.GraphicsShowcase.Live.dll'
 $helperTemplate=Join-Path $stage1 'capture-c-realtime.ps1';$playTemplate=Join-Path $stage1 'c-gpu1/realtime/realtime-view01.ps1'
 $sourceHashes=Join-Path $stage1 'source-hashes.json';$sourceRoot=Join-Path $stage1 'source'
 $summarizer=Join-Path $root 'artifacts/threejs-comparison/summarize-engine-profile.cjs'
-foreach($file in @($oldB,$newB,$oldPackage,$newPackage,$oldLive,$newLive,$helperTemplate,$playTemplate,$sourceHashes,$summarizer)) {if(-not(Test-Path -LiteralPath $file -PathType Leaf)){throw ('Missing fixed stage 3b input: '+$file)}}
+foreach($file in @($oldB,$newB,$oldPackage,$newPackage,$oldLive,$newLive,$helperTemplate,$playTemplate,$sourceHashes,$summarizer)) {if(-not(Test-Path -LiteralPath $file -PathType Leaf)){throw ('Missing fixed I2 input: '+$file)}}
 if((Get-FileHash $oldPackage).Hash-cne(Get-FileHash $newPackage).Hash){throw 'B render packages differ; do not mix inputs.'}
 $sourceReference=@(Get-Content $sourceHashes -Raw|ConvertFrom-Json)
 function Assert-CSource {foreach($entry in $sourceReference){$p=Join-Path $sourceRoot $entry.file;if(-not(Test-Path -LiteralPath $p -PathType Leaf)-or(Get-FileHash -LiteralPath $p).Hash.ToLowerInvariant()-cne$entry.sha256){throw ('C source snapshot changed: '+$entry.file)}}}
@@ -27,7 +27,7 @@ $env:DOTNET_CLI_HOME=Join-Path $stage2 'dotnet-home';$env:NUGET_PACKAGES=Join-Pa
 $env:GIT_CONFIG_COUNT='1';$env:GIT_CONFIG_KEY_0='safe.directory';$env:GIT_CONFIG_VALUE_0='*'
 $env:ENGINE_RENDER_GPU_PROFILE='0'
 Remove-Item Env:ENGINE_GPU_PROFILE_DIRECTORY,Env:ENGINE_GPU2_TIMING_DIRECTORY -ErrorAction SilentlyContinue
-$manifest=[ordered]@{scope='Stage 3b, run only while other work is idle. Profile disabled; B uses fixed-step animation and 30 seconds wall-clock stats. C uses the stage1 realtime method. GPU1 has no lightweight GPU2 query; original B SDK has no GPU2 opt-in.';startUtc=[DateTime]::UtcNow.ToString('o');oldB=$oldB;oldBSha256=(Get-FileHash $oldB).Hash;newB=$newB;newBSha256=(Get-FileHash $newB).Hash;bPackageSha256=(Get-FileHash $oldPackage).Hash;cSourceHashManifest=(Get-FileHash $sourceHashes).Hash;cSourceFiles=$sourceReference.Count;oldLive=$oldLive;oldLiveSha256=(Get-FileHash $oldLive).Hash;newLive=$newLive;newLiveSha256=(Get-FileHash $newLive).Hash;cases=@()}
+$manifest=[ordered]@{scope='Stage I2, run only while other work is idle. Profile disabled; B uses fixed-step animation and 30 seconds wall-clock stats. C uses the stage1 realtime method. GPU1 has no lightweight GPU2 query; original B SDK has no GPU2 opt-in.';startUtc=[DateTime]::UtcNow.ToString('o');oldB=$oldB;oldBSha256=(Get-FileHash $oldB).Hash;newB=$newB;newBSha256=(Get-FileHash $newB).Hash;bPackageSha256=(Get-FileHash $oldPackage).Hash;cSourceHashManifest=(Get-FileHash $sourceHashes).Hash;cSourceFiles=$sourceReference.Count;oldLive=$oldLive;oldLiveSha256=(Get-FileHash $oldLive).Hash;newLive=$newLive;newLiveSha256=(Get-FileHash $newLive).Hash;cases=@()}
 function Save-Manifest { $manifest|ConvertTo-Json -Depth 12|Set-Content (Join-Path $out 'manifest.json') -Encoding utf8 }
 function Run-B([string]$revision,[int]$capacity,[int]$view){
     $id="b-$revision-gpu$capacity-view$view";$dir=Join-Path $out $id;[IO.Directory]::CreateDirectory($dir)|Out-Null
@@ -36,7 +36,7 @@ function Run-B([string]$revision,[int]$capacity,[int]$view){
     if($revision-eq'new'-and$capacity-eq2){$env:ENGINE_GPU2_TIMING_DIRECTORY=Join-Path $dir 'timing'}else{Remove-Item Env:ENGINE_GPU2_TIMING_DIRECTORY -ErrorAction SilentlyContinue}
     while($true){try{$h=[IO.File]::Open($lock,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::Read);break}catch [IO.IOException]{Write-Host "$(Get-Date -Format o) $id waits for GPU lock";Start-Sleep -Seconds 30}}
     try{
-        $bytes=[Text.Encoding]::UTF8.GetBytes("frame-overlap stage3b $id PID=$PID UTC=$([DateTime]::UtcNow.ToString('o'))`n");$h.Write($bytes,0,$bytes.Length);$h.Flush()
+        $bytes=[Text.Encoding]::UTF8.GetBytes("speed-parts I2 $id PID=$PID UTC=$([DateTime]::UtcNow.ToString('o'))`n");$h.Write($bytes,0,$bytes.Length);$h.Flush()
         $start=[Diagnostics.ProcessStartInfo]::new($exe);$start.WorkingDirectory=Split-Path $exe -Parent;$start.UseShellExecute=$false;$start.CreateNoWindow=$true;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
         foreach($arg in @('--view',"$view",'--width','1920','--height','1080','--stats','--stats-seconds','30')){$start.ArgumentList.Add($arg)}
         if($capacity-eq2){$start.ArgumentList.Add('--gpu2')}
