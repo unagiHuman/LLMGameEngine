@@ -8,7 +8,7 @@ using Engine.Rendering.WebGpu.Cook;
 /// <summary>Build-host adapter for the distributed SDK. Inputs are public owned documents.</summary>
 internal static class SurfaceGameCook
 {
-    internal static async Task Run(string root,string shaders,string output,string compiler,string planPath,string scenePath,string? previous=null)
+    internal static async Task Run(string root,string shaders,string output,string compiler,string planPath,string scenePath,string? previous=null,string? shaderCache=null)
     {
         using var planGuard=new FileStream(planPath,FileMode.Open,FileAccess.Read,FileShare.Read);
         using var sceneGuard=new FileStream(scenePath,FileMode.Open,FileAccess.Read,FileShare.Read);
@@ -44,7 +44,7 @@ internal static class SurfaceGameCook
         if(previous is not null&&key is null)Console.Error.WriteLine("GAME_COOK_REUSE_MISS: SDK manifest unavailable; performing a new Cook.");
         if(previous is not null&&key is not null&&SurfaceCookReuse.TryCopy(previous,output,key,plan.Sha256,scene.Sha256)){RecheckInputs();return;}
         Directory.CreateDirectory(output);
-        using(var cook=new ShaderDevelopmentCooker(root,Path.Combine(work,"native")))
+        using(var cook=new ShaderDevelopmentCooker(root,Path.Combine(work,"native"),shaderCache is null?null:Path.Combine(shaderCache,"native")))
         {
             var fallback=cook.CookMaterial(MaterialShaderAuthoring.SurfaceFragment(),screenData:true).Package;
             if(!legacy)
@@ -79,12 +79,17 @@ internal static class SurfaceGameCook
             Directory.CreateDirectory(Path.Combine(output,"native"));
             File.WriteAllBytes(Path.Combine(output,"native/surface.dpv"),DevelopmentPipelinePackage.Create(fallback,null,new(256,144,256,144),paths,S("effects.comp.spv"),native,library));
             }
+            var stats=cook.InspectCpuWork();
+            Console.WriteLine($"GAME_SHADER_CACHE_NATIVE: enabled={shaderCache is not null} hits={stats.PersistentCacheHits} misses={stats.PersistentCacheMisses} rejected={stats.PersistentCacheRejected} writes={stats.PersistentCacheWrites} writeFailures={stats.PersistentCacheWriteFailures} compilerStarts={stats.CompilerStarts} compilerMs={stats.CompilerMilliseconds:F3} diagnostic={stats.PersistentCacheLastDiagnostic??"none"}");
         }
         }
-        using(var cook=new WebGpuShaderCooker(compiler,Path.Combine(work,"web")))
+        using(var cook=new WebGpuShaderCooker(compiler,shaderCache is null?Path.Combine(work,"web"):Path.Combine(shaderCache,"web")))
+        {
             await WebGpuRenderAuthoring.CookAsync(plan,cook,Path.Combine(output,"web/plan"),
                 materialSources:new(File.ReadAllText(Path.Combine(root,"assets/shaders/w66-forward/forward.slang")),File.ReadAllText(Path.Combine(root,"assets/shaders/pipeline/hdr.slang"))),
                 postSources:new(File.ReadAllText(Path.Combine(root,"assets/shaders/pipeline/effects.slang"))));
+            Console.WriteLine($"GAME_SHADER_CACHE_WEB: enabled={shaderCache is not null} hits={cook.PersistentCacheHits} misses={cook.PersistentCacheMisses} rejected={cook.PersistentCacheRejected} compilerStarts={cook.CompilerInvocations}");
+        }
         File.WriteAllText(Path.Combine(output,"plan.json"),plan.CanonicalJson);
         File.WriteAllText(Path.Combine(output,"scene.json"),scene.CanonicalJson);
         File.WriteAllText(Path.Combine(output,"packet.json"),plan.UsesMotion ? scene.ToWebGpuPacketJson(plan,new ForwardBinding("publication:"+scene.Sha256,plan.Sha256,"{}",Convert.ToHexStringLower(SHA256.HashData("{}"u8)),scene.Sha256,0,1,1)) : scene.ToWebGpuPacketJson(plan));
