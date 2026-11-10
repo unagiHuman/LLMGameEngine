@@ -2,6 +2,8 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-11-10：[CPU／GPUフレーム重複・区切り1](plans/engine-frame-overlap-progress.md)。既存GPU2とSDK同期経路、frame検査・資源寿命を調査し、代表条件を測定して次工程案を提示。本体変更・engine統合・SDK公開は行わない。
+
 2026-11-03：[GPU2 の遅い透明 layer と View History](plans/render-temporal-inflight-progress.md#2026-11-03遅い透明-layer-と-view-history-の-gpu2未統合)。View scope は2面と guard を維持し native submission を直列化。小 fixture 7 frame 一致・reset／候補拒否／受付後 Close と回収、既存回帰46＋47、現行海 GPU1 の471 frame と GPU1／GPU2 の代表12画像一致。GPU2 profiler・Sorted alpha の独立 GPU 試験・実際の GPU 完了前の重なり率は未確認。branch commit のみで engine merge・push・SDK 公開なし。
 
 2026-11-02：[固定step撮影のfocus指定](plans/capture-focus-pause-progress.md)。明示時だけフォーカス喪失による自動pauseを抑止し、手動pause・入力解除と既定契約を維持。pause frame／focus喪失数をLive reportへ記録。CPU主要確認・実GPU予備170 frame一致、既知4失敗は基点と診断一致。描画threadの競合は未再現であり不存在の証明ではない。統合・公開・正式撮影は専用報告へ。
