@@ -36,6 +36,14 @@ public sealed partial class RenderAuthoringComposer
     internal string? LastShaderBudgetSource { get; private set; }
     public RenderTargetCompositionBuilder Graph { get; } = new();
     public ColorPipelineBuilder Resources => Graph.Colors;
+    /// <summary>Select the profile-owned final tone and explicit exposure; legacy tone settings are bypassed.</summary>
+    public void SetToneMap(ToneMapOperator toneOperator,float exposure)
+    {
+        Subject="pass:user-target-tone";
+        var program=RenderToneMapping.WithExposure(toneOperator,exposure);
+        CaptureShader(Subject,program);
+        Graph.SetToneMap(toneOperator,exposure,cooker);
+    }
     /// <summary>Create a convenience shader using the scene's resource profile. The per-shader
     /// declaration limit is the existing fixed 2 MiB ShaderBudget, independent of scene input bytes.</summary>
     public RenderShaderBuilder CreateShaderBuilder(RenderShaderKind kind, string passId)

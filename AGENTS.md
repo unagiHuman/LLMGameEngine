@@ -1,5 +1,11 @@
 2026-11-11：[SDK試行時間 区切り2c](plans/engine-sdk-iteration-speed-progress.md)。ゲーム所有Shader cacheを接続、logic変更の全hitとShader変更の各1 miss・出力一致を確認。WebGPU cache総量の自動退役は未実装。次区切りは追加指示後。
 
+2026-11-11：[profile のトーンマップと露出](plans/engine-standard-parts-profile-tonemap-progress.md)。明示方式・露出の保存／再CompileとBコピーを確認、既定画像維持。B画質未受理、統合・公開なし。
+
+2026-11-11：[トーンマップ選択](plans/engine-standard-parts-tonemap-progress.md)。直接作者PlanのReinhard／ACES、保存・色式・既定画像とGPUを確認。profile最終段は未接続、統合・公開なし。
+
+2026-11-10：[Shader式の入口](plans/shader-expression-compiler-progress.md)。型付きGraphへの式変換、SDK発見性、CoreCLR／NativeAOT各80条件、B水面と全体Cook、GPU出力一致・旧版保持・回収を確認。統合・公開なし。
+
 2026-11-01：[水面作者 Shader の場面予算](plans/water-authoring-device-budget-progress.md)。水面・海の便利 API を DeviceBudget に接続し、旧 preset と固定 recipe の時間更新を保持。統合・公開結果は専用報告を参照。
 
 2026-10-31：[Composition Inspect予算化](plans/composition-inspect-budget-progress.md)を実装・主要確認。旧preset互換と大規模Live候補拒否を確認、統合・公開結果は専用報告を参照。

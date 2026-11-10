@@ -24,6 +24,14 @@ public static class RenderingAuthoringCatalog
 
     private static readonly RenderingAuthoringContract[] contracts =
     [
+        new("color.tonemap", "authoring", "implemented-limited",
+            "Linear HDR to display sRGB tonemap: Reinhard default or explicit ACES filmic.",
+            ["RenderAuthoringBuilder.ToneMap", "ToneMapOperator", "RenderToneMapping.AcesFilmic", "RenderToneMapping.WithExposure", "RenderAuthoringComposer.SetToneMap", "RenderTargetCompositionBuilder.SetToneMap"],
+            ["LinearColor", "saved explicit exposure for profile tone"], ["SrgbColor"], ["Compute Color"], [], [], [],
+            ["explicit profile tone replaces legacy exposure/contrast/saturation", "exposure change requires new candidate"],
+            ["eng/binary-sdk/docs/api-authoring.md", "eng/binary-sdk/examples/tonemap/README.md"],
+            "composer.SetToneMap(ToneMapOperator.AcesFilmic,1f);",
+            "Default Reinhard retains the existing pass and settings. Explicit profile tone uses typed shader graph, saved exposure and normal Cook/Inspect/save/Recompile."),
         new("device.budget", "execution-plan", "implemented-limited",
             "Vulkanの明示入力・実native予算。未指定は旧preset。件数とdevice能力を分離する。",
             ["RenderBudgetPolicy", "ColorPipelineBuilder.UseDeviceBudget", "ShaderGraphBuilder(ShaderCapacity.DeviceBudget,inputBudgetBytes)", "RenderAuthoringBuilder(resourceProfile:DeviceBudget,deviceBudget:policy)", "ForwardRenderer.QueryMemoryBudget/InspectResourceBudget", "RenderDeviceCapabilities.Limits/Memory", "RenderBudgetSupport.Query", "RenderPipelineArchive.Read/Load/LoadProbe", "PipelineArchiveBudget.FromInputBytes", "IRenderLiveDeviceBudget", "ForwardScene.DeviceBudget", "RenderSceneBuilder(RenderBudgetPolicy)", "RenderSceneDocumentJson.Load(path,policy)", "Texture2DAsset/TextureCubeAssetの明示予算constructor", "UiCanvas(width,height,policy)"],
@@ -113,7 +121,7 @@ public static class RenderingAuthoringCatalog
             "CPU only."),
         new("shader.typed-expression", "declaration", "implemented-limited",
             "Typed Shader IR.",
-            ["ShaderGraphBuilder", "ShaderGraphBuilder.EnsureNative/OutlineComputeNativeFunctions", "ShaderExpr<T>", "ShaderProgram", "ShaderComponent<TInput,TOutput>/ShaderComponentContract", "ShaderGraphBuilder.InspectComponents/ShaderAuthoringInspection.InspectCost", "ShaderAuthoringInspection.InspectComponents/ShaderProgram.HasComponentAuthoringMetadata", "RenderAuthoringBuildResult.ShaderInspections", "ShaderGraphBuilder.When", "ShaderGraphBuilder.FoldRange", "ShaderGraphBuilder.ReuseComputeConstantProofs", "RenderViewShader.ProjectWithDepth", "RenderViewShader.DepthBounds", "ScreenSpaceRayDepthInterval", "ShaderViewDepthProjection", "ShaderGraphBuilder.Components", "ShaderGraphBuilder.Component"],
+            ["ShaderExpressionCompiler.Bind/BindResource/Compile", "ShaderGraphBuilder", "ShaderGraphBuilder.EnsureNative/OutlineComputeNativeFunctions", "ShaderExpr<T>", "ShaderProgram", "ShaderComponent<TInput,TOutput>/ShaderComponentContract", "ShaderGraphBuilder.InspectComponents/ShaderAuthoringInspection.InspectCost", "ShaderAuthoringInspection.InspectComponents/ShaderProgram.HasComponentAuthoringMetadata", "RenderAuthoringBuildResult.ShaderInspections", "ShaderGraphBuilder.When", "ShaderGraphBuilder.FoldRange", "ShaderGraphBuilder.ReuseComputeConstantProofs", "RenderViewShader.ProjectWithDepth", "RenderViewShader.DepthBounds", "ScreenSpaceRayDepthInterval", "ShaderViewDepthProjection", "ShaderGraphBuilder.Components", "ShaderGraphBuilder.Component"],
             ["ShaderFloat/Float2/Float3/Float4/Bool", "ShaderSemantic", "ShaderSourceSpan"], ["ShaderProgram"],
             ["Compute", "Vertex", "Fragment"], ["texture2D", "textureCube", "sceneLights", "directionalShadow2D", "directionalShadowCascades2D", "colorBuffer", "storageBuffer", "depth2D", "normal2D", "roughness2D"], [],
             [new("nodes",ShaderGraphBuilder.MaximumNodes,"nodes"),new("parameters",ShaderGraphBuilder.MaximumParameters,"entries"),

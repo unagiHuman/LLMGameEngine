@@ -127,6 +127,10 @@ public sealed class RenderCompositionDeclaration
     public RenderTargetProfile Profile {get;}
     public RenderDeviceCapabilities CompiledAgainst {get;}
     public string Identity {get;}
+    /// <summary>Profile final tone operator. A null explicit exposure means the legacy settings-owned Reinhard pass.</summary>
+    public ToneMapOperator ToneMapOperator {get;}
+    /// <summary>Saved explicit exposure, or null when RenderPipelineSettings owns exposure.</summary>
+    public float? ToneMapExposure {get;}
     internal long InspectBudgetBytes {get;}
     internal string InspectBudgetSource {get;}
     private readonly bool hasViewHistory;
@@ -144,6 +148,19 @@ public sealed class RenderCompositionDeclaration
         InspectBudgetSource=plan.ResourceProfile==RenderResourceProfile.DeviceBudget?"DeviceBudget.CompositionInspectBytes":"legacy-profile";
         GeometryKind=plan.Deferred is null?"forward":"deferred";hasViewHistory=plan.UsesViewHistory;
         if(plan.Deferred is {} deferred&&(deferred.Id!=forward||deferred.SceneId!=scene||deferred.ViewId!=view))throw new RenderContractException("DEFERRED_DECLARATION_MISMATCH");
+        var targetTone=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-tone")??throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
+        if(targetTone.Kind=="tone"&&targetTone.Shader is null)ToneMapOperator=ToneMapOperator.Reinhard;
+        else if(targetTone.Kind=="shader"&&targetTone.Shader is {} toneShader)
+        {
+            ToneMapOperator=toneShader.Program.EntryPoint switch {"targetReinhardV1"=>ToneMapOperator.Reinhard,"targetAcesFilmicV1"=>ToneMapOperator.AcesFilmic,_=>throw new RenderContractException("TONEMAP_OPERATOR_UNSUPPORTED")};
+            var nodes=toneShader.Program.Nodes;
+            if(nodes.Length<3||nodes[2].Operation!="Constant"||nodes[2].Values.Length!=1||targetTone.Uniforms.Count!=0||targetTone.Samples.Count!=0||targetTone.AuxiliaryInput is not null)
+                throw new RenderContractException("TONEMAP_PROFILE_DECLARATION");
+            float exposure=nodes[2].Values[0];
+            if(RenderToneMapping.WithExposure(ToneMapOperator,exposure).IrSha256!=toneShader.Program.IrSha256)throw new RenderContractException("TONEMAP_PROFILE_DECLARATION");
+            ToneMapExposure=exposure;
+        }
+        else throw new RenderContractException("TONEMAP_PROFILE_DECLARATION");
         this.requirements=requirements.ToArray();selections=Select(profile,capabilities,requirements,GeometryKind);
         ValidatePlan(plan);
         bool readsDeferredGuides=plan.Deferred is not null&&plan.Passes.Any(p=>p.ReadsDepth||p.ReadsSurface||p.ReadsMotion);
@@ -416,10 +433,10 @@ public sealed class RenderCompositionDeclaration
             string id=s.Requirement=="bloom"?"user-target-bloom":"user-target-fxaa";var p=plan.Passes.SingleOrDefault(p=>p.Id==id);
             if((s.Selected=="omit")!=(p is null)||p is not null&&p.Kind!=(s.Requirement=="bloom"?"bloom":"fxaa"))throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
         }
-        var tone=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-tone"&&p.Kind=="tone")??throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
+        var tone=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-tone")??throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
         var bloom=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-bloom");var fxaa=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-fxaa");
         if((bloom is not null)!=selections.Any(s=>s.Requirement=="bloom"&&s.Selected=="bloom-v1")||(fxaa is not null)!=selections.Any(s=>s.Requirement=="anti-aliasing"&&s.Selected=="fxaa-v1"))throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
-        if(plan.OutputResource!=(fxaa?.Output??tone.Output)||fxaa is not null&&fxaa.Input!=tone.Output||bloom is not null&&tone.Input!=bloom.Output||tone.Shader is not null||bloom?.Shader is not null||fxaa?.Shader is not null)throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
+        if(plan.OutputResource!=(fxaa?.Output??tone.Output)||fxaa is not null&&fxaa.Input!=tone.Output||bloom is not null&&tone.Input!=bloom.Output||bloom?.Shader is not null||fxaa?.Shader is not null)throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
         var generated=new[]{bloom,tone,fxaa}.Where(p=>p is not null).Select(p=>p!).ToArray();
         if(!plan.Passes.TakeLast(generated.Length).Select(p=>p.Id).SequenceEqual(generated.Select(p=>p.Id)))throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
         var outputs=generated.Select(p=>p.Output).ToHashSet(StringComparer.Ordinal);
@@ -440,6 +457,17 @@ public sealed class RenderCompositionDeclaration
 public sealed class RenderTargetCompositionBuilder
 {
     public ColorPipelineBuilder Colors {get;}=new();
+    private PostShaderPackage? explicitTone;
+    internal PostShaderPackage? ExplicitTone=>explicitTone;
+    /// <summary>Select the profile final tone and saved exposure. Explicit tone replaces legacy exposure/contrast/saturation.
+    /// Changing exposure requires rebuilding the candidate; the accepted plan remains intact on failure.</summary>
+    public void SetToneMap(ToneMapOperator toneOperator,float exposure,ShaderDevelopmentCooker cooker)
+    {
+        ArgumentNullException.ThrowIfNull(cooker);
+        if(explicitTone is not null)throw new RenderContractException("TONEMAP_ALREADY_SELECTED");
+        var program=RenderToneMapping.WithExposure(toneOperator,exposure);
+        explicitTone=cooker.Cook(program,RenderShaderKind.Color).Package;
+    }
     private string? forward,scene,view;
     private RenderDeferredPipelineDefinition? deferred;
     public RenderForwardOutputs Forward(string id,string sceneId,string viewId)
@@ -462,7 +490,7 @@ public sealed class RenderTargetCompositionBuilder
         var requested=requirements?.ToArray()??[new("geometry",true,[deferred is null?"forward-v1":"deferred-surface-v1"]),new("bloom",false,["bloom-v1","omit"]),new("anti-aliasing",false,["fxaa-v1","omit"])];
         var original=Colors.BuildLinear(linearOutput);
         if(deferred is not null)original=new(original.Passes,original.OutputResource,original.Histories,original.Buffers,original.StorageBufferBudget,original.Images,original.ResourceProfile,original.GeometryInputs,original.MaterialInputs,original.BudgetPolicy){Deferred=deferred};
-        return CompileOriginal(forward,scene!,view!,original,profile,capabilities,requested);
+        return CompileOriginal(forward,scene!,view!,original,profile,capabilities,requested,explicitTone);
     }
     /// <summary>Recompile only explicitly profile-owned effects. Authored shaders, bindings and history stores are retained.</summary>
     public static ColorPipelinePlan Recompile(ColorPipelinePlan plan,RenderTargetProfile profile,RenderDeviceCapabilities capabilities)
@@ -470,15 +498,15 @@ public sealed class RenderTargetCompositionBuilder
         ArgumentNullException.ThrowIfNull(plan);var declaration=plan.Composition??throw new RenderContractException("TARGET_DECLARATION_REQUIRED");
         var tone=plan.Passes.Single(p=>p.Id=="user-target-tone");var bloom=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-bloom");
         var original=new ColorPipelinePlan(plan.Passes.Where(p=>p.Id is not("user-target-bloom" or "user-target-tone" or "user-target-fxaa")),bloom?.Input??tone.Input,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs,plan.BudgetPolicy){Deferred=plan.Deferred};
-        return CompileOriginal(declaration.ForwardId,declaration.SceneId,declaration.ViewId,original,profile,capabilities,declaration.Requirements);
+        return CompileOriginal(declaration.ForwardId,declaration.SceneId,declaration.ViewId,original,profile,capabilities,declaration.Requirements,tone.Shader);
     }
-    private static ColorPipelinePlan CompileOriginal(string forward,string scene,string view,ColorPipelinePlan original,RenderTargetProfile profile,RenderDeviceCapabilities capabilities,RenderRequirement[] requested)
+    private static ColorPipelinePlan CompileOriginal(string forward,string scene,string view,ColorPipelinePlan original,RenderTargetProfile profile,RenderDeviceCapabilities capabilities,RenderRequirement[] requested,PostShaderPackage? explicitTone)
     {
         var selected=RenderCompositionDeclaration.Select(profile,capabilities,requested,original.Deferred is null?"forward":"deferred");var passes=original.Passes.ToList();
         string output=original.OutputResource;
-        void Add(string id,string kind,ShaderSemantic space){string full="user-target-"+id;if(passes.Any(p=>p.Id==full))throw new RenderContractException("TARGET_RESERVED_PASS_ID: "+full);string resource="user-color-target-"+id;passes.Add(new(full,kind,output,null,resource,space,null,[],new(StringComparer.Ordinal)));output=resource;}
+        void Add(string id,string kind,ShaderSemantic space,PostShaderPackage? shader=null){string full="user-target-"+id;if(passes.Any(p=>p.Id==full))throw new RenderContractException("TARGET_RESERVED_PASS_ID: "+full);string resource="user-color-target-"+id;passes.Add(new(full,kind,output,null,resource,space,shader,[],new(StringComparer.Ordinal)));output=resource;}
         if(selected.Any(s=>s.Selected=="bloom-v1"))Add("bloom","bloom",ShaderSemantic.LinearColor);
-        Add("tone","tone",ShaderSemantic.SrgbColor);if(selected.Any(s=>s.Selected=="fxaa-v1"))Add("fxaa","fxaa",ShaderSemantic.SrgbColor);
+        Add("tone",explicitTone is null?"tone":"shader",ShaderSemantic.SrgbColor,explicitTone);if(selected.Any(s=>s.Selected=="fxaa-v1"))Add("fxaa","fxaa",ShaderSemantic.SrgbColor);
         int shaders=passes.Count(p=>p.Shader is not null),textures=passes.SelectMany(p=>p.Samples.Values).Where(s=>s.Asset is not null||s.CubeAsset is not null).Select(s=>s.Resource).Distinct(StringComparer.Ordinal).Count();
         int shadowMaps=passes.SelectMany(p=>p.Samples.Values).Where(s=>s.ShadowProducer is not null).DistinctBy(s=>s.ShadowProducer!.Id).Sum(s=>s.ShadowProducer!.CascadeCount);
         int combined=passes.Count+original.Images.Count+original.Histories.Count+original.GeometryInputs.Count*3+(original.Deferred is null?shadowMaps:0);
