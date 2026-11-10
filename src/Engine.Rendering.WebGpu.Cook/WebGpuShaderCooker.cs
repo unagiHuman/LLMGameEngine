@@ -26,6 +26,12 @@ public sealed class WebGpuShaderCooker : IDisposable
     private readonly bool enableSampleSpecialization;
     private readonly int fixedFieldStride;
     private bool disposed;
+    private int persistentHits,persistentMisses,persistentRejected,compilerInvocations;
+    /// <summary>Per-owner counts for the content-addressed cache; no compiler is started on a validated hit.</summary>
+    public int PersistentCacheHits => Volatile.Read(ref persistentHits);
+    public int PersistentCacheMisses => Volatile.Read(ref persistentMisses);
+    public int PersistentCacheRejected => Volatile.Read(ref persistentRejected);
+    public int CompilerInvocations => Volatile.Read(ref compilerInvocations);
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public double InitializationMilliseconds { get; }
 
@@ -317,8 +323,11 @@ public sealed class WebGpuShaderCooker : IDisposable
         RefuseRedirected(cacheDirectory);
         Directory.CreateDirectory(cacheDirectory);
         await using FileStream cacheLock = await LockAsync(Path.Combine(cacheDirectory, key + ".lock"), token);
+        bool receiptExists=File.Exists(Path.Combine(cacheDirectory,key+".json"));
         WebGpuShaderResult? cached = ReadCache(key, request, dependencyHashes, sourceMap);
-        if (cached is not null) return cached with { Telemetry = new(true, 0, 0, 0, elapsed.Elapsed.TotalMilliseconds) };
+        if (cached is not null){Interlocked.Increment(ref persistentHits);return cached with { Telemetry = new(true, 0, 0, 0, elapsed.Elapsed.TotalMilliseconds) };}
+        Interlocked.Increment(ref persistentMisses);
+        if(receiptExists){Interlocked.Increment(ref persistentRejected);Console.Error.WriteLine("WEBGPU_SHADER_CACHE_REJECTED: invalid receipt or artifact for key "+key+"; recompiling.");}
         string generation = "g-" + Guid.NewGuid().ToString("N");
         string candidate = Path.Combine(cacheDirectory, generation);
         Directory.CreateDirectory(candidate);
@@ -338,6 +347,7 @@ public sealed class WebGpuShaderCooker : IDisposable
         string wgslPath = Path.Combine(candidate, "shader.wgsl");
         string reflectionPath = Path.Combine(candidate, "reflection.json");
         var compile = Stopwatch.StartNew();
+        Interlocked.Increment(ref compilerInvocations);
         NativeSlangOutput? nativeOutput = null;
         if (native is not null)
         {

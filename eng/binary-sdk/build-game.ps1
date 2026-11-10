@@ -1,11 +1,12 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT','Wasm')][string]$Runtime='CoreCLR',
-      [string]$OutputDirectory,[string]$Dotnet,[string]$BinaryLog,[string]$EmsdkRoot,[string]$CookedDirectory)
+      [string]$OutputDirectory,[string]$Dotnet,[string]$BinaryLog,[string]$EmsdkRoot,[string]$CookedDirectory,[string]$PreviousCookedDirectory)
 $ErrorActionPreference='Stop'
 # Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $Runtime=if($Runtime -ieq 'NativeAOT'){'NativeAOT'}elseif($Runtime -ieq 'Wasm'){'Wasm'}else{'CoreCLR'}
+if($CookedDirectory -and $PreviousCookedDirectory){throw 'GAME_COOK_MODE: choose CookedDirectory or PreviousCookedDirectory, not both.'}
 $sdk=[IO.Path]::GetFullPath($PSScriptRoot)
 $projectPath=[IO.Path]::GetFullPath($Project)
 $isGameDirectory=[IO.Directory]::Exists($projectPath)
@@ -50,7 +51,8 @@ try{
     if($binding.profileId -ceq 'browser-surface-v1'){
         if(-not $CookedDirectory){
             $CookedDirectory=$output+'.render'
-            & (Join-Path $sdk 'cook-game.ps1') -Project $gameRoot -OutputDirectory $CookedDirectory -Dotnet $Dotnet
+            $cookArgs=@{Project=$gameRoot;OutputDirectory=$CookedDirectory;Dotnet=$Dotnet};if($PreviousCookedDirectory){$cookArgs.PreviousCookedDirectory=$PreviousCookedDirectory}
+            & (Join-Path $sdk 'cook-game.ps1') @cookArgs
             if(-not $?){throw 'Game Cook failed'}
         }
         $CookedDirectory=[IO.Path]::GetFullPath($CookedDirectory)
@@ -77,7 +79,7 @@ try{
         }
         $sourceAfter=Get-GameSourceFingerprint $gameRoot
         if($sourceBefore -cne $sourceAfter){throw 'GAME_PRODUCT_SOURCE_CHANGED: rebuild from stable game inputs.'}
-        [ordered]@{schemaVersion=1;gameName=$gameName;runtime=$Runtime;profile=$binding.profileId;
+        [ordered]@{schemaVersion=1;receiptKind='build-product';distributionValidated=$false;gameName=$gameName;runtime=$Runtime;profile=$binding.profileId;
             sdkManifestSha256=$binding.manifestSha256;sourceFingerprint=$sourceAfter;
             files=@(Get-GameProductFiles $output)} | ConvertTo-Json -Depth 6 |
             Set-Content -LiteralPath (Join-Path $output 'game-product.json') -Encoding utf8

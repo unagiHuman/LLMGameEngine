@@ -126,6 +126,7 @@ if($profile.StartsWith('gravity-') -or $profile.StartsWith('physics-')){
 $start=[Diagnostics.ProcessStartInfo]::new()
 $start.FileName=if($Runtime -eq 'CoreCLR'){$Dotnet}else{$program}
 $start.WorkingDirectory=$ProductDirectory
+$start.Environment['ENGINE_GAME_CACHE_DIRECTORY']=Join-Path $game '.cache/pipeline'
 $start.UseShellExecute=$false
 $start.CreateNoWindow=$true
 if($Runtime -eq 'CoreCLR'){$start.ArgumentList.Add($program)}

@@ -33,9 +33,9 @@ static async Task<int> Run(string[] args)
             var alphaVertexInput=alphaInput with{Source=alphaSource+"\n[shader(\"vertex\")] VertexOutput commonVertexMain(VertexInput i) { VertexOutput o=vertexMain(i);o.position.y=-o.position.y;return o; }\n",EntryPoint="commonVertexMain",Stage=ShaderStage.Vertex};
             WebGpuShaderArtifacts.Write(await alphaCooker.CookAsync(alphaVertexInput),Path.Combine(alphaOutput,"shaders"),"scene-alpha-vertex");return 0;
         }
-        if(args.Length==7&&args[0]=="surface-game")
+        if(args.Length is 7 or 8 or 9&&args[0]=="surface-game")
         {
-            await SurfaceGameCook.Run(Path.GetFullPath(args[1]),Path.GetFullPath(args[2]),Path.GetFullPath(args[3]),Path.GetFullPath(args[4]),Path.GetFullPath(args[5]),Path.GetFullPath(args[6]));return 0;
+            await SurfaceGameCook.Run(Path.GetFullPath(args[1]),Path.GetFullPath(args[2]),Path.GetFullPath(args[3]),Path.GetFullPath(args[4]),Path.GetFullPath(args[5]),Path.GetFullPath(args[6]),args.Length>=8&&args[7]!="-"?Path.GetFullPath(args[7]):null,args.Length==9?Path.GetFullPath(args[8]):null);return 0;
         }
         if(args.Length==5&&args[0]=="surface-sdk")
         {
