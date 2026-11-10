@@ -1,0 +1,142 @@
+using Engine.Rendering;
+
+namespace Engine.Rendering.Vulkan;
+
+/// <summary>Explicit local-window frame capacity. The existing synchronous presenter remains the default.</summary>
+public sealed record RenderWindowPresentationOptions(int GpuFramesInFlight = 2,string? GpuFrameTimingDirectory = null)
+{
+    /// <summary>Optional renderer-owned driver cache directory; null preserves the uncached default.</summary>
+    public string? PipelineCacheDirectory { get; init; }
+}
+
+public sealed partial class DevelopmentPipelinePackage
+{
+    /// <summary>Create an opt-in, bounded local-window presenter. Call and dispose it on the window's thread.
+    /// The package is never modified; failed creation does not replace an existing renderer.</summary>
+    public RenderThreadWindowPresenter CreateThreadedWindowPresenter(nint window, RenderWindowPresentationOptions options)
+        => CreateThreadedWindowPresenter(window, options, null);
+    // Test observer receives candidate retirement evidence without changing ownership or public behavior.
+    internal RenderThreadWindowPresenter CreateThreadedWindowPresenter(nint window, RenderWindowPresentationOptions options,
+        Action<RenderThreadHostObservation>? observeFailedCandidate)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if(options.GpuFramesInFlight != 2)throw new RenderContractException("GPU_FRAMES_CAPACITY");
+        if(window == 0 || LocalWindowNative.IsWindow(window) == 0)throw new ArgumentException("WINDOW_HANDLE",nameof(window));
+        uint thread=LocalWindowNative.WindowThread(window,out uint process);
+        if(process!=(uint)Environment.ProcessId || thread!=LocalWindowNative.CurrentThread())throw new RenderContractException("WINDOW_OWNER_THREAD");
+        var host=new RenderThreadHost(frameCapacity:2);RenderThreadRenderer? renderer=null;SharedGpuConnection? connection=null;
+        try
+        {
+            renderer=host.CreateRendererWithTimingAsync(this,true,options.PipelineCacheDirectory,2,options.GpuFrameTimingDirectory).GetAwaiter().GetResult();
+            connection=renderer.ConfigureLocalGpuSharingAsync().GetAwaiter().GetResult();
+            // As with the synchronous presenter, the importing constructor owns all duplicated
+            // handles, including its failure cleanup. Do not revoke those handles twice.
+            renderer.ConnectionImportedAsync(connection.Id).GetAwaiter().GetResult();
+            var presenter=new SharedGpuPresenter(window,connection,true);
+            return new(host,renderer,presenter,connection.Id);
+        }
+        catch
+        {
+            if(renderer is not null)
+            {
+                try { renderer.DisposeAsync(connection?.Id).GetAwaiter().GetResult(); } catch { }
+            }
+            try { observeFailedCandidate?.Invoke(host.Inspect()); } catch { }
+            try { host.Dispose(); } catch { }
+            throw;
+        }
+    }
+}
+
+/// <summary>Two accepted frames at most, including frames awaiting exact local presentation and release.
+/// A false TrySubmit does not accept a packet or consume a sequence. No image is read back normally.</summary>
+public sealed class RenderThreadWindowPresenter : IDisposable
+{
+    private readonly int owner=Environment.CurrentManagedThreadId;
+    private readonly RenderThreadHost host;
+    private readonly RenderThreadRenderer renderer;
+    private readonly SharedGpuPresenter presenter;
+    private readonly Guid connection;
+    private readonly Queue<Task<RenderFrameCompletion>> pending=new();
+    private long sequence;
+    private bool disposed;
+    public RenderThreadRendererRetirement? Retirement { get; private set; }
+    public SharedGpuResources? ConsumerRetirement { get; private set; }
+    internal RenderThreadWindowPresenter(RenderThreadHost host,RenderThreadRenderer renderer,SharedGpuPresenter presenter,Guid connection)
+    {this.host=host;this.renderer=renderer;this.presenter=presenter;this.connection=connection;}
+    private void Own()
+    {
+        ObjectDisposedException.ThrowIf(disposed,this);
+        if(Environment.CurrentManagedThreadId!=owner)throw new RenderContractException("GPU_SHARED_PRESENT_THREAD");
+    }
+    public int Pending { get { Own();return pending.Count; } }
+    public bool TrySubmit(ForwardFrameInput input)
+    {
+        Own();ArgumentNullException.ThrowIfNull(input);
+        if(pending.Count==2)return false;
+        var packet=new RenderForwardFramePacket(input,checked(sequence+1));
+        if(!renderer.TrySubmit(packet,out var task))return false;
+        sequence++;pending.Enqueue(task!);return true;
+    }
+    public bool TrySubmit(RenderSceneFrame scene,string sceneId)
+    {
+        Own();ArgumentNullException.ThrowIfNull(scene);
+        if(pending.Count==2)return false;
+        var packet=new RenderFramePacket(scene,sceneId,checked(sequence+1));
+        if(!renderer.TrySubmit(packet,out var task))return false;
+        sequence++;pending.Enqueue(task!);return true;
+    }
+    /// <summary>Present the oldest accepted frame, optionally waiting. Release is acknowledged on the owner before returning.</summary>
+    public bool TryPresentNext(bool wait,out SharedGpuPresentObservation? observation,bool captureDiagnostic=false)
+    {
+        Own();observation=null;if(pending.Count==0)return false;
+        var task=pending.Peek();if(!wait&&!task.IsCompleted)return false;
+        RenderFrameCompletion completed;
+        try{completed=task.GetAwaiter().GetResult();}
+        catch{pending.Dequeue();throw;}
+        var release=presenter.Present(completed.Frame,captureDiagnostic);
+        renderer.AcknowledgeSharedGpuReleaseAsync(release).GetAwaiter().GetResult();
+        pending.Dequeue();observation=presenter.Observation();return true;
+    }
+    public void Drain()
+    {
+        Own();Exception? failure=null;
+        while(pending.Count!=0)
+        {
+            int before=pending.Count;
+            try{TryPresentNext(true,out _);}catch(Exception error){failure??=error;if(pending.Count==before)break;}
+        }
+        if(failure is not null)throw failure;
+    }
+    public void Resize(uint width,uint height) { Own();Drain();presenter.Resize(width,height); }
+    public RenderGpuInFlightObservation InspectGpuInFlight()
+    {Own();return renderer.InspectGpuInFlightAsync().GetAwaiter().GetResult();}
+    public string? InspectGpuFrameTimingFailure()
+    {Own();return renderer.InspectGpuFrameTimingFailureAsync().GetAwaiter().GetResult();}
+    /// <summary>Reports cache load and rejection diagnostics on the renderer's owning thread.</summary>
+    public DriverPipelineCacheObservation InspectDriverPipelineCache()
+    {Own();return renderer.DriverPipelineCacheObservationAsync().GetAwaiter().GetResult();}
+    public ColorPassInspection[] InspectColorPipeline()
+    {Own();Drain();return renderer.InspectColorPipelineAsync().GetAwaiter().GetResult();}
+    public ColorHistoryState[] InspectColorHistory()
+    {Own();Drain();return renderer.InspectColorHistoryAsync().GetAwaiter().GetResult();}
+    /// <summary>Explicit diagnostic readback of the completed History; normal display never calls this.</summary>
+    public float[] ReadColorHistory(string id)
+    {Own();Drain();return renderer.ReadColorHistoryAsync(id).GetAwaiter().GetResult();}
+    public void SetDeferredLighting(RenderGBufferLightingDefinition values)
+    {Own();ArgumentNullException.ThrowIfNull(values);Drain();renderer.SetDeferredLightingAsync(values).GetAwaiter().GetResult();}
+    public SharedGpuPresentObservation Observation() { Own();return presenter.Observation(); }
+    public byte[] CaptureDiagnosticRgba() { Own();Drain();return presenter.CaptureDiagnosticRgba(); }
+    public void Dispose()
+    {
+        if(disposed)return;Own();Exception? failure=null;
+        try{Drain();}catch(Exception error){failure=error;}
+        // Do not invent Release for failed frames. RequireRetirement will preserve producer
+        // resources if an imported publication lacks the exact consumer acknowledgement.
+        bool consumerRetired=false;
+        try{presenter.Dispose();ConsumerRetirement=presenter.Resources();consumerRetired=true;}catch(Exception error){failure??=error;}
+        try{Retirement=renderer.DisposeAsync(consumerRetired?connection:null).GetAwaiter().GetResult();}catch(Exception error){failure??=error;}
+        try{host.Dispose();}catch(Exception error){failure??=error;}
+        disposed=true;if(failure is not null)throw failure;
+    }
+}

@@ -12,7 +12,7 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed record UiOverlayShaderPaths(string Vertex,string Fragment);
 public sealed record ForwardShaderPaths(string Vertex,string Fragment,string ShadowVertex,string UiVertex,string UiFragment,string ReflectionJson)
-{ public DriverPipelineCacheBudget? PipelineCacheBudget {get;init;} public uint? PhysicalDeviceIndex {get;init;} public UiOverlayShaderPaths? OverlayShaders {get;init;} public MaterialShaderPackage? MaterialPackage { get; init; } public MaterialProgramLibrary? MaterialPrograms { get; init; } internal SpirvAsset? OwnedUiVertex { get; init; } internal SpirvAsset? OwnedUiFragment { get; init; } public byte[]? InitialForwardFragmentPayload{get;init;} public string? InitialForwardFragmentSourceSha256{get;init;} public bool HardwareSrgbTextures=>MaterialPackage is not null; }
+{ public DriverPipelineCacheBudget? PipelineCacheBudget {get;init;} internal string? PipelineCacheIdentity {get;init;} public uint? PhysicalDeviceIndex {get;init;} public UiOverlayShaderPaths? OverlayShaders {get;init;} public MaterialShaderPackage? MaterialPackage { get; init; } public MaterialProgramLibrary? MaterialPrograms { get; init; } internal SpirvAsset? OwnedUiVertex { get; init; } internal SpirvAsset? OwnedUiFragment { get; init; } public byte[]? InitialForwardFragmentPayload{get;init;} public string? InitialForwardFragmentSourceSha256{get;init;} public bool HardwareSrgbTextures=>MaterialPackage is not null; }
 /// <summary>Opaque renderer-issued static asset handle. Native resource or asset epoch changes make old handles invalid.</summary>
 public sealed class ForwardPreparedPreview
 {
@@ -113,7 +113,11 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
 
     public ForwardRenderer(ForwardShaderPaths paths):this(paths,null,null,null){}
     public ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model=null,bool gpuPresentation=false,bool profileInitialization=false,string? pipelineCacheDirectory=null)
+        : this(paths,settings,pipelinePaths,model,gpuPresentation,profileInitialization,pipelineCacheDirectory,null) { }
+    internal ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,string? gpuFrameTimingDirectory)
     {
+        _gpuFrameTimingDirectory = string.IsNullOrWhiteSpace(gpuFrameTimingDirectory)
+            ? GpuFrameTimingEnvironment() : Path.GetFullPath(gpuFrameTimingDirectory);
         _requestedPhysicalDeviceIndex=paths.PhysicalDeviceIndex;_profileInitialization=profileInitialization;long initializationStage=InitializationStart();
         _gpuPresentation=gpuPresentation;_overlayShaderPaths=paths.OverlayShaders;
         if((settings is null)!=(pipelinePaths is null))throw PipelineArguments(settings,pipelinePaths);
@@ -183,7 +187,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(pipelinePaths?.ColorPipeline is {} bufferPlan)
                 foreach(var buffer in bufferPlan.Buffers){var extent=buffer.Extent.Resolve((int)_renderWidth,(int)_renderHeight);if(checked((ulong)extent.Width*(ulong)extent.Height*(uint)buffer.Format*4)>Capabilities.MaxStorageBufferRange)throw new RenderContractException("RENDER_BUFFER_DEVICE_RANGE");}
             InitializationStage("device-capabilities",ref initializationStage);
-            CreateDriverPipelineCache(pipelineCacheDirectory,paths.PipelineCacheBudget,paths.MaterialPackage is {} cacheMaterial?string.Join(":",cacheMaterial.Fragment.Capacity,cacheMaterial.Fragment.InputBudgetBytes,cacheMaterial.Vertex.Capacity,cacheMaterial.Vertex.InputBudgetBytes):"Compatibility");
+            CreateDriverPipelineCache(pipelineCacheDirectory,paths.PipelineCacheBudget,(paths.MaterialPackage is {} cacheMaterial?string.Join(":",cacheMaterial.Fragment.Capacity,cacheMaterial.Fragment.InputBudgetBytes,cacheMaterial.Vertex.Capacity,cacheMaterial.Vertex.InputBudgetBytes):"Compatibility")+(paths.PipelineCacheIdentity is {} identity?":"+identity:""));
             InitializationStage("driver-cache-load",ref initializationStage);
             CreateCommands();CreateLayouts();
             InitializationStage("commands-layouts",ref initializationStage);
@@ -290,14 +294,14 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         var allocate=new CommandBufferAllocateInfo{SType=StructureType.CommandBufferAllocateInfo,CommandPool=_commandPool,Level=CommandBufferLevel.Primary,CommandBufferCount=1};Check(_vk.AllocateCommandBuffers(_device,in allocate,out _command),"AllocateCommandBuffer");
         var fence=new FenceCreateInfo{SType=StructureType.FenceCreateInfo};Check(_vk.CreateFence(_device,in fence,null,out _fence),"CreateFence");Created();
     }
-    private void Begin(){Check(_vk.ResetCommandBuffer(_command,0),"ResetCommandBuffer");var begin=new CommandBufferBeginInfo{SType=StructureType.CommandBufferBeginInfo,Flags=CommandBufferUsageFlags.OneTimeSubmitBit};Check(_vk.BeginCommandBuffer(_command,in begin),"BeginCommandBuffer");RecordGpuFrameUploads();}
+    private void Begin(){Check(_vk.ResetCommandBuffer(_command,0),"ResetCommandBuffer");var begin=new CommandBufferBeginInfo{SType=StructureType.CommandBufferBeginInfo,Flags=CommandBufferUsageFlags.OneTimeSubmitBit};Check(_vk.BeginCommandBuffer(_command,in begin),"BeginCommandBuffer");BeginGpuFrameTiming();RecordGpuFrameUploads();}
     private void Submit()
     {Check(_vk.EndCommandBuffer(_command),"EndCommandBuffer");Fence fence=_fence;Check(_vk.ResetFences(_device,1,in fence),"ResetFence");CommandBuffer command=_command;var submit=new SubmitInfo{SType=StructureType.SubmitInfo,CommandBufferCount=1,PCommandBuffers=&command};long latencySubmit=LatencySubmitStart();Result result=_vk.QueueSubmit(_queue,1,in submit,_fence);LatencySubmitEnd(latencySubmit);if(result!=Result.Success){Poison("QueueSubmit: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_submitted++;Wait();}
     private void Wait()
     {if(_recordingGpuFrame is not null)return;DrainGpuFrames();if(_submitted==0||_submitted==_completed)return;long profileStart=_gpuProfileActive?Stopwatch.GetTimestamp():0;Fence fence=_fence;long latencyFence=LatencyFenceStart();Result result=_vk.WaitForFences(_device,1,in fence,true,10_000_000_000);LatencyFenceEnd(latencyFence);_submissions.Add(new(_submitted,_fence.Handle,(int)result,result==Result.Success));if(_submissions.Count>512)_submissions.RemoveAt(0);if(result!=Result.Success){Poison("Fence: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_completed=_submitted;if(_gpuProfileActive)_gpuProfileFenceWaits.Add(new(_gpuProfileSubmission,GpuProfileOutput.Milliseconds(profileStart,Stopwatch.GetTimestamp())));}
     public void Dispose()
     {
-        if(_disposed)return;if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");DisposeGpuProfileOutput();ReleaseCpuPreparationData();_ownedMeshCopies?.Clear();_disposed=true;
+        if(_disposed)return;if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");DisposeGpuProfileOutput();DisposeGpuFrameTiming();ReleaseCpuPreparationData();_ownedMeshCopies?.Clear();_ownedMaterialCopies?.Clear();_disposed=true;
         if(_device.Handle!=0)
         {
             Result result=_vk.DeviceWaitIdle(_device);_developmentIdleResult=(int)result;if(result is not(Result.Success or Result.ErrorDeviceLost)){Poison("TEARDOWN_UNSAFE: "+result);throw new GpuFailure("RESTART_REQUIRED_RESOURCES_RETAINED_UNTIL_PROCESS_EXIT");}if(result==Result.Success){_completed=_submitted;_developmentTeardownFenceClaim=true;}else Poison("DeviceWaitIdle: "+result+"; terminal device teardown without completed-fence claim");

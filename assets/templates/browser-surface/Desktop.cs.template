@@ -23,7 +23,15 @@ internal static class Desktop
         var demo=new SceneDemo();Vector3 eye=new(6,4,8);float yaw=-.55f,pitch=-.3f;long baseTick=0;
         if(resume is not null){using var saved=System.Text.Json.JsonDocument.Parse(File.ReadAllText(resume));var s=saved.RootElement;baseTick=s.GetProperty("tick").GetInt64();var e=s.GetProperty("eye").EnumerateArray().Select(v=>v.GetSingle()).ToArray();eye=new(e[0],e[1],e[2]);yaw=s.GetProperty("yaw").GetSingle();pitch=s.GetProperty("pitch").GetSingle();if(baseTick<0||baseTick>long.MaxValue-180||e.Any(v=>!float.IsFinite(v))||!float.IsFinite(yaw)||!float.IsFinite(pitch))throw new Exception("RESUME_STATE");}
         string initial=Path.Combine(AppContext.BaseDirectory,"render");SceneReloadCandidate? accepted=Directory.Exists(initial)?SceneReloadCandidate.Load(initial):null;
-        var renderer=(accepted is null?package:DevelopmentPipelinePackage.Load(accepted.PipelinePayload())).CreateGpuPresentationRenderer();
+        string cache=Environment.GetEnvironmentVariable("ENGINE_GAME_CACHE_DIRECTORY")??Path.Combine(AppContext.BaseDirectory,".cache","pipeline");
+        ForwardRenderer CreateRenderer(DevelopmentPipelinePackage value)
+        {
+            var result=value.CreateGpuPresentationRenderer(false,cache);
+            var observation=result.DriverPipelineCacheObservation();
+            if(observation.Diagnostic is not null)Console.Error.WriteLine("Pipeline cache: "+observation.Diagnostic);
+            return result;
+        }
+        var renderer=CreateRenderer(accepted is null?package:DevelopmentPipelinePackage.Load(accepted.PipelinePayload()));
         var presenter=renderer.CreateWindowPresenter(window.Handle);long size=window.SizeRevision;int count=0,moves=0;var cameras=new HashSet<string>();
         long retiredPresents=0;var retirements=new List<(long Created,long Destroyed,long PresentCreated,long PresentDestroyed,long Opened,long Closed)>();var reloadEvents=new List<(string Result,string Generation,string Code,long Tick)>();
         void Retired(ForwardRenderer old,ForwardWindowPresenter? oldPresenter){oldPresenter?.Dispose();old.Dispose();var g=old.Resources();var p=oldPresenter?.Resources();retiredPresents+=p?.PresentCount??0;if(g.Live!=0||p?.Live>0||p?.NtHandlesOpened!=p?.NtHandlesClosed)throw new Exception("RELOAD_RESOURCE_LEAK");retirements.Add((g.Created,g.Destroyed,p?.Created??0,p?.Destroyed??0,p?.NtHandlesOpened??0,p?.NtHandlesClosed??0));}
@@ -34,7 +42,7 @@ internal static class Desktop
                 var candidate=SceneReloadCandidate.Load(path);var candidateFrame=candidate.Frame(live,baseTick+count,demo.CastShadows,demo.Polished);
                 var candidatePackage=DevelopmentPipelinePackage.Load(candidate.PipelinePayload());
                 if(candidate.Plan.InspectMaterialPrograms().Any(p=>candidatePackage.MaterialPrograms?.Programs[p.Id].Fragment.IrSha256!=p.Fragment.IrSha256)||candidatePackage.Deferred?.Lighting.Program.IrSha256!=candidate.Plan.InspectPasses()[0].Program?.IrSha256)throw new Exception("RELOAD_PLAN_PRODUCT_MISMATCH");
-                next=candidatePackage.CreateGpuPresentationRenderer();
+                next=CreateRenderer(candidatePackage);
                 if(failGpu)candidateFrame=candidateFrame with{Scene=candidateFrame.Scene with{Camera=candidateFrame.Scene.Camera with{Exposure=float.NaN}}};
                 next.DrawPipeline(candidateFrame);
                 var old=renderer;var oldPresenter=presenter;oldPresenter.Dispose();

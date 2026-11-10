@@ -14,6 +14,10 @@ internal static class ApiIndex
     private sealed record Entry(string Assembly, string Namespace, string Type, string Kind, string Signature, string DocId, string Summary);
     private sealed record Guide(string[] Types, string[] Codes, string Example, string Note);
     private static readonly Guide[] Guides = [
+        new(["Engine.Rendering.ToneMapOperator", "Engine.Rendering.RenderToneMapping", "Engine.Rendering.RenderAuthoringBuilder", "Engine.Rendering.Vulkan.RenderAuthoringComposer", "Engine.Rendering.Vulkan.RenderTargetCompositionBuilder"], ["TONEMAP_OPERATOR_UNSUPPORTED", "TONEMAP_EXPOSURE_RANGE", "TONEMAP_PROFILE_DECLARATION"],
+            "examples/tonemap/README.md", "Tonemap: Reinhard default or explicit ACES filmic. Profile SetToneMap saves exposure and replaces legacy exposure/contrast/saturation; the direct ACES path takes already-exposed input."),
+        new(["Engine.Rendering.ShaderExpressionCompiler"], ["SHADER_NATIVE_EXPRESSION", "SHADER_NATIVE_DECLARATION", "SHADER_EXPRESSION_SYNTAX", "SHADER_EXPRESSION_SYMBOL", "SHADER_EXPRESSION_TYPE"],
+            "examples/shader-expression/README.md", "Compile explicit typed graph bindings and sampled resources; on failure discard the candidate graph. Native limits remain unchanged."),
         new(["Engine.Rendering.RenderBudgetPolicy","Engine.Rendering.Vulkan.RenderBudgetSupport","Engine.Rendering.Vulkan.RenderPipelineArchive"],
             ["DEVICE_BUDGET_INPUT","DEVICE_BUDGET_MEMORY","DEV_PIPELINE_BUDGET_REQUIRED","WEBGPU_DEVICE_BUDGET_UNSUPPORTED"],
             "examples/device-budget/README.md", "明示DeviceBudgetで128資源超を実行・DPV7保存・別process復元する。旧constは互換presetの値を維持。実deviceとnative所有量はRenderBudgetSupport.Queryで取得。WebGPU未対応。"),

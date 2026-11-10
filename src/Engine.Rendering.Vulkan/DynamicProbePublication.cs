@@ -5,7 +5,7 @@ namespace Engine.Rendering.Vulkan;
 public sealed partial class DevelopmentPipelinePackage
 {
     internal (ForwardShaderPaths Forward, RenderPipelineShaderPaths Effects) OwnedRuntimePaths()
-        => (new ForwardShaderPaths("", "", "", "", "", "") { MaterialPackage = material, MaterialPrograms = MaterialPrograms, OwnedUiVertex = uiVertex, OwnedUiFragment = uiFragment },
+        => (new ForwardShaderPaths("", "", "", "", "", "") { MaterialPackage = material, MaterialPrograms = MaterialPrograms, OwnedUiVertex = uiVertex, OwnedUiFragment = uiFragment, PipelineCacheIdentity = PayloadSha256 },
             new RenderPipelineShaderPaths("") { AuthoredPost = post, ColorPipeline = ColorPipeline, OwnedEffects = effects, OwnedImagePacking = imagePacking, OwnedTransientValidation = transientValidation, OwnedGeometryValidation = geometryValidation });
 }
 public sealed partial class PipelineDevelopmentSession

@@ -1,0 +1,63 @@
+diff --git a/App.cs b/App.cs
+index ac57a96..f7bbcaf 100644
+--- a/App.cs
++++ b/App.cs
+@@ -14 +14 @@ public static partial class App
+-    public sealed record Options(int? View, double? Capture, string? Out, int Frames, int Width, int Height, bool Stats, string? Package, bool Verbose, int Debug, int? Sky, double StatsSeconds, bool ShowUi, bool ShowAbout, string? Audit, float[]? Camera);
++    public sealed record Options(int? View, double? Capture, string? Out, int Frames, int Width, int Height, bool Stats, string? Package, bool Verbose, int Debug, int? Sky, double StatsSeconds, bool ShowUi, bool ShowAbout, string? Audit, float[]? Camera, bool Gpu2);
+@@ -19 +19 @@ public static partial class App
+-        bool stats = false, verbose = false, showUi = false, showAbout = false; string? package = null, audit = null; double statsSeconds = 30; float[]? camera = null;
++        bool stats = false, verbose = false, showUi = false, showAbout = false, gpu2 = false; string? package = null, audit = null; double statsSeconds = 30; float[]? camera = null;
+@@ -32,0 +33 @@ public static partial class App
++                case "--gpu2": gpu2 = true; break;
+@@ -51 +52,2 @@ public static partial class App
+-        return new(view, capture, output, frames, width, height, stats, package, verbose, debug, skyIndex, statsSeconds, showUi, showAbout, audit, camera);
++        if (gpu2 && audit is not null) throw new ArgumentException("--audit uses the existing GPU1 audit host");
++        return new(view, capture, output, frames, width, height, stats, package, verbose, debug, skyIndex, statsSeconds, showUi, showAbout, audit, camera, gpu2);
+@@ -120,2 +122,3 @@ public static partial class App
+-        var renderer = package.CreateGpuPresentationRenderer();
+-        var presenter = renderer.CreateWindowPresenter(window.Handle);
++        ForwardRenderer? renderer = o.Gpu2 ? null : package.CreateGpuPresentationRenderer();
++        ForwardWindowPresenter? presenter = renderer?.CreateWindowPresenter(window.Handle);
++        RenderThreadWindowPresenter? threaded = o.Gpu2 ? package.CreateThreadedWindowPresenter(window.Handle, new RenderWindowPresentationOptions(2)) : null;
+@@ -141 +144 @@ public static partial class App
+-            var layout = renderer.InspectColorPipeline().Where(p => p.Id.StartsWith("user-") && !p.Id.StartsWith("user-target-") && p.Uniforms.Count > 0)
++            var layout = (threaded?.InspectColorPipeline() ?? renderer!.InspectColorPipeline()).Where(p => p.Id.StartsWith("user-") && !p.Id.StartsWith("user-target-") && p.Uniforms.Count > 0)
+@@ -144 +147 @@ public static partial class App
+-            if (o.Audit is not null) return RunAudit(o, demo, window, renderer, presenter, layout);
++            if (o.Audit is not null) return RunAudit(o, demo, window, renderer!, presenter!, layout);
+@@ -153 +156 @@ public static partial class App
+-                if (size != window.SizeRevision) { presenter.Resize((uint)window.Width, (uint)window.Height); size = window.SizeRevision; }
++                if (size != window.SizeRevision) { if (threaded is not null) threaded.Resize((uint)window.Width, (uint)window.Height); else presenter!.Resize((uint)window.Width, (uint)window.Height); size = window.SizeRevision; }
+@@ -216 +219 @@ public static partial class App
+-                    renderer.SetDeferredLighting(SurfaceRecipe.TerrainLightingDefinition(sky));
++                    if (threaded is not null) threaded.SetDeferredLighting(SurfaceRecipe.TerrainLightingDefinition(sky)); else renderer!.SetDeferredLighting(SurfaceRecipe.TerrainLightingDefinition(sky));
+@@ -230 +233,12 @@ public static partial class App
+-                var shown = presenter.Present(input, capture);
++                SharedGpuPresentObservation shown;
++                if (threaded is null) shown = presenter!.Present(input, capture);
++                else
++                {
++                    if (capture) threaded.Drain();
++                    while (!threaded.TrySubmit(input))
++                        if (!threaded.TryPresentNext(true, out _)) throw new InvalidOperationException("GPU2 admission stopped");
++                    if (capture) { if (!threaded.TryPresentNext(true, out _, captureDiagnostic: true)) throw new InvalidOperationException("GPU2 capture missing"); }
++                    else if (threaded.Pending == 2) threaded.TryPresentNext(true, out _);
++                    else threaded.TryPresentNext(false, out _);
++                    shown = threaded.Observation();
++                }
+@@ -248,2 +262,3 @@ public static partial class App
+-                    var d = presenter.DiagnosticObservation();
+-                    var rgba = presenter.CaptureDiagnosticRgba();
++                    var d = presenter?.DiagnosticObservation();
++                    var rgba = threaded?.CaptureDiagnosticRgba() ?? presenter!.CaptureDiagnosticRgba();
++                    uint renderWidth = d?.Width ?? 1920, renderHeight = d?.Height ?? 1080;
+@@ -252 +267 @@ public static partial class App
+-                    if (ow != (int)d.Width || oh != (int)d.Height) rgba = Resample(rgba, (int)d.Width, (int)d.Height, ow, oh);
++                    if (ow != (int)renderWidth || oh != (int)renderHeight) rgba = Resample(rgba, (int)renderWidth, (int)renderHeight, ow, oh);
+@@ -254 +269 @@ public static partial class App
+-                    Console.WriteLine($"captured {o.Out} at t={st.Time:F3}s ({ow}x{oh}; internal render {d.Width}x{d.Height}), view {st.View}, present mode {shown.PresentMode}");
++                    Console.WriteLine($"captured {o.Out} at t={st.Time:F3}s ({ow}x{oh}; internal render {renderWidth}x{renderHeight}), view {st.View}, present mode {shown.PresentMode}");
+@@ -260 +275 @@ public static partial class App
+-        finally { presenter.Dispose(); renderer.Dispose(); }
++        finally { threaded?.Dispose(); presenter?.Dispose(); renderer?.Dispose(); }

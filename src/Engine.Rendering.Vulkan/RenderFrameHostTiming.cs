@@ -18,7 +18,7 @@ public readonly record struct SharedGpuFrameTiming(long Sequence,long StartedTic
 public sealed unsafe partial class ForwardRenderer
 {
     private readonly bool _frameTimingEnabled=Environment.GetEnvironmentVariable("ENGINE_RENDER_FRAME_TIMINGS")=="1";
-    private long FrameTimingClock()=>_frameTimingEnabled?Stopwatch.GetTimestamp():0;
+    private long FrameTimingClock()=>_frameTimingEnabled||_gpuFrameTimingDirectory is not null?Stopwatch.GetTimestamp():0;
 }
 
 public sealed unsafe partial class SharedGpuPresenter

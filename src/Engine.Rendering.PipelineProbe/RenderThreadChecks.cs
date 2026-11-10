@@ -21,12 +21,25 @@ internal static partial class Program
             RenderThreadReentrantChecks();
             RenderThreadImmutablePacketChecks();
             RenderThreadRawPacketIsolationCheck();
+            RenderThreadPublicSignatureChecks();
             RenderThreadCloseRaceChecks();
             report.Status="passed";
         }
         catch(Exception error){report.Status="failed";report.Failure=error.ToString();}
         report.Checks=Checks.ToArray();
         Console.WriteLine(JsonSerializer.Serialize(report,PipelineJson.Default.PipelineReport));return report.Status=="passed"?0:1;
+    }
+
+    private static void RenderThreadPublicSignatureChecks()
+    {
+        var constructor=typeof(ForwardRenderer).GetConstructor([typeof(ForwardShaderPaths),typeof(RenderPipelineSettings),
+            typeof(RenderPipelineShaderPaths),typeof(FsrcnnModel),typeof(bool),typeof(bool),typeof(string)]);
+        var descriptor=typeof(RenderThreadRendererDescriptor).GetConstructor([typeof(ForwardShaderPaths),typeof(RenderPipelineSettings),
+            typeof(RenderPipelineShaderPaths),typeof(bool),typeof(bool),typeof(string),typeof(int)]);
+        var factory=typeof(RenderThreadHost).GetMethod(nameof(RenderThreadHost.CreateRendererAsync),
+            [typeof(DevelopmentPipelinePackage),typeof(bool),typeof(string),typeof(int)]);
+        Check("render-thread-prior-public-signatures",constructor is not null&&descriptor is not null&&factory is not null,
+            "Existing public CLR method signatures remain present after the opt-in timing API is added.");
     }
 
     // Events establish the state under test. Ten-second bounds only detect a hung lane;
@@ -270,7 +283,10 @@ internal static partial class Program
 
     private static void RenderThreadRawPacketIsolationCheck()
     {
-        var raw=Input(new string('a',64)) with{Ui=[new(.02f,.03f,.1f,.05f,new(0,1,0,1))]};
+        var values=new float[]{.25f,.5f};
+        var uniforms=new Dictionary<string,IReadOnlyDictionary<string,float[]>>
+        { ["user-pass"]=new Dictionary<string,float[]>{["value"]=values} };
+        var raw=Input(new string('a',64)) with{Ui=[new(.02f,.03f,.1f,.05f,new(0,1,0,1))],ColorUniforms=uniforms};
         var packet=new RenderForwardFramePacket(raw,9);var expected=packet.Export();var exported=packet.Export();
         var vertex=raw.Scene.Meshes[0].Vertices[0];vertex.Position.X=float.NaN;raw.Scene.Meshes[0].Vertices[0]=vertex;
         raw.Scene.Meshes[0].Indices[0]=uint.MaxValue;raw.Scene.Materials[0].BaseColorSrgbRgba[3]=0;
@@ -278,12 +294,14 @@ internal static partial class Program
         raw.Ui[0]=new(0,0,.1f,.1f,new(float.NaN,0,0,1));
         exported.Scene.Meshes[0].Vertices[1]=vertex;exported.Scene.Meshes[0].Indices[1]=uint.MaxValue;
         exported.Scene.Materials[0].BaseColorSrgbRgba[0]=0;exported.Scene.Instances[0]=raw.Scene.Instances[0];exported.Ui[0]=raw.Ui[0];
+        values[0]=float.NaN;exported.ColorUniforms!["user-pass"]["value"][1]=float.NaN;
         var retained=packet.Export();ForwardFrameValidation.Validate(retained);
         Check("render-thread-raw-packet-isolation",packet.Sequence==9&&retained.Binding==expected.Binding
             &&retained.Scene.Meshes[0].Vertices.SequenceEqual(expected.Scene.Meshes[0].Vertices)
             &&retained.Scene.Meshes[0].Indices.SequenceEqual(expected.Scene.Meshes[0].Indices)
             &&retained.Scene.Materials[0].BaseColorSrgbRgba.SequenceEqual(expected.Scene.Materials[0].BaseColorSrgbRgba)
-            &&retained.Scene.Instances.SequenceEqual(expected.Scene.Instances)&&retained.Ui.SequenceEqual(expected.Ui),
+            &&retained.Scene.Instances.SequenceEqual(expected.Scene.Instances)&&retained.Ui.SequenceEqual(expected.Ui)
+            &&retained.ColorUniforms!["user-pass"]["value"].SequenceEqual(new[]{.25f,.5f}),
             "Raw caller frame and every public export own separate nested arrays; asynchronous submission retains the original validated geometry, material, pose, UI and binding.");
     }
 

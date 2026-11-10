@@ -57,3 +57,5 @@ Get exact signatures, defaults, diagnostics and relevant examples only when need
 Keep Code and full Message/advice. Validate candidates before adoption and retain old state on failure. GPU output and float presentation never update authoritative simulation directly. No silent clamping or limit changes.
 
 [Getting started](docs/getting-started.md) · [Complete generic setup](docs/api-authoring.md) · [Physics preview](docs/physics-preview.md) · [Text / input preflight](docs/text-input-preflight.md) · [Run receipts](docs/run-receipts.md)
+
+Daily edit/capture, exact Cook-generation reuse, reload prerequisites and full delivery checks: see [Fast edit and full delivery](docs/getting-started.md#fast-edit-and-full-delivery). Daily Build/check results are not release receipts. Scene budgets: [device-budget example](examples/device-budget/README.md).

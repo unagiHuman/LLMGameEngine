@@ -42,7 +42,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         if (!Enum.IsDefined(reflectionEncoding)) throw new RenderContractException("AUTHORING_REFLECTION_ENCODING");
         ReflectionEncoding = reflectionEncoding;
         this.engineRoot = Path.GetFullPath(engineRoot); outputRoot = Path.GetFullPath(outputDirectory);
-        if (Directory.Exists(outputRoot) || File.Exists(outputRoot)) throw new RenderContractException("SHADER_OUTPUT_EXISTS");
+        if (Directory.Exists(outputRoot) || File.Exists(outputRoot)) throw new RenderContractException("SHADER_OUTPUT_EXISTS", "Choose a new output directory for each Cook generation; retain the accepted generation and retry with a new path.");
         Directory.CreateDirectory(outputRoot);
         if (persistentCacheDirectory is not null) persistentCache = new(persistentCacheDirectory, CookRecipe,CacheBudget,BudgetedCache);
     }
@@ -166,7 +166,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     { if (!result.Success) throw new ShaderBuildException(result.Diagnostics.FirstOrDefault() ?? new("SHADER_IR_INVALID", "error", "Shader generation failed.")); }
     private static void Destination(string output, string product)
     {
-        if (File.Exists(output) || File.Exists(Path.Combine(output, "package.json")) || File.Exists(Path.Combine(output, product))) throw new RenderContractException("SHADER_OUTPUT_EXISTS");
+        if (File.Exists(output) || File.Exists(Path.Combine(output, "package.json")) || File.Exists(Path.Combine(output, product))) throw new RenderContractException("SHADER_OUTPUT_EXISTS", "Choose a new output directory for each Cook generation; retain the accepted generation and retry with a new path.");
         Directory.CreateDirectory(output);
     }
     /// <summary>Same Cook boundary used by the CLI and C# authoring. Existing generated diagnostic files may occupy the new output.</summary>

@@ -1,5 +1,15 @@
 # rendering の作業履歴
 
+2026-11-11：[標準部品と速度の統合](../engine-standard-parts-profile-tonemap-progress.md)。既定画像を保持しB近景境界はpackageに追随すると確認、原因と画質は未受理。反映・公開は共通rootのI3報告を参照。
+
+2026-11-11：[速度と標準部品の統合 I2](../engine-speed-parts-integration-progress.md)。B／tidal-cove の単回描画・試行時間と配布検証を記録。B旧GPU2非対応、事前負荷の一部欠測・NativeAOT長パス失敗・ZIP fixture失敗を保持、60FPS・画質未受理。
+
+2026-11-11：[速度と標準部品の統合 I1](../engine-speed-parts-integration-progress.md)。隔離 branch で3系統を統合し GPU2 cache と代表 GPU／SDK 経路を確認。B 近景の水平境界は未受理、時間測定・engine 反映・公開は未実施。
+
+2026-11-11：[profile のトーンマップと露出](../engine-standard-parts-profile-tonemap-progress.md)。既定を保持し明示方式・露出の保存／再Compile・Bコピーを確認。Bの近景境界・UIなど画質未受理、統合・公開なし。
+
+2026-11-11：[標準部品・トーンマップ選択](../engine-standard-parts-tonemap-progress.md)。直接作者 Plan に Reinhard／ACES filmic を追加し、既定画像・保存・独立色式・GPUを確認。profile-owned 最終段は未接続、統合・公開なし。
+
 2026-11-01：[水面passの低解像度化](../water-surface-low-resolution-progress.md)。独立Full／Halfとdepth・ID・法線による再構成、既定Full同byte、予算・保存復元と代表GPUを確認。細い泡と実場面の速度・画質は別途確認。
 
 2026-11-01：[水面作者 Shader の場面予算](../water-authoring-device-budget-progress.md)。DeviceBudget の便利 API で大規模 Shader と旧設定互換を確認。固定 compiler の非 outlined 大規模式に残る制限は進捗参照。
@@ -204,3 +214,9 @@ VolumetricCloudLightingLutAuthoring.Buildで、雲自身の太陽側RGB透過率
 2026-11-01：水面colour Half再構成のα丸め超過を修正。入力値域の検査を維持し、frame 0の有限性とレンズを小水面で実GPU確認。[進捗](../water-surface-low-resolution-progress.md)。
 
 2026-11-03：GPU presentation に明示 opt-in の内部解像度と bilinear／edge-aware 空間拡大を追加。UI は出力解像度、既定の固定 extent と History 契約は維持。[進捗](../gpu-presentation-upscale-progress.md)。
+
+2026-11-10：CPU／GPU重複の区切り2。SDK local windowへ明示GPU2、slot別timestamp／CPU QPC、exact private assetコピー再利用を追加。GPU1／GPU2画像・Historyと資源回収、tidal-cove既定画像の旧／候補一致などの条件・制限は[進捗](../engine-frame-overlap-progress.md)と共通rootの `artifacts/engine-frame-overlap/stage2/report.md` を参照。正式性能比較・engine統合・公開は次工程。
+
+2026-11-11：CPU／GPU重複の区切り3a。B写しの明示GPU2とGPU1の固定画像一致、local native候補失敗時の旧History保持・回収を確認。既定templateはForwardで対象外、性能比較は未実施。並行SDK作業との統合注意を[進捗](../engine-frame-overlap-progress.md)と共通rootの `artifacts/engine-frame-overlap/stage3a/report.md` に記録。
+
+2026-11-10：Shader式を型付きGraphへ変換する入口を追加。SDKの発見性、CPU／NativeAOT各80条件、B水面と全体のCook、実GPU128 float一致・失敗時旧版保持・資源回収を確認。画質・全Targetは未受理、統合・公開なし。[進捗](../shader-expression-compiler-progress.md)。
