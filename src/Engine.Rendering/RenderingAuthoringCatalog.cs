@@ -24,6 +24,14 @@ public static class RenderingAuthoringCatalog
 
     private static readonly RenderingAuthoringContract[] contracts =
     [
+        new("color.tonemap", "authoring", "implemented-limited",
+            "Linear HDR to display sRGB tonemap: Reinhard default or explicit ACES filmic.",
+            ["RenderAuthoringBuilder.ToneMap", "ToneMapOperator", "RenderToneMapping.AcesFilmic"],
+            ["LinearColor", "exposure already applied for ACES"], ["SrgbColor"], ["Compute Color"], [], [], [],
+            ["ACES does not apply legacy exposure/contrast/saturation", "target-profile-owned final tone is not selectable"],
+            ["eng/binary-sdk/docs/api-authoring.md", "eng/binary-sdk/examples/tonemap/README.md"],
+            "b.Build(b.ToneMap(\"display\", b.SceneColor, ToneMapOperator.AcesFilmic));",
+            "Reinhard retains the existing pass and settings. ACES uses a typed shader graph and normal Cook/Inspect/save."),
         new("device.budget", "execution-plan", "implemented-limited",
             "Vulkanの明示入力・実native予算。未指定は旧preset。件数とdevice能力を分離する。",
             ["RenderBudgetPolicy", "ColorPipelineBuilder.UseDeviceBudget", "ShaderGraphBuilder(ShaderCapacity.DeviceBudget,inputBudgetBytes)", "RenderAuthoringBuilder(resourceProfile:DeviceBudget,deviceBudget:policy)", "ForwardRenderer.QueryMemoryBudget/InspectResourceBudget", "RenderDeviceCapabilities.Limits/Memory", "RenderBudgetSupport.Query", "RenderPipelineArchive.Read/Load/LoadProbe", "PipelineArchiveBudget.FromInputBytes", "IRenderLiveDeviceBudget", "ForwardScene.DeviceBudget", "RenderSceneBuilder(RenderBudgetPolicy)", "RenderSceneDocumentJson.Load(path,policy)", "Texture2DAsset/TextureCubeAssetの明示予算constructor", "UiCanvas(width,height,policy)"],

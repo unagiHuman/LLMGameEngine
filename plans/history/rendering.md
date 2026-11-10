@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-11：[標準部品・トーンマップ選択](../engine-standard-parts-tonemap-progress.md)。直接作者 Plan に Reinhard／ACES filmic を追加し、既定画像・保存・独立色式・GPUを確認。profile-owned 最終段は未接続、統合・公開なし。
+
 2026-11-01：[水面passの低解像度化](../water-surface-low-resolution-progress.md)。独立Full／Halfとdepth・ID・法線による再構成、既定Full同byte、予算・保存復元と代表GPUを確認。細い泡と実場面の速度・画質は別途確認。
 
 2026-11-01：[水面作者 Shader の場面予算](../water-authoring-device-budget-progress.md)。DeviceBudget の便利 API で大規模 Shader と旧設定互換を確認。固定 compiler の非 outlined 大規模式に残る制限は進捗参照。

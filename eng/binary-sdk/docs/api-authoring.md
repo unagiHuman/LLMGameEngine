@@ -4,6 +4,8 @@
 
 **Shader expressions:** use `Engine.Rendering.ShaderExpressionCompiler` to bind typed graph values and sampled resources, then compile a bounded multiline `let` expression to `ShaderExpr<T>`. It creates ordinary graph nodes and never adds a native function or strips semantics. See [the expression example](../examples/shader-expression/README.md), `find-api.ps1 -Type Engine.Rendering.ShaderExpressionCompiler` or `find-api.ps1 -Code SHADER_NATIVE_DECLARATION`. Construct a separate candidate graph and discard it on a diagnostic.
 
+**Tonemap / exposure:** `RenderAuthoringBuilder.ToneMap(id, linearColor)` keeps the existing Reinhard display pass. Pass `ToneMapOperator.AcesFilmic` explicitly to select the ACES filmic approximation instead; see the [tonemap example](../examples/tonemap/README.md), `find-api.ps1 -Type ToneMapOperator`, or `-Code TONEMAP_OPERATOR_UNSUPPORTED`. ACES consumes already-exposed linear HDR and does not apply the legacy exposure, contrast or saturation settings. The profile-owned final tone in target composition is not selectable through this overload.
+
 Start here, then copy a generic example. Names below are fully qualified; variables such as `shaderPaths`, `frameInput` and `world` mean your cooked shader paths and accepted state. Use the [state example](../examples/state-checkpoint/README.md), [physics preview](../examples/physics-preview/README.md), [small text](../examples/small-text/README.md) or [offscreen example](../examples/offscreen-capture/README.md) for complete setup. Use `find-api.ps1 -Type <full name> -Member <name>` for details; the full index is a reference, not required starting material.
 
 **Scene and geometry — Engine.Gameplay.SceneGraph / Engine.Rendering.RenderSceneBuilder**
