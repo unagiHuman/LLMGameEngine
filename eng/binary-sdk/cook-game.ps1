@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-[CmdletBinding()]param([string]$Project='.',[Parameter(Mandatory)][string]$OutputDirectory,[string]$AuthoringDirectory,[string]$Dotnet)
+[CmdletBinding()]param([string]$Project='.',[Parameter(Mandatory)][string]$OutputDirectory,[string]$AuthoringDirectory,[string]$PreviousCookedDirectory,[string]$Dotnet)
 $ErrorActionPreference='Stop'
 # Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
@@ -9,7 +9,7 @@ if($taskManifest.binarySdk.profileId-cne'browser-surface-v1'-or[IO.Path]::GetFul
 foreach($taskBoundary in @($taskSdk,$taskGame)){
     if($taskOutput-ieq$taskBoundary-or$taskOutput.StartsWith($taskBoundary+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)-or$taskBoundary.StartsWith($taskOutput+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Cook output must not overlap SDK or game sources'}
 }
-if(Test-Path -LiteralPath $taskOutput){throw 'Cook output must be new'}
+if((Test-Path -LiteralPath $taskOutput)-or(Test-Path -LiteralPath ($taskOutput+'.cook-reuse.json'))){throw 'GAME_COOK_OUTPUT_EXISTS: choose a new output generation; the accepted generation remains unchanged.'}
 for($taskAncestor=$taskOutput;$taskAncestor;$taskAncestor=[IO.Path]::GetDirectoryName($taskAncestor)){
     if((Test-Path -LiteralPath $taskAncestor)-and((Get-Item -LiteralPath $taskAncestor -Force).Attributes-band[IO.FileAttributes]::ReparsePoint)){throw 'Redirected Cook output'}
 }
@@ -42,6 +42,8 @@ File.WriteAllText(Path.Combine(args[0],"scene.json"),RenderSceneDocument.FromSce
     if($LASTEXITCODE-ne0){throw 'Game authoring export failed; previous products unchanged'}
 }
 $taskCookRoot=Join-Path $taskSdk 'tools/surface-cook/root'
-& $Dotnet (Join-Path $taskSdk 'tools/surface-cook/Engine.Rendering.WebGpu.Tool.dll') surface-game $taskCookRoot (Join-Path $taskSdk 'shaders') $taskOutput (Join-Path $taskCookRoot '.tools/slang-2026.19/bin/slangc.exe') (Join-Path $AuthoringDirectory 'plan.json') (Join-Path $AuthoringDirectory 'scene.json')
+$taskArgs=@('surface-game',$taskCookRoot,(Join-Path $taskSdk 'shaders'),$taskOutput,(Join-Path $taskCookRoot '.tools/slang-2026.19/bin/slangc.exe'),(Join-Path $AuthoringDirectory 'plan.json'),(Join-Path $AuthoringDirectory 'scene.json'))
+if($PreviousCookedDirectory){$taskArgs += [IO.Path]::GetFullPath($PreviousCookedDirectory)}
+& $Dotnet (Join-Path $taskSdk 'tools/surface-cook/Engine.Rendering.WebGpu.Tool.dll') @taskArgs
 if($LASTEXITCODE-ne0){throw 'Game Cook failed; previous generation unchanged'}
 Write-Output ('Game render generation: '+$taskOutput)

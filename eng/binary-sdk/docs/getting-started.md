@@ -135,3 +135,13 @@ See [Physics adjustment guide](physics-adjustment-guide.md).
 ## Run failure receipts and rebuild
 
 See [Run failure receipts and rebuild](run-receipts.md).
+
+## Fast edit and full delivery
+
+For a browser-surface game, use `build-game.ps1 -Project <game> -Runtime CoreCLR -PreviousCookedDirectory <accepted-render-generation>` for daily edits, then run/capture the new product. The SDK re-exports current authoring declarations before checking the previous generation; a mismatch, unrecognized generation, SDK/tool/device change or damaged product runs a new Cook. Its sibling `.cook-reuse.json` is an acceleration receipt, not a release receipt. Use a new output directory every time. `-CookedDirectory` is a distinct explicit pre-cooked input and cannot be combined with `-PreviousCookedDirectory`.
+
+For a shader/scene-only change use `cook-game.ps1 -Project <game> -OutputDirectory <new-generation> -PreviousCookedDirectory <accepted-generation>`. `--reload <generation>` / R is implemented by the browser-surface Windows host; a custom host must implement the same contract. Scene/device budgets and diagnostic entry: `examples/device-budget/README.md` and `find-api.ps1 -Type Engine.Rendering.RenderBudgetPolicy`. A `GAME_COOK_REUSE_MISS` is a safe re-Cook, while `SHADER_OUTPUT_EXISTS` asks for a new generation path.
+
+Daily `check-game.ps1` / Build or capture `summary.json` is not a distribution receipt. For delivery, publish NativeAOT and run the game's complete verification and archive checks, including the original audit, input and post-ZIP comparisons; do not use daily checks as a substitute. A game must supply its own full validation and packaging scripts; for Coastal Shallows these are `build-product.ps1`, `verify.ps1`, and `package-zip.ps1`. This SDK does not certify arbitrary game-specific validation.
+
+Cook diagnostics: `ShaderDevelopmentCooker.CacheHits` counts in-process memory hits; `PersistentCacheHits`, `PersistentCacheMisses`, `PersistentCacheWriteFailures` and `PersistentCacheLastDiagnostic` report the separate disk cache. `InspectCpuWork()` also reports compiler starts and time. Compatibility disk-cache files are bounded to 1 MiB each; a larger product is cooked normally when it cannot be cached. An explicitly budgeted `ShaderCookCacheBudget` can be selected when the game's declared limits allow it; it does not alter the compatibility default or skip product validation.

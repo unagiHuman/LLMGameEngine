@@ -48,7 +48,7 @@ if(-not $failed -and $Gpu -and -not $SelfCheckScript){
 if(-not $failed -and ($Smoke -or $Script)){
     Stage 'Run' { $opts=@{Project=$game;ProductDirectory=$product;Runtime=$Runtime;Dotnet=$Dotnet};if($Smoke){$opts.Smoke=$true};if($Script){$opts.Script=$Script}; & pwsh -NoProfile -File (Join-Path $sdk 'run-game.ps1') @opts }
 }
-[IO.File]::WriteAllText((Join-Path $root 'summary.json'),(@{status=$(if($failed){'failed'}else{'passed'});stages=$stages.ToArray();product=$product}|ConvertTo-Json -Depth 10),[Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText((Join-Path $root 'summary.json'),(@{status=$(if($failed){'failed'}else{'passed'});receiptKind='development-check';distributionValidated=$false;stages=$stages.ToArray();product=$product}|ConvertTo-Json -Depth 10),[Text.UTF8Encoding]::new($false))
 Write-Output ('Logs: '+$root)
 if($failed){exit 1}
 Write-Output 'ALL PASS'

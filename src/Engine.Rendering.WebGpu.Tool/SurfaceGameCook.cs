@@ -8,10 +8,13 @@ using Engine.Rendering.WebGpu.Cook;
 /// <summary>Build-host adapter for the distributed SDK. Inputs are public owned documents.</summary>
 internal static class SurfaceGameCook
 {
-    internal static async Task Run(string root,string shaders,string output,string compiler,string planPath,string scenePath)
+    internal static async Task Run(string root,string shaders,string output,string compiler,string planPath,string scenePath,string? previous=null)
     {
+        using var planGuard=new FileStream(planPath,FileMode.Open,FileAccess.Read,FileShare.Read);
+        using var sceneGuard=new FileStream(scenePath,FileMode.Open,FileAccess.Read,FileShare.Read);
         var plan=RenderAuthoringPlanJson.Load(planPath);
         var scene=RenderSceneDocumentJson.Parse(File.ReadAllText(scenePath));
+        string sourcePlan=SurfaceCookReuse.FileHash(planPath),sourceScene=SurfaceCookReuse.FileHash(scenePath);
         var passes=plan.InspectPasses();
         var gbuffer=plan.InspectGBuffer();
         var alpha=passes.SingleOrDefault(p=>p.TransparentSelection is not null);
@@ -23,14 +26,26 @@ internal static class SurfaceGameCook
             throw new RenderContractException("GAME_COOK_PLAN_UNSUPPORTED");
         var check=scene.Check(plan,"webgpu",WebGpuRenderAuthoring.Profile);
         if(!check.CanExecute)throw new RenderContractException("GAME_COOK_SCENE_UNSUPPORTED:"+RenderTargetSupportJson.Write(check));
-        if(Directory.Exists(output)||File.Exists(output))throw new IOException("GAME_COOK_OUTPUT_EXISTS");
-        Directory.CreateDirectory(output);
+        if(Directory.Exists(output)||File.Exists(output)||File.Exists(output+".cook-reuse.json"))throw new IOException("GAME_COOK_OUTPUT_EXISTS: choose a new generation path");
         string work=output+".work";
         string S(string p)=>Path.Combine(shaders,p);
+        var paths=new ForwardShaderPaths(S("forward.vert.spv"),S("forward.frag.spv"),S("shadow.vert.spv"),S("ui.vert.spv"),S("ui.frag.spv"),S("forward.frag.spv.reflection.json"));
+        string sdkManifest=Path.Combine(Path.GetDirectoryName(shaders)!,"binary-sdk.json");
+        string? dependencies=File.Exists(sdkManifest)?SurfaceCookReuse.Dependencies(sdkManifest,compiler,root,shaders):null;
+        void RecheckInputs()
+        {
+            if(sourcePlan!=SurfaceCookReuse.FileHash(planPath)||sourceScene!=SurfaceCookReuse.FileHash(scenePath)||dependencies is not null&&dependencies!=SurfaceCookReuse.Dependencies(sdkManifest,compiler,root,shaders))
+                throw new IOException("GAME_COOK_INPUT_CHANGED: inputs changed during Cook; previous generation remains unchanged.");
+        }
+        string? key;
+        {
+        using var probe=new ForwardRenderer(paths with{MaterialPackage=MaterialShaderPackage.Load(S("material-default/package.json"))});
+        key=dependencies is null?null:SurfaceCookReuse.Key(plan.Sha256,scene.Sha256,dependencies,probe);
+        if(previous is not null&&key is null)Console.Error.WriteLine("GAME_COOK_REUSE_MISS: SDK manifest unavailable; performing a new Cook.");
+        if(previous is not null&&key is not null&&SurfaceCookReuse.TryCopy(previous,output,key,plan.Sha256,scene.Sha256)){RecheckInputs();return;}
+        Directory.CreateDirectory(output);
         using(var cook=new ShaderDevelopmentCooker(root,Path.Combine(work,"native")))
         {
-            var paths=new ForwardShaderPaths(S("forward.vert.spv"),S("forward.frag.spv"),S("shadow.vert.spv"),S("ui.vert.spv"),S("ui.frag.spv"),S("forward.frag.spv.reflection.json"));
-            using var probe=new ForwardRenderer(paths with{MaterialPackage=MaterialShaderPackage.Load(S("material-default/package.json"))});
             var fallback=cook.CookMaterial(MaterialShaderAuthoring.SurfaceFragment(),screenData:true).Package;
             if(!legacy)
             {
@@ -65,6 +80,7 @@ internal static class SurfaceGameCook
             File.WriteAllBytes(Path.Combine(output,"native/surface.dpv"),DevelopmentPipelinePackage.Create(fallback,null,new(256,144,256,144),paths,S("effects.comp.spv"),native,library));
             }
         }
+        }
         using(var cook=new WebGpuShaderCooker(compiler,Path.Combine(work,"web")))
             await WebGpuRenderAuthoring.CookAsync(plan,cook,Path.Combine(output,"web/plan"),
                 materialSources:new(File.ReadAllText(Path.Combine(root,"assets/shaders/w66-forward/forward.slang")),File.ReadAllText(Path.Combine(root,"assets/shaders/pipeline/hdr.slang"))),
@@ -80,6 +96,7 @@ internal static class SurfaceGameCook
             w.WriteStartArray("files");foreach(var f in files){w.WriteStartObject();w.WriteString("path",f.Path);w.WriteNumber("bytes",f.Bytes);w.WriteString("sha256",f.Hash);w.WriteEndObject();}w.WriteEndArray();w.WriteEndObject();
         }
         File.Move(Path.Combine(output,"reload.json.tmp"),Path.Combine(output,"reload.json"));
+        RecheckInputs();if(key is not null)SurfaceCookReuse.WriteReceipt(output,key);
         Console.WriteLine("Game-owned Cook generation "+generation+": "+output);
     }
 }

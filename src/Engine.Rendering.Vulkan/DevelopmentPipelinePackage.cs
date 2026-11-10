@@ -50,23 +50,27 @@ public sealed partial class DevelopmentPipelinePackage
     private DevelopmentPipelinePackage(RenderPipelineSettings settings,MaterialShaderPackage m,PostShaderPackage? p,SpirvAsset e,SpirvAsset v,SpirvAsset f,string hash,ColorPipelinePlan? colorPipeline=null,MaterialProgramLibrary? materialPrograms=null,SpirvAsset? imagePacking=null,SpirvAsset? transientValidation=null,SpirvAsset? geometryValidation=null)
     {this.geometryValidation=geometryValidation;this.transientValidation=transientValidation;this.imagePacking=imagePacking;if(MaterialShaderAuthoring.IsBound(m.Fragment))throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_BOUND");if(materialPrograms?.DeclaredShadows.Values.Any(s=>(colorPipeline?.Deferred?.SceneId??colorPipeline?.Composition?.SceneId)!=s.SceneId)==true)throw new RenderContractException("RENDER_SHADOW_SCENE");MaterialPrograms=materialPrograms;Settings=settings;material=m;post=p;effects=e;uiVertex=v;uiFragment=f;PayloadSha256=hash;ColorPipeline=colorPipeline;}
 
-    public ForwardRenderer CreateRenderer()
+    public ForwardRenderer CreateRenderer()=>CreateRenderer(false,null);
+    /// <summary>Optional initialization timings and a device/driver/package-specific pipeline cache directory.</summary>
+    public ForwardRenderer CreateRenderer(bool profileInitialization,string? pipelineCacheDirectory)
     {
-        if(Deferred is not null)return CreateDeferredRenderer(Settings,false);
-        var paths=new ForwardShaderPaths("","","","","",""){MaterialPackage=material,MaterialPrograms=MaterialPrograms,OwnedUiVertex=uiVertex,OwnedUiFragment=uiFragment};
-        return new(paths,Settings,new RenderPipelineShaderPaths(""){AuthoredPost=post,ColorPipeline=ColorPipeline,OwnedEffects=effects,OwnedImagePacking=imagePacking,OwnedTransientValidation=transientValidation,OwnedGeometryValidation=geometryValidation});
+        if(Deferred is not null)return CreateDeferredRenderer(Settings,false,profileInitialization,pipelineCacheDirectory);
+        var paths=new ForwardShaderPaths("","","","","",""){MaterialPackage=material,MaterialPrograms=MaterialPrograms,OwnedUiVertex=uiVertex,OwnedUiFragment=uiFragment,PipelineCacheIdentity=PayloadSha256};
+        return new(paths,Settings,new RenderPipelineShaderPaths(""){AuthoredPost=post,ColorPipeline=ColorPipeline,OwnedEffects=effects,OwnedImagePacking=imagePacking,OwnedTransientValidation=transientValidation,OwnedGeometryValidation=geometryValidation},null,false,profileInitialization,pipelineCacheDirectory);
     }
-    public ForwardRenderer CreateGpuPresentationRenderer()
+    public ForwardRenderer CreateGpuPresentationRenderer()=>CreateGpuPresentationRenderer(false,null);
+    /// <summary>Optional initialization timings and a device/driver/package-specific pipeline cache directory.</summary>
+    public ForwardRenderer CreateGpuPresentationRenderer(bool profileInitialization,string? pipelineCacheDirectory)
     {
-        if(Deferred is not null)return CreateDeferredRenderer(Settings with{RenderWidth=1920,RenderHeight=1080,OutputWidth=1920,OutputHeight=1080},true);
-        var paths=new ForwardShaderPaths("","","","","",""){MaterialPackage=material,MaterialPrograms=MaterialPrograms,OwnedUiVertex=uiVertex,OwnedUiFragment=uiFragment};
+        if(Deferred is not null)return CreateDeferredRenderer(Settings with{RenderWidth=1920,RenderHeight=1080,OutputWidth=1920,OutputHeight=1080},true,profileInitialization,pipelineCacheDirectory);
+        var paths=new ForwardShaderPaths("","","","","",""){MaterialPackage=material,MaterialPrograms=MaterialPrograms,OwnedUiVertex=uiVertex,OwnedUiFragment=uiFragment,PipelineCacheIdentity=PayloadSha256};
         var display=Settings with{RenderWidth=1920,RenderHeight=1080,OutputWidth=1920,OutputHeight=1080};
-        return new(paths,display,new RenderPipelineShaderPaths(""){AuthoredPost=post,ColorPipeline=ColorPipeline,OwnedEffects=effects,OwnedImagePacking=imagePacking,OwnedTransientValidation=transientValidation,OwnedGeometryValidation=geometryValidation},null,true);
+        return new(paths,display,new RenderPipelineShaderPaths(""){AuthoredPost=post,ColorPipeline=ColorPipeline,OwnedEffects=effects,OwnedImagePacking=imagePacking,OwnedTransientValidation=transientValidation,OwnedGeometryValidation=geometryValidation},null,true,profileInitialization,pipelineCacheDirectory);
     }
-    private ForwardRenderer CreateDeferredRenderer(RenderPipelineSettings settings,bool gpuPresentation)
+    private ForwardRenderer CreateDeferredRenderer(RenderPipelineSettings settings,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory)
     {
-        var paths=new ForwardShaderPaths("","","","","",""){MaterialPackage=material,MaterialPrograms=MaterialPrograms,OwnedUiVertex=uiVertex,OwnedUiFragment=uiFragment};
-        return new(paths,settings,new RenderPipelineShaderPaths(""){ColorPipeline=ColorPipeline,OwnedEffects=effects,OwnedImagePacking=imagePacking,OwnedTransientValidation=transientValidation,OwnedGeometryValidation=geometryValidation},null,gpuPresentation);
+        var paths=new ForwardShaderPaths("","","","","",""){MaterialPackage=material,MaterialPrograms=MaterialPrograms,OwnedUiVertex=uiVertex,OwnedUiFragment=uiFragment,PipelineCacheIdentity=PayloadSha256};
+        return new(paths,settings,new RenderPipelineShaderPaths(""){ColorPipeline=ColorPipeline,OwnedEffects=effects,OwnedImagePacking=imagePacking,OwnedTransientValidation=transientValidation,OwnedGeometryValidation=geometryValidation},null,gpuPresentation,profileInitialization,pipelineCacheDirectory);
     }
     public static byte[] Create(MaterialShaderPackage material,PostShaderPackage? post,RenderPipelineSettings settings,ForwardShaderPaths basePaths,string effectsPath,ColorPipelinePlan? colorPipeline=null,MaterialProgramLibrary? materialPrograms=null)
     {
