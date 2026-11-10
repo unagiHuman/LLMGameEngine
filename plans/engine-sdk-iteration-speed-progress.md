@@ -1,5 +1,13 @@
 # SDK試行時間の区切り1
 
+## 2026-11-11：区切り2b
+
+Cook再利用receiptにplan／scene／SDK／工具／環境／device等の要素別hashを追加し、不一致時に差分を表示する。新SDKから生成したbrowser-surfaceゲームはカメラ操作だけの変更後、Sceneのmotion identityが変わったと診断して安全に再Cookした。同じ作者入力を明示した別wrapperでは再利用、環境差の負例は値を表示せずhash差を診断した。区切り2の旧receiptには要素別hashがなく、その時の固定入力不一致は遡って特定できない。
+
+motion identityはCook世代のscene.json／reload.jsonに依存し、実行時Historyにも関わるため固定・無視しなかった。SDK文書に既存ShaderCookCacheBudgetの明示例を追記し、Bコピーで2 MiBを指定した再Cookはpersistent 14 hit／compiler 0、4.515秒、coldとpackage hash一致。既定値は維持。
+
+SDKの新しい配布入口は日常Build／check receiptを拒否し、ゲーム固有の完全監査とZIP後検証のadapterを両方必須とする。B既存scriptを実行するadapterは別途必要。実行証拠・失敗と設計案は共通rootの `artifacts/engine-sdk-iteration/stage2b/report.md`。engine merge、push、SDK公開はなし。
+
 ## 2026-11-11：区切り2の実装と残件
 
 `codex/sdk-iteration` でpackage入口のRenderer初期化時間診断とdevice／driver／package別pipeline cache、browser-surface templateのcache path、標準SDK Cookの厳密一致時の世代再利用、出力衝突の案内、日常Build／checkと配布検証の区別を追加した。B診断コピーの実測はcacheなし撮影30.757秒、再利用3.133秒。cache破損・内容不一致の拒否、画像hash一致、資源回収、対象Renderer verifyを確認した。単回測定で他作業と同時のため参考値。

@@ -1,3 +1,5 @@
+2026-11-11：[SDK試行時間 区切り2b](../engine-sdk-iteration-speed-progress.md)。Cook入力のhash差分を診断し、Scene identityの出力依存を確認。Bは明示cache予算で再Cook 14 hit、日常receiptは新配布入口で拒否。履歴・残件は共通rootの専用報告へ。engine merge、push、SDK公開なし。
+
 2026-11-11：[SDK試行時間 区切り2](../engine-sdk-iteration-speed-progress.md)。package cacheとCook再利用を実装し起動・cache破損拒否・資源回収を確認。B独自Cookおよび生成ゲームの日常Buildでは自動再利用が未達。失敗原本と制約は共通rootの専用報告へ。engine merge、push、SDK公開なし。
 
 2026-11-10：[SDK試行時間 区切り1](../engine-sdk-iteration-speed-progress.md)。Bの記録と公開SDKの実測、改善候補・未確認は共通rootの専用報告へ。engine本体変更、merge、push、SDK公開なし。
