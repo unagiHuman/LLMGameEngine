@@ -1,5 +1,11 @@
 # CPU／GPU フレーム重複
 
+## 区切り3a（2026-11-11）
+
+既定 `game-skeleton` の `ForwardRenderer.CreateDefault` は fused Deferred ではないため、GPU1 のまま。B の隔離コピーに公開 C# GPU2 opt-in を追加し、CoreCLR 視点1／7と NativeAOT 視点1で GPU1／GPU2 の固定画像同 byte を確認。native 初期化後に拒否される local-window 候補の回収と旧 owner／History の保持も実 GPU で確認した。
+
+`eng/measure-frame-overlap.ps1` と集計器を準備したが実行していない。基準 SDK の B GPU2 は入口がなく未対応と明示する。並行 `codex/sdk-iteration` との具体的な差分・統合順、各製品・実行証拠・制限は共通 root の `artifacts/engine-frame-overlap/stage3a/report.md`。engineへの merge、push、SDK公開は行わない。
+
 ## 区切り2（2026-11-10）
 
 SDK local window に有界 render-thread GPU2 の明示 opt-in、slot ごとの GPU timestamp と CPU QPC、成功済み private mesh／material コピーの厳密一致再利用を追加した。同期 Presenter と新規 template の既定は GPU1 のまま。View History の drain と exact Release を維持する。local window の自動 Reload はなく、候補の準備・採用は呼出元が担う。

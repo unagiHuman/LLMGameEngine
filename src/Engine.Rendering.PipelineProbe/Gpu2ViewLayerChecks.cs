@@ -64,7 +64,9 @@ internal static partial class Program
             {
                 byte[] encoded=DevelopmentPipelinePackage.Create(paths.MaterialPackage!,null,settings,paths,effects.EffectsCompute,plan,build.MaterialPrograms);
                 var package=DevelopmentPipelinePackage.Load(encoded);
-                GpuSharingProbe.Gpu2LocalWindowFixture(package,i=>Packet(i).Scene,output);
+                byte[] nonDeferred=DevelopmentPipelinePackage.Create(paths.MaterialPackage!,null,settings,paths,effects.EffectsCompute);
+                var invalidGpu2Package=DevelopmentPipelinePackage.Load(nonDeferred);
+                GpuSharingProbe.Gpu2LocalWindowFixture(package,invalidGpu2Package,i=>Packet(i).Scene,output);
             }
             File.WriteAllText(Path.Combine(output,"checks.json"),JsonSerializer.Serialize(Checks.ToArray(),PipelineJson.Default.PipelineCheckArray));
             return 0;
@@ -75,7 +77,7 @@ internal static partial class Program
 
 internal static partial class GpuSharingProbe
 {
-    internal static void Gpu2LocalWindowFixture(DevelopmentPipelinePackage package,Func<int,RenderSceneFrame> scene,string output)
+    internal static void Gpu2LocalWindowFixture(DevelopmentPipelinePackage package,DevelopmentPipelinePackage invalidGpu2Package,Func<int,RenderSceneFrame> scene,string output)
     {
         void Check(string id,bool ok,string detail)=>Program.TemporalGuardCheck(id,ok,detail);
         using var window=new GpuShareWindow(1920,1080);
@@ -107,6 +109,19 @@ internal static partial class GpuSharingProbe
             Check("local-gpu1-gpu2-history-bytes",history.All(h=>oldHistoryBytes.TryGetValue(h.Id,out var expected)
                 &&System.Runtime.InteropServices.MemoryMarshal.AsBytes(candidate.ReadColorHistory(h.Id).AsSpan()).SequenceEqual(expected)),
                 "Explicit diagnostic readback compares the actual completed History payload bytes.");
+            RenderThreadHostObservation? failedObservation=null;bool nativeRejected=false;
+            try{_=invalidGpu2Package.CreateThreadedWindowPresenter(window.Child,new(2),observation=>failedObservation=observation);}
+            catch(RenderContractException e)when(e.Code=="GPU_FRAMES_FUSED_DEFERRED_REQUIRED"){nativeRejected=true;}
+            Check("local-native-candidate-rejected",nativeRejected&&failedObservation?.CandidateTeardowns is {Length:>0} retired
+                &&retired.All(r=>r.Created>0&&r.Live==0&&r.AllocationBytes==0&&r.Created==r.Destroyed),
+                "Non-Deferred candidate fails after native creation, and the candidate owner retires all native resources.");
+            var retained=candidate.InspectColorHistory();
+            Check("local-native-candidate-preserves-history",history.SequenceEqual(retained)
+                &&retained.All(h=>oldHistoryBytes.TryGetValue(h.Id,out var bytes)
+                    &&System.Runtime.InteropServices.MemoryMarshal.AsBytes(candidate.ReadColorHistory(h.Id).AsSpan()).SequenceEqual(bytes)),
+                "Failed native candidate preserves the accepted owner's exact History handles, receipts and bytes.");
+            Check("local-native-candidate-old-usable",candidate.TrySubmit(scene(5),"world")&&candidate.TryPresentNext(true,out _),
+                "Accepted local owner can submit and present after the native candidate fails.");
             Check("local-submit-before-resize",candidate.TrySubmit(scene(5),"world"),"A frame is accepted before Resize.");
             candidate.Resize(1280,720);Check("local-resize-drain",candidate.Pending==0,"Resize presents and releases accepted work first.");
             bool rejected=false;try{_=package.CreateThreadedWindowPresenter(window.Child,new(3));}catch(RenderContractException e)when(e.Code=="GPU_FRAMES_CAPACITY"){rejected=true;}

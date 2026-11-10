@@ -10,6 +10,10 @@ public sealed partial class DevelopmentPipelinePackage
     /// <summary>Create an opt-in, bounded local-window presenter. Call and dispose it on the window's thread.
     /// The package is never modified; failed creation does not replace an existing renderer.</summary>
     public RenderThreadWindowPresenter CreateThreadedWindowPresenter(nint window, RenderWindowPresentationOptions options)
+        => CreateThreadedWindowPresenter(window, options, null);
+    // Test observer receives candidate retirement evidence without changing ownership or public behavior.
+    internal RenderThreadWindowPresenter CreateThreadedWindowPresenter(nint window, RenderWindowPresentationOptions options,
+        Action<RenderThreadHostObservation>? observeFailedCandidate)
     {
         ArgumentNullException.ThrowIfNull(options);
         if(options.GpuFramesInFlight != 2)throw new RenderContractException("GPU_FRAMES_CAPACITY");
@@ -33,6 +37,7 @@ public sealed partial class DevelopmentPipelinePackage
             {
                 try { renderer.DisposeAsync(connection?.Id).GetAwaiter().GetResult(); } catch { }
             }
+            try { observeFailedCandidate?.Invoke(host.Inspect()); } catch { }
             try { host.Dispose(); } catch { }
             throw;
         }
