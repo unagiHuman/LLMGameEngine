@@ -29,9 +29,19 @@ $env:ENGINE_RENDER_GPU_PROFILE='0'
 Remove-Item Env:ENGINE_GPU_PROFILE_DIRECTORY,Env:ENGINE_GPU2_TIMING_DIRECTORY -ErrorAction SilentlyContinue
 $manifest=[ordered]@{scope='Stage I2, run only while other work is idle. Profile disabled; B uses fixed-step animation and 30 seconds wall-clock stats. C uses the stage1 realtime method. GPU1 has no lightweight GPU2 query; original B SDK has no GPU2 opt-in.';startUtc=[DateTime]::UtcNow.ToString('o');oldB=$oldB;oldBSha256=(Get-FileHash $oldB).Hash;newB=$newB;newBSha256=(Get-FileHash $newB).Hash;bPackageSha256=(Get-FileHash $oldPackage).Hash;cSourceHashManifest=(Get-FileHash $sourceHashes).Hash;cSourceFiles=$sourceReference.Count;oldLive=$oldLive;oldLiveSha256=(Get-FileHash $oldLive).Hash;newLive=$newLive;newLiveSha256=(Get-FileHash $newLive).Hash;cases=@()}
 function Save-Manifest { $manifest|ConvertTo-Json -Depth 12|Set-Content (Join-Path $out 'manifest.json') -Encoding utf8 }
+function Save-Preflight([string]$directory,[string]$id){
+    $start=@{}; Get-Process | ForEach-Object {if($null-ne$_.CPU){$start[$_.Id]=$_.CPU}}
+    $timer=[Diagnostics.Stopwatch]::StartNew();$cpu=(Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 1 -MaxSamples 2 | Select-Object -Last 1 -ExpandProperty CounterSamples | Select-Object -ExpandProperty CookedValue);$now=Get-Process;$timer.Stop();$elapsed=$timer.Elapsed.TotalSeconds
+    $logical=[Environment]::ProcessorCount
+    $top=@($now | Where-Object {$null-ne$_.CPU -and $start.ContainsKey($_.Id)} | ForEach-Object {
+        [pscustomobject]@{id=$_.Id;name=$_.ProcessName;cpuPercent=[Math]::Round(100*($_.CPU-$start[$_.Id])/$logical/$elapsed,2);workingSetMiB=[Math]::Round($_.WorkingSet64/1MB,1)}
+    } | Sort-Object cpuPercent -Descending | Select-Object -First 12)
+    [ordered]@{id=$id;utc=[DateTime]::UtcNow.ToString('o');totalCpuPercent=[Math]::Round($cpu,2);gpuLockExists=(Test-Path -LiteralPath $lock);topProcesses=$top;sampleSeconds=$elapsed} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'preflight.json') -Encoding utf8
+}
 function Run-B([string]$revision,[int]$capacity,[int]$view){
     $id="b-$revision-gpu$capacity-view$view";$dir=Join-Path $out $id;[IO.Directory]::CreateDirectory($dir)|Out-Null
     if($revision-eq'old'-and$capacity-eq2){return [ordered]@{id=$id;status='unsupported';reason='Original ac8107c SDK has no local-window GPU2 opt-in; GPU2 is not silently measured as GPU1.'}}
+    Save-Preflight $dir $id
     $exe=if($revision-eq'old'){$oldB}else{$newB}
     if($revision-eq'new'-and$capacity-eq2){$env:ENGINE_GPU2_TIMING_DIRECTORY=Join-Path $dir 'timing'}else{Remove-Item Env:ENGINE_GPU2_TIMING_DIRECTORY -ErrorAction SilentlyContinue}
     while($true){try{$h=[IO.File]::Open($lock,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::Read);break}catch [IO.IOException]{Write-Host "$(Get-Date -Format o) $id waits for GPU lock";Start-Sleep -Seconds 30}}
@@ -51,6 +61,7 @@ function Run-B([string]$revision,[int]$capacity,[int]$view){
 }
 function Run-C([string]$revision,[int]$capacity,[int]$view){
     $id="c-$revision-gpu$capacity-view$view";$dir=Join-Path $out $id;[IO.Directory]::CreateDirectory($dir)|Out-Null
+    Save-Preflight $dir $id
     $play=[IO.File]::ReadAllText($playTemplate)
     $oldCapacity="ENGINE_SHOWCASE_GPU_FRAMES_IN_FLIGHT='1'";$newCapacity="ENGINE_SHOWCASE_GPU_FRAMES_IN_FLIGHT='$capacity'"
     if(-not$play.Contains($oldCapacity)){throw 'Unexpected stage1 play capacity fixture.'};$play=$play.Replace($oldCapacity,$newCapacity)
