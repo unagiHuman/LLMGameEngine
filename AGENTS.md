@@ -1,4 +1,4 @@
-2026-11-10：[Shader式の入口](plans/shader-expression-compiler-progress.md)。型付きGraphへの式変換、SDK発見性、CoreCLR／NativeAOT各80条件とB水面部分Cookを確認。GPU比較はロック待ち、統合・公開なし。
+2026-11-10：[Shader式の入口](plans/shader-expression-compiler-progress.md)。型付きGraphへの式変換、SDK発見性、CoreCLR／NativeAOT各80条件、B水面と全体Cook、GPU出力一致・旧版保持・回収を確認。統合・公開なし。
 
 2026-11-01：[水面作者 Shader の場面予算](plans/water-authoring-device-budget-progress.md)。水面・海の便利 API を DeviceBudget に接続し、旧 preset と固定 recipe の時間更新を保持。統合・公開結果は専用報告を参照。
 

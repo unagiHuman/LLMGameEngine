@@ -205,4 +205,4 @@ VolumetricCloudLightingLutAuthoring.Buildで、雲自身の太陽側RGB透過率
 
 2026-11-03：GPU presentation に明示 opt-in の内部解像度と bilinear／edge-aware 空間拡大を追加。UI は出力解像度、既定の固定 extent と History 契約は維持。[進捗](../gpu-presentation-upscale-progress.md)。
 
-2026-11-10：Shader式を型付きGraphへ変換する入口を追加。SDKの発見性、CPU／NativeAOT各80条件、B水面部分のCookを確認。GPU比較はロック待ち。[進捗](../shader-expression-compiler-progress.md)。
+2026-11-10：Shader式を型付きGraphへ変換する入口を追加。SDKの発見性、CPU／NativeAOT各80条件、B水面と全体のCook、実GPU128 float一致・失敗時旧版保持・資源回収を確認。画質・全Targetは未受理、統合・公開なし。[進捗](../shader-expression-compiler-progress.md)。
