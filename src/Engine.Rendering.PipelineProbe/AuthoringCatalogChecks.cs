@@ -34,6 +34,14 @@ internal static partial class Program
             "The small contract registry is versioned and bounded; UTF8 bytes="+Encoding.UTF8.GetByteCount(json));
         Check("catalog-stable-unique-ids",entries.Select(e=>e.GetProperty("id").GetString()).Distinct(StringComparer.Ordinal).Count()==entries.Length&&entries.All(e=>e.GetProperty("documentation").GetArrayLength()>0&&e.GetProperty("exampleCode").GetString() is {Length:>0}),
             "Every registered contract has a stable unique ID, an example scope and local reference.");
+        using var visual=JsonDocument.Parse(ShaderCommands.AuthoringCatalogJson(layer:"visual"));
+        var visualEntries=visual.RootElement.GetProperty("entries").EnumerateArray().ToArray();
+        string[] visualIds=["visual.ocean","visual.water","visual.sky","visual.cloud","visual.fog","visual.bloom","visual.taa"];
+        Check("catalog-visual-layer-discovery",root.GetProperty("additionalLayerCommand").GetString()=="--shader catalog --layer visual"
+            &&visualEntries.Select(e=>e.GetProperty("id").GetString()).SequenceEqual(visualIds)
+            &&Encoding.UTF8.GetByteCount(visual.RootElement.GetRawText())<8192
+            &&visualIds.All(id=>{using var detail=JsonDocument.Parse(ShaderCommands.AuthoringCatalogJson(id));var e=detail.RootElement.GetProperty("entries")[0];return e.GetProperty("exampleCode").GetString() is {Length:>0}&&e.GetProperty("unsupported").GetArrayLength()>0;}),
+            "The bounded overview points to a focused layer; all visual entries retain full examples and diagnostics by ID.");
         using var selected=JsonDocument.Parse(ShaderCommands.AuthoringCatalogJson("pipeline.numeric-buffer"));
         Check("catalog-local-context",selected.RootElement.GetProperty("entryCount").GetInt32()==1&&selected.RootElement.GetProperty("entries")[0].GetProperty("id").GetString()=="pipeline.numeric-buffer"&&Encoding.UTF8.GetByteCount(selected.RootElement.GetRawText())<8192,
             "A caller obtains one relevant contract rather than the entire API description.");
@@ -305,7 +313,7 @@ internal static partial class Program
             RenderingAuthoringCatalog.Get("development.cook").Limits.Single(l=>l.Name=="cacheBytes").Value==ShaderDevelopmentCooker.MaximumCacheBytes&&
             RenderingAuthoringCatalog.Get("development.authoring-job").PublicApi.Contains("RenderAuthoringJob.SaveCurrent"),
             "Natural edits, owned Shader intent, real development Cook bounds and accepted-state save are discoverable through registered contracts.");
-        var copy=RenderingAuthoringCatalog.Entries;copy[0].PublicApi[0]="mutated";copy[0].Limits[0]=new("mutated",0,"unknown");
+        var copy=RenderingAuthoringCatalog.Entries.Single(e=>e.Id=="scene.forward");copy.PublicApi[0]="mutated";copy.Limits[0]=new("mutated",0,"unknown");
         Check("catalog-owned-array-isolation",RenderingAuthoringCatalog.Get("scene.forward").PublicApi[0]!="mutated"&&RenderingAuthoringCatalog.Get("scene.forward").Limits[0].Name!="mutated",
             "Public registry metadata cannot modify private registered contracts.");
         Reject("catalog-unknown-id",()=>RenderingAuthoringCatalog.Get("missing"));Reject("catalog-unknown-layer",()=>RenderingAuthoringCatalog.Write(layer:"missing"));Reject("catalog-filter-conflict",()=>RenderingAuthoringCatalog.Write("pipeline.color","authoring"));
