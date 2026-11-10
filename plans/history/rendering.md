@@ -204,3 +204,5 @@ VolumetricCloudLightingLutAuthoring.Buildで、雲自身の太陽側RGB透過率
 2026-11-01：水面colour Half再構成のα丸め超過を修正。入力値域の検査を維持し、frame 0の有限性とレンズを小水面で実GPU確認。[進捗](../water-surface-low-resolution-progress.md)。
 
 2026-11-03：GPU presentation に明示 opt-in の内部解像度と bilinear／edge-aware 空間拡大を追加。UI は出力解像度、既定の固定 extent と History 契約は維持。[進捗](../gpu-presentation-upscale-progress.md)。
+
+2026-11-10：Shader式を型付きGraphへ変換する入口を追加。SDKの発見性、CPU／NativeAOT各80条件、B水面部分のCookを確認。GPU比較はロック待ち。[進捗](../shader-expression-compiler-progress.md)。

@@ -2,6 +2,8 @@
 
 ## Short API reference
 
+**Shader expressions:** use `Engine.Rendering.ShaderExpressionCompiler` to bind typed graph values and sampled resources, then compile a bounded multiline `let` expression to `ShaderExpr<T>`. It creates ordinary graph nodes and never adds a native function or strips semantics. See [the expression example](../examples/shader-expression/README.md), `find-api.ps1 -Type Engine.Rendering.ShaderExpressionCompiler` or `find-api.ps1 -Code SHADER_NATIVE_DECLARATION`. Construct a separate candidate graph and discard it on a diagnostic.
+
 Start here, then copy a generic example. Names below are fully qualified; variables such as `shaderPaths`, `frameInput` and `world` mean your cooked shader paths and accepted state. Use the [state example](../examples/state-checkpoint/README.md), [physics preview](../examples/physics-preview/README.md), [small text](../examples/small-text/README.md) or [offscreen example](../examples/offscreen-capture/README.md) for complete setup. Use `find-api.ps1 -Type <full name> -Member <name>` for details; the full index is a reference, not required starting material.
 
 **Scene and geometry — Engine.Gameplay.SceneGraph / Engine.Rendering.RenderSceneBuilder**

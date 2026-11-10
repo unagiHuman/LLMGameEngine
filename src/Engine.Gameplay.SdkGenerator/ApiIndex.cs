@@ -14,6 +14,8 @@ internal static class ApiIndex
     private sealed record Entry(string Assembly, string Namespace, string Type, string Kind, string Signature, string DocId, string Summary);
     private sealed record Guide(string[] Types, string[] Codes, string Example, string Note);
     private static readonly Guide[] Guides = [
+        new(["Engine.Rendering.ShaderExpressionCompiler"], ["SHADER_NATIVE_EXPRESSION", "SHADER_NATIVE_DECLARATION", "SHADER_EXPRESSION_SYNTAX", "SHADER_EXPRESSION_SYMBOL", "SHADER_EXPRESSION_TYPE"],
+            "examples/shader-expression/README.md", "Compile explicit typed graph bindings and sampled resources; on failure discard the candidate graph. Native limits remain unchanged."),
         new(["Engine.Rendering.RenderBudgetPolicy","Engine.Rendering.Vulkan.RenderBudgetSupport","Engine.Rendering.Vulkan.RenderPipelineArchive"],
             ["DEVICE_BUDGET_INPUT","DEVICE_BUDGET_MEMORY","DEV_PIPELINE_BUDGET_REQUIRED","WEBGPU_DEVICE_BUDGET_UNSUPPORTED"],
             "examples/device-budget/README.md", "明示DeviceBudgetで128資源超を実行・DPV7保存・別process復元する。旧constは互換presetの値を維持。実deviceとnative所有量はRenderBudgetSupport.Queryで取得。WebGPU未対応。"),
