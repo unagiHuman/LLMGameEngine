@@ -432,7 +432,7 @@ The binary manifest fixes payload lengths and SHA256. Each generated game pins i
     $taskRevision=(& git -c 'safe.directory=*' -C $taskRoot rev-parse HEAD).Trim()
     if($LASTEXITCODE -ne 0){throw 'Source revision cannot be read.'}
     $files=@(Get-SdkFiles $script:SdkOutput | Where-Object {-not $_.path.StartsWith('sources/',[StringComparison]::Ordinal)})
-    $manifest=[ordered]@{schemaVersion=1;contract='engine-binary-sdk-v1';sdkVersion='10.0.401';targetFramework='net10.0';runtimeIdentifier='win-x64';sourceRevision=$taskRevision;sourceFingerprint=$taskSourceKey;sourcesPath='sources';sourceManifestPath=$null;profiles=$taskProfiles;files=$files}
+    $manifest=[ordered]@{schemaVersion=1;contract='engine-binary-sdk-v1';sdkVersion='10.0.401';targetFramework='net10.0';runtimeIdentifier='win-x64';sourceRevision=$taskRevision;sourceFingerprint=$taskSourceKey;sourcesPath='sources';sourceManifestPath=$null;fixedShaderContract=2;profiles=$taskProfiles;files=$files}
     Write-SdkText 'binary-sdk.json' ($manifest | ConvertTo-Json -Depth 12)
     & $taskDotnet (Join-Path $script:SdkOutput 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $script:SdkOutput
     if($LASTEXITCODE -ne 0){throw 'Exported SDK payload verification failed.'}

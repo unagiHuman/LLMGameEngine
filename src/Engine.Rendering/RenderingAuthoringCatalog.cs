@@ -19,7 +19,7 @@ public sealed record RenderingAuthoringTargetState(string Target, string Backend
 public static class RenderingAuthoringCatalog
 {
     public const int SchemaVersion = 1;
-    public const string ApiVersion = "render-authoring-v93";
+    public const string ApiVersion = "render-authoring-v94";
     public const int ColorPlanSchemaVersion = 36;
 
     private static readonly RenderingAuthoringContract[] contracts =
@@ -325,6 +325,30 @@ public static class RenderingAuthoringCatalog
             ["src/Engine.Rendering.Vulkan/RenderAuthoringJob.cs", "plans/llm-rendering-authoring-roadmap.md", "spec/surface-lighting-authoring-v1.md", "spec/water-surface-and-fft-v1.md"],
             "job.SetDeferredLightingBatch(s,s.Revision,main,outputs);",
             "Atomic Reload/old hold; layers:same-view-deferred-layer-v1/fused Windows; explicit own layout/products preserve Material IR/key assignment; owned Geometry9/Plan30. Depth/exact ID share one declared identityDepth2D resource, two borrowed images, no Motion table. ReleaseCookCache retains owned graph products and disk cache, bounded32/64MiB. half<=65504; raw normals quantized."),
+        new("visual.ocean", "visual", "implemented-limited", "FFT and cascade.",
+            ["OceanFftAuthoring.Build", "OceanFftDefinition.Compose", "OceanCascadeAuthoring.Build"], ["bounded spectrum", "owned geometry"], ["Compute geometry"], ["Compute"], ["storageBuffer"], [], [],
+            ["OCEAN_FFT_RESOLUTION: 8..256 powers of two", "OCEAN_CASCADE_BANDS: two bands", "OCEAN_CASCADE_NYQUIST / OCEAN_CASCADE_BAND_OVERLAP: resolve and separate bands"],
+            ["eng/binary-sdk/examples/coastal-water/README.md"], "var ocean=OceanFftAuthoring.Build(new OceanFftSettings());", "FFT is not a complete scene."),
+        new("visual.water", "visual", "implemented-limited", "Water and coast.",
+            ["WaterSurfaceAuthoring.Build", "WaterSceneReflectionAuthoring.Trace", "WaterCausticsAuthoring.SampleEnhancement", "CoastalRunupAuthoring.SampleExpressions", "WaterFilmAuthoring.Surface", "WaterFoamAuthoring.Build"], ["same-view water-excluded deferred layer", "terrain and wave derivatives"], ["linear HDR color", "foam History"], ["Compute", "Color"], ["depth2D", "storageBuffer"], [], [],
+            ["WATER_BACKGROUND_EXCLUSION_REQUIRED: exclude water", "WATER_REFLECTION_SAME_VIEW_LAYER_REQUIRED: same-view donor", "WATER_CAUSTICS_MEANING: world semantics and derivatives"],
+            ["eng/binary-sdk/examples/coastal-water/README.md"], "var water=WaterSurfaceAuthoring.Build(c,view,donor,\"water\");", "Air-side, explicit inputs."),
+        new("visual.sky", "visual", "implemented-limited", "Atmosphere and sun.",
+            ["AtmosphereSkyAuthoring.Build", "AtmosphereSky", "AtmosphereSolarDiscSettings"], ["same-view depth", "linear HDR", "owned sky"], ["linear HDR"], ["Color"], ["depth2D", "textureCube"], [], [],
+            ["COLOR_PLAN_OWNER: same composer", "COLOR_PLAN_SPACE: linear HDR"], ["eng/binary-sdk/docs/getting-started.md"],
+            "var skyColor=AtmosphereSkyAuthoring.Build(c,view,view.Color,\"sky\",sky,new AtmosphereSolarDiscSettings()).Output;", "Explicit sky."),
+        new("visual.cloud", "visual", "implemented-limited", "Volume clouds.", ["VolumetricCloudAuthoring.Build", "VolumetricCloudOptions"], ["same-view depth", "linear HDR"], ["linear HDR"], ["Compute", "Color"], ["depth2D", "storageBuffer"], [], [],
+            ["COLOR_PLAN_OWNER: same composer", "COLOR_PLAN_SPACE: linear HDR"], ["eng/binary-sdk/docs/getting-started.md"],
+            "var clouds=VolumetricCloudAuthoring.Build(c,view,\"cloud\",new VolumetricCloudOptions());", "Optional density and lighting callbacks."),
+        new("visual.fog", "visual", "implemented-limited", "Volume fog.", ["VolumeFogAuthoring.Build", "VolumeFogOptions"], ["same-view depth", "linear HDR"], ["linear HDR"], ["Compute", "Color"], ["depth2D", "storageBuffer"], [], [],
+            ["COLOR_PLAN_OWNER: same composer", "COLOR_PLAN_SPACE: linear HDR", "VOLUME_FOG_PREFIX: at most 28 characters"], ["eng/binary-sdk/docs/getting-started.md"],
+            "var fog=VolumeFogAuthoring.Build(c,view,\"fog\",new VolumeFogOptions());", "Before tone mapping."),
+        new("visual.bloom", "visual", "implemented-limited", "HDR bloom.", ["MultiScaleBloomAuthoring.Build", "MultiScaleBloomOptions"], ["linear HDR"], ["linear HDR"], ["Compute", "Color"], ["storageBuffer"], [], [],
+            ["MULTISCALE_BLOOM_COLOR_SPACE: linear HDR", "RENDER_RESOURCE_OWNER: same composer"], ["eng/binary-sdk/docs/getting-started.md"],
+            "var bloom=MultiScaleBloomAuthoring.Build(c,\"bloom\",view.Color);", "Before tone; distinct from profile bloom."),
+        new("visual.taa", "visual", "implemented-limited", "Temporal primitives.", ["TemporalAntiAliasing.Resolve", "CameraJitter.Halton8", "RenderAuthoringBuilder.History"], ["current and previous color/depth", "motion", "jitter"], ["resolved color"], ["Compute"], ["history", "motion2D"], [], [],
+            ["TARGET_IMPLEMENTATION_UNSUPPORTED: taa-v1 profile", "TARGET_REQUIREMENT_UNSATISFIED: required taa-v1", "History and motion reset are explicit"], ["eng/binary-sdk/docs/getting-started.md"],
+            "var jitter=CameraJitter.Halton8(frameIndex);", "Jitter alone is not TAA."),
     ];
 
     /// <summary>Each request owns its returned arrays; callers cannot mutate the registered contracts.</summary>
@@ -344,7 +368,7 @@ public static class RenderingAuthoringCatalog
     public static string Write(string? id = null, string? layer = null, IEnumerable<RenderingAuthoringTargetState>? targets = null)
     {
         if (id is not null && layer is not null) throw new RenderContractException("AUTHORING_CATALOG_FILTER_CONFLICT");
-        RenderingAuthoringContract[] selected = id is not null ? [Get(id)] : layer is not null ? contracts.Where(e => e.Layer == layer).ToArray() : contracts;
+        RenderingAuthoringContract[] selected = id is not null ? [Get(id)] : layer is not null ? contracts.Where(e => e.Layer == layer).ToArray() : contracts.Where(e => e.Layer != "visual").ToArray();
         if (selected.Length == 0) throw new RenderContractException("AUTHORING_CATALOG_LAYER_UNKNOWN: " + layer);
         using var stream = new MemoryStream(); using (var writer = new Utf8JsonWriter(stream, new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Create(System.Text.Unicode.UnicodeRanges.All) }))
         {
@@ -354,6 +378,7 @@ public static class RenderingAuthoringCatalog
             writer.WriteString("limitScope", "値は旧preset・ABI。実device限界は別取得。");
             writer.WriteBoolean("declarationsComplete",complete);
             if(!complete)writer.WriteString("detailsCommand","--shader catalog --id <id>（全入力・出力・C#例）");
+            if(id is null && layer is null)writer.WriteString("additionalLayerCommand", "--shader catalog --layer visual");
             writer.WriteBoolean("deviceQueried", false); writer.WriteString("gpuStatus", "unverified-by-catalog");
             writer.WriteNumber("entryCount", selected.Length); writer.WriteNumber("totalEntryCount", contracts.Length);
             writer.WriteString("selectedId", id); writer.WriteString("selectedLayer", layer); writer.WriteStartArray("entries");
@@ -390,9 +415,9 @@ public static class RenderingAuthoringCatalog
             writer.WriteBoolean("documentationComplete",false);writer.WriteNumber("documentationCount",entry.Documentation.Length);
             writer.WriteString("documentationDetailsCommand","--shader catalog --id "+entry.Id);
         }
-        writer.WriteString("exampleCode", complete ? entry.ExampleCode : "--shader catalog --id " + entry.Id);
+        writer.WriteString("exampleCode", complete ? entry.ExampleCode : "See details.");
         bool scopeShortened=!complete&&entry.ExampleScope.Length>128;
-        writer.WriteString("exampleScope",scopeShortened?"See complete --id contract.":entry.ExampleScope);
+        writer.WriteString("exampleScope",scopeShortened?"See details.":entry.ExampleScope);
         if(scopeShortened){writer.WriteBoolean("exampleScopeComplete",false);writer.WriteString("exampleScopeDetailsCommand","--shader catalog --id "+entry.Id);}
         writer.WriteEndObject();
     }

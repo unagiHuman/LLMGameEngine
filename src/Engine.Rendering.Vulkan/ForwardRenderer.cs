@@ -12,7 +12,9 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed record UiOverlayShaderPaths(string Vertex,string Fragment);
 public sealed record ForwardShaderPaths(string Vertex,string Fragment,string ShadowVertex,string UiVertex,string UiFragment,string ReflectionJson)
-{ public DriverPipelineCacheBudget? PipelineCacheBudget {get;init;} internal string? PipelineCacheIdentity {get;init;} public uint? PhysicalDeviceIndex {get;init;} public UiOverlayShaderPaths? OverlayShaders {get;init;} public MaterialShaderPackage? MaterialPackage { get; init; } public MaterialProgramLibrary? MaterialPrograms { get; init; } internal SpirvAsset? OwnedUiVertex { get; init; } internal SpirvAsset? OwnedUiFragment { get; init; } public byte[]? InitialForwardFragmentPayload{get;init;} public string? InitialForwardFragmentSourceSha256{get;init;} public bool HardwareSrgbTextures=>MaterialPackage is not null; }
+{ public DriverPipelineCacheBudget? PipelineCacheBudget {get;init;} internal string? PipelineCacheIdentity {get;init;} public uint? PhysicalDeviceIndex {get;init;} public UiOverlayShaderPaths? OverlayShaders {get;init;} public MaterialShaderPackage? MaterialPackage { get; init; } public MaterialProgramLibrary? MaterialPrograms { get; init; } internal SpirvAsset? OwnedUiVertex { get; init; } internal SpirvAsset? OwnedUiFragment { get; init; } public byte[]? InitialForwardFragmentPayload{get;init;} public string? InitialForwardFragmentSourceSha256{get;init;} public bool HardwareSrgbTextures=>MaterialPackage is not null;
+  /// <summary>Opt in to the fixed Forward FXAA compute product. Null retains the original direct Forward path.</summary>
+  public string? DefaultFxaaCompute {get;init;} }
 /// <summary>Opaque renderer-issued static asset handle. Native resource or asset epoch changes make old handles invalid.</summary>
 public sealed class ForwardPreparedPreview
 {
@@ -30,6 +32,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     public const uint Width=256,Height=256;
     private readonly uint _renderWidth=Width,_renderHeight=Height;
     private readonly bool _gpuPresentation;
+    private readonly string? _defaultFxaaShaderPath;
     private readonly bool _legacyDeferredAllocations;
     private bool CompactDeferredAllocations=>IsDeferred&&!_legacyDeferredAllocations;
     private readonly SystemVulkanContext _context;
@@ -119,7 +122,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         _gpuFrameTimingDirectory = string.IsNullOrWhiteSpace(gpuFrameTimingDirectory)
             ? GpuFrameTimingEnvironment() : Path.GetFullPath(gpuFrameTimingDirectory);
         _requestedPhysicalDeviceIndex=paths.PhysicalDeviceIndex;_profileInitialization=profileInitialization;long initializationStage=InitializationStart();
-        _gpuPresentation=gpuPresentation;_overlayShaderPaths=paths.OverlayShaders;
+        _gpuPresentation=gpuPresentation;_overlayShaderPaths=paths.OverlayShaders;_defaultFxaaShaderPath=paths.DefaultFxaaCompute;
+        if(_defaultFxaaShaderPath is not null && (settings is not null || string.IsNullOrWhiteSpace(_defaultFxaaShaderPath)))
+            throw new RenderContractException("FORWARD_FXAA_ARGUMENTS", "DefaultFxaaCompute is a nonempty fixed shader path for CreateDefault only.");
         if((settings is null)!=(pipelinePaths is null))throw PipelineArguments(settings,pipelinePaths);
         if(paths.MaterialPrograms is not null&&paths.MaterialPackage is null)throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_REQUIRED");
         if(paths.MaterialPackage is not null&&MaterialShaderAuthoring.IsBound(paths.MaterialPackage.Fragment))throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_BOUND");
@@ -214,8 +219,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             InitializationStage("base-passes-pipelines",ref initializationStage);
             CreateDirectionalShadows();CreateMaterialProgramPipelines();
             InitializationStage("material-pipelines-shadows",ref initializationStage);
-            if(_timestampBits>0){var create=new QueryPoolCreateInfo{SType=StructureType.QueryPoolCreateInfo,QueryType=QueryType.Timestamp,QueryCount=8};Check(_vk.CreateQueryPool(_device,in create,null,out _queries),"CreateQueryPool");Created();}
-            if(settings is not null)CreateRenderPipeline();CreateUiOverlay();
+            if(_timestampBits>0){var create=new QueryPoolCreateInfo{SType=StructureType.QueryPoolCreateInfo,QueryType=QueryType.Timestamp,QueryCount=_defaultFxaaShaderPath is null?8u:12u};Check(_vk.CreateQueryPool(_device,in create,null,out _queries),"CreateQueryPool");Created();}
+            if(settings is not null)CreateRenderPipeline();if(_defaultFxaaShaderPath is not null)CreateDefaultFxaa();CreateUiOverlay();
             InitializationStage("render-pipeline",ref initializationStage);
             SaveDriverPipelineCache();
             InitializationStage("driver-cache-save",ref initializationStage);_initializing=false;
@@ -312,7 +317,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             DestroyMaterialProgramPipelines();
             DestroyDirectionalShadows();
             DestroyGpuSharing();DestroyGpuFrameCommands();
-            DestroyUiOverlay();DestroyRenderPipeline();
+            DestroyUiOverlay();DestroyDefaultFxaa();DestroyRenderPipeline();
             DestroyOpaqueDepthPhase();
             if(_framePool.Handle!=0){_vk.DestroyDescriptorPool(_device,_framePool,null);Destroyed();foreach(var target in _shadows.Values)if(target.Set.Handle!=0)Destroyed();}
             foreach(var target in _shadows.Values)if(target.Framebuffer.Handle!=0){_vk.DestroyFramebuffer(_device,target.Framebuffer,null);Destroyed();}

@@ -116,11 +116,11 @@ function Invoke-BoundaryManifestChange([string]$Name,[scriptblock]$Mutation,[str
         Invoke-BoundaryVerify $Name $false -Pin (Get-BoundaryHash $taskSaved.Path) -ExpectedDiagnostic $ExpectedDiagnostic
     }finally{Restore-BoundaryFile $taskSaved}
 }
-function Invoke-BoundaryMissingFile([string]$Name,[string]$Relative){
+function Invoke-BoundaryMissingFile([string]$Name,[string]$Relative,[string]$ExpectedDiagnostic='FileNotFoundException|DirectoryNotFoundException|SDK_BINARY_'){
     $taskPath=Assert-BoundaryFixturePath (Join-Path $script:BoundarySdk $Relative)
     $taskBackup=Assert-BoundaryFixturePath (Join-Path $OutputDirectory ('held-'+$Name))
     [IO.File]::Move($taskPath,$taskBackup)
-    try{Invoke-BoundaryVerify $Name $false -ExpectedDiagnostic 'FileNotFoundException|DirectoryNotFoundException|SDK_BINARY_'}
+    try{Invoke-BoundaryVerify $Name $false -ExpectedDiagnostic $ExpectedDiagnostic}
     finally{[IO.File]::Move($taskBackup,$taskPath)}
 }
 function Invoke-BoundaryCorruptFile([string]$Name,[string]$Relative){
@@ -269,6 +269,22 @@ try{
     }
     Invoke-BoundaryCase 'unsupported-sdk-version' {
         Invoke-BoundaryManifestChange 'unsupported-sdk-version' {param($m) $m.sdkVersion='10.0.402'} 'SDK_BINARY_MANIFEST_SCHEMA'
+    }
+    if($taskManifest.fixedShaderContract -ge 1){
+        Invoke-BoundaryCase 'fixed-shader-missing-file' {
+            Invoke-BoundaryMissingFile 'fixed-shader-missing-file' 'shaders/geometry-validate.comp.spv' 'SDK_BINARY_FIXED_SHADER_MISSING: .*geometry-validate\.comp\.spv'
+        }
+        Invoke-BoundaryCase 'fixed-shader-omitted-from-manifest' {
+            Invoke-BoundaryManifestChange 'fixed-shader-omitted-from-manifest' {param($m) $m.files=@($m.files|Where-Object {$_.path -cne 'shaders/resource-pack.comp.spv'})} 'SDK_BINARY_FIXED_SHADER_MISSING: .*resource-pack\.comp\.spv'
+        }
+        Invoke-BoundaryCase 'fixed-shader-corruption' {
+            Invoke-BoundaryCorruptFile 'fixed-shader-corruption' 'shaders/finite-validation.comp.spv'
+        }
+    }
+    if($taskManifest.fixedShaderContract -ge 2){
+        Invoke-BoundaryCase 'forward-fxaa-missing-file' {
+            Invoke-BoundaryMissingFile 'forward-fxaa-missing-file' 'shaders/forward-fxaa.comp.spv' 'SDK_BINARY_FIXED_SHADER_MISSING: .*forward-fxaa\.comp\.spv'
+        }
     }
     Invoke-BoundaryCase 'manifest-array-envelope' {
         $taskSaved=Save-BoundaryFile (Join-Path $script:BoundarySdk 'binary-sdk.json')

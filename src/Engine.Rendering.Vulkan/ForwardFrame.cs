@@ -99,8 +99,8 @@ public sealed unsafe partial class ForwardRenderer
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadowTarget=_shadows[shadowSize];_prepared.Extract(input.Scene);
         var instances=new List<ForwardInstance>();var used=new HashSet<uint>();for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);
         WriteUniform(input,shadowSize);WriteInstances(input.Scene,instances);uint uiCount=WriteUi(input.Ui);ProfileMark("validate-assets-scene-uniforms");
-        var graph=colorOnly?RenderGraphCompiler.ForwardPreview(_shadow.Sha256,_fragment.Sha256):RenderGraphCompiler.Forward(_shadow.Sha256,_fragment.Sha256);graph=graph with{Resources=graph.Resources.Select(resource=>resource.Kind=="depth"?resource with{Format=_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM"}:resource).ToArray()};graph=AddMaterialProgramGraphInputs(graph);
-        var cpu=new double[4];int draws=0,instanceDraws=0;_executedBarriers.Clear();_frameCopies.Clear();if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();Begin();if(_recordingGpuFrame is null&&_queries.Handle!=0)_vk.CmdResetQueryPool(_command,_queries,0,8);
+        var graph=_defaultFxaaShaderPath is not null?DefaultFxaaGraph(colorOnly):colorOnly?RenderGraphCompiler.ForwardPreview(_shadow.Sha256,_fragment.Sha256):RenderGraphCompiler.Forward(_shadow.Sha256,_fragment.Sha256);graph=graph with{Resources=graph.Resources.Select(resource=>resource.Kind=="depth"?resource with{Format=_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM"}:resource).ToArray()};graph=AddMaterialProgramGraphInputs(graph);
+        var cpu=new double[graph.Passes.Length];int draws=0,instanceDraws=0;_executedBarriers.Clear();_frameCopies.Clear();if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();Begin();if(_recordingGpuFrame is null&&_queries.Handle!=0)_vk.CmdResetQueryPool(_command,_queries,0,(uint)(graph.Passes.Length*2));
         for(int p=0;p<graph.Passes.Length;p++)
         {
             string pass=graph.Passes[p].Id;if(gpuOnly&&pass is "readback-pass" or "host-pass")continue;var watch=Stopwatch.StartNew();if(_recordingGpuFrame is null&&_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,_queries,(uint)(p*2));
@@ -109,20 +109,24 @@ public sealed unsafe partial class ForwardRenderer
             {
                 case "shadow-pass":RecordShadow(input,shadowTarget,instances);break;
                 case "forward-pass":RecordForward(input,shadowTarget,instances,uiCount,ref draws,ref instanceDraws);break;
+                case "forward-fxaa-pass":RecordDefaultFxaa();break;
+                case "forward-fxaa-copy":CopyDefaultFxaa();break;
                 case "readback-pass":RecordReadback(shadowTarget,colorOnly);break;
             }
             if(_recordingGpuFrame is null&&_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,_queries,(uint)(p*2+1));cpu[p]=watch.Elapsed.TotalMilliseconds;
         }
+        if(gpuOnly&&_defaultFxaaOutput is {} fxaaOutput)Transition(fxaaOutput,ImageLayout.TransferDstOptimal,ImageLayout.ColorAttachmentOptimal,PipelineStageFlags.TransferBit,PipelineStageFlags.ColorAttachmentOutputBit,AccessFlags.TransferWriteBit,AccessFlags.ColorAttachmentReadBit|AccessFlags.ColorAttachmentWriteBit);
+        var output=_defaultFxaaOutput??_color;
         ProfileMark("graph-command-record");
         if(_recordingGpuFrame is{} frame)
         {
-            if(input.Overlay is {Quads.Count:>0} overlay)draws+=ExecuteUiOverlay(overlay,_color,ImageLayout.ColorAttachmentOptimal,null,frame.Publication);
-            else{RecordSharedGpuPublication(frame.Publication,_color.Handle,_color.Width,_color.Height,ImageLayout.ColorAttachmentOptimal);SubmitSharedGpuPublication(frame.Publication);}
+            if(input.Overlay is {Quads.Count:>0} overlay)draws+=ExecuteUiOverlay(overlay,output,ImageLayout.ColorAttachmentOptimal,null,frame.Publication);
+            else{RecordSharedGpuPublication(frame.Publication,output.Handle,output.Width,output.Height,ImageLayout.ColorAttachmentOptimal);SubmitSharedGpuPublication(frame.Publication);}
             var active=input.Scene.Materials.Select(m=>m.Id).ToArray();frame.Finish=()=>_activeMaterialIds=active;
         }
         else
         {
-            Submit();draws+=ExecuteUiOverlay(input.Overlay,_color,gpuOnly?ImageLayout.ColorAttachmentOptimal:ImageLayout.TransferSrcOptimal,gpuOnly?null:_readback);ProfileMark("draw-submit-and-fence");if(gpuOnly)ProfileGpuPasses(graph,cpu,_queries);_activeMaterialIds=input.Scene.Materials.Select(m=>m.Id).ToArray();
+            Submit();draws+=ExecuteUiOverlay(input.Overlay,output,gpuOnly?ImageLayout.ColorAttachmentOptimal:ImageLayout.TransferSrcOptimal,gpuOnly?null:_readback);ProfileMark("draw-submit-and-fence");if(gpuOnly)ProfileGpuPasses(graph,cpu,_queries);_activeMaterialIds=input.Scene.Materials.Select(m=>m.Id).ToArray();
         }
         return new(graph,cpu,shadowSize,draws,instanceDraws);
     }
@@ -215,9 +219,18 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void Apply(GraphBarrier barrier,ShadowTarget shadow)
     {
+        if(barrier.ResourceId=="fxaa-packed")
+        {
+            var buffer=_defaultFxaaPacked??throw new RenderContractException("FORWARD_FXAA_NOT_CONFIGURED");
+            if(barrier.PreviousAccess!="undefined"){
+                var memory=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,Buffer=buffer.Handle,Size=Vk.WholeSize,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,SrcAccessMask=Mask(barrier.SourceMask),DstAccessMask=Mask(barrier.DestinationMask)};
+                _vk.CmdPipelineBarrier(_command,Stage(barrier.SourceStage),Stage(barrier.DestinationStage),0,0,null,1,in memory,0,null);
+            }
+            _executedBarriers.Add(new(barrier,0,buffer.Handle.Handle,(uint)Stage(barrier.SourceStage),(uint)Stage(barrier.DestinationStage),(uint)Mask(barrier.SourceMask),(uint)Mask(barrier.DestinationMask),"forward-fxaa-buffer"));return;
+        }
         if(barrier.ResourceId=="readback")
         {if(barrier.NextAccess=="host-read"){var memory=new MemoryBarrier{SType=StructureType.MemoryBarrier,SrcAccessMask=AccessFlags.TransferWriteBit,DstAccessMask=AccessFlags.HostReadBit};_vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.HostBit,0,1,in memory,0,null,0,null);_executedBarriers.Add(new(barrier,0,_readback.Handle.Handle,(uint)PipelineStageFlags.TransferBit,(uint)PipelineStageFlags.HostBit,(uint)AccessFlags.TransferWriteBit,(uint)AccessFlags.HostReadBit,"vkCmdPipelineBarrier-memory"));}else _executedBarriers.Add(new(barrier,0,_readback.Handle.Handle,(uint)Stage(barrier.SourceStage),(uint)Stage(barrier.DestinationStage),(uint)Mask(barrier.SourceMask),(uint)Mask(barrier.DestinationMask),"undefined-buffer-write-after-completed-fence: no prior access dependency"));return;}
-        NativeImage image=barrier.ResourceId switch{"shadow"=>shadow.Image,"color" or "opaque-color"=>_color,"depth"=>_depth,"opaque-depth"=>_opaqueDepth??throw new RenderContractException("MATERIAL_OPAQUE_DEPTH_NOT_CONFIGURED"),"objectId"=>_ids,"transparent-motion" or "transparent-guide" or "transparent-coverage" or "transparent-color"=>TransparentTemporalImage(barrier.ResourceId),"surface-data"=>_surfaceData??throw new RenderContractException("SURFACE_DATA_NOT_CONFIGURED"),_=>throw new RenderContractException("GRAPH_BACKEND_RESOURCE")};var src=Stage(barrier.SourceStage);var dst=Stage(barrier.DestinationStage);var srcAccess=Mask(barrier.SourceMask);var dstAccess=Mask(barrier.DestinationMask);
+        NativeImage image=barrier.ResourceId switch{"shadow"=>shadow.Image,"color" or "opaque-color"=>_color,"fxaa-output"=>_defaultFxaaOutput??throw new RenderContractException("FORWARD_FXAA_NOT_CONFIGURED"),"depth"=>_depth,"opaque-depth"=>_opaqueDepth??throw new RenderContractException("MATERIAL_OPAQUE_DEPTH_NOT_CONFIGURED"),"objectId"=>_ids,"transparent-motion" or "transparent-guide" or "transparent-coverage" or "transparent-color"=>TransparentTemporalImage(barrier.ResourceId),"surface-data"=>_surfaceData??throw new RenderContractException("SURFACE_DATA_NOT_CONFIGURED"),_=>throw new RenderContractException("GRAPH_BACKEND_RESOURCE")};var src=Stage(barrier.SourceStage);var dst=Stage(barrier.DestinationStage);var srcAccess=Mask(barrier.SourceMask);var dstAccess=Mask(barrier.DestinationMask);
         if(barrier.ResourceId=="depth"&&barrier.BeforePass=="transparent-pass")
         {dst|=PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit;dstAccess|=AccessFlags.DepthStencilAttachmentReadBit;}
         Transition(image,Layout(barrier.OldLayout),Layout(barrier.NewLayout),src,dst,srcAccess,dstAccess);_executedBarriers.Add(new(barrier,image.Handle.Handle,0,(uint)src,(uint)dst,(uint)srcAccess,(uint)dstAccess,"vkCmdPipelineBarrier-image"));
@@ -248,10 +261,10 @@ public sealed unsafe partial class ForwardRenderer
     {var barrier=new ImageMemoryBarrier{SType=StructureType.ImageMemoryBarrier,OldLayout=before,NewLayout=after,SrcAccessMask=srcMask,DstAccessMask=dstMask,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,Image=image.Handle,SubresourceRange=new(image.Aspect,0,image.MipLevels,0,image.Layers)};_vk.CmdPipelineBarrier(_command,src,dst,0,0,null,0,null,1,in barrier);}
     private static ImageLayout Layout(string value)=>value switch{"depth-attachment"=>ImageLayout.DepthStencilAttachmentOptimal,"depth-read-only"=>ImageLayout.DepthStencilReadOnlyOptimal,"shader-read-only"=>ImageLayout.ShaderReadOnlyOptimal,"color-attachment"=>ImageLayout.ColorAttachmentOptimal,"transfer-source"=>ImageLayout.TransferSrcOptimal,"transfer-destination"=>ImageLayout.TransferDstOptimal,_=>ImageLayout.Undefined};
     private static PipelineStageFlags Stage(string value)=>value switch{"early-late-fragment-tests"=>PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit,"color-output"=>PipelineStageFlags.ColorAttachmentOutputBit,"fragment"=>PipelineStageFlags.FragmentShaderBit,"compute"=>PipelineStageFlags.ComputeShaderBit,"vertex-input"=>PipelineStageFlags.VertexInputBit,"transfer"=>PipelineStageFlags.TransferBit,"host"=>PipelineStageFlags.HostBit,_=>PipelineStageFlags.TopOfPipeBit};
-    private static AccessFlags Mask(string value)=>value switch{"depth-write"=>AccessFlags.DepthStencilAttachmentWriteBit,"color-write"=>AccessFlags.ColorAttachmentWriteBit,"color-read-write"=>AccessFlags.ColorAttachmentReadBit|AccessFlags.ColorAttachmentWriteBit,"shader-read"=>AccessFlags.ShaderReadBit,"vertex-attribute-read"=>AccessFlags.VertexAttributeReadBit,"transfer-read"=>AccessFlags.TransferReadBit,"transfer-write"=>AccessFlags.TransferWriteBit,"host-read"=>AccessFlags.HostReadBit,_=>0};
+    private static AccessFlags Mask(string value)=>value switch{"depth-write"=>AccessFlags.DepthStencilAttachmentWriteBit,"color-write"=>AccessFlags.ColorAttachmentWriteBit,"color-read-write"=>AccessFlags.ColorAttachmentReadBit|AccessFlags.ColorAttachmentWriteBit,"shader-read"=>AccessFlags.ShaderReadBit,"shader-write"=>AccessFlags.ShaderWriteBit,"vertex-attribute-read"=>AccessFlags.VertexAttributeReadBit,"transfer-read"=>AccessFlags.TransferReadBit,"transfer-write"=>AccessFlags.TransferWriteBit,"host-read"=>AccessFlags.HostReadBit,_=>0};
     private void RecordReadback(ShadowTarget shadow,bool colorOnly)
     {
-        Copy("color",_color,0,(ulong)_renderWidth*_renderHeight*4);
+        Copy("color",_defaultFxaaOutput??_color,0,(ulong)_renderWidth*_renderHeight*4);
         if(colorOnly)return;
         ulong depth=(ulong)_renderWidth*_renderHeight*4,ids=(ulong)_renderWidth*_renderHeight*(4+DepthBytes),shadowOffset=(ulong)_renderWidth*_renderHeight*(8+DepthBytes);
         Copy("depth",_depth,depth,(ulong)_renderWidth*_renderHeight*DepthBytes);Copy("objectId",_ids,ids,(ulong)_renderWidth*_renderHeight*4);Copy("shadow",shadow.Image,shadowOffset,(ulong)shadow.Image.Width*shadow.Image.Height*DepthBytes);
@@ -273,8 +286,8 @@ public sealed unsafe partial class ForwardRenderer
     private float[] Depth(ReadOnlySpan<byte> raw){var depth=new float[raw.Length/(int)DepthBytes];for(int i=0;i<depth.Length;i++)depth[i]=DepthBytes==4?BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(raw.Slice(i*4,4))):BinaryPrimitives.ReadUInt16LittleEndian(raw.Slice(i*2,2))/65535f;return depth;}
     private double?[] GpuTimings(CompiledRenderGraph graph,out ForwardGpuTimestamp[] records)
     {
-        var result=new double?[4];records=new ForwardGpuTimestamp[4];ulong* timestamps=stackalloc ulong[8];int? status=null;if(_queries.Handle!=0){Result queryResult=_vk.GetQueryPoolResults(_device,_queries,0,8,8*8,timestamps,8,QueryResultFlags.Result64Bit);if(queryResult==Result.ErrorDeviceLost)Check(queryResult,"TimestampQuery");status=(int)queryResult;}
-        for(int i=0;i<4;i++)records[i]=new(graph.Passes[i].Id,_queries.Handle,(uint)(i*2),(uint)(i*2+1),status==(int)Result.Success?timestamps[i*2]:null,status==(int)Result.Success?timestamps[i*2+1]:null,_timestampPeriod,_timestampBits,status);if(status!=(int)Result.Success)return result;
-        ulong mask=_timestampBits==64?ulong.MaxValue:(1UL<<(int)_timestampBits)-1;for(int i=0;i<4;i++)result[i]=((timestamps[i*2+1]-timestamps[i*2])&mask)*_timestampPeriod/1_000_000.0;return result;
+        int count=graph.Passes.Length;var result=new double?[count];records=new ForwardGpuTimestamp[count];ulong* timestamps=stackalloc ulong[count*2];int? status=null;if(_queries.Handle!=0){Result queryResult=_vk.GetQueryPoolResults(_device,_queries,0,(uint)(count*2),(nuint)(count*16),timestamps,8,QueryResultFlags.Result64Bit);if(queryResult==Result.ErrorDeviceLost)Check(queryResult,"TimestampQuery");status=(int)queryResult;}
+        for(int i=0;i<count;i++)records[i]=new(graph.Passes[i].Id,_queries.Handle,(uint)(i*2),(uint)(i*2+1),status==(int)Result.Success?timestamps[i*2]:null,status==(int)Result.Success?timestamps[i*2+1]:null,_timestampPeriod,_timestampBits,status);if(status!=(int)Result.Success)return result;
+        ulong mask=_timestampBits==64?ulong.MaxValue:(1UL<<(int)_timestampBits)-1;for(int i=0;i<count;i++)result[i]=((timestamps[i*2+1]-timestamps[i*2])&mask)*_timestampPeriod/1_000_000.0;return result;
     }
 }

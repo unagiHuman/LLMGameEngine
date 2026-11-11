@@ -85,9 +85,18 @@ public static class OceanCoastalSurfaceAuthoring
     public static ShaderOceanCoastalSurface SampleExpressions(RenderShaderBuilder shader, OceanSurfaceTemporalExpressions source,
         ShaderExpr<ShaderFloat> signedGroundHeight, ShaderExpr<ShaderFloat2> groundGradientXZ,
         CoastalRunupOptions? runup = null, WaterFilmOptions? film = null)
+        => SampleExpressions(shader, source, source.Surface.Position, signedGroundHeight, groundGradientXZ, runup, film);
+
+    /// <summary>Explicit world-space location corresponding to the numerical surface. Its height and
+    /// tangents must already be absolute world Y and world X/Z derivatives; supplying a transformed
+    /// point alone does not transform those values. Identity instance geometry can declare its numerical
+    /// position with ShaderGraphBuilder.DeclareWorldPosition. Geometry output keeps its numerical convention.</summary>
+    public static ShaderOceanCoastalSurface SampleExpressions(RenderShaderBuilder shader, OceanSurfaceTemporalExpressions source,
+        ShaderExpr<ShaderFloat3> worldPoint, ShaderExpr<ShaderFloat> signedGroundHeight, ShaderExpr<ShaderFloat2> groundGradientXZ,
+        CoastalRunupOptions? runup = null, WaterFilmOptions? film = null)
     {
         var world = OceanSurfaceTemporalAuthoring.ToWorldHeight(shader, source);
-        var contact = CoastalRunupAuthoring.SampleTemporalExpressions(shader, source.Surface.Position, signedGroundHeight, groundGradientXZ,
+        var contact = CoastalRunupAuthoring.SampleTemporalExpressions(shader, worldPoint, signedGroundHeight, groundGradientXZ,
             new(world.Height, world.Gradient, world.HeightRate), runup);
         var rendered = WaterFilmAuthoring.TemporalSurface(shader, contact.Surface.SurfaceHeight, contact.Surface.HeightGradient,
             contact.HeightRate, signedGroundHeight, groundGradientXZ, film);

@@ -16,8 +16,10 @@ internal sealed record SpirvAsset(string Path, string Sha256, uint[] Words)
     internal static SpirvAsset Read(string path, uint executionModel,long maximumBytes=1048576)
     {
         var info = new FileInfo(path);
-        if (!info.Exists || info.Length < 20 || info.Length > maximumBytes || info.Length % 4 != 0)
-            throw new InvalidDataException("SPIRV_SIZE: expected 20..1048576 bytes aligned to 4 bytes.");
+        if (!info.Exists)
+            throw new InvalidDataException("SPIRV_SIZE: shader file does not exist: " + System.IO.Path.GetFullPath(path));
+        if (info.Length < 20 || info.Length > maximumBytes || info.Length % 4 != 0)
+            throw new InvalidDataException($"SPIRV_SIZE: shader={info.FullName}; bytes={info.Length}; expected 20..{maximumBytes} bytes aligned to 4 bytes.");
         byte[] bytes = ShaderProductLimits.Read(path,checked((int)maximumBytes));
         return Decode(bytes,executionModel,System.IO.Path.GetFullPath(path),maximumBytes);
     }

@@ -85,6 +85,34 @@ internal static partial class Program
             && program.NativeFunctions.All(n => n.Expression.Length <= 4096 && n.Expression.Count(c => c == '(') <= 64)
             && definition.HistoryClockUniforms.Count == 0 && ShaderProgram.ParseJson(program.CanonicalJson).IrSha256 == program.IrSha256,
             "Repeated public composition reuses four Native declarations, no resource/history/clock, and strict owned IR; diagnostic=" + generated.Diagnostics.FirstOrDefault()?.Code);
+        var declaredBuilder = new RenderShaderBuilder(RenderShaderKind.Compute); var dg2 = declaredBuilder.Graph;
+        var numericPosition = dg2.Constant(new Vector3(1, 0, 2));
+        var declaredPosition = dg2.DeclareWorldPosition(numericPosition);
+        var declaredSample = CoastalRunupAuthoring.SampleExpressions(declaredBuilder, declaredPosition,
+            dg2.Constant(ground), dg2.Constant(slope),
+            new(dg2.Constant(wave.Height), dg2.Constant(wave.Gradient), dg2.Constant(wave.HeightRate)), options);
+        var declaredProgram = declaredBuilder.Build("declaredWorldRunup", declaredSample.Signal).Program;
+        Check("coastal-explicit-world-position-ir", declaredPosition.Semantic == ShaderSemantic.WorldPosition
+            && ComputeShaderAuthoring.Generate(declaredProgram).Success
+            && ShaderProgram.ParseJson(declaredProgram.CanonicalJson).IrSha256 == declaredProgram.IrSha256,
+            "The explicit author assertion connects numerical position to runup and survives owned IR round-trip.");
+        var wrongGraph = new ShaderGraphBuilder(); var wrongPosition = wrongGraph.Constant(Vector3.Zero, ShaderSemantic.ViewPosition);
+        string? wrongCode = null; try { wrongGraph.DeclareWorldPosition(wrongPosition); } catch (ShaderBuildException e) { wrongCode = e.Diagnostic.Code; }
+        Check("coastal-explicit-world-reject-view", wrongCode == "SHADER_WORLD_POSITION_DECLARATION",
+            "View coordinates are not silently retagged as world coordinates.");
+        var otherGraph = new ShaderGraphBuilder(); string? ownerCode = null;
+        try { otherGraph.DeclareWorldPosition(wrongGraph.Constant(Vector3.Zero)); } catch (ShaderBuildException e) { ownerCode = e.Diagnostic.Code; }
+        Check("coastal-explicit-world-reject-foreign", ownerCode == "SHADER_GRAPH_OWNER", "The graph still owns the asserted value.");
+        var cb = new RenderShaderBuilder(RenderShaderKind.Compute); var cg = cb.Graph;
+        var position = cg.Constant(new Vector3(1, .1f, 2));
+        var temporalSurface = new OceanSurfaceTemporalExpressions(new(position, cg.Constant(Vector3.UnitX), cg.Constant(Vector3.UnitZ)), cg.Constant(Vector3.Zero));
+        var coastal = OceanCoastalSurfaceAuthoring.SampleExpressions(cb, temporalSurface, cg.DeclareWorldPosition(position),
+            cg.Constant(ground), cg.Constant(slope), options);
+        var coastalProgram = cb.Build("explicitCoastalGeometry", cg.Compose(coastal.Surface.Surface.Position, cg.Constant(1f))).Program;
+        Check("coastal-explicit-world-film-geometry", coastal.Surface.Surface.Position.Semantic == ShaderSemantic.None
+            && ComputeShaderAuthoring.Generate(coastalProgram).Success
+            && ShaderProgram.ParseJson(coastalProgram.CanonicalJson).IrSha256 == coastalProgram.IrSha256,
+            "Runup and film accept an explicit corresponding world position while geometry remains numeric/local.");
         var foreign = new RenderShaderBuilder(RenderShaderKind.Compute); var owner = new RenderShaderBuilder(RenderShaderKind.Compute); var og = owner.Graph;
         ShaderReject("coastal-runup-foreign-source-owner", () => CoastalRunupAuthoring.SampleExpressions(owner,
             og.Constant(Vector3.Zero, ShaderSemantic.WorldPosition), og.Constant(0f), og.Constant(slope),

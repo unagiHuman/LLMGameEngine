@@ -10,13 +10,14 @@ internal static partial class Program
 {
     private static int Gpu2ForwardOverlayRun(string[] args)
     {
-        if(args.Length!=2||Directory.Exists(args[1]))return 2;
+        if(args.Length is < 2 or > 3||args.Length==3&&args[2]!="fxaa"||Directory.Exists(args[1]))return 2;
         Directory.CreateDirectory(args[1]);
         try
         {
             string shaders=args[0];string S(string name)=>Path.Combine(shaders,name);
             var paths=new ForwardShaderPaths(S("forward.vert.spv"),S("forward.frag.spv"),S("shadow.vert.spv"),S("ui.vert.spv"),S("ui.frag.spv"),S("forward.frag.spv.reflection.json"))
             { MaterialPackage=MaterialShaderPackage.Load(S("material-default/package.json")),OverlayShaders=new(S("ui-overlay.vert.spv"),S("ui-overlay.frag.spv")) };
+            if(args.Length==3)paths=paths with{DefaultFxaaCompute=S("forward-fxaa.comp.spv")};
             var input=Input(Hash("forward-overlay-fixture"u8));
             var red=new Texture2DAsset(1,1,[255,32,16,192],TextureColorSpace.Srgb);
             var green=new Texture2DAsset(1,1,[16,255,32,160],TextureColorSpace.Srgb);

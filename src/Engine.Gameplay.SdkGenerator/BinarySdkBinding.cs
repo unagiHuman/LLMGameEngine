@@ -13,7 +13,8 @@ public sealed record BinarySdkProfile(string TemplateId, string PropsPath, strin
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BinariesPathWasm = null);
 public sealed record BinarySdkManifest(int SchemaVersion, string Contract, string SdkVersion,
     string TargetFramework, string RuntimeIdentifier, BinarySdkFile[] Files, BinarySdkProfile[] Profiles,
-    string SourcesPath, string? SourceRevision = null, string? SourceManifestPath = null, string? SourceFingerprint = null);
+    string SourcesPath, string? SourceRevision = null, string? SourceManifestPath = null, string? SourceFingerprint = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FixedShaderContract = 0);
 public sealed record GeneratedBinarySdkBinding(string SdkRoot, string ManifestSha256, string ProfileId,
     string PropsPath, string SourcesPath, string? SourceRevision, string? SourceManifestPath, string? SourceFingerprint);
 
@@ -25,6 +26,10 @@ internal partial class BinarySdkJson : JsonSerializerContext;
 /// <summary>Verified binary SDK payload. Reference sources are deliberately outside the build proof.</summary>
 internal sealed class BinarySdkBinding
 {
+    private static readonly string[] RequiredFixedShaders = ["shaders/geometry-validate.comp.spv", "shaders/resource-pack.comp.spv",
+        "shaders/finite-validation.comp.spv", "shaders/hdr.frag.spv", "shaders/hdr.frag.spv.reflection.json",
+        "shaders/neural.comp.spv", "shaders/neural.comp.spv.reflection.json"];
+    private static readonly string[] RequiredForwardFxaaShaders = ["shaders/forward-fxaa.comp.spv", "shaders/forward-fxaa.comp.spv.reflection.json"];
     internal string Root { get; }
     internal string ManifestSha256 { get; }
     private readonly BinarySdkManifest manifest;
@@ -55,7 +60,7 @@ internal sealed class BinarySdkBinding
                 value.Files is not { Length: > 0 and <= 4096 } || value.Profiles is not { Length: > 0 and <= 64 } ||
                 value.SourceRevision is { Length: > 256 } ||
                 value.SourceManifestPath is not (null or "sources/source-manifest.json") ||
-                (value.SourceFingerprint is not null && !ValidHash(value.SourceFingerprint)))
+                (value.SourceFingerprint is not null && !ValidHash(value.SourceFingerprint)) || value.FixedShaderContract is < 0 or > 2)
                 throw new GameException("SDK_BINARY_MANIFEST_SCHEMA");
             var inventory = new Dictionary<string, BinarySdkFile>(StringComparer.OrdinalIgnoreCase);
             long total = 0;
@@ -68,6 +73,9 @@ internal sealed class BinarySdkBinding
                     !inventory.TryAdd(file.Path, file)) throw new GameException("SDK_BINARY_FILE_SCHEMA");
                 RejectBuildSyntax(file.Path);
                 string payload = AssetCache.SafePath(root, file.Path);
+                if ((value.FixedShaderContract >= 1 && RequiredFixedShaders.Contains(file.Path, StringComparer.OrdinalIgnoreCase)
+                    || value.FixedShaderContract >= 2 && RequiredForwardFxaaShaders.Contains(file.Path, StringComparer.OrdinalIgnoreCase)) && !File.Exists(payload))
+                    throw new GameException("SDK_BINARY_FIXED_SHADER_MISSING: " + payload);
                 total = checked(total + file.Bytes);
                 if (total > 2_147_483_648L) throw new GameException("SDK_BINARY_PAYLOAD_BOUNDS");
                 var stream = File.Open(payload, FileMode.Open, FileAccess.Read, FileShare.Read); streams.Add(stream);
@@ -75,6 +83,12 @@ internal sealed class BinarySdkBinding
                     Convert.ToHexStringLower(SHA256.HashData(stream)) != file.Sha256)
                     throw new GameException("SDK_BINARY_FILE_HASH");
             }
+            if (value.FixedShaderContract >= 1)
+                foreach (string required in RequiredFixedShaders)
+                    if (!inventory.ContainsKey(required)) throw new GameException("SDK_BINARY_FIXED_SHADER_MISSING: " + AssetCache.SafePath(root, required));
+            if (value.FixedShaderContract >= 2)
+                foreach (string required in RequiredForwardFxaaShaders)
+                    if (!inventory.ContainsKey(required)) throw new GameException("SDK_BINARY_FIXED_SHADER_MISSING: " + AssetCache.SafePath(root, required));
             VerifyPayloadInventory(root, inventory);
             var names = new HashSet<string>(StringComparer.Ordinal);
             foreach (var item in value.Profiles)
