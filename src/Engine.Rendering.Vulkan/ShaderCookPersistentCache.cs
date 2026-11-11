@@ -132,6 +132,7 @@ internal sealed class ShaderCookDiskCache
     private readonly ShaderCookCacheBudget budget;private readonly bool retire;
     private readonly string root;
     private readonly string recipe;
+    private string Flags => recipe.EndsWith("-iteration-O0-v1", StringComparison.Ordinal) ? "-O0" : "-O2";
     internal string DirectoryPath => root;
     internal ShaderCookDiskCache(string directory, string recipe,ShaderCookCacheBudget budget,bool retire)
     {
@@ -179,7 +180,7 @@ internal sealed class ShaderCookDiskCache
         var manifest = JsonSerializer.Deserialize(ReadBounded(Path.Combine(entry, "cache.json"), 65536), ShaderCookCacheJson.Default.ShaderCookCacheManifest)
             ?? throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_SCHEMA");
         if (manifest.SchemaVersion != 1 || manifest.Family != family || manifest.DependencyKey != key || manifest.Recipe != recipe ||
-            manifest.CompilerSha256 != PostShaderPackage.CompilerBinarySha256 || manifest.Target != "spirv" || manifest.Profile != "spirv_1_3" || manifest.Flags != "-O2" ||
+            manifest.CompilerSha256 != PostShaderPackage.CompilerBinarySha256 || manifest.Target != "spirv" || manifest.Profile != "spirv_1_3" || manifest.Flags != Flags ||
             manifest.Files is not { Length: > 0 and <= MaximumFiles }) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_CONTRACT");
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal); long bytes = 0;
         foreach (var file in manifest.Files)
@@ -235,7 +236,7 @@ internal sealed class ShaderCookDiskCache
         Directory.CreateDirectory(pending);
         try
         {
-            var manifest = new ShaderCookCacheManifest(1, family, key, recipe, PostShaderPackage.CompilerBinarySha256, "spirv", "spirv_1_3", "-O2",
+            var manifest = new ShaderCookCacheManifest(1, family, key, recipe, PostShaderPackage.CompilerBinarySha256, "spirv", "spirv_1_3", Flags,
                 files.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new ShaderCookCacheFile(p.Key, p.Value.Length, PostShaderPackage.Hash(p.Value))).ToArray());
             foreach (var file in files) WriteNew(Path.Combine(pending, file.Key), file.Value);
             WriteNew(Path.Combine(pending, "cache.json"), JsonSerializer.SerializeToUtf8Bytes(manifest, ShaderCookCacheJson.Default.ShaderCookCacheManifest));

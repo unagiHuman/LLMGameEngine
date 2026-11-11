@@ -254,10 +254,15 @@ try{
     <Error Condition="'$(EngineBinarySdkRoot)' == '' or '$(EngineBinarySdkManifestSha256)' == '' or '$(EngineBinarySdkProfile)' == ''" Text="Missing generated binary SDK binding." />
     <Exec Command="&quot;$(_BinaryDotnet)&quot; &quot;$(EngineBinarySdkRoot)tools/generator/Engine.Gameplay.SdkGenerator.dll&quot; --verify-binary-sdk &quot;$(EngineBinarySdkRoot)&quot; --profile &quot;$(EngineBinarySdkProfile)&quot; --manifest-sha256 &quot;$(EngineBinarySdkManifestSha256)&quot; --use-receipt 1" />
   </Target>
+  <Target Name="VerifyReleasableShaders" AfterTargets="Build;Publish" Condition="'$(Configuration)' == 'Release' or '$(PublishAot)' == 'true'">
+    <Exec Command="&quot;$(_BinaryDotnet)&quot; &quot;$(EngineBinarySdkRoot)tools/generator/Engine.Gameplay.SdkGenerator.dll&quot; --verify-release-shaders &quot;$(TargetDir).&quot;" />
+    <Exec Condition="'$(PublishDir)' != '' and Exists('$(PublishDir)')" Command="&quot;$(_BinaryDotnet)&quot; &quot;$(EngineBinarySdkRoot)tools/generator/Engine.Gameplay.SdkGenerator.dll&quot; --verify-release-shaders &quot;$(PublishDir).&quot;" />
+  </Target>
 </Project>
 '@
     Write-SdkText 'build/Engine.BinarySdk.props' $common
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-game.ps1') 'new-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/verify-game.ps1') 'verify-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-game.ps1') 'new-ssgi-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-temporal-game.ps1') 'new-ssgi-temporal-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-motion-game.ps1') 'new-ssgi-motion-game.ps1'

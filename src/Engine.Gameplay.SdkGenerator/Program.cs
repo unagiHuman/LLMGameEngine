@@ -25,6 +25,18 @@ public static class Program
                 ApiIndex.Write(Arg(args,"--write-api-index"),Arg(args,"--profiles"));
                 return 0;
             }
+            if(args.Contains("--verify-release-shaders",StringComparer.Ordinal))
+            {
+                ValidateBinaryArguments(args,["--verify-release-shaders"]);
+                Engine.Rendering.Vulkan.ShaderReleaseGuard.VerifyDirectory(Arg(args,"--verify-release-shaders"));
+                return 0;
+            }
+            if(args.Contains("--verify-release-shader-zip",StringComparer.Ordinal))
+            {
+                ValidateBinaryArguments(args,["--verify-release-shader-zip"]);
+                Engine.Rendering.Vulkan.ShaderReleaseGuard.VerifyZip(Arg(args,"--verify-release-shader-zip"));
+                return 0;
+            }
             if(args.Contains("--prepare-scene-material",StringComparer.Ordinal))
             {
                 ValidateBinaryArguments(args,["--prepare-scene-material","--output"]);

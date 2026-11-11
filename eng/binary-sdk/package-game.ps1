@@ -18,6 +18,11 @@ if($receiptData.receiptKind -cne 'distribution-validation' -or $receiptData.dist
 }
 if($receiptData.productDirectory -isnot [string] -or [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($receiptData.productDirectory)) -ine $product){throw 'DISTRIBUTION_RECEIPT_PRODUCT'}
 if(-not [IO.Directory]::Exists($product)){throw 'DISTRIBUTION_PRODUCT_REQUIRED'}
+. (Join-Path $PSScriptRoot 'dotnet-host.ps1')
+$dotnet=Resolve-BinarySdkDotnet -SdkRoot $PSScriptRoot
+$generator=Join-Path $PSScriptRoot 'tools/generator/Engine.Gameplay.SdkGenerator.dll'
+& $dotnet $generator --verify-release-shaders $product
+if($LASTEXITCODE -ne 0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: product Shader scan failed.'}
 if(Test-Path -LiteralPath $zip){throw 'DISTRIBUTION_OUTPUT_EXISTS: choose a new archive path.'}
 foreach($script in @($FullValidationScript,$PackageVerificationScript)){
     if(-not [IO.File]::Exists([IO.Path]::GetFullPath($script)) -or [IO.Path]::GetExtension($script) -ine '.ps1'){throw 'DISTRIBUTION_FULL_CHECK_REQUIRED'}
@@ -26,7 +31,11 @@ foreach($script in @($FullValidationScript,$PackageVerificationScript)){
 # They are mandatory: daily checks and receipt flags cannot replace either invocation.
 & pwsh -NoProfile -File ([IO.Path]::GetFullPath($FullValidationScript)) -ProductDirectory $product
 if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_FULL_CHECK_FAILED'}
+& $dotnet $generator --verify-release-shaders $product
+if($LASTEXITCODE -ne 0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: product changed during verification.'}
 & pwsh -NoProfile -File ([IO.Path]::GetFullPath($PackageVerificationScript)) -ProductDirectory $product -OutputZip $zip
 if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_PACKAGE_CHECK_FAILED'}
 if(-not [IO.File]::Exists($zip)){throw 'DISTRIBUTION_ARCHIVE_MISSING'}
+& $dotnet $generator --verify-release-shader-zip $zip
+if($LASTEXITCODE -ne 0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: archive Shader scan failed.'}
 Write-Output ('Distribution archive checked by game-owned adapters: '+$zip)
