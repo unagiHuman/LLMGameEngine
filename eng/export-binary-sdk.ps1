@@ -371,6 +371,8 @@ Search first: `./find-api.ps1 -Type RenderPipelineSettings`, `-Category Input`, 
 
 Read first: [QUICKSTART](QUICKSTART.md).
 
+Find standard components, examples and their limitations: [examples by purpose](docs/examples-by-purpose.md).
+
 G7 SSGI preset: `new-ssgi-game.ps1 -Name MyGi -OutputDirectory MyGi` creates an opaque single-bounce GI game using the same browser-surface DLL profile. Build with `build-game.ps1 -Project MyGi -Runtime CoreCLR|NativeAOT|Wasm`. Windows G and the browser SSGI button toggle indirect diffuse light. The preset includes half-resolution bounded ray tracing, current-frame depth/normal filtering, and GPU checks for black/constant HDR donors and metallic receivers. Temporal accumulation, offscreen GI and full-frame performance certification remain separate work.
 
 G7 SSGI temporal preset: new-ssgi-temporal-game.ps1 creates a static-world camera-reprojected GI example. It adds two typed ceil-half histories, exact ObjectId / depth / normal rejection, clamping and a deterministic successful-frame sampling sequence. Windows G / T and browser SSGI / accumulation buttons compare modes. Geometry, lights and LOD changes use conservative history rejection; moving-geometry reprojection, Hi-Z, offscreen GI and full-frame FPS certification remain future work.
@@ -387,7 +389,7 @@ Install .NET SDK 10.0.401 and PowerShell 7. NativeAOT also requires Visual Studi
 
 From the SDK's parent directory, create: `pwsh -File ./EngineSdk/new-game.ps1 -Name MyGame`.
 Build: `pwsh -File ./EngineSdk/build-game.ps1 -Project ./MyGame`.
-Use your actual SDK directory name in place of `EngineSdk`. The default template is gravity-gate-development; select another with `-Template`.
+Use your actual SDK directory name in place of `EngineSdk`. The default template is game-skeleton; select another with `-Template`.
 From inside MyGame, `-Project` can be omitted. Products go to a new sibling `.build/MyGame/CoreCLR-*` directory; the final line prints its absolute path. Repeating the same build command preserves old products.
 Use `-Runtime NativeAOT` to publish the native game. The wrappers find an existing .NET SDK 10.0.401 host in ancestor `.tools/dotnet/`, `DOTNET_ROOT`, or PATH; they do not install it. `-Dotnet <dotnet.exe>` selects a host explicitly. Direct `dotnet build` / `dotnet publish` also work with the generated project when using the fixed SDK host.
 The fixed template shader files are in `shaders/`; pass this path to the standalone game's shader option for graphical execution. CPU checks do not require GPU or shader compilation.

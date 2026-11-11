@@ -26,13 +26,14 @@ The wrappers select fixed .NET 10.0.401. Build prints a new product directory; u
 
 For a real-window representative input check use -Script <input.json> -Frames 12 after registering window.InspectState = game.Inspect; see [input format](docs/window-input.md). Script receipts include actual send times and the current Inspect state after the final input plus the specified frame count. Smoke receipts certify the frame bound and normal exit.
 
-When an evaluation workspace supplies selfcheck.ps1, run its current-final-product check from that workspace:
+If a workspace supplies a formal self-check, see [workspace self-check](docs/evaluation-workspace.md).
 
-~~~powershell
-& 'C:/absolute/path/to/workspace/selfcheck.ps1'
-~~~
+## Find your next step
 
-It rebuilds and checks with that workspace's formal Runner/replay/GPU default and 30-second deadline. Timeout fails; selfcheck.json includes product SHA256, Build time and case stage times. A standalone generated game has no universal replay checker: use its own documented --self-test or the bounded launcher. Evaluation selfcheck remains advisory to the administrator's formal verdict.
+- **Iterate:** `dev-game.ps1` runs the browser-surface trial host; it reloads the supported generated Shader literal or explicit authoring material/Scene changes, and rebuilds for other source changes. `-ShaderIteration` is local-only and rejected by release checks; [setup and limits](docs/fast-edit-and-delivery.md).
+- **Render faster:** game-skeleton uses GPU1/FIFO by default; its built executable accepts `--gpu2` after the shader and output paths. FIFO, Mailbox and Immediate are explicit presenter choices; [GPU2 and latency](docs/gpu2-local-window.md).
+- **Compose visuals:** discover water, shadow, tone mapping, FXAA, atmosphere, clouds and all distributed samples in [examples by purpose](docs/examples-by-purpose.md). Visual quality is not certified by an example.
+- **Investigate errors:** use `find-api.ps1 -Code` with the complete diagnostic code; see [API discovery](docs/getting-started.md#public-api-entry-points).
 
 Minimal public building blocks:
 
@@ -58,4 +59,4 @@ Keep Code and full Message/advice. Validate candidates before adoption and retai
 
 [Getting started](docs/getting-started.md) · [Complete generic setup](docs/api-authoring.md) · [Physics preview](docs/physics-preview.md) · [Text / input preflight](docs/text-input-preflight.md) · [Run receipts](docs/run-receipts.md)
 
-Daily edit/capture, exact Cook-generation reuse, reload prerequisites and full delivery checks: see [Fast edit and full delivery](docs/getting-started.md#fast-edit-and-full-delivery). Daily Build/check results are not release receipts. Scene budgets: [device-budget example](examples/device-budget/README.md).
+Daily edit/capture, exact Cook-generation reuse, reload prerequisites and full delivery checks: see [Fast edit and full delivery](docs/fast-edit-and-delivery.md). Daily Build/check results are not release receipts. Scene budgets: [device-budget example](examples/device-budget/README.md).
