@@ -1,0 +1,14 @@
+# ビルド高速化・GPU2・見た目部品の統合
+
+## R1：手元の統合
+
+2026-11-11。`origin/engine` の `e4fba5d4ac148101f48a300fda19add1e11c74c9` から `codex/round2-integration` を作成し、build-speed `8abdd63`、gpu2-default `970ec63`、visual-parts `c73d257` の順に no-ff merge した。visual-parts の後続 commit は含めない。共有 engine worktree、engine branch、公開 SDK は変更していない。
+
+Forward の FXAA 出力に明示 overlay を重ねた後、GPU2 の共有 publication を行う。FXAA の無効時と有効時の graph・query 枠を保持し、frame ごとの upload・fence と共有資源の同期を維持する。SDK receipt と固定 Shader 契約 v2、iteration Shader の Release 拒否を併存させた。検証、初回失敗、残件と環境は共通 root の [R1報告](../artifacts/engine-round2-integration/R1/report.md)を参照する。
+
+通常 SDK 出力は `sources/` を省略する。参照 source の有無・改変がバイナリ検査に影響しないことを検証する際、実際の配布 source がなければ、検証用の隔離 SDK コピーに合成 fixture を作り、試験後に取り除く。配布済み SDK の書換えや検査対象・期待診断の緩和はしない。
+
+## Backlog
+
+- 新規 `browser-surface` から直接 `dev-game.ps1` を初回起動すると、restore による `packages.binary-coreclr.lock.json` の新規生成を入力変更とみなして `GAME_DEV_INPUT_CHANGED` で止まった。生成済み lock file がある新規 session では Reload と失敗候補後の旧世代保持を確認した。初回 restore と入力安定性検査を安全に両立する修正は未実装。初回失敗を成功結果で置き換えず報告に残す。
+- R1 はローカル統合と限定確認である。engine への merge、push、SDK 公開、実 device loss、present-wait 非対応 device、長時間性能・自然画質の受理はこの段階に含まない。

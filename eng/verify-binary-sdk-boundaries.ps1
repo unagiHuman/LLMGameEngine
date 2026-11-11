@@ -178,15 +178,24 @@ try{
         $taskSelectedProfile=[string]$taskProfile.templateId;$taskCaseName='valid-profile-'+$taskSelectedProfile
         Invoke-BoundaryCase $taskCaseName {Invoke-BoundaryVerify $taskCaseName $true -Profile $taskSelectedProfile}
     }
+    # Current SDK exports omit reference sources. Exercise the same independence
+    # checks with a private synthetic source tree when no distribution is present.
+    $taskReferenceSources=Join-Path $script:BoundarySdk 'sources'
+    $taskSyntheticSources=-not [IO.Directory]::Exists($taskReferenceSources)
+    if($taskSyntheticSources){
+        [IO.Directory]::CreateDirectory($taskReferenceSources)|Out-Null
+        [IO.File]::WriteAllText((Join-Path $taskReferenceSources 'ReferenceFixture.cs'),'// Reference-only fixture; never a game build input.')
+        [IO.File]::WriteAllText((Join-Path $taskReferenceSources 'source-manifest.json'),'{}')
+    }
     Invoke-BoundaryCase 'sources-directory-absent' {
         $taskSources=Assert-BoundaryFixturePath (Join-Path $script:BoundarySdk 'sources');$taskHeld=Assert-BoundaryFixturePath (Join-Path $OutputDirectory 'held-sources')
-        Assert-Boundary ([IO.Directory]::Exists($taskSources)) 'The actual SDK source distribution is missing.'
+        Assert-Boundary ([IO.Directory]::Exists($taskSources)) 'The reference-source test fixture is missing.'
         [IO.Directory]::Move($taskSources,$taskHeld)
         try{Invoke-BoundaryVerify 'sources-directory-absent' $true}finally{[IO.Directory]::Move($taskHeld,$taskSources)}
     }
     Invoke-BoundaryCase 'reference-source-same-mtime-corruption' {
         $taskSource=@(Get-ChildItem -LiteralPath (Join-Path $script:BoundarySdk 'sources') -File -Recurse -Force -Filter '*.cs' | Sort-Object FullName)[0]
-        Assert-Boundary ($null -ne $taskSource) 'The actual SDK must distribute reference C# sources.'
+        Assert-Boundary ($null -ne $taskSource) 'The reference-source fixture must contain C# source.'
         $taskSaved=Save-BoundaryFile $taskSource.FullName
         try{Write-BoundaryFile $taskSaved.Path ([byte[]]@(255,0,254,1));[IO.File]::SetLastWriteTimeUtc($taskSaved.Path,$taskSaved.LastWriteTimeUtc);Invoke-BoundaryVerify 'reference-source-same-mtime-corruption' $true}
         finally{Restore-BoundaryFile $taskSaved}
@@ -210,6 +219,7 @@ try{
             }finally{Restore-BoundaryFile $taskSaved}
         }
     }
+    if($taskSyntheticSources){[IO.Directory]::Delete($taskReferenceSources,$true)}
     foreach($taskBinaryRuntime in @('CoreClr','NativeAot')){
         $taskProfile=$taskManifest.profiles[0];$taskBinaryDirectory=[string]$taskProfile['binariesPath'+$taskBinaryRuntime]
         $taskDll=$taskBinaryDirectory+'/'+[string]$taskProfile.publicAssemblies[0]+'.dll'
@@ -302,7 +312,7 @@ finally{
     $taskOriginalStable=(Get-BoundaryHash $taskInputManifest) -ceq $taskOriginalManifestHash -and (Get-BoundaryHash $taskVerifier) -ceq $taskOriginalVerifierHash
     if(-not $taskOriginalStable -and -not $taskFailure){$taskFailure='Original SDK manifest or verifier changed during boundary verification.'}
     $taskPassed=@($taskResults | Where-Object passed).Count;$taskFailed=@($taskResults | Where-Object {-not $_.passed}).Count
-    $taskReport=[ordered]@{schema=1;status=$(if($taskFailure -or $taskFailed){'failed'}else{'passed'});noBuild=$true;actualBuildCalls=0;sdkRoot=$SdkRoot;fixtureSdkRoot=$script:BoundarySdk;output=$OutputDirectory;dotnet=$Dotnet;verifier=$taskVerifier;verifierSha256=$taskOriginalVerifierHash;manifestSha256=$taskOriginalManifestHash;originalSdkStable=$taskOriginalStable;checks=$taskResults.Count;passed=$taskPassed;failed=$taskFailed;commands=$taskCommands.ToArray();results=$taskResults.ToArray();failure=$taskFailure;scope='Actual exported SDK generator verify CLI only. One private whole-SDK copy; mutations restored. Reference source acceptance is binary-proof independence, not a game Compile/Restore or Runtime claim. Game builds, Native publish and standalone CPU smoke are verified separately.'}
+    $taskReport=[ordered]@{schema=1;status=$(if($taskFailure -or $taskFailed){'failed'}else{'passed'});noBuild=$true;actualBuildCalls=0;sdkRoot=$SdkRoot;fixtureSdkRoot=$script:BoundarySdk;referenceSourceFixture=$(if($taskSyntheticSources){'synthetic'}else{'distributed-or-not-reached'});output=$OutputDirectory;dotnet=$Dotnet;verifier=$taskVerifier;verifierSha256=$taskOriginalVerifierHash;manifestSha256=$taskOriginalManifestHash;originalSdkStable=$taskOriginalStable;checks=$taskResults.Count;passed=$taskPassed;failed=$taskFailed;commands=$taskCommands.ToArray();results=$taskResults.ToArray();failure=$taskFailure;scope='Actual exported SDK generator verify CLI only. One private whole-SDK copy; mutations restored. Reference source acceptance is binary-proof independence, not a game Compile/Restore or Runtime claim. Game builds, Native publish and standalone CPU smoke are verified separately.'}
     Write-EngineBuildReceipt (Join-Path $OutputDirectory 'report.json') ([pscustomobject]$taskReport)
 }
 if($taskFailure -or @($taskResults | Where-Object {-not $_.passed}).Count){throw ('Binary SDK boundary verification failed. See '+(Join-Path $OutputDirectory 'report.json'))}
