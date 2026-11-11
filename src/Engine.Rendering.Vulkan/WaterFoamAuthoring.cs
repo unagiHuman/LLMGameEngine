@@ -44,7 +44,8 @@ public sealed record WaterFoamOptions
 }
 
 /// <summary>Build-time expressions for a bounded [0,1] injection source, using the field's own UV and anchored world point.
-/// A screen-space shore signal cannot be treated as a world-grid signal without an explicit conversion.</summary>
+/// A screen-space shore signal cannot be treated as a world-grid signal without an explicit conversion.
+/// Apply Saturate to the source expression to enforce [0,1], because out-of-range values can propagate through History and corrupt the entire image.</summary>
 public delegate ShaderExpr<ShaderFloat> WaterFoamSource(RenderShaderBuilder shader,
     ShaderExpr<ShaderFloat2> fieldUv, ShaderExpr<ShaderFloat3> worldPosition);
 

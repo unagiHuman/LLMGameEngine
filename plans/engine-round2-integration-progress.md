@@ -18,3 +18,9 @@ Forward の FXAA 出力に明示 overlay を重ねた後、GPU2 の共有 public
 新規 game の初回 restore に限り、開始時に存在しなかった CoreCLR lock file の生成を初期入力に取り込む。それ以外の変更は従来どおり検出し、確立後の lock file も fingerprint に含める。非公開 SDK の新規 game で初回起動、Shader Reload、lock file 変更の検出と再起動を確認した。engine の統合・公開 SDK の確認結果と R1 の失敗原本は共通 root の `artifacts/engine-round2-integration/R2/report.md` を参照。
 
 実 device loss、present-wait 非対応 device、B の Reload 接続、一般の C# Shader の Reload、ロジック再起動時間、弱いコースティクス、WebGPU の沿岸作例は継続する。
+
+## R3：沿岸作例の黒化修正
+
+見た目部品 `04c0ae0` までを統合し、`WaterFoamSource` を直接使う作者へ `Saturate` と History 汚染の注意を追加する。泡の入力検査は維持。既定画像、10秒以上の泡 History、engine 反映と公開 SDK の結果は共通 root の `artifacts/engine-round2-integration/R3/report.md` を参照。
+
+Backlog：tidal-cove の黒化対策で未特定だった無効な画素の発生源も、泡入力が浮動小数点の丸めで範囲外に出る同種の原因かもしれない。これは仮説であり、まだ確認していない。
