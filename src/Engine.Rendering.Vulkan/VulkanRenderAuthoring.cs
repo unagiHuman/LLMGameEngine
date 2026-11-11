@@ -12,6 +12,11 @@ public static partial class VulkanRenderAuthoring
         var check = RenderTargetSupport.Check(declaration, "windows");
         if (!check.CanExecute) return new(false, null, null, check.Diagnostics, 0, 0);
         int cooked = cooker.CookCount, hits = cooker.CacheHits;
+        int diskHits=cooker.PersistentCacheHits,diskMisses=cooker.PersistentCacheMisses,oversize=cooker.PersistentCacheOversizeWrites;
+        RenderAuthoringBuildResult Finish(RenderAuthoringBuildResult result)=>result with {
+            PersistentCacheHits=cooker.PersistentCacheHits-diskHits,PersistentCacheMisses=cooker.PersistentCacheMisses-diskMisses,
+            PersistentCacheOversizeWrites=cooker.PersistentCacheOversizeWrites-oversize,
+            PersistentCacheOversizeDiagnostic=cooker.PersistentCacheOversizeWrites>oversize?cooker.PersistentCacheLastOversizeDiagnostic:null };
         string? subject = null;
         try
         {
@@ -114,14 +119,14 @@ public static partial class VulkanRenderAuthoring
             var result = builder.Build(colors[declaration.OutputResource]);
             if(deferred is not null)result=new(result.Passes,result.OutputResource,result.Histories,result.Buffers,result.StorageBufferBudget,result.Images,result.ResourceProfile,result.GeometryInputs,result.MaterialInputs,result.BudgetPolicy){Deferred=deferred};
             var shadows=declaration.InspectShadows().ToDictionary(s=>s.Id,s=>s.Definition,StringComparer.Ordinal);
-            return new(true, result, materialPackages.Count == 0 && shadows.Count==0 ? null : new MaterialProgramLibrary(materialPackages,defaults:null,shadows:shadows,deviceBudget:declaration.ResourceProfile==RenderAuthoringResourceProfile.DeviceBudget?declaration.BudgetPolicy:null), [], cooker.CookCount - cooked, cooker.CacheHits - hits);
+            return Finish(new(true, result, materialPackages.Count == 0 && shadows.Count==0 ? null : new MaterialProgramLibrary(materialPackages,defaults:null,shadows:shadows,deviceBudget:declaration.ResourceProfile==RenderAuthoringResourceProfile.DeviceBudget?declaration.BudgetPolicy:null), [], cooker.CookCount - cooked, cooker.CacheHits - hits));
         }
         catch (Exception error) when (error is ShaderBuildException or RenderContractException or IOException
             or InvalidDataException or InvalidOperationException or ArgumentException or OperationCanceledException)
         {
             var diagnostic = RenderingAuthoringDiagnostics.FromException(error, subject, target: "windows",
                 connectionPath: subject is null ? [] : [subject]);
-            return new(false, null, null, [diagnostic], cooker.CookCount - cooked, cooker.CacheHits - hits);
+            return Finish(new(false, null, null, [diagnostic], cooker.CookCount - cooked, cooker.CacheHits - hits));
         }
     }
     private static RenderBufferExtent Extent(RenderAuthoringBufferExtent value) => new(value.Width, value.Height) { RelativeLevel = value.RelativeLevel };

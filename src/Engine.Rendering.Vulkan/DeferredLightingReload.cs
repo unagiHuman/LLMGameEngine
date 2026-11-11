@@ -103,6 +103,7 @@ public sealed partial class RenderAuthoringJob
         CancellationToken cancellation = default, IReadOnlyDictionary<string, RenderGBufferLightingDefinition>? layers = null)
     {
         Own(); int cooked = cooker.CookCount, hits = cooker.CacheHits;
+        int diskHits=cooker.PersistentCacheHits,diskMisses=cooker.PersistentCacheMisses,oversize=cooker.PersistentCacheOversizeWrites;
         string? subject = null;
         try
         {
@@ -133,7 +134,10 @@ public sealed partial class RenderAuthoringJob
                 { Deferred = plan.Deferred, Composition = new(declaration.GeometryId, declaration.SceneId, declaration.ViewId,
                     declaration.Profile, declaration.CompiledAgainst, declaration.Requirements, plan) };
             cancellation.ThrowIfCancellationRequested();
-            var build = new RenderAuthoringBuildResult(true, plan, session.MaterialPrograms, [], cooker.CookCount-cooked, cooker.CacheHits-hits);
+            var build = new RenderAuthoringBuildResult(true, plan, session.MaterialPrograms, [], cooker.CookCount-cooked, cooker.CacheHits-hits) {
+                PersistentCacheHits=cooker.PersistentCacheHits-diskHits,PersistentCacheMisses=cooker.PersistentCacheMisses-diskMisses,
+                PersistentCacheOversizeWrites=cooker.PersistentCacheOversizeWrites-oversize,
+                PersistentCacheOversizeDiagnostic=cooker.PersistentCacheOversizeWrites>oversize?cooker.PersistentCacheLastOversizeDiagnostic:null };
             var applied = session.TryApplyAuthoring(expectedRevision, plan, session.Settings, session.ActiveEffects, scene, deferred.SceneId, session.MaterialPrograms);
             var diagnostics = applied.Applied ? Array.Empty<RenderingAuthoringDiagnostic>() : applied.AuthoringDiagnostics.Length > 0 ? applied.AuthoringDiagnostics
                 : [RenderingAuthoringDiagnostics.Create(applied.Code ?? "AUTHORING_APPLY_FAILED", "Lighting batch candidate rejected; previous owner retained.", subject: subject, revision: applied.Revision)];
