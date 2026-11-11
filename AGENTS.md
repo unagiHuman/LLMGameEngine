@@ -1,4 +1,4 @@
-2026-11-11：[見た目の部品 区切り1](plans/engine-visual-parts-stage1-progress.md)。Catalogと発見文書を追加、沿岸作例はSDKのgeometry validation shader欠落で未完。Native画像・B比較・画質は未受理。
+2026-11-11：[見た目の部品 区切り1b](plans/engine-visual-parts-stage1b-progress.md)。SDK固定Shader欠落を修正し公開沿岸作例を実GPU実行。遡上／膜・WebGPU・既定Forward FXAA・B比較・画質は未完。
 
 2026-11-11：[SDK試行時間 区切り2c](plans/engine-sdk-iteration-speed-progress.md)。ゲーム所有Shader cacheを接続、logic変更の全hitとShader変更の各1 miss・出力一致を確認。WebGPU cache総量の自動退役は未実装。次区切りは追加指示後。
 
