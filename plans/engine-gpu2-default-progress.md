@@ -28,3 +28,11 @@ Backlog：FIFO の GPU2 入力遅延は p95 が GPU1 より2 frame長い。frame
 各30秒×3組の変更前では GPU2 入力→Present p95 が48.29〜49.49 ms／3 frame、変更後は39.21〜48.31 ms／2 frame。同組 GPU1との差の平均は8.60〜10.21 ms。ただし変更後 GPU2 caller loop p95 は52.88〜59.81 msで GPU1 と同程度には届かず、重い Scene の GPU2 も B 28.41 ms・tidal 31.60 msと区切り3より遅い。別track buildと高CPUがあり単回の因果は未確定、性能維持は未確認。各系列の負荷・lock・失敗と検証は共通 root の `artifacts/engine-gpu2-default/stage4/report.md`。作業 branch のみ、merge／push／SDK公開なし。
 
 Backlog：adaptive pacing／`VK_KHR_present_wait` の capability・未対応診断・lifetime設計と、軽重 Scene の再評価。consumer copy Fence 観測待ちが長いが GPU実時間やscanoutの単独原因とは断定できない。実 device loss、全Target・長期60FPS・画質も未確認。区切り3の probe-build-v1 の一部ログを今回の出力先誤りで上書きしたため、来歴と復元できない範囲を区切り4報告に保持。
+
+## 2026-11-11：区切り5、frame回収の偏りと既定判断
+
+軽いSceneの長いloopは、入力後の無制限回収で同じloopにPresentが最大3回入り、各consumer copy Fenceを待つことを実時刻で確認。`WaitForFrameSlot` は入力前に完了済み最古frameも回収し、1呼出し1件に制限。FIFOのpresent ID／present wait対応deviceでは直近IDに有限timeoutを指定し、非対応とtimeoutは観測値に出す。順序・capacity 2・snapshot・exact Releaseを維持し、OUT_OF_DATE時の再作成と再作成失敗時の終端を追加。注入したOUT_OF_DATEからの実GPU再作成・次画像一致・回収を確認したが、実device lossと実再作成失敗は未確認。
+
+最終コードの新ゲーム各30秒×3組ではGPU2のcaller loop p95は同組GPU1の0.863〜1.086倍、入力p95は2 frame。ただし入力平均差18.08〜18.74 msはGPU1＋1 frameを超えたため、skeletonの既定をGPU1／FIFOへ戻し、`--gpu2`を明示optionとする。GPU1／GPU2のHUD 4条件・camera移動40 frame画像一致、両Runtimeの既定・opt-in smoke、海の既定hashと資源回収を確認。B・tidal各2組は修正前binaryでGPU2平均が速いが、tidalの1組目GPU2は別track buildと重なった。全track確認の見落としと訂正、CPU・lock・raw・未確認の詳細は共通rootの `artifacts/engine-gpu2-default/stage5/report.md`。正式性能受入・画質・物理scanout・全frame60 FPSは未認証。今回の指示により作業branchのみ、engine merge／push／SDK公開なし。
+
+Backlog：軽いSceneの入力平均をGPU1＋1 frame以内に抑えるpacing、FIFOでpresent-wait非対応の実device、実際のWSI OUT_OF_DATE・再作成失敗・device loss、重いSceneの新loop使用時と別buildのない比較。Vulkanのpresent-wait timeoutは実装依存で指定時間を超えて復帰し得る。実FIFO queue長と物理scanout時刻は未観測。

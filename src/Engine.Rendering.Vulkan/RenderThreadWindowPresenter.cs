@@ -36,7 +36,7 @@ public sealed partial class DevelopmentPipelinePackage
             // As with the synchronous presenter, the importing constructor owns all duplicated
             // handles, including its failure cleanup. Do not revoke those handles twice.
             renderer.ConnectionImportedAsync(connection.Id).GetAwaiter().GetResult();
-            var presenter=new SharedGpuPresenter(window,connection,true,options.PresentMode);
+            var presenter=new SharedGpuPresenter(window,connection,true,options.PresentMode,true);
             return new(host,renderer,presenter,connection.Id);
         }
         catch
@@ -71,7 +71,7 @@ public sealed class RenderThreadWindowPresenter : IDisposable
             renderer=host.CreateRendererAsync(descriptor).GetAwaiter().GetResult();
             connection=renderer.ConfigureLocalGpuSharingAsync().GetAwaiter().GetResult();
             renderer.ConnectionImportedAsync(connection.Id).GetAwaiter().GetResult();
-            var consumer=new SharedGpuPresenter(window,connection,true,options.PresentMode);
+            var consumer=new SharedGpuPresenter(window,connection,true,options.PresentMode,true);
             return new(host,renderer,consumer,connection.Id);
         }
         catch
@@ -100,12 +100,15 @@ public sealed class RenderThreadWindowPresenter : IDisposable
     }
     public int Pending { get { Own();return pending.Count; } }
     /// <summary>Before sampling input, wait until one of the two frame slots is available.
-    /// If full, presents and acknowledges the oldest accepted frame; otherwise returns immediately.
+    /// Presents and acknowledges the oldest accepted frame when its producer Fence has completed;
+    /// if both slots are full, waits for that frame. At most one frame is presented per call.
     /// Call on the owning window thread. This does not reserve a slot or change frame snapshots.</summary>
     public void WaitForFrameSlot()
     {
         Own();
-        if(pending.Count==2&&!TryPresentNext(true,out _))throw new RenderContractException("GPU_SHARED_FRAME_SLOT_UNAVAILABLE");
+        if(pending.Count!=0&&pending.Peek().IsCompletedSuccessfully)presenter.PaceReadyFrame();
+        if(pending.Count==2){if(!TryPresentNext(true,out _))throw new RenderContractException("GPU_SHARED_FRAME_SLOT_UNAVAILABLE");}
+        else if(pending.Count!=0)TryPresentNext(false,out _);
     }
     public bool TrySubmit(ForwardFrameInput input)
     {

@@ -1,6 +1,6 @@
 # Getting started
 
-[GPU2 local-window presentation](gpu2-local-window.md) documents supported paths, diagnostics and lightweight timing. New `game-skeleton` games use GPU2/FIFO by default; pass `--gpu1` after the shader and output arguments of the built product for synchronous GPU1. Previously generated games keep their existing code and defaults.
+[GPU2 local-window presentation](gpu2-local-window.md) documents supported paths, diagnostics and lightweight timing. New `game-skeleton` games use synchronous GPU1/FIFO by default; pass `--gpu2` after the shader and output arguments of the built product to opt in. Previously generated games keep their existing code and defaults. Two heavy-scene pairs on an earlier build averaged 25.41–26.23 ms on GPU1 versus 18.56–19.31 ms on GPU2 for B, and 40.38–42.66 ms versus 23.76–24.80 ms for tidal-cove; one tidal GPU2 run overlapped another build. These numbers do not guarantee performance for your game. In three 30-second light-scene pairs on the final implementation, input-to-Present averaged 15.05–15.21 ms on GPU1 versus 33.29–33.78 ms on GPU2. This measures a host Present receipt, not physical input or scanout latency; the additional latency is why GPU2 is opt-in.
 
 [Start with the generic state-checkpoint example](../examples/state-checkpoint/README.md): one state connects Step → display → Inspect → Save/Load. [Window-free capture](../examples/offscreen-capture/README.md) reads that same state.
 

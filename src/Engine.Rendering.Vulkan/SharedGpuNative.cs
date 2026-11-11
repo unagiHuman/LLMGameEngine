@@ -37,6 +37,10 @@ public sealed record SharedGpuPresentObservation(uint Width,uint Height,long Pre
     public int PresentContextCount{get;init;}=1;public int PeakPendingPresentCount{get;init;}
     public long LastCompletedSequence{get;init;}public int LastCompletedSlot{get;init;}=-1;
     public string PresentationMode{get;init;}="synchronous";
+    /// <summary>Whether the device supports and enables KHR present-id/present-wait for FIFO pacing.</summary>
+    public string PresentWaitStatus{get;init;}="unavailable";
+    public long PresentWaitCompleted{get;init;}public long PresentWaitTimeouts{get;init;}
+    public int SwapchainImageCount{get;init;}
 }
 /// <summary>A maintenance1 resource-retirement Fence was observed complete. ObservedAtTicks is a host observation,
 /// not the time of physical presentation or scanout completion.</summary>

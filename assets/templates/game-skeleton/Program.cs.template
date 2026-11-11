@@ -18,9 +18,9 @@ if (args.Length == 2 && args[0] == "--capture")
 {
     using var captured = GameShell.Create(); captured.CapturePpm(args[1]); Console.WriteLine("Offscreen GPU capture: PASS"); return;
 }
-// Default: GPU2/FIFO. Pass --gpu1 as the third argument to use synchronous GPU1 explicitly.
-if (args.Length is < 2 or > 3 || args.Length == 3 && args[2] != "--gpu1") throw new ArgumentException("shaders new-output [--gpu1] | --self-test");
-bool useGpu1 = args.Length == 3;
+// Default: synchronous GPU1/FIFO. Pass --gpu2 as the third argument to opt in to two frames.
+if (args.Length is < 2 or > 3 || args.Length == 3 && args[2] != "--gpu2") throw new ArgumentException("shaders new-output [--gpu2] | --self-test");
+bool useGpu1 = args.Length != 3;
 string output = Path.GetFullPath(args[1]); if (Directory.Exists(output)) throw new IOException("OUTPUT_EXISTS"); Directory.CreateDirectory(output);
 var bindings = new List<InputActionBinding>();
 void Bind(string action, params string[] keys) { foreach (string key in keys) bindings.Add(new(action,InputSource.Keyboard,key)); }
@@ -67,7 +67,6 @@ while (window.IsOpen)
         if (threaded is not null)
         {
             if (!threaded.TrySubmit(frame)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
-            while (threaded.TryPresentNext(false, out _)) { }
         }
         else synchronous!.Present(frame);
     }

@@ -110,3 +110,5 @@ true NoProfile・Camera599変更、old/newの同seq8／600 Capture RGBA一致・
 2026-11-11：新規 skeleton の local window を GPU2／FIFO 既定にし、`--gpu1` を残した。package presenter へ画像 overlay shader を明示入力し、先行 frame の Close を drain。失敗原本・検証・各単回測定と未確認は [進捗](../engine-gpu2-default-progress.md) と共通 root の `artifacts/engine-gpu2-default/stage3/report.md`。作業 branch のみ。
 
 2026-11-11：GPU2 local window に入力受付前の `WaitForFrameSlot` を追加。容量2・exact Releaseと snapshot を保持し、実機画像・NativeAOT・既定海画像を確認。入力p95は3→2 frameだが loop tail・重い Scene の性能維持は未達／未確認。負荷・失敗・pacing案は [進捗](../engine-gpu2-default-progress.md) と共通 root の `artifacts/engine-gpu2-default/stage4/report.md`。作業 branch のみ。
+
+2026-11-11：GPU2軽量Sceneの長いloopは複数Presentの連続回収とFence待ちを観測。入力前の最古回収を1件に限定し、FIFOのpresent wait能力・timeout・OUT_OF_DATE再作成を接続。最終GPU2 loop p95はGPU1の1.25倍以内、入力p95は2 frameだが、入力平均差18.08〜18.74 msが1 frameを超えたためskeletonをGPU1既定・`--gpu2`明示に戻す。画像・両Runtime・回収、重いSceneと並行buildの制約は [進捗](../engine-gpu2-default-progress.md)／共通rootの `artifacts/engine-gpu2-default/stage5/report.md`。作業branchのみ、統合・公開なし。

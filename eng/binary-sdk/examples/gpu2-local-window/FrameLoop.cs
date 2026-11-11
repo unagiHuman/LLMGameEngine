@@ -19,7 +19,6 @@ public static class FrameLoop
             var frame = buildFrame(i);
             if (!presenter.TrySubmit(frame))
                 throw new InvalidOperationException("Render owner is closed or cannot accept the frame.");
-            while (presenter.TryPresentNext(wait: false, out _)) { }
         }
         presenter.Drain();
     }
@@ -38,7 +37,6 @@ public static class FrameLoop
             var frame = buildFrame(i);
             if (!presenter.TrySubmit(frame))
                 throw new InvalidOperationException("Render owner is closed or cannot accept the frame.");
-            while (presenter.TryPresentNext(wait: false, out _)) { }
         }
         presenter.Drain();
         if (presenter.InspectGpuFrameTimingFailure() is { } error)

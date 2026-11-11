@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 using Silk.NET.Vulkan;
@@ -30,6 +31,8 @@ internal static partial class Program
 
 internal static partial class GpuSharingProbe
 {
+    [UnsafeAccessor(UnsafeAccessorKind.Field,Name="presenter")]
+    private static extern ref SharedGpuPresenter WindowConsumer(RenderThreadWindowPresenter owner);
     internal static void Gpu2ForwardOverlayFixture(ForwardShaderPaths paths,ForwardFrameInput[] inputs,string output)
     {
         bool unavailable=false,invalidMode=false;
@@ -74,6 +77,16 @@ internal static partial class GpuSharingProbe
             if(!candidate.TrySubmit(inputs[0])||!candidate.TrySubmit(inputs[0]))throw new Exception("FORWARD_RESIZE_PENDING");
             candidate.Resize(1280,720);
             if(candidate.Pending!=0)throw new Exception("FORWARD_RESIZE_DRAIN");
+            var localConsumer=WindowConsumer(candidate);
+            if(localConsumer.Observation().PresentWaitStatus=="available")
+            {
+                // Inject an OUT_OF_DATE wait result, but recreate and present on the real device.
+                if(!candidate.TrySubmit(inputs[0])||!candidate.TryPresentNext(true,out _))throw new Exception("FORWARD_PRESENT_WAIT_SETUP");
+                localConsumer.HandlePresentWaitResult(Result.ErrorOutOfDateKhr);
+                if(!candidate.TrySubmit(inputs[1])||!candidate.TryPresentNext(true,out _,true)||!expected[1].AsSpan().SequenceEqual(candidate.CaptureDiagnosticRgba()))throw new Exception("FORWARD_PRESENT_WAIT_OUT_OF_DATE_RECOVERY");
+                File.WriteAllText(Path.Combine(output,"present-wait-out-of-date.txt"),"synthetic OUT_OF_DATE; real swapchain recreation and matching next image: passed\n");
+            }
+            else File.WriteAllText(Path.Combine(output,"present-wait-out-of-date.txt"),"skipped: present wait unavailable on this device\n");
             var inflight=candidate.InspectGpuInFlight();
             if(inflight.Capacity!=2||inflight.SubmittedFrames<5||inflight.CompletedFrames<5)throw new Exception("FORWARD_GPU2_OBSERVATION");
             File.WriteAllText(Path.Combine(output,"gpu2-observation.txt"),inflight.ToString());
