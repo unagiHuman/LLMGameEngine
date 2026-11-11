@@ -1,0 +1,7 @@
+#Requires -Version 7
+$ErrorActionPreference='Stop';$root='C:/Users/tiger/UnityProj/LLMGameEngine';$work="$root/artifacts/worktrees/engine-iteration";$fixture=[IO.Path]::GetFullPath("$work/artifacts/rv-dirlock-fixture");$stage="$root/artifacts/engine-release-verify-speed/stage1"
+if(Test-Path -LiteralPath $fixture){throw 'fixture exists'};$dir=[IO.Path]::GetFullPath("$fixture/inside");$moved=[IO.Path]::GetFullPath("$fixture/renamed");foreach($p in @($dir,$moved)){if(-not $p.StartsWith($fixture+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'fixture path boundary'}}
+[IO.Directory]::CreateDirectory($dir)|Out-Null;[IO.File]::WriteAllText("$dir/payload.bin",'original')
+$tokens=$null;$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile("$work/eng/binary-sdk/invoke-verified-sdk.ps1",[ref]$tokens,[ref]$errors);if($errors.Count){throw ($errors|Out-String)}
+$f=$ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst]},$true)|Where-Object Name -CEQ 'Open-SdkReadLocks';Invoke-Expression $f.Extent.Text
+$handles=Open-SdkReadLocks $fixture;try{$denied=$false;try{[IO.Directory]::Move($dir,$moved)}catch [IO.IOException]{$denied=$true};[ordered]@{directoryMoveDenied=$denied;fileLocks=$handles.Count}|ConvertTo-Json|Set-Content "$stage/directory-lock-result.json" -Encoding utf8}finally{foreach($h in $handles){$h.Dispose()}}

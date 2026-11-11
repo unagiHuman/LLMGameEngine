@@ -61,3 +61,49 @@ R1 の報告（`artifacts/engine-round2-integration/R1/report.md`）を読んだ
 3. **確認（直結する範囲）：** tidal-cove の既定画像の hash `d66bb2fad2d688008248d3f673b8d79d7db9184abb561bd257377b4a26dec053`、新しいゲームの既定画像の hash `0f9dafa5f90ca07e1ab8cbb042dfbc45eddcd1dcbf7cfad15202c1c17d0e8d4a`、SDK から作った `examples/coastal-water` を 10 秒以上進めて非有限 0・資源回収。
 4. `engine` へ `--no-ff` で merge し、push する（`engine` だけ）。隔離した detached worktree から `eng/publish-engine-sdk.ps1` で公開し、`current.json`・manifest・commit の一致を確かめる。公開した SDK で短いパスに新しいゲームを作って Build と起動を 1 回。
 5. **報告：** `artifacts/engine-round2-integration/R3/report.md`（日本語）、最後のメッセージは `artifacts/engine-round2-integration-last-message-R3.md` に、日本語で、最後にだけ書く。Backlog に足すもの：tidal-cove で「無効な画素を作る処理は未特定」としていた黒化（`artifacts/wave-v1/nan/adopt/report.md`）が、同じ泡の入力の丸めで起きている可能性（仮説。未確認）。**ここで止まる。**
+
+## 区切り R4：入口の文書と最後の検証の短縮を入れて公開し直す（2026-11-11、Claude の指示）
+
+次の 2 つの報告を読んだ。どちらも受け入れる。
+
+- 入口の文書の区切り 1・1b・1c（`codex/sdk-entry-docs` の `c4ec21c`）。報告は `artifacts/engine-sdk-entry-docs/stage1c/report.md` と、その前の 1・1b の報告。
+- 最後の検証の短縮の区切り 1（`codex/release-verify-speed` の `7420b85`）。報告は `artifacts/engine-release-verify-speed/stage1/report.md`。
+
+1. **統合の準備：** `origin/engine` を fetch し、先端を記録する（2026-11-11 時点で `0fbcaa8`）。隔離した worktree で `origin/engine` から短命の branch `codex/round4-integration` を作る。`codex/sdk-entry-docs` の `c4ec21c`、`codex/release-verify-speed` の `7420b85` の順に `--no-ff` で merge する。それより先の commit は入れない。2 つの branch の worktree（`engine-integration`、`engine-iteration`）には書かない。
+2. **`getting-started.md` の衝突：** 文書の branch で 15,498 byte に縮め、既存の上限は 16,558 byte。短縮の branch は同じ file に約 2,400 byte の段落を 3 つ足している。そのまま足すと上限を超える。
+   - 足された段落は、内容を保ったまま入口の文書の該当頁へ移す。`invoke-verified-sdk.ps1` と `-ShaderCacheFileBytes` は `docs/distribution-checklist.md`、または Build を速くする頁。
+   - `getting-started.md` にはリンクを 1 行だけ残す。
+   - 上限は緩めない。
+   - `invoke-verified-sdk.ps1` は、診断を検索で引ける入口（`find-api.ps1`）からも辿れるようにする。新しく出る 2 つのコード `GAME_SHADER_CACHE_EXPLICIT_BUDGET` と `AUTHORING_CACHE_BUDGET_POLICY` を、1c で作った索引に登録する。原因・対処・関連頁を書く。
+3. **cache の上限を超えたときの案内（調べるだけ）：** B では `post.comp.spv` が 1,177,884 byte で、既定の 1 MiB の file 上限を超えていた。そのため、変更がなくても毎回約 30 秒の Cook がかかっていた。新しい作者がこの状況になったとき、Cook の出力や `ENGINE_BUILD_TIMING=1` だけで、上限超過と `-ShaderCacheFileBytes` に辿り着けるかを確かめて報告に書く。
+   - 辿り着けない場合は、足すべき診断の案を書くだけにする。この区切りでは実装しない。
+   - 既定の上限は変えない。
+4. **確認（変更と統合に直結する範囲）：**
+   - 両 branch の報告が使った文書の検査を、統合した source で通す。入口の文書の大きさの検査、`eng/verify-sdk-entry-doc-codes.ps1`、診断の検索。
+   - 予算の診断の保持を、統合した source で 1 回確かめる。報告の `budget-preserve-final` 相当で、容量超過・既定値・明示予算の優先・不正値の拒否を見る。
+   - tidal-cove の既定画像の hash が `d66bb2fad2d688008248d3f673b8d79d7db9184abb561bd257377b4a26dec053` と一致する。
+   - 統合した source から隔離した場所へ SDK を出力する（公開しない）。その SDK で短いパスに新しいゲームを作り、次を確かめる。
+     - Build と起動が通る。
+     - 既定の画像の hash が `0f9dafa5f90ca07e1ab8cbb042dfbc45eddcd1dcbf7cfad15202c1c17d0e8d4a` と一致する。
+     - 試行用の Shader を Release の入口が拒否する。
+5. **既知の失敗の扱い：** 既存の `verify-burden-v4-published.ps1` は、統合前から失敗している。原因は 2 つある。
+   - 2026-10-25 の SDK との `UiCanvas` の署名の比較が合わない。
+   - formal の負例の準備で、ゲームの生成が 180 秒の制限で時間切れになる。
+   どちらも今回の統合を止める理由にしない。検査は緩めない。統合後に 1 回だけ流して結果を記録し、失敗の内容が統合前と同じかどうかを報告に書く。
+6. **engine へ入れて公開：**
+   - `engine` へ `--no-ff` で merge し、push する（`engine` だけ）。
+   - 隔離した detached worktree から `pwsh -NoProfile -File eng/publish-engine-sdk.ps1` で公開する。
+   - `current.json`・manifest・`origin/engine` の commit が一致することを確かめる。
+   - 公開した SDK で短いパスに新しいゲームを作り、Build と起動を 1 回行う。
+   - 同じ SDK で `find-api.ps1 -Code GAME_SHADER_ITERATION_NOT_RELEASABLE` が原因と対処を返すことを確かめる。
+7. **文書：**
+   - `plans/` の進捗と `plans/history/build-sdk.md`、`AGENTS.md` の「現在地」の Build／SDK の行を更新する。
+   - 作業指示書の未 commit の分（`plans/engine-sdk-entry-docs-workorder.md`、`plans/engine-release-verify-speed-workorder.md`、この文書）は、main checkout から写して commit してよい。他のセッションの未追跡の `plans/engine-*-workorder*.md` は入れない。
+8. **報告：** `artifacts/engine-round2-integration/R4/report.md`（日本語）。最後のメッセージは `artifacts/engine-round2-integration-last-message-R4.md` に、日本語で、最後にだけ書く。Backlog に足すもの：
+   - 診断索引の未登録の候補（約 5,000 件。内部用を含む）
+   - formal の生成が 180 秒の制限に近い
+   - 旧 SDK との API 比較を「消えた API は拒否、足した API は別に報告」にする案
+   - NativeAOT の製品が同じ source でも 11 byte 違う（検証結果を再利用できない）
+   - B の最後の検証の大半は B 自身の 20,886 frame の監査（約 1,000 秒）で、SDK の外にある
+
+   **ここで止まる。**

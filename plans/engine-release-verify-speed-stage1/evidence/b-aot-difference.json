@@ -1,0 +1,106 @@
+{
+  "lengths": [
+    13542400,
+    13542400
+  ],
+  "sha256": [
+    "9c2d1309592fbbdef4188d4e108fabc05a5a41f77083cd6a15e37a0336298067",
+    "09635804da2ffb13041e51408fc238a185b01f003414f1864920532c2e4241f2"
+  ],
+  "differingBytes": 11,
+  "firstDifferences": [
+    {
+      "offset": 280,
+      "before": 167,
+      "after": 19
+    },
+    {
+      "offset": 281,
+      "before": 53,
+      "after": 63
+    },
+    {
+      "offset": 10828756,
+      "before": 167,
+      "after": 19
+    },
+    {
+      "offset": 10828757,
+      "before": 53,
+      "after": 63
+    },
+    {
+      "offset": 10828784,
+      "before": 167,
+      "after": 19
+    },
+    {
+      "offset": 10828785,
+      "before": 53,
+      "after": 63
+    },
+    {
+      "offset": 10828812,
+      "before": 167,
+      "after": 19
+    },
+    {
+      "offset": 10828813,
+      "before": 53,
+      "after": 63
+    },
+    {
+      "offset": 10828840,
+      "before": 167,
+      "after": 19
+    },
+    {
+      "offset": 10828841,
+      "before": 53,
+      "after": 63
+    },
+    {
+      "offset": 10830240,
+      "before": 1,
+      "after": 2
+    }
+  ],
+  "firstRanges": [
+    {
+      "start": 280,
+      "end": 281
+    },
+    {
+      "start": 10828756,
+      "end": 10828757
+    },
+    {
+      "start": 10828784,
+      "end": 10828785
+    },
+    {
+      "start": 10828812,
+      "end": 10828813
+    },
+    {
+      "start": 10828840,
+      "end": 10828841
+    },
+    {
+      "start": 10830240,
+      "end": 10830240
+    }
+  ],
+  "pe": [
+    {
+      "offset": 272,
+      "timestamp": 1794389415,
+      "checksum": 0
+    },
+    {
+      "offset": 272,
+      "timestamp": 1794391827,
+      "checksum": 0
+    }
+  ]
+}

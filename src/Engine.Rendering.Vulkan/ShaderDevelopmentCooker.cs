@@ -24,6 +24,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     private readonly bool declarationOnly;
     public ShaderCookCacheBudget CacheBudget {get;}=ShaderCookCacheBudget.Compatibility;
     private bool BudgetedCache {get;}
+    private bool FlowCompatibilityLimits {get;}
     public int CacheRetirements {get;private set;}
     private ShaderDevelopmentCooker() {engineRoot="";outputRoot="";declarationOnly=true;}
     /// <summary>Own public Shader IR and graph handles without loading files, compiling or creating GPU products.</summary>
@@ -41,7 +42,15 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     /// <summary>Iteration selects non-releasable low-optimization Shader products.</summary>
     public ShaderDevelopmentCooker(string engineRoot,string outputDirectory,string? persistentCacheDirectory,ShaderCookReflectionEncoding reflectionEncoding,ShaderCookCacheBudget? cacheBudget,ShaderCookProfile profile)
     {
-        CacheBudget=cacheBudget??ShaderCookCacheBudget.Compatibility;BudgetedCache=cacheBudget is not null;
+        bool flowBudget=cacheBudget is null&&persistentCacheDirectory is not null&&Environment.GetEnvironmentVariable("ENGINE_SHADER_CACHE_FILE_BYTES") is not null;
+        cacheBudget=ResolveFlowCacheBudget(cacheBudget,persistentCacheDirectory);
+        if(flowBudget)
+        {
+            string? flowDirectory=Environment.GetEnvironmentVariable("ENGINE_SHADER_CACHE_DIRECTORY");
+            if(string.IsNullOrWhiteSpace(flowDirectory))throw new RenderContractException("AUTHORING_CACHE_BUDGET_POLICY","Explicit flow cache directory required.");
+            persistentCacheDirectory=Path.GetFullPath(flowDirectory);
+        }
+        CacheBudget=cacheBudget??ShaderCookCacheBudget.Compatibility;BudgetedCache=cacheBudget is not null;FlowCompatibilityLimits=flowBudget;
         if (!Enum.IsDefined(profile)) throw new RenderContractException("AUTHORING_SHADER_PROFILE");
         Profile=profile;
         if (!Enum.IsDefined(reflectionEncoding)) throw new RenderContractException("AUTHORING_REFLECTION_ENCODING");
@@ -49,7 +58,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         this.engineRoot = Path.GetFullPath(engineRoot); outputRoot = Path.GetFullPath(outputDirectory);
         if (Directory.Exists(outputRoot) || File.Exists(outputRoot)) throw new RenderContractException("SHADER_OUTPUT_EXISTS", "Choose a new output directory for each Cook generation; retain the accepted generation and retry with a new path.");
         Directory.CreateDirectory(outputRoot);
-        if (persistentCacheDirectory is not null) persistentCache = new(persistentCacheDirectory, CookRecipe,CacheBudget,BudgetedCache);
+        if (persistentCacheDirectory is not null) persistentCache = new(persistentCacheDirectory, CookRecipe,CacheBudget,BudgetedCache&&!FlowCompatibilityLimits,BudgetedCache);
     }
     private void Own()
     { if (Environment.CurrentManagedThreadId != owner) throw new RenderContractException("AUTHORING_THREAD"); ObjectDisposedException.ThrowIf(disposed, this); }
@@ -144,12 +153,12 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     private string Key(string ir, string source, string abi, string vertex)
         => PostShaderPackage.Hash(Encoding.UTF8.GetBytes(string.Join('\n', CookRecipe, ir, vertex, source, "slang-2026.19", PostShaderPackage.CompilerBinarySha256, VerifiedShaderCompiler.ArchiveSha256, "spirv", "spirv_1_3", "-O2", abi)));
     private void Capacity()
-    { if (postCache.Count + materialCache.Count + gBufferCache.Count + gBufferLightingCache.Count >= CacheBudget.MemoryEntries){if(BudgetedCache)RetireMemoryEntry();else throw new RenderContractException("AUTHORING_COOK_CACHE_CAPACITY");} }
+    { if (postCache.Count + materialCache.Count + gBufferCache.Count + gBufferLightingCache.Count >= CacheBudget.MemoryEntries){if(BudgetedCache&&!FlowCompatibilityLimits)RetireMemoryEntry();else throw new RenderContractException("AUTHORING_COOK_CACHE_CAPACITY");} }
     private void Store(Dictionary<string, Dictionary<string, byte[]>> cache, string key, Dictionary<string, byte[]> files)
     {
         long bytes = files.Values.Sum(v => (long)v.Length);
         if(bytes>CacheBudget.EntryBytes||bytes>CacheBudget.MemoryBytes)throw new RenderContractException("AUTHORING_COOK_CACHE_BYTES");
-        while(checked(CacheBytes+bytes)>CacheBudget.MemoryBytes){if(!BudgetedCache)throw new RenderContractException("AUTHORING_COOK_CACHE_BYTES");RetireMemoryEntry();}
+        while(checked(CacheBytes+bytes)>CacheBudget.MemoryBytes){if(!BudgetedCache||FlowCompatibilityLimits)throw new RenderContractException("AUTHORING_COOK_CACHE_BYTES");RetireMemoryEntry();}
         cache.Add(key, files); CacheBytes += bytes;
     }
     private void RetireMemoryEntry()

@@ -32,6 +32,8 @@ internal static class ApiIndex
             "GPU2 requires a supported presenter/profile; scoped Forward History needs GPU1. Select a documented supported configuration and recreate the candidate."),
         new(["Engine.Rendering.Vulkan.ShaderDevelopmentCooker"], ["GAME_COOK_REUSE_MISS","GAME_COOK_REUSE_KEY","GAME_COOK_REUSED"], "docs/fast-edit-and-delivery.md",
             "A Cook reuse miss means the previous generation, input, SDK, tool or device did not match; a safe new Cook runs. The key diagnostic reports component hashes; GAME_COOK_REUSED confirms a validated reuse."),
+        new(["Engine.Rendering.Vulkan.ShaderDevelopmentCooker","Engine.Rendering.Vulkan.ShaderCookCacheBudget"], ["GAME_SHADER_CACHE_EXPLICIT_BUDGET","AUTHORING_CACHE_BUDGET_POLICY"], "docs/fast-edit-and-delivery.md",
+            "GAME_SHADER_CACHE_EXPLICIT_BUDGET reports an explicitly selected per-file budget in invoke-verified-sdk.ps1. AUTHORING_CACHE_BUDGET_POLICY rejects invalid or incomplete cache budgets: choose a valid -ShaderCacheFileBytes and game-owned cache directory, respecting the existing total limits; an explicit C# budget takes precedence."),
         new(["Engine.Rendering.Vulkan.ShaderDevelopmentCooker"], ["GAME_SHADER_ITERATION_NOT_RELEASABLE","GAME_SHADER_ITERATION_ACTIVE"], "docs/fast-edit-and-delivery.md",
             "Iteration Shader products are local trials, not release products. Rebuild and Cook without ShaderIteration before NativeAOT, full verification or packaging."),
         new(["Engine.Gameplay.GameHost"], ["GAME_DEV_REBUILD_REQUIRED","GAME_DEV_PROFILE","GAME_DEV_HOST_UNSUPPORTED","GAME_DEV_LIVE_OWNED_SCENE"], "docs/fast-edit-and-delivery.md",

@@ -1,0 +1,11 @@
+{
+  "constructorWins": true,
+  "defaultAfterOptIn": true,
+  "explicitFlowFileBytes": 2097152,
+  "missingDirectoryRejected": true,
+  "separateRecipe": true,
+  "totalsUnchanged": true,
+  "invalidRejected": true,
+  "defaultFileBytes": 1048576,
+  "separateRoot": true
+}
