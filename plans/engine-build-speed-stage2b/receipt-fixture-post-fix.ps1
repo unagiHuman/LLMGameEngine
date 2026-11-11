@@ -19,4 +19,3 @@ try{
  Check 'same-size-and-mtime-within-build' $true 'SDK_BINARY_RECEIPT_MATCH'
  [IO.File]::Delete($receipt);$env:ENGINE_BINARY_SDK_RECEIPT_NONCE=[Guid]::NewGuid().ToString('N');Check 'next-build-same-mtime' $false 'SDK_BINARY_FILE_HASH' $true
 } finally {[IO.File]::WriteAllBytes($victim,$orig);[IO.File]::SetLastWriteTimeUtc($victim,$mtime);if([IO.File]::Exists($extra)){[IO.File]::Delete($extra)};if([IO.File]::Exists($receipt)){[IO.File]::Delete($receipt)};$results|ConvertTo-Json -Depth 5|Set-Content "$stage/receipt-fixture-post-fix-results.json"}
-

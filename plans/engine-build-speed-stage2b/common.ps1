@@ -27,4 +27,3 @@ function Measure-Process([string]$name,[string]$exe,[string[]]$arguments){
   Write-Host "END $name $([math]::Round($sw.Elapsed.TotalSeconds,3)) exit=$code"
   if($code -ne 0){throw "$name failed; log retained"}
 }
-
