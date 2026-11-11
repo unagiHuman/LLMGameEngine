@@ -28,7 +28,7 @@ function Get-LiveOwnedScene {
     $sphere=@($scene.instances|Where-Object sourceEntityId -CEQ 'sphere'|ForEach-Object {[ordered]@{meshId=$_.meshId;lodCrossfade=$_.lodCrossfade}})
     return ([ordered]@{camera=$scene.camera;sphereLod=$sphere}|ConvertTo-Json -Depth 30 -Compress)
 }
-function Get-DevFingerprints {
+function Get-DevFingerprints([string]$IgnoreRelativePath='') {
     # A deliberately narrow safe case: only the emission literal in the exact SDK
     # template's Fragment method is author-only. Any other C# edit is a rebuild.
     $surface=Join-Path $game 'SurfaceRecipe.cs';$special=$null
@@ -61,6 +61,7 @@ function Get-DevFingerprints {
         $relative=[IO.Path]::GetRelativePath($game,$file.FullName).Replace('\','/')
         if($relative -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
         if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'GAME_PRODUCT_SOURCE_LINK'}
+        if($IgnoreRelativePath -and $relative -ceq $IgnoreRelativePath){continue}
         if($relative -ceq 'SurfaceRecipe.cs' -and $null -ne $special){$digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($special)))}else{$digest=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash}
         $sources[$relative]=$digest;$relative+':'+$digest
     }
@@ -104,10 +105,20 @@ function Send-Host([string]$kind,[string]$candidate,[string]$capture){
     return $result
 }
 try{
+    # Only a lock absent at session start may be created by the first restore.
+    # All other inputs remain protected across the initial build.
+    $initialLock='packages.binary-coreclr.lock.json'
+    $newLockAllowed=-not (Test-Path -LiteralPath (Join-Path $game $initialLock))
     $source=Get-GameSourceFingerprint $game;$fingerprints=Get-DevFingerprints;$liveOwned=Get-LiveOwnedScene
     if($AuthoringDirectory){Write-Host 'GAME_DEV_LIVE_OWNED_SCENE: camera and sphere LOD are controlled by the running host; changing them in the authoring document requires a game-code rebuild.'}
     $built=Build-Game;$candidate=$built.generation;$product=$built.product
-    $checked=Get-DevFingerprints;if($source -cne (Get-GameSourceFingerprint $game) -or $fingerprints.logic -cne $checked.logic -or $fingerprints.author -cne $checked.author){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
+    $acceptedSource=Get-GameSourceFingerprint $game;$acceptedFingerprints=Get-DevFingerprints
+    $ignored=if($newLockAllowed){$initialLock}else{''}
+    $checked=Get-DevFingerprints $ignored
+    if($source -cne (Get-GameSourceFingerprint $game $ignored) -or $fingerprints.logic -cne $checked.logic -or $fingerprints.author -cne $checked.author){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
+    $stable=Get-DevFingerprints
+    if($acceptedSource -cne (Get-GameSourceFingerprint $game) -or $acceptedFingerprints.logic -cne $stable.logic -or $acceptedFingerprints.author -cne $stable.author){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
+    $source=$acceptedSource;$fingerprints=$acceptedFingerprints
     $script:generation=$candidate;Start-Host $product $candidate $null
     Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.png"} or {"command":"stop"}.'
     while($null -ne ($line=[Console]::ReadLine())){
