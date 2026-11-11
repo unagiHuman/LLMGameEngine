@@ -33,8 +33,19 @@ public static class Program
             }
             if(args.Contains("--verify-binary-sdk",StringComparer.Ordinal))
             {
-                ValidateBinaryArguments(args,["--verify-binary-sdk","--profile","--manifest-sha256"]);
-                _=BinarySdkBinding.Load(Arg(args,"--verify-binary-sdk"),OptionalArg(args,"--profile"),OptionalArg(args,"--manifest-sha256"));
+                ValidateBinaryArguments(args,["--verify-binary-sdk","--profile","--manifest-sha256","--write-receipt","--use-receipt"]);
+                string root=Arg(args,"--verify-binary-sdk");
+                string? profile=OptionalArg(args,"--profile"), hash=OptionalArg(args,"--manifest-sha256"), receipt=OptionalArg(args,"--write-receipt");
+                string? useReceipt=OptionalArg(args,"--use-receipt");
+                if(useReceipt is not (null or "1") || (receipt is not null && useReceipt is not null)) throw new GameException("SDK_ARGUMENT");
+                if(receipt is null && useReceipt == "1" && BinarySdkReceipt.Matches(root,profile,hash))
+                    Console.WriteLine("SDK_BINARY_RECEIPT_MATCH");
+                else
+                {
+                    var binding=BinarySdkBinding.Load(root,profile,hash);
+                    Console.WriteLine("SDK_BINARY_FULL_VERIFICATION");
+                    if(receipt is not null) BinarySdkReceipt.Write(receipt,binding.Root,binding.ManifestSha256,profile);
+                }
                 return 0;
             }
             string? binary=OptionalArg(args,"--binarySdk");

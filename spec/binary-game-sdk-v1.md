@@ -94,7 +94,7 @@ ILLink／ILCompiler／win-x64 ILCompiler は固定 SDK と対応する `10.0.12`
 
 生成 csproj は SDK root と profile props をゲームからの相対pathで参照する。`EngineBinarySdkManifestSha256` と `EngineBinarySdkProfile` を固定し、`game-sdk-manifest.json.binarySdk` に同じ binding を保存する。SDKとゲームを相対配置ごと移動できる。同じhashの配布物へ移動することと、別版SDKへ更新することを区別する。更新時は明示的に再生成／rebindし、manifest の固定値だけを無検査で書き換えない。
 
-wrapper は Restore 前にゲームの binding と SDK root を照合し、固定 manifest SHA／profile を指定して検査する。MSBuild props も `PrepareForBuild` 前に同じ payload 検査と SDK／TargetFramework／RID guard を実行する。各検査はその時点の SDK file 全bytesを読む。Build全工程の外部工具／cacheのsnapshot lockを提供する契約ではない。
+wrapper は Restore 前にゲームの binding と SDK root を照合し、固定 manifest SHA／profile を指定して、毎回 SDK file 全bytesを検査する。そのBuildに限るnonce付きreceiptを子processに渡し、内側のCook wrapperとMSBuild propsは、SDK root・manifest hash・profileとファイル一覧・size・mtimeが一致した場合にのみ、この全量検査を再利用する。receiptが無い、異なる、または一覧・size・mtimeが変化した場合は再度全bytesを検査する。MSBuildのSDK／TargetFramework／RID guardは維持する。Buildの途中に内容だけを同じsize・mtimeで差し替えた場合、内側の照合では検出できないが、次のBuildの全量検査で検出する。意図的なBuild中の改竄や、外部工具／cacheのsnapshot lockを提供する契約ではない。Buildをまたぐreceiptの再利用は行わない。
 
 ゲーム生成は SDK 内への出力を拒否する。SDK がゲームの子ディレクトリとして置かれる場合も、既存の別ゲームや無関係なfileを上書きしない。Build wrapper の製品出力は新しいディレクトリに限定し、ゲームsource／SDKと重ならない位置にする。生成projectの `Directory.Build.props`／`.targets` は外側の checkout から設定を暗黙継承しないための空ファイルである。
 
