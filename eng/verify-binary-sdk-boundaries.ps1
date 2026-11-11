@@ -270,7 +270,7 @@ try{
     Invoke-BoundaryCase 'unsupported-sdk-version' {
         Invoke-BoundaryManifestChange 'unsupported-sdk-version' {param($m) $m.sdkVersion='10.0.402'} 'SDK_BINARY_MANIFEST_SCHEMA'
     }
-    if($taskManifest.fixedShaderContract -eq 1){
+    if($taskManifest.fixedShaderContract -ge 1){
         Invoke-BoundaryCase 'fixed-shader-missing-file' {
             Invoke-BoundaryMissingFile 'fixed-shader-missing-file' 'shaders/geometry-validate.comp.spv' 'SDK_BINARY_FIXED_SHADER_MISSING: .*geometry-validate\.comp\.spv'
         }
@@ -279,6 +279,11 @@ try{
         }
         Invoke-BoundaryCase 'fixed-shader-corruption' {
             Invoke-BoundaryCorruptFile 'fixed-shader-corruption' 'shaders/finite-validation.comp.spv'
+        }
+    }
+    if($taskManifest.fixedShaderContract -ge 2){
+        Invoke-BoundaryCase 'forward-fxaa-missing-file' {
+            Invoke-BoundaryMissingFile 'forward-fxaa-missing-file' 'shaders/forward-fxaa.comp.spv' 'SDK_BINARY_FIXED_SHADER_MISSING: .*forward-fxaa\.comp\.spv'
         }
     }
     Invoke-BoundaryCase 'manifest-array-envelope' {

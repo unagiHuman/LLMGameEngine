@@ -25,7 +25,7 @@ public sealed unsafe partial class ForwardRenderer
     private void CreateUiOverlay()
     {
         if (_overlayShaderPaths is null) return;
-        var target = _pipelineOutput ?? _color;
+        var target = _pipelineOutput ?? _defaultFxaaOutput ?? _color;
         _vk.GetPhysicalDeviceFormatProperties(_physical, Format.R8G8B8A8Srgb, out var properties);
         if ((properties.OptimalTilingFeatures & FormatFeatureFlags.ColorAttachmentBlendBit) == 0) throw new RenderContractException("UI_SRGB_BLEND_UNAVAILABLE");
         var view = new ImageViewCreateInfo { SType = StructureType.ImageViewCreateInfo, Image = target.Handle, ViewType = ImageViewType.Type2D,

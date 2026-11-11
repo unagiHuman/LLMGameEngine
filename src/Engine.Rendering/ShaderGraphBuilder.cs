@@ -248,6 +248,22 @@ public sealed partial class ShaderGraphBuilder
         return Append<ShaderFloat3>(ShaderOperation.LinearToSrgb, ShaderSemantic.SrgbColor, [node.Id], [], null, Source(source, "", 0));
     }
 
+    /// <summary>Explicitly declare an unlabelled Float3 to be a world-space position. This is an
+    /// author assertion, not a coordinate transform: the caller must already supply world coordinates.
+    /// Values tagged with another meaning, including ViewPosition, are rejected. The declaration is
+    /// retained as a typed identity function in the existing owned shader IR.</summary>
+    public ShaderExpr<ShaderFloat3> DeclareWorldPosition(ShaderExpr<ShaderFloat3> value, ShaderSourceSpan? source = null)
+    {
+        ShaderNode node = Own(value);
+        if (node.Semantic != ShaderSemantic.None)
+            throw ShaderErrors.Fail("SHADER_WORLD_POSITION_DECLARATION", "Declaring world position requires an unlabelled Float3; transform or use an existing world-space value explicitly.", node, "None", node.Semantic.ToString());
+        const string name = "engineDeclareWorldPosition";
+        EnsureNative(new(name, ShaderValueType.Float3, ShaderSemantic.WorldPosition,
+            [new("value", ShaderValueType.Float3, ShaderSemantic.None)], "value",
+            [ShaderStage.Compute, ShaderStage.Vertex, ShaderStage.Fragment], ["float32"]));
+        return Call<ShaderFloat3>(name, source, ShaderValue.From(value));
+    }
+
     public void RegisterNative(ShaderNativeFunction function)
     {
         Mutable(); ArgumentNullException.ThrowIfNull(function); Identifier(function.Name);

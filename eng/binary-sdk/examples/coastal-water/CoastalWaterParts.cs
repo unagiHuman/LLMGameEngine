@@ -9,43 +9,33 @@ namespace SdkExamples;
 /// <summary>Public-API composition pieces, not a standalone beach or a complete scene.</summary>
 public static class CoastalWaterParts
 {
-    public static OceanFftDefinition CreateOcean() => OceanFftAuthoring.Build(new OceanFftSettings());
-
-    public static OceanFftComposition AddOcean(RenderAuthoringComposer composer, OceanFftDefinition ocean,
-        string meshId) => ocean.Compose(composer, "ocean", meshId);
-
-    // The two wavelength windows are resolved by the 33x33 grid and do not overlap.
-    public static OceanCascadeDefinition CreateCascade()
-    {
-        var grid = new OceanGridDefinition(33, 33, new(6, 5), Vector3.Zero);
-        var swell = OceanFftAuthoring.Build(new() { Resolution = 64, Size = new(12, 10), MaximumAmplitude = .25f,
-            MinimumWavelength = 2, Choppiness = .3f, Seed = 7 });
-        var detail = OceanFftAuthoring.Build(new() { Resolution = 64, Size = new(6, 5), MaximumAmplitude = .05f,
-            MinimumWavelength = .375f, MaximumWavelength = 2, Choppiness = .2f, Seed = 17 });
-        return OceanCascadeAuthoring.Build(grid, [new(swell), new(detail, LodStartDistance: 1.5f, LodEndDistance: 3)], 8 * 1024 * 1024);
-    }
+    public static OceanFftDefinition CreateOcean() => OceanFftAuthoring.BuildForHeightRms(new OceanFftSettings
+        { Resolution = 128, Size = new(512, 640), Origin = new(0, 0, -180) }, .15f);
 
     // This source is valid for the default non-choppy FFT. Keep the field aligned to its FFT period.
-    public static WaterFoamComposition AddFoam(RenderAuthoringComposer composer, OceanFftComposition ocean)
+    public static WaterFoamComposition AddFoam(RenderAuthoringComposer composer, OceanFftTemporalFieldComposition ocean)
     {
         var settings = ocean.Recipe.Settings;
         if (settings.Choppiness != 0) throw new ArgumentException("SlopeSource requires the height-and-slopes FFT layout.");
         var origin = settings.Origin - new Vector3(settings.Size.X / 2, 0, settings.Size.Y / 2);
         return WaterFoamAuthoring.Build(composer, "foam",
-            (shader, uv, world) => WaterFoamAuthoring.SlopeSource(shader, ocean.SpatialBuffer, uv),
-            new WaterFoamOptions { Resolution = 16, Size = settings.Size, Origin = origin, Boundary = WaterFoamBoundary.Repeat });
+            (shader, uv, world) => { var g=shader.Graph; var gradient=OceanSurfaceTemporalAuthoring.ToWorldHeight(shader, ocean.SampleTemporalSurface(shader,uv,"foamWave")).Gradient;
+                var x=g.Component(gradient,0);var z=g.Component(gradient,1);return g.Smoothstep(g.Constant(.00005f),g.Constant(.001f),g.Add(g.Multiply(x,x),g.Multiply(z,z))); },
+            new WaterFoamOptions { Resolution = 128, Size = settings.Size, Origin = origin, Boundary = WaterFoamBoundary.Repeat });
     }
 
-    public static WaterSurfaceComposition AddSurface(RenderAuthoringComposer composer,
-        IRenderScreenOutputs view, RenderDeferredLayerOutputs withoutWater, WaterFoamComposition foam) =>
-        WaterSurfaceAuthoring.Build(composer, view, withoutWater, "water", foam);
-
-    // One same-view donor excludes object 1, the water. Runup and film remain unconnected.
+    // The water mesh has an identity instance transform, so its numerical positions already are world coordinates.
     public static RenderColor Compose(RenderAuthoringComposer composer, OceanFftDefinition ocean,
-        Action<OceanFftComposition, WaterFoamComposition>? capture = null)
+        Action<OceanFftTemporalFieldComposition, WaterFoamComposition>? capture = null)
     {
         composer.Resources.UseResourceProfile(RenderResourceProfile.Extended);
-        var waves = AddOcean(composer, ocean, "water-mesh");
+        composer.Resources.StorageBudget(256L * 1024 * 1024);
+        var bounds = new RenderGeometryBounds(ocean.Bounds.Minimum - new Vector3(0, 12, 0), ocean.Bounds.Maximum + new Vector3(0, 12, 0));
+        var filmOptions=new WaterFilmOptions{DrySeparation=.0001f,CoverageThickness=.05f};
+        var coast = CoastalWaterPreset.BuildGeometry(composer, ocean, "ocean", "water-mesh", "coastal-geometry", bounds,
+            (shader, position) => shader.Graph.DeclareWorldPosition(position), (shader, world) => TerrainExpression(shader.Graph, world),
+            new CoastalRunupOptions{SourceMaximumHeightDisplacement=MathF.Max(1,ocean.HeightBound)},filmOptions);
+        var waves = coast.Waves;
         var foam = AddFoam(composer, waves);
         capture?.Invoke(waves, foam);
         RenderGBufferLightingDefinition Lighting(string id)
@@ -59,6 +49,10 @@ public static class CoastalWaterParts
             guideStorage: RenderDeferredGuideStorage.GBufferImage,
             layers: [new("without-water", RenderSceneSelection.Exclude(1), Lighting("donorLight"))]);
         var donor = view.Layers["without-water"];
+        var sunDirection=Vector3.Normalize(new Vector3(-.3f,1,.4f));
+        var atmosphere=new AtmosphereModel(new(){ObserverAltitudeMetres=2,MetresPerWorldUnit=1,SolarIrradiance=new Vector3(30),SunDirection=sunDirection});
+        var sky=AtmosphereSky.Create(atmosphere,8);
+        var environment=OceanEnvironmentReflectionAuthoring.Build(composer,view,"environment",sky);
         var causticField=composer.Resources.StorageBuffer("caustic-field",RenderBufferExtent.Render);
         var cb=composer.CreateShaderBuilder(RenderShaderKind.Compute,"caustic-field");var cg=cb.Graph;
         var pixel=RenderViewShader.TexelUv(cg,cg.Input<ShaderFloat2>("uv"));
@@ -66,18 +60,20 @@ public static class CoastalWaterParts
         var foreground=cg.Less(depth,cg.Constant(1f));
         var reconstructed=RenderViewShader.Reconstruct(cg,pixel,cg.Select(foreground,depth,cg.Constant(0f)));
         var world=cg.Select(foreground,reconstructed.WorldPosition,cg.Constant(new Vector3(0,-1,0),ShaderSemantic.WorldPosition));
-        var spatial=cb.Buffer("causticWave",waves.SpatialBuffer,TextureFilter.Linear,TextureAddress.Repeat);
         ShaderExpr<ShaderFloat> Height(RenderShaderBuilder shader,ShaderExpr<ShaderFloat3> position)
         {
             var graph=shader.Graph;
             var xz=graph.Vector2(graph.Dot(position,graph.Constant(Vector3.UnitX)),graph.Dot(position,graph.Constant(Vector3.UnitZ)));
             var center=graph.Constant(new Vector2(ocean.Settings.Origin.X,ocean.Settings.Origin.Z));
-            var uv=graph.Add(graph.Divide(graph.Subtract(xz,center),graph.Constant(ocean.Settings.Size)),graph.Constant(new Vector2(.5f+.5f/ocean.Settings.Resolution)));
-            return graph.Component(graph.Sample(spatial,uv,graph.Constant(0f)),0);
+            var uv=graph.Add(graph.Divide(graph.Subtract(xz,center),graph.Constant(ocean.Settings.Size)),graph.Constant(new Vector2(.5f)));
+            return graph.Dot(waves.SampleParameterPosition(shader,uv,"causticWave"),graph.Constant(Vector3.UnitY));
         }
         var patch=WaterCausticsAuthoring.SampleHeightPatch(cb,world,ocean.Settings.Size.X/ocean.Settings.Resolution,Height);
-        var normal=cg.Constant(Vector3.Normalize(new Vector3(-MathF.Sin(.12f),MathF.Cos(.12f),0)),ShaderSemantic.WorldNormal);
-        var sun=cg.Constant(Vector3.Normalize(new Vector3(-.3f,1,.4f)),ShaderSemantic.WorldDirection);
+        var terrainGradient=TerrainExpression(cg,world).Gradient;
+        cg.EnsureNative(new("coastalTerrainNormal",ShaderValueType.Float3,ShaderSemantic.WorldNormal,
+            [new("gradient",ShaderValueType.Float2)],"normalize(float3(-gradient.x,1.0,-gradient.y))",[ShaderStage.Compute],["float32"]));
+        var normal=cg.Call<ShaderFloat3>("coastalTerrainNormal",null,ShaderValue.From(terrainGradient));
+        var sun=cg.Constant(sunDirection,ShaderSemantic.WorldDirection);
         var enhancement=WaterCausticsAuthoring.SampleEnhancement(cb,world,normal,patch,sun,cg.Constant(1f),cg.Constant(.01f));
         composer.Compute("caustic-field",causticField,cb.Build("coastalCaustic",cg.Compose(cg.Broadcast(enhancement),cg.Constant(1f))));
         var grade=composer.CreateShaderBuilder(RenderShaderKind.Color,"caustic-color");var gg=grade.Graph;
@@ -85,6 +81,8 @@ public static class CoastalWaterParts
         var caustic=gg.Sample(grade.Buffer("causticField",causticField,TextureFilter.Nearest),texel,gg.Constant(0f));
         var shaded=gg.Scale(gg.Rgb(sourceColor),gg.Add(gg.Constant(1f),gg.Component(caustic,0)));
         var causticColor=composer.Color("caustic-color",donor.Color,grade.Build("coastalCausticColor",gg.Compose(shaded,gg.Constant(1f))));
+        var donorView=new LayerView(donor.Color,donor.Depth,view.Normal,view.Roughness,view.Motion);
+        var skyBackground=AtmosphereSkyAuthoring.Build(composer,donorView,causticColor,"visible",sky).Output;
         var hits = composer.Resources.StorageBuffer("reflection-hits", RenderBufferExtent.Render);
         var trace = composer.CreateShaderBuilder(RenderShaderKind.Compute, "reflection-hits"); var g = trace.Graph;
         var uv = RenderViewShader.TexelUv(g, g.Input<ShaderFloat2>("uv"));
@@ -95,26 +93,79 @@ public static class CoastalWaterParts
         var hit = WaterSceneReflectionAuthoring.Trace(trace, view, donor, traceNormal, g.Constant(.14f));
         composer.Compute("reflection-hits", hits, trace.Build("coastalReflectionHit", ScreenReflectionHitRecord.Encode(g, hit)));
         var blend = composer.CreateShaderBuilder(RenderShaderKind.Color, "reflection"); var bg = blend.Graph;
+        var blendUv=bg.Input<ShaderFloat2>("uv");
         var decoded = ScreenReflectionHitRecord.Decode(bg, blend.Buffer("coastalHits", hits, TextureFilter.Nearest),
-            blend.Color("coastalDonor", donor.Color, TextureFilter.Nearest), bg.Input<ShaderFloat2>("uv"));
-        var reflected = WaterSceneReflectionAuthoring.BlendIncident(blend, decoded,
-            bg.Constant(new Vector3(.2f, .35f, .5f), ShaderSemantic.LinearColor));
+            blend.Color("coastalDonor", donor.Color, TextureFilter.Nearest), blendUv);
+        var skyIncident=bg.Rgb(bg.Sample(blend.Color("skyIncident",environment.Output),blendUv,bg.Constant(0f)));
+        var reflected = WaterSceneReflectionAuthoring.BlendIncident(blend, decoded, skyIncident);
         var reflection = composer.Color("reflection", view.Color, blend.Build("coastalIncident", bg.Compose(reflected.Radiance, bg.Constant(1f))));
-        return WaterSurfaceAuthoring.Build(composer, view, donor, "water", foam, reflection: reflection, backgroundColour:causticColor).Color;
+        var appearance=new WaterSurfaceAppearance{
+            SurfaceCoverageFromPosition=(shader,position)=>WaterFilmAuthoring.Coverage(shader,
+                shader.Graph.Dot(position,shader.Graph.Constant(Vector3.UnitY)),TerrainExpression(shader.Graph,position).Height,filmOptions),
+            Normal=(shader,position,normal)=>{
+                var graph=shader.Graph;
+                graph.EnsureNative(new("coastalFineNormal",ShaderValueType.Float3,ShaderSemantic.WorldNormal,
+                    [new("p",ShaderValueType.Float3,ShaderSemantic.WorldPosition),new("n",ShaderValueType.Float3,ShaderSemantic.WorldNormal)],
+                    "normalize(n+float3(0.055*sin(p.x*1.7+p.z*0.8)+0.025*sin(p.z*3.2),0.0,0.055*cos(p.z*1.4-p.x*0.7)))",
+                    [ShaderStage.Compute],["float32"]));
+                return graph.Call<ShaderFloat3>("coastalFineNormal",null,ShaderValue.From(position),ShaderValue.From(normal));
+            }
+        };
+        var water=WaterSurfaceAuthoring.BuildAuthored(composer, view, donor, "water", appearance, foam,
+            options:new WaterSurfaceOptions{Absorption=new(.12f,.045f,.025f),ScatteringColour=new(.008f,.055f,.075f),ShoreFoamDepth=.15f,FoamStrength=.45f},
+            reflection: reflection, backgroundColour:skyBackground).Color;
+        return AtmosphereSkyAuthoring.Build(composer,view,water,"display",sky).Output;
     }
 
-    public static RenderSceneFrame Scene(OceanFftDefinition ocean, bool near)
+    private sealed record LayerView(RenderColor Color,RenderDepth Depth,RenderNormal Normal,RenderRoughness Roughness,RenderMotion Motion) : IRenderScreenOutputs;
+
+    private static (ShaderExpr<ShaderFloat> Height, ShaderExpr<ShaderFloat2> Gradient) TerrainExpression(ShaderGraphBuilder g, ShaderExpr<ShaderFloat3> world)
     {
-        Vector3 eye = near ? new(1.3f, 1.2f, 3.6f) : new(4, 5, 8);
-        var camera = ForwardCamera.Create(eye, Vector3.Zero, new(-3, 8, 4), Vector3.Zero);
-        var projection = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 3, 1, .1f, 50); projection.M22 *= -1;
-        camera = camera with { ViewProjection = Matrix4x4.CreateLookAt(eye, Vector3.Zero, Vector3.UnitY) * projection };
+        g.EnsureNative(new("coastalTerrain",ShaderValueType.Float4,ShaderSemantic.None,
+            [new("p",ShaderValueType.Float3,ShaderSemantic.WorldPosition)],
+            "float4(0.025*p.z+0.18*sin(0.06*p.x)*cos(0.06*p.z),0.0108*cos(0.06*p.x)*cos(0.06*p.z),0.025-0.0108*sin(0.06*p.x)*sin(0.06*p.z),1.0)",
+            [ShaderStage.Compute],["float32"]));
+        var terrain=g.Call<ShaderFloat4>("coastalTerrain",null,ShaderValue.From(world));
+        return (g.Component(terrain,0),g.Components<ShaderFloat2>(terrain,1,2));
+    }
+
+    private static ForwardMesh Terrain()
+    {
+        const int n=128;var vertices=new ForwardVertex[(n+1)*(n+1)];var indices=new uint[n*n*6];
+        for(int z=0;z<=n;z++)for(int x=0;x<=n;x++){
+            float px=-256+512f*x/n,pz=-128+256f*z/n;
+            float h=.025f*pz+.18f*MathF.Sin(.06f*px)*MathF.Cos(.06f*pz);
+            float dx=.0108f*MathF.Cos(.06f*px)*MathF.Cos(.06f*pz),dz=.025f-.0108f*MathF.Sin(.06f*px)*MathF.Sin(.06f*pz);
+            vertices[z*(n+1)+x]=new(new(px,h,pz),Vector3.Normalize(new(-dx,1,-dz)),new(px*.25f,pz*.25f));
+        }
+        int k=0;for(uint z=0;z<n;z++)for(uint x=0;x<n;x++){
+            uint a=z*(n+1)+x,b=a+1,c=a+n+1,d=c+1;indices[k++]=a;indices[k++]=b;indices[k++]=d;indices[k++]=a;indices[k++]=d;indices[k++]=c;
+        }
+        return new("sand-mesh",vertices,indices,GameFormat.Hash("coastal-sand-v1"),"CoastalWaterParts.Terrain");
+    }
+
+    private static Texture2DAsset SandTexture()
+    {
+        const int n=256;var pixels=new byte[n*n*4];uint state=18273;
+        for(int i=0;i<n*n;i++){state=1664525*state+1013904223;byte v=(byte)(205+(state>>27));pixels[i*4]=v;pixels[i*4+1]=v;pixels[i*4+2]=v;pixels[i*4+3]=255;}
+        return new(n,n,pixels,TextureColorSpace.Srgb,TextureFilter.Linear,TextureAddress.Repeat,true);
+    }
+
+    // B's published view 1 and view 2 camera values, with the same 16:9 projection.
+    public static RenderSceneFrame Scene(OceanFftDefinition ocean, int view, float move = 0)
+    {
+        Vector3 eye = view == 1 ? new(-62,2.6f,9) : new(-12,1.25f,4); eye.X += move;
+        float yaw = view == 1 ? .62f : .35f, pitch = view == 1 ? -.10f : -.16f;
+        var direction=new Vector3(MathF.Sin(yaw)*MathF.Cos(pitch),MathF.Sin(pitch),-MathF.Cos(yaw)*MathF.Cos(pitch));
+        var camera = ForwardCamera.Create(eye, eye+direction, new(-3,8,4), Vector3.Zero);
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(.95f, 16f/9, .1f, 1000); projection.M22 *= -1;
+        camera = camera with { ViewProjection = Matrix4x4.CreateLookAt(eye, eye+direction, Vector3.UnitY) * projection };
         var binding = new ForwardBinding("coastal-parts", GameFormat.Hash("coastal-build"), "{}", GameFormat.Hash("{}"), GameFormat.Hash("coastal-assets"), 0, 1, 1);
-        return new RenderSceneBuilder().AddMesh(ocean.CreateGeometry("water-mesh")).AddMesh(ForwardGeometry.Cube("sand-mesh"))
+        return new RenderSceneBuilder().AddMesh(ocean.CreateGeometry("water-mesh")).AddMesh(Terrain()).AddTexture("sand-grain",SandTexture())
             .AddOpaqueMaterial("water-material", new(.025f, .09f, .14f, 1), 0, .1f)
-            .AddOpaqueMaterial("sand-material", new(.65f, .5f, .28f, 1), 0, .8f)
+            .AddOpaqueMaterial("sand-material", new(.65f, .5f, .28f, 1), 0, .8f, "sand-grain")
             .AddInstance("water", "water-mesh", "water-material", Matrix4x4.Identity, 1, false)
-            .AddInstance("sand", "sand-mesh", "sand-material", Matrix4x4.CreateScale(8, .3f, 7) * Matrix4x4.CreateRotationZ(.12f) * Matrix4x4.CreateTranslation(0, -.4f, 0), 2, false)
+            .AddInstance("sand", "sand-mesh", "sand-material", Matrix4x4.Identity, 2, false)
             .AddCamera("view", camera).BuildFrame(binding, "view", shadowEnabled: false, instanced: false);
     }
 }

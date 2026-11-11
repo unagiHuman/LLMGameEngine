@@ -147,7 +147,7 @@ public sealed unsafe partial class ForwardRenderer
                 _=ExecutePipelineCore(input,false,true,_legacyFrameMetadata,publication,preparedFrame);ProfileMark("draw-result-metadata");
             }
             else if(_pipelineSettings is not null){_=ExecutePipelineCore(input,false,true,_legacyFrameMetadata,preparedFrame:preparedFrame);ProfileMark("draw-result-metadata");_gpuProfileSubmission="shared-copy";frame=PublishSharedGpuImage(_pipelineOutput!.Handle,_pipelineOutput.Width,_pipelineOutput.Height,ImageLayout.TransferDstOptimal,sequence);}
-            else{_=RecordFrame(input,true,false,true);_lastReadbackObservation=new([],0,_submitted,_completed);ProfileMark("draw-result-metadata");_gpuProfileSubmission="shared-copy";frame=PublishSharedGpuImage(_color.Handle,_color.Width,_color.Height,ImageLayout.ColorAttachmentOptimal,sequence);}
+            else{_=RecordFrame(input,true,false,true);_lastReadbackObservation=new([],0,_submitted,_completed);ProfileMark("draw-result-metadata");_gpuProfileSubmission="shared-copy";var presented=_defaultFxaaOutput??_color;frame=PublishSharedGpuImage(presented.Handle,presented.Width,presented.Height,ImageLayout.ColorAttachmentOptimal,sequence);}
             ProfileMark(publication is null?"shared-copy-record-submit-and-fence":"shared-copy-completed-with-post");
             if(_gpuProfileActive)
             {
