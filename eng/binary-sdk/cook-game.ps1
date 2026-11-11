@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-[CmdletBinding()]param([string]$Project='.',[Parameter(Mandatory)][string]$OutputDirectory,[string]$AuthoringDirectory,[string]$PreviousCookedDirectory,[string]$Dotnet,[switch]$NoShaderCache)
+[CmdletBinding()]param([string]$Project='.',[Parameter(Mandatory)][string]$OutputDirectory,[string]$AuthoringDirectory,[string]$PreviousCookedDirectory,[string]$Dotnet,[switch]$NoShaderCache,[Nullable[int]]$ShaderCacheFileBytes)
 $ErrorActionPreference='Stop'
 # Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
@@ -43,8 +43,9 @@ File.WriteAllText(Path.Combine(args[0],"scene.json"),RenderSceneDocument.FromSce
 }
 $taskCookRoot=Join-Path $taskSdk 'tools/surface-cook/root'
 $taskArgs=@('surface-game',$taskCookRoot,(Join-Path $taskSdk 'shaders'),$taskOutput,(Join-Path $taskCookRoot '.tools/slang-2026.19/bin/slangc.exe'),(Join-Path $AuthoringDirectory 'plan.json'),(Join-Path $AuthoringDirectory 'scene.json'))
-if($PreviousCookedDirectory){$taskArgs += [IO.Path]::GetFullPath($PreviousCookedDirectory)}elseif(-not $NoShaderCache){$taskArgs += '-'}
-if(-not $NoShaderCache){$taskArgs += [IO.Path]::GetFullPath((Join-Path $taskGame '.cache/shader'))}
+if($PreviousCookedDirectory){$taskArgs += [IO.Path]::GetFullPath($PreviousCookedDirectory)}elseif(-not $NoShaderCache -or $null -ne $ShaderCacheFileBytes){$taskArgs += '-'}
+if(-not $NoShaderCache){$taskArgs += [IO.Path]::GetFullPath((Join-Path $taskGame '.cache/shader'))}elseif($null -ne $ShaderCacheFileBytes){$taskArgs += '-'}
+if($null -ne $ShaderCacheFileBytes){$taskArgs += $ShaderCacheFileBytes.ToString([Globalization.CultureInfo]::InvariantCulture)}
 & $Dotnet (Join-Path $taskSdk 'tools/surface-cook/Engine.Rendering.WebGpu.Tool.dll') @taskArgs
 if($LASTEXITCODE-ne0){throw 'Game Cook failed; previous generation unchanged'}
 Write-Output ('Game render generation: '+$taskOutput)

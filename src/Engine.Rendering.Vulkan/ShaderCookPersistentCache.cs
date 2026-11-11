@@ -5,6 +5,9 @@ using Engine.Rendering;
 
 namespace Engine.Rendering.Vulkan;
 
+/// <summary>One external compiler invocation; elapsed time includes process startup and reflection output.</summary>
+public sealed record ShaderCookCompilerTiming(string EntryPoint, string Stage, string SourceFile, double Milliseconds);
+
 public sealed partial class ShaderDevelopmentCooker
 {
     private readonly ShaderCookDiskCache? persistentCache;
@@ -24,12 +27,22 @@ public sealed partial class ShaderDevelopmentCooker
     public int PersistentCacheRejected { get; private set; }
     public int PersistentCacheWrites { get; private set; }
     public int PersistentCacheWriteFailures { get; private set; }
+    /// <summary>Products not persisted because an individual file exceeds the explicitly selected cache budget.</summary>
+    public int PersistentCacheOversizeWrites { get; private set; }
     public double PersistentCacheReadMilliseconds { get; private set; }
     public double PersistentCacheWriteMilliseconds { get; private set; }
     public string? PersistentCacheLastDiagnostic { get; private set; }
 
     private void CompilerStarted() => CompilerStarts++;
-    private void CompilerCompleted(double milliseconds) => CompilerMilliseconds += milliseconds;
+    private readonly List<ShaderCookCompilerTiming> compilerTimings = [];
+    /// <summary>At most the most recent 256 invocations, including failed attempts.</summary>
+    public ShaderCookCompilerTiming[] InspectCompilerTimings() { Own(); return compilerTimings.ToArray(); }
+    private void CompilerCompleted(double milliseconds,string entry,string stage,string source)
+    {
+        CompilerMilliseconds += milliseconds;
+        if (compilerTimings.Count == 256) compilerTimings.RemoveAt(0);
+        compilerTimings.Add(new(entry,stage,Path.GetFileName(source),milliseconds));
+    }
     /// <summary>Explicitly verify the development compiler before a later cold Cook. Call only
     /// on this cooker's owner, for example during an idle development worker phase. Uses the
     /// ordinary full toolchain checks and counters; failures propagate normally. With an opt-in
@@ -77,6 +90,13 @@ public sealed partial class ShaderDevelopmentCooker
     private void PublishPersistent(string family, string key, Dictionary<string, byte[]> files)
     {
         if (persistentCache is null) return;
+        var oversized = files.Where(p => p.Value.Length > CacheBudget.FileBytes).OrderByDescending(p => p.Value.Length).FirstOrDefault();
+        if (oversized.Key is not null)
+        {
+            PersistentCacheWriteFailures++; PersistentCacheOversizeWrites++;
+            PersistentCacheLastDiagnostic = $"AUTHORING_PERSISTENT_CACHE_FILE_LIMIT: {oversized.Key} requires {oversized.Value.Length} bytes; fileBytes={CacheBudget.FileBytes}. Explicitly select ShaderCookCacheBudget(fileBytes, entryBytes, memoryBytes, persistentBytes, memoryEntries, persistentEntries) with fileBytes >= {oversized.Value.Length}; SDK cook-game.ps1: -ShaderCacheFileBytes {oversized.Value.Length}.";
+            return;
+        }
         long start = Stopwatch.GetTimestamp();
         try { persistentCache.Publish(family, key, files); PersistentCacheWrites++; }
         catch (Exception error) when (ShaderCookDiskCache.CacheFailure(error))

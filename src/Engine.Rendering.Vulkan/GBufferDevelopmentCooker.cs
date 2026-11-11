@@ -58,7 +58,7 @@ public sealed partial class ShaderDevelopmentCooker
         return CookGBufferCore(fragment, vertex, layout, engineRoot, outputDirectory, cancellation, VerifyCompiler(engineRoot));
     }
     private static RenderGBufferPackage CookGBufferCore(ShaderProgram fragment, ShaderProgram vertex, RenderGBufferLayout layout,
-        string engineRoot, string outputDirectory, CancellationToken cancellation, string verifiedCompiler, Action? compilerStarted = null, Action<double>? compilerCompleted = null,
+        string engineRoot, string outputDirectory, CancellationToken cancellation, string verifiedCompiler, Action? compilerStarted = null, Action<double,string,string,string>? compilerCompleted = null,
         ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson)
     {
         cancellation.ThrowIfCancellationRequested(); MaterialShaderAuthoring.ValidateGBuffer(fragment, vertex, layout);

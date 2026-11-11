@@ -49,7 +49,7 @@ public sealed partial class ShaderDevelopmentCooker
     }
     public static RenderGBufferLightingPackage CookGBufferLightingToDirectory(ShaderProgram program, RenderGBufferLayout layout, string engineRoot, string outputDirectory, CancellationToken cancellation = default)
     { cancellation.ThrowIfCancellationRequested(); return CookGBufferLightingCore(program, layout, outputDirectory, cancellation, VerifyCompiler(engineRoot)); }
-    private static RenderGBufferLightingPackage CookGBufferLightingCore(ShaderProgram program, RenderGBufferLayout layout, string outputDirectory, CancellationToken cancellation, string compiler, Action? compilerStarted = null, Action<double>? compilerCompleted = null,
+    private static RenderGBufferLightingPackage CookGBufferLightingCore(ShaderProgram program, RenderGBufferLayout layout, string outputDirectory, CancellationToken cancellation, string compiler, Action? compilerStarted = null, Action<double,string,string,string>? compilerCompleted = null,
         ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson)
     {
         cancellation.ThrowIfCancellationRequested(); var generated = GBufferLightingShaderAuthoring.Generate(program); Require(generated);

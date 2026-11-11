@@ -174,7 +174,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         CancellationToken cancellation = default,bool packedBuffers=false)
     { cancellation.ThrowIfCancellationRequested(); return CookPostCore(program, kind, engineRoot, outputDirectory, cancellation, VerifyCompiler(engineRoot),packedBuffers:packedBuffers); }
     private static PostShaderPackage CookPostCore(ShaderProgram program, RenderShaderKind kind, string engineRoot, string outputDirectory,
-        CancellationToken cancellation, string verifiedCompiler, Action? compilerStarted = null, Action<double>? compilerCompleted = null,bool packedBuffers=false,
+        CancellationToken cancellation, string verifiedCompiler, Action? compilerStarted = null, Action<double,string,string,string>? compilerCompleted = null,bool packedBuffers=false,
         ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson, bool? scalarBuffers = null)
     {
         if (kind is not (RenderShaderKind.Color or RenderShaderKind.Compute or RenderShaderKind.Post)) throw new RenderContractException("AUTHORING_SHADER_KIND");
@@ -203,7 +203,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         string outputDirectory, CancellationToken cancellation = default)
     { cancellation.ThrowIfCancellationRequested(); return CookMaterialCore(fragment, vertex, engineRoot, outputDirectory, cancellation, VerifyCompiler(engineRoot)); }
     private static MaterialShaderPackage CookMaterialCore(ShaderProgram fragment, ShaderProgram vertex, string engineRoot,
-        string outputDirectory, CancellationToken cancellation, string verifiedCompiler,bool screenData=false, Action? compilerStarted = null, Action<double>? compilerCompleted = null,
+        string outputDirectory, CancellationToken cancellation, string verifiedCompiler,bool screenData=false, Action? compilerStarted = null, Action<double,string,string,string>? compilerCompleted = null,
         ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson)
     {
         cancellation.ThrowIfCancellationRequested(); MaterialShaderAuthoring.Validate(fragment, vertex);
@@ -269,7 +269,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         return (Encoding.UTF8.GetString(fixedBytes), Encoding.UTF8.GetString(hdrBytes));
     }
     private static void Compile(string compiler, string source, string binary, string entry, string stage, string logPath,
-        CancellationToken cancellation, Func<string, int, ShaderDiagnostic> diagnostic, string? reflectionOutput = null, Action? compilerStarted = null, Action<double>? compilerCompleted = null,
+        CancellationToken cancellation, Func<string, int, ShaderDiagnostic> diagnostic, string? reflectionOutput = null, Action? compilerStarted = null, Action<double,string,string,string>? compilerCompleted = null,
         ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson,int productMaximum=1048576)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -307,7 +307,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             int.TryParse(number, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int line);
             throw new ShaderBuildException(diagnostic(log.Length > 4096 ? log[..4096] : log, line));
         }
-        finally { compilerCompleted?.Invoke(clock.Elapsed.TotalMilliseconds); }
+        finally { compilerCompleted?.Invoke(clock.Elapsed.TotalMilliseconds,entry,stage,source); }
     }
     private static string HashFile(string path) {using var stream=File.OpenRead(path);return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));}
     public static string VerifyCompiler(string root)
