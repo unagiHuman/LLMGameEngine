@@ -1,9 +1,9 @@
 # Quickstart
 
-Create a generic playable skeleton (default):
+Use PowerShell 7 and set `$sdk` to the absolute path of your extracted SDK directory. Create a generic playable `game-skeleton` (default):
 
 ~~~powershell
-& ./EngineSdk/new-game.ps1 -Name MyGame # add -Physics for a rigid World
+& "$sdk/new-game.ps1" -Name MyGame # add -Physics for a rigid World
 Set-Location MyGame
 # Edit GameRules.cs: StateData, Step, Describe, Hud, Inspect. No host plumbing needed.
 $sdk = [IO.Path]::GetFullPath((Get-Content ./sdk-path.txt -Raw).Trim(), $PWD.Path)
@@ -26,13 +26,15 @@ The wrappers select fixed .NET 10.0.401. Build prints a new product directory; u
 
 For a real-window representative input check use -Script <input.json> -Frames 12 after registering window.InspectState = game.Inspect; see [input format](docs/window-input.md). Script receipts include actual send times and the current Inspect state after the final input plus the specified frame count. Smoke receipts certify the frame bound and normal exit.
 
-When an evaluation workspace supplies selfcheck.ps1, run its current-final-product check from that workspace:
+If a workspace supplies a formal self-check, see [workspace self-check](docs/evaluation-workspace.md).
 
-~~~powershell
-& 'C:/absolute/path/to/workspace/selfcheck.ps1'
-~~~
+## Find your next step
 
-It rebuilds and checks with that workspace's formal Runner/replay/GPU default and 30-second deadline. Timeout fails; selfcheck.json includes product SHA256, Build time and case stage times. A standalone generated game has no universal replay checker: use its own documented --self-test or the bounded launcher. Evaluation selfcheck remains advisory to the administrator's formal verdict.
+- **Iterate:** `browser-surface` supports `dev-game.ps1` and local `-ShaderIteration` Cook for narrow Reload cases. Default `game-skeleton` does not: rebuild it with `build-game.ps1` and restart; [setup and limits](docs/fast-edit-and-delivery.md).
+- **Render faster:** `game-skeleton` uses GPU1/FIFO by default and accepts `--gpu2` after shader and output paths. Timing, resolution, LOD and present choices depend on the renderer; [performance guide](docs/render-performance.md).
+- **Compose visuals:** discover water, shadow, tone mapping, FXAA, atmosphere, clouds and all distributed samples in [examples by purpose](docs/examples-by-purpose.md). Visual quality is not certified by an example.
+- **Investigate errors:** use `find-api.ps1 -Code` with a complete indexed diagnostic code; if it has no match, search the related type or guide. See [API discovery](docs/getting-started.md#public-api-entry-points).
+- **Deliver:** game-owned adapters and a matching receipt are required after NativeAOT Build; see the [distribution checklist](docs/distribution-checklist.md).
 
 Minimal public building blocks:
 
@@ -58,4 +60,4 @@ Keep Code and full Message/advice. Validate candidates before adoption and retai
 
 [Getting started](docs/getting-started.md) · [Complete generic setup](docs/api-authoring.md) · [Physics preview](docs/physics-preview.md) · [Text / input preflight](docs/text-input-preflight.md) · [Run receipts](docs/run-receipts.md)
 
-Daily edit/capture, exact Cook-generation reuse, reload prerequisites and full delivery checks: see [Fast edit and full delivery](docs/getting-started.md#fast-edit-and-full-delivery). Daily Build/check results are not release receipts. Scene budgets: [device-budget example](examples/device-budget/README.md).
+Daily edit/capture, exact Cook-generation reuse, reload prerequisites and full delivery checks: see [Fast edit and full delivery](docs/fast-edit-and-delivery.md). Daily Build/check results are not release receipts. Scene budgets: [device-budget example](examples/device-budget/README.md).

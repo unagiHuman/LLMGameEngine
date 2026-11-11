@@ -12,4 +12,4 @@ The water uses same-view donor depth and colour, Beer-Lambert absorption and sca
 
 The common-plan WebGPU preflight rejects this sample's `WindowsDeferred` profile with `TARGET_FEATURE_UNSUPPORTED` for `pass:target-bloom` / `bloom-v1`. A diagnostic profile explicitly excluding Bloom passes the dry feature and scene checks. The SDK `surface-game` Cook rejects that plan with `GAME_COOK_PLAN_UNSUPPORTED`: its current adapter requires a StandardHalf GBuffer, a first GBuffer lighting pass, a final tone pass and named materials. The FFT compute-first plan does not satisfy this narrower contract. Browser compile, launch and image therefore remain unverified.
 
-Discover symbols with `find-api.ps1 -Type OceanFftAuthoring` or `-Code WATER_BACKGROUND_EXCLUSION_REQUIRED`. See the visual parts section of `docs/getting-started.md` for other effects. The sample does not use tidal-cove code or internal engine APIs.
+Discover symbols with `find-api.ps1 -Type OceanFftAuthoring` or `-Code WATER_BACKGROUND_EXCLUSION_REQUIRED`. See [visual building blocks](../../docs/visual-building-blocks.md) for other effects. The sample uses public engine APIs.

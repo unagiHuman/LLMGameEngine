@@ -1,3 +1,9 @@
+2026-11-11：[SDK の入口・区切り1c](../engine-sdk-entry-docs-progress.md#区切り1c)。診断索引35→68、template・性能・配布の入口を整備。実 SDK の検索・代表実行と既存検査の失敗は共通rootの専用報告を参照、engineへのmerge・push・SDK公開なし。
+
+2026-11-11：[SDK の入口・区切り1b](../engine-sdk-entry-docs-progress.md#区切り1b)。変更前の文書容量超過・旧 SDK との署名差を再現し、formal 準備は候補と変更前で各成功。前回失敗の原因は未確定。条件・原本は共通rootの専用報告を参照、engineへのmerge・push・SDK公開なし。
+
+2026-11-11：[SDK の入口・区切り1](../engine-sdk-entry-docs-progress.md)。QUICKSTART の目的別案内、全作例の一覧と既存の文書容量内への整理。実行結果は共通rootの専用報告を参照、engineへのmerge・push・SDK公開なし。
+
 2026-11-11：[第2回統合 R2](../engine-round2-integration-progress.md)。初回 restore の lock 生成と後続変更検出を両立。実行・統合・公開の結果と制約は共通rootのR2報告を参照。
 
 2026-11-11：[第2回統合 R1](../engine-round2-integration-progress.md)。build-speed、GPU2、visual-parts `c73d257` を隔離 branch へ順次統合。FXAA／overlay／GPU2 と SDK 契約を合わせ、代表検証・失敗原本・残件を共通rootのR1報告に記録。engineへのmerge、push、SDK公開なし。

@@ -1,6 +1,6 @@
 # Getting started
 
-[GPU2 local-window presentation](gpu2-local-window.md) documents supported paths, diagnostics and lightweight timing. New `game-skeleton` games use synchronous GPU1/FIFO by default; pass `--gpu2` after the shader and output arguments of the built product to opt in. Previously generated games keep their existing code and defaults. Two heavy-scene pairs on an earlier build averaged 25.41–26.23 ms on GPU1 versus 18.56–19.31 ms on GPU2 for B, and 40.38–42.66 ms versus 23.76–24.80 ms for tidal-cove; one tidal GPU2 run overlapped another build. These numbers do not guarantee performance for your game. In three 30-second light-scene pairs on the final implementation, input-to-Present averaged 15.05–15.21 ms on GPU1 versus 33.29–33.78 ms on GPU2. This measures a host Present receipt, not physical input or scanout latency; the additional latency is why GPU2 is opt-in.
+[GPU2 local-window presentation](gpu2-local-window.md) explains supported paths, diagnostics and timing. New game-skeleton games use GPU1/FIFO by default and accept --gpu2 after shader and output paths; heavy workloads may benefit, while light scenes can incur additional input latency. Measure your own workload.
 
 [Start with the generic state-checkpoint example](../examples/state-checkpoint/README.md): one state connects Step → display → Inspect → Save/Load. [Window-free capture](../examples/offscreen-capture/README.md) reads that same state.
 
@@ -69,22 +69,7 @@ For typed primitive scenes, Engine.Gameplay.Scene.PrimitiveScene.Create(...).Bin
 
 ## Visual building blocks
 
-These public authoring components are explicit passes, not automatic scene effects. Search the SDK with `find-api.ps1 -Type <name>` or `-Code <diagnostic>`; inspect each target before assuming support. The authoring catalog's `--shader catalog --layer visual` lists focused visual entries; select an ID for its complete example and diagnostics. [Coastal water parts](../examples/coastal-water/README.md) shows `CoastalWaterPreset.BuildGeometry`, FFT, runup, film and surface calls. `ShaderGraphBuilder.DeclareWorldPosition` is an author assertion for already-world numerical coordinates; it does not transform View or local coordinates, and rejects existing non-numeric meanings. For coastal composition the numerical height and tangents must already describe absolute world Y and world X/Z derivatives; a transformed position alone is insufficient.
-
-```csharp
-// c is the RenderAuthoringComposer; view and donor belong to its same deferred view.
-var ocean = OceanFftAuthoring.Build(new OceanFftSettings());
-var water = WaterSurfaceAuthoring.Build(c, view, donor, "water");
-var skyColor = AtmosphereSkyAuthoring.Build(c, view, view.Color, "sky", sky, new AtmosphereSolarDiscSettings()).Output;
-var clouds = VolumetricCloudAuthoring.Build(c, view, "cloud", new VolumetricCloudOptions());
-var fog = VolumeFogAuthoring.Build(c, view, "fog", new VolumeFogOptions());
-var bloom = MultiScaleBloomAuthoring.Build(c, "bloom", view.Color);
-var jitter = CameraJitter.Halton8(frameIndex);
-```
-
-These are independent minimal calls, not a connected pipeline: use the previous linear HDR output as the next input. The water donor must exclude water (`WATER_BACKGROUND_EXCLUSION_REQUIRED`); scene reflection also requires the same registered view (`WATER_REFLECTION_SAME_VIEW_LAYER_REQUIRED`). Caustics needs current wave height and derivatives plus receiver and sun data (`WATER_CAUSTICS_MEANING`). Sky, cloud and fog require same-owner inputs (`COLOR_PLAN_OWNER`); bloom requires linear HDR (`MULTISCALE_BLOOM_COLOR_SPACE`). FFT sizes outside 8/16/32/64/128/256 fail `OCEAN_FFT_RESOLUTION`. Cloud, fog and bloom each need explicitly connected resources and appropriate capacity.
-
-For FXAA, `RenderPipelineSettings.Fxaa` controls the built-in explicit-pipeline path; the existing default is false. For direct `ForwardRenderer.CreateDefault`, opt in separately by setting `ForwardShaderPaths.DefaultFxaaCompute` to this SDK's `shaders/forward-fxaa.comp.spv`. A null path keeps the original graph. The opt-in filters the encoded Forward image including legacy UI rectangles, then draws an explicitly configured image/text UI overlay afterwards; it needs a graphics+compute queue. The fixed shader hash is checked. `RenderTargetProfile.WindowsStandard` and `WindowsDeferred` include `fxaa-v1` for profile composition. TAA is not a profile selection: `TemporalAntiAliasing.Resolve` and `CameraJitter.Halton8` are low-level pieces, requiring declared color/depth History, motion and reset behavior. Enabling `taa-v1` in a profile is rejected with `TARGET_IMPLEMENTATION_UNSUPPORTED`; requiring it without enabling a supported implementation yields `TARGET_REQUIREMENT_UNSATISFIED`. Jitter alone is not TAA. These statements do not certify WebGPU or a particular device.
+See [visual authoring and FXAA](visual-building-blocks.md) and the [examples by purpose](examples-by-purpose.md).
 
 ## State and checkpoint example
 
@@ -159,39 +144,4 @@ See [Run failure receipts and rebuild](run-receipts.md).
 
 ## Fast edit and full delivery
 
-For a browser-surface game, use `build-game.ps1 -Project <game> -Runtime CoreCLR -PreviousCookedDirectory <accepted-render-generation>` for daily edits, then run/capture the new product. The SDK re-exports current authoring declarations before checking the previous generation; a mismatch, unrecognized generation, SDK/tool/device change or damaged product runs a new Cook. Its sibling `.cook-reuse.json` is an acceleration receipt, not a release receipt. Use a new output directory every time. `-CookedDirectory` is a distinct explicit pre-cooked input and cannot be combined with `-PreviousCookedDirectory`.
-
-For a shader/scene-only change use `cook-game.ps1 -Project <game> -OutputDirectory <new-generation> -PreviousCookedDirectory <accepted-generation>`. `--reload <generation>` / R is implemented by the browser-surface Windows host; a custom host must implement the same contract. Scene/device budgets and diagnostic entry: `examples/device-budget/README.md` and `find-api.ps1 -Type Engine.Rendering.RenderBudgetPolicy`. A `GAME_COOK_REUSE_MISS` is a safe re-Cook, while `SHADER_OUTPUT_EXISTS` asks for a new generation path.
-
-The browser-surface template also has an explicit local trial host: `dev-game.ps1 -Project <game> -SessionDirectory <new-directory>`. Send one JSON line on stdin, for example `{"command":"update","capture":"C:/path/new.png"}`; `{"command":"stop"}` ends the session. It does not watch files. The trial Cook uses iteration shaders. A matching change to the emission literal in the otherwise unmodified generated `SurfaceRecipe.cs`, or a change to `plan.json` / `scene.json` in an explicit `-AuthoringDirectory`, is cooked and passed to the existing candidate Reload. A generated Cook contains a `plan.json` and `scene.json` that can be copied to a separate authoring directory. The live host owns its camera and sphere LOD; changing those fields in the document is refused with `GAME_DEV_REBUILD_REQUIRED` instead of silently ignoring them. `-FixedTick 10` fixes the draw tick for repeatable local captures. All other source changes produce `GAME_DEV_REBUILD_REQUIRED`, rebuild, and restart. The generated desktop restart restores its camera, tick and desktop scene switches; it does not restore arbitrary game state or GPU History. A custom game's host needs its own integration. Failed candidates leave the accepted generation in use. Development products omit the product receipt and cannot be used through `run-game.ps1` as release products. This local workflow does not replace Release, NativeAOT, verification or packaging.
-
-When a complete generation cannot be reused, browser-surface Cook uses the game's `.cache/shader/native` persistent shader cache with the unchanged compatibility `ShaderCookCacheBudget` and `.cache/shader/web` with the existing WebGPU cache policy. `GAME_SHADER_CACHE_NATIVE` and `GAME_SHADER_CACHE_WEB` report validated hits, misses, rejected entries and compiler starts. Corrupt entries are rejected and recompiled; the previous accepted render generation is not replaced. For an uncached comparison, use `cook-game.ps1 -NoShaderCache` without `-PreviousCookedDirectory`. The WebGPU cache retains its existing per-artifact checks but currently has no aggregate retention budget or automatic eviction; its game-owned cache directory can grow as shader content changes.
-
-Daily `check-game.ps1` / Build or capture `summary.json` is not a distribution receipt. For delivery, publish NativeAOT and run the game's complete verification and archive checks, including the original audit, input and post-ZIP comparisons; do not use daily checks as a substitute. A game must supply its own full validation and packaging scripts; for Coastal Shallows these are `build-product.ps1`, `verify.ps1`, and `package-zip.ps1`. This SDK does not certify arbitrary game-specific validation.
-
-`package-game.ps1 -ProductDirectory <product> -Receipt <receipt> -OutputZip <new-zip> -FullValidationScript <adapter.ps1> -PackageVerificationScript <adapter.ps1>` is a distribution entry. It rejects daily receipts before either adapter runs. It requires a game-owned receipt with `receiptKind: distribution-validation`, `distributionValidated: true`, `status: passed` and the matching absolute `productDirectory`, followed by both mandatory game-owned adapters. The full-validation adapter receives `-ProductDirectory`; the package adapter receives `-ProductDirectory` and `-OutputZip`. Each adapter must exit nonzero for every failed original audit, input, archive or post-ZIP test. Existing game scripts may need adapters that inspect their result JSON as well as exit codes; for example, Coastal Shallows' scripts write pass fields and cannot be treated as passing solely on exit code. Receipt fields are not a security signature or a substitute for those checks; the SDK does not create a general distribution receipt.
-
-For local Shader trials, `cook-game.ps1 -ShaderIteration` selects Slang `-O0`; the normal default remains `-O2`. `build-game.ps1 -ShaderIteration` performs a local CoreCLR Debug build and Cook. C# authoring can explicitly construct `ShaderDevelopmentCooker` with `ShaderCookProfile.Iteration`. Iteration Shader bytes carry a marker, use separate cache keys, and report `GAME_SHADER_ITERATION_ACTIVE` when read by Vulkan or WebGPU. `GAME_SHADER_ITERATION_NOT_RELEASABLE` rejects marked Shader products at Release/NativeAOT build, full verification and distribution/archive entry points. Use `verify-game.ps1 -ProductDirectory <product> -FullValidationScript <adapter.ps1>` for the full game-owned verification with this guard; it still runs the entire supplied adapter. These scans identify SPIR-V, marked WGSL, DPV and TPB bytes in the checked directory or ZIP even when a custom game renames the file; they do not replace the game's original checks or its runtime resource budgets.
-
-Browser-surface Cook keeps its exporter compiler intermediates under the game's `.cache/render.work/exporter`. The exporter still executes for every generation and remains the authority for Plan and Scene. Its input file bytes are hashed before and after Build; changed inputs force a rebuild even when their modification time is unchanged. `ENGINE_BUILD_TIMING=1` prints optional Build and Cook stage durations for diagnosis.
-
-The wrapper keeps compatibility, explicit-budget, iteration, and iteration-with-budget Shader caches in separate directories. If an older SDK left budget namespaces under the compatibility cache, `GAME_SHADER_CACHE_NAMESPACE_SPLIT` reports a one-time cold compatibility cache in a separate directory; the old cache is retained. This avoids repeated cache publication rejection without changing any cache budget or validation.
-
-Cook diagnostics: `ShaderDevelopmentCooker.CacheHits` counts in-process memory hits; `PersistentCacheHits`, `PersistentCacheMisses`, `PersistentCacheWriteFailures` and `PersistentCacheLastDiagnostic` report the separate disk cache. `InspectCpuWork()` also reports compiler starts and time. Compatibility disk-cache files are bounded to 1 MiB each; a larger product is cooked normally when it cannot be cached. An explicitly budgeted `ShaderCookCacheBudget` can be selected when the game's declared limits allow it; it does not alter the compatibility default or skip product validation.
-
-For `cook-game.ps1`, select an explicit per-file native cache budget with `-ShaderCacheFileBytes 2097152`; the entry, memory and persistent budgets remain the compatibility values. Invalid combinations fail with `AUTHORING_CACHE_BUDGET_POLICY`. A file larger than the selected budget produces `AUTHORING_PERSISTENT_CACHE_FILE_LIMIT` with its required bytes and an example; the successfully cooked product remains owned even when cache publication fails. `GAME_SHADER_CACHE_NATIVE` distinguishes in-memory hits, persistent hits/misses and oversize writes. `CacheHits` on an authoring result retains its existing in-memory meaning; `PersistentCacheHits`, `PersistentCacheMisses`, `PersistentCacheOversizeWrites`, and `PersistentCacheOversizeDiagnostic` report the separate disk activity for that job.
-
-For example, a game that explicitly accepts up to 2 MiB per cache file can opt in without changing the compatibility default:
-
-```csharp
-var cacheBudget = new ShaderCookCacheBudget(
-    fileBytes: 2 * 1024 * 1024, entryBytes: 32L << 20,
-    memoryBytes: 64L << 20, persistentBytes: 256L << 20,
-    memoryEntries: 32, persistentEntries: 256);
-using var cooker = new ShaderDevelopmentCooker(engineRoot, newCookDirectory,
-    persistentCacheDirectory, ShaderCookReflectionEncoding.CompilerJson, cacheBudget);
-```
-
-Use a new Cook output directory for each generation and a persistent cache directory owned by the game. Explicit budgets can retire old cache entries; returned products keep their ownership. The file, entry, memory and disk budgets must satisfy `ShaderCookCacheBudget`'s validation, and this only allows caching a larger product; it does not change Shader input or device limits.
-
-`GAME_COOK_REUSE_KEY` reports the previous and current component hashes (not their underlying values). Receipts from before component diagnostics have no component hashes and conservatively cause a new Cook.
+See [fast edit, Reload and delivery](fast-edit-and-delivery.md).
