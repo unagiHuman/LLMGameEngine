@@ -1,0 +1,4 @@
+. C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/engine-build-speed/stage2b/common.ps1
+Set-Location C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/engine-iteration
+Measure-Process 'profile-generator-build-v3' $dotnet @('build','src/Engine.Gameplay.SdkGenerator/Engine.Gameplay.SdkGenerator.csproj','-c','Release','-r','win-x64','--no-restore','-p:PublishAot=true','-p:UseSharedCompilation=false','-m:1','-nr:false','-o','artifacts/build-speed-stage2b-generator-profile')
+Measure-Process 'profile-tool-build-v4' $dotnet @('build','src/Engine.Rendering.WebGpu.Tool/Engine.Rendering.WebGpu.Tool.csproj','-c','Release','--artifacts-path',(Join-Path $stage 'profile-tool-products'),'-p:PublishAot=false','-p:NuGetAudit=false','-m:1','-nr:false','-p:UseSharedCompilation=false','-p:NuGetLockFilePath=packages.webgpu-cook.lock.json','-p:RestoreLockedMode=true')

@@ -21,6 +21,8 @@ public sealed class WebGpuShaderCooker : IDisposable
     private readonly string backend;
     private readonly string options;
     private readonly string bridgeSha256;
+    private readonly bool shaderIteration;
+    private const string IterationComment = "// engine.shader-iteration\n";
     private readonly bool enableImageFilterTiling;
     private readonly bool enableZeroIntervalReuse;
     private readonly bool enableSampleSpecialization;
@@ -37,11 +39,13 @@ public sealed class WebGpuShaderCooker : IDisposable
 
     public WebGpuShaderCooker(string compilerPath, string cacheDirectory, string? nativeBridgePath = null,
         bool enableImageFilterTiling = false, bool enableZeroIntervalReuse = false, bool enableSampleSpecialization = true,
-        int fixedFieldDownsampleLevel = 0)
+        int fixedFieldDownsampleLevel = 0, bool shaderIteration = false)
     {
         var initialization = Stopwatch.StartNew();
         this.compilerPath = Path.GetFullPath(compilerPath);
         this.cacheDirectory = Path.GetFullPath(cacheDirectory);
+        if(shaderIteration && nativeBridgePath is not null) throw Fail("WEBGPU_SHADER_ITERATION_BACKEND", "Iteration requires the CLI compiler backend.");
+        this.shaderIteration=shaderIteration;
         this.enableImageFilterTiling = enableImageFilterTiling;
         this.enableZeroIntervalReuse = enableZeroIntervalReuse;
         this.enableSampleSpecialization = enableSampleSpecialization;
@@ -53,7 +57,7 @@ public sealed class WebGpuShaderCooker : IDisposable
         string compilerDirectory = Path.GetDirectoryName(this.compilerPath)!;
         string[] files = compilerFiles = CompilerFiles(this.compilerPath);
         backend = nativeBridgePath is null ? "slang-cli" : "slang-native-api";
-        options = nativeBridgePath is null ? "wgsl;-O2;slangc-default-column-major" : NativeSlangCompiler.Options;
+        options = nativeBridgePath is null ? (shaderIteration?"wgsl;-O0;slangc-default-column-major;iteration-v1":"wgsl;-O2;slangc-default-column-major") : NativeSlangCompiler.Options;
         bridgeSha256 = nativeBridgePath is null ? "" : Hash(File.ReadAllBytes(Path.GetFullPath(nativeBridgePath)));
         toolFiles = files.Concat(nativeBridgePath is null ? [] : new[] { Path.GetFullPath(nativeBridgePath), Path.GetFullPath(Path.Combine(compilerDirectory, "../include/slang.h")) })
             .Select(f => { var info = new FileInfo(f); return (f, info.Length, info.LastWriteTimeUtc); }).ToArray();
@@ -370,8 +374,9 @@ public sealed class WebGpuShaderCooker : IDisposable
             throw Fail("WEBGPU_OUTPUT_BOUNDS", "Compiler output exceeds the owned artifact size bound.");
         string rawSha = Hash(wgslBytes);
         await File.WriteAllBytesAsync(Path.Combine(candidate, "slang-output.wgsl"), wgslBytes, token);
-        string wgsl = WebGpuShaderOutput.Lower(Utf8.GetString(wgslBytes), request.UnifyComputeValidationMask), reflection = Utf8.GetString(reflectionBytes);
+        string wgsl = (shaderIteration?IterationComment:"")+WebGpuShaderOutput.Lower(Utf8.GetString(wgslBytes), request.UnifyComputeValidationMask), reflection = Utf8.GetString(reflectionBytes);
         wgslBytes = Utf8.GetBytes(wgsl);
+        if(wgslBytes.Length>4194304) throw Fail("WEBGPU_OUTPUT_BOUNDS", "Iteration marker exceeds the owned artifact size bound.");
         await File.WriteAllBytesAsync(wgslPath, wgslBytes, token);
         var abi = WebGpuShaderAbi.Inspect(wgsl, reflection, request);
         var manifest = new WebGpuShaderManifest(1, "wgsl", request.Profile, request.BindingAbi, key,
@@ -420,7 +425,7 @@ public sealed class WebGpuShaderCooker : IDisposable
             RedirectStandardOutput = true, RedirectStandardError = true
         };
         foreach (string argument in new[] { request.SourceName, "-I", ".", "-target", "wgsl", "-entry", request.EntryPoint,
-            "-stage", request.Stage.ToString().ToLowerInvariant(), "-O2", "-o", wgslPath, "-reflection-json", reflectionPath })
+            "-stage", request.Stage.ToString().ToLowerInvariant(), shaderIteration?"-O0":"-O2", "-o", wgslPath, "-reflection-json", reflectionPath })
             infoStart.ArgumentList.Add(argument);
         using Process process = Process.Start(infoStart) ?? throw Fail("WEBGPU_COMPILER_START", "Slang failed to start.");
         Task<string> stdout = process.StandardOutput.ReadToEndAsync(token);
@@ -481,7 +486,7 @@ public sealed class WebGpuShaderCooker : IDisposable
             byte[] wgslBytes = File.ReadAllBytes(wgslPath), reflectionBytes = File.ReadAllBytes(reflectionPath);
             if (Hash(wgslBytes) != manifest.WgslSha256 || Hash(reflectionBytes) != manifest.ReflectionSha256) return null;
             byte[] rawBytes = File.ReadAllBytes(rawPath);
-            if (Hash(rawBytes) != manifest.SlangWgslSha256 || !Utf8.GetBytes(WebGpuShaderOutput.Lower(Utf8.GetString(rawBytes), request.UnifyComputeValidationMask)).SequenceEqual(wgslBytes)) return null;
+            if (Hash(rawBytes) != manifest.SlangWgslSha256 || !Utf8.GetBytes((shaderIteration?IterationComment:"")+WebGpuShaderOutput.Lower(Utf8.GetString(rawBytes), request.UnifyComputeValidationMask)).SequenceEqual(wgslBytes)) return null;
             string wgsl = Utf8.GetString(wgslBytes), reflection = Utf8.GetString(reflectionBytes);
             var abi = WebGpuShaderAbi.Inspect(wgsl, reflection, request);
             if (manifest.Bindings is null || !manifest.Bindings.SequenceEqual(abi.Bindings) ||

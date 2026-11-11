@@ -217,6 +217,11 @@ public sealed partial class RenderAuthoringComposer
 public sealed record RenderAuthoringBuildResult(bool Succeeded, ColorPipelinePlan? Plan, MaterialProgramLibrary? MaterialPrograms,
     RenderingAuthoringDiagnostic[] Diagnostics, int CookCount, int CacheHits)
 {
+    /// <summary>CacheHits is the existing in-memory count. These fields report this job's persistent cache activity separately.</summary>
+    public int PersistentCacheHits { get; init; }
+    public int PersistentCacheMisses { get; init; }
+    public int PersistentCacheOversizeWrites { get; init; }
+    public string? PersistentCacheOversizeDiagnostic { get; init; }
     /// <summary>CPU wall time. Inspection is nested inside Compose; never add it twice.</summary>
     public RenderAuthoringCpuTiming? CpuTiming { get; init; }
     /// <summary>Development diagnostics captured before Cook; independent of Plan/IR serialization.</summary>
@@ -250,6 +255,7 @@ public sealed partial class RenderAuthoringJob
         ShaderProgram? defaultSurface = null)
     {
         Own(); ArgumentNullException.ThrowIfNull(compose); int cooked = cooker.CookCount, hits = cooker.CacheHits;
+        int diskHits=cooker.PersistentCacheHits,diskMisses=cooker.PersistentCacheMisses,oversize=cooker.PersistentCacheOversizeWrites;
         var builder = new RenderAuthoringComposer(cooker, cancellation,defaultSurface);
         long begin = Stopwatch.GetTimestamp(), stage = begin;
         double composeMilliseconds = 0, targetMilliseconds = 0, libraryMilliseconds = 0;
@@ -257,7 +263,10 @@ public sealed partial class RenderAuthoringJob
         RenderAuthoringBuildResult Finish(RenderAuthoringBuildResult result)
         {
             long copyStart = Stopwatch.GetTimestamp();
-            var copied = result with { ShaderInspections = builder.ShaderInspections };
+            var copied = result with { ShaderInspections = builder.ShaderInspections,
+                PersistentCacheHits=cooker.PersistentCacheHits-diskHits,PersistentCacheMisses=cooker.PersistentCacheMisses-diskMisses,
+                PersistentCacheOversizeWrites=cooker.PersistentCacheOversizeWrites-oversize,
+                PersistentCacheOversizeDiagnostic=cooker.PersistentCacheOversizeWrites>oversize?cooker.PersistentCacheLastOversizeDiagnostic:null };
             double copiedMilliseconds = Stopwatch.GetElapsedTime(copyStart).TotalMilliseconds;
             return copied with { CpuTiming = new(composeMilliseconds, targetMilliseconds, libraryMilliseconds,
                 builder.InspectionTicks * 1000d / Stopwatch.Frequency, builder.InspectionCount,

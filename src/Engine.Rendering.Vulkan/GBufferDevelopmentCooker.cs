@@ -47,7 +47,7 @@ public sealed partial class ShaderDevelopmentCooker
         string output = Path.Combine(outputRoot, "cook-" + (++attempt).ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
         RenderGBufferPackage package;
         using (MeasureCpu(CookCpuStage.ColdCook))
-            package = CookGBufferCore(fragment, vertex, layout, engineRoot, output, cancellation, compiler, CompilerStarted, CompilerCompleted, ReflectionEncoding);
+            package = CookGBufferCore(fragment, vertex, layout, engineRoot, output, cancellation, compiler, CompilerStarted, CompilerCompleted, ReflectionEncoding,Profile);
         files = ExportCookProduct(package, p => p.ExportFiles()); Store(gBufferCache, key, files); PublishPersistent("gbuffer", key, files); CookCount++; return new(package, key, false);
     }
     public static RenderGBufferPackage CookGBufferToDirectory(ShaderProgram fragment, RenderGBufferLayout layout,
@@ -58,8 +58,8 @@ public sealed partial class ShaderDevelopmentCooker
         return CookGBufferCore(fragment, vertex, layout, engineRoot, outputDirectory, cancellation, VerifyCompiler(engineRoot));
     }
     private static RenderGBufferPackage CookGBufferCore(ShaderProgram fragment, ShaderProgram vertex, RenderGBufferLayout layout,
-        string engineRoot, string outputDirectory, CancellationToken cancellation, string verifiedCompiler, Action? compilerStarted = null, Action<double>? compilerCompleted = null,
-        ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson)
+        string engineRoot, string outputDirectory, CancellationToken cancellation, string verifiedCompiler, Action? compilerStarted = null, Action<double,string,string,string>? compilerCompleted = null,
+        ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson, ShaderCookProfile profile=ShaderCookProfile.Standard)
     {
         cancellation.ThrowIfCancellationRequested(); MaterialShaderAuthoring.ValidateGBuffer(fragment, vertex, layout);
         if(RenderGrassPopulation.IsMaterial(fragment)&&!RenderGrassPopulation.IsIdentityVertex(vertex))throw new RenderContractException("GRASS_POPULATION_VERTEX");
@@ -75,13 +75,13 @@ public sealed partial class ShaderDevelopmentCooker
         {
             string binary = Path.Combine(output, name + ".spv"), reflection = Path.Combine(output, name + ".reflection.json");
             Compile(verifiedCompiler, Path.Combine(output, "gbuffer.slang"), binary, entry, stage, Path.Combine(output, name + ".compiler.log"), cancellation,
-                (log, line) => { var origin = maps.FirstOrDefault(m => line >= m.GeneratedLineStart && line <= m.GeneratedLineEnd); return new("GBUFFER_COMPILER", "error", log, origin?.NodeId, origin?.Source, Hint: "Product=" + name + "; generatedLine=" + line); }, reflection, compilerStarted, compilerCompleted, reflectionEncoding,ShaderProductLimits.For(fragment,vertex));
+                (log, line) => { var origin = maps.FirstOrDefault(m => line >= m.GeneratedLineStart && line <= m.GeneratedLineEnd); return new("GBUFFER_COMPILER", "error", log, origin?.NodeId, origin?.Source, Hint: "Product=" + name + "; generatedLine=" + line); }, reflection, compilerStarted, compilerCompleted, reflectionEncoding,ShaderProductLimits.For(fragment,vertex),profile);
             products.Add(new(name, entry, stage, HashFile(binary), HashFile(reflection)));
         }
         bool grass=RenderGrassPopulation.IsMaterial(fragment);
         if(grass){Write("grass-compute.slang",RenderGrassPopulationShader.For(fragment));foreach(var (name,entry) in new[]{("grass-place","grassPlaceMain"),("grass-compact","grassCompactMain")}){
             string binary=Path.Combine(output,name+".spv"),reflection=Path.Combine(output,name+".reflection.json");
-            Compile(verifiedCompiler,Path.Combine(output,"grass-compute.slang"),binary,entry,"compute",Path.Combine(output,name+".compiler.log"),cancellation,(log,line)=>new("GRASS_COMPILER","error",log),reflection,compilerStarted,compilerCompleted,reflectionEncoding,ShaderProductLimits.For(fragment,vertex));
+            Compile(verifiedCompiler,Path.Combine(output,"grass-compute.slang"),binary,entry,"compute",Path.Combine(output,name+".compiler.log"),cancellation,(log,line)=>new("GRASS_COMPILER","error",log),reflection,compilerStarted,compilerCompleted,reflectionEncoding,ShaderProductLimits.For(fragment,vertex),profile);
             products.Add(new(name,entry,"compute",HashFile(binary),HashFile(reflection)));
         }}
         var manifest = new RenderGBufferManifest(grass?2:1, HashFile(verifiedCompiler), MaterialShaderAuthoring.AbiFor(fragment),

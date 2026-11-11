@@ -55,6 +55,7 @@ internal sealed record SpirvAsset(string Path, string Sha256, uint[] Words)
             i += count;
         }
         if (!entryFound) throw new InvalidDataException("SPIRV_ENTRY: required stage entry point main was not found.");
+        if(ShaderIterationMarker.Contains(bytes)) ShaderReleaseGuard.Found(provenance);
         return new(provenance, Convert.ToHexStringLower(SHA256.HashData(bytes)), words);
     }
 }

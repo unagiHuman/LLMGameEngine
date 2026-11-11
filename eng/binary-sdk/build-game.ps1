@@ -1,12 +1,17 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT','Wasm')][string]$Runtime='CoreCLR',
-      [string]$OutputDirectory,[string]$Dotnet,[string]$BinaryLog,[string]$EmsdkRoot,[string]$CookedDirectory,[string]$PreviousCookedDirectory)
+      [string]$OutputDirectory,[string]$Dotnet,[string]$BinaryLog,[string]$EmsdkRoot,[string]$CookedDirectory,[string]$PreviousCookedDirectory,[switch]$ShaderIteration,[switch]$Development,[string]$AuthoringDirectory)
 $ErrorActionPreference='Stop'
+$buildClock=[Diagnostics.Stopwatch]::StartNew();$buildMark=0.0
+function Write-BuildTiming([string]$name){if($env:ENGINE_BUILD_TIMING -eq '1'){$now=$buildClock.Elapsed.TotalMilliseconds;Write-Host ('GAME_BUILD_TIMING {0} {1:F3}ms' -f $name,($now-$script:buildMark));$script:buildMark=$now}}
 # Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $Runtime=if($Runtime -ieq 'NativeAOT'){'NativeAOT'}elseif($Runtime -ieq 'Wasm'){'Wasm'}else{'CoreCLR'}
 if($CookedDirectory -and $PreviousCookedDirectory){throw 'GAME_COOK_MODE: choose CookedDirectory or PreviousCookedDirectory, not both.'}
+if($ShaderIteration -and $Runtime -cne 'CoreCLR'){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: iteration only supports local CoreCLR builds.'}
+if($Development -and (-not $ShaderIteration -or $Runtime -cne 'CoreCLR')){throw 'GAME_DEVELOPMENT_REQUIRES_ITERATION: development builds require CoreCLR and ShaderIteration.'}
+if($AuthoringDirectory -and (-not $Development -or $CookedDirectory)){throw 'GAME_DEVELOPMENT_AUTHORING: AuthoringDirectory requires a development build with an internal Cook.'}
 $sdk=[IO.Path]::GetFullPath($PSScriptRoot)
 $projectPath=[IO.Path]::GetFullPath($Project)
 $isGameDirectory=[IO.Directory]::Exists($projectPath)
@@ -33,6 +38,7 @@ for($ancestor=$output;$ancestor;$ancestor=[IO.Path]::GetDirectoryName($ancestor)
 }
 $binding=$manifest.binarySdk
 if(-not $binding -or [IO.Path]::GetFullPath((Join-Path $gameRoot $binding.sdkRoot)) -ine $sdk){throw 'Game is not bound to this binary SDK.'}
+if($Development -and $binding.profileId -cne 'browser-surface-v1'){throw 'GAME_DEVELOPMENT_PROFILE: development builds require browser-surface-v1.'}
 if($Runtime -ceq 'Wasm' -and $binding.profileId -cnotin @('browser-host-v1','browser-scene-v1','browser-surface-v1')){throw 'This template has no WASM profile.'}
 if($Runtime -ceq 'Wasm'){
     . (Join-Path $sdk 'webgpu-environment.ps1')
@@ -44,19 +50,26 @@ if(-not $PSBoundParameters.ContainsKey('Dotnet')){
 }
 $aot=if($Runtime -ceq 'NativeAOT'){'true'}else{'false'}
 $oldLocation=Get-Location
+$oldReceipt=$env:ENGINE_BINARY_SDK_RECEIPT;$oldNonce=$env:ENGINE_BINARY_SDK_RECEIPT_NONCE
+$receipt=$output+'.sdk-receipt-'+[Guid]::NewGuid().ToString('N')+'.json'
 try{
     Set-Location -LiteralPath ([IO.Path]::GetDirectoryName($projectPath))
-    & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $sdk --profile $binding.profileId --manifest-sha256 $binding.manifestSha256
+    $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($receipt))
+    $env:ENGINE_BINARY_SDK_RECEIPT=$receipt;$env:ENGINE_BINARY_SDK_RECEIPT_NONCE=[Guid]::NewGuid().ToString('N')
+    & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $sdk --profile $binding.profileId --manifest-sha256 $binding.manifestSha256 --write-receipt $receipt
     if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+    Write-BuildTiming 'prepare-and-sdk-verify'
     if($binding.profileId -ceq 'browser-surface-v1'){
         if(-not $CookedDirectory){
             $CookedDirectory=$output+'.render'
-            $cookArgs=@{Project=$gameRoot;OutputDirectory=$CookedDirectory;Dotnet=$Dotnet};if($PreviousCookedDirectory){$cookArgs.PreviousCookedDirectory=$PreviousCookedDirectory}
+            $cookArgs=@{Project=$gameRoot;OutputDirectory=$CookedDirectory;Dotnet=$Dotnet};if($PreviousCookedDirectory){$cookArgs.PreviousCookedDirectory=$PreviousCookedDirectory};if($ShaderIteration){$cookArgs.ShaderIteration=$true};if($AuthoringDirectory){$cookArgs.AuthoringDirectory=$AuthoringDirectory}
             & (Join-Path $sdk 'cook-game.ps1') @cookArgs
             if(-not $?){throw 'Game Cook failed'}
+            Write-BuildTiming 'cook-wrapper'
         }
         $CookedDirectory=[IO.Path]::GetFullPath($CookedDirectory)
         if(-not(Test-Path -LiteralPath (Join-Path $CookedDirectory 'reload.json'))){throw 'Complete Cook generation required'}
+        if(-not $ShaderIteration){& $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-release-shaders $CookedDirectory;if($LASTEXITCODE-ne0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: cooked Shader scan failed.'}}
     }
     $rid=if($Runtime -ceq 'Wasm'){'browser-wasm'}else{'win-x64'}
     $arguments=@('restore',$projectPath,'-r',$rid,('-p:RuntimeIdentifier='+$rid),('-p:PublishAot='+$aot),'--configfile',(Join-Path $sdk 'NuGet.Config'),'-p:NuGetAudit=false')
@@ -64,26 +77,38 @@ try{
     if(Test-Path -LiteralPath (Join-Path ([IO.Path]::GetDirectoryName($projectPath)) $lockName)){$arguments+='--locked-mode'}
     & $Dotnet @arguments
     if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+    Write-BuildTiming 'restore'
     $command=if($Runtime -in @('NativeAOT','Wasm')){'publish'}else{'build'}
-    $buildArguments=@($command,$projectPath,'-c','Release','-r',$rid,'--no-restore',('-p:PublishAot='+$aot),'-o',$output,'-m:1','-nr:false','-p:UseSharedCompilation=false')
+    $configuration=if($ShaderIteration){'Debug'}else{'Release'}
+    $buildArguments=@($command,$projectPath,'-c',$configuration,'-r',$rid,'--no-restore',('-p:PublishAot='+$aot),'-o',$output,'-m:1','-nr:false','-p:UseSharedCompilation=false')
     if($BinaryLog){$buildArguments+=('-bl:'+$BinaryLog+';ProjectImports=None')}
     . (Join-Path $sdk 'game-product.ps1')
     $sourceBefore=Get-GameSourceFingerprint $gameRoot
+    Write-BuildTiming 'source-hash-before'
     & $Dotnet @buildArguments
     $buildExit=$LASTEXITCODE
+    Write-BuildTiming 'compile'
     if($buildExit -eq 0){
-        if($binding.profileId -ceq 'browser-surface-v1'){Copy-Item -LiteralPath $CookedDirectory -Destination (Join-Path $output 'render') -Recurse}
+        if($binding.profileId -ceq 'browser-surface-v1' -and -not $Development){Copy-Item -LiteralPath $CookedDirectory -Destination (Join-Path $output 'render') -Recurse}
+        Write-BuildTiming 'copy-render'
         if($Runtime -ceq 'Wasm'){
             & (Join-Path $sdk 'publish-browser-game.ps1') -Project $gameRoot -Product $output -OutputDirectory (Join-Path $output 'site')
             if(-not $?){throw 'Browser publication failed'}
         }
         $sourceAfter=Get-GameSourceFingerprint $gameRoot
+        Write-BuildTiming 'source-hash-after'
         if($sourceBefore -cne $sourceAfter){throw 'GAME_PRODUCT_SOURCE_CHANGED: rebuild from stable game inputs.'}
-        [ordered]@{schemaVersion=1;receiptKind='build-product';distributionValidated=$false;gameName=$gameName;runtime=$Runtime;profile=$binding.profileId;
+        if(-not $Development){[ordered]@{schemaVersion=1;receiptKind='build-product';distributionValidated=$false;gameName=$gameName;runtime=$Runtime;profile=$binding.profileId;
             sdkManifestSha256=$binding.manifestSha256;sourceFingerprint=$sourceAfter;
             files=@(Get-GameProductFiles $output)} | ConvertTo-Json -Depth 6 |
-            Set-Content -LiteralPath (Join-Path $output 'game-product.json') -Encoding utf8
+            Set-Content -LiteralPath (Join-Path $output 'game-product.json') -Encoding utf8}
+        else{Write-Host 'GAME_DEVELOPMENT_NOT_RELEASABLE: no product receipt; launch only through the development host.'}
+        Write-BuildTiming 'product-inventory'
         Write-Host "Game products: $output"
     }
     exit $buildExit
-}finally{Set-Location -LiteralPath $oldLocation.Path}
+}finally{
+    if(Test-Path -LiteralPath $receipt){Remove-Item -LiteralPath $receipt}
+    $env:ENGINE_BINARY_SDK_RECEIPT=$oldReceipt;$env:ENGINE_BINARY_SDK_RECEIPT_NONCE=$oldNonce
+    Set-Location -LiteralPath $oldLocation.Path
+}
