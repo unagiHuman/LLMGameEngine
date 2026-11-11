@@ -1,3 +1,5 @@
+2026-11-11：[第2回統合 R2](../engine-round2-integration-progress.md)。初回 restore の lock 生成と後続変更検出を両立。実行・統合・公開の結果と制約は共通rootのR2報告を参照。
+
 2026-11-11：[第2回統合 R1](../engine-round2-integration-progress.md)。build-speed、GPU2、visual-parts `c73d257` を隔離 branch へ順次統合。FXAA／overlay／GPU2 と SDK 契約を合わせ、代表検証・失敗原本・残件を共通rootのR1報告に記録。engineへのmerge、push、SDK公開なし。
 
 2026-11-11：[速度と標準部品の統合](../engine-speed-parts-integration-progress.md)。cache・Cook再利用・日常／配布入口の代表計測とB完全検証を記録。深いパスのNativeAOT失敗と短いパスの診断、反映・公開結果は共通rootのI2／I3報告を参照。

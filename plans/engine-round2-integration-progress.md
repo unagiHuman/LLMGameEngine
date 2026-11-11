@@ -10,5 +10,11 @@ Forward の FXAA 出力に明示 overlay を重ねた後、GPU2 の共有 public
 
 ## Backlog
 
-- 新規 `browser-surface` から直接 `dev-game.ps1` を初回起動すると、restore による `packages.binary-coreclr.lock.json` の新規生成を入力変更とみなして `GAME_DEV_INPUT_CHANGED` で止まった。生成済み lock file がある新規 session では Reload と失敗候補後の旧世代保持を確認した。初回 restore と入力安定性検査を安全に両立する修正は未実装。初回失敗を成功結果で置き換えず報告に残す。
+- R1 時点では、新規 `browser-surface` の初回 restore による `packages.binary-coreclr.lock.json` 生成を入力変更とみなして `GAME_DEV_INPUT_CHANGED` で止まった。生成済み lock file がある新規 session では Reload と失敗候補後の旧世代保持を確認した。初回失敗を成功結果で置き換えず報告に残す。初回起動は R2 で修正した。
 - R1 はローカル統合と限定確認である。engine への merge、push、SDK 公開、実 device loss、present-wait 非対応 device、長時間性能・自然画質の受理はこの段階に含まない。
+
+## R2：初回起動の修正と反映
+
+新規 game の初回 restore に限り、開始時に存在しなかった CoreCLR lock file の生成を初期入力に取り込む。それ以外の変更は従来どおり検出し、確立後の lock file も fingerprint に含める。非公開 SDK の新規 game で初回起動、Shader Reload、lock file 変更の検出と再起動を確認した。engine の統合・公開 SDK の確認結果と R1 の失敗原本は共通 root の `artifacts/engine-round2-integration/R2/report.md` を参照。
+
+実 device loss、present-wait 非対応 device、B の Reload 接続、一般の C# Shader の Reload、ロジック再起動時間、弱いコースティクス、WebGPU の沿岸作例は継続する。

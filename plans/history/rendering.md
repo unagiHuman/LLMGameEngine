@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-11：[第2回統合 R2](../engine-round2-integration-progress.md)。見た目部品は `c73d257` まで統合。FXAA・overlay と公開 SDK 作例の代表確認は共通rootのR2報告を参照。コースティクスの弱さ・WebGPU沿岸作例と画質は継続。
+
 2026-11-11：[標準部品と速度の統合](../engine-standard-parts-profile-tonemap-progress.md)。既定画像を保持しB近景境界はpackageに追随すると確認、原因と画質は未受理。反映・公開は共通rootのI3報告を参照。
 
 2026-11-11：[速度と標準部品の統合 I2](../engine-speed-parts-integration-progress.md)。B／tidal-cove の単回描画・試行時間と配布検証を記録。B旧GPU2非対応、事前負荷の一部欠測・NativeAOT長パス失敗・ZIP fixture失敗を保持、60FPS・画質未受理。

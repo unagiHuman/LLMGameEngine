@@ -1,5 +1,7 @@
 # GPU2 を既定ゲームへ：進捗
 
+2026-11-11：第2回統合 R2。区切り5の判断どおり template は GPU1 既定、GPU2 は `--gpu2` 明示。FXAA／overlay と統合し、代表確認と engine 反映・公開 SDK の証拠は共通 root の `artifacts/engine-round2-integration/R2/report.md` を参照。実 device loss、present-wait 非対応 device、長時間の入力・tail 性能は継続。
+
 ## 2026-11-11：区切り1、調査・設計
 
 `origin/engine` `e4fba5d` から `codex/gpu2-default` を作成。既定 skeleton は同期 Forward で非空の文字 overlay を持ち、現行 GPU2 は fused Deferred shared presentation のみ、overlay も明示拒否する。Forward の描画意味を保った GPU2 と frame 別 overlay を推奨し、FIFO／mailbox／immediate の明示選択、失敗時の旧版保持、既定化に必要な画像・資源・性能確認を設計した。方向光 shadow は光方向が既存 layout に固定され、移動方向への拡張は別作業。詳細・選択肢・既存の単回測定の制限は共通 root の `artifacts/engine-gpu2-default/stage1/report.md`。
