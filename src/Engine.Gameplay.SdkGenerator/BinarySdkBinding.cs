@@ -288,7 +288,7 @@ internal sealed class BinarySdkBinding
         value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
     private static bool ValidAssembly(string? value) => value is { Length: > 0 and <= 128 } &&
         value.StartsWith("Engine.", StringComparison.Ordinal) && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_');
-    private static void RejectBuildSyntax(string path)
+    internal static void RejectBuildSyntax(string path)
     {
         if (path.IndexOfAny(['$', '@', '%', ';', '*', '?', '\r', '\n']) >= 0)
             throw new GameException("SDK_BINARY_PATH_SYNTAX");

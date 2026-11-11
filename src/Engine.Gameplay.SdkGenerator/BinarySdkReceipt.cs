@@ -54,6 +54,7 @@ internal static class BinarySdkReceipt
             {
                 string relative = Path.GetRelativePath(root, entry).Replace('\\', '/');
                 if (relative.Equals("sources", StringComparison.OrdinalIgnoreCase)) continue;
+                BinarySdkBinding.RejectBuildSyntax(relative);
                 string safe = Engine.Gameplay.AssetCache.SafePath(root, relative);
                 var attributes = File.GetAttributes(safe);
                 if ((attributes & FileAttributes.Directory) != 0) { pending.Push(safe); continue; }
