@@ -51,7 +51,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         if (layer is null || layer.Quads.Count == 0) return;
         if (_overlayShaderPaths is null) throw new RenderContractException("UI_OVERLAY_SHADERS_REQUIRED");
-        if (_recordingGpuFrame is not null) throw new RenderContractException("UI_OVERLAY_SYNCHRONOUS_FRAME_REQUIRED");
+        if (_recordingGpuFrame is not null && _recordingGpuFrame.OverlayVertices is null) throw new RenderContractException("UI_OVERLAY_SYNCHRONOUS_FRAME_REQUIRED");
         var needed = layer.Quads.Select(q => q.Texture.ContentSha256).Distinct(StringComparer.Ordinal).ToArray();
         if (layer.DeviceBudget is null&&needed.Length > UiCanvas.MaximumTextures)
             throw new RenderContractException("UI_TEXTURE_CACHE_CAPACITY");
@@ -68,10 +68,10 @@ public sealed unsafe partial class ForwardRenderer
         ValidateUiOverlay(layer);
         if (layer is null || layer.Quads.Count == 0) return;
         int required=checked(layer.Quads.Count*192);
-        if(required>_overlayBytes.Length)
+        if(required>_overlayBytes.Length || required>(long)_overlayVertices!.Bytes)
         {
             var candidate=Buffer((ulong)required,BufferUsageFlags.VertexBufferBit);
-            try{var staging=new byte[required];BudgetHostStagingDelta(required-_overlayBytes.Length);var old=_overlayVertices;_overlayVertices=candidate;_overlayBytes=staging;if(old is not null)Free(old);}
+            try{var staging=new byte[Math.Max(required,_overlayBytes.Length)];BudgetHostStagingDelta(staging.Length-_overlayBytes.Length);var old=_overlayVertices;_overlayVertices=candidate;_overlayBytes=staging;if(old is not null)Free(old);}
             catch{Free(candidate);throw;}
         }
         // The caller completed/drained the previous source Fence. Retire textures no longer referenced
@@ -127,7 +127,7 @@ public sealed unsafe partial class ForwardRenderer
             passes.Add(new("image-ui-host", "Completed UI color host visibility", [new("ui-readback", "host-read")], ["image-ui-readback"], "ForwardRenderer.ExecuteUiOverlay", ""));
         }
         var graph = RenderGraphCompiler.Compile(new(resources.ToArray(), passes.ToArray()));
-        Begin();
+        if(_recordingGpuFrame is null)Begin();
         foreach (var pass in graph.Passes)
         {
             foreach (var barrier in graph.Barriers.Where(b => b.BeforePass == pass.Id))
@@ -169,8 +169,11 @@ public sealed unsafe partial class ForwardRenderer
             prior == ImageLayout.TransferDstOptimal ? AccessFlags.TransferWriteBit : prior == ImageLayout.TransferSrcOptimal ? AccessFlags.TransferReadBit : AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit);
         if (publication is { } shared) { RecordSharedGpuPublication(shared, target.Handle, target.Width, target.Height, prior); SubmitSharedGpuPublication(shared); }
         else Submit();
-        _overlayObservation = new(layer.Quads.Count, _overlayTextures.Count, (ulong)_overlayTextures.Values.Sum(t => (long)t.LogicalBytes), _submitted, graph,
-            "Completed source/post Fence then explicit imported-image UI graph. Straight-alpha textures / linear blend through sRGB view; world Depth/IDs unchanged. UI GPU timing is separate from scene queries; synchronous frame path.");
+        var observation = new UiOverlayObservation(layer.Quads.Count, _overlayTextures.Count, (ulong)_overlayTextures.Values.Sum(t => (long)t.LogicalBytes), _submitted, graph,
+            _recordingGpuFrame is null
+                ? "Completed source/post Fence then explicit imported-image UI graph. Straight-alpha textures / linear blend through sRGB view; world Depth/IDs unchanged. UI GPU timing is separate from scene queries; synchronous frame path."
+                : "Frame-owned overlay recorded before shared publication; straight-alpha textures / linear blend through sRGB view. Published after the frame Fence.");
+        if(_recordingGpuFrame is{} frame)frame.OverlayObservation=observation;else _overlayObservation=observation;
         return layer.Quads.Count;
     }
     private void DestroyUiOverlay()

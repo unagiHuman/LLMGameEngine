@@ -225,3 +225,11 @@ var composed = c.PremultipliedLayer("transparent", resolved, view.Depth, selecti
 ## CPU Job System と host 診断の接続
 
 2026-10-08、immutable Mesh のコピーと Deferred culling を共通 CPU Job System へ接続した。公開 `RenderCpuJobOptions`、worker所有／join／失敗の契約と scalar timing の読み方は[Render CPU Jobs v1](render-cpu-jobs-v1.md)。既定 worker0 の inline を維持し、Vulkan と History commit は専用 render owner に残す。同条件の6000通常frame比較は[host／Present進捗](../plans/render-host-tail-progress.md)で判定する。初回GPU2／Consoleの成功済み工程を未着手として再開しない。
+
+## Default Forward と画像 UI の GPU2（明示選択）
+
+`RenderThreadWindowPresenter.CreateDefault(window, paths, new RenderWindowPresentationOptions())` は default Forward の shader paths を専用 owner に渡し、共有 local-window と native frame capacity 2 を明示選択する。従来の `ForwardRenderer.CreateDefault`／同期 `CreateWindowPresenter` と新規 template の既定は変更しない。非対応 profile・legacy・透明 Temporal 等の診断と GPU1 への暗黙代替禁止は維持する。
+
+各 frame slot は command／Fence／owned upload と必要な timestamp query、画像 UI 頂点 buffer を持つ。各 frame の Forward 描画、sRGB view の画像 UI 合成、shared publication は同じ提出・Fence で順に記録する。共有 image・buffer は frame 境界 memory dependency と転送依存で順序付ける。画像 UI の texture／descriptor は内容ごとに immutable とし、集合が変わる場合は先行 frame を drain してから退役・作成する。pending frame が使う descriptor を更新せず、texture の退役をその frame の Fence より早く行わない。通常の画像 readback は追加しない。
+
+`RenderWindowPresentationOptions.PresentMode` と同期 `CreateWindowPresenter(window, mode)` は FIFO（既定）／Mailbox／Immediate の明示要求を受け付ける。consumer device／surface の対応方式を swapchain 作成時に照合し、非対応は `GPU_PRESENT_MODE_UNSUPPORTED`、未定義値は `GPU_PRESENT_MODE_INVALID` で拒否する。選択方式は Present 観測に記録し、失敗を FIFO に黙って代替しない。source copy の exact Release、present fence による resource 退役と物理 scanout は引き続き別の事象である。

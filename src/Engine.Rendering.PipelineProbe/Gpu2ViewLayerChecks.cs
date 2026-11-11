@@ -16,7 +16,8 @@ internal static partial class Program
         try
         {
             using var host=new RenderThreadHost();
-            var paths=new ForwardShaderPaths(Path.Combine(shaders,"forward.vert.spv"),Path.Combine(shaders,"hdr.frag.spv"),Path.Combine(shaders,"shadow.vert.spv"),Path.Combine(shaders,"ui.vert.spv"),Path.Combine(shaders,"ui.frag.spv"),Path.Combine(shaders,"forward.frag.spv.reflection.json"));
+            var paths=new ForwardShaderPaths(Path.Combine(shaders,"forward.vert.spv"),Path.Combine(shaders,"hdr.frag.spv"),Path.Combine(shaders,"shadow.vert.spv"),Path.Combine(shaders,"ui.vert.spv"),Path.Combine(shaders,"ui.frag.spv"),Path.Combine(shaders,"forward.frag.spv.reflection.json"))
+            {OverlayShaders=new(Path.Combine(shaders,"ui-overlay.vert.spv"),Path.Combine(shaders,"ui-overlay.frag.spv"))};
             var settings=new RenderPipelineSettings(64,48,64,48);var effects=new RenderPipelineShaderPaths(Path.Combine(shaders,"effects.comp.spv"));
             var discovery=host.CreateRendererAsync(new(paths,settings,effects)).GetAwaiter().GetResult();var caps=discovery.Capabilities;
             var discoveryRetired=discovery.DisposeAsync().GetAwaiter().GetResult();
@@ -69,6 +70,7 @@ internal static partial class Program
                 byte[] other=DevelopmentPipelinePackage.Create(paths.MaterialPackage!,null,settings with{Exposure=1.25f},paths,effects.EffectsCompute,plan,build.MaterialPrograms);
                 var otherPackage=DevelopmentPipelinePackage.Load(other);
                 GpuSharingProbe.Gpu2LocalWindowFixture(package,invalidGpu2Package,otherPackage,i=>Packet(i).Scene,output);
+                GpuSharingProbe.Gpu2DeferredOverlayFixture(package,paths.OverlayShaders!,i=>Packet(i).Scene,output);
             }
             File.WriteAllText(Path.Combine(output,"checks.json"),JsonSerializer.Serialize(Checks.ToArray(),PipelineJson.Default.PipelineCheckArray));
             return 0;
@@ -79,6 +81,46 @@ internal static partial class Program
 
 internal static partial class GpuSharingProbe
 {
+    internal static void Gpu2DeferredOverlayFixture(DevelopmentPipelinePackage package,UiOverlayShaderPaths overlayShaders,Func<int,RenderSceneFrame> scene,string output)
+    {
+        void Check(string id,bool ok,string detail)=>Program.TemporalGuardCheck(id,ok,detail);
+        using var window=new GpuShareWindow(1920,1080);
+        var texture=new Texture2DAsset(1,1,[255,70,20,192],TextureColorSpace.Srgb);
+        var layer=new UiCanvas(1920,1080).AddImage(texture,new(20,30,100,90)).Build();
+        ForwardFrameInput Input(int i)=>scene(i).ToForwardFrameInput() with{Overlay=i==2?null:layer};
+        var paths=package.OwnedRuntimePaths();var forward=paths.Forward with{OverlayShaders=overlayShaders};
+        var settings=package.Settings with{RenderWidth=1920,RenderHeight=1080,OutputWidth=1920,OutputHeight=1080};
+        var baseline=new List<byte[]>();
+        using(var owner=new ForwardRenderer(forward,settings,paths.Effects,gpuPresentation:true))
+        using(var present=owner.CreateWindowPresenter(window.Child))
+            for(int i=1;i<=3;i++){present.Present(Input(i),true);baseline.Add(present.CaptureDiagnosticRgba());}
+        using var host=new RenderThreadHost();
+        var candidate=host.CreateRendererAsync(new(forward,settings,paths.Effects,gpuPresentation:true,gpuFramesInFlight:2)).GetAwaiter().GetResult();
+        var connection=candidate.ConfigureLocalGpuSharingAsync().GetAwaiter().GetResult();
+        candidate.ConnectionImportedAsync(connection.Id).GetAwaiter().GetResult();
+        var consumer=new SharedGpuPresenter(window.Child,connection,true);
+        try
+        {
+            for(int i=1;i<=3;i++)
+            {
+                bool accepted=candidate.TrySubmit(new RenderForwardFramePacket(Input(i),i),out var ticket);
+                bool equal=false;
+                if(accepted)
+                {
+                    var frame=ticket!.GetAwaiter().GetResult();var release=consumer.Present(frame.Frame,true);
+                    candidate.AcknowledgeSharedGpuReleaseAsync(release).GetAwaiter().GetResult();
+                    equal=consumer.CaptureDiagnosticRgba().AsSpan().SequenceEqual(baseline[i-1]);
+                }
+                Check("local-deferred-overlay-"+i,equal,"GPU1 and GPU2 image bytes agree with image overlay enabled/disabled and View/Shared History.");
+            }
+        }
+        finally{consumer.Dispose();}
+        var retirement=candidate.DisposeAsync(connection.Id).GetAwaiter().GetResult();var consumerResources=consumer.Resources();
+        Check("local-deferred-overlay-retirement",retirement.Resources is {Live:0,AllocationBytes:0} r&&r.Created==r.Destroyed
+            &&consumerResources is {Live:0,AllocationBytes:0} c&&c.Created==c.Destroyed&&c.NtHandlesOpened==c.NtHandlesClosed,
+            "Deferred overlay owner and consumer retire normally.");
+        File.WriteAllText(Path.Combine(output,"local-deferred-overlay.txt"),"Three GPU1/GPU2 overlay comparisons and retirement are included in checks.json.\n");
+    }
     internal static void Gpu2LocalWindowFixture(DevelopmentPipelinePackage package,DevelopmentPipelinePackage invalidGpu2Package,DevelopmentPipelinePackage otherPackage,Func<int,RenderSceneFrame> scene,string output)
     {
         void Check(string id,bool ok,string detail)=>Program.TemporalGuardCheck(id,ok,detail);

@@ -7,6 +7,8 @@ public sealed record RenderWindowPresentationOptions(int GpuFramesInFlight = 2,s
 {
     /// <summary>Optional renderer-owned driver cache directory; null preserves the uncached default.</summary>
     public string? PipelineCacheDirectory { get; init; }
+    /// <summary>Surface presentation mode; FIFO remains the default.</summary>
+    public RenderPresentMode PresentMode { get; init; } = RenderPresentMode.Fifo;
 }
 
 public sealed partial class DevelopmentPipelinePackage
@@ -32,7 +34,7 @@ public sealed partial class DevelopmentPipelinePackage
             // As with the synchronous presenter, the importing constructor owns all duplicated
             // handles, including its failure cleanup. Do not revoke those handles twice.
             renderer.ConnectionImportedAsync(connection.Id).GetAwaiter().GetResult();
-            var presenter=new SharedGpuPresenter(window,connection,true);
+            var presenter=new SharedGpuPresenter(window,connection,true,options.PresentMode);
             return new(host,renderer,presenter,connection.Id);
         }
         catch
@@ -52,6 +54,31 @@ public sealed partial class DevelopmentPipelinePackage
 /// A false TrySubmit does not accept a packet or consume a sequence. No image is read back normally.</summary>
 public sealed class RenderThreadWindowPresenter : IDisposable
 {
+    /// <summary>Create an explicit two-frame presenter for the default Forward renderer. Call and dispose on the window thread.</summary>
+    public static RenderThreadWindowPresenter CreateDefault(nint window,ForwardShaderPaths paths,RenderWindowPresentationOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(paths);ArgumentNullException.ThrowIfNull(options);
+        if(options.GpuFramesInFlight!=2)throw new RenderContractException("GPU_FRAMES_CAPACITY");
+        if(window==0||LocalWindowNative.IsWindow(window)==0)throw new ArgumentException("WINDOW_HANDLE",nameof(window));
+        uint thread=LocalWindowNative.WindowThread(window,out uint process);
+        if(process!=(uint)Environment.ProcessId||thread!=LocalWindowNative.CurrentThread())throw new RenderContractException("WINDOW_OWNER_THREAD");
+        var host=new RenderThreadHost(frameCapacity:2);RenderThreadRenderer? renderer=null;SharedGpuConnection? connection=null;
+        try
+        {
+            var descriptor=new RenderThreadRendererDescriptor(paths,null,null,true,false,options.PipelineCacheDirectory,2,options.GpuFrameTimingDirectory);
+            renderer=host.CreateRendererAsync(descriptor).GetAwaiter().GetResult();
+            connection=renderer.ConfigureLocalGpuSharingAsync().GetAwaiter().GetResult();
+            renderer.ConnectionImportedAsync(connection.Id).GetAwaiter().GetResult();
+            var consumer=new SharedGpuPresenter(window,connection,true,options.PresentMode);
+            return new(host,renderer,consumer,connection.Id);
+        }
+        catch
+        {
+            if(renderer is not null){try{renderer.DisposeAsync(connection?.Id).GetAwaiter().GetResult();}catch{}}
+            try{host.Dispose();}catch{}
+            throw;
+        }
+    }
     private readonly int owner=Environment.CurrentManagedThreadId;
     private readonly RenderThreadHost host;
     private readonly RenderThreadRenderer renderer;

@@ -6,6 +6,9 @@ using VkSemaphore=Silk.NET.Vulkan.Semaphore;
 
 namespace Engine.Rendering.Vulkan;
 
+/// <summary>Requested surface presentation mode. An unavailable explicit mode is rejected.</summary>
+public enum RenderPresentMode { Fifo, Mailbox, Immediate }
+
 public sealed record SharedGpuSlotDescriptor(int Index,long MemoryHandle,long ReadyHandle,long ReleasedHandle,ulong AllocationSize,uint MemoryTypeIndex);
 public sealed record SharedGpuConnection(Guid Id,int ProducerProcessId,int ConsumerProcessId,string DeviceUuid,string DriverUuid,uint Width,uint Height,SharedGpuSlotDescriptor[] Slots)
 {

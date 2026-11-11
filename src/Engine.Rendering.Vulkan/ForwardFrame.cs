@@ -94,16 +94,16 @@ public sealed unsafe partial class ForwardRenderer
             ValidateSceneCapacity(input.Scene);
         }
         ValidateUiOverlay(input.Overlay);ValidateMaterialPrograms(input.Scene);
-        Wait();PrepareUiOverlay(input.Overlay);if(!preparedAssets){foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);foreach(var material in input.Scene.Materials)EnsureMaterial(material);}
+        Wait();if(_recordingGpuFrame is null)PrepareUiOverlay(input.Overlay);if(!preparedAssets){foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);foreach(var material in input.Scene.Materials)EnsureMaterial(material);}else if(_recordingGpuFrame is not null){foreach(var material in input.Scene.Materials)EnsureMaterial(material);}
         // Every attachment is cleared after the previous completed fence. Its contents can be discarded from Undefined even when the preceding frame used the other readback mode.
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadowTarget=_shadows[shadowSize];_prepared.Extract(input.Scene);
         var instances=new List<ForwardInstance>();var used=new HashSet<uint>();for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);
         WriteUniform(input,shadowSize);WriteInstances(input.Scene,instances);uint uiCount=WriteUi(input.Ui);ProfileMark("validate-assets-scene-uniforms");
         var graph=colorOnly?RenderGraphCompiler.ForwardPreview(_shadow.Sha256,_fragment.Sha256):RenderGraphCompiler.Forward(_shadow.Sha256,_fragment.Sha256);graph=graph with{Resources=graph.Resources.Select(resource=>resource.Kind=="depth"?resource with{Format=_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM"}:resource).ToArray()};graph=AddMaterialProgramGraphInputs(graph);
-        var cpu=new double[4];int draws=0,instanceDraws=0;_executedBarriers.Clear();_frameCopies.Clear();Begin();if(_queries.Handle!=0)_vk.CmdResetQueryPool(_command,_queries,0,8);
+        var cpu=new double[4];int draws=0,instanceDraws=0;_executedBarriers.Clear();_frameCopies.Clear();if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();Begin();if(_recordingGpuFrame is null&&_queries.Handle!=0)_vk.CmdResetQueryPool(_command,_queries,0,8);
         for(int p=0;p<graph.Passes.Length;p++)
         {
-            string pass=graph.Passes[p].Id;if(gpuOnly&&pass is "readback-pass" or "host-pass")continue;var watch=Stopwatch.StartNew();if(_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,_queries,(uint)(p*2));
+            string pass=graph.Passes[p].Id;if(gpuOnly&&pass is "readback-pass" or "host-pass")continue;var watch=Stopwatch.StartNew();if(_recordingGpuFrame is null&&_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,_queries,(uint)(p*2));
             foreach(var barrier in graph.Barriers.Where(barrier=>barrier.BeforePass==pass))Apply(barrier,shadowTarget);
             switch(pass)
             {
@@ -111,9 +111,20 @@ public sealed unsafe partial class ForwardRenderer
                 case "forward-pass":RecordForward(input,shadowTarget,instances,uiCount,ref draws,ref instanceDraws);break;
                 case "readback-pass":RecordReadback(shadowTarget,colorOnly);break;
             }
-            if(_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,_queries,(uint)(p*2+1));cpu[p]=watch.Elapsed.TotalMilliseconds;
+            if(_recordingGpuFrame is null&&_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,_queries,(uint)(p*2+1));cpu[p]=watch.Elapsed.TotalMilliseconds;
         }
-        ProfileMark("graph-command-record");Submit();draws+=ExecuteUiOverlay(input.Overlay,_color,gpuOnly?ImageLayout.ColorAttachmentOptimal:ImageLayout.TransferSrcOptimal,gpuOnly?null:_readback);ProfileMark("draw-submit-and-fence");if(gpuOnly)ProfileGpuPasses(graph,cpu,_queries);_activeMaterialIds=input.Scene.Materials.Select(m=>m.Id).ToArray();return new(graph,cpu,shadowSize,draws,instanceDraws);
+        ProfileMark("graph-command-record");
+        if(_recordingGpuFrame is{} frame)
+        {
+            if(input.Overlay is {Quads.Count:>0} overlay)draws+=ExecuteUiOverlay(overlay,_color,ImageLayout.ColorAttachmentOptimal,null,frame.Publication);
+            else{RecordSharedGpuPublication(frame.Publication,_color.Handle,_color.Width,_color.Height,ImageLayout.ColorAttachmentOptimal);SubmitSharedGpuPublication(frame.Publication);}
+            var active=input.Scene.Materials.Select(m=>m.Id).ToArray();frame.Finish=()=>_activeMaterialIds=active;
+        }
+        else
+        {
+            Submit();draws+=ExecuteUiOverlay(input.Overlay,_color,gpuOnly?ImageLayout.ColorAttachmentOptimal:ImageLayout.TransferSrcOptimal,gpuOnly?null:_readback);ProfileMark("draw-submit-and-fence");if(gpuOnly)ProfileGpuPasses(graph,cpu,_queries);_activeMaterialIds=input.Scene.Materials.Select(m=>m.Id).ToArray();
+        }
+        return new(graph,cpu,shadowSize,draws,instanceDraws);
     }
     private ForwardPassTiming[] PassTimings(FrameRecording recorded,out ForwardGpuTimestamp[] timestampRecords)
     {

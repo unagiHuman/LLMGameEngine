@@ -11,6 +11,7 @@ namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class SharedGpuPresenter:IDisposable
 {
     private readonly int _ownerThread=Environment.CurrentManagedThreadId;
+    private readonly RenderPresentMode _presentMode;
     private SharedGpuConnection _connection;
     private readonly SystemVulkanContext _context;
     private readonly Vk _vk;
@@ -38,11 +39,15 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
     private int _lastSlot=-1,_idleResult;private bool _disposed,_deviceDestroyed;
     private sealed class ConsumerSlot{internal Image Image;internal DeviceMemory Memory;internal VkSemaphore Ready,Released;internal ulong Allocation;}
     public SharedGpuPresenter(nint hwnd,SharedGpuConnection connection)
-        :this(hwnd,connection,false){}
+        :this(hwnd,connection,false,RenderPresentMode.Fifo){}
+    public SharedGpuPresenter(nint hwnd,SharedGpuConnection connection,RenderPresentMode presentMode)
+        :this(hwnd,connection,false,presentMode){}
     internal SharedGpuPresenter(nint hwnd,SharedGpuConnection connection,bool localPresentation)
+        :this(hwnd,connection,localPresentation,RenderPresentMode.Fifo){}
+    internal SharedGpuPresenter(nint hwnd,SharedGpuConnection connection,bool localPresentation,RenderPresentMode presentMode)
     {
         if(!OperatingSystem.IsWindows())throw new NotSupportedException("GPU_SHARED_WINDOWS_ONLY");if(hwnd==0||connection.ConsumerProcessId!=Environment.ProcessId||connection.ProducerProcessId==Environment.ProcessId&&!localPresentation||connection.Id==Guid.Empty||connection.Slots.Length!=3||connection.DeviceUuid.Length!=32||connection.DriverUuid.Length!=32)throw new RenderContractException("GPU_SHARED_CONNECTION_METADATA");
-        _connection=connection with{Slots=connection.Slots.ToArray()};for(int i=0;i<3;i++){var slot=connection.Slots[i];if(slot.Index!=i||slot.AllocationSize==0||slot.MemoryHandle<=0||slot.ReadyHandle<=0||slot.ReleasedHandle<=0)throw new RenderContractException("GPU_SHARED_SLOT_METADATA");foreach(long handle in new[]{slot.MemoryHandle,slot.ReadyHandle,slot.ReleasedHandle})if(!_pendingHandles.Add(handle))throw new RenderContractException("GPU_SHARED_DUPLICATE_HANDLE_METADATA");}_opened=_pendingHandles.Count;
+        _presentMode=presentMode;_connection=connection with{Slots=connection.Slots.ToArray()};for(int i=0;i<3;i++){var slot=connection.Slots[i];if(slot.Index!=i||slot.AllocationSize==0||slot.MemoryHandle<=0||slot.ReadyHandle<=0||slot.ReleasedHandle<=0)throw new RenderContractException("GPU_SHARED_SLOT_METADATA");foreach(long handle in new[]{slot.MemoryHandle,slot.ReadyHandle,slot.ReleasedHandle})if(!_pendingHandles.Add(handle))throw new RenderContractException("GPU_SHARED_DUPLICATE_HANDLE_METADATA");}_opened=_pendingHandles.Count;
         try{_context=new();}catch{ClosePending();throw;}try{_vk=new(_context);}catch{ClosePending();_context.Dispose();throw;}
         try{CreateInstance();CreateSurface(hwnd);CreateDevice();ImportSlots();CreateCommands();CreateSwapchain(connection.Width,connection.Height);}catch{Dispose();throw;}
     }
@@ -95,11 +100,27 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
     }
     private void CreateSwapchain(uint width,uint height)
     {
+        var presentModesFn=(delegate* unmanaged<PhysicalDevice,SurfaceKHR,uint*,PresentModeKHR*,Result>)SharedGpuNative.InstanceProc(_vk,_instance,"vkGetPhysicalDeviceSurfacePresentModesKHR");
+        uint modeCount=0;SharedGpuNative.Check(presentModesFn(_physical,_surface,&modeCount,null),"SurfacePresentModeCount");
+        var modes=new PresentModeKHR[modeCount];fixed(PresentModeKHR* modeValues=modes)SharedGpuNative.Check(presentModesFn(_physical,_surface,&modeCount,modeValues),"SurfacePresentModes");
+        PresentModeKHR requested=SelectPresentMode(_presentMode,modes,_connection.DeviceUuid,_connection.DriverUuid);
         var capabilitiesFn=(delegate* unmanaged<PhysicalDevice,SurfaceKHR,SurfaceCapabilitiesKHR*,Result>)SharedGpuNative.InstanceProc(_vk,_instance,"vkGetPhysicalDeviceSurfaceCapabilitiesKHR");SurfaceCapabilitiesKHR capabilities=default;SharedGpuNative.Check(capabilitiesFn(_physical,_surface,&capabilities),"SurfaceCapabilities");if((capabilities.SupportedUsageFlags&ImageUsageFlags.TransferDstBit)==0)throw new NotSupportedException("GPU_SHARED_SWAPCHAIN_TRANSFER");
         uint count=0;var formatsFn=(delegate* unmanaged<PhysicalDevice,SurfaceKHR,uint*,SurfaceFormatKHR*,Result>)SharedGpuNative.InstanceProc(_vk,_instance,"vkGetPhysicalDeviceSurfaceFormatsKHR");SharedGpuNative.Check(formatsFn(_physical,_surface,&count,null),"SurfaceFormatCount");var formats=new SurfaceFormatKHR[count];fixed(SurfaceFormatKHR* p=formats)SharedGpuNative.Check(formatsFn(_physical,_surface,&count,p),"SurfaceFormats");SurfaceFormatKHR selected=default;foreach(var format in formats){if(format.Format==Format.R8G8B8A8Unorm||format.Format==Format.B8G8R8A8Unorm){selected=format;break;}}if(formats.Length==1&&formats[0].Format==Format.Undefined)selected=new(Format.R8G8B8A8Unorm,formats[0].ColorSpace);if(selected.Format==default)throw new NotSupportedException("GPU_SHARED_SURFACE_UNORM_FORMAT");_vk.GetPhysicalDeviceFormatProperties(_physical,selected.Format,out var formatProperties);if((formatProperties.OptimalTilingFeatures&FormatFeatureFlags.BlitDstBit)==0)throw new NotSupportedException("GPU_SHARED_SURFACE_BLIT");
         _extent=capabilities.CurrentExtent.Width!=uint.MaxValue?capabilities.CurrentExtent:new(Math.Clamp(width,capabilities.MinImageExtent.Width,capabilities.MaxImageExtent.Width),Math.Clamp(height,capabilities.MinImageExtent.Height,capabilities.MaxImageExtent.Height));if(_extent.Width==0||_extent.Height==0)throw new RenderContractException("GPU_SHARED_MINIMIZED");uint imageCount=Math.Max(3,capabilities.MinImageCount);if(capabilities.MaxImageCount!=0)imageCount=Math.Min(imageCount,capabilities.MaxImageCount);CompositeAlphaFlagsKHR alpha=CompositeAlphaFlagsKHR.OpaqueBitKhr;if((capabilities.SupportedCompositeAlpha&alpha)==0){foreach(var option in new[]{CompositeAlphaFlagsKHR.PreMultipliedBitKhr,CompositeAlphaFlagsKHR.PostMultipliedBitKhr,CompositeAlphaFlagsKHR.InheritBitKhr})if((capabilities.SupportedCompositeAlpha&option)!=0){alpha=option;break;}}
-        var create=new SwapchainCreateInfoKHR{SType=StructureType.SwapchainCreateInfoKhr,Surface=_surface,MinImageCount=imageCount,ImageFormat=selected.Format,ImageColorSpace=selected.ColorSpace,ImageExtent=_extent,ImageArrayLayers=1,ImageUsage=ImageUsageFlags.TransferDstBit,ImageSharingMode=SharingMode.Exclusive,PreTransform=capabilities.CurrentTransform,CompositeAlpha=alpha,PresentMode=PresentModeKHR.FifoKhr,Clipped=true};var createFn=(delegate* unmanaged<Device,SwapchainCreateInfoKHR*,AllocationCallbacks*,SwapchainKHR*,Result>)SharedGpuNative.DeviceProc(_vk,_device,"vkCreateSwapchainKHR");SwapchainKHR swapchain=default;SharedGpuNative.Check(createFn(_device,&create,null,&swapchain),"CreateSwapchain");_swapchain=swapchain;Created();_surfaceFormat=selected.Format;
+        var create=new SwapchainCreateInfoKHR{SType=StructureType.SwapchainCreateInfoKhr,Surface=_surface,MinImageCount=imageCount,ImageFormat=selected.Format,ImageColorSpace=selected.ColorSpace,ImageExtent=_extent,ImageArrayLayers=1,ImageUsage=ImageUsageFlags.TransferDstBit,ImageSharingMode=SharingMode.Exclusive,PreTransform=capabilities.CurrentTransform,CompositeAlpha=alpha,PresentMode=requested,Clipped=true};var createFn=(delegate* unmanaged<Device,SwapchainCreateInfoKHR*,AllocationCallbacks*,SwapchainKHR*,Result>)SharedGpuNative.DeviceProc(_vk,_device,"vkCreateSwapchainKHR");SwapchainKHR swapchain=default;SharedGpuNative.Check(createFn(_device,&create,null,&swapchain),"CreateSwapchain");_swapchain=swapchain;Created();_surfaceFormat=selected.Format;
         var imagesFn=(delegate* unmanaged<Device,SwapchainKHR,uint*,Image*,Result>)SharedGpuNative.DeviceProc(_vk,_device,"vkGetSwapchainImagesKHR");count=0;SharedGpuNative.Check(imagesFn(_device,_swapchain,&count,null),"SwapchainImagesCount");_swapImages=new Image[count];fixed(Image* p=_swapImages)SharedGpuNative.Check(imagesFn(_device,_swapchain,&count,p),"SwapchainImages");_swapInitialized=new bool[count];
+    }
+    internal static PresentModeKHR SelectPresentMode(RenderPresentMode mode,IReadOnlyCollection<PresentModeKHR> modes,string device,string driver)
+    {
+        PresentModeKHR requested=mode switch
+        {
+            RenderPresentMode.Fifo=>PresentModeKHR.FifoKhr,
+            RenderPresentMode.Mailbox=>PresentModeKHR.MailboxKhr,
+            RenderPresentMode.Immediate=>PresentModeKHR.ImmediateKhr,
+            _=>throw new RenderContractException("GPU_PRESENT_MODE_INVALID",$"requested={(int)mode}")
+        };
+        if(!modes.Contains(requested))throw new RenderContractException("GPU_PRESENT_MODE_UNSUPPORTED",$"requested={mode}; available={string.Join(',',modes)}; device={device}; driver={driver}");
+        return requested;
     }
     public void Resize(uint width,uint height){Own();DrainPresentContexts();SharedGpuNative.Check(_vk.DeviceWaitIdle(_device),"PresenterResizeIdle");DestroySwapchain();CreateSwapchain(width,height);}
     public SharedGpuRelease Present(SharedGpuFrame frame,bool captureDiagnostic=false)
@@ -172,7 +193,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
     public SharedGpuDiagnosticObservation DiagnosticObservation()=>new(_diagnosticSequence,_connection.Width,_connection.Height,_diagnosticBytes,_diagnosticCaptures);
     public SharedGpuResources Resources()=>new(_created,_destroyed,_created-_destroyed,_allocation,_peakAllocation,_submitted,_completed,_presents,_opened,_closed,_deviceDestroyed,_idleResult);
     public SharedGpuPresentObservation Observation()
-    {int pending=0;foreach(var c in _presentContexts)if(c.Pending)pending++;return new(_extent.Width,_extent.Height,_presents,_lastSequence,_lastSlot,0,0,_connection.DeviceUuid,_connection.DriverUuid,"FIFO"){PresentFenceExtension=_maintenanceExtension,PresentFenceWaits=_presentFenceWaits,PresentFenceCompletions=_presentFenceCompletions,QueuedPresentCount=_queuedPresents,PendingPresentCount=pending,PresentContextCount=_presentContexts.Count,PeakPendingPresentCount=_peakPendingPresents,LastCompletedSequence=_lastCompletedSequence,LastCompletedSlot=_lastCompletedSlot,PresentationMode=_lastPresentationPipelined?"pipelined-present-synchronous-draw":"synchronous"};}
+    {int pending=0;foreach(var c in _presentContexts)if(c.Pending)pending++;return new(_extent.Width,_extent.Height,_presents,_lastSequence,_lastSlot,0,0,_connection.DeviceUuid,_connection.DriverUuid,_presentMode.ToString().ToUpperInvariant()){PresentFenceExtension=_maintenanceExtension,PresentFenceWaits=_presentFenceWaits,PresentFenceCompletions=_presentFenceCompletions,QueuedPresentCount=_queuedPresents,PendingPresentCount=pending,PresentContextCount=_presentContexts.Count,PeakPendingPresentCount=_peakPendingPresents,LastCompletedSequence=_lastCompletedSequence,LastCompletedSlot=_lastCompletedSlot,PresentationMode=_lastPresentationPipelined?"pipelined-present-synchronous-draw":"synchronous"};}
     private void DestroySwapchain(){if(_swapchain.Handle!=0){DrainPresentContexts();var destroy=(delegate* unmanaged<Device,SwapchainKHR,AllocationCallbacks*,void>)SharedGpuNative.DeviceProc(_vk,_device,"vkDestroySwapchainKHR");destroy(_device,_swapchain,null);Destroyed();_swapchain=default;_swapImages=[];_swapInitialized=[];}}
     public void Dispose()
     {

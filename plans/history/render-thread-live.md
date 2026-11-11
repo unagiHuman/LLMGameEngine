@@ -1,5 +1,7 @@
 # render-thread-live の作業履歴
 
+2026-11-11：[GPU2 を既定ゲームへ・区切り2](../engine-gpu2-default-progress.md)。Forward／画像UIの明示GPU2、present方式、代表画像と単回時間を確認。template既定は変更せず、package型local presenterの画像overlay入口と正式受理は継続。
+
 2026-11-11：[GPU2 を既定ゲームへ・区切り1](../engine-gpu2-default-progress.md)。Forward と非空 HUD の GPU2 未対応、present 選択と方向光 shadow の境界を調査。設計のみで本体変更・新規計測なし。
 
 2026-11-11：[CPU／GPUフレーム重複の統合](../engine-frame-overlap-progress.md)。B／tidal-coveでGPU2 timestampの重なりと単回時間を確認。旧B GPU2非対応、平均16.7msと長期60FPSは未達。条件・負荷欠測は共通rootのI2報告、反映・公開はI3報告を参照。

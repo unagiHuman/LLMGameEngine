@@ -14,6 +14,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         internal CommandPool Pool; internal CommandBuffer Command; internal Fence Fence;
         internal NativeBuffer? Upload;
+        internal NativeBuffer? OverlayVertices;
+        internal UiOverlayObservation? OverlayObservation;
         internal readonly List<NativeBuffer> RetainedUploads = [];
         internal DescriptorPool EffectPool;
         internal readonly Dictionary<string,DescriptorSet> EffectSets=new(StringComparer.Ordinal);
@@ -46,7 +48,7 @@ public sealed unsafe partial class ForwardRenderer
         Own(); if (capacity == 1) return;
         if (capacity != 2) throw new RenderContractException("GPU_FRAMES_CAPACITY");
         if(UsesTransparentTemporal)throw new RenderContractException("SCOPED_HISTORY_FORWARD_GPU1_REQUIRED");
-        if (!_gpuPresentation || !FusedDeferredFrame) throw new RenderContractException("GPU_FRAMES_FUSED_DEFERRED_REQUIRED");
+        if (!_gpuPresentation || (_pipelineSettings is not null && !FusedDeferredFrame)) throw new RenderContractException("GPU_FRAMES_FUSED_DEFERRED_REQUIRED");
         if (_gpuProfileEnabled) throw new RenderContractException("GPU_FRAMES_PROFILE_UNSUPPORTED");
         if (_legacySharedCopy || _legacyCpuPreparation) throw new RenderContractException("GPU_FRAMES_LEGACY_UNSUPPORTED");
         _baseCommandForFrames=_command;_baseFenceForFrames=_fence;
@@ -62,7 +64,8 @@ public sealed unsafe partial class ForwardRenderer
             var fence = new FenceCreateInfo { SType = StructureType.FenceCreateInfo };
             Check(_vk.CreateFence(_device, in fence, null, out slot.Fence), "FrameFence"); Created();
             CreateGpuFrameTiming(slot);
-            CreateGpuFrameDescriptors(slot);
+            if(_pipelineSettings is not null)CreateGpuFrameDescriptors(slot);
+            if(_overlayVertices is not null)slot.OverlayVertices=Buffer(_overlayVertices.Bytes,BufferUsageFlags.VertexBufferBit);
             foreach(var stream in _geometryStreams.Values)slot.GeometryReceipts.Add(stream.Input.MeshId,Buffer(16,BufferUsageFlags.TransferDstBit));
         }
     }
@@ -109,7 +112,7 @@ public sealed unsafe partial class ForwardRenderer
         RenderThreadDeferredCompletion<RenderFrameCompletion>? target=null)
     {
         long preparationStarted=FrameTimingClock();
-        ValidateCompositionFrame(_pipelinePaths!.ColorPipeline!, packet.Scene, packet.SceneId);
+        if(_pipelineSettings is not null)ValidateCompositionFrame(_pipelinePaths!.ColorPipeline!, packet.Scene, packet.SceneId);
         RenderOwnedMeshCopyCache.Batch? batch=null;RenderOwnedMaterialCopyCache.Batch? materialBatch=null;
         var prepared = _ownedMeshCopies is null
             ?packet.Scene.CopyForRendering(_cpuJobs is null?null:_cpuJobs.CopyFrames)
@@ -127,6 +130,7 @@ public sealed unsafe partial class ForwardRenderer
         RenderOwnedMeshCopyCache.Batch? meshCopies,RenderOwnedMaterialCopyCache.Batch? materialCopies=null)
     {
         Own();
+        if(_pipelineSettings is null && (parameters.Count!=0 || uniforms.Count!=0))throw new RenderContractException("PIPELINE_NOT_CONFIGURED");
         // View-scoped reset must keep the last accepted two-surface History
         // intact until the prior frame's GPU guards succeed.  A second write
         // could overwrite it, so complete that frame before recording the next.
@@ -139,13 +143,14 @@ public sealed unsafe partial class ForwardRenderer
         // Resource/layout replacement and new asset uploads run only with no pending native users.
         // Values-only updates below are captured into private bytes for this frame's GPU upload.
         PrepareGpuFrameAssets(input,prepared);
+        PrepareGpuFrameOverlay(slot,input.Overlay);
         slot.Uploads.BeginFrame();
-        var command = _command; var fence = _fence;
+        var command = _command; var fence = _fence;var overlayVertices=_overlayVertices;
         slot.Completion = target??new(static()=>{});slot.MeshCopies=meshCopies;slot.MaterialCopies=materialCopies;
         slot.RendererId = id; slot.Enqueued = enqueued; slot.Started = Stopwatch.GetTimestamp();
         slot.PreparationStarted=preparationStarted;slot.AssetsReady=FrameTimingClock();slot.Prepared=0;slot.SubmittedAt=0;
-        slot.Parameters = parameters.Count+uniforms.Count; slot.Submitted = false; slot.Finish = null;
-        _command = slot.Command; _fence = slot.Fence; _recordingGpuFrame = slot;
+        slot.Parameters = parameters.Count+uniforms.Count; slot.Submitted = false; slot.Finish = null;slot.OverlayObservation=null;
+        _command = slot.Command; _fence = slot.Fence; _recordingGpuFrame = slot;_overlayVertices=slot.OverlayVertices;
         try
         {
             slot.Publication = ReserveSharedGpuPublication(sequence);
@@ -154,10 +159,14 @@ public sealed unsafe partial class ForwardRenderer
             // Parameter operations are individually accepted, not an all-pass transaction.
             // Resend accepted values so a previous unsubmitted recording cannot leave
             // CPU inspection ahead of the native buffer contents.
-            var replayPasses=_pipelinePaths!.ColorPipeline!.Passes;
-            for(int passIndex=0;passIndex<replayPasses.Count;passIndex++)
-                if(replayPasses[passIndex].Shader is not null)ReplayAcceptedUniforms(replayPasses[passIndex]);
-            ExecutePipelineCore(input, false, true, false, slot.Publication, prepared);
+            if(_pipelineSettings is not null)
+            {
+                var replayPasses=_pipelinePaths!.ColorPipeline!.Passes;
+                for(int passIndex=0;passIndex<replayPasses.Count;passIndex++)
+                    if(replayPasses[passIndex].Shader is not null)ReplayAcceptedUniforms(replayPasses[passIndex]);
+                ExecutePipelineCore(input, false, true, false, slot.Publication, prepared);
+            }
+            else RecordFrame(input,true,true,true);
             if (!slot.Submitted || slot.Finish is null) throw new RenderContractException("GPU_FRAMES_NOT_SUBMITTED");
             slot.Uploads.MarkSubmitted();
             var ticket = slot.Completion.Task;
@@ -175,11 +184,21 @@ public sealed unsafe partial class ForwardRenderer
             else { slot.Uploads.AbortBeforeSubmit();ReleaseRetainedGpuUploads(slot); }
             throw;
         }
-        finally { _recordingGpuFrame = null; _command = command; _fence = fence; }
+        finally { _recordingGpuFrame = null; _command = command; _fence = fence;_overlayVertices=overlayVertices; }
+    }
+    private void PrepareGpuFrameOverlay(GpuFrameSlot slot,UiLayer? layer)
+    {
+        ValidateUiOverlay(layer);
+        if(layer is null || layer.Quads.Count==0)return;
+        var wanted=layer.Quads.Select(q=>q.Texture.ContentSha256).ToHashSet(StringComparer.Ordinal);
+        if(!wanted.SetEquals(_overlayTextures.Keys))DrainGpuFrames();
+        var previous=_overlayVertices;_overlayVertices=slot.OverlayVertices;
+        try{PrepareUiOverlay(layer);}
+        finally{slot.OverlayVertices=_overlayVertices;_overlayVertices=previous;}
     }
     private void PrepareGpuFrameAssets(ForwardFrameInput input,RenderSceneFrame.RenderInput? prepared)
     {
-        if(prepared is null)ForwardFrameValidation.Validate(input);else prepared.Validate(input); ValidateMaterialPrograms(input.Scene);
+        if(prepared is null)ForwardFrameValidation.Validate(input);else prepared.Validate(input);ValidateUiOverlay(input.Overlay);ValidateMaterialPrograms(input.Scene);
         ValidateSceneCapacity(input.Scene);
         if(input.Scene.DeviceBudget is not null)
         {
@@ -277,6 +296,8 @@ public sealed unsafe partial class ForwardRenderer
         _submissions.Add(new(slot.Serial, slot.Fence.Handle, 0, true));
         if (_submissions.Count > 512) _submissions.RemoveAt(0);
         slot.Finish!(); slot.Finish = null;
+        if(slot.OverlayObservation is{} overlayObservation)_overlayObservation=overlayObservation;
+        slot.OverlayObservation=null;
         CollectGpuFrameTiming(slot,fenceObserved);
         if(slot.MeshCopies is{} meshCopies)_ownedMeshCopies!.Commit(meshCopies);
         if(slot.MaterialCopies is{} materialCopies)_ownedMaterialCopies!.Commit(materialCopies);
