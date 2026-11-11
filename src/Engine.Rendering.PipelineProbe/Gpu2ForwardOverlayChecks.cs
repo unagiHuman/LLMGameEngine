@@ -72,6 +72,7 @@ internal static partial class GpuSharingProbe
             try{using var invalid=RenderThreadWindowPresenter.CreateDefault(window.Child,paths with{OverlayShaders=new("missing-overlay-vertex.spv","missing-overlay-fragment.spv")},new());}
             catch(Exception error)when(error.Data["RendererCandidateTeardown"] is ForwardNativeResources resources && resources.Created>0 && resources.Live==0 && resources.AllocationBytes==0 && resources.Created==resources.Destroyed){nativeRejected=true;}
             if(!nativeRejected||!candidate.TrySubmit(inputs[0])||!candidate.TryPresentNext(true,out _))throw new Exception("FORWARD_NATIVE_CANDIDATE_RETENTION");
+            if(!candidate.TrySubmit(inputs[0])||!candidate.TrySubmit(inputs[0])||candidate.Pending!=2)throw new Exception("FORWARD_CLOSE_PENDING_REQUIRED");
         }
         finally{candidate.Dispose();}
         if(candidate.Retirement?.Resources is not {Live:0,AllocationBytes:0} producer || producer.Created!=producer.Destroyed

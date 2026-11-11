@@ -10,3 +10,13 @@
 Default Forward を frame slot／shared publication に接続し、画像 UI は frame 別頂点と immutable texture descriptor で合成、texture 集合の変更時は先行 frame を drain する。default shader paths の `RenderThreadWindowPresenter.CreateDefault` と FIFO／Mailbox／Immediate の明示選択を追加し、未対応は診断で拒否する。既定 template は同期のまま。package 型 local presenter は画像 overlay shader の入力口がなく、非空画像 UI では従来の `UI_OVERLAY_SHADERS_REQUIRED` が残る。
 
 公開 SDK から生成し隔離 SDK に接続したゲームでは CoreCLR／NativeAOT とも GPU1／GPU2 の HUD 初期・変更・なし・Resize 4画像が一致、native 候補失敗後の旧 owner と回収を確認。tidal-cove 既定 hash と B の2視点も一致。新ゲームの Profile なし各30秒・FIFO の caller loop 平均／p95 は GPU1 17.12／25.07 ms、GPU2 16.85／24.58 ms。Mailbox／Immediate は scanout ではない caller loop が約0.79〜1.02 ms。測定条件・CPU・lock・失敗原本・未確認は共通 root の `artifacts/engine-gpu2-default/stage2/report.md`。画質・物理 scanout・全 frame 60 FPS・template 既定化は未受理。作業 branch のみ、merge／push／SDK 公開なし。
+
+## 2026-11-11：区切り3、template の GPU2 既定
+
+新しい skeleton の local window を FIFO／capacity 2 の `RenderThreadWindowPresenter.CreateDefault` に変更し、第3引数 `--gpu1` で従来の同期経路を明示できる。window 破棄前に先行 frame を drain する。既存の同期 API と既存 template で生成した game は維持。package 型 presenter は既存 package／保存 schema を変えず image-overlay shader を options で受け取り、shader 未指定の非空 overlay は従来の診断を維持する。同期経路にも明示 shader の overload を追加した。
+
+実 GPU で Forward と package HUD の代表画像・不正候補保持と資源退役を確認。Live GPU2 の既存 full-candidate Reload は invalid source 後の旧画像保持・2回の成功・全 owner 退役を確認。異なる最適化経路の fixture 失敗、device failure の未確認、条件と詳細は共通 root の `artifacts/engine-gpu2-default/stage3/report.md`。既存画像・画質・全 frame 60 FPS・物理 scanout や他 Target の認証を意味しない。作業 branch のみ、merge／push／SDK 公開なし。
+
+新規 template の決定的 camera 移動は GPU1／GPU2 40 frame で一致。CoreCLR／NativeAOT の既定 smoke 各16 Present、`--gpu1`、先行2 frame の Close と回収を確認。各30秒の caller loop 平均／p95 は template GPU1 16.67／19.18 ms・GPU2 16.68／50.29 ms、B HUDあり GPU1 26.91／36.05 ms・GPU2 19.22／22.78 ms、tidal GPU1 44.91／68.45 ms・GPU2 25.97／34.02 ms。入力受付から Present 完了は GPU1 平均15.04 ms・p95 1 frame、GPU2 28.73 ms・p95 3 frame。並行 track の worker を一部で観測した単回計測であり、物理 scanout ではない。
+
+Backlog：FIFO の GPU2 入力遅延は p95 が GPU1 より2 frame長い。frame tail と合わせ改善・再評価を残す。実 device loss の注入、他 GPU／Target、画質・長期60 FPSは未確認。CPU の模擬終端 failure は25項目成功、実 device loss の証拠ではない。

@@ -88,36 +88,35 @@ internal static partial class GpuSharingProbe
         var texture=new Texture2DAsset(1,1,[255,70,20,192],TextureColorSpace.Srgb);
         var layer=new UiCanvas(1920,1080).AddImage(texture,new(20,30,100,90)).Build();
         ForwardFrameInput Input(int i)=>scene(i).ToForwardFrameInput() with{Overlay=i==2?null:layer};
-        var paths=package.OwnedRuntimePaths();var forward=paths.Forward with{OverlayShaders=overlayShaders};
-        var settings=package.Settings with{RenderWidth=1920,RenderHeight=1080,OutputWidth=1920,OutputHeight=1080};
+        var noShaders=package.CreateThreadedWindowPresenter(window.Child,new());
+        try
+        {
+            bool rejected=false;
+            if(noShaders.TrySubmit(Input(1)))try{noShaders.TryPresentNext(true,out _);}catch(RenderContractException error)when(error.Code=="UI_OVERLAY_SHADERS_REQUIRED"){rejected=true;}
+            Check("local-deferred-overlay-shaders-required",rejected&&noShaders.TrySubmit(Input(2))&&noShaders.TryPresentNext(true,out _),"Omitting explicit overlay shaders preserves the diagnostic and the owner can continue with no overlay.");
+        }
+        finally{noShaders.Dispose();}
         var baseline=new List<byte[]>();
-        using(var owner=new ForwardRenderer(forward,settings,paths.Effects,gpuPresentation:true))
+        using(var owner=package.CreateGpuPresentationRenderer(overlayShaders))
         using(var present=owner.CreateWindowPresenter(window.Child))
             for(int i=1;i<=3;i++){present.Present(Input(i),true);baseline.Add(present.CaptureDiagnosticRgba());}
-        using var host=new RenderThreadHost();
-        var candidate=host.CreateRendererAsync(new(forward,settings,paths.Effects,gpuPresentation:true,gpuFramesInFlight:2)).GetAwaiter().GetResult();
-        var connection=candidate.ConfigureLocalGpuSharingAsync().GetAwaiter().GetResult();
-        candidate.ConnectionImportedAsync(connection.Id).GetAwaiter().GetResult();
-        var consumer=new SharedGpuPresenter(window.Child,connection,true);
+        var candidate=package.CreateThreadedWindowPresenter(window.Child,new(){OverlayShaders=overlayShaders});
         try
         {
             for(int i=1;i<=3;i++)
             {
-                bool accepted=candidate.TrySubmit(new RenderForwardFramePacket(Input(i),i),out var ticket);
-                bool equal=false;
-                if(accepted)
-                {
-                    var frame=ticket!.GetAwaiter().GetResult();var release=consumer.Present(frame.Frame,true);
-                    candidate.AcknowledgeSharedGpuReleaseAsync(release).GetAwaiter().GetResult();
-                    equal=consumer.CaptureDiagnosticRgba().AsSpan().SequenceEqual(baseline[i-1]);
-                }
+                bool accepted=candidate.TrySubmit(Input(i));
+                bool equal=accepted&&candidate.TryPresentNext(true,out _,true)&&candidate.CaptureDiagnosticRgba().AsSpan().SequenceEqual(baseline[i-1]);
                 Check("local-deferred-overlay-"+i,equal,"GPU1 and GPU2 image bytes agree with image overlay enabled/disabled and View/Shared History.");
             }
+            bool rejected=false;
+            try{using var invalid=package.CreateThreadedWindowPresenter(window.Child,new(){OverlayShaders=new("missing-ui-v.spv","missing-ui-f.spv")});}
+            catch(Exception error)when(error.Data["RendererCandidateTeardown"] is ForwardNativeResources failed&&failed.Created>0&&failed.Live==0&&failed.AllocationBytes==0){rejected=true;}
+            Check("local-deferred-overlay-failed-candidate",rejected&&candidate.TrySubmit(Input(4))&&candidate.TryPresentNext(true,out _),"A failed separate candidate keeps the accepted owner usable.");
         }
-        finally{consumer.Dispose();}
-        var retirement=candidate.DisposeAsync(connection.Id).GetAwaiter().GetResult();var consumerResources=consumer.Resources();
-        Check("local-deferred-overlay-retirement",retirement.Resources is {Live:0,AllocationBytes:0} r&&r.Created==r.Destroyed
-            &&consumerResources is {Live:0,AllocationBytes:0} c&&c.Created==c.Destroyed&&c.NtHandlesOpened==c.NtHandlesClosed,
+        finally{candidate.Dispose();}
+        Check("local-deferred-overlay-retirement",candidate.Retirement?.Resources is {Live:0,AllocationBytes:0} r&&r.Created==r.Destroyed
+            &&candidate.ConsumerRetirement is {Live:0,AllocationBytes:0} c&&c.Created==c.Destroyed&&c.NtHandlesOpened==c.NtHandlesClosed,
             "Deferred overlay owner and consumer retire normally.");
         File.WriteAllText(Path.Combine(output,"local-deferred-overlay.txt"),"Three GPU1/GPU2 overlay comparisons and retirement are included in checks.json.\n");
     }

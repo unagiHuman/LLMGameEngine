@@ -9,6 +9,8 @@ public sealed record RenderWindowPresentationOptions(int GpuFramesInFlight = 2,s
     public string? PipelineCacheDirectory { get; init; }
     /// <summary>Surface presentation mode; FIFO remains the default.</summary>
     public RenderPresentMode PresentMode { get; init; } = RenderPresentMode.Fifo;
+    /// <summary>Optional fixed image-overlay shaders, separate from the owned pipeline package.</summary>
+    public UiOverlayShaderPaths? OverlayShaders { get; init; }
 }
 
 public sealed partial class DevelopmentPipelinePackage
@@ -29,7 +31,7 @@ public sealed partial class DevelopmentPipelinePackage
         var host=new RenderThreadHost(frameCapacity:2);RenderThreadRenderer? renderer=null;SharedGpuConnection? connection=null;
         try
         {
-            renderer=host.CreateRendererWithTimingAsync(this,true,options.PipelineCacheDirectory,2,options.GpuFrameTimingDirectory).GetAwaiter().GetResult();
+            renderer=host.CreateRendererWithTimingAsync(this,true,options.PipelineCacheDirectory,2,options.GpuFrameTimingDirectory,options.OverlayShaders).GetAwaiter().GetResult();
             connection=renderer.ConfigureLocalGpuSharingAsync().GetAwaiter().GetResult();
             // As with the synchronous presenter, the importing constructor owns all duplicated
             // handles, including its failure cleanup. Do not revoke those handles twice.
@@ -65,7 +67,7 @@ public sealed class RenderThreadWindowPresenter : IDisposable
         var host=new RenderThreadHost(frameCapacity:2);RenderThreadRenderer? renderer=null;SharedGpuConnection? connection=null;
         try
         {
-            var descriptor=new RenderThreadRendererDescriptor(paths,null,null,true,false,options.PipelineCacheDirectory,2,options.GpuFrameTimingDirectory);
+            var descriptor=new RenderThreadRendererDescriptor(paths with{OverlayShaders=options.OverlayShaders??paths.OverlayShaders},null,null,true,false,options.PipelineCacheDirectory,2,options.GpuFrameTimingDirectory);
             renderer=host.CreateRendererAsync(descriptor).GetAwaiter().GetResult();
             connection=renderer.ConfigureLocalGpuSharingAsync().GetAwaiter().GetResult();
             renderer.ConnectionImportedAsync(connection.Id).GetAwaiter().GetResult();

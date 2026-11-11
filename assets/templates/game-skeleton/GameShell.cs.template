@@ -107,10 +107,15 @@ public sealed class GameShell : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (renderer is not null) return renderer;
+        return renderer = ForwardRenderer.CreateDefault(ShaderPaths(), gpuPresentation: presentation);
+    }
+    public ForwardShaderPaths ShaderPaths()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
         string root = shaders ?? Environment.GetEnvironmentVariable("MINIGAME_SHADERS") ?? throw new InvalidOperationException("SKELETON_SHADERS_REQUIRED");
         string S(string name) => Path.Combine(root, name);
-        return renderer = ForwardRenderer.CreateDefault(new(S("forward.vert.spv"), S("forward.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json"))
-        { MaterialPackage = MaterialShaderPackage.Load(S("material-default/package.json")), OverlayShaders = new(S("ui-overlay.vert.spv"), S("ui-overlay.frag.spv")) }, gpuPresentation: presentation);
+        return new(S("forward.vert.spv"), S("forward.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json"))
+        { MaterialPackage = MaterialShaderPackage.Load(S("material-default/package.json")), OverlayShaders = new(S("ui-overlay.vert.spv"), S("ui-overlay.frag.spv")) };
     }
     public ForwardFrameInput Frame(int width = 1280, int height = 720)
     {

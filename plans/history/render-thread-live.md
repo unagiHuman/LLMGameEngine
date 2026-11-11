@@ -106,3 +106,5 @@ true NoProfile・Camera599変更、old/newの同seq8／600 Capture RGBA一致・
 2026-11-03：`RenderSceneFrame.WithCamera` で完全検証済みの私有Mesh／Worldのreceiptを再利用し、現在Cameraのheadroomを検査。proofなし・不足・LODでは全走査へ戻す。CoreCLRのfull oracle／不正Camera／fallback／旧Frame保持を確認。海GPU2の自由Camera入力なしでは入力構築中央値が約11〜12→0.17〜0.19 ms。作者Cameraのp95は組ごとの変動が残る。[進捗](plans/render-60fps-priority-progress.md#2026-11-03withcamera-の検証済み-receipt-再利用)。
 
 2026-11-03：GPU2 の renderer 専用 frame copy で、検証済み私有 source と mesh metadata・全 payload byte を照合し、同じ instance／Camera／budget の既存 receipt を再利用。不一致・証明不足は完全検査へ戻す。CoreCLR full oracle と不正値・変更済み copy・旧 frame 保持、render-thread CPU 確認を実施。[進捗](../render-owned-validation-copy-progress.md)／[契約](../../spec/render-owned-validation-copy-v1.md)。
+
+2026-11-11：新規 skeleton の local window を GPU2／FIFO 既定にし、`--gpu1` を残した。package presenter へ画像 overlay shader を明示入力し、先行 frame の Close を drain。失敗原本・検証・各単回測定と未確認は [進捗](../engine-gpu2-default-progress.md) と共通 root の `artifacts/engine-gpu2-default/stage3/report.md`。作業 branch のみ。

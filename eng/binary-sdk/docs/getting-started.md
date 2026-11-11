@@ -1,6 +1,6 @@
 # Getting started
 
-[Opt-in GPU2 local-window presentation](gpu2-local-window.md) documents its supported path, diagnostics and lightweight timing; existing templates keep their current defaults.
+[GPU2 local-window presentation](gpu2-local-window.md) documents supported paths, diagnostics and lightweight timing. New `game-skeleton` games use GPU2/FIFO by default; pass `--gpu1` after the shader and output arguments of the built product for synchronous GPU1. Previously generated games keep their existing code and defaults.
 
 [Start with the generic state-checkpoint example](../examples/state-checkpoint/README.md): one state connects Step → display → Inspect → Save/Load. [Window-free capture](../examples/offscreen-capture/README.md) reads that same state.
 
