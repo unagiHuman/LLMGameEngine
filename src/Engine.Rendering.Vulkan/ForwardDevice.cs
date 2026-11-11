@@ -41,7 +41,10 @@ public sealed unsafe partial class ForwardRenderer
             if (properties.ApiVersion < required || properties.DeviceType == PhysicalDeviceType.Cpu) continue;
             _vk.GetPhysicalDeviceFormatProperties(candidate, Format.R8G8B8A8Unorm, out FormatProperties format);
             var requiredFormat = FormatFeatureFlags.ColorAttachmentBit | FormatFeatureFlags.TransferSrcBit;
+            if(_defaultFxaaShaderPath is not null)requiredFormat |= FormatFeatureFlags.SampledImageBit | FormatFeatureFlags.TransferDstBit;
             if ((format.OptimalTilingFeatures & requiredFormat) != requiredFormat) continue;
+            if(_defaultFxaaShaderPath is not null && (properties.Limits.MaxStorageBufferRange < (ulong)_renderWidth*_renderHeight*4 || properties.Limits.MaxComputeWorkGroupInvocations < 64)) continue;
+            requiredFormat = FormatFeatureFlags.ColorAttachmentBit | FormatFeatureFlags.TransferSrcBit;
             if(_pipelineSettings is not null){_vk.GetPhysicalDeviceFormatProperties(candidate,Format.R32G32B32A32Sfloat,out var hdr);if((hdr.OptimalTilingFeatures&(FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.SampledImageBit))!=(FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.SampledImageBit)||properties.Limits.MaxStorageBufferRange<64*1024*1024||properties.Limits.MaxComputeWorkGroupInvocations<64)continue;}
             _vk.GetPhysicalDeviceFormatProperties(candidate,Format.R32Uint,out var idProperties);
             if((idProperties.OptimalTilingFeatures&requiredFormat)!=requiredFormat||properties.Limits.MaxColorAttachments<2)continue;
@@ -70,7 +73,7 @@ public sealed unsafe partial class ForwardRenderer
                 _vk.GetPhysicalDeviceQueueFamilyProperties(candidate, ref familiesCount, pointer);
             for (uint family = 0; family < familiesCount; family++)
             {
-                if (families[family].QueueCount == 0 || (families[family].QueueFlags & QueueFlags.GraphicsBit) == 0||_pipelineSettings is not null&&(families[family].QueueFlags&QueueFlags.ComputeBit)==0) continue;
+                if (families[family].QueueCount == 0 || (families[family].QueueFlags & QueueFlags.GraphicsBit) == 0||(_pipelineSettings is not null||_defaultFxaaShaderPath is not null)&&(families[family].QueueFlags&QueueFlags.ComputeBit)==0) continue;
                 string candidateName = Marshal.PtrToStringUTF8((nint)properties.DeviceName)!;
                 int rank = VulkanDeviceSelection.Rank(properties.DeviceType, candidateName);
                 if (rank > selectedRank)
@@ -80,7 +83,7 @@ public sealed unsafe partial class ForwardRenderer
                 break;
             }
         }
-        if (selectedRank < 0){if(_usesMotion)throw new RenderContractException("MOTION_DEVICE_UNSUPPORTED: current R32_UINT ObjectId sampled/color/transfer and Depth sampling are required.");if(_usesSurfaceData)throw new RenderContractException("SURFACE_DATA_DEVICE_UNSUPPORTED: Vulkan hardware graphics/compute, 3 color attachments, RGBA32F sampled/color/transfer and independentBlend are required.");throw new NotSupportedException("No hardware Vulkan 1.1 graphics device with RGBA8, depth attachment and 80-byte push constants found.");}
+        if (selectedRank < 0){if(_defaultFxaaShaderPath is not null)throw new RenderContractException("FORWARD_FXAA_DEVICE_UNSUPPORTED", "Requires one graphics+compute queue, RGBA8 sampled/color/transfer, 64 compute invocations and a packed output storage buffer for the selected extent.");if(_usesMotion)throw new RenderContractException("MOTION_DEVICE_UNSUPPORTED: current R32_UINT ObjectId sampled/color/transfer and Depth sampling are required.");if(_usesSurfaceData)throw new RenderContractException("SURFACE_DATA_DEVICE_UNSUPPORTED: Vulkan hardware graphics/compute, 3 color attachments, RGBA32F sampled/color/transfer and independentBlend are required.");throw new NotSupportedException("No hardware Vulkan 1.1 graphics device with RGBA8, depth attachment and 80-byte push constants found.");}
         _depthFormat = selectedDepth;
         float priority = 1;
         var queueCreate = new DeviceQueueCreateInfo

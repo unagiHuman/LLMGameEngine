@@ -18,6 +18,7 @@ internal static partial class Program
     private static void Reject(string name,Action action){try{action();}catch(RenderContractException e){Check(name,true,e.Code);return;}throw new RenderContractException("VERIFY_REJECTION_"+name);}
     private static int Main(string[] args)
     {
+        if(args.Length==4&&args[0]=="forward-default-fxaa")return ForwardDefaultFxaaRun(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="water-authoring-budget")return WaterAuthoringBudgetChecks.Run(args[1],args[2],args[3]);
         if(args.Length==3&&args[0]=="engine-limits-phase2b")return EngineLimitsPhase2BRun(args[1..]);
         if(args.Length==3&&args[0]=="engine-limits-phase2b-restore")return EngineLimitsPhase2BRestore(args[1..]);
@@ -80,6 +81,7 @@ internal static partial class Program
         if(args.Length==1&&args[0]=="render-thread-api-probe")return RenderThreadApiRun();
         if(args.Length==1&&args[0]=="render-temporal-inflight-api-probe")return RenderTemporalInFlightApiRun();
         if(args.Length>0&&args[0]=="render-temporal-guard-probe")return RenderTemporalGuardRun(args[1..]);
+        if(args.Length>0&&args[0]=="gpu2-forward-overlay-probe")return Gpu2ForwardOverlayRun(args[1..]);
         if(args.Length>0&&args[0]=="gpu2-view-layer-probe")return Gpu2ViewLayerRun(args[1..]);
         if(args.Length>0&&args[0]=="gpu-present-upscale-probe")return GpuPresentUpscaleRun(args[1..]);
         if(args.Length>0&&args[0]=="material-fields")return MaterialFieldRun(args[1..]);

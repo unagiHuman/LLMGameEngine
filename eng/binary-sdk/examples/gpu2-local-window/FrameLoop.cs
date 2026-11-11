@@ -6,6 +6,23 @@ using Engine.Rendering.Vulkan;
 // A caller may replace BuildFrame with its own update loop and event pumping.
 public static class FrameLoop
 {
+    public static void RunDefault(ForwardShaderPaths paths, nint window,
+        Func<int, ForwardFrameInput> buildFrame, Action pumpWindow, int frames,
+        RenderPresentMode mode = RenderPresentMode.Fifo)
+    {
+        using var presenter = RenderThreadWindowPresenter.CreateDefault(window, paths,
+            new RenderWindowPresentationOptions { PresentMode = mode });
+        for (int i = 0; i < frames; i++)
+        {
+            presenter.WaitForFrameSlot();
+            pumpWindow();
+            var frame = buildFrame(i);
+            if (!presenter.TrySubmit(frame))
+                throw new InvalidOperationException("Render owner is closed or cannot accept the frame.");
+        }
+        presenter.Drain();
+    }
+
     public static void Run(DevelopmentPipelinePackage package, nint window,
         Func<int, ForwardFrameInput> buildFrame, Action pumpWindow, int frames, string? timingDirectory = null,
         string? pipelineCacheDirectory = null)
@@ -15,12 +32,11 @@ public static class FrameLoop
             { PipelineCacheDirectory = pipelineCacheDirectory });
         for (int i = 0; i < frames; i++)
         {
+            presenter.WaitForFrameSlot();
             pumpWindow();
             var frame = buildFrame(i);
-            while (!presenter.TrySubmit(frame))
-                if (!presenter.TryPresentNext(wait: true, out _))
-                    throw new InvalidOperationException("Render owner is closed or cannot accept the frame.");
-            while (presenter.TryPresentNext(wait: false, out _)) { }
+            if (!presenter.TrySubmit(frame))
+                throw new InvalidOperationException("Render owner is closed or cannot accept the frame.");
         }
         presenter.Drain();
         if (presenter.InspectGpuFrameTimingFailure() is { } error)

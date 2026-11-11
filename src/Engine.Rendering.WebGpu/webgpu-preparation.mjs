@@ -1,5 +1,6 @@
 // Immutable products are Device-local. Candidate buffers, textures and bind groups never enter these caches.
 const clock=()=>performance.now();
+let shaderIterationReported=false;
 
 /** Every started job settles before rejection, so caller rollback cannot race late allocations. */
 export async function settledPreparation(items,operation,limit=4){
@@ -55,6 +56,7 @@ export class WebGpuPreparation{
   }
   module(code,label){
     this.assertOpen();if(typeof code!=='string')throw new Error('WEBGPU_PREPARATION_CODE');const existing=this.modules.get(code);
+    if(!shaderIterationReported&&code.startsWith('// engine.shader-iteration\n')){shaderIterationReported=true;console.warn('GAME_SHADER_ITERATION_ACTIVE: local iteration Shader; release is prohibited.');}
     if(existing){this.report.modules.hits++;this.touch(this.modules,code,existing);return existing.promise;}
     const bytes=new TextEncoder().encode(code).byteLength,entry={bytes,promise:null};
     const task=this.schedule(async()=>{

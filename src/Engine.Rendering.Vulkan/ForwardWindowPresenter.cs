@@ -7,6 +7,9 @@ public sealed unsafe partial class ForwardRenderer
     /// <summary>Attaches one caller-owned Win32 window to this owner-thread renderer. Dispose the presenter before the renderer/window.
     /// Uses dedicated same-process external images; the existing cross-process API still rejects self PIDs.</summary>
     public ForwardWindowPresenter CreateWindowPresenter(nint window)
+        => CreateWindowPresenter(window, RenderPresentMode.Fifo);
+    /// <summary>Attaches a window with an explicit surface presentation mode.</summary>
+    public ForwardWindowPresenter CreateWindowPresenter(nint window, RenderPresentMode presentMode)
     {
         Own(); if (!_gpuPresentation) throw new RenderContractException("GPU_PRESENT_RENDERER_REQUIRED");
         if (window == 0 || LocalWindowNative.IsWindow(window) == 0) throw new ArgumentException("WINDOW_HANDLE", nameof(window));
@@ -17,7 +20,7 @@ public sealed unsafe partial class ForwardRenderer
         // importing constructor. Its failure cleanup closes pending/imported handles, so the producer
         // must not revoke those same NT handle values a second time.
         ConnectionImported(connection.Id);
-        try { return new(this, new SharedGpuPresenter(window, connection, true)); }
+        try { return new(this, new SharedGpuPresenter(window, connection, true, presentMode)); }
         catch { DisconnectGpuSharing(); throw; }
     }
 }

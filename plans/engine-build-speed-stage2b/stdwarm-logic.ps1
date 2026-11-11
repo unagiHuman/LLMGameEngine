@@ -1,0 +1,6 @@
+. C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/engine-build-speed/stage2b/common.ps1
+$sdk=Join-Path $root 'artifacts/worktrees/engine-iteration/artifacts/build-speed-stage2b-sdk';$game=Join-Path $root 'artifacts/bs2b-stdwarm';$run=Join-Path $stage 'stdwarm';$env:ENGINE_BUILD_TIMING='1'
+With-Gpu 'stdwarm-warmup' {Measure-Process 'stdwarm-warmup' 'pwsh' @('-NoProfile','-File',(Join-Path $sdk 'build-game.ps1'),'-Project',$game,'-OutputDirectory',(Join-Path $run 'warmup'),'-Dotnet',$dotnet)}
+$source=Join-Path $game 'Desktop.cs';$s=[IO.File]::ReadAllText($source);if(-not $s.Contains('Vector3 eye=new(6.3f,4,8)')){throw 'unexpected eye'};[IO.File]::WriteAllText($source,$s.Replace('Vector3 eye=new(6.3f,4,8)','Vector3 eye=new(6.4f,4,8)'));$product=Join-Path $run 'logic'
+With-Gpu 'stdwarm-logic-build' {Measure-Process 'stdwarm-logic-build' 'pwsh' @('-NoProfile','-File',(Join-Path $sdk 'build-game.ps1'),'-Project',$game,'-OutputDirectory',$product,'-Dotnet',$dotnet,'-PreviousCookedDirectory',((Join-Path $run 'warmup')+'.render'))}
+$env:ENGINE_GAME_CACHE_DIRECTORY=Join-Path $run 'driver-cache';With-Gpu 'stdwarm-logic-capture' {Measure-Process 'stdwarm-logic-capture' $dotnet @((Join-Path $product 'BuildSpeed.dll'),'--window',(Join-Path $sdk 'shaders'),(Join-Path $run 'capture'),'--one-frame')}

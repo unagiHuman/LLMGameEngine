@@ -5,6 +5,9 @@ using Engine.Rendering;
 
 namespace Engine.Rendering.Vulkan;
 
+/// <summary>One external compiler invocation; elapsed time includes process startup and reflection output.</summary>
+public sealed record ShaderCookCompilerTiming(string EntryPoint, string Stage, string SourceFile, double Milliseconds);
+
 public sealed partial class ShaderDevelopmentCooker
 {
     private readonly ShaderCookDiskCache? persistentCache;
@@ -24,12 +27,24 @@ public sealed partial class ShaderDevelopmentCooker
     public int PersistentCacheRejected { get; private set; }
     public int PersistentCacheWrites { get; private set; }
     public int PersistentCacheWriteFailures { get; private set; }
+    /// <summary>Products not persisted because an individual file exceeds the explicitly selected cache budget.</summary>
+    public int PersistentCacheOversizeWrites { get; private set; }
+    /// <summary>The latest file-budget diagnostic, retained even if a later cache operation fails for another reason.</summary>
+    public string? PersistentCacheLastOversizeDiagnostic { get; private set; }
     public double PersistentCacheReadMilliseconds { get; private set; }
     public double PersistentCacheWriteMilliseconds { get; private set; }
     public string? PersistentCacheLastDiagnostic { get; private set; }
 
     private void CompilerStarted() => CompilerStarts++;
-    private void CompilerCompleted(double milliseconds) => CompilerMilliseconds += milliseconds;
+    private readonly List<ShaderCookCompilerTiming> compilerTimings = [];
+    /// <summary>At most the most recent 256 invocations, including failed attempts.</summary>
+    public ShaderCookCompilerTiming[] InspectCompilerTimings() { Own(); return compilerTimings.ToArray(); }
+    private void CompilerCompleted(double milliseconds,string entry,string stage,string source)
+    {
+        CompilerMilliseconds += milliseconds;
+        if (compilerTimings.Count == 256) compilerTimings.RemoveAt(0);
+        compilerTimings.Add(new(entry,stage,Path.GetRelativePath(outputRoot,source).Replace('\\','/'),milliseconds));
+    }
     /// <summary>Explicitly verify the development compiler before a later cold Cook. Call only
     /// on this cooker's owner, for example during an idle development worker phase. Uses the
     /// ordinary full toolchain checks and counters; failures propagate normally. With an opt-in
@@ -77,6 +92,14 @@ public sealed partial class ShaderDevelopmentCooker
     private void PublishPersistent(string family, string key, Dictionary<string, byte[]> files)
     {
         if (persistentCache is null) return;
+        var oversized = files.Where(p => p.Value.Length > CacheBudget.FileBytes).OrderByDescending(p => p.Value.Length).FirstOrDefault();
+        if (oversized.Key is not null)
+        {
+            PersistentCacheWriteFailures++; PersistentCacheOversizeWrites++;
+            PersistentCacheLastDiagnostic = $"AUTHORING_PERSISTENT_CACHE_FILE_LIMIT: {oversized.Key} requires {oversized.Value.Length} bytes; fileBytes={CacheBudget.FileBytes}. Explicitly select ShaderCookCacheBudget(fileBytes, entryBytes, memoryBytes, persistentBytes, memoryEntries, persistentEntries) with fileBytes >= {oversized.Value.Length}; SDK cook-game.ps1: -ShaderCacheFileBytes {oversized.Value.Length}.";
+            PersistentCacheLastOversizeDiagnostic = PersistentCacheLastDiagnostic;
+            return;
+        }
         long start = Stopwatch.GetTimestamp();
         try { persistentCache.Publish(family, key, files); PersistentCacheWrites++; }
         catch (Exception error) when (ShaderCookDiskCache.CacheFailure(error))
@@ -109,6 +132,7 @@ internal sealed class ShaderCookDiskCache
     private readonly ShaderCookCacheBudget budget;private readonly bool retire;
     private readonly string root;
     private readonly string recipe;
+    private string Flags => recipe.EndsWith("-iteration-O0-v1", StringComparison.Ordinal) ? "-O0" : "-O2";
     internal string DirectoryPath => root;
     internal ShaderCookDiskCache(string directory, string recipe,ShaderCookCacheBudget budget,bool retire)
     {
@@ -156,7 +180,7 @@ internal sealed class ShaderCookDiskCache
         var manifest = JsonSerializer.Deserialize(ReadBounded(Path.Combine(entry, "cache.json"), 65536), ShaderCookCacheJson.Default.ShaderCookCacheManifest)
             ?? throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_SCHEMA");
         if (manifest.SchemaVersion != 1 || manifest.Family != family || manifest.DependencyKey != key || manifest.Recipe != recipe ||
-            manifest.CompilerSha256 != PostShaderPackage.CompilerBinarySha256 || manifest.Target != "spirv" || manifest.Profile != "spirv_1_3" || manifest.Flags != "-O2" ||
+            manifest.CompilerSha256 != PostShaderPackage.CompilerBinarySha256 || manifest.Target != "spirv" || manifest.Profile != "spirv_1_3" || manifest.Flags != Flags ||
             manifest.Files is not { Length: > 0 and <= MaximumFiles }) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_CONTRACT");
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal); long bytes = 0;
         foreach (var file in manifest.Files)
@@ -212,7 +236,7 @@ internal sealed class ShaderCookDiskCache
         Directory.CreateDirectory(pending);
         try
         {
-            var manifest = new ShaderCookCacheManifest(1, family, key, recipe, PostShaderPackage.CompilerBinarySha256, "spirv", "spirv_1_3", "-O2",
+            var manifest = new ShaderCookCacheManifest(1, family, key, recipe, PostShaderPackage.CompilerBinarySha256, "spirv", "spirv_1_3", Flags,
                 files.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new ShaderCookCacheFile(p.Key, p.Value.Length, PostShaderPackage.Hash(p.Value))).ToArray());
             foreach (var file in files) WriteNew(Path.Combine(pending, file.Key), file.Value);
             WriteNew(Path.Combine(pending, "cache.json"), JsonSerializer.SerializeToUtf8Bytes(manifest, ShaderCookCacheJson.Default.ShaderCookCacheManifest));

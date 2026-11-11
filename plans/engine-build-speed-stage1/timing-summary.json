@@ -1,0 +1,2230 @@
+[
+  {
+    "name": "b-prepare-restore",
+    "startUtc": "2026-11-10T22:08:21.0942813Z",
+    "seconds": 1.968,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 15.31,
+    "cpuMax": 15.31,
+    "locks": [
+      "absent"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "b-prepare-build",
+    "startUtc": "2026-11-10T22:08:27.9215609Z",
+    "seconds": 10,
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 16.13,
+    "cpuMax": 44.55,
+    "locks": [
+      "absent"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "b-prepare-cook",
+    "startUtc": "2026-11-10T22:08:42.5907519Z",
+    "seconds": 52.308,
+    "sampleKind": "overlapping",
+    "samples": 13,
+    "cpuMin": 21.05,
+    "cpuMax": 48.53,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "b-logic-restore",
+    "startUtc": "2026-11-10T22:09:42.2021997Z",
+    "seconds": 0.982,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 20.74,
+    "cpuMax": 20.74,
+    "locks": [
+      "absent"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "b-logic-build",
+    "startUtc": "2026-11-10T22:09:47.8743640Z",
+    "seconds": 6.523,
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 14.74,
+    "cpuMax": 21.39,
+    "locks": [
+      "absent"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "b-logic-capture",
+    "startUtc": "2026-11-10T22:09:57.8474433Z",
+    "seconds": 8.672,
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 10.26,
+    "cpuMax": 25.61,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "b-shader-restore",
+    "startUtc": "2026-11-10T22:10:12.5492192Z",
+    "seconds": 0.724,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 15.54,
+    "cpuMax": 15.54,
+    "locks": [
+      "absent"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "b-shader-build",
+    "startUtc": "2026-11-10T22:10:18.2454945Z",
+    "seconds": 4.919,
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 11.74,
+    "cpuMax": 44.62,
+    "locks": [
+      "absent"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true,
+    "exitCode": 0
+  },
+  {
+    "name": "b-shader-cook",
+    "startUtc": "2026-11-10T22:10:28.4478910Z",
+    "seconds": 38.021,
+    "sampleKind": "overlapping",
+    "samples": 9,
+    "cpuMin": 15.96,
+    "cpuMax": 43.92,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true,
+    "exitCode": 0
+  },
+  {
+    "name": "b-shader-capture",
+    "startUtc": "2026-11-10T22:11:09.6083922Z",
+    "seconds": 7.069,
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 18.52,
+    "cpuMax": 27.13,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "b-startup",
+    "startUtc": "2026-11-10T22:11:24.3041443Z",
+    "seconds": 2.913,
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 10.75,
+    "cpuMax": 19.93,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "b-native-restore",
+    "startUtc": "2026-11-10T22:11:34.4599323Z",
+    "seconds": 1.131,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 10.91,
+    "cpuMax": 10.91,
+    "locks": [
+      "absent"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "b-native-publish",
+    "startUtc": "2026-11-10T22:11:39.9901494Z",
+    "seconds": 21.657,
+    "sampleKind": "overlapping",
+    "samples": 6,
+    "cpuMin": 3.09,
+    "cpuMax": 38.83,
+    "locks": [
+      "absent"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true,
+    "exitCode": 1
+  },
+  {
+    "name": "b-native-publish-retry",
+    "startUtc": "2026-11-10T22:12:40.6700725Z",
+    "seconds": 7.301,
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 6.93,
+    "cpuMax": 19.47,
+    "locks": [
+      "absent"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "b-diagnostic-restore",
+    "startUtc": "2026-11-10T22:13:05.2868628Z",
+    "seconds": 0.844,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 15.61,
+    "cpuMax": 15.61,
+    "locks": [
+      "absent"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "b-diagnostic-build",
+    "startUtc": "2026-11-10T22:13:10.8737789Z",
+    "seconds": 4.787,
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 5.32,
+    "cpuMax": 40.25,
+    "locks": [
+      "absent"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true,
+    "exitCode": 0
+  },
+  {
+    "name": "b-diagnostic-cook",
+    "startUtc": "2026-11-10T22:13:21.0681971Z",
+    "seconds": 31.572,
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 3.36,
+    "cpuMax": 36.62,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "b-change-build",
+    "startUtc": "2026-11-10T22:14:18.8203860Z",
+    "seconds": 4.804,
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 9.46,
+    "cpuMax": 42.04,
+    "locks": [
+      "absent"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true,
+    "exitCode": 0
+  },
+  {
+    "name": "b-change-cook",
+    "startUtc": "2026-11-10T22:14:28.7797675Z",
+    "seconds": 35.779,
+    "sampleKind": "overlapping",
+    "samples": 9,
+    "cpuMin": 6.21,
+    "cpuMax": 28.28,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true,
+    "exitCode": 0
+  },
+  {
+    "name": "new-generate",
+    "startUtc": "2026-11-10T22:15:24.4437834Z",
+    "seconds": 3.875,
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 15.21,
+    "cpuMax": 18.91,
+    "locks": [
+      "absent"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true,
+    "exitCode": 0
+  },
+  {
+    "name": "new-initial-build",
+    "startUtc": "2026-11-10T22:15:34.5253451Z",
+    "seconds": 6.984,
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 7.99,
+    "cpuMax": 20.34,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 1
+  },
+  {
+    "name": "new-initial-retry",
+    "startUtc": "2026-11-10T22:16:33.8143259Z",
+    "seconds": 38.032,
+    "sampleKind": "overlapping",
+    "samples": 9,
+    "cpuMin": 4.51,
+    "cpuMax": 38.75,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-logic-build",
+    "startUtc": "2026-11-10T22:17:15.0620012Z",
+    "seconds": 31.904,
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 13.63,
+    "cpuMax": 27.61,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true,
+    "exitCode": 0
+  },
+  {
+    "name": "new-logic-capture",
+    "startUtc": "2026-11-10T22:17:52.1405697Z",
+    "seconds": 3.136,
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 10.28,
+    "cpuMax": 11.59,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-shader-build",
+    "startUtc": "2026-11-10T22:18:02.4273884Z",
+    "seconds": 34.674,
+    "sampleKind": "overlapping",
+    "samples": 9,
+    "cpuMin": 11.47,
+    "cpuMax": 25.95,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-shader-capture",
+    "startUtc": "2026-11-10T22:18:43.6208687Z",
+    "seconds": 2.904,
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 11.45,
+    "cpuMax": 12.74,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-startup",
+    "startUtc": "2026-11-10T22:18:53.8558564Z",
+    "seconds": 2.383,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 0,
+    "cpuMax": 0,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "b-full-verification",
+    "startUtc": "2026-11-10T22:19:09.1334441Z",
+    "seconds": 1020.011,
+    "sampleKind": "overlapping",
+    "samples": 230,
+    "cpuMin": 0,
+    "cpuMax": 42.22,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true,
+    "exitCode": 0
+  },
+  {
+    "name": "b-zip-verification",
+    "startUtc": "2026-11-10T22:36:15.8210248Z",
+    "seconds": 304.392,
+    "sampleKind": "overlapping",
+    "samples": 69,
+    "cpuMin": 5.34,
+    "cpuMax": 79.5,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": true,
+    "externalBuilds": [
+      {
+        "pid": 46088,
+        "name": "dotnet.exe"
+      },
+      {
+        "pid": 46088,
+        "name": "dotnet.exe"
+      },
+      {
+        "pid": 46088,
+        "name": "dotnet.exe"
+      },
+      {
+        "pid": 46088,
+        "name": "dotnet.exe"
+      },
+      {
+        "pid": 46088,
+        "name": "dotnet.exe"
+      }
+    ],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "b-profile-build",
+    "startUtc": "2026-11-10T22:41:49.4251292Z",
+    "seconds": 8.172,
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 15.63,
+    "cpuMax": 35.68,
+    "locks": [
+      "absent"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true,
+    "exitCode": 0
+  },
+  {
+    "name": "b-profile-startup",
+    "startUtc": "2026-11-10T22:42:04.2709616Z",
+    "seconds": 8.928,
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 17.68,
+    "cpuMax": 48.71,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-slang-trace",
+    "startUtc": "2026-11-10T22:42:50.8317192Z",
+    "seconds": 15.473,
+    "sampleKind": "overlapping",
+    "samples": 4,
+    "cpuMin": 15.12,
+    "cpuMax": 41.42,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "b-prepare-cook :: begin -> capabilities",
+    "startUtc": "2026-11-10T22:08:42.590Z",
+    "seconds": 1.047,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 2,
+    "cpuMin": 30.29,
+    "cpuMax": 31.44,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "b-prepare-cook :: capabilities -> authoring-job",
+    "startUtc": "2026-11-10T22:08:42.590Z",
+    "seconds": 44.59,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 12,
+    "cpuMin": 21.05,
+    "cpuMax": 48.53,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "b-prepare-cook :: authoring-job -> base-material",
+    "startUtc": "2026-11-10T22:09:26.227Z",
+    "seconds": 1.828,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 2,
+    "cpuMin": 26.41,
+    "cpuMax": 32,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "b-prepare-cook :: base-material -> package-create",
+    "startUtc": "2026-11-10T22:09:28.055Z",
+    "seconds": 0.367,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 1,
+    "cpuMin": 26.41,
+    "cpuMax": 26.41,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "b-prepare-cook :: package-create -> package-write",
+    "startUtc": "2026-11-10T22:09:28.422Z",
+    "seconds": 0,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 1,
+    "cpuMin": 26.41,
+    "cpuMax": 26.41,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "b-shader-cook :: begin -> capabilities",
+    "startUtc": "2026-11-10T22:10:28.447Z",
+    "seconds": 0.794,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 2,
+    "cpuMin": 24.22,
+    "cpuMax": 43.57,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true
+  },
+  {
+    "name": "b-shader-cook :: capabilities -> authoring-job",
+    "startUtc": "2026-11-10T22:10:28.447Z",
+    "seconds": 30.24,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 9,
+    "cpuMin": 15.96,
+    "cpuMax": 43.92,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true
+  },
+  {
+    "name": "b-shader-cook :: authoring-job -> base-material",
+    "startUtc": "2026-11-10T22:10:57.481Z",
+    "seconds": 1.539,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 2,
+    "cpuMin": 25.32,
+    "cpuMax": 35.51,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "b-shader-cook :: base-material -> package-create",
+    "startUtc": "2026-11-10T22:10:59.020Z",
+    "seconds": 0.395,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 2,
+    "cpuMin": 25.32,
+    "cpuMax": 35.51,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "b-shader-cook :: package-create -> package-write",
+    "startUtc": "2026-11-10T22:10:59.415Z",
+    "seconds": 0.001,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 2,
+    "cpuMin": 25.32,
+    "cpuMax": 35.51,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "b-diagnostic-cook :: begin -> capabilities",
+    "startUtc": "2026-11-10T22:13:21.068Z",
+    "seconds": 0.723,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 2,
+    "cpuMin": 3.36,
+    "cpuMax": 13.7,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "b-diagnostic-cook :: capabilities -> authoring-job",
+    "startUtc": "2026-11-10T22:13:21.068Z",
+    "seconds": 24.227,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 7,
+    "cpuMin": 3.36,
+    "cpuMax": 36.62,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "b-diagnostic-cook :: authoring-job -> base-material",
+    "startUtc": "2026-11-10T22:13:44.018Z",
+    "seconds": 1.534,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 1,
+    "cpuMin": 25.79,
+    "cpuMax": 25.79,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "b-diagnostic-cook :: base-material -> package-create",
+    "startUtc": "2026-11-10T22:13:45.552Z",
+    "seconds": 0.399,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 1,
+    "cpuMin": 25.79,
+    "cpuMax": 25.79,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "b-diagnostic-cook :: package-create -> package-write",
+    "startUtc": "2026-11-10T22:13:45.951Z",
+    "seconds": 0.001,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 1,
+    "cpuMin": 25.79,
+    "cpuMax": 25.79,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "b-change-cook :: begin -> capabilities",
+    "startUtc": "2026-11-10T22:14:28.779Z",
+    "seconds": 0.748,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 2,
+    "cpuMin": 10.18,
+    "cpuMax": 20.21,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "b-change-cook :: capabilities -> authoring-job",
+    "startUtc": "2026-11-10T22:14:28.779Z",
+    "seconds": 28.029,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 8,
+    "cpuMin": 6.21,
+    "cpuMax": 28.28,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true
+  },
+  {
+    "name": "b-change-cook :: authoring-job -> base-material",
+    "startUtc": "2026-11-10T22:14:55.556Z",
+    "seconds": 1.53,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 2,
+    "cpuMin": 7.85,
+    "cpuMax": 18.42,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true
+  },
+  {
+    "name": "b-change-cook :: base-material -> package-create",
+    "startUtc": "2026-11-10T22:14:57.086Z",
+    "seconds": 0.386,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 1,
+    "cpuMin": 7.85,
+    "cpuMax": 7.85,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "b-change-cook :: package-create -> package-write",
+    "startUtc": "2026-11-10T22:14:57.472Z",
+    "seconds": 0.001,
+    "sampleKind": "approximate window includes process startup offset",
+    "samples": 1,
+    "cpuMin": 7.85,
+    "cpuMax": 7.85,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "new-generate :: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-sdk\\builds\\20261110-195252-e4fba5d\\EngineSdk\\tools\\generator\\Engine.Gameplay.SdkGenerator.dll --binarySdk",
+    "startUtc": "2026-11-10T22:15:24.9879123Z",
+    "seconds": 3.16,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 18.91,
+    "cpuMax": 18.91,
+    "locks": [
+      "absent"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-initial-build :: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-sdk\\builds\\20261110-195252-e4fba5d\\EngineSdk\\tools\\generator\\Engine.Gameplay.SdkGenerator.dll --verify-binary-sdk",
+    "startUtc": "2026-11-10T22:15:35.0783376Z",
+    "seconds": 3.008,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 20.34,
+    "cpuMax": 20.34,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-initial-build :: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-sdk\\builds\\20261110-195252-e4fba5d\\EngineSdk\\tools\\generator\\Engine.Gameplay.SdkGenerator.dll --verify-binary-sdk",
+    "startUtc": "2026-11-10T22:15:38.1523407Z",
+    "seconds": 2.976,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 20.34,
+    "cpuMax": 20.34,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-initial-build :: build C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-build-speed\\stage1\\new-run\\initial.render.work\\exporter\\Export.csproj",
+    "startUtc": "2026-11-10T22:15:41.1763830Z",
+    "seconds": 0.176,
+    "sampleKind": "nearest-not-overlapping",
+    "samples": 1,
+    "cpuMin": 20.34,
+    "cpuMax": 20.34,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 1
+  },
+  {
+    "name": "new-initial-retry :: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-sdk\\builds\\20261110-195252-e4fba5d\\EngineSdk\\tools\\generator\\Engine.Gameplay.SdkGenerator.dll --verify-binary-sdk",
+    "startUtc": "2026-11-10T22:16:34.3413177Z",
+    "seconds": 3.019,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 21.86,
+    "cpuMax": 21.86,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-initial-retry :: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-sdk\\builds\\20261110-195252-e4fba5d\\EngineSdk\\tools\\generator\\Engine.Gameplay.SdkGenerator.dll --verify-binary-sdk",
+    "startUtc": "2026-11-10T22:16:37.4234344Z",
+    "seconds": 2.988,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 21.86,
+    "cpuMax": 21.86,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-initial-retry :: build C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-build-speed\\stage1\\new-run\\initial-retry.render.work\\exporter\\Export.csproj",
+    "startUtc": "2026-11-10T22:16:40.4550715Z",
+    "seconds": 2.97,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 38.75,
+    "cpuMax": 38.75,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-initial-retry :: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-build-speed\\stage1\\new-run\\initial-retry.render.work\\exporter\\bin\\Export.dll C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-build-speed\\stage1\\new-run\\initial-retry.render.work\\authoring",
+    "startUtc": "2026-11-10T22:16:43.4313657Z",
+    "seconds": 2.406,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 17.61,
+    "cpuMax": 17.61,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-initial-retry :: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-sdk\\builds\\20261110-195252-e4fba5d\\EngineSdk\\tools\\surface-cook\\Engine.Rendering.WebGpu.Tool.dll surface-game",
+    "startUtc": "2026-11-10T22:16:45.8456846Z",
+    "seconds": 8.404,
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 17.61,
+    "cpuMax": 29.65,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-initial-retry :: restore C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\bs1-new\\BuildSpeed.csproj",
+    "startUtc": "2026-11-10T22:16:54.2615590Z",
+    "seconds": 0.774,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 29.65,
+    "cpuMax": 29.65,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-initial-retry :: build C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\bs1-new\\BuildSpeed.csproj",
+    "startUtc": "2026-11-10T22:16:55.1146796Z",
+    "seconds": 9.506,
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 21.23,
+    "cpuMax": 33.68,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-logic-build :: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-sdk\\builds\\20261110-195252-e4fba5d\\EngineSdk\\tools\\generator\\Engine.Gameplay.SdkGenerator.dll --verify-binary-sdk",
+    "startUtc": "2026-11-10T22:17:15.5803745Z",
+    "seconds": 2.96,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 27.61,
+    "cpuMax": 27.61,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-logic-build :: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-sdk\\builds\\20261110-195252-e4fba5d\\EngineSdk\\tools\\generator\\Engine.Gameplay.SdkGenerator.dll --verify-binary-sdk",
+    "startUtc": "2026-11-10T22:17:18.5984240Z",
+    "seconds": 2.989,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 27.61,
+    "cpuMax": 27.61,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-logic-build :: build C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-build-speed\\stage1\\new-run\\logic.render.work\\exporter\\Export.csproj",
+    "startUtc": "2026-11-10T22:17:21.6235538Z",
+    "seconds": 2.648,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 25.38,
+    "cpuMax": 25.38,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true,
+    "exitCode": 0
+  },
+  {
+    "name": "new-logic-build :: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-build-speed\\stage1\\new-run\\logic.render.work\\exporter\\bin\\Export.dll C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-build-speed\\stage1\\new-run\\logic.render.work\\authoring",
+    "startUtc": "2026-11-10T22:17:24.2788265Z",
+    "seconds": 2.808,
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 25.38,
+    "cpuMax": 26.49,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true,
+    "exitCode": 0
+  },
+  {
+    "name": "new-logic-build :: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-sdk\\builds\\20261110-195252-e4fba5d\\EngineSdk\\tools\\surface-cook\\Engine.Rendering.WebGpu.Tool.dll surface-game",
+    "startUtc": "2026-11-10T22:17:27.0940890Z",
+    "seconds": 1.845,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 26.49,
+    "cpuMax": 26.49,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-logic-build :: restore C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\bs1-new\\BuildSpeed.csproj",
+    "startUtc": "2026-11-10T22:17:28.9510278Z",
+    "seconds": 0.813,
+    "sampleKind": "nearest-not-overlapping",
+    "samples": 1,
+    "cpuMin": 26.49,
+    "cpuMax": 26.49,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-logic-build :: build C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\bs1-new\\BuildSpeed.csproj",
+    "startUtc": "2026-11-10T22:17:29.8062744Z",
+    "seconds": 9.555,
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 15.68,
+    "cpuMax": 24.63,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-shader-build :: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-sdk\\builds\\20261110-195252-e4fba5d\\EngineSdk\\tools\\generator\\Engine.Gameplay.SdkGenerator.dll --verify-binary-sdk",
+    "startUtc": "2026-11-10T22:18:02.9371600Z",
+    "seconds": 2.954,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 21.42,
+    "cpuMax": 21.42,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-shader-build :: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-sdk\\builds\\20261110-195252-e4fba5d\\EngineSdk\\tools\\generator\\Engine.Gameplay.SdkGenerator.dll --verify-binary-sdk",
+    "startUtc": "2026-11-10T22:18:05.9462017Z",
+    "seconds": 2.96,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 21.42,
+    "cpuMax": 21.42,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-shader-build :: build C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-build-speed\\stage1\\new-run\\shader.render.work\\exporter\\Export.csproj",
+    "startUtc": "2026-11-10T22:18:08.9501382Z",
+    "seconds": 2.806,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 20.5,
+    "cpuMax": 20.5,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-shader-build :: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-build-speed\\stage1\\new-run\\shader.render.work\\exporter\\bin\\Export.dll C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-build-speed\\stage1\\new-run\\shader.render.work\\authoring",
+    "startUtc": "2026-11-10T22:18:11.7637151Z",
+    "seconds": 2.675,
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 20.5,
+    "cpuMax": 25.95,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-shader-build :: C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-sdk\\builds\\20261110-195252-e4fba5d\\EngineSdk\\tools\\surface-cook\\Engine.Rendering.WebGpu.Tool.dll surface-game",
+    "startUtc": "2026-11-10T22:18:14.4461696Z",
+    "seconds": 4.825,
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 20.96,
+    "cpuMax": 25.95,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-shader-build :: restore C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\bs1-new\\BuildSpeed.csproj",
+    "startUtc": "2026-11-10T22:18:19.2832739Z",
+    "seconds": 0.664,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 20.96,
+    "cpuMax": 20.96,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "new-shader-build :: build C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\bs1-new\\BuildSpeed.csproj",
+    "startUtc": "2026-11-10T22:18:19.9885458Z",
+    "seconds": 9.97,
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 17.27,
+    "cpuMax": 20.96,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "exitCode": 0
+  },
+  {
+    "name": "slang observed :: unknown pid=15132",
+    "startUtc": "2026-11-10T22:42:56.8030130Z",
+    "seconds": 0,
+    "sampleKind": "nearest-not-overlapping",
+    "samples": 1,
+    "cpuMin": 15.12,
+    "cpuMax": 15.12,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "sampledLowerBound": true,
+    "command": null
+  },
+  {
+    "name": "slang observed :: unknown pid=40636",
+    "startUtc": "2026-11-10T22:42:57.3368362Z",
+    "seconds": 0,
+    "sampleKind": "nearest-not-overlapping",
+    "samples": 1,
+    "cpuMin": 15.12,
+    "cpuMax": 15.12,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "sampledLowerBound": true,
+    "command": null
+  },
+  {
+    "name": "slang observed :: spirv pid=38016",
+    "startUtc": "2026-11-10T22:42:57.9119129Z",
+    "seconds": 0,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 22.94,
+    "cpuMax": 22.94,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "sampledLowerBound": true,
+    "command": "\"C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-sdk\\builds\\20261110-195252-e4fba5d\\EngineSdk\\tools\\surface-cook\\root\\.tools/slang-2026.19\\bin/slangc.exe\" C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-build-speed\\stage1\\new-run\\slang-trace.work\\native\\cook-0001\\surface.slang -target spirv -profile spirv_1_3 -entry fragmentSurfaceMain -stage fragment -O2 -o C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-build-speed\\stage1\\new-run\\slang-trace.work\\native\\cook-0001\\surface.spv -reflection-json C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\engine-build-speed\\stage1\\new-run\\slang-trace.work\\native\\cook-0001\\surface.reflection.json"
+  },
+  {
+    "name": "slang observed :: unknown pid=31772",
+    "startUtc": "2026-11-10T22:42:58.7468323Z",
+    "seconds": 0,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 22.94,
+    "cpuMax": 22.94,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "sampledLowerBound": true,
+    "command": null
+  },
+  {
+    "name": "slang observed :: unknown pid=46908",
+    "startUtc": "2026-11-10T22:42:59.8802849Z",
+    "seconds": 0,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 22.94,
+    "cpuMax": 22.94,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "sampledLowerBound": true,
+    "command": null
+  },
+  {
+    "name": "slang observed :: unknown pid=47616",
+    "startUtc": "2026-11-10T22:43:01.0607552Z",
+    "seconds": 0,
+    "sampleKind": "nearest-not-overlapping",
+    "samples": 1,
+    "cpuMin": 22.94,
+    "cpuMax": 22.94,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "sampledLowerBound": true,
+    "command": null
+  },
+  {
+    "name": "slang observed :: unknown pid=20888",
+    "startUtc": "2026-11-10T22:43:02.1043711Z",
+    "seconds": 0,
+    "sampleKind": "nearest-not-overlapping",
+    "samples": 1,
+    "cpuMin": 22.94,
+    "cpuMax": 22.94,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "sampledLowerBound": true,
+    "command": null
+  },
+  {
+    "name": "slang observed :: unknown pid=44372",
+    "startUtc": "2026-11-10T22:43:02.6404380Z",
+    "seconds": 0,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 41.42,
+    "cpuMax": 41.42,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "sampledLowerBound": true,
+    "command": null
+  },
+  {
+    "name": "slang observed :: unknown pid=14492",
+    "startUtc": "2026-11-10T22:43:03.0855116Z",
+    "seconds": 0,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 41.42,
+    "cpuMax": 41.42,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "sampledLowerBound": true,
+    "command": null
+  },
+  {
+    "name": "slang observed :: unknown pid=31432",
+    "startUtc": "2026-11-10T22:43:03.4787013Z",
+    "seconds": 0,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 41.42,
+    "cpuMax": 41.42,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "sampledLowerBound": true,
+    "command": null
+  },
+  {
+    "name": "slang observed :: unknown pid=46360",
+    "startUtc": "2026-11-10T22:43:03.9184297Z",
+    "seconds": 0,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 41.42,
+    "cpuMax": 41.42,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "sampledLowerBound": true,
+    "command": null
+  },
+  {
+    "name": "slang observed :: unknown pid=3468",
+    "startUtc": "2026-11-10T22:43:04.7028837Z",
+    "seconds": 0,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 41.42,
+    "cpuMax": 41.42,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "sampledLowerBound": true,
+    "command": null
+  },
+  {
+    "name": "slang observed :: unknown pid=44232",
+    "startUtc": "2026-11-10T22:43:05.2375124Z",
+    "seconds": 0,
+    "sampleKind": "nearest-not-overlapping",
+    "samples": 1,
+    "cpuMin": 41.42,
+    "cpuMax": 41.42,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "sampledLowerBound": true,
+    "command": null
+  },
+  {
+    "name": "verify :: capture_view1",
+    "startUtc": "2026-11-10T22:19:11.6982963Z",
+    "seconds": 33.054,
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 5.2,
+    "cpuMax": 31.31,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: capture_view2",
+    "startUtc": "2026-11-10T22:19:44.7774661Z",
+    "seconds": 32.765,
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 14.04,
+    "cpuMax": 32.75,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: capture_view3",
+    "startUtc": "2026-11-10T22:20:17.5458792Z",
+    "seconds": 33.617,
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 5.28,
+    "cpuMax": 30.1,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true
+  },
+  {
+    "name": "verify :: capture_view4",
+    "startUtc": "2026-11-10T22:20:51.1647053Z",
+    "seconds": 34.945,
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 0,
+    "cpuMax": 26.49,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: capture_view5",
+    "startUtc": "2026-11-10T22:21:26.1121274Z",
+    "seconds": 36.083,
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 7.49,
+    "cpuMax": 22.9,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: capture_view6",
+    "startUtc": "2026-11-10T22:22:02.1974245Z",
+    "seconds": 38.775,
+    "sampleKind": "overlapping",
+    "samples": 9,
+    "cpuMin": 1.72,
+    "cpuMax": 17.45,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: capture_view7",
+    "startUtc": "2026-11-10T22:22:40.9764638Z",
+    "seconds": 35.521,
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 6.18,
+    "cpuMax": 20.1,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: capture_view8",
+    "startUtc": "2026-11-10T22:23:16.5002520Z",
+    "seconds": 35.776,
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 5.45,
+    "cpuMax": 19.96,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true
+  },
+  {
+    "name": "verify :: capture_view9",
+    "startUtc": "2026-11-10T22:23:52.2805445Z",
+    "seconds": 35.704,
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 0,
+    "cpuMax": 18.18,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": true
+  },
+  {
+    "name": "verify :: capture_view10",
+    "startUtc": "2026-11-10T22:24:27.9872518Z",
+    "seconds": 31.288,
+    "sampleKind": "overlapping",
+    "samples": 7,
+    "cpuMin": 7.02,
+    "cpuMax": 21.31,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: frames_a",
+    "startUtc": "2026-11-10T22:24:59.2785325Z",
+    "seconds": 10.881,
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 7.82,
+    "cpuMax": 18.88,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: frames_b",
+    "startUtc": "2026-11-10T22:25:10.1603829Z",
+    "seconds": 11.198,
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 4.5,
+    "cpuMax": 18.88,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: size_1280",
+    "startUtc": "2026-11-10T22:25:21.3718165Z",
+    "seconds": 4.453,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 4.61,
+    "cpuMax": 4.61,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: bad_view",
+    "startUtc": "2026-11-10T22:25:25.8258885Z",
+    "seconds": 0.029,
+    "sampleKind": "nearest-not-overlapping",
+    "samples": 1,
+    "cpuMin": 4.61,
+    "cpuMax": 4.61,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: missing_out",
+    "startUtc": "2026-11-10T22:25:25.8557037Z",
+    "seconds": 0.026,
+    "sampleKind": "nearest-not-overlapping",
+    "samples": 1,
+    "cpuMin": 4.61,
+    "cpuMax": 4.61,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: audit",
+    "startUtc": "2026-11-10T22:25:25.8999570Z",
+    "seconds": 583.113,
+    "sampleKind": "overlapping",
+    "samples": 131,
+    "cpuMin": 0,
+    "cpuMax": 42.22,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: stats",
+    "startUtc": "2026-11-10T22:35:09.1267059Z",
+    "seconds": 32.137,
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 8.75,
+    "cpuMax": 32.13,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: layout",
+    "startUtc": "2026-11-10T22:35:41.3073629Z",
+    "seconds": 0.02,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 26.46,
+    "cpuMax": 26.46,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: click_view2",
+    "startUtc": "2026-11-10T22:35:41.3772559Z",
+    "seconds": 2.561,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 26.46,
+    "cpuMax": 26.46,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: scenery_on",
+    "startUtc": "2026-11-10T22:35:43.9761628Z",
+    "seconds": 2.417,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 34.4,
+    "cpuMax": 34.4,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: scenery_esc_restores",
+    "startUtc": "2026-11-10T22:35:46.4119651Z",
+    "seconds": 2.889,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 34.4,
+    "cpuMax": 34.4,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: hidden_panel_scenery_esc",
+    "startUtc": "2026-11-10T22:35:49.3270894Z",
+    "seconds": 3.401,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 16.44,
+    "cpuMax": 16.44,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: about_esc",
+    "startUtc": "2026-11-10T22:35:52.7473687Z",
+    "seconds": 3.052,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 26.99,
+    "cpuMax": 26.99,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: about_open",
+    "startUtc": "2026-11-10T22:35:55.8380164Z",
+    "seconds": 2.462,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 26.99,
+    "cpuMax": 26.99,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: explore_move",
+    "startUtc": "2026-11-10T22:35:58.3266689Z",
+    "seconds": 4.32,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 41.02,
+    "cpuMax": 41.02,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: slider_drag_wave_height",
+    "startUtc": "2026-11-10T22:36:02.6744677Z",
+    "seconds": 3.18,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 18.18,
+    "cpuMax": 18.18,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "verify :: pause_toggle",
+    "startUtc": "2026-11-10T22:36:05.8780597Z",
+    "seconds": 2.444,
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 17.65,
+    "cpuMax": 18.18,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "audit milestone :: time points done",
+    "startUtc": "2026-11-10T22:25:25.899Z",
+    "seconds": 95,
+    "sampleKind": "approximate window includes clock offset and rounding",
+    "samples": 23,
+    "cpuMin": 3.84,
+    "cpuMax": 36.2,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "milestoneCumulativeSeconds": 95
+  },
+  {
+    "name": "audit milestone :: sequences",
+    "startUtc": "2026-11-10T22:26:56.786Z",
+    "seconds": 22,
+    "sampleKind": "approximate window includes clock offset and rounding",
+    "samples": 8,
+    "cpuMin": 8.38,
+    "cpuMax": 36.04,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "milestoneCumulativeSeconds": 117
+  },
+  {
+    "name": "audit milestone :: crossing",
+    "startUtc": "2026-11-10T22:27:18.786Z",
+    "seconds": 10,
+    "sampleKind": "approximate window includes clock offset and rounding",
+    "samples": 5,
+    "cpuMin": 10.9,
+    "cpuMax": 36.12,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "milestoneCumulativeSeconds": 127
+  },
+  {
+    "name": "audit milestone :: extremes",
+    "startUtc": "2026-11-10T22:27:28.786Z",
+    "seconds": 114,
+    "sampleKind": "approximate window includes clock offset and rounding",
+    "samples": 29,
+    "cpuMin": 3.82,
+    "cpuMax": 42.22,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "milestoneCumulativeSeconds": 241
+  },
+  {
+    "name": "audit milestone :: drying + foam decay",
+    "startUtc": "2026-11-10T22:29:22.786Z",
+    "seconds": 335,
+    "sampleKind": "approximate window includes clock offset and rounding",
+    "samples": 78,
+    "cpuMin": 0,
+    "cpuMax": 31.95,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "milestoneCumulativeSeconds": 576
+  },
+  {
+    "name": "audit milestone :: finish",
+    "startUtc": "2026-11-10T22:34:57.786Z",
+    "seconds": 5,
+    "sampleKind": "approximate window includes clock offset and rounding",
+    "samples": 4,
+    "cpuMin": 16.03,
+    "cpuMax": 24.75,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false,
+    "milestoneCumulativeSeconds": 581
+  },
+  {
+    "name": "zip :: begin -> pack end",
+    "startUtc": "2026-11-10T22:36:16.2246542Z",
+    "seconds": 0.847,
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 15.95,
+    "cpuMax": 15.95,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "zip :: pack end -> readback end",
+    "startUtc": "2026-11-10T22:36:17.0684635Z",
+    "seconds": 0.071,
+    "sampleKind": "nearest-not-overlapping",
+    "samples": 1,
+    "cpuMin": 15.95,
+    "cpuMax": 15.95,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "zip :: readback end -> extract end",
+    "startUtc": "2026-11-10T22:36:17.1397141Z",
+    "seconds": 0.044,
+    "sampleKind": "nearest-not-overlapping",
+    "samples": 1,
+    "cpuMin": 15.95,
+    "cpuMax": 15.95,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "zip :: extract end -> hash end",
+    "startUtc": "2026-11-10T22:36:17.1836183Z",
+    "seconds": 0.164,
+    "sampleKind": "nearest-not-overlapping",
+    "samples": 1,
+    "cpuMin": 15.95,
+    "cpuMax": 15.95,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "zip :: hash end -> capture begin hero",
+    "startUtc": "2026-11-10T22:36:17.3478039Z",
+    "seconds": 0.005,
+    "sampleKind": "nearest-not-overlapping",
+    "samples": 1,
+    "cpuMin": 15.95,
+    "cpuMax": 15.95,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "zip :: capture begin hero -> capture begin shoreline",
+    "startUtc": "2026-11-10T22:36:17.3533118Z",
+    "seconds": 60.282,
+    "sampleKind": "overlapping",
+    "samples": 14,
+    "cpuMin": 5.34,
+    "cpuMax": 41.73,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "zip :: capture begin shoreline -> capture begin underwater",
+    "startUtc": "2026-11-10T22:37:17.6351885Z",
+    "seconds": 69.819,
+    "sampleKind": "overlapping",
+    "samples": 16,
+    "cpuMin": 10.44,
+    "cpuMax": 49.96,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": true,
+    "externalBuilds": [
+      {
+        "pid": 46088,
+        "name": "dotnet.exe"
+      },
+      {
+        "pid": 46088,
+        "name": "dotnet.exe"
+      },
+      {
+        "pid": 46088,
+        "name": "dotnet.exe"
+      },
+      {
+        "pid": 46088,
+        "name": "dotnet.exe"
+      },
+      {
+        "pid": 46088,
+        "name": "dotnet.exe"
+      }
+    ],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "zip :: capture begin underwater -> capture begin crossing_above",
+    "startUtc": "2026-11-10T22:38:27.4543044Z",
+    "seconds": 75.318,
+    "sampleKind": "overlapping",
+    "samples": 17,
+    "cpuMin": 20.4,
+    "cpuMax": 44.83,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": true,
+    "externalBuilds": [
+      {
+        "pid": 46088,
+        "name": "dotnet.exe"
+      },
+      {
+        "pid": 46088,
+        "name": "dotnet.exe"
+      },
+      {
+        "pid": 46088,
+        "name": "dotnet.exe"
+      },
+      {
+        "pid": 27856,
+        "name": "cmd.exe"
+      },
+      {
+        "pid": 38784,
+        "name": "dotnet.exe"
+      }
+    ],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "zip :: capture begin crossing_above -> capture begin crossing_surface",
+    "startUtc": "2026-11-10T22:39:42.7728781Z",
+    "seconds": 28.893,
+    "sampleKind": "overlapping",
+    "samples": 7,
+    "cpuMin": 27.19,
+    "cpuMax": 79.5,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": true,
+    "externalBuilds": [
+      {
+        "pid": 27856,
+        "name": "cmd.exe"
+      },
+      {
+        "pid": 38784,
+        "name": "dotnet.exe"
+      },
+      {
+        "pid": 27856,
+        "name": "cmd.exe"
+      },
+      {
+        "pid": 38784,
+        "name": "dotnet.exe"
+      },
+      {
+        "pid": 46612,
+        "name": "cmd.exe"
+      }
+    ],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "zip :: capture begin crossing_surface -> capture begin crossing_below",
+    "startUtc": "2026-11-10T22:40:11.6651761Z",
+    "seconds": 30.231,
+    "sampleKind": "overlapping",
+    "samples": 7,
+    "cpuMin": 12.86,
+    "cpuMax": 44.93,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": true,
+    "externalBuilds": [
+      {
+        "pid": 14400,
+        "name": "cmd.exe"
+      },
+      {
+        "pid": 47192,
+        "name": "dotnet.exe"
+      }
+    ],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "zip :: capture begin crossing_below -> captures end",
+    "startUtc": "2026-11-10T22:40:41.8961476Z",
+    "seconds": 32.407,
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 22.07,
+    "cpuMax": 65.63,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": true,
+    "externalBuilds": [
+      {
+        "pid": 14400,
+        "name": "cmd.exe"
+      },
+      {
+        "pid": 47192,
+        "name": "dotnet.exe"
+      },
+      {
+        "pid": 14400,
+        "name": "cmd.exe"
+      },
+      {
+        "pid": 47192,
+        "name": "dotnet.exe"
+      },
+      {
+        "pid": 14400,
+        "name": "cmd.exe"
+      }
+    ],
+    "activeDetachedCompilerPossible": false
+  },
+  {
+    "name": "zip :: captures end -> ui end",
+    "startUtc": "2026-11-10T22:41:14.3038833Z",
+    "seconds": 5.818,
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 23.26,
+    "cpuMax": 25.43,
+    "locks": [
+      "owned"
+    ],
+    "externalBuildSeen": false,
+    "externalBuilds": [],
+    "activeDetachedCompilerPossible": false
+  }
+]

@@ -317,7 +317,7 @@ public sealed unsafe partial class ForwardRenderer
         ValidateSceneCapacity(input.Scene);
         var frameUniforms=ValidateFrameColorUniforms(input.ColorUniforms);
         ProfileMark("pipeline-asset-capacity");
-        Wait();PrepareUiOverlay(input.Overlay);if(!gpuOnly)EnsurePipelineReadbackCapacity();_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
+        Wait();if(_recordingGpuFrame is null)PrepareUiOverlay(input.Overlay);if(!gpuOnly)EnsurePipelineReadbackCapacity();_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
         foreach(var update in frameUniforms)SetColorUniforms(update.Key,update.Value);
         foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);ProfileMark("pipeline-completion-and-mesh-ensure");
         foreach(var material in input.Scene.Materials)EnsureMaterial(material);ProfileMark("pipeline-material-ensure");
@@ -369,7 +369,7 @@ public sealed unsafe partial class ForwardRenderer
         if(deferredFrame is not null)_deferredFramePendingSubmission=_submitted+1;
         if(input.Overlay is {Quads.Count:>0} imageUi)
         {
-            Submit();draws+=ExecuteUiOverlay(imageUi,_pipelineOutput!,gpuOnly?ImageLayout.TransferDstOptimal:ImageLayout.TransferSrcOptimal,gpuOnly?null:_pipelineReadback,publication);
+            if(_recordingGpuFrame is null)Submit();draws+=ExecuteUiOverlay(imageUi,_pipelineOutput!,gpuOnly?ImageLayout.TransferDstOptimal:ImageLayout.TransferSrcOptimal,gpuOnly?null:_pipelineReadback,publication);
         }
         else if(publication is {} sharedPublication)
         {

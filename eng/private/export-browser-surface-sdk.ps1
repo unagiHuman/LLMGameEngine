@@ -7,6 +7,13 @@ function Export-BrowserSurfaceSdkPayload {
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/effects.comp.spv') 'shaders/effects.comp.spv'
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/fsr1-upscale.comp.spv') 'shaders/fsr1-upscale.comp.spv'
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/nis-upscale.comp.spv') 'shaders/nis-upscale.comp.spv'
+    # Public compute geometry, transient validation, images, explicit HDR and neural paths
+    # resolve these fixed products beside effects.comp.spv. Do not silently export a partial SDK.
+    foreach($taskRequiredShader in @('geometry-validate.comp.spv','resource-pack.comp.spv','finite-validation.comp.spv','hdr.frag.spv','hdr.frag.spv.reflection.json','neural.comp.spv','neural.comp.spv.reflection.json','forward-fxaa.comp.spv','forward-fxaa.comp.spv.reflection.json')){
+        $taskRequiredPath=Join-Path $taskSurfaceFixed ('a/'+$taskRequiredShader)
+        if(-not(Test-Path -LiteralPath $taskRequiredPath -PathType Leaf)){throw ('SDK_FIXED_SHADER_MISSING: '+$taskRequiredPath)}
+        Copy-SdkFile $taskRequiredPath ('shaders/'+$taskRequiredShader)
+    }
     foreach($taskSpatial in @('amd-fidelityfx-fsr1-1.0.2','nvidia-image-scaling-1.0.3')){foreach($taskFile in @('LICENSE.md','provenance.json')){Copy-SdkFile (Join-Path $taskRoot ('third_party/'+$taskSpatial+'/'+$taskFile)) ('notices/'+$taskSpatial+'/'+$taskFile)}}
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/hdr-alpha.frag.spv') 'shaders/hdr-alpha.frag.spv'
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/hdr-alpha.frag.spv.reflection.json') 'shaders/hdr-alpha.frag.spv.reflection.json'

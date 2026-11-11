@@ -6,6 +6,9 @@ using VkSemaphore=Silk.NET.Vulkan.Semaphore;
 
 namespace Engine.Rendering.Vulkan;
 
+/// <summary>Requested surface presentation mode. An unavailable explicit mode is rejected.</summary>
+public enum RenderPresentMode { Fifo, Mailbox, Immediate }
+
 public sealed record SharedGpuSlotDescriptor(int Index,long MemoryHandle,long ReadyHandle,long ReleasedHandle,ulong AllocationSize,uint MemoryTypeIndex);
 public sealed record SharedGpuConnection(Guid Id,int ProducerProcessId,int ConsumerProcessId,string DeviceUuid,string DriverUuid,uint Width,uint Height,SharedGpuSlotDescriptor[] Slots)
 {
@@ -34,6 +37,10 @@ public sealed record SharedGpuPresentObservation(uint Width,uint Height,long Pre
     public int PresentContextCount{get;init;}=1;public int PeakPendingPresentCount{get;init;}
     public long LastCompletedSequence{get;init;}public int LastCompletedSlot{get;init;}=-1;
     public string PresentationMode{get;init;}="synchronous";
+    /// <summary>Whether the device supports and enables KHR present-id/present-wait for FIFO pacing.</summary>
+    public string PresentWaitStatus{get;init;}="unavailable";
+    public long PresentWaitCompleted{get;init;}public long PresentWaitTimeouts{get;init;}
+    public int SwapchainImageCount{get;init;}
 }
 /// <summary>A maintenance1 resource-retirement Fence was observed complete. ObservedAtTicks is a host observation,
 /// not the time of physical presentation or scanout completion.</summary>

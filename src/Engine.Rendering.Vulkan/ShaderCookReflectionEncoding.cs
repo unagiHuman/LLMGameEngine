@@ -16,9 +16,11 @@ public sealed partial class ShaderDevelopmentCooker
 {
     /// <summary>The selected Reflection encoding. Existing constructors and static Cook entry points use CompilerJson.</summary>
     public ShaderCookReflectionEncoding ReflectionEncoding { get; }
+    /// <summary>Standard is the compatibility default; iteration products cannot be released.</summary>
+    public ShaderCookProfile Profile { get; }
     /// <summary>Exact dependency/cache recipe. Compact products cannot reuse legacy cache entries.</summary>
     public string CookRecipe => (ReflectionEncoding == ShaderCookReflectionEncoding.CompilerJson
-        ? ShaderCookDiskCache.Recipe : ShaderCookDiskCache.Recipe + "-reflection-compact-v1")+(BudgetedCache?"-device-budget-v1-abi-v1-"+CacheBudget.Identity:"");
+        ? ShaderCookDiskCache.Recipe : ShaderCookDiskCache.Recipe + "-reflection-compact-v1")+(BudgetedCache?"-device-budget-v1-abi-v1-"+CacheBudget.Identity:"")+(Profile==ShaderCookProfile.Iteration?"-iteration-O0-v1":"");
 
     private static void CompactCookReflection(string path,int maximumBytes)
     {

@@ -33,9 +33,11 @@ static async Task<int> Run(string[] args)
             var alphaVertexInput=alphaInput with{Source=alphaSource+"\n[shader(\"vertex\")] VertexOutput commonVertexMain(VertexInput i) { VertexOutput o=vertexMain(i);o.position.y=-o.position.y;return o; }\n",EntryPoint="commonVertexMain",Stage=ShaderStage.Vertex};
             WebGpuShaderArtifacts.Write(await alphaCooker.CookAsync(alphaVertexInput),Path.Combine(alphaOutput,"shaders"),"scene-alpha-vertex");return 0;
         }
-        if(args.Length is 7 or 8 or 9&&args[0]=="surface-game")
+        if(args.Length is 7 or 8 or 9 or 10 or 11&&args[0]=="surface-game")
         {
-            await SurfaceGameCook.Run(Path.GetFullPath(args[1]),Path.GetFullPath(args[2]),Path.GetFullPath(args[3]),Path.GetFullPath(args[4]),Path.GetFullPath(args[5]),Path.GetFullPath(args[6]),args.Length>=8&&args[7]!="-"?Path.GetFullPath(args[7]):null,args.Length==9?Path.GetFullPath(args[8]):null);return 0;
+            int? cacheFileBytes=args.Length>=10&&args[9]!="-"?int.Parse(args[9],System.Globalization.CultureInfo.InvariantCulture):null;
+            if(args.Length==11&&args[10]!="iteration")throw new ArgumentException("GAME_SHADER_PROFILE");
+            await SurfaceGameCook.Run(Path.GetFullPath(args[1]),Path.GetFullPath(args[2]),Path.GetFullPath(args[3]),Path.GetFullPath(args[4]),Path.GetFullPath(args[5]),Path.GetFullPath(args[6]),args.Length>=8&&args[7]!="-"?Path.GetFullPath(args[7]):null,args.Length>=9&&args[8]!="-"?Path.GetFullPath(args[8]):null,cacheFileBytes,args.Length==11);return 0;
         }
         if(args.Length==5&&args[0]=="surface-sdk")
         {

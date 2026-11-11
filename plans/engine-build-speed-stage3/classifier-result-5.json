@@ -1,0 +1,7 @@
+{
+  "scene": "declaration",
+  "project": "rebuild",
+  "safeShader": "declaration",
+  "customSourceShader": "rebuild",
+  "extraSource": "rebuild"
+}

@@ -8,8 +8,10 @@ using Engine.Rendering.WebGpu.Cook;
 /// <summary>Build-host adapter for the distributed SDK. Inputs are public owned documents.</summary>
 internal static class SurfaceGameCook
 {
-    internal static async Task Run(string root,string shaders,string output,string compiler,string planPath,string scenePath,string? previous=null,string? shaderCache=null)
+    internal static async Task Run(string root,string shaders,string output,string compiler,string planPath,string scenePath,string? previous=null,string? shaderCache=null,int? cacheFileBytes=null,bool shaderIteration=false)
     {
+        var compatibility=ShaderCookCacheBudget.Compatibility;
+        ShaderCookCacheBudget? cacheBudget=cacheFileBytes is null?null:new(cacheFileBytes.Value,compatibility.EntryBytes,compatibility.MemoryBytes,compatibility.PersistentBytes,compatibility.MemoryEntries,compatibility.PersistentEntries);
         using var planGuard=new FileStream(planPath,FileMode.Open,FileAccess.Read,FileShare.Read);
         using var sceneGuard=new FileStream(scenePath,FileMode.Open,FileAccess.Read,FileShare.Read);
         var plan=RenderAuthoringPlanJson.Load(planPath);
@@ -42,9 +44,9 @@ internal static class SurfaceGameCook
         using var probe=new ForwardRenderer(paths with{MaterialPackage=MaterialShaderPackage.Load(S("material-default/package.json"))});
         key=dependencies is null?null:SurfaceCookReuse.Inputs(plan.Sha256,scene.Sha256,dependencies,probe);
         if(previous is not null&&key is null)Console.Error.WriteLine("GAME_COOK_REUSE_MISS: SDK manifest unavailable; performing a new Cook.");
-        if(previous is not null&&key is not null&&SurfaceCookReuse.TryCopy(previous,output,key,plan.Sha256,scene.Sha256)){RecheckInputs();return;}
+        if(previous is not null&&key is not null&&!shaderIteration&&SurfaceCookReuse.TryCopy(previous,output,key,plan.Sha256,scene.Sha256)){RecheckInputs();return;}
         Directory.CreateDirectory(output);
-        using(var cook=new ShaderDevelopmentCooker(root,Path.Combine(work,"native"),shaderCache is null?null:Path.Combine(shaderCache,"native")))
+        using(var cook=new ShaderDevelopmentCooker(root,Path.Combine(work,"native"),shaderCache is null?null:Path.Combine(shaderCache,"native"),ShaderCookReflectionEncoding.CompilerJson,cacheBudget,shaderIteration?ShaderCookProfile.Iteration:ShaderCookProfile.Standard))
         {
             var fallback=cook.CookMaterial(MaterialShaderAuthoring.SurfaceFragment(),screenData:true).Package;
             if(!legacy)
@@ -80,10 +82,12 @@ internal static class SurfaceGameCook
             File.WriteAllBytes(Path.Combine(output,"native/surface.dpv"),DevelopmentPipelinePackage.Create(fallback,null,new(256,144,256,144),paths,S("effects.comp.spv"),native,library));
             }
             var stats=cook.InspectCpuWork();
-            Console.WriteLine($"GAME_SHADER_CACHE_NATIVE: enabled={shaderCache is not null} hits={stats.PersistentCacheHits} misses={stats.PersistentCacheMisses} rejected={stats.PersistentCacheRejected} writes={stats.PersistentCacheWrites} writeFailures={stats.PersistentCacheWriteFailures} compilerStarts={stats.CompilerStarts} compilerMs={stats.CompilerMilliseconds:F3} diagnostic={stats.PersistentCacheLastDiagnostic??"none"}");
+            Console.WriteLine($"GAME_SHADER_CACHE_NATIVE: enabled={shaderCache is not null} memoryHits={cook.CacheHits} hits={stats.PersistentCacheHits} misses={stats.PersistentCacheMisses} rejected={stats.PersistentCacheRejected} writes={stats.PersistentCacheWrites} writeFailures={stats.PersistentCacheWriteFailures} oversize={cook.PersistentCacheOversizeWrites} compilerStarts={stats.CompilerStarts} compilerMs={stats.CompilerMilliseconds:F3} diagnostic={stats.PersistentCacheLastDiagnostic??"none"}");
+            if(cook.PersistentCacheLastOversizeDiagnostic is { } oversize)Console.Error.WriteLine(oversize);
+            foreach(var timing in cook.InspectCompilerTimings())Console.WriteLine($"GAME_SHADER_COMPILER: entry={timing.EntryPoint} stage={timing.Stage} source={timing.SourceFile} ms={timing.Milliseconds:F3}");
         }
         }
-        using(var cook=new WebGpuShaderCooker(compiler,shaderCache is null?Path.Combine(work,"web"):Path.Combine(shaderCache,"web")))
+        using(var cook=new WebGpuShaderCooker(compiler,shaderCache is null?Path.Combine(work,"web"):Path.Combine(shaderCache,"web"),shaderIteration:shaderIteration))
         {
             await WebGpuRenderAuthoring.CookAsync(plan,cook,Path.Combine(output,"web/plan"),
                 materialSources:new(File.ReadAllText(Path.Combine(root,"assets/shaders/w66-forward/forward.slang")),File.ReadAllText(Path.Combine(root,"assets/shaders/pipeline/hdr.slang"))),
@@ -101,7 +105,7 @@ internal static class SurfaceGameCook
             w.WriteStartArray("files");foreach(var f in files){w.WriteStartObject();w.WriteString("path",f.Path);w.WriteNumber("bytes",f.Bytes);w.WriteString("sha256",f.Hash);w.WriteEndObject();}w.WriteEndArray();w.WriteEndObject();
         }
         File.Move(Path.Combine(output,"reload.json.tmp"),Path.Combine(output,"reload.json"));
-        RecheckInputs();if(key is not null)SurfaceCookReuse.WriteReceipt(output,key);
+        RecheckInputs();if(key is not null&&!shaderIteration)SurfaceCookReuse.WriteReceipt(output,key);
         Console.WriteLine("Game-owned Cook generation "+generation+": "+output);
     }
 }
