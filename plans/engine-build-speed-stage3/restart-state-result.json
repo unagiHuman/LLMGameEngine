@@ -1,0 +1,18 @@
+{
+  "status": "passed",
+  "restored": {
+    "tick": 41,
+    "yaw": -0.2,
+    "pitch": -0.1,
+    "eye": [
+      6,
+      4,
+      8
+    ],
+    "localLights": false,
+    "castShadows": false,
+    "polished": false,
+    "forceDetail": true,
+    "crossfadeLod": false
+  }
+}

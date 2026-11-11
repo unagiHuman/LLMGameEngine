@@ -1,0 +1,142 @@
+#Requires -Version 7.0
+[CmdletBinding()]
+param([string]$Project='.',[Parameter(Mandatory)][string]$SessionDirectory,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick)
+$ErrorActionPreference='Stop'
+$sdk=[IO.Path]::GetFullPath($PSScriptRoot);$game=[IO.Path]::GetFullPath($Project);$session=[IO.Path]::GetFullPath($SessionDirectory)
+if(Test-Path -LiteralPath $session){throw 'GAME_DEV_SESSION_EXISTS: choose a new session directory.'}
+foreach($boundary in @($sdk,$game)){if($session -ieq $boundary -or $session.StartsWith($boundary+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or $boundary.StartsWith($session+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'GAME_DEV_SESSION_OVERLAP'}}
+if($AuthoringDirectory){$AuthoringDirectory=[IO.Path]::GetFullPath($AuthoringDirectory)}
+if(-not $Dotnet){. (Join-Path $sdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk}
+. (Join-Path $sdk 'game-product.ps1')
+$manifest=Get-Content -LiteralPath (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
+if($manifest.binarySdk.profileId -cne 'browser-surface-v1'){throw 'GAME_DEV_PROFILE: browser-surface-v1 required.'}
+$desktop=Join-Path $game 'Desktop.cs'
+if(-not [IO.File]::Exists($desktop) -or -not [IO.File]::ReadAllText($desktop).Contains('"--dev-control"')){throw 'GAME_DEV_HOST_UNSUPPORTED: this game needs a game-owned explicit Reload and restart adapter.'}
+if($null -ne $FixedTick -and $FixedTick -lt 0){throw 'GAME_DEV_FIXED_TICK'}
+$null=New-Item -ItemType Directory -Path $session
+$control=Join-Path $session 'control';$null=New-Item -ItemType Directory -Path $control
+$script:sequence=0;$script:hostProcess=$null;$script:hostOutput=$null;$script:generation=$null
+function New-Path([string]$prefix){$script:sequence++;Join-Path $session ('{0}-{1:D5}' -f $prefix,$script:sequence)}
+function Get-AuthoringHash {
+    if(-not $AuthoringDirectory){return 'game-owned'}
+    $lines=foreach($name in @('plan.json','scene.json')){$p=Join-Path $AuthoringDirectory $name;if(-not [IO.File]::Exists($p)){throw "GAME_DEV_AUTHORING_MISSING: $p"};$name+':'+(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash}
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($lines -join "`n"))))
+}
+function Get-LiveOwnedScene {
+    if(-not $AuthoringDirectory){return ''}
+    $scene=Get-Content -LiteralPath (Join-Path $AuthoringDirectory 'scene.json') -Raw|ConvertFrom-Json
+    $sphere=@($scene.instances|Where-Object sourceEntityId -CEQ 'sphere'|ForEach-Object {[ordered]@{meshId=$_.meshId;lodCrossfade=$_.lodCrossfade}})
+    return ([ordered]@{camera=$scene.camera;sphereLod=$sphere}|ConvertTo-Json -Depth 30 -Compress)
+}
+function Get-DevFingerprints {
+    # A deliberately narrow safe case: only the emission literal in the exact SDK
+    # template's Fragment method is author-only. Any other C# edit is a rebuild.
+    $surface=Join-Path $game 'SurfaceRecipe.cs';$special=$null
+    $standard=$true
+    $templates=Get-ChildItem -LiteralPath (Join-Path $sdk 'templates/browser-surface') -Filter '*.cs.template' -File
+    $sourceFiles=@(Get-ChildItem -LiteralPath $game -Filter '*.cs' -File -Recurse -Force | Where-Object {[IO.Path]::GetRelativePath($game,$_.FullName) -notmatch '(^|[\\/])(bin|obj|\.cache|\.build|\.runs)([\\/]|$)'})
+    if($sourceFiles.Count -ne $templates.Count){$standard=$false}
+    foreach($templateFile in $templates){
+        $name=$templateFile.Name.Substring(0,$templateFile.Name.Length-9);$path=Join-Path $game $name
+        if($name -ceq 'SurfaceRecipe.cs'){continue}
+        if(-not [IO.File]::Exists($path)){$standard=$false;continue}
+        $expected=[IO.File]::ReadAllText($templateFile.FullName).Replace('namespace Samples.BrowserSurface;',('namespace Generated.'+$manifest.gameName+';')).Replace("`r`n","`n")
+        if([IO.File]::ReadAllText($path).Replace("`r`n","`n") -cne $expected){$standard=$false}
+    }
+    foreach($path in @(Get-ChildItem -LiteralPath $game -File -Force | Where-Object {$_.Extension -in @('.csproj','.props','.targets')})){
+        $original=@($manifest.files|Where-Object path -CEQ $path.Name)
+        if($original.Count -ne 1 -or (Get-FileHash -LiteralPath $path.FullName -Algorithm SHA256).Hash -ine $original[0].sha256){$standard=$false}
+    }
+    if($standard -and -not $AuthoringDirectory -and [IO.File]::Exists($surface)){
+        $template=[IO.File]::ReadAllText((Join-Path $sdk 'templates/browser-surface/SurfaceRecipe.cs.template')).Replace('namespace Samples.BrowserSurface;',('namespace Generated.'+$manifest.gameName+';')).Replace("`r`n","`n")
+        $actual=[IO.File]::ReadAllText($surface).Replace("`r`n","`n")
+        $pattern='(?<=g\.Scale\(g\.Rgb\(color\),g\.Constant\()(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)[fF](?=\)\))'
+        if([regex]::Matches($template,$pattern).Count -eq 1 -and [regex]::Matches($actual,$pattern).Count -eq 1){
+            $expected=[regex]::Replace($template,$pattern,'AUTHORING_LITERAL');$normal=[regex]::Replace($actual,$pattern,'AUTHORING_LITERAL')
+            if($normal -ceq $expected){$special=$normal}
+        }
+    }
+    $sources=@{}
+    $lines=foreach($file in Get-ChildItem -LiteralPath $game -File -Recurse -Force){
+        $relative=[IO.Path]::GetRelativePath($game,$file.FullName).Replace('\','/')
+        if($relative -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
+        if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'GAME_PRODUCT_SOURCE_LINK'}
+        if($relative -ceq 'SurfaceRecipe.cs' -and $null -ne $special){$digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($special)))}else{$digest=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash}
+        $sources[$relative]=$digest;$relative+':'+$digest
+    }
+    $logic=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes((($lines|Sort-Object -CaseSensitive) -join "`n"))))
+    $author=Get-AuthoringHash
+    if($null -ne $special){$author+=':'+(Get-FileHash -LiteralPath $surface -Algorithm SHA256).Hash}
+    return @{logic=$logic;author=$author;files=$sources}
+}
+function Invoke-Child([string[]]$childArgs){& pwsh -NoProfile -File @childArgs | Out-Host;if($LASTEXITCODE -ne 0){throw "GAME_DEV_CHILD_FAILED: exit $LASTEXITCODE"}}
+function Cook-Generation {
+    $candidate=New-Path 'generation';$args=@((Join-Path $sdk 'cook-game.ps1'),'-Project',$game,'-OutputDirectory',$candidate,'-Dotnet',$Dotnet,'-ShaderIteration')
+    if($AuthoringDirectory){$args+=@('-AuthoringDirectory',$AuthoringDirectory)}
+    if($script:generation){$args+=@('-PreviousCookedDirectory',$script:generation)}
+    Invoke-Child $args;return $candidate
+}
+function Build-Game {
+    $product=New-Path 'product';$args=@((Join-Path $sdk 'build-game.ps1'),'-Project',$game,'-OutputDirectory',$product,'-Dotnet',$Dotnet,'-ShaderIteration','-Development')
+    if($AuthoringDirectory){$args+=@('-AuthoringDirectory',$AuthoringDirectory)}
+    if($script:generation){$args+=@('-PreviousCookedDirectory',$script:generation)}
+    Invoke-Child $args;return @{product=$product;generation=($product+'.render')}
+}
+function Start-Host([string]$product,[string]$candidate,[string]$resume){
+    $script:hostOutput=New-Path 'run';$start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$Dotnet;$start.UseShellExecute=$false
+    foreach($a in @((Join-Path $product ($manifest.gameName+'.dll')),'--window',(Join-Path $sdk 'shaders'),$script:hostOutput,'--dev-control',$control,'--dev-generation',$candidate)){$null=$start.ArgumentList.Add($a)}
+    if($null -ne $FixedTick){$null=$start.ArgumentList.Add('--dev-fixed-tick');$null=$start.ArgumentList.Add($FixedTick.ToString())}
+    if($resume){$null=$start.ArgumentList.Add('--resume');$null=$start.ArgumentList.Add($resume)}
+    $script:hostProcess=[Diagnostics.Process]::Start($start)
+}
+function Send-Host([string]$kind,[string]$candidate,[string]$capture){
+    if(-not $script:hostProcess -or $script:hostProcess.HasExited){throw 'GAME_DEV_HOST_EXITED'}
+    $id=[guid]::NewGuid().ToString('N');$request=@{id=$id;kind=$kind;generation=$candidate;capture=$capture}|ConvertTo-Json -Compress
+    $tmp=Join-Path $control 'request.tmp';$path=Join-Path $control 'request.json';$response=Join-Path $control 'response.json'
+    if(Test-Path -LiteralPath $path){throw 'GAME_DEV_COMMAND_PENDING'}
+    if(Test-Path -LiteralPath $response){Remove-Item -LiteralPath $response}
+    [IO.File]::WriteAllText($tmp,$request);[IO.File]::Move($tmp,$path)
+    if($kind -ceq 'stop'){if(-not $script:hostProcess.WaitForExit(30000)){throw 'GAME_DEV_STOP_TIMEOUT'};if($script:hostProcess.ExitCode -ne 0){throw 'GAME_DEV_STOP_FAILED'};return}
+    $watch=[Diagnostics.Stopwatch]::StartNew()
+    while(-not (Test-Path -LiteralPath $response)){if($script:hostProcess.HasExited){throw 'GAME_DEV_HOST_EXITED'};if($watch.Elapsed.TotalSeconds -gt 180){throw 'GAME_DEV_COMMAND_TIMEOUT'};Start-Sleep -Milliseconds 50}
+    $result=Get-Content -LiteralPath $response -Raw|ConvertFrom-Json
+    if($result.id -cne $id){throw 'GAME_DEV_RESPONSE_ID'}
+    return $result
+}
+try{
+    $source=Get-GameSourceFingerprint $game;$fingerprints=Get-DevFingerprints;$liveOwned=Get-LiveOwnedScene
+    if($AuthoringDirectory){Write-Host 'GAME_DEV_LIVE_OWNED_SCENE: camera and sphere LOD are controlled by the running host; changing them in the authoring document requires a game-code rebuild.'}
+    $built=Build-Game;$candidate=$built.generation;$product=$built.product
+    $checked=Get-DevFingerprints;if($source -cne (Get-GameSourceFingerprint $game) -or $fingerprints.logic -cne $checked.logic -or $fingerprints.author -cne $checked.author){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
+    $script:generation=$candidate;Start-Host $product $candidate $null
+    Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.png"} or {"command":"stop"}.'
+    while($null -ne ($line=[Console]::ReadLine())){
+        try{
+            $command=$line|ConvertFrom-Json
+            if($command.command -ceq 'stop'){break}
+            if($command.command -cne 'update' -or -not $command.capture){throw 'GAME_DEV_COMMAND: expected update with capture or stop.'}
+            $capture=[IO.Path]::GetFullPath([string]$command.capture);if(Test-Path -LiteralPath $capture){throw 'GAME_DEV_CAPTURE_EXISTS'}
+            $nextSource=Get-GameSourceFingerprint $game;$next=Get-DevFingerprints
+            $nextLiveOwned=Get-LiveOwnedScene
+            if($nextLiveOwned -cne $liveOwned){throw 'GAME_DEV_REBUILD_REQUIRED: camera or sphere LOD is live-owned; change the game code and restart instead of editing the authoring document.'}
+            if($next.logic -cne $fingerprints.logic){
+                $changed=@((@($next.files.Keys)+@($fingerprints.files.Keys))|Select-Object -Unique|Where-Object {$next.files[$_] -cne $fingerprints.files[$_]})
+                Write-Host ('GAME_DEV_REBUILD_REQUIRED: changed inputs '+(($changed|Select-Object -First 8) -join ', ')+'; rebuilding and restarting, preserving camera and tick.')
+                $built=Build-Game;$candidate=$built.generation;$product=$built.product
+                $checked=Get-DevFingerprints;if($nextSource -cne (Get-GameSourceFingerprint $game) -or $next.author -cne $checked.author){throw 'GAME_DEV_INPUT_CHANGED'}
+                $nextManifest=Get-Content -LiteralPath (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
+                if($nextManifest.binarySdk.profileId -cne 'browser-surface-v1' -or -not [IO.File]::ReadAllText($desktop).Contains('"--dev-control"')){throw 'GAME_DEV_HOST_UNSUPPORTED: changed game needs a compatible explicit Reload and restart adapter.'}
+                $manifest=$nextManifest;$nextFingerprints=Get-DevFingerprints;if($nextSource -cne (Get-GameSourceFingerprint $game)){throw 'GAME_DEV_INPUT_CHANGED'}
+                Send-Host 'stop' '' '';$resume=Join-Path $script:hostOutput 'restart.json';Start-Host $product $candidate $resume
+                $script:generation=$candidate;$source=$nextSource;$fingerprints=$nextFingerprints;$liveOwned=$nextLiveOwned
+                $result=Send-Host 'capture' $candidate $capture;$mode='restart'
+            }elseif($next.author -cne $fingerprints.author){
+                $candidate=Cook-Generation
+                $checked=Get-DevFingerprints;if($nextSource -cne (Get-GameSourceFingerprint $game) -or $next.author -cne $checked.author){throw 'GAME_DEV_INPUT_CHANGED'}
+                $result=Send-Host 'reload' $candidate $capture;$mode='reload'
+                if($result.applied){$script:generation=$candidate;$source=$nextSource;$fingerprints=$next;$liveOwned=$nextLiveOwned}
+            }else{$result=Send-Host 'capture' $script:generation $capture;$mode='unchanged'}
+            Write-Host ('GAME_DEV_RESULT '+(@{mode=$mode;result=$result}|ConvertTo-Json -Depth 12 -Compress))
+        }catch{Write-Host ('GAME_DEV_REJECTED: '+$_.Exception.Message)}
+    }
+}finally{if($script:hostProcess -and -not $script:hostProcess.HasExited){try{Send-Host 'stop' '' ''}catch{Write-Warning 'GAME_DEV_FORCED_STOP: graceful stop failed';$script:hostProcess.Kill();$script:hostProcess.WaitForExit()}}}

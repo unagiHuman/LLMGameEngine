@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT','Wasm')][string]$Runtime='CoreCLR',
-      [string]$OutputDirectory,[string]$Dotnet,[string]$BinaryLog,[string]$EmsdkRoot,[string]$CookedDirectory,[string]$PreviousCookedDirectory,[switch]$ShaderIteration)
+      [string]$OutputDirectory,[string]$Dotnet,[string]$BinaryLog,[string]$EmsdkRoot,[string]$CookedDirectory,[string]$PreviousCookedDirectory,[switch]$ShaderIteration,[switch]$Development,[string]$AuthoringDirectory)
 $ErrorActionPreference='Stop'
 $buildClock=[Diagnostics.Stopwatch]::StartNew();$buildMark=0.0
 function Write-BuildTiming([string]$name){if($env:ENGINE_BUILD_TIMING -eq '1'){$now=$buildClock.Elapsed.TotalMilliseconds;Write-Host ('GAME_BUILD_TIMING {0} {1:F3}ms' -f $name,($now-$script:buildMark));$script:buildMark=$now}}
@@ -10,6 +10,8 @@ $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $Runtime=if($Runtime -ieq 'NativeAOT'){'NativeAOT'}elseif($Runtime -ieq 'Wasm'){'Wasm'}else{'CoreCLR'}
 if($CookedDirectory -and $PreviousCookedDirectory){throw 'GAME_COOK_MODE: choose CookedDirectory or PreviousCookedDirectory, not both.'}
 if($ShaderIteration -and $Runtime -cne 'CoreCLR'){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: iteration only supports local CoreCLR builds.'}
+if($Development -and (-not $ShaderIteration -or $Runtime -cne 'CoreCLR')){throw 'GAME_DEVELOPMENT_REQUIRES_ITERATION: development builds require CoreCLR and ShaderIteration.'}
+if($AuthoringDirectory -and (-not $Development -or $CookedDirectory)){throw 'GAME_DEVELOPMENT_AUTHORING: AuthoringDirectory requires a development build with an internal Cook.'}
 $sdk=[IO.Path]::GetFullPath($PSScriptRoot)
 $projectPath=[IO.Path]::GetFullPath($Project)
 $isGameDirectory=[IO.Directory]::Exists($projectPath)
@@ -36,6 +38,7 @@ for($ancestor=$output;$ancestor;$ancestor=[IO.Path]::GetDirectoryName($ancestor)
 }
 $binding=$manifest.binarySdk
 if(-not $binding -or [IO.Path]::GetFullPath((Join-Path $gameRoot $binding.sdkRoot)) -ine $sdk){throw 'Game is not bound to this binary SDK.'}
+if($Development -and $binding.profileId -cne 'browser-surface-v1'){throw 'GAME_DEVELOPMENT_PROFILE: development builds require browser-surface-v1.'}
 if($Runtime -ceq 'Wasm' -and $binding.profileId -cnotin @('browser-host-v1','browser-scene-v1','browser-surface-v1')){throw 'This template has no WASM profile.'}
 if($Runtime -ceq 'Wasm'){
     . (Join-Path $sdk 'webgpu-environment.ps1')
@@ -59,7 +62,7 @@ try{
     if($binding.profileId -ceq 'browser-surface-v1'){
         if(-not $CookedDirectory){
             $CookedDirectory=$output+'.render'
-            $cookArgs=@{Project=$gameRoot;OutputDirectory=$CookedDirectory;Dotnet=$Dotnet};if($PreviousCookedDirectory){$cookArgs.PreviousCookedDirectory=$PreviousCookedDirectory};if($ShaderIteration){$cookArgs.ShaderIteration=$true}
+            $cookArgs=@{Project=$gameRoot;OutputDirectory=$CookedDirectory;Dotnet=$Dotnet};if($PreviousCookedDirectory){$cookArgs.PreviousCookedDirectory=$PreviousCookedDirectory};if($ShaderIteration){$cookArgs.ShaderIteration=$true};if($AuthoringDirectory){$cookArgs.AuthoringDirectory=$AuthoringDirectory}
             & (Join-Path $sdk 'cook-game.ps1') @cookArgs
             if(-not $?){throw 'Game Cook failed'}
             Write-BuildTiming 'cook-wrapper'
@@ -86,7 +89,7 @@ try{
     $buildExit=$LASTEXITCODE
     Write-BuildTiming 'compile'
     if($buildExit -eq 0){
-        if($binding.profileId -ceq 'browser-surface-v1'){Copy-Item -LiteralPath $CookedDirectory -Destination (Join-Path $output 'render') -Recurse}
+        if($binding.profileId -ceq 'browser-surface-v1' -and -not $Development){Copy-Item -LiteralPath $CookedDirectory -Destination (Join-Path $output 'render') -Recurse}
         Write-BuildTiming 'copy-render'
         if($Runtime -ceq 'Wasm'){
             & (Join-Path $sdk 'publish-browser-game.ps1') -Project $gameRoot -Product $output -OutputDirectory (Join-Path $output 'site')
@@ -95,10 +98,11 @@ try{
         $sourceAfter=Get-GameSourceFingerprint $gameRoot
         Write-BuildTiming 'source-hash-after'
         if($sourceBefore -cne $sourceAfter){throw 'GAME_PRODUCT_SOURCE_CHANGED: rebuild from stable game inputs.'}
-        [ordered]@{schemaVersion=1;receiptKind='build-product';distributionValidated=$false;gameName=$gameName;runtime=$Runtime;profile=$binding.profileId;
+        if(-not $Development){[ordered]@{schemaVersion=1;receiptKind='build-product';distributionValidated=$false;gameName=$gameName;runtime=$Runtime;profile=$binding.profileId;
             sdkManifestSha256=$binding.manifestSha256;sourceFingerprint=$sourceAfter;
             files=@(Get-GameProductFiles $output)} | ConvertTo-Json -Depth 6 |
-            Set-Content -LiteralPath (Join-Path $output 'game-product.json') -Encoding utf8
+            Set-Content -LiteralPath (Join-Path $output 'game-product.json') -Encoding utf8}
+        else{Write-Host 'GAME_DEVELOPMENT_NOT_RELEASABLE: no product receipt; launch only through the development host.'}
         Write-BuildTiming 'product-inventory'
         Write-Host "Game products: $output"
     }
