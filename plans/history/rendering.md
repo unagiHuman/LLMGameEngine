@@ -222,4 +222,4 @@ VolumetricCloudLightingLutAuthoring.Buildで、雲自身の太陽側RGB透過率
 2026-11-10：Shader式を型付きGraphへ変換する入口を追加。SDKの発見性、CPU／NativeAOT各80条件、B水面と全体のCook、実GPU128 float一致・失敗時旧版保持・資源回収を確認。画質・全Targetは未受理、統合・公開なし。[進捗](../shader-expression-compiler-progress.md)。
 # 2026-11-11: SDK 見た目の部品・区切り1（未完）
 
-Catalog の visual layer と発見文書を追加。公開沿岸作例の Native Cook 後、SDKに compute-geometry の固定 validation shader が無く候補を採用できなかった。WebGPU の標準 profile は Bloom で事前拒否。FXAA は小さい診断 Scene のみ比較し、template 既定は変更していない。画像・B比較・作例の未接続部分は[進捗](../engine-visual-parts-stage1-progress.md)へ。
+Catalog の visual layer と発見文書を追加。公開沿岸作例の Native Cook 後、SDKに compute-geometry の固定 validation shader が無く候補を採用できなかった。WebGPU の標準 profile は Bloom で事前拒否。未変更 template の capture と別コピーの FXAA 有無を比較し、既定は変更していない。画像・B比較・作例の未接続部分は[進捗](../engine-visual-parts-stage1-progress.md)へ。
