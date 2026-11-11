@@ -1,0 +1,7 @@
+. C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/engine-build-speed/stage2b/common.ps1
+$sdk=Join-Path $root 'artifacts/worktrees/engine-iteration/artifacts/build-speed-stage2b-sdk';$game=Join-Path $root 'artifacts/bs2b-profile';$run=Join-Path $stage 'profile-b-change';$source=Join-Path $game 'SurfaceRecipe.cs';$s=[IO.File]::ReadAllText($source);if(-not $s.Contains('near ? 0.205f : 1.5f')){throw 'unexpected B recipe'};[IO.File]::WriteAllText($source,$s.Replace('near ? 0.205f : 1.5f','near ? 0.206f : 1.5f'));$project=Join-Path $game 'CoastalShallows.csproj'
+Measure-Process 'profile-b-change-restore' $dotnet @('restore',$project,'-r','win-x64','--configfile',(Join-Path $sdk 'NuGet.Config'),'-p:NuGetAudit=false','--locked-mode')
+$product=Join-Path $run 'product';Measure-Process 'profile-b-change-build' $dotnet @('build',$project,'-c','Debug','-r','win-x64','--no-restore','-o',$product,'-p:UseSharedCompilation=false','-m:1','-nr:false')
+$exe=Join-Path $product 'CoastalShallows.dll';$env:COAST_SLANG_CACHE=Join-Path $stage 'profile-b/cache';$env:B_SHADER_CACHE_FILE_BYTES='2097152';$env:B_SHADER_ITERATION='1';$env:I2_PIPELINE_CACHE=Join-Path $run 'driver-cache';$package=Join-Path $run 'cooked/coast.dpv'
+With-Gpu 'profile-b-change-cook' {Measure-Process 'profile-b-change-cook' $dotnet @($exe,'--cook',$sdk,$package)}
+With-Gpu 'profile-b-change-capture' {Measure-Process 'profile-b-change-capture' $dotnet @($exe,'--package',$package,'--view','1','--width','1920','--height','1080','--capture','0','--out',(Join-Path $run 'capture.png'),'--verbose')}

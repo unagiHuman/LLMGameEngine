@@ -1,0 +1,1897 @@
+[
+  {
+    "name": "generator-restore",
+    "seconds": 1.900761,
+    "exitCode": 1,
+    "startUtc": "2026-11-11T02:18:17.1448509Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 23.195268390195743,
+    "cpuMax": 23.195268390195743,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "generator-restore-rid",
+    "seconds": 5.5542562,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:18:39.6957504Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 98.05249866834875,
+    "cpuMax": 100,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "generator-build",
+    "seconds": 65.8251211,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:18:49.5152278Z",
+    "sampleKind": "overlapping",
+    "samples": 16,
+    "cpuMin": 26.684387206269577,
+    "cpuMax": 100,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "generator-build-final",
+    "seconds": 11.1811295,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:21:06.4526098Z",
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 34.03169613611101,
+    "cpuMax": 49.52804512922425,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "receipt-fixture",
+    "seconds": 202.832197,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:22:48.1023529Z",
+    "sampleKind": "overlapping",
+    "samples": 50,
+    "cpuMin": 16.54369753433641,
+    "cpuMax": 98.3480191674537,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-precooked-build",
+    "seconds": 27.3904648,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:27:06.3106230Z",
+    "sampleKind": "overlapping",
+    "samples": 7,
+    "cpuMin": 33.164417103605295,
+    "cpuMax": 39.38138158603991,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "generator-build-optin",
+    "seconds": 4.5479046,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:28:20.1188189Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 27.29641004523904,
+    "cpuMax": 39.17574367831792,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "slang-detail-O1",
+    "seconds": 3.1356243,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:28:33.1039202Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 30.943462749714655,
+    "cpuMax": 34.226108782392075,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "receipt-fixture-optin",
+    "seconds": 28.0709167,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:29:12.3293610Z",
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 28.141320722035303,
+    "cpuMax": 38.27148288980978,
+    "locks": [
+      "other",
+      "absent"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-initial-build",
+    "seconds": 33.1528299,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:30:29.1791787Z",
+    "sampleKind": "overlapping",
+    "samples": 9,
+    "cpuMin": 22.248959410865243,
+    "cpuMax": 39.626877080322885,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-logic-build",
+    "seconds": 27.8286206,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:31:06.9659659Z",
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 26.400102070891794,
+    "cpuMax": 48.86472198036436,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-logic-capture",
+    "seconds": 3.4542143,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:31:40.6273950Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 28.304849215509996,
+    "cpuMax": 28.304849215509996,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "inventory-old",
+    "seconds": 0.5202769,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:32:10.7774591Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 32.965562802887185,
+    "cpuMax": 32.965562802887185,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "inventory-new",
+    "seconds": 0.5406676,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:32:15.9147994Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 35.00511833026786,
+    "cpuMax": 35.00511833026786,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-shader-build",
+    "seconds": 36.3311552,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:31:49.8784782Z",
+    "sampleKind": "overlapping",
+    "samples": 9,
+    "cpuMin": 27.433714737408565,
+    "cpuMax": 56.306609157175956,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-shader-capture",
+    "seconds": 2.8248732,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:32:31.5997234Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 30.905352328598067,
+    "cpuMax": 30.905352328598067,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "json-old",
+    "seconds": 1.0635326,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:33:41.8495615Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 43.16269738704235,
+    "cpuMax": 43.16269738704235,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "json-new",
+    "seconds": 1.3935443,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:33:47.9811645Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 37.398959373884665,
+    "cpuMax": 37.398959373884665,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-logic-restore",
+    "seconds": 0.9974169,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:34:45.9371575Z",
+    "sampleKind": "nearest-not-overlapping",
+    "samples": 1,
+    "cpuMin": 33.71367320810881,
+    "cpuMax": 33.71367320810881,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "same-mtime-cook",
+    "seconds": 15.2719806,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:35:11.0983443Z",
+    "sampleKind": "overlapping",
+    "samples": 4,
+    "cpuMin": 23.419013525628564,
+    "cpuMax": 35.377223464166185,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-logic-build",
+    "seconds": 141.620624,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:34:51.0030184Z",
+    "sampleKind": "overlapping",
+    "samples": 35,
+    "cpuMin": 18.468489242039844,
+    "cpuMax": 43.44353194704479,
+    "locks": [
+      "absent",
+      "other"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-logic-capture",
+    "seconds": 30.6563967,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:37:18.4789577Z",
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 30.629780941260933,
+    "cpuMax": 57.674377780766164,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-shader-restore",
+    "seconds": 0.8458057,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:37:56.1348239Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 19.615388572780866,
+    "cpuMax": 19.615388572780866,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-shader-build",
+    "seconds": 6.9267099,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:38:01.3484017Z",
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 21.948171129232776,
+    "cpuMax": 35.300258684220665,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-shader-cook",
+    "seconds": 18.0852335,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:39:14.7807561Z",
+    "sampleKind": "overlapping",
+    "samples": 5,
+    "cpuMin": 9.067802378343771,
+    "cpuMax": 29.347490190892557,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-shader-capture",
+    "seconds": 24.7881893,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:39:36.1655949Z",
+    "sampleKind": "overlapping",
+    "samples": 6,
+    "cpuMin": 14.560649940820324,
+    "cpuMax": 34.873614122913565,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "unavailable",
+    "otherBuildObserved": null,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-tool-build",
+    "seconds": 62.6410364,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:41:31.9934436Z",
+    "sampleKind": "overlapping",
+    "samples": 14,
+    "cpuMin": 32.532138690656154,
+    "cpuMax": 99.18510246884179,
+    "locks": [
+      "other",
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-tool-build-v2",
+    "seconds": 27.6307913,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:45:05.8902490Z",
+    "sampleKind": "overlapping",
+    "samples": 7,
+    "cpuMin": 29.617823687850418,
+    "cpuMax": 96.80716863664914,
+    "locks": [
+      "absent",
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-iteration-cold",
+    "seconds": 22.9300135,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:47:00.3198821Z",
+    "sampleKind": "overlapping",
+    "samples": 6,
+    "cpuMin": 27.517670334852205,
+    "cpuMax": 99.91561905542078,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-iteration-warm",
+    "seconds": 2.3593047,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:47:29.7710806Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 30.663148727593747,
+    "cpuMax": 30.663148727593747,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-generator-build",
+    "seconds": 56.3948665,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:46:38.0095155Z",
+    "sampleKind": "overlapping",
+    "samples": 13,
+    "cpuMin": 23.149707083058534,
+    "cpuMax": 100,
+    "locks": [
+      "other",
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "release-scan-standard-b",
+    "seconds": 2.966475,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:47:55.3869155Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 15.04484244047546,
+    "cpuMax": 35.23119060076591,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "release-scan-standard-new",
+    "seconds": 0.9905437,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:48:05.3432697Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 24.23466437852251,
+    "cpuMax": 24.23466437852251,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-guard-fixture",
+    "seconds": 1.5474342,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:48:39.5540988Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 22.33299456435346,
+    "cpuMax": 22.33299456435346,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-b-restore",
+    "seconds": 0.9496626,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:51:03.6767097Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 23.49605759703055,
+    "cpuMax": 23.49605759703055,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-b-build",
+    "seconds": 9.3865763,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:51:09.2326934Z",
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 26.03970857597383,
+    "cpuMax": 45.34833468362215,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "release-entry-fixture",
+    "seconds": 12.2977386,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:53:02.6339038Z",
+    "sampleKind": "overlapping",
+    "samples": 4,
+    "cpuMin": 26.78900248329227,
+    "cpuMax": 35.619429352677386,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-new-standard-build",
+    "seconds": 0.7357745,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:54:11.5023066Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 20.488422794060167,
+    "cpuMax": 20.488422794060167,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-new-standard-capture",
+    "seconds": 0.2932164,
+    "exitCode": 1,
+    "startUtc": "2026-11-11T02:54:17.1543278Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 21.03211892811031,
+    "cpuMax": 21.03211892811031,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-b-iteration-cook",
+    "seconds": 15.1500318,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:54:50.3946812Z",
+    "sampleKind": "overlapping",
+    "samples": 4,
+    "cpuMin": 31.357188263556214,
+    "cpuMax": 41.57923971328499,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-b-standard-capture",
+    "seconds": 7.4256034,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:55:09.4398602Z",
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 21.984954306493254,
+    "cpuMax": 32.0544737207775,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-b-iteration-capture",
+    "seconds": 9.2054396,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:55:23.9338110Z",
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 15.721187417101534,
+    "cpuMax": 37.87946663066346,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-new-v2-standard-build",
+    "seconds": 25.6639273,
+    "exitCode": 1,
+    "startUtc": "2026-11-11T02:55:52.0891380Z",
+    "sampleKind": "overlapping",
+    "samples": 7,
+    "cpuMin": 26.473199238110436,
+    "cpuMax": 59.68326941575095,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-b-image-difference",
+    "seconds": 1.113498,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:56:57.6776994Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 28.60588645418327,
+    "cpuMax": 28.60588645418327,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-b-image-difference-v2",
+    "seconds": 2.1047003,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:58:02.4104235Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 14.285883076580907,
+    "cpuMax": 14.285883076580907,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-generator-build-v2",
+    "seconds": 25.9966526,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:58:26.6582940Z",
+    "sampleKind": "overlapping",
+    "samples": 6,
+    "cpuMin": 34.620726564928205,
+    "cpuMax": 98.0989593877799,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-tool-build-v3",
+    "seconds": 27.5720917,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T02:59:22.6233529Z",
+    "sampleKind": "overlapping",
+    "samples": 7,
+    "cpuMin": 19.147151052113507,
+    "cpuMax": 98.6542707638385,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-new-v3-standard-build",
+    "seconds": 35.4800868,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:00:44.4707644Z",
+    "sampleKind": "overlapping",
+    "samples": 9,
+    "cpuMin": 26.15424764930624,
+    "cpuMax": 44.615951978112065,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-new-v3-standard-capture",
+    "seconds": 3.1586983,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:01:25.7279659Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 24.38944047443943,
+    "cpuMax": 29.64219589513203,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "final-release-tests",
+    "seconds": 17.8791929,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:01:14.2721773Z",
+    "sampleKind": "overlapping",
+    "samples": 5,
+    "cpuMin": 22.017878056921237,
+    "cpuMax": 58.78120128631975,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-new-v3-iteration-build",
+    "seconds": 32.474329,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:01:35.8340214Z",
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 14.311262153628778,
+    "cpuMax": 39.33797837261428,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-new-v3-iteration-capture",
+    "seconds": 3.3966882,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:02:13.1115294Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 17.150664209500064,
+    "cpuMax": 22.273666828082973,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-new-image-difference",
+    "seconds": 1.7149341,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:02:34.4293503Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 12.853889666462127,
+    "cpuMax": 12.853889666462127,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-b-change-restore",
+    "seconds": 0.8079644,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:04:09.6198447Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 15.54474996796139,
+    "cpuMax": 15.54474996796139,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-b-change-build",
+    "seconds": 8.4452283,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:04:15.2851458Z",
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 4.9528132374491385,
+    "cpuMax": 34.33935043548109,
+    "locks": [
+      "absent",
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-new-warmup",
+    "seconds": 31.7637709,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:04:26.6919576Z",
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 12.16191033426297,
+    "cpuMax": 40.74395190058797,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "zip-entry-fixture",
+    "seconds": 3.805432,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:05:28.0904713Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 40.70484006127657,
+    "cpuMax": 42.400421339418024,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-new-change-build",
+    "seconds": 38.2120726,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:05:04.1035578Z",
+    "sampleKind": "overlapping",
+    "samples": 9,
+    "cpuMin": 33.79227664239273,
+    "cpuMax": 100,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-new-change-capture",
+    "seconds": 5.3848877,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:05:48.0942718Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 97.66712052199054,
+    "cpuMax": 97.66712052199054,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-b-change-cook",
+    "seconds": 19.3876967,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:05:59.9892330Z",
+    "sampleKind": "overlapping",
+    "samples": 4,
+    "cpuMin": 99.06870920314392,
+    "cpuMax": 100,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "sdk-reuse-regression",
+    "seconds": 8.9904575,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:06:22.0618701Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 48.540245222289634,
+    "cpuMax": 99.51941657431303,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-b-change-capture",
+    "seconds": 5.7575583,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:06:25.7424745Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 19.926503864026635,
+    "cpuMax": 55.702289041769035,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-cache-standard",
+    "seconds": 8.7216217,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:07:49.9508525Z",
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 20.474331559437964,
+    "cpuMax": 26.932963089010865,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-cache-iteration-again",
+    "seconds": 2.0543496,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:08:04.7195197Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 20.22542025339381,
+    "cpuMax": 20.22542025339381,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "logic-final-standard-build",
+    "seconds": 35.5420166,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:08:35.6384790Z",
+    "sampleKind": "overlapping",
+    "samples": 9,
+    "cpuMin": 13.1758221999704,
+    "cpuMax": 31.379088615543683,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "logic-final-standard-capture",
+    "seconds": 3.2262465,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:09:17.1802658Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 25.45016174332908,
+    "cpuMax": 27.848891291018106,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "logic-final-iteration-build",
+    "seconds": 27.4033603,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:09:27.4647033Z",
+    "sampleKind": "overlapping",
+    "samples": 7,
+    "cpuMin": 12.846318169630234,
+    "cpuMax": 31.56901483295458,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "logic-final-iteration-capture",
+    "seconds": 3.0513721,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:10:00.1118342Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 9.475668145835648,
+    "cpuMax": 25.167346045032268,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "spirv-validation",
+    "seconds": 2.2465903,
+    "exitCode": 1,
+    "startUtc": "2026-11-11T03:10:25.8006562Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 12.408348448868189,
+    "cpuMax": 12.408348448868189,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "spirv-normalized",
+    "seconds": 2.3084697,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:11:19.2092455Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 3.863967843165328,
+    "cpuMax": 3.863967843165328,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "logic-incremental-standard-build",
+    "seconds": 29.5954802,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:11:50.3649285Z",
+    "sampleKind": "overlapping",
+    "samples": 7,
+    "cpuMin": 7.137599407860873,
+    "cpuMax": 56.03816083702462,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-logic-final-restore",
+    "seconds": 0.9849489,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:12:24.2776718Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 23.578436354068867,
+    "cpuMax": 23.578436354068867,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "logic-incremental-standard-capture",
+    "seconds": 3.1344623,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:12:23.5032805Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 17.05764443645128,
+    "cpuMax": 21.800320166431565,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-logic-final-build",
+    "seconds": 8.5252848,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:12:29.9453160Z",
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 28.25858850101709,
+    "cpuMax": 33.019636773278634,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "logic-incremental-iteration-build",
+    "seconds": 26.1473549,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:12:33.8713293Z",
+    "sampleKind": "overlapping",
+    "samples": 7,
+    "cpuMin": 17.264835461221097,
+    "cpuMax": 35.458126778504564,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "logic-incremental-iteration-capture",
+    "seconds": 3.262505,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:13:06.7054953Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 14.418492222327473,
+    "cpuMax": 20.79665874488914,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "exporter-failure-test",
+    "seconds": 6.855826,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:13:26.6789783Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 19.281256587118676,
+    "cpuMax": 20.118981670278924,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-logic-final-capture",
+    "seconds": 9.6294133,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:13:44.6225245Z",
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 14.825257977737094,
+    "cpuMax": 36.69544898963568,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "stdwarm-warmup",
+    "seconds": 39.4441721,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:15:38.9809365Z",
+    "sampleKind": "overlapping",
+    "samples": 10,
+    "cpuMin": 18.816105222819235,
+    "cpuMax": 46.960149733189574,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "stdwarm-logic-build",
+    "seconds": 26.4647056,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:16:25.7520274Z",
+    "sampleKind": "overlapping",
+    "samples": 7,
+    "cpuMin": 6.234037894126299,
+    "cpuMax": 31.96695939511056,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "stdwarm-logic-capture",
+    "seconds": 3.1657133,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:16:58.4886647Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 14.901807764966756,
+    "cpuMax": 15.783407731084754,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "cache-policy-standard-cold",
+    "seconds": 13.0701345,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:19:03.1408240Z",
+    "sampleKind": "overlapping",
+    "samples": 4,
+    "cpuMin": 26.900725760681567,
+    "cpuMax": 44.257773053150565,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "cache-policy-explicit",
+    "seconds": 13.0961606,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:19:22.8939522Z",
+    "sampleKind": "overlapping",
+    "samples": 4,
+    "cpuMin": 22.191398473025792,
+    "cpuMax": 30.873090364114375,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "cache-policy-standard-warm",
+    "seconds": 6.1325485,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:19:42.2569426Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 17.575062058202327,
+    "cpuMax": 26.766371011228784,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "positive-release-fixture",
+    "seconds": 6.011366,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:19:55.2784943Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 16.36078255974368,
+    "cpuMax": 16.509490607241716,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "iteration-budget",
+    "seconds": 12.1519182,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:20:39.0526360Z",
+    "sampleKind": "overlapping",
+    "samples": 4,
+    "cpuMin": 6.771014906962359,
+    "cpuMax": 27.73748733667918,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-generator-build-v3",
+    "seconds": 27.7396422,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:24:00.0607880Z",
+    "sampleKind": "overlapping",
+    "samples": 7,
+    "cpuMin": 11.031677811702345,
+    "cpuMax": 98.98477298082983,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "profile-tool-build-v4",
+    "seconds": 32.1429177,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:24:32.7437299Z",
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 12.625379558479445,
+    "cpuMax": 98.92624804377544,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "renamed-guard",
+    "seconds": 2.0542801,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:26:03.6931148Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 9.382598221449712,
+    "cpuMax": 9.382598221449712,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "final-precooked-release",
+    "seconds": 21.922338,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:27:03.0782311Z",
+    "sampleKind": "overlapping",
+    "samples": 6,
+    "cpuMin": 8.301549620123016,
+    "cpuMax": 29.086721231712843,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "receipt-root-fixture",
+    "seconds": 20.6407863,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:33:25.8040519Z",
+    "sampleKind": "overlapping",
+    "samples": 5,
+    "cpuMin": 18.66741112602327,
+    "cpuMax": 97.7698538670282,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "zip-small-declared",
+    "seconds": 1.0278892,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:38:48.0800509Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 15.559830474284231,
+    "cpuMax": 15.559830474284231,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "private-final-sdk",
+    "seconds": 678.8108496,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:28:38.7053612Z",
+    "sampleKind": "overlapping",
+    "samples": 149,
+    "cpuMin": 0,
+    "cpuMax": 98.73995293590256,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "exported-game-generate",
+    "seconds": 4.6511471,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:40:29.4893799Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 38.684180774458724,
+    "cpuMax": 51.238264231472485,
+    "locks": [
+      "unreadable"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "exported-standard-build",
+    "seconds": 38.2677885,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:41:09.7108733Z",
+    "sampleKind": "overlapping",
+    "samples": 9,
+    "cpuMin": 8.053716471153527,
+    "cpuMax": 37.97292751976678,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "exported-standard-capture",
+    "seconds": 3.3287059,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:41:51.4879346Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 14.796804317030777,
+    "cpuMax": 24.355328864070145,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "exported-iteration-build",
+    "seconds": 32.2382779,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:42:01.8712580Z",
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 14.140417770325708,
+    "cpuMax": 33.612871357978555,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "exported-iteration-capture",
+    "seconds": 3.1134799,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:42:39.1982086Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 10.008240418776094,
+    "cpuMax": 19.936771379235772,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "webgpu-iteration-log",
+    "seconds": 0.0677885,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:42:55.0766129Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 14.06092625739942,
+    "cpuMax": 14.06092625739942,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "exported-image-difference",
+    "seconds": 1.7089346,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:43:33.2530818Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 17.267137635940056,
+    "cpuMax": 17.267137635940056,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "receipt-invalid-before",
+    "seconds": 5.9817893,
+    "exitCode": 1,
+    "startUtc": "2026-11-11T03:49:34.1442622Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 21.42661827434258,
+    "cpuMax": 32.779713371083844,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "receipt-invalid-before-v2",
+    "seconds": 6.2803006,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:50:10.5559903Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 29.97613081046889,
+    "cpuMax": 32.11344982198984,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "private-final-sdk-v2",
+    "seconds": 524.8213432,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:44:14.0259630Z",
+    "sampleKind": "overlapping",
+    "samples": 115,
+    "cpuMin": 3.10759952662345,
+    "cpuMax": 100,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "webgpu-iteration-log-v2",
+    "seconds": 0.0623583,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:53:22.6353130Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 18.01101129367545,
+    "cpuMax": 18.01101129367545,
+    "locks": [
+      "unreadable"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "webgpu-iteration-log-v3",
+    "seconds": 0.0728382,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:53:48.4340421Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 16.932302804916777,
+    "cpuMax": 16.932302804916777,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "exported-webgpu-browser-surface",
+    "seconds": 0.0676604,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:54:40.9295664Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 33.26873948168021,
+    "cpuMax": 33.26873948168021,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "exported-webgpu-browser-scene",
+    "seconds": 0.3035962,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:54:46.4846954Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 94.92316248630442,
+    "cpuMax": 94.92316248630442,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "receipt-path-fix-build",
+    "seconds": 50.7338033,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:54:22.5513736Z",
+    "sampleKind": "overlapping",
+    "samples": 12,
+    "cpuMin": 11.18493000580787,
+    "cpuMax": 98.84033122310237,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "receipt-invalid-after",
+    "seconds": 7.0477161,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:55:56.3182487Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 7.126892878681046,
+    "cpuMax": 32.376596046351956,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "receipt-fixture-post-fix",
+    "seconds": 4.2976177,
+    "exitCode": 1,
+    "startUtc": "2026-11-11T03:56:30.1416783Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 3.7145680089254784,
+    "cpuMax": 17.63469189453796,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "exported-v2-game-generate",
+    "seconds": 4.1870457,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:56:51.3564274Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 13.494867251744225,
+    "cpuMax": 50.984537054590795,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "exported-v2-standard-build",
+    "seconds": 42.3872336,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:57:01.7594279Z",
+    "sampleKind": "overlapping",
+    "samples": 10,
+    "cpuMin": 11.430107821790326,
+    "cpuMax": 98.01900992173188,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "exported-v2-standard-capture",
+    "seconds": 2.8730868,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:57:51.5396690Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 22.881661662147657,
+    "cpuMax": 36.80282697370946,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "receipt-fixture-post-fix-v2",
+    "seconds": 21.0011478,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:57:38.4615616Z",
+    "sampleKind": "overlapping",
+    "samples": 6,
+    "cpuMin": 13.443978980945314,
+    "cpuMax": 39.19277915470558,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "exported-v2-iteration-build",
+    "seconds": 32.1383557,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:58:01.6976308Z",
+    "sampleKind": "overlapping",
+    "samples": 8,
+    "cpuMin": 13.714416211712411,
+    "cpuMax": 28.44280161220023,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "exported-v2-iteration-capture",
+    "seconds": 3.0323763,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:58:39.1319254Z",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 7.102551878643126,
+    "cpuMax": 22.401152748989084,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "exported-v2-image-difference",
+    "seconds": 1.7111535,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:59:09.2182827Z",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 23.60920586117713,
+    "cpuMax": 23.60920586117713,
+    "locks": [
+      "unreadable"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "post-fix-release",
+    "seconds": 22.1598852,
+    "exitCode": 0,
+    "startUtc": "2026-11-11T03:59:40.9016409Z",
+    "sampleKind": "overlapping",
+    "samples": 6,
+    "cpuMin": 7.367255397984406,
+    "cpuMax": 29.472941385253538,
+    "locks": [
+      "absent",
+      "unreadable"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": true
+  }
+]

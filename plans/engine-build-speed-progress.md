@@ -1,3 +1,3 @@
 # Build速度改善の進捗
 
-2026-11-11：`codex/build-speed` の区切り2は途中。Shader cacheの明示予算、上限超過diagnostic、作者Build結果のmemory／disk内訳、compiler入口別時間を追加し、B・新規ゲームで主要経路を確認した。Bの明示2 MiB warm Cookは4.235秒、Shader変更→絵は18.818秒（Buildに他系統の重なり）。Slang `-O2` の大きなShaderは21.469秒のうちdownstream 20.96秒。SDK検査の1回化、明示iteration設定と配布拒否、作者Scene分離は未実装。検査・予算を緩めず、理由と失敗／未確認は[区切り2報告](engine-build-speed-stage2/report.md)に記録した。merge・push・SDK公開なし。
+2026-11-11：`codex/build-speed` の区切り2bで、Build先頭の全量SDK検査と同一実行receipt、試行用 `-O0` Shader・byte内の目印と配布guard、exporter objの増分化を実装・主要確認。B／新規の通常・iteration画像とGPU時間を比較し、Bには画素差が残る。logic／Shaderの5秒／10秒目安は未達。公開SDKではなく非公開SDKで検証し、最後のreceipt path補強はgeneratorと独立fixtureで再確認した。game独自verifyの単独実行・未知containerはguardの対象外。Scene識別子の分離は今回対象外。[詳細](engine-build-speed-stage2b/report.md)、[前回](engine-build-speed-stage2/report.md)。merge・push・SDK公開なし。
