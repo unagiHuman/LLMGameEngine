@@ -29,6 +29,8 @@ public sealed partial class ShaderDevelopmentCooker
     public int PersistentCacheWriteFailures { get; private set; }
     /// <summary>Products not persisted because an individual file exceeds the explicitly selected cache budget.</summary>
     public int PersistentCacheOversizeWrites { get; private set; }
+    /// <summary>The latest file-budget diagnostic, retained even if a later cache operation fails for another reason.</summary>
+    public string? PersistentCacheLastOversizeDiagnostic { get; private set; }
     public double PersistentCacheReadMilliseconds { get; private set; }
     public double PersistentCacheWriteMilliseconds { get; private set; }
     public string? PersistentCacheLastDiagnostic { get; private set; }
@@ -41,7 +43,7 @@ public sealed partial class ShaderDevelopmentCooker
     {
         CompilerMilliseconds += milliseconds;
         if (compilerTimings.Count == 256) compilerTimings.RemoveAt(0);
-        compilerTimings.Add(new(entry,stage,Path.GetFileName(source),milliseconds));
+        compilerTimings.Add(new(entry,stage,Path.GetRelativePath(outputRoot,source).Replace('\\','/'),milliseconds));
     }
     /// <summary>Explicitly verify the development compiler before a later cold Cook. Call only
     /// on this cooker's owner, for example during an idle development worker phase. Uses the
@@ -95,6 +97,7 @@ public sealed partial class ShaderDevelopmentCooker
         {
             PersistentCacheWriteFailures++; PersistentCacheOversizeWrites++;
             PersistentCacheLastDiagnostic = $"AUTHORING_PERSISTENT_CACHE_FILE_LIMIT: {oversized.Key} requires {oversized.Value.Length} bytes; fileBytes={CacheBudget.FileBytes}. Explicitly select ShaderCookCacheBudget(fileBytes, entryBytes, memoryBytes, persistentBytes, memoryEntries, persistentEntries) with fileBytes >= {oversized.Value.Length}; SDK cook-game.ps1: -ShaderCacheFileBytes {oversized.Value.Length}.";
+            PersistentCacheLastOversizeDiagnostic = PersistentCacheLastDiagnostic;
             return;
         }
         long start = Stopwatch.GetTimestamp();

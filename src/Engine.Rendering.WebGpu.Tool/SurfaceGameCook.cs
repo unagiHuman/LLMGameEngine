@@ -83,6 +83,7 @@ internal static class SurfaceGameCook
             }
             var stats=cook.InspectCpuWork();
             Console.WriteLine($"GAME_SHADER_CACHE_NATIVE: enabled={shaderCache is not null} memoryHits={cook.CacheHits} hits={stats.PersistentCacheHits} misses={stats.PersistentCacheMisses} rejected={stats.PersistentCacheRejected} writes={stats.PersistentCacheWrites} writeFailures={stats.PersistentCacheWriteFailures} oversize={cook.PersistentCacheOversizeWrites} compilerStarts={stats.CompilerStarts} compilerMs={stats.CompilerMilliseconds:F3} diagnostic={stats.PersistentCacheLastDiagnostic??"none"}");
+            if(cook.PersistentCacheLastOversizeDiagnostic is { } oversize)Console.Error.WriteLine(oversize);
             foreach(var timing in cook.InspectCompilerTimings())Console.WriteLine($"GAME_SHADER_COMPILER: entry={timing.EntryPoint} stage={timing.Stage} source={timing.SourceFile} ms={timing.Milliseconds:F3}");
         }
         }
