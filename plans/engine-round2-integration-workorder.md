@@ -51,3 +51,13 @@ R1 の報告（`artifacts/engine-round2-integration/R1/report.md`）を読んだ
 5. **公開した SDK で確認：** `current.json` の `sdk` の `new-game.ps1`／`build-game.ps1` で短いパスに新しいゲームを作り、次を 1 回ずつ。Build と起動（既定、`--gpu2`）、`dev-game.ps1` の初回起動と Shader の Reload、NativeAOT の Build。これは確認であり、正式受入ではない。
 6. **文書：** `plans/` の進捗（GPU2、ビルド高速化、見た目の部品）と `plans/history/`、`AGENTS.md` の「現在地」を 1 行ずつ更新する。AGENTS.md の衝突で 2 行になった所を整理する。作業指示書の未 commit の分（`plans/engine-gpu2-default-workorder.md`、`plans/engine-build-speed-workorder.md`、`plans/engine-visual-parts-workorder.md`、この文書、`plans/threejs-comparison-round2-plan.md`）を main checkout から写して commit してよい。他のセッションの未追跡の `plans/engine-*-workorder*.md` は入れない。
 7. **報告：** `artifacts/engine-round2-integration/R2/report.md`（日本語）、最後のメッセージは `artifacts/engine-round2-integration-last-message-R2.md` に、日本語で、最後にだけ書く。Backlog：実 device loss、present-wait 非対応の device、B の Reload 接続、一般の C# Shader の Reload、ロジック変更の再起動の時間、コースティクスの弱さ、WebGPU の沿岸作例。**ここで止まる。**
+
+## 区切り R3：見た目の 1d を入れて公開し直す（2026-11-11、Claude の指示）
+
+見た目の区切り 1d（`artifacts/engine-visual-parts/stage1d/report.md`、`codex/visual-parts` の `04c0ae0`）を読んだ。画質は未受理のままだが、前進している。R2 で公開した SDK の `examples/coastal-water` は、約 10 秒で画面が黒くなる不具合を持っている（泡の入力が float の丸めで 1 を超える）。B-2 の測定の前に、この修正を公開版へ入れる。
+
+1. `origin/engine` を fetch する。短命の branch `codex/round3-integration` を隔離 worktree で作り、`codex/visual-parts` の `04c0ae0` を `--no-ff` で merge する。それより先の commit は入れない。
+2. **泡の範囲外入力の案内：** `CoastalWaterPreset` を通さず泡の部品を直接使う作者は、同じ黒化に当たる。作者向けの文書（泡の API の doc comment と SDK の文書のどちらか、探しやすい方）に、入力を `Saturate` すること、範囲外だと History を通じて画面全体が壊れることを 1 文書く。泡の入力検査そのものは変えない。
+3. **確認（直結する範囲）：** tidal-cove の既定画像の hash `d66bb2fad2d688008248d3f673b8d79d7db9184abb561bd257377b4a26dec053`、新しいゲームの既定画像の hash `0f9dafa5f90ca07e1ab8cbb042dfbc45eddcd1dcbf7cfad15202c1c17d0e8d4a`、SDK から作った `examples/coastal-water` を 10 秒以上進めて非有限 0・資源回収。
+4. `engine` へ `--no-ff` で merge し、push する（`engine` だけ）。隔離した detached worktree から `eng/publish-engine-sdk.ps1` で公開し、`current.json`・manifest・commit の一致を確かめる。公開した SDK で短いパスに新しいゲームを作って Build と起動を 1 回。
+5. **報告：** `artifacts/engine-round2-integration/R3/report.md`（日本語）、最後のメッセージは `artifacts/engine-round2-integration-last-message-R3.md` に、日本語で、最後にだけ書く。Backlog に足すもの：tidal-cove で「無効な画素を作る処理は未特定」としていた黒化（`artifacts/wave-v1/nan/adopt/report.md`）が、同じ泡の入力の丸めで起きている可能性（仮説。未確認）。**ここで止まる。**

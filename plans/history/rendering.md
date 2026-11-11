@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-11：[沿岸見た目 1d の統合 R3](../engine-visual-parts-stage1d-progress.md)。泡入力の丸め修正、直接泡API向け範囲案内と沿岸作例を統合。実測・SDK公開結果は共通rootのR3報告を参照。tidal-cove の未特定な無効値と同じ原因かは仮説・未確認、画質は未受理。
+
 2026-11-11：[第2回統合 R2](../engine-round2-integration-progress.md)。見た目部品は `c73d257` まで統合。FXAA・overlay と公開 SDK 作例の代表確認は共通rootのR2報告を参照。コースティクスの弱さ・WebGPU沿岸作例と画質は継続。
 
 2026-11-11：[標準部品と速度の統合](../engine-standard-parts-profile-tonemap-progress.md)。既定画像を保持しB近景境界はpackageに追随すると確認、原因と画質は未受理。反映・公開は共通rootのI3報告を参照。
@@ -229,3 +231,5 @@ Catalog の visual layer と発見文書を追加。公開沿岸作例の Native
 2026-11-11：見た目の部品・区切り1b。SDK固定Shaderを配布・検査し、公開APIの沿岸作例で時間更新・泡・反射・弱いコースティクスを実GPU確認。遡上／膜は意味型の不一致、WebGPUはSDK Cook入口で停止。既定Forward FXAA、B比較、画質は未完。[進捗](../engine-visual-parts-stage1b-progress.md)。
 
 2026-11-11：見た目の部品・区切り1c。World位置の明示宣言、沿岸形状の公開組立と既定Forwardのopt-in FXAAを追加。沿岸の1920×1080撮影とB比較を記録したが、画質・WebGPUは未受理。[進捗](../engine-visual-parts-stage1c-progress.md)。
+
+2026-11-11：見た目の部品・区切り1d。10秒Historyで発生する泡入力の丸め超過と水平線の向き判定を特定し、公開沿岸組立・FFT方向と格子配置を調整。画質・時間品質は未受理。[進捗](../engine-visual-parts-stage1d-progress.md)。
