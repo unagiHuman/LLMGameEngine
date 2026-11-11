@@ -33,7 +33,7 @@ If a workspace supplies a formal self-check, see [workspace self-check](docs/eva
 - **Iterate:** `dev-game.ps1` runs the browser-surface trial host; it reloads the supported generated Shader literal or explicit authoring material/Scene changes, and rebuilds for other source changes. `-ShaderIteration` is local-only and rejected by release checks; [setup and limits](docs/fast-edit-and-delivery.md).
 - **Render faster:** game-skeleton uses GPU1/FIFO by default; its built executable accepts `--gpu2` after the shader and output paths. FIFO, Mailbox and Immediate are explicit presenter choices; [GPU2 and latency](docs/gpu2-local-window.md).
 - **Compose visuals:** discover water, shadow, tone mapping, FXAA, atmosphere, clouds and all distributed samples in [examples by purpose](docs/examples-by-purpose.md). Visual quality is not certified by an example.
-- **Investigate errors:** use `find-api.ps1 -Code` with the complete diagnostic code; see [API discovery](docs/getting-started.md#public-api-entry-points).
+- **Investigate errors:** use `find-api.ps1 -Code` with a complete indexed diagnostic code; if it has no match, search the related type or guide. See [API discovery](docs/getting-started.md#public-api-entry-points).
 
 Minimal public building blocks:
 

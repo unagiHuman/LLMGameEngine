@@ -1,6 +1,6 @@
 # Examples and components by purpose
 
-The SDK examples are starting points for the public API. They do not certify natural appearance, temporal quality, performance, or every target. Follow each linked example for its inputs, build and run steps; diagnostic codes can be looked up with `find-api.ps1 -Code`.
+The SDK examples are starting points for the public API. They do not certify natural appearance, temporal quality, performance, or every target. Follow each linked example for its inputs, build and run steps; indexed diagnostic codes can be looked up with `find-api.ps1 -Code`.
 
 | Purpose | Example and principal types | Scope and quality |
 | --- | --- | --- |
@@ -26,4 +26,4 @@ The SDK examples are starting points for the public API. They do not certify nat
 | Antialiasing | `RenderPipelineSettings.Fxaa` is opt-in for the explicit pipeline; direct Forward uses `ForwardShaderPaths.DefaultFxaaCompute`. See [visual authoring](visual-building-blocks.md). TAA is not a supported profile selection. |
 | Sky and clouds | `AtmosphereSkyAuthoring` and `VolumetricCloudAuthoring` expose separate composition parts; supply their resources and review the result. |
 
-For exact public signatures, use `find-api.ps1 -Type` with a type name above; use `-Code` with a complete diagnostic. Search matches type/member names and known diagnostic codes, not arbitrary prose. For the development host and `-ShaderIteration`, read [fast edit and delivery](fast-edit-and-delivery.md); for FIFO/Mailbox/Immediate and `--gpu2`, read [GPU2 local window](gpu2-local-window.md).
+For exact public signatures, use `find-api.ps1 -Type` with a type name above; use `-Code` with a complete indexed diagnostic. Search matches type/member names and known diagnostic codes, not arbitrary prose or every possible code; if a code is not indexed, search the related type or linked guide. For the development host and `-ShaderIteration`, read [fast edit and delivery](fast-edit-and-delivery.md); for FIFO/Mailbox/Immediate and `--gpu2`, read [GPU2 local window](gpu2-local-window.md).
