@@ -134,11 +134,11 @@ internal sealed class ShaderCookDiskCache
     private readonly string recipe;
     private string Flags => recipe.EndsWith("-iteration-O0-v1", StringComparison.Ordinal) ? "-O0" : "-O2";
     internal string DirectoryPath => root;
-    internal ShaderCookDiskCache(string directory, string recipe,ShaderCookCacheBudget budget,bool retire)
+    internal ShaderCookDiskCache(string directory, string recipe,ShaderCookCacheBudget budget,bool retire,bool budgetNamespace)
     {
         this.recipe = recipe;this.budget=budget;this.retire=retire;
         root = Path.GetFullPath(directory);
-        if(retire)root=Path.Combine(root,"budget-"+PostShaderPackage.Hash(System.Text.Encoding.UTF8.GetBytes(recipe)));
+        if(budgetNamespace)root=Path.Combine(root,"budget-"+PostShaderPackage.Hash(System.Text.Encoding.UTF8.GetBytes(recipe)));
         NoReparseAncestors(root); Directory.CreateDirectory(root); NoReparseAncestors(root);
     }
     internal static bool CacheFailure(Exception error) => error is IOException or UnauthorizedAccessException or
