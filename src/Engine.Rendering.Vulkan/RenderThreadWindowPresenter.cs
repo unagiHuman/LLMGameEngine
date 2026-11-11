@@ -99,6 +99,14 @@ public sealed class RenderThreadWindowPresenter : IDisposable
         if(Environment.CurrentManagedThreadId!=owner)throw new RenderContractException("GPU_SHARED_PRESENT_THREAD");
     }
     public int Pending { get { Own();return pending.Count; } }
+    /// <summary>Before sampling input, wait until one of the two frame slots is available.
+    /// If full, presents and acknowledges the oldest accepted frame; otherwise returns immediately.
+    /// Call on the owning window thread. This does not reserve a slot or change frame snapshots.</summary>
+    public void WaitForFrameSlot()
+    {
+        Own();
+        if(pending.Count==2&&!TryPresentNext(true,out _))throw new RenderContractException("GPU_SHARED_FRAME_SLOT_UNAVAILABLE");
+    }
     public bool TrySubmit(ForwardFrameInput input)
     {
         Own();ArgumentNullException.ThrowIfNull(input);

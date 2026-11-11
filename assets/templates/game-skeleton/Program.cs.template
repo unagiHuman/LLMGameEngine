@@ -40,6 +40,8 @@ try
 {
 while (window.IsOpen)
 {
+    // Retire an older frame before sampling fresh input when the two-slot queue is full.
+    threaded?.WaitForFrameSlot();
     var snapshot = window.PumpEvents(); window.TakePointerEvents(); if (!window.IsOpen) break;
     if (snapshot["exit"].Pressed) { window.Close(); break; }
     var pointer = window.PointerPosition;
@@ -64,8 +66,7 @@ while (window.IsOpen)
         var frame = game.Frame(window.Width,window.Height);
         if (threaded is not null)
         {
-            while (!threaded.TrySubmit(frame))
-                if (!threaded.TryPresentNext(true, out _)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
+            if (!threaded.TrySubmit(frame)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
             while (threaded.TryPresentNext(false, out _)) { }
         }
         else synchronous!.Present(frame);

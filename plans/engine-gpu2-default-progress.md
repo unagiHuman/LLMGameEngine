@@ -20,3 +20,11 @@ Default Forward を frame slot／shared publication に接続し、画像 UI は
 新規 template の決定的 camera 移動は GPU1／GPU2 40 frame で一致。CoreCLR／NativeAOT の既定 smoke 各16 Present、`--gpu1`、先行2 frame の Close と回収を確認。各30秒の caller loop 平均／p95 は template GPU1 16.67／19.18 ms・GPU2 16.68／50.29 ms、B HUDあり GPU1 26.91／36.05 ms・GPU2 19.22／22.78 ms、tidal GPU1 44.91／68.45 ms・GPU2 25.97／34.02 ms。入力受付から Present 完了は GPU1 平均15.04 ms・p95 1 frame、GPU2 28.73 ms・p95 3 frame。並行 track の worker を一部で観測した単回計測であり、物理 scanout ではない。
 
 Backlog：FIFO の GPU2 入力遅延は p95 が GPU1 より2 frame長い。frame tail と合わせ改善・再評価を残す。実 device loss の注入、他 GPU／Target、画質・長期60 FPSは未確認。CPU の模擬終端 failure は25項目成功、実 device loss の証拠ではない。
+
+## 2026-11-11：区切り4、入力受付前の空き待ち
+
+`RenderThreadWindowPresenter.WaitForFrameSlot()` を追加し、queueが2件で満杯のときだけ最古の完了・Present・exact Releaseを待つ。新 template と SDK 例は event pump／入力受付・simulation の前に呼ぶ。容量2・FIFO・受理済み snapshot は維持。公開 API の実GPU fixture で snapshot 不変・再受付・回収、template で HUD 4条件と camera移動40 frame の GPU1／GPU2 画像一致、NativeAOT smoke、tidal既定 hash を確認。
+
+各30秒×3組の変更前では GPU2 入力→Present p95 が48.29〜49.49 ms／3 frame、変更後は39.21〜48.31 ms／2 frame。同組 GPU1との差の平均は8.60〜10.21 ms。ただし変更後 GPU2 caller loop p95 は52.88〜59.81 msで GPU1 と同程度には届かず、重い Scene の GPU2 も B 28.41 ms・tidal 31.60 msと区切り3より遅い。別track buildと高CPUがあり単回の因果は未確定、性能維持は未確認。各系列の負荷・lock・失敗と検証は共通 root の `artifacts/engine-gpu2-default/stage4/report.md`。作業 branch のみ、merge／push／SDK公開なし。
+
+Backlog：adaptive pacing／`VK_KHR_present_wait` の capability・未対応診断・lifetime設計と、軽重 Scene の再評価。consumer copy Fence 観測待ちが長いが GPU実時間やscanoutの単独原因とは断定できない。実 device loss、全Target・長期60FPS・画質も未確認。区切り3の probe-build-v1 の一部ログを今回の出力先誤りで上書きしたため、来歴と復元できない範囲を区切り4報告に保持。

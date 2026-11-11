@@ -14,11 +14,11 @@ public static class FrameLoop
             new RenderWindowPresentationOptions { PresentMode = mode });
         for (int i = 0; i < frames; i++)
         {
+            presenter.WaitForFrameSlot();
             pumpWindow();
             var frame = buildFrame(i);
-            while (!presenter.TrySubmit(frame))
-                if (!presenter.TryPresentNext(wait: true, out _))
-                    throw new InvalidOperationException("Render owner is closed or cannot accept the frame.");
+            if (!presenter.TrySubmit(frame))
+                throw new InvalidOperationException("Render owner is closed or cannot accept the frame.");
             while (presenter.TryPresentNext(wait: false, out _)) { }
         }
         presenter.Drain();
@@ -33,11 +33,11 @@ public static class FrameLoop
             { PipelineCacheDirectory = pipelineCacheDirectory });
         for (int i = 0; i < frames; i++)
         {
+            presenter.WaitForFrameSlot();
             pumpWindow();
             var frame = buildFrame(i);
-            while (!presenter.TrySubmit(frame))
-                if (!presenter.TryPresentNext(wait: true, out _))
-                    throw new InvalidOperationException("Render owner is closed or cannot accept the frame.");
+            if (!presenter.TrySubmit(frame))
+                throw new InvalidOperationException("Render owner is closed or cannot accept the frame.");
             while (presenter.TryPresentNext(wait: false, out _)) { }
         }
         presenter.Drain();

@@ -235,3 +235,5 @@ var composed = c.PremultipliedLayer("transparent", resolved, view.Depth, selecti
 `RenderWindowPresentationOptions.PresentMode` と同期 `CreateWindowPresenter(window, mode)` は FIFO（既定）／Mailbox／Immediate の明示要求を受け付ける。consumer device／surface の対応方式を swapchain 作成時に照合し、非対応は `GPU_PRESENT_MODE_UNSUPPORTED`、未定義値は `GPU_PRESENT_MODE_INVALID` で拒否する。選択方式は Present 観測に記録し、失敗を FIFO に黙って代替しない。source copy の exact Release、present fence による resource 退役と物理 scanout は引き続き別の事象である。
 
 package 型 presenter は RenderWindowPresentationOptions.OverlayShaders で image overlay shader を明示的に受け取る。同期 GPU1 は CreateGpuPresentationRenderer(UiOverlayShaderPaths) を使う。shader を渡さない既存 package と保存形式は変わらず、非空 overlay は既存の具体的診断で拒否する。
+
+local window の `WaitForFrameSlot()` は window owner が入力受付・simulation より先に呼ぶ。2 frame で満杯の場合は最古の accepted frame の完了と Present／exact Release を待ち、それ以外は即時に返る。予約や frame の破棄は行わず、失敗は呼出元へ伝える。FIFO の Present／consumer Fence 自体の遅延や物理 scanout、adaptive pacing、`VK_KHR_present_wait` の可用性を保証しない。
