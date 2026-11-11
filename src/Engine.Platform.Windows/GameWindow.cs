@@ -19,6 +19,8 @@ public sealed unsafe class GameWindow : IDisposable
     private readonly WindowScriptSession script = new();
     /// <summary>Owner-thread projection of the same state used by update/render. Required by run-game -Script.</summary>
     public Func<string>? InspectState { get; set; }
+    /// <summary>Optional owner-thread cleanup before a close request destroys the window.</summary>
+    public Action? BeforeClose { get; set; }
     private readonly HashSet<string> smokeKeys = new(StringComparer.Ordinal);
     private nint window;
     private bool focused, disposed, dragging;
@@ -97,7 +99,7 @@ public sealed unsafe class GameWindow : IDisposable
         }
         return actions.TakeSnapshot();
     }
-    public void Close() { Own(); if (window != 0) WindowNative.Destroy(window); }
+    public void Close() { Own(); if (window != 0) { BeforeClose?.Invoke(); WindowNative.Destroy(window); } }
     public void Dispose()
     {
         if (disposed) return; Own();
@@ -117,7 +119,7 @@ public sealed unsafe class GameWindow : IDisposable
     }
     private bool Process(uint message, nuint key, nint parameter)
     {
-        if (message == 0x10) { WindowNative.Destroy(window); return true; }
+        if (message == 0x10) { Close(); return true; }
         if (message == 2) { LoseFocus(); windows.TryRemove(window, out _); window = 0; return true; }
         if (message == 5) { UpdateSize(); return false; }
         if (message == 7) { focused = true; return false; }

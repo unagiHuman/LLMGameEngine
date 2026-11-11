@@ -1,5 +1,9 @@
 # render-thread-live の作業履歴
 
+2026-11-11：[GPU2 を既定ゲームへ・区切り2](../engine-gpu2-default-progress.md)。Forward／画像UIの明示GPU2、present方式、代表画像と単回時間を確認。template既定は変更せず、package型local presenterの画像overlay入口と正式受理は継続。
+
+2026-11-11：[GPU2 を既定ゲームへ・区切り1](../engine-gpu2-default-progress.md)。Forward と非空 HUD の GPU2 未対応、present 選択と方向光 shadow の境界を調査。設計のみで本体変更・新規計測なし。
+
 2026-11-11：[CPU／GPUフレーム重複の統合](../engine-frame-overlap-progress.md)。B／tidal-coveでGPU2 timestampの重なりと単回時間を確認。旧B GPU2非対応、平均16.7msと長期60FPSは未達。条件・負荷欠測は共通rootのI2報告、反映・公開はI3報告を参照。
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
@@ -102,3 +106,9 @@ true NoProfile・Camera599変更、old/newの同seq8／600 Capture RGBA一致・
 2026-11-03：`RenderSceneFrame.WithCamera` で完全検証済みの私有Mesh／Worldのreceiptを再利用し、現在Cameraのheadroomを検査。proofなし・不足・LODでは全走査へ戻す。CoreCLRのfull oracle／不正Camera／fallback／旧Frame保持を確認。海GPU2の自由Camera入力なしでは入力構築中央値が約11〜12→0.17〜0.19 ms。作者Cameraのp95は組ごとの変動が残る。[進捗](plans/render-60fps-priority-progress.md#2026-11-03withcamera-の検証済み-receipt-再利用)。
 
 2026-11-03：GPU2 の renderer 専用 frame copy で、検証済み私有 source と mesh metadata・全 payload byte を照合し、同じ instance／Camera／budget の既存 receipt を再利用。不一致・証明不足は完全検査へ戻す。CoreCLR full oracle と不正値・変更済み copy・旧 frame 保持、render-thread CPU 確認を実施。[進捗](../render-owned-validation-copy-progress.md)／[契約](../../spec/render-owned-validation-copy-v1.md)。
+
+2026-11-11：新規 skeleton の local window を GPU2／FIFO 既定にし、`--gpu1` を残した。package presenter へ画像 overlay shader を明示入力し、先行 frame の Close を drain。失敗原本・検証・各単回測定と未確認は [進捗](../engine-gpu2-default-progress.md) と共通 root の `artifacts/engine-gpu2-default/stage3/report.md`。作業 branch のみ。
+
+2026-11-11：GPU2 local window に入力受付前の `WaitForFrameSlot` を追加。容量2・exact Releaseと snapshot を保持し、実機画像・NativeAOT・既定海画像を確認。入力p95は3→2 frameだが loop tail・重い Scene の性能維持は未達／未確認。負荷・失敗・pacing案は [進捗](../engine-gpu2-default-progress.md) と共通 root の `artifacts/engine-gpu2-default/stage4/report.md`。作業 branch のみ。
+
+2026-11-11：GPU2軽量Sceneの長いloopは複数Presentの連続回収とFence待ちを観測。入力前の最古回収を1件に限定し、FIFOのpresent wait能力・timeout・OUT_OF_DATE再作成を接続。最終GPU2 loop p95はGPU1の1.25倍以内、入力p95は2 frameだが、入力平均差18.08〜18.74 msが1 frameを超えたためskeletonをGPU1既定・`--gpu2`明示に戻す。画像・両Runtime・回収、重いSceneと並行buildの制約は [進捗](../engine-gpu2-default-progress.md)／共通rootの `artifacts/engine-gpu2-default/stage5/report.md`。作業branchのみ、統合・公開なし。
