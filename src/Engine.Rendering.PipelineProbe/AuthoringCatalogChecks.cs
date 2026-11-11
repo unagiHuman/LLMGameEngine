@@ -28,6 +28,10 @@ internal static partial class Program
 
     internal static void AuthoringCatalogCpuChecks()
     {
+        string missingShader=Path.Combine(Path.GetTempPath(),"sdk-missing-"+Guid.NewGuid().ToString("N")+".spv");
+        try { _=SpirvAsset.Read(missingShader,5); throw new InvalidOperationException("Missing SPIR-V was accepted."); }
+        catch(InvalidDataException error) { Check("catalog-missing-spirv-path",error.Message.StartsWith("SPIRV_SIZE:",StringComparison.Ordinal)
+            &&error.Message.Contains(Path.GetFullPath(missingShader),StringComparison.Ordinal),"Missing fixed shader retains SPIRV_SIZE and reports its path."); }
         string json=ShaderCommands.AuthoringCatalogJson();using var all=JsonDocument.Parse(json);var root=all.RootElement;
         var entries=root.GetProperty("entries").EnumerateArray().ToArray();
         Check("catalog-version-bounded",root.GetProperty("schemaVersion").GetInt32()==1&&root.GetProperty("apiVersion").GetString()==RenderingAuthoringCatalog.ApiVersion&&Encoding.UTF8.GetByteCount(json)<32768,

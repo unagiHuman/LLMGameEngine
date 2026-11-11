@@ -22,11 +22,25 @@ var settings = new RenderPipelineSettings();
 var ocean = CoastalWaterParts.CreateOcean(); var scene = CoastalWaterParts.Scene(ocean, false);
 using var cooker = new ShaderDevelopmentCooker(Path.Combine(sdk, "tools/surface-cook/root"), Path.Combine(result, "cook"));
 var job = new RenderAuthoringJob(cooker); var session = job.CreateSession(basePaths, settings, effects);
+OceanFftComposition? waves = null; WaterFoamComposition? foam = null;
 try
 {
     var applied = job.TryApply(session, session.Revision, scene, "world", settings, effects,
-        c => CoastalWaterParts.Compose(c, ocean), RenderTargetProfile.WindowsDeferred);
+        c => CoastalWaterParts.Compose(c, ocean, (w, f) => { waves = w; foam = f; }), RenderTargetProfile.WindowsDeferred);
     if (!applied.Applied) throw new InvalidOperationException(string.Join("; ", applied.Diagnostics.Select(d => d.Code + ": " + d.Message)));
+    if (waves is null || foam is null) throw new InvalidOperationException("COASTAL_ANIMATION_BINDING_MISSING");
+    for (int frameIndex = 0; frameIndex < 32; frameIndex++)
+    {
+        float time = frameIndex / 60f;
+        job.SetParameters(session, session.Revision, waves.TimePassId, waves.WithTime(time));
+        job.SetParameters(session, session.Revision, foam.PassId, foam.WithTime(time));
+        session.Draw(scene.ToForwardFrameInput());
+        if (frameIndex is 0 or 15)
+        {
+            var sample = session.Capture(CoastalWaterParts.Scene(ocean, true).ToForwardFrameInput());
+            Png.Write(Path.Combine(result, frameIndex == 0 ? "coast-near-start.png" : "coast-near-middle.png"), sample.ColorRgba, settings.OutputWidth, settings.OutputHeight);
+        }
+    }
     foreach (bool near in new[] { false, true })
     {
         var frame = session.Capture(CoastalWaterParts.Scene(ocean, near).ToForwardFrameInput());
