@@ -4,14 +4,14 @@ The SDK examples are starting points for the public API. They do not certify nat
 
 | Purpose | Example and principal types | Scope and quality |
 | --- | --- | --- |
-| Water, waves, foam, atmosphere, clouds | [coastal-water](../examples/coastal-water/README.md): `CoastalWaterPreset`, `OceanFftAuthoring`, `WaterFoamAuthoring`, `AtmosphereSkyAuthoring`, `VolumetricCloudAuthoring` | Composes public parts; the water and sky appearance and motion are still being adjusted. The supplied sample targets WindowsDeferred; WebGPU is not established. |
-| Larger declared scenes | [device-budget](../examples/device-budget/README.md): `RenderBudgetPolicy`, `RenderBudgetSupport` | Resource and ownership example, not an image-quality or frame-rate claim. |
+| Water, waves, foam, atmosphere, clouds | [coastal-water](../examples/coastal-water/README.md): `CoastalWaterPreset`, `OceanFftAuthoring`, `WaterFoamComposition`, `AtmosphereSkyAuthoring`, `VolumetricCloudAuthoring` | Composes public parts; the water and sky appearance and motion are still being adjusted. The supplied sample targets WindowsDeferred; WebGPU is not established. |
+| Larger declared scenes | [device-budget](../examples/device-budget/README.md): `RenderResourceProfile`, `RenderBudgetSupport` | Resource and ownership example, not an image-quality or frame-rate claim. |
 | GPU2 and present modes | [gpu2-local-window](gpu2-local-window.md), [loop](../examples/gpu2-local-window/FrameLoop.cs): `RenderThreadWindowPresenter`, `RenderWindowPresentationOptions`, `RenderPresentMode` | Explicit FIFO, Mailbox or Immediate; unsupported modes are rejected. GPU1 is the game-skeleton default. Performance and input latency depend on workload and device. |
 | Offscreen image | [offscreen-capture](../examples/offscreen-capture/README.md): `ForwardRenderer`, `ForwardFrameCapture` | Reads the same state without a window; not a visual-quality certification. |
 | Physics preflight | [physics-preview](../examples/physics-preview/README.md): `PhysicsPreview`, `RigidDynamicsWorld` | Steps a saved clone; not a proof of future behavior. No image-quality claim. |
 | Shader expressions | [shader-expression](../examples/shader-expression/README.md): `ShaderExpressionCompiler` | Typed graph expressions and explicit bindings; target restrictions remain. No image-quality claim. |
-| Text overlay | [small-text](../examples/small-text/README.md): `WindowsTextRasterizer`, `TextCookOptions`, `UiDocument` | Measures and cooks text for actual output dimensions; fonts and visual quality depend on the environment. |
-| State and checkpoint | [state-checkpoint](../examples/state-checkpoint/README.md): `GameFormat`, `UiDocument` | One state for Step, display, inspection and save/load; example appearance is illustrative. |
+| Text overlay | [small-text](../examples/small-text/README.md): `WindowsTextRasterizer`, `TextCookOptions`, `UiCanvas` | Measures and cooks text for actual output dimensions; fonts and visual quality depend on the environment. |
+| State and checkpoint | [state-checkpoint](../examples/state-checkpoint/README.md): `GameFormat` | One state for Step, display, inspection and save/load; example appearance is illustrative. |
 | Tone mapping and exposure | [tonemap](../examples/tonemap/README.md): `ToneMapOperator`, `RenderAuthoringComposer` | Reinhard or explicit ACES approximation and profile-owned exposure; appearance requires review. |
 
 ## Choose an API before building your own
