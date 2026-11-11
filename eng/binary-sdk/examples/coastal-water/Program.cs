@@ -53,21 +53,31 @@ try
 {
     // Owned-pipeline restore starts History cold. Advance its clocks on this renderer,
     // rather than assuming the earlier development session's foam survives the restore.
-    for(int i=0;i<12;i++)
+    for(int i=0;i<=300;i++)
     {
         float time=i/30f;
         display.SetColorUniforms("user-"+waves!.TimePassId,waves.WithTime(time).Uniforms);
         display.SetColorUniforms(foam!.PassId,foam.WithTime(time).Uniforms);
         display.DrawComposition(CoastalWaterParts.Scene(ocean,2),"world");
+        if(i==11)
+        {
+            var early=display.CaptureComposition(CoastalWaterParts.Scene(ocean,2),"world");
+            Png.Write(Path.Combine(result,"coast-early.png"),early.ColorRgba,early.OutputWidth,early.OutputHeight);
+        }
     }
-    foreach (int view in new[] { 1, 2 })
+    foreach (int view in new[] { 1, 2, 3 })
     {
         var frame = display.CaptureComposition(CoastalWaterParts.Scene(ocean, view), "world");
         Png.Write(Path.Combine(result, $"coast-view{view}.png"), frame.ColorRgba, frame.OutputWidth, frame.OutputHeight);
+        if(view==2) foreach(var timing in frame.PassTimings)
+            Console.WriteLine($"pass={timing.PassId} gpuMs={timing.GpuMilliseconds} cpuRecordMs={timing.CpuRecordMilliseconds}");
     }
+    var foamField=display.ReadPipelineTensor(foam!.Field.ResourceId);
+    var foamValues=foamField.Where((_,index)=>index%4==0).ToArray();
+    Console.WriteLine($"Foam after 10s: nonfinite={foamField.Count(value=>!float.IsFinite(value))}, mean={foamValues.Average():G6}, max={foamValues.Max():G6}");
     for(int i=0;i<5;i++)
     {
-        float time=(12+i)/30f;
+        float time=(301+i)/30f;
         display.SetColorUniforms("user-"+waves!.TimePassId,waves.WithTime(time).Uniforms);
         display.SetColorUniforms(foam!.PassId,foam.WithTime(time).Uniforms);
         var frame = display.CaptureComposition(CoastalWaterParts.Scene(ocean, 2, i*.2f), "world");
