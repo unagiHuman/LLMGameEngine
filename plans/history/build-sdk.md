@@ -1,3 +1,5 @@
+2026-11-11：[SDK 入口と最終検証の統合 R4](../engine-round2-integration-progress.md#r4sdk-入口と最終検証の統合)。容量上限を守り診断・予算・検査共有を統合。実行・公開結果と残件は共通rootの専用報告を参照。
+
 2026-11-11：[SDK の入口・区切り1c](../engine-sdk-entry-docs-progress.md#区切り1c)。診断索引35→68、template・性能・配布の入口を整備。実 SDK の検索・代表実行と既存検査の失敗は共通rootの専用報告を参照、engineへのmerge・push・SDK公開なし。
 
 2026-11-11：[SDK の入口・区切り1b](../engine-sdk-entry-docs-progress.md#区切り1b)。変更前の文書容量超過・旧 SDK との署名差を再現し、formal 準備は候補と変更前で各成功。前回失敗の原因は未確定。条件・原本は共通rootの専用報告を参照、engineへのmerge・push・SDK公開なし。
