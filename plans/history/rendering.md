@@ -229,3 +229,5 @@ Catalog の visual layer と発見文書を追加。公開沿岸作例の Native
 2026-11-11：見た目の部品・区切り1b。SDK固定Shaderを配布・検査し、公開APIの沿岸作例で時間更新・泡・反射・弱いコースティクスを実GPU確認。遡上／膜は意味型の不一致、WebGPUはSDK Cook入口で停止。既定Forward FXAA、B比較、画質は未完。[進捗](../engine-visual-parts-stage1b-progress.md)。
 
 2026-11-11：見た目の部品・区切り1c。World位置の明示宣言、沿岸形状の公開組立と既定Forwardのopt-in FXAAを追加。沿岸の1920×1080撮影とB比較を記録したが、画質・WebGPUは未受理。[進捗](../engine-visual-parts-stage1c-progress.md)。
+
+2026-11-11：見た目の部品・区切り1d。10秒Historyで発生する泡入力の丸め超過と水平線の向き判定を特定し、公開沿岸組立・FFT方向と格子配置を調整。画質・時間品質は未受理。[進捗](../engine-visual-parts-stage1d-progress.md)。

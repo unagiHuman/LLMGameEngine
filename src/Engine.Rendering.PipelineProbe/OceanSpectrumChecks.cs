@@ -41,6 +41,56 @@ internal static partial class Program
         Check("ocean-spectrum-legacy-product-hashes", legacy.InitialSpectrum.ContentSha256 == "09bb87df45fadceddc992da37f0f1d3ceefd14703631b1885452478108b7fc29"
             && legacy.Shader.Program.IrSha256 == "d2bf47496259cf437f8ee254b7235875e3189ca1e82310d8382383f117747b4d",
             "Legacy Build retains the pre-feature numerical seed bytes and Shader IR; measuring adds no serialized state.");
+        var directional = settings with { Size = new(64), WindDirection = Vector2.UnitX, DirectionalSpread = 0 };
+        var narrow = OceanFftAuthoring.Build(directional);
+        var broad = OceanFftAuthoring.Build(directional with { DirectionalSpread = 1 });
+        static double SectorRatio(OceanFftDefinition recipe)
+        {
+            byte[] data = recipe.InitialSpectrum.Rgba; int n = recipe.Settings.Resolution;
+            double along = 0, across = 0;
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+            {
+                int sx = x < n / 2 ? x : x - n, sy = y < n / 2 ? y : y - n;
+                if (sx * sx + sy * sy is < 16 or > 400) continue;
+                int i = (y * n + x) * 4;
+                double re = (data[i] * 256 + data[i + 1]) - 32767.5;
+                double im = (data[i + 2] * 256 + data[i + 3]) - 32767.5;
+                double energy = re * re + im * im;
+                if (Math.Abs(sx) > 2 * Math.Abs(sy)) along += energy;
+                if (Math.Abs(sy) > 2 * Math.Abs(sx)) across += energy;
+            }
+            return across / along;
+        }
+        double narrowRatio = SectorRatio(narrow), broadRatio = SectorRatio(broad);
+        Check("ocean-spectrum-directional-spread", broadRatio > narrowRatio * 3 && broadRatio > .3
+            && broad.InitialSpectrum.ContentSha256 == OceanFftAuthoring.Build(broad.Settings).InitialSpectrum.ContentSha256,
+            "Perpendicular/along energy increases and seeded generation is deterministic: narrow=" + Number(narrowRatio) + " broad=" + Number(broadRatio));
+        Refuse("ocean-spectrum-directional-spread-negative", "OCEAN_FFT_DOMAIN", () => OceanFftAuthoring.Build(directional with { DirectionalSpread = -.1f }));
+        Refuse("ocean-spectrum-directional-spread-nan", "OCEAN_FFT_DOMAIN", () => OceanFftAuthoring.Build(directional with { DirectionalSpread = float.NaN }));
+        Refuse("ocean-spectrum-directional-spread-large", "OCEAN_FFT_DOMAIN", () => OceanFftAuthoring.Build(directional with { DirectionalSpread = 1.1f }));
+        var composer = new RenderAuthoringComposer(null!, CancellationToken.None);
+        var smoothOcean = OceanFftAuthoring.Build(directional with { Choppiness = 0 });
+        var dummyField = composer.Resources.StorageBuffer("foam-domain-fixture", new RenderBufferExtent(8,8));
+        var temporal = new OceanFftTemporalFieldComposition(smoothOcean, [], dummyField, smoothOcean.Time);
+        Refuse("coastal-slope-foam-invalid-range", "COASTAL_FOAM_SLOPE_RANGE",
+            () => CoastalWaterPreset.BuildSlopeFoam(composer, temporal, "invalid", .1f, .1f));
+        Refuse("coastal-slope-foam-invalid-domain", "COASTAL_FOAM_DOMAIN", () => CoastalWaterPreset.BuildSlopeFoam(
+            composer, temporal, "invalid", options: new WaterFoamOptions { Size = new(1) }));
+        var badGrid = smoothOcean.Grid with { Size = smoothOcean.Grid.Size * 2 };
+        Refuse("coastal-drawing-grid-domain", "COASTAL_GEOMETRY_GRID_DOMAIN", () => CoastalWaterPreset.BuildGeometry(
+            composer, smoothOcean, badGrid, "bad-wave", "bad-mesh", "bad-geometry", smoothOcean.Bounds,
+            (shader, p) => shader.Graph.DeclareWorldPosition(p),
+            (shader, p) => (shader.Graph.Constant(0f), shader.Graph.Constant(Vector2.Zero))));
+        var warpBuilder = new RenderShaderBuilder(RenderShaderKind.Compute);
+        var warp = CoastalWaterPreset.WarpGrid(warpBuilder, warpBuilder.Graph.Input<ShaderFloat2>("uv"),
+            new(.2f,.3f), new(.8f,.85f), new(.3f,.7f), new(.6f,.85f));
+        var wg = warpBuilder.Graph;
+        Check("coastal-grid-warp-typed", ComputeShaderAuthoring.Generate(warpBuilder.Build("gridWarp",
+            wg.Compose(wg.Vector3(wg.Component(warp,0),wg.Component(warp,1),wg.Constant(0f)),wg.Constant(1f))).Program).Success,
+            "An authored monotonic UV warp generates an ordinary typed Compute graph.");
+        var invalidWarpBuilder = new RenderShaderBuilder(RenderShaderKind.Compute);
+        Refuse("coastal-grid-warp-reject-fold", "COASTAL_GRID_WARP_RANGE", () => CoastalWaterPreset.WarpGrid(invalidWarpBuilder,
+            invalidWarpBuilder.Graph.Input<ShaderFloat2>("uv"), new(.2f,.3f), new(.1f,.85f), new(.3f,.7f), new(.6f,.85f)));
         Check("ocean-spectrum-independent-moments", Near(measured.EnsembleHeightRms, .04273848680454854, 1e-10)
             && Near(measured.EnsembleSlopeRms, .02643837162462745, 1e-10)
             && Near(measured.EnsembleCentralDifferenceSlopeRms, .02271193006848819, 1e-10),

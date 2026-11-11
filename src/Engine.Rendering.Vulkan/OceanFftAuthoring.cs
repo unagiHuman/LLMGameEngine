@@ -21,6 +21,9 @@ public sealed record OceanFftSettings
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public float Choppiness { get; init; }
     public Vector2 WindDirection { get; init; } = new(1f, .3f);
+    /// <summary>Mix the original squared wind alignment with an isotropic spectrum. Zero preserves the original spectrum; one uses equal directional energy.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public float DirectionalSpread { get; init; }
     public float WindSpeed { get; init; } = 12f;
     public float ShortWaveDamping { get; init; } = .03f;
     /// <summary>Optional smooth wavelength window in world units. Zero leaves that edge unbounded; both zeros preserve the original seeded spectrum.</summary>
@@ -41,6 +44,7 @@ public sealed record OceanFftSettings
             || !float.IsFinite(MaximumAmplitude) || MaximumAmplitude is < 0 or > 100
             || !float.IsFinite(Choppiness) || Choppiness is < 0 or > 10
             || !float.IsFinite(WindDirection.X) || !float.IsFinite(WindDirection.Y) || !float.IsFinite(WindDirection.LengthSquared()) || WindDirection.LengthSquared() < 1e-8f
+            || !float.IsFinite(DirectionalSpread) || DirectionalSpread is < 0 or > 1
             || !float.IsFinite(WindSpeed) || WindSpeed is < .1f or > 100
             || !float.IsFinite(ShortWaveDamping) || ShortWaveDamping is < 0 or > 10
             || !float.IsFinite(MinimumWavelength) || MinimumWavelength is < 0 or > 100000
@@ -220,6 +224,11 @@ public static partial class OceanFftAuthoring
             double kz = 2 * Math.PI * (y < n / 2 ? y : y - n) / settings.Size.Y;
             double k2 = kx * kx + kz * kz, alignment = (kx * windDirection.X + kz * windDirection.Y) / Math.Sqrt(k2);
             double spectrum = Math.Exp(-1 / (k2 * length * length)) * alignment * alignment * Math.Exp(-k2 * settings.ShortWaveDamping * settings.ShortWaveDamping) / (k2 * k2);
+            if (settings.DirectionalSpread != 0)
+            {
+                double direction = (1 - settings.DirectionalSpread) * alignment * alignment + settings.DirectionalSpread * .5;
+                spectrum = Math.Exp(-1 / (k2 * length * length)) * direction * Math.Exp(-k2 * settings.ShortWaveDamping * settings.ShortWaveDamping) / (k2 * k2);
+            }
             if (settings.MinimumWavelength != 0 || settings.MaximumWavelength != 0)
             {
                 static double Smooth(double value, double start, double end)
