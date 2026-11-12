@@ -1,3 +1,5 @@
+2026-11-12：[第3回統合・区切り S1](../engine-round3-integration-progress.md)。skeleton 交換と失敗診断を統合、診断の二重 Build を除去。画像・交換・失敗時保持・Shader Reload、既知失敗を確認。統合・公開の証拠と残件は専用報告参照。
+
 2026-11-12：[Build 失敗の修正候補・区切り 1](../engine-build-failure-hints-progress.md)。既存予算・検査を維持し、SDK 索引に基づく候補、cache 超過、作者診断と exporter の案を追加。成功／失敗と隔離 SDK を確認。失敗時の診断用再実行、独自 host と元の全失敗の未確認範囲は専用報告参照。merge・push・公開なし。
 
 2026-11-11：[SDK 入口と最終検証の統合 R4](../engine-round2-integration-progress.md#r4sdk-入口と最終検証の統合)。容量上限を守り診断・予算・検査共有を統合。実行・公開結果と残件は共通rootの専用報告を参照。
