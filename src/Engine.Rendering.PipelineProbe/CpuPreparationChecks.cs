@@ -9,6 +9,12 @@ namespace Engine.Rendering.PipelineProbe;
 
 internal static partial class Program
 {
+    [UnsafeAccessor(UnsafeAccessorKind.Field,Name="_vertexReceiptReuses")]
+    private static extern ref long VertexReceiptReuses(ForwardRenderer renderer);
+    [UnsafeAccessor(UnsafeAccessorKind.Field,Name="_vertexReceiptScans")]
+    private static extern ref long VertexReceiptScans(ForwardRenderer renderer);
+    [UnsafeAccessor(UnsafeAccessorKind.Method,Name="ValidateIsolatedVertices")]
+    private static extern void ValidateIsolatedVertices(ForwardRenderer renderer,ForwardFrameInput input);
     internal static int CpuPreparationGpuRun(string[] args)
     {
         var options=new Dictionary<string,string>();
@@ -45,7 +51,12 @@ internal static partial class Program
                         }
                         if(stage==5)input.Scene.Materials[0].BaseColorSrgbRgba[0]^=32;
                         var before=renderer.InspectCpuPreparation();long created=renderer.Resources().Created;
+                        long beforeReuses=VertexReceiptReuses(renderer),beforeScans=VertexReceiptScans(renderer);
                         var normal=renderer.DrawPipeline(input);var after=renderer.InspectCpuPreparation();
+                        if(!legacy&&stage==1)Check("vertex-receipt-unchanged",VertexReceiptReuses(renderer)>beforeReuses,
+                            "An exact isolated mesh, world and camera reuse only the prior completed per-vertex checks.");
+                        if(!legacy&&stage is 2 or 4)Check("vertex-receipt-changed-"+stage,VertexReceiptScans(renderer)>beforeScans,
+                            "Changed instance transform or vertex bytes run the original per-vertex loop.");
                         Check("cpu-preparation-draw-input-checks-"+legacy+"-"+stage,
                             after.FrameValidations-before.FrameValidations==(legacy?2:1)&&after.MaterialValidations-before.MaterialValidations==(legacy?2:1)
                             &&(legacy?after.PreparedSourceReuses==0:after.PreparedSourceReuses>before.PreparedSourceReuses),
@@ -94,6 +105,35 @@ internal static partial class Program
                             &&accepted.Count==retained.Count&&accepted.All(p=>retained[p.Key].AsSpan().SequenceEqual(p.Value))
                             &&state.MeshContentSha256.All(p=>next.MeshContentSha256[p.Key]==p.Value),
                             "Rejected mutable arrays preserve completed G-buffer, all retained outputs/History, native resource count and validated Mesh contents.");
+                    }
+                    if(!legacy)
+                    {
+                        var camera=input.Scene.Camera;
+                        var cameras=new[]{camera with{Eye=camera.Eye+new Vector3(.01f,0,0)},
+                            camera with{ViewProjection=camera.ViewProjection*Matrix4x4.CreateTranslation(.01f,0,0)},
+                            camera with{LightViewProjection=camera.LightViewProjection*Matrix4x4.CreateTranslation(.01f,0,0)},
+                            camera with{Orthographic=!camera.Orthographic}};
+                        for(int c=0;c<cameras.Length;c++)
+                        {
+                            long scans=VertexReceiptScans(renderer);
+                            _=renderer.DrawPipeline(input with{Scene=input.Scene with{Camera=cameras[c]}});
+                            Check("vertex-receipt-camera-changed-"+c,VertexReceiptScans(renderer)>scans,
+                                "Changed eye, raster/light matrix or orthographic flag runs the original per-vertex loop.");
+                        }
+                        // A default explicit DeviceBudget accepts this scene without changing any
+                        // capacity. Private copies ensure this tool cannot mutate a saved receipt.
+                        var privateScene=input.Scene with{Meshes=input.Scene.Meshes.Select(m=>m with
+                            {Vertices=m.Vertices.ToArray(),Indices=m.Indices.ToArray()}).ToArray(),Instances=input.Scene.Instances.ToArray()};
+                        var seed=input with{Scene=privateScene};ValidateIsolatedVertices(renderer,seed);
+                        var first=privateScene.Instances[0];
+                        var many=Enumerable.Range(0,4097).Select(i=>first with
+                            {ObjectId=i==0?first.ObjectId:(uint)i,SourceEntityId="receipt-large-"+i}).ToArray();
+                        var large=seed with{Scene=privateScene with{Instances=many,DeviceBudget=new RenderBudgetPolicy()}};
+                        long beforeLargeReuse=VertexReceiptReuses(renderer),beforeLargeScans=VertexReceiptScans(renderer);
+                        ValidateIsolatedVertices(renderer,large);ValidateIsolatedVertices(renderer,large);
+                        Check("vertex-receipt-large-fallback",VertexReceiptReuses(renderer)==beforeLargeReuse
+                            &&VertexReceiptScans(renderer)-beforeLargeScans==2L*many.Length,
+                            "An accepted default DeviceBudget scene above the optional cache bound fully scans twice, without changing its input limit.");
                     }
                     // Constructor-selected comparison behavior cannot change midway through an owner.
                     Environment.SetEnvironmentVariable(variable,legacy?null:"1");

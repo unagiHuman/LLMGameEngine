@@ -23,6 +23,24 @@ float Float(long raw) => (float)(raw / (double)Fix64.Scale);
 EntityId E(int n) => EntityId.Parse("00000000-0000-0000-0000-" + n.ToString("D12"));
 var box = PrimitiveFactory.Box("box", F("1"), F("1"), F("1"));
 var sphere = PrimitiveFactory.Sphere("sphere", F("0.5"));
+long SphereCounter(string name) => (long)typeof(PrimitiveFactory).GetField(name,
+    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+long hits = SphereCounter("sphereCacheHits"), misses = SphereCounter("sphereCacheMisses");
+var cachedSphere = PrimitiveFactory.Sphere("sphere", F("0.5"));
+Check(SphereCounter("sphereCacheHits") == hits + 1 && !ReferenceEquals(sphere,cachedSphere)
+    && sphere.GeometrySha256 == cachedSphere.GeometrySha256, "sphere exact input cache hit returns independent asset");
+var changedMesh = cachedSphere.Mesh; changedMesh.Vertices[0].Position = new(123); changedMesh.Indices[0] = uint.MaxValue;
+Check(sphere.Mesh.Vertices[0].Position.X != 123 && PrimitiveFactory.Sphere("sphere", F("0.5")).Mesh.Indices[0] != uint.MaxValue,
+    "sphere cache never exposes owned vertex or index storage");
+var differentRadius = PrimitiveFactory.Sphere("sphere", F("0.6"));
+var differentSegments = PrimitiveFactory.Sphere("sphere", F("0.5"), 16, 16);
+var differentId = PrimitiveFactory.Sphere("sphere-other", F("0.5"));
+Check(SphereCounter("sphereCacheMisses") >= misses + 3 && differentRadius.GeometrySha256 != sphere.GeometrySha256
+    && differentSegments.GeometrySha256 != sphere.GeometrySha256 && differentId.Id == "sphere-other",
+    "changed sphere dimensions, tessellation or identity take original construction");
+Reject(() => PrimitiveFactory.Sphere("sphere", F("0")), "PRIMITIVE_DIMENSION");
+Reject(() => PrimitiveFactory.Sphere("sphere", F("0.5"), 2, 16), "PRIMITIVE_TESSELLATION");
+Reject(() => PrimitiveFactory.Sphere(" ", F("0.5")), "PRIMITIVE_ID");
 var capsule = PrimitiveFactory.Capsule("capsule", F("0.5"), F("2"));
 var plane = PrimitiveFactory.Plane("plane", F("8"), F("6"));
 var sphereCapsule = PrimitiveFactory.Capsule("zero-segment", F("0.5"), F("1"));
