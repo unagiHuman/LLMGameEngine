@@ -363,7 +363,7 @@ public sealed partial class RenderSceneBuilder
     }
     private void Capacity(int count, int maximum)
     {
-        if (deviceBudget is null && count >= maximum) throw new RenderContractException("SCENE_BUILDER_CAPACITY");
+        if (deviceBudget is null && count >= maximum) throw new RenderContractException("SCENE_BUILDER_CAPACITY", $"Current registrations={count}; compatibility limit={maximum}; the new registration was not added. Candidate: reuse an existing handle or remove unused registrations; see docs/api-authoring.md.");
         ValidateRegistrationBudget(256);
     }
     private void ValidateRegistrationBudget(long extra)

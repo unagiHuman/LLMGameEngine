@@ -675,7 +675,7 @@ internal static class ShaderValidation
     {
         ShaderBuildException Error(string code, string message, string? expected = null, string? actual = null)
             => new(ShaderErrors.Diagnostic(code, message, source: function.Source ?? new("<native-expression>", Symbol: function.Name), expected: expected, actual: actual,
-                hint: code is "SHADER_NATIVE_EXPRESSION" or "SHADER_NATIVE_DECLARATION" ? "For supported multi-line typed graph expressions, see ShaderExpressionCompiler and examples/shader-expression/README.md; unsupported operations still require an explicit contract." : null));
+                hint: code is "SHADER_NATIVE_EXPRESSION" or "SHADER_NATIVE_DECLARATION" or "SHADER_NATIVE_BOUNDS" ? "Candidate: split supported calculations into typed graph nodes or use ShaderExpressionCompiler; inspect ShaderAuthoringInspection.InspectNative and examples/shader-expression/README.md. Unsupported operations and native bounds remain unchanged; discard the failed candidate." : null));
         string expression = function.Expression ?? "";
         int characters = expression.Length;
         if (characters is < 1 or > ShaderAuthoringInspection.MaximumNativeExpressionCharacters)

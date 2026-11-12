@@ -30,7 +30,8 @@ public static partial class MaterialShaderAuthoring
         if(textures.Count+cubes.Count!=resources.Length||resources.Any(r=>r.Kind=="textureCube"?!cubes.ContainsKey(r.Name):!textures.ContainsKey(r.Name)))throw new RenderContractException("MATERIAL_TEXTURE_BINDING");
         foreach(var r in resources.Where(r=>r.Kind=="texture2D")){var t=textures[r.Name];if(t.ColorSpace!=(r.Semantic==ShaderSemantic.LinearColor?TextureColorSpace.Srgb:TextureColorSpace.Data))throw new RenderContractException("MATERIAL_TEXTURE_COLOR_SPACE");}
         var fieldResources=FieldResources(program);var fieldBindings=binding.Fields;
-        if(fieldResources.Length!=fieldBindings.Count||fieldResources.Any(resource=>!fieldBindings.ContainsKey(resource.Name)))throw new RenderContractException("MATERIAL_FIELD_BINDING");
+        if(fieldResources.Length!=fieldBindings.Count||fieldResources.Any(resource=>!fieldBindings.ContainsKey(resource.Name)))
+            throw new RenderContractException("MATERIAL_FIELD_BINDING", $"Declared field names=[{string.Join(", ",fieldResources.Select(r=>r.Name))}]; bound names=[{string.Join(", ",fieldBindings.Keys.Order(StringComparer.Ordinal))}]. Candidate: compare MaterialShaderAuthoring.FieldResources(program) with MaterialProgramBinding.Fields and bind each declared field by its exact name; see docs/api-authoring.md.");
         foreach(var field in fieldBindings.Values)field.Validate();
     }
     public static byte[] UniformData(ShaderProgram program,MaterialProgramBinding binding)
