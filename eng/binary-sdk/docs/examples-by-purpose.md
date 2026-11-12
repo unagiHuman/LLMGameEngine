@@ -14,6 +14,8 @@ The SDK examples are starting points for the public API. They do not certify nat
 | State and checkpoint | [state-checkpoint](../examples/state-checkpoint/README.md): `GameFormat` | One state for Step, display, inspection and save/load; example appearance is illustrative. |
 | Tone mapping and exposure | [tonemap](../examples/tonemap/README.md): `ToneMapOperator`, `RenderAuthoringComposer` | Reinhard or explicit ACES approximation and profile-owned exposure; appearance requires review. |
 | Moving light and shadow in direct Forward | [moving-forward-shadow](../examples/moving-forward-shadow/README.md): `ForwardCamera`, `RenderSceneFrame`, `ForwardRenderer` | Recomputes direction and projection together for two captures. Named authored shadow direction changes require a complete validated candidate. |
+| Input-driven camera and moving scene object | [scene-camera template](../templates/scene-camera/README.md): `FreeCameraController`, `CameraRigController`, `SceneGraph` | Free and target-following camera input; the example updates an avatar transform and synchronizes the renderer. Physical simulation remains separate. |
+| Outdoor sky, fog, exposure and tone | [outdoor sky and fog](../examples/outdoor-sky-fog/README.md): `AtmosphereSkyAuthoring`, `VolumeFogAuthoring`, `RenderAuthoringComposer` | Small Windows Forward composition; parameters and appearance are starting points, not an accepted photorealistic default. |
 
 ## Choose an API before building your own
 
