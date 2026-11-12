@@ -9,6 +9,8 @@
 Start here, then copy a generic example. Names below are fully qualified; variables such as `shaderPaths`, `frameInput` and `world` mean your cooked shader paths and accepted state. Use the [state example](../examples/state-checkpoint/README.md), [physics preview](../examples/physics-preview/README.md), [small text](../examples/small-text/README.md) or [offscreen example](../examples/offscreen-capture/README.md) for complete setup. Use `find-api.ps1 -Type <full name> -Member <name>` for details; the full index is a reference, not required starting material.
 
 **Scene and geometry — Engine.Gameplay.SceneGraph / Engine.Rendering.RenderSceneBuilder**
+
+`SCENE_BUILDER_CAPACITY` reports the current registration count and the compatible limit. Candidate: reuse a registered handle or remove unused registrations; keep the accepted scene if a candidate is rejected. `MATERIAL_FIELD_BINDING` lists the declared and bound field names; compare `MaterialShaderAuthoring.FieldResources(program)` with `MaterialProgramBinding.Fields` and bind each declared name exactly. These checks and limits are unchanged.
 ```csharp
 var graph = new Engine.Gameplay.SceneGraph();
 graph.Create("root", System.Numerics.Matrix4x4.Identity);

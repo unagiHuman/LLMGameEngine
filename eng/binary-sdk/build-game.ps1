@@ -56,6 +56,7 @@ $aot=if($Runtime -ceq 'NativeAOT'){'true'}else{'false'}
 $oldLocation=Get-Location
 $oldReceipt=$env:ENGINE_BINARY_SDK_RECEIPT;$oldNonce=$env:ENGINE_BINARY_SDK_RECEIPT_NONCE
 $receipt=$output+'.sdk-receipt-'+[Guid]::NewGuid().ToString('N')+'.json'
+$compilerLog=$receipt+'.compiler-errors.log'
 $shareSession=$false
 if($skeletonDev -and $env:ENGINE_SKELETON_DEV_SESSION_NONCE -and $env:ENGINE_SKELETON_DEV_SESSION_NONCE -ceq $oldNonce -and $oldReceipt){
     # Only the verified session sets the second nonce. Its parent retains read
@@ -104,6 +105,21 @@ try{
     Write-BuildTiming 'source-hash-before'
     & $Dotnet @buildArguments
     $buildExit=$LASTEXITCODE
+    if($buildExit -ne 0 -and $compilerLog -notmatch '[;=]'){
+        # MSBuild announces a file logger even on success. Keep the original
+        # invocation and its output untouched; collect candidates only after a
+        # failure, without replacing a caller's binary log or original status.
+        try {
+            if((Get-GameSourceFingerprint $gameRoot) -ceq $sourceBefore){
+                $hintArguments=@($buildArguments | Where-Object {$_ -notlike '-bl:*'})
+                $hintArguments+=('-flp:logfile='+$compilerLog+';errorsonly;encoding=UTF-8;verbosity=quiet')
+                & $Dotnet @hintArguments *> $null
+                if([IO.File]::Exists($compilerLog) -and (Get-GameSourceFingerprint $gameRoot) -ceq $sourceBefore){
+                    . (Join-Path $sdk 'build-failure-hints.ps1'); Write-SdkCompilerHints $sdk $compilerLog
+                }
+            }
+        } catch { Write-Verbose ('Compiler hint unavailable: '+$_.Exception.Message) }
+    }
     Write-BuildTiming 'compile'
     if($buildExit -eq 0){
         if($binding.profileId -ceq 'browser-surface-v1' -and -not $Development){Copy-Item -LiteralPath $CookedDirectory -Destination (Join-Path $output 'render') -Recurse}
@@ -125,6 +141,7 @@ try{
     }
     exit $buildExit
 }finally{
+    if(Test-Path -LiteralPath $compilerLog){Remove-Item -LiteralPath $compilerLog -Force}
     if(Test-Path -LiteralPath $receipt){Remove-Item -LiteralPath $receipt}
     $env:ENGINE_BINARY_SDK_RECEIPT=$oldReceipt;$env:ENGINE_BINARY_SDK_RECEIPT_NONCE=$oldNonce
     Set-Location -LiteralPath $oldLocation.Path

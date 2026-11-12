@@ -1,3 +1,5 @@
+2026-11-12：[Build 失敗の修正候補・区切り 1](../engine-build-failure-hints-progress.md)。既存予算・検査を維持し、SDK 索引に基づく候補、cache 超過、作者診断と exporter の案を追加。成功／失敗と隔離 SDK を確認。失敗時の診断用再実行、独自 host と元の全失敗の未確認範囲は専用報告参照。merge・push・公開なし。
+
 2026-11-11：[SDK 入口と最終検証の統合 R4](../engine-round2-integration-progress.md#r4sdk-入口と最終検証の統合)。容量上限を守り診断・予算・検査共有を統合。実行・公開結果と残件は共通rootの専用報告を参照。
 
 2026-11-11：[SDK の入口・区切り1c](../engine-sdk-entry-docs-progress.md#区切り1c)。診断索引35→68、template・性能・配布の入口を整備。実 SDK の検索・代表実行と既存検査の失敗は共通rootの専用報告を参照、engineへのmerge・push・SDK公開なし。
