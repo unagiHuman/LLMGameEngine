@@ -27,6 +27,17 @@ if($LASTEXITCODE -eq 0){
     $binding=Get-Content -LiteralPath (Join-Path $output 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
     [IO.File]::WriteAllText($locator,$binding.binarySdk.sdkRoot,[Text.UTF8Encoding]::new($false))
     [IO.File]::Copy((Join-Path $sdk 'check.ps1'),(Join-Path $output 'check.ps1'),$false)
+    if($Template -ceq 'game-skeleton'){
+        $agentPath=Join-Path $output 'AGENTS.md'
+        $agentText=@'
+# Game development
+
+Edit GameRules.cs for game logic and scene composition. For local C# edits, resolve the pinned SDK from sdk-path.txt and use its dev-game.ps1 before a full rebuild; see README.md and the SDK docs/fast-edit-and-delivery.md for the session protocol, state transfer, explicit reset and limits. Shader authoring uses browser-surface. Keep normal Build, validation and delivery checks for release.
+'@
+        $agentBytes=[Text.UTF8Encoding]::new($false).GetBytes($agentText)
+        $agentFile=[IO.File]::Open($agentPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try{$agentFile.Write($agentBytes,0,$agentBytes.Length)}finally{$agentFile.Dispose()}
+    }
     # README, check entry and locator are generation outputs; record their final bytes.
     $manifestPath=Join-Path $output 'game-sdk-manifest.json'
     $generated=Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
@@ -34,6 +45,10 @@ if($LASTEXITCODE -eq 0){
     $locatorEntry=[pscustomobject]@{path='sdk-path.txt';sha256=(Get-FileHash -LiteralPath $locator -Algorithm SHA256).Hash.ToLowerInvariant();bytes=(Get-Item -LiteralPath $locator).Length}
     $checkEntry=[pscustomobject]@{path='check.ps1';sha256=(Get-FileHash -LiteralPath (Join-Path $output 'check.ps1') -Algorithm SHA256).Hash.ToLowerInvariant();bytes=(Get-Item -LiteralPath (Join-Path $output 'check.ps1')).Length}
     $generated.files=@(@($generated.files | Where-Object {$_.path -cnotin @('README.md','sdk-path.txt')})+$entry+$locatorEntry+$checkEntry | Sort-Object path -CaseSensitive)
+    if($Template -ceq 'game-skeleton'){
+        $agentEntry=[pscustomobject]@{path='AGENTS.md';sha256=(Get-FileHash -LiteralPath $agentPath -Algorithm SHA256).Hash.ToLowerInvariant();bytes=(Get-Item -LiteralPath $agentPath).Length}
+        $generated.files=@($generated.files+$agentEntry | Sort-Object path -CaseSensitive)
+    }
     if($Physics){
         $shellEntry=$generated.files | Where-Object path -CEQ 'GameShell.cs'
         $shellEntry.sha256=(Get-FileHash -LiteralPath $shell -Algorithm SHA256).Hash.ToLowerInvariant();$shellEntry.bytes=(Get-Item $shell).Length

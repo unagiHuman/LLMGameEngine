@@ -10,13 +10,14 @@ $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $Runtime=if($Runtime -ieq 'NativeAOT'){'NativeAOT'}elseif($Runtime -ieq 'Wasm'){'Wasm'}else{'CoreCLR'}
 if($CookedDirectory -and $PreviousCookedDirectory){throw 'GAME_COOK_MODE: choose CookedDirectory or PreviousCookedDirectory, not both.'}
 if($ShaderIteration -and $Runtime -cne 'CoreCLR'){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: iteration only supports local CoreCLR builds.'}
-if($Development -and (-not $ShaderIteration -or $Runtime -cne 'CoreCLR')){throw 'GAME_DEVELOPMENT_REQUIRES_ITERATION: development builds require CoreCLR and ShaderIteration.'}
+if($Development -and $Runtime -cne 'CoreCLR'){throw 'GAME_DEVELOPMENT_REQUIRES_ITERATION: development builds require CoreCLR and ShaderIteration.'}
 if($AuthoringDirectory -and (-not $Development -or $CookedDirectory)){throw 'GAME_DEVELOPMENT_AUTHORING: AuthoringDirectory requires a development build with an internal Cook.'}
 $sdk=[IO.Path]::GetFullPath($PSScriptRoot)
 $projectPath=[IO.Path]::GetFullPath($Project)
 $isGameDirectory=[IO.Directory]::Exists($projectPath)
 if($isGameDirectory){$gameRoot=[IO.Path]::TrimEndingDirectorySeparator($projectPath)}else{$gameRoot=[IO.Path]::GetDirectoryName($projectPath)}
 $manifest=Get-Content -LiteralPath (Join-Path $gameRoot 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
+if($Development -and -not $ShaderIteration -and $manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEVELOPMENT_REQUIRES_ITERATION: development builds require CoreCLR and ShaderIteration.'}
 $gameName=$manifest.gameName
 $reserved='abstract as base bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern false finally fixed float for foreach goto if implicit in int interface internal is lock long namespace new null object operator out override params private protected public readonly ref return sbyte sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile while Program'.Split(' ')
 if($gameName -isnot [string] -or $gameName -cnotmatch '\A[A-Za-z][A-Za-z0-9_]{0,63}\z' -or $reserved -ccontains $gameName -or $gameName -imatch '\A(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\z'){throw 'Game manifest gameName must be a safe C# name used by the SDK generator.'}
@@ -38,7 +39,10 @@ for($ancestor=$output;$ancestor;$ancestor=[IO.Path]::GetDirectoryName($ancestor)
 }
 $binding=$manifest.binarySdk
 if(-not $binding -or [IO.Path]::GetFullPath((Join-Path $gameRoot $binding.sdkRoot)) -ine $sdk){throw 'Game is not bound to this binary SDK.'}
-if($Development -and $binding.profileId -cne 'browser-surface-v1'){throw 'GAME_DEVELOPMENT_PROFILE: development builds require browser-surface-v1.'}
+if($Development -and $binding.profileId -cne 'browser-surface-v1' -and $manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEVELOPMENT_PROFILE: development builds require browser-surface-v1 or game-skeleton-v1.'}
+$skeletonDev=$Development -and $manifest.templateId -ceq 'game-skeleton-v1'
+if($skeletonDev -and ($ShaderIteration -or $AuthoringDirectory -or $CookedDirectory -or $PreviousCookedDirectory)){throw 'GAME_DEV_AUTHORING_UNSUPPORTED: use browser-surface for authored Shader or render plans.'}
+if($skeletonDev){. (Join-Path $sdk 'game-product.ps1');Assert-SkeletonFixedShaders $gameRoot;Assert-SkeletonFixedHost $gameRoot $sdk;Assert-SkeletonFixedBuildInputs $gameRoot}
 if($Runtime -ceq 'Wasm' -and $binding.profileId -cnotin @('browser-host-v1','browser-scene-v1','browser-surface-v1')){throw 'This template has no WASM profile.'}
 if($Runtime -ceq 'Wasm'){
     . (Join-Path $sdk 'webgpu-environment.ps1')
@@ -52,11 +56,23 @@ $aot=if($Runtime -ceq 'NativeAOT'){'true'}else{'false'}
 $oldLocation=Get-Location
 $oldReceipt=$env:ENGINE_BINARY_SDK_RECEIPT;$oldNonce=$env:ENGINE_BINARY_SDK_RECEIPT_NONCE
 $receipt=$output+'.sdk-receipt-'+[Guid]::NewGuid().ToString('N')+'.json'
+$shareSession=$false
+if($skeletonDev -and $env:ENGINE_SKELETON_DEV_SESSION_NONCE -and $env:ENGINE_SKELETON_DEV_SESSION_NONCE -ceq $oldNonce -and $oldReceipt){
+    # Only the verified session sets the second nonce. Its parent retains read
+    # locks for all payloads; if the manifest is not locked, do a full check.
+    try{$probe=[IO.File]::Open((Join-Path $sdk 'binary-sdk.json'),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None);$probe.Dispose()}
+    catch [IO.IOException]{$shareSession=$true}
+    catch [UnauthorizedAccessException]{}
+}
 try{
     Set-Location -LiteralPath ([IO.Path]::GetDirectoryName($projectPath))
     $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($receipt))
-    $env:ENGINE_BINARY_SDK_RECEIPT=$receipt;$env:ENGINE_BINARY_SDK_RECEIPT_NONCE=[Guid]::NewGuid().ToString('N')
-    & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $sdk --profile $binding.profileId --manifest-sha256 $binding.manifestSha256 --write-receipt $receipt
+    if($shareSession){
+        & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $sdk --profile $binding.profileId --manifest-sha256 $binding.manifestSha256 --use-receipt 1
+    }else{
+        $env:ENGINE_BINARY_SDK_RECEIPT=$receipt;$env:ENGINE_BINARY_SDK_RECEIPT_NONCE=[Guid]::NewGuid().ToString('N')
+        & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $sdk --profile $binding.profileId --manifest-sha256 $binding.manifestSha256 --write-receipt $receipt
+    }
     if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
     Write-BuildTiming 'prepare-and-sdk-verify'
     if($binding.profileId -ceq 'browser-surface-v1'){
@@ -79,8 +95,9 @@ try{
     if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
     Write-BuildTiming 'restore'
     $command=if($Runtime -in @('NativeAOT','Wasm')){'publish'}else{'build'}
-    $configuration=if($ShaderIteration){'Debug'}else{'Release'}
+    $configuration=if($ShaderIteration -or $skeletonDev){'Debug'}else{'Release'}
     $buildArguments=@($command,$projectPath,'-c',$configuration,'-r',$rid,'--no-restore',('-p:PublishAot='+$aot),'-o',$output,'-m:1','-nr:false','-p:UseSharedCompilation=false')
+    if($skeletonDev){$buildArguments=@($buildArguments | Where-Object {$_ -cne '-nr:false' -and $_ -cne '-p:UseSharedCompilation=false'});$buildArguments+=@('-nr:true','-p:UseSharedCompilation=true')}
     if($BinaryLog){$buildArguments+=('-bl:'+$BinaryLog+';ProjectImports=None')}
     . (Join-Path $sdk 'game-product.ps1')
     $sourceBefore=Get-GameSourceFingerprint $gameRoot

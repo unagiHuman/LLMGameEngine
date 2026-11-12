@@ -53,6 +53,8 @@ Unityのプロフェッショナル
 
 ## 現在地
 
+- 既定 skeleton Reload：区切り 1b で process 単位の候補交換と Save／Load を実装し、実 GPU の失敗保持・20 回回収・画像一致と、private SDK の C# 編集 11.699／11.959 秒を確認。[進捗](plans/engine-skeleton-reload-progress.md)。
+
 
 
 - 最終目標：自然環境で鹿肉をバーベキューするゲーム。[評価計画](plans/llm-3d-minigame-evaluation-plan.md)。

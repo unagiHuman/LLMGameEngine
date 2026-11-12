@@ -1,4 +1,52 @@
 # Shared by build-game and run-game; no engine source is used.
+function Assert-SkeletonFixedShaders([string]$Game) {
+    foreach($file in Get-ChildItem -LiteralPath $Game -File -Recurse -Force){
+        $relative=[IO.Path]::GetRelativePath($Game,$file.FullName).Replace('\','/')
+        if($relative -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
+        if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'GAME_PRODUCT_SOURCE_LINK'}
+        if($file.Extension -imatch '^\.(slang|hlsl|glsl|wgsl|spv|material)$' -or $file.Name -imatch '(^|[-_.])(plan|scene|material)\.json$' -or $relative -imatch '(^|/)(shaders|materials|render-plans)(/|$)'){
+            throw "GAME_DEV_AUTHORING_UNSUPPORTED: $relative; use browser-surface for authored Shader, Material or render plans."
+        }
+        if($file.Extension -ieq '.cs' -and [IO.File]::ReadAllText($file.FullName) -match '\b(ShaderDevelopmentCooker|MaterialShaderAuthoring|RenderSceneDocument|ShaderProgram)\b'){
+            throw "GAME_DEV_AUTHORING_UNSUPPORTED: $relative; use browser-surface for authored Shader, Material or render plans."
+        }
+        if($file.Extension -ieq '.cs' -and $relative -cnotin @('GameShell.cs','Program.cs') -and [IO.File]::ReadAllText($file.FullName) -match '\b(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)\b'){
+            throw "GAME_DEV_AUTHORING_UNSUPPORTED: $relative; use browser-surface for authored Shader, Material or render plans."
+        }
+    }
+}
+function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk) {
+    foreach($name in @('GameShell.cs','Program.cs')){
+        $path=Join-Path $Game $name;$template=Join-Path $Sdk "templates/game-skeleton/$name.template"
+        if(-not [IO.File]::Exists($path) -or -not [IO.File]::Exists($template)){throw "GAME_DEV_REBUILD_REQUIRED: $name; the standard host is required for state transfer."}
+        $actual=[IO.File]::ReadAllText($path).Replace("`r`n","`n")
+        if($name -ceq 'GameShell.cs'){$actual=$actual.Replace('public static bool PhysicsEnabled => true;','public static bool PhysicsEnabled => false;')}
+        $expected=[IO.File]::ReadAllText($template).Replace("`r`n","`n")
+        if($actual -cne $expected){throw "GAME_DEV_REBUILD_REQUIRED: $name; rebuild and restart a custom host explicitly."}
+    }
+}
+function Assert-SkeletonFixedBuildInputs([string]$Game) {
+    $manifest=Get-Content -LiteralPath (Join-Path $Game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
+    foreach($entry in $manifest.files){
+        if($entry.path -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
+        if([IO.Path]::GetExtension($entry.path) -in @('.csproj','.props','.targets') -or [IO.Path]::GetFileName($entry.path) -in @('global.json','NuGet.Config')){
+            $path=[IO.Path]::GetFullPath((Join-Path $Game $entry.path))
+            if(-not $path.StartsWith([IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Game))+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or -not [IO.File]::Exists($path)){
+                throw "GAME_DEV_REBUILD_REQUIRED: $($entry.path); restore build inputs or rebuild and restart explicitly."
+            }
+        }
+    }
+    foreach($file in Get-ChildItem -LiteralPath $Game -File -Recurse -Force){
+        $relative=[IO.Path]::GetRelativePath($Game,$file.FullName).Replace('\','/')
+        if($relative -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
+        if($file.Extension -in @('.csproj','.props','.targets') -or $file.Name -in @('global.json','NuGet.Config')){
+            $entry=@($manifest.files|Where-Object path -CEQ $relative)
+            if($entry.Count -ne 1 -or (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ine $entry[0].sha256){
+                throw "GAME_DEV_REBUILD_REQUIRED: $relative; rebuild and restart changed build inputs explicitly."
+            }
+        }
+    }
+}
 function Get-GameSourceFingerprint([string]$Game,[string]$IgnoreRelativePath='') {
     $root=[IO.Path]::GetFullPath($Game)
     $lines=foreach($file in Get-ChildItem -LiteralPath $root -File -Recurse -Force){

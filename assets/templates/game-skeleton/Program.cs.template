@@ -18,6 +18,20 @@ if (args.Length == 2 && args[0] == "--capture")
 {
     using var captured = GameShell.Create(); captured.CapturePpm(args[1]); Console.WriteLine("Offscreen GPU capture: PASS"); return;
 }
+// Development host protocol is opt-in; normal product arguments and ownership are unchanged.
+string? devControl = null, devState = null;
+long devFixedTick = -1;
+bool devPaused = false, devReady = false;
+#if DEBUG
+if (args.Length == 6 && args[0] == "--dev-host")
+{
+    devControl = Path.GetFullPath(args[3]); devState = args[4] == "-" ? null : Path.GetFullPath(args[4]);
+    if (!long.TryParse(args[5], out devFixedTick) || devFixedTick < -1 || devFixedTick > int.MaxValue) throw new ArgumentException("GAME_DEV_FIXED_TICK");
+    if (!Directory.Exists(devControl)) throw new ArgumentException("GAME_DEV_CONTROL_MISSING");
+    devPaused = true;
+    args = [args[1], args[2]];
+}
+#endif
 // Default: synchronous GPU1/FIFO. Pass --gpu2 as the third argument to opt in to two frames.
 if (args.Length is < 2 or > 3 || args.Length == 3 && args[2] != "--gpu2") throw new ArgumentException("shaders new-output [--gpu2] | --self-test");
 bool useGpu1 = args.Length != 3;
@@ -29,6 +43,20 @@ Bind("primary","space"); Bind("reset","r"); Bind("save","key-74"); Bind("load","
 bindings.Add(new("pointer",InputSource.Mouse,"left"));
 var map = new InputActionMap(bindings); using var window = new GameWindow(map, new("Game | F5 save / F9 load / Esc close"));
 using var game = GameShell.Create(args[0]); window.InspectState = game.Inspect;
+if (devControl is not null)
+{
+    try
+    {
+        if (devState is not null) game.Load(File.ReadAllBytes(devState));
+        else if (devFixedTick >= 0) while (game.Tick < devFixedTick) game.Step(default);
+    }
+    catch (Exception e)
+    {
+        string failure = Path.Combine(devControl,"failure.txt");
+        File.WriteAllText(failure+".tmp","GAME_DEV_STATE_INCOMPATIBLE: " + e.GetType().Name + ": " + e.Message); File.Move(failure+".tmp",failure,true);
+        throw;
+    }
+}
 var renderer = useGpu1 ? game.Renderer(true) : null;
 using var synchronous = renderer?.CreateWindowPresenter(window.Handle);
 using var threaded = useGpu1 ? null : RenderThreadWindowPresenter.CreateDefault(window.Handle, game.ShaderPaths(), new());
@@ -44,18 +72,50 @@ while (window.IsOpen)
     threaded?.WaitForFrameSlot();
     var snapshot = window.PumpEvents(); window.TakePointerEvents(); if (!window.IsOpen) break;
     if (snapshot["exit"].Pressed) { window.Close(); break; }
+    if (devControl is not null)
+    {
+        string request = Path.Combine(devControl,"request.txt"), response = Path.Combine(devControl,"response.txt");
+        if (File.Exists(request))
+        {
+            string command = File.ReadAllText(request); File.Delete(request);
+            string answer;
+            try
+            {
+                switch (command)
+                {
+                    case "snapshot":
+                        devPaused = true;
+                        File.WriteAllBytes(Path.Combine(devControl,"state.tmp"),game.Save());
+                        File.Move(Path.Combine(devControl,"state.tmp"),Path.Combine(devControl,"state.bin"),true);
+                        answer = "OK"; break;
+                    case "resume": devPaused = false; debt=0; last=clock.Elapsed.TotalSeconds; answer="OK"; break;
+                    case "capture":
+                        game.CaptureDevelopmentPpm(File.ReadAllText(Path.Combine(devControl,"capture-path.txt")));
+                        var observed = renderer!.Resources();
+                        File.WriteAllText(Path.Combine(devControl,"resources.txt"),$"{observed.Live} {observed.AllocationBytes}");
+                        answer="OK"; break;
+                    case "inspect": File.WriteAllText(Path.Combine(devControl,"inspect-current.json"),game.Inspect()); answer="OK"; break;
+                    case "stop": answer="OK"; window.Close(); break;
+                    default: throw new InvalidOperationException("GAME_DEV_COMMAND");
+                }
+            }
+            catch (Exception e) { answer = "ERROR " + e.GetType().Name + ": " + e.Message; }
+            File.WriteAllText(response+".tmp",answer); File.Move(response+".tmp",response,true);
+            if (!window.IsOpen) break;
+        }
+    }
     var pointer = window.PointerPosition;
-    game.QueueInput(new((snapshot["right"].Active?1:0)-(snapshot["left"].Active?1:0), (snapshot["forward"].Active?1:0)-(snapshot["back"].Active?1:0),
+    if (!devPaused && devFixedTick < 0) game.QueueInput(new((snapshot["right"].Active?1:0)-(snapshot["left"].Active?1:0), (snapshot["forward"].Active?1:0)-(snapshot["back"].Active?1:0),
         snapshot["primary"].Active, snapshot["reset"].Active, snapshot["primary"].Pressed, snapshot["reset"].Pressed,
         pointer.X,pointer.Y,snapshot["pointer"].Active,snapshot["pointer"].Pressed));
-    if (snapshot["save"].Pressed) File.WriteAllBytes(Path.Combine(output,"state.bin"), game.Save());
-    if (snapshot["load"].Pressed && File.Exists(Path.Combine(output,"state.bin"))) { game.Load(File.ReadAllBytes(Path.Combine(output,"state.bin"))); debt=0; }
-    double now = clock.Elapsed.TotalSeconds; debt += Math.Min(now-last,.25); last=now;
+    if (!devPaused && snapshot["save"].Pressed) File.WriteAllBytes(Path.Combine(output,"state.bin"), game.Save());
+    if (!devPaused && snapshot["load"].Pressed && File.Exists(Path.Combine(output,"state.bin"))) { game.Load(File.ReadAllBytes(Path.Combine(output,"state.bin"))); debt=0; }
+    double now = clock.Elapsed.TotalSeconds; if (!devPaused && devFixedTick < 0) debt += Math.Min(now-last,.25); last=now;
     while (debt >= 1d/64)
     {
         game.StepQueued(); debt-=1d/64;
     }
-    if (window.Width > 0 && window.Height > 0)
+    if (window.Width > 0 && window.Height > 0 && (!devPaused || !devReady))
     {
         if (size != window.SizeRevision)
         {
@@ -69,6 +129,7 @@ while (window.IsOpen)
             if (!threaded.TrySubmit(frame)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
         }
         else synchronous!.Present(frame);
+        if (devControl is not null && !devReady) { File.WriteAllText(Path.Combine(devControl,"ready.txt"),game.Inspect()); devReady=true; }
     }
     Thread.Sleep(1);
 }
@@ -77,5 +138,14 @@ threaded?.Dispose(); synchronous?.Dispose(); game.Dispose();
 var native = threaded?.ConsumerRetirement ?? synchronous!.Resources(); var gpu = threaded?.Retirement?.Resources ?? renderer!.Resources();
 if (native.Live != 0 || native.AllocationBytes != 0 || native.NtHandlesOpened != native.NtHandlesClosed || gpu.Live != 0 || gpu.AllocationBytes != 0) throw new Exception("SKELETON_PRESENTER_RETAINED");
 Console.WriteLine($"GPU frames={(useGpu1?1:2)}; Present={native.PresentCount}; renderer={gpu.Created}/{gpu.Destroyed}; presenter={native.Created}/{native.Destroyed}; handles={native.NtHandlesOpened}/{native.NtHandlesClosed}; peakBytes={gpu.PeakAllocationBytes}");
+}
+catch (Exception e)
+{
+    if (devControl is not null && !devReady)
+    {
+        string failure = Path.Combine(devControl,"failure.txt");
+        File.WriteAllText(failure+".tmp","GAME_DEV_CANDIDATE_FAILED: first Present: " + e.GetType().Name + ": " + e.Message); File.Move(failure+".tmp",failure,true);
+    }
+    throw;
 }
 finally { window.BeforeClose = null; }
