@@ -18,7 +18,7 @@ function detail(start,end,samples){
 }
 let result=[],segments=[],processes=[];
 for(const t of lines('timings.jsonl')){
- let start=Date.parse(t.startUtc),end=Date.parse(t.endUtc),parent=t.name.startsWith('swap-')?'integration':t.name,samples=lines(`${parent}-load.jsonl`),events=t.name.startsWith('swap-')?[]:lines(`${t.name}-events.jsonl`);
+ let start=Date.parse(t.startUtc),end=Date.parse(t.endUtc),parent=t.name.startsWith('swap-')?'integration':/^feedback-edit-[12]$/.test(t.name)?'private-feedback':t.name,samples=lines(`${parent}-load.jsonl`),events=parent!==t.name?[]:lines(`${t.name}-events.jsonl`);
  result.push({...t,...detail(start,end,samples)});
  let observed=new Map();for(const sample of samples.filter(s=>Date.parse(s.utc)>=start&&Date.parse(s.utc)-(s.sampleSeconds||0)*1000<=end))for(const p of sample.children||[]){let command=p.command||'',label=null;if(/--verify-binary-sdk/i.test(command))label='sdk-verify';else if(/\bilc(?:\.exe)?[" ]/i.test(command)||/^ilc(?:\.exe)?$/i.test(p.name))label='native-ilc';else if(/^link(?:\.exe)?$/i.test(p.name))label='native-link';else if(/dotnet(?:\.exe)?["']?\s+publish\b/i.test(command))label='dotnet-publish';else if(/dotnet(?:\.exe)?["']?\s+build\b/i.test(command))label='dotnet-build';else if(/CoastalShallows\.dll.*--cook/i.test(command))label='b-cook';if(!label)continue;let key=`${p.pid}:${label}`;if(!observed.has(key))observed.set(key,{pid:p.pid,label,command,first:sample.utc,last:sample.utc,samples:0});let v=observed.get(key);v.last=sample.utc;v.samples++}
  for(const p of observed.values()){let a=Date.parse(p.first),b=Date.parse(p.last);processes.push({measurement:t.name,...p,observedSeconds:(b-a)/1000,precision:'sampled; start/end may lie outside observed interval',...detail(a,b,samples)})}

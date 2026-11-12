@@ -53,7 +53,7 @@ Unityのプロフェッショナル
 
 ## 現在地
 
-- 既定 skeleton Reload：区切り 1 は未完了。通常／Physics の未対応診断と基準確認のみ、Reload・状態移行・反映時間は未実装／未測定。[進捗](plans/engine-skeleton-reload-progress.md)。
+- 既定 skeleton Reload：区切り 1b で process 単位の候補交換と Save／Load を実装し、実 GPU の失敗保持・20 回回収・画像一致と、private SDK の C# 編集 11.699／11.959 秒を確認。[進捗](plans/engine-skeleton-reload-progress.md)。
 
 
 
