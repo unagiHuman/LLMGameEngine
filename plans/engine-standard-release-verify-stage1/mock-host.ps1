@@ -1,7 +1,7 @@
 param([string]$Mode,[string]$Image)
 if($Image -and $Mode -ne 'noimage'){$header=[Text.Encoding]::ASCII.GetBytes("P6`n1 1`n255`n");[IO.File]::WriteAllBytes($Image,[byte[]]($header+[byte[]](1,2,3)))}
 if($Mode -eq 'mutateExtract' -and (Get-Location).Path -match 'extracted product') { [IO.File]::AppendAllText((Join-Path (Get-Location) 'marker.dat'),'!') }
-if($Mode -ne 'missing'){[IO.File]::WriteAllText($env:ENGINE_DISTRIBUTION_RESOURCE_RECEIPT,'{"schemaVersion":1,"rendererCreated":1,"rendererLive":0,"presenterCreated":1,"presenterLive":0,"failures":0}')}
+if($Mode -ne 'missing'){$failures=if($Mode -eq 'retained'){1}else{0};[IO.File]::WriteAllText($env:ENGINE_DISTRIBUTION_RESOURCE_RECEIPT,('{"schemaVersion":1,"rendererCreated":1,"rendererLive":0,"presenterCreated":1,"presenterLive":0,"failures":'+$failures+'}'))}
 if($Mode -eq 'fatal'){[Console]::Error.WriteLine('FATAL: fixture')}
 if($Mode -eq 'vulkan'){[Console]::Error.WriteLine('vkCreateDevice failed: fixture')}
 if($Mode -eq 'lost'){[Console]::Error.WriteLine('DeviceLost: fixture')}

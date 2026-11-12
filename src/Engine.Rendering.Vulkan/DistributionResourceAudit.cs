@@ -17,10 +17,10 @@ internal static class DistributionResourceAudit
     internal static bool Enabled => !string.IsNullOrWhiteSpace(PathName);
     internal static void RendererStarted() { if (!Enabled) return; lock (Gate) { rendererCreated++; rendererLive++; } }
     internal static void PresenterStarted() { if (!Enabled) return; lock (Gate) { presenterCreated++; presenterLive++; } }
-    internal static void RendererFinished(long live, long bytes)
-    { if (!Enabled) return; lock (Gate) { if (live != 0 || bytes != 0) failures++; rendererLive--; } }
-    internal static void PresenterFinished(long live, long bytes, long opened, long closed)
-    { if (!Enabled) return; lock (Gate) { if (live != 0 || bytes != 0 || opened != closed) failures++; presenterLive--; } }
+    internal static void RendererFinished(long live, long bytes, bool poisoned)
+    { if (!Enabled) return; lock (Gate) { if (live != 0 || bytes != 0 || poisoned) failures++; rendererLive--; } }
+    internal static void PresenterFinished(long live, long bytes, long opened, long closed, bool deviceDestroyed, int idleResult)
+    { if (!Enabled) return; lock (Gate) { if (live != 0 || bytes != 0 || opened != closed || !deviceDestroyed || idleResult != 0) failures++; presenterLive--; } }
     private static void WriteReceipt()
     {
         if (!Enabled) return;

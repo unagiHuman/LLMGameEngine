@@ -335,7 +335,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             foreach(var buffer in _buffers.ToArray())Free(buffer);foreach(var image in _images.ToArray())Free(image);DestroyDriverPipelineCache();_vk.DestroyDevice(_device,null);Destroyed();_developmentDeviceDestroyed=true;_assetRegistry.ClearActive();
         }
         if(_instance.Handle!=0){_vk.DestroyInstance(_instance,null);Destroyed();}_vk.Dispose();_context.Dispose();
-        if(_distributionAuditRegistered){var audit=Resources();DistributionResourceAudit.RendererFinished(audit.Live,audit.AllocationBytes);_distributionAuditRegistered=false;}
+        if(_distributionAuditRegistered){var audit=Resources();DistributionResourceAudit.RendererFinished(audit.Live,audit.AllocationBytes,audit.Poisoned);_distributionAuditRegistered=false;}
     }
     private void FreeMaterialDescriptors(MaterialTarget material)
     {FreePipeline(material.AdditivePipeline);material.AdditivePipeline=default;FreePipeline(material.PremultipliedPipeline);material.PremultipliedPipeline=default;FreeMaterialProgramInputs(material);if(material.Pool.Handle!=0){_vk.DestroyDescriptorPool(_device,material.Pool,null);Destroyed();material.Pool=default;if(material.Set.Handle!=0){Destroyed();material.Set=default;}}if(material.Sampler.Handle!=0){_vk.DestroySampler(_device,material.Sampler,null);Destroyed();material.Sampler=default;}}

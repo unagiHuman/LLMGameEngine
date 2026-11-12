@@ -35,7 +35,7 @@ function Read-StandardDeclaration([string]$Path,[string]$TemplateId) {
     }elseif($TemplateId -ceq 'game-skeleton-v1'){
         $d=[pscustomobject]@{schemaVersion=1;views=@([pscustomobject]@{id='default';args=@('--capture','{capture}');extension='ppm';package=$true});stats=[pscustomobject]@{seconds=3;args=@('--release-stats','{seconds}','{shaders}','{runOutput}');pattern='DISTRIBUTION_STATS frames=(?<frames>\d+) seconds=(?<seconds>[0-9.]+) meanMs=(?<mean>[0-9.]+) p95Ms=(?<p95>[0-9.]+)'};allowedWarnings=@()}
     }else{throw 'DISTRIBUTION_DECLARATION: this host requires an explicit declaration'}
-    if($null -eq $d -or $d.schemaVersion -ne 1 -or $d.views -isnot [array] -or $d.views.Count -lt 1 -or $d.views.Count -gt 32 -or $null -eq $d.stats){throw 'DISTRIBUTION_DECLARATION: schemaVersion, views and stats are required'}
+    if($null -eq $d -or ($d.schemaVersion -isnot [int] -and $d.schemaVersion -isnot [long]) -or $d.schemaVersion -ne 1 -or $d.views -isnot [array] -or $d.views.Count -lt 1 -or $d.views.Count -gt 32 -or $null -eq $d.stats){throw 'DISTRIBUTION_DECLARATION: schemaVersion, views and stats are required'}
     Assert-StandardKeys $d @('schemaVersion','views','stats','allowedWarnings','input','sdkFiles')
     Assert-StandardKeys $d.stats @('seconds','args','pattern')
     $names=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);$packageCount=0
@@ -46,14 +46,14 @@ function Read-StandardDeclaration([string]$Path,[string]$TemplateId) {
         if($view.package){$packageCount++}
     }
     if($packageCount -lt 1 -or $packageCount -gt 2){throw 'DISTRIBUTION_DECLARATION: select one or two archive views'}
-    if($d.stats.seconds -isnot [ValueType] -or $d.stats.seconds -is [bool] -or -not [double]::IsFinite([double]$d.stats.seconds) -or [double]$d.stats.seconds -lt 1 -or [double]$d.stats.seconds -gt 120 -or $d.stats.args -isnot [array] -or $d.stats.pattern -isnot [string] -or $d.stats.pattern.Length -gt 2048){throw 'DISTRIBUTION_DECLARATION: invalid stats'}
+    if(($d.stats.seconds -isnot [int] -and $d.stats.seconds -isnot [long] -and $d.stats.seconds -isnot [double] -and $d.stats.seconds -isnot [decimal]) -or -not [double]::IsFinite([double]$d.stats.seconds) -or [double]$d.stats.seconds -lt 1 -or [double]$d.stats.seconds -gt 120 -or $d.stats.args -isnot [array] -or $d.stats.pattern -isnot [string] -or $d.stats.pattern.Length -gt 2048){throw 'DISTRIBUTION_DECLARATION: invalid stats'}
     if(@($d.stats.args|Where-Object {$_ -isnot [string]}).Count){throw 'DISTRIBUTION_DECLARATION: stats args must be strings'}
     foreach($group in @('frames','seconds','mean','p95')){if($d.stats.pattern -notlike "*?<${group}>*"){throw 'DISTRIBUTION_DECLARATION: stats pattern requires named groups'}}
     if($null -eq $d.allowedWarnings){$d|Add-Member -NotePropertyName allowedWarnings -NotePropertyValue @() -Force}
     if($d.allowedWarnings -isnot [array] -or @($d.allowedWarnings|Where-Object {$_ -isnot [string] -or $_.Length -gt 512}).Count){throw 'DISTRIBUTION_DECLARATION: invalid warning list'}
     if($null -ne $d.input){
         Assert-StandardKeys $d.input @('script','frames')
-        if(-not $Path -or $d.input.script -isnot [string] -or $d.input.frames -isnot [ValueType] -or $d.input.frames -lt 1 -or $d.input.frames -gt 4096){throw 'DISTRIBUTION_DECLARATION: invalid input script'}
+        if(-not $Path -or $d.input.script -isnot [string] -or ($d.input.frames -isnot [int] -and $d.input.frames -isnot [long]) -or $d.input.frames -lt 1 -or $d.input.frames -gt 4096){throw 'DISTRIBUTION_DECLARATION: invalid input script'}
         $inputPath=[IO.Path]::GetFullPath($d.input.script,[IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Path)))
         if(-not(Test-Path -LiteralPath $inputPath -PathType Leaf)){throw 'DISTRIBUTION_DECLARATION: input script missing'}
         $d.input.script=$inputPath

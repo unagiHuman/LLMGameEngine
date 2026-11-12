@@ -67,6 +67,6 @@ public sealed class ForwardWindowPresenter : IDisposable
     {
         if (disposed) return;
         presenter.Dispose(); renderer.DisconnectGpuSharing(); disposed = true;
-        if(distributionAuditRegistered){var audit=presenter.Resources();DistributionResourceAudit.PresenterFinished(audit.Live,audit.AllocationBytes,audit.NtHandlesOpened,audit.NtHandlesClosed);}
+        if(distributionAuditRegistered){var audit=presenter.Resources();DistributionResourceAudit.PresenterFinished(audit.Live,audit.AllocationBytes,audit.NtHandlesOpened,audit.NtHandlesClosed,audit.DeviceDestroyed,audit.IdleResult);}
     }
 }
