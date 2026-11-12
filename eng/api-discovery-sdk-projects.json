@@ -1,0 +1,22 @@
+[
+  "Engine.Assets",
+  "Engine.Contracts",
+  "Engine.Core",
+  "Engine.Development",
+  "Engine.Gameplay",
+  "Engine.Gameplay.Browser.Runtime",
+  "Engine.Gameplay.Development",
+  "Engine.Gameplay.Scene",
+  "Engine.Gameplay.SdkGenerator",
+  "Engine.Gameplay.Windows",
+  "Engine.Physics",
+  "Engine.Physics.Session",
+  "Engine.Platform.Windows",
+  "Engine.Reload",
+  "Engine.Reload.CoreClr",
+  "Engine.Rendering",
+  "Engine.Rendering.Vulkan",
+  "Engine.Rendering.WebGpu.Cook",
+  "Engine.Rendering.WebGpu.Tool",
+  "Engine.Simulation"
+]

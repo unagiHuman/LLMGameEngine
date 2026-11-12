@@ -7,17 +7,47 @@ param([Parameter(ParameterSetName='Type')][string]$Type,
     [switch]$Regex,
     [ValidateRange(1,100)][int]$Limit=4,[ValidateRange(1,500)][int]$MaxMembers=40,[switch]$Json)
 $ErrorActionPreference='Stop'
-$index=Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'docs/api-index.json') | ConvertFrom-Json
 if(-not($Type -or $Member -or $Category -or $Code)){throw 'API_FIND_QUERY: specify -Type, -Member, -Category or -Code.'}
-if($Category -eq 'Templates'){
-    if($Json){$index.templatePaths | ConvertTo-Json -AsArray}else{$index.templatePaths};return
-}
 $typePattern=$null;$memberPattern=$null
 if($Regex){
     try{
         if($Type){$typePattern=[regex]::new($Type,'IgnoreCase',[TimeSpan]::FromMilliseconds(100))}
         if($Member){$memberPattern=[regex]::new($Member,'IgnoreCase',[TimeSpan]::FromMilliseconds(100))}
     }catch{throw 'API_FIND_PATTERN: invalid regex; use a literal query without -Regex.'}
+}
+$lookupPath=Join-Path $PSScriptRoot 'docs/api-search/lookup.json'
+$allTypeNames=$null
+if(Test-Path -LiteralPath $lookupPath){
+    $lookup=Get-Content -Raw -LiteralPath $lookupPath | ConvertFrom-Json
+    if($lookup.schemaVersion -ne 1 -or $lookup.shardCount -ne 256 -or $null -eq $lookup.types -or $null -eq $lookup.guides -or $null -eq $lookup.templatePaths){throw [IO.InvalidDataException]::new('Invalid SDK API search index.')}
+    if($Category -eq 'Templates'){if($Json){$lookup.templatePaths | ConvertTo-Json -AsArray}else{$lookup.templatePaths};return}
+    $allTypeNames=@($lookup.types | ForEach-Object {$_.type})
+    $selectedGuides=@($lookup.guides | Where-Object {$Code -and $Code -cin $_.codes})
+    $memberTypes=$null
+    if($Member -and -not $Type){
+        $memberTypes=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach($item in @(Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'docs/api-search/members.json') | ConvertFrom-Json)){
+            foreach($signature in $item.signatures){if($(if($memberPattern){$memberPattern.IsMatch($signature)}else{$signature.IndexOf($Member,[StringComparison]::OrdinalIgnoreCase) -ge 0})){[void]$memberTypes.Add([string]$item.type);break}}
+        }
+        # An empty result needs the old complete set of member names for typo suggestions.
+        if($memberTypes.Count -eq 0){$memberTypes=$null}
+    }
+    $selectedTypes=@($lookup.types | Where-Object {
+        if($Type){if($typePattern){$typePattern.IsMatch($_.type)}else{$_.type.IndexOf($Type,[StringComparison]::OrdinalIgnoreCase) -ge 0}}
+        elseif($Member){$null -eq $memberTypes -or $memberTypes.Contains([string]$_.type)}elseif($Category){$_.category -ieq $Category}else{$_.type -cin @($selectedGuides.types)}
+    })
+    $names=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);foreach($entry in $selectedTypes){[void]$names.Add([string]$entry.type)}
+    $rows=[Collections.Generic.List[object]]::new()
+    foreach($shard in @($selectedTypes.shard | Sort-Object -Unique)){
+        if($shard -isnot [int] -and $shard -isnot [long] -or $shard -lt 0 -or $shard -ge 256){throw [IO.InvalidDataException]::new('Invalid SDK API search shard.')}
+        $file=Join-Path $PSScriptRoot ('docs/api-search/entries-{0:D3}.json' -f [int]$shard)
+        foreach($entry in @(Get-Content -Raw -LiteralPath $file | ConvertFrom-Json)){if($names.Contains([string]$entry.type)){$rows.Add($entry)}}
+    }
+    $index=[pscustomobject]@{entries=$rows.ToArray();guides=$lookup.guides;templatePaths=$lookup.templatePaths}
+}else{
+    # SDKs predating the split retain the original complete-index path.
+    $index=Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'docs/api-index.json') | ConvertFrom-Json
+    if($Category -eq 'Templates'){if($Json){$index.templatePaths | ConvertTo-Json -AsArray}else{$index.templatePaths};return}
 }
 $guides=@($index.guides | Where-Object {$Code -and $Code -cin $_.codes})
 $matches=@($index.entries | Where-Object {
@@ -50,7 +80,7 @@ if(-not $groups){
     $query=($query -split '\.')[-1]
     $names=if($Member){
         $index.entries | Where-Object {$_.kind -ne 'type' -and (-not $Type -or $_.type.IndexOf($Type,[StringComparison]::OrdinalIgnoreCase) -ge 0)} | ForEach-Object {$_.docId.Substring(2)} | Sort-Object -Unique
-    }else{$index.entries.type | Sort-Object -Unique}
+    }elseif($null -ne $allTypeNames){$allTypeNames | Sort-Object -Unique}else{$index.entries.type | Sort-Object -Unique}
     $candidates=@(foreach($name in $names){
         $leaf=(($name -split '\(')[0] -split '\.')[-1]
         $distance=Get-NameDistance $query $leaf
