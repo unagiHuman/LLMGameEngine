@@ -354,6 +354,7 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/QUICKSTART.md') 'QUICKSTART.md'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/game-product.ps1') 'game-product.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/build-game.ps1') 'build-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/invoke-verified-sdk.ps1') 'invoke-verified-sdk.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-game.ps1') 'dev-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/package-game.ps1') 'package-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dotnet-host.ps1') 'dotnet-host.ps1'
@@ -367,9 +368,20 @@ try{
     Write-SdkText 'README.md' @'
 # Engine binary SDK (Windows x64 / Browser Host)
 
-Search first: `./find-api.ps1 -Type RenderPipelineSettings`, `-Category Input`, or `-Code SHAPE_DIMENSIONS`. Exact template paths are listed below and in docs/api-index.json.
+Start with [QUICKSTART](QUICKSTART.md). Find [examples by purpose](docs/examples-by-purpose.md), [render performance](docs/render-performance.md), [local iteration](docs/fast-edit-and-delivery.md), and the [distribution checklist](docs/distribution-checklist.md).
 
-Read first: [QUICKSTART](QUICKSTART.md).
+Set `$sdk` to the absolute path of this extracted SDK directory. Search: `& "$sdk/find-api.ps1" -Type RenderPipelineSettings`, `-Category Input`, or `-Code SHAPE_DIMENSIONS`. Exact template paths are listed below and in docs/api-index.json.
+
+Install .NET SDK 10.0.401 and PowerShell 7. NativeAOT also requires Visual Studio C++ tools. The SDK contains engine IL DLLs, fixed dependency packages, templates and the game generator. NativeAOT still converts and links engine and game together.
+
+Create: `& "$sdk/new-game.ps1" -Name MyGame`.
+Build: `& "$sdk/build-game.ps1" -Project ./MyGame`.
+The default template is game-skeleton; select another with `-Template`.
+From inside MyGame, `-Project` can be omitted. Products go to a new sibling `.build/MyGame/CoreCLR-*` directory; the final line prints its absolute path. Repeating the same build command preserves old products.
+Use `-Runtime NativeAOT` to publish the native game. The wrappers find an existing .NET SDK 10.0.401 host in ancestor `.tools/dotnet/`, `DOTNET_ROOT`, or PATH; they do not install it. `-Dotnet <dotnet.exe>` selects a host explicitly. Direct `dotnet build` / `dotnet publish` also work with the generated project when using the fixed SDK host.
+The fixed template shader files are in `shaders/`; pass this path to the standalone game's shader option for graphical execution. CPU checks do not require GPU or shader compilation.
+
+## Template and feature notes
 
 G7 SSGI preset: `new-ssgi-game.ps1 -Name MyGi -OutputDirectory MyGi` creates an opaque single-bounce GI game using the same browser-surface DLL profile. Build with `build-game.ps1 -Project MyGi -Runtime CoreCLR|NativeAOT|Wasm`. Windows G and the browser SSGI button toggle indirect diffuse light. The preset includes half-resolution bounded ray tracing, current-frame depth/normal filtering, and GPU checks for black/constant HDR donors and metallic receivers. Temporal accumulation, offscreen GI and full-frame performance certification remain separate work.
 
@@ -383,26 +395,17 @@ G7 shared Host: use `-Template scene-host` (schema31), build with either CoreCLR
 
 G6 templates: `scene-navigation-npc`, `scene-combat`, `scene-spawn-wave`, `scene-inventory`, `scene-dialogue` (schema 26–30). Each uses the scene-window DLL family and owns only its game sources. Generate with `new-game.ps1 -Template scene-dialogue -Name MyDialogue`; build with `build-game.ps1 -Project MyDialogue [-Runtime NativeAOT]`. Run the resulting DLL or exe with `EngineSdk/shaders new-output-directory [--self-test]`. The bounded self-test exercises 180 presents, real input, save/resume, rejected candidates, near/far/travel and resource recovery. Omit `--self-test` for manual play: RMB drag looks, WASD/QE moves, F10 closes. See the generated README and `docs/getting-started.md` for each feature and limits.
 
-Install .NET SDK 10.0.401 and PowerShell 7. NativeAOT also requires Visual Studio C++ tools. The SDK contains engine IL DLLs, fixed dependency packages, templates and the game generator. NativeAOT still converts and links engine and game together.
+For an interactive general scene, generate with `-Template scene-window`. Run its produced DLL with `dotnet path/to/MyWindow.dll $sdk/shaders new-run-directory` (or the NativeAOT exe with the same arguments). Left click selects bodies, dragging the purple cube edits its SceneGraph, RMB drag looks, WASD/QE moves, Shift speeds up, Space adds Score and Esc closes. Actions and Pointer samples are recorded to input.json; append `--replay previous-run/input.json` to drive the same update path from that history. Append `--self-test` for a bounded real-window picking/camera/Logic check with near/far/travel diagnostic PNGs. Session and Logic snapshots are separate state owners, not a full-game checkpoint. The CLI/capture `scene-game` template remains available separately.
 
-From the SDK's parent directory, create: `pwsh -File ./EngineSdk/new-game.ps1 -Name MyGame`.
-Build: `pwsh -File ./EngineSdk/build-game.ps1 -Project ./MyGame`.
-Use your actual SDK directory name in place of `EngineSdk`. The default template is gravity-gate-development; select another with `-Template`.
-From inside MyGame, `-Project` can be omitted. Products go to a new sibling `.build/MyGame/CoreCLR-*` directory; the final line prints its absolute path. Repeating the same build command preserves old products.
-Use `-Runtime NativeAOT` to publish the native game. The wrappers find an existing .NET SDK 10.0.401 host in ancestor `.tools/dotnet/`, `DOTNET_ROOT`, or PATH; they do not install it. `-Dotnet <dotnet.exe>` selects a host explicitly. Direct `dotnet build` / `dotnet publish` also work with the generated project when using the fixed SDK host.
-The fixed template shader files are in `shaders/`; pass this path to the standalone game's shader option for graphical execution. CPU checks do not require GPU or shader compilation.
+For Japanese text and retained UI, generate with `-Template scene-ui`. The same two runtime profiles expose TextAssetCache / AssetCache and UiDocument / UiInteraction without compiling engine source. Run the game with `$sdk/shaders new-run-directory --self-test` for the bounded UI, Logic, resize and camera check. See `docs/getting-started.md` for scope and remaining work.
 
-For an interactive general scene, generate with `-Template scene-window`. Run its produced DLL with `dotnet path/to/MyWindow.dll EngineSdk/shaders new-run-directory` (or the NativeAOT exe with the same arguments). Left click selects bodies, dragging the purple cube edits its SceneGraph, RMB drag looks, WASD/QE moves, Shift speeds up, Space adds Score and Esc closes. Actions and Pointer samples are recorded to input.json; append `--replay previous-run/input.json` to drive the same update path from that history. Append `--self-test` for a bounded real-window picking/camera/Logic check with near/far/travel diagnostic PNGs. Session and Logic snapshots are separate state owners, not a full-game checkpoint. The CLI/capture `scene-game` template remains available separately.
+For WAV assets, looping BGM and simultaneous effects, generate with `-Template scene-audio`. Run the game with `$sdk/shaders new-run-directory --self-test` for the bounded audio/UI/camera check, or omit `--self-test` to play. The same scene-window DLL family exposes WaveAudioImport / AudioClip / AudioMixer / WindowsAudioOutput; 4 game sources and no engine source compilation. See `docs/getting-started.md` for usage and limits.
 
-For Japanese text and retained UI, generate with `-Template scene-ui`. The same two runtime profiles expose TextAssetCache / AssetCache and UiDocument / UiInteraction without compiling engine source. Run the game with `EngineSdk/shaders new-run-directory --self-test` for the bounded UI, Logic, resize and camera check. See `docs/getting-started.md` for scope and remaining work.
+For shared events and composable game rules, use `-Template scene-events` or `-Template scene-kit` (4 game sources each). For Title/Play/Pause/GameOver/Retry, actual scene replacement and explicit physics+Logic checkpoint, use `-Template scene-flow` (3 game sources). Run with `$sdk/shaders new-run-directory --self-test`, or omit the final flag for interactive play. These templates share the scene-window DLL family. Camera/UI/audio state and cross-owner simulation-step atomicity are outside the checkpoint. See `docs/getting-started.md`.
 
-For WAV assets, looping BGM and simultaneous effects, generate with `-Template scene-audio`. Run the game with `EngineSdk/shaders new-run-directory --self-test` for the bounded audio/UI/camera check, or omit `--self-test` to play. The same scene-window DLL family exposes WaveAudioImport / AudioClip / AudioMixer / WindowsAudioOutput; 4 game sources and no engine source compilation. See `docs/getting-started.md` for usage and limits.
+For G4 camera rigs, Tween/Curve, world sprites, flipbooks, 2D character physics and tilemaps, use `-Template scene-camera`, `scene-tween`, `scene-sprite`, `scene-flipbook`, `scene-physics2d` or `scene-tilemap`. Run with `$sdk/shaders new-run-directory --self-test` for bounded real-window input/save/near/far/travel checks, or omit the final flag to play. These share the 11-assembly scene-window family; only 3 or 4 game C# files are compiled. See `docs/getting-started.md` for controls, state owners and limits.
 
-For shared events and composable game rules, use `-Template scene-events` or `-Template scene-kit` (4 game sources each). For Title/Play/Pause/GameOver/Retry, actual scene replacement and explicit physics+Logic checkpoint, use `-Template scene-flow` (3 game sources). Run with `EngineSdk/shaders new-run-directory --self-test`, or omit the final flag for interactive play. These templates share the scene-window DLL family. Camera/UI/audio state and cross-owner simulation-step atomicity are outside the checkpoint. See `docs/getting-started.md`.
-
-For G4 camera rigs, Tween/Curve, world sprites, flipbooks, 2D character physics and tilemaps, use `-Template scene-camera`, `scene-tween`, `scene-sprite`, `scene-flipbook`, `scene-physics2d` or `scene-tilemap`. Run with `EngineSdk/shaders new-run-directory --self-test` for bounded real-window input/save/near/far/travel checks, or omit the final flag to play. These share the 11-assembly scene-window family; only 3 or 4 game C# files are compiled. See `docs/getting-started.md` for controls, state owners and limits.
-
-For G5 skeletal clips, crossfade/events and animation state graphs, use `-Template scene-skeletal`, `scene-animation-mixer` or `scene-animation-state`. Each game carries its own GLB and attribution/licenses in Content and runs with `EngineSdk/shaders new-run-directory [--self-test]`. See `docs/getting-started.md` for controls and bounded contracts.
+For G5 skeletal clips, crossfade/events and animation state graphs, use `-Template scene-skeletal`, `scene-animation-mixer` or `scene-animation-state`. Each game carries its own GLB and attribution/licenses in Content and runs with `$sdk/shaders new-run-directory [--self-test]`. See `docs/getting-started.md` for controls and bounded contracts.
 
 Public API: start with [getting started](docs/getting-started.md), then [API index](docs/api-index.md) or machine-readable docs/api-index.json. This SDK contains no engine sources. Engine edits require a source checkout and a new SDK export.
 

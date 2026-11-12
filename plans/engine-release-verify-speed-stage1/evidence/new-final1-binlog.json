@@ -1,0 +1,402 @@
+[
+  {
+    "Kind": "target",
+    "Name": "_GenerateCompileInputs",
+    "Start": "2026-11-11T22:24:25.788072+09:00",
+    "End": "2026-11-11T22:24:25.7881599+09:00",
+    "Seconds": 8.79E-05,
+    "Succeeded": true
+  },
+  {
+    "Kind": "task",
+    "Name": "Microsoft.SourceLink.Common.SourceLinkHasSingleProvider",
+    "Start": "2026-11-11T22:24:25.8558948+09:00",
+    "End": "2026-11-11T22:24:25.8562333+09:00",
+    "Seconds": 0.0003385,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_SourceLinkHasSingleProvider",
+    "Start": "2026-11-11T22:24:25.8547723+09:00",
+    "End": "2026-11-11T22:24:25.8562445+09:00",
+    "Seconds": 0.0014722,
+    "Succeeded": true
+  },
+  {
+    "Kind": "task",
+    "Name": "Microsoft.SourceLink.GitHub.TranslateRepositoryUrls",
+    "Start": "2026-11-11T22:24:25.8573588+09:00",
+    "End": "2026-11-11T22:24:25.8593022+09:00",
+    "Seconds": 0.0019434,
+    "Succeeded": true
+  },
+  {
+    "Kind": "task",
+    "Name": "Microsoft.SourceLink.GitLab.TranslateRepositoryUrls",
+    "Start": "2026-11-11T22:24:25.8604673+09:00",
+    "End": "2026-11-11T22:24:25.8621477+09:00",
+    "Seconds": 0.0016804,
+    "Succeeded": true
+  },
+  {
+    "Kind": "task",
+    "Name": "Microsoft.SourceLink.AzureRepos.Git.TranslateRepositoryUrls",
+    "Start": "2026-11-11T22:24:25.863369+09:00",
+    "End": "2026-11-11T22:24:25.865043+09:00",
+    "Seconds": 0.001674,
+    "Succeeded": true
+  },
+  {
+    "Kind": "task",
+    "Name": "Microsoft.SourceLink.Bitbucket.Git.TranslateRepositoryUrls",
+    "Start": "2026-11-11T22:24:25.8664347+09:00",
+    "End": "2026-11-11T22:24:25.8681551+09:00",
+    "Seconds": 0.0017204,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "BeforeCompile",
+    "Start": "2026-11-11T22:24:25.9007957+09:00",
+    "End": "2026-11-11T22:24:25.9008048+09:00",
+    "Seconds": 9.1E-06,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_GenerateCompileDependencyCache",
+    "Start": "2026-11-11T22:24:25.9009201+09:00",
+    "End": "2026-11-11T22:24:25.9357628+09:00",
+    "Seconds": 0.0348427,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_BeforeVBCSCoreCompile",
+    "Start": "2026-11-11T22:24:25.9358995+09:00",
+    "End": "2026-11-11T22:24:25.9359533+09:00",
+    "Seconds": 5.38E-05,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_SetSourceLinkFilePath",
+    "Start": "2026-11-11T22:24:25.9465693+09:00",
+    "End": "2026-11-11T22:24:25.9465989+09:00",
+    "Seconds": 2.96E-05,
+    "Succeeded": true
+  },
+  {
+    "Kind": "task",
+    "Name": "Microsoft.SourceLink.GitHub.GetSourceLinkUrl",
+    "Start": "2026-11-11T22:24:25.9476424+09:00",
+    "End": "2026-11-11T22:24:25.94843+09:00",
+    "Seconds": 0.0007876,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_InitializeGitHubSourceLinkUrl",
+    "Start": "2026-11-11T22:24:25.9474902+09:00",
+    "End": "2026-11-11T22:24:25.9484623+09:00",
+    "Seconds": 0.0009721,
+    "Succeeded": true
+  },
+  {
+    "Kind": "task",
+    "Name": "Microsoft.SourceLink.GitHub.GetSourceLinkUrl",
+    "Start": "2026-11-11T22:24:25.9485144+09:00",
+    "End": "2026-11-11T22:24:25.9513542+09:00",
+    "Seconds": 0.0028398,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_InitializeGitHubSourceLinkUrl",
+    "Start": "2026-11-11T22:24:25.9484667+09:00",
+    "End": "2026-11-11T22:24:25.9514445+09:00",
+    "Seconds": 0.0029778,
+    "Succeeded": true
+  },
+  {
+    "Kind": "task",
+    "Name": "Microsoft.SourceLink.GitLab.GetSourceLinkUrl",
+    "Start": "2026-11-11T22:24:25.9516119+09:00",
+    "End": "2026-11-11T22:24:25.9523256+09:00",
+    "Seconds": 0.0007137,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_InitializeGitLabSourceLinkUrl",
+    "Start": "2026-11-11T22:24:25.9514718+09:00",
+    "End": "2026-11-11T22:24:25.9523482+09:00",
+    "Seconds": 0.0008764,
+    "Succeeded": true
+  },
+  {
+    "Kind": "task",
+    "Name": "Microsoft.SourceLink.GitLab.GetSourceLinkUrl",
+    "Start": "2026-11-11T22:24:25.9523971+09:00",
+    "End": "2026-11-11T22:24:25.9528841+09:00",
+    "Seconds": 0.000487,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_InitializeGitLabSourceLinkUrl",
+    "Start": "2026-11-11T22:24:25.9523525+09:00",
+    "End": "2026-11-11T22:24:25.9529436+09:00",
+    "Seconds": 0.0005911,
+    "Succeeded": true
+  },
+  {
+    "Kind": "task",
+    "Name": "Microsoft.SourceLink.AzureRepos.Git.GetSourceLinkUrl",
+    "Start": "2026-11-11T22:24:25.9531252+09:00",
+    "End": "2026-11-11T22:24:25.9538664+09:00",
+    "Seconds": 0.0007412,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_InitializeAzureReposGitSourceLinkUrl",
+    "Start": "2026-11-11T22:24:25.952969+09:00",
+    "End": "2026-11-11T22:24:25.9538908+09:00",
+    "Seconds": 0.0009218,
+    "Succeeded": true
+  },
+  {
+    "Kind": "task",
+    "Name": "Microsoft.SourceLink.AzureRepos.Git.GetSourceLinkUrl",
+    "Start": "2026-11-11T22:24:25.9539423+09:00",
+    "End": "2026-11-11T22:24:25.9544203+09:00",
+    "Seconds": 0.000478,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_InitializeAzureReposGitSourceLinkUrl",
+    "Start": "2026-11-11T22:24:25.9538953+09:00",
+    "End": "2026-11-11T22:24:25.9544762+09:00",
+    "Seconds": 0.0005809,
+    "Succeeded": true
+  },
+  {
+    "Kind": "task",
+    "Name": "Microsoft.SourceLink.Bitbucket.Git.GetSourceLinkUrl",
+    "Start": "2026-11-11T22:24:25.9546425+09:00",
+    "End": "2026-11-11T22:24:25.955364+09:00",
+    "Seconds": 0.0007215,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_InitializeBitbucketGitSourceLinkUrl",
+    "Start": "2026-11-11T22:24:25.9545051+09:00",
+    "End": "2026-11-11T22:24:25.9553882+09:00",
+    "Seconds": 0.0008831,
+    "Succeeded": true
+  },
+  {
+    "Kind": "task",
+    "Name": "Microsoft.SourceLink.Bitbucket.Git.GetSourceLinkUrl",
+    "Start": "2026-11-11T22:24:25.9554382+09:00",
+    "End": "2026-11-11T22:24:25.9559073+09:00",
+    "Seconds": 0.0004691,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_InitializeBitbucketGitSourceLinkUrl",
+    "Start": "2026-11-11T22:24:25.9553923+09:00",
+    "End": "2026-11-11T22:24:25.9559602+09:00",
+    "Seconds": 0.0005679,
+    "Succeeded": true
+  },
+  {
+    "Kind": "task",
+    "Name": "Microsoft.SourceLink.Common.GenerateSourceLinkFile",
+    "Start": "2026-11-11T22:24:25.9560989+09:00",
+    "End": "2026-11-11T22:24:25.9740395+09:00",
+    "Seconds": 0.0179406,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_GenerateSourceLinkFile",
+    "Start": "2026-11-11T22:24:25.9559749+09:00",
+    "End": "2026-11-11T22:24:25.9741684+09:00",
+    "Seconds": 0.0181935,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "GenerateSourceLinkFile",
+    "Start": "2026-11-11T22:24:25.9741909+09:00",
+    "End": "2026-11-11T22:24:25.9742085+09:00",
+    "Seconds": 1.76E-05,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "CoreCompile",
+    "Start": "2026-11-11T22:24:25.9758134+09:00",
+    "End": "2026-11-11T22:24:34.2170028+09:00",
+    "Seconds": 8.2411894,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "AfterCompile",
+    "Start": "2026-11-11T22:24:34.2170713+09:00",
+    "End": "2026-11-11T22:24:34.217095+09:00",
+    "Seconds": 2.37E-05,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "Compile",
+    "Start": "2026-11-11T22:24:34.2171612+09:00",
+    "End": "2026-11-11T22:24:34.2171718+09:00",
+    "Seconds": 1.06E-05,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_CheckForCompileOutputs",
+    "Start": "2026-11-11T22:24:34.3150927+09:00",
+    "End": "2026-11-11T22:24:34.3157562+09:00",
+    "Seconds": 0.0006635,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "GenerateILCompilerExplicitPackageReferenceWarning",
+    "Start": "2026-11-11T22:24:34.8040294+09:00",
+    "End": "2026-11-11T22:24:34.8040631+09:00",
+    "Seconds": 3.37E-05,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "ImportRuntimeIlcPackageTarget",
+    "Start": "2026-11-11T22:24:34.8040675+09:00",
+    "End": "2026-11-11T22:24:34.8044987+09:00",
+    "Seconds": 0.0004312,
+    "Succeeded": true
+  },
+  {
+    "Kind": "task",
+    "Name": "ComputeManagedAssembliesToCompileToNative",
+    "Start": "2026-11-11T22:24:34.8349441+09:00",
+    "End": "2026-11-11T22:24:34.8431095+09:00",
+    "Seconds": 0.0081654,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_ComputeAssembliesToCompileToNative",
+    "Start": "2026-11-11T22:24:34.8244786+09:00",
+    "End": "2026-11-11T22:24:34.8431287+09:00",
+    "Seconds": 0.0186501,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_ComputeIlcCompileInputs",
+    "Start": "2026-11-11T22:24:34.8431874+09:00",
+    "End": "2026-11-11T22:24:34.8432752+09:00",
+    "Seconds": 8.78E-05,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "ComputeIlcCompileInputs",
+    "Start": "2026-11-11T22:24:34.84328+09:00",
+    "End": "2026-11-11T22:24:34.843538+09:00",
+    "Seconds": 0.000258,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_ComputeManagedAssemblyToLink",
+    "Start": "2026-11-11T22:24:37.0202708+09:00",
+    "End": "2026-11-11T22:24:37.3984982+09:00",
+    "Seconds": 0.3782274,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_ComputeManagedAssemblyForILLink",
+    "Start": "2026-11-11T22:24:37.3985205+09:00",
+    "End": "2026-11-11T22:24:37.3986742+09:00",
+    "Seconds": 0.0001537,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "PrepareForILLink",
+    "Start": "2026-11-11T22:24:37.3986773+09:00",
+    "End": "2026-11-11T22:24:37.4003323+09:00",
+    "Seconds": 0.001655,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "WriteIlcRspFileForCompilation",
+    "Start": "2026-11-11T22:24:37.4003761+09:00",
+    "End": "2026-11-11T22:24:37.4161518+09:00",
+    "Seconds": 0.0157757,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "IlcCompile",
+    "Start": "2026-11-11T22:24:37.4161924+09:00",
+    "End": "2026-11-11T22:24:51.0793631+09:00",
+    "Seconds": 13.6631707,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "LinkNative",
+    "Start": "2026-11-11T22:24:51.0793808+09:00",
+    "End": "2026-11-11T22:24:51.8751988+09:00",
+    "Seconds": 0.795818,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "ComputeLinkedFilesToPublish",
+    "Start": "2026-11-11T22:24:51.8752185+09:00",
+    "End": "2026-11-11T22:24:51.8757728+09:00",
+    "Seconds": 0.0005543,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_PublishBuildAlternative",
+    "Start": "2026-11-11T22:24:51.8891896+09:00",
+    "End": "2026-11-11T22:24:51.8891944+09:00",
+    "Seconds": 4.8E-06,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "CopyNativeBinary",
+    "Start": "2026-11-11T22:24:59.4915316+09:00",
+    "End": "2026-11-11T22:24:59.4985403+09:00",
+    "Seconds": 0.0070087,
+    "Succeeded": true
+  },
+  {
+    "Kind": "target",
+    "Name": "_CopyAotSymbols",
+    "Start": "2026-11-11T22:24:59.4985656+09:00",
+    "End": "2026-11-11T22:24:59.5137354+09:00",
+    "Seconds": 0.0151698,
+    "Succeeded": true
+  }
+]

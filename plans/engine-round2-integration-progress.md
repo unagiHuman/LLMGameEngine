@@ -24,3 +24,9 @@ Forward の FXAA 出力に明示 overlay を重ねた後、GPU2 の共有 public
 見た目部品 `04c0ae0` までを統合し、`WaterFoamSource` を直接使う作者へ `Saturate` と History 汚染の注意を追加する。泡の入力検査は維持。既定画像、10秒以上の泡 History、engine 反映と公開 SDK の結果は共通 root の `artifacts/engine-round2-integration/R3/report.md` を参照。
 
 Backlog：tidal-cove の黒化対策で未特定だった無効な画素の発生源も、泡入力が浮動小数点の丸めで範囲外に出る同種の原因かもしれない。これは仮説であり、まだ確認していない。
+
+## R4：SDK 入口と最終検証の統合
+
+SDK 入口 `c4ec21c` と最終検証高速化 `7420b85` をこの順に統合する。容量超過を避けるため検査共有と明示 cache 予算の説明を専用頁へ集約し、関連診断を検索索引へ追加。統合・検証・公開 SDK の結果は共通 root の `artifacts/engine-round2-integration/R4/report.md` を参照する。
+
+Backlog：診断索引の未登録候補約5,000件（内部用を含み、到達性未確認）、formal 生成の180秒制限付近の遅延、旧 SDK の API 比較で消えた API と追加された API を区別する案、同じ source の NativeAOT 製品が11 byte異なり検証結果を再利用できない問題、B 独自の20,886 frame監査が最終検証の大半を占める問題。

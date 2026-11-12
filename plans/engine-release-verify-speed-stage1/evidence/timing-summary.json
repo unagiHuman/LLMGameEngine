@@ -1,0 +1,1371 @@
+[
+  {
+    "name": "b-before1-build",
+    "startUtc": "2026-11-11T09:26:15.5187451Z",
+    "endUtc": "2026-11-11T09:30:26.6956350Z",
+    "seconds": 251.17474,
+    "exitCode": 0,
+    "lockToken": "release-verify-1113c45b-67b7-4ba6-830d-57dac0f462d9",
+    "sampleKind": "overlapping",
+    "samples": 72,
+    "cpuMin": 0,
+    "cpuMax": 70.29657600079142,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "sdk-flow-smoke",
+    "startUtc": "2026-11-11T09:33:44.1384003Z",
+    "endUtc": "2026-11-11T09:34:00.4322717Z",
+    "seconds": 16.2922839,
+    "exitCode": 0,
+    "lockToken": "release-verify-91dcdd5a-5caa-40d9-8588-5401ff0b3cde",
+    "sampleKind": "overlapping",
+    "samples": 5,
+    "cpuMin": 30.183157690293527,
+    "cpuMax": 98.64664930123445,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "new-generate",
+    "startUtc": "2026-11-11T09:34:47.6528479Z",
+    "endUtc": "2026-11-11T09:34:52.0070329Z",
+    "seconds": 4.3524457,
+    "exitCode": 0,
+    "lockToken": "release-verify-fa0170fe-9b05-4814-814c-182f34a93de4",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 21.50849084316172,
+    "cpuMax": 30.583829737004997,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "b-zip-create",
+    "startUtc": "2026-11-11T09:39:43.3983746Z",
+    "endUtc": "2026-11-11T09:39:44.2655785Z",
+    "seconds": 0.8584921,
+    "exitCode": 0,
+    "lockToken": "release-verify-9aca2cec-68cd-470d-9ddb-c25b7a6c3088",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 18.29871390853922,
+    "cpuMax": 18.29871390853922,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-zip-readback",
+    "startUtc": "2026-11-11T09:39:48.0695558Z",
+    "endUtc": "2026-11-11T09:39:48.7143625Z",
+    "seconds": 0.644689,
+    "exitCode": 0,
+    "lockToken": "release-verify-9aca2cec-68cd-470d-9ddb-c25b7a6c3088",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 15.133971019756176,
+    "cpuMax": 15.133971019756176,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-zip-extract",
+    "startUtc": "2026-11-11T09:39:52.7514385Z",
+    "endUtc": "2026-11-11T09:39:53.5968890Z",
+    "seconds": 0.8453591,
+    "exitCode": 0,
+    "lockToken": "release-verify-9aca2cec-68cd-470d-9ddb-c25b7a6c3088",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 17.651885720854388,
+    "cpuMax": 17.651885720854388,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-zip-hash",
+    "startUtc": "2026-11-11T09:39:57.4064851Z",
+    "endUtc": "2026-11-11T09:39:58.0399634Z",
+    "seconds": 0.6334235,
+    "exitCode": 0,
+    "lockToken": "release-verify-9aca2cec-68cd-470d-9ddb-c25b7a6c3088",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 17.10040856408347,
+    "cpuMax": 17.10040856408347,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "sdk-full-warm-1",
+    "startUtc": "2026-11-11T09:47:16.5792433Z",
+    "endUtc": "2026-11-11T09:47:20.0602353Z",
+    "seconds": 3.4799105,
+    "exitCode": 0,
+    "lockToken": "release-verify-044bd234-1559-4540-b6e0-3c4d084febb1",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 13.956134091030236,
+    "cpuMax": 21.565682874459657,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "sdk-full-warm-2",
+    "startUtc": "2026-11-11T09:47:24.8053457Z",
+    "endUtc": "2026-11-11T09:47:28.3724360Z",
+    "seconds": 3.5670461,
+    "exitCode": 0,
+    "lockToken": "release-verify-044bd234-1559-4540-b6e0-3c4d084febb1",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 21.922841372085287,
+    "cpuMax": 28.662980995123377,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "sdk-flow-final-smoke",
+    "startUtc": "2026-11-11T09:52:41.3427384Z",
+    "endUtc": "2026-11-11T09:52:49.6986576Z",
+    "seconds": 8.3548565,
+    "exitCode": 0,
+    "lockToken": "release-verify-07cfaf10-c663-4ccf-adcd-65ae85026f06",
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 11.367827069741876,
+    "cpuMax": 28.533638306401087,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "sdk-flow-final2-smoke",
+    "startUtc": "2026-11-11T09:54:09.5208411Z",
+    "endUtc": "2026-11-11T09:54:17.8329942Z",
+    "seconds": 8.3109853,
+    "exitCode": 0,
+    "lockToken": "release-verify-11f0314b-150d-4731-8a61-eba189775272",
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 4.688099902012999,
+    "cpuMax": 21.58355112453768,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-before1-verify",
+    "startUtc": "2026-11-11T09:42:52.2084266Z",
+    "endUtc": "2026-11-11T09:58:44.7814450Z",
+    "seconds": 952.5688249,
+    "exitCode": 0,
+    "lockToken": "release-verify-7d76fa32-c7db-4a09-a874-7efc9786e8f4",
+    "sampleKind": "overlapping",
+    "samples": 273,
+    "cpuMin": 0,
+    "cpuMax": 41.79090846215643,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "sdk-addition-fixture",
+    "startUtc": "2026-11-11T10:00:14.9833962Z",
+    "endUtc": "2026-11-11T10:02:57.8476938Z",
+    "seconds": 162.8623842,
+    "exitCode": 0,
+    "lockToken": "release-verify-066a5ca8-d32c-43b2-8e20-cafad391deef",
+    "sampleKind": "overlapping",
+    "samples": 47,
+    "cpuMin": 5.613782641233844,
+    "cpuMax": 45.10875426141055,
+    "locks": [
+      "other",
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-before1-package",
+    "startUtc": "2026-11-11T10:02:08.6331579Z",
+    "endUtc": "2026-11-11T10:07:07.0177483Z",
+    "seconds": 298.3817794,
+    "exitCode": 0,
+    "lockToken": "release-verify-bc5add64-6752-4d5a-b185-f3d0aed2028d",
+    "sampleKind": "overlapping",
+    "samples": 86,
+    "cpuMin": 0,
+    "cpuMax": 39.41368344163846,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-before1-build",
+    "startUtc": "2026-11-11T10:07:11.3947337Z",
+    "endUtc": "2026-11-11T10:08:14.7440754Z",
+    "seconds": 63.345676,
+    "exitCode": 0,
+    "lockToken": "release-verify-775cc211-7efe-4446-bddf-69f8defbc135",
+    "sampleKind": "overlapping",
+    "samples": 19,
+    "cpuMin": 0,
+    "cpuMax": 41.822181921716464,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-before1-hash-before",
+    "startUtc": "2026-11-11T10:08:33.7863194Z",
+    "endUtc": "2026-11-11T10:08:35.1001206Z",
+    "seconds": 1.3096662,
+    "exitCode": 0,
+    "lockToken": "release-verify-fe9e1ac4-3ba6-4cc3-a5d4-1ca644a1b71a",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 8.869489100607108,
+    "cpuMax": 8.869489100607108,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-before1-verify",
+    "startUtc": "2026-11-11T10:08:38.5507376Z",
+    "endUtc": "2026-11-11T10:08:47.8585808Z",
+    "seconds": 9.3077268,
+    "exitCode": 0,
+    "lockToken": "release-verify-fe9e1ac4-3ba6-4cc3-a5d4-1ca644a1b71a",
+    "sampleKind": "overlapping",
+    "samples": 4,
+    "cpuMin": 7.4723135352503744,
+    "cpuMax": 29.41706716390532,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-before1-hash-after",
+    "startUtc": "2026-11-11T10:08:54.1891663Z",
+    "endUtc": "2026-11-11T10:08:54.8809144Z",
+    "seconds": 0.6917265,
+    "exitCode": 0,
+    "lockToken": "release-verify-fe9e1ac4-3ba6-4cc3-a5d4-1ca644a1b71a",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 8.7893484676549,
+    "cpuMax": 8.7893484676549,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-before2-build",
+    "startUtc": "2026-11-11T10:09:12.4450040Z",
+    "endUtc": "2026-11-11T10:10:36.0263327Z",
+    "seconds": 83.5784387,
+    "exitCode": 0,
+    "lockToken": "release-verify-e1b0cad7-9859-4647-bb1d-39f79e30ba25",
+    "sampleKind": "overlapping",
+    "samples": 25,
+    "cpuMin": 8.12650289832474,
+    "cpuMax": 43.06943470338036,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "source-vulkan-restore",
+    "startUtc": "2026-11-11T10:19:28.3224800Z",
+    "endUtc": "2026-11-11T10:19:30.1671701Z",
+    "seconds": 1.8418533,
+    "exitCode": 0,
+    "lockToken": "release-verify-59c41d3f-bb67-4c35-a671-5157b1f98cac",
+    "sampleKind": "overlapping",
+    "samples": 2,
+    "cpuMin": 0,
+    "cpuMax": 9.157473830512552,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "source-vulkan-build",
+    "startUtc": "2026-11-11T10:19:36.8455626Z",
+    "endUtc": "2026-11-11T10:20:15.7451978Z",
+    "seconds": 38.8993464,
+    "exitCode": 0,
+    "lockToken": "release-verify-59c41d3f-bb67-4c35-a671-5157b1f98cac",
+    "sampleKind": "overlapping",
+    "samples": 12,
+    "cpuMin": 8.832233174976079,
+    "cpuMax": 98.78733536162105,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-before1r-build",
+    "startUtc": "2026-11-11T10:20:28.2157834Z",
+    "endUtc": "2026-11-11T10:20:45.5426852Z",
+    "seconds": 17.316902,
+    "exitCode": 0,
+    "lockToken": "release-verify-dada4738-5a32-47e6-8fc9-778266a11d30",
+    "sampleKind": "overlapping",
+    "samples": 6,
+    "cpuMin": 12.523542159775847,
+    "cpuMax": 28.880050535659706,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-before1r-hash-before",
+    "startUtc": "2026-11-11T10:23:32.8324163Z",
+    "endUtc": "2026-11-11T10:23:33.9016400Z",
+    "seconds": 1.0679835,
+    "exitCode": 0,
+    "lockToken": "release-verify-c52af8fd-912d-4837-8a84-db2fc75437fc",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 20.78899477699354,
+    "cpuMax": 20.78899477699354,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-before1-sdk-hash-before",
+    "startUtc": "2026-11-11T10:32:07.3007566Z",
+    "endUtc": "2026-11-11T10:32:07.9856705Z",
+    "seconds": 0.6838723,
+    "exitCode": 0,
+    "lockToken": "release-verify-1823805b-9897-41c4-be5d-f416e84bd4d8",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 9.346583864308789,
+    "cpuMax": 9.346583864308789,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-before2-verify",
+    "startUtc": "2026-11-11T10:21:09.5870132Z",
+    "endUtc": "2026-11-11T10:37:50.3029229Z",
+    "seconds": 1000.7118148,
+    "exitCode": 0,
+    "lockToken": "release-verify-e90707c2-80e2-41ea-af55-cdbae6b7602f",
+    "sampleKind": "overlapping",
+    "samples": 285,
+    "cpuMin": 0,
+    "cpuMax": 60.803596443653916,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-before2-package",
+    "startUtc": "2026-11-11T10:37:55.8294881Z",
+    "endUtc": "2026-11-11T10:43:12.2948912Z",
+    "seconds": 316.4627923,
+    "exitCode": 0,
+    "lockToken": "release-verify-0a1134f4-b853-4471-aa89-868984f27ed4",
+    "sampleKind": "overlapping",
+    "samples": 91,
+    "cpuMin": 0,
+    "cpuMax": 36.97949105371436,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "candidate-sdk-export",
+    "startUtc": "2026-11-11T10:43:37.0075717Z",
+    "endUtc": "2026-11-11T10:56:28.7983587Z",
+    "seconds": 771.7818239,
+    "exitCode": 0,
+    "lockToken": "release-verify-47d90771-b760-4bda-b592-23b46faca843",
+    "sampleKind": "overlapping",
+    "samples": 213,
+    "cpuMin": 0,
+    "cpuMax": 100,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "new-before2-build",
+    "startUtc": "2026-11-11T11:02:02.8401129Z",
+    "endUtc": "2026-11-11T11:02:21.3506438Z",
+    "seconds": 18.4995475,
+    "exitCode": 0,
+    "lockToken": "release-verify-3ab65465-c083-41b9-9dcc-ccdfe904463d",
+    "sampleKind": "overlapping",
+    "samples": 6,
+    "cpuMin": 11.284297399424648,
+    "cpuMax": 31.334500920877982,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-before1r-verify",
+    "startUtc": "2026-11-11T11:02:38.4613676Z",
+    "endUtc": "2026-11-11T11:02:47.2901426Z",
+    "seconds": 8.8287296,
+    "exitCode": 0,
+    "lockToken": "release-verify-c52af8fd-912d-4837-8a84-db2fc75437fc",
+    "sampleKind": "overlapping",
+    "samples": 4,
+    "cpuMin": 8.216288831236284,
+    "cpuMax": 28.879628286504012,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-before2-hash-before",
+    "startUtc": "2026-11-11T11:02:51.3592048Z",
+    "endUtc": "2026-11-11T11:02:52.4523109Z",
+    "seconds": 1.0918453,
+    "exitCode": 0,
+    "lockToken": "release-verify-45bf5268-805e-4576-8c32-69256dd17907",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 12.068031682374492,
+    "cpuMax": 12.068031682374492,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-before1r-hash-after",
+    "startUtc": "2026-11-11T11:02:53.4177249Z",
+    "endUtc": "2026-11-11T11:02:54.0920599Z",
+    "seconds": 0.6743145,
+    "exitCode": 0,
+    "lockToken": "release-verify-c52af8fd-912d-4837-8a84-db2fc75437fc",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 29.750649356257252,
+    "cpuMax": 29.750649356257252,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-before2-verify",
+    "startUtc": "2026-11-11T11:02:55.9262269Z",
+    "endUtc": "2026-11-11T11:03:04.6601437Z",
+    "seconds": 8.7338409,
+    "exitCode": 0,
+    "lockToken": "release-verify-45bf5268-805e-4576-8c32-69256dd17907",
+    "sampleKind": "overlapping",
+    "samples": 4,
+    "cpuMin": 3.748798535547637,
+    "cpuMax": 28.665381138263314,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-before2-hash-after",
+    "startUtc": "2026-11-11T11:03:10.9548447Z",
+    "endUtc": "2026-11-11T11:03:11.6441457Z",
+    "seconds": 0.6892708,
+    "exitCode": 0,
+    "lockToken": "release-verify-45bf5268-805e-4576-8c32-69256dd17907",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 24.367832383631637,
+    "cpuMax": 24.367832383631637,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-aot-profile-core-restore",
+    "startUtc": "2026-11-11T11:10:33.8025125Z",
+    "endUtc": "2026-11-11T11:10:34.8726953Z",
+    "seconds": 1.0681069,
+    "exitCode": 0,
+    "lockToken": "release-verify-38980e95-8e76-4ac4-bb5e-99919ed5eb06",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 13.374903161419683,
+    "cpuMax": 13.374903161419683,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-aot-profile-core-build",
+    "startUtc": "2026-11-11T11:10:38.3368173Z",
+    "endUtc": "2026-11-11T11:10:53.1911871Z",
+    "seconds": 14.8542997,
+    "exitCode": 0,
+    "lockToken": "release-verify-38980e95-8e76-4ac4-bb5e-99919ed5eb06",
+    "sampleKind": "overlapping",
+    "samples": 5,
+    "cpuMin": 6.430502529639959,
+    "cpuMax": 60.66910076935922,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-aot-profile-restore",
+    "startUtc": "2026-11-11T11:10:57.1414485Z",
+    "endUtc": "2026-11-11T11:10:58.2254812Z",
+    "seconds": 1.0840056,
+    "exitCode": 0,
+    "lockToken": "release-verify-38980e95-8e76-4ac4-bb5e-99919ed5eb06",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 11.168769677243551,
+    "cpuMax": 11.168769677243551,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-aot-profile-publish",
+    "startUtc": "2026-11-11T11:11:01.7669476Z",
+    "endUtc": "2026-11-11T11:11:31.8674102Z",
+    "seconds": 30.1003226,
+    "exitCode": 0,
+    "lockToken": "release-verify-38980e95-8e76-4ac4-bb5e-99919ed5eb06",
+    "sampleKind": "overlapping",
+    "samples": 10,
+    "cpuMin": 12.257403110745368,
+    "cpuMax": 41.119880461400285,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-before1-sdk-verify",
+    "startUtc": "2026-11-11T11:03:12.6608037Z",
+    "endUtc": "2026-11-11T11:20:38.6691930Z",
+    "seconds": 1046.0055407,
+    "exitCode": 0,
+    "lockToken": "release-verify-1823805b-9897-41c4-be5d-f416e84bd4d8",
+    "sampleKind": "overlapping",
+    "samples": 299,
+    "cpuMin": 0,
+    "cpuMax": 40.949550180563435,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "b-before1-sdk-hash-after",
+    "startUtc": "2026-11-11T11:20:44.1748901Z",
+    "endUtc": "2026-11-11T11:20:44.8942988Z",
+    "seconds": 0.7193646,
+    "exitCode": 0,
+    "lockToken": "release-verify-1823805b-9897-41c4-be5d-f416e84bd4d8",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 38.36986707649168,
+    "cpuMax": 38.36986707649168,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-before2-package",
+    "startUtc": "2026-11-11T11:20:45.9351034Z",
+    "endUtc": "2026-11-11T11:21:02.6107531Z",
+    "seconds": 16.6755808,
+    "exitCode": 0,
+    "lockToken": "release-verify-45bf5268-805e-4576-8c32-69256dd17907",
+    "sampleKind": "overlapping",
+    "samples": 6,
+    "cpuMin": 13.371849864116214,
+    "cpuMax": 26.993342067189396,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-before1-sdk-package",
+    "startUtc": "2026-11-11T11:27:48.9577200Z",
+    "endUtc": "2026-11-11T11:50:06.0965403Z",
+    "seconds": 1337.1351372,
+    "exitCode": 0,
+    "lockToken": "release-verify-1823805b-9897-41c4-be5d-f416e84bd4d8",
+    "sampleKind": "overlapping",
+    "samples": 382,
+    "cpuMin": 0,
+    "cpuMax": 57.328486958393924,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-after1-build",
+    "startUtc": "2026-11-11T11:50:18.3359160Z",
+    "endUtc": "2026-11-11T11:51:09.0065603Z",
+    "seconds": 50.6688535,
+    "exitCode": 0,
+    "lockToken": "release-verify-62a4303b-b70d-49eb-a866-0969c852367e",
+    "sampleKind": "overlapping",
+    "samples": 15,
+    "cpuMin": 0,
+    "cpuMax": 40.96200671494682,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-after1-hash-before",
+    "startUtc": "2026-11-11T11:52:00.7053521Z",
+    "endUtc": "2026-11-11T11:52:01.9472470Z",
+    "seconds": 1.2406811,
+    "exitCode": 0,
+    "lockToken": "release-verify-ef7f9843-e460-40db-b95e-8f4156b03cc9",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 23.547885993507343,
+    "cpuMax": 23.547885993507343,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-after1-build",
+    "startUtc": "2026-11-11T11:51:23.1458018Z",
+    "endUtc": "2026-11-11T11:53:02.8343180Z",
+    "seconds": 99.6807877,
+    "exitCode": 0,
+    "lockToken": "release-verify-2815a745-c974-4faa-aa69-775d89cf4f8d",
+    "sampleKind": "overlapping",
+    "samples": 29,
+    "cpuMin": 7.464035791352231,
+    "cpuMax": 38.13522149649082,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-after1-verify",
+    "startUtc": "2026-11-11T11:53:35.5268121Z",
+    "endUtc": "2026-11-11T11:53:44.4311680Z",
+    "seconds": 8.9042958,
+    "exitCode": 0,
+    "lockToken": "release-verify-ef7f9843-e460-40db-b95e-8f4156b03cc9",
+    "sampleKind": "overlapping",
+    "samples": 4,
+    "cpuMin": 5.717697325925187,
+    "cpuMax": 25.371650522272525,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-after1-hash-after",
+    "startUtc": "2026-11-11T11:53:51.2212480Z",
+    "endUtc": "2026-11-11T11:53:51.8635859Z",
+    "seconds": 0.6422986,
+    "exitCode": 0,
+    "lockToken": "release-verify-ef7f9843-e460-40db-b95e-8f4156b03cc9",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 18.14546948156781,
+    "cpuMax": 18.14546948156781,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-after1-verify",
+    "startUtc": "2026-11-11T11:53:52.6444519Z",
+    "endUtc": "2026-11-11T12:10:53.7694583Z",
+    "seconds": 1021.1212465,
+    "exitCode": 0,
+    "lockToken": "release-verify-27c99c1f-36ad-470d-ae08-c6232f432df9",
+    "sampleKind": "overlapping",
+    "samples": 290,
+    "cpuMin": 0,
+    "cpuMax": 40.208108354060265,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-after2-build",
+    "startUtc": "2026-11-11T12:13:51.4460015Z",
+    "endUtc": "2026-11-11T12:14:38.0346045Z",
+    "seconds": 46.5802847,
+    "exitCode": 0,
+    "lockToken": "release-verify-503a2f55-cc92-47fc-93f6-1f59533211d3",
+    "sampleKind": "overlapping",
+    "samples": 14,
+    "cpuMin": 9.3918488471744,
+    "cpuMax": 37.326918266696296,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-after1-package",
+    "startUtc": "2026-11-11T12:18:24.2518675Z",
+    "endUtc": "2026-11-11T12:23:31.5833491Z",
+    "seconds": 307.3282802,
+    "exitCode": 0,
+    "lockToken": "release-verify-3bdf6347-86df-4594-88d0-c5eafebbff57",
+    "sampleKind": "overlapping",
+    "samples": 88,
+    "cpuMin": 1.2279224501131614,
+    "cpuMax": 30.609013179822675,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-after1-package",
+    "startUtc": "2026-11-11T12:23:56.3635726Z",
+    "endUtc": "2026-11-11T12:24:14.2704862Z",
+    "seconds": 17.9067899,
+    "exitCode": 0,
+    "lockToken": "release-verify-ef7f9843-e460-40db-b95e-8f4156b03cc9",
+    "sampleKind": "overlapping",
+    "samples": 6,
+    "cpuMin": 10.970912704282176,
+    "cpuMax": 33.406710045698205,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-after2-build",
+    "startUtc": "2026-11-11T12:24:27.2054574Z",
+    "endUtc": "2026-11-11T12:24:45.1079426Z",
+    "seconds": 17.9004889,
+    "exitCode": 0,
+    "lockToken": "release-verify-527dc8c0-2653-40d6-bcdc-4e051ac8b547",
+    "sampleKind": "overlapping",
+    "samples": 6,
+    "cpuMin": 14.355281270342601,
+    "cpuMax": 36.113258813677696,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-after2-hash-before",
+    "startUtc": "2026-11-11T12:25:14.0095963Z",
+    "endUtc": "2026-11-11T12:25:15.0240746Z",
+    "seconds": 1.0127377,
+    "exitCode": 0,
+    "lockToken": "release-verify-29ef9648-23b8-47c9-adb1-fd1e1379fcc1",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 1.9019193590178007,
+    "cpuMax": 1.9019193590178007,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-before1r-package",
+    "startUtc": "2026-11-11T12:24:59.3436165Z",
+    "endUtc": "2026-11-11T12:25:16.5098769Z",
+    "seconds": 17.1660669,
+    "exitCode": 0,
+    "lockToken": "release-verify-c52af8fd-912d-4837-8a84-db2fc75437fc",
+    "sampleKind": "overlapping",
+    "samples": 6,
+    "cpuMin": 9.590934739399348,
+    "cpuMax": 29.23716553125931,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "source-vulkan-final-build",
+    "startUtc": "2026-11-11T12:37:29.2290859Z",
+    "endUtc": "2026-11-11T12:37:59.7977100Z",
+    "seconds": 30.566793,
+    "exitCode": 0,
+    "lockToken": "release-verify-0b5c4eb7-12ac-4d35-ac73-829e7968fe83",
+    "sampleKind": "overlapping",
+    "samples": 10,
+    "cpuMin": 5.613476328830124,
+    "cpuMax": 99.90782288703438,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-after2-verify",
+    "startUtc": "2026-11-11T12:25:29.8247013Z",
+    "endUtc": "2026-11-11T12:42:17.8785430Z",
+    "seconds": 1008.0447068,
+    "exitCode": 0,
+    "lockToken": "release-verify-10c086a1-9c90-4164-853c-b9b002ce756e",
+    "sampleKind": "overlapping",
+    "samples": 285,
+    "cpuMin": 0,
+    "cpuMax": 99.90344633786742,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-after2-package",
+    "startUtc": "2026-11-11T12:53:00.7611098Z",
+    "endUtc": "2026-11-11T12:57:27.0448524Z",
+    "seconds": 266.2698561,
+    "exitCode": 0,
+    "lockToken": "release-verify-de515112-8b66-4eba-8e48-cde82defe47a",
+    "sampleKind": "overlapping",
+    "samples": 75,
+    "cpuMin": 11.442802714764655,
+    "cpuMax": 40.91595582500632,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-after2-verify",
+    "startUtc": "2026-11-11T12:57:49.3005978Z",
+    "endUtc": "2026-11-11T12:58:03.4309001Z",
+    "seconds": 14.1302357,
+    "exitCode": 0,
+    "lockToken": "release-verify-29ef9648-23b8-47c9-adb1-fd1e1379fcc1",
+    "sampleKind": "overlapping",
+    "samples": 5,
+    "cpuMin": 11.373749325084825,
+    "cpuMax": 26.078497751600537,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-after2-hash-after",
+    "startUtc": "2026-11-11T12:58:08.3320379Z",
+    "endUtc": "2026-11-11T12:58:09.2314392Z",
+    "seconds": 0.8993799,
+    "exitCode": 0,
+    "lockToken": "release-verify-29ef9648-23b8-47c9-adb1-fd1e1379fcc1",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 21.532747556796807,
+    "cpuMax": 21.532747556796807,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-after2-package",
+    "startUtc": "2026-11-11T12:58:12.9475927Z",
+    "endUtc": "2026-11-11T12:58:30.5116186Z",
+    "seconds": 17.563958,
+    "exitCode": 0,
+    "lockToken": "release-verify-29ef9648-23b8-47c9-adb1-fd1e1379fcc1",
+    "sampleKind": "overlapping",
+    "samples": 6,
+    "cpuMin": 9.877941422770375,
+    "cpuMax": 28.893570318194683,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "candidate-sdk-final-export",
+    "startUtc": "2026-11-11T12:58:58.7278246Z",
+    "endUtc": "2026-11-11T13:10:11.8507172Z",
+    "seconds": 673.11477,
+    "exitCode": 0,
+    "lockToken": "release-verify-3729d39c-f50d-41a1-aaec-b0f4279a4996",
+    "sampleKind": "overlapping",
+    "samples": 184,
+    "cpuMin": 3.976230038111872,
+    "cpuMax": 100,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": true
+  },
+  {
+    "name": "new-final1-build",
+    "startUtc": "2026-11-11T13:24:05.3338598Z",
+    "endUtc": "2026-11-11T13:24:59.8881422Z",
+    "seconds": 54.5466412,
+    "exitCode": 0,
+    "lockToken": "release-verify-2148c991-3eba-4bd5-baa7-1154bc6b6abf",
+    "sampleKind": "overlapping",
+    "samples": 16,
+    "cpuMin": 10.080838671643178,
+    "cpuMax": 36.02301868344844,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-final1-hash-before",
+    "startUtc": "2026-11-11T13:25:44.1871035Z",
+    "endUtc": "2026-11-11T13:25:45.1807901Z",
+    "seconds": 0.9922605,
+    "exitCode": 0,
+    "lockToken": "release-verify-edcdfb46-0bc6-4ecd-ac61-0a658927b868",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 27.668885592373716,
+    "cpuMax": 27.668885592373716,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": true,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-final1-build",
+    "startUtc": "2026-11-11T13:25:05.4309847Z",
+    "endUtc": "2026-11-11T13:26:02.0550875Z",
+    "seconds": 56.6224703,
+    "exitCode": 0,
+    "lockToken": "release-verify-39677af4-9b8f-4116-a3df-89eac49be634",
+    "sampleKind": "overlapping",
+    "samples": 17,
+    "cpuMin": 0,
+    "cpuMax": 55.37899345605762,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-final2-build",
+    "startUtc": "2026-11-11T13:26:15.3161752Z",
+    "endUtc": "2026-11-11T13:26:32.3230083Z",
+    "seconds": 17.0049767,
+    "exitCode": 0,
+    "lockToken": "release-verify-517ad3d7-c303-4e41-b34b-0ff265389359",
+    "sampleKind": "overlapping",
+    "samples": 6,
+    "cpuMin": 7.365816879177478,
+    "cpuMax": 25.988851272181535,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-final1-verify",
+    "startUtc": "2026-11-11T13:26:48.9153410Z",
+    "endUtc": "2026-11-11T13:26:57.5148131Z",
+    "seconds": 8.5993902,
+    "exitCode": 0,
+    "lockToken": "release-verify-edcdfb46-0bc6-4ecd-ac61-0a658927b868",
+    "sampleKind": "overlapping",
+    "samples": 3,
+    "cpuMin": 9.168446507373428,
+    "cpuMax": 51.9221421604128,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-final2-hash-before",
+    "startUtc": "2026-11-11T13:26:59.3248880Z",
+    "endUtc": "2026-11-11T13:27:00.6284811Z",
+    "seconds": 1.3024129,
+    "exitCode": 0,
+    "lockToken": "release-verify-52ba340f-1475-4ee2-882a-2bf4d2762e00",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 17.314124661405117,
+    "cpuMax": 17.314124661405117,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-final1-hash-after",
+    "startUtc": "2026-11-11T13:27:00.7948096Z",
+    "endUtc": "2026-11-11T13:27:01.5321965Z",
+    "seconds": 0.7373667,
+    "exitCode": 0,
+    "lockToken": "release-verify-edcdfb46-0bc6-4ecd-ac61-0a658927b868",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 27.713239992819606,
+    "cpuMax": 27.713239992819606,
+    "locks": [
+      "other"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-final2-build",
+    "startUtc": "2026-11-11T13:27:29.0090617Z",
+    "endUtc": "2026-11-11T13:28:12.9370637Z",
+    "seconds": 43.9165979,
+    "exitCode": 0,
+    "lockToken": "release-verify-7dd7aad9-3da0-4007-9c6e-d1d508c79e8d",
+    "sampleKind": "overlapping",
+    "samples": 13,
+    "cpuMin": 4.178551325355572,
+    "cpuMax": 42.39154339245825,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-final1-verify",
+    "startUtc": "2026-11-11T13:28:29.3756406Z",
+    "endUtc": "2026-11-11T13:45:11.3811174Z",
+    "seconds": 1001.9908788,
+    "exitCode": 0,
+    "lockToken": "release-verify-48194615-6591-4dab-b811-71dd58b3d320",
+    "sampleKind": "overlapping",
+    "samples": 284,
+    "cpuMin": 0,
+    "cpuMax": 44.83473045447569,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-final2-package",
+    "startUtc": "2026-11-11T13:45:19.7099118Z",
+    "endUtc": "2026-11-11T13:50:31.5172636Z",
+    "seconds": 311.7946317,
+    "exitCode": 0,
+    "lockToken": "release-verify-27570c67-69a1-440b-86a0-0825f0303b64",
+    "sampleKind": "overlapping",
+    "samples": 89,
+    "cpuMin": 0,
+    "cpuMax": 25.793880892454226,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-final1-package",
+    "startUtc": "2026-11-11T13:50:35.8880919Z",
+    "endUtc": "2026-11-11T13:50:52.9222738Z",
+    "seconds": 17.0339789,
+    "exitCode": 0,
+    "lockToken": "release-verify-edcdfb46-0bc6-4ecd-ac61-0a658927b868",
+    "sampleKind": "overlapping",
+    "samples": 6,
+    "cpuMin": 4.351219206111567,
+    "cpuMax": 29.540715016529383,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-final1-package",
+    "startUtc": "2026-11-11T13:51:00.0529377Z",
+    "endUtc": "2026-11-11T13:56:14.1859675Z",
+    "seconds": 314.1302822,
+    "exitCode": 0,
+    "lockToken": "release-verify-cbd9f564-24c6-4fdd-9333-5503c262892a",
+    "sampleKind": "overlapping",
+    "samples": 90,
+    "cpuMin": 0,
+    "cpuMax": 22.386951192543748,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "b-final2-verify",
+    "startUtc": "2026-11-11T13:56:20.4538109Z",
+    "endUtc": "2026-11-11T14:13:17.9415902Z",
+    "seconds": 1017.4827926,
+    "exitCode": 0,
+    "lockToken": "release-verify-d508255a-3d33-4652-b5c9-2865cff2690e",
+    "sampleKind": "overlapping",
+    "samples": 290,
+    "cpuMin": 0,
+    "cpuMax": 62.742634435876724,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-final2-verify",
+    "startUtc": "2026-11-11T14:13:34.9988070Z",
+    "endUtc": "2026-11-11T14:13:44.4445775Z",
+    "seconds": 9.4456606,
+    "exitCode": 0,
+    "lockToken": "release-verify-52ba340f-1475-4ee2-882a-2bf4d2762e00",
+    "sampleKind": "overlapping",
+    "samples": 4,
+    "cpuMin": 15.512242136689258,
+    "cpuMax": 29.41057682489857,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-final2-hash-after",
+    "startUtc": "2026-11-11T14:13:50.3040535Z",
+    "endUtc": "2026-11-11T14:13:51.1282089Z",
+    "seconds": 0.8240721,
+    "exitCode": 0,
+    "lockToken": "release-verify-52ba340f-1475-4ee2-882a-2bf4d2762e00",
+    "sampleKind": "overlapping",
+    "samples": 1,
+    "cpuMin": 10.362361489297333,
+    "cpuMax": 10.362361489297333,
+    "locks": [
+      "absent"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  },
+  {
+    "name": "new-final2-package",
+    "startUtc": "2026-11-11T14:13:54.9426457Z",
+    "endUtc": "2026-11-11T14:14:12.6421355Z",
+    "seconds": 17.699348,
+    "exitCode": 0,
+    "lockToken": "release-verify-52ba340f-1475-4ee2-882a-2bf4d2762e00",
+    "sampleKind": "overlapping",
+    "samples": 6,
+    "cpuMin": 8.508510175070116,
+    "cpuMax": 35.65985155318801,
+    "locks": [
+      "owned"
+    ],
+    "processInventory": "ok",
+    "otherBuildObserved": false,
+    "compilerOrServerPossible": false
+  }
+]

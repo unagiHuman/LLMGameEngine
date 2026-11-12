@@ -1,0 +1,3 @@
+<Project DefaultTargets="NativeFixture">
+  <Target Name="NativeFixture"><Message Importance="high" Text="binlog fixture" /></Target>
+</Project>
