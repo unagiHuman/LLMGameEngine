@@ -15,3 +15,9 @@ Deferred の主 lighting と共有 output に、Sun・named shadow・雲の medi
 実 GPU の Forward 101条件、Deferred／雲／3 cascade の CoreCLR・NativeAOT 各136条件、途中失敗の2箇所での旧画像・output・owner・revision・History 保持、120更新で資源／Cook 再作成0を確認した。layer の一括更新は実装したが個別の実 GPU 試験は未実施。屋外の箱・地面の作例では影の向きと近遠・短い移動を確認し、表面の格子状の陰影と粗い影を残す。画質・時間品質・60 FPS は未受理。
 
 SDK 作例・旧画像 hash・診断索引・計測条件と GPU 時間の範囲、失敗原本は共通 root の `artifacts/engine-moving-sun/stage2/report.md` を参照。engine への merge・push・SDK 公開はしていない。
+
+## 統合 S4
+
+作例の箱の格子は、既存 API の device-depth bias を作例内で 0.001 から 0.02 に変えると大部分が消えた。高高度の屋外近景には薄い点、粗い影と黒い背景が残る。engine の既定値や既存参照画像は変えていない。画質・時間品質・60 FPS は未受理。
+
+隔離統合 source の SDK で2作例、旧 shadow と cloud ground の suite、索引と文書上限、新規 skeleton の既定画像と C# 交換、tidal-cove と旧影作例の hash を確認した。独立 owner、Deferred layer 単独実 GPU、任意 graph に複製した依存の自動検出は未対応・未確認。公開を含む最終状態と実行条件は共通 root の `artifacts/engine-round3-integration/S4/report.md` を参照。
