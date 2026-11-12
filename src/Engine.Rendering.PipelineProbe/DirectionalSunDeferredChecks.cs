@@ -44,6 +44,15 @@ internal static partial class Program
             c.Resources.StoreHistory(history,result);return result;
         },RenderTargetProfile.WindowsDeferred);
         Check("sun2-deferred-cloud-cascade-apply",applied.Applied,applied.Diagnostics.FirstOrDefault()?.Code??"Deferred cloud with three fitted cascades applied.");if(applied.Application?.PreviousTeardown is{} previous)report.Teardowns.Add(previous);
+        ForwardRenderer? profiled=null;
+        if(Environment.GetEnvironmentVariable("SUN2_TEST_PROFILE")=="1")
+        {
+            // Probe-only activation of the existing opt-in source-stage queries; no rendering checks or synchronization are changed.
+            var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+            profiled=(ForwardRenderer)(typeof(PipelineDevelopmentSession).GetField("current",flags)?.GetValue(session)??throw new InvalidOperationException("Profile renderer missing."));
+            if(!profiled.IsGpuProfilingEnabled)throw new InvalidOperationException("Enable the existing GPU profile directory before creating the renderer.");
+            (typeof(ForwardRenderer).GetField("_gpuProfileActive",flags)??throw new InvalidOperationException("Profile activation missing.")).SetValue(profiled,true);
+        }
         _=session.Capture(scene.ToForwardFrameInput());var oldCapture=session.Capture(scene.ToForwardFrameInput());var oldPixels=session.ReadPipelineTensor("extracted");var oldTransmission=session.ReadPipelineTensor(recipe.Source.Lighting["transmission"].ResourceId);var oldOther=session.ReadPipelineTensor(recipe.Source.Lighting["other"].ResourceId);var oldHistory=session.ReadColorHistory("sun2-history");var history=session.InspectColorHistory().Single();var oldShadows=session.InspectDeferredShadows();var oldLighting=session.InspectDeferredLighting().BindingSha256;var oldOutputs=recipe.Outputs.Keys.ToDictionary(k=>k,k=>session.InspectDeferredOutput(k).BindingSha256);long revision=session.Revision;
         var (camera2,light2)=View(-5,5);var next=Fit(camera2,light2);var nextFrame=scene.WithCamera(camera2);var nextRig=rig.WithLight(light2);var nextMedium=medium with{SunDirection=light2.DirectionToLight};
         RenderDirectionalSunDeferredValues Values(RenderLighting lights,VolumetricCloudParameters cloud,RenderDirectionalShadow map)
@@ -75,7 +84,7 @@ internal static partial class Program
             Check("sun2-rollback-"+stopAfter,fault&&session.Revision==revision&&session.ReadPipelineTensor("extracted").SequenceEqual(oldPixels)&&session.ReadPipelineTensor(recipe.Source.Lighting["transmission"].ResourceId).SequenceEqual(oldTransmission)&&session.ReadPipelineTensor(recipe.Source.Lighting["other"].ResourceId).SequenceEqual(oldOther)&&session.ReadColorHistory("sun2-history").SequenceEqual(oldHistory)&&session.InspectColorHistory().Single()==history&&session.InspectDeferredLighting().BindingSha256==oldLighting&&oldOutputs.All(p=>session.InspectDeferredOutput(p.Key).BindingSha256==p.Value)&&afterShadows.Select(s=>s.Image).SequenceEqual(oldShadows.Select(s=>s.Image))&&afterShadows.Select(s=>s.ContentSha256).SequenceEqual(oldShadows.Select(s=>s.ContentSha256)),"Partial Deferred upload restores every output, shadow, light, owner, revision and History.");
         }
         Check("sun2-rollback-image",session.Capture(scene.ToForwardFrameInput()).ColorRgba.SequenceEqual(oldCapture.ColorRgba),"Redraw after injected failure retains exact image.");
-        long created=session.Resources().Created,allocated=session.Resources().AllocationBytes,cooks=cooker.CookCount;double cpu=0;var watch=new Stopwatch();var gpu=new List<double>();
+        long created=session.Resources().Created,allocated=session.Resources().AllocationBytes,cooks=cooker.CookCount;double cpu=0;var watch=new Stopwatch();var gpu=new List<double>();var sourceGpu=new List<double>();var sourcePostSpan=new List<double>();
         for(int i=0;i<120;i++)
         {
             var (cam,sun)=View(5-10f*i/119,9-6f*i/119);var map=Fit(cam,sun);var lights=rig.WithLight(sun);var cloud=medium with{SunDirection=sun.DirectionToLight};var prepared=Values(lights,cloud,map);var frame=scene.WithCamera(cam);
@@ -83,10 +92,18 @@ internal static partial class Program
             Check("sun2-update-warning-"+i,receipt.Diagnostics.Any(d=>d.Code=="RENDER_SUN_DEPENDENCIES_UNVERIFIED"),"Unknown authored dependencies remain explicit.");
             var captured=session.Capture(frame.ToForwardFrameInput());var stamps=captured.GpuTimestamps;
             if(stamps.Length>0&&stamps[0].StartTicks is{} start&&stamps[^1].EndTicks is{} end&&stamps[0].ValidBits>0){int bits=(int)stamps[0].ValidBits;ulong mask=bits>=64?ulong.MaxValue:(1UL<<bits)-1;gpu.Add(((end-start)&mask)*stamps[0].PeriodNanoseconds/1_000_000.0);}
+            if(profiled is not null)
+            {
+                var stages=profiled.LastDeferredGpuStageTimings();
+                if(stages.Length>0&&stages.All(s=>s.Milliseconds.HasValue))sourceGpu.Add(stages.Sum(s=>s.Milliseconds!.Value));
+                if(stages.Length>0&&stamps.Length>0&&stages[0].Timestamp.StartTicks is{} sourceStart&&stamps[^1].EndTicks is{} postEnd&&stages[0].Timestamp.QueryResult==0&&stamps[^1].QueryResult==0&&stages[0].Timestamp.ValidBits==stamps[^1].ValidBits&&stages[0].Timestamp.PeriodNanoseconds==stamps[^1].PeriodNanoseconds&&stages[0].Timestamp.ValidBits>0)
+                {int bits=(int)stages[0].Timestamp.ValidBits;ulong mask=bits>=64?ulong.MaxValue:(1UL<<bits)-1;sourcePostSpan.Add(((postEnd-sourceStart)&mask)*stages[0].Timestamp.PeriodNanoseconds/1_000_000.0);}
+            }
             if(i==119){var exported=session.ExportColorPipeline().Deferred!;var expected=new[]{sun.Direction.X,sun.Direction.Y,sun.Direction.Z};Check("sun2-cloud-closure",exported.Binding.Uniforms["cloudGroundSun"].SequenceEqual(expected)&&exported.Outputs.Values.All(o=>o.Binding.Uniforms["cloudGroundSun"].SequenceEqual(expected))&&exported.Binding.Shadows.Values.Single().ContentSha256==map.ContentSha256,"Every Deferred cloud medium and the fitted shadow use the same exact Sun direction.");}
             if(session.Resources().Created!=created||session.Resources().AllocationBytes!=allocated||cooker.CookCount!=cooks)throw new RenderContractException("VERIFY_SUN2_WARM_ALLOCATIONS");
         }
-        using(var stream=File.Create(Path.Combine(output,"timing.json")))using(var json=new Utf8JsonWriter(stream)){json.WriteStartObject();json.WriteNumber("frames",120);json.WriteNumber("cpuUpdateMeanMilliseconds",cpu/120);json.WriteNumber("gpuFrameSamples",gpu.Count);if(gpu.Count>0)json.WriteNumber("gpuFrameMeanMilliseconds",gpu.Average());else json.WriteNull("gpuFrameMeanMilliseconds");json.WriteString("gpuScope","Deferred Post timestamps only; source stages and update excluded");json.WriteNumber("nativeCreatedAfterWarmup",session.Resources().Created-created);json.WriteNumber("allocationByteChange",session.Resources().AllocationBytes-allocated);json.WriteNumber("cooksAfterWarmup",cooker.CookCount-cooks);json.WriteEndObject();}
+        using(var stream=File.Create(Path.Combine(output,"timing.json")))using(var json=new Utf8JsonWriter(stream)){json.WriteStartObject();json.WriteNumber("frames",120);json.WriteNumber("cpuUpdateMeanMilliseconds",cpu/120);json.WriteNumber("gpuFrameSamples",gpu.Count);if(gpu.Count>0)json.WriteNumber("gpuFrameMeanMilliseconds",gpu.Average());else json.WriteNull("gpuFrameMeanMilliseconds");json.WriteString("gpuScope","Deferred Post timestamps only; source stages and update excluded");json.WriteNumber("gpuSourceSamples",sourceGpu.Count);if(sourceGpu.Count>0)json.WriteNumber("gpuSourceStageSumMeanMilliseconds",sourceGpu.Average());else json.WriteNull("gpuSourceStageSumMeanMilliseconds");json.WriteNumber("gpuSourcePostSpanSamples",sourcePostSpan.Count);if(sourcePostSpan.Count>0)json.WriteNumber("gpuSourcePostSpanMeanMilliseconds",sourcePostSpan.Average());else json.WriteNull("gpuSourcePostSpanMeanMilliseconds");json.WriteString("profilingScope","Opt-in existing source queries enabled by the probe; source stage sum can include overlap; source-to-Post span includes GPU gaps, not isolated update");json.WriteNumber("nativeCreatedAfterWarmup",session.Resources().Created-created);json.WriteNumber("allocationByteChange",session.Resources().AllocationBytes-allocated);json.WriteNumber("cooksAfterWarmup",cooker.CookCount-cooks);json.WriteEndObject();}
+        if(profiled is not null)Check("sun2-source-gpu-samples",sourceGpu.Count==120&&sourcePostSpan.Count==120,"Source stages and source-to-Post timestamp spans are available for every measured update.");
         session.Dispose();report.Teardowns.Add(session.Resources());Check("sun2-reclaimed",report.Teardowns.All(t=>t.Live==0&&t.AllocationBytes==0&&t.Created==t.Destroyed),"All Deferred, cloud and cascade resources reclaimed.");
     }
 }
