@@ -1,3 +1,5 @@
+2026-11-12：[第3回統合・区切り S2](../engine-round3-integration-progress.md#区切り-s2)。DeviceBudget 製品の cache 上限を製品予算に合わせ、旧形式・明示予算・S1 の診断を維持。統合・公開の結果と残件は専用報告参照。
+
 2026-11-12：[第3回統合・区切り S1](../engine-round3-integration-progress.md)。skeleton 交換と失敗診断を統合、診断の二重 Build を除去。画像・交換・失敗時保持・Shader Reload、既知失敗を確認。統合・公開の証拠と残件は専用報告参照。
 
 2026-11-12：[Build 失敗の修正候補・区切り 1](../engine-build-failure-hints-progress.md)。既存予算・検査を維持し、SDK 索引に基づく候補、cache 超過、作者診断と exporter の案を追加。成功／失敗と隔離 SDK を確認。失敗時の診断用再実行、独自 host と元の全失敗の未確認範囲は専用報告参照。merge・push・公開なし。
