@@ -67,13 +67,13 @@ public sealed partial class ShaderDevelopmentCooker
         finally { CompilerVerificationMilliseconds += Stopwatch.GetElapsedTime(start).TotalMilliseconds; }
     }
     private bool TryPersistent<T>(string family, string key, Func<IReadOnlyDictionary<string, byte[]>, T> load,
-        Func<T, bool> matchesRequest, out T? package) where T : class
+        Func<T, bool> matchesRequest, out T? package, int fileBytes) where T : class
     {
         package = null; if (persistentCache is null) return false;
         long start = Stopwatch.GetTimestamp();
         try
         {
-            var files = persistentCache.Read(family, key);
+            var files = persistentCache.Read(family, key, fileBytes);
             if (files is null) { PersistentCacheMisses++; return false; }
             // A hit is an owned cooked product, so it does not execute the installed compiler.
             // Keep the ordinary hash, regenerated source, IR, Reflection and SPIR-V checks, plus
@@ -91,19 +91,23 @@ public sealed partial class ShaderDevelopmentCooker
         finally { PersistentCacheReadMilliseconds += Stopwatch.GetElapsedTime(start).TotalMilliseconds; }
     }
     private void PublishPersistent(string family, string key, Dictionary<string, byte[]> files)
+        => PublishProductPersistent(family, key, files, CacheBudget.FileBytes);
+    private int ProductCacheFileBytes(params ShaderProgram[] programs)
+        => BudgetedCache ? CacheBudget.FileBytes : (int)Math.Min(Math.Min((long)ShaderProductLimits.For(programs), 33554432L), CacheBudget.EntryBytes);
+    private void PublishProductPersistent(string family, string key, Dictionary<string, byte[]> files, int fileBytes)
     {
         if (persistentCache is null) return;
-        var oversized = files.Where(p => p.Value.Length > CacheBudget.FileBytes).OrderByDescending(p => p.Value.Length).FirstOrDefault();
+        var oversized = files.Where(p => p.Value.Length > fileBytes).OrderByDescending(p => p.Value.Length).FirstOrDefault();
         if (oversized.Key is not null)
         {
             PersistentCacheWriteFailures++; PersistentCacheOversizeWrites++;
-            PersistentCacheLastDiagnostic = $"AUTHORING_PERSISTENT_CACHE_FILE_LIMIT: {oversized.Key} requires {oversized.Value.Length} bytes; fileBytes={CacheBudget.FileBytes}. Explicitly select ShaderCookCacheBudget(fileBytes, entryBytes, memoryBytes, persistentBytes, memoryEntries, persistentEntries) with fileBytes >= {oversized.Value.Length}; SDK cook-game.ps1: -ShaderCacheFileBytes {oversized.Value.Length}.";
+            PersistentCacheLastDiagnostic = $"AUTHORING_PERSISTENT_CACHE_FILE_LIMIT: {oversized.Key} requires {oversized.Value.Length} bytes; fileBytes={fileBytes}. Explicitly select ShaderCookCacheBudget(fileBytes, entryBytes, memoryBytes, persistentBytes, memoryEntries, persistentEntries) with fileBytes >= {oversized.Value.Length}; SDK cook-game.ps1: -ShaderCacheFileBytes {oversized.Value.Length}.";
             PersistentCacheLastOversizeDiagnostic = PersistentCacheLastDiagnostic;
-            ReportOversizeOnce(oversized.Key, oversized.Value.Length, CacheBudget.FileBytes);
+            ReportOversizeOnce(oversized.Key, oversized.Value.Length, fileBytes);
             return;
         }
         long start = Stopwatch.GetTimestamp();
-        try { persistentCache.Publish(family, key, files); PersistentCacheWrites++; }
+        try { persistentCache.Publish(family, key, files, fileBytes); PersistentCacheWrites++; }
         catch (Exception error) when (ShaderCookDiskCache.CacheFailure(error))
         {
             PersistentCacheWriteFailures++;
@@ -147,7 +151,6 @@ internal sealed class ShaderCookDiskCache
     internal const int MaximumPersistentEntries = 256;
     internal const long MaximumPersistentBytes = 256L * 1024 * 1024;
     private const int MaximumFiles = 64;
-    private int MaximumFileBytes=>budget.FileBytes;
     private long MaximumEntryBytes=>budget.EntryBytes;
     private readonly ShaderCookCacheBudget budget;private readonly bool retire;
     private readonly string root;
@@ -193,7 +196,7 @@ internal sealed class ShaderCookDiskCache
         if (stream.ReadByte() != -1) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_SIZE");
         return bytes;
     }
-    internal Dictionary<string, byte[]>? Read(string family, string key)
+    internal Dictionary<string, byte[]>? Read(string family, string key, int fileBytes)
     {
         NoReparseAncestors(root); string entry = Entry(family, key); NoReparse(entry);
         if (!Directory.Exists(entry)) return null;
@@ -205,7 +208,7 @@ internal sealed class ShaderCookDiskCache
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal); long bytes = 0;
         foreach (var file in manifest.Files)
         {
-            if (file is null || !FileName(file.Name) || !RenderMath.Hash(file.Sha256) || (file.Length<=0||file.Length>MaximumFileBytes) || files.ContainsKey(file.Name))
+            if (file is null || !FileName(file.Name) || !RenderMath.Hash(file.Sha256) || (file.Length<=0||file.Length>fileBytes) || files.ContainsKey(file.Name))
                 throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_FILE");
             bytes += file.Length; if (bytes > MaximumEntryBytes) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_SIZE");
             byte[] value = ReadBounded(Path.Combine(entry, file.Name), file.Length);
@@ -217,10 +220,10 @@ internal sealed class ShaderCookDiskCache
             throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_FILE");
         return files;
     }
-    internal void Publish(string family, string key, Dictionary<string, byte[]> files)
+    internal void Publish(string family, string key, Dictionary<string, byte[]> files, int fileBytes)
     {
         NoReparseAncestors(root); string entry = Entry(family, key);
-        if (files.Count is <= 0 or > MaximumFiles || files.Any(p => !FileName(p.Key) || (p.Value.Length<=0||p.Value.Length>MaximumFileBytes)))
+        if (files.Count is <= 0 or > MaximumFiles || files.Any(p => !FileName(p.Key) || (p.Value.Length<=0||p.Value.Length>fileBytes)))
             throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_FILE");
         long bytes = files.Sum(p => (long)p.Value.Length);
         if (bytes > MaximumEntryBytes) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_SIZE");

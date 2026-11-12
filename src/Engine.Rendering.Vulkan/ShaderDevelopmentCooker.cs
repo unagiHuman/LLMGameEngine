@@ -101,14 +101,14 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         Capacity(); cancellation.ThrowIfCancellationRequested();
         if (TryPersistent("post", key, PostShaderPackage.LoadFiles,
             p => p.Manifest.IrSha256 == program.IrSha256 && p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == abi,
-            out PostShaderPackage? restored))
+            out PostShaderPackage? restored, ProductCacheFileBytes(program)))
         { files = ExportCookProduct(restored!, p => p.ExportFiles()); Store(postCache, key, files); RetainCookPackage("post", key, restored!, files); return new(restored!, key, true); }
         string compiler = CompilerForJob(); cancellation.ThrowIfCancellationRequested();
         string output = Path.Combine(outputRoot, "cook-" + (++attempt).ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
         PostShaderPackage package;
         using (MeasureCpu(CookCpuStage.ColdCook))
             package = CookPostCore(program, kind, engineRoot, output, cancellation, compiler, CompilerStarted, CompilerCompleted,packedBuffers, ReflectionEncoding, dependency.ScalarBuffers,Profile);
-        files = ExportCookProduct(package, p => p.ExportFiles()); Store(postCache, key, files); PublishPersistent("post", key, files); CookCount++; return new(package, key, false);
+        files = ExportCookProduct(package, p => p.ExportFiles()); Store(postCache, key, files); PublishProductPersistent("post", key, files, ProductCacheFileBytes(program)); CookCount++; return new(package, key, false);
     }
     public MaterialCookProduct CookMaterial(ShaderProgram fragment, ShaderProgram? vertex = null, CancellationToken cancellation = default,bool screenData=false)
     {
@@ -141,14 +141,14 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         if (TryPersistent("material", key, MaterialShaderPackage.LoadFiles,
             p => p.Manifest.FragmentIrSha256 == fragment.IrSha256 && p.Manifest.VertexIrSha256 == vertex.IrSha256 &&
                 p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == MaterialShaderAuthoring.AbiFor(fragment) && p.HasScreenData == screenData,
-            out MaterialShaderPackage? restored))
+            out MaterialShaderPackage? restored, ProductCacheFileBytes(fragment,vertex)))
         { files = ExportCookProduct(restored!, p => p.ExportFiles()); Store(materialCache, key, files); RetainCookPackage("material", key, restored!, files); return new(restored!, key, true); }
         string compiler = CompilerForJob(); cancellation.ThrowIfCancellationRequested();
         string output = Path.Combine(outputRoot, "cook-" + (++attempt).ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
         MaterialShaderPackage package;
         using (MeasureCpu(CookCpuStage.ColdCook))
             package = CookMaterialCore(fragment, vertex, engineRoot, output, cancellation, compiler, screenData, CompilerStarted, CompilerCompleted, ReflectionEncoding,Profile);
-        files = ExportCookProduct(package, p => p.ExportFiles()); Store(materialCache, key, files); PublishPersistent("material", key, files); CookCount++; return new(package, key, false);
+        files = ExportCookProduct(package, p => p.ExportFiles()); Store(materialCache, key, files); PublishProductPersistent("material", key, files, ProductCacheFileBytes(fragment,vertex)); CookCount++; return new(package, key, false);
     }
     private string Key(string ir, string source, string abi, string vertex)
         => PostShaderPackage.Hash(Encoding.UTF8.GetBytes(string.Join('\n', CookRecipe, ir, vertex, source, "slang-2026.19", PostShaderPackage.CompilerBinarySha256, VerifiedShaderCompiler.ArchiveSha256, "spirv", "spirv_1_3", "-O2", abi)));

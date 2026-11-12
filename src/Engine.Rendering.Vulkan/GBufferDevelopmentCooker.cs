@@ -41,14 +41,14 @@ public sealed partial class ShaderDevelopmentCooker
         if (TryPersistent("gbuffer", key, RenderGBufferPackage.LoadFiles,
             p => p.Manifest.FragmentIrSha256 == fragment.IrSha256 && p.Manifest.VertexIrSha256 == vertex.IrSha256 &&
                 p.Manifest.LayoutSha256 == layout.ContentSha256 && p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == MaterialShaderAuthoring.AbiFor(fragment),
-            out RenderGBufferPackage? restored))
+            out RenderGBufferPackage? restored, ProductCacheFileBytes(fragment,vertex)))
         { files = ExportCookProduct(restored!, p => p.ExportFiles()); Store(gBufferCache, key, files); RetainCookPackage("gbuffer", key, restored!, files); return new(restored!, key, true); }
         string compiler = CompilerForJob(); cancellation.ThrowIfCancellationRequested();
         string output = Path.Combine(outputRoot, "cook-" + (++attempt).ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
         RenderGBufferPackage package;
         using (MeasureCpu(CookCpuStage.ColdCook))
             package = CookGBufferCore(fragment, vertex, layout, engineRoot, output, cancellation, compiler, CompilerStarted, CompilerCompleted, ReflectionEncoding,Profile);
-        files = ExportCookProduct(package, p => p.ExportFiles()); Store(gBufferCache, key, files); PublishPersistent("gbuffer", key, files); CookCount++; return new(package, key, false);
+        files = ExportCookProduct(package, p => p.ExportFiles()); Store(gBufferCache, key, files); PublishProductPersistent("gbuffer", key, files, ProductCacheFileBytes(fragment,vertex)); CookCount++; return new(package, key, false);
     }
     public static RenderGBufferPackage CookGBufferToDirectory(ShaderProgram fragment, RenderGBufferLayout layout,
         string engineRoot, string outputDirectory, ShaderProgram? vertex = null, CancellationToken cancellation = default)

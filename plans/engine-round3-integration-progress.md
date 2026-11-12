@@ -6,11 +6,16 @@
 
 skeleton 区切り 1b の実 GPU 20 回回収・画像一致と private SDK の C# 編集 11.699／11.959 秒は、[skeleton の進捗](engine-skeleton-reload-progress.md)を参照する。
 
+## 区切り S2
+
+`codex/cache-budget-default` の `4f89a9e` までを統合。旧形式の 1 MiB、明示 C#／flow 予算の優先、既存の entry／総量・件数と hash 照合を保ち、DeviceBudget の製品は製品予算に合わせる。S1 の単一 Build 診断と skeleton Reload も維持する。統合・確認・公開の結果と未確認は共通 root の `artifacts/engine-round3-integration/S2/report.md` を参照。
+
 ## Backlog
 
 - skeleton のプロセス交換中に届く入力は失われる。
 - skeleton の作者検出は保守的で、コメントでも拒否し得る。
 - B 独自 host の Reload 接続と、既定 cache での B Cook 26.5 秒を扱う。
-- Shader cache の既定ファイル上限を変えるかはユーザーの判断待ち。
+- DeviceBudget の製品は、明示 cache 予算がなければ製品の入力予算を既存 entry 上限と 32 MiB の範囲で使う。旧形式と明示予算の優先は維持する。
+- 32 MiB を超える実製品の Cook は未確認。現行 API の製品入力予算は最大 2 MiB。
 - 旧 SDK 比較の `UiCanvas` 署名差、formal 負例の既知失敗と、B 独自 host の実製品確認を別途扱う。
 - 単一実行のコンパイラ候補は対象コード・標準出力の形式に限定。独自 logger／別 locale の対象範囲や、MSBuild に project 単位の構造化診断を安全に接続する方法は継続検討。

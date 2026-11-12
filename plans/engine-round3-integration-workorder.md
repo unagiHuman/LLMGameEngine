@@ -35,3 +35,14 @@
    - Shader cache の既定の上限をどうするか（ユーザーの判断待ち）
 
    **ここで止まる。**
+
+## 区切り S2：cache の既定の上限を予算に合わせる変更を入れて公開し直す（2026-11-12、Claude の指示）
+
+S1 の報告（`artifacts/engine-round3-integration/S1/report.md`、`origin/engine` `2458bfc`、SDK `20261112-112400-2458bfc`）を受け入れた。ユーザーは cache の既定の上限について「予算に合わせる案」を選んだ（`plans/engine-cache-budget-default-workorder.md`）。その区切り 1（`codex/cache-budget-default` の `4f89a9e` まで。基点は `2e8356f`）の報告 `artifacts/engine-cache-budget-default/stage1/report.md` を読み、受け入れる。
+
+1. `origin/engine` を fetch し、先端を記録する（`2458bfc` のはず）。隔離した worktree で `origin/engine` から短命の branch `codex/round6-integration` を作り、`codex/cache-budget-default` の `4f89a9e` を `--no-ff` で merge する。それより先の commit は入れない。`engine-iteration` の worktree には書かない。
+2. **衝突と境界：** S1 で入れた単一実行の診断（`build-game.ps1`）と、cache の上限超過の通知・SDK の文書・診断の索引の両方を保つ。S1 の Backlog の「Shader cache の既定の上限（ユーザーの判断待ち）」は「DeviceBudget の製品は製品の予算に合わせた」に直す。
+3. **確認（直結する範囲）：** `eng/verify-build-failure-hints.ps1`、`eng/verify-engine-limits-phase1c.ps1 -Runtime CoreCLR`、`eng/verify-sdk-entry-doc-codes.ps1`。tidal-cove の既定画像 `d66bb2fa…`。統合した source から隔離した SDK を出し、新しい skeleton のゲームの既定画像 `0f9dafa5…` と `dev-game.ps1` の C# 交換を 1 回。B の写し（`games/rp-b1-cache`。他の写しには書かない）で、明示の予算なしの変更なし 2 回目の Cook の時間と persistent hit を 1 回。
+4. **engine へ入れて公開：** `engine` へ `--no-ff` で merge し、push する（`engine` だけ）。隔離した detached worktree から `pwsh -NoProfile -File eng/publish-engine-sdk.ps1` で公開する。`current.json`・manifest・`origin/engine` の commit の一致を確かめる。公開した SDK で短いパスに新しいゲームを作り、Build と起動を 1 回。
+5. **文書：** `plans/` の進捗と `plans/history/build-sdk.md`、`AGENTS.md` の「現在地」の Build／SDK の行。未 commit の作業指示書（`plans/engine-cache-budget-default-workorder.md`、この文書の追記）を main checkout から写して commit してよい。
+6. **報告：** `artifacts/engine-round3-integration/S2/report.md`（日本語）。最後のメッセージは `artifacts/engine-round3-integration-last-message-S2.md` に、日本語で、最後にだけ書く。Backlog に足すもの：32 MiB を超える実製品の Cook は未確認（今の API では製品の入力予算が最大 2 MiB）。**ここで止まる。**

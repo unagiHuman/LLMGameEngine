@@ -38,14 +38,14 @@ public sealed partial class ShaderDevelopmentCooker
         if (TryPersistent("gbuffer-lighting", key, RenderGBufferLightingPackage.LoadFiles,
             p => p.Manifest.ProgramIrSha256 == program.IrSha256 && p.Manifest.LayoutSha256 == layout.ContentSha256 &&
                 p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == GBufferLightingShaderAuthoring.AbiFor(program),
-            out RenderGBufferLightingPackage? restored))
+            out RenderGBufferLightingPackage? restored, ProductCacheFileBytes(program)))
         { files = ExportCookProduct(restored!, p => p.ExportFiles()); Store(gBufferLightingCache, key, files); RetainCookPackage("gbuffer-lighting", key, restored!, files); return new(restored!, key, true); }
         string compiler = CompilerForJob(); cancellation.ThrowIfCancellationRequested();
         string output = Path.Combine(outputRoot, "cook-" + (++attempt).ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
         RenderGBufferLightingPackage package;
         using (MeasureCpu(CookCpuStage.ColdCook))
             package = CookGBufferLightingCore(program, layout, output, cancellation, compiler, CompilerStarted, CompilerCompleted, ReflectionEncoding,Profile);
-        files = ExportCookProduct(package, p => p.ExportFiles()); Store(gBufferLightingCache, key, files); PublishPersistent("gbuffer-lighting", key, files); CookCount++; return new(package, key, false);
+        files = ExportCookProduct(package, p => p.ExportFiles()); Store(gBufferLightingCache, key, files); PublishProductPersistent("gbuffer-lighting", key, files, ProductCacheFileBytes(program)); CookCount++; return new(package, key, false);
     }
     public static RenderGBufferLightingPackage CookGBufferLightingToDirectory(ShaderProgram program, RenderGBufferLayout layout, string engineRoot, string outputDirectory, CancellationToken cancellation = default)
     { cancellation.ThrowIfCancellationRequested(); return CookGBufferLightingCore(program, layout, outputDirectory, cancellation, VerifyCompiler(engineRoot)); }
