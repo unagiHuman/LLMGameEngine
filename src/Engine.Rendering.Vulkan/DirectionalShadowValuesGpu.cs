@@ -8,6 +8,7 @@ public sealed unsafe partial class ForwardRenderer
     // another value hash; arbitrary same-ID bindings are never silently normalized.
     private readonly Dictionary<string,RenderDirectionalShadow> _directionalShadowValues=new(StringComparer.Ordinal);
     private readonly Dictionary<string,long> _directionalShadowValueRevisions=new(StringComparer.Ordinal);
+    private readonly HashSet<string> _directionalSunValues=new(StringComparer.Ordinal);
     private RenderCompositionDeclaration? _directionalShadowComposition;
 
     private IEnumerable<RenderDirectionalShadow> ConfiguredDirectionalShadows()
@@ -29,7 +30,13 @@ public sealed unsafe partial class ForwardRenderer
     {
         var declared=DeclaredDirectionalShadow(source.Id,code);var current=_directionalShadowValues.GetValueOrDefault(source.Id)??declared;
         bool candidate=pending is not null&&pending.Id==source.Id;
-        if(!declared.HasSameLayout(current)||!declared.HasSameLayout(source)||(source.ContentSha256!=declared.ContentSha256&&source.ContentSha256!=current.ContentSha256
+        // A different direction is accepted only after the explicit, shape-checked Sun
+        // transaction has installed that exact current hash. Arbitrary same-ID values
+        // remain rejected; the ordinary setter still requires HasSameLayout below.
+        bool sunCurrent=_directionalSunValues.Contains(source.Id)&&declared.HasSameSunResourceShape(current);
+        bool acceptedCurrent=declared.HasSameLayout(current)||sunCurrent;
+        bool acceptedSource=declared.HasSameLayout(source)||(sunCurrent&&source.ContentSha256==current.ContentSha256&&declared.HasSameSunResourceShape(source));
+        if(!acceptedCurrent||!acceptedSource||(source.ContentSha256!=declared.ContentSha256&&source.ContentSha256!=current.ContentSha256
             &&(!candidate||source.ContentSha256!=pending!.ContentSha256)))throw new RenderContractException(code);
         return candidate?pending!:current;
     }
@@ -43,14 +50,29 @@ public sealed unsafe partial class ForwardRenderer
     }
     private MaterialProgramBinding CurrentMaterialShadowBinding(MaterialProgramBinding binding,RenderDirectionalShadow? pending=null)
     {
-        if(binding.Shadows.Count==0)return binding;
+        if(binding.Shadows.Count==0)
+        {
+            if(binding.Lighting is{} unshadowed&&unshadowed.Lights.Any(l=>_directionalSunValues.Any(id=>_directionalShadowValues[id].LightId==l.Id)))
+                throw new RenderContractException("RENDER_SUN_UNBOUND_LIGHT");
+            return binding;
+        }
         var values=new Dictionary<string,RenderDirectionalShadow>(StringComparer.Ordinal);bool changed=false;
+        RenderLighting? lighting=binding.Lighting;
         foreach(var pair in binding.Shadows)
         {
             if(_materialProgramLibrary?.DeclaredShadows.ContainsKey(pair.Value.Id)!=true)throw new RenderContractException("RENDER_SHADOW_PRODUCER_REQUIRED");
             var current=CurrentDirectionalShadow(pair.Value,pending);values.Add(pair.Key,current);changed|=current.ContentSha256!=pair.Value.ContentSha256;
+            if(current.DirectionToLight!=pair.Value.DirectionToLight&&lighting is not null)
+            {
+                // Validate the caller's original pair before normalizing an authorized
+                // producer. This does not repair a mismatched light-only input.
+                MaterialShaderAuthoring.ValidateBinding(_materialProgramLibrary.Package(binding.ProgramId).Fragment,binding);
+                var light=lighting.Lights.SingleOrDefault(l=>l.Id==current.LightId)??throw new RenderContractException("MATERIAL_SHADOW_LIGHT");
+                var replacement=RenderLight.Restore(light.Id,light.Type,light.Position,current.DirectionToLight,light.LinearColor,light.Intensity,light.Range,light.InnerRadians,light.OuterRadians,light.CastShadow);
+                lighting=lighting.WithLight(replacement);
+            }
         }
-        return changed?binding.WithShadows(values):binding;
+        return changed?binding.WithLighting(lighting).WithShadows(values):binding;
     }
     private RenderGBufferLightingBinding CurrentLightingShadowBinding(GBufferLightingTarget target,RenderGBufferLightingBinding binding,RenderDirectionalShadow? pending=null)
     {
@@ -80,6 +102,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own();ArgumentNullException.ThrowIfNull(values);var declared=DeclaredDirectionalShadow(values.Id,"RENDER_SHADOW_ID");
         if(!declared.HasSameLayout(values))throw new RenderContractException("RENDER_SHADOW_VALUES_LAYOUT");
+        if(_directionalSunValues.Contains(values.Id)&&_directionalShadowValues[values.Id].DirectionToLight!=values.DirectionToLight)
+            throw new RenderContractException("RENDER_SHADOW_VALUES_LAYOUT");
         if(_gBufferLighting.Values.Any(t=>!IsConfiguredLightingTarget(t)&&t.DeclaredShadows.Values.Any(s=>s.Id==values.Id)))throw new RenderContractException("RENDER_SHADOW_VALUES_AMBIGUOUS");
         if(frame is not null)
         {

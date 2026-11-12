@@ -177,17 +177,20 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own();return ExportColorPipelineCore();
     }
-    private ColorPipelinePlan ExportColorPipelineCore(RenderDirectionalShadow? pendingShadow=null)
+    private ColorPipelinePlan ExportColorPipelineCore(RenderDirectionalShadow? pendingShadow=null,
+        IReadOnlyDictionary<string,Dictionary<string,float[]>>? pendingUniforms=null,
+        IReadOnlyDictionary<string,RenderGBufferLightingBinding>? pendingLighting=null)
     {
         var plan=_pipelinePaths?.ColorPipeline??throw new RenderContractException("COLOR_PLAN_NOT_CONFIGURED");
         var passes=plan.Passes.Select(p=>p.Shader is null?p:p with{
-            Uniforms=_colorUniformValues[p.Id].ToDictionary(v=>v.Key,v=>v.Value.ToArray(),StringComparer.Ordinal),UniformValues=ColorPipelineBuilder.ValidateUniforms(p.Shader.Program,_colorUniformValues[p.Id]).Values,
+            Uniforms=(pendingUniforms?.GetValueOrDefault(p.Id)??_colorUniformValues[p.Id]).ToDictionary(v=>v.Key,v=>v.Value.ToArray(),StringComparer.Ordinal),UniformValues=ColorPipelineBuilder.ValidateUniforms(p.Shader.Program,pendingUniforms?.GetValueOrDefault(p.Id)??_colorUniformValues[p.Id]).Values,
             Samples=p.Samples.ToDictionary(s=>s.Key,s=>s.Value.ShadowProducer is{} shadow?ColorSampleBinding.Shadow(CurrentDirectionalShadow(shadow,pendingShadow,"COLOR_SHADOW_PRODUCER_REQUIRED")):s.Value,StringComparer.Ordinal)}).ToArray();
-        var deferred=plan.Deferred is{} definition?definition.WithLightingOutputs(binding:CurrentLightingShadowBinding(GBufferLighting(_deferredLighting!),GBufferLighting(_deferredLighting!).Binding,pendingShadow),
+        RenderGBufferLightingBinding BindingFor(GBufferLightingTarget target)=>pendingLighting?.GetValueOrDefault(target.Handle.Id)??CurrentLightingShadowBinding(target,target.Binding,pendingShadow);
+        var deferred=plan.Deferred is{} definition?definition.WithLightingOutputs(binding:BindingFor(GBufferLighting(_deferredLighting!)),
             outputs:_deferredOutputs.ToDictionary(p=>p.Key,p=>new RenderDeferredLightingOutput(p.Key,GBufferLighting(p.Value).Package,
-                CurrentLightingShadowBinding(GBufferLighting(p.Value),GBufferLighting(p.Value).Binding,pendingShadow)),StringComparer.Ordinal),
+                BindingFor(GBufferLighting(p.Value))),StringComparer.Ordinal),
             layers:_deferredLayers.ToDictionary(p=>p.Key,p=>new RenderDeferredLayerDefinition(p.Key,p.Value.Definition.Selection,GBufferLighting(p.Value.Lighting).Package,
-                CurrentLightingShadowBinding(GBufferLighting(p.Value.Lighting),GBufferLighting(p.Value.Lighting).Binding,pendingShadow),
+                BindingFor(GBufferLighting(p.Value.Lighting)),
                 p.Value.Definition.DefaultGeometry,p.Value.Definition.GeometryPrograms),StringComparer.Ordinal)):null;
         var valuePlan=new ColorPipelinePlan(passes,plan.OutputResource,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs,plan.BudgetPolicy){Deferred=deferred};
         var composition=plan.Composition;

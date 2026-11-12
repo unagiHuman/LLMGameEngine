@@ -14,6 +14,16 @@ public sealed partial class RenderDirectionalShadow
         return true;
     }
 
+    // Only the explicit Sun transaction may use this shape comparison. Ordinary value
+    // setters continue to require HasSameLayout, including its exact direction check.
+    internal bool HasSameSunResourceShape(RenderDirectionalShadow? other)
+    {
+        if(other is null||Id!=other.Id||SceneId!=other.SceneId||LightId!=other.LightId
+            ||IsCascaded!=other.IsCascaded||Filter!=other.Filter||cascades.Length!=other.cascades.Length)return false;
+        for(int i=0;i<cascades.Length;i++)if(cascades[i].Id!=other.cascades[i].Id||cascades[i].Size!=other.cascades[i].Size)return false;
+        return true;
+    }
+
     /// <summary>Create validated single-map values, preserving producer identity and image size.
     /// This creates an immutable CPU declaration; apply it through SetDirectionalShadowValues to update a live renderer.</summary>
     public RenderDirectionalShadow WithProjection(Matrix4x4 viewProjection,float? depthBias=null,int? pcfRadius=null)
