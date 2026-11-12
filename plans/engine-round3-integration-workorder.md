@@ -46,3 +46,15 @@ S1 の報告（`artifacts/engine-round3-integration/S1/report.md`、`origin/engi
 4. **engine へ入れて公開：** `engine` へ `--no-ff` で merge し、push する（`engine` だけ）。隔離した detached worktree から `pwsh -NoProfile -File eng/publish-engine-sdk.ps1` で公開する。`current.json`・manifest・`origin/engine` の commit の一致を確かめる。公開した SDK で短いパスに新しいゲームを作り、Build と起動を 1 回。
 5. **文書：** `plans/` の進捗と `plans/history/build-sdk.md`、`AGENTS.md` の「現在地」の Build／SDK の行。未 commit の作業指示書（`plans/engine-cache-budget-default-workorder.md`、この文書の追記）を main checkout から写して commit してよい。
 6. **報告：** `artifacts/engine-round3-integration/S2/report.md`（日本語）。最後のメッセージは `artifacts/engine-round3-integration-last-message-S2.md` に、日本語で、最後にだけ書く。Backlog に足すもの：32 MiB を超える実製品の Cook は未確認（今の API では製品の入力予算が最大 2 MiB）。**ここで止まる。**
+
+## 区切り S3：API を見つけやすくする作業を入れて公開する（2026-11-13、Claude の指示）
+
+`plans/engine-llm-api-discovery-workorder.md` の区切り 1・2 の報告（`artifacts/engine-llm-api-discovery/stage1/report.md`、`stage2/report.md`）を受け入れた。`codex/api-discovery` の **`89fd6c3` まで**を入れる（基点は `origin/engine` `c094604`）。
+
+1. `origin/engine` を fetch し、先端を記録する（`c094604` のはず。違えば報告に書いて、その先端の上で続ける）。隔離した worktree（`artifacts/worktrees/engine-round4` が clean なら再利用。別の作業が使っていないことを確かめる）で、`origin/engine` から短命の branch `codex/round7-integration` を作り、`codex/api-discovery` の `89fd6c3` を `--no-ff` で merge する。`codex/60fps-default` と `codex/frame-cost` は入れない。
+2. **確認（直結する範囲）：** 棚卸しの検査（`node eng/api-discovery-inventory.cjs verify`）、`eng/verify-sdk-entry-doc-codes.ps1`、文書の大きさの検査。統合した source から隔離した SDK を出し、索引の全行照合と `find-api.ps1` の代表の 4 検索（型、code、自由語、member）の結果が完全索引と一致すること、屋外と影の作例の Build、新しいゲームの既定画像 `0f9dafa5…` と `dev-game.ps1` の C# 交換を 1 回、tidal-cove の既定画像 `d66bb2fa…`。SDK の大きさ（前の公開 SDK との差）を書く。
+3. **engine へ入れて公開：** `engine` へ `--no-ff` で merge し、push する（`engine` だけ）。隔離した detached worktree（`artifacts/worktrees/engine-round4-publish` が clean なら再利用）から `pwsh -NoProfile -File eng/publish-engine-sdk.ps1` で公開する。`current.json`・manifest・`origin/engine` の commit の一致を確かめる。公開した SDK で短いパスに新しいゲームを作り、Build と起動、`find-api.ps1 -Type Engine.Rendering.ForwardCamera` を 1 回ずつ。
+4. **文書：** `plans/` の進捗と `plans/history/build-sdk.md`、`AGENTS.md` の「現在地」の Build／SDK の行。未 commit の作業指示書（`plans/engine-llm-api-discovery-workorder.md`、この文書の追記）を main checkout から写して commit してよい。他の未追跡の `plans/engine-*-workorder*.md`（`engine-60fps-default`、`engine-frame-cost`）は入れない。
+5. **報告：** `artifacts/engine-round3-integration/S3/report.md`（日本語）。最後のメッセージは `artifacts/engine-round3-integration-last-message-S3.md` に、日本語で、最後にだけ書く。Backlog に足すもの：named shadow の向きを値だけで変える（光・影・依存値の一括候補）、作者向け未登録 code 5,264 件、屋外の作例の画質は未受理。**ここで止まる。**
+
+同時に別の Codex が `artifacts/worktrees/engine-frame-overlap` で frame の時間を**測定**している。GPU を開く処理・SDK の export・重い Build・一括の確認は `gpu.lock` を取ってから行う。

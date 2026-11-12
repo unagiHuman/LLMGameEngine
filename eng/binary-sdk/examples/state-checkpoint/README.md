@@ -28,6 +28,8 @@ The smoke receipt proves the requested event-pump bound; final.json and inspect.
 
 Existing generic API/template discovery: scene-spawn-wave (Spawn / Wave), scene-physics2d and physics-walk (Character), scene-camera (Camera). See ../../docs/api-index.md and ../../docs/profiles.json for exact namespaces, signatures and runtime support. These remain their existing examples, with no evaluation-answer additions.
 
+For an input-driven moving object and camera together, the distributed `templates/scene-camera/README.md` points to `SceneGame.cs.template` (`SceneGraph.SetLocalTransform` and renderer synchronization) and `Program.cs.template` (`FreeCameraController` / `CameraRigController`). The checkpoint example above moves its marker from its own authoritative counter; do not treat display transforms as physics state.
+
 ## Preflight at the authoring boundary
 
 StateCheckpoint.CreateMarker validates raw Box half extents with Engine.Physics.RigidGeometry.ValidatePrimitiveDimensions before PrimitiveFactory creates a mesh. Then Engine.Gameplay.Scene.PrimitivePhysics.ValidateBodyDimensions checks the retained PrimitiveAsset before any optional CreateBody. The static marker is authored once, before BuildFrame consumes it; rendering floats never define its physics dimensions.

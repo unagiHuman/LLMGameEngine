@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
@@ -14,6 +15,46 @@ internal static class ApiIndex
     private sealed record Entry(string Assembly, string Namespace, string Type, string Kind, string Signature, string DocId, string Summary);
     private sealed record Guide(string[] Types, string[] Codes, string Example, string Note);
     private static readonly Guide[] Guides = [
+        new(["Engine.Gameplay.Scene.FreeCameraController", "Engine.Gameplay.Scene.CameraRigController", "Engine.Gameplay.SceneGraph"], [], "templates/scene-camera/README.md",
+            "The scene-camera template connects keyboard and pointer input to free or target-following cameras and moves an avatar through SceneGraph. Presentation transforms do not become physics state."),
+        new(["Engine.Rendering.Vulkan.AtmosphereSkyAuthoring", "Engine.Rendering.Vulkan.VolumeFogAuthoring", "Engine.Rendering.Vulkan.RenderAuthoringComposer"], [], "examples/outdoor-sky-fog/README.md",
+            "Compose sky and bounded fog before an explicitly selected tone map and exposure. The starter is a Windows Forward example, not a photorealistic or cross-target guarantee."),
+        new(["Engine.Gameplay.GameSmokeSession", "Engine.Gameplay.InputActionBinding"], ["GAME_RUN_KEYS"], "docs/window-input.md",
+            "The run wrapper rejected the smoke-key schedule: -Keys requires -Smoke and unique in-range frame/control entries. Use supported control names and a new smoke output; inspect the original error for the rejected entry."),
+        new(["Engine.Gameplay.GameHost", "Engine.Gameplay.GameFormat"], ["HOST_LAB_SAVE", "BAD_RESTORE_ACCEPTED", "FAILED_RESTORE_MUTATED"], "examples/state-checkpoint/README.md",
+            "The scene-host example rejected malformed checkpoint bytes, accepted a deliberately bad restore, or changed state after a rejected restore. Check format and hash, and retain the accepted state; the latter two indicate a failed self-test, not a successful restore."),
+        new(["Engine.Gameplay.GameFormat", "Engine.Gameplay.GameHost"], ["GAME_RUN_DOTNET", "GAME_RUN_BINDING", "GAME_RUN_PROFILE", "GAME_RUN_PRODUCT", "GAME_RUN_OUTPUT", "GAME_RUN_NAME"], "docs/getting-started.md",
+            "The SDK run wrapper rejected its host version, pinned SDK, template profile, product, output path or game name. Use the fixed SDK host and game binding, choose the supported template entry and a new nonoverlapping output, and rebuild when the product is missing or stale."),
+        new(["Engine.Gameplay.GameHost"], ["HOST_GAME_TICK", "HOST_GAME_CLOCKS"], "examples/state-checkpoint/README.md",
+            "The scene-host example observed an unexpected fixed-step tick or a display frame inconsistent with its game tick. Inspect the host's Step and display ordering instead of accepting mismatched state."),
+        new(["Engine.Platform.Windows.GameWindow"], ["MOUSE_LOOK_DID_NOT_ROTATE", "F10_EXIT_NOT_BOUND"], "docs/window-input.md",
+            "A template self-test did not observe the expected mouse-look or exit action. Inspect focus, pointer events and the relevant input binding; keep the failed test result."),
+        new(["Engine.Rendering.Vulkan.ForwardRenderer", "Engine.Rendering.Vulkan.ForwardWindowPresenter"], ["ORDINARY_IMAGE_TRANSFER", "OFFSCREEN_RESOURCES_RETAINED", "RESOURCE_RETAINED", "STATE_EXAMPLE_RESOURCES_RETAINED"], "examples/offscreen-capture/README.md",
+            "An example detected unexpected ordinary image transfer or retained renderer/presenter resources after disposal. Inspect its frame and native resource observations and dispose owned objects; do not ignore the failed check."),
+        new(["Engine.Gameplay.GameFormat"], ["OUTPUT_EXISTS"], "examples/offscreen-capture/README.md",
+            "The requested output path already exists or is not an empty output location. Choose a new output path and retain the accepted output."),
+        new(["Engine.Gameplay.SceneGraph", "Engine.Gameplay.GameFormat"], ["SCENE_GAME_CHECK"], "examples/state-checkpoint/README.md",
+            "The scene-game example's own state or scene self-check failed. Inspect the failing operation and preserve the previous state; this code alone does not identify a specific field."),
+        new(["Engine.Rendering.RenderSceneBuilder"], ["SCENE_BUILDER_OBJECT_ID"], "docs/api-authoring.md",
+            "An instance object ID is zero or already used. Assign a nonzero unique ID or use the typed primitive scene binding's assigned IDs, then validate the candidate."),
+        new(["Engine.Rendering.ForwardScene"], ["INSTANCE_INVALID"], "docs/api-authoring.md",
+            "A scene instance has an invalid identity, mesh/material reference or transform. Inspect the diagnostic's instance and reason, then correct the candidate without replacing the accepted scene."),
+        new(["Engine.Rendering.RenderingAuthoringCatalog"], ["API_FIND_EMPTY"], "docs/examples-by-purpose.md",
+            "The SDK lookup returned no matching type, member, category or indexed code. Narrow or correct the query and inspect actual suggestions; the authoring catalog is one discoverable starting point."),
+        new(["Engine.Rendering.ForwardCamera"], ["CAMERA_LIGHT_INVALID", "CAMERA_JITTER_INPUT"], "examples/moving-forward-shadow/README.md",
+            "Camera matrices, directions and lighting must be finite and valid; jitter is limited to one pixel in each axis. Rebuild the candidate with nonzero directions and values in the documented ranges, then validate it before use."),
+        new(["Engine.Rendering.RenderDirectionalShadow"], ["RENDER_SHADOW_LIGHT", "RENDER_SHADOW_SIZE", "RENDER_SHADOW_SAMPLING", "RENDER_SHADOW_FILTER"], "examples/moving-forward-shadow/README.md",
+            "A named shadow requires a shadow-casting directional light, a supported map size, bias and filter. Inspect the declaration's limits and correct the candidate rather than disabling validation."),
+        new(["Engine.Rendering.RenderDirectionalShadow"], ["RENDER_SHADOW_DIRECTION", "RENDER_SHADOW_PROJECTION", "RENDER_SHADOW_PROJECTION_DIRECTION"], "examples/moving-forward-shadow/README.md",
+            "Shadow direction must be normalized and the invertible projection's depth direction must match it. Recompute the light and projection together; retain the previous candidate if validation fails."),
+        new(["Engine.Rendering.RenderDirectionalShadow", "Engine.Rendering.RenderAuthoringPlan", "Engine.Rendering.RenderSceneFrame"], ["RENDER_SHADOW_VALUES_MODE", "RENDER_SHADOW_VALUES_LAYOUT", "RENDER_SHADOW_VALUES_BINDINGS"], "examples/moving-forward-shadow/README.md",
+            "Value updates require the existing shadow mode, layout and consistent bindings. A changed light direction changes layout: rebuild and validate a complete candidate instead of applying a values-only update."),
+        new(["Engine.Assets.WindowsTextRasterizer", "Engine.Assets.TextCookOptions"], ["TEXT_STRING", "TEXT_FONT_FAMILY_NOT_FOUND", "TEXT_LINE_LIMIT"], "examples/small-text/README.md",
+            "Text must satisfy the input and line limits, and the chosen font family must exist on the Windows host. Check the text and installed family, then measure and cook a valid candidate."),
+        new(["Engine.Rendering.MaterialShaderAuthoring", "Engine.Rendering.MaterialProgramBinding"], ["MATERIAL_UNIFORM_TYPE", "MATERIAL_UNIFORM_CAPACITY", "MATERIAL_RESOURCE_UNSUPPORTED", "MATERIAL_TEXTURE_COLOR_SPACE"], "docs/api-authoring.md",
+            "The declared material uniform or resource does not match the binding, supported kind, capacity or color space. Compare declarations and typed bindings, correct the candidate, and preserve the accepted material."),
+        new(["Engine.Gameplay.SceneGraph"], ["SCENE_NODE_DUPLICATE", "SCENE_NODE_MISSING", "SCENE_PARENT_SINGULAR"], "examples/state-checkpoint/README.md",
+            "Scene node IDs must be unique and present; reparenting also requires an invertible parent transform. Inspect the candidate IDs and transform before applying a scene change."),
         new(["Engine.Rendering.ToneMapOperator", "Engine.Rendering.RenderToneMapping", "Engine.Rendering.RenderAuthoringBuilder", "Engine.Rendering.Vulkan.RenderAuthoringComposer", "Engine.Rendering.Vulkan.RenderTargetCompositionBuilder"], ["TONEMAP_OPERATOR_UNSUPPORTED", "TONEMAP_EXPOSURE_RANGE", "TONEMAP_PROFILE_DECLARATION"],
             "examples/tonemap/README.md", "TONEMAP_OPERATOR_UNSUPPORTED means the requested operator is unknown or unsupported: use the declared Reinhard or ACES filmic operator. Exposure must be finite and within the profile's range; direct ACES input is already exposed."),
         new(["Engine.Rendering.ShaderExpressionCompiler","Engine.Rendering.ShaderAuthoringInspection"], ["SHADER_NATIVE_EXPRESSION", "SHADER_NATIVE_DECLARATION", "SHADER_NATIVE_BOUNDS", "SHADER_EXPRESSION_SYNTAX", "SHADER_EXPRESSION_SYMBOL", "SHADER_EXPRESSION_TYPE"],
@@ -119,6 +160,7 @@ internal static class ApiIndex
             json.WriteEndArray(); json.WriteStartArray("templatePaths"); foreach(var path in templatePaths)json.WriteStringValue(path); json.WriteEndArray();
             json.WriteEndObject();
         }
+        WriteSearchIndex(output, entries, templatePaths);
         var md = new StringBuilder("# Public API index\n\n[Start here](getting-started.md). Search a type, member or diagnostic code. Exact assembly paths identify runtime variants; profiles.json maps templates to these assemblies. Inherited members are listed on their declaring type. Empty summaries mean no XML comment exists.\n");
         md.AppendLine("\n## Authoring examples and diagnostics\n\n- [Same Step → display / Inspect / Save / Load](../examples/state-checkpoint/README.md)\n- Existing templates: scene-spawn-wave (Spawn / Wave), scene-physics2d and physics-walk (Character), scene-camera (Camera). Exact profiles: [profiles.json](profiles.json).\n- [Capture extents, factory and PipelineFrameCapture members](getting-started.md#capture-extents-and-return-values)\n- [Smoke key list, InputActionBinding mapping and window-free capture](getting-started.md#smoke-keys-and-failures)\n- [Text / input diagnostics, physics profile limits, renderer construction and scene ids](getting-started.md). Search Held → InputActionState.Active; there is no Held member.\n");
         foreach (var category in entries.GroupBy(e => Category(e.Type)).OrderBy(g => g.Key, StringComparer.Ordinal))
@@ -143,6 +185,45 @@ internal static class ApiIndex
             string current=File.ReadAllText(readme); int at=current.IndexOf("\n## Exact template paths",StringComparison.Ordinal);
             File.WriteAllText(readme,(at<0?current:current[..at])+templateList);
         }
+    }
+    // The complete v1 index remains authoritative for existing consumers. Search shards
+    // are generated from exactly the same entries, preserving every row and type-local order.
+    private static void WriteSearchIndex(string output, List<Entry> entries, string[] templatePaths)
+    {
+        const int count=256;
+        static int Shard(string type)=>SHA256.HashData(Encoding.UTF8.GetBytes(type))[0];
+        string directory=Path.Combine(output,"api-search");Directory.CreateDirectory(directory);
+        var buckets=Enumerable.Range(0,count).Select(_=>new List<Entry>()).ToArray();
+        var shards=new Dictionary<string,int>(StringComparer.Ordinal);
+        foreach(var e in entries)
+        {
+            if(!shards.TryGetValue(e.Type,out int shard)) shards.Add(e.Type,shard=Shard(e.Type));
+            buckets[shard].Add(e);
+        }
+        for(int shard=0;shard<count;shard++)
+        {
+            using var stream=File.Create(Path.Combine(directory,$"entries-{shard:D3}.json"));
+            using var json=new Utf8JsonWriter(stream);json.WriteStartArray();
+            foreach(var e in buckets[shard])
+            {
+                json.WriteStartObject();json.WriteString("assembly",e.Assembly);json.WriteString("namespace",e.Namespace);
+                json.WriteString("type",e.Type);json.WriteString("category",Category(e.Type));json.WriteString("kind",e.Kind);
+                json.WriteString("signature",e.Signature);json.WriteString("docId",e.DocId);json.WriteString("summary",e.Summary);json.WriteEndObject();
+            }
+            json.WriteEndArray();
+        }
+        using var lookupStream=File.Create(Path.Combine(directory,"lookup.json"));
+        using var lookup=new Utf8JsonWriter(lookupStream);lookup.WriteStartObject();lookup.WriteNumber("schemaVersion",1);lookup.WriteNumber("shardCount",count);
+        lookup.WriteStartArray("types");foreach(string type in entries.Select(e=>e.Type).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {lookup.WriteStartObject();lookup.WriteString("type",type);lookup.WriteString("category",Category(type));lookup.WriteNumber("shard",Shard(type));lookup.WriteEndObject();}lookup.WriteEndArray();
+        lookup.WriteStartArray("guides");foreach(var guide in Guides)
+        {lookup.WriteStartObject();lookup.WriteStartArray("types");foreach(var type in guide.Types)lookup.WriteStringValue(type);lookup.WriteEndArray();lookup.WriteStartArray("codes");foreach(var code in guide.Codes)lookup.WriteStringValue(code);lookup.WriteEndArray();lookup.WriteString("example",guide.Example);lookup.WriteString("note",guide.Note);lookup.WriteEndObject();}lookup.WriteEndArray();
+        lookup.WriteStartArray("templatePaths");foreach(var path in templatePaths)lookup.WriteStringValue(path);lookup.WriteEndArray();lookup.WriteEndObject();
+        using var memberStream=File.Create(Path.Combine(directory,"members.json"));
+        using var members=new Utf8JsonWriter(memberStream);members.WriteStartArray();
+        foreach(var group in entries.GroupBy(e=>e.Type,StringComparer.Ordinal).OrderBy(g=>g.Key,StringComparer.Ordinal))
+        {members.WriteStartObject();members.WriteString("type",group.Key);members.WriteStartArray("signatures");foreach(string signature in group.Select(e=>e.Signature).Distinct(StringComparer.Ordinal))members.WriteStringValue(signature);members.WriteEndArray();members.WriteEndObject();}
+        members.WriteEndArray();
     }
     private static string Category(string type) =>
         type.Contains("Input", StringComparison.Ordinal) ? "Input" :
