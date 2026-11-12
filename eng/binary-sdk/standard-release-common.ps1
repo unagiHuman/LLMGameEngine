@@ -78,10 +78,10 @@ function Invoke-StandardRun([string]$Exe,[string]$Product,[string[]]$Arguments,[
         $psi.Environment['LLM_GAME_SCRIPT_FRAMES']=[string]$InputConfig.frames;$psi.Environment['LLM_GAME_SCRIPT_GATE']=$Prefix+'.gate'
         $psi.Environment['LLM_GAME_SCRIPT_RECEIPT']=$Prefix+'.inspect.json';$psi.Environment['LLM_GAME_SCRIPT_READY']=$Prefix+'.gate.ready'
     }
-    $process=[Diagnostics.Process]::Start($psi);$out=$process.StandardOutput.ReadToEndAsync();$err=$process.StandardError.ReadToEndAsync()
+    $elapsed=[Diagnostics.Stopwatch]::StartNew();$process=[Diagnostics.Process]::Start($psi);$out=$process.StandardOutput.ReadToEndAsync();$err=$process.StandardError.ReadToEndAsync()
     if($InputConfig){try{Invoke-WindowInputScript $process $inputScript ($Prefix+'.gate')|Out-Null}catch{if(-not $process.HasExited){$process.Kill($true);$process.WaitForExit()};throw 'DISTRIBUTION_INPUT_FAILED'}}
     if(-not $process.WaitForExit(600000)){$process.Kill($true);$process.WaitForExit();throw 'DISTRIBUTION_RUN_TIMEOUT'}
-    $process.WaitForExit();$code=$process.ExitCode;$stdout=$out.GetAwaiter().GetResult();$stderr=$err.GetAwaiter().GetResult();$process.Dispose()
+    $process.WaitForExit();$elapsed.Stop();$code=$process.ExitCode;$stdout=$out.GetAwaiter().GetResult();$stderr=$err.GetAwaiter().GetResult();$process.Dispose()
     [IO.File]::WriteAllText($Prefix+'.stdout.log',$stdout);[IO.File]::WriteAllText($Prefix+'.stderr.log',$stderr)
     if($code -ne 0){throw "DISTRIBUTION_RUN_FAILED: exit=$code"}
     $inspect=$null
@@ -95,7 +95,7 @@ function Invoke-StandardRun([string]$Exe,[string]$Product,[string[]]$Arguments,[
     if(-not(Test-Path -LiteralPath $receipt -PathType Leaf)){throw 'DISTRIBUTION_RESOURCE_CHECK: missing owner receipt'}
     try{$resources=Get-Content -LiteralPath $receipt -Raw|ConvertFrom-Json}catch{throw 'DISTRIBUTION_RESOURCE_CHECK: invalid owner receipt'}
     if($resources.schemaVersion -ne 1 -or $resources.rendererCreated -lt 1 -or $resources.rendererLive -ne 0 -or $resources.presenterLive -ne 0 -or $resources.failures -ne 0){throw 'DISTRIBUTION_RESOURCE_CHECK: owner resources retained'}
-    return [pscustomobject]@{stdout=$stdout;stderr=$stderr;resources=$resources;input=$inspect}
+    return [pscustomobject]@{stdout=$stdout;stderr=$stderr;resources=$resources;input=$inspect;wallSeconds=$elapsed.Elapsed.TotalSeconds}
 }
 function Assert-StandardImage([string]$Path,[string]$Extension){
     if(-not(Test-Path -LiteralPath $Path -PathType Leaf)){throw 'DISTRIBUTION_CAPTURE_FAILED: missing image'}

@@ -6,4 +6,5 @@ if($Mode -eq 'fatal'){[Console]::Error.WriteLine('FATAL: fixture')}
 if($Mode -eq 'vulkan'){[Console]::Error.WriteLine('vkCreateDevice failed: fixture')}
 if($Mode -eq 'lost'){[Console]::Error.WriteLine('DeviceLost: fixture')}
 if($Mode -eq 'shader'){[Console]::Error.WriteLine('shader compilation error: fixture')}
+if(-not $Image -and $Mode -notin @('nostats','shortstats')){Start-Sleep -Seconds 3}
 if($Mode -ne 'nostats'){'DISTRIBUTION_STATS frames=120 seconds=3.000 meanMs=20.000 p95Ms=25.000'}
