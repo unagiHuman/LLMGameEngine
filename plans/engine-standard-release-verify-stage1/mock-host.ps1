@@ -1,0 +1,6 @@
+param([string]$Mode,[string]$Image)
+if($Image -and $Mode -ne 'noimage'){$header=[Text.Encoding]::ASCII.GetBytes("P6`n1 1`n255`n");[IO.File]::WriteAllBytes($Image,[byte[]]($header+[byte[]](1,2,3)))}
+if($Mode -eq 'mutateExtract' -and (Get-Location).Path -match 'extracted product') { [IO.File]::AppendAllText((Join-Path (Get-Location) 'marker.dat'),'!') }
+if($Mode -ne 'missing'){[IO.File]::WriteAllText($env:ENGINE_DISTRIBUTION_RESOURCE_RECEIPT,'{"schemaVersion":1,"rendererCreated":1,"rendererLive":0,"presenterCreated":1,"presenterLive":0,"failures":0}')}
+if($Mode -eq 'fatal'){[Console]::Error.WriteLine('FATAL: fixture')}
+if($Mode -ne 'nostats'){'DISTRIBUTION_STATS frames=120 seconds=3.000 meanMs=20.000 p95Ms=25.000'}

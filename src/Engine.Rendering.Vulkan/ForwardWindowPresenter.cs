@@ -39,8 +39,9 @@ public sealed class ForwardWindowPresenter : IDisposable
     private readonly SharedGpuPresenter presenter;
     private long sequence;
     private bool disposed;
+    private readonly bool distributionAuditRegistered;
     internal ForwardWindowPresenter(ForwardRenderer renderer, SharedGpuPresenter presenter)
-    { this.renderer = renderer; this.presenter = presenter; }
+    { this.renderer = renderer; this.presenter = presenter; distributionAuditRegistered=DistributionResourceAudit.Enabled; if(distributionAuditRegistered) DistributionResourceAudit.PresenterStarted(); }
     public SharedGpuPresentObservation Present(RenderSceneFrame frame, string sceneId, bool captureDiagnostic = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -66,5 +67,6 @@ public sealed class ForwardWindowPresenter : IDisposable
     {
         if (disposed) return;
         presenter.Dispose(); renderer.DisconnectGpuSharing(); disposed = true;
+        if(distributionAuditRegistered){var audit=presenter.Resources();DistributionResourceAudit.PresenterFinished(audit.Live,audit.AllocationBytes,audit.NtHandlesOpened,audit.NtHandlesClosed);}
     }
 }

@@ -1,0 +1,38 @@
+using System.Globalization;
+using System.Text;
+
+namespace Engine.Rendering.Vulkan;
+
+// Opt-in process receipt for standard distribution verification. This tracks only
+// these engine owners, not arbitrary game allocations or third-party GPU objects.
+internal static class DistributionResourceAudit
+{
+    private static readonly string? PathName = Environment.GetEnvironmentVariable("ENGINE_DISTRIBUTION_RESOURCE_RECEIPT");
+    private static readonly object Gate = new();
+    private static long rendererCreated, rendererLive, presenterCreated, presenterLive, failures;
+    static DistributionResourceAudit()
+    {
+        if (!string.IsNullOrWhiteSpace(PathName)) AppDomain.CurrentDomain.ProcessExit += (_, _) => WriteReceipt();
+    }
+    internal static bool Enabled => !string.IsNullOrWhiteSpace(PathName);
+    internal static void RendererStarted() { if (!Enabled) return; lock (Gate) { rendererCreated++; rendererLive++; } }
+    internal static void PresenterStarted() { if (!Enabled) return; lock (Gate) { presenterCreated++; presenterLive++; } }
+    internal static void RendererFinished(long live, long bytes)
+    { if (!Enabled) return; lock (Gate) { if (live != 0 || bytes != 0) failures++; rendererLive--; } }
+    internal static void PresenterFinished(long live, long bytes, long opened, long closed)
+    { if (!Enabled) return; lock (Gate) { if (live != 0 || bytes != 0 || opened != closed) failures++; presenterLive--; } }
+    private static void WriteReceipt()
+    {
+        if (!Enabled) return;
+        try
+        {
+            lock (Gate)
+            {
+                string json=FormattableString.Invariant($"{{\"schemaVersion\":1,\"rendererCreated\":{rendererCreated},\"rendererLive\":{rendererLive},\"presenterCreated\":{presenterCreated},\"presenterLive\":{presenterLive},\"failures\":{failures}}}");
+                using var file=new FileStream(PathName!,FileMode.CreateNew,FileAccess.Write,FileShare.Read);
+                file.Write(Encoding.UTF8.GetBytes(json));
+            }
+        }
+        catch (Exception) { /* The verifier rejects an absent or invalid receipt. */ }
+    }
+}
