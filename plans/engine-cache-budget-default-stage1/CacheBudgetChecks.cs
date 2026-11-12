@@ -17,6 +17,16 @@ static class CacheBudgetChecks
         var type=typeof(ShaderDevelopmentCooker);
         var select=type.GetMethod("ProductCacheFileBytes",BindingFlags.NonPublic|BindingFlags.Instance)!;
         var publish=type.GetMethod("PublishProductPersistent",BindingFlags.NonPublic|BindingFlags.Instance)!;
+        if(args.Length>2 && args[2]=="cap")
+        {
+            using var capOwner=new ShaderDevelopmentCooker(sdk,Path.Combine(root,"cap-out"),Path.Combine(root,"cap-cache"));
+            var huge=new Dictionary<string,byte[]>{{"post.comp.spv",new byte[33554433]},{"package.json",[123,125]}};
+            var previousError=Console.Error;using var captured=new StringWriter();Console.SetError(captured);
+            try {publish.Invoke(capOwner,["post",new string('e',64),huge,33554432]);publish.Invoke(capOwner,["post",new string('f',64),huge,33554432]);}
+            finally {Console.SetError(previousError);}
+            Check(capOwner.PersistentCacheOversizeWrites==2&&captured.ToString().Split("AUTHORING_PERSISTENT_CACHE_FILE_LIMIT").Length-1==1,"cap notice once");
+            Console.WriteLine("PASS synthetic 33554433-byte file exceeds 33554432 cap; publication skipped; notice once");return;
+        }
         int Limit(ShaderDevelopmentCooker owner,params ShaderProgram[] p)=>(int)select.Invoke(owner,[p])!;
         var legacy=Program(ShaderCapacity.Standard); var device=Program(ShaderCapacity.DeviceBudget);
         var tiny=Program(ShaderCapacity.DeviceBudget,1200000);
@@ -24,6 +34,8 @@ static class CacheBudgetChecks
         using var owner=new ShaderDevelopmentCooker(sdk,Path.Combine(root,"out"),Path.Combine(root,"cache"));
         Check(Limit(owner,legacy)==1048576,"legacy"); Check(Limit(owner,device)==2097152,"device"); Check(Limit(owner,tiny)==1200000,"device custom");
         var explicitBudget=new ShaderCookCacheBudget(1048576,b.EntryBytes,b.MemoryBytes,b.PersistentBytes,b.MemoryEntries,b.PersistentEntries);
+        try { _=new ShaderCookCacheBudget(0,b.EntryBytes,b.MemoryBytes,b.PersistentBytes,b.MemoryEntries,b.PersistentEntries);throw new Exception("invalid budget accepted"); }
+        catch(RenderContractException e) when(e.Code=="AUTHORING_CACHE_BUDGET_POLICY") { }
         using var explicitOwner=new ShaderDevelopmentCooker(sdk,Path.Combine(root,"out-explicit"),Path.Combine(root,"cache-explicit"),ShaderCookReflectionEncoding.CompilerJson,explicitBudget);
         Check(Limit(explicitOwner,device)==1048576,"explicit wins");
         string key=new string('a',64);
