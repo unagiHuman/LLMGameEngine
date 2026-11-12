@@ -1,0 +1,258 @@
+[
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-authoring.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-authoring.mjs",
+      "web/browser-surface/engine/webgpu-authoring.mjs"
+    ],
+    "sha256": "4d75b7515aa530f17d82ecc5bb0d16d079192caad5330e456ea55bb9daacf08c"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-color-frame.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-color-frame.mjs",
+      "web/browser-surface/engine/webgpu-color-frame.mjs"
+    ],
+    "sha256": "bc3c6eb88a339ca1cb74e7e2be0b1699695bb2f9c7b1214c1e0b9d7c354c1548"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-compute-reuse.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-compute-reuse.mjs",
+      "web/browser-surface/engine/webgpu-compute-reuse.mjs"
+    ],
+    "sha256": "927898d36850a7d498f182d266a1fdbb5675861449c570244783c37cf806931e"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-cubes.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-cubes.mjs",
+      "web/browser-surface/engine/webgpu-cubes.mjs"
+    ],
+    "sha256": "635ccbec46b19edfadfcdfa81cd9bedecfce3e8a2930cff7532ec552d16a06e6"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-fixed-field-lod.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-fixed-field-lod.mjs",
+      "web/browser-surface/engine/webgpu-fixed-field-lod.mjs"
+    ],
+    "sha256": "d3ad39d112d08a6e2244add4848346e3f437d7ba4e311199615d26e3a59aea64"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-forward-host.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-forward-host.mjs",
+      "web/browser-surface/engine/webgpu-forward-host.mjs"
+    ],
+    "sha256": "a18cfc8aa1ce20d0d4ef2686a160fd5d152ef60d8b24bfb8a9b035c03ff3cef0"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-frame-preparation.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-frame-preparation.mjs",
+      "web/browser-surface/engine/webgpu-frame-preparation.mjs"
+    ],
+    "sha256": "71ded0d7dd337123ea8959779d5574aa3000f391d4d04465ae1aa389a8d6b804"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-frustum-culling.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-frustum-culling.mjs",
+      "web/browser-surface/engine/webgpu-frustum-culling.mjs"
+    ],
+    "sha256": "bbe97d6cca33f270cdfa6d809fbb2d34ffa329e1f32251d1c33ece1ed326e860"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-gbuffer.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-gbuffer.mjs",
+      "web/browser-surface/engine/webgpu-gbuffer.mjs"
+    ],
+    "sha256": "3979740c4374fc6b47899de2feffc90fcf97788577713e2a12402a05e583f790"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-geometry-distance-lod.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-geometry-distance-lod.mjs",
+      "web/browser-surface/engine/webgpu-geometry-distance-lod.mjs"
+    ],
+    "sha256": "f5a98b9b1933789bfa1447721c02a102fb0a9de1db97aab9e2bd065d3211444a"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-geometry-topology-lod.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-geometry-topology-lod.mjs",
+      "web/browser-surface/engine/webgpu-geometry-topology-lod.mjs"
+    ],
+    "sha256": "f6953baf13baff8d1bf305e9da9233549722f579da02d4e279ec0016513d9765"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-geometry-topology-runtime.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-geometry-topology-runtime.mjs",
+      "web/browser-surface/engine/webgpu-geometry-topology-runtime.mjs"
+    ],
+    "sha256": "afd317603bbbee7e75b37eed6a53dbdbd0767493eb25380a4cce27bbd3be22d0"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-grass-population.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-grass-population.mjs",
+      "web/browser-surface/engine/webgpu-grass-population.mjs"
+    ],
+    "sha256": "10e1e9e4887b1155c73cb9762c5fa66613574ffb4ab7ad7d255b90beda26996c"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-history-copy-reuse.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-history-copy-reuse.mjs",
+      "web/browser-surface/engine/webgpu-history-copy-reuse.mjs"
+    ],
+    "sha256": "8e4b57af843b10de6da832857665a227cfd24e3e651e91f0f84365977f2f9ccd"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-layer-raster-reuse.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-layer-raster-reuse.mjs",
+      "web/browser-surface/engine/webgpu-layer-raster-reuse.mjs"
+    ],
+    "sha256": "e9bbe159cd85253bd183b9ef5ae37bb36c62fe9d02e3883536ce32d7eee2a3de"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-layers.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-layers.mjs",
+      "web/browser-surface/engine/webgpu-layers.mjs"
+    ],
+    "sha256": "f00d085dc8af23f51d681fbc72bb39c81a82f72311830022b10addd8384fbdf0"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-lighting.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-lighting.mjs",
+      "web/browser-surface/engine/webgpu-lighting.mjs"
+    ],
+    "sha256": "5282be1b7d7de1ec6387229505b01c6152be259c7aeac64bf6a92bc05331fde8"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-lod-crossfade.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-lod-crossfade.mjs",
+      "web/browser-surface/engine/webgpu-lod-crossfade.mjs"
+    ],
+    "sha256": "0a16c592238bc057a88ebed8adfcc23c17457db083f1f051202f2ce9183c297e"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-measurement.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-measurement.mjs",
+      "web/browser-surface/engine/webgpu-measurement.mjs"
+    ],
+    "sha256": "f6c9b88ad6934f38a94e0f683555774b107a20cd5a3bf69fae2f3a2b478b06f6"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-motion.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-motion.mjs",
+      "web/browser-surface/engine/webgpu-motion.mjs"
+    ],
+    "sha256": "489d784295e94a41aa7da5f1c880934d76094f17ffcf9e76e2703527f231b5b9"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-preparation.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-preparation.mjs",
+      "web/browser-surface/engine/webgpu-preparation.mjs"
+    ],
+    "sha256": "261d17f3de9e69a70aee09f1d6abf47e728b5a2ac247efaddd655a9f439fcf8b"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-renderer.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-renderer.mjs",
+      "web/browser-surface/engine/webgpu-renderer.mjs"
+    ],
+    "sha256": "093ad90fd38c369ac12b88baa90e837978a4ef3bd704db98d0d6d1d750909a4d"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-resources.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-resources.mjs",
+      "web/browser-surface/engine/webgpu-resources.mjs"
+    ],
+    "sha256": "59c0e191328723f7e4f9a3db113899c1872051aa3585f84ee5f13081948af963"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-scene.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-scene.mjs",
+      "web/browser-surface/engine/webgpu-scene.mjs"
+    ],
+    "sha256": "fa44696aa5f5e2bcf4d0fa29b68cd848368c8efef9dac5c21876f3277a780acb"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-screen-tiles.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-screen-tiles.mjs",
+      "web/browser-surface/engine/webgpu-screen-tiles.mjs"
+    ],
+    "sha256": "db2a4b5bf215407c2d005b4075bf0279401331bcf6e72c1bf221184a09cf668e"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-shadows.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-shadows.mjs",
+      "web/browser-surface/engine/webgpu-shadows.mjs"
+    ],
+    "sha256": "fbc59df2a155e7cb951bc7ff68515e428ad035bb9ef557ce7cb7f1771f594385"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-sorted-alpha.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-sorted-alpha.mjs",
+      "web/browser-surface/engine/webgpu-sorted-alpha.mjs"
+    ],
+    "sha256": "c50e89c553edd56a037d13bb43e0285d0468fe147b4fa3ee5a33db1e0d524213"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-temporal-compute.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-temporal-compute.mjs",
+      "web/browser-surface/engine/webgpu-temporal-compute.mjs"
+    ],
+    "sha256": "c8d1c1a8a654a4a325502a8a943ba2144e61c5cf20bace5953efd8fcceeb515c"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-temporal-runtime.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-temporal-runtime.mjs",
+      "web/browser-surface/engine/webgpu-temporal-runtime.mjs"
+    ],
+    "sha256": "5183517322dbd229e4119092426c852664f1f9e7de0b40b9a2fb40b26de5ddb1"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-transient-allocation.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-transient-allocation.mjs",
+      "web/browser-surface/engine/webgpu-transient-allocation.mjs"
+    ],
+    "sha256": "881b9db1c8cbdf1638df8ef78bf93a301e23976150fda42e117a6ee1f59beb47"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-uniform-preparation.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-uniform-preparation.mjs",
+      "web/browser-surface/engine/webgpu-uniform-preparation.mjs"
+    ],
+    "sha256": "99f62a9b8488eadcd657b846e8322bcfbe7b4385fb0c76246161d4fed735655a"
+  },
+  {
+    "source": "src/Engine.Rendering.WebGpu/webgpu-view.mjs",
+    "sdkPaths": [
+      "web/browser-scene/engine/webgpu-view.mjs",
+      "web/browser-surface/engine/webgpu-view.mjs"
+    ],
+    "sha256": "7f8d755de4d72b5adbda40498cc4e00d310bfb992be8d7a40907ff0fc59272b5"
+  }
+]

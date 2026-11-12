@@ -95,3 +95,5 @@ AGENTS.md から原文の段落を移動。日付の新しい順（同日は元�
 2026-10-26: [LLM burden v3](../engine-llm-burden-v3-progress.md) started from ff95dcb; local physics diagnostics and tuning guide. See report for measured checks.
 
 2026-10-26: [LLM burden v3](../engine-llm-burden-v3-progress.md) items1–7 implemented: physics local diagnostics/production-Step preview, pinned SDK locator/candidate search, minimum-font canvas advice, staged run receipts, 6899-byte short reference and existing preflight at authoring boundaries. Physics owner retention/direct-Step equality, Text50/native GPU images, launcher7 isolated paths, checkpoint14/Window16 passed. Final SDK identity and published consumer Build/GPU evidence are linked in the dedicated report. LLM evaluation and all-target/performance acceptance remain unmeasured.
+
+2026-11-13: 第3回統合 S3 は API・診断発見性の `89fd6c3` までを対象とする。統合・検証・公開と残件は共通 root の `artifacts/engine-round3-integration/S3/report.md` を参照。

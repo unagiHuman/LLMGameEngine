@@ -10,6 +10,10 @@ skeleton 区切り 1b の実 GPU 20 回回収・画像一致と private SDK の 
 
 `codex/cache-budget-default` の `4f89a9e` までを統合。旧形式の 1 MiB、明示 C#／flow 予算の優先、既存の entry／総量・件数と hash 照合を保ち、DeviceBudget の製品は製品予算に合わせる。S1 の単一 Build 診断と skeleton Reload も維持する。統合・確認・公開の結果と未確認は共通 root の `artifacts/engine-round3-integration/S2/report.md` を参照。
 
+## 区切り S3
+
+`codex/api-discovery` の `89fd6c3` までを隔離統合。完全な API 索引を残した分割検索、診断の棚卸し・案内、屋外と既存作例への入口が対象。統合・確認・公開の実行結果は共通 root の `artifacts/engine-round3-integration/S3/report.md` を参照する。
+
 ## Backlog
 
 - skeleton のプロセス交換中に届く入力は失われる。
@@ -19,3 +23,7 @@ skeleton 区切り 1b の実 GPU 20 回回収・画像一致と private SDK の 
 - 32 MiB を超える実製品の Cook は未確認。現行 API の製品入力予算は最大 2 MiB。
 - 旧 SDK 比較の `UiCanvas` 署名差、formal 負例の既知失敗と、B 独自 host の実製品確認を別途扱う。
 - 単一実行のコンパイラ候補は対象コード・標準出力の形式に限定。独自 logger／別 locale の対象範囲や、MSBuild に project 単位の構造化診断を安全に接続する方法は継続検討。
+
+- named shadow の方向を光・影・依存値の一括候補として値更新する方式は未実装。
+- 作者向け未登録の静的診断候補 5,264 件を継続。
+- 屋外作例の画質は未受理。
