@@ -36,6 +36,7 @@ internal static partial class Program
 
     private static void RenderSceneFramePreparationCpuChecks()
     {
+        ConservativeBoundsProofChecks();
         string hash=new('a',64);var template=Input(hash);
         var mesh=ForwardGeometry.Quad("quad");var material=template.Scene.Materials[0] with{Id="plane",BaseColorSrgbRgba=[255,255,255,255]};
         var builder=new RenderSceneBuilder().AddMesh(mesh).AddMaterial(material)
@@ -99,7 +100,7 @@ internal static partial class Program
                     bool reuse=!legacy&&expectReuse;
                     Check("builder-receipt-"+name+"-"+legacy,after.VertexScans-before.VertexScans==(reuse?0:1)
                         &&after.VertexScanReuses-before.VertexScanReuses==(reuse?1:0)&&after.CachedInstances==(legacy?0:1),
-                        "Reuse requires exact private Mesh, World and Camera dependencies.");
+                        "Reuse requires exact private Mesh and World plus exact Camera dependencies or a conservative current-camera bound.");
                 }
                 Step("same-values",()=>{builder.SetTransform("instance",Matrix4x4.Identity);builder.SetCamera("view",template.Scene.Camera);},true);
                 Environment.SetEnvironmentVariable(variable,legacy?null:"1");
@@ -109,15 +110,15 @@ internal static partial class Program
                 var camera=template.Scene.Camera;
                 Step("world",()=>builder.SetTransform("instance",Matrix4x4.CreateTranslation(.01f,0,0)),false);
                 var vp=camera.ViewProjection;vp.M41+=.01f;camera=camera with{ViewProjection=vp};
-                Step("view-projection",()=>builder.SetCamera("view",camera),false);
+                Step("view-projection",()=>builder.SetCamera("view",camera),true);
                 var light=camera.LightViewProjection;light.M41+=.02f;camera=camera with{LightViewProjection=light};
-                Step("light-projection",()=>builder.SetCamera("view",camera),false);
+                Step("light-projection",()=>builder.SetCamera("view",camera),true);
                 camera=camera with{Eye=camera.Eye+new Vector3(.03f,0,0)};
-                Step("eye",()=>builder.SetCamera("view",camera),false);
+                Step("eye",()=>builder.SetCamera("view",camera),true);
                 camera=camera with{Orthographic=!camera.Orthographic};
-                Step("orthographic",()=>builder.SetCamera("view",camera),false);
+                Step("orthographic",()=>builder.SetCamera("view",camera),true);
                 camera=camera with{Eye=new(camera.Eye.X,BitConverter.Int32BitsToSingle(unchecked((int)0x80000000)),camera.Eye.Z)};
-                Step("signed-zero",()=>builder.SetCamera("view",camera),false);
+                Step("signed-zero",()=>builder.SetCamera("view",camera),true);
                 Step("material-values",()=>builder.SetMaterialValues("plane",new(.4f,.6f,.8f,1),.35f,.3f),true);
                 var replacement=ForwardGeometry.Quad("quad");var vertex=replacement.Vertices[0];vertex.Position.X+=.08f;replacement.Vertices[0]=vertex;
                 Step("private-mesh-replacement",()=>builder.SetGeometry("quad",replacement),false);

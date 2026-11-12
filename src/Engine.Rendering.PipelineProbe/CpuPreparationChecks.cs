@@ -120,6 +120,25 @@ internal static partial class Program
                             Check("vertex-receipt-camera-changed-"+c,VertexReceiptScans(renderer)>scans,
                                 "Changed eye, raster/light matrix or orthographic flag runs the original per-vertex loop.");
                         }
+                        var translated=input with{Scene=input.Scene with{Instances=input.Scene.Instances.Select((item,i)=>
+                            item with{World=Matrix4x4.CreateTranslation(i*.25f,0,0)}).ToArray()}};
+                        ValidateIsolatedVertices(renderer,translated);
+                        var moved=translated with{Scene=translated.Scene with{Camera=translated.Scene.Camera with
+                            {Eye=translated.Scene.Camera.Eye+new Vector3(.01f,0,0)}}};
+                        long boundReuses=VertexReceiptReuses(renderer),boundScans=VertexReceiptScans(renderer);
+                        ValidateIsolatedVertices(renderer,moved);
+                        Check("vertex-receipt-bounds-camera",VertexReceiptReuses(renderer)-boundReuses==translated.Scene.Instances.Length
+                            &&VertexReceiptScans(renderer)==boundScans,
+                            "The private isolated renderer proves a changed Camera using exact prior vertex bytes and World.");
+                        var invalidCamera=moved with{Scene=moved.Scene with{Camera=moved.Scene.Camera with{Eye=new(float.NaN,0,0)}}};
+                        string expected="accepted",actual="accepted";
+                        try{ForwardFrameValidation.Validate(invalidCamera);}catch(RenderContractException e){expected=e.Code;}
+                        try{ValidateIsolatedVertices(renderer,invalidCamera);}catch(RenderContractException e){actual=e.Code;}
+                        Check("vertex-receipt-bounds-rejection",expected=="CAMERA_LIGHT_INVALID"&&actual==expected,
+                            "Non-finite camera input preserves the original diagnostic and cannot publish a candidate receipt.");
+                        boundReuses=VertexReceiptReuses(renderer);ValidateIsolatedVertices(renderer,moved);
+                        Check("vertex-receipt-bounds-rejection-retains",VertexReceiptReuses(renderer)>boundReuses,
+                            "A rejected camera retains the previous valid isolated receipt.");
                         // A default explicit DeviceBudget accepts this scene without changing any
                         // capacity. Private copies ensure this tool cannot mutate a saved receipt.
                         var privateScene=input.Scene with{Meshes=input.Scene.Meshes.Select(m=>m with

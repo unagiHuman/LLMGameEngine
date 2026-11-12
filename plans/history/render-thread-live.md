@@ -117,3 +117,5 @@ true NoProfile・Camera599変更、old/newの同seq8／600 Capture RGBA一致・
 2026-11-13：[1 frame の費用・区切り1](../engine-frame-cost-progress.md)。Sphereの完全一致生成と隔離deferred frameの頂点検査を限定再利用。球100のGPU1 loop平均は3組22.08〜23.58→17.02〜17.40 ms、Bの契約検査中央値は3.89〜4.57→1.38〜1.62 ms。指定画像、変更入力の再検査・失敗保持・資源回収、CoreCLR／NativeAOT・隔離SDKを確認。B p95の一部悪化、GPU負荷と60 FPS未達を維持。実測条件・失敗原本は共通rootの `artifacts/engine-frame-cost/stage1/report.md`。作業branchのみ、merge・push・SDK公開なし。
 
 2026-11-13：[1 frame の費用・区切り2](../engine-frame-cost-progress.md#区切り2-2026-11-13)。snapshotの事前頂点走査を除去し、変更Cameraも従来の全検査へ戻す。球100は平均短縮もp95の一部が悪化、共有400とBもtail悪化・60 FPS未達。指定hash、変更入力と失敗保持、資源回収、NativeAOT・隔離SDK・C#交換を確認。NsightはVulkan生成失敗でtrace未取得。測定条件・残件は共通rootの `artifacts/engine-frame-cost/stage2/report.md`。作業branchのみ、engine merge／push／SDK公開なし。
+
+- 2026-11-13：[1 frameの費用・区切り3](../engine-frame-cost-progress.md#区切り3-2026-11-13)。私有入力の保守的な上界証明と全頂点fallbackを追加。動くCameraの球100・Bは改善したが共有400のp95と静止Bのtailが悪化し、全frame 60 FPSは未受理。GPU／SDK確認と測定原本は専用報告参照。branchのみ、統合・公開なし。

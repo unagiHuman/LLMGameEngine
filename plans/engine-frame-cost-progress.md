@@ -85,3 +85,10 @@ CPU の sphere 回帰は既定・再利用・寸法／分割／ID変更・不正
 HUD4条件／Camera40 frameはGPU1／GPU2とも参照hash一致。新規game既定、tidal-cove、球100、B view1の指定hashも一致。CoreCLRのmoving-camera205／scene-frame115／CPU preparation76条件は実GPU付きで成功し、代表ownerの生成／破棄308／308・300／300・316／316、残0。隔離SDK `frame-cost-stage2-sdk-v2` は完全export成功し、その実DLLでも205／115／76条件とGPU資源回収が成功。NativeAOT game16 frame、`dev-game.ps1` のC#交換・旧process正常終了を確認。公開なし。
 
 NsightはBを一度起動したが `CreateInstance: ErrorOutOfHostMemory` でtargetが終了しtrace未取得。管理者権限の要否・原因は未特定で設定変更なし。暫定候補の内訳runはCPU監視障害で直前値不明、rawを保持。入力一致条件を修正した別の最終実装を測り、暫定値を置き換えず記録した。Camera移動時の性能、登録とrenderer準備の残費用、BのGPU詳細、他device／Targetと長期60 FPSはBacklog。作業branchへのcommitのみ、engine merge／push／SDK公開なし。
+## 区切り3（2026-11-13）
+
+既に成功した私有MeshとWorldのreceiptに保守的な座標上界を持たせ、Camera変更時、同一入力の証明とfloat演算の安全余裕が成立する場合だけ従来の頂点走査を省く。変更・非identity法線行列・境界近傍・証明不足では従来と同じ全検査と診断へ戻す。上限・予算・登録128、画像基準、B作者shader、GPU1／FIFO既定は変更しない。rendererの任意cache内の上界metadataは既存16 MiB枠内に計上する。
+
+極値2,400例のうち証明成立1,402例は全頂点検査と一致し、998例はfallback。source／隔離SDKの代表確認、GPU資源回収、NativeAOTとdev-game交換、代表画像hash・GPU1／GPU2移動を確認した。別trackのnode観測とCPU counter採取失敗を含む全実測は[区切り3報告](../artifacts/engine-frame-cost/stage3/report.md)に保持。
+
+動くCameraの球100は頂点loop平均3.109〜3.359→1.779〜1.843 ms、Bはframe平均28.25〜28.90→23.21〜24.36 msに短縮。ただし共有400のmoving p95と静止Bの平均・p95は各3組すべて悪化し、原因未確定。全48 runのp95は16.67 ms超で、全frame 60 FPSは未受理。再測定で置換していない。共有400と静止Bのtail原因調査と、進行したorigin/engineとの統合確認をBacklogとする。作業branchのみで、engineへのmerge・push・SDK公開なし。

@@ -58,7 +58,7 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder SetGeometry(string id, ForwardMesh value)
     {
         BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); ArgumentNullException.ThrowIfNull(value); value.Validate();
-        RequireMatchingId(id, value.Id); var previous=Find(meshes, id); var copy = CopyMesh(value);
+        RequireMatchingId(id, value.Id); var previous=Find(meshes, id); var copy = CopyMesh(value);ConservativeMeshProof.Attach(copy,null);
         meshes[id] = copy; InvalidateVertexReceipts(previous); meshValidationReceipts.Remove(previous); Changed(RenderSceneChangeImpact.Resources); return this;
     }
 

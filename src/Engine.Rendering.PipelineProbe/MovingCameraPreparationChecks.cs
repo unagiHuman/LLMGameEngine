@@ -35,6 +35,7 @@ internal static partial class Program
 
     private static void MovingCameraPreparationCpuChecks()
     {
+        ConservativeBoundsProofChecks();
         WithCameraValidationReuseChecks();
         RenderCopyValidationChecks();
         const string variable="ENGINE_RENDER_LEGACY_BUILDER_VALIDATION";string? previous=Environment.GetEnvironmentVariable(variable);
@@ -50,7 +51,7 @@ internal static partial class Program
                     =>builder.BuildFrame(binding??template.Binding,"view",shadowEnabled:false,directionalShadowSelectionCamera:selection);
                 var original=Frame();var source=original.ToForwardFrameInput();
                 string Outcome(Action action){try{action();return "accepted";}catch(RenderContractException error){return error.Code;}}
-                string CameraStep(string name,ForwardCamera next,bool accepted=true)
+                string CameraStep(string name,ForwardCamera next,bool expectedProof,bool accepted=true)
                 {
                     var before=builder.InspectValidation();builder.SetCamera("view",next);var actual=Outcome(()=>Frame());var after=builder.InspectValidation();
                     var oracle=source with{Scene=source.Scene with{Camera=next}};
@@ -59,10 +60,10 @@ internal static partial class Program
                         "Independent public full validation has the same acceptance and exact diagnostic: "+expected+".");
                     if(!legacy)
                     {
-                        Check("moving-camera-proof-"+name,after.CameraHeadroomReuses-before.CameraHeadroomReuses==0
-                            &&after.CameraHeadroomFallbacks-before.CameraHeadroomFallbacks==1
-                            &&after.VertexScans-before.VertexScans==1,
-                            "Every changed Camera executes the original complete vertex validation loop.");
+                        Check("moving-camera-proof-"+name,after.CameraHeadroomReuses-before.CameraHeadroomReuses==(expectedProof?1:0)
+                            &&after.CameraHeadroomFallbacks-before.CameraHeadroomFallbacks==(expectedProof?0:1)
+                            &&after.VertexScans-before.VertexScans==(expectedProof?0:1),
+                            "Only the conservative bound of a previously validated exact private Mesh/World can replace the vertex loop.");
                     }
                     return actual;
                 }
@@ -83,18 +84,19 @@ internal static partial class Program
                 Reject("moving-camera-selection-invalid-"+legacy,()=>Frame(selection:ForwardCamera.Patch with{Eye=new(float.NaN,0,0)}));
                 ForwardFrameValidation.Validate(original.ToForwardFrameInput());
                 Check("moving-camera-old-snapshot-"+legacy,original.Camera==ForwardCamera.Patch,"Camera edits do not mutate an old immutable snapshot.");
-                CameraStep("huge-finite-eye",camera with{Eye=new(1e20f,0,0)},false);
+                CameraStep("huge-finite-eye",camera with{Eye=new(1e20f,0,0)},false,false);
                 var huge=camera.ViewProjection;huge.M11=float.MaxValue*.9f;huge.M21=float.MaxValue*.9f;
-                CameraStep("huge-finite-clip",camera with{ViewProjection=huge},false);
+                CameraStep("huge-finite-clip",camera with{ViewProjection=huge},false,false);
                 var light=Matrix4x4.Identity;light.M11=float.MaxValue*.9f;light.M21=float.MaxValue*.9f;
-                CameraStep("huge-finite-light",camera with{LightViewProjection=light},false);
+                CameraStep("huge-finite-light",camera with{LightViewProjection=light},false,false);
                 var beforeRecovery=builder.InspectValidation();builder.SetCamera("view",camera);_=Frame();var recovered=builder.InspectValidation();
                 Check("moving-camera-rejected-frame-keeps-proof-"+legacy,recovered.VertexScanReuses-beforeRecovery.VertexScanReuses==(legacy?0:1),
                     "Failed huge Camera frames do not commit their candidate receipt or overwrite the accepted Camera proof.");
                 var beforeBinding=builder.InspectValidation();var changed=camera with{Eye=camera.Eye+new Vector3(.001f,0,0)};builder.SetCamera("view",changed);
                 Reject("moving-camera-binding-failure-"+legacy,()=>Frame(template.Binding with{StateSha256=new string('b',64)}));
                 var afterBinding=builder.InspectValidation();_=Frame();var retry=builder.InspectValidation();
-                Check("moving-camera-binding-no-proof-commit-"+legacy,retry.VertexScans-afterBinding.VertexScans==1
+                Check("moving-camera-binding-no-proof-commit-"+legacy,retry.VertexScans-afterBinding.VertexScans==(legacy?1:0)
+                    &&retry.CameraHeadroomReuses-afterBinding.CameraHeadroomReuses==(legacy?0:1)
                     &&retry.CachedInstances==(legacy?0:beforeBinding.CachedInstances),"Complete Binding validation must pass before a changed-camera receipt is accepted.");
                 // Close-to-threshold normals always use the exact original transformed-normal
                 // validation after a World change. Accepted World can later reuse that exact proof.
@@ -202,8 +204,8 @@ internal static partial class Program
             var same=original.WithCamera(camera);
             Check("with-camera-same-proof-reuse",Counter(same,"cameraVertexReuses")==1&&Counter(same,"cameraVertexScans")==0,
                 "An unchanged Camera, private mesh and World can reuse their exact vertex proof.");
-            Check("with-camera-changed-rescans",Counter(observed,"cameraVertexReuses")==0&&Counter(observed,"cameraVertexScans")==1&&Counter(observed,"cameraMeshReuses")==1,
-                "A changed Camera takes the original complete vertex loop while unchanged owned meshes retain their own validation proof.");
+            Check("with-camera-changed-bounds",Counter(observed,"cameraVertexReuses")==1&&Counter(observed,"cameraVertexScans")==0&&Counter(observed,"cameraMeshReuses")==1,
+                "A changed Camera reuses the vertex result only when the registered bounds prove every new transform safe.");
             Check("with-camera-preserves-output",output.Scene.Camera==oracle.Scene.Camera&&output.Scene.DirectionalShadowSelectionCamera==oracle.Scene.DirectionalShadowSelectionCamera
                 &&output.Scene.Meshes[0].Vertices.SequenceEqual(oracle.Scene.Meshes[0].Vertices)&&output.Scene.Instances.SequenceEqual(oracle.Scene.Instances)
                 &&Outcome(()=>ForwardFrameValidation.Validate(output))==Outcome(()=>ForwardFrameValidation.Validate(oracle)),"Full public validation and returned snapshot agree with the original path.");
