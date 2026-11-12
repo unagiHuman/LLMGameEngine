@@ -1,0 +1,8 @@
+#Requires -Version 7
+$ErrorActionPreference='Stop';$work=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'));$env:DOTNET_CLI_HOME=Join-Path $work '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $work '.cache/nuget/packages';$dotnet=Join-Path $work '.tools/dotnet/dotnet.exe';$product=Join-Path $work 'artifacts/moving-sun-probe-v4';$sdk=Join-Path $work 'artifacts/api-discovery-stage2-sdk';$out='C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/engine-moving-sun/stage1/probe-v4'
+& node eng/api-discovery-inventory.cjs verify;if($LASTEXITCODE){exit $LASTEXITCODE}
+& $dotnet build src/Engine.Rendering.PipelineProbe/Engine.Rendering.PipelineProbe.csproj -c Release --no-restore -m:1 -o $product;if($LASTEXITCODE){exit $LASTEXITCODE}
+$referenceFiles=@(Get-ChildItem "$work/.tools/dotnet/packs/Microsoft.NETCore.App.Ref/10.0.12/ref/net10.0" -Filter '*.dll' -File)+@(Get-ChildItem $product -Filter 'Engine.*.dll' -File|Where-Object Name -ne 'Engine.Rendering.PipelineProbe.dll')+@(Get-Item "$sdk/lib/scene-window/coreclr/Engine.Gameplay.dll")
+$referenceArgs=@($referenceFiles|ForEach-Object {'-r:'+$_.FullName})
+& $dotnet "$work/.tools/dotnet/sdk/10.0.401/Roslyn/bincore/csc.dll" -nologo -noconfig -nostdlib+ -target:exe "-out:$product/SampleCompile.exe" @referenceArgs 'plans/engine-moving-sun-stage1/sample-global-usings.cs' 'eng/binary-sdk/examples/moving-named-sun/Program.cs';if($LASTEXITCODE){exit $LASTEXITCODE}
+& $dotnet (Join-Path $product 'Engine.Rendering.PipelineProbe.dll') directional-sun-values --output $out --engine-root $work --shaders (Join-Path $sdk 'shaders');exit $LASTEXITCODE

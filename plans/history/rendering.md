@@ -1,5 +1,9 @@
 # rendering の作業履歴
 
+2026-11-13：[動く太陽・区切り2](../engine-moving-sun-progress.md#区切り-2)。Deferred lighting・雲の地面影・3 cascade の一括更新と失敗時の旧状態保持を確認。独立 owner は拒否、layer の実 GPU 試験・画質・60 FPS は未受理。SDK と既存画像、条件・残件は共通 root の専用報告参照。engine merge・push・SDK 公開なし。
+
+2026-11-13：[動く太陽・区切り1](../engine-moving-sun-progress.md)。Forward material の named shadow・照明と共有 reader を一括更新し、失敗時の旧状態保持と資源回収を確認。Deferred／雲と独立 owner は診断で拒否し、画質・60 FPS は未受理。条件と結果は共通 root の専用報告参照。engine merge・push・SDK 公開なし。
+
 2026-11-11：[沿岸見た目 1d の統合 R3](../engine-visual-parts-stage1d-progress.md)。泡入力の丸め修正、直接泡API向け範囲案内と沿岸作例を統合。実測・SDK公開結果は共通rootのR3報告を参照。tidal-cove の未特定な無効値と同じ原因かは仮説・未確認、画質は未受理。
 
 2026-11-11：[第2回統合 R2](../engine-round2-integration-progress.md)。見た目部品は `c73d257` まで統合。FXAA・overlay と公開 SDK 作例の代表確認は共通rootのR2報告を参照。コースティクスの弱さ・WebGPU沿岸作例と画質は継続。
