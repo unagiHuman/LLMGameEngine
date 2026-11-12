@@ -1,0 +1,11 @@
+# Moving Sun with Deferred cascades and cloud ground shadow
+
+Create a new `scene-window` game with this SDK, replace `Program.cs` with this file, and build using `build-game.ps1`. Run the game with the SDK root and a **new** output directory. Cook, capture and other GPU activity require the shared exclusive GPU lock.
+
+This example fits three cascades every frame using `RenderShadowCascadeFitting.Fit`. It creates a complete same-program lighting candidate with `CloudGroundShadowComposition.WithSource`, which checks the Sun, cloud medium and geometry-shadow directions, and passes it with `RenderDirectionalSunDeferredValues` to `RenderAuthoringJob.SetDirectionalSunValues`. The transaction also checks the recognized cloud-ground Sun direction and solar-radiance uniforms against the selected Sun. It validates all affected Deferred consumers and preserves the existing GPU maps and previous accepted state on failure. If additional outputs or layers use the Sun or map, supply their complete definitions too. An independent standalone owner is rejected and requires a separate candidate.
+
+The returned `RENDER_SUN_DEPENDENCIES_UNVERIFIED` warning matters: independent author graphs, including copies of the direction in unrelated constants or uniforms, cannot be inferred. Pass complete dependent Color/Compute uniform sets and explicitly review all other dependencies. Existing setters keep their direction-match, resource and ownership checks. Changed map count, size, filter or cascade layout requires a full candidate.
+
+After warmup the program updates 120 frames, checks resource and Cook reuse, captures native 256×256 near and wide images at three elevations and a short camera move, and checks disposal. GPU timestamps span the captured pipeline, not the CPU value update alone. This simple ground-and-box scene demonstrates cloud attenuation on receivers, not a rendered sky, visual-quality certification, temporal-quality acceptance or a 60 FPS guarantee.
+
+Use `find-api.ps1 -Type Engine.Rendering.Vulkan.RenderDirectionalSunDeferredValues` or `-Code RENDER_SUN_DEFERRED_BINDING_REQUIRED` for discovery. The [Forward named-shadow example](../moving-named-sun/README.md) remains a separate, smaller configuration.

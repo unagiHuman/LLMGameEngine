@@ -112,7 +112,7 @@ internal static partial class Program
             RenderDirectionalShadow? declared=null;var applied=job.TryApply(deferred,deferred.Revision,scene,"world",settings,effects,c=>ShadowFogCompose(c,true,false,8,(_,s)=>declared=s),FogDeferredProfile);
             Check("sun-deferred-setup",applied.Applied,applied.Diagnostics.FirstOrDefault()?.Code??"Deferred setup applied.");if(applied.Application?.PreviousTeardown is{} old)report.Teardowns.Add(old);
             var before=deferred.Capture(scene.ToForwardFrameInput());long revision=deferred.Revision;var resources=deferred.Resources();
-            VolumeFogReject("sun-deferred",()=>job.SetDirectionalSunValues(deferred,deferred.Revision,new(declared!,FogSun,declared!),scene),"RENDER_SUN_DEFERRED_UNSUPPORTED");
+            VolumeFogReject("sun-deferred",()=>job.SetDirectionalSunValues(deferred,deferred.Revision,new(declared!,FogSun,declared!),scene),"RENDER_SUN_DEFERRED_BINDING_REQUIRED");
             var after=deferred.Capture(scene.ToForwardFrameInput());Check("sun-deferred-retained",deferred.Revision==revision&&before.ColorRgba.SequenceEqual(after.ColorRgba)&&deferred.Resources().Created==resources.Created,"Deferred rejection preserves its owner, revision and image.");
             deferred.Dispose();report.Teardowns.Add(deferred.Resources());
         }
