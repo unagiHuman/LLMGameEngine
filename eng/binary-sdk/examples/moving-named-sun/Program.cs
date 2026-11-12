@@ -23,10 +23,11 @@ static (ForwardCamera Camera,RenderLight Sun) View(Vector3 eye,Vector3 target,Ve
 var (firstCamera,firstSun)=View(wideEye,target,LightEye(0));
 using var cooker=new ShaderDevelopmentCooker(Path.Combine(sdk,"tools/surface-cook/root"),Path.Combine(output,"cook"));
 var job=new RenderAuthoringJob(cooker);using var session=job.CreateSession(paths,settings,effects);
+// This scene uses a coarse shadow map: bias in device-depth units suppresses self-shadowing on the box.
 RenderDirectionalShadow? owner=null;RenderShaderDefinition? material=null;
 var build=job.Build(c=>
 {
-    owner=c.DirectionalShadow("sunMap","world",firstSun,firstCamera.LightViewProjection,256,.001f,1);
+    owner=c.DirectionalShadow("sunMap","world",firstSun,firstCamera.LightViewProjection,256,.02f,1);
     var b=new RenderShaderBuilder(RenderShaderKind.Material);var surface=b.MaterialSurface();var map=b.Shadow("sunDepth",owner);b.SetLighting(new RenderLighting([firstSun]));
     material=b.BuildSurface("movingSunSurface",surface with{LightingRadiance=MaterialLighting.Direct(b.Graph,surface,map),Emission=b.Graph.Constant(new Vector3(.015f),ShaderSemantic.LinearColor)});
     c.Material("sunMaterial",material);return c.Forward("geometry","world","view").Color;
@@ -52,7 +53,7 @@ void Save(string name,PipelineFrameCapture image)
 for(int i=0;i<120;i++)
 {
     float time=i/119f;var lightEye=LightEye(time);var (camera,sun)=View(wideEye,target,lightEye);
-    var shadow=new RenderDirectionalShadow("sunMap","world",sun,camera.LightViewProjection,256,.001f,1);var frame=scene.WithCamera(camera);
+    var shadow=new RenderDirectionalShadow("sunMap","world",sun,camera.LightViewProjection,256,.02f,1);var frame=scene.WithCamera(camera);
     watch.Restart();var receipt=job.SetDirectionalSunValues(session,session.Revision,new(owner!,sun,shadow),frame);watch.Stop();cpuMs+=watch.Elapsed.TotalMilliseconds;
     if(i==0)foreach(var diagnostic in receipt.Diagnostics)Console.WriteLine(diagnostic.Code+": "+diagnostic.Message);
     var capture=session.Capture(frame.ToForwardFrameInput());var stamps=capture.GpuTimestamps;

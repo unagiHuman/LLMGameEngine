@@ -16,7 +16,8 @@ var wideEye=new Vector3(8,6,9);var nearEye=new Vector3(2,1.8f,3);var target=new 
 static Vector3 LightEye(float t){float a=(65-50*t)*MathF.PI/180;return new(12*MathF.Cos(a),12*MathF.Sin(a),4);}
 static (ForwardCamera Camera,RenderLight Sun) View(Vector3 eye,Vector3 target,Vector3 lightEye)
 {var camera=ForwardCamera.Create(eye,target,lightEye,Vector3.Zero);var light=RenderLight.Directional("sun",camera.DirectionToLight,Vector3.One,2,true);return(camera with{DirectionToLight=light.DirectionToLight},light);}
-static RenderDirectionalShadow Fit(ForwardCamera camera,RenderLight sun)=>RenderShadowCascadeFitting.Fit("sunMaps","world",sun,camera,.1f,[8f,20f,50f],[128,128,128]);
+// The 128-pixel cascades need an explicit scene-specific device-depth bias to reduce self-shadowing on the box.
+static RenderDirectionalShadow Fit(ForwardCamera camera,RenderLight sun)=>RenderShadowCascadeFitting.Fit("sunMaps","world",sun,camera,.1f,[8f,20f,50f],[128,128,128],depthBias:.02f);
 var (initialCamera,initialSun)=View(wideEye,target,LightEye(0));var initial=Fit(initialCamera,initialSun);
 var fill=RenderLight.Directional("fill",Vector3.UnitY,new(.25f,.3f,.4f),.25f);var rig=new RenderLighting([initialSun,fill]);
 var medium=new VolumetricCloudParameters{LayerMinimum=new(-20,3,-20),LayerMaximum=new(20,5,20),ExtinctionPerWorldUnit=new(.12f,.15f,.18f),Coverage=.35f,SunDirection=initialSun.DirectionToLight};
