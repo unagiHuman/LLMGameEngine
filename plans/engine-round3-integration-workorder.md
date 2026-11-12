@@ -58,3 +58,20 @@ S1 の報告（`artifacts/engine-round3-integration/S1/report.md`、`origin/engi
 5. **報告：** `artifacts/engine-round3-integration/S3/report.md`（日本語）。最後のメッセージは `artifacts/engine-round3-integration-last-message-S3.md` に、日本語で、最後にだけ書く。Backlog に足すもの：named shadow の向きを値だけで変える（光・影・依存値の一括候補）、作者向け未登録 code 5,264 件、屋外の作例の画質は未受理。**ここで止まる。**
 
 同時に別の Codex が `artifacts/worktrees/engine-frame-overlap` で frame の時間を**測定**している。GPU を開く処理・SDK の export・重い Build・一括の確認は `gpu.lock` を取ってから行う。
+
+## 区切り S4：動く太陽を入れて公開する（2026-11-13、Claude の指示）
+
+`plans/engine-moving-sun-workorder.md` の区切り 1・2 の報告（`artifacts/engine-moving-sun/stage1/report.md`、`stage2/report.md`）を受け入れた。`codex/moving-sun` の **`1effdb9` まで**を入れる（基点は `origin/engine` `64918d2`）。
+
+0. **作例の影の格子を直す（統合の前に `codex/moving-sun` の上で）：** `moving-named-sun` と `moving-outdoor-sun` の近景で、箱の表面に格子状の陰影が見える（`artifacts/engine-moving-sun/stage2/sdk-sample-v2/middle-near.png`）。原因を確かめる。shadow acne（bias 不足）なら、作例の中で既存の公開 API の bias／normal offset／PCF の値を直す。テクスチャの縮小（mip なし）なら、作例のテクスチャか sampler を直す。**engine の既定値と既存の参照画像は変えない。** 太陽の高・中・低の近景・全景の画像を撮り直す。直らない場合は、原因と次の案を書く。
+1. `origin/engine` を fetch し、先端を記録する（`64918d2` のはず）。隔離した worktree（`artifacts/worktrees/engine-round4` が clean で未使用なら再利用）で、`origin/engine` から短命の branch `codex/round8-integration` を作る。`codex/moving-sun` の 0 の後の先端を `--no-ff` で merge する。`codex/frame-cost` と `codex/60fps-default` は入れない。
+2. **確認（直結する範囲）：**
+   - 既存の検査：`node eng/api-discovery-inventory.cjs verify`、`eng/verify-sdk-entry-doc-codes.ps1`、文書の大きさの検査
+   - 既存の shadow-projection-values と cloud ground の suite
+   - 統合した source から隔離した SDK を出す
+   - その SDK で：2 つの作例の Build と撮影、新しいゲームの既定画像 `0f9dafa5…` と `dev-game.ps1` の C# 交換を 1 回、tidal-cove の既定画像 `d66bb2fa…`、影の作例の `bfc5eebe…`／`b33def40…`
+3. **engine へ入れて公開：** `engine` へ `--no-ff` で merge し、push する（`engine` だけ）。隔離した detached worktree（`engine-round4-publish` が clean なら再利用）から `pwsh -NoProfile -File eng/publish-engine-sdk.ps1` で公開する。`current.json`・manifest・`origin/engine` の commit の一致を確かめる。公開した SDK で短いパスに新しいゲームを作り、Build と起動、`find-api.ps1 -Type Engine.Rendering.RenderDirectionalSunValues` を 1 回ずつ。
+4. **文書：** `plans/` の進捗と `plans/history/rendering.md`（または該当する履歴）、`AGENTS.md` の「現在地」の描画の行。未 commit の作業指示書（`plans/engine-moving-sun-workorder.md`、この文書の追記）を main checkout から写して commit してよい。`engine-60fps-default`、`engine-frame-cost` の指示書は入れない。
+5. **報告：** `artifacts/engine-round3-integration/S4/report.md`（日本語）。最後のメッセージは `artifacts/engine-round3-integration-last-message-S4.md` に、日本語で、最後にだけ書く。Backlog に足すもの：独立 owner の一括更新、Deferred layer 単独の実 GPU、任意の graph に写した依存の自動検出、作例の画質は未受理。**ここで止まる。**
+
+同時に別の Codex が `artifacts/worktrees/engine-frame-overlap` で frame の時間を**測定**している。GPU を開く処理・SDK の export・重い Build・一括の確認は `gpu.lock` を取ってから行う。
