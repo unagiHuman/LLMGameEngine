@@ -39,14 +39,14 @@ var applied=job.TryApply(session,session.Revision,scene,"world",settings,effects
 },RenderTargetProfile.WindowsDeferred);
 if(!applied.Applied)throw new InvalidOperationException(string.Join("; ",applied.Diagnostics.Select(d=>d.Code+": "+d.Message)));
 for(int i=0;i<3;i++)_=session.Capture(scene.ToForwardFrameInput());
-long created=session.Resources().Created,allocation=session.Resources().AllocationBytes,cooks=cooker.CookCount;double cpu=0;var gpu=new List<double>();var watch=new Stopwatch();
+long created=session.Resources().Created,allocation=session.Resources().AllocationBytes,cooks=cooker.CookCount;double cpu=0;var gpu=new List<double>();var watch=new Stopwatch();bool diagnosticsReported=false;
 void Save(string name,PipelineFrameCapture image){using var stream=File.Create(Path.Combine(output,name+".ppm"));stream.Write(Encoding.ASCII.GetBytes($"P6\n{image.OutputWidth} {image.OutputHeight}\n255\n"));for(int i=0;i<image.ColorRgba.Length;i+=4){stream.WriteByte(image.ColorRgba[i]);stream.WriteByte(image.ColorRgba[i+1]);stream.WriteByte(image.ColorRgba[i+2]);}}
 void Update(ForwardCamera camera,RenderLight sun,bool measure)
 {
     var map=Fit(camera,sun);var lights=rig.WithLight(sun);var layer=medium with{SunDirection=sun.DirectionToLight};
     var lighting=cloud!.WithSource(definition!,lights,layer,map);var values=new RenderDirectionalSunDeferredValues(lighting);
     if(measure)watch.Restart();var receipt=job.SetDirectionalSunValues(session,session.Revision,new(owner!,sun,map),scene.WithCamera(camera),values,null);if(measure){watch.Stop();cpu+=watch.Elapsed.TotalMilliseconds;}
-    if(measure&&receipt.Revision==2)foreach(var d in receipt.Diagnostics)Console.WriteLine(d.Code+": "+d.Message);
+    if(measure&&!diagnosticsReported){foreach(var d in receipt.Diagnostics)Console.WriteLine(d.Code+": "+d.Message);diagnosticsReported=true;}
 }
 for(int i=0;i<120;i++)
 {
