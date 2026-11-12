@@ -72,6 +72,7 @@ function Expand-StandardArgs([object[]]$Arguments,[hashtable]$Values){
 function Invoke-StandardRun([string]$Exe,[string]$Product,[string[]]$Arguments,[string]$Prefix,[string]$ShaderRoot,[string[]]$AllowedWarnings,[object]$InputConfig=$null){
     $receipt=$Prefix+'.resources.json';$psi=[Diagnostics.ProcessStartInfo]::new($Exe);$psi.WorkingDirectory=$Product;$psi.UseShellExecute=$false;$psi.CreateNoWindow=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
     foreach($arg in $Arguments){[void]$psi.ArgumentList.Add($arg)}
+    foreach($name in @('LLM_GAME_SMOKE_FRAMES','LLM_GAME_SMOKE_KEYS','LLM_GAME_SMOKE_RECEIPT','LLM_GAME_SCRIPT_FRAMES','LLM_GAME_SCRIPT_GATE','LLM_GAME_SCRIPT_RECEIPT','LLM_GAME_SCRIPT_READY')){[void]$psi.Environment.Remove($name)}
     $psi.Environment['ENGINE_DISTRIBUTION_RESOURCE_RECEIPT']=$receipt;$psi.Environment['MINIGAME_SHADERS']=$ShaderRoot;$psi.Environment['ENGINE_GAME_CACHE_DIRECTORY']=$Prefix+'.cache'
     if($InputConfig){
         . (Join-Path $PSScriptRoot 'window-script.ps1');$inputScript=Read-WindowInputScript $InputConfig.script

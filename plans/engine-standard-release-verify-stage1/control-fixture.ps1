@@ -8,6 +8,7 @@ function Write-Context {$d|ConvertTo-Json -Depth 10|Set-Content -Encoding utf8 $
 $env:ENGINE_STANDARD_RELEASE_CONTEXT=$context
 function Full([bool]$expect,[string]$label){Write-Context;& pwsh -NoProfile -File "$sdk/standard-release-full.ps1" -ProductDirectory "$out/product" *> "$out/$label.log";$code=$LASTEXITCODE;if(($code -eq 0) -ne $expect){throw "full fixture $label returned $code"};if(-not $expect){$newest=Get-ChildItem $evidence -Directory -Filter 'full-*'|Sort-Object LastWriteTime -Descending|Select-Object -First 1;$r=Get-Content "$($newest.FullName)/result.json" -Raw|ConvertFrom-Json;if($r.status -cne 'failed'){throw "missing failure JSON $label"}}}
 Full $true 'success';$baseline=(Get-Content $latest -Raw).Trim()
+$env:LLM_GAME_SMOKE_FRAMES='1';$env:LLM_GAME_SCRIPT_FRAMES='1';$d.views[0].args[5]='env';Full $true 'clean-launch-environment';$d.views[0].args[5]='ok';Remove-Item Env:LLM_GAME_SMOKE_FRAMES;Remove-Item Env:LLM_GAME_SCRIPT_FRAMES
 $d.schemaVersion=2;Full $false 'negative-declaration';$d.schemaVersion=1
 $d.stats.seconds=$true;Full $false 'negative-seconds-type';$d.stats.seconds=3
 $d['unknownOption']=1;Full $false 'negative-unknown-field';$d.Remove('unknownOption')
