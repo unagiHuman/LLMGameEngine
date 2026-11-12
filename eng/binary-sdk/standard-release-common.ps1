@@ -11,6 +11,7 @@ function Assert-StandardKeys([object]$Value,[string[]]$Allowed) {
 function Add-StandardSdkFiles([string]$Sdk,[string]$Product,[string]$ManifestHash,[string[]]$Paths,[bool]$Copy) {
     if(-not $Paths -or $Paths.Count -eq 0){return}
     $Sdk=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Sdk));$Product=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Product))
+    if(-not [IO.Directory]::Exists($Product) -or (([IO.File]::GetAttributes($Product) -band [IO.FileAttributes]::ReparsePoint) -ne 0)){throw 'DISTRIBUTION_PRODUCT_LINK'}
     $manifestPath=Join-Path $Sdk 'binary-sdk.json'
     if((Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $ManifestHash){throw 'DISTRIBUTION_DECLARATION: SDK manifest changed'}
     $manifest=Get-Content -LiteralPath $manifestPath -Raw|ConvertFrom-Json
@@ -23,6 +24,7 @@ function Add-StandardSdkFiles([string]$Sdk,[string]$Product,[string]$ManifestHas
             $source=[IO.Path]::GetFullPath((Join-Path $Sdk $entry.path));$target=[IO.Path]::GetFullPath((Join-Path $Product $entry.path))
             if(-not $source.StartsWith($Sdk+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or -not $target.StartsWith($Product+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'DISTRIBUTION_PRODUCT_PATH'}
             for($p=$source;$p.Length -gt $Sdk.Length;$p=[IO.Path]::GetDirectoryName($p)){if(([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'DISTRIBUTION_PRODUCT_LINK'}}
+            for($p=$target;$p.Length -gt $Product.Length;$p=[IO.Path]::GetDirectoryName($p)){if((Test-Path -LiteralPath $p) -and (([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) -ne 0)){throw 'DISTRIBUTION_PRODUCT_LINK'}}
             if((Get-Item -LiteralPath $source).Length -ne $entry.bytes -or (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant() -cne $entry.sha256){throw 'DISTRIBUTION_DECLARATION: SDK payload changed'}
             if($Copy){if(Test-Path -LiteralPath $target){throw 'DISTRIBUTION_OUTPUT_EXISTS: SDK payload overlaps product'};[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))|Out-Null;Copy-Item -LiteralPath $source -Destination $target}
             if(-not(Test-Path -LiteralPath $target -PathType Leaf) -or (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -cne $entry.sha256){throw 'DISTRIBUTION_DECLARATION: product SDK payload differs'}
