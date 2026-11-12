@@ -83,17 +83,25 @@ try{
     $configuration=if($ShaderIteration){'Debug'}else{'Release'}
     $buildArguments=@($command,$projectPath,'-c',$configuration,'-r',$rid,'--no-restore',('-p:PublishAot='+$aot),'-o',$output,'-m:1','-nr:false','-p:UseSharedCompilation=false')
     if($BinaryLog){$buildArguments+=('-bl:'+$BinaryLog+';ProjectImports=None')}
-    # Preserve the normal console stream and exit status. The optional error-only
-    # logger supplies machine-readable codes without parsing localized prose on success.
-    if($compilerLog -notmatch '[;=]'){$buildArguments+=('-flp:logfile='+$compilerLog+';errorsonly;encoding=UTF-8;verbosity=quiet')}
     . (Join-Path $sdk 'game-product.ps1')
     $sourceBefore=Get-GameSourceFingerprint $gameRoot
     Write-BuildTiming 'source-hash-before'
     & $Dotnet @buildArguments
     $buildExit=$LASTEXITCODE
-    if($buildExit -ne 0 -and [IO.File]::Exists($compilerLog)){
-        try { . (Join-Path $sdk 'build-failure-hints.ps1'); Write-SdkCompilerHints $sdk $compilerLog }
-        catch { Write-Verbose ('Compiler hint unavailable: '+$_.Exception.Message) }
+    if($buildExit -ne 0 -and $compilerLog -notmatch '[;=]'){
+        # MSBuild announces a file logger even on success. Keep the original
+        # invocation and its output untouched; collect candidates only after a
+        # failure, without replacing a caller's binary log or original status.
+        try {
+            if((Get-GameSourceFingerprint $gameRoot) -ceq $sourceBefore){
+                $hintArguments=@($buildArguments | Where-Object {$_ -notlike '-bl:*'})
+                $hintArguments+=('-flp:logfile='+$compilerLog+';errorsonly;encoding=UTF-8;verbosity=quiet')
+                & $Dotnet @hintArguments *> $null
+                if([IO.File]::Exists($compilerLog) -and (Get-GameSourceFingerprint $gameRoot) -ceq $sourceBefore){
+                    . (Join-Path $sdk 'build-failure-hints.ps1'); Write-SdkCompilerHints $sdk $compilerLog
+                }
+            }
+        } catch { Write-Verbose ('Compiler hint unavailable: '+$_.Exception.Message) }
     }
     Write-BuildTiming 'compile'
     if($buildExit -eq 0){
