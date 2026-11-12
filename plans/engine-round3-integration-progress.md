@@ -4,6 +4,8 @@
 
 対象の GPU1／CPU 確認、SDK と標準 game の主要経路、成功・失敗それぞれの単一 Compile と元の終了状態、SDK 文書の byte 制限・索引を確認。既知の burden v4 は旧 SDK との署名照合で統合前と同じ失敗。作成した SDK、結果・失敗原本、engine 統合と公開の証拠は共通 root の `artifacts/engine-round3-integration/S1/report.md` を参照。cache の既定 1,048,576 byte、検査・予算は変更していない。
 
+skeleton 区切り 1b の実 GPU 20 回回収・画像一致と private SDK の C# 編集 11.699／11.959 秒は、[skeleton の進捗](engine-skeleton-reload-progress.md)を参照する。
+
 ## Backlog
 
 - skeleton のプロセス交換中に届く入力は失われる。
