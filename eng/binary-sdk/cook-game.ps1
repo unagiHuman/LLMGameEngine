@@ -60,7 +60,10 @@ File.WriteAllText(Path.Combine(args[0],"scene.json"),RenderSceneDocument.FromSce
     $taskBuildArgs=@('build',$taskProject,'-c','Release','--configfile',(Join-Path $taskSdk 'NuGet.Config'),'-p:NuGetAudit=false','-p:UseSharedCompilation=false','-m:1','-nr:false','-o',(Join-Path $taskExport 'bin'))
     if($taskRebuild){$taskBuildArgs+='-t:Rebuild'}
     & $Dotnet @taskBuildArgs
-    if($LASTEXITCODE-ne0){throw 'Game authoring exporter build failed; previous products unchanged'}
+    if($LASTEXITCODE-ne0){
+        Write-Warning 'GAME_EXPORTER_DEPENDENCY_HINT: The standard exporter compiles SurfaceRecipe.cs and SceneDemo.cs, not other game-owned source files. Candidate: export compatible plan.json and scene.json with the game-owned authoring code, pass their directory to cook-game.ps1 -AuthoringDirectory, then pass the cooked generation to build-game.ps1 -CookedDirectory. A custom host must also consume that generation; otherwise retain its game-owned Cook. See docs/fast-edit-and-delivery.md.'
+        throw 'Game authoring exporter build failed; previous products unchanged'
+    }
     if((Get-ExporterInputs) -cne $taskInputHash){throw 'GAME_EXPORTER_INPUT_CHANGED: retry with stable authoring inputs.'}
     [IO.File]::WriteAllText($taskInputFile,$taskInputHash)
     Write-CookTiming 'exporter-prepare-and-build'

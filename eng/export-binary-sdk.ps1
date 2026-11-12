@@ -262,6 +262,7 @@ try{
 '@
     Write-SdkText 'build/Engine.BinarySdk.props' $common
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-game.ps1') 'new-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/build-failure-hints.ps1') 'build-failure-hints.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/verify-game.ps1') 'verify-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-game.ps1') 'new-ssgi-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-temporal-game.ps1') 'new-ssgi-temporal-game.ps1'
@@ -356,6 +357,7 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/build-game.ps1') 'build-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/invoke-verified-sdk.ps1') 'invoke-verified-sdk.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-game.ps1') 'dev-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-skeleton.ps1') 'dev-skeleton.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/package-game.ps1') 'package-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dotnet-host.ps1') 'dotnet-host.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/framework-downloads.json') 'build/framework-downloads.json'

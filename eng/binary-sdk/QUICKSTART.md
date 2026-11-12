@@ -30,7 +30,7 @@ If a workspace supplies a formal self-check, see [workspace self-check](docs/eva
 
 ## Find your next step
 
-- **Iterate:** `browser-surface` supports `dev-game.ps1` and local `-ShaderIteration` Cook for narrow Reload cases. Default `game-skeleton` does not: rebuild it with `build-game.ps1` and restart; [setup and limits](docs/fast-edit-and-delivery.md).
+- **Iterate:** use `dev-game.ps1` for local `game-skeleton` C# edits; it validates a new process and transfers the saved state. `browser-surface` supports Shader authoring Reload and local `-ShaderIteration` Cook; [setup and limits](docs/fast-edit-and-delivery.md).
 - **Render faster:** `game-skeleton` uses GPU1/FIFO by default and accepts `--gpu2` after shader and output paths. Timing, resolution, LOD and present choices depend on the renderer; [performance guide](docs/render-performance.md).
 - **Compose visuals:** discover water, shadow, tone mapping, FXAA, atmosphere, clouds and all distributed samples in [examples by purpose](docs/examples-by-purpose.md). Visual quality is not certified by an example.
 - **Investigate errors:** use `find-api.ps1 -Code` with a complete indexed diagnostic code; if it has no match, search the related type or guide. See [API discovery](docs/getting-started.md#public-api-entry-points).

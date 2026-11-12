@@ -10,6 +10,7 @@ public sealed record ShaderCookCompilerTiming(string EntryPoint, string Stage, s
 
 public sealed partial class ShaderDevelopmentCooker
 {
+    private const string OversizeNoticeKey = "Engine.Rendering.Vulkan.ShaderCookPersistentCache.FileLimitNotice.v1";
     private readonly ShaderCookDiskCache? persistentCache;
     private VerifiedShaderCompiler? compilerSnapshot;
     private bool disposed;
@@ -98,6 +99,7 @@ public sealed partial class ShaderDevelopmentCooker
             PersistentCacheWriteFailures++; PersistentCacheOversizeWrites++;
             PersistentCacheLastDiagnostic = $"AUTHORING_PERSISTENT_CACHE_FILE_LIMIT: {oversized.Key} requires {oversized.Value.Length} bytes; fileBytes={CacheBudget.FileBytes}. Explicitly select ShaderCookCacheBudget(fileBytes, entryBytes, memoryBytes, persistentBytes, memoryEntries, persistentEntries) with fileBytes >= {oversized.Value.Length}; SDK cook-game.ps1: -ShaderCacheFileBytes {oversized.Value.Length}.";
             PersistentCacheLastOversizeDiagnostic = PersistentCacheLastDiagnostic;
+            ReportOversizeOnce(oversized.Key, oversized.Value.Length, CacheBudget.FileBytes);
             return;
         }
         long start = Stopwatch.GetTimestamp();
@@ -108,6 +110,24 @@ public sealed partial class ShaderDevelopmentCooker
             PersistentCacheLastDiagnostic = error is RenderContractException ? error.Message : "AUTHORING_PERSISTENT_CACHE_WRITE";
         }
         finally { PersistentCacheWriteMilliseconds += Stopwatch.GetElapsedTime(start).TotalMilliseconds; }
+    }
+    private static void ReportOversizeOnce(string file, int requiredBytes, int selectedBytes)
+    {
+        // AppContext is shared across assembly load contexts. Cache publication remains
+        // best effort, including if a host has closed its diagnostic stream.
+        lock (string.Intern(OversizeNoticeKey))
+        {
+            if (AppContext.GetData(OversizeNoticeKey) is true) return;
+            AppContext.SetData(OversizeNoticeKey, true);
+        }
+        string hint = requiredBytes <= ShaderCookCacheBudget.Compatibility.EntryBytes && requiredBytes <= 33554432
+            ? $"Candidate: choose -ShaderCacheFileBytes {requiredBytes} on cook-game.ps1 or invoke-verified-sdk.ps1 when the game's cache budget permits; an explicit C# ShaderCookCacheBudget takes precedence."
+            : "The SDK per-file flow option cannot fit this product within its existing entry limit; consider splitting the product.";
+        try
+        {
+            Console.Error.WriteLine($"AUTHORING_PERSISTENT_CACHE_FILE_LIMIT: {file} requires {requiredBytes} bytes; selected fileBytes={selectedBytes}, compatibility default={ShaderCookCacheBudget.Compatibility.FileBytes}. This product was cooked but not cached. {hint}");
+        }
+        catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException) { }
     }
     /// <summary>Release the opt-in development Job's compiler read locks. Existing two-argument jobs retain no locks.</summary>
     public void Dispose()
