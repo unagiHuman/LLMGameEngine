@@ -47,7 +47,7 @@ internal static class BuildFailureHintCpuChecks
         var fields=new Dictionary<string,RenderMaterialFieldBinding>{{"extra",new("field",1,1)}};
         var invalid=new MaterialProgramBinding("probe",null,null,null,null,null,fields);
         string materialFailure;try { MaterialShaderAuthoring.ValidateBinding(shader,invalid);throw new Exception("expected material rejection"); }
-        catch(RenderContractException error){Check(error.Code=="MATERIAL_FIELD_BINDING","material code: "+error.Code);materialFailure=error.Message;}
+        catch(RenderContractException error){Check(error.Code=="MATERIAL_FIELD_BINDING","material code: "+error.Code);materialFailure=error.Message;var diagnostic=RenderingAuthoringDiagnostics.FromException(error,"pass:user-terrain",target:"windows");Check(diagnostic.Code==error.Code&&diagnostic.Message==error.Message,"authoring diagnostic retains the original failure and message");}
         if(changed)Check(materialFailure.Contains("extra")&&materialFailure.Contains("FieldResources"),"material hint");
         MaterialShaderAuthoring.ValidateBinding(shader,new MaterialProgramBinding("probe"));
 
