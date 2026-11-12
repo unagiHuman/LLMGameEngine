@@ -10,7 +10,12 @@ if(-not $Dotnet){. (Join-Path $sdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkD
 . (Join-Path $sdk 'game-product.ps1')
 $manifest=Get-Content -LiteralPath (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
 if($manifest.templateId -ceq 'game-skeleton-v1'){
-    throw 'GAME_DEV_SKELETON_UNSUPPORTED: game-skeleton, including -Physics, has no development Reload/state-transfer host. Use build-game.ps1 and restart; browser-surface-v1 supports dev-game.ps1.'
+    if($AuthoringDirectory){throw 'GAME_DEV_AUTHORING_UNSUPPORTED: use browser-surface for authored Shader, Material or render plans.'}
+    $devArgs=@('-Project',$game,'-SessionDirectory',$session,'-Dotnet',$Dotnet)
+    if($null -ne $FixedTick){$devArgs+=@('-FixedTick',$FixedTick.ToString())}
+    $json=ConvertTo-Json -InputObject $devArgs -Compress
+    & (Join-Path $sdk 'invoke-verified-sdk.ps1') -Project $game -Script (Join-Path $sdk 'dev-skeleton.ps1') -ScriptArgumentsJson $json -Dotnet $Dotnet
+    exit $LASTEXITCODE
 }
 if($manifest.binarySdk.profileId -cne 'browser-surface-v1'){throw 'GAME_DEV_PROFILE: browser-surface-v1 required.'}
 $desktop=Join-Path $game 'Desktop.cs'

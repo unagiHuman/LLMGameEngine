@@ -132,9 +132,22 @@ public sealed class GameShell : IDisposable
         var ui = new UiDocument(); ui.AddImage("hud", UiRectTransform.Fixed(16,16,canvasWidth,canvasHeight), text.GetOrCook(label, advice.Options).Texture);
         return frame.ToForwardFrameInput() with { Overlay = ui.Layout(width,height).Draw(new UiInteraction()) };
     }
-    public void CapturePpm(string path)
+    public void CapturePpm(string path) => CapturePpmWith(Renderer(), path);
+    // The window renderer uses a fixed presentation extent; a separate offscreen
+    // owner keeps development captures comparable to the ordinary --capture path.
+    public void CaptureDevelopmentPpm(string path)
     {
-        var owner = Renderer(); var extent = owner.QueryExtentLimits();
+        var owner = ForwardRenderer.CreateDefault(ShaderPaths());
+        try { CapturePpmWith(owner, path); }
+        finally
+        {
+            owner.Dispose(); var resources = owner.Resources();
+            if (resources.Live != 0 || resources.AllocationBytes != 0) throw new InvalidOperationException("SKELETON_CAPTURE_GPU_RETAINED");
+        }
+    }
+    private void CapturePpmWith(ForwardRenderer owner, string path)
+    {
+        var extent = owner.QueryExtentLimits();
         var captured = owner.Capture(Frame(extent.RenderWidth, extent.RenderHeight));
         Console.WriteLine($"Capture {captured.Width}x{captured.Height}; gpuPassMs={captured.PassTimings.Sum(t => t.GpuMilliseconds ?? 0):F3}; peakBytes={captured.Resources.PeakAllocationBytes}; drawCalls={captured.DrawCalls}");
         using var file = new FileStream(path, FileMode.CreateNew); file.Write(Encoding.ASCII.GetBytes($"P6\n{captured.Width} {captured.Height}\n255\n"));
