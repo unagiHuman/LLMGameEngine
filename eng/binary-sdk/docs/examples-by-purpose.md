@@ -13,12 +13,13 @@ The SDK examples are starting points for the public API. They do not certify nat
 | Text overlay | [small-text](../examples/small-text/README.md): `WindowsTextRasterizer`, `TextCookOptions`, `UiCanvas` | Measures and cooks text for actual output dimensions; fonts and visual quality depend on the environment. |
 | State and checkpoint | [state-checkpoint](../examples/state-checkpoint/README.md): `GameFormat` | One state for Step, display, inspection and save/load; example appearance is illustrative. |
 | Tone mapping and exposure | [tonemap](../examples/tonemap/README.md): `ToneMapOperator`, `RenderAuthoringComposer` | Reinhard or explicit ACES approximation and profile-owned exposure; appearance requires review. |
+| Moving light and shadow in direct Forward | [moving-forward-shadow](../examples/moving-forward-shadow/README.md): `ForwardCamera`, `RenderSceneFrame`, `ForwardRenderer` | Recomputes direction and projection together for two captures. Named authored shadow direction changes require a complete validated candidate. |
 
 ## Choose an API before building your own
 
 | Need | Available support and limits |
 | --- | --- |
-| Directional shadows with a moving light | Directional shadows exist through `RenderDirectionalShadow` and `RenderAuthoringComposer`, but there is no turnkey continuous light-direction update: direction belongs to the shadow layout. A direction change requires a new validated candidate and consistent lighting, projection and sampling; do not assume an atomic per-frame update. |
+| Directional shadows with a moving light | In direct Forward, [moving-forward-shadow](../examples/moving-forward-shadow/README.md) replaces the frame's `ForwardCamera` with consistent light direction and projection. For separately authored `RenderDirectionalShadow` / `RenderAuthoringComposer`, direction belongs to the shadow layout: a direction change requires a new validated candidate with consistent lighting, projection and sampling; do not assume an atomic per-frame named-shadow update. |
 | Tone mapping and exposure | `ToneMapOperator` and `RenderAuthoringComposer` provide explicit profile choices and exposure. The direct ACES input must already be exposed; see the tonemap example. |
 | Text drawn over the scene | `WindowsTextRasterizer` and `UiDocument` provide text textures and image overlay; sizing, font availability and readability remain the author's responsibility. |
 | Expressions in a shader | `ShaderExpressionCompiler` parses supported typed expressions into an explicit graph; discard failed candidates and retain the accepted renderer. |

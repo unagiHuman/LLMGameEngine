@@ -14,6 +14,20 @@ internal static class ApiIndex
     private sealed record Entry(string Assembly, string Namespace, string Type, string Kind, string Signature, string DocId, string Summary);
     private sealed record Guide(string[] Types, string[] Codes, string Example, string Note);
     private static readonly Guide[] Guides = [
+        new(["Engine.Rendering.ForwardCamera"], ["CAMERA_LIGHT_INVALID", "CAMERA_JITTER_INPUT"], "examples/moving-forward-shadow/README.md",
+            "Camera matrices, directions and lighting must be finite and valid; jitter is limited to one pixel in each axis. Rebuild the candidate with nonzero directions and values in the documented ranges, then validate it before use."),
+        new(["Engine.Rendering.RenderDirectionalShadow"], ["RENDER_SHADOW_LIGHT", "RENDER_SHADOW_SIZE", "RENDER_SHADOW_SAMPLING", "RENDER_SHADOW_FILTER"], "examples/moving-forward-shadow/README.md",
+            "A named shadow requires a shadow-casting directional light, a supported map size, bias and filter. Inspect the declaration's limits and correct the candidate rather than disabling validation."),
+        new(["Engine.Rendering.RenderDirectionalShadow"], ["RENDER_SHADOW_DIRECTION", "RENDER_SHADOW_PROJECTION", "RENDER_SHADOW_PROJECTION_DIRECTION"], "examples/moving-forward-shadow/README.md",
+            "Shadow direction must be normalized and the invertible projection's depth direction must match it. Recompute the light and projection together; retain the previous candidate if validation fails."),
+        new(["Engine.Rendering.RenderDirectionalShadow", "Engine.Rendering.RenderAuthoringPlan", "Engine.Rendering.RenderSceneFrame"], ["RENDER_SHADOW_VALUES_MODE", "RENDER_SHADOW_VALUES_LAYOUT", "RENDER_SHADOW_VALUES_BINDINGS"], "examples/moving-forward-shadow/README.md",
+            "Value updates require the existing shadow mode, layout and consistent bindings. A changed light direction changes layout: rebuild and validate a complete candidate instead of applying a values-only update."),
+        new(["Engine.Assets.WindowsTextRasterizer", "Engine.Assets.TextCookOptions"], ["TEXT_STRING", "TEXT_FONT_FAMILY_NOT_FOUND", "TEXT_LINE_LIMIT"], "examples/small-text/README.md",
+            "Text must satisfy the input and line limits, and the chosen font family must exist on the Windows host. Check the text and installed family, then measure and cook a valid candidate."),
+        new(["Engine.Rendering.MaterialShaderAuthoring", "Engine.Rendering.MaterialProgramBinding"], ["MATERIAL_UNIFORM_TYPE", "MATERIAL_UNIFORM_CAPACITY", "MATERIAL_RESOURCE_UNSUPPORTED", "MATERIAL_TEXTURE_COLOR_SPACE"], "docs/api-authoring.md",
+            "The declared material uniform or resource does not match the binding, supported kind, capacity or color space. Compare declarations and typed bindings, correct the candidate, and preserve the accepted material."),
+        new(["Engine.Gameplay.SceneGraph"], ["SCENE_NODE_DUPLICATE", "SCENE_NODE_MISSING", "SCENE_PARENT_SINGULAR"], "examples/state-checkpoint/README.md",
+            "Scene node IDs must be unique and present; reparenting also requires an invertible parent transform. Inspect the candidate IDs and transform before applying a scene change."),
         new(["Engine.Rendering.ToneMapOperator", "Engine.Rendering.RenderToneMapping", "Engine.Rendering.RenderAuthoringBuilder", "Engine.Rendering.Vulkan.RenderAuthoringComposer", "Engine.Rendering.Vulkan.RenderTargetCompositionBuilder"], ["TONEMAP_OPERATOR_UNSUPPORTED", "TONEMAP_EXPOSURE_RANGE", "TONEMAP_PROFILE_DECLARATION"],
             "examples/tonemap/README.md", "TONEMAP_OPERATOR_UNSUPPORTED means the requested operator is unknown or unsupported: use the declared Reinhard or ACES filmic operator. Exposure must be finite and within the profile's range; direct ACES input is already exposed."),
         new(["Engine.Rendering.ShaderExpressionCompiler","Engine.Rendering.ShaderAuthoringInspection"], ["SHADER_NATIVE_EXPRESSION", "SHADER_NATIVE_DECLARATION", "SHADER_NATIVE_BOUNDS", "SHADER_EXPRESSION_SYNTAX", "SHADER_EXPRESSION_SYMBOL", "SHADER_EXPRESSION_TYPE"],
