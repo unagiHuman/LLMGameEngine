@@ -11,7 +11,7 @@ Full $true 'success';$baseline=(Get-Content $latest -Raw).Trim()
 $d.schemaVersion=2;Full $false 'negative-declaration';$d.schemaVersion=1
 $d.stats.seconds=$true;Full $false 'negative-seconds-type';$d.stats.seconds=3
 $d['unknownOption']=1;Full $false 'negative-unknown-field';$d.Remove('unknownOption')
-foreach($mode in @('noimage','fatal','missing')){$d.views[0].args[5]=$mode;Full $false "negative-$mode"};$d.views[0].args[5]='ok';$d.stats.args[5]='nostats';Full $false 'negative-stats';$d.stats.args[5]='ok'
+foreach($mode in @('noimage','fatal','vulkan','lost','shader','missing')){$d.allowedWarnings=if($mode -in @('fatal','vulkan','lost','shader')){@('.*')}else{@()};$d.views[0].args[5]=$mode;Full $false "negative-$mode"};$d.allowedWarnings=@();$d.views[0].args[5]='ok';$d.stats.args[5]='nostats';Full $false 'negative-stats';$d.stats.args[5]='ok'
 [IO.File]::AppendAllText("$out/product/marker.dat",'!');Full $false 'negative-product';[IO.File]::WriteAllText("$out/product/marker.dat",'stable')
 $d.views[0].args[5]='mutateExtract';Full $true 'before-zip';& pwsh -NoProfile -File "$sdk/standard-release-package.ps1" -ProductDirectory "$out/product" -OutputZip "$out/negative.zip" *> "$out/negative-zip.log";if($LASTEXITCODE -eq 0){throw 'altered extracted product accepted'}
 $last=Get-ChildItem $evidence -Directory -Filter 'package-*'|Sort-Object LastWriteTime -Descending|Select-Object -First 1;$failure=Get-Content "$($last.FullName)/result.json" -Raw|ConvertFrom-Json;if($failure.status -cne 'failed' -or $failure.diagnostic -notmatch 'DISTRIBUTION_RECEIPT_PRODUCT'){throw 'extracted mismatch not reported'}

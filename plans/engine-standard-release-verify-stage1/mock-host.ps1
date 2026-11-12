@@ -3,4 +3,7 @@ if($Image -and $Mode -ne 'noimage'){$header=[Text.Encoding]::ASCII.GetBytes("P6`
 if($Mode -eq 'mutateExtract' -and (Get-Location).Path -match 'extracted product') { [IO.File]::AppendAllText((Join-Path (Get-Location) 'marker.dat'),'!') }
 if($Mode -ne 'missing'){[IO.File]::WriteAllText($env:ENGINE_DISTRIBUTION_RESOURCE_RECEIPT,'{"schemaVersion":1,"rendererCreated":1,"rendererLive":0,"presenterCreated":1,"presenterLive":0,"failures":0}')}
 if($Mode -eq 'fatal'){[Console]::Error.WriteLine('FATAL: fixture')}
+if($Mode -eq 'vulkan'){[Console]::Error.WriteLine('vkCreateDevice failed: fixture')}
+if($Mode -eq 'lost'){[Console]::Error.WriteLine('DeviceLost: fixture')}
+if($Mode -eq 'shader'){[Console]::Error.WriteLine('shader compilation error: fixture')}
 if($Mode -ne 'nostats'){'DISTRIBUTION_STATS frames=120 seconds=3.000 meanMs=20.000 p95Ms=25.000'}

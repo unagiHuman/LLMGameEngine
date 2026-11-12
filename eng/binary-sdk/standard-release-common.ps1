@@ -84,7 +84,7 @@ function Invoke-StandardRun([string]$Exe,[string]$Product,[string[]]$Arguments,[
     if($code -ne 0){throw "DISTRIBUTION_RUN_FAILED: exit=$code"}
     $inspect=$null
     if($InputConfig){if(-not(Test-Path -LiteralPath ($Prefix+'.inspect.json'))){throw 'DISTRIBUTION_INPUT_FAILED: missing inspect receipt'};$inspect=Get-Content -LiteralPath ($Prefix+'.inspect.json') -Raw|ConvertFrom-Json;if($inspect.frames -ne $InputConfig.frames){throw 'DISTRIBUTION_INPUT_FAILED: incomplete frames'}}
-    if(($stdout+"`n"+$stderr) -match '(?i)\bFATAL\b|unhandled exception|VK_ERROR|device.?lost|validation error|shader[^\r\n]*(error|failed)|(?:error|failed)[^\r\n]*shader'){throw 'DISTRIBUTION_LOG_FAILURE'}
+    if(($stdout+"`n"+$stderr) -match '(?i)\bFATAL\b|unhandled exception|\bException:|VK_ERROR|device.?lost|validation error|vulkan[^\r\n]*(error|failed)|vk[A-Za-z0-9_]+[^\r\n]*(error|failed)|shader[^\r\n]*(error|failed)|(?:error|failed)[^\r\n]*shader'){throw 'DISTRIBUTION_LOG_FAILURE'}
     foreach($line in ($stderr -split "`r?`n")){
         if(-not $line.Trim()){continue};$allowed=$false
         foreach($pattern in $AllowedWarnings){try{if([regex]::IsMatch($line,'\A(?:'+$pattern+')\z',[Text.RegularExpressions.RegexOptions]::CultureInvariant,[TimeSpan]::FromSeconds(1))){$allowed=$true;break}}catch{throw 'DISTRIBUTION_DECLARATION: invalid warning pattern'}}
