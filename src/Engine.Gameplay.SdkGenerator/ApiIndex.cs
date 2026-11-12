@@ -66,7 +66,7 @@ internal static class ApiIndex
         new(["Engine.Rendering.MaterialShaderAuthoring","Engine.Rendering.MaterialProgramBinding"], ["MATERIAL_FIELD_BINDING"], "docs/api-authoring.md",
             "Candidate: compare MaterialShaderAuthoring.FieldResources(program) with MaterialProgramBinding.Fields and bind every declared field by its exact name. Preserve the accepted material when validation fails."),
         new(["Engine.Rendering.RenderSceneBuilder"], ["SCENE_BUILDER_CAPACITY"], "docs/api-authoring.md",
-            "The compatible scene registration count reached its current limit. Candidate: reuse an existing handle or remove unused registrations; inspect the actual count and keep the previous scene."),
+            "The compatible scene registration count reached its current limit. Candidate: register one mesh and material, then use AddInstance for each object; or explicitly construct RenderSceneBuilder(new RenderBudgetPolicy(...)) and a compatible DeviceBudget pipeline after checking actual device and input budgets. Keep the previous scene on rejection."),
         new(["Engine.Rendering.RenderTargetSupport"], ["TARGET_COMMON_LAYER_BACKEND_UNIMPLEMENTED"], "docs/api-authoring.md",
             "The selected common Layer is not implemented by that backend adapter. Keep the existing Windows Deferred Layer entry until the common adapter is implemented; do not silently replace an unsupported target."),
         new(["Engine.Rendering.RenderBudgetPolicy","Engine.Rendering.Vulkan.RenderBudgetSupport","Engine.Rendering.Vulkan.RenderPipelineArchive"],

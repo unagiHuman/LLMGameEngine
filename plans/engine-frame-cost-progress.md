@@ -73,3 +73,15 @@ CPU の sphere 回帰は既定・再利用・寸法／分割／ID変更・不正
 - 球100個の scene構築は候補でも平均約7.5 ms、renderer準備 phase は約2.7〜3.7 ms残る。builder の作成と mesh／material 検査・資源準備を分解し、入力の一致を証明した場合だけ再利用する次案を検討する。
 - B は `user-composite` と GPU fence待ちが大きい。画像・Historyを維持できる不要処理を調べ、必要なら既存権限・unaltered clock で Nsight を使う。今回は pass／clear／barrier／解像度を変えていない。
 - 16 MiB 超の頂点 receipt の破棄境界そのもの、実 device loss、他 GPU／Target、長期60 FPS、物理 input-to-photon と自然な画質は未認証。4,097 instance の fallback と各既定画像は上記の範囲で確認した。
+
+## 区切り2（2026-11-13）
+
+`origin/engine` `64918d2` を `--no-ff` で取り込み、AGENTS の両系統を保持した。GPU1／FIFO既定、GPU2明示、128登録上限、budget・画像baselineは維持。Scene snapshotで旧headroom用の頂点事前走査を除去し、変更入力には同じ完全検査を実行する。Camera依存値が変わる場合もheadroomによる省略をやめて全頂点を検査し、同じ私有Mesh／World／Camera依存値が完全一致するときだけ旧成功結果を使う。成功frameだけがreceiptを更新し、失敗時の旧状態と資源を保持する。既存の `CameraHeadroomReuses` は互換のため残すが0。仕様は `spec/render-60fps-priority-v1.md`。
+
+球100のcaller内訳の単回測定は、builder 0.005／登録2.049／primitive準備0.067／snapshot2.703／copy0.554 msから、最終候補0.005／1.989／0.060／2.227／0.510 ms。直前CPUは1.04／11.29%、各lock保持で、単回・負荷差あり。GPU1の30秒交互3組では球100のloop平均17.096〜17.252→16.987〜17.068 ms、候補p95 21.009〜22.914 msで2組悪化。共有400の平均16.829〜16.882→16.681〜16.772 ms、p95は3組とも悪化。Bの平均23.230〜23.710→23.540〜24.330 ms、p95は3組とも悪化。25／100／共有400／Bは候補平均が全組16.67 ms超、軽量もp95は18 ms超。最初15 runは別作業のMSBuild再利用nodeが標本に存在し、実際のBuild重複は不明。GPU passも変動し因果効果は未確定。旧区切り値と30 runの全値・CPU／重いprocess・lockは共通rootの `artifacts/engine-frame-cost/stage2/report.md`。
+
+共有mesh／material各1＋instance400は既定上限のまま成功。個別mesh／material／instance各400も新規workloadの明示DeviceBudget（native 256 MiB／input 32 MiB）で成功し、資源4876／4876・残0。上限は変えず `SCENE_BUILDER_CAPACITY` に実在する共有／DeviceBudgetの案内を追加、SDK索引と未登録code拒否ゲート・失敗復旧fixtureが成功。
+
+HUD4条件／Camera40 frameはGPU1／GPU2とも参照hash一致。新規game既定、tidal-cove、球100、B view1の指定hashも一致。CoreCLRのmoving-camera205／scene-frame115／CPU preparation76条件は実GPU付きで成功し、代表ownerの生成／破棄308／308・300／300・316／316、残0。隔離SDK `frame-cost-stage2-sdk-v2` は完全export成功し、その実DLLでも205／115／76条件とGPU資源回収が成功。NativeAOT game16 frame、`dev-game.ps1` のC#交換・旧process正常終了を確認。公開なし。
+
+NsightはBを一度起動したが `CreateInstance: ErrorOutOfHostMemory` でtargetが終了しtrace未取得。管理者権限の要否・原因は未特定で設定変更なし。暫定候補の内訳runはCPU監視障害で直前値不明、rawを保持。入力一致条件を修正した別の最終実装を測り、暫定値を置き換えず記録した。Camera移動時の性能、登録とrenderer準備の残費用、BのGPU詳細、他device／Targetと長期60 FPSはBacklog。作業branchへのcommitのみ、engine merge／push／SDK公開なし。

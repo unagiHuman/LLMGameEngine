@@ -115,3 +115,5 @@ true NoProfile・Camera599変更、old/newの同seq8／600 Capture RGBA一致・
 
 2026-11-11：GPU2軽量Sceneの長いloopは複数Presentの連続回収とFence待ちを観測。入力前の最古回収を1件に限定し、FIFOのpresent wait能力・timeout・OUT_OF_DATE再作成を接続。最終GPU2 loop p95はGPU1の1.25倍以内、入力p95は2 frameだが、入力平均差18.08〜18.74 msが1 frameを超えたためskeletonをGPU1既定・`--gpu2`明示に戻す。画像・両Runtime・回収、重いSceneと並行buildの制約は [進捗](../engine-gpu2-default-progress.md)／共通rootの `artifacts/engine-gpu2-default/stage5/report.md`。作業branchのみ、統合・公開なし。
 2026-11-13：[1 frame の費用・区切り1](../engine-frame-cost-progress.md)。Sphereの完全一致生成と隔離deferred frameの頂点検査を限定再利用。球100のGPU1 loop平均は3組22.08〜23.58→17.02〜17.40 ms、Bの契約検査中央値は3.89〜4.57→1.38〜1.62 ms。指定画像、変更入力の再検査・失敗保持・資源回収、CoreCLR／NativeAOT・隔離SDKを確認。B p95の一部悪化、GPU負荷と60 FPS未達を維持。実測条件・失敗原本は共通rootの `artifacts/engine-frame-cost/stage1/report.md`。作業branchのみ、merge・push・SDK公開なし。
+
+2026-11-13：[1 frame の費用・区切り2](../engine-frame-cost-progress.md#区切り2-2026-11-13)。snapshotの事前頂点走査を除去し、変更Cameraも従来の全検査へ戻す。球100は平均短縮もp95の一部が悪化、共有400とBもtail悪化・60 FPS未達。指定hash、変更入力と失敗保持、資源回収、NativeAOT・隔離SDK・C#交換を確認。NsightはVulkan生成失敗でtrace未取得。測定条件・残件は共通rootの `artifacts/engine-frame-cost/stage2/report.md`。作業branchのみ、engine merge／push／SDK公開なし。

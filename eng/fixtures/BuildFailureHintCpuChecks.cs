@@ -40,7 +40,8 @@ internal static class BuildFailureHintCpuChecks
         var scene=new RenderSceneBuilder();for(int i=0;i<128;i++) scene.AddCamera("c"+i,ForwardCamera.Game);
         string sceneFailure;try { scene.AddCamera("overflow",ForwardCamera.Game); throw new Exception("expected scene rejection"); }
         catch(RenderContractException error){Check(error.Code=="SCENE_BUILDER_CAPACITY","scene code");sceneFailure=error.Message;}
-        if(changed)Check(sceneFailure.Contains("128")&&sceneFailure.Contains("reuse"),"scene hint");
+        if(changed)Check(sceneFailure.Contains("128")&&sceneFailure.Contains("reuse")&&sceneFailure.Contains("AddInstance")
+            &&sceneFailure.Contains("RenderSceneBuilder(new RenderBudgetPolicy(")&&sceneFailure.Contains("DeviceBudget"),"scene hint");
         scene.RemoveCamera("c0");scene.AddCamera("replacement",ForwardCamera.Game);
 
         var shader=MaterialShaderAuthoring.SurfaceFragment();

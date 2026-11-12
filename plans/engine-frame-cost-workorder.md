@@ -27,3 +27,29 @@
 3. **前後を測る：** 同じ fixture・同じ条件で、変更前後を交互に各 3 回（軽い template、重い template、B）。GPU1 の平均・p95、CPU の phase、GPU の pass。60 FPS（16.67 ms）に届いたかを書く。前の区切りの値は置き換えず並べる。
 4. **確認：** 上の画像の hash、検査の負例（入力を変えた frame で検査が走る、壊れた入力が今と同じ code で拒否される）、候補失敗時の旧 owner 保持、資源回収、`dev-game.ps1` の C# 交換、NativeAOT は触った経路で 1 回、隔離した SDK の export（公開しない）。
 5. **報告：** `artifacts/engine-frame-cost/stage1/report.md`（日本語、人は they/them）。省いた検査の一覧と条件、直したものと効果、残る大きい費用と次の案。最後のメッセージは `artifacts/engine-frame-cost-last-message-1.md` に、日本語で、最後にだけ書く。**ここで止まる。**
+
+## 区切り 2（2026-11-13、区切り 1 の報告を受けて）
+
+区切り 1 は受け入れる（`codex/frame-cost` `6bd30a5`）。球 100 個の caller loop の平均は 22.1〜23.6 ms から 17.0〜17.4 ms になった。B の frame 契約検査は 3.9〜4.6 ms から 1.4〜1.6 ms になった。まだ 16.67 ms には届いていない。同じ branch で続ける。始めに `origin/engine`（今は `64918d2`）を merge し、`AGENTS.md` の重なりを解く（両方の行を保つ）。
+
+1. **Scene の構築の費用：** 球 100 個で、caller の中の Scene の構築に平均約 7.5 ms 残っている（1 個あたり約 75 µs）。renderer の準備 phase にも約 2.7〜3.7 ms 残っている。次の 4 つに分けて測る。
+   - builder の作成
+   - mesh／material の登録と検査
+   - 資源の準備
+   - snapshot の作成
+
+   大きい順に、区切り 1 と同じ形で直す。前の結果を使うのは、入力が前と同じと証明できたときだけ。入力が変われば同じ検査を行う。省いた検査とその条件を一覧にする。
+2. **物体の数の上限：** 400 個は、個別の mesh／material が既存の登録上限 128 件に当たり、`SCENE_BUILDER_CAPACITY` で止まった。上限は変えない。次を確かめる。
+   - (a) 同じ mesh と material を共有した 400 個（作者が普通に書く形）が通るか。その時間。
+   - (b) 個別の 400 個が明示の DeviceBudget で通るか。その時間。
+   - (c) `SCENE_BUILDER_CAPACITY` の診断が、共有の書き方と DeviceBudget の宣言の仕方を具体的に案内するか。案内しなければ、直し方を足して索引に登録する。新しい未登録の code を拒否する検査を通す。
+3. **B の GPU：** `user-composite`（作者の Shader）と GPU fence の待ちが大きい。`.agents/skills/llmgameengine-gpu-profiling/SKILL.md` に従い、Nsight で 1 回、B の 1 frame の GPU の時間の内訳を取る。調べるのは、エンジン側の pass（copy、consumer、clear、barrier）の空き・重複・解像度の取り違えがあるかどうか。作者の Shader の中身は変えない。直せるのは、画像を変えないエンジン側のものだけ。Nsight に管理者の権限が要るなら、止めて報告に書く（権限・driver・clock・Windows の設定は変えない）。
+4. **前後を測る：** 区切り 1 と同じ fixture・同じ条件で、交互に各 3 回。対象は軽い template、球 25／100、共有 400 個、B。区切り 1 の値は置き換えずに並べる。16.67 ms に届いたかを書く。
+5. **確認：** 区切り 1 と同じ範囲。
+   - 指定画像の hash、球 100 個の画像 `b54919da…`、B の view1 `0f5f6961…`
+   - 変更した入力の再検査、失敗時の旧状態の保持、資源回収
+   - `dev-game.ps1` の C# 交換、NativeAOT は触った経路で 1 回
+   - 隔離した SDK の export（公開しない）
+6. **報告：** `artifacts/engine-frame-cost/stage2/report.md`（日本語）。最後のメッセージは `artifacts/engine-frame-cost-last-message-2.md` に、日本語で、最後にだけ書く。**ここで止まる。**
+
+守ることは区切り 1 と同じ。別の Codex が `engine-iteration` で GPU を使う作業（動く太陽の影）をしているので、測定・GPU・重い Build は必ず `gpu.lock` を取る。
