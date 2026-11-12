@@ -53,6 +53,8 @@ Unityのプロフェッショナル
 
 ## 現在地
 
+- 既定 skeleton Reload：区切り 1 は未完了。通常／Physics の未対応診断と基準確認のみ、Reload・状態移行・反映時間は未実装／未測定。[進捗](plans/engine-skeleton-reload-progress.md)。
+
 
 
 - 最終目標：自然環境で鹿肉をバーベキューするゲーム。[評価計画](plans/llm-3d-minigame-evaluation-plan.md)。

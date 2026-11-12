@@ -9,6 +9,9 @@ if($AuthoringDirectory){$AuthoringDirectory=[IO.Path]::GetFullPath($AuthoringDir
 if(-not $Dotnet){. (Join-Path $sdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk}
 . (Join-Path $sdk 'game-product.ps1')
 $manifest=Get-Content -LiteralPath (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
+if($manifest.templateId -ceq 'game-skeleton-v1'){
+    throw 'GAME_DEV_SKELETON_UNSUPPORTED: game-skeleton, including -Physics, has no development Reload/state-transfer host. Use build-game.ps1 and restart; browser-surface-v1 supports dev-game.ps1.'
+}
 if($manifest.binarySdk.profileId -cne 'browser-surface-v1'){throw 'GAME_DEV_PROFILE: browser-surface-v1 required.'}
 $desktop=Join-Path $game 'Desktop.cs'
 if(-not [IO.File]::Exists($desktop) -or -not [IO.File]::ReadAllText($desktop).Contains('"--dev-control"')){throw 'GAME_DEV_HOST_UNSUPPORTED: this game needs a game-owned explicit Reload and restart adapter.'}
