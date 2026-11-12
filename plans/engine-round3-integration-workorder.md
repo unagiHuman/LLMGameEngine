@@ -1,0 +1,37 @@
+# 作業指示書：skeleton の Reload と Build 失敗の診断を engine へ統合する（2026-11-12）
+
+ユーザーの選択「3 差 #1 を Codex で実装」「2 Build 失敗の診断」の統合。engine の変更は `engine` へ入れて SDK を公開するというユーザーの規則（`spec/engine-sdk-publication-v1.md`）に従う。**Codex は 1 区切りずつ行い、報告を書いて止まる。**
+
+## 統合するもの
+
+| 順 | branch と commit | 主な内容 | 先に読む報告 |
+|---|---|---|---|
+| 1 | `codex/skeleton-reload` の **`83c92ec` まで** | 既定 `game-skeleton` の process 交換（Save／Load）、`dev-skeleton.ps1`、SDK session の read lock と receipt、`GAME_DEV_STATE_INCOMPATIBLE`／`GAME_DEV_AUTHORING_UNSUPPORTED` | `artifacts/engine-skeleton-reload/stage1b/report.md` |
+| 2 | `codex/build-failure-hints` の **`2e8356f` まで** | CS1061／CS0117 の API 候補、Shader cache の上限超過の 1 回の通知、作者診断の直し方、exporter の依存不足の案内 | `artifacts/engine-build-failure-hints/stage1/report.md` |
+
+## 守ること
+
+- 型・所有権・保存・資源寿命・History の契約、診断コード、baseline、性能予算を緩めない。既定の絵を変えない。Shader cache の既定の上限（1,048,576 byte）は**この区切りでは変えない**（ユーザーの判断待ち）。
+- 共有の `artifacts/worktrees/engine` には書かない。`games/cmp-A-1`、`cmp-B-1`、`sdk-cmp`、`sdk-cmp-2`、`rp-b1-*` にも書かない。2 つの branch の worktree（`engine-iteration`、`engine-integration`）には書かない。git は権限を上げて `-c safe.directory=*` を付ける。
+- GPU を開く処理（Cook、起動、撮影、検証、SDK の export）は、すべて `artifacts/breaker-swash-r4/gpu.lock` を持つ。他の lock があるときは 30 秒ごとに待つ（消さない）。
+- dotnet の全 process に `DOTNET_NOLOGO=1`、`DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1`、`DOTNET_GENERATE_ASPNET_CERTIFICATE=false`。Windows、証明書、電源の設定は変えない。
+- commit の題は日本語、末尾に `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`。branch の削除はしない。既存の run の出力を上書きしない。
+
+## 区切り S1：統合し、診断の再実行をなくし、engine へ入れて公開する
+
+1. **統合の準備：** `origin/engine` を fetch し、先端を記録する（2026-11-12 時点で `9cdd7c6`）。隔離した worktree（`artifacts/worktrees/engine-round4` が clean なら再利用）で、`origin/engine` から短命の branch `codex/round5-integration` を作る。上の順に `--no-ff` で merge する。両方の変更を保つ。特に `build-game.ps1`、SDK の入口文書（QUICKSTART、目的別の入口、`getting-started.md` の大きさの上限）、診断の索引、`export-binary-sdk.ps1` の同梱一覧を確かめる。
+2. **診断の Build の再実行をなくす：** 今の `build-game.ps1` は、CS1061／CS0117 で失敗したときに候補を集めるため、Build をもう 1 回走らせる（追加時間とカスタム target の再実行が起きる）。これを、**1 回目の Build の中で**機械可読の診断を得る形に直す。第一候補は Roslyn の `ErrorLog`（MSBuild の `-p:ErrorLog=<path>,version=2.1`。SARIF に code・位置・message の引数が入る）を、ゲームの project の compile にだけ付けること。成功した Build の出力は変えない（余計な行を出さない）。採れない場合は理由を書き、代わりの単一実行の方法を選ぶ。再実行は残さない。確認：同じ小例で候補が今までどおり出ること、Build が 1 回だけ走ること、成功時の出力が統合前と同じであること。
+3. **確認（統合に直結する範囲）：**
+   - 両 branch の報告が使った確認のうち、衝突に関わるもの（`eng/verify-build-failure-hints.ps1`、`eng/verify-sdk-entry-doc-codes.ps1`、入口の文書の大きさの検査、`eng/verify-game-skeleton.ps1`）。
+   - tidal-cove の既定画像の hash `d66bb2fad2d688008248d3f673b8d79d7db9184abb561bd257377b4a26dec053`。
+   - 統合した source から隔離した場所へ SDK を出力する（公開しない）。その SDK で短いパスに新しい skeleton のゲームを作り：Build と起動、既定の画像 `0f9dafa5f90ca07e1ab8cbb042dfbc45eddcd1dcbf7cfad15202c1c17d0e8d4a`、`dev-game.ps1` で C# を 1 回変えて交換（時間を記録）、compile の失敗で旧 process が残ること、CS1061 の候補が出ること。browser-surface の Shader の Reload を 1 回。
+   - 既知の失敗の `verify-burden-v4-published.ps1` を統合後に 1 回流し、失敗の内容が統合前と同じかを書く（検査は緩めない）。足した公開 API は別に一覧にする。
+4. **engine へ入れて公開：** `engine` へ `--no-ff` で merge し、push する（`engine` だけ。`codex/tidal-foam-texture` は push しない）。隔離した detached worktree から `pwsh -NoProfile -File eng/publish-engine-sdk.ps1` で公開する。`current.json`・manifest・`origin/engine` の commit の一致を確かめる。公開した SDK で短いパスに新しい skeleton のゲームを作り、Build と起動、`dev-game.ps1` の C# 交換を 1 回ずつ。
+5. **文書：** `plans/` の進捗と `plans/history/build-sdk.md`、`AGENTS.md` の「現在地」の Build／SDK の行を更新する。作業指示書の未 commit の分（`plans/threejs-gap-handoff-2026-11-12.md`、`plans/threejs-b1-tool-replay-workorder.md`、`plans/engine-skeleton-reload-workorder.md`、`plans/engine-build-failure-hints-workorder.md`、この文書）は main checkout から写して commit してよい。他のセッションの未追跡の `plans/engine-*-workorder*.md` は入れない。
+6. **報告：** `artifacts/engine-round3-integration/S1/report.md`（日本語、人は they/them）。最後のメッセージは `artifacts/engine-round3-integration-last-message-S1.md` に、日本語で、最後にだけ書く。Backlog に足すもの：
+   - skeleton の交換で、交換中の入力が失われる
+   - skeleton の authoring 検出が保守的（コメントでも拒否し得る）
+   - B 独自 host の Reload の接続と、B の Cook の 26.5 秒（cache 上限）
+   - Shader cache の既定の上限をどうするか（ユーザーの判断待ち）
+
+   **ここで止まる。**

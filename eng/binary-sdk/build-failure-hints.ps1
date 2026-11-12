@@ -13,9 +13,10 @@ function Get-SdkMemberDistance([string]$Left,[string]$Right) {
     }
     return $previous[$right.Length]
 }
-function Write-SdkCompilerHints([string]$SdkRoot,[string]$CompilerLog) {
-    if (-not [IO.File]::Exists($CompilerLog)) { return }
-    $messages=[IO.File]::ReadAllText($CompilerLog)
+function Write-SdkCompilerHints([string]$SdkRoot,[string]$CompilerLog,[string[]]$CompilerMessages) {
+    if ($PSBoundParameters.ContainsKey('CompilerMessages')) { $messages=$CompilerMessages -join "`n" }
+    elseif ($CompilerLog -and [IO.File]::Exists($CompilerLog)) { $messages=[IO.File]::ReadAllText($CompilerLog) }
+    else { return }
     $pattern="(?im)error\s+CS(?:1061|0117):\s*['‘](?<type>[^'’\r\n]+)['’][^\r\n]*?['‘](?<member>[^'’\r\n]+)['’]"
     $errors=@([regex]::Matches($messages,$pattern) | Select-Object -First 8)
     if (-not $errors.Count) { return }
