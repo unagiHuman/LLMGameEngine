@@ -40,7 +40,7 @@ if (mode == "synthetic")
     var warnings = first.Diagnostics.Where(d => d.Code == "AUTHORING_PERSISTENT_CACHE_FILE_LIMIT").ToArray();
     Require(first.Succeeded && repeat.Succeeded && other.Succeeded && warnings.Length == 1, "Synthetic warning or Cook success missing.");
     var warning = warnings[0];
-    Require(warning.Severity == "warning" && warning.Subject == "post.comp.spv" && warning.Actual == "1177884" && warning.Expected == "1048576" && warning.Hint!.Contains("ShaderCookCacheBudget") && warning.Hint.Contains("-ShaderCacheFileBytes"), "Synthetic warning fields incorrect.");
+    Require(warning.Severity == "warning" && warning.Subject == "post.comp.spv" && warning.Actual == "1177884" && warning.Expected == "1048576" && warning.Hint is { } hint && hint.Contains("ShaderCookCacheBudget") && hint.Contains("-ShaderCacheFileBytes"), "Synthetic warning fields incorrect.");
     Require(!repeat.Diagnostics.Any(d => d.Code == warning.Code) && !other.Diagnostics.Any(d => d.Code == warning.Code), "Existing process-wide warning was repeated.");
     File.WriteAllText(Path.Combine(output,"result.json"), JsonSerializer.Serialize(new { status = "passed", mode, warning.Subject, warning.Actual, warning.Expected, warning.Hint }));
     return;
@@ -72,16 +72,16 @@ if (mode == "direct")
 if (mode != "real") throw new ArgumentException("Unknown fixture mode.");
 
 // The unchanged B composition supplies a real compute product and exercises the
-// public job result, both the default budget and an explicit 2 MiB budget.
+// public job result, an explicit compatibility budget and an explicit 2 MiB budget.
 RenderAuthoringBuildResult Run(RenderAuthoringJob job) => job.Build(SurfaceRecipe.ComposePipeline, RenderTargetProfile.WindowsDeferred, caps);
-using (var c = new ShaderDevelopmentCooker(engine, Path.Combine(output,"default-output"), Path.Combine(output,"default-cache")))
+using (var c = new ShaderDevelopmentCooker(engine, Path.Combine(output,"compat-output"), Path.Combine(output,"compat-cache"), ShaderCookReflectionEncoding.CompilerJson, ShaderCookCacheBudget.Compatibility))
 {
     var job = new RenderAuthoringJob(c);
-    var first = Measure("default-cold", () => Run(job));
+    var first = Measure("compatibility-cold", () => Run(job));
     Require(first.Succeeded && first.Diagnostics.Any(d => d.Code == "AUTHORING_PERSISTENT_CACHE_FILE_LIMIT" && d.Subject == "post.comp.spv" && int.Parse(d.Actual!) > 1048576 && d.Expected == "1048576"), "Real Cook warning missing.");
     CookDiagnostics.Report(first);
     realWarnings.AddRange(first.Diagnostics.Where(d => d.Code == "AUTHORING_PERSISTENT_CACHE_FILE_LIMIT").Select(d => new { d.Subject, d.Actual, d.Expected, d.Hint }));
-    c.BeginJob(); var again = Measure("default-repeat", () => Run(job));
+    c.BeginJob(); var again = Measure("compatibility-repeat", () => Run(job));
     Require(again.Succeeded && !again.Diagnostics.Any(d => d.Code == "AUTHORING_PERSISTENT_CACHE_FILE_LIMIT"), "Repeated product warnings were not suppressed.");
 }
 var compat = ShaderCookCacheBudget.Compatibility;
