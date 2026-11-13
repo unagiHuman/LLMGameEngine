@@ -188,6 +188,13 @@ try{
     if(-not(Test-EngineBuildTree $skeletonCompiler.Products $skeletonCompiler.Files)){throw 'Skeleton compiler product manifest changed.'}
     foreach($file in $skeletonCompiler.Files){Copy-SdkFile (Join-Path $skeletonCompiler.Products $file.name) ('tools/skeleton-development/'+$file.name) $file.bytes $file.sha256}
     if(-not(Test-EngineBuildTree $skeletonCompiler.Products $skeletonCompiler.Files)){throw 'Skeleton compiler products changed during SDK copy.'}
+    Write-Output 'Preparing CoreCLR-only skeleton build server'
+    $skeletonBuildCache=Join-Path $taskRoot ('artifacts/sbs/'+[Guid]::NewGuid().ToString('N').Substring(0,8))
+    if(Test-Path -LiteralPath $skeletonBuildCache){throw 'Skeleton build server cache output must be new.'}
+    $skeletonBuild=Get-EngineCliProduct -Root $taskRoot -Project 'src/Engine.SkeletonBuildServer/Engine.SkeletonBuildServer.csproj' -Identity 'skeleton-build-server' -Assembly 'Engine.SkeletonBuildServer' -Runtime CoreCLR -GameDevelopment -RequireSupported -CompactPaths -MaximumCompilerPathLength 260 -SingleProcess -CacheDirectory $skeletonBuildCache -EvidenceDirectory (Join-Path $taskEvidence 'skeleton-build-server')
+    if(-not(Test-EngineBuildTree $skeletonBuild.Products $skeletonBuild.Files)){throw 'Skeleton build server product manifest changed.'}
+    foreach($file in $skeletonBuild.Files){Copy-SdkFile (Join-Path $skeletonBuild.Products $file.name) ('tools/skeleton-build-server/'+$file.name) $file.bytes $file.sha256}
+    if(-not(Test-EngineBuildTree $skeletonBuild.Products $skeletonBuild.Files)){throw 'Skeleton build server products changed during SDK copy.'}
     Write-Output 'Preparing fixed template shaders'
     $shaders=Get-EngineP6ShaderProduct -Root $taskRoot
     foreach($file in Get-SdkFiles $shaders.Products){if($file.path.StartsWith('a/',[StringComparison]::Ordinal)){Copy-SdkFile (Join-Path $shaders.Products $file.path) ('shaders/'+$file.path.Substring(2))}}

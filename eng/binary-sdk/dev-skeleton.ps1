@@ -26,7 +26,7 @@ $projectFile=Join-Path $game ($manifest.gameName+'.csproj')
 $hotCapable=[IO.File]::Exists($projectFile) -and [IO.File]::ReadAllText($projectFile).Contains('SkeletonDevelopmentHostSource')
 $env:ENGINE_SKELETON_DEV_SESSION_NONCE=$env:ENGINE_BINARY_SDK_RECEIPT_NONCE
 $null=New-Item -ItemType Directory -Path $session
-$script:sequence=0;$script:active=$null;$normalEnd=$false
+$script:sequence=0;$script:active=$null;$script:buildServer=$null;$normalEnd=$false
 function New-DevPath([string]$prefix){$script:sequence++;Join-Path $session ('{0}-{1:D5}' -f $prefix,$script:sequence)}
 function Get-Inputs {
     Assert-SkeletonFixedShaders $game
@@ -45,6 +45,52 @@ function Write-DevTiming([string]$name,[long]$start){
         Write-Host ('GAME_DEV_TIMING {0} start={1} end={2} frequency={3} utcTicks={4}' -f $name,$start,[Diagnostics.Stopwatch]::GetTimestamp(),[Diagnostics.Stopwatch]::Frequency,[DateTime]::UtcNow.Ticks)
     }
 }
+function Invoke-ResidentBuild([string]$product,[bool]$hot){
+    $serverDll=if($DevToolsDirectory){Join-Path $tools 'build-server/Engine.SkeletonBuildServer.dll'}else{Join-Path $sdk 'tools/skeleton-build-server/Engine.SkeletonBuildServer.dll'}
+    if(-not [IO.File]::Exists($serverDll)){return $false}
+    if($script:buildServer -and $script:buildServer.HasExited){$script:buildServer.Dispose();$script:buildServer=$null}
+    if(-not $script:buildServer -or $script:buildServer.HasExited){
+        $dotnetPath=if([IO.File]::Exists($Dotnet)){[IO.Path]::GetFullPath($Dotnet)}else{(Get-Command $Dotnet -CommandType Application -ErrorAction Stop).Source}
+        $sdkDirectory=Join-Path ([IO.Path]::GetDirectoryName($dotnetPath)) 'sdk/10.0.401'
+        if(-not [IO.File]::Exists((Join-Path $sdkDirectory 'MSBuild.dll'))){throw 'GAME_DEV_BUILD_SDK: fixed SDK 10.0.401 not found.'}
+        $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$dotnetPath;$start.UseShellExecute=$false;$start.CreateNoWindow=$true
+        $start.RedirectStandardInput=$true;$start.RedirectStandardOutput=$true
+        $start.Environment['DOTNET_HOST_PATH']=$dotnetPath
+        $start.Environment['DOTNET_ROOT']=[IO.Path]::GetDirectoryName($dotnetPath)
+        $start.Environment['DOTNET_ROOT_X64']=[IO.Path]::GetDirectoryName($dotnetPath)
+        $null=$start.ArgumentList.Add($serverDll);$null=$start.ArgumentList.Add($sdkDirectory)
+        $script:buildServer=[Diagnostics.Process]::Start($start)
+        Write-Host ("GAME_DEV_BUILD_SERVER_STARTED: pid="+$script:buildServer.Id)
+    }
+    $id=[guid]::NewGuid().ToString('N')
+    $request=@{Id=$id;Command='build';Project=$projectFile;Output=$product;Hot=$hot;HostSource=$(if($hot){Join-Path $tools 'dev-skeleton-host.cs'}else{$null})}|ConvertTo-Json -Compress
+    $script:buildServer.StandardInput.WriteLine($request);$script:buildServer.StandardInput.Flush()
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    while($true){
+        $read=$script:buildServer.StandardOutput.ReadLineAsync()
+        while(-not $read.Wait(1000)){
+            if($script:buildServer.HasExited){throw 'GAME_DEV_BUILD_SERVER_EXITED: accepted process remains active.'}
+            if($clock.Elapsed.TotalSeconds -gt 300){throw 'GAME_DEV_BUILD_SERVER_TIMEOUT: accepted process remains active.'}
+        }
+        $line=$read.Result;if($null -eq $line){throw 'GAME_DEV_BUILD_SERVER_EOF: accepted process remains active.'}
+        if(-not $line.StartsWith('GAME_DEV_BUILD_RESPONSE ')){Write-Host $line;continue}
+        $response=$line.Substring('GAME_DEV_BUILD_RESPONSE '.Length)|ConvertFrom-Json
+        if($response.Id -cne $id){throw 'GAME_DEV_BUILD_SERVER_ID'}
+        if(-not $response.Success){throw "GAME_DEV_COMPILE_FAILED: $($response.Error); accepted process remains active."}
+        if($env:ENGINE_BUILD_TIMING -eq '1'){Write-Host ('GAME_DEV_RESIDENT_BUILD_MS {0:F3}' -f [double]$response.ElapsedMs)}
+        return $true
+    }
+}
+function Stop-ResidentBuild {
+    if(-not $script:buildServer){return}
+    try{
+        if(-not $script:buildServer.HasExited){
+            $script:buildServer.StandardInput.WriteLine((@{Id=[guid]::NewGuid().ToString('N');Command='stop';Project=$null;Output=$null;Hot=$false;HostSource=$null}|ConvertTo-Json -Compress))
+            $script:buildServer.StandardInput.Close()
+            if(-not $script:buildServer.WaitForExit(30000)){$script:buildServer.Kill();$script:buildServer.WaitForExit()}
+        }
+    }finally{$script:buildServer.Dispose();$script:buildServer=$null}
+}
 function Build-Candidate([bool]$hot=$false) {
     $product=New-DevPath 'product'
     if(-not $hotCapable){
@@ -56,11 +102,15 @@ function Build-Candidate([bool]$hot=$false) {
     if(Test-Path -LiteralPath (Join-Path $game 'packages.binary-coreclr.lock.json')){$restore+='--locked-mode'}
     $timing=[Diagnostics.Stopwatch]::GetTimestamp(); & $Dotnet @restore | Out-Host; Write-DevTiming 'restore-process' $timing
     if($LASTEXITCODE -ne 0){throw "GAME_DEV_COMPILE_FAILED: restore exit $LASTEXITCODE; accepted process remains active."}
-    $build=@('build',$projectFile,'-c','Debug','-r','win-x64','--no-restore','-p:PublishAot=false','-o',$product,'-m:1','-nr:true','-p:UseSharedCompilation=true')
-    if($hot){$build+=@('-p:SkeletonDevelopmentHost=true',('-p:SkeletonDevelopmentHostSource='+(Join-Path $tools 'dev-skeleton-host.cs')))}
-    if($env:ENGINE_BUILD_TIMING -eq '1'){$build+='-clp:PerformanceSummary'}
-    $timing=[Diagnostics.Stopwatch]::GetTimestamp(); & $Dotnet @build | Out-Host; Write-DevTiming 'build-process' $timing
-    if($LASTEXITCODE -ne 0){throw "GAME_DEV_COMPILE_FAILED: build exit $LASTEXITCODE; accepted process remains active."}
+    $timing=[Diagnostics.Stopwatch]::GetTimestamp()
+    if(-not (Invoke-ResidentBuild $product $hot)){
+        $build=@('build',$projectFile,'-c','Debug','-r','win-x64','--no-restore','-p:PublishAot=false','-o',$product,'-m:1','-nr:true','-p:UseSharedCompilation=true')
+        if($hot){$build+=@('-p:SkeletonDevelopmentHost=true',('-p:SkeletonDevelopmentHostSource='+(Join-Path $tools 'dev-skeleton-host.cs')))}
+        if($env:ENGINE_BUILD_TIMING -eq '1'){$build+='-clp:PerformanceSummary'}
+        & $Dotnet @build | Out-Host
+        if($LASTEXITCODE -ne 0){throw "GAME_DEV_COMPILE_FAILED: build exit $LASTEXITCODE; accepted process remains active."}
+    }
+    Write-DevTiming 'build-process' $timing
     return $product
 }
 function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false){
@@ -234,8 +284,10 @@ try{
     }
     $normalEnd=$true
 }finally{
-    if($script:active){
-        Stop-Host $script:active
-        if($normalEnd -and $script:active.process.HasExited -and $script:active.process.ExitCode -ne 0){throw "GAME_DEV_RETIRE_FAILED: final process exited $($script:active.process.ExitCode)."}
-    }
+    try{
+        if($script:active){
+            Stop-Host $script:active
+            if($normalEnd -and $script:active.process.HasExited -and $script:active.process.ExitCode -ne 0){throw "GAME_DEV_RETIRE_FAILED: final process exited $($script:active.process.ExitCode)."}
+        }
+    }finally{Stop-ResidentBuild}
 }

@@ -142,8 +142,33 @@ function Get-EngineCliInputGraph([string]$Root,[string]$Project,[string]$Dotnet,
         foreach($taskHint in $taskXml.SelectNodes('//Reference/HintPath')){
             $taskHintPath=[string]$taskHint.InnerText
             if($taskHintPath -cin @('$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll','$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll')){continue}
+            if($taskPath -ieq (Join-Path $taskRoot 'src/Engine.SkeletonBuildServer/Engine.SkeletonBuildServer.csproj') -and $taskHintPath -cin @('$(MSBuildSDKsPath)/../Microsoft.Build.dll','$(MSBuildSDKsPath)/../Microsoft.Build.Framework.dll','$(MSBuildSDKsPath)/../Microsoft.Build.Utilities.Core.dll')){
+                # The development build server references only these explicit SDK files.
+                # Hash each actual binary as an input rather than trusting the version name.
+                $taskPinnedSdk=(Get-Content -LiteralPath (Join-Path $taskRoot 'global.json') -Raw | ConvertFrom-Json).sdk.version
+                $taskResolvedSdkFile=Join-Path ([IO.Path]::GetDirectoryName($Dotnet)) ('sdk/'+$taskPinnedSdk+'/'+[IO.Path]::GetFileName($taskHintPath))
+                if(-not(Test-Path -LiteralPath $taskResolvedSdkFile -PathType Leaf)){throw 'BUILD_CACHE_UNSUPPORTED: pinned MSBuild reference missing.'}
+                $null=$taskFiles.Add([IO.Path]::GetFullPath($taskResolvedSdkFile));continue
+            }
             if($taskHintPath -match '\$\(|[?*;]'){throw 'BUILD_CACHE_UNSUPPORTED: unresolved reference input.'}
             $null=$taskFiles.Add([IO.Path]::GetFullPath($(if([IO.Path]::IsPathRooted($taskHintPath)){$taskHintPath}else{Join-Path $taskDirectory $taskHintPath})))
+        }
+        if($taskPath -ieq (Join-Path $taskRoot 'src/Engine.SkeletonBuildServer/Engine.SkeletonBuildServer.csproj')){
+            # ResolveAssemblyReference copies SDK dependencies and satellite resources
+            # alongside this tool. Include their complete eligible SDK input set in the key.
+            $taskPinnedSdk=(Get-Content -LiteralPath (Join-Path $taskRoot 'global.json') -Raw | ConvertFrom-Json).sdk.version
+            $taskSdkDirectory=Join-Path ([IO.Path]::GetDirectoryName($Dotnet)) ('sdk/'+$taskPinnedSdk)
+            foreach($taskSdkBinary in Get-ChildItem -LiteralPath $taskSdkDirectory -File -Filter '*.dll'){
+                if($taskSdkBinary.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'BUILD_CACHE_UNSUPPORTED: redirected MSBuild binary.'}
+                $null=$taskFiles.Add($taskSdkBinary.FullName)
+            }
+            foreach($taskSdkSubdirectory in Get-ChildItem -LiteralPath $taskSdkDirectory -Directory){
+                if($taskSdkSubdirectory.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'BUILD_CACHE_UNSUPPORTED: redirected MSBuild resource directory.'}
+                foreach($taskSdkResource in Get-ChildItem -LiteralPath $taskSdkSubdirectory.FullName -File -Filter '*.resources.dll'){
+                    if($taskSdkResource.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'BUILD_CACHE_UNSUPPORTED: redirected MSBuild resource.'}
+                    $null=$taskFiles.Add($taskSdkResource.FullName)
+                }
+            }
         }
         $taskParent=$taskDirectory
         while($taskParent){

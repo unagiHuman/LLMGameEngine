@@ -26,6 +26,8 @@
 
 開発用 process は既存の device／driver／予算に結び付けた Vulkan driver pipeline cache をゲームの `.cache/dev-pipeline` に置く。既存の cache identity、size、hash、破損時の拒否と通常生成への fallback はそのままであり、driver が個別 pipeline を再利用したことを保証しない。Release／NativeAOT の通常構築にはこの開発用設定を渡さない。
 
+対応 SDK の標準 skeleton 開発 session は CoreCLR 専用の常駐 MSBuild process を使う。各候補の restore と MSBuild の固定 SDK／Target／profile 検査、session read-lock に結び付く receipt の照合を省略しない。server は候補ごとに project と build cache を再評価し、失敗を返した後も旧 game を保持する。tool を含まない旧 SDK では従来の dotnet Build を使う。server は session 終了時に退役し、通常の Release／NativeAOT 製品へ含めない。restore の省略と時間目標の達成は未実装・未受理である。
+
 logic の境界は、host が所有する安定した Input・SceneDraw・HUD・Inspect・保存の契約と engine assembly を共有し、作者型・delegate・反射 object を世代間の共有 cache に残さない。GPU renderer、window、presenter、device、資源と History は host が所有し、段1・2で作り直さない。Physics は旧状態を壊さない候補に復元してから作者状態と一緒に採用する。Tick、以前の入力、未消費の edge、Rules.State と Physics を現行の hash・1 MiB・strict JSON・version の検査のまま扱う。保存 format を変更する場合は旧 reader／旧保存との互換と rejection を別途確認する。
 
 現行 adapter は `GameRules` の `Step`・`Describe`・`Hud`・`Inspect`・`CreatePhysics` と `State`／`Physics` を host 契約として要求する。内部 helper の signature は変更できるが、これら必須入口を壊す変更は診断付きで拒否する。開発 compiler の既存 `unsafe` 無効と source 数・サイズ上限は維持する。状態の class／struct と内容の変更は扱えるが、通常製品の保存契約は `GameRules.StateData` 型名に依存するため、任意の root state 型名への変更を製品 Build まで保証しない。
