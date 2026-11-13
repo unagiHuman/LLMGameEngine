@@ -25,6 +25,11 @@ public sealed class GameRules
 Require(SkeletonDevelopmentSafety.IsSafe(safeRules, safeRules), "standard rules safety");
 Require(SkeletonDevelopmentSafety.IsSafe(safeRules.Replace("create your game.", "new HUD"), safeRules), "literal edit safety");
 Require(SkeletonDevelopmentSafety.IsSafe(safeRules.Replace("class StateData { }", "class StateData { public int Count { get; set; } public bool Pending; }"), safeRules), "primitive state safety");
+string safeStep = safeRules.Replace("class StateData { }", "class StateData { public int Count { get; set; } }")
+    .Replace("public void Step(in Input input) { }", "public void Step(in Input input) { if (input.PrimaryPressed) State.Count++; }");
+Require(SkeletonDevelopmentSafety.IsSafe(safeStep, safeRules), "guarded primitive state step safety");
+Require(!SkeletonDevelopmentSafety.IsSafe(safeStep.Replace("State.Count++", "System.IO.File.Delete(\"x\")"), safeRules), "step side effect rejected");
+Require(!SkeletonDevelopmentSafety.IsSafe(safeStep.Replace("State.Count++", "State.Count += System.Environment.TickCount"), safeRules), "step external read rejected");
 Require(!SkeletonDevelopmentSafety.IsSafe(safeRules.Replace("hud.Add(\"Edit GameRules.cs to create your game.\")", "hud.Add(System.IO.File.ReadAllText(\"x\"))"), safeRules), "side effect rejected");
 Require(!SkeletonDevelopmentSafety.IsSafe(safeRules.Replace("public void Step(in Input input) { }", "public void Step(in Input input) { throw new System.Exception(); }"), safeRules), "throwing step rejected");
 Require(!SkeletonDevelopmentSafety.IsSafe(safeRules.Replace("class StateData { }", "class StateData { public int Count { get { throw new System.Exception(); } set { } } }"), safeRules), "state getter rejected");

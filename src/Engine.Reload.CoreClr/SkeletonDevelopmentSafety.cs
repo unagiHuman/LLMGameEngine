@@ -19,13 +19,71 @@ public static class SkeletonDevelopmentSafety
         var standardStates = baseline.DescendantNodes().OfType<ClassDeclarationSyntax>().Where(x => x.Identifier.ValueText == "StateData").Take(2).ToArray();
         var huds = candidate.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(x => x.Identifier.ValueText == "Hud").Take(2).ToArray();
         var standardHuds = baseline.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(x => x.Identifier.ValueText == "Hud").Take(2).ToArray();
-        if (states.Length != 1 || standardStates.Length != 1 || huds.Length != 1 || standardHuds.Length != 1) return false;
+        var steps = candidate.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(x => x.Identifier.ValueText == "Step").Take(2).ToArray();
+        var standardSteps = baseline.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(x => x.Identifier.ValueText == "Step").Take(2).ToArray();
+        if (states.Length != 1 || standardStates.Length != 1 || huds.Length != 1 || standardHuds.Length != 1 || steps.Length != 1 || standardSteps.Length != 1) return false;
         var candidateState = states[0]; var baselineState = standardStates[0]; var candidateHud = huds[0]; var baselineHud = standardHuds[0];
-        if (!candidateState.Members.All(SafeStateMember) || !SafeHud(candidateHud)) return false;
+        if (!candidateState.Members.All(SafeStateMember) || !SafeHud(candidateHud) || !SafeStep(steps[0], NumericMembers(candidateState))) return false;
         if (!SyntaxFactory.AreEquivalent(candidateState.WithMembers(default), baselineState.WithMembers(default))) return false;
-        var normalized = candidate.ReplaceNodes(new SyntaxNode[] { candidateState, candidateHud }, (node, _) =>
-            node is ClassDeclarationSyntax ? baselineState : candidateHud.WithExpressionBody(baselineHud.ExpressionBody));
+        var normalized = candidate.ReplaceNodes(new SyntaxNode[] { candidateState, candidateHud, steps[0] }, (node, _) =>
+            node is ClassDeclarationSyntax ? baselineState : ReferenceEquals(node, candidateHud)
+                ? candidateHud.WithExpressionBody(baselineHud.ExpressionBody) : steps[0].WithBody(standardSteps[0].Body));
         return SyntaxFactory.AreEquivalent(normalized, baseline);
+    }
+
+    private static HashSet<string> NumericMembers(ClassDeclarationSyntax state)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var member in state.Members)
+        {
+            if (member is PropertyDeclarationSyntax { Type: PredefinedTypeSyntax type } property && !type.Keyword.IsKind(SyntaxKind.BoolKeyword)) names.Add(property.Identifier.ValueText);
+            if (member is FieldDeclarationSyntax { Declaration.Type: PredefinedTypeSyntax fieldType } field && !fieldType.Keyword.IsKind(SyntaxKind.BoolKeyword))
+                foreach (var variable in field.Declaration.Variables) names.Add(variable.Identifier.ValueText);
+        }
+        return names;
+    }
+
+    private static bool SafeStep(MethodDeclarationSyntax method, HashSet<string> numeric)
+    {
+        if (method.Body is null || method.ExpressionBody is not null) return false;
+        var statements = new Stack<StatementSyntax>(); statements.Push(method.Body);
+        while (statements.TryPop(out var statement))
+        {
+            if (statement is BlockSyntax block) { foreach (var item in block.Statements) statements.Push(item); continue; }
+            if (statement is IfStatementSyntax branch && SafeInputCondition(branch.Condition))
+            { statements.Push(branch.Statement); if (branch.Else is not null) statements.Push(branch.Else.Statement); continue; }
+            if (statement is not ExpressionStatementSyntax expression) return false;
+            if (expression.Expression is PostfixUnaryExpressionSyntax post &&
+                (post.IsKind(SyntaxKind.PostIncrementExpression) || post.IsKind(SyntaxKind.PostDecrementExpression)) && SafeStateTarget(post.Operand, numeric)) continue;
+            if (expression.Expression is PrefixUnaryExpressionSyntax pre &&
+                (pre.IsKind(SyntaxKind.PreIncrementExpression) || pre.IsKind(SyntaxKind.PreDecrementExpression)) && SafeStateTarget(pre.Operand, numeric)) continue;
+            if (expression.Expression is AssignmentExpressionSyntax assignment &&
+                (assignment.IsKind(SyntaxKind.AddAssignmentExpression) || assignment.IsKind(SyntaxKind.SubtractAssignmentExpression)) &&
+                SafeStateTarget(assignment.Left, numeric) && SafeNumber(assignment.Right)) continue;
+            return false;
+        }
+        return true;
+    }
+
+    private static bool SafeStateTarget(ExpressionSyntax value, HashSet<string> numeric) =>
+        value is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "State" }, Name: IdentifierNameSyntax name } && numeric.Contains(name.Identifier.ValueText);
+    private static bool SafeNumber(ExpressionSyntax value) => value.IsKind(SyntaxKind.NumericLiteralExpression) ||
+        value is PrefixUnaryExpressionSyntax unary && (unary.IsKind(SyntaxKind.UnaryMinusExpression) || unary.IsKind(SyntaxKind.UnaryPlusExpression)) && unary.Operand.IsKind(SyntaxKind.NumericLiteralExpression);
+    private static bool SafeInputCondition(ExpressionSyntax condition)
+    {
+        var expressions = new Stack<ExpressionSyntax>(); expressions.Push(condition);
+        while (expressions.TryPop(out var value))
+        {
+            if (value.IsKind(SyntaxKind.TrueLiteralExpression) || value.IsKind(SyntaxKind.FalseLiteralExpression)) continue;
+            if (value is ParenthesizedExpressionSyntax parentheses) { expressions.Push(parentheses.Expression); continue; }
+            if (value is PrefixUnaryExpressionSyntax not && not.IsKind(SyntaxKind.LogicalNotExpression)) { expressions.Push(not.Operand); continue; }
+            if (value is BinaryExpressionSyntax binary && (binary.IsKind(SyntaxKind.LogicalAndExpression) || binary.IsKind(SyntaxKind.LogicalOrExpression)))
+            { expressions.Push(binary.Left); expressions.Push(binary.Right); continue; }
+            if (value is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "input" }, Name: IdentifierNameSyntax name } &&
+                name.Identifier.ValueText is "Primary" or "Reset" or "PrimaryPressed" or "ResetPressed" or "PointerHeld" or "PointerPressed") continue;
+            return false;
+        }
+        return true;
     }
 
     private static bool SafeHud(MethodDeclarationSyntax method) =>
