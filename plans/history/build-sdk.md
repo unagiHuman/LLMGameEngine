@@ -1,3 +1,5 @@
+2026-11-13：[開発中の C#／Shader 差し替え・区切り1途中](../engine-dev-hot-reload-progress.md)。三段の設計、開発用 delta の単独 CPU fixture と従来 process 交換の5回測定を記録。skeleton への接続・状態と入力の保持・実 GPU／SDK 検証は未完了。engine への merge・push・SDK 公開なし。
+
 2026-11-13：[第3回統合・区切り S7](../engine-round3-integration-progress.md#区切り-s7)。cache 超過の自作 host 向け通知と配布時の明示 .NET host を統合。確認・公開の結果と残件は共通 root の専用報告を参照。
 
 2026-11-13：[cache 超過の案内と配布時 .NET 指定・区切り1](../engine-cache-oversize-diagnostic-progress.md)。自作 host の通知と明示 host の伝播を扱う。確認結果と制約は共通 root の専用報告を参照。この区切り自体は engine への merge・push・SDK 公開なし。

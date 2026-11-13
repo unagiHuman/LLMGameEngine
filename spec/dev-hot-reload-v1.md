@@ -1,0 +1,25 @@
+# 開発中の C#／Shader 差し替え設計 v1
+
+対象は Windows CoreCLR の既定 game-skeleton の開発 session。Release・NativeAOT・通常の Build／配布に compiler や開発 host を含めない。これは設計であり、実装・計測・受理の証拠ではない。
+
+## C# の段と受理境界
+
+| 段 | 対象 | 受理と fallback |
+|---|---|---|
+| 1 | 宣言・signature・layout を変えない対応済み method body | Reload Alpha の固定 Roslyn と `MetadataUpdater` の差分発行・適用方式を使う。差分生成できない変更は段2へ。Compile error は候補を拒否し旧版を動かす。 |
+| 2 | logic assembly の型・field・signature 等の変更 | Live の collectible ALC ごとの候補生成・共有依存の identity 検査を使う。候補に `GameShell.Save` の状態を厳密に `Load` させ、検査成功時のみ frame 境界で logic を切り替える。互換でない保存・型検査・候補例外は旧版を保持し、段3または明示 reset を案内する。 |
+| 3 | host・build 設定、旧単一 assembly の skeleton、段2で安全に移せない状態 | 現在の候補 process の Build／Save／Load／最初の Present／旧 process 退役を使用する。既存 game を新方式に暗黙変換しない。 |
+
+logic の境界は、host が所有する安定した Input・SceneDraw・HUD・Inspect・保存の契約と engine assembly を共有し、作者型・delegate・反射 object を世代間の共有 cache に残さない。GPU renderer、window、presenter、device、資源と History は host が所有し、段1・2で作り直さない。Physics は旧状態を壊さない候補に復元してから作者状態と一緒に採用する。Tick、以前の入力、未消費の edge、Rules.State と Physics を現行の hash・1 MiB・strict JSON・version の検査のまま扱う。保存 format を変更する場合は旧 reader／旧保存との互換と rejection を別途確認する。
+
+候補の Compile・型検査・生成・Load を受理前に行い、失敗した候補だけを退役する。段1の `MetadataUpdater.ApplyUpdate` は適用後に元の実装へ自動 rollback できる transaction ではない。段1を安全に選択できる範囲を明示し、変更の検査や候補での事前実行に失敗した場合は適用しない。適用後に後から発生した任意コードの外部副作用や例外まで、候補検査だけで巻き戻せるとは主張しない。旧版保持を保証できない変更は段2または段3へ送り、状態復元できない事象は理由付きで拒否する。
+
+更新の準備中も旧 host は window の input を受け取り、fixed tick 境界で pending edge を消費する。採用時は同期点で保存した pending／held／previous を候補へ一度だけ渡す。入力の固定長 queue を設ける場合は満杯時に黙って捨てず、更新を拒否して旧 host で消費を続ける。段3の既存 process 交換時の入力欠落は、別途双方の window 間で安全な引継ぎが実装・検証されるまで既知の制限として残し、解消済みとしない。
+
+各更新は、選択した段、分類理由、source identity、compile／検査／状態移送／切替／最初の Present の区間と結果、file・行付き compiler diagnostics、旧版保持の結果を JSON で返す。計測は file 保存から新しい revision による最初の実 Present までで、capture 完了や process 開始時刻を代用しない。失敗や目標未達の原本を保持し、成功するまで測り直して置き換えない。
+
+## Shader との接続（設計のみ）
+
+別系統 `codex/dev-shader-reload` が開発用の compiler／候補 pipeline／frame 境界交換を担当する。この版ではその部品を実装しない。段2以降で、`dev-game.ps1` と skeleton host が変更された作者 file をその開発用 service に渡し、背景準備中は旧 renderer で描画し、同一 device の受理可能な候補だけを frame 境界で採用する。候補の宣言・binding・format・資源所有・寿命を検査し、旧 pipeline は最終 submission の fence 後に解放する。失敗は旧 generation と History を保ち、file／行と理由を返す。非互換は既存 candidate Reload または段3へ明示的に送る。
+
+既存 Live は Roslyn・ALC の候補生成と compiler の idle 時の固定工具検証を再利用候補とする。`PrepareCompilerForDevelopment` は検査を先行するだけで常駐 compiler process を起動しない。既存 browser-surface の candidate Reload は generation 検査・候補拒否・退役の fallback として使う。常駐 compiler の実現性と所要時間は系統 A の実測待ちであり、1秒達成を推定しない。`GAME_DEV_AUTHORING_UNSUPPORTED` は service の入力・互換範囲・診断と失敗時保持が結合検証された対象だけで外し、それ以外は従来の明示拒否を維持する。Release Cook と NativeAOT は既存経路のままとする。
