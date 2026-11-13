@@ -191,6 +191,21 @@ try{
     foreach($file in Get-SdkFiles $sceneMaterial){Copy-SdkFile (Join-Path $sceneMaterial $file.path) ('shaders/material-default/'+$file.path)}
     . (Join-Path $PSScriptRoot 'private/export-browser-surface-sdk.ps1')
     Export-BrowserSurfaceSdkPayload
+    # The development host and native worker live only under tools; no game profile
+    # references them. Keep the compiler provenance inputs used by the existing verifier.
+    Write-Output 'Preparing isolated CoreCLR shader development tools'
+    $shaderDev=Join-Path $taskEvidence 'shader-dev'
+    & $taskDotnet build (Join-Path $taskRoot 'src/Engine.GraphicsShowcase.Live/Engine.GraphicsShowcase.Live.csproj') -c Release -r win-x64 -p:RestoreLockedMode=true -p:EnableShaderDevelopmentWorker=true --output $shaderDev
+    if($LASTEXITCODE -ne 0){throw 'Shader development host build failed.'}
+    foreach($file in Get-SdkFiles $shaderDev){Copy-SdkFile (Join-Path $shaderDev $file.path) ('tools/shader-dev/'+$file.path)}
+    $shaderWorker=Join-Path $taskEvidence 'shader-dev-worker'
+    & (Join-Path $PSScriptRoot 'build-shader-dev-worker.ps1') -OutputDirectory $shaderWorker
+    if($LASTEXITCODE -ne 0){throw 'Shader development worker build failed.'}
+    foreach($file in Get-SdkFiles $shaderWorker){Copy-SdkFile (Join-Path $shaderWorker $file.path) ('tools/shader-dev-worker/'+$file.path)}
+    Copy-SdkFile (Join-Path $taskRoot 'src/Engine.Rendering.Live.Native/slang-worker.cpp') 'tools/surface-cook/root/src/Engine.Rendering.Live.Native/slang-worker.cpp'
+    foreach($name in @('PostModule.cs.txt','MaterialModule.cs.txt')){
+        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/shader-development/'+$name)) ('tools/surface-cook/root/assets/showcase/shader-development/'+$name)
+    }
     foreach($lock in @('src/Engine.Gameplay.SdkGenerator/packages.lock.json','eng/WindowsSdk/packages.lock.json')){Add-SdkPackagesFromLock (Join-Path $taskRoot $lock)}
     # SDK PackageDownload entries are deliberately absent from packages.lock.json.
     # Pin their content separately so an empty consumer cache works offline too.
@@ -414,7 +429,7 @@ For G4 camera rigs, Tween/Curve, world sprites, flipbooks, 2D character physics 
 
 For G5 skeletal clips, crossfade/events and animation state graphs, use `-Template scene-skeletal`, `scene-animation-mixer` or `scene-animation-state`. Each game carries its own GLB and attribution/licenses in Content and runs with `$sdk/shaders new-run-directory [--self-test]`. See `docs/getting-started.md` for controls and bounded contracts.
 
-Public API: start with [getting started](docs/getting-started.md), then [API index](docs/api-index.md) or machine-readable docs/api-index.json. This SDK contains no engine sources. Engine edits require a source checkout and a new SDK export.
+Public API: start with [getting started](docs/getting-started.md), then [API index](docs/api-index.md) or machine-readable docs/api-index.json. Games use binary engine assemblies. The shader development tool includes its single native worker source as a provenance input; engine edits require a source checkout and a new SDK export.
 
 The binary manifest fixes payload lengths and SHA256. Each generated game pins its exact binary manifest. Changing SDK version requires explicit regeneration/rebinding. .NET/MSVC installations and expanded consumer NuGet caches remain external prerequisites. Existing source-checkout Console / ProjectCli.Open integration is a separate path; this SDK supplies independent generation, build and standalone game execution.
 '@
