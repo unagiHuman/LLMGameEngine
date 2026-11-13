@@ -17,4 +17,5 @@
 - GPU1 の専用実窓で post と限定 Material の pipeline を背景作成し、検査後に frame 境界で交換、旧 pipeline は fence 後に退役。Material は同一 reflection・vertex／shadow、非透明・非bound・resourceなしに限定し、別 renderer の既存候補描画と有限値検査を行う。
 - 保存→初回 Present は post 256.186／212.535／225.342／245.254／239.866ms、Material 1172.509／1099.595／1128.717／1153.196／1144.559ms、post cache 復帰 85.795／62.306／84.545／124.097／47.176ms。Material 4・5回は前3回とは別 renderer／cache。post の heavy process は一部アクセス不可。いずれも再測定で置き換えていない。
 - C# error、無効 Shader 入力、binding 変更では旧画像を Present し続け、元ファイルの行を診断。native compiler 由来 error の行は未確認。
-- 区切り1全体は未完了。指定2画像 hash、通常 Cook 画像との比較、大きな B、20回交換の managed memory、SDK の検索・診断索引、隔離 SDK export／作例、NativeAOT 製品の確認は未実施。GPU2、一般 Material、dev-game／skeleton／独自 host は未接続。engineへの merge・push・SDK公開なし。
+- 交換後 post の64×64 GPU RGBA は、同じ Shader の通常 Cook と全byte一致。指定2画像と Material の画像比較は未確認。
+- 区切り1全体は未完了。指定2画像 hash、Material の通常 Cook 画像との比較、大きな B、20回交換の managed memory、SDK の検索・診断索引、隔離 SDK export／作例、NativeAOT 製品の確認は未実施。GPU2、一般 Material、dev-game／skeleton／独自 host は未接続。engineへの merge・push・SDK公開なし。

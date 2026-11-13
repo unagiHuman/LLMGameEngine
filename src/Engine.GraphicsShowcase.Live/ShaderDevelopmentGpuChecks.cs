@@ -14,7 +14,7 @@ internal static class ShaderDevelopmentGpuChecks
 {
     internal static int Run(string root, string shaders, string output
 #if SHADER_DEVELOPMENT_WORKER
-        , string? residentWorker = null
+        , string? residentWorker = null, bool compareCook = false
 #endif
         )
     {
@@ -24,7 +24,7 @@ internal static class ShaderDevelopmentGpuChecks
         var report = new ShaderDevelopmentGpuReport();
         try { Exercise(Path.GetFullPath(root), Path.GetFullPath(shaders), output, report
 #if SHADER_DEVELOPMENT_WORKER
-            ,residentWorker
+            ,residentWorker,compareCook
 #endif
             ); report.Status = "passed"; }
         catch (Exception e) { report.Failure = e.ToString(); Console.Error.WriteLine(e); }
@@ -35,7 +35,7 @@ internal static class ShaderDevelopmentGpuChecks
 
     private static void Exercise(string root, string shaders, string output, ShaderDevelopmentGpuReport report
 #if SHADER_DEVELOPMENT_WORKER
-        ,string? residentWorker
+        ,string? residentWorker,bool compareCook
 #endif
         )
     {
@@ -81,6 +81,29 @@ internal static class ShaderDevelopmentGpuChecks
         using var host = new RenderThreadHost();
         using var renderer = host.CreateRendererAsync(new RenderThreadRendererDescriptor(paths, settings, effects)).GetAwaiter().GetResult();
         var original = renderer.CaptureCompositionAsync(frame, "scene").GetAwaiter().GetResult();
+#if SHADER_DEVELOPMENT_WORKER
+        if(compareCook)
+        {
+            string validationPath=Path.Combine(shaders,"finite-validation.comp.spv");
+            renderer.ValidatePipelineFiniteOutputsAsync(validationPath).GetAwaiter().GetResult();
+            File.WriteAllText(file,source.Replace(".5f",".8f",StringComparison.Ordinal));
+            var replacement=service.RequestAsync(file).GetAwaiter().GetResult();
+            Check(report,replacement.Prepared&&replacement.Color is not null,"replacement post prepared for Cook comparison");
+            var applied=service.ApplyColorBackgroundAsync(replacement,renderer,Plan(replacement.Color!),passId,validationPath).GetAwaiter().GetResult();
+            Check(report,applied.Applied,"replacement post applied for Cook comparison");
+            var replaced=renderer.CaptureCompositionAsync(frame,"scene").GetAwaiter().GetResult();
+            using var normalCook=new ShaderDevelopmentCooker(root,Path.Combine(output,"standard-cook"));
+            var standard=normalCook.Cook(replacement.Color!.Program,RenderShaderKind.Color).Package;
+            var standardEffects=effects with{ColorPipeline=Plan(standard)};
+            using var standardRenderer=host.CreateRendererAsync(new RenderThreadRendererDescriptor(paths,settings,standardEffects)).GetAwaiter().GetResult();
+            var normal=standardRenderer.CaptureCompositionAsync(frame,"scene").GetAwaiter().GetResult();
+            string iterationHash=Convert.ToHexStringLower(SHA256.HashData(replaced.ColorRgba));
+            string standardHash=Convert.ToHexStringLower(SHA256.HashData(normal.ColorRgba));
+            File.WriteAllText(Path.Combine(output,"cook-image-comparison.txt"),$"iterationRgbaSha256={iterationHash}\nstandardRgbaSha256={standardHash}\nbytes={replaced.ColorRgba.Length}\n");
+            Check(report,replaced.ColorRgba.AsSpan().SequenceEqual(normal.ColorRgba),"replaced iteration and standard Cook produce identical GPU RGBA");
+            return;
+        }
+#endif
         string validator = Path.Combine(shaders, "finite-validation.comp.spv");
         renderer.ValidatePipelineFiniteOutputsAsync(validator).GetAwaiter().GetResult();
         File.WriteAllText(file, source.Replace(".5f", ".8f", StringComparison.Ordinal));
