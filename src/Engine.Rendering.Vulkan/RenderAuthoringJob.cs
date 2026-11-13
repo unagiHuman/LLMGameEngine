@@ -256,6 +256,7 @@ public sealed partial class RenderAuthoringJob
     {
         Own(); ArgumentNullException.ThrowIfNull(compose); int cooked = cooker.CookCount, hits = cooker.CacheHits;
         int diskHits=cooker.PersistentCacheHits,diskMisses=cooker.PersistentCacheMisses,oversize=cooker.PersistentCacheOversizeWrites;
+        using var notices = cooker.CollectOversizeNotices();
         var builder = new RenderAuthoringComposer(cooker, cancellation,defaultSurface);
         long begin = Stopwatch.GetTimestamp(), stage = begin;
         double composeMilliseconds = 0, targetMilliseconds = 0, libraryMilliseconds = 0;
@@ -263,7 +264,7 @@ public sealed partial class RenderAuthoringJob
         RenderAuthoringBuildResult Finish(RenderAuthoringBuildResult result)
         {
             long copyStart = Stopwatch.GetTimestamp();
-            var copied = result with { ShaderInspections = builder.ShaderInspections,
+            var copied = result with { ShaderInspections = builder.ShaderInspections, Diagnostics = result.Diagnostics.Concat(notices.Notices).ToArray(),
                 PersistentCacheHits=cooker.PersistentCacheHits-diskHits,PersistentCacheMisses=cooker.PersistentCacheMisses-diskMisses,
                 PersistentCacheOversizeWrites=cooker.PersistentCacheOversizeWrites-oversize,
                 PersistentCacheOversizeDiagnostic=cooker.PersistentCacheOversizeWrites>oversize?cooker.PersistentCacheLastOversizeDiagnostic:null };

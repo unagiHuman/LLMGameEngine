@@ -1,12 +1,12 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$ProductDirectory,[Parameter(Mandatory)][string]$FullValidationScript)
+param([Parameter(Mandatory)][string]$ProductDirectory,[Parameter(Mandatory)][string]$FullValidationScript,[string]$Dotnet)
 $ErrorActionPreference='Stop'
 $product=[IO.Path]::GetFullPath($ProductDirectory);$adapter=[IO.Path]::GetFullPath($FullValidationScript)
 if(-not [IO.Directory]::Exists($product)){throw 'DISTRIBUTION_PRODUCT_REQUIRED'}
 if(-not [IO.File]::Exists($adapter) -or [IO.Path]::GetExtension($adapter) -ine '.ps1'){throw 'DISTRIBUTION_FULL_CHECK_REQUIRED'}
 . (Join-Path $PSScriptRoot 'dotnet-host.ps1')
-$dotnet=Resolve-BinarySdkDotnet -SdkRoot $PSScriptRoot
+$dotnet=if($PSBoundParameters.ContainsKey('Dotnet')){Resolve-BinarySdkDotnet -SdkRoot $PSScriptRoot -ExplicitPath $Dotnet}else{Resolve-BinarySdkDotnet -SdkRoot $PSScriptRoot}
 $generator=Join-Path $PSScriptRoot 'tools/generator/Engine.Gameplay.SdkGenerator.dll'
 function Confirm-ReleasableShaders {
     & $dotnet $generator --verify-release-shaders $product

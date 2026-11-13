@@ -6,6 +6,8 @@
 & "$sdk/release-game.ps1" -Project $game -OutputDirectory $newRelease
 ```
 
+When the fixed SDK is not discoverable, pass `-Dotnet <path-to-dotnet.exe>`; it is validated as .NET SDK 10.0.401 before Build and used by verification and packaging as well. `DISTRIBUTION_DOTNET_INVALID` means that explicit host is missing, unusable or the wrong version. The ordinary host search order is unchanged when omitted.
+
 A `game-skeleton` project needs no declaration: the default uses its offscreen capture and three seconds of window frame statistics. Its fixed shaders are included in the candidate. Other compatible hosts supply `distribution-validation.json` in the game or use `-Declaration <path>`. The host must be a Windows NativeAOT executable, support its declared command arguments, and use the current SDK's Forward renderer/presenter owners so that the opt-in resource receipt is available. Unsupported hosts are rejected; a process exit by itself is not a proof of owner recovery. `-ProductDirectory` can inspect an existing NativeAOT candidate; it does not build it.
 
 Example for a host with three views and a named statistics line:
