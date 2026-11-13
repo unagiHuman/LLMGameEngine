@@ -92,3 +92,15 @@ NsightはBを一度起動したが `CreateInstance: ErrorOutOfHostMemory` でtar
 極値2,400例のうち証明成立1,402例は全頂点検査と一致し、998例はfallback。source／隔離SDKの代表確認、GPU資源回収、NativeAOTとdev-game交換、代表画像hash・GPU1／GPU2移動を確認した。別trackのnode観測とCPU counter採取失敗を含む全実測は[区切り3報告](../artifacts/engine-frame-cost/stage3/report.md)に保持。
 
 動くCameraの球100は頂点loop平均3.109〜3.359→1.779〜1.843 ms、Bはframe平均28.25〜28.90→23.21〜24.36 msに短縮。ただし共有400のmoving p95と静止Bの平均・p95は各3組すべて悪化し、原因未確定。全48 runのp95は16.67 ms超で、全frame 60 FPSは未受理。再測定で置換していない。共有400と静止Bのtail原因調査と、進行したorigin/engineとの統合確認をBacklogとする。作業branchのみで、engineへのmerge・push・SDK公開なし。
+
+## 区切り4（2026-11-13）
+
+`origin/engine` 1788f3fをmergeし、保守的頂点境界を回転・一様／非一様scaleの法線へ拡張した。新しいWorldから毎回証明し、法線長の閾値付近・特異に近い行列など証明不能時は従来の全頂点検査と診断へ戻す。rendererの同じ私有mesh pairで1 frame内に済んだbyte比較の重複も除いた。計測用observerでは静止Bのreceipt発行が約0.299→0.004 ms／frame。登録128・既存予算・画像基準・B作者shaderは維持。
+
+極値の回転／scale 2,400例で証明164例は従来の全頂点validatorと一致し、2,236例はfallback。source／隔離SDKのmoving-camera各290、scene-frame各136、CPU／GPU各80条件成功。最初の実GPU suiteは旧テストの走査期待で失敗し、原本を保持して検証器を修正した。
+
+静止・移動Camera、球100／共有400／毎frame回転400／Bの48 runを各3組測定。動くBは平均27.19〜27.68→22.04〜23.36 msだが、移動共有400、回転400の静止・移動、静止Bのp95は各3組とも悪化。区切り3追跡の動く共有400候補はp95 47.84〜48.31 msで、40 ms超の長いframeではpresenter copy fence待ちが大半。原因は未確定で、失敗・遅い値を置換していない。全48 runのp95は16.67 ms超で全frame60 FPSは未受理。診断24 runはCPUと重いprocess名・lockを記録したが、実行中のコマンドライン採取が権限エラーで並行buildは不明。後半は権限を確保した。詳細・全run・負荷と残件は[区切り4報告](../artifacts/engine-frame-cost/stage4/report.md)。
+
+Backlog：共有400と静止Bのtail悪化とpresenter copy fenceの発生条件、可視抽出費用、安全に証明できる行列範囲の拡張。性能上の受入判断が必要で、現時点で統合は勧めない。作業branchのみ、engine merge・push・SDK公開なし。
+
+追加確認：既定・tidal・球100・B view1のhash、HUD 4条件とCamera移動40 frameのGPU1／GPU2が一致。隔離SDKのNativeAOT 16 frameとdev-gameの実C#交換、資源回収、明示DeviceBudget400を確認。画像・実行の10 runは全成功。詳細・原本は区切り4報告を参照。

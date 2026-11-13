@@ -100,7 +100,7 @@ internal static partial class Program
                     bool reuse=!legacy&&expectReuse;
                     Check("builder-receipt-"+name+"-"+legacy,after.VertexScans-before.VertexScans==(reuse?0:1)
                         &&after.VertexScanReuses-before.VertexScanReuses==(reuse?1:0)&&after.CachedInstances==(legacy?0:1),
-                        "Reuse requires exact private Mesh and World plus exact Camera dependencies or a conservative current-camera bound.");
+                        "Reuse requires exact private Mesh and exact dependencies, or a conservative proof of the current transforms.");
                 }
                 Step("same-values",()=>{builder.SetTransform("instance",Matrix4x4.Identity);builder.SetCamera("view",template.Scene.Camera);},true);
                 Environment.SetEnvironmentVariable(variable,legacy?null:"1");
@@ -108,7 +108,7 @@ internal static partial class Program
                 Check("builder-receipt-mode-"+legacy,builder.InspectValidation().Mode==(legacy?"legacy-comparison":"exact-owned-instance-vertices"),
                     "The comparison environment is chosen once per builder, including transaction clones.");
                 var camera=template.Scene.Camera;
-                Step("world",()=>builder.SetTransform("instance",Matrix4x4.CreateTranslation(.01f,0,0)),false);
+                Step("world",()=>builder.SetTransform("instance",Matrix4x4.CreateTranslation(.01f,0,0)),true);
                 var vp=camera.ViewProjection;vp.M41+=.01f;camera=camera with{ViewProjection=vp};
                 Step("view-projection",()=>builder.SetCamera("view",camera),true);
                 var light=camera.LightViewProjection;light.M41+=.02f;camera=camera with{LightViewProjection=light};
@@ -135,11 +135,13 @@ internal static partial class Program
                 var beforeFailure=builder.InspectValidation();
                 Reject("builder-receipt-failed-frame-no-commit-"+legacy,()=>Frame(template.Binding with{StateSha256=new string('b',64)}));
                 var failed=builder.InspectValidation();_=Frame();var retried=builder.InspectValidation();
-                Check("builder-receipt-retry-rescans-"+legacy,failed.VertexScans-beforeFailure.VertexScans==1
-                    &&retried.VertexScans-failed.VertexScans==1,"Binding failure after vertex checks cannot commit a new dependency receipt.");
+                Check("builder-receipt-retry-rechecks-"+legacy,legacy
+                    ?failed.VertexScans-beforeFailure.VertexScans==1&&retried.VertexScans-failed.VertexScans==1
+                    :failed.CameraHeadroomReuses-beforeFailure.CameraHeadroomReuses==1&&retried.CameraHeadroomReuses-failed.CameraHeadroomReuses==1,
+                    "Binding failure cannot commit a new pose receipt: retry must perform the conservative proof again.");
                 var edit=builder.TryEdit(builder.Revision,c=>c.SetTransform("instance",Matrix4x4.CreateTranslation(.06f,0,0)));
                 Check("builder-receipt-transaction-"+legacy,edit.Applied,"Atomic edits retain constructor mode and private previous-generation receipts.");
-                Step("transaction-new-pose",()=>{},false);
+                Step("transaction-new-pose",()=>{},true);
                 builder.AddInstance("second","quad","plane",Matrix4x4.Identity,2,false);_=Frame();builder.RemoveInstance("second");
                 Check("builder-receipt-removal-reclaims-"+legacy,builder.InspectValidation().CachedInstances==(legacy?0:1),"Removed instances immediately release their private receipt; no pose history accumulates.");
                 var beforeEdit=builder.InspectValidation();var rejectedEdit=builder.TryEdit(builder.Revision,c=>

@@ -55,8 +55,10 @@ internal static partial class Program
                         var normal=renderer.DrawPipeline(input);var after=renderer.InspectCpuPreparation();
                         if(!legacy&&stage==1)Check("vertex-receipt-unchanged",VertexReceiptReuses(renderer)>beforeReuses,
                             "An exact isolated mesh, world and camera reuse only the prior completed per-vertex checks.");
-                        if(!legacy&&stage is 2 or 4)Check("vertex-receipt-changed-"+stage,VertexReceiptScans(renderer)>beforeScans,
-                            "Changed instance transform or vertex bytes run the original per-vertex loop.");
+                        if(!legacy&&stage==2)Check("vertex-receipt-changed-pose",VertexReceiptReuses(renderer)>beforeReuses,
+                            "A changed pose is proven from the current matrices and byte-matched private mesh; image and retained data are compared to the complete path below.");
+                        if(!legacy&&stage==4)Check("vertex-receipt-changed-mesh",VertexReceiptScans(renderer)>beforeScans,
+                            "Changed mutable vertex bytes run the original per-vertex loop.");
                         Check("cpu-preparation-draw-input-checks-"+legacy+"-"+stage,
                             after.FrameValidations-before.FrameValidations==(legacy?2:1)&&after.MaterialValidations-before.MaterialValidations==(legacy?2:1)
                             &&(legacy?after.PreparedSourceReuses==0:after.PreparedSourceReuses>before.PreparedSourceReuses),
@@ -115,10 +117,12 @@ internal static partial class Program
                             camera with{Orthographic=!camera.Orthographic}};
                         for(int c=0;c<cameras.Length;c++)
                         {
-                            long scans=VertexReceiptScans(renderer);
-                            _=renderer.DrawPipeline(input with{Scene=input.Scene with{Camera=cameras[c]}});
-                            Check("vertex-receipt-camera-changed-"+c,VertexReceiptScans(renderer)>scans,
-                                "Changed eye, raster/light matrix or orthographic flag runs the original per-vertex loop.");
+                            long scans=VertexReceiptScans(renderer),reuses=VertexReceiptReuses(renderer);
+                            var current=input with{Scene=input.Scene with{Camera=cameras[c]}};
+                            ForwardFrameValidation.Validate(current);
+                            _=renderer.DrawPipeline(current);
+                            Check("vertex-receipt-camera-changed-"+c,VertexReceiptScans(renderer)>scans||VertexReceiptReuses(renderer)>reuses,
+                                "The current camera passes the original complete validator and every instance takes a fresh conservative proof or the original loop.");
                         }
                         var translated=input with{Scene=input.Scene with{Instances=input.Scene.Instances.Select((item,i)=>
                             item with{World=Matrix4x4.CreateTranslation(i*.25f,0,0)}).ToArray()}};
@@ -130,6 +134,13 @@ internal static partial class Program
                         Check("vertex-receipt-bounds-camera",VertexReceiptReuses(renderer)-boundReuses==translated.Scene.Instances.Length
                             &&VertexReceiptScans(renderer)==boundScans,
                             "The private isolated renderer proves a changed Camera using exact prior vertex bytes and World.");
+                        var rotated=moved with{Scene=moved.Scene with{Instances=moved.Scene.Instances.Select((item,i)=>
+                            item with{World=Matrix4x4.CreateScale(.75f,1.25f,2f)*Matrix4x4.CreateRotationY(.13f+i*.01f)*Matrix4x4.CreateTranslation(i*.25f,0,0)}).ToArray()}};
+                        ForwardFrameValidation.Validate(rotated);boundReuses=VertexReceiptReuses(renderer);boundScans=VertexReceiptScans(renderer);
+                        ValidateIsolatedVertices(renderer,rotated);
+                        Check("vertex-receipt-rotating-pose",VertexReceiptReuses(renderer)-boundReuses==rotated.Scene.Instances.Length
+                            &&VertexReceiptScans(renderer)==boundScans,
+                            "Changed rotations and nonuniform scales are freshly proven against the same byte-matched private meshes and pass the complete public validator.");
                         var invalidCamera=moved with{Scene=moved.Scene with{Camera=moved.Scene.Camera with{Eye=new(float.NaN,0,0)}}};
                         string expected="accepted",actual="accepted";
                         try{ForwardFrameValidation.Validate(invalidCamera);}catch(RenderContractException e){expected=e.Code;}

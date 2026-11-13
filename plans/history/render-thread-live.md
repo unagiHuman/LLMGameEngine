@@ -119,3 +119,5 @@ true NoProfile・Camera599変更、old/newの同seq8／600 Capture RGBA一致・
 2026-11-13：[1 frame の費用・区切り2](../engine-frame-cost-progress.md#区切り2-2026-11-13)。snapshotの事前頂点走査を除去し、変更Cameraも従来の全検査へ戻す。球100は平均短縮もp95の一部が悪化、共有400とBもtail悪化・60 FPS未達。指定hash、変更入力と失敗保持、資源回収、NativeAOT・隔離SDK・C#交換を確認。NsightはVulkan生成失敗でtrace未取得。測定条件・残件は共通rootの `artifacts/engine-frame-cost/stage2/report.md`。作業branchのみ、engine merge／push／SDK公開なし。
 
 - 2026-11-13：[1 frameの費用・区切り3](../engine-frame-cost-progress.md#区切り3-2026-11-13)。私有入力の保守的な上界証明と全頂点fallbackを追加。動くCameraの球100・Bは改善したが共有400のp95と静止Bのtailが悪化し、全frame 60 FPSは未受理。GPU／SDK確認と測定原本は専用報告参照。branchのみ、統合・公開なし。
+
+- 2026-11-13：[1 frameの費用・区切り4](../engine-frame-cost-progress.md#区切り4-2026-11-13)。回転・scaleの保守的証明と私有byte比較の重複削減を追加。moving Bは短縮したが、共有400と静止Bなどのp95悪化・copy fence待ちは未解決。全frame60 FPS未受理、統合・公開なし。

@@ -98,6 +98,16 @@ internal static partial class Program
                 Check("moving-camera-binding-no-proof-commit-"+legacy,retry.VertexScans-afterBinding.VertexScans==(legacy?1:0)
                     &&retry.CameraHeadroomReuses-afterBinding.CameraHeadroomReuses==(legacy?0:1)
                     &&retry.CachedInstances==(legacy?0:beforeBinding.CachedInstances),"Complete Binding validation must pass before a changed-camera receipt is accepted.");
+                for(int rotationStep=1;rotationStep<=32;rotationStep++)
+                {
+                    var world=Matrix4x4.CreateScale(.75f,1.25f,2f)*Matrix4x4.CreateRotationY(rotationStep*.037f);
+                    var before=builder.InspectValidation();builder.SetTransform("instance",world);
+                    var oracle=source with{Scene=source.Scene with{Camera=changed,Instances=[source.Scene.Instances[0] with{World=world}]}};
+                    string actual=Outcome(()=>Frame()),expected=Outcome(()=>ForwardFrameValidation.Validate(oracle));var after=builder.InspectValidation();
+                    Check("moving-rotating-instance-"+legacy+"-"+rotationStep,actual==expected&&expected=="accepted"
+                        &&(legacy?after.VertexScans-before.VertexScans==1:after.CameraHeadroomReuses-before.CameraHeadroomReuses==1),
+                        "Each changed nonuniform scale and rotation is checked against the exact public full-vertex oracle.");
+                }
                 // Close-to-threshold normals always use the exact original transformed-normal
                 // validation after a World change. Accepted World can later reuse that exact proof.
                 foreach(float z in new[]{9999f,10001f})

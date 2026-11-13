@@ -295,7 +295,7 @@ public sealed partial class RenderSceneBuilder
         {
             var mesh=privateMeshes[instance.MeshIndex];
             if(!legacyBuilderValidation&&instance.LodCrossfade is null
-                &&vertexValidationReceipts.TryGetValue(instance.SourceEntityId,out var prior)&&prior.MatchesWorld(mesh,instance)
+                &&vertexValidationReceipts.TryGetValue(instance.SourceEntityId,out var prior)&&ReferenceEquals(prior.Mesh,mesh)
                 &&ConservativeMeshProof.Proves(mesh,instance.World,camera,clip,lightClip,normal))
             {
                 nextReceipts.Add(instance.SourceEntityId,new(mesh,instance.World,camera.ViewProjection,

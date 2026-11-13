@@ -47,7 +47,29 @@ internal static partial class Program
             &&Outcome(()=>ForwardFrameValidation.Validate(source with{Scene=boundaryScene with{Camera=aboveCamera}}))=="accepted",
             "Vertices on both AABB extrema around the float headroom boundary either prove safe or fall back without rejecting valid input.");
         var rotated=Matrix4x4.CreateRotationY(.4f);
-        Check("bounds-normal-fallback",!Proves(mesh,rotated,baseCamera),"A non-identity normal transform falls back to the original vertex loop.");
+        Check("bounds-normal-rotation",Proves(mesh,rotated,baseCamera),"An ordinary rotation has a conservative transformed-normal bound.");
+        foreach(var world in new[]{Matrix4x4.CreateScale(2),Matrix4x4.CreateScale(.25f,2,8)*Matrix4x4.CreateRotationY(.37f),
+            Matrix4x4.CreateScale(1,1,9999),Matrix4x4.CreateScale(1,1,10001),Matrix4x4.CreateScale(1,1,1e-30f),
+            Matrix4x4.CreateScale(float.NaN,1,1),Matrix4x4.CreateScale(float.PositiveInfinity,1,1)})
+        {
+            var check=source with{Scene=source.Scene with{Meshes=[mesh],Instances=[source.Scene.Instances[0] with{World=world}],Camera=baseCamera}};
+            bool proved=Proves(mesh,world,baseCamera);string original=Outcome(()=>ForwardFrameValidation.Validate(check));
+            string optimized=Outcome(()=>ForwardFrameValidation.ValidateOwnedWithBounds(check,_=>false,null,
+                (instance,clip,lightClip,normal)=>ConservativeMeshProof.Proves(mesh,instance.World,baseCamera,clip,lightClip,normal)));
+            Check("bounds-normal-transform-"+world.M11+"-"+world.M33,(!proved||original=="accepted")&&optimized==original,
+                "Rotation, nonuniform scale, threshold and invalid transforms match the original exact diagnostic: "+original);
+        }
+        int rotatedProved=0,rotatedFallback=0;string? rotatedViolation=null;
+        for(int k=0;k<2400;k++)
+        {
+            float sx=MathF.Pow(2,random.Next(-40,40)),sy=MathF.Pow(2,random.Next(-40,40)),sz=MathF.Pow(2,random.Next(-40,40));
+            var world=Matrix4x4.CreateScale(sx,sy,sz)*Matrix4x4.CreateFromYawPitchRoll((float)random.NextDouble()*6,(float)random.NextDouble()*6,(float)random.NextDouble()*6);
+            var input=source with{Scene=source.Scene with{Meshes=[mesh],Instances=[source.Scene.Instances[0] with{World=world}],Camera=baseCamera}};
+            if(Proves(mesh,world,baseCamera)){rotatedProved++;string outcome=Outcome(()=>ForwardFrameValidation.Validate(input));if(outcome!="accepted"){rotatedViolation=$"case={k} code={outcome}";break;}}
+            else rotatedFallback++;
+        }
+        Check("bounds-rotated-no-false-accept",rotatedViolation is null&&rotatedProved>10&&rotatedFallback>10,
+            "2,400 deterministic rotation and nonuniform-scale extremes: proven="+rotatedProved+", fallback="+rotatedFallback+" "+rotatedViolation);
         var extreme=Matrix4x4.Identity;extreme.M11=float.MaxValue;
         Check("bounds-extreme-fallback",!Proves(mesh,identity,baseCamera with{ViewProjection=extreme}),"A matrix at the upper float limit cannot be proven.");
         var nan=Matrix4x4.Identity;nan.M11=float.NaN;

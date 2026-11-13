@@ -26,12 +26,12 @@ public sealed unsafe partial class ForwardRenderer
             &&SameBits(prior.LightView,scene.Camera.LightViewProjection)&&SameBits(prior.Eye,scene.Camera.Eye)
             &&prior.Orthographic==scene.Camera.Orthographic;
         var meshMatches=new Dictionary<(int Current,int Previous),bool>();
-        bool Match(ForwardInstance instance,out VertexInput? previous)
+        bool Match(ForwardInstance instance,out VertexInput? previous,bool requireSameWorld=true)
         {
             previous=null;
             if(!eligible||prior is null||instance.LodCrossfade is not null
                 ||!prior.Instances.TryGetValue(instance.ObjectId,out previous)||!previous.NoLod
-                ||!SameBits(previous.World,instance.World)||instance.MeshIndex<0||instance.MeshIndex>=scene.Meshes.Length
+                ||requireSameWorld&&!SameBits(previous.World,instance.World)||instance.MeshIndex<0||instance.MeshIndex>=scene.Meshes.Length
                 ||previous.MeshIndex<0||previous.MeshIndex>=prior.Meshes.Length)return false;
             var key=(instance.MeshIndex,previous.MeshIndex);
             if(!meshMatches.TryGetValue(key,out bool same))
@@ -50,7 +50,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         bool Prove(ForwardInstance instance,Matrix4x4 clip,Matrix4x4 lightClip,Matrix4x4 normal)
         {
-            if(Match(instance,out var previous)&&prior is not null&&previous is not null
+            if(Match(instance,out var previous,false)&&prior is not null&&previous is not null
                 &&ConservativeMeshProof.Proves(prior.Bounds[previous.MeshIndex],instance.World,scene.Camera!,clip,lightClip,normal))
             {_vertexReceiptReuses++;return true;}
             _vertexReceiptScans++;return false;
@@ -71,8 +71,13 @@ public sealed unsafe partial class ForwardRenderer
         for(int i=0;i<scene.Meshes.Length;i++)
         {
             var current=scene.Meshes[i].Vertices;
-            if(prior is not null&&i<prior.Meshes.Length&&MemoryMarshal.AsBytes(current.AsSpan())
-                .SequenceEqual(MemoryMarshal.AsBytes(prior.Meshes[i].AsSpan())))
+            // This owner-private copy cannot change between Match and receipt publication.
+            // Reuse the exact byte comparison already performed for this same pair only;
+            // a pair not compared by an instance must still be checked here.
+            bool same=prior is not null&&i<prior.Meshes.Length
+                &&(meshMatches.TryGetValue((i,i),out bool matched)?matched:
+                    MemoryMarshal.AsBytes(current.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(prior.Meshes[i].AsSpan())));
+            if(same&&prior is not null)
             {saved[i]=prior.Meshes[i];bounds[i]=prior.Bounds[i];}
             else{saved[i]=current;bounds[i]=ConservativeMeshProof.CaptureValidated(current);}
         }
