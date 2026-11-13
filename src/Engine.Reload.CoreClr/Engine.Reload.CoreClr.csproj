@@ -8,7 +8,7 @@
   </ItemGroup>
   <!-- Skeleton hot reload is a separate opt-in development payload. -->
   <ItemGroup Condition="'$(EnableSkeletonHotReload)' != 'true'">
-    <Compile Remove="DevelopmentDelta.cs;DevelopmentAssemblyCandidate.cs" />
+    <Compile Remove="DevelopmentDelta.cs;DevelopmentAssemblyCandidate.cs;SkeletonDevelopmentSafety.cs" />
   </ItemGroup>
   <Target Name="RejectUnsupportedBuild" BeforeTargets="PrepareForBuild">
     <Error Condition="'$(PublishAot)' == 'true'" Text="Engine.Reload.CoreClr requires CoreCLR. NativeAOT uses actual rebuilt Runner restart." />
