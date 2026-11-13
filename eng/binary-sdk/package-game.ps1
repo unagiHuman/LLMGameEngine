@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][string]$Receipt,
     [Parameter(Mandatory)][string]$OutputZip,
     [Parameter(Mandatory)][string]$FullValidationScript,
-    [Parameter(Mandatory)][string]$PackageVerificationScript
+    [Parameter(Mandatory)][string]$PackageVerificationScript,
+    [string]$Dotnet
 )
 $ErrorActionPreference='Stop'
 $product=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($ProductDirectory))
@@ -26,7 +27,7 @@ if($hasProductHash){
     $null=Assert-DistributionProductIdentity $product $receiptData.productSha256
 }
 . (Join-Path $PSScriptRoot 'dotnet-host.ps1')
-$dotnet=Resolve-BinarySdkDotnet -SdkRoot $PSScriptRoot
+$dotnet=if($PSBoundParameters.ContainsKey('Dotnet')){Resolve-BinarySdkDotnet -SdkRoot $PSScriptRoot -ExplicitPath $Dotnet}else{Resolve-BinarySdkDotnet -SdkRoot $PSScriptRoot}
 $generator=Join-Path $PSScriptRoot 'tools/generator/Engine.Gameplay.SdkGenerator.dll'
 & $dotnet $generator --verify-release-shaders $product
 if($LASTEXITCODE -ne 0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: product Shader scan failed.'}

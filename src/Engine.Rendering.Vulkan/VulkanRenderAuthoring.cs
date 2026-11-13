@@ -13,7 +13,9 @@ public static partial class VulkanRenderAuthoring
         if (!check.CanExecute) return new(false, null, null, check.Diagnostics, 0, 0);
         int cooked = cooker.CookCount, hits = cooker.CacheHits;
         int diskHits=cooker.PersistentCacheHits,diskMisses=cooker.PersistentCacheMisses,oversize=cooker.PersistentCacheOversizeWrites;
+        using var notices = cooker.CollectOversizeNotices();
         RenderAuthoringBuildResult Finish(RenderAuthoringBuildResult result)=>result with {
+            Diagnostics=result.Diagnostics.Concat(notices.Notices).ToArray(),
             PersistentCacheHits=cooker.PersistentCacheHits-diskHits,PersistentCacheMisses=cooker.PersistentCacheMisses-diskMisses,
             PersistentCacheOversizeWrites=cooker.PersistentCacheOversizeWrites-oversize,
             PersistentCacheOversizeDiagnostic=cooker.PersistentCacheOversizeWrites>oversize?cooker.PersistentCacheLastOversizeDiagnostic:null };

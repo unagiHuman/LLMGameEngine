@@ -3,15 +3,19 @@
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 function Resolve-BinarySdkDotnet {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$SdkRoot)
+    param([Parameter(Mandatory)][string]$SdkRoot,[string]$ExplicitPath)
     $sdk=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($SdkRoot))
     $candidates=[Collections.Generic.List[string]]::new()
-    for($ancestor=$sdk;$ancestor;$ancestor=[IO.Path]::GetDirectoryName($ancestor)){
-        $candidates.Add((Join-Path $ancestor '.tools/dotnet/dotnet.exe'))
+    if($PSBoundParameters.ContainsKey('ExplicitPath')){
+        if(-not [string]::IsNullOrWhiteSpace($ExplicitPath)){$candidates.Add($ExplicitPath)}
+    }else{
+        for($ancestor=$sdk;$ancestor;$ancestor=[IO.Path]::GetDirectoryName($ancestor)){
+            $candidates.Add((Join-Path $ancestor '.tools/dotnet/dotnet.exe'))
+        }
+        if($env:DOTNET_ROOT){$candidates.Add((Join-Path $env:DOTNET_ROOT 'dotnet.exe'))}
+        $installed=Get-Command dotnet -CommandType Application -ErrorAction SilentlyContinue|Select-Object -First 1
+        if($installed){$candidates.Add($installed.Source)}
     }
-    if($env:DOTNET_ROOT){$candidates.Add((Join-Path $env:DOTNET_ROOT 'dotnet.exe'))}
-    $installed=Get-Command dotnet -CommandType Application -ErrorAction SilentlyContinue|Select-Object -First 1
-    if($installed){$candidates.Add($installed.Source)}
     $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $clock=[Diagnostics.Stopwatch]::StartNew()
     foreach($candidate in $candidates){
@@ -41,5 +45,6 @@ function Resolve-BinarySdkDotnet {
             # A missing, incompatible or unavailable host does not prevent trying the next candidate.
         }finally{$process.Dispose()}
     }
+    if($PSBoundParameters.ContainsKey('ExplicitPath')){throw 'DISTRIBUTION_DOTNET_INVALID: -Dotnet must identify a working .NET SDK 10.0.401 host.'}
     throw 'No .NET SDK 10.0.401 host found. Install .NET SDK 10.0.401 or pass -Dotnet <dotnet.exe>.'
 }

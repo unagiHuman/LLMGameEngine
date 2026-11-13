@@ -115,7 +115,22 @@ public sealed partial class ShaderDevelopmentCooker
         }
         finally { PersistentCacheWriteMilliseconds += Stopwatch.GetElapsedTime(start).TotalMilliseconds; }
     }
-    private static void ReportOversizeOnce(string file, int requiredBytes, int selectedBytes)
+    private List<RenderingAuthoringDiagnostic>? oversizeNotices;
+    internal sealed class OversizeNoticeScope : IDisposable
+    {
+        private readonly ShaderDevelopmentCooker owner;
+        private readonly List<RenderingAuthoringDiagnostic>? parent;
+        internal readonly List<RenderingAuthoringDiagnostic> Notices = [];
+        internal OversizeNoticeScope(ShaderDevelopmentCooker owner)
+        {
+            this.owner = owner;
+            parent = owner.oversizeNotices;
+            owner.oversizeNotices = Notices;
+        }
+        public void Dispose() { owner.oversizeNotices = parent; parent?.AddRange(Notices); }
+    }
+    internal OversizeNoticeScope CollectOversizeNotices() { Own(); return new(this); }
+    private void ReportOversizeOnce(string file, int requiredBytes, int selectedBytes)
     {
         // AppContext is shared across assembly load contexts. Cache publication remains
         // best effort, including if a host has closed its diagnostic stream.
@@ -127,9 +142,17 @@ public sealed partial class ShaderDevelopmentCooker
         string hint = requiredBytes <= ShaderCookCacheBudget.Compatibility.EntryBytes && requiredBytes <= 33554432
             ? $"Candidate: choose -ShaderCacheFileBytes {requiredBytes} on cook-game.ps1 or invoke-verified-sdk.ps1 when the game's cache budget permits; an explicit C# ShaderCookCacheBudget takes precedence."
             : "The SDK per-file flow option cannot fit this product within its existing entry limit; consider splitting the product.";
+        string message = $"{file} requires {requiredBytes} bytes; selected fileBytes={selectedBytes}, compatibility default={ShaderCookCacheBudget.Compatibility.FileBytes}. This product was cooked but not cached.";
+        if (oversizeNotices is { } notices)
+        {
+            notices.Add(new("AUTHORING_PERSISTENT_CACHE_FILE_LIMIT", "warning", message, file, null, null,
+                selectedBytes.ToString(System.Globalization.CultureInfo.InvariantCulture), requiredBytes.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "C# ShaderCookCacheBudget: explicitly select fileBytes within existing entry and total budgets. " + hint, [], null, null));
+            return;
+        }
         try
         {
-            Console.Error.WriteLine($"AUTHORING_PERSISTENT_CACHE_FILE_LIMIT: {file} requires {requiredBytes} bytes; selected fileBytes={selectedBytes}, compatibility default={ShaderCookCacheBudget.Compatibility.FileBytes}. This product was cooked but not cached. {hint}");
+            Console.Error.WriteLine($"AUTHORING_PERSISTENT_CACHE_FILE_LIMIT: {message} {hint}");
         }
         catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException) { }
     }
