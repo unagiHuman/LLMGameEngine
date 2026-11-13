@@ -1,3 +1,7 @@
+2026-11-13：[第3回統合・区切り S5](../engine-round3-integration-progress.md#区切り-s5)。標準配布検証と既存 adapter の両経路を統合。実行・公開の結果と残件は共通 root の専用報告を参照。
+
+2026-11-13：[標準の配布前検証・区切り1](../engine-standard-release-verify-progress.md)。宣言、製品 hash に結び付く receipt と ZIP 照合、任意 hook を追加。旧 adapter と Shader guard を維持し、実行結果・範囲は共通 root の専用報告を参照。engine への merge・push・SDK 公開なし。
+
 2026-11-12：[第3回統合・区切り S2](../engine-round3-integration-progress.md#区切り-s2)。DeviceBudget 製品の cache 上限を製品予算に合わせ、旧形式・明示予算・S1 の診断を維持。統合・公開の結果と残件は専用報告参照。
 
 2026-11-12：[第3回統合・区切り S1](../engine-round3-integration-progress.md)。skeleton 交換と失敗診断を統合、診断の二重 Build を除去。画像・交換・失敗時保持・Shader Reload、既知失敗を確認。統合・公開の証拠と残件は専用報告参照。
