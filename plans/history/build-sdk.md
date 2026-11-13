@@ -111,3 +111,5 @@ AGENTS.md から原文の段落を移動。日付の新しい順（同日は元�
 2026-11-13: 第3回統合 S3 は API・診断発見性の `89fd6c3` までを対象とする。統合・検証・公開と残件は共通 root の `artifacts/engine-round3-integration/S3/report.md` を参照。
 
 2026-11-14: C# 開発 reload 区切り1は未完了。候補 ALC の共有依存と隔離 owner の例外後継続を CPU fixture で確認、既定 skeleton の接続と実ゲーム検証は未実施。共通 root の `artifacts/engine-dev-hot-reload/stage1/report.md` を参照。
+
+2026-11-14：C# 開発 reload 区切り1を継続。logic 代表・checkpoint 復元・最終隔離 SDK の各5回、20回交換、SDK 例、struct state の NativeAOT を確認。合成 method の連続 delta では CLR アクセス違反を再現し段2へ退避、全 method body の段1対応は未達。全測定・失敗原本は共通 root の `artifacts/engine-dev-hot-reload/stage1/report.md`。merge・push・SDK 公開なし。
