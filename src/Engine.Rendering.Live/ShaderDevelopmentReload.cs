@@ -144,7 +144,18 @@ public sealed class ShaderDevelopmentReload : IDisposable
         var node=inspection.Code=="COLOR_SHADER_REPLACEMENT_PARAMETER_CONTRACT_CHANGED"&&oldUniforms is not null
             ?prepared.AuthoringNodes.FirstOrDefault(n=>n.Operation=="Uniform" && n.Name is not null && !oldUniforms.ContainsKey(n.Name)):null;
         var location=node?.Source;
-        return new(inspection.Code,"Error",inspection.Code+": binding changed; use a complete candidate reload or restart.",
+        string detail=inspection.Code switch
+        {
+            "COLOR_SHADER_REPLACEMENT_PARAMETER_CONTRACT_CHANGED"=>"shader inputs, outputs or binding contract changed",
+            "COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED"=>"plan, resource shape or History declaration changed",
+            "COLOR_SHADER_REPLACEMENT_UNIFORM_VALUES_CHANGED"=>"accepted uniform values differ from the candidate",
+            "COLOR_SHADER_REPLACEMENT_STATEFUL_PLAN_UNSUPPORTED"=>"this stateful plan is not supported by the private replay",
+            "COLOR_SHADER_REPLACEMENT_TRANSIENT_UNSUPPORTED"=>"transient resources are not supported by the private replay",
+            "COLOR_SHADER_REPLACEMENT_DOWNSTREAM_UNSUPPORTED"=>"the downstream pass cannot be replayed privately",
+            "COLOR_SHADER_REPLACEMENT_RESOURCE_OR_VIEW_UNSUPPORTED"=>"the shader uses an unsupported resource or view input",
+            _=>"the candidate cannot be exchanged safely"
+        };
+        return new(inspection.Code,"Error",inspection.Code+": "+detail+"; use a complete candidate reload or restart.",
             NormalizeLocation(location?.File,prepared.File),location?.Line??0,location?.Column??0);
     }
 

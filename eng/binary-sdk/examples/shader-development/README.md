@@ -14,3 +14,15 @@ $output = '<new output directory>'
 The example prepares a changed post shader, builds its pipeline away from the renderer owner, retains the old image until the candidate is checked, and compares the changed image against a normal Cook. It is an offscreen example, not a first-Present benchmark. Obtain the required GPU exclusion lock in shared environments before running it. See `find-api.ps1 -Type Engine.Rendering.Live.ShaderDevelopmentReload` and `-Code SHADER_DEV_SOURCE_CHANGED` for the public entry and diagnostics.
 
 The service is development-only: wait for `Ready`, request the configured saved file, verify a successful candidate, then use the background apply operation with the matching renderer and pass. A rejected candidate leaves the accepted version in place. The current Material path accepts only the explicitly checked opaque, unbound, resource-free subset and GPU1. B-style custom hosts, broader Material contracts, and automatic file watching require a separate integration. Iteration products cannot be released; use a normal Cook for delivery.
+
+When the host already has a prepared Color result and the accepted renderer, it can build the candidate from the currently exported bindings without reauthoring the entire plan:
+
+```csharp
+var accepted = await renderer.ExportColorPipelineAsync();
+var candidate = ColorShaderReplacement.CreateCandidate(accepted, passId, prepared.Color!);
+var result = await service.ApplyColorBackgroundAsync(prepared, renderer, candidate, passId, finiteValidatorPath);
+// A successful result reports "preserved" when existing History was kept.
+Console.WriteLine(result.HistoryDisposition);
+```
+
+This helper validates the complete declaration and rejects unsupported changes; it does not recreate changed resources. The private replay supports the documented resource kinds and a bounded downstream suffix. Inspect a rejection code with `find-api.ps1 -Code COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED` and use a complete candidate reload or restart where required.

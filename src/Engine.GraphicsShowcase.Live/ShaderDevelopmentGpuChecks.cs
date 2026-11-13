@@ -185,7 +185,12 @@ internal static class ShaderDevelopmentGpuChecks
             File.WriteAllText(sampledFile, sampledSource.Replace(".5f", ".8f", StringComparison.Ordinal));
             var sampledNext = sampledService.RequestAsync(sampledFile).GetAwaiter().GetResult();
             Check(report, sampledNext.Prepared && sampledNext.Color is not null, "changed History-sampling shader prepared");
-            var sampledApplied = sampledService.ApplyColorBackgroundAsync(sampledNext, sampledRenderer, SamplePlan(sampledNext.Color!), sampledId, validator).GetAwaiter().GetResult();
+            var acceptedSampled = sampledRenderer.ExportColorPipelineAsync().GetAwaiter().GetResult();
+            var sampledCandidate = ColorShaderReplacement.CreateCandidate(acceptedSampled, sampledId, sampledNext.Color!);
+            var sampledInspection = ColorShaderReplacement.Compare(acceptedSampled, sampledCandidate);
+            Check(report, sampledInspection.Compatible && sampledInspection.PassId==sampledId
+                && sampledInspection.CandidateShaderCacheKey==sampledNext.Color!.Manifest.CacheKey, "one-shader candidate preserves the complete declaration");
+            var sampledApplied = sampledService.ApplyColorBackgroundAsync(sampledNext, sampledRenderer, sampledCandidate, sampledId, validator).GetAwaiter().GetResult();
             Check(report, sampledApplied.Applied && sampledApplied.HistoryDisposition == "preserved"
                 && sampledBefore.SequenceEqual(sampledRenderer.InspectColorHistoryAsync().GetAwaiter().GetResult())
                 && sampledPixels.AsSpan().SequenceEqual(sampledRenderer.ReadColorHistoryAsync("sampled-history").GetAwaiter().GetResult()), "History-sampling replay keeps accepted state");

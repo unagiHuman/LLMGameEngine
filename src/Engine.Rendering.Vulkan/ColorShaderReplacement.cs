@@ -36,6 +36,28 @@ public sealed record ColorShaderReplacementResult(bool Supported,bool Applied,st
 /// preserve History and upstream reuse while validating the same private suffix. Other configurations require a complete candidate.</summary>
 public static class ColorShaderReplacement
 {
+#if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Make a private one-shader candidate from the current exported bindings. All other
+    /// declarations and dynamic values remain owned by the accepted plan; Compare still checks it.</summary>
+    public static ColorPipelinePlan CreateCandidate(ColorPipelinePlan accepted,string passId,PostShaderPackage shader)
+    {
+        ArgumentNullException.ThrowIfNull(accepted);ArgumentNullException.ThrowIfNull(shader);
+        ArgumentException.ThrowIfNullOrWhiteSpace(passId);
+        if(!accepted.Passes.Any(p=>p.Id==passId&&p.Kind=="shader"&&p.Shader is not null))
+            throw new RenderContractException("COLOR_SHADER_REPLACEMENT_COLOR_PASS_REQUIRED");
+        var passes=accepted.Passes.Select(p=>p.Id==passId?p with{Shader=shader}:p).ToArray();
+        ColorPipelinePlan Plan(RenderCompositionDeclaration? composition)=>new(passes,accepted.OutputResource,
+            accepted.Histories,accepted.Buffers,accepted.StorageBufferBudget,accepted.Images,accepted.ResourceProfile,
+            accepted.GeometryInputs,accepted.MaterialInputs,accepted.BudgetPolicy){Deferred=accepted.Deferred,Composition=composition};
+        var valuePlan=Plan(null);
+        var composition=accepted.Composition is{} declaration?new RenderCompositionDeclaration(declaration.ForwardId,declaration.SceneId,
+            declaration.ViewId,declaration.Profile,declaration.CompiledAgainst,declaration.Requirements,valuePlan):null;
+        var candidate=Plan(composition);var inspection=Compare(accepted,candidate);
+        if(!inspection.Compatible||inspection.PassId!=passId)
+            throw new RenderContractException(inspection.Compatible?"COLOR_SHADER_REPLACEMENT_EXPECTED_CANDIDATE_MISMATCH":inspection.Code);
+        return candidate;
+    }
+#endif
     public static ColorShaderReplacementInspection Compare(ColorPipelinePlan accepted,ColorPipelinePlan candidate)
     {
         ArgumentNullException.ThrowIfNull(accepted);ArgumentNullException.ThrowIfNull(candidate);
