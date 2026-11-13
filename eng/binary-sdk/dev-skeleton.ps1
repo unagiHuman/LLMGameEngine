@@ -129,10 +129,17 @@ try{
     if(@(Changed $accepted (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
     Send-Host $script:active 'resume'
     Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.ppm"}, {"command":"reset","capture":"absolute.ppm"}, or {"command":"stop"}.'
+    $recovered=$false
     while($null -ne ($line=[Console]::ReadLine())){
         $candidate=$null;$paused=$false;$attemptClock=[Diagnostics.Stopwatch]::StartNew();$attemptTier=if($script:active.hot){1}else{3}
         try{
             $command=$line|ConvertFrom-Json
+            $recoveryPath=Join-Path $script:active.control 'recovery.json'
+            if([IO.File]::Exists($recoveryPath)){
+                $recovery=Invoke-ControlIo {[IO.File]::ReadAllText($recoveryPath)} | ConvertFrom-Json
+                Invoke-ControlIo {[IO.File]::Delete($recoveryPath)}
+                $recovered=$true;Write-Host ('GAME_DEV_EVENT '+(@{mode='restored';pid=$script:active.process.Id;detail=$recovery}|ConvertTo-Json -Depth 8 -Compress))
+            }
             if($command.command -ceq 'stop'){break}
             if($command.command -ceq 'collect'){
                 if(-not $script:active.hot){throw 'GAME_DEV_COLLECT_UNAVAILABLE'}
@@ -163,19 +170,21 @@ try{
             $capture=[IO.Path]::GetFullPath([string]$command.capture);if(Test-Path -LiteralPath $capture){throw 'GAME_DEV_CAPTURE_EXISTS'}
             $next=Get-Inputs;$changed=@(Changed $accepted $next)
             if($changed.Count -eq 0 -and $command.command -ceq 'update'){
+                if($recovered){throw 'GAME_DEV_GENERATION_QUARANTINED: edit the failed source before retrying.'}
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'
                 Write-Host ('GAME_DEV_RESULT '+(@{mode='unchanged';pid=$script:active.process.Id;capture=$capture}|ConvertTo-Json -Compress));continue
             }
-            if($script:active.hot -and $command.command -ceq 'update' -and $changed.Count -gt 0 -and @($changed|Where-Object {$_ -cne 'GameRules.cs'}).Count -eq 0){
-                [IO.File]::WriteAllText((Join-Path $script:active.control 'rules-sha256.txt'),[string]$next['GameRules.cs'])
+            if($script:active.hot -and $command.command -ceq 'update' -and $changed.Count -gt 0 -and @($changed|Where-Object {-not $_.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -or $_ -cin @('Program.cs','GameShell.cs','SceneDraw.cs')}).Count -eq 0){
+                $sourceHashes=@{};foreach($path in $next.Keys){if($path.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -and $path -cnotin @('Program.cs','GameShell.cs','SceneDraw.cs')){$sourceHashes[$path]=$next[$path]}}
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'sources-sha256.json'),($sourceHashes|ConvertTo-Json -Compress))
                 $result=Send-Host $script:active 'update' -AsJson
                 if([int]$result.tier -ne 3){
                     $captureError=$null
                     if($result.applied){
-                        $accepted=$next
+                        $accepted=$next;$recovered=$false
                         try{[IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'}catch{$captureError=$_.Exception.Message}
                     }
-                    Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;tier=$result.tier;applied=$result.applied;reason=$result.reason;elapsedMs=$result.elapsedMs;sourceSha256=([string]$next['GameRules.cs']).ToLowerInvariant();presentUtcTicks=$result.presentUtcTicks;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Compress))
+                    Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;tier=$result.tier;applied=$result.applied;restored=$result.restored;reason=$result.reason;elapsedMs=$result.elapsedMs;sourceSha256=([string]$next['GameRules.cs']).ToLowerInvariant();sourceHashes=$sourceHashes;externalSideEffectsRolledBack=$false;presentUtcTicks=$result.presentUtcTicks;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 8 -Compress))
                     continue
                 }
                 Write-Host ('GAME_DEV_TIER3_REQUIRED: '+$result.reason)
@@ -194,7 +203,7 @@ try{
             if(@(Changed $checked (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED: candidate was not adopted; retry with stable inputs.'}
             $old=$script:active;Stop-Host $old
             if(-not $old.process.HasExited){throw 'GAME_DEV_RETIRE_FAILED: old process did not exit.'}
-            $script:active=$candidate;$candidate=$null;$paused=$false;$accepted=$checked
+            $script:active=$candidate;$candidate=$null;$paused=$false;$accepted=$checked;$recovered=$false
             if($old.process.ExitCode -ne 0){Write-Warning "GAME_DEV_RETIRE_FAILED: old process exited $($old.process.ExitCode); inspect resource cleanup."}
             Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';pid=$script:active.process.Id;retiredPid=$old.process.Id;retiredExitCode=$old.process.ExitCode;capture=$capture}|ConvertTo-Json -Compress))
         }catch{

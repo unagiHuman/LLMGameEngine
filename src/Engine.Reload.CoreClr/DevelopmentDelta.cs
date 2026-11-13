@@ -90,10 +90,6 @@ public sealed class DevelopmentDelta : IDisposable
             for (int j = 0; j < oldNodes.Length; j++)
             {
                 if (SyntaxFactory.AreEquivalent(oldNodes[j].Body, newNodes[j].Body) && SyntaxFactory.AreEquivalent(oldNodes[j].ExpressionBody, newNodes[j].ExpressionBody)) continue;
-                // The Alpha path deliberately excludes synthesized methods and state machines.
-                // Preserve that boundary here; a full candidate may handle these changes later.
-                if (HasUnsupportedBody(oldNodes[j]) || HasUnsupportedBody(newNodes[j]))
-                    return new("assembly-swap-required", diagnostics, image.ToArray(), symbols.ToArray(), null, null, null, candidate, null, generation, owner);
                 var oldMethod = compilation.GetSemanticModel(before).GetDeclaredSymbol(oldNodes[j]);
                 var newMethod = candidate.GetSemanticModel(after).GetDeclaredSymbol(newNodes[j]);
                 if (oldMethod is null || newMethod is null) return new("assembly-swap-required", diagnostics, image.ToArray(), symbols.ToArray(), null, null, null, candidate, null, generation, owner);
@@ -193,9 +189,6 @@ public sealed class DevelopmentDelta : IDisposable
         }
         return true;
     }
-
-    private static bool HasUnsupportedBody(MethodDeclarationSyntax method) => method.DescendantNodes().Any(node =>
-        node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or AwaitExpressionSyntax or YieldStatementSyntax);
 
     private static DevelopmentDeltaDiagnostic Diagnostic(Diagnostic d)
     {

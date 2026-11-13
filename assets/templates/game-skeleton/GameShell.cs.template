@@ -167,6 +167,14 @@ public sealed class GameShell : IDisposable
         if (ReferenceEquals(this, candidate)) throw new InvalidOperationException("GAME_DEV_CANDIDATE_OWNER");
         if (Tick != candidate.Tick || previous != candidate.previous || Pending != candidate.Pending)
             throw new InvalidOperationException("GAME_DEV_STALE_CHECKPOINT");
+        RestoreDevelopmentLogic(candidate);
+    }
+    public void RestoreDevelopmentLogic(GameShell candidate)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentNullException.ThrowIfNull(candidate);
+        ObjectDisposedException.ThrowIf(candidate.disposed, candidate);
+        if (ReferenceEquals(this, candidate)) throw new InvalidOperationException("GAME_DEV_CANDIDATE_OWNER");
         rulesFactory = candidate.rulesFactory; Rules = candidate.Rules;
         Tick = candidate.Tick; previous = candidate.previous; Pending = candidate.Pending;
     }

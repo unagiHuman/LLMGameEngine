@@ -43,14 +43,14 @@ DevelopmentSkeletonHost CreateDevReload()
 using var devReload = CreateDevReload();
 bool devUpdatePending = false;
 Stopwatch? devUpdateClock = null;
-void WriteDevUpdate(string control, int tier, bool applied, string reason, long presentTicks = 0)
+void WriteDevUpdate(string control, int tier, bool applied, string reason, long presentTicks = 0, bool restored = false)
 {
     using var stream = new MemoryStream();
     using (var writer = new System.Text.Json.Utf8JsonWriter(stream))
     {
         writer.WriteStartObject(); writer.WriteNumber("tier", tier); writer.WriteBoolean("applied", applied);
         writer.WriteString("reason", reason); writer.WriteNumber("elapsedMs", devUpdateClock?.Elapsed.TotalMilliseconds ?? 0);
-        writer.WriteNumber("presentUtcTicks", presentTicks); writer.WriteEndObject(); writer.Flush();
+        writer.WriteNumber("presentUtcTicks", presentTicks); writer.WriteBoolean("restored", restored); writer.WriteBoolean("externalSideEffectsRolledBack", false); writer.WriteEndObject(); writer.Flush();
     }
     QueueDevelopmentResponse(Path.Combine(control, "response.txt"), stream.ToArray());
     FlushDevelopmentResponse();
@@ -199,6 +199,10 @@ try
 {
 while (window.IsOpen)
 {
+#if SKELETON_DEV
+    try
+    {
+#endif
     // Retire an older frame before sampling fresh input when the two-slot queue is full.
     threaded?.WaitForFrameSlot();
 #if SKELETON_DEV
@@ -225,7 +229,7 @@ while (window.IsOpen)
                     case "update":
                         if (devPaused || devUpdatePending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
                         devUpdateClock = Stopwatch.StartNew();
-                        devReload.BeginUpdate(File.ReadAllText(Path.Combine(devControl,"rules-sha256.txt")).Trim()); devUpdatePending = true;
+                        devReload.BeginUpdate(File.ReadAllText(Path.Combine(devControl,"sources-sha256.json"))); devUpdatePending = true;
                         answer = null; break;
                     case "input-inspect": WriteDevelopmentInput(devControl); answer="OK"; break;
                     case "collect":
@@ -251,7 +255,17 @@ while (window.IsOpen)
                     default: throw new InvalidOperationException("GAME_DEV_COMMAND");
                 }
             }
-            catch (Exception e) { answer = "ERROR " + e.GetType().Name + ": " + e.Message; }
+            catch (Exception e)
+            {
+#if SKELETON_DEV
+                if (devReload.CanRestoreDelta && command is "snapshot" or "capture" or "inspect" or "dev-step")
+                {
+                    devReload.AbortPending(); devReload.RestoreDelta(game); devUpdatePending = false;
+                    File.WriteAllText(Path.Combine(devControl!, "recovery.json"), System.Text.Json.JsonSerializer.Serialize(new { restored = true, reason = e.GetType().Name + ": " + e.Message, externalSideEffectsRolledBack = false }, new System.Text.Json.JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() }));
+                }
+#endif
+                answer = "ERROR " + e.GetType().Name + ": " + e.Message;
+            }
             if (answer is not null) { QueueDevelopmentResponse(response, System.Text.Encoding.UTF8.GetBytes(answer)); FlushDevelopmentResponse(); }
             if (!window.IsOpen) break;
             }
@@ -287,6 +301,7 @@ while (window.IsOpen)
 #if SKELETON_DEV
         DevelopmentSkeletonHost.Preparation? prepared = null;
         DevelopmentSkeletonHost.Transaction? transaction = null;
+        bool deltaApplied = false;
         GameShell? candidateShell = null;
         Engine.Rendering.ForwardFrameInput? candidateFrame = null;
         if (devUpdatePending && devReload.TryTake(out prepared))
@@ -298,17 +313,28 @@ while (window.IsOpen)
                 try
                 {
                     if (threaded is not null) throw new InvalidOperationException("GAME_DEV_TIER3_REQUIRED: asynchronous presenter");
-                    byte[] checkpoint = game.Save();
-                    candidateShell = devReload.PrepareCandidate(prepared, checkpoint);
-                    candidateFrame = candidateShell.Frame(window.Width, window.Height);
-                    WaitDevelopmentTestGate();
-                    transaction = devReload.BeginAdopt(prepared, game, candidateShell, checkpoint);
+                    if (prepared.Tier == 1)
+                    {
+                        WaitDevelopmentTestGate();
+                        devReload.ApplyDelta(prepared, game); deltaApplied = true;
+                        candidateFrame = game.Frame(window.Width, window.Height);
+                    }
+                    else
+                    {
+                        byte[] checkpoint = game.Save();
+                        candidateShell = devReload.PrepareCandidate(prepared, checkpoint);
+                        candidateFrame = candidateShell.Frame(window.Width, window.Height);
+                        WaitDevelopmentTestGate();
+                        transaction = devReload.BeginAdopt(prepared, game, candidateShell, checkpoint);
+                    }
                 }
                 catch (Exception e)
                 {
+                    bool restored = deltaApplied || e.Message.Contains("GAME_DEV_DELTA_RESTORED", StringComparison.Ordinal);
+                    if (deltaApplied) { devReload.RestoreDelta(game); deltaApplied = false; }
                     candidateShell?.Dispose(); candidateShell = null; candidateFrame = null;
                     devReload.Reject(prepared);
-                    WriteDevUpdate(devControl!, prepared.Tier, false, e.GetType().Name + ": " + e.Message);
+                    WriteDevUpdate(devControl!, prepared.Tier, false, e.GetType().Name + ": " + e.Message, restored: restored);
                 }
             }
         }
@@ -327,17 +353,25 @@ while (window.IsOpen)
         }
         else synchronous!.Present(frame);
 #if SKELETON_DEV
-        if (transaction is not null) candidatePresentTicks = DateTime.UtcNow.Ticks;
+        if (transaction is not null || deltaApplied) candidatePresentTicks = DateTime.UtcNow.Ticks;
         }
-        catch (Exception e) when (transaction is not null)
+        catch (Exception e) when (transaction is not null || deltaApplied)
         {
-            devReload.Rollback(transaction, game); candidateShell?.Dispose();
-            WriteDevUpdate(devControl!, prepared!.Tier, false, e.GetType().Name + ": " + e.Message);
+            bool restored = deltaApplied;
+            if (deltaApplied) { devReload.RestoreDelta(game); deltaApplied = false; }
+            else devReload.Rollback(transaction!, game);
+            candidateShell?.Dispose();
+            WriteDevUpdate(devControl!, prepared!.Tier, false, e.GetType().Name + ": " + e.Message, restored: restored);
             transaction = null;
         }
         if (transaction is not null)
         {
             devReload.Complete(transaction); candidateShell!.Dispose();
+            WriteDevUpdate(devControl!, prepared!.Tier, true, prepared.Reason, candidatePresentTicks);
+        }
+        if (deltaApplied)
+        {
+            devReload.CompleteDelta(prepared!);
             WriteDevUpdate(devControl!, prepared!.Tier, true, prepared.Reason, candidatePresentTicks);
         }
 #endif
@@ -350,6 +384,19 @@ while (window.IsOpen)
         if (devControl is not null && !devReady) { File.WriteAllText(Path.Combine(devControl,"ready.txt"),game.Inspect()); devReady=true; }
     }
     Thread.Sleep(1);
+#if SKELETON_DEV
+    }
+    catch (Exception e) when (devReload.CanRestoreDelta)
+    {
+        bool wasPending = devUpdatePending;
+        devReload.AbortPending(); devUpdatePending = false;
+        devReload.RestoreDelta(game);
+        string reason = "GAME_DEV_GENERATION_QUARANTINED: restored checkpoint after " + e.GetType().Name + ": " + e.Message;
+        File.WriteAllText(Path.Combine(devControl!, "recovery.json"), System.Text.Json.JsonSerializer.Serialize(new { restored = true, reason, externalSideEffectsRolledBack = false }, new System.Text.Json.JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() }));
+        if (wasPending) WriteDevUpdate(devControl!, 1, false, reason);
+        debt = 0; last = clock.Elapsed.TotalSeconds;
+    }
+#endif
 }
 File.WriteAllText(Path.Combine(output,"inspect.json"), game.Inspect());
 threaded?.Dispose(); synchronous?.Dispose(); game.Dispose();
