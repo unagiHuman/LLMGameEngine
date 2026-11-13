@@ -1,3 +1,5 @@
+2026-11-14：[開発中の C#／Shader 差し替え・区切り3途中](../engine-dev-hot-reload-progress.md#2026-11-14区切り3の計測と途中経過)。段3の内訳、開発用 pipeline cache と同一 process の window resize を確認。並行準備・入力引継ぎ・最終5回は未完了。詳細は共通 root の専用報告。
+
 2026-11-14：[開発中の C#／Shader 差し替え・区切り1続行](../engine-dev-hot-reload-progress.md)。既定 rules の限定範囲で実ゲームの段1・2、状態・入力・失敗保持と各5回の Present を確認。修正済み隔離 SDK の標準生成でも段1・2を各5回、NativeAOT 製品の self-test と開発部品の非混入を確認。一般 C#、GPU History と長期 memory は別途確認。engine への merge・push・SDK 公開なし。測定・失敗原本は共通 root の専用報告。
 
 2026-11-13：[開発中の C#／Shader 差し替え・区切り1途中](../engine-dev-hot-reload-progress.md)。三段の設計、開発用 delta の単独 CPU fixture と従来 process 交換の5回測定を記録。skeleton への接続・状態と入力の保持・実 GPU／SDK 検証は未完了。engine への merge・push・SDK 公開なし。

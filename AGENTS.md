@@ -55,6 +55,8 @@ Unityのプロフェッショナル
 
 ## 現在地
 
+- 開発 Reload：区切り1は主要経路を受入、[段3短縮](plans/engine-dev-hot-reload-progress.md#2026-11-14区切り3の計測と途中経過)は計測・pipeline cache・window resize まで。常駐 Build、並行準備・入力引継ぎと最終測定は未完了。
+
 
 
 - 最終目標：自然環境で鹿肉をバーベキューするゲーム。[評価計画](plans/llm-3d-minigame-evaluation-plan.md)。

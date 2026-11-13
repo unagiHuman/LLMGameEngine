@@ -1,5 +1,13 @@
 # 開発中の C#／Shader 差し替え：区切り1途中
 
+## 2026-11-14：区切り3の計測と途中経過
+
+区切り1は主要経路確認済みとして受入済み。段3短縮は作業中。新規ゲーム3回の旧最終 Present→新最初の Present は 7.78／8.00／8.46 秒で、候補 process 起動から managed 入口まで約5.0〜5.7秒。開発用 pipeline cache の保存・再読込と既定画像一致、同一 process の window resize と範囲外拒否を確認した。旧生成 host の正確な組合せを保持し、異世代混在や編集済みは拒否する。隔離 SDK は計測・cache の commit `0d48cd7` で出力し新規ゲームを確認、resize commit `0c8c88a` はその SDK に含まない。
+
+常駐 MSBuild、restore の安全な省略、旧画面を維持した候補準備と process 間の入力引継ぎ、指定された最終5回の測定は未完了。現行の同一 process presenter は別 process の HWND を拒否し、共有 presenter の接続交換も producer PID の一致を要求する。これらを緩めず process 所有・入力・失敗時保持を満たす境界が必要。条件・原値・失敗原本は共通 root の `artifacts/engine-dev-hot-reload/stage3/report.md`。engine への merge・push・SDK 公開なし。
+
+独立 fixture では、可視旧 process の実行中に別 process の非表示 window・renderer・presenter を準備できた（候補準備 1.03 秒）。旧 Present の観測は5→100だが準備後の0.5秒も含み、準備中だけの増加は未分離。小さな試験プログラムの値であり、実ゲームの切替・入力・失敗時保持・性能受入ではない。
+
 `codex/dev-hot-reload` で三段の設計と、Reload Alpha の方法を用いた開発用 method delta の準備・適用部品を検討した。単独 CPU fixture で実 delta・compile error・構造変更・warning の拒否／fallback、5回の連続更新、20個の独立 ALC の回収を確認した。既定 skeleton への接続ではない。既存 skeleton の process 交換は5回測定し、条件と値は共通 root の `artifacts/engine-dev-hot-reload/stage1/report.md` に残す。
 
 **当時の未完了。** `dev-game.ps1` と skeleton への接続、同一 process の候補交換と安全な状態／入力の移送、失敗時保持、実 Present の段1・2測定、実 GPU／メモリの20回検証、隔離 SDK・NativeAOT 製品の確認は未実施。shader の compile／交換部品は並行する別系統が担当し、この作業では変更していない。engine への merge・push・SDK 公開なし。
