@@ -69,7 +69,7 @@ public static class ColorShaderReplacement
                 return Reject("COLOR_SHADER_REPLACEMENT_HISTORY_UNSUPPORTED");
 #endif
 #if SHADER_DEVELOPMENT_WORKER
-            if(accepted.UsesComputeGeometry||candidate.UsesComputeGeometry||accepted.UsesMaterialFields||candidate.UsesMaterialFields)
+            if(accepted.UsesComputeGeometry||candidate.UsesComputeGeometry)
 #else
             if(accepted.UsesComputeReuse||candidate.UsesComputeReuse||accepted.UsesComputeGeometry||candidate.UsesComputeGeometry
                 ||accepted.UsesMaterialFields||candidate.UsesMaterialFields)
