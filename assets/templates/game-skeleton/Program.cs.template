@@ -3,6 +3,59 @@ using Engine.Gameplay;
 using Engine.Platform.Windows;
 using Engine.Rendering.Vulkan;
 
+#if DEBUG || SKELETON_DEV
+bool TryTakeDevelopmentRequest(string path, out string? command)
+{
+    command = null;
+    try { string value = File.ReadAllText(path); File.Delete(path); command = value; return true; }
+    catch (IOException e) when ((e.HResult & 0xffff) is 32 or 33) { return false; }
+}
+(string Path, byte[] Bytes)? developmentResponse = null;
+void QueueDevelopmentResponse(string path, byte[] bytes)
+{
+    if (developmentResponse is not null) throw new InvalidOperationException("GAME_DEV_RESPONSE_PENDING");
+    developmentResponse = (path, bytes);
+}
+bool FlushDevelopmentResponse()
+{
+    if (developmentResponse is not { } pending) return true;
+    try
+    {
+        if (File.Exists(pending.Path)) return false;
+        File.WriteAllBytes(pending.Path + ".tmp", pending.Bytes); File.Move(pending.Path + ".tmp", pending.Path);
+        developmentResponse = null; return true;
+    }
+    catch (IOException e) when ((e.HResult & 0xffff) is 32 or 33 or 80 or 183) { return false; }
+}
+#endif
+#if SKELETON_DEV
+string DevEnvironment(string name) => Environment.GetEnvironmentVariable(name) ?? throw new InvalidOperationException("GAME_DEV_ENVIRONMENT: " + name);
+DevelopmentSkeletonHost CreateDevReload()
+{
+    try { return new(DevEnvironment("SKELETON_DEV_GAME"), DevEnvironment("SKELETON_DEV_ADAPTER"), DevEnvironment("SKELETON_DEV_COMPILER"), DevEnvironment("SKELETON_DEV_STANDARD")); }
+    catch (Exception e)
+    {
+        if (args.Length == 6 && args[0] == "--dev-host" && Directory.Exists(args[3]))
+            File.WriteAllText(Path.Combine(args[3], "failure.txt"), e.GetType().Name + ": " + e.Message);
+        throw;
+    }
+}
+using var devReload = CreateDevReload();
+bool devUpdatePending = false;
+Stopwatch? devUpdateClock = null;
+void WriteDevUpdate(string control, int tier, bool applied, string reason, long presentTicks = 0)
+{
+    using var stream = new MemoryStream();
+    using (var writer = new System.Text.Json.Utf8JsonWriter(stream))
+    {
+        writer.WriteStartObject(); writer.WriteNumber("tier", tier); writer.WriteBoolean("applied", applied);
+        writer.WriteString("reason", reason); writer.WriteNumber("elapsedMs", devUpdateClock?.Elapsed.TotalMilliseconds ?? 0);
+        writer.WriteNumber("presentUtcTicks", presentTicks); writer.WriteEndObject(); writer.Flush();
+    }
+    QueueDevelopmentResponse(Path.Combine(control, "response.txt"), stream.ToArray());
+    FlushDevelopmentResponse();
+}
+#endif
 if (args.Length == 1 && args[0] == "--self-test")
 {
     using var tested = GameShell.Create(); tested.Step(new(1,0,true,false)); var saved = tested.Save();
@@ -19,6 +72,28 @@ if (args.Length == 1 && args[0] == "--self-test")
         throw new Exception("SKELETON_QUEUED_INPUT_LOST");
     tested.StepQueued();
     if (tested.Pending.PrimaryPressed) throw new Exception("SKELETON_QUEUED_INPUT_REPLAYED");
+#if DEBUG || SKELETON_DEV
+    string requestTest = Path.Combine(Path.GetTempPath(), "skeleton-request-" + Guid.NewGuid().ToString("N"));
+    File.WriteAllText(requestTest, "resume");
+    try
+    {
+        using (var held = new FileStream(requestTest, FileMode.Open, FileAccess.Read, FileShare.None))
+            if (TryTakeDevelopmentRequest(requestTest, out _)) throw new Exception("SKELETON_LOCKED_REQUEST_ACCEPTED");
+        if (!TryTakeDevelopmentRequest(requestTest, out string? taken) || taken != "resume") throw new Exception("SKELETON_REQUEST_RETRY_FAILED");
+    }
+    finally { if (File.Exists(requestTest)) File.Delete(requestTest); }
+    string responseTest = Path.Combine(Path.GetTempPath(), "skeleton-response-" + Guid.NewGuid().ToString("N"));
+    File.WriteAllText(responseTest, "old");
+    try
+    {
+        QueueDevelopmentResponse(responseTest, System.Text.Encoding.UTF8.GetBytes("new"));
+        using (var held = new FileStream(responseTest, FileMode.Open, FileAccess.Read, FileShare.None))
+            if (FlushDevelopmentResponse()) throw new Exception("SKELETON_LOCKED_RESPONSE_ACCEPTED");
+        File.Delete(responseTest);
+        if (!FlushDevelopmentResponse() || File.ReadAllText(responseTest) != "new") throw new Exception("SKELETON_RESPONSE_RETRY_FAILED");
+    }
+    finally { if (File.Exists(responseTest)) File.Delete(responseTest); if (File.Exists(responseTest + ".tmp")) File.Delete(responseTest + ".tmp"); }
+#endif
     Console.WriteLine("Skeleton save/restore and rejected candidate: PASS"); return;
 }
 if (args.Length == 2 && args[0] == "--capture")
@@ -79,6 +154,42 @@ using var threaded = useGpu1 ? null : RenderThreadWindowPresenter.CreateDefault(
 window.BeforeClose = () => threaded?.Drain();
 long size = window.SizeRevision; var clock = Stopwatch.StartNew(); double last = clock.Elapsed.TotalSeconds, debt = 0;
 var releaseFrames = new List<double>(); double releaseStart = clock.Elapsed.TotalSeconds, releaseLast = releaseStart;
+#if SKELETON_DEV
+var devInputs = new DevelopmentSkeletonInput(); bool devInputSubmitted = false, devTestGateUsed = false;
+void SubmitDevelopmentInput()
+{
+    if (devPaused || devInputSubmitted) return;
+    if (game.Pending.PrimaryPressed || game.Pending.ResetPressed || game.Pending.PointerPressed) { devInputSubmitted = true; return; }
+    if (devInputs.Count == 0) return;
+    var entry = devInputs.Dequeue(); game.QueueInput(entry.Value); devInputSubmitted = true;
+    if (entry.Save) File.WriteAllBytes(Path.Combine(output, "state.bin"), game.Save());
+    if (entry.Load && File.Exists(Path.Combine(output, "state.bin"))) { game.Load(File.ReadAllBytes(Path.Combine(output, "state.bin"))); debt = 0; }
+}
+void WriteDevelopmentInput(string control)
+{
+    using var stream = new MemoryStream();
+    using (var writer = new System.Text.Json.Utf8JsonWriter(stream))
+    {
+        writer.WriteStartObject(); writer.WriteBoolean("submitted", devInputSubmitted);
+        writer.WriteNumber("count", devInputs.Count); writer.WriteStartArray("queued");
+        foreach (var item in devInputs.Snapshot())
+        {
+            writer.WriteStartObject(); writer.WriteBoolean("primary", item.Value.Primary); writer.WriteBoolean("primaryPressed", item.Value.PrimaryPressed);
+            writer.WriteBoolean("reset", item.Value.Reset); writer.WriteBoolean("resetPressed", item.Value.ResetPressed);
+            writer.WriteBoolean("pointerPressed", item.Value.PointerPressed); writer.WriteBoolean("save", item.Save); writer.WriteBoolean("load", item.Load); writer.WriteEndObject();
+        }
+        writer.WriteEndArray(); writer.WriteEndObject(); writer.Flush();
+    }
+    File.WriteAllBytes(Path.Combine(control, "input-inspect.json"), stream.ToArray());
+}
+void WaitDevelopmentTestGate()
+{
+    string? gate = Environment.GetEnvironmentVariable("SKELETON_DEV_SWAP_GATE");
+    if (gate is null || devTestGateUsed) return;
+    devTestGateUsed = true; File.WriteAllText(gate + ".ready", "ready"); var wait = Stopwatch.StartNew();
+    while (!File.Exists(gate + ".release")) { if (wait.Elapsed.TotalSeconds > 10) throw new InvalidOperationException("GAME_DEV_TEST_GATE_TIMEOUT"); Thread.Sleep(1); }
+}
+#endif
 
 try
 {
@@ -86,19 +197,36 @@ while (window.IsOpen)
 {
     // Retire an older frame before sampling fresh input when the two-slot queue is full.
     threaded?.WaitForFrameSlot();
+#if SKELETON_DEV
+    devInputs.DrainWindow(window, map); if (!window.IsOpen) break;
+#else
     var snapshot = window.PumpEvents(); window.TakePointerEvents(); if (!window.IsOpen) break;
     if (snapshot["exit"].Pressed) { window.Close(); break; }
+#endif
+#if DEBUG || SKELETON_DEV
+    FlushDevelopmentResponse();
     if (devControl is not null)
     {
         string request = Path.Combine(devControl,"request.txt"), response = Path.Combine(devControl,"response.txt");
-        if (File.Exists(request))
+        if (developmentResponse is null && File.Exists(request))
         {
-            string command = File.ReadAllText(request); File.Delete(request);
-            string answer;
+            if (TryTakeDevelopmentRequest(request, out string? command))
+            {
+            string? answer;
             try
             {
                 switch (command)
                 {
+#if SKELETON_DEV
+                    case "update":
+                        if (devPaused || devUpdatePending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
+                        devUpdateClock = Stopwatch.StartNew(); devReload.BeginUpdate(); devUpdatePending = true;
+                        answer = null; break;
+                    case "input-inspect": WriteDevelopmentInput(devControl); answer="OK"; break;
+                    case "dev-step":
+                        if (devPaused || devFixedTick < 0 || devUpdatePending) throw new InvalidOperationException("GAME_DEV_STEP_UNAVAILABLE");
+                        SubmitDevelopmentInput(); game.StepQueued(); devInputSubmitted = false; SubmitDevelopmentInput(); answer="OK"; break;
+#endif
                     case "snapshot":
                         devPaused = true;
                         File.WriteAllBytes(Path.Combine(devControl,"state.tmp"),game.Save());
@@ -116,20 +244,29 @@ while (window.IsOpen)
                 }
             }
             catch (Exception e) { answer = "ERROR " + e.GetType().Name + ": " + e.Message; }
-            File.WriteAllText(response+".tmp",answer); File.Move(response+".tmp",response,true);
+            if (answer is not null) { QueueDevelopmentResponse(response, System.Text.Encoding.UTF8.GetBytes(answer)); FlushDevelopmentResponse(); }
             if (!window.IsOpen) break;
+            }
         }
     }
+#endif
+#if SKELETON_DEV
+    SubmitDevelopmentInput();
+#else
     var pointer = window.PointerPosition;
     if (!devPaused && devFixedTick < 0) game.QueueInput(new((snapshot["right"].Active?1:0)-(snapshot["left"].Active?1:0), (snapshot["forward"].Active?1:0)-(snapshot["back"].Active?1:0),
         snapshot["primary"].Active, snapshot["reset"].Active, snapshot["primary"].Pressed, snapshot["reset"].Pressed,
         pointer.X,pointer.Y,snapshot["pointer"].Active,snapshot["pointer"].Pressed));
     if (!devPaused && snapshot["save"].Pressed) File.WriteAllBytes(Path.Combine(output,"state.bin"), game.Save());
     if (!devPaused && snapshot["load"].Pressed && File.Exists(Path.Combine(output,"state.bin"))) { game.Load(File.ReadAllBytes(Path.Combine(output,"state.bin"))); debt=0; }
+#endif
     double now = clock.Elapsed.TotalSeconds; if (!devPaused && devFixedTick < 0) debt += Math.Min(now-last,.25); last=now;
     while (debt >= 1d/64)
     {
         game.StepQueued(); debt-=1d/64;
+#if SKELETON_DEV
+        devInputSubmitted = false; SubmitDevelopmentInput();
+#endif
     }
     if (window.Width > 0 && window.Height > 0 && (!devPaused || !devReady))
     {
@@ -139,12 +276,63 @@ while (window.IsOpen)
             else synchronous!.Resize((uint)window.Width,(uint)window.Height);
             size=window.SizeRevision;
         }
+#if SKELETON_DEV
+        DevelopmentSkeletonHost.Preparation? prepared = null;
+        DevelopmentSkeletonHost.Transaction? transaction = null;
+        GameShell? candidateShell = null;
+        Engine.Rendering.ForwardFrameInput? candidateFrame = null;
+        if (devUpdatePending && devReload.TryTake(out prepared))
+        {
+            devUpdatePending = false;
+            if (prepared!.Owner is null) WriteDevUpdate(devControl!, prepared.Tier, false, prepared.Reason);
+            else
+            {
+                try
+                {
+                    if (threaded is not null) throw new InvalidOperationException("GAME_DEV_TIER3_REQUIRED: asynchronous presenter");
+                    byte[] checkpoint = game.Save();
+                    candidateShell = devReload.PrepareCandidate(prepared, checkpoint);
+                    candidateFrame = candidateShell.Frame(window.Width, window.Height);
+                    WaitDevelopmentTestGate();
+                    transaction = devReload.BeginAdopt(prepared, game, candidateShell, checkpoint);
+                }
+                catch (Exception e)
+                {
+                    candidateShell?.Dispose(); candidateShell = null; candidateFrame = null;
+                    DevelopmentSkeletonHost.Reject(prepared);
+                    WriteDevUpdate(devControl!, prepared.Tier, false, e.GetType().Name + ": " + e.Message);
+                }
+            }
+        }
+        var frame = candidateFrame ?? game.Frame(window.Width,window.Height);
+#else
         var frame = game.Frame(window.Width,window.Height);
+#endif
+#if SKELETON_DEV
+        long candidatePresentTicks = 0;
+        try
+        {
+#endif
         if (threaded is not null)
         {
             if (!threaded.TrySubmit(frame)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
         }
         else synchronous!.Present(frame);
+#if SKELETON_DEV
+        if (transaction is not null) candidatePresentTicks = DateTime.UtcNow.Ticks;
+        }
+        catch (Exception e) when (transaction is not null)
+        {
+            devReload.Rollback(transaction, game); candidateShell?.Dispose();
+            WriteDevUpdate(devControl!, prepared!.Tier, false, e.GetType().Name + ": " + e.Message);
+            transaction = null;
+        }
+        if (transaction is not null)
+        {
+            devReload.Complete(transaction); candidateShell!.Dispose();
+            WriteDevUpdate(devControl!, prepared!.Tier, true, prepared.Reason, candidatePresentTicks);
+        }
+#endif
         if (releaseSeconds > 0)
         {
             double observed = clock.Elapsed.TotalSeconds;

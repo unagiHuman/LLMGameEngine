@@ -1,0 +1,262 @@
+// Compiled only into the development host; normal game products do not include it.
+using System.Reflection;
+using System.Runtime.Loader;
+
+internal sealed class DevelopmentSkeletonHost : IDisposable
+{
+    private readonly string game;
+    private readonly string adapter;
+    private readonly Type ownerType;
+    private readonly MethodInfo safety;
+    private readonly string standardRules;
+    private readonly string[] references;
+    private object owner;
+    private Dictionary<string, string> accepted;
+    private Task<Preparation>? pending;
+    private bool disposed;
+
+    internal sealed record Preparation(object? Owner, Dictionary<string, string>? Sources, int Tier, string Reason);
+    internal sealed class Transaction(object oldOwner, Dictionary<string, string> oldSources, GameShell backup)
+    {
+        internal readonly object OldOwner = oldOwner;
+        internal readonly Dictionary<string, string> OldSources = oldSources;
+        internal readonly GameShell Backup = backup;
+        internal bool Finished;
+    }
+
+    public DevelopmentSkeletonHost(string game, string adapter, string compiler, string standardRules)
+    {
+        if (Environment.GetEnvironmentVariable("LLM_GAME_SCRIPT_RECEIPT") is not null || Environment.GetEnvironmentVariable("LLM_GAME_SMOKE_FRAMES") is not null)
+            throw new InvalidOperationException("GAME_DEV_TIER3_REQUIRED: scripted window host is not supported by the development input queue");
+        this.game = Path.GetFullPath(game); this.adapter = Path.GetFullPath(adapter);
+        string compilerPath = Path.GetFullPath(compiler), compilerDirectory = Path.GetDirectoryName(compilerPath)!;
+        AssemblyLoadContext.Default.Resolving += (_, name) =>
+        {
+            string path = Path.Combine(compilerDirectory, name.Name + ".dll");
+            return File.Exists(path) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(path) : null;
+        };
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(compilerPath);
+        ownerType = assembly.GetType("Engine.Reload.CoreClr.DevelopmentDelta", true)!;
+        safety = assembly.GetType("Engine.Reload.CoreClr.SkeletonDevelopmentSafety", true)!.GetMethod("IsSafe")!;
+        this.standardRules = File.ReadAllText(standardRules);
+        references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+            .Concat(Directory.GetFiles(AppContext.BaseDirectory, "*.dll"))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        accepted = ReadSources();
+        if (!IsSafe(accepted)) throw new InvalidOperationException("GAME_DEV_TIER3_REQUIRED: rules outside the isolated subset");
+        owner = CreateOwner(accepted);
+        GameShell.DevelopmentFactory = Factory(owner);
+    }
+
+    private Dictionary<string, string> ReadSources()
+    {
+        var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        var directories = new Stack<string>(); directories.Push(game);
+        while (directories.TryPop(out string? directory))
+        {
+            foreach (string path in Directory.EnumerateFileSystemEntries(directory))
+            {
+                string relative = Path.GetRelativePath(game, path).Replace('\\', '/');
+                if (relative.Split('/').Any(p => p is "bin" or "obj" or ".git" or ".build" or ".runs" or ".cache")) continue;
+                var attributes = File.GetAttributes(path);
+                if ((attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidOperationException("GAME_PRODUCT_SOURCE_LINK");
+                if ((attributes & FileAttributes.Directory) != 0) { directories.Push(path); continue; }
+                if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || relative is "Program.cs" or "GameShell.cs" or "SceneDraw.cs") continue;
+                if (new FileInfo(path).Length > 1_048_576) throw new InvalidOperationException("LIVE_SOURCE_SIZE");
+                sources.Add(relative, File.ReadAllText(path, new System.Text.UTF8Encoding(false, true)));
+            }
+        }
+        sources.Add("__development/adapter.cs", File.ReadAllText(adapter));
+        sources.Add("__development/global-usings.cs", "global using System; global using System.Collections.Generic; global using System.Linq; global using System.Threading; global using System.Threading.Tasks;");
+        return sources;
+    }
+
+    private object CreateOwner(Dictionary<string, string> sources)
+        => Activator.CreateInstance(ownerType, "SkeletonRules_" + Guid.NewGuid().ToString("N"), sources, references)!;
+    private Assembly OwnerAssembly(object value) => (Assembly)ownerType.GetProperty("Assembly")!.GetValue(value)!;
+    private Func<ISkeletonDevelopmentRules> Factory(object value, bool testBadType = false)
+    {
+        Type type = OwnerAssembly(value).GetType(testBadType ? "GameRules+StateData" : "SkeletonDevelopmentRulesAdapter", true)!;
+        if (!typeof(ISkeletonDevelopmentRules).IsAssignableFrom(type) || type.IsAbstract || type.GetConstructor(Type.EmptyTypes) is null)
+            throw new InvalidOperationException("GAME_DEV_RULES_CONTRACT");
+        return () => (ISkeletonDevelopmentRules)Activator.CreateInstance(type)!;
+    }
+    private static string Unwrap(Exception e)
+    {
+        while (e is TargetInvocationException { InnerException: { } inner }) e = inner;
+        return e.GetType().Name + ": " + e.Message;
+    }
+    private static void DisposeOwner(object? value) { if (value is IDisposable owner) owner.Dispose(); }
+    private bool IsSafe(Dictionary<string, string> sources) => sources.Count == 3 &&
+        sources.TryGetValue("GameRules.cs", out var rules) && (bool)safety.Invoke(null, [rules, standardRules])!;
+
+    public void BeginUpdate()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (pending is not null) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
+        var next = ReadSources();
+        var previous = accepted;
+        pending = Task.Run(() => Prepare(previous, next));
+    }
+    private Preparation Prepare(Dictionary<string, string> previous, Dictionary<string, string> next)
+    {
+        object? candidate = null;
+        try
+        {
+            if (next.Count != 3 || !next.ContainsKey("GameRules.cs"))
+                return new(null, null, 3, "GAME_DEV_TIER3_REQUIRED: rules outside the isolated subset");
+            candidate = CreateOwner(previous);
+            bool sameFiles = previous.Keys.Order(StringComparer.Ordinal).SequenceEqual(next.Keys.Order(StringComparer.Ordinal));
+            if (sameFiles)
+            {
+                object prepared = ownerType.GetMethod("Prepare")!.Invoke(candidate, [next])!;
+                string classification = (string)prepared.GetType().GetProperty("Classification")!.GetValue(prepared)!;
+                if (classification == "compile-failed")
+                {
+                    var diagnostics = (System.Collections.IEnumerable)prepared.GetType().GetProperty("Diagnostics")!.GetValue(prepared)!;
+                    string details = string.Join("; ", diagnostics.Cast<object>().Select(x => x.ToString()));
+                    DisposeOwner(candidate); return new(null, null, 1, "GAME_DEV_COMPILE_FAILED: " + details);
+                }
+                if (!IsSafe(next)) { DisposeOwner(candidate); return new(null, null, 3, "GAME_DEV_TIER3_REQUIRED: rules outside the isolated subset"); }
+                if (classification == "method-body")
+                {
+                    ownerType.GetMethod("CommitMethod")!.Invoke(candidate, [prepared]);
+                    return new(candidate, next, 1, "method-body delta");
+                }
+                if (classification == "unchanged") { DisposeOwner(candidate); return new(null, null, 1, "GAME_DEV_UNCHANGED"); }
+            }
+            DisposeOwner(candidate); candidate = CreateOwner(next);
+            return new(candidate, next, 2, "logic assembly replacement");
+        }
+        catch (Exception e) { DisposeOwner(candidate); return new(null, null, 2, Unwrap(e)); }
+    }
+    public bool TryTake(out Preparation? result)
+    {
+        result = null;
+        if (pending is null || !pending.IsCompleted) return false;
+        result = pending.GetAwaiter().GetResult(); pending = null; return true;
+    }
+    public GameShell PrepareCandidate(Preparation preparation, byte[] checkpoint)
+    {
+        if (preparation.Owner is null || preparation.Sources is null) throw new InvalidOperationException(preparation.Reason);
+        if (!SourcesEqual(preparation.Sources, ReadSources())) throw new InvalidOperationException("GAME_DEV_INPUT_CHANGED");
+        var old = GameShell.DevelopmentFactory;
+        try
+        {
+            GameShell.DevelopmentFactory = Factory(preparation.Owner, Environment.GetEnvironmentVariable("SKELETON_DEV_TEST_BAD_TYPE") == "1");
+            var candidate = GameShell.Create();
+            try { candidate.Load(checkpoint); return candidate; }
+            catch { candidate.Dispose(); throw; }
+        }
+        finally { GameShell.DevelopmentFactory = old; }
+    }
+    public void Adopt(Preparation preparation, GameShell game, GameShell candidate)
+    {
+        var transaction = BeginAdopt(preparation, game, candidate, game.Save());
+        Complete(transaction);
+    }
+    public Transaction BeginAdopt(Preparation preparation, GameShell game, GameShell candidate, byte[] checkpoint)
+    {
+        if (preparation.Owner is null || preparation.Sources is null || !SourcesEqual(preparation.Sources, ReadSources()))
+            throw new InvalidOperationException("GAME_DEV_INPUT_CHANGED");
+        var nextFactory = Factory(preparation.Owner);
+        var backup = GameShell.Create();
+        try
+        {
+            backup.Load(checkpoint);
+            game.AdoptDevelopmentLogic(candidate);
+            var transaction = new Transaction(owner, accepted, backup);
+            owner = preparation.Owner; accepted = preparation.Sources; GameShell.DevelopmentFactory = nextFactory;
+            return transaction;
+        }
+        catch { backup.Dispose(); throw; }
+    }
+    public void Complete(Transaction transaction)
+    {
+        if (transaction.Finished) throw new InvalidOperationException("GAME_DEV_TRANSACTION_FINISHED");
+        transaction.Finished = true; transaction.Backup.Dispose(); DisposeOwner(transaction.OldOwner);
+    }
+    public void Rollback(Transaction transaction, GameShell game)
+    {
+        if (transaction.Finished) throw new InvalidOperationException("GAME_DEV_TRANSACTION_FINISHED");
+        game.AdoptDevelopmentLogic(transaction.Backup);
+        object failed = owner; owner = transaction.OldOwner; accepted = transaction.OldSources;
+        GameShell.DevelopmentFactory = Factory(owner); transaction.Finished = true;
+        transaction.Backup.Dispose(); DisposeOwner(failed);
+    }
+    public static void Reject(Preparation preparation) => DisposeOwner(preparation.Owner);
+    private static bool SourcesEqual(Dictionary<string, string> a, Dictionary<string, string> b)
+        => a.Count == b.Count && a.All(pair => b.TryGetValue(pair.Key, out var value) && value == pair.Value);
+    public void Dispose()
+    {
+        if (disposed) return; disposed = true;
+        if (pending is not null) { var result = pending.GetAwaiter().GetResult(); DisposeOwner(result.Owner); pending = null; }
+        GameShell.DevelopmentFactory = null; DisposeOwner(owner);
+    }
+}
+
+// Development host only. Dispatch one Win32 message at a time so several edges
+// accumulated while a swap is at its commit boundary are not collapsed by a
+// single InputActionSnapshot. When full, leave remaining messages in Win32's
+// queue until a fixed tick frees a slot; never discard an accepted entry.
+internal sealed class DevelopmentSkeletonInput
+{
+    private const int Capacity = 4096;
+    internal readonly record struct Entry(Input Value, bool Save, bool Load);
+    private readonly Queue<Entry> entries = new();
+    private static readonly FieldInfo CallbackError = typeof(Engine.Platform.Windows.GameWindow).GetField("callbackError", BindingFlags.Instance | BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException("GAME_DEV_WINDOW_CALLBACK_CONTRACT");
+    private Input last;
+    public int Count => entries.Count;
+    public bool Full => entries.Count >= Capacity;
+    public Entry Dequeue() => entries.Dequeue();
+    public Entry[] Snapshot() => entries.ToArray();
+
+    public void Record(Engine.Gameplay.InputActionSnapshot snapshot, Engine.Platform.Windows.GameWindow window)
+    {
+        if (snapshot["exit"].Pressed) { window.Close(); return; }
+        var pointer = window.PointerPosition;
+        var input = new Input((snapshot["right"].Active ? 1 : 0) - (snapshot["left"].Active ? 1 : 0),
+            (snapshot["forward"].Active ? 1 : 0) - (snapshot["back"].Active ? 1 : 0),
+            snapshot["primary"].Active, snapshot["reset"].Active, snapshot["primary"].Pressed, snapshot["reset"].Pressed,
+            pointer.X, pointer.Y, snapshot["pointer"].Active, snapshot["pointer"].Pressed);
+        bool save = snapshot["save"].Pressed, load = snapshot["load"].Pressed;
+        var held = input with { PrimaryPressed = false, ResetPressed = false, PointerPressed = false };
+        if (held != last || input.PrimaryPressed || input.ResetPressed || input.PointerPressed || save || load)
+        {
+            if (Full) throw new InvalidOperationException("GAME_DEV_INPUT_QUEUE_FULL");
+            entries.Enqueue(new(input, save, load));
+        }
+        last = held;
+    }
+
+    public void DrainWindow(Engine.Platform.Windows.GameWindow window, Engine.Gameplay.InputActionMap map)
+    {
+        while (!Full && window.IsOpen && Peek(out var message, window.Handle, 0, 0, 1) != 0)
+        {
+            Translate(ref message); Dispatch(ref message);
+            if (CallbackError.GetValue(window) is Exception error)
+            {
+                CallbackError.SetValue(window, null);
+                throw new InvalidOperationException("WINDOW_CALLBACK", error);
+            }
+            if (!window.IsOpen) break;
+            Record(map.TakeSnapshot(), window);
+            window.TakePointerEvents();
+        }
+        if (!Full && window.IsOpen) Record(map.TakeSnapshot(), window);
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct Message
+    {
+        public nint Window; public uint Id; public nuint WParam; public nint LParam;
+        public uint Time; public int X, Y; public uint Private;
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "PeekMessageW")]
+    private static extern int Peek(out Message message, nint window, uint min, uint max, uint remove);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "TranslateMessage")]
+    private static extern int Translate(ref Message message);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "DispatchMessageW")]
+    private static extern nint Dispatch(ref Message message);
+}

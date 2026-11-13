@@ -1,8 +1,21 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([string]$Project='.',[Parameter(Mandatory)][string]$SessionDirectory,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick)
+param([string]$Project='.',[Parameter(Mandatory)][string]$SessionDirectory,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
+      [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory)
 $ErrorActionPreference='Stop'
-$sdk=[IO.Path]::GetFullPath($PSScriptRoot);$game=[IO.Path]::GetFullPath($Project);$session=[IO.Path]::GetFullPath($SessionDirectory)
+$sdk=[IO.Path]::GetFullPath($(if($SdkRoot){$SdkRoot}else{$PSScriptRoot}));$game=[IO.Path]::GetFullPath($Project);$session=[IO.Path]::GetFullPath($SessionDirectory)
+if($SdkRoot -or $DevToolsDirectory -or $DevTemplateDirectory){
+    # Checkout-only trial: the shipped SDK always uses its own verified payload.
+    $checkout=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+    if(-not (Test-Path -LiteralPath (Join-Path $checkout '.git'))){throw 'GAME_DEV_OVERRIDE_CHECKOUT_REQUIRED'}
+    $expectedTemplate=[IO.Path]::GetFullPath((Join-Path $checkout 'assets/templates/game-skeleton'))
+    if($DevTemplateDirectory -and [IO.Path]::GetFullPath($DevTemplateDirectory) -ine $expectedTemplate){throw 'GAME_DEV_OVERRIDE_TEMPLATE'}
+    if($DevToolsDirectory){
+        foreach($name in @('dev-skeleton-host.cs','dev-skeleton-rules.cs')){
+            if((Get-FileHash -LiteralPath (Join-Path $DevToolsDirectory $name) -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash){throw "GAME_DEV_OVERRIDE_TOOLS: $name"}
+        }
+    }
+}
 if(Test-Path -LiteralPath $session){throw 'GAME_DEV_SESSION_EXISTS: choose a new session directory.'}
 foreach($boundary in @($sdk,$game)){if($session -ieq $boundary -or $session.StartsWith($boundary+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or $boundary.StartsWith($session+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'GAME_DEV_SESSION_OVERLAP'}}
 if($AuthoringDirectory){$AuthoringDirectory=[IO.Path]::GetFullPath($AuthoringDirectory)}
@@ -13,8 +26,11 @@ if($manifest.templateId -ceq 'game-skeleton-v1'){
     if($AuthoringDirectory){throw 'GAME_DEV_AUTHORING_UNSUPPORTED: use browser-surface for authored Shader, Material or render plans.'}
     $devArgs=@('-Project',$game,'-SessionDirectory',$session,'-Dotnet',$Dotnet)
     if($null -ne $FixedTick){$devArgs+=@('-FixedTick',$FixedTick.ToString())}
+    if($SdkRoot){$devArgs+=@('-SdkRoot',$sdk)}
+    if($DevToolsDirectory){$devArgs+=@('-DevToolsDirectory',[IO.Path]::GetFullPath($DevToolsDirectory))}
+    if($DevTemplateDirectory){$devArgs+=@('-DevTemplateDirectory',[IO.Path]::GetFullPath($DevTemplateDirectory))}
     $json=ConvertTo-Json -InputObject $devArgs -Compress
-    & (Join-Path $sdk 'invoke-verified-sdk.ps1') -Project $game -Script (Join-Path $sdk 'dev-skeleton.ps1') -ScriptArgumentsJson $json -Dotnet $Dotnet
+    & (Join-Path $sdk 'invoke-verified-sdk.ps1') -Project $game -Script (Join-Path $PSScriptRoot 'dev-skeleton.ps1') -ScriptArgumentsJson $json -Dotnet $Dotnet
     exit $LASTEXITCODE
 }
 if($manifest.binarySdk.profileId -cne 'browser-surface-v1'){throw 'GAME_DEV_PROFILE: browser-surface-v1 required.'}

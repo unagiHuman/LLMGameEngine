@@ -15,13 +15,13 @@ function Assert-SkeletonFixedShaders([string]$Game) {
         }
     }
 }
-function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk) {
+function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDirectory='') {
     $current=$true;$legacy=$true
     # Exact normalized bytes of the pre-split skeleton host distributed in SDK
     # 20261113-070250-1b7f987. A matching pair remains eligible for process swap.
     $legacyHashes=@{'Program.cs'='9b345c7e52e5b27b7ccade91ed420b753c3ae31a4597bd5aecb88ba4d2715947';'GameShell.cs'='d500484e8df5e35b0bb066e5ff97475ec2b34805ccfa204796f295bd69af8f9a'}
     foreach($name in @('GameShell.cs','Program.cs')){
-        $path=Join-Path $Game $name;$template=Join-Path $Sdk "templates/game-skeleton/$name.template"
+        $path=Join-Path $Game $name;$template=if($TemplateDirectory){Join-Path $TemplateDirectory "$name.template"}else{Join-Path $Sdk "templates/game-skeleton/$name.template"}
         if(-not [IO.File]::Exists($path) -or -not [IO.File]::Exists($template)){throw "GAME_DEV_REBUILD_REQUIRED: $name; the standard host is required for state transfer."}
         $actual=[IO.File]::ReadAllText($path).Replace("`r`n","`n")
         if($name -ceq 'GameShell.cs'){$actual=$actual.Replace('public static bool PhysicsEnabled => true;','public static bool PhysicsEnabled => false;')}
