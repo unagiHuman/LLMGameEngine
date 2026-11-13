@@ -129,7 +129,7 @@ public sealed class GameShell : IDisposable
 #if SKELETON_DEV
             candidate.Rules.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined ||
 #else
-            candidate.Rules is null ||
+            (object?)candidate.Rules is null ||
 #endif
             PhysicsEnabled != (candidate.Physics is not null))
             throw new InvalidOperationException("SKELETON_SAVE_STATE");

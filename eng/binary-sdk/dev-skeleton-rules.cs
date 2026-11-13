@@ -22,6 +22,10 @@ public sealed class SkeletonDevelopmentRulesAdapter : ISkeletonDevelopmentRules
     public void Inspect(JsonFields fields) => rules.Inspect(fields);
     public PrimitiveScene CreatePhysics() => rules.CreatePhysics();
     public JsonElement SaveState() => JsonSerializer.SerializeToElement(rules.State, Options);
-    public void LoadState(JsonElement state) => rules.State = state.Deserialize<GameRules.StateData>(Options)
-        ?? throw new InvalidOperationException("SKELETON_SAVE_STATE");
+    public void LoadState(JsonElement state) => rules.State = DeserializeState(state, rules.State);
+    private static T DeserializeState<T>(JsonElement state, T previous)
+    {
+        var value = state.Deserialize<T>(Options);
+        return value is null ? throw new InvalidOperationException("SKELETON_SAVE_STATE") : value;
+    }
 }

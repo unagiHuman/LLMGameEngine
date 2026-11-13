@@ -80,7 +80,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
             }
         }
         sources.Add("__development/adapter.cs", File.ReadAllText(adapter));
-        sources.Add("__development/global-usings.cs", "global using System; global using System.Collections.Generic; global using System.Linq; global using System.Threading; global using System.Threading.Tasks;");
+        sources.Add("__development/global-usings.cs", "global using System; global using System.Collections.Generic; global using System.IO; global using System.Linq; global using System.Net.Http; global using System.Threading; global using System.Threading.Tasks;");
         return sources;
     }
 
