@@ -182,7 +182,9 @@ try{
     foreach($file in $generator.Files){Copy-SdkFile (Join-Path $generator.Products $file.name) ('tools/generator/'+$file.name) $file.bytes $file.sha256}
     if(-not(Test-EngineBuildTree $generator.Products $generator.Files)){throw 'Generator products changed during SDK copy.'}
     Write-Output 'Preparing CoreCLR-only skeleton development compiler'
-    $skeletonCompiler=Get-EngineCliProduct -Root $taskRoot -Project 'src/Engine.SkeletonDevelopment/Engine.SkeletonDevelopment.csproj' -Identity 'skeleton-development' -Assembly 'Engine.SkeletonDevelopment' -Runtime CoreCLR -GameDevelopment -RequireSupported -CacheDirectory (Join-Path $taskEvidence 'skeleton-compiler-cache') -EvidenceDirectory (Join-Path $taskEvidence 'skeleton-development')
+    $skeletonCache=Join-Path $taskRoot ('artifacts/sdc/'+[Guid]::NewGuid().ToString('N').Substring(0,8))
+    if(Test-Path -LiteralPath $skeletonCache){throw 'Skeleton compiler cache output must be new.'}
+    $skeletonCompiler=Get-EngineCliProduct -Root $taskRoot -Project 'src/Engine.SkeletonDevelopment/Engine.SkeletonDevelopment.csproj' -Identity 'skeleton-development' -Assembly 'Engine.SkeletonDevelopment' -Runtime CoreCLR -GameDevelopment -RequireSupported -CompactPaths -MaximumCompilerPathLength 260 -SingleProcess -CacheDirectory $skeletonCache -EvidenceDirectory (Join-Path $taskEvidence 'skeleton-development')
     if(-not(Test-EngineBuildTree $skeletonCompiler.Products $skeletonCompiler.Files)){throw 'Skeleton compiler product manifest changed.'}
     foreach($file in $skeletonCompiler.Files){Copy-SdkFile (Join-Path $skeletonCompiler.Products $file.name) ('tools/skeleton-development/'+$file.name) $file.bytes $file.sha256}
     if(-not(Test-EngineBuildTree $skeletonCompiler.Products $skeletonCompiler.Files)){throw 'Skeleton compiler products changed during SDK copy.'}
