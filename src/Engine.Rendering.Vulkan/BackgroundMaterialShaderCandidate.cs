@@ -17,6 +17,11 @@ public sealed class BackgroundMaterialShaderCandidate
     public Task Ready=>Work;
     public double ProofMilliseconds { get; internal set; }
     public double PipelineMilliseconds { get; internal set; }
+    /// <summary>True when the checked private renderer was reused rather than created for this candidate.</summary>
+    public bool ResidentProofReused { get; internal set; }
+    /// <summary>Live native resource count and allocation bytes retained by the development proof renderer.</summary>
+    public long ResidentProofLive { get; internal set; }
+    public long ResidentProofAllocationBytes { get; internal set; }
 }
 internal sealed class BackgroundMaterialPipelineException(Result result,string operation):Exception(operation+": "+result)
 { internal Result Result=>result; internal string Operation=>operation; }
@@ -64,6 +69,60 @@ public sealed unsafe partial class ForwardRenderer
             ||MaterialShaderAuthoring.RequiresOpaqueDepth(old.Fragment)||MaterialShaderAuthoring.RequiresOpaqueDepth(candidate.Fragment))
             throw new RenderContractException("SHADER_DEV_MATERIAL_UNSUPPORTED");
     }
+    // Only reuse a proof for a bounded emission-only graph edit. All other edits retain
+    // the original cold-renderer proof, including any native, divide, or unsafe surface change.
+    private static bool BoundedEmissionOnlyChange(MaterialShaderPackage previous,MaterialShaderPackage candidate)
+    {
+        var a=previous.Fragment;var b=candidate.Fragment;var outputs=a.SurfaceOutputs;
+        if(outputs is null||outputs!=b.SurfaceOutputs||a.OutputNodeId!=b.OutputNodeId||outputs.LightingRadiance is not null||outputs.Temporal is not null
+            ||a.NativeFunctions.Length!=0||b.NativeFunctions.Length!=0||a.Resources.Length!=0||b.Resources.Length!=0)return false;
+        var old=a.Nodes;var next=b.Nodes;if(old.Length!=next.Length)return false;
+        var changed=new HashSet<int>();
+        for(int i=0;i<old.Length;i++)
+        {
+            var x=old[i];var y=next[i];
+            if(x.Id!=y.Id||x.Operation!=y.Operation||x.Type!=y.Type||x.Semantic!=y.Semantic||x.Name!=y.Name
+                ||!x.Arguments.SequenceEqual(y.Arguments)||x.Values.Length!=y.Values.Length)return false;
+            if(!x.Values.Select(BitConverter.SingleToInt32Bits).SequenceEqual(y.Values.Select(BitConverter.SingleToInt32Bits)))
+            {
+                if(x.Operation!="Constant"||x.Values.Any(v=>!float.IsFinite(v)||v<0||v>1)
+                    ||y.Values.Any(v=>!float.IsFinite(v)||v<0||v>1))return false;
+                changed.Add(x.Id);
+            }
+        }
+        if(changed.Count==0)return false;
+        var nodes=next.ToDictionary(n=>n.Id);
+        bool Depends(int id)
+        {
+            var seen=new HashSet<int>();var pending=new Stack<int>();pending.Push(id);
+            while(pending.TryPop(out int current))
+            {
+                if(!seen.Add(current))continue;if(changed.Contains(current))return true;
+                foreach(int dependency in nodes[current].Arguments)pending.Push(dependency);
+            }
+            return false;
+        }
+        if(Depends(outputs.BaseColor)||Depends(outputs.Metallic)||Depends(outputs.Roughness)||Depends(outputs.Normal))return false;
+        bool SafeEmission(int id)
+        {
+            var seen=new HashSet<int>();var pending=new Stack<int>();pending.Push(id);
+            while(pending.TryPop(out int current))
+            {
+                if(!seen.Add(current))continue;var node=nodes[current];
+                bool allowed=node.Operation switch
+                {
+                    "Constant"=>node.Values.All(v=>float.IsFinite(v)&&v>=0&&v<=1),
+                    "Input"=>node.Name=="sampled",
+                    "Uniform"=>node.Name=="factor",
+                    "Multiply" or "Rgb" or "Scale"=>true,
+                    _=>false
+                };
+                if(!allowed)return false;foreach(int dependency in node.Arguments)pending.Push(dependency);
+            }
+            return true;
+        }
+        return Depends(outputs.Emission)&&SafeEmission(outputs.Emission);
+    }
     /// <summary>Validate an unbound opaque Material in a private renderer and build its owner-device pipeline on a worker.</summary>
     public BackgroundMaterialShaderCandidate BeginBackgroundMaterialShader(MaterialShaderPackage candidate,ForwardShaderPaths paths,
         RenderPipelineSettings settings,RenderPipelineShaderPaths effects,RenderSceneFrame scene,string finiteValidationShaderPath)
@@ -86,25 +145,47 @@ public sealed unsafe partial class ForwardRenderer
         var pathSnapshot=paths with{MaterialPackage=candidate};
         string validator=Path.GetFullPath(finiteValidationShaderPath);
         var vertex=_vertex;var fragment=candidate.Asset("hdr");
+        var plan=effects.ColorPipeline;
+        bool residentEligible=BoundedEmissionOnlyChange(old,candidate)&&plan is not null&&plan.ResourceProfile!=RenderResourceProfile.DeviceBudget
+            &&plan.Histories.Count==0&&plan.Buffers.Count==0&&plan.Images.Count==0&&!plan.UsesComputeReuse
+            &&!plan.UsesComputeGeometry&&!plan.UsesMaterialFields&&!_usesMotion
+            &&plan.Passes.All(p=>p.Shader is null&&p.Kind is "bloom" or "tone" or "fxaa" or "copy")
+            &&paths.OverlayShaders is null&&paths.DefaultFxaaCompute is null&&paths.InitialForwardFragmentPayload is null&&paths.PipelineCacheBudget is null
+            &&effects.AuthoredPost is null&&effects.NeuralCompute is null&&effects.PresentationUpscale is null
+            &&effects.Fsr1Compute is null&&effects.NisCompute is null&&effects.ImagePackingCompute is null
+            &&effects.GeometryValidationCompute is null&&effects.TransientValidationCompute is null;
+        var retiredProof=residentEligible?null:_developmentMaterialProof;
+        if(!residentEligible)_developmentMaterialProof=null;
+        var resident=residentEligible?(_developmentMaterialProof??=new DevelopmentMaterialProof()):null;
         BackgroundMaterialShaderCandidate? ticket=null;
         var assigned=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var work=Task.Run(()=>
         {
             assigned.Task.GetAwaiter().GetResult();
-            ForwardRenderer? proof=null;
             long proofStart=Stopwatch.GetTimestamp();
-            try
+            retiredProof?.Dispose();
+            if(resident is not null)
             {
-                proof=CreatePipeline(pathSnapshot,settings,effects,gpuPresentation:true);
-                PipelineCandidateValidation.Validate(proof,effects,input,out _,out _);
-                proof.ValidatePipelineFiniteOutputs(validator);
+                var observation=resident.Verify(pathSnapshot,settings,effects,scene,input,validator).GetAwaiter().GetResult();
+                ticket!.ResidentProofReused=observation.Reused;ticket.ResidentProofLive=observation.Live;
+                ticket.ResidentProofAllocationBytes=observation.AllocationBytes;
             }
-            finally
+            else
             {
-                if(proof is not null)
+                ForwardRenderer? proof=null;
+                try
                 {
-                    proof.Dispose();var resources=proof.Resources();
-                    if(resources.Live!=0||resources.AllocationBytes!=0||resources.Poisoned)throw new RenderContractException("SHADER_DEV_MATERIAL_PROOF_TEARDOWN");
+                    proof=CreatePipeline(pathSnapshot,settings,effects,gpuPresentation:true);
+                    PipelineCandidateValidation.Validate(proof,effects,input,out _,out _);
+                    proof.ValidatePipelineFiniteOutputs(validator);
+                }
+                finally
+                {
+                    if(proof is not null)
+                    {
+                        proof.Dispose();var resources=proof.Resources();
+                        if(resources.Live!=0||resources.AllocationBytes!=0||resources.Poisoned)throw new RenderContractException("SHADER_DEV_MATERIAL_PROOF_TEARDOWN");
+                    }
                 }
             }
             ticket!.ProofMilliseconds=Stopwatch.GetElapsedTime(proofStart).TotalMilliseconds;

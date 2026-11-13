@@ -15,6 +15,8 @@ The example prepares a changed post shader, builds its pipeline away from the re
 
 The service is development-only: wait for `Ready`, request the configured saved file, verify a successful candidate, then use the background apply operation with the matching renderer and pass. A rejected candidate leaves the accepted version in place. The current Material path accepts only the explicitly checked opaque, unbound, resource-free subset and GPU1. B-style custom hosts, broader Material contracts, and automatic file watching require a separate integration. Iteration products cannot be released; use a normal Cook for delivery.
 
+For bounded emission-only edits on the same immutable scene and simple stateless plan, Material proof may reuse a dedicated renderer. It still draws and checks the complete candidate output, checks retained allocations on each reuse, and validates full teardown when the owner is disposed. Other cases use the original fresh-renderer proof.
+
 When the host already has a prepared Color result and the accepted renderer, it can build the candidate from the currently exported bindings without reauthoring the entire plan:
 
 ```csharp

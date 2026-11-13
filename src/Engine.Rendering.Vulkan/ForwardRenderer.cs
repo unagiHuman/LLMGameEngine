@@ -352,6 +352,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             foreach(var buffer in _buffers.ToArray())Free(buffer);foreach(var image in _images.ToArray())Free(image);DestroyDriverPipelineCache();_vk.DestroyDevice(_device,null);Destroyed();_developmentDeviceDestroyed=true;_assetRegistry.ClearActive();
         }
         if(_instance.Handle!=0){_vk.DestroyInstance(_instance,null);Destroyed();}_vk.Dispose();_context.Dispose();
+#if SHADER_DEVELOPMENT_WORKER
+        DisposeDevelopmentMaterialProof();
+#endif
         if(_distributionAuditRegistered){var audit=Resources();DistributionResourceAudit.RendererFinished(audit.Live,audit.AllocationBytes,audit.Poisoned);_distributionAuditRegistered=false;}
     }
     private void FreeMaterialDescriptors(MaterialTarget material)

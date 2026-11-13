@@ -54,6 +54,8 @@ internal static partial class LiveShowcaseProgram
         { try { return MaterialPresentChecks.Run(args[2],args[4],args[6],args[8]); } catch (Exception e) { Console.Error.WriteLine(e); return 1; } }
         if (args.Length == 9 && args[0] == "shader-dev-material-present-measure" && args[1] == "--engine-root" && args[3] == "--shaders" && args[5] == "--output" && args[7] == "--worker")
         { try { return MaterialPresentChecks.Run(args[2],args[4],args[6],args[8],true); } catch (Exception e) { Console.Error.WriteLine(e); return 1; } }
+        if (args.Length == 9 && args[0] == "shader-dev-material-resident-check" && args[1] == "--engine-root" && args[3] == "--shaders" && args[5] == "--output" && args[7] == "--worker")
+        { try { return MaterialPresentChecks.Run(args[2],args[4],args[6],args[8],residentCheck:true); } catch (Exception e) { Console.Error.WriteLine(e); return 1; } }
         if (args.Length == 9 && args[0] == "shader-dev-material-cook-image" && args[1] == "--engine-root" && args[3] == "--shaders" && args[5] == "--output" && args[7] == "--worker")
         { try { return MaterialPresentChecks.Run(args[2],args[4],args[6],args[8],false,true); } catch (Exception e) { Console.Error.WriteLine(e); return 1; } }
         if (args.Length == 9 && args[0] == "shader-dev-large-prepare" && args[1] == "--engine-root" && args[3] == "--ir" && args[5] == "--output" && args[7] == "--worker")

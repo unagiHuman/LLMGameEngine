@@ -10,7 +10,7 @@ using Engine.Rendering.Vulkan;
 namespace Engine.Rendering.PipelineProbe;
 internal static class MaterialPresentChecks
 {
-    internal static int Run(string root,string shaders,string output,string worker,bool measure=false,bool compareCook=false)
+    internal static int Run(string root,string shaders,string output,string worker,bool measure=false,bool compareCook=false,bool residentCheck=false)
     {
         root=Path.GetFullPath(root);shaders=Path.GetFullPath(shaders);output=Path.GetFullPath(output);
         if(Directory.Exists(output)||File.Exists(output))throw new IOException("SHADER_DEV_OUTPUT_EXISTS");Directory.CreateDirectory(output);
@@ -31,6 +31,67 @@ internal static class MaterialPresentChecks
         using var window=new ShowcaseWindow();using var renderer=ForwardRenderer.CreatePipeline(paths,settings,effects,gpuPresentation:true);using var presenter=renderer.CreateWindowPresenter(window.Image);
         presenter.Present(frame,"scene");renderer.ValidatePipelineFiniteOutputs(S("finite-validation.comp.spv"));
         byte[]? before=compareCook?renderer.CaptureComposition(frame,"scene").ColorRgba:null;
+        if(residentCheck)
+        {
+            var checks=new List<string>();
+            void Require(bool value,string name){if(!value)throw new InvalidOperationException("resident proof check failed: "+name);checks.Add(name);}
+            void PresentOld(){ShowcaseWindow.Pump();presenter.Present(frame,"scene");}
+            (BackgroundMaterialShaderCandidate Ticket,MaterialShaderPackage Package) Prepare(string text)
+            {
+                File.WriteAllText(file,text);var request=service.RequestAsync(file);while(!request.IsCompleted)PresentOld();
+                var prepared=request.GetAwaiter().GetResult();
+                if(!prepared.Prepared||prepared.Material is null)throw new InvalidOperationException("material prepare failed: "+prepared.Code+" "+string.Join(" | ",prepared.Diagnostics.Select(d=>d.Message)));
+                var staged=renderer.BeginBackgroundMaterialShader(prepared.Material,paths,settings,effects,frame,S("finite-validation.comp.spv"));
+                while(!staged.Ready.IsCompleted)PresentOld();return(staged,prepared.Material);
+            }
+            long proofLive=0,proofBytes=0;
+            void Accept(string text,bool reused)
+            {
+                var (staged,package)=Prepare(text);Require(staged.ResidentProofReused==reused,"resident reuse="+reused);
+                Require(staged.ResidentProofLive>0&&staged.ResidentProofAllocationBytes>0,"resident proof reports allocation");
+                if(reused)Require(staged.ResidentProofLive==proofLive&&staged.ResidentProofAllocationBytes==proofBytes,"resident proof allocation stable");
+                else {proofLive=staged.ResidentProofLive;proofBytes=staged.ResidentProofAllocationBytes;}
+                renderer.FinishBackgroundMaterialShader(staged);paths=paths with{MaterialPackage=package};PresentOld();
+            }
+            Accept(source.Replace(".1f",".11f",StringComparison.Ordinal),false);
+            Accept(source.Replace(".1f",".12f",StringComparison.Ordinal),true);
+            if(Environment.GetEnvironmentVariable("SHADER_DEV_PROOF_DIAGNOSTIC") is {Length:>0} diagnostic)
+            {
+                using var coldValid=ForwardRenderer.CreatePipeline(paths,settings,effects,gpuPresentation:true);
+                var pixels=coldValid.CaptureComposition(frame,"scene").ColorRgba;
+                string imageHash=Convert.ToHexStringLower(SHA256.HashData(pixels));
+                Require(File.ReadAllLines(diagnostic).Last().Contains("rgba="+imageHash,StringComparison.Ordinal),"resident proof matches cold candidate image");
+                coldValid.Dispose();var coldResources=coldValid.Resources();Require(coldResources.Live==0&&coldResources.AllocationBytes==0&&!coldResources.Poisoned,"valid cold comparison teardown");
+            }
+            var held=renderer.CaptureComposition(frame,"scene").ColorRgba;
+            string invalid=source.Replace("shader.Graph.Scale(shader.Graph.Rgb(surface.BaseColor), shader.Graph.Constant(.1f))",
+                "shader.Graph.Constant(new System.Numerics.Vector3(-.1f, 0f, 0f), ShaderSemantic.LinearColor)",StringComparison.Ordinal);
+            var (bad,badPackage)=Prepare(invalid);string? rejection=null,coldRejection=null;
+            using(var cold=ForwardRenderer.CreatePipeline(paths with{MaterialPackage=badPackage},settings,effects,gpuPresentation:true))
+            {
+                try
+                {
+                    cold.CaptureComposition(frame,"scene");
+                    var tensor=cold.ReadPipelineTensor("extracted");var bytes=System.Runtime.InteropServices.MemoryMarshal.AsBytes(tensor.AsSpan());
+                    File.WriteAllText(Path.Combine(output,"cold-trace.txt"),$"key={badPackage.Manifest.CacheKey} nonfinite={tensor.Count(v=>!float.IsFinite(v))} tensor={Convert.ToHexStringLower(SHA256.HashData(bytes))}\n");
+                    try{cold.ValidatePipelineFiniteOutputs(S("finite-validation.comp.spv"));}catch(RenderContractException error){coldRejection=error.Code;}
+                    cold.CaptureComposition(frame,"scene");var again=cold.ReadPipelineTensor("extracted");
+                    File.AppendAllText(Path.Combine(output,"cold-trace.txt"),$"secondNonfinite={again.Count(v=>!float.IsFinite(v))} tensor={Convert.ToHexStringLower(SHA256.HashData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(again.AsSpan())))}\n");
+                }
+                catch(RenderContractException error){coldRejection=error.Code;}
+                cold.Dispose();var coldResources=cold.Resources();Require(coldResources.Live==0&&coldResources.AllocationBytes==0&&!coldResources.Poisoned,"cold comparison teardown");
+            }
+            try{renderer.FinishBackgroundMaterialShader(bad);}catch(RenderContractException error){rejection=error.Code;}
+            File.WriteAllText(Path.Combine(output,"resident-negative.txt"),"rejection="+(rejection??"<none>")+"\ncoldRejection="+(coldRejection??"<none>")+"\nreused="+bad.ResidentProofReused+"\n");
+            Require(!bad.ResidentProofReused,"unsafe emission candidate uses cold proof");
+            Require(rejection is "MATERIAL_NONFINITE_RESULT" or "PIPELINE_NONFINITE_RESULT: resource=extracted","nonfinite candidate rejected: "+(rejection??"<none>"));
+            Require(held.AsSpan().SequenceEqual(renderer.CaptureComposition(frame,"scene").ColorRgba),"failed proof preserves accepted pixels");
+            Accept(source.Replace(".1f",".13f",StringComparison.Ordinal),false);
+            Accept(source.Replace(".1f",".14f",StringComparison.Ordinal),true);
+            presenter.Dispose();renderer.Dispose();var final=renderer.Resources();
+            Require(final.Live==0&&final.AllocationBytes==0&&!final.Poisoned,"renderer and resident proof teardown");
+            File.WriteAllLines(Path.Combine(output,"resident-check.txt"),checks);return 0;
+        }
         if(measure)
         {
             string lockFile=Path.Combine(Directory.GetParent(root)!.Parent!.Parent!.FullName,"artifacts/breaker-swash-r4/gpu.lock");
@@ -74,7 +135,7 @@ internal static class MaterialPresentChecks
                     if(ReadLock()!=lockState)throw new InvalidOperationException("GPU_LOCK_CHANGED");
                     paths=paths with{MaterialPackage=next.Material};
                     string result=$"label={label}\nsaveToFirstPresentMs={Stopwatch.GetElapsedTime(start,end).TotalMilliseconds:F3}\noldPresents={oldFrames}\npresentCount={presented.PresentCount}\nshaderKey={next.Material.Manifest.CacheKey}\ndiskHits={next.Timing.DiskHits}\ncompilerStarts={next.Timing.CompilerStarts}\n";
-                    result+=$"csharpMs={next.Timing.CSharpMilliseconds:F3}\nmoduleMs={next.Timing.ModuleLoadMilliseconds:F3}\nauthoringMs={next.Timing.AuthoringMilliseconds:F3}\ncookMs={next.Timing.CookMilliseconds:F3}\npackageCheckMs={next.MaterialPackageCheckMilliseconds:F3}\nprepareElapsedMs={Stopwatch.GetElapsedTime(start,preparedAt).TotalMilliseconds:F3}\nownerBeginMs={Stopwatch.GetElapsedTime(preparedAt,begunAt).TotalMilliseconds:F3}\nbackgroundWaitMs={Stopwatch.GetElapsedTime(begunAt,readyAt).TotalMilliseconds:F3}\nproofMs={staged.ProofMilliseconds:F3}\npipelineMs={staged.PipelineMilliseconds:F3}\nownerSwapMs={Stopwatch.GetElapsedTime(readyAt,swappedAt).TotalMilliseconds:F3}\nfirstPresentMs={Stopwatch.GetElapsedTime(swappedAt,end).TotalMilliseconds:F3}\n";
+                    result+=$"csharpMs={next.Timing.CSharpMilliseconds:F3}\nmoduleMs={next.Timing.ModuleLoadMilliseconds:F3}\nauthoringMs={next.Timing.AuthoringMilliseconds:F3}\ncookMs={next.Timing.CookMilliseconds:F3}\npackageCheckMs={next.MaterialPackageCheckMilliseconds:F3}\nprepareElapsedMs={Stopwatch.GetElapsedTime(start,preparedAt).TotalMilliseconds:F3}\nownerBeginMs={Stopwatch.GetElapsedTime(preparedAt,begunAt).TotalMilliseconds:F3}\nbackgroundWaitMs={Stopwatch.GetElapsedTime(begunAt,readyAt).TotalMilliseconds:F3}\nproofMs={staged.ProofMilliseconds:F3}\nresidentProofReused={staged.ResidentProofReused}\nresidentProofLive={staged.ResidentProofLive}\nresidentProofAllocationBytes={staged.ResidentProofAllocationBytes}\npipelineMs={staged.PipelineMilliseconds:F3}\nownerSwapMs={Stopwatch.GetElapsedTime(readyAt,swappedAt).TotalMilliseconds:F3}\nfirstPresentMs={Stopwatch.GetElapsedTime(swappedAt,end).TotalMilliseconds:F3}\n";
                     foreach(var entry in next.CompilerEntries)result+=$"entry={entry.EntryPoint},{entry.Milliseconds:F3}\n";
                     File.WriteAllText(Path.Combine(output,label+"-result.txt"),result);Console.WriteLine(result);
                 }
