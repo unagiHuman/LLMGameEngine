@@ -229,7 +229,13 @@ public sealed class GameShell : IDisposable
     }
     public void Dispose()
     {
-        if (disposed) return; disposed = true; renderer?.Dispose();
+        if (disposed) return; disposed = true;
+#if SKELETON_DEV
+        // A retired checkpoint shell must not keep its collectible rules type or
+        // factory alive while the renderer's owner remains in the same process.
+        Rules = null!; rulesFactory = null!;
+#endif
+        renderer?.Dispose();
         if (renderer is not null) { var r = renderer.Resources(); if (r.Live != 0 || r.AllocationBytes != 0) throw new InvalidOperationException("SKELETON_GPU_RETAINED"); }
     }
 }

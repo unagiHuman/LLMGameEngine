@@ -13,9 +13,10 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     private object owner;
     private Dictionary<string, string> accepted;
     private Task<Preparation>? pending;
+    private readonly System.Collections.Concurrent.ConcurrentQueue<WeakReference> retired = new();
     private bool disposed;
 
-    internal sealed record Preparation(object? Owner, Dictionary<string, string>? Sources, int Tier, string Reason);
+    internal sealed record Preparation(object? Owner, Dictionary<string, string>? Sources, int Tier, string Reason, string? RuleHash);
     internal sealed class Transaction(object oldOwner, Dictionary<string, string> oldSources, GameShell backup)
     {
         internal readonly object OldOwner = oldOwner;
@@ -42,14 +43,15 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Concat(Directory.GetFiles(AppContext.BaseDirectory, "*.dll"))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        accepted = ReadSources();
+        accepted = ReadSources(out _);
         if (!IsSafe(accepted)) throw new InvalidOperationException("GAME_DEV_TIER3_REQUIRED: rules outside the isolated subset");
         owner = CreateOwner(accepted);
         GameShell.DevelopmentFactory = Factory(owner);
     }
 
-    private Dictionary<string, string> ReadSources()
+    private Dictionary<string, string> ReadSources(out string? ruleHash)
     {
+        ruleHash = null;
         var sources = new Dictionary<string, string>(StringComparer.Ordinal);
         var directories = new Stack<string>(); directories.Push(game);
         while (directories.TryPop(out string? directory))
@@ -63,7 +65,12 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
                 if ((attributes & FileAttributes.Directory) != 0) { directories.Push(path); continue; }
                 if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || relative is "Program.cs" or "GameShell.cs" or "SceneDraw.cs") continue;
                 if (new FileInfo(path).Length > 1_048_576) throw new InvalidOperationException("LIVE_SOURCE_SIZE");
-                sources.Add(relative, File.ReadAllText(path, new System.Text.UTF8Encoding(false, true)));
+                byte[] bytes = File.ReadAllBytes(path);
+                if (bytes.Length > 1_048_576) throw new InvalidOperationException("LIVE_SOURCE_SIZE");
+                if (relative == "GameRules.cs") ruleHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+                using var stream = new MemoryStream(bytes, writable: false);
+                using var reader = new StreamReader(stream, new System.Text.UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
+                sources.Add(relative, reader.ReadToEnd());
             }
         }
         sources.Add("__development/adapter.cs", File.ReadAllText(adapter));
@@ -87,24 +94,45 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         return e.GetType().Name + ": " + e.Message;
     }
     private static void DisposeOwner(object? value) { if (value is IDisposable owner) owner.Dispose(); }
+    private void RetireOwner(object value)
+    {
+        var weak = (WeakReference)ownerType.GetProperty("ContextWeakReference")!.GetValue(value)!;
+        DisposeOwner(value); retired.Enqueue(weak);
+        while (retired.Count > 64) retired.TryDequeue(out _);
+    }
+    private void RetireCandidate(ref object? candidate)
+    {
+        object? value = candidate; candidate = null;
+        if (value is not null) RetireOwner(value);
+    }
+    public int RetiredTracked => retired.Count;
+    public int RetiredAlive => retired.Count(value => value.IsAlive);
+    public void CollectRetired()
+    {
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
+    }
     private bool IsSafe(Dictionary<string, string> sources) => sources.Count == 3 &&
         sources.TryGetValue("GameRules.cs", out var rules) && (bool)safety.Invoke(null, [rules, standardRules])!;
 
-    public void BeginUpdate()
+    public void BeginUpdate(string expectedRuleHash)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (pending is not null) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
-        var next = ReadSources();
+        if (expectedRuleHash.Length != 64 || expectedRuleHash.Any(c => !Uri.IsHexDigit(c))) throw new InvalidOperationException("GAME_DEV_SOURCE_HASH");
+        var next = ReadSources(out var actualRuleHash);
+        if (!StringComparer.OrdinalIgnoreCase.Equals(expectedRuleHash, actualRuleHash)) throw new InvalidOperationException("GAME_DEV_INPUT_CHANGED");
         var previous = accepted;
-        pending = Task.Run(() => Prepare(previous, next));
+        pending = Task.Run(() => Prepare(previous, next, expectedRuleHash));
     }
-    private Preparation Prepare(Dictionary<string, string> previous, Dictionary<string, string> next)
+    private Preparation Prepare(Dictionary<string, string> previous, Dictionary<string, string> next, string ruleHash)
     {
         object? candidate = null;
         try
         {
             if (next.Count != 3 || !next.ContainsKey("GameRules.cs"))
-                return new(null, null, 3, "GAME_DEV_TIER3_REQUIRED: rules outside the isolated subset");
+                return new(null, null, 3, "GAME_DEV_TIER3_REQUIRED: rules outside the isolated subset", ruleHash);
             candidate = CreateOwner(previous);
             bool sameFiles = previous.Keys.Order(StringComparer.Ordinal).SequenceEqual(next.Keys.Order(StringComparer.Ordinal));
             if (sameFiles)
@@ -115,20 +143,20 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
                 {
                     var diagnostics = (System.Collections.IEnumerable)prepared.GetType().GetProperty("Diagnostics")!.GetValue(prepared)!;
                     string details = string.Join("; ", diagnostics.Cast<object>().Select(x => x.ToString()));
-                    DisposeOwner(candidate); return new(null, null, 1, "GAME_DEV_COMPILE_FAILED: " + details);
+                    RetireCandidate(ref candidate); return new(null, null, 1, "GAME_DEV_COMPILE_FAILED: " + details, ruleHash);
                 }
-                if (!IsSafe(next)) { DisposeOwner(candidate); return new(null, null, 3, "GAME_DEV_TIER3_REQUIRED: rules outside the isolated subset"); }
+                if (!IsSafe(next)) { RetireCandidate(ref candidate); return new(null, null, 3, "GAME_DEV_TIER3_REQUIRED: rules outside the isolated subset", ruleHash); }
                 if (classification == "method-body")
                 {
                     ownerType.GetMethod("CommitMethod")!.Invoke(candidate, [prepared]);
-                    return new(candidate, next, 1, "method-body delta");
+                    return new(candidate, next, 1, "method-body delta", ruleHash);
                 }
-                if (classification == "unchanged") { DisposeOwner(candidate); return new(null, null, 1, "GAME_DEV_UNCHANGED"); }
+                if (classification == "unchanged") { RetireCandidate(ref candidate); return new(null, null, 1, "GAME_DEV_UNCHANGED", ruleHash); }
             }
-            DisposeOwner(candidate); candidate = CreateOwner(next);
-            return new(candidate, next, 2, "logic assembly replacement");
+            RetireCandidate(ref candidate); candidate = CreateOwner(next);
+            return new(candidate, next, 2, "logic assembly replacement", ruleHash);
         }
-        catch (Exception e) { DisposeOwner(candidate); return new(null, null, 2, Unwrap(e)); }
+        catch (Exception e) { RetireCandidate(ref candidate); return new(null, null, 2, Unwrap(e), ruleHash); }
     }
     public bool TryTake(out Preparation? result)
     {
@@ -139,7 +167,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     public GameShell PrepareCandidate(Preparation preparation, byte[] checkpoint)
     {
         if (preparation.Owner is null || preparation.Sources is null) throw new InvalidOperationException(preparation.Reason);
-        if (!SourcesEqual(preparation.Sources, ReadSources())) throw new InvalidOperationException("GAME_DEV_INPUT_CHANGED");
+        if (!SourcesEqual(preparation.Sources, ReadSources(out var hash)) || !StringComparer.OrdinalIgnoreCase.Equals(preparation.RuleHash, hash)) throw new InvalidOperationException("GAME_DEV_INPUT_CHANGED");
         var old = GameShell.DevelopmentFactory;
         try
         {
@@ -157,7 +185,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     }
     public Transaction BeginAdopt(Preparation preparation, GameShell game, GameShell candidate, byte[] checkpoint)
     {
-        if (preparation.Owner is null || preparation.Sources is null || !SourcesEqual(preparation.Sources, ReadSources()))
+        if (preparation.Owner is null || preparation.Sources is null || !SourcesEqual(preparation.Sources, ReadSources(out var hash)) || !StringComparer.OrdinalIgnoreCase.Equals(preparation.RuleHash, hash))
             throw new InvalidOperationException("GAME_DEV_INPUT_CHANGED");
         var nextFactory = Factory(preparation.Owner);
         var backup = GameShell.Create();
@@ -174,7 +202,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     public void Complete(Transaction transaction)
     {
         if (transaction.Finished) throw new InvalidOperationException("GAME_DEV_TRANSACTION_FINISHED");
-        transaction.Finished = true; transaction.Backup.Dispose(); DisposeOwner(transaction.OldOwner);
+        transaction.Finished = true; transaction.Backup.Dispose(); RetireOwner(transaction.OldOwner);
     }
     public void Rollback(Transaction transaction, GameShell game)
     {
@@ -182,9 +210,9 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         game.AdoptDevelopmentLogic(transaction.Backup);
         object failed = owner; owner = transaction.OldOwner; accepted = transaction.OldSources;
         GameShell.DevelopmentFactory = Factory(owner); transaction.Finished = true;
-        transaction.Backup.Dispose(); DisposeOwner(failed);
+        transaction.Backup.Dispose(); RetireOwner(failed);
     }
-    public static void Reject(Preparation preparation) => DisposeOwner(preparation.Owner);
+    public void Reject(Preparation preparation) { if (preparation.Owner is not null) RetireOwner(preparation.Owner); }
     private static bool SourcesEqual(Dictionary<string, string> a, Dictionary<string, string> b)
         => a.Count == b.Count && a.All(pair => b.TryGetValue(pair.Key, out var value) && value == pair.Value);
     public void Dispose()

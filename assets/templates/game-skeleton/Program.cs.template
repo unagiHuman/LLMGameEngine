@@ -171,6 +171,10 @@ void WriteDevelopmentInput(string control)
     using (var writer = new System.Text.Json.Utf8JsonWriter(stream))
     {
         writer.WriteStartObject(); writer.WriteBoolean("submitted", devInputSubmitted);
+        writer.WriteNumber("retiredTracked", devReload.RetiredTracked); writer.WriteNumber("retiredAlive", devReload.RetiredAlive);
+        writer.WriteNumber("managedBytes", GC.GetTotalMemory(false));
+        using (var process = System.Diagnostics.Process.GetCurrentProcess()) writer.WriteNumber("privateBytes", process.PrivateMemorySize64);
+        var gpu = renderer!.Resources(); writer.WriteNumber("gpuLive", gpu.Live); writer.WriteNumber("gpuBytes", gpu.AllocationBytes);
         writer.WriteNumber("count", devInputs.Count); writer.WriteStartArray("queued");
         foreach (var item in devInputs.Snapshot())
         {
@@ -220,9 +224,13 @@ while (window.IsOpen)
 #if SKELETON_DEV
                     case "update":
                         if (devPaused || devUpdatePending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
-                        devUpdateClock = Stopwatch.StartNew(); devReload.BeginUpdate(); devUpdatePending = true;
+                        devUpdateClock = Stopwatch.StartNew();
+                        devReload.BeginUpdate(File.ReadAllText(Path.Combine(devControl,"rules-sha256.txt")).Trim()); devUpdatePending = true;
                         answer = null; break;
                     case "input-inspect": WriteDevelopmentInput(devControl); answer="OK"; break;
+                    case "collect":
+                        if (devUpdatePending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
+                        devReload.CollectRetired(); WriteDevelopmentInput(devControl); answer="OK"; break;
                     case "dev-step":
                         if (devPaused || devFixedTick < 0 || devUpdatePending) throw new InvalidOperationException("GAME_DEV_STEP_UNAVAILABLE");
                         SubmitDevelopmentInput(); game.StepQueued(); devInputSubmitted = false; SubmitDevelopmentInput(); answer="OK"; break;
@@ -299,7 +307,7 @@ while (window.IsOpen)
                 catch (Exception e)
                 {
                     candidateShell?.Dispose(); candidateShell = null; candidateFrame = null;
-                    DevelopmentSkeletonHost.Reject(prepared);
+                    devReload.Reject(prepared);
                     WriteDevUpdate(devControl!, prepared.Tier, false, e.GetType().Name + ": " + e.Message);
                 }
             }

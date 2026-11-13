@@ -134,6 +134,12 @@ try{
         try{
             $command=$line|ConvertFrom-Json
             if($command.command -ceq 'stop'){break}
+            if($command.command -ceq 'collect'){
+                if(-not $script:active.hot){throw 'GAME_DEV_COLLECT_UNAVAILABLE'}
+                Send-Host $script:active 'collect'
+                $observation=Get-Content -Raw (Join-Path $script:active.control 'input-inspect.json')|ConvertFrom-Json
+                Write-Host ('GAME_DEV_RESULT '+(@{mode='collect';pid=$script:active.process.Id;observation=$observation}|ConvertTo-Json -Depth 32 -Compress));continue
+            }
             if($command.command -ceq 'step'){
                 if(-not $script:active.hot){throw 'GAME_DEV_STEP_UNAVAILABLE'}
                 Send-Host $script:active 'dev-step'
@@ -161,6 +167,7 @@ try{
                 Write-Host ('GAME_DEV_RESULT '+(@{mode='unchanged';pid=$script:active.process.Id;capture=$capture}|ConvertTo-Json -Compress));continue
             }
             if($script:active.hot -and $command.command -ceq 'update' -and $changed.Count -gt 0 -and @($changed|Where-Object {$_ -cne 'GameRules.cs'}).Count -eq 0){
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'rules-sha256.txt'),[string]$next['GameRules.cs'])
                 $result=Send-Host $script:active 'update' -AsJson
                 if([int]$result.tier -ne 3){
                     $captureError=$null
@@ -168,7 +175,7 @@ try{
                         $accepted=$next
                         try{[IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'}catch{$captureError=$_.Exception.Message}
                     }
-                    Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;tier=$result.tier;applied=$result.applied;reason=$result.reason;elapsedMs=$result.elapsedMs;presentUtcTicks=$result.presentUtcTicks;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Compress))
+                    Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;tier=$result.tier;applied=$result.applied;reason=$result.reason;elapsedMs=$result.elapsedMs;sourceSha256=([string]$next['GameRules.cs']).ToLowerInvariant();presentUtcTicks=$result.presentUtcTicks;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Compress))
                     continue
                 }
                 Write-Host ('GAME_DEV_TIER3_REQUIRED: '+$result.reason)
