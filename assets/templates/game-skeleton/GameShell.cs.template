@@ -191,6 +191,16 @@ public sealed class GameShell : IDisposable
         if (renderer is not null) return renderer;
         return renderer = ForwardRenderer.CreateDefault(ShaderPaths(), gpuPresentation: presentation);
     }
+#if DEBUG
+    // The development host can record initialization without changing release construction.
+    public ForwardRenderer DevelopmentRenderer(bool presentation, bool profileInitialization, string? pipelineCacheDirectory = null)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (renderer is not null) return renderer;
+        return renderer = ForwardRenderer.CreateDefault(ShaderPaths(), gpuPresentation: presentation,
+            profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCacheDirectory);
+    }
+#endif
     public ForwardShaderPaths ShaderPaths()
     {
         ObjectDisposedException.ThrowIf(disposed, this);

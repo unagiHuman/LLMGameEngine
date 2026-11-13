@@ -10,6 +10,22 @@
 | 2 | logic assembly の method・signature・型・field・source file 等の変更 | collectible ALC ごとの候補生成を使う。候補に `GameShell.Save` の状態を厳密に `Load` させ、最初の frame の試行まで旧 shell を保持する。互換でない保存・型検査・候補例外は旧版を保持する。 |
 | 3 | host・build 設定、旧単一 assembly の skeleton、段2で安全に移せない状態 | 現在の候補 process の Build／Save／Load／最初の Present／旧 process 退役を使用する。既存 game を新方式に暗黙変換しない。 |
 
+### 段3の現状と境界（計測中）
+
+現行の実装は表の「host・build 設定」の任意変更を自動適用しない。標準 `Program.cs`／`GameShell.cs` と生成された build 入力の一致検査に失敗した変更は `GAME_DEV_REBUILD_REQUIRED` として拒否し、明示的な通常 Build／再起動が必要である。これは段3で受理されたという意味ではない。Shader／render authoring は `GAME_DEV_AUTHORING_UNSUPPORTED` のままである。
+
+| 変更・操作 | 現在の扱い | 残る作業 |
+|---|---|---|
+| logic source の変更 | 対応するものは段1または段2。旧単一 assembly は段3 | 合成 method body は段2の暫定制限を維持 |
+| 標準 host 以外の一般ファイル変更、明示 reset | 段3 | 候補準備中の描画・入力の引継ぎを実装する |
+| window を手で resize | 同じ process の presenter resize | 保存された window 設定の live 適用は未実装 |
+| vsync／present mode、render resolution | 設定を変更しての live 適用は未実装 | 同じ device の候補と資源寿命・失敗時保持を検証する |
+| `Program.cs`／`GameShell.cs` の device 非作成部分 | 一致検査で拒否 | 安定契約と作者部分を分離して段2へ移す。検査を外して arbitrary host を受け入れない |
+| managed NuGet package の追加 | build 入力の一致検査で拒否 | SDK の固定 feed、lock と依存 closure、ALC の解決・退役契約を設計してから段2へ移す |
+| device capability・native dependency・SDK 版の変更 | 現在は自動採用しない | device／native loader または固定 SDK の所有境界をまたぐため process と検証済み SDK の交換が必要 |
+
+開発用 process は既存の device／driver／予算に結び付けた Vulkan driver pipeline cache をゲームの `.cache/dev-pipeline` に置く。既存の cache identity、size、hash、破損時の拒否と通常生成への fallback はそのままであり、driver が個別 pipeline を再利用したことを保証しない。Release／NativeAOT の通常構築にはこの開発用設定を渡さない。
+
 logic の境界は、host が所有する安定した Input・SceneDraw・HUD・Inspect・保存の契約と engine assembly を共有し、作者型・delegate・反射 object を世代間の共有 cache に残さない。GPU renderer、window、presenter、device、資源と History は host が所有し、段1・2で作り直さない。Physics は旧状態を壊さない候補に復元してから作者状態と一緒に採用する。Tick、以前の入力、未消費の edge、Rules.State と Physics を現行の hash・1 MiB・strict JSON・version の検査のまま扱う。保存 format を変更する場合は旧 reader／旧保存との互換と rejection を別途確認する。
 
 現行 adapter は `GameRules` の `Step`・`Describe`・`Hud`・`Inspect`・`CreatePhysics` と `State`／`Physics` を host 契約として要求する。内部 helper の signature は変更できるが、これら必須入口を壊す変更は診断付きで拒否する。開発 compiler の既存 `unsafe` 無効と source 数・サイズ上限は維持する。状態の class／struct と内容の変更は扱えるが、通常製品の保存契約は `GameRules.StateData` 型名に依存するため、任意の root state 型名への変更を製品 Build まで保証しない。

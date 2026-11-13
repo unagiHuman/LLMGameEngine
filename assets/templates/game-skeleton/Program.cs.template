@@ -3,6 +3,16 @@ using Engine.Gameplay;
 using Engine.Platform.Windows;
 using Engine.Rendering.Vulkan;
 
+#if DEBUG
+long developmentEntry = Stopwatch.GetTimestamp(), developmentLastPresent = 0;
+bool developmentTiming = Environment.GetEnvironmentVariable("ENGINE_BUILD_TIMING") == "1";
+void DevelopmentTiming(string? control, string name, long started)
+{
+    if (!developmentTiming || control is null) return;
+    File.AppendAllText(Path.Combine(control, "timing.tsv"),
+        FormattableString.Invariant($"{name}\t{started}\t{Stopwatch.GetTimestamp()}\t{DateTime.UtcNow.Ticks}\n"));
+}
+#endif
 #if DEBUG || SKELETON_DEV
 bool TryTakeDevelopmentRequest(string path, out string? command)
 {
@@ -131,8 +141,19 @@ void Bind(string action, params string[] keys) { foreach (string key in keys) bi
 Bind("left","a","left"); Bind("right","d","right"); Bind("forward","w","up"); Bind("back","s","down");
 Bind("primary","space"); Bind("reset","r"); Bind("save","key-74"); Bind("load","key-78"); Bind("exit","escape");
 bindings.Add(new("pointer",InputSource.Mouse,"left"));
-var map = new InputActionMap(bindings); using var window = new GameWindow(map, new("Game | F5 save / F9 load / Esc close"));
+var map = new InputActionMap(bindings);
+#if DEBUG
+DevelopmentTiming(devControl, "managed-entry", developmentEntry);
+long developmentStage = Stopwatch.GetTimestamp();
+#endif
+using var window = new GameWindow(map, new("Game | F5 save / F9 load / Esc close"));
+#if DEBUG
+DevelopmentTiming(devControl, "window", developmentStage); developmentStage = Stopwatch.GetTimestamp();
+#endif
 using var game = GameShell.Create(args[0]); window.InspectState = game.Inspect;
+#if DEBUG
+DevelopmentTiming(devControl, "shell-create", developmentStage); developmentStage = Stopwatch.GetTimestamp();
+#endif
 if (devControl is not null)
 {
     try
@@ -147,9 +168,29 @@ if (devControl is not null)
         throw;
     }
 }
+#if DEBUG
+DevelopmentTiming(devControl, "load-or-initial-state", developmentStage); developmentStage = Stopwatch.GetTimestamp();
+var renderer = useGpu1 ? (devControl is not null
+    ? game.DevelopmentRenderer(true, developmentTiming, Environment.GetEnvironmentVariable("SKELETON_DEV_PIPELINE_CACHE"))
+    : game.Renderer(true)) : null;
+DevelopmentTiming(devControl, "renderer", developmentStage);
+if (developmentTiming && devControl is not null && renderer is not null)
+{
+    File.WriteAllLines(Path.Combine(devControl, "renderer-timing.tsv"), renderer.InitializationTimings().Select(
+        item => FormattableString.Invariant($"{item.Stage}\t{item.Milliseconds:R}\t{item.ShaderSha256}")));
+    var cacheObservation = renderer.DriverPipelineCacheObservation();
+    File.WriteAllText(Path.Combine(devControl, "pipeline-cache.txt"), FormattableString.Invariant(
+        $"enabled={cacheObservation.Enabled} loaded={cacheObservation.LoadedBytes} saved={cacheObservation.SavedBytes} rejected={cacheObservation.Rejected} diagnostic={cacheObservation.Diagnostic}\n"));
+}
+developmentStage = Stopwatch.GetTimestamp();
+#else
 var renderer = useGpu1 ? game.Renderer(true) : null;
+#endif
 using var synchronous = renderer?.CreateWindowPresenter(window.Handle);
 using var threaded = useGpu1 ? null : RenderThreadWindowPresenter.CreateDefault(window.Handle, game.ShaderPaths(), new());
+#if DEBUG
+DevelopmentTiming(devControl, "presenter-swapchain", developmentStage);
+#endif
 // WM_CLOSE, Escape and smoke shutdown drain accepted frames before the HWND is destroyed.
 window.BeforeClose = () => threaded?.Drain();
 long size = window.SizeRevision; var clock = Stopwatch.StartNew(); double last = clock.Elapsed.TotalSeconds, debt = 0;
@@ -254,8 +295,15 @@ while (window.IsOpen)
 #endif
                     case "snapshot":
                         devPaused = true;
+#if DEBUG
+                        DevelopmentTiming(devControl, "last-present", developmentLastPresent);
+                        long developmentSave = Stopwatch.GetTimestamp();
+#endif
                         File.WriteAllBytes(Path.Combine(devControl,"state.tmp"),game.Save());
                         File.Move(Path.Combine(devControl,"state.tmp"),Path.Combine(devControl,"state.bin"),true);
+#if DEBUG
+                        DevelopmentTiming(devControl, "save", developmentSave);
+#endif
                         answer = "OK"; break;
                     case "resume": devPaused = false; debt=0; last=clock.Elapsed.TotalSeconds; answer="OK"; break;
                     case "capture":
@@ -366,6 +414,9 @@ while (window.IsOpen)
             if (!threaded.TrySubmit(frame)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
         }
         else synchronous!.Present(frame);
+#if DEBUG
+        if (developmentTiming && devControl is not null) developmentLastPresent = Stopwatch.GetTimestamp();
+#endif
 #if SKELETON_DEV
         if (transaction is not null || deltaApplied) candidatePresentTicks = DateTime.UtcNow.Ticks;
         }
@@ -401,7 +452,11 @@ while (window.IsOpen)
             releaseFrames.Add((observed-releaseLast)*1000); releaseLast = observed;
             if (observed-releaseStart >= releaseSeconds && Environment.GetEnvironmentVariable("LLM_GAME_SCRIPT_RECEIPT") is null) window.Close();
         }
-        if (devControl is not null && !devReady) { File.WriteAllText(Path.Combine(devControl,"ready.txt"),game.Inspect()); devReady=true; }
+        if (devControl is not null && !devReady) {
+#if DEBUG
+            DevelopmentTiming(devControl, "first-present", developmentLastPresent);
+#endif
+            File.WriteAllText(Path.Combine(devControl,"ready.txt"),game.Inspect()); devReady=true; }
     }
     Thread.Sleep(1);
 #if SKELETON_DEV

@@ -40,6 +40,11 @@ function Get-Inputs {
     };return $files
 }
 function Changed($before,$after){@((@($before.Keys)+@($after.Keys))|Select-Object -Unique|Where-Object {$before[$_] -cne $after[$_]})}
+function Write-DevTiming([string]$name,[long]$start){
+    if($env:ENGINE_BUILD_TIMING -eq '1'){
+        Write-Host ('GAME_DEV_TIMING {0} start={1} end={2} frequency={3} utcTicks={4}' -f $name,$start,[Diagnostics.Stopwatch]::GetTimestamp(),[Diagnostics.Stopwatch]::Frequency,[DateTime]::UtcNow.Ticks)
+    }
+}
 function Build-Candidate([bool]$hot=$false) {
     $product=New-DevPath 'product'
     if(-not $hotCapable){
@@ -49,17 +54,19 @@ function Build-Candidate([bool]$hot=$false) {
     }
     $restore=@('restore',$projectFile,'-r','win-x64','-p:RuntimeIdentifier=win-x64','-p:PublishAot=false','--configfile',(Join-Path $sdk 'NuGet.Config'),'-p:NuGetAudit=false')
     if(Test-Path -LiteralPath (Join-Path $game 'packages.binary-coreclr.lock.json')){$restore+='--locked-mode'}
-    & $Dotnet @restore | Out-Host
+    $timing=[Diagnostics.Stopwatch]::GetTimestamp(); & $Dotnet @restore | Out-Host; Write-DevTiming 'restore-process' $timing
     if($LASTEXITCODE -ne 0){throw "GAME_DEV_COMPILE_FAILED: restore exit $LASTEXITCODE; accepted process remains active."}
     $build=@('build',$projectFile,'-c','Debug','-r','win-x64','--no-restore','-p:PublishAot=false','-o',$product,'-m:1','-nr:true','-p:UseSharedCompilation=true')
     if($hot){$build+=@('-p:SkeletonDevelopmentHost=true',('-p:SkeletonDevelopmentHostSource='+(Join-Path $tools 'dev-skeleton-host.cs')))}
-    & $Dotnet @build | Out-Host
+    if($env:ENGINE_BUILD_TIMING -eq '1'){$build+='-clp:PerformanceSummary'}
+    $timing=[Diagnostics.Stopwatch]::GetTimestamp(); & $Dotnet @build | Out-Host; Write-DevTiming 'build-process' $timing
     if($LASTEXITCODE -ne 0){throw "GAME_DEV_COMPILE_FAILED: build exit $LASTEXITCODE; accepted process remains active."}
     return $product
 }
 function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false){
     $control=New-DevPath 'control';$output=New-DevPath 'run';$null=New-Item -ItemType Directory -Path $control
     $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$Dotnet;$start.UseShellExecute=$false;$start.WorkingDirectory=$product
+    $start.Environment['SKELETON_DEV_PIPELINE_CACHE']=Join-Path $game '.cache/dev-pipeline'
     $tick=if($null -eq $FixedTick){'-1'}else{$FixedTick.ToString()}
     foreach($a in @((Join-Path $product ($manifest.gameName+'.dll')),'--dev-host',(Join-Path $sdk 'shaders'),$output,$control,$(if($state){$state}else{'-'}),$tick)){$null=$start.ArgumentList.Add($a)}
     if($hot){
@@ -69,7 +76,7 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false){
         $start.Environment['SKELETON_DEV_ADAPTER']=Join-Path $tools 'dev-skeleton-rules.cs'
         $start.Environment['SKELETON_DEV_STANDARD']=Join-Path $template 'GameRules.cs.template'
     }
-    $process=[Diagnostics.Process]::Start($start)
+    $timing=[Diagnostics.Stopwatch]::GetTimestamp();$process=[Diagnostics.Process]::Start($start);Write-DevTiming 'start-process' $timing
     return @{process=$process;control=$control;output=$output;product=$product;hot=$hot}
 }
 function Invoke-ControlIo([scriptblock]$Operation){
@@ -87,12 +94,13 @@ function Invoke-ControlIo([scriptblock]$Operation){
     }
 }
 function Wait-Ready($hostInfo){
-    $clock=[Diagnostics.Stopwatch]::StartNew();$ready=Join-Path $hostInfo.control 'ready.txt';$failure=Join-Path $hostInfo.control 'failure.txt'
+    $timing=[Diagnostics.Stopwatch]::GetTimestamp();$clock=[Diagnostics.Stopwatch]::StartNew();$ready=Join-Path $hostInfo.control 'ready.txt';$failure=Join-Path $hostInfo.control 'failure.txt'
     while(-not [IO.File]::Exists($ready)){
         if([IO.File]::Exists($failure)){throw (Invoke-ControlIo {[IO.File]::ReadAllText($failure)})}
         if($hostInfo.process.HasExited){throw "GAME_DEV_CANDIDATE_FAILED: process exited $($hostInfo.process.ExitCode) before Present."}
         if($clock.Elapsed.TotalSeconds -gt 90){throw 'GAME_DEV_CANDIDATE_TIMEOUT: first Present was not observed.'};Start-Sleep -Milliseconds 50
     }
+    Write-DevTiming 'wait-first-present-receipt' $timing
 }
 function Send-Host($hostInfo,[string]$command,[switch]$AsJson){
     if($hostInfo.process.HasExited){throw 'GAME_DEV_HOST_EXITED'}
