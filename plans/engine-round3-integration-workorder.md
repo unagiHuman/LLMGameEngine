@@ -75,3 +75,19 @@ S1 の報告（`artifacts/engine-round3-integration/S1/report.md`、`origin/engi
 5. **報告：** `artifacts/engine-round3-integration/S4/report.md`（日本語）。最後のメッセージは `artifacts/engine-round3-integration-last-message-S4.md` に、日本語で、最後にだけ書く。Backlog に足すもの：独立 owner の一括更新、Deferred layer 単独の実 GPU、任意の graph に写した依存の自動検出、作例の画質は未受理。**ここで止まる。**
 
 同時に別の Codex が `artifacts/worktrees/engine-frame-overlap` で frame の時間を**測定**している。GPU を開く処理・SDK の export・重い Build・一括の確認は `gpu.lock` を取ってから行う。
+
+## 区切り S5：標準の配布前の検証を入れて公開する（2026-11-13、Claude の指示）
+
+`plans/engine-standard-release-verify-workorder.md` の区切り 1 の報告（`artifacts/engine-standard-release-verify/stage1/report.md`）を受け入れた。`codex/release-verify-standard` の **`f7da8d5` まで**を入れる（基点は `origin/engine` `1788f3f`）。
+
+1. `origin/engine` を fetch し、先端を記録する（`1788f3f` のはず）。隔離した worktree（`artifacts/worktrees/engine-round4` が clean で未使用なら再利用）で、`origin/engine` から短命の branch `codex/round9-integration` を作る。`codex/release-verify-standard` の `f7da8d5` を `--no-ff` で merge する。`codex/frame-cost` と `codex/60fps-default` は入れない。
+2. **確認（直結する範囲）：**
+   - 既存の検査：`node eng/api-discovery-inventory.cjs verify`、`eng/verify-sdk-entry-doc-codes.ps1`、文書の大きさの検査
+   - 統合した source から隔離した SDK を出す
+   - その SDK で：新しいゲームを浅い path に作り、`release-game.ps1` の 1 command で NativeAOT の製品・receipt・ZIP まで成功すること。旧 adapter の経路（`verify-game.ps1 -FullValidationScript`／`package-game.ps1`）を 1 回。負例は代表 2 つ（製品の file の改変、log の fatal）で旧製品と ZIP が残ること。
+   - 新しいゲームの既定画像 `0f9dafa5…` と `dev-game.ps1` の C# 交換を 1 回、tidal-cove の既定画像 `d66bb2fa…`
+3. **engine へ入れて公開：** `engine` へ `--no-ff` で merge し、push する（`engine` だけ）。隔離した detached worktree（`engine-round4-publish` が clean なら再利用）から `pwsh -NoProfile -File eng/publish-engine-sdk.ps1` で公開する。`current.json`・manifest・`origin/engine` の commit の一致を確かめる。公開した SDK で短いパスに新しいゲームを作り、`release-game.ps1` を 1 回。
+4. **文書：** `plans/` の進捗と `plans/history/build-sdk.md`、`AGENTS.md` の「現在地」の Build／SDK の行。未 commit の作業指示書（`plans/engine-standard-release-verify-workorder.md`、この文書の追記）を main checkout から写して commit してよい。`engine-60fps-default`、`engine-frame-cost` の指示書は入れない。
+5. **報告：** `artifacts/engine-round3-integration/S5/report.md`（日本語）。最後のメッセージは `artifacts/engine-round3-integration-last-message-S5.md` に、日本語で、最後にだけ書く。Backlog に足すもの：標準の検査はゲームの遊びの正しさ・画質・長時間の 60 FPS を見ない、資源の証拠は engine の Forward renderer／presenter に限る。**ここで止まる。**
+
+同時に別の Codex が `artifacts/worktrees/engine-frame-overlap` で frame の時間を**測定**している。GPU を開く処理・SDK の export・重い Build・NativeAOT の Build・一括の確認は `gpu.lock` を取ってから行う。

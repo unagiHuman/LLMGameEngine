@@ -14,6 +14,10 @@ skeleton 区切り 1b の実 GPU 20 回回収・画像一致と private SDK の 
 
 `codex/api-discovery` の `89fd6c3` までを隔離統合。完全な API 索引を残した分割検索、診断の棚卸し・案内、屋外と既存作例への入口が対象。統合・確認・公開の実行結果は共通 root の `artifacts/engine-round3-integration/S3/report.md` を参照する。
 
+## 区切り S5
+
+`codex/release-verify-standard` の `f7da8d5` までを隔離統合。宣言による標準検証、製品 hash を結び付けた receipt、ZIP の展開後照合と任意 hook を追加し、旧 adapter と Shader guard を維持する。統合・実行・公開の結果は共通 root の `artifacts/engine-round3-integration/S5/report.md` を参照。
+
 ## Backlog
 
 - skeleton のプロセス交換中に届く入力は失われる。
@@ -27,3 +31,6 @@ skeleton 区切り 1b の実 GPU 20 回回収・画像一致と private SDK の 
 - named shadow の方向を光・影・依存値の一括候補として値更新する方式は未実装。
 - 作者向け未登録の静的診断候補 5,264 件を継続。
 - 屋外作例の画質は未受理。
+
+- 標準の配布検証はゲームの遊びの正しさ、画質、長時間の 60 FPS を保証しない。
+- 標準検証の資源証拠は起動した process の engine Forward renderer／presenter に限る。
