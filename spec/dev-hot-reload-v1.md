@@ -16,13 +16,13 @@ logic の境界は、host が所有する安定した Input・SceneDraw・HUD・
 
 ### 適用後の例外の扱い
 
-任意の method body を事前実行した成功だけでは、将来の入力や外部副作用まで安全と証明できない。現実装の同一 process は、既定 `GameRules` の `Hud` の文字列リテラル変更と、`StateData` にある public な `int`・`long`・`float`・`double`・`bool` の自動 property／field の変更だけに限定する。残りの宣言と method は既定 template と構文上同等でなければならず、追加 source、独自 method・副作用・独自 accessor・属性やその他の変更は段3へ送る。これは一般の method body、型、signature の変更への対応ではない。Compile error は診断付きで拒否し、型検査・Load・候補 frame 準備の例外も旧 owner を保持する。
+任意の method body を事前実行した成功だけでは、将来の入力や外部副作用まで安全と証明できない。現実装の同一 process は、既定 `GameRules` の `Hud` の文字列リテラル、`StateData` にある public な `int`・`long`・`float`・`double`・`bool` の自動 property／field、および `Step` での入力 bool による条件分岐と数値 state の増減・数値リテラル加減に限定する。残りの宣言と method は既定 template と構文上同等でなければならず、追加 source、任意の呼出し・副作用・独自 accessor・属性やその他の変更は段3へ送る。これは一般の method body、型、signature の変更への対応ではない。Compile error は診断付きで拒否し、型検査・Load・候補 frame 準備の例外も旧 owner を保持する。
 
 適用を開始した後に `ApplyUpdate` 自体が例外を返した場合、結果が旧版に戻ったとは仮定せず、その世代を隔離する。適用成功後の実行時例外でも同じ世代の使用を止め、事前に別 owner として保持した旧 logic と安全な checkpoint へ戻す。既に外へ渡した instance／delegate は API 側から無効化できず、外部副作用も取り消せないため、呼出しの停止と副作用境界の隔離が host の受入前提である。これらが成立しない場合は段1を実行しない。単に例外を catch して更新済み instance を旧版として続行しない。`DevelopmentDelta.Quarantine` はその owner の以後の取得・準備・適用を拒否する補助であり、旧版復元や参照の無効化を実装するものではない。
 
 更新の準備中も旧 host は window の input を受け取り、fixed tick 境界で pending edge を消費する。採用時は同期点で保存した pending／held／previous を候補へ一度だけ渡す。開発 host は Win32 message を一件ずつ dispatch し、4096件の入力 queue に押下と解放を順に残す。queue が満杯の間は残りの message を OS 側に残し、tick で空きができてから再開する。標準 skeleton の keyboard／mouse 操作が対象で、window-script／smoke session は段3へ送る。段3の既存 process 交換時の入力欠落は、別途双方の window 間で安全な引継ぎが実装・検証されるまで既知の制限として残す。
 
-各更新は、選択した段、分類理由、source identity、compile／検査／状態移送／切替／最初の Present の区間と結果、file・行付き compiler diagnostics、旧版保持の結果を JSON で返す。計測は file 保存から新しい revision による最初の実 Present までで、capture 完了や process 開始時刻を代用しない。失敗や目標未達の原本を保持し、成功するまで測り直して置き換えない。
+`dev-game.ps1` が観測した `GameRules.cs` の SHA-256 と、常駐 host が一度に読み取った raw bytes を照合し、候補 Load 前と採用直前にも一致を確認する。異なれば候補を拒否する。同一 process の結果 JSON は段・成功・理由・source hash・host 内時間と Present 直後の UTC tick を返し、compiler error は file・行を含む。区間別の詳細計測と全失敗経路の網羅は未実装。保存から新 revision の最初の実 Present までを測るときは呼出側の保存完了時刻と host 時刻を使い、capture 完了を代用しない。失敗や目標未達の原本を保持する。
 
 ## Shader との接続（設計のみ）
 

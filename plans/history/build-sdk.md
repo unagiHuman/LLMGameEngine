@@ -1,3 +1,5 @@
+2026-11-14：[開発中の C#／Shader 差し替え・区切り1続行](../engine-dev-hot-reload-progress.md)。既定 rules の限定範囲で実ゲームの段1・2、状態・入力・失敗保持と各5回の Present を確認。一般 C#、GPU History と隔離 SDK 等は別途確認。engine への merge・push・SDK 公開なし。測定・失敗原本は共通 root の専用報告。
+
 2026-11-13：[開発中の C#／Shader 差し替え・区切り1途中](../engine-dev-hot-reload-progress.md)。三段の設計、開発用 delta の単独 CPU fixture と従来 process 交換の5回測定を記録。skeleton への接続・状態と入力の保持・実 GPU／SDK 検証は未完了。engine への merge・push・SDK 公開なし。
 
 2026-11-13：[第3回統合・区切り S7](../engine-round3-integration-progress.md#区切り-s7)。cache 超過の自作 host 向け通知と配布時の明示 .NET host を統合。確認・公開の結果と残件は共通 root の専用報告を参照。

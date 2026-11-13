@@ -1,4 +1,4 @@
-2026-11-14：C# 開発 reload 区切り1は未完了。候補 ALC と旧 owner 保持を CPU fixture で確認、既定 skeleton の接続・実ゲーム検証は未実施。詳細は共通 root の `artifacts/engine-dev-hot-reload/stage1/report.md`。
+2026-11-14：C# 開発 reload 区切り1は限定実装。既定 rules の HUD／単純 Step・StateData を実ゲームの同一 process で交換し、状態・入力・失敗保持と5回ずつの Present を確認。一般 C#・独立 SDK・長期資源検証は継続（20回交換では追加 GC 後に ALC 全回収、GPU 資源は一定）。詳細は共通 root の `artifacts/engine-dev-hot-reload/stage1/report.md`。
 
 2026-11-11：[見た目の部品 区切り1d](plans/engine-visual-parts-stage1d-progress.md)。10秒後の泡History黒化と水平線の暗点を切り分け、公開沿岸部品を調整。近遠画質は未受理。
 
