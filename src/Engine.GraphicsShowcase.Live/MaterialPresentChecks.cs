@@ -10,11 +10,14 @@ using Engine.Rendering.Vulkan;
 namespace Engine.Rendering.PipelineProbe;
 internal static class MaterialPresentChecks
 {
-    internal static int Run(string root,string shaders,string output,string worker,bool measure=false,bool compareCook=false,bool residentCheck=false)
+    internal static int Run(string root,string shaders,string output,string worker,bool measure=false,bool compareCook=false,bool residentCheck=false,bool transparentCheck=false)
     {
         root=Path.GetFullPath(root);shaders=Path.GetFullPath(shaders);output=Path.GetFullPath(output);
         if(Directory.Exists(output)||File.Exists(output))throw new IOException("SHADER_DEV_OUTPUT_EXISTS");Directory.CreateDirectory(output);
-        string source=File.ReadAllText(Path.Combine(root,"assets/showcase/shader-development/MaterialModule.cs.txt"));string file=Path.Combine(output,"MaterialModule.cs");File.WriteAllText(file,source);
+        string source=File.ReadAllText(Path.Combine(root,"assets/showcase/shader-development/MaterialModule.cs.txt"));
+        if(transparentCheck)source=source.Replace("return shader.BuildSurface(\"shaderDevMaterial\", surface with { Emission = emission }).Program;",
+            "return shader.Graph.BuildStraightAlphaSurface(\"shaderDevMaterial\", surface with { Emission = emission });",StringComparison.Ordinal);
+        string file=Path.Combine(output,"MaterialModule.cs");File.WriteAllText(file,source);
         using var service=new ShaderDevelopmentReload(file,"MaterialModule",root,Path.Combine(output,"cook"),Path.Combine(output,"cache"),ShaderDevelopmentKind.Material,worker);
         service.Ready.GetAwaiter().GetResult();var first=service.RequestAsync(file).GetAwaiter().GetResult();if(!first.Prepared||first.Material is null)throw new InvalidOperationException("material prepare failed: "+first.Code);
         var target=new RenderTargetCompositionBuilder();target.Forward("geometry","scene","camera");
@@ -26,7 +29,13 @@ internal static class MaterialPresentChecks
         var settings=new RenderPipelineSettings(1920,1080,1920,1080);var effects=new RenderPipelineShaderPaths(S("effects.comp.spv")){ColorPipeline=plan};
         var scene=new RenderSceneBuilder();const string hash="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         scene.AddMesh(new("mesh",[new(new(-.5f,-.5f,0),Vector3.UnitZ,Vector2.Zero),new(new(.5f,-.5f,0),Vector3.UnitZ,Vector2.UnitX),new(new(0,.5f,0),Vector3.UnitZ,Vector2.UnitY)],[0,1,2],hash,"ShaderDev.Mesh"));
-        scene.AddMaterial(new("material",Vector4.One,0,.4f,[255,255,255,255],hash,"ShaderDev.Material"));scene.AddCamera("camera",ForwardCamera.Patch);scene.AddInstance("one","mesh","material",Matrix4x4.Identity,1u);
+        if(transparentCheck)
+        {
+            scene.AddTransparentMaterial("material",new(1,1,1,.5f));scene.AddTransparentMaterial("additive",new(1,1,1,.5f),additive:true);
+            scene.AddInstance("two","mesh","additive",Matrix4x4.CreateTranslation(.35f,0,0),2u,castShadow:false);
+        }
+        else scene.AddMaterial(new("material",Vector4.One,0,.4f,[255,255,255,255],hash,"ShaderDev.Material"));
+        scene.AddCamera("camera",ForwardCamera.Patch);scene.AddInstance("one","mesh","material",Matrix4x4.Identity,1u,castShadow:!transparentCheck);
         string stateHash=Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("{}")));var frame=scene.BuildFrame(new("shader-dev",hash,"{}",stateHash,hash,0,1,1),"camera");
         using var window=new ShowcaseWindow();using var renderer=ForwardRenderer.CreatePipeline(paths,settings,effects,gpuPresentation:true);using var presenter=renderer.CreateWindowPresenter(window.Image);
         presenter.Present(frame,"scene");renderer.ValidatePipelineFiniteOutputs(S("finite-validation.comp.spv"));
@@ -161,6 +170,24 @@ internal static class MaterialPresentChecks
             bool changedFromBefore=!before!.AsSpan().SequenceEqual(changed),equal=changed.AsSpan().SequenceEqual(normal);
             File.WriteAllText(Path.Combine(output,"material-image-comparison.txt"),$"changedFromBefore={changedFromBefore}\niterationRgbaSha256={changedHash}\nstandardRgbaSha256={normalHash}\nbytes={changed.Length}\nequal={equal}\n");
             if(!changedFromBefore||!equal)throw new InvalidOperationException("MATERIAL_COOK_IMAGE_MISMATCH");
+        }
+        if(transparentCheck)
+        {
+            paths=paths with{MaterialPackage=next.Material};
+            var held=renderer.CaptureComposition(frame,"scene").ColorRgba;
+            string invalid=source.Replace("shader.Graph.Scale(shader.Graph.Rgb(surface.BaseColor), shader.Graph.Constant(.1f))",
+                "shader.Graph.Constant(new System.Numerics.Vector3(-.1f, 0f, 0f), ShaderSemantic.LinearColor)",StringComparison.Ordinal);
+            File.WriteAllText(file,invalid);var badRequest=service.RequestAsync(file);
+            while(!badRequest.IsCompleted){ShowcaseWindow.Pump();presenter.Present(frame,"scene");}
+            var bad=badRequest.GetAwaiter().GetResult();if(!bad.Prepared||bad.Material is null)throw new InvalidOperationException("transparent invalid candidate preparation failed: "+bad.Code);
+            var rejected=renderer.BeginBackgroundMaterialShader(bad.Material,paths,settings,effects,frame,S("finite-validation.comp.spv"));
+            while(!rejected.Ready.IsCompleted){ShowcaseWindow.Pump();presenter.Present(frame,"scene");}
+            string? code=null;try{renderer.FinishBackgroundMaterialShader(rejected);}catch(RenderContractException error){code=error.Code;}
+            bool preserved=held.AsSpan().SequenceEqual(renderer.CaptureComposition(frame,"scene").ColorRgba);
+            presenter.Dispose();renderer.Dispose();var resources=renderer.Resources();
+            File.WriteAllText(Path.Combine(output,"transparent-rejection.txt"),$"code={code}\nimagePreserved={preserved}\nlive={resources.Live}\nallocationBytes={resources.AllocationBytes}\npoisoned={resources.Poisoned}\n");
+            if(code is not("MATERIAL_NONFINITE_RESULT" or "PIPELINE_NONFINITE_RESULT: resource=extracted")||!preserved||resources.Live!=0||resources.AllocationBytes!=0||resources.Poisoned)
+                throw new InvalidOperationException("TRANSPARENT_CANDIDATE_REJECTION_FAILED");
         }
         File.WriteAllText(Path.Combine(output,"result.txt"),$"presented={result.PresentCount}; oldFramesWhilePreparing={oldFrames}; shader={next.Material.Manifest.CacheKey}\n");
         Console.WriteLine("Real window presented the changed Material shader; old frames="+oldFrames);return 0;

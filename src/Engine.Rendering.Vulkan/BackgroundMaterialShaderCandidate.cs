@@ -11,9 +11,10 @@ public sealed class BackgroundMaterialShaderCandidate
     internal readonly string DeviceGeneration, PreviousKey;
     internal readonly MaterialShaderPackage Package;
     internal readonly RenderPipelineShaderPaths Effects;
-    internal readonly Task<Pipeline> Work;
-    internal BackgroundMaterialShaderCandidate(string generation,string previous,MaterialShaderPackage package,RenderPipelineShaderPaths effects,Task<Pipeline> work)
-    { DeviceGeneration=generation;PreviousKey=previous;Package=package;Effects=effects;Work=work; }
+    internal readonly Task<BackgroundMaterialPipelines> Work;
+    internal readonly Dictionary<string,(ForwardMaterialBlend Blend,ulong Handle,object Identity)> TransparentTargets;
+    internal BackgroundMaterialShaderCandidate(string generation,string previous,MaterialShaderPackage package,RenderPipelineShaderPaths effects,Task<BackgroundMaterialPipelines> work,Dictionary<string,(ForwardMaterialBlend Blend,ulong Handle,object Identity)> targets)
+    { DeviceGeneration=generation;PreviousKey=previous;Package=package;Effects=effects;Work=work;TransparentTargets=targets; }
     public Task Ready=>Work;
     public double ProofMilliseconds { get; internal set; }
     public double PipelineMilliseconds { get; internal set; }
@@ -23,6 +24,7 @@ public sealed class BackgroundMaterialShaderCandidate
     public long ResidentProofLive { get; internal set; }
     public long ResidentProofAllocationBytes { get; internal set; }
 }
+internal sealed record BackgroundMaterialPipelines(Pipeline Forward,Dictionary<string,Pipeline> Transparent);
 internal sealed class BackgroundMaterialPipelineException(Result result,string operation):Exception(operation+": "+result)
 { internal Result Result=>result; internal string Operation=>operation; }
 
@@ -64,7 +66,6 @@ public sealed unsafe partial class ForwardRenderer
         }
         if(old.Fragment.Resources.Length!=0 || candidate.Fragment.Resources.Length!=0
             ||MaterialShaderAuthoring.IsBound(old.Fragment)||MaterialShaderAuthoring.IsBound(candidate.Fragment)
-            ||MaterialShaderAuthoring.IsStraightAlpha(old.Fragment)||MaterialShaderAuthoring.IsStraightAlpha(candidate.Fragment)
             ||MaterialShaderAuthoring.IsTemporal(old.Fragment)||MaterialShaderAuthoring.IsTemporal(candidate.Fragment)
             ||MaterialShaderAuthoring.RequiresOpaqueDepth(old.Fragment)||MaterialShaderAuthoring.RequiresOpaqueDepth(candidate.Fragment))
             throw new RenderContractException("SHADER_DEV_MATERIAL_UNSUPPORTED");
@@ -123,7 +124,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         return Depends(outputs.Emission)&&SafeEmission(outputs.Emission);
     }
-    /// <summary>Validate an unbound opaque Material in a private renderer and build its owner-device pipeline on a worker.</summary>
+    /// <summary>Validate an unbound Material in a private renderer and build its owner-device pipelines on a worker.</summary>
     public BackgroundMaterialShaderCandidate BeginBackgroundMaterialShader(MaterialShaderPackage candidate,ForwardShaderPaths paths,
         RenderPipelineSettings settings,RenderPipelineShaderPaths effects,RenderSceneFrame scene,string finiteValidationShaderPath)
     {
@@ -146,7 +147,7 @@ public sealed unsafe partial class ForwardRenderer
         string validator=Path.GetFullPath(finiteValidationShaderPath);
         var vertex=_vertex;var fragment=candidate.Asset("hdr");
         var plan=effects.ColorPipeline;
-        bool residentEligible=BoundedEmissionOnlyChange(old,candidate)&&plan is not null&&plan.ResourceProfile!=RenderResourceProfile.DeviceBudget
+        bool residentEligible=BoundedEmissionOnlyChange(old,candidate)&&input.Scene.Materials.All(m=>m.Blend==ForwardMaterialBlend.Opaque)&&plan is not null&&plan.ResourceProfile!=RenderResourceProfile.DeviceBudget
             &&plan.Histories.Count==0&&plan.Buffers.Count==0&&plan.Images.Count==0&&!plan.UsesComputeReuse
             &&!plan.UsesComputeGeometry&&!plan.UsesMaterialFields&&!_usesMotion
             &&plan.Passes.All(p=>p.Shader is null&&p.Kind is "bloom" or "tone" or "fxaa" or "copy")
@@ -157,6 +158,9 @@ public sealed unsafe partial class ForwardRenderer
         var retiredProof=residentEligible?null:_developmentMaterialProof;
         if(!residentEligible)_developmentMaterialProof=null;
         var resident=residentEligible?(_developmentMaterialProof??=new DevelopmentMaterialProof()):null;
+        var transparentTargets=_materials.Where(p=>p.Value.AdditivePipeline.Handle!=0).ToDictionary(p=>p.Key,
+            p=>(p.Value.Blend,p.Value.AdditivePipeline.Handle,(object)p.Value),StringComparer.Ordinal);
+        var transparentPass=UsesSortedAlphaLayer?_premultipliedLayerPass:UsesOpaqueDepthPhase?_transparentPass:_forwardPass;
         BackgroundMaterialShaderCandidate? ticket=null;
         var assigned=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var work=Task.Run(()=>
@@ -190,10 +194,21 @@ public sealed unsafe partial class ForwardRenderer
             }
             ticket!.ProofMilliseconds=Stopwatch.GetElapsedTime(proofStart).TotalMilliseconds;
             long pipelineStart=Stopwatch.GetTimestamp();
-            try { return Pipeline(vertex,fragment,_forwardPass,_pipelineLayout,false,false,true,background:true); }
+            Pipeline forward=default;var transparent=new Dictionary<string,Pipeline>(StringComparer.Ordinal);
+            try
+            {
+                forward=Pipeline(vertex,fragment,_forwardPass,_pipelineLayout,false,false,true,background:true);
+                foreach(var target in transparentTargets)
+                    transparent.Add(target.Key,Pipeline(vertex,fragment,transparentPass,_pipelineLayout,false,false,true,materialBlend:target.Value.Blend,background:true));
+                return new BackgroundMaterialPipelines(forward,transparent);
+            }
+            catch
+            {
+                FreePipeline(forward);foreach(var pipeline in transparent.Values)FreePipeline(pipeline);throw;
+            }
             finally { ticket.PipelineMilliseconds=Stopwatch.GetElapsedTime(pipelineStart).TotalMilliseconds; }
         });
-        ticket=_backgroundMaterial=new(_deviceGeneration,old.Manifest.CacheKey,candidate,effects,work);
+        ticket=_backgroundMaterial=new(_deviceGeneration,old.Manifest.CacheKey,candidate,effects,work,transparentTargets);
         assigned.SetResult();
         return ticket;
     }
@@ -203,7 +218,7 @@ public sealed unsafe partial class ForwardRenderer
         Own();ArgumentNullException.ThrowIfNull(candidate);
         if(!ReferenceEquals(candidate,_backgroundMaterial)||candidate.DeviceGeneration!=_deviceGeneration)throw new RenderContractException("SHADER_DEV_PIPELINE_OWNER");
         if(!candidate.Work.IsCompleted)throw new RenderContractException("SHADER_DEV_PIPELINE_PENDING");
-        _backgroundMaterial=null;Pipeline staged=default;
+        _backgroundMaterial=null;BackgroundMaterialPipelines? staged=null;
         try
         {
             try{staged=candidate.Work.GetAwaiter().GetResult();}
@@ -211,16 +226,22 @@ public sealed unsafe partial class ForwardRenderer
             var old=_defaultMaterialPackage??throw new RenderContractException("SHADER_DEV_MATERIAL_REQUIRED");
             if(old.Manifest.CacheKey!=candidate.PreviousKey||!ReferenceEquals(candidate.Effects,_pipelinePaths))throw new RenderContractException("SHADER_DEV_SOURCE_CHANGED");
             CompareDevelopmentMaterial(old,candidate.Package);
+            var currentTargets=_materials.Where(p=>p.Value.AdditivePipeline.Handle!=0).ToArray();
+            if(currentTargets.Length!=candidate.TransparentTargets.Count||currentTargets.Any(p=>!candidate.TransparentTargets.TryGetValue(p.Key,out var expected)
+                ||!ReferenceEquals(p.Value,expected.Identity)||p.Value.Blend!=expected.Blend||p.Value.AdditivePipeline.Handle!=expected.Handle))throw new RenderContractException("SHADER_DEV_MATERIAL_TARGET_CHANGED");
             Wait();
             var asset=candidate.Package.Asset("hdr");
             CompiledRenderGraph? Graph(CompiledRenderGraph? graph)=>graph is null?null:graph with{Passes=graph.Passes.Select(p=>p.Id=="forward-pass"?p with{ShaderSha256=asset.Sha256}:p).ToArray()};
             var normal=Graph(_pipelineGraph);var diagnostic=Graph(_pipelineDiagnosticGraph);var gpu=Graph(_pipelineGpuGraph);
-            var previous=_forwardPipeline;_forwardPipeline=staged;staged=default;_fragment=asset;_defaultMaterialPackage=candidate.Package;ShaderLayoutJson=candidate.Package.Reflection;
+            var previous=_forwardPipeline;var previousTransparent=new List<Pipeline>();
+            foreach(var pair in staged.Transparent){var target=_materials[pair.Key];previousTransparent.Add(target.AdditivePipeline);target.AdditivePipeline=pair.Value;}
+            _forwardPipeline=staged.Forward;staged=null;_fragment=asset;_defaultMaterialPackage=candidate.Package;ShaderLayoutJson=candidate.Package.Reflection;
             _pipelineGraph=normal;_pipelineDiagnosticGraph=diagnostic;_pipelineGpuGraph=gpu;
             _pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;_pipelineFrameAvailable=false;_lastFiniteValidation=null;_pipelineTensorReadbackObservation=null;
             FreePipeline(previous);
+            foreach(var pipeline in previousTransparent)FreePipeline(pipeline);
         }
-        finally { if(staged.Handle!=0){if(_poisoned)_reloadPipelineQuarantine.Add(staged);else FreePipeline(staged);} }
+        finally { if(staged is not null)DisposeDevelopmentMaterialPipelines(staged); }
     }
     public void DiscardBackgroundMaterialShader(BackgroundMaterialShaderCandidate candidate)
     {
@@ -232,7 +253,12 @@ public sealed unsafe partial class ForwardRenderer
         if(_backgroundMaterial is not {} candidate)return;
         if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");
         _backgroundMaterial=null;
-        try{var pipeline=candidate.Work.GetAwaiter().GetResult();if(pipeline.Handle!=0)FreePipeline(pipeline);}catch{}
+        try{DisposeDevelopmentMaterialPipelines(candidate.Work.GetAwaiter().GetResult());}catch{}
+    }
+    private void DisposeDevelopmentMaterialPipelines(BackgroundMaterialPipelines pipelines)
+    {
+        foreach(var pipeline in pipelines.Transparent.Values.Prepend(pipelines.Forward))
+            if(pipeline.Handle!=0){if(_poisoned)_reloadPipelineQuarantine.Add(pipeline);else FreePipeline(pipeline);}
     }
 }
 #endif
