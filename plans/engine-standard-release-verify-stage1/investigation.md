@@ -16,3 +16,5 @@
 現行 `verify-game.ps1` は release Shader guard の前後で full adapter を呼び、`package-game.ps1` は receipt の kind／boolean／status／絶対製品 path を検査したうえで、full adapter の再実行、製品の Shader guard、package adapter、ZIP の Shader guard を行う。既存の adapter 経路は維持する。NativeAOT 製品は同じ source から作っても別 bytes になり得るため、検証前・後・ZIP 作成後で完全な製品 identity を再照合する必要がある。
 
 既定 skeleton は `--capture` と実機 window の解放検査を持つが、所要秒数の frame 統計を提供しない。B の `--stats` は平均・p95 を出すが、custom host の `finally` は presenter と renderer を `Dispose` するだけで、個別 owner の live・allocation・handle の結果を machine-readable に報告しない。宣言と wrapper だけで未報告の資源回収を成功と判定しない。製品 hash のみで画像品質・ゲーム進行・長期 FPS を認証しない。
+
+今回の標準経路では、明示的に有効化した process 終了時の証拠で `ForwardRenderer` と `ForwardWindowPresenter` の生成・解放、handle、device idle と device 破棄を検査する。証拠がない場合も失敗する。これは当該 process の対象 owner の証拠であり、別 process や第三者の全資源の証明ではない。B の C# を変更せず、この engine 側の証拠を使用する。
