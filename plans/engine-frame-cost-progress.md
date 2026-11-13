@@ -104,3 +104,11 @@ NsightはBを一度起動したが `CreateInstance: ErrorOutOfHostMemory` でtar
 Backlog：共有400と静止Bのtail悪化とpresenter copy fenceの発生条件、可視抽出費用、安全に証明できる行列範囲の拡張。性能上の受入判断が必要で、現時点で統合は勧めない。作業branchのみ、engine merge・push・SDK公開なし。
 
 追加確認：既定・tidal・球100・B view1のhash、HUD 4条件とCamera移動40 frameのGPU1／GPU2が一致。隔離SDKのNativeAOT 16 frameとdev-gameの実C#交換、資源回収、明示DeviceBudget400を確認。画像・実行の10 runは全成功。詳細・原本は区切り4報告を参照。
+
+## 区切り5（2026-11-13）
+
+`8ec495b` と `98df829` の計測専用コピーで、GPU1／FIFOのCPU loop、入力受付からPresent戻り、表示engineから機器へのpixel出力とqueue完了を同じpresent IDで採取した。6条件・各3組の予定36回のうち35回を実測し、静止共有400基点の1回はCPU process counterの不足で計測開始前に失敗。原本を保持し、同じ回を測り直していない。各回のCPU負荷・重いprocess・GPU lock、別系node観測は共通rootの `artifacts/engine-frame-cost/stage5/report.md` に記録。
+
+動く共有400と回転400では、取得できた連続区間の33.3 ms以上が候補で減った。静止共有400は出力時刻がほぼ欠測し、静止回転400も大半が欠測した。静止・動くBでは欠測や対象数が異なり、33.3 ms以上の件数だけでは見た目の増減を判断できない。表示時刻はpixelが表示機器へ出た段階であり、実際に見えた時刻そのものではない。queue完了と表示出力の差も多数観測したため、前者を実表示として扱わない。静止Bの長いcopy fence待ちでは前frameからの出力間隔50 ms・次16.7 msを観測したが、速いCPU提出とvsync境界の仮説や待ちの原因は未確定。
+
+製品実装・既定・入力経路・画像・既存検査と予算は変更していない。source／新しい隔離SDKで実GPUの各290／136／80条件、極値と失敗保持、指定画像hash・HUD4／camera40 frame、NativeAOT16 Present・資源回収、dev-gameのC#交換を確認。SDKのsource revisionは `98df829`、公開なし。全条件で表示取りこぼしが増えないとは証明できず、このcommitのengine統合は勧めない。全frame60 FPS・画質も未受理。

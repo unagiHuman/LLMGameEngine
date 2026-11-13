@@ -121,3 +121,5 @@ true NoProfile・Camera599変更、old/newの同seq8／600 Capture RGBA一致・
 - 2026-11-13：[1 frameの費用・区切り3](../engine-frame-cost-progress.md#区切り3-2026-11-13)。私有入力の保守的な上界証明と全頂点fallbackを追加。動くCameraの球100・Bは改善したが共有400のp95と静止Bのtailが悪化し、全frame 60 FPSは未受理。GPU／SDK確認と測定原本は専用報告参照。branchのみ、統合・公開なし。
 
 - 2026-11-13：[1 frameの費用・区切り4](../engine-frame-cost-progress.md#区切り4-2026-11-13)。回転・scaleの保守的証明と私有byte比較の重複削減を追加。moving Bは短縮したが、共有400と静止Bなどのp95悪化・copy fence待ちは未解決。全frame60 FPS未受理、統合・公開なし。
+
+- 2026-11-13：[1 frameの費用・区切り5](../engine-frame-cost-progress.md#区切り5-2026-11-13)。表示出力とCPU loopを同じpresent IDで比較。動く共有400・回転400は取得区間で33.3 ms以上が減ったが、静止400系は欠測が多く、1回は計測開始前に失敗。Bは対象数と欠測が異なり件数だけでは判定できない。copy fenceの原因・実際の可視時刻は未確定。指定画像・保守的検査・資源回収・NativeAOT／隔離SDK・C#交換を確認。製品変更・engine統合・公開なし、全frame60 FPS未受理。

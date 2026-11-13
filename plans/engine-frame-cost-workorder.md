@@ -117,3 +117,39 @@ Nsight は区切り 2 で `ErrorOutOfHostMemory` だったので、この区切�
 6. **報告：** `artifacts/engine-frame-cost/stage4/report.md`（日本語）。最後に、統合を勧める commit を書く。統合しない方が良いなら、その理由を書く。最後のメッセージは `artifacts/engine-frame-cost-last-message-4.md` に、日本語で、最後にだけ書く。**ここで止まる。**
 
 Nsight は使わない。守ることは区切り 1 と同じ。系統 B が `engine-iteration` で配布前の検証（NativeAOT の Build・撮影を含む）をしているので、測定・GPU・重い Build は必ず `gpu.lock` を取る。
+
+## 区切り 5（2026-11-13、区切り 4 の報告を受けて）
+
+区切り 4（`98df829`）を受け入れる。統合はまだしない。
+
+**区切り 4 の結果**
+- 動く camera の B：平均 27.2〜27.7 → 22.0〜23.4 ms、p95 32.3〜34.7 → 26.5〜29.5 ms。実際のゲームに近い条件で、はっきり良くなった。
+- 悪くなった（各 3 組すべて、p95 だけ）：
+  - 動く共有 400：18.0〜18.5 → 19.0〜19.9 ms。
+  - 回転 400：静止は 18.5〜19.0 → 21.6〜26.5 ms、動くは 18.1〜18.6 → 19.0〜20.0 ms。
+  - 静止 B：26.0〜29.3 → 27.5〜30.1 ms。
+- 共有 400 と回転 400 は、平均がどちらも約 16.67 ms（FIFO の 60 Hz）で変わらない。
+- 区切り 3 の製品の 40 ms を超える frame は、presenter の copy fence の待ちが長い（中央値 37〜38 ms）。frame の構築は 0.2 ms。なぜ待ちが増えるかは未確定。
+
+**判断に足りないこと**
+今の p95 は CPU の loop の間隔である。これが画面に出る frame の遅れ（vsync の取りこぼし）なのかは、わかっていない。CPU が速く終わると、vsync の境目の近くで提出することになり、待ちが 1 回分増えることがある（仮説）。
+
+同じ branch で続ける。
+
+1. **画面に出た時刻を測る：**
+   - 実際の present の間隔を記録する。使えるなら present wait／present id、または swapchain の実 present の時刻を使う。使えないなら理由を書き、次に良い代わりを使う。
+   - 同じ run で、CPU の loop の間隔と並べる。
+   - vsync を取りこぼした frame の数を数える（33.3 ms 以上の present の間隔）。
+   - 条件：静止共有 400、回転 400（静止・動く）、動く共有 400、静止 B、動く B。基点 `8ec495b` と候補 `98df829` を、先後を交代して各 3 組。区切り 4 の値は置き換えずに並べる。
+2. **copy fence の待ちの原因：**
+   - presenter の source を読む：swapchain の image の数、frames in flight、copy の提出と fence の待ちの時点、acquire／present の順。
+   - 長い待ちが起きた frame の前後の時系列（提出、acquire、copy の完了、present）を記録する。
+   - 仮説を確かめる。仮説が違えば、見つかった原因を書く。
+3. **直せるなら直す：**
+   - 既定の GPU1／FIFO の意味、入力の遅れ、画像を変えずに直せる場合だけ直す。例：提出の時点の調整、待ちの位置の変更。
+   - 入力の遅れを測り（区切り 1 の測り方と同じ）、悪化しないこと。
+   - 直せない、または直すと別の悪化がある場合は、原因と案を書く。
+4. **確認：** 区切り 4 と同じ範囲（画像の hash、極値の負例、失敗時の旧状態の保持、資源回収、`dev-game.ps1`、NativeAOT は 1 回、隔離した SDK）。presenter を変えた場合は、GPU2 と window の resize／最小化の既存の suite も通す。
+5. **報告：** `artifacts/engine-frame-cost/stage5/report.md`（日本語）。最後に、統合を勧める commit か、統合しない理由を書く。判断の基準：画面に出る取りこぼしが増えないこと（CPU の loop の p95 だけの悪化なら、その根拠を示して統合を勧めてよい）。最後のメッセージは `artifacts/engine-frame-cost-last-message-5.md` に、日本語で、最後にだけ書く。**ここで止まる。**
+
+Nsight は使わない。守ることは区切り 1 と同じ。系統 B が engine への統合（SDK の export と公開を含む）をしているので、測定・GPU・重い Build は必ず `gpu.lock` を取る。
