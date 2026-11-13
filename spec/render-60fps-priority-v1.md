@@ -27,14 +27,31 @@ Builder変更やhelperで作った別Frameは新しいSnapshotとして検査し
 
 Builderは直近の成功Frameについて、instanceごとの頂点検査結果を最大4,096件まで保持する。
 10.47では登録時にコピーした変更不能の私有Meshと、World／ViewProjection／LightViewProjection／Eyeの全f32 bits、Orthographicが一致する場合の頂点loopを省く。
-10.48ではCameraだけが変わる場合も、exact Mesh／Worldの旧成功証明と現在のclip／lightClip／Perspective Eye演算の保守的headroomから再利用する。初回のsource Position最大絶対値と実World出力最大絶対値を使い、doubleの絶対値上界を`MaxFloat/32`未満へ収める。floatのmultiply／add／FMA順序とroundoffに十分な余裕を確保する。
-上界不足は従来の頂点loopで判定するため、有効な大座標cancellationを上界だけで拒否しない。World／Normalの有限値とNormal LengthSquaredの1e-8境界はexact Mesh／Worldの旧検査結果だけを使う。Mesh／pose変更は再走査する。shape／重複ID／index／静的資産／Camera／inverse／clip matrix／Binding／UIの検査は毎回残す。
+2026-11-13の区切り2では、10.48のCamera変更時のheadroom再利用を停止した。区切り3では下記の保守的境界証明を追加し、区切り4では変更後のposeと法線変換にも証明を広げる。Mesh変更、証明不足、LOD crossfadeは従来の完全loopを実行する。正常な大座標cancellationを境界不足だけで拒否しない。shape／重複ID／index／静的資産／Camera／inverse／clip matrix／Binding／UIの検査は毎回残す。
 完全Frame成功後だけ次receiptを採用し、instance削除／Geometry交換は関連receiptを除く。失敗Frameや失敗TryEditの候補を旧cacheへ混ぜない。
-公開可変Frameの検査にはこのcallbackを渡さない。`RenderSceneFrame.WithCamera` はBuilderの完全成功済み私有Frameから作った、同じMesh／instance配列に結び付いたreceiptを所有するときに限り、同じMesh／WorldとCamera headroomの証明を使う。新しいCamera・Cascade選択Cameraとshape／material／instance／Binding／UIの規則は引き続き検査し、証明がないFrame、変化を証明できない入力、LOD crossfade、headroom不足では従来の完全走査へ戻る。receiptは成功済みの私有Frameにだけ付属し、呼出し側の可変exportから指定できない。他のwith helperは従来どおり完全検査する。
+公開可変Frameの検査にはこのcallbackを渡さない。`RenderSceneFrame.WithCamera` はBuilderの完全成功済み私有Frameから作った、同じMesh／instance配列に結び付いたreceiptを所有するとき、Mesh／World／Camera依存値の完全一致、または同じMesh／Worldの旧成功結果と現在Cameraの下記の証明を使う。証明がないFrame、変化を証明できない入力、LOD crossfadeでは従来の完全走査へ戻る。新しいCamera・Cascade選択Cameraとshape／material／instance／Binding／UIの規則は引き続き検査する。receiptは成功済みの私有Frameにだけ付属し、呼出し側の可変exportから指定できない。他のwith helperは従来どおり完全検査する。
+
+### 区切り3：頂点境界の保守的証明
+
+登録時にcaller入力の従来検査を行った後、Builder所有の頂点／indexコピーを同じ検査で再確認しながら、各軸の `b_i = max_v |position_i|` をdoubleで得る。証明はこのprivate meshの参照identityに結び付け、外部の可変配列・作者hashだけでは発行しない。寿命はweak keyでmesh所有者に従い、Geometry交換・削除や候補破棄で旧meshを保持しない。index／normal／UV・予算・provenanceの検査と診断は維持する。
+
+各instanceについて従来どおりWorldの有限性・逆行列、Cameraと `C = World * ViewProjection`、`L = World * LightViewProjection` を検査する。旧frameで同一private meshの全頂点検査が成功した後、現在の `transpose(inverse(World))` に対して次を試す。単位行列では各normalは1と0との乗算・加算で同一値を保ち、登録時の `LengthSquared >= 1e-8` の検査を変えない。他の行列は区切り4の法線証明を行い、証明できなければ全走査する。
+
+`M` を World、実際に計算されたC、Lの各行列とし、各出力成分kについて `T_k(M) = |M_4k| + b_x |M_1k| + b_y |M_2k| + b_z |M_3k|` をdoubleで評価する。全4成分について `T_k < float.MaxValue / 64` が必要。4積と最大3加算のbinary32丸め誤差は、通常値では単位丸め `u=2^-24` に対して `(1+u)^7 < 1.000001` の係数内、非正規数では有限回の演算による絶対誤差が `1e-40` 未満である。doubleの積和の誤差もこの余裕に含める。FMAの有無・順序にかかわらず積と部分和も絶対和を超えず、64倍の余裕によってfloat overflowを起こさない。
+
+PerspectiveではWorldの実出力の絶対値を `2*T_k(World)+1e-40` で上から包み、`E_k=|Eye_k|+2*T_k(World)+1e-40` とする。`E_x²+E_y²+E_z² < float.MaxValue / 64` のときだけEye差とその `LengthSquared` のfloat演算も有限と証明する。Orthographicでは元のvalidatorと同じくEye差の検査を要求しない。この余裕はdouble評価、差・二乗・加算のfloat丸めを含む。いずれかが非有限、上界外、または証明対象外なら拒否せず旧頂点loopへ渡し、旧診断codeを維持する。
+
+rendererの隔離済みmutable入力では、完全frame検査が成功した後に私有頂点の境界を保存する。次frameは頂点全byte・object IDの一致とLODなしを確認し、現在のWorldとCameraを同じ式で証明できたinstanceだけ走査を省く。以前の完全一致結果をそのまま使う場合はWorldとCameraも完全一致が必要。証明を保存する際はmeshごとの境界metadata 64 byteを既存のoptional 16 MiB枠内に算入し、4,096 instanceの上限も維持する。入力の予算・上限は変えず、枠に収まらない場合は旧完全検査を使う。
+
+### 区切り4：法線変換の保守的証明
+
+同じ私有meshから法線の実数二乗長の最小 `m` と最大 `M` をdoubleで保存する。`N` は元の検査に渡されるbinary32の逆転置3×3そのものとし、`G=N Nᵀ`、`F=trace(G)` をdoubleで計算する。理想的な逆行列を仮定せず、実際に使われる逆転置の係数について証明するので、逆行列計算自体の誤差をさらに加える必要はない。`g=min_i(G_ii-Σ_{j≠i}|G_ij|) - 1e-12 F - 1e-280` をGershgorinの下界、`U=M F (1+1e-12)` を二乗長の上界とする。doubleの積和・消去の誤差は係数 `1e-12` で安全側へ包む。
+
+`g>0`、有限の `U<float.MaxValue/64`、`sqrt(m g (1-1e-12)) - (1e-5 sqrt(U)+1e-40) > 0.00010001` のすべてが成立するときのみ、元のfloat変換と二乗長が有限で閾値 `1e-8f` 以上と証明する。係数 `1e-5` と絶対値 `1e-40` は3積・2加算のbinary32丸めと非正規数を包み、閾値側の追加余裕は二乗長計算の丸めを包む。対角優勢でない行列、特異に近い行列、overflowや閾値付近等は拒否せず従来loopへ戻す。変更したWorldは完全一致の結果を再利用せず、この証明を現在の行列に対して実行する。
 
 `RenderSceneBuilder.InspectValidation()` は `RenderSceneValidationObservation` のMode／VertexScans／VertexScanReuses／CachedInstancesを返す。
 Scans／Reusesはinstance頂点loopの回数で、頂点数やGPU時間ではない。失敗試行の検査回数も含む。
-追加の`CameraHeadroomReuses`はCamera変更時の上界証明による再利用、`CameraHeadroomFallbacks`は余裕不足による旧loop選択の回数で、エラー数ではない。
+`CameraHeadroomReuses`は上の保守的境界証明により頂点loopを省いた回数、`CameraHeadroomFallbacks`は証明できず元のloopを選んだ回数で、いずれもエラー数ではない。
 Builder生成時の `ENGINE_RENDER_LEGACY_BUILDER_VALIDATION=1` は比較用に頂点loop再利用を無効にする。通常制作で設定は不要。
 CLIの公開API Catalogは `scene.forward` からこの観測とtyped共有Drawを発見できる。
 

@@ -9,6 +9,12 @@ namespace Engine.Rendering.PipelineProbe;
 
 internal static partial class Program
 {
+    [UnsafeAccessor(UnsafeAccessorKind.Field,Name="_vertexReceiptReuses")]
+    private static extern ref long VertexReceiptReuses(ForwardRenderer renderer);
+    [UnsafeAccessor(UnsafeAccessorKind.Field,Name="_vertexReceiptScans")]
+    private static extern ref long VertexReceiptScans(ForwardRenderer renderer);
+    [UnsafeAccessor(UnsafeAccessorKind.Method,Name="ValidateIsolatedVertices")]
+    private static extern void ValidateIsolatedVertices(ForwardRenderer renderer,ForwardFrameInput input);
     internal static int CpuPreparationGpuRun(string[] args)
     {
         var options=new Dictionary<string,string>();
@@ -45,7 +51,14 @@ internal static partial class Program
                         }
                         if(stage==5)input.Scene.Materials[0].BaseColorSrgbRgba[0]^=32;
                         var before=renderer.InspectCpuPreparation();long created=renderer.Resources().Created;
+                        long beforeReuses=VertexReceiptReuses(renderer),beforeScans=VertexReceiptScans(renderer);
                         var normal=renderer.DrawPipeline(input);var after=renderer.InspectCpuPreparation();
+                        if(!legacy&&stage==1)Check("vertex-receipt-unchanged",VertexReceiptReuses(renderer)>beforeReuses,
+                            "An exact isolated mesh, world and camera reuse only the prior completed per-vertex checks.");
+                        if(!legacy&&stage==2)Check("vertex-receipt-changed-pose",VertexReceiptReuses(renderer)>beforeReuses,
+                            "A changed pose is proven from the current matrices and byte-matched private mesh; image and retained data are compared to the complete path below.");
+                        if(!legacy&&stage==4)Check("vertex-receipt-changed-mesh",VertexReceiptScans(renderer)>beforeScans,
+                            "Changed mutable vertex bytes run the original per-vertex loop.");
                         Check("cpu-preparation-draw-input-checks-"+legacy+"-"+stage,
                             after.FrameValidations-before.FrameValidations==(legacy?2:1)&&after.MaterialValidations-before.MaterialValidations==(legacy?2:1)
                             &&(legacy?after.PreparedSourceReuses==0:after.PreparedSourceReuses>before.PreparedSourceReuses),
@@ -94,6 +107,63 @@ internal static partial class Program
                             &&accepted.Count==retained.Count&&accepted.All(p=>retained[p.Key].AsSpan().SequenceEqual(p.Value))
                             &&state.MeshContentSha256.All(p=>next.MeshContentSha256[p.Key]==p.Value),
                             "Rejected mutable arrays preserve completed G-buffer, all retained outputs/History, native resource count and validated Mesh contents.");
+                    }
+                    if(!legacy)
+                    {
+                        var camera=input.Scene.Camera;
+                        var cameras=new[]{camera with{Eye=camera.Eye+new Vector3(.01f,0,0)},
+                            camera with{ViewProjection=camera.ViewProjection*Matrix4x4.CreateTranslation(.01f,0,0)},
+                            camera with{LightViewProjection=camera.LightViewProjection*Matrix4x4.CreateTranslation(.01f,0,0)},
+                            camera with{Orthographic=!camera.Orthographic}};
+                        for(int c=0;c<cameras.Length;c++)
+                        {
+                            long scans=VertexReceiptScans(renderer),reuses=VertexReceiptReuses(renderer);
+                            var current=input with{Scene=input.Scene with{Camera=cameras[c]}};
+                            ForwardFrameValidation.Validate(current);
+                            _=renderer.DrawPipeline(current);
+                            Check("vertex-receipt-camera-changed-"+c,VertexReceiptScans(renderer)>scans||VertexReceiptReuses(renderer)>reuses,
+                                "The current camera passes the original complete validator and every instance takes a fresh conservative proof or the original loop.");
+                        }
+                        var translated=input with{Scene=input.Scene with{Instances=input.Scene.Instances.Select((item,i)=>
+                            item with{World=Matrix4x4.CreateTranslation(i*.25f,0,0)}).ToArray()}};
+                        ValidateIsolatedVertices(renderer,translated);
+                        var moved=translated with{Scene=translated.Scene with{Camera=translated.Scene.Camera with
+                            {Eye=translated.Scene.Camera.Eye+new Vector3(.01f,0,0)}}};
+                        long boundReuses=VertexReceiptReuses(renderer),boundScans=VertexReceiptScans(renderer);
+                        ValidateIsolatedVertices(renderer,moved);
+                        Check("vertex-receipt-bounds-camera",VertexReceiptReuses(renderer)-boundReuses==translated.Scene.Instances.Length
+                            &&VertexReceiptScans(renderer)==boundScans,
+                            "The private isolated renderer proves a changed Camera using exact prior vertex bytes and World.");
+                        var rotated=moved with{Scene=moved.Scene with{Instances=moved.Scene.Instances.Select((item,i)=>
+                            item with{World=Matrix4x4.CreateScale(.75f,1.25f,2f)*Matrix4x4.CreateRotationY(.13f+i*.01f)*Matrix4x4.CreateTranslation(i*.25f,0,0)}).ToArray()}};
+                        ForwardFrameValidation.Validate(rotated);boundReuses=VertexReceiptReuses(renderer);boundScans=VertexReceiptScans(renderer);
+                        ValidateIsolatedVertices(renderer,rotated);
+                        Check("vertex-receipt-rotating-pose",VertexReceiptReuses(renderer)-boundReuses==rotated.Scene.Instances.Length
+                            &&VertexReceiptScans(renderer)==boundScans,
+                            "Changed rotations and nonuniform scales are freshly proven against the same byte-matched private meshes and pass the complete public validator.");
+                        var invalidCamera=moved with{Scene=moved.Scene with{Camera=moved.Scene.Camera with{Eye=new(float.NaN,0,0)}}};
+                        string expected="accepted",actual="accepted";
+                        try{ForwardFrameValidation.Validate(invalidCamera);}catch(RenderContractException e){expected=e.Code;}
+                        try{ValidateIsolatedVertices(renderer,invalidCamera);}catch(RenderContractException e){actual=e.Code;}
+                        Check("vertex-receipt-bounds-rejection",expected=="CAMERA_LIGHT_INVALID"&&actual==expected,
+                            "Non-finite camera input preserves the original diagnostic and cannot publish a candidate receipt.");
+                        boundReuses=VertexReceiptReuses(renderer);ValidateIsolatedVertices(renderer,moved);
+                        Check("vertex-receipt-bounds-rejection-retains",VertexReceiptReuses(renderer)>boundReuses,
+                            "A rejected camera retains the previous valid isolated receipt.");
+                        // A default explicit DeviceBudget accepts this scene without changing any
+                        // capacity. Private copies ensure this tool cannot mutate a saved receipt.
+                        var privateScene=input.Scene with{Meshes=input.Scene.Meshes.Select(m=>m with
+                            {Vertices=m.Vertices.ToArray(),Indices=m.Indices.ToArray()}).ToArray(),Instances=input.Scene.Instances.ToArray()};
+                        var seed=input with{Scene=privateScene};ValidateIsolatedVertices(renderer,seed);
+                        var first=privateScene.Instances[0];
+                        var many=Enumerable.Range(0,4097).Select(i=>first with
+                            {ObjectId=i==0?first.ObjectId:(uint)i,SourceEntityId="receipt-large-"+i}).ToArray();
+                        var large=seed with{Scene=privateScene with{Instances=many,DeviceBudget=new RenderBudgetPolicy()}};
+                        long beforeLargeReuse=VertexReceiptReuses(renderer),beforeLargeScans=VertexReceiptScans(renderer);
+                        ValidateIsolatedVertices(renderer,large);ValidateIsolatedVertices(renderer,large);
+                        Check("vertex-receipt-large-fallback",VertexReceiptReuses(renderer)==beforeLargeReuse
+                            &&VertexReceiptScans(renderer)-beforeLargeScans==2L*many.Length,
+                            "An accepted default DeviceBudget scene above the optional cache bound fully scans twice, without changing its input limit.");
                     }
                     // Constructor-selected comparison behavior cannot change midway through an owner.
                     Environment.SetEnvironmentVariable(variable,legacy?null:"1");

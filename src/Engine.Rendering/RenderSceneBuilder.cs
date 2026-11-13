@@ -12,9 +12,9 @@ namespace Engine.Rendering;
 /// <param name="CachedInstances">Current private receipts, bounded by 4096 and removed immediately with retired instances or geometry.</param>
 public readonly record struct RenderSceneValidationObservation(string Mode,long VertexScans,long VertexScanReuses,int CachedInstances)
 {
-    /// <summary>Changed-camera vertex loops replaced by a conservative numeric-headroom proof over a previously validated exact Mesh and World.</summary>
+    /// <summary>Instance vertex loops replaced by a conservative proof over a validated private mesh.</summary>
     public long CameraHeadroomReuses{get;init;}
-    /// <summary>Changed-camera proofs with insufficient headroom that used the original complete vertex loop. This is not an error count.</summary>
+    /// <summary>Unproven instances that used the original complete vertex loop. This is not an error count.</summary>
     public long CameraHeadroomFallbacks{get;init;}
     /// <summary>Private Mesh validations attempted, including rejected frames. Public registration checks are separate.</summary>
     public long MeshScans{get;init;}
@@ -52,7 +52,7 @@ public sealed partial class RenderSceneBuilder
 {
     private readonly bool legacyBuilderValidation;
     private Dictionary<string,VertexValidationReceipt> vertexValidationReceipts=new(StringComparer.Ordinal);
-    private long vertexScans,vertexScanReuses,cameraHeadroomReuses,cameraHeadroomFallbacks;
+    private long vertexScans,vertexScanReuses,cameraHeadroomReuses=0,cameraHeadroomFallbacks;
     // These references belong only to this builder and immutable private frames. A proof is
     // published only after the actual copied Mesh and the complete frame passed validation.
     private HashSet<ForwardMesh> meshValidationReceipts=new(ReferenceEqualityComparer.Instance);
@@ -65,54 +65,13 @@ public sealed partial class RenderSceneBuilder
     {CameraHeadroomReuses=cameraHeadroomReuses,CameraHeadroomFallbacks=cameraHeadroomFallbacks,MeshScans=meshScans,MeshScanReuses=meshScanReuses,CachedMeshes=meshValidationReceipts.Count};
     // Mesh references in these receipts come only from this builder's private copied arrays. No
     // mutator changes those arrays in place; a replacement always installs a new private copy.
-    internal readonly record struct MaximumPosition(double X,double Y,double Z);
     internal sealed record VertexValidationReceipt(ForwardMesh Mesh,Matrix4x4 World,Matrix4x4 ViewProjection,
-        Matrix4x4 LightViewProjection,Vector3 Eye,bool Orthographic,MaximumPosition PositionMaximum,MaximumPosition WorldMaximum)
+        Matrix4x4 LightViewProjection,Vector3 Eye,bool Orthographic)
     {
         internal bool Matches(ForwardMesh mesh,ForwardInstance instance,ForwardCamera camera)=>ReferenceEquals(Mesh,mesh)
             &&Bits(World,instance.World)&&Bits(ViewProjection,camera.ViewProjection)&&Bits(LightViewProjection,camera.LightViewProjection)
             &&Bits(Eye,camera.Eye)&&Orthographic==camera.Orthographic;
         internal bool MatchesWorld(ForwardMesh mesh,ForwardInstance instance)=>ReferenceEquals(Mesh,mesh)&&Bits(World,instance.World);
-        internal VertexValidationReceipt WithCamera(ForwardCamera camera)=>this with
-        {ViewProjection=camera.ViewProjection,LightViewProjection=camera.LightViewProjection,Eye=camera.Eye,Orthographic=camera.Orthographic};
-        internal static VertexValidationReceipt Create(ForwardMesh mesh,ForwardInstance instance,ForwardCamera camera)
-        {
-            double px=0,py=0,pz=0,wx=0,wy=0,wz=0;
-            foreach(var vertex in mesh.Vertices)
-            {
-                px=Math.Max(px,Math.Abs((double)vertex.Position.X));py=Math.Max(py,Math.Abs((double)vertex.Position.Y));pz=Math.Max(pz,Math.Abs((double)vertex.Position.Z));
-                var world=Vector4.Transform(new Vector4(vertex.Position,1),instance.World);
-                wx=Math.Max(wx,Math.Abs((double)world.X));wy=Math.Max(wy,Math.Abs((double)world.Y));wz=Math.Max(wz,Math.Abs((double)world.Z));
-            }
-            return new(mesh,instance.World,camera.ViewProjection,camera.LightViewProjection,camera.Eye,camera.Orthographic,new(px,py,pz),new(wx,wy,wz));
-        }
-        internal bool HasCameraHeadroom(ForwardInstance instance,ForwardCamera camera)
-        {
-            // The full validator still checks current Camera, inverse and composed clip matrices.
-            // A dot product uses at most four multiplies and three adds (possibly fused). Each
-            // product and partial absolute sum is bounded in double. MaxFloat/32 leaves much
-            // more room than their float roundoff, regardless of SIMD/FMA evaluation order.
-            // Insufficient room is never a rejection: the original exact vertex loop decides.
-            if(!FiniteTransform(PositionMaximum,instance.World*camera.ViewProjection)
-                ||!FiniteTransform(PositionMaximum,instance.World*camera.LightViewProjection))return false;
-            if(camera.Orthographic)return true;
-            double x=Math.Abs((double)camera.Eye.X)+WorldMaximum.X;
-            double y=Math.Abs((double)camera.Eye.Y)+WorldMaximum.Y;
-            double z=Math.Abs((double)camera.Eye.Z)+WorldMaximum.Z;
-            // World coordinates are the actual already-validated float transform outputs. This
-            // bounds each Eye subtraction and every partial sum of LengthSquared, without
-            // changing its original near-zero policy or allowing an overflow cancellation.
-            return double.IsFinite(x)&&double.IsFinite(y)&&double.IsFinite(z)&&x*x+y*y+z*z<float.MaxValue/32d;
-        }
-        private static bool FiniteTransform(MaximumPosition p,Matrix4x4 m)
-        {
-            const double limit=(double)float.MaxValue/32d;
-            return RenderMath.Finite(m)
-                &&p.X*Math.Abs((double)m.M11)+p.Y*Math.Abs((double)m.M21)+p.Z*Math.Abs((double)m.M31)+Math.Abs((double)m.M41)<limit
-                &&p.X*Math.Abs((double)m.M12)+p.Y*Math.Abs((double)m.M22)+p.Z*Math.Abs((double)m.M32)+Math.Abs((double)m.M42)<limit
-                &&p.X*Math.Abs((double)m.M13)+p.Y*Math.Abs((double)m.M23)+p.Z*Math.Abs((double)m.M33)+Math.Abs((double)m.M43)<limit
-                &&p.X*Math.Abs((double)m.M14)+p.Y*Math.Abs((double)m.M24)+p.Z*Math.Abs((double)m.M34)+Math.Abs((double)m.M44)<limit;
-        }
         private static bool Bits<T>(T a,T b)where T:unmanaged=>MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref a,1))
             .SequenceEqual(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref b,1)));
     }
@@ -140,7 +99,9 @@ public sealed partial class RenderSceneBuilder
         ArgumentNullException.ThrowIfNull(mesh);
         Id(mesh.Id); mesh.Validate(deviceBudget); Capacity(meshes.Count, 128);
         ValidateRegistrationBudget(checked((long)mesh.Vertices.Length*32+(long)mesh.Indices.Length*4));
-        Add(meshes, mesh.Id, CopyMesh(mesh));
+        var owned=CopyMesh(mesh);
+        if(!meshes.ContainsKey(mesh.Id))ConservativeMeshProof.Attach(owned,deviceBudget);
+        Add(meshes, mesh.Id, owned);
         Register(RenderSceneElementKind.Geometry, mesh.Id); Changed(RenderSceneChangeImpact.Resources | RenderSceneChangeImpact.Topology);
         return this;
     }
@@ -322,19 +283,28 @@ public sealed partial class RenderSceneBuilder
         bool ReuseVertices(ForwardInstance instance)
         {
             var mesh=privateMeshes[instance.MeshIndex];
-            VertexValidationReceipt? next=null;
             if(!legacyBuilderValidation&&vertexValidationReceipts.TryGetValue(instance.SourceEntityId,out var previous)
                 &&previous.MatchesWorld(mesh,instance))
             {
                 if(previous.Matches(mesh,instance,camera))
                 {nextReceipts.Add(instance.SourceEntityId,previous);vertexScanReuses++;return true;}
-                next=previous.WithCamera(camera);
-                if(previous.HasCameraHeadroom(instance,camera))
-                {nextReceipts.Add(instance.SourceEntityId,next);vertexScanReuses++;cameraHeadroomReuses++;return true;}
-                cameraHeadroomFallbacks++;
+            }
+            return false;
+        }
+        bool ProveBounds(ForwardInstance instance,Matrix4x4 clip,Matrix4x4 lightClip,Matrix4x4 normal)
+        {
+            var mesh=privateMeshes[instance.MeshIndex];
+            if(!legacyBuilderValidation&&instance.LodCrossfade is null
+                &&vertexValidationReceipts.TryGetValue(instance.SourceEntityId,out var prior)&&ReferenceEquals(prior.Mesh,mesh)
+                &&ConservativeMeshProof.Proves(mesh,instance.World,camera,clip,lightClip,normal))
+            {
+                nextReceipts.Add(instance.SourceEntityId,new(mesh,instance.World,camera.ViewProjection,
+                    camera.LightViewProjection,camera.Eye,camera.Orthographic));
+                vertexScanReuses++;cameraHeadroomReuses++;return true;
             }
             vertexScans++;
-            if(!legacyBuilderValidation)nextReceipts.Add(instance.SourceEntityId,next??VertexValidationReceipt.Create(mesh,instance,camera));
+            if(!legacyBuilderValidation){cameraHeadroomFallbacks++;nextReceipts.Add(instance.SourceEntityId,new(mesh,instance.World,camera.ViewProjection,
+                camera.LightViewProjection,camera.Eye,camera.Orthographic));}
             return false;
         }
         bool ReuseMesh(ForwardMesh mesh)
@@ -342,7 +312,7 @@ public sealed partial class RenderSceneBuilder
             if(!legacyBuilderValidation&&meshValidationReceipts.Contains(mesh)){meshScanReuses++;return true;}
             meshScans++;return false;
         }
-        var validated=ForwardFrameValidation.ValidateOwned(input,ReuseVertices,ReuseMesh);
+        var validated=ForwardFrameValidation.ValidateOwnedWithBounds(input,ReuseVertices,ReuseMesh,ProveBounds);
         // A diagnostic callback can invoke an edit on this thread. Do not add proofs from
         // an older snapshot over the current owner after any reentrant revision change.
         var nextMeshReceipts=meshRevision!=Revision?meshValidationReceipts:
@@ -363,7 +333,7 @@ public sealed partial class RenderSceneBuilder
     }
     private void Capacity(int count, int maximum)
     {
-        if (deviceBudget is null && count >= maximum) throw new RenderContractException("SCENE_BUILDER_CAPACITY", $"Current registrations={count}; compatibility limit={maximum}; the new registration was not added. Candidate: reuse an existing handle or remove unused registrations; see docs/api-authoring.md.");
+        if (deviceBudget is null && count >= maximum) throw new RenderContractException("SCENE_BUILDER_CAPACITY", $"Current registrations={count}; compatibility limit={maximum}; the new registration was not added. Candidate: reuse one registered mesh and material with AddInstance for each object, or remove unused registrations. For distinct resources, explicitly construct RenderSceneBuilder(new RenderBudgetPolicy(...)) and a compatible DeviceBudget pipeline; verify actual device and input budgets. See docs/api-authoring.md.");
         ValidateRegistrationBudget(256);
     }
     private void ValidateRegistrationBudget(long extra)
@@ -438,7 +408,14 @@ public sealed class RenderSceneFrame
             // the primary Mesh only, so any LOD crossfade always takes the exact fallback.
             if(instance.LodCrossfade is not null||!vertices.TryGetValue(instance.SourceEntityId,out var receipt))return false;
             var mesh=scene.Meshes[instance.MeshIndex];
-            return receipt.MatchesWorld(mesh,instance)&&(receipt.Matches(mesh,instance,scene.Camera)||receipt.HasCameraHeadroom(instance,scene.Camera));
+            return receipt.Matches(mesh,instance,scene.Camera);
+        }
+        internal bool ProveVertices(ForwardInstance instance,ForwardScene scene,Matrix4x4 clip,Matrix4x4 lightClip,Matrix4x4 normal)
+        {
+            if(instance.LodCrossfade is not null||!vertices.TryGetValue(instance.SourceEntityId,out var receipt))return false;
+            var mesh=scene.Meshes[instance.MeshIndex];
+            return receipt.MatchesWorld(mesh,instance)&&ReuseMesh(mesh)
+                &&ConservativeMeshProof.Proves(mesh,instance.World,scene.Camera,clip,lightClip,normal);
         }
     }
     public string CameraId { get; }
@@ -482,12 +459,14 @@ public sealed class RenderSceneFrame
         bool ReuseVertices(ForwardInstance instance)
         {
             if(cameraProof.ReuseVertices(instance,scene)){reused++;return true;}
-            scanned++;return false;
+            return false;
         }
+        bool ProveBounds(ForwardInstance instance,Matrix4x4 clip,Matrix4x4 lightClip,Matrix4x4 normal)
+        {if(cameraProof.ProveVertices(instance,scene,clip,lightClip,normal)){reused++;return true;}scanned++;return false;}
         bool ReuseMesh(ForwardMesh mesh){if(!cameraProof.ReuseMesh(mesh))return false;meshes++;return true;}
         // The full validation path, ordering and current Camera/selection checks are unchanged.
         // Only exact private Mesh and bounded vertices can reuse completed prior checks.
-        var validated=ForwardFrameValidation.ValidateOwned(next,ReuseVertices,ReuseMesh);
+        var validated=ForwardFrameValidation.ValidateOwnedWithBounds(next,ReuseVertices,ReuseMesh,ProveBounds);
         return new(next,CameraId,LightId,AuthoringRevision,ChangeImpact,validated,cameraProof,reused,scanned,meshes);
     }
     private ForwardFrameInput CopyInput(Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null,Func<ForwardMaterial[],ForwardMaterial[]>? copyMaterials=null) => input with
@@ -539,7 +518,10 @@ public sealed class RenderSceneFrame
             bool ReuseVertices(ForwardInstance instance)=>instances.Contains(instance)
                 &&instance.MeshIndex>=0&&instance.MeshIndex<scene.Meshes.Length
                 &&ReuseMesh(scene.Meshes[instance.MeshIndex])&&proof.ReuseVertices(instance,original);
-            _=ForwardFrameValidation.ValidateOwned(candidate,ReuseVertices,ReuseMesh);
+            bool ProveBounds(ForwardInstance instance,Matrix4x4 clip,Matrix4x4 lightClip,Matrix4x4 normal)
+                =>instances.Contains(instance)&&instance.MeshIndex>=0&&instance.MeshIndex<scene.Meshes.Length
+                    &&ReuseMesh(scene.Meshes[instance.MeshIndex])&&proof.ProveVertices(instance,original,clip,lightClip,normal);
+            _=ForwardFrameValidation.ValidateOwnedWithBounds(candidate,ReuseVertices,ReuseMesh,ProveBounds);
         }
     }
     internal RenderInput CopyForRendering(Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null,Func<ForwardMaterial[],ForwardMaterial[]>? copyMaterials=null) => RenderInput.Copy(this,copyMeshes,copyMaterials);

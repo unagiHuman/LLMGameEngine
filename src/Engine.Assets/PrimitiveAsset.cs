@@ -31,12 +31,47 @@ public sealed class PrimitiveAsset
         mesh = new(id, vertices.ToArray(), indices.ToArray(), AssetInput.Hash(payload), "PrimitiveFactory." + kind);
         mesh.Validate();
     }
+    // Both instances keep the same immutable, private mesh; Mesh always exports fresh arrays.
+    private PrimitiveAsset(PrimitiveAsset validated) { mesh=validated.mesh;Kind=validated.Kind;Dimensions=validated.Dimensions; }
+    internal PrimitiveAsset DuplicateValidated() => new(this);
+    internal long PrivateGeometryBytes => (long)mesh.Vertices.Length * 32 + (long)mesh.Indices.Length * sizeof(uint);
 }
 
 /// <summary>Centred, metre-sized meshes with outward winding, unit normals and UVs. Does not alter the legacy ForwardGeometry shapes.</summary>
 public static class PrimitiveFactory
 {
     private const long S = Fix64.Scale;
+    private readonly record struct SphereKey(string Id,long Radius,int Segments,int Rings);
+    private sealed record CachedSphere(SphereKey Key,PrimitiveAsset Asset);
+    private static readonly object SphereCacheLock=new();
+    private static readonly Dictionary<SphereKey,LinkedListNode<CachedSphere>> SphereCache=[];
+    private static readonly LinkedList<CachedSphere> SphereLru=[];
+    private const long SphereCacheByteLimit=8L*1024*1024;
+    private const int SphereCacheEntryLimit=128;
+    private static long sphereCacheBytes,sphereCacheHits,sphereCacheMisses;
+    private static PrimitiveAsset? Cached(SphereKey key)
+    {
+        lock(SphereCacheLock)
+        {
+            if(!SphereCache.TryGetValue(key,out var node)){sphereCacheMisses++;return null;}
+            SphereLru.Remove(node);SphereLru.AddFirst(node);sphereCacheHits++;
+            return node.Value.Asset.DuplicateValidated();
+        }
+    }
+    private static void Remember(SphereKey key,PrimitiveAsset asset)
+    {
+        long bytes=asset.PrivateGeometryBytes;if(bytes>SphereCacheByteLimit)return;
+        lock(SphereCacheLock)
+        {
+            if(SphereCache.ContainsKey(key))return;
+            while(SphereLru.Count>=SphereCacheEntryLimit||sphereCacheBytes+bytes>SphereCacheByteLimit)
+            {
+                var last=SphereLru.Last!;SphereLru.RemoveLast();SphereCache.Remove(last.Value.Key);
+                sphereCacheBytes-=last.Value.Asset.PrivateGeometryBytes;
+            }
+            var node=SphereLru.AddFirst(new CachedSphere(key,asset));SphereCache.Add(key,node);sphereCacheBytes+=bytes;
+        }
+    }
     private static float Metres(long value) => (float)(value / (double)S);
     private static long Positive(Fix64 value, string name)
         => value.Raw > 0 ? value.Raw : throw new AssetImportException("PRIMITIVE_DIMENSION", name, "Expected positive metres.");
@@ -64,6 +99,9 @@ public static class PrimitiveFactory
     {
         long r = Positive(radius, nameof(radius));
         ValidateTessellation(segments, rings, (long)rings + 1);
+        // Exact immutable inputs are the whole key. A hit reuses only an earlier successful
+        // geometry/identity validation; changed inputs take the original construction path.
+        var key=new SphereKey(id,r,segments,rings);if(Cached(key) is {} cached)return cached;
         var profile = new Ring[rings + 1]; float rm = Metres(r);
         for (int row = 0; row <= rings; row++)
         {
@@ -72,7 +110,7 @@ public static class PrimitiveFactory
             if (row == rings) { sine = 0; cosine = -1; }
             profile[row] = new(rm * sine, rm * cosine, sine, cosine, (float)row / rings);
         }
-        return Lathe(id, PrimitiveKind.Sphere, new(r, 0, 0), segments, profile);
+        var result=Lathe(id, PrimitiveKind.Sphere, new(r, 0, 0), segments, profile);Remember(key,result);return result;
     }
     /// <summary>Total tip-to-tip height. Y-up. Height/2 uses the existing fixed nearest-even division.</summary>
     public static PrimitiveAsset Capsule(string id, Fix64 radius, Fix64 height, int segments = 32, int capRings = 8)

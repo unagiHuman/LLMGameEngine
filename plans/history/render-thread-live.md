@@ -114,3 +114,12 @@ true NoProfile・Camera599変更、old/newの同seq8／600 Capture RGBA一致・
 2026-11-11：GPU2 local window に入力受付前の `WaitForFrameSlot` を追加。容量2・exact Releaseと snapshot を保持し、実機画像・NativeAOT・既定海画像を確認。入力p95は3→2 frameだが loop tail・重い Scene の性能維持は未達／未確認。負荷・失敗・pacing案は [進捗](../engine-gpu2-default-progress.md) と共通 root の `artifacts/engine-gpu2-default/stage4/report.md`。作業 branch のみ。
 
 2026-11-11：GPU2軽量Sceneの長いloopは複数Presentの連続回収とFence待ちを観測。入力前の最古回収を1件に限定し、FIFOのpresent wait能力・timeout・OUT_OF_DATE再作成を接続。最終GPU2 loop p95はGPU1の1.25倍以内、入力p95は2 frameだが、入力平均差18.08〜18.74 msが1 frameを超えたためskeletonをGPU1既定・`--gpu2`明示に戻す。画像・両Runtime・回収、重いSceneと並行buildの制約は [進捗](../engine-gpu2-default-progress.md)／共通rootの `artifacts/engine-gpu2-default/stage5/report.md`。作業branchのみ、統合・公開なし。
+2026-11-13：[1 frame の費用・区切り1](../engine-frame-cost-progress.md)。Sphereの完全一致生成と隔離deferred frameの頂点検査を限定再利用。球100のGPU1 loop平均は3組22.08〜23.58→17.02〜17.40 ms、Bの契約検査中央値は3.89〜4.57→1.38〜1.62 ms。指定画像、変更入力の再検査・失敗保持・資源回収、CoreCLR／NativeAOT・隔離SDKを確認。B p95の一部悪化、GPU負荷と60 FPS未達を維持。実測条件・失敗原本は共通rootの `artifacts/engine-frame-cost/stage1/report.md`。作業branchのみ、merge・push・SDK公開なし。
+
+2026-11-13：[1 frame の費用・区切り2](../engine-frame-cost-progress.md#区切り2-2026-11-13)。snapshotの事前頂点走査を除去し、変更Cameraも従来の全検査へ戻す。球100は平均短縮もp95の一部が悪化、共有400とBもtail悪化・60 FPS未達。指定hash、変更入力と失敗保持、資源回収、NativeAOT・隔離SDK・C#交換を確認。NsightはVulkan生成失敗でtrace未取得。測定条件・残件は共通rootの `artifacts/engine-frame-cost/stage2/report.md`。作業branchのみ、engine merge／push／SDK公開なし。
+
+- 2026-11-13：[1 frameの費用・区切り3](../engine-frame-cost-progress.md#区切り3-2026-11-13)。私有入力の保守的な上界証明と全頂点fallbackを追加。動くCameraの球100・Bは改善したが共有400のp95と静止Bのtailが悪化し、全frame 60 FPSは未受理。GPU／SDK確認と測定原本は専用報告参照。branchのみ、統合・公開なし。
+
+- 2026-11-13：[1 frameの費用・区切り4](../engine-frame-cost-progress.md#区切り4-2026-11-13)。回転・scaleの保守的証明と私有byte比較の重複削減を追加。moving Bは短縮したが、共有400と静止Bなどのp95悪化・copy fence待ちは未解決。全frame60 FPS未受理、統合・公開なし。
+
+- 2026-11-13：[1 frameの費用・区切り5](../engine-frame-cost-progress.md#区切り5-2026-11-13)。表示出力とCPU loopを同じpresent IDで比較。動く共有400・回転400は取得区間で33.3 ms以上が減ったが、静止400系は欠測が多く、1回は計測開始前に失敗。Bは対象数と欠測が異なり件数だけでは判定できない。copy fenceの原因・実際の可視時刻は未確定。指定画像・保守的検査・資源回収・NativeAOT／隔離SDK・C#交換を確認。製品変更・engine統合・公開なし、全frame60 FPS未受理。

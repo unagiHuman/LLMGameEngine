@@ -35,6 +35,7 @@ internal static partial class Program
 
     private static void MovingCameraPreparationCpuChecks()
     {
+        ConservativeBoundsProofChecks();
         WithCameraValidationReuseChecks();
         RenderCopyValidationChecks();
         const string variable="ENGINE_RENDER_LEGACY_BUILDER_VALIDATION";string? previous=Environment.GetEnvironmentVariable(variable);
@@ -50,7 +51,7 @@ internal static partial class Program
                     =>builder.BuildFrame(binding??template.Binding,"view",shadowEnabled:false,directionalShadowSelectionCamera:selection);
                 var original=Frame();var source=original.ToForwardFrameInput();
                 string Outcome(Action action){try{action();return "accepted";}catch(RenderContractException error){return error.Code;}}
-                string CameraStep(string name,ForwardCamera next,bool expectedHeadroom,bool accepted=true)
+                string CameraStep(string name,ForwardCamera next,bool expectedProof,bool accepted=true)
                 {
                     var before=builder.InspectValidation();builder.SetCamera("view",next);var actual=Outcome(()=>Frame());var after=builder.InspectValidation();
                     var oracle=source with{Scene=source.Scene with{Camera=next}};
@@ -59,10 +60,10 @@ internal static partial class Program
                         "Independent public full validation has the same acceptance and exact diagnostic: "+expected+".");
                     if(!legacy)
                     {
-                        Check("moving-camera-proof-"+name,after.CameraHeadroomReuses-before.CameraHeadroomReuses==(expectedHeadroom?1:0)
-                            &&after.CameraHeadroomFallbacks-before.CameraHeadroomFallbacks==(expectedHeadroom?0:1)
-                            &&after.VertexScans-before.VertexScans==(expectedHeadroom?0:1),
-                            "Only numeric headroom over an exact previously accepted private Mesh/World can replace the current Camera vertex loop.");
+                        Check("moving-camera-proof-"+name,after.CameraHeadroomReuses-before.CameraHeadroomReuses==(expectedProof?1:0)
+                            &&after.CameraHeadroomFallbacks-before.CameraHeadroomFallbacks==(expectedProof?0:1)
+                            &&after.VertexScans-before.VertexScans==(expectedProof?0:1),
+                            "Only the conservative bound of a previously validated exact private Mesh/World can replace the vertex loop.");
                     }
                     return actual;
                 }
@@ -94,8 +95,19 @@ internal static partial class Program
                 var beforeBinding=builder.InspectValidation();var changed=camera with{Eye=camera.Eye+new Vector3(.001f,0,0)};builder.SetCamera("view",changed);
                 Reject("moving-camera-binding-failure-"+legacy,()=>Frame(template.Binding with{StateSha256=new string('b',64)}));
                 var afterBinding=builder.InspectValidation();_=Frame();var retry=builder.InspectValidation();
-                Check("moving-camera-binding-no-proof-commit-"+legacy,retry.CameraHeadroomReuses-afterBinding.CameraHeadroomReuses==(legacy?0:1)
+                Check("moving-camera-binding-no-proof-commit-"+legacy,retry.VertexScans-afterBinding.VertexScans==(legacy?1:0)
+                    &&retry.CameraHeadroomReuses-afterBinding.CameraHeadroomReuses==(legacy?0:1)
                     &&retry.CachedInstances==(legacy?0:beforeBinding.CachedInstances),"Complete Binding validation must pass before a changed-camera receipt is accepted.");
+                for(int rotationStep=1;rotationStep<=32;rotationStep++)
+                {
+                    var world=Matrix4x4.CreateScale(.75f,1.25f,2f)*Matrix4x4.CreateRotationY(rotationStep*.037f);
+                    var before=builder.InspectValidation();builder.SetTransform("instance",world);
+                    var oracle=source with{Scene=source.Scene with{Camera=changed,Instances=[source.Scene.Instances[0] with{World=world}]}};
+                    string actual=Outcome(()=>Frame()),expected=Outcome(()=>ForwardFrameValidation.Validate(oracle));var after=builder.InspectValidation();
+                    Check("moving-rotating-instance-"+legacy+"-"+rotationStep,actual==expected&&expected=="accepted"
+                        &&(legacy?after.VertexScans-before.VertexScans==1:after.CameraHeadroomReuses-before.CameraHeadroomReuses==1),
+                        "Each changed nonuniform scale and rotation is checked against the exact public full-vertex oracle.");
+                }
                 // Close-to-threshold normals always use the exact original transformed-normal
                 // validation after a World change. Accepted World can later reuse that exact proof.
                 foreach(float z in new[]{9999f,10001f})
@@ -108,8 +120,8 @@ internal static partial class Program
                     if(z==9999f)
                     {
                         var before=builder.InspectValidation();builder.SetCamera("view",ForwardCamera.Patch with{Eye=new(1,0,4),Orthographic=false});_=Frame();
-                        Check("moving-camera-near-normal-reuse-"+legacy,builder.InspectValidation().CameraHeadroomReuses-before.CameraHeadroomReuses==(legacy?0:1),
-                            "The actual previously validated normal is reused unchanged, with no approximate normal lower bound.");
+                        Check("moving-camera-near-normal-rescan-"+legacy,builder.InspectValidation().VertexScans-before.VertexScans==1,
+                            "A changed Camera rechecks the original transformed normal, including its threshold.");
                     }
                 }
                 builder.SetTransform("instance",Matrix4x4.Identity);builder.SetCamera("view",ForwardCamera.Patch);_=Frame();
@@ -117,7 +129,7 @@ internal static partial class Program
                 var beforeMesh=builder.InspectValidation();builder.SetGeometry("cube",replacement);builder.SetCamera("view",camera);_=Frame();
                 Check("moving-camera-private-mesh-change-"+legacy,builder.InspectValidation().VertexScans-beforeMesh.VertexScans==1,
                     "A replacement private Mesh always scans current vertices, regardless of the author-supplied content hash.");
-                // A valid but numerically large cancellation must be accepted by exact fallback.
+                // A valid but numerically large cancellation must be accepted by the exact scan.
                 var distant=Matrix4x4.CreateTranslation(1e19f,0,0);builder.SetTransform("instance",distant);builder.SetCamera("view",ForwardCamera.Patch);_=Frame();
                 var beforeCancellation=builder.InspectValidation();builder.SetCamera("view",ForwardCamera.Patch with{Eye=new(1e19f,0,0),Orthographic=false});
                 string cancelOutcome=Outcome(()=>Frame());var afterCancellation=builder.InspectValidation();
@@ -125,7 +137,7 @@ internal static partial class Program
                 Check("moving-camera-conservative-fallback-"+legacy,cancelOutcome=="accepted"&&Outcome(()=>ForwardFrameValidation.Validate(cancelOracle))=="accepted"
                     &&afterCancellation.VertexScans-beforeCancellation.VertexScans==1
                     &&afterCancellation.CameraHeadroomFallbacks-beforeCancellation.CameraHeadroomFallbacks==(legacy?0:1),
-                    "An insufficient absolute bound selects exact validation and never rejects valid large-coordinate Eye cancellation.");
+                    "Exact validation never rejects valid large-coordinate Eye cancellation.");
                 // Huge finite object positions pass Orthographic validation, but changing only
                 // Camera to Perspective must restore the original overflowing Eye length check.
                 var farMesh=ForwardGeometry.Cube("cube");for(int i=0;i<farMesh.Vertices.Length;i++)farMesh.Vertices[i].Position*=2e20f;
@@ -199,8 +211,11 @@ internal static partial class Program
             var changed=camera with{Eye=new(1,0,4),Orthographic=false};
             var observed=original.WithCamera(changed,true);var output=observed.ToForwardFrameInput();
             var oracle=source with{Scene=source.Scene with{Camera=changed,DirectionalShadowSelectionCamera=source.Scene.Camera}};
-            Check("with-camera-proof-reuse",Counter(observed,"cameraVertexReuses")==1&&Counter(observed,"cameraVertexScans")==0&&Counter(observed,"cameraMeshReuses")==1,
-                "The owned frame reuses its exact validated mesh and a conservative current-camera vertex proof.");
+            var same=original.WithCamera(camera);
+            Check("with-camera-same-proof-reuse",Counter(same,"cameraVertexReuses")==1&&Counter(same,"cameraVertexScans")==0,
+                "An unchanged Camera, private mesh and World can reuse their exact vertex proof.");
+            Check("with-camera-changed-bounds",Counter(observed,"cameraVertexReuses")==1&&Counter(observed,"cameraVertexScans")==0&&Counter(observed,"cameraMeshReuses")==1,
+                "A changed Camera reuses the vertex result only when the registered bounds prove every new transform safe.");
             Check("with-camera-preserves-output",output.Scene.Camera==oracle.Scene.Camera&&output.Scene.DirectionalShadowSelectionCamera==oracle.Scene.DirectionalShadowSelectionCamera
                 &&output.Scene.Meshes[0].Vertices.SequenceEqual(oracle.Scene.Meshes[0].Vertices)&&output.Scene.Instances.SequenceEqual(oracle.Scene.Instances)
                 &&Outcome(()=>ForwardFrameValidation.Validate(output))==Outcome(()=>ForwardFrameValidation.Validate(oracle)),"Full public validation and returned snapshot agree with the original path.");
@@ -218,14 +233,14 @@ internal static partial class Program
             var farOracle=distantSource with{Scene=distantSource.Scene with{Camera=farCamera}};
             var far=distant.WithCamera(farCamera);
             Check("with-camera-headroom-fallback",Counter(far,"cameraVertexReuses")==0&&Counter(far,"cameraVertexScans")==1
-                &&Outcome(()=>ForwardFrameValidation.Validate(farOracle))=="accepted","Insufficient conservative headroom uses the original exact scan and accepts valid cancellation.");
+                &&Outcome(()=>ForwardFrameValidation.Validate(farOracle))=="accepted","The original exact scan accepts valid cancellation after a camera change.");
             var farMesh=ForwardGeometry.Cube("cube");for(int i=0;i<farMesh.Vertices.Length;i++)farMesh.Vertices[i].Position*=2e20f;
             builder.SetGeometry("cube",farMesh);builder.SetTransform("instance",Matrix4x4.Identity);var huge=builder.BuildFrame(template.Binding,"view",shadowEnabled:false);
             var perspective=camera with{Orthographic=false};var hugeSource=huge.ToForwardFrameInput();var hugeOracle=hugeSource with{Scene=hugeSource.Scene with{Camera=perspective}};
             var rejection=Outcome(()=>ForwardFrameValidation.Validate(hugeOracle));
             Check("with-camera-headroom-rejection",rejection.StartsWith("INSTANCE_NONFINITE|")&&Outcome(()=>huge.WithCamera(perspective))==rejection,
                 "A previously valid orthographic frame cannot hide perspective overflow; exact diagnostics match.");
-            Check("with-camera-old-proof-after-rejection",Counter(original.WithCamera(changed),"cameraVertexReuses")==1,"A rejected camera never changes a previously validated immutable frame.");
+            Check("with-camera-old-proof-after-rejection",Counter(original.WithCamera(camera),"cameraVertexReuses")==1,"A rejected camera never changes a previously validated immutable frame.");
         }
         finally{Environment.SetEnvironmentVariable(variable,previous);}
     }

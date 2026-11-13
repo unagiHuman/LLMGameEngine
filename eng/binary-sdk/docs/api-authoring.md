@@ -10,7 +10,7 @@ Start here, then copy a generic example. Names below are fully qualified; variab
 
 **Scene and geometry — Engine.Gameplay.SceneGraph / Engine.Rendering.RenderSceneBuilder**
 
-`SCENE_BUILDER_CAPACITY` reports the current registration count and the compatible limit. Candidate: reuse a registered handle or remove unused registrations; keep the accepted scene if a candidate is rejected. `MATERIAL_FIELD_BINDING` lists the declared and bound field names; compare `MaterialShaderAuthoring.FieldResources(program)` with `MaterialProgramBinding.Fields` and bind each declared name exactly. These checks and limits are unchanged.
+`SCENE_BUILDER_CAPACITY` reports the current registration count and the compatible limit. Register a mesh and material once, then call `builder.AddInstance(id, meshId, materialId, world, objectId)` for each object, with distinct nonzero object IDs. For genuinely distinct resources, opt in explicitly with `new RenderSceneBuilder(new RenderBudgetPolicy(nativeBytes: 256L * 1024 * 1024, inputBytes: 32L * 1024 * 1024))` and a compatible DeviceBudget pipeline; choose budgets from the actual workload and device, as in [the DeviceBudget example](../examples/device-budget/README.md). The example numbers do not certify that a particular device can fit them. Keep the accepted scene if a candidate is rejected. `MATERIAL_FIELD_BINDING` lists the declared and bound field names; compare `MaterialShaderAuthoring.FieldResources(program)` with `MaterialProgramBinding.Fields` and bind each declared name exactly. These checks and limits are unchanged.
 ```csharp
 var graph = new Engine.Gameplay.SceneGraph();
 graph.Create("root", System.Numerics.Matrix4x4.Identity);

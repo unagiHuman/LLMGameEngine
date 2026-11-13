@@ -309,7 +309,7 @@ public sealed unsafe partial class ForwardRenderer
         else if(preparedSource)input=IsolateCpuFrame(input);
         ProfileMark("pipeline-frame-isolation");
 
-        if(preparedFrame is null){ForwardFrameValidation.Validate(input);_cpuFrameValidations++;}
+        if(preparedFrame is null){if(preparedSource)ValidateIsolatedVertices(input);else ForwardFrameValidation.Validate(input);_cpuFrameValidations++;}
         ProfileMark("pipeline-frame-contract-validation");
         ValidateUiOverlay(input.Overlay);ValidateMaterialPrograms(input.Scene);_cpuMaterialValidations++;ProfileMark("pipeline-material-program-validation");
         ValidateGeneratedGeometryFrame(input);
