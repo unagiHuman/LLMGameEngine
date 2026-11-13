@@ -143,10 +143,15 @@ Bind("primary","space"); Bind("reset","r"); Bind("save","key-74"); Bind("load","
 bindings.Add(new("pointer",InputSource.Mouse,"left"));
 var map = new InputActionMap(bindings);
 #if DEBUG
+bool developmentPrewarm = devControl is not null && Environment.GetEnvironmentVariable("SKELETON_DEV_PREWARM") == "1";
 DevelopmentTiming(devControl, "managed-entry", developmentEntry);
 long developmentStage = Stopwatch.GetTimestamp();
 #endif
+#if DEBUG
+using var window = new GameWindow(map, new("Game | F5 save / F9 load / Esc close", Visible: !developmentPrewarm));
+#else
 using var window = new GameWindow(map, new("Game | F5 save / F9 load / Esc close"));
+#endif
 #if DEBUG
 DevelopmentTiming(devControl, "window", developmentStage); developmentStage = Stopwatch.GetTimestamp();
 #endif
@@ -190,6 +195,7 @@ using var synchronous = renderer?.CreateWindowPresenter(window.Handle);
 using var threaded = useGpu1 ? null : RenderThreadWindowPresenter.CreateDefault(window.Handle, game.ShaderPaths(), new());
 #if DEBUG
 DevelopmentTiming(devControl, "presenter-swapchain", developmentStage);
+if (developmentPrewarm) File.WriteAllText(Path.Combine(devControl!, "prepared.txt"), Stopwatch.GetTimestamp().ToString(System.Globalization.CultureInfo.InvariantCulture));
 #endif
 // WM_CLOSE, Escape and smoke shutdown drain accepted frames before the HWND is destroyed.
 window.BeforeClose = () => threaded?.Drain();
@@ -279,6 +285,21 @@ while (window.IsOpen)
                         devReload.BeginUpdate(File.ReadAllText(Path.Combine(devControl,"sources-sha256.json"))); devUpdatePending = true;
                         answer = null; break;
                     case "input-inspect": WriteDevelopmentInput(devControl); answer="OK"; break;
+                    case "input-export":
+                        if (!devPaused) throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_NOT_PAUSED");
+                        File.WriteAllBytes(Path.Combine(devControl,"input-transfer.tmp"),devInputs.Export(devInputSubmitted));
+                        File.Move(Path.Combine(devControl,"input-transfer.tmp"),Path.Combine(devControl,"input-transfer.bin"),true);
+                        answer="OK"; break;
+                    case "input-import":
+                        if (!developmentPrewarm || !devPaused) throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_UNAVAILABLE");
+                        string inputPath = File.ReadAllText(Path.Combine(devControl,"input-transfer-path.txt"));
+                        using (var transfer = new FileStream(inputPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                        {
+                            if (transfer.Length is < 33 or > 1_048_576) throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_SIZE");
+                            byte[] transferBytes = new byte[checked((int)transfer.Length)]; transfer.ReadExactly(transferBytes);
+                            devInputSubmitted = devInputs.Import(transferBytes);
+                        }
+                        answer="OK"; break;
                     case "collect":
                         if (devUpdatePending || devCollectPending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
                         if (devPaused || window.Width <= 0 || window.Height <= 0)
@@ -307,6 +328,26 @@ while (window.IsOpen)
                         answer = "OK"; break;
                     case "resume": devPaused = false; debt=0; last=clock.Elapsed.TotalSeconds; answer="OK"; break;
 #if DEBUG
+                    case "preview-snapshot":
+                        if (devPaused || developmentPrewarm) throw new InvalidOperationException("GAME_DEV_PREVIEW_UNAVAILABLE");
+                        File.WriteAllBytes(Path.Combine(devControl, "preview-state.tmp"), game.Save());
+                        File.Move(Path.Combine(devControl, "preview-state.tmp"), Path.Combine(devControl, "preview-state.bin"), true);
+                        answer = "OK"; break;
+                    case "prepare-load":
+                        if (!developmentPrewarm || !devPaused || synchronous is null) throw new InvalidOperationException("GAME_DEV_PREPARE_UNAVAILABLE");
+                        string previewPath = File.ReadAllText(Path.Combine(devControl, "preview-state-path.txt"));
+                        using (var preview = new FileStream(previewPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                        {
+                            if (preview.Length is < 33 or > 1_048_576) throw new InvalidOperationException("SKELETON_SAVE_LIMIT");
+                            byte[] previewBytes = new byte[checked((int)preview.Length)]; preview.ReadExactly(previewBytes); game.Load(previewBytes);
+                        }
+                        synchronous.Present(game.Frame(window.Width, window.Height));
+                        File.WriteAllText(Path.Combine(devControl, "preview-present.txt"), Stopwatch.GetTimestamp().ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        answer = "OK"; break;
+                    case "present-inspect":
+                        if (synchronous is null) throw new InvalidOperationException("GAME_DEV_PRESENT_INSPECT_UNAVAILABLE");
+                        File.WriteAllText(Path.Combine(devControl, "present-count.txt"), synchronous.Observation().PresentCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        answer = "OK"; break;
                     case string resize when resize.StartsWith("resize ", StringComparison.Ordinal):
                         var dimensions = resize.Split(' ', StringSplitOptions.None);
                         if (dimensions.Length != 3 || !int.TryParse(dimensions[1], out int requestedWidth)
@@ -360,7 +401,11 @@ while (window.IsOpen)
         devInputSubmitted = false; SubmitDevelopmentInput();
 #endif
     }
+#if DEBUG
+    if (window.Width > 0 && window.Height > 0 && (!devPaused || !devReady && !developmentPrewarm))
+#else
     if (window.Width > 0 && window.Height > 0 && (!devPaused || !devReady))
+#endif
     {
         if (size != window.SizeRevision)
         {

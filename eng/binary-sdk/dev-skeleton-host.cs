@@ -335,6 +335,44 @@ internal sealed class DevelopmentSkeletonInput
     public bool Full => entries.Count >= Capacity;
     public Entry Dequeue() => entries.Dequeue();
     public Entry[] Snapshot() => entries.ToArray();
+    private sealed class Transfer
+    {
+        public Transfer() { }
+        public int Version { get; set; } = 1;
+        public Input Last { get; set; }
+        public bool Submitted { get; set; }
+        public Entry[] Entries { get; set; } = [];
+    }
+    private static readonly System.Text.Json.JsonSerializerOptions TransferJson = new()
+    {
+        TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver(),
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
+    };
+    public byte[] Export(bool submitted)
+    {
+        byte[] payload = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Transfer
+        { Last = last, Submitted = submitted, Entries = entries.ToArray() }, TransferJson);
+        if (payload.Length > 1_048_544) throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_SIZE");
+        return [..payload, ..System.Security.Cryptography.SHA256.HashData(payload)];
+    }
+    public bool Import(byte[] bytes)
+    {
+        if (entries.Count != 0) throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_NOT_EMPTY");
+        if (bytes.Length is < 33 or > 1_048_576 ||
+            !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+                System.Security.Cryptography.SHA256.HashData(bytes.AsSpan(0, bytes.Length - 32)), bytes.AsSpan(bytes.Length - 32)))
+            throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_HASH");
+        using var strict = Engine.Gameplay.GameFormat.ParseStrict(bytes.AsSpan(0, bytes.Length - 32).ToArray());
+        var candidate = System.Text.Json.JsonSerializer.Deserialize<Transfer>(bytes.AsSpan(0, bytes.Length - 32), TransferJson)
+            ?? throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_STATE");
+        if (candidate.Version != 1 || candidate.Entries is null || candidate.Entries.Length > Capacity ||
+            candidate.Last.PrimaryPressed || candidate.Last.ResetPressed || candidate.Last.PointerPressed ||
+            !Valid(candidate.Last) || candidate.Entries.Any(entry => !Valid(entry.Value)))
+            throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_STATE");
+        last = candidate.Last; foreach (var entry in candidate.Entries) entries.Enqueue(entry);
+        return candidate.Submitted;
+    }
+    private static bool Valid(Input input) => input.MoveX is >= -1 and <= 1 && input.MoveZ is >= -1 and <= 1;
 
     public void Record(Engine.Gameplay.InputActionSnapshot snapshot, Engine.Platform.Windows.GameWindow window)
     {
