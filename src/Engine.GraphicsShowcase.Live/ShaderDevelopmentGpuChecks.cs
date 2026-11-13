@@ -159,7 +159,7 @@ internal static class ShaderDevelopmentGpuChecks
                 var b=target.Colors;
                 var seed=b.StorageBuffer("shape-seed",new(seedSize,seedSize));b.Compute("shape-seed",seedPackage,seed);
                 var historySource=b.StorageBuffer("shape-history-source",new(historySize,historySize));b.Compute("shape-history-source",seedPackage,historySource);
-                var history=b.NumericHistory("shape-history",new RenderBufferExtent(historySize,historySize));
+                var history=b.NumericHistory("shape-history",new RenderBufferExtent(historySize,historySize),new Vector4(.125f,.25f,.5f,1));
                 b.StoreHistory(history,historySource);
                 var color=b.Shader("shape-color",b.SceneColor,package);
                 return target.Compile(color,RenderTargetProfile.WindowsLight,
@@ -179,6 +179,29 @@ internal static class ShaderDevelopmentGpuChecks
             try{DevelopmentColorShapeAnalysis.Inspect(shapeOld,ShapePlan(changed.Color!,16,16),64,64);}
             catch(RenderContractException error)when(error.Code=="COLOR_SHADER_SHAPE_UNCHANGED"){unchangedRejected=true;}
             Check(report,unchangedRejected,"shape inventory rejects unchanged extent");
+            using(var stagedRenderer=ForwardRenderer.CreatePipeline(paths,settings,effects with{ColorPipeline=shapeOld}))
+            {
+                var originalPixels=stagedRenderer.CaptureComposition(frame,"scene").ColorRgba;
+                var oldHistory=stagedRenderer.InspectColorHistory();var oldHistoryPixels=stagedRenderer.ReadColorHistory("shape-history");
+                var privateStorage=stagedRenderer.InspectPrivateColorShapeStaging(ShapePlan(changed.Color!,32,16));
+                Check(report,privateStorage.Resources.SequenceEqual(["user-buffer-shape-seed"])&&privateStorage.Histories.SequenceEqual(["shape-history"])
+                    &&privateStorage.DescriptorSets>0&&privateStorage.CheckedHistoryBuffers==2&&privateStorage.Before.Live==privateStorage.After.Live
+                    &&privateStorage.Before.AllocationBytes==privateStorage.After.AllocationBytes,"private storage shape staging is reclaimed");
+                var privateHistory=stagedRenderer.InspectPrivateColorShapeStaging(ShapePlan(changed.Color!,16,32));
+                Check(report,privateHistory.Resources.SequenceEqual(["user-buffer-shape-history-source"])&&privateHistory.Histories.SequenceEqual(["shape-history"])
+                    &&privateHistory.DescriptorSets>0&&privateHistory.CheckedHistoryBuffers==2&&privateHistory.Before.Live==privateHistory.After.Live
+                    &&privateHistory.Before.AllocationBytes==privateHistory.After.AllocationBytes,"private History shape staging is reclaimed");
+                Check(report,oldHistory.SequenceEqual(stagedRenderer.InspectColorHistory())
+                    &&oldHistoryPixels.AsSpan().SequenceEqual(stagedRenderer.ReadColorHistory("shape-history")),"private staging retains accepted History and handles");
+                var beforeFailure=stagedRenderer.Resources();bool injectedFailure=false;
+                try{stagedRenderer.InspectPrivateColorShapeStaging(ShapePlan(changed.Color!,32,16),failAfterFirstAllocation:true);}
+                catch(RenderContractException error)when(error.Code=="RELOAD_PIPELINE_CREATE:InjectedShapeAllocationFailure:ErrorOutOfDeviceMemory"){injectedFailure=true;}
+                var afterFailure=stagedRenderer.Resources();
+                Check(report,injectedFailure&&!afterFailure.Poisoned&&beforeFailure.Live==afterFailure.Live&&beforeFailure.AllocationBytes==afterFailure.AllocationBytes
+                    &&oldHistory.SequenceEqual(stagedRenderer.InspectColorHistory())&&oldHistoryPixels.AsSpan().SequenceEqual(stagedRenderer.ReadColorHistory("shape-history")),
+                    "staging failure reclaims partial allocations and retains History");
+                Check(report,originalPixels.AsSpan().SequenceEqual(stagedRenderer.CaptureComposition(frame,"scene").ColorRgba),"private staging retains accepted drawing");
+            }
             ColorPipelinePlan SamplePlan(PostShaderPackage package)
             {
                 var target = new RenderTargetCompositionBuilder(); target.Forward("geometry", "scene", "camera");

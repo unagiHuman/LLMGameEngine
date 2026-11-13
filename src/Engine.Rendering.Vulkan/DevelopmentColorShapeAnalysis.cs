@@ -6,7 +6,7 @@ using Engine.Rendering;
 
 namespace Engine.Rendering.Vulkan;
 
-// This is only an inventory for a future private transaction. It does not authorize
+// This is only an inventory for a private transaction. It does not authorize
 // an exchange: the ordinary replacement continues to reject changed declarations.
 internal sealed record DevelopmentColorShapeInventory(string PassId,string[] RecreatedBuffers,string[] ResetHistories,
     ulong CandidateStorageBytes,ulong NewHistoryBytes);
