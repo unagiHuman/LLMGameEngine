@@ -12,25 +12,41 @@ namespace Engine.Rendering.PipelineProbe;
 // This exercises an offscreen GPU renderer. A capture is not a window Present.
 internal static class ShaderDevelopmentGpuChecks
 {
-    internal static int Run(string root, string shaders, string output)
+    internal static int Run(string root, string shaders, string output
+#if SHADER_DEVELOPMENT_WORKER
+        , string? residentWorker = null
+#endif
+        )
     {
         output = Path.GetFullPath(output);
         if (Directory.Exists(output) || File.Exists(output)) return 2;
         Directory.CreateDirectory(output);
         var report = new ShaderDevelopmentGpuReport();
-        try { Exercise(Path.GetFullPath(root), Path.GetFullPath(shaders), output, report); report.Status = "passed"; }
+        try { Exercise(Path.GetFullPath(root), Path.GetFullPath(shaders), output, report
+#if SHADER_DEVELOPMENT_WORKER
+            ,residentWorker
+#endif
+            ); report.Status = "passed"; }
         catch (Exception e) { report.Failure = e.ToString(); Console.Error.WriteLine(e); }
         File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(report, ShaderDevelopmentGpuJson.Default.ShaderDevelopmentGpuReport));
         Console.WriteLine($"Shader development GPU: {report.Status}; {report.Checks.Count} checks");
         return report.Status == "passed" ? 0 : 1;
     }
 
-    private static void Exercise(string root, string shaders, string output, ShaderDevelopmentGpuReport report)
+    private static void Exercise(string root, string shaders, string output, ShaderDevelopmentGpuReport report
+#if SHADER_DEVELOPMENT_WORKER
+        ,string? residentWorker
+#endif
+        )
     {
         string file = Path.Combine(output, "PostModule.cs");
         string source = File.ReadAllText(Path.Combine(root, "assets/showcase/shader-development/PostModule.cs.txt"));
         File.WriteAllText(file, source);
-        using var service = new ShaderDevelopmentReload(file, "PostModule", root, Path.Combine(output, "cook"), Path.Combine(output, "cache"), ShaderDevelopmentKind.Color);
+        using var service = new ShaderDevelopmentReload(file, "PostModule", root, Path.Combine(output, "cook"), Path.Combine(output, "cache"), ShaderDevelopmentKind.Color
+#if SHADER_DEVELOPMENT_WORKER
+            ,residentWorker
+#endif
+            );
         service.Ready.GetAwaiter().GetResult();
         var first = service.RequestAsync(file).GetAwaiter().GetResult();
         Check(report, first.Prepared && first.Color is not null, "initial post prepared");
@@ -71,11 +87,30 @@ internal static class ShaderDevelopmentGpuChecks
         var changed = service.RequestAsync(file).GetAwaiter().GetResult();
         Check(report, changed.Prepared && changed.Color is not null, "changed post prepared");
         var plan = Plan(changed.Color!);
-        var result = service.ApplyColorAsync(changed, renderer, plan, passId, validator).GetAwaiter().GetResult();
+        var result =
+#if SHADER_DEVELOPMENT_WORKER
+            residentWorker is not null ? service.ApplyColorBackgroundAsync(changed, renderer, plan, passId, validator).GetAwaiter().GetResult() :
+#endif
+            service.ApplyColorAsync(changed, renderer, plan, passId, validator).GetAwaiter().GetResult();
         report.ApplyCode = result.Code;
         Check(report, result.Supported && result.Applied, "GPU candidate validated and applied");
         var after = renderer.CaptureCompositionAsync(frame, "scene").GetAwaiter().GetResult();
         Check(report, !original.ColorRgba.AsSpan().SequenceEqual(after.ColorRgba), "edited shader changes offscreen image");
+#if SHADER_DEVELOPMENT_WORKER
+        if (residentWorker is not null)
+        {
+            File.WriteAllText(file, source.Replace(".5f", ".7f", StringComparison.Ordinal));
+            var next = service.RequestAsync(file).GetAwaiter().GetResult();
+            Check(report, next.Prepared && next.Color is not null, "second background shader prepared");
+            var staged = renderer.BeginBackgroundColorShaderAsync(Plan(next.Color!), validator, passId, next.Color!.Manifest.CacheKey).GetAwaiter().GetResult();
+            var during = renderer.CaptureCompositionAsync(frame, "scene").GetAwaiter().GetResult();
+            Check(report, after.ColorRgba.AsSpan().SequenceEqual(during.ColorRgba), "old shader draws while candidate is outstanding");
+            System.Threading.Tasks.Task.WhenAny(staged.Ready).GetAwaiter().GetResult();
+            var applied = renderer.FinishBackgroundColorShaderAsync(staged).GetAwaiter().GetResult();
+            Check(report, applied.Applied, "second background pipeline applied");
+            after = renderer.CaptureCompositionAsync(frame, "scene").GetAwaiter().GetResult();
+        }
+#endif
         File.WriteAllText(file, source + "\ninvalid C#");
         var invalid = service.RequestAsync(file).GetAwaiter().GetResult();
         Check(report, !invalid.Prepared && invalid.Diagnostics.Any(d => d.File == file && d.Line > 0), "C# error reports file and line");
@@ -94,6 +129,10 @@ internal static class ShaderDevelopmentGpuChecks
         Check(report, !rejected.Applied && rejected.Code == "COLOR_SHADER_REPLACEMENT_PARAMETER_CONTRACT_CHANGED", "changed binding rejected");
         retained = renderer.CaptureCompositionAsync(frame, "scene").GetAwaiter().GetResult();
         Check(report, after.ColorRgba.AsSpan().SequenceEqual(retained.ColorRgba), "binding rejection retains image");
+#if SHADER_DEVELOPMENT_WORKER
+        // The dedicated background-path probe stops before the separate 20-swap exercise.
+        if (residentWorker is not null) return;
+#endif
         var retiredContexts = new List<WeakReference>();
         for (int i = 0; i < 20; i++)
         {

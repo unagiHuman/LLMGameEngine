@@ -477,6 +477,17 @@ public sealed class RenderThreadRenderer : IDisposable
         string path=Path.GetFullPath(finiteValidationShaderPath);
         return host.Control(Id,r=>r.TryReplaceColorShader(candidate,path,expectedPassId,expectedShaderKey));
     }
+#if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Start isolated pipeline creation while this renderer continues accepting frames.</summary>
+    public Task<BackgroundColorShaderCandidate> BeginBackgroundColorShaderAsync(ColorPipelinePlan candidate,string finiteValidationShaderPath,string expectedPassId,string expectedShaderKey)
+        => host.Control(Id,r=>r.BeginBackgroundColorShader(candidate,finiteValidationShaderPath,expectedPassId,expectedShaderKey),false);
+    /// <summary>Finish the private validation and replace at the owner frame boundary.</summary>
+    public Task<ColorShaderReplacementResult> FinishBackgroundColorShaderAsync(BackgroundColorShaderCandidate candidate)
+        => host.Control(Id,r=>r.FinishBackgroundColorShader(candidate));
+    /// <summary>Retire a completed, unused candidate on its owning renderer.</summary>
+    public Task DiscardBackgroundColorShaderAsync(BackgroundColorShaderCandidate candidate)
+        => host.Control(Id,r=>{r.DiscardBackgroundColorShader(candidate);return true;},false);
+#endif
     public Task ValidatePipelineFiniteOutputsAsync(string? shaderPath = null)
         => host.Control(Id, r => { if (shaderPath is null) r.ValidatePipelineFiniteOutputs(); else r.ValidatePipelineFiniteOutputs(shaderPath); return true; });
     public Task<SharedGpuConnection> ConfigureGpuSharingAsync(int consumerProcessId, uint width = 1920, uint height = 1080)

@@ -105,6 +105,12 @@ public sealed unsafe partial class ForwardRenderer
 
     private ColorShaderReplacementResult TryReplaceColorShaderCore(ColorPipelinePlan candidate,string finiteValidationShaderPath,string? expectedPassId,string? expectedShaderKey)
     {
+        Pipeline staged=default;
+        return TryReplaceColorShaderCore(candidate,finiteValidationShaderPath,expectedPassId,expectedShaderKey,ref staged);
+    }
+
+    private ColorShaderReplacementResult TryReplaceColorShaderCore(ColorPipelinePlan candidate,string finiteValidationShaderPath,string? expectedPassId,string? expectedShaderKey,ref Pipeline staged)
+    {
         Own();ArgumentNullException.ThrowIfNull(candidate);ArgumentException.ThrowIfNullOrWhiteSpace(finiteValidationShaderPath);
         var resources=Resources();var motionBefore=InspectRenderMotion();
         ColorShaderReplacementResult Unsupported(string code,string? pass=null)=>new(false,false,code,pass,_deviceGeneration,0,0,0,0,resources,Resources());
@@ -199,7 +205,8 @@ public sealed unsafe partial class ForwardRenderer
             acceptedBindingPlan=WithReplacementShader(ExportColorPipelineCore());
             Wait();
             var layout=_colorLayouts.GetValueOrDefault(id,_effectLayout);
-            pipeline=CreateReplacementColorPipeline(next.Shader!.Asset(),layout);
+            pipeline=staged;staged=default;
+            if(pipeline.Handle==0) pipeline=CreateReplacementColorPipeline(next.Shader!.Asset(),layout);
             foreach(var effect in replay)privateBuffers.Add(effect.Output,Buffer(_pipelineBuffers[effect.Output].Bytes,
                 BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit|BufferUsageFlags.TransferDstBit,BufferMemoryRole.GpuStorage));
             flag=CreateFiniteValidationFlag();readback=Buffer(FiniteValidationFlagBytes,BufferUsageFlags.TransferDstBit);

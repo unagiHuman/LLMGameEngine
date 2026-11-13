@@ -120,6 +120,38 @@ public sealed class ShaderDevelopmentReload : IDisposable
         finally { lock (stateGate) { applying = false; Monitor.PulseAll(stateGate); } }
     }
 
+#if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Prepare the Color pipeline off the GPU owner, then validate and commit on a frame boundary.</summary>
+    public async Task<ColorShaderReplacementResult> ApplyColorBackgroundAsync(ShaderDevelopmentResult prepared,
+        RenderThreadRenderer renderer, ColorPipelinePlan candidate, string passId, string finiteValidationShaderPath)
+    {
+        ArgumentNullException.ThrowIfNull(prepared); ArgumentNullException.ThrowIfNull(renderer); ArgumentNullException.ThrowIfNull(candidate);
+        if (!prepared.Prepared || prepared.Color is null || kind != ShaderDevelopmentKind.Color) throw new InvalidOperationException("SHADER_DEV_COLOR_NOT_PREPARED");
+        lock (stateGate)
+        {
+            ObjectDisposedException.ThrowIf(disposed != 0, this);
+            if (applying || prepared.Sequence != sequence || !ReferenceEquals(prepared, latestPrepared)) throw new InvalidOperationException("SHADER_DEV_SOURCE_CHANGED");
+            applying = true;
+        }
+        BackgroundColorShaderCandidate? ticket = null; bool consumed = false;
+        try
+        {
+            if (!candidate.Inspect().Any(p => p.Id == passId && p.ShaderCacheKey == prepared.Color.Manifest.CacheKey)) throw new InvalidOperationException("SHADER_DEV_CANDIDATE_MISMATCH");
+            ticket = await renderer.BeginBackgroundColorShaderAsync(candidate, finiteValidationShaderPath, passId, prepared.Color.Manifest.CacheKey).ConfigureAwait(false);
+            await Task.WhenAny(ticket.Ready).ConfigureAwait(false);
+            using var sourceLock = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (compiler is null || !compiler.MatchesCurrentSources(prepared.SourceSha256)) throw new InvalidOperationException("SHADER_DEV_SOURCE_CHANGED");
+            consumed = true;
+            return await renderer.FinishBackgroundColorShaderAsync(ticket).ConfigureAwait(false);
+        }
+        finally
+        {
+            try { if (ticket is not null && !consumed) { await Task.WhenAny(ticket.Ready).ConfigureAwait(false); await renderer.DiscardBackgroundColorShaderAsync(ticket).ConfigureAwait(false); } }
+            finally { lock (stateGate) { applying = false; Monitor.PulseAll(stateGate); } }
+        }
+    }
+#endif
+
     private void Work()
     {
         try

@@ -234,8 +234,13 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     // driver-cache hit. Existing graphics-pipeline receipts count actual creations.
     private void SkippedDeferredForwardPipeline(string stage,SpirvAsset vertex,SpirvAsset fragment)
     {if(_profileInitialization&&_initializing)_initializationTimings.Add(new(stage,0,vertex.Sha256+":"+fragment.Sha256));}
+#if SHADER_DEVELOPMENT_WORKER
+    private void Created()=>Interlocked.Increment(ref _created);
+    private void Destroyed()=>Interlocked.Increment(ref _destroyed);
+#else
     private void Created()=>_created++;
     private void Destroyed()=>_destroyed++;
+#endif
     private void Check(Result result,string name)
     {if(result==Result.Success)return;Poison(name+": "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}
     private void Poison(string reason){_poisoned=true;_poisonReason=reason;}
@@ -308,6 +313,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     {if(_recordingGpuFrame is not null)return;DrainGpuFrames();if(_submitted==0||_submitted==_completed)return;long profileStart=_gpuProfileActive?Stopwatch.GetTimestamp():0;Fence fence=_fence;long latencyFence=LatencyFenceStart();Result result=_vk.WaitForFences(_device,1,in fence,true,10_000_000_000);LatencyFenceEnd(latencyFence);_submissions.Add(new(_submitted,_fence.Handle,(int)result,result==Result.Success));if(_submissions.Count>512)_submissions.RemoveAt(0);if(result!=Result.Success){Poison("Fence: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_completed=_submitted;if(_gpuProfileActive)_gpuProfileFenceWaits.Add(new(_gpuProfileSubmission,GpuProfileOutput.Milliseconds(profileStart,Stopwatch.GetTimestamp())));}
     public void Dispose()
     {
+#if SHADER_DEVELOPMENT_WORKER
+        DisposeBackgroundColorPipeline();
+#endif
         if(_disposed)return;if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");DisposeGpuProfileOutput();DisposeGpuFrameTiming();ReleaseCpuPreparationData();_ownedMeshCopies?.Clear();_ownedMaterialCopies?.Clear();_disposed=true;
         if(_device.Handle!=0)
         {
