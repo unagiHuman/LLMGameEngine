@@ -50,7 +50,7 @@ internal static class ShaderDevelopmentGpuChecks
         service.Ready.GetAwaiter().GetResult();
         var first = service.RequestAsync(file).GetAwaiter().GetResult();
         Check(report, first.Prepared && first.Color is not null, "initial post prepared");
-        ColorPipelinePlan Plan(PostShaderPackage package, bool gain = false)
+        ColorPipelinePlan Plan(PostShaderPackage package, bool gain = false, bool history = false, float historyInitial = 0)
         {
             var target = new RenderTargetCompositionBuilder();
             target.Forward("geometry", "scene", "camera");
@@ -58,6 +58,11 @@ internal static class ShaderDevelopmentGpuChecks
             var values = new Dictionary<string, float[]>();
             if (gain) values.Add("gain", [0.5f]);
             var pass = builder.Shader("shaderDev", builder.SceneColor, package, values);
+            if (history)
+            {
+                var saved = builder.History("shader-dev-history", initial: new Vector4(historyInitial));
+                builder.StoreHistory(saved, pass);
+            }
             return target.Compile(pass, RenderTargetProfile.WindowsLight,
                 new RenderDeviceCapabilities("declared probe", "1.3", true, true, true, true, true,
                     8, 128u * 1024 * 1024, 1024, 256, "D32_SFLOAT", false),
@@ -109,6 +114,33 @@ internal static class ShaderDevelopmentGpuChecks
         File.WriteAllText(file, source.Replace(".5f", ".8f", StringComparison.Ordinal));
         var changed = service.RequestAsync(file).GetAwaiter().GetResult();
         Check(report, changed.Prepared && changed.Color is not null, "changed post prepared");
+#if SHADER_DEVELOPMENT_WORKER
+        if (residentWorker is not null)
+        {
+            var historyEffects = effects with { ColorPipeline = Plan(first.Color!, history: true) };
+            using var historyRenderer = host.CreateRendererAsync(new RenderThreadRendererDescriptor(paths, settings, historyEffects)).GetAwaiter().GetResult();
+            historyRenderer.CaptureCompositionAsync(frame, "scene").GetAwaiter().GetResult();
+            historyRenderer.ValidatePipelineFiniteOutputsAsync(validator).GetAwaiter().GetResult();
+            var historyBefore = historyRenderer.InspectColorHistoryAsync().GetAwaiter().GetResult();
+            var pixelsBefore = historyRenderer.ReadColorHistoryAsync("shader-dev-history").GetAwaiter().GetResult();
+            var historyPlan = Plan(changed.Color!, history: true);
+            var changedShape = Plan(changed.Color!, history: true, historyInitial: .25f);
+            var rejected = historyRenderer.TryReplaceColorShaderAsync(changedShape, validator).GetAwaiter().GetResult();
+            Check(report, !rejected.Applied && rejected.Code == "COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED", "changed History declaration rejected");
+            Check(report, historyBefore.SequenceEqual(historyRenderer.InspectColorHistoryAsync().GetAwaiter().GetResult())
+                && pixelsBefore.AsSpan().SequenceEqual(historyRenderer.ReadColorHistoryAsync("shader-dev-history").GetAwaiter().GetResult()), "rejected History remains unchanged");
+            var kept = service.ApplyColorBackgroundAsync(changed, historyRenderer, historyPlan, passId, validator).GetAwaiter().GetResult();
+            Check(report, kept.Applied && kept.HistoryDisposition == "preserved", "unchanged History reported preserved");
+            Check(report, historyBefore.SequenceEqual(historyRenderer.InspectColorHistoryAsync().GetAwaiter().GetResult())
+                && pixelsBefore.AsSpan().SequenceEqual(historyRenderer.ReadColorHistoryAsync("shader-dev-history").GetAwaiter().GetResult()), "History state and pixels survive replacement");
+            historyRenderer.CaptureCompositionAsync(frame, "scene").GetAwaiter().GetResult();
+            var historyAfterDraw = historyRenderer.InspectColorHistoryAsync().GetAwaiter().GetResult();
+            Check(report, historyAfterDraw.Length == 1 && historyAfterDraw[0].Valid
+                && historyAfterDraw[0].Generation == historyBefore[0].Generation
+                && historyAfterDraw[0].Frames == historyBefore[0].Frames + 1,
+                "next frame advances History without reset");
+        }
+#endif
         var plan = Plan(changed.Color!);
         var result =
 #if SHADER_DEVELOPMENT_WORKER

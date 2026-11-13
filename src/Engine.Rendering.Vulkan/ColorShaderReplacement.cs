@@ -21,14 +21,19 @@ public sealed record ColorShaderReplacementResult(bool Supported,bool Applied,st
     public ulong ScratchAllocationBytes { get; init; }
     public RenderMotionObservation? MotionBefore { get; init; }
     public RenderMotionObservation? MotionAfter { get; init; }
+#if SHADER_DEVELOPMENT_WORKER
+    /// <summary>For an applied replacement, reports whether unchanged History was preserved.</summary>
+    public string? HistoryDisposition { get; init; }
+#endif
     /// <summary>The immutable installed bindings, returned by the same owner command as commit.
     /// Rejected/unsupported replacements publish no plan. No native handles or author callbacks.</summary>
     [JsonIgnore]
     public ColorPipelinePlan? AcceptedBindingPlan { get; init; }
 }
 
-/// <summary>Conservative first replacement scope: one resource-free Color Shader, identical
-/// parameter/Uniform/Pass/resource/Target declarations, no History, reuse or generated geometry.</summary>
+/// <summary>Conservative replacement scope: one resource-free Color Shader, identical
+/// parameter/Uniform/Pass/resource/Target declarations, no reuse or generated geometry.
+/// Development builds can preserve unchanged History while validating the same private suffix.</summary>
 public static class ColorShaderReplacement
 {
     public static ColorShaderReplacementInspection Compare(ColorPipelinePlan accepted,ColorPipelinePlan candidate)
@@ -37,8 +42,10 @@ public static class ColorShaderReplacement
         ColorShaderReplacementInspection Reject(string code)=>new(false,code);
         try
         {
+#if !SHADER_DEVELOPMENT_WORKER
             if(accepted.Histories.Count!=0||candidate.Histories.Count!=0)
                 return Reject("COLOR_SHADER_REPLACEMENT_HISTORY_UNSUPPORTED");
+#endif
             if(accepted.UsesComputeReuse||candidate.UsesComputeReuse||accepted.UsesComputeGeometry||candidate.UsesComputeGeometry
                 ||accepted.UsesMaterialFields||candidate.UsesMaterialFields)
                 return Reject("COLOR_SHADER_REPLACEMENT_STATEFUL_PLAN_UNSUPPORTED");
@@ -334,6 +341,9 @@ public sealed unsafe partial class ForwardRenderer
         return new(true,applied,code,id,_deviceGeneration,preparation,validation,commit,mappedBytes,resources,Resources())
         {ReplayedPasses=replay.Select(p=>p.Id).ToArray(),ValidatedResources=validated,ScratchLogicalBytes=logicalBytes,
             ScratchAllocationBytes=scratchAllocation,MotionBefore=motionBefore,MotionAfter=InspectRenderMotion(),
+#if SHADER_DEVELOPMENT_WORKER
+            HistoryDisposition=applied?(current.Histories.Count==0?"none":"preserved"):null,
+#endif
             AcceptedBindingPlan=applied?acceptedBindingPlan:null};
     }
     private Pipeline CreateReplacementColorPipeline(SpirvAsset asset,PipelineLayout layout)
