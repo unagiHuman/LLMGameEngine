@@ -1,3 +1,5 @@
+2026-11-14：[開発用 Shader Reload](plans/engine-dev-shader-reload-progress.md)。post／限定 Material と cache 復帰の実窓 Present を計測し、3失敗時の旧画像保持を確認。SDK・画像・長期資源などは未確認、統合・公開なし。
+
 2026-11-11：[見た目の部品 区切り1d](plans/engine-visual-parts-stage1d-progress.md)。10秒後の泡History黒化と水平線の暗点を切り分け、公開沿岸部品を調整。近遠画質は未受理。
 
 2026-11-11：[SDK試行時間 区切り2c](plans/engine-sdk-iteration-speed-progress.md)。ゲーム所有Shader cacheを接続、logic変更の全hitとShader変更の各1 miss・出力一致を確認。WebGPU cache総量の自動退役は未実装。次区切りは追加指示後。
