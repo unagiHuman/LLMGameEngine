@@ -29,12 +29,16 @@ public sealed class DevelopmentDelta : IDisposable
     private AssemblyLoadContext? context;
     private Assembly? assembly;
     private bool disposed;
+    private bool quarantined;
     private int generation;
     private readonly object owner = new();
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.CSharp14);
 
-    public Assembly Assembly => assembly ?? throw new ObjectDisposedException(nameof(DevelopmentDelta));
+    public Assembly Assembly
+    {
+        get { EnsureUsable(); return assembly!; }
+    }
     public WeakReference ContextWeakReference { get; }
     public int Generation => generation;
 
@@ -69,7 +73,7 @@ public sealed class DevelopmentDelta : IDisposable
     /// <summary>Prepares a method-only delta or returns the emitted full candidate for a separate ALC swap.</summary>
     public DevelopmentDeltaPreparation Prepare(IReadOnlyDictionary<string, string> sources)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
+        EnsureUsable();
         var candidate = Compile(sources);
         using var image = new MemoryStream(); using var symbols = new MemoryStream();
         var full = candidate.Emit(image, symbols, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb, pdbFilePath: assemblyName + ".pdb"));
@@ -107,12 +111,30 @@ public sealed class DevelopmentDelta : IDisposable
     /// <summary>Applies only the previously prepared method delta after caller validation and quiescence.</summary>
     public void CommitMethod(DevelopmentDeltaPreparation prepared)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
+        EnsureUsable();
         ArgumentNullException.ThrowIfNull(prepared);
         if (!ReferenceEquals(prepared.Owner, owner) || prepared.Classification != "method-body" || prepared.Generation != generation || prepared.MetadataDelta is null || prepared.IlDelta is null || prepared.PdbDelta is null || prepared.Compilation is null || prepared.Baseline is null)
             throw new InvalidOperationException("GAME_DEV_DELTA_STALE");
-        System.Reflection.Metadata.MetadataUpdater.ApplyUpdate(Assembly, prepared.MetadataDelta, prepared.IlDelta, prepared.PdbDelta);
+        // If the runtime throws, the outcome is not a transactional rollback. Do
+        // not let this owner issue further updates to an uncertain generation.
+        quarantined = true;
+        System.Reflection.Metadata.MetadataUpdater.ApplyUpdate(assembly!, prepared.MetadataDelta, prepared.IlDelta, prepared.PdbDelta);
         compilation = prepared.Compilation; baseline = prepared.Baseline; generation++;
+        quarantined = false;
+    }
+
+    /// <summary>
+    /// Quarantines this generation after an exception in updated code. The caller
+    /// must stop invoking all previously obtained instances and delegates, restore
+    /// a separate accepted generation from a checkpoint, and dispose this owner.
+    /// This does not undo side effects or invalidate references already handed out.
+    /// </summary>
+    public void Quarantine() { ObjectDisposedException.ThrowIf(disposed, this); quarantined = true; }
+
+    private void EnsureUsable()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (quarantined) throw new InvalidOperationException("GAME_DEV_DELTA_QUARANTINED");
     }
 
     private CSharpCompilation Compile(IReadOnlyDictionary<string, string> sources)

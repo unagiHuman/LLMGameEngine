@@ -42,12 +42,35 @@ for (int factor = 3; factor <= 7; factor++)
     Require((int)step.Invoke(instance, [2])! == 10 + 2 * factor, "sequential delta");
 }
 var retired = Enumerable.Range(0, 20).Select(i => Retirement.Create(i, original, references)).ToArray();
+var failedGeneration = Retirement.QuarantineAfterException(original, references);
 for (int i = 0; i < 20 && retired.Any(w => w.IsAlive); i++) { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); }
 Require(retired.All(w => !w.IsAlive), "collectible contexts retained");
+for (int i = 0; i < 20 && failedGeneration.IsAlive; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); }
+Require(!failedGeneration.IsAlive, "quarantined context retained");
 Console.WriteLine("DELTA_PROBE_PASS");
 
 static class Retirement
 {
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static WeakReference QuarantineAfterException(string source, string[] references)
+    {
+        using var owner = new DevelopmentDelta("FailedDevDeltaProbe", new Dictionary<string, string> { ["GameRules.cs"] = source }, references);
+        object value = Activator.CreateInstance(owner.Assembly.GetType("Rule")!)!;
+        var step = value.GetType().GetMethod("Step")!;
+        var candidate = owner.Prepare(new Dictionary<string, string> { ["GameRules.cs"] = "public class Rule { public int Value = 10; public int Step(int x) => throw new System.InvalidOperationException(); }" });
+        if (candidate.Classification != "method-body") throw new Exception("throwing delta classification");
+        owner.CommitMethod(candidate);
+        try { _ = step.Invoke(value, [1]); throw new Exception("expected updated code to throw"); }
+        catch (TargetInvocationException e) when (e.InnerException is InvalidOperationException) { owner.Quarantine(); }
+        try { _ = owner.Assembly; throw new Exception("quarantined assembly exposed"); }
+        catch (InvalidOperationException e) when (e.Message == "GAME_DEV_DELTA_QUARANTINED") { }
+        try { _ = owner.Prepare(new Dictionary<string, string> { ["GameRules.cs"] = source }); throw new Exception("quarantined prepare accepted"); }
+        catch (InvalidOperationException e) when (e.Message == "GAME_DEV_DELTA_QUARANTINED") { }
+        try { owner.CommitMethod(candidate); throw new Exception("quarantined commit accepted"); }
+        catch (InvalidOperationException e) when (e.Message == "GAME_DEV_DELTA_QUARANTINED") { }
+        return owner.ContextWeakReference;
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static WeakReference Create(int index, string source, string[] references)
     {
