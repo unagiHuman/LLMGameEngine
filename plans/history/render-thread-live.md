@@ -125,3 +125,6 @@ true NoProfile・Camera599変更、old/newの同seq8／600 Capture RGBA一致・
 - 2026-11-13：[1 frameの費用・区切り5](../engine-frame-cost-progress.md#区切り5-2026-11-13)。表示出力とCPU loopを同じpresent IDで比較。動く共有400・回転400は取得区間で33.3 ms以上が減ったが、静止400系は欠測が多く、1回は計測開始前に失敗。Bは対象数と欠測が異なり件数だけでは判定できない。copy fenceの原因・実際の可視時刻は未確定。指定画像・保守的検査・資源回収・NativeAOT／隔離SDK・C#交換を確認。製品変更・engine統合・公開なし、全frame60 FPS未受理。
 
 - 2026-11-13：[第3回統合 S6](../engine-round3-integration-progress.md#区切り-s6)。frame-costを `37cebf3` まで隔離統合し、保守的証明とfallback、画像・GPU資源・SDK配布経路を確認。静止400系の表示欠測、計測前失敗1回、copy fence原因と全frame60 FPS・画質は未受理。統合・公開結果は共通rootの `artifacts/engine-round3-integration/S6/report.md` を参照。
+
+
+2026-11-13：[開発用Shader Reload 区切り1途中](../engine-dev-shader-reload-progress.md)。既存経路の時間とCoreCLR準備workerを確認。GPU交換・実Present・Material・SDKの完成条件は未完了。

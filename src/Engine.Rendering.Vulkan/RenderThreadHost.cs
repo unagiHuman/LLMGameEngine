@@ -469,6 +469,14 @@ public sealed class RenderThreadRenderer : IDisposable
         string path=Path.GetFullPath(finiteValidationShaderPath);
         return host.Control(Id,r=>r.TryReplaceColorShader(candidate,path));
     }
+    /// <summary>Require the exact pass and product selected by a prepared candidate on the owner thread.</summary>
+    public Task<ColorShaderReplacementResult> TryReplaceColorShaderAsync(ColorPipelinePlan candidate,string finiteValidationShaderPath,string expectedPassId,string expectedShaderKey)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);ArgumentException.ThrowIfNullOrWhiteSpace(finiteValidationShaderPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedPassId);ArgumentException.ThrowIfNullOrWhiteSpace(expectedShaderKey);
+        string path=Path.GetFullPath(finiteValidationShaderPath);
+        return host.Control(Id,r=>r.TryReplaceColorShader(candidate,path,expectedPassId,expectedShaderKey));
+    }
     public Task ValidatePipelineFiniteOutputsAsync(string? shaderPath = null)
         => host.Control(Id, r => { if (shaderPath is null) r.ValidatePipelineFiniteOutputs(); else r.ValidatePipelineFiniteOutputs(shaderPath); return true; });
     public Task<SharedGpuConnection> ConfigureGpuSharingAsync(int consumerProcessId, uint width = 1920, uint height = 1080)

@@ -93,6 +93,17 @@ public sealed unsafe partial class ForwardRenderer
     /// float outputs with only a 16-byte readback. Accepted buffers are read-only throughout;
     /// the new Pipeline and declarations commit together after successful validation.</summary>
     public ColorShaderReplacementResult TryReplaceColorShader(ColorPipelinePlan candidate,string finiteValidationShaderPath)
+        => TryReplaceColorShaderCore(candidate,finiteValidationShaderPath,null,null);
+
+    /// <summary>Additionally require the changed pass and cooked key to match the caller's prepared candidate.
+    /// The check and ordinary validation run together on the GPU owner.</summary>
+    public ColorShaderReplacementResult TryReplaceColorShader(ColorPipelinePlan candidate,string finiteValidationShaderPath,string expectedPassId,string expectedShaderKey)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedPassId);ArgumentException.ThrowIfNullOrWhiteSpace(expectedShaderKey);
+        return TryReplaceColorShaderCore(candidate,finiteValidationShaderPath,expectedPassId,expectedShaderKey);
+    }
+
+    private ColorShaderReplacementResult TryReplaceColorShaderCore(ColorPipelinePlan candidate,string finiteValidationShaderPath,string? expectedPassId,string? expectedShaderKey)
     {
         Own();ArgumentNullException.ThrowIfNull(candidate);ArgumentException.ThrowIfNullOrWhiteSpace(finiteValidationShaderPath);
         var resources=Resources();var motionBefore=InspectRenderMotion();
@@ -101,6 +112,8 @@ public sealed unsafe partial class ForwardRenderer
         if(current is null)return Unsupported("COLOR_SHADER_REPLACEMENT_PLAN_REQUIRED");
         var inspection=ColorShaderReplacement.Compare(current,candidate);
         if(!inspection.Compatible)return Unsupported(inspection.Code,inspection.PassId);
+        if(expectedPassId is not null && (inspection.PassId!=expectedPassId || inspection.CandidateShaderCacheKey!=expectedShaderKey))
+            return Unsupported("COLOR_SHADER_REPLACEMENT_EXPECTED_CANDIDATE_MISMATCH",inspection.PassId);
         string id=inspection.PassId!;
         if(!_pipelineFrameAvailable)return Unsupported("COLOR_SHADER_REPLACEMENT_FRAME_REQUIRED",id);
         // GPU2 owns per-slot Uniform/descriptors and inputs; this first scope uses the

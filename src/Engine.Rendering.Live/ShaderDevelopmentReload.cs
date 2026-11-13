@@ -1,0 +1,192 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+
+namespace Engine.Rendering.Live;
+
+/// <summary>Small CoreCLR-only authoring module. Its code returns one owned typed program, not a renderer or a callback.</summary>
+public interface IShaderDevelopmentModule
+{
+    ShaderProgram BuildShader();
+}
+
+/// <summary>Color is a resource-free post pass. Material prepares an owned material package;
+/// installation is deliberately not implied by preparation.</summary>
+public enum ShaderDevelopmentKind { Color, Material }
+
+/// <summary>Times are nested: Cook includes compiler execution and validation; Compiler is its measured subset.</summary>
+public sealed record ShaderDevelopmentTiming(double CSharpMilliseconds, double ModuleLoadMilliseconds,
+    double AuthoringMilliseconds, double CookMilliseconds, double CompilerMilliseconds, int CompilerStarts,
+    int DiskHits, int MemoryHits, double TotalMilliseconds);
+
+/// <summary>Private prepared data. A successful result has not yet changed the renderer or presented an image.</summary>
+public sealed record ShaderDevelopmentResult(long Sequence, string File, bool Prepared, string? Code,
+    RenderLiveDiagnostic[] Diagnostics, string SourceSha256, ShaderDevelopmentTiming Timing,
+    PostShaderPackage? Color, MaterialShaderPackage? Material, WeakReference? RetiredContext);
+
+/// <summary>CoreCLR development worker. The existing pinned compiler and normal package validation are used;
+/// authoring and Cook never execute on the renderer owner. Callers must keep a valid GPU lock around Cook.
+/// Results are bounded to one active and one queued request. A renderer is changed only through its existing
+/// candidate API; preparation alone never replaces the accepted generation.</summary>
+public sealed class ShaderDevelopmentReload : IDisposable
+{
+    private sealed record Request(long Sequence, TaskCompletionSource<ShaderDevelopmentResult> Completion);
+    private readonly BlockingCollection<Request> requests = new(1);
+    private readonly string file, typeName, root, output, persistent;
+    private readonly ShaderDevelopmentKind kind;
+    private readonly Thread worker;
+    private readonly object stateGate = new();
+    private readonly TaskCompletionSource<bool> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private RenderLiveCompiler? compiler;
+    private long sequence;
+    private int disposed;
+    private bool applying;
+    private ShaderDevelopmentResult? latestPrepared;
+
+    public ShaderDevelopmentReload(string sourceFile, string fullyQualifiedTypeName, string compilerRoot,
+        string outputDirectory, string persistentCacheDirectory, ShaderDevelopmentKind kind)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceFile); ArgumentException.ThrowIfNullOrWhiteSpace(fullyQualifiedTypeName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(compilerRoot); ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(persistentCacheDirectory);
+        if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
+        file = Path.GetFullPath(sourceFile); typeName = fullyQualifiedTypeName; root = Path.GetFullPath(compilerRoot);
+        output = Path.GetFullPath(outputDirectory); persistent = Path.GetFullPath(persistentCacheDirectory); this.kind = kind;
+        worker = new Thread(Work) { IsBackground = true, Name = "Shader development reload" };
+        if (ExecutionContext.IsFlowSuppressed()) worker.Start(); else { using (ExecutionContext.SuppressFlow()) worker.Start(); }
+    }
+
+    /// <summary>Completes after the worker has verified the fixed compiler. A failed warmup is observable.</summary>
+    public Task Ready => ready.Task;
+
+    /// <summary>Queue one saved source file. The declared file path cannot be changed after construction.</summary>
+    public Task<ShaderDevelopmentResult> RequestAsync(string changedFile)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(changedFile);
+        if (!StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(changedFile), file))
+            throw new ArgumentException("SHADER_DEV_SOURCE_NOT_DECLARED: request the configured source file.", nameof(changedFile));
+        lock (stateGate)
+        {
+            ObjectDisposedException.ThrowIf(disposed != 0, this);
+            if (!ready.Task.IsCompleted) throw new InvalidOperationException("SHADER_DEV_NOT_READY: await Ready before requesting.");
+            ready.Task.GetAwaiter().GetResult();
+            if (applying) throw new InvalidOperationException("SHADER_DEV_BUSY: an apply is in progress.");
+            long id = checked(sequence + 1);
+            var promise = new TaskCompletionSource<ShaderDevelopmentResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!requests.TryAdd(new(id, promise))) throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
+            sequence = id; latestPrepared = null; return promise.Task;
+        }
+    }
+
+    /// <summary>Install a prepared Color plan through the existing GPU-owner candidate validation.
+    /// Unsupported bindings and resource changes retain the accepted pipeline and return its diagnostic.
+    /// This operation does not claim a Present; the host must observe the first Present separately.</summary>
+    public async Task<ColorShaderReplacementResult> ApplyColorAsync(ShaderDevelopmentResult prepared,
+        RenderThreadRenderer renderer, ColorPipelinePlan candidate, string passId, string finiteValidationShaderPath)
+    {
+        ArgumentNullException.ThrowIfNull(prepared); ArgumentNullException.ThrowIfNull(renderer); ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentException.ThrowIfNullOrWhiteSpace(passId);
+        if (!prepared.Prepared || prepared.Color is null || kind != ShaderDevelopmentKind.Color)
+            throw new InvalidOperationException("SHADER_DEV_COLOR_NOT_PREPARED");
+        lock (stateGate)
+        {
+            ObjectDisposedException.ThrowIf(disposed != 0, this);
+            if (applying || prepared.Sequence != sequence || !ReferenceEquals(prepared, latestPrepared))
+                throw new InvalidOperationException("SHADER_DEV_SOURCE_CHANGED: prepare the latest saved source before applying.");
+            applying = true;
+        }
+        try
+        {
+            // Keep the source immutable from the comparison through the owner command.
+            using var sourceLock = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (compiler is null || !compiler.MatchesCurrentSources(prepared.SourceSha256))
+                throw new InvalidOperationException("SHADER_DEV_SOURCE_CHANGED: prepare the latest saved source before applying.");
+            if (!candidate.Inspect().Any(p => p.Id == passId && p.ShaderCacheKey == prepared.Color.Manifest.CacheKey))
+                throw new InvalidOperationException("SHADER_DEV_CANDIDATE_MISMATCH: plan must contain this prepared shader at the selected pass.");
+            return await renderer.TryReplaceColorShaderAsync(candidate, finiteValidationShaderPath, passId, prepared.Color.Manifest.CacheKey).ConfigureAwait(false);
+        }
+        finally { lock (stateGate) { applying = false; Monitor.PulseAll(stateGate); } }
+    }
+
+    private void Work()
+    {
+        try
+        {
+            using var live = new RenderLiveCompiler([file], typeName, typeof(IShaderDevelopmentModule));
+            using var cooker = new ShaderDevelopmentCooker(root, output, persistent, ShaderCookReflectionEncoding.CompilerJson,
+                null, ShaderCookProfile.Iteration);
+            compiler = live;
+            cooker.PrepareCompilerForDevelopment();
+            ready.TrySetResult(true);
+            foreach (var request in requests.GetConsumingEnumerable())
+            {
+                try
+                {
+                    var result = Prepare(live, cooker, request.Sequence);
+                    lock (stateGate) { if (request.Sequence == sequence) latestPrepared = result; }
+                    request.Completion.TrySetResult(result);
+                }
+                catch (Exception error) { request.Completion.TrySetException(error); }
+            }
+        }
+        catch (Exception error)
+        {
+            requests.CompleteAdding();
+            ready.TrySetException(error);
+            while (requests.TryTake(out var pending)) pending.Completion.TrySetException(error);
+        }
+        finally { compiler = null; }
+    }
+
+    private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, long id)
+    {
+        var all = Stopwatch.StartNew(); var compile = live.Compile("shader-dev-" + id);
+        double authorMs = 0, cookMs = 0; int starts = cooker.CompilerStarts, disk = cooker.PersistentCacheHits, memory = cooker.CacheHits;
+        double compilerMs = cooker.CompilerMilliseconds; WeakReference? retired = compile.RejectedLoadContext;
+        ShaderDevelopmentTiming Timing() => new(compile.CompileMilliseconds, compile.InstantiationMilliseconds,
+            authorMs, cookMs, cooker.CompilerMilliseconds - compilerMs, cooker.CompilerStarts - starts,
+            cooker.PersistentCacheHits - disk, cooker.CacheHits - memory, all.Elapsed.TotalMilliseconds);
+        if (!compile.Succeeded || compile.Candidate is null)
+            return new(id, file, false, "SHADER_DEV_CSHARP_FAILED", compile.Diagnostics, compile.SourceSha256, Timing(), null, null, retired);
+        using var candidate = compile.Candidate; retired = candidate.LoadContextWeakReference;
+        Stopwatch? cookClock = null;
+        try
+        {
+            var stage = Stopwatch.StartNew(); var shader = candidate.RequireModule<IShaderDevelopmentModule>().BuildShader()
+                ?? throw new InvalidOperationException("SHADER_DEV_PROGRAM_REQUIRED");
+            authorMs = stage.Elapsed.TotalMilliseconds; stage.Restart(); cookClock = stage;
+            cooker.BeginJob();
+            PostShaderPackage? color = null; MaterialShaderPackage? material = null;
+            if (kind == ShaderDevelopmentKind.Color) color = cooker.Cook(shader, RenderShaderKind.Color).Package;
+            else material = cooker.CookMaterial(shader).Package;
+            cookMs = stage.Elapsed.TotalMilliseconds;
+            return new(id, file, true, null, compile.Diagnostics, compile.SourceSha256, Timing(), color, material, retired);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+        {
+            if (cookClock is not null) cookMs = cookClock.Elapsed.TotalMilliseconds;
+            var trace = new StackTrace(error, true); var location = trace.GetFrames()?.FirstOrDefault(f =>
+                f.GetFileName() is { } source && StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(source), file));
+            var shader = (error as ShaderBuildException)?.Diagnostic;
+            var diagnostic = new RenderLiveDiagnostic(shader?.Code ?? "SHADER_DEV_PREPARE_FAILED", "Error",
+                shader?.NodeId is { } node ? error.Message + " (node " + node + ")" : error.Message,
+                shader?.Source?.File ?? location?.GetFileName() ?? file,
+                shader?.Source?.Line ?? location?.GetFileLineNumber() ?? 0,
+                shader?.Source?.Column ?? location?.GetFileColumnNumber() ?? 0);
+            return new(id, file, false, diagnostic.Code, [.. compile.Diagnostics, diagnostic], compile.SourceSha256, Timing(), null, null, retired);
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (stateGate)
+        {
+            if (disposed != 0) return;
+            disposed = 1;
+            while (applying) Monitor.Wait(stateGate);
+            requests.CompleteAdding();
+        }
+        worker.Join(); requests.Dispose();
+    }
+}

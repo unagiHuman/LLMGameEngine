@@ -77,6 +77,26 @@ public sealed partial class RenderLiveCompiler : IDisposable
     /// <summary>Returns a fully emitted and instantiated private candidate. Compile failures never mutate previously returned candidates.</summary>
     public RenderLiveCompilationResult Compile(string buildIdentity) => Compile(buildIdentity, requireBackgroundHandoff: false);
 
+    // A ready candidate can wait while the author saves again. Re-read and hash the
+    // same bounded inputs immediately before installation; file timestamps are not proof.
+    internal bool MatchesCurrentSources(string expected)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            int total = 0;
+            var input = sourcePaths.Select(path =>
+            {
+                var source = ReadSource(path);
+                total = checked(total + source.Bytes.Length);
+                if (total > MaximumTotalSourceBytes)
+                    throw new SourceException("LIVE_SOURCE_TOTAL_SIZE", path, "All source files together must be at most 16MiB.");
+                return source;
+            }).ToArray();
+            return StringComparer.Ordinal.Equals(SourceHash(input), expected);
+        }
+    }
+
     /// <summary>When required, inspect the shared background marker before executing a module constructor.
     /// An unmarked entry retains its successful emission and returns LIVE_BACKGROUND_HANDOFF_NOT_DECLARED;
     /// callers may explicitly retry normal authoring on Main with the same cached emission.</summary>
