@@ -115,3 +115,19 @@ S1 の報告（`artifacts/engine-round3-integration/S1/report.md`、`origin/engi
 5. **報告：** `artifacts/engine-round3-integration/S6/report.md`（日本語）。最後のメッセージは `artifacts/engine-round3-integration-last-message-S6.md` に、日本語で、最後にだけ書く。Backlog に足すもの：静止 400 系の表示の取りこぼしは未確認、copy fence の待ちの原因は未確定、全 frame の 60 FPS は未達。**ここで止まる。**
 
 同時に別の Codex が `artifacts/worktrees/engine-iteration` で `codex/cache-oversize-diagnostic` を作っている。そこへは書かない。GPU を開く処理・SDK の export・重い Build・NativeAOT の Build・一括の確認は `gpu.lock` を取ってから行う。
+
+## 区切り S7：自作 Cook の cache 超過の案内と `-Dotnet` の伝播を入れて公開する（2026-11-13、Claude の指示）
+
+`plans/engine-cache-oversize-diagnostic-workorder.md` の区切り 1 の報告（`artifacts/engine-cache-oversize-diagnostic/stage1/report.md`）を受け入れた。`codex/cache-oversize-diagnostic` の **`62c276b` まで**を入れる。**S6 の公開が終わってから始める**（基点は S6 の後の `origin/engine`）。
+
+1. `origin/engine` を fetch し、先端を記録する（S6 の merge commit のはず。S6 の last message `artifacts/engine-round3-integration-last-message-S6.md` が無い、または S6 が engine に入っていない場合は始めずに止めて報告する）。新しい隔離 worktree（`artifacts/worktrees/engine-round5`）で、`origin/engine` から短命の branch `codex/round11-integration` を作り、`62c276b` を `--no-ff` で merge する。`codex/60fps-default` は入れない。
+2. **確認（直結する範囲。報告の「統合時は」の項目）：**
+   - `node eng/api-discovery-inventory.cjs verify`、`eng/verify-sdk-entry-doc-codes.ps1`、文書の大きさの検査
+   - 統合した source から隔離した SDK を出す
+   - その SDK で：B のコピー（`games/release-b1-standard`、書いてよい）で DeviceBudget の予算の選択、明示 1 MiB の warning が 1 回、2 MiB の disk hit。`custom-cook-diagnostics` の作例。host を外部で探せない環境での `release-game.ps1 -Dotnet` の成功と、誤った path の `DISTRIBUTION_DOTNET_INVALID`。
+   - 新しいゲームの既定画像 `0f9dafa5…`、`dev-game.ps1` の C# 交換を 1 回、tidal-cove の既定画像 `d66bb2fa…`
+3. **engine へ入れて公開：** `engine` へ `--no-ff` で merge し、push する（`engine` だけ）。新しい隔離 detached worktree（`artifacts/worktrees/engine-round5-publish`）から `pwsh -NoProfile -File eng/publish-engine-sdk.ps1` で公開する。`current.json`・manifest・`origin/engine` の commit の一致を確かめる。公開した SDK で短いパスに新しいゲームを作り、`release-game.ps1` を `-Dotnet` 付きで 1 回。
+4. **文書：** `plans/` の進捗と `plans/history/build-sdk.md`、`AGENTS.md` の「現在地」の Build／SDK の行。未 commit の作業指示書（`plans/engine-cache-oversize-diagnostic-workorder.md`、この文書の追記）を main checkout から写して commit してよい。
+5. **報告：** `artifacts/engine-round3-integration/S7/report.md`（日本語）。最後のメッセージは `artifacts/engine-round3-integration-last-message-S7.md` に、日本語で、最後にだけ書く。Backlog に足すもの：process で 1 回の通知のため、最初の通知の後の別製品・別上限は通知されない、`VulkanRenderAuthoring.Compile` 側の超過の独立確認と別 AssemblyLoadContext は未実施。**ここで止まる。**
+
+同時に別の Codex が B-1 の再生を**測定**している（`games/b1-replay2-*`）。そこへは書かない。GPU を開く処理・SDK の export・重い Build・NativeAOT の Build・一括の確認は `gpu.lock` を取ってから行う。

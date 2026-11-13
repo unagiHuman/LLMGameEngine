@@ -26,6 +26,10 @@ Claudeの受理判断により `codex/frame-cost` の `37cebf3` までを隔離�
 
 参考の単回測定は動く共有400が平均16.69／p95 19.02 ms（直前CPU 25.87%）、動くBが31.87／38.76 ms（23.49%）。どちらもGPU lock保持で、測定時に自分のBuildを重ねていない。値は参考であり、基点との比較や性能判定には使わない。
 
+## 区切り S7
+
+`codex/cache-oversize-diagnostic` の `62c276b` までを S6 公開後の engine へ隔離統合。自作 Cook の既存 process 一回の cache 超過通知を authoring 結果でも受け取れるようにし、配布時の明示 `-Dotnet` を後続検証へ伝える。cache・Shader guard・receipt・文書容量の既存上限を維持する。統合・検証・公開の結果と残件は共通 root の `artifacts/engine-round3-integration/S7/report.md` を参照。
+
 ## Backlog
 
 - skeleton のプロセス交換中に届く入力は失われる。
@@ -44,3 +48,5 @@ Claudeの受理判断により `codex/frame-cost` の `37cebf3` までを隔離�
 - 標準検証の資源証拠は起動した process の engine Forward renderer／presenter に限る。
 - 静止共有400・静止回転400の表示時刻は欠測が多く、取りこぼしは未確認。静止共有400の基点1回は計測開始前に失敗した。
 - copy fenceの長い待ちの原因は未確定。全frameの60 FPSと画質は未受理。
+- cache 超過の通知は process で一度のため、最初の通知の後の別製品・別上限は通知されない。
+- `VulkanRenderAuthoring.Compile` の超過を独立に起こす確認と、別 AssemblyLoadContext を跨ぐ確認は未実施。
