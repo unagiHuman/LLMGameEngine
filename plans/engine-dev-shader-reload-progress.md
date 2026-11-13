@@ -1,5 +1,13 @@
 # 開発用 Shader Reload
 
+## 2026-11-14 第5セッション
+
+限定Materialの4 entryを固定版の常駐workerで並列compileし、検査を維持して実窓の保存から初Presentまでを5回測定した。前回1172.509／1099.595／1128.717／1153.196／1144.559 msに対し、最終コードでは1191.597／956.188／837.007／884.818／916.101 ms。全回新規compiler起動0、disk hit 0。最初の1回は1秒を超えており、一般Materialや全条件での達成ではない。各工程・CPU・process・lockと先行測定は共通rootの `artifacts/engine-dev-shader-reload/stage1/report.md` に保持。
+
+指定の既定skeleton・tidal-cove画像hashは一致。限定Material交換後の1920×1080 RGBAは通常Cookと全byte一致。固定probeを用いた同一2版交互20交換ではGPU live 97／3,417,008 byte、退役ALC 0を維持し、GC後managed heapは初期形成後の3〜20回目が一定。開発時に限る構文木再利用と固定長の送信履歴を追加し、構文解析と履歴の等価性も確認。任意source列や長時間の受入ではない。
+
+新しい浅いBコピーの変更していないShaderは、通常Cookで1,177,884 byte、同一IRを開発workerで再compileして準備まで1138.961 ms。BのHistory・状態付き資源は現行の交換APIの対象外で、Bの実窓交換・初Presentは未達。拒否条件は維持する。隔離SDKのfull verification・API／診断検索・GPU作例と、最終SDKからのNativeAOT製品Build・開発部品の代表的混入検査は成功。dev-game／skeleton／独自hostへの接続計画は報告に記載し、実装は後続。engineへのmerge・push・公開なし、区切り1の正式受入ではない。
+
 2026-11-14：前回の常駐Slang実験の単一post reflectionを既存CLI製品と比較し、entry point使用状況一覧以外のJSON一致と、API reflectionを用いた既存package検査の成功を確認。常駐worker・60秒timeout維持を含む統合は未実装で、GPU・実Present・SDK確認は未実施。詳細と原本は共通rootの報告を参照。
 
 2026-11-13、区切り1の途中。`codex/dev-shader-reload`、基点 `1b7f987`。実施条件と生ログは共通rootの `artifacts/engine-dev-shader-reload/stage1/report.md` を参照する。**区切り1は未完了であり、製品への統合・公開はしていない。**

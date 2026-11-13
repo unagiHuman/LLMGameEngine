@@ -1,4 +1,4 @@
-2026-11-14：[開発用 Shader Reload](plans/engine-dev-shader-reload-progress.md)。post／限定 Material と cache 復帰の実窓 Present を計測し、3失敗時の旧画像保持を確認。SDK・画像・長期資源などは未確認、統合・公開なし。
+2026-11-14：[開発用 Shader Reload](plans/engine-dev-shader-reload-progress.md#2026-11-14-第5セッション)。限定Material並列化・実窓5回、画像・20交換・隔離SDK／NativeAOTを確認。Bの状態付き資源の実窓交換は未達、正式受入・統合・公開なし。
 
 2026-11-11：[見た目の部品 区切り1d](plans/engine-visual-parts-stage1d-progress.md)。10秒後の泡History黒化と水平線の暗点を切り分け、公開沿岸部品を調整。近遠画質は未受理。
 
