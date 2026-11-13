@@ -6,8 +6,8 @@
 
 | 段 | 対象 | 受理と fallback |
 |---|---|---|
-| 1 | 宣言・signature・layout を変えない対応済み method body | Reload Alpha の固定 Roslyn と `MetadataUpdater` の差分発行・適用方式を使う。差分生成できない変更は段2へ。Compile error は候補を拒否し旧版を動かす。 |
-| 2 | logic assembly の型・field・signature 等の変更 | Live の collectible ALC ごとの候補生成・共有依存の identity 検査を使う。候補に `GameShell.Save` の状態を厳密に `Load` させ、検査成功時のみ frame 境界で logic を切り替える。互換でない保存・型検査・候補例外は旧版を保持し、段3または明示 reset を案内する。 |
+| 1 | 宣言・signature・layout を変えない対応済み method body | Reload Alpha の固定 Roslyn と `MetadataUpdater` の差分発行・適用方式を使う。別 owner の候補に delta を当ててから検査し、旧 owner は最初の Present まで維持する。Compile error は候補を拒否し旧版を動かす。 |
+| 2 | 対応済みの logic assembly の型・field 等の変更 | collectible ALC ごとの候補生成を使う。候補に `GameShell.Save` の状態を厳密に `Load` させ、検査成功時のみ frame 境界で logic を切り替える。互換でない保存・型検査・候補例外は旧版を保持する。 |
 | 3 | host・build 設定、旧単一 assembly の skeleton、段2で安全に移せない状態 | 現在の候補 process の Build／Save／Load／最初の Present／旧 process 退役を使用する。既存 game を新方式に暗黙変換しない。 |
 
 logic の境界は、host が所有する安定した Input・SceneDraw・HUD・Inspect・保存の契約と engine assembly を共有し、作者型・delegate・反射 object を世代間の共有 cache に残さない。GPU renderer、window、presenter、device、資源と History は host が所有し、段1・2で作り直さない。Physics は旧状態を壊さない候補に復元してから作者状態と一緒に採用する。Tick、以前の入力、未消費の edge、Rules.State と Physics を現行の hash・1 MiB・strict JSON・version の検査のまま扱う。保存 format を変更する場合は旧 reader／旧保存との互換と rejection を別途確認する。
@@ -16,11 +16,11 @@ logic の境界は、host が所有する安定した Input・SceneDraw・HUD・
 
 ### 適用後の例外の扱い
 
-任意の method body を事前実行した成功だけでは、将来の入力や外部副作用まで安全と証明できない。段1は、変更対象と呼出し先を含めて例外・副作用を生じないと検査できる限定範囲、および事前検査に成功した場合に限る。検査できない場合は完全候補を段2へ送り、状態の独立候補が成立しなければ段3へ送る。この限定範囲を検査する実装はまだないため、現時点では既定 skeleton で段1を選択してはならない。
+任意の method body を事前実行した成功だけでは、将来の入力や外部副作用まで安全と証明できない。現実装の同一 process は、既定 `GameRules` の `Hud` の文字列リテラル変更と、`StateData` にある public な `int`・`long`・`float`・`double`・`bool` の自動 property／field の変更だけに限定する。残りの宣言と method は既定 template と構文上同等でなければならず、追加 source、独自 method・副作用・独自 accessor・属性やその他の変更は段3へ送る。これは一般の method body、型、signature の変更への対応ではない。Compile error は診断付きで拒否し、型検査・Load・候補 frame 準備の例外も旧 owner を保持する。
 
 適用を開始した後に `ApplyUpdate` 自体が例外を返した場合、結果が旧版に戻ったとは仮定せず、その世代を隔離する。適用成功後の実行時例外でも同じ世代の使用を止め、事前に別 owner として保持した旧 logic と安全な checkpoint へ戻す。既に外へ渡した instance／delegate は API 側から無効化できず、外部副作用も取り消せないため、呼出しの停止と副作用境界の隔離が host の受入前提である。これらが成立しない場合は段1を実行しない。単に例外を catch して更新済み instance を旧版として続行しない。`DevelopmentDelta.Quarantine` はその owner の以後の取得・準備・適用を拒否する補助であり、旧版復元や参照の無効化を実装するものではない。
 
-更新の準備中も旧 host は window の input を受け取り、fixed tick 境界で pending edge を消費する。採用時は同期点で保存した pending／held／previous を候補へ一度だけ渡す。入力の固定長 queue を設ける場合は満杯時に黙って捨てず、更新を拒否して旧 host で消費を続ける。段3の既存 process 交換時の入力欠落は、別途双方の window 間で安全な引継ぎが実装・検証されるまで既知の制限として残し、解消済みとしない。
+更新の準備中も旧 host は window の input を受け取り、fixed tick 境界で pending edge を消費する。採用時は同期点で保存した pending／held／previous を候補へ一度だけ渡す。開発 host は Win32 message を一件ずつ dispatch し、4096件の入力 queue に押下と解放を順に残す。queue が満杯の間は残りの message を OS 側に残し、tick で空きができてから再開する。標準 skeleton の keyboard／mouse 操作が対象で、window-script／smoke session は段3へ送る。段3の既存 process 交換時の入力欠落は、別途双方の window 間で安全な引継ぎが実装・検証されるまで既知の制限として残す。
 
 各更新は、選択した段、分類理由、source identity、compile／検査／状態移送／切替／最初の Present の区間と結果、file・行付き compiler diagnostics、旧版保持の結果を JSON で返す。計測は file 保存から新しい revision による最初の実 Present までで、capture 完了や process 開始時刻を代用しない。失敗や目標未達の原本を保持し、成功するまで測り直して置き換えない。
 
