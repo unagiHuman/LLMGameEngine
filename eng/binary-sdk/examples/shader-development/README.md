@@ -49,7 +49,7 @@ var result = await service.ApplyColorBackgroundAsync(prepared, renderer, candida
 Console.WriteLine(result.HistoryDisposition);
 ```
 
-This helper validates the complete declaration and rejects unsupported changes; it does not recreate changed resources. The private replay supports the documented resource kinds and a bounded downstream suffix. Inspect a rejection code with `find-api.ps1 -Code COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED` and use a complete candidate reload or restart where required.
+This helper validates the complete declaration and rejects unsupported changes; it does not recreate changed resources. The private replay supports the documented resource kinds and at most eight replay steps including the changed pass, with a 256 MiB scratch budget. `COLOR_SHADER_REPLACEMENT_DOWNSTREAM_UNSUPPORTED` includes an unsupported step or a suffix exceeding that limit. Inspect a rejection code with `find-api.ps1 -Code COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED` and use a complete candidate reload or restart where required.
 
 If an authoring function returns a `RenderShaderDefinition`, a development module can capture just that declaration without cooking an entire plan:
 
