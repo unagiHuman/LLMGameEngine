@@ -98,7 +98,11 @@ public sealed unsafe partial class ForwardRenderer
         var range=new PushConstantRange(ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters));var pl=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=1,PSetLayouts=&dsl,PushConstantRangeCount=1,PPushConstantRanges=&range};
         Check(CreateBudgetPipelineLayout(_device,in pl,null,out var layout),"CreateSampledColorLayout");Created();_colorLayouts.Add(step.Id,layout);return dsl;}
     }
-    private void WriteColorSampleDescriptors(EffectStep step,DescriptorSet set)
+    private void WriteColorSampleDescriptors(EffectStep step,DescriptorSet set
+#if SHADER_DEVELOPMENT_WORKER
+        ,IReadOnlyDictionary<string,NativeBuffer>? privateBuffers=null
+#endif
+        )
     {
         if(step.Custom?.Samples.Count is not >0)return;
         bool cube=RenderCubeSampling.RequiresCube(step.Custom.Shader!.Program);int resources=step.Custom.Shader.Program.Resources.Length,identityExtra=RenderIdentitySampling.DescriptorCount(step.Custom.Shader.Program),shadowExtra=RenderShadowSampling.RequiresCascades(step.Custom.Shader.Program)?3:0,count=resources+(step.Custom.ReadsMotion?1:0)+identityExtra+shadowExtra+(cube?1:0);
@@ -110,7 +114,11 @@ public sealed unsafe partial class ForwardRenderer
             if(binding.ShadowProducer is not null)
             {var maps=GenericShadowImages(binding);images[i]=new(){ImageView=maps[0].View,ImageLayout=ImageLayout.DepthStencilReadOnlyOptimal};writes[i].DescriptorType=DescriptorType.SampledImage;writes[i].PImageInfo=&images[i];}
             else if(RenderSurfaceSampling.IsStorageSample(binding.Kind))
-            { var buffer=_pipelineBuffers[binding.Resource];buffers[i]=new(buffer.Handle,0,buffer.Bytes);writes[i].DescriptorType=DescriptorType.StorageBuffer;writes[i].PBufferInfo=&buffers[i]; }
+            { var buffer=_pipelineBuffers[binding.Resource];
+#if SHADER_DEVELOPMENT_WORKER
+                if(privateBuffers is not null&&privateBuffers.TryGetValue(binding.Resource,out var replacement))buffer=replacement;
+#endif
+                buffers[i]=new(buffer.Handle,0,buffer.Bytes);writes[i].DescriptorType=DescriptorType.StorageBuffer;writes[i].PBufferInfo=&buffers[i]; }
             else
             { var image=binding.ImageProducer?.ForwardTemporalAttachment is {} temporal?TransparentTemporalImage(temporal):binding.ImageProducer?.DeferredAttachment is {} attachment?DeferredAttachmentImage(attachment):binding.Kind is "depth2D" or RenderIdentitySampling.Kind?PipelineDepthResource(binding.Resource):binding.Kind==RenderMotionSampling.Kind?PipelineObjectIds:RenderSurfaceSampling.IsSurfaceResource(binding.Kind)?_surfaceData??throw new RenderContractException("SURFACE_DATA_NOT_CONFIGURED"):_authoredImages.GetValueOrDefault(binding.Resource)??_colorSampleImages[binding.Resource];images[i]=new(){ImageView=image.View,ImageLayout=binding.Kind is "depth2D" or RenderIdentitySampling.Kind?ImageLayout.DepthStencilReadOnlyOptimal:ImageLayout.ShaderReadOnlyOptimal};writes[i].DescriptorType=DescriptorType.SampledImage;writes[i].PImageInfo=&images[i]; }
         }

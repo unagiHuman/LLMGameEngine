@@ -156,14 +156,17 @@ internal static class ShaderDevelopmentGpuChecks
                 var pass = builder.Shader("sampled", builder.SceneColor, package,
                     samples: new Dictionary<string,ColorSampleBinding>{{"previous",ColorSampleBinding.History(history,TextureFilter.Nearest)},
                         {"image",ColorSampleBinding.Texture(new Texture2DAsset(1,1,[64,128,192,255]))},{"depth",ColorSampleBinding.Depth()}});
+                var downstream = builder.Shader("sampled-suffix", pass, sampledFirst.Color!,
+                    samples: new Dictionary<string,ColorSampleBinding>{{"previous",ColorSampleBinding.Color(pass,TextureFilter.Nearest)},
+                        {"image",ColorSampleBinding.Texture(new Texture2DAsset(1,1,[64,128,192,255]))},{"depth",ColorSampleBinding.Depth()}});
                 builder.StoreHistory(history, builder.SceneColor);
-                return target.Compile(pass, RenderTargetProfile.WindowsLight,
+                return target.Compile(downstream, RenderTargetProfile.WindowsLight,
                     new RenderDeviceCapabilities("declared probe", "1.3", true, true, true, true, true,
                         8, 128u * 1024 * 1024, 1024, 256, "D32_SFLOAT", false),
                     [new RenderRequirement("geometry", true, ["forward-v1"])]);
             }
             var sampledPlan = SamplePlan(sampledFirst.Color!);
-            string sampledId = sampledPlan.Inspect().Single(p => p.ShaderCacheKey == sampledFirst.Color!.Manifest.CacheKey).Id;
+            string sampledId = sampledPlan.Inspect().First(p => p.ShaderCacheKey == sampledFirst.Color!.Manifest.CacheKey).Id;
             using var sampledRenderer = host.CreateRendererAsync(new RenderThreadRendererDescriptor(paths, settings, effects with { ColorPipeline = sampledPlan })).GetAwaiter().GetResult();
             sampledRenderer.CaptureCompositionAsync(frame, "scene").GetAwaiter().GetResult();
             sampledRenderer.ValidatePipelineFiniteOutputsAsync(validator).GetAwaiter().GetResult();
@@ -180,7 +183,8 @@ internal static class ShaderDevelopmentGpuChecks
             control.CaptureCompositionAsync(frame, "scene").GetAwaiter().GetResult();
             var expectedSampled = control.CaptureCompositionAsync(frame, "scene").GetAwaiter().GetResult();
             var actualSampled = sampledRenderer.CaptureCompositionAsync(frame, "scene").GetAwaiter().GetResult();
-            Check(report, actualSampled.ColorRgba.AsSpan().SequenceEqual(expectedSampled.ColorRgba), "History, texture and depth sampling swap matches independent candidate drawing");
+            Check(report, sampledApplied.ReplayedPasses.Contains("user-sampled-suffix")
+                && actualSampled.ColorRgba.AsSpan().SequenceEqual(expectedSampled.ColorRgba), "History, texture and depth sampling with authored suffix matches independent candidate drawing");
         }
 #endif
         var plan = Plan(changed.Color!);

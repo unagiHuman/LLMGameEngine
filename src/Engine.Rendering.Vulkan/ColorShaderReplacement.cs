@@ -75,12 +75,19 @@ public static class ColorShaderReplacement
 #endif
             if(!Simple(before)||!Simple(after))return Reject("COLOR_SHADER_REPLACEMENT_RESOURCE_OR_VIEW_UNSUPPORTED");
             int changed=accepted.Passes.ToList().FindIndex(p=>p.Id==before.Id);
+#if SHADER_DEVELOPMENT_WORKER
+            if(accepted.Passes.Skip(changed+1).Any(p=>p.Kind=="shader"?!Simple(p):
+                p.Kind is not("bloom" or "tone" or "fxaa" or "copy")||p.Shader is not null||p.ComputePair is not null||p.Samples.Count!=0))
+#else
             if(accepted.Passes.Skip(changed+1).Any(p=>p.Kind is not("bloom" or "tone" or "fxaa" or "copy")
                 ||p.Shader is not null||p.ComputePair is not null||p.Samples.Count!=0))
+#endif
                 return Reject("COLOR_SHADER_REPLACEMENT_DOWNSTREAM_UNSUPPORTED");
             if(before.Shader.Manifest.BindingAbi!=after.Shader.Manifest.BindingAbi
                 ||!before.Shader.Program.Parameters.SequenceEqual(after.Shader.Program.Parameters)
+#if SHADER_DEVELOPMENT_WORKER
                 ||!before.Shader.Program.Resources.SequenceEqual(after.Shader.Program.Resources)
+#endif
                 ||before.Shader.Program.Stage!=after.Shader.Program.Stage
                 ||before.Shader.Program.OutputSemantic!=after.Shader.Program.OutputSemantic)
                 return Reject("COLOR_SHADER_REPLACEMENT_PARAMETER_CONTRACT_CHANGED");
@@ -148,6 +155,10 @@ public sealed unsafe partial class ForwardRenderer
         // never prepares, writes, resets or commits Motion state.
         if(UsesTransparentTemporal||_neuralModel is not null)
             return Unsupported("COLOR_SHADER_REPLACEMENT_MOTION_UNSUPPORTED",id);
+#if SHADER_DEVELOPMENT_WORKER
+        if(UsesFsr1Upscale||UsesNisUpscale)
+            return Unsupported("COLOR_SHADER_REPLACEMENT_SPATIAL_UPSCALE_UNSUPPORTED",id);
+#endif
         if(_transientBufferIds.Count!=0||_inlineTransientValidationIds.Count!=0)
             return Unsupported("COLOR_SHADER_REPLACEMENT_TRANSIENT_UNSUPPORTED",id);
         if(_finiteValidationPipeline.Handle==0||_finiteValidationDescriptorLayout.Handle==0)
@@ -159,12 +170,19 @@ public sealed unsafe partial class ForwardRenderer
         int stepIndex=_effectSteps.FindIndex(p=>p.Id==id);
         if(stepIndex<0)return Unsupported("COLOR_SHADER_REPLACEMENT_EFFECT_REQUIRED",id);
         var replay=_effectSteps.Skip(stepIndex).ToArray();
+#if SHADER_DEVELOPMENT_WORKER
+        if(replay.Length>8||replay[0].Mode!=6||replay.Skip(1).Any(p=>p.Mode is not(1 or 2 or 3 or 4 or 5 or 6 or 7)
+            ||p.Mode==6&&p.Custom?.Shader is null))
+#else
         if(replay.Length>8||replay[0].Mode!=6||replay.Skip(1).Any(p=>p.Mode is not(1 or 2 or 3 or 4 or 5 or 7)
             ||p.Custom?.Shader is not null||p.Custom?.Samples.Count>0))
+#endif
             return Unsupported("COLOR_SHADER_REPLACEMENT_DOWNSTREAM_UNSUPPORTED",id);
 #if SHADER_DEVELOPMENT_WORKER
-        if(old.Samples.Values.Any(s=>RenderSurfaceSampling.IsStorageSample(s.Kind)&&replay.Any(p=>p.Output==s.Resource)))
-            return Unsupported("COLOR_SHADER_REPLACEMENT_SAMPLE_ALIAS_UNSUPPORTED",id);
+        for(int i=0;i<replay.Length;i++)
+            if(replay[i].Custom?.Samples.Values.Any(s=>RenderSurfaceSampling.IsStorageSample(s.Kind)
+                &&replay.Skip(i).Any(p=>p.Output==s.Resource))==true)
+                return Unsupported("COLOR_SHADER_REPLACEMENT_SAMPLE_ALIAS_UNSUPPORTED",id);
 #endif
         // Resource-free Color passes and these built-ins consume/write one Render Float4.
         // Scale uses an Output Float4 and packing writes uint32, never a float tensor.
@@ -234,7 +252,7 @@ public sealed unsafe partial class ForwardRenderer
             uint dispatchCount=checked((uint)replay.Count(p=>p.Mode!=7));
             uint extraImages=0,extraBuffers=0;
 #if SHADER_DEVELOPMENT_WORKER
-            foreach(var sample in old.Samples.Values)
+            foreach(var sample in replay.Where(p=>p.Custom?.Shader is not null).SelectMany(p=>p.Custom!.Samples.Values))
                 if(RenderSurfaceSampling.IsStorageSample(sample.Kind))extraBuffers++;else extraImages++;
 #endif
             var sizes=stackalloc DescriptorPoolSize[2]{new(DescriptorType.SampledImage,checked(dispatchCount+extraImages)),
@@ -248,12 +266,17 @@ public sealed unsafe partial class ForwardRenderer
             {
                 descriptor=_colorDescriptorLayouts.GetValueOrDefault(effect.Id,_effectDescriptorLayout);
                 Check(_vk.AllocateDescriptorSets(_device,in allocation,out DescriptorSet set),"AllocateColorReplacementSet");Created();allocatedSets++;
-                sets.Add(effect.Id,set);bool custom=effect.Id==id;
-                WriteReplacementColorDescriptors(set,Source(effect.Input),Source(effect.Output),
-                    custom?_pipelineBuffers[ColorUniformId(id)]:_pipelineUi!,
-                    Source(custom?old.AuxiliaryInput??old.Input:_neuralRgbSource),custom);
+                sets.Add(effect.Id,set);bool custom=
 #if SHADER_DEVELOPMENT_WORKER
-                if(custom)WriteColorSampleDescriptors(effect,set);
+                    effect.Custom?.Shader is not null;
+#else
+                    effect.Id==id;
+#endif
+                WriteReplacementColorDescriptors(set,Source(effect.Input),Source(effect.Output),
+                    custom?_pipelineBuffers[ColorUniformId(effect.Id)]:_pipelineUi!,
+                    Source(custom?effect.Custom!.AuxiliaryInput??effect.Input:_neuralRgbSource),custom);
+#if SHADER_DEVELOPMENT_WORKER
+                if(custom)WriteColorSampleDescriptors(effect,set,privateBuffers);
 #endif
             }
             descriptor=_finiteValidationDescriptorLayout;
@@ -267,7 +290,7 @@ public sealed unsafe partial class ForwardRenderer
 #if SHADER_DEVELOPMENT_WORKER
             // Sampled resources belong to the completed accepted frame and are read only.
             // Publish its writes before the private replay reads buffers or image views.
-            if(old.Samples.Count>0||old.ReadsDepth)
+            if(replay.Any(p=>p.Custom?.Samples.Count>0||p.Custom?.ReadsDepth==true))
             {
                 var readable=new MemoryBarrier{SType=StructureType.MemoryBarrier,SrcAccessMask=AccessFlags.MemoryWriteBit,
                     DstAccessMask=AccessFlags.ShaderReadBit};
@@ -294,20 +317,33 @@ public sealed unsafe partial class ForwardRenderer
                     var copy=new BufferCopy(0,0,input.Bytes);_vk.CmdCopyBuffer(_command,input.Handle,destination.Handle,1,in copy);
                     continue;
                 }
-                bool custom=effect.Id==id;
-                var aux=custom?_pipelineBuffers[ColorUniformId(id)]:_pipelineUi!;
-                var secondary=Source(custom?old.AuxiliaryInput??old.Input:_neuralRgbSource);
+                bool custom=
+#if SHADER_DEVELOPMENT_WORKER
+                    effect.Custom?.Shader is not null;
+#else
+                    effect.Id==id;
+#endif
+                var aux=custom?_pipelineBuffers[ColorUniformId(effect.Id)]:_pipelineUi!;
+                var secondary=Source(custom?effect.Custom!.AuxiliaryInput??effect.Input:_neuralRgbSource);
                 foreach(var source in new[]{input,aux,secondary}.Distinct())
                     FiniteValidationBarrier(source,PipelineStageFlags.AllCommandsBit,PipelineStageFlags.ComputeShaderBit,
                         AccessFlags.MemoryWriteBit|AccessFlags.MemoryReadBit,AccessFlags.ShaderReadBit);
+#if SHADER_DEVELOPMENT_WORKER
+                if(custom&&effect.Custom!.Samples.Count>0)
+                {
+                    var readable=new MemoryBarrier{SType=StructureType.MemoryBarrier,SrcAccessMask=AccessFlags.MemoryWriteBit,
+                        DstAccessMask=AccessFlags.ShaderReadBit};
+                    _vk.CmdPipelineBarrier(_command,PipelineStageFlags.AllCommandsBit,PipelineStageFlags.ComputeShaderBit,0,1,in readable,0,null,0,null);
+                }
+#endif
                 var parameters=new EffectParameters{Width=(uint)(effect.Mode==5?settings.OutputWidth:settings.RenderWidth),
                     Height=(uint)(effect.Mode==5?settings.OutputHeight:settings.RenderHeight),
                     OutWidth=(uint)(effect.Mode is 4 or 5?settings.OutputWidth:settings.RenderWidth),
                     OutHeight=(uint)(effect.Mode is 4 or 5?settings.OutputHeight:settings.RenderHeight),Mode=effect.Mode,
                     UiCount=_pipelineUiCount,Threshold=settings.BloomThreshold,Intensity=settings.BloomIntensity,
                     Exposure=settings.Exposure,Contrast=settings.Contrast,Saturation=settings.Saturation};
-                var effectLayout=custom?layout:_effectLayout;var set=sets[effect.Id];
-                _vk.CmdBindPipeline(_command,PipelineBindPoint.Compute,custom?pipeline:
+                var effectLayout=custom?_colorLayouts.GetValueOrDefault(effect.Id,_effectLayout):_effectLayout;var set=sets[effect.Id];
+                _vk.CmdBindPipeline(_command,PipelineBindPoint.Compute,effect.Id==id?pipeline:custom?_colorPipelines[effect.Id]:
                     effect.Mode==2&&_authoredPostPipeline.Handle!=0?_authoredPostPipeline:_effectPipeline);
                 _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Compute,effectLayout,0,1,in set,0,null);
                 _vk.CmdPushConstants(_command,effectLayout,ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters),&parameters);
