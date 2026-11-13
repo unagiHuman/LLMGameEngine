@@ -1,3 +1,7 @@
+2026-11-13：[第3回統合・区切り S7](../engine-round3-integration-progress.md#区切り-s7)。cache 超過の自作 host 向け通知と配布時の明示 .NET host を統合。確認・公開の結果と残件は共通 root の専用報告を参照。
+
+2026-11-13：[cache 超過の案内と配布時 .NET 指定・区切り1](../engine-cache-oversize-diagnostic-progress.md)。自作 host の通知と明示 host の伝播を扱う。確認結果と制約は共通 root の専用報告を参照。この区切り自体は engine への merge・push・SDK 公開なし。
+
 2026-11-13：[第3回統合・区切り S5](../engine-round3-integration-progress.md#区切り-s5)。標準配布検証と既存 adapter の両経路を統合。実行・公開の結果と残件は共通 root の専用報告を参照。
 
 2026-11-13：[標準の配布前検証・区切り1](../engine-standard-release-verify-progress.md)。宣言、製品 hash に結び付く receipt と ZIP 照合、任意 hook を追加。旧 adapter と Shader guard を維持し、実行結果・範囲は共通 root の専用報告を参照。engine への merge・push・SDK 公開なし。
