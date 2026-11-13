@@ -21,7 +21,7 @@ public sealed unsafe partial class ForwardRenderer
 {
     private BackgroundColorShaderCandidate? _backgroundColor;
 
-    internal BackgroundColorShaderCandidate BeginBackgroundColorShader(ColorPipelinePlan candidate, string validator,
+    public BackgroundColorShaderCandidate BeginBackgroundColorShader(ColorPipelinePlan candidate, string validator,
         string expectedPass, string expectedKey)
     {
         Own(); ArgumentNullException.ThrowIfNull(candidate); ArgumentException.ThrowIfNullOrWhiteSpace(validator);
@@ -65,7 +65,7 @@ public sealed unsafe partial class ForwardRenderer
         finally { if (module.Handle != 0) { _vk.DestroyShaderModule(_device, module, null); Destroyed(); } }
     }
 
-    internal ColorShaderReplacementResult FinishBackgroundColorShader(BackgroundColorShaderCandidate candidate)
+    public ColorShaderReplacementResult FinishBackgroundColorShader(BackgroundColorShaderCandidate candidate)
     {
         Own(); ArgumentNullException.ThrowIfNull(candidate);
         if (!ReferenceEquals(candidate, _backgroundColor) || candidate.DeviceGeneration != _deviceGeneration)
@@ -84,7 +84,7 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    internal void DiscardBackgroundColorShader(BackgroundColorShaderCandidate candidate)
+    public void DiscardBackgroundColorShader(BackgroundColorShaderCandidate candidate)
     {
         Own();
         if (!ReferenceEquals(candidate, _backgroundColor)) throw new RenderContractException("SHADER_DEV_PIPELINE_OWNER");
