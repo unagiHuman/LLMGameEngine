@@ -18,6 +18,14 @@ skeleton 区切り 1b の実 GPU 20 回回収・画像一致と private SDK の 
 
 `codex/release-verify-standard` の `f7da8d5` までを隔離統合。宣言による標準検証、製品 hash を結び付けた receipt、ZIP の展開後照合と任意 hook を追加し、旧 adapter と Shader guard を維持する。統合・実行・公開の結果は共通 root の `artifacts/engine-round3-integration/S5/report.md` を参照。
 
+## 区切り S6
+
+Claudeの受理判断により `codex/frame-cost` の `37cebf3` までを隔離統合。私有入力の完全一致時だけの再利用と、回転・非一様scaleを含む保守的頂点境界の証明を維持し、証明できない場合は元の全頂点検査・診断へ戻す。`codex/60fps-default` と区切り5の計測専用presenterは含めず、GPU1／FIFO既定、128登録上限、画像基準と既存予算は維持する。
+
+統合sourceの実GPU確認はmoving-camera 290、scene-frame 136、CPU/GPU 80条件成功、極値と無効入力の同じ診断・旧owner保持・資源回収を確認。隔離SDKの索引・入口診断・文書上限、既定／tidal／球100／Bの画像hash、dev-gameのC#交換、標準releaseとNativeAOT実行を確認した。最初のreleaseは既存 `vswhere.exe` が子processのPATHになく失敗し、原本を残して子processのPATHだけを補った新出力で成功。詳細と統合・公開結果は共通rootの `artifacts/engine-round3-integration/S6/report.md`。
+
+参考の単回測定は動く共有400が平均16.69／p95 19.02 ms（直前CPU 25.87%）、動くBが31.87／38.76 ms（23.49%）。どちらもGPU lock保持で、測定時に自分のBuildを重ねていない。値は参考であり、基点との比較や性能判定には使わない。
+
 ## Backlog
 
 - skeleton のプロセス交換中に届く入力は失われる。
@@ -34,3 +42,5 @@ skeleton 区切り 1b の実 GPU 20 回回収・画像一致と private SDK の 
 
 - 標準の配布検証はゲームの遊びの正しさ、画質、長時間の 60 FPS を保証しない。
 - 標準検証の資源証拠は起動した process の engine Forward renderer／presenter に限る。
+- 静止共有400・静止回転400の表示時刻は欠測が多く、取りこぼしは未確認。静止共有400の基点1回は計測開始前に失敗した。
+- copy fenceの長い待ちの原因は未確定。全frameの60 FPSと画質は未受理。
