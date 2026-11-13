@@ -20,7 +20,9 @@ public sealed unsafe partial class ForwardRenderer
                 PEngineName = namePointer, ApplicationVersion = 1, EngineVersion = 1, ApiVersion = required
             };
             var create = new InstanceCreateInfo { SType = StructureType.InstanceCreateInfo, PApplicationInfo = &application };
+            long instanceStart = InitializationStart();
             Check(_vk.CreateInstance(in create, null, out _instance), "CreateInstance");
+            InitializationEnd("vulkan-instance", instanceStart);
             Created();
         }
         uint count = 0;
@@ -112,7 +114,9 @@ public sealed unsafe partial class ForwardRenderer
             else _pipelineStatsUnavailable=PipelineStatisticsUnavailable(true,true,false);
         }
         else if(_pipelineStatsRequested)_pipelineStatsUnavailable=PipelineStatisticsUnavailable(true,false,false);
+        long deviceStart = InitializationStart();
         fixed(byte* memoryName=memoryExtension)fixed(byte* semaphoreName=semaphoreExtension)fixed(byte* budgetName=budgetExtension)fixed(byte* statsName=statsExtension)fixed(byte* timingName=timingExtension){byte** names=stackalloc byte*[5];uint extensionCount=0;if(_gpuSharingSupported){names[extensionCount++]=memoryName;names[extensionCount++]=semaphoreName;}if(_memoryBudgetSupported)names[extensionCount++]=budgetName;if(_pipelineStatsEnabled)names[extensionCount++]=statsName;if(_gpuFrameCalibrated)names[extensionCount++]=timingName;deviceCreate.EnabledExtensionCount=extensionCount;deviceCreate.PpEnabledExtensionNames=names;Check(_vk.CreateDevice(_physical, in deviceCreate, null, out _device), "CreateDevice");}
+        InitializationEnd("vulkan-device", deviceStart);
         Created();
         _vk.GetDeviceQueue(_device, selectedFamily, 0, out _queue);
         string deviceName;

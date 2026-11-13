@@ -14,6 +14,41 @@ internal sealed record Response(string Id, bool Success, double ElapsedMs, strin
 [JsonSerializable(typeof(Response))]
 internal partial class ServerJson : JsonSerializerContext;
 
+// These are nested timings inside the overall Build, not additive stages.
+internal sealed class BuildTimingLogger : ILogger
+{
+    private readonly Dictionary<(int Node, int Target, int Task), long> tasks = new();
+    private readonly Dictionary<(int Node, int Target), long> targets = new();
+    public LoggerVerbosity Verbosity { get; set; } = LoggerVerbosity.Minimal;
+    public string? Parameters { get; set; }
+    public void Initialize(IEventSource source)
+    {
+        source.TaskStarted += (_, e) =>
+        {
+            if (e.TaskName != "Csc" || e.BuildEventContext is not { } c) return;
+            tasks[(c.NodeId, c.TargetId, c.TaskId)] = Stopwatch.GetTimestamp();
+        };
+        source.TaskFinished += (_, e) =>
+        {
+            if (e.TaskName != "Csc" || e.BuildEventContext is not { } c || !tasks.Remove((c.NodeId, c.TargetId, c.TaskId), out long start)) return;
+            Write("compile-csc", start, e.Succeeded);
+        };
+        source.TargetStarted += (_, e) =>
+        {
+            if (e.TargetName != "VerifyEngineBinarySdk" || e.BuildEventContext is not { } c) return;
+            targets[(c.NodeId, c.TargetId)] = Stopwatch.GetTimestamp();
+        };
+        source.TargetFinished += (_, e) =>
+        {
+            if (e.TargetName != "VerifyEngineBinarySdk" || e.BuildEventContext is not { } c || !targets.Remove((c.NodeId, c.TargetId), out long start)) return;
+            Write("sdk-target", start, e.Succeeded);
+        };
+    }
+    private static void Write(string name, long start, bool success)
+        => Console.WriteLine(FormattableString.Invariant($"GAME_DEV_BUILD_COMPONENT {name} start={start} end={Stopwatch.GetTimestamp()} frequency={Stopwatch.Frequency} success={success}"));
+    public void Shutdown() { tasks.Clear(); targets.Clear(); }
+}
+
 internal static class BuildServer
 {
     internal static int Run()
@@ -21,7 +56,9 @@ internal static class BuildServer
         using var collection = new ProjectCollection();
         var parameters = new BuildParameters(collection)
         {
-            Loggers = [new ConsoleLogger(LoggerVerbosity.Minimal)], MaxNodeCount = 1, EnableNodeReuse = true
+            Loggers = Environment.GetEnvironmentVariable("ENGINE_BUILD_TIMING") == "1"
+                ? [new ConsoleLogger(LoggerVerbosity.Minimal), new BuildTimingLogger()]
+                : [new ConsoleLogger(LoggerVerbosity.Minimal)], MaxNodeCount = 1, EnableNodeReuse = true
         };
         string? line;
         while ((line = Console.ReadLine()) is not null)
