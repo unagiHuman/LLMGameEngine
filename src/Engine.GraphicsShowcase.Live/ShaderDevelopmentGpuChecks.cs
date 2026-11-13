@@ -142,23 +142,31 @@ internal static class ShaderDevelopmentGpuChecks
 
             string sampledFile = Path.Combine(output, "HistorySampleModule.cs");
             string sampledSource = source.Replace("return graph.Build(\"shaderDevExample\", graph.Scale(color, graph.Constant(.5f)));",
-                "var uv = graph.Input<ShaderFloat2>(\"uv\");\n        var previous = graph.Sample(graph.ColorBuffer(\"previous\"), uv, graph.Constant(0f));\n        var image = graph.Sample(graph.Texture2D(\"image\"), uv, graph.Constant(0f));\n        var depth = graph.SampleDepth(graph.Depth2D(\"depth\"), uv);\n        return graph.Build(\"shaderDevExample\", graph.Add(graph.Add(color, graph.Scale(previous, graph.Constant(.5f))), graph.Scale(image, graph.Multiply(depth, graph.Constant(.1f)))));", StringComparison.Ordinal);
+                "var uv = graph.Input<ShaderFloat2>(\"uv\");\n        var previous = graph.Sample(graph.ColorBuffer(\"previous\"), uv, graph.Constant(0f));\n        var image = graph.Sample(graph.Texture2D(\"image\"), uv, graph.Constant(0f));\n        var depth = graph.SampleDepth(graph.Depth2D(\"depth\"), uv);\n        var seed = graph.Sample(graph.StorageBuffer(\"seed\"), uv, graph.Constant(0f));\n        return graph.Build(\"shaderDevExample\", graph.Add(graph.Add(color, graph.Scale(previous, graph.Constant(.5f))), graph.Scale(image, graph.Multiply(depth, graph.Component(seed,0)))));", StringComparison.Ordinal);
             File.WriteAllText(sampledFile, sampledSource);
             using var sampledService = new ShaderDevelopmentReload(sampledFile, "PostModule", root,
                 Path.Combine(output, "sample-cook"), Path.Combine(output, "sample-cache"), ShaderDevelopmentKind.Color, residentWorker);
             sampledService.Ready.GetAwaiter().GetResult();
             var sampledFirst = sampledService.RequestAsync(sampledFile).GetAwaiter().GetResult();
             Check(report, sampledFirst.Prepared && sampledFirst.Color is not null, "History-sampling shader prepared");
+            using var seedCooker = new ShaderDevelopmentCooker(root, Path.Combine(output, "seed-cook"));
+            var seedGraph = new ShaderGraphBuilder();
+            var seedProgram = seedGraph.Build("shaderDevReuseSeed", seedGraph.Constant(new Vector4(.1f,.2f,.3f,1)));
+            var seedPackage = seedCooker.Cook(seedProgram, RenderShaderKind.Compute).Package;
             ColorPipelinePlan SamplePlan(PostShaderPackage package)
             {
                 var target = new RenderTargetCompositionBuilder(); target.Forward("geometry", "scene", "camera");
                 var builder = target.Colors; var history = builder.History("sampled-history");
+                var seed = builder.StorageBuffer("seed", RenderBufferExtent.Render);
+                builder.Compute("seed", seedPackage, seed, RenderComputeUpdateMode.WhenInputsChange);
                 var pass = builder.Shader("sampled", builder.SceneColor, package,
                     samples: new Dictionary<string,ColorSampleBinding>{{"previous",ColorSampleBinding.History(history,TextureFilter.Nearest)},
-                        {"image",ColorSampleBinding.Texture(new Texture2DAsset(1,1,[64,128,192,255]))},{"depth",ColorSampleBinding.Depth()}});
+                        {"image",ColorSampleBinding.Texture(new Texture2DAsset(1,1,[64,128,192,255]))},{"depth",ColorSampleBinding.Depth()},
+                        {"seed",ColorSampleBinding.Buffer(seed,TextureFilter.Nearest)}});
                 var downstream = builder.Shader("sampled-suffix", pass, sampledFirst.Color!,
                     samples: new Dictionary<string,ColorSampleBinding>{{"previous",ColorSampleBinding.Color(pass,TextureFilter.Nearest)},
-                        {"image",ColorSampleBinding.Texture(new Texture2DAsset(1,1,[64,128,192,255]))},{"depth",ColorSampleBinding.Depth()}});
+                        {"image",ColorSampleBinding.Texture(new Texture2DAsset(1,1,[64,128,192,255]))},{"depth",ColorSampleBinding.Depth()},
+                        {"seed",ColorSampleBinding.Buffer(seed,TextureFilter.Nearest)}});
                 builder.StoreHistory(history, builder.SceneColor);
                 return target.Compile(downstream, RenderTargetProfile.WindowsLight,
                     new RenderDeviceCapabilities("declared probe", "1.3", true, true, true, true, true,
@@ -172,6 +180,8 @@ internal static class ShaderDevelopmentGpuChecks
             sampledRenderer.ValidatePipelineFiniteOutputsAsync(validator).GetAwaiter().GetResult();
             var sampledBefore = sampledRenderer.InspectColorHistoryAsync().GetAwaiter().GetResult();
             var sampledPixels = sampledRenderer.ReadColorHistoryAsync("sampled-history").GetAwaiter().GetResult();
+            var reuseBefore = sampledRenderer.InspectComputeReuseAsync().GetAwaiter().GetResult();
+            var seedBefore = sampledRenderer.ReadPipelineTensorAsync("user-buffer-seed").GetAwaiter().GetResult();
             File.WriteAllText(sampledFile, sampledSource.Replace(".5f", ".8f", StringComparison.Ordinal));
             var sampledNext = sampledService.RequestAsync(sampledFile).GetAwaiter().GetResult();
             Check(report, sampledNext.Prepared && sampledNext.Color is not null, "changed History-sampling shader prepared");
@@ -179,10 +189,20 @@ internal static class ShaderDevelopmentGpuChecks
             Check(report, sampledApplied.Applied && sampledApplied.HistoryDisposition == "preserved"
                 && sampledBefore.SequenceEqual(sampledRenderer.InspectColorHistoryAsync().GetAwaiter().GetResult())
                 && sampledPixels.AsSpan().SequenceEqual(sampledRenderer.ReadColorHistoryAsync("sampled-history").GetAwaiter().GetResult()), "History-sampling replay keeps accepted state");
+            var reuseAtCommit = sampledRenderer.InspectComputeReuseAsync().GetAwaiter().GetResult();
+            Check(report, reuseBefore.Length==1 && reuseAtCommit.Length==1
+                && reuseBefore[0] == (reuseAtCommit[0] with { ProducerPasses=reuseBefore[0].ProducerPasses, Outputs=reuseBefore[0].Outputs })
+                && reuseBefore[0].ProducerPasses.SequenceEqual(reuseAtCommit[0].ProducerPasses)
+                && (reuseBefore[0].Outputs??[]).SequenceEqual(reuseAtCommit[0].Outputs??[]), "compute reuse state survives replacement");
             using var control = host.CreateRendererAsync(new RenderThreadRendererDescriptor(paths, settings, effects with { ColorPipeline = SamplePlan(sampledNext.Color!) })).GetAwaiter().GetResult();
             control.CaptureCompositionAsync(frame, "scene").GetAwaiter().GetResult();
             var expectedSampled = control.CaptureCompositionAsync(frame, "scene").GetAwaiter().GetResult();
             var actualSampled = sampledRenderer.CaptureCompositionAsync(frame, "scene").GetAwaiter().GetResult();
+            var reuseAfter = sampledRenderer.InspectComputeReuseAsync().GetAwaiter().GetResult();
+            Check(report, reuseBefore.Length==1 && reuseAfter.Length==1 && reuseAfter[0].Valid
+                && reuseAfter[0].Generation==reuseBefore[0].Generation && reuseAfter[0].Executions==reuseBefore[0].Executions
+                && reuseAfter[0].Reuses==reuseBefore[0].Reuses+1
+                && seedBefore.AsSpan().SequenceEqual(sampledRenderer.ReadPipelineTensorAsync("user-buffer-seed").GetAwaiter().GetResult()), "next frame reuses completed compute result and storage pixels");
             Check(report, sampledApplied.ReplayedPasses.Contains("user-sampled-suffix")
                 && actualSampled.ColorRgba.AsSpan().SequenceEqual(expectedSampled.ColorRgba), "History, texture and depth sampling with authored suffix matches independent candidate drawing");
         }

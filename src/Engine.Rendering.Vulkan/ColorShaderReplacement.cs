@@ -32,8 +32,8 @@ public sealed record ColorShaderReplacementResult(bool Supported,bool Applied,st
 }
 
 /// <summary>Conservative replacement scope: one Color Shader, identical parameter/Uniform/Pass/resource/Target
-/// declarations, no reuse or generated geometry. Development builds can read supported unchanged resources and
-/// preserve History while validating the same private suffix. Other configurations require a complete candidate.</summary>
+/// declarations, no generated geometry. Development builds can read supported unchanged resources and
+/// preserve History and upstream reuse while validating the same private suffix. Other configurations require a complete candidate.</summary>
 public static class ColorShaderReplacement
 {
     public static ColorShaderReplacementInspection Compare(ColorPipelinePlan accepted,ColorPipelinePlan candidate)
@@ -46,8 +46,12 @@ public static class ColorShaderReplacement
             if(accepted.Histories.Count!=0||candidate.Histories.Count!=0)
                 return Reject("COLOR_SHADER_REPLACEMENT_HISTORY_UNSUPPORTED");
 #endif
+#if SHADER_DEVELOPMENT_WORKER
+            if(accepted.UsesComputeGeometry||candidate.UsesComputeGeometry||accepted.UsesMaterialFields||candidate.UsesMaterialFields)
+#else
             if(accepted.UsesComputeReuse||candidate.UsesComputeReuse||accepted.UsesComputeGeometry||candidate.UsesComputeGeometry
                 ||accepted.UsesMaterialFields||candidate.UsesMaterialFields)
+#endif
                 return Reject("COLOR_SHADER_REPLACEMENT_STATEFUL_PLAN_UNSUPPORTED");
             if(accepted.Buffers.Any(b=>b.Lifetime==RenderResourceLifetime.FrameTransient)
                 ||candidate.Buffers.Any(b=>b.Lifetime==RenderResourceLifetime.FrameTransient))
