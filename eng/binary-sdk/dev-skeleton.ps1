@@ -136,7 +136,7 @@ try{
     }
     if(@(Changed $accepted (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
     Send-Host $script:active 'resume'
-    Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.ppm"}, {"command":"reset","capture":"absolute.ppm"}, or {"command":"stop"}.'
+    Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.ppm"}, {"command":"reset","capture":"absolute.ppm"}, {"command":"resize","width":800,"height":600}, or {"command":"stop"}.'
     $recovered=$false
     while($null -ne ($line=[Console]::ReadLine())){
         $candidate=$null;$paused=$false;$attemptClock=[Diagnostics.Stopwatch]::StartNew();$attemptTier=if($script:active.hot){1}else{3}
@@ -159,6 +159,14 @@ try{
                 if(-not $script:active.hot){throw 'GAME_DEV_STEP_UNAVAILABLE'}
                 Send-Host $script:active 'dev-step'
                 Write-Host ('GAME_DEV_RESULT '+(@{mode='step';pid=$script:active.process.Id}|ConvertTo-Json -Compress));continue
+            }
+            if($command.command -ceq 'resize'){
+                $width=0;$height=0
+                if(-not [int]::TryParse([string]$command.width,[ref]$width) -or -not [int]::TryParse([string]$command.height,[ref]$height) -or
+                    $width -lt 320 -or $width -gt 7680 -or $height -lt 200 -or $height -gt 4320){throw 'GAME_DEV_WINDOW_SIZE: width 320..7680 and height 200..4320 required.'}
+                Send-Host $script:active ("resize $width $height")
+                $actual=(Get-Content -LiteralPath (Join-Path $script:active.control 'window-size.txt') -Raw).Trim().Split(' ')
+                Write-Host ('GAME_DEV_RESULT '+(@{mode='resize';pid=$script:active.process.Id;width=[int]$actual[0];height=[int]$actual[1]}|ConvertTo-Json -Compress));continue
             }
             if($command.command -ceq 'inspect'){
                 $paused=$true;Send-Host $script:active 'snapshot'

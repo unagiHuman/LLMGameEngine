@@ -306,6 +306,15 @@ while (window.IsOpen)
 #endif
                         answer = "OK"; break;
                     case "resume": devPaused = false; debt=0; last=clock.Elapsed.TotalSeconds; answer="OK"; break;
+#if DEBUG
+                    case string resize when resize.StartsWith("resize ", StringComparison.Ordinal):
+                        var dimensions = resize.Split(' ', StringSplitOptions.None);
+                        if (dimensions.Length != 3 || !int.TryParse(dimensions[1], out int requestedWidth)
+                            || !int.TryParse(dimensions[2], out int requestedHeight)) throw new InvalidOperationException("GAME_DEV_WINDOW_SIZE");
+                        DevelopmentWindowResize.Apply(window, requestedWidth, requestedHeight);
+                        File.WriteAllText(Path.Combine(devControl, "window-size.txt"), $"{window.Width} {window.Height}");
+                        answer = "OK"; break;
+#endif
                     case "capture":
                         game.CaptureDevelopmentPpm(File.ReadAllText(Path.Combine(devControl,"capture-path.txt")));
                         var observed = renderer!.Resources();
@@ -496,3 +505,25 @@ catch (Exception e)
     throw;
 }
 finally { window.BeforeClose = null; }
+
+#if DEBUG
+// The standard skeleton's existing Win32 window is resized on its owner thread.
+// The same bounds as GameWindowOptions remain in force.
+static class DevelopmentWindowResize
+{
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "AdjustWindowRectEx", SetLastError = true)]
+    private static extern int Adjust(ref Rect rect, uint style, int menu, uint extendedStyle);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowPos", SetLastError = true)]
+    private static extern int SetPosition(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
+    internal static void Apply(GameWindow window, int width, int height)
+    {
+        if (width is < 320 or > 7680 || height is < 200 or > 4320) throw new ArgumentException("GAME_DEV_WINDOW_SIZE");
+        var rect = new Rect { Right = width, Bottom = height };
+        if (Adjust(ref rect, 0x00cf0000, 0, 0) == 0 || SetPosition(window.Handle, 0, 0, 0,
+            checked(rect.Right - rect.Left), checked(rect.Bottom - rect.Top), 0x0002 | 0x0004 | 0x0010) == 0)
+            throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(), "GAME_DEV_WINDOW_SIZE");
+    }
+}
+#endif

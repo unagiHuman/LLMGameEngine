@@ -1,5 +1,7 @@
 # Generic game skeleton
 
+During a development session, send `{"command":"resize","width":800,"height":600}` to resize the existing window without restarting the process. Client width is 320–7680 and height is 200–4320; the result reports the actual size.
+
 Edit **GameRules.cs** only: StateData properties are automatically source-generated into Save/Load; Step receives exactly 1/64 second of game time, held buttons and press edges. Describe builds the visible scene from that state; Hud supplies fitted text; Inspect supplies named JSON values. There are no game rules in this template.
 
 For local C# edits start `dev-game.ps1 -Project <game> -SessionDirectory <new-directory>` from the pinned SDK. Send `{"command":"update","capture":"C:/path/new.ppm"}` on stdin after an edit; `{"command":"stop"}` stops. For delivery use `build-game.ps1` and `run-game.ps1` (supports -Smoke and -Script). The window defaults to synchronous GPU1 with FIFO presentation; opt in to GPU2 with `shaders new-output --gpu2`. F5 writes a checkpoint, F9 restores it, Escape closes. WASD/arrows, Space, R and mouse reach Input. GameShell.Create works headless; CapturePpm uses an offscreen real renderer without a window. Run the built product with --self-test for checkpoint/rejection checks.

@@ -18,7 +18,7 @@
 |---|---|---|
 | logic source の変更 | 対応するものは段1または段2。旧単一 assembly は段3 | 合成 method body は段2の暫定制限を維持 |
 | 標準 host 以外の一般ファイル変更、明示 reset | 段3 | 候補準備中の描画・入力の引継ぎを実装する |
-| window を手で resize | 同じ process の presenter resize | 保存された window 設定の live 適用は未実装 |
+| window の resize | 手動または `{"command":"resize","width":800,"height":600}` で同じ process の presenter resize。client 幅320〜7680、高さ200〜4320を検査 | 保存された window 設定の live 適用は未実装 |
 | vsync／present mode、render resolution | 設定を変更しての live 適用は未実装 | 同じ device の候補と資源寿命・失敗時保持を検証する |
 | `Program.cs`／`GameShell.cs` の device 非作成部分 | 一致検査で拒否 | 安定契約と作者部分を分離して段2へ移す。検査を外して arbitrary host を受け入れない |
 | managed NuGet package の追加 | build 入力の一致検査で拒否 | SDK の固定 feed、lock と依存 closure、ALC の解決・退役契約を設計してから段2へ移す |
