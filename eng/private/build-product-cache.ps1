@@ -19,6 +19,9 @@ function Get-EngineBuildFileKey([string[]]$Files, [string]$Prefix, $Digests=$nul
 }
 function Test-EngineBuildCondition([string]$Condition,[string]$Runtime,[bool]$Development) {
     if(-not $Condition){return $true}
+    # The cached engine/game profiles explicitly build with this separate
+    # shader-development flag false. Do not approximate any other condition.
+    if($Condition -ceq "'`$(EnableShaderDevelopmentWorker)' == 'true' and '`$(PublishAot)' != 'true'"){return $false}
     $taskText=$Condition.Replace('$(RuntimeIdentifier)','win-x64').Replace('$(PublishAot)',($Runtime -ceq 'NativeAOT').ToString().ToLowerInvariant()).Replace('$(EnableGameDevelopment)',$Development.ToString().ToLowerInvariant())
     # Never execute project text. Unknown conditions fall back to an ordinary full build.
     foreach($taskClause in ($taskText -split '\s+[Oo][Rr]\s+')){
@@ -186,7 +189,7 @@ function Get-EngineCliInputGraph([string]$Root,[string]$Project,[string]$Dotnet,
     $taskEnvironmentNormalization=if($taskWindowsEnvironment){'windows-upper-ordinal-v1'}else{'case-sensitive-ordinal-v1'}
     $taskModeKey=if($RestoreMode -ceq 'Locked'){''}else{'|restore=PrivateOffline|source='+[IO.Path]::GetFullPath((Join-Path $taskRoot '.cache/nuget/packages'))}
     if($CompactPaths){$taskModeKey+='|compact-paths=v1'}
-    $taskGlobalKey=Get-EngineBuildFileKey @($taskGlobal) ('engine-build-v2|Release|win-x64|'+$Runtime+'|development='+$Development+'|audit-off|native='+$NativeFingerprint+'|environment-normalization='+$taskEnvironmentNormalization+'|environment='+$taskEnvironmentKey+$taskModeKey) $taskDigests
+    $taskGlobalKey=Get-EngineBuildFileKey @($taskGlobal) ('engine-build-v2|Release|win-x64|'+$Runtime+'|development='+$Development+'|shader-dev=false-v1|audit-off|native='+$NativeFingerprint+'|environment-normalization='+$taskEnvironmentNormalization+'|environment='+$taskEnvironmentKey+$taskModeKey) $taskDigests
     $taskInputLines=@($taskGlobalKey)+@($taskProjects.Values | Sort-Object Path | ForEach-Object {$_.Path+':'+$_.InputKey})
     $taskRestoreFiles=@($taskGlobal)+@($taskProjects.Values | ForEach-Object {$_.Files | Where-Object {[IO.Path]::GetExtension($_) -cne '.cs'}})
     $taskRestoreKey=Get-EngineBuildFileKey $taskRestoreFiles ('restore-v2|'+$taskGlobalKey) $taskDigests
@@ -537,7 +540,7 @@ function Get-EngineCliProduct {
                 if('project.assets.json' -cnotin $taskActualRestore.name -or ($taskActualRestore | ConvertTo-Json -Depth 4 -Compress) -cne ($taskRestoreProject.files | ConvertTo-Json -Depth 4 -Compress)){$taskNeedRestore=$true;break}
             }
         }
-        $taskCommon=@('-r','win-x64','-p:NuGetAudit=false','--artifacts-path',$taskArtifacts)
+        $taskCommon=@('-r','win-x64','-p:NuGetAudit=false','-p:EnableShaderDevelopmentWorker=false','--artifacts-path',$taskArtifacts)
         if($SingleProcess){$taskCommon+=@('-m:1','-nr:false','-p:UseSharedCompilation=false')}
         $taskRestoreArguments=@('--locked-mode')
         if($RestoreMode -ceq 'PrivateOffline'){
