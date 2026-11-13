@@ -6,7 +6,7 @@
 
 | 段 | 対象 | 受理と fallback |
 |---|---|---|
-| 1 | Roslyn が差分発行できる method body の変更 | 実行中の logic へ `MetadataUpdater` を適用する直前に `GameShell.Save` を取る。適用後の例外では世代を隔離し、直前の成功 source を新しい collectible ALC へ読み込み checkpoint を復元する。Compile error は旧版を保持する。 |
+| 1 | 対応済みの method body の変更 | 実行中の logic へ `MetadataUpdater` を適用する直前に `GameShell.Save` を取る。適用後の例外では世代を隔離し、直前の成功 source を新しい collectible ALC へ読み込み checkpoint を復元する。Compile error は旧版を保持する。lambda／method group／local function／await／yield を含む body は現在、段2へ送る。 |
 | 2 | logic assembly の method・signature・型・field・source file 等の変更 | collectible ALC ごとの候補生成を使う。候補に `GameShell.Save` の状態を厳密に `Load` させ、最初の frame の試行まで旧 shell を保持する。互換でない保存・型検査・候補例外は旧版を保持する。 |
 | 3 | host・build 設定、旧単一 assembly の skeleton、段2で安全に移せない状態 | 現在の候補 process の Build／Save／Load／最初の Present／旧 process 退役を使用する。既存 game を新方式に暗黙変換しない。 |
 
@@ -16,7 +16,7 @@ logic の境界は、host が所有する安定した Input・SceneDraw・HUD・
 
 ### 適用後の例外の扱い
 
-任意の method body を事前実行した成功だけでは、将来の入力や外部副作用まで安全と証明できない。段1の対象は Roslyn が発行できる差分、段2の対象は logic assembly の変更である。Compile error は診断付きで拒否し、型検査・Load・候補 frame 準備の例外も旧 owner を保持する。対応範囲の実証は実行報告と区別する。
+任意の method body を事前実行した成功だけでは、将来の入力や外部副作用まで安全と証明できない。段1の目標は Roslyn が発行できる method body 全般で、段2の対象は logic assembly の変更である。現在の EnC debug／syntax map は合成 method を伴う連続更新に不十分で、lambda を含む連続 delta の実行時に CLR がアクセス違反で終了した。したがって上記の合成 body は段2へ送る暫定制限を設けており、段1の目標は未達である。Compile error は診断付きで拒否し、型検査・Load・候補 frame 準備の例外も旧 owner を保持する。対応範囲の実証は実行報告と区別する。
 
 適用を開始した後に `ApplyUpdate` 自体が例外を返した場合、結果が旧版に戻ったとは仮定せず、その世代を隔離する。適用成功後の例外でも更新済み instance を旧版として続行せず、直前に成功した source の新しい owner を作り checkpoint を Load する。開発専用の制限として、file・network など process 外への副作用は巻き戻さない。既に外へ渡した instance／delegate も無効化できない。結果 JSON では外部副作用を復元しないことを明示する。
 

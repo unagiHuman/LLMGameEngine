@@ -41,7 +41,7 @@ DevelopmentSkeletonHost CreateDevReload()
     }
 }
 using var devReload = CreateDevReload();
-bool devUpdatePending = false;
+bool devUpdatePending = false, devCollectPending = false;
 Stopwatch? devUpdateClock = null;
 void WriteDevUpdate(string control, int tier, bool applied, string reason, long presentTicks = 0, bool restored = false)
 {
@@ -172,6 +172,8 @@ void WriteDevelopmentInput(string control)
     {
         writer.WriteStartObject(); writer.WriteBoolean("submitted", devInputSubmitted);
         writer.WriteNumber("retiredTracked", devReload.RetiredTracked); writer.WriteNumber("retiredAlive", devReload.RetiredAlive);
+        writer.WriteNumber("retiredAssembliesAlive", devReload.RetiredAssembliesAlive); writer.WriteNumber("retiredRulesAlive", devReload.RetiredRulesAlive);
+        writer.WriteNumber("retiredOwnersAlive", devReload.RetiredOwnersAlive);
         writer.WriteNumber("managedBytes", GC.GetTotalMemory(false));
         using (var process = System.Diagnostics.Process.GetCurrentProcess()) writer.WriteNumber("privateBytes", process.PrivateMemorySize64);
         var gpu = renderer!.Resources(); writer.WriteNumber("gpuLive", gpu.Live); writer.WriteNumber("gpuBytes", gpu.AllocationBytes);
@@ -233,8 +235,15 @@ while (window.IsOpen)
                         answer = null; break;
                     case "input-inspect": WriteDevelopmentInput(devControl); answer="OK"; break;
                     case "collect":
-                        if (devUpdatePending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
-                        devReload.CollectRetired(); WriteDevelopmentInput(devControl); answer="OK"; break;
+                        if (devUpdatePending || devCollectPending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
+                        if (devPaused || window.Width <= 0 || window.Height <= 0)
+                        {
+                            devReload.CollectRetired(); WriteDevelopmentInput(devControl); answer="OK"; break;
+                        }
+                        // Perform the collection after entering a fresh frame. At this
+                        // point the previous iteration's candidate locals are still
+                        // live in this method's stack frame.
+                        devCollectPending = true; answer=null; break;
                     case "dev-step":
                         if (devPaused || devFixedTick < 0 || devUpdatePending) throw new InvalidOperationException("GAME_DEV_STEP_UNAVAILABLE");
                         SubmitDevelopmentInput(); game.StepQueued(); devInputSubmitted = false; SubmitDevelopmentInput(); answer="OK"; break;
@@ -318,6 +327,7 @@ while (window.IsOpen)
                         WaitDevelopmentTestGate();
                         devReload.ApplyDelta(prepared, game); deltaApplied = true;
                         candidateFrame = game.Frame(window.Width, window.Height);
+                        devReload.ValidateDelta(prepared);
                     }
                     else
                     {
@@ -373,6 +383,12 @@ while (window.IsOpen)
         {
             devReload.CompleteDelta(prepared!);
             WriteDevUpdate(devControl!, prepared!.Tier, true, prepared.Reason, candidatePresentTicks);
+        }
+        if (devCollectPending)
+        {
+            devCollectPending = false; devReload.CollectRetired(); WriteDevelopmentInput(devControl!);
+            QueueDevelopmentResponse(Path.Combine(devControl!, "response.txt"), System.Text.Encoding.UTF8.GetBytes("OK"));
+            FlushDevelopmentResponse();
         }
 #endif
         if (releaseSeconds > 0)

@@ -7,7 +7,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     private readonly string game;
     private readonly string adapter;
     private readonly Type ownerType;
-    private readonly string[] references;
+    private readonly object referenceSet;
     private static readonly System.Text.Json.JsonSerializerOptions JsonOptions = new()
     {
         TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver()
@@ -16,6 +16,9 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     private Dictionary<string, string> accepted;
     private Task<Preparation>? pending;
     private readonly System.Collections.Concurrent.ConcurrentQueue<WeakReference> retired = new();
+    private readonly System.Collections.Concurrent.ConcurrentQueue<WeakReference> retiredAssemblies = new();
+    private readonly System.Collections.Concurrent.ConcurrentQueue<WeakReference> retiredRules = new();
+    private readonly System.Collections.Concurrent.ConcurrentQueue<WeakReference> retiredOwners = new();
     private bool disposed;
 
     internal sealed record Preparation(object? Owner, Dictionary<string, string>? Sources, int Tier, string Reason, string? RuleHash, object? Delta = null);
@@ -43,9 +46,10 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         };
         var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(compilerPath);
         ownerType = assembly.GetType("Engine.Reload.CoreClr.DevelopmentDelta", true)!;
-        references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+        string[] references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Concat(Directory.GetFiles(AppContext.BaseDirectory, "*.dll"))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        referenceSet = ownerType.GetMethod("CreateReferenceSet")!.Invoke(null, [references])!;
         accepted = ReadSources(out _);
         owner = CreateOwner(accepted);
         GameShell.DevelopmentFactory = Factory(owner);
@@ -81,8 +85,9 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     }
 
     private object CreateOwner(Dictionary<string, string> sources)
-        => Activator.CreateInstance(ownerType, "SkeletonRules_" + Guid.NewGuid().ToString("N"), sources, references)!;
+        => Activator.CreateInstance(ownerType, "SkeletonRules_" + Guid.NewGuid().ToString("N"), sources, referenceSet)!;
     private Assembly OwnerAssembly(object value) => (Assembly)ownerType.GetProperty("Assembly")!.GetValue(value)!;
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private Func<ISkeletonDevelopmentRules> Factory(object value, bool testBadType = false)
     {
         Type type = OwnerAssembly(value).GetType(testBadType ? "GameRules+StateData" : "SkeletonDevelopmentRulesAdapter", true)!;
@@ -98,6 +103,14 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     private static void DisposeOwner(object? value) { if (value is IDisposable owner) owner.Dispose(); }
     private void RetireOwner(object value)
     {
+        if (Environment.GetEnvironmentVariable("SKELETON_DEV_MEMORY_DIAGNOSTIC") == "1")
+        {
+            retiredOwners.Enqueue(new WeakReference(value));
+            try { retiredAssemblies.Enqueue(new WeakReference(OwnerAssembly(value))); }
+            catch (TargetInvocationException) { }
+            while (retiredAssemblies.Count > 64) retiredAssemblies.TryDequeue(out _);
+            while (retiredOwners.Count > 64) retiredOwners.TryDequeue(out _);
+        }
         var weak = (WeakReference)ownerType.GetProperty("ContextWeakReference")!.GetValue(value)!;
         DisposeOwner(value); retired.Enqueue(weak);
         while (retired.Count > 64) retired.TryDequeue(out _);
@@ -109,11 +122,21 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     }
     public int RetiredTracked => retired.Count;
     public int RetiredAlive => retired.Count(value => value.IsAlive);
+    public int RetiredAssembliesAlive => retiredAssemblies.Count(value => value.IsAlive);
+    public int RetiredRulesAlive => retiredRules.Count(value => value.IsAlive);
+    public int RetiredOwnersAlive => retiredOwners.Count(value => value.IsAlive);
     public void CollectRetired()
     {
-        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
-        GC.WaitForPendingFinalizers();
-        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
+        // Collectible contexts can require another finalizer/collection cycle
+        // after their assemblies have become unreachable. Keep the observation
+        // bounded and still report any context that remains live.
+        for (int cycle = 0; cycle < 4; cycle++)
+        {
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
+            if (RetiredAlive == 0) break;
+        }
     }
     private static bool HashesEqual(Dictionary<string, string> expected, Dictionary<string, string> actual) =>
         expected.Count == actual.Count && expected.All(pair => actual.TryGetValue(pair.Key, out var hash) &&
@@ -167,6 +190,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         if (pending is null || !pending.IsCompleted) return false;
         result = pending.GetAwaiter().GetResult(); pending = null; return true;
     }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public GameShell PrepareCandidate(Preparation preparation, byte[] checkpoint)
     {
         if (preparation.Owner is null || preparation.Sources is null) throw new InvalidOperationException(preparation.Reason);
@@ -200,6 +224,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     {
         accepted = preparation.Sources ?? throw new InvalidOperationException("GAME_DEV_SOURCE_HASH");
     }
+    public void ValidateDelta(Preparation preparation) => ValidateSources(preparation);
     public bool CanRestoreDelta => recovery is not null;
     public void RestoreDelta(GameShell game)
     {
@@ -231,6 +256,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         var transaction = BeginAdopt(preparation, game, candidate, game.Save());
         Complete(transaction);
     }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public Transaction BeginAdopt(Preparation preparation, GameShell game, GameShell candidate, byte[] checkpoint)
     {
         if (preparation.Owner is null || preparation.Sources is null || !SourcesEqual(preparation.Sources, ReadSources(out var hashes)) || !HashesEqual(System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(preparation.RuleHash!, JsonOptions)!, hashes))
@@ -240,6 +266,11 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         try
         {
             backup.Load(checkpoint);
+            if (Environment.GetEnvironmentVariable("SKELETON_DEV_MEMORY_DIAGNOSTIC") == "1")
+            {
+                retiredRules.Enqueue(new WeakReference(game.Rules));
+                while (retiredRules.Count > 64) retiredRules.TryDequeue(out _);
+            }
             game.AdoptDevelopmentLogic(candidate);
             var transaction = new Transaction(owner, accepted, backup);
             owner = preparation.Owner; accepted = preparation.Sources; GameShell.DevelopmentFactory = nextFactory;
@@ -247,6 +278,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         }
         catch { backup.Dispose(); throw; }
     }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public void Complete(Transaction transaction)
     {
         if (transaction.Finished) throw new InvalidOperationException("GAME_DEV_TRANSACTION_FINISHED");
@@ -255,6 +287,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         transaction.Backup = null; transaction.OldOwner = null; transaction.OldSources = null;
         backup.Dispose(); recovery = null; RetireOwner(oldOwner);
     }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public void Rollback(Transaction transaction, GameShell game)
     {
         if (transaction.Finished) throw new InvalidOperationException("GAME_DEV_TRANSACTION_FINISHED");

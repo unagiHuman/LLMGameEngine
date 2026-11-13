@@ -46,8 +46,37 @@ var warning = module.Prepare(Source("public class Rule { private int unused = 1;
 Require(warning.Classification == "compile-failed" && warning.Diagnostics.Any(d => d.Code == "CS0414"), "warnings remain errors");
 var shape = module.Prepare(Source(shaped));
 Require(shape.Classification == "assembly-swap-required" && shape.Image.Length > 0, "shape classification");
-var closure = module.Prepare(Source("public class Rule { public int Value = 10; public int Step(int x) { System.Func<int,int> f = y => y * 2; return Value + f(x); } }"));
-Require(closure.Classification == "assembly-swap-required", "closure fallback");
+using (var methodGroup = new DevelopmentDelta("MethodGroupProbe", Source("public class Rule { public int F(int x) => x; public int Step(int x) => F(x); }"), references))
+{
+    var update = methodGroup.Prepare(Source("public class Rule { public int F(int x) => x; public int Step(int x) { System.Func<int,int> f = F; return f(x); } }"));
+    Require(update.Classification == "assembly-swap-required" && update.Image.Length > 0, "method group fallback");
+}
+string closureSource = "public class Rule { public int Value = 10; public int Step(int x) { System.Func<int,int> f = y => y * 2; return Value + f(x); } }";
+var closure = module.Prepare(Source(closureSource));
+Require(closure.Classification == "assembly-swap-required" && closure.Image.Length > 0, "closure fallback");
+using (var closureOwner = new DevelopmentDelta("ClosureFullCandidateProbe", Source(closureSource), references))
+{
+    object value = Activator.CreateInstance(closureOwner.Assembly.GetType("Rule")!)!;
+    Require((int)value.GetType().GetMethod("Step")!.Invoke(value, [2])! == 14, "closure candidate execution");
+}
+using (var getter = new DevelopmentDelta("ExpressionGetterDeltaProbe", Source("public class Rule { public int Value => 1; public int this[int i] => i + 1; }"), references))
+{
+    var type = getter.Assembly.GetType("Rule")!; object value = Activator.CreateInstance(type)!;
+    var prepared = getter.Prepare(Source("public class Rule { public int Value => 2; public int this[int i] => i + 2; }"));
+    Require(prepared.Classification == "method-body", "expression getter classification");
+    getter.CommitMethod(prepared);
+    Require((int)type.GetProperty("Value")!.GetValue(value)! == 2 && (int)type.GetProperty("Item")!.GetValue(value, [3])! == 5, "expression getter execution");
+}
+using (var bodies = new DevelopmentDelta("OtherBodiesDeltaProbe", Source("public class Rule { int value; public Rule() { value = 1; } public int Value { get { return value; } } }"), references))
+{
+    var type = bodies.Assembly.GetType("Rule")!;
+    object before = Activator.CreateInstance(type)!;
+    var prepared = bodies.Prepare(Source("public class Rule { int value; public Rule() { value = 2; } public int Value { get { return value + 3; } } }"));
+    Require(prepared.Classification == "method-body", "constructor and accessor classification");
+    bodies.CommitMethod(prepared);
+    object after = Activator.CreateInstance(type)!;
+    Require((int)type.GetProperty("Value")!.GetValue(before)! == 4 && (int)type.GetProperty("Value")!.GetValue(after)! == 5, "constructor and accessor execution");
+}
 var delta = module.Prepare(Source(changed));
 Require(delta.Classification == "method-body", "method classification");
 using (var other = new DevelopmentDelta("AnotherDevDeltaProbe", Source(original), references))

@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Emit;
+using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
 
 namespace Engine.Reload.CoreClr;
@@ -42,16 +43,21 @@ public sealed class DevelopmentDelta : IDisposable
     public WeakReference ContextWeakReference { get; }
     public int Generation => generation;
 
+    public static DevelopmentReferenceSet CreateReferenceSet(IEnumerable<string> referencePaths) => new(referencePaths);
+
     public DevelopmentDelta(string assemblyName, IReadOnlyDictionary<string, string> sources, IEnumerable<string> referencePaths)
+        : this(assemblyName, sources, CreateReferenceSet(referencePaths)) { }
+
+    public DevelopmentDelta(string assemblyName, IReadOnlyDictionary<string, string> sources, DevelopmentReferenceSet referenceSet)
     {
         if (!System.Reflection.Metadata.MetadataUpdater.IsSupported) throw new InvalidOperationException("METHOD_UPDATE_DISABLED");
         ArgumentException.ThrowIfNullOrWhiteSpace(assemblyName);
         ArgumentNullException.ThrowIfNull(sources);
-        ArgumentNullException.ThrowIfNull(referencePaths);
+        ArgumentNullException.ThrowIfNull(referenceSet);
         if (sources.Count is < 1 or > 32) throw new ArgumentException("LIVE_SOURCE_COUNT");
         this.assemblyName = assemblyName;
         paths = sources.Keys.Order(StringComparer.Ordinal).ToArray();
-        references = referencePaths.Distinct(StringComparer.OrdinalIgnoreCase).Select(path => MetadataReference.CreateFromFile(path)).ToArray();
+        references = referenceSet.References;
         compilation = Compile(sources);
         using var pe = new MemoryStream();
         using var pdb = new MemoryStream();
@@ -85,13 +91,21 @@ public sealed class DevelopmentDelta : IDisposable
         for (int i = 0; i < paths.Length; i++)
         {
             var before = compilation.SyntaxTrees.ElementAt(i); var after = candidate.SyntaxTrees.ElementAt(i);
-            var oldNodes = before.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToArray();
-            var newNodes = after.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToArray();
+            var oldNodes = BodyDeclarations(before.GetRoot());
+            var newNodes = BodyDeclarations(after.GetRoot());
             for (int j = 0; j < oldNodes.Length; j++)
             {
-                if (SyntaxFactory.AreEquivalent(oldNodes[j].Body, newNodes[j].Body) && SyntaxFactory.AreEquivalent(oldNodes[j].ExpressionBody, newNodes[j].ExpressionBody)) continue;
-                var oldMethod = compilation.GetSemanticModel(before).GetDeclaredSymbol(oldNodes[j]);
-                var newMethod = candidate.GetSemanticModel(after).GetDeclaredSymbol(newNodes[j]);
+                var oldBody = Bodies(oldNodes[j]); var newBody = Bodies(newNodes[j]);
+                if (SyntaxFactory.AreEquivalent(oldBody.Body, newBody.Body) && SyntaxFactory.AreEquivalent(oldBody.Expression, newBody.Expression)) continue;
+                // Sequential deltas involving synthesized state machines or
+                // closures need a complete EnC syntax/debug map. Without it a
+                // successfully emitted delta can crash the runtime; use a full
+                // collectible candidate until that map is available.
+                var oldModel = compilation.GetSemanticModel(before); var newModel = candidate.GetSemanticModel(after);
+                if (HasSynthesizedBody(oldNodes[j], oldModel) || HasSynthesizedBody(newNodes[j], newModel))
+                    return new("assembly-swap-required", diagnostics, image.ToArray(), symbols.ToArray(), null, null, null, candidate, null, generation, owner);
+                var oldMethod = MethodSymbol(oldModel, oldNodes[j]);
+                var newMethod = MethodSymbol(newModel, newNodes[j]);
                 if (oldMethod is null || newMethod is null) return new("assembly-swap-required", diagnostics, image.ToArray(), symbols.ToArray(), null, null, null, candidate, null, generation, owner);
                 edits.Add(new SemanticEdit(SemanticEditKind.Update, oldMethod, newMethod, syntaxMap: null, runtimeRudeEdit: null));
             }
@@ -181,13 +195,50 @@ public sealed class DevelopmentDelta : IDisposable
         for (int i = 0; i < oldTrees.Length; i++)
         {
             var a = oldTrees[i].GetRoot(); var b = newTrees[i].GetRoot();
-            var am = a.DescendantNodes().OfType<MethodDeclarationSyntax>().ToArray();
-            var bm = b.DescendantNodes().OfType<MethodDeclarationSyntax>().ToArray();
+            var am = BodyDeclarations(a); var bm = BodyDeclarations(b);
             if (am.Length != bm.Length) return false;
-            static MethodDeclarationSyntax Strip(MethodDeclarationSyntax m) => m.WithBody(null).WithExpressionBody(null).WithSemicolonToken(default);
             if (!SyntaxFactory.AreEquivalent(a.ReplaceNodes(am, (node, _) => Strip(node)), b.ReplaceNodes(bm, (node, _) => Strip(node)))) return false;
         }
         return true;
+    }
+
+    private static SyntaxNode[] BodyDeclarations(SyntaxNode root) => root.DescendantNodes()
+        .Where(node => node is BaseMethodDeclarationSyntax or AccessorDeclarationSyntax ||
+            node is PropertyDeclarationSyntax { ExpressionBody: not null } or IndexerDeclarationSyntax { ExpressionBody: not null }).ToArray();
+
+    private static (BlockSyntax? Body, ArrowExpressionClauseSyntax? Expression) Bodies(SyntaxNode node) => node switch
+    {
+        BaseMethodDeclarationSyntax method => (method.Body, method.ExpressionBody),
+        AccessorDeclarationSyntax accessor => (accessor.Body, accessor.ExpressionBody),
+        PropertyDeclarationSyntax property => (null, property.ExpressionBody),
+        IndexerDeclarationSyntax indexer => (null, indexer.ExpressionBody),
+        _ => throw new ArgumentException("GAME_DEV_METHOD_NODE")
+    };
+
+    private static SyntaxNode Strip(SyntaxNode node) => node switch
+    {
+        BaseMethodDeclarationSyntax method => method.WithBody(null).WithExpressionBody(null).WithSemicolonToken(default),
+        AccessorDeclarationSyntax accessor => accessor.WithBody(null).WithExpressionBody(null).WithSemicolonToken(default),
+        PropertyDeclarationSyntax property => property.WithExpressionBody(null).WithSemicolonToken(default),
+        IndexerDeclarationSyntax indexer => indexer.WithExpressionBody(null).WithSemicolonToken(default),
+        _ => throw new ArgumentException("GAME_DEV_METHOD_NODE")
+    };
+
+    private static IMethodSymbol? MethodSymbol(SemanticModel model, SyntaxNode node) => node switch
+    {
+        BaseMethodDeclarationSyntax method => model.GetDeclaredSymbol(method),
+        AccessorDeclarationSyntax accessor => model.GetDeclaredSymbol(accessor),
+        PropertyDeclarationSyntax property => model.GetDeclaredSymbol(property)?.GetMethod,
+        IndexerDeclarationSyntax indexer => model.GetDeclaredSymbol(indexer)?.GetMethod,
+        _ => null
+    };
+
+    private static bool HasSynthesizedBody(SyntaxNode node, SemanticModel model)
+    {
+        if (node.DescendantNodes().Any(child => child is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or AwaitExpressionSyntax or YieldStatementSyntax))
+            return true;
+        return node.DescendantNodes().OfType<ExpressionSyntax>().Any(expression =>
+            model.GetOperation(expression) is IDelegateCreationOperation or IMethodReferenceOperation { Parent: IDelegateCreationOperation });
     }
 
     private static DevelopmentDeltaDiagnostic Diagnostic(Diagnostic d)
@@ -203,6 +254,17 @@ public sealed class DevelopmentDelta : IDisposable
         if (disposed) return;
         disposed = true; assembly = null; metadata.Dispose(); peReader.Dispose(); peStream.Dispose();
         context?.Unload(); context = null;
+    }
+}
+
+/// <summary>Immutable references shared by collectible development generations in a session.</summary>
+public sealed class DevelopmentReferenceSet
+{
+    internal readonly MetadataReference[] References;
+    internal DevelopmentReferenceSet(IEnumerable<string> referencePaths)
+    {
+        ArgumentNullException.ThrowIfNull(referencePaths);
+        References = referencePaths.Distinct(StringComparer.OrdinalIgnoreCase).Select(path => MetadataReference.CreateFromFile(path)).ToArray();
     }
 }
 
