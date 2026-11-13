@@ -117,6 +117,6 @@ public sealed unsafe partial class ForwardRenderer
     private void ReleaseCpuPreparationData()
     {
         foreach(var mesh in _meshes.Values){mesh.VertexBytes=[];mesh.IndexBytes=[];}
-        _instancePackingSnapshots.Clear();_uploadedInstancePayload=null;
+        _instancePackingSnapshots.Clear();_uploadedInstancePayload=null;_vertexReceipt=null;
     }
 }

@@ -91,3 +91,27 @@ S1 の報告（`artifacts/engine-round3-integration/S1/report.md`、`origin/engi
 5. **報告：** `artifacts/engine-round3-integration/S5/report.md`（日本語）。最後のメッセージは `artifacts/engine-round3-integration-last-message-S5.md` に、日本語で、最後にだけ書く。Backlog に足すもの：標準の検査はゲームの遊びの正しさ・画質・長時間の 60 FPS を見ない、資源の証拠は engine の Forward renderer／presenter に限る。**ここで止まる。**
 
 同時に別の Codex が `artifacts/worktrees/engine-frame-overlap` で frame の時間を**測定**している。GPU を開く処理・SDK の export・重い Build・NativeAOT の Build・一括の確認は `gpu.lock` を取ってから行う。
+
+## 区切り S6：1 frame の費用の削減を入れて公開する（2026-11-13、Claude の指示）
+
+`plans/engine-frame-cost-workorder.md` の区切り 1〜5 の報告（`artifacts/engine-frame-cost/stage1〜5/report.md`）を読み、**Claude の判断で統合する。** `codex/frame-cost` の **`37cebf3` まで**を入れる（製品の変更は `98df829` まで。基点は `origin/engine` `bde5913`）。
+
+判断の理由と、残した未確認：
+- 区切り 5 で表示の出力時刻が取れた条件では、候補で 33.3 ms 以上の出力間隔が増えた条件はなかった。動く共有 400 は 108〜139 → 7〜14、動く回転 400 は 94〜286 → 0〜3、動く B は loop 平均 40〜43 → 33〜35 ms（高負荷下）。静止 B はほぼ同じ。区切り 4 の静止系の p95 悪化は、区切り 5 では再現していない。
+- 静止共有 400／静止回転 400 は、基点・候補とも表示の出力時刻がほぼ欠測で、表示の取りこぼしは判定できていない。静止共有 400 の基点 1 回は計測前に失敗した。統合後もこの 2 点は**未確認のまま**として記録する。copy fence の待ちの原因も未確定。全 frame の 60 FPS と画質は未受理。
+
+1. `origin/engine` を fetch し、先端を記録する（`bde5913` のはず）。隔離した worktree（`artifacts/worktrees/engine-round4` が clean で未使用なら再利用してよい。この区切りに限り書いてよい）で、`origin/engine` から短命の branch `codex/round10-integration` を作る。`codex/frame-cost` の `37cebf3` を `--no-ff` で merge する。
+   - 入るのが frame-cost の commit と、そこへ取り込み済みの engine の commit だけであることを確かめる。`codex/60fps-default` の commit（明示の `--gpu1` など）が含まれていたら、merge せずに止めて報告する。
+   - 区切り 5 の測定用の presenter（`VK_EXT_present_timing` を足した隔離コピー）は製品に入れない。
+   - 衝突は両方の意図を残して解く。頂点の境界の証明・fallback・診断の部分で判断が要る衝突は、解かずに止めて報告する。
+2. **確認（直結する範囲）：**
+   - 既存の検査：`node eng/api-discovery-inventory.cjs verify`、`eng/verify-sdk-entry-doc-codes.ps1`、文書の大きさの検査
+   - 区切り 5 と同じ moving-camera／scene-frame／CPU-GPU の probe を統合した source で 1 回（極値・fallback・変更入力の再検査・無効入力の同じ診断と旧 owner の保持・GPU 資源の回収）
+   - 統合した source から隔離した SDK を出す
+   - その SDK で：新しいゲームの既定画像 `0f9dafa5…`、`dev-game.ps1` の C# 交換を 1 回、`release-game.ps1` を 1 回、tidal-cove の既定画像 `d66bb2fa…`、球 100 個 `b54919da…`、B view1 `0f5f6961…`、NativeAOT を 1 回
+   - 動く B と動く共有 400 の短い loop 平均／p95 を 1 回ずつ（参考値。基点との比較や判定には使わない。CPU 負荷と lock の状態を記録）
+3. **engine へ入れて公開：** `engine` へ `--no-ff` で merge し、push する（`engine` だけ）。隔離した detached worktree（`engine-round4-publish` が clean なら再利用してよい）から `pwsh -NoProfile -File eng/publish-engine-sdk.ps1` で公開する。`current.json`・manifest・`origin/engine` の commit の一致を確かめる。公開した SDK で短いパスに新しいゲームを作り、Build と起動を 1 回。
+4. **文書：** `plans/` の進捗と `plans/history/rendering.md`（または該当する履歴）、`AGENTS.md` の「現在地」の行。未 commit の作業指示書（`plans/engine-frame-cost-workorder.md`、この文書の追記）を main checkout から写して commit してよい。`engine-60fps-default`、`engine-cache-oversize-diagnostic` の指示書は入れない。
+5. **報告：** `artifacts/engine-round3-integration/S6/report.md`（日本語）。最後のメッセージは `artifacts/engine-round3-integration-last-message-S6.md` に、日本語で、最後にだけ書く。Backlog に足すもの：静止 400 系の表示の取りこぼしは未確認、copy fence の待ちの原因は未確定、全 frame の 60 FPS は未達。**ここで止まる。**
+
+同時に別の Codex が `artifacts/worktrees/engine-iteration` で `codex/cache-oversize-diagnostic` を作っている。そこへは書かない。GPU を開く処理・SDK の export・重い Build・NativeAOT の Build・一括の確認は `gpu.lock` を取ってから行う。

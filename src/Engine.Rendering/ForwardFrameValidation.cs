@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Numerics;
 using System.Text;
 namespace Engine.Rendering;
 
@@ -12,14 +13,18 @@ public static class ForwardFrameValidation
     // never accept a reuse callback or an externally supplied validation proof.
     internal static ValidatedFrame ValidateOwned(ForwardFrameInput input,Func<ForwardInstance,bool> reuseVertices,Func<ForwardMesh,bool>? reuseMesh=null)
         =>ValidatedFrame.Validate(input,reuseVertices,reuseMesh);
+    internal static ValidatedFrame ValidateOwnedWithBounds(ForwardFrameInput input,Func<ForwardInstance,bool> reuseVertices,
+        Func<ForwardMesh,bool>? reuseMesh,Func<ForwardInstance,Matrix4x4,Matrix4x4,Matrix4x4,bool> proveBounds)
+        =>ValidatedFrame.Validate(input,reuseVertices,reuseMesh,proveBounds);
     internal sealed class ValidatedFrame
     {
         private readonly ForwardFrameInput input;
         private ValidatedFrame(ForwardFrameInput input)=>this.input=input;
-        internal static ValidatedFrame Validate(ForwardFrameInput input,Func<ForwardInstance,bool> reuseVertices,Func<ForwardMesh,bool>? reuseMesh=null)
+        internal static ValidatedFrame Validate(ForwardFrameInput input,Func<ForwardInstance,bool> reuseVertices,Func<ForwardMesh,bool>? reuseMesh=null,
+            Func<ForwardInstance,Matrix4x4,Matrix4x4,Matrix4x4,bool>? proveBounds=null)
         {
             if(input is null||input.Scene is null||input.Binding is null||input.Ui is null)throw new RenderContractException("FRAME_NULL");
-            input.Scene.ValidateWithVertexReuse(reuseVertices,reuseMesh);ValidateFrameData(input);return new(input);
+            input.Scene.ValidateWithVertexReuse(reuseVertices,reuseMesh,proveBounds);ValidateFrameData(input);return new(input);
         }
         internal void Require(ForwardFrameInput candidate)
         {if(!ReferenceEquals(input,candidate))throw new RenderContractException("CPU_PREPARATION_INPUT");}
