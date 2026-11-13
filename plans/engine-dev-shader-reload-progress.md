@@ -27,3 +27,11 @@
 - C# error、無効 Shader 入力、binding 変更では旧画像を Present し続け、元ファイルの行を診断。native compiler 由来 error の行は未確認。
 - 交換後 post の64×64 GPU RGBA は、同じ Shader の通常 Cook と全byte一致。指定2画像と Material の画像比較は未確認。
 - 区切り1全体は未完了。指定2画像 hash、Material の通常 Cook 画像との比較、大きな B、20回交換の managed memory、SDK の検索・診断索引、隔離 SDK export／作例、NativeAOT 製品の確認は未実施。GPU2、一般 Material、dev-game／skeleton／独自 host は未接続。engineへの merge・push・SDK公開なし。
+
+## 2026-11-14 区切り2
+
+`codex/dev-shader-reload`、基点 `ca6389d`。開発版 GPU1 では、同じ宣言・形状の History、storage buffer／texture／depth、上流 compute reuse、material field を保って Color Shader を交換する限定経路を追加。作者下流の私有 replay も8段まで検査し、失敗時の旧状態を維持する。B の新規浅いコピーでは作者 C# の定数編集から実窓初 Present まで 505.7537／474.9251／420.1686／403.6892／383.4647 ms、全回 History を保持。明示 reset 後の画像は同じ Shader の通常 Cook と全 byte 一致した。
+
+不変 Scene と単純 plan の bounded emission 編集に限り Material proof renderer を再利用。Stage 2 の Material 実窓5回は 970.617／654.230／641.090／625.276／695.096 ms、post は 290.735／192.102／188.756／196.000／253.532 ms。非 bound straight-alpha と、同一 texture2D／Uniform 宣言の opaque named Material を追加し、通常 Cook 画像・descriptor 保持・失敗時保持を確認。3種の失敗、20回交換、指定2画像も確認。隔離 SDK は full verification 付き export・API検索・GPU作例に成功し、NativeAOT製品から開発部品の代表識別子が除外され、GPU captureも確認。Bの公開SDK build-game は標準exporterがB固有C#に対応せず、代替の共通変換も既存のbuffer extent制限で拒否された。条件・重い process・lock・失敗原本は共通rootの `artifacts/engine-dev-shader-reload/stage2/report.md`。
+
+資源形状変更時の影響資源だけの再作成と History reset は未実装で、既存旧資源を保持して拒否する。また native NaN 候補は fresh renderer 間を含め有限性検査の結果が一致しない例を記録しており、一般的な有限性の安全性を受理しない。named transparent や texture2D 以外の bound resource、GPU2 等は対象外。正式受入・engine merge・push・SDK公開はしていない。
