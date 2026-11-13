@@ -20,6 +20,16 @@ For bounded emission-only edits on the same immutable scene and simple stateless
 For an opaque named program with existing texture bindings, invoke both operations on the renderer owner, keeping `paths.MaterialPrograms` synchronized with the returned library. Continue drawing the accepted version until `Ready` is complete:
 
 ```csharp
+// Inside the development module's BuildShader; bind "image" on the Scene material.
+var shader = new RenderShaderBuilder(RenderShaderKind.Material);
+var surface = shader.MaterialSurface();
+var image = shader.Graph.Sample(shader.Graph.Texture2D("image"),
+    shader.Graph.Input<ShaderFloat2>("uv"), shader.Graph.Constant(0f));
+var emission = shader.Graph.Scale(shader.Graph.Rgb(image), shader.Graph.Constant(.2f));
+return shader.Graph.BuildSurface("boundSurface", surface with { Emission = emission });
+```
+
+```csharp
 var pending = renderer.BeginBackgroundBoundMaterialShader(
     programId, prepared.Material!, paths, settings, effects, scene, finiteValidatorPath);
 // Poll pending.Ready on the host; on the renderer owner after it completes:
