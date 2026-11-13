@@ -55,6 +55,17 @@ if (mode == "direct")
     try { Console.SetError(captured); publish.Invoke(direct, ["post", new string('c',64), files]); publish.Invoke(direct, ["post", new string('c',64), files]); publish.Invoke(otherOwner, ["post", new string('d',64), files]); }
     finally { Console.SetError(old); }
     Require(captured.ToString().Split('\n').Count(s => s.Contains("AUTHORING_PERSISTENT_CACHE_FILE_LIMIT")) == 1, "Direct cooker warning was lost or repeated.");
+    string? oldBytes = Environment.GetEnvironmentVariable("ENGINE_SHADER_CACHE_FILE_BYTES"), oldDirectory = Environment.GetEnvironmentVariable("ENGINE_SHADER_CACHE_DIRECTORY");
+    try
+    {
+        Environment.SetEnvironmentVariable("ENGINE_SHADER_CACHE_FILE_BYTES", "1048576");
+        Environment.SetEnvironmentVariable("ENGINE_SHADER_CACHE_DIRECTORY", Path.Combine(output,"ignored-flow-cache"));
+        var b = ShaderCookCacheBudget.Compatibility;
+        using var explicitOwner = new ShaderDevelopmentCooker(engine, Path.Combine(output,"precedence-output"), Path.Combine(output,"precedence-cache"), ShaderCookReflectionEncoding.CompilerJson,
+            new ShaderCookCacheBudget(2097152,b.EntryBytes,b.MemoryBytes,b.PersistentBytes,b.MemoryEntries,b.PersistentEntries));
+        Require(explicitOwner.CacheBudget.FileBytes == 2097152 && !Directory.Exists(Path.Combine(output,"ignored-flow-cache")), "Explicit C# budget did not take precedence.");
+    }
+    finally { Environment.SetEnvironmentVariable("ENGINE_SHADER_CACHE_FILE_BYTES", oldBytes); Environment.SetEnvironmentVariable("ENGINE_SHADER_CACHE_DIRECTORY", oldDirectory); }
     File.WriteAllText(Path.Combine(output,"result.json"), JsonSerializer.Serialize(new { status = "passed", mode, output = captured.ToString() }));
     return;
 }
