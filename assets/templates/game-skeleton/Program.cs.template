@@ -18,6 +18,14 @@ if (args.Length == 2 && args[0] == "--capture")
 {
     using var captured = GameShell.Create(); captured.CapturePpm(args[1]); Console.WriteLine("Offscreen GPU capture: PASS"); return;
 }
+// Release statistics are opt-in and keep the ordinary window/capture paths unchanged.
+double releaseSeconds = 0;
+if (args.Length == 4 && args[0] == "--release-stats")
+{
+    if (!double.TryParse(args[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out releaseSeconds)
+        || !double.IsFinite(releaseSeconds) || releaseSeconds is < 1 or > 120) throw new ArgumentException("DISTRIBUTION_STATS_ARGUMENT");
+    args = [args[2], args[3]];
+}
 // Development host protocol is opt-in; normal product arguments and ownership are unchanged.
 string? devControl = null, devState = null;
 long devFixedTick = -1;
@@ -63,6 +71,7 @@ using var threaded = useGpu1 ? null : RenderThreadWindowPresenter.CreateDefault(
 // WM_CLOSE, Escape and smoke shutdown drain accepted frames before the HWND is destroyed.
 window.BeforeClose = () => threaded?.Drain();
 long size = window.SizeRevision; var clock = Stopwatch.StartNew(); double last = clock.Elapsed.TotalSeconds, debt = 0;
+var releaseFrames = new List<double>(); double releaseStart = clock.Elapsed.TotalSeconds, releaseLast = releaseStart;
 
 try
 {
@@ -129,6 +138,12 @@ while (window.IsOpen)
             if (!threaded.TrySubmit(frame)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
         }
         else synchronous!.Present(frame);
+        if (releaseSeconds > 0)
+        {
+            double observed = clock.Elapsed.TotalSeconds;
+            releaseFrames.Add((observed-releaseLast)*1000); releaseLast = observed;
+            if (observed-releaseStart >= releaseSeconds && Environment.GetEnvironmentVariable("LLM_GAME_SCRIPT_RECEIPT") is null) window.Close();
+        }
         if (devControl is not null && !devReady) { File.WriteAllText(Path.Combine(devControl,"ready.txt"),game.Inspect()); devReady=true; }
     }
     Thread.Sleep(1);
@@ -138,6 +153,13 @@ threaded?.Dispose(); synchronous?.Dispose(); game.Dispose();
 var native = threaded?.ConsumerRetirement ?? synchronous!.Resources(); var gpu = threaded?.Retirement?.Resources ?? renderer!.Resources();
 if (native.Live != 0 || native.AllocationBytes != 0 || native.NtHandlesOpened != native.NtHandlesClosed || gpu.Live != 0 || gpu.AllocationBytes != 0) throw new Exception("SKELETON_PRESENTER_RETAINED");
 Console.WriteLine($"GPU frames={(useGpu1?1:2)}; Present={native.PresentCount}; renderer={gpu.Created}/{gpu.Destroyed}; presenter={native.Created}/{native.Destroyed}; handles={native.NtHandlesOpened}/{native.NtHandlesClosed}; peakBytes={gpu.PeakAllocationBytes}");
+if (releaseSeconds > 0)
+{
+    if (releaseFrames.Count == 0 || releaseLast-releaseStart < releaseSeconds) throw new InvalidOperationException("DISTRIBUTION_STATS_INCOMPLETE");
+    releaseFrames.Sort(); double mean = releaseFrames.Average(); double p95 = releaseFrames[(int)Math.Ceiling(releaseFrames.Count*.95)-1];
+    Console.WriteLine(System.FormattableString.Invariant($"DISTRIBUTION_STATS frames={releaseFrames.Count} seconds={releaseLast-releaseStart:F6} meanMs={mean:F6} p95Ms={p95:F6}"));
+    Console.WriteLine("DISTRIBUTION_RESOURCES_RELEASED renderer=0 presenter=0 handles=0");
+}
 }
 catch (Exception e)
 {

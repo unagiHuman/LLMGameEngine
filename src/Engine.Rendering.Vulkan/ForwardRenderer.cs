@@ -114,6 +114,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             _neuralModel is not null ? "output=2*render; render axes<=256" : fixedExtent ? "fixed render/output dimensions; window client size independent" : "render/output independent; capture=output");
     }
 
+    private bool _distributionAuditRegistered;
     public ForwardRenderer(ForwardShaderPaths paths):this(paths,null,null,null){}
     public ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model=null,bool gpuPresentation=false,bool profileInitialization=false,string? pipelineCacheDirectory=null)
         : this(paths,settings,pipelinePaths,model,gpuPresentation,profileInitialization,pipelineCacheDirectory,null) { }
@@ -224,6 +225,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             InitializationStage("render-pipeline",ref initializationStage);
             SaveDriverPipelineCache();
             InitializationStage("driver-cache-save",ref initializationStage);_initializing=false;
+            if(DistributionResourceAudit.Enabled){DistributionResourceAudit.RendererStarted();_distributionAuditRegistered=true;}
         }
         catch(Exception error){Dispose();error.Data["RendererCandidateTeardown"]=Resources();throw;}
     }
@@ -333,6 +335,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             foreach(var buffer in _buffers.ToArray())Free(buffer);foreach(var image in _images.ToArray())Free(image);DestroyDriverPipelineCache();_vk.DestroyDevice(_device,null);Destroyed();_developmentDeviceDestroyed=true;_assetRegistry.ClearActive();
         }
         if(_instance.Handle!=0){_vk.DestroyInstance(_instance,null);Destroyed();}_vk.Dispose();_context.Dispose();
+        if(_distributionAuditRegistered){var audit=Resources();DistributionResourceAudit.RendererFinished(audit.Live,audit.AllocationBytes,audit.Poisoned);_distributionAuditRegistered=false;}
     }
     private void FreeMaterialDescriptors(MaterialTarget material)
     {FreePipeline(material.AdditivePipeline);material.AdditivePipeline=default;FreePipeline(material.PremultipliedPipeline);material.PremultipliedPipeline=default;FreeMaterialProgramInputs(material);if(material.Pool.Handle!=0){_vk.DestroyDescriptorPool(_device,material.Pool,null);Destroyed();material.Pool=default;if(material.Set.Handle!=0){Destroyed();material.Set=default;}}if(material.Sampler.Handle!=0){_vk.DestroySampler(_device,material.Sampler,null);Destroyed();material.Sampler=default;}}

@@ -1,23 +1,45 @@
 # Distribution checklist
 
-Use PowerShell 7 and the SDK pinned by the game as `$sdk`. The game owner must supply real validation and packaging adapters; the SDK cannot infer a universal test for an arbitrary game. Use new output paths and keep the accepted product if a candidate fails.
+`release-game.ps1` performs a standard distribution check with a new output directory. It builds a Windows NativeAOT candidate, checks the product, writes a `distribution-validation` receipt, creates a ZIP, reads and extracts it, checks all extracted files, and recaptures the declared archive views. Failure returns a nonzero exit code and `result.json`; previous products and archives are not overwritten. The release Shader guard still scans the product before and after validation and scans the ZIP.
 
-1. Build the selected supported template for `NativeAOT` with the fixed .NET SDK and Visual Studio C++ tools. Use the resulting product directory as `$product`. For `browser-surface`, perform a normal Release Cook; do not use `-ShaderIteration` for delivery.
+```powershell
+& "$sdk/release-game.ps1" -Project $game -OutputDirectory $newRelease
+```
 
-   ```powershell
-   & "$sdk/build-game.ps1" -Project $game -Runtime NativeAOT -OutputDirectory $product
-   ```
+A `game-skeleton` project needs no declaration: the default uses its offscreen capture and three seconds of window frame statistics. Its fixed shaders are included in the candidate. Other compatible hosts supply `distribution-validation.json` in the game or use `-Declaration <path>`. The host must be a Windows NativeAOT executable, support its declared command arguments, and use the current SDK's Forward renderer/presenter owners so that the opt-in resource receipt is available. Unsupported hosts are rejected; a process exit by itself is not a proof of owner recovery. `-ProductDirectory` can inspect an existing NativeAOT candidate; it does not build it.
 
-2. Provide a game-owned `$fullAdapter` PowerShell script that accepts `-ProductDirectory`, runs every required full validation (including the game's audit and input checks) and exits nonzero on any failure, including failure fields in result JSON. Run the release Shader guard and that adapter:
+Example for a host with three views and a named statistics line:
 
-   ```powershell
-   & "$sdk/verify-game.ps1" -ProductDirectory $product -FullValidationScript $fullAdapter
-   ```
+```json
+{
+  "schemaVersion": 1,
+  "views": [
+    { "id": "front", "args": ["--view", "1", "--capture", "1", "--out", "{capture}"], "extension": "png", "package": true },
+    { "id": "side", "args": ["--view", "2", "--capture", "1", "--out", "{capture}"], "extension": "png", "package": true },
+    { "id": "wide", "args": ["--view", "3", "--capture", "1", "--out", "{capture}"], "extension": "png", "package": false }
+  ],
+  "stats": {
+    "seconds": 3,
+    "args": ["--stats", "--stats-seconds", "{seconds}"],
+    "pattern": "stats: (?<frames>[0-9]+) frames over (?<seconds>[0-9.]+) s[\\s\\S]*?mean frame (?<mean>[0-9.]+) ms[\\s\\S]*?p95 frame (?<p95>[0-9.]+) ms"
+  },
+  "allowedWarnings": []
+}
+```
 
-3. The game must supply `$receipt`, a JSON file whose `receiptKind` is `distribution-validation`, `distributionValidated` is boolean `true`, `status` is `passed`, and `productDirectory` is the matching absolute product path. This is not created by `verify-game.ps1`; daily Build/check receipts are insufficient. Supply a game-owned `$packageAdapter` accepting `-ProductDirectory` and `-OutputZip`; it must create the new ZIP, validate the archive and post-ZIP results, and exit nonzero on failure. The package command runs the full adapter again, both Shader scans and the package adapter:
+Each view needs one `{capture}` argument; use `png` or `ppm` and select one or two archive views. Other placeholders are `{seconds}`, `{shaders}` and `{runOutput}`. The statistics regex must name `frames`, `seconds`, `mean`, and `p95` and is bounded by a timeout. `allowedWarnings` contains complete-line regular expressions for known stderr warnings; it cannot permit a fatal, Vulkan/device-lost, or Shader error. Optional `input` is `{ "script": "input.json", "frames": 30 }`, relative to the declaration, and uses the SDK window-script protocol during the stats run. A host must support that protocol. `sdkFiles`, if supplied, is an array of up to 16 SDK payload file or directory paths to include in a new product; each copied file must match the bound SDK manifest. Existing products must already contain matching files. Include required third-party notices. A game-specific `-Hook <script.ps1>` runs after standard checks and receives `-ProductDirectory` and `-OutputJson`; it must exit zero and write JSON with `status: "passed"`.
 
-   ```powershell
-   & "$sdk/package-game.ps1" -ProductDirectory $product -Receipt $receipt -OutputZip $newZip -FullValidationScript $fullAdapter -PackageVerificationScript $packageAdapter
-   ```
+The receipt records the full product file inventory and its content hash, the actual checks and optional hook result. Product identity is rechecked before and after validation and packaging; a different product hash never reuses a validation. The standard check covers only the declared captures, short mean/p95, error logs, engine Forward renderer/presenter owner recovery in the launched process, and ZIP checks. It does **not** certify gameplay correctness, image quality, game-owned, subprocess or third-party resources, or long-run 60 FPS. Add the game's own audit and input assertions through the hook.
 
-The receipt is not a security signature or a substitute for game-owned checks. See [daily iteration](fast-edit-and-delivery.md) for local caching and Reload; those workflows do not certify delivery.
+## Existing custom adapter path
+
+Existing games can continue supplying the two adapters and their own `distribution-validation` receipt. Daily Build/check receipts are insufficient. The full adapter accepts `-ProductDirectory`; the package adapter accepts `-ProductDirectory` and `-OutputZip`.
+
+```powershell
+& "$sdk/verify-game.ps1" -ProductDirectory $product -FullValidationScript $fullAdapter
+& "$sdk/package-game.ps1" -ProductDirectory $product -Receipt $receipt -OutputZip $newZip -FullValidationScript $fullAdapter -PackageVerificationScript $packageAdapter
+```
+
+The receipt must retain `receiptKind: "distribution-validation"`, boolean `distributionValidated: true`, `status: "passed"`, and the matching absolute `productDirectory`. If a receipt supplies `productSha256`, the SDK checks it against all product files at each package boundary. The receipt is not a security signature or a substitute for game-specific checks. See [daily iteration](fast-edit-and-delivery.md) for local caching and Reload; those workflows do not certify delivery.
+
+Find a correction with `find-api.ps1 -Code DISTRIBUTION_DECLARATION` or `find-api.ps1 -Code DISTRIBUTION_RESOURCE_CHECK`; the result JSON and per-run evidence identify the failing stage.

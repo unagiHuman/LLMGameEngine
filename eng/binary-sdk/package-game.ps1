@@ -18,6 +18,13 @@ if($receiptData.receiptKind -cne 'distribution-validation' -or $receiptData.dist
 }
 if($receiptData.productDirectory -isnot [string] -or [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($receiptData.productDirectory)) -ine $product){throw 'DISTRIBUTION_RECEIPT_PRODUCT'}
 if(-not [IO.Directory]::Exists($product)){throw 'DISTRIBUTION_PRODUCT_REQUIRED'}
+# Existing game-owned receipts remain supported. A receipt that supplies a
+# product hash is bound to all product files at every acceptance boundary.
+$hasProductHash=$null -ne $receiptData.PSObject.Properties['productSha256']
+if($hasProductHash){
+    . (Join-Path $PSScriptRoot 'distribution-product.ps1')
+    $null=Assert-DistributionProductIdentity $product $receiptData.productSha256
+}
 . (Join-Path $PSScriptRoot 'dotnet-host.ps1')
 $dotnet=Resolve-BinarySdkDotnet -SdkRoot $PSScriptRoot
 $generator=Join-Path $PSScriptRoot 'tools/generator/Engine.Gameplay.SdkGenerator.dll'
@@ -31,11 +38,14 @@ foreach($script in @($FullValidationScript,$PackageVerificationScript)){
 # They are mandatory: daily checks and receipt flags cannot replace either invocation.
 & pwsh -NoProfile -File ([IO.Path]::GetFullPath($FullValidationScript)) -ProductDirectory $product
 if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_FULL_CHECK_FAILED'}
+if($hasProductHash){$null=Assert-DistributionProductIdentity $product $receiptData.productSha256}
 & $dotnet $generator --verify-release-shaders $product
 if($LASTEXITCODE -ne 0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: product changed during verification.'}
 & pwsh -NoProfile -File ([IO.Path]::GetFullPath($PackageVerificationScript)) -ProductDirectory $product -OutputZip $zip
 if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_PACKAGE_CHECK_FAILED'}
 if(-not [IO.File]::Exists($zip)){throw 'DISTRIBUTION_ARCHIVE_MISSING'}
+if($hasProductHash){$null=Assert-DistributionProductIdentity $product $receiptData.productSha256}
 & $dotnet $generator --verify-release-shader-zip $zip
 if($LASTEXITCODE -ne 0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: archive Shader scan failed.'}
+if($hasProductHash){$null=Assert-DistributionProductIdentity $product $receiptData.productSha256}
 Write-Output ('Distribution archive checked by game-owned adapters: '+$zip)
