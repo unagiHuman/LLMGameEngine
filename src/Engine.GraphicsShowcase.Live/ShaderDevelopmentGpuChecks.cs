@@ -153,6 +153,32 @@ internal static class ShaderDevelopmentGpuChecks
             var seedGraph = new ShaderGraphBuilder();
             var seedProgram = seedGraph.Build("shaderDevReuseSeed", seedGraph.Constant(new Vector4(.1f,.2f,.3f,1)));
             var seedPackage = seedCooker.Cook(seedProgram, RenderShaderKind.Compute).Package;
+            ColorPipelinePlan ShapePlan(PostShaderPackage package,int seedSize,int historySize)
+            {
+                var target=new RenderTargetCompositionBuilder();target.Forward("geometry","scene","camera");
+                var b=target.Colors;
+                var seed=b.StorageBuffer("shape-seed",new(seedSize,seedSize));b.Compute("shape-seed",seedPackage,seed);
+                var historySource=b.StorageBuffer("shape-history-source",new(historySize,historySize));b.Compute("shape-history-source",seedPackage,historySource);
+                var history=b.NumericHistory("shape-history",new RenderBufferExtent(historySize,historySize));
+                b.StoreHistory(history,historySource);
+                var color=b.Shader("shape-color",b.SceneColor,package);
+                return target.Compile(color,RenderTargetProfile.WindowsLight,
+                    new RenderDeviceCapabilities("declared probe","1.3",true,true,true,true,true,8,128u*1024*1024,1024,256,"D32_SFLOAT",false),
+                    [new RenderRequirement("geometry",true,["forward-v1"])]);
+            }
+            var shapeOld=ShapePlan(first.Color!,16,16);
+            var storageShape=DevelopmentColorShapeAnalysis.Inspect(shapeOld,ShapePlan(changed.Color!,32,16),64,64);
+            Check(report,storageShape.PassId=="user-shape-color"&&storageShape.RecreatedBuffers.SequenceEqual(["user-buffer-shape-seed"])
+                &&storageShape.ResetHistories.SequenceEqual(["shape-history"])&&storageShape.CandidateStorageBytes==20480&&storageShape.NewHistoryBytes==8192,
+                "shape inventory identifies resized storage and reset History without applying");
+            var historyShape=DevelopmentColorShapeAnalysis.Inspect(shapeOld,ShapePlan(changed.Color!,16,32),64,64);
+            Check(report,historyShape.RecreatedBuffers.SequenceEqual(["user-buffer-shape-history-source"])
+                &&historyShape.ResetHistories.SequenceEqual(["shape-history"])&&historyShape.CandidateStorageBytes==20480&&historyShape.NewHistoryBytes==32768,
+                "shape inventory accounts for resized History and its source without applying");
+            bool unchangedRejected=false;
+            try{DevelopmentColorShapeAnalysis.Inspect(shapeOld,ShapePlan(changed.Color!,16,16),64,64);}
+            catch(RenderContractException error)when(error.Code=="COLOR_SHADER_SHAPE_UNCHANGED"){unchangedRejected=true;}
+            Check(report,unchangedRejected,"shape inventory rejects unchanged extent");
             ColorPipelinePlan SamplePlan(PostShaderPackage package)
             {
                 var target = new RenderTargetCompositionBuilder(); target.Forward("geometry", "scene", "camera");
