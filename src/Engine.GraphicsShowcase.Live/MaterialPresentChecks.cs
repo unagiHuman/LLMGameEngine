@@ -1,0 +1,89 @@
+#if SHADER_DEVELOPMENT_WORKER
+using System.Numerics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Diagnostics;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+namespace Engine.Rendering.PipelineProbe;
+internal static class MaterialPresentChecks
+{
+    internal static int Run(string root,string shaders,string output,string worker,bool measure=false)
+    {
+        root=Path.GetFullPath(root);shaders=Path.GetFullPath(shaders);output=Path.GetFullPath(output);
+        if(Directory.Exists(output)||File.Exists(output))throw new IOException("SHADER_DEV_OUTPUT_EXISTS");Directory.CreateDirectory(output);
+        string source=File.ReadAllText(Path.Combine(root,"assets/showcase/shader-development/MaterialModule.cs.txt"));string file=Path.Combine(output,"MaterialModule.cs");File.WriteAllText(file,measure?source.Replace(".1f",".13f",StringComparison.Ordinal):source);
+        using var service=new ShaderDevelopmentReload(file,"MaterialModule",root,Path.Combine(output,"cook"),Path.Combine(output,"cache"),ShaderDevelopmentKind.Material,worker);
+        service.Ready.GetAwaiter().GetResult();var first=service.RequestAsync(file).GetAwaiter().GetResult();if(!first.Prepared||first.Material is null)throw new InvalidOperationException("material prepare failed: "+first.Code);
+        var target=new RenderTargetCompositionBuilder();target.Forward("geometry","scene","camera");
+        var plan=target.Compile(target.Colors.SceneColor,RenderTargetProfile.WindowsLight,
+            new RenderDeviceCapabilities("declared probe","1.3",true,true,true,true,true,8,128u*1024*1024,1024,256,"D32_SFLOAT",false),
+            [new RenderRequirement("geometry",true,["forward-v1"])]);
+        string S(string name)=>Path.Combine(shaders,name);
+        var paths=new ForwardShaderPaths(S("forward.vert.spv"),S("hdr.frag.spv"),S("shadow.vert.spv"),S("ui.vert.spv"),S("ui.frag.spv"),S("forward.frag.spv.reflection.json")){MaterialPackage=first.Material};
+        var settings=new RenderPipelineSettings(1920,1080,1920,1080);var effects=new RenderPipelineShaderPaths(S("effects.comp.spv")){ColorPipeline=plan};
+        var scene=new RenderSceneBuilder();const string hash="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        scene.AddMesh(new("mesh",[new(new(-.5f,-.5f,0),Vector3.UnitZ,Vector2.Zero),new(new(.5f,-.5f,0),Vector3.UnitZ,Vector2.UnitX),new(new(0,.5f,0),Vector3.UnitZ,Vector2.UnitY)],[0,1,2],hash,"ShaderDev.Mesh"));
+        scene.AddMaterial(new("material",Vector4.One,0,.4f,[255,255,255,255],hash,"ShaderDev.Material"));scene.AddCamera("camera",ForwardCamera.Patch);scene.AddInstance("one","mesh","material",Matrix4x4.Identity,1u);
+        string stateHash=Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("{}")));var frame=scene.BuildFrame(new("shader-dev",hash,"{}",stateHash,hash,0,1,1),"camera");
+        using var window=new ShowcaseWindow();using var renderer=ForwardRenderer.CreatePipeline(paths,settings,effects,gpuPresentation:true);using var presenter=renderer.CreateWindowPresenter(window.Image);
+        presenter.Present(frame,"scene");renderer.ValidatePipelineFiniteOutputs(S("finite-validation.comp.spv"));
+        if(measure)
+        {
+            string lockFile=Path.Combine(Directory.GetParent(root)!.Parent!.Parent!.FullName,"artifacts/breaker-swash-r4/gpu.lock");
+            void PresentOld(){ShowcaseWindow.Pump();presenter.Present(frame,"scene");}
+            string ReadLock(){using var stream=new FileStream(lockFile,FileMode.Open,FileAccess.Read,FileShare.ReadWrite);using var reader=new StreamReader(stream);return reader.ReadToEnd().Trim();}
+            const string sampleScript="""
+                $ErrorActionPreference='Stop'
+                $cpu=(Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 1 -MaxSamples 2).CounterSamples[-1].CookedValue
+                $errors=@();$samples=@(Get-Counter '\Process(*)\% Processor Time' -SampleInterval 1 -MaxSamples 2 -ErrorAction SilentlyContinue -ErrorVariable +errors)
+                if(!$samples.Count){throw 'process CPU counters unavailable'}
+                $heavy=@($samples[-1].CounterSamples|Where-Object {$_.Status -eq 0 -and $_.InstanceName -notin @('_total','idle') -and $_.CookedValue -gt 5}|Sort-Object CookedValue -Descending|Select-Object -First 20)
+                'cpuPercent='+$cpu.ToString('F3',[Globalization.CultureInfo]::InvariantCulture)
+                foreach($p in $heavy){'heavyCorePercent='+$p.InstanceName+'='+$p.CookedValue.ToString('F3',[Globalization.CultureInfo]::InvariantCulture)}
+                'counterErrors='+$errors.Count
+                if($errors.Count){'counterErrorDetail='+($errors|Out-String)}
+                """;
+            void Measure(int index)
+            {
+                string label="material-"+index;var startInfo=new ProcessStartInfo("pwsh"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
+                startInfo.ArgumentList.Add("-NoProfile");startInfo.ArgumentList.Add("-Command");startInfo.ArgumentList.Add(sampleScript);
+                using var sample=Process.Start(startInfo)??throw new IOException("CPU_SAMPLE_START");var stdout=sample.StandardOutput.ReadToEndAsync();var stderr=sample.StandardError.ReadToEndAsync();
+                while(!sample.HasExited)PresentOld();
+                string load=stdout.GetAwaiter().GetResult(),errors=stderr.GetAwaiter().GetResult();
+                if(sample.ExitCode!=0)throw new IOException("CPU_SAMPLE_FAILED: "+errors);
+                string lockState=ReadLock();if(!lockState.Contains("material-present-measure-v3",StringComparison.Ordinal))throw new InvalidOperationException("GPU_LOCK_NOT_HELD");
+                File.WriteAllText(Path.Combine(output,label+"-preflight.txt"),load+"counterStderr="+errors+"\nlock="+lockState+"\nsampledAt="+DateTimeOffset.Now.ToString("O")+"\n");
+                string changed=source.Replace(".1f",$".{10+index}f",StringComparison.Ordinal);long start=Stopwatch.GetTimestamp();int oldFrames=0;
+                try
+                {
+                    File.WriteAllText(file,changed);var request=service.RequestAsync(file);while(!request.IsCompleted){PresentOld();oldFrames++;}
+                    var next=request.GetAwaiter().GetResult();if(!next.Prepared||next.Material is null)throw new InvalidOperationException("material prepare failed: "+next.Code+" "+string.Join(" | ",next.Diagnostics.Select(d=>d.Message)));
+                    var staged=renderer.BeginBackgroundMaterialShader(next.Material,paths,settings,effects,frame,S("finite-validation.comp.spv"));
+                    while(!staged.Ready.IsCompleted){PresentOld();oldFrames++;}
+                    using(var stream=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read))using(var reader=new StreamReader(stream,Encoding.UTF8))
+                    {if(reader.ReadToEnd()!=changed){renderer.DiscardBackgroundMaterialShader(staged);throw new InvalidOperationException("SHADER_DEV_SOURCE_CHANGED");}renderer.FinishBackgroundMaterialShader(staged);}
+                    var presented=presenter.Present(frame,"scene");long end=Stopwatch.GetTimestamp();
+                    if(ReadLock()!=lockState)throw new InvalidOperationException("GPU_LOCK_CHANGED");
+                    paths=paths with{MaterialPackage=next.Material};
+                    string result=$"label={label}\nsaveToFirstPresentMs={Stopwatch.GetElapsedTime(start,end).TotalMilliseconds:F3}\noldPresents={oldFrames}\npresentCount={presented.PresentCount}\nshaderKey={next.Material.Manifest.CacheKey}\ndiskHits={next.Timing.DiskHits}\ncompilerStarts={next.Timing.CompilerStarts}\n";
+                    File.WriteAllText(Path.Combine(output,label+"-result.txt"),result);Console.WriteLine(result);
+                }
+                catch(Exception e){File.WriteAllText(Path.Combine(output,label+"-failed.txt"),e.ToString());throw;}
+            }
+            for(int i=4;i<=5;i++)Measure(i);
+            return 0;
+        }
+        File.WriteAllText(file,source.Replace(".1f",".2f",StringComparison.Ordinal));var request=service.RequestAsync(file);int oldFrames=0;
+        while(!request.IsCompleted){ShowcaseWindow.Pump();presenter.Present(frame,"scene");oldFrames++;}
+        var next=request.GetAwaiter().GetResult();if(!next.Prepared||next.Material is null)throw new InvalidOperationException("changed material prepare failed: "+next.Code);
+        var staged=renderer.BeginBackgroundMaterialShader(next.Material,paths,settings,effects,frame,S("finite-validation.comp.spv"));
+        while(!staged.Ready.IsCompleted){ShowcaseWindow.Pump();presenter.Present(frame,"scene");oldFrames++;}
+        renderer.FinishBackgroundMaterialShader(staged);var result=presenter.Present(frame,"scene");
+        File.WriteAllText(Path.Combine(output,"result.txt"),$"presented={result.PresentCount}; oldFramesWhilePreparing={oldFrames}; shader={next.Material.Manifest.CacheKey}\n");
+        Console.WriteLine("Real window presented the changed Material shader; old frames="+oldFrames);return 0;
+    }
+}
+#endif

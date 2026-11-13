@@ -23,7 +23,18 @@ public sealed record ShaderDevelopmentTiming(double CSharpMilliseconds, double M
 /// <summary>Private prepared data. A successful result has not yet changed the renderer or presented an image.</summary>
 public sealed record ShaderDevelopmentResult(long Sequence, string File, bool Prepared, string? Code,
     RenderLiveDiagnostic[] Diagnostics, string SourceSha256, ShaderDevelopmentTiming Timing,
-    PostShaderPackage? Color, MaterialShaderPackage? Material, WeakReference? RetiredContext);
+    PostShaderPackage? Color, MaterialShaderPackage? Material, WeakReference? RetiredContext)
+{
+#if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Authoring-only location receipts, retained independently of the collectible module.</summary>
+    public ShaderNodeInspection[] AuthoringNodes { get; init; } = [];
+#endif
+}
+
+#if SHADER_DEVELOPMENT_WORKER
+public sealed class ShaderDevelopmentRejectedException(RenderLiveDiagnostic diagnostic) : InvalidOperationException(diagnostic.Message)
+{ public RenderLiveDiagnostic Diagnostic { get; } = diagnostic; }
+#endif
 
 /// <summary>CoreCLR development worker. The existing pinned compiler and normal package validation are used;
 /// authoring and Cook never execute on the renderer owner. Callers must keep a valid GPU lock around Cook.
@@ -121,6 +132,20 @@ public sealed class ShaderDevelopmentReload : IDisposable
     }
 
 #if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Map a rejected binding declaration back to its saved authoring file when that location is known.</summary>
+    public RenderLiveDiagnostic DiagnoseColorRejection(ShaderDevelopmentResult prepared,ColorPipelinePlan accepted,ColorPipelinePlan candidate,string passId)
+    {
+        ArgumentNullException.ThrowIfNull(prepared);ArgumentNullException.ThrowIfNull(accepted);ArgumentNullException.ThrowIfNull(candidate);
+        var inspection=ColorShaderReplacement.Compare(accepted,candidate);
+        if(inspection.Compatible)throw new InvalidOperationException("SHADER_DEV_CANDIDATE_COMPATIBLE");
+        var oldUniforms=accepted.Inspect().FirstOrDefault(p=>p.Id==passId)?.Uniforms;
+        var node=inspection.Code=="COLOR_SHADER_REPLACEMENT_PARAMETER_CONTRACT_CHANGED"&&oldUniforms is not null
+            ?prepared.AuthoringNodes.FirstOrDefault(n=>n.Operation=="Uniform" && n.Name is not null && !oldUniforms.ContainsKey(n.Name)):null;
+        var location=node?.Source;
+        return new(inspection.Code,"Error",inspection.Code+": binding changed; use a complete candidate reload or restart.",
+            NormalizeLocation(location?.File,prepared.File),location?.Line??0,location?.Column??0);
+    }
+
     /// <summary>Prepare the Color pipeline off the GPU owner, then validate and commit on a frame boundary.</summary>
     public async Task<ColorShaderReplacementResult> ApplyColorBackgroundAsync(ShaderDevelopmentResult prepared,
         RenderThreadRenderer renderer, ColorPipelinePlan candidate, string passId, string finiteValidationShaderPath)
@@ -137,6 +162,9 @@ public sealed class ShaderDevelopmentReload : IDisposable
         try
         {
             if (!candidate.Inspect().Any(p => p.Id == passId && p.ShaderCacheKey == prepared.Color.Manifest.CacheKey)) throw new InvalidOperationException("SHADER_DEV_CANDIDATE_MISMATCH");
+            var accepted=await renderer.ExportColorPipelineAsync().ConfigureAwait(false);
+            if(!ColorShaderReplacement.Compare(accepted,candidate).Compatible)
+                throw new ShaderDevelopmentRejectedException(DiagnoseColorRejection(prepared,accepted,candidate,passId));
             ticket = await renderer.BeginBackgroundColorShaderAsync(candidate, finiteValidationShaderPath, passId, prepared.Color.Manifest.CacheKey).ConfigureAwait(false);
             await Task.WhenAny(ticket.Ready).ConfigureAwait(false);
             using var sourceLock = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -212,7 +240,11 @@ public sealed class ShaderDevelopmentReload : IDisposable
             if (kind == ShaderDevelopmentKind.Color) color = cooker.Cook(shader, RenderShaderKind.Color, cancellation).Package;
             else material = cooker.CookMaterial(shader, cancellation: cancellation).Package;
             cookMs = stage.Elapsed.TotalMilliseconds;
-            return new(id, file, true, null, compile.Diagnostics, compile.SourceSha256, Timing(), color, material, retired);
+            return new(id, file, true, null, compile.Diagnostics, compile.SourceSha256, Timing(), color, material, retired)
+#if SHADER_DEVELOPMENT_WORKER
+                { AuthoringNodes = shader.Nodes }
+#endif
+                ;
         }
         catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException and not OperationCanceledException)
         {
@@ -220,13 +252,23 @@ public sealed class ShaderDevelopmentReload : IDisposable
             var trace = new StackTrace(error, true); var location = trace.GetFrames()?.FirstOrDefault(f =>
                 f.GetFileName() is { } source && StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(source), file));
             var shader = (error as ShaderBuildException)?.Diagnostic;
-            var diagnostic = new RenderLiveDiagnostic(shader?.Code ?? "SHADER_DEV_PREPARE_FAILED", "Error",
+            var contract = error as RenderContractException;
+            var origin = shader?.Source ?? error.Data[nameof(ShaderSourceSpan)] as ShaderSourceSpan;
+            var diagnostic = new RenderLiveDiagnostic(shader?.Code ?? contract?.Code ?? "SHADER_DEV_PREPARE_FAILED", "Error",
                 shader?.NodeId is { } node ? error.Message + " (node " + node + ")" : error.Message,
-                shader?.Source?.File ?? location?.GetFileName() ?? file,
-                shader?.Source?.Line ?? location?.GetFileLineNumber() ?? 0,
-                shader?.Source?.Column ?? location?.GetFileColumnNumber() ?? 0);
+                NormalizeLocation(origin?.File ?? location?.GetFileName(),file),
+                origin?.Line ?? location?.GetFileLineNumber() ?? 0,
+                origin?.Column ?? location?.GetFileColumnNumber() ?? 0);
             return new(id, file, false, diagnostic.Code, [.. compile.Diagnostics, diagnostic], compile.SourceSha256, Timing(), null, null, retired);
         }
+    }
+
+    private static string NormalizeLocation(string? path,string configuredFile)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return configuredFile;
+        try { if (Path.IsPathFullyQualified(path) && StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(path), configuredFile)) return configuredFile; }
+        catch (ArgumentException) { }
+        return path;
     }
 
     public void Dispose()

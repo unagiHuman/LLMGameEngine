@@ -13,7 +13,7 @@ namespace Engine.Rendering.PipelineProbe;
 /// <summary>One real-window development smoke probe; this does not report latency.</summary>
 internal static class ShaderDevelopmentPresentChecks
 {
-    internal static int Run(string root, string shaders, string output, string worker, bool measure=false)
+    internal static int Run(string root, string shaders, string output, string worker, bool measure=false, bool failures=false)
     {
         root=Path.GetFullPath(root); shaders=Path.GetFullPath(shaders); output=Path.GetFullPath(output);
         if (Directory.Exists(output) || File.Exists(output)) throw new IOException("SHADER_DEV_OUTPUT_EXISTS");
@@ -24,10 +24,11 @@ internal static class ShaderDevelopmentPresentChecks
         using var service=new ShaderDevelopmentReload(file,"PostModule",root,Path.Combine(output,"cook"),Path.Combine(output,"cache"),ShaderDevelopmentKind.Color,worker);
         service.Ready.GetAwaiter().GetResult(); var first=service.RequestAsync(file).GetAwaiter().GetResult();
         if(!first.Prepared || first.Color is null)throw new InvalidOperationException("initial shader preparation failed: "+first.Code);
-        ColorPipelinePlan Plan(PostShaderPackage package)
+        ColorPipelinePlan Plan(PostShaderPackage package,bool gain=false)
         {
             var target=new RenderTargetCompositionBuilder(); target.Forward("geometry","scene","camera");
-            var pass=target.Colors.Shader("shaderDev",target.Colors.SceneColor,package,new Dictionary<string,float[]>());
+            var values=new Dictionary<string,float[]>();if(gain)values.Add("gain",[.5f]);
+            var pass=target.Colors.Shader("shaderDev",target.Colors.SceneColor,package,values);
             return target.Compile(pass,RenderTargetProfile.WindowsLight,
                 new RenderDeviceCapabilities("declared probe","1.3",true,true,true,true,true,8,128u*1024*1024,1024,256,"D32_SFLOAT",false),
                 [new RenderRequirement("geometry",true,["forward-v1"])]);
@@ -47,6 +48,38 @@ internal static class ShaderDevelopmentPresentChecks
         using var renderer=ForwardRenderer.CreatePipeline(paths,settings,effects,gpuPresentation:true);
         using var presenter=renderer.CreateWindowPresenter(window.Image);
         presenter.Present(frame,"scene"); renderer.ValidatePipelineFiniteOutputs(S("finite-validation.comp.spv"));
+        if(failures)
+        {
+            presenter.Present(frame,"scene",true);byte[] baseline=presenter.CaptureDiagnosticRgba();
+            var records=new List<string>();
+            void Test(string label,string text,bool binding)
+            {
+                File.WriteAllText(file,text);long before=presenter.Observation().PresentCount;var request=service.RequestAsync(file);
+                do{ShowcaseWindow.Pump();presenter.Present(frame,"scene");}while(!request.IsCompleted);
+                var result=request.GetAwaiter().GetResult();RenderLiveDiagnostic diagnostic;
+                if(binding)
+                {
+                    if(!result.Prepared||result.Color is null)throw new InvalidOperationException("binding fixture did not compile");
+                    var changed=Plan(result.Color,true);diagnostic=service.DiagnoseColorRejection(result,initialPlan,changed,passId);
+                    try { _=renderer.BeginBackgroundColorShader(changed,S("finite-validation.comp.spv"),passId,result.Color.Manifest.CacheKey);throw new InvalidOperationException("binding change accepted"); }
+                    catch(RenderContractException e) when(e.Code==diagnostic.Code) { }
+                }
+                else
+                {
+                    if(result.Prepared)throw new InvalidOperationException(label+" unexpectedly compiled");
+                    diagnostic=result.Diagnostics.FirstOrDefault(d=>d.File==file&&d.Line>0)??throw new InvalidOperationException(label+" lacks file and line: "+string.Join(" | ",result.Diagnostics.Select(d=>$"{d.Code} {d.File}:{d.Line} {d.Message}")));
+                }
+                if(diagnostic.File!=file||diagnostic.Line<=0)throw new InvalidOperationException(label+" diagnostic location missing: "+diagnostic);
+                var after=presenter.Present(frame,"scene",true);byte[] image=presenter.CaptureDiagnosticRgba();
+                if(!baseline.AsSpan().SequenceEqual(image))throw new InvalidOperationException(label+" changed accepted image");
+                records.Add($"{label}: code={diagnostic.Code}; file={diagnostic.File}; line={diagnostic.Line}; column={diagnostic.Column}; oldPresents={after.PresentCount-before}; imageEqual=true");
+            }
+            Test("csharp",source+"\ninvalid C#",false);
+            Test("shader",source.Replace("\"color\"","\"unsupportedInput\"",StringComparison.Ordinal),false);
+            Test("binding",source.Replace("graph.Constant(.5f)","graph.Uniform<ShaderFloat>(\"gain\")",StringComparison.Ordinal),true);
+            File.WriteAllLines(Path.Combine(output,"failure-report.txt"),records);foreach(string record in records)Console.WriteLine(record);
+            return 0;
+        }
         if (measure)
         {
             string lockFile=Path.Combine(Directory.GetParent(root)!.Parent!.Parent!.FullName,"artifacts/breaker-swash-r4/gpu.lock");

@@ -124,9 +124,24 @@ internal static class ShaderDevelopmentGpuChecks
         File.WriteAllText(file, source.Replace("graph.Constant(.5f)", "graph.Uniform<ShaderFloat>(\"gain\")", StringComparison.Ordinal));
         var bindingChange = service.RequestAsync(file).GetAwaiter().GetResult();
         Check(report, bindingChange.Prepared && bindingChange.Color is not null, "changed binding prepared privately");
-        var rejected = service.ApplyColorAsync(bindingChange, renderer, Plan(bindingChange.Color!, gain: true), passId, validator).GetAwaiter().GetResult();
-        report.BindingCode = rejected.Code;
-        Check(report, !rejected.Applied && rejected.Code == "COLOR_SHADER_REPLACEMENT_PARAMETER_CONTRACT_CHANGED", "changed binding rejected");
+#if SHADER_DEVELOPMENT_WORKER
+        if (residentWorker is not null)
+        {
+            try { service.ApplyColorBackgroundAsync(bindingChange, renderer, Plan(bindingChange.Color!, gain: true), passId, validator).GetAwaiter().GetResult(); throw new InvalidOperationException("binding change accepted"); }
+            catch (ShaderDevelopmentRejectedException error)
+            {
+                report.BindingCode = error.Diagnostic.Code;
+                Check(report, error.Diagnostic.Code == "COLOR_SHADER_REPLACEMENT_PARAMETER_CONTRACT_CHANGED"
+                    && error.Diagnostic.File == file && error.Diagnostic.Line > 0, "changed binding rejected with source location");
+            }
+        }
+        else
+#endif
+        {
+            var rejected = service.ApplyColorAsync(bindingChange, renderer, Plan(bindingChange.Color!, gain: true), passId, validator).GetAwaiter().GetResult();
+            report.BindingCode = rejected.Code;
+            Check(report, !rejected.Applied && rejected.Code == "COLOR_SHADER_REPLACEMENT_PARAMETER_CONTRACT_CHANGED", "changed binding rejected");
+        }
         retained = renderer.CaptureCompositionAsync(frame, "scene").GetAwaiter().GetResult();
         Check(report, after.ColorRgba.AsSpan().SequenceEqual(retained.ColorRgba), "binding rejection retains image");
 #if SHADER_DEVELOPMENT_WORKER

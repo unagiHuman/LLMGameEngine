@@ -25,7 +25,7 @@ public sealed unsafe partial class ForwardRenderer
         string expectedPass, string expectedKey)
     {
         Own(); ArgumentNullException.ThrowIfNull(candidate); ArgumentException.ThrowIfNullOrWhiteSpace(validator);
-        if (_backgroundColor is not null) throw new RenderContractException("SHADER_DEV_PIPELINE_BUSY");
+        if (_backgroundColor is not null || _backgroundMaterial is not null) throw new RenderContractException("SHADER_DEV_PIPELINE_BUSY");
         if (_gpuFrames.Count != 0 || _recordingGpuFrame is not null) throw new RenderContractException("COLOR_SHADER_REPLACEMENT_GPU1_REQUIRED");
         var current = _pipelinePaths?.ColorPipeline ?? throw new RenderContractException("COLOR_SHADER_REPLACEMENT_PLAN_REQUIRED");
         var comparison = ColorShaderReplacement.Compare(current, candidate);

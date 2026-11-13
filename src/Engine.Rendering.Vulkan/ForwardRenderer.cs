@@ -44,7 +44,11 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private NativeImage _color=null!,_depth=null!,_ids=null!;
     private readonly bool _usesSurfaceData;
     private readonly bool _usesMotion;
+#if SHADER_DEVELOPMENT_WORKER
+    private MaterialShaderPackage? _defaultMaterialPackage;
+#else
     private readonly MaterialShaderPackage? _defaultMaterialPackage;
+#endif
     private NativeImage? _surfaceData;
     private readonly Dictionary<uint,ShadowTarget> _shadows=[];
     private NativeBuffer _uniform=null!,_instances=null!,_ui=null!,_readback=null!;
@@ -315,6 +319,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     {
 #if SHADER_DEVELOPMENT_WORKER
         DisposeBackgroundColorPipeline();
+        DisposeBackgroundMaterialPipeline();
 #endif
         if(_disposed)return;if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");DisposeGpuProfileOutput();DisposeGpuFrameTiming();ReleaseCpuPreparationData();_ownedMeshCopies?.Clear();_ownedMaterialCopies?.Clear();_disposed=true;
         if(_device.Handle!=0)
