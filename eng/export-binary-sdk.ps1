@@ -181,6 +181,11 @@ try{
     if(-not(Test-EngineBuildTree $generator.Products $generator.Files)){throw 'Generator product manifest changed.'}
     foreach($file in $generator.Files){Copy-SdkFile (Join-Path $generator.Products $file.name) ('tools/generator/'+$file.name) $file.bytes $file.sha256}
     if(-not(Test-EngineBuildTree $generator.Products $generator.Files)){throw 'Generator products changed during SDK copy.'}
+    Write-Output 'Preparing CoreCLR-only skeleton development compiler'
+    $skeletonCompiler=Get-EngineCliProduct -Root $taskRoot -Project 'src/Engine.SkeletonDevelopment/Engine.SkeletonDevelopment.csproj' -Identity 'skeleton-development' -Assembly 'Engine.SkeletonDevelopment' -Runtime CoreCLR -GameDevelopment -RequireSupported -CacheDirectory (Join-Path $taskEvidence 'skeleton-compiler-cache') -EvidenceDirectory (Join-Path $taskEvidence 'skeleton-development')
+    if(-not(Test-EngineBuildTree $skeletonCompiler.Products $skeletonCompiler.Files)){throw 'Skeleton compiler product manifest changed.'}
+    foreach($file in $skeletonCompiler.Files){Copy-SdkFile (Join-Path $skeletonCompiler.Products $file.name) ('tools/skeleton-development/'+$file.name) $file.bytes $file.sha256}
+    if(-not(Test-EngineBuildTree $skeletonCompiler.Products $skeletonCompiler.Files)){throw 'Skeleton compiler products changed during SDK copy.'}
     Write-Output 'Preparing fixed template shaders'
     $shaders=Get-EngineP6ShaderProduct -Root $taskRoot
     foreach($file in Get-SdkFiles $shaders.Products){if($file.path.StartsWith('a/',[StringComparison]::Ordinal)){Copy-SdkFile (Join-Path $shaders.Products $file.path) ('shaders/'+$file.path.Substring(2))}}
@@ -358,6 +363,8 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/invoke-verified-sdk.ps1') 'invoke-verified-sdk.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-game.ps1') 'dev-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-skeleton.ps1') 'dev-skeleton.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-skeleton-host.cs') 'tools/skeleton-development/dev-skeleton-host.cs'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-skeleton-rules.cs') 'tools/skeleton-development/dev-skeleton-rules.cs'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/package-game.ps1') 'package-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/distribution-product.ps1') 'distribution-product.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/standard-release-common.ps1') 'standard-release-common.ps1'
