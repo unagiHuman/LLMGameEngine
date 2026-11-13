@@ -195,7 +195,7 @@ try{
     # references them. Keep the compiler provenance inputs used by the existing verifier.
     Write-Output 'Preparing isolated CoreCLR shader development tools'
     $shaderDev=Join-Path $taskEvidence 'shader-dev'
-    & $taskDotnet build (Join-Path $taskRoot 'src/Engine.GraphicsShowcase.Live/Engine.GraphicsShowcase.Live.csproj') -c Release -r win-x64 -p:RestoreLockedMode=true -p:EnableShaderDevelopmentWorker=true --output $shaderDev
+    & $taskDotnet build (Join-Path $taskRoot 'src/Engine.GraphicsShowcase.Live/Engine.GraphicsShowcase.Live.csproj') -c Release -r win-x64 -p:RestoreLockedMode=true -p:EnableShaderDevelopmentWorker=true --artifacts-path (Join-Path $taskEvidence 'shader-dev-build') -m:1 -nr:false -p:UseSharedCompilation=false --output $shaderDev
     if($LASTEXITCODE -ne 0){throw 'Shader development host build failed.'}
     foreach($file in Get-SdkFiles $shaderDev){Copy-SdkFile (Join-Path $shaderDev $file.path) ('tools/shader-dev/'+$file.path)}
     $shaderWorker=Join-Path $taskEvidence 'shader-dev-worker'
