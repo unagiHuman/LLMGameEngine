@@ -41,6 +41,27 @@ for (int factor = 3; factor <= 7; factor++)
     module.CommitMethod(next);
     Require((int)step.Invoke(instance, [2])! == 10 + 2 * factor, "sequential delta");
 }
+using (var multi = new DevelopmentDelta("MultiFileDeltaProbe", new Dictionary<string, string>
+{
+    ["A.cs"] = "public class A { public int Run() => B.Value(); }",
+    ["B.cs"] = "public static class B { public static int Value() => 1; }"
+}, references))
+{
+    object value = Activator.CreateInstance(multi.Assembly.GetType("A")!)!;
+    var run = value.GetType().GetMethod("Run")!;
+    var bChanged = new Dictionary<string, string> { ["A.cs"] = "public class A { public int Run() => B.Value(); }", ["B.cs"] = "public static class B { public static int Value() => 2; }" };
+    var first = multi.Prepare(bChanged);
+    Require(first.Classification == "method-body", "multi-file second tree classification");
+    multi.CommitMethod(first);
+    Require((int)run.Invoke(value, null)! == 2, "multi-file second tree applied");
+    var aChanged = new Dictionary<string, string>(bChanged) { ["A.cs"] = "public class A { public int Run() => B.Value() + 3; }" };
+    var second = multi.Prepare(aChanged);
+    Require(second.Classification == "method-body", "multi-file first tree classification");
+    multi.CommitMethod(second);
+    Require((int)run.Invoke(value, null)! == 5, "multi-file first tree applied");
+    var invalid = new Dictionary<string, string>(aChanged) { ["B.cs"] = "public static class B { public static int Value() => ; }" };
+    Require(multi.Prepare(invalid).Classification == "compile-failed" && (int)run.Invoke(value, null)! == 5, "multi-file rejected candidate retains generation");
+}
 var retired = Enumerable.Range(0, 20).Select(i => Retirement.Create(i, original, references)).ToArray();
 var failedGeneration = Retirement.QuarantineAfterException(original, references);
 var isolatedFailure = Retirement.RestoreSeparateOwner(references);

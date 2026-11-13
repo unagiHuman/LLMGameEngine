@@ -74,7 +74,7 @@ public sealed class DevelopmentDelta : IDisposable
     public DevelopmentDeltaPreparation Prepare(IReadOnlyDictionary<string, string> sources)
     {
         EnsureUsable();
-        var candidate = Compile(sources);
+        var candidate = CompileCandidate(sources);
         using var image = new MemoryStream(); using var symbols = new MemoryStream();
         var full = candidate.Emit(image, symbols, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb, pdbFilePath: assemblyName + ".pdb"));
         var diagnostics = full.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(Diagnostic).ToArray();
@@ -139,19 +139,44 @@ public sealed class DevelopmentDelta : IDisposable
 
     private CSharpCompilation Compile(IReadOnlyDictionary<string, string> sources)
     {
-        if (sources.Count != paths.Length || paths.Any(path => !sources.ContainsKey(path))) throw new ArgumentException("GAME_DEV_SOURCE_SET");
-        int total = 0;
+        ValidateSources(sources);
         var trees = paths.Select(path =>
         {
-            string source = sources[path]; int bytes = Utf8.GetByteCount(source);
-            total = checked(total + bytes);
-            if (bytes > 1_048_576 || total > 16 * 1_048_576) throw new ArgumentException("LIVE_SOURCE_SIZE");
-            return CSharpSyntaxTree.ParseText(SourceText.From(source, Utf8, SourceHashAlgorithm.Sha256), ParseOptions, path);
+            return ParseSource(path, sources[path]);
         }).ToArray();
         return CSharpCompilation.Create(assemblyName, trees, references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Debug,
                 deterministic: true, nullableContextOptions: NullableContextOptions.Enable, generalDiagnosticOption: ReportDiagnostic.Error));
     }
+
+    private CSharpCompilation CompileCandidate(IReadOnlyDictionary<string, string> sources)
+    {
+        ValidateSources(sources);
+        var candidate = compilation;
+        var trees = compilation.SyntaxTrees.ToArray();
+        for (int i = 0; i < paths.Length; i++)
+        {
+            string source = sources[paths[i]];
+            if (!string.Equals(trees[i].GetText().ToString(), source, StringComparison.Ordinal))
+                candidate = candidate.ReplaceSyntaxTree(trees[i], ParseSource(paths[i], source));
+        }
+        return candidate;
+    }
+
+    private void ValidateSources(IReadOnlyDictionary<string, string> sources)
+    {
+        if (sources.Count != paths.Length || paths.Any(path => !sources.ContainsKey(path))) throw new ArgumentException("GAME_DEV_SOURCE_SET");
+        int total = 0;
+        foreach (string path in paths)
+        {
+            int bytes = Utf8.GetByteCount(sources[path]);
+            total = checked(total + bytes);
+            if (bytes > 1_048_576 || total > 16 * 1_048_576) throw new ArgumentException("LIVE_SOURCE_SIZE");
+        }
+    }
+
+    private static SyntaxTree ParseSource(string path, string source) =>
+        CSharpSyntaxTree.ParseText(SourceText.From(source, Utf8, SourceHashAlgorithm.Sha256), ParseOptions, path);
 
     private static bool SameMethodShapes(CSharpCompilation before, CSharpCompilation after)
     {
