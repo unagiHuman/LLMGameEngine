@@ -26,3 +26,12 @@ Console.WriteLine(result.HistoryDisposition);
 ```
 
 This helper validates the complete declaration and rejects unsupported changes; it does not recreate changed resources. The private replay supports the documented resource kinds and a bounded downstream suffix. Inspect a rejection code with `find-api.ps1 -Code COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED` and use a complete candidate reload or restart where required.
+
+If an authoring function returns a `RenderShaderDefinition`, a development module can capture just that declaration without cooking an entire plan:
+
+```csharp
+public ShaderProgram BuildShader() => RenderAuthoringComposer.CaptureDevelopmentShader(
+    composer => MyShaders.Post(composer), MyShaders.Budget());
+```
+
+Capture does not validate the candidate against a renderer; create and check the candidate before applying it as above.
