@@ -14,7 +14,7 @@ internal static class ShaderDevelopmentGpuChecks
 {
     internal static int Run(string root, string shaders, string output
 #if SHADER_DEVELOPMENT_WORKER
-        , string? residentWorker = null, bool compareCook = false
+        , string? residentWorker = null, bool compareCook = false, bool resourceCycles = false, bool cycleControls = false, bool prepareControls = false
 #endif
         )
     {
@@ -24,7 +24,7 @@ internal static class ShaderDevelopmentGpuChecks
         var report = new ShaderDevelopmentGpuReport();
         try { Exercise(Path.GetFullPath(root), Path.GetFullPath(shaders), output, report
 #if SHADER_DEVELOPMENT_WORKER
-            ,residentWorker,compareCook
+            ,residentWorker,compareCook,resourceCycles,cycleControls,prepareControls
 #endif
             ); report.Status = "passed"; }
         catch (Exception e) { report.Failure = e.ToString(); Console.Error.WriteLine(e); }
@@ -35,7 +35,7 @@ internal static class ShaderDevelopmentGpuChecks
 
     private static void Exercise(string root, string shaders, string output, ShaderDevelopmentGpuReport report
 #if SHADER_DEVELOPMENT_WORKER
-        ,string? residentWorker,bool compareCook
+        ,string? residentWorker,bool compareCook,bool resourceCycles,bool cycleControls,bool prepareControls
 #endif
         )
     {
@@ -169,7 +169,83 @@ internal static class ShaderDevelopmentGpuChecks
         Check(report, after.ColorRgba.AsSpan().SequenceEqual(retained.ColorRgba), "binding rejection retains image");
 #if SHADER_DEVELOPMENT_WORKER
         // The dedicated background-path probe stops before the separate 20-swap exercise.
-        if (residentWorker is not null) return;
+        if (residentWorker is not null)
+        {
+            if (prepareControls)
+            {
+                var controls=new ShaderDevelopmentFixedCycle[40];
+                string directFile=Path.Combine(output,"DirectModule.cs");
+                string alternateDirect=source.Replace(".5f",".8f",StringComparison.Ordinal);
+                File.WriteAllText(file,source);File.WriteAllText(directFile,source);
+                using var direct=new RenderLiveCompiler([directFile],"PostModule",typeof(IShaderDevelopmentModule));
+                for(int i=0;i<20;i++)
+                {
+                    var prepared=service.RequestAsync(file).GetAwaiter().GetResult();
+                    if(!prepared.Prepared)throw new InvalidOperationException("unchanged preparation failed");
+                    GC.Collect();GC.WaitForPendingFinalizers();GC.Collect();
+                    var resources=renderer.ResourcesAsync().GetAwaiter().GetResult();
+                    controls[i]=new(i+1,resources.Live,resources.AllocationBytes,GC.GetTotalMemory(true),prepared.RetiredContext?.IsAlive??false){Phase="same-source-service"};
+                }
+                for(int i=0;i<20;i++)
+                {
+                    File.WriteAllText(directFile,i%2==0?source:alternateDirect);
+                    var compiled=direct.Compile("control-"+i);
+                    if(!compiled.Succeeded||compiled.Candidate is null)throw new InvalidOperationException("direct compilation failed");
+                    var retired=compiled.Candidate.LoadContextWeakReference;compiled.Candidate.Dispose();
+                    GC.Collect();GC.WaitForPendingFinalizers();GC.Collect();
+                    var resources=renderer.ResourcesAsync().GetAwaiter().GetResult();
+                    controls[20+i]=new(i+1,resources.Live,resources.AllocationBytes,GC.GetTotalMemory(true),retired.IsAlive){Phase="direct-compiler"};
+                }
+                report.FixedCycles=controls;
+                Check(report,controls.All(s=>!s.LiveContext),"prepare control contexts unloaded");
+                return;
+            }
+            if (cycleControls)
+            {
+                var controls = new ShaderDevelopmentFixedCycle[40];
+                string alternateControl = source.Replace(".5f", ".8f", StringComparison.Ordinal);
+                for (int i=0;i<20;i++)
+                {
+                    File.WriteAllText(file,i%2==0?source:alternateControl);
+                    var prepared=service.RequestAsync(file).GetAwaiter().GetResult();
+                    if(!prepared.Prepared)throw new InvalidOperationException("control preparation failed: "+(i+1));
+                    GC.Collect();GC.WaitForPendingFinalizers();GC.Collect();
+                    var resources=renderer.ResourcesAsync().GetAwaiter().GetResult();
+                    controls[i]=new(i+1,resources.Live,resources.AllocationBytes,GC.GetTotalMemory(true),prepared.RetiredContext?.IsAlive??false){Phase="prepare-only"};
+                }
+                for (int i=0;i<20;i++)
+                {
+                    _=renderer.CaptureCompositionAsync(frame,"scene").GetAwaiter().GetResult();
+                    GC.Collect();GC.WaitForPendingFinalizers();GC.Collect();
+                    var resources=renderer.ResourcesAsync().GetAwaiter().GetResult();
+                    controls[20+i]=new(i+1,resources.Live,resources.AllocationBytes,GC.GetTotalMemory(true),false){Phase="capture-only"};
+                }
+                report.FixedCycles=controls;
+                Check(report,controls.Take(20).All(s=>!s.LiveContext),"control contexts unloaded");
+                return;
+            }
+            if (!resourceCycles) return;
+            // Allocate the entire probe ledger before sampling. Do not retain per-cycle checks,
+            // weak references, captures, strings, or result objects in a growing list.
+            var samples = new ShaderDevelopmentFixedCycle[20];
+            string alternate = source.Replace(".5f", ".8f", StringComparison.Ordinal);
+            for (int i = 0; i < samples.Length; i++)
+            {
+                File.WriteAllText(file, i % 2 == 0 ? source : alternate);
+                var prepared = service.RequestAsync(file).GetAwaiter().GetResult();
+                if (!prepared.Prepared || prepared.Color is null) throw new InvalidOperationException("cycle preparation failed: " + (i + 1));
+                var swapped = service.ApplyColorBackgroundAsync(prepared, renderer, Plan(prepared.Color), passId, validator).GetAwaiter().GetResult();
+                if (!swapped.Applied) throw new InvalidOperationException("cycle swap failed: " + (i + 1));
+                _ = renderer.CaptureCompositionAsync(frame, "scene").GetAwaiter().GetResult();
+                GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+                var resources = renderer.ResourcesAsync().GetAwaiter().GetResult();
+                samples[i] = new(i + 1, resources.Live, resources.AllocationBytes, GC.GetTotalMemory(true), prepared.RetiredContext?.IsAlive ?? false);
+            }
+            report.FixedCycles = samples;
+            Check(report, samples.All(s => s.Live == samples[0].Live && s.AllocationBytes == samples[0].AllocationBytes), "all cycle GPU totals equal");
+            Check(report, samples.All(s => !s.LiveContext), "all cycle contexts unloaded");
+            return;
+        }
 #endif
         var retiredContexts = new List<WeakReference>();
         for (int i = 0; i < 20; i++)
@@ -202,8 +278,15 @@ internal sealed class ShaderDevelopmentGpuReport
     public string? BindingCode { get; set; }
     public List<string> Checks { get; set; } = [];
     public List<ShaderDevelopmentGpuCycle> Cycles { get; set; } = [];
+#if SHADER_DEVELOPMENT_WORKER
+    public ShaderDevelopmentFixedCycle[] FixedCycles { get; set; } = [];
+#endif
 }
 internal sealed record ShaderDevelopmentGpuCycle(int Cycle, long Live, long AllocationBytes, long ManagedBytes, int LiveContexts);
+#if SHADER_DEVELOPMENT_WORKER
+internal readonly record struct ShaderDevelopmentFixedCycle(int Cycle, long Live, long AllocationBytes, long ManagedBytes, bool LiveContext)
+{ public string? Phase { get; init; } }
+#endif
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(ShaderDevelopmentGpuReport))]
 internal partial class ShaderDevelopmentGpuJson : JsonSerializerContext;

@@ -34,6 +34,16 @@ internal static partial class LiveShowcaseProgram
         { try { return MaterialPresentChecks.Run(args[2],args[4],args[6],args[8]); } catch (Exception e) { Console.Error.WriteLine(e); return 1; } }
         if (args.Length == 9 && args[0] == "shader-dev-material-present-measure" && args[1] == "--engine-root" && args[3] == "--shaders" && args[5] == "--output" && args[7] == "--worker")
         { try { return MaterialPresentChecks.Run(args[2],args[4],args[6],args[8],true); } catch (Exception e) { Console.Error.WriteLine(e); return 1; } }
+        if (args.Length == 9 && args[0] == "shader-dev-material-cook-image" && args[1] == "--engine-root" && args[3] == "--shaders" && args[5] == "--output" && args[7] == "--worker")
+        { try { return MaterialPresentChecks.Run(args[2],args[4],args[6],args[8],false,true); } catch (Exception e) { Console.Error.WriteLine(e); return 1; } }
+        if (args.Length == 9 && args[0] == "shader-dev-large-prepare" && args[1] == "--engine-root" && args[3] == "--ir" && args[5] == "--output" && args[7] == "--worker")
+        { try { return LargeShaderChecks.Run(args[2],args[4],args[6],args[8]); } catch (Exception e) { Console.Error.WriteLine(e); return 1; } }
+        if (args.Length == 9 && args[0] == "shader-dev-background-cycles" && args[1] == "--engine-root" && args[3] == "--shaders" && args[5] == "--output" && args[7] == "--worker")
+            return ShaderDevelopmentGpuChecks.Run(args[2],args[4],args[6],args[8],false,true);
+        if (args.Length == 9 && args[0] == "shader-dev-cycle-controls" && args[1] == "--engine-root" && args[3] == "--shaders" && args[5] == "--output" && args[7] == "--worker")
+            return ShaderDevelopmentGpuChecks.Run(args[2],args[4],args[6],args[8],false,false,true);
+        if (args.Length == 9 && args[0] == "shader-dev-prepare-controls" && args[1] == "--engine-root" && args[3] == "--shaders" && args[5] == "--output" && args[7] == "--worker")
+            return ShaderDevelopmentGpuChecks.Run(args[2],args[4],args[6],args[8],false,false,false,true);
 #endif
         if (args.Length == 7 && args[0] == "shader-dev-gpu-check" && args[1] == "--engine-root" && args[3] == "--shaders" && args[5] == "--output") return ShaderDevelopmentGpuChecks.Run(args[2], args[4], args[6]);
         if (args.Length == 5 && args[0] == "cook-product-reuse-check" && args[1] == "--output" && args[3] == "--fixture") return LiveCookProductReuseChecks.Run(args[2], args[4]);

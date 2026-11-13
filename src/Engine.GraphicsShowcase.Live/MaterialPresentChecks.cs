@@ -10,7 +10,7 @@ using Engine.Rendering.Vulkan;
 namespace Engine.Rendering.PipelineProbe;
 internal static class MaterialPresentChecks
 {
-    internal static int Run(string root,string shaders,string output,string worker,bool measure=false)
+    internal static int Run(string root,string shaders,string output,string worker,bool measure=false,bool compareCook=false)
     {
         root=Path.GetFullPath(root);shaders=Path.GetFullPath(shaders);output=Path.GetFullPath(output);
         if(Directory.Exists(output)||File.Exists(output))throw new IOException("SHADER_DEV_OUTPUT_EXISTS");Directory.CreateDirectory(output);
@@ -30,6 +30,7 @@ internal static class MaterialPresentChecks
         string stateHash=Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("{}")));var frame=scene.BuildFrame(new("shader-dev",hash,"{}",stateHash,hash,0,1,1),"camera");
         using var window=new ShowcaseWindow();using var renderer=ForwardRenderer.CreatePipeline(paths,settings,effects,gpuPresentation:true);using var presenter=renderer.CreateWindowPresenter(window.Image);
         presenter.Present(frame,"scene");renderer.ValidatePipelineFiniteOutputs(S("finite-validation.comp.spv"));
+        byte[]? before=compareCook?renderer.CaptureComposition(frame,"scene").ColorRgba:null;
         if(measure)
         {
             string lockFile=Path.Combine(Directory.GetParent(root)!.Parent!.Parent!.FullName,"artifacts/breaker-swash-r4/gpu.lock");
@@ -88,6 +89,18 @@ internal static class MaterialPresentChecks
         var staged=renderer.BeginBackgroundMaterialShader(next.Material,paths,settings,effects,frame,S("finite-validation.comp.spv"));
         while(!staged.Ready.IsCompleted){ShowcaseWindow.Pump();presenter.Present(frame,"scene");oldFrames++;}
         renderer.FinishBackgroundMaterialShader(staged);var result=presenter.Present(frame,"scene");
+        if(compareCook)
+        {
+            byte[] changed=renderer.CaptureComposition(frame,"scene").ColorRgba;
+            using var standardCook=new ShaderDevelopmentCooker(root,Path.Combine(output,"standard-cook"));
+            var standard=standardCook.CookMaterial(next.Material.Fragment,next.Material.Vertex).Package;
+            using var standardRenderer=ForwardRenderer.CreatePipeline(paths with{MaterialPackage=standard},settings,effects,gpuPresentation:true);
+            byte[] normal=standardRenderer.CaptureComposition(frame,"scene").ColorRgba;
+            string changedHash=Convert.ToHexStringLower(SHA256.HashData(changed)),normalHash=Convert.ToHexStringLower(SHA256.HashData(normal));
+            bool changedFromBefore=!before!.AsSpan().SequenceEqual(changed),equal=changed.AsSpan().SequenceEqual(normal);
+            File.WriteAllText(Path.Combine(output,"material-image-comparison.txt"),$"changedFromBefore={changedFromBefore}\niterationRgbaSha256={changedHash}\nstandardRgbaSha256={normalHash}\nbytes={changed.Length}\nequal={equal}\n");
+            if(!changedFromBefore||!equal)throw new InvalidOperationException("MATERIAL_COOK_IMAGE_MISMATCH");
+        }
         File.WriteAllText(Path.Combine(output,"result.txt"),$"presented={result.PresentCount}; oldFramesWhilePreparing={oldFrames}; shader={next.Material.Manifest.CacheKey}\n");
         Console.WriteLine("Real window presented the changed Material shader; old frames="+oldFrames);return 0;
     }
