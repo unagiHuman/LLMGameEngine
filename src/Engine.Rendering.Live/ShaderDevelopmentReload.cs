@@ -255,7 +255,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
             var stage = Stopwatch.StartNew(); var shader = candidate.RequireModule<IShaderDevelopmentModule>().BuildShader()
                 ?? throw new InvalidOperationException("SHADER_DEV_PROGRAM_REQUIRED");
 #if SHADER_DEVELOPMENT_WORKER
-            RejectExplicitNativeNonfinite(shader);
+            RejectExplicitNativeNonfinite(shader,file);
 #endif
             authorMs = stage.Elapsed.TotalMilliseconds; stage.Restart(); cookClock = stage;
             cooker.BeginJob();
@@ -291,7 +291,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
     // A literal NaN/Inf used as an operand need not propagate through floating-point
     // operations on Vulkan. Flag this precisely recognizable case before GPU proof;
     // other native expressions still require the complete existing finite check.
-    private static void RejectExplicitNativeNonfinite(ShaderProgram shader)
+    private static void RejectExplicitNativeNonfinite(ShaderProgram shader,string sourceFile)
     {
         var nodes=shader.Nodes;
         foreach(var function in shader.NativeFunctions)
@@ -308,7 +308,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 System.Globalization.CultureInfo.InvariantCulture,out uint bits)||(bits&0x7f800000u)!=0x7f800000u)continue;
             throw new ShaderBuildException(new ShaderDiagnostic("SHADER_DEV_NATIVE_NONFINITE_LITERAL","Error",
                 "Native function '"+function.Name+"' explicitly creates NaN or infinity; subsequent GPU floating-point results are not reliable for candidate validation.",
-                node.Id,function.Source??node.Source,Actual:literal,
+                node.Id,function.Source??(node.Source.File=="<constructed>"?new ShaderSourceSpan(sourceFile):node.Source),Actual:literal,
                 Hint:"Use finite inputs and operations. This diagnostic covers only literal asfloat bit patterns; other native expressions still need validation."));
         }
     }

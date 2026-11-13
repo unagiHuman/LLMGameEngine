@@ -87,8 +87,9 @@ internal static class MaterialPresentChecks
                     for(int i=0;i<5;i++)
                     {
                         var diagnosticResult=service.RequestAsync(file).GetAwaiter().GetResult();
-                        diagnostics.Add($"run={i+1} prepared={diagnosticResult.Prepared} code={diagnosticResult.Code} diagnostics={string.Join(" | ",diagnosticResult.Diagnostics.Select(d=>d.Message))}");
+                        diagnostics.Add($"run={i+1} prepared={diagnosticResult.Prepared} code={diagnosticResult.Code} diagnostics={string.Join(" | ",diagnosticResult.Diagnostics.Select(d=>$"{d.File}:{d.Line}:{d.Column} {d.Message}"))}");
                         Require(!diagnosticResult.Prepared&&diagnosticResult.Code=="SHADER_DEV_NATIVE_NONFINITE_LITERAL","explicit native NaN rejected");
+                        Require(diagnosticResult.Diagnostics.Any(d=>d.Code==diagnosticResult.Code&&d.File==file),"diagnostic identifies source file");
                     }
                     File.WriteAllText(file,invalid.Replace("2143289344","1065353216",StringComparison.Ordinal));
                     var validNative=service.RequestAsync(file).GetAwaiter().GetResult();
