@@ -437,6 +437,9 @@ public sealed class RenderThreadRenderer : IDisposable
         }
     }
     public Task<bool> HasColorHistoryAsync() => host.Control(Id, r => r.HasColorHistory);
+#if SHADER_DEVELOPMENT_WORKER
+    public Task<int> ShaderDevelopmentSubmissionCountAsync() => host.Control(Id, r => r.ShaderDevelopmentSubmissionCount(), drain:false);
+#endif
     public Task<RenderOwnedMeshCopyObservation?> InspectOwnedMeshCopiesAsync()=>host.Control(Id,r=>r.InspectOwnedMeshCopies(),drain:false);
     public Task<RenderRuntimeBudgetInspection> InspectResourceBudgetAsync()=>host.Control(Id,r=>r.InspectResourceBudget(),drain:false);
     public Task<RenderGpuUploadObservation> InspectGpuUploadsAsync()=>host.Control(Id,r=>r.InspectGpuUploads(),drain:false);

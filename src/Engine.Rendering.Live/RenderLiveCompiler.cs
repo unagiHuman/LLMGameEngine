@@ -30,11 +30,15 @@ public sealed partial class RenderLiveCompiler : IDisposable
     private readonly Type moduleContract;
     private readonly OptimizationLevel optimizationLevel;
     private readonly Dictionary<string, SourceState> sources = new(StringComparer.OrdinalIgnoreCase);
+    // Only the shader development service opts in. Four exact source versions at
+    // most, each subject to the existing 1 MiB source limit; never retain modules.
+    private readonly List<(string Path, SourceState State)> shaderSyntaxHistory = [];
     private MetadataReference[] references;
     private CSharpCompilation? compilation;
     private Emission? emission;
     private bool disposed;
     private int parseCount, emitCount;
+    internal bool IncrementalShaderParsing { get; set; }
 
     public int ParseCount { get { lock (gate) return parseCount; } }
     public int EmitCount { get { lock (gate) return emitCount; } }
@@ -125,8 +129,22 @@ public sealed partial class RenderLiveCompiler : IDisposable
                     foreach (var file in input)
                     {
                         if (sources.TryGetValue(file.Path, out var prior) && prior.Bytes.AsSpan().SequenceEqual(file.Bytes)) continue;
-                        var tree = CSharpSyntaxTree.ParseText(SourceText.From(file.Text, Utf8, SourceHashAlgorithm.Sha256), ParseOptions, file.Path);
-                        parseCount++;
+                        SyntaxTree tree;
+                        int cached = IncrementalShaderParsing ? shaderSyntaxHistory.FindIndex(item =>
+                            StringComparer.OrdinalIgnoreCase.Equals(item.Path, file.Path) && item.State.Bytes.AsSpan().SequenceEqual(file.Bytes)) : -1;
+                        if (cached >= 0) { tree = shaderSyntaxHistory[cached].State.Tree; shaderSyntaxHistory.RemoveAt(cached); }
+                        else
+                        {
+                            tree = IncrementalShaderParsing && prior is not null
+                                ? ParseChanged(prior.Tree, file.Text)
+                                : CSharpSyntaxTree.ParseText(SourceText.From(file.Text, Utf8, SourceHashAlgorithm.Sha256), ParseOptions, file.Path);
+                            parseCount++;
+                        }
+                        if (IncrementalShaderParsing && prior is not null)
+                        {
+                            shaderSyntaxHistory.Add((file.Path, prior));
+                            if (shaderSyntaxHistory.Count > 4) shaderSyntaxHistory.RemoveAt(0);
+                        }
                         compilation = prior is null ? compilation!.AddSyntaxTrees(tree) : compilation!.ReplaceSyntaxTree(prior.Tree, tree);
                         sources[file.Path] = new(file.Bytes, tree);
                     }
@@ -151,6 +169,18 @@ public sealed partial class RenderLiveCompiler : IDisposable
                 return new(false, [Failure(code, error.Message, file)], clock.Elapsed.TotalMilliseconds, sourceSha256, null, false);
             }
         }
+    }
+
+    internal static SyntaxTree ParseChanged(SyntaxTree previous, string value)
+    {
+        var old = previous.GetText();
+        int prefix = 0, limit = Math.Min(old.Length, value.Length);
+        while (prefix < limit && old[prefix] == value[prefix]) prefix++;
+        int oldEnd = old.Length, newEnd = value.Length;
+        while (oldEnd > prefix && newEnd > prefix && old[oldEnd - 1] == value[newEnd - 1]) { oldEnd--; newEnd--; }
+        if (prefix == old.Length && prefix == value.Length) return previous;
+        var changed = old.WithChanges(new TextChange(new TextSpan(prefix, oldEnd - prefix), value.Substring(prefix, newEnd - prefix)));
+        return previous.WithChangedText(changed);
     }
 
     /// <summary>Optionally save the last successful full emission, including one whose module constructor was rejected.</summary>
@@ -294,6 +324,7 @@ public sealed partial class RenderLiveCompiler : IDisposable
             if (disposed) return;
             disposed = true; compilation = null; emission = null; sources.Clear(); references = [];
             sharedAssemblies.Clear();
+            shaderSyntaxHistory.Clear();
         }
     }
 }

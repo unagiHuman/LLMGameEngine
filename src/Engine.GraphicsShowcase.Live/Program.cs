@@ -18,6 +18,26 @@ internal static partial class LiveShowcaseProgram
         if (args.Length > 0 && args[0] == "authoring-cpu-benchmark") return LiveAuthoringCpuBenchmark.Run(args[1..]);
         if (args.Length == 5 && args[0] == "shader-dev-preparation-check" && args[1] == "--engine-root" && args[3] == "--output") return ShaderDevelopmentChecks.Run(args[2], args[4]);
 #if SHADER_DEVELOPMENT_WORKER
+        if (args.Length == 1 && args[0] == "shader-dev-ledger-parity")
+        {
+            try
+            {
+                var type=typeof(ForwardRenderer).Assembly.GetType("Engine.Rendering.Vulkan.ShaderDevelopmentSubmissionLedger",true)!;
+                var run=type.GetMethod("VerifyParity",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)!;
+                Console.WriteLine("Ledger/list parity submissions: "+run.Invoke(null,null));return 0;
+            }
+            catch(Exception e) { Console.Error.WriteLine(e); return 1; }
+        }
+        if (args.Length == 1 && args[0] == "shader-dev-incremental-parity")
+        {
+            try
+            {
+                var type=typeof(ShaderDevelopmentReload).Assembly.GetType("Engine.Rendering.Live.ShaderIncrementalParity",true)!;
+                var run=type.GetMethod("Run",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)!;
+                Console.WriteLine("Incremental/full parser cases: "+run.Invoke(null,null));return 0;
+            }
+            catch(Exception e) { Console.Error.WriteLine(e); return 1; }
+        }
         if (args.Length == 7 && args[0] == "shader-dev-resident-check" && args[1] == "--engine-root" && args[3] == "--output" && args[5] == "--worker")
         { try { return ResidentShaderChecks.Run(args[2], args[4], args[6]); } catch (Exception e) { Console.Error.WriteLine(e); return 1; } }
         if (args.Length == 9 && args[0] == "shader-dev-background-gpu-check" && args[1] == "--engine-root" && args[3] == "--shaders" && args[5] == "--output" && args[7] == "--worker")
@@ -44,6 +64,14 @@ internal static partial class LiveShowcaseProgram
             return ShaderDevelopmentGpuChecks.Run(args[2],args[4],args[6],args[8],false,false,true);
         if (args.Length == 9 && args[0] == "shader-dev-prepare-controls" && args[1] == "--engine-root" && args[3] == "--shaders" && args[5] == "--output" && args[7] == "--worker")
             return ShaderDevelopmentGpuChecks.Run(args[2],args[4],args[6],args[8],false,false,false,true);
+        if (args.Length == 5 && args[0] == "shader-dev-invalid-compile-memory" && args[1] == "--engine-root" && args[3] == "--output")
+        { try { return InvalidCompileMemoryChecks.Run(args[2],args[4]); } catch(Exception e) { Console.Error.WriteLine(e); return 1; } }
+        if (args.Length == 5 && args[0] == "shader-dev-invalid-reset-memory" && args[1] == "--engine-root" && args[3] == "--output")
+        { try { return InvalidCompileMemoryChecks.Run(args[2],args[4],true); } catch(Exception e) { Console.Error.WriteLine(e); return 1; } }
+        if (args.Length == 5 && args[0] == "shader-dev-invalid-heap" && args[1] == "--engine-root" && args[3] == "--output")
+        { try { return InvalidCompileMemoryChecks.Heap(args[2],args[4]); } catch(Exception e) { Console.Error.WriteLine(e); return 1; } }
+        if (args.Length == 7 && args[0] == "shader-dev-service-heap" && args[1] == "--engine-root" && args[3] == "--output" && args[5] == "--worker")
+        { try { return InvalidCompileMemoryChecks.ServiceHeap(args[2],args[4],args[6]); } catch(Exception e) { Console.Error.WriteLine(e); return 1; } }
 #endif
         if (args.Length == 7 && args[0] == "shader-dev-gpu-check" && args[1] == "--engine-root" && args[3] == "--shaders" && args[5] == "--output") return ShaderDevelopmentGpuChecks.Run(args[2], args[4], args[6]);
         if (args.Length == 5 && args[0] == "cook-product-reuse-check" && args[1] == "--output" && args[3] == "--fixture") return LiveCookProductReuseChecks.Run(args[2], args[4]);

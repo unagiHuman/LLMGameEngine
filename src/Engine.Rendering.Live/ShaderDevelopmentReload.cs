@@ -187,6 +187,9 @@ public sealed class ShaderDevelopmentReload : IDisposable
         try
         {
             using var live = new RenderLiveCompiler([file], typeName, typeof(IShaderDevelopmentModule));
+#if SHADER_DEVELOPMENT_WORKER
+            live.IncrementalShaderParsing = true;
+#endif
             using var cooker = new ShaderDevelopmentCooker(root, output, persistent, ShaderCookReflectionEncoding.CompilerJson,
                 null, ShaderCookProfile.Iteration);
             compiler = live;
@@ -221,7 +224,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
     private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, long id, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        var all = Stopwatch.StartNew(); var compile = live.Compile("shader-dev-" + id);
+        var all = Stopwatch.StartNew(); var compile = live.Compile(string.Create(System.Globalization.CultureInfo.CurrentCulture, $"shader-dev-{id}"));
         if (cancellation.IsCancellationRequested) { compile.Candidate?.Dispose(); cancellation.ThrowIfCancellationRequested(); }
         double authorMs = 0, cookMs = 0; int starts = cooker.CompilerStarts, disk = cooker.PersistentCacheHits, memory = cooker.CacheHits;
         double compilerMs = cooker.CompilerMilliseconds;

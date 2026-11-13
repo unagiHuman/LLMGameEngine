@@ -62,7 +62,11 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private readonly List<ForwardReadbackCopy> _frameCopies=[];
     private ForwardReadbackObservation? _lastReadbackObservation;
     private ForwardPreparedPreview? _preparedPreview;
+#if SHADER_DEVELOPMENT_WORKER
+    private readonly ShaderDevelopmentSubmissionLedger _submissions = new();
+#else
     private readonly List<ForwardSubmission> _submissions=[];
+#endif
     private readonly SpirvAsset _vertex,_shadow,_uiVertex,_uiFragment;
     private SpirvAsset _fragment;
     private int _ownerThread=Environment.CurrentManagedThreadId;

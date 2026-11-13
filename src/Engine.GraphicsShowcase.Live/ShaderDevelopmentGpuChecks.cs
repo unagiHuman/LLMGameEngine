@@ -239,7 +239,8 @@ internal static class ShaderDevelopmentGpuChecks
                 _ = renderer.CaptureCompositionAsync(frame, "scene").GetAwaiter().GetResult();
                 GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
                 var resources = renderer.ResourcesAsync().GetAwaiter().GetResult();
-                samples[i] = new(i + 1, resources.Live, resources.AllocationBytes, GC.GetTotalMemory(true), prepared.RetiredContext?.IsAlive ?? false);
+                int submissions=renderer.ShaderDevelopmentSubmissionCountAsync().GetAwaiter().GetResult();
+                samples[i] = new(i + 1, resources.Live, resources.AllocationBytes, GC.GetTotalMemory(true), prepared.RetiredContext?.IsAlive ?? false){SubmissionCount=submissions};
             }
             report.FixedCycles = samples;
             Check(report, samples.All(s => s.Live == samples[0].Live && s.AllocationBytes == samples[0].AllocationBytes), "all cycle GPU totals equal");
@@ -285,7 +286,7 @@ internal sealed class ShaderDevelopmentGpuReport
 internal sealed record ShaderDevelopmentGpuCycle(int Cycle, long Live, long AllocationBytes, long ManagedBytes, int LiveContexts);
 #if SHADER_DEVELOPMENT_WORKER
 internal readonly record struct ShaderDevelopmentFixedCycle(int Cycle, long Live, long AllocationBytes, long ManagedBytes, bool LiveContext)
-{ public string? Phase { get; init; } }
+{ public string? Phase { get; init; } public int SubmissionCount { get; init; } }
 #endif
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(ShaderDevelopmentGpuReport))]

@@ -55,7 +55,7 @@ internal static class MaterialPresentChecks
                 while(!sample.HasExited)PresentOld();
                 string load=stdout.GetAwaiter().GetResult(),errors=stderr.GetAwaiter().GetResult();
                 if(sample.ExitCode!=0)throw new IOException("CPU_SAMPLE_FAILED: "+errors);
-                string lockState=ReadLock();if(!lockState.Contains("material-present-measure-v6",StringComparison.Ordinal))throw new InvalidOperationException("GPU_LOCK_NOT_HELD");
+                string lockState=ReadLock();if(!lockState.Contains("material-present-measure-v7",StringComparison.Ordinal))throw new InvalidOperationException("GPU_LOCK_NOT_HELD");
                 File.WriteAllText(Path.Combine(output,label+"-preflight.txt"),load+"counterStderr="+errors+"\nlock="+lockState+"\nsampledAt="+DateTimeOffset.Now.ToString("O")+"\n");
                 string changed=source.Replace(".1f",$".{10+index}f",StringComparison.Ordinal);long start=Stopwatch.GetTimestamp();int oldFrames=0;
                 try

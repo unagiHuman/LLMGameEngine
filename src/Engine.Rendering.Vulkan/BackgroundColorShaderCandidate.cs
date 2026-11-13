@@ -21,6 +21,8 @@ public sealed unsafe partial class ForwardRenderer
 {
     private BackgroundColorShaderCandidate? _backgroundColor;
 
+    internal int ShaderDevelopmentSubmissionCount() { Own(); return _submissions.Count; }
+
     public BackgroundColorShaderCandidate BeginBackgroundColorShader(ColorPipelinePlan candidate, string validator,
         string expectedPass, string expectedKey)
     {
