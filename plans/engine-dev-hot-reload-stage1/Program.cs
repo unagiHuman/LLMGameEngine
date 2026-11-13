@@ -43,14 +43,80 @@ for (int factor = 3; factor <= 7; factor++)
 }
 var retired = Enumerable.Range(0, 20).Select(i => Retirement.Create(i, original, references)).ToArray();
 var failedGeneration = Retirement.QuarantineAfterException(original, references);
+var isolatedFailure = Retirement.RestoreSeparateOwner(references);
+var swapRetirements = Retirement.CandidateSwap(references);
 for (int i = 0; i < 20 && retired.Any(w => w.IsAlive); i++) { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); }
 Require(retired.All(w => !w.IsAlive), "collectible contexts retained");
 for (int i = 0; i < 20 && failedGeneration.IsAlive; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); }
 Require(!failedGeneration.IsAlive, "quarantined context retained");
+for (int i = 0; i < 20 && isolatedFailure.IsAlive; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); }
+Require(!isolatedFailure.IsAlive, "failed isolated generation retained");
+for (int i = 0; i < 20 && swapRetirements.Any(w => w.IsAlive); i++) { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); }
+Require(swapRetirements.All(w => !w.IsAlive), "candidate contexts retained");
 Console.WriteLine("DELTA_PROBE_PASS");
 
 static class Retirement
 {
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static WeakReference[] CandidateSwap(string[] references)
+    {
+        const string original = "public class Rule : IDevProbeRule { public int State { get; set; } public int Step() => ++State; }";
+        const string replacement = "public class Rule : IDevProbeRule { public int Extra; public int State { get; set; } public int Step() => State += 2; }";
+        const string incompatible = "public class Rule { public int State { get; set; } }";
+        var refs = references.Append(typeof(IDevProbeRule).Assembly.Location).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var source = new Dictionary<string, string> { ["GameRules.cs"] = original };
+        using var compiler = new DevelopmentDelta("SwapFixture", source, refs);
+        var accepted = (IDevProbeRule)Activator.CreateInstance(compiler.Assembly.GetType("Rule")!)!;
+        accepted.State = 11;
+        var rejected = compiler.Prepare(new Dictionary<string, string> { ["GameRules.cs"] = incompatible });
+        using var rejectedOwner = new DevelopmentAssemblyCandidate(rejected.Image, rejected.Symbols, [typeof(IDevProbeRule).Assembly]);
+        if (Activator.CreateInstance(rejectedOwner.Assembly.GetType("Rule")!) is IDevProbeRule) throw new Exception("invalid contract accepted");
+        if (accepted.Step() != 12) throw new Exception("rejection mutated accepted owner");
+        var prepared = compiler.Prepare(new Dictionary<string, string> { ["GameRules.cs"] = replacement });
+        if (prepared.Classification != "assembly-swap-required") throw new Exception("swap classification");
+        try { using var wrongContext = new DevelopmentAssemblyCandidate(prepared.Image, prepared.Symbols, [compiler.Assembly]); throw new Exception("candidate context shared"); }
+        catch (ArgumentException e) when (e.Message == "GAME_DEV_SHARED_CONTEXT") { }
+        using var unshared = new DevelopmentAssemblyCandidate(prepared.Image, prepared.Symbols, []);
+        try { _ = unshared.Assembly.GetType("Rule", throwOnError: true); throw new Exception("unshared dependency accepted"); }
+        catch (FileNotFoundException) { }
+        catch (FileLoadException) { }
+        if (accepted.Step() != 13) throw new Exception("dependency failure mutated accepted owner");
+        using var candidate = new DevelopmentAssemblyCandidate(prepared.Image, prepared.Symbols, [typeof(IDevProbeRule).Assembly]);
+        var next = (IDevProbeRule)Activator.CreateInstance(candidate.Assembly.GetType("Rule")!)!;
+        next.State = accepted.State;
+        if (next.Step() != 15 || accepted.State != 13) throw new Exception("candidate state isolation");
+        return [rejectedOwner.ContextWeakReference, unshared.ContextWeakReference, candidate.ContextWeakReference];
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static WeakReference RestoreSeparateOwner(string[] references)
+    {
+        const string source = "public class Rule { public int Tick; public int State; public bool Pending; public int Step() { Tick++; State += Pending ? 2 : 1; Pending = false; return State; } }";
+        const string throws = "public class Rule { public int Tick; public int State; public bool Pending; public int Step() { Tick++; State += 100; throw new System.InvalidOperationException(); } }";
+        using var accepted = new DevelopmentDelta("AcceptedBackup", new Dictionary<string, string> { ["GameRules.cs"] = source }, references);
+        using var candidate = new DevelopmentDelta("CandidateForDelta", new Dictionary<string, string> { ["GameRules.cs"] = source }, references);
+        var acceptedType = accepted.Assembly.GetType("Rule")!;
+        var candidateType = candidate.Assembly.GetType("Rule")!;
+        object old = Activator.CreateInstance(acceptedType)!;
+        object next = Activator.CreateInstance(candidateType)!;
+        foreach (var item in new[] { ("Tick", (object)7), ("State", (object)13), ("Pending", (object)true) })
+        {
+            acceptedType.GetField(item.Item1)!.SetValue(old, item.Item2);
+            candidateType.GetField(item.Item1)!.SetValue(next, item.Item2);
+        }
+        var prepared = candidate.Prepare(new Dictionary<string, string> { ["GameRules.cs"] = throws });
+        if (prepared.Classification != "method-body") throw new Exception("isolated throwing delta classification");
+        candidate.CommitMethod(prepared);
+        try { candidateType.GetMethod("Step")!.Invoke(next, null); throw new Exception("isolated exception missing"); }
+        catch (TargetInvocationException e) when (e.InnerException is InvalidOperationException) { candidate.Quarantine(); }
+        if ((int)candidateType.GetField("State")!.GetValue(next)! != 113) throw new Exception("updated candidate did not mutate");
+        if ((int)acceptedType.GetField("Tick")!.GetValue(old)! != 7 || (int)acceptedType.GetField("State")!.GetValue(old)! != 13 || !(bool)acceptedType.GetField("Pending")!.GetValue(old)!)
+            throw new Exception("accepted checkpoint mutated");
+        if ((int)acceptedType.GetMethod("Step")!.Invoke(old, null)! != 15 || (int)acceptedType.GetField("Tick")!.GetValue(old)! != 8 || (bool)acceptedType.GetField("Pending")!.GetValue(old)!)
+            throw new Exception("accepted owner failed to continue");
+        return candidate.ContextWeakReference;
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static WeakReference QuarantineAfterException(string source, string[] references)
     {
@@ -79,4 +145,10 @@ static class Retirement
         _ = value.GetType().GetMethod("Step")!.Invoke(value, [1]);
         return owner.ContextWeakReference;
     }
+}
+
+public interface IDevProbeRule
+{
+    int State { get; set; }
+    int Step();
 }
