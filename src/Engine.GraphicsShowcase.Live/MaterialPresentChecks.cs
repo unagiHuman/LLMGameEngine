@@ -75,9 +75,10 @@ internal static class MaterialPresentChecks
             var held=renderer.CaptureComposition(frame,"scene").ColorRgba;
             string invalid=source.Replace("shader.Graph.Scale(shader.Graph.Rgb(surface.BaseColor), shader.Graph.Constant(.1f))",
                 "shader.Graph.Constant(new System.Numerics.Vector3(-.1f, 0f, 0f), ShaderSemantic.LinearColor)",StringComparison.Ordinal);
-            if(Environment.GetEnvironmentVariable("SHADER_DEV_NATIVE_NAN_PROBE")=="1")
+            string? nativeProbe=Environment.GetEnvironmentVariable("SHADER_DEV_NATIVE_NAN_PROBE");
+            if(nativeProbe is "1" or "2")
             {
-                invalid=source.Replace("var emission = shader.Graph.Scale", "shader.Graph.RegisterNative(new(\"residentInvalid\", ShaderValueType.Float, ShaderSemantic.None, [], \"asfloat(2143289344)\", [ShaderStage.Fragment], [\"float32\"]));\n        var emission = shader.Graph.Scale",StringComparison.Ordinal)
+                if(nativeProbe=="1")invalid=source.Replace("var emission = shader.Graph.Scale", "shader.Graph.RegisterNative(new(\"residentInvalid\", ShaderValueType.Float, ShaderSemantic.None, [], \"asfloat(2143289344)\", [ShaderStage.Fragment], [\"float32\"]));\n        var emission = shader.Graph.Scale",StringComparison.Ordinal)
                     .Replace("shader.Graph.Constant(.1f)","shader.Graph.Call<ShaderFloat>(\"residentInvalid\", null)",StringComparison.Ordinal);
                 File.WriteAllText(file,invalid);
                 var prepared=service.RequestAsync(file).GetAwaiter().GetResult();
@@ -88,9 +89,26 @@ internal static class MaterialPresentChecks
                     using var cold=ForwardRenderer.CreatePipeline(paths with{MaterialPackage=prepared.Material},settings,effects,gpuPresentation:true);
                     cold.CaptureComposition(frame,"scene");
                     var tensor=cold.ReadPipelineTensor("extracted");
+                    var again=cold.ReadPipelineTensor("extracted");
+                    var hdr=cold.ReadDevelopmentForwardHdr();
+                    int mismatch=0,maskMismatch=0;
+                    int[] channels=new int[4],patterns=new int[16];int minX=1920,minY=1080,maxX=-1,maxY=-1;
+                    var examples=new List<string>();
+                    for(int j=0;j<tensor.Length;j++)
+                    {
+                        if(BitConverter.SingleToInt32Bits(tensor[j])!=BitConverter.SingleToInt32Bits(hdr[j]))mismatch++;
+                        if(float.IsFinite(tensor[j])!=float.IsFinite(hdr[j]))maskMismatch++;
+                        if(!float.IsFinite(hdr[j]))
+                        {
+                            channels[j%4]++;int pixel=j/4,x=pixel%1920,y=pixel/1920;
+                            minX=Math.Min(minX,x);maxX=Math.Max(maxX,x);minY=Math.Min(minY,y);maxY=Math.Max(maxY,y);
+                            if(examples.Count<8)examples.Add($"{x},{y},{j%4}:0x{BitConverter.SingleToInt32Bits(hdr[j]):x8}");
+                        }
+                    }
+                    for(int j=0;j<hdr.Length;j+=4){int mask=0;for(int c=0;c<4;c++)if(!float.IsFinite(hdr[j+c]))mask|=1<<c;patterns[mask]++;}
                     string verdict="accepted";
                     try{cold.ValidatePipelineFiniteOutputs(S("finite-validation.comp.spv"));}catch(RenderContractException error){verdict=error.Code;}
-                    observations.Add($"run={i+1} key={prepared.Material.Manifest.CacheKey} nonfinite={tensor.Count(v=>!float.IsFinite(v))} count={tensor.Length} verdict={verdict} tensor={Convert.ToHexStringLower(SHA256.HashData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(tensor.AsSpan())))}");
+                    observations.Add($"run={i+1} key={prepared.Material.Manifest.CacheKey} nonfinite={tensor.Count(v=>!float.IsFinite(v))} hdrNonfinite={hdr.Count(v=>!float.IsFinite(v))} channels={string.Join(',',channels)} patterns={string.Join(',',patterns)} bounds={minX},{minY},{maxX},{maxY} examples={string.Join(';',examples)} bitMismatch={mismatch} finiteMaskMismatch={maskMismatch} rereadEqual={tensor.AsSpan().SequenceEqual(again)} count={tensor.Length} verdict={verdict} tensor={Convert.ToHexStringLower(SHA256.HashData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(tensor.AsSpan())))}");
                     cold.Dispose();var resources=cold.Resources();
                     if(resources.Live!=0||resources.AllocationBytes!=0||resources.Poisoned)throw new InvalidOperationException("native probe teardown");
                 }
