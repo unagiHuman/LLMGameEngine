@@ -1,5 +1,7 @@
 # render-thread-live の作業履歴
 
+2026-11-14：[開発用Shader Reloadの常駐実験追確認](../engine-dev-shader-reload-progress.md)。単一postのreflection差と既存package検査を確認。常駐worker・GPU交換・表示計測・SDK確認は未完了。
+
 2026-11-11：[第2回統合 R2](../engine-round2-integration-progress.md)。GPU1既定・GPU2明示と FXAA 後 overlay を統合。engine 反映・公開 SDK の代表確認は共通rootのR2報告を参照。実device loss・present-wait非対応deviceは継続。
 
 2026-11-11：[GPU2 を既定ゲームへ・区切り2](../engine-gpu2-default-progress.md)。Forward／画像UIの明示GPU2、present方式、代表画像と単回時間を確認。template既定は変更せず、package型local presenterの画像overlay入口と正式受理は継続。

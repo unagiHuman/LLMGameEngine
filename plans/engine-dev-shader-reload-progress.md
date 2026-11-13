@@ -1,5 +1,7 @@
 # 開発用 Shader Reload
 
+2026-11-14：前回の常駐Slang実験の単一post reflectionを既存CLI製品と比較し、entry point使用状況一覧以外のJSON一致と、API reflectionを用いた既存package検査の成功を確認。常駐worker・60秒timeout維持を含む統合は未実装で、GPU・実Present・SDK確認は未実施。詳細と原本は共通rootの報告を参照。
+
 2026-11-13、区切り1の途中。`codex/dev-shader-reload`、基点 `1b7f987`。実施条件と生ログは共通rootの `artifacts/engine-dev-shader-reload/stage1/report.md` を参照する。**区切り1は未完了であり、製品への統合・公開はしていない。**
 
 - CoreCLRのLive compilerと既存Cookを使う開発用workerを試作。作者C#を個別にcompileし、collectible ALC内のShader宣言だけを実行し、既存の固定compiler検証と内容cacheを通す。準備probeではColor／Materialの各5編集・cacheへ戻す操作を確認した。ただしMaterialは1変更でcompilerを4回起動し、rendererへのMaterial交換は未実装。
