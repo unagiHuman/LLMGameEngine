@@ -76,11 +76,27 @@ internal static class MaterialPresentChecks
             string invalid=source.Replace("shader.Graph.Scale(shader.Graph.Rgb(surface.BaseColor), shader.Graph.Constant(.1f))",
                 "shader.Graph.Constant(new System.Numerics.Vector3(-.1f, 0f, 0f), ShaderSemantic.LinearColor)",StringComparison.Ordinal);
             string? nativeProbe=Environment.GetEnvironmentVariable("SHADER_DEV_NATIVE_NAN_PROBE");
-            if(nativeProbe is "1" or "2")
+            if(nativeProbe is "1" or "2" or "3")
             {
-                if(nativeProbe=="1")invalid=source.Replace("var emission = shader.Graph.Scale", "shader.Graph.RegisterNative(new(\"residentInvalid\", ShaderValueType.Float, ShaderSemantic.None, [], \"asfloat(2143289344)\", [ShaderStage.Fragment], [\"float32\"]));\n        var emission = shader.Graph.Scale",StringComparison.Ordinal)
+                if(nativeProbe is "1" or "3")invalid=source.Replace("var emission = shader.Graph.Scale", "shader.Graph.RegisterNative(new(\"residentInvalid\", ShaderValueType.Float, ShaderSemantic.None, [], \"asfloat(2143289344)\", [ShaderStage.Fragment], [\"float32\"]));\n        var emission = shader.Graph.Scale",StringComparison.Ordinal)
                     .Replace("shader.Graph.Constant(.1f)","shader.Graph.Call<ShaderFloat>(\"residentInvalid\", null)",StringComparison.Ordinal);
                 File.WriteAllText(file,invalid);
+                if(nativeProbe=="3")
+                {
+                    var diagnostics=new List<string>();
+                    for(int i=0;i<5;i++)
+                    {
+                        var diagnosticResult=service.RequestAsync(file).GetAwaiter().GetResult();
+                        diagnostics.Add($"run={i+1} prepared={diagnosticResult.Prepared} code={diagnosticResult.Code} diagnostics={string.Join(" | ",diagnosticResult.Diagnostics.Select(d=>d.Message))}");
+                        Require(!diagnosticResult.Prepared&&diagnosticResult.Code=="SHADER_DEV_NATIVE_NONFINITE_LITERAL","explicit native NaN rejected");
+                    }
+                    File.WriteAllText(file,invalid.Replace("2143289344","1065353216",StringComparison.Ordinal));
+                    var validNative=service.RequestAsync(file).GetAwaiter().GetResult();
+                    diagnostics.Add($"finiteNative prepared={validNative.Prepared} code={validNative.Code}");
+                    Require(validNative.Prepared&&validNative.Material is not null,"finite native literal remains available");
+                    Require(held.AsSpan().SequenceEqual(renderer.CaptureComposition(frame,"scene").ColorRgba),"diagnostic keeps old pixels");
+                    File.WriteAllLines(Path.Combine(output,"native-diagnostic.txt"),diagnostics);return 0;
+                }
                 var prepared=service.RequestAsync(file).GetAwaiter().GetResult();
                 if(!prepared.Prepared||prepared.Material is null)throw new InvalidOperationException("native candidate prepare failed: "+prepared.Code);
                 var observations=new List<string>();

@@ -254,6 +254,9 @@ public sealed class ShaderDevelopmentReload : IDisposable
         {
             var stage = Stopwatch.StartNew(); var shader = candidate.RequireModule<IShaderDevelopmentModule>().BuildShader()
                 ?? throw new InvalidOperationException("SHADER_DEV_PROGRAM_REQUIRED");
+#if SHADER_DEVELOPMENT_WORKER
+            RejectExplicitNativeNonfinite(shader);
+#endif
             authorMs = stage.Elapsed.TotalMilliseconds; stage.Restart(); cookClock = stage;
             cooker.BeginJob();
             PostShaderPackage? color = null; MaterialShaderPackage? material = null;
@@ -283,6 +286,33 @@ public sealed class ShaderDevelopmentReload : IDisposable
             return new(id, file, false, diagnostic.Code, [.. compile.Diagnostics, diagnostic], compile.SourceSha256, Timing(), null, null, retired);
         }
     }
+
+#if SHADER_DEVELOPMENT_WORKER
+    // A literal NaN/Inf used as an operand need not propagate through floating-point
+    // operations on Vulkan. Flag this precisely recognizable case before GPU proof;
+    // other native expressions still require the complete existing finite check.
+    private static void RejectExplicitNativeNonfinite(ShaderProgram shader)
+    {
+        var nodes=shader.Nodes;
+        foreach(var function in shader.NativeFunctions)
+        {
+            var node=nodes.FirstOrDefault(n=>n.Operation=="Native"&&n.Name==function.Name);
+            if(node is null)continue;
+            var match=System.Text.RegularExpressions.Regex.Match(function.Expression,
+                @"^\s*asfloat\s*\(\s*(?<bits>0[xX][0-9a-fA-F]+|[0-9]+)[uU]?\s*\)\s*$",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+            if(!match.Success)continue;
+            string literal=match.Groups["bits"].Value;
+            bool hex=literal.StartsWith("0x",StringComparison.OrdinalIgnoreCase);
+            if(!uint.TryParse(hex?literal[2..]:literal,hex?System.Globalization.NumberStyles.AllowHexSpecifier:System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,out uint bits)||(bits&0x7f800000u)!=0x7f800000u)continue;
+            throw new ShaderBuildException(new ShaderDiagnostic("SHADER_DEV_NATIVE_NONFINITE_LITERAL","Error",
+                "Native function '"+function.Name+"' explicitly creates NaN or infinity; subsequent GPU floating-point results are not reliable for candidate validation.",
+                node.Id,function.Source??node.Source,Actual:literal,
+                Hint:"Use finite inputs and operations. This diagnostic covers only literal asfloat bit patterns; other native expressions still need validation."));
+        }
+    }
+#endif
 
     private static string NormalizeLocation(string? path,string configuredFile)
     {
