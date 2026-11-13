@@ -324,6 +324,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
 #if SHADER_DEVELOPMENT_WORKER
         DisposeBackgroundColorPipeline();
         DisposeBackgroundMaterialPipeline();
+        DisposeBackgroundBoundMaterialPipeline();
 #endif
         if(_disposed)return;if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");DisposeGpuProfileOutput();DisposeGpuFrameTiming();ReleaseCpuPreparationData();_ownedMeshCopies?.Clear();_ownedMaterialCopies?.Clear();_disposed=true;
         if(_device.Handle!=0)

@@ -47,7 +47,7 @@ public sealed unsafe partial class ForwardRenderer
             return module;
         }
     }
-    private static void CompareDevelopmentMaterial(MaterialShaderPackage old,MaterialShaderPackage candidate)
+    private static void CompareDevelopmentMaterial(MaterialShaderPackage old,MaterialShaderPackage candidate,bool boundTexture=false)
     {
         var a=old.Manifest;var b=candidate.Manifest;
         if(a.BindingAbi!=b.BindingAbi||a.SchemaVersion!=b.SchemaVersion||a.MaskedShadowVersion!=b.MaskedShadowVersion||a.TextureSamplingVersion!=b.TextureSamplingVersion
@@ -64,8 +64,12 @@ public sealed unsafe partial class ForwardRenderer
                 ||x.Name is "vertex" or "shadow" && x.BinarySha256!=y.BinarySha256)
                 throw new RenderContractException("SHADER_DEV_MATERIAL_CONTRACT_CHANGED");
         }
-        if(old.Fragment.Resources.Length!=0 || candidate.Fragment.Resources.Length!=0
-            ||MaterialShaderAuthoring.IsBound(old.Fragment)||MaterialShaderAuthoring.IsBound(candidate.Fragment)
+        if((boundTexture ? !MaterialShaderAuthoring.IsBound(old.Fragment)||!MaterialShaderAuthoring.IsBound(candidate.Fragment)
+                ||old.Fragment.Resources.Any(r=>r.Kind!="texture2D")||candidate.Fragment.Resources.Any(r=>r.Kind!="texture2D")
+                ||MaterialShaderAuthoring.IsStraightAlpha(old.Fragment)||MaterialShaderAuthoring.IsStraightAlpha(candidate.Fragment)
+                ||MaterialShaderAuthoring.IsPremultiplied(old.Fragment)||MaterialShaderAuthoring.IsPremultiplied(candidate.Fragment)
+                : old.Fragment.Resources.Length!=0||candidate.Fragment.Resources.Length!=0
+                    ||MaterialShaderAuthoring.IsBound(old.Fragment)||MaterialShaderAuthoring.IsBound(candidate.Fragment))
             ||MaterialShaderAuthoring.IsTemporal(old.Fragment)||MaterialShaderAuthoring.IsTemporal(candidate.Fragment)
             ||MaterialShaderAuthoring.RequiresOpaqueDepth(old.Fragment)||MaterialShaderAuthoring.RequiresOpaqueDepth(candidate.Fragment))
             throw new RenderContractException("SHADER_DEV_MATERIAL_UNSUPPORTED");
@@ -130,7 +134,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own();ArgumentNullException.ThrowIfNull(candidate);ArgumentNullException.ThrowIfNull(paths);ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(effects);ArgumentNullException.ThrowIfNull(scene);ArgumentException.ThrowIfNullOrWhiteSpace(finiteValidationShaderPath);
-        if(_backgroundColor is not null||_backgroundMaterial is not null)throw new RenderContractException("SHADER_DEV_PIPELINE_BUSY");
+        if(_backgroundColor is not null||_backgroundMaterial is not null||_backgroundBoundMaterial is not null)throw new RenderContractException("SHADER_DEV_PIPELINE_BUSY");
         if(_gpuFrames.Count!=0||_recordingGpuFrame is not null)throw new RenderContractException("SHADER_DEV_MATERIAL_GPU1_REQUIRED");
         if(IsDeferred||UsesForwardSurfaceData||_materialProgramLibrary is not null||_pipelineSettings is null||!_gpuPresentation)
             throw new RenderContractException("SHADER_DEV_MATERIAL_UNSUPPORTED");

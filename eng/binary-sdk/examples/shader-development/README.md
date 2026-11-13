@@ -13,9 +13,21 @@ $output = '<new output directory>'
 
 The example prepares a changed post shader, builds its pipeline away from the renderer owner, retains the old image until the candidate is checked, and compares the changed image against a normal Cook. It is an offscreen example, not a first-Present benchmark. Obtain the required GPU exclusion lock in shared environments before running it. See `find-api.ps1 -Type Engine.Rendering.Live.ShaderDevelopmentReload` and `-Code SHADER_DEV_SOURCE_CHANGED` for the public entry and diagnostics.
 
-The service is development-only: wait for `Ready`, request the configured saved file, verify a successful candidate, then use the background apply operation with the matching renderer and pass. A rejected candidate leaves the accepted version in place. The current Material path accepts the explicitly checked unbound, resource-free opaque and default straight-alpha subsets and GPU1. Alpha blend and alpha-additive pipelines are staged together; a change in their targets before commit is rejected. Bound Material contracts and automatic file watching require separate integration. Iteration products cannot be released; use a normal Cook for delivery.
+The service is development-only: wait for `Ready`, request the configured saved file, verify a successful candidate, then use the background apply operation with the matching renderer and pass. A rejected candidate leaves the accepted version in place. The default Material path accepts the explicitly checked unbound, resource-free opaque and default straight-alpha subsets and GPU1. Alpha blend and alpha-additive pipelines are staged together; a change in their targets before commit is rejected. The separate named Material path accepts opaque programs with unchanged texture2D and Uniform declarations; other bound resources, transparent named programs, and automatic file watching require separate integration. Iteration products cannot be released; use a normal Cook for delivery.
 
 For bounded emission-only edits on the same immutable scene and simple stateless plan, Material proof may reuse a dedicated renderer. It still draws and checks the complete candidate output, checks retained allocations on each reuse, and validates full teardown when the owner is disposed. Other cases use the original fresh-renderer proof.
+
+For an opaque named program with existing texture bindings, invoke both operations on the renderer owner, keeping `paths.MaterialPrograms` synchronized with the returned library. Continue drawing the accepted version until `Ready` is complete:
+
+```csharp
+var pending = renderer.BeginBackgroundBoundMaterialShader(
+    programId, prepared.Material!, paths, settings, effects, scene, finiteValidatorPath);
+// Poll pending.Ready on the host; on the renderer owner after it completes:
+var installedLibrary = renderer.FinishBackgroundBoundMaterialShader(pending);
+paths = paths with { MaterialPrograms = installedLibrary };
+```
+
+The renderer retains the existing texture images, Uniform buffers and descriptors for matching inputs. A changed declaration or a changed set of active targets is rejected; use a complete candidate reload or restart for other contracts.
 
 When the host already has a prepared Color result and the accepted renderer, it can build the candidate from the currently exported bindings without reauthoring the entire plan:
 
