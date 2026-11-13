@@ -26,7 +26,9 @@
 
 開発用 process は既存の device／driver／予算に結び付けた Vulkan driver pipeline cache をゲームの `.cache/dev-pipeline` に置く。既存の cache identity、size、hash、破損時の拒否と通常生成への fallback はそのままであり、driver が個別 pipeline を再利用したことを保証しない。Release／NativeAOT の通常構築にはこの開発用設定を渡さない。
 
-対応 SDK の標準 skeleton 開発 session は CoreCLR 専用の常駐 MSBuild process を使う。各候補の restore と MSBuild の固定 SDK／Target／profile 検査、session read-lock に結び付く receipt の照合を省略しない。server は候補ごとに project と build cache を再評価し、失敗を返した後も旧 game を保持する。tool を含まない旧 SDK では従来の dotnet Build を使う。server は session 終了時に退役し、通常の Release／NativeAOT 製品へ含めない。restore の省略と時間目標の達成は未実装・未受理である。
+対応 SDK の標準 skeleton 開発 session は CoreCLR 専用の常駐 MSBuild process を使う。MSBuild の固定 SDK／Target／profile 検査と、session read-lock に結び付く SDK receipt の照合は各候補で実行する。server は候補ごとに project と build cache を再評価し、失敗を返した後も旧 game を保持する。tool を含まない旧 SDK では従来の dotnet Build を使う。server は session 終了時に退役し、通常の Release／NativeAOT 製品へ含めない。
+
+restore の再利用は開発 session 内に限る。既知の標準 project・固定 SDK profile・ローカル feed の正確な形と、SDK 全量検証の read-lock／receipt を確認する。固定 .NET 工具と対象 package の全 file を read-lock し、その状態で locked restore を再度実行した後、project／設定／環境、生成済み restore 出力、file 一覧を照合する。変更、link、必要 file の欠落、証拠を作れない場合は lock を解放し、通常 restore を実行する。再利用した Build の後にも証拠を再検査し、変化した候補は採用しない。証拠は最大8,192 file／16,384 entryで、超過時は省略せず通常 restore に戻す。lock は session 終了時に解放し、Release／NativeAOT の経路へ渡さない。初回の証拠準備は大きな負担になる場合があり、時間目標は未受理。
 
 logic の境界は、host が所有する安定した Input・SceneDraw・HUD・Inspect・保存の契約と engine assembly を共有し、作者型・delegate・反射 object を世代間の共有 cache に残さない。GPU renderer、window、presenter、device、資源と History は host が所有し、段1・2で作り直さない。Physics は旧状態を壊さない候補に復元してから作者状態と一緒に採用する。Tick、以前の入力、未消費の edge、Rules.State と Physics を現行の hash・1 MiB・strict JSON・version の検査のまま扱う。保存 format を変更する場合は旧 reader／旧保存との互換と rejection を別途確認する。
 

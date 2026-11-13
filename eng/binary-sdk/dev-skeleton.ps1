@@ -45,6 +45,7 @@ function Write-DevTiming([string]$name,[long]$start){
         Write-Host ('GAME_DEV_TIMING {0} start={1} end={2} frequency={3} utcTicks={4}' -f $name,$start,[Diagnostics.Stopwatch]::GetTimestamp(),[Diagnostics.Stopwatch]::Frequency,[DateTime]::UtcNow.Ticks)
     }
 }
+. (Join-Path $PSScriptRoot 'dev-restore-proof.ps1')
 function Invoke-ResidentBuild([string]$product,[bool]$hot){
     $serverDll=if($DevToolsDirectory){Join-Path $tools 'build-server/Engine.SkeletonBuildServer.dll'}else{Join-Path $sdk 'tools/skeleton-build-server/Engine.SkeletonBuildServer.dll'}
     if(-not [IO.File]::Exists($serverDll)){return $false}
@@ -100,8 +101,15 @@ function Build-Candidate([bool]$hot=$false) {
     }
     $restore=@('restore',$projectFile,'-r','win-x64','-p:RuntimeIdentifier=win-x64','-p:PublishAot=false','--configfile',(Join-Path $sdk 'NuGet.Config'),'-p:NuGetAudit=false')
     if(Test-Path -LiteralPath (Join-Path $game 'packages.binary-coreclr.lock.json')){$restore+='--locked-mode'}
-    $timing=[Diagnostics.Stopwatch]::GetTimestamp(); & $Dotnet @restore | Out-Host; Write-DevTiming 'restore-process' $timing
-    if($LASTEXITCODE -ne 0){throw "GAME_DEV_COMPILE_FAILED: restore exit $LASTEXITCODE; accepted process remains active."}
+    $timing=[Diagnostics.Stopwatch]::GetTimestamp();$restoreReused=Test-DevRestoreProof;Write-DevTiming 'restore-proof-check' $timing
+    if($restoreReused){Write-Host 'GAME_DEV_RESTORE_REUSED: unchanged locked restore inputs.'}
+    else{
+        if($script:devRestoreProof){Write-Host 'GAME_DEV_RESTORE_REUSE_MISS: inputs changed; performing locked restore.'}
+        Close-DevRestoreProof
+        $timing=[Diagnostics.Stopwatch]::GetTimestamp(); & $Dotnet @restore | Out-Host; Write-DevTiming 'restore-process' $timing
+        if($LASTEXITCODE -ne 0){throw "GAME_DEV_COMPILE_FAILED: restore exit $LASTEXITCODE; accepted process remains active."}
+        $timing=[Diagnostics.Stopwatch]::GetTimestamp();New-DevRestoreProof $restore;Write-DevTiming 'restore-proof-prepare' $timing
+    }
     $timing=[Diagnostics.Stopwatch]::GetTimestamp()
     if(-not (Invoke-ResidentBuild $product $hot)){
         $build=@('build',$projectFile,'-c','Debug','-r','win-x64','--no-restore','-p:PublishAot=false','-o',$product,'-m:1','-nr:true','-p:UseSharedCompilation=true')
@@ -111,6 +119,10 @@ function Build-Candidate([bool]$hot=$false) {
         if($LASTEXITCODE -ne 0){throw "GAME_DEV_COMPILE_FAILED: build exit $LASTEXITCODE; accepted process remains active."}
     }
     Write-DevTiming 'build-process' $timing
+    if($restoreReused){
+        $timing=[Diagnostics.Stopwatch]::GetTimestamp();$stillValid=Test-DevRestoreProof;Write-DevTiming 'restore-proof-post-build' $timing
+        if(-not $stillValid){throw 'GAME_DEV_RESTORE_INPUT_CHANGED: candidate rejected; accepted process remains active.'}
+    }
     return $product
 }
 function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false){
@@ -289,5 +301,5 @@ try{
             Stop-Host $script:active
             if($normalEnd -and $script:active.process.HasExited -and $script:active.process.ExitCode -ne 0){throw "GAME_DEV_RETIRE_FAILED: final process exited $($script:active.process.ExitCode)."}
         }
-    }finally{Stop-ResidentBuild}
+    }finally{try{Stop-ResidentBuild}finally{Close-DevRestoreProof}}
 }
