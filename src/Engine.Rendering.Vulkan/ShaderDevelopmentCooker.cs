@@ -24,6 +24,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     private readonly bool declarationOnly;
 #if SHADER_DEVELOPMENT_WORKER
     private IShaderDevelopmentCompiler? developmentCompiler;
+    public double DevelopmentMaterialPackageCheckMilliseconds { get; private set; }
 #endif
     public ShaderCookCacheBudget CacheBudget {get;}=ShaderCookCacheBudget.Compatibility;
     private bool BudgetedCache {get;}
@@ -166,7 +167,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         using (MeasureCpu(CookCpuStage.ColdCook))
             package = CookMaterialCore(fragment, vertex, engineRoot, output, cancellation, compiler, screenData, CompilerStarted, CompilerCompleted, ReflectionEncoding,Profile
 #if SHADER_DEVELOPMENT_WORKER
-                ,developmentCompiler
+                ,developmentCompiler, ms => DevelopmentMaterialPackageCheckMilliseconds = ms
 #endif
                 );
         files = ExportCookProduct(package, p => p.ExportFiles()); Store(materialCache, key, files); PublishProductPersistent("material", key, files, ProductCacheFileBytes(fragment,vertex)); CookCount++; return new(package, key, false);
@@ -249,7 +250,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         string outputDirectory, CancellationToken cancellation, string verifiedCompiler,bool screenData=false, Action? compilerStarted = null, Action<double,string,string,string>? compilerCompleted = null,
         ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson, ShaderCookProfile profile = ShaderCookProfile.Standard
 #if SHADER_DEVELOPMENT_WORKER
-        ,IShaderDevelopmentCompiler? developmentCompiler = null
+        ,IShaderDevelopmentCompiler? developmentCompiler = null, Action<double>? packageTiming = null
 #endif
         )
     {
@@ -274,8 +275,10 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         var sourceMap = MaterialShaderAuthoring.SourceMap(fragment, vertex);
         File.WriteAllText(Path.Combine(output, "material.source-map.json"), JsonSerializer.Serialize(sourceMap, ShaderCookJson.Default.MaterialSourceMapEntryArray), new UTF8Encoding(false));
         string compiler = verifiedCompiler; var products = new List<MaterialShaderProduct>();
-        foreach (var (name, entry, stage) in new[] { ("vertex", "vertexMain", "vertex"), ("fragment", "fragmentMain", "fragment"), ("shadow", masked?"maskedShadowMain":"shadowMain", "vertex"), ("hdr", "fragmentHdrMain", "fragment") })
+        var entries = new[] { ("vertex", "vertexMain", "vertex"), ("fragment", "fragmentMain", "fragment"), ("shadow", masked?"maskedShadowMain":"shadowMain", "vertex"), ("hdr", "fragmentHdrMain", "fragment") };
+        MaterialShaderProduct CompileEntry((string name, string entry, string stage) item)
         {
+            var (name, entry, stage) = item;
             string binary = Path.Combine(output, name + ".spv");
             Compile(compiler, sourcePath, binary, entry, stage, Path.Combine(output, name + ".compiler.log"), cancellation, (log, line) =>
             {
@@ -287,8 +290,18 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                 ,developmentCompiler
 #endif
                 );
-            products.Add(new(name, entry, stage, HashFile(binary), HashFile(Path.Combine(output,name+".reflection.json"))));
+            return new(name, entry, stage, HashFile(binary), HashFile(Path.Combine(output,name+".reflection.json")));
         }
+#if SHADER_DEVELOPMENT_WORKER
+        if (developmentCompiler is IParallelShaderDevelopmentCompiler)
+        {
+            // Wait for every independent entry, including after failure, before returning or disposing the transport.
+            var tasks = entries.Select(entry => Task.Run(() => CompileEntry(entry))).ToArray();
+            products.AddRange(Task.WhenAll(tasks).GetAwaiter().GetResult());
+        }
+        else
+#endif
+            foreach (var entry in entries) products.Add(CompileEntry(entry));
         string? surfaceHash=null;
         if(screenData)
         {
@@ -317,7 +330,13 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         var manifest = new MaterialShaderManifest(MaterialShaderAuthoring.UsesDeviceAbi(fragment)?(screenData?4:3):(screenData?2:1), HashFile(compiler), MaterialShaderAuthoring.AbiFor(fragment), fragment.IrSha256, vertex.IrSha256, HashFile(sourcePath), products.ToArray(), ""){MaskedShadowVersion=masked?1:0,SurfaceSourceSha256=surfaceHash,TextureSamplingVersion=IndependentTextureSampling.Version};
         manifest = manifest with { CacheKey = MaterialShaderPackage.ComputeKey(manifest) };
         string path = Path.Combine(output, "package.json"); File.WriteAllText(path, JsonSerializer.Serialize(manifest, MaterialPackageJson.Default.MaterialShaderManifest), new UTF8Encoding(false));
+#if SHADER_DEVELOPMENT_WORKER
+        long packageStart = Stopwatch.GetTimestamp();
+        try { return MaterialShaderPackage.Load(path); }
+        finally { packageTiming?.Invoke(Stopwatch.GetElapsedTime(packageStart).TotalMilliseconds); }
+#else
         return MaterialShaderPackage.Load(path);
+#endif
     }
     private static (string Forward, string Hdr) FixedMaterialSources(string root)
     {

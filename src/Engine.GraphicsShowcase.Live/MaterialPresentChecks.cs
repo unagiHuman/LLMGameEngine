@@ -14,7 +14,7 @@ internal static class MaterialPresentChecks
     {
         root=Path.GetFullPath(root);shaders=Path.GetFullPath(shaders);output=Path.GetFullPath(output);
         if(Directory.Exists(output)||File.Exists(output))throw new IOException("SHADER_DEV_OUTPUT_EXISTS");Directory.CreateDirectory(output);
-        string source=File.ReadAllText(Path.Combine(root,"assets/showcase/shader-development/MaterialModule.cs.txt"));string file=Path.Combine(output,"MaterialModule.cs");File.WriteAllText(file,measure?source.Replace(".1f",".13f",StringComparison.Ordinal):source);
+        string source=File.ReadAllText(Path.Combine(root,"assets/showcase/shader-development/MaterialModule.cs.txt"));string file=Path.Combine(output,"MaterialModule.cs");File.WriteAllText(file,source);
         using var service=new ShaderDevelopmentReload(file,"MaterialModule",root,Path.Combine(output,"cook"),Path.Combine(output,"cache"),ShaderDevelopmentKind.Material,worker);
         service.Ready.GetAwaiter().GetResult();var first=service.RequestAsync(file).GetAwaiter().GetResult();if(!first.Prepared||first.Material is null)throw new InvalidOperationException("material prepare failed: "+first.Code);
         var target=new RenderTargetCompositionBuilder();target.Forward("geometry","scene","camera");
@@ -54,26 +54,32 @@ internal static class MaterialPresentChecks
                 while(!sample.HasExited)PresentOld();
                 string load=stdout.GetAwaiter().GetResult(),errors=stderr.GetAwaiter().GetResult();
                 if(sample.ExitCode!=0)throw new IOException("CPU_SAMPLE_FAILED: "+errors);
-                string lockState=ReadLock();if(!lockState.Contains("material-present-measure-v3",StringComparison.Ordinal))throw new InvalidOperationException("GPU_LOCK_NOT_HELD");
+                string lockState=ReadLock();if(!lockState.Contains("material-present-measure-v6",StringComparison.Ordinal))throw new InvalidOperationException("GPU_LOCK_NOT_HELD");
                 File.WriteAllText(Path.Combine(output,label+"-preflight.txt"),load+"counterStderr="+errors+"\nlock="+lockState+"\nsampledAt="+DateTimeOffset.Now.ToString("O")+"\n");
                 string changed=source.Replace(".1f",$".{10+index}f",StringComparison.Ordinal);long start=Stopwatch.GetTimestamp();int oldFrames=0;
                 try
                 {
                     File.WriteAllText(file,changed);var request=service.RequestAsync(file);while(!request.IsCompleted){PresentOld();oldFrames++;}
                     var next=request.GetAwaiter().GetResult();if(!next.Prepared||next.Material is null)throw new InvalidOperationException("material prepare failed: "+next.Code+" "+string.Join(" | ",next.Diagnostics.Select(d=>d.Message)));
+                    long preparedAt=Stopwatch.GetTimestamp();
                     var staged=renderer.BeginBackgroundMaterialShader(next.Material,paths,settings,effects,frame,S("finite-validation.comp.spv"));
+                    long begunAt=Stopwatch.GetTimestamp();
                     while(!staged.Ready.IsCompleted){PresentOld();oldFrames++;}
+                    long readyAt=Stopwatch.GetTimestamp();
                     using(var stream=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read))using(var reader=new StreamReader(stream,Encoding.UTF8))
                     {if(reader.ReadToEnd()!=changed){renderer.DiscardBackgroundMaterialShader(staged);throw new InvalidOperationException("SHADER_DEV_SOURCE_CHANGED");}renderer.FinishBackgroundMaterialShader(staged);}
+                    long swappedAt=Stopwatch.GetTimestamp();
                     var presented=presenter.Present(frame,"scene");long end=Stopwatch.GetTimestamp();
                     if(ReadLock()!=lockState)throw new InvalidOperationException("GPU_LOCK_CHANGED");
                     paths=paths with{MaterialPackage=next.Material};
                     string result=$"label={label}\nsaveToFirstPresentMs={Stopwatch.GetElapsedTime(start,end).TotalMilliseconds:F3}\noldPresents={oldFrames}\npresentCount={presented.PresentCount}\nshaderKey={next.Material.Manifest.CacheKey}\ndiskHits={next.Timing.DiskHits}\ncompilerStarts={next.Timing.CompilerStarts}\n";
+                    result+=$"csharpMs={next.Timing.CSharpMilliseconds:F3}\nmoduleMs={next.Timing.ModuleLoadMilliseconds:F3}\nauthoringMs={next.Timing.AuthoringMilliseconds:F3}\ncookMs={next.Timing.CookMilliseconds:F3}\npackageCheckMs={next.MaterialPackageCheckMilliseconds:F3}\nprepareElapsedMs={Stopwatch.GetElapsedTime(start,preparedAt).TotalMilliseconds:F3}\nownerBeginMs={Stopwatch.GetElapsedTime(preparedAt,begunAt).TotalMilliseconds:F3}\nbackgroundWaitMs={Stopwatch.GetElapsedTime(begunAt,readyAt).TotalMilliseconds:F3}\nproofMs={staged.ProofMilliseconds:F3}\npipelineMs={staged.PipelineMilliseconds:F3}\nownerSwapMs={Stopwatch.GetElapsedTime(readyAt,swappedAt).TotalMilliseconds:F3}\nfirstPresentMs={Stopwatch.GetElapsedTime(swappedAt,end).TotalMilliseconds:F3}\n";
+                    foreach(var entry in next.CompilerEntries)result+=$"entry={entry.EntryPoint},{entry.Milliseconds:F3}\n";
                     File.WriteAllText(Path.Combine(output,label+"-result.txt"),result);Console.WriteLine(result);
                 }
                 catch(Exception e){File.WriteAllText(Path.Combine(output,label+"-failed.txt"),e.ToString());throw;}
             }
-            for(int i=4;i<=5;i++)Measure(i);
+            for(int i=1;i<=5;i++)Measure(i);
             return 0;
         }
         File.WriteAllText(file,source.Replace(".1f",".2f",StringComparison.Ordinal));var request=service.RequestAsync(file);int oldFrames=0;

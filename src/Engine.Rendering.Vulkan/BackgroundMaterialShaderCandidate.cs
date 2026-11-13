@@ -1,4 +1,5 @@
 #if SHADER_DEVELOPMENT_WORKER
+using System.Diagnostics;
 using Engine.Rendering;
 using Silk.NET.Vulkan;
 
@@ -14,6 +15,8 @@ public sealed class BackgroundMaterialShaderCandidate
     internal BackgroundMaterialShaderCandidate(string generation,string previous,MaterialShaderPackage package,RenderPipelineShaderPaths effects,Task<Pipeline> work)
     { DeviceGeneration=generation;PreviousKey=previous;Package=package;Effects=effects;Work=work; }
     public Task Ready=>Work;
+    public double ProofMilliseconds { get; internal set; }
+    public double PipelineMilliseconds { get; internal set; }
 }
 internal sealed class BackgroundMaterialPipelineException(Result result,string operation):Exception(operation+": "+result)
 { internal Result Result=>result; internal string Operation=>operation; }
@@ -83,9 +86,13 @@ public sealed unsafe partial class ForwardRenderer
         var pathSnapshot=paths with{MaterialPackage=candidate};
         string validator=Path.GetFullPath(finiteValidationShaderPath);
         var vertex=_vertex;var fragment=candidate.Asset("hdr");
+        BackgroundMaterialShaderCandidate? ticket=null;
+        var assigned=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var work=Task.Run(()=>
         {
+            assigned.Task.GetAwaiter().GetResult();
             ForwardRenderer? proof=null;
+            long proofStart=Stopwatch.GetTimestamp();
             try
             {
                 proof=CreatePipeline(pathSnapshot,settings,effects,gpuPresentation:true);
@@ -100,9 +107,14 @@ public sealed unsafe partial class ForwardRenderer
                     if(resources.Live!=0||resources.AllocationBytes!=0||resources.Poisoned)throw new RenderContractException("SHADER_DEV_MATERIAL_PROOF_TEARDOWN");
                 }
             }
-            return Pipeline(vertex,fragment,_forwardPass,_pipelineLayout,false,false,true,background:true);
+            ticket!.ProofMilliseconds=Stopwatch.GetElapsedTime(proofStart).TotalMilliseconds;
+            long pipelineStart=Stopwatch.GetTimestamp();
+            try { return Pipeline(vertex,fragment,_forwardPass,_pipelineLayout,false,false,true,background:true); }
+            finally { ticket.PipelineMilliseconds=Stopwatch.GetElapsedTime(pipelineStart).TotalMilliseconds; }
         });
-        return _backgroundMaterial=new(_deviceGeneration,old.Manifest.CacheKey,candidate,effects,work);
+        ticket=_backgroundMaterial=new(_deviceGeneration,old.Manifest.CacheKey,candidate,effects,work);
+        assigned.SetResult();
+        return ticket;
     }
     /// <summary>Commit a validated Material pipeline only after the previous frame fence completes.</summary>
     public void FinishBackgroundMaterialShader(BackgroundMaterialShaderCandidate candidate)

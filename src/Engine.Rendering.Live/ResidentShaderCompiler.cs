@@ -1,5 +1,6 @@
 #if SHADER_DEVELOPMENT_WORKER
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -9,6 +10,42 @@ using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 
 namespace Engine.Rendering.Live;
+
+/// <summary>Bounded independent workers; every worker verifies and holds the same fixed toolchain.</summary>
+internal sealed class ResidentShaderCompilerPool : IParallelShaderDevelopmentCompiler, IDisposable
+{
+    private readonly ConcurrentBag<ResidentShaderCompiler> available = new();
+    private readonly SemaphoreSlim slots = new(4, 4);
+    internal ResidentShaderCompilerPool(string root, string compilerPath, string workerPath)
+    {
+        try
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                var worker = new ResidentShaderCompiler(root, compilerPath, workerPath);
+                available.Add(worker);
+                worker.Warm();
+            }
+        }
+        catch { Dispose(); throw; }
+    }
+    public ShaderDevelopmentCompilerOutput Compile(string compilerPath, string source, string entry, string stage, int productMaximum, CancellationToken cancellation, Action? processStarted)
+    {
+        slots.Wait(cancellation);
+        ResidentShaderCompiler? worker = null;
+        try
+        {
+            if (!available.TryTake(out worker)) throw new InvalidOperationException("SHADER_DEV_WORKER_POOL");
+            return worker.Compile(compilerPath, source, entry, stage, productMaximum, cancellation, processStarted);
+        }
+        finally { if (worker is not null) available.Add(worker); slots.Release(); }
+    }
+    public void Dispose()
+    {
+        while (available.TryTake(out var worker)) worker.Dispose();
+        slots.Dispose();
+    }
+}
 
 /// <summary>Single-owner, killable CoreCLR development transport for the fixed Slang compiler.</summary>
 internal sealed class ResidentShaderCompiler : IShaderDevelopmentCompiler, IDisposable

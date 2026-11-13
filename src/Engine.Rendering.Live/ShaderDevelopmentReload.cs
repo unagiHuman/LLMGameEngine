@@ -28,6 +28,8 @@ public sealed record ShaderDevelopmentResult(long Sequence, string File, bool Pr
 #if SHADER_DEVELOPMENT_WORKER
     /// <summary>Authoring-only location receipts, retained independently of the collectible module.</summary>
     public ShaderNodeInspection[] AuthoringNodes { get; init; } = [];
+    public ShaderCookCompilerTiming[] CompilerEntries { get; init; } = [];
+    public double MaterialPackageCheckMilliseconds { get; init; }
 #endif
 }
 
@@ -190,9 +192,9 @@ public sealed class ShaderDevelopmentReload : IDisposable
             compiler = live;
             cooker.PrepareCompilerForDevelopment();
 #if SHADER_DEVELOPMENT_WORKER
-            using var resident = residentWorkerPath is null ? null : new ResidentShaderCompiler(root,
+            using var resident = residentWorkerPath is null ? null : new ResidentShaderCompilerPool(root,
                 Path.Combine(root, ".tools/slang-2026.19/bin/slangc.exe"), residentWorkerPath);
-            if (resident is not null) { resident.Warm(); cooker.SetDevelopmentCompiler(resident); }
+            if (resident is not null) cooker.SetDevelopmentCompiler(resident);
 #endif
             ready.TrySetResult(true);
             foreach (var request in requests.GetConsumingEnumerable())
@@ -222,7 +224,11 @@ public sealed class ShaderDevelopmentReload : IDisposable
         var all = Stopwatch.StartNew(); var compile = live.Compile("shader-dev-" + id);
         if (cancellation.IsCancellationRequested) { compile.Candidate?.Dispose(); cancellation.ThrowIfCancellationRequested(); }
         double authorMs = 0, cookMs = 0; int starts = cooker.CompilerStarts, disk = cooker.PersistentCacheHits, memory = cooker.CacheHits;
-        double compilerMs = cooker.CompilerMilliseconds; WeakReference? retired = compile.RejectedLoadContext;
+        double compilerMs = cooker.CompilerMilliseconds;
+#if SHADER_DEVELOPMENT_WORKER
+        long previousCompilerCount = cooker.CompilerCompletions;
+#endif
+        WeakReference? retired = compile.RejectedLoadContext;
         ShaderDevelopmentTiming Timing() => new(compile.CompileMilliseconds, compile.InstantiationMilliseconds,
             authorMs, cookMs, cooker.CompilerMilliseconds - compilerMs, cooker.CompilerStarts - starts,
             cooker.PersistentCacheHits - disk, cooker.CacheHits - memory, all.Elapsed.TotalMilliseconds);
@@ -242,7 +248,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
             cookMs = stage.Elapsed.TotalMilliseconds;
             return new(id, file, true, null, compile.Diagnostics, compile.SourceSha256, Timing(), color, material, retired)
 #if SHADER_DEVELOPMENT_WORKER
-                { AuthoringNodes = shader.Nodes }
+                { AuthoringNodes = shader.Nodes, CompilerEntries = cooker.InspectCompilerTimings().TakeLast((int)Math.Min(256, cooker.CompilerCompletions - previousCompilerCount)).ToArray(),
+                    MaterialPackageCheckMilliseconds = kind == ShaderDevelopmentKind.Material && cooker.PersistentCacheHits == disk && cooker.CacheHits == memory ? cooker.DevelopmentMaterialPackageCheckMilliseconds : 0 }
 #endif
                 ;
         }

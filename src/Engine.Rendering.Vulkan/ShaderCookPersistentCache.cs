@@ -36,15 +36,24 @@ public sealed partial class ShaderDevelopmentCooker
     public double PersistentCacheWriteMilliseconds { get; private set; }
     public string? PersistentCacheLastDiagnostic { get; private set; }
 
-    private void CompilerStarted() => CompilerStarts++;
+    private void CompilerStarted() { lock (compilerTimings) CompilerStarts++; }
     private readonly List<ShaderCookCompilerTiming> compilerTimings = [];
+#if SHADER_DEVELOPMENT_WORKER
+    public long CompilerCompletions { get; private set; }
+#endif
     /// <summary>At most the most recent 256 invocations, including failed attempts.</summary>
-    public ShaderCookCompilerTiming[] InspectCompilerTimings() { Own(); return compilerTimings.ToArray(); }
+    public ShaderCookCompilerTiming[] InspectCompilerTimings() { Own(); lock (compilerTimings) return compilerTimings.ToArray(); }
     private void CompilerCompleted(double milliseconds,string entry,string stage,string source)
     {
-        CompilerMilliseconds += milliseconds;
-        if (compilerTimings.Count == 256) compilerTimings.RemoveAt(0);
-        compilerTimings.Add(new(entry,stage,Path.GetRelativePath(outputRoot,source).Replace('\\','/'),milliseconds));
+        lock (compilerTimings)
+        {
+            CompilerMilliseconds += milliseconds;
+#if SHADER_DEVELOPMENT_WORKER
+            CompilerCompletions++;
+#endif
+            if (compilerTimings.Count == 256) compilerTimings.RemoveAt(0);
+            compilerTimings.Add(new(entry,stage,Path.GetRelativePath(outputRoot,source).Replace('\\','/'),milliseconds));
+        }
     }
     /// <summary>Explicitly verify the development compiler before a later cold Cook. Call only
     /// on this cooker's owner, for example during an idle development worker phase. Uses the

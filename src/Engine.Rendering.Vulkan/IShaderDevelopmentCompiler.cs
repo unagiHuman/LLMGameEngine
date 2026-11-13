@@ -10,4 +10,7 @@ public interface IShaderDevelopmentCompiler
 
 public sealed record ShaderDevelopmentCompilerOutput(bool Success, string Diagnostic, byte[] Binary, byte[] Reflection);
 
+/// <summary>Explicit opt-in for independent concurrent Compile calls.</summary>
+public interface IParallelShaderDevelopmentCompiler : IShaderDevelopmentCompiler { }
+
 #endif
