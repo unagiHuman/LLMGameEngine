@@ -26,6 +26,7 @@ internal static class MaterialPresentChecks
             [new RenderRequirement("geometry",true,["forward-v1"])]);
         string S(string name)=>Path.Combine(shaders,name);
         var paths=new ForwardShaderPaths(S("forward.vert.spv"),S("hdr.frag.spv"),S("shadow.vert.spv"),S("ui.vert.spv"),S("ui.frag.spv"),S("forward.frag.spv.reflection.json")){MaterialPackage=first.Material};
+        if(Environment.GetEnvironmentVariable("SHADER_DEV_NATIVE_NAN_PROBE") is "4" or "5")paths=paths with{PhysicalDeviceIndex=0};
         var settings=new RenderPipelineSettings(1920,1080,1920,1080);var effects=new RenderPipelineShaderPaths(S("effects.comp.spv")){ColorPipeline=plan};
         var scene=new RenderSceneBuilder();const string hash="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         scene.AddMesh(new("mesh",[new(new(-.5f,-.5f,0),Vector3.UnitZ,Vector2.Zero),new(new(.5f,-.5f,0),Vector3.UnitZ,Vector2.UnitX),new(new(0,.5f,0),Vector3.UnitZ,Vector2.UnitY)],[0,1,2],hash,"ShaderDev.Mesh"));
@@ -76,10 +77,12 @@ internal static class MaterialPresentChecks
             string invalid=source.Replace("shader.Graph.Scale(shader.Graph.Rgb(surface.BaseColor), shader.Graph.Constant(.1f))",
                 "shader.Graph.Constant(new System.Numerics.Vector3(-.1f, 0f, 0f), ShaderSemantic.LinearColor)",StringComparison.Ordinal);
             string? nativeProbe=Environment.GetEnvironmentVariable("SHADER_DEV_NATIVE_NAN_PROBE");
-            if(nativeProbe is "1" or "2" or "3")
+            if(nativeProbe is "1" or "2" or "3" or "4" or "5")
             {
                 if(nativeProbe is "1" or "3")invalid=source.Replace("var emission = shader.Graph.Scale", "shader.Graph.RegisterNative(new(\"residentInvalid\", ShaderValueType.Float, ShaderSemantic.None, [], \"asfloat(2143289344)\", [ShaderStage.Fragment], [\"float32\"]));\n        var emission = shader.Graph.Scale",StringComparison.Ordinal)
                     .Replace("shader.Graph.Constant(.1f)","shader.Graph.Call<ShaderFloat>(\"residentInvalid\", null)",StringComparison.Ordinal);
+                if(nativeProbe=="4")invalid=source.Replace("var emission = shader.Graph.Scale(shader.Graph.Rgb(surface.BaseColor), shader.Graph.Constant(.1f));",
+                    "shader.Graph.RegisterNative(new(\"residentDirectInvalid\", ShaderValueType.Float3, ShaderSemantic.LinearColor, [], \"asfloat(uint3(2143289344,2143289344,2143289344))\", [ShaderStage.Fragment], [\"float32\"]));\n        var emission = shader.Graph.Call<ShaderFloat3>(\"residentDirectInvalid\", null);",StringComparison.Ordinal);
                 File.WriteAllText(file,invalid);
                 if(nativeProbe=="3")
                 {
@@ -98,12 +101,18 @@ internal static class MaterialPresentChecks
                     Require(held.AsSpan().SequenceEqual(renderer.CaptureComposition(frame,"scene").ColorRgba),"diagnostic keeps old pixels");
                     File.WriteAllLines(Path.Combine(output,"native-diagnostic.txt"),diagnostics);return 0;
                 }
-                var prepared=service.RequestAsync(file).GetAwaiter().GetResult();
-                if(!prepared.Prepared||prepared.Material is null)throw new InvalidOperationException("native candidate prepare failed: "+prepared.Code);
+                MaterialShaderPackage package;
+                if(nativeProbe=="5")package=MaterialShaderPackage.Load(Environment.GetEnvironmentVariable("SHADER_DEV_NATIVE_NAN_PACKAGE")??throw new InvalidOperationException("native probe package path required"));
+                else
+                {
+                    var prepared=service.RequestAsync(file).GetAwaiter().GetResult();
+                    if(!prepared.Prepared||prepared.Material is null)throw new InvalidOperationException("native candidate prepare failed: "+prepared.Code);
+                    package=prepared.Material;
+                }
                 var observations=new List<string>();
                 for(int i=0;i<5;i++)
                 {
-                    using var cold=ForwardRenderer.CreatePipeline(paths with{MaterialPackage=prepared.Material},settings,effects,gpuPresentation:true);
+                    using var cold=ForwardRenderer.CreatePipeline(paths with{MaterialPackage=package},settings,effects,gpuPresentation:true);
                     cold.CaptureComposition(frame,"scene");
                     var tensor=cold.ReadPipelineTensor("extracted");
                     var again=cold.ReadPipelineTensor("extracted");
@@ -125,7 +134,7 @@ internal static class MaterialPresentChecks
                     for(int j=0;j<hdr.Length;j+=4){int mask=0;for(int c=0;c<4;c++)if(!float.IsFinite(hdr[j+c]))mask|=1<<c;patterns[mask]++;}
                     string verdict="accepted";
                     try{cold.ValidatePipelineFiniteOutputs(S("finite-validation.comp.spv"));}catch(RenderContractException error){verdict=error.Code;}
-                    observations.Add($"run={i+1} key={prepared.Material.Manifest.CacheKey} nonfinite={tensor.Count(v=>!float.IsFinite(v))} hdrNonfinite={hdr.Count(v=>!float.IsFinite(v))} channels={string.Join(',',channels)} patterns={string.Join(',',patterns)} bounds={minX},{minY},{maxX},{maxY} examples={string.Join(';',examples)} bitMismatch={mismatch} finiteMaskMismatch={maskMismatch} rereadEqual={tensor.AsSpan().SequenceEqual(again)} count={tensor.Length} verdict={verdict} tensor={Convert.ToHexStringLower(SHA256.HashData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(tensor.AsSpan())))}");
+                    observations.Add($"run={i+1} device={cold.Capabilities.DeviceName} api={cold.Capabilities.ApiVersion} requestedIndex={paths.PhysicalDeviceIndex} key={package.Manifest.CacheKey} nonfinite={tensor.Count(v=>!float.IsFinite(v))} hdrNonfinite={hdr.Count(v=>!float.IsFinite(v))} channels={string.Join(',',channels)} patterns={string.Join(',',patterns)} bounds={minX},{minY},{maxX},{maxY} examples={string.Join(';',examples)} bitMismatch={mismatch} finiteMaskMismatch={maskMismatch} rereadEqual={tensor.AsSpan().SequenceEqual(again)} count={tensor.Length} verdict={verdict} tensor={Convert.ToHexStringLower(SHA256.HashData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(tensor.AsSpan())))}");
                     cold.Dispose();var resources=cold.Resources();
                     if(resources.Live!=0||resources.AllocationBytes!=0||resources.Poisoned)throw new InvalidOperationException("native probe teardown");
                 }
