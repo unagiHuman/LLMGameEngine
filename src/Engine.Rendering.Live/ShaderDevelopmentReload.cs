@@ -31,9 +31,12 @@ public sealed record ShaderDevelopmentResult(long Sequence, string File, bool Pr
 /// candidate API; preparation alone never replaces the accepted generation.</summary>
 public sealed class ShaderDevelopmentReload : IDisposable
 {
-    private sealed record Request(long Sequence, TaskCompletionSource<ShaderDevelopmentResult> Completion);
+    private sealed record Request(long Sequence, TaskCompletionSource<ShaderDevelopmentResult> Completion, CancellationToken Cancellation);
     private readonly BlockingCollection<Request> requests = new(1);
     private readonly string file, typeName, root, output, persistent;
+#if SHADER_DEVELOPMENT_WORKER
+    private readonly string? residentWorkerPath;
+#endif
     private readonly ShaderDevelopmentKind kind;
     private readonly Thread worker;
     private readonly object stateGate = new();
@@ -45,7 +48,11 @@ public sealed class ShaderDevelopmentReload : IDisposable
     private ShaderDevelopmentResult? latestPrepared;
 
     public ShaderDevelopmentReload(string sourceFile, string fullyQualifiedTypeName, string compilerRoot,
-        string outputDirectory, string persistentCacheDirectory, ShaderDevelopmentKind kind)
+        string outputDirectory, string persistentCacheDirectory, ShaderDevelopmentKind kind
+#if SHADER_DEVELOPMENT_WORKER
+        , string? residentWorkerPath = null
+#endif
+        )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceFile); ArgumentException.ThrowIfNullOrWhiteSpace(fullyQualifiedTypeName);
         ArgumentException.ThrowIfNullOrWhiteSpace(compilerRoot); ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
@@ -53,6 +60,9 @@ public sealed class ShaderDevelopmentReload : IDisposable
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
         file = Path.GetFullPath(sourceFile); typeName = fullyQualifiedTypeName; root = Path.GetFullPath(compilerRoot);
         output = Path.GetFullPath(outputDirectory); persistent = Path.GetFullPath(persistentCacheDirectory); this.kind = kind;
+#if SHADER_DEVELOPMENT_WORKER
+        this.residentWorkerPath = residentWorkerPath is null ? null : Path.GetFullPath(residentWorkerPath);
+#endif
         worker = new Thread(Work) { IsBackground = true, Name = "Shader development reload" };
         if (ExecutionContext.IsFlowSuppressed()) worker.Start(); else { using (ExecutionContext.SuppressFlow()) worker.Start(); }
     }
@@ -61,8 +71,9 @@ public sealed class ShaderDevelopmentReload : IDisposable
     public Task Ready => ready.Task;
 
     /// <summary>Queue one saved source file. The declared file path cannot be changed after construction.</summary>
-    public Task<ShaderDevelopmentResult> RequestAsync(string changedFile)
+    public Task<ShaderDevelopmentResult> RequestAsync(string changedFile, CancellationToken cancellation = default)
     {
+        cancellation.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(changedFile);
         if (!StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(changedFile), file))
             throw new ArgumentException("SHADER_DEV_SOURCE_NOT_DECLARED: request the configured source file.", nameof(changedFile));
@@ -74,7 +85,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
             if (applying) throw new InvalidOperationException("SHADER_DEV_BUSY: an apply is in progress.");
             long id = checked(sequence + 1);
             var promise = new TaskCompletionSource<ShaderDevelopmentResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-            if (!requests.TryAdd(new(id, promise))) throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
+            if (!requests.TryAdd(new(id, promise, cancellation))) throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
             sequence = id; latestPrepared = null; return promise.Task;
         }
     }
@@ -118,15 +129,21 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 null, ShaderCookProfile.Iteration);
             compiler = live;
             cooker.PrepareCompilerForDevelopment();
+#if SHADER_DEVELOPMENT_WORKER
+            using var resident = residentWorkerPath is null ? null : new ResidentShaderCompiler(root,
+                Path.Combine(root, ".tools/slang-2026.19/bin/slangc.exe"), residentWorkerPath);
+            if (resident is not null) { resident.Warm(); cooker.SetDevelopmentCompiler(resident); }
+#endif
             ready.TrySetResult(true);
             foreach (var request in requests.GetConsumingEnumerable())
             {
                 try
                 {
-                    var result = Prepare(live, cooker, request.Sequence);
+                    var result = Prepare(live, cooker, request.Sequence, request.Cancellation);
                     lock (stateGate) { if (request.Sequence == sequence) latestPrepared = result; }
                     request.Completion.TrySetResult(result);
                 }
+                catch (OperationCanceledException) when (request.Cancellation.IsCancellationRequested) { request.Completion.TrySetCanceled(request.Cancellation); }
                 catch (Exception error) { request.Completion.TrySetException(error); }
             }
         }
@@ -139,9 +156,11 @@ public sealed class ShaderDevelopmentReload : IDisposable
         finally { compiler = null; }
     }
 
-    private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, long id)
+    private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, long id, CancellationToken cancellation)
     {
+        cancellation.ThrowIfCancellationRequested();
         var all = Stopwatch.StartNew(); var compile = live.Compile("shader-dev-" + id);
+        if (cancellation.IsCancellationRequested) { compile.Candidate?.Dispose(); cancellation.ThrowIfCancellationRequested(); }
         double authorMs = 0, cookMs = 0; int starts = cooker.CompilerStarts, disk = cooker.PersistentCacheHits, memory = cooker.CacheHits;
         double compilerMs = cooker.CompilerMilliseconds; WeakReference? retired = compile.RejectedLoadContext;
         ShaderDevelopmentTiming Timing() => new(compile.CompileMilliseconds, compile.InstantiationMilliseconds,
@@ -158,12 +177,12 @@ public sealed class ShaderDevelopmentReload : IDisposable
             authorMs = stage.Elapsed.TotalMilliseconds; stage.Restart(); cookClock = stage;
             cooker.BeginJob();
             PostShaderPackage? color = null; MaterialShaderPackage? material = null;
-            if (kind == ShaderDevelopmentKind.Color) color = cooker.Cook(shader, RenderShaderKind.Color).Package;
-            else material = cooker.CookMaterial(shader).Package;
+            if (kind == ShaderDevelopmentKind.Color) color = cooker.Cook(shader, RenderShaderKind.Color, cancellation).Package;
+            else material = cooker.CookMaterial(shader, cancellation: cancellation).Package;
             cookMs = stage.Elapsed.TotalMilliseconds;
             return new(id, file, true, null, compile.Diagnostics, compile.SourceSha256, Timing(), color, material, retired);
         }
-        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException and not OperationCanceledException)
         {
             if (cookClock is not null) cookMs = cookClock.Elapsed.TotalMilliseconds;
             var trace = new StackTrace(error, true); var location = trace.GetFrames()?.FirstOrDefault(f =>

@@ -17,6 +17,10 @@ internal static partial class LiveShowcaseProgram
         if (args.Length > 0 && args[0] == "graphics-showcase") args = args[1..];
         if (args.Length > 0 && args[0] == "authoring-cpu-benchmark") return LiveAuthoringCpuBenchmark.Run(args[1..]);
         if (args.Length == 5 && args[0] == "shader-dev-preparation-check" && args[1] == "--engine-root" && args[3] == "--output") return ShaderDevelopmentChecks.Run(args[2], args[4]);
+#if SHADER_DEVELOPMENT_WORKER
+        if (args.Length == 7 && args[0] == "shader-dev-resident-check" && args[1] == "--engine-root" && args[3] == "--output" && args[5] == "--worker")
+        { try { return ResidentShaderChecks.Run(args[2], args[4], args[6]); } catch (Exception e) { Console.Error.WriteLine(e); return 1; } }
+#endif
         if (args.Length == 7 && args[0] == "shader-dev-gpu-check" && args[1] == "--engine-root" && args[3] == "--shaders" && args[5] == "--output") return ShaderDevelopmentGpuChecks.Run(args[2], args[4], args[6]);
         if (args.Length == 5 && args[0] == "cook-product-reuse-check" && args[1] == "--output" && args[3] == "--fixture") return LiveCookProductReuseChecks.Run(args[2], args[4]);
         if (args.Length == 5 && args[0] == "cook-dependency-reuse-check" && args[1] == "--output" && args[3] == "--fixture") return LiveCookDependencyReuseChecks.Run(args[2], args[4]);
