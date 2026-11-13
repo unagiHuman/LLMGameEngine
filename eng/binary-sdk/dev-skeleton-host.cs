@@ -15,10 +15,11 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     private object owner;
     private Dictionary<string, string> accepted;
     private Task<Preparation>? pending;
-    private readonly System.Collections.Concurrent.ConcurrentQueue<WeakReference> retired = new();
-    private readonly System.Collections.Concurrent.ConcurrentQueue<WeakReference> retiredAssemblies = new();
-    private readonly System.Collections.Concurrent.ConcurrentQueue<WeakReference> retiredRules = new();
-    private readonly System.Collections.Concurrent.ConcurrentQueue<WeakReference> retiredOwners = new();
+    private readonly object retiredGate = new();
+    private readonly Queue<WeakReference> retired = new();
+    private readonly Queue<WeakReference> retiredAssemblies = new();
+    private readonly Queue<WeakReference> retiredRules = new();
+    private readonly Queue<WeakReference> retiredOwners = new();
     private bool disposed;
 
     internal sealed record Preparation(object? Owner, Dictionary<string, string>? Sources, int Tier, string Reason, string? RuleHash, object? Delta = null);
@@ -101,30 +102,40 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         return e.GetType().Name + ": " + e.Message;
     }
     private static void DisposeOwner(object? value) { if (value is IDisposable owner) owner.Dispose(); }
+    private void TrackRetired(Queue<WeakReference> queue, WeakReference weak)
+    {
+        lock (retiredGate)
+        {
+            queue.Enqueue(weak);
+            while (queue.Count > 64) queue.Dequeue();
+        }
+    }
+    private int CountAlive(Queue<WeakReference> queue)
+    {
+        lock (retiredGate) return queue.Count(value => value.IsAlive);
+    }
     private void RetireOwner(object value)
     {
         if (Environment.GetEnvironmentVariable("SKELETON_DEV_MEMORY_DIAGNOSTIC") == "1")
         {
-            retiredOwners.Enqueue(new WeakReference(value));
-            try { retiredAssemblies.Enqueue(new WeakReference(OwnerAssembly(value))); }
+            TrackRetired(retiredOwners, new WeakReference(value));
+            try { TrackRetired(retiredAssemblies, new WeakReference(OwnerAssembly(value))); }
             catch (TargetInvocationException) { }
-            while (retiredAssemblies.Count > 64) retiredAssemblies.TryDequeue(out _);
-            while (retiredOwners.Count > 64) retiredOwners.TryDequeue(out _);
         }
         var weak = (WeakReference)ownerType.GetProperty("ContextWeakReference")!.GetValue(value)!;
-        DisposeOwner(value); retired.Enqueue(weak);
-        while (retired.Count > 64) retired.TryDequeue(out _);
+        DisposeOwner(value); TrackRetired(retired, weak);
     }
     private void RetireCandidate(ref object? candidate)
     {
         object? value = candidate; candidate = null;
         if (value is not null) RetireOwner(value);
     }
-    public int RetiredTracked => retired.Count;
-    public int RetiredAlive => retired.Count(value => value.IsAlive);
-    public int RetiredAssembliesAlive => retiredAssemblies.Count(value => value.IsAlive);
-    public int RetiredRulesAlive => retiredRules.Count(value => value.IsAlive);
-    public int RetiredOwnersAlive => retiredOwners.Count(value => value.IsAlive);
+    public int RetiredTracked { get { lock (retiredGate) return retired.Count; } }
+    public int RetiredAlive => CountAlive(retired);
+    public bool MemoryDiagnosticsEnabled => Environment.GetEnvironmentVariable("SKELETON_DEV_MEMORY_DIAGNOSTIC") == "1";
+    public int RetiredAssembliesAlive => CountAlive(retiredAssemblies);
+    public int RetiredRulesAlive => CountAlive(retiredRules);
+    public int RetiredOwnersAlive => CountAlive(retiredOwners);
     public void CollectRetired()
     {
         // Collectible contexts can require another finalizer/collection cycle
@@ -268,8 +279,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
             backup.Load(checkpoint);
             if (Environment.GetEnvironmentVariable("SKELETON_DEV_MEMORY_DIAGNOSTIC") == "1")
             {
-                retiredRules.Enqueue(new WeakReference(game.Rules));
-                while (retiredRules.Count > 64) retiredRules.TryDequeue(out _);
+                TrackRetired(retiredRules, new WeakReference(game.Rules));
             }
             game.AdoptDevelopmentLogic(candidate);
             var transaction = new Transaction(owner, accepted, backup);

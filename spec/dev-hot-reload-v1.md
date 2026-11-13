@@ -12,6 +12,8 @@
 
 logic の境界は、host が所有する安定した Input・SceneDraw・HUD・Inspect・保存の契約と engine assembly を共有し、作者型・delegate・反射 object を世代間の共有 cache に残さない。GPU renderer、window、presenter、device、資源と History は host が所有し、段1・2で作り直さない。Physics は旧状態を壊さない候補に復元してから作者状態と一緒に採用する。Tick、以前の入力、未消費の edge、Rules.State と Physics を現行の hash・1 MiB・strict JSON・version の検査のまま扱う。保存 format を変更する場合は旧 reader／旧保存との互換と rejection を別途確認する。
 
+現行 adapter は `GameRules` の `Step`・`Describe`・`Hud`・`Inspect`・`CreatePhysics` と `State`／`Physics` を host 契約として要求する。内部 helper の signature は変更できるが、これら必須入口を壊す変更は診断付きで拒否する。開発 compiler の既存 `unsafe` 無効と source 数・サイズ上限は維持する。状態の class／struct と内容の変更は扱えるが、通常製品の保存契約は `GameRules.StateData` 型名に依存するため、任意の root state 型名への変更を製品 Build まで保証しない。
+
 候補の Compile・型検査・生成・Load を受理前に行い、失敗した候補だけを退役する。段1の `MetadataUpdater.ApplyUpdate` に取消機能はない。「旧版のまま」は適用直前の code と checkpoint へ復帰することを意味する。変更の安全性を事前に証明する契約ではない。Load に互換性がない場合は `GAME_DEV_STATE_INCOMPATIBLE` を通知し、reset は明示操作とする。
 
 ### 適用後の例外の扱い

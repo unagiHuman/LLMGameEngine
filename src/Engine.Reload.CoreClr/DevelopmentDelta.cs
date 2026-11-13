@@ -20,6 +20,7 @@ namespace Engine.Reload.CoreClr;
 public sealed class DevelopmentDelta : IDisposable
 {
     private readonly MetadataReference[] references;
+    private readonly DevelopmentReferenceSet referenceSet;
     private readonly string assemblyName;
     private readonly string[] paths;
     private CSharpCompilation compilation;
@@ -57,6 +58,7 @@ public sealed class DevelopmentDelta : IDisposable
         if (sources.Count is < 1 or > 32) throw new ArgumentException("LIVE_SOURCE_COUNT");
         this.assemblyName = assemblyName;
         paths = sources.Keys.Order(StringComparer.Ordinal).ToArray();
+        this.referenceSet = referenceSet;
         references = referenceSet.References;
         compilation = Compile(sources);
         using var pe = new MemoryStream();
@@ -150,9 +152,10 @@ public sealed class DevelopmentDelta : IDisposable
     private CSharpCompilation Compile(IReadOnlyDictionary<string, string> sources)
     {
         ValidateSources(sources);
+        referenceSet.RetainSources(sources.Keys);
         var trees = paths.Select(path =>
         {
-            return ParseSource(path, sources[path]);
+            return referenceSet.ParseSource(path, sources[path]);
         }).ToArray();
         return CSharpCompilation.Create(assemblyName, trees, references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Debug,
@@ -168,7 +171,7 @@ public sealed class DevelopmentDelta : IDisposable
         {
             string source = sources[paths[i]];
             if (!string.Equals(trees[i].GetText().ToString(), source, StringComparison.Ordinal))
-                candidate = candidate.ReplaceSyntaxTree(trees[i], ParseSource(paths[i], source));
+                candidate = candidate.ReplaceSyntaxTree(trees[i], referenceSet.ParseSource(paths[i], source));
         }
         return candidate;
     }
@@ -185,8 +188,10 @@ public sealed class DevelopmentDelta : IDisposable
         }
     }
 
-    private static SyntaxTree ParseSource(string path, string source) =>
+    internal static SyntaxTree ParseSource(string path, string source) =>
         CSharpSyntaxTree.ParseText(SourceText.From(source, Utf8, SourceHashAlgorithm.Sha256), ParseOptions, path);
+
+    internal static SourceText SourceTextFor(string source) => SourceText.From(source, Utf8, SourceHashAlgorithm.Sha256);
 
     private static bool SameMethodShapes(CSharpCompilation before, CSharpCompilation after)
     {
@@ -261,10 +266,46 @@ public sealed class DevelopmentDelta : IDisposable
 public sealed class DevelopmentReferenceSet
 {
     internal readonly MetadataReference[] References;
+    private readonly object syntaxGate = new();
+    private readonly Dictionary<string, (string Source, SyntaxTree Tree)> fixedTrees = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, WeakReference<SyntaxTree>> gameTrees = new(StringComparer.Ordinal);
     internal DevelopmentReferenceSet(IEnumerable<string> referencePaths)
     {
         ArgumentNullException.ThrowIfNull(referencePaths);
         References = referencePaths.Distinct(StringComparer.OrdinalIgnoreCase).Select(path => MetadataReference.CreateFromFile(path)).ToArray();
+    }
+
+    internal SyntaxTree ParseSource(string path, string source)
+    {
+        lock (syntaxGate)
+        {
+            if (path is "__development/adapter.cs" or "__development/global-usings.cs")
+            {
+                if (fixedTrees.TryGetValue(path, out var cached) && string.Equals(cached.Source, source, StringComparison.Ordinal))
+                    return cached.Tree;
+                var fixedTree = DevelopmentDelta.ParseSource(path, source);
+                fixedTrees[path] = (source, fixedTree);
+                return fixedTree;
+            }
+            var text = DevelopmentDelta.SourceTextFor(source);
+            SyntaxTree tree;
+            if (gameTrees.TryGetValue(path, out var weak) && weak.TryGetTarget(out var previous))
+                tree = previous.GetText().ContentEquals(text) ? previous : previous.WithChangedText(text);
+            else
+                tree = DevelopmentDelta.ParseSource(path, source);
+            gameTrees[path] = new WeakReference<SyntaxTree>(tree);
+            return tree;
+        }
+    }
+
+    internal void RetainSources(IEnumerable<string> paths)
+    {
+        var current = paths.ToHashSet(StringComparer.Ordinal);
+        lock (syntaxGate)
+        {
+            foreach (string path in gameTrees.Keys.Where(path => !current.Contains(path)).ToArray())
+                gameTrees.Remove(path);
+        }
     }
 }
 
