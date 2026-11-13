@@ -12,6 +12,13 @@ if (args.Length == 1 && args[0] == "--self-test")
     try { tested.Load(bad); throw new Exception("SKELETON_BAD_SAVE_ACCEPTED"); }
     catch (InvalidOperationException e) when (e.Message == "SKELETON_SAVE_HASH") { }
     if (!saved.SequenceEqual(tested.Save())) throw new Exception("SKELETON_FAILED_LOAD_MUTATED");
+    tested.QueueInput(new(1,0,true,false,PrimaryPressed:true));
+    tested.QueueInput(new(0,0,false,false));
+    var queued = tested.Save(); tested.StepQueued(); tested.Load(queued);
+    if (!tested.Pending.PrimaryPressed || tested.Pending.Primary || tested.Pending.MoveX != 0)
+        throw new Exception("SKELETON_QUEUED_INPUT_LOST");
+    tested.StepQueued();
+    if (tested.Pending.PrimaryPressed) throw new Exception("SKELETON_QUEUED_INPUT_REPLAYED");
     Console.WriteLine("Skeleton save/restore and rejected candidate: PASS"); return;
 }
 if (args.Length == 2 && args[0] == "--capture")
