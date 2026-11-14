@@ -69,6 +69,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
             foreach (string path in Directory.EnumerateFileSystemEntries(directory))
             {
                 string relative = Path.GetRelativePath(game, path).Replace('\\', '/');
+                if (relative.Equals("work", StringComparison.OrdinalIgnoreCase) || relative.Equals("reference", StringComparison.OrdinalIgnoreCase)) continue;
                 if (relative.Split('/').Any(p => p is "bin" or "obj" or ".git" or ".build" or ".runs" or ".cache")) continue;
                 var attributes = File.GetAttributes(path);
                 if ((attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidOperationException("GAME_PRODUCT_SOURCE_LINK");

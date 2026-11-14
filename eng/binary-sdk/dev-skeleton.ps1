@@ -61,7 +61,13 @@ function Get-Inputs {
     Assert-SkeletonFixedHost $game $sdk $template
     Assert-DevSkeletonFixedBuildInputs $game
     $files=@{};foreach($entry in Get-DevScannedFiles){
+        if($entry.Relative -match '^(work|reference)/'){continue}
         $files[$entry.Relative]=(Get-FileHash -LiteralPath $entry.File.FullName -Algorithm SHA256).Hash
+    };return $files
+}
+function Get-IgnoredInputs {
+    $files=@{};foreach($entry in Get-DevScannedFiles){
+        if($entry.Relative -match '^(work|reference)/'){$files[$entry.Relative]=(Get-FileHash -LiteralPath $entry.File.FullName -Algorithm SHA256).Hash}
     };return $files
 }
 function Changed($before,$after){@((@($before.Keys)+@($after.Keys))|Select-Object -Unique|Where-Object {$before[$_] -cne $after[$_]})}
@@ -361,7 +367,7 @@ try{
     $product=Build-Candidate $hotCapable;$after=Get-Inputs
     if($lockMissing -and $after.ContainsKey($lock)){$after.Remove($lock)}
     if(@(Changed $initial $after).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
-    $accepted=Get-Inputs;$checkInitial=$accepted.Clone();if($lockMissing -and $checkInitial.ContainsKey($lock)){$checkInitial.Remove($lock)}
+    $accepted=Get-Inputs;$ignored=Get-IgnoredInputs;$checkInitial=$accepted.Clone();if($lockMissing -and $checkInitial.ContainsKey($lock)){$checkInitial.Remove($lock)}
     if(@(Changed $initial $checkInitial).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
     $script:active=Start-Candidate $product $null $hotCapable
     try{Wait-Ready $script:active}catch{
@@ -473,6 +479,8 @@ try{
             if($view -and -not [IO.File]::ReadAllText($program).Contains('DevelopmentCaptureView')){throw 'GAME_DEV_VIEW_UNSUPPORTED: regenerate a skeleton with the capture-view hook.'}
             [IO.File]::WriteAllText((Join-Path $script:active.control 'capture-view.txt'),$view)
             $inputClock=[Diagnostics.Stopwatch]::StartNew();$next=Get-Inputs;$changed=@(Changed $accepted $next);$inputClock.Stop()
+            $ignoredNext=Get-IgnoredInputs;$ignoredChanged=@(Changed $ignored $ignoredNext);$ignored=$ignoredNext
+            if($ignoredChanged.Count){Write-Host ('GAME_DEV_IGNORED_INPUTS: '+(($ignoredChanged|Select-Object -First 8) -join ', '))}
             if($changed.Count -eq 0 -and $command.command -ceq 'update'){
                 if($recovered){throw 'GAME_DEV_GENERATION_QUARANTINED: edit the failed source before retrying.'}
                 $captureClock=[Diagnostics.Stopwatch]::StartNew()
