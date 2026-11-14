@@ -10,11 +10,11 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private readonly RenderPipelineSettings settings = new(1920, 1080, 1920, 1080);
     private ForwardShaderPaths paths;
     private RenderPipelineShaderPaths effects;
-    private Task<ShaderDevelopmentResult>? request;
-    private ShaderDevelopmentResult? prepared;
+    private Task<ShaderDevelopmentResult>? materialRequest, postRequest;
+    private ShaderDevelopmentResult? materialPrepared, postPrepared;
     private BackgroundMaterialShaderCandidate? materialCandidate;
     private BackgroundColorShaderCandidate? colorCandidate;
-    private string? pendingFile, expectedHash;
+    private string? materialHash, postHash;
     private string passId;
     private bool finiteValidatorReady;
 
@@ -60,10 +60,11 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
 
     public void Begin(string kind, string hash)
     {
-        if (request is not null || materialCandidate is not null || colorCandidate is not null) throw new InvalidOperationException("SHADER_DEV_BUSY");
-        pendingFile = kind switch { "material" => materialFile, "post" => postFile, _ => throw new InvalidOperationException("SHADER_DEV_KIND") };
-        expectedHash = hash;
-        request = (kind == "material" ? material : post).RequestAsync(pendingFile);
+        if (materialRequest is not null || postRequest is not null || materialCandidate is not null || colorCandidate is not null) throw new InvalidOperationException("SHADER_DEV_BUSY");
+        var hashes = hash.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (kind == "material" || kind == "both") { materialHash = hashes[0]; materialRequest = material.RequestAsync(materialFile); }
+        if (kind == "post" || kind == "both") { postHash = hashes[kind == "both" ? 1 : 0]; postRequest = post.RequestAsync(postFile); }
+        if (kind is not ("material" or "post" or "both")) throw new InvalidOperationException("SHADER_DEV_KIND");
     }
 
     // Called on the renderer owner each frame. Nothing is installed before the candidate is validated.
@@ -71,34 +72,43 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     {
         try
         {
-            if (request is not null)
+            if (materialRequest is not null || postRequest is not null)
             {
-                if (!request.IsCompleted) return null;
-                prepared = request.GetAwaiter().GetResult(); request = null;
-                if (!prepared.Prepared) return Finish(false, false, Failure(prepared).Message);
-                if (pendingFile == materialFile)
-                    materialCandidate = renderer.BeginBackgroundMaterialShader(prepared.Material!, paths, settings, renderer.DevelopmentActivePipelinePaths(), scene, validator);
-                else
+                if (materialRequest is not null && !materialRequest.IsCompleted || postRequest is not null && !postRequest.IsCompleted) return null;
+                materialPrepared = materialRequest?.GetAwaiter().GetResult(); postPrepared = postRequest?.GetAwaiter().GetResult();
+                materialRequest = null; postRequest = null;
+                if (materialPrepared is not null && !materialPrepared.Prepared) return Finish(false, false, "MaterialModule: " + Failure(materialPrepared).Message);
+                if (postPrepared is not null && !postPrepared.Prepared) return Finish(false, false, "PostModule: " + Failure(postPrepared).Message);
+                if (materialPrepared is not null)
+                    materialCandidate = renderer.BeginBackgroundMaterialShader(materialPrepared.Material!, paths, settings, renderer.DevelopmentActivePipelinePaths(), scene, validator);
+                if (postPrepared is not null)
                 {
                     // The replacement component requires an initialized finite-output validator.
                     // Poll runs after a presented frame, so this checks the accepted pipeline first.
                     ValidateInitial(renderer);
-                    var candidate = ColorShaderReplacement.CreateCandidate(renderer.ExportColorPipeline(), passId, prepared.Color!);
-                    colorCandidate = renderer.BeginBackgroundColorShader(candidate, validator, passId, prepared.Color!.Manifest.CacheKey);
+                    var candidate = ColorShaderReplacement.CreateCandidate(renderer.ExportColorPipeline(), passId, postPrepared.Color!);
+                    colorCandidate = renderer.BeginBackgroundColorShader(candidate, validator, passId, postPrepared.Color!.Manifest.CacheKey);
                 }
             }
             if (materialCandidate is not null && !materialCandidate.Ready.IsCompleted || colorCandidate is not null && !colorCandidate.Ready.IsCompleted) return null;
-            using var source = new FileStream(pendingFile!, FileMode.Open, FileAccess.Read, FileShare.Read);
-            string actual = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source));
-            if (!StringComparer.OrdinalIgnoreCase.Equals(actual, expectedHash))
+            using var materialSource = materialHash is null ? null : new FileStream(materialFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var postSource = postHash is null ? null : new FileStream(postFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (materialSource is not null && !StringComparer.OrdinalIgnoreCase.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(materialSource)), materialHash)
+                || postSource is not null && !StringComparer.OrdinalIgnoreCase.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(postSource)), postHash))
             {
                 if (materialCandidate is not null) renderer.DiscardBackgroundMaterialShader(materialCandidate);
                 if (colorCandidate is not null) renderer.DiscardBackgroundColorShader(colorCandidate);
                 return Finish(false, false, "SHADER_DEV_SOURCE_CHANGED");
             }
-            if (materialCandidate is not null)
+            if (materialCandidate is not null && colorCandidate is not null)
             {
-                renderer.FinishBackgroundMaterialShader(materialCandidate); paths = paths with { MaterialPackage = prepared!.Material };
+                var result = renderer.FinishBackgroundShaders(materialCandidate, colorCandidate);
+                if (!result.Applied) return Finish(false, !result.Supported, "PostModule: " + (result.Code ?? "SHADER_DEV_COLOR_REJECTED"));
+                paths = paths with { MaterialPackage = materialPrepared!.Material };
+            }
+            else if (materialCandidate is not null)
+            {
+                renderer.FinishBackgroundMaterialShader(materialCandidate); paths = paths with { MaterialPackage = materialPrepared!.Material };
             }
             else if (colorCandidate is not null)
             {
@@ -126,10 +136,10 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private void DiscardReady(ForwardRenderer renderer)
     {
         // Finish consumes a ticket even when validation throws; discard only if it is still owned.
-        try { if (materialCandidate is not null && materialCandidate.Ready.IsCompleted) renderer.DiscardBackgroundMaterialShader(materialCandidate); } catch (RenderContractException) { }
-        try { if (colorCandidate is not null && colorCandidate.Ready.IsCompleted) renderer.DiscardBackgroundColorShader(colorCandidate); } catch (RenderContractException) { }
+        try { if (materialCandidate is not null) { try { materialCandidate.Ready.GetAwaiter().GetResult(); } catch { } renderer.DiscardBackgroundMaterialShader(materialCandidate); } } catch (RenderContractException) { }
+        try { if (colorCandidate is not null) { try { colorCandidate.Ready.GetAwaiter().GetResult(); } catch { } renderer.DiscardBackgroundColorShader(colorCandidate); } } catch (RenderContractException) { }
     }
     private (bool, bool, string) Finish(bool applied, bool fallback, string reason)
-    { request = null; prepared = null; materialCandidate = null; colorCandidate = null; pendingFile = null; expectedHash = null; return (applied, fallback, reason); }
+    { materialRequest = null; postRequest = null; materialPrepared = null; postPrepared = null; materialCandidate = null; colorCandidate = null; materialHash = null; postHash = null; return (applied, fallback, reason); }
     public void Dispose() { material.Dispose(); post.Dispose(); }
 }

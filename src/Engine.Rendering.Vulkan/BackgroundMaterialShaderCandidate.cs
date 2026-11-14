@@ -140,7 +140,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own();ArgumentNullException.ThrowIfNull(candidate);ArgumentNullException.ThrowIfNull(paths);ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(effects);ArgumentNullException.ThrowIfNull(scene);ArgumentException.ThrowIfNullOrWhiteSpace(finiteValidationShaderPath);
-        if(_backgroundColor is not null||_backgroundMaterial is not null||_backgroundBoundMaterial is not null)throw new RenderContractException("SHADER_DEV_PIPELINE_BUSY");
+        if(_backgroundMaterial is not null||_backgroundBoundMaterial is not null)throw new RenderContractException("SHADER_DEV_PIPELINE_BUSY");
         if(_gpuFrames.Count!=0||_recordingGpuFrame is not null)throw new RenderContractException("SHADER_DEV_MATERIAL_GPU1_REQUIRED");
         if(IsDeferred||UsesForwardSurfaceData||_materialProgramLibrary is not null||_pipelineSettings is null||!_gpuPresentation)
             throw new RenderContractException("SHADER_DEV_MATERIAL_UNSUPPORTED");

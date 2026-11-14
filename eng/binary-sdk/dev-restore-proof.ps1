@@ -32,6 +32,11 @@ function Test-DevRestoreStandardProject {
         }
         [xml]$xml=$projectText
         $rootNodes=$xml.SelectNodes('//EngineBinarySdkRoot');$hashNodes=$xml.SelectNodes('//EngineBinarySdkManifestSha256');$excludeNodes=$xml.SelectNodes('//DefaultItemExcludes')
+        if($excludeNodes.Count -eq 2){
+            $reserved=$excludeNodes[0];$group=$reserved.ParentNode
+            if($reserved.InnerText -cne '$(DefaultItemExcludes);work/**/*;reference/**/*' -or $group.Name -cne 'PropertyGroup' -or $group.Attributes.Count -ne 0 -or $group.ChildNodes.Count -ne 1){return $false}
+            [void]$group.ParentNode.RemoveChild($group);$excludeNodes=$xml.SelectNodes('//DefaultItemExcludes')
+        }
         $imports=$xml.SelectNodes('/Project/Import');$remove=$xml.SelectNodes('/Project/ItemGroup[not(@Condition)]/Compile[@Remove]')
         if($rootNodes.Count -ne 1 -or $hashNodes.Count -ne 1 -or $excludeNodes.Count -ne 1 -or $imports.Count -ne 1 -or $remove.Count -ne 1){return $false}
         $relative=[IO.Path]::GetRelativePath($game,$sdk).Replace('\','/')

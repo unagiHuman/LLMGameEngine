@@ -97,7 +97,7 @@ if(-not(Test-Path -LiteralPath $productReceipt)){throw "GAME_RUN_PRODUCT_STALE: 
 $product=Get-Content -Raw -LiteralPath $productReceipt | ConvertFrom-Json
 if($product.schemaVersion -ne 1 -or $product.gameName -cne $manifest.gameName -or $product.runtime -cne $Runtime -or
    $product.profile -cne $profile -or $product.sdkManifestSha256 -cne $manifest.binarySdk.manifestSha256 -or
-   $product.sourceFingerprint -cne (Get-GameSourceFingerprint $game)){
+   $product.sourceFingerprint -cne (Get-GameSourceFingerprint $game -Skeleton:($manifest.templateId -ceq 'game-skeleton-v1'))){
     throw "GAME_RUN_PRODUCT_STALE: runtime, SDK binding or game inputs differ; rebuild: $rebuildCommand"
 }
 foreach($file in $product.files){

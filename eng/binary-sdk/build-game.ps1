@@ -105,7 +105,7 @@ try{
     if($skeletonDev){$buildArguments=@($buildArguments | Where-Object {$_ -cne '-nr:false' -and $_ -cne '-p:UseSharedCompilation=false'});$buildArguments+=@('-nr:true','-p:UseSharedCompilation=true')}
     if($BinaryLog){$buildArguments+=('-bl:'+$BinaryLog+';ProjectImports=None')}
     . (Join-Path $sdk 'game-product.ps1')
-    $sourceBefore=Get-GameSourceFingerprint $gameRoot
+    $sourceBefore=Get-GameSourceFingerprint $gameRoot -Skeleton:($manifest.templateId -ceq 'game-skeleton-v1')
     Write-BuildTiming 'source-hash-before'
     # Preserve each stdout record and stderr stream; collect only bounded
     # compiler-error lines from this invocation, with no second MSBuild run.
@@ -127,7 +127,7 @@ try{
             & (Join-Path $sdk 'publish-browser-game.ps1') -Project $gameRoot -Product $output -OutputDirectory (Join-Path $output 'site')
             if(-not $?){throw 'Browser publication failed'}
         }
-        $sourceAfter=Get-GameSourceFingerprint $gameRoot
+        $sourceAfter=Get-GameSourceFingerprint $gameRoot -Skeleton:($manifest.templateId -ceq 'game-skeleton-v1')
         Write-BuildTiming 'source-hash-after'
         if($sourceBefore -cne $sourceAfter){throw 'GAME_PRODUCT_SOURCE_CHANGED: rebuild from stable game inputs.'}
         if(-not $Development){[ordered]@{schemaVersion=1;receiptKind='build-product';distributionValidated=$false;gameName=$gameName;runtime=$Runtime;profile=$binding.profileId;

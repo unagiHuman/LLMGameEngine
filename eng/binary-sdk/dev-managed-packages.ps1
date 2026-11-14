@@ -49,6 +49,7 @@ function Assert-DevSkeletonFixedBuildInputs([string]$Game) {
     }
     foreach($file in Get-ChildItem -LiteralPath $Game -File -Recurse -Force){
         $relative=[IO.Path]::GetRelativePath($Game,$file.FullName).Replace('\','/')
+        if($relative -match '^(work|reference)/'){continue}
         if($relative -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
         if($file.Extension -in @('.csproj','.props','.targets') -or $file.Name -in @('global.json','NuGet.Config')){
             $entry=@($manifest.files|Where-Object path -CEQ $relative)

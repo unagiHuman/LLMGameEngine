@@ -27,7 +27,7 @@ public sealed unsafe partial class ForwardRenderer
         string expectedPass, string expectedKey)
     {
         Own(); ArgumentNullException.ThrowIfNull(candidate); ArgumentException.ThrowIfNullOrWhiteSpace(validator);
-        if (_backgroundColor is not null || _backgroundMaterial is not null || _backgroundBoundMaterial is not null) throw new RenderContractException("SHADER_DEV_PIPELINE_BUSY");
+        if (_backgroundColor is not null || _backgroundBoundMaterial is not null) throw new RenderContractException("SHADER_DEV_PIPELINE_BUSY");
         if (_gpuFrames.Count != 0 || _recordingGpuFrame is not null) throw new RenderContractException("COLOR_SHADER_REPLACEMENT_GPU1_REQUIRED");
         var current = _pipelinePaths?.ColorPipeline ?? throw new RenderContractException("COLOR_SHADER_REPLACEMENT_PLAN_REQUIRED");
         var comparison = ColorShaderReplacement.Compare(current, candidate);
@@ -89,6 +89,56 @@ public sealed unsafe partial class ForwardRenderer
         finally
         {
             if (staged.Handle != 0) { if (_poisoned) _reloadPipelineQuarantine.Add(staged); else FreePipeline(staged); }
+        }
+    }
+
+    /// <summary>Validate both pending candidates before installing either; retire their old pipelines after both installs.</summary>
+    public ColorShaderReplacementResult FinishBackgroundShaders(BackgroundMaterialShaderCandidate material, BackgroundColorShaderCandidate color)
+    {
+        Own(); ArgumentNullException.ThrowIfNull(material); ArgumentNullException.ThrowIfNull(color);
+        if (!ReferenceEquals(material, _backgroundMaterial) || !ReferenceEquals(color, _backgroundColor)
+            || material.DeviceGeneration != _deviceGeneration || color.DeviceGeneration != _deviceGeneration)
+            throw new RenderContractException("SHADER_DEV_PIPELINE_OWNER");
+        if (!material.Work.IsCompleted || !color.Work.IsCompleted) throw new RenderContractException("SHADER_DEV_PIPELINE_PENDING");
+        _backgroundMaterial = null; _backgroundColor = null;
+        BackgroundMaterialPipelines? materialStage = null; Pipeline colorStage = default; bool colorTaken = false;
+        try
+        {
+            try { materialStage = material.Work.GetAwaiter().GetResult(); }
+            catch (BackgroundMaterialPipelineException error) { CandidateCheck(error.Result, error.Operation); throw; }
+            var colorResult = color.Work.GetAwaiter().GetResult(); colorTaken = true; colorStage = colorResult.Pipeline;
+            CandidateCheck(colorResult.Status, colorResult.Operation);
+            var old = _defaultMaterialPackage ?? throw new RenderContractException("SHADER_DEV_MATERIAL_REQUIRED");
+            if (old.Manifest.CacheKey != material.PreviousKey || !ReferenceEquals(material.Effects, _pipelinePaths))
+                throw new RenderContractException("SHADER_DEV_SOURCE_CHANGED");
+            CompareDevelopmentMaterial(old, material.Package);
+            var targets = _materials.Where(p => p.Value.AdditivePipeline.Handle != 0).ToArray();
+            if (targets.Length != material.TransparentTargets.Count || targets.Any(p =>
+                !material.TransparentTargets.TryGetValue(p.Key, out var expected) || !ReferenceEquals(p.Value, expected.Identity)
+                || p.Value.Blend != expected.Blend || p.Value.AdditivePipeline.Handle != expected.Handle))
+                throw new RenderContractException("SHADER_DEV_MATERIAL_TARGET_CHANGED");
+            var replacements = targets.Select(p => (Target: p.Value, Previous: p.Value.AdditivePipeline, Next: materialStage.Transparent[p.Key])).ToArray();
+            var previousForward = _forwardPipeline; var asset = material.Package.Asset("hdr");
+            Action commitMaterial = () =>
+            {
+                foreach (var replacement in replacements) replacement.Target.AdditivePipeline = replacement.Next;
+                _forwardPipeline = materialStage!.Forward; materialStage = null;
+                _fragment = asset; _defaultMaterialPackage = material.Package; ShaderLayoutJson = material.Package.Reflection;
+            };
+            var result = TryReplaceColorShaderCore(color.Plan, color.Validator, color.PassId, color.ShaderKey,
+                ref colorStage, commitMaterial, asset.Sha256);
+            if (result.Applied)
+            {
+                FreePipeline(previousForward);
+                foreach (var replacement in replacements) FreePipeline(replacement.Previous);
+            }
+            return result;
+        }
+        finally
+        {
+            if (!colorTaken) { try { colorStage = color.Work.GetAwaiter().GetResult().Pipeline; } catch { } }
+            if (materialStage is not null) DisposeDevelopmentMaterialPipelines(materialStage);
+            if (colorStage.Handle != 0) { if (_poisoned) _reloadPipelineQuarantine.Add(colorStage); else FreePipeline(colorStage); }
         }
     }
 

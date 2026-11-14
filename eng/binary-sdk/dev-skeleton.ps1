@@ -21,6 +21,7 @@ $manifest=Get-Content -LiteralPath (Join-Path $game 'game-sdk-manifest.json') -R
 if($manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_PROFILE'}
 $program=Join-Path $game 'Program.cs'
 $hasFrameStats=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_FRAME_STATS_V1')
+$hasCombinedShaders=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('case "shader-both"')
 if(-not [IO.File]::Exists($program) -or -not [IO.File]::ReadAllText($program).Contains('"--dev-host"')){throw 'GAME_DEV_HOST_UNSUPPORTED: regenerate or explicitly integrate the skeleton development host.'}
 . (Join-Path $PSScriptRoot 'game-product.ps1')
 $projectFile=Join-Path $game ($manifest.gameName+'.csproj')
@@ -504,11 +505,11 @@ try{
                 $script:active=$candidate;$candidate=$null;$accepted=$checked;$recovered=$false
                 Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';tier=3;applied=$true;reason='SDK_DEV_COLD_RESTART';pid=$script:active.process.Id;retiredPid=$old.process.Id;retiredExitCode=$old.process.ExitCode;capture=$capture;buildMs=$buildClock.Elapsed.TotalMilliseconds;startMs=$startClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Compress));continue
             }
-            if($script:active.shaderEnabled -and $script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -eq 1 -and $shaderFiles -ccontains $changed[0] -and [IO.File]::Exists((Join-Path $game $changed[0]))){
-                $attemptTier=0;$relative=$changed[0]
-                [IO.File]::WriteAllText((Join-Path $script:active.control 'shader-sha256.txt'),[string]$next[$relative])
+            if($script:active.shaderEnabled -and $script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -gt 0 -and ($changed.Count -eq 1 -or $hasCombinedShaders) -and @($changed|Where-Object {$shaderFiles -cnotcontains $_ -or -not [IO.File]::Exists((Join-Path $game $_))}).Count -eq 0){
+                $attemptTier=0;$selected=@($shaderFiles|Where-Object {$changed -ccontains $_});$relative=$selected -join ', '
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'shader-sha256.txt'),(($selected|ForEach-Object {[string]$next[$_]}) -join ' '))
                 $applyClock=[Diagnostics.Stopwatch]::StartNew()
-                $kind=if($relative -ceq $shaderFiles[0]){'shader-material'}else{'shader-post'}
+                $kind=if($selected.Count -eq 2){'shader-both'}elseif($selected[0] -ceq $shaderFiles[0]){'shader-material'}else{'shader-post'}
                 $result=Send-Host $script:active $kind -AsJson;$applyClock.Stop()
                 if([int]$result.tier -ne 3){
                     $captureError=$null;$captureMs=$null
@@ -577,7 +578,7 @@ try{
                 Write-Host ('GAME_DEV_TIER3_REQUIRED: '+$fallbackReason)
             }
             $attemptTier=3
-            if(-not $fallbackReason){$fallbackReason=if($forceProcess){'GAME_DEV_FORCE_PROCESS: explicit process replacement'}elseif($command.command -ceq 'reset'){'GAME_DEV_RESET: explicit reset'}elseif(-not $script:active.hot){'GAME_DEV_HOST_IN_PROCESS_UNAVAILABLE'}elseif($script:active.shaderEnabled -and @($changed|Where-Object {$shaderFiles -ccontains $_}).Count -gt 1){'SHADER_DEV_MULTIPLE_SHADER_CHANGES: one shader candidate can be exchanged at a time; changed inputs '+(($changed|Select-Object -First 8) -join ', ')}else{'GAME_DEV_REBUILD_REQUIRED: changed inputs '+(($changed|Select-Object -First 8) -join ', ')}}
+            if(-not $fallbackReason){$fallbackReason=if($forceProcess){'GAME_DEV_FORCE_PROCESS: explicit process replacement'}elseif($command.command -ceq 'reset'){'GAME_DEV_RESET: explicit reset'}elseif(-not $script:active.hot){'GAME_DEV_HOST_IN_PROCESS_UNAVAILABLE'}elseif(@($changed|Where-Object {$shaderFiles -ccontains $_}).Count -and @($changed|Where-Object {Test-DevLogicSource $_}).Count){'GAME_DEV_REBUILD_REQUIRED: simultaneous Shader and C# changes require process replacement; changed inputs '+(($changed|Select-Object -First 8) -join ', ')}else{'GAME_DEV_REBUILD_REQUIRED: changed inputs '+(($changed|Select-Object -First 8) -join ', ')}}
             if($changed.Count){Write-Host ('GAME_DEV_REBUILD_REQUIRED: changed inputs '+(($changed|Select-Object -First 8) -join ', ')+'; building a candidate.')}
             $canPrewarm=$script:active.hot -and [IO.File]::ReadAllText($program).Contains('case "handoff-show"')
             $buildClock=[Diagnostics.Stopwatch]::StartNew();$product=Build-Candidate $canPrewarm;$buildClock.Stop();$checked=Get-Inputs;if(@(Changed $next $checked).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}

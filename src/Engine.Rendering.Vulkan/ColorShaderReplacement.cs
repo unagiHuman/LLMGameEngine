@@ -163,7 +163,7 @@ public sealed unsafe partial class ForwardRenderer
         return TryReplaceColorShaderCore(candidate,finiteValidationShaderPath,expectedPassId,expectedShaderKey,ref staged);
     }
 
-    private ColorShaderReplacementResult TryReplaceColorShaderCore(ColorPipelinePlan candidate,string finiteValidationShaderPath,string? expectedPassId,string? expectedShaderKey,ref Pipeline staged)
+    private ColorShaderReplacementResult TryReplaceColorShaderCore(ColorPipelinePlan candidate,string finiteValidationShaderPath,string? expectedPassId,string? expectedShaderKey,ref Pipeline staged,Action? combinedCommit=null,string? combinedMaterialHash=null)
     {
         Own();ArgumentNullException.ThrowIfNull(candidate);ArgumentException.ThrowIfNullOrWhiteSpace(finiteValidationShaderPath);
         var resources=Resources();var motionBefore=InspectRenderMotion();
@@ -174,6 +174,7 @@ public sealed unsafe partial class ForwardRenderer
 #if SHADER_DEVELOPMENT_WORKER
         if(!inspection.Compatible&&inspection.Code=="COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED")
         {
+            if(combinedCommit is not null)return Unsupported("COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED");
             DevelopmentColorShapeInventory shape;
             try{shape=DevelopmentColorShapeAnalysis.Inspect(current,candidate,(int)_renderWidth,(int)_renderHeight);}
             catch(RenderContractException error){return Unsupported(error.Code);}
@@ -284,7 +285,7 @@ public sealed unsafe partial class ForwardRenderer
         var installedPlan=WithReplacementShader(current);
         var paths=_pipelinePaths! with{ColorPipeline=installedPlan};
         CompiledRenderGraph? Graph(CompiledRenderGraph? graph)=>graph is null?null:graph with{Passes=graph.Passes.Select(p=>p.Id==id?
-            p with{ShaderSha256=next.Shader!.Manifest.BinarySha256}:p).ToArray()};
+            p with{ShaderSha256=next.Shader!.Manifest.BinarySha256}:combinedMaterialHash is not null&&p.Id=="forward-pass"?p with{ShaderSha256=combinedMaterialHash}:p).ToArray()};
         var normalGraph=Graph(_pipelineGraph);var diagnosticGraph=Graph(_pipelineDiagnosticGraph);var gpuGraph=Graph(_pipelineGpuGraph);
         var installedStep=_effectSteps[stepIndex] with{Custom=installed};
         var retainedBuffers=_buffers.ToHashSet();var privateBuffers=new Dictionary<string,NativeBuffer>(StringComparer.Ordinal);
@@ -443,6 +444,7 @@ public sealed unsafe partial class ForwardRenderer
             var previous=_colorPipelines[id];_colorPipelines[id]=pipeline;pipeline=default;
             _pipelinePaths=paths;_effectSteps[stepIndex]=installedStep;
             _pipelineGraph=normalGraph;_pipelineDiagnosticGraph=diagnosticGraph;_pipelineGpuGraph=gpuGraph;
+            combinedCommit?.Invoke();
             // Accepted pixels still contain the preceding Shader's frame. They cannot be
             // captured under the new product/hash until its next real Draw completes.
             _pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;_pipelineFrameAvailable=false;
