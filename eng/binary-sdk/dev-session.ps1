@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param([Parameter(Mandatory)][ValidateSet('start','update','status','stop','serve')][string]$Action,
-      [Parameter(Mandatory)][string]$SessionDirectory,[string]$Project='.',[string]$Capture,[switch]$Watch,
+      [Parameter(Mandatory)][string]$SessionDirectory,[string]$Project='.',[string]$Capture,[string]$View,[switch]$Watch,
       [string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory)
 $ErrorActionPreference='Stop'
@@ -38,7 +38,9 @@ if($Action -ceq 'start') {
 }
 if($Action -ceq 'serve') {
     $self=Get-Process -Id $PID
-    $state=[ordered]@{pid=$PID;startTicks=$self.StartTime.ToUniversalTime().Ticks;state='starting';project=[IO.Path]::GetFullPath($Project);session=$session}
+    $policyRoot=if($SdkRoot){[IO.Path]::GetFullPath($SdkRoot)}else{$PSScriptRoot}
+    $policy=if([IO.File]::Exists((Join-Path $policyRoot 'dev-session-policy.json'))){'cold-restart'}else{'in-place'}
+    $state=[ordered]@{pid=$PID;startTicks=$self.StartTime.ToUniversalTime().Ticks;state='starting';project=[IO.Path]::GetFullPath($Project);session=$session;reloadPolicy=$policy}
     $statePath=Join-Path $control 'state.json';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)
     $child=$null;$pending=$null;$watcher=$null;$watchSubscriptions=@();$watchPrefix='dev-session-'+[guid]::NewGuid().ToString('N');$lastChange=$null
     try {
@@ -58,7 +60,7 @@ if($Action -ceq 'serve') {
             $watcher.EnableRaisingEvents=$true
         }
         while(-not $child.HasExited -or $stdout.IsCompleted -or $stderr.IsCompleted){
-            if($stdout.IsCompleted){$line=$stdout.GetAwaiter().GetResult();if($null -ne $line){[IO.File]::AppendAllText($log,$line+[Environment]::NewLine);if($line.StartsWith('GAME_DEV_READY:')){$state.state='ready';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)};if($pending -and ($line.StartsWith('GAME_DEV_RESULT ') -or $line.StartsWith('GAME_DEV_REJECTED:'))){$result=if($line.StartsWith('GAME_DEV_RESULT ')){$line.Substring(16)|ConvertFrom-Json -AsHashtable}else{@{mode='rejected';applied=$false;reason=$line}};$result.sessionTiming=@{requestReceivedUtcTicks=$pendingReceived;childDispatchedUtcTicks=$pendingDispatched;resultReceivedUtcTicks=[DateTime]::UtcNow.Ticks};Write-Atomic (Join-Path $control ('response-'+$pending+'.json')) ($result|ConvertTo-Json -Depth 32 -Compress);$pending=$null};$stdout=$child.StandardOutput.ReadLineAsync()}else{$stdout=[Threading.Tasks.Task]::Delay([int]::MaxValue)}}
+            if($stdout.IsCompleted){$line=$stdout.GetAwaiter().GetResult();if($null -ne $line){[IO.File]::AppendAllText($log,$line+[Environment]::NewLine);if($line.StartsWith('GAME_DEV_READY:')){$state.state='ready';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)};if($pending -and ($line.StartsWith('GAME_DEV_RESULT ') -or $line.StartsWith('GAME_DEV_REJECTED:'))){$result=if($line.StartsWith('GAME_DEV_RESULT ')){$line.Substring(16)|ConvertFrom-Json -AsHashtable}else{@{mode='rejected';applied=$false;reason=$line}};$result.reloadPolicy=$policy;foreach($field in @('buildMs','startMs','captureCommandMs')){if(-not $result.ContainsKey($field)){$result[$field]=$null}};$result.sessionTiming=@{requestReceivedUtcTicks=$pendingReceived;childDispatchedUtcTicks=$pendingDispatched;resultReceivedUtcTicks=[DateTime]::UtcNow.Ticks};Write-Atomic (Join-Path $control ('response-'+$pending+'.json')) ($result|ConvertTo-Json -Depth 32 -Compress);$pending=$null};$stdout=$child.StandardOutput.ReadLineAsync()}else{$stdout=[Threading.Tasks.Task]::Delay([int]::MaxValue)}}
             if($stderr.IsCompleted){$line=$stderr.GetAwaiter().GetResult();if($null -ne $line){[IO.File]::AppendAllText($log,'ERROR: '+$line+[Environment]::NewLine);$stderr=$child.StandardError.ReadLineAsync()}else{$stderr=[Threading.Tasks.Task]::Delay([int]::MaxValue)}}
             if($watcher){
                 foreach($event in @(Get-Event | Where-Object SourceIdentifier -Like ($watchPrefix+'-*'))){
@@ -99,7 +101,7 @@ try {
     while($state.state -ceq 'starting'){if(-not (Is-Alive $state)){throw 'GAME_DEV_START_FAILED: inspect session.log'};if($clock.Elapsed.TotalSeconds -gt 300){throw 'GAME_DEV_START_TIMEOUT'};Start-Sleep -Milliseconds 100;$state=Read-State}
     if($state.state -cne 'ready'){throw ('GAME_DEV_SESSION_NOT_READY: '+$state.state)}
     $id=[guid]::NewGuid().ToString('N');$command=@{command=$Action}
-    if($Action -ceq 'update'){$command.capture=[IO.Path]::GetFullPath($Capture)}
+    if($Action -ceq 'update'){$command.capture=[IO.Path]::GetFullPath($Capture);if($View){if($View -cnotmatch '^[a-zA-Z0-9_-]{1,64}$'){throw 'GAME_DEV_VIEW_INVALID'};$command.view=$View}}
     $clientRequest=[DateTime]::UtcNow.Ticks;Write-Atomic (Join-Path $control 'request.json') (@{id=$id;command=$command}|ConvertTo-Json -Compress)
     $response=Join-Path $control ('response-'+$id+'.json');$clock.Restart()
     while(-not [IO.File]::Exists($response)){if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_EXITED: inspect session.log'};if($clock.Elapsed.TotalSeconds -gt 300){throw 'GAME_DEV_COMMAND_TIMEOUT'};Start-Sleep -Milliseconds 50}

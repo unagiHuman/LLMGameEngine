@@ -260,7 +260,11 @@ public sealed class GameShell : IDisposable
     }
     public ForwardFrameInput Frame(int width = 1280, int height = 720)
     {
-        var draw = new SceneDraw(width, height); Rules.Describe(draw);
+        var draw = new SceneDraw(width, height);
+#if SKELETON_DEV
+        draw.CaptureView = DevelopmentCaptureView;
+#endif
+        Rules.Describe(draw);
         using var physics = Rules.Physics?.Bind(draw.Builder, "physics", 2048);
         physics?.Synchronize(); draw.Builder.AddCamera("main", draw.Camera);
         string state = Inspect(), hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(state)));
@@ -278,6 +282,7 @@ public sealed class GameShell : IDisposable
     }
 #if SKELETON_DEV
     public RenderSceneFrame? DevelopmentLastScene { get; private set; }
+    public string DevelopmentCaptureView { get; set; } = "";
 #endif
     public void CapturePpm(string path) => CapturePpmWith(Renderer(), path);
 #if DEBUG || SKELETON_DEV

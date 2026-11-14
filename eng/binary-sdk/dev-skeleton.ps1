@@ -25,6 +25,12 @@ if(-not [IO.File]::Exists($program) -or -not [IO.File]::ReadAllText($program).Co
 . (Join-Path $PSScriptRoot 'game-product.ps1')
 $projectFile=Join-Path $game ($manifest.gameName+'.csproj')
 $hotCapable=[IO.File]::Exists($projectFile) -and [IO.File]::ReadAllText($projectFile).Contains('SkeletonDevelopmentHostSource')
+$policyPath=Join-Path $sdk 'dev-session-policy.json'
+$coldRestart=[IO.File]::Exists($policyPath)
+if($coldRestart){
+    $policy=Get-Content -LiteralPath $policyPath -Raw | ConvertFrom-Json -AsHashtable
+    if($policy.Count -ne 1 -or -not $policy.ContainsKey('inPlaceSwap') -or $policy.inPlaceSwap -isnot [bool] -or $policy.inPlaceSwap){throw 'SDK_DEV_POLICY_INVALID'}
+}
 $hostPolicyCapable=[IO.File]::ReadAllText($program).Contains('// SKELETON_HOT_PROGRAM_BEGIN') -and [IO.File]::ReadAllText((Join-Path $game 'GameShell.cs')).Contains('// SKELETON_HOT_SHELL_BEGIN')
 function Test-DevLogicSource([string]$path) {
     return $path.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -and $path -cne 'SceneDraw.cs' -and
@@ -456,11 +462,31 @@ try{
                 $forceProcess=$command.forceProcess
             }
             $capture=[IO.Path]::GetFullPath([string]$command.capture);if(Test-Path -LiteralPath $capture){throw 'GAME_DEV_CAPTURE_EXISTS'}
+            $view=[string]$command.view;if($view -and $view -cnotmatch '^[a-zA-Z0-9_-]{1,64}$'){throw 'GAME_DEV_VIEW_INVALID'}
+            [IO.File]::WriteAllText((Join-Path $script:active.control 'capture-view.txt'),$view)
             $inputClock=[Diagnostics.Stopwatch]::StartNew();$next=Get-Inputs;$changed=@(Changed $accepted $next);$inputClock.Stop()
             if($changed.Count -eq 0 -and $command.command -ceq 'update'){
                 if($recovered){throw 'GAME_DEV_GENERATION_QUARANTINED: edit the failed source before retrying.'}
+                $captureClock=[Diagnostics.Stopwatch]::StartNew()
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'
-                Write-Host ('GAME_DEV_RESULT '+(@{mode='unchanged';pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);capture=$capture}|ConvertTo-Json -Compress));continue
+                $captureClock.Stop()
+                Write-Host ('GAME_DEV_RESULT '+(@{mode='unchanged';pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);capture=$capture;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Compress));continue
+            }
+            if($coldRestart){
+                $buildClock=[Diagnostics.Stopwatch]::StartNew();$product=Build-Candidate $hotCapable;$buildClock.Stop()
+                $checked=Get-Inputs;if(@(Changed $next $checked).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
+                $old=$script:active;Stop-Host $old;$script:active=$null
+                if($old.process.ExitCode -ne 0){throw 'GAME_DEV_RETIRE_FAILED'}
+                $startClock=[Diagnostics.Stopwatch]::StartNew()
+                $candidate=Start-Candidate $product $null $hotCapable;Wait-Ready $candidate
+                Send-Host $candidate 'resume';$startClock.Stop()
+                $captureClock=[Diagnostics.Stopwatch]::StartNew()
+                [IO.File]::WriteAllText((Join-Path $candidate.control 'capture-view.txt'),$view)
+                [IO.File]::WriteAllText((Join-Path $candidate.control 'capture-path.txt'),$capture);Send-Host $candidate 'capture'
+                $captureClock.Stop()
+                if(@(Changed $checked (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED'}
+                $script:active=$candidate;$candidate=$null;$accepted=$checked;$recovered=$false
+                Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';tier=3;applied=$true;reason='SDK_DEV_COLD_RESTART';pid=$script:active.process.Id;retiredPid=$old.process.Id;retiredExitCode=$old.process.ExitCode;capture=$capture;buildMs=$buildClock.Elapsed.TotalMilliseconds;startMs=$startClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Compress));continue
             }
             if($script:active.shaderEnabled -and $script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -eq 1 -and $shaderFiles -ccontains $changed[0] -and [IO.File]::Exists((Join-Path $game $changed[0]))){
                 $attemptTier=0;$relative=$changed[0]
@@ -538,7 +564,8 @@ try{
             if(-not $fallbackReason){$fallbackReason=if($forceProcess){'GAME_DEV_FORCE_PROCESS: explicit process replacement'}elseif($command.command -ceq 'reset'){'GAME_DEV_RESET: explicit reset'}elseif(-not $script:active.hot){'GAME_DEV_HOST_IN_PROCESS_UNAVAILABLE'}elseif($script:active.shaderEnabled -and @($changed|Where-Object {$shaderFiles -ccontains $_}).Count -gt 1){'SHADER_DEV_MULTIPLE_SHADER_CHANGES: one shader candidate can be exchanged at a time; changed inputs '+(($changed|Select-Object -First 8) -join ', ')}else{'GAME_DEV_REBUILD_REQUIRED: changed inputs '+(($changed|Select-Object -First 8) -join ', ')}}
             if($changed.Count){Write-Host ('GAME_DEV_REBUILD_REQUIRED: changed inputs '+(($changed|Select-Object -First 8) -join ', ')+'; building a candidate.')}
             $canPrewarm=$script:active.hot -and [IO.File]::ReadAllText($program).Contains('case "handoff-show"')
-            $product=Build-Candidate $canPrewarm;$checked=Get-Inputs;if(@(Changed $next $checked).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
+            $buildClock=[Diagnostics.Stopwatch]::StartNew();$product=Build-Candidate $canPrewarm;$buildClock.Stop();$checked=Get-Inputs;if(@(Changed $next $checked).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
+            $startClock=[Diagnostics.Stopwatch]::StartNew()
             if($canPrewarm){
                 # Keep the accepted process drawing while the new process creates
                 # its own device, window and swapchain and exercises a frame.
@@ -574,7 +601,10 @@ try{
                 $state=if($command.command -ceq 'reset'){$null}else{Join-Path $script:active.control 'state.bin'}
                 $candidate=Start-Candidate $product $state;Wait-Ready $candidate
             }
+            $startClock.Stop();$captureClock=[Diagnostics.Stopwatch]::StartNew()
+            [IO.File]::WriteAllText((Join-Path $candidate.control 'capture-view.txt'),$view)
             [IO.File]::WriteAllText((Join-Path $candidate.control 'capture-path.txt'),$capture);Send-Host $candidate 'capture'
+            $captureClock.Stop()
             if(@(Changed $checked (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED: candidate was not adopted; retry with stable inputs.'}
             if($candidate.process.HasExited){throw 'GAME_DEV_CANDIDATE_FAILED: candidate exited after capture; accepted process remains active.'}
             if(-not $canPrewarm){Send-Host $candidate 'resume'}
@@ -584,7 +614,7 @@ try{
             if(-not $old.process.HasExited){throw 'GAME_DEV_RETIRE_FAILED: old process did not exit.'}
             $script:active=$candidate;$candidate=$null;$paused=$false;$accepted=$checked;$recovered=$false
             if($old.process.ExitCode -ne 0){Write-Warning "GAME_DEV_RETIRE_FAILED: old process exited $($old.process.ExitCode); inspect resource cleanup."}
-            Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';tier=3;applied=$true;reason=$fallbackReason;pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);retiredPid=$old.process.Id;retiredExitCode=$old.process.ExitCode;capture=$capture}|ConvertTo-Json -Compress))
+            Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';tier=3;applied=$true;reason=$fallbackReason;pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);retiredPid=$old.process.Id;retiredExitCode=$old.process.ExitCode;capture=$capture;buildMs=$buildClock.Elapsed.TotalMilliseconds;startMs=$startClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Compress))
         }catch{
             if($packagePrepared -and $script:active -and -not $script:active.process.HasExited){try{$null=Send-Host $script:active 'package-abort' -AsJson}catch{Write-Warning $_.Exception.Message};$packagePrepared=$false}
             if($candidate){

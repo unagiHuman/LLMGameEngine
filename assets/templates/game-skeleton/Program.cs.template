@@ -511,6 +511,9 @@ while (window.IsOpen)
 #endif
                     case "capture":
 #if SKELETON_DEV
+                        string captureViewPath = Path.Combine(devControl, "capture-view.txt");
+                        game.DevelopmentCaptureView = File.Exists(captureViewPath) ? File.ReadAllText(captureViewPath) : "";
+                        try {
                         if (developmentShaders is not null)
                         {
                             if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
@@ -525,7 +528,11 @@ while (window.IsOpen)
                         game.CaptureDevelopmentPpm(File.ReadAllText(Path.Combine(devControl,"capture-path.txt")));
                         var observed = renderer!.Resources();
                         File.WriteAllText(Path.Combine(devControl,"resources.txt"),$"{observed.Live} {observed.AllocationBytes}");
-                        answer="OK"; break;
+                        answer="OK";
+#if SKELETON_DEV
+                        } finally { game.DevelopmentCaptureView = ""; }
+#endif
+                        break;
 #if SKELETON_DEV
                     case "frame-stats":
                         var intervals = devFrameIntervals.OrderBy(x => x).ToArray();

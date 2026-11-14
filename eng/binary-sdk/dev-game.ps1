@@ -1,16 +1,18 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Position=0)][ValidateSet('start','update','status','stop')][string]$Command,[string]$Project='.',[Parameter(Mandatory)][string]$SessionDirectory,[string]$Capture,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
+param([Parameter(Position=0)][ValidateSet('start','update','status','stop')][string]$Command,[string]$Project='.',[Parameter(Mandatory)][string]$SessionDirectory,[string]$Capture,[string]$View,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory)
 $ErrorActionPreference='Stop'
 $env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS=[DateTime]::UtcNow.Ticks.ToString()
 if($Command){
     $forward=@{Action=$Command;SessionDirectory=$SessionDirectory;Project=$Project}
-    foreach($name in @('Capture','Watch','AuthoringDirectory','Dotnet','FixedTick','SdkRoot','DevToolsDirectory','DevTemplateDirectory')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
+    foreach($name in @('Capture','View','Watch','AuthoringDirectory','Dotnet','FixedTick','SdkRoot','DevToolsDirectory','DevTemplateDirectory')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
     & (Join-Path $PSScriptRoot 'dev-session.ps1') @forward
     exit $LASTEXITCODE
 }
 $sdk=[IO.Path]::GetFullPath($(if($SdkRoot){$SdkRoot}else{$PSScriptRoot}));$game=[IO.Path]::GetFullPath($Project);$session=[IO.Path]::GetFullPath($SessionDirectory)
+$policyPath=Join-Path $sdk 'dev-session-policy.json';$coldRestart=[IO.File]::Exists($policyPath)
+if($coldRestart){$policy=Get-Content -LiteralPath $policyPath -Raw|ConvertFrom-Json -AsHashtable;if($policy.Count -ne 1 -or -not $policy.ContainsKey('inPlaceSwap') -or $policy.inPlaceSwap -isnot [bool] -or $policy.inPlaceSwap){throw 'SDK_DEV_POLICY_INVALID'}}
 if($SdkRoot -or $DevToolsDirectory -or $DevTemplateDirectory){
     # Checkout-only trial: the shipped SDK always uses its own verified payload.
     $checkout=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
@@ -161,7 +163,15 @@ try{
             $nextSource=Get-GameSourceFingerprint $game;$next=Get-DevFingerprints
             $nextLiveOwned=Get-LiveOwnedScene
             if($nextLiveOwned -cne $liveOwned){throw 'GAME_DEV_REBUILD_REQUIRED: camera or sphere LOD is live-owned; change the game code and restart instead of editing the authoring document.'}
-            if($next.logic -cne $fingerprints.logic){
+            if($coldRestart -and ($next.logic -cne $fingerprints.logic -or $next.author -cne $fingerprints.author)){
+                $buildClock=[Diagnostics.Stopwatch]::StartNew();$built=Build-Game;$buildClock.Stop();$candidate=$built.generation;$product=$built.product
+                $checked=Get-DevFingerprints;if($nextSource -cne (Get-GameSourceFingerprint $game) -or $next.logic -cne $checked.logic -or $next.author -cne $checked.author){throw 'GAME_DEV_INPUT_CHANGED'}
+                $retired=$script:hostProcess.Id;Send-Host 'stop' '' ''
+                $startClock=[Diagnostics.Stopwatch]::StartNew();Start-Host $product $candidate $null
+                $captureClock=[Diagnostics.Stopwatch]::StartNew();$result=Send-Host 'capture' $candidate $capture;$captureClock.Stop();$startClock.Stop()
+                $script:generation=$candidate;$source=$nextSource;$fingerprints=$checked;$liveOwned=$nextLiveOwned
+                Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';result=$result;reloadPolicy='cold-restart';retiredPid=$retired;pid=$script:hostProcess.Id;buildMs=$buildClock.Elapsed.TotalMilliseconds;startMs=($startClock.Elapsed.TotalMilliseconds-$captureClock.Elapsed.TotalMilliseconds);captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Depth 12 -Compress));continue
+            }elseif($next.logic -cne $fingerprints.logic){
                 $changed=@((@($next.files.Keys)+@($fingerprints.files.Keys))|Select-Object -Unique|Where-Object {$next.files[$_] -cne $fingerprints.files[$_]})
                 Write-Host ('GAME_DEV_REBUILD_REQUIRED: changed inputs '+(($changed|Select-Object -First 8) -join ', ')+'; rebuilding and restarting, preserving camera and tick.')
                 $built=Build-Game;$candidate=$built.generation;$product=$built.product
