@@ -7,3 +7,9 @@
 未完了：Shader 交換を session と skeleton へ接続すること、汎用 host adapter・B の接続と視点／時刻の撮影 hook、B と Shader の各 3 回の計測、tidal-cove 基準画像、これらを含む全体検証。既存 Shader 交換は単一 Color／Material 候補を対象とし、B の共有ソースが生成する Compute を含む複数 pass の一括交換は接続だけでは扱えない。拒否を削除していない。通常製品の開発撮影メソッド残存を発見し、開発構成へ限定。生成ゲームに同じ修正を適用した検証用コピーで CoreCLR／NativeAOT 製品と代表シンボルの非混入を確認したが、修正を含む最終 SDK の再 export は未実施。
 
 詳細な条件・時間・エラー・証拠は共通 root の `artifacts/engine-dev-session/stage1/report.md`。公開済み SDK は変更していない。
+
+## 接続 1c
+
+新規 skeleton の `AuthorShaders` に置く Material／post module を開発 session に接続。各3回、同一 process の候補交換と撮影を確認し、Material は保存→結果 1,911.33〜2,070.27 ms、post は 1,064.18〜1,136.61 ms。2 module 同時変更は理由付きで段3、C# 構文・Shader 入力エラーは旧版保持。logic 段1・2と既定画像も確認した。保存→結果の process 起動・要求受渡し・入力検査・撮影等の内訳は共通 root の報告を参照する。
+
+最終隔離 SDK は実装 `80a20071` を全量検証して export。SDK の新規ゲームで post の交換・Shader エラー、CoreCLR／NativeAOT／release、既定・tidal-cove 画像を確認した。作者 module の通常製品用 Cook／runtime binding は未実装で、無視した製品を作らないよう Build／release は明示拒否する。独自 host adapter、B の配線と撮影 hook は後回し。全 Target・長期安定・画質の正式受入、engine 統合・push・公開は行っていない。失敗原本、測定環境、製品 scan の切り分けと詳細は共通 root の `artifacts/engine-dev-session/stage1/report.md`。

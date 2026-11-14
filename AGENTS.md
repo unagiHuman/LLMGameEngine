@@ -1,4 +1,4 @@
-2026-11-14：[開発 session の接続途中](plans/engine-dev-session-progress.md)。単発制御・保存監視・骨組み C# と frame 統計を確認、Shader／独自 host／B は未接続。
+2026-11-14：[開発 session 接続 1c](plans/engine-dev-session-progress.md#接続-1c)。骨組みの Material／post 交換、段3・失敗保持、計測、隔離 SDK・2画像・製品を確認。独自 host／B と作者 Shader の製品 Cook は未対応、統合・公開なし。
 
 2026-11-14：[開発用 Shader Reload 区切り3](plans/engine-dev-shader-reload-progress.md#2026-11-14-区切り3)。限定された資源寸法変更の私有検査・一括交換とHistory reset、非有限native定数の診断、実窓計測・画像・20交換を確認。一般のnative式と対象外の資源形状は継続、正式受入・統合・公開なし。
 
