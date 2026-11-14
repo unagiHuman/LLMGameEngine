@@ -28,9 +28,9 @@ if($Action -ceq 'start') {
     foreach($name in @('AuthoringDirectory','Dotnet','SdkRoot','DevToolsDirectory','DevTemplateDirectory')){if($PSBoundParameters.ContainsKey($name) -and (Get-Variable -Name $name -ValueOnly)){$args+=@('-'+$name,(Get-Variable -Name $name -ValueOnly))}}
     if($null -ne $FixedTick){$args+=@('-FixedTick',$FixedTick.ToString())}
     if($Watch){$args+='-Watch'}
-    $process=Start-Process -FilePath (Get-Command pwsh -CommandType Application).Source -ArgumentList @($args | ForEach-Object { '"'+($_ -replace '"','\"')+'"' }) -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $control 'server.log') -RedirectStandardError (Join-Path $control 'server-error.log')
+    $process=Start-Process -FilePath (Get-Command pwsh -CommandType Application).Source -ArgumentList @($args | ForEach-Object { '"'+($_ -replace '"','\"')+'"' }) -WindowStyle Hidden -PassThru
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    while(-not [IO.File]::Exists((Join-Path $control 'state.json'))) {if($process.HasExited){throw 'GAME_DEV_START_FAILED: inspect server-error.log'};if($clock.Elapsed.TotalSeconds -gt 15){throw 'GAME_DEV_START_TIMEOUT'};Start-Sleep -Milliseconds 50}
+    while(-not [IO.File]::Exists((Join-Path $control 'state.json'))) {if($process.HasExited){throw 'GAME_DEV_START_FAILED: supervisor exited before publishing its state.'};if($clock.Elapsed.TotalSeconds -gt 15){throw 'GAME_DEV_START_TIMEOUT'};Start-Sleep -Milliseconds 50}
     . (Join-Path $PSScriptRoot 'dev-session-notice.ps1')
     Register-GameDevelopmentSession ([IO.Path]::GetFullPath($Project)) (Join-Path $control 'state.json')
     Get-Content -LiteralPath (Join-Path $control 'state.json') -Raw
