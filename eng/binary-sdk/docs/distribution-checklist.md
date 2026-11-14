@@ -6,6 +6,8 @@
 & "$sdk/release-game.ps1" -Project $game -OutputDirectory $newRelease
 ```
 
+Use the development session for intermediate checks, then perform NativeAOT, full validation and ZIP once at delivery. After a change, call `release-game` again: it rebuilds and repackages, and reuses a passed full validation only when the complete product, adapter, inputs, SDK and GPU key and saved reference images match. `-NoReuse` forces all checks to run. `DISTRIBUTION_FULL_CHECK_REUSED` identifies a reused receipt; `DISTRIBUTION_FULL_CHECK_NOT_REUSED` explains a fallback. Custom adapter folders over 64 MiB are not reusable.
+
 When the fixed SDK is not discoverable, pass `-Dotnet <path-to-dotnet.exe>`; it is validated as .NET SDK 10.0.401 before Build and used by verification and packaging as well. `DISTRIBUTION_DOTNET_INVALID` means that explicit host is missing, unusable or the wrong version. The ordinary host search order is unchanged when omitted.
 
 A `game-skeleton` project needs no declaration: the default uses its offscreen capture and three seconds of window frame statistics. Its fixed shaders are included in the candidate. Other compatible hosts supply `distribution-validation.json` in the game or use `-Declaration <path>`. The host must be a Windows NativeAOT executable, support its declared command arguments, and use the current SDK's Forward renderer/presenter owners so that the opt-in resource receipt is available. Unsupported hosts are rejected; a process exit by itself is not a proof of owner recovery. `-ProductDirectory` can inspect an existing NativeAOT candidate; it does not build it.
@@ -38,8 +40,8 @@ The receipt records the full product file inventory and its content hash, the ac
 Existing games can continue supplying the two adapters and their own `distribution-validation` receipt. Daily Build/check receipts are insufficient. The full adapter accepts `-ProductDirectory`; the package adapter accepts `-ProductDirectory` and `-OutputZip`.
 
 ```powershell
-& "$sdk/verify-game.ps1" -ProductDirectory $product -FullValidationScript $fullAdapter
-& "$sdk/package-game.ps1" -ProductDirectory $product -Receipt $receipt -OutputZip $newZip -FullValidationScript $fullAdapter -PackageVerificationScript $packageAdapter
+& "$sdk/verify-game.ps1" -ProductDirectory $product -FullValidationScript $fullAdapter -ReceiptOut $fullReceipt
+& "$sdk/package-game.ps1" -ProductDirectory $product -Receipt $receipt -OutputZip $newZip -FullValidationScript $fullAdapter -PackageVerificationScript $packageAdapter -FullValidationReceipt $fullReceipt
 ```
 
 The receipt must retain `receiptKind: "distribution-validation"`, boolean `distributionValidated: true`, `status: "passed"`, and the matching absolute `productDirectory`. If a receipt supplies `productSha256`, the SDK checks it against all product files at each package boundary. The receipt is not a security signature or a substitute for game-specific checks. See [daily iteration](fast-edit-and-delivery.md) for local caching and Reload; those workflows do not certify delivery.
