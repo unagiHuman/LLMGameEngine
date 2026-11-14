@@ -2,7 +2,7 @@
 function Get-DistributionProductIdentity([string]$ProductDirectory) {
     $root=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($ProductDirectory))
     if(-not [IO.Directory]::Exists($root)){throw 'DISTRIBUTION_PRODUCT_REQUIRED'}
-    if(([IO.File]::GetAttributes($root) -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'DISTRIBUTION_PRODUCT_LINK'}
+    for($p=$root;$p;$p=[IO.Path]::GetDirectoryName($p)){if(([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'DISTRIBUTION_PRODUCT_LINK'}}
     $pending=[Collections.Generic.Queue[string]]::new();$pending.Enqueue($root)
     $files=[Collections.Generic.List[object]]::new();$names=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     while($pending.Count){

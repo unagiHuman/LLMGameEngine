@@ -43,8 +43,10 @@ try{
  try{
   $fullReceipt=Join-Path $output 'full-validation-receipt.json'
   $adapter=Join-Path $sdk 'standard-release-full.ps1';$cacheRoot=Join-Path $game ('.runs/release-receipts/'+$identity.sha256);$reused=$false
+  $cacheAllowed=$cacheRoot -ine $product -and -not $cacheRoot.StartsWith($product+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)
+  if(-not $cacheAllowed){Write-Host 'DISTRIBUTION_FULL_CHECK_NOT_REUSED: receipt store overlaps product'}
   $result.stage='validation'
-  if(-not $NoReuse -and (Test-Path -LiteralPath $cacheRoot -PathType Container)){
+  if(-not $NoReuse -and $cacheAllowed -and (Test-Path -LiteralPath $cacheRoot -PathType Container)){
    $key=Get-FullValidationKey $product $adapter
    foreach($entry in @(Get-ChildItem -LiteralPath $cacheRoot -Directory)){
     try{
@@ -67,7 +69,7 @@ try{
   }
   if(-not $reused){& pwsh -NoProfile -File (Join-Path $sdk 'verify-game.ps1') -ProductDirectory $product -FullValidationScript $adapter -ReceiptOut $fullReceipt @dotnetArgs;if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_FULL_CHECK_FAILED'}}
   $full=(Get-Content -LiteralPath $latest -Raw).Trim();$validation=Get-Content -LiteralPath (Join-Path $full 'result.json') -Raw|ConvertFrom-Json
-  if(-not $reused -and -not $NoReuse -and (Test-Path -LiteralPath $fullReceipt -PathType Leaf) -and $null -ne (Get-Content -LiteralPath $fullReceipt -Raw|ConvertFrom-Json).key){
+  if(-not $reused -and -not $NoReuse -and $cacheAllowed -and (Test-Path -LiteralPath $fullReceipt -PathType Leaf) -and $null -ne (Get-Content -LiteralPath $fullReceipt -Raw|ConvertFrom-Json).key){
    $record=Get-Content -LiteralPath $fullReceipt -Raw|ConvertFrom-Json;$references=@()
    foreach($cap in $validation.captures){$hash=(Get-FileHash -LiteralPath $cap.image -Algorithm SHA256).Hash.ToLowerInvariant();if($hash -cne $cap.sha256){throw 'DISTRIBUTION_CAPTURE_FAILED: reference changed'};$references+=@{id=$cap.id;file=[IO.Path]::GetFileName($cap.image);sha256=$hash}}
    for($p=$cacheRoot;$p;$p=[IO.Path]::GetDirectoryName($p)){if((Test-Path -LiteralPath $p) -and ([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint)){throw 'DISTRIBUTION_PRODUCT_LINK'}}

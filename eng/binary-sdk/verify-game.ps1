@@ -4,6 +4,7 @@ param([Parameter(Mandatory)][string]$ProductDirectory,[Parameter(Mandatory)][str
 $ErrorActionPreference='Stop'
 $product=[IO.Path]::GetFullPath($ProductDirectory);$adapter=[IO.Path]::GetFullPath($FullValidationScript)
 if(-not [IO.Directory]::Exists($product)){throw 'DISTRIBUTION_PRODUCT_REQUIRED'}
+for($p=$product;$p;$p=[IO.Path]::GetDirectoryName($p)){if(([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'DISTRIBUTION_PRODUCT_LINK'}}
 if(-not [IO.File]::Exists($adapter) -or [IO.Path]::GetExtension($adapter) -ine '.ps1'){throw 'DISTRIBUTION_FULL_CHECK_REQUIRED'}
 if($ReceiptOut){
     $ReceiptOut=[IO.Path]::GetFullPath($ReceiptOut);$prefix=[IO.Path]::TrimEndingDirectorySeparator($product)+[IO.Path]::DirectorySeparatorChar
