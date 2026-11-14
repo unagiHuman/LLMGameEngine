@@ -1,5 +1,14 @@
-# 開発中の C#／Shader 差し替え：区切り1途中
+# 開発中の C#／Shader 差し替え
 
+## 2026-11-14：区切り3の追加確認と残課題
+
+候補 process を非表示で準備する間は旧画面を描画し、Save・Load・入力 queue 移送・最初の Present の後に旧 process を退役する。常駐 MSBuild、read-lock／receipt を維持する restore 再利用、Vulkan pipeline cache、同一 process の window サイズ・present mode・描画解像度を接続した。物理 state、旧／候補への入力、compile／Load 失敗時の旧版保持、前面 focus、指定画像 hash を代表確認。一般の異常終了時に OS が保持する全入力の復旧は未検証。
+
+生成 host の入力変換・集約・edge 構築を限定領域から段2交換し、純 managed で対応 asset の NuGet package は SDK 固定 feed またはゲーム同梱 archive から検証済み closure を段2追加する。既存 NativeAOT lock がある場合も旧 version／hash と locked restore を検証して更新する。最終隔離 SDK `isolated-sdk-stage3-final-r1` の新規ゲームで既定画像、段1・2・3、物理 state と package 追加、通常 CoreCLR／NativeAOT 製品、開発部品非混入、別 session 再起動時の NativeAOT lock 不変を確認。native／RID固有・build／analyzer asset、package 削除や共有依存の異版は未対応。
+
+固定 Tick 0・HUD 編集・GPU lock の最終5回は保存→Present後 receipt 13.274／12.744／13.021／12.911／12.926秒、旧最終→新最初 Present 0.309／0.277／0.269／0.276／0.310秒。区切り1の旧段3 14.773／14.668／14.484／14.459／14.841秒と先行系列は報告に併記。画面停止0.5秒は全回以内、全体5〜8秒は全回未達。候補の host trace では CoreCLR DLL 読込み後の runtime／Main JIT 等と開発 owner 準備が長く、QuickJitForLoops 試行は短縮しなかったため不採用。
+
+任意の `Program.cs`／`GameShell.cs` の非 device 部分は全体を移していない。入力 map の readonly 所有・held／edge 移送と、固定 host 内 state／Save の安定契約・取消不能な CLR 更新の扱いが未整備で、指定領域外は厳密な一致検査で拒否する。全 device・長時間・画質は未受理。詳細、各時刻・CPU／上位 process／lock、失敗原本は共通 root の `artifacts/engine-dev-hot-reload/stage3/report.md`。engine への merge・push・SDK 公開なし。以下の各節は記録時点の状態。
 ## 2026-11-14：区切り3の並行準備と計測
 
 段3候補を旧画面の描画中に非表示で準備し、状態・入力を移してから切り替える。常駐 MSBuild、lock／receipt を維持する session 限定 restore 再利用、Vulkan pipeline cache と、window サイズ・present mode・描画解像度の同一 process 変更を追加した。実ゲームで物理 state と旧・候補への4回の入力、compile／Load 失敗時の旧版保持、前面 focus、既定画像 hash 一致を確認。描画解像度の候補試描画・採用・旧資源回収と範囲外拒否も隔離 SDK の新規ゲームで確認した。通常 Release／NativeAOT 製品への開発部品追加はしない。

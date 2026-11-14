@@ -28,6 +28,8 @@
 
 新しい skeleton の `Program.cs` は `SKELETON_HOT_PROGRAM_BEGIN`／`END` 内の `SkeletonProgramPolicy.MapInput`、`GameShell.cs` は `SKELETON_HOT_SHELL_BEGIN`／`END` 内の `SkeletonShellPolicy.Accumulate`・`Edges` を作者 logic として扱う。通常製品は同じ作者 code を静的に compile し、開発 host は候補 assembly に収めて状態 Load・試描画後に交換する。各領域外は標準 template と一致させ、marker の欠落・重複、外側の preprocessor／字句範囲へ影響し得る記法、従来禁止の Shader authoring は拒否する。旧 template は元の厳密な host 検査を維持する。任意の `Program.cs`／`GameShell.cs` の全 device 非作成処理を移したわけではない。
 
+残る host の非 device 処理を任意のまま同一 process へ移すことは未実装。具体的には `GameWindow` は `InputActionMap` を readonly で所有し、map の binding も固定される一方、押下中の control と未消費 edge を内部に保持する。binding の途中交換には、その状態と開発 queue を失わない公開移送・候補 rollback が必要である。また `GameShell` の Tick・previous／pending・Physics／Save の所有者は固定 host assembly にあり、CLR の `MetadataUpdater` は適用を取り消せない。これらの境界を分離せず任意 host 編集を受け入れると、失敗した候補の旧版保持を保証できないため、領域外は明示拒否する。
+
 比較や診断では、変更した source の `update` に `"forceProcess":true` を指定すると段1・2を選ばず段3候補を作る。検査・状態移送・失敗時の旧版保持は通常の段3と同じ。省略時はこれまでどおり段1・2を優先する。
 
 開発 compiler 単体には、呼出側が依存 closure を認証した後、指定 SHA-256 の managed DLL を読取 lock の下で immutable byte snapshot にし、既存依存との名前衝突・不一致・native import を拒否して collectible ALC 内で解決する入口を追加した。候補破棄後の回収を単独 fixture で確認している。これは compiler 単体の確認であり、package の restore・closure・MSBuild asset の検査や live host への接続は、以下の別の確認である。
