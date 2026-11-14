@@ -45,8 +45,12 @@ DevelopmentSkeletonHost CreateDevReload()
     try { return new(DevEnvironment("SKELETON_DEV_GAME"), DevEnvironment("SKELETON_DEV_ADAPTER"), DevEnvironment("SKELETON_DEV_COMPILER"), DevEnvironment("SKELETON_DEV_STANDARD")); }
     catch (Exception e)
     {
+        Exception detail = e;
+        while (detail is System.Reflection.TargetInvocationException { InnerException: { } inner }) detail = inner;
+        string message = detail.GetType().Name + ": " + detail.Message;
+        if (detail.Message.StartsWith("GAME_DEV_BASELINE_COMPILE:", StringComparison.Ordinal)) message = "GAME_DEV_COMPILE_FAILED: " + message;
         if (args.Length == 6 && args[0] == "--dev-host" && Directory.Exists(args[3]))
-            File.WriteAllText(Path.Combine(args[3], "failure.txt"), e.GetType().Name + ": " + e.Message);
+            File.WriteAllText(Path.Combine(args[3], "failure.txt"), message);
         throw;
     }
 }
