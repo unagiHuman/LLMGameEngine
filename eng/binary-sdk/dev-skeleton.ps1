@@ -52,7 +52,7 @@ function New-DevPath([string]$prefix){$script:sequence++;Join-Path $session ('{0
 function Get-DevScannedFiles {
     foreach($file in Get-ChildItem -LiteralPath $game -File -Recurse -Force){
         $rel=[IO.Path]::GetRelativePath($game,$file.FullName).Replace('\','/')
-        if($rel -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
+        if($rel -notmatch '^(work|reference)/' -and $rel -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
         if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'GAME_PRODUCT_SOURCE_LINK'}
         [pscustomobject]@{Relative=$rel;File=$file}
     }
