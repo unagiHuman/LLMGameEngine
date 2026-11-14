@@ -72,7 +72,7 @@ function Assert-SkeletonFixedBuildInputs([string]$Game) {
 function Get-SkeletonManagedPackageDeclarations([string]$Game) {
     $manifest=Get-Content -LiteralPath (Join-Path $Game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
     $name=[string]$manifest.gameName+'.csproj';$entry=@($manifest.files|Where-Object path -CEQ $name)
-    if($entry.Count -ne 1){throw 'GAME_DEV_PACKAGE_PROJECT_MANIFEST'}
+    if([IO.Path]::GetFileName($name) -cne $name -or $entry.Count -ne 1){throw 'GAME_DEV_PACKAGE_PROJECT_MANIFEST'}
     $path=Join-Path $Game $name
     if(-not [IO.File]::Exists($path) -or (([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) -ne 0)){throw 'GAME_DEV_PACKAGE_PROJECT_PATH'}
     $bytes=[IO.File]::ReadAllBytes($path);if($bytes.Length -gt 1048576){throw 'GAME_DEV_PACKAGE_PROJECT_SIZE'}

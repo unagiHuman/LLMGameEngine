@@ -40,6 +40,14 @@ public sealed class RestoreInventory : IDisposable
         return handles.All(handle => handle.CanRead) && Scan(roots).Stamp == stamp;
     }
 
+    /// <summary>Whether this proof owns a read lock for this exact normalized file path.</summary>
+    public bool ContainsFile(string path)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        string full = Path.GetFullPath(path);
+        return handles.Any(handle => handle.CanRead && StringComparer.OrdinalIgnoreCase.Equals(handle.Name, full));
+    }
+
     /// <summary>Release only handles acquired by this proof.</summary>
     public void Dispose()
     {
