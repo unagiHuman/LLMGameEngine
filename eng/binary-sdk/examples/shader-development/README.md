@@ -49,7 +49,50 @@ var result = await service.ApplyColorBackgroundAsync(prepared, renderer, candida
 Console.WriteLine(result.HistoryDisposition);
 ```
 
-This helper validates the complete declaration and rejects unsupported changes; it does not recreate changed resources. The private replay supports the documented resource kinds and at most eight replay steps including the changed pass, with a 256 MiB scratch budget. `COLOR_SHADER_REPLACEMENT_DOWNSTREAM_UNSUPPORTED` includes an unsupported step or a suffix exceeding that limit. Inspect a rejection code with `find-api.ps1 -Code COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED` and use a complete candidate reload or restart where required.
+The `CreateCandidate` helper retains the existing shape. To change the extent of an existing retained storage buffer or History, build the complete candidate plan with the changed extents and the prepared shader, then apply that plan directly. For example, the post module can sample the History and a numerical buffer:
+
+```csharp
+var graph = new ShaderGraphBuilder();
+var color = graph.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor);
+var uv = graph.Input<ShaderFloat2>("uv");
+var previous = graph.Sample(graph.ColorBuffer("previous"), uv, graph.Constant(0f));
+var seed = graph.Sample(graph.StorageBuffer("seed"), uv, graph.Constant(0f));
+return graph.Build("post", graph.Add(graph.Add(color, previous), seed));
+```
+
+The host composes the same pass and binding identities with the candidate dimensions. `seedPackage` is an already cooked Compute shader producing Float4 values; `capabilities` and `requirements` are the host's target declarations:
+
+```csharp
+ColorPipelinePlan MakeCandidate(PostShaderPackage post, int seedSize, int historySize)
+{
+    var target = new RenderTargetCompositionBuilder();
+    target.Forward("geometry", "scene", "camera");
+    var b = target.Colors;
+    var seed = b.StorageBuffer("seed", new(seedSize, seedSize));
+    b.Compute("seed", seedPackage, seed);
+    var historySource = b.StorageBuffer("history-source", new(historySize, historySize));
+    b.Compute("history-source", seedPackage, historySource);
+    var history = b.History("previous", new RenderBufferExtent(historySize, historySize));
+    b.StoreColorHistory(history, historySource, ShaderSemantic.LinearColor);
+    var postColor = b.Shader("post", b.SceneColor, post, samples: new Dictionary<string, ColorSampleBinding>
+    {
+        ["previous"] = ColorSampleBinding.History(history, TextureFilter.Nearest),
+        ["seed"] = ColorSampleBinding.Buffer(seed, TextureFilter.Nearest)
+    });
+    return target.Compile(postColor, RenderTargetProfile.WindowsLight, capabilities, requirements);
+}
+
+var candidate = MakeCandidate(prepared.Color!, seedSize: 32, historySize: 16);
+var result = await service.ApplyColorBackgroundAsync(prepared, renderer, candidate, "user-post", finiteValidatorPath);
+if (result.Applied)
+    Console.WriteLine($"History={result.HistoryDisposition}; reset={string.Join(',', result.ResetHistories)}; recreated={string.Join(',', result.RecreatedResources)}");
+else
+    Console.Error.WriteLine(result.Code); // the accepted generation remains installed
+```
+
+This shape path is limited to one changed Color shader, unchanged pass and binding identities, retained buffer extents and History extents. It uses GPU1 and rejects transient resources, compute reuse, generated geometry, material fields, motion, Deferred, authored images, generic shadows, cube sampling and FSR/NIS in this path. Candidate storage and actual device budgets still apply; the private replay keeps the 256 MiB scratch limit. Unsupported requests are diagnosed; use a complete candidate reload or restart. The unchanged-shape private suffix retains its eight-step limit; `COLOR_SHADER_REPLACEMENT_DOWNSTREAM_UNSUPPORTED` includes an unsupported step or a longer suffix.
+
+`SHADER_DEV_NATIVE_NONFINITE_LITERAL` diagnoses a directly called native function whose entire expression is a scalar `asfloat` of a literal NaN or infinity bit pattern. It is not a general proof that arbitrary native expressions are finite. The complete candidate finite check remains in place. Find the entry or diagnostic with `find-api.ps1 -Type Engine.Rendering.Live.ShaderDevelopmentReload` or `-Code SHADER_DEV_NATIVE_NONFINITE_LITERAL`.
 
 If an authoring function returns a `RenderShaderDefinition`, a development module can capture just that declaration without cooking an entire plan:
 

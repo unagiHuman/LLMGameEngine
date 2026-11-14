@@ -48,6 +48,8 @@ internal static partial class LiveShowcaseProgram
         { try { return ShaderDevelopmentPresentChecks.Run(args[2],args[4],args[6],args[8]); } catch (Exception e) { Console.Error.WriteLine(e); return 1; } }
         if (args.Length == 9 && args[0] == "shader-dev-present-measure" && args[1] == "--engine-root" && args[3] == "--shaders" && args[5] == "--output" && args[7] == "--worker")
         { try { return ShaderDevelopmentPresentChecks.Run(args[2],args[4],args[6],args[8],true); } catch (Exception e) { Console.Error.WriteLine(e); return 1; } }
+        if (args.Length == 11 && args[0] == "shader-dev-shape-present-measure" && args[1] == "--engine-root" && args[3] == "--shaders" && args[5] == "--output" && args[7] == "--worker" && args[9] == "--mode")
+        { try { return ShapePresentChecks.Run(args[2],args[4],args[6],args[8],args[10]); } catch (Exception e) { Console.Error.WriteLine(e); return 1; } }
         if (args.Length == 9 && args[0] == "shader-dev-present-failures" && args[1] == "--engine-root" && args[3] == "--shaders" && args[5] == "--output" && args[7] == "--worker")
         { try { return ShaderDevelopmentPresentChecks.Run(args[2],args[4],args[6],args[8],false,true); } catch (Exception e) { Console.Error.WriteLine(e); return 1; } }
         if (args.Length == 9 && args[0] == "shader-dev-material-present-smoke" && args[1] == "--engine-root" && args[3] == "--shaders" && args[5] == "--output" && args[7] == "--worker")

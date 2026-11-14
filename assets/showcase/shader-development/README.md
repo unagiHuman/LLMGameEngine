@@ -21,4 +21,6 @@ ColorShaderReplacementResult result = await reload.ApplyColorAsync(
 // Appliedは交換の結果であり、hostが最初の新Presentを別途確認する。
 ```
 
-対象は現段階では単一、resourceなし、HistoryなしのColor passに限る。通常のcandidate診断はそのまま返り、対応外の変更は適用しない。GPU pipelineの作成と検査は現在GPU owner上であり、描画を妨げない完成版ではない。MaterialはCookの準備のみで、rendererへの反映は未実装。固定compilerは常駐せず、現状のMaterial Cookは複数回起動する。この試作はSDKの検索・配布にはまだ接続していない。
+開発 bundle では背景 pipeline 作成と有限性検査後の交換を利用できる。同じ宣言なら対応する History と資源を保持し、限定された storage buffer／History の寸法変更は候補資源・descriptor・reset 済み History を私有準備してから交換する。結果の `HistoryDisposition`、`ResetHistories`、`RecreatedResources` と診断を確認する。対象・制約と candidate plan の例は SDK の `examples/shader-development/README.md` を参照。`CreateCandidate` は同一形状用で、寸法変更には完全な candidate plan が必要。
+
+`SHADER_DEV_NATIVE_NONFINITE_LITERAL` は native 関数が scalar `asfloat` の非有限 bit 定数を直接返す場合を診断する。任意の native 式の有限性を保証するものではなく、既存の候補有限性検査も維持する。開発 bundle の参照や iteration Shader を製品へ入れない。

@@ -216,7 +216,8 @@ internal static class MaterialPresentChecks
                 }
                 catch(Exception e){File.WriteAllText(Path.Combine(output,label+"-failed.txt"),e.ToString());throw;}
             }
-            for(int i=1;i<=5;i++)Measure(i);
+            int count=Environment.GetEnvironmentVariable("SHADER_DEV_MEASUREMENT_COUNT")=="3"?3:5;
+            for(int i=1;i<=count;i++)Measure(i);
             return 0;
         }
         File.WriteAllText(file,source.Replace(".1f",".2f",StringComparison.Ordinal));var request=service.RequestAsync(file);int oldFrames=0;

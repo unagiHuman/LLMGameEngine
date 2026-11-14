@@ -121,7 +121,8 @@ internal static class ShaderDevelopmentPresentChecks
                 }
                 catch(Exception e){File.WriteAllText(Path.Combine(output,label+"-failed.txt"),e.ToString());throw;}
             }
-            for(int i=1;i<=5;i++)
+            int count=Environment.GetEnvironmentVariable("SHADER_DEV_MEASUREMENT_COUNT")=="3"?3:5;
+            for(int i=1;i<=count;i++)
             {
                 Measure("post-"+i,source.Replace(".5f",$".{50+i}f",StringComparison.Ordinal));
                 Measure("revert-"+i,source);
