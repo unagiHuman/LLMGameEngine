@@ -73,12 +73,43 @@ function Install-DevManagedLock($evidence,$inputs) {
     $backup=New-DevPath 'package-lock-before';[IO.File]::Replace($temp,$path,$backup)
     if((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -cne $inputs[$name]){throw "GAME_DEV_PACKAGE_CONCURRENT_LOCK: preserved replaced lock at $backup"}
 }
-function Add-DevManagedPackageDeclaration([string]$id,[string]$version) {
+function Add-DevManagedPackageDeclaration([string]$id,[string]$version,[string[]]$archives=@(),[switch]$EnableLocal) {
     if($id -notmatch '^[A-Za-z0-9]+(?:[A-Za-z0-9_.-]*[A-Za-z0-9])?$' -or $version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$'){throw 'GAME_DEV_PACKAGE_DECLARATION'}
     $archive=Join-Path (Join-Path $sdk 'packages') ($id.ToLowerInvariant()+'.'+$version.ToLowerInvariant()+'.nupkg')
-    if(-not [IO.File]::Exists($archive)){throw "GAME_DEV_PACKAGE_NOT_IN_FIXED_FEED: $id/$version"}
     $inputs=Get-Inputs;$declarations=@(Get-SkeletonManagedPackageDeclarations $game)
     if(@($declarations|Where-Object {$_.id -ieq $id}).Count){throw "GAME_DEV_PACKAGE_ALREADY_DECLARED: $id"}
+    $sources=[Collections.Generic.List[object]]::new();$names=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach($path in $archives){$item=Get-DevPackageArchiveIdentity $path;$key=$item.id.ToLowerInvariant()+'.'+$item.version.ToLowerInvariant()+'.nupkg';if(-not $names.Add($key)){throw 'GAME_DEV_PACKAGE_DUPLICATE_ARCHIVE'};$sources.Add($item)}
+    $localFeed=Join-Path $game 'packages';$localArchive=Join-Path $localFeed ($id.ToLowerInvariant()+'.'+$version.ToLowerInvariant()+'.nupkg')
+    $useLocal=$EnableLocal -or $sources.Count -gt 0 -or @($declarations|Where-Object {$_.localSource}).Count -gt 0 -or [IO.File]::Exists($localArchive)
+    if(-not [IO.File]::Exists($archive) -and -not [IO.File]::Exists($localArchive) -and -not @($sources|Where-Object {$_.id -ieq $id -and $_.version -ieq $version}).Count){throw "GAME_DEV_PACKAGE_NOT_IN_FEEDS: $id/$version"}
+    if($useLocal){
+        $null=New-Item -ItemType Directory -Force -Path $localFeed
+        if(([IO.File]::GetAttributes($localFeed) -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'GAME_DEV_PACKAGE_LOCAL_PATH'}
+        $existing=@(Get-ChildItem -LiteralPath $localFeed -Force);[long]$localBytes=0;[long]$copyBytes=0;$newCount=0
+        foreach($entry in $existing){
+            if($entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $entry.Extension -ine '.nupkg' -or $entry.Length -gt 536870912){throw 'GAME_DEV_PACKAGE_LOCAL_PATH'}
+            $localBytes += [long]$entry.Length
+        }
+        foreach($item in $sources){$destination=Join-Path $localFeed ($item.id.ToLowerInvariant()+'.'+$item.version.ToLowerInvariant()+'.nupkg');if(-not [IO.File]::Exists($destination)){$newCount++;$copyBytes += [long]$item.bytes}}
+        if($existing.Count+$newCount -gt 8192 -or $localBytes+$copyBytes -gt 2147483648){throw 'GAME_DEV_PACKAGE_LOCAL_BOUNDS'}
+        $free=([IO.DriveInfo]::new([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($game)))).AvailableFreeSpace
+        if($free -lt 20GB+$copyBytes){throw 'STORAGE_LOW: insufficient space for package archives and the existing 20 GiB reserve.'}
+        foreach($item in $sources){
+            $destination=Join-Path $localFeed ($item.id.ToLowerInvariant()+'.'+$item.version.ToLowerInvariant()+'.nupkg')
+            if([IO.File]::Exists($destination)){
+                $present=Get-DevPackageArchiveIdentity $destination
+                if($present.contentHash -cne $item.contentHash){throw "GAME_DEV_PACKAGE_ARCHIVE_CONFLICT: $($item.id)/$($item.version)"};continue
+            }
+            $source=[IO.File]::Open($item.path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+            try{
+                if([Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData($source)) -cne $item.contentHash){throw 'GAME_DEV_PACKAGE_ARCHIVE_CHANGED'};$source.Position=0
+                $destinationStream=[IO.File]::Open($destination,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+                try{$source.CopyTo($destinationStream);$destinationStream.Flush($true)}finally{$destinationStream.Dispose()}
+            }finally{$source.Dispose()}
+            if((Get-DevPackageArchiveIdentity $destination).contentHash -cne $item.contentHash){throw 'GAME_DEV_PACKAGE_ARCHIVE_COPY'}
+        }
+    }
     $bytes=[IO.File]::ReadAllBytes($projectFile);$originalHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
     $name=[string]$manifest.gameName+'.csproj';if(-not $inputs.ContainsKey($name) -or $inputs[$name] -cne $originalHash){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
     $bom=$bytes.Length -ge 3 -and $bytes[0] -eq 0xef -and $bytes[1] -eq 0xbb -and $bytes[2] -eq 0xbf
@@ -86,7 +117,8 @@ function Add-DevManagedPackageDeclaration([string]$id,[string]$version) {
     $begin='<!-- DEV_PACKAGES_BEGIN -->';$end='<!-- DEV_PACKAGES_END -->';$first=$text.IndexOf($begin,[StringComparison]::Ordinal)
     if($first -ge 0){$last=$text.IndexOf($end,$first+$begin.Length,[StringComparison]::Ordinal);if($last -lt 0){throw 'GAME_DEV_PACKAGE_MARKER'};$text=$text.Remove($first,$last+$end.Length-$first)}
     $group=$begin+'<ItemGroup>';foreach($item in $declarations){$group+='<PackageReference Include="'+$item.id+'" Version="'+$item.version+'" />'}
-    $group+='<PackageReference Include="'+$id+'" Version="'+$version+'" /></ItemGroup>'+$end
+    $group+='<PackageReference Include="'+$id+'" Version="'+$version+'" /></ItemGroup>'
+    if($useLocal){$group+='<PropertyGroup><RestoreAdditionalProjectSources>$(MSBuildProjectDirectory)/packages</RestoreAdditionalProjectSources></PropertyGroup>'};$group+=$end
     $closing='</Project>';$at=$text.IndexOf($closing,[StringComparison]::Ordinal)
     if($at -lt 0 -or $text.IndexOf($closing,$at+$closing.Length,[StringComparison]::Ordinal) -ge 0){throw 'GAME_DEV_PACKAGE_PROJECT_FORMAT'}
     $next=$encoding.GetBytes($text.Insert($at,$group));if($bom){$next=[byte[]](@(0xef,0xbb,0xbf)+$next)}
@@ -300,7 +332,7 @@ try{
     }
     if(@(Changed $accepted (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
     Send-Host $script:active 'resume'
-    Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.ppm","forceProcess":false}, {"command":"add-package","id":"Package.Id","version":"1.2.3","capture":"absolute.ppm"}, {"command":"reset","capture":"absolute.ppm"}, {"command":"resize","width":800,"height":600}, {"command":"present-mode","mode":"Fifo"}, {"command":"render-resolution","width":1280,"height":720}, {"command":"display-inspect"}, {"command":"capture-window","path":"absolute.ppm"}, or {"command":"stop"}.'
+    Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.ppm","forceProcess":false}, {"command":"add-package","id":"Package.Id","version":"1.2.3","archives":["absolute.nupkg"],"capture":"absolute.ppm"}, {"command":"reset","capture":"absolute.ppm"}, {"command":"resize","width":800,"height":600}, {"command":"present-mode","mode":"Fifo"}, {"command":"render-resolution","width":1280,"height":720}, {"command":"display-inspect"}, {"command":"capture-window","path":"absolute.ppm"}, or {"command":"stop"}.'
     $recovered=$false
     while($null -ne ($line=[Console]::ReadLine())){
         $candidate=$null;$paused=$false;$candidateWasShown=$false;$packageEvidence=$null;$packagePrepared=$false;$attemptClock=[Diagnostics.Stopwatch]::StartNew();$attemptTier=if($script:active.hot){1}else{3}
@@ -378,9 +410,16 @@ try{
                 if(-not $script:active.hot -or -not [IO.File]::ReadAllText($program).Contains('case "update-packages"')){throw 'GAME_DEV_PACKAGE_HOST_UNSUPPORTED'}
                 if(-not $command.capture -or $command.PSObject.Properties.Name -ccontains 'forceProcess'){throw 'GAME_DEV_PACKAGE_COMMAND'}
                 $packageCapture=[IO.Path]::GetFullPath([string]$command.capture);if(Test-Path -LiteralPath $packageCapture){throw 'GAME_DEV_CAPTURE_EXISTS'}
-                $beforePackage=Get-Inputs;$pending=@(Changed $accepted $beforePackage|Where-Object {-not $_.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -or $_ -cin @('Program.cs','GameShell.cs','SceneDraw.cs')})
+                $beforePackage=Get-Inputs;$allPending=@(Changed $accepted $beforePackage)
+                $localPending=@($allPending|Where-Object {$_ -match '^packages/[^/]+\.nupkg$'})
+                $pending=@($allPending|Where-Object {$_ -notin $localPending -and (-not $_.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -or $_ -cin @('Program.cs','GameShell.cs','SceneDraw.cs'))})
                 if($pending.Count){throw 'GAME_DEV_PACKAGE_MIXED_CHANGE: apply unrelated host or non-code changes separately.'}
-                Add-DevManagedPackageDeclaration -id ([string]$command.id) -version ([string]$command.version)
+                $archivePaths=@()
+                if($command.PSObject.Properties.Name -ccontains 'archives'){
+                    if($command.archives -isnot [array]){throw 'GAME_DEV_PACKAGE_ARCHIVES: use an array of absolute .nupkg paths.'}
+                    foreach($path in $command.archives){if($path -isnot [string]){throw 'GAME_DEV_PACKAGE_ARCHIVES'};$archivePaths+=$path}
+                }
+                Add-DevManagedPackageDeclaration -id ([string]$command.id) -version ([string]$command.version) -archives $archivePaths -EnableLocal:($localPending.Count -gt 0)
                 $command.command='update'
             }
             if($command.command -cnotin @('update','reset') -or -not $command.capture){throw 'GAME_DEV_COMMAND: expected update, reset, add-package or stop.'}
@@ -402,11 +441,13 @@ try{
             if($script:active.hot -and $command.command -ceq 'update' -and $changed -ccontains $projectRelative){
                 $attemptTier=2
                 if($forceProcess){throw 'GAME_DEV_FORCE_PACKAGE_UNSUPPORTED: validate and adopt the package change first.'}
-                $unsupported=@($changed|Where-Object {$_ -cne $projectRelative -and $_ -cne 'packages.binary-coreclr.lock.json' -and
-                    (-not $_.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -or $_ -cin @('Program.cs','GameShell.cs','SceneDraw.cs'))})
-                if($unsupported.Count){throw 'GAME_DEV_PACKAGE_MIXED_CHANGE: apply unrelated host or non-code changes separately.'}
                 $declarations=@(Get-SkeletonManagedPackageDeclarations $game)
                 if(-not $declarations.Count){throw 'GAME_DEV_PACKAGE_REMOVAL_UNSUPPORTED: restart explicitly after validating the changed lock.'}
+                $usesLocal=[bool]$declarations[0].localSource
+                $unsupported=@($changed|Where-Object {$_ -cne $projectRelative -and $_ -cne 'packages.binary-coreclr.lock.json' -and
+                    -not ($usesLocal -and $_ -match '^packages/[^/]+\.nupkg$') -and
+                    (-not $_.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -or $_ -cin @('Program.cs','GameShell.cs','SceneDraw.cs'))})
+                if($unsupported.Count){throw 'GAME_DEV_PACKAGE_MIXED_CHANGE: apply unrelated host or non-code changes separately.'}
                 Close-DevRestoreProof
                 $packageEvidence=New-DevManagedPackageEvidence -Declarations $declarations -SharedVersions (Get-DevSharedPackageVersions $script:active)
                 if(@(Changed $next (Get-Inputs)).Count -or -not $packageEvidence.inventory.Matches()){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
