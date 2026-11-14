@@ -464,6 +464,9 @@ while (window.IsOpen)
                         File.WriteAllText(Path.Combine(devControl, "present-mode.txt"), synchronous.Observation().PresentMode);
                         answer = "OK"; break;
                     case string resolution when resolution.StartsWith("render-resolution ", StringComparison.Ordinal):
+#if SKELETON_DEV
+                        if (developmentShaders is not null) throw new InvalidOperationException("SHADER_DEV_RENDER_RESOLUTION_REQUIRES_RESTART");
+#endif
                         var requested = resolution.Split(' ', StringSplitOptions.None);
                         if (requested.Length != 3 || !int.TryParse(requested[1], out int renderWidth) || !int.TryParse(requested[2], out int renderHeight)
                             || renderWidth is < 960 or > 1920 || renderHeight is < 540 or > 1080

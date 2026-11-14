@@ -18,7 +18,7 @@ if($SdkRoot -or $DevToolsDirectory -or $DevTemplateDirectory){
     $expectedTemplate=[IO.Path]::GetFullPath((Join-Path $checkout 'assets/templates/game-skeleton'))
     if($DevTemplateDirectory -and [IO.Path]::GetFullPath($DevTemplateDirectory) -ine $expectedTemplate){throw 'GAME_DEV_OVERRIDE_TEMPLATE'}
     if($DevToolsDirectory){
-        foreach($name in @('dev-skeleton-host.cs','dev-skeleton-rules.cs')){
+        foreach($name in @('dev-skeleton-host.cs','dev-skeleton-rules.cs','dev-skeleton-shaders.cs')){
             if((Get-FileHash -LiteralPath (Join-Path $DevToolsDirectory $name) -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash){throw "GAME_DEV_OVERRIDE_TOOLS: $name"}
         }
     }

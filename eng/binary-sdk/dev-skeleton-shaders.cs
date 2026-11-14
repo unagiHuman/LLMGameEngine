@@ -95,12 +95,19 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         }
         catch (RenderContractException error)
         {
+            DiscardReady(renderer);
             bool unsupported = error.Code.Contains("UNSUPPORTED", StringComparison.Ordinal) || error.Code.Contains("CONTRACT_CHANGED", StringComparison.Ordinal) || error.Code.Contains("DECLARATION_CHANGED", StringComparison.Ordinal);
             return Finish(false, unsupported, error.Code);
         }
-        catch (Exception error) { return Finish(false, false, error.GetType().Name + ": " + error.Message); }
+        catch (Exception error) { DiscardReady(renderer); return Finish(false, false, error.GetType().Name + ": " + error.Message); }
     }
 
+    private void DiscardReady(ForwardRenderer renderer)
+    {
+        // Finish consumes a ticket even when validation throws; discard only if it is still owned.
+        try { if (materialCandidate is not null && materialCandidate.Ready.IsCompleted) renderer.DiscardBackgroundMaterialShader(materialCandidate); } catch (RenderContractException) { }
+        try { if (colorCandidate is not null && colorCandidate.Ready.IsCompleted) renderer.DiscardBackgroundColorShader(colorCandidate); } catch (RenderContractException) { }
+    }
     private (bool, bool, string) Finish(bool applied, bool fallback, string reason)
     { request = null; prepared = null; materialCandidate = null; colorCandidate = null; pendingFile = null; expectedHash = null; return (applied, fallback, reason); }
     public void Dispose() { material.Dispose(); post.Dispose(); }

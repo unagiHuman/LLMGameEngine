@@ -7,7 +7,12 @@
   <Target Name="UseSkeletonDevelopmentShaderTools" BeforeTargets="ResolveAssemblyReferences" Condition="'$(SkeletonDevelopmentHost)' == 'true' and '$(EngineBinarySdkRoot)' != ''">
     <ItemGroup>
       <Reference Remove="Engine.Rendering;Engine.Rendering.Vulkan" />
-      <Reference Include="Engine.Rendering;Engine.Rendering.Vulkan;Engine.Rendering.Live;Engine.Rendering.Live.Contracts;Microsoft.CodeAnalysis;Microsoft.CodeAnalysis.CSharp"><HintPath>$(EngineBinarySdkRoot)tools/shader-dev/%(Identity).dll</HintPath><Private>true</Private></Reference>
+      <Reference Include="Engine.Rendering"><HintPath>$(EngineBinarySdkRoot)tools/shader-dev/Engine.Rendering.dll</HintPath><Private>true</Private></Reference>
+      <Reference Include="Engine.Rendering.Vulkan"><HintPath>$(EngineBinarySdkRoot)tools/shader-dev/Engine.Rendering.Vulkan.dll</HintPath><Private>true</Private></Reference>
+      <Reference Include="Engine.Rendering.Live"><HintPath>$(EngineBinarySdkRoot)tools/shader-dev/Engine.Rendering.Live.dll</HintPath><Private>true</Private></Reference>
+      <Reference Include="Engine.Rendering.Live.Contracts"><HintPath>$(EngineBinarySdkRoot)tools/shader-dev/Engine.Rendering.Live.Contracts.dll</HintPath><Private>true</Private></Reference>
+      <Reference Include="Microsoft.CodeAnalysis"><HintPath>$(EngineBinarySdkRoot)tools/shader-dev/Microsoft.CodeAnalysis.dll</HintPath><Private>true</Private></Reference>
+      <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(EngineBinarySdkRoot)tools/shader-dev/Microsoft.CodeAnalysis.CSharp.dll</HintPath><Private>true</Private></Reference>
       <Compile Include="$([System.IO.Path]::GetDirectoryName('$(SkeletonDevelopmentHostSource)'))/dev-skeleton-shaders.cs" />
     </ItemGroup>
   </Target>
