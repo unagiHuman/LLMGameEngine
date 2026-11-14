@@ -39,6 +39,7 @@ try{
  $hookHash=if($Hook){(Get-FileHash -LiteralPath $Hook -Algorithm SHA256).Hash.ToLowerInvariant()}else{$null}
  $inputPath=if($decl.input){$decl.input.script}else{$null};$inputHash=if($inputPath){(Get-FileHash -LiteralPath $inputPath -Algorithm SHA256).Hash.ToLowerInvariant()}else{$null}
  [ordered]@{productDirectory=$product;productSha256=$identity.sha256;templateId=$manifest.templateId;executable=$exe;declarationPath=$Declaration;declarationSha256=$declarationHash;hook=$Hook;hookSha256=$hookHash;inputPath=$inputPath;inputSha256=$inputHash;evidenceDirectory=$evidence;latestPath=$latest}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $context -Encoding utf8
+ Mark 'identity'
  $old=$env:ENGINE_STANDARD_RELEASE_CONTEXT;$env:ENGINE_STANDARD_RELEASE_CONTEXT=$context
  try{
   $fullReceipt=Join-Path $output 'full-validation-receipt.json'
@@ -84,6 +85,6 @@ try{
   & pwsh -NoProfile -File (Join-Path $sdk 'package-game.ps1') -ProductDirectory $product -Receipt $receipt -OutputZip $zip -FullValidationScript $adapter -PackageVerificationScript (Join-Path $sdk 'standard-release-package.ps1') @packageArgs @dotnetArgs;if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_PACKAGE_CHECK_FAILED'}
   $result.archive=$zip;Mark 'package';$result.status='passed';$result.stage='completed'
  }finally{$env:ENGINE_STANDARD_RELEASE_CONTEXT=$old}
-}catch{$result.diagnostic=$_.Exception.Message;[Console]::Error.WriteLine($_.Exception.Message)}finally{$env:DOTNET_ROOT=$oldDotnetRoot;$env:PATH=$oldPath}
+}catch{$result.diagnostic=$_.Exception.Message;if(-not $result.stages.ContainsKey($result.stage)){Mark $result.stage 'ran';$result.stages[$result.stage].status='failed'};[Console]::Error.WriteLine($_.Exception.Message)}finally{$env:DOTNET_ROOT=$oldDotnetRoot;$env:PATH=$oldPath}
 $result|ConvertTo-Json -Depth 30|Set-Content -LiteralPath $resultPath -Encoding utf8
 if($result.status -cne 'passed'){exit 1};Write-Output "Standard distribution verification passed: $resultPath";exit 0
