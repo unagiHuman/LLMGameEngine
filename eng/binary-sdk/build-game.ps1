@@ -16,6 +16,7 @@ $sdk=[IO.Path]::GetFullPath($PSScriptRoot)
 $projectPath=[IO.Path]::GetFullPath($Project)
 $isGameDirectory=[IO.Directory]::Exists($projectPath)
 if($isGameDirectory){$gameRoot=[IO.Path]::TrimEndingDirectorySeparator($projectPath)}else{$gameRoot=[IO.Path]::GetDirectoryName($projectPath)}
+if(-not $Development){. (Join-Path $sdk 'dev-session-notice.ps1');Write-GameDevelopmentSessionNotice $gameRoot}
 $manifest=Get-Content -LiteralPath (Join-Path $gameRoot 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
 if($Development -and -not $ShaderIteration -and $manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEVELOPMENT_REQUIRES_ITERATION: development builds require CoreCLR and ShaderIteration.'}
 $gameName=$manifest.gameName

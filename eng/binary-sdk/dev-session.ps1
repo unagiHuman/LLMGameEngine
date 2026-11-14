@@ -29,6 +29,8 @@ if($Action -ceq 'start') {
     $process=Start-Process -FilePath (Get-Command pwsh -CommandType Application).Source -ArgumentList @($args | ForEach-Object { '"'+($_ -replace '"','\"')+'"' }) -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $control 'server.log') -RedirectStandardError (Join-Path $control 'server-error.log')
     $clock=[Diagnostics.Stopwatch]::StartNew()
     while(-not [IO.File]::Exists((Join-Path $control 'state.json'))) {if($process.HasExited){throw 'GAME_DEV_START_FAILED: inspect server-error.log'};if($clock.Elapsed.TotalSeconds -gt 15){throw 'GAME_DEV_START_TIMEOUT'};Start-Sleep -Milliseconds 50}
+    . (Join-Path $PSScriptRoot 'dev-session-notice.ps1')
+    Register-GameDevelopmentSession ([IO.Path]::GetFullPath($Project)) (Join-Path $control 'state.json')
     Get-Content -LiteralPath (Join-Path $control 'state.json') -Raw
     exit 0
 }

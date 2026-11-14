@@ -8,6 +8,7 @@ $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $sdk=$PSScriptRoot
 $projectPath=[IO.Path]::GetFullPath($Project)
 $game=if([IO.Directory]::Exists($projectPath)){$projectPath}else{Split-Path $projectPath}
+. (Join-Path $sdk 'dev-session-notice.ps1');Write-GameDevelopmentSessionNotice $game
 $manifest=Get-Content (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
 if(-not $manifest.binarySdk -or [IO.Path]::GetFullPath((Join-Path $game $manifest.binarySdk.sdkRoot)) -ine $sdk){throw 'GAME_CHECK_BINDING'}
 if($Smoke -and $Script){throw 'GAME_SCRIPT_MODE: choose -Smoke or -Script'}
