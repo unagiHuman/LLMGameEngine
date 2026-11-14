@@ -31,10 +31,13 @@ function Test-DevLogicSource([string]$path) {
         ($path -cnotin @('Program.cs','GameShell.cs') -or $hostPolicyCapable)
 }
 $shaderFiles=@('AuthorShaders/MaterialModule.cs.txt','AuthorShaders/PostModule.cs.txt')
-$shaderPresent=@($shaderFiles|Where-Object {[IO.File]::Exists((Join-Path $game $_))})
-if($shaderPresent.Count -ne 0 -and $shaderPresent.Count -ne 2){throw 'SHADER_DEV_MODULE_PAIR_REQUIRED: provide both MaterialModule.cs.txt and PostModule.cs.txt.'}
-$shaderEnabled=$shaderPresent.Count -eq 2
-if($shaderEnabled -and -not [IO.File]::ReadAllText($program).Contains('DevelopmentSkeletonShaders')){throw 'SHADER_DEV_HOST_UNSUPPORTED: generate a new skeleton host.'}
+function Test-DevShaderModules {
+    $present=@($shaderFiles|Where-Object {[IO.File]::Exists((Join-Path $game $_))})
+    if($present.Count -ne 0 -and $present.Count -ne 2){throw 'SHADER_DEV_MODULE_PAIR_REQUIRED: provide both MaterialModule.cs.txt and PostModule.cs.txt.'}
+    if($present.Count -eq 2 -and -not [IO.File]::ReadAllText($program).Contains('DevelopmentSkeletonShaders')){throw 'SHADER_DEV_HOST_UNSUPPORTED: generate a new skeleton host.'}
+    return $present.Count -eq 2
+}
+$null=Test-DevShaderModules
 $env:ENGINE_SKELETON_DEV_SESSION_NONCE=$env:ENGINE_BINARY_SDK_RECEIPT_NONCE
 $null=New-Item -ItemType Directory -Path $session
 $script:sequence=0;$script:active=$null;$script:buildServer=$null;$script:presentMode='Fifo';$script:renderWidth=1920;$script:renderHeight=1080;$normalEnd=$false
@@ -238,6 +241,8 @@ function Build-Candidate([bool]$hot=$false) {
     }finally{Close-DevManagedPackageEvidence $buildEvidence}
 }
 function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool]$prewarm=$false){
+    $shaderEnabled=Test-DevShaderModules
+    if($shaderEnabled -and -not $hot){throw 'SHADER_DEV_HOST_UNSUPPORTED: author modules require the development host.'}
     $control=New-DevPath 'control';$output=New-DevPath 'run';$null=New-Item -ItemType Directory -Path $control
     $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$Dotnet;$start.UseShellExecute=$false;$start.WorkingDirectory=$product
     $start.Environment['SKELETON_DEV_PIPELINE_CACHE']=Join-Path $game '.cache/dev-pipeline'
@@ -256,7 +261,7 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
     try{
         if($hot){$depsPath=Join-Path $product ($manifest.gameName+'.deps.json');$depsLock=[IO.File]::Open($depsPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)}
         $timing=[Diagnostics.Stopwatch]::GetTimestamp();$process=[Diagnostics.Process]::Start($start);Write-DevTiming 'start-process' $timing
-        return @{process=$process;control=$control;output=$output;product=$product;hot=$hot;depsLock=$depsLock}
+        return @{process=$process;control=$control;output=$output;product=$product;hot=$hot;shaderEnabled=$shaderEnabled;depsLock=$depsLock}
     }catch{if($depsLock){$depsLock.Dispose()};throw}
 }
 function Wait-Prepared($hostInfo){
@@ -457,7 +462,7 @@ try{
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'
                 Write-Host ('GAME_DEV_RESULT '+(@{mode='unchanged';pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);capture=$capture}|ConvertTo-Json -Compress));continue
             }
-            if($shaderEnabled -and $script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -eq 1 -and $shaderFiles -ccontains $changed[0]){
+            if($script:active.shaderEnabled -and $script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -eq 1 -and $shaderFiles -ccontains $changed[0] -and [IO.File]::Exists((Join-Path $game $changed[0]))){
                 $attemptTier=0;$relative=$changed[0]
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'shader-sha256.txt'),[string]$next[$relative])
                 $applyClock=[Diagnostics.Stopwatch]::StartNew()

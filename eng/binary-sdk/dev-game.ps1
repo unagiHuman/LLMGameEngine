@@ -30,7 +30,7 @@ if(-not $Dotnet){. (Join-Path $sdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkD
 . (Join-Path $sdk 'game-product.ps1')
 $manifest=Get-Content -LiteralPath (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
 if($manifest.templateId -ceq 'game-skeleton-v1'){
-    if($AuthoringDirectory){throw 'GAME_DEV_AUTHORING_UNSUPPORTED: use browser-surface for authored Shader, Material or render plans.'}
+    if($AuthoringDirectory){throw 'GAME_DEV_RENDER_PLAN_FORMAT: skeleton author modules belong in AuthorShaders; an external render plan requires another host.'}
     $devArgs=@('-Project',$game,'-SessionDirectory',$session,'-Dotnet',$Dotnet)
     if($null -ne $FixedTick){$devArgs+=@('-FixedTick',$FixedTick.ToString())}
     if($SdkRoot){$devArgs+=@('-SdkRoot',$sdk)}

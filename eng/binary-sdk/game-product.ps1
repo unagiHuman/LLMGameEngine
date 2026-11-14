@@ -5,13 +5,13 @@ function Assert-SkeletonFixedShaders([string]$Game) {
         if($relative -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
         if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'GAME_PRODUCT_SOURCE_LINK'}
         if($file.Extension -imatch '^\.(slang|hlsl|glsl|wgsl|spv|material)$' -or $file.Name -imatch '(^|[-_.])(plan|scene|material)\.json$' -or $relative -imatch '(^|/)(shaders|materials|render-plans)(/|$)'){
-            throw "GAME_DEV_AUTHORING_UNSUPPORTED: $relative; use browser-surface for authored Shader, Material or render plans."
+            throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative; use the documented AuthorShaders modules or another render-plan host."
         }
         if($file.Extension -ieq '.cs' -and [IO.File]::ReadAllText($file.FullName) -match '\b(ShaderDevelopmentCooker|MaterialShaderAuthoring|RenderSceneDocument|ShaderProgram)\b'){
-            throw "GAME_DEV_AUTHORING_UNSUPPORTED: $relative; use browser-surface for authored Shader, Material or render plans."
+            throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative; use the documented AuthorShaders modules or another render-plan host."
         }
         if($file.Extension -ieq '.cs' -and $relative -cnotin @('GameShell.cs','Program.cs') -and [IO.File]::ReadAllText($file.FullName) -match '\b(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)\b'){
-            throw "GAME_DEV_AUTHORING_UNSUPPORTED: $relative; use browser-surface for authored Shader, Material or render plans."
+            throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative; use the documented AuthorShaders modules or another render-plan host."
         }
     }
 }
@@ -26,7 +26,7 @@ function Get-SkeletonCanonicalHost([string]$Actual,[string]$Expected,[string]$Ki
     $body=$Actual.Substring($a+$begin.Length,$b-$a-$begin.Length)
     # Prevent the editable text from changing the enclosing preprocessor or lexical scope.
     if($body.Contains('#') -or $body.Contains('/*') -or $body.Contains('*/') -or $body.Contains('@"') -or $body.Contains('"""')){throw 'GAME_DEV_HOST_POLICY_SYNTAX'}
-    if($body -match '\b(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)\b'){throw 'GAME_DEV_AUTHORING_UNSUPPORTED: host policy'}
+    if($body -match '\b(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)\b'){throw 'GAME_DEV_RENDER_PLAN_FORMAT: host policy'}
     return $Actual.Substring(0,$a+$begin.Length)+$Expected.Substring($x+$begin.Length,$y-$x-$begin.Length)+$Actual.Substring($b)
 }
 function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDirectory='') {
