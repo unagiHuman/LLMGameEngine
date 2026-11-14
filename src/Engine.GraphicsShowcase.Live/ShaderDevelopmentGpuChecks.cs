@@ -182,14 +182,15 @@ internal static class ShaderDevelopmentGpuChecks
             using(var stagedRenderer=ForwardRenderer.CreatePipeline(paths,settings,effects with{ColorPipeline=shapeOld}))
             {
                 var originalPixels=stagedRenderer.CaptureComposition(frame,"scene").ColorRgba;
+                stagedRenderer.ValidatePipelineFiniteOutputs(validator);
                 var oldHistory=stagedRenderer.InspectColorHistory();var oldHistoryPixels=stagedRenderer.ReadColorHistory("shape-history");
-                var privateStorage=stagedRenderer.InspectPrivateColorShapeStaging(ShapePlan(changed.Color!,32,16));
+                var privateStorage=stagedRenderer.InspectPrivateColorShapeStaging(ShapePlan(changed.Color!,32,16),finiteShader:validator);
                 Check(report,privateStorage.Resources.SequenceEqual(["user-buffer-shape-seed"])&&privateStorage.Histories.SequenceEqual(["shape-history"])
-                    &&privateStorage.DescriptorSets>0&&privateStorage.CheckedHistoryBuffers==2&&privateStorage.Before.Live==privateStorage.After.Live
+                    &&privateStorage.DescriptorSets>0&&privateStorage.CheckedHistoryBuffers==2&&privateStorage.ValidatedResources.Contains("user-buffer-shape-seed")&&privateStorage.Before.Live==privateStorage.After.Live
                     &&privateStorage.Before.AllocationBytes==privateStorage.After.AllocationBytes,"private storage shape staging is reclaimed");
-                var privateHistory=stagedRenderer.InspectPrivateColorShapeStaging(ShapePlan(changed.Color!,16,32));
+                var privateHistory=stagedRenderer.InspectPrivateColorShapeStaging(ShapePlan(changed.Color!,16,32),finiteShader:validator);
                 Check(report,privateHistory.Resources.SequenceEqual(["user-buffer-shape-history-source"])&&privateHistory.Histories.SequenceEqual(["shape-history"])
-                    &&privateHistory.DescriptorSets>0&&privateHistory.CheckedHistoryBuffers==2&&privateHistory.Before.Live==privateHistory.After.Live
+                    &&privateHistory.DescriptorSets>0&&privateHistory.CheckedHistoryBuffers==2&&privateHistory.ValidatedResources.Contains("user-buffer-shape-history-source")&&privateHistory.Before.Live==privateHistory.After.Live
                     &&privateHistory.Before.AllocationBytes==privateHistory.After.AllocationBytes,"private History shape staging is reclaimed");
                 Check(report,oldHistory.SequenceEqual(stagedRenderer.InspectColorHistory())
                     &&oldHistoryPixels.AsSpan().SequenceEqual(stagedRenderer.ReadColorHistory("shape-history")),"private staging retains accepted History and handles");
@@ -234,6 +235,51 @@ internal static class ShaderDevelopmentGpuChecks
             File.WriteAllText(sampledFile, sampledSource.Replace(".5f", ".8f", StringComparison.Ordinal));
             var sampledNext = sampledService.RequestAsync(sampledFile).GetAwaiter().GetResult();
             Check(report, sampledNext.Prepared && sampledNext.Color is not null, "changed History-sampling shader prepared");
+            ColorPipelinePlan SampledShapePlan(PostShaderPackage package,int seedSize,int historySize)
+            {
+                var target=new RenderTargetCompositionBuilder();target.Forward("geometry","scene","camera");var b=target.Colors;
+                var seed=b.StorageBuffer("sample-shape-seed",new(seedSize,seedSize));b.Compute("sample-shape-seed",seedPackage,seed);
+                var sourceBuffer=b.StorageBuffer("sample-shape-history-source",new(historySize,historySize));b.Compute("sample-shape-history-source",seedPackage,sourceBuffer);
+                var history=b.History("sample-shape-history",new RenderBufferExtent(historySize,historySize),ShaderSemantic.LinearColor,new Vector4(.125f,.25f,.5f,1));
+                b.StoreColorHistory(history,sourceBuffer,ShaderSemantic.LinearColor);
+                var color=b.Shader("sample-shape-color",b.SceneColor,package,samples:new Dictionary<string,ColorSampleBinding>
+                {
+                    {"previous",ColorSampleBinding.History(history,TextureFilter.Nearest)},
+                    {"image",ColorSampleBinding.Texture(new Texture2DAsset(1,1,[64,128,192,255]))},
+                    {"depth",ColorSampleBinding.Depth()},{"seed",ColorSampleBinding.Buffer(seed,TextureFilter.Nearest)}
+                });
+                return target.Compile(color,RenderTargetProfile.WindowsLight,
+                    new RenderDeviceCapabilities("declared probe","1.3",true,true,true,true,true,8,128u*1024*1024,1024,256,"D32_SFLOAT",false),
+                    [new RenderRequirement("geometry",true,["forward-v1"])]);
+            }
+            using(var sampledShapeRenderer=ForwardRenderer.CreatePipeline(paths,settings,effects with{ColorPipeline=SampledShapePlan(sampledFirst.Color!,16,16)}))
+            {
+                sampledShapeRenderer.CaptureComposition(frame,"scene");
+                var stablePixels=sampledShapeRenderer.CaptureComposition(frame,"scene").ColorRgba;
+                sampledShapeRenderer.ValidatePipelineFiniteOutputs(validator);
+                var stableHistory=sampledShapeRenderer.InspectColorHistory();var stableHistoryPixels=sampledShapeRenderer.ReadColorHistory("sample-shape-history");
+                var stagedSamples=sampledShapeRenderer.InspectPrivateColorShapeStaging(SampledShapePlan(sampledNext.Color!,32,16),finiteShader:validator);
+                Check(report,stagedSamples.ValidatedResources.Contains("user-color-sample-shape-color")
+                    &&stagedSamples.ValidatedResources.Contains("user-buffer-sample-shape-seed")&&stagedSamples.Before.Live==stagedSamples.After.Live
+                    &&stagedSamples.Before.AllocationBytes==stagedSamples.After.AllocationBytes,"private replay scans changed buffer and sampled color");
+                Check(report,stableHistory.SequenceEqual(sampledShapeRenderer.InspectColorHistory())
+                    &&stableHistoryPixels.AsSpan().SequenceEqual(sampledShapeRenderer.ReadColorHistory("sample-shape-history")),"sampled private replay retains accepted History");
+                string badFile=Path.Combine(output,"BadShapeModule.cs");
+                string badSource=sampledSource.Replace("graph.Constant(.5f)","graph.Divide(graph.Constant(0f),graph.Constant(0f))",StringComparison.Ordinal);
+                if(badSource==sampledSource)throw new InvalidOperationException("shape negative fixture unchanged");
+                File.WriteAllText(badFile,badSource);
+                using var badService=new ShaderDevelopmentReload(badFile,"PostModule",root,Path.Combine(output,"bad-shape-cook"),Path.Combine(output,"bad-shape-cache"),ShaderDevelopmentKind.Color,residentWorker);
+                badService.Ready.GetAwaiter().GetResult();var badPrepared=badService.RequestAsync(badFile).GetAwaiter().GetResult();
+                Check(report,badPrepared.Prepared&&badPrepared.Color is not null,"nonfinite shape candidate prepared");
+                var beforeBad=sampledShapeRenderer.Resources();bool badRejected=false;
+                try{sampledShapeRenderer.InspectPrivateColorShapeStaging(SampledShapePlan(badPrepared.Color!,32,16),finiteShader:validator);}
+                catch(RenderContractException error)when(error.Code.StartsWith("COLOR_SHADER_REPLACEMENT_NONFINITE:",StringComparison.Ordinal)){badRejected=true;}
+                var afterBad=sampledShapeRenderer.Resources();
+                Check(report,badRejected&&!afterBad.Poisoned&&beforeBad.Live==afterBad.Live&&beforeBad.AllocationBytes==afterBad.AllocationBytes
+                    &&stableHistory.SequenceEqual(sampledShapeRenderer.InspectColorHistory())
+                    &&stableHistoryPixels.AsSpan().SequenceEqual(sampledShapeRenderer.ReadColorHistory("sample-shape-history")),"nonfinite shape proof reclaims staging and retains History");
+                Check(report,stablePixels.AsSpan().SequenceEqual(sampledShapeRenderer.CaptureComposition(frame,"scene").ColorRgba),"sampled private replay retains accepted descriptors and drawing");
+            }
             var acceptedSampled = sampledRenderer.ExportColorPipelineAsync().GetAwaiter().GetResult();
             var sampledCandidate = ColorShaderReplacement.CreateCandidate(acceptedSampled, sampledId, sampledNext.Color!);
             var sampledInspection = ColorShaderReplacement.Compare(acceptedSampled, sampledCandidate);

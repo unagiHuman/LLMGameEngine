@@ -6,14 +6,14 @@ using Silk.NET.Vulkan;
 
 namespace Engine.Rendering.Vulkan;
 
-internal sealed record DevelopmentColorShapeStageObservation(string[] Resources,string[] Histories,int DescriptorSets,int CheckedHistoryBuffers,
+internal sealed record DevelopmentColorShapeStageObservation(string[] Resources,string[] Histories,int DescriptorSets,int CheckedHistoryBuffers,string[] ValidatedResources,
     ulong LogicalBytes,ForwardNativeResources Before,ForwardNativeResources After);
 
 public sealed unsafe partial class ForwardRenderer
 {
     // A preliminary staging probe. It never installs these objects and is not a
     // candidate proof: no changed shader has been dispatched or accepted here.
-    internal DevelopmentColorShapeStageObservation InspectPrivateColorShapeStaging(ColorPipelinePlan candidate,bool failAfterFirstAllocation=false)
+    internal DevelopmentColorShapeStageObservation InspectPrivateColorShapeStaging(ColorPipelinePlan candidate,bool failAfterFirstAllocation=false,string? finiteShader=null)
     {
         Own();var current=_pipelinePaths?.ColorPipeline??throw new RenderContractException("COLOR_SHADER_REPLACEMENT_PLAN_REQUIRED");
         var inventory=DevelopmentColorShapeAnalysis.Inspect(current,candidate,(int)_renderWidth,(int)_renderHeight);
@@ -31,7 +31,7 @@ public sealed unsafe partial class ForwardRenderer
                 ||(extent.Height+7)/8>properties.Limits.MaxComputeWorkGroupCount[1])throw new RenderContractException("RENDER_BUFFER_DEVICE_LIMIT");
         }
         var before=Resources();var original=_buffers.ToHashSet();var buffers=new Dictionary<string,NativeBuffer>(StringComparer.Ordinal);
-        var upload=new Dictionary<string,NativeBuffer>(StringComparer.Ordinal);DescriptorPool pool=default;int sets=0,checkedHistories=0;ulong bytesStaged=0;
+        var upload=new Dictionary<string,NativeBuffer>(StringComparer.Ordinal);DescriptorPool pool=default;int sets=0,checkedHistories=0;ulong bytesStaged=0;string[] validated=[];
         try
         {
             foreach(string resource in inventory.RecreatedBuffers)
@@ -126,6 +126,7 @@ public sealed unsafe partial class ForwardRenderer
                     checkedHistories++;
                 }
             }
+            if(finiteShader is not null)validated=ValidatePrivateShapeReplay(candidate,inventory,steps,buffers,finiteShader);
         }
         finally
         {
@@ -135,7 +136,143 @@ public sealed unsafe partial class ForwardRenderer
                 foreach(var buffer in _buffers.Where(b=>!original.Contains(b)).ToArray())Free(buffer);
             }
         }
-        return new(inventory.RecreatedBuffers,inventory.ResetHistories,sets,checkedHistories,bytesStaged,before,Resources());
+        return new(inventory.RecreatedBuffers,inventory.ResetHistories,sets,checkedHistories,validated,bytesStaged,before,Resources());
+    }
+
+    private string[] ValidatePrivateShapeReplay(ColorPipelinePlan candidate,DevelopmentColorShapeInventory inventory,
+        EffectStep[] steps,Dictionary<string,NativeBuffer> staged,string validator)
+    {
+        if(_finiteValidationPipeline.Handle==0||_finiteValidationDescriptorLayout.Handle==0)
+            throw new RenderContractException("COLOR_SHADER_REPLACEMENT_FINITE_VALIDATOR_REQUIRED");
+        var finiteAsset=SpirvAsset.Read(validator,5);ValidateFiniteValidationMetadata(finiteAsset);
+        if(finiteAsset.Sha256!=_finiteValidationShaderHash)throw new RenderContractException("COLOR_SHADER_REPLACEMENT_FINITE_VALIDATOR_CHANGED");
+        if(steps.Any(s=>s.Mode is not(0 or 1 or 2 or 3 or 4 or 5 or 6 or 7)))throw new RenderContractException("COLOR_SHADER_SHAPE_REPLAY_UNSUPPORTED");
+        var replay=steps.Where(s=>s.Mode!=0).ToArray();
+        var scratch=new Dictionary<string,NativeBuffer>(staged,StringComparer.Ordinal);
+        ulong scratchBytes=FiniteValidationFlagBytes*2;
+        var replayOutputs=replay.Select(s=>s.Output).ToHashSet(StringComparer.Ordinal);
+        foreach(var item in staged.Where(p=>!replayOutputs.Contains(p.Key)))scratchBytes=checked(scratchBytes+item.Value.Bytes);
+        foreach(var step in replay)
+        {
+            var definition=candidate.Buffers.FirstOrDefault(b=>b.Resource==step.Output);
+            ulong bytes;
+            if(definition is null)bytes=_pipelineBuffers[step.Output].Bytes;
+            else{var extent=definition.Extent.Resolve((int)_renderWidth,(int)_renderHeight);bytes=checked((ulong)extent.Width*(uint)extent.Height*(uint)definition.Format*4);}
+            scratchBytes=checked(scratchBytes+bytes);
+            if(scratchBytes>256UL*1024*1024)throw new RenderContractException("COLOR_SHADER_REPLACEMENT_SCRATCH_BUDGET");
+            // A changed persistent output already has private storage. Other outputs
+            // are scratch, so no accepted output is written during proof.
+            if(!scratch.ContainsKey(step.Output))scratch.Add(step.Output,ShapeCandidateBuffer(bytes,BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit|BufferUsageFlags.TransferDstBit,BufferMemoryRole.GpuStorage));
+        }
+        NativeBuffer Source(string id)=>scratch.GetValueOrDefault(id)??_pipelineBuffers[id];
+        string[] ids=FiniteOutputIds().Concat(replay.Where(s=>s.Mode!=5).Select(s=>s.Output)).Distinct(StringComparer.Ordinal).ToArray();
+        _vk.GetPhysicalDeviceProperties(_physical,out var properties);
+        foreach(string id in ids)if(!_pipelineBuffers.ContainsKey(id)||Source(id).Bytes==0||Source(id).Bytes%4!=0||Source(id).Bytes/4>uint.MaxValue)
+            throw new RenderContractException("COLOR_SHADER_REPLACEMENT_FINITE_LAYOUT_UNSUPPORTED");
+        foreach(string id in ids)if(Source(id).Bytes>properties.Limits.MaxStorageBufferRange||
+            (Source(id).Bytes/4+FiniteValidationStride-1)/FiniteValidationStride>properties.Limits.MaxComputeWorkGroupCount[0])
+            throw new RenderContractException("PIPELINE_FINITE_VALIDATION_DEVICE_LIMIT: resource="+id);
+        uint dispatch=checked((uint)replay.Count(s=>s.Mode!=7)),extraImages=0,extraBuffers=0;
+        foreach(var sample in replay.Where(s=>s.Custom?.Shader is not null).SelectMany(s=>s.Custom!.Samples.Values))
+            if(RenderSurfaceSampling.IsStorageSample(sample.Kind))extraBuffers++;else extraImages++;
+        var sizes=stackalloc DescriptorPoolSize[2]{new(DescriptorType.SampledImage,checked(dispatch+extraImages)),
+            new(DescriptorType.StorageBuffer,checked(dispatch*4+extraBuffers+(uint)ids.Length*2))};
+        var poolInfo=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=checked(dispatch+(uint)ids.Length),PoolSizeCount=2,PPoolSizes=sizes};
+        DescriptorPool pool=default;Pipeline pipeline=default;int allocated=0;
+        try
+        {
+            var status=CreateBudgetDescriptorPool(_device,in poolInfo,null,out var made);CandidateCheck(status,"CreateShapeProofPool");pool=made;Created();
+            var flag=ShapeCandidateBuffer(FiniteValidationFlagBytes,BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit|BufferUsageFlags.TransferDstBit,BufferMemoryRole.GpuStorage);
+            var readback=ShapeCandidateBuffer(FiniteValidationFlagBytes,BufferUsageFlags.TransferDstBit);
+            var effectSets=new Dictionary<string,DescriptorSet>(StringComparer.Ordinal);
+            foreach(var step in replay.Where(s=>s.Mode!=7))
+            {
+                var layout=_colorDescriptorLayouts.GetValueOrDefault(step.Id,_effectDescriptorLayout);
+                var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=pool,DescriptorSetCount=1,PSetLayouts=&layout};
+                CandidateCheck(_vk.AllocateDescriptorSets(_device,in allocate,out DescriptorSet set),"AllocateShapeProofSet");Created();allocated++;effectSets.Add(step.Id,set);
+                bool custom=step.Custom?.Shader is not null;
+                WriteReplacementColorDescriptors(set,Source(step.Input),Source(step.Output),custom?Source(ColorUniformId(step.Id)):_pipelineUi!,
+                    Source(custom?step.Custom!.AuxiliaryInput??step.Input:_neuralRgbSource),custom);
+                if(custom)WriteColorSampleDescriptors(step,set,scratch);
+            }
+            var finiteSets=new DescriptorSet[ids.Length];
+            for(int i=0;i<ids.Length;i++)
+            {
+                var layout=_finiteValidationDescriptorLayout;var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=pool,DescriptorSetCount=1,PSetLayouts=&layout};
+                CandidateCheck(_vk.AllocateDescriptorSets(_device,in allocate,out DescriptorSet set),"AllocateShapeFiniteSet");Created();allocated++;finiteSets[i]=set;
+                WriteReplacementFiniteDescriptors(set,Source(ids[i]),flag);
+            }
+            var changed=candidate.Passes.Single(p=>p.Id==inventory.PassId);var asset=changed.Shader!.Asset();ValidateModuleWorkgroup(asset);
+            var compiled=CreateBackgroundColorPipeline(asset,_colorLayouts.GetValueOrDefault(inventory.PassId,_effectLayout));
+            pipeline=compiled.Pipeline;CandidateCheck(compiled.Status,compiled.Operation);
+            Wait();Begin();
+            foreach(var metadata in staged.Where(p=>_colorUniformIds.Contains(p.Key)))
+                FiniteValidationBarrier(metadata.Value,PipelineStageFlags.HostBit,PipelineStageFlags.ComputeShaderBit,AccessFlags.HostWriteBit,AccessFlags.ShaderReadBit);
+            foreach(var step in replay)
+            {
+                var target=Source(step.Output);_vk.CmdFillBuffer(_command,target.Handle,0,target.Bytes,step.Mode==5?0u:0x7fc00000u);
+                FiniteValidationBarrier(target,PipelineStageFlags.TransferBit,PipelineStageFlags.AllCommandsBit,AccessFlags.TransferWriteBit,AccessFlags.MemoryReadBit|AccessFlags.MemoryWriteBit);
+            }
+            foreach(var step in replay)
+            {
+                var input=Source(step.Input);var output=Source(step.Output);
+                if(step.Mode==7)
+                {
+                    if(input.Bytes!=output.Bytes)throw new RenderContractException("RENDER_BUFFER_COPY_EXTENT");
+                    FiniteValidationBarrier(input,PipelineStageFlags.AllCommandsBit,PipelineStageFlags.TransferBit,AccessFlags.MemoryWriteBit|AccessFlags.MemoryReadBit,AccessFlags.TransferReadBit);
+                    var copy=new BufferCopy(0,0,input.Bytes);_vk.CmdCopyBuffer(_command,input.Handle,output.Handle,1,in copy);continue;
+                }
+                bool custom=step.Custom?.Shader is not null;
+                var aux=custom?Source(ColorUniformId(step.Id)):_pipelineUi!;
+                var secondary=Source(custom?step.Custom!.AuxiliaryInput??step.Input:_neuralRgbSource);
+                foreach(var source in new[]{input,aux,secondary}.Distinct())FiniteValidationBarrier(source,PipelineStageFlags.AllCommandsBit,PipelineStageFlags.ComputeShaderBit,
+                    AccessFlags.MemoryWriteBit|AccessFlags.MemoryReadBit,AccessFlags.ShaderReadBit);
+                if(custom&&step.Custom!.Samples.Count>0)
+                {
+                    var barrier=new MemoryBarrier{SType=StructureType.MemoryBarrier,SrcAccessMask=AccessFlags.MemoryWriteBit,DstAccessMask=AccessFlags.ShaderReadBit};
+                    _vk.CmdPipelineBarrier(_command,PipelineStageFlags.AllCommandsBit,PipelineStageFlags.ComputeShaderBit,0,1,in barrier,0,null,0,null);
+                }
+                var settings=_pipelineSettings!;var definition=candidate.Buffers.FirstOrDefault(b=>b.Resource==step.Output);
+                var extent=definition?.Extent.Resolve(settings.RenderWidth,settings.RenderHeight)??(step.Mode is 4 or 5?(settings.OutputWidth,settings.OutputHeight):(settings.RenderWidth,settings.RenderHeight));
+                var parameters=new EffectParameters{Width=(uint)(step.Mode==5?settings.OutputWidth:settings.RenderWidth),Height=(uint)(step.Mode==5?settings.OutputHeight:settings.RenderHeight),
+                    OutWidth=(uint)extent.Item1,OutHeight=(uint)extent.Item2,Mode=step.Mode,UiCount=_pipelineUiCount,
+                    Pad0=step.Custom?.Kind=="compute"&&ComputeShaderAuthoring.UsesPackedBuffers(step.Custom.Shader!.Manifest.BindingAbi)?(uint)definition!.Format:0,
+                    Threshold=settings.BloomThreshold,Intensity=settings.BloomIntensity,Exposure=settings.Exposure,Contrast=settings.Contrast,Saturation=settings.Saturation};
+                var layout=custom?_colorLayouts.GetValueOrDefault(step.Id,_effectLayout):_effectLayout;var set=effectSets[step.Id];
+                _vk.CmdBindPipeline(_command,PipelineBindPoint.Compute,step.Id==inventory.PassId?pipeline:custom?_colorPipelines[step.Id]:step.Mode==2&&_authoredPostPipeline.Handle!=0?_authoredPostPipeline:_effectPipeline);
+                _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Compute,layout,0,1,in set,0,null);
+                _vk.CmdPushConstants(_command,layout,ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters),&parameters);
+                BudgetDispatch(_command,(parameters.OutWidth+7)/8,(parameters.OutHeight+7)/8,1);
+            }
+            _vk.CmdFillBuffer(_command,flag.Handle,4,12,uint.MaxValue);_vk.CmdFillBuffer(_command,flag.Handle,0,4,0);
+            FiniteValidationBarrier(flag,PipelineStageFlags.TransferBit,PipelineStageFlags.ComputeShaderBit,AccessFlags.TransferWriteBit,AccessFlags.ShaderReadBit|AccessFlags.ShaderWriteBit);
+            _vk.CmdBindPipeline(_command,PipelineBindPoint.Compute,_finiteValidationPipeline);
+            for(int i=0;i<ids.Length;i++)
+            {
+                var source=Source(ids[i]);FiniteValidationBarrier(source,PipelineStageFlags.AllCommandsBit,PipelineStageFlags.ComputeShaderBit,AccessFlags.MemoryWriteBit|AccessFlags.MemoryReadBit,AccessFlags.ShaderReadBit);
+                if(i>0)FiniteValidationBarrier(flag,PipelineStageFlags.ComputeShaderBit,PipelineStageFlags.ComputeShaderBit,AccessFlags.ShaderWriteBit,AccessFlags.ShaderReadBit|AccessFlags.ShaderWriteBit);
+                var set=finiteSets[i];_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Compute,_finiteValidationLayout,0,1,in set,0,null);
+                var p=new FiniteValidationParameters{Count=checked((uint)(source.Bytes/4)),CountStride=FiniteValidationStride,ResourceIndex=(uint)i};
+                _vk.CmdPushConstants(_command,_finiteValidationLayout,ShaderStageFlags.ComputeBit,0,(uint)sizeof(FiniteValidationParameters),&p);
+                BudgetDispatch(_command,(uint)(((ulong)p.Count+FiniteValidationStride-1)/FiniteValidationStride),1,1);
+            }
+            FiniteValidationBarrier(flag,PipelineStageFlags.TransferBit|PipelineStageFlags.ComputeShaderBit,PipelineStageFlags.TransferBit,AccessFlags.TransferWriteBit|AccessFlags.ShaderWriteBit,AccessFlags.TransferReadBit);
+            var resultCopy=new BufferCopy(0,0,FiniteValidationFlagBytes);_vk.CmdCopyBuffer(_command,flag.Handle,readback.Handle,1,in resultCopy);
+            FiniteValidationBarrier(readback,PipelineStageFlags.TransferBit,PipelineStageFlags.HostBit,AccessFlags.TransferWriteBit,AccessFlags.HostReadBit);Submit();
+            byte[] flags=ShapeCandidateRead(readback,(int)FiniteValidationFlagBytes);uint failed=BitConverter.ToUInt32(flags,0),index=BitConverter.ToUInt32(flags,4);
+            if(BitConverter.ToUInt32(flags,8)!=uint.MaxValue||BitConverter.ToUInt32(flags,12)!=uint.MaxValue||failed>1||(failed==0?index!=uint.MaxValue:index>=ids.Length))
+                throw new RenderContractException("COLOR_SHADER_REPLACEMENT_FINITE_RESULT");
+            if(failed!=0)throw new RenderContractException("COLOR_SHADER_REPLACEMENT_NONFINITE: resource="+ids[index]);
+            return ids;
+        }
+        finally
+        {
+            if(!_poisoned)
+            {
+                if(pipeline.Handle!=0)FreePipeline(pipeline);
+                if(pool.Handle!=0){_vk.DestroyDescriptorPool(_device,pool,null);Destroyed();for(int i=0;i<allocated;i++)Destroyed();}
+            }
+        }
     }
 
     // A candidate allocation failure is recoverable unless Vulkan reports device
