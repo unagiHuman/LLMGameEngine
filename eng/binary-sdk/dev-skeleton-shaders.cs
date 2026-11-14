@@ -16,6 +16,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private BackgroundColorShaderCandidate? colorCandidate;
     private string? pendingFile, expectedHash;
     private string passId;
+    private bool finiteValidatorReady;
 
     public DevelopmentSkeletonShaders(string game, string sdk, string work, ForwardShaderPaths original)
     {
@@ -69,6 +70,9 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     materialCandidate = renderer.BeginBackgroundMaterialShader(prepared.Material!, paths, settings, renderer.DevelopmentActivePipelinePaths(), scene, validator);
                 else
                 {
+                    // The replacement component requires an initialized finite-output validator.
+                    // Poll runs after a presented frame, so this checks the accepted pipeline first.
+                    if (!finiteValidatorReady) { renderer.ValidatePipelineFiniteOutputs(validator); finiteValidatorReady = true; }
                     var candidate = ColorShaderReplacement.CreateCandidate(renderer.ExportColorPipeline(), passId, prepared.Color!);
                     colorCandidate = renderer.BeginBackgroundColorShader(candidate, validator, passId, prepared.Color!.Manifest.CacheKey);
                 }
