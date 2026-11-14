@@ -100,7 +100,12 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         catch (RenderContractException error)
         {
             DiscardReady(renderer);
-            bool unsupported = error.Code.Contains("UNSUPPORTED", StringComparison.Ordinal) || error.Code.Contains("CONTRACT_CHANGED", StringComparison.Ordinal) || error.Code.Contains("DECLARATION_CHANGED", StringComparison.Ordinal);
+            // Contract/shape incompatibilities can be rebuilt. A non-finite result,
+            // mismatched candidate, or failed proof teardown remains a hard rejection.
+            bool unsupported = error.Code.StartsWith("COLOR_SHADER_REPLACEMENT_", StringComparison.Ordinal)
+                && error.Code is not ("COLOR_SHADER_REPLACEMENT_FINITE_RESULT" or "COLOR_SHADER_REPLACEMENT_EXPECTED_CANDIDATE_MISMATCH")
+                || error.Code.StartsWith("SHADER_DEV_MATERIAL_", StringComparison.Ordinal)
+                && error.Code != "SHADER_DEV_MATERIAL_PROOF_TEARDOWN";
             return Finish(false, unsupported, error.Code);
         }
         catch (Exception error) { DiscardReady(renderer); return Finish(false, false, error.GetType().Name + ": " + error.Message); }
