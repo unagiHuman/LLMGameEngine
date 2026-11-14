@@ -7,7 +7,16 @@ Use PowerShell 7 and set `$sdk` to the absolute path of your extracted SDK direc
 Set-Location MyGame
 # Edit GameRules.cs: StateData, Step, Describe, Hud, Inspect. No host plumbing needed.
 $sdk = [IO.Path]::GetFullPath((Get-Content ./sdk-path.txt -Raw).Trim(), $PWD.Path)
-pwsh ./check.ps1 -Smoke # Build, checkpoint selfcheck, bounded window run, ALL PASS
+# Choose a new directory outside the game and SDK for this session.
+$session = [IO.Path]::GetFullPath('../MyGame-dev-session', $PWD.Path)
+& "$sdk/dev-game.ps1" start -Project $PWD.Path -SessionDirectory $session
+# Save GameRules.cs, then update and capture from the running session.
+& "$sdk/dev-game.ps1" update -SessionDirectory $session -Capture ([IO.Path]::GetFullPath('../MyGame-edit-1.ppm', $PWD.Path))
+& "$sdk/dev-game.ps1" status -SessionDirectory $session
+& "$sdk/dev-game.ps1" stop -SessionDirectory $session
+# Product and verification steps:
+& "$sdk/build-game.ps1" -Project $PWD.Path
+pwsh ./check.ps1 -Smoke
 ~~~
 
 StateData is saved automatically, including nested properties and fields. Keep serializable state in that type. F5/F9 save/restore; WASD/arrows, Space, R and pointer are inputs to your rules. Existing templates remain available through -Template.
@@ -30,7 +39,7 @@ If a workspace supplies a formal self-check, see [workspace self-check](docs/eva
 
 ## Find your next step
 
-- **Iterate:** use `dev-game.ps1` for local `game-skeleton` C# edits; it validates a new process and transfers the saved state. `browser-surface` supports Shader authoring Reload and local `-ShaderIteration` Cook; [setup and limits](docs/fast-edit-and-delivery.md).
+- **Iterate:** use `dev-game.ps1` for local `game-skeleton` C# edits; eligible changes run in process and other supported changes exchange the process while transferring state. `browser-surface` supports Shader authoring Reload and local `-ShaderIteration` Cook; [setup and limits](docs/fast-edit-and-delivery.md).
 - **Render faster:** `game-skeleton` uses GPU1/FIFO by default and accepts `--gpu2` after shader and output paths. Timing, resolution, LOD and present choices depend on the renderer; [performance guide](docs/render-performance.md).
 - **Compose visuals:** discover water, shadow, tone mapping, FXAA, atmosphere, clouds and all distributed samples in [examples by purpose](docs/examples-by-purpose.md). Visual quality is not certified by an example.
 - **Investigate errors:** use `find-api.ps1 -Code` with a complete indexed diagnostic code; if it has no match, search the related type or guide. See [API discovery](docs/getting-started.md#public-api-entry-points).

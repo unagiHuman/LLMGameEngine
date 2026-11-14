@@ -58,7 +58,7 @@ if($Action -ceq 'serve') {
         }
         if($pending -and $state.state -ceq 'stopping' -and $child.ExitCode -eq 0){Write-Atomic (Join-Path $control ('response-'+$pending+'.json')) (@{mode='stopped'}|ConvertTo-Json -Compress);$pending=$null}
         $state.state=if($child.ExitCode -eq 0){'stopped'}else{'failed'};$state.exitCode=$child.ExitCode
-    } catch {$state.state='failed';$state.error=$_.Exception.Message;[IO.File]::AppendAllText((Join-Path $control 'server-error.log'),($_|Out-String))}
+    } catch {$state.state='failed';$state.error=$_.Exception.Message;Write-Warning $_.Exception.Message}
     finally {if($child -and -not $child.HasExited){$child.Kill($true);$child.WaitForExit()};Write-Atomic $statePath ($state|ConvertTo-Json -Compress)}
     exit
 }

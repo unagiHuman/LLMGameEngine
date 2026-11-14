@@ -55,5 +55,9 @@ Edit GameRules.cs for game logic and scene composition. For local C# edits, reso
     }
     [IO.File]::WriteAllText($manifestPath,($generated | ConvertTo-Json -Depth 32),[Text.UTF8Encoding]::new($false))
     Write-Host "Game created: $output"
+    if($Template -cin @('game-skeleton','browser-surface')){
+        $sessionPath=Join-Path ([IO.Path]::GetDirectoryName($output)) ($Name+'-dev-session')
+        Write-Host ('Next: pwsh -NoProfile -File "'+(Join-Path $sdk 'dev-game.ps1')+'" start -Project "'+$output+'" -SessionDirectory "'+$sessionPath+'"')
+    }
 }
 exit $LASTEXITCODE
