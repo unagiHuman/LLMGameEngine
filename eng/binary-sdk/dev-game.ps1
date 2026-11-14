@@ -1,8 +1,14 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([string]$Project='.',[Parameter(Mandatory)][string]$SessionDirectory,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
+param([Parameter(Position=0)][ValidateSet('start','update','status','stop')][string]$Command,[string]$Project='.',[Parameter(Mandatory)][string]$SessionDirectory,[string]$Capture,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory)
 $ErrorActionPreference='Stop'
+if($Command){
+    $forward=@{Action=$Command;SessionDirectory=$SessionDirectory;Project=$Project}
+    foreach($name in @('Capture','AuthoringDirectory','Dotnet','FixedTick','SdkRoot','DevToolsDirectory','DevTemplateDirectory')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
+    & (Join-Path $PSScriptRoot 'dev-session.ps1') @forward
+    exit $LASTEXITCODE
+}
 $sdk=[IO.Path]::GetFullPath($(if($SdkRoot){$SdkRoot}else{$PSScriptRoot}));$game=[IO.Path]::GetFullPath($Project);$session=[IO.Path]::GetFullPath($SessionDirectory)
 if($SdkRoot -or $DevToolsDirectory -or $DevTemplateDirectory){
     # Checkout-only trial: the shipped SDK always uses its own verified payload.
