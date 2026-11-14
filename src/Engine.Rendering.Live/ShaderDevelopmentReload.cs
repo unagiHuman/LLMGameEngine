@@ -176,9 +176,14 @@ public sealed class ShaderDevelopmentReload : IDisposable
         {
             if (!candidate.Inspect().Any(p => p.Id == passId && p.ShaderCacheKey == prepared.Color.Manifest.CacheKey)) throw new InvalidOperationException("SHADER_DEV_CANDIDATE_MISMATCH");
             var accepted=await renderer.ExportColorPipelineAsync().ConfigureAwait(false);
-            if(!ColorShaderReplacement.Compare(accepted,candidate).Compatible)
+            var comparison=ColorShaderReplacement.Compare(accepted,candidate);
+            if(!comparison.Compatible&&comparison.Code!="COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED")
                 throw new ShaderDevelopmentRejectedException(DiagnoseColorRejection(prepared,accepted,candidate,passId));
-            ticket = await renderer.BeginBackgroundColorShaderAsync(candidate, finiteValidationShaderPath, passId, prepared.Color.Manifest.CacheKey).ConfigureAwait(false);
+            try { ticket = await renderer.BeginBackgroundColorShaderAsync(candidate, finiteValidationShaderPath, passId, prepared.Color.Manifest.CacheKey).ConfigureAwait(false); }
+            catch(RenderContractException error)
+            {
+                throw new ShaderDevelopmentRejectedException(new(error.Code,"Error",error.Message,prepared.File,0,0));
+            }
             await Task.WhenAny(ticket.Ready).ConfigureAwait(false);
             using var sourceLock = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
             if (compiler is null || !compiler.MatchesCurrentSources(prepared.SourceSha256)) throw new InvalidOperationException("SHADER_DEV_SOURCE_CHANGED");

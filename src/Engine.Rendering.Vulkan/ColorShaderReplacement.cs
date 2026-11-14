@@ -22,8 +22,12 @@ public sealed record ColorShaderReplacementResult(bool Supported,bool Applied,st
     public RenderMotionObservation? MotionBefore { get; init; }
     public RenderMotionObservation? MotionAfter { get; init; }
 #if SHADER_DEVELOPMENT_WORKER
-    /// <summary>For an applied replacement, reports whether unchanged History was preserved.</summary>
+    /// <summary>For an applied replacement, reports whether History was preserved, reset, or absent.</summary>
     public string? HistoryDisposition { get; init; }
+    /// <summary>Changed buffer, History and metadata resources installed by a shape replacement.</summary>
+    public string[] RecreatedResources { get; init; } = [];
+    /// <summary>History identities explicitly reset by a shape replacement.</summary>
+    public string[] ResetHistories { get; init; } = [];
 #endif
     /// <summary>The immutable installed bindings, returned by the same owner command as commit.
     /// Rejected/unsupported replacements publish no plan. No native handles or author callbacks.</summary>
@@ -167,6 +171,36 @@ public sealed unsafe partial class ForwardRenderer
         var current=_pipelinePaths?.ColorPipeline;
         if(current is null)return Unsupported("COLOR_SHADER_REPLACEMENT_PLAN_REQUIRED");
         var inspection=ColorShaderReplacement.Compare(current,candidate);
+#if SHADER_DEVELOPMENT_WORKER
+        if(!inspection.Compatible&&inspection.Code=="COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED")
+        {
+            DevelopmentColorShapeInventory shape;
+            try{shape=DevelopmentColorShapeAnalysis.Inspect(current,candidate,(int)_renderWidth,(int)_renderHeight);}
+            catch(RenderContractException error){return Unsupported(error.Code);}
+            var changed=candidate.Passes.Single(p=>p.Id==shape.PassId);
+            if(expectedPassId is not null&&(shape.PassId!=expectedPassId||changed.Shader!.Manifest.CacheKey!=expectedShaderKey))
+                return Unsupported("COLOR_SHADER_REPLACEMENT_EXPECTED_CANDIDATE_MISMATCH",shape.PassId);
+            long began=Stopwatch.GetTimestamp();
+            Pipeline supplied=staged;
+            try
+            {
+                var result=InspectPrivateColorShapeStaging(candidate,finiteShader:finiteValidationShaderPath,commit:true,preparedPipeline:staged);
+                if(result.Applied)staged=default;
+                return new(true,result.Applied,null,shape.PassId,_deviceGeneration,result.PreparationMilliseconds,result.ValidationMilliseconds,result.CommitMilliseconds,result.HostMappedBytes,resources,Resources())
+                {RecreatedResources=result.RecreatedResources,ResetHistories=result.Histories,HistoryDisposition=result.Histories.Length==0?"none":"reset",
+                    ValidatedResources=result.ValidatedResources,ReplayedPasses=result.ReplayedPasses,AcceptedBindingPlan=result.Applied?candidate:null,MotionBefore=motionBefore,MotionAfter=InspectRenderMotion()};
+            }
+            catch(RenderContractException error)
+            {
+                return new(true,false,error.Code,shape.PassId,_deviceGeneration,Stopwatch.GetElapsedTime(began).TotalMilliseconds,0,0,0,resources,Resources())
+                    {MotionBefore=motionBefore,MotionAfter=InspectRenderMotion()};
+            }
+            finally
+            {
+                if(supplied.Handle!=0&&_colorPipelines.TryGetValue(shape.PassId,out var installedPipeline)&&installedPipeline.Handle==supplied.Handle)staged=default;
+            }
+        }
+#endif
         if(!inspection.Compatible)return Unsupported(inspection.Code,inspection.PassId);
         if(expectedPassId is not null && (inspection.PassId!=expectedPassId || inspection.CandidateShaderCacheKey!=expectedShaderKey))
             return Unsupported("COLOR_SHADER_REPLACEMENT_EXPECTED_CANDIDATE_MISMATCH",inspection.PassId);

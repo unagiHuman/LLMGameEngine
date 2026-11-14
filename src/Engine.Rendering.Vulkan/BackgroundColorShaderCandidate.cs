@@ -31,8 +31,14 @@ public sealed unsafe partial class ForwardRenderer
         if (_gpuFrames.Count != 0 || _recordingGpuFrame is not null) throw new RenderContractException("COLOR_SHADER_REPLACEMENT_GPU1_REQUIRED");
         var current = _pipelinePaths?.ColorPipeline ?? throw new RenderContractException("COLOR_SHADER_REPLACEMENT_PLAN_REQUIRED");
         var comparison = ColorShaderReplacement.Compare(current, candidate);
-        if (!comparison.Compatible) throw new RenderContractException(comparison.Code);
-        if (comparison.PassId != expectedPass || comparison.CandidateShaderCacheKey != expectedKey)
+        string? actualPass=comparison.PassId,actualKey=comparison.CandidateShaderCacheKey;
+        if (!comparison.Compatible)
+        {
+            if(comparison.Code!="COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED")throw new RenderContractException(comparison.Code);
+            var shape=DevelopmentColorShapeAnalysis.Inspect(current,candidate,(int)_renderWidth,(int)_renderHeight);
+            actualPass=shape.PassId;actualKey=candidate.Passes.Single(p=>p.Id==actualPass).Shader!.Manifest.CacheKey;
+        }
+        if (actualPass != expectedPass || actualKey != expectedKey)
             throw new RenderContractException("COLOR_SHADER_REPLACEMENT_EXPECTED_CANDIDATE_MISMATCH");
         var pass = candidate.Passes.Single(p => p.Id == expectedPass);
         var asset = pass.Shader!.Asset(); ValidateModuleWorkgroup(asset);

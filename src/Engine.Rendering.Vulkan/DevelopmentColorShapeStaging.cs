@@ -1,22 +1,24 @@
 #if SHADER_DEVELOPMENT_WORKER
 using System.Numerics;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Engine.Rendering;
 using Silk.NET.Vulkan;
 
 namespace Engine.Rendering.Vulkan;
 
-internal sealed record DevelopmentColorShapeStageObservation(string[] Resources,string[] Histories,int DescriptorSets,int CheckedHistoryBuffers,string[] ValidatedResources,
-    ulong LogicalBytes,ForwardNativeResources Before,ForwardNativeResources After);
+internal sealed record DevelopmentColorShapeStageObservation(bool Applied,string[] Resources,string[] RecreatedResources,string[] Histories,int DescriptorSets,int CheckedHistoryBuffers,string[] ValidatedResources,string[] ReplayedPasses,
+    ulong LogicalBytes,long HostMappedBytes,double PreparationMilliseconds,double ValidationMilliseconds,double CommitMilliseconds,ForwardNativeResources Before,ForwardNativeResources After);
 
 public sealed unsafe partial class ForwardRenderer
 {
-    // A preliminary staging probe. It never installs these objects and is not a
-    // candidate proof: no changed shader has been dispatched or accepted here.
-    internal DevelopmentColorShapeStageObservation InspectPrivateColorShapeStaging(ColorPipelinePlan candidate,bool failAfterFirstAllocation=false,string? finiteShader=null)
+    // The public replacement entry is still separate; commit is exercised here on
+    // the GPU owner after the complete private replay and finite validation.
+    internal DevelopmentColorShapeStageObservation InspectPrivateColorShapeStaging(ColorPipelinePlan candidate,bool failAfterFirstAllocation=false,string? finiteShader=null,bool commit=false,Pipeline preparedPipeline=default)
     {
-        Own();var current=_pipelinePaths?.ColorPipeline??throw new RenderContractException("COLOR_SHADER_REPLACEMENT_PLAN_REQUIRED");
+        Own();long began=Stopwatch.GetTimestamp();var current=_pipelinePaths?.ColorPipeline??throw new RenderContractException("COLOR_SHADER_REPLACEMENT_PLAN_REQUIRED");
         var inventory=DevelopmentColorShapeAnalysis.Inspect(current,candidate,(int)_renderWidth,(int)_renderHeight);
+        if(!_pipelineFrameAvailable)throw new RenderContractException("COLOR_SHADER_REPLACEMENT_FRAME_REQUIRED");
         if(_gpuFrames.Count!=0||_recordingGpuFrame is not null||IsDeferred||_usesMotion||UsesTransparentTemporal
             ||candidate.UsesComputeReuse||candidate.UsesComputeGeometry||candidate.UsesMaterialFields||candidate.UsesGenericShadows||candidate.UsesCubes
             ||_transientBufferIds.Count!=0||_neuralModel is not null||UsesFsr1Upscale||UsesNisUpscale)
@@ -31,7 +33,11 @@ public sealed unsafe partial class ForwardRenderer
                 ||(extent.Height+7)/8>properties.Limits.MaxComputeWorkGroupCount[1])throw new RenderContractException("RENDER_BUFFER_DEVICE_LIMIT");
         }
         var before=Resources();var original=_buffers.ToHashSet();var buffers=new Dictionary<string,NativeBuffer>(StringComparer.Ordinal);
-        var upload=new Dictionary<string,NativeBuffer>(StringComparer.Ordinal);DescriptorPool pool=default;int sets=0,checkedHistories=0;ulong bytesStaged=0;string[] validated=[];
+        var upload=new Dictionary<string,NativeBuffer>(StringComparer.Ordinal);DescriptorPool pool=default,finitePool=default;Pipeline newPipeline=default;
+        int sets=0,finiteSetCount=0,checkedHistories=0;ulong bytesStaged=0;string[] validated=[],recreated=[],replayed=[];bool applied=false;
+        long mappedBytes=0;double preparationMs=0,validationMs=0,commitMs=0;
+        var permanentSets=new Dictionary<string,DescriptorSet>(StringComparer.Ordinal);DescriptorSet[] nextFiniteSets=[];
+        var installedBuffers=new HashSet<NativeBuffer>();
         try
         {
             foreach(string resource in inventory.RecreatedBuffers)
@@ -50,7 +56,7 @@ public sealed unsafe partial class ForwardRenderer
                 foreach(string id in new[]{h.Resource,h.NextResource}){buffers.Add(id,ShapeCandidateBuffer(bytes,BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit|BufferUsageFlags.TransferDstBit,BufferMemoryRole.GpuStorage));bytesStaged=checked(bytesStaged+bytes);}
                 if(h.Initial!=Vector4.Zero)
                 {
-                    var seed=ShapeCandidateBuffer(16,BufferUsageFlags.TransferSrcBit);initialValue[0]=h.Initial;ShapeCandidateWrite(seed,MemoryMarshal.AsBytes(initialValue));upload.Add(h.Id,seed);
+                    var seed=ShapeCandidateBuffer(16,BufferUsageFlags.TransferSrcBit);initialValue[0]=h.Initial;ShapeCandidateWrite(seed,MemoryMarshal.AsBytes(initialValue));mappedBytes+=16;upload.Add(h.Id,seed);
                 }
             }
             var candidatePasses=candidate.Passes.ToDictionary(p=>p.Id,StringComparer.Ordinal);
@@ -67,8 +73,9 @@ public sealed unsafe partial class ForwardRenderer
                 var oldStep=_effectSteps.First(s=>s.Custom?.Shader is not null&&ColorUniformId(s.Id)==entry.Key);
                 if(ColorUniformData(oldStep.Custom!).AsSpan().SequenceEqual(entry.Value))continue;
                 var data=MemoryMarshal.AsBytes(entry.Value.AsSpan());var buffer=ShapeCandidateBuffer((ulong)data.Length,BufferUsageFlags.StorageBufferBit);
-                ShapeCandidateWrite(buffer,data);buffers.Add(entry.Key,buffer);bytesStaged=checked(bytesStaged+(ulong)data.Length);
+                ShapeCandidateWrite(buffer,data);mappedBytes+=data.Length;buffers.Add(entry.Key,buffer);bytesStaged=checked(bytesStaged+(ulong)data.Length);
             }
+            recreated=buffers.Keys.Order(StringComparer.Ordinal).ToArray();replayed=steps.Where(s=>s.Mode!=0).Select(s=>s.Id).ToArray();
             uint dispatchCount=checked((uint)steps.Count(s=>s.Mode is not(7 or 9 or 15)));
             uint images=0,extraBuffers=0;
             foreach(var sample in steps.Where(s=>s.Custom?.Shader is not null).SelectMany(s=>s.Custom!.Samples.Values))
@@ -82,7 +89,7 @@ public sealed unsafe partial class ForwardRenderer
             {
                 var layout=_colorDescriptorLayouts.GetValueOrDefault(step.Id,_effectDescriptorLayout);
                 var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=pool,DescriptorSetCount=1,PSetLayouts=&layout};
-                CandidateCheck(_vk.AllocateDescriptorSets(_device,in allocate,out DescriptorSet set),"AllocateShapeStagingSet");Created();sets++;
+                CandidateCheck(_vk.AllocateDescriptorSets(_device,in allocate,out DescriptorSet set),"AllocateShapeStagingSet");Created();sets++;permanentSets.Add(step.Id,set);
                 bool custom=step.Custom?.Shader is not null;
                 var aux=custom?Source(ColorUniformId(step.Id)):_pipelineUi!;
                 var secondary=Source(custom?step.Custom!.AuxiliaryInput??step.Input:_neuralRgbSource);
@@ -120,27 +127,109 @@ public sealed unsafe partial class ForwardRenderer
                     FiniteValidationBarrier(source,PipelineStageFlags.AllCommandsBit,PipelineStageFlags.TransferBit,AccessFlags.MemoryWriteBit|AccessFlags.MemoryReadBit,AccessFlags.TransferReadBit);
                     var copy=new BufferCopy(0,0,source.Bytes);_vk.CmdCopyBuffer(_command,source.Handle,readback.Handle,1,in copy);
                     FiniteValidationBarrier(readback,PipelineStageFlags.TransferBit,PipelineStageFlags.HostBit,AccessFlags.TransferWriteBit,AccessFlags.HostReadBit);Submit();
-                    byte[] data=ShapeCandidateRead(readback,checked((int)source.Bytes));
+                    byte[] data=ShapeCandidateRead(readback,checked((int)source.Bytes));mappedBytes=checked(mappedBytes+(long)source.Bytes);
                     for(int offset=0;offset<data.Length;offset+=16)
                         if(!data.AsSpan(offset,16).SequenceEqual(expected))throw new RenderContractException("COLOR_SHADER_SHAPE_HISTORY_INITIALIZATION");
                     checkedHistories++;
                 }
             }
-            if(finiteShader is not null)validated=ValidatePrivateShapeReplay(candidate,inventory,steps,buffers,finiteShader);
+            preparationMs=Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+            if(finiteShader is not null)
+            {
+                long validateStarted=Stopwatch.GetTimestamp();
+                validated=ValidatePrivateShapeReplay(candidate,inventory,steps,buffers,finiteShader,preparedPipeline);
+                validationMs=Stopwatch.GetElapsedTime(validateStarted).TotalMilliseconds;mappedBytes+=checked((long)FiniteValidationFlagBytes);
+            }
+            if(commit)
+            {
+                long commitStarted=Stopwatch.GetTimestamp();
+                if(finiteShader is null)throw new RenderContractException("COLOR_SHADER_REPLACEMENT_FINITE_VALIDATOR_REQUIRED");
+                string[] ids=FiniteOutputIds();
+                if(!_finiteValidationOutputs.SequenceEqual(ids,StringComparer.Ordinal))throw new RenderContractException("PIPELINE_FINITE_VALIDATION_CONFIGURATION_CHANGED");
+                var size=new DescriptorPoolSize(DescriptorType.StorageBuffer,checked((uint)ids.Length*2));
+                var finiteInfo=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=(uint)ids.Length,PoolSizeCount=1,PPoolSizes=&size};
+                var finiteStatus=CreateBudgetDescriptorPool(_device,in finiteInfo,null,out var madeFinite);CandidateCheck(finiteStatus,"CreateShapeCommittedFinitePool");finitePool=madeFinite;Created();
+                nextFiniteSets=new DescriptorSet[ids.Length];
+                for(int i=0;i<ids.Length;i++)
+                {
+                    var layout=_finiteValidationDescriptorLayout;var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=finitePool,DescriptorSetCount=1,PSetLayouts=&layout};
+                    CandidateCheck(_vk.AllocateDescriptorSets(_device,in allocate,out DescriptorSet set),"AllocateShapeCommittedFiniteSet");Created();finiteSetCount++;nextFiniteSets[i]=set;
+                    WriteReplacementFiniteDescriptors(set,buffers.GetValueOrDefault(ids[i])??_pipelineBuffers[ids[i]],_finiteValidationFlag!);
+                }
+                var changed=candidate.Passes.Single(p=>p.Id==inventory.PassId);var asset=changed.Shader!.Asset();ValidateModuleWorkgroup(asset);
+                if(preparedPipeline.Handle!=0)newPipeline=preparedPipeline;
+                else {var created=CreateBackgroundColorPipeline(asset,_colorLayouts.GetValueOrDefault(inventory.PassId,_effectLayout));
+                    newPipeline=created.Pipeline;CandidateCheck(created.Status,created.Operation);}
+                CompiledRenderGraph? Graph(CompiledRenderGraph? graph)=>graph is null?null:graph with{Passes=graph.Passes.Select(p=>p.Id==inventory.PassId?p with{ShaderSha256=changed.Shader.Manifest.BinarySha256}:p).ToArray()};
+                var normalGraph=Graph(_pipelineGraph);var diagnosticGraph=Graph(_pipelineDiagnosticGraph);var gpuGraph=Graph(_pipelineGpuGraph);
+                var nextPaths=_pipelinePaths! with{ColorPipeline=candidate};
+                if(permanentSets.Count!=_effectSets.Count||permanentSets.Keys.Any(id=>!_effectSets.ContainsKey(id))
+                    ||buffers.Keys.Any(id=>!_pipelineBuffers.ContainsKey(id)))throw new RenderContractException("COLOR_SHADER_SHAPE_COMMIT_STRUCTURE");
+                var oldBindings=buffers.ToDictionary(p=>p.Key,p=>_pipelineBuffers[p.Key],StringComparer.Ordinal);
+                var oldBuffers=oldBindings.Values.Distinct().ToArray();
+                foreach(var buffer in buffers.Values)installedBuffers.Add(buffer);
+                var previousPool=_effectPool;int previousSets=_effectSets.Count;
+                var previousEffectSets=_effectSets.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
+                var previousFinitePool=_finiteValidationPool;var previousFiniteSetArray=_finiteValidationSets;int previousFiniteSets=previousFiniteSetArray.Length;
+                var previousPipeline=_colorPipelines[inventory.PassId];
+                var previousSteps=_effectSteps.ToArray();var previousPaths=_pipelinePaths;var previousGraph=_pipelineGraph;
+                var previousDiagnosticGraph=_pipelineDiagnosticGraph;var previousGpuGraph=_pipelineGpuGraph;
+                var previousHistories=candidate.Histories.Select(h=>(h.Id,Definition:_colorHistories[h.Id],Receipt:_historyReceipts[h.Id],
+                    Valid:_historyReceipts[h.Id].Valid,Frames:_historyReceipts[h.Id].Frames,Generation:_historyReceipts[h.Id].Generation,
+                    Reason:_historyReceipts[h.Id].Reason,Completed:_completedHistoryBuffers[h.Id])).ToArray();
+                bool previousHistoryValid=_historyValid;long previousHistoryFrames=_historyFrames,previousHistoryGeneration=_historyGeneration;
+                string previousHistoryReason=_historyResetReason;
+                Wait(); // No accepted handle is changed before the completed frame fence.
+                try
+                {
+                    foreach(var item in buffers)_pipelineBuffers[item.Key]=item.Value;
+                    foreach(var item in permanentSets)_effectSets[item.Key]=item.Value;
+                    _effectPool=pool;_finiteValidationPool=finitePool;_finiteValidationSets=nextFiniteSets;
+                    for(int i=0;i<steps.Length;i++)_effectSteps[i]=steps[i];
+                    _colorPipelines[inventory.PassId]=newPipeline;
+                    _pipelinePaths=nextPaths;_pipelineGraph=normalGraph;_pipelineDiagnosticGraph=diagnosticGraph;_pipelineGpuGraph=gpuGraph;
+                    foreach(var h in candidate.Histories)
+                    {
+                        _colorHistories[h.Id]=h;var receipt=_historyReceipts[h.Id];receipt.Valid=false;receipt.Frames=0;receipt.Generation++;receipt.Reason="shape-change";
+                        _completedHistoryBuffers[h.Id]=(_pipelineBuffers[h.Resource],_pipelineBuffers[h.NextResource]);
+                    }
+                    if(candidate.Histories.Count>0){_historyValid=false;_historyFrames=0;_historyGeneration++;_historyResetReason="shape-change";}
+                }
+                catch
+                {
+                    foreach(var item in oldBindings)_pipelineBuffers[item.Key]=item.Value;
+                    foreach(var item in previousEffectSets)_effectSets[item.Key]=item.Value;
+                    _effectPool=previousPool;_finiteValidationPool=previousFinitePool;_finiteValidationSets=previousFiniteSetArray;
+                    for(int i=0;i<previousSteps.Length;i++)_effectSteps[i]=previousSteps[i];
+                    _colorPipelines[inventory.PassId]=previousPipeline;_pipelinePaths=previousPaths;
+                    _pipelineGraph=previousGraph;_pipelineDiagnosticGraph=previousDiagnosticGraph;_pipelineGpuGraph=previousGpuGraph;
+                    foreach(var h in previousHistories){_colorHistories[h.Id]=h.Definition;h.Receipt.Valid=h.Valid;h.Receipt.Frames=h.Frames;h.Receipt.Generation=h.Generation;h.Receipt.Reason=h.Reason;_completedHistoryBuffers[h.Id]=h.Completed;}
+                    _historyValid=previousHistoryValid;_historyFrames=previousHistoryFrames;_historyGeneration=previousHistoryGeneration;_historyResetReason=previousHistoryReason;
+                    throw;
+                }
+                applied=true;pool=default;finitePool=default;newPipeline=default;
+                ClearScheduledTemporal();ResetTransparentCamera();_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;_pipelineFrameAvailable=false;
+                _lastFiniteValidation=null;_pipelineTensorReadbackObservation=null;_directionalShadowComposition=null;
+                if(previousPool.Handle!=0){_vk.DestroyDescriptorPool(_device,previousPool,null);Destroyed();for(int i=0;i<previousSets;i++)Destroyed();}
+                if(previousFinitePool.Handle!=0){_vk.DestroyDescriptorPool(_device,previousFinitePool,null);Destroyed();for(int i=0;i<previousFiniteSets;i++)Destroyed();}
+                FreePipeline(previousPipeline);foreach(var old in oldBuffers)Free(old);commitMs=Stopwatch.GetElapsedTime(commitStarted).TotalMilliseconds;
+            }
         }
         finally
         {
             if(!_poisoned)
             {
                 if(pool.Handle!=0){_vk.DestroyDescriptorPool(_device,pool,null);Destroyed();for(int i=0;i<sets;i++)Destroyed();}
-                foreach(var buffer in _buffers.Where(b=>!original.Contains(b)).ToArray())Free(buffer);
+                if(finitePool.Handle!=0){_vk.DestroyDescriptorPool(_device,finitePool,null);Destroyed();for(int i=0;i<finiteSetCount;i++)Destroyed();}
+                if(newPipeline.Handle!=0&&newPipeline.Handle!=preparedPipeline.Handle)FreePipeline(newPipeline);
+                foreach(var buffer in _buffers.Where(b=>!original.Contains(b)&&(!applied||!installedBuffers.Contains(b))).ToArray())Free(buffer);
             }
         }
-        return new(inventory.RecreatedBuffers,inventory.ResetHistories,sets,checkedHistories,validated,bytesStaged,before,Resources());
+        return new(applied,inventory.RecreatedBuffers,recreated,inventory.ResetHistories,sets,checkedHistories,validated,replayed,bytesStaged,mappedBytes,preparationMs,validationMs,commitMs,before,Resources());
     }
 
     private string[] ValidatePrivateShapeReplay(ColorPipelinePlan candidate,DevelopmentColorShapeInventory inventory,
-        EffectStep[] steps,Dictionary<string,NativeBuffer> staged,string validator)
+        EffectStep[] steps,Dictionary<string,NativeBuffer> staged,string validator,Pipeline preparedPipeline)
     {
         if(_finiteValidationPipeline.Handle==0||_finiteValidationDescriptorLayout.Handle==0)
             throw new RenderContractException("COLOR_SHADER_REPLACEMENT_FINITE_VALIDATOR_REQUIRED");
@@ -178,7 +267,7 @@ public sealed unsafe partial class ForwardRenderer
         var sizes=stackalloc DescriptorPoolSize[2]{new(DescriptorType.SampledImage,checked(dispatch+extraImages)),
             new(DescriptorType.StorageBuffer,checked(dispatch*4+extraBuffers+(uint)ids.Length*2))};
         var poolInfo=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=checked(dispatch+(uint)ids.Length),PoolSizeCount=2,PPoolSizes=sizes};
-        DescriptorPool pool=default;Pipeline pipeline=default;int allocated=0;
+        DescriptorPool pool=default;Pipeline pipeline=default;int allocated=0;bool ownsPipeline=false;
         try
         {
             var status=CreateBudgetDescriptorPool(_device,in poolInfo,null,out var made);CandidateCheck(status,"CreateShapeProofPool");pool=made;Created();
@@ -203,8 +292,9 @@ public sealed unsafe partial class ForwardRenderer
                 WriteReplacementFiniteDescriptors(set,Source(ids[i]),flag);
             }
             var changed=candidate.Passes.Single(p=>p.Id==inventory.PassId);var asset=changed.Shader!.Asset();ValidateModuleWorkgroup(asset);
-            var compiled=CreateBackgroundColorPipeline(asset,_colorLayouts.GetValueOrDefault(inventory.PassId,_effectLayout));
-            pipeline=compiled.Pipeline;CandidateCheck(compiled.Status,compiled.Operation);
+            if(preparedPipeline.Handle!=0)pipeline=preparedPipeline;
+            else{var compiled=CreateBackgroundColorPipeline(asset,_colorLayouts.GetValueOrDefault(inventory.PassId,_effectLayout));
+                pipeline=compiled.Pipeline;ownsPipeline=true;CandidateCheck(compiled.Status,compiled.Operation);}
             Wait();Begin();
             foreach(var metadata in staged.Where(p=>_colorUniformIds.Contains(p.Key)))
                 FiniteValidationBarrier(metadata.Value,PipelineStageFlags.HostBit,PipelineStageFlags.ComputeShaderBit,AccessFlags.HostWriteBit,AccessFlags.ShaderReadBit);
@@ -269,7 +359,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             if(!_poisoned)
             {
-                if(pipeline.Handle!=0)FreePipeline(pipeline);
+                if(ownsPipeline&&pipeline.Handle!=0)FreePipeline(pipeline);
                 if(pool.Handle!=0){_vk.DestroyDescriptorPool(_device,pool,null);Destroyed();for(int i=0;i<allocated;i++)Destroyed();}
             }
         }

@@ -272,13 +272,66 @@ internal static class ShaderDevelopmentGpuChecks
                 badService.Ready.GetAwaiter().GetResult();var badPrepared=badService.RequestAsync(badFile).GetAwaiter().GetResult();
                 Check(report,badPrepared.Prepared&&badPrepared.Color is not null,"nonfinite shape candidate prepared");
                 var beforeBad=sampledShapeRenderer.Resources();bool badRejected=false;
-                try{sampledShapeRenderer.InspectPrivateColorShapeStaging(SampledShapePlan(badPrepared.Color!,32,16),finiteShader:validator);}
-                catch(RenderContractException error)when(error.Code.StartsWith("COLOR_SHADER_REPLACEMENT_NONFINITE:",StringComparison.Ordinal)){badRejected=true;}
+                var badResult=sampledShapeRenderer.TryReplaceColorShader(SampledShapePlan(badPrepared.Color!,32,16),validator);
+                badRejected=!badResult.Applied&&badResult.Code?.StartsWith("COLOR_SHADER_REPLACEMENT_NONFINITE:",StringComparison.Ordinal)==true;
                 var afterBad=sampledShapeRenderer.Resources();
                 Check(report,badRejected&&!afterBad.Poisoned&&beforeBad.Live==afterBad.Live&&beforeBad.AllocationBytes==afterBad.AllocationBytes
                     &&stableHistory.SequenceEqual(sampledShapeRenderer.InspectColorHistory())
                     &&stableHistoryPixels.AsSpan().SequenceEqual(sampledShapeRenderer.ReadColorHistory("sample-shape-history")),"nonfinite shape proof reclaims staging and retains History");
                 Check(report,stablePixels.AsSpan().SequenceEqual(sampledShapeRenderer.CaptureComposition(frame,"scene").ColorRgba),"sampled private replay retains accepted descriptors and drawing");
+            }
+            foreach(var change in new[]{(Seed:32,History:16),(Seed:16,History:32)})
+            {
+                var oldPlan=SampledShapePlan(sampledFirst.Color!,16,16);var candidatePlan=SampledShapePlan(sampledNext.Color!,change.Seed,change.History);
+                using var owner=ForwardRenderer.CreatePipeline(paths,settings,effects with{ColorPipeline=oldPlan});
+                owner.CaptureComposition(frame,"scene");owner.CaptureComposition(frame,"scene");owner.ValidatePipelineFiniteOutputs(validator);
+                var oldState=owner.InspectColorHistory();
+                var ticket=owner.BeginBackgroundColorShader(candidatePlan,validator,"user-sample-shape-color",sampledNext.Color!.Manifest.CacheKey);
+                ticket.Ready.GetAwaiter().GetResult();var installed=owner.FinishBackgroundColorShader(ticket);
+                var reset=owner.InspectColorHistory();
+                Check(report,installed.Applied&&installed.HistoryDisposition=="reset"&&installed.ResetHistories.SequenceEqual(["sample-shape-history"])
+                    &&installed.RecreatedResources.Contains("user-history-read-sample-shape-history")&&reset.Length==1&&!reset[0].Valid&&reset[0].Frames==0
+                    &&reset[0].Generation==oldState[0].Generation+1&&reset[0].ResetReason=="shape-change"
+                    &&reset[0].Width==change.History&&reset[0].Height==change.History,"shape commit resets History after validation");
+                var actual=owner.CaptureComposition(frame,"scene").ColorRgba;owner.ValidatePipelineFiniteOutputs(validator);
+                using var coldShape=ForwardRenderer.CreatePipeline(paths,settings,effects with{ColorPipeline=candidatePlan});
+                var expected=coldShape.CaptureComposition(frame,"scene").ColorRgba;
+                Check(report,actual.AsSpan().SequenceEqual(expected),"shape commit first image matches cold candidate");
+                coldShape.Dispose();var coldResources=coldShape.Resources();owner.Dispose();var ownerResources=owner.Resources();
+                Check(report,coldResources.Live==0&&coldResources.AllocationBytes==0&&ownerResources.Live==0&&ownerResources.AllocationBytes==0,
+                    "shape commit and cold renderer release all resources");
+            }
+            using(var threadedShape=host.CreateRendererAsync(new RenderThreadRendererDescriptor(paths,settings,effects with{ColorPipeline=SampledShapePlan(sampledFirst.Color!,16,16)})).GetAwaiter().GetResult())
+            {
+                threadedShape.CaptureCompositionAsync(frame,"scene").GetAwaiter().GetResult();
+                threadedShape.ValidatePipelineFiniteOutputsAsync(validator).GetAwaiter().GetResult();
+                var serviceCandidate=SampledShapePlan(sampledNext.Color!,32,16);
+                var serviceResult=sampledService.ApplyColorBackgroundAsync(sampledNext,threadedShape,serviceCandidate,"user-sample-shape-color",validator).GetAwaiter().GetResult();
+                Check(report,serviceResult.Applied&&serviceResult.HistoryDisposition=="reset"&&serviceResult.ResetHistories.SequenceEqual(["sample-shape-history"]),
+                    "development service commits shape change and reports reset");
+                var servicePixels=threadedShape.CaptureCompositionAsync(frame,"scene").GetAwaiter().GetResult().ColorRgba;
+                using var coldService=ForwardRenderer.CreatePipeline(paths,settings,effects with{ColorPipeline=serviceCandidate});
+                Check(report,servicePixels.AsSpan().SequenceEqual(coldService.CaptureComposition(frame,"scene").ColorRgba),"development service shape image matches cold candidate");
+            }
+            using(var cycleOwner=ForwardRenderer.CreatePipeline(paths,settings,effects with{ColorPipeline=SampledShapePlan(sampledFirst.Color!,16,16)}))
+            {
+                cycleOwner.CaptureComposition(frame,"scene");cycleOwner.ValidatePipelineFiniteOutputs(validator);
+                var shapeCycles=new List<(int Cycle,long Live,long Bytes)>();
+                for(int i=1;i<=20;i++)
+                {
+                    bool odd=i%2!=0;var package=odd?sampledNext.Color!:sampledFirst.Color!;
+                    var cyclePlan=SampledShapePlan(package,odd?32:16,odd?16:32);
+                    var cycleTicket=cycleOwner.BeginBackgroundColorShader(cyclePlan,validator,"user-sample-shape-color",package.Manifest.CacheKey);
+                    cycleTicket.Ready.GetAwaiter().GetResult();var cycleResult=cycleOwner.FinishBackgroundColorShader(cycleTicket);
+                    if(!cycleResult.Applied||cycleResult.HistoryDisposition!="reset")throw new InvalidOperationException("shape cycle failed: "+cycleResult.Code);
+                    cycleOwner.CaptureComposition(frame,"scene");cycleOwner.ValidatePipelineFiniteOutputs(validator);
+                    var memory=cycleOwner.Resources();shapeCycles.Add((i,memory.Live,memory.AllocationBytes));
+                }
+                File.WriteAllLines(Path.Combine(output,"shape-cycle-resources.txt"),shapeCycles.Select(s=>$"cycle={s.Cycle} live={s.Live} allocationBytes={s.Bytes}"));
+                Check(report,shapeCycles.GroupBy(s=>s.Cycle%2).All(g=>g.Select(s=>(s.Live,s.Bytes)).Distinct().Count()==1),
+                    "twenty alternating shape swaps retain stable GPU resources for each shape");
+                cycleOwner.Dispose();var released=cycleOwner.Resources();
+                Check(report,released.Live==0&&released.AllocationBytes==0,"shape cycle releases all GPU resources");
             }
             var acceptedSampled = sampledRenderer.ExportColorPipelineAsync().GetAwaiter().GetResult();
             var sampledCandidate = ColorShaderReplacement.CreateCandidate(acceptedSampled, sampledId, sampledNext.Color!);
