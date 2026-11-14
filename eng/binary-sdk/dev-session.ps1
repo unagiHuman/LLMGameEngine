@@ -25,7 +25,7 @@ if($Action -ceq 'start') {
     $null=[IO.Directory]::CreateDirectory($control)
     $reservation=[IO.File]::Open((Join-Path $control 'reservation'),[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None);$reservation.Dispose()
     $args=@('-NoProfile','-File',$PSCommandPath,'-Action','serve','-SessionDirectory',$session,'-Project',[IO.Path]::GetFullPath($Project))
-    foreach($name in @('AuthoringDirectory','Dotnet','SdkRoot','DevToolsDirectory','DevTemplateDirectory')){if($PSBoundParameters.ContainsKey($name) -and (Get-Variable -Name $name -ValueOnly)){$args+=@('-'+$name,(Get-Variable -Name $name -ValueOnly))}}
+    foreach($name in @('AuthoringDirectory','Dotnet','SdkRoot','DevToolsDirectory','DevTemplateDirectory')){if($PSBoundParameters.ContainsKey($name) -and (Get-Variable -Name $name -ValueOnly)){$args+=@(('-'+$name),(Get-Variable -Name $name -ValueOnly))}}
     if($null -ne $FixedTick){$args+=@('-FixedTick',$FixedTick.ToString())}
     if($Watch){$args+='-Watch'}
     $process=Start-Process -FilePath (Get-Command pwsh -CommandType Application).Source -ArgumentList @($args | ForEach-Object { '"'+($_ -replace '"','\"')+'"' }) -WindowStyle Hidden -PassThru
