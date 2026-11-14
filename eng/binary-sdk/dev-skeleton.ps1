@@ -60,7 +60,7 @@ function Invoke-ResidentBuild([string]$product,[bool]$hot){
         $start.Environment['DOTNET_ROOT']=[IO.Path]::GetDirectoryName($dotnetPath)
         $start.Environment['DOTNET_ROOT_X64']=[IO.Path]::GetDirectoryName($dotnetPath)
         $null=$start.ArgumentList.Add($serverDll);$null=$start.ArgumentList.Add($sdkDirectory)
-        $script:buildServer=[Diagnostics.Process]::Start($start)
+        $serverStart=[Diagnostics.Stopwatch]::GetTimestamp();$script:buildServer=[Diagnostics.Process]::Start($start);Write-DevTiming 'build-server-start-process' $serverStart
         Write-Host ("GAME_DEV_BUILD_SERVER_STARTED: pid="+$script:buildServer.Id)
     }
     $id=[guid]::NewGuid().ToString('N')
@@ -125,10 +125,11 @@ function Build-Candidate([bool]$hot=$false) {
     }
     return $product
 }
-function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false){
+function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool]$prewarm=$false){
     $control=New-DevPath 'control';$output=New-DevPath 'run';$null=New-Item -ItemType Directory -Path $control
     $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$Dotnet;$start.UseShellExecute=$false;$start.WorkingDirectory=$product
     $start.Environment['SKELETON_DEV_PIPELINE_CACHE']=Join-Path $game '.cache/dev-pipeline'
+    if($prewarm){if(-not $hot){throw 'GAME_DEV_PREWARM_REQUIRES_HOT_HOST'};$start.Environment['SKELETON_DEV_PREWARM']='1'}
     $tick=if($null -eq $FixedTick){'-1'}else{$FixedTick.ToString()}
     foreach($a in @((Join-Path $product ($manifest.gameName+'.dll')),'--dev-host',(Join-Path $sdk 'shaders'),$output,$control,$(if($state){$state}else{'-'}),$tick)){$null=$start.ArgumentList.Add($a)}
     if($hot){
@@ -140,6 +141,15 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false){
     }
     $timing=[Diagnostics.Stopwatch]::GetTimestamp();$process=[Diagnostics.Process]::Start($start);Write-DevTiming 'start-process' $timing
     return @{process=$process;control=$control;output=$output;product=$product;hot=$hot}
+}
+function Wait-Prepared($hostInfo){
+    $timing=[Diagnostics.Stopwatch]::GetTimestamp();$clock=[Diagnostics.Stopwatch]::StartNew();$ready=Join-Path $hostInfo.control 'prepared.txt';$failure=Join-Path $hostInfo.control 'failure.txt'
+    while(-not [IO.File]::Exists($ready)){
+        if([IO.File]::Exists($failure)){throw (Invoke-ControlIo {[IO.File]::ReadAllText($failure)})}
+        if($hostInfo.process.HasExited){throw "GAME_DEV_CANDIDATE_FAILED: process exited $($hostInfo.process.ExitCode) before preparation."}
+        if($clock.Elapsed.TotalSeconds -gt 90){throw 'GAME_DEV_CANDIDATE_TIMEOUT: preparation was not observed.'};Start-Sleep -Milliseconds 5
+    }
+    Write-DevTiming 'wait-prepared' $timing
 }
 function Invoke-ControlIo([scriptblock]$Operation){
     $clock=[Diagnostics.Stopwatch]::StartNew()
@@ -160,7 +170,7 @@ function Wait-Ready($hostInfo){
     while(-not [IO.File]::Exists($ready)){
         if([IO.File]::Exists($failure)){throw (Invoke-ControlIo {[IO.File]::ReadAllText($failure)})}
         if($hostInfo.process.HasExited){throw "GAME_DEV_CANDIDATE_FAILED: process exited $($hostInfo.process.ExitCode) before Present."}
-        if($clock.Elapsed.TotalSeconds -gt 90){throw 'GAME_DEV_CANDIDATE_TIMEOUT: first Present was not observed.'};Start-Sleep -Milliseconds 50
+        if($clock.Elapsed.TotalSeconds -gt 90){throw 'GAME_DEV_CANDIDATE_TIMEOUT: first Present was not observed.'};Start-Sleep -Milliseconds 5
     }
     Write-DevTiming 'wait-first-present-receipt' $timing
 }
@@ -173,7 +183,7 @@ function Send-Host($hostInfo,[string]$command,[switch]$AsJson){
     $clock=[Diagnostics.Stopwatch]::StartNew()
     while(-not [IO.File]::Exists($response)){
         if($hostInfo.process.HasExited){throw 'GAME_DEV_HOST_EXITED'}
-        if($clock.Elapsed.TotalSeconds -gt 90){throw "GAME_DEV_COMMAND_TIMEOUT: $command"};Start-Sleep -Milliseconds 50
+        if($clock.Elapsed.TotalSeconds -gt 90){throw "GAME_DEV_COMMAND_TIMEOUT: $command"};Start-Sleep -Milliseconds 5
     }
     $answer=Invoke-ControlIo {[IO.File]::ReadAllText($response)}
     if($AsJson){if($answer.StartsWith('ERROR ')){throw "GAME_DEV_HOST_REJECTED: $answer"};return ($answer|ConvertFrom-Json)}
@@ -183,6 +193,14 @@ function Stop-Host($hostInfo){
     if(-not $hostInfo -or $hostInfo.process.HasExited){return}
     try{Send-Host $hostInfo 'stop'}catch{Write-Warning $_.Exception.Message}
     if(-not $hostInfo.process.WaitForExit(30000)){$hostInfo.process.Kill();$hostInfo.process.WaitForExit()}
+}
+function Wait-HandoffTestGate {
+    $requested=$env:SKELETON_DEV_HANDOFF_TEST_GATE
+    if(-not $requested){return}
+    $gate=[IO.Path]::GetFullPath($requested);$prefix=[IO.Path]::TrimEndingDirectorySeparator($session)+[IO.Path]::DirectorySeparatorChar
+    if(-not $gate.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){throw 'GAME_DEV_TEST_GATE_PATH'}
+    [IO.File]::WriteAllText($gate+'.ready','ready');$clock=[Diagnostics.Stopwatch]::StartNew()
+    while(-not [IO.File]::Exists($gate+'.release')){if($clock.Elapsed.TotalSeconds -gt 15){throw 'GAME_DEV_TEST_GATE_TIMEOUT'};Start-Sleep -Milliseconds 1}
 }
 try{
     $initial=Get-Inputs;$lock='packages.binary-coreclr.lock.json';$lockMissing=-not $initial.ContainsKey($lock)
@@ -198,10 +216,10 @@ try{
     }
     if(@(Changed $accepted (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
     Send-Host $script:active 'resume'
-    Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.ppm"}, {"command":"reset","capture":"absolute.ppm"}, {"command":"resize","width":800,"height":600}, or {"command":"stop"}.'
+    Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.ppm"}, {"command":"reset","capture":"absolute.ppm"}, {"command":"resize","width":800,"height":600}, {"command":"present-mode","mode":"Fifo"}, or {"command":"stop"}.'
     $recovered=$false
     while($null -ne ($line=[Console]::ReadLine())){
-        $candidate=$null;$paused=$false;$attemptClock=[Diagnostics.Stopwatch]::StartNew();$attemptTier=if($script:active.hot){1}else{3}
+        $candidate=$null;$paused=$false;$candidateWasShown=$false;$attemptClock=[Diagnostics.Stopwatch]::StartNew();$attemptTier=if($script:active.hot){1}else{3}
         try{
             $command=$line|ConvertFrom-Json
             $recoveryPath=Join-Path $script:active.control 'recovery.json'
@@ -229,6 +247,12 @@ try{
                 Send-Host $script:active ("resize $width $height")
                 $actual=(Get-Content -LiteralPath (Join-Path $script:active.control 'window-size.txt') -Raw).Trim().Split(' ')
                 Write-Host ('GAME_DEV_RESULT '+(@{mode='resize';pid=$script:active.process.Id;width=[int]$actual[0];height=[int]$actual[1]}|ConvertTo-Json -Compress));continue
+            }
+            if($command.command -ceq 'present-mode'){
+                if([string]$command.mode -cnotin @('Fifo','Mailbox','Immediate')){throw 'GAME_DEV_PRESENT_MODE: use Fifo, Mailbox or Immediate.'}
+                Send-Host $script:active ("present-mode "+[string]$command.mode)
+                $actual=(Get-Content -LiteralPath (Join-Path $script:active.control 'present-mode.txt') -Raw).Trim()
+                Write-Host ('GAME_DEV_RESULT '+(@{mode='present-mode';pid=$script:active.process.Id;presentMode=$actual}|ConvertTo-Json -Compress));continue
             }
             if($command.command -ceq 'inspect'){
                 $paused=$true;Send-Host $script:active 'snapshot'
@@ -271,14 +295,45 @@ try{
             }
             $attemptTier=3
             if($changed.Count){Write-Host ('GAME_DEV_REBUILD_REQUIRED: changed inputs '+(($changed|Select-Object -First 8) -join ', ')+'; building a candidate.')}
-            $product=Build-Candidate $false;$checked=Get-Inputs;if(@(Changed $next $checked).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
-            $paused=$true;Send-Host $script:active 'snapshot'
-            $state=if($command.command -ceq 'reset'){$null}else{Join-Path $script:active.control 'state.bin'}
-            $candidate=Start-Candidate $product $state;Wait-Ready $candidate
+            $canPrewarm=$script:active.hot -and [IO.File]::ReadAllText($program).Contains('case "handoff-show"')
+            $product=Build-Candidate $canPrewarm;$checked=Get-Inputs;if(@(Changed $next $checked).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
+            if($canPrewarm){
+                # Keep the accepted process drawing while the new process creates
+                # its own device, window and swapchain and exercises a frame.
+                $candidate=Start-Candidate $product $null $true $true;Wait-Prepared $candidate
+                if($command.command -ceq 'reset'){Send-Host $candidate 'prepare-frame'}else{
+                    Send-Host $script:active 'preview-snapshot'
+                    [IO.File]::WriteAllText((Join-Path $candidate.control 'preview-state-path.txt'),(Join-Path $script:active.control 'preview-state.bin'))
+                    Send-Host $candidate 'prepare-load'
+                }
+                if(@(Changed $checked (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED: candidate was not adopted; retry with stable inputs.'}
+                $paused=$true;Send-Host $script:active 'snapshot'
+                if($command.command -cne 'reset'){
+                    [IO.File]::WriteAllText((Join-Path $candidate.control 'preview-state-path.txt'),(Join-Path $script:active.control 'state.bin'))
+                    Send-Host $candidate 'prepare-load'
+                }
+                $oldWindow=(Get-Content -LiteralPath (Join-Path $script:active.control 'window-handle.txt') -Raw).Trim()
+                $newWindow=(Get-Content -LiteralPath (Join-Path $candidate.control 'window-handle.txt') -Raw).Trim()
+                [IO.File]::WriteAllText((Join-Path $candidate.control 'handoff-window.txt'),$oldWindow)
+                Send-Host $candidate 'handoff-show';$candidateWasShown=$true
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'handoff-window.txt'),$newWindow)
+                Send-Host $script:active 'handoff-focus'
+                Wait-HandoffTestGate
+                Send-Host $script:active 'input-export'
+                [IO.File]::WriteAllText((Join-Path $candidate.control 'input-transfer-path.txt'),(Join-Path $script:active.control 'input-transfer.bin'))
+                if($command.command -ceq 'reset'){[IO.File]::WriteAllText((Join-Path $candidate.control 'input-transfer-reset.txt'),'reset')}
+                Send-Host $candidate 'input-import'
+                if(@(Changed $checked (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED: candidate was not adopted; retry with stable inputs.'}
+                Send-Host $candidate 'resume';Wait-Ready $candidate
+            }else{
+                $paused=$true;Send-Host $script:active 'snapshot'
+                $state=if($command.command -ceq 'reset'){$null}else{Join-Path $script:active.control 'state.bin'}
+                $candidate=Start-Candidate $product $state;Wait-Ready $candidate
+            }
             [IO.File]::WriteAllText((Join-Path $candidate.control 'capture-path.txt'),$capture);Send-Host $candidate 'capture'
             if(@(Changed $checked (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED: candidate was not adopted; retry with stable inputs.'}
             if($candidate.process.HasExited){throw 'GAME_DEV_CANDIDATE_FAILED: candidate exited after capture; accepted process remains active.'}
-            Send-Host $candidate 'resume'
+            if(-not $canPrewarm){Send-Host $candidate 'resume'}
             if($candidate.process.HasExited){throw 'GAME_DEV_CANDIDATE_FAILED: candidate exited while resuming; accepted process remains active.'}
             if(@(Changed $checked (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED: candidate was not adopted; retry with stable inputs.'}
             $old=$script:active;Stop-Host $old
@@ -287,7 +342,16 @@ try{
             if($old.process.ExitCode -ne 0){Write-Warning "GAME_DEV_RETIRE_FAILED: old process exited $($old.process.ExitCode); inspect resource cleanup."}
             Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';pid=$script:active.process.Id;retiredPid=$old.process.Id;retiredExitCode=$old.process.ExitCode;capture=$capture}|ConvertTo-Json -Compress))
         }catch{
-            if($candidate){Stop-Host $candidate}
+            if($candidate){
+                if($candidateWasShown -and -not $candidate.process.HasExited -and $script:active -and -not $script:active.process.HasExited){
+                    try{
+                        Send-Host $candidate 'snapshot'
+                        $oldWindow=(Get-Content -LiteralPath (Join-Path $script:active.control 'window-handle.txt') -Raw).Trim()
+                        [IO.File]::WriteAllText((Join-Path $candidate.control 'handoff-window.txt'),$oldWindow);Send-Host $candidate 'handoff-focus'
+                    }catch{Write-Warning $_.Exception.Message}
+                }
+                Stop-Host $candidate
+            }
             if($paused -and $script:active -and -not $script:active.process.HasExited){try{Send-Host $script:active 'resume'}catch{Write-Warning $_.Exception.Message}}
             $message=$_.Exception.Message
             if($message -match 'GAME_DEV_STATE_INCOMPATIBLE'){$message+='; send {"command":"reset","capture":"absolute.ppm"} to start explicitly from initial state.'}

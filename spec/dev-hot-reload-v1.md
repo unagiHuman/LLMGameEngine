@@ -17,9 +17,10 @@
 | 変更・操作 | 現在の扱い | 残る作業 |
 |---|---|---|
 | logic source の変更 | 対応するものは段1または段2。旧単一 assembly は段3 | 合成 method body は段2の暫定制限を維持 |
-| 標準 host 以外の一般ファイル変更、明示 reset | 段3 | 候補準備中の描画・入力の引継ぎを実装する |
+| 標準 host 以外の一般ファイル変更、明示 reset | 段3 | 新 host は候補を非表示で準備し、旧画面を描画し続けてから状態と入力を移す。旧単一 assembly や旧 host は従来の process 交換に戻る |
 | window の resize | 手動または `{"command":"resize","width":800,"height":600}` で同じ process の presenter resize。client 幅320〜7680、高さ200〜4320を検査 | 保存された window 設定の live 適用は未実装 |
-| vsync／present mode、render resolution | 設定を変更しての live 適用は未実装 | 同じ device の候補と資源寿命・失敗時保持を検証する |
+| vsync／present mode | `{"command":"present-mode","mode":"Fifo"}`／`Immediate`／`Mailbox`。宣言済み互換 mode に限り同じ process／swapchain の Present ごとに切り替え、非対応は拒否 | device ごとの互換一覧に依存。切替時の画質・全 device は未受理 |
+| render resolution | live 適用は未実装 | 既存の presentation render extent・出力 extent の検査と GPU 資源の候補交換／旧版保持を維持して実装する |
 | `Program.cs`／`GameShell.cs` の device 非作成部分 | 一致検査で拒否 | 安定契約と作者部分を分離して段2へ移す。検査を外して arbitrary host を受け入れない |
 | managed NuGet package の追加 | build 入力の一致検査で拒否 | SDK の固定 feed、lock と依存 closure、ALC の解決・退役契約を設計してから段2へ移す |
 | device capability・native dependency・SDK 版の変更 | 現在は自動採用しない | device／native loader または固定 SDK の所有境界をまたぐため process と検証済み SDK の交換が必要 |
@@ -32,6 +33,8 @@ restore の再利用は開発 session 内に限る。既知の標準 project・�
 
 logic の境界は、host が所有する安定した Input・SceneDraw・HUD・Inspect・保存の契約と engine assembly を共有し、作者型・delegate・反射 object を世代間の共有 cache に残さない。GPU renderer、window、presenter、device、資源と History は host が所有し、段1・2で作り直さない。Physics は旧状態を壊さない候補に復元してから作者状態と一緒に採用する。Tick、以前の入力、未消費の edge、Rules.State と Physics を現行の hash・1 MiB・strict JSON・version の検査のまま扱う。保存 format を変更する場合は旧 reader／旧保存との互換と rejection を別途確認する。
 
+新 host の段3候補は非表示 window と別 device／presenter を用意し、旧 host が描画し続ける間に snapshot の Load と frame を試す。実際の採用時に旧 host を一時停止して保存し、候補へ最終 state を Load、旧 queue と未消費 input を hash・容量検査付きで移す。旧ゲームが前面なら候補へ foreground を移し、別アプリが前面なら focus を奪わない。同期 focus message は開発専用 window relay が即応し、その input map への反映は queue の順序で行う。候補の確認に失敗した場合は旧 host を再開する。relay は開発 host にのみ存在し、通常 Release／NativeAOT product には含めない。切替途中の keyboard 注入、同期／投稿 focus 喪失、候補 Load／compile 拒否と旧状態保持の代表条件を確認したが、候補 process の予告ない終了を含む全ての異常時入力の復旧は未確認。
+
 現行 adapter は `GameRules` の `Step`・`Describe`・`Hud`・`Inspect`・`CreatePhysics` と `State`／`Physics` を host 契約として要求する。内部 helper の signature は変更できるが、これら必須入口を壊す変更は診断付きで拒否する。開発 compiler の既存 `unsafe` 無効と source 数・サイズ上限は維持する。状態の class／struct と内容の変更は扱えるが、通常製品の保存契約は `GameRules.StateData` 型名に依存するため、任意の root state 型名への変更を製品 Build まで保証しない。
 
 候補の Compile・型検査・生成・Load を受理前に行い、失敗した候補だけを退役する。段1の `MetadataUpdater.ApplyUpdate` に取消機能はない。「旧版のまま」は適用直前の code と checkpoint へ復帰することを意味する。変更の安全性を事前に証明する契約ではない。Load に互換性がない場合は `GAME_DEV_STATE_INCOMPATIBLE` を通知し、reset は明示操作とする。
@@ -42,7 +45,7 @@ logic の境界は、host が所有する安定した Input・SceneDraw・HUD・
 
 適用を開始した後に `ApplyUpdate` 自体が例外を返した場合、結果が旧版に戻ったとは仮定せず、その世代を隔離する。適用成功後の例外でも更新済み instance を旧版として続行せず、直前に成功した source の新しい owner を作り checkpoint を Load する。開発専用の制限として、file・network など process 外への副作用は巻き戻さない。既に外へ渡した instance／delegate も無効化できない。結果 JSON では外部副作用を復元しないことを明示する。
 
-更新の準備中も旧 host は window の input を受け取り、fixed tick 境界で pending edge を消費する。採用時は同期点で保存した pending／held／previous を候補へ一度だけ渡す。開発 host は Win32 message を一件ずつ dispatch し、4096件の入力 queue に押下と解放を順に残す。queue が満杯の間は残りの message を OS 側に残し、tick で空きができてから再開する。標準 skeleton の keyboard／mouse 操作が対象で、window-script／smoke session は段3へ送る。段3の既存 process 交換時の入力欠落は、別途双方の window 間で安全な引継ぎが実装・検証されるまで既知の制限として残す。
+更新の準備中も旧 host は window の input を受け取り、fixed tick 境界で pending edge を消費する。採用時は同期点で保存した pending／held／previous を候補へ一度だけ渡す。開発 host は Win32 message を一件ずつ dispatch し、4096件の入力 queue に押下と解放を順に残す。queue が満杯の間は残りの message を OS 側に残し、tick で空きができてから再開する。標準 skeleton の keyboard／mouse 操作が対象で、window-script／smoke session は段3へ送る。旧 host の process 交換時の入力欠落と、新 host の候補の予告ない終了時の入力復旧は既知の未対応として残す。
 
 `dev-game.ps1` が観測した全 logic source の SHA-256 と、常駐 host が読み取った raw bytes を照合し、適用または候補 Load 前と採用直前にも一致を確認する。異なれば候補を拒否する。同一 process の結果 JSON は段・成功・復元・理由・source hash・host 内時間と Present 直後の UTC tick を返し、compiler error は file・行を含む。保存から新 revision の最初の実 Present までを測るときは呼出側の保存完了時刻と host 時刻を使い、capture 完了を代用しない。失敗や目標未達の原本を保持する。
 

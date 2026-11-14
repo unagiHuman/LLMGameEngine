@@ -191,10 +191,17 @@ developmentStage = Stopwatch.GetTimestamp();
 #else
 var renderer = useGpu1 ? game.Renderer(true) : null;
 #endif
+#if DEBUG
+using var synchronous = renderer?.CreateWindowPresenter(window.Handle, RenderPresentMode.Fifo, devControl is not null, developmentTiming);
+#else
 using var synchronous = renderer?.CreateWindowPresenter(window.Handle);
+#endif
 using var threaded = useGpu1 ? null : RenderThreadWindowPresenter.CreateDefault(window.Handle, game.ShaderPaths(), new());
 #if DEBUG
 DevelopmentTiming(devControl, "presenter-swapchain", developmentStage);
+if (developmentTiming && devControl is not null && synchronous is not null)
+    File.WriteAllLines(Path.Combine(devControl, "presenter-timing.tsv"), synchronous.InitializationTimings().Select(
+        item => FormattableString.Invariant($"{item.Stage}\t{item.Milliseconds:R}")));
 if (developmentPrewarm) File.WriteAllText(Path.Combine(devControl!, "prepared.txt"), Stopwatch.GetTimestamp().ToString(System.Globalization.CultureInfo.InvariantCulture));
 #endif
 // WM_CLOSE, Escape and smoke shutdown drain accepted frames before the HWND is destroyed.
@@ -203,6 +210,9 @@ long size = window.SizeRevision; var clock = Stopwatch.StartNew(); double last =
 var releaseFrames = new List<double>(); double releaseStart = clock.Elapsed.TotalSeconds, releaseLast = releaseStart;
 #if SKELETON_DEV
 var devInputs = new DevelopmentSkeletonInput(); bool devInputSubmitted = false, devTestGateUsed = false;
+bool developmentInputTransferWaiting = developmentPrewarm;
+using var developmentFocusRelay = developmentPrewarm ? new DevelopmentFocusRelay(window.Handle) : null;
+if (devControl is not null) File.WriteAllText(Path.Combine(devControl, "window-handle.txt"), ((long)window.Handle).ToString(System.Globalization.CultureInfo.InvariantCulture));
 void SubmitDevelopmentInput()
 {
     if (devPaused || devInputSubmitted) return;
@@ -259,7 +269,11 @@ while (window.IsOpen)
     // Retire an older frame before sampling fresh input when the two-slot queue is full.
     threaded?.WaitForFrameSlot();
 #if SKELETON_DEV
-    devInputs.DrainWindow(window, map); if (!window.IsOpen) break;
+    // A hidden candidate retains its OS messages until the accepted old queue
+    // is imported. That gives old messages priority over messages after focus.
+    if (developmentInputTransferWaiting) devInputs.DispatchSentWindowMessages(window, developmentFocusRelay!);
+    else devInputs.DrainWindow(window, map);
+    if (!window.IsOpen) break;
 #else
     var snapshot = window.PumpEvents(); window.TakePointerEvents(); if (!window.IsOpen) break;
     if (snapshot["exit"].Pressed) { window.Close(); break; }
@@ -287,7 +301,7 @@ while (window.IsOpen)
                     case "input-inspect": WriteDevelopmentInput(devControl); answer="OK"; break;
                     case "input-export":
                         if (!devPaused) throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_NOT_PAUSED");
-                        File.WriteAllBytes(Path.Combine(devControl,"input-transfer.tmp"),devInputs.Export(devInputSubmitted));
+                        File.WriteAllBytes(Path.Combine(devControl,"input-transfer.tmp"),devInputs.Export(devInputSubmitted, game.Pending));
                         File.Move(Path.Combine(devControl,"input-transfer.tmp"),Path.Combine(devControl,"input-transfer.bin"),true);
                         answer="OK"; break;
                     case "input-import":
@@ -297,8 +311,21 @@ while (window.IsOpen)
                         {
                             if (transfer.Length is < 33 or > 1_048_576) throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_SIZE");
                             byte[] transferBytes = new byte[checked((int)transfer.Length)]; transfer.ReadExactly(transferBytes);
-                            devInputSubmitted = devInputs.Import(transferBytes);
+                            devInputSubmitted = devInputs.Import(transferBytes, out var transferredPending);
+                            if (devInputSubmitted && File.Exists(Path.Combine(devControl,"input-transfer-reset.txt"))) game.QueueInput(transferredPending);
                         }
+                        developmentFocusRelay!.CompleteDeferral(); developmentInputTransferWaiting = false;
+                        answer="OK"; break;
+                    case "handoff-show":
+                        if (!developmentPrewarm || !devPaused || !developmentInputTransferWaiting) throw new InvalidOperationException("GAME_DEV_HANDOFF_UNAVAILABLE");
+                        DevelopmentWindowHandoff.ShowAt(window.Handle, DevelopmentWindowHandoff.ReadHandle(Path.Combine(devControl,"handoff-window.txt")));
+                        answer="OK"; break;
+                    case "handoff-focus":
+                        if (!devPaused) throw new InvalidOperationException("GAME_DEV_HANDOFF_UNAVAILABLE");
+                        bool focused = DevelopmentWindowHandoff.FocusIfOwned(window.Handle, DevelopmentWindowHandoff.ReadHandle(Path.Combine(devControl,"handoff-window.txt")));
+                        File.WriteAllText(Path.Combine(devControl,"handoff-focused.txt"), focused ? "true" : "false");
+                        devInputs.DrainWindow(window, map);
+                        if (devInputs.Full) throw new InvalidOperationException("GAME_DEV_INPUT_QUEUE_FULL");
                         answer="OK"; break;
                     case "collect":
                         if (devUpdatePending || devCollectPending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
@@ -344,9 +371,21 @@ while (window.IsOpen)
                         synchronous.Present(game.Frame(window.Width, window.Height));
                         File.WriteAllText(Path.Combine(devControl, "preview-present.txt"), Stopwatch.GetTimestamp().ToString(System.Globalization.CultureInfo.InvariantCulture));
                         answer = "OK"; break;
+                    case "prepare-frame":
+                        if (!developmentPrewarm || !devPaused || synchronous is null) throw new InvalidOperationException("GAME_DEV_PREPARE_UNAVAILABLE");
+                        synchronous.Present(game.Frame(window.Width, window.Height));
+                        File.WriteAllText(Path.Combine(devControl, "preview-present.txt"), Stopwatch.GetTimestamp().ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        answer = "OK"; break;
                     case "present-inspect":
                         if (synchronous is null) throw new InvalidOperationException("GAME_DEV_PRESENT_INSPECT_UNAVAILABLE");
                         File.WriteAllText(Path.Combine(devControl, "present-count.txt"), synchronous.Observation().PresentCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        answer = "OK"; break;
+                    case string presentation when presentation.StartsWith("present-mode ", StringComparison.Ordinal):
+                        if (synchronous is null || !Enum.TryParse(presentation[13..], false, out RenderPresentMode requestedMode)) throw new InvalidOperationException("GAME_DEV_PRESENT_MODE");
+                        if (!Enum.TryParse(synchronous.Observation().PresentMode, true, out RenderPresentMode oldMode)) throw new InvalidOperationException("GAME_DEV_PRESENT_MODE_STATE");
+                        try { synchronous.SetPresentMode(requestedMode); synchronous.Present(game.Frame(window.Width, window.Height)); }
+                        catch { synchronous.SetPresentMode(oldMode); throw; }
+                        File.WriteAllText(Path.Combine(devControl, "present-mode.txt"), synchronous.Observation().PresentMode);
                         answer = "OK"; break;
                     case string resize when resize.StartsWith("resize ", StringComparison.Ordinal):
                         var dimensions = resize.Split(' ', StringSplitOptions.None);
@@ -510,7 +549,11 @@ while (window.IsOpen)
 #if DEBUG
             DevelopmentTiming(devControl, "first-present", developmentLastPresent);
 #endif
-            File.WriteAllText(Path.Combine(devControl,"ready.txt"),game.Inspect()); devReady=true; }
+            File.WriteAllText(Path.Combine(devControl,"ready.txt"),game.Inspect()); devReady=true;
+#if DEBUG
+            developmentPrewarm = false;
+#endif
+        }
     }
     Thread.Sleep(1);
 #if SKELETON_DEV

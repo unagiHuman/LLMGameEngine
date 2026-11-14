@@ -319,6 +319,129 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     }
 }
 
+// Experimental development-only window handoff. The renderer remains owned by
+// each window's process; a candidate is never given the old renderer or HWND.
+internal static class DevelopmentWindowHandoff
+{
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetWindowRect(nint window, out Rect rectangle);
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ShowWindow(nint window, int command);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(nint window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+    internal static bool IsForeground(nint window) => GetForegroundWindow() == window;
+
+    internal static nint ReadHandle(string path)
+    {
+        if (!long.TryParse(File.ReadAllText(path), out long value) || value <= 0) throw new InvalidOperationException("GAME_DEV_HANDOFF_WINDOW");
+        return checked((nint)value);
+    }
+    internal static void ShowAt(nint candidate, nint old)
+    {
+        if (!GetWindowRect(old, out var bounds) || bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top ||
+            !SetWindowPos(candidate, old, bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, 0x0010))
+            throw new InvalidOperationException("GAME_DEV_HANDOFF_POSITION");
+        ShowWindow(candidate, 4); // SW_SHOWNOACTIVATE; the old process transfers focus explicitly.
+    }
+    internal static bool FocusIfOwned(nint source, nint target)
+    {
+        nint before = GetForegroundWindow();
+        // Never steal focus from another application. If the old game is not
+        // foreground, no desktop keyboard input is being routed to it.
+        if (before != source) return false;
+        bool accepted = SetForegroundWindow(target); nint after = GetForegroundWindow();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (accepted && after != target && clock.ElapsedMilliseconds < 1000)
+        { Thread.Sleep(1); after = GetForegroundWindow(); }
+        if (!accepted || after != target) throw new InvalidOperationException($"GAME_DEV_HANDOFF_FOCUS: source={source} target={target} before={before} after={after} accepted={accepted}");
+        return true;
+    }
+}
+
+// Development-only HWND subclass. Synchronous focus/capture notifications must
+// be acknowledged promptly, but their effect on the input map must stay after
+// already queued keyboard/pointer messages. A registered posted marker keeps
+// that ordering without changing the 4096-entry game input queue.
+internal sealed class DevelopmentFocusRelay : IDisposable
+{
+    [System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Winapi)]
+    private delegate nint WindowProcedure(nint window, uint message, nuint key, nint parameter);
+    private readonly nint window;
+    private readonly WindowProcedure callback;
+    private readonly nint callbackPointer;
+    private readonly nint previous;
+    private readonly uint marker;
+    private bool deferring = true, disposed;
+    private Exception? failure;
+    internal bool Quiesced { get; private set; }
+    internal uint Marker => marker;
+    internal void Quiesce() => Quiesced = true;
+
+    internal DevelopmentFocusRelay(nint handle)
+    {
+        window = handle;
+        marker = RegisterWindowMessage("LLMGameEngine.DevelopmentFocusRelay.v1");
+        if (marker == 0) throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(), "GAME_DEV_FOCUS_MARKER");
+        callback = Route;
+        callbackPointer = System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(callback);
+        previous = SetWindowLongPtr(window, -4, callbackPointer);
+        if (previous == 0) throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(), "GAME_DEV_FOCUS_SUBCLASS");
+    }
+    private nint Route(nint handle, uint message, nuint key, nint parameter)
+    {
+        try
+        {
+            if (message == marker) return CallWindowProc(previous, handle, checked((uint)key), unchecked((nuint)parameter), 0);
+            if (deferring && (message is 7 or 8 or 0x1f or 0x215 || message == 0x1c && key == 0))
+            {
+                Quiesced = true;
+                // Posted notifications reached here in FIFO order. Applying one
+                // immediately preserves its position before later posted keys.
+                // A sent notification can overtake queued input, so only it
+                // needs a marker after the messages already in that queue.
+                if ((InSendMessageEx(0) & 7) == 0) return CallWindowProc(previous, handle, message, key, parameter);
+                if (PostMessage(handle, marker, message, unchecked((nint)key)) == 0)
+                    throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(), "GAME_DEV_FOCUS_POST");
+                return DefaultWindowProc(handle, message, key, parameter);
+            }
+            return CallWindowProc(previous, handle, message, key, parameter);
+        }
+        catch (Exception error) { failure ??= error; return DefaultWindowProc(handle, message, key, parameter); }
+    }
+    internal void ThrowIfFailed()
+    { if (failure is { } error) throw new InvalidOperationException("GAME_DEV_FOCUS_RELAY", error); }
+    internal void CompleteDeferral() { ThrowIfFailed(); deferring = false; }
+    public void Dispose()
+    {
+        if (disposed) return; disposed = true;
+        if (IsWindow(window) == 0) return;
+        if (GetWindowLongPtr(window, -4) != callbackPointer) throw new InvalidOperationException("GAME_DEV_FOCUS_RELAY_OWNERSHIP");
+        if (SetWindowLongPtr(window, -4, previous) == 0) throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(), "GAME_DEV_FOCUS_RESTORE");
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "RegisterWindowMessageW", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern uint RegisterWindowMessage(string value);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+    private static extern nint SetWindowLongPtr(nint handle, int index, nint value);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern nint GetWindowLongPtr(nint handle, int index);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "CallWindowProcW")]
+    private static extern nint CallWindowProc(nint previous, nint handle, uint message, nuint key, nint parameter);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "DefWindowProcW")]
+    private static extern nint DefaultWindowProc(nint handle, uint message, nuint key, nint parameter);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)]
+    private static extern int PostMessage(nint handle, uint message, nuint key, nint parameter);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int IsWindow(nint handle);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint InSendMessageEx(nint reserved);
+}
+
 // Development host only. Dispatch one Win32 message at a time so several edges
 // accumulated while a swap is at its commit boundary are not collapsed by a
 // single InputActionSnapshot. When full, leave remaining messages in Win32's
@@ -340,6 +463,7 @@ internal sealed class DevelopmentSkeletonInput
         public Transfer() { }
         public int Version { get; set; } = 1;
         public Input Last { get; set; }
+        public Input Pending { get; set; }
         public bool Submitted { get; set; }
         public Entry[] Entries { get; set; } = [];
     }
@@ -348,14 +472,14 @@ internal sealed class DevelopmentSkeletonInput
         TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver(),
         UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
     };
-    public byte[] Export(bool submitted)
+    public byte[] Export(bool submitted, Input pending)
     {
         byte[] payload = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Transfer
-        { Last = last, Submitted = submitted, Entries = entries.ToArray() }, TransferJson);
+        { Last = last, Pending = pending, Submitted = submitted, Entries = entries.ToArray() }, TransferJson);
         if (payload.Length > 1_048_544) throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_SIZE");
         return [..payload, ..System.Security.Cryptography.SHA256.HashData(payload)];
     }
-    public bool Import(byte[] bytes)
+    public bool Import(byte[] bytes, out Input pending)
     {
         if (entries.Count != 0) throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_NOT_EMPTY");
         if (bytes.Length is < 33 or > 1_048_576 ||
@@ -367,9 +491,9 @@ internal sealed class DevelopmentSkeletonInput
             ?? throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_STATE");
         if (candidate.Version != 1 || candidate.Entries is null || candidate.Entries.Length > Capacity ||
             candidate.Last.PrimaryPressed || candidate.Last.ResetPressed || candidate.Last.PointerPressed ||
-            !Valid(candidate.Last) || candidate.Entries.Any(entry => !Valid(entry.Value)))
+            !Valid(candidate.Last) || !Valid(candidate.Pending) || candidate.Entries.Any(entry => !Valid(entry.Value)))
             throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_STATE");
-        last = candidate.Last; foreach (var entry in candidate.Entries) entries.Enqueue(entry);
+        pending = candidate.Pending; last = candidate.Last; foreach (var entry in candidate.Entries) entries.Enqueue(entry);
         return candidate.Submitted;
     }
     private static bool Valid(Input input) => input.MoveX is >= -1 and <= 1 && input.MoveZ is >= -1 and <= 1;
@@ -407,6 +531,27 @@ internal sealed class DevelopmentSkeletonInput
             window.TakePointerEvents();
         }
         if (!Full && window.IsOpen) Record(map.TakeSnapshot(), window);
+    }
+
+    public void DispatchSentWindowMessages(Engine.Platform.Windows.GameWindow window, DevelopmentFocusRelay relay)
+    {
+        // PM_NOREMOVE also dispatches sent messages. The relay acknowledges
+        // those while deferring focus effects as FIFO markers behind earlier
+        // queued input. Never skip past the first posted input or marker.
+        if (DevelopmentWindowHandoff.IsForeground(window.Handle)) relay.Quiesce();
+        int present = Peek(out var next, window.Handle, 0, 0, 0);
+        relay.ThrowIfFailed();
+        if (relay.Quiesced || present == 0) return;
+        if (next.Id == relay.Marker || next.Id is >= 0x00ff and <= 0x0109 or >= 0x0200 and <= 0x020e or >= 0x0240 and <= 0x024f)
+        { relay.Quiesce(); return; }
+        if (Peek(out var message, window.Handle, 0, 0, 1) != 0)
+        { Translate(ref message); Dispatch(ref message); }
+        relay.ThrowIfFailed();
+        if (CallbackError.GetValue(window) is Exception error)
+        {
+            CallbackError.SetValue(window, null);
+            throw new InvalidOperationException("WINDOW_CALLBACK", error);
+        }
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
