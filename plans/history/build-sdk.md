@@ -1,3 +1,5 @@
+2026-11-15：[開発 session 修正](../engine-dev-session-fixes-progress.md)。予約フォルダの通知、Material／post の一括交換、候補 crash の診断と生成文書を修正し、実 GPU・製品・cold-restart を代表確認。統合・公開と失敗原本は共通 root の専用報告。
+
 2026-11-14：[開発 session 接続 1c](../engine-dev-session-progress.md#接続-1c)。骨組みの Material／post の交換・段3・失敗保持、logic と画像、隔離 SDK／製品を代表確認。独自 host／B と作者 Shader の製品 Cook は未対応。詳細と失敗原本は共通 root の専用報告。
 
 2026-11-14：[開発 session の接続途中](../engine-dev-session-progress.md)。単発制御・保存監視・骨組みの frame 統計と C# 代表確認を実施。Shader／独自 host／B は未接続、全体受入なし。詳細は共通 root の専用報告。

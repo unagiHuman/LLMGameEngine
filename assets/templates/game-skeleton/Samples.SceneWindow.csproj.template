@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><AllowUnsafeBlocks>true</AllowUnsafeBlocks><JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault><IsAotCompatible>true</IsAotCompatible></PropertyGroup>
+  <PropertyGroup><DefaultItemExcludes>$(DefaultItemExcludes);work/**/*;reference/**/*</DefaultItemExcludes></PropertyGroup>
   <PropertyGroup Condition="'$(SkeletonDevelopmentHost)' == 'true'"><DefineConstants>$(DefineConstants);SKELETON_DEV</DefineConstants><IsAotCompatible>false</IsAotCompatible></PropertyGroup>
   <ItemGroup Condition="'$(SkeletonDevelopmentHost)' == 'true'"><Compile Remove="@(Compile)" /><Compile Include="Program.cs;GameShell.cs;SceneDraw.cs" /></ItemGroup>
   <Target Name="IncludeSkeletonDevelopmentHost" BeforeTargets="CoreCompile" Condition="'$(SkeletonDevelopmentHost)' == 'true'"><ItemGroup><Compile Include="$(SkeletonDevelopmentHostSource)" /></ItemGroup></Target>

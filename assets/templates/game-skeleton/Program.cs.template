@@ -342,9 +342,10 @@ while (window.IsOpen)
                         answer = null; break;
                     case "shader-material":
                     case "shader-post":
+                    case "shader-both":
                         if (devPaused || devUpdatePending || developmentShaderPending || developmentShaders is null) throw new InvalidOperationException("SHADER_DEV_UNAVAILABLE");
                         devUpdateClock = Stopwatch.StartNew();
-                        developmentShaders.Begin(command == "shader-material" ? "material" : "post", File.ReadAllText(Path.Combine(devControl, "shader-sha256.txt")).Trim());
+                        developmentShaders.Begin(command == "shader-material" ? "material" : command == "shader-post" ? "post" : "both", File.ReadAllText(Path.Combine(devControl, "shader-sha256.txt")).Trim());
                         developmentShaderPending = true; answer = null; break;
                     case "update-packages":
                         if (devPaused || devUpdatePending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");

@@ -12,7 +12,7 @@ public static class ShaderReleaseGuard
     internal static void Found(string provenance)
     {
         if(Checking.Value) throw new RenderContractException("GAME_SHADER_ITERATION_NOT_RELEASABLE", provenance);
-        if(Interlocked.Exchange(ref reported,1)==0) Console.Error.WriteLine("GAME_SHADER_ITERATION_ACTIVE: local iteration Shader; release is prohibited.");
+        if(Interlocked.Exchange(ref reported,1)==0) Console.WriteLine("GAME_SHADER_ITERATION_ACTIVE: local iteration Shader; release is prohibited.");
     }
 
     /// <summary>Validate SPIR-V, WGSL and owned pipeline archives under an explicit product directory.</summary>

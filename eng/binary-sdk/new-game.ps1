@@ -32,7 +32,9 @@ if($LASTEXITCODE -eq 0){
         $agentText=@'
 # Game development
 
-Edit GameRules.cs for game logic and scene composition. For local C# edits, resolve the pinned SDK from sdk-path.txt and use its dev-game.ps1 before a full rebuild; see README.md and the SDK docs/fast-edit-and-delivery.md for the session protocol, state transfer, explicit reset and limits. Shader authoring uses browser-surface. Keep normal Build, validation and delivery checks for release.
+Edit GameRules.cs for game logic and scene composition. For local C# edits, resolve the pinned SDK from sdk-path.txt and use its dev-game.ps1 before a full rebuild; see README.md and the SDK docs/fast-edit-and-delivery.md for the session protocol, state transfer, explicit reset and limits. AuthorShaders modules can be exchanged in the development session; production Cook does not support them and reports GAME_SHADER_RELEASE_COOK_REQUIRED. Keep normal Build, validation and delivery checks for release.
+
+Root work/ and reference/ are for working and reference files only: game execution, Build and Cook must not read them, and the development session excludes them from inputs.
 '@
         $agentBytes=[Text.UTF8Encoding]::new($false).GetBytes($agentText)
         $agentFile=[IO.File]::Open($agentPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
