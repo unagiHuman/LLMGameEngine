@@ -15,6 +15,8 @@ $session = 'C:/path/MyGame-dev-session' # new path outside game and SDK
 & "$sdk/build-game.ps1" -Project $game
 ~~~
 
+To apply saves automatically, add `-Watch` to `start`. The watcher debounces source saves, writes a new capture in `<session>.commands/watch-captures`, and records its JSON in `<session>.commands/response-watch-*.json`. Explicit `update` remains available. Inspect those result files for rejected edits.
+
 For browser-surface use a new `.png` capture path. A session currently supports the existing template-specific scope and rejects unsupported hosts and skeleton shader authoring as described below. See the result and session log for failures; process-external effects are not rolled back.
 
 In a current development `game-skeleton` session, `{"command":"resize","width":800,"height":600}` changes the client size on the existing window and presenter. Width must be 320–7680 and height 200–4320. The result reports the process ID and actual size. This command does not change the rendering resolution, present mode or a saved setting; older generated hosts reject it.
