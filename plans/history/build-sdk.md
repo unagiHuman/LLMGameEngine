@@ -1,3 +1,17 @@
+2026-11-14：[第3回統合 S8](../engine-round3-integration-progress.md#区切り-s8)。開発用 C#・Shader Reload、SDK内の開発toolと pipeline cache を統合し代表確認。公開・未確認は共通rootの専用報告。
+
+2026-11-14：[開発用 Shader Reload・区切り1](../engine-dev-shader-reload-progress.md)。常駐 compiler と限定 pipeline 交換を実窓で計測、未確認と統合・公開なしを維持。
+
+2026-11-14：[開発中の C#／Shader 差し替え・区切り3追加確認](../engine-dev-hot-reload-progress.md#2026-11-14区切り3の追加確認と残課題)。並行準備・入力移送、表示設定、限定 host logic と managed package／NativeAOT lock を代表確認。停止0.269〜0.310秒、全体12.744〜13.274秒で時間目標と host 残部は未達。条件・失敗原本は共通 root の `artifacts/engine-dev-hot-reload/stage3/report.md`。
+
+2026-11-14：[開発中の C#／Shader 差し替え・区切り3続行](../engine-dev-hot-reload-progress.md#2026-11-14区切り3の並行準備と計測)。旧画面を維持する候補準備・入力移送、常駐 Build／restore 再利用、cache と同一 process の表示設定を代表確認。5回の停止0.249〜0.375秒、全体13.839〜14.496秒で目標未達。host／managed package の段2化は未実装。条件・限界・原本は共通 root の `artifacts/engine-dev-hot-reload/stage3/report.md`。
+
+2026-11-14：[開発中の C#／Shader 差し替え・区切り3途中](../engine-dev-hot-reload-progress.md#2026-11-14区切り3の計測と途中経過)。段3の内訳、開発用 pipeline cache と同一 process の window resize を確認。並行準備・入力引継ぎ・最終5回は未完了。詳細は共通 root の専用報告。
+
+2026-11-14：[開発中の C#／Shader 差し替え・区切り1続行](../engine-dev-hot-reload-progress.md)。既定 rules の限定範囲で実ゲームの段1・2、状態・入力・失敗保持と各5回の Present を確認。修正済み隔離 SDK の標準生成でも段1・2を各5回、NativeAOT 製品の self-test と開発部品の非混入を確認。一般 C#、GPU History と長期 memory は別途確認。engine への merge・push・SDK 公開なし。測定・失敗原本は共通 root の専用報告。
+
+2026-11-13：[開発中の C#／Shader 差し替え・区切り1途中](../engine-dev-hot-reload-progress.md)。三段の設計、開発用 delta の単独 CPU fixture と従来 process 交換の5回測定を記録。skeleton への接続・状態と入力の保持・実 GPU／SDK 検証は未完了。engine への merge・push・SDK 公開なし。
+
 2026-11-13：[第3回統合・区切り S7](../engine-round3-integration-progress.md#区切り-s7)。cache 超過の自作 host 向け通知と配布時の明示 .NET host を統合。確認・公開の結果と残件は共通 root の専用報告を参照。
 
 2026-11-13：[cache 超過の案内と配布時 .NET 指定・区切り1](../engine-cache-oversize-diagnostic-progress.md)。自作 host の通知と明示 host の伝播を扱う。確認結果と制約は共通 root の専用報告を参照。この区切り自体は engine への merge・push・SDK 公開なし。
@@ -105,3 +119,7 @@ AGENTS.md から原文の段落を移動。日付の新しい順（同日は元�
 2026-10-26: [LLM burden v3](../engine-llm-burden-v3-progress.md) items1–7 implemented: physics local diagnostics/production-Step preview, pinned SDK locator/candidate search, minimum-font canvas advice, staged run receipts, 6899-byte short reference and existing preflight at authoring boundaries. Physics owner retention/direct-Step equality, Text50/native GPU images, launcher7 isolated paths, checkpoint14/Window16 passed. Final SDK identity and published consumer Build/GPU evidence are linked in the dedicated report. LLM evaluation and all-target/performance acceptance remain unmeasured.
 
 2026-11-13: 第3回統合 S3 は API・診断発見性の `89fd6c3` までを対象とする。統合・検証・公開と残件は共通 root の `artifacts/engine-round3-integration/S3/report.md` を参照。
+
+2026-11-14: C# 開発 reload 区切り1は未完了。候補 ALC の共有依存と隔離 owner の例外後継続を CPU fixture で確認、既定 skeleton の接続と実ゲーム検証は未実施。共通 root の `artifacts/engine-dev-hot-reload/stage1/report.md` を参照。
+
+2026-11-14：C# 開発 reload 区切り1を継続。logic 代表・checkpoint 復元・最終隔離 SDK の各5回、20回交換、SDK 例、struct state の NativeAOT を確認。合成 method の連続 delta では CLR アクセス違反を再現し段2へ退避、全 method body の段1対応は未達。全測定・失敗原本は共通 root の `artifacts/engine-dev-hot-reload/stage1/report.md`。merge・push・SDK 公開なし。

@@ -12,6 +12,9 @@ const severityLiteral = new RegExp(`new\\s*\\(\\s*(["'])(${codePattern})\\1\\s*,
 const contextualException = new RegExp(`\\bnew\\s*\\(\\s*(["'])(${codePattern})\\1`, 'g');
 const jsEmission = new RegExp(`\\bnew\\s+(?:Error|TypeError|RangeError)\\s*\\(\\s*(["'])(${codePattern})(?=[:\\s"'])`, 'g');
 const scriptEmission = new RegExp(`(?:\\bthrow\\s+|\\b(?:Write-Error|Write-Warning|Write-Output|Write-Host)\\s+|\\bFail(?:-[\\w]+)?\\s+)\\(?\\s*(["'])(${codePattern})(?=[:\\s"'])`, 'gi');
+// Include literal rejection helpers and development-result fallbacks in the inventory.
+const rejectionEmission = new RegExp(`\\b(?:Reject|Unsupported)\\s*\\(\\s*(["'])(${codePattern})\\1`, 'g');
+const developmentResultEmission = new RegExp(`(?:return\\s+new\\s*\\(id,\\s*file,\\s*false,\\s*|\\?\\?\\s*)(["'])(SHADER_DEV_[A-Z0-9_]+)\\1`, 'g');
 function files(dir) {
   if (!fs.existsSync(dir)) return [];
   const result=[];
@@ -47,6 +50,8 @@ function inventory() {
     for(let i=0;i<lines.length;i++){
       const line=lines[i];if(/^\s*(?:\/\/|#)/.test(line))continue;
       const matchers=rel.endsWith('.ps1')?[scriptEmission]:/\.(?:js|mjs|cjs)$/.test(rel)?[jsEmission]:[literal,severityLiteral];
+      if(rel==='src/Engine.Rendering.Vulkan/ColorShaderReplacement.cs') matchers.push(rejectionEmission);
+      if(rel==='src/Engine.Rendering.Live/ShaderDevelopmentReload.cs') matchers.push(developmentResultEmission);
       if(!rel.endsWith('.ps1') && /(?:\bthrow\s+new\s*\(|\b\w*Exception\s+\w+\s*\([^\n]*\)\s*=>)/.test(lines.slice(Math.max(0,i-1),i+1).join(' ')))matchers.push(contextualException);
       for(const matcher of matchers) for(const m of line.matchAll(matcher)){
         const code=m[2];if(!new RegExp(`^${codePattern}$`).test(code))continue;

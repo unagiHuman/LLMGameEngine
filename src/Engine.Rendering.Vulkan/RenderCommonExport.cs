@@ -9,6 +9,18 @@ public sealed record RenderDeclarationInitialization(IReadOnlyDictionary<string,
 
 public sealed partial class RenderAuthoringComposer
 {
+#if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Build one owned shader declaration without starting a compiler or creating a device.
+    /// The caller must still compare the cooked candidate against the running plan's complete bindings.</summary>
+    public static ShaderProgram CaptureDevelopmentShader(Func<RenderAuthoringComposer,RenderShaderDefinition> build,RenderBudgetPolicy? budget=null)
+    {
+        ArgumentNullException.ThrowIfNull(build);
+        using var cooker=ShaderDevelopmentCooker.CreateDeclarationCapture();
+        var composer=new RenderAuthoringComposer(cooker,default);
+        if(budget is not null)composer.Resources.UseDeviceBudget(budget);
+        return (build(composer)??throw new RenderContractException("SHADER_DEV_PROGRAM_REQUIRED")).Program;
+    }
+#endif
     /// <summary>Initialize only original game declaration handles for later pure Parameters calls.
     /// The SDK publication already owns the complete checked common Plan; it is not serialized again at runtime.</summary>
     public static RenderDeclarationInitialization InitializeDeclarations(Func<RenderAuthoringComposer,RenderColor> compose,ShaderProgram? defaultSurface=null)

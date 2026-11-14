@@ -1,0 +1,648 @@
+// Compiled only into the development host; normal game products do not include it.
+using System.Reflection;
+using System.Runtime.Loader;
+
+internal sealed class DevelopmentSkeletonHost : IDisposable
+{
+    private readonly string game;
+    private readonly string adapter;
+    private readonly Type ownerType;
+    private object referenceSet;
+    private readonly string[] referencePaths;
+    private static readonly System.Text.Json.JsonSerializerOptions JsonOptions = new()
+    {
+        TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver()
+    };
+    private object owner;
+    private Dictionary<string, string> accepted;
+    private Task<Preparation>? pending;
+    private readonly object retiredGate = new();
+    private readonly Queue<WeakReference> retired = new();
+    private readonly Queue<WeakReference> retiredAssemblies = new();
+    private readonly Queue<WeakReference> retiredRules = new();
+    private readonly Queue<WeakReference> retiredOwners = new();
+    private bool disposed;
+
+    internal sealed record Preparation(object? Owner, Dictionary<string, string>? Sources, int Tier, string Reason, string? RuleHash, object? Delta = null, object? ReferenceSet = null, Dictionary<string, string>? InputHashes = null);
+    internal sealed record DeltaRecovery(Dictionary<string, string> Sources, Dictionary<string, string> FailedSources, byte[] Checkpoint);
+    private DeltaRecovery? recovery;
+    private Dictionary<string, string>? quarantinedSources;
+    internal sealed class Transaction(object oldOwner, Dictionary<string, string> oldSources, object oldReferenceSet, GameShell backup, Dictionary<string, string>? inputHashes)
+    {
+        internal object? OldOwner = oldOwner;
+        internal Dictionary<string, string>? OldSources = oldSources;
+        internal object? OldReferenceSet = oldReferenceSet;
+        internal Dictionary<string, string>? InputHashes = inputHashes;
+        internal GameShell? Backup = backup;
+        internal bool Finished;
+    }
+
+    public DevelopmentSkeletonHost(string game, string adapter, string compiler, string standardRules)
+    {
+        if (Environment.GetEnvironmentVariable("LLM_GAME_SCRIPT_RECEIPT") is not null || Environment.GetEnvironmentVariable("LLM_GAME_SMOKE_FRAMES") is not null)
+            throw new InvalidOperationException("GAME_DEV_TIER3_REQUIRED: scripted window host is not supported by the development input queue");
+        this.game = Path.GetFullPath(game); this.adapter = Path.GetFullPath(adapter);
+        string compilerPath = Path.GetFullPath(compiler), compilerDirectory = Path.GetDirectoryName(compilerPath)!;
+        AssemblyLoadContext.Default.Resolving += (_, name) =>
+        {
+            string path = Path.Combine(compilerDirectory, name.Name + ".dll");
+            return File.Exists(path) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(path) : null;
+        };
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(compilerPath);
+        ownerType = assembly.GetType("Engine.Reload.CoreClr.DevelopmentDelta", true)!;
+        referencePaths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+            .Concat(Directory.GetFiles(AppContext.BaseDirectory, "*.dll"))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        referenceSet = ownerType.GetMethod("CreateReferenceSet")!.Invoke(null, [referencePaths])!;
+        accepted = ReadSources(out _);
+        owner = CreateOwner(accepted);
+        GameShell.DevelopmentFactory = Factory(owner);
+    }
+
+    private Dictionary<string, string> ReadSources(out Dictionary<string, string> hashes)
+    {
+        hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+        var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        var directories = new Stack<string>(); directories.Push(game);
+        while (directories.TryPop(out string? directory))
+        {
+            foreach (string path in Directory.EnumerateFileSystemEntries(directory))
+            {
+                string relative = Path.GetRelativePath(game, path).Replace('\\', '/');
+                if (relative.Split('/').Any(p => p is "bin" or "obj" or ".git" or ".build" or ".runs" or ".cache")) continue;
+                var attributes = File.GetAttributes(path);
+                if ((attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidOperationException("GAME_PRODUCT_SOURCE_LINK");
+                if ((attributes & FileAttributes.Directory) != 0) { directories.Push(path); continue; }
+                if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || relative is "Program.cs" or "GameShell.cs" or "SceneDraw.cs") continue;
+                if (new FileInfo(path).Length > 1_048_576) throw new InvalidOperationException("LIVE_SOURCE_SIZE");
+                byte[] bytes = File.ReadAllBytes(path);
+                if (bytes.Length > 1_048_576) throw new InvalidOperationException("LIVE_SOURCE_SIZE");
+                hashes.Add(relative, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
+                using var stream = new MemoryStream(bytes, writable: false);
+                using var reader = new StreamReader(stream, new System.Text.UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
+                sources.Add(relative, reader.ReadToEnd());
+            }
+        }
+        bool shellPolicy = ReadHostPolicy("GameShell.cs", "SHELL", hashes, sources);
+        bool programPolicy = ReadHostPolicy("Program.cs", "PROGRAM", hashes, sources);
+        if (shellPolicy != programPolicy) throw new InvalidOperationException("GAME_DEV_HOST_POLICY_PAIR");
+        sources.Add("__development/adapter.cs", (shellPolicy ? "#define SKELETON_HOST_POLICY\n" : "") + File.ReadAllText(adapter));
+        sources.Add("__development/global-usings.cs", "global using System; global using System.Collections.Generic; global using System.IO; global using System.Linq; global using System.Net.Http; global using System.Threading; global using System.Threading.Tasks;");
+        return sources;
+    }
+    private bool ReadHostPolicy(string filename, string kind, Dictionary<string, string> hashes, Dictionary<string, string> sources)
+    {
+        string path = Path.Combine(game, filename);
+        byte[] bytes = File.ReadAllBytes(path);
+        if (bytes.Length > 1_048_576) throw new InvalidOperationException("LIVE_SOURCE_SIZE");
+        using var stream = new MemoryStream(bytes, writable: false);
+        using var reader = new StreamReader(stream, new System.Text.UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
+        string text = reader.ReadToEnd(), begin = "// SKELETON_HOT_" + kind + "_BEGIN", end = "// SKELETON_HOT_" + kind + "_END";
+        int start = text.IndexOf(begin, StringComparison.Ordinal), stop = text.IndexOf(end, StringComparison.Ordinal);
+        if (start < 0 && stop < 0) return false;
+        if (start < 0 || stop < start + begin.Length || text.IndexOf(begin, start + begin.Length, StringComparison.Ordinal) >= 0 ||
+            text.IndexOf(end, stop + end.Length, StringComparison.Ordinal) >= 0) throw new InvalidOperationException("GAME_DEV_HOST_POLICY_MARKER");
+        hashes.Add(filename, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
+        sources.Add("__development/" + kind.ToLowerInvariant() + "-policy.cs", text.Substring(start + begin.Length, stop - start - begin.Length));
+        return true;
+    }
+    private Dictionary<string, string> ReadInputs()
+    {
+        var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var directories = new Stack<string>(); directories.Push(game);
+        while (directories.TryPop(out string? directory))
+        {
+            foreach (string path in Directory.EnumerateFileSystemEntries(directory))
+            {
+                string relative = Path.GetRelativePath(game, path).Replace('\\', '/');
+                if (relative.Split('/').Any(p => p.Equals("bin", StringComparison.OrdinalIgnoreCase) || p.Equals("obj", StringComparison.OrdinalIgnoreCase)
+                    || p.Equals(".git", StringComparison.OrdinalIgnoreCase) || p.Equals(".build", StringComparison.OrdinalIgnoreCase)
+                    || p.Equals(".runs", StringComparison.OrdinalIgnoreCase) || p.Equals(".cache", StringComparison.OrdinalIgnoreCase))) continue;
+                var attributes = File.GetAttributes(path);
+                if ((attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidOperationException("GAME_PRODUCT_SOURCE_LINK");
+                if ((attributes & FileAttributes.Directory) != 0) { directories.Push(path); continue; }
+                using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                hashes.Add(relative, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file)));
+            }
+        }
+        return hashes;
+    }
+
+    private object CreateOwner(Dictionary<string, string> sources, object? candidateReferences = null)
+        => Activator.CreateInstance(ownerType, "SkeletonRules_" + Guid.NewGuid().ToString("N"), sources, candidateReferences ?? referenceSet)!;
+    private Assembly OwnerAssembly(object value) => (Assembly)ownerType.GetProperty("Assembly")!.GetValue(value)!;
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private Func<ISkeletonDevelopmentRules> Factory(object value, bool testBadType = false)
+    {
+        Type type = OwnerAssembly(value).GetType(testBadType ? "GameRules+StateData" : "SkeletonDevelopmentRulesAdapter", true)!;
+        if (!typeof(ISkeletonDevelopmentRules).IsAssignableFrom(type) || type.IsAbstract || type.GetConstructor(Type.EmptyTypes) is null)
+            throw new InvalidOperationException("GAME_DEV_RULES_CONTRACT");
+        return () => (ISkeletonDevelopmentRules)Activator.CreateInstance(type)!;
+    }
+    private static string Unwrap(Exception e)
+    {
+        while (e is TargetInvocationException { InnerException: { } inner }) e = inner;
+        string detail = e.GetType().Name + ": " + e.Message;
+        return e.Message.StartsWith("GAME_DEV_BASELINE_COMPILE:", StringComparison.Ordinal) ? "GAME_DEV_COMPILE_FAILED: " + detail : detail;
+    }
+    private static void DisposeOwner(object? value) { if (value is IDisposable owner) owner.Dispose(); }
+    private void TrackRetired(Queue<WeakReference> queue, WeakReference weak)
+    {
+        lock (retiredGate)
+        {
+            queue.Enqueue(weak);
+            while (queue.Count > 64) queue.Dequeue();
+        }
+    }
+    private int CountAlive(Queue<WeakReference> queue)
+    {
+        lock (retiredGate) return queue.Count(value => value.IsAlive);
+    }
+    private void RetireOwner(object value)
+    {
+        if (Environment.GetEnvironmentVariable("SKELETON_DEV_MEMORY_DIAGNOSTIC") == "1")
+        {
+            TrackRetired(retiredOwners, new WeakReference(value));
+            try { TrackRetired(retiredAssemblies, new WeakReference(OwnerAssembly(value))); }
+            catch (TargetInvocationException) { }
+        }
+        var weak = (WeakReference)ownerType.GetProperty("ContextWeakReference")!.GetValue(value)!;
+        DisposeOwner(value); TrackRetired(retired, weak);
+    }
+    private void RetireCandidate(ref object? candidate)
+    {
+        object? value = candidate; candidate = null;
+        if (value is not null) RetireOwner(value);
+    }
+    public int RetiredTracked { get { lock (retiredGate) return retired.Count; } }
+    public int RetiredAlive => CountAlive(retired);
+    public bool MemoryDiagnosticsEnabled => Environment.GetEnvironmentVariable("SKELETON_DEV_MEMORY_DIAGNOSTIC") == "1";
+    public int RetiredAssembliesAlive => CountAlive(retiredAssemblies);
+    public int RetiredRulesAlive => CountAlive(retiredRules);
+    public int RetiredOwnersAlive => CountAlive(retiredOwners);
+    public void CollectRetired()
+    {
+        // Collectible contexts can require another finalizer/collection cycle
+        // after their assemblies have become unreachable. Keep the observation
+        // bounded and still report any context that remains live.
+        for (int cycle = 0; cycle < 4; cycle++)
+        {
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
+            if (RetiredAlive == 0) break;
+        }
+    }
+    private static bool HashesEqual(Dictionary<string, string> expected, Dictionary<string, string> actual) =>
+        expected.Count == actual.Count && expected.All(pair => actual.TryGetValue(pair.Key, out var hash) &&
+            StringComparer.OrdinalIgnoreCase.Equals(pair.Value, hash));
+
+    public void BeginUpdate(string expectedSourceHashes)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (pending is not null) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
+        var expected = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(expectedSourceHashes, JsonOptions)
+            ?? throw new InvalidOperationException("GAME_DEV_SOURCE_HASH");
+        if (expected.Any(pair => pair.Value is null || pair.Value.Length != 64 || pair.Value.Any(c => !Uri.IsHexDigit(c))))
+            throw new InvalidOperationException("GAME_DEV_SOURCE_HASH");
+        var next = ReadSources(out var actual);
+        if (!HashesEqual(expected, actual)) throw new InvalidOperationException("GAME_DEV_INPUT_CHANGED");
+        if (quarantinedSources is not null && SourcesEqual(quarantinedSources, next))
+            throw new InvalidOperationException("GAME_DEV_GENERATION_QUARANTINED: edit the failed source before retrying");
+        var previous = accepted;
+        pending = Task.Run(() => Prepare(previous, next, expectedSourceHashes));
+    }
+    // The caller must authenticate the package closure and retain its read locks.
+    // This prepares a private owner; it never alters the current generation.
+    public void BeginPackageUpdate(string expectedSourceHashes, string isolatedAssemblyHashes, string expectedInputHashes)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (pending is not null) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
+        if (isolatedAssemblyHashes.Length > 1_048_576 || expectedInputHashes.Length > 1_048_576) throw new InvalidOperationException("GAME_DEV_PACKAGE_INPUT_SIZE");
+        var expected = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(expectedSourceHashes, JsonOptions)
+            ?? throw new InvalidOperationException("GAME_DEV_SOURCE_HASH");
+        var isolated = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(isolatedAssemblyHashes, JsonOptions)
+            ?? throw new InvalidOperationException("GAME_DEV_PACKAGE_HASH");
+        var inputs = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(expectedInputHashes, JsonOptions)
+            ?? throw new InvalidOperationException("GAME_DEV_INPUT_CHANGED");
+        if (expected.Any(pair => pair.Value is null || pair.Value.Length != 64 || pair.Value.Any(c => !Uri.IsHexDigit(c)))) throw new InvalidOperationException("GAME_DEV_SOURCE_HASH");
+        var next = ReadSources(out var actual);
+        if (!HashesEqual(expected, actual)) throw new InvalidOperationException("GAME_DEV_INPUT_CHANGED");
+        if (!HashesEqual(inputs, ReadInputs())) throw new InvalidOperationException("GAME_DEV_INPUT_CHANGED");
+        if (quarantinedSources is not null && SourcesEqual(quarantinedSources, next)) throw new InvalidOperationException("GAME_DEV_GENERATION_QUARANTINED");
+        pending = Task.Run(() => PreparePackage(next, expectedSourceHashes, isolated, inputs));
+    }
+    private Preparation PreparePackage(Dictionary<string, string> sources, string ruleHash, Dictionary<string, string> isolated, Dictionary<string, string> inputs)
+    {
+        object? candidate = null;
+        try
+        {
+            object nextReferences = ownerType.GetMethod("CreateReferenceSetWithIsolatedAssemblies")!.Invoke(null, [referencePaths, isolated])!;
+            candidate = CreateOwner(sources, nextReferences);
+            return new(candidate, sources, 2, "managed dependency assembly replacement", ruleHash, ReferenceSet: nextReferences, InputHashes: inputs);
+        }
+        catch (Exception e) { RetireCandidate(ref candidate); return new(null, null, 2, Unwrap(e), ruleHash); }
+    }
+    private Preparation Prepare(Dictionary<string, string> previous, Dictionary<string, string> next, string ruleHash)
+    {
+        object? candidate = null;
+        try
+        {
+            bool sameFiles = previous.Keys.Order(StringComparer.Ordinal).SequenceEqual(next.Keys.Order(StringComparer.Ordinal));
+            bool policyChanged = next.Any(pair => pair.Key.EndsWith("-policy.cs", StringComparison.Ordinal) &&
+                (!previous.TryGetValue(pair.Key, out string? old) || !StringComparer.Ordinal.Equals(old, pair.Value)));
+            if (sameFiles && !policyChanged)
+            {
+                object prepared = ownerType.GetMethod("Prepare")!.Invoke(owner, [next])!;
+                string classification = (string)prepared.GetType().GetProperty("Classification")!.GetValue(prepared)!;
+                if (classification == "compile-failed")
+                {
+                    var diagnostics = (System.Collections.IEnumerable)prepared.GetType().GetProperty("Diagnostics")!.GetValue(prepared)!;
+                    string details = string.Join("; ", diagnostics.Cast<object>().Select(x => x.ToString()));
+                    RetireCandidate(ref candidate); return new(null, null, 1, "GAME_DEV_COMPILE_FAILED: " + details, ruleHash);
+                }
+                if (classification == "method-body")
+                {
+                    return new(owner, next, 1, "method-body delta", ruleHash, prepared);
+                }
+                if (classification == "unchanged") { RetireCandidate(ref candidate); return new(null, null, 1, "GAME_DEV_UNCHANGED", ruleHash); }
+            }
+            RetireCandidate(ref candidate); candidate = CreateOwner(next);
+            return new(candidate, next, 2, "logic assembly replacement", ruleHash);
+        }
+        catch (Exception e) { RetireCandidate(ref candidate); return new(null, null, 2, Unwrap(e), ruleHash); }
+    }
+    public bool TryTake(out Preparation? result)
+    {
+        result = null;
+        if (pending is null || !pending.IsCompleted) return false;
+        result = pending.GetAwaiter().GetResult(); pending = null; return true;
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public GameShell PrepareCandidate(Preparation preparation, byte[] checkpoint)
+    {
+        if (preparation.Owner is null || preparation.Sources is null) throw new InvalidOperationException(preparation.Reason);
+        ValidateSources(preparation);
+        var old = GameShell.DevelopmentFactory;
+        try
+        {
+            GameShell.DevelopmentFactory = Factory(preparation.Owner, Environment.GetEnvironmentVariable("SKELETON_DEV_TEST_BAD_TYPE") == "1");
+            var candidate = GameShell.Create();
+            try { candidate.Load(checkpoint); return candidate; }
+            catch (Exception e) { candidate.Dispose(); throw new InvalidOperationException("GAME_DEV_STATE_INCOMPATIBLE: " + Unwrap(e), e); }
+        }
+        finally { GameShell.DevelopmentFactory = old; }
+    }
+    private void ValidateSources(Preparation preparation)
+    {
+        if (preparation.Sources is null || !SourcesEqual(preparation.Sources, ReadSources(out var hashes)) ||
+            !HashesEqual(System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(preparation.RuleHash!, JsonOptions)!, hashes))
+            throw new InvalidOperationException("GAME_DEV_INPUT_CHANGED");
+        if (preparation.InputHashes is not null && !HashesEqual(preparation.InputHashes, ReadInputs())) throw new InvalidOperationException("GAME_DEV_INPUT_CHANGED");
+    }
+    public void ApplyDelta(Preparation preparation, GameShell game)
+    {
+        if (preparation.Delta is null || !ReferenceEquals(preparation.Owner, owner)) throw new InvalidOperationException("GAME_DEV_DELTA_STALE");
+        ValidateSources(preparation);
+        byte[] checkpoint = game.Save();
+        recovery = new DeltaRecovery(accepted, preparation.Sources!, checkpoint);
+        try { ownerType.GetMethod("CommitMethod")!.Invoke(owner, [preparation.Delta]); }
+        catch (Exception e) { RestoreDelta(game); throw new InvalidOperationException("GAME_DEV_DELTA_RESTORED: " + Unwrap(e), e); }
+    }
+    public void CompleteDelta(Preparation preparation)
+    {
+        accepted = preparation.Sources ?? throw new InvalidOperationException("GAME_DEV_SOURCE_HASH");
+    }
+    public void ValidateDelta(Preparation preparation) => ValidateSources(preparation);
+    public bool CanRestoreDelta => recovery is not null;
+    public void RestoreDelta(GameShell game)
+    {
+        var saved = recovery ?? throw new InvalidOperationException("GAME_DEV_NO_CHECKPOINT");
+        object failed = owner;
+        ownerType.GetMethod("Quarantine")!.Invoke(failed, null);
+        object restored = CreateOwner(saved.Sources);
+        GameShell? shell = null;
+        try
+        {
+            var factory = Factory(restored);
+            GameShell.DevelopmentFactory = factory;
+            shell = GameShell.Create(); shell.Load(saved.Checkpoint);
+            game.RestoreDevelopmentLogic(shell);
+            owner = restored; accepted = saved.Sources; quarantinedSources = saved.FailedSources; recovery = null;
+            shell.Dispose(); shell = null;
+            RetireOwner(failed);
+        }
+        catch { shell?.Dispose(); RetireOwner(restored); throw; }
+    }
+    public void AbortPending()
+    {
+        if (pending is null) return;
+        var result = pending.GetAwaiter().GetResult(); pending = null;
+        Reject(result);
+    }
+    public void Adopt(Preparation preparation, GameShell game, GameShell candidate)
+    {
+        var transaction = BeginAdopt(preparation, game, candidate, game.Save());
+        Complete(transaction);
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public Transaction BeginAdopt(Preparation preparation, GameShell game, GameShell candidate, byte[] checkpoint)
+    {
+        if (preparation.Owner is null || preparation.Sources is null) throw new InvalidOperationException("GAME_DEV_INPUT_CHANGED");
+        ValidateSources(preparation);
+        var nextFactory = Factory(preparation.Owner);
+        var backup = GameShell.Create();
+        try
+        {
+            backup.Load(checkpoint);
+            if (Environment.GetEnvironmentVariable("SKELETON_DEV_MEMORY_DIAGNOSTIC") == "1")
+            {
+                TrackRetired(retiredRules, new WeakReference(game.Rules));
+            }
+            game.AdoptDevelopmentLogic(candidate);
+            var transaction = new Transaction(owner, accepted, referenceSet, backup, preparation.InputHashes);
+            owner = preparation.Owner; accepted = preparation.Sources; referenceSet = preparation.ReferenceSet ?? referenceSet; GameShell.DevelopmentFactory = nextFactory;
+            return transaction;
+        }
+        catch { backup.Dispose(); throw; }
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public void Complete(Transaction transaction)
+    {
+        if (transaction.Finished) throw new InvalidOperationException("GAME_DEV_TRANSACTION_FINISHED");
+        if (transaction.InputHashes is not null && !HashesEqual(transaction.InputHashes, ReadInputs())) throw new InvalidOperationException("GAME_DEV_INPUT_CHANGED");
+        transaction.Finished = true;
+        var backup = transaction.Backup!; var oldOwner = transaction.OldOwner!;
+        transaction.Backup = null; transaction.OldOwner = null; transaction.OldSources = null; transaction.OldReferenceSet = null; transaction.InputHashes = null;
+        backup.Dispose(); recovery = null; RetireOwner(oldOwner);
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public void Rollback(Transaction transaction, GameShell game)
+    {
+        if (transaction.Finished) throw new InvalidOperationException("GAME_DEV_TRANSACTION_FINISHED");
+        var backup = transaction.Backup!;
+        game.AdoptDevelopmentLogic(backup);
+        object failed = owner; owner = transaction.OldOwner!; accepted = transaction.OldSources!; referenceSet = transaction.OldReferenceSet!;
+        transaction.Backup = null; transaction.OldOwner = null; transaction.OldSources = null; transaction.OldReferenceSet = null; transaction.InputHashes = null;
+        GameShell.DevelopmentFactory = Factory(owner); transaction.Finished = true;
+        backup.Dispose(); RetireOwner(failed);
+    }
+    public void Reject(Preparation preparation) { if (preparation.Owner is not null && preparation.Delta is null) RetireOwner(preparation.Owner); }
+    private static bool SourcesEqual(Dictionary<string, string> a, Dictionary<string, string> b)
+        => a.Count == b.Count && a.All(pair => b.TryGetValue(pair.Key, out var value) && value == pair.Value);
+    public void Dispose()
+    {
+        if (disposed) return; disposed = true;
+        if (pending is not null) { var result = pending.GetAwaiter().GetResult(); DisposeOwner(result.Owner); pending = null; }
+        GameShell.DevelopmentFactory = null; DisposeOwner(owner);
+    }
+}
+
+// Experimental development-only window handoff. The renderer remains owned by
+// each window's process; a candidate is never given the old renderer or HWND.
+internal static class DevelopmentWindowHandoff
+{
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetWindowRect(nint window, out Rect rectangle);
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ShowWindow(nint window, int command);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(nint window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+    internal static bool IsForeground(nint window) => GetForegroundWindow() == window;
+
+    internal static nint ReadHandle(string path)
+    {
+        if (!long.TryParse(File.ReadAllText(path), out long value) || value <= 0) throw new InvalidOperationException("GAME_DEV_HANDOFF_WINDOW");
+        return checked((nint)value);
+    }
+    internal static void ShowAt(nint candidate, nint old)
+    {
+        if (!GetWindowRect(old, out var bounds) || bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top ||
+            !SetWindowPos(candidate, old, bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, 0x0010))
+            throw new InvalidOperationException("GAME_DEV_HANDOFF_POSITION");
+        ShowWindow(candidate, 4); // SW_SHOWNOACTIVATE; the old process transfers focus explicitly.
+    }
+    internal static bool FocusIfOwned(nint source, nint target)
+    {
+        nint before = GetForegroundWindow();
+        // Never steal focus from another application. If the old game is not
+        // foreground, no desktop keyboard input is being routed to it.
+        if (before != source) return false;
+        bool accepted = SetForegroundWindow(target); nint after = GetForegroundWindow();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (accepted && after != target && clock.ElapsedMilliseconds < 1000)
+        { Thread.Sleep(1); after = GetForegroundWindow(); }
+        if (!accepted || after != target) throw new InvalidOperationException($"GAME_DEV_HANDOFF_FOCUS: source={source} target={target} before={before} after={after} accepted={accepted}");
+        return true;
+    }
+}
+
+// Development-only HWND subclass. Synchronous focus/capture notifications must
+// be acknowledged promptly, but their effect on the input map must stay after
+// already queued keyboard/pointer messages. A registered posted marker keeps
+// that ordering without changing the 4096-entry game input queue.
+internal sealed class DevelopmentFocusRelay : IDisposable
+{
+    [System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Winapi)]
+    private delegate nint WindowProcedure(nint window, uint message, nuint key, nint parameter);
+    private readonly nint window;
+    private readonly WindowProcedure callback;
+    private readonly nint callbackPointer;
+    private readonly nint previous;
+    private readonly uint marker;
+    private bool deferring = true, disposed;
+    private Exception? failure;
+    internal bool Quiesced { get; private set; }
+    internal uint Marker => marker;
+    internal void Quiesce() => Quiesced = true;
+
+    internal DevelopmentFocusRelay(nint handle)
+    {
+        window = handle;
+        marker = RegisterWindowMessage("LLMGameEngine.DevelopmentFocusRelay.v1");
+        if (marker == 0) throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(), "GAME_DEV_FOCUS_MARKER");
+        callback = Route;
+        callbackPointer = System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(callback);
+        previous = SetWindowLongPtr(window, -4, callbackPointer);
+        if (previous == 0) throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(), "GAME_DEV_FOCUS_SUBCLASS");
+    }
+    private nint Route(nint handle, uint message, nuint key, nint parameter)
+    {
+        try
+        {
+            if (message == marker) return CallWindowProc(previous, handle, checked((uint)key), unchecked((nuint)parameter), 0);
+            if (deferring && (message is 7 or 8 or 0x1f or 0x215 || message == 0x1c && key == 0))
+            {
+                Quiesced = true;
+                // Posted notifications reached here in FIFO order. Applying one
+                // immediately preserves its position before later posted keys.
+                // A sent notification can overtake queued input, so only it
+                // needs a marker after the messages already in that queue.
+                if ((InSendMessageEx(0) & 7) == 0) return CallWindowProc(previous, handle, message, key, parameter);
+                if (PostMessage(handle, marker, message, unchecked((nint)key)) == 0)
+                    throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(), "GAME_DEV_FOCUS_POST");
+                return DefaultWindowProc(handle, message, key, parameter);
+            }
+            return CallWindowProc(previous, handle, message, key, parameter);
+        }
+        catch (Exception error) { failure ??= error; return DefaultWindowProc(handle, message, key, parameter); }
+    }
+    internal void ThrowIfFailed()
+    { if (failure is { } error) throw new InvalidOperationException("GAME_DEV_FOCUS_RELAY", error); }
+    internal void CompleteDeferral() { ThrowIfFailed(); deferring = false; }
+    public void Dispose()
+    {
+        if (disposed) return; disposed = true;
+        if (IsWindow(window) == 0) return;
+        if (GetWindowLongPtr(window, -4) != callbackPointer) throw new InvalidOperationException("GAME_DEV_FOCUS_RELAY_OWNERSHIP");
+        if (SetWindowLongPtr(window, -4, previous) == 0) throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(), "GAME_DEV_FOCUS_RESTORE");
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "RegisterWindowMessageW", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern uint RegisterWindowMessage(string value);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+    private static extern nint SetWindowLongPtr(nint handle, int index, nint value);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern nint GetWindowLongPtr(nint handle, int index);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "CallWindowProcW")]
+    private static extern nint CallWindowProc(nint previous, nint handle, uint message, nuint key, nint parameter);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "DefWindowProcW")]
+    private static extern nint DefaultWindowProc(nint handle, uint message, nuint key, nint parameter);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)]
+    private static extern int PostMessage(nint handle, uint message, nuint key, nint parameter);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int IsWindow(nint handle);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint InSendMessageEx(nint reserved);
+}
+
+// Development host only. Dispatch one Win32 message at a time so several edges
+// accumulated while a swap is at its commit boundary are not collapsed by a
+// single InputActionSnapshot. When full, leave remaining messages in Win32's
+// queue until a fixed tick frees a slot; never discard an accepted entry.
+internal sealed class DevelopmentSkeletonInput
+{
+    private const int Capacity = 4096;
+    internal readonly record struct Entry(Input Value, bool Save, bool Load);
+    private readonly Queue<Entry> entries = new();
+    private static readonly FieldInfo CallbackError = typeof(Engine.Platform.Windows.GameWindow).GetField("callbackError", BindingFlags.Instance | BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException("GAME_DEV_WINDOW_CALLBACK_CONTRACT");
+    private Input last;
+    public int Count => entries.Count;
+    public bool Full => entries.Count >= Capacity;
+    public Entry Dequeue() => entries.Dequeue();
+    public Entry[] Snapshot() => entries.ToArray();
+    private sealed class Transfer
+    {
+        public Transfer() { }
+        public int Version { get; set; } = 1;
+        public Input Last { get; set; }
+        public Input Pending { get; set; }
+        public bool Submitted { get; set; }
+        public Entry[] Entries { get; set; } = [];
+    }
+    private static readonly System.Text.Json.JsonSerializerOptions TransferJson = new()
+    {
+        TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver(),
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
+    };
+    public byte[] Export(bool submitted, Input pending)
+    {
+        byte[] payload = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Transfer
+        { Last = last, Pending = pending, Submitted = submitted, Entries = entries.ToArray() }, TransferJson);
+        if (payload.Length > 1_048_544) throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_SIZE");
+        return [..payload, ..System.Security.Cryptography.SHA256.HashData(payload)];
+    }
+    public bool Import(byte[] bytes, out Input pending)
+    {
+        if (entries.Count != 0) throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_NOT_EMPTY");
+        if (bytes.Length is < 33 or > 1_048_576 ||
+            !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+                System.Security.Cryptography.SHA256.HashData(bytes.AsSpan(0, bytes.Length - 32)), bytes.AsSpan(bytes.Length - 32)))
+            throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_HASH");
+        using var strict = Engine.Gameplay.GameFormat.ParseStrict(bytes.AsSpan(0, bytes.Length - 32).ToArray());
+        var candidate = System.Text.Json.JsonSerializer.Deserialize<Transfer>(bytes.AsSpan(0, bytes.Length - 32), TransferJson)
+            ?? throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_STATE");
+        if (candidate.Version != 1 || candidate.Entries is null || candidate.Entries.Length > Capacity ||
+            candidate.Last.PrimaryPressed || candidate.Last.ResetPressed || candidate.Last.PointerPressed ||
+            !Valid(candidate.Last) || !Valid(candidate.Pending) || candidate.Entries.Any(entry => !Valid(entry.Value)))
+            throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_STATE");
+        pending = candidate.Pending; last = candidate.Last; foreach (var entry in candidate.Entries) entries.Enqueue(entry);
+        return candidate.Submitted;
+    }
+    private static bool Valid(Input input) => input.MoveX is >= -1 and <= 1 && input.MoveZ is >= -1 and <= 1;
+
+    public void Record(Engine.Gameplay.InputActionSnapshot snapshot, Engine.Platform.Windows.GameWindow window)
+    {
+        if (snapshot["exit"].Pressed) { window.Close(); return; }
+        var pointer = window.PointerPosition;
+        var input = new Input((snapshot["right"].Active ? 1 : 0) - (snapshot["left"].Active ? 1 : 0),
+            (snapshot["forward"].Active ? 1 : 0) - (snapshot["back"].Active ? 1 : 0),
+            snapshot["primary"].Active, snapshot["reset"].Active, snapshot["primary"].Pressed, snapshot["reset"].Pressed,
+            pointer.X, pointer.Y, snapshot["pointer"].Active, snapshot["pointer"].Pressed);
+        bool save = snapshot["save"].Pressed, load = snapshot["load"].Pressed;
+        var held = input with { PrimaryPressed = false, ResetPressed = false, PointerPressed = false };
+        if (held != last || input.PrimaryPressed || input.ResetPressed || input.PointerPressed || save || load)
+        {
+            if (Full) throw new InvalidOperationException("GAME_DEV_INPUT_QUEUE_FULL");
+            entries.Enqueue(new(input, save, load));
+        }
+        last = held;
+    }
+
+    public void DrainWindow(Engine.Platform.Windows.GameWindow window, Engine.Gameplay.InputActionMap map)
+    {
+        while (!Full && window.IsOpen && Peek(out var message, window.Handle, 0, 0, 1) != 0)
+        {
+            Translate(ref message); Dispatch(ref message);
+            if (CallbackError.GetValue(window) is Exception error)
+            {
+                CallbackError.SetValue(window, null);
+                throw new InvalidOperationException("WINDOW_CALLBACK", error);
+            }
+            if (!window.IsOpen) break;
+            Record(map.TakeSnapshot(), window);
+            window.TakePointerEvents();
+        }
+        if (!Full && window.IsOpen) Record(map.TakeSnapshot(), window);
+    }
+
+    public void DispatchSentWindowMessages(Engine.Platform.Windows.GameWindow window, DevelopmentFocusRelay relay)
+    {
+        // PM_NOREMOVE also dispatches sent messages. The relay acknowledges
+        // those while deferring focus effects as FIFO markers behind earlier
+        // queued input. Never skip past the first posted input or marker.
+        if (DevelopmentWindowHandoff.IsForeground(window.Handle)) relay.Quiesce();
+        int present = Peek(out var next, window.Handle, 0, 0, 0);
+        relay.ThrowIfFailed();
+        if (relay.Quiesced || present == 0) return;
+        if (next.Id == relay.Marker || next.Id is >= 0x00ff and <= 0x0109 or >= 0x0200 and <= 0x020e or >= 0x0240 and <= 0x024f)
+        { relay.Quiesce(); return; }
+        if (Peek(out var message, window.Handle, 0, 0, 1) != 0)
+        { Translate(ref message); Dispatch(ref message); }
+        relay.ThrowIfFailed();
+        if (CallbackError.GetValue(window) is Exception error)
+        {
+            CallbackError.SetValue(window, null);
+            throw new InvalidOperationException("WINDOW_CALLBACK", error);
+        }
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct Message
+    {
+        public nint Window; public uint Id; public nuint WParam; public nint LParam;
+        public uint Time; public int X, Y; public uint Private;
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "PeekMessageW")]
+    private static extern int Peek(out Message message, nint window, uint min, uint max, uint remove);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "TranslateMessage")]
+    private static extern int Translate(ref Message message);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "DispatchMessageW")]
+    private static extern nint Dispatch(ref Message message);
+}

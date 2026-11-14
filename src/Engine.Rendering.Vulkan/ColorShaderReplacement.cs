@@ -21,26 +21,63 @@ public sealed record ColorShaderReplacementResult(bool Supported,bool Applied,st
     public ulong ScratchAllocationBytes { get; init; }
     public RenderMotionObservation? MotionBefore { get; init; }
     public RenderMotionObservation? MotionAfter { get; init; }
+#if SHADER_DEVELOPMENT_WORKER
+    /// <summary>For an applied replacement, reports whether History was preserved, reset, or absent.</summary>
+    public string? HistoryDisposition { get; init; }
+    /// <summary>Changed buffer, History and metadata resources installed by a shape replacement.</summary>
+    public string[] RecreatedResources { get; init; } = [];
+    /// <summary>History identities explicitly reset by a shape replacement.</summary>
+    public string[] ResetHistories { get; init; } = [];
+#endif
     /// <summary>The immutable installed bindings, returned by the same owner command as commit.
     /// Rejected/unsupported replacements publish no plan. No native handles or author callbacks.</summary>
     [JsonIgnore]
     public ColorPipelinePlan? AcceptedBindingPlan { get; init; }
 }
 
-/// <summary>Conservative first replacement scope: one resource-free Color Shader, identical
-/// parameter/Uniform/Pass/resource/Target declarations, no History, reuse or generated geometry.</summary>
+/// <summary>Conservative replacement scope: one Color Shader, identical parameter/Uniform/Pass/resource/Target
+/// declarations, no generated geometry. Development builds can read supported unchanged resources and
+/// preserve History and upstream reuse while validating the same private suffix. Other configurations require a complete candidate.</summary>
 public static class ColorShaderReplacement
 {
+#if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Make a private one-shader candidate from the current exported bindings. All other
+    /// declarations and dynamic values remain owned by the accepted plan; Compare still checks it.</summary>
+    public static ColorPipelinePlan CreateCandidate(ColorPipelinePlan accepted,string passId,PostShaderPackage shader)
+    {
+        ArgumentNullException.ThrowIfNull(accepted);ArgumentNullException.ThrowIfNull(shader);
+        ArgumentException.ThrowIfNullOrWhiteSpace(passId);
+        if(!accepted.Passes.Any(p=>p.Id==passId&&p.Kind=="shader"&&p.Shader is not null))
+            throw new RenderContractException("COLOR_SHADER_REPLACEMENT_COLOR_PASS_REQUIRED");
+        var passes=accepted.Passes.Select(p=>p.Id==passId?p with{Shader=shader}:p).ToArray();
+        ColorPipelinePlan Plan(RenderCompositionDeclaration? composition)=>new(passes,accepted.OutputResource,
+            accepted.Histories,accepted.Buffers,accepted.StorageBufferBudget,accepted.Images,accepted.ResourceProfile,
+            accepted.GeometryInputs,accepted.MaterialInputs,accepted.BudgetPolicy){Deferred=accepted.Deferred,Composition=composition};
+        var valuePlan=Plan(null);
+        var composition=accepted.Composition is{} declaration?new RenderCompositionDeclaration(declaration.ForwardId,declaration.SceneId,
+            declaration.ViewId,declaration.Profile,declaration.CompiledAgainst,declaration.Requirements,valuePlan):null;
+        var candidate=Plan(composition);var inspection=Compare(accepted,candidate);
+        if(!inspection.Compatible||inspection.PassId!=passId)
+            throw new RenderContractException(inspection.Compatible?"COLOR_SHADER_REPLACEMENT_EXPECTED_CANDIDATE_MISMATCH":inspection.Code);
+        return candidate;
+    }
+#endif
     public static ColorShaderReplacementInspection Compare(ColorPipelinePlan accepted,ColorPipelinePlan candidate)
     {
         ArgumentNullException.ThrowIfNull(accepted);ArgumentNullException.ThrowIfNull(candidate);
         ColorShaderReplacementInspection Reject(string code)=>new(false,code);
         try
         {
+#if !SHADER_DEVELOPMENT_WORKER
             if(accepted.Histories.Count!=0||candidate.Histories.Count!=0)
                 return Reject("COLOR_SHADER_REPLACEMENT_HISTORY_UNSUPPORTED");
+#endif
+#if SHADER_DEVELOPMENT_WORKER
+            if(accepted.UsesComputeGeometry||candidate.UsesComputeGeometry)
+#else
             if(accepted.UsesComputeReuse||candidate.UsesComputeReuse||accepted.UsesComputeGeometry||candidate.UsesComputeGeometry
                 ||accepted.UsesMaterialFields||candidate.UsesMaterialFields)
+#endif
                 return Reject("COLOR_SHADER_REPLACEMENT_STATEFUL_PLAN_UNSUPPORTED");
             if(accepted.Buffers.Any(b=>b.Lifetime==RenderResourceLifetime.FrameTransient)
                 ||candidate.Buffers.Any(b=>b.Lifetime==RenderResourceLifetime.FrameTransient))
@@ -53,17 +90,34 @@ public static class ColorShaderReplacement
             var before=differences[0].First;var after=differences[0].Second;
             if(before.Id!=after.Id||before.Kind!="shader"||after.Kind!="shader"||before.Shader is null||after.Shader is null)
                 return Reject("COLOR_SHADER_REPLACEMENT_COLOR_PASS_REQUIRED");
-            bool Simple(ColorPassDefinition p)=>p.Samples.Count==0&&p.Shader!.Program.Resources.Length==0
+            bool Simple(ColorPassDefinition p)=>
+#if SHADER_DEVELOPMENT_WORKER
+                p.Shader!.Program.Resources.All(r=>r.Kind is "colorBuffer" or "storageBuffer" or "texture2D" or "depth2D")
+                &&p.Samples.Values.All(s=>s.Kind is "colorBuffer" or "storageBuffer" or "texture2D" or "depth2D")
+                &&!p.ReadsSurface&&!p.ReadsMotion&&!p.ReadsIdentity&&p.ComputePair is null
+                &&p.UpdateMode==RenderComputeUpdateMode.EveryFrame&&p.HistoryClockUniforms.Length==0
+                &&p.NumericHistoryInputUniforms.Length==0;
+#else
+                p.Samples.Count==0&&p.Shader!.Program.Resources.Length==0
                 &&!p.ReadsDepth&&!p.ReadsSurface&&!p.ReadsMotion&&!p.ReadsIdentity&&p.ComputePair is null
                 &&p.UpdateMode==RenderComputeUpdateMode.EveryFrame&&p.HistoryClockUniforms.Length==0
                 &&p.NumericHistoryInputUniforms.Length==0&&RenderViewInputs.RequiredUniformFloatCount(p.Shader.Program)==0;
+#endif
             if(!Simple(before)||!Simple(after))return Reject("COLOR_SHADER_REPLACEMENT_RESOURCE_OR_VIEW_UNSUPPORTED");
             int changed=accepted.Passes.ToList().FindIndex(p=>p.Id==before.Id);
+#if SHADER_DEVELOPMENT_WORKER
+            if(accepted.Passes.Skip(changed+1).Any(p=>p.Kind=="shader"?!Simple(p):
+                p.Kind is not("bloom" or "tone" or "fxaa" or "copy")||p.Shader is not null||p.ComputePair is not null||p.Samples.Count!=0))
+#else
             if(accepted.Passes.Skip(changed+1).Any(p=>p.Kind is not("bloom" or "tone" or "fxaa" or "copy")
                 ||p.Shader is not null||p.ComputePair is not null||p.Samples.Count!=0))
+#endif
                 return Reject("COLOR_SHADER_REPLACEMENT_DOWNSTREAM_UNSUPPORTED");
             if(before.Shader.Manifest.BindingAbi!=after.Shader.Manifest.BindingAbi
                 ||!before.Shader.Program.Parameters.SequenceEqual(after.Shader.Program.Parameters)
+#if SHADER_DEVELOPMENT_WORKER
+                ||!before.Shader.Program.Resources.SequenceEqual(after.Shader.Program.Resources)
+#endif
                 ||before.Shader.Program.Stage!=after.Shader.Program.Stage
                 ||before.Shader.Program.OutputSemantic!=after.Shader.Program.OutputSemantic)
                 return Reject("COLOR_SHADER_REPLACEMENT_PARAMETER_CONTRACT_CHANGED");
@@ -93,6 +147,23 @@ public sealed unsafe partial class ForwardRenderer
     /// float outputs with only a 16-byte readback. Accepted buffers are read-only throughout;
     /// the new Pipeline and declarations commit together after successful validation.</summary>
     public ColorShaderReplacementResult TryReplaceColorShader(ColorPipelinePlan candidate,string finiteValidationShaderPath)
+        => TryReplaceColorShaderCore(candidate,finiteValidationShaderPath,null,null);
+
+    /// <summary>Additionally require the changed pass and cooked key to match the caller's prepared candidate.
+    /// The check and ordinary validation run together on the GPU owner.</summary>
+    public ColorShaderReplacementResult TryReplaceColorShader(ColorPipelinePlan candidate,string finiteValidationShaderPath,string expectedPassId,string expectedShaderKey)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedPassId);ArgumentException.ThrowIfNullOrWhiteSpace(expectedShaderKey);
+        return TryReplaceColorShaderCore(candidate,finiteValidationShaderPath,expectedPassId,expectedShaderKey);
+    }
+
+    private ColorShaderReplacementResult TryReplaceColorShaderCore(ColorPipelinePlan candidate,string finiteValidationShaderPath,string? expectedPassId,string? expectedShaderKey)
+    {
+        Pipeline staged=default;
+        return TryReplaceColorShaderCore(candidate,finiteValidationShaderPath,expectedPassId,expectedShaderKey,ref staged);
+    }
+
+    private ColorShaderReplacementResult TryReplaceColorShaderCore(ColorPipelinePlan candidate,string finiteValidationShaderPath,string? expectedPassId,string? expectedShaderKey,ref Pipeline staged)
     {
         Own();ArgumentNullException.ThrowIfNull(candidate);ArgumentException.ThrowIfNullOrWhiteSpace(finiteValidationShaderPath);
         var resources=Resources();var motionBefore=InspectRenderMotion();
@@ -100,7 +171,39 @@ public sealed unsafe partial class ForwardRenderer
         var current=_pipelinePaths?.ColorPipeline;
         if(current is null)return Unsupported("COLOR_SHADER_REPLACEMENT_PLAN_REQUIRED");
         var inspection=ColorShaderReplacement.Compare(current,candidate);
+#if SHADER_DEVELOPMENT_WORKER
+        if(!inspection.Compatible&&inspection.Code=="COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED")
+        {
+            DevelopmentColorShapeInventory shape;
+            try{shape=DevelopmentColorShapeAnalysis.Inspect(current,candidate,(int)_renderWidth,(int)_renderHeight);}
+            catch(RenderContractException error){return Unsupported(error.Code);}
+            var changed=candidate.Passes.Single(p=>p.Id==shape.PassId);
+            if(expectedPassId is not null&&(shape.PassId!=expectedPassId||changed.Shader!.Manifest.CacheKey!=expectedShaderKey))
+                return Unsupported("COLOR_SHADER_REPLACEMENT_EXPECTED_CANDIDATE_MISMATCH",shape.PassId);
+            long began=Stopwatch.GetTimestamp();
+            Pipeline supplied=staged;
+            try
+            {
+                var result=InspectPrivateColorShapeStaging(candidate,finiteShader:finiteValidationShaderPath,commit:true,preparedPipeline:staged);
+                if(result.Applied)staged=default;
+                return new(true,result.Applied,null,shape.PassId,_deviceGeneration,result.PreparationMilliseconds,result.ValidationMilliseconds,result.CommitMilliseconds,result.HostMappedBytes,resources,Resources())
+                {RecreatedResources=result.RecreatedResources,ResetHistories=result.Histories,HistoryDisposition=result.Histories.Length==0?"none":"reset",
+                    ValidatedResources=result.ValidatedResources,ReplayedPasses=result.ReplayedPasses,AcceptedBindingPlan=result.Applied?candidate:null,MotionBefore=motionBefore,MotionAfter=InspectRenderMotion()};
+            }
+            catch(RenderContractException error)
+            {
+                return new(true,false,error.Code,shape.PassId,_deviceGeneration,Stopwatch.GetElapsedTime(began).TotalMilliseconds,0,0,0,resources,Resources())
+                    {MotionBefore=motionBefore,MotionAfter=InspectRenderMotion()};
+            }
+            finally
+            {
+                if(supplied.Handle!=0&&_colorPipelines.TryGetValue(shape.PassId,out var installedPipeline)&&installedPipeline.Handle==supplied.Handle)staged=default;
+            }
+        }
+#endif
         if(!inspection.Compatible)return Unsupported(inspection.Code,inspection.PassId);
+        if(expectedPassId is not null && (inspection.PassId!=expectedPassId || inspection.CandidateShaderCacheKey!=expectedShaderKey))
+            return Unsupported("COLOR_SHADER_REPLACEMENT_EXPECTED_CANDIDATE_MISMATCH",inspection.PassId);
         string id=inspection.PassId!;
         if(!_pipelineFrameAvailable)return Unsupported("COLOR_SHADER_REPLACEMENT_FRAME_REQUIRED",id);
         // GPU2 owns per-slot Uniform/descriptors and inputs; this first scope uses the
@@ -112,6 +215,10 @@ public sealed unsafe partial class ForwardRenderer
         // never prepares, writes, resets or commits Motion state.
         if(UsesTransparentTemporal||_neuralModel is not null)
             return Unsupported("COLOR_SHADER_REPLACEMENT_MOTION_UNSUPPORTED",id);
+#if SHADER_DEVELOPMENT_WORKER
+        if(UsesFsr1Upscale||UsesNisUpscale)
+            return Unsupported("COLOR_SHADER_REPLACEMENT_SPATIAL_UPSCALE_UNSUPPORTED",id);
+#endif
         if(_transientBufferIds.Count!=0||_inlineTransientValidationIds.Count!=0)
             return Unsupported("COLOR_SHADER_REPLACEMENT_TRANSIENT_UNSUPPORTED",id);
         if(_finiteValidationPipeline.Handle==0||_finiteValidationDescriptorLayout.Handle==0)
@@ -123,9 +230,20 @@ public sealed unsafe partial class ForwardRenderer
         int stepIndex=_effectSteps.FindIndex(p=>p.Id==id);
         if(stepIndex<0)return Unsupported("COLOR_SHADER_REPLACEMENT_EFFECT_REQUIRED",id);
         var replay=_effectSteps.Skip(stepIndex).ToArray();
+#if SHADER_DEVELOPMENT_WORKER
+        if(replay.Length>8||replay[0].Mode!=6||replay.Skip(1).Any(p=>p.Mode is not(1 or 2 or 3 or 4 or 5 or 6 or 7)
+            ||p.Mode==6&&p.Custom?.Shader is null))
+#else
         if(replay.Length>8||replay[0].Mode!=6||replay.Skip(1).Any(p=>p.Mode is not(1 or 2 or 3 or 4 or 5 or 7)
             ||p.Custom?.Shader is not null||p.Custom?.Samples.Count>0))
+#endif
             return Unsupported("COLOR_SHADER_REPLACEMENT_DOWNSTREAM_UNSUPPORTED",id);
+#if SHADER_DEVELOPMENT_WORKER
+        for(int i=0;i<replay.Length;i++)
+            if(replay[i].Custom?.Samples.Values.Any(s=>RenderSurfaceSampling.IsStorageSample(s.Kind)
+                &&replay.Skip(i).Any(p=>p.Output==s.Resource))==true)
+                return Unsupported("COLOR_SHADER_REPLACEMENT_SAMPLE_ALIAS_UNSUPPORTED",id);
+#endif
         // Resource-free Color passes and these built-ins consume/write one Render Float4.
         // Scale uses an Output Float4 and packing writes uint32, never a float tensor.
         var settings=_pipelineSettings!;ulong renderBytes=checked((ulong)_renderWidth*_renderHeight*16);
@@ -186,13 +304,19 @@ public sealed unsafe partial class ForwardRenderer
             acceptedBindingPlan=WithReplacementShader(ExportColorPipelineCore());
             Wait();
             var layout=_colorLayouts.GetValueOrDefault(id,_effectLayout);
-            pipeline=CreateReplacementColorPipeline(next.Shader!.Asset(),layout);
+            pipeline=staged;staged=default;
+            if(pipeline.Handle==0) pipeline=CreateReplacementColorPipeline(next.Shader!.Asset(),layout);
             foreach(var effect in replay)privateBuffers.Add(effect.Output,Buffer(_pipelineBuffers[effect.Output].Bytes,
                 BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit|BufferUsageFlags.TransferDstBit,BufferMemoryRole.GpuStorage));
             flag=CreateFiniteValidationFlag();readback=Buffer(FiniteValidationFlagBytes,BufferUsageFlags.TransferDstBit);
             uint dispatchCount=checked((uint)replay.Count(p=>p.Mode!=7));
-            var sizes=stackalloc DescriptorPoolSize[2]{new(DescriptorType.SampledImage,dispatchCount),
-                new(DescriptorType.StorageBuffer,checked(dispatchCount*4+(uint)validated.Length*2))};
+            uint extraImages=0,extraBuffers=0;
+#if SHADER_DEVELOPMENT_WORKER
+            foreach(var sample in replay.Where(p=>p.Custom?.Shader is not null).SelectMany(p=>p.Custom!.Samples.Values))
+                if(RenderSurfaceSampling.IsStorageSample(sample.Kind))extraBuffers++;else extraImages++;
+#endif
+            var sizes=stackalloc DescriptorPoolSize[2]{new(DescriptorType.SampledImage,checked(dispatchCount+extraImages)),
+                new(DescriptorType.StorageBuffer,checked(dispatchCount*4+(uint)validated.Length*2+extraBuffers))};
             var poolInfo=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,
                 MaxSets=checked(dispatchCount+(uint)validated.Length),PoolSizeCount=2,PPoolSizes=sizes};
             Check(CreateBudgetDescriptorPool(_device,in poolInfo,null,out pool),"CreateColorReplacementPool");Created();
@@ -202,10 +326,18 @@ public sealed unsafe partial class ForwardRenderer
             {
                 descriptor=_colorDescriptorLayouts.GetValueOrDefault(effect.Id,_effectDescriptorLayout);
                 Check(_vk.AllocateDescriptorSets(_device,in allocation,out DescriptorSet set),"AllocateColorReplacementSet");Created();allocatedSets++;
-                sets.Add(effect.Id,set);bool custom=effect.Id==id;
+                sets.Add(effect.Id,set);bool custom=
+#if SHADER_DEVELOPMENT_WORKER
+                    effect.Custom?.Shader is not null;
+#else
+                    effect.Id==id;
+#endif
                 WriteReplacementColorDescriptors(set,Source(effect.Input),Source(effect.Output),
-                    custom?_pipelineBuffers[ColorUniformId(id)]:_pipelineUi!,
-                    Source(custom?old.AuxiliaryInput??old.Input:_neuralRgbSource),custom);
+                    custom?_pipelineBuffers[ColorUniformId(effect.Id)]:_pipelineUi!,
+                    Source(custom?effect.Custom!.AuxiliaryInput??effect.Input:_neuralRgbSource),custom);
+#if SHADER_DEVELOPMENT_WORKER
+                if(custom)WriteColorSampleDescriptors(effect,set,privateBuffers);
+#endif
             }
             descriptor=_finiteValidationDescriptorLayout;
             for(int index=0;index<validated.Length;index++)
@@ -215,6 +347,16 @@ public sealed unsafe partial class ForwardRenderer
             }
             preparation=Stopwatch.GetElapsedTime(stageStarted).TotalMilliseconds;
             timingStage=2;stageStarted=Stopwatch.GetTimestamp();Begin();
+#if SHADER_DEVELOPMENT_WORKER
+            // Sampled resources belong to the completed accepted frame and are read only.
+            // Publish its writes before the private replay reads buffers or image views.
+            if(replay.Any(p=>p.Custom?.Samples.Count>0||p.Custom?.ReadsDepth==true))
+            {
+                var readable=new MemoryBarrier{SType=StructureType.MemoryBarrier,SrcAccessMask=AccessFlags.MemoryWriteBit,
+                    DstAccessMask=AccessFlags.ShaderReadBit};
+                _vk.CmdPipelineBarrier(_command,PipelineStageFlags.AllCommandsBit,PipelineStageFlags.ComputeShaderBit,0,1,in readable,0,null,0,null);
+            }
+#endif
             // NaN filling detects incomplete Float4 writes. Packed uint32 is initialized
             // separately and excluded from the all-float scanner by its known Mode5 type.
             foreach(var effect in replay)
@@ -235,20 +377,33 @@ public sealed unsafe partial class ForwardRenderer
                     var copy=new BufferCopy(0,0,input.Bytes);_vk.CmdCopyBuffer(_command,input.Handle,destination.Handle,1,in copy);
                     continue;
                 }
-                bool custom=effect.Id==id;
-                var aux=custom?_pipelineBuffers[ColorUniformId(id)]:_pipelineUi!;
-                var secondary=Source(custom?old.AuxiliaryInput??old.Input:_neuralRgbSource);
+                bool custom=
+#if SHADER_DEVELOPMENT_WORKER
+                    effect.Custom?.Shader is not null;
+#else
+                    effect.Id==id;
+#endif
+                var aux=custom?_pipelineBuffers[ColorUniformId(effect.Id)]:_pipelineUi!;
+                var secondary=Source(custom?effect.Custom!.AuxiliaryInput??effect.Input:_neuralRgbSource);
                 foreach(var source in new[]{input,aux,secondary}.Distinct())
                     FiniteValidationBarrier(source,PipelineStageFlags.AllCommandsBit,PipelineStageFlags.ComputeShaderBit,
                         AccessFlags.MemoryWriteBit|AccessFlags.MemoryReadBit,AccessFlags.ShaderReadBit);
+#if SHADER_DEVELOPMENT_WORKER
+                if(custom&&effect.Custom!.Samples.Count>0)
+                {
+                    var readable=new MemoryBarrier{SType=StructureType.MemoryBarrier,SrcAccessMask=AccessFlags.MemoryWriteBit,
+                        DstAccessMask=AccessFlags.ShaderReadBit};
+                    _vk.CmdPipelineBarrier(_command,PipelineStageFlags.AllCommandsBit,PipelineStageFlags.ComputeShaderBit,0,1,in readable,0,null,0,null);
+                }
+#endif
                 var parameters=new EffectParameters{Width=(uint)(effect.Mode==5?settings.OutputWidth:settings.RenderWidth),
                     Height=(uint)(effect.Mode==5?settings.OutputHeight:settings.RenderHeight),
                     OutWidth=(uint)(effect.Mode is 4 or 5?settings.OutputWidth:settings.RenderWidth),
                     OutHeight=(uint)(effect.Mode is 4 or 5?settings.OutputHeight:settings.RenderHeight),Mode=effect.Mode,
                     UiCount=_pipelineUiCount,Threshold=settings.BloomThreshold,Intensity=settings.BloomIntensity,
                     Exposure=settings.Exposure,Contrast=settings.Contrast,Saturation=settings.Saturation};
-                var effectLayout=custom?layout:_effectLayout;var set=sets[effect.Id];
-                _vk.CmdBindPipeline(_command,PipelineBindPoint.Compute,custom?pipeline:
+                var effectLayout=custom?_colorLayouts.GetValueOrDefault(effect.Id,_effectLayout):_effectLayout;var set=sets[effect.Id];
+                _vk.CmdBindPipeline(_command,PipelineBindPoint.Compute,effect.Id==id?pipeline:custom?_colorPipelines[effect.Id]:
                     effect.Mode==2&&_authoredPostPipeline.Handle!=0?_authoredPostPipeline:_effectPipeline);
                 _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Compute,effectLayout,0,1,in set,0,null);
                 _vk.CmdPushConstants(_command,effectLayout,ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters),&parameters);
@@ -314,6 +469,9 @@ public sealed unsafe partial class ForwardRenderer
         return new(true,applied,code,id,_deviceGeneration,preparation,validation,commit,mappedBytes,resources,Resources())
         {ReplayedPasses=replay.Select(p=>p.Id).ToArray(),ValidatedResources=validated,ScratchLogicalBytes=logicalBytes,
             ScratchAllocationBytes=scratchAllocation,MotionBefore=motionBefore,MotionAfter=InspectRenderMotion(),
+#if SHADER_DEVELOPMENT_WORKER
+            HistoryDisposition=applied?(current.Histories.Count==0?"none":"preserved"):null,
+#endif
             AcceptedBindingPlan=applied?acceptedBindingPlan:null};
     }
     private Pipeline CreateReplacementColorPipeline(SpirvAsset asset,PipelineLayout layout)

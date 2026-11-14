@@ -40,6 +40,13 @@ function Assert-DevelopmentBundleEngineControls([string]$Directory){
             if(-not(Test-Path -LiteralPath $taskPath -PathType Leaf)){continue}
             [xml]$taskControl=Get-Content -LiteralPath $taskPath -Raw
             Test-EngineBuildDeclaration $taskControl 'CoreCLR' $true
+            # Remove only the exact inactive shader-development group from this
+            # analysis. Cached bundle builds force that flag false explicitly.
+            foreach($taskShaderGroup in @($taskControl.SelectNodes('/Project/PropertyGroup[DefineConstants]'))){
+                $taskDefine=$taskShaderGroup.SelectSingleNode('DefineConstants')
+                if($taskShaderGroup.Attributes.Count -ne 1 -or [string]$taskShaderGroup.Condition -cne "'`$(EnableShaderDevelopmentWorker)' == 'true' and '`$(PublishAot)' != 'true'" -or $taskShaderGroup.ChildNodes.Count -ne 1 -or $taskDefine.Attributes.Count -ne 0 -or [string]$taskDefine.InnerText -cne '$(DefineConstants);SHADER_DEVELOPMENT_WORKER'){throw 'BUILD_CACHE_UNSUPPORTED: inherited engine compilation constants or assets.'}
+                $null=$taskShaderGroup.ParentNode.RemoveChild($taskShaderGroup)
+            }
             if($taskControl.SelectNodes('//DefineConstants | //None').Count){throw 'BUILD_CACHE_UNSUPPORTED: inherited engine compilation constants or assets.'}
             foreach($taskNode in $taskControl.SelectNodes('//*')){
                 # The one intentional profile difference chooses the committed

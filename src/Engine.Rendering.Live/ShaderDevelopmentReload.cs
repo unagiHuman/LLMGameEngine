@@ -1,0 +1,341 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+
+namespace Engine.Rendering.Live;
+
+/// <summary>Small CoreCLR-only authoring module. Its code returns one owned typed program, not a renderer or a callback.</summary>
+public interface IShaderDevelopmentModule
+{
+    ShaderProgram BuildShader();
+}
+
+/// <summary>Color is a resource-free post pass. Material prepares an owned material package;
+/// installation is deliberately not implied by preparation.</summary>
+public enum ShaderDevelopmentKind { Color, Material }
+
+/// <summary>Times are nested: Cook includes compiler execution and validation; Compiler is its measured subset.</summary>
+public sealed record ShaderDevelopmentTiming(double CSharpMilliseconds, double ModuleLoadMilliseconds,
+    double AuthoringMilliseconds, double CookMilliseconds, double CompilerMilliseconds, int CompilerStarts,
+    int DiskHits, int MemoryHits, double TotalMilliseconds);
+
+/// <summary>Private prepared data. A successful result has not yet changed the renderer or presented an image.</summary>
+public sealed record ShaderDevelopmentResult(long Sequence, string File, bool Prepared, string? Code,
+    RenderLiveDiagnostic[] Diagnostics, string SourceSha256, ShaderDevelopmentTiming Timing,
+    PostShaderPackage? Color, MaterialShaderPackage? Material, WeakReference? RetiredContext)
+{
+#if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Authoring-only location receipts, retained independently of the collectible module.</summary>
+    public ShaderNodeInspection[] AuthoringNodes { get; init; } = [];
+    public ShaderCookCompilerTiming[] CompilerEntries { get; init; } = [];
+    public double MaterialPackageCheckMilliseconds { get; init; }
+#endif
+}
+
+#if SHADER_DEVELOPMENT_WORKER
+public sealed class ShaderDevelopmentRejectedException(RenderLiveDiagnostic diagnostic) : InvalidOperationException(diagnostic.Message)
+{ public RenderLiveDiagnostic Diagnostic { get; } = diagnostic; }
+#endif
+
+/// <summary>CoreCLR development worker. The existing pinned compiler and normal package validation are used;
+/// authoring and Cook never execute on the renderer owner. Callers must keep a valid GPU lock around Cook.
+/// Results are bounded to one active and one queued request. A renderer is changed only through its existing
+/// candidate API; preparation alone never replaces the accepted generation.</summary>
+public sealed class ShaderDevelopmentReload : IDisposable
+{
+    private sealed record Request(long Sequence, TaskCompletionSource<ShaderDevelopmentResult> Completion, CancellationToken Cancellation);
+    private readonly BlockingCollection<Request> requests = new(1);
+    private readonly string file, typeName, root, output, persistent;
+#if SHADER_DEVELOPMENT_WORKER
+    private readonly string? residentWorkerPath;
+#endif
+    private readonly ShaderDevelopmentKind kind;
+    private readonly Thread worker;
+    private readonly object stateGate = new();
+    private readonly TaskCompletionSource<bool> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private RenderLiveCompiler? compiler;
+    private long sequence;
+    private int disposed;
+    private bool applying;
+    private ShaderDevelopmentResult? latestPrepared;
+
+    public ShaderDevelopmentReload(string sourceFile, string fullyQualifiedTypeName, string compilerRoot,
+        string outputDirectory, string persistentCacheDirectory, ShaderDevelopmentKind kind
+#if SHADER_DEVELOPMENT_WORKER
+        , string? residentWorkerPath = null
+#endif
+        )
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceFile); ArgumentException.ThrowIfNullOrWhiteSpace(fullyQualifiedTypeName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(compilerRoot); ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(persistentCacheDirectory);
+        if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
+        file = Path.GetFullPath(sourceFile); typeName = fullyQualifiedTypeName; root = Path.GetFullPath(compilerRoot);
+        output = Path.GetFullPath(outputDirectory); persistent = Path.GetFullPath(persistentCacheDirectory); this.kind = kind;
+#if SHADER_DEVELOPMENT_WORKER
+        this.residentWorkerPath = residentWorkerPath is null ? null : Path.GetFullPath(residentWorkerPath);
+#endif
+        worker = new Thread(Work) { IsBackground = true, Name = "Shader development reload" };
+        if (ExecutionContext.IsFlowSuppressed()) worker.Start(); else { using (ExecutionContext.SuppressFlow()) worker.Start(); }
+    }
+
+    /// <summary>Completes after the worker has verified the fixed compiler. A failed warmup is observable.</summary>
+    public Task Ready => ready.Task;
+
+    /// <summary>Queue one saved source file. The declared file path cannot be changed after construction.</summary>
+    public Task<ShaderDevelopmentResult> RequestAsync(string changedFile, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        ArgumentException.ThrowIfNullOrWhiteSpace(changedFile);
+        if (!StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(changedFile), file))
+            throw new ArgumentException("SHADER_DEV_SOURCE_NOT_DECLARED: request the configured source file.", nameof(changedFile));
+        lock (stateGate)
+        {
+            ObjectDisposedException.ThrowIf(disposed != 0, this);
+            if (!ready.Task.IsCompleted) throw new InvalidOperationException("SHADER_DEV_NOT_READY: await Ready before requesting.");
+            ready.Task.GetAwaiter().GetResult();
+            if (applying) throw new InvalidOperationException("SHADER_DEV_BUSY: an apply is in progress.");
+            long id = checked(sequence + 1);
+            var promise = new TaskCompletionSource<ShaderDevelopmentResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!requests.TryAdd(new(id, promise, cancellation))) throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
+            sequence = id; latestPrepared = null; return promise.Task;
+        }
+    }
+
+    /// <summary>Install a prepared Color plan through the existing GPU-owner candidate validation.
+    /// Unsupported bindings and resource changes retain the accepted pipeline and return its diagnostic.
+    /// This operation does not claim a Present; the host must observe the first Present separately.</summary>
+    public async Task<ColorShaderReplacementResult> ApplyColorAsync(ShaderDevelopmentResult prepared,
+        RenderThreadRenderer renderer, ColorPipelinePlan candidate, string passId, string finiteValidationShaderPath)
+    {
+        ArgumentNullException.ThrowIfNull(prepared); ArgumentNullException.ThrowIfNull(renderer); ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentException.ThrowIfNullOrWhiteSpace(passId);
+        if (!prepared.Prepared || prepared.Color is null || kind != ShaderDevelopmentKind.Color)
+            throw new InvalidOperationException("SHADER_DEV_COLOR_NOT_PREPARED");
+        lock (stateGate)
+        {
+            ObjectDisposedException.ThrowIf(disposed != 0, this);
+            if (applying || prepared.Sequence != sequence || !ReferenceEquals(prepared, latestPrepared))
+                throw new InvalidOperationException("SHADER_DEV_SOURCE_CHANGED: prepare the latest saved source before applying.");
+            applying = true;
+        }
+        try
+        {
+            // Keep the source immutable from the comparison through the owner command.
+            using var sourceLock = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (compiler is null || !compiler.MatchesCurrentSources(prepared.SourceSha256))
+                throw new InvalidOperationException("SHADER_DEV_SOURCE_CHANGED: prepare the latest saved source before applying.");
+            if (!candidate.Inspect().Any(p => p.Id == passId && p.ShaderCacheKey == prepared.Color.Manifest.CacheKey))
+                throw new InvalidOperationException("SHADER_DEV_CANDIDATE_MISMATCH: plan must contain this prepared shader at the selected pass.");
+            return await renderer.TryReplaceColorShaderAsync(candidate, finiteValidationShaderPath, passId, prepared.Color.Manifest.CacheKey).ConfigureAwait(false);
+        }
+        finally { lock (stateGate) { applying = false; Monitor.PulseAll(stateGate); } }
+    }
+
+#if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Map a rejected binding declaration back to its saved authoring file when that location is known.</summary>
+    public RenderLiveDiagnostic DiagnoseColorRejection(ShaderDevelopmentResult prepared,ColorPipelinePlan accepted,ColorPipelinePlan candidate,string passId)
+    {
+        ArgumentNullException.ThrowIfNull(prepared);ArgumentNullException.ThrowIfNull(accepted);ArgumentNullException.ThrowIfNull(candidate);
+        var inspection=ColorShaderReplacement.Compare(accepted,candidate);
+        if(inspection.Compatible)throw new InvalidOperationException("SHADER_DEV_CANDIDATE_COMPATIBLE");
+        var oldUniforms=accepted.Inspect().FirstOrDefault(p=>p.Id==passId)?.Uniforms;
+        var node=inspection.Code=="COLOR_SHADER_REPLACEMENT_PARAMETER_CONTRACT_CHANGED"&&oldUniforms is not null
+            ?prepared.AuthoringNodes.FirstOrDefault(n=>n.Operation=="Uniform" && n.Name is not null && !oldUniforms.ContainsKey(n.Name)):null;
+        var location=node?.Source;
+        string detail=inspection.Code switch
+        {
+            "COLOR_SHADER_REPLACEMENT_PARAMETER_CONTRACT_CHANGED"=>"shader inputs, outputs or binding contract changed",
+            "COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED"=>"plan, resource shape or History declaration changed",
+            "COLOR_SHADER_REPLACEMENT_UNIFORM_VALUES_CHANGED"=>"accepted uniform values differ from the candidate",
+            "COLOR_SHADER_REPLACEMENT_STATEFUL_PLAN_UNSUPPORTED"=>"this stateful plan is not supported by the private replay",
+            "COLOR_SHADER_REPLACEMENT_TRANSIENT_UNSUPPORTED"=>"transient resources are not supported by the private replay",
+            "COLOR_SHADER_REPLACEMENT_DOWNSTREAM_UNSUPPORTED"=>"the downstream pass cannot be replayed privately",
+            "COLOR_SHADER_REPLACEMENT_RESOURCE_OR_VIEW_UNSUPPORTED"=>"the shader uses an unsupported resource or view input",
+            _=>"the candidate cannot be exchanged safely"
+        };
+        return new(inspection.Code,"Error",inspection.Code+": "+detail+"; use a complete candidate reload or restart.",
+            NormalizeLocation(location?.File,prepared.File),location?.Line??0,location?.Column??0);
+    }
+
+    /// <summary>Prepare the Color pipeline off the GPU owner, then validate and commit on a frame boundary.</summary>
+    public async Task<ColorShaderReplacementResult> ApplyColorBackgroundAsync(ShaderDevelopmentResult prepared,
+        RenderThreadRenderer renderer, ColorPipelinePlan candidate, string passId, string finiteValidationShaderPath)
+    {
+        ArgumentNullException.ThrowIfNull(prepared); ArgumentNullException.ThrowIfNull(renderer); ArgumentNullException.ThrowIfNull(candidate);
+        if (!prepared.Prepared || prepared.Color is null || kind != ShaderDevelopmentKind.Color) throw new InvalidOperationException("SHADER_DEV_COLOR_NOT_PREPARED");
+        lock (stateGate)
+        {
+            ObjectDisposedException.ThrowIf(disposed != 0, this);
+            if (applying || prepared.Sequence != sequence || !ReferenceEquals(prepared, latestPrepared)) throw new InvalidOperationException("SHADER_DEV_SOURCE_CHANGED");
+            applying = true;
+        }
+        BackgroundColorShaderCandidate? ticket = null; bool consumed = false;
+        try
+        {
+            if (!candidate.Inspect().Any(p => p.Id == passId && p.ShaderCacheKey == prepared.Color.Manifest.CacheKey)) throw new InvalidOperationException("SHADER_DEV_CANDIDATE_MISMATCH");
+            var accepted=await renderer.ExportColorPipelineAsync().ConfigureAwait(false);
+            var comparison=ColorShaderReplacement.Compare(accepted,candidate);
+            if(!comparison.Compatible&&comparison.Code!="COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED")
+                throw new ShaderDevelopmentRejectedException(DiagnoseColorRejection(prepared,accepted,candidate,passId));
+            try { ticket = await renderer.BeginBackgroundColorShaderAsync(candidate, finiteValidationShaderPath, passId, prepared.Color.Manifest.CacheKey).ConfigureAwait(false); }
+            catch(RenderContractException error)
+            {
+                throw new ShaderDevelopmentRejectedException(new(error.Code,"Error",error.Message,prepared.File,0,0));
+            }
+            await Task.WhenAny(ticket.Ready).ConfigureAwait(false);
+            using var sourceLock = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (compiler is null || !compiler.MatchesCurrentSources(prepared.SourceSha256)) throw new InvalidOperationException("SHADER_DEV_SOURCE_CHANGED");
+            consumed = true;
+            return await renderer.FinishBackgroundColorShaderAsync(ticket).ConfigureAwait(false);
+        }
+        finally
+        {
+            try { if (ticket is not null && !consumed) { await Task.WhenAny(ticket.Ready).ConfigureAwait(false); await renderer.DiscardBackgroundColorShaderAsync(ticket).ConfigureAwait(false); } }
+            finally { lock (stateGate) { applying = false; Monitor.PulseAll(stateGate); } }
+        }
+    }
+#endif
+
+    private void Work()
+    {
+        try
+        {
+            using var live = new RenderLiveCompiler([file], typeName, typeof(IShaderDevelopmentModule));
+#if SHADER_DEVELOPMENT_WORKER
+            live.IncrementalShaderParsing = true;
+#endif
+            using var cooker = new ShaderDevelopmentCooker(root, output, persistent, ShaderCookReflectionEncoding.CompilerJson,
+                null, ShaderCookProfile.Iteration);
+            compiler = live;
+            cooker.PrepareCompilerForDevelopment();
+#if SHADER_DEVELOPMENT_WORKER
+            using var resident = residentWorkerPath is null ? null : new ResidentShaderCompilerPool(root,
+                Path.Combine(root, ".tools/slang-2026.19/bin/slangc.exe"), residentWorkerPath);
+            if (resident is not null) cooker.SetDevelopmentCompiler(resident);
+#endif
+            ready.TrySetResult(true);
+            foreach (var request in requests.GetConsumingEnumerable())
+            {
+                try
+                {
+                    var result = Prepare(live, cooker, request.Sequence, request.Cancellation);
+                    lock (stateGate) { if (request.Sequence == sequence) latestPrepared = result; }
+                    request.Completion.TrySetResult(result);
+                }
+                catch (OperationCanceledException) when (request.Cancellation.IsCancellationRequested) { request.Completion.TrySetCanceled(request.Cancellation); }
+                catch (Exception error) { request.Completion.TrySetException(error); }
+            }
+        }
+        catch (Exception error)
+        {
+            requests.CompleteAdding();
+            ready.TrySetException(error);
+            while (requests.TryTake(out var pending)) pending.Completion.TrySetException(error);
+        }
+        finally { compiler = null; }
+    }
+
+    private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, long id, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var all = Stopwatch.StartNew(); var compile = live.Compile(string.Create(System.Globalization.CultureInfo.CurrentCulture, $"shader-dev-{id}"));
+        if (cancellation.IsCancellationRequested) { compile.Candidate?.Dispose(); cancellation.ThrowIfCancellationRequested(); }
+        double authorMs = 0, cookMs = 0; int starts = cooker.CompilerStarts, disk = cooker.PersistentCacheHits, memory = cooker.CacheHits;
+        double compilerMs = cooker.CompilerMilliseconds;
+#if SHADER_DEVELOPMENT_WORKER
+        long previousCompilerCount = cooker.CompilerCompletions;
+#endif
+        WeakReference? retired = compile.RejectedLoadContext;
+        ShaderDevelopmentTiming Timing() => new(compile.CompileMilliseconds, compile.InstantiationMilliseconds,
+            authorMs, cookMs, cooker.CompilerMilliseconds - compilerMs, cooker.CompilerStarts - starts,
+            cooker.PersistentCacheHits - disk, cooker.CacheHits - memory, all.Elapsed.TotalMilliseconds);
+        if (!compile.Succeeded || compile.Candidate is null)
+            return new(id, file, false, "SHADER_DEV_CSHARP_FAILED", compile.Diagnostics, compile.SourceSha256, Timing(), null, null, retired);
+        using var candidate = compile.Candidate; retired = candidate.LoadContextWeakReference;
+        Stopwatch? cookClock = null;
+        try
+        {
+            var stage = Stopwatch.StartNew(); var shader = candidate.RequireModule<IShaderDevelopmentModule>().BuildShader()
+                ?? throw new InvalidOperationException("SHADER_DEV_PROGRAM_REQUIRED");
+#if SHADER_DEVELOPMENT_WORKER
+            RejectExplicitNativeNonfinite(shader,file);
+#endif
+            authorMs = stage.Elapsed.TotalMilliseconds; stage.Restart(); cookClock = stage;
+            cooker.BeginJob();
+            PostShaderPackage? color = null; MaterialShaderPackage? material = null;
+            if (kind == ShaderDevelopmentKind.Color) color = cooker.Cook(shader, RenderShaderKind.Color, cancellation).Package;
+            else material = cooker.CookMaterial(shader, cancellation: cancellation).Package;
+            cookMs = stage.Elapsed.TotalMilliseconds;
+            return new(id, file, true, null, compile.Diagnostics, compile.SourceSha256, Timing(), color, material, retired)
+#if SHADER_DEVELOPMENT_WORKER
+                { AuthoringNodes = shader.Nodes, CompilerEntries = cooker.InspectCompilerTimings().TakeLast((int)Math.Min(256, cooker.CompilerCompletions - previousCompilerCount)).ToArray(),
+                    MaterialPackageCheckMilliseconds = kind == ShaderDevelopmentKind.Material && cooker.PersistentCacheHits == disk && cooker.CacheHits == memory ? cooker.DevelopmentMaterialPackageCheckMilliseconds : 0 }
+#endif
+                ;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException and not OperationCanceledException)
+        {
+            if (cookClock is not null) cookMs = cookClock.Elapsed.TotalMilliseconds;
+            var trace = new StackTrace(error, true); var location = trace.GetFrames()?.FirstOrDefault(f =>
+                f.GetFileName() is { } source && StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(source), file));
+            var shader = (error as ShaderBuildException)?.Diagnostic;
+            var contract = error as RenderContractException;
+            var origin = shader?.Source ?? error.Data[nameof(ShaderSourceSpan)] as ShaderSourceSpan;
+            var diagnostic = new RenderLiveDiagnostic(shader?.Code ?? contract?.Code ?? "SHADER_DEV_PREPARE_FAILED", "Error",
+                shader?.NodeId is { } node ? error.Message + " (node " + node + ")" : error.Message,
+                NormalizeLocation(origin?.File ?? location?.GetFileName(),file),
+                origin?.Line ?? location?.GetFileLineNumber() ?? 0,
+                origin?.Column ?? location?.GetFileColumnNumber() ?? 0);
+            return new(id, file, false, diagnostic.Code, [.. compile.Diagnostics, diagnostic], compile.SourceSha256, Timing(), null, null, retired);
+        }
+    }
+
+#if SHADER_DEVELOPMENT_WORKER
+    // A literal NaN/Inf used as an operand need not propagate through floating-point
+    // operations on Vulkan. Flag this precisely recognizable case before GPU proof;
+    // other native expressions still require the complete existing finite check.
+    private static void RejectExplicitNativeNonfinite(ShaderProgram shader,string sourceFile)
+    {
+        var nodes=shader.Nodes;
+        foreach(var function in shader.NativeFunctions)
+        {
+            var node=nodes.FirstOrDefault(n=>n.Operation=="Native"&&n.Name==function.Name);
+            if(node is null)continue;
+            var match=System.Text.RegularExpressions.Regex.Match(function.Expression,
+                @"^\s*asfloat\s*\(\s*(?<bits>0[xX][0-9a-fA-F]+|[0-9]+)[uU]?\s*\)\s*$",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+            if(!match.Success)continue;
+            string literal=match.Groups["bits"].Value;
+            bool hex=literal.StartsWith("0x",StringComparison.OrdinalIgnoreCase);
+            if(!uint.TryParse(hex?literal[2..]:literal,hex?System.Globalization.NumberStyles.AllowHexSpecifier:System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,out uint bits)||(bits&0x7f800000u)!=0x7f800000u)continue;
+            throw new ShaderBuildException(new ShaderDiagnostic("SHADER_DEV_NATIVE_NONFINITE_LITERAL","Error",
+                "Native function '"+function.Name+"' explicitly creates NaN or infinity; subsequent GPU floating-point results are not reliable for candidate validation.",
+                node.Id,function.Source??(node.Source.File=="<constructed>"?new ShaderSourceSpan(sourceFile):node.Source),Actual:literal,
+                Hint:"Use finite inputs and operations. This diagnostic covers only literal asfloat bit patterns; other native expressions still need validation."));
+        }
+    }
+#endif
+
+    private static string NormalizeLocation(string? path,string configuredFile)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return configuredFile;
+        try { if (Path.IsPathFullyQualified(path) && StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(path), configuredFile)) return configuredFile; }
+        catch (ArgumentException) { }
+        return path;
+    }
+
+    public void Dispose()
+    {
+        lock (stateGate)
+        {
+            if (disposed != 0) return;
+            disposed = 1;
+            while (applying) Monitor.Wait(stateGate);
+            requests.CompleteAdding();
+        }
+        worker.Join(); requests.Dispose();
+    }
+}

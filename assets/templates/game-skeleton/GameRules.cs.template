@@ -1,6 +1,6 @@
 using Engine.Gameplay.Scene;
 
-// Edit this class only. Add serializable properties to StateData; all are saved automatically.
+// Edit this class for game logic. Add serializable properties to StateData; all are saved automatically.
 public sealed class GameRules
 {
     public sealed class StateData { }

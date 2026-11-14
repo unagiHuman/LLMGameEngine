@@ -1,0 +1,15 @@
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+// CoreCLR development module; the host constructs its accepted scene separately.
+public sealed class PostModule : IShaderDevelopmentModule
+{
+    public PostModule(string identity) { }
+
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        var color = graph.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor);
+        return graph.Build("shaderDevExample", graph.Scale(color, graph.Constant(.5f)));
+    }
+}

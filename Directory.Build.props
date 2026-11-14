@@ -15,4 +15,7 @@
     <NuGetLockFilePath Condition="'$(EnableGameDevelopment)' == 'true' and '$(PublishAot)' == 'true'">packages.development-native.lock.json</NuGetLockFilePath>
     <WindowsSdkPackageVersion>10.0.26100.9169</WindowsSdkPackageVersion>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(EnableShaderDevelopmentWorker)' == 'true' and '$(PublishAot)' != 'true'">
+    <DefineConstants>$(DefineConstants);SHADER_DEVELOPMENT_WORKER</DefineConstants>
+  </PropertyGroup>
 </Project>

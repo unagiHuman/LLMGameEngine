@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><IsAotCompatible>false</IsAotCompatible><IsTrimmable>false</IsTrimmable></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Engine.Reload.CoreClr/DevelopmentDelta.cs" Link="DevelopmentDelta.cs" />
+    <Compile Include="../Engine.Reload.CoreClr/DevelopmentAssemblyCandidate.cs" Link="DevelopmentAssemblyCandidate.cs" />
+    <Compile Include="../Engine.Reload.CoreClr/SkeletonDevelopmentSafety.cs" Link="SkeletonDevelopmentSafety.cs" />
+    <Reference Include="Microsoft.CodeAnalysis"><HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll</HintPath><Private>true</Private></Reference>
+  </ItemGroup>
+  <Target Name="RejectUnsupportedBuild" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(PublishAot)' == 'true' or '$(NETCoreSdkVersion)' != '10.0.401'" Text="Skeleton development requires CoreCLR and fixed SDK 10.0.401." />
+  </Target>
+</Project>

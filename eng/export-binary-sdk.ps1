@@ -181,6 +181,20 @@ try{
     if(-not(Test-EngineBuildTree $generator.Products $generator.Files)){throw 'Generator product manifest changed.'}
     foreach($file in $generator.Files){Copy-SdkFile (Join-Path $generator.Products $file.name) ('tools/generator/'+$file.name) $file.bytes $file.sha256}
     if(-not(Test-EngineBuildTree $generator.Products $generator.Files)){throw 'Generator products changed during SDK copy.'}
+    Write-Output 'Preparing CoreCLR-only skeleton development compiler'
+    $skeletonCache=Join-Path $taskRoot ('artifacts/sdc/'+[Guid]::NewGuid().ToString('N').Substring(0,8))
+    if(Test-Path -LiteralPath $skeletonCache){throw 'Skeleton compiler cache output must be new.'}
+    $skeletonCompiler=Get-EngineCliProduct -Root $taskRoot -Project 'src/Engine.SkeletonDevelopment/Engine.SkeletonDevelopment.csproj' -Identity 'skeleton-development' -Assembly 'Engine.SkeletonDevelopment' -Runtime CoreCLR -GameDevelopment -RequireSupported -CompactPaths -MaximumCompilerPathLength 260 -SingleProcess -CacheDirectory $skeletonCache -EvidenceDirectory (Join-Path $taskEvidence 'skeleton-development')
+    if(-not(Test-EngineBuildTree $skeletonCompiler.Products $skeletonCompiler.Files)){throw 'Skeleton compiler product manifest changed.'}
+    foreach($file in $skeletonCompiler.Files){Copy-SdkFile (Join-Path $skeletonCompiler.Products $file.name) ('tools/skeleton-development/'+$file.name) $file.bytes $file.sha256}
+    if(-not(Test-EngineBuildTree $skeletonCompiler.Products $skeletonCompiler.Files)){throw 'Skeleton compiler products changed during SDK copy.'}
+    Write-Output 'Preparing CoreCLR-only skeleton build server'
+    $skeletonBuildCache=Join-Path $taskRoot ('artifacts/sbs/'+[Guid]::NewGuid().ToString('N').Substring(0,8))
+    if(Test-Path -LiteralPath $skeletonBuildCache){throw 'Skeleton build server cache output must be new.'}
+    $skeletonBuild=Get-EngineCliProduct -Root $taskRoot -Project 'src/Engine.SkeletonBuildServer/Engine.SkeletonBuildServer.csproj' -Identity 'skeleton-build-server' -Assembly 'Engine.SkeletonBuildServer' -Runtime CoreCLR -GameDevelopment -RequireSupported -CompactPaths -MaximumCompilerPathLength 260 -SingleProcess -CacheDirectory $skeletonBuildCache -EvidenceDirectory (Join-Path $taskEvidence 'skeleton-build-server')
+    if(-not(Test-EngineBuildTree $skeletonBuild.Products $skeletonBuild.Files)){throw 'Skeleton build server product manifest changed.'}
+    foreach($file in $skeletonBuild.Files){Copy-SdkFile (Join-Path $skeletonBuild.Products $file.name) ('tools/skeleton-build-server/'+$file.name) $file.bytes $file.sha256}
+    if(-not(Test-EngineBuildTree $skeletonBuild.Products $skeletonBuild.Files)){throw 'Skeleton build server products changed during SDK copy.'}
     Write-Output 'Preparing fixed template shaders'
     $shaders=Get-EngineP6ShaderProduct -Root $taskRoot
     foreach($file in Get-SdkFiles $shaders.Products){if($file.path.StartsWith('a/',[StringComparison]::Ordinal)){Copy-SdkFile (Join-Path $shaders.Products $file.path) ('shaders/'+$file.path.Substring(2))}}
@@ -191,6 +205,21 @@ try{
     foreach($file in Get-SdkFiles $sceneMaterial){Copy-SdkFile (Join-Path $sceneMaterial $file.path) ('shaders/material-default/'+$file.path)}
     . (Join-Path $PSScriptRoot 'private/export-browser-surface-sdk.ps1')
     Export-BrowserSurfaceSdkPayload
+    # The development host and native worker live only under tools; no game profile
+    # references them. Keep the compiler provenance inputs used by the existing verifier.
+    Write-Output 'Preparing isolated CoreCLR shader development tools'
+    $shaderDev=Join-Path $taskEvidence 'shader-dev'
+    & $taskDotnet build (Join-Path $taskRoot 'src/Engine.GraphicsShowcase.Live/Engine.GraphicsShowcase.Live.csproj') -c Release -r win-x64 -p:RestoreLockedMode=true -p:EnableShaderDevelopmentWorker=true --artifacts-path (Join-Path $taskEvidence 'shader-dev-build') -m:1 -nr:false -p:UseSharedCompilation=false --output $shaderDev
+    if($LASTEXITCODE -ne 0){throw 'Shader development host build failed.'}
+    foreach($file in Get-SdkFiles $shaderDev){Copy-SdkFile (Join-Path $shaderDev $file.path) ('tools/shader-dev/'+$file.path)}
+    $shaderWorker=Join-Path $taskEvidence 'shader-dev-worker'
+    & (Join-Path $PSScriptRoot 'build-shader-dev-worker.ps1') -OutputDirectory $shaderWorker
+    if($LASTEXITCODE -ne 0){throw 'Shader development worker build failed.'}
+    foreach($file in Get-SdkFiles $shaderWorker){Copy-SdkFile (Join-Path $shaderWorker $file.path) ('tools/shader-dev-worker/'+$file.path)}
+    Copy-SdkFile (Join-Path $taskRoot 'src/Engine.Rendering.Live.Native/slang-worker.cpp') 'tools/surface-cook/root/src/Engine.Rendering.Live.Native/slang-worker.cpp'
+    foreach($name in @('PostModule.cs.txt','MaterialModule.cs.txt')){
+        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/shader-development/'+$name)) ('tools/surface-cook/root/assets/showcase/shader-development/'+$name)
+    }
     foreach($lock in @('src/Engine.Gameplay.SdkGenerator/packages.lock.json','eng/WindowsSdk/packages.lock.json')){Add-SdkPackagesFromLock (Join-Path $taskRoot $lock)}
     # SDK PackageDownload entries are deliberately absent from packages.lock.json.
     # Pin their content separately so an empty consumer cache works offline too.
@@ -358,6 +387,10 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/invoke-verified-sdk.ps1') 'invoke-verified-sdk.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-game.ps1') 'dev-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-skeleton.ps1') 'dev-skeleton.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-restore-proof.ps1') 'dev-restore-proof.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-managed-packages.ps1') 'dev-managed-packages.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-skeleton-host.cs') 'tools/skeleton-development/dev-skeleton-host.cs'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-skeleton-rules.cs') 'tools/skeleton-development/dev-skeleton-rules.cs'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/package-game.ps1') 'package-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/distribution-product.ps1') 'distribution-product.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/standard-release-common.ps1') 'standard-release-common.ps1'
@@ -414,7 +447,7 @@ For G4 camera rigs, Tween/Curve, world sprites, flipbooks, 2D character physics 
 
 For G5 skeletal clips, crossfade/events and animation state graphs, use `-Template scene-skeletal`, `scene-animation-mixer` or `scene-animation-state`. Each game carries its own GLB and attribution/licenses in Content and runs with `$sdk/shaders new-run-directory [--self-test]`. See `docs/getting-started.md` for controls and bounded contracts.
 
-Public API: start with [getting started](docs/getting-started.md), then [API index](docs/api-index.md) or machine-readable docs/api-index.json. This SDK contains no engine sources. Engine edits require a source checkout and a new SDK export.
+Public API: start with [getting started](docs/getting-started.md), then [API index](docs/api-index.md) or machine-readable docs/api-index.json. Games use binary engine assemblies. The shader development tool includes its single native worker source as a provenance input; engine edits require a source checkout and a new SDK export.
 
 The binary manifest fixes payload lengths and SHA256. Each generated game pins its exact binary manifest. Changing SDK version requires explicit regeneration/rebinding. .NET/MSVC installations and expanded consumer NuGet caches remain external prerequisites. Existing source-checkout Console / ProjectCli.Open integration is a separate path; this SDK supplies independent generation, build and standalone game execution.
 '@

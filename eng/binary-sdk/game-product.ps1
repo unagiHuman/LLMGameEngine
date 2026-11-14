@@ -15,15 +15,50 @@ function Assert-SkeletonFixedShaders([string]$Game) {
         }
     }
 }
-function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk) {
+function Get-SkeletonCanonicalHost([string]$Actual,[string]$Expected,[string]$Kind) {
+    $begin='// SKELETON_HOT_'+$Kind+'_BEGIN';$end='// SKELETON_HOT_'+$Kind+'_END'
+    $a=$Actual.IndexOf($begin,[StringComparison]::Ordinal);$b=$Actual.IndexOf($end,[StringComparison]::Ordinal)
+    $x=$Expected.IndexOf($begin,[StringComparison]::Ordinal);$y=$Expected.IndexOf($end,[StringComparison]::Ordinal)
+    if($a -lt 0 -and $b -lt 0){return $Actual}
+    if($a -lt 0 -or $b -lt ($a+$begin.Length) -or $x -lt 0 -or $y -lt ($x+$begin.Length) -or
+        $Actual.IndexOf($begin,$a+$begin.Length,[StringComparison]::Ordinal) -ge 0 -or
+        $Actual.IndexOf($end,$b+$end.Length,[StringComparison]::Ordinal) -ge 0){throw 'GAME_DEV_HOST_POLICY_MARKER'}
+    $body=$Actual.Substring($a+$begin.Length,$b-$a-$begin.Length)
+    # Prevent the editable text from changing the enclosing preprocessor or lexical scope.
+    if($body.Contains('#') -or $body.Contains('/*') -or $body.Contains('*/') -or $body.Contains('@"') -or $body.Contains('"""')){throw 'GAME_DEV_HOST_POLICY_SYNTAX'}
+    if($body -match '\b(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)\b'){throw 'GAME_DEV_AUTHORING_UNSUPPORTED: host policy'}
+    return $Actual.Substring(0,$a+$begin.Length)+$Expected.Substring($x+$begin.Length,$y-$x-$begin.Length)+$Actual.Substring($b)
+}
+function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDirectory='') {
+    $current=$true;$legacy=$true;$stage1=$true;$stage3Timing=$true;$stage3Resize=$true;$stage3Prewarm=$true;$stage3Focus=$true;$stage3Resolution=$true
+    # Exact normalized bytes of the pre-split skeleton host distributed in SDK
+    # 20261113-070250-1b7f987. A matching pair remains eligible for process swap.
+    $legacyHashes=@{'Program.cs'='9b345c7e52e5b27b7ccade91ed420b753c3ae31a4597bd5aecb88ba4d2715947';'GameShell.cs'='d500484e8df5e35b0bb066e5ff97475ec2b34805ccfa204796f295bd69af8f9a'}
+    # Preserve exact earlier generated host pairs; do not accept mixed or edited hosts.
+    $stage1Hashes=@{'Program.cs'='92cfc269cd7b3a65a8ffb155c682f3851b4a5b1c1e8263744d77a4a460fc2a95';'GameShell.cs'='d65b306df97f2e1230eae051582c4e5f6580fa3b15bd6840a8a22caca046888f'}
+    $stage3TimingHashes=@{'Program.cs'='f2addd10cffa0944524560ffb5b26db88ddfe18f8b5b89eb992c8ea82d3c486c';'GameShell.cs'='1258c17d6aea10ab5b673ccfc125283b664861375745582131cae47f02d5872e'}
+    $stage3ResizeHashes=@{'Program.cs'='59628ba123c200fd1592f4c782c3e6579e2c78b687ef399096d45d43ac2152e2';'GameShell.cs'='1258c17d6aea10ab5b673ccfc125283b664861375745582131cae47f02d5872e'}
+    $stage3PrewarmHashes=@{'Program.cs'='24835a18b95461d6050b6b432160f9cd1e3189a25ee3a6b17fc16b954b131f31';'GameShell.cs'='1258c17d6aea10ab5b673ccfc125283b664861375745582131cae47f02d5872e'}
+    $stage3FocusHashes=@{'Program.cs'='ecd69d0f0e5fa0242bf8de0c3bd88862c7b99edcd764bb8cb8c8bf5ced621302';'GameShell.cs'='1258c17d6aea10ab5b673ccfc125283b664861375745582131cae47f02d5872e'}
+    $stage3ResolutionHashes=@{'Program.cs'='e15f0a8cd418a74431f9d0684bc40f3933572ea11e900c890bbb7731385407d3';'GameShell.cs'='1065c50dbfbc8c8c4673658879f1bbe54a266a21c2c21c8cc52117b278d9f66a'}
     foreach($name in @('GameShell.cs','Program.cs')){
-        $path=Join-Path $Game $name;$template=Join-Path $Sdk "templates/game-skeleton/$name.template"
+        $path=Join-Path $Game $name;$template=if($TemplateDirectory){Join-Path $TemplateDirectory "$name.template"}else{Join-Path $Sdk "templates/game-skeleton/$name.template"}
         if(-not [IO.File]::Exists($path) -or -not [IO.File]::Exists($template)){throw "GAME_DEV_REBUILD_REQUIRED: $name; the standard host is required for state transfer."}
         $actual=[IO.File]::ReadAllText($path).Replace("`r`n","`n")
         if($name -ceq 'GameShell.cs'){$actual=$actual.Replace('public static bool PhysicsEnabled => true;','public static bool PhysicsEnabled => false;')}
         $expected=[IO.File]::ReadAllText($template).Replace("`r`n","`n")
-        if($actual -cne $expected){throw "GAME_DEV_REBUILD_REQUIRED: $name; rebuild and restart a custom host explicitly."}
+        $kind=if($name -ceq 'GameShell.cs'){'SHELL'}else{'PROGRAM'}
+        if((Get-SkeletonCanonicalHost $actual $expected $kind) -cne $expected){$current=$false}
+        $hash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($actual)))
+        if($hash -cne $legacyHashes[$name]){$legacy=$false}
+        if($hash -cne $stage1Hashes[$name]){$stage1=$false}
+        if($hash -cne $stage3TimingHashes[$name]){$stage3Timing=$false}
+        if($hash -cne $stage3ResizeHashes[$name]){$stage3Resize=$false}
+        if($hash -cne $stage3PrewarmHashes[$name]){$stage3Prewarm=$false}
+        if($hash -cne $stage3FocusHashes[$name]){$stage3Focus=$false}
+        if($hash -cne $stage3ResolutionHashes[$name]){$stage3Resolution=$false}
     }
+    if(-not $current -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution){throw 'GAME_DEV_REBUILD_REQUIRED: GameShell.cs or Program.cs; rebuild and restart a custom host explicitly.'}
 }
 function Assert-SkeletonFixedBuildInputs([string]$Game) {
     $manifest=Get-Content -LiteralPath (Join-Path $Game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json

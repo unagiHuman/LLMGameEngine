@@ -437,6 +437,9 @@ public sealed class RenderThreadRenderer : IDisposable
         }
     }
     public Task<bool> HasColorHistoryAsync() => host.Control(Id, r => r.HasColorHistory);
+#if SHADER_DEVELOPMENT_WORKER
+    public Task<int> ShaderDevelopmentSubmissionCountAsync() => host.Control(Id, r => r.ShaderDevelopmentSubmissionCount(), drain:false);
+#endif
     public Task<RenderOwnedMeshCopyObservation?> InspectOwnedMeshCopiesAsync()=>host.Control(Id,r=>r.InspectOwnedMeshCopies(),drain:false);
     public Task<RenderRuntimeBudgetInspection> InspectResourceBudgetAsync()=>host.Control(Id,r=>r.InspectResourceBudget(),drain:false);
     public Task<RenderGpuUploadObservation> InspectGpuUploadsAsync()=>host.Control(Id,r=>r.InspectGpuUploads(),drain:false);
@@ -469,6 +472,25 @@ public sealed class RenderThreadRenderer : IDisposable
         string path=Path.GetFullPath(finiteValidationShaderPath);
         return host.Control(Id,r=>r.TryReplaceColorShader(candidate,path));
     }
+    /// <summary>Require the exact pass and product selected by a prepared candidate on the owner thread.</summary>
+    public Task<ColorShaderReplacementResult> TryReplaceColorShaderAsync(ColorPipelinePlan candidate,string finiteValidationShaderPath,string expectedPassId,string expectedShaderKey)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);ArgumentException.ThrowIfNullOrWhiteSpace(finiteValidationShaderPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedPassId);ArgumentException.ThrowIfNullOrWhiteSpace(expectedShaderKey);
+        string path=Path.GetFullPath(finiteValidationShaderPath);
+        return host.Control(Id,r=>r.TryReplaceColorShader(candidate,path,expectedPassId,expectedShaderKey));
+    }
+#if SHADER_DEVELOPMENT_WORKER
+    /// <summary>Start isolated pipeline creation while this renderer continues accepting frames.</summary>
+    public Task<BackgroundColorShaderCandidate> BeginBackgroundColorShaderAsync(ColorPipelinePlan candidate,string finiteValidationShaderPath,string expectedPassId,string expectedShaderKey)
+        => host.Control(Id,r=>r.BeginBackgroundColorShader(candidate,finiteValidationShaderPath,expectedPassId,expectedShaderKey),false);
+    /// <summary>Finish the private validation and replace at the owner frame boundary.</summary>
+    public Task<ColorShaderReplacementResult> FinishBackgroundColorShaderAsync(BackgroundColorShaderCandidate candidate)
+        => host.Control(Id,r=>r.FinishBackgroundColorShader(candidate));
+    /// <summary>Retire a completed, unused candidate on its owning renderer.</summary>
+    public Task DiscardBackgroundColorShaderAsync(BackgroundColorShaderCandidate candidate)
+        => host.Control(Id,r=>{r.DiscardBackgroundColorShader(candidate);return true;},false);
+#endif
     public Task ValidatePipelineFiniteOutputsAsync(string? shaderPath = null)
         => host.Control(Id, r => { if (shaderPath is null) r.ValidatePipelineFiniteOutputs(); else r.ValidatePipelineFiniteOutputs(shaderPath); return true; });
     public Task<SharedGpuConnection> ConfigureGpuSharingAsync(int consumerProcessId, uint width = 1920, uint height = 1080)

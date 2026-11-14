@@ -1,0 +1,17 @@
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+// Preparation example only: a material candidate still requires a full renderer replacement.
+public sealed class MaterialModule : IShaderDevelopmentModule
+{
+    public MaterialModule(string identity) { }
+
+    public ShaderProgram BuildShader()
+    {
+        var shader = new RenderShaderBuilder(RenderShaderKind.Material);
+        var surface = shader.MaterialSurface();
+        var emission = shader.Graph.Scale(shader.Graph.Rgb(surface.BaseColor), shader.Graph.Constant(.1f));
+        return shader.BuildSurface("shaderDevMaterial", surface with { Emission = emission }).Program;
+    }
+}

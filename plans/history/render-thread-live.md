@@ -1,5 +1,13 @@
 # render-thread-live の作業履歴
 
+2026-11-14：[第3回統合 S8](../engine-round3-integration-progress.md#区切り-s8)。実窓の Shader 交換・失敗時保持と pipeline cache 保存／再利用、資源回収を統合後に確認。Shader と各 host の接続、画質・長期安定は別工程。
+
+2026-11-14：[開発用 Shader Reload 区切り3](../engine-dev-shader-reload-progress.md#2026-11-14-区切り3)。限定資源寸法の同一device交換・失敗時保持、native非有限定数の診断と実窓計測を確認。条件・失敗原本・対象外は共通rootの専用報告。正式受入・統合・公開なし。
+
+2026-11-14：[開発用Shader Reload 第5セッション](../engine-dev-shader-reload-progress.md#2026-11-14-第5セッション)。限定Materialの4 entry並列化と実窓5回、画像比較、20交換、隔離SDK・NativeAOTを確認。Bの状態付き資源は交換対象外で初Present未達、正式受入・統合・公開なし。詳細・負荷・失敗原本は共通rootの報告。
+
+2026-11-14：[開発用Shader Reloadの常駐実験追確認](../engine-dev-shader-reload-progress.md)。単一postのreflection差と既存package検査を確認。常駐worker・GPU交換・表示計測・SDK確認は未完了。
+
 2026-11-11：[第2回統合 R2](../engine-round2-integration-progress.md)。GPU1既定・GPU2明示と FXAA 後 overlay を統合。engine 反映・公開 SDK の代表確認は共通rootのR2報告を参照。実device loss・present-wait非対応deviceは継続。
 
 2026-11-11：[GPU2 を既定ゲームへ・区切り2](../engine-gpu2-default-progress.md)。Forward／画像UIの明示GPU2、present方式、代表画像と単回時間を確認。template既定は変更せず、package型local presenterの画像overlay入口と正式受理は継続。
@@ -125,3 +133,8 @@ true NoProfile・Camera599変更、old/newの同seq8／600 Capture RGBA一致・
 - 2026-11-13：[1 frameの費用・区切り5](../engine-frame-cost-progress.md#区切り5-2026-11-13)。表示出力とCPU loopを同じpresent IDで比較。動く共有400・回転400は取得区間で33.3 ms以上が減ったが、静止400系は欠測が多く、1回は計測開始前に失敗。Bは対象数と欠測が異なり件数だけでは判定できない。copy fenceの原因・実際の可視時刻は未確定。指定画像・保守的検査・資源回収・NativeAOT／隔離SDK・C#交換を確認。製品変更・engine統合・公開なし、全frame60 FPS未受理。
 
 - 2026-11-13：[第3回統合 S6](../engine-round3-integration-progress.md#区切り-s6)。frame-costを `37cebf3` まで隔離統合し、保守的証明とfallback、画像・GPU資源・SDK配布経路を確認。静止400系の表示欠測、計測前失敗1回、copy fence原因と全frame60 FPS・画質は未受理。統合・公開結果は共通rootの `artifacts/engine-round3-integration/S6/report.md` を参照。
+
+
+2026-11-13：[開発用Shader Reload 区切り1途中](../engine-dev-shader-reload-progress.md)。既存経路の時間とCoreCLR準備workerを確認。GPU交換・実Present・Material・SDKの完成条件は未完了。
+
+2026-11-14：[開発用 Shader Reload 区切り2](../engine-dev-shader-reload-progress.md#2026-11-14-区切り2)。状態付き plan・B実窓5回、限定 Material proof の常駐化と透明／texture Material の交換を確認。形状変更時の部分再作成と native NaN の検査不一致は未解決。SDK・NativeAOTの確認状況と条件は専用報告参照。統合・公開なし。
