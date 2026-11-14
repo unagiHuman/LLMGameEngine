@@ -83,9 +83,28 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
                 sources.Add(relative, reader.ReadToEnd());
             }
         }
-        sources.Add("__development/adapter.cs", File.ReadAllText(adapter));
+        bool shellPolicy = ReadHostPolicy("GameShell.cs", "SHELL", hashes, sources);
+        bool programPolicy = ReadHostPolicy("Program.cs", "PROGRAM", hashes, sources);
+        if (shellPolicy != programPolicy) throw new InvalidOperationException("GAME_DEV_HOST_POLICY_PAIR");
+        sources.Add("__development/adapter.cs", (shellPolicy ? "#define SKELETON_HOST_POLICY\n" : "") + File.ReadAllText(adapter));
         sources.Add("__development/global-usings.cs", "global using System; global using System.Collections.Generic; global using System.IO; global using System.Linq; global using System.Net.Http; global using System.Threading; global using System.Threading.Tasks;");
         return sources;
+    }
+    private bool ReadHostPolicy(string filename, string kind, Dictionary<string, string> hashes, Dictionary<string, string> sources)
+    {
+        string path = Path.Combine(game, filename);
+        byte[] bytes = File.ReadAllBytes(path);
+        if (bytes.Length > 1_048_576) throw new InvalidOperationException("LIVE_SOURCE_SIZE");
+        using var stream = new MemoryStream(bytes, writable: false);
+        using var reader = new StreamReader(stream, new System.Text.UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
+        string text = reader.ReadToEnd(), begin = "// SKELETON_HOT_" + kind + "_BEGIN", end = "// SKELETON_HOT_" + kind + "_END";
+        int start = text.IndexOf(begin, StringComparison.Ordinal), stop = text.IndexOf(end, StringComparison.Ordinal);
+        if (start < 0 && stop < 0) return false;
+        if (start < 0 || stop < start + begin.Length || text.IndexOf(begin, start + begin.Length, StringComparison.Ordinal) >= 0 ||
+            text.IndexOf(end, stop + end.Length, StringComparison.Ordinal) >= 0) throw new InvalidOperationException("GAME_DEV_HOST_POLICY_MARKER");
+        hashes.Add(filename, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
+        sources.Add("__development/" + kind.ToLowerInvariant() + "-policy.cs", text.Substring(start + begin.Length, stop - start - begin.Length));
+        return true;
     }
     private Dictionary<string, string> ReadInputs()
     {
@@ -123,7 +142,8 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     private static string Unwrap(Exception e)
     {
         while (e is TargetInvocationException { InnerException: { } inner }) e = inner;
-        return e.GetType().Name + ": " + e.Message;
+        string detail = e.GetType().Name + ": " + e.Message;
+        return e.Message.StartsWith("GAME_DEV_BASELINE_COMPILE:", StringComparison.Ordinal) ? "GAME_DEV_COMPILE_FAILED: " + detail : detail;
     }
     private static void DisposeOwner(object? value) { if (value is IDisposable owner) owner.Dispose(); }
     private void TrackRetired(Queue<WeakReference> queue, WeakReference weak)
@@ -229,7 +249,9 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         try
         {
             bool sameFiles = previous.Keys.Order(StringComparer.Ordinal).SequenceEqual(next.Keys.Order(StringComparer.Ordinal));
-            if (sameFiles)
+            bool policyChanged = next.Any(pair => pair.Key.EndsWith("-policy.cs", StringComparison.Ordinal) &&
+                (!previous.TryGetValue(pair.Key, out string? old) || !StringComparer.Ordinal.Equals(old, pair.Value)));
+            if (sameFiles && !policyChanged)
             {
                 object prepared = ownerType.GetMethod("Prepare")!.Invoke(owner, [next])!;
                 string classification = (string)prepared.GetType().GetProperty("Classification")!.GetValue(prepared)!;

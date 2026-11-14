@@ -29,6 +29,27 @@ public interface ISkeletonDevelopmentRules
     JsonElement SaveState();
     void LoadState(JsonElement state);
 }
+public interface ISkeletonDevelopmentHostPolicy
+{
+    Input Accumulate(Input pending, Input input);
+    Input Edges(Input previous, Input input);
+    Input MapInput(Input input);
+}
+#endif
+#if !SKELETON_DEV
+// SKELETON_HOT_SHELL_BEGIN
+public static class SkeletonShellPolicy
+{
+    public static Input Accumulate(Input pending, Input input) => input with {
+        PrimaryPressed = pending.PrimaryPressed || input.PrimaryPressed,
+        ResetPressed = pending.ResetPressed || input.ResetPressed,
+        PointerPressed = pending.PointerPressed || input.PointerPressed };
+    public static Input Edges(Input previous, Input input) => input with {
+        PrimaryPressed = input.PrimaryPressed || input.Primary && !previous.Primary,
+        ResetPressed = input.ResetPressed || input.Reset && !previous.Reset,
+        PointerPressed = input.PointerPressed || input.PointerHeld && !previous.PointerHeld };
+}
+// SKELETON_HOT_SHELL_END
 #endif
 public sealed class SkeletonState
 {
@@ -84,10 +105,12 @@ public sealed class GameShell : IDisposable
         return candidate;
     }
     // Queue on every window snapshot; edges survive frames with no fixed update and checkpoints.
-    public void QueueInput(in Input input) => Pending = input with {
-        PrimaryPressed = Pending.PrimaryPressed || input.PrimaryPressed,
-        ResetPressed = Pending.ResetPressed || input.ResetPressed,
-        PointerPressed = Pending.PointerPressed || input.PointerPressed };
+    public void QueueInput(in Input input) => Pending =
+#if SKELETON_DEV
+        ((ISkeletonDevelopmentHostPolicy)Rules).Accumulate(Pending, input);
+#else
+        SkeletonShellPolicy.Accumulate(Pending, input);
+#endif
     public void StepQueued()
     {
         Step(Pending); Pending = Pending with { PrimaryPressed = false, ResetPressed = false, PointerPressed = false };
@@ -96,9 +119,11 @@ public sealed class GameShell : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (input.MoveX is < -1 or > 1 || input.MoveZ is < -1 or > 1) throw new ArgumentException("SKELETON_INPUT_AXIS", nameof(input));
-        var edged = input with { PrimaryPressed = input.PrimaryPressed || input.Primary && !previous.Primary,
-            ResetPressed = input.ResetPressed || input.Reset && !previous.Reset,
-            PointerPressed = input.PointerPressed || input.PointerHeld && !previous.PointerHeld };
+#if SKELETON_DEV
+        var edged = ((ISkeletonDevelopmentHostPolicy)Rules).Edges(previous, input);
+#else
+        var edged = SkeletonShellPolicy.Edges(previous, input);
+#endif
         Rules.Step(edged);
         Rules.Physics?.Session.Step();
         previous = input with { PrimaryPressed = false, ResetPressed = false, PointerPressed = false };

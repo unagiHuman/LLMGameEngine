@@ -15,6 +15,20 @@ function Assert-SkeletonFixedShaders([string]$Game) {
         }
     }
 }
+function Get-SkeletonCanonicalHost([string]$Actual,[string]$Expected,[string]$Kind) {
+    $begin='// SKELETON_HOT_'+$Kind+'_BEGIN';$end='// SKELETON_HOT_'+$Kind+'_END'
+    $a=$Actual.IndexOf($begin,[StringComparison]::Ordinal);$b=$Actual.IndexOf($end,[StringComparison]::Ordinal)
+    $x=$Expected.IndexOf($begin,[StringComparison]::Ordinal);$y=$Expected.IndexOf($end,[StringComparison]::Ordinal)
+    if($a -lt 0 -and $b -lt 0){return $Actual}
+    if($a -lt 0 -or $b -lt ($a+$begin.Length) -or $x -lt 0 -or $y -lt ($x+$begin.Length) -or
+        $Actual.IndexOf($begin,$a+$begin.Length,[StringComparison]::Ordinal) -ge 0 -or
+        $Actual.IndexOf($end,$b+$end.Length,[StringComparison]::Ordinal) -ge 0){throw 'GAME_DEV_HOST_POLICY_MARKER'}
+    $body=$Actual.Substring($a+$begin.Length,$b-$a-$begin.Length)
+    # Prevent the editable text from changing the enclosing preprocessor or lexical scope.
+    if($body.Contains('#') -or $body.Contains('/*') -or $body.Contains('*/') -or $body.Contains('@"') -or $body.Contains('"""')){throw 'GAME_DEV_HOST_POLICY_SYNTAX'}
+    if($body -match '\b(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)\b'){throw 'GAME_DEV_AUTHORING_UNSUPPORTED: host policy'}
+    return $Actual.Substring(0,$a+$begin.Length)+$Expected.Substring($x+$begin.Length,$y-$x-$begin.Length)+$Actual.Substring($b)
+}
 function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDirectory='') {
     $current=$true;$legacy=$true;$stage1=$true;$stage3Timing=$true;$stage3Resize=$true;$stage3Prewarm=$true;$stage3Focus=$true;$stage3Resolution=$true
     # Exact normalized bytes of the pre-split skeleton host distributed in SDK
@@ -33,7 +47,8 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         $actual=[IO.File]::ReadAllText($path).Replace("`r`n","`n")
         if($name -ceq 'GameShell.cs'){$actual=$actual.Replace('public static bool PhysicsEnabled => true;','public static bool PhysicsEnabled => false;')}
         $expected=[IO.File]::ReadAllText($template).Replace("`r`n","`n")
-        if($actual -cne $expected){$current=$false}
+        $kind=if($name -ceq 'GameShell.cs'){'SHELL'}else{'PROGRAM'}
+        if((Get-SkeletonCanonicalHost $actual $expected $kind) -cne $expected){$current=$false}
         $hash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($actual)))
         if($hash -cne $legacyHashes[$name]){$legacy=$false}
         if($hash -cne $stage1Hashes[$name]){$stage1=$false}

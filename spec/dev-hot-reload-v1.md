@@ -12,7 +12,7 @@
 
 ### 段3の現状と境界（計測中）
 
-現行の実装は表の「host・build 設定」の任意変更を自動適用しない。標準 `Program.cs`／`GameShell.cs` と生成された build 入力の一致検査に失敗した変更は `GAME_DEV_REBUILD_REQUIRED` として拒否し、明示的な通常 Build／再起動が必要である。これは段3で受理されたという意味ではない。Shader／render authoring は `GAME_DEV_AUTHORING_UNSUPPORTED` のままである。
+現行の実装は表の「host・build 設定」の任意変更を自動適用しない。標準 `Program.cs`／`GameShell.cs` の指定された logic 領域を除く部分と生成された build 入力の一致検査に失敗した変更は `GAME_DEV_REBUILD_REQUIRED` として拒否し、明示的な通常 Build／再起動が必要である。これは段3で受理されたという意味ではない。Shader／render authoring は `GAME_DEV_AUTHORING_UNSUPPORTED` のままである。
 
 | 変更・操作 | 現在の扱い | 残る作業 |
 |---|---|---|
@@ -21,9 +21,12 @@
 | window の resize | 手動または `{"command":"resize","width":800,"height":600}` で同じ process の presenter resize。client 幅320〜7680、高さ200〜4320を検査 | 保存された window 設定の live 適用は未実装 |
 | vsync／present mode | `{"command":"present-mode","mode":"Fifo"}`／`Immediate`／`Mailbox`。宣言済み互換 mode に限り同じ process／swapchain の Present ごとに切り替え、非対応は拒否 | device ごとの互換一覧に依存。切替時の画質・全 device は未受理 |
 | render resolution | `{"command":"render-resolution","width":1280,"height":720}` で同じ process 内の候補 renderer を生成し、試描画後に presenter へ接続して旧 renderer を退役。既存の幅960〜1920、高さ540〜1080、16:9誤差1画素以内を維持 | renderer の device と資源は作り直すため一時的に重複する。全 device・解像度・画質は未受理 |
-| `Program.cs`／`GameShell.cs` の device 非作成部分 | 一致検査で拒否 | 安定契約と作者部分を分離して段2へ移す。検査を外して arbitrary host を受け入れない |
+| `Program.cs`／`GameShell.cs` の入力変換・入力集約・edge 構築 | `SKELETON_HOT_PROGRAM`／`SKELETON_HOT_SHELL` の明示領域を collectible logic に分離して段2 | その他の host 処理はまだ固定。領域外変更は拒否し arbitrary host を受け入れない |
 | managed NuGet package の追加 | `{"command":"add-package","id":"Package.Id","version":"1.2.3","capture":"absolute.ppm"}` または限定した宣言領域の編集で、SDK固定feedまたはゲーム内の固定ローカルfeedにある対応 package を段2で追加 | native／RID固有asset、build／analyzer asset、既存共有依存の別version、package削除は自動採用しない |
-| device capability・native dependency・SDK 版の変更 | 現在は自動採用しない | device／native loader または固定 SDK の所有境界をまたぐため process と検証済み SDK の交換が必要 |
+| `SceneDraw.cs` など host に結合した描画補助、旧単一 assembly、明示 reset | 段3 | host assembly、GPU 所有と状態復元が同一 process 内で分離されていないため候補 process を使う |
+| device capability・native dependency・SDK 版や生成 build 入力の変更 | 現在は自動採用しない | device／native loader または固定 SDK の所有境界をまたぐため、検証済み SDK で明示 Build／再起動が必要 |
+
+新しい skeleton の `Program.cs` は `SKELETON_HOT_PROGRAM_BEGIN`／`END` 内の `SkeletonProgramPolicy.MapInput`、`GameShell.cs` は `SKELETON_HOT_SHELL_BEGIN`／`END` 内の `SkeletonShellPolicy.Accumulate`・`Edges` を作者 logic として扱う。通常製品は同じ作者 code を静的に compile し、開発 host は候補 assembly に収めて状態 Load・試描画後に交換する。各領域外は標準 template と一致させ、marker の欠落・重複、外側の preprocessor／字句範囲へ影響し得る記法、従来禁止の Shader authoring は拒否する。旧 template は元の厳密な host 検査を維持する。任意の `Program.cs`／`GameShell.cs` の全 device 非作成処理を移したわけではない。
 
 比較や診断では、変更した source の `update` に `"forceProcess":true` を指定すると段1・2を選ばず段3候補を作る。検査・状態移送・失敗時の旧版保持は通常の段3と同じ。省略時はこれまでどおり段1・2を優先する。
 

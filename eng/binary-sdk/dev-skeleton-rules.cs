@@ -7,6 +7,9 @@ using System.Text.Json.Serialization.Metadata;
 using Engine.Gameplay.Scene;
 
 public sealed class SkeletonDevelopmentRulesAdapter : ISkeletonDevelopmentRules
+#if SKELETON_HOST_POLICY
+    , ISkeletonDevelopmentHostPolicy
+#endif
 {
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -21,6 +24,11 @@ public sealed class SkeletonDevelopmentRulesAdapter : ISkeletonDevelopmentRules
     public void Hud(HudLines hud) => rules.Hud(hud);
     public void Inspect(JsonFields fields) => rules.Inspect(fields);
     public PrimitiveScene CreatePhysics() => rules.CreatePhysics();
+#if SKELETON_HOST_POLICY
+    public Input Accumulate(Input pending, Input input) => SkeletonShellPolicy.Accumulate(pending, input);
+    public Input Edges(Input previous, Input input) => SkeletonShellPolicy.Edges(previous, input);
+    public Input MapInput(Input input) => SkeletonProgramPolicy.MapInput(input);
+#endif
     public JsonElement SaveState() => JsonSerializer.SerializeToElement(rules.State, Options);
     public void LoadState(JsonElement state) => rules.State = DeserializeState(state, rules.State);
     private static T DeserializeState<T>(JsonElement state, T previous)

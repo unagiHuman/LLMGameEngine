@@ -24,6 +24,11 @@ if(-not [IO.File]::Exists($program) -or -not [IO.File]::ReadAllText($program).Co
 . (Join-Path $PSScriptRoot 'game-product.ps1')
 $projectFile=Join-Path $game ($manifest.gameName+'.csproj')
 $hotCapable=[IO.File]::Exists($projectFile) -and [IO.File]::ReadAllText($projectFile).Contains('SkeletonDevelopmentHostSource')
+$hostPolicyCapable=[IO.File]::ReadAllText($program).Contains('// SKELETON_HOT_PROGRAM_BEGIN') -and [IO.File]::ReadAllText((Join-Path $game 'GameShell.cs')).Contains('// SKELETON_HOT_SHELL_BEGIN')
+function Test-DevLogicSource([string]$path) {
+    return $path.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -and $path -cne 'SceneDraw.cs' -and
+        ($path -cnotin @('Program.cs','GameShell.cs') -or $hostPolicyCapable)
+}
 $env:ENGINE_SKELETON_DEV_SESSION_NONCE=$env:ENGINE_BINARY_SDK_RECEIPT_NONCE
 $null=New-Item -ItemType Directory -Path $session
 $script:sequence=0;$script:active=$null;$script:buildServer=$null;$script:presentMode='Fifo';$script:renderWidth=1920;$script:renderHeight=1080;$normalEnd=$false
@@ -412,7 +417,7 @@ try{
                 $packageCapture=[IO.Path]::GetFullPath([string]$command.capture);if(Test-Path -LiteralPath $packageCapture){throw 'GAME_DEV_CAPTURE_EXISTS'}
                 $beforePackage=Get-Inputs;$allPending=@(Changed $accepted $beforePackage)
                 $localPending=@($allPending|Where-Object {$_ -match '^packages/[^/]+\.nupkg$'})
-                $pending=@($allPending|Where-Object {$_ -notin $localPending -and (-not $_.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -or $_ -cin @('Program.cs','GameShell.cs','SceneDraw.cs'))})
+                $pending=@($allPending|Where-Object {$_ -notin $localPending -and -not (Test-DevLogicSource $_)})
                 if($pending.Count){throw 'GAME_DEV_PACKAGE_MIXED_CHANGE: apply unrelated host or non-code changes separately.'}
                 $archivePaths=@()
                 if($command.PSObject.Properties.Name -ccontains 'archives'){
@@ -446,14 +451,14 @@ try{
                 $usesLocal=[bool]$declarations[0].localSource
                 $unsupported=@($changed|Where-Object {$_ -cne $projectRelative -and $_ -cne 'packages.binary-coreclr.lock.json' -and
                     -not ($usesLocal -and $_ -match '^packages/[^/]+\.nupkg$') -and
-                    (-not $_.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -or $_ -cin @('Program.cs','GameShell.cs','SceneDraw.cs'))})
+                    -not (Test-DevLogicSource $_)})
                 if($unsupported.Count){throw 'GAME_DEV_PACKAGE_MIXED_CHANGE: apply unrelated host or non-code changes separately.'}
                 Close-DevRestoreProof
                 $packageEvidence=New-DevManagedPackageEvidence -Declarations $declarations -SharedVersions (Get-DevSharedPackageVersions $script:active)
                 if(@(Changed $next (Get-Inputs)).Count -or -not $packageEvidence.inventory.Matches()){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
                 Install-DevManagedLock $packageEvidence $next
                 $checked=Get-Inputs;if(@(Changed $next $checked|Where-Object {$_ -cne 'packages.binary-coreclr.lock.json'}).Count){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
-                $sourceHashes=@{};foreach($path in $checked.Keys){if($path.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -and $path -cnotin @('Program.cs','GameShell.cs','SceneDraw.cs')){$sourceHashes[$path]=$checked[$path]}}
+                $sourceHashes=@{};foreach($path in $checked.Keys){if(Test-DevLogicSource $path){$sourceHashes[$path]=$checked[$path]}}
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'sources-sha256.json'),($sourceHashes|ConvertTo-Json -Compress))
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'package-assemblies.json'),($packageEvidence.closure.assemblies|ConvertTo-Json -Compress))
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'package-inputs.json'),($checked|ConvertTo-Json -Compress))
@@ -471,8 +476,8 @@ try{
                 Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;tier=2;applied=$result.applied;reason=[string]$result.reason;elapsedMs=$result.elapsedMs;presentUtcTicks=$result.presentUtcTicks;sourceHashes=$sourceHashes;packages=$packageEvidence.closure.packages;lockUpdated=$true;externalSideEffectsRolledBack=$false;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 12 -Compress))
                 continue
             }
-            if($script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -gt 0 -and @($changed|Where-Object {-not $_.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -or $_ -cin @('Program.cs','GameShell.cs','SceneDraw.cs')}).Count -eq 0){
-                $sourceHashes=@{};foreach($path in $next.Keys){if($path.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -and $path -cnotin @('Program.cs','GameShell.cs','SceneDraw.cs')){$sourceHashes[$path]=$next[$path]}}
+            if($script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -gt 0 -and @($changed|Where-Object {-not (Test-DevLogicSource $_)}).Count -eq 0){
+                $sourceHashes=@{};foreach($path in $next.Keys){if(Test-DevLogicSource $path){$sourceHashes[$path]=$next[$path]}}
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'sources-sha256.json'),($sourceHashes|ConvertTo-Json -Compress))
                 $result=Send-Host $script:active 'update' -AsJson
                 if([int]$result.tier -ne 3){

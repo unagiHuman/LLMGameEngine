@@ -228,7 +228,7 @@ void SubmitDevelopmentInput()
     if (devPaused || devInputSubmitted) return;
     if (game.Pending.PrimaryPressed || game.Pending.ResetPressed || game.Pending.PointerPressed) { devInputSubmitted = true; return; }
     if (devInputs.Count == 0) return;
-    var entry = devInputs.Dequeue(); game.QueueInput(entry.Value); devInputSubmitted = true;
+    var entry = devInputs.Dequeue(); game.QueueInput(((ISkeletonDevelopmentHostPolicy)game.Rules).MapInput(entry.Value)); devInputSubmitted = true;
     if (entry.Save) File.WriteAllBytes(Path.Combine(output, "state.bin"), game.Save());
     if (entry.Load && File.Exists(Path.Combine(output, "state.bin"))) { game.Load(File.ReadAllBytes(Path.Combine(output, "state.bin"))); debt = 0; }
 }
@@ -521,9 +521,9 @@ while (window.IsOpen)
     SubmitDevelopmentInput();
 #else
     var pointer = window.PointerPosition;
-    if (!devPaused && devFixedTick < 0) game.QueueInput(new((snapshot["right"].Active?1:0)-(snapshot["left"].Active?1:0), (snapshot["forward"].Active?1:0)-(snapshot["back"].Active?1:0),
+    if (!devPaused && devFixedTick < 0) game.QueueInput(SkeletonProgramPolicy.MapInput(new((snapshot["right"].Active?1:0)-(snapshot["left"].Active?1:0), (snapshot["forward"].Active?1:0)-(snapshot["back"].Active?1:0),
         snapshot["primary"].Active, snapshot["reset"].Active, snapshot["primary"].Pressed, snapshot["reset"].Pressed,
-        pointer.X,pointer.Y,snapshot["pointer"].Active,snapshot["pointer"].Pressed));
+        pointer.X,pointer.Y,snapshot["pointer"].Active,snapshot["pointer"].Pressed)));
     if (!devPaused && snapshot["save"].Pressed) File.WriteAllBytes(Path.Combine(output,"state.bin"), game.Save());
     if (!devPaused && snapshot["load"].Pressed && File.Exists(Path.Combine(output,"state.bin"))) { game.Load(File.ReadAllBytes(Path.Combine(output,"state.bin"))); debt=0; }
 #endif
@@ -723,4 +723,12 @@ static class DevelopmentWindowResize
             throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(), "GAME_DEV_WINDOW_SIZE");
     }
 }
+#endif
+#if !SKELETON_DEV
+// SKELETON_HOT_PROGRAM_BEGIN
+public static class SkeletonProgramPolicy
+{
+    public static Input MapInput(Input input) => input;
+}
+// SKELETON_HOT_PROGRAM_END
 #endif
