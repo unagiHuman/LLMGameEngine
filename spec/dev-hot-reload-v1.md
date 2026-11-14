@@ -12,7 +12,7 @@
 
 ### 段3の現状と境界（計測中）
 
-現行の実装は表の「host・build 設定」の任意変更を自動適用しない。標準 `Program.cs`／`GameShell.cs` の指定された logic 領域を除く部分と生成された build 入力の一致検査に失敗した変更は `GAME_DEV_REBUILD_REQUIRED` として拒否し、明示的な通常 Build／再起動が必要である。これは段3で受理されたという意味ではない。Shader／render authoring は `GAME_DEV_AUTHORING_UNSUPPORTED` のままである。
+現行の実装は表の「host・build 設定」の任意変更を自動適用しない。標準 `Program.cs`／`GameShell.cs` の指定された logic 領域を除く部分と生成された build 入力の一致検査に失敗した変更は `GAME_DEV_REBUILD_REQUIRED` として拒否し、明示的な通常 Build／再起動が必要である。これは段3で受理されたという意味ではない。skeleton の `AuthorShaders` の Material／post module は開発 session に接続する。外部 render plan は別形式として診断する。
 
 | 変更・操作 | 現在の扱い | 残る作業 |
 |---|---|---|
@@ -70,4 +70,4 @@ logic の境界は、host が所有する安定した Input・SceneDraw・HUD・
 
 別系統 `codex/dev-shader-reload` が開発用の compiler／候補 pipeline／frame 境界交換を担当する。この版ではその部品を実装しない。段2以降で、`dev-game.ps1` と skeleton host が変更された作者 file をその開発用 service に渡し、背景準備中は旧 renderer で描画し、同一 device の受理可能な候補だけを frame 境界で採用する。候補の宣言・binding・format・資源所有・寿命を検査し、旧 pipeline は最終 submission の fence 後に解放する。失敗は旧 generation と History を保ち、file／行と理由を返す。非互換は既存 candidate Reload または段3へ明示的に送る。
 
-既存 Live は Roslyn・ALC の候補生成と compiler の idle 時の固定工具検証を再利用候補とする。`PrepareCompilerForDevelopment` は検査を先行するだけで常駐 compiler process を起動しない。既存 browser-surface の candidate Reload は generation 検査・候補拒否・退役の fallback として使う。常駐 compiler の実現性と所要時間は系統 A の実測待ちであり、1秒達成を推定しない。`GAME_DEV_AUTHORING_UNSUPPORTED` は service の入力・互換範囲・診断と失敗時保持が結合検証された対象だけで外し、それ以外は従来の明示拒否を維持する。Release Cook と NativeAOT は既存経路のままとする。
+既存 Live は Roslyn・ALC の候補生成と compiler の idle 時の固定工具検証を再利用候補とする。`PrepareCompilerForDevelopment` は検査を先行するだけで常駐 compiler process を起動しない。既存 browser-surface の candidate Reload は generation 検査・候補拒否・退役の fallback として使う。常駐 compiler の実現性と所要時間は系統 A の実測待ちであり、1秒達成を推定しない。skeleton の Material／post module は Live の候補交換を使い、対象外の変更は理由を示して段3に送る。別の authoring 形式は明示的に診断する。Release Cook と NativeAOT は既存経路のままとする。

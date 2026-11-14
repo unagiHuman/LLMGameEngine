@@ -4,6 +4,18 @@
   <ItemGroup Condition="'$(SkeletonDevelopmentHost)' == 'true'"><Compile Remove="@(Compile)" /><Compile Include="Program.cs;GameShell.cs;SceneDraw.cs" /></ItemGroup>
   <Target Name="IncludeSkeletonDevelopmentHost" BeforeTargets="CoreCompile" Condition="'$(SkeletonDevelopmentHost)' == 'true'"><ItemGroup><Compile Include="$(SkeletonDevelopmentHostSource)" /></ItemGroup></Target>
   <Target Name="CheckSkeletonDevelopmentHost" BeforeTargets="PrepareForBuild" Condition="'$(SkeletonDevelopmentHost)' == 'true'"><Error Condition="'$(Configuration)' != 'Debug' or '$(PublishAot)' == 'true' or '$(SkeletonDevelopmentHostSource)' == ''" Text="Skeleton development host requires Debug CoreCLR and its explicit development source." /></Target>
+  <Target Name="UseSkeletonDevelopmentShaderTools" BeforeTargets="ResolveAssemblyReferences" Condition="'$(SkeletonDevelopmentHost)' == 'true' and '$(EngineBinarySdkRoot)' != ''">
+    <ItemGroup>
+      <Reference Remove="Engine.Rendering;Engine.Rendering.Vulkan" />
+      <Reference Include="Engine.Rendering"><HintPath>$(EngineBinarySdkRoot)tools/shader-dev/Engine.Rendering.dll</HintPath><Private>true</Private></Reference>
+      <Reference Include="Engine.Rendering.Vulkan"><HintPath>$(EngineBinarySdkRoot)tools/shader-dev/Engine.Rendering.Vulkan.dll</HintPath><Private>true</Private></Reference>
+      <Reference Include="Engine.Rendering.Live"><HintPath>$(EngineBinarySdkRoot)tools/shader-dev/Engine.Rendering.Live.dll</HintPath><Private>true</Private></Reference>
+      <Reference Include="Engine.Rendering.Live.Contracts"><HintPath>$(EngineBinarySdkRoot)tools/shader-dev/Engine.Rendering.Live.Contracts.dll</HintPath><Private>true</Private></Reference>
+      <Reference Include="Microsoft.CodeAnalysis"><HintPath>$(EngineBinarySdkRoot)tools/shader-dev/Microsoft.CodeAnalysis.dll</HintPath><Private>true</Private></Reference>
+      <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(EngineBinarySdkRoot)tools/shader-dev/Microsoft.CodeAnalysis.CSharp.dll</HintPath><Private>true</Private></Reference>
+      <Compile Include="$([System.IO.Path]::GetDirectoryName('$(SkeletonDevelopmentHostSource)'))/dev-skeleton-shaders.cs" />
+    </ItemGroup>
+  </Target>
   <ItemGroup><ProjectReference Include="../Engine.Gameplay.Scene/Engine.Gameplay.Scene.csproj" /><ProjectReference Include="../Engine.Platform.Windows/Engine.Platform.Windows.csproj" /><ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" /></ItemGroup>
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot></PropertyGroup>
   <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/um/x64" /><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/ucrt/x64" /></ItemGroup>

@@ -18,6 +18,7 @@ try{
  . (Join-Path $sdk 'distribution-product.ps1');. (Join-Path $sdk 'standard-release-common.ps1')
  $manifest=Get-Content -LiteralPath (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
  if(-not $manifest.binarySdk -or [IO.Path]::GetFullPath((Join-Path $game $manifest.binarySdk.sdkRoot)) -ine $sdk){throw 'DISTRIBUTION_DECLARATION: project is not bound to this SDK'}
+ if($manifest.templateId -ceq 'game-skeleton-v1' -and ((Test-Path -LiteralPath (Join-Path $game 'AuthorShaders/MaterialModule.cs.txt')) -or (Test-Path -LiteralPath (Join-Path $game 'AuthorShaders/PostModule.cs.txt')))){throw 'GAME_SHADER_RELEASE_COOK_REQUIRED: skeleton author modules need a shipping Cook and runtime binding.'}
  if($manifest.gameName -cnotmatch '^[A-Za-z][A-Za-z0-9_]{0,63}$'){throw 'DISTRIBUTION_DECLARATION: invalid game name'}
  if(-not $Declaration){$candidate=Join-Path $game 'distribution-validation.json';if(Test-Path -LiteralPath $candidate){$Declaration=$candidate}}
  if($Declaration){$Declaration=[IO.Path]::GetFullPath($Declaration)}

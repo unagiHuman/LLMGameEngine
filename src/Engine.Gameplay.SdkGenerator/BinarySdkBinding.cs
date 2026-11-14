@@ -284,6 +284,20 @@ internal sealed class BinarySdkBinding
                     pending.Push(safe); continue;
                 }
                 if (relative.Equals("binary-sdk.json", StringComparison.OrdinalIgnoreCase)) continue;
+                // This one bounded, strictly validated SDK-local setting is not a
+                // payload file. All manifest entries and other inventory remain checked.
+                if (relative.Equals("dev-session-policy.json", StringComparison.Ordinal))
+                {
+                    using var policy = File.Open(safe, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    if (policy.Length is < 2 or > 128) throw new GameException("SDK_DEV_POLICY_INVALID");
+                    byte[] policyBytes = new byte[(int)policy.Length]; policy.ReadExactly(policyBytes);
+                    using var json = GameFormat.ParseStrict(policyBytes);
+                    var element = json.RootElement;
+                    if (element.ValueKind != JsonValueKind.Object || element.EnumerateObject().Count() != 1 ||
+                        !element.TryGetProperty("inPlaceSwap", out var value) || value.ValueKind != JsonValueKind.False)
+                        throw new GameException("SDK_DEV_POLICY_INVALID");
+                    continue;
+                }
                 if (!found.Add(relative) || !inventory.ContainsKey(relative))
                     throw new GameException("SDK_BINARY_FILE_INVENTORY");
             }

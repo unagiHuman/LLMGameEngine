@@ -5,13 +5,13 @@ function Assert-SkeletonFixedShaders([string]$Game) {
         if($relative -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
         if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'GAME_PRODUCT_SOURCE_LINK'}
         if($file.Extension -imatch '^\.(slang|hlsl|glsl|wgsl|spv|material)$' -or $file.Name -imatch '(^|[-_.])(plan|scene|material)\.json$' -or $relative -imatch '(^|/)(shaders|materials|render-plans)(/|$)'){
-            throw "GAME_DEV_AUTHORING_UNSUPPORTED: $relative; use browser-surface for authored Shader, Material or render plans."
+            throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative; use the documented AuthorShaders modules or another render-plan host."
         }
         if($file.Extension -ieq '.cs' -and [IO.File]::ReadAllText($file.FullName) -match '\b(ShaderDevelopmentCooker|MaterialShaderAuthoring|RenderSceneDocument|ShaderProgram)\b'){
-            throw "GAME_DEV_AUTHORING_UNSUPPORTED: $relative; use browser-surface for authored Shader, Material or render plans."
+            throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative; use the documented AuthorShaders modules or another render-plan host."
         }
         if($file.Extension -ieq '.cs' -and $relative -cnotin @('GameShell.cs','Program.cs') -and [IO.File]::ReadAllText($file.FullName) -match '\b(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)\b'){
-            throw "GAME_DEV_AUTHORING_UNSUPPORTED: $relative; use browser-surface for authored Shader, Material or render plans."
+            throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative; use the documented AuthorShaders modules or another render-plan host."
         }
     }
 }
@@ -26,7 +26,7 @@ function Get-SkeletonCanonicalHost([string]$Actual,[string]$Expected,[string]$Ki
     $body=$Actual.Substring($a+$begin.Length,$b-$a-$begin.Length)
     # Prevent the editable text from changing the enclosing preprocessor or lexical scope.
     if($body.Contains('#') -or $body.Contains('/*') -or $body.Contains('*/') -or $body.Contains('@"') -or $body.Contains('"""')){throw 'GAME_DEV_HOST_POLICY_SYNTAX'}
-    if($body -match '\b(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)\b'){throw 'GAME_DEV_AUTHORING_UNSUPPORTED: host policy'}
+    if($body -match '\b(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)\b'){throw 'GAME_DEV_RENDER_PLAN_FORMAT: host policy'}
     return $Actual.Substring(0,$a+$begin.Length)+$Expected.Substring($x+$begin.Length,$y-$x-$begin.Length)+$Actual.Substring($b)
 }
 function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDirectory='') {
@@ -41,6 +41,10 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
     $stage3PrewarmHashes=@{'Program.cs'='24835a18b95461d6050b6b432160f9cd1e3189a25ee3a6b17fc16b954b131f31';'GameShell.cs'='1258c17d6aea10ab5b673ccfc125283b664861375745582131cae47f02d5872e'}
     $stage3FocusHashes=@{'Program.cs'='ecd69d0f0e5fa0242bf8de0c3bd88862c7b99edcd764bb8cb8c8bf5ced621302';'GameShell.cs'='1258c17d6aea10ab5b673ccfc125283b664861375745582131cae47f02d5872e'}
     $stage3ResolutionHashes=@{'Program.cs'='e15f0a8cd418a74431f9d0684bc40f3933572ea11e900c890bbb7731385407d3';'GameShell.cs'='1065c50dbfbc8c8c4673658879f1bbe54a266a21c2c21c8cc52117b278d9f66a'}
+    $session1bHashes=@{'Program.cs'='05126ff76cc6c7c527904a8cd4c402fd3cad2e0eb0ae269551ec8feff4aadb60';'GameShell.cs'='e5ec123d0c4efd1b9ae6d18ee90dcf24275de0203d27da5952f157116317f2e9'}
+    $session1cHashes=@{'Program.cs'='5a3c891fdd22482f183d437aacf34154c51dfe397c30f9b0bd5ceb84d9393de1';'GameShell.cs'='e5e47dd345d0ffd48998b93be8a247cfcd627dcc28239e68cb5942d98716dc09'}
+    $session1b=$true
+    $session1c=$true
     foreach($name in @('GameShell.cs','Program.cs')){
         $path=Join-Path $Game $name;$template=if($TemplateDirectory){Join-Path $TemplateDirectory "$name.template"}else{Join-Path $Sdk "templates/game-skeleton/$name.template"}
         if(-not [IO.File]::Exists($path) -or -not [IO.File]::Exists($template)){throw "GAME_DEV_REBUILD_REQUIRED: $name; the standard host is required for state transfer."}
@@ -57,8 +61,10 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($hash -cne $stage3PrewarmHashes[$name]){$stage3Prewarm=$false}
         if($hash -cne $stage3FocusHashes[$name]){$stage3Focus=$false}
         if($hash -cne $stage3ResolutionHashes[$name]){$stage3Resolution=$false}
+        if($hash -cne $session1bHashes[$name]){$session1b=$false}
+        if($hash -cne $session1cHashes[$name]){$session1c=$false}
     }
-    if(-not $current -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution){throw 'GAME_DEV_REBUILD_REQUIRED: GameShell.cs or Program.cs; rebuild and restart a custom host explicitly.'}
+    if(-not $current -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c){throw 'GAME_DEV_REBUILD_REQUIRED: GameShell.cs or Program.cs; rebuild and restart a custom host explicitly.'}
 }
 function Assert-SkeletonFixedBuildInputs([string]$Game) {
     $manifest=Get-Content -LiteralPath (Join-Path $Game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json

@@ -10,7 +10,7 @@ if($SdkRoot -or $DevToolsDirectory -or $DevTemplateDirectory){
     $checkout=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
     if(-not (Test-Path -LiteralPath (Join-Path $checkout '.git'))){throw 'GAME_DEV_OVERRIDE_CHECKOUT_REQUIRED'}
     if($DevTemplateDirectory -and $template -ine [IO.Path]::GetFullPath((Join-Path $checkout 'assets/templates/game-skeleton'))){throw 'GAME_DEV_OVERRIDE_TEMPLATE'}
-    if($DevToolsDirectory){foreach($name in @('dev-skeleton-host.cs','dev-skeleton-rules.cs')){
+    if($DevToolsDirectory){foreach($name in @('dev-skeleton-host.cs','dev-skeleton-rules.cs','dev-skeleton-shaders.cs')){
         if((Get-FileHash -LiteralPath (Join-Path $tools $name) -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash){throw "GAME_DEV_OVERRIDE_TOOLS: $name"}
     }}
 }
@@ -20,15 +20,30 @@ foreach($boundary in @($sdk,$game)){if($session -ieq $boundary -or $session.Star
 $manifest=Get-Content -LiteralPath (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
 if($manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_PROFILE'}
 $program=Join-Path $game 'Program.cs'
+$hasFrameStats=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_FRAME_STATS_V1')
 if(-not [IO.File]::Exists($program) -or -not [IO.File]::ReadAllText($program).Contains('"--dev-host"')){throw 'GAME_DEV_HOST_UNSUPPORTED: regenerate or explicitly integrate the skeleton development host.'}
 . (Join-Path $PSScriptRoot 'game-product.ps1')
 $projectFile=Join-Path $game ($manifest.gameName+'.csproj')
 $hotCapable=[IO.File]::Exists($projectFile) -and [IO.File]::ReadAllText($projectFile).Contains('SkeletonDevelopmentHostSource')
+$policyPath=Join-Path $sdk 'dev-session-policy.json'
+$coldRestart=[IO.File]::Exists($policyPath)
+if($coldRestart){
+    $policy=Get-Content -LiteralPath $policyPath -Raw | ConvertFrom-Json -AsHashtable
+    if($policy.Count -ne 1 -or -not $policy.ContainsKey('inPlaceSwap') -or $policy.inPlaceSwap -isnot [bool] -or $policy.inPlaceSwap){throw 'SDK_DEV_POLICY_INVALID'}
+}
 $hostPolicyCapable=[IO.File]::ReadAllText($program).Contains('// SKELETON_HOT_PROGRAM_BEGIN') -and [IO.File]::ReadAllText((Join-Path $game 'GameShell.cs')).Contains('// SKELETON_HOT_SHELL_BEGIN')
 function Test-DevLogicSource([string]$path) {
     return $path.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -and $path -cne 'SceneDraw.cs' -and
         ($path -cnotin @('Program.cs','GameShell.cs') -or $hostPolicyCapable)
 }
+$shaderFiles=@('AuthorShaders/MaterialModule.cs.txt','AuthorShaders/PostModule.cs.txt')
+function Test-DevShaderModules {
+    $present=@($shaderFiles|Where-Object {[IO.File]::Exists((Join-Path $game $_))})
+    if($present.Count -ne 0 -and $present.Count -ne 2){throw 'SHADER_DEV_MODULE_PAIR_REQUIRED: provide both MaterialModule.cs.txt and PostModule.cs.txt.'}
+    if($present.Count -eq 2 -and -not [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_SHADER_INITIAL_VALIDATION_V1')){throw 'SHADER_DEV_HOST_UNSUPPORTED: generate a new skeleton host with candidate finite validation.'}
+    return $present.Count -eq 2
+}
+$null=Test-DevShaderModules
 $env:ENGINE_SKELETON_DEV_SESSION_NONCE=$env:ENGINE_BINARY_SDK_RECEIPT_NONCE
 $null=New-Item -ItemType Directory -Path $session
 $script:sequence=0;$script:active=$null;$script:buildServer=$null;$script:presentMode='Fifo';$script:renderWidth=1920;$script:renderHeight=1080;$normalEnd=$false
@@ -232,6 +247,8 @@ function Build-Candidate([bool]$hot=$false) {
     }finally{Close-DevManagedPackageEvidence $buildEvidence}
 }
 function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool]$prewarm=$false){
+    $shaderEnabled=Test-DevShaderModules
+    if($shaderEnabled -and -not $hot){throw 'SHADER_DEV_HOST_UNSUPPORTED: author modules require the development host.'}
     $control=New-DevPath 'control';$output=New-DevPath 'run';$null=New-Item -ItemType Directory -Path $control
     $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$Dotnet;$start.UseShellExecute=$false;$start.WorkingDirectory=$product
     $start.Environment['SKELETON_DEV_PIPELINE_CACHE']=Join-Path $game '.cache/dev-pipeline'
@@ -244,12 +261,13 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
         $start.Environment['SKELETON_DEV_COMPILER']=Join-Path $tools 'Engine.SkeletonDevelopment.dll'
         $start.Environment['SKELETON_DEV_ADAPTER']=Join-Path $tools 'dev-skeleton-rules.cs'
         $start.Environment['SKELETON_DEV_STANDARD']=Join-Path $template 'GameRules.cs.template'
+        if($shaderEnabled){$start.Environment['SKELETON_DEV_SDK']=$sdk;$start.Environment['SKELETON_DEV_SHADER_WORK']=Join-Path $control 'shader-work'}
     }
     $depsLock=$null
     try{
         if($hot){$depsPath=Join-Path $product ($manifest.gameName+'.deps.json');$depsLock=[IO.File]::Open($depsPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)}
         $timing=[Diagnostics.Stopwatch]::GetTimestamp();$process=[Diagnostics.Process]::Start($start);Write-DevTiming 'start-process' $timing
-        return @{process=$process;control=$control;output=$output;product=$product;hot=$hot;depsLock=$depsLock}
+        return @{process=$process;control=$control;output=$output;product=$product;hot=$hot;shaderEnabled=$shaderEnabled;depsLock=$depsLock}
     }catch{if($depsLock){$depsLock.Dispose()};throw}
 }
 function Wait-Prepared($hostInfo){
@@ -299,6 +317,10 @@ function Send-Host($hostInfo,[string]$command,[switch]$AsJson){
     if($AsJson){if($answer.StartsWith('ERROR ')){throw "GAME_DEV_HOST_REJECTED: $answer"};return ($answer|ConvertFrom-Json)}
     if($answer -cne 'OK'){throw "GAME_DEV_HOST_REJECTED: $answer"}
 }
+function Get-DevFrameStats($hostInfo){
+    if(-not $hasFrameStats){return $null}
+    try{return Send-Host $hostInfo 'frame-stats' -AsJson}catch{return @{error=$_.Exception.Message}}
+}
 function Stop-Host($hostInfo){
     if(-not $hostInfo){return}
     try{
@@ -344,7 +366,7 @@ try{
     Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.ppm","forceProcess":false}, {"command":"add-package","id":"Package.Id","version":"1.2.3","archives":["absolute.nupkg"],"capture":"absolute.ppm"}, {"command":"reset","capture":"absolute.ppm"}, {"command":"resize","width":800,"height":600}, {"command":"present-mode","mode":"Fifo"}, {"command":"render-resolution","width":1280,"height":720}, {"command":"display-inspect"}, {"command":"capture-window","path":"absolute.ppm"}, or {"command":"stop"}.'
     $recovered=$false
     while($null -ne ($line=[Console]::ReadLine())){
-        $candidate=$null;$paused=$false;$candidateWasShown=$false;$packageEvidence=$null;$packagePrepared=$false;$attemptClock=[Diagnostics.Stopwatch]::StartNew();$attemptTier=if($script:active.hot){1}else{3}
+        $candidate=$null;$paused=$false;$candidateWasShown=$false;$packageEvidence=$null;$packagePrepared=$false;$fallbackReason=$null;$attemptClock=[Diagnostics.Stopwatch]::StartNew();$attemptTier=if($script:active.hot){1}else{3}
         try{
             $command=$line|ConvertFrom-Json
             $recoveryPath=Join-Path $script:active.control 'recovery.json'
@@ -440,11 +462,48 @@ try{
                 $forceProcess=$command.forceProcess
             }
             $capture=[IO.Path]::GetFullPath([string]$command.capture);if(Test-Path -LiteralPath $capture){throw 'GAME_DEV_CAPTURE_EXISTS'}
-            $next=Get-Inputs;$changed=@(Changed $accepted $next)
+            $view=[string]$command.view;if($view -and $view -cnotmatch '^[a-zA-Z0-9_-]{1,64}$'){throw 'GAME_DEV_VIEW_INVALID'}
+            if($view -and -not [IO.File]::ReadAllText($program).Contains('DevelopmentCaptureView')){throw 'GAME_DEV_VIEW_UNSUPPORTED: regenerate a skeleton with the capture-view hook.'}
+            [IO.File]::WriteAllText((Join-Path $script:active.control 'capture-view.txt'),$view)
+            $inputClock=[Diagnostics.Stopwatch]::StartNew();$next=Get-Inputs;$changed=@(Changed $accepted $next);$inputClock.Stop()
             if($changed.Count -eq 0 -and $command.command -ceq 'update'){
                 if($recovered){throw 'GAME_DEV_GENERATION_QUARANTINED: edit the failed source before retrying.'}
+                $captureClock=[Diagnostics.Stopwatch]::StartNew()
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'
-                Write-Host ('GAME_DEV_RESULT '+(@{mode='unchanged';pid=$script:active.process.Id;capture=$capture}|ConvertTo-Json -Compress));continue
+                $captureClock.Stop()
+                Write-Host ('GAME_DEV_RESULT '+(@{mode='unchanged';pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);capture=$capture;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Compress));continue
+            }
+            if($coldRestart){
+                $buildClock=[Diagnostics.Stopwatch]::StartNew();$product=Build-Candidate $hotCapable;$buildClock.Stop()
+                $checked=Get-Inputs;if(@(Changed $next $checked).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
+                $old=$script:active;Stop-Host $old;$script:active=$null
+                if($old.process.ExitCode -ne 0){throw 'GAME_DEV_RETIRE_FAILED'}
+                $startClock=[Diagnostics.Stopwatch]::StartNew()
+                $candidate=Start-Candidate $product $null $hotCapable;Wait-Ready $candidate
+                Send-Host $candidate 'resume';$startClock.Stop()
+                $captureClock=[Diagnostics.Stopwatch]::StartNew()
+                [IO.File]::WriteAllText((Join-Path $candidate.control 'capture-view.txt'),$view)
+                [IO.File]::WriteAllText((Join-Path $candidate.control 'capture-path.txt'),$capture);Send-Host $candidate 'capture'
+                $captureClock.Stop()
+                if(@(Changed $checked (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED'}
+                $script:active=$candidate;$candidate=$null;$accepted=$checked;$recovered=$false
+                Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';tier=3;applied=$true;reason='SDK_DEV_COLD_RESTART';pid=$script:active.process.Id;retiredPid=$old.process.Id;retiredExitCode=$old.process.ExitCode;capture=$capture;buildMs=$buildClock.Elapsed.TotalMilliseconds;startMs=$startClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Compress));continue
+            }
+            if($script:active.shaderEnabled -and $script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -eq 1 -and $shaderFiles -ccontains $changed[0] -and [IO.File]::Exists((Join-Path $game $changed[0]))){
+                $attemptTier=0;$relative=$changed[0]
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'shader-sha256.txt'),[string]$next[$relative])
+                $applyClock=[Diagnostics.Stopwatch]::StartNew()
+                $kind=if($relative -ceq $shaderFiles[0]){'shader-material'}else{'shader-post'}
+                $result=Send-Host $script:active $kind -AsJson;$applyClock.Stop()
+                if([int]$result.tier -ne 3){
+                    $captureError=$null;$captureMs=$null
+                    if($result.applied){
+                        $accepted=$next;$recovered=$false;$captureClock=[Diagnostics.Stopwatch]::StartNew()
+                        try{[IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'}catch{$captureError=$_.Exception.Message}finally{$captureClock.Stop();$captureMs=$captureClock.Elapsed.TotalMilliseconds}
+                    }
+                    Write-Host ('GAME_DEV_RESULT '+(@{mode='shader';pid=$script:active.process.Id;tier=0;applied=$result.applied;reason=[string]$result.reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;shader=$relative;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 8 -Compress));continue
+                }
+                $fallbackReason=[string]$result.reason;Write-Host ('GAME_DEV_TIER3_REQUIRED: '+$fallbackReason)
             }
             $projectRelative=[string]$manifest.gameName+'.csproj'
             if($script:active.hot -and $command.command -ceq 'update' -and $changed -ccontains $projectRelative){
@@ -477,30 +536,37 @@ try{
                     $accepted=$checked;$recovered=$false
                     try{[IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'}catch{$captureError=$_.Exception.Message}
                 }
-                Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;tier=2;applied=$result.applied;reason=[string]$result.reason;elapsedMs=$result.elapsedMs;presentUtcTicks=$result.presentUtcTicks;sourceHashes=$sourceHashes;packages=$packageEvidence.closure.packages;lockUpdated=$true;externalSideEffectsRolledBack=$false;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 12 -Compress))
+                Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);tier=2;applied=$result.applied;reason=[string]$result.reason;elapsedMs=$result.elapsedMs;presentUtcTicks=$result.presentUtcTicks;sourceHashes=$sourceHashes;packages=$packageEvidence.closure.packages;lockUpdated=$true;externalSideEffectsRolledBack=$false;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 12 -Compress))
                 continue
             }
             if($script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -gt 0 -and @($changed|Where-Object {-not (Test-DevLogicSource $_)}).Count -eq 0){
                 $sourceHashes=@{};foreach($path in $next.Keys){if(Test-DevLogicSource $path){$sourceHashes[$path]=$next[$path]}}
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'sources-sha256.json'),($sourceHashes|ConvertTo-Json -Compress))
+                $applyClock=[Diagnostics.Stopwatch]::StartNew()
                 $result=Send-Host $script:active 'update' -AsJson
+                $applyClock.Stop()
                 if([int]$result.tier -ne 3){
-                    $captureError=$null
+                    $captureError=$null;$captureMs=$null
                     $reason=[string]$result.reason
                     if($reason -match 'GAME_DEV_STATE_INCOMPATIBLE'){$reason+='; send {"command":"reset","capture":"absolute.ppm"} to start explicitly from initial state.'}
                     if($result.applied){
                         $accepted=$next;$recovered=$false
-                        try{[IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'}catch{$captureError=$_.Exception.Message}
+                        $captureClock=[Diagnostics.Stopwatch]::StartNew()
+                        try{[IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'}catch{$captureError=$_.Exception.Message}finally{$captureClock.Stop();$captureMs=$captureClock.Elapsed.TotalMilliseconds}
                     }
-                    Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;tier=$result.tier;applied=$result.applied;restored=$result.restored;reason=$reason;elapsedMs=$result.elapsedMs;sourceSha256=([string]$next['GameRules.cs']).ToLowerInvariant();sourceHashes=$sourceHashes;externalSideEffectsRolledBack=$false;presentUtcTicks=$result.presentUtcTicks;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 8 -Compress))
+                    $statsClock=[Diagnostics.Stopwatch]::StartNew();$frameStats=Get-DevFrameStats $script:active;$statsClock.Stop()
+                    Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;frameStats=$frameStats;tier=$result.tier;applied=$result.applied;restored=$result.restored;reason=$reason;elapsedMs=$result.elapsedMs;inputScanMs=$inputClock.Elapsed.TotalMilliseconds;frameStatsCommandMs=$statsClock.Elapsed.TotalMilliseconds;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;sourceSha256=([string]$next['GameRules.cs']).ToLowerInvariant();sourceHashes=$sourceHashes;externalSideEffectsRolledBack=$false;presentUtcTicks=$result.presentUtcTicks;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 8 -Compress))
                     continue
                 }
-                Write-Host ('GAME_DEV_TIER3_REQUIRED: '+$result.reason)
+                $fallbackReason=[string]$result.reason
+                Write-Host ('GAME_DEV_TIER3_REQUIRED: '+$fallbackReason)
             }
             $attemptTier=3
+            if(-not $fallbackReason){$fallbackReason=if($forceProcess){'GAME_DEV_FORCE_PROCESS: explicit process replacement'}elseif($command.command -ceq 'reset'){'GAME_DEV_RESET: explicit reset'}elseif(-not $script:active.hot){'GAME_DEV_HOST_IN_PROCESS_UNAVAILABLE'}elseif($script:active.shaderEnabled -and @($changed|Where-Object {$shaderFiles -ccontains $_}).Count -gt 1){'SHADER_DEV_MULTIPLE_SHADER_CHANGES: one shader candidate can be exchanged at a time; changed inputs '+(($changed|Select-Object -First 8) -join ', ')}else{'GAME_DEV_REBUILD_REQUIRED: changed inputs '+(($changed|Select-Object -First 8) -join ', ')}}
             if($changed.Count){Write-Host ('GAME_DEV_REBUILD_REQUIRED: changed inputs '+(($changed|Select-Object -First 8) -join ', ')+'; building a candidate.')}
             $canPrewarm=$script:active.hot -and [IO.File]::ReadAllText($program).Contains('case "handoff-show"')
-            $product=Build-Candidate $canPrewarm;$checked=Get-Inputs;if(@(Changed $next $checked).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
+            $buildClock=[Diagnostics.Stopwatch]::StartNew();$product=Build-Candidate $canPrewarm;$buildClock.Stop();$checked=Get-Inputs;if(@(Changed $next $checked).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
+            $startClock=[Diagnostics.Stopwatch]::StartNew()
             if($canPrewarm){
                 # Keep the accepted process drawing while the new process creates
                 # its own device, window and swapchain and exercises a frame.
@@ -536,7 +602,10 @@ try{
                 $state=if($command.command -ceq 'reset'){$null}else{Join-Path $script:active.control 'state.bin'}
                 $candidate=Start-Candidate $product $state;Wait-Ready $candidate
             }
+            $startClock.Stop();$captureClock=[Diagnostics.Stopwatch]::StartNew()
+            [IO.File]::WriteAllText((Join-Path $candidate.control 'capture-view.txt'),$view)
             [IO.File]::WriteAllText((Join-Path $candidate.control 'capture-path.txt'),$capture);Send-Host $candidate 'capture'
+            $captureClock.Stop()
             if(@(Changed $checked (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED: candidate was not adopted; retry with stable inputs.'}
             if($candidate.process.HasExited){throw 'GAME_DEV_CANDIDATE_FAILED: candidate exited after capture; accepted process remains active.'}
             if(-not $canPrewarm){Send-Host $candidate 'resume'}
@@ -546,7 +615,7 @@ try{
             if(-not $old.process.HasExited){throw 'GAME_DEV_RETIRE_FAILED: old process did not exit.'}
             $script:active=$candidate;$candidate=$null;$paused=$false;$accepted=$checked;$recovered=$false
             if($old.process.ExitCode -ne 0){Write-Warning "GAME_DEV_RETIRE_FAILED: old process exited $($old.process.ExitCode); inspect resource cleanup."}
-            Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';pid=$script:active.process.Id;retiredPid=$old.process.Id;retiredExitCode=$old.process.ExitCode;capture=$capture}|ConvertTo-Json -Compress))
+            Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';tier=3;applied=$true;reason=$fallbackReason;pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);retiredPid=$old.process.Id;retiredExitCode=$old.process.ExitCode;capture=$capture;buildMs=$buildClock.Elapsed.TotalMilliseconds;startMs=$startClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Compress))
         }catch{
             if($packagePrepared -and $script:active -and -not $script:active.process.HasExited){try{$null=Send-Host $script:active 'package-abort' -AsJson}catch{Write-Warning $_.Exception.Message};$packagePrepared=$false}
             if($candidate){
@@ -562,7 +631,7 @@ try{
             if($paused -and $script:active -and -not $script:active.process.HasExited){try{Send-Host $script:active 'resume'}catch{Write-Warning $_.Exception.Message}}
             $message=$_.Exception.Message
             if($message -match 'GAME_DEV_STATE_INCOMPATIBLE'){$message+='; send {"command":"reset","capture":"absolute.ppm"} to start explicitly from initial state.'}
-            Write-Host ('GAME_DEV_RESULT '+(@{mode='rejected';tier=$attemptTier;applied=$false;reason=$message;elapsedMs=$attemptClock.Elapsed.TotalMilliseconds;pid=$(if($script:active){$script:active.process.Id}else{$null})}|ConvertTo-Json -Compress))
+            Write-Host ('GAME_DEV_RESULT '+(@{mode='rejected';tier=$attemptTier;applied=$false;reason=$message;fallbackReason=$fallbackReason;elapsedMs=$attemptClock.Elapsed.TotalMilliseconds;pid=$(if($script:active){$script:active.process.Id}else{$null})}|ConvertTo-Json -Compress))
         }finally{Close-DevManagedPackageEvidence $packageEvidence}
     }
     $normalEnd=$true

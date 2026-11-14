@@ -16,6 +16,7 @@ $sdk=[IO.Path]::GetFullPath($PSScriptRoot)
 $projectPath=[IO.Path]::GetFullPath($Project)
 $isGameDirectory=[IO.Directory]::Exists($projectPath)
 if($isGameDirectory){$gameRoot=[IO.Path]::TrimEndingDirectorySeparator($projectPath)}else{$gameRoot=[IO.Path]::GetDirectoryName($projectPath)}
+if(-not $Development){. (Join-Path $sdk 'dev-session-notice.ps1');Write-GameDevelopmentSessionNotice $gameRoot}
 $manifest=Get-Content -LiteralPath (Join-Path $gameRoot 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
 if($Development -and -not $ShaderIteration -and $manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEVELOPMENT_REQUIRES_ITERATION: development builds require CoreCLR and ShaderIteration.'}
 $gameName=$manifest.gameName
@@ -41,7 +42,11 @@ $binding=$manifest.binarySdk
 if(-not $binding -or [IO.Path]::GetFullPath((Join-Path $gameRoot $binding.sdkRoot)) -ine $sdk){throw 'Game is not bound to this binary SDK.'}
 if($Development -and $binding.profileId -cne 'browser-surface-v1' -and $manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEVELOPMENT_PROFILE: development builds require browser-surface-v1 or game-skeleton-v1.'}
 $skeletonDev=$Development -and $manifest.templateId -ceq 'game-skeleton-v1'
-if($skeletonDev -and ($ShaderIteration -or $AuthoringDirectory -or $CookedDirectory -or $PreviousCookedDirectory)){throw 'GAME_DEV_AUTHORING_UNSUPPORTED: use browser-surface for authored Shader or render plans.'}
+if(-not $Development -and $manifest.templateId -ceq 'game-skeleton-v1' -and
+    ((Test-Path -LiteralPath (Join-Path $gameRoot 'AuthorShaders/MaterialModule.cs.txt')) -or (Test-Path -LiteralPath (Join-Path $gameRoot 'AuthorShaders/PostModule.cs.txt')))){
+    throw 'GAME_SHADER_RELEASE_COOK_REQUIRED: skeleton author modules currently require a normal shipping Cook and runtime binding; the fixed-shader product would omit them.'
+}
+if($skeletonDev -and ($ShaderIteration -or $AuthoringDirectory -or $CookedDirectory -or $PreviousCookedDirectory)){throw 'GAME_DEV_RENDER_PLAN_FORMAT: skeleton development modules use AuthorShaders; external render plans require another host.'}
 if($skeletonDev){. (Join-Path $sdk 'game-product.ps1');Assert-SkeletonFixedShaders $gameRoot;Assert-SkeletonFixedHost $gameRoot $sdk;Assert-SkeletonFixedBuildInputs $gameRoot}
 if($Runtime -ceq 'Wasm' -and $binding.profileId -cnotin @('browser-host-v1','browser-scene-v1','browser-surface-v1')){throw 'This template has no WASM profile.'}
 if($Runtime -ceq 'Wasm'){

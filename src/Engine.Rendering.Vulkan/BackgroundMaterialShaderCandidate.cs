@@ -30,6 +30,12 @@ internal sealed class BackgroundMaterialPipelineException(Result result,string o
 
 public sealed unsafe partial class ForwardRenderer
 {
+    /// <summary>Return the current owner-thread declaration for a subsequent development Material candidate.</summary>
+    public RenderPipelineShaderPaths DevelopmentActivePipelinePaths()
+    {
+        Own();
+        return _pipelinePaths ?? throw new RenderContractException("SHADER_DEV_MATERIAL_UNSUPPORTED");
+    }
     private BackgroundMaterialShaderCandidate? _backgroundMaterial;
     private ShaderModule BackgroundMaterialModule(SpirvAsset asset)
     {

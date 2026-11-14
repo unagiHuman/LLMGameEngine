@@ -1,3 +1,7 @@
+2026-11-14：[開発 session 接続 1c](../engine-dev-session-progress.md#接続-1c)。骨組みの Material／post の交換・段3・失敗保持、logic と画像、隔離 SDK／製品を代表確認。独自 host／B と作者 Shader の製品 Cook は未対応。詳細と失敗原本は共通 root の専用報告。
+
+2026-11-14：[開発 session の接続途中](../engine-dev-session-progress.md)。単発制御・保存監視・骨組みの frame 統計と C# 代表確認を実施。Shader／独自 host／B は未接続、全体受入なし。詳細は共通 root の専用報告。
+
 2026-11-14：[第3回統合 S8](../engine-round3-integration-progress.md#区切り-s8)。開発用 C#・Shader Reload、SDK内の開発toolと pipeline cache を統合し代表確認。公開・未確認は共通rootの専用報告。
 
 2026-11-14：[開発用 Shader Reload・区切り1](../engine-dev-shader-reload-progress.md)。常駐 compiler と限定 pipeline 交換を実窓で計測、未確認と統合・公開なしを維持。

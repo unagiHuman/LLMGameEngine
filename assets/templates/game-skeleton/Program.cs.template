@@ -185,9 +185,25 @@ if (devControl is not null)
 }
 #if DEBUG
 DevelopmentTiming(devControl, "load-or-initial-state", developmentStage); developmentStage = Stopwatch.GetTimestamp();
+#if SKELETON_DEV
+// SKELETON_DEV_SHADER_INITIAL_VALIDATION_V1: validate candidate frames before adoption.
+string? shaderWork = Environment.GetEnvironmentVariable("SKELETON_DEV_SHADER_WORK");
+using var developmentShaders = shaderWork is null ? null : new DevelopmentSkeletonShaders(DevEnvironment("SKELETON_DEV_GAME"), DevEnvironment("SKELETON_DEV_SDK"), shaderWork, game.ShaderPaths());
+bool developmentShaderPending = false;
+#endif
 var renderer = useGpu1 ? (devControl is not null
+#if SKELETON_DEV
+    ? developmentShaders is not null ? developmentShaders.CreateRenderer(developmentTiming, Environment.GetEnvironmentVariable("SKELETON_DEV_PIPELINE_CACHE")) :
+#else
     ? game.DevelopmentRenderer(true, developmentTiming, Environment.GetEnvironmentVariable("SKELETON_DEV_PIPELINE_CACHE"))
+#endif
+#if SKELETON_DEV
+      game.DevelopmentRenderer(true, developmentTiming, Environment.GetEnvironmentVariable("SKELETON_DEV_PIPELINE_CACHE"))
+#endif
     : game.Renderer(true)) : null;
+#if SKELETON_DEV
+if (developmentShaders is not null) game.DevelopmentSetRendererForShaders(renderer!);
+#endif
 DevelopmentTiming(devControl, "renderer", developmentStage);
 if (developmentTiming && devControl is not null && renderer is not null)
 {
@@ -220,6 +236,8 @@ long size = window.SizeRevision; var clock = Stopwatch.StartNew(); double last =
 var releaseFrames = new List<double>(); double releaseStart = clock.Elapsed.TotalSeconds, releaseLast = releaseStart;
 #if SKELETON_DEV
 var devInputs = new DevelopmentSkeletonInput(); bool devInputSubmitted = false, devTestGateUsed = false, devPackageCommitGateUsed = false;
+// SKELETON_DEV_FRAME_STATS_V1: short rolling intervals from this running presenter.
+var devFrameIntervals = new Queue<double>(); long devLastFrameTimestamp = 0;
 bool developmentInputTransferWaiting = developmentPrewarm;
 using var developmentFocusRelay = developmentPrewarm ? new DevelopmentFocusRelay(window.Handle) : null;
 if (devControl is not null) File.WriteAllText(Path.Combine(devControl, "window-handle.txt"), ((long)window.Handle).ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -322,6 +340,12 @@ while (window.IsOpen)
                         devUpdateClock = Stopwatch.StartNew();
                         devReload.BeginUpdate(File.ReadAllText(Path.Combine(devControl,"sources-sha256.json"))); devUpdatePending = true;
                         answer = null; break;
+                    case "shader-material":
+                    case "shader-post":
+                        if (devPaused || devUpdatePending || developmentShaderPending || developmentShaders is null) throw new InvalidOperationException("SHADER_DEV_UNAVAILABLE");
+                        devUpdateClock = Stopwatch.StartNew();
+                        developmentShaders.Begin(command == "shader-material" ? "material" : "post", File.ReadAllText(Path.Combine(devControl, "shader-sha256.txt")).Trim());
+                        developmentShaderPending = true; answer = null; break;
                     case "update-packages":
                         if (devPaused || devUpdatePending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
                         string packagePath = Path.Combine(devControl,"package-assemblies.json");
@@ -418,11 +442,17 @@ while (window.IsOpen)
                             byte[] previewBytes = new byte[checked((int)preview.Length)]; preview.ReadExactly(previewBytes); game.Load(previewBytes);
                         }
                         synchronous.Present(game.Frame(window.Width, window.Height));
+#if SKELETON_DEV
+                        if (developmentShaders is not null) developmentShaders.ValidateFrame(renderer!);
+#endif
                         File.WriteAllText(Path.Combine(devControl, "preview-present.txt"), Stopwatch.GetTimestamp().ToString(System.Globalization.CultureInfo.InvariantCulture));
                         answer = "OK"; break;
                     case "prepare-frame":
                         if (!developmentPrewarm || !devPaused || synchronous is null) throw new InvalidOperationException("GAME_DEV_PREPARE_UNAVAILABLE");
                         synchronous.Present(game.Frame(window.Width, window.Height));
+#if SKELETON_DEV
+                        if (developmentShaders is not null) developmentShaders.ValidateFrame(renderer!);
+#endif
                         File.WriteAllText(Path.Combine(devControl, "preview-present.txt"), Stopwatch.GetTimestamp().ToString(System.Globalization.CultureInfo.InvariantCulture));
                         answer = "OK"; break;
                     case "present-inspect":
@@ -441,6 +471,9 @@ while (window.IsOpen)
                         File.WriteAllText(Path.Combine(devControl, "present-mode.txt"), synchronous.Observation().PresentMode);
                         answer = "OK"; break;
                     case string resolution when resolution.StartsWith("render-resolution ", StringComparison.Ordinal):
+#if SKELETON_DEV
+                        if (developmentShaders is not null) throw new InvalidOperationException("SHADER_DEV_RENDER_RESOLUTION_REQUIRES_RESTART");
+#endif
                         var requested = resolution.Split(' ', StringSplitOptions.None);
                         if (requested.Length != 3 || !int.TryParse(requested[1], out int renderWidth) || !int.TryParse(requested[2], out int renderHeight)
                             || renderWidth is < 960 or > 1920 || renderHeight is < 540 or > 1080
@@ -477,10 +510,39 @@ while (window.IsOpen)
                         answer = "OK"; break;
 #endif
                     case "capture":
+#if SKELETON_DEV
+                        string captureViewPath = Path.Combine(devControl, "capture-view.txt");
+                        game.DevelopmentCaptureView = File.Exists(captureViewPath) ? File.ReadAllText(captureViewPath) : "";
+                        try {
+                        if (developmentShaders is not null)
+                        {
+                            if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
+                            synchronous.Present(game.Frame(window.Width, window.Height), captureDiagnostic: true);
+                            var shaderCaptureInfo = synchronous.DiagnosticObservation(); var shaderRgba = synchronous.CaptureDiagnosticRgba();
+                            using var shaderImage = new FileStream(File.ReadAllText(Path.Combine(devControl, "capture-path.txt")), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                            shaderImage.Write(System.Text.Encoding.ASCII.GetBytes($"P6\n{shaderCaptureInfo.Width} {shaderCaptureInfo.Height}\n255\n"));
+                            for (int i = 0; i < shaderRgba.Length; i += 4) shaderImage.Write(shaderRgba.AsSpan(i, 3));
+                            answer = "OK"; break;
+                        }
+#endif
                         game.CaptureDevelopmentPpm(File.ReadAllText(Path.Combine(devControl,"capture-path.txt")));
                         var observed = renderer!.Resources();
                         File.WriteAllText(Path.Combine(devControl,"resources.txt"),$"{observed.Live} {observed.AllocationBytes}");
-                        answer="OK"; break;
+                        answer="OK";
+#if SKELETON_DEV
+                        } finally { game.DevelopmentCaptureView = ""; }
+#endif
+                        break;
+#if SKELETON_DEV
+                    case "frame-stats":
+                        var intervals = devFrameIntervals.OrderBy(x => x).ToArray();
+                        answer = System.Text.Json.JsonSerializer.Serialize(new {
+                            frames = intervals.Length,
+                            meanMs = intervals.Length == 0 ? (double?)null : intervals.Average(),
+                            p95Ms = intervals.Length == 0 ? (double?)null : intervals[(int)Math.Ceiling(intervals.Length * .95) - 1]
+                        }, new System.Text.Json.JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() });
+                        break;
+#endif
                     case "capture-window":
                         if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
                         synchronous.Present(game.Frame(window.Width, window.Height), captureDiagnostic: true);
@@ -602,10 +664,32 @@ while (window.IsOpen)
             if (!threaded.TrySubmit(frame)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
         }
         else synchronous!.Present(frame);
+#if SKELETON_DEV
+        if (developmentShaders is not null && renderer is not null) developmentShaders.ValidateInitial(renderer);
+        if (developmentShaderPending && renderer is not null && game.DevelopmentLastScene is { } shaderScene)
+        {
+            var shaderResult = developmentShaders!.Poll(renderer, shaderScene);
+            if (shaderResult is { } completed)
+            {
+                developmentShaderPending = false;
+                WriteDevUpdate(devControl!, completed.Fallback ? 3 : 0, completed.Applied, completed.Reason, completed.Applied ? DateTime.UtcNow.Ticks : 0);
+            }
+        }
+#endif
 #if DEBUG
         if (developmentTiming && devControl is not null) developmentLastPresent = Stopwatch.GetTimestamp();
 #endif
 #if SKELETON_DEV
+        if (devControl is not null)
+        {
+            long frameTimestamp = Stopwatch.GetTimestamp();
+            if (devLastFrameTimestamp != 0)
+            {
+                devFrameIntervals.Enqueue(Stopwatch.GetElapsedTime(devLastFrameTimestamp, frameTimestamp).TotalMilliseconds);
+                if (devFrameIntervals.Count > 120) devFrameIntervals.Dequeue();
+            }
+            devLastFrameTimestamp = frameTimestamp;
+        }
         if (transaction is not null || deltaApplied) candidatePresentTicks = DateTime.UtcNow.Ticks;
         }
         catch (Exception e) when (transaction is not null || deltaApplied)

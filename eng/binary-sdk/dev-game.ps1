@@ -1,9 +1,18 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([string]$Project='.',[Parameter(Mandatory)][string]$SessionDirectory,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
+param([Parameter(Position=0)][ValidateSet('start','update','status','stop')][string]$Command,[string]$Project='.',[Parameter(Mandatory)][string]$SessionDirectory,[string]$Capture,[string]$View,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory)
 $ErrorActionPreference='Stop'
+$env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS=[DateTime]::UtcNow.Ticks.ToString()
+if($Command){
+    $forward=@{Action=$Command;SessionDirectory=$SessionDirectory;Project=$Project}
+    foreach($name in @('Capture','View','Watch','AuthoringDirectory','Dotnet','FixedTick','SdkRoot','DevToolsDirectory','DevTemplateDirectory')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
+    & (Join-Path $PSScriptRoot 'dev-session.ps1') @forward
+    exit $LASTEXITCODE
+}
 $sdk=[IO.Path]::GetFullPath($(if($SdkRoot){$SdkRoot}else{$PSScriptRoot}));$game=[IO.Path]::GetFullPath($Project);$session=[IO.Path]::GetFullPath($SessionDirectory)
+$policyPath=Join-Path $sdk 'dev-session-policy.json';$coldRestart=[IO.File]::Exists($policyPath)
+if($coldRestart){$policy=Get-Content -LiteralPath $policyPath -Raw|ConvertFrom-Json -AsHashtable;if($policy.Count -ne 1 -or -not $policy.ContainsKey('inPlaceSwap') -or $policy.inPlaceSwap -isnot [bool] -or $policy.inPlaceSwap){throw 'SDK_DEV_POLICY_INVALID'}}
 if($SdkRoot -or $DevToolsDirectory -or $DevTemplateDirectory){
     # Checkout-only trial: the shipped SDK always uses its own verified payload.
     $checkout=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
@@ -11,7 +20,7 @@ if($SdkRoot -or $DevToolsDirectory -or $DevTemplateDirectory){
     $expectedTemplate=[IO.Path]::GetFullPath((Join-Path $checkout 'assets/templates/game-skeleton'))
     if($DevTemplateDirectory -and [IO.Path]::GetFullPath($DevTemplateDirectory) -ine $expectedTemplate){throw 'GAME_DEV_OVERRIDE_TEMPLATE'}
     if($DevToolsDirectory){
-        foreach($name in @('dev-skeleton-host.cs','dev-skeleton-rules.cs')){
+        foreach($name in @('dev-skeleton-host.cs','dev-skeleton-rules.cs','dev-skeleton-shaders.cs')){
             if((Get-FileHash -LiteralPath (Join-Path $DevToolsDirectory $name) -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash){throw "GAME_DEV_OVERRIDE_TOOLS: $name"}
         }
     }
@@ -23,7 +32,7 @@ if(-not $Dotnet){. (Join-Path $sdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkD
 . (Join-Path $sdk 'game-product.ps1')
 $manifest=Get-Content -LiteralPath (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
 if($manifest.templateId -ceq 'game-skeleton-v1'){
-    if($AuthoringDirectory){throw 'GAME_DEV_AUTHORING_UNSUPPORTED: use browser-surface for authored Shader, Material or render plans.'}
+    if($AuthoringDirectory){throw 'GAME_DEV_RENDER_PLAN_FORMAT: skeleton author modules belong in AuthorShaders; an external render plan requires another host.'}
     $devArgs=@('-Project',$game,'-SessionDirectory',$session,'-Dotnet',$Dotnet)
     if($null -ne $FixedTick){$devArgs+=@('-FixedTick',$FixedTick.ToString())}
     if($SdkRoot){$devArgs+=@('-SdkRoot',$sdk)}
@@ -150,11 +159,20 @@ try{
             $command=$line|ConvertFrom-Json
             if($command.command -ceq 'stop'){break}
             if($command.command -cne 'update' -or -not $command.capture){throw 'GAME_DEV_COMMAND: expected update with capture or stop.'}
+            if($command.view){throw 'GAME_DEV_VIEW_UNSUPPORTED: this host has no capture-view hook.'}
             $capture=[IO.Path]::GetFullPath([string]$command.capture);if(Test-Path -LiteralPath $capture){throw 'GAME_DEV_CAPTURE_EXISTS'}
             $nextSource=Get-GameSourceFingerprint $game;$next=Get-DevFingerprints
             $nextLiveOwned=Get-LiveOwnedScene
             if($nextLiveOwned -cne $liveOwned){throw 'GAME_DEV_REBUILD_REQUIRED: camera or sphere LOD is live-owned; change the game code and restart instead of editing the authoring document.'}
-            if($next.logic -cne $fingerprints.logic){
+            if($coldRestart -and ($next.logic -cne $fingerprints.logic -or $next.author -cne $fingerprints.author)){
+                $buildClock=[Diagnostics.Stopwatch]::StartNew();$built=Build-Game;$buildClock.Stop();$candidate=$built.generation;$product=$built.product
+                $checked=Get-DevFingerprints;if($nextSource -cne (Get-GameSourceFingerprint $game) -or $next.logic -cne $checked.logic -or $next.author -cne $checked.author){throw 'GAME_DEV_INPUT_CHANGED'}
+                $retired=$script:hostProcess.Id;Send-Host 'stop' '' ''
+                $startClock=[Diagnostics.Stopwatch]::StartNew();Start-Host $product $candidate $null;$startClock.Stop()
+                $captureClock=[Diagnostics.Stopwatch]::StartNew();$result=Send-Host 'capture' $candidate $capture;$captureClock.Stop()
+                $script:generation=$candidate;$source=$nextSource;$fingerprints=$checked;$liveOwned=$nextLiveOwned
+                Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';result=$result;reloadPolicy='cold-restart';retiredPid=$retired;pid=$script:hostProcess.Id;buildMs=$buildClock.Elapsed.TotalMilliseconds;startMs=$startClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Depth 12 -Compress));continue
+            }elseif($next.logic -cne $fingerprints.logic){
                 $changed=@((@($next.files.Keys)+@($fingerprints.files.Keys))|Select-Object -Unique|Where-Object {$next.files[$_] -cne $fingerprints.files[$_]})
                 Write-Host ('GAME_DEV_REBUILD_REQUIRED: changed inputs '+(($changed|Select-Object -First 8) -join ', ')+'; rebuilding and restarting, preserving camera and tick.')
                 $built=Build-Game;$candidate=$built.generation;$product=$built.product
