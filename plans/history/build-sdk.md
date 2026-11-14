@@ -1,3 +1,5 @@
+2026-11-14：[第3回統合 S8](../engine-round3-integration-progress.md#区切り-s8)。開発用 C#・Shader Reload、SDK内の開発toolと pipeline cache を統合し代表確認。公開・未確認は共通rootの専用報告。
+
 2026-11-14：[開発用 Shader Reload・区切り1](../engine-dev-shader-reload-progress.md)。常駐 compiler と限定 pipeline 交換を実窓で計測、未確認と統合・公開なしを維持。
 
 2026-11-14：[開発中の C#／Shader 差し替え・区切り3追加確認](../engine-dev-hot-reload-progress.md#2026-11-14区切り3の追加確認と残課題)。並行準備・入力移送、表示設定、限定 host logic と managed package／NativeAOT lock を代表確認。停止0.269〜0.310秒、全体12.744〜13.274秒で時間目標と host 残部は未達。条件・失敗原本は共通 root の `artifacts/engine-dev-hot-reload/stage3/report.md`。

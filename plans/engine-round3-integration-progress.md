@@ -30,6 +30,10 @@ Claudeの受理判断により `codex/frame-cost` の `37cebf3` までを隔離�
 
 `codex/cache-oversize-diagnostic` の `62c276b` までを S6 公開後の engine へ隔離統合。自作 Cook の既存 process 一回の cache 超過通知を authoring 結果でも受け取れるようにし、配布時の明示 `-Dotnet` を後続検証へ伝える。cache・Shader guard・receipt・文書容量の既存上限を維持する。統合・検証・公開の結果と残件は共通 root の `artifacts/engine-round3-integration/S7/report.md` を参照。
 
+## 区切り S8
+
+`codex/dev-shader-reload` の `771c2f3`、`codex/dev-hot-reload` の `2aefe627` を順に統合。Shader の pipeline 交換・退役と C# の段1〜3、pipeline cache の保存・再利用を保持し、実GPUの同時確認では cache 117,592 byte の保存・再読込と全回収を確認。既存GPU suite 119／46／88 条件、post・Material交換、3種の失敗時保持、既定／tidal画像、隔離SDKとNativeAOT製品を代表確認した。統合・公開結果と条件は共通 root の `artifacts/engine-round3-integration/S8/report.md` を参照。Shader の dev-game・skeleton・独自 host への接続と開発sessionの既定化は後続の別指示。正式受入・他Target・長期安定は未確認。
+
 ## Backlog
 
 - skeleton のプロセス交換中に届く入力は失われる。
