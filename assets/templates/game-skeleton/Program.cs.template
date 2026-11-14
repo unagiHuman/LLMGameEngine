@@ -220,6 +220,8 @@ long size = window.SizeRevision; var clock = Stopwatch.StartNew(); double last =
 var releaseFrames = new List<double>(); double releaseStart = clock.Elapsed.TotalSeconds, releaseLast = releaseStart;
 #if SKELETON_DEV
 var devInputs = new DevelopmentSkeletonInput(); bool devInputSubmitted = false, devTestGateUsed = false, devPackageCommitGateUsed = false;
+// SKELETON_DEV_FRAME_STATS_V1: short rolling intervals from this running presenter.
+var devFrameIntervals = new Queue<double>(); long devLastFrameTimestamp = 0;
 bool developmentInputTransferWaiting = developmentPrewarm;
 using var developmentFocusRelay = developmentPrewarm ? new DevelopmentFocusRelay(window.Handle) : null;
 if (devControl is not null) File.WriteAllText(Path.Combine(devControl, "window-handle.txt"), ((long)window.Handle).ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -481,6 +483,16 @@ while (window.IsOpen)
                         var observed = renderer!.Resources();
                         File.WriteAllText(Path.Combine(devControl,"resources.txt"),$"{observed.Live} {observed.AllocationBytes}");
                         answer="OK"; break;
+#if SKELETON_DEV
+                    case "frame-stats":
+                        var intervals = devFrameIntervals.OrderBy(x => x).ToArray();
+                        answer = System.Text.Json.JsonSerializer.Serialize(new {
+                            frames = intervals.Length,
+                            meanMs = intervals.Length == 0 ? (double?)null : intervals.Average(),
+                            p95Ms = intervals.Length == 0 ? (double?)null : intervals[(int)Math.Ceiling(intervals.Length * .95) - 1]
+                        }, new System.Text.Json.JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() });
+                        break;
+#endif
                     case "capture-window":
                         if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
                         synchronous.Present(game.Frame(window.Width, window.Height), captureDiagnostic: true);
@@ -606,6 +618,16 @@ while (window.IsOpen)
         if (developmentTiming && devControl is not null) developmentLastPresent = Stopwatch.GetTimestamp();
 #endif
 #if SKELETON_DEV
+        if (devControl is not null)
+        {
+            long frameTimestamp = Stopwatch.GetTimestamp();
+            if (devLastFrameTimestamp != 0)
+            {
+                devFrameIntervals.Enqueue(Stopwatch.GetElapsedTime(devLastFrameTimestamp, frameTimestamp).TotalMilliseconds);
+                if (devFrameIntervals.Count > 120) devFrameIntervals.Dequeue();
+            }
+            devLastFrameTimestamp = frameTimestamp;
+        }
         if (transaction is not null || deltaApplied) candidatePresentTicks = DateTime.UtcNow.Ticks;
         }
         catch (Exception e) when (transaction is not null || deltaApplied)
