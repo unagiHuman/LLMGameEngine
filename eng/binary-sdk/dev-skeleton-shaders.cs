@@ -48,6 +48,16 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     public ForwardRenderer CreateRenderer(bool timing, string? cache) =>
         ForwardRenderer.CreatePipeline(paths, settings, effects, gpuPresentation: true, profileInitialization: timing, pipelineCacheDirectory: cache);
 
+    public void ValidateFrame(ForwardRenderer renderer)
+    {
+        renderer.ValidatePipelineFiniteOutputs(validator);
+        finiteValidatorReady = true;
+    }
+    public void ValidateInitial(ForwardRenderer renderer)
+    {
+        if (!finiteValidatorReady) ValidateFrame(renderer);
+    }
+
     public void Begin(string kind, string hash)
     {
         if (request is not null || materialCandidate is not null || colorCandidate is not null) throw new InvalidOperationException("SHADER_DEV_BUSY");
@@ -72,7 +82,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 {
                     // The replacement component requires an initialized finite-output validator.
                     // Poll runs after a presented frame, so this checks the accepted pipeline first.
-                    if (!finiteValidatorReady) { renderer.ValidatePipelineFiniteOutputs(validator); finiteValidatorReady = true; }
+                    ValidateInitial(renderer);
                     var candidate = ColorShaderReplacement.CreateCandidate(renderer.ExportColorPipeline(), passId, prepared.Color!);
                     colorCandidate = renderer.BeginBackgroundColorShader(candidate, validator, passId, prepared.Color!.Manifest.CacheKey);
                 }
@@ -104,8 +114,10 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             // mismatched candidate, or failed proof teardown remains a hard rejection.
             bool unsupported = error.Code.StartsWith("COLOR_SHADER_REPLACEMENT_", StringComparison.Ordinal)
                 && error.Code is not ("COLOR_SHADER_REPLACEMENT_FINITE_RESULT" or "COLOR_SHADER_REPLACEMENT_EXPECTED_CANDIDATE_MISMATCH")
+                && !error.Code.StartsWith("COLOR_SHADER_REPLACEMENT_NONFINITE", StringComparison.Ordinal)
                 || error.Code.StartsWith("SHADER_DEV_MATERIAL_", StringComparison.Ordinal)
-                && error.Code != "SHADER_DEV_MATERIAL_PROOF_TEARDOWN";
+                && error.Code != "SHADER_DEV_MATERIAL_PROOF_TEARDOWN"
+                || error.Code == "COLOR_SHADER_PARAMETER";
             return Finish(false, unsupported, error.Code);
         }
         catch (Exception error) { DiscardReady(renderer); return Finish(false, false, error.GetType().Name + ": " + error.Message); }

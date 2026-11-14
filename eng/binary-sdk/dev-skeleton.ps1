@@ -34,7 +34,7 @@ $shaderFiles=@('AuthorShaders/MaterialModule.cs.txt','AuthorShaders/PostModule.c
 function Test-DevShaderModules {
     $present=@($shaderFiles|Where-Object {[IO.File]::Exists((Join-Path $game $_))})
     if($present.Count -ne 0 -and $present.Count -ne 2){throw 'SHADER_DEV_MODULE_PAIR_REQUIRED: provide both MaterialModule.cs.txt and PostModule.cs.txt.'}
-    if($present.Count -eq 2 -and -not [IO.File]::ReadAllText($program).Contains('DevelopmentSkeletonShaders')){throw 'SHADER_DEV_HOST_UNSUPPORTED: generate a new skeleton host.'}
+    if($present.Count -eq 2 -and -not [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_SHADER_INITIAL_VALIDATION_V1')){throw 'SHADER_DEV_HOST_UNSUPPORTED: generate a new skeleton host with candidate finite validation.'}
     return $present.Count -eq 2
 }
 $null=Test-DevShaderModules

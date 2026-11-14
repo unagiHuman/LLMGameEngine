@@ -186,6 +186,7 @@ if (devControl is not null)
 #if DEBUG
 DevelopmentTiming(devControl, "load-or-initial-state", developmentStage); developmentStage = Stopwatch.GetTimestamp();
 #if SKELETON_DEV
+// SKELETON_DEV_SHADER_INITIAL_VALIDATION_V1: validate candidate frames before adoption.
 string? shaderWork = Environment.GetEnvironmentVariable("SKELETON_DEV_SHADER_WORK");
 using var developmentShaders = shaderWork is null ? null : new DevelopmentSkeletonShaders(DevEnvironment("SKELETON_DEV_GAME"), DevEnvironment("SKELETON_DEV_SDK"), shaderWork, game.ShaderPaths());
 bool developmentShaderPending = false;
@@ -441,11 +442,17 @@ while (window.IsOpen)
                             byte[] previewBytes = new byte[checked((int)preview.Length)]; preview.ReadExactly(previewBytes); game.Load(previewBytes);
                         }
                         synchronous.Present(game.Frame(window.Width, window.Height));
+#if SKELETON_DEV
+                        if (developmentShaders is not null) developmentShaders.ValidateFrame(renderer!);
+#endif
                         File.WriteAllText(Path.Combine(devControl, "preview-present.txt"), Stopwatch.GetTimestamp().ToString(System.Globalization.CultureInfo.InvariantCulture));
                         answer = "OK"; break;
                     case "prepare-frame":
                         if (!developmentPrewarm || !devPaused || synchronous is null) throw new InvalidOperationException("GAME_DEV_PREPARE_UNAVAILABLE");
                         synchronous.Present(game.Frame(window.Width, window.Height));
+#if SKELETON_DEV
+                        if (developmentShaders is not null) developmentShaders.ValidateFrame(renderer!);
+#endif
                         File.WriteAllText(Path.Combine(devControl, "preview-present.txt"), Stopwatch.GetTimestamp().ToString(System.Globalization.CultureInfo.InvariantCulture));
                         answer = "OK"; break;
                     case "present-inspect":
@@ -651,6 +658,7 @@ while (window.IsOpen)
         }
         else synchronous!.Present(frame);
 #if SKELETON_DEV
+        if (developmentShaders is not null && renderer is not null) developmentShaders.ValidateInitial(renderer);
         if (developmentShaderPending && renderer is not null && game.DevelopmentLastScene is { } shaderScene)
         {
             var shaderResult = developmentShaders!.Poll(renderer, shaderScene);
