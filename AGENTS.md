@@ -1,4 +1,4 @@
-2026-11-14：[開発用 Shader Reload 区切り2](plans/engine-dev-shader-reload-progress.md#2026-11-14-区切り2)。状態付きplanとB実窓5回、限定Material proof・透明／texture交換を確認。形状変更の部分再作成とnative NaNの検査不一致は未解決、正式受入・統合・公開なし。
+2026-11-14：[開発用 Shader Reload 区切り3](plans/engine-dev-shader-reload-progress.md#2026-11-14-区切り3)。限定された資源寸法変更の私有検査・一括交換とHistory reset、非有限native定数の診断、実窓計測・画像・20交換を確認。一般のnative式と対象外の資源形状は継続、正式受入・統合・公開なし。
 
 2026-11-11：[見た目の部品 区切り1d](plans/engine-visual-parts-stage1d-progress.md)。10秒後の泡History黒化と水平線の暗点を切り分け、公開沿岸部品を調整。近遠画質は未受理。
 

@@ -1,5 +1,13 @@
 # 開発用 Shader Reload
 
+## 2026-11-14 区切り3
+
+`codex/dev-shader-reload`、基点 `e148298`。開発用 GPU1 で retained storage buffer／History の extent 変更を限定的に追加。候補資源・descriptor・reset History を同じ device 上で私有に用意し、予算と候補寸法の有限性を検査、frame fence 後に一括交換する。非有限または既存の8段上限を超える候補は旧 History・descriptor・描画を保持して拒否。storage／History の実窓保存→初 Present は各3回 475.941／344.207／353.839 ms、267.856／235.137／226.103 ms、通常 Cook の cold 初回と全byte一致。20回の形状交互交換で資源量は形状別に一定、全回収。
+
+元の非有限 Material は新規 renderer／固定 GPU でも Forward の HDR color attachment ですでに非有限成分数が揺れ、抽出bufferは同じframeの全bitと一致。明示 NaN の乗算は元のSPIR-Vに浮動小数点の非有限値保存指定がなく結果の伝播を保証できない。直接の native `asfloat` 非有限定数を5回とも同じ診断で拒否し、通常のfinite検査は維持。任意の実行時非有限や全同期問題を否定する証明ではなく、海のNaNとの共通原因も未確定。
+
+B 実窓3回は 568.1319／497.0874／345.6247 ms、全回 History 保持。Material は 945.110／832.788／637.293 ms、post は 263.568／166.792／175.483 ms。既定／tidal-cove画像一致、同一形状の20交換で資源一定。隔離 SDK export の full verification・API／診断検索・実GPU作例と、NativeAOT 製品の開発部品不在・実GPU captureを確認。各条件・計測負荷・失敗原本・対象外は共通rootの `artifacts/engine-dev-shader-reload/stage3/report.md`。正式受入・engine merge・push・SDK公開なし。
+
 ## 2026-11-14 第5セッション
 
 限定Materialの4 entryを固定版の常駐workerで並列compileし、検査を維持して実窓の保存から初Presentまでを5回測定した。前回1172.509／1099.595／1128.717／1153.196／1144.559 msに対し、最終コードでは1191.597／956.188／837.007／884.818／916.101 ms。全回新規compiler起動0、disk hit 0。最初の1回は1秒を超えており、一般Materialや全条件での達成ではない。各工程・CPU・process・lockと先行測定は共通rootの `artifacts/engine-dev-shader-reload/stage1/report.md` に保持。

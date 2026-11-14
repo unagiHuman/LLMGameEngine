@@ -1,5 +1,7 @@
 # render-thread-live の作業履歴
 
+2026-11-14：[開発用 Shader Reload 区切り3](../engine-dev-shader-reload-progress.md#2026-11-14-区切り3)。限定資源寸法の同一device交換・失敗時保持、native非有限定数の診断と実窓計測を確認。条件・失敗原本・対象外は共通rootの専用報告。正式受入・統合・公開なし。
+
 2026-11-14：[開発用Shader Reload 第5セッション](../engine-dev-shader-reload-progress.md#2026-11-14-第5セッション)。限定Materialの4 entry並列化と実窓5回、画像比較、20交換、隔離SDK・NativeAOTを確認。Bの状態付き資源は交換対象外で初Present未達、正式受入・統合・公開なし。詳細・負荷・失敗原本は共通rootの報告。
 
 2026-11-14：[開発用Shader Reloadの常駐実験追確認](../engine-dev-shader-reload-progress.md)。単一postのreflection差と既存package検査を確認。常駐worker・GPU交換・表示計測・SDK確認は未完了。
