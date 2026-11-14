@@ -237,6 +237,7 @@ public sealed unsafe partial class ForwardRenderer
         if(finiteAsset.Sha256!=_finiteValidationShaderHash)throw new RenderContractException("COLOR_SHADER_REPLACEMENT_FINITE_VALIDATOR_CHANGED");
         if(steps.Any(s=>s.Mode is not(0 or 1 or 2 or 3 or 4 or 5 or 6 or 7)))throw new RenderContractException("COLOR_SHADER_SHAPE_REPLAY_UNSUPPORTED");
         var replay=steps.Where(s=>s.Mode!=0).ToArray();
+        if(replay.Length>8)throw new RenderContractException("COLOR_SHADER_REPLACEMENT_DOWNSTREAM_UNSUPPORTED");
         var scratch=new Dictionary<string,NativeBuffer>(staged,StringComparer.Ordinal);
         ulong scratchBytes=FiniteValidationFlagBytes*2;
         var replayOutputs=replay.Select(s=>s.Output).ToHashSet(StringComparer.Ordinal);

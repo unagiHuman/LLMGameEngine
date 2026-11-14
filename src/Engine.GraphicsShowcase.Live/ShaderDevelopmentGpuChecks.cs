@@ -235,10 +235,14 @@ internal static class ShaderDevelopmentGpuChecks
             File.WriteAllText(sampledFile, sampledSource.Replace(".5f", ".8f", StringComparison.Ordinal));
             var sampledNext = sampledService.RequestAsync(sampledFile).GetAwaiter().GetResult();
             Check(report, sampledNext.Prepared && sampledNext.Color is not null, "changed History-sampling shader prepared");
-            ColorPipelinePlan SampledShapePlan(PostShaderPackage package,int seedSize,int historySize)
+            ColorPipelinePlan SampledShapePlan(PostShaderPackage package,int seedSize,int historySize,int extraSteps=0)
             {
                 var target=new RenderTargetCompositionBuilder();target.Forward("geometry","scene","camera");var b=target.Colors;
                 var seed=b.StorageBuffer("sample-shape-seed",new(seedSize,seedSize));b.Compute("sample-shape-seed",seedPackage,seed);
+                for(int i=0;i<extraSteps;i++)
+                {
+                    var extra=b.StorageBuffer("shape-limit-"+i,new(4,4));b.Compute("shape-limit-"+i,seedPackage,extra);
+                }
                 var sourceBuffer=b.StorageBuffer("sample-shape-history-source",new(historySize,historySize));b.Compute("sample-shape-history-source",seedPackage,sourceBuffer);
                 var history=b.History("sample-shape-history",new RenderBufferExtent(historySize,historySize),ShaderSemantic.LinearColor,new Vector4(.125f,.25f,.5f,1));
                 b.StoreColorHistory(history,sourceBuffer,ShaderSemantic.LinearColor);
@@ -279,6 +283,21 @@ internal static class ShaderDevelopmentGpuChecks
                     &&stableHistory.SequenceEqual(sampledShapeRenderer.InspectColorHistory())
                     &&stableHistoryPixels.AsSpan().SequenceEqual(sampledShapeRenderer.ReadColorHistory("sample-shape-history")),"nonfinite shape proof reclaims staging and retains History");
                 Check(report,stablePixels.AsSpan().SequenceEqual(sampledShapeRenderer.CaptureComposition(frame,"scene").ColorRgba),"sampled private replay retains accepted descriptors and drawing");
+            }
+            using(var limitOwner=ForwardRenderer.CreatePipeline(paths,settings,effects with{ColorPipeline=SampledShapePlan(sampledFirst.Color!,16,16,6)}))
+            {
+                limitOwner.CaptureComposition(frame,"scene");
+                var limitPixels=limitOwner.CaptureComposition(frame,"scene").ColorRgba;
+                limitOwner.ValidatePipelineFiniteOutputs(validator);
+                var limitHistory=limitOwner.InspectColorHistory();var limitHistoryPixels=limitOwner.ReadColorHistory("sample-shape-history");
+                var beforeLimit=limitOwner.Resources();
+                var limitResult=limitOwner.TryReplaceColorShader(SampledShapePlan(sampledNext.Color!,32,16,6),validator);
+                var afterLimit=limitOwner.Resources();
+                Check(report,!limitResult.Applied&&limitResult.Code=="COLOR_SHADER_REPLACEMENT_DOWNSTREAM_UNSUPPORTED"
+                    &&!afterLimit.Poisoned&&beforeLimit.Live==afterLimit.Live&&beforeLimit.AllocationBytes==afterLimit.AllocationBytes
+                    &&limitHistory.SequenceEqual(limitOwner.InspectColorHistory())
+                    &&limitHistoryPixels.AsSpan().SequenceEqual(limitOwner.ReadColorHistory("sample-shape-history")),"shape replay limit rejects without changing accepted resources or History");
+                Check(report,limitPixels.AsSpan().SequenceEqual(limitOwner.CaptureComposition(frame,"scene").ColorRgba),"shape replay limit retains drawing");
             }
             foreach(var change in new[]{(Seed:32,History:16),(Seed:16,History:32)})
             {
