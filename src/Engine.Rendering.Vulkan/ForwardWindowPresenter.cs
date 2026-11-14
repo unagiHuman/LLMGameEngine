@@ -10,6 +10,12 @@ public sealed unsafe partial class ForwardRenderer
         => CreateWindowPresenter(window, RenderPresentMode.Fifo);
     /// <summary>Attaches a window with an explicit surface presentation mode.</summary>
     public ForwardWindowPresenter CreateWindowPresenter(nint window, RenderPresentMode presentMode)
+        => CreateWindowPresenter(window, presentMode, false);
+    /// <summary>Optionally declare compatible present modes for live selection without swapchain replacement.</summary>
+    public ForwardWindowPresenter CreateWindowPresenter(nint window, RenderPresentMode presentMode, bool enableDynamicPresentModes)
+        => CreateWindowPresenter(window, presentMode, enableDynamicPresentModes, false);
+    /// <summary>Optionally collect initialization timings while enabling live mode selection.</summary>
+    public ForwardWindowPresenter CreateWindowPresenter(nint window, RenderPresentMode presentMode, bool enableDynamicPresentModes, bool profileInitialization)
     {
         Own(); if (!_gpuPresentation) throw new RenderContractException("GPU_PRESENT_RENDERER_REQUIRED");
         if (window == 0 || LocalWindowNative.IsWindow(window) == 0) throw new ArgumentException("WINDOW_HANDLE", nameof(window));
@@ -20,7 +26,7 @@ public sealed unsafe partial class ForwardRenderer
         // importing constructor. Its failure cleanup closes pending/imported handles, so the producer
         // must not revoke those same NT handle values a second time.
         ConnectionImported(connection.Id);
-        try { return new(this, new SharedGpuPresenter(window, connection, true, presentMode)); }
+        try { return new(this, new SharedGpuPresenter(window, connection, true, presentMode, false, enableDynamicPresentModes, profileInitialization)); }
         catch { DisconnectGpuSharing(); throw; }
     }
 }
@@ -58,8 +64,13 @@ public sealed class ForwardWindowPresenter : IDisposable
     }
     public void Resize(uint width, uint height)
     { ObjectDisposedException.ThrowIf(disposed, this); if (width == 0 || height == 0) throw new ArgumentException("WINDOW_EXTENT"); presenter.Resize(width, height); }
+    /// <summary>Reject unsupported modes before changing the active mode.</summary>
+    public void SetPresentMode(RenderPresentMode mode)
+    { ObjectDisposedException.ThrowIf(disposed, this); presenter.SetPresentMode(mode); }
     public SharedGpuResources Resources() => presenter.Resources();
     public SharedGpuPresentObservation Observation() => presenter.Observation();
+    /// <summary>Optional CPU wall-time observations of presenter initialization.</summary>
+    public RendererInitializationTiming[] InitializationTimings() => presenter.InitializationTimings();
     public SharedGpuDiagnosticObservation DiagnosticObservation() => presenter.DiagnosticObservation();
     public byte[] CaptureDiagnosticRgba()
     { ObjectDisposedException.ThrowIf(disposed, this); return presenter.CaptureDiagnosticRgba(); }
