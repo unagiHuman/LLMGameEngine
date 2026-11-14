@@ -184,7 +184,34 @@ function Get-SkeletonVerifiedManagedClosure {
 # Builds a temporary lock and restore output inside the development session.
 # No game lock is changed until the caller has verified and accepted the proof.
 # The SDK receipt and all input hashes are still checked by the caller.
-function New-DevManagedPackageEvidence([object[]]$Declarations,[hashtable]$SharedVersions) {
+function New-DevManagedNativeLock($CoreLock,[string]$Directory) {
+    $oldPath=Join-Path $game 'packages.binary-nativeaot.lock.json'
+    if(-not [IO.File]::Exists($oldPath)){return $null}
+    foreach($location in @($game,$session)){
+        $free=([IO.DriveInfo]::new([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($location)))).AvailableFreeSpace
+        if($free -lt 20GB){throw 'STORAGE_LOW: the existing 20 GiB reserve is required before NativeAOT locked restore.'}
+    }
+    if((Get-Item -LiteralPath $oldPath).Length -gt 16777216 -or (([IO.File]::GetAttributes($oldPath) -band [IO.FileAttributes]::ReparsePoint) -ne 0)){throw 'GAME_DEV_PACKAGE_NATIVE_LOCK'}
+    $native=Get-Content -LiteralPath $oldPath -Raw|ConvertFrom-Json -AsHashtable
+    if($native.version -ne 1 -or $CoreLock.version -ne 1 -or -not $native.dependencies['net10.0'] -or -not $CoreLock.dependencies.'net10.0'){throw 'GAME_DEV_PACKAGE_NATIVE_LOCK'}
+    foreach($entry in $CoreLock.dependencies.'net10.0'.PSObject.Properties){
+        if($native.dependencies['net10.0'].ContainsKey($entry.Name)){
+            $old=$native.dependencies['net10.0'][$entry.Name]
+            if([string]$old.resolved -ine [string]$entry.Value.resolved -or [string]$old.contentHash -cne [string]$entry.Value.contentHash){throw "GAME_DEV_PACKAGE_NATIVE_LOCK_VERSION: $($entry.Name)"}
+        }
+        $native.dependencies['net10.0'][$entry.Name]=($entry.Value|ConvertTo-Json -Depth 64|ConvertFrom-Json -AsHashtable)
+    }
+    $path=Join-Path $Directory 'native-packages.lock.json';$artifacts=Join-Path $Directory 'native-artifacts'
+    [IO.File]::WriteAllText($path,($native|ConvertTo-Json -Depth 64),[Text.UTF8Encoding]::new($false))
+    if((Get-Item -LiteralPath $path).Length -gt 16777216){throw 'GAME_DEV_PACKAGE_NATIVE_LOCK'}
+    $hash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+    $arguments=@('restore',$projectFile,'-r','win-x64','-p:RuntimeIdentifier=win-x64','-p:PublishAot=true',('-p:NuGetLockFilePath='+$path),'--configfile',(Join-Path $sdk 'NuGet.Config'),'--artifacts-path',$artifacts,'-p:NuGetAudit=false','--locked-mode')
+    & $Dotnet @arguments | Out-Host
+    if($LASTEXITCODE -ne 0){throw "GAME_DEV_PACKAGE_NATIVE_LOCKED_RESTORE: exit $LASTEXITCODE; accepted process remains active."}
+    if(-not [IO.File]::Exists($path) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -cne $hash){throw 'GAME_DEV_PACKAGE_NATIVE_LOCK_CHANGED'}
+    return ,[IO.File]::ReadAllBytes($path)
+}
+function New-DevManagedPackageEvidence([object[]]$Declarations,[hashtable]$SharedVersions,[switch]$UpdateNativeLock) {
     if(-not (Test-DevRestoreStandardProject)){throw 'GAME_DEV_PACKAGE_PROJECT_PROOF'}
     foreach($path in @($game,$session)){
         $free=([IO.DriveInfo]::new([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($path)))).AvailableFreeSpace
@@ -242,8 +269,10 @@ function New-DevManagedPackageEvidence([object[]]$Declarations,[hashtable]$Share
         $assets=Get-Content -LiteralPath $assetsPath -Raw|ConvertFrom-Json;$locked=Get-Content -LiteralPath $tempLock -Raw|ConvertFrom-Json
         $folders=@($assets.packageFolders.PSObject.Properties.Name);if($folders.Count -ne 1){throw 'GAME_DEV_PACKAGE_FOLDERS'}
         $closure=Get-SkeletonVerifiedManagedClosure -Assets $assets -Lock $locked -Declarations $Declarations -PackageFolder $folders[0] -Feed (Join-Path $sdk 'packages') -Inventory $inventory -SharedVersions $SharedVersions -LocalFeed $localFeed -LocalArchiveHashes $localHashes
+        $nativeLockBytes=$null
+        if($UpdateNativeLock){$nativeLockBytes=New-DevManagedNativeLock -CoreLock $locked -Directory $directory}
         if(-not $inventory.Matches() -or (Get-DevRestoreStableStamp) -cne $before){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
-        return @{inventory=$inventory;handles=$handles;closure=$closure;lockBytes=[IO.File]::ReadAllBytes($tempLock);inputStamp=$before}
+        return @{inventory=$inventory;handles=$handles;closure=$closure;lockBytes=[IO.File]::ReadAllBytes($tempLock);nativeLockBytes=$nativeLockBytes;inputStamp=$before}
     }catch{foreach($handle in $handles){$handle.Dispose()};if($inventory){$inventory.Dispose()};throw}
 }
 function Close-DevManagedPackageEvidence($Evidence) {

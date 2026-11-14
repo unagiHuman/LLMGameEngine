@@ -66,13 +66,17 @@ function Get-DevSharedPackageVersions($hostInfo) {
     return $versions
 }
 function Install-DevManagedLock($evidence,$inputs) {
-    $name='packages.binary-coreclr.lock.json';$path=Join-Path $game $name
+    Install-DevManagedLockFile 'packages.binary-coreclr.lock.json' $evidence.lockBytes $inputs
+    if($null -ne $evidence.nativeLockBytes){Install-DevManagedLockFile 'packages.binary-nativeaot.lock.json' $evidence.nativeLockBytes $inputs}
+}
+function Install-DevManagedLockFile([string]$name,[byte[]]$bytes,$inputs) {
+    $path=Join-Path $game $name
     if(-not $inputs.ContainsKey($name) -or -not [IO.File]::Exists($path) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -cne $inputs[$name]){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
     $cache=Join-Path $game '.cache';$null=New-Item -ItemType Directory -Force -Path $cache
     if(([IO.File]::GetAttributes($cache) -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'GAME_DEV_PACKAGE_LOCK_PATH'}
     $temp=Join-Path $cache ('package-lock-'+[guid]::NewGuid().ToString('N')+'.tmp')
-    [IO.File]::WriteAllBytes($temp,$evidence.lockBytes)
-    $expectedTemp=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($evidence.lockBytes))
+    [IO.File]::WriteAllBytes($temp,$bytes)
+    $expectedTemp=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
     if((Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash -cne $expectedTemp){throw 'GAME_DEV_PACKAGE_LOCK_TEMP_CHANGED'}
     if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -cne $inputs[$name]){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
     $backup=New-DevPath 'package-lock-before';[IO.File]::Replace($temp,$path,$backup)
@@ -317,10 +321,10 @@ try{
     if($initialPackages.Count){
         $packageEvidence=$null
         try{
-            $packageEvidence=New-DevManagedPackageEvidence -Declarations $initialPackages -SharedVersions @{}
+            $packageEvidence=New-DevManagedPackageEvidence -Declarations $initialPackages -SharedVersions @{} -UpdateNativeLock
             if(@(Changed $initial (Get-Inputs)).Count -or -not $packageEvidence.inventory.Matches()){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
             Install-DevManagedLock $packageEvidence $initial
-            $afterLock=Get-Inputs;if(@(Changed $initial $afterLock|Where-Object {$_ -cne $lock}).Count){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
+            $afterLock=Get-Inputs;if(@(Changed $initial $afterLock|Where-Object {$_ -cne $lock -and ($null -eq $packageEvidence.nativeLockBytes -or $_ -cne 'packages.binary-nativeaot.lock.json')}).Count){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
             $initial=$afterLock
         }finally{Close-DevManagedPackageEvidence $packageEvidence}
     }
@@ -454,10 +458,10 @@ try{
                     -not (Test-DevLogicSource $_)})
                 if($unsupported.Count){throw 'GAME_DEV_PACKAGE_MIXED_CHANGE: apply unrelated host or non-code changes separately.'}
                 Close-DevRestoreProof
-                $packageEvidence=New-DevManagedPackageEvidence -Declarations $declarations -SharedVersions (Get-DevSharedPackageVersions $script:active)
+                $packageEvidence=New-DevManagedPackageEvidence -Declarations $declarations -SharedVersions (Get-DevSharedPackageVersions $script:active) -UpdateNativeLock
                 if(@(Changed $next (Get-Inputs)).Count -or -not $packageEvidence.inventory.Matches()){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
                 Install-DevManagedLock $packageEvidence $next
-                $checked=Get-Inputs;if(@(Changed $next $checked|Where-Object {$_ -cne 'packages.binary-coreclr.lock.json'}).Count){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
+                $checked=Get-Inputs;if(@(Changed $next $checked|Where-Object {$_ -cne 'packages.binary-coreclr.lock.json' -and ($null -eq $packageEvidence.nativeLockBytes -or $_ -cne 'packages.binary-nativeaot.lock.json')}).Count){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
                 $sourceHashes=@{};foreach($path in $checked.Keys){if(Test-DevLogicSource $path){$sourceHashes[$path]=$checked[$path]}}
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'sources-sha256.json'),($sourceHashes|ConvertTo-Json -Compress))
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'package-assemblies.json'),($packageEvidence.closure.assemblies|ConvertTo-Json -Compress))
