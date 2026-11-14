@@ -200,6 +200,22 @@ public sealed class GameShell : IDisposable
         return renderer = ForwardRenderer.CreateDefault(ShaderPaths(), gpuPresentation: presentation,
             profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCacheDirectory);
     }
+    // Candidate construction and frame validation happen before the current
+    // renderer is retired; the normal Release/NativeAOT owner is unchanged.
+    public ForwardRenderer DevelopmentResolutionRenderer(int width, int height, bool profileInitialization, string? pipelineCacheDirectory = null)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (width == 1920 && height == 1080)
+            return ForwardRenderer.CreateDefault(ShaderPaths(), gpuPresentation: true, profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCacheDirectory);
+        return ForwardRenderer.CreateScaledDefaultPresentation(ShaderPaths(), width, height,
+            profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCacheDirectory);
+    }
+    public void DevelopmentSetRenderer(ForwardRenderer expected, ForwardRenderer next)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this); ArgumentNullException.ThrowIfNull(next);
+        if (!ReferenceEquals(renderer, expected)) throw new InvalidOperationException("GAME_DEV_RENDERER_OWNER");
+        renderer = next;
+    }
 #endif
     public ForwardShaderPaths ShaderPaths()
     {

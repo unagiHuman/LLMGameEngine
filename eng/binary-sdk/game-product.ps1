@@ -16,7 +16,7 @@ function Assert-SkeletonFixedShaders([string]$Game) {
     }
 }
 function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDirectory='') {
-    $current=$true;$legacy=$true;$stage1=$true;$stage3Timing=$true;$stage3Resize=$true;$stage3Prewarm=$true
+    $current=$true;$legacy=$true;$stage1=$true;$stage3Timing=$true;$stage3Resize=$true;$stage3Prewarm=$true;$stage3Focus=$true
     # Exact normalized bytes of the pre-split skeleton host distributed in SDK
     # 20261113-070250-1b7f987. A matching pair remains eligible for process swap.
     $legacyHashes=@{'Program.cs'='9b345c7e52e5b27b7ccade91ed420b753c3ae31a4597bd5aecb88ba4d2715947';'GameShell.cs'='d500484e8df5e35b0bb066e5ff97475ec2b34805ccfa204796f295bd69af8f9a'}
@@ -25,6 +25,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
     $stage3TimingHashes=@{'Program.cs'='f2addd10cffa0944524560ffb5b26db88ddfe18f8b5b89eb992c8ea82d3c486c';'GameShell.cs'='1258c17d6aea10ab5b673ccfc125283b664861375745582131cae47f02d5872e'}
     $stage3ResizeHashes=@{'Program.cs'='59628ba123c200fd1592f4c782c3e6579e2c78b687ef399096d45d43ac2152e2';'GameShell.cs'='1258c17d6aea10ab5b673ccfc125283b664861375745582131cae47f02d5872e'}
     $stage3PrewarmHashes=@{'Program.cs'='24835a18b95461d6050b6b432160f9cd1e3189a25ee3a6b17fc16b954b131f31';'GameShell.cs'='1258c17d6aea10ab5b673ccfc125283b664861375745582131cae47f02d5872e'}
+    $stage3FocusHashes=@{'Program.cs'='ecd69d0f0e5fa0242bf8de0c3bd88862c7b99edcd764bb8cb8c8bf5ced621302';'GameShell.cs'='1258c17d6aea10ab5b673ccfc125283b664861375745582131cae47f02d5872e'}
     foreach($name in @('GameShell.cs','Program.cs')){
         $path=Join-Path $Game $name;$template=if($TemplateDirectory){Join-Path $TemplateDirectory "$name.template"}else{Join-Path $Sdk "templates/game-skeleton/$name.template"}
         if(-not [IO.File]::Exists($path) -or -not [IO.File]::Exists($template)){throw "GAME_DEV_REBUILD_REQUIRED: $name; the standard host is required for state transfer."}
@@ -38,8 +39,9 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($hash -cne $stage3TimingHashes[$name]){$stage3Timing=$false}
         if($hash -cne $stage3ResizeHashes[$name]){$stage3Resize=$false}
         if($hash -cne $stage3PrewarmHashes[$name]){$stage3Prewarm=$false}
+        if($hash -cne $stage3FocusHashes[$name]){$stage3Focus=$false}
     }
-    if(-not $current -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm){throw 'GAME_DEV_REBUILD_REQUIRED: GameShell.cs or Program.cs; rebuild and restart a custom host explicitly.'}
+    if(-not $current -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus){throw 'GAME_DEV_REBUILD_REQUIRED: GameShell.cs or Program.cs; rebuild and restart a custom host explicitly.'}
 }
 function Assert-SkeletonFixedBuildInputs([string]$Game) {
     $manifest=Get-Content -LiteralPath (Join-Path $Game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json

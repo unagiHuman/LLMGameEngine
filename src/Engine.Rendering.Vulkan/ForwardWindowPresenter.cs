@@ -41,7 +41,7 @@ internal static partial class LocalWindowNative
 /// <summary>Synchronous local-window presentation. Ordinary frames never read an image into CPU memory.</summary>
 public sealed class ForwardWindowPresenter : IDisposable
 {
-    private readonly ForwardRenderer renderer;
+    private ForwardRenderer renderer;
     private readonly SharedGpuPresenter presenter;
     private long sequence;
     private bool disposed;
@@ -67,6 +67,24 @@ public sealed class ForwardWindowPresenter : IDisposable
     /// <summary>Reject unsupported modes before changing the active mode.</summary>
     public void SetPresentMode(RenderPresentMode mode)
     { ObjectDisposedException.ThrowIf(disposed, this); presenter.SetPresentMode(mode); }
+    /// <summary>Try a same-process renderer with an explicitly supported presentation extent.
+    /// The previous renderer remains caller-owned and is returned only after a successful trial and adoption.</summary>
+    public ForwardRenderer ReplaceRenderer(ForwardRenderer candidate, ForwardFrameInput frame)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);ArgumentNullException.ThrowIfNull(candidate);ArgumentNullException.ThrowIfNull(frame);
+        if(ReferenceEquals(renderer,candidate))throw new RenderContractException("GPU_SHARED_RECONNECT_SAME_RENDERER");
+        presenter.AssertCanPrepareLocal();
+        var connection=candidate.ConfigureLocalGpuSharing();candidate.ConnectionImported(connection.Id);bool prepared=false,committed=false;
+        try
+        {
+            presenter.PrepareLocalConnection(connection);prepared=true;
+            var publication=candidate.DrawSharedGpuFrame(frame,1);
+            var release=presenter.PresentPreparedLocal(publication);candidate.AcknowledgeSharedGpuRelease(release);
+            presenter.CommitPreparedConnection();committed=true;
+            var previous=renderer;renderer=candidate;sequence=1;return previous;
+        }
+        catch{if(prepared&&!committed)presenter.CancelPreparedConnection();throw;}
+    }
     public SharedGpuResources Resources() => presenter.Resources();
     public SharedGpuPresentObservation Observation() => presenter.Observation();
     /// <summary>Optional CPU wall-time observations of presenter initialization.</summary>

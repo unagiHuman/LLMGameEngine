@@ -20,10 +20,12 @@
 | 標準 host 以外の一般ファイル変更、明示 reset | 段3 | 新 host は候補を非表示で準備し、旧画面を描画し続けてから状態と入力を移す。旧単一 assembly や旧 host は従来の process 交換に戻る |
 | window の resize | 手動または `{"command":"resize","width":800,"height":600}` で同じ process の presenter resize。client 幅320〜7680、高さ200〜4320を検査 | 保存された window 設定の live 適用は未実装 |
 | vsync／present mode | `{"command":"present-mode","mode":"Fifo"}`／`Immediate`／`Mailbox`。宣言済み互換 mode に限り同じ process／swapchain の Present ごとに切り替え、非対応は拒否 | device ごとの互換一覧に依存。切替時の画質・全 device は未受理 |
-| render resolution | live 適用は未実装 | 既存の presentation render extent・出力 extent の検査と GPU 資源の候補交換／旧版保持を維持して実装する |
+| render resolution | `{"command":"render-resolution","width":1280,"height":720}` で同じ process 内の候補 renderer を生成し、試描画後に presenter へ接続して旧 renderer を退役。既存の幅960〜1920、高さ540〜1080、16:9誤差1画素以内を維持 | renderer の device と資源は作り直すため一時的に重複する。全 device・解像度・画質は未受理 |
 | `Program.cs`／`GameShell.cs` の device 非作成部分 | 一致検査で拒否 | 安定契約と作者部分を分離して段2へ移す。検査を外して arbitrary host を受け入れない |
 | managed NuGet package の追加 | build 入力の一致検査で拒否 | SDK の固定 feed、lock と依存 closure、ALC の解決・退役契約を設計してから段2へ移す |
 | device capability・native dependency・SDK 版の変更 | 現在は自動採用しない | device／native loader または固定 SDK の所有境界をまたぐため process と検証済み SDK の交換が必要 |
+
+比較や診断では、変更した source の `update` に `"forceProcess":true` を指定すると段1・2を選ばず段3候補を作る。検査・状態移送・失敗時の旧版保持は通常の段3と同じ。省略時はこれまでどおり段1・2を優先する。
 
 開発用 process は既存の device／driver／予算に結び付けた Vulkan driver pipeline cache をゲームの `.cache/dev-pipeline` に置く。既存の cache identity、size、hash、破損時の拒否と通常生成への fallback はそのままであり、driver が個別 pipeline を再利用したことを保証しない。Release／NativeAOT の通常構築にはこの開発用設定を渡さない。
 

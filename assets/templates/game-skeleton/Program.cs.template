@@ -144,6 +144,7 @@ bindings.Add(new("pointer",InputSource.Mouse,"left"));
 var map = new InputActionMap(bindings);
 #if DEBUG
 bool developmentPrewarm = devControl is not null && Environment.GetEnvironmentVariable("SKELETON_DEV_PREWARM") == "1";
+int developmentRenderWidth = 1920, developmentRenderHeight = 1080;
 DevelopmentTiming(devControl, "managed-entry", developmentEntry);
 long developmentStage = Stopwatch.GetTimestamp();
 #endif
@@ -237,7 +238,7 @@ void WriteDevelopmentInput(string control)
         }
         writer.WriteNumber("managedBytes", GC.GetTotalMemory(false));
         using (var process = System.Diagnostics.Process.GetCurrentProcess()) writer.WriteNumber("privateBytes", process.PrivateMemorySize64);
-        var gpu = renderer!.Resources(); writer.WriteNumber("gpuLive", gpu.Live); writer.WriteNumber("gpuBytes", gpu.AllocationBytes);
+        var gpu = renderer!.Resources(); writer.WriteNumber("gpuLive", gpu.Live); writer.WriteNumber("gpuBytes", gpu.AllocationBytes); writer.WriteNumber("gpuPeakBytes", gpu.PeakAllocationBytes);
         writer.WriteNumber("count", devInputs.Count); writer.WriteStartArray("queued");
         foreach (var item in devInputs.Snapshot())
         {
@@ -380,12 +381,44 @@ while (window.IsOpen)
                         if (synchronous is null) throw new InvalidOperationException("GAME_DEV_PRESENT_INSPECT_UNAVAILABLE");
                         File.WriteAllText(Path.Combine(devControl, "present-count.txt"), synchronous.Observation().PresentCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
                         answer = "OK"; break;
+                    case "display-inspect":
+                        if (synchronous is null) throw new InvalidOperationException("GAME_DEV_DISPLAY_UNAVAILABLE");
+                        File.WriteAllText(Path.Combine(devControl, "display-state.txt"), $"{developmentRenderWidth} {developmentRenderHeight} {synchronous.Observation().PresentMode}");
+                        answer = "OK"; break;
                     case string presentation when presentation.StartsWith("present-mode ", StringComparison.Ordinal):
                         if (synchronous is null || !Enum.TryParse(presentation[13..], false, out RenderPresentMode requestedMode)) throw new InvalidOperationException("GAME_DEV_PRESENT_MODE");
                         if (!Enum.TryParse(synchronous.Observation().PresentMode, true, out RenderPresentMode oldMode)) throw new InvalidOperationException("GAME_DEV_PRESENT_MODE_STATE");
                         try { synchronous.SetPresentMode(requestedMode); synchronous.Present(game.Frame(window.Width, window.Height)); }
                         catch { synchronous.SetPresentMode(oldMode); throw; }
                         File.WriteAllText(Path.Combine(devControl, "present-mode.txt"), synchronous.Observation().PresentMode);
+                        answer = "OK"; break;
+                    case string resolution when resolution.StartsWith("render-resolution ", StringComparison.Ordinal):
+                        var requested = resolution.Split(' ', StringSplitOptions.None);
+                        if (requested.Length != 3 || !int.TryParse(requested[1], out int renderWidth) || !int.TryParse(requested[2], out int renderHeight)
+                            || renderWidth is < 960 or > 1920 || renderHeight is < 540 or > 1080
+                            || Math.Abs((long)renderWidth * 1080 - (long)renderHeight * 1920) > 1920)
+                            throw new InvalidOperationException("GAME_DEV_RENDER_RESOLUTION: 960..1920 by 540..1080, 16:9 required");
+                        if (synchronous is null || renderer is null) throw new InvalidOperationException("GAME_DEV_RENDER_RESOLUTION_UNAVAILABLE");
+                        if (renderWidth != developmentRenderWidth || renderHeight != developmentRenderHeight)
+                        {
+                            var resolutionFrame = game.Frame(window.Width, window.Height);
+                            var nextRenderer = game.DevelopmentResolutionRenderer(renderWidth, renderHeight, developmentTiming, Environment.GetEnvironmentVariable("SKELETON_DEV_PIPELINE_CACHE"));
+                            var oldRenderer = renderer; bool adopted = false;
+                            try
+                            {
+                                game.DevelopmentSetRenderer(oldRenderer, nextRenderer);
+                                var retired = synchronous.ReplaceRenderer(nextRenderer, resolutionFrame); adopted = true; renderer = nextRenderer;
+                                developmentRenderWidth = renderWidth; developmentRenderHeight = renderHeight;
+                                retired.Dispose(); var resources = retired.Resources();
+                                if (resources.Live != 0 || resources.AllocationBytes != 0) throw new InvalidOperationException("GAME_DEV_RENDERER_RETAINED");
+                            }
+                            catch
+                            {
+                                if (!adopted) { game.DevelopmentSetRenderer(nextRenderer, oldRenderer); nextRenderer.Dispose(); }
+                                throw;
+                            }
+                        }
+                        File.WriteAllText(Path.Combine(devControl, "render-resolution.txt"), $"{developmentRenderWidth} {developmentRenderHeight}");
                         answer = "OK"; break;
                     case string resize when resize.StartsWith("resize ", StringComparison.Ordinal):
                         var dimensions = resize.Split(' ', StringSplitOptions.None);
@@ -399,6 +432,20 @@ while (window.IsOpen)
                         game.CaptureDevelopmentPpm(File.ReadAllText(Path.Combine(devControl,"capture-path.txt")));
                         var observed = renderer!.Resources();
                         File.WriteAllText(Path.Combine(devControl,"resources.txt"),$"{observed.Live} {observed.AllocationBytes}");
+                        answer="OK"; break;
+                    case "capture-window":
+                        if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
+                        synchronous.Present(game.Frame(window.Width, window.Height), captureDiagnostic: true);
+                        var captureInfo = synchronous.DiagnosticObservation(); var rgba = synchronous.CaptureDiagnosticRgba();
+                        if (rgba.Length != checked((int)(captureInfo.Width * captureInfo.Height * 4))) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_SIZE");
+                        using (var image = new FileStream(File.ReadAllText(Path.Combine(devControl, "capture-window-path.txt")), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                        {
+                            byte[] header = System.Text.Encoding.ASCII.GetBytes($"P6\n{captureInfo.Width} {captureInfo.Height}\n255\n"); image.Write(header);
+                            byte[] rgb = new byte[checked(rgba.Length / 4 * 3)];
+                            for (int source = 0, target = 0; source < rgba.Length; source += 4, target += 3)
+                            { rgb[target] = rgba[source]; rgb[target + 1] = rgba[source + 1]; rgb[target + 2] = rgba[source + 2]; }
+                            image.Write(rgb);
+                        }
                         answer="OK"; break;
                     case "inspect": File.WriteAllText(Path.Combine(devControl,"inspect-current.json"),game.Inspect()); answer="OK"; break;
                     case "stop": answer="OK"; window.Close(); break;

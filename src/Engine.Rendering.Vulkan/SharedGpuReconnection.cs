@@ -18,6 +18,14 @@ public sealed unsafe partial class SharedGpuPresenter
     /// <summary>Adopts and imports new handles while retaining the active imports. Presentation is
     /// suspended until Commit/Cancel. A rejected producer transaction can cancel without losing the old connection.</summary>
     public void PrepareConnection(SharedGpuConnection connection)
+        => PrepareConnectionCore(connection, false);
+    // The local window presenter owns both renderers. This does not relax the
+    // public cross-process connection contract above.
+    internal void PrepareLocalConnection(SharedGpuConnection connection)
+        => PrepareConnectionCore(connection, true);
+    internal void AssertCanPrepareLocal()
+    {Own();if(_connection.ProducerProcessId!=Environment.ProcessId || _connection.ConsumerProcessId!=Environment.ProcessId)throw new RenderContractException("GPU_SHARED_RECONNECT_PROCESS");}
+    private void PrepareConnectionCore(SharedGpuConnection connection, bool local)
     {
         Own(); ArgumentNullException.ThrowIfNull(connection);
         if (connection.ConsumerProcessId != Environment.ProcessId || connection.ProducerProcessId != _connection.ProducerProcessId)
@@ -30,8 +38,11 @@ public sealed unsafe partial class SharedGpuPresenter
         try
         {
             if (connection.Id == Guid.Empty || connection.Id == previous.Id || connection.ConsumerProcessId != Environment.ProcessId
-                || connection.ProducerProcessId == Environment.ProcessId || connection.DeviceUuid != previous.DeviceUuid
-                || connection.DriverUuid != previous.DriverUuid || connection.Width != previous.Width || connection.Height != previous.Height
+                || (local ? connection.ProducerProcessId != Environment.ProcessId : connection.ProducerProcessId == Environment.ProcessId)
+                || connection.DeviceUuid != previous.DeviceUuid || connection.DriverUuid != previous.DriverUuid
+                || (!local && (connection.Width != previous.Width || connection.Height != previous.Height))
+                || (local && (connection.Width is <960 or >1920 || connection.Height is <540 or >1080
+                    || Math.Abs((long)connection.Width*1080-(long)connection.Height*1920)>1920))
                 || descriptors.Length != 3 || received.Count != 9
                 || descriptors.Where((s, i) => s is null || s.Index != i || s.AllocationSize == 0 || s.MemoryHandle <= 0 || s.ReadyHandle <= 0 || s.ReleasedHandle <= 0).Any())
                 throw new RenderContractException("GPU_SHARED_RECONNECT_METADATA");
@@ -48,6 +59,15 @@ public sealed unsafe partial class SharedGpuPresenter
         _preparedConnection = new(_connection, _slots);
         _connection = previous; _slots = previousSlots; _pendingHandles = previousPending;
     }
+    internal SharedGpuRelease PresentPreparedLocal(SharedGpuFrame frame)
+    {
+        Own(true);var pending=_preparedConnection??throw new RenderContractException("GPU_SHARED_RECONNECT_NOT_PREPARED");
+        var previous=_connection;var previousSlots=_slots;long lastSequence=_lastSequence,lastCompleted=_lastCompletedSequence;
+        int lastSlot=_lastSlot,lastCompletedSlot=_lastCompletedSlot;
+        _connection=pending.Connection;_slots=pending.Slots;_preparedConnection=null;_lastSequence=0;_lastSlot=-1;_lastCompletedSequence=0;_lastCompletedSlot=-1;
+        try{return Present(frame);}
+        finally{_connection=previous;_slots=previousSlots;_preparedConnection=pending;_lastSequence=lastSequence;_lastSlot=lastSlot;_lastCompletedSequence=lastCompleted;_lastCompletedSlot=lastCompletedSlot;}
+    }
     /// <summary>No allocation or submission. Call after producer adoption succeeds, then acknowledge
     /// the retired connection to the producer after this method has destroyed its imports.</summary>
     public void CommitPreparedConnection()
@@ -55,8 +75,17 @@ public sealed unsafe partial class SharedGpuPresenter
         Own(true);
         var pending = _preparedConnection ?? throw new RenderContractException("GPU_SHARED_RECONNECT_NOT_PREPARED");
         var previous = _slots;
+        bool extentChanged=pending.Connection.Width!=_connection.Width || pending.Connection.Height!=_connection.Height;
         _connection = pending.Connection; _slots = pending.Slots; _preparedConnection = null;
         DestroyConnectionSlots(previous); _connectionReplacements++;
+        // Preparation already drained Present contexts and waited for the
+        // device. Retire a size-dependent diagnostic buffer only on commit.
+        if(extentChanged && _diagnosticBuffer.Handle!=0)
+        {
+            _vk.DestroyBuffer(_device,_diagnosticBuffer,null);Destroyed();_diagnosticBuffer=default;
+            if(_diagnosticMemory.Handle!=0){_vk.FreeMemory(_device,_diagnosticMemory,null);Destroyed();_diagnosticMemory=default;}
+            _allocation-=(long)_diagnosticAllocation;_diagnosticAllocation=0;
+        }
         _lastSequence = 0; _lastSlot = -1; _lastCompletedSequence=0;_lastCompletedSlot=-1;_diagnosticRgba = null; _diagnosticSequence = 0;
     }
     public void CancelPreparedConnection()

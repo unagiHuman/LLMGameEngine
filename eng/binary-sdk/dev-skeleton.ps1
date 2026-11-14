@@ -26,7 +26,7 @@ $projectFile=Join-Path $game ($manifest.gameName+'.csproj')
 $hotCapable=[IO.File]::Exists($projectFile) -and [IO.File]::ReadAllText($projectFile).Contains('SkeletonDevelopmentHostSource')
 $env:ENGINE_SKELETON_DEV_SESSION_NONCE=$env:ENGINE_BINARY_SDK_RECEIPT_NONCE
 $null=New-Item -ItemType Directory -Path $session
-$script:sequence=0;$script:active=$null;$script:buildServer=$null;$normalEnd=$false
+$script:sequence=0;$script:active=$null;$script:buildServer=$null;$script:presentMode='Fifo';$script:renderWidth=1920;$script:renderHeight=1080;$normalEnd=$false
 function New-DevPath([string]$prefix){$script:sequence++;Join-Path $session ('{0}-{1:D5}' -f $prefix,$script:sequence)}
 function Get-Inputs {
     Assert-SkeletonFixedShaders $game
@@ -216,7 +216,7 @@ try{
     }
     if(@(Changed $accepted (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
     Send-Host $script:active 'resume'
-    Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.ppm"}, {"command":"reset","capture":"absolute.ppm"}, {"command":"resize","width":800,"height":600}, {"command":"present-mode","mode":"Fifo"}, or {"command":"stop"}.'
+    Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.ppm","forceProcess":false}, {"command":"reset","capture":"absolute.ppm"}, {"command":"resize","width":800,"height":600}, {"command":"present-mode","mode":"Fifo"}, {"command":"render-resolution","width":1280,"height":720}, {"command":"display-inspect"}, {"command":"capture-window","path":"absolute.ppm"}, or {"command":"stop"}.'
     $recovered=$false
     while($null -ne ($line=[Console]::ReadLine())){
         $candidate=$null;$paused=$false;$candidateWasShown=$false;$attemptClock=[Diagnostics.Stopwatch]::StartNew();$attemptTier=if($script:active.hot){1}else{3}
@@ -252,7 +252,29 @@ try{
                 if([string]$command.mode -cnotin @('Fifo','Mailbox','Immediate')){throw 'GAME_DEV_PRESENT_MODE: use Fifo, Mailbox or Immediate.'}
                 Send-Host $script:active ("present-mode "+[string]$command.mode)
                 $actual=(Get-Content -LiteralPath (Join-Path $script:active.control 'present-mode.txt') -Raw).Trim()
+                $script:presentMode=[string]$command.mode
                 Write-Host ('GAME_DEV_RESULT '+(@{mode='present-mode';pid=$script:active.process.Id;presentMode=$actual}|ConvertTo-Json -Compress));continue
+            }
+            if($command.command -ceq 'render-resolution'){
+                $width=0;$height=0
+                if(-not [int]::TryParse([string]$command.width,[ref]$width) -or -not [int]::TryParse([string]$command.height,[ref]$height) -or
+                    $width -lt 960 -or $width -gt 1920 -or $height -lt 540 -or $height -gt 1080 -or
+                    [Math]::Abs([long]$width*1080-[long]$height*1920) -gt 1920){throw 'GAME_DEV_RENDER_RESOLUTION: 960..1920 by 540..1080, 16:9 required.'}
+                Send-Host $script:active ("render-resolution $width $height")
+                $actual=(Get-Content -LiteralPath (Join-Path $script:active.control 'render-resolution.txt') -Raw).Trim().Split(' ')
+                $script:renderWidth=[int]$actual[0];$script:renderHeight=[int]$actual[1]
+                Write-Host ('GAME_DEV_RESULT '+(@{mode='render-resolution';pid=$script:active.process.Id;width=$script:renderWidth;height=$script:renderHeight}|ConvertTo-Json -Compress));continue
+            }
+            if($command.command -ceq 'capture-window'){
+                if(-not $command.path){throw 'GAME_DEV_CAPTURE_PATH'}
+                $windowCapture=[IO.Path]::GetFullPath([string]$command.path);if(Test-Path -LiteralPath $windowCapture){throw 'GAME_DEV_CAPTURE_EXISTS'}
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'capture-window-path.txt'),$windowCapture);Send-Host $script:active 'capture-window'
+                Write-Host ('GAME_DEV_RESULT '+(@{mode='capture-window';pid=$script:active.process.Id;capture=$windowCapture}|ConvertTo-Json -Compress));continue
+            }
+            if($command.command -ceq 'display-inspect'){
+                Send-Host $script:active 'display-inspect'
+                $display=(Get-Content -LiteralPath (Join-Path $script:active.control 'display-state.txt') -Raw).Trim().Split(' ')
+                Write-Host ('GAME_DEV_RESULT '+(@{mode='display-inspect';pid=$script:active.process.Id;width=[int]$display[0];height=[int]$display[1];presentMode=$display[2]}|ConvertTo-Json -Compress));continue
             }
             if($command.command -ceq 'inspect'){
                 $paused=$true;Send-Host $script:active 'snapshot'
@@ -269,6 +291,13 @@ try{
                 Write-Host ('GAME_DEV_RESULT '+(@{mode='inspect';pid=$script:active.process.Id;tick=$state.Tick;rules=$state.Rules;previous=$state.Previous;pending=$state.Pending;physicsSha256=$physicsHash;inputQueue=$inputQueue}|ConvertTo-Json -Depth 32 -Compress));continue
             }
             if($command.command -cnotin @('update','reset') -or -not $command.capture){throw 'GAME_DEV_COMMAND: expected update, reset or stop.'}
+            # Explicitly exercise the process path for diagnostics and timing,
+            # while retaining all normal input, build and adoption checks.
+            $forceProcess=$false
+            if($command.PSObject.Properties.Name -ccontains 'forceProcess'){
+                if($command.command -cne 'update' -or $command.forceProcess -isnot [bool]){throw 'GAME_DEV_FORCE_PROCESS: update requires a boolean.'}
+                $forceProcess=$command.forceProcess
+            }
             $capture=[IO.Path]::GetFullPath([string]$command.capture);if(Test-Path -LiteralPath $capture){throw 'GAME_DEV_CAPTURE_EXISTS'}
             $next=Get-Inputs;$changed=@(Changed $accepted $next)
             if($changed.Count -eq 0 -and $command.command -ceq 'update'){
@@ -276,7 +305,7 @@ try{
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'
                 Write-Host ('GAME_DEV_RESULT '+(@{mode='unchanged';pid=$script:active.process.Id;capture=$capture}|ConvertTo-Json -Compress));continue
             }
-            if($script:active.hot -and $command.command -ceq 'update' -and $changed.Count -gt 0 -and @($changed|Where-Object {-not $_.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -or $_ -cin @('Program.cs','GameShell.cs','SceneDraw.cs')}).Count -eq 0){
+            if($script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -gt 0 -and @($changed|Where-Object {-not $_.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -or $_ -cin @('Program.cs','GameShell.cs','SceneDraw.cs')}).Count -eq 0){
                 $sourceHashes=@{};foreach($path in $next.Keys){if($path.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -and $path -cnotin @('Program.cs','GameShell.cs','SceneDraw.cs')){$sourceHashes[$path]=$next[$path]}}
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'sources-sha256.json'),($sourceHashes|ConvertTo-Json -Compress))
                 $result=Send-Host $script:active 'update' -AsJson
@@ -301,6 +330,8 @@ try{
                 # Keep the accepted process drawing while the new process creates
                 # its own device, window and swapchain and exercises a frame.
                 $candidate=Start-Candidate $product $null $true $true;Wait-Prepared $candidate
+                if($script:presentMode -cne 'Fifo'){Send-Host $candidate ("present-mode "+$script:presentMode)}
+                if($script:renderWidth -ne 1920 -or $script:renderHeight -ne 1080){Send-Host $candidate ("render-resolution $($script:renderWidth) $($script:renderHeight)")}
                 if($command.command -ceq 'reset'){Send-Host $candidate 'prepare-frame'}else{
                     Send-Host $script:active 'preview-snapshot'
                     [IO.File]::WriteAllText((Join-Path $candidate.control 'preview-state-path.txt'),(Join-Path $script:active.control 'preview-state.bin'))
