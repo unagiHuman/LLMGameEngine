@@ -29,6 +29,8 @@
 
 開発 compiler 単体には、呼出側が依存 closure を認証した後、指定 SHA-256 の managed DLL を読取 lock の下で immutable byte snapshot にし、既存依存との名前衝突・不一致・native import を拒否して collectible ALC 内で解決する入口を追加した。候補破棄後の回収を単独 fixture で確認している。これは package の restore・closure・MSBuild asset の検査、live host や生成ゲームへの接続ではなく、PackageReference 追加は依然拒否される。
 
+限定した package 宣言について、宣言の領域だけを除いた元 project の byte hash と manifest を照合し、明示的な ID／version 以外の属性・Target・式・重複を拒否する parser を用意した。通常の固定入力検査にはまだ接続していない。認証済み closure と候補交換まで組み合わさる前に、この parser だけで package 宣言を受理しない。
+
 開発用 process は既存の device／driver／予算に結び付けた Vulkan driver pipeline cache をゲームの `.cache/dev-pipeline` に置く。既存の cache identity、size、hash、破損時の拒否と通常生成への fallback はそのままであり、driver が個別 pipeline を再利用したことを保証しない。Release／NativeAOT の通常構築にはこの開発用設定を渡さない。
 
 対応 SDK の標準 skeleton 開発 session は CoreCLR 専用の常駐 MSBuild process を使う。MSBuild の固定 SDK／Target／profile 検査と、session read-lock に結び付く SDK receipt の照合は各候補で実行する。server は候補ごとに project と build cache を再評価し、失敗を返した後も旧 game を保持する。tool を含まない旧 SDK では従来の dotnet Build を使う。server は session 終了時に退役し、通常の Release／NativeAOT 製品へ含めない。

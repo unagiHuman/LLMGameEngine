@@ -65,6 +65,39 @@ function Assert-SkeletonFixedBuildInputs([string]$Game) {
         }
     }
 }
+# Development package input parser. This is not used to bypass the fixed-build
+# check: a caller must also authenticate the restored closure before adoption.
+# The original project bytes must still match the manifest exactly after the
+# single, deliberately delimited PackageReference group is removed.
+function Get-SkeletonManagedPackageDeclarations([string]$Game) {
+    $manifest=Get-Content -LiteralPath (Join-Path $Game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
+    $name=[string]$manifest.gameName+'.csproj';$entry=@($manifest.files|Where-Object path -CEQ $name)
+    if($entry.Count -ne 1){throw 'GAME_DEV_PACKAGE_PROJECT_MANIFEST'}
+    $path=Join-Path $Game $name
+    if(-not [IO.File]::Exists($path) -or (([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) -ne 0)){throw 'GAME_DEV_PACKAGE_PROJECT_PATH'}
+    $bytes=[IO.File]::ReadAllBytes($path);if($bytes.Length -gt 1048576){throw 'GAME_DEV_PACKAGE_PROJECT_SIZE'}
+    $bom=$bytes.Length -ge 3 -and $bytes[0] -eq 0xef -and $bytes[1] -eq 0xbb -and $bytes[2] -eq 0xbf
+    $encoding=[Text.UTF8Encoding]::new($false,$true);$offset=if($bom){3}else{0};$text=$encoding.GetString($bytes,$offset,$bytes.Length-$offset)
+    $begin='<!-- DEV_PACKAGES_BEGIN -->';$end='<!-- DEV_PACKAGES_END -->'
+    $start=$text.IndexOf($begin,[StringComparison]::Ordinal)
+    if($start -lt 0){
+        if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -ine [string]$entry[0].sha256){throw 'GAME_DEV_REBUILD_REQUIRED: changed project outside package declarations.'}
+        return @()
+    }
+    if($text.IndexOf($begin,$start+$begin.Length,[StringComparison]::Ordinal) -ge 0){throw 'GAME_DEV_PACKAGE_MARKER'}
+    $finish=$text.IndexOf($end,$start+$begin.Length,[StringComparison]::Ordinal)
+    if($finish -lt 0 -or $text.IndexOf($end,$finish+$end.Length,[StringComparison]::Ordinal) -ge 0){throw 'GAME_DEV_PACKAGE_MARKER'}
+    $segment=$text.Substring($start+$begin.Length,$finish-$start-$begin.Length)
+    $baseline=$text.Remove($start,$finish+$end.Length-$start);$baselineBytes=$encoding.GetBytes($baseline)
+    if($bom){$baselineBytes=[byte[]](@(0xef,0xbb,0xbf)+$baselineBytes)}
+    if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($baselineBytes)) -ine [string]$entry[0].sha256){throw 'GAME_DEV_REBUILD_REQUIRED: changed project outside package declarations.'}
+    $pattern='^\s*<ItemGroup>\s*(?<refs>(?:<PackageReference Include="[A-Za-z0-9_.-]+" Version="[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?"\s*/>\s*)+)</ItemGroup>\s*$'
+    $parsed=[regex]::Match($segment,$pattern,[Text.RegularExpressions.RegexOptions]::CultureInvariant)
+    if(-not $parsed.Success){throw 'GAME_DEV_PACKAGE_DECLARATION'}
+    $items=[regex]::Matches($parsed.Groups['refs'].Value,'<PackageReference Include="(?<id>[A-Za-z0-9_.-]+)" Version="(?<version>[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?)"\s*/>')
+    $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach($item in $items){$id=$item.Groups['id'].Value;if(-not $seen.Add($id)){throw 'GAME_DEV_PACKAGE_DUPLICATE'};[pscustomobject]@{id=$id;version=$item.Groups['version'].Value}}
+}
 function Get-GameSourceFingerprint([string]$Game,[string]$IgnoreRelativePath='') {
     $root=[IO.Path]::GetFullPath($Game)
     $lines=foreach($file in Get-ChildItem -LiteralPath $root -File -Recurse -Force){
