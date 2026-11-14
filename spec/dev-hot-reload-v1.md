@@ -22,20 +22,20 @@
 | vsync／present mode | `{"command":"present-mode","mode":"Fifo"}`／`Immediate`／`Mailbox`。宣言済み互換 mode に限り同じ process／swapchain の Present ごとに切り替え、非対応は拒否 | device ごとの互換一覧に依存。切替時の画質・全 device は未受理 |
 | render resolution | `{"command":"render-resolution","width":1280,"height":720}` で同じ process 内の候補 renderer を生成し、試描画後に presenter へ接続して旧 renderer を退役。既存の幅960〜1920、高さ540〜1080、16:9誤差1画素以内を維持 | renderer の device と資源は作り直すため一時的に重複する。全 device・解像度・画質は未受理 |
 | `Program.cs`／`GameShell.cs` の device 非作成部分 | 一致検査で拒否 | 安定契約と作者部分を分離して段2へ移す。検査を外して arbitrary host を受け入れない |
-| managed NuGet package の追加 | build 入力の一致検査で拒否 | SDK の固定 feed、lock と依存 closure、ALC の解決・退役契約を設計してから段2へ移す |
+| managed NuGet package の追加 | `{"command":"add-package","id":"Package.Id","version":"1.2.3","capture":"absolute.ppm"}` または限定した宣言領域の編集で、SDK固定feedにある対応 package を段2で追加 | 固定feed外、native／RID固有asset、build／analyzer asset、既存共有依存の別version、package削除は自動採用しない |
 | device capability・native dependency・SDK 版の変更 | 現在は自動採用しない | device／native loader または固定 SDK の所有境界をまたぐため process と検証済み SDK の交換が必要 |
 
 比較や診断では、変更した source の `update` に `"forceProcess":true` を指定すると段1・2を選ばず段3候補を作る。検査・状態移送・失敗時の旧版保持は通常の段3と同じ。省略時はこれまでどおり段1・2を優先する。
 
 開発 compiler 単体には、呼出側が依存 closure を認証した後、指定 SHA-256 の managed DLL を読取 lock の下で immutable byte snapshot にし、既存依存との名前衝突・不一致・native import を拒否して collectible ALC 内で解決する入口を追加した。候補破棄後の回収を単独 fixture で確認している。これは package の restore・closure・MSBuild asset の検査、live host や生成ゲームへの接続ではなく、PackageReference 追加は依然拒否される。
 
-限定した package 宣言について、宣言の領域だけを除いた元 project の byte hash と manifest を照合し、明示的な ID／version 以外の属性・Target・式・重複を拒否する parser を用意した。通常の固定入力検査にはまだ接続していない。認証済み closure と候補交換まで組み合わさる前に、この parser だけで package 宣言を受理しない。
+限定した package 宣言について、宣言の領域だけを除いた元 project の byte hash と manifest を照合し、明示的な ID／version 以外の属性・Target・式・重複を拒否する。開発 wrapper にだけ接続し、通常の固定入力検査は従来どおり厳密に行う。候補用の一時 lock と locked restore、read-lock、認証済み closure と候補交換を組み合わせ、parser だけで package を採用しない。
 
 session の restore inventory には、指定 path が実際にその inventory の読取 handle に含まれるか確認する開発用照会を追加した。未保持 path と破棄後の inventory は拒否される。この照会だけで NuGet の内容 hash や closure を認証したことにはならない。
 
-開発用 closure 検査部品は lock／assets の依存名・解決版・SHA-512、SDK fixed feed の archive と nuspec、Windows RID と通常 target の一致、inventory の読取 lock、archive と抽出 DLL の SHA-256 を照合する。既存共有依存の異版、native／RID固有 asset、実行可能な build asset、未保持または改変 DLL は拒否する。SDK receipt・project／lock／assets の安定性は呼出側の責任であり、この部品だけで package を live 採用しない。実ゲームへの接続は未実装。
+開発用 closure 検査は lock／assets の依存名・解決版・SHA-512、SDK fixed feed の archive と nuspec、Windows RID と通常 target の一致、inventory の読取 lock、archive と抽出 DLL の SHA-256 を照合する。既存共有依存の異版、native／RID固有 asset、実行可能な build asset、未保持または改変 DLL は拒否する。SDK receipt・project／lock／assets の安定性も検査し、既存 lock の解決版・hash を変更しない。対応外を暗黙に代替しない。
 
-開発 host 内部には、呼出側が認証した isolated DLL 集合から別の rules owner を作り、既存の状態 Load・候補 frame・採用／rollback に接続する protocol を追加した。自作の親子2 DLL の限定 fixture で、誤 hash の拒否・旧状態保持と同一 process の段2採用を確認している。通常の開発 wrapper はこの protocol を呼ばず、PackageReference の自動検出・restore・認証済み closure の連結は未実装である。
+開発 host は認証した isolated DLL 集合から別の rules owner を作り、既存の状態 Load・候補 frame・採用／rollback に接続する。Present 後も旧 owner を保持し、wrapper が入力と inventory を再確認してから commit／abort する。親子2 package の独立 SDK fixture で連続追加、hash／入力変更・重複・固定feed外の拒否、物理状態保持と通常 CoreCLR Build を確認した。これらは全 package・全 runtime の受理ではない。
 
 開発用 process は既存の device／driver／予算に結び付けた Vulkan driver pipeline cache をゲームの `.cache/dev-pipeline` に置く。既存の cache identity、size、hash、破損時の拒否と通常生成への fallback はそのままであり、driver が個別 pipeline を再利用したことを保証しない。Release／NativeAOT の通常構築にはこの開発用設定を渡さない。
 

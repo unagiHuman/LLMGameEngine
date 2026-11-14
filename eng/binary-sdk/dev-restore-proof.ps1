@@ -23,7 +23,14 @@ function Test-DevRestoreStandardProject {
         for($parent=$game;$parent;$parent=[IO.Path]::GetDirectoryName($parent)){if([IO.File]::Exists((Join-Path $parent 'Directory.Packages.props'))){return $false}}
         if(-not [IO.File]::Exists((Join-Path $game 'packages.binary-coreclr.lock.json'))){return $false}
         if((Get-Item -LiteralPath $projectFile).Length -gt 1048576){return $false}
-        [xml]$xml=[IO.File]::ReadAllText($projectFile)
+        $packageDeclarations=@(Get-SkeletonManagedPackageDeclarations $game)
+        $projectText=[IO.File]::ReadAllText($projectFile)
+        if($packageDeclarations.Count){
+            $begin='<!-- DEV_PACKAGES_BEGIN -->';$end='<!-- DEV_PACKAGES_END -->'
+            $first=$projectText.IndexOf($begin,[StringComparison]::Ordinal);$last=$projectText.IndexOf($end,$first+$begin.Length,[StringComparison]::Ordinal)
+            if($first -lt 0 -or $last -lt 0){return $false};$projectText=$projectText.Remove($first,$last+$end.Length-$first)
+        }
+        [xml]$xml=$projectText
         $rootNodes=$xml.SelectNodes('//EngineBinarySdkRoot');$hashNodes=$xml.SelectNodes('//EngineBinarySdkManifestSha256');$excludeNodes=$xml.SelectNodes('//DefaultItemExcludes')
         $imports=$xml.SelectNodes('/Project/Import');$remove=$xml.SelectNodes('/Project/ItemGroup[not(@Condition)]/Compile[@Remove]')
         if($rootNodes.Count -ne 1 -or $hashNodes.Count -ne 1 -or $excludeNodes.Count -ne 1 -or $imports.Count -ne 1 -or $remove.Count -ne 1){return $false}
@@ -69,11 +76,11 @@ function Get-DevRestoreInputStamp {
     }
     return Get-DevRestoreHash ($lines -join "`n")
 }
-function Get-DevRestoreRoots {
+function Get-DevRestoreRoots([string]$ObjectDirectory=(Join-Path $game 'obj')) {
     $dotnetPath=if([IO.File]::Exists($Dotnet)){[IO.Path]::GetFullPath($Dotnet)}else{(Get-Command $Dotnet -CommandType Application -ErrorAction Stop).Source}
     $toolRoot=[IO.Path]::GetDirectoryName($dotnetPath)
     if(-not [IO.File]::Exists((Join-Path $toolRoot 'sdk/10.0.401/MSBuild.dll'))){throw 'GAME_DEV_RESTORE_PROOF_SDK'}
-    $assetsPath=Join-Path $game 'obj/project.assets.json';$cachePath=Join-Path $game 'obj/project.nuget.cache'
+    $assetsPath=Join-Path $ObjectDirectory 'project.assets.json';$cachePath=Join-Path $ObjectDirectory 'project.nuget.cache'
     if((Get-Item -LiteralPath $assetsPath).Length -gt 16777216 -or (Get-Item -LiteralPath $cachePath).Length -gt 16777216){throw 'GAME_DEV_RESTORE_PROOF_OUTPUT'}
     $assets=Get-Content -LiteralPath $assetsPath -Raw|ConvertFrom-Json
     $cache=Get-Content -LiteralPath $cachePath -Raw|ConvertFrom-Json

@@ -31,7 +31,7 @@ function New-DevPath([string]$prefix){$script:sequence++;Join-Path $session ('{0
 function Get-Inputs {
     Assert-SkeletonFixedShaders $game
     Assert-SkeletonFixedHost $game $sdk $template
-    Assert-SkeletonFixedBuildInputs $game
+    Assert-DevSkeletonFixedBuildInputs $game
     $files=@{};foreach($file in Get-ChildItem -LiteralPath $game -File -Recurse -Force){
         $rel=[IO.Path]::GetRelativePath($game,$file.FullName).Replace('\','/')
         if($rel -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
@@ -46,6 +46,59 @@ function Write-DevTiming([string]$name,[long]$start){
     }
 }
 . (Join-Path $PSScriptRoot 'dev-restore-proof.ps1')
+. (Join-Path $PSScriptRoot 'dev-managed-packages.ps1')
+function Get-DevSharedPackageVersions($hostInfo) {
+    $path=Join-Path $hostInfo.product ($manifest.gameName+'.deps.json')
+    if(-not $hostInfo.depsLock -or -not $hostInfo.depsLock.CanRead -or
+       -not [StringComparer]::OrdinalIgnoreCase.Equals($hostInfo.depsLock.Name,[IO.Path]::GetFullPath($path))){throw 'GAME_DEV_PACKAGE_DEPS_MISSING'}
+    $deps=Get-Content -LiteralPath $path -Raw|ConvertFrom-Json;$versions=@{}
+    foreach($entry in $deps.libraries.PSObject.Properties){
+        if($entry.Value.type -cne 'package'){continue};$split=$entry.Name.LastIndexOf('/')
+        if($split -le 0 -or $split -eq $entry.Name.Length-1){throw 'GAME_DEV_PACKAGE_DEPS_INVALID'}
+        $id=$entry.Name.Substring(0,$split);$version=$entry.Name.Substring($split+1)
+        if($versions.ContainsKey($id) -and $versions[$id] -ine $version){throw 'GAME_DEV_PACKAGE_DEPS_INVALID'};$versions[$id]=$version
+    }
+    return $versions
+}
+function Install-DevManagedLock($evidence,$inputs) {
+    $name='packages.binary-coreclr.lock.json';$path=Join-Path $game $name
+    if(-not $inputs.ContainsKey($name) -or -not [IO.File]::Exists($path) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -cne $inputs[$name]){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
+    $cache=Join-Path $game '.cache';$null=New-Item -ItemType Directory -Force -Path $cache
+    if(([IO.File]::GetAttributes($cache) -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'GAME_DEV_PACKAGE_LOCK_PATH'}
+    $temp=Join-Path $cache ('package-lock-'+[guid]::NewGuid().ToString('N')+'.tmp')
+    [IO.File]::WriteAllBytes($temp,$evidence.lockBytes)
+    $expectedTemp=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($evidence.lockBytes))
+    if((Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash -cne $expectedTemp){throw 'GAME_DEV_PACKAGE_LOCK_TEMP_CHANGED'}
+    if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -cne $inputs[$name]){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
+    $backup=New-DevPath 'package-lock-before';[IO.File]::Replace($temp,$path,$backup)
+    if((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -cne $inputs[$name]){throw "GAME_DEV_PACKAGE_CONCURRENT_LOCK: preserved replaced lock at $backup"}
+}
+function Add-DevManagedPackageDeclaration([string]$id,[string]$version) {
+    if($id -notmatch '^[A-Za-z0-9]+(?:[A-Za-z0-9_.-]*[A-Za-z0-9])?$' -or $version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$'){throw 'GAME_DEV_PACKAGE_DECLARATION'}
+    $archive=Join-Path (Join-Path $sdk 'packages') ($id.ToLowerInvariant()+'.'+$version.ToLowerInvariant()+'.nupkg')
+    if(-not [IO.File]::Exists($archive)){throw "GAME_DEV_PACKAGE_NOT_IN_FIXED_FEED: $id/$version"}
+    $inputs=Get-Inputs;$declarations=@(Get-SkeletonManagedPackageDeclarations $game)
+    if(@($declarations|Where-Object {$_.id -ieq $id}).Count){throw "GAME_DEV_PACKAGE_ALREADY_DECLARED: $id"}
+    $bytes=[IO.File]::ReadAllBytes($projectFile);$originalHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+    $name=[string]$manifest.gameName+'.csproj';if(-not $inputs.ContainsKey($name) -or $inputs[$name] -cne $originalHash){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
+    $bom=$bytes.Length -ge 3 -and $bytes[0] -eq 0xef -and $bytes[1] -eq 0xbb -and $bytes[2] -eq 0xbf
+    $encoding=[Text.UTF8Encoding]::new($false,$true);$offset=if($bom){3}else{0};$text=$encoding.GetString($bytes,$offset,$bytes.Length-$offset)
+    $begin='<!-- DEV_PACKAGES_BEGIN -->';$end='<!-- DEV_PACKAGES_END -->';$first=$text.IndexOf($begin,[StringComparison]::Ordinal)
+    if($first -ge 0){$last=$text.IndexOf($end,$first+$begin.Length,[StringComparison]::Ordinal);if($last -lt 0){throw 'GAME_DEV_PACKAGE_MARKER'};$text=$text.Remove($first,$last+$end.Length-$first)}
+    $group=$begin+'<ItemGroup>';foreach($item in $declarations){$group+='<PackageReference Include="'+$item.id+'" Version="'+$item.version+'" />'}
+    $group+='<PackageReference Include="'+$id+'" Version="'+$version+'" /></ItemGroup>'+$end
+    $closing='</Project>';$at=$text.IndexOf($closing,[StringComparison]::Ordinal)
+    if($at -lt 0 -or $text.IndexOf($closing,$at+$closing.Length,[StringComparison]::Ordinal) -ge 0){throw 'GAME_DEV_PACKAGE_PROJECT_FORMAT'}
+    $next=$encoding.GetBytes($text.Insert($at,$group));if($bom){$next=[byte[]](@(0xef,0xbb,0xbf)+$next)}
+    $cache=Join-Path $game '.cache';$null=New-Item -ItemType Directory -Force -Path $cache
+    if(([IO.File]::GetAttributes($cache) -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'GAME_DEV_PACKAGE_PROJECT_PATH'}
+    $temp=Join-Path $cache ('package-project-'+[guid]::NewGuid().ToString('N')+'.tmp');[IO.File]::WriteAllBytes($temp,$next)
+    if((Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash -cne [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($next))){throw 'GAME_DEV_PACKAGE_PROJECT_TEMP_CHANGED'}
+    if((Get-FileHash -LiteralPath $projectFile -Algorithm SHA256).Hash -cne $originalHash){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
+    $backup=New-DevPath 'package-project-before';[IO.File]::Replace($temp,$projectFile,$backup)
+    if((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -cne $originalHash){throw "GAME_DEV_PACKAGE_CONCURRENT_PROJECT: preserved replaced project at $backup"}
+    $null=@(Get-SkeletonManagedPackageDeclarations $game)
+}
 function Invoke-ResidentBuild([string]$product,[bool]$hot){
     $serverDll=if($DevToolsDirectory){Join-Path $tools 'build-server/Engine.SkeletonBuildServer.dll'}else{Join-Path $sdk 'tools/skeleton-build-server/Engine.SkeletonBuildServer.dll'}
     if(-not [IO.File]::Exists($serverDll)){return $false}
@@ -94,6 +147,16 @@ function Stop-ResidentBuild {
 }
 function Build-Candidate([bool]$hot=$false) {
     $product=New-DevPath 'product'
+    $buildEvidence=$null
+    try{
+    $packageDeclarations=@(Get-SkeletonManagedPackageDeclarations $game)
+    if($packageDeclarations.Count){
+        Close-DevRestoreProof
+        $shared=if($script:active){Get-DevSharedPackageVersions $script:active}else{@{}}
+        $buildEvidence=New-DevManagedPackageEvidence -Declarations $packageDeclarations -SharedVersions $shared
+        $expectedLock=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($buildEvidence.lockBytes))
+        if((Get-FileHash -LiteralPath (Join-Path $game 'packages.binary-coreclr.lock.json') -Algorithm SHA256).Hash -cne $expectedLock){throw 'GAME_DEV_PACKAGE_LOCK_STALE'}
+    }
     if(-not $hotCapable){
         & pwsh -NoProfile -File (Join-Path $sdk 'build-game.ps1') -Project $game -OutputDirectory $product -Dotnet $Dotnet -Development | Out-Host
         if($LASTEXITCODE -ne 0){throw "GAME_DEV_COMPILE_FAILED: build exit $LASTEXITCODE; accepted process remains active."}
@@ -123,7 +186,9 @@ function Build-Candidate([bool]$hot=$false) {
         $timing=[Diagnostics.Stopwatch]::GetTimestamp();$stillValid=Test-DevRestoreProof;Write-DevTiming 'restore-proof-post-build' $timing
         if(-not $stillValid){throw 'GAME_DEV_RESTORE_INPUT_CHANGED: candidate rejected; accepted process remains active.'}
     }
+    if($buildEvidence -and (-not $buildEvidence.inventory.Matches() -or (Get-DevRestoreStableStamp) -cne $buildEvidence.inputStamp)){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
     return $product
+    }finally{Close-DevManagedPackageEvidence $buildEvidence}
 }
 function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool]$prewarm=$false){
     $control=New-DevPath 'control';$output=New-DevPath 'run';$null=New-Item -ItemType Directory -Path $control
@@ -139,8 +204,12 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
         $start.Environment['SKELETON_DEV_ADAPTER']=Join-Path $tools 'dev-skeleton-rules.cs'
         $start.Environment['SKELETON_DEV_STANDARD']=Join-Path $template 'GameRules.cs.template'
     }
-    $timing=[Diagnostics.Stopwatch]::GetTimestamp();$process=[Diagnostics.Process]::Start($start);Write-DevTiming 'start-process' $timing
-    return @{process=$process;control=$control;output=$output;product=$product;hot=$hot}
+    $depsLock=$null
+    try{
+        if($hot){$depsPath=Join-Path $product ($manifest.gameName+'.deps.json');$depsLock=[IO.File]::Open($depsPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)}
+        $timing=[Diagnostics.Stopwatch]::GetTimestamp();$process=[Diagnostics.Process]::Start($start);Write-DevTiming 'start-process' $timing
+        return @{process=$process;control=$control;output=$output;product=$product;hot=$hot;depsLock=$depsLock}
+    }catch{if($depsLock){$depsLock.Dispose()};throw}
 }
 function Wait-Prepared($hostInfo){
     $timing=[Diagnostics.Stopwatch]::GetTimestamp();$clock=[Diagnostics.Stopwatch]::StartNew();$ready=Join-Path $hostInfo.control 'prepared.txt';$failure=Join-Path $hostInfo.control 'failure.txt'
@@ -190,9 +259,13 @@ function Send-Host($hostInfo,[string]$command,[switch]$AsJson){
     if($answer -cne 'OK'){throw "GAME_DEV_HOST_REJECTED: $answer"}
 }
 function Stop-Host($hostInfo){
-    if(-not $hostInfo -or $hostInfo.process.HasExited){return}
-    try{Send-Host $hostInfo 'stop'}catch{Write-Warning $_.Exception.Message}
-    if(-not $hostInfo.process.WaitForExit(30000)){$hostInfo.process.Kill();$hostInfo.process.WaitForExit()}
+    if(-not $hostInfo){return}
+    try{
+        if(-not $hostInfo.process.HasExited){
+            try{Send-Host $hostInfo 'stop'}catch{Write-Warning $_.Exception.Message}
+            if(-not $hostInfo.process.WaitForExit(30000)){$hostInfo.process.Kill();$hostInfo.process.WaitForExit()}
+        }
+    }finally{if($hostInfo.depsLock){$hostInfo.depsLock.Dispose();$hostInfo.depsLock=$null}}
 }
 function Wait-HandoffTestGate {
     $requested=$env:SKELETON_DEV_HANDOFF_TEST_GATE
@@ -203,7 +276,18 @@ function Wait-HandoffTestGate {
     while(-not [IO.File]::Exists($gate+'.release')){if($clock.Elapsed.TotalSeconds -gt 15){throw 'GAME_DEV_TEST_GATE_TIMEOUT'};Start-Sleep -Milliseconds 1}
 }
 try{
-    $initial=Get-Inputs;$lock='packages.binary-coreclr.lock.json';$lockMissing=-not $initial.ContainsKey($lock)
+    $initial=Get-Inputs;$lock='packages.binary-coreclr.lock.json';$initialPackages=@(Get-SkeletonManagedPackageDeclarations $game)
+    if($initialPackages.Count){
+        $packageEvidence=$null
+        try{
+            $packageEvidence=New-DevManagedPackageEvidence -Declarations $initialPackages -SharedVersions @{}
+            if(@(Changed $initial (Get-Inputs)).Count -or -not $packageEvidence.inventory.Matches()){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
+            Install-DevManagedLock $packageEvidence $initial
+            $afterLock=Get-Inputs;if(@(Changed $initial $afterLock|Where-Object {$_ -cne $lock}).Count){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
+            $initial=$afterLock
+        }finally{Close-DevManagedPackageEvidence $packageEvidence}
+    }
+    $lockMissing=-not $initial.ContainsKey($lock)
     $product=Build-Candidate $hotCapable;$after=Get-Inputs
     if($lockMissing -and $after.ContainsKey($lock)){$after.Remove($lock)}
     if(@(Changed $initial $after).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
@@ -216,10 +300,10 @@ try{
     }
     if(@(Changed $accepted (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
     Send-Host $script:active 'resume'
-    Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.ppm","forceProcess":false}, {"command":"reset","capture":"absolute.ppm"}, {"command":"resize","width":800,"height":600}, {"command":"present-mode","mode":"Fifo"}, {"command":"render-resolution","width":1280,"height":720}, {"command":"display-inspect"}, {"command":"capture-window","path":"absolute.ppm"}, or {"command":"stop"}.'
+    Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.ppm","forceProcess":false}, {"command":"add-package","id":"Package.Id","version":"1.2.3","capture":"absolute.ppm"}, {"command":"reset","capture":"absolute.ppm"}, {"command":"resize","width":800,"height":600}, {"command":"present-mode","mode":"Fifo"}, {"command":"render-resolution","width":1280,"height":720}, {"command":"display-inspect"}, {"command":"capture-window","path":"absolute.ppm"}, or {"command":"stop"}.'
     $recovered=$false
     while($null -ne ($line=[Console]::ReadLine())){
-        $candidate=$null;$paused=$false;$candidateWasShown=$false;$attemptClock=[Diagnostics.Stopwatch]::StartNew();$attemptTier=if($script:active.hot){1}else{3}
+        $candidate=$null;$paused=$false;$candidateWasShown=$false;$packageEvidence=$null;$packagePrepared=$false;$attemptClock=[Diagnostics.Stopwatch]::StartNew();$attemptTier=if($script:active.hot){1}else{3}
         try{
             $command=$line|ConvertFrom-Json
             $recoveryPath=Join-Path $script:active.control 'recovery.json'
@@ -290,7 +374,16 @@ try{
                 Send-Host $script:active 'resume';$paused=$false
                 Write-Host ('GAME_DEV_RESULT '+(@{mode='inspect';pid=$script:active.process.Id;tick=$state.Tick;rules=$state.Rules;previous=$state.Previous;pending=$state.Pending;physicsSha256=$physicsHash;inputQueue=$inputQueue}|ConvertTo-Json -Depth 32 -Compress));continue
             }
-            if($command.command -cnotin @('update','reset') -or -not $command.capture){throw 'GAME_DEV_COMMAND: expected update, reset or stop.'}
+            if($command.command -ceq 'add-package'){
+                if(-not $script:active.hot -or -not [IO.File]::ReadAllText($program).Contains('case "update-packages"')){throw 'GAME_DEV_PACKAGE_HOST_UNSUPPORTED'}
+                if(-not $command.capture -or $command.PSObject.Properties.Name -ccontains 'forceProcess'){throw 'GAME_DEV_PACKAGE_COMMAND'}
+                $packageCapture=[IO.Path]::GetFullPath([string]$command.capture);if(Test-Path -LiteralPath $packageCapture){throw 'GAME_DEV_CAPTURE_EXISTS'}
+                $beforePackage=Get-Inputs;$pending=@(Changed $accepted $beforePackage|Where-Object {-not $_.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -or $_ -cin @('Program.cs','GameShell.cs','SceneDraw.cs')})
+                if($pending.Count){throw 'GAME_DEV_PACKAGE_MIXED_CHANGE: apply unrelated host or non-code changes separately.'}
+                Add-DevManagedPackageDeclaration -id ([string]$command.id) -version ([string]$command.version)
+                $command.command='update'
+            }
+            if($command.command -cnotin @('update','reset') -or -not $command.capture){throw 'GAME_DEV_COMMAND: expected update, reset, add-package or stop.'}
             # Explicitly exercise the process path for diagnostics and timing,
             # while retaining all normal input, build and adoption checks.
             $forceProcess=$false
@@ -304,6 +397,38 @@ try{
                 if($recovered){throw 'GAME_DEV_GENERATION_QUARANTINED: edit the failed source before retrying.'}
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'
                 Write-Host ('GAME_DEV_RESULT '+(@{mode='unchanged';pid=$script:active.process.Id;capture=$capture}|ConvertTo-Json -Compress));continue
+            }
+            $projectRelative=[string]$manifest.gameName+'.csproj'
+            if($script:active.hot -and $command.command -ceq 'update' -and $changed -ccontains $projectRelative){
+                $attemptTier=2
+                if($forceProcess){throw 'GAME_DEV_FORCE_PACKAGE_UNSUPPORTED: validate and adopt the package change first.'}
+                $unsupported=@($changed|Where-Object {$_ -cne $projectRelative -and $_ -cne 'packages.binary-coreclr.lock.json' -and
+                    (-not $_.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -or $_ -cin @('Program.cs','GameShell.cs','SceneDraw.cs'))})
+                if($unsupported.Count){throw 'GAME_DEV_PACKAGE_MIXED_CHANGE: apply unrelated host or non-code changes separately.'}
+                $declarations=@(Get-SkeletonManagedPackageDeclarations $game)
+                if(-not $declarations.Count){throw 'GAME_DEV_PACKAGE_REMOVAL_UNSUPPORTED: restart explicitly after validating the changed lock.'}
+                Close-DevRestoreProof
+                $packageEvidence=New-DevManagedPackageEvidence -Declarations $declarations -SharedVersions (Get-DevSharedPackageVersions $script:active)
+                if(@(Changed $next (Get-Inputs)).Count -or -not $packageEvidence.inventory.Matches()){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
+                Install-DevManagedLock $packageEvidence $next
+                $checked=Get-Inputs;if(@(Changed $next $checked|Where-Object {$_ -cne 'packages.binary-coreclr.lock.json'}).Count){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
+                $sourceHashes=@{};foreach($path in $checked.Keys){if($path.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -and $path -cnotin @('Program.cs','GameShell.cs','SceneDraw.cs')){$sourceHashes[$path]=$checked[$path]}}
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'sources-sha256.json'),($sourceHashes|ConvertTo-Json -Compress))
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'package-assemblies.json'),($packageEvidence.closure.assemblies|ConvertTo-Json -Compress))
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'package-inputs.json'),($checked|ConvertTo-Json -Compress))
+                $prepared=Send-Host $script:active 'update-packages' -AsJson
+                if([string]$prepared.reason -ceq 'GAME_DEV_PACKAGE_PREPARED'){
+                    $packagePrepared=$true
+                    if(-not $packageEvidence.inventory.Matches() -or @(Changed $checked (Get-Inputs)).Count){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
+                    $result=Send-Host $script:active 'package-commit' -AsJson;$packagePrepared=$false
+                }else{$result=$prepared}
+                $captureError=$null
+                if($result.applied){
+                    $accepted=$checked;$recovered=$false
+                    try{[IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'}catch{$captureError=$_.Exception.Message}
+                }
+                Write-Host ('GAME_DEV_RESULT '+(@{mode='in-process';pid=$script:active.process.Id;tier=2;applied=$result.applied;reason=[string]$result.reason;elapsedMs=$result.elapsedMs;presentUtcTicks=$result.presentUtcTicks;sourceHashes=$sourceHashes;packages=$packageEvidence.closure.packages;lockUpdated=$true;externalSideEffectsRolledBack=$false;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 12 -Compress))
+                continue
             }
             if($script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -gt 0 -and @($changed|Where-Object {-not $_.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -or $_ -cin @('Program.cs','GameShell.cs','SceneDraw.cs')}).Count -eq 0){
                 $sourceHashes=@{};foreach($path in $next.Keys){if($path.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -and $path -cnotin @('Program.cs','GameShell.cs','SceneDraw.cs')){$sourceHashes[$path]=$next[$path]}}
@@ -373,6 +498,7 @@ try{
             if($old.process.ExitCode -ne 0){Write-Warning "GAME_DEV_RETIRE_FAILED: old process exited $($old.process.ExitCode); inspect resource cleanup."}
             Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';pid=$script:active.process.Id;retiredPid=$old.process.Id;retiredExitCode=$old.process.ExitCode;capture=$capture}|ConvertTo-Json -Compress))
         }catch{
+            if($packagePrepared -and $script:active -and -not $script:active.process.HasExited){try{$null=Send-Host $script:active 'package-abort' -AsJson}catch{Write-Warning $_.Exception.Message};$packagePrepared=$false}
             if($candidate){
                 if($candidateWasShown -and -not $candidate.process.HasExited -and $script:active -and -not $script:active.process.HasExited){
                     try{
@@ -387,7 +513,7 @@ try{
             $message=$_.Exception.Message
             if($message -match 'GAME_DEV_STATE_INCOMPATIBLE'){$message+='; send {"command":"reset","capture":"absolute.ppm"} to start explicitly from initial state.'}
             Write-Host ('GAME_DEV_RESULT '+(@{mode='rejected';tier=$attemptTier;applied=$false;reason=$message;elapsedMs=$attemptClock.Elapsed.TotalMilliseconds;pid=$(if($script:active){$script:active.process.Id}else{$null})}|ConvertTo-Json -Compress))
-        }
+        }finally{Close-DevManagedPackageEvidence $packageEvidence}
     }
     $normalEnd=$true
 }finally{

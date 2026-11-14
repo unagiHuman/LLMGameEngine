@@ -1,8 +1,68 @@
 #Requires -Version 7
+# Development package input parser. This is not used to bypass the fixed-build
+# check: a caller must also authenticate the restored closure before adoption.
+# The original project bytes must still match the manifest exactly after the
+# single, deliberately delimited PackageReference group is removed.
+function Get-SkeletonManagedPackageDeclarations([string]$Game) {
+    $manifest=Get-Content -LiteralPath (Join-Path $Game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
+    $name=[string]$manifest.gameName+'.csproj';$entry=@($manifest.files|Where-Object path -CEQ $name)
+    if([IO.Path]::GetFileName($name) -cne $name -or $entry.Count -ne 1){throw 'GAME_DEV_PACKAGE_PROJECT_MANIFEST'}
+    $path=Join-Path $Game $name
+    if(-not [IO.File]::Exists($path) -or (([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) -ne 0)){throw 'GAME_DEV_PACKAGE_PROJECT_PATH'}
+    $bytes=[IO.File]::ReadAllBytes($path);if($bytes.Length -gt 1048576){throw 'GAME_DEV_PACKAGE_PROJECT_SIZE'}
+    $bom=$bytes.Length -ge 3 -and $bytes[0] -eq 0xef -and $bytes[1] -eq 0xbb -and $bytes[2] -eq 0xbf
+    $encoding=[Text.UTF8Encoding]::new($false,$true);$offset=if($bom){3}else{0};$text=$encoding.GetString($bytes,$offset,$bytes.Length-$offset)
+    $begin='<!-- DEV_PACKAGES_BEGIN -->';$end='<!-- DEV_PACKAGES_END -->'
+    $start=$text.IndexOf($begin,[StringComparison]::Ordinal)
+    if($start -lt 0){
+        if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -ine [string]$entry[0].sha256){throw 'GAME_DEV_REBUILD_REQUIRED: changed project outside package declarations.'}
+        return @()
+    }
+    if($text.IndexOf($begin,$start+$begin.Length,[StringComparison]::Ordinal) -ge 0){throw 'GAME_DEV_PACKAGE_MARKER'}
+    $finish=$text.IndexOf($end,$start+$begin.Length,[StringComparison]::Ordinal)
+    if($finish -lt 0 -or $text.IndexOf($end,$finish+$end.Length,[StringComparison]::Ordinal) -ge 0){throw 'GAME_DEV_PACKAGE_MARKER'}
+    $segment=$text.Substring($start+$begin.Length,$finish-$start-$begin.Length)
+    $baseline=$text.Remove($start,$finish+$end.Length-$start);$baselineBytes=$encoding.GetBytes($baseline)
+    if($bom){$baselineBytes=[byte[]](@(0xef,0xbb,0xbf)+$baselineBytes)}
+    if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($baselineBytes)) -ine [string]$entry[0].sha256){throw 'GAME_DEV_REBUILD_REQUIRED: changed project outside package declarations.'}
+    $pattern='^\s*<ItemGroup>\s*(?<refs>(?:<PackageReference Include="[A-Za-z0-9_.-]+" Version="[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?"\s*/>\s*)+)</ItemGroup>\s*$'
+    $parsed=[regex]::Match($segment,$pattern,[Text.RegularExpressions.RegexOptions]::CultureInvariant)
+    if(-not $parsed.Success){throw 'GAME_DEV_PACKAGE_DECLARATION'}
+    $items=[regex]::Matches($parsed.Groups['refs'].Value,'<PackageReference Include="(?<id>[A-Za-z0-9_.-]+)" Version="(?<version>[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?)"\s*/>')
+    $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach($item in $items){$id=$item.Groups['id'].Value;if(-not $seen.Add($id)){throw 'GAME_DEV_PACKAGE_DUPLICATE'};[pscustomobject]@{id=$id;version=$item.Groups['version'].Value}}
+}
+# The standard product check remains strict. The development check repeats the
+# same file-presence and hash rules, with only the separately validated marked
+# package group admitted for the one generated project.
+function Assert-DevSkeletonFixedBuildInputs([string]$Game) {
+    $manifest=Get-Content -LiteralPath (Join-Path $Game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
+    foreach($entry in $manifest.files){
+        if($entry.path -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
+        if([IO.Path]::GetExtension($entry.path) -in @('.csproj','.props','.targets') -or [IO.Path]::GetFileName($entry.path) -in @('global.json','NuGet.Config')){
+            $path=[IO.Path]::GetFullPath((Join-Path $Game $entry.path))
+            if(-not $path.StartsWith([IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Game))+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or -not [IO.File]::Exists($path)){
+                throw "GAME_DEV_REBUILD_REQUIRED: $($entry.path); restore build inputs or rebuild and restart explicitly."
+            }
+        }
+    }
+    foreach($file in Get-ChildItem -LiteralPath $Game -File -Recurse -Force){
+        $relative=[IO.Path]::GetRelativePath($Game,$file.FullName).Replace('\','/')
+        if($relative -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
+        if($file.Extension -in @('.csproj','.props','.targets') -or $file.Name -in @('global.json','NuGet.Config')){
+            $entry=@($manifest.files|Where-Object path -CEQ $relative)
+            if($entry.Count -ne 1){throw "GAME_DEV_REBUILD_REQUIRED: $relative; rebuild and restart changed build inputs explicitly."}
+            if((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ine $entry[0].sha256){
+                if($relative -ceq ([string]$manifest.gameName+'.csproj')){Get-SkeletonManagedPackageDeclarations $Game|Out-Null;continue}
+                throw "GAME_DEV_REBUILD_REQUIRED: $relative; rebuild and restart changed build inputs explicitly."
+            }
+        }
+    }
+}
 # Development-only closure verification. The caller must independently validate
 # and hold the SDK receipt, project inputs, assets and lock files throughout.
 function Get-SkeletonVerifiedManagedClosure {
-    param([Parameter(Mandatory)]$Assets,[Parameter(Mandatory)]$Lock,[Parameter(Mandatory)][object[]]$Declarations,
+    param([Parameter(Mandatory)]$Assets,[Parameter(Mandatory)]$Lock,[Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Declarations,
           [Parameter(Mandatory)][string]$PackageFolder,[Parameter(Mandatory)][string]$Feed,
           [Parameter(Mandatory)]$Inventory,[hashtable]$SharedVersions=@{})
     $packages=$Lock.dependencies.'net10.0';$target=$Assets.targets.'net10.0';$ridTarget=$Assets.targets.'net10.0/win-x64'
@@ -81,4 +141,51 @@ function Get-SkeletonVerifiedManagedClosure {
     }
     if(-not $Inventory.Matches()){throw 'GAME_DEV_PACKAGE_INVENTORY_CHANGED'}
     return [pscustomobject]@{assemblies=$assemblies;packages=@($resultPackages)}
+}
+
+# Builds a temporary lock and restore output inside the development session.
+# No game lock is changed until the caller has verified and accepted the proof.
+# The SDK receipt and all input hashes are still checked by the caller.
+function New-DevManagedPackageEvidence([object[]]$Declarations,[hashtable]$SharedVersions) {
+    if(-not (Test-DevRestoreStandardProject)){throw 'GAME_DEV_PACKAGE_PROJECT_PROOF'}
+    $oldLockPath=Join-Path $game 'packages.binary-coreclr.lock.json'
+    if(-not [IO.File]::Exists($oldLockPath)){throw 'GAME_DEV_PACKAGE_OLD_LOCK_MISSING'}
+    $oldLock=Get-Content -LiteralPath $oldLockPath -Raw|ConvertFrom-Json
+    $directory=New-DevPath 'package-restore';$null=New-Item -ItemType Directory -Path $directory
+    $tempLock=Join-Path $directory 'packages.lock.json';$artifacts=Join-Path $directory 'artifacts'
+    $args=@('restore',$projectFile,'-r','win-x64','-p:RuntimeIdentifier=win-x64','-p:PublishAot=false',('-p:NuGetLockFilePath='+$tempLock),'--configfile',(Join-Path $sdk 'NuGet.Config'),'--artifacts-path',$artifacts,'-p:NuGetAudit=false')
+    $before=Get-DevRestoreStableStamp
+    & $Dotnet @args --force-evaluate | Out-Host
+    if($LASTEXITCODE -ne 0){throw "GAME_DEV_PACKAGE_RESTORE: exit $LASTEXITCODE; accepted process remains active."}
+    $generated=Get-Content -LiteralPath $tempLock -Raw|ConvertFrom-Json
+    foreach($item in $oldLock.dependencies.'net10.0'.PSObject.Properties){
+        $next=$generated.dependencies.'net10.0'.PSObject.Properties[$item.Name]
+        if(-not $next -or [string]$next.Value.resolved -ine [string]$item.Value.resolved -or [string]$next.Value.contentHash -cne [string]$item.Value.contentHash){throw "GAME_DEV_PACKAGE_EXISTING_LOCK_CHANGED: $($item.Name)"}
+    }
+    $objectDirectory=Join-Path (Join-Path $artifacts 'obj') ([string]$manifest.gameName)
+    $roots=@(Get-DevRestoreRoots $objectDirectory)
+    $serverDll=if($DevToolsDirectory){Join-Path $tools 'build-server/Engine.SkeletonBuildServer.dll'}else{Join-Path $sdk 'tools/skeleton-build-server/Engine.SkeletonBuildServer.dll'}
+    if(-not [IO.File]::Exists($serverDll)){throw 'GAME_DEV_PACKAGE_PROOF_TOOL'}
+    $assembly=[Reflection.Assembly]::LoadFrom($serverDll);$inventoryType=$assembly.GetType('Engine.SkeletonBuildServer.RestoreInventory',$true)
+    $parameters=[object[]]::new(1);$parameters[0]=[string[]]$roots;$inventory=$null;$handles=[Collections.Generic.List[IO.FileStream]]::new()
+    try{
+        $inventory=$inventoryType.GetMethod('Acquire').Invoke($null,$parameters)
+        if(-not $inventory.PSObject.Methods['ContainsFile']){throw 'GAME_DEV_PACKAGE_PROOF_TOOL'}
+        & $Dotnet @args --locked-mode | Out-Host
+        if($LASTEXITCODE -ne 0){throw "GAME_DEV_PACKAGE_LOCKED_RESTORE: exit $LASTEXITCODE"}
+        if(-not $inventory.Matches() -or (Get-DevRestoreStableStamp) -cne $before -or -not (Test-DevRestoreStandardProject)){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
+        $assetsPath=Join-Path $objectDirectory 'project.assets.json';$cachePath=Join-Path $objectDirectory 'project.nuget.cache'
+        foreach($path in @($tempLock,$assetsPath,$cachePath)){
+            if(-not [IO.File]::Exists($path) -or (Get-Item -LiteralPath $path).Length -gt 16777216 -or (([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) -ne 0)){throw 'GAME_DEV_PACKAGE_RESTORE_OUTPUT'}
+            $handles.Add([IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))
+        }
+        $assets=Get-Content -LiteralPath $assetsPath -Raw|ConvertFrom-Json;$locked=Get-Content -LiteralPath $tempLock -Raw|ConvertFrom-Json
+        $folders=@($assets.packageFolders.PSObject.Properties.Name);if($folders.Count -ne 1){throw 'GAME_DEV_PACKAGE_FOLDERS'}
+        $closure=Get-SkeletonVerifiedManagedClosure -Assets $assets -Lock $locked -Declarations $Declarations -PackageFolder $folders[0] -Feed (Join-Path $sdk 'packages') -Inventory $inventory -SharedVersions $SharedVersions
+        if(-not $inventory.Matches() -or (Get-DevRestoreStableStamp) -cne $before){throw 'GAME_DEV_PACKAGE_INPUT_CHANGED'}
+        return @{inventory=$inventory;handles=$handles;closure=$closure;lockBytes=[IO.File]::ReadAllBytes($tempLock);inputStamp=$before}
+    }catch{foreach($handle in $handles){$handle.Dispose()};if($inventory){$inventory.Dispose()};throw}
+}
+function Close-DevManagedPackageEvidence($Evidence) {
+    if(-not $Evidence){return};foreach($handle in $Evidence.handles){$handle.Dispose()};$Evidence.inventory.Dispose()
 }
