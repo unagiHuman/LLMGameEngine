@@ -3,6 +3,7 @@
 param([Parameter(Position=0)][ValidateSet('start','update','status','stop')][string]$Command,[string]$Project='.',[Parameter(Mandatory)][string]$SessionDirectory,[string]$Capture,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory)
 $ErrorActionPreference='Stop'
+$env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS=[DateTime]::UtcNow.Ticks.ToString()
 if($Command){
     $forward=@{Action=$Command;SessionDirectory=$SessionDirectory;Project=$Project}
     foreach($name in @('Capture','Watch','AuthoringDirectory','Dotnet','FixedTick','SdkRoot','DevToolsDirectory','DevTemplateDirectory')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}

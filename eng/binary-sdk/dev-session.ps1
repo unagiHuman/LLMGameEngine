@@ -58,7 +58,7 @@ if($Action -ceq 'serve') {
             $watcher.EnableRaisingEvents=$true
         }
         while(-not $child.HasExited -or $stdout.IsCompleted -or $stderr.IsCompleted){
-            if($stdout.IsCompleted){$line=$stdout.GetAwaiter().GetResult();if($null -ne $line){[IO.File]::AppendAllText($log,$line+[Environment]::NewLine);if($line.StartsWith('GAME_DEV_READY:')){$state.state='ready';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)};if($pending -and ($line.StartsWith('GAME_DEV_RESULT ') -or $line.StartsWith('GAME_DEV_REJECTED:'))){$result=if($line.StartsWith('GAME_DEV_RESULT ')){$line.Substring(16)}else{@{mode='rejected';applied=$false;reason=$line}|ConvertTo-Json -Compress};Write-Atomic (Join-Path $control ('response-'+$pending+'.json')) $result;$pending=$null};$stdout=$child.StandardOutput.ReadLineAsync()}else{$stdout=[Threading.Tasks.Task]::Delay([int]::MaxValue)}}
+            if($stdout.IsCompleted){$line=$stdout.GetAwaiter().GetResult();if($null -ne $line){[IO.File]::AppendAllText($log,$line+[Environment]::NewLine);if($line.StartsWith('GAME_DEV_READY:')){$state.state='ready';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)};if($pending -and ($line.StartsWith('GAME_DEV_RESULT ') -or $line.StartsWith('GAME_DEV_REJECTED:'))){$result=if($line.StartsWith('GAME_DEV_RESULT ')){$line.Substring(16)|ConvertFrom-Json -AsHashtable}else{@{mode='rejected';applied=$false;reason=$line}};$result.sessionTiming=@{requestReceivedUtcTicks=$pendingReceived;childDispatchedUtcTicks=$pendingDispatched;resultReceivedUtcTicks=[DateTime]::UtcNow.Ticks};Write-Atomic (Join-Path $control ('response-'+$pending+'.json')) ($result|ConvertTo-Json -Depth 32 -Compress);$pending=$null};$stdout=$child.StandardOutput.ReadLineAsync()}else{$stdout=[Threading.Tasks.Task]::Delay([int]::MaxValue)}}
             if($stderr.IsCompleted){$line=$stderr.GetAwaiter().GetResult();if($null -ne $line){[IO.File]::AppendAllText($log,'ERROR: '+$line+[Environment]::NewLine);$stderr=$child.StandardError.ReadLineAsync()}else{$stderr=[Threading.Tasks.Task]::Delay([int]::MaxValue)}}
             if($watcher){
                 foreach($event in @(Get-Event | Where-Object SourceIdentifier -Like ($watchPrefix+'-*'))){
@@ -72,13 +72,13 @@ if($Action -ceq 'serve') {
                     $manifest=Get-Content -LiteralPath (Join-Path $state.project 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
                     $extension=if($manifest.templateId -ceq 'game-skeleton-v1'){'.ppm'}else{'.png'}
                     $watchId='watch-'+[guid]::NewGuid().ToString('N');$capture=Join-Path $watchOutput ($watchId+$extension)
-                    $pending=$watchId;$child.StandardInput.WriteLine((@{command='update';capture=$capture}|ConvertTo-Json -Compress));$child.StandardInput.Flush();$lastChange=$null
+                    $pending=$watchId;$pendingReceived=[DateTime]::UtcNow.Ticks;$child.StandardInput.WriteLine((@{command='update';capture=$capture}|ConvertTo-Json -Compress));$child.StandardInput.Flush();$pendingDispatched=[DateTime]::UtcNow.Ticks;$lastChange=$null
                 }
             }
             if(-not $pending -and $state.state -ceq 'ready' -and [IO.File]::Exists($requestPath)){
-                $request=Get-Content -LiteralPath $requestPath -Raw | ConvertFrom-Json
+                $pendingReceived=[DateTime]::UtcNow.Ticks;$request=Get-Content -LiteralPath $requestPath -Raw | ConvertFrom-Json
                 [IO.File]::Delete($requestPath);$pending=[string]$request.id
-                $child.StandardInput.WriteLine(($request.command|ConvertTo-Json -Depth 20 -Compress));$child.StandardInput.Flush()
+                $child.StandardInput.WriteLine(($request.command|ConvertTo-Json -Depth 20 -Compress));$child.StandardInput.Flush();$pendingDispatched=[DateTime]::UtcNow.Ticks
                 if($request.command.command -ceq 'stop'){$state.state='stopping';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)}
             }
             Start-Sleep -Milliseconds 25
@@ -100,8 +100,10 @@ try {
     if($state.state -cne 'ready'){throw ('GAME_DEV_SESSION_NOT_READY: '+$state.state)}
     $id=[guid]::NewGuid().ToString('N');$command=@{command=$Action}
     if($Action -ceq 'update'){$command.capture=[IO.Path]::GetFullPath($Capture)}
-    Write-Atomic (Join-Path $control 'request.json') (@{id=$id;command=$command}|ConvertTo-Json -Compress)
+    $clientRequest=[DateTime]::UtcNow.Ticks;Write-Atomic (Join-Path $control 'request.json') (@{id=$id;command=$command}|ConvertTo-Json -Compress)
     $response=Join-Path $control ('response-'+$id+'.json');$clock.Restart()
     while(-not [IO.File]::Exists($response)){if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_EXITED: inspect session.log'};if($clock.Elapsed.TotalSeconds -gt 300){throw 'GAME_DEV_COMMAND_TIMEOUT'};Start-Sleep -Milliseconds 50}
-    Get-Content -LiteralPath $response -Raw
+    $clientReceived=[DateTime]::UtcNow.Ticks;$result=Get-Content -LiteralPath $response -Raw|ConvertFrom-Json -AsHashtable
+    if($result.sessionTiming){$result.sessionTiming.clientEntryUtcTicks=[long]$env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS;$result.sessionTiming.clientRequestUtcTicks=$clientRequest;$result.sessionTiming.clientReceivedUtcTicks=$clientReceived}
+    $result|ConvertTo-Json -Depth 32 -Compress
 } finally {$clientLock.Dispose()}
