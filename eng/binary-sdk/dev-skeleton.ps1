@@ -48,15 +48,20 @@ $env:ENGINE_SKELETON_DEV_SESSION_NONCE=$env:ENGINE_BINARY_SDK_RECEIPT_NONCE
 $null=New-Item -ItemType Directory -Path $session
 $script:sequence=0;$script:active=$null;$script:buildServer=$null;$script:presentMode='Fifo';$script:renderWidth=1920;$script:renderHeight=1080;$normalEnd=$false
 function New-DevPath([string]$prefix){$script:sequence++;Join-Path $session ('{0}-{1:D5}' -f $prefix,$script:sequence)}
+function Get-DevScannedFiles {
+    foreach($file in Get-ChildItem -LiteralPath $game -File -Recurse -Force){
+        $rel=[IO.Path]::GetRelativePath($game,$file.FullName).Replace('\','/')
+        if($rel -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
+        if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'GAME_PRODUCT_SOURCE_LINK'}
+        [pscustomobject]@{Relative=$rel;File=$file}
+    }
+}
 function Get-Inputs {
     Assert-SkeletonFixedShaders $game
     Assert-SkeletonFixedHost $game $sdk $template
     Assert-DevSkeletonFixedBuildInputs $game
-    $files=@{};foreach($file in Get-ChildItem -LiteralPath $game -File -Recurse -Force){
-        $rel=[IO.Path]::GetRelativePath($game,$file.FullName).Replace('\','/')
-        if($rel -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
-        if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'GAME_PRODUCT_SOURCE_LINK'}
-        $files[$rel]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+    $files=@{};foreach($entry in Get-DevScannedFiles){
+        $files[$entry.Relative]=(Get-FileHash -LiteralPath $entry.File.FullName -Algorithm SHA256).Hash
     };return $files
 }
 function Changed($before,$after){@((@($before.Keys)+@($after.Keys))|Select-Object -Unique|Where-Object {$before[$_] -cne $after[$_]})}
