@@ -463,6 +463,7 @@ try{
             }
             $capture=[IO.Path]::GetFullPath([string]$command.capture);if(Test-Path -LiteralPath $capture){throw 'GAME_DEV_CAPTURE_EXISTS'}
             $view=[string]$command.view;if($view -and $view -cnotmatch '^[a-zA-Z0-9_-]{1,64}$'){throw 'GAME_DEV_VIEW_INVALID'}
+            if($view -and -not [IO.File]::ReadAllText($program).Contains('DevelopmentCaptureView')){throw 'GAME_DEV_VIEW_UNSUPPORTED: regenerate a skeleton with the capture-view hook.'}
             [IO.File]::WriteAllText((Join-Path $script:active.control 'capture-view.txt'),$view)
             $inputClock=[Diagnostics.Stopwatch]::StartNew();$next=Get-Inputs;$changed=@(Changed $accepted $next);$inputClock.Stop()
             if($changed.Count -eq 0 -and $command.command -ceq 'update'){

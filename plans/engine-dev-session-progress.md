@@ -1,5 +1,11 @@
 # 開発 session を既定にする接続：途中経過（2026-11-14）
 
+## 比較検査の準備：SDK 方針と撮影視点
+
+SDK root の厳密に検査する方針 file で、更新時に開発 Build・旧 process 停止・状態なしの冷間起動・撮影を選べるようにした。file が無い場合は従来の差し替えを維持する。skeleton の session 撮影に `-View` を追加し、`SceneDraw.CaptureView` と session 開始時の `-FixedTick` を作者へ渡す。結果には方針と Build・起動・撮影時間を含む。未対応 host では視点を拒否する。
+
+隔離 SDK の完全検査と方針付き検査に成功。作者 post の代表更新で、通常側は同一 PID・保存から結果 1,081.8 ms、冷間側は旧 PID の正常終了後に新 PID・15,922.9 ms（Build 2,971.4、起動 11,452.4、撮影 156.9 ms）。各々1回の試験値であり、比較検査の本測定ではない。失敗原本・負荷・lock は共通 root `artifacts/threejs-hot-reload-check/prep/` を参照。公開 SDK、浜辺、各3回・画像基準の確認は後続。
+
 基点 `origin/engine` `d9efed65`、隔離 worktree `artifacts/worktrees/engine-dev-session`、branch `codex/dev-session-default`。統合・push・公開なし。これは未完了の作業であり、接続段階の受入ではない。
 
 `dev-game.ps1` の単発 start/update/status/stop、任意の保存監視、session 動作中の Build/check 案内、skeleton の直近 120 frame 間隔統計、SDK 入口の文書を実装。隔離 SDK の新しい skeleton で 3 回の C# 更新、固定 Tick 0 の基準画像、compile error の旧版保持を確認。初回の起動が出力ハンドルを保持した失敗と、NativeAOT の vswhere 不在による失敗は原本を保持し、修正後の別試行で確認した。

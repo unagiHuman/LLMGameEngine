@@ -159,6 +159,7 @@ try{
             $command=$line|ConvertFrom-Json
             if($command.command -ceq 'stop'){break}
             if($command.command -cne 'update' -or -not $command.capture){throw 'GAME_DEV_COMMAND: expected update with capture or stop.'}
+            if($command.view){throw 'GAME_DEV_VIEW_UNSUPPORTED: this host has no capture-view hook.'}
             $capture=[IO.Path]::GetFullPath([string]$command.capture);if(Test-Path -LiteralPath $capture){throw 'GAME_DEV_CAPTURE_EXISTS'}
             $nextSource=Get-GameSourceFingerprint $game;$next=Get-DevFingerprints
             $nextLiveOwned=Get-LiveOwnedScene
@@ -167,10 +168,10 @@ try{
                 $buildClock=[Diagnostics.Stopwatch]::StartNew();$built=Build-Game;$buildClock.Stop();$candidate=$built.generation;$product=$built.product
                 $checked=Get-DevFingerprints;if($nextSource -cne (Get-GameSourceFingerprint $game) -or $next.logic -cne $checked.logic -or $next.author -cne $checked.author){throw 'GAME_DEV_INPUT_CHANGED'}
                 $retired=$script:hostProcess.Id;Send-Host 'stop' '' ''
-                $startClock=[Diagnostics.Stopwatch]::StartNew();Start-Host $product $candidate $null
-                $captureClock=[Diagnostics.Stopwatch]::StartNew();$result=Send-Host 'capture' $candidate $capture;$captureClock.Stop();$startClock.Stop()
+                $startClock=[Diagnostics.Stopwatch]::StartNew();Start-Host $product $candidate $null;$startClock.Stop()
+                $captureClock=[Diagnostics.Stopwatch]::StartNew();$result=Send-Host 'capture' $candidate $capture;$captureClock.Stop()
                 $script:generation=$candidate;$source=$nextSource;$fingerprints=$checked;$liveOwned=$nextLiveOwned
-                Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';result=$result;reloadPolicy='cold-restart';retiredPid=$retired;pid=$script:hostProcess.Id;buildMs=$buildClock.Elapsed.TotalMilliseconds;startMs=($startClock.Elapsed.TotalMilliseconds-$captureClock.Elapsed.TotalMilliseconds);captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Depth 12 -Compress));continue
+                Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';result=$result;reloadPolicy='cold-restart';retiredPid=$retired;pid=$script:hostProcess.Id;buildMs=$buildClock.Elapsed.TotalMilliseconds;startMs=$startClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Depth 12 -Compress));continue
             }elseif($next.logic -cne $fingerprints.logic){
                 $changed=@((@($next.files.Keys)+@($fingerprints.files.Keys))|Select-Object -Unique|Where-Object {$next.files[$_] -cne $fingerprints.files[$_]})
                 Write-Host ('GAME_DEV_REBUILD_REQUIRED: changed inputs '+(($changed|Select-Object -First 8) -join ', ')+'; rebuilding and restarting, preserving camera and tick.')

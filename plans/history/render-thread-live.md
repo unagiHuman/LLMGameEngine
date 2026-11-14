@@ -138,3 +138,5 @@ true NoProfile・Camera599変更、old/newの同seq8／600 Capture RGBA一致・
 2026-11-13：[開発用Shader Reload 区切り1途中](../engine-dev-shader-reload-progress.md)。既存経路の時間とCoreCLR準備workerを確認。GPU交換・実Present・Material・SDKの完成条件は未完了。
 
 2026-11-14：[開発用 Shader Reload 区切り2](../engine-dev-shader-reload-progress.md#2026-11-14-区切り2)。状態付き plan・B実窓5回、限定 Material proof の常駐化と透明／texture Material の交換を確認。形状変更時の部分再作成と native NaN の検査不一致は未解決。SDK・NativeAOTの確認状況と条件は専用報告参照。統合・公開なし。
+
+- 2026-11-14：[開発 session の比較準備](../engine-dev-session-progress.md#比較検査の準備sdk-方針と撮影視点)。SDK 方針による冷間起動と撮影視点を試作し、隔離 SDK で代表確認。公開と浜辺の比較確認は専用報告を参照。
