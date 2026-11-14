@@ -33,6 +33,8 @@
 
 session の restore inventory には、指定 path が実際にその inventory の読取 handle に含まれるか確認する開発用照会を追加した。未保持 path と破棄後の inventory は拒否される。この照会だけで NuGet の内容 hash や closure を認証したことにはならない。
 
+開発用 closure 検査部品は lock／assets の依存名・解決版・SHA-512、SDK fixed feed の archive と nuspec、Windows RID と通常 target の一致、inventory の読取 lock、archive と抽出 DLL の SHA-256 を照合する。既存共有依存の異版、native／RID固有 asset、実行可能な build asset、未保持または改変 DLL は拒否する。SDK receipt・project／lock／assets の安定性は呼出側の責任であり、この部品だけで package を live 採用しない。実ゲームへの接続は未実装。
+
 開発用 process は既存の device／driver／予算に結び付けた Vulkan driver pipeline cache をゲームの `.cache/dev-pipeline` に置く。既存の cache identity、size、hash、破損時の拒否と通常生成への fallback はそのままであり、driver が個別 pipeline を再利用したことを保証しない。Release／NativeAOT の通常構築にはこの開発用設定を渡さない。
 
 対応 SDK の標準 skeleton 開発 session は CoreCLR 専用の常駐 MSBuild process を使う。MSBuild の固定 SDK／Target／profile 検査と、session read-lock に結び付く SDK receipt の照合は各候補で実行する。server は候補ごとに project と build cache を再評価し、失敗を返した後も旧 game を保持する。tool を含まない旧 SDK では従来の dotnet Build を使う。server は session 終了時に退役し、通常の Release／NativeAOT 製品へ含めない。
