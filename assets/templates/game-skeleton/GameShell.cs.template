@@ -266,6 +266,7 @@ public sealed class GameShell : IDisposable
         return frame.ToForwardFrameInput() with { Overlay = ui.Layout(width,height).Draw(new UiInteraction()) };
     }
     public void CapturePpm(string path) => CapturePpmWith(Renderer(), path);
+#if DEBUG || SKELETON_DEV
     // The window renderer uses a fixed presentation extent; a separate offscreen
     // owner keeps development captures comparable to the ordinary --capture path.
     public void CaptureDevelopmentPpm(string path)
@@ -278,6 +279,7 @@ public sealed class GameShell : IDisposable
             if (resources.Live != 0 || resources.AllocationBytes != 0) throw new InvalidOperationException("SKELETON_CAPTURE_GPU_RETAINED");
         }
     }
+#endif
     private void CapturePpmWith(ForwardRenderer owner, string path)
     {
         var extent = owner.QueryExtentLimits();
