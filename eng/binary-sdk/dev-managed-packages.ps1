@@ -194,6 +194,7 @@ function New-DevManagedNativeLock($CoreLock,[string]$Directory) {
     if((Get-Item -LiteralPath $oldPath).Length -gt 16777216 -or (([IO.File]::GetAttributes($oldPath) -band [IO.FileAttributes]::ReparsePoint) -ne 0)){throw 'GAME_DEV_PACKAGE_NATIVE_LOCK'}
     $native=Get-Content -LiteralPath $oldPath -Raw|ConvertFrom-Json -AsHashtable
     if($native.version -ne 1 -or $CoreLock.version -ne 1 -or -not $native.dependencies['net10.0'] -or -not $CoreLock.dependencies.'net10.0'){throw 'GAME_DEV_PACKAGE_NATIVE_LOCK'}
+    $original=ConvertTo-Json -InputObject $native -Depth 64 -Compress
     foreach($entry in $CoreLock.dependencies.'net10.0'.PSObject.Properties){
         if($native.dependencies['net10.0'].ContainsKey($entry.Name)){
             $old=$native.dependencies['net10.0'][$entry.Name]
@@ -209,6 +210,7 @@ function New-DevManagedNativeLock($CoreLock,[string]$Directory) {
     & $Dotnet @arguments | Out-Host
     if($LASTEXITCODE -ne 0){throw "GAME_DEV_PACKAGE_NATIVE_LOCKED_RESTORE: exit $LASTEXITCODE; accepted process remains active."}
     if(-not [IO.File]::Exists($path) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -cne $hash){throw 'GAME_DEV_PACKAGE_NATIVE_LOCK_CHANGED'}
+    if((ConvertTo-Json -InputObject $native -Depth 64 -Compress) -ceq $original){return $null}
     return ,[IO.File]::ReadAllBytes($path)
 }
 function New-DevManagedPackageEvidence([object[]]$Declarations,[hashtable]$SharedVersions,[switch]$UpdateNativeLock) {
