@@ -241,6 +241,14 @@ public sealed class GameShell : IDisposable
         if (!ReferenceEquals(renderer, expected)) throw new InvalidOperationException("GAME_DEV_RENDERER_OWNER");
         renderer = next;
     }
+#if SKELETON_DEV
+    public void DevelopmentSetRendererForShaders(ForwardRenderer next)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (renderer is not null) throw new InvalidOperationException("GAME_DEV_RENDERER_OWNER");
+        renderer = next;
+    }
+#endif
 #endif
     public ForwardShaderPaths ShaderPaths()
     {
@@ -257,6 +265,9 @@ public sealed class GameShell : IDisposable
         physics?.Synchronize(); draw.Builder.AddCamera("main", draw.Camera);
         string state = Inspect(), hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(state)));
         var frame = draw.Builder.BuildFrame(new("skeleton", hash, state, hash, hash, checked((int)Tick), 1, 1), "main", shadowEnabled: false);
+#if SKELETON_DEV
+        DevelopmentLastScene = frame;
+#endif
         var lines = new HudLines(); Rules.Hud(lines); string label = lines.ToString();
         if (label.Length == 0) return frame.ToForwardFrameInput();
         int canvasWidth = Math.Min(1000, Math.Max(1, width-32)), canvasHeight = Math.Min(256, Math.Max(1, height-32));
@@ -265,6 +276,9 @@ public sealed class GameShell : IDisposable
         var ui = new UiDocument(); ui.AddImage("hud", UiRectTransform.Fixed(16,16,canvasWidth,canvasHeight), text.GetOrCook(label, advice.Options).Texture);
         return frame.ToForwardFrameInput() with { Overlay = ui.Layout(width,height).Draw(new UiInteraction()) };
     }
+#if SKELETON_DEV
+    public RenderSceneFrame? DevelopmentLastScene { get; private set; }
+#endif
     public void CapturePpm(string path) => CapturePpmWith(Renderer(), path);
 #if DEBUG || SKELETON_DEV
     // The window renderer uses a fixed presentation extent; a separate offscreen

@@ -30,6 +30,11 @@ function Test-DevLogicSource([string]$path) {
     return $path.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -and $path -cne 'SceneDraw.cs' -and
         ($path -cnotin @('Program.cs','GameShell.cs') -or $hostPolicyCapable)
 }
+$shaderFiles=@('AuthorShaders/MaterialModule.cs.txt','AuthorShaders/PostModule.cs.txt')
+$shaderPresent=@($shaderFiles|Where-Object {[IO.File]::Exists((Join-Path $game $_))})
+if($shaderPresent.Count -ne 0 -and $shaderPresent.Count -ne 2){throw 'SHADER_DEV_MODULE_PAIR_REQUIRED: provide both MaterialModule.cs.txt and PostModule.cs.txt.'}
+$shaderEnabled=$shaderPresent.Count -eq 2
+if($shaderEnabled -and -not [IO.File]::ReadAllText($program).Contains('DevelopmentSkeletonShaders')){throw 'SHADER_DEV_HOST_UNSUPPORTED: generate a new skeleton host.'}
 $env:ENGINE_SKELETON_DEV_SESSION_NONCE=$env:ENGINE_BINARY_SDK_RECEIPT_NONCE
 $null=New-Item -ItemType Directory -Path $session
 $script:sequence=0;$script:active=$null;$script:buildServer=$null;$script:presentMode='Fifo';$script:renderWidth=1920;$script:renderHeight=1080;$normalEnd=$false
@@ -245,6 +250,7 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
         $start.Environment['SKELETON_DEV_COMPILER']=Join-Path $tools 'Engine.SkeletonDevelopment.dll'
         $start.Environment['SKELETON_DEV_ADAPTER']=Join-Path $tools 'dev-skeleton-rules.cs'
         $start.Environment['SKELETON_DEV_STANDARD']=Join-Path $template 'GameRules.cs.template'
+        if($shaderEnabled){$start.Environment['SKELETON_DEV_SDK']=$sdk;$start.Environment['SKELETON_DEV_SHADER_WORK']=Join-Path $control 'shader-work'}
     }
     $depsLock=$null
     try{
@@ -450,6 +456,22 @@ try{
                 if($recovered){throw 'GAME_DEV_GENERATION_QUARANTINED: edit the failed source before retrying.'}
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'
                 Write-Host ('GAME_DEV_RESULT '+(@{mode='unchanged';pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);capture=$capture}|ConvertTo-Json -Compress));continue
+            }
+            if($shaderEnabled -and $script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -eq 1 -and $shaderFiles -ccontains $changed[0]){
+                $attemptTier=0;$relative=$changed[0]
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'shader-sha256.txt'),[string]$next[$relative])
+                $applyClock=[Diagnostics.Stopwatch]::StartNew()
+                $kind=if($relative -ceq $shaderFiles[0]){'shader-material'}else{'shader-post'}
+                $result=Send-Host $script:active $kind -AsJson;$applyClock.Stop()
+                if([int]$result.tier -ne 3){
+                    $captureError=$null;$captureMs=$null
+                    if($result.applied){
+                        $accepted=$next;$recovered=$false;$captureClock=[Diagnostics.Stopwatch]::StartNew()
+                        try{[IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture);Send-Host $script:active 'capture'}catch{$captureError=$_.Exception.Message}finally{$captureClock.Stop();$captureMs=$captureClock.Elapsed.TotalMilliseconds}
+                    }
+                    Write-Host ('GAME_DEV_RESULT '+(@{mode='shader';pid=$script:active.process.Id;tier=0;applied=$result.applied;reason=[string]$result.reason;elapsedMs=$result.elapsedMs;applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureMs;shader=$relative;capture=$(if($result.applied -and -not $captureError){$capture}else{$null});captureError=$captureError}|ConvertTo-Json -Depth 8 -Compress));continue
+                }
+                $fallbackReason=[string]$result.reason;Write-Host ('GAME_DEV_TIER3_REQUIRED: '+$fallbackReason)
             }
             $projectRelative=[string]$manifest.gameName+'.csproj'
             if($script:active.hot -and $command.command -ceq 'update' -and $changed -ccontains $projectRelative){

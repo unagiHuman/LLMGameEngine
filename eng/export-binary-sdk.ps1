@@ -392,6 +392,7 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-restore-proof.ps1') 'dev-restore-proof.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-managed-packages.ps1') 'dev-managed-packages.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-skeleton-host.cs') 'tools/skeleton-development/dev-skeleton-host.cs'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-skeleton-shaders.cs') 'tools/skeleton-development/dev-skeleton-shaders.cs'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-skeleton-rules.cs') 'tools/skeleton-development/dev-skeleton-rules.cs'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/package-game.ps1') 'package-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/distribution-product.ps1') 'distribution-product.ps1'
