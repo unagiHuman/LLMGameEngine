@@ -1,3 +1,5 @@
+2026-11-14：[開発 session の接続途中](plans/engine-dev-session-progress.md)。単発制御・保存監視・骨組み C# と frame 統計を確認、Shader／独自 host／B は未接続。
+
 2026-11-14：[開発用 Shader Reload 区切り3](plans/engine-dev-shader-reload-progress.md#2026-11-14-区切り3)。限定された資源寸法変更の私有検査・一括交換とHistory reset、非有限native定数の診断、実窓計測・画像・20交換を確認。一般のnative式と対象外の資源形状は継続、正式受入・統合・公開なし。
 
 2026-11-11：[見た目の部品 区切り1d](plans/engine-visual-parts-stage1d-progress.md)。10秒後の泡History黒化と水平線の暗点を切り分け、公開沿岸部品を調整。近遠画質は未受理。
