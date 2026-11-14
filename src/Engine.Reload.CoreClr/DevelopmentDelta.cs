@@ -48,7 +48,7 @@ public sealed class DevelopmentDelta : IDisposable
 
     /// <summary>Constructs an isolated, immutable set of explicitly hashed managed assemblies.
     /// The caller remains responsible for authenticating the package closure and its inputs.</summary>
-    public static DevelopmentReferenceSet CreateReferenceSet(IEnumerable<string> referencePaths, IReadOnlyDictionary<string, string> isolatedAssemblies)
+    public static DevelopmentReferenceSet CreateReferenceSetWithIsolatedAssemblies(IEnumerable<string> referencePaths, IReadOnlyDictionary<string, string> isolatedAssemblies)
         => new(referencePaths, isolatedAssemblies);
 
     public DevelopmentDelta(string assemblyName, IReadOnlyDictionary<string, string> sources, IEnumerable<string> referencePaths)
