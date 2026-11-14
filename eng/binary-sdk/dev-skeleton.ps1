@@ -577,6 +577,10 @@ try{
                 $fallbackReason=[string]$result.reason
                 Write-Host ('GAME_DEV_TIER3_REQUIRED: '+$fallbackReason)
             }
+            if($script:active.shaderEnabled -and -not $hasCombinedShaders -and @($changed|Where-Object {$shaderFiles -ccontains $_}).Count -gt 1){
+                Write-Host 'SHADER_DEV_MULTIPLE_SHADER_CHANGES: this older host needs a process replacement for combined Shader changes.'
+                $fallbackReason='SHADER_DEV_MULTIPLE_SHADER_CHANGES: older host requires process replacement.'
+            }
             $attemptTier=3
             if(-not $fallbackReason){$fallbackReason=if($forceProcess){'GAME_DEV_FORCE_PROCESS: explicit process replacement'}elseif($command.command -ceq 'reset'){'GAME_DEV_RESET: explicit reset'}elseif(-not $script:active.hot){'GAME_DEV_HOST_IN_PROCESS_UNAVAILABLE'}elseif(@($changed|Where-Object {$shaderFiles -ccontains $_}).Count -and @($changed|Where-Object {Test-DevLogicSource $_}).Count){'GAME_DEV_REBUILD_REQUIRED: simultaneous Shader and C# changes require process replacement; changed inputs '+(($changed|Select-Object -First 8) -join ', ')}else{'GAME_DEV_REBUILD_REQUIRED: changed inputs '+(($changed|Select-Object -First 8) -join ', ')}}
             if($changed.Count){Write-Host ('GAME_DEV_REBUILD_REQUIRED: changed inputs '+(($changed|Select-Object -First 8) -join ', ')+'; building a candidate.')}
