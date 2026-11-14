@@ -79,16 +79,18 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 materialRequest = null; postRequest = null;
                 if (materialPrepared is not null && !materialPrepared.Prepared) return Finish(false, false, "MaterialModule: " + Failure(materialPrepared).Message);
                 if (postPrepared is not null && !postPrepared.Prepared) return Finish(false, false, "PostModule: " + Failure(postPrepared).Message);
-                if (materialPrepared is not null)
-                    materialCandidate = renderer.BeginBackgroundMaterialShader(materialPrepared.Material!, paths, settings, renderer.DevelopmentActivePipelinePaths(), scene, validator);
+                ColorPipelinePlan? candidate = null;
                 if (postPrepared is not null)
                 {
                     // The replacement component requires an initialized finite-output validator.
                     // Poll runs after a presented frame, so this checks the accepted pipeline first.
                     ValidateInitial(renderer);
-                    var candidate = ColorShaderReplacement.CreateCandidate(renderer.ExportColorPipeline(), passId, postPrepared.Color!);
-                    colorCandidate = renderer.BeginBackgroundColorShader(candidate, validator, passId, postPrepared.Color!.Manifest.CacheKey);
+                    candidate = ColorShaderReplacement.CreateCandidate(renderer.ExportColorPipeline(), passId, postPrepared.Color!);
                 }
+                if (materialPrepared is not null)
+                    materialCandidate = renderer.BeginBackgroundMaterialShader(materialPrepared.Material!, paths, settings, renderer.DevelopmentActivePipelinePaths(), scene, validator, candidate);
+                if (postPrepared is not null)
+                    colorCandidate = renderer.BeginBackgroundColorShader(candidate!, validator, passId, postPrepared.Color!.Manifest.CacheKey);
             }
             if (materialCandidate is not null && !materialCandidate.Ready.IsCompleted || colorCandidate is not null && !colorCandidate.Ready.IsCompleted) return null;
             using var materialSource = materialHash is null ? null : new FileStream(materialFile, FileMode.Open, FileAccess.Read, FileShare.Read);

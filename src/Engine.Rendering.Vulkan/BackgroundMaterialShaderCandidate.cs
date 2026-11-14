@@ -136,7 +136,8 @@ public sealed unsafe partial class ForwardRenderer
     }
     /// <summary>Validate an unbound Material in a private renderer and build its owner-device pipelines on a worker.</summary>
     public BackgroundMaterialShaderCandidate BeginBackgroundMaterialShader(MaterialShaderPackage candidate,ForwardShaderPaths paths,
-        RenderPipelineSettings settings,RenderPipelineShaderPaths effects,RenderSceneFrame scene,string finiteValidationShaderPath)
+        RenderPipelineSettings settings,RenderPipelineShaderPaths effects,RenderSceneFrame scene,string finiteValidationShaderPath,
+        ColorPipelinePlan? combinedColor=null)
     {
         Own();ArgumentNullException.ThrowIfNull(candidate);ArgumentNullException.ThrowIfNull(paths);ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(effects);ArgumentNullException.ThrowIfNull(scene);ArgumentException.ThrowIfNullOrWhiteSpace(finiteValidationShaderPath);
@@ -150,6 +151,9 @@ public sealed unsafe partial class ForwardRenderer
             ||SpirvAsset.Read(paths.UiVertex,0).Sha256!=_uiVertex.Sha256||SpirvAsset.Read(paths.UiFragment,4).Sha256!=_uiFragment.Sha256)
             throw new RenderContractException("SHADER_DEV_MATERIAL_INPUT_MISMATCH");
         CompareDevelopmentMaterial(old,candidate);
+        if(combinedColor is not null && (effects.ColorPipeline is null || !ColorShaderReplacement.Compare(effects.ColorPipeline,combinedColor).Compatible))
+            throw new RenderContractException("COLOR_SHADER_REPLACEMENT_DECLARATION_CHANGED");
+        var proofEffects=combinedColor is null?effects:effects with{ColorPipeline=combinedColor};
         if(effects.ColorPipeline?.Composition is not {} composition)throw new RenderContractException("TARGET_DECLARATION_REQUIRED");
         ValidateCompositionFrame(effects.ColorPipeline,scene,composition.SceneId);
         var input=scene.ToForwardFrameInput();ForwardFrameValidation.Validate(input);
@@ -157,7 +161,7 @@ public sealed unsafe partial class ForwardRenderer
         string validator=Path.GetFullPath(finiteValidationShaderPath);
         var vertex=_vertex;var fragment=candidate.Asset("hdr");
         var plan=effects.ColorPipeline;
-        bool residentEligible=BoundedEmissionOnlyChange(old,candidate)&&input.Scene.Materials.All(m=>m.Blend==ForwardMaterialBlend.Opaque)&&plan is not null&&plan.ResourceProfile!=RenderResourceProfile.DeviceBudget
+        bool residentEligible=combinedColor is null&&BoundedEmissionOnlyChange(old,candidate)&&input.Scene.Materials.All(m=>m.Blend==ForwardMaterialBlend.Opaque)&&plan is not null&&plan.ResourceProfile!=RenderResourceProfile.DeviceBudget
             &&plan.Histories.Count==0&&plan.Buffers.Count==0&&plan.Images.Count==0&&!plan.UsesComputeReuse
             &&!plan.UsesComputeGeometry&&!plan.UsesMaterialFields&&!_usesMotion
             &&plan.Passes.All(p=>p.Shader is null&&p.Kind is "bloom" or "tone" or "fxaa" or "copy")
@@ -189,8 +193,8 @@ public sealed unsafe partial class ForwardRenderer
                 ForwardRenderer? proof=null;
                 try
                 {
-                    proof=CreatePipeline(pathSnapshot,settings,effects,gpuPresentation:true);
-                    PipelineCandidateValidation.Validate(proof,effects,input,out _,out _);
+                    proof=CreatePipeline(pathSnapshot,settings,proofEffects,gpuPresentation:true);
+                    PipelineCandidateValidation.Validate(proof,proofEffects,input,out _,out _);
                     proof.ValidatePipelineFiniteOutputs(validator);
                 }
                 finally
