@@ -67,7 +67,7 @@ try{
   }
   if(-not $reused){& pwsh -NoProfile -File (Join-Path $sdk 'verify-game.ps1') -ProductDirectory $product -FullValidationScript $adapter -ReceiptOut $fullReceipt @dotnetArgs;if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_FULL_CHECK_FAILED'}}
   $full=(Get-Content -LiteralPath $latest -Raw).Trim();$validation=Get-Content -LiteralPath (Join-Path $full 'result.json') -Raw|ConvertFrom-Json
-  if(-not $reused -and -not $NoReuse -and (Test-Path -LiteralPath $fullReceipt -PathType Leaf)){
+  if(-not $reused -and -not $NoReuse -and (Test-Path -LiteralPath $fullReceipt -PathType Leaf) -and $null -ne (Get-Content -LiteralPath $fullReceipt -Raw|ConvertFrom-Json).key){
    $record=Get-Content -LiteralPath $fullReceipt -Raw|ConvertFrom-Json;$references=@()
    foreach($cap in $validation.captures){$hash=(Get-FileHash -LiteralPath $cap.image -Algorithm SHA256).Hash.ToLowerInvariant();if($hash -cne $cap.sha256){throw 'DISTRIBUTION_CAPTURE_FAILED: reference changed'};$references+=@{id=$cap.id;file=[IO.Path]::GetFileName($cap.image);sha256=$hash}}
    for($p=$cacheRoot;$p;$p=[IO.Path]::GetDirectoryName($p)){if((Test-Path -LiteralPath $p) -and ([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint)){throw 'DISTRIBUTION_PRODUCT_LINK'}}

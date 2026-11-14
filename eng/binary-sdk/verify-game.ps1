@@ -24,12 +24,13 @@ Confirm-ReleasableShaders
 & pwsh -NoProfile -File $adapter -ProductDirectory $product
 if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_FULL_CHECK_FAILED'}
 Confirm-ReleasableShaders
-if($ReceiptOut -and $keyBefore){
-    $keyAfter=Get-FullValidationKey $product $adapter
-    if($keyAfter -and (ConvertTo-Json -InputObject $keyBefore -Depth 10 -Compress) -ceq (ConvertTo-Json -InputObject $keyAfter -Depth 10 -Compress)){
-        $json=[ordered]@{receiptKind='full-validation-receipt';status='passed';key=$keyAfter}|ConvertTo-Json -Depth 10
-        $stream=[IO.File]::Open($ReceiptOut,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
-        try{$writer=[IO.StreamWriter]::new($stream,[Text.UTF8Encoding]::new($false));try{$writer.Write($json)}finally{$writer.Dispose()}}finally{$stream.Dispose()}
-    }else{Write-Host 'DISTRIBUTION_FULL_CHECK_NOT_REUSED: inputs changed during validation'}
+if($ReceiptOut){
+    $keyAfter=if($keyBefore){Get-FullValidationKey $product $adapter}else{$null}
+    if($keyBefore -and (-not $keyAfter -or (ConvertTo-Json -InputObject $keyBefore -Depth 10 -Compress) -cne (ConvertTo-Json -InputObject $keyAfter -Depth 10 -Compress))){
+        Write-Host 'DISTRIBUTION_FULL_CHECK_NOT_REUSED: inputs changed during validation';$keyAfter=$null
+    }
+    $json=[ordered]@{receiptKind='full-validation-receipt';status='passed';key=$keyAfter}|ConvertTo-Json -Depth 10
+    $stream=[IO.File]::Open($ReceiptOut,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try{$writer=[IO.StreamWriter]::new($stream,[Text.UTF8Encoding]::new($false));try{$writer.Write($json)}finally{$writer.Dispose()}}finally{$stream.Dispose()}
 }
 Write-Output ('Game full verification passed: '+$product)
