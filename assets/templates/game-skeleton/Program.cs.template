@@ -53,6 +53,11 @@ DevelopmentSkeletonHost CreateDevReload()
 using var devReload = CreateDevReload();
 bool devUpdatePending = false, devCollectPending = false;
 Stopwatch? devUpdateClock = null;
+DevelopmentSkeletonHost.Transaction? devPackageTransaction = null;
+DevelopmentSkeletonHost.Preparation? devPackagePreparation = null;
+GameShell? devPackageShell = null;
+long devPackagePresentTicks = 0;
+Stopwatch? devPackageWait = null;
 void WriteDevUpdate(string control, int tier, bool applied, string reason, long presentTicks = 0, bool restored = false)
 {
     using var stream = new MemoryStream();
@@ -210,7 +215,7 @@ window.BeforeClose = () => threaded?.Drain();
 long size = window.SizeRevision; var clock = Stopwatch.StartNew(); double last = clock.Elapsed.TotalSeconds, debt = 0;
 var releaseFrames = new List<double>(); double releaseStart = clock.Elapsed.TotalSeconds, releaseLast = releaseStart;
 #if SKELETON_DEV
-var devInputs = new DevelopmentSkeletonInput(); bool devInputSubmitted = false, devTestGateUsed = false;
+var devInputs = new DevelopmentSkeletonInput(); bool devInputSubmitted = false, devTestGateUsed = false, devPackageCommitGateUsed = false;
 bool developmentInputTransferWaiting = developmentPrewarm;
 using var developmentFocusRelay = developmentPrewarm ? new DevelopmentFocusRelay(window.Handle) : null;
 if (devControl is not null) File.WriteAllText(Path.Combine(devControl, "window-handle.txt"), ((long)window.Handle).ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -257,6 +262,13 @@ void WaitDevelopmentTestGate()
     devTestGateUsed = true; File.WriteAllText(gate + ".ready", "ready"); var wait = Stopwatch.StartNew();
     while (!File.Exists(gate + ".release")) { if (wait.Elapsed.TotalSeconds > 10) throw new InvalidOperationException("GAME_DEV_TEST_GATE_TIMEOUT"); Thread.Sleep(1); }
 }
+void WaitDevelopmentPackageCommitTestGate()
+{
+    string? gate = Environment.GetEnvironmentVariable("SKELETON_DEV_PACKAGE_COMMIT_GATE");
+    if (gate is null || devPackageCommitGateUsed) return;
+    devPackageCommitGateUsed = true; File.WriteAllText(gate + ".ready", "ready"); var wait = Stopwatch.StartNew();
+    while (!File.Exists(gate + ".release")) { if (wait.Elapsed.TotalSeconds > 10) throw new InvalidOperationException("GAME_DEV_TEST_GATE_TIMEOUT"); Thread.Sleep(1); }
+}
 #endif
 
 try
@@ -266,6 +278,13 @@ while (window.IsOpen)
 #if SKELETON_DEV
     try
     {
+    if (devPackageTransaction is not null && devPackageWait!.Elapsed.TotalSeconds > 90)
+    {
+        devReload.Rollback(devPackageTransaction, game); devPackageShell!.Dispose();
+        devPackageTransaction = null; devPackagePreparation = null; devPackageShell = null; devPackageWait = null;
+        devPaused = false; debt = 0; last = clock.Elapsed.TotalSeconds;
+        File.WriteAllText(Path.Combine(devControl!, "recovery.json"), "{\"restored\":true,\"reason\":\"GAME_DEV_PACKAGE_COMMIT_TIMEOUT\"}");
+    }
 #endif
     // Retire an older frame before sampling fresh input when the two-slot queue is full.
     threaded?.WaitForFrameSlot();
@@ -302,10 +321,28 @@ while (window.IsOpen)
                     case "update-packages":
                         if (devPaused || devUpdatePending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
                         string packagePath = Path.Combine(devControl,"package-assemblies.json");
-                        if (new FileInfo(packagePath).Length > 1_048_576) throw new InvalidOperationException("GAME_DEV_PACKAGE_INPUT_SIZE");
+                        string packageInputs = Path.Combine(devControl,"package-inputs.json");
+                        if (new FileInfo(packagePath).Length > 1_048_576 || new FileInfo(packageInputs).Length > 1_048_576) throw new InvalidOperationException("GAME_DEV_PACKAGE_INPUT_SIZE");
                         devUpdateClock = Stopwatch.StartNew();
-                        devReload.BeginPackageUpdate(File.ReadAllText(Path.Combine(devControl,"sources-sha256.json")), File.ReadAllText(packagePath)); devUpdatePending = true;
+                        devReload.BeginPackageUpdate(File.ReadAllText(Path.Combine(devControl,"sources-sha256.json")), File.ReadAllText(packagePath), File.ReadAllText(packageInputs)); devUpdatePending = true;
                         answer = null; break;
+                    case "package-commit":
+                    case "package-abort":
+                        if (devPackageTransaction is null || devPackagePreparation is null || devPackageShell is null) throw new InvalidOperationException("GAME_DEV_PACKAGE_TRANSACTION_MISSING");
+                        bool packageApplied = false; string packageReason = devPackagePreparation.Reason;
+                        try
+                        {
+                            if (command == "package-commit") { WaitDevelopmentPackageCommitTestGate(); devReload.Complete(devPackageTransaction); packageApplied = true; }
+                            else { devReload.Rollback(devPackageTransaction, game); packageReason = "GAME_DEV_PACKAGE_ABORTED"; }
+                        }
+                        catch (Exception e)
+                        {
+                            if (devPackageTransaction.Finished) throw;
+                            devReload.Rollback(devPackageTransaction, game); packageReason = e.GetType().Name + ": " + e.Message;
+                        }
+                        devPackageShell.Dispose(); devPackageTransaction = null; devPackagePreparation = null; devPackageShell = null; devPackageWait = null;
+                        devPaused = false; debt = 0; last = clock.Elapsed.TotalSeconds;
+                        WriteDevUpdate(devControl, 2, packageApplied, packageReason, packageApplied ? devPackagePresentTicks : 0); answer = null; break;
                     case "input-inspect": WriteDevelopmentInput(devControl); answer="OK"; break;
                     case "input-export":
                         if (!devPaused) throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_NOT_PAUSED");
@@ -578,8 +615,22 @@ while (window.IsOpen)
         }
         if (transaction is not null)
         {
-            devReload.Complete(transaction); candidateShell!.Dispose();
-            WriteDevUpdate(devControl!, prepared!.Tier, true, prepared.Reason, candidatePresentTicks);
+            if (prepared!.InputHashes is not null)
+            {
+                devPackageTransaction = transaction; devPackagePreparation = prepared; devPackageShell = candidateShell;
+                devPackagePresentTicks = candidatePresentTicks; devPackageWait = Stopwatch.StartNew(); devPaused = true; transaction = null; candidateShell = null;
+                WriteDevUpdate(devControl!, 2, false, "GAME_DEV_PACKAGE_PREPARED", candidatePresentTicks);
+            }
+            try { if (transaction is not null) devReload.Complete(transaction); }
+            catch (Exception e)
+            {
+                if (transaction!.Finished) throw;
+                devReload.Rollback(transaction, game);
+                candidateShell?.Dispose();
+                WriteDevUpdate(devControl!, prepared!.Tier, false, e.GetType().Name + ": " + e.Message);
+                transaction = null;
+            }
+            if (transaction is not null) { candidateShell!.Dispose(); WriteDevUpdate(devControl!, prepared!.Tier, true, prepared.Reason, candidatePresentTicks); }
         }
         if (deltaApplied)
         {
