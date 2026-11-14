@@ -41,11 +41,12 @@ try{
  [ordered]@{productDirectory=$product;productSha256=$identity.sha256;templateId=$manifest.templateId;executable=$exe;declarationPath=$Declaration;declarationSha256=$declarationHash;hook=$Hook;hookSha256=$hookHash;inputPath=$inputPath;inputSha256=$inputHash;evidenceDirectory=$evidence;latestPath=$latest}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $context -Encoding utf8
  $old=$env:ENGINE_STANDARD_RELEASE_CONTEXT;$env:ENGINE_STANDARD_RELEASE_CONTEXT=$context
  try{
-  $result.stage='validation';& pwsh -NoProfile -File (Join-Path $sdk 'verify-game.ps1') -ProductDirectory $product -FullValidationScript (Join-Path $sdk 'standard-release-full.ps1') @dotnetArgs;if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_FULL_CHECK_FAILED'}
+  $fullReceipt=Join-Path $output 'full-validation-receipt.json'
+  $result.stage='validation';& pwsh -NoProfile -File (Join-Path $sdk 'verify-game.ps1') -ProductDirectory $product -FullValidationScript (Join-Path $sdk 'standard-release-full.ps1') -ReceiptOut $fullReceipt @dotnetArgs;if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_FULL_CHECK_FAILED'}
   $full=(Get-Content -LiteralPath $latest -Raw).Trim();$validation=Get-Content -LiteralPath (Join-Path $full 'result.json') -Raw|ConvertFrom-Json
   $receipt=Join-Path $output 'distribution-validation.json';[ordered]@{receiptKind='distribution-validation';distributionValidated=$true;status='passed';productDirectory=$product;productSha256=$identity.sha256;productHashAlgorithm=$identity.algorithm;productFiles=$identity.files;scope=$result.scope;validation=$validation}|ConvertTo-Json -Depth 30|Set-Content -LiteralPath $receipt -Encoding utf8
   $result.receipt=$receipt;Mark 'validation';$result.stage='package';$zip=Join-Path $output ($manifest.gameName+'.zip')
-  & pwsh -NoProfile -File (Join-Path $sdk 'package-game.ps1') -ProductDirectory $product -Receipt $receipt -OutputZip $zip -FullValidationScript (Join-Path $sdk 'standard-release-full.ps1') -PackageVerificationScript (Join-Path $sdk 'standard-release-package.ps1') @dotnetArgs;if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_PACKAGE_CHECK_FAILED'}
+  & pwsh -NoProfile -File (Join-Path $sdk 'package-game.ps1') -ProductDirectory $product -Receipt $receipt -OutputZip $zip -FullValidationScript (Join-Path $sdk 'standard-release-full.ps1') -PackageVerificationScript (Join-Path $sdk 'standard-release-package.ps1') -FullValidationReceipt $fullReceipt @dotnetArgs;if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_PACKAGE_CHECK_FAILED'}
   $result.archive=$zip;Mark 'package';$result.status='passed';$result.stage='completed'
  }finally{$env:ENGINE_STANDARD_RELEASE_CONTEXT=$old}
 }catch{$result.diagnostic=$_.Exception.Message;[Console]::Error.WriteLine($_.Exception.Message)}finally{$env:DOTNET_ROOT=$oldDotnetRoot;$env:PATH=$oldPath}
