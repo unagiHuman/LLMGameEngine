@@ -255,7 +255,7 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
     $shaderEnabled=Test-DevShaderModules
     if($shaderEnabled -and -not $hot){throw 'SHADER_DEV_HOST_UNSUPPORTED: author modules require the development host.'}
     $control=New-DevPath 'control';$output=New-DevPath 'run';$null=New-Item -ItemType Directory -Path $control
-    $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$Dotnet;$start.UseShellExecute=$false;$start.WorkingDirectory=$product
+    $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$Dotnet;$start.UseShellExecute=$false;$start.WorkingDirectory=$product;$start.RedirectStandardError=$true
     $start.Environment['SKELETON_DEV_PIPELINE_CACHE']=Join-Path $game '.cache/dev-pipeline'
     if($prewarm){if(-not $hot){throw 'GAME_DEV_PREWARM_REQUIRES_HOT_HOST'};$start.Environment['SKELETON_DEV_PREWARM']='1'}
     $tick=if($null -eq $FixedTick){'-1'}else{$FixedTick.ToString()}
@@ -272,7 +272,7 @@ function Start-Candidate([string]$product,[string]$state,[bool]$hot=$false,[bool
     try{
         if($hot){$depsPath=Join-Path $product ($manifest.gameName+'.deps.json');$depsLock=[IO.File]::Open($depsPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)}
         $timing=[Diagnostics.Stopwatch]::GetTimestamp();$process=[Diagnostics.Process]::Start($start);Write-DevTiming 'start-process' $timing
-        return @{process=$process;control=$control;output=$output;product=$product;hot=$hot;shaderEnabled=$shaderEnabled;depsLock=$depsLock}
+        return @{process=$process;control=$control;output=$output;product=$product;hot=$hot;shaderEnabled=$shaderEnabled;depsLock=$depsLock;stderr=$process.StandardError.ReadToEndAsync()}
     }catch{if($depsLock){$depsLock.Dispose()};throw}
 }
 function Wait-Prepared($hostInfo){
@@ -333,6 +333,8 @@ function Stop-Host($hostInfo){
             try{Send-Host $hostInfo 'stop'}catch{Write-Warning $_.Exception.Message}
             if(-not $hostInfo.process.WaitForExit(30000)){$hostInfo.process.Kill();$hostInfo.process.WaitForExit()}
         }
+        $stderr=$hostInfo.stderr.GetAwaiter().GetResult()
+        [IO.File]::WriteAllText((Join-Path $hostInfo.control 'stderr.txt'),$stderr)
     }finally{if($hostInfo.depsLock){$hostInfo.depsLock.Dispose();$hostInfo.depsLock=$null}}
 }
 function Wait-HandoffTestGate {
@@ -623,6 +625,7 @@ try{
             Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';tier=3;applied=$true;reason=$fallbackReason;pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);retiredPid=$old.process.Id;retiredExitCode=$old.process.ExitCode;capture=$capture;buildMs=$buildClock.Elapsed.TotalMilliseconds;startMs=$startClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Compress))
         }catch{
             if($packagePrepared -and $script:active -and -not $script:active.process.HasExited){try{$null=Send-Host $script:active 'package-abort' -AsJson}catch{Write-Warning $_.Exception.Message};$packagePrepared=$false}
+            $message=$_.Exception.Message
             if($candidate){
                 if($candidateWasShown -and -not $candidate.process.HasExited -and $script:active -and -not $script:active.process.HasExited){
                     try{
@@ -632,9 +635,11 @@ try{
                     }catch{Write-Warning $_.Exception.Message}
                 }
                 Stop-Host $candidate
+                $stderrPath=Join-Path $candidate.control 'stderr.txt'
+                $stderr=[IO.File]::ReadAllText($stderrPath)
+                if($stderr){$message+='; candidate stderr: '+(($stderr -split "`r?`n" | Select-Object -First 8) -join ' | ')+"; full stderr: $stderrPath"}
             }
             if($paused -and $script:active -and -not $script:active.process.HasExited){try{Send-Host $script:active 'resume'}catch{Write-Warning $_.Exception.Message}}
-            $message=$_.Exception.Message
             if($message -match 'GAME_DEV_STATE_INCOMPATIBLE'){$message+='; send {"command":"reset","capture":"absolute.ppm"} to start explicitly from initial state.'}
             Write-Host ('GAME_DEV_RESULT '+(@{mode='rejected';tier=$attemptTier;applied=$false;reason=$message;fallbackReason=$fallbackReason;elapsedMs=$attemptClock.Elapsed.TotalMilliseconds;pid=$(if($script:active){$script:active.process.Id}else{$null})}|ConvertTo-Json -Compress))
         }finally{Close-DevManagedPackageEvidence $packageEvidence}
