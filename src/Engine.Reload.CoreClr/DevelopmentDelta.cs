@@ -46,6 +46,11 @@ public sealed class DevelopmentDelta : IDisposable
 
     public static DevelopmentReferenceSet CreateReferenceSet(IEnumerable<string> referencePaths) => new(referencePaths);
 
+    /// <summary>Constructs an isolated, immutable set of explicitly hashed managed assemblies.
+    /// The caller remains responsible for authenticating the package closure and its inputs.</summary>
+    public static DevelopmentReferenceSet CreateReferenceSet(IEnumerable<string> referencePaths, IReadOnlyDictionary<string, string> isolatedAssemblies)
+        => new(referencePaths, isolatedAssemblies);
+
     public DevelopmentDelta(string assemblyName, IReadOnlyDictionary<string, string> sources, IEnumerable<string> referencePaths)
         : this(assemblyName, sources, CreateReferenceSet(referencePaths)) { }
 
@@ -66,7 +71,7 @@ public sealed class DevelopmentDelta : IDisposable
         var emitted = compilation.Emit(pe, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb, pdbFilePath: assemblyName + ".pdb"));
         if (!emitted.Success) throw new InvalidOperationException("GAME_DEV_BASELINE_COMPILE: " + string.Join("; ", emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
         byte[] image = pe.ToArray(), symbols = pdb.ToArray();
-        context = new AssemblyLoadContext("dev-rules-" + Guid.NewGuid().ToString("N"), isCollectible: true);
+        context = referenceSet.CreateContext();
         ContextWeakReference = new WeakReference(context, trackResurrection: true);
         using (var p = new MemoryStream(image, false)) using (var d = new MemoryStream(symbols, false)) assembly = context.LoadFromStream(p, d);
         metadata = ModuleMetadata.CreateFromImage(image);
@@ -266,13 +271,58 @@ public sealed class DevelopmentDelta : IDisposable
 public sealed class DevelopmentReferenceSet
 {
     internal readonly MetadataReference[] References;
+    private readonly Dictionary<string, (AssemblyName Name, byte[] Image)> isolated = new(StringComparer.OrdinalIgnoreCase);
     private readonly object syntaxGate = new();
     private readonly Dictionary<string, (string Source, SyntaxTree Tree)> fixedTrees = new(StringComparer.Ordinal);
     private readonly Dictionary<string, WeakReference<SyntaxTree>> gameTrees = new(StringComparer.Ordinal);
     internal DevelopmentReferenceSet(IEnumerable<string> referencePaths)
+        : this(referencePaths, new Dictionary<string, string>()) { }
+
+    internal DevelopmentReferenceSet(IEnumerable<string> referencePaths, IReadOnlyDictionary<string, string> isolatedAssemblies)
     {
         ArgumentNullException.ThrowIfNull(referencePaths);
-        References = referencePaths.Distinct(StringComparer.OrdinalIgnoreCase).Select(path => MetadataReference.CreateFromFile(path)).ToArray();
+        ArgumentNullException.ThrowIfNull(isolatedAssemblies);
+        var paths = referencePaths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (isolatedAssemblies.Count != 0)
+            foreach (var path in paths) { var name = AssemblyName.GetAssemblyName(path); if (name.Name is not null) existing.Add(name.Name); }
+        var references = paths.Select(path => MetadataReference.CreateFromFile(path)).ToList();
+        foreach (var (path, expectedHash) in isolatedAssemblies)
+        {
+            if (expectedHash is null || expectedHash.Length != 64 || expectedHash.Any(c => !Uri.IsHexDigit(c))) throw new ArgumentException("GAME_DEV_PACKAGE_HASH");
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (file.Length is <= 0 or > int.MaxValue) throw new ArgumentException("GAME_DEV_PACKAGE_SIZE");
+            byte[] image = new byte[checked((int)file.Length)]; file.ReadExactly(image);
+            if (!StringComparer.OrdinalIgnoreCase.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image)), expectedHash)) throw new ArgumentException("GAME_DEV_PACKAGE_HASH");
+            var name = AssemblyName.GetAssemblyName(path);
+            if (name.Name is null || existing.Contains(name.Name) || isolated.ContainsKey(name.Name)) throw new ArgumentException("GAME_DEV_PACKAGE_IDENTITY");
+            using (var stream = new MemoryStream(image, writable: false)) using (var pe = new PEReader(stream))
+            {
+                if (!pe.HasMetadata || pe.PEHeaders.CorHeader is null || (pe.PEHeaders.CorHeader.Flags & CorFlags.ILOnly) == 0) throw new ArgumentException("GAME_DEV_PACKAGE_NOT_MANAGED");
+                var metadata = pe.GetMetadataReader();
+                foreach (var method in metadata.MethodDefinitions)
+                    if ((metadata.GetMethodDefinition(method).Attributes & MethodAttributes.PinvokeImpl) != 0) throw new ArgumentException("GAME_DEV_PACKAGE_NATIVE_IMPORT");
+            }
+            isolated.Add(name.Name, (name, image));
+            references.Add(MetadataReference.CreateFromImage(System.Collections.Immutable.ImmutableArray.CreateRange(image)));
+        }
+        References = references.ToArray();
+    }
+
+    internal AssemblyLoadContext CreateContext() => isolated.Count == 0
+        ? new AssemblyLoadContext("dev-rules-" + Guid.NewGuid().ToString("N"), isCollectible: true)
+        : new IsolatedPackageContext(isolated);
+
+    private sealed class IsolatedPackageContext(Dictionary<string, (AssemblyName Name, byte[] Image)> packages)
+        : AssemblyLoadContext("dev-rules-packages-" + Guid.NewGuid().ToString("N"), isCollectible: true)
+    {
+        protected override Assembly? Load(AssemblyName requested)
+        {
+            if (requested.Name is null || !packages.TryGetValue(requested.Name, out var package)) return null;
+            if (!StringComparer.OrdinalIgnoreCase.Equals(requested.FullName, package.Name.FullName)) throw new FileLoadException("GAME_DEV_PACKAGE_IDENTITY: " + requested.FullName);
+            using var stream = new MemoryStream(package.Image, writable: false);
+            return LoadFromStream(stream);
+        }
     }
 
     internal SyntaxTree ParseSource(string path, string source)
