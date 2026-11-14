@@ -88,6 +88,17 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         bool profileInitialization=false, string? pipelineCacheDirectory=null) =>
         new(paths,null,null,null,gpuPresentation,profileInitialization,pipelineCacheDirectory);
 
+    /// <summary>Create the default Forward renderer at an explicitly scaled presentation extent.
+    /// The existing default constructor remains fixed at 1920x1080. The scaled extent uses the
+    /// same 960..1920 by 540..1080, 16:9 limits as the existing presentation-upscale profile.</summary>
+    public static ForwardRenderer CreateScaledDefaultPresentation(ForwardShaderPaths paths, int width, int height,
+        bool profileInitialization=false, string? pipelineCacheDirectory=null)
+    {
+        if(width is <960 or >1920 || height is <540 or >1080 || Math.Abs((long)width*1080-(long)height*1920)>1920)
+            throw new RenderContractException("GPU_PRESENT_RENDER_EXTENT", "render axes must be 960..1920 by 540..1080 and match 16:9 within one pixel");
+        return new(paths,null,null,null,true,profileInitialization,pipelineCacheDirectory,null,(width,height));
+    }
+
     /// <summary>Create an explicit pipeline renderer. Both settings and pipelinePaths are required;
     /// the existing constructor remains available for compatibility.</summary>
     public static ForwardRenderer CreatePipeline(ForwardShaderPaths paths, RenderPipelineSettings settings,
@@ -127,6 +138,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     public ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model=null,bool gpuPresentation=false,bool profileInitialization=false,string? pipelineCacheDirectory=null)
         : this(paths,settings,pipelinePaths,model,gpuPresentation,profileInitialization,pipelineCacheDirectory,null) { }
     internal ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,string? gpuFrameTimingDirectory)
+        : this(paths,settings,pipelinePaths,model,gpuPresentation,profileInitialization,pipelineCacheDirectory,gpuFrameTimingDirectory,null) { }
+    private ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,string? gpuFrameTimingDirectory,(int Width,int Height)? presentationExtent)
     {
         _gpuFrameTimingDirectory = string.IsNullOrWhiteSpace(gpuFrameTimingDirectory)
             ? GpuFrameTimingEnvironment() : Path.GetFullPath(gpuFrameTimingDirectory);
@@ -150,7 +163,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         {
             if(model is not null)throw new RenderContractException("GPU_PRESENT_NEURAL_UNSUPPORTED");
             if(settings is not null)(settings with{RenderWidth=256,RenderHeight=256,OutputWidth=256,OutputHeight=256}).Validate();
-            _renderWidth=1920;_renderHeight=1080;
+            _renderWidth=(uint)(presentationExtent?.Width??1920);_renderHeight=(uint)(presentationExtent?.Height??1080);
             if(pipelinePaths?.PresentationUpscale is {} upscale)
             {
                 if(!Enum.IsDefined(upscale))throw new RenderContractException("GPU_PRESENT_UPSCALE_MODE");

@@ -109,6 +109,13 @@ function Get-EngineCliInputGraph([string]$Root,[string]$Project,[string]$Dotnet,
                 [string]$taskGuardErrors[1].Condition -ceq "'`$(NETCoreSdkVersion)' != '10.0.401'" -and
                 [string]$taskGuardErrors[1].Text -ceq 'Use fixed SDK 10.0.401 with bundled Roslyn.'
             if($taskKnownReloadGuard){continue}
+            $taskKnownSkeletonGuard=$taskPath -ieq (Join-Path $taskRoot 'src/Engine.SkeletonDevelopment/Engine.SkeletonDevelopment.csproj') -and
+                $taskTarget.Attributes.Count -eq 2 -and [string]$taskTarget.Name -ceq 'RejectUnsupportedBuild' -and
+                [string]$taskTarget.BeforeTargets -ceq 'PrepareForBuild' -and $taskTarget.ChildNodes.Count -eq 1 -and
+                $taskGuardErrors.Count -eq 1 -and $taskGuardErrors[0].Attributes.Count -eq 2 -and $taskGuardErrors[0].ChildNodes.Count -eq 0 -and
+                [string]$taskGuardErrors[0].Condition -ceq "'`$(PublishAot)' == 'true' or '`$(NETCoreSdkVersion)' != '10.0.401'" -and
+                [string]$taskGuardErrors[0].Text -ceq 'Skeleton development requires CoreCLR and fixed SDK 10.0.401.'
+            if($taskKnownSkeletonGuard){continue}
             $taskGuardConditions=@('!Exists(''$(_LockedWindowsSdkRoot)/um/x64/AdvAPI32.Lib'')', '!Exists(''$(_LockedWindowsSdkRoot)/um/x64/AdvAPI32.Lib'') or !Exists(''$(_LockedWindowsSdkRoot)/ucrt/x64/ucrt.lib'')')
             # Only the fixed Windows SDK prerequisite guard is known; even an Error
             # task can read an arbitrary external Exists() input and affect acceptance.
@@ -138,8 +145,33 @@ function Get-EngineCliInputGraph([string]$Root,[string]$Project,[string]$Dotnet,
         foreach($taskHint in $taskXml.SelectNodes('//Reference/HintPath')){
             $taskHintPath=[string]$taskHint.InnerText
             if($taskHintPath -cin @('$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll','$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll')){continue}
+            if($taskPath -ieq (Join-Path $taskRoot 'src/Engine.SkeletonBuildServer/Engine.SkeletonBuildServer.csproj') -and $taskHintPath -cin @('$(MSBuildSDKsPath)/../Microsoft.Build.dll','$(MSBuildSDKsPath)/../Microsoft.Build.Framework.dll','$(MSBuildSDKsPath)/../Microsoft.Build.Utilities.Core.dll')){
+                # The development build server references only these explicit SDK files.
+                # Hash each actual binary as an input rather than trusting the version name.
+                $taskPinnedSdk=(Get-Content -LiteralPath (Join-Path $taskRoot 'global.json') -Raw | ConvertFrom-Json).sdk.version
+                $taskResolvedSdkFile=Join-Path ([IO.Path]::GetDirectoryName($Dotnet)) ('sdk/'+$taskPinnedSdk+'/'+[IO.Path]::GetFileName($taskHintPath))
+                if(-not(Test-Path -LiteralPath $taskResolvedSdkFile -PathType Leaf)){throw 'BUILD_CACHE_UNSUPPORTED: pinned MSBuild reference missing.'}
+                $null=$taskFiles.Add([IO.Path]::GetFullPath($taskResolvedSdkFile));continue
+            }
             if($taskHintPath -match '\$\(|[?*;]'){throw 'BUILD_CACHE_UNSUPPORTED: unresolved reference input.'}
             $null=$taskFiles.Add([IO.Path]::GetFullPath($(if([IO.Path]::IsPathRooted($taskHintPath)){$taskHintPath}else{Join-Path $taskDirectory $taskHintPath})))
+        }
+        if($taskPath -ieq (Join-Path $taskRoot 'src/Engine.SkeletonBuildServer/Engine.SkeletonBuildServer.csproj')){
+            # ResolveAssemblyReference copies SDK dependencies and satellite resources
+            # alongside this tool. Include their complete eligible SDK input set in the key.
+            $taskPinnedSdk=(Get-Content -LiteralPath (Join-Path $taskRoot 'global.json') -Raw | ConvertFrom-Json).sdk.version
+            $taskSdkDirectory=Join-Path ([IO.Path]::GetDirectoryName($Dotnet)) ('sdk/'+$taskPinnedSdk)
+            foreach($taskSdkBinary in Get-ChildItem -LiteralPath $taskSdkDirectory -File -Filter '*.dll'){
+                if($taskSdkBinary.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'BUILD_CACHE_UNSUPPORTED: redirected MSBuild binary.'}
+                $null=$taskFiles.Add($taskSdkBinary.FullName)
+            }
+            foreach($taskSdkSubdirectory in Get-ChildItem -LiteralPath $taskSdkDirectory -Directory){
+                if($taskSdkSubdirectory.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'BUILD_CACHE_UNSUPPORTED: redirected MSBuild resource directory.'}
+                foreach($taskSdkResource in Get-ChildItem -LiteralPath $taskSdkSubdirectory.FullName -File -Filter '*.resources.dll'){
+                    if($taskSdkResource.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'BUILD_CACHE_UNSUPPORTED: redirected MSBuild resource.'}
+                    $null=$taskFiles.Add($taskSdkResource.FullName)
+                }
+            }
         }
         $taskParent=$taskDirectory
         while($taskParent){

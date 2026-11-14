@@ -6,6 +6,10 @@
     <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll</HintPath><Private>true</Private></Reference>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>CompilerSdkVersion</_Parameter1><_Parameter2>$(NETCoreSdkVersion)</_Parameter2></AssemblyAttribute>
   </ItemGroup>
+  <!-- Skeleton hot reload is built only by Engine.SkeletonDevelopment. -->
+  <ItemGroup>
+    <Compile Remove="DevelopmentDelta.cs;DevelopmentAssemblyCandidate.cs;SkeletonDevelopmentSafety.cs" />
+  </ItemGroup>
   <Target Name="RejectUnsupportedBuild" BeforeTargets="PrepareForBuild">
     <Error Condition="'$(PublishAot)' == 'true'" Text="Engine.Reload.CoreClr requires CoreCLR. NativeAOT uses actual rebuilt Runner restart." />
     <Error Condition="'$(NETCoreSdkVersion)' != '10.0.401'" Text="Use fixed SDK 10.0.401 with bundled Roslyn." />

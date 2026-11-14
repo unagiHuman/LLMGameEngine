@@ -15,11 +15,51 @@ using Engine.Rendering.Vulkan;
 public readonly record struct Input(int MoveX, int MoveZ, bool Primary, bool Reset,
     bool PrimaryPressed = false, bool ResetPressed = false, int PointerX = 0, int PointerY = 0,
     bool PointerHeld = false, bool PointerPressed = false);
+#if SKELETON_DEV
+// This contract is compiled only into a development host. The author assembly
+// owns its concrete StateData and serializes it independently of the host.
+public interface ISkeletonDevelopmentRules
+{
+    PrimitiveScene? Physics { get; set; }
+    void Step(in Input input);
+    void Describe(SceneDraw draw);
+    void Hud(HudLines hud);
+    void Inspect(JsonFields fields);
+    PrimitiveScene CreatePhysics();
+    JsonElement SaveState();
+    void LoadState(JsonElement state);
+}
+public interface ISkeletonDevelopmentHostPolicy
+{
+    Input Accumulate(Input pending, Input input);
+    Input Edges(Input previous, Input input);
+    Input MapInput(Input input);
+}
+#endif
+#if !SKELETON_DEV
+// SKELETON_HOT_SHELL_BEGIN
+public static class SkeletonShellPolicy
+{
+    public static Input Accumulate(Input pending, Input input) => input with {
+        PrimaryPressed = pending.PrimaryPressed || input.PrimaryPressed,
+        ResetPressed = pending.ResetPressed || input.ResetPressed,
+        PointerPressed = pending.PointerPressed || input.PointerPressed };
+    public static Input Edges(Input previous, Input input) => input with {
+        PrimaryPressed = input.PrimaryPressed || input.Primary && !previous.Primary,
+        ResetPressed = input.ResetPressed || input.Reset && !previous.Reset,
+        PointerPressed = input.PointerPressed || input.PointerHeld && !previous.PointerHeld };
+}
+// SKELETON_HOT_SHELL_END
+#endif
 public sealed class SkeletonState
 {
     public int Version { get; set; } = 1;
     public long Tick { get; set; }
+#if SKELETON_DEV
+    public JsonElement Rules { get; set; }
+#else
     public GameRules.StateData Rules { get; set; } = new();
+#endif
     public Input Previous { get; set; }
     public Input Pending { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -33,7 +73,13 @@ public partial class SkeletonJson : JsonSerializerContext { }
 public sealed class GameShell : IDisposable
 {
     public static bool PhysicsEnabled => false; // new-game -Physics replaces this exact declaration.
+#if SKELETON_DEV
+    public static Func<ISkeletonDevelopmentRules>? DevelopmentFactory { get; set; }
+    private Func<ISkeletonDevelopmentRules> rulesFactory;
+    public ISkeletonDevelopmentRules Rules { get; private set; }
+#else
     public GameRules Rules { get; } = new();
+#endif
     public long Tick { get; private set; }
     private Input previous;
     public Input Pending { get; private set; }
@@ -44,6 +90,10 @@ public sealed class GameShell : IDisposable
     public static GameShell Create(string? shaders = null) => new(shaders);
     public GameShell(string? shaders = null)
     {
+#if SKELETON_DEV
+        rulesFactory = DevelopmentFactory ?? throw new InvalidOperationException("GAME_DEV_RULES_FACTORY_MISSING");
+        Rules = rulesFactory();
+#endif
         this.shaders = shaders;
         if (PhysicsEnabled) Rules.Physics = PreparePhysics();
     }
@@ -55,10 +105,12 @@ public sealed class GameShell : IDisposable
         return candidate;
     }
     // Queue on every window snapshot; edges survive frames with no fixed update and checkpoints.
-    public void QueueInput(in Input input) => Pending = input with {
-        PrimaryPressed = Pending.PrimaryPressed || input.PrimaryPressed,
-        ResetPressed = Pending.ResetPressed || input.ResetPressed,
-        PointerPressed = Pending.PointerPressed || input.PointerPressed };
+    public void QueueInput(in Input input) => Pending =
+#if SKELETON_DEV
+        ((ISkeletonDevelopmentHostPolicy)Rules).Accumulate(Pending, input);
+#else
+        SkeletonShellPolicy.Accumulate(Pending, input);
+#endif
     public void StepQueued()
     {
         Step(Pending); Pending = Pending with { PrimaryPressed = false, ResetPressed = false, PointerPressed = false };
@@ -67,9 +119,11 @@ public sealed class GameShell : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (input.MoveX is < -1 or > 1 || input.MoveZ is < -1 or > 1) throw new ArgumentException("SKELETON_INPUT_AXIS", nameof(input));
-        var edged = input with { PrimaryPressed = input.PrimaryPressed || input.Primary && !previous.Primary,
-            ResetPressed = input.ResetPressed || input.Reset && !previous.Reset,
-            PointerPressed = input.PointerPressed || input.PointerHeld && !previous.PointerHeld };
+#if SKELETON_DEV
+        var edged = ((ISkeletonDevelopmentHostPolicy)Rules).Edges(previous, input);
+#else
+        var edged = SkeletonShellPolicy.Edges(previous, input);
+#endif
         Rules.Step(edged);
         Rules.Physics?.Session.Step();
         previous = input with { PrimaryPressed = false, ResetPressed = false, PointerPressed = false };
@@ -78,7 +132,13 @@ public sealed class GameShell : IDisposable
     public byte[] Save()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new SkeletonState { Tick = Tick, Rules = Rules.State, Previous = previous, Pending = Pending,
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new SkeletonState { Tick = Tick,
+#if SKELETON_DEV
+            Rules = Rules.SaveState(),
+#else
+            Rules = Rules.State,
+#endif
+            Previous = previous, Pending = Pending,
             Physics = Rules.Physics is { } physics ? physics.Session.Save() : null }, SkeletonJson.Default.SkeletonState);
         if (payload.Length > 1_048_544) throw new InvalidOperationException("SKELETON_SAVE_LIMIT");
         return [..payload, ..SHA256.HashData(payload)];
@@ -90,13 +150,60 @@ public sealed class GameShell : IDisposable
             throw new InvalidOperationException("SKELETON_SAVE_HASH");
         using var strict = GameFormat.ParseStrict(bytes.AsSpan(0, bytes.Length-32).ToArray());
         var candidate = JsonSerializer.Deserialize(bytes.AsSpan(0, bytes.Length-32), SkeletonJson.Default.SkeletonState) ?? throw new InvalidOperationException("SKELETON_SAVE_STATE");
-        if (candidate.Version != 1 || candidate.Tick < 0 || candidate.Rules is null || PhysicsEnabled != (candidate.Physics is not null))
+        if (candidate.Version != 1 || candidate.Tick < 0 ||
+#if SKELETON_DEV
+            candidate.Rules.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined ||
+#else
+            (object?)candidate.Rules is null ||
+#endif
+            PhysicsEnabled != (candidate.Physics is not null))
             throw new InvalidOperationException("SKELETON_SAVE_STATE");
+#if SKELETON_DEV
+        // Work with a private rules owner. A failed deserialize or physics restore
+        // must leave the currently running rules and checkpoint untouched.
+        var nextRules = rulesFactory();
+        nextRules.LoadState(candidate.Rules);
+        PrimitiveScene? physics = null;
+        if (PhysicsEnabled)
+        {
+            physics = nextRules.CreatePhysics();
+            var preview = PhysicsPreview.Run(physics.Session.Physics, 64);
+            if (!preview.Succeeded) throw new InvalidOperationException($"{preview.Code}: tick={preview.FailureTick}; {preview.Message}");
+            physics.Session.Restore(candidate.Physics!);
+            if (physics.Session.Tick != candidate.Tick) throw new InvalidOperationException("SKELETON_SAVE_CLOCK");
+        }
+        nextRules.Physics = physics;
+        Rules = nextRules; Tick = candidate.Tick; previous = candidate.Previous; Pending = candidate.Pending;
+#else
         PrimitiveScene? physics = null;
         if (PhysicsEnabled) { physics = PreparePhysics(); physics.Session.Restore(candidate.Physics!); if (physics.Session.Tick != candidate.Tick) throw new InvalidOperationException("SKELETON_SAVE_CLOCK"); }
         // Adopt only after deserialization and physics restore have both succeeded.
         Rules.State = candidate.Rules; Rules.Physics = physics; Tick = candidate.Tick; previous = candidate.Previous; Pending = candidate.Pending;
+#endif
     }
+#if SKELETON_DEV
+    // Called at the owner-thread boundary after the candidate has restored and
+    // validated its checkpoint. Renderer and presenter stay with this shell.
+    public void AdoptDevelopmentLogic(GameShell candidate)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentNullException.ThrowIfNull(candidate);
+        ObjectDisposedException.ThrowIf(candidate.disposed, candidate);
+        if (ReferenceEquals(this, candidate)) throw new InvalidOperationException("GAME_DEV_CANDIDATE_OWNER");
+        if (Tick != candidate.Tick || previous != candidate.previous || Pending != candidate.Pending)
+            throw new InvalidOperationException("GAME_DEV_STALE_CHECKPOINT");
+        RestoreDevelopmentLogic(candidate);
+    }
+    public void RestoreDevelopmentLogic(GameShell candidate)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentNullException.ThrowIfNull(candidate);
+        ObjectDisposedException.ThrowIf(candidate.disposed, candidate);
+        if (ReferenceEquals(this, candidate)) throw new InvalidOperationException("GAME_DEV_CANDIDATE_OWNER");
+        rulesFactory = candidate.rulesFactory; Rules = candidate.Rules;
+        Tick = candidate.Tick; previous = candidate.previous; Pending = candidate.Pending;
+    }
+#endif
     public string Inspect()
     {
         using var stream = new MemoryStream(); using var writer = new Utf8JsonWriter(stream);
@@ -109,6 +216,32 @@ public sealed class GameShell : IDisposable
         if (renderer is not null) return renderer;
         return renderer = ForwardRenderer.CreateDefault(ShaderPaths(), gpuPresentation: presentation);
     }
+#if DEBUG
+    // The development host can record initialization without changing release construction.
+    public ForwardRenderer DevelopmentRenderer(bool presentation, bool profileInitialization, string? pipelineCacheDirectory = null)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (renderer is not null) return renderer;
+        return renderer = ForwardRenderer.CreateDefault(ShaderPaths(), gpuPresentation: presentation,
+            profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCacheDirectory);
+    }
+    // Candidate construction and frame validation happen before the current
+    // renderer is retired; the normal Release/NativeAOT owner is unchanged.
+    public ForwardRenderer DevelopmentResolutionRenderer(int width, int height, bool profileInitialization, string? pipelineCacheDirectory = null)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (width == 1920 && height == 1080)
+            return ForwardRenderer.CreateDefault(ShaderPaths(), gpuPresentation: true, profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCacheDirectory);
+        return ForwardRenderer.CreateScaledDefaultPresentation(ShaderPaths(), width, height,
+            profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCacheDirectory);
+    }
+    public void DevelopmentSetRenderer(ForwardRenderer expected, ForwardRenderer next)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this); ArgumentNullException.ThrowIfNull(next);
+        if (!ReferenceEquals(renderer, expected)) throw new InvalidOperationException("GAME_DEV_RENDERER_OWNER");
+        renderer = next;
+    }
+#endif
     public ForwardShaderPaths ShaderPaths()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -155,7 +288,13 @@ public sealed class GameShell : IDisposable
     }
     public void Dispose()
     {
-        if (disposed) return; disposed = true; renderer?.Dispose();
+        if (disposed) return; disposed = true;
+#if SKELETON_DEV
+        // A retired checkpoint shell must not keep its collectible rules type or
+        // factory alive while the renderer's owner remains in the same process.
+        Rules = null!; rulesFactory = null!;
+#endif
+        renderer?.Dispose();
         if (renderer is not null) { var r = renderer.Resources(); if (r.Live != 0 || r.AllocationBytes != 0) throw new InvalidOperationException("SKELETON_GPU_RETAINED"); }
     }
 }
