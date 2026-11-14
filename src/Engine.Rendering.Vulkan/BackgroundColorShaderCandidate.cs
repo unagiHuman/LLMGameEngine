@@ -102,6 +102,7 @@ public sealed unsafe partial class ForwardRenderer
         if (!material.Work.IsCompleted || !color.Work.IsCompleted) throw new RenderContractException("SHADER_DEV_PIPELINE_PENDING");
         _backgroundMaterial = null; _backgroundColor = null;
         BackgroundMaterialPipelines? materialStage = null; Pipeline colorStage = default; bool colorTaken = false;
+        ColorShaderReplacementResult? outcome = null;
         try
         {
             try { materialStage = material.Work.GetAwaiter().GetResult(); }
@@ -132,7 +133,7 @@ public sealed unsafe partial class ForwardRenderer
                 FreePipeline(previousForward);
                 foreach (var replacement in replacements) FreePipeline(replacement.Previous);
             }
-            return result;
+            outcome = result;
         }
         finally
         {
@@ -140,6 +141,7 @@ public sealed unsafe partial class ForwardRenderer
             if (materialStage is not null) DisposeDevelopmentMaterialPipelines(materialStage);
             if (colorStage.Handle != 0) { if (_poisoned) _reloadPipelineQuarantine.Add(colorStage); else FreePipeline(colorStage); }
         }
+        return outcome! with { After = Resources() };
     }
 
     public void DiscardBackgroundColorShader(BackgroundColorShaderCandidate candidate)
