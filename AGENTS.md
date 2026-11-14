@@ -55,7 +55,7 @@ Unityのプロフェッショナル
 
 ## 現在地
 
-- 開発 Reload：区切り1は主要経路を受入、[段3短縮](plans/engine-dev-hot-reload-progress.md#2026-11-14区切り3の計測と途中経過)は計測・pipeline cache・window resize まで。常駐 Build、並行準備・入力引継ぎと最終測定は未完了。
+- 開発 Reload：区切り1は主要経路を受入、[段3短縮](plans/engine-dev-hot-reload-progress.md#2026-11-14区切り3の並行準備と計測)は常駐 Build・並行準備・入力引継ぎと表示設定を代表確認。停止0.249〜0.375秒、全体13.839〜14.496秒で目標未達、host／managed package の段2化は未完了。
 
 
 

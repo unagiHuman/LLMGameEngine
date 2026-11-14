@@ -1,3 +1,5 @@
+2026-11-14：[開発中の C#／Shader 差し替え・区切り3続行](../engine-dev-hot-reload-progress.md#2026-11-14区切り3の並行準備と計測)。旧画面を維持する候補準備・入力移送、常駐 Build／restore 再利用、cache と同一 process の表示設定を代表確認。5回の停止0.249〜0.375秒、全体13.839〜14.496秒で目標未達。host／managed package の段2化は未実装。条件・限界・原本は共通 root の `artifacts/engine-dev-hot-reload/stage3/report.md`。
+
 2026-11-14：[開発中の C#／Shader 差し替え・区切り3途中](../engine-dev-hot-reload-progress.md#2026-11-14区切り3の計測と途中経過)。段3の内訳、開発用 pipeline cache と同一 process の window resize を確認。並行準備・入力引継ぎ・最終5回は未完了。詳細は共通 root の専用報告。
 
 2026-11-14：[開発中の C#／Shader 差し替え・区切り1続行](../engine-dev-hot-reload-progress.md)。既定 rules の限定範囲で実ゲームの段1・2、状態・入力・失敗保持と各5回の Present を確認。修正済み隔離 SDK の標準生成でも段1・2を各5回、NativeAOT 製品の self-test と開発部品の非混入を確認。一般 C#、GPU History と長期 memory は別途確認。engine への merge・push・SDK 公開なし。測定・失敗原本は共通 root の専用報告。

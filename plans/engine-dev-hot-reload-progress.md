@@ -1,5 +1,13 @@
 # 開発中の C#／Shader 差し替え：区切り1途中
 
+## 2026-11-14：区切り3の並行準備と計測
+
+段3候補を旧画面の描画中に非表示で準備し、状態・入力を移してから切り替える。常駐 MSBuild、lock／receipt を維持する session 限定 restore 再利用、Vulkan pipeline cache と、window サイズ・present mode・描画解像度の同一 process 変更を追加した。実ゲームで物理 state と旧・候補への4回の入力、compile／Load 失敗時の旧版保持、前面 focus、既定画像 hash 一致を確認。描画解像度の候補試描画・採用・旧資源回収と範囲外拒否も隔離 SDK の新規ゲームで確認した。通常 Release／NativeAOT 製品への開発部品追加はしない。
+
+固定 Tick 0・既定 scene・HUD 編集・GPU lock で段3を明示した5回の保存→Present後 receipt は 14.496／14.308／14.086／13.990／13.839 秒、旧最終→新最初の Present は0.375／0.264／0.249／0.280／0.295秒。旧段3の14.773／14.668／14.484／14.459／14.841秒と同じ表に原値を保持し、先行の別5回も残した。停止0.5秒以内だが全体5〜8秒は未達。候補 process 開始後の runtime／JIT と開発 owner の初期化が主な残時間であり、warm host の entry assembly／command line の意味の差を解決できず採用していない。
+
+`Program.cs`／`GameShell.cs` の非 device 部分と managed NuGet package の追加は、固定 host／build 入力の一致検査により依然拒否され、段2化できていない。固定 feed 内の package と非 device コメントを使った負例でも拒否を確認した。検査を維持した契約分離・依存 closure／ALC 解決が必要。全異常時の OS 入力復旧、全 device・長時間・画質は未検証。詳細と原本は共通 root の `artifacts/engine-dev-hot-reload/stage3/report.md`。engine への merge・push・SDK 公開なし。
+
 ## 2026-11-14：区切り3の計測と途中経過
 
 区切り1は主要経路確認済みとして受入済み。段3短縮は作業中。新規ゲーム3回の旧最終 Present→新最初の Present は 7.78／8.00／8.46 秒で、候補 process 起動から managed 入口まで約5.0〜5.7秒。開発用 pipeline cache の保存・再読込と既定画像一致、同一 process の window resize と範囲外拒否を確認した。旧生成 host の正確な組合せを保持し、異世代混在や編集済みは拒否する。隔離 SDK は計測・cache の commit `0d48cd7` で出力し新規ゲームを確認、resize commit `0c8c88a` はその SDK に含まない。
