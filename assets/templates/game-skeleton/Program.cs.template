@@ -299,6 +299,13 @@ while (window.IsOpen)
                         devUpdateClock = Stopwatch.StartNew();
                         devReload.BeginUpdate(File.ReadAllText(Path.Combine(devControl,"sources-sha256.json"))); devUpdatePending = true;
                         answer = null; break;
+                    case "update-packages":
+                        if (devPaused || devUpdatePending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
+                        string packagePath = Path.Combine(devControl,"package-assemblies.json");
+                        if (new FileInfo(packagePath).Length > 1_048_576) throw new InvalidOperationException("GAME_DEV_PACKAGE_INPUT_SIZE");
+                        devUpdateClock = Stopwatch.StartNew();
+                        devReload.BeginPackageUpdate(File.ReadAllText(Path.Combine(devControl,"sources-sha256.json")), File.ReadAllText(packagePath)); devUpdatePending = true;
+                        answer = null; break;
                     case "input-inspect": WriteDevelopmentInput(devControl); answer="OK"; break;
                     case "input-export":
                         if (!devPaused) throw new InvalidOperationException("GAME_DEV_INPUT_TRANSFER_NOT_PAUSED");
