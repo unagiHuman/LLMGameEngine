@@ -40,12 +40,21 @@ public sealed unsafe partial class ForwardRenderer
     }
     private ShaderModule Module(SpirvAsset asset,bool candidate=false)
     {ValidateModuleWorkgroup(asset);fixed(uint* words=asset.Words){var create=new ShaderModuleCreateInfo{SType=StructureType.ShaderModuleCreateInfo,CodeSize=(nuint)(asset.Words.Length*4),PCode=words};long timing=InitializationStart();Result result=_vk.CreateShaderModule(_device,in create,null,out var module);InitializationEnd("shader-module",timing,asset.Sha256);if(candidate)CandidateCheck(result,"CreateModule");else Check(result,"CreateModule");Created();return module;}}
-    private Pipeline Pipeline(SpirvAsset vertex,SpirvAsset? fragment,RenderPass pass,PipelineLayout layout,bool shadow,bool ui,bool candidate=false,uint surfaceAttachmentCount=0,ForwardMaterialBlend materialBlend=ForwardMaterialBlend.Opaque,bool transparentTemporal=false,bool deformationMotion=false,bool imageUi=false)
+    private Pipeline Pipeline(SpirvAsset vertex,SpirvAsset? fragment,RenderPass pass,PipelineLayout layout,bool shadow,bool ui,bool candidate=false,uint surfaceAttachmentCount=0,ForwardMaterialBlend materialBlend=ForwardMaterialBlend.Opaque,bool transparentTemporal=false,bool deformationMotion=false,bool imageUi=false
+#if SHADER_DEVELOPMENT_WORKER
+        ,bool background=false
+#endif
+        )
     {
         ShaderModule vs=default,fs=default;Pipeline pipeline=default;
         try
         {
-            vs=Module(vertex,candidate);if(fragment is not null)fs=Module(fragment,candidate);byte* entry=stackalloc byte[]{(byte)'m',(byte)'a',(byte)'i',(byte)'n',0};PipelineShaderStageCreateInfo* stages=stackalloc PipelineShaderStageCreateInfo[2];stages[0]=new(){SType=StructureType.PipelineShaderStageCreateInfo,Stage=ShaderStageFlags.VertexBit,Module=vs,PName=entry};stages[1]=new(){SType=StructureType.PipelineShaderStageCreateInfo,Stage=ShaderStageFlags.FragmentBit,Module=fs,PName=entry};
+#if SHADER_DEVELOPMENT_WORKER
+            vs=background?BackgroundMaterialModule(vertex):Module(vertex,candidate);if(fragment is not null)fs=background?BackgroundMaterialModule(fragment):Module(fragment,candidate);
+#else
+            vs=Module(vertex,candidate);if(fragment is not null)fs=Module(fragment,candidate);
+#endif
+            byte* entry=stackalloc byte[]{(byte)'m',(byte)'a',(byte)'i',(byte)'n',0};PipelineShaderStageCreateInfo* stages=stackalloc PipelineShaderStageCreateInfo[2];stages[0]=new(){SType=StructureType.PipelineShaderStageCreateInfo,Stage=ShaderStageFlags.VertexBit,Module=vs,PName=entry};stages[1]=new(){SType=StructureType.PipelineShaderStageCreateInfo,Stage=ShaderStageFlags.FragmentBit,Module=fs,PName=entry};
             if(deformationMotion&&(shadow||ui||surfaceAttachmentCount==0))throw new RenderContractException("GBUFFER_DEFORMATION_PIPELINE");
             VertexInputBindingDescription* bindings=stackalloc VertexInputBindingDescription[3];bindings[0]=new(0,ui&&!imageUi?24u:32u,VertexInputRate.Vertex);bindings[1]=new(1,160,VertexInputRate.Instance);
             if(deformationMotion)bindings[2]=new(2,16,VertexInputRate.Vertex);
@@ -74,7 +83,17 @@ public sealed unsafe partial class ForwardRenderer
             if(pass.Handle==_transparentPass.Handle)ApplyTransparentTemporalBlend(blendAttachments,transparentTemporal);
             var blend=new PipelineColorBlendStateCreateInfo{SType=StructureType.PipelineColorBlendStateCreateInfo,AttachmentCount=imageUi?1u:surfaceAttachmentCount>0?surfaceAttachmentCount:shadow?0u:pass.Handle==_transparentPass.Handle?ForwardColorAttachmentCount:UsesForwardSurfaceData?3u:2u,PAttachments=blendAttachments};
             var create=new GraphicsPipelineCreateInfo{SType=StructureType.GraphicsPipelineCreateInfo,Flags=_pipelineStatsEnabled?PipelineCreateFlags.CreateCaptureStatisticsBitKhr:0,StageCount=fragment is null?1u:2u,PStages=stages,PVertexInputState=&input,PInputAssemblyState=&assembly,PViewportState=&viewport,PRasterizationState=&raster,PMultisampleState=&multisample,PDepthStencilState=&depth,PColorBlendState=&blend,PDynamicState=&dynamicState,Layout=layout,RenderPass=pass,Subpass=0,BasePipelineIndex=-1};
-            long timing=InitializationStart();Result result=CreateBudgetGraphicsPipelines(_device,_driverPipelineCache,1,in create,null,out pipeline);InitializationEnd("graphics-pipeline",timing,vertex.Sha256+":"+fragment?.Sha256);if(pipeline.Handle!=0)Created();if(candidate)CandidateCheck(result,"CreateForwardPipeline");else Check(result,"CreateForwardPipeline");return pipeline;
+            long timing=InitializationStart();
+#if SHADER_DEVELOPMENT_WORKER
+            Result result=CreateBudgetGraphicsPipelines(_device,background?default:_driverPipelineCache,1,in create,null,out pipeline);
+#else
+            Result result=CreateBudgetGraphicsPipelines(_device,_driverPipelineCache,1,in create,null,out pipeline);
+#endif
+            InitializationEnd("graphics-pipeline",timing,vertex.Sha256+":"+fragment?.Sha256);if(pipeline.Handle!=0)Created();
+#if SHADER_DEVELOPMENT_WORKER
+            if(background&&result!=Result.Success)throw new BackgroundMaterialPipelineException(result,"CreateForwardPipeline");
+#endif
+            if(candidate)CandidateCheck(result,"CreateForwardPipeline");else Check(result,"CreateForwardPipeline");return pipeline;
         }
         catch{if(pipeline.Handle!=0){_vk.DestroyPipeline(_device,pipeline,null);Destroyed();}throw;}
         finally{if(vs.Handle!=0){_vk.DestroyShaderModule(_device,vs,null);Destroyed();}if(fs.Handle!=0){_vk.DestroyShaderModule(_device,fs,null);Destroyed();}}

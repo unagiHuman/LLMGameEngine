@@ -1,3 +1,5 @@
+2026-11-14：[開発用 Shader Reload・区切り1](../engine-dev-shader-reload-progress.md)。常駐 compiler と限定 pipeline 交換を実窓で計測、未確認と統合・公開なしを維持。
+
 2026-11-13：[第3回統合・区切り S7](../engine-round3-integration-progress.md#区切り-s7)。cache 超過の自作 host 向け通知と配布時の明示 .NET host を統合。確認・公開の結果と残件は共通 root の専用報告を参照。
 
 2026-11-13：[cache 超過の案内と配布時 .NET 指定・区切り1](../engine-cache-oversize-diagnostic-progress.md)。自作 host の通知と明示 host の伝播を扱う。確認結果と制約は共通 root の専用報告を参照。この区切り自体は engine への merge・push・SDK 公開なし。

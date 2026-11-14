@@ -80,7 +80,17 @@ public static partial class ColorShaderAuthoring
                     RenderViewInputs.SurfaceValidInput => p.Type == ShaderValueType.Bool && p.Semantic == ShaderSemantic.None,
                     _ => false
                 };
-            if (!valid) throw new RenderContractException("COLOR_SHADER_PARAMETER");
+            if (!valid)
+            {
+#if SHADER_DEVELOPMENT_WORKER
+                var error = new RenderContractException("COLOR_SHADER_PARAMETER");
+                var node = program.Nodes.FirstOrDefault(n => n.Name == p.Name && n.Operation == (p.Kind == "uniform" ? "Uniform" : "Input"));
+                if (node is not null) error.Data[nameof(ShaderSourceSpan)] = node.Source;
+                throw error;
+#else
+                throw new RenderContractException("COLOR_SHADER_PARAMETER");
+#endif
+            }
         }
     }
     private static bool Color(ShaderSemantic value) => value is ShaderSemantic.LinearColor or ShaderSemantic.SrgbColor;

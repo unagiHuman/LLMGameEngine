@@ -12,7 +12,11 @@ public sealed record MaterialProgramObservation(string MaterialId,string Program
 public sealed unsafe partial class ForwardRenderer
 {
     private readonly HashSet<string> _materialProgramsDrawnForward=new(StringComparer.Ordinal),_materialProgramsDrawnShadow=new(StringComparer.Ordinal);
+#if SHADER_DEVELOPMENT_WORKER
+    private MaterialProgramLibrary? _materialProgramLibrary;
+#else
     private readonly MaterialProgramLibrary? _materialProgramLibrary;
+#endif
     private readonly Dictionary<string,ProgramTarget> _materialProgramPipelines=new(StringComparer.Ordinal);
     private readonly bool _legacyMaterialValidation=Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_MATERIAL_VALIDATION")=="1";
     private sealed record MaterialValidationProof(ShaderProgram Program,MaterialProgramBinding Binding,long TextureBytes);
