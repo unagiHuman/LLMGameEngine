@@ -12,4 +12,4 @@
 
 新規 skeleton の `AuthorShaders` に置く Material／post module を開発 session に接続。各3回、同一 process の候補交換と撮影を確認し、Material は保存→結果 1,911.33〜2,070.27 ms、post は 1,064.18〜1,136.61 ms。2 module 同時変更は理由付きで段3、C# 構文・Shader 入力エラーは旧版保持。logic 段1・2と既定画像も確認した。保存→結果の process 起動・要求受渡し・入力検査・撮影等の内訳は共通 root の報告を参照する。
 
-最終隔離 SDK は実装 `80a20071` を全量検証して export。SDK の新規ゲームで post の交換・Shader エラー、CoreCLR／NativeAOT／release、既定・tidal-cove 画像を確認した。作者 module の通常製品用 Cook／runtime binding は未実装で、無視した製品を作らないよう Build／release は明示拒否する。独自 host adapter、B の配線と撮影 hook は後回し。全 Target・長期安定・画質の正式受入、engine 統合・push・公開は行っていない。失敗原本、測定環境、製品 scan の切り分けと詳細は共通 root の `artifacts/engine-dev-session/stage1/report.md`。
+隔離 SDK の新規ゲームで post の交換・Shader エラー、CoreCLR／NativeAOT／release、既定・tidal-cove 画像を確認した。交換部品の構造上の拒否の振り分けを修正し、単独交換と複数変更の段3を追加確認。最終 SDK の identity と検証は共通 root の報告を参照する。作者 module の通常製品用 Cook／runtime binding は未実装で、無視した製品を作らないよう Build／release は明示拒否する。独自 host adapter、B の配線と撮影 hook は後回し。全 Target・長期安定・画質の正式受入、engine 統合・push・公開は行っていない。失敗原本、測定環境、製品 scan の切り分けと詳細は共通 root の `artifacts/engine-dev-session/stage1/report.md`。
