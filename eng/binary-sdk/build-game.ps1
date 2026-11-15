@@ -95,8 +95,16 @@ try{
         if(-not(Test-Path -LiteralPath (Join-Path $CookedDirectory 'reload.json'))){throw 'Complete Cook generation required'}
         if(-not $ShaderIteration){& $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-release-shaders $CookedDirectory;if($LASTEXITCODE-ne0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: cooked Shader scan failed.'}}
     }
+    $rid=if($Runtime -ceq 'Wasm'){'browser-wasm'}else{'win-x64'}
+    $arguments=@('restore',$projectPath,'-r',$rid,('-p:RuntimeIdentifier='+$rid),('-p:PublishAot='+$aot),'--configfile',(Join-Path $sdk 'NuGet.Config'),'-p:NuGetAudit=false')
+    $lockName=if($Runtime -ceq 'NativeAOT'){'packages.binary-nativeaot.lock.json'}elseif($Runtime -ceq 'Wasm'){'packages.binary-wasm.lock.json'}else{'packages.binary-coreclr.lock.json'}
+    if(Test-Path -LiteralPath (Join-Path ([IO.Path]::GetDirectoryName($projectPath)) $lockName)){$arguments+='--locked-mode'}
+    & $Dotnet @arguments
+    if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+    Write-BuildTiming 'restore'
     . (Join-Path $sdk 'game-product.ps1')
     $sourceBefore=Get-GameSourceFingerprint $gameRoot -Skeleton:($manifest.templateId -ceq 'game-skeleton-v1')
+    Write-BuildTiming 'source-hash-before'
     $authorCooked=$null
     if($authorModules -and -not $Development){
         $authorCooked=$output+'.author-cook';$authorWork=$output+'.author-work'
@@ -105,13 +113,6 @@ try{
         if($LASTEXITCODE -ne 0){throw 'GAME_SHADER_AUTHOR_COOK_FAILED: author module Cook failed; see diagnostics above.'}
         if(-not $ShaderIteration){& $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-release-shaders $authorCooked;if($LASTEXITCODE -ne 0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: author shader scan failed.'}}
     }
-    $rid=if($Runtime -ceq 'Wasm'){'browser-wasm'}else{'win-x64'}
-    $arguments=@('restore',$projectPath,'-r',$rid,('-p:RuntimeIdentifier='+$rid),('-p:PublishAot='+$aot),'--configfile',(Join-Path $sdk 'NuGet.Config'),'-p:NuGetAudit=false')
-    $lockName=if($Runtime -ceq 'NativeAOT'){'packages.binary-nativeaot.lock.json'}elseif($Runtime -ceq 'Wasm'){'packages.binary-wasm.lock.json'}else{'packages.binary-coreclr.lock.json'}
-    if(Test-Path -LiteralPath (Join-Path ([IO.Path]::GetDirectoryName($projectPath)) $lockName)){$arguments+='--locked-mode'}
-    & $Dotnet @arguments
-    if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
-    Write-BuildTiming 'restore'
     $command=if($Runtime -in @('NativeAOT','Wasm')){'publish'}else{'build'}
     $configuration=if($ShaderIteration -or $skeletonDev){'Debug'}else{'Release'}
     $buildArguments=@($command,$projectPath,'-c',$configuration,'-r',$rid,'--no-restore',('-p:PublishAot='+$aot),'-o',$output,'-m:1','-nr:false','-p:UseSharedCompilation=false')
@@ -119,7 +120,7 @@ try{
     if($Runtime -ceq 'NativeAOT'){$buildArguments+=@('-p:Deterministic=true','-p:ContinuousIntegrationBuild=true',('-p:CustomAfterMicrosoftCommonTargets='+ (Join-Path $sdk 'nativeaot-repro.targets')))}
     if($skeletonDev){$buildArguments=@($buildArguments | Where-Object {$_ -cne '-nr:false' -and $_ -cne '-p:UseSharedCompilation=false'});$buildArguments+=@('-nr:true','-p:UseSharedCompilation=true')}
     if($BinaryLog){$buildArguments+=('-bl:'+$BinaryLog+';ProjectImports=None')}
-    Write-BuildTiming 'source-hash-before'
+    Write-BuildTiming 'author-shader-cook'
     # Preserve each stdout record and stderr stream; collect only bounded
     # compiler-error lines from this invocation, with no second MSBuild run.
     $compilerMessages=[Collections.Generic.List[string]]::new()
