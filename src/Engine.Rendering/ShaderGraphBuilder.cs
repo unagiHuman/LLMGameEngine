@@ -235,6 +235,14 @@ public sealed partial class ShaderGraphBuilder
     { ShaderNode node = Own(value); Numeric(node); return Append<T>(ShaderOperation.Saturate, node.Semantic, [node.Id], [], null, Source(source, "", 0)); }
     public ShaderExpr<T> Exp<T>(ShaderExpr<T> value, ShaderSourceSpan? source = null) where T : struct
     { ShaderNode node = Own(value); Numeric(node); Arithmetic(node); return Append<T>(ShaderOperation.Exp, node.Semantic, [node.Id], [], null, Source(source, "", 0)); }
+    /// <summary>Component-wise transcendental operations; domains are not clamped.</summary>
+    public ShaderExpr<T> Sin<T>(ShaderExpr<T> value, ShaderSourceSpan? source = null) where T : struct => Transcendental(ShaderOperation.Sin, value, source);
+    public ShaderExpr<T> Cos<T>(ShaderExpr<T> value, ShaderSourceSpan? source = null) where T : struct => Transcendental(ShaderOperation.Cos, value, source);
+    public ShaderExpr<T> Sqrt<T>(ShaderExpr<T> value, ShaderSourceSpan? source = null) where T : struct => Transcendental(ShaderOperation.Sqrt, value, source);
+    public ShaderExpr<T> Log<T>(ShaderExpr<T> value, ShaderSourceSpan? source = null) where T : struct => Transcendental(ShaderOperation.Log, value, source);
+    public ShaderExpr<T> Atan2<T>(ShaderExpr<T> y, ShaderExpr<T> x, ShaderSourceSpan? source = null) where T : struct => Binary(ShaderOperation.Atan2, y, x, source);
+    private ShaderExpr<T> Transcendental<T>(ShaderOperation operation, ShaderExpr<T> value, ShaderSourceSpan? source) where T : struct
+    { ShaderNode node = Own(value); Numeric(node); Arithmetic(node); return Append<T>(operation, node.Semantic, [node.Id], [], null, Source(source, "", 0)); }
     public ShaderExpr<T> Pow<T>(ShaderExpr<T> value, ShaderExpr<ShaderFloat> exponent, ShaderSourceSpan? source = null) where T : struct
     { ShaderNode node = Own(value); Numeric(node); Arithmetic(node); return Append<T>(ShaderOperation.Pow, node.Semantic, [node.Id, Own(exponent).Id], [], null, Source(source, "", 0)); }
     public ShaderExpr<ShaderBool> Less(ShaderExpr<ShaderFloat> a, ShaderExpr<ShaderFloat> b, ShaderSourceSpan? source = null)

@@ -19,7 +19,7 @@ public sealed record RenderingAuthoringTargetState(string Target, string Backend
 public static class RenderingAuthoringCatalog
 {
     public const int SchemaVersion = 1;
-    public const string ApiVersion = "render-authoring-v94";
+    public const string ApiVersion = "render-authoring-v95";
     public const int ColorPlanSchemaVersion = 36;
 
     private static readonly RenderingAuthoringContract[] contracts =
@@ -120,14 +120,14 @@ public static class RenderingAuthoringCatalog
             "scene.TryEdit(revision,e=>e.SetMaterialColor(m,color));",
             "CPU only."),
         new("shader.typed-expression", "declaration", "implemented-limited",
-            "Typed Shader IR.",
-            ["ShaderExpressionCompiler.Bind/BindResource/Compile", "ShaderGraphBuilder", "ShaderGraphBuilder.EnsureNative/OutlineComputeNativeFunctions", "ShaderExpr<T>", "ShaderProgram", "ShaderComponent<TInput,TOutput>/ShaderComponentContract", "ShaderGraphBuilder.InspectComponents/ShaderAuthoringInspection.InspectCost", "ShaderAuthoringInspection.InspectComponents/ShaderProgram.HasComponentAuthoringMetadata", "RenderAuthoringBuildResult.ShaderInspections", "ShaderGraphBuilder.When", "ShaderGraphBuilder.FoldRange", "ShaderGraphBuilder.ReuseComputeConstantProofs", "RenderViewShader.ProjectWithDepth", "RenderViewShader.DepthBounds", "ScreenSpaceRayDepthInterval", "ShaderViewDepthProjection", "ShaderGraphBuilder.Components", "ShaderGraphBuilder.Component"],
+            "Typed Shader IR and GLSL subset.",
+            ["ShaderGlslCompiler.Bind/BindResource/CompileMaterial/CompilePost", "GlslInputs.Material/Post", "GlslOutputs.Material/Color", "ShaderExpressionCompiler.Bind/BindResource/Compile", "ShaderGraphBuilder", "ShaderGraphBuilder.EnsureNative/OutlineComputeNativeFunctions", "ShaderExpr<T>", "ShaderProgram", "ShaderComponent<TInput,TOutput>/ShaderComponentContract", "ShaderGraphBuilder.InspectComponents/ShaderAuthoringInspection.InspectCost", "ShaderAuthoringInspection.InspectComponents/ShaderProgram.HasComponentAuthoringMetadata", "RenderAuthoringBuildResult.ShaderInspections", "ShaderGraphBuilder.When", "ShaderGraphBuilder.FoldRange", "ShaderGraphBuilder.ReuseComputeConstantProofs", "RenderViewShader.ProjectWithDepth", "RenderViewShader.DepthBounds", "ScreenSpaceRayDepthInterval", "ShaderViewDepthProjection", "ShaderGraphBuilder.Components", "ShaderGraphBuilder.Component"],
             ["ShaderFloat/Float2/Float3/Float4/Bool", "ShaderSemantic", "ShaderSourceSpan"], ["ShaderProgram"],
             ["Compute", "Vertex", "Fragment"], ["texture2D", "textureCube", "sceneLights", "directionalShadow2D", "directionalShadowCascades2D", "colorBuffer", "storageBuffer", "depth2D", "normal2D", "roughness2D"], [],
             [new("nodes",ShaderGraphBuilder.MaximumNodes,"nodes"),new("parameters",ShaderGraphBuilder.MaximumParameters,"entries"),
              new("nativeFunctions",ShaderGraphBuilder.MaximumNativeFunctions,"entries"),new("sampledResources",ShaderGraphBuilder.MaximumResources,"entries")],
             ["CLR translation", "side effects", "all Stage/Resource pairs", "When outside Compute; body-value escape"],
-            ["spec/shader-authoring-v1.md", "spec/shader-sampling-v1.md", "spec/shader-conditional-regions-v1.md", "spec/compute-constant-proofs-v1.md", "spec/render-projected-view-depth-v1.md", "spec/scene-ssgi-interval-v1.md", "spec/numeric-shader-components-v1.md", "spec/compute-native-function-calls-v1.md", "spec/compute-fold-range-v1.md", "spec/shader-components-v1.md", "spec/shader-component-inspection-v1.md"],
+            ["spec/shader-glsl-subset-v1.md", "spec/shader-authoring-v1.md", "spec/shader-sampling-v1.md", "spec/shader-conditional-regions-v1.md", "spec/compute-constant-proofs-v1.md", "spec/render-projected-view-depth-v1.md", "spec/scene-ssgi-interval-v1.md", "spec/numeric-shader-components-v1.md", "spec/compute-native-function-calls-v1.md", "spec/compute-fold-range-v1.md", "spec/shader-components-v1.md", "spec/shader-component-inspection-v1.md"],
             "g.Build(\"grade\",color);",
             "Compute: When24/Depth25/Components27/NativeCalls28/Fold29; Float4/None; opt-in proofs. C# components:128 calls; explicit owned ports; eager validation unchanged."),
         new("shader.intent", "authoring", "implemented-limited",

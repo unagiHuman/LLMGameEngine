@@ -1,3 +1,5 @@
+2026-11-15：[GLSL入口](../engine-glsl-entry-progress.md)。型付き演算・Graph変換、GPU数値、5例の1080p画像、旧式package同byte、SceneColor／時刻接続、候補SDKの同一PID更新・NativeAOT配布と指定検査を確認。統合・公開は進行中。
+
 2026-11-15：[作者 Shader の配布](../engine-author-shader-release-progress.md)。共通構成・Standard Cook・製品 binding を追加し、既定／作例／浜辺、負例、ZIP／受領書と診断を代表確認。画質未受理、GPU2未対応と固定 .NET の audit 失敗を保持。統合・公開結果は共通 root の専用報告。
 
 2026-11-15：[完全検証とZIPの再利用](../engine-final-verification-progress.md)。受領書の鍵・参照画像・`-NoReuse`、NativeAOTの決定的設定を接続。skeletonとBの主要経路・GPU計測を確認し、Bのbyte不一致を保持。統合・公開と失敗原本は共通rootの専用報告。

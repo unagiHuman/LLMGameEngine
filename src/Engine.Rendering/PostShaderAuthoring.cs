@@ -51,7 +51,7 @@ public static class PostShaderAuthoring
         if(generated.Manifest!.IrSha256!=program.IrSha256||generated.Manifest.BindingAbi!=BindingAbi)throw new RenderContractException("POST_GENERATION_IDENTITY");
         string arguments=string.Join(",",program.Parameters.Select(p=>p.Name switch{"color"=>"color","uv"=>"uv",_=>"p."+p.Name}));
         // Generated function goes first: its original 1-based SourceMap line numbers remain valid.
-        return generated.GeneratedSource+"\n"+"""
+        string source=generated.GeneratedSource+"\n"+"""
         [[vk::binding(1,0)]] StructuredBuffer<float> inputValues;
         [[vk::binding(2,0)]] RWStructuredBuffer<float> outputValues;
         struct Parameters { uint width,height,outWidth,outHeight; uint mode,uiCount,pad0,pad1; float threshold,intensity,exposure,contrast; float saturation,pad2,pad3,pad4; };
@@ -68,5 +68,12 @@ public static class PostShaderAuthoring
             outputValues[index]=result.x;outputValues[index+1]=result.y;outputValues[index+2]=result.z;outputValues[index+3]=result.w;
         }
         """+"\n";
+        if(program.UsesTranscendentalExpressions)
+        {
+            source=source.Replace("[[vk::binding(2,0)]] RWStructuredBuffer<float> outputValues;", "[[vk::binding(2,0)]] RWStructuredBuffer<float> outputValues;\n"+ColorShaderAuthoring.SamplingSource(program,0,forceGuard:true),StringComparison.Ordinal);
+            source=source.Replace("    float4 result="+program.EntryPoint, "    _engineSampleInvalid=false;\n    float4 result="+program.EntryPoint,StringComparison.Ordinal);
+            source=source.Replace("    outputValues[index]=result.x;outputValues[index+1]=result.y;outputValues[index+2]=result.z;outputValues[index+3]=result.w;", "    float4 checkedResult=(_engineSampleInvalid||!_engineSampleFinite(result))?asfloat(uint4(0x7fc00000u)):result;outputValues[index]=checkedResult.x;outputValues[index+1]=checkedResult.y;outputValues[index+2]=checkedResult.z;outputValues[index+3]=checkedResult.w;",StringComparison.Ordinal);
+        }
+        return source;
     }
 }

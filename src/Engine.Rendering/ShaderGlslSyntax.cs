@@ -1,0 +1,203 @@
+using System.Globalization;
+
+namespace Engine.Rendering;
+
+// Syntax only. Lowering and ownership checks use the ordinary typed graph; no backend source is passed through.
+internal static class ShaderGlslSyntax
+{
+    internal readonly record struct Token(string Text, ShaderSourceSpan Span);
+    internal abstract record Expression(ShaderSourceSpan Span);
+    internal sealed record Literal(Token Value) : Expression(Value.Span);
+    internal sealed record Name(Token Value) : Expression(Value.Span);
+    internal sealed record Unary(Token Operator, Expression Value) : Expression(Operator.Span);
+    internal sealed record Binary(Token Operator, Expression Left, Expression Right) : Expression(Operator.Span);
+    internal sealed record Conditional(Token Operator, Expression Condition, Expression Yes, Expression No) : Expression(Operator.Span);
+    internal sealed record Call(Token Identifier, Expression[] Arguments) : Expression(Identifier.Span);
+    internal sealed record Member(Token Identifier, Expression Target) : Expression(Identifier.Span);
+    internal abstract record Statement(ShaderSourceSpan Span);
+    internal sealed record Block(Token Open, Statement[] Statements) : Statement(Open.Span);
+    internal sealed record Sequence(Token Origin, Statement[] Statements) : Statement(Origin.Span);
+    internal sealed record Variable(Token Type, Token Identifier, Expression? Initial) : Statement(Type.Span);
+    internal sealed record Assignment(Token Operator, Expression Target, Expression Value) : Statement(Operator.Span);
+    internal sealed record ExpressionStatement(Expression Value) : Statement(Value.Span);
+    internal sealed record If(Token Keyword, Expression Condition, Statement Yes, Statement? No) : Statement(Keyword.Span);
+    internal sealed record For(Token Keyword, Statement Initial, Expression Condition, Statement Increment, Statement Body) : Statement(Keyword.Span);
+    internal sealed record Jump(Token Keyword, Expression? Value) : Statement(Keyword.Span);
+    internal sealed record Declaration(Token Qualifier, Token Type, Token Identifier);
+    internal sealed record Parameter(Token Qualifier, Token Type, Token Identifier);
+    internal sealed record Function(Token Type, Token Identifier, Parameter[] Parameters, Block Body);
+    internal sealed record Unit(Declaration[] Declarations, Function[] Functions);
+
+    private static readonly HashSet<string> types = new(StringComparer.Ordinal)
+        { "void", "float", "vec2", "vec3", "vec4", "bool", "int", "mat2", "mat3", "sampler2D" };
+    private static readonly HashSet<string> unsupported = new(StringComparer.Ordinal)
+        { "while", "do", "struct", "discard", "mat4", "dFdx", "dFdy", "fwidth", "inverse", "transpose", "asin", "acos", "textureGrad", "iFrame", "iMouse" };
+    private static bool Unsupported(string text) => unsupported.Contains(text) || text.StartsWith("iChannel", StringComparison.Ordinal)
+        && text.Length > 8 && text != "iChannel0";
+    private static ShaderBuildException Error(string code, Token at, string message, string? hint = null)
+        => new(ShaderErrors.Diagnostic(code, message, source: at.Span, actual: at.Text, hint: hint));
+    private static ShaderBuildException UnsupportedError(Token at)
+        => Error("SHADER_GLSL_UNSUPPORTED", at, "Unsupported GLSL construct: " + at.Text,
+            "Use the documented GLSL subset and explicit bound inputs.");
+
+    internal static Unit Parse(string source, string file)
+    {
+        ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(file);
+        if (source.Length > 65536) throw Error("SHADER_GLSL_SYNTAX", new("", new(file,1,1)), "GLSL source exceeds 65536 characters.");
+        return new Parser(Lex(source, file)).Parse();
+    }
+
+    private static List<Token> Lex(string source, string file)
+    {
+        var tokens = new List<Token>(); var macros = new Dictionary<string, List<Token>>(StringComparer.Ordinal);
+        int p=0, line=1, col=1; bool lineStart=true;
+        void Advance() { if(source[p++]=='\n'){line++;col=1;lineStart=true;}else col++; }
+        void Append(Token token, HashSet<string>? expanding=null)
+        {
+            if (macros.TryGetValue(token.Text,out var replacement))
+            {
+                expanding ??= new(StringComparer.Ordinal);
+                if(!expanding.Add(token.Text)) throw UnsupportedError(token);
+                foreach(var part in replacement) Append(part with { Span=token.Span },expanding);
+                expanding.Remove(token.Text);
+            }
+            else tokens.Add(token);
+            if(tokens.Count>65536)throw Error("SHADER_GLSL_SYNTAX",token,"Expanded GLSL exceeds the token budget.");
+        }
+        while(p<source.Length)
+        {
+            char c=source[p];
+            if(char.IsWhiteSpace(c)){Advance();continue;}
+            int start=p, startLine=line, startColumn=col; var span=new ShaderSourceSpan(file,line,col);
+            if(c=='/'&&p+1<source.Length&&source[p+1]=='/') {while(p<source.Length&&source[p]!='\n')Advance();continue;}
+            if(c=='/'&&p+1<source.Length&&source[p+1]=='*')
+            {
+                Advance();Advance();bool closed=false;
+                while(p<source.Length){if(source[p]=='*'&&p+1<source.Length&&source[p+1]=='/'){Advance();Advance();closed=true;break;}Advance();}
+                if(!closed)throw Error("SHADER_GLSL_SYNTAX",new("/*",span),"Unterminated comment.");continue;
+            }
+            if(c=='#'&&lineStart)
+            {
+                while(p<source.Length&&source[p]!='\n')Advance();
+                string directive=source[(start+1)..p].Trim();
+                if(directive.StartsWith("version ",StringComparison.Ordinal))continue;
+                if(!directive.StartsWith("define ",StringComparison.Ordinal))throw UnsupportedError(new("#"+directive.Split(' ',2)[0],span));
+                string body=directive[7..].TrimStart();int i=0;
+                while(i<body.Length&&(char.IsAsciiLetterOrDigit(body[i])||body[i]=='_'))i++;
+                string name=body[..i];
+                if(!ShaderTypes.Identifier(name)||i==body.Length)throw Error("SHADER_GLSL_SYNTAX",new(name,span),"Object-like define requires a name and value.");
+                if(body[i]=='(')throw UnsupportedError(new("function macro",span));
+                if(macros.ContainsKey(name))throw Error("SHADER_GLSL_SYMBOL",new(name,span),"Duplicate macro name.");
+                var replacement=Lex(body[i..],file);replacement.RemoveAt(replacement.Count-1);macros.Add(name,replacement);continue;
+            }
+            lineStart=false;
+            if(char.IsAsciiLetter(c)||c=='_') {Advance();while(p<source.Length&&(char.IsAsciiLetterOrDigit(source[p])||source[p]=='_'))Advance();}
+            else if(char.IsAsciiDigit(c)||c=='.'&&p+1<source.Length&&char.IsAsciiDigit(source[p+1]))
+            {
+                while(p<source.Length&&char.IsAsciiDigit(source[p]))Advance();
+                if(p<source.Length&&source[p]=='.'){Advance();while(p<source.Length&&char.IsAsciiDigit(source[p]))Advance();}
+                if(p<source.Length&&source[p] is 'e' or 'E'){Advance();if(p<source.Length&&source[p] is '+' or '-')Advance();while(p<source.Length&&char.IsAsciiDigit(source[p]))Advance();}
+                if(p<source.Length&&source[p] is 'f' or 'F')Advance();
+            }
+            else
+            {
+                Advance();if(p<source.Length&&((c is '<' or '>' or '=' or '!' or '+' or '-' or '*' or '/' && source[p]=='=')
+                    || c==source[p]&&c is '+' or '-' or '&' or '|' or '<' or '>'))Advance();
+            }
+            var token=new Token(source[start..p],new(file,startLine,startColumn));
+            if(Unsupported(token.Text))throw UnsupportedError(token);
+            if(token.Text is "[" or "]" or "&" or "|" or "^" or "~" or "<<" or ">>" or "%" or "%=")throw UnsupportedError(token);
+            Append(token);
+        }
+        tokens.Add(new("",new(file,line,col)));return tokens;
+    }
+
+    private sealed class Parser(List<Token> tokens)
+    {
+        private int p, depth;
+        private Token Current => tokens[Math.Min(p,tokens.Count-1)];
+        private Token Next(){var t=Current;if(p<tokens.Count-1)p++;return t;}
+        private bool Take(string text){if(Current.Text!=text)return false;Next();return true;}
+        private Token Expect(string text){if(Current.Text!=text)throw Error("SHADER_GLSL_SYNTAX",Current,"Expected '"+text+"'.");return Next();}
+        private Token Identifier(){var t=Current;if(t.Text.Length is <1 or >64 || !(char.IsAsciiLetter(t.Text[0]) || t.Text[0]=='_') || t.Text.Any(c=>!char.IsAsciiLetterOrDigit(c) && c!='_'))throw Error("SHADER_GLSL_SYNTAX",t,"Expected an identifier.");return Next();}
+        private Token Type(){var t=Current;if(!types.Contains(t.Text))throw Error("SHADER_GLSL_TYPE",t,"Expected a supported GLSL type.");return Next();}
+        private void Enter(){if(++depth>128)throw Error("SHADER_GLSL_SYNTAX",Current,"GLSL nesting exceeds 128.");}
+        private void Leave()=>depth--;
+        internal Unit Parse()
+        {
+            var declarations=new List<Declaration>();var functions=new List<Function>();
+            while(Current.Text!="")
+            {
+                if(Take("precision")){Identifier();Type();Expect(";");continue;}
+                if(Take("layout")){Expect("(");Expect("location");Expect("=");Number();Expect(")");}
+                if(Current.Text is "uniform" or "varying" or "in" or "out")
+                {
+                    var q=Next();var t=Type();var id=Identifier();declarations.Add(new(q,t,id));
+                    while(Take(","))declarations.Add(new(q,t,Identifier()));Expect(";");continue;
+                }
+                var returnType=Type();var name=Identifier();Expect("(");var parameters=new List<Parameter>();
+                if(!Take(")"))
+                {
+                    do {var q=Current.Text is "in" or "out" or "inout"?Next():new Token("in",Current.Span);var type=Type();var id=Identifier();parameters.Add(new(q,type,id));}while(Take(","));Expect(")");
+                }
+                functions.Add(new(returnType,name,parameters.ToArray(),Block()));
+            }
+            return new(declarations.ToArray(),functions.ToArray());
+        }
+        private Token Number(){var t=Current;if(!float.TryParse(t.Text.TrimEnd('f','F'),NumberStyles.Float,CultureInfo.InvariantCulture,out float value)||!float.IsFinite(value))throw Error("SHADER_GLSL_SYNTAX",t,"Expected a finite number.");return Next();}
+        private Block Block()
+        {
+            var open=Expect("{");Enter();try{var body=new List<Statement>();while(Current.Text!="}"&&Current.Text!="")body.Add(Statement());Expect("}");return new(open,body.ToArray());}finally{Leave();}
+        }
+        private Statement Statement()
+        {Enter();try{return StatementCore();}finally{Leave();}}
+        private Statement StatementCore()
+        {
+            if(Current.Text=="{")return Block();
+            if(Current.Text=="if") {var k=Next();Expect("(");var condition=Expression();Expect(")");var yes=Statement();var no=Take("else")?Statement():null;return new If(k,condition,yes,no);}
+            if(Current.Text=="for")
+            {
+                var k=Next();Expect("(");var init=Simple();Expect(";");var condition=Expression();Expect(";");var increment=Simple();Expect(")");return new For(k,init,condition,increment,Statement());
+            }
+            if(Current.Text is "break" or "continue" or "return") {var k=Next();Expression? value=k.Text=="return"&&Current.Text!=";"?Expression():null;Expect(";");return new Jump(k,value);}
+            var simple=Simple();Expect(";");return simple;
+        }
+        private Statement Simple()
+        {
+            if(types.Contains(Current.Text))
+            {
+                var t=Type();var first=Identifier();var list=new List<Statement>{new Variable(t,first,Take("=")?Expression():null)};
+                while(Take(",")){var id=Identifier();list.Add(new Variable(t,id,Take("=")?Expression():null));}
+                return list.Count==1?list[0]:new Sequence(t,list.ToArray());
+            }
+            var left=Expression();
+            if(Current.Text is "=" or "+=" or "-=" or "*=" or "/=") {var op=Next();return new Assignment(op,left,Expression());}
+            if(Current.Text is "++" or "--") {var op=Next();return new Assignment(op,left,new Literal(new("1",op.Span)));}
+            return new ExpressionStatement(left);
+        }
+        private Expression Expression(int minimum=0)
+        {
+            Enter();try
+            {
+                Expression left;
+                if(Current.Text is "-" or "+" or "!" or "++" or "--") {var op=Next();left=new Unary(op,Expression(7));}
+                else if(Take("(")){left=Expression();Expect(")");}
+                else if(char.IsAsciiDigit(Current.Text.FirstOrDefault())||Current.Text.StartsWith(".",StringComparison.Ordinal)&&Current.Text.Length>1)left=new Literal(Number());
+                else
+                {
+                    var id=Identifier();
+                    if(Take("(")){var args=new List<Expression>();if(!Take(")")){do{args.Add(Expression());}while(Take(","));Expect(")");}left=new Call(id,args.ToArray());}
+                    else left=new Name(id);
+                }
+                while(Take("."))left=new Member(Identifier(),left);
+                while(true)
+                {
+                    int precedence=Current.Text switch {"||"=>1,"&&"=>2,"==" or "!="=>3,"<" or ">" or "<=" or ">="=>4,"+" or "-"=>5,"*" or "/"=>6,_=>-1};
+                    if(precedence<minimum)break;var op=Next();left=new Binary(op,left,Expression(precedence+1));
+                }
+                if(minimum==0&&Current.Text=="?"){var op=Next();var yes=Expression();Expect(":");left=new Conditional(op,left,yes,Expression());}
+                return left;
+            }finally{Leave();}
+        }
+    }
+}

@@ -139,6 +139,11 @@ public static class ShaderEvaluator
                 ShaderOperation.Lerp => Zip(A(0), A(1), node.Type, (a, b) => a + (b - a) * A(2).X),
                 ShaderOperation.Saturate => Map(A(0), node.Type, value => Math.Clamp(value, 0, 1)),
                 ShaderOperation.Exp => Map(A(0), node.Type, MathF.Exp),
+                ShaderOperation.Sin => Map(A(0), node.Type, MathF.Sin),
+                ShaderOperation.Cos => Map(A(0), node.Type, MathF.Cos),
+                ShaderOperation.Sqrt => Map(A(0), node.Type, MathF.Sqrt),
+                ShaderOperation.Log => Map(A(0), node.Type, MathF.Log),
+                ShaderOperation.Atan2 => Zip(A(0), A(1), node.Type, MathF.Atan2),
                 ShaderOperation.Pow => Map(A(0), node.Type, value => MathF.Pow(value, A(1).X)),
                 ShaderOperation.Less => new(A(0).X < A(1).X ? 1 : 0, 0, 0, 0),
                 ShaderOperation.Select => A(0).X != 0 ? A(1) : A(2),
@@ -152,6 +157,8 @@ public static class ShaderEvaluator
                 _ when RenderViewShader.IsOperation(node.Operation)=>ViewValue(),
                 _ => throw ShaderErrors.Fail("SHADER_OPERATION_UNSUPPORTED", "The operation has no CPU reference.", node)
             };
+            if(node.Operation is ShaderOperation.Sin or ShaderOperation.Cos or ShaderOperation.Sqrt or ShaderOperation.Log or ShaderOperation.Atan2)
+                for(int i=0;i<ShaderTypes.Components(node.Type);i++)if(!float.IsFinite(Component(result,i)))throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE","A transcendental operation produced a nonfinite value, even if a later selection would hide it.",node);
             values[node.Id] = result;
         }
         if(!program.UsesConditionalRegions)

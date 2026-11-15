@@ -694,6 +694,10 @@ while (window.IsOpen)
         try
         {
 #endif
+        if (renderer is not null) game.UpdateAuthorFrame(renderer);
+#if SKELETON_DEV
+        if (renderer is not null && developmentShaders is not null) developmentShaders.UpdateFrame(renderer,game.Tick);
+#endif
         if (threaded is not null)
         {
             if (!threaded.TrySubmit(frame)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");

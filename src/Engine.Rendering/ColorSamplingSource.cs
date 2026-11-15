@@ -14,7 +14,7 @@ public static partial class ColorShaderAuthoring
         // cooked bytes and are unaffected by this switch. Wrapped-source hashing separates
         // the two products in the development Cook cache.
         text.AppendLine("static bool _engineSampleInvalid; bool _engineSampleFinite(float v){return (asuint(v)&0x7f800000u)!=0x7f800000u;} bool _engineSampleFinite(float2 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);} bool _engineSampleFinite(float3 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);} bool _engineSampleFinite(float4 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);}");
-        if(program.SemanticSchemaVersion==12||program.SemanticSchemaVersion is 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30 or 31 or 32 or 33&&program.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))text.AppendLine("void _engineConditionalCoordinates(float2 uv,float lod){if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod))_engineSampleInvalid=true;} void _engineConditionalFallback(float v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;} void _engineConditionalFallback(float4 v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;}");
+        if(program.SemanticSchemaVersion==12||program.SemanticSchemaVersion is 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30 or 31 or 32 or 33 or 36&&program.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))text.AppendLine("void _engineConditionalCoordinates(float2 uv,float lod){if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod))_engineSampleInvalid=true;} void _engineConditionalFallback(float v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;} void _engineConditionalFallback(float4 v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;}");
         string validationCall = program.UsesOutlinedComputeValidation ? "[noinline] " : "";
         foreach(var type in program.NodeData.ToArray().Where(n=>n.Operation==ShaderOperation.Sample2DWhen&&n.Type is ShaderValueType.Float2 or ShaderValueType.Float3).Select(n=>n.Type).Distinct())
             text.AppendLine("void _engineConditionalFallback("+(type==ShaderValueType.Float2?"float2":"float3")+" v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;}");
@@ -26,6 +26,12 @@ public static partial class ColorShaderAuthoring
                 ?$"{validationCall}{type} _engineSampleDivide({type} a,{type} b){{if(!_engineSampleFinite(a)||!_engineSampleFinite(b)||{zero}){{_engineSampleInvalid=true;return {type}(0);}}{type} q=a/b;if(!_engineSampleFinite(q)){{_engineSampleInvalid=true;return {type}(0);}}return q;}}"
                 :$"{validationCall}{type} _engineSampleDivide({type} a,{type} b){{if(!_engineSampleFinite(a)||!_engineSampleFinite(b)||{zero}){{_engineSampleInvalid=true;return {type}(0);}}return a/b;}}");
             if(forceGuard)text.AppendLine($"{validationCall}{type} _engineComputeCheck({type} v){{if(!_engineSampleFinite(v)){{_engineSampleInvalid=true;return {type}(0);}}return v;}}");
+            if(forceGuard&&program.UsesTranscendentalExpressions)
+            {
+                string negative=components==1?"v<0":"any(v<0)",nonpositive=components==1?"v<=0":"any(v<=0)";
+                text.AppendLine($"{validationCall}{type} _engineComputeSqrt({type} v){{if(!_engineSampleFinite(v)||{negative}){{_engineSampleInvalid=true;return {type}(0);}}return _engineComputeCheck(sqrt(v));}}");
+                text.AppendLine($"{validationCall}{type} _engineComputeLog({type} v){{if(!_engineSampleFinite(v)||{nonpositive}){{_engineSampleInvalid=true;return {type}(0);}}return _engineComputeCheck(log(v));}}");
+            }
             if(forceGuard)text.AppendLine($"{validationCall}{type} _engineComputeExp({type} v){{if(!_engineSampleFinite(v)||{(components==1?"v>88.722839f":"any(v>88.722839f)")}){{_engineSampleInvalid=true;return {type}(0);}}return exp(v);}}");
         }
         // UV is normalized before this call, so bilinear taps lie in [-1,size].

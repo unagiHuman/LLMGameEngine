@@ -110,7 +110,7 @@ public static partial class ColorShaderAuthoring
             return size == 1 ? value : "float" + size + "(" + value + ")";
         }
         string args = string.Join(",", program.Parameters.Select(p => p.Kind == "uniform" ? Uniform(p) : p.Name));
-        bool sampled=program.Resources.Length>0;
+        bool sampled=program.Resources.Length>0;bool guarded=sampled||program.UsesTranscendentalExpressions;
         if(UsesView(program))return WrapView(program,generated,args,offset,sampled,scalarBuffers);
         // The generated function remains first so its SourceMap lines keep their original positions.
         return generated.GeneratedSource + "\n" + """
@@ -119,7 +119,7 @@ public static partial class ColorShaderAuthoring
         """ + "\n" + (sampled?"[[vk::binding(2,0)]] RWStructuredBuffer<uint> outputValues;":"[[vk::binding(2,0)]] RWStructuredBuffer<float> outputValues;") + "\n" + """
         [[vk::binding(3,0)]] StructuredBuffer<float> uniformValues;
         [[vk::binding(4,0)]] StructuredBuffer<float> auxValues;
-        """ + "\n" + (sampled?SamplingSource(program,offset,scalarBuffers:scalarBuffers,packedBuffers:ComputeShaderAuthoring.UsesPackedBuffers(generated.Manifest!.BindingAbi)):"") + """
+        """ + "\n" + (guarded?SamplingSource(program,offset,forceGuard:program.UsesTranscendentalExpressions,scalarBuffers:scalarBuffers,packedBuffers:ComputeShaderAuthoring.UsesPackedBuffers(generated.Manifest!.BindingAbi)):"") + """
         struct Parameters { uint width,height,outWidth,outHeight; uint mode,uiCount,pad0,pad1; float threshold,intensity,exposure,contrast; float saturation,pad2,pad3,pad4; };
         [[vk::push_constant]] ConstantBuffer<Parameters> p;
         [shader("compute")]
@@ -132,8 +132,8 @@ public static partial class ColorShaderAuthoring
             float4 auxColor=float4(auxValues[index],auxValues[index+1],auxValues[index+2],auxValues[index+3]);
             float depth=depthValues.Load(int3(tid.xy,0));
             float2 uv=(float2(tid.xy)+.5)/float2(p.outWidth,p.outHeight);
-        """ + "\n" + (sampled?"    _engineSampleInvalid=false;\n":"") + "    float4 result=" + program.EntryPoint + "(" + args + ");\n" +
+        """ + "\n" + (guarded?"    _engineSampleInvalid=false;\n":"") + "    float4 result=" + program.EntryPoint + "(" + args + ");\n" +
         (sampled?"    uint4 bits=(_engineSampleInvalid||!_engineSampleFinite(result))?uint4(0x7fc00000u):asuint(result);\n    outputValues[index]=bits.x;outputValues[index+1]=bits.y;outputValues[index+2]=bits.z;outputValues[index+3]=bits.w;\n":
-        "    outputValues[index]=result.x;outputValues[index+1]=result.y;outputValues[index+2]=result.z;outputValues[index+3]=result.w;\n") + "}\n";
+        guarded?"    float4 checkedResult=(_engineSampleInvalid||!_engineSampleFinite(result))?asfloat(uint4(0x7fc00000u)):result;outputValues[index]=checkedResult.x;outputValues[index+1]=checkedResult.y;outputValues[index+2]=checkedResult.z;outputValues[index+3]=checkedResult.w;\n":"    outputValues[index]=result.x;outputValues[index+1]=result.y;outputValues[index+2]=result.z;outputValues[index+3]=result.w;\n") + "}\n";
     }
 }

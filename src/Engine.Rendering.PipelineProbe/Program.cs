@@ -18,6 +18,8 @@ internal static partial class Program
     private static void Reject(string name,Action action){try{action();}catch(RenderContractException e){Check(name,true,e.Code);return;}throw new RenderContractException("VERIFY_REJECTION_"+name);}
     private static int Main(string[] args)
     {
+        if(args.Length==4&&args[0]=="glsl-runtime-host-probe")return GlslRuntimeHostRun(args[1..]);
+        if(args.Length is 4 or 5&&args[0]=="glsl-images-probe")return GlslImagesRun(args[1..]);
         if(args.Length==4&&args[0]=="forward-default-fxaa")return ForwardDefaultFxaaRun(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="water-authoring-budget")return WaterAuthoringBudgetChecks.Run(args[1],args[2],args[3]);
         if(args.Length==3&&args[0]=="engine-limits-phase2b")return EngineLimitsPhase2BRun(args[1..]);
@@ -131,6 +133,8 @@ internal static partial class Program
         if(args.Length>0&&args[0]=="scene-frame-preparation-probe")return RenderSceneFramePreparationRun(args[1..]);
         if(args.Length>0&&args[0]=="screen-spatial-center-probe")return ScreenSpatialCenterRun(args[1..]);
         if(args.Length>0&&args[0]=="compute-pair-probe")return ComputePairRun(args[1..]);
+        if(args.Length>0&&args[0]=="glsl-math-probe")return GlslMathRun(args[1..]);
+        if(args.Length>0&&args[0]=="glsl-cpu-probe")return GlslCpuRun();
         if(args.Length>0&&args[0]=="shared-copy-submission-probe")return SharedCopySubmissionRun(args[1..]);
         if(args.Length>0&&args[0]=="cpu-preparation-gpu-probe")return CpuPreparationGpuRun(args[1..]);
         if(args.Length>0&&args[0]=="volume-resolution-gpu-probe")return VolumeResolutionGpuRun(args[1..]);
