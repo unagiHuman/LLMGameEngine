@@ -17,6 +17,11 @@ try{
  }
  . (Join-Path $sdk 'distribution-product.ps1');. (Join-Path $sdk 'standard-release-common.ps1')
  $manifest=Get-Content -LiteralPath (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
+ if($manifest.templateId -ceq 'game-skeleton-v1'){
+  $material=Test-Path -LiteralPath (Join-Path $game 'AuthorShaders/MaterialModule.cs.txt') -PathType Leaf;$post=Test-Path -LiteralPath (Join-Path $game 'AuthorShaders/PostModule.cs.txt') -PathType Leaf
+  if($material -ne $post){throw 'SHADER_DEV_MODULE_PAIR_REQUIRED: both author modules are required.'}
+  if($material -and ($manifest.schemaVersion -lt 36 -or -not ([IO.File]::ReadAllText((Join-Path $game 'Program.cs')).Contains('SKELETON_AUTHOR_SHADER_RELEASE_V1')))){throw 'GAME_SHADER_RELEASE_COOK_REQUIRED: regenerate the host with the new SDK before releasing author shaders.'}
+ }
  if(-not $manifest.binarySdk -or [IO.Path]::GetFullPath((Join-Path $game $manifest.binarySdk.sdkRoot)) -ine $sdk){throw 'DISTRIBUTION_DECLARATION: project is not bound to this SDK'}
 
  if($manifest.gameName -cnotmatch '^[A-Za-z][A-Za-z0-9_]{0,63}$'){throw 'DISTRIBUTION_DECLARATION: invalid game name'}
