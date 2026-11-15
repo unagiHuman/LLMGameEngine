@@ -20,7 +20,7 @@ namespace Engine.Reload.Probe;
 internal static partial class Program
 {
     private const string SuiteVersion = "w3-coreclr-method-reload-v1";
-    private const string ExpectedSdkVersion = "10.0.401";
+    private const string ExpectedSdkVersion = "10.0.403";
     private const string TargetAssemblyName = "W3ReloadTarget";
 
     private static int Main(string[] args)

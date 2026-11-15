@@ -34,7 +34,7 @@ pwsh -File eng/engine.ps1 sdk build
 
 ## SDKだけでゲームを作る
 
-配布先では.NET SDK 10.0.401とPowerShell 7を用意する。SDKとゲームを置く親dirで実行する。
+配布先では.NET SDK 10.0.403とPowerShell 7を用意する。SDKとゲームを置く親dirで実行する。
 
 生成／Buildのwrapperは、SDKから上の `.tools/dotnet/`、`DOTNET_ROOT`、PATHの順に固定.NETを探す。Source内で使う場合は `sdk setup` が用意したhostを自動で使うので、普段のPATHに別versionしかなくても指定不要。配布先でも固定versionが必要で、wrapper自体はインストールしない。明示選択は `-Dotnet <dotnet.exe>`。
 

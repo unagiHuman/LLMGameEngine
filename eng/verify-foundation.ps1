@@ -39,7 +39,7 @@ function Confirm-FoundationCheck {
 Push-Location $taskRoot
 try {
     $taskSdk = Invoke-FoundationCommand 'sdk-version' $taskDotnet @('--version')
-    Confirm-FoundationCheck 'sdk-fixed' ($taskSdk.Trim() -eq '10.0.401') $taskSdk.Trim()
+    Confirm-FoundationCheck 'sdk-fixed' ($taskSdk.Trim() -eq '10.0.403') $taskSdk.Trim()
     $taskRestoreMode = $(if ($UpdateLocks) { '--force-evaluate' } else { '--locked-mode' })
     $null = Invoke-FoundationCommand 'windows-sdk-restore' $taskDotnet @('restore','eng/WindowsSdk/WindowsSdk.csproj',$taskRestoreMode)
     $taskProject = 'src/Engine.Foundation.Probe/Engine.Foundation.Probe.csproj'
@@ -61,7 +61,7 @@ try {
         Confirm-FoundationCheck ($taskModeId + '-authoring-suite') (
             $taskReport.event -eq 'engine.authoring.probe' -and $taskReport.suiteVersion -eq 'w5-authoring-probe-v1' -and
             $taskReport.status -eq 'passed' -and $taskReport.mode -eq $taskMode -and $taskReport.architecture -eq 'X64' -and
-            $taskReport.runtimeVersion -eq '10.0.12' -and $taskReport.runtimeIdentifier -eq 'win-x64' -and
+            $taskReport.runtimeVersion -eq '10.0.14' -and $taskReport.runtimeIdentifier -eq 'win-x64' -and
             $taskReport.manifestSha256 -ceq $taskFixtureHash -and $taskReport.failedCases -eq 0 -and
             @($taskReport.observations).Count -eq 54 -and @($taskReport.observations | Where-Object { -not $_.passed }).Count -eq 0
         ) @{passedCases=$taskReport.passedCases;fixtureSha256=$taskFixtureHash;rawFingerprint=$taskReport.rawFingerprint}
@@ -71,7 +71,7 @@ try {
         Confirm-FoundationCheck ($taskModeId + '-ecs-suite') (
             $taskEcs.event -eq 'engine.ecs.probe' -and $taskEcs.suiteVersion -eq 'w6-ecs-probe-v1' -and
             $taskEcs.status -eq 'passed' -and $taskEcs.mode -eq $taskMode -and $taskEcs.architecture -eq 'X64' -and
-            $taskEcs.runtimeVersion -eq '10.0.12' -and $taskEcs.failedCases -eq 0 -and
+            $taskEcs.runtimeVersion -eq '10.0.14' -and $taskEcs.failedCases -eq 0 -and
             $taskEcs.manifestSha256 -ceq (Get-FileHash -LiteralPath 'tests/ecs/vectors-ecs-v1.json' -Algorithm SHA256).Hash.ToLowerInvariant() -and
             @($taskEcs.observations).Count -eq 154 -and @($taskEcs.states).Count -eq 121 -and
             @($taskEcs.observations | Where-Object { -not $_.passed }).Count -eq 0
@@ -82,7 +82,7 @@ try {
         Confirm-FoundationCheck ($taskModeId+'-component-suite') (
             $taskComponent.event -eq 'engine.component.probe' -and $taskComponent.suiteVersion -eq 'w9-component-probe-v1' -and
             $taskComponent.status -eq 'passed' -and $taskComponent.mode -eq $taskMode -and $taskComponent.architecture -eq 'X64' -and
-            $taskComponent.runtimeVersion -eq '10.0.12' -and $taskComponent.failedCases -eq 0 -and
+            $taskComponent.runtimeVersion -eq '10.0.14' -and $taskComponent.failedCases -eq 0 -and
             $taskComponent.manifestSha256 -ceq (Get-FileHash -LiteralPath 'tests/components/vectors-component-v1.json' -Algorithm SHA256).Hash.ToLowerInvariant() -and
             @($taskComponent.observations).Count -eq 55 -and @($taskComponent.observations | Where-Object {-not $_.passed}).Count -eq 0
         ) @{passedCases=$taskComponent.passedCases;rawFingerprint=$taskComponent.rawFingerprint}
@@ -124,7 +124,7 @@ try {
         Confirm-FoundationCheck ('cli-' + $taskModeId + '-transactions') (
             $taskCommandsReport.event -eq 'engine.commands.probe' -and $taskCommandsReport.suiteVersion -eq 'w7-scene-commands-probe-v1' -and
             $taskCommandsReport.status -eq 'passed' -and $taskCommandsReport.mode -eq $taskMode -and
-            $taskCommandsReport.runtimeVersion -eq '10.0.12' -and $taskCommandsReport.architecture -eq 'X64' -and
+            $taskCommandsReport.runtimeVersion -eq '10.0.14' -and $taskCommandsReport.architecture -eq 'X64' -and
             $taskCommandsReport.fixtureSha256 -ceq (Get-FileHash -LiteralPath 'tests/commands/vectors-commands-v1.json' -Algorithm SHA256).Hash.ToLowerInvariant() -and
             $taskCommandsReport.failedCases -eq 0 -and @($taskCommandsReport.observations).Count -eq 17 -and
             @($taskCommandsReport.observations | Where-Object { -not $_.passed }).Count -eq 0
@@ -135,7 +135,7 @@ try {
         Confirm-FoundationCheck ('cli-'+$taskModeId+'-runtime-separation') (
             $taskRuntimeReport.event -ceq 'engine.runtime.probe' -and $taskRuntimeReport.suiteVersion -ceq 'w10-runtime-separation-probe-v1' -and
             $taskRuntimeReport.status -ceq 'passed' -and $taskRuntimeReport.mode -ceq $taskMode -and
-            $taskRuntimeReport.runtimeVersion -ceq '10.0.12' -and $taskRuntimeReport.architecture -ceq 'X64' -and
+            $taskRuntimeReport.runtimeVersion -ceq '10.0.14' -and $taskRuntimeReport.architecture -ceq 'X64' -and
             $taskRuntimeReport.fixtureSha256 -ceq (Get-FileHash -LiteralPath 'tests/gameview/vectors-runtime.json' -Algorithm SHA256).Hash.ToLowerInvariant() -and
             $taskRuntimeReport.failedCases -eq 0 -and @($taskRuntimeReport.observations).Count -eq 21 -and
             @($taskRuntimeReport.observations | Where-Object {-not $_.passed}).Count -eq 0

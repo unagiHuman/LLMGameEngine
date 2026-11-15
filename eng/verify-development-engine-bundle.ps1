@@ -191,11 +191,11 @@ foreach($taskReferenceText in @('$(PublishAot)','$(publishaot)')){
 }
 Invoke-BundleCase 'coreclr-sdk-guard-rejected' {
     $taskFixture=New-BundleFixture 'coreclr-sdk-guard-rejected';$taskSdk=Get-Content -LiteralPath (Join-Path $taskFixture.Root 'global.json') -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate;$taskSdk.sdk.version='10.0.402';[IO.File]::WriteAllText((Join-Path $taskFixture.Root 'global.json'),($taskSdk | ConvertTo-Json -Depth 10))
-    Assert-BundleRejection {Get-DevelopmentEngineBundle -Root $taskFixture.Root -Xml $taskFixture.Xml -MirrorDirectory $taskFixture.Mirror -Runtime CoreCLR -EvidenceDirectory (Join-Path $taskFixture.Root 'evidence')} 'SDK 10.0.401'
+    Assert-BundleRejection {Get-DevelopmentEngineBundle -Root $taskFixture.Root -Xml $taskFixture.Xml -MirrorDirectory $taskFixture.Mirror -Runtime CoreCLR -EvidenceDirectory (Join-Path $taskFixture.Root 'evidence')} 'SDK 10.0.403'
 }
 Invoke-BundleCase 'coreclr-sdk-rollforward-rejected' {
     $taskFixture=New-BundleFixture 'coreclr-sdk-rollforward-rejected';$taskSdk=Get-Content -LiteralPath (Join-Path $taskFixture.Root 'global.json') -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate;$taskSdk.sdk.rollForward='latestFeature';[IO.File]::WriteAllText((Join-Path $taskFixture.Root 'global.json'),($taskSdk | ConvertTo-Json -Depth 10))
-    Assert-BundleRejection {Get-DevelopmentEngineBundle -Root $taskFixture.Root -Xml $taskFixture.Xml -MirrorDirectory $taskFixture.Mirror -Runtime CoreCLR -EvidenceDirectory (Join-Path $taskFixture.Root 'evidence')} 'SDK 10.0.401'
+    Assert-BundleRejection {Get-DevelopmentEngineBundle -Root $taskFixture.Root -Xml $taskFixture.Xml -MirrorDirectory $taskFixture.Mirror -Runtime CoreCLR -EvidenceDirectory (Join-Path $taskFixture.Root 'evidence')} 'SDK 10.0.403'
 }
 foreach($taskShape in @('array-envelope','string-version','array-dependencies')){
     Invoke-BundleCase ('game-lock-'+$taskShape+'-rejected') {
@@ -221,7 +221,7 @@ function Initialize-BundleProofFixture($Fixture){
         [IO.File]::WriteAllText((Join-Path $taskDirectory '.nupkg.metadata'),'Synthetic package metadata for file-content proof only.')
         [IO.File]::WriteAllText((Join-Path $taskDirectory 'lib/net10.0/probe.dll'),('Synthetic package asset '+$taskPackage.Identity))
     }
-    $taskTools=Join-Path $Fixture.Root '.tools/dotnet/sdk/10.0.401';$null=New-Item -ItemType Directory -Path $taskTools -Force
+    $taskTools=Join-Path $Fixture.Root '.tools/dotnet/sdk/10.0.403';$null=New-Item -ItemType Directory -Path $taskTools -Force
     [IO.File]::WriteAllText((Join-Path $Fixture.Root '.tools/dotnet/dotnet.exe'),'Synthetic tool bytes; never executed.')
     [IO.File]::WriteAllText((Join-Path $taskTools 'synthetic.props'),'<Project />')
     foreach($taskEngine in $taskDefinition.Projects){[IO.File]::WriteAllText((Join-Path ([IO.Path]::GetDirectoryName($taskEngine.Path)) 'Probe.cs'),'internal static class Probe { const int Value = 1; }')}

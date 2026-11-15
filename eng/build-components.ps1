@@ -41,7 +41,7 @@ function Copy-ComponentFixture {
 }
 function Assert-GeneratorSuccess {
     param([object]$Generation,[string]$Definition,[string]$Directory,[string[]]$ExpectedNames)
-    if ($Generation.status -cne 'passed' -or $Generation.sdkVersion -cne '10.0.401' -or $Generation.roslynVersion -cne '5.9.0.0' -or
+    if ($Generation.status -cne 'passed' -or $Generation.sdkVersion -cne '10.0.403' -or $Generation.roslynVersion -cne '5.9.0.0' -or
         $Generation.definitionSha256 -cne (Get-FileHash -LiteralPath $Definition -Algorithm SHA256).Hash.ToLowerInvariant() -or
         @($Generation.diagnostics).Count -ne 0 -or @($Generation.files).Count -ne $ExpectedNames.Count -or
         @(Get-ChildItem -LiteralPath $Directory -File).Count -ne $ExpectedNames.Count -or @(Get-ChildItem -LiteralPath $Directory -Directory).Count -ne 0) {throw 'Generator metadata does not match the locked source/tool/products.'}

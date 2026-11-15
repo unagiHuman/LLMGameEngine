@@ -20,7 +20,7 @@ $taskRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $taskToolsRoot=$taskRoot
 while(-not (Test-Path -LiteralPath (Join-Path $taskToolsRoot '.tools/dotnet/dotnet.exe'))){
     $taskToolsRoot=[IO.Path]::GetDirectoryName($taskToolsRoot)
-    if(-not $taskToolsRoot){throw 'Pinned .NET 10.0.401 was not found.'}
+    if(-not $taskToolsRoot){throw 'Pinned .NET 10.0.403 was not found.'}
 }
 $taskDotnet=Join-Path $taskToolsRoot '.tools/dotnet/dotnet.exe'
 $taskBuild=Join-Path $taskRoot 'artifacts/soft-meat/build'

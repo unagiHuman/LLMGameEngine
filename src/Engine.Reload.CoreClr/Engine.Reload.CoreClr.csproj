@@ -12,6 +12,6 @@
   </ItemGroup>
   <Target Name="RejectUnsupportedBuild" BeforeTargets="PrepareForBuild">
     <Error Condition="'$(PublishAot)' == 'true'" Text="Engine.Reload.CoreClr requires CoreCLR. NativeAOT uses actual rebuilt Runner restart." />
-    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.401'" Text="Use fixed SDK 10.0.401 with bundled Roslyn." />
+    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.403'" Text="Use fixed SDK 10.0.403 with bundled Roslyn." />
   </Target>
 </Project>

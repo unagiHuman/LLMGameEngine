@@ -1,6 +1,6 @@
 # Render Browser SDK
 
-This SDK binds a statically compiled `IBrowserRenderGame` to a cooked common Render Plan, Scene and Assets. It uses .NET 10.0.401 and the pinned experimental NativeAOT-LLVM compiler. The compiler packages match `compilerHost` in `browser-sdk.json`; Emscripten 3.1.56 is supplied separately.
+This SDK binds a statically compiled `IBrowserRenderGame` to a cooked common Render Plan, Scene and Assets. It uses .NET 10.0.403 and the pinned experimental NativeAOT-LLVM compiler. The compiler packages match `compilerHost` in `browser-sdk.json`; Emscripten 3.1.56 is supplied separately.
 
 ```powershell
 ./new-game.ps1 -Path ../MyGame

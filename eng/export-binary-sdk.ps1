@@ -133,7 +133,7 @@ $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
 if(-not [IO.File]::Exists($taskDotnet)){throw 'Run pwsh -File eng/engine.ps1 sdk setup once before building the SDK.'}
 $taskNugetTools=@()
 foreach($name in @('NuGet.Common','NuGet.Versioning','NuGet.Frameworks','NuGet.Packaging')){
-    $path=Join-Path $taskRoot ('.tools/dotnet/sdk/10.0.401/'+$name+'.dll')
+    $path=Join-Path $taskRoot ('.tools/dotnet/sdk/10.0.403/'+$name+'.dll')
     $null=[Reflection.Assembly]::LoadFrom($path)
     $taskNugetTools+=@([pscustomobject]@{path=$path;sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()})
 }
@@ -228,9 +228,9 @@ try{
     # SDK PackageDownload entries are deliberately absent from packages.lock.json.
     # Pin their content separately so an empty consumer cache works offline too.
     $downloads=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'binary-sdk/framework-downloads.json') -Raw | ConvertFrom-Json
-    [xml]$bundled=Get-Content -LiteralPath (Join-Path $taskRoot '.tools/dotnet/sdk/10.0.401/Microsoft.NETCoreSdk.BundledVersions.props') -Raw
+    [xml]$bundled=Get-Content -LiteralPath (Join-Path $taskRoot '.tools/dotnet/sdk/10.0.403/Microsoft.NETCoreSdk.BundledVersions.props') -Raw
     $runtimeVersion=[string]$bundled.Project.PropertyGroup.BundledNETCoreAppPackageVersion
-    if($downloads.schemaVersion -ne 1 -or $downloads.sdkVersion -cne '10.0.401' -or $downloads.runtimeIdentifier -cne 'win-x64' -or @($downloads.packages).Count -ne 4){throw 'Fixed framework download manifest is invalid.'}
+    if($downloads.schemaVersion -ne 1 -or $downloads.sdkVersion -cne '10.0.403' -or $downloads.runtimeIdentifier -cne 'win-x64' -or @($downloads.packages).Count -ne 4){throw 'Fixed framework download manifest is invalid.'}
     foreach($package in $downloads.packages){
         if($package.version -cne $runtimeVersion -or $package.name -cnotmatch '^microsoft\.(netcore|windowsdesktop|aspnetcore)\.app\.runtime(\.nativeaot)?\.win-x64$' -or [Convert]::FromBase64String($package.contentHash).Length -ne 64){throw 'Framework download differs from the fixed SDK.'}
         $key=$package.name+'/'+$package.version
@@ -282,7 +282,7 @@ try{
     <_BinaryDotnet Condition="'$(_BinaryDotnet)' == ''">$(MSBuildToolsPath)/../../dotnet.exe</_BinaryDotnet>
   </PropertyGroup>
   <Target Name="VerifyEngineBinarySdk" BeforeTargets="PrepareForBuild">
-    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.401' or '$(TargetFramework)' != 'net10.0'" Text="Binary SDK requires .NET SDK 10.0.401 and net10.0. Use SDK run-game.ps1 or build-game.ps1 to resolve the fixed dotnet host; PATH dotnet may be incompatible." />
+    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.403' or '$(TargetFramework)' != 'net10.0'" Text="Binary SDK requires .NET SDK 10.0.403 and net10.0. Use SDK run-game.ps1 or build-game.ps1 to resolve the fixed dotnet host; PATH dotnet may be incompatible." />
     <Error Condition="'$(RuntimeIdentifier)' != '' and '$(RuntimeIdentifier)' != 'win-x64' and !('$(RuntimeIdentifier)' == 'browser-wasm' and '$(EngineBinarySdkAllowWasm)' == 'true' and ('$(EngineBinarySdkProfile)' == 'browser-host-v1' or '$(EngineBinarySdkProfile)' == 'browser-scene-v1' or '$(EngineBinarySdkProfile)' == 'browser-surface-v1'))" Text="This binary SDK profile does not support the selected runtime." />
     <Error Condition="'$(EngineBinarySdkRoot)' == '' or '$(EngineBinarySdkManifestSha256)' == '' or '$(EngineBinarySdkProfile)' == ''" Text="Missing generated binary SDK binding." />
     <Exec Command="&quot;$(_BinaryDotnet)&quot; &quot;$(EngineBinarySdkRoot)tools/generator/Engine.Gameplay.SdkGenerator.dll&quot; --verify-binary-sdk &quot;$(EngineBinarySdkRoot)&quot; --profile &quot;$(EngineBinarySdkProfile)&quot; --manifest-sha256 &quot;$(EngineBinarySdkManifestSha256)&quot; --use-receipt 1" />
@@ -420,13 +420,13 @@ Start with [QUICKSTART](QUICKSTART.md). Find [examples by purpose](docs/examples
 
 Set `$sdk` to the absolute path of this extracted SDK directory. Search: `& "$sdk/find-api.ps1" -Type RenderPipelineSettings`, `-Category Input`, or `-Code SHAPE_DIMENSIONS`. Exact template paths are listed below and in docs/api-index.json.
 
-Install .NET SDK 10.0.401 and PowerShell 7. NativeAOT also requires Visual Studio C++ tools. The SDK contains engine IL DLLs, fixed dependency packages, templates and the game generator. NativeAOT still converts and links engine and game together.
+Install .NET SDK 10.0.403 and PowerShell 7. NativeAOT also requires Visual Studio C++ tools. The SDK contains engine IL DLLs, fixed dependency packages, templates and the game generator. NativeAOT still converts and links engine and game together.
 
 Create: `& "$sdk/new-game.ps1" -Name MyGame`.
 Build: `& "$sdk/build-game.ps1" -Project ./MyGame`.
 The default template is game-skeleton; select another with `-Template`.
 From inside MyGame, `-Project` can be omitted. Products go to a new sibling `.build/MyGame/CoreCLR-*` directory; the final line prints its absolute path. Repeating the same build command preserves old products.
-Use `-Runtime NativeAOT` to publish the native game. The wrappers find an existing .NET SDK 10.0.401 host in ancestor `.tools/dotnet/`, `DOTNET_ROOT`, or PATH; they do not install it. `-Dotnet <dotnet.exe>` selects a host explicitly. Direct `dotnet build` / `dotnet publish` also work with the generated project when using the fixed SDK host.
+Use `-Runtime NativeAOT` to publish the native game. The wrappers find an existing .NET SDK 10.0.403 host in ancestor `.tools/dotnet/`, `DOTNET_ROOT`, or PATH; they do not install it. `-Dotnet <dotnet.exe>` selects a host explicitly. Direct `dotnet build` / `dotnet publish` also work with the generated project when using the fixed SDK host.
 The fixed template shader files are in `shaders/`; pass this path to the standalone game's shader option for graphical execution. CPU checks do not require GPU or shader compilation.
 
 ## Template and feature notes
@@ -483,7 +483,7 @@ The binary manifest fixes payload lengths and SHA256. Each generated game pins i
     $taskRevision=(& git -c 'safe.directory=*' -C $taskRoot rev-parse HEAD).Trim()
     if($LASTEXITCODE -ne 0){throw 'Source revision cannot be read.'}
     $files=@(Get-SdkFiles $script:SdkOutput | Where-Object {-not $_.path.StartsWith('sources/',[StringComparison]::Ordinal)})
-    $manifest=[ordered]@{schemaVersion=1;contract='engine-binary-sdk-v1';sdkVersion='10.0.401';targetFramework='net10.0';runtimeIdentifier='win-x64';sourceRevision=$taskRevision;sourceFingerprint=$taskSourceKey;sourcesPath='sources';sourceManifestPath=$null;fixedShaderContract=2;profiles=$taskProfiles;files=$files}
+    $manifest=[ordered]@{schemaVersion=1;contract='engine-binary-sdk-v1';sdkVersion='10.0.403';targetFramework='net10.0';runtimeIdentifier='win-x64';sourceRevision=$taskRevision;sourceFingerprint=$taskSourceKey;sourcesPath='sources';sourceManifestPath=$null;fixedShaderContract=2;profiles=$taskProfiles;files=$files}
     Write-SdkText 'binary-sdk.json' ($manifest | ConvertTo-Json -Depth 12)
     & $taskDotnet (Join-Path $script:SdkOutput 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $script:SdkOutput
     if($LASTEXITCODE -ne 0){throw 'Exported SDK payload verification failed.'}

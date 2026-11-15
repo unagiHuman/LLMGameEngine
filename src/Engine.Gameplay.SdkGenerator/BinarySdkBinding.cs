@@ -55,7 +55,7 @@ internal sealed class BinarySdkBinding
             using var strict = GameFormat.ParseStrict(bytes);
             var value = JsonSerializer.Deserialize(bytes, BinarySdkJson.Default.BinarySdkManifest)
                 ?? throw new GameException("SDK_BINARY_MANIFEST");
-            if (value.SchemaVersion != 1 || value.Contract != "engine-binary-sdk-v1" || value.SdkVersion != "10.0.401" ||
+            if (value.SchemaVersion != 1 || value.Contract != "engine-binary-sdk-v1" || value.SdkVersion != "10.0.403" ||
                 value.TargetFramework != "net10.0" || value.RuntimeIdentifier != "win-x64" || value.SourcesPath != "sources" ||
                 value.Files is not { Length: > 0 and <= 4096 } || value.Profiles is not { Length: > 0 and <= 64 } ||
                 value.SourceRevision is { Length: > 256 } ||
@@ -221,7 +221,7 @@ internal sealed class BinarySdkBinding
             new XElement("ItemGroup", new XElement("Compile", new XAttribute("Remove", relative + "/**/*.cs"))));
         if (root.Descendants("ProjectReference").Any()) throw new GameException("SDK_BINARY_SOURCE_REFERENCE");
         project.Save(Path.Combine(output, name + ".csproj"));
-        File.WriteAllText(Path.Combine(output, "global.json"), "{\n  \"sdk\": {\n    \"version\": \"10.0.401\",\n    \"rollForward\": \"disable\",\n    \"allowPrerelease\": false\n  }\n}\n", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(output, "global.json"), "{\n  \"sdk\": {\n    \"version\": \"10.0.403\",\n    \"rollForward\": \"disable\",\n    \"allowPrerelease\": false\n  }\n}\n", new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(output, "Directory.Build.props"), "<Project />\n", new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(output, "Directory.Build.targets"), "<Project />\n", new UTF8Encoding(false));
         var nuget = new XDocument(new XElement("configuration", new XElement("packageSources",
@@ -232,7 +232,7 @@ internal sealed class BinarySdkBinding
             "# Binary engine SDK\n\nThis game compiles against the SDK DLLs through `" + propsRelative + "`. " +
             "It has no engine ProjectReference. The SDK manifest SHA256 is pinned in the game project; regenerate explicitly after replacing the SDK.\n\n" +
             "Read the SDK docs/getting-started.md and docs/api-index.json for public API signatures and XML summaries. Engine sources are not distributed.\n\n" +
-            "Build with .NET SDK 10.0.401: `dotnet build -c Release -r win-x64`. " +
+            "Build with .NET SDK 10.0.403: `dotnet build -c Release -r win-x64`. " +
             "Publish NativeAOT with `dotnet publish -c Release -r win-x64 -p:PublishAot=true`. " +
             "NativeAOT still requires the installed Windows C++ toolchain and performs whole-program compilation/linking. " +
             "NuGet.Config uses only the SDK's packaged feed.\n", new UTF8Encoding(false));

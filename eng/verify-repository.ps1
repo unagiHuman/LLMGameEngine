@@ -112,7 +112,7 @@ function Confirm-RepositoryPacket {
 Push-Location $taskRoot
 try {
     $taskSdk = Invoke-RepositoryCommand 'sdk-version' $taskDotnet @('--version')
-    Confirm-RepositoryCheck 'fixed-sdk' ($taskSdk -ceq '10.0.401') $taskSdk
+    Confirm-RepositoryCheck 'fixed-sdk' ($taskSdk -ceq '10.0.403') $taskSdk
     $taskFixture = Join-Path $taskRoot 'tests/repository/vectors-repository-v1.json'
     Confirm-RepositoryCheck 'frozen-semantic-fixture' ((Get-RepositoryHash $taskFixture) -ceq 'c36d8d270de7902330a671917c5962f0fdead698040ed515a9797aff84fcc8d9') (Get-RepositoryHash $taskFixture)
     # Shared libraries use the existing win-x64/AOT restore graph. Restore does not build/publish
@@ -167,7 +167,7 @@ try {
     }
     Confirm-RepositoryCheck 'formal-independent-cook-all-bytes' ((Get-RepositoryHash (Join-Path $taskFormalDirectories[0] 'index.json')) -ceq (Get-RepositoryHash (Join-Path $taskFormalDirectories[1] 'index.json'))) (Get-RepositoryHash (Join-Path $taskFormalDirectories[0] 'index.json'))
     $taskFormal = Get-Content -LiteralPath (Join-Path $taskFormalDirectories[0] 'index.json') -Raw | ConvertFrom-Json
-    Confirm-RepositoryCheck 'formal-cooker-versions' ($taskFormal.sdkVersion -ceq '10.0.401' -and $taskFormal.roslynVersion -ceq '5.9.0.0') @{sdk=$taskFormal.sdkVersion;roslyn=$taskFormal.roslynVersion}
+    Confirm-RepositoryCheck 'formal-cooker-versions' ($taskFormal.sdkVersion -ceq '10.0.403' -and $taskFormal.roslynVersion -ceq '5.9.0.0') @{sdk=$taskFormal.sdkVersion;roslyn=$taskFormal.roslynVersion}
     Confirm-RepositoryCheck 'formal-revision-provenance' ($taskFormal.sourceRevision -cmatch '^[0-9a-f]{40}$' -and $taskFormal.revisionOrigin -ceq 'observed git rev-parse HEAD; current file state compared separately' -and $taskFormal.worktreeStatus -cin @('indexed files match observed commit','indexed scope differs from commit; scopeHash/fileHashes bind worktree content')) @{sourceRevision=$taskFormal.sourceRevision;origin=$taskFormal.revisionOrigin;worktree=$taskFormal.worktreeStatus;committedFiles=@($taskFormal.committedFileHashes).Count}
     foreach ($taskFile in $taskFormal.files) {
         $taskActualPath = Join-Path $taskRoot $taskFile.path

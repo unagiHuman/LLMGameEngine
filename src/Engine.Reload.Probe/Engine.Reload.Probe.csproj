@@ -24,6 +24,6 @@
   </ItemGroup>
   <Target Name="RejectUnsupportedReloadBuild" BeforeTargets="PrepareForBuild">
     <Error Condition="'$(PublishAot)' == 'true'" Text="W3RELOAD-AOT: this development probe requires CoreCLR; NativeAOT code reload needs rebuild/restart and is outside this probe." />
-    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.401'" Text="W3RELOAD-SDK: use the repository's fixed SDK 10.0.401 and its bundled Roslyn compiler." />
+    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.403'" Text="W3RELOAD-SDK: use the repository's fixed SDK 10.0.403 and its bundled Roslyn compiler." />
   </Target>
 </Project>

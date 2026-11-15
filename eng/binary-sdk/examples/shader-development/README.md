@@ -4,7 +4,7 @@ This CoreCLR-only development example uses a separate SDK tool bundle. It does n
 
 ```powershell
 $sdk = '<absolute SDK path>'
-$dotnet = '<fixed .NET 10.0.401 dotnet.exe>'
+$dotnet = '<fixed .NET 10.0.403 dotnet.exe>'
 $output = '<new output directory>'
 & $dotnet "$sdk/tools/shader-dev/Engine.GraphicsShowcase.Live.dll" shader-dev-cook-image-check `
     --engine-root "$sdk/tools/surface-cook/root" --shaders "$sdk/shaders" `

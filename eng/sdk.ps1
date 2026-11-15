@@ -48,9 +48,9 @@ try {
         }}
     }
     $taskDownloads=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'binary-sdk/framework-downloads.json') -Raw | ConvertFrom-Json
-    if($taskDownloads.schemaVersion -ne 1 -or $taskDownloads.sdkVersion -cne '10.0.401' -or $taskDownloads.runtimeIdentifier -cne 'win-x64' -or @($taskDownloads.packages).Count -ne 4){throw 'Unsupported fixed SDK download manifest.'}
+    if($taskDownloads.schemaVersion -ne 1 -or $taskDownloads.sdkVersion -cne '10.0.403' -or $taskDownloads.runtimeIdentifier -cne 'win-x64' -or @($taskDownloads.packages).Count -ne 4){throw 'Unsupported fixed SDK download manifest.'}
     foreach($taskPackage in $taskDownloads.packages){
-        if($taskPackage.name -cnotmatch '^microsoft\.(netcore|windowsdesktop|aspnetcore)\.app\.runtime(\.nativeaot)?\.win-x64$' -or $taskPackage.version -cne '10.0.12' -or $taskPackages.ContainsKey($taskPackage.name)){throw 'Invalid or duplicate framework package.'}
+        if($taskPackage.name -cnotmatch '^microsoft\.(netcore|windowsdesktop|aspnetcore)\.app\.runtime(\.nativeaot)?\.win-x64$' -or $taskPackage.version -cne '10.0.14' -or $taskPackages.ContainsKey($taskPackage.name)){throw 'Invalid or duplicate framework package.'}
         $taskPackages[$taskPackage.name]=$taskPackage.version
     }
     . (Join-Path $PSScriptRoot 'private/cli-build-cache.ps1')

@@ -106,15 +106,15 @@ function Get-EngineCliInputGraph([string]$Root,[string]$Project,[string]$Dotnet,
                 $taskGuardErrors[1].ChildNodes.Count -eq 0 -and
                 [string]$taskGuardErrors[0].Condition -ceq "'`$(PublishAot)' == 'true'" -and
                 [string]$taskGuardErrors[0].Text -ceq 'Engine.Reload.CoreClr requires CoreCLR. NativeAOT uses actual rebuilt Runner restart.' -and
-                [string]$taskGuardErrors[1].Condition -ceq "'`$(NETCoreSdkVersion)' != '10.0.401'" -and
-                [string]$taskGuardErrors[1].Text -ceq 'Use fixed SDK 10.0.401 with bundled Roslyn.'
+                [string]$taskGuardErrors[1].Condition -ceq "'`$(NETCoreSdkVersion)' != '10.0.403'" -and
+                [string]$taskGuardErrors[1].Text -ceq 'Use fixed SDK 10.0.403 with bundled Roslyn.'
             if($taskKnownReloadGuard){continue}
             $taskKnownSkeletonGuard=$taskPath -ieq (Join-Path $taskRoot 'src/Engine.SkeletonDevelopment/Engine.SkeletonDevelopment.csproj') -and
                 $taskTarget.Attributes.Count -eq 2 -and [string]$taskTarget.Name -ceq 'RejectUnsupportedBuild' -and
                 [string]$taskTarget.BeforeTargets -ceq 'PrepareForBuild' -and $taskTarget.ChildNodes.Count -eq 1 -and
                 $taskGuardErrors.Count -eq 1 -and $taskGuardErrors[0].Attributes.Count -eq 2 -and $taskGuardErrors[0].ChildNodes.Count -eq 0 -and
-                [string]$taskGuardErrors[0].Condition -ceq "'`$(PublishAot)' == 'true' or '`$(NETCoreSdkVersion)' != '10.0.401'" -and
-                [string]$taskGuardErrors[0].Text -ceq 'Skeleton development requires CoreCLR and fixed SDK 10.0.401.'
+                [string]$taskGuardErrors[0].Condition -ceq "'`$(PublishAot)' == 'true' or '`$(NETCoreSdkVersion)' != '10.0.403'" -and
+                [string]$taskGuardErrors[0].Text -ceq 'Skeleton development requires CoreCLR and fixed SDK 10.0.403.'
             if($taskKnownSkeletonGuard){continue}
             $taskGuardConditions=@('!Exists(''$(_LockedWindowsSdkRoot)/um/x64/AdvAPI32.Lib'')', '!Exists(''$(_LockedWindowsSdkRoot)/um/x64/AdvAPI32.Lib'') or !Exists(''$(_LockedWindowsSdkRoot)/ucrt/x64/ucrt.lib'')')
             # Only the fixed Windows SDK prerequisite guard is known; even an Error

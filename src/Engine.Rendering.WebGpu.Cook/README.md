@@ -3,7 +3,7 @@
 CoreCLRのBuildホストで既存Slang Sourceまたは型付きShader IR＋明示stage wrapperをWGSLへCookする。BrowserへこのツールやSlangを配布しない。Windowsの`ShaderCompiler`／Vulkan既定・guardは変更しない。
 
 ```powershell
-# 固定.NET 10.0.401とSlang 2026.19を用意した環境
+# 固定.NET 10.0.403とSlang 2026.19を用意した環境
 dotnet build src/Engine.Rendering.WebGpu.Cook -c Release --artifacts-path artifacts/webgpu-shaders/build -p:NuGetLockFilePath=packages.webgpu-cook.lock.json -p:RestoreLockedMode=true
 dotnet artifacts/webgpu-shaders/build/bin/Engine.Rendering.WebGpu.Cook/release/Engine.Rendering.WebGpu.Cook.dll cook --source assets/shaders/w66-forward/forward.slang --entry vertexMain --stage vertex --compiler .tools/slang-2026.19/bin/slangc.exe --cache .cache/webgpu-shaders --output artifacts/webgpu-example --name forward-vertex
 ```

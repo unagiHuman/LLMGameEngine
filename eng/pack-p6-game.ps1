@@ -15,7 +15,7 @@ foreach($taskShaderName in $taskShaderNames){foreach($taskSuffix in @('','.refle
 $taskContent=Join-Path $NativeDirectory 'Content'
 if(-not(Test-Path -LiteralPath $taskContent)){throw 'The actual published game content and diagnostic source copy are required.'}
 Copy-Item -LiteralPath $taskContent -Destination (Join-Path $taskOutput 'Content') -Recurse
-foreach($taskLicenseDirectory in @('silk.net-2.23.0','dotnet-sdk-10.0.401')){Copy-Item -LiteralPath (Join-Path $taskRoot ('third_party/'+$taskLicenseDirectory)) -Destination (Join-Path $taskOutput 'licenses') -Recurse}
+foreach($taskLicenseDirectory in @('silk.net-2.23.0','dotnet-sdk-10.0.403')){Copy-Item -LiteralPath (Join-Path $taskRoot ('third_party/'+$taskLicenseDirectory)) -Destination (Join-Path $taskOutput 'licenses') -Recurse}
 if(Test-Path -LiteralPath (Join-Path $taskRoot 'LICENSE')){Copy-Item -LiteralPath (Join-Path $taskRoot 'LICENSE') -Destination (Join-Path $taskOutput 'licenses/engine-LICENSE.txt')}
 @'
 Gravity Gate — Windows x64 / NativeAOT / Vulkan

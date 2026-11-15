@@ -9,7 +9,7 @@ try {
 if(-not$Dotnet-and$env:DOTNET_ROOT){$taskCandidate=Join-Path $env:DOTNET_ROOT $(if($IsWindows){'dotnet.exe'}else{'dotnet'});if(Test-Path -LiteralPath $taskCandidate){$Dotnet=$taskCandidate}}
 if(-not$Dotnet){for($taskParent=$taskSdk;$taskParent;$taskParent=[IO.Path]::GetDirectoryName($taskParent)){$taskCandidate=Join-Path $taskParent $(if($IsWindows){'.tools/dotnet/dotnet.exe'}else{'.tools/dotnet/dotnet'});if(Test-Path -LiteralPath $taskCandidate){$Dotnet=$taskCandidate;break}}}
 if(-not$Dotnet){$Dotnet=(Get-Command dotnet -CommandType Application -ErrorAction Stop|Select-Object -First 1).Source}
-if((& $Dotnet --version)-cne'10.0.401'){throw 'Browser SDK requires .NET SDK 10.0.401.'}
+if((& $Dotnet --version)-cne'10.0.403'){throw 'Browser SDK requires .NET SDK 10.0.403.'}
 $taskManifest=Get-Content -LiteralPath (Join-Path $taskSdk 'browser-sdk.json') -Raw|ConvertFrom-Json
 $taskHostRid=if($IsLinux){'linux-x64'}elseif($IsWindows){'win-x64'}else{throw 'Pinned NativeAOT Browser build host is not supported.'}
 if($taskManifest.compilerHost-and$taskManifest.compilerHost-cne$taskHostRid){throw ('This SDK supplies NativeAOT packages for '+$taskManifest.compilerHost+'. Export a Browser SDK for '+$taskHostRid+'.')}
