@@ -10,7 +10,7 @@ internal static partial class Program
 {
     private static int GlslImagesRun(string[] args)
     {
-        if(args.Length is not (3 or 4)||args.Length==4&&args[3]!="raymarch-early")return 2;
+        if(args.Length is not (3 or 4)||args.Length==4&&args[3] is not ("raymarch-early" or "scene-copy"))return 2;
         string root=Path.GetFullPath(args[0]),shaders=Path.GetFullPath(args[1]),output=Path.GetFullPath(args[2]);
         if(Directory.Exists(output)||File.Exists(output))return 2;
         Directory.CreateDirectory(output);
@@ -22,16 +22,16 @@ internal static partial class Program
             var settings=new RenderPipelineSettings(32,24,32,24);var effects=new RenderPipelineShaderPaths(Path.Combine(shaders,"effects.comp.spv"));
             string originals=Path.GetFullPath(Path.Combine(root,"..","..","..","artifacts","engine-threejs-map-1","glsl-probe"));
             using var cooker=new ShaderDevelopmentCooker(root,Path.Combine(output,"cook"));var job=new RenderAuthoringJob(cooker);
-            foreach(string name in args.Length==4?new[]{"raymarch-early"}:new[]{"material","shadertoy","noise","texture","raymarch"})
+            foreach(string name in args.Length==4?new[]{args[3]}:new[]{"material","shadertoy","noise","texture","raymarch"})
             {
-                string source=File.ReadAllText(Path.Combine(originals,(name=="raymarch-early"?"raymarch":name)+".frag"));bool material=name is "material" or "texture";
+                string source=name=="scene-copy"?"uniform sampler2D iChannel0;uniform vec3 iResolution;uniform float iTime;void mainImage(out vec4 c,in vec2 p){c=texture(iChannel0,p/iResolution.xy)+vec4(iTime*0.1,0.0,0.0,0.0);}":File.ReadAllText(Path.Combine(originals,(name=="raymarch-early"?"raymarch":name)+".frag"));bool material=name is "material" or "texture";
                 if(name=="raymarch-early")source=source.Replace("d < 0.001", "d < 1000000.0");
                 if(name is "noise" or "raymarch" or "raymarch-early")source=source.Replace("layout(location = 0) in vec2 uv;","").Replace("layout(location = 0) out vec4 color;","").Replace("void main() {","void mainImage(out vec4 color, in vec2 uv) {");
                 File.WriteAllText(Path.Combine(output,name+".used.glsl"),source);
                 using var session=job.CreateSession(paths,settings,effects);report.Device=session.DeviceInfo;byte[] package;RenderSceneFrame scene;
                 try
                 {
-                    RenderAuthoringApplyResult applied;
+                    RenderAuthoringApplyResult applied;RenderShaderParameter<ShaderFloat>? clock=null;RenderShaderDefinition? sceneCopy=null;
                     if(material)
                     {
                         var shader=new RenderShaderBuilder(RenderShaderKind.Material);var g=shader.Graph;ShaderSampled2D? map=null;
@@ -39,6 +39,16 @@ internal static partial class Program
                         var compiler=GlslInputs.Material(g,g.Constant(0f),map);var rgba=compiler.CompileMaterial(source,name+".frag");
                         var definition=shader.BuildSurface("glslImageMaterial",GlslOutputs.Material(g,rgba));scene=AuthoringScene(report.BuildHash,definition);
                         applied=job.TryApply(session,session.Revision,scene,"main-scene",settings,effects,c=>{c.Material("glow",definition);return c.Forward("geometry","main-scene","main-view").Color;},RenderTargetProfile.WindowsLight);
+                    }
+                    else if(name=="scene-copy")
+                    {
+                        scene=AtmosphereScene(report.BuildHash);
+                        applied=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>{
+                            var forward=c.Forward("scene","world","view");var shader=new RenderShaderBuilder();var g=shader.Graph;
+                            clock=shader.Uniform("seconds",0f);var extent=shader.Uniform("extent",new Vector2(1920,1080));
+                            var compiler=GlslInputs.Post(g,clock.Expression,extent.Expression,shader.Color("sceneColor",forward.Color));
+                            var rgba=compiler.CompilePost(source,"scene-copy.frag");sceneCopy=shader.Build("glslSceneCopy",GlslOutputs.Color(g,rgba));return c.Color("display",forward.Color,sceneCopy);
+                        },RenderTargetProfile.WindowsLight);
                     }
                     else
                     {
@@ -49,6 +59,13 @@ internal static partial class Program
                         applied=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>{var forward=c.Forward("scene","world","view");return c.Color("display",forward.Color,definition);},RenderTargetProfile.WindowsLight);
                     }
                     AtmosphereTeardowns(applied,report);Check("glsl-image-"+name,applied.Applied,applied.Diagnostics.FirstOrDefault()?.Code??"accepted");
+                    if(name=="scene-copy")
+                    {
+                        var before=session.Capture(scene.ToForwardFrameInput()).ColorRgba;
+                        job.SetParameters(session,session.Revision,"display",sceneCopy!.WithParameter(clock!,1f));
+                        var after=session.Capture(scene.ToForwardFrameInput()).ColorRgba;
+                        Check("glsl-scene-copy-clock-updated",!before.SequenceEqual(after),"explicit host uniform update changes captured pixels");
+                    }
                     package=job.SaveCurrent(session);
                 }
                 finally{session.Dispose();report.Teardowns.Add(session.Resources());}
