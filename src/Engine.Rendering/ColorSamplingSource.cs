@@ -26,6 +26,12 @@ public static partial class ColorShaderAuthoring
                 ?$"{validationCall}{type} _engineSampleDivide({type} a,{type} b){{if(!_engineSampleFinite(a)||!_engineSampleFinite(b)||{zero}){{_engineSampleInvalid=true;return {type}(0);}}{type} q=a/b;if(!_engineSampleFinite(q)){{_engineSampleInvalid=true;return {type}(0);}}return q;}}"
                 :$"{validationCall}{type} _engineSampleDivide({type} a,{type} b){{if(!_engineSampleFinite(a)||!_engineSampleFinite(b)||{zero}){{_engineSampleInvalid=true;return {type}(0);}}return a/b;}}");
             if(forceGuard)text.AppendLine($"{validationCall}{type} _engineComputeCheck({type} v){{if(!_engineSampleFinite(v)){{_engineSampleInvalid=true;return {type}(0);}}return v;}}");
+            if(forceGuard&&program.UsesTranscendentalExpressions)
+            {
+                string negative=components==1?"v<0":"any(v<0)",nonpositive=components==1?"v<=0":"any(v<=0)";
+                text.AppendLine($"{validationCall}{type} _engineComputeSqrt({type} v){{if(!_engineSampleFinite(v)||{negative}){{_engineSampleInvalid=true;return {type}(0);}}return _engineComputeCheck(sqrt(v));}}");
+                text.AppendLine($"{validationCall}{type} _engineComputeLog({type} v){{if(!_engineSampleFinite(v)||{nonpositive}){{_engineSampleInvalid=true;return {type}(0);}}return _engineComputeCheck(log(v));}}");
+            }
             if(forceGuard)text.AppendLine($"{validationCall}{type} _engineComputeExp({type} v){{if(!_engineSampleFinite(v)||{(components==1?"v>88.722839f":"any(v>88.722839f)")}){{_engineSampleInvalid=true;return {type}(0);}}return exp(v);}}");
         }
         // UV is normalized before this call, so bilinear taps lie in [-1,size].

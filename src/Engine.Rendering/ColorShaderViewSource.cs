@@ -103,16 +103,17 @@ public static partial class ColorShaderAuthoring
     {
         // Keep the generated function first: adding View support must not shift its source-map lines.
         string output=sampled?"[[vk::binding(2,0)]] RWStructuredBuffer<uint> outputValues;":"[[vk::binding(2,0)]] RWStructuredBuffer<float> outputValues;";
+        bool guarded=sampled||program.UsesTranscendentalExpressions;
         string store=sampled
             ?"    uint4 bits=(_engineViewInvalid||_engineSampleInvalid||!_engineViewFinite(result))?uint4(0x7fc00000u):asuint(result);\n    outputValues[index]=bits.x;outputValues[index+1]=bits.y;outputValues[index+2]=bits.z;outputValues[index+3]=bits.w;\n"
-            :"    float4 checkedResult=(_engineViewInvalid||!_engineViewFinite(result))?asfloat(uint4(0x7fc00000u)):result;\n    outputValues[index]=checkedResult.x;outputValues[index+1]=checkedResult.y;outputValues[index+2]=checkedResult.z;outputValues[index+3]=checkedResult.w;\n";
+            :guarded?"    float4 checkedResult=(_engineViewInvalid||_engineSampleInvalid||!_engineViewFinite(result))?asfloat(uint4(0x7fc00000u)):result;outputValues[index]=checkedResult.x;outputValues[index+1]=checkedResult.y;outputValues[index+2]=checkedResult.z;outputValues[index+3]=checkedResult.w;\n":"    float4 checkedResult=(_engineViewInvalid||!_engineViewFinite(result))?asfloat(uint4(0x7fc00000u)):result;\n    outputValues[index]=checkedResult.x;outputValues[index+1]=checkedResult.y;outputValues[index+2]=checkedResult.z;outputValues[index+3]=checkedResult.w;\n";
         return generated.GeneratedSource+"\n"+"""
         [[vk::binding(0,0)]] Texture2D<float> depthValues;
         [[vk::binding(1,0)]] StructuredBuffer<float> inputValues;
         """+"\n"+output+"\n"+"""
         [[vk::binding(3,0)]] StructuredBuffer<float> uniformValues;
         [[vk::binding(4,0)]] StructuredBuffer<float> auxValues;
-        """+"\n"+(sampled?SamplingSource(program,uniformFloats,scalarBuffers:scalarBuffers,packedBuffers:ComputeShaderAuthoring.UsesPackedBuffers(generated.Manifest!.BindingAbi)):"")+ViewSource(program,uniformFloats)+"""
+        """+"\n"+(guarded?SamplingSource(program,uniformFloats,forceGuard:program.UsesTranscendentalExpressions,scalarBuffers:scalarBuffers,packedBuffers:ComputeShaderAuthoring.UsesPackedBuffers(generated.Manifest!.BindingAbi)):"")+ViewSource(program,uniformFloats)+"""
         struct Parameters { uint width,height,outWidth,outHeight; uint mode,uiCount,pad0,pad1; float threshold,intensity,exposure,contrast; float saturation,pad2,pad3,pad4; };
         [[vk::push_constant]] ConstantBuffer<Parameters> p;
         [shader("compute")]
@@ -128,6 +129,6 @@ public static partial class ColorShaderAuthoring
             _engineViewInvalid=false;
             float3 worldPosition;float viewDepth,cameraDistance;bool surfaceValid;
             _engineViewReconstruct(uv,depth,worldPosition,viewDepth,cameraDistance,surfaceValid);
-        """+"\n"+(sampled?"    _engineSampleInvalid=false;\n":"")+"    float4 result="+program.EntryPoint+"("+args+");\n"+store+"}\n";
+        """+"\n"+(guarded?"    _engineSampleInvalid=false;\n":"")+"    float4 result="+program.EntryPoint+"("+args+");\n"+store+"}\n";
     }
 }

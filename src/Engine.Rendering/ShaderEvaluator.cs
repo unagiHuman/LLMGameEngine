@@ -157,6 +157,8 @@ public static class ShaderEvaluator
                 _ when RenderViewShader.IsOperation(node.Operation)=>ViewValue(),
                 _ => throw ShaderErrors.Fail("SHADER_OPERATION_UNSUPPORTED", "The operation has no CPU reference.", node)
             };
+            if(node.Operation is ShaderOperation.Sin or ShaderOperation.Cos or ShaderOperation.Sqrt or ShaderOperation.Log or ShaderOperation.Atan2)
+                for(int i=0;i<ShaderTypes.Components(node.Type);i++)if(!float.IsFinite(Component(result,i)))throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE","A transcendental operation produced a nonfinite value, even if a later selection would hide it.",node);
             values[node.Id] = result;
         }
         if(!program.UsesConditionalRegions)

@@ -69,7 +69,7 @@ public static partial class MaterialShaderAuthoring
         "f0","one","f","diffuse","specular","linear","mapped","local","world"
     };
 
-    private static string SurfaceHelpers(bool radiance=false,bool unitAlpha=false)
+    private static string SurfaceHelpers(bool radiance=false,bool unitAlpha=false,bool transcendental=false)
     {
         var text=new StringBuilder("""
         static bool _engineSurfaceInvalid;
@@ -82,6 +82,13 @@ public static partial class MaterialShaderAuthoring
         {
             string type=components==1?"float":"float"+components;
             string zero=components==1?"((asuint(b)&0x7fffffffu)==0)":"any((asuint(b)&0x7fffffffu)==0)";
+            if(transcendental)
+            {
+                text.AppendLine($"{type} _engineSurfaceCheck({type} v){{if(!_engineSurfaceFinite(v)){{_engineSurfaceInvalid=true;return {type}(0);}}return v;}}");
+                string negative=components==1?"v<0":"any(v<0)",nonpositive=components==1?"v<=0":"any(v<=0)";
+                text.AppendLine($"{type} _engineSurfaceSqrt({type} v){{if(!_engineSurfaceFinite(v)||{negative}){{_engineSurfaceInvalid=true;return {type}(0);}}return _engineSurfaceCheck(sqrt(v));}}");
+                text.AppendLine($"{type} _engineSurfaceLog({type} v){{if(!_engineSurfaceFinite(v)||{nonpositive}){{_engineSurfaceInvalid=true;return {type}(0);}}return _engineSurfaceCheck(log(v));}}");
+            }
             text.AppendLine($"{type} _engineSurfaceDivide({type} a,{type} b){{if(!_engineSurfaceFinite(a)||!_engineSurfaceFinite(b)||{zero}){{_engineSurfaceInvalid=true;return {type}(0);}}{type} q=a/b;if(!_engineSurfaceFinite(q)){{_engineSurfaceInvalid=true;return {type}(0);}}return q;}}");
         }
         text.AppendLine("""
@@ -174,7 +181,7 @@ public static partial class MaterialShaderAuthoring
         const string insertion="[shader(\"fragment\")]\nFragmentOutput fragmentMain";
         forward=Once(forward,insertion,SurfaceSampling+"\n"+(IsBound(fragment)?BoundHelpers(fragment):"")
             +(fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name=="opaqueRayDistanceGap")?OpaqueRayDistanceHelper+"\n":"")+insertion);
-        string result=Scope(fs.GeneratedSource,fragment,"Fragment")+Scope(vs.GeneratedSource,vertex,"Vertex")+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment))+forward;
+        string result=Scope(fs.GeneratedSource,fragment,"Fragment")+Scope(vs.GeneratedSource,vertex,"Vertex")+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment),fragment.UsesTranscendentalExpressions)+forward;
         if(fixedHdrSource is not null)
         {
             string hdr=Once(fixedHdrSource.Replace("\r\n","\n"),"#include \"../w66-forward/forward.slang\"","");
