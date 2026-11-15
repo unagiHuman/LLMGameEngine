@@ -22,12 +22,12 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `shadow.mapSize` | `RenderDirectionalShadow.Size` | 方向光 shadow は正方形 size。光と projection の方向を一致させる。 | [C#](#example-14) |
 | **Camera** | | | |
 | `PerspectiveCamera.fov / near / far / aspect / lookAt` | `ForwardCamera.Create / ViewProjection` | Create の eye と target は lookAt の代替。独立プロパティは無く ViewProjection に投影を指定する。fov は radians、Vulkan 向け Y を反転する。 | [C#](#example-15) |
-| `OrbitControls` | `CameraRigController` | 同じ操作・既定値の保証は無い。rig と input binding の明示構成を使う。 | [C#](#example-16) |
+| `OrbitControls` | `CameraRigController / CameraRigMode.Orbit` | 同じ操作・既定値の保証は無い。rig と input binding の明示構成を使う。 | [C#](#example-16) |
 | **Geometry and mesh** | | | |
 | `BoxGeometry` | `PrimitiveFactory.Box` | 幅・高さ・奥行きは full size、固定小数点。 | [C#](#example-17) |
 | `SphereGeometry` | `PrimitiveFactory.Sphere` | 半径は固定小数点、segments=32 / rings=16 が既定。 | [C#](#example-18) |
 | `PlaneGeometry` | `PrimitiveFactory.Plane` | 幅と奥行き、固定小数点。 | [C#](#example-19) |
-| `BufferGeometry.attribute` | `ShaderGraphBuilder.Input` | 同じ属性 API は無い。shader 入力は型と semantic を宣言し、mesh の契約と合わせる。 | [C#](#example-20) |
+| `BufferGeometry.attribute` | `ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv` | 頂点は Position・Normal・Uv の固定形式、index は uint。任意の attribute 宣言と同じではない。 | [C#](#example-20) |
 | `InstancedMesh` | `RenderSceneBuilder.CreateInstance` | instance の geometry と material を共有し objectId を各々指定する。 | [C#](#example-21) |
 | **Post-processing** | | | |
 | `EffectComposer / RenderPass / ShaderPass` | `RenderAuthoringComposer.Forward / ComputePair` | 同名 composer や pass wrapper は無い。構成 callback 内で入出力と資源を明示する。例は登録済み scene/view を必要とする。 | [C#](#example-22) |
@@ -35,10 +35,10 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `OutputPass` | `RenderAuthoringComposer.SetToneMap` | 同名 pass は無い。構成 callback 内で tone map と露出を明示する。 | [C#](#example-24) |
 | **Tone and color** | | | |
 | `toneMapping ACES / Reinhard` | `ToneMapOperator` | operator は明示選択する。Three.js の曲線との画素一致を保証しない。 | [C#](#example-25) |
-| `toneMappingExposure` | `RenderPipelineSettings.Exposure` | 既定 1。別の色処理も含む pipeline 設定。 | [C#](#example-26) |
+| `toneMappingExposure` | `RenderPipelineSettings.Exposure` | 既定 1。RenderAuthoringComposer.SetToneMap で明示した露出はこの設定とは別。 | [C#](#example-26) |
 | `outputColorSpace / SRGBColorSpace` | `ShaderGraphBuilder.LinearToSrgb` | 同名の renderer 設定は無い。線形色と変換を明示し、出力経路の色空間を確認する。 | [C#](#example-27) |
 | **Shader** | | | |
-| `ShaderMaterial / RawShaderMaterial uniform / varying` | `ShaderGraphBuilder.Uniform / Input / ShaderExpressionCompiler` | GLSL をそのまま受けない。型付き入力・uniform と式を明示する。 | [C#](#example-28) |
+| `ShaderMaterial / RawShaderMaterial uniform / varying` | `ShaderGraphBuilder.Uniform / Input / ShaderExpressionCompiler` | GLSL をそのまま受けない。型付き入力・uniform と式を明示し、値・resource は使用先で別途 binding する。 | [C#](#example-28) |
 | `onBeforeCompile` | `ShaderExpressionCompiler` | ソース文字列を横取りする同等 hook は無い。候補 graph を構築し、失敗時は旧候補を保持する。 | [C#](#example-29) |
 | `clock.getElapsedTime()` | `ShaderGraphBuilder.Uniform` | 経過秒をゲームから明示供給する。型付き uniform 宣言だけでは値は更新されない。 | [C#](#example-30) |
 | `renderer size` | `RenderPipelineSettings.OutputWidth / OutputHeight` | render 解像度と output 解像度は別々。既定は各 256。 | [C#](#example-31) |
@@ -231,6 +231,8 @@ camera = camera with { ViewProjection = Matrix4x4.CreateLookAt(eye, target, Vect
 ```csharp
 using Engine.Gameplay.Scene;
 var rig = new CameraRigController();
+var mode = CameraRigMode.Orbit;
+_ = mode;
 ```
 
 ## Example 17
@@ -269,8 +271,12 @@ var geometry = PrimitiveFactory.Plane("plane", Fix64.One, Fix64.One);
 
 ```csharp
 using Engine.Rendering;
-var graph = new ShaderGraphBuilder();
-var uv = graph.Input<ShaderFloat2>("uv");
+using System.Numerics;
+var mesh = ForwardGeometry.Cube();
+ForwardVertex vertex = mesh.Vertices[0];
+Vector3 position = vertex.Position, normal = vertex.Normal;
+Vector2 uv = vertex.Uv;
+uint[] indices = mesh.Indices;
 ```
 
 ## Example 21
@@ -297,6 +303,7 @@ static RenderForwardOutputs AddForward(RenderAuthoringComposer composer)
 {
     return composer.Forward("geometry", "world", "view");
 }
+_ = (System.Func<RenderAuthoringComposer, RenderForwardOutputs>)AddForward;
 ```
 
 ## Example 23
@@ -319,6 +326,7 @@ static void ConfigureOutput(RenderAuthoringComposer composer)
 {
     composer.SetToneMap(ToneMapOperator.AcesFilmic, 1f);
 }
+_ = (System.Action<RenderAuthoringComposer>)ConfigureOutput;
 ```
 
 ## Example 25
@@ -329,6 +337,7 @@ static void ConfigureOutput(RenderAuthoringComposer composer)
 using Engine.Rendering;
 var aces = ToneMapOperator.AcesFilmic;
 var reinhard = ToneMapOperator.Reinhard;
+_ = aces; _ = reinhard;
 ```
 
 ## Example 26
@@ -348,7 +357,7 @@ var settings = new RenderPipelineSettings(Exposure: 1.2f);
 using Engine.Rendering;
 using System.Numerics;
 var graph = new ShaderGraphBuilder();
-var linear = graph.Constant(new Vector3(0.2f));
+var linear = graph.Constant(new Vector3(0.2f), ShaderSemantic.LinearColor);
 var srgb = graph.LinearToSrgb(linear);
 ```
 
@@ -360,7 +369,10 @@ var srgb = graph.LinearToSrgb(linear);
 using Engine.Rendering;
 var graph = new ShaderGraphBuilder();
 var expressions = new ShaderExpressionCompiler(graph);
-var value = expressions.Compile<ShaderFloat>("1.0 + 0.5");
+expressions.Bind("uv", graph.Input<ShaderFloat2>("uv"));
+expressions.Bind("time", graph.Uniform<ShaderFloat>("time"));
+var color = expressions.Compile<ShaderFloat4>("float4(uv.x, uv.y, time, 1.0)");
+var program = graph.Build("colorMain", color);
 ```
 
 ## Example 29
@@ -405,6 +417,7 @@ static long Advance(GameHost host, long timestamp, InputActionSnapshot input)
     host.Advance(timestamp, input);
     return host.Tick;
 }
+_ = (System.Func<GameHost, long, InputActionSnapshot, long>)Advance;
 ```
 
 ## Example 33
@@ -418,6 +431,7 @@ static RenderColor AddSky(RenderAuthoringComposer composer, IRenderScreenOutputs
 {
     return AtmosphereSkyAuthoring.Build(composer, view, color, "sky", sky).Output;
 }
+_ = (System.Func<RenderAuthoringComposer, IRenderScreenOutputs, RenderColor, AtmosphereSky, RenderColor>)AddSky;
 ```
 
 ## Example 34
@@ -426,6 +440,11 @@ static RenderColor AddSky(RenderAuthoringComposer composer, IRenderScreenOutputs
 
 ```csharp
 using Engine.Rendering.Vulkan;
-var fog = new VolumeFogOptions { Steps = 8, MaxDistance = 32f, Extinction = 0.012f };
+static RenderColor AddFog(RenderAuthoringComposer composer, IRenderScreenOutputs view, RenderColor input)
+{
+    var options = new VolumeFogOptions { Steps = 8, MaxDistance = 32f, Extinction = 0.012f };
+    return VolumeFogAuthoring.Build(composer, view, input, "fog", options).Output;
+}
+_ = (System.Func<RenderAuthoringComposer, IRenderScreenOutputs, RenderColor, RenderColor>)AddFog;
 ```
 

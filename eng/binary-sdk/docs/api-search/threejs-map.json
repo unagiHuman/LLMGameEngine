@@ -220,12 +220,14 @@
     {
       "category": "Camera",
       "name": "OrbitControls",
-      "engine": "CameraRigController",
+      "engine": "CameraRigController / CameraRigMode.Orbit",
       "difference": "同じ操作・既定値の保証は無い。rig と input binding の明示構成を使う。",
-      "example": "using Engine.Gameplay.Scene;\nvar rig = new CameraRigController();",
+      "example": "using Engine.Gameplay.Scene;\nvar rig = new CameraRigController();\nvar mode = CameraRigMode.Orbit;\n_ = mode;",
       "refs": [
         "T:Engine.Gameplay.Scene.CameraRigController",
-        "M:Engine.Gameplay.Scene.CameraRigController.#ctor(Engine.Gameplay.Scene.CameraRigSettings)"
+        "M:Engine.Gameplay.Scene.CameraRigController.#ctor(Engine.Gameplay.Scene.CameraRigSettings)",
+        "T:Engine.Gameplay.Scene.CameraRigMode",
+        "F:Engine.Gameplay.Scene.CameraRigMode.Orbit"
       ],
       "noEquivalent": true
     },
@@ -268,12 +270,19 @@
     {
       "category": "Geometry and mesh",
       "name": "BufferGeometry.attribute",
-      "engine": "ShaderGraphBuilder.Input",
-      "difference": "同じ属性 API は無い。shader 入力は型と semantic を宣言し、mesh の契約と合わせる。",
-      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar uv = graph.Input<ShaderFloat2>(\"uv\");",
+      "engine": "ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv",
+      "difference": "頂点は Position・Normal・Uv の固定形式、index は uint。任意の attribute 宣言と同じではない。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar mesh = ForwardGeometry.Cube();\nForwardVertex vertex = mesh.Vertices[0];\nVector3 position = vertex.Position, normal = vertex.Normal;\nVector2 uv = vertex.Uv;\nuint[] indices = mesh.Indices;",
       "refs": [
-        "T:Engine.Rendering.ShaderGraphBuilder",
-        "M:Engine.Rendering.ShaderGraphBuilder.Input``1(System.String,Engine.Rendering.ShaderSemantic,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)"
+        "T:Engine.Rendering.ForwardGeometry",
+        "M:Engine.Rendering.ForwardGeometry.Cube(System.String)",
+        "T:Engine.Rendering.ForwardMesh",
+        "P:Engine.Rendering.ForwardMesh.Vertices",
+        "P:Engine.Rendering.ForwardMesh.Indices",
+        "T:Engine.Rendering.ForwardVertex",
+        "F:Engine.Rendering.ForwardVertex.Position",
+        "F:Engine.Rendering.ForwardVertex.Normal",
+        "F:Engine.Rendering.ForwardVertex.Uv"
       ],
       "noEquivalent": true
     },
@@ -294,7 +303,7 @@
       "name": "EffectComposer / RenderPass / ShaderPass",
       "engine": "RenderAuthoringComposer.Forward / ComputePair",
       "difference": "同名 composer や pass wrapper は無い。構成 callback 内で入出力と資源を明示する。例は登録済み scene/view を必要とする。",
-      "example": "using Engine.Rendering.Vulkan;\nstatic RenderForwardOutputs AddForward(RenderAuthoringComposer composer)\n{\n    return composer.Forward(\"geometry\", \"world\", \"view\");\n}",
+      "example": "using Engine.Rendering.Vulkan;\nstatic RenderForwardOutputs AddForward(RenderAuthoringComposer composer)\n{\n    return composer.Forward(\"geometry\", \"world\", \"view\");\n}\n_ = (System.Func<RenderAuthoringComposer, RenderForwardOutputs>)AddForward;",
       "refs": [
         "T:Engine.Rendering.Vulkan.RenderAuthoringComposer",
         "M:Engine.Rendering.Vulkan.RenderAuthoringComposer.Forward(System.String,System.String,System.String)",
@@ -319,7 +328,7 @@
       "name": "OutputPass",
       "engine": "RenderAuthoringComposer.SetToneMap",
       "difference": "同名 pass は無い。構成 callback 内で tone map と露出を明示する。",
-      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nstatic void ConfigureOutput(RenderAuthoringComposer composer)\n{\n    composer.SetToneMap(ToneMapOperator.AcesFilmic, 1f);\n}",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nstatic void ConfigureOutput(RenderAuthoringComposer composer)\n{\n    composer.SetToneMap(ToneMapOperator.AcesFilmic, 1f);\n}\n_ = (System.Action<RenderAuthoringComposer>)ConfigureOutput;",
       "refs": [
         "T:Engine.Rendering.Vulkan.RenderAuthoringComposer",
         "M:Engine.Rendering.Vulkan.RenderAuthoringComposer.SetToneMap(Engine.Rendering.ToneMapOperator,System.Single)",
@@ -332,7 +341,7 @@
       "name": "toneMapping ACES / Reinhard",
       "engine": "ToneMapOperator",
       "difference": "operator は明示選択する。Three.js の曲線との画素一致を保証しない。",
-      "example": "using Engine.Rendering;\nvar aces = ToneMapOperator.AcesFilmic;\nvar reinhard = ToneMapOperator.Reinhard;",
+      "example": "using Engine.Rendering;\nvar aces = ToneMapOperator.AcesFilmic;\nvar reinhard = ToneMapOperator.Reinhard;\n_ = aces; _ = reinhard;",
       "refs": [
         "T:Engine.Rendering.ToneMapOperator",
         "F:Engine.Rendering.ToneMapOperator.AcesFilmic",
@@ -344,7 +353,7 @@
       "category": "Tone and color",
       "name": "toneMappingExposure",
       "engine": "RenderPipelineSettings.Exposure",
-      "difference": "既定 1。別の色処理も含む pipeline 設定。",
+      "difference": "既定 1。RenderAuthoringComposer.SetToneMap で明示した露出はこの設定とは別。",
       "example": "using Engine.Rendering;\nvar settings = new RenderPipelineSettings(Exposure: 1.2f);",
       "refs": [
         "T:Engine.Rendering.RenderPipelineSettings",
@@ -357,10 +366,11 @@
       "name": "outputColorSpace / SRGBColorSpace",
       "engine": "ShaderGraphBuilder.LinearToSrgb",
       "difference": "同名の renderer 設定は無い。線形色と変換を明示し、出力経路の色空間を確認する。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar graph = new ShaderGraphBuilder();\nvar linear = graph.Constant(new Vector3(0.2f));\nvar srgb = graph.LinearToSrgb(linear);",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar graph = new ShaderGraphBuilder();\nvar linear = graph.Constant(new Vector3(0.2f), ShaderSemantic.LinearColor);\nvar srgb = graph.LinearToSrgb(linear);",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
-        "M:Engine.Rendering.ShaderGraphBuilder.LinearToSrgb(Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3},Engine.Rendering.ShaderSourceSpan)"
+        "M:Engine.Rendering.ShaderGraphBuilder.LinearToSrgb(Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3},Engine.Rendering.ShaderSourceSpan)",
+        "F:Engine.Rendering.ShaderSemantic.LinearColor"
       ],
       "noEquivalent": true
     },
@@ -368,12 +378,19 @@
       "category": "Shader",
       "name": "ShaderMaterial / RawShaderMaterial uniform / varying",
       "engine": "ShaderGraphBuilder.Uniform / Input / ShaderExpressionCompiler",
-      "difference": "GLSL をそのまま受けない。型付き入力・uniform と式を明示する。",
-      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar expressions = new ShaderExpressionCompiler(graph);\nvar value = expressions.Compile<ShaderFloat>(\"1.0 + 0.5\");",
+      "difference": "GLSL をそのまま受けない。型付き入力・uniform と式を明示し、値・resource は使用先で別途 binding する。",
+      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar expressions = new ShaderExpressionCompiler(graph);\nexpressions.Bind(\"uv\", graph.Input<ShaderFloat2>(\"uv\"));\nexpressions.Bind(\"time\", graph.Uniform<ShaderFloat>(\"time\"));\nvar color = expressions.Compile<ShaderFloat4>(\"float4(uv.x, uv.y, time, 1.0)\");\nvar program = graph.Build(\"colorMain\", color);",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
+        "M:Engine.Rendering.ShaderGraphBuilder.Input``1(System.String,Engine.Rendering.ShaderSemantic,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
+        "M:Engine.Rendering.ShaderGraphBuilder.Uniform``1(System.String,Engine.Rendering.ShaderSemantic,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
+        "M:Engine.Rendering.ShaderGraphBuilder.Build(System.String,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ShaderStage)",
         "T:Engine.Rendering.ShaderExpressionCompiler",
-        "M:Engine.Rendering.ShaderExpressionCompiler.Compile``1(System.String,System.String)"
+        "M:Engine.Rendering.ShaderExpressionCompiler.Bind``1(System.String,Engine.Rendering.ShaderExpr{``0})",
+        "M:Engine.Rendering.ShaderExpressionCompiler.Compile``1(System.String,System.String)",
+        "T:Engine.Rendering.ShaderFloat",
+        "T:Engine.Rendering.ShaderFloat2",
+        "T:Engine.Rendering.ShaderFloat4"
       ],
       "noEquivalent": true
     },
@@ -420,7 +437,7 @@
       "name": "requestAnimationFrame / renderer.setAnimationLoop / Clock",
       "engine": "GameHost.Advance / Tick",
       "difference": "ブラウザー callback の同等物は無い。host が時刻と入力を渡し fixed step を管理する。呼出しには初期化済み host が必要。",
-      "example": "using Engine.Gameplay;\nstatic long Advance(GameHost host, long timestamp, InputActionSnapshot input)\n{\n    host.Advance(timestamp, input);\n    return host.Tick;\n}",
+      "example": "using Engine.Gameplay;\nstatic long Advance(GameHost host, long timestamp, InputActionSnapshot input)\n{\n    host.Advance(timestamp, input);\n    return host.Tick;\n}\n_ = (System.Func<GameHost, long, InputActionSnapshot, long>)Advance;",
       "refs": [
         "T:Engine.Gameplay.GameHost",
         "M:Engine.Gameplay.GameHost.Advance(System.Int64,Engine.Gameplay.InputActionSnapshot,System.Collections.Generic.IEnumerable{Engine.Gameplay.PointerSample},System.Int32,System.Int32,System.Boolean)",
@@ -433,7 +450,7 @@
       "name": "scene.background / Sky",
       "engine": "AtmosphereSkyAuthoring.Build",
       "difference": "同名の背景設定ではない。大気 pass を構成 callback で入出力に接続する。完全な実行例は examples/outdoor-sky-fog。",
-      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nstatic RenderColor AddSky(RenderAuthoringComposer composer, IRenderScreenOutputs view, RenderColor color, AtmosphereSky sky)\n{\n    return AtmosphereSkyAuthoring.Build(composer, view, color, \"sky\", sky).Output;\n}",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nstatic RenderColor AddSky(RenderAuthoringComposer composer, IRenderScreenOutputs view, RenderColor color, AtmosphereSky sky)\n{\n    return AtmosphereSkyAuthoring.Build(composer, view, color, \"sky\", sky).Output;\n}\n_ = (System.Func<RenderAuthoringComposer, IRenderScreenOutputs, RenderColor, AtmosphereSky, RenderColor>)AddSky;",
       "refs": [
         "T:Engine.Rendering.Vulkan.AtmosphereSkyAuthoring",
         "M:Engine.Rendering.Vulkan.AtmosphereSkyAuthoring.Build(Engine.Rendering.Vulkan.RenderAuthoringComposer,Engine.Rendering.Vulkan.IRenderScreenOutputs,Engine.Rendering.Vulkan.RenderColor,System.String,Engine.Rendering.AtmosphereSky,Engine.Rendering.AtmosphereSolarDiscSettings)",
@@ -446,11 +463,14 @@
       "name": "Fog / FogExp2",
       "engine": "VolumeFogAuthoring.Build",
       "difference": "同一の線形 fog / FogExp2 の式ではない。volume medium と距離を明示する。完全な例は examples/outdoor-sky-fog。",
-      "example": "using Engine.Rendering.Vulkan;\nvar fog = new VolumeFogOptions { Steps = 8, MaxDistance = 32f, Extinction = 0.012f };",
+      "example": "using Engine.Rendering.Vulkan;\nstatic RenderColor AddFog(RenderAuthoringComposer composer, IRenderScreenOutputs view, RenderColor input)\n{\n    var options = new VolumeFogOptions { Steps = 8, MaxDistance = 32f, Extinction = 0.012f };\n    return VolumeFogAuthoring.Build(composer, view, input, \"fog\", options).Output;\n}\n_ = (System.Func<RenderAuthoringComposer, IRenderScreenOutputs, RenderColor, RenderColor>)AddFog;",
       "refs": [
         "T:Engine.Rendering.Vulkan.VolumeFogAuthoring",
         "M:Engine.Rendering.Vulkan.VolumeFogAuthoring.Build(Engine.Rendering.Vulkan.RenderAuthoringComposer,Engine.Rendering.Vulkan.IRenderScreenOutputs,System.String,Engine.Rendering.Vulkan.VolumeFogOptions,Engine.Rendering.Vulkan.VolumeFogMediumBuilder)",
-        "T:Engine.Rendering.Vulkan.VolumeFogOptions"
+        "T:Engine.Rendering.Vulkan.VolumeFogOptions",
+        "T:Engine.Rendering.Vulkan.RenderColor",
+        "T:Engine.Rendering.Vulkan.RenderAuthoringComposer",
+        "T:Engine.Rendering.Vulkan.IRenderScreenOutputs"
       ],
       "noEquivalent": true
     }
