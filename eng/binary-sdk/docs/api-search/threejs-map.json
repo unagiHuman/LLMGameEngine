@@ -301,13 +301,16 @@
     {
       "category": "Post-processing",
       "name": "EffectComposer / RenderPass / ShaderPass",
-      "engine": "RenderAuthoringComposer.Forward / ComputePair",
-      "difference": "同名 composer や pass wrapper は無い。構成 callback 内で入出力と資源を明示する。例は登録済み scene/view を必要とする。",
-      "example": "using Engine.Rendering.Vulkan;\nstatic RenderForwardOutputs AddForward(RenderAuthoringComposer composer)\n{\n    return composer.Forward(\"geometry\", \"world\", \"view\");\n}\n_ = (System.Func<RenderAuthoringComposer, RenderForwardOutputs>)AddForward;",
+      "engine": "ShaderGlslCompiler.CompilePost / GlslOutputs.Color",
+      "difference": "mainImage の GLSL subset を Color Graph へ変換する。同名の composer / pass wrapper は無く、入力と資源を明示する。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Post(graph, graph.Constant(0f), graph.Constant(new Vector2(1920,1080)));\nvar rgba = glsl.CompilePost(\"uniform vec3 iResolution; void mainImage(out vec4 c,in vec2 p){c=vec4(p/iResolution.xy,0.5,1.0);}\");\nvar program = graph.Build(\"glslColor\", GlslOutputs.Color(graph, rgba));",
       "refs": [
-        "T:Engine.Rendering.Vulkan.RenderAuthoringComposer",
-        "M:Engine.Rendering.Vulkan.RenderAuthoringComposer.Forward(System.String,System.String,System.String)",
-        "M:Engine.Rendering.Vulkan.RenderAuthoringComposer.ComputePair(System.String,Engine.Rendering.Vulkan.RenderShaderDefinition,Engine.Rendering.Vulkan.RenderComputeOutputBinding,Engine.Rendering.Vulkan.RenderComputeOutputBinding,Engine.Rendering.Vulkan.RenderComputeUpdateMode)"
+        "T:Engine.Rendering.ShaderGraphBuilder",
+        "T:Engine.Rendering.ShaderGlslCompiler",
+        "M:Engine.Rendering.ShaderGlslCompiler.CompilePost(System.String,System.String)",
+        "T:Engine.Rendering.GlslInputs",
+        "T:Engine.Rendering.GlslOutputs",
+        "M:Engine.Rendering.GlslOutputs.Color(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4})"
       ],
       "noEquivalent": true
     },
@@ -377,20 +380,16 @@
     {
       "category": "Shader",
       "name": "ShaderMaterial / RawShaderMaterial uniform / varying",
-      "engine": "ShaderGraphBuilder.Uniform / Input / ShaderExpressionCompiler",
-      "difference": "GLSL をそのまま受けない。型付き入力・uniform と式を明示し、値・resource は使用先で別途 binding する。",
-      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar expressions = new ShaderExpressionCompiler(graph);\nexpressions.Bind(\"uv\", graph.Input<ShaderFloat2>(\"uv\"));\nexpressions.Bind(\"time\", graph.Uniform<ShaderFloat>(\"time\"));\nvar color = expressions.Compile<ShaderFloat4>(\"float4(uv.x, uv.y, time, 1.0)\");\nvar program = graph.Build(\"colorMain\", color);",
+      "engine": "ShaderGlslCompiler.CompileMaterial / GlslOutputs.Material",
+      "difference": "GLSL subset を typed Graph に変換する。入力は明示 binding、Surface は opaque のみで Emission を使う。",
+      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(graph, graph.Constant(0f));\nvar rgba = glsl.CompileMaterial(\"void main(){gl_FragColor=vec4(0.5,0.4,0.3,1.0);}\");\nvar program = graph.BuildSurface(\"glslMaterial\", GlslOutputs.Material(graph, rgba));",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
-        "M:Engine.Rendering.ShaderGraphBuilder.Input``1(System.String,Engine.Rendering.ShaderSemantic,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
-        "M:Engine.Rendering.ShaderGraphBuilder.Uniform``1(System.String,Engine.Rendering.ShaderSemantic,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
-        "M:Engine.Rendering.ShaderGraphBuilder.Build(System.String,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ShaderStage)",
-        "T:Engine.Rendering.ShaderExpressionCompiler",
-        "M:Engine.Rendering.ShaderExpressionCompiler.Bind``1(System.String,Engine.Rendering.ShaderExpr{``0})",
-        "M:Engine.Rendering.ShaderExpressionCompiler.Compile``1(System.String,System.String)",
-        "T:Engine.Rendering.ShaderFloat",
-        "T:Engine.Rendering.ShaderFloat2",
-        "T:Engine.Rendering.ShaderFloat4"
+        "T:Engine.Rendering.ShaderGlslCompiler",
+        "M:Engine.Rendering.ShaderGlslCompiler.CompileMaterial(System.String,System.String)",
+        "T:Engine.Rendering.GlslInputs",
+        "T:Engine.Rendering.GlslOutputs",
+        "M:Engine.Rendering.GlslOutputs.Material(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4})"
       ],
       "noEquivalent": true
     },

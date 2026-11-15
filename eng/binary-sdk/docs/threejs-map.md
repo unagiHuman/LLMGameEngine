@@ -1,6 +1,6 @@
 # Three.js concepts and the public engine API
 
-Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; edit the JSON source. Examples construct declarations; rendering additionally requires the appropriate scene, pipeline, Cook and host. GLSL source is not accepted by the expression compiler.
+Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; edit the JSON source. Examples construct declarations; rendering additionally requires the appropriate scene, pipeline, Cook and host. ShaderGlslCompiler accepts the documented GLSL subset; the expression compiler remains a separate typed-expression entry.
 
 | Three.js | Engine entry | Difference | Example |
 | --- | --- | --- | --- |
@@ -30,7 +30,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `BufferGeometry.attribute` | `ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv` | 頂点は Position・Normal・Uv の固定形式、index は uint。任意の attribute 宣言と同じではない。 | [C#](#example-20) |
 | `InstancedMesh` | `RenderSceneBuilder.CreateInstance` | instance の geometry と material を共有し objectId を各々指定する。 | [C#](#example-21) |
 | **Post-processing** | | | |
-| `EffectComposer / RenderPass / ShaderPass` | `RenderAuthoringComposer.Forward / ComputePair` | 同名 composer や pass wrapper は無い。構成 callback 内で入出力と資源を明示する。例は登録済み scene/view を必要とする。 | [C#](#example-22) |
+| `EffectComposer / RenderPass / ShaderPass` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color` | mainImage の GLSL subset を Color Graph へ変換する。同名の composer / pass wrapper は無く、入力と資源を明示する。 | [C#](#example-22) |
 | `UnrealBloomPass` | `RenderPipelineSettings.Bloom` | 同じ実装では無い。既定は Bloom=false、threshold=1、intensity=0.2。 | [C#](#example-23) |
 | `OutputPass` | `RenderAuthoringComposer.SetToneMap` | 同名 pass は無い。構成 callback 内で tone map と露出を明示する。 | [C#](#example-24) |
 | **Tone and color** | | | |
@@ -38,7 +38,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `toneMappingExposure` | `RenderPipelineSettings.Exposure` | 既定 1。RenderAuthoringComposer.SetToneMap で明示した露出はこの設定とは別。 | [C#](#example-26) |
 | `outputColorSpace / SRGBColorSpace` | `ShaderGraphBuilder.LinearToSrgb` | 同名の renderer 設定は無い。線形色と変換を明示し、出力経路の色空間を確認する。 | [C#](#example-27) |
 | **Shader** | | | |
-| `ShaderMaterial / RawShaderMaterial uniform / varying` | `ShaderGraphBuilder.Uniform / Input / ShaderExpressionCompiler` | GLSL をそのまま受けない。型付き入力・uniform と式を明示し、値・resource は使用先で別途 binding する。 | [C#](#example-28) |
+| `ShaderMaterial / RawShaderMaterial uniform / varying` | `ShaderGlslCompiler.CompileMaterial / GlslOutputs.Material` | GLSL subset を typed Graph に変換する。入力は明示 binding、Surface は opaque のみで Emission を使う。 | [C#](#example-28) |
 | `onBeforeCompile` | `ShaderExpressionCompiler` | ソース文字列を横取りする同等 hook は無い。候補 graph を構築し、失敗時は旧候補を保持する。 | [C#](#example-29) |
 | `clock.getElapsedTime()` | `ShaderGraphBuilder.Uniform` | 経過秒をゲームから明示供給する。型付き uniform 宣言だけでは値は更新されない。 | [C#](#example-30) |
 | `renderer size` | `RenderPipelineSettings.OutputWidth / OutputHeight` | render 解像度と output 解像度は別々。既定は各 256。 | [C#](#example-31) |
@@ -298,12 +298,12 @@ s.CreateInstance("b", g, m, Matrix4x4.CreateTranslation(2, 0, 0), 2);
 `EffectComposer / RenderPass / ShaderPass`
 
 ```csharp
-using Engine.Rendering.Vulkan;
-static RenderForwardOutputs AddForward(RenderAuthoringComposer composer)
-{
-    return composer.Forward("geometry", "world", "view");
-}
-_ = (System.Func<RenderAuthoringComposer, RenderForwardOutputs>)AddForward;
+using System.Numerics;
+using Engine.Rendering;
+var graph = new ShaderGraphBuilder();
+var glsl = GlslInputs.Post(graph, graph.Constant(0f), graph.Constant(new Vector2(1920,1080)));
+var rgba = glsl.CompilePost("uniform vec3 iResolution; void mainImage(out vec4 c,in vec2 p){c=vec4(p/iResolution.xy,0.5,1.0);}");
+var program = graph.Build("glslColor", GlslOutputs.Color(graph, rgba));
 ```
 
 ## Example 23
@@ -368,11 +368,9 @@ var srgb = graph.LinearToSrgb(linear);
 ```csharp
 using Engine.Rendering;
 var graph = new ShaderGraphBuilder();
-var expressions = new ShaderExpressionCompiler(graph);
-expressions.Bind("uv", graph.Input<ShaderFloat2>("uv"));
-expressions.Bind("time", graph.Uniform<ShaderFloat>("time"));
-var color = expressions.Compile<ShaderFloat4>("float4(uv.x, uv.y, time, 1.0)");
-var program = graph.Build("colorMain", color);
+var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+var rgba = glsl.CompileMaterial("void main(){gl_FragColor=vec4(0.5,0.4,0.3,1.0);}");
+var program = graph.BuildSurface("glslMaterial", GlslOutputs.Material(graph, rgba));
 ```
 
 ## Example 29

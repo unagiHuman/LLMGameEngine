@@ -8,7 +8,7 @@ if ($map.schemaVersion -ne 1 -or -not $map.rows.Count) { throw 'Invalid Three.js
 $lines = [Collections.Generic.List[string]]::new()
 $lines.Add('# Three.js concepts and the public engine API')
 $lines.Add('')
-$lines.Add('Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; edit the JSON source. Examples construct declarations; rendering additionally requires the appropriate scene, pipeline, Cook and host. GLSL source is not accepted by the expression compiler.')
+$lines.Add('Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; edit the JSON source. Examples construct declarations; rendering additionally requires the appropriate scene, pipeline, Cook and host. ShaderGlslCompiler accepts the documented GLSL subset; the expression compiler remains a separate typed-expression entry.')
 $lines.Add('')
 $lines.Add('| Three.js | Engine entry | Difference | Example |')
 $lines.Add('| --- | --- | --- | --- |')

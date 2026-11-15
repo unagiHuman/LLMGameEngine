@@ -13,6 +13,9 @@ const contextualException = new RegExp(`\\bnew\\s*\\(\\s*(["'])(${codePattern})\
 const jsEmission = new RegExp(`\\bnew\\s+(?:Error|TypeError|RangeError)\\s*\\(\\s*(["'])(${codePattern})(?=[:\\s"'])`, 'g');
 const scriptEmission = new RegExp(`(?:\\bthrow\\s+|\\b(?:Write-Error|Write-Warning|Write-Output|Write-Host)\\s+|\\bFail(?:-[\\w]+)?\\s+)\\(?\\s*(["'])(${codePattern})(?=[:\\s"'])`, 'gi');
 // Include literal rejection helpers and development-result fallbacks in the inventory.
+// GLSL parser helpers construct source-positioned diagnostics, including informational choices.
+const glslEmission = /\b(?:Error|Diagnostic)\s*\(\s*(["'])(SHADER_GLSL_[A-Z0-9_]+)\1/g;
+const glslInfo = /\bnew\s*\(\s*(["'])(SHADER_GLSL_[A-Z0-9_]+)\1\s*,\s*["']info["']/g;
 const rejectionEmission = new RegExp(`\\b(?:Reject|Unsupported)\\s*\\(\\s*(["'])(${codePattern})\\1`, 'g');
 const developmentResultEmission = new RegExp(`(?:return\\s+new\\s*\\(id,\\s*file,\\s*false,\\s*|\\?\\?\\s*)(["'])(SHADER_DEV_[A-Z0-9_]+)\\1`, 'g');
 function files(dir) {
@@ -50,6 +53,7 @@ function inventory() {
     for(let i=0;i<lines.length;i++){
       const line=lines[i];if(/^\s*(?:\/\/|#)/.test(line))continue;
       const matchers=rel.endsWith('.ps1')?[scriptEmission]:/\.(?:js|mjs|cjs)$/.test(rel)?[jsEmission]:[literal,severityLiteral];
+      if(/^src\/Engine\.Rendering\/ShaderGlsl.*\.cs$/.test(rel)) matchers.push(glslEmission,glslInfo);
       if(rel==='src/Engine.Rendering.Vulkan/ColorShaderReplacement.cs') matchers.push(rejectionEmission);
       if(rel==='src/Engine.Rendering.Live/ShaderDevelopmentReload.cs') matchers.push(developmentResultEmission);
       if(!rel.endsWith('.ps1') && /(?:\bthrow\s+new\s*\(|\b\w*Exception\s+\w+\s*\([^\n]*\)\s*=>)/.test(lines.slice(Math.max(0,i-1),i+1).join(' ')))matchers.push(contextualException);
@@ -62,7 +66,7 @@ function inventory() {
     }
   }
   const codes=[...found].sort(([a],[b])=>a.localeCompare(b)).map(([code,occurrences])=>({code,category:occurrences.some(o=>o.category==='author')?'author':'internal',indexed:indexed.has(code),occurrences}));
-  return {schemaVersion:1,rules:{roots:['src','eng/binary-sdk','assets/templates'],selection:'Literal first argument of C# exception/diagnostic constructors, target-typed diagnostics with explicit severity or nearby exception declarations, direct SDK script throw/write, or JavaScript Error/TypeError/RangeError with a literal leading code; dynamic expressions and nonliteral flows are not exhaustive.',classification:'A shipped SDK wrapper/template, a source JS file with an exact SDK byte match, or a module/tool in eng/api-discovery-sdk-projects.json is conservatively author-reachable; projects absent from those payload lists are internal for this SDK scope. A code in both is author. Verify both lists against the exported SDK.',indexed:'Exact code arrays in ApiIndex.Guides; notes alone do not register codes.'},codes,dynamicConstructorSites:dynamic};
+  return {schemaVersion:1,rules:{roots:['src','eng/binary-sdk','assets/templates'],selection:'Literal first argument of C# exception/diagnostic constructors, GLSL parser diagnostic helpers and informational choices, target-typed diagnostics with explicit severity or nearby exception declarations, direct SDK script throw/write, or JavaScript Error/TypeError/RangeError with a literal leading code; dynamic expressions and nonliteral flows are not exhaustive.',classification:'A shipped SDK wrapper/template, a source JS file with an exact SDK byte match, or a module/tool in eng/api-discovery-sdk-projects.json is conservatively author-reachable; projects absent from those payload lists are internal for this SDK scope. A code in both is author. Verify both lists against the exported SDK.',indexed:'Exact code arrays in ApiIndex.Guides; notes alone do not register codes.'},codes,dynamicConstructorSites:dynamic};
 }
 function sdkJsMapping(sdk) {
   const hash=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
