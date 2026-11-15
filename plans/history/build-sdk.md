@@ -134,4 +134,4 @@ AGENTS.md から原文の段落を移動。日付の新しい順（同日は元�
 
 2026-11-14：C# 開発 reload 区切り1を継続。logic 代表・checkpoint 復元・最終隔離 SDK の各5回、20回交換、SDK 例、struct state の NativeAOT を確認。合成 method の連続 delta では CLR アクセス違反を再現し段2へ退避、全 method body の段1対応は未達。全測定・失敗原本は共通 root の `artifacts/engine-dev-hot-reload/stage1/report.md`。merge・push・SDK 公開なし。
 
-2026-11-15： [.NET 10.0.14 更新](../engine-dotnet-10.0.14-progress.md)。SDK 10.0.403／runtime 10.0.14 の隔離 SDK と新規ゲーム2本の実 GPU、手動 audit、reload 等を確認。CLI の既存 lock と source graph の差で foundation は失敗、統合・公開は未実施。実行結果と残件は専用報告を参照。
+2026-11-15： [.NET 10.0.14 更新](../engine-dotnet-10.0.14-progress.md)。SDK 10.0.403／runtime 10.0.14 の隔離 SDK と新規ゲーム2本の実 GPU、手動 audit、reload 等を確認。初回 foundation の既存 CLI lock 不整合は再開指示に従い既存依存の版・hash を照合して修復し、locked restore と再実行は成功。統合・公開結果は専用報告を参照。
