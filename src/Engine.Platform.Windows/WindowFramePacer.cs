@@ -42,7 +42,8 @@ public sealed class WindowFramePacer : IDisposable
     public WindowFramePacer(nint window, double? framesPerSecond = null)
     {
         if (window == 0) throw new ArgumentException("FRAME_PACER_WINDOW", nameof(window));
-        if (framesPerSecond is { } rate && (!double.IsFinite(rate) || rate <= 0 || rate > 10000))
+        // Keep the relative timer due time representable even for very small positive rates.
+        if (framesPerSecond is { } rate && (!double.IsFinite(rate) || rate < 20_000_000d / long.MaxValue || rate > Stopwatch.Frequency))
             throw new ArgumentOutOfRangeException(nameof(framesPerSecond), "FRAME_PACER_RATE");
         this.window = window; fixedRate = framesPerSecond;
         timer = CreateWaitableTimerExW(0, null, 2, 0x100002);

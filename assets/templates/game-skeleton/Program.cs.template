@@ -192,7 +192,7 @@ for (int i = 2; i < args.Length; i++)
             if (++i >= args.Length) throw new ArgumentException("GAME_FPS_CAP_ARGUMENT");
             if (args[i] == "off") { capEnabled = false; capRate = null; }
             else if (args[i] == "display") { capEnabled = true; capRate = null; }
-            else if (double.TryParse(args[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double rate) && double.IsFinite(rate) && rate > 0 && rate <= 10000) { capEnabled = true; capRate = rate; }
+            else if (double.TryParse(args[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double rate) && double.IsFinite(rate) && rate >= 20_000_000d / long.MaxValue && rate <= Stopwatch.Frequency) { capEnabled = true; capRate = rate; }
             else throw new ArgumentException("GAME_FPS_CAP_ARGUMENT");
             break;
         default: throw new ArgumentException("GAME_WINDOW_ARGUMENT: " + args[i]);
