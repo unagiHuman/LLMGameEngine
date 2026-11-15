@@ -16,7 +16,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private BackgroundColorShaderCandidate? colorCandidate;
     private string? materialHash, postHash;
     private string passId;
-    private bool finiteValidatorReady;
+    private readonly AuthorShaderComposition composition;
 
     public DevelopmentSkeletonShaders(string game, string sdk, string work, ForwardShaderPaths original)
     {
@@ -32,14 +32,10 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         var initialPost = post.RequestAsync(postFile).GetAwaiter().GetResult();
         if (!initialMaterial.Prepared || initialMaterial.Material is null) throw Failure(initialMaterial);
         if (!initialPost.Prepared || initialPost.Color is null) throw Failure(initialPost);
-        var target = new RenderTargetCompositionBuilder(); target.Forward("geometry", "scene", "main");
-        var output = target.Colors.Shader("post", target.Colors.SceneColor, initialPost.Color);
-        var plan = target.Compile(output, RenderTargetProfile.WindowsLight,
-            new RenderDeviceCapabilities("declared skeleton", "1.3", true, true, true, true, true, 8, 128u * 1024 * 1024, 1024, 256, "D32_SFLOAT", false),
-            [new RenderRequirement("geometry", true, ["forward-v1"])]);
-        passId = plan.Inspect().Single(p => p.ShaderCacheKey == initialPost.Color.Manifest.CacheKey).Id;
-        paths = original with { Fragment = Path.Combine(sdk, "shaders", "hdr.frag.spv"), MaterialPackage = initialMaterial.Material };
-        effects = new(Path.Combine(sdk, "shaders", "effects.comp.spv")) { ColorPipeline = plan };
+        composition = AuthorShaderComposition.Create(Path.Combine(sdk, "shaders"), original, initialMaterial.Material, initialPost.Color);
+        passId = composition.PostPassId;
+        paths = composition.Forward;
+        effects = composition.Pipeline;
     }
 
     private static Exception Failure(ShaderDevelopmentResult result) => new InvalidOperationException(
@@ -48,14 +44,10 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     public ForwardRenderer CreateRenderer(bool timing, string? cache) =>
         ForwardRenderer.CreatePipeline(paths, settings, effects, gpuPresentation: true, profileInitialization: timing, pipelineCacheDirectory: cache);
 
-    public void ValidateFrame(ForwardRenderer renderer)
-    {
-        renderer.ValidatePipelineFiniteOutputs(validator);
-        finiteValidatorReady = true;
-    }
+    public void ValidateFrame(ForwardRenderer renderer) => composition.ValidateFrame(renderer);
     public void ValidateInitial(ForwardRenderer renderer)
     {
-        if (!finiteValidatorReady) ValidateFrame(renderer);
+        composition.ValidateInitial(renderer);
     }
 
     public void Begin(string kind, string hash)
