@@ -1,4 +1,4 @@
-2026-11-15：[.NET 10.0.14 更新](plans/engine-dotnet-10.0.14-progress.md)。SDK 10.0.403 と runtime を更新中、CLI の既存 lock 不整合で通常 locked restore は未完了。
+2026-11-15：[.NET 10.0.14 更新](plans/engine-dotnet-10.0.14-progress.md)。隔離 SDK・新規ゲーム2本の実 GPU 等を確認、CLI の既存 lock 不整合で foundation 失敗・統合公開未実施。
 
 2026-11-15：[開発 session 修正](plans/engine-dev-session-fixes-progress.md)。予約フォルダ通知、Shader 同時交換、候補 crash 診断と文書を修正し、実 GPU・cold-restart・製品を代表確認。統合・公開結果は専用報告、作者 Shader の製品 Cook と長期性能は未対応・未受理。
 
