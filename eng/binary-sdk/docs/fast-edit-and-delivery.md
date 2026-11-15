@@ -1,5 +1,7 @@
 # Fast edit and full delivery
 
+Use the development session for intermediate checks. Run `release-game.ps1` once for delivery (NativeAOT, full validation and ZIP); after a change run it again. An unchanged product can reuse its matching full-validation receipt and reference images, while packaging always runs. `-NoReuse` runs every check. In a custom flow pair `verify-game.ps1 -ReceiptOut <outside-product-path>` with `package-game.ps1 -FullValidationReceipt <path>`.
+
 Start a local session once, save an edit, and request an update and a new capture. The capture path must not already exist. `start` returns while the host initializes; `update` waits for readiness and prints the result JSON. The old foreground stdin protocol also remains available by omitting the command.
 
 ~~~powershell

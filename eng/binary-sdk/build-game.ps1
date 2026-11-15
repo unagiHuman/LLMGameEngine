@@ -102,6 +102,7 @@ try{
     $command=if($Runtime -in @('NativeAOT','Wasm')){'publish'}else{'build'}
     $configuration=if($ShaderIteration -or $skeletonDev){'Debug'}else{'Release'}
     $buildArguments=@($command,$projectPath,'-c',$configuration,'-r',$rid,'--no-restore',('-p:PublishAot='+$aot),'-o',$output,'-m:1','-nr:false','-p:UseSharedCompilation=false')
+    if($Runtime -ceq 'NativeAOT'){$buildArguments+=@('-p:Deterministic=true','-p:ContinuousIntegrationBuild=true',('-p:CustomAfterMicrosoftCommonTargets='+ (Join-Path $sdk 'nativeaot-repro.targets')))}
     if($skeletonDev){$buildArguments=@($buildArguments | Where-Object {$_ -cne '-nr:false' -and $_ -cne '-p:UseSharedCompilation=false'});$buildArguments+=@('-nr:true','-p:UseSharedCompilation=true')}
     if($BinaryLog){$buildArguments+=('-bl:'+$BinaryLog+';ProjectImports=None')}
     . (Join-Path $sdk 'game-product.ps1')

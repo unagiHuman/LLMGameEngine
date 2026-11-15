@@ -57,6 +57,8 @@ Unityのプロフェッショナル
 
 ## 現在地
 
+- Build／SDK：完全検証の受領書・参照画像の再利用とNativeAOT決定的設定を追加。skeletonは製品一致、Bはbyte不一致を記録。[進捗](plans/engine-final-verification-progress.md)／[詳細](artifacts/engine-final-verification/report.md)。
+
 - 開発 Reload：区切り1は主要経路を受入。[段3短縮](plans/engine-dev-hot-reload-progress.md#2026-11-14区切り3の追加確認と残課題)は並行準備・入力移送、表示設定、限定 host logic・managed package と NativeAOT lock を代表確認。停止0.269〜0.310秒、全体12.744〜13.274秒で時間目標と host 残部は未達。
 
 

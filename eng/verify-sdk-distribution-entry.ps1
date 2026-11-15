@@ -1,11 +1,11 @@
 #Requires -Version 7.0
-param([Parameter(Mandatory)][string]$DailyReceipt,[Parameter(Mandatory)][string]$ProductDirectory,[Parameter(Mandatory)][string]$OutputDirectory)
+param([Parameter(Mandatory)][string]$DailyReceipt,[Parameter(Mandatory)][string]$ProductDirectory,[Parameter(Mandatory)][string]$OutputDirectory,[string]$SdkRoot)
 $ErrorActionPreference='Stop'
 $out=[IO.Path]::GetFullPath($OutputDirectory);if(Test-Path -LiteralPath $out){throw 'Choose a new verification output.'};$null=New-Item -ItemType Directory -Path $out
 $full=Join-Path $out 'full.ps1';$package=Join-Path $out 'package.ps1';$marker=Join-Path $out 'called.txt'
 [IO.File]::WriteAllText($full,"param([string]`$ProductDirectory)`n'full' | Add-Content -LiteralPath '$($marker.Replace("'","''"))'`nexit 0`n")
-[IO.File]::WriteAllText($package,"param([string]`$ProductDirectory,[string]`$OutputZip)`n'package' | Add-Content -LiteralPath '$($marker.Replace("'","''"))'`n[IO.File]::WriteAllText(`$OutputZip,'fixture')`nexit 0`n")
-$entry=Join-Path $PSScriptRoot 'binary-sdk/package-game.ps1';$zip=Join-Path $out 'fixture.zip'
+[IO.File]::WriteAllText($package,"param([string]`$ProductDirectory,[string]`$OutputZip)`n'package' | Add-Content -LiteralPath '$($marker.Replace("'","''"))'`n[IO.Compression.ZipFile]::CreateFromDirectory(`$ProductDirectory,`$OutputZip)`nexit 0`n")
+$entry=if($SdkRoot){Join-Path ([IO.Path]::GetFullPath($SdkRoot)) 'package-game.ps1'}else{Join-Path $PSScriptRoot 'binary-sdk/package-game.ps1'};$zip=Join-Path $out 'fixture.zip'
 $log=Join-Path $out 'daily-rejected.log'
 & pwsh -NoProfile -File $entry -ProductDirectory $ProductDirectory -Receipt $DailyReceipt -OutputZip $zip -FullValidationScript $full -PackageVerificationScript $package *> $log
 if($LASTEXITCODE-eq0 -or -not(Select-String -LiteralPath $log -Quiet -SimpleMatch 'DISTRIBUTION_RECEIPT_REQUIRED') -or (Test-Path $marker) -or (Test-Path $zip)){throw 'Daily receipt was not rejected before validation and packaging.'}

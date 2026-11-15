@@ -6,7 +6,8 @@ param(
     [Parameter(Mandatory)][string]$OutputZip,
     [Parameter(Mandatory)][string]$FullValidationScript,
     [Parameter(Mandatory)][string]$PackageVerificationScript,
-    [string]$Dotnet
+    [string]$Dotnet,
+    [string]$FullValidationReceipt
 )
 $ErrorActionPreference='Stop'
 $product=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($ProductDirectory))
@@ -19,11 +20,12 @@ if($receiptData.receiptKind -cne 'distribution-validation' -or $receiptData.dist
 }
 if($receiptData.productDirectory -isnot [string] -or [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($receiptData.productDirectory)) -ine $product){throw 'DISTRIBUTION_RECEIPT_PRODUCT'}
 if(-not [IO.Directory]::Exists($product)){throw 'DISTRIBUTION_PRODUCT_REQUIRED'}
+. (Join-Path $PSScriptRoot 'distribution-product.ps1')
+$initialIdentity=Get-DistributionProductIdentity $product
 # Existing game-owned receipts remain supported. A receipt that supplies a
 # product hash is bound to all product files at every acceptance boundary.
 $hasProductHash=$null -ne $receiptData.PSObject.Properties['productSha256']
 if($hasProductHash){
-    . (Join-Path $PSScriptRoot 'distribution-product.ps1')
     $null=Assert-DistributionProductIdentity $product $receiptData.productSha256
 }
 . (Join-Path $PSScriptRoot 'dotnet-host.ps1')
@@ -35,18 +37,21 @@ if(Test-Path -LiteralPath $zip){throw 'DISTRIBUTION_OUTPUT_EXISTS: choose a new 
 foreach($script in @($FullValidationScript,$PackageVerificationScript)){
     if(-not [IO.File]::Exists([IO.Path]::GetFullPath($script)) -or [IO.Path]::GetExtension($script) -ine '.ps1'){throw 'DISTRIBUTION_FULL_CHECK_REQUIRED'}
 }
-# These game-owned adapters must fail on any audit, input, ZIP or post-ZIP check failure.
-# They are mandatory: daily checks and receipt flags cannot replace either invocation.
-& pwsh -NoProfile -File ([IO.Path]::GetFullPath($FullValidationScript)) -ProductDirectory $product
-if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_FULL_CHECK_FAILED'}
-if($hasProductHash){$null=Assert-DistributionProductIdentity $product $receiptData.productSha256}
+# All package checks remain mandatory even when the full check is reused.
+$reuse=$false
+if($FullValidationReceipt){$key=Get-FullValidationKey $product $FullValidationScript;$reuse=Test-FullValidationReceipt $FullValidationReceipt $key}
+if($reuse){Write-Output ('DISTRIBUTION_FULL_CHECK_REUSED: '+[IO.Path]::GetFullPath($FullValidationReceipt))}else{
+    & pwsh -NoProfile -File ([IO.Path]::GetFullPath($FullValidationScript)) -ProductDirectory $product
+    if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_FULL_CHECK_FAILED'}
+}
+$null=Assert-DistributionProductIdentity $product $initialIdentity.sha256
 & $dotnet $generator --verify-release-shaders $product
 if($LASTEXITCODE -ne 0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: product changed during verification.'}
 & pwsh -NoProfile -File ([IO.Path]::GetFullPath($PackageVerificationScript)) -ProductDirectory $product -OutputZip $zip
 if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_PACKAGE_CHECK_FAILED'}
 if(-not [IO.File]::Exists($zip)){throw 'DISTRIBUTION_ARCHIVE_MISSING'}
-if($hasProductHash){$null=Assert-DistributionProductIdentity $product $receiptData.productSha256}
+$null=Assert-DistributionProductIdentity $product $initialIdentity.sha256
 & $dotnet $generator --verify-release-shader-zip $zip
 if($LASTEXITCODE -ne 0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: archive Shader scan failed.'}
-if($hasProductHash){$null=Assert-DistributionProductIdentity $product $receiptData.productSha256}
+$null=Assert-DistributionProductIdentity $product $initialIdentity.sha256
 Write-Output ('Distribution archive checked by game-owned adapters: '+$zip)
