@@ -137,5 +137,5 @@ AGENTS.md から原文の段落を移動。日付の新しい順（同日は元�
 2026-11-15： [.NET 10.0.14 更新](../engine-dotnet-10.0.14-progress.md)。SDK 10.0.403／runtime 10.0.14 の隔離 SDK と新規ゲーム2本の実 GPU、手動 audit、reload 等を確認。初回 foundation の既存 CLI lock 不整合は再開指示に従い既存依存の版・hash を照合して修復し、locked restore と再実行は成功。統合・公開結果は専用報告を参照。
 # 2026-11-15: Three.js の知識からの SDK 探索
 
-区切り 1 の対応表・検索・検査器と GLSL 実現可能性試験は [進捗](../engine-threejs-map-progress.md) と共通 root の `artifacts/engine-threejs-map-1/report.md` を参照。API wrapper や GLSL の製品入口は追加しない。
+区切り 1 の対応表・検索・検査器と GLSL 実現可能性試験は [進捗](../engine-threejs-map-progress.md) と共通 root の `artifacts/engine-threejs-map-1/report.md` を参照。API wrapper や GLSL の製品入口は追加しない。34 行・代表 3 GPU と主要な SDK 検査を確認。PATH 指定と標準 NativeAOT 工具探索が衝突し Release 未実行、engine 統合・公開は未実施。
 

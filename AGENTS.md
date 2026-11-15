@@ -59,7 +59,7 @@ Unityのプロフェッショナル
 
 ## 現在地
 
-- Three.js の知識からの探索：対応表・検索・検査器と GLSL 実現可能性試験。[進捗](plans/engine-threejs-map-progress.md)／検証・統合結果は専用報告を参照。
+- Three.js の知識からの探索：34 行・検索・実 GPU 代表 3 例を確認。NativeAOT Release は PATH 指定との衝突で未実行、統合・公開は未実施。[進捗](plans/engine-threejs-map-progress.md)。
 
 - Build／SDK：作者 Shader の Standard Cook・製品 binding と既定／作例／浜辺の主要経路を確認。画質未受理、GPU2未対応、固定 .NET audit 失敗を保持。[進捗](plans/engine-author-shader-release-progress.md)／[報告](artifacts/engine-author-shader-release/report.md)／[履歴](plans/history/build-sdk.md)。
 
