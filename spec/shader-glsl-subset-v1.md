@@ -1,0 +1,33 @@
+# GLSL subset v1（実装・統合途中）
+
+GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ `ShaderGraphBuilder` が所有する型付きnodeへ変換する。SlangのGLSL frontendと外部SPIR-Vは入力しない。作者は `AuthorShaders/MaterialModule.cs.txt` または `PostModule.cs.txt` の `BuildShader()` 内にC# raw stringを書く。失敗した候補Graphは破棄し、受理済みを保持する。
+
+## 入口と入力
+
+- 材質は `void main()` から `gl_FragColor`、または一つの `out vec4` へ書く。後処理は `void mainImage(out vec4 color, in vec2 fragCoord)`。引数名は任意。
+- `Bind<T>` と `BindResource` は既存Graphの値・`ShaderSampled2D` を明示して受ける。`uniform`、`varying`、`in` の名前・型を照合し、新しい資源は暗黙に作らない。`precision`、`#version`、`layout(location=...)` は構文として受ける。
+- `GlslInputs.Material(graph,time,colorMap)` は `vUv`／`uv`、`vNormal`、`time`／`iTime` と、指定時の `colorMap` を束縛する。`GlslInputs.Post(graph,time,resolution,sceneColor)` は `fragCoord`、`vUv`／`uv`、`resolution`、`iResolution`、`time`／`iTime` と、指定時の `iChannel0` を束縛する。時計、画面寸法と資源は呼出側が所有する。
+- 出力UVの行順を上から下とし、`fragCoord=(uv.x*width,(1-uv.y)*height)` として左下原点の画素中心にする。`iResolution=(width,height,1)`。この座標規約は1080pの実画面では未確認。
+- Shaderの色・法線の意味タグからGLSLの無印数値へ渡す場合、固定の型付きidentity Native nodeを使用する。渡されたGLSL文字列をNativeの式にはしない。署名・Stage・能力とNative node予算、Graph所有・有限性の検査は残る。
+
+## 対応範囲
+
+`float`、`vec2`／`vec3`／`vec4`、`bool`、ループ添字・定数としての `int`、`sampler2D`、`mat2`／`mat3` の構築、行列×ベクトル／ベクトル×行列。数値構築・swizzle、局所宣言、代入・複合代入、`if`／`else`、定数境界の `for (int i=C0; i<C1; i++)`、`break`／`continue`、非再帰関数と `return`。添字を数値演算へ使うときは `float(i)` とする。ループは最大256回、入れ子2段。`#define NAME 値` はobject-likeな置換。
+
+組込みは `abs`, `floor`, `fract`, `min`, `max`, `clamp`, `mix`, `step`, `smoothstep`, `dot`, `exp`, `pow`, `mod`, `sign`, `length`, `distance`, `normalize`, `cross`, `reflect`, `sin`, `cos`, `tan`, `sqrt`, `inversesqrt`, `log`, `atan`, `texture`, `texture2D`, `textureLod`。`atan(y,x)` は Atan2、`atan(x)` は Atan2(x,1)、`tan` は sin/cos。`texture`／`texture2D` は明示LOD 0、`textureLod` は指定LODを既存Sample2Dへ渡す。Graphの通常sampleには暗黙微分LODがない。
+
+`if`、論理演算、`break`、`continue`、`return` は両側の計算を含むeagerなマスク選択であり、GPUの早期終了や速度改善を意味しない。Computeで既存FoldRangeの条件に合い、数値・bool・生存／return状態が4成分以内に収まる場合はFoldを使い、その他は展開する。Fragmentと入れ子Foldは既存FoldRangeが受けないため展開する。どちらも既存のGraph予算は変えない。入力は65536文字、展開tokenは65536、構文の入れ子は128まで。
+
+`while`、`do`、再帰、通常関数の `out`／`inout`、配列、struct、`discard`、`dFdx`／`dFdy`／`fwidth`、`mat4`、行列同士の積、`inverse`／`transpose`、bit演算、関数形macro、`#if`系、`asin`／`acos`、`textureGrad`、`iFrame`、`iMouse`、`iChannel1`以降は拒否する。
+
+## 出力・有限性
+
+`GlslOutputs.Material` はBaseColor RGBを0、alphaをGLSL結果のalpha、EmissionをGLSL RGBとし、既存のopaque Surface契約でalpha 1以外を拒否する。定数として判明する非1もコンパイル時に拒否する。`GlslOutputs.Color` は明示的な線形Color境界を作る。色空間や座標系を暗黙に変換しない。
+
+Sin／Cos／Sqrt／Log／Atan2は型付きGraphと `ShaderExpressionCompiler` にある。Sqrtの負値とLogの0以下は定義域外として候補を拒否し、値を切り詰めて受理しない。Compute、Color、opaque Surfaceの選択されない演算も検査する。未使用GraphのIR・packageを変更せず、新演算を使う内側IRだけschema 36になる。旧readerは新schemaを拒否する。Vulkan数値は別途GPUで記録し、WebGPUはWGSL Cookを確認したがブラウザ実行は未確認。
+
+構文・記号・型・未対応・ループ境界はそれぞれ `SHADER_GLSL_SYNTAX`、`SHADER_GLSL_SYMBOL`、`SHADER_GLSL_TYPE`、`SHADER_GLSL_UNSUPPORTED`、`SHADER_GLSL_LOOP_BOUND`。近い記号候補、未対応の代案とGLSL内のmodule・行・列を返す。`SHADER_GLSL_LOOP_FOLD`／`SHADER_GLSL_LOOP_UNROLLED`／`SHADER_GLSL_SAMPLE_LOD0` は選択の情報。Graph予算等の既存診断もGLSL位置を伴う。
+
+## 未解決の製品接続
+
+現在の骨組みの `AuthorShaderComposition.Create` はColor shaderにsample mapもuniform値も渡さない。任意UVのSceneColor sampleは `COLOR_SAMPLE_BINDINGS`、動的な時刻uniformは `COLOR_PLAN_UNIFORMS` で拒否される。例は明示的な固定時刻0・1920×1080に限定する。製品契約・配布経路を変更せずに動的時計とSceneColorを提供する方法は未決定で、作業指示の全製品経路はまだ確認していない。
