@@ -1,5 +1,6 @@
 [
   "Engine.Assets",
+  "Engine.AuthorShaderCook",
   "Engine.Contracts",
   "Engine.Core",
   "Engine.Development",

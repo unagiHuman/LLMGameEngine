@@ -218,7 +218,7 @@ public sealed class GameShell : IDisposable
     {
         if (authorComposition is null) return;
         try { authorComposition.ValidateInitial(owner); }
-        catch (Exception error) { throw new InvalidOperationException("GAME_SHADER_AUTHOR_NONFINITE: " + error.Message, error); }
+        catch (Exception error) { throw new RenderContractException("GAME_SHADER_AUTHOR_NONFINITE", error.Message); }
     }
     public ForwardRenderer Renderer(bool presentation = false)
     {
