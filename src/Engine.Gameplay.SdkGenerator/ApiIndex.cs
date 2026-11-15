@@ -106,6 +106,8 @@ internal static class ApiIndex
             "The FFT resolution must use a supported power-of-two size. Check OceanFftSettings and build a new candidate."),
         new(["Engine.Rendering.Vulkan.RenderWindowPresentationOptions"], ["GPU_PRESENT_MODE_UNSUPPORTED","GPU_PRESENT_MODE_INVALID"], "docs/gpu2-local-window.md",
             "The requested present mode is not supported by this surface/device or is not a valid enum. Choose an explicitly supported FIFO, Mailbox or Immediate mode; no silent fallback is made."),
+        new(["Engine.Platform.Windows.WindowFramePacer"], ["GAME_PRESENT_ARGUMENT","GAME_FPS_CAP_ARGUMENT","GAME_WINDOW_ARGUMENT","FRAME_PACER_WINDOW","FRAME_PACER_RATE","FRAME_PACER_REFRESH_UNAVAILABLE","FRAME_PACER_TIMER_FALLBACK","FRAME_PACER_TIMER_CREATE","FRAME_PACER_TIMER_SET","FRAME_PACER_TIMER_WAIT"], "docs/gpu2-local-window.md",
+            "Choose a supported present mode and representable cap. Display refresh falls back to 60 Hz with a diagnostic, and an unavailable high-resolution timer falls back to an ordinary waitable timer with a diagnostic."),
         new(["Engine.Rendering.Vulkan.RenderWindowPresentationOptions"], ["GPU_FRAMES_FUSED_DEFERRED_REQUIRED","GPU_FRAMES_PROFILE_UNSUPPORTED","GPU_FRAMES_LEGACY_UNSUPPORTED","SCOPED_HISTORY_FORWARD_GPU1_REQUIRED"], "docs/gpu2-local-window.md",
             "GPU2 requires a supported presenter/profile; scoped Forward History needs GPU1. Select a documented supported configuration and recreate the candidate."),
         new(["Engine.Rendering.Vulkan.ShaderDevelopmentCooker"], ["GAME_COOK_REUSE_MISS","GAME_COOK_REUSE_KEY","GAME_COOK_REUSED"], "docs/fast-edit-and-delivery.md",
