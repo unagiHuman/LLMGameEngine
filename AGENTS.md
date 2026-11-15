@@ -59,6 +59,8 @@ Unityのプロフェッショナル
 
 ## 現在地
 
+- Three.js の知識からの探索：対応表・検索・検査器と GLSL 実現可能性試験。[進捗](plans/engine-threejs-map-progress.md)／検証・統合結果は専用報告を参照。
+
 - Build／SDK：作者 Shader の Standard Cook・製品 binding と既定／作例／浜辺の主要経路を確認。画質未受理、GPU2未対応、固定 .NET audit 失敗を保持。[進捗](plans/engine-author-shader-release-progress.md)／[報告](artifacts/engine-author-shader-release/report.md)／[履歴](plans/history/build-sdk.md)。
 
 - 開発 Reload：区切り1は主要経路を受入。[段3短縮](plans/engine-dev-hot-reload-progress.md#2026-11-14区切り3の追加確認と残課題)は並行準備・入力移送、表示設定、限定 host logic・managed package と NativeAOT lock を代表確認。停止0.269〜0.310秒、全体12.744〜13.274秒で時間目標と host 残部は未達。
