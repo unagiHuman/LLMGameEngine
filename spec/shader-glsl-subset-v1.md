@@ -7,6 +7,7 @@ GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ
 - 材質は `void main()` から `gl_FragColor`、または一つの `out vec4` へ書く。後処理は `void mainImage(out vec4 color, in vec2 fragCoord)`。引数名は任意。
 - `Bind<T>` と `BindResource` は既存Graphの値・`ShaderSampled2D` を明示して受ける。`uniform`、`varying`、`in` の名前・型を照合し、新しい資源は暗黙に作らない。`precision`、`#version`、`layout(location=...)` は構文として受ける。
 - `GlslInputs.Material(graph,time,colorMap)` は `vUv`／`uv`、`vNormal`、`time`／`iTime` と、指定時の `colorMap` を束縛する。`GlslInputs.Post(graph,time,resolution,sceneColor)` は `fragCoord`、`vUv`／`uv`、`resolution`、`iResolution`、`time`／`iTime` と、指定時の `iChannel0` を束縛する。時計、画面寸法と資源は呼出側が所有する。
+- 標準作者moduleの `GlslInputs.Post(graph)` は、必要になった入力だけを遅延宣言する。共通ホストは `iChannel0` をSceneColor、`iTime` をsimulation tick÷64秒、`iResolution` を実出力の寸法として渡す。未使用のuniformと資源はGraphへ追加しない。
 - 出力UVの行順を上から下とし、`fragCoord=(uv.x*width,(1-uv.y)*height)` として左下原点の画素中心にする。`iResolution=(width,height,1)`。1080p実GPUの座標画像を保存したが、ゲーム製品の経路では未確認。
 - Shaderの色・法線の意味タグからGLSLの無印数値へ渡す場合、固定の型付きidentity Native nodeを使用する。渡されたGLSL文字列をNativeの式にはしない。署名・Stage・能力とNative node予算、Graph所有・有限性の検査は残る。
 
@@ -28,6 +29,6 @@ Sin／Cos／Sqrt／Log／Atan2は型付きGraphと `ShaderExpressionCompiler` �
 
 構文・記号・型・未対応・ループ境界はそれぞれ `SHADER_GLSL_SYNTAX`、`SHADER_GLSL_SYMBOL`、`SHADER_GLSL_TYPE`、`SHADER_GLSL_UNSUPPORTED`、`SHADER_GLSL_LOOP_BOUND`。近い記号候補、未対応の代案とGLSL内のmodule・行・列を返す。`SHADER_GLSL_LOOP_FOLD`／`SHADER_GLSL_LOOP_UNROLLED`／`SHADER_GLSL_SAMPLE_LOD0` は選択の情報。Graph予算等の既存診断もGLSL位置を伴う。
 
-## 未解決の製品接続
+## 標準作者moduleへの接続
 
-現在の骨組みの `AuthorShaderComposition.Create` はColor shaderにsample mapもuniform値も渡さない。任意UVのSceneColor sampleは `COLOR_SAMPLE_BINDINGS`、動的な時刻uniformは `COLOR_PLAN_UNIFORMS` で拒否される。例は明示的な固定時刻0・1920×1080に限定する。製品契約・配布経路を変更せずに動的時計とSceneColorを提供する方法は未決定で、作業指示の全製品経路はまだ確認していない。
+`AuthorShaderComposition.Create` は使用された標準Post資源・uniformだけを束縛し、実行時にtickと実出力寸法を更新する。従来の入力を要求しないShaderは同じ経路を使う。旧形式のpackage・画像の比較と新入力を使う開発／製品経路の確認は進捗・報告に記録する。

@@ -8,4 +8,4 @@ RTX 4070 Laptop GPUのComputeでSin／Cos／Sqrt／Log／Atan2のMathFとの差�
 
 SDK候補の標準export、例2本のStandard Cook、find-api、診断コード・配布入口の指定検査は通過。対応表34行の索引参照も確認したが、ゲーム生成・GPUを含む対応表の全検査ではない。`gl-default`／`gl-sample` は公開中の基点SDKから生成し、基点の `gl-default` はNativeAOT Release・完全検証・ZIPと既定画像hashの一致を確認、基点のskeleton指定検査も通過した。これは新しい候補SDKでの互換検査ではない。
 
-既存の明示合成APIでは、SceneColorを `iChannel0` としてsampleし、ホストが時刻uniformを更新すると画素が変わることを実GPUで確認。現行 `AuthorShaderComposition.Create` はPostのsample mapとuniformを渡さず、同じ入口でSceneColorの任意UV sampleは `COLOR_SAMPLE_BINDINGS`、動的時間uniformは `COLOR_PLAN_UNIFORMS` と実証された。製品配線の変更禁止と要求されたiChannel0／iTimeを両立する方法、ならびに現在公開中の旧SDKで新APIを使うゲームを統合・公開前に検証する方法は、ユーザーへ判断を問い合わせ中。候補SDKでのゲーム検証、ホットリロード、残る指定verify、統合・公開は未実施。実行ログと旧途中記録は共通rootの `artifacts/engine-glsl-entry-1/` に保持する。
+再開方針2の許可に従い、標準Post入力を使用時のみ遅延宣言し、`AuthorShaderComposition` でSceneColor・tick÷64秒・実出力寸法を束縛する。共通ホスト経由の実GPUでSceneColor、時刻の0→1秒更新、実寸法と資源回収を確認。候補SDKでのゲーム検証、ホットリロード、残る指定verify、統合・公開は進行中。実行ログと旧途中記録は共通rootの `artifacts/engine-glsl-entry-1/` に保持する。

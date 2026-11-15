@@ -16,4 +16,4 @@ Generate with **new-game.ps1 -Physics** to own a PrimitiveScene rigid World. Edi
 
 Presentation uses float coordinates; authoritative simulation remains authored state / fixed physics. Keep physics definitions stable across restore. Save version/size/hash/schema and session checks reject invalid candidates before adoption. HUD overflow reports Fit advice; no clipping or check relaxation. Windows CoreCLR / NativeAOT; no Web profile.
 
-GLSL subset authoring uses the same `AuthorShaders` module files. See the SDK `examples/glsl-shader/README.md` for explicit bindings, eager evaluation and the Material / Color output boundaries. Its sample time and extent are fixed constants.
+GLSL subset authoring uses the same `AuthorShaders` module files. See the SDK `examples/glsl-shader/README.md` for on-demand Post clock, extent and SceneColor bindings, eager evaluation and the Material / Color output boundaries. The Material example uses a fixed clock.

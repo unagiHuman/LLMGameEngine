@@ -1,4 +1,4 @@
-2026-11-15：[GLSL入口](../engine-glsl-entry-progress.md)を実装中。型付き演算・Graph変換、GPU数値、5例の1080p画像、旧式package同byte、候補SDK例のStandard Cookまで。SceneColor／時刻の製品配線と検証用SDKの扱いは未決定、統合・公開なし。
+2026-11-15：[GLSL入口](../engine-glsl-entry-progress.md)を実装中。型付き演算・Graph変換、GPU数値、5例の1080p画像、旧式package同byte、共通ホストのSceneColor／時刻接続まで。候補SDKのゲーム検証と統合・公開は進行中。
 
 2026-11-15：[作者 Shader の配布](../engine-author-shader-release-progress.md)。共通構成・Standard Cook・製品 binding を追加し、既定／作例／浜辺、負例、ZIP／受領書と診断を代表確認。画質未受理、GPU2未対応と固定 .NET の audit 失敗を保持。統合・公開結果は共通 root の専用報告。
 
