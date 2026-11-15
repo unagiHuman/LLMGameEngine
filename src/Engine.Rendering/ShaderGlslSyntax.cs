@@ -150,6 +150,8 @@ internal static class ShaderGlslSyntax
             var open=Expect("{");Enter();try{var body=new List<Statement>();while(Current.Text!="}"&&Current.Text!="")body.Add(Statement());Expect("}");return new(open,body.ToArray());}finally{Leave();}
         }
         private Statement Statement()
+        {Enter();try{return StatementCore();}finally{Leave();}}
+        private Statement StatementCore()
         {
             if(Current.Text=="{")return Block();
             if(Current.Text=="if") {var k=Next();Expect("(");var condition=Expression();Expect(")");var yes=Statement();var no=Take("else")?Statement():null;return new If(k,condition,yes,no);}

@@ -108,12 +108,19 @@ public sealed class ShaderGlslCompiler
                     case Jump {Value:not null} jump:foreach(var call in Calls(jump.Value))yield return call;break;
                 }
             }
+            static bool AlwaysReturns(Statement statement) => statement switch {
+                Jump {Keyword.Text:"return"}=>true,
+                Block block=>block.Statements.Any(AlwaysReturns),
+                Sequence sequence=>sequence.Statements.Any(AlwaysReturns),
+                If branch when branch.No is not null=>AlwaysReturns(branch.Yes)&&AlwaysReturns(branch.No),
+                _=>false};
             void Visit(Function function,int depth)
             {
                 if(depth>128)throw Error("SHADER_GLSL_UNSUPPORTED",function.Identifier.Span,"Function call nesting exceeds 128.",function.Identifier.Text);
                 if(state.TryGetValue(function.Identifier.Text,out int status))
                 {if(status==1)throw Error("SHADER_GLSL_UNSUPPORTED",function.Identifier.Span,"Recursive functions are not supported.",function.Identifier.Text,"Use a bounded for loop.");return;}
                 state.Add(function.Identifier.Text,1);
+                if(function.Type.Text!="void"&&!AlwaysReturns(function.Body))throw TypeError(function.Identifier.Span,"Every path of a non-void function must return a value.",function.Identifier.Text);
                 foreach(var p in function.Parameters)
                     if(p.Qualifier.Text!="in" && !(function.Identifier.Text=="mainImage" && p==function.Parameters[0] && p.Qualifier.Text=="out"))
                         throw Error("SHADER_GLSL_UNSUPPORTED",p.Qualifier.Span,"Only in function parameters are supported outside the mainImage output.",p.Qualifier.Text);
@@ -294,7 +301,7 @@ public sealed class ShaderGlslCompiler
         }
         private bool TryFold(For loop,Slot index,int start,int count,Mask mask,out Flow flow)
         {
-            flow=default;var written=new List<Slot>();bool eligible=true, control=false;
+            flow=default;var written=new List<Slot>();bool eligible=true, control=false, returning=false;
             var scannedFunctions=new HashSet<string>(StringComparer.Ordinal);
             bool CheckExpression(Expression expression)
             {
@@ -337,43 +344,52 @@ public sealed class ShaderGlslCompiler
                         Scan(branch.Yes,new(locals,StringComparer.Ordinal),inFunction);if(branch.No is not null)Scan(branch.No,new(locals,StringComparer.Ordinal),inFunction);break;
                     case Jump jump:
                         if(jump.Value is not null&&!CheckExpression(jump.Value))eligible=false;
-                        if(jump.Keyword.Text=="return"){if(!inFunction)eligible=false;}else if(inFunction)eligible=false;else control=true;break;
+                        if(jump.Keyword.Text=="return"){if(!inFunction){returning=true;control=true;}}else if(inFunction)eligible=false;else control=true;break;
                     case ExpressionStatement expression:if(!CheckExpression(expression.Value))eligible=false;break;
                     case For:eligible=false;break;
                     default:eligible=false;break;
                 }
             }
             Scan(loop.Body,new(StringComparer.Ordinal),false);
-            int width=written.Sum(slot=>slot.Type=="bool"?1:slot.Type=="float"?1:slot.Type[^1]-'0')+(control?1:0);
-            if(!eligible||written.Count==0||width>4)return false;
+            Frame frame=frames.Peek();Data? previousReturn=frame.Result;
+            int WidthOf(string type)=>type=="bool"||type=="float"?1:type is "vec2" or "vec3" or "vec4"?type[^1]-'0':0;
+            int stateWidth=written.Sum(slot=>WidthOf(slot.Type));int returnWidth=returning&&frame.Type!="void"?WidthOf(frame.Type):0;
+            int aliveIndex=stateWidth+returnWidth,returnedIndex=aliveIndex+(control?1:0);
+            int width=stateWidth+returnWidth+(control?1:0)+(returning?1:0);
+            if(!eligible||width is <1 or >4||returning&&frame.Type!="void"&&returnWidth==0)return false;
             var before=written.Select(s=>s.Value).ToArray();var originalIndex=index.Value;
-            ShaderGlslArithmetic.Value Pack(Mask alive,ShaderSourceSpan at)
+            void AddData(List<ShaderGlslArithmetic.Value> values,Data data,ShaderSourceSpan at)
             {
-                var values=new List<ShaderGlslArithmetic.Value>();
-                foreach(var slot in written)
-                {
-                    if(slot.Type=="bool")values.Add(math.Select(slot.Value.Number,math.Scalar(1,at),math.Scalar(0,at),at));
-                    else {var value=Numeric(slot.Value,at);for(int i=0;i<math.Width(value);i++)values.Add(math.Component(value,i,at));}
-                }
-                if(control)values.Add(alive.Constant is {} c?math.Scalar(c?1:0,at):math.Select(ShaderGlslArithmetic.From(alive.Expression),math.Scalar(1,at),math.Scalar(0,at),at));
-                return math.Vector(values,width,at);
+                if(data.Type=="bool")values.Add(math.Select(data.Number,math.Scalar(1,at),math.Scalar(0,at),at));
+                else {var value=Numeric(data,at);for(int i=0;i<math.Width(value);i++)values.Add(math.Component(value,i,at));}
+            }
+            ShaderGlslArithmetic.Value Pack(Mask alive,Mask returned,ShaderSourceSpan at)
+            {
+                var values=new List<ShaderGlslArithmetic.Value>();foreach(var slot in written)AddData(values,slot.Value,at);
+                if(returnWidth>0)AddData(values,frame.Result!,at);
+                void Flag(Mask flag)=>values.Add(flag.Constant is {} c?math.Scalar(c?1:0,at):math.Select(ShaderGlslArithmetic.From(flag.Expression),math.Scalar(1,at),math.Scalar(0,at),at));
+                if(control)Flag(alive);if(returning)Flag(returned);return math.Vector(values,width,at);
+            }
+            Data Extract(string type,ShaderGlslArithmetic.Value packed,ref int cursor,ShaderSourceSpan at)
+            {
+                int n=WidthOf(type);var components=Enumerable.Range(cursor,n).Select(i=>math.Component(packed,i,at)).ToArray();cursor+=n;
+                return type=="bool"?new("bool",math.Binary(">",components[0],math.Scalar(.5f,at),at)):new(type,math.Vector(components,n,at));
             }
             void Unpack(ShaderGlslArithmetic.Value packed,ShaderSourceSpan at)
             {
-                int cursor=0;foreach(var slot in written)
-                {
-                    int n=slot.Type=="bool"?1:slot.Type=="float"?1:slot.Type[^1]-'0';
-                    var components=Enumerable.Range(cursor,n).Select(i=>math.Component(packed,i,at)).ToArray();cursor+=n;
-                    slot.Value=slot.Type=="bool"?new("bool",math.Binary(">",components[0],math.Scalar(.5f,at),at)):new(slot.Type,math.Vector(components,n,at));
-                }
+                int cursor=0;foreach(var slot in written)slot.Value=Extract(slot.Type,packed,ref cursor,at);
+                if(returnWidth>0)frame.Result=Extract(frame.Type,packed,ref cursor,at);
             }
-            var seed=Pack(True,loop.Span);
+            Mask FlagAt(ShaderGlslArithmetic.Value packed,int at,ShaderSourceSpan source)
+                =>Condition(new("bool",math.Binary(">",math.Component(packed,at,source),math.Scalar(.5f,source),source)),source);
+            var seed=Pack(True,False,loop.Span);
             ShaderGlslArithmetic.Value Step(ShaderExpr<ShaderFloat> i,ShaderGlslArithmetic.Value accumulator)
             {
-                Unpack(accumulator,loop.Span);Mask alive=control?Condition(new("bool",math.Binary(">",math.Component(accumulator,width-1,loop.Span),math.Scalar(.5f,loop.Span),loop.Span)),loop.Span):True;
+                Unpack(accumulator,loop.Span);Mask alive=control?FlagAt(accumulator,aliveIndex,loop.Span):True;
+                Mask returned=returning?FlagAt(accumulator,returnedIndex,loop.Span):False;
                 index.Value=new("int",ShaderGlslArithmetic.From(graph.Add(i,graph.Constant((float)start,loop.Span),loop.Span)));
-                try {var body=Execute(loop.Body,alive);return Pack(Or(body.Normal,body.Continue,loop.Span),loop.Span);}
-                finally{for(int n=0;n<written.Count;n++)written[n].Value=before[n];index.Value=originalIndex;}
+                try {var body=Execute(loop.Body,alive);return Pack(Or(body.Normal,body.Continue,loop.Span),Or(returned,body.Return,loop.Span),loop.Span);}
+                finally{for(int n=0;n<written.Count;n++)written[n].Value=before[n];index.Value=originalIndex;frame.Result=previousReturn;}
             }
             ShaderGlslArithmetic.Value result=width switch {
                 1=>ShaderGlslArithmetic.From(graph.FoldRange(count,math.As<ShaderFloat>(seed,loop.Span),(i,a)=>math.As<ShaderFloat>(Step(i,ShaderGlslArithmetic.From(a)),loop.Span),loop.Span)),
@@ -382,8 +398,11 @@ public sealed class ShaderGlslCompiler
                 4=>ShaderGlslArithmetic.From(graph.FoldRange(count,math.As<ShaderFloat4>(seed,loop.Span),(i,a)=>math.As<ShaderFloat4>(Step(i,ShaderGlslArithmetic.From(a)),loop.Span),loop.Span)),
                 _=>throw TypeError(loop.Span,"Fold state is empty.")};
             Unpack(result,loop.Span);for(int n=0;n<written.Count;n++)written[n].Value=Choose(mask,written[n].Value,before[n],loop.Span);
+            if(returnWidth>0)frame.Result=Choose(mask,frame.Result!,previousReturn!,loop.Span);
+            Mask didReturn=returning?And(mask,FlagAt(result,returnedIndex,loop.Span),loop.Span):False;
             diagnostics.Add(new("SHADER_GLSL_LOOP_FOLD","info","Loop uses FoldRange with a numerical carried state.",Source:loop.Span,Actual:count.ToString(CultureInfo.InvariantCulture)));
-            flow=new(mask,False,False,False);return true;
+            flow=new(And(mask,Not(didReturn,loop.Span),loop.Span),False,False,didReturn);return true;
+
         }
 
         private Data ReadTarget(Expression expression) => expression switch {
@@ -513,13 +532,20 @@ public sealed class ShaderGlslCompiler
             if(name is "mat2" or "mat3")
             {
                 int width=name[^1]-'0';var components=new List<ShaderGlslArithmetic.Value>();
+                if(values.Length==1&&values[0].Columns is {} sourceMatrix)
+                {
+                    for(int c=0;c<width;c++)for(int r=0;r<width;r++)components.Add(c<sourceMatrix.Length&&r<sourceMatrix.Length?math.Component(Numeric(sourceMatrix[c],at),r,at):math.Scalar(c==r?1:0,at));
+                    return new(name,default,Enumerable.Range(0,width).Select(c=>new Data("vec"+width,math.Vector(components.Skip(c*width).Take(width),width,at))).ToArray());
+                }
                 foreach(var value in values){var n=Numeric(value,at);for(int i=0;i<math.Width(n);i++)components.Add(math.Component(n,i,at));}
                 if(components.Count==1)
                 {var diagonal=components[0];components.Clear();for(int c=0;c<width;c++)for(int r=0;r<width;r++)components.Add(c==r?diagonal:math.Scalar(0,at));}
                 if(components.Count!=width*width)throw TypeError(at,"Matrix constructor requires one scalar or all components.",name);
                 return new(name,default,Enumerable.Range(0,width).Select(c=>new Data("vec"+width,math.Vector(components.Skip(c*width).Take(width),width,at))).ToArray());
             }
+            if(name is "vec2" or "vec3" or "vec4" && values.Any(v=>v.Type=="int"&&v.Number.Integer is null))throw TypeError(at,"Convert a loop index explicitly with float(i) before vector construction.");
             if(name=="int")throw Error("SHADER_GLSL_UNSUPPORTED",at,"Integer conversion is limited to loop constants.",name);
+            if(!ShaderGlslArithmetic.Builtins.Contains(name,StringComparer.Ordinal))throw Unknown(call.Identifier,functions.Keys.Concat(ShaderGlslArithmetic.Builtins));
             var result=math.Call(name,values.Select(v=>Numeric(v,at)).ToArray(),at);
             return new(result.Type switch {ShaderValueType.Float=>"float",ShaderValueType.Float2=>"vec2",ShaderValueType.Float3=>"vec3",ShaderValueType.Float4=>"vec4",ShaderValueType.Bool=>"bool",_=>throw TypeError(at,"Unsupported result type.")},result);
         }

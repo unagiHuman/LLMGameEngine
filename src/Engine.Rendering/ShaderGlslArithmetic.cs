@@ -5,6 +5,7 @@ namespace Engine.Rendering;
 // Numeric lowering shared by the GLSL statement and expression interpreter.
 internal sealed class ShaderGlslArithmetic(ShaderGraphBuilder graph)
 {
+    internal static readonly string[] Builtins=["float","vec2","vec3","vec4","abs","floor","fract","exp","sin","cos","tan","sqrt","inversesqrt","log","sign","length","normalize","min","max","dot","pow","mod","step","distance","cross","reflect","clamp","mix","smoothstep","atan"];
     internal readonly record struct Value(ShaderValue Node, ShaderValueType Type, int? Integer = null);
     private ShaderBuildException TypeError(ShaderSourceSpan at,string message,string? actual=null)
         => new(ShaderErrors.Diagnostic("SHADER_GLSL_TYPE",message,source:at,actual:actual));
@@ -32,8 +33,9 @@ internal sealed class ShaderGlslArithmetic(ShaderGraphBuilder graph)
     }
     internal Value Vector(IEnumerable<Value> values, int width,ShaderSourceSpan at)
     {
-        var parts=new List<Value>();foreach(var value in values){if(value.Type==ShaderValueType.Bool&&value.Integer is null)throw TypeError(at,"A numeric constructor cannot contain bool.");for(int i=0;i<Width(value);i++)parts.Add(Component(value,i,at));}
+        var arguments=values.ToArray();var parts=new List<Value>();foreach(var value in arguments){if(value.Type==ShaderValueType.Bool&&value.Integer is null)throw TypeError(at,"A numeric constructor cannot contain bool.");for(int i=0;i<Width(value);i++)parts.Add(Component(value,i,at));}
         if(parts.Count==1&&width>1)while(parts.Count<width)parts.Add(parts[0]);
+        else if(parts.Count>width&&arguments.Length>0&&Width(arguments[^1])>1&&parts.Count-Width(arguments[^1])<width)parts.RemoveRange(width,parts.Count-width);
         if(parts.Count!=width)throw TypeError(at,"Constructor component count does not match its type.");
         var x=parts.Select(v=>As<ShaderFloat>(v,at)).ToArray();return width switch {
             1=>From(x[0]),2=>From(graph.Vector2(x[0],x[1],at)),3=>From(graph.Vector3(x[0],x[1],x[2],at)),
@@ -111,9 +113,9 @@ internal sealed class ShaderGlslArithmetic(ShaderGraphBuilder graph)
             "min" or "max" or "dot" or "pow" or "mod" or "step" or "distance" or "cross" or "reflect"=>2,"clamp" or "mix" or "smoothstep"=>3,"atan"=>-3,_=>-1};
         if(expected==-1)
         {
-            string[] known=["float","vec2","vec3","vec4","abs","floor","fract","exp","sin","cos","tan","sqrt","inversesqrt","log","sign","length","normalize","min","max","dot","pow","mod","step","distance","cross","reflect","clamp","mix","smoothstep","atan"];
+
             static int Distance(string x,string y){var row=Enumerable.Range(0,y.Length+1).ToArray();for(int i=1;i<=x.Length;i++){int diagonal=row[0];row[0]=i;for(int j=1;j<=y.Length;j++){int old=row[j];row[j]=Math.Min(Math.Min(row[j]+1,row[j-1]+1),diagonal+(x[i-1]==y[j-1]?0:1));diagonal=old;}}return row[y.Length];}
-            string near=string.Join(", ",known.OrderBy(n=>Distance(name,n)).ThenBy(n=>n,StringComparer.Ordinal).Take(3));
+            string near=string.Join(", ",Builtins.OrderBy(n=>Distance(name,n)).ThenBy(n=>n,StringComparer.Ordinal).Take(3));
             throw new ShaderBuildException(ShaderErrors.Diagnostic("SHADER_GLSL_SYMBOL","Unknown function.",source:at,actual:name,hint:"Candidates: "+near));
         }
         if(expected>=0&&a.Count!=expected || expected==-3&&a.Count is not(1 or 2))throw TypeError(at,"Incorrect function argument count.",name);

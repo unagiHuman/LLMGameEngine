@@ -48,7 +48,7 @@ internal static partial class Program
         var scene=c.Forward("scene","world","view");var buffer=c.Resources.StorageBuffer("fold",new(8,1));
         var shader=new RenderShaderBuilder(RenderShaderKind.Compute);var g=shader.Graph;var compiler=new ShaderGlslCompiler(g);
         compiler.Bind("fragCoord",g.Input<ShaderFloat2>("uv"));
-        var output=compiler.CompilePost("float advance(float x){return x+1.0;}void mainImage(out vec4 c,in vec2 p){float a=0.0;for(int i=0;i<64;i++){if(a>p.x*8.0)break;a=advance(a);}c=vec4(a,0.0,0.0,1.0);}","gpu-fold.glsl");
+        var output=compiler.CompilePost("float advance(float x){return x+1.0;}float march(float bound){float a=0.0;for(int i=0;i<64;i++){if(a>bound)return a;a=advance(a);}return a;}void mainImage(out vec4 c,in vec2 p){c=vec4(march(p.x*8.0),0.0,0.0,1.0);}","gpu-fold.glsl");
         var definition=shader.Build("glslFold",output);
         if(!definition.Program.UsesFoldRanges||!compiler.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_LOOP_FOLD"))throw new Exception("Fold was not selected");
         c.Compute("fold",buffer,definition);
