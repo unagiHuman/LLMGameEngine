@@ -8,43 +8,45 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MeshStandardMaterial.color / roughness / metalness` | `RenderSceneBuilder.CreateOpaqueMaterial` | 色は linear RGBA。metallic と roughness は明示値、既定は 0 と 0.5。 | [C#](#example-1) |
 | `MeshPhysicalMaterial` | `RenderSceneBuilder.CreateOpaqueMaterial` | 完全な同等物は無い。基本の金属度・粗さを使う代替で、拡張物理材質の全機能ではない。 | [C#](#example-2) |
 | `MeshStandardMaterial.emissive` | `ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface` | 発光を線形 RGB の型付き surface 入力として宣言する。 | [C#](#example-3) |
-| `MeshStandardMaterial.map / normalMap` | `RenderSceneBuilder.CreateTexture / SetMaterialTexture` | base texture は sRGB と所有 handle を明示。normal map の同名 slot は無く、型付き shader に明示する。 | [C#](#example-4) |
-| `transparent / opacity` | `RenderSceneBuilder.AddTransparentMaterial` | straight alpha の明示経路。opaque と自動で切り替わらない。 | [C#](#example-5) |
-| `side / MeshBasicMaterial` | `ShaderExpressionCompiler` | 同名の側面設定や汎用 unlit material は無い。型付き shader の出力を明示する。 | [C#](#example-6) |
+| `MeshStandardMaterial.map` | `RenderSceneBuilder.CreateTexture / SetMaterialTexture` | base texture は sRGB と所有 handle を明示する。 | [C#](#example-4) |
+| `MeshStandardMaterial.normalMap` | `MaterialNormalMapping.Decode / ToWorld` | Data 色空間の texture を型付き graph で sample し、接線空間から world normal に変換する。正の tangent Y を使用。 | [C#](#example-5) |
+| `transparent / opacity` | `RenderSceneBuilder.AddTransparentMaterial` | straight alpha の明示経路。opaque と自動で切り替わらない。 | [C#](#example-6) |
+| `side` | `ShaderExpressionCompiler` | 描画側の同名 per-material side 切替は今は無い。glTF の情報だけを実描画の対応とみなさない。以下は別の shader 表現の入口。 | [C#](#example-7) |
+| `MeshBasicMaterial` | `ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface` | 同名の汎用 unlit material は無い。反射しない base と線形 emission による近似を明示する。 | [C#](#example-8) |
 | **Light and shadow** | | | |
-| `DirectionalLight` | `RenderLight.Directional` | 方向は光に向かう方向、色は linear、強度は radiance。 | [C#](#example-7) |
-| `AmbientLight / HemisphereLight` | `ForwardCamera.Ambient` | scalar ambient は近似であり、空・地面の二色 HemisphereLight 相当は無い。 | [C#](#example-8) |
-| `PointLight` | `RenderLight.Point` | linear 色、radiant intensity と明示 range。対象 pipeline の対応を確認する。 | [C#](#example-9) |
-| `SpotLight` | `RenderLight.Spot` | 発光方向と内外角を radians で明示する。対象 pipeline の対応を確認する。 | [C#](#example-10) |
-| `castShadow / receiveShadow` | `RenderSceneBuilder.SetCastShadow` | caster は instance 単位。receiveShadow の同名 per-object switch は無い。 | [C#](#example-11) |
-| `shadow.mapSize` | `RenderDirectionalShadow.Size` | 方向光 shadow は正方形 size。範囲と profile の制限を守る。 | [C#](#example-12) |
+| `DirectionalLight` | `RenderLight.Directional` | 方向は光に向かう方向、色は linear、強度は radiance。 | [C#](#example-9) |
+| `AmbientLight / HemisphereLight` | `ForwardCamera.Ambient` | scalar ambient は近似であり、空・地面の二色 HemisphereLight 相当は無い。 | [C#](#example-10) |
+| `PointLight` | `RenderLight.Point` | linear 色、radiant intensity と明示 range。対象 pipeline の対応を確認する。 | [C#](#example-11) |
+| `SpotLight` | `RenderLight.Spot` | 発光方向と内外角を radians で明示する。対象 pipeline の対応を確認する。 | [C#](#example-12) |
+| `castShadow / receiveShadow` | `RenderSceneBuilder.SetCastShadow` | caster は instance 単位。receiveShadow の同名 per-object switch は無い。 | [C#](#example-13) |
+| `shadow.mapSize` | `RenderDirectionalShadow.Size` | 方向光 shadow は正方形 size。光と projection の方向を一致させる。 | [C#](#example-14) |
 | **Camera** | | | |
-| `PerspectiveCamera.fov / near / far / aspect / lookAt` | `ForwardCamera.Create / ViewProjection` | Create の eye と target は lookAt の代替。独立プロパティは無く ViewProjection に投影を指定する。fov は radians、Vulkan 向け Y を反転する。 | [C#](#example-13) |
-| `OrbitControls` | `CameraRigController` | 同じ操作・既定値の保証は無い。rig と input binding の明示構成を使う。 | [C#](#example-14) |
+| `PerspectiveCamera.fov / near / far / aspect / lookAt` | `ForwardCamera.Create / ViewProjection` | Create の eye と target は lookAt の代替。独立プロパティは無く ViewProjection に投影を指定する。fov は radians、Vulkan 向け Y を反転する。 | [C#](#example-15) |
+| `OrbitControls` | `CameraRigController` | 同じ操作・既定値の保証は無い。rig と input binding の明示構成を使う。 | [C#](#example-16) |
 | **Geometry and mesh** | | | |
-| `BoxGeometry` | `PrimitiveFactory.Box` | 幅・高さ・奥行きは full size、固定小数点。 | [C#](#example-15) |
-| `SphereGeometry` | `PrimitiveFactory.Sphere` | 半径は固定小数点、segments=32 / rings=16 が既定。 | [C#](#example-16) |
-| `PlaneGeometry` | `PrimitiveFactory.Plane` | 幅と奥行き、固定小数点。 | [C#](#example-17) |
-| `BufferGeometry.attribute` | `ShaderGraphBuilder.Input` | 同じ属性 API は無い。shader 入力は型と semantic を宣言し、mesh の契約と合わせる。 | [C#](#example-18) |
-| `InstancedMesh` | `RenderSceneBuilder.CreateInstance` | instance の geometry と material を共有し objectId を各々指定する。 | [C#](#example-19) |
+| `BoxGeometry` | `PrimitiveFactory.Box` | 幅・高さ・奥行きは full size、固定小数点。 | [C#](#example-17) |
+| `SphereGeometry` | `PrimitiveFactory.Sphere` | 半径は固定小数点、segments=32 / rings=16 が既定。 | [C#](#example-18) |
+| `PlaneGeometry` | `PrimitiveFactory.Plane` | 幅と奥行き、固定小数点。 | [C#](#example-19) |
+| `BufferGeometry.attribute` | `ShaderGraphBuilder.Input` | 同じ属性 API は無い。shader 入力は型と semantic を宣言し、mesh の契約と合わせる。 | [C#](#example-20) |
+| `InstancedMesh` | `RenderSceneBuilder.CreateInstance` | instance の geometry と material を共有し objectId を各々指定する。 | [C#](#example-21) |
 | **Post-processing** | | | |
-| `EffectComposer / RenderPass / ShaderPass` | `RenderAuthoringComposer.Forward / ComputePair` | 同名 composer や pass wrapper は無い。構成 callback 内で入出力と資源を明示する。例は登録済み scene/view を必要とする。 | [C#](#example-20) |
-| `UnrealBloomPass` | `RenderPipelineSettings.Bloom` | 同じ実装では無い。既定は Bloom=false、threshold=1、intensity=0.2。 | [C#](#example-21) |
-| `OutputPass` | `RenderAuthoringComposer.SetToneMap` | 同名 pass は無い。構成 callback 内で tone map と露出を明示する。 | [C#](#example-22) |
+| `EffectComposer / RenderPass / ShaderPass` | `RenderAuthoringComposer.Forward / ComputePair` | 同名 composer や pass wrapper は無い。構成 callback 内で入出力と資源を明示する。例は登録済み scene/view を必要とする。 | [C#](#example-22) |
+| `UnrealBloomPass` | `RenderPipelineSettings.Bloom` | 同じ実装では無い。既定は Bloom=false、threshold=1、intensity=0.2。 | [C#](#example-23) |
+| `OutputPass` | `RenderAuthoringComposer.SetToneMap` | 同名 pass は無い。構成 callback 内で tone map と露出を明示する。 | [C#](#example-24) |
 | **Tone and color** | | | |
-| `toneMapping ACES / Reinhard` | `ToneMapOperator` | operator は明示選択する。Three.js の曲線との画素一致を保証しない。 | [C#](#example-23) |
-| `toneMappingExposure` | `RenderPipelineSettings.Exposure` | 既定 1。別の色処理も含む pipeline 設定。 | [C#](#example-24) |
-| `outputColorSpace / SRGBColorSpace` | `ShaderGraphBuilder.LinearToSrgb` | 同名の renderer 設定は無い。線形色と変換を明示し、出力経路の色空間を確認する。 | [C#](#example-25) |
+| `toneMapping ACES / Reinhard` | `ToneMapOperator` | operator は明示選択する。Three.js の曲線との画素一致を保証しない。 | [C#](#example-25) |
+| `toneMappingExposure` | `RenderPipelineSettings.Exposure` | 既定 1。別の色処理も含む pipeline 設定。 | [C#](#example-26) |
+| `outputColorSpace / SRGBColorSpace` | `ShaderGraphBuilder.LinearToSrgb` | 同名の renderer 設定は無い。線形色と変換を明示し、出力経路の色空間を確認する。 | [C#](#example-27) |
 | **Shader** | | | |
-| `ShaderMaterial / RawShaderMaterial uniform / varying` | `ShaderGraphBuilder.Uniform / Input / ShaderExpressionCompiler` | GLSL をそのまま受けない。型付き入力・uniform と式を明示する。 | [C#](#example-26) |
-| `onBeforeCompile` | `ShaderExpressionCompiler` | ソース文字列を横取りする同等 hook は無い。候補 graph を構築し、失敗時は旧候補を保持する。 | [C#](#example-27) |
-| `clock.getElapsedTime()` | `ShaderGraphBuilder.Uniform` | 経過秒をゲームから明示供給する。型付き uniform 宣言だけでは値は更新されない。 | [C#](#example-28) |
-| `renderer size` | `RenderPipelineSettings.OutputWidth / OutputHeight` | render 解像度と output 解像度は別々。既定は各 256。 | [C#](#example-29) |
+| `ShaderMaterial / RawShaderMaterial uniform / varying` | `ShaderGraphBuilder.Uniform / Input / ShaderExpressionCompiler` | GLSL をそのまま受けない。型付き入力・uniform と式を明示する。 | [C#](#example-28) |
+| `onBeforeCompile` | `ShaderExpressionCompiler` | ソース文字列を横取りする同等 hook は無い。候補 graph を構築し、失敗時は旧候補を保持する。 | [C#](#example-29) |
+| `clock.getElapsedTime()` | `ShaderGraphBuilder.Uniform` | 経過秒をゲームから明示供給する。型付き uniform 宣言だけでは値は更新されない。 | [C#](#example-30) |
+| `renderer size` | `RenderPipelineSettings.OutputWidth / OutputHeight` | render 解像度と output 解像度は別々。既定は各 256。 | [C#](#example-31) |
 | **Time and loop** | | | |
-| `requestAnimationFrame / renderer.setAnimationLoop / Clock` | `GameHost.Advance / Tick` | ブラウザー callback の同等物は無い。host が時刻と入力を渡し fixed step を管理する。呼出しには初期化済み host が必要。 | [C#](#example-30) |
+| `requestAnimationFrame / renderer.setAnimationLoop / Clock` | `GameHost.Advance / Tick` | ブラウザー callback の同等物は無い。host が時刻と入力を渡し fixed step を管理する。呼出しには初期化済み host が必要。 | [C#](#example-32) |
 | **Background and fog** | | | |
-| `scene.background / Sky` | `AtmosphereSkyAuthoring.Build` | 同名の背景設定ではない。大気 pass を構成 callback で入出力に接続する。完全な実行例は examples/outdoor-sky-fog。 | [C#](#example-31) |
-| `Fog / FogExp2` | `VolumeFogAuthoring.Build` | 同一の線形 fog / FogExp2 の式ではない。volume medium と距離を明示する。完全な例は examples/outdoor-sky-fog。 | [C#](#example-32) |
+| `scene.background / Sky` | `AtmosphereSkyAuthoring.Build` | 同名の背景設定ではない。大気 pass を構成 callback で入出力に接続する。完全な実行例は examples/outdoor-sky-fog。 | [C#](#example-33) |
+| `Fog / FogExp2` | `VolumeFogAuthoring.Build` | 同一の線形 fog / FogExp2 の式ではない。volume medium と距離を明示する。完全な例は examples/outdoor-sky-fog。 | [C#](#example-34) |
 
 ## Example 1
 
@@ -76,13 +78,13 @@ var material = scene.CreateOpaqueMaterial("material", new Vector4(0.4f, 0.2f, 0.
 using Engine.Rendering;
 using System.Numerics;
 var graph = new ShaderGraphBuilder();
-var surface = new ShaderMaterialSurface(graph.Constant(Vector4.One), graph.Constant(0f), graph.Constant(0.5f), graph.Constant(new Vector3(0.4f, 0.1f, 0f)), graph.Constant(Vector3.UnitY));
+var surface = new ShaderMaterialSurface(graph.Constant(Vector4.One, ShaderSemantic.LinearColor), graph.Constant(0f), graph.Constant(0.5f), graph.Constant(new Vector3(0.4f, 0.1f, 0f), ShaderSemantic.LinearColor), graph.Constant(Vector3.UnitY, ShaderSemantic.WorldNormal));
 var program = graph.BuildSurface("surface", surface);
 ```
 
 ## Example 4
 
-`MeshStandardMaterial.map / normalMap`
+`MeshStandardMaterial.map`
 
 ```csharp
 using Engine.Rendering;
@@ -95,6 +97,19 @@ scene.SetMaterialTexture(material, texture);
 
 ## Example 5
 
+`MeshStandardMaterial.normalMap`
+
+```csharp
+using Engine.Rendering;
+var graph = new ShaderGraphBuilder();
+var texture = graph.Texture2D("normalMap", ShaderSemantic.None);
+var uv = graph.Input<ShaderFloat2>("uv");
+var sample = graph.Sample(texture, uv, graph.Constant(0f));
+var normal = MaterialNormalMapping.ToWorld(graph, MaterialNormalMapping.Decode(graph, sample, graph.Constant(1f)));
+```
+
+## Example 6
+
 `transparent / opacity`
 
 ```csharp
@@ -104,9 +119,9 @@ var scene = new RenderSceneBuilder();
 scene.AddTransparentMaterial("glass", new Vector4(0.4f, 0.6f, 0.8f, 0.5f));
 ```
 
-## Example 6
+## Example 7
 
-`side / MeshBasicMaterial`
+`side`
 
 ```csharp
 using Engine.Rendering;
@@ -115,7 +130,19 @@ var expressions = new ShaderExpressionCompiler(graph);
 var value = expressions.Compile<ShaderFloat>("1.0 + 0.5");
 ```
 
-## Example 7
+## Example 8
+
+`MeshBasicMaterial`
+
+```csharp
+using Engine.Rendering;
+using System.Numerics;
+var graph = new ShaderGraphBuilder();
+var surface = new ShaderMaterialSurface(graph.Constant(new Vector4(0, 0, 0, 1), ShaderSemantic.LinearColor), graph.Constant(0f), graph.Constant(0.5f), graph.Constant(new Vector3(0.4f, 0.1f, 0f), ShaderSemantic.LinearColor), graph.Constant(Vector3.UnitY, ShaderSemantic.WorldNormal));
+var program = graph.BuildSurface("surface", surface);
+```
+
+## Example 9
 
 `DirectionalLight`
 
@@ -125,7 +152,7 @@ using System.Numerics;
 var light = RenderLight.Directional("sun", Vector3.UnitY, Vector3.One, 2f, true);
 ```
 
-## Example 8
+## Example 10
 
 `AmbientLight / HemisphereLight`
 
@@ -136,7 +163,7 @@ var camera = ForwardCamera.Create(new Vector3(6, 5, 9), Vector3.Zero, new Vector
 camera = camera with { Ambient = 0.4f };
 ```
 
-## Example 9
+## Example 11
 
 `PointLight`
 
@@ -146,7 +173,7 @@ using System.Numerics;
 var light = RenderLight.Point("lamp", new Vector3(0, 2, 0), Vector3.One, 4f, 10f);
 ```
 
-## Example 10
+## Example 12
 
 `SpotLight`
 
@@ -156,7 +183,7 @@ using System.Numerics;
 var light = RenderLight.Spot("spot", new Vector3(0, 2, 0), -Vector3.UnitY, Vector3.One, 4f, 10f, 0.2f, 0.5f);
 ```
 
-## Example 11
+## Example 13
 
 `castShadow / receiveShadow`
 
@@ -170,18 +197,19 @@ var i = s.CreateInstance("cube", g, m, Matrix4x4.Identity, 1);
 s.SetCastShadow(i, false);
 ```
 
-## Example 12
+## Example 14
 
 `shadow.mapSize`
 
 ```csharp
 using Engine.Rendering;
 using System.Numerics;
-var light = RenderLight.Directional("sun", Vector3.UnitY, Vector3.One, 1f, true);
-var shadow = new RenderDirectionalShadow("shadow", "scene", light, Matrix4x4.Identity, 1024);
+var camera = ForwardCamera.Create(new Vector3(6, 5, 9), Vector3.Zero, new Vector3(5, 9, 4), Vector3.Zero);
+var light = RenderLight.Directional("sun", camera.DirectionToLight, Vector3.One, 1f, true);
+var shadow = new RenderDirectionalShadow("shadow", "scene", light, camera.LightViewProjection, 1024);
 ```
 
-## Example 13
+## Example 15
 
 `PerspectiveCamera.fov / near / far / aspect / lookAt`
 
@@ -196,7 +224,7 @@ projection.M22 = -projection.M22;
 camera = camera with { ViewProjection = Matrix4x4.CreateLookAt(eye, target, Vector3.UnitY) * projection };
 ```
 
-## Example 14
+## Example 16
 
 `OrbitControls`
 
@@ -205,7 +233,7 @@ using Engine.Gameplay.Scene;
 var rig = new CameraRigController();
 ```
 
-## Example 15
+## Example 17
 
 `BoxGeometry`
 
@@ -215,7 +243,7 @@ using Engine.Core.Numerics.Prototypes;
 var geometry = PrimitiveFactory.Box("box", Fix64.One, Fix64.One, Fix64.One);
 ```
 
-## Example 16
+## Example 18
 
 `SphereGeometry`
 
@@ -225,7 +253,7 @@ using Engine.Core.Numerics.Prototypes;
 var geometry = PrimitiveFactory.Sphere("sphere", Fix64.One);
 ```
 
-## Example 17
+## Example 19
 
 `PlaneGeometry`
 
@@ -235,7 +263,7 @@ using Engine.Core.Numerics.Prototypes;
 var geometry = PrimitiveFactory.Plane("plane", Fix64.One, Fix64.One);
 ```
 
-## Example 18
+## Example 20
 
 `BufferGeometry.attribute`
 
@@ -245,7 +273,7 @@ var graph = new ShaderGraphBuilder();
 var uv = graph.Input<ShaderFloat2>("uv");
 ```
 
-## Example 19
+## Example 21
 
 `InstancedMesh`
 
@@ -259,7 +287,7 @@ s.CreateInstance("a", g, m, Matrix4x4.Identity, 1);
 s.CreateInstance("b", g, m, Matrix4x4.CreateTranslation(2, 0, 0), 2);
 ```
 
-## Example 20
+## Example 22
 
 `EffectComposer / RenderPass / ShaderPass`
 
@@ -271,7 +299,7 @@ static RenderForwardOutputs AddForward(RenderAuthoringComposer composer)
 }
 ```
 
-## Example 21
+## Example 23
 
 `UnrealBloomPass`
 
@@ -280,7 +308,7 @@ using Engine.Rendering;
 var settings = new RenderPipelineSettings(Bloom: true, BloomThreshold: 1f, BloomIntensity: 0.2f);
 ```
 
-## Example 22
+## Example 24
 
 `OutputPass`
 
@@ -293,7 +321,7 @@ static void ConfigureOutput(RenderAuthoringComposer composer)
 }
 ```
 
-## Example 23
+## Example 25
 
 `toneMapping ACES / Reinhard`
 
@@ -303,7 +331,7 @@ var aces = ToneMapOperator.AcesFilmic;
 var reinhard = ToneMapOperator.Reinhard;
 ```
 
-## Example 24
+## Example 26
 
 `toneMappingExposure`
 
@@ -312,7 +340,7 @@ using Engine.Rendering;
 var settings = new RenderPipelineSettings(Exposure: 1.2f);
 ```
 
-## Example 25
+## Example 27
 
 `outputColorSpace / SRGBColorSpace`
 
@@ -324,7 +352,7 @@ var linear = graph.Constant(new Vector3(0.2f));
 var srgb = graph.LinearToSrgb(linear);
 ```
 
-## Example 26
+## Example 28
 
 `ShaderMaterial / RawShaderMaterial uniform / varying`
 
@@ -335,7 +363,7 @@ var expressions = new ShaderExpressionCompiler(graph);
 var value = expressions.Compile<ShaderFloat>("1.0 + 0.5");
 ```
 
-## Example 27
+## Example 29
 
 `onBeforeCompile`
 
@@ -346,7 +374,7 @@ var expressions = new ShaderExpressionCompiler(graph);
 var value = expressions.Compile<ShaderFloat>("1.0 + 0.5");
 ```
 
-## Example 28
+## Example 30
 
 `clock.getElapsedTime()`
 
@@ -356,7 +384,7 @@ var graph = new ShaderGraphBuilder();
 var time = graph.Uniform<ShaderFloat>("time");
 ```
 
-## Example 29
+## Example 31
 
 `renderer size`
 
@@ -366,7 +394,7 @@ var settings = new RenderPipelineSettings();
 int width = settings.OutputWidth, height = settings.OutputHeight;
 ```
 
-## Example 30
+## Example 32
 
 `requestAnimationFrame / renderer.setAnimationLoop / Clock`
 
@@ -379,7 +407,7 @@ static long Advance(GameHost host, long timestamp, InputActionSnapshot input)
 }
 ```
 
-## Example 31
+## Example 33
 
 `scene.background / Sky`
 
@@ -392,7 +420,7 @@ static RenderColor AddSky(RenderAuthoringComposer composer, IRenderScreenOutputs
 }
 ```
 
-## Example 32
+## Example 34
 
 `Fog / FogExp2`
 

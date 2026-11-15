@@ -14,8 +14,27 @@ if((Get-FileHash -LiteralPath $sourceMap).Hash -cne (Get-FileHash -LiteralPath (
 if((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'binary-sdk/docs/threejs-map.md')).Hash -cne (Get-FileHash -LiteralPath (Join-Path $sdk 'docs/threejs-map.md')).Hash){throw 'SDK mapping markdown differs from generated checkout.'}
 $index=Get-Content -Raw -LiteralPath (Join-Path $sdk 'docs/api-index.json') | ConvertFrom-Json
 $ids=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-foreach($entry in $index.entries){[void]$ids.Add([string]$entry.docId)}
+$types=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+$members=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+foreach($entry in $index.entries){
+    [void]$ids.Add([string]$entry.docId)
+    $short=([string]$entry.type -split '\.')[-1]
+    if($entry.kind -ceq 'type'){[void]$types.Add($short);continue}
+    $prefix=([string]$entry.docId).Substring(2)
+    if($prefix.StartsWith(([string]$entry.type)+'.',[StringComparison]::Ordinal)){
+        $member=$prefix.Substring(([string]$entry.type).Length+1).Split('(')[0] -replace '``[0-9]+$',''
+        [void]$members.Add($short+'.'+$member)
+    }
+}
 foreach($row in $map.rows){foreach($id in $row.refs){if(-not $ids.Contains([string]$id)){throw "API index does not contain $id ($($row.name))."}}}
+foreach($row in $map.rows){
+    $current=''
+    foreach($part in ($row.engine -split '\s*/\s*')){
+        if($part.Contains('.')){$current,$member=$part -split '\.',2;if(-not $types.Contains($current) -or -not $members.Contains($current+'.'+$member)){throw "Unindexed mapping entry $part ($($row.name))."}}
+        elseif($types.Contains($part)){$current=$part}
+        elseif(-not $current -or -not $members.Contains($current+'.'+$part)){throw "Unindexed mapping entry $part ($($row.name))."}
+    }
+}
 . (Join-Path $sdk 'dotnet-host.ps1')
 $dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk
 function New-Game([string]$name){
@@ -41,9 +60,12 @@ for($i=0;$i -lt $map.rows.Count;$i++){
     }
     $methods.Add("    static void Example$($i+1)() {`n"+($body -join "`n")+"`n    }")
 }
-$program=(($usings | Sort-Object) -join "`n")+"`nstatic class MapExamples {`n    static void Main() { }`n"+($methods -join "`n")+"`n}`n"
+$calls=for($i=0;$i -lt $map.rows.Count;$i++){"        try { Example$($i+1)(); } catch (System.Exception e) { throw new System.Exception(`"Mapping example $($i+1) failed`", e); }"}
+$program=(($usings | Sort-Object) -join "`n")+"`nstatic class MapExamples {`n    static void Main() {`n"+($calls -join "`n")+"`n    }`n"+($methods -join "`n")+"`n}`n"
 [IO.File]::WriteAllText((Join-Path $game 'Program.cs'),$program,[Text.UTF8Encoding]::new($false))
-[void](Build-Game 'MapExamples' $game)
+$examplesProduct=Build-Game 'MapExamples' $game
+& $dotnet (Join-Path $examplesProduct 'MapExamples.dll') *> (Join-Path $out 'MapExamples-run.log')
+if($LASTEXITCODE){throw 'A CPU example failed; see MapExamples-run.log'}
 
 # The three complete distributed examples exercise material, direct light/shadow, and authored post output.
 foreach($kind in @('Material','Shadow','Post')){

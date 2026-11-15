@@ -30,20 +30,24 @@
       "name": "MeshStandardMaterial.emissive",
       "engine": "ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface",
       "difference": "発光を線形 RGB の型付き surface 入力として宣言する。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar graph = new ShaderGraphBuilder();\nvar surface = new ShaderMaterialSurface(graph.Constant(Vector4.One), graph.Constant(0f), graph.Constant(0.5f), graph.Constant(new Vector3(0.4f, 0.1f, 0f)), graph.Constant(Vector3.UnitY));\nvar program = graph.BuildSurface(\"surface\", surface);",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar graph = new ShaderGraphBuilder();\nvar surface = new ShaderMaterialSurface(graph.Constant(Vector4.One, ShaderSemantic.LinearColor), graph.Constant(0f), graph.Constant(0.5f), graph.Constant(new Vector3(0.4f, 0.1f, 0f), ShaderSemantic.LinearColor), graph.Constant(Vector3.UnitY, ShaderSemantic.WorldNormal));\nvar program = graph.BuildSurface(\"surface\", surface);",
       "refs": [
         "T:Engine.Rendering.ShaderMaterialSurface",
         "M:Engine.Rendering.ShaderMaterialSurface.#ctor(Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3})",
         "T:Engine.Rendering.ShaderGraphBuilder",
-        "M:Engine.Rendering.ShaderGraphBuilder.BuildSurface(System.String,Engine.Rendering.ShaderMaterialSurface)"
+        "M:Engine.Rendering.ShaderGraphBuilder.Constant(System.Single,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
+        "M:Engine.Rendering.ShaderGraphBuilder.BuildSurface(System.String,Engine.Rendering.ShaderMaterialSurface)",
+        "T:Engine.Rendering.ShaderSemantic",
+        "F:Engine.Rendering.ShaderSemantic.LinearColor",
+        "F:Engine.Rendering.ShaderSemantic.WorldNormal"
       ],
       "noEquivalent": false
     },
     {
       "category": "Material",
-      "name": "MeshStandardMaterial.map / normalMap",
+      "name": "MeshStandardMaterial.map",
       "engine": "RenderSceneBuilder.CreateTexture / SetMaterialTexture",
-      "difference": "base texture は sRGB と所有 handle を明示。normal map の同名 slot は無く、型付き shader に明示する。",
+      "difference": "base texture は sRGB と所有 handle を明示する。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar scene = new RenderSceneBuilder();\nvar texture = scene.CreateTexture(\"white\", new Texture2DAsset(1, 1, new byte[] { 255, 255, 255, 255 }, TextureColorSpace.Srgb));\nvar material = scene.CreateOpaqueMaterial(\"material\", Vector4.One);\nscene.SetMaterialTexture(material, texture);",
       "refs": [
         "T:Engine.Rendering.Texture2DAsset",
@@ -53,7 +57,27 @@
         "M:Engine.Rendering.RenderSceneBuilder.CreateTexture(System.String,Engine.Rendering.Texture2DAsset)",
         "M:Engine.Rendering.RenderSceneBuilder.SetMaterialTexture(Engine.Rendering.RenderMaterialHandle,Engine.Rendering.RenderTextureHandle)"
       ],
-      "noEquivalent": true
+      "noEquivalent": false
+    },
+    {
+      "category": "Material",
+      "name": "MeshStandardMaterial.normalMap",
+      "engine": "MaterialNormalMapping.Decode / ToWorld",
+      "difference": "Data 色空間の texture を型付き graph で sample し、接線空間から world normal に変換する。正の tangent Y を使用。",
+      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar texture = graph.Texture2D(\"normalMap\", ShaderSemantic.None);\nvar uv = graph.Input<ShaderFloat2>(\"uv\");\nvar sample = graph.Sample(texture, uv, graph.Constant(0f));\nvar normal = MaterialNormalMapping.ToWorld(graph, MaterialNormalMapping.Decode(graph, sample, graph.Constant(1f)));",
+      "refs": [
+        "T:Engine.Rendering.MaterialNormalMapping",
+        "M:Engine.Rendering.MaterialNormalMapping.Decode(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},System.String,System.Int32)",
+        "M:Engine.Rendering.MaterialNormalMapping.ToWorld(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3},System.String,System.Int32)",
+        "T:Engine.Rendering.ShaderGraphBuilder",
+        "M:Engine.Rendering.ShaderGraphBuilder.Texture2D(System.String,Engine.Rendering.ShaderSemantic)",
+        "M:Engine.Rendering.ShaderGraphBuilder.Input``1(System.String,Engine.Rendering.ShaderSemantic,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
+        "M:Engine.Rendering.ShaderGraphBuilder.Sample(Engine.Rendering.ShaderSampled2D,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat2},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
+        "M:Engine.Rendering.ShaderGraphBuilder.Constant(System.Single,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
+        "T:Engine.Rendering.ShaderFloat2",
+        "F:Engine.Rendering.ShaderSemantic.None"
+      ],
+      "noEquivalent": false
     },
     {
       "category": "Material",
@@ -69,14 +93,32 @@
     },
     {
       "category": "Material",
-      "name": "side / MeshBasicMaterial",
+      "name": "side",
       "engine": "ShaderExpressionCompiler",
-      "difference": "同名の側面設定や汎用 unlit material は無い。型付き shader の出力を明示する。",
+      "difference": "描画側の同名 per-material side 切替は今は無い。glTF の情報だけを実描画の対応とみなさない。以下は別の shader 表現の入口。",
       "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar expressions = new ShaderExpressionCompiler(graph);\nvar value = expressions.Compile<ShaderFloat>(\"1.0 + 0.5\");",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
         "T:Engine.Rendering.ShaderExpressionCompiler",
         "M:Engine.Rendering.ShaderExpressionCompiler.Compile``1(System.String,System.String)"
+      ],
+      "noEquivalent": true
+    },
+    {
+      "category": "Material",
+      "name": "MeshBasicMaterial",
+      "engine": "ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface",
+      "difference": "同名の汎用 unlit material は無い。反射しない base と線形 emission による近似を明示する。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar graph = new ShaderGraphBuilder();\nvar surface = new ShaderMaterialSurface(graph.Constant(new Vector4(0, 0, 0, 1), ShaderSemantic.LinearColor), graph.Constant(0f), graph.Constant(0.5f), graph.Constant(new Vector3(0.4f, 0.1f, 0f), ShaderSemantic.LinearColor), graph.Constant(Vector3.UnitY, ShaderSemantic.WorldNormal));\nvar program = graph.BuildSurface(\"surface\", surface);",
+      "refs": [
+        "T:Engine.Rendering.ShaderMaterialSurface",
+        "M:Engine.Rendering.ShaderMaterialSurface.#ctor(Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3})",
+        "T:Engine.Rendering.ShaderGraphBuilder",
+        "M:Engine.Rendering.ShaderGraphBuilder.Constant(System.Single,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
+        "M:Engine.Rendering.ShaderGraphBuilder.BuildSurface(System.String,Engine.Rendering.ShaderMaterialSurface)",
+        "T:Engine.Rendering.ShaderSemantic",
+        "F:Engine.Rendering.ShaderSemantic.LinearColor",
+        "F:Engine.Rendering.ShaderSemantic.WorldNormal"
       ],
       "noEquivalent": true
     },
@@ -147,9 +189,15 @@
       "category": "Light and shadow",
       "name": "shadow.mapSize",
       "engine": "RenderDirectionalShadow.Size",
-      "difference": "方向光 shadow は正方形 size。範囲と profile の制限を守る。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar light = RenderLight.Directional(\"sun\", Vector3.UnitY, Vector3.One, 1f, true);\nvar shadow = new RenderDirectionalShadow(\"shadow\", \"scene\", light, Matrix4x4.Identity, 1024);",
+      "difference": "方向光 shadow は正方形 size。光と projection の方向を一致させる。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar camera = ForwardCamera.Create(new Vector3(6, 5, 9), Vector3.Zero, new Vector3(5, 9, 4), Vector3.Zero);\nvar light = RenderLight.Directional(\"sun\", camera.DirectionToLight, Vector3.One, 1f, true);\nvar shadow = new RenderDirectionalShadow(\"shadow\", \"scene\", light, camera.LightViewProjection, 1024);",
       "refs": [
+        "T:Engine.Rendering.ForwardCamera",
+        "M:Engine.Rendering.ForwardCamera.Create(System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3)",
+        "P:Engine.Rendering.ForwardCamera.DirectionToLight",
+        "P:Engine.Rendering.ForwardCamera.LightViewProjection",
+        "T:Engine.Rendering.RenderLight",
+        "M:Engine.Rendering.RenderLight.Directional(System.String,System.Numerics.Vector3,System.Numerics.Vector3,System.Single,System.Boolean)",
         "T:Engine.Rendering.RenderDirectionalShadow",
         "M:Engine.Rendering.RenderDirectionalShadow.#ctor(System.String,System.String,Engine.Rendering.RenderLight,System.Numerics.Matrix4x4,System.Int32,System.Single,System.Int32,Engine.Rendering.RenderShadowFilter)",
         "P:Engine.Rendering.RenderDirectionalShadow.Size"
