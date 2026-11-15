@@ -38,14 +38,17 @@ if(Test-Path -LiteralPath $output){throw 'Game products output must be a new dir
 for($ancestor=$output;$ancestor;$ancestor=[IO.Path]::GetDirectoryName($ancestor)){
     if(([IO.File]::Exists($ancestor) -or [IO.Directory]::Exists($ancestor)) -and ([IO.File]::GetAttributes($ancestor) -band [IO.FileAttributes]::ReparsePoint)){throw 'Game products cannot be written through redirected output ancestors.'}
 }
+$materialModule=Test-Path -LiteralPath (Join-Path $gameRoot 'AuthorShaders/MaterialModule.cs.txt') -PathType Leaf
+$postModule=Test-Path -LiteralPath (Join-Path $gameRoot 'AuthorShaders/PostModule.cs.txt') -PathType Leaf
+$authorModules=$manifest.templateId -ceq 'game-skeleton-v1' -and ($materialModule -or $postModule)
+if($authorModules -and ($materialModule -ne $postModule)){throw 'SHADER_DEV_MODULE_PAIR_REQUIRED: both MaterialModule and PostModule are required.'}
+if($authorModules -and -not $Development -and ($manifest.schemaVersion -lt 36 -or -not ([IO.File]::ReadAllText((Join-Path $gameRoot 'Program.cs')).Contains('SKELETON_AUTHOR_SHADER_RELEASE_V1')))){
+    throw 'GAME_SHADER_RELEASE_COOK_REQUIRED: regenerate the host with the new SDK before releasing author shaders.'
+}
 $binding=$manifest.binarySdk
 if(-not $binding -or [IO.Path]::GetFullPath((Join-Path $gameRoot $binding.sdkRoot)) -ine $sdk){throw 'Game is not bound to this binary SDK.'}
 if($Development -and $binding.profileId -cne 'browser-surface-v1' -and $manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEVELOPMENT_PROFILE: development builds require browser-surface-v1 or game-skeleton-v1.'}
 $skeletonDev=$Development -and $manifest.templateId -ceq 'game-skeleton-v1'
-if(-not $Development -and $manifest.templateId -ceq 'game-skeleton-v1' -and
-    ((Test-Path -LiteralPath (Join-Path $gameRoot 'AuthorShaders/MaterialModule.cs.txt')) -or (Test-Path -LiteralPath (Join-Path $gameRoot 'AuthorShaders/PostModule.cs.txt')))){
-    throw 'GAME_SHADER_RELEASE_COOK_REQUIRED: skeleton author modules currently require a normal shipping Cook and runtime binding; the fixed-shader product would omit them.'
-}
 if($skeletonDev -and ($ShaderIteration -or $AuthoringDirectory -or $CookedDirectory -or $PreviousCookedDirectory)){throw 'GAME_DEV_RENDER_PLAN_FORMAT: skeleton development modules use AuthorShaders; external render plans require another host.'}
 if($skeletonDev){. (Join-Path $sdk 'game-product.ps1');Assert-SkeletonFixedShaders $gameRoot;Assert-SkeletonFixedHost $gameRoot $sdk;Assert-SkeletonFixedBuildInputs $gameRoot}
 if($Runtime -ceq 'Wasm' -and $binding.profileId -cnotin @('browser-host-v1','browser-scene-v1','browser-surface-v1')){throw 'This template has no WASM profile.'}
@@ -92,6 +95,16 @@ try{
         if(-not(Test-Path -LiteralPath (Join-Path $CookedDirectory 'reload.json'))){throw 'Complete Cook generation required'}
         if(-not $ShaderIteration){& $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-release-shaders $CookedDirectory;if($LASTEXITCODE-ne0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: cooked Shader scan failed.'}}
     }
+    . (Join-Path $sdk 'game-product.ps1')
+    $sourceBefore=Get-GameSourceFingerprint $gameRoot -Skeleton:($manifest.templateId -ceq 'game-skeleton-v1')
+    $authorCooked=$null
+    if($authorModules -and -not $Development){
+        $authorCooked=$output+'.author-cook';$authorWork=$output+'.author-work'
+        $profile=if($ShaderIteration){'iteration'}else{'standard'}
+        & $Dotnet (Join-Path $sdk 'tools/author-shader-cook/Engine.AuthorShaderCook.dll') $gameRoot $sdk $authorCooked $authorWork $profile
+        if($LASTEXITCODE -ne 0){throw 'GAME_SHADER_AUTHOR_COOK_FAILED: author module Cook failed; see diagnostics above.'}
+        if(-not $ShaderIteration){& $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-release-shaders $authorCooked;if($LASTEXITCODE -ne 0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: author shader scan failed.'}}
+    }
     $rid=if($Runtime -ceq 'Wasm'){'browser-wasm'}else{'win-x64'}
     $arguments=@('restore',$projectPath,'-r',$rid,('-p:RuntimeIdentifier='+$rid),('-p:PublishAot='+$aot),'--configfile',(Join-Path $sdk 'NuGet.Config'),'-p:NuGetAudit=false')
     $lockName=if($Runtime -ceq 'NativeAOT'){'packages.binary-nativeaot.lock.json'}elseif($Runtime -ceq 'Wasm'){'packages.binary-wasm.lock.json'}else{'packages.binary-coreclr.lock.json'}
@@ -102,11 +115,10 @@ try{
     $command=if($Runtime -in @('NativeAOT','Wasm')){'publish'}else{'build'}
     $configuration=if($ShaderIteration -or $skeletonDev){'Debug'}else{'Release'}
     $buildArguments=@($command,$projectPath,'-c',$configuration,'-r',$rid,'--no-restore',('-p:PublishAot='+$aot),'-o',$output,'-m:1','-nr:false','-p:UseSharedCompilation=false')
+    if($authorCooked){$buildArguments+=('-p:AuthorShaderIdentity='+(Join-Path $authorWork 'AuthorShaderIdentity.g.cs'))}
     if($Runtime -ceq 'NativeAOT'){$buildArguments+=@('-p:Deterministic=true','-p:ContinuousIntegrationBuild=true',('-p:CustomAfterMicrosoftCommonTargets='+ (Join-Path $sdk 'nativeaot-repro.targets')))}
     if($skeletonDev){$buildArguments=@($buildArguments | Where-Object {$_ -cne '-nr:false' -and $_ -cne '-p:UseSharedCompilation=false'});$buildArguments+=@('-nr:true','-p:UseSharedCompilation=true')}
     if($BinaryLog){$buildArguments+=('-bl:'+$BinaryLog+';ProjectImports=None')}
-    . (Join-Path $sdk 'game-product.ps1')
-    $sourceBefore=Get-GameSourceFingerprint $gameRoot -Skeleton:($manifest.templateId -ceq 'game-skeleton-v1')
     Write-BuildTiming 'source-hash-before'
     # Preserve each stdout record and stderr stream; collect only bounded
     # compiler-error lines from this invocation, with no second MSBuild run.
@@ -123,6 +135,7 @@ try{
     Write-BuildTiming 'compile'
     if($buildExit -eq 0){
         if($binding.profileId -ceq 'browser-surface-v1' -and -not $Development){Copy-Item -LiteralPath $CookedDirectory -Destination (Join-Path $output 'render') -Recurse}
+        if($authorCooked){$destination=Join-Path $output 'shaders/author';[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))|Out-Null;Copy-Item -LiteralPath $authorCooked -Destination $destination -Recurse}
         Write-BuildTiming 'copy-render'
         if($Runtime -ceq 'Wasm'){
             & (Join-Path $sdk 'publish-browser-game.ps1') -Project $gameRoot -Product $output -OutputDirectory (Join-Path $output 'site')
@@ -131,6 +144,10 @@ try{
         $sourceAfter=Get-GameSourceFingerprint $gameRoot -Skeleton:($manifest.templateId -ceq 'game-skeleton-v1')
         Write-BuildTiming 'source-hash-after'
         if($sourceBefore -cne $sourceAfter){throw 'GAME_PRODUCT_SOURCE_CHANGED: rebuild from stable game inputs.'}
+        if(-not $Development -and $authorCooked){
+            $forbidden=@(Get-ChildItem -LiteralPath $output -File -Recurse | Where-Object {$_.Name -match '^(Microsoft\.CodeAnalysis|Engine\.Rendering\.Live|RenderLiveCompiler|slang-worker|Engine\.AuthorShaderCook|author-shader-cook)'})
+            if($forbidden.Count){throw ('GAME_SHADER_AUTHOR_PACKAGE: development tools in product: '+($forbidden.Name -join ', '))}
+        }
         if(-not $Development){[ordered]@{schemaVersion=1;receiptKind='build-product';distributionValidated=$false;gameName=$gameName;runtime=$Runtime;profile=$binding.profileId;
             sdkManifestSha256=$binding.manifestSha256;sourceFingerprint=$sourceAfter;
             files=@(Get-GameProductFiles $output)} | ConvertTo-Json -Depth 6 |

@@ -210,11 +210,45 @@ public sealed class GameShell : IDisposable
         writer.WriteStartObject(); writer.WriteNumber("tick", Tick); Rules.Inspect(new(writer)); writer.WriteEndObject(); writer.Flush();
         return Encoding.UTF8.GetString(stream.ToArray());
     }
+    private AuthorShaderComposition? authorComposition;
+    public bool HasAuthorShaders => authorComposition is not null;
+    public void LoadAuthorShaders()
+    {
+        string manifest = Path.Combine(AppContext.BaseDirectory, "shaders", "author", "author-shaders.json");
+        if (!File.Exists(manifest))
+        {
+            if (AuthorShaderIdentity.Compiled) throw new InvalidOperationException("GAME_SHADER_AUTHOR_PACKAGE: manifest missing");
+            return;
+        }
+        try
+        {
+            if (!AuthorShaderIdentity.Compiled || new FileInfo(manifest).Length > 65536) throw new InvalidOperationException("identity missing or manifest too large");
+            using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(manifest));
+            var root = document.RootElement;
+            if (root.GetProperty("schemaVersion").GetInt32() != 1 || root.GetProperty("profile").GetString() is not ("standard" or "iteration") ||
+                root.GetProperty("materialSourceSha256").GetString() != AuthorShaderIdentity.Material || root.GetProperty("postSourceSha256").GetString() != AuthorShaderIdentity.Post ||
+                root.GetProperty("sdkSha256").GetString() != AuthorShaderIdentity.Sdk) throw new InvalidOperationException("identity mismatch");
+            string author = Path.GetDirectoryName(manifest)!;
+            var material = MaterialShaderPackage.Load(Path.Combine(author, "material", "package.json"));
+            var post = PostShaderPackage.Load(Path.Combine(author, "post", "package.json"));
+            if (material.Manifest.CacheKey != root.GetProperty("materialKey").GetString() || post.Manifest.CacheKey != root.GetProperty("postKey").GetString()) throw new InvalidOperationException("package key mismatch");
+            string shaderRoot = shaders ?? Environment.GetEnvironmentVariable("MINIGAME_SHADERS") ?? throw new InvalidOperationException("SKELETON_SHADERS_REQUIRED");
+            authorComposition = AuthorShaderComposition.Create(shaderRoot, ShaderPaths(), material, post);
+        }
+        catch (Exception error) { throw new InvalidOperationException("GAME_SHADER_AUTHOR_PACKAGE: " + error.Message, error); }
+    }
+    public void ValidateAuthorFrame(ForwardRenderer owner)
+    {
+        if (authorComposition is null) return;
+        try { authorComposition.ValidateInitial(owner); }
+        catch (Exception error) { throw new InvalidOperationException("GAME_SHADER_AUTHOR_NONFINITE: " + error.Message, error); }
+    }
     public ForwardRenderer Renderer(bool presentation = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (renderer is not null) return renderer;
-        return renderer = ForwardRenderer.CreateDefault(ShaderPaths(), gpuPresentation: presentation);
+        return renderer = authorComposition is null ? ForwardRenderer.CreateDefault(ShaderPaths(), gpuPresentation: presentation) :
+            ForwardRenderer.CreatePipeline(authorComposition.Forward, presentation ? new(1920,1080,1920,1080) : new(256,256,256,256), authorComposition.Pipeline, gpuPresentation: presentation);
     }
 #if DEBUG
     // The development host can record initialization without changing release construction.
@@ -303,6 +337,7 @@ public sealed class GameShell : IDisposable
     {
         var extent = owner.QueryExtentLimits();
         var captured = owner.Capture(Frame(extent.RenderWidth, extent.RenderHeight));
+        ValidateAuthorFrame(owner);
         Console.WriteLine($"Capture {captured.Width}x{captured.Height}; gpuPassMs={captured.PassTimings.Sum(t => t.GpuMilliseconds ?? 0):F3}; peakBytes={captured.Resources.PeakAllocationBytes}; drawCalls={captured.DrawCalls}");
         using var file = new FileStream(path, FileMode.CreateNew); file.Write(Encoding.ASCII.GetBytes($"P6\n{captured.Width} {captured.Height}\n255\n"));
         for (int i=0; i<captured.ColorRgba.Length; i+=4) file.Write(captured.ColorRgba.AsSpan(i,3));

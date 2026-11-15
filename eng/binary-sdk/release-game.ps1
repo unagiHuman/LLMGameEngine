@@ -18,7 +18,7 @@ try{
  . (Join-Path $sdk 'distribution-product.ps1');. (Join-Path $sdk 'standard-release-common.ps1')
  $manifest=Get-Content -LiteralPath (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
  if(-not $manifest.binarySdk -or [IO.Path]::GetFullPath((Join-Path $game $manifest.binarySdk.sdkRoot)) -ine $sdk){throw 'DISTRIBUTION_DECLARATION: project is not bound to this SDK'}
- if($manifest.templateId -ceq 'game-skeleton-v1' -and ((Test-Path -LiteralPath (Join-Path $game 'AuthorShaders/MaterialModule.cs.txt')) -or (Test-Path -LiteralPath (Join-Path $game 'AuthorShaders/PostModule.cs.txt')))){throw 'GAME_SHADER_RELEASE_COOK_REQUIRED: skeleton author modules need a shipping Cook and runtime binding.'}
+
  if($manifest.gameName -cnotmatch '^[A-Za-z][A-Za-z0-9_]{0,63}$'){throw 'DISTRIBUTION_DECLARATION: invalid game name'}
  if(-not $Declaration){$candidate=Join-Path $game 'distribution-validation.json';if(Test-Path -LiteralPath $candidate){$Declaration=$candidate}}
  if($Declaration){$Declaration=[IO.Path]::GetFullPath($Declaration)}
@@ -31,6 +31,7 @@ try{
  }else{$product=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($ProductDirectory))}
  $sdkFiles=@($decl.sdkFiles|Where-Object {$_})
  if($manifest.templateId -ceq 'game-skeleton-v1'){$sdkFiles+=@('shaders/forward.vert.spv','shaders/forward.frag.spv','shaders/shadow.vert.spv','shaders/ui.vert.spv','shaders/ui.frag.spv','shaders/forward.frag.spv.reflection.json','shaders/ui-overlay.vert.spv','shaders/ui-overlay.frag.spv','shaders/material-default')}
+ if($manifest.templateId -ceq 'game-skeleton-v1' -and (Test-Path -LiteralPath (Join-Path $product 'shaders/author/author-shaders.json'))){$sdkFiles+=@('shaders/hdr.frag.spv','shaders/effects.comp.spv','shaders/finite-validation.comp.spv')}
  Add-StandardSdkFiles $sdk $product $manifest.binarySdk.manifestSha256 $sdkFiles (-not [bool]$ProductDirectory)
  $result.productDirectory=$product;Mark 'build';$result.stage='identity';$identity=Get-DistributionProductIdentity $product
  $exe=$manifest.gameName+'.exe';if(-not(Test-Path -LiteralPath (Join-Path $product $exe) -PathType Leaf)){throw 'DISTRIBUTION_PRODUCT_REQUIRED: NativeAOT executable missing'}

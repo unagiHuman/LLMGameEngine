@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 35,
+  "schemaVersion": 36,
   "id": "game-skeleton-v1",
   "targetFramework": "net10.0",
   "runtime": "win-x64",

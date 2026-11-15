@@ -101,7 +101,7 @@ if($product.schemaVersion -ne 1 -or $product.gameName -cne $manifest.gameName -o
     throw "GAME_RUN_PRODUCT_STALE: runtime, SDK binding or game inputs differ; rebuild: $rebuildCommand"
 }
 foreach($file in $product.files){
-    if([IO.Path]::GetFileName($file.path) -cne $file.path -or -not(Test-Path -LiteralPath (Join-Path $ProductDirectory $file.path)) -or
+    if(($file.path -cnotmatch '\A(?:[A-Za-z0-9_.-]+|shaders/author/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|shaders/author/author-shaders\.json)\z' -or $file.path -match '(^|/)\.\.?(?:/|$)') -or -not(Test-Path -LiteralPath (Join-Path $ProductDirectory $file.path)) -or
        (Get-FileHash -LiteralPath (Join-Path $ProductDirectory $file.path) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $file.sha256){
         throw "GAME_RUN_PRODUCT_STALE: product bytes differ: $($file.path); rebuild: $rebuildCommand"
     }

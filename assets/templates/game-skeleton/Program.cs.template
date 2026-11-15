@@ -117,7 +117,7 @@ if (args.Length == 1 && args[0] == "--self-test")
 }
 if (args.Length == 2 && args[0] == "--capture")
 {
-    using var captured = GameShell.Create(); captured.CapturePpm(args[1]); Console.WriteLine("Offscreen GPU capture: PASS"); return;
+    using var captured = GameShell.Create(); captured.LoadAuthorShaders(); captured.CapturePpm(args[1]); Console.WriteLine("Offscreen GPU capture: PASS"); return;
 }
 // Release statistics are opt-in and keep the ordinary window/capture paths unchanged.
 double releaseSeconds = 0;
@@ -165,7 +165,9 @@ using var window = new GameWindow(map, new("Game | F5 save / F9 load / Esc close
 #if DEBUG
 DevelopmentTiming(devControl, "window", developmentStage); developmentStage = Stopwatch.GetTimestamp();
 #endif
-using var game = GameShell.Create(args[0]); window.InspectState = game.Inspect;
+// SKELETON_AUTHOR_SHADER_RELEASE_V1
+using var game = GameShell.Create(args[0]); game.LoadAuthorShaders(); window.InspectState = game.Inspect;
+if (!useGpu1 && game.HasAuthorShaders) throw new InvalidOperationException("GAME_SHADER_AUTHOR_PACKAGE: author pipeline requires GPU1");
 #if DEBUG
 DevelopmentTiming(devControl, "shell-create", developmentStage); developmentStage = Stopwatch.GetTimestamp();
 #endif
@@ -665,6 +667,7 @@ while (window.IsOpen)
             if (!threaded.TrySubmit(frame)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
         }
         else synchronous!.Present(frame);
+        if (renderer is not null) game.ValidateAuthorFrame(renderer);
 #if SKELETON_DEV
         if (developmentShaders is not null && renderer is not null) developmentShaders.ValidateInitial(renderer);
         if (developmentShaderPending && renderer is not null && game.DevelopmentLastScene is { } shaderScene)
@@ -816,4 +819,8 @@ public static class SkeletonProgramPolicy
     public static Input MapInput(Input input) => input;
 }
 // SKELETON_HOT_PROGRAM_END
+#endif
+
+#if !AUTHOR_SHADER_PRODUCT
+internal static class AuthorShaderIdentity { internal static readonly bool Compiled = false; internal const string Material = "", Post = "", Sdk = ""; }
 #endif
