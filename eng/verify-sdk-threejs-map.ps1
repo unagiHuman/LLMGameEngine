@@ -1,0 +1,62 @@
+#Requires -Version 7.0
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Sdk,
+      [Parameter(Mandatory)][string]$OutputDirectory)
+$ErrorActionPreference='Stop'
+$sdk=[IO.Path]::GetFullPath($Sdk)
+$out=[IO.Path]::GetFullPath($OutputDirectory)
+if(Test-Path -LiteralPath $out){throw 'Choose a new verification output directory.'}
+[void][IO.Directory]::CreateDirectory($out)
+$map=Get-Content -Raw -LiteralPath (Join-Path $sdk 'docs/api-search/threejs-map.json') | ConvertFrom-Json
+$sourceMap=Join-Path $PSScriptRoot 'binary-sdk/docs/api-search/threejs-map.json'
+if((Get-FileHash -LiteralPath $sourceMap).Hash -cne (Get-FileHash -LiteralPath (Join-Path $sdk 'docs/api-search/threejs-map.json')).Hash){throw 'SDK mapping source differs from checkout.'}
+& (Join-Path $PSScriptRoot 'generate-threejs-map.ps1') -Check
+if((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'binary-sdk/docs/threejs-map.md')).Hash -cne (Get-FileHash -LiteralPath (Join-Path $sdk 'docs/threejs-map.md')).Hash){throw 'SDK mapping markdown differs from generated checkout.'}
+$index=Get-Content -Raw -LiteralPath (Join-Path $sdk 'docs/api-index.json') | ConvertFrom-Json
+$ids=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+foreach($entry in $index.entries){[void]$ids.Add([string]$entry.docId)}
+foreach($row in $map.rows){foreach($id in $row.refs){if(-not $ids.Contains([string]$id)){throw "API index does not contain $id ($($row.name))."}}}
+. (Join-Path $sdk 'dotnet-host.ps1')
+$dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk
+function New-Game([string]$name){
+    $game=Join-Path $out $name
+    & pwsh -NoProfile -File (Join-Path $sdk 'new-game.ps1') -Template scene-window -Name $name -OutputDirectory $game *> (Join-Path $out "$name-generate.log")
+    if($LASTEXITCODE){throw "Generate failed: $name"}
+    return $game
+}
+function Build-Game([string]$name,[string]$game){
+    $product=Join-Path $out "$name-product"
+    & pwsh -NoProfile -File (Join-Path $sdk 'build-game.ps1') -Project $game -Runtime CoreCLR -OutputDirectory $product *> (Join-Path $out "$name-build.log")
+    if($LASTEXITCODE){throw "Build failed: $name; see $name-build.log"}
+    return $product
+}
+# Each JSON snippet remains a separate method, so names and local declarations do not collide.
+$game=New-Game 'MapExamples'
+$usings=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+$methods=[Collections.Generic.List[string]]::new()
+for($i=0;$i -lt $map.rows.Count;$i++){
+    $body=[Collections.Generic.List[string]]::new()
+    foreach($line in ($map.rows[$i].example -split "`n")){
+        if($line -match '^using [A-Za-z0-9_.]+;$'){[void]$usings.Add($line)}else{$body.Add($line)}
+    }
+    $methods.Add("    static void Example$($i+1)() {`n"+($body -join "`n")+"`n    }")
+}
+$program=(($usings | Sort-Object) -join "`n")+"`nstatic class MapExamples {`n    static void Main() { }`n"+($methods -join "`n")+"`n}`n"
+[IO.File]::WriteAllText((Join-Path $game 'Program.cs'),$program,[Text.UTF8Encoding]::new($false))
+[void](Build-Game 'MapExamples' $game)
+
+# The three complete distributed examples exercise material, direct light/shadow, and authored post output.
+foreach($kind in @('Material','Shadow','Post')){
+    $game=New-Game "Map$kind"
+    $example=switch($kind){'Material'{'offscreen-capture'} 'Shadow'{'moving-forward-shadow'} 'Post'{'outdoor-sky-fog'}}
+    Copy-Item -LiteralPath (Join-Path $sdk "examples/$example/Program.cs") -Destination (Join-Path $game 'Program.cs') -Force
+    if($kind -ceq 'Material'){Copy-Item -LiteralPath (Join-Path $sdk 'examples/state-checkpoint/StateCheckpoint.cs') -Destination $game}
+    $product=Build-Game "Map$kind" $game
+    $capture=Join-Path $out "$kind-capture"
+    $arg=if($kind -ceq 'Post'){$sdk}else{Join-Path $sdk 'shaders'}
+    & $dotnet (Join-Path $product "Map$kind.dll") $arg $capture *> (Join-Path $out "$kind-run.log")
+    if($LASTEXITCODE){throw "GPU example failed: $kind; see $kind-run.log"}
+}
+[ordered]@{rows=$map.rows.Count;withoutEquivalent=@($map.rows | Where-Object noEquivalent).Count;apiReferences='passed';generatedMarkdown='passed';coreClrBuild='passed';gpuExamples=@('Material','Shadow','Post')} |
+    ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $out 'results.json') -Encoding utf8
+Write-Output "PASS: $($map.rows.Count) snippets, API references and three GPU captures."
