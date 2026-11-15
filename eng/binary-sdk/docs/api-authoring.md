@@ -79,4 +79,4 @@ Read limits.Device/Profile and effective Render/Output ranges before layout or c
 
 Build/run: resolve this game's sdk-path.txt, then `& "$sdk/build-game.ps1" -Project <game>` or `& "$sdk/run-game.ps1" -Project <game> -Smoke -Frames 120`. A `.run.json` receipt records the stopped stage/diagnostic; stale products include the exact rebuild command. Limits/profile mismatches are errors, never implicit clamps or fallbacks.
 
-**GLSL subset:** `ShaderGlslCompiler` compiles explicitly bound GLSL to the same owned typed graph. See [the GLSL shader modules](../examples/glsl-shader/README.md) for inputs, opaque output, eager control flow, coordinates and limitations. The example fixes time and extent explicitly; it is not a dynamic clock binding.
+**GLSL subset:** `ShaderGlslCompiler` compiles GLSL to the same owned typed graph. See [the GLSL shader modules](../examples/glsl-shader/README.md) for inputs, opaque output, eager control flow, coordinates and limitations. The standard Post helper binds the clock, output extent and SceneColor only when used; Material's example uses a fixed clock.
