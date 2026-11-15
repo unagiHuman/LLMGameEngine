@@ -1,0 +1,521 @@
+using System.Globalization;
+using System.Numerics;
+using static Engine.Rendering.ShaderGlslSyntax;
+
+namespace Engine.Rendering;
+
+/// <summary>Compile explicitly bound GLSL source to ordinary owned ShaderGraphBuilder expressions.
+/// A failed compilation mutates the candidate graph; discard it and retain the previous program.</summary>
+public sealed class ShaderGlslCompiler
+{
+    private readonly ShaderGraphBuilder graph;
+    private readonly Dictionary<string,Bound> bindings = new(StringComparer.Ordinal);
+    private readonly List<ShaderDiagnostic> diagnostics = [];
+    private sealed record Bound(string Type, ShaderValue Value, ShaderSampled2D? Resource = null);
+    /// <summary>Informational diagnostics for choices such as loop lowering and texture LOD.</summary>
+    public ShaderDiagnostic[] Diagnostics => diagnostics.ToArray();
+    public ShaderGlslCompiler(ShaderGraphBuilder graph) => this.graph=graph??throw new ArgumentNullException(nameof(graph));
+    public void Bind<T>(string name, ShaderExpr<T> value) where T:struct
+    {
+        if(!ShaderTypes.Identifier(name))throw ShaderErrors.Fail("SHADER_IDENTIFIER","GLSL binding requires an identifier.",actual:name);
+        if(!ReferenceEquals(value.Builder,graph))throw ShaderErrors.Fail("SHADER_GRAPH_OWNER","Binding belongs to another graph.");
+        string type=ShaderTypes.Type<T>() switch {ShaderValueType.Float=>"float",ShaderValueType.Float2=>"vec2",ShaderValueType.Float3=>"vec3",ShaderValueType.Float4=>"vec4",ShaderValueType.Bool=>"bool",_=>throw ShaderErrors.Fail("SHADER_TYPE_UNSUPPORTED","Unsupported binding type.")};
+        if(!bindings.TryAdd(name,new(type,ShaderValue.From(value))))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
+    }
+    public void BindResource(string name,ShaderSampled2D value)
+    {
+        if(!ShaderTypes.Identifier(name))throw ShaderErrors.Fail("SHADER_IDENTIFIER","GLSL binding requires an identifier.",actual:name);
+        if(value is null||!ReferenceEquals(value.Owner,graph))throw ShaderErrors.Fail("SHADER_RESOURCE_OWNER","Resource belongs to another graph.");
+        if(!bindings.TryAdd(name,new("sampler2D",default,value)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
+    }
+    /// <summary>Compile an opaque Material main entry to a numeric RGBA expression.</summary>
+    public ShaderExpr<ShaderFloat4> CompileMaterial(string source,string module="<glsl-material>") => Compile(source,module,false);
+    /// <summary>Compile a mainImage entry to a numeric RGBA expression. Bind fragCoord explicitly.</summary>
+    public ShaderExpr<ShaderFloat4> CompilePost(string source,string module="<glsl-post>") => Compile(source,module,true);
+    private ShaderExpr<ShaderFloat4> Compile(string source,string module,bool post)
+    {
+        diagnostics.Clear();var unit=ShaderGlslSyntax.Parse(source,module);var lower=new Lower(graph,bindings,unit,diagnostics,post);
+        return lower.Run(module);
+    }
+
+    private sealed class Lower
+    {
+        private readonly ShaderGraphBuilder graph;
+        private readonly ShaderGlslArithmetic math;
+        private readonly Unit unit;
+        private readonly Dictionary<string,Function> functions=new(StringComparer.Ordinal);
+        private readonly Dictionary<string,Slot> globals=new(StringComparer.Ordinal);
+        private readonly List<Dictionary<string,Slot>> scopes=[];
+        private readonly HashSet<string> activeCalls=new(StringComparer.Ordinal);
+        private readonly List<ShaderDiagnostic> diagnostics;
+        private readonly bool post;
+        private int loopDepth;
+        private ShaderSourceSpan current=new("<glsl>",1,1);
+        private sealed record Data(string Type,ShaderGlslArithmetic.Value Number,Data[]? Columns=null,ShaderSampled2D? Resource=null);
+        private sealed class Slot(string type,Data value,bool mutable=true) {internal readonly string Type=type;internal readonly bool Mutable=mutable;internal Data Value=value;}
+        private readonly record struct Mask(bool? Constant,ShaderExpr<ShaderBool> Expression);
+        private readonly record struct Flow(Mask Normal,Mask Break,Mask Continue,Mask Return);
+        private sealed class Frame(string type,Data? value) {internal readonly string Type=type;internal Data? Result=value;}
+        private readonly Stack<Frame> frames=new();
+        private readonly Stack<int> scopeFloors=new();
+        private static Mask True=>new(true,default);private static Mask False=>new(false,default);
+        private ShaderBuildException Error(string code,ShaderSourceSpan at,string message,string? actual=null,string? hint=null)
+            =>new(ShaderErrors.Diagnostic(code,message,source:at,actual:actual,hint:hint));
+        private ShaderBuildException TypeError(ShaderSourceSpan at,string message,string? actual=null)=>Error("SHADER_GLSL_TYPE",at,message,actual);
+        private ShaderBuildException Unknown(Token at,IEnumerable<string>? candidates=null)
+        {
+            var names=(candidates??globals.Keys.Concat(scopes.SelectMany(s=>s.Keys)).Concat(functions.Keys)).Distinct(StringComparer.Ordinal)
+                .OrderBy(n=>Distance(at.Text,n)).ThenBy(n=>n,StringComparer.Ordinal).Take(3);
+            return Error("SHADER_GLSL_SYMBOL",at.Span,"Unknown GLSL symbol.",at.Text,"Candidates: "+string.Join(", ",names));
+        }
+        private static int Distance(string a,string b)
+        {
+            if(a.Length>128||b.Length>128)return 256;var row=Enumerable.Range(0,b.Length+1).ToArray();
+            for(int i=1;i<=a.Length;i++){int diagonal=row[0];row[0]=i;for(int j=1;j<=b.Length;j++){int old=row[j];row[j]=Math.Min(Math.Min(row[j]+1,row[j-1]+1),diagonal+(a[i-1]==b[j-1]?0:1));diagonal=old;}}return row[b.Length];
+        }
+        internal Lower(ShaderGraphBuilder graph,Dictionary<string,Bound> bindings,Unit unit,List<ShaderDiagnostic> diagnostics,bool post)
+        {
+            this.graph=graph;math=new(graph);this.unit=unit;this.diagnostics=diagnostics;this.post=post;
+            foreach(var pair in bindings)
+            {
+                var b=pair.Value;var v=b.Resource is not null?new Data(b.Type,default,Resource:b.Resource):new Data(b.Type,new(b.Value,graph.Node(b.Value.NodeId).Type));
+                globals.Add(pair.Key,new(b.Type,v,false));
+            }
+            foreach(var function in unit.Functions)if(!functions.TryAdd(function.Identifier.Text,function))throw Error("SHADER_GLSL_SYMBOL",function.Identifier.Span,"Duplicate function.",function.Identifier.Text);
+        }
+        private void ValidateFunctions()
+        {
+            var state=new Dictionary<string,int>(StringComparer.Ordinal);
+            IEnumerable<Call> Calls(Expression expression)
+            {
+                if(expression is Call call){yield return call;foreach(var a in call.Arguments)foreach(var nested in Calls(a))yield return nested;}
+                else if(expression is Unary unary){foreach(var nested in Calls(unary.Value))yield return nested;}
+                else if(expression is Binary binary){foreach(var nested in Calls(binary.Left))yield return nested;foreach(var nested in Calls(binary.Right))yield return nested;}
+                else if(expression is Conditional conditional){foreach(var nested in Calls(conditional.Condition))yield return nested;foreach(var nested in Calls(conditional.Yes))yield return nested;foreach(var nested in Calls(conditional.No))yield return nested;}
+                else if(expression is Member member){foreach(var nested in Calls(member.Target))yield return nested;}
+            }
+            IEnumerable<Call> Statements(Statement statement)
+            {
+                switch(statement)
+                {
+                    case Block block:foreach(var child in block.Statements)foreach(var call in Statements(child))yield return call;break;
+                    case Sequence sequence:foreach(var child in sequence.Statements)foreach(var call in Statements(child))yield return call;break;
+                    case Variable {Initial:not null} variable:foreach(var call in Calls(variable.Initial))yield return call;break;
+                    case Assignment assignment:foreach(var call in Calls(assignment.Target))yield return call;foreach(var call in Calls(assignment.Value))yield return call;break;
+                    case ExpressionStatement expression:foreach(var call in Calls(expression.Value))yield return call;break;
+                    case If branch:foreach(var call in Calls(branch.Condition))yield return call;foreach(var call in Statements(branch.Yes))yield return call;if(branch.No is not null)foreach(var call in Statements(branch.No))yield return call;break;
+                    case For loop:foreach(var call in Statements(loop.Initial))yield return call;foreach(var call in Calls(loop.Condition))yield return call;foreach(var call in Statements(loop.Increment))yield return call;foreach(var call in Statements(loop.Body))yield return call;break;
+                    case Jump {Value:not null} jump:foreach(var call in Calls(jump.Value))yield return call;break;
+                }
+            }
+            void Visit(Function function,int depth)
+            {
+                if(depth>128)throw Error("SHADER_GLSL_UNSUPPORTED",function.Identifier.Span,"Function call nesting exceeds 128.",function.Identifier.Text);
+                if(state.TryGetValue(function.Identifier.Text,out int status))
+                {if(status==1)throw Error("SHADER_GLSL_UNSUPPORTED",function.Identifier.Span,"Recursive functions are not supported.",function.Identifier.Text,"Use a bounded for loop.");return;}
+                state.Add(function.Identifier.Text,1);
+                foreach(var p in function.Parameters)
+                    if(p.Qualifier.Text!="in" && !(function.Identifier.Text=="mainImage" && p==function.Parameters[0] && p.Qualifier.Text=="out"))
+                        throw Error("SHADER_GLSL_UNSUPPORTED",p.Qualifier.Span,"Only in function parameters are supported outside the mainImage output.",p.Qualifier.Text);
+                foreach(var call in Statements(function.Body))if(functions.TryGetValue(call.Identifier.Text,out var target))Visit(target,depth+1);
+                state[function.Identifier.Text]=2;
+            }
+            foreach(var f in unit.Functions)Visit(f,0);
+        }
+
+        private Mask Not(Mask a,ShaderSourceSpan at)=>a.Constant is {} c?new(!c,default):new(null,graph.Not(a.Expression,at));
+        private Mask And(Mask a,Mask b,ShaderSourceSpan at)=>a.Constant==false||b.Constant==false?False:a.Constant==true?b:b.Constant==true?a:new(null,graph.And(a.Expression,b.Expression,at));
+        private Mask Or(Mask a,Mask b,ShaderSourceSpan at)=>a.Constant==true||b.Constant==true?True:a.Constant==false?b:b.Constant==false?a:new(null,graph.Or(a.Expression,b.Expression,at));
+        private Mask Condition(Data d,ShaderSourceSpan at)=>d.Type=="bool"?new(null,math.As<ShaderBool>(d.Number,at)):throw TypeError(at,"Condition requires bool.",d.Type);
+        private Data Choose(Mask mask,Data yes,Data no,ShaderSourceSpan at)
+        {
+            if(yes.Type!=no.Type)throw TypeError(at,"Assignment types differ.",yes.Type+"/"+no.Type);
+            if(mask.Constant is {} c)return c?yes:no;
+            if(yes.Columns is not null&&no.Columns is not null)return new(yes.Type,default,yes.Columns.Zip(no.Columns,(a,b)=>Choose(mask,a,b,at)).ToArray());
+            if(yes.Resource is not null||no.Resource is not null)throw TypeError(at,"Sampler selection is unsupported.");
+            if(yes.Type=="int") {if(yes.Number.Integer is {} a && no.Number.Integer==a)return yes;throw TypeError(at,"A varying integer value is unsupported; use float outside loop bounds.");}
+            return new(yes.Type,math.Select(ShaderGlslArithmetic.From(mask.Expression),yes.Number,no.Number,at));
+        }
+        private Slot Lookup(Token name)
+        {
+            int floor=scopeFloors.Count==0?0:scopeFloors.Peek();
+            for(int i=scopes.Count-1;i>=floor;i--)if(scopes[i].TryGetValue(name.Text,out var value))return value;
+            if(globals.TryGetValue(name.Text,out var global))return global;throw Unknown(name);
+        }
+        private void Push()=>scopes.Add(new(StringComparer.Ordinal));
+        private void Pop()=>scopes.RemoveAt(scopes.Count-1);
+        private void Declare(Token id,string type,Data value)
+        {if(!scopes[^1].TryAdd(id.Text,new(type,value)))throw Error("SHADER_GLSL_SYMBOL",id.Span,"Duplicate local variable.",id.Text);}
+        private Data Zero(string type,ShaderSourceSpan at)=>type switch {
+            "float"=>new(type,math.Scalar(0,at)),"int"=>new(type,math.Integer(0)),"bool"=>new(type,math.Boolean(false,at)),
+            "vec2" or "vec3" or "vec4"=>new(type,math.Vector([math.Scalar(0,at)],type[^1]-'0',at)),
+            "mat2" or "mat3"=>new(type,default,Enumerable.Range(0,type[^1]-'0').Select(_=>Zero("vec"+type[^1],at)).ToArray()),
+            _=>throw TypeError(at,"Type cannot be used as a local variable.",type)};
+        private Data Convert(Data value,string type,ShaderSourceSpan at)
+        {
+            if(value.Type==type)return value;
+            if(type=="float"&&value.Type=="int")return new(type,math.ToFloat(value.Number,at));
+            throw TypeError(at,"Value does not match declared type.",value.Type+" to "+type);
+        }
+        internal ShaderExpr<ShaderFloat4> Run(string module)
+        {
+            try
+            {
+                ValidateFunctions();
+                foreach(var declaration in unit.Declarations)
+                {
+                    if(declaration.Qualifier.Text=="out")
+                    {
+                        if(post||declaration.Type.Text!="vec4"||globals.ContainsKey(declaration.Identifier.Text))throw TypeError(declaration.Identifier.Span,"Material output must be one unbound vec4.");
+                        globals.Add(declaration.Identifier.Text,new("vec4",Zero("vec4",declaration.Identifier.Span)));continue;
+                    }
+                    if(!globals.TryGetValue(declaration.Identifier.Text,out var bound))throw Unknown(declaration.Identifier,globals.Keys);
+                    if(bound.Type!=declaration.Type.Text)throw TypeError(declaration.Type.Span,"GLSL declaration and bound input type differ.",declaration.Type.Text+" / "+bound.Type);
+                }
+                string entry=post?"mainImage":"main";
+                if(!functions.TryGetValue(entry,out var function))throw Error("SHADER_GLSL_SYMBOL",new(module,1,1),"Required entry is missing.",entry,"Define "+entry+" with the documented signature.");
+                if(function.Type.Text!="void")throw TypeError(function.Type.Span,"Entry must return void.");
+                Token output;
+                Push();scopeFloors.Push(scopes.Count-1);
+                if(post)
+                {
+                    if(function.Parameters.Length!=2||function.Parameters[0].Qualifier.Text!="out"||function.Parameters[0].Type.Text!="vec4"||function.Parameters[1].Qualifier.Text!="in"||function.Parameters[1].Type.Text!="vec2")throw TypeError(function.Identifier.Span,"mainImage requires out vec4 and in vec2.");
+                    output=function.Parameters[0].Identifier;Declare(output,"vec4",Zero("vec4",output.Span));
+                    if(!globals.TryGetValue("fragCoord",out var coord)||coord.Type!="vec2")throw Error("SHADER_GLSL_SYMBOL",function.Parameters[1].Identifier.Span,"Bind vec2 fragCoord for mainImage.","fragCoord");
+                    Declare(function.Parameters[1].Identifier,"vec2",coord.Value);
+                }
+                else
+                {
+                    if(function.Parameters.Length!=0)throw TypeError(function.Identifier.Span,"main takes no arguments.");
+                    var outputs=unit.Declarations.Where(d=>d.Qualifier.Text=="out").ToArray();
+                    if(outputs.Length>1)throw TypeError(function.Identifier.Span,"Exactly one Material output is supported.");
+                    output=outputs.Length==1?outputs[0].Identifier:new Token("gl_FragColor",function.Identifier.Span);
+                    if(outputs.Length==0)globals.Add(output.Text,new("vec4",Zero("vec4",output.Span)));
+                }
+                frames.Push(new("void",null));_ = Execute(function.Body,True);frames.Pop();var result=Lookup(output).Value;scopeFloors.Pop();Pop();
+                var outputValue=math.As<ShaderFloat4>(Numeric(result,output.Span),output.Span);
+                if(!post)
+                {
+                    var node=graph.Node(outputValue.NodeId);ShaderNode? alpha=node.Operation switch {
+                        ShaderOperation.NumericConstruct when node.Arguments.Length==4=>graph.Node(node.Arguments[3]),
+                        ShaderOperation.Compose when node.Arguments.Length==2=>graph.Node(node.Arguments[1]),_=>null};
+                    float? known=node.Operation==ShaderOperation.Constant&&node.Values.Length==4?node.Values[3]:alpha?.Operation==ShaderOperation.Constant&&alpha.Values.Length==1?alpha.Values[0]:null;
+                    if(known is {} opacity&&opacity!=1f)throw Error("SHADER_GLSL_TYPE",node.Source.Line>0?node.Source:output.Span,"Material output alpha must be one.",opacity.ToString(CultureInfo.InvariantCulture),"Use an opaque vec4 with alpha 1.");
+                }
+                return outputValue;
+            }
+            catch(ShaderBuildException error) when(!error.Diagnostic.Code.StartsWith("SHADER_GLSL_",StringComparison.Ordinal))
+            {throw new ShaderBuildException(error.Diagnostic with{Source=current,Hint=error.Diagnostic.Hint??"Discard this candidate; inspect the GLSL operation and existing graph budgets."});}
+        }
+
+        private Flow Execute(Statement statement,Mask mask)
+        {
+            current=statement.Span;
+            if(statement is Block block){Push();try{return ExecuteSequence(block.Statements,mask);}finally{Pop();}}
+            if(statement is Sequence sequence)return ExecuteSequence(sequence.Statements,mask);
+            if(statement is Variable variable)
+            {
+                var initial=variable.Initial is null?Zero(variable.Type.Text,variable.Span):Convert(Evaluate(variable.Initial),variable.Type.Text,variable.Span);
+                Declare(variable.Identifier,variable.Type.Text,initial);return new(mask,False,False,False);
+            }
+            if(statement is Assignment assignment)
+            {
+                Data old=ReadTarget(assignment.Target);Data value=Evaluate(assignment.Value);
+                if(assignment.Operator.Text!="=")value=NumericBinary(assignment.Operator.Text switch {"+=" or "++"=>"+","-=" or "--"=>"-","*="=>"*","/="=>"/",_=>throw TypeError(assignment.Span,"Invalid assignment operator.")},old,value,assignment.Span);
+                WriteTarget(assignment.Target,value,mask,assignment.Span);return new(mask,False,False,False);
+            }
+            if(statement is ExpressionStatement expression){_ = Evaluate(expression.Value);return new(mask,False,False,False);}
+            if(statement is If branch)
+            {
+                Mask condition=Condition(Evaluate(branch.Condition),branch.Condition.Span);
+                var yes=Execute(branch.Yes,And(mask,condition,branch.Span));var no=branch.No is null?new Flow(And(mask,Not(condition,branch.Span),branch.Span),False,False,False):Execute(branch.No,And(mask,Not(condition,branch.Span),branch.Span));
+                return new(Or(yes.Normal,no.Normal,branch.Span),Or(yes.Break,no.Break,branch.Span),Or(yes.Continue,no.Continue,branch.Span),Or(yes.Return,no.Return,branch.Span));
+            }
+            if(statement is For loop)return ExecuteFor(loop,mask);
+            if(statement is Jump jump)
+            {
+                if(jump.Keyword.Text is "break" or "continue")
+                {if(loopDepth==0)throw Error("SHADER_GLSL_SYNTAX",jump.Span,"Loop control outside a loop.",jump.Keyword.Text);return jump.Keyword.Text=="break"?new(False,mask,False,False):new(False,False,mask,False);}
+                var frame=frames.Peek();if(frame.Type=="void"&&jump.Value is not null||frame.Type!="void"&&jump.Value is null)throw TypeError(jump.Span,"Return value does not match function type.");
+                if(jump.Value is not null){var value=Convert(Evaluate(jump.Value),frame.Type,jump.Span);frame.Result=Choose(mask,value,frame.Result!,jump.Span);}
+                return new(False,False,False,mask);
+            }
+            throw Error("SHADER_GLSL_SYNTAX",statement.Span,"Unknown statement.");
+        }
+        private Flow ExecuteSequence(IEnumerable<Statement> statements,Mask mask)
+        {
+            var result=new Flow(mask,False,False,False);
+            foreach(var statement in statements){var next=Execute(statement,result.Normal);result=new(next.Normal,Or(result.Break,next.Break,statement.Span),Or(result.Continue,next.Continue,statement.Span),Or(result.Return,next.Return,statement.Span));}
+            return result;
+        }
+        private static int ConstantInteger(Expression expression)
+        {
+            checked
+            {
+                return expression switch {
+                    Literal literal when int.TryParse(literal.Value.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int n)=>n,
+                    Unary {Operator.Text:"-"} unary=>-ConstantInteger(unary.Value),
+                    Unary {Operator.Text:"+"} unary=>ConstantInteger(unary.Value),
+                    Binary {Operator.Text:"+"} binary=>ConstantInteger(binary.Left)+ConstantInteger(binary.Right),
+                    Binary {Operator.Text:"-"} binary=>ConstantInteger(binary.Left)-ConstantInteger(binary.Right),
+                    Binary {Operator.Text:"*"} binary=>ConstantInteger(binary.Left)*ConstantInteger(binary.Right),
+                    Binary {Operator.Text:"/"} binary=>ConstantInteger(binary.Left)/ConstantInteger(binary.Right),
+                    _=>throw new InvalidOperationException("not a constant integer")};
+            }
+        }
+        private Flow ExecuteFor(For loop,Mask mask)
+        {
+            if(++loopDepth>2)throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loops are limited to two nesting levels.");
+            try
+            {
+                if(loop.Initial is not Variable {Type.Text:"int",Initial:not null} initial ||
+                    loop.Condition is not Binary {Operator.Text:"<",Left:Name conditionName} condition || conditionName.Value.Text!=initial.Identifier.Text)
+                    throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loop requires for (int i=C0; i<C1; i++).",hint:"Use constant ascending bounds.");
+                bool increment=loop.Increment is Assignment {Operator.Text:"++",Target:Name target}&&target.Value.Text==initial.Identifier.Text
+                    || loop.Increment is ExpressionStatement {Value:Unary {Operator.Text:"++",Value:Name name}}&&name.Value.Text==initial.Identifier.Text;
+                if(!increment)throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loop increment must be i++ or ++i.");
+                int start,end;try{start=ConstantInteger(initial.Initial);end=ConstantInteger(condition.Right);}
+                catch(Exception ex) when(ex is InvalidOperationException or OverflowException or DivideByZeroException){throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loop bounds must be finite constant integers.");}
+                long count=Math.Max(0L,(long)end-start);if(count>256)throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loop has more than 256 iterations.",count.ToString(CultureInfo.InvariantCulture));
+                Push();try
+                {
+                    Declare(initial.Identifier,"int",new("int",math.Integer(start)));var index=Lookup(initial.Identifier);
+                    if(post && count>0 && start>=-16777216 && end<=16777216 && TryFold(loop,index,start,(int)count,mask,out var folded))return folded;
+                    diagnostics.Add(new("SHADER_GLSL_LOOP_UNROLLED","info","Loop is expanded into ordinary typed nodes.",Source:loop.Span,Actual:count.ToString(CultureInfo.InvariantCulture)));
+                    Mask running=mask,broken=False,returned=False;
+                    for(int n=0;n<count;n++)
+                    {
+                        index.Value=new("int",math.Integer(checked(start+n)));
+                        var body=Execute(loop.Body,running);broken=Or(broken,body.Break,loop.Span);returned=Or(returned,body.Return,loop.Span);running=Or(body.Normal,body.Continue,loop.Span);
+                    }
+                    return new(Or(running,broken,loop.Span),False,False,returned);
+                }finally{Pop();}
+            }finally{loopDepth--;}
+        }
+        private bool TryFold(For loop,Slot index,int start,int count,Mask mask,out Flow flow)
+        {
+            flow=default;var written=new List<Slot>();bool eligible=true, control=false;
+            bool CheckExpression(Expression expression)
+            {
+                switch(expression)
+                {
+                    case Call call:
+                        if(functions.ContainsKey(call.Identifier.Text))return false;
+                        return call.Arguments.All(CheckExpression);
+                    case Unary unary:return CheckExpression(unary.Value);
+                    case Binary binary:return CheckExpression(binary.Left)&&CheckExpression(binary.Right);
+                    case Conditional ternary:return CheckExpression(ternary.Condition)&&CheckExpression(ternary.Yes)&&CheckExpression(ternary.No);
+                    case Member member:return CheckExpression(member.Target);
+                    default:return true;
+                }
+            }
+            void Scan(Statement statement,HashSet<string> locals)
+            {
+                switch(statement)
+                {
+                    case Block block:
+                        var blockLocals=new HashSet<string>(locals,StringComparer.Ordinal);foreach(var child in block.Statements)Scan(child,blockLocals);break;
+                    case Sequence sequence:foreach(var child in sequence.Statements)Scan(child,locals);break;
+                    case Variable variable:
+                        if(variable.Initial is not null&&!CheckExpression(variable.Initial))eligible=false;
+                        locals.Add(variable.Identifier.Text);break;
+                    case Assignment assignment:
+                        if(!CheckExpression(assignment.Value))eligible=false;
+                        var target=assignment.Target switch {Name n=>n.Value.Text,Member {Target:Name n}=>n.Value.Text,_=>null};
+                        if(target is null){eligible=false;break;}
+                        if(locals.Contains(target))break;
+                        Slot slot;try{slot=Lookup(new(target,assignment.Span));}catch(ShaderBuildException){eligible=false;break;}
+                        if(ReferenceEquals(slot,index)||!slot.Mutable||slot.Type is not("float" or "vec2" or "vec3" or "vec4" or "bool")){eligible=false;break;}
+                        if(!written.Contains(slot))written.Add(slot);break;
+                    case If branch:
+                        if(!CheckExpression(branch.Condition))eligible=false;
+                        Scan(branch.Yes,new(locals,StringComparer.Ordinal));if(branch.No is not null)Scan(branch.No,new(locals,StringComparer.Ordinal));break;
+                    case Jump jump:
+                        if(jump.Keyword.Text=="return")eligible=false;else control=true;break;
+                    case ExpressionStatement expression:if(!CheckExpression(expression.Value))eligible=false;break;
+                    case For:eligible=false;break;
+                    default:eligible=false;break;
+                }
+            }
+            Scan(loop.Body,new(StringComparer.Ordinal));
+            int width=written.Sum(slot=>slot.Type=="bool"?1:slot.Type=="float"?1:slot.Type[^1]-'0')+(control?1:0);
+            if(!eligible||written.Count==0||width>4)return false;
+            var before=written.Select(s=>s.Value).ToArray();var originalIndex=index.Value;
+            ShaderGlslArithmetic.Value Pack(Mask alive,ShaderSourceSpan at)
+            {
+                var values=new List<ShaderGlslArithmetic.Value>();
+                foreach(var slot in written)
+                {
+                    if(slot.Type=="bool")values.Add(math.Select(slot.Value.Number,math.Scalar(1,at),math.Scalar(0,at),at));
+                    else {var value=Numeric(slot.Value,at);for(int i=0;i<math.Width(value);i++)values.Add(math.Component(value,i,at));}
+                }
+                if(control)values.Add(alive.Constant is {} c?math.Scalar(c?1:0,at):math.Select(ShaderGlslArithmetic.From(alive.Expression),math.Scalar(1,at),math.Scalar(0,at),at));
+                return math.Vector(values,width,at);
+            }
+            void Unpack(ShaderGlslArithmetic.Value packed,ShaderSourceSpan at)
+            {
+                int cursor=0;foreach(var slot in written)
+                {
+                    int n=slot.Type=="bool"?1:slot.Type=="float"?1:slot.Type[^1]-'0';
+                    var components=Enumerable.Range(cursor,n).Select(i=>math.Component(packed,i,at)).ToArray();cursor+=n;
+                    slot.Value=slot.Type=="bool"?new("bool",math.Binary(">",components[0],math.Scalar(.5f,at),at)):new(slot.Type,math.Vector(components,n,at));
+                }
+            }
+            var seed=Pack(True,loop.Span);
+            ShaderGlslArithmetic.Value Step(ShaderExpr<ShaderFloat> i,ShaderGlslArithmetic.Value accumulator)
+            {
+                Unpack(accumulator,loop.Span);Mask alive=control?Condition(new("bool",math.Binary(">",math.Component(accumulator,width-1,loop.Span),math.Scalar(.5f,loop.Span),loop.Span)),loop.Span):True;
+                index.Value=new("int",ShaderGlslArithmetic.From(graph.Add(i,graph.Constant((float)start,loop.Span),loop.Span)));
+                try {var body=Execute(loop.Body,alive);return Pack(Or(body.Normal,body.Continue,loop.Span),loop.Span);}
+                finally{for(int n=0;n<written.Count;n++)written[n].Value=before[n];index.Value=originalIndex;}
+            }
+            ShaderGlslArithmetic.Value result=width switch {
+                1=>ShaderGlslArithmetic.From(graph.FoldRange(count,math.As<ShaderFloat>(seed,loop.Span),(i,a)=>math.As<ShaderFloat>(Step(i,ShaderGlslArithmetic.From(a)),loop.Span),loop.Span)),
+                2=>ShaderGlslArithmetic.From(graph.FoldRange(count,math.As<ShaderFloat2>(seed,loop.Span),(i,a)=>math.As<ShaderFloat2>(Step(i,ShaderGlslArithmetic.From(a)),loop.Span),loop.Span)),
+                3=>ShaderGlslArithmetic.From(graph.FoldRange(count,math.As<ShaderFloat3>(seed,loop.Span),(i,a)=>math.As<ShaderFloat3>(Step(i,ShaderGlslArithmetic.From(a)),loop.Span),loop.Span)),
+                4=>ShaderGlslArithmetic.From(graph.FoldRange(count,math.As<ShaderFloat4>(seed,loop.Span),(i,a)=>math.As<ShaderFloat4>(Step(i,ShaderGlslArithmetic.From(a)),loop.Span),loop.Span)),
+                _=>throw TypeError(loop.Span,"Fold state is empty.")};
+            Unpack(result,loop.Span);for(int n=0;n<written.Count;n++)written[n].Value=Choose(mask,written[n].Value,before[n],loop.Span);
+            diagnostics.Add(new("SHADER_GLSL_LOOP_FOLD","info","Loop uses FoldRange with a numerical carried state.",Source:loop.Span,Actual:count.ToString(CultureInfo.InvariantCulture)));
+            flow=new(mask,False,False,False);return true;
+        }
+
+        private Data ReadTarget(Expression expression) => expression switch {
+            Name name=>Lookup(name.Value).Value,
+            Member member=>new(member.Identifier.Text.Length==1?"float":"vec"+member.Identifier.Text.Length,math.Swizzle(Numeric(Evaluate(member.Target),member.Span),member.Identifier.Text,member.Span)),
+            _=>throw TypeError(expression.Span,"Assignment requires a variable or its swizzle.")};
+        private void WriteTarget(Expression expression,Data value,Mask mask,ShaderSourceSpan at)
+        {
+            if(expression is Name name)
+            {
+                var slot=Lookup(name.Value);if(!slot.Mutable)throw TypeError(at,"Bound inputs are read-only.",name.Value.Text);value=Convert(value,slot.Type,at);slot.Value=Choose(mask,value,slot.Value,at);return;
+            }
+            if(expression is Member {Target:Name name2} member)
+            {
+                var slot=Lookup(name2.Value);if(!slot.Mutable)throw TypeError(at,"Bound inputs are read-only.",name2.Value.Text);var original=Numeric(slot.Value,at);string letters=member.Identifier.Text;
+                string[] alphabets=["xyzw","rgba","stpq"];string? alphabet=alphabets.FirstOrDefault(x=>letters.All(x.Contains));
+                if(alphabet is null||letters.Length is <1 or >4||letters.Distinct().Count()!=letters.Length)throw TypeError(at,"Assignment swizzle has invalid or repeated components.",letters);
+                var replacement=Numeric(value,at);if(math.Width(replacement)!=letters.Length)throw TypeError(at,"Swizzle assignment width differs.");
+                var components=new List<ShaderGlslArithmetic.Value>();
+                for(int i=0;i<math.Width(original);i++) {int j=letters.IndexOf(alphabet[i]);components.Add(j>=0?math.Component(replacement,j,at):math.Component(original,i,at));}
+                slot.Value=Choose(mask,new(slot.Type,math.Vector(components,math.Width(original),at)),slot.Value,at);return;
+            }
+            throw TypeError(at,"Assignment requires a variable or its swizzle.");
+        }
+        private ShaderGlslArithmetic.Value Numeric(Data value,ShaderSourceSpan at)
+        {
+            if(value.Columns is not null||value.Resource is not null)throw TypeError(at,"A numeric value is required.",value.Type);
+            var n=value.Number;if(n.Integer is not null)return n;
+            var node=graph.Node(n.Node.NodeId);if(node.Semantic==ShaderSemantic.None)return n;
+            // The fixed typed identity is an explicit semantic boundary for GLSL's unlabelled numerical values;
+            // it is not generated from GLSL source and the original typed parameter/resource remains owned.
+            string function="glslNumeric"+node.Type+node.Semantic;
+            graph.EnsureNative(new(function,node.Type,ShaderSemantic.None,[new("value",node.Type,node.Semantic)],"value",[ShaderStage.Compute,ShaderStage.Fragment],["float32"]));
+            return node.Type switch {
+                ShaderValueType.Float=>ShaderGlslArithmetic.From(graph.Call<ShaderFloat>(function,at,n.Node)),
+                ShaderValueType.Float2=>ShaderGlslArithmetic.From(graph.Call<ShaderFloat2>(function,at,n.Node)),
+                ShaderValueType.Float3=>ShaderGlslArithmetic.From(graph.Call<ShaderFloat3>(function,at,n.Node)),
+                ShaderValueType.Float4=>ShaderGlslArithmetic.From(graph.Call<ShaderFloat4>(function,at,n.Node)),
+                _=>throw TypeError(at,"Unsupported semantic input.")};
+        }
+        private Data NumericBinary(string op,Data left,Data right,ShaderSourceSpan at)
+        {
+            if(left.Columns is not null||right.Columns is not null)return MatrixMultiply(op,left,right,at);
+            if(left.Type=="int"&&right.Type=="int"&&left.Number.Integer is {} a&&right.Number.Integer is {} b)
+            {
+                if(op is "+" or "-" or "*" or "/")return new("int",math.Integer(op switch {"+"=>checked(a+b),"-"=>checked(a-b),"*"=>checked(a*b),_=>a/b}));
+            }
+            if(left.Type=="int"&&left.Number.Integer is null || right.Type=="int"&&right.Number.Integer is null)throw TypeError(at,"Convert a loop index explicitly with float(i) before arithmetic.");
+            var result=math.Binary(op,Numeric(left,at),Numeric(right,at),at);
+            return new(result.Type switch {ShaderValueType.Float=>"float",ShaderValueType.Float2=>"vec2",ShaderValueType.Float3=>"vec3",ShaderValueType.Float4=>"vec4",ShaderValueType.Bool=>"bool",_=>throw TypeError(at,"Unsupported result type.")},result);
+        }
+        private Data MatrixMultiply(string op,Data left,Data right,ShaderSourceSpan at)
+        {
+            if(op!="*"||left.Columns is not null&&right.Columns is not null)throw Error("SHADER_GLSL_UNSUPPORTED",at,"Only matrix-vector and vector-matrix products are supported.",op,"Use mat2/mat3 with a matching vector.");
+            var matrix=left.Columns is not null?left:right;var vector=left.Columns is not null?right:left;int width=matrix.Columns!.Length;
+            var v=Numeric(vector,at);if(math.Width(v)!=width)throw TypeError(at,"Matrix and vector dimensions differ.");
+            var elements=new List<ShaderGlslArithmetic.Value>();
+            for(int row=0;row<width;row++)
+            {
+                ShaderGlslArithmetic.Value sum=math.Scalar(0,at);
+                for(int col=0;col<width;col++)
+                {
+                    int c=left.Columns is not null?col:row;int r=left.Columns is not null?row:col;
+                    var element=math.Component(Numeric(matrix.Columns[c],at),r,at);
+                    sum=math.Binary("+",sum,math.Binary("*",element,math.Component(v,col,at),at),at);
+                }
+                elements.Add(sum);
+            }
+            return new("vec"+width,math.Vector(elements,width,at));
+        }
+        private Data Evaluate(Expression expression)
+        {
+            current=expression.Span;
+            switch(expression)
+            {
+                case Literal literal:
+                    string text=literal.Value.Text;
+                    if(int.TryParse(text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int integer))return new("int",math.Integer(integer));
+                    if(!float.TryParse(text.TrimEnd('f','F'),NumberStyles.Float,CultureInfo.InvariantCulture,out float scalar)||!float.IsFinite(scalar))throw TypeError(literal.Span,"Literal must be finite.",text);
+                    return new("float",math.Scalar(scalar,literal.Span));
+                case Name {Value.Text:"true"} constant:return new("bool",math.Boolean(true,constant.Span));
+                case Name {Value.Text:"false"} constant:return new("bool",math.Boolean(false,constant.Span));
+                case Name name:return Lookup(name.Value).Value;
+                case Member member:
+                    var target=Numeric(Evaluate(member.Target),member.Span);var swizzle=math.Swizzle(target,member.Identifier.Text,member.Span);
+                    return new(member.Identifier.Text.Length==1?"float":"vec"+member.Identifier.Text.Length,swizzle);
+                case Unary unary:
+                    if(unary.Operator.Text is "++" or "--")throw Error("SHADER_GLSL_UNSUPPORTED",unary.Span,"Increment is supported only in a for header.");
+                    var operand=Evaluate(unary.Value);return new(operand.Type,math.Unary(unary.Operator.Text,Numeric(operand,unary.Span),unary.Span));
+                case Binary binary:return NumericBinary(binary.Operator.Text,Evaluate(binary.Left),Evaluate(binary.Right),binary.Span);
+                case Conditional conditional:
+                    var condition=Condition(Evaluate(conditional.Condition),conditional.Span);return Choose(condition,Evaluate(conditional.Yes),Evaluate(conditional.No),conditional.Span);
+                case Call call:return Invoke(call);
+                default:throw Error("SHADER_GLSL_SYNTAX",expression.Span,"Unknown expression.");
+            }
+        }
+        private Data Invoke(Call call)
+        {
+            string name=call.Identifier.Text;var at=call.Span;
+            if(functions.TryGetValue(name,out var function))
+            {
+                if(name is "main" or "mainImage")throw Error("SHADER_GLSL_UNSUPPORTED",at,"Entry functions cannot be called.",name);
+                if(!activeCalls.Add(name))throw Error("SHADER_GLSL_UNSUPPORTED",at,"Recursive functions are not supported.",name,"Use a bounded for loop.");
+                try
+                {
+                    if(call.Arguments.Length!=function.Parameters.Length)throw TypeError(at,"Function argument count differs.",name);
+                    var arguments=call.Arguments.Select(Evaluate).ToArray();Push();scopeFloors.Push(scopes.Count-1);try
+                    {
+                        for(int i=0;i<arguments.Length;i++)
+                        {var p=function.Parameters[i];if(p.Qualifier.Text!="in")throw Error("SHADER_GLSL_UNSUPPORTED",p.Qualifier.Span,"Only in parameters are supported.",p.Qualifier.Text);Declare(p.Identifier,p.Type.Text,Convert(arguments[i],p.Type.Text,p.Identifier.Span));}
+                        var frame=new Frame(function.Type.Text,function.Type.Text=="void"?null:Zero(function.Type.Text,at));frames.Push(frame);
+                        try{_ = Execute(function.Body,True);}finally{frames.Pop();}
+                        return frame.Result??new Data("void",default);
+                    }finally{scopeFloors.Pop();Pop();}
+                }finally{activeCalls.Remove(name);}
+            }
+            if(name is "texture" or "texture2D" or "textureLod")
+            {
+                if(call.Arguments.Length!=(name=="textureLod"?3:2))throw TypeError(at,"Texture call argument count differs.",name);
+                var resource=Evaluate(call.Arguments[0]).Resource??throw TypeError(at,"Texture call requires a bound sampler2D.");
+                var uv=math.As<ShaderFloat2>(Numeric(Evaluate(call.Arguments[1]),at),at);
+                var lod=name=="textureLod"?math.As<ShaderFloat>(Numeric(Evaluate(call.Arguments[2]),at),at):graph.Constant(0f,at);
+                if(name!="textureLod")diagnostics.Add(new("SHADER_GLSL_SAMPLE_LOD0","info","The graph uses explicit LOD 0; implicit derivatives are unavailable.",Source:at,Hint:"Use textureLod for an explicit different LOD."));
+                return new("vec4",ShaderGlslArithmetic.From(graph.Sample(resource,uv,lod,at)));
+            }
+            var values=call.Arguments.Select(Evaluate).ToArray();
+            if(name is "mat2" or "mat3")
+            {
+                int width=name[^1]-'0';var components=new List<ShaderGlslArithmetic.Value>();
+                foreach(var value in values){var n=Numeric(value,at);for(int i=0;i<math.Width(n);i++)components.Add(math.Component(n,i,at));}
+                if(components.Count==1)
+                {var diagonal=components[0];components.Clear();for(int c=0;c<width;c++)for(int r=0;r<width;r++)components.Add(c==r?diagonal:math.Scalar(0,at));}
+                if(components.Count!=width*width)throw TypeError(at,"Matrix constructor requires one scalar or all components.",name);
+                return new(name,default,Enumerable.Range(0,width).Select(c=>new Data("vec"+width,math.Vector(components.Skip(c*width).Take(width),width,at))).ToArray());
+            }
+            if(name=="int")throw Error("SHADER_GLSL_UNSUPPORTED",at,"Integer conversion is limited to loop constants.",name);
+            var result=math.Call(name,values.Select(v=>Numeric(v,at)).ToArray(),at);
+            return new(result.Type switch {ShaderValueType.Float=>"float",ShaderValueType.Float2=>"vec2",ShaderValueType.Float3=>"vec3",ShaderValueType.Float4=>"vec4",ShaderValueType.Bool=>"bool",_=>throw TypeError(at,"Unsupported result type.")},result);
+        }
+    }
+}

@@ -109,7 +109,13 @@ internal sealed class ShaderGlslArithmetic(ShaderGraphBuilder graph)
     {
         int expected=name switch {"float" or "vec2" or "vec3" or "vec4"=>-2,"abs" or "floor" or "fract" or "exp" or "sin" or "cos" or "tan" or "sqrt" or "inversesqrt" or "log" or "sign" or "length" or "normalize"=>1,
             "min" or "max" or "dot" or "pow" or "mod" or "step" or "distance" or "cross" or "reflect"=>2,"clamp" or "mix" or "smoothstep"=>3,"atan"=>-3,_=>-1};
-        if(expected==-1)throw new ShaderBuildException(ShaderErrors.Diagnostic("SHADER_GLSL_SYMBOL","Unknown function.",source:at,actual:name,hint:"Check bound function names and supported GLSL builtins."));
+        if(expected==-1)
+        {
+            string[] known=["float","vec2","vec3","vec4","abs","floor","fract","exp","sin","cos","tan","sqrt","inversesqrt","log","sign","length","normalize","min","max","dot","pow","mod","step","distance","cross","reflect","clamp","mix","smoothstep","atan"];
+            static int Distance(string x,string y){var row=Enumerable.Range(0,y.Length+1).ToArray();for(int i=1;i<=x.Length;i++){int diagonal=row[0];row[0]=i;for(int j=1;j<=y.Length;j++){int old=row[j];row[j]=Math.Min(Math.Min(row[j]+1,row[j-1]+1),diagonal+(x[i-1]==y[j-1]?0:1));diagonal=old;}}return row[y.Length];}
+            string near=string.Join(", ",known.OrderBy(n=>Distance(name,n)).ThenBy(n=>n,StringComparer.Ordinal).Take(3));
+            throw new ShaderBuildException(ShaderErrors.Diagnostic("SHADER_GLSL_SYMBOL","Unknown function.",source:at,actual:name,hint:"Candidates: "+near));
+        }
         if(expected>=0&&a.Count!=expected || expected==-3&&a.Count is not(1 or 2))throw TypeError(at,"Incorrect function argument count.",name);
         if(expected==-2){int width=name=="float"?1:name[^1]-'0';return Vector(a,width,at);}
         if(name is "abs" or "floor" or "fract" or "exp" or "sin" or "cos" or "sqrt" or "log")return Map(name,a[0],at);
