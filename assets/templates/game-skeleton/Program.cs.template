@@ -153,11 +153,11 @@ if (args.Length == 5 && args[0] == "--capture-view")
 }
 // Release statistics are opt-in and keep the ordinary window/capture paths unchanged.
 double releaseSeconds = 0;
-if (args.Length == 4 && args[0] == "--release-stats")
+if (args.Length >= 4 && args[0] == "--release-stats")
 {
     if (!double.TryParse(args[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out releaseSeconds)
         || !double.IsFinite(releaseSeconds) || releaseSeconds is < 1 or > 120) throw new ArgumentException("DISTRIBUTION_STATS_ARGUMENT");
-    args = [args[2], args[3]];
+    args = args[2..];
 }
 // Development host protocol is opt-in; normal product arguments and ownership are unchanged.
 string? devControl = null, devState = null;
@@ -174,9 +174,30 @@ if (args.Length == 6 && args[0] == "--dev-host")
     args = [args[1], args[2]];
 }
 #endif
-// Default: synchronous GPU1/FIFO. Pass --gpu2 as the third argument to opt in to two frames.
-if (args.Length is < 2 or > 3 || args.Length == 3 && args[2] != "--gpu2") throw new ArgumentException("shaders new-output [--gpu2] | --self-test");
-bool useGpu1 = args.Length != 3;
+// Defaults remain GPU1/FIFO with no additional cap until the candidate is measured.
+if (args.Length < 2) throw new ArgumentException("shaders new-output [--gpu1|--gpu2] [--present fifo|mailbox|immediate] [--fps-cap display|off|number]");
+bool useGpu1 = true, capEnabled = false;
+double? capRate = null;
+RenderPresentMode presentMode = RenderPresentMode.Fifo;
+for (int i = 2; i < args.Length; i++)
+{
+    switch (args[i])
+    {
+        case "--gpu1": useGpu1 = true; break;
+        case "--gpu2": useGpu1 = false; break;
+        case "--present":
+            if (++i >= args.Length) throw new ArgumentException("GAME_PRESENT_ARGUMENT");
+            presentMode = args[i] switch { "fifo" => RenderPresentMode.Fifo, "mailbox" => RenderPresentMode.Mailbox, "immediate" => RenderPresentMode.Immediate, _ => throw new ArgumentException("GAME_PRESENT_ARGUMENT") }; break;
+        case "--fps-cap":
+            if (++i >= args.Length) throw new ArgumentException("GAME_FPS_CAP_ARGUMENT");
+            if (args[i] == "off") { capEnabled = false; capRate = null; }
+            else if (args[i] == "display") { capEnabled = true; capRate = null; }
+            else if (double.TryParse(args[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double rate) && double.IsFinite(rate) && rate > 0 && rate <= 10000) { capEnabled = true; capRate = rate; }
+            else throw new ArgumentException("GAME_FPS_CAP_ARGUMENT");
+            break;
+        default: throw new ArgumentException("GAME_WINDOW_ARGUMENT: " + args[i]);
+    }
+}
 string output = Path.GetFullPath(args[1]); if (Directory.Exists(output)) throw new IOException("OUTPUT_EXISTS"); Directory.CreateDirectory(output);
 var bindings = new List<InputActionBinding>();
 void Bind(string action, params string[] keys) { foreach (string key in keys) bindings.Add(new(action,InputSource.Keyboard,key)); }
@@ -195,6 +216,7 @@ using var window = new GameWindow(map, new("Game | F5 save / F9 load / Esc close
 #else
 using var window = new GameWindow(map, new("Game | F5 save / F9 load / Esc close"));
 #endif
+using var framePacer = capEnabled ? new WindowFramePacer(window.Handle, capRate) : null;
 #if DEBUG
 DevelopmentTiming(devControl, "window", developmentStage); developmentStage = Stopwatch.GetTimestamp();
 #endif
@@ -252,11 +274,12 @@ developmentStage = Stopwatch.GetTimestamp();
 var renderer = useGpu1 ? game.Renderer(true) : null;
 #endif
 #if DEBUG
-using var synchronous = renderer?.CreateWindowPresenter(window.Handle, RenderPresentMode.Fifo, devControl is not null, developmentTiming);
+using var synchronous = renderer?.CreateWindowPresenter(window.Handle, presentMode, devControl is not null, developmentTiming);
 #else
-using var synchronous = renderer?.CreateWindowPresenter(window.Handle);
+using var synchronous = renderer?.CreateWindowPresenter(window.Handle, presentMode);
 #endif
-using var threaded = useGpu1 ? null : RenderThreadWindowPresenter.CreateDefault(window.Handle, game.ShaderPaths(), new());
+using var threaded = useGpu1 ? null : RenderThreadWindowPresenter.CreateDefault(window.Handle, game.ShaderPaths(), new() { PresentMode = presentMode });
+Console.WriteLine($"GAME_PRESENT gpu={(useGpu1 ? 1 : 2)} mode={(threaded?.Observation().PresentMode ?? synchronous!.Observation().PresentMode)} cap={(capEnabled ? capRate?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "display" : "off")} hz={framePacer?.Rate.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}");
 #if DEBUG
 DevelopmentTiming(devControl, "presenter-swapchain", developmentStage);
 if (developmentTiming && devControl is not null && synchronous is not null)
@@ -342,6 +365,7 @@ while (window.IsOpen)
         File.WriteAllText(Path.Combine(devControl!, "recovery.json"), "{\"restored\":true,\"reason\":\"GAME_DEV_PACKAGE_COMMIT_TIMEOUT\"}");
     }
 #endif
+    framePacer?.Wait();
     // Retire an older frame before sampling fresh input when the two-slot queue is full.
     threaded?.WaitForFrameSlot();
 #if SKELETON_DEV
@@ -574,7 +598,8 @@ while (window.IsOpen)
                         answer = System.Text.Json.JsonSerializer.Serialize(new {
                             frames = intervals.Length,
                             meanMs = intervals.Length == 0 ? (double?)null : intervals.Average(),
-                            p95Ms = intervals.Length == 0 ? (double?)null : intervals[(int)Math.Ceiling(intervals.Length * .95) - 1]
+                            p95Ms = intervals.Length == 0 ? (double?)null : intervals[(int)Math.Ceiling(intervals.Length * .95) - 1],
+                            presentMode = threaded?.Observation().PresentMode ?? synchronous!.Observation().PresentMode
                         }, new System.Text.Json.JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() });
                         break;
 #endif
@@ -812,6 +837,7 @@ while (window.IsOpen)
 #endif
 }
 File.WriteAllText(Path.Combine(output,"inspect.json"), game.Inspect());
+string actualPresentMode = threaded?.Observation().PresentMode ?? synchronous!.Observation().PresentMode;
 threaded?.Dispose(); synchronous?.Dispose(); game.Dispose();
 var native = threaded?.ConsumerRetirement ?? synchronous!.Resources(); var gpu = threaded?.Retirement?.Resources ?? renderer!.Resources();
 if (native.Live != 0 || native.AllocationBytes != 0 || native.NtHandlesOpened != native.NtHandlesClosed || gpu.Live != 0 || gpu.AllocationBytes != 0) throw new Exception("SKELETON_PRESENTER_RETAINED");
@@ -820,7 +846,7 @@ if (releaseSeconds > 0)
 {
     if (releaseFrames.Count == 0 || releaseLast-releaseStart < releaseSeconds) throw new InvalidOperationException("DISTRIBUTION_STATS_INCOMPLETE");
     releaseFrames.Sort(); double mean = releaseFrames.Average(); double p95 = releaseFrames[(int)Math.Ceiling(releaseFrames.Count*.95)-1];
-    Console.WriteLine(System.FormattableString.Invariant($"DISTRIBUTION_STATS frames={releaseFrames.Count} seconds={releaseLast-releaseStart:F6} meanMs={mean:F6} p95Ms={p95:F6}"));
+    Console.WriteLine(System.FormattableString.Invariant($"DISTRIBUTION_STATS frames={releaseFrames.Count} seconds={releaseLast-releaseStart:F6} meanMs={mean:F6} p95Ms={p95:F6} presentMode={actualPresentMode}"));
     Console.WriteLine("DISTRIBUTION_RESOURCES_RELEASED renderer=0 presenter=0 handles=0");
 }
 }

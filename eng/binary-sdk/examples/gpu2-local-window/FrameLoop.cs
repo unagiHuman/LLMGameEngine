@@ -1,4 +1,5 @@
 using System;
+using Engine.Platform.Windows;
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 
@@ -8,12 +9,14 @@ public static class FrameLoop
 {
     public static void RunDefault(ForwardShaderPaths paths, nint window,
         Func<int, ForwardFrameInput> buildFrame, Action pumpWindow, int frames,
-        RenderPresentMode mode = RenderPresentMode.Fifo)
+        RenderPresentMode mode = RenderPresentMode.Fifo, bool capToDisplay = false)
     {
+        using var pacer = capToDisplay ? new WindowFramePacer(window) : null;
         using var presenter = RenderThreadWindowPresenter.CreateDefault(window, paths,
             new RenderWindowPresentationOptions { PresentMode = mode });
         for (int i = 0; i < frames; i++)
         {
+            pacer?.Wait();
             presenter.WaitForFrameSlot();
             pumpWindow();
             var frame = buildFrame(i);
