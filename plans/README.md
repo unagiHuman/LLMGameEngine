@@ -1,4 +1,4 @@
-2026-11-15：[GLSL入口](engine-glsl-entry-progress.md)。変換と標準Post入力配線を実装、候補SDKでのゲーム検証と統合・公開は進行中。
+2026-11-15：[GLSL入口](engine-glsl-entry-progress.md)。変換と標準Post入力、候補SDKでの主要ゲーム検証・指定検査を完了。統合・公開は進行中。
 
 2026-10-26：[LLM skeleton v5](engine-llm-skeleton-v5-progress.md)を追加。汎用骨組み→1コマンド確認→評価ハーネス版更新の順に実装・確認。
 
