@@ -1,5 +1,7 @@
 # Generic game skeleton
 
+For Three.js concepts see the pinned SDK `docs/threejs-map.md` or use its `find-api.ps1 -ThreeJs MeshStandardMaterial`.
+
 During a development session, send `{"command":"resize","width":800,"height":600}` to resize the existing window without restarting the process. Client width is 320–7680 and height is 200–4320; the result reports the actual size.
 
 Edit **GameRules.cs** only: StateData properties are automatically source-generated into Save/Load; Step receives exactly 1/64 second of game time, held buttons and press edges. Describe builds the visible scene from that state; Hud supplies fitted text; Inspect supplies named JSON values. There are no game rules in this template.

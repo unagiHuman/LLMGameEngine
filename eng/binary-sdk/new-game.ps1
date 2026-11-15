@@ -32,6 +32,8 @@ if($LASTEXITCODE -eq 0){
         $agentText=@'
 # Game development
 
+For Three.js concepts see the pinned SDK `docs/threejs-map.md` or use `find-api.ps1 -ThreeJs MeshStandardMaterial`.
+
 Edit GameRules.cs for game logic and scene composition. For local C# edits, resolve the pinned SDK from sdk-path.txt and use its dev-game.ps1 before a full rebuild; see README.md and the SDK docs/fast-edit-and-delivery.md for the session protocol, state transfer, explicit reset and limits. AuthorShaders modules can be exchanged in the development session. build-game and release-game Cook both modules with the Standard profile and include only cooked packages in the product. Regenerate older hosts with the new SDK. Keep normal Build, validation and delivery checks for release.
 
 Root work/ and reference/ are for working and reference files only: game execution, Build and Cook must not read them, and the development session excludes them from inputs.
@@ -57,6 +59,7 @@ Root work/ and reference/ are for working and reference files only: game executi
     }
     [IO.File]::WriteAllText($manifestPath,($generated | ConvertTo-Json -Depth 32),[Text.UTF8Encoding]::new($false))
     Write-Host "Game created: $output"
+    Write-Host 'Three.js concepts: see SDK docs/threejs-map.md or run find-api.ps1 -ThreeJs MeshStandardMaterial.'
     if($Template -cin @('game-skeleton','browser-surface')){
         $sessionPath=Join-Path ([IO.Path]::GetDirectoryName($output)) ($Name+'-dev-session')
         Write-Host ('Next: pwsh -NoProfile -File "'+(Join-Path $sdk 'dev-game.ps1')+'" start -Project "'+$output+'" -SessionDirectory "'+$sessionPath+'"')
