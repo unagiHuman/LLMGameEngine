@@ -1,5 +1,7 @@
 # Getting started
 
+For familiar Three.js names, see [the mapping](threejs-map.md) or run `find-api.ps1 -ThreeJs MeshStandardMaterial`.
+
 [GPU2 local-window presentation](gpu2-local-window.md) explains supported paths, diagnostics and timing. New game-skeleton games use GPU1/FIFO by default and accept --gpu2 after shader and output paths; heavy workloads may benefit, while light scenes can incur additional input latency. Measure your own workload.
 
 [Start with the generic state-checkpoint example](../examples/state-checkpoint/README.md): one state connects Step → display → Inspect → Save/Load. [Window-free capture](../examples/offscreen-capture/README.md) reads that same state.

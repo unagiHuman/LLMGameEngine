@@ -1,0 +1,478 @@
+{
+  "schemaVersion": 1,
+  "rows": [
+    {
+      "category": "Material",
+      "name": "MeshStandardMaterial.color / roughness / metalness",
+      "engine": "RenderSceneBuilder.CreateOpaqueMaterial",
+      "difference": "色は linear RGBA。metallic と roughness は明示値、既定は 0 と 0.5。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar scene = new RenderSceneBuilder();\nvar material = scene.CreateOpaqueMaterial(\"material\", new Vector4(0.4f, 0.2f, 0.1f, 1), metallic: 0.2f, roughness: 0.5f);",
+      "refs": [
+        "T:Engine.Rendering.RenderSceneBuilder",
+        "M:Engine.Rendering.RenderSceneBuilder.CreateOpaqueMaterial(System.String,System.Numerics.Vector4,System.Single,System.Single,Engine.Rendering.RenderTextureHandle,System.String)"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Material",
+      "name": "MeshPhysicalMaterial",
+      "engine": "RenderSceneBuilder.CreateOpaqueMaterial",
+      "difference": "完全な同等物は無い。基本の金属度・粗さを使う代替で、拡張物理材質の全機能ではない。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar scene = new RenderSceneBuilder();\nvar material = scene.CreateOpaqueMaterial(\"material\", new Vector4(0.4f, 0.2f, 0.1f, 1), metallic: 0.2f, roughness: 0.5f);",
+      "refs": [
+        "T:Engine.Rendering.RenderSceneBuilder",
+        "M:Engine.Rendering.RenderSceneBuilder.CreateOpaqueMaterial(System.String,System.Numerics.Vector4,System.Single,System.Single,Engine.Rendering.RenderTextureHandle,System.String)"
+      ],
+      "noEquivalent": true
+    },
+    {
+      "category": "Material",
+      "name": "MeshStandardMaterial.emissive",
+      "engine": "ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface",
+      "difference": "発光を線形 RGB の型付き surface 入力として宣言する。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar graph = new ShaderGraphBuilder();\nvar surface = new ShaderMaterialSurface(graph.Constant(Vector4.One, ShaderSemantic.LinearColor), graph.Constant(0f), graph.Constant(0.5f), graph.Constant(new Vector3(0.4f, 0.1f, 0f), ShaderSemantic.LinearColor), graph.Constant(Vector3.UnitY, ShaderSemantic.WorldNormal));\nvar program = graph.BuildSurface(\"surface\", surface);",
+      "refs": [
+        "T:Engine.Rendering.ShaderMaterialSurface",
+        "M:Engine.Rendering.ShaderMaterialSurface.#ctor(Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3})",
+        "T:Engine.Rendering.ShaderGraphBuilder",
+        "M:Engine.Rendering.ShaderGraphBuilder.Constant(System.Single,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
+        "M:Engine.Rendering.ShaderGraphBuilder.BuildSurface(System.String,Engine.Rendering.ShaderMaterialSurface)",
+        "T:Engine.Rendering.ShaderSemantic",
+        "F:Engine.Rendering.ShaderSemantic.LinearColor",
+        "F:Engine.Rendering.ShaderSemantic.WorldNormal"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Material",
+      "name": "MeshStandardMaterial.map",
+      "engine": "RenderSceneBuilder.CreateTexture / SetMaterialTexture",
+      "difference": "base texture は sRGB と所有 handle を明示する。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar scene = new RenderSceneBuilder();\nvar texture = scene.CreateTexture(\"white\", new Texture2DAsset(1, 1, new byte[] { 255, 255, 255, 255 }, TextureColorSpace.Srgb));\nvar material = scene.CreateOpaqueMaterial(\"material\", Vector4.One);\nscene.SetMaterialTexture(material, texture);",
+      "refs": [
+        "T:Engine.Rendering.Texture2DAsset",
+        "M:Engine.Rendering.Texture2DAsset.#ctor(System.Int32,System.Int32,System.Byte[],Engine.Rendering.TextureColorSpace,Engine.Rendering.TextureFilter,Engine.Rendering.TextureAddress,System.Boolean)",
+        "F:Engine.Rendering.TextureColorSpace.Srgb",
+        "T:Engine.Rendering.RenderSceneBuilder",
+        "M:Engine.Rendering.RenderSceneBuilder.CreateTexture(System.String,Engine.Rendering.Texture2DAsset)",
+        "M:Engine.Rendering.RenderSceneBuilder.SetMaterialTexture(Engine.Rendering.RenderMaterialHandle,Engine.Rendering.RenderTextureHandle)"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Material",
+      "name": "MeshStandardMaterial.normalMap",
+      "engine": "MaterialNormalMapping.Decode / ToWorld",
+      "difference": "Data 色空間の texture を型付き graph で sample し、接線空間から world normal に変換する。正の tangent Y を使用。",
+      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar texture = graph.Texture2D(\"normalMap\", ShaderSemantic.None);\nvar uv = graph.Input<ShaderFloat2>(\"uv\");\nvar sample = graph.Sample(texture, uv, graph.Constant(0f));\nvar normal = MaterialNormalMapping.ToWorld(graph, MaterialNormalMapping.Decode(graph, sample, graph.Constant(1f)));",
+      "refs": [
+        "T:Engine.Rendering.MaterialNormalMapping",
+        "M:Engine.Rendering.MaterialNormalMapping.Decode(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},System.String,System.Int32)",
+        "M:Engine.Rendering.MaterialNormalMapping.ToWorld(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3},System.String,System.Int32)",
+        "T:Engine.Rendering.ShaderGraphBuilder",
+        "M:Engine.Rendering.ShaderGraphBuilder.Texture2D(System.String,Engine.Rendering.ShaderSemantic)",
+        "M:Engine.Rendering.ShaderGraphBuilder.Input``1(System.String,Engine.Rendering.ShaderSemantic,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
+        "M:Engine.Rendering.ShaderGraphBuilder.Sample(Engine.Rendering.ShaderSampled2D,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat2},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
+        "M:Engine.Rendering.ShaderGraphBuilder.Constant(System.Single,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
+        "T:Engine.Rendering.ShaderFloat2",
+        "F:Engine.Rendering.ShaderSemantic.None"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Material",
+      "name": "transparent / opacity",
+      "engine": "RenderSceneBuilder.AddTransparentMaterial",
+      "difference": "straight alpha の明示経路。opaque と自動で切り替わらない。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar scene = new RenderSceneBuilder();\nscene.AddTransparentMaterial(\"glass\", new Vector4(0.4f, 0.6f, 0.8f, 0.5f));",
+      "refs": [
+        "T:Engine.Rendering.RenderSceneBuilder",
+        "M:Engine.Rendering.RenderSceneBuilder.AddTransparentMaterial(System.String,System.Numerics.Vector4,System.Boolean,System.Single,System.Single,System.String,System.String)"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Material",
+      "name": "side",
+      "engine": "ShaderExpressionCompiler",
+      "difference": "描画側の同名 per-material side 切替は今は無い。glTF の情報だけを実描画の対応とみなさない。以下は別の shader 表現の入口。",
+      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar expressions = new ShaderExpressionCompiler(graph);\nvar value = expressions.Compile<ShaderFloat>(\"1.0 + 0.5\");",
+      "refs": [
+        "T:Engine.Rendering.ShaderGraphBuilder",
+        "T:Engine.Rendering.ShaderExpressionCompiler",
+        "M:Engine.Rendering.ShaderExpressionCompiler.Compile``1(System.String,System.String)"
+      ],
+      "noEquivalent": true
+    },
+    {
+      "category": "Material",
+      "name": "MeshBasicMaterial",
+      "engine": "ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface",
+      "difference": "同名の汎用 unlit material は無い。反射しない base と線形 emission による近似を明示する。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar graph = new ShaderGraphBuilder();\nvar surface = new ShaderMaterialSurface(graph.Constant(new Vector4(0, 0, 0, 1), ShaderSemantic.LinearColor), graph.Constant(0f), graph.Constant(0.5f), graph.Constant(new Vector3(0.4f, 0.1f, 0f), ShaderSemantic.LinearColor), graph.Constant(Vector3.UnitY, ShaderSemantic.WorldNormal));\nvar program = graph.BuildSurface(\"surface\", surface);",
+      "refs": [
+        "T:Engine.Rendering.ShaderMaterialSurface",
+        "M:Engine.Rendering.ShaderMaterialSurface.#ctor(Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3})",
+        "T:Engine.Rendering.ShaderGraphBuilder",
+        "M:Engine.Rendering.ShaderGraphBuilder.Constant(System.Single,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
+        "M:Engine.Rendering.ShaderGraphBuilder.BuildSurface(System.String,Engine.Rendering.ShaderMaterialSurface)",
+        "T:Engine.Rendering.ShaderSemantic",
+        "F:Engine.Rendering.ShaderSemantic.LinearColor",
+        "F:Engine.Rendering.ShaderSemantic.WorldNormal"
+      ],
+      "noEquivalent": true
+    },
+    {
+      "category": "Light and shadow",
+      "name": "DirectionalLight",
+      "engine": "RenderLight.Directional",
+      "difference": "方向は光に向かう方向、色は linear、強度は radiance。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar light = RenderLight.Directional(\"sun\", Vector3.UnitY, Vector3.One, 2f, true);",
+      "refs": [
+        "T:Engine.Rendering.RenderLight",
+        "M:Engine.Rendering.RenderLight.Directional(System.String,System.Numerics.Vector3,System.Numerics.Vector3,System.Single,System.Boolean)"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Light and shadow",
+      "name": "AmbientLight / HemisphereLight",
+      "engine": "ForwardCamera.Ambient",
+      "difference": "scalar ambient は近似であり、空・地面の二色 HemisphereLight 相当は無い。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar camera = ForwardCamera.Create(new Vector3(6, 5, 9), Vector3.Zero, new Vector3(-4, 8, 6), Vector3.Zero);\ncamera = camera with { Ambient = 0.4f };",
+      "refs": [
+        "T:Engine.Rendering.ForwardCamera",
+        "M:Engine.Rendering.ForwardCamera.Create(System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3)",
+        "P:Engine.Rendering.ForwardCamera.Ambient"
+      ],
+      "noEquivalent": true
+    },
+    {
+      "category": "Light and shadow",
+      "name": "PointLight",
+      "engine": "RenderLight.Point",
+      "difference": "linear 色、radiant intensity と明示 range。対象 pipeline の対応を確認する。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar light = RenderLight.Point(\"lamp\", new Vector3(0, 2, 0), Vector3.One, 4f, 10f);",
+      "refs": [
+        "T:Engine.Rendering.RenderLight",
+        "M:Engine.Rendering.RenderLight.Point(System.String,System.Numerics.Vector3,System.Numerics.Vector3,System.Single,System.Single,System.Boolean)"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Light and shadow",
+      "name": "SpotLight",
+      "engine": "RenderLight.Spot",
+      "difference": "発光方向と内外角を radians で明示する。対象 pipeline の対応を確認する。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar light = RenderLight.Spot(\"spot\", new Vector3(0, 2, 0), -Vector3.UnitY, Vector3.One, 4f, 10f, 0.2f, 0.5f);",
+      "refs": [
+        "T:Engine.Rendering.RenderLight",
+        "M:Engine.Rendering.RenderLight.Spot(System.String,System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3,System.Single,System.Single,System.Single,System.Single,System.Boolean)"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Light and shadow",
+      "name": "castShadow / receiveShadow",
+      "engine": "RenderSceneBuilder.SetCastShadow",
+      "difference": "caster は instance 単位。receiveShadow の同名 per-object switch は無い。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar s = new RenderSceneBuilder();\nvar g = s.CreateGeometry(ForwardGeometry.Cube());\nvar m = s.CreateOpaqueMaterial(\"mat\", Vector4.One);\nvar i = s.CreateInstance(\"cube\", g, m, Matrix4x4.Identity, 1);\ns.SetCastShadow(i, false);",
+      "refs": [
+        "T:Engine.Rendering.RenderSceneBuilder",
+        "M:Engine.Rendering.RenderSceneBuilder.SetCastShadow(Engine.Rendering.RenderInstanceHandle,System.Boolean)",
+        "T:Engine.Rendering.ForwardGeometry",
+        "M:Engine.Rendering.ForwardGeometry.Cube(System.String)"
+      ],
+      "noEquivalent": true
+    },
+    {
+      "category": "Light and shadow",
+      "name": "shadow.mapSize",
+      "engine": "RenderDirectionalShadow.Size",
+      "difference": "方向光 shadow は正方形 size。光と projection の方向を一致させる。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar camera = ForwardCamera.Create(new Vector3(6, 5, 9), Vector3.Zero, new Vector3(5, 9, 4), Vector3.Zero);\nvar light = RenderLight.Directional(\"sun\", camera.DirectionToLight, Vector3.One, 1f, true);\nvar shadow = new RenderDirectionalShadow(\"shadow\", \"scene\", light, camera.LightViewProjection, 1024);",
+      "refs": [
+        "T:Engine.Rendering.ForwardCamera",
+        "M:Engine.Rendering.ForwardCamera.Create(System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3)",
+        "P:Engine.Rendering.ForwardCamera.DirectionToLight",
+        "P:Engine.Rendering.ForwardCamera.LightViewProjection",
+        "T:Engine.Rendering.RenderLight",
+        "M:Engine.Rendering.RenderLight.Directional(System.String,System.Numerics.Vector3,System.Numerics.Vector3,System.Single,System.Boolean)",
+        "T:Engine.Rendering.RenderDirectionalShadow",
+        "M:Engine.Rendering.RenderDirectionalShadow.#ctor(System.String,System.String,Engine.Rendering.RenderLight,System.Numerics.Matrix4x4,System.Int32,System.Single,System.Int32,Engine.Rendering.RenderShadowFilter)",
+        "P:Engine.Rendering.RenderDirectionalShadow.Size"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Camera",
+      "name": "PerspectiveCamera.fov / near / far / aspect / lookAt",
+      "engine": "ForwardCamera.Create / ViewProjection",
+      "difference": "Create の eye と target は lookAt の代替。独立プロパティは無く ViewProjection に投影を指定する。fov は radians、Vulkan 向け Y を反転する。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar eye = new Vector3(6, 5, 9);\nvar target = Vector3.Zero;\nvar camera = ForwardCamera.Create(eye, target, new Vector3(-4, 8, 6), target);\nvar projection = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 4, 16f / 9f, 0.1f, 100f);\nprojection.M22 = -projection.M22;\ncamera = camera with { ViewProjection = Matrix4x4.CreateLookAt(eye, target, Vector3.UnitY) * projection };",
+      "refs": [
+        "T:Engine.Rendering.ForwardCamera",
+        "M:Engine.Rendering.ForwardCamera.Create(System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3)",
+        "P:Engine.Rendering.ForwardCamera.ViewProjection"
+      ],
+      "noEquivalent": true
+    },
+    {
+      "category": "Camera",
+      "name": "OrbitControls",
+      "engine": "CameraRigController / CameraRigMode.Orbit",
+      "difference": "同じ操作・既定値の保証は無い。rig と input binding の明示構成を使う。",
+      "example": "using Engine.Gameplay.Scene;\nvar rig = new CameraRigController();\nvar mode = CameraRigMode.Orbit;\n_ = mode;",
+      "refs": [
+        "T:Engine.Gameplay.Scene.CameraRigController",
+        "M:Engine.Gameplay.Scene.CameraRigController.#ctor(Engine.Gameplay.Scene.CameraRigSettings)",
+        "T:Engine.Gameplay.Scene.CameraRigMode",
+        "F:Engine.Gameplay.Scene.CameraRigMode.Orbit"
+      ],
+      "noEquivalent": true
+    },
+    {
+      "category": "Geometry and mesh",
+      "name": "BoxGeometry",
+      "engine": "PrimitiveFactory.Box",
+      "difference": "幅・高さ・奥行きは full size、固定小数点。",
+      "example": "using Engine.Assets;\nusing Engine.Core.Numerics.Prototypes;\nvar geometry = PrimitiveFactory.Box(\"box\", Fix64.One, Fix64.One, Fix64.One);",
+      "refs": [
+        "T:Engine.Assets.PrimitiveFactory",
+        "M:Engine.Assets.PrimitiveFactory.Box(System.String,Engine.Core.Numerics.Prototypes.Fix64,Engine.Core.Numerics.Prototypes.Fix64,Engine.Core.Numerics.Prototypes.Fix64)"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Geometry and mesh",
+      "name": "SphereGeometry",
+      "engine": "PrimitiveFactory.Sphere",
+      "difference": "半径は固定小数点、segments=32 / rings=16 が既定。",
+      "example": "using Engine.Assets;\nusing Engine.Core.Numerics.Prototypes;\nvar geometry = PrimitiveFactory.Sphere(\"sphere\", Fix64.One);",
+      "refs": [
+        "T:Engine.Assets.PrimitiveFactory",
+        "M:Engine.Assets.PrimitiveFactory.Sphere(System.String,Engine.Core.Numerics.Prototypes.Fix64,System.Int32,System.Int32)"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Geometry and mesh",
+      "name": "PlaneGeometry",
+      "engine": "PrimitiveFactory.Plane",
+      "difference": "幅と奥行き、固定小数点。",
+      "example": "using Engine.Assets;\nusing Engine.Core.Numerics.Prototypes;\nvar geometry = PrimitiveFactory.Plane(\"plane\", Fix64.One, Fix64.One);",
+      "refs": [
+        "T:Engine.Assets.PrimitiveFactory",
+        "M:Engine.Assets.PrimitiveFactory.Plane(System.String,Engine.Core.Numerics.Prototypes.Fix64,Engine.Core.Numerics.Prototypes.Fix64)"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Geometry and mesh",
+      "name": "BufferGeometry.attribute",
+      "engine": "ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv",
+      "difference": "頂点は Position・Normal・Uv の固定形式、index は uint。任意の attribute 宣言と同じではない。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar mesh = ForwardGeometry.Cube();\nForwardVertex vertex = mesh.Vertices[0];\nVector3 position = vertex.Position, normal = vertex.Normal;\nVector2 uv = vertex.Uv;\nuint[] indices = mesh.Indices;",
+      "refs": [
+        "T:Engine.Rendering.ForwardGeometry",
+        "M:Engine.Rendering.ForwardGeometry.Cube(System.String)",
+        "T:Engine.Rendering.ForwardMesh",
+        "P:Engine.Rendering.ForwardMesh.Vertices",
+        "P:Engine.Rendering.ForwardMesh.Indices",
+        "T:Engine.Rendering.ForwardVertex",
+        "F:Engine.Rendering.ForwardVertex.Position",
+        "F:Engine.Rendering.ForwardVertex.Normal",
+        "F:Engine.Rendering.ForwardVertex.Uv"
+      ],
+      "noEquivalent": true
+    },
+    {
+      "category": "Geometry and mesh",
+      "name": "InstancedMesh",
+      "engine": "RenderSceneBuilder.CreateInstance",
+      "difference": "instance の geometry と material を共有し objectId を各々指定する。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar s = new RenderSceneBuilder();\nvar g = s.CreateGeometry(ForwardGeometry.Cube());\nvar m = s.CreateOpaqueMaterial(\"mat\", Vector4.One);\ns.CreateInstance(\"a\", g, m, Matrix4x4.Identity, 1);\ns.CreateInstance(\"b\", g, m, Matrix4x4.CreateTranslation(2, 0, 0), 2);",
+      "refs": [
+        "T:Engine.Rendering.RenderSceneBuilder",
+        "M:Engine.Rendering.RenderSceneBuilder.CreateInstance(System.String,Engine.Rendering.RenderGeometryHandle,Engine.Rendering.RenderMaterialHandle,System.Numerics.Matrix4x4,System.UInt32,System.Boolean)"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Post-processing",
+      "name": "EffectComposer / RenderPass / ShaderPass",
+      "engine": "RenderAuthoringComposer.Forward / ComputePair",
+      "difference": "同名 composer や pass wrapper は無い。構成 callback 内で入出力と資源を明示する。例は登録済み scene/view を必要とする。",
+      "example": "using Engine.Rendering.Vulkan;\nstatic RenderForwardOutputs AddForward(RenderAuthoringComposer composer)\n{\n    return composer.Forward(\"geometry\", \"world\", \"view\");\n}\n_ = (System.Func<RenderAuthoringComposer, RenderForwardOutputs>)AddForward;",
+      "refs": [
+        "T:Engine.Rendering.Vulkan.RenderAuthoringComposer",
+        "M:Engine.Rendering.Vulkan.RenderAuthoringComposer.Forward(System.String,System.String,System.String)",
+        "M:Engine.Rendering.Vulkan.RenderAuthoringComposer.ComputePair(System.String,Engine.Rendering.Vulkan.RenderShaderDefinition,Engine.Rendering.Vulkan.RenderComputeOutputBinding,Engine.Rendering.Vulkan.RenderComputeOutputBinding,Engine.Rendering.Vulkan.RenderComputeUpdateMode)"
+      ],
+      "noEquivalent": true
+    },
+    {
+      "category": "Post-processing",
+      "name": "UnrealBloomPass",
+      "engine": "RenderPipelineSettings.Bloom",
+      "difference": "同じ実装では無い。既定は Bloom=false、threshold=1、intensity=0.2。",
+      "example": "using Engine.Rendering;\nvar settings = new RenderPipelineSettings(Bloom: true, BloomThreshold: 1f, BloomIntensity: 0.2f);",
+      "refs": [
+        "T:Engine.Rendering.RenderPipelineSettings",
+        "P:Engine.Rendering.RenderPipelineSettings.Bloom"
+      ],
+      "noEquivalent": true
+    },
+    {
+      "category": "Post-processing",
+      "name": "OutputPass",
+      "engine": "RenderAuthoringComposer.SetToneMap",
+      "difference": "同名 pass は無い。構成 callback 内で tone map と露出を明示する。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nstatic void ConfigureOutput(RenderAuthoringComposer composer)\n{\n    composer.SetToneMap(ToneMapOperator.AcesFilmic, 1f);\n}\n_ = (System.Action<RenderAuthoringComposer>)ConfigureOutput;",
+      "refs": [
+        "T:Engine.Rendering.Vulkan.RenderAuthoringComposer",
+        "M:Engine.Rendering.Vulkan.RenderAuthoringComposer.SetToneMap(Engine.Rendering.ToneMapOperator,System.Single)",
+        "F:Engine.Rendering.ToneMapOperator.AcesFilmic"
+      ],
+      "noEquivalent": true
+    },
+    {
+      "category": "Tone and color",
+      "name": "toneMapping ACES / Reinhard",
+      "engine": "ToneMapOperator",
+      "difference": "operator は明示選択する。Three.js の曲線との画素一致を保証しない。",
+      "example": "using Engine.Rendering;\nvar aces = ToneMapOperator.AcesFilmic;\nvar reinhard = ToneMapOperator.Reinhard;\n_ = aces; _ = reinhard;",
+      "refs": [
+        "T:Engine.Rendering.ToneMapOperator",
+        "F:Engine.Rendering.ToneMapOperator.AcesFilmic",
+        "F:Engine.Rendering.ToneMapOperator.Reinhard"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Tone and color",
+      "name": "toneMappingExposure",
+      "engine": "RenderPipelineSettings.Exposure",
+      "difference": "既定 1。RenderAuthoringComposer.SetToneMap で明示した露出はこの設定とは別。",
+      "example": "using Engine.Rendering;\nvar settings = new RenderPipelineSettings(Exposure: 1.2f);",
+      "refs": [
+        "T:Engine.Rendering.RenderPipelineSettings",
+        "P:Engine.Rendering.RenderPipelineSettings.Exposure"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Tone and color",
+      "name": "outputColorSpace / SRGBColorSpace",
+      "engine": "ShaderGraphBuilder.LinearToSrgb",
+      "difference": "同名の renderer 設定は無い。線形色と変換を明示し、出力経路の色空間を確認する。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar graph = new ShaderGraphBuilder();\nvar linear = graph.Constant(new Vector3(0.2f), ShaderSemantic.LinearColor);\nvar srgb = graph.LinearToSrgb(linear);",
+      "refs": [
+        "T:Engine.Rendering.ShaderGraphBuilder",
+        "M:Engine.Rendering.ShaderGraphBuilder.LinearToSrgb(Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3},Engine.Rendering.ShaderSourceSpan)",
+        "F:Engine.Rendering.ShaderSemantic.LinearColor"
+      ],
+      "noEquivalent": true
+    },
+    {
+      "category": "Shader",
+      "name": "ShaderMaterial / RawShaderMaterial uniform / varying",
+      "engine": "ShaderGraphBuilder.Uniform / Input / ShaderExpressionCompiler",
+      "difference": "GLSL をそのまま受けない。型付き入力・uniform と式を明示し、値・resource は使用先で別途 binding する。",
+      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar expressions = new ShaderExpressionCompiler(graph);\nexpressions.Bind(\"uv\", graph.Input<ShaderFloat2>(\"uv\"));\nexpressions.Bind(\"time\", graph.Uniform<ShaderFloat>(\"time\"));\nvar color = expressions.Compile<ShaderFloat4>(\"float4(uv.x, uv.y, time, 1.0)\");\nvar program = graph.Build(\"colorMain\", color);",
+      "refs": [
+        "T:Engine.Rendering.ShaderGraphBuilder",
+        "M:Engine.Rendering.ShaderGraphBuilder.Input``1(System.String,Engine.Rendering.ShaderSemantic,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
+        "M:Engine.Rendering.ShaderGraphBuilder.Uniform``1(System.String,Engine.Rendering.ShaderSemantic,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
+        "M:Engine.Rendering.ShaderGraphBuilder.Build(System.String,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ShaderStage)",
+        "T:Engine.Rendering.ShaderExpressionCompiler",
+        "M:Engine.Rendering.ShaderExpressionCompiler.Bind``1(System.String,Engine.Rendering.ShaderExpr{``0})",
+        "M:Engine.Rendering.ShaderExpressionCompiler.Compile``1(System.String,System.String)",
+        "T:Engine.Rendering.ShaderFloat",
+        "T:Engine.Rendering.ShaderFloat2",
+        "T:Engine.Rendering.ShaderFloat4"
+      ],
+      "noEquivalent": true
+    },
+    {
+      "category": "Shader",
+      "name": "onBeforeCompile",
+      "engine": "ShaderExpressionCompiler",
+      "difference": "ソース文字列を横取りする同等 hook は無い。候補 graph を構築し、失敗時は旧候補を保持する。",
+      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar expressions = new ShaderExpressionCompiler(graph);\nvar value = expressions.Compile<ShaderFloat>(\"1.0 + 0.5\");",
+      "refs": [
+        "T:Engine.Rendering.ShaderGraphBuilder",
+        "T:Engine.Rendering.ShaderExpressionCompiler",
+        "M:Engine.Rendering.ShaderExpressionCompiler.Compile``1(System.String,System.String)"
+      ],
+      "noEquivalent": true
+    },
+    {
+      "category": "Shader",
+      "name": "clock.getElapsedTime()",
+      "engine": "ShaderGraphBuilder.Uniform",
+      "difference": "経過秒をゲームから明示供給する。型付き uniform 宣言だけでは値は更新されない。",
+      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar time = graph.Uniform<ShaderFloat>(\"time\");",
+      "refs": [
+        "T:Engine.Rendering.ShaderGraphBuilder",
+        "M:Engine.Rendering.ShaderGraphBuilder.Uniform``1(System.String,Engine.Rendering.ShaderSemantic,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Shader",
+      "name": "renderer size",
+      "engine": "RenderPipelineSettings.OutputWidth / OutputHeight",
+      "difference": "render 解像度と output 解像度は別々。既定は各 256。",
+      "example": "using Engine.Rendering;\nvar settings = new RenderPipelineSettings();\nint width = settings.OutputWidth, height = settings.OutputHeight;",
+      "refs": [
+        "T:Engine.Rendering.RenderPipelineSettings",
+        "P:Engine.Rendering.RenderPipelineSettings.OutputWidth",
+        "P:Engine.Rendering.RenderPipelineSettings.OutputHeight"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Time and loop",
+      "name": "requestAnimationFrame / renderer.setAnimationLoop / Clock",
+      "engine": "GameHost.Advance / Tick",
+      "difference": "ブラウザー callback の同等物は無い。host が時刻と入力を渡し fixed step を管理する。呼出しには初期化済み host が必要。",
+      "example": "using Engine.Gameplay;\nstatic long Advance(GameHost host, long timestamp, InputActionSnapshot input)\n{\n    host.Advance(timestamp, input);\n    return host.Tick;\n}\n_ = (System.Func<GameHost, long, InputActionSnapshot, long>)Advance;",
+      "refs": [
+        "T:Engine.Gameplay.GameHost",
+        "M:Engine.Gameplay.GameHost.Advance(System.Int64,Engine.Gameplay.InputActionSnapshot,System.Collections.Generic.IEnumerable{Engine.Gameplay.PointerSample},System.Int32,System.Int32,System.Boolean)",
+        "P:Engine.Gameplay.GameHost.Tick"
+      ],
+      "noEquivalent": true
+    },
+    {
+      "category": "Background and fog",
+      "name": "scene.background / Sky",
+      "engine": "AtmosphereSkyAuthoring.Build",
+      "difference": "同名の背景設定ではない。大気 pass を構成 callback で入出力に接続する。完全な実行例は examples/outdoor-sky-fog。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nstatic RenderColor AddSky(RenderAuthoringComposer composer, IRenderScreenOutputs view, RenderColor color, AtmosphereSky sky)\n{\n    return AtmosphereSkyAuthoring.Build(composer, view, color, \"sky\", sky).Output;\n}\n_ = (System.Func<RenderAuthoringComposer, IRenderScreenOutputs, RenderColor, AtmosphereSky, RenderColor>)AddSky;",
+      "refs": [
+        "T:Engine.Rendering.Vulkan.AtmosphereSkyAuthoring",
+        "M:Engine.Rendering.Vulkan.AtmosphereSkyAuthoring.Build(Engine.Rendering.Vulkan.RenderAuthoringComposer,Engine.Rendering.Vulkan.IRenderScreenOutputs,Engine.Rendering.Vulkan.RenderColor,System.String,Engine.Rendering.AtmosphereSky,Engine.Rendering.AtmosphereSolarDiscSettings)",
+        "T:Engine.Rendering.AtmosphereSky"
+      ],
+      "noEquivalent": true
+    },
+    {
+      "category": "Background and fog",
+      "name": "Fog / FogExp2",
+      "engine": "VolumeFogAuthoring.Build",
+      "difference": "同一の線形 fog / FogExp2 の式ではない。volume medium と距離を明示する。完全な例は examples/outdoor-sky-fog。",
+      "example": "using Engine.Rendering.Vulkan;\nstatic RenderColor AddFog(RenderAuthoringComposer composer, IRenderScreenOutputs view, RenderColor input)\n{\n    var options = new VolumeFogOptions { Steps = 8, MaxDistance = 32f, Extinction = 0.012f };\n    return VolumeFogAuthoring.Build(composer, view, input, \"fog\", options).Output;\n}\n_ = (System.Func<RenderAuthoringComposer, IRenderScreenOutputs, RenderColor, RenderColor>)AddFog;",
+      "refs": [
+        "T:Engine.Rendering.Vulkan.VolumeFogAuthoring",
+        "M:Engine.Rendering.Vulkan.VolumeFogAuthoring.Build(Engine.Rendering.Vulkan.RenderAuthoringComposer,Engine.Rendering.Vulkan.IRenderScreenOutputs,System.String,Engine.Rendering.Vulkan.VolumeFogOptions,Engine.Rendering.Vulkan.VolumeFogMediumBuilder)",
+        "T:Engine.Rendering.Vulkan.VolumeFogOptions",
+        "T:Engine.Rendering.Vulkan.RenderColor",
+        "T:Engine.Rendering.Vulkan.RenderAuthoringComposer",
+        "T:Engine.Rendering.Vulkan.IRenderScreenOutputs"
+      ],
+      "noEquivalent": true
+    }
+  ]
+}

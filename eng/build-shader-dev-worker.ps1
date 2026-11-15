@@ -58,9 +58,9 @@ $taskArguments = @('/nologo','/std:c++17','/O2','/EHsc','/MD','/W4','/WX','/wd49
     ('/OUT:' + (Join-Path $taskCandidate 'slang-worker.exe')),('/IMPLIB:' + (Join-Path $taskCandidate 'slang-worker.lib')),
     ('/LIBPATH:' + (Join-Path $taskMsvc.FullName 'lib/x64')),
     ('/LIBPATH:' + (Join-Path $taskSdkLibraries 'ucrt/x64')),('/LIBPATH:' + (Join-Path $taskSdkLibraries 'um/x64')))
-$taskOriginalPath = $env:PATH
-try { $env:PATH = (Split-Path $taskCl -Parent) + ';' + $taskOriginalPath; & $taskCl @taskArguments }
-finally { $env:PATH = $taskOriginalPath; foreach ($taskHeader in $taskHeaderLocks) { $taskHeader.Dispose() } }
+Push-Location -LiteralPath (Split-Path $taskCl -Parent)
+try { & $taskCl @taskArguments }
+finally { Pop-Location; foreach ($taskHeader in $taskHeaderLocks) { $taskHeader.Dispose() } }
 if ($LASTEXITCODE -ne 0) { throw 'Native Slang bridge compilation failed.' }
 $taskCandidateDll = Join-Path $taskCandidate 'slang-worker.exe'
 # Publish only a successful executable. A locked in-use accepted DLL causes a clear failure and stays intact.

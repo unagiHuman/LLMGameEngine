@@ -4,16 +4,48 @@ param([Parameter(ParameterSetName='Type')][string]$Type,
     [Parameter(ParameterSetName='Type')][string]$Member,
     [Parameter(Mandatory,ParameterSetName='Category')][string]$Category,
     [Parameter(Mandatory,ParameterSetName='Code')][string]$Code,
+    [Parameter(Mandatory,ParameterSetName='ThreeJs')][string]$ThreeJs,
     [switch]$Regex,
     [ValidateRange(1,100)][int]$Limit=4,[ValidateRange(1,500)][int]$MaxMembers=40,[switch]$Json)
 $ErrorActionPreference='Stop'
-if(-not($Type -or $Member -or $Category -or $Code)){throw 'API_FIND_QUERY: specify -Type, -Member, -Category or -Code.'}
+if(-not($Type -or $Member -or $Category -or $Code -or $ThreeJs)){throw 'API_FIND_QUERY: specify -Type, -Member, -Category, -Code or -ThreeJs.'}
 $typePattern=$null;$memberPattern=$null
 if($Regex){
     try{
         if($Type){$typePattern=[regex]::new($Type,'IgnoreCase',[TimeSpan]::FromMilliseconds(100))}
         if($Member){$memberPattern=[regex]::new($Member,'IgnoreCase',[TimeSpan]::FromMilliseconds(100))}
     }catch{throw 'API_FIND_PATTERN: invalid regex; use a literal query without -Regex.'}
+}
+$mapPath=Join-Path $PSScriptRoot 'docs/api-search/threejs-map.json'
+function Find-ThreeJsRows([string]$query,[bool]$useRegex=$false){
+    if(-not (Test-Path -LiteralPath $mapPath)){return}
+    $map=Get-Content -Raw -LiteralPath $mapPath | ConvertFrom-Json
+    if($map.schemaVersion -ne 1 -or -not $map.rows){throw [IO.InvalidDataException]::new('Invalid Three.js mapping index.')}
+    $pattern=$null
+    if($useRegex){try{$pattern=[regex]::new($query,'IgnoreCase',[TimeSpan]::FromMilliseconds(100))}catch{throw 'API_FIND_PATTERN: invalid regex; use a literal query without -Regex.'}}
+    for($i=0;$i -lt $map.rows.Count;$i++){
+        $row=$map.rows[$i]
+        if($(if($pattern){$pattern.IsMatch($row.name)}else{$row.name.IndexOf($query,[StringComparison]::OrdinalIgnoreCase) -ge 0})){
+            [pscustomobject]@{row=$row;path=('docs/threejs-map.md#example-'+($i+1))}
+        }
+    }
+}
+if($ThreeJs){
+    $mapped=@(Find-ThreeJsRows $ThreeJs ([bool]$Regex))
+    if(-not $mapped){
+        $empty=[ordered]@{code='API_FIND_EMPTY';query=$ThreeJs;matchedTypes=0;suggestions=@();hint='No mapping row matched. Try a shorter Three.js name or search actual SDK types with -Type.'}
+        if($Json){$empty | ConvertTo-Json -Depth 4}else{Write-Output ('API_FIND_EMPTY: no match. '+$empty.hint)}
+        exit 1
+    }
+    $result=@(foreach($match in $mapped | Select-Object -First $Limit){
+        $row=$match.row
+        [ordered]@{type=$row.name;category=$row.category;assemblies=@();members=@([ordered]@{kind='mapping';signature=$row.engine;summary=$row.difference});totalMembers=1;truncatedMembers=$false;examples=@($match.path);diagnostics=@();notes=@($row.difference);engine=$row.engine;difference=$row.difference;examplePath=$match.path;noEquivalent=$row.noEquivalent}
+    })
+    $hint='Use -Limit to show more mapping rows; search the actual engine entry with -Type.'
+    if($Json){[ordered]@{matchedTypes=$mapped.Count;shownTypes=$result.Count;truncatedTypes=($mapped.Count -gt $Limit);hint=$hint;types=$result} | ConvertTo-Json -Depth 8;return}
+    foreach($item in $result){Write-Output ($item.type+' ['+$item.category+']');Write-Output ('  Engine: '+$item.engine);Write-Output ('  Difference: '+$item.difference);Write-Output ('  Example: '+$item.examplePath)}
+    if($mapped.Count -gt $Limit){Write-Output ('Rows shown '+$result.Count+'/'+$mapped.Count+'; '+$hint)}
+    return
 }
 $lookupPath=Join-Path $PSScriptRoot 'docs/api-search/lookup.json'
 $allTypeNames=$null
@@ -88,6 +120,11 @@ if(-not $groups){
     })
     $suggestions=@($candidates | Sort-Object distance,fullName | Select-Object -First 8 -ExpandProperty fullName)
     $empty=[ordered]@{code='API_FIND_EMPTY';query=$query;matchedTypes=0;suggestions=$suggestions;hint='Use a suggested full name, -Type with -Member, or category: Scene, Camera, Input, UI / Text, Physics, Save / Inspect, Capture / Renderer, Templates.'}
+    $mapQuery=if($Member){$Member}else{$Type}
+    if($mapQuery -and -not $Regex -and @(Find-ThreeJsRows $mapQuery).Count){
+        $escaped=$mapQuery.Replace("'","''")
+        $empty.hint += " Three.js mapping: -ThreeJs '$escaped'."
+    }
     if($Json){$empty | ConvertTo-Json -Depth 4;exit 1}
     Write-Output ('API_FIND_EMPTY: no match. '+$empty.hint)
     foreach($name in $suggestions){Write-Output ('  Candidate: '+$name)}
