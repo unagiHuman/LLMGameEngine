@@ -86,7 +86,7 @@ public sealed class RepositoryIndex
     public string ProfilePath { get; set; } = "";
     public string ProfileHash { get; set; } = "";
     public RepositoryProfile Profile { get; set; } = new();
-    public string SdkVersion { get; set; } = "10.0.401";
+    public string SdkVersion { get; set; } = "10.0.403";
     public string RoslynVersion { get; set; } = "5.9.0.0";
     public RepositoryFile[] Files { get; set; } = [];
     public RepositoryTrigram[] Trigrams { get; set; } = [];

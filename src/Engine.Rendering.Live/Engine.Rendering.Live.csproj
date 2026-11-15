@@ -15,7 +15,7 @@
   </ItemGroup>
   <Target Name="RejectUnsupportedBuild" BeforeTargets="PrepareForBuild">
     <Error Condition="'$(PublishAot)' == 'true'" Text="Engine.Rendering.Live requires CoreCLR. Shipping uses cooked products without the live compiler." />
-    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.401'" Text="Use fixed SDK 10.0.401 with bundled Roslyn." />
+    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.403'" Text="Use fixed SDK 10.0.403 with bundled Roslyn." />
   </Target>
   <!-- 通常SourceのCoreCLR用lock。NativeAOT・開発用・明示指定のlockは維持する。 -->
   <PropertyGroup>

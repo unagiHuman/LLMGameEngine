@@ -40,11 +40,11 @@ function Resolve-BinarySdkDotnet {
                 continue
             }
             $remaining=[int][Math]::Max(0,30000-$clock.ElapsedMilliseconds)
-            if($process.ExitCode -eq 0 -and $stdout.Wait($remaining) -and $stdout.Result.Trim() -ceq '10.0.401'){return $hostPath}
+            if($process.ExitCode -eq 0 -and $stdout.Wait($remaining) -and $stdout.Result.Trim() -ceq '10.0.403'){return $hostPath}
         }catch{
             # A missing, incompatible or unavailable host does not prevent trying the next candidate.
         }finally{$process.Dispose()}
     }
-    if($PSBoundParameters.ContainsKey('ExplicitPath')){throw 'DISTRIBUTION_DOTNET_INVALID: -Dotnet must identify a working .NET SDK 10.0.401 host.'}
-    throw 'No .NET SDK 10.0.401 host found. Install .NET SDK 10.0.401 or pass -Dotnet <dotnet.exe>.'
+    if($PSBoundParameters.ContainsKey('ExplicitPath')){throw 'DISTRIBUTION_DOTNET_INVALID: -Dotnet must identify a working .NET SDK 10.0.403 host.'}
+    throw 'No .NET SDK 10.0.403 host found. Install .NET SDK 10.0.403 or pass -Dotnet <dotnet.exe>.'
 }

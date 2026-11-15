@@ -21,7 +21,7 @@ internal static class RepositorySemantics
         if (index.Profile.Projects.Select(p => p.Id).Distinct(StringComparer.Ordinal).Count() != index.Profile.Projects.Length ||
             index.Profile.Projects.Select(p => p.AssemblyName).Distinct(StringComparer.Ordinal).Count() != index.Profile.Projects.Length) throw new RepositoryException("INDEXER_PROJECT");
         string runtimeDirectory = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
-        string referenceRoot = Path.GetFullPath(Path.Combine(runtimeDirectory, "..", "..", "..", "packs", "Microsoft.NETCore.App.Ref", "10.0.12", "ref", "net10.0"));
+        string referenceRoot = Path.GetFullPath(Path.Combine(runtimeDirectory, "..", "..", "..", "packs", "Microsoft.NETCore.App.Ref", "10.0.14", "ref", "net10.0"));
         if (!Directory.Exists(referenceRoot)) throw new RepositoryException("INDEXER_REFERENCE_PACK");
         string[] referencePaths = Directory.GetFiles(referenceRoot, "*.dll").OrderBy(Path.GetFileName, StringComparer.Ordinal).ToArray();
         var referenceFacts = referencePaths.Select(path => new RepositoryReferenceFile(Path.GetFileName(path), RepositoryFiles.Hash(File.ReadAllBytes(path)))).ToArray();

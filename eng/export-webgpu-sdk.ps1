@@ -51,13 +51,13 @@ $taskSourceManifest|ConvertTo-Json -Depth 4|Set-Content -LiteralPath (Join-Path 
 @'
 # Browser SDK — initial GravityGate profile
 Engine.Core, Engine.Gameplay and Engine.Gameplay.Browser.Runtime are supplied as IL DLLs. Edit the generated game's GravityGateModule.cs and Content. The game's BrowserExports.cs owns C ABI glue; sources/ is an AI reference snapshot and is never compiled.
-Requires .NET SDK10.0.401, PowerShell7, Node and Emscripten3.1.56 (provide -EmsdkRoot). LLVM compiler packages are pinned in packages/; no engine source or Slang is needed for the fixed shader profile.
+Requires .NET SDK10.0.403, PowerShell7, Node and Emscripten3.1.56 (provide -EmsdkRoot). LLVM compiler packages are pinned in packages/; no engine source or Slang is needed for the fixed shader profile.
 Run: pwsh -File ./new-game.ps1 -Path ../MyBrowserGame
 Then: pwsh -File ./build-game.ps1 -Project ../MyBrowserGame -EmsdkRoot <fixed-emsdk>
 Preview the resulting site: node ./preview.cjs <site-directory>
 NativeAOT-LLVM is experimental. Advanced rendering, arbitrary game profiles and shader authoring in this SDK are not implemented. Use the Windows SDK for ordinary Console/Vulkan development.
 '@|Set-Content -LiteralPath (Join-Path $taskStage 'README.md') -Encoding utf8NoBOM
 $taskFiles=@(Get-ChildItem -LiteralPath $taskStage -File -Recurse|Where-Object{-not$_.FullName.StartsWith((Join-Path $taskStage 'sources')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)}|Sort-Object FullName|ForEach-Object{[ordered]@{path=[IO.Path]::GetRelativePath($taskStage,$_.FullName).Replace('\','/');bytes=$_.Length;sha256=(Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}})
-[ordered]@{schemaVersion=1;profile='gravity-gate-webgpu-v1';runtime='NativeAOT-LLVM';sdkVersion='10.0.401';experimental=$true;sourceRevision=(& git -c ('safe.directory='+$taskRoot.Replace('\','/')) rev-parse HEAD);files=$taskFiles}|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $taskStage 'browser-sdk.json') -Encoding utf8NoBOM
+[ordered]@{schemaVersion=1;profile='gravity-gate-webgpu-v1';runtime='NativeAOT-LLVM';sdkVersion='10.0.403';experimental=$true;sourceRevision=(& git -c ('safe.directory='+$taskRoot.Replace('\','/')) rev-parse HEAD);files=$taskFiles}|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $taskStage 'browser-sdk.json') -Encoding utf8NoBOM
 New-Item -ItemType Directory -Path (Split-Path $taskOutput -Parent) -Force|Out-Null;Move-Item -LiteralPath $taskStage -Destination $taskOutput
 Write-Output ('Browser binary SDK: '+$taskOutput)

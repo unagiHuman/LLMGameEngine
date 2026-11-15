@@ -1,3 +1,5 @@
+2026-11-15：[.NET 10.0.14 更新](plans/engine-dotnet-10.0.14-progress.md)。隔離 SDK・新規ゲーム2本の実 GPU と foundation を確認。統合・公開結果は専用報告を参照。
+
 2026-11-15：[開発 session 修正](plans/engine-dev-session-fixes-progress.md)。予約フォルダ通知、Shader 同時交換、候補 crash 診断と文書を修正し、実 GPU・cold-restart・製品を代表確認。統合・公開結果は専用報告、作者 Shader の製品 Cook と長期性能は未対応・未受理。
 
 2026-11-14：[開発用 Shader Reload 区切り3](plans/engine-dev-shader-reload-progress.md#2026-11-14-区切り3)。限定された資源寸法変更の私有検査・一括交換とHistory reset、非有限native定数の診断、実窓計測・画像・20交換を確認。一般のnative式と対象外の資源形状は継続、正式受入・統合・公開なし。

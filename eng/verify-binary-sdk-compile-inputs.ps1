@@ -28,9 +28,9 @@ if($BuildLogsRoot){
 foreach($taskLog in $BinaryLogs){$null=$taskPaths.Add([IO.Path]::GetFullPath($taskLog,$taskRoot))}
 if($taskPaths.Count -eq 0){throw 'No build binlogs were supplied.'}
 foreach($taskLog in $taskPaths){if(-not [IO.File]::Exists($taskLog)){throw ('Build binlog is missing: '+$taskLog)}}
-$taskSdkDirectory=Join-Path ([IO.Path]::GetDirectoryName($Dotnet)) 'sdk/10.0.401'
+$taskSdkDirectory=Join-Path ([IO.Path]::GetDirectoryName($Dotnet)) 'sdk/10.0.403'
 foreach($taskAssembly in @('Microsoft.Build.dll','Microsoft.Build.Framework.dll')){
-    if(-not [IO.File]::Exists((Join-Path $taskSdkDirectory $taskAssembly))){throw 'The fixed SDK 10.0.401 replay assemblies are required next to Dotnet.'}
+    if(-not [IO.File]::Exists((Join-Path $taskSdkDirectory $taskAssembly))){throw 'The fixed SDK 10.0.403 replay assemblies are required next to Dotnet.'}
 }
 $taskReaderTools=@('Microsoft.Build.dll','Microsoft.Build.Framework.dll') | ForEach-Object {[ordered]@{path=(Join-Path $taskSdkDirectory $_);sha256=(Get-FileHash -LiteralPath (Join-Path $taskSdkDirectory $_) -Algorithm SHA256).Hash.ToLowerInvariant()}}
 $null=[IO.Directory]::CreateDirectory($OutputDirectory)
@@ -249,6 +249,6 @@ try{
 }catch{$taskFailure=$_.Exception.ToString()}
 finally{
     $taskFailed=@($taskLogs | Where-Object status -CNE 'passed').Count
-    Write-EngineBuildReceipt (Join-Path $OutputDirectory 'report.json') ([pscustomobject][ordered]@{schema=1;status=$(if($taskFailure -or $taskFailed -or $taskLogs.Count -ne $taskPaths.Count){'failed'}else{'passed'});noGameBuild=$true;actualGameBuildCalls=0;reader='SDK 10.0.401 BinaryLogReplayEventSource';readerTools=$taskReaderTools;sdkDirectory=$taskSdkDirectory;sdkRoot=$SdkRoot;engineSourceRoots=$EngineSourceRoots;inputBinlogs=$taskPaths.Count;completedBinlogs=$taskLogs.Count;checks=$taskChecks.ToArray();logs=$taskLogs.ToArray();failure=$taskFailure;scope='Existing fresh game Build/Publish binlogs only; actual Csc Sources/References and executed project/native task graph. Current project XML is supplementary and identified by its read-time hash. No game Build, Restore, Publish or Runner executed; no command or environment values retained.'})
+    Write-EngineBuildReceipt (Join-Path $OutputDirectory 'report.json') ([pscustomobject][ordered]@{schema=1;status=$(if($taskFailure -or $taskFailed -or $taskLogs.Count -ne $taskPaths.Count){'failed'}else{'passed'});noGameBuild=$true;actualGameBuildCalls=0;reader='SDK 10.0.403 BinaryLogReplayEventSource';readerTools=$taskReaderTools;sdkDirectory=$taskSdkDirectory;sdkRoot=$SdkRoot;engineSourceRoots=$EngineSourceRoots;inputBinlogs=$taskPaths.Count;completedBinlogs=$taskLogs.Count;checks=$taskChecks.ToArray();logs=$taskLogs.ToArray();failure=$taskFailure;scope='Existing fresh game Build/Publish binlogs only; actual Csc Sources/References and executed project/native task graph. Current project XML is supplementary and identified by its read-time hash. No game Build, Restore, Publish or Runner executed; no command or environment values retained.'})
 }
 if($taskFailure -or @($taskLogs | Where-Object status -CNE 'passed').Count -or $taskLogs.Count -ne $taskPaths.Count){throw ('Binary SDK Compile input verification failed. See '+(Join-Path $OutputDirectory 'report.json'))}

@@ -52,7 +52,7 @@ function Confirm-P6Identity([string]$Name,$Report,[string]$CommandName,[string]$
     $taskExpectedHost=[IO.Path]::GetFullPath($taskCommand[0].executable)
     if($null-ne$Report.buildIdentity){
         $taskIdentity=$Report.buildIdentity
-        Confirm-P6 ($Name+'-runtime-and-host') ($taskIdentity.runtime-ceq$Mode-and$taskIdentity.architecture-ceq'X64'-and$taskIdentity.framework-ceq'.NET 10.0.12'-and$taskIdentity.processId-eq$Report.processId-and[string]::Equals($taskIdentity.hostPath,$taskExpectedHost,[StringComparison]::OrdinalIgnoreCase)-and$taskIdentity.hostSha256-ceq$taskCommand[0].executableSha256) $taskIdentity
+        Confirm-P6 ($Name+'-runtime-and-host') ($taskIdentity.runtime-ceq$Mode-and$taskIdentity.architecture-ceq'X64'-and$taskIdentity.framework-ceq'.NET 10.0.14'-and$taskIdentity.processId-eq$Report.processId-and[string]::Equals($taskIdentity.hostPath,$taskExpectedHost,[StringComparison]::OrdinalIgnoreCase)-and$taskIdentity.hostSha256-ceq$taskCommand[0].executableSha256) $taskIdentity
         [string[]]$taskExpectedNames=@(Get-ChildItem -LiteralPath $BuildDirectory -File|Where-Object{$_.Extension-in@('.exe','.dll','.json')}|ForEach-Object{$_.Name})
         [Array]::Sort($taskExpectedNames,[StringComparer]::Ordinal)
         $taskActualNames=@($taskIdentity.applicationFiles|ForEach-Object{$_.path})
@@ -62,7 +62,7 @@ function Confirm-P6Identity([string]$Name,$Report,[string]$CommandName,[string]$
         $taskActualBuildHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($taskUtf8.GetBytes($taskActualBuildText))).ToLowerInvariant()
         Confirm-P6 ($Name+'-build-hash') ($taskIdentity.buildHash-ceq$taskActualBuildHash) $taskActualBuildHash
     }else{
-        Confirm-P6 ($Name+'-runtime-and-host') ($Report.mode-ceq$Mode-and$Report.architecture-ceq'X64'-and$Report.runtimeVersion-ceq'10.0.12'-and$Report.runtimeIdentifier-ceq'win-x64'-and[string]::Equals($Report.runtimeHostPath,$taskExpectedHost,[StringComparison]::OrdinalIgnoreCase)-and$Report.runtimeHostSha256-ceq$taskCommand[0].executableSha256) @{mode=$Report.mode;runtime=$Report.runtimeVersion;host=$Report.runtimeHostPath;hostSha256=$Report.runtimeHostSha256}
+        Confirm-P6 ($Name+'-runtime-and-host') ($Report.mode-ceq$Mode-and$Report.architecture-ceq'X64'-and$Report.runtimeVersion-ceq'10.0.14'-and$Report.runtimeIdentifier-ceq'win-x64'-and[string]::Equals($Report.runtimeHostPath,$taskExpectedHost,[StringComparison]::OrdinalIgnoreCase)-and$Report.runtimeHostSha256-ceq$taskCommand[0].executableSha256) @{mode=$Report.mode;runtime=$Report.runtimeVersion;host=$Report.runtimeHostPath;hostSha256=$Report.runtimeHostSha256}
         [string[]]$taskExpectedNames=$(if($Mode-ceq'CoreCLR'){@('Engine.Rendering.ForwardProbe.dll','Engine.Rendering.Vulkan.dll','Engine.Rendering.dll','Silk.NET.Core.dll','Silk.NET.Vulkan.dll')}else{@($Application+'.exe')})
         [Array]::Sort($taskExpectedNames,[StringComparer]::Ordinal)
         $taskActualNames=@($Report.buildFiles|ForEach-Object{$_.name})

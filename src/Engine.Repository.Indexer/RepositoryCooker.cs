@@ -13,7 +13,7 @@ public static class RepositoryCooker
     public static RepositoryIndex Cook(string root, string profilePath, string? declaredRevision = null)
     {
         string? sdk = typeof(RepositoryCooker).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().SingleOrDefault(a => a.Key == "CompilerSdkVersion")?.Value;
-        if (!RuntimeFeature.IsDynamicCodeSupported || sdk != "10.0.401" || typeof(CSharpCompilation).Assembly.GetName().Version?.ToString() != "5.9.0.0") throw new RepositoryException("INDEXER_TOOLCHAIN");
+        if (!RuntimeFeature.IsDynamicCodeSupported || sdk != "10.0.403" || typeof(CSharpCompilation).Assembly.GetName().Version?.ToString() != "5.9.0.0") throw new RepositoryException("INDEXER_TOOLCHAIN");
         profilePath = RepositoryFiles.Relative(profilePath); var profile = RepositoryFiles.LoadProfile(root, profilePath);
         var files = RepositoryFiles.Snapshot(root, profile);
         if (!files.Any(f => f.Path == profilePath)) throw new RepositoryException("INDEXER_PROFILE_OUTSIDE_SCOPE", profilePath);

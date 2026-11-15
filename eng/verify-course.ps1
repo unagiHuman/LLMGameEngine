@@ -58,7 +58,7 @@ try {
         $taskSuite = $taskJson | ConvertFrom-Json
         Confirm-CourseCheck ($taskId+'-suite-status') ($taskSuite.schemaVersion -eq 1 -and $taskSuite.event -ceq 'engine.course.scenario' -and
             $taskSuite.suiteVersion -ceq 'w11-course-scenario-v1' -and $taskSuite.status -ceq 'passed' -and $taskSuite.mode -ceq $taskMode -and
-            $taskSuite.architecture -ceq 'X64' -and $taskSuite.runtimeIdentifier -ceq 'win-x64' -and $taskSuite.runtimeVersion -ceq '10.0.12' -and
+            $taskSuite.architecture -ceq 'X64' -and $taskSuite.runtimeIdentifier -ceq 'win-x64' -and $taskSuite.runtimeVersion -ceq '10.0.14' -and
             $taskSuite.numericContract -ceq 'fix64-q32.32-rne-checked-v1-prototype' -and $taskSuite.ruleContract -ceq 'kinematic-course-v1' -and
             $taskSuite.manifestSha256 -ceq (Get-CourseHash $taskManifest) -and $taskSuite.failedCases -eq 0 -and
             $taskSuite.sourceSha256 -ceq (Get-CourseHash (Join-Path $taskRoot 'tests/course/course.jsonc')) -and
@@ -147,7 +147,7 @@ try {
             $taskProbe=$taskJson | ConvertFrom-Json
             Confirm-CourseCheck ($taskId+'-real-gpu-ui-metadata') ($taskProbe.event -ceq 'engine.course.gameview.probe' -and
                 $taskProbe.suiteVersion -ceq 'w11-course-gameview-v1' -and $taskProbe.status -ceq 'passed' -and $taskProbe.mode -ceq $taskMode -and
-                $taskProbe.runtimeVersion -ceq '10.0.12' -and $taskProbe.architecture -ceq 'X64' -and $taskProbe.runtimeIdentifier -ceq 'win-x64' -and
+                $taskProbe.runtimeVersion -ceq '10.0.14' -and $taskProbe.architecture -ceq 'X64' -and $taskProbe.runtimeIdentifier -ceq 'win-x64' -and
                 $taskProbe.hiddenWindow -and $taskProbe.sourceCommit -ceq $taskRevision -and $taskProbe.paintCalls -gt 0 -and
                 $taskProbe.nativePaintDcCount -gt 0 -and $taskProbe.gdiCopiedScanlines -gt 0 -and
                 (@($taskProbe.routedCommands.id) -join ',') -ceq '201,202,203,204,205,206,207,208,209,210' -and

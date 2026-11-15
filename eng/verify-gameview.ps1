@@ -57,7 +57,7 @@ try {
             $taskProbe=$taskJson | ConvertFrom-Json
             Confirm-GameViewCheck ($taskId+'-actual-ui-cli-gpu') (
                 $taskProbe.event -eq 'engine.gameview.probe' -and $taskProbe.suiteVersion -eq 'w8-win32-gameview-v1' -and
-                $taskProbe.status -eq 'passed' -and $taskProbe.mode -eq $taskMode -and $taskProbe.runtimeVersion -eq '10.0.12' -and
+                $taskProbe.status -eq 'passed' -and $taskProbe.mode -eq $taskMode -and $taskProbe.runtimeVersion -eq '10.0.14' -and
                 $taskProbe.architecture -eq 'X64' -and $taskProbe.hiddenWindow -and $taskProbe.sourceCommit -ceq $taskRevision -and
                 $taskProbe.runtimeSuiteVersion -ceq 'w10-runtime-separation-ui-v1' -and
                 @($taskProbe.checks).Count -eq 32 -and @($taskProbe.checks | Where-Object {-not $_.passed}).Count -eq 0 -and

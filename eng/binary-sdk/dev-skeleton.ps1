@@ -173,8 +173,8 @@ function Invoke-ResidentBuild([string]$product,[bool]$hot){
     if($script:buildServer -and $script:buildServer.HasExited){$script:buildServer.Dispose();$script:buildServer=$null}
     if(-not $script:buildServer -or $script:buildServer.HasExited){
         $dotnetPath=if([IO.File]::Exists($Dotnet)){[IO.Path]::GetFullPath($Dotnet)}else{(Get-Command $Dotnet -CommandType Application -ErrorAction Stop).Source}
-        $sdkDirectory=Join-Path ([IO.Path]::GetDirectoryName($dotnetPath)) 'sdk/10.0.401'
-        if(-not [IO.File]::Exists((Join-Path $sdkDirectory 'MSBuild.dll'))){throw 'GAME_DEV_BUILD_SDK: fixed SDK 10.0.401 not found.'}
+        $sdkDirectory=Join-Path ([IO.Path]::GetDirectoryName($dotnetPath)) 'sdk/10.0.403'
+        if(-not [IO.File]::Exists((Join-Path $sdkDirectory 'MSBuild.dll'))){throw 'GAME_DEV_BUILD_SDK: fixed SDK 10.0.403 not found.'}
         $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$dotnetPath;$start.UseShellExecute=$false;$start.CreateNoWindow=$true
         $start.RedirectStandardInput=$true;$start.RedirectStandardOutput=$true
         $start.Environment['DOTNET_HOST_PATH']=$dotnetPath

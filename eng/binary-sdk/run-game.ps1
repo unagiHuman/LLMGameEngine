@@ -59,7 +59,7 @@ Write-GameRunReceipt
 if(-not $Dotnet){. (Join-Path $sdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk}
 $Dotnet=[IO.Path]::GetFullPath($Dotnet)
 Push-Location -LiteralPath $sdk
-try{if((& $Dotnet --version) -cne "10.0.401" -or $LASTEXITCODE -ne 0){throw "GAME_RUN_DOTNET: use the fixed .NET 10.0.401 host via -Dotnet <dotnet.exe>; PATH dotnet is incompatible."}}finally{Pop-Location}
+try{if((& $Dotnet --version) -cne "10.0.403" -or $LASTEXITCODE -ne 0){throw "GAME_RUN_DOTNET: use the fixed .NET 10.0.403 host via -Dotnet <dotnet.exe>; PATH dotnet is incompatible."}}finally{Pop-Location}
 $profile=$manifest.binarySdk.profileId
 $allowedKeys=@('space','enter','escape','left','up','right','down','shift','control','alt','tab')+@([char[]]'abcdefghijklmnopqrstuvwxyz0123456789' | ForEach-Object {[string]$_})
 if($Keys){

@@ -4,7 +4,7 @@
 
 ## 生成とBuild
 
-Sourceでは通常入口 `eng/engine.ps1 sdk build --output <new-sdk>` から出力する。消費側は固定.NET 10.0.401、PowerShell 7、NativeAOT時は既存MSVCを用意する。
+Sourceでは通常入口 `eng/engine.ps1 sdk build --output <new-sdk>` から出力する。消費側は固定.NET 10.0.403、PowerShell 7、NativeAOT時は既存MSVCを用意する。
 
 ```powershell
 pwsh -File ./EngineSdk/new-game.ps1 -Template scene-host -Name MyHost

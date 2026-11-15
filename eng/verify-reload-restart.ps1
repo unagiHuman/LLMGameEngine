@@ -38,7 +38,7 @@ function Read-RestartLine($Session){
 function Confirm-RestartIdentity($Session,$Reply){
     if($Reply.schemaVersion-ne1-or$Reply.sequence-ne$Session.sequence-or$Reply.processId-ne$Session.process.Id-or$Reply.codeFactor-ne$Session.factor-or
         $Reply.mode-cne$(if($Mode-ceq'coreclr'){'CoreCLR'}else{'NativeAOT'})-or$Reply.dynamicCodeUpdatePerformed-or
-        $Reply.runtimeVersion-cne'10.0.12'-or$Reply.architecture-cne'X64'-or$Reply.runtimeIdentifier-cne'win-x64'-or$Reply.runtimeHostPath-ine$Session.executable-or
+        $Reply.runtimeVersion-cne'10.0.14'-or$Reply.architecture-cne'X64'-or$Reply.runtimeIdentifier-cne'win-x64'-or$Reply.runtimeHostPath-ine$Session.executable-or
         $Reply.runtimeHostSha256-cne(Get-RestartHash $Session.executable)-or
         $Reply.stateSha256-cne(Get-RestartTextHash $Reply.canonicalState)-or$Reply.codeHash-cne$Reply.state.codeHash){throw 'Actual Runner identity/state/code binding failed.'}
     $taskExpectedFiles=$(if($Mode-ceq'coreclr'){@('Engine.Core.dll','Engine.Reload.Runner.dll','Engine.Reload.dll')}else{@('Engine.Reload.Runner.exe')})

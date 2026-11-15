@@ -11,7 +11,7 @@ $PSNativeCommandUseErrorActionPreference=$false
 if(-not $IsWindows){throw 'Lantern Trail host currently requires Windows CoreCLR.'}
 $taskRoot=Split-Path -Parent $PSScriptRoot
 if(-not $Dotnet){$Dotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'}
-if(-not(Test-Path -LiteralPath $Dotnet)){throw 'Run eng/engine.ps1 sdk setup first, or pass -Dotnet with the pinned .NET 10.0.401 host.'}
+if(-not(Test-Path -LiteralPath $Dotnet)){throw 'Run eng/engine.ps1 sdk setup first, or pass -Dotnet with the pinned .NET 10.0.403 host.'}
 if(-not $OutputDirectory){$OutputDirectory=Join-Path $taskRoot ('artifacts/lantern-trail/'+[Guid]::NewGuid().ToString('N'))}
 $OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
 if(Test-Path -LiteralPath $OutputDirectory){throw "OUTPUT_EXISTS: $OutputDirectory"}

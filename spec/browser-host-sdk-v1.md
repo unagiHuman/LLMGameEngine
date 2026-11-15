@@ -8,7 +8,7 @@
 
 manifestのglobal win-x64基準と既存profileを保ち、Browser Host profileだけに `binariesPathWasm` を加える。3つのpathすべてに公開DLLが必要。WASMを別profileへ追加するmanifestは拒否する。新しいprofile専用propsでのみbrowser-wasmを許可し、既存profileのTarget制限は維持する。旧SDK／生成gameを上書き・自動更新しない。
 
-固定 .NET10.0.401／net10.0、Windows側runtime10.0.12、LLVM10.0.0-rc.1.26357.1を同梱local NuGet feedで固定する。MSVC、Node、Emscripten3.1.56は外部工具。消費wrapperはdownloadしない。engine source snapshot `sources` は参照用であり、削除しても生成・ビルドは同じDLL契約による。gameはengine ProjectReferenceを持たない。生成した `Directory.Build.props/targets` で上位checkoutの設定も遮断する。
+固定 .NET10.0.403／net10.0、Windows側runtime10.0.14、LLVM10.0.0-rc.1.26357.1を同梱local NuGet feedで固定する。MSVC、Node、Emscripten3.1.56は外部工具。消費wrapperはdownloadしない。engine source snapshot `sources` は参照用であり、削除しても生成・ビルドは同じDLL契約による。gameはengine ProjectReferenceを持たない。生成した `Directory.Build.props/targets` で上位checkoutの設定も遮断する。
 
 ## 生成とビルド
 

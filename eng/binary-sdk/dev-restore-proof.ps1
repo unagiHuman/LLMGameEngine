@@ -84,7 +84,7 @@ function Get-DevRestoreInputStamp {
 function Get-DevRestoreRoots([string]$ObjectDirectory=(Join-Path $game 'obj')) {
     $dotnetPath=if([IO.File]::Exists($Dotnet)){[IO.Path]::GetFullPath($Dotnet)}else{(Get-Command $Dotnet -CommandType Application -ErrorAction Stop).Source}
     $toolRoot=[IO.Path]::GetDirectoryName($dotnetPath)
-    if(-not [IO.File]::Exists((Join-Path $toolRoot 'sdk/10.0.401/MSBuild.dll'))){throw 'GAME_DEV_RESTORE_PROOF_SDK'}
+    if(-not [IO.File]::Exists((Join-Path $toolRoot 'sdk/10.0.403/MSBuild.dll'))){throw 'GAME_DEV_RESTORE_PROOF_SDK'}
     $assetsPath=Join-Path $ObjectDirectory 'project.assets.json';$cachePath=Join-Path $ObjectDirectory 'project.nuget.cache'
     if((Get-Item -LiteralPath $assetsPath).Length -gt 16777216 -or (Get-Item -LiteralPath $cachePath).Length -gt 16777216){throw 'GAME_DEV_RESTORE_PROOF_OUTPUT'}
     $assets=Get-Content -LiteralPath $assetsPath -Raw|ConvertFrom-Json

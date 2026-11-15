@@ -135,7 +135,7 @@ function Get-DevelopmentBundleDefinition([string]$Root,[xml]$Xml,[string]$Mirror
     }
     if($taskSeen.Contains((Join-Path $Root 'src/Engine.Reload.CoreClr/Engine.Reload.CoreClr.csproj'))){
         $taskSdk=Get-Content -LiteralPath (Join-Path $Root 'global.json') -Raw | ConvertFrom-Json
-        if($taskSdk.sdk.version -isnot [string] -or $taskSdk.sdk.version -cne '10.0.401' -or $taskSdk.sdk.rollForward -cne 'disable'){throw 'BUILD_CACHE_UNSUPPORTED: CoreCLR bundle requires fixed SDK 10.0.401 Roslyn.'}
+        if($taskSdk.sdk.version -isnot [string] -or $taskSdk.sdk.version -cne '10.0.403' -or $taskSdk.sdk.rollForward -cne 'disable'){throw 'BUILD_CACHE_UNSUPPORTED: CoreCLR bundle requires fixed SDK 10.0.403 Roslyn.'}
     }
     $taskLockProjects=if($taskAllRefs.Count -eq 6){@('Engine.Gameplay','Engine.Gameplay.Windows','Engine.Rendering','Engine.Rendering.Vulkan','Engine.Gameplay.Development','Engine.Reload.CoreClr','Engine.Core','Engine.Reload')}else{@('Engine.Physics.Session','Engine.Rendering.Vulkan','Engine.Development','Engine.Gameplay','Engine.Reload.CoreClr','Engine.Physics','Engine.Contracts','Engine.Simulation','Engine.Core','Engine.Rendering','Engine.Reload')}
     if($taskScene){$taskLockProjects=@('Engine.Gameplay.Scene','Engine.Assets','Engine.Gameplay','Engine.Rendering.Vulkan','Engine.Core','Engine.Contracts','Engine.Simulation','Engine.Physics','Engine.Physics.Session','Engine.Rendering')}

@@ -34,7 +34,7 @@ function inventory(root,profile){
   const payload=files(root).filter(name=>!name.startsWith('sources/')&&name!=='browser-sdk.json').map(name=>{
     const bytes=fs.readFileSync(path.join(root,name));return{path:name,bytes:bytes.length,sha256:hash(bytes)};
   });
-  const manifest={schemaVersion:1,profile,runtime:'NativeAOT-LLVM',sdkVersion:'10.0.401',experimental:true,
+  const manifest={schemaVersion:1,profile,runtime:'NativeAOT-LLVM',sdkVersion:'10.0.403',experimental:true,
     verificationFixture:true,nativeRuntimeAvailable:false,files:payload};
   write(path.join(root,'browser-sdk.json'),JSON.stringify(manifest,null,2)+'\n');return hash(fs.readFileSync(path.join(root,'browser-sdk.json')));
 }

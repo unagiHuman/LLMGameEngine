@@ -37,7 +37,7 @@ internal static class ComponentGenerator
         var roslyn = typeof(CSharpCompilation).Assembly.GetName().Version?.ToString();
         try
         {
-            if (!RuntimeFeature.IsDynamicCodeSupported || sdk != "10.0.401" || roslyn != "5.9.0.0")
+            if (!RuntimeFeature.IsDynamicCodeSupported || sdk != "10.0.403" || roslyn != "5.9.0.0")
                 throw new GeneratorException("GEN_TOOLCHAIN", string.Empty);
             if (new FileInfo(sourceFile).Length is 0 or > 65536) throw new GeneratorException("GEN_SOURCE_SIZE", string.Empty);
             var bytes = File.ReadAllBytes(sourceFile);

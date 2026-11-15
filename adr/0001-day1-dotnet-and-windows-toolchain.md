@@ -29,3 +29,5 @@ SDKを2年間更新しないという判断ではない。セキュリティ更�
 - Windows SDK NuGet: package metadataの[Windows SDK license](https://aka.ms/WinSDKLicenseURL)を参照。MicrosoftのToolchainとして分類する。
 - 既存MSVC/Visual Studio: Microsoftの製品条件。インストール済みToolchainをEngine配布物へコピーしない。
 - 現時点でEngine用の第三者ゲームライブラリは採用していない。Vulkan/UI/OpenXR/Asset/Shaderの依存と配布物notice確認は後続作業。
+
+2026-11-15：NU1903 の解消のため、.NET runtime 10.0.14／SDK 10.0.403 へ更新。

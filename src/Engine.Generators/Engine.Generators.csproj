@@ -21,6 +21,6 @@
   </ItemGroup>
   <Target Name="RejectUnsupportedGeneratorBuild" BeforeTargets="PrepareForBuild">
     <Error Condition="'$(PublishAot)' == 'true'" Text="W9GEN-AOT: the textual Roslyn generator is CoreCLR only; generated codecs support NativeAOT." />
-    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.401'" Text="W9GEN-SDK: use fixed SDK 10.0.401 and bundled Roslyn." />
+    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.403'" Text="W9GEN-SDK: use fixed SDK 10.0.403 and bundled Roslyn." />
   </Target>
 </Project>

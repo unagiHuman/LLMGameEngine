@@ -78,7 +78,7 @@ WorldGridを持つGeometryはUV GBufferと明示Motionを必要とし、欠落�
 
 `RenderTargetCheckResult.StorageBufferBudgets`／JSON の `storageBufferBudgets` は Pass の stage、wrapper 数、論理 named resource の名前・kind、Motion table、caller 宣言数、必要数と WebGPU 上限を返す。必要数は `max(caller, wrapper + physical named + motionTable)`。共通配置を適用する場合は `resourceLayoutAbi`／`logicalDeclaredBindings`／`physicalNamedBindings` を追加し、`basis` は `conservative-physical-layout` を示す。Scene 付き check でも内訳を保持する。`TARGET_STORAGE_BUFFER_LIMIT` の Actual は従来どおり必要数の数値で、元 C# Source も維持する。上限は stage ごとの値であり、bind group の追加では解消しない。Plan 保存 schema、caller 下限、Windows の既存判定は維持する。
 
-Linux x64 の CLI も同じ入口を使う。固定 .NET 10.0.401 を `DOTNET_ROOT`／PATH から探索し、CoreCLR と `.cache/webgpu-tools/locks` の派生 lock でビルドする。Slang／GPU は不要。Windows の既存製品 cache と入口は維持する。
+Linux x64 の CLI も同じ入口を使う。固定 .NET 10.0.403 を `DOTNET_ROOT`／PATH から探索し、CoreCLR と `.cache/webgpu-tools/locks` の派生 lock でビルドする。Slang／GPU は不要。Windows の既存製品 cache と入口は維持する。
 
 既存 `ColorPipelinePlan.CheckTarget(target)`／`TargetCheckRequest()` は、そのPlanが所有するPass、Geometry、History、Material Fieldの接続、Deferred Lighting／Guides／Outputs／Layersを共通要求へ写す。完全なScene、Forwardのdefault／named MaterialProgramLibrary、Blend、共有出力surfaceは別入力であり、このAPIだけで全ゲームの対応を認証しない。追加の明示要求は `RenderTargetCheckRequest` へ渡せる。
 

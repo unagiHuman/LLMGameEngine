@@ -31,7 +31,7 @@ $game = $locator.DirectoryName
 & "$sdk/run-game.ps1" -Project $game -Smoke -Frames 120
 ~~~
 
-The wrappers select fixed .NET 10.0.401. Build prints a new product directory; use -ProductDirectory to run it again after validation. NativeAOT: add -Runtime NativeAOT (requires Visual Studio C++ tools). Keep the manifest/hash binding; the locator discovers it.
+The wrappers select fixed .NET 10.0.403. Build prints a new product directory; use -ProductDirectory to run it again after validation. NativeAOT: add -Runtime NativeAOT (requires Visual Studio C++ tools). Keep the manifest/hash binding; the locator discovers it.
 
 For a real-window representative input check use -Script <input.json> -Frames 12 after registering window.InspectState = game.Inspect; see [input format](docs/window-input.md). Script receipts include actual send times and the current Inspect state after the final input plus the specified frame count. Smoke receipts certify the frame bound and normal exit.
 

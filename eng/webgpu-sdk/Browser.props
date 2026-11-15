@@ -38,7 +38,7 @@
     <ItemGroup><NativeLibrary Include="$(NativeIntermediateOutputPath)engine-mesh-normals.o" /></ItemGroup>
   </Target>
   <Target Name="ValidateBrowserSdkPayload" BeforeTargets="PrepareForBuild">
-    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.401' or '$(RuntimeIdentifier)' != 'browser-wasm' or '$(PublishAot)' == 'true'" Text="Browser SDK profile requires fixed .NET 10.0.401 / browser-wasm / NativeAOT-LLVM." />
+    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.403' or '$(RuntimeIdentifier)' != 'browser-wasm' or '$(PublishAot)' == 'true'" Text="Browser SDK profile requires fixed .NET 10.0.403 / browser-wasm / NativeAOT-LLVM." />
     <Error Condition="'@(ProjectReference)' != ''" Text="Browser binary SDK games cannot reference engine projects." />
     <Exec Command="&quot;$(EMSDK_NODE)&quot; &quot;$(BrowserSdkRoot)tools/sdk.cjs&quot; validate &quot;$(MSBuildProjectDirectory)&quot; &quot;$(BrowserSdkRoot)&quot; &quot;$(BrowserSdkManifestSha256)&quot;" />
   </Target>

@@ -28,7 +28,7 @@ internal static class Program
         ReloadFormat.NewOutput(output); byte[] fixture = File.ReadAllBytes(fixturePath); File.WriteAllBytes(Path.Combine(output, "fixture.json"), fixture);
         using var parsed = ReloadFormat.Parse(fixture); var spec = parsed.RootElement;
         if (spec.GetProperty("suiteVersion").GetString() != "w21-w28-windows-reload-alpha-v1" || spec.GetProperty("cycles").GetInt32() != 100 || !MetadataUpdater.IsSupported ||
-            typeof(Program).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "CompilerSdkVersion").Value != "10.0.401") throw new ReloadException("CORECLR_SUITE_CONFIG");
+            typeof(Program).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "CompilerSdkVersion").Value != "10.0.403") throw new ReloadException("CORECLR_SUITE_CONFIG");
         string inputHash = ReloadFormat.Hash("w28-recorded-input-constant:" + spec.GetProperty("inputRaw").GetString());
         var report = new CoreClrReport { FixtureSha256 = ReloadFormat.Hash(fixture), ProcessId = Environment.ProcessId, Runtime = RuntimeInformation.FrameworkDescription,
             CompilerFiles = GameplayModule.CompilerFiles, ReferenceFiles = GameplayModule.ReferenceFiles, ModifiableAssemblies = Environment.GetEnvironmentVariable("DOTNET_MODIFIABLE_ASSEMBLIES") };

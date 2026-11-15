@@ -251,7 +251,7 @@ W20の保存Source `bae20ca`も新規clone・両Runtime・実GPU・[CPU CI](http
 |`eng/compare-numeric.ps1`|数値reportのpayload/hashを照合|
 |`eng/WindowsSdk`|リンク用Windows SDKを取得する復元専用project。build/配布しない|
 |`eng/dependencies.json`|SDK取得元、SHA512、Toolchain観測、ライセンス情報|
-|`global.json`|SDK `10.0.401`を固定|
+|`global.json`|SDK `10.0.403`を固定|
 |`packages.lock.json`（各project）|NuGet解決版とcontent hash|
 |`.github/workflows/windows-core.yml`|同じ検証スクリプトを実行し、証拠を保存するCI設定|
 

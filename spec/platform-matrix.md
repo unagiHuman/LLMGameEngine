@@ -28,7 +28,7 @@ W4の[ADR 0004](../adr/0004-windows-foundation-selection.md)で2026-10-01の公�
 |既存.NET SDK|`8.0.205` x64。今回の採用SDKは別途公式サポートを確認して固定する。|
 |既存.NET runtime|`8.0.5`。インストール済みという観測であり、Engine動作試験ではない。|
 |Native toolchain|Visual Studio 2022 Community `17.9.7`、MSVC `14.39.33519`。不足していたWindows SDKリンク用libをMicrosoft公式NuGet `10.0.26100.9169`で取得し、NativeAOT publish/起動成功。フルSDKのsystem installではない。|
-|採用SDK|`.NET 10` LTS、SDK `10.0.401` / runtime `10.0.12`。公式SHA512確認後workspace内portable導入、`global.json`で固定、両Runtime実行確認。システムのSDK8は変更しない。|
+|採用SDK|`.NET 10` LTS、SDK `10.0.403` / runtime `10.0.14`。公式SHA512確認後workspace内portable導入、`global.json`で固定。両Runtimeの確認は[今回の進捗](../plans/engine-dotnet-10.0.14-progress.md)を参照。システムのSDK8は変更しない。|
 |GPU/Vulkan列挙|RTX 4070 Laptop GPU（Vulkan API 1.4.341 / driver 610.78）とIntel UHD Graphics（API 1.3.240 / driver 101.4255）を`vulkaninfo --summary`で列挙。exit 0。loaderは1.4.341。layer manifest registry警告あり、validation layerは列挙されず。描画/Compute性能は未検証。[log](../artifacts/w1/gpu/vulkan-summary.log)|
 |AndroidローカルSDK|ADB/platform-tools `35.0.2`、platform android-29/32/33、build-tools 29/30/32/33/36系。NDK/JDKはこのSDKルートでは未確認。|
 |Unity同梱Android tools|Editor 6000.6.0f1のSDK platform android-34/36/37.0、build-tools 36.0.0、cmdline-tools 16.0、NDK 27.2.12479018（r27c）、Temurin OpenJDK 17.0.18+8。既存工具の棚卸しであり、UnityをHostにする選定ではない。|

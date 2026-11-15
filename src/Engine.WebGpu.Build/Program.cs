@@ -48,7 +48,7 @@ try
     File.Copy(Path.Combine(root,"LICENSE"),Path.Combine(output,"LICENSE"));
     File.WriteAllText(Path.Combine(output,"THIRD-PARTY-NOTICES.md"),"NativeAOT-LLVM: dotnet/runtimelab, MIT; runtime.win-x64 and runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM 10.0.0-rc.1.26357.1.\nEmscripten 3.1.56: MIT / University of Illinois/NCSA.\nSlang 2026.19: Apache-2.0 WITH LLVM-exception, build tool only.\nSee notices/ for runtime distribution license and notices.\n");
     string notices=Path.Combine(output,"notices");Directory.CreateDirectory(notices);
-    File.Copy(Path.Combine(root,"third_party/dotnet-sdk-10.0.401/LICENSE.txt"),Path.Combine(notices,"dotnet-LICENSE.txt"));
+    File.Copy(Path.Combine(root,"third_party/dotnet-sdk-10.0.403/LICENSE.txt"),Path.Combine(notices,"dotnet-LICENSE.txt"));
     string packages=Environment.GetEnvironmentVariable("NUGET_PACKAGES")??throw new InvalidOperationException("NUGET_PACKAGES missing.");
     File.Copy(Path.Combine(packages,"runtime.browser-wasm.microsoft.dotnet.ilcompiler.llvm/10.0.0-rc.1.26357.1/THIRD-PARTY-NOTICES.TXT"),Path.Combine(notices,"nativeaot-THIRD-PARTY-NOTICES.TXT"));
     File.Copy(Path.Combine(root,".tools/emsdk/upstream/emscripten/LICENSE"),Path.Combine(notices,"emscripten-LICENSE.txt"));

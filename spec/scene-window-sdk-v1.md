@@ -42,4 +42,4 @@ input.jsonは各frameのAction／Pointer／実使用dt／logical surface／累�
 
 `eng/verify-scene-sdk.ps1 -Window`は、非Source payloadだけをcheckout外の新規directoryへコピーし、空のconsumer cache／SDK内feedから生成・Build・実表示・別process再生する。Compile 3fileが生成game内にあり、engine Source／ProjectReferenceが0であること、9SelfCheck、記録28＋再生28Present、前述9fileのruntime内一致、runtime間Session／Logic一致を確認する。startup保存検査は同一Sessionの12tick継続比較であり、CLI用の256＋64対320検査とは別に記録する。既存CLIの検査はWindowなしの同scriptで行える。
 
-Windows x64のみ。固定.NET 10.0.401、PowerShell7、Native用C++工具という配布前提を継承する。Web、実deviceの認証、他Camera群、UI text／IME／UI選択、任意描画解像度は残る。選択はGPU変形／coverage前のCPU Mesh。resizeはswapchain表示extentを変え、GPU描画は1920×1080固定。画像／float dragのruntime間完全一致や自然物の参考品質・60FPSを契約しない。
+Windows x64のみ。固定.NET 10.0.403、PowerShell7、Native用C++工具という配布前提を継承する。Web、実deviceの認証、他Camera群、UI text／IME／UI選択、任意描画解像度は残る。選択はGPU変形／coverage前のCPU Mesh。resizeはswapchain表示extentを変え、GPU描画は1920×1080固定。画像／float dragのruntime間完全一致や自然物の参考品質・60FPSを契約しない。

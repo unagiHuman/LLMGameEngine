@@ -2,7 +2,7 @@
 
 Engine ProjectReferenceは0、ゲーム側CompileはProgram／共有Primitiveゲーム作者コード／無加工PNG包装の3 file。公開APIだけでGameWindowとInputActionMap、FreeCameraController、ForwardWindowPresenterを接続する。
 
-このcheckoutで検証したDLLを使って起動する（固定.NET 10.0.401）。
+このcheckoutで検証したDLLを使って起動する（固定.NET 10.0.403）。
 
 ```powershell
 ./.tools/dotnet/dotnet.exe artifacts/instant-game-window-20261019/window-coreclr-v3/product/WindowSceneStarter.dll artifacts/instant-game-sdk-20261019/EngineSdk-v4/shaders artifacts/instant-game-window-20261019/try-camera-01

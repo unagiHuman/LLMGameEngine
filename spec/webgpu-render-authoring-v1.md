@@ -2,7 +2,7 @@
 
 ## Linux build host
 
-Linux x64 でも共通 Plan の `render example-webgpu`／`render check`／`render publish --target webgpu` を使用できる。固定 .NET 10.0.401 を用意し、`DOTNET_ROOT` または PATH から選ぶ。Slang は次で公式 archive の SHA256 を確認して準備する。
+Linux x64 でも共通 Plan の `render example-webgpu`／`render check`／`render publish --target webgpu` を使用できる。固定 .NET 10.0.403 を用意し、`DOTNET_ROOT` または PATH から選ぶ。Slang は次で公式 archive の SHA256 を確認して準備する。
 
 ```bash
 pwsh -File eng/bootstrap-shaders.ps1
@@ -21,7 +21,7 @@ Target check の追加項目 `storageBufferBudgets` は Pass ごとの保守的�
 
 ## 人の入口
 
-PowerShell 7、固定.NET 10.0.401とSlang 2026.19を準備したSource checkoutで使う。
+PowerShell 7、固定.NET 10.0.403とSlang 2026.19を準備したSource checkoutで使う。
 
 ```powershell
 pwsh -File eng/engine.ps1 render example-webgpu --output artifacts/my-webgpu-input

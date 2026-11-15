@@ -59,7 +59,7 @@ function Restore-W3Project {
 Push-Location $taskRoot
 try {
     $taskSdk = Invoke-W3Command 'sdk-version' $taskDotnet @('--version')
-    Confirm-W3Check 'sdk-fixed' ($taskSdk.Trim() -eq '10.0.401') $taskSdk.Trim()
+    Confirm-W3Check 'sdk-fixed' ($taskSdk.Trim() -eq '10.0.403') $taskSdk.Trim()
     Copy-Item -LiteralPath (Join-Path $taskRoot 'third_party') -Destination (Join-Path $taskOutput 'third-party-notices') -Recurse
     $null = Invoke-W3Command 'shader-build' $taskPwsh @('-NoProfile','-File',(Join-Path $PSScriptRoot 'build-shaders.ps1'),'-OutputDirectory',(Join-Path $taskOutput 'shaders'))
     $taskShaderReport = Get-Content -LiteralPath (Join-Path $taskOutput 'shaders/report.json') -Raw | ConvertFrom-Json
@@ -81,8 +81,8 @@ try {
     $taskReload = $taskReloadJson | ConvertFrom-Json
     Confirm-W3Check 'coreclr-method-update-and-rejections' (
         $taskReload.status -eq 'passed' -and $taskReload.suiteVersion -eq 'w3-coreclr-method-reload-v1' -and
-        $taskReload.sourceCommit -eq $taskRevision -and $taskReload.runtimeVersion -eq '10.0.12' -and
-        $taskReload.compilerSdkVersion -eq '10.0.401' -and $taskReload.processArchitecture -eq 'X64' -and
+        $taskReload.sourceCommit -eq $taskRevision -and $taskReload.runtimeVersion -eq '10.0.14' -and
+        $taskReload.compilerSdkVersion -eq '10.0.403' -and $taskReload.processArchitecture -eq 'X64' -and
         $taskReload.metadataUpdaterSupported -and $taskReload.applyUpdateCallCount -eq 1 -and
         $taskReload.processIdBeforeApply -eq $taskReload.processIdAfterApply -and
         $taskReload.hostStateBeforeApply -eq 42 -and $taskReload.hostStateAfterApplyBeforeNextTick -eq 42 -and
@@ -136,7 +136,7 @@ try {
             Confirm-W3Check ('gpu-' + $taskMode.ToLowerInvariant()) (
                 $taskGpuReport.status -eq 'passed' -and $taskGpuReport.mode -eq $taskMode -and
                 $taskGpuReport.suiteVersion -eq 'w3-vulkan-offscreen-v1' -and
-                $taskGpuReport.architecture -eq 'X64' -and $taskGpuReport.runtimeVersion -eq '10.0.12' -and
+                $taskGpuReport.architecture -eq 'X64' -and $taskGpuReport.runtimeVersion -eq '10.0.14' -and
                 @($taskGpuReport.captures).Count -eq 3 -and @($taskGpuReport.checks).Count -ge 17 -and
                 @($taskGpuReport.checks | Where-Object { -not $_.passed }).Count -eq 0 -and
                 $taskGpuReport.vertexSha256 -ceq ($taskShaderReport.products | Where-Object { $_.path -eq 'a/triangle.vert.spv' }).sha256 -and
@@ -166,7 +166,7 @@ try {
                 $taskComputeReport.status -eq 'passed' -and $taskComputeReport.mode -eq $taskMode -and
                 $taskComputeReport.event -eq 'engine.compute.probe' -and
                 $taskComputeReport.suiteVersion -eq 'w4-vulkan-storage-compute-v1' -and
-                $taskComputeReport.architecture -eq 'X64' -and $taskComputeReport.runtimeVersion -eq '10.0.12' -and
+                $taskComputeReport.architecture -eq 'X64' -and $taskComputeReport.runtimeVersion -eq '10.0.14' -and
                 $taskComputeReport.shaderSha256 -ceq ($taskShaderReport.products | Where-Object path -eq 'a/linear.comp.spv').sha256 -and
                 $taskComputeReport.elementCount -eq 1000 -and $taskComputeReport.allocatedElements -eq 1024 -and
                 $taskComputeReport.localSizeX -eq 64 -and $taskComputeReport.groupCountX -eq 16 -and $taskComputeReport.guardElements -eq 24 -and

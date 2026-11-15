@@ -8,7 +8,7 @@ internal static class Program
     {
         if (args.Length != 1 || !Path.IsPathFullyQualified(args[0])) return 2;
         string sdk = Path.TrimEndingDirectorySeparator(Path.GetFullPath(args[0]));
-        if (Path.GetFileName(sdk) != "10.0.401" || !File.Exists(Path.Combine(sdk, "MSBuild.dll"))) return 2;
+        if (Path.GetFileName(sdk) != "10.0.403" || !File.Exists(Path.Combine(sdk, "MSBuild.dll"))) return 2;
         Environment.SetEnvironmentVariable("MSBuildSDKsPath", Path.Combine(sdk, "Sdks"));
         Environment.SetEnvironmentVariable("MSBUILD_EXE_PATH", Path.Combine(sdk, "MSBuild.dll"));
         Environment.SetEnvironmentVariable("MSBuildExtensionsPath", sdk);

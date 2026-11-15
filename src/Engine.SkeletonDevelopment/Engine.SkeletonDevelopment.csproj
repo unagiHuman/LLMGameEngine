@@ -8,6 +8,6 @@
     <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll</HintPath><Private>true</Private></Reference>
   </ItemGroup>
   <Target Name="RejectUnsupportedBuild" BeforeTargets="PrepareForBuild">
-    <Error Condition="'$(PublishAot)' == 'true' or '$(NETCoreSdkVersion)' != '10.0.401'" Text="Skeleton development requires CoreCLR and fixed SDK 10.0.401." />
+    <Error Condition="'$(PublishAot)' == 'true' or '$(NETCoreSdkVersion)' != '10.0.403'" Text="Skeleton development requires CoreCLR and fixed SDK 10.0.403." />
   </Target>
 </Project>

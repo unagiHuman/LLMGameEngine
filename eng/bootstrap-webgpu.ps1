@@ -3,7 +3,7 @@
 $ErrorActionPreference='Stop';$taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskProfile=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'webgpu-toolchain.json') -Raw|ConvertFrom-Json
 . (Join-Path $PSScriptRoot 'private/webgpu-environment.ps1')
-try{$null=Find-WebGpuTool $taskRoot '.tools/dotnet/dotnet.exe'}catch{if(-not$IsWindows){throw 'Prepare .NET SDK 10.0.401 for Linux and set DOTNET_ROOT before webgpu setup.'};& (Join-Path $PSScriptRoot 'bootstrap.ps1');if($LASTEXITCODE-ne0){throw 'Fixed SDK setup failed.'}}
+try{$null=Find-WebGpuTool $taskRoot '.tools/dotnet/dotnet.exe'}catch{if(-not$IsWindows){throw 'Prepare .NET SDK 10.0.403 for Linux and set DOTNET_ROOT before webgpu setup.'};& (Join-Path $PSScriptRoot 'bootstrap.ps1');if($LASTEXITCODE-ne0){throw 'Fixed SDK setup failed.'}}
 $taskSdk=Join-Path $taskRoot '.tools/emsdk';$taskDownloads=Join-Path $taskRoot '.tools/downloads';New-Item -ItemType Directory -Path $taskDownloads -Force|Out-Null
 if(-not(Test-Path -LiteralPath (Join-Path $taskSdk 'emsdk.bat'))){
     $taskArchive=Join-Path $taskDownloads ('emsdk-'+$taskProfile.emsdkCommit+'.zip')
