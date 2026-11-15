@@ -8,6 +8,9 @@ public sealed class AuthorShaderComposition
     private readonly string validator;
     private bool validated;
     private readonly bool usesTime, usesResolution;
+    private ForwardRenderer? inputOwner;
+    private long inputTick;
+    private int inputWidth,inputHeight;
     public ForwardShaderPaths Forward { get; }
     public RenderPipelineShaderPaths Pipeline { get; }
     public string PostPassId { get; }
@@ -41,10 +44,14 @@ public sealed class AuthorShaderComposition
     public void UpdateFrame(ForwardRenderer renderer,long tick)
     {
         if(!usesTime&&!usesResolution)return;
+        var extent=usesResolution?renderer.QueryExtentLimits():null;
+        int width=extent?.OutputWidth??0,height=extent?.OutputHeight??0;
+        if(ReferenceEquals(inputOwner,renderer)&&(!usesTime||inputTick==tick)&&inputWidth==width&&inputHeight==height)return;
         var values=new Dictionary<string,float[]>(StringComparer.Ordinal);
         if(usesTime)values.Add("glslTime",[(float)(tick/64d)]);
-        if(usesResolution){var extent=renderer.QueryExtentLimits();values.Add("glslResolution",[extent.OutputWidth,extent.OutputHeight]);}
+        if(usesResolution)values.Add("glslResolution",[width,height]);
         renderer.SetColorUniforms(PostPassId,values);
+        inputOwner=renderer;inputTick=tick;inputWidth=width;inputHeight=height;validated=false;
     }
 
     /// <summary>Validate the first rendered frame once; exceptions remain observable to the caller.</summary>

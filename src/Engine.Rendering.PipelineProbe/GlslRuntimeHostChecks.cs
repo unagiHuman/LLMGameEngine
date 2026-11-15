@@ -33,6 +33,20 @@ internal static partial class Program
                 Check("glsl-host-clock",!first.ColorRgba.SequenceEqual(next.ColorRgba)&&renderer.InspectColorPipeline().Single(p=>p.Id==composition.PostPassId).Uniforms["glslTime"][0]==1f,"tick 64 updates clock and pixels");
             }
             finally{renderer.Dispose();report.Teardowns.Add(renderer.Resources());}
+            var badGraph=new ShaderGraphBuilder();var badCompiler=GlslInputs.Post(badGraph);
+            var badValue=badCompiler.CompilePost("uniform float iTime;void mainImage(out vec4 c,in vec2 p){float x=sqrt(0.5-iTime);c=vec4(x,x,x,1.0);}","runtime-domain.glsl");
+            var badPackage=CookSampling(root,output,"glsl-host-domain",badGraph.Build("glslHostDomain",GlslOutputs.Color(badGraph,badValue)));
+            var badComposition=AuthorShaderComposition.Create(shaders,paths,material,badPackage);
+            using var badRenderer=ForwardRenderer.CreatePipeline(badComposition.Forward,new(32,24,32,24),badComposition.Pipeline);
+            try
+            {
+                var input=AtmosphereScene(report.BuildHash).ToForwardFrameInput();badComposition.UpdateFrame(badRenderer,0);
+                _=badRenderer.CapturePipeline(input);badComposition.ValidateInitial(badRenderer);
+                badComposition.UpdateFrame(badRenderer,64);
+                try{_=badRenderer.CapturePipeline(input);badComposition.ValidateInitial(badRenderer);throw new InvalidOperationException("Dynamic nonfinite input was accepted");}
+                catch(RenderContractException error){Check("glsl-host-dynamic-domain-rejected",error.Code.Contains("NONFINITE",StringComparison.Ordinal),error.Code);}
+            }
+            finally{badRenderer.Dispose();report.Teardowns.Add(badRenderer.Resources());}
             Check("glsl-host-reclaimed",report.Teardowns.All(r=>r.Live==0&&r.AllocationBytes==0),"GPU resources reclaimed");report.Status="passed";report.GpuStatus="passed";
         }
         catch(Exception error){report.Status="failed";report.Failure=error.ToString();Console.Error.WriteLine(error);}
