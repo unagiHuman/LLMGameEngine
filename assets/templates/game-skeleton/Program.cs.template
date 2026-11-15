@@ -75,6 +75,32 @@ void WriteDevUpdate(string control, int tier, bool applied, string reason, long 
     FlushDevelopmentResponse();
 }
 #endif
+// SKELETON_AUTHOR_SHADER_RELEASE_V1
+static void LoadAuthorShaders(GameShell game)
+{
+    string manifest = Path.Combine(AppContext.BaseDirectory, "shaders", "author", "author-shaders.json");
+    if (!File.Exists(manifest))
+    {
+        if (AuthorShaderIdentity.Compiled) throw new InvalidOperationException("GAME_SHADER_AUTHOR_PACKAGE: manifest missing");
+        return;
+    }
+    try
+    {
+        if (!AuthorShaderIdentity.Compiled || new FileInfo(manifest).Length > 65536) throw new InvalidOperationException("identity missing or manifest too large");
+        using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(manifest));
+        var root = document.RootElement;
+        if (root.GetProperty("schemaVersion").GetInt32() != 1 || root.GetProperty("profile").GetString() is not ("standard" or "iteration") ||
+            root.GetProperty("materialSourceSha256").GetString() != AuthorShaderIdentity.Material || root.GetProperty("postSourceSha256").GetString() != AuthorShaderIdentity.Post ||
+            root.GetProperty("sdkSha256").GetString() != AuthorShaderIdentity.Sdk) throw new InvalidOperationException("identity mismatch");
+        string author = Path.GetDirectoryName(manifest)!;
+        var material = MaterialShaderPackage.Load(Path.Combine(author, "material", "package.json"));
+        var post = PostShaderPackage.Load(Path.Combine(author, "post", "package.json"));
+        if (material.Manifest.CacheKey != root.GetProperty("materialKey").GetString() || post.Manifest.CacheKey != root.GetProperty("postKey").GetString()) throw new InvalidOperationException("package key mismatch");
+        var paths = game.ShaderPaths();
+        game.SetAuthorComposition(AuthorShaderComposition.Create(Path.GetDirectoryName(paths.Vertex)!, paths, material, post));
+    }
+    catch (Exception error) { throw new InvalidOperationException("GAME_SHADER_AUTHOR_PACKAGE: " + error.Message, error); }
+}
 if (args.Length == 1 && args[0] == "--self-test")
 {
     using var tested = GameShell.Create(); tested.Step(new(1,0,true,false)); var saved = tested.Save();
@@ -117,7 +143,13 @@ if (args.Length == 1 && args[0] == "--self-test")
 }
 if (args.Length == 2 && args[0] == "--capture")
 {
-    using var captured = GameShell.Create(); captured.CapturePpm(args[1]); Console.WriteLine("Offscreen GPU capture: PASS"); return;
+    using var captured = GameShell.Create(); LoadAuthorShaders(captured); captured.CapturePpm(args[1]); Console.WriteLine("Offscreen GPU capture: PASS"); return;
+}
+// Capture the same fixed-tick presentation and camera selection as a development session.
+string? releaseCaptureView = null, releaseCapturePath = null;
+if (args.Length == 5 && args[0] == "--capture-view")
+{
+    releaseCaptureView = args[1]; releaseCapturePath = Path.GetFullPath(args[2]); args = [args[3], args[4]];
 }
 // Release statistics are opt-in and keep the ordinary window/capture paths unchanged.
 double releaseSeconds = 0;
@@ -131,6 +163,7 @@ if (args.Length == 4 && args[0] == "--release-stats")
 string? devControl = null, devState = null;
 long devFixedTick = -1;
 bool devPaused = false, devReady = false;
+if (releaseCaptureView is not null) devFixedTick = 0;
 #if DEBUG
 if (args.Length == 6 && args[0] == "--dev-host")
 {
@@ -165,7 +198,8 @@ using var window = new GameWindow(map, new("Game | F5 save / F9 load / Esc close
 #if DEBUG
 DevelopmentTiming(devControl, "window", developmentStage); developmentStage = Stopwatch.GetTimestamp();
 #endif
-using var game = GameShell.Create(args[0]); window.InspectState = game.Inspect;
+using var game = GameShell.Create(args[0]); LoadAuthorShaders(game); game.ReleaseCaptureView = releaseCaptureView ?? ""; window.InspectState = game.Inspect;
+if (!useGpu1 && game.HasAuthorShaders) throw new InvalidOperationException("GAME_SHADER_AUTHOR_PACKAGE: author pipeline requires GPU1");
 #if DEBUG
 DevelopmentTiming(devControl, "shell-create", developmentStage); developmentStage = Stopwatch.GetTimestamp();
 #endif
@@ -664,7 +698,16 @@ while (window.IsOpen)
         {
             if (!threaded.TrySubmit(frame)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
         }
-        else synchronous!.Present(frame);
+        else synchronous!.Present(frame, captureDiagnostic: releaseCaptureView is not null);
+        if (renderer is not null) game.ValidateAuthorFrame(renderer);
+        if (releaseCaptureView is not null)
+        {
+            var capture = synchronous!.DiagnosticObservation(); var pixels = synchronous.CaptureDiagnosticRgba();
+            using var image = new FileStream(releaseCapturePath!, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            image.Write(System.Text.Encoding.ASCII.GetBytes($"P6\n{capture.Width} {capture.Height}\n255\n"));
+            for (int i = 0; i < pixels.Length; i += 4) image.Write(pixels.AsSpan(i, 3));
+            window.Close();
+        }
 #if SKELETON_DEV
         if (developmentShaders is not null && renderer is not null) developmentShaders.ValidateInitial(renderer);
         if (developmentShaderPending && renderer is not null && game.DevelopmentLastScene is { } shaderScene)
@@ -816,4 +859,8 @@ public static class SkeletonProgramPolicy
     public static Input MapInput(Input input) => input;
 }
 // SKELETON_HOT_PROGRAM_END
+#endif
+
+#if !AUTHOR_SHADER_PRODUCT
+internal static class AuthorShaderIdentity { internal static readonly bool Compiled = false; internal const string Material = "", Post = "", Sdk = ""; }
 #endif

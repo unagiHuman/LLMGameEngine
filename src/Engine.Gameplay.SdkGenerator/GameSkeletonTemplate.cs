@@ -12,7 +12,7 @@ internal static class GameSkeletonTemplate
 
     internal static void GenerateInto(TemplateDescriptor descriptor, byte[] bytes, string template, string root, string name, string output, BinarySdkBinding? binary)
     {
-        if (descriptor.SchemaVersion != 35 || descriptor.Id != "game-skeleton-v1" || descriptor.Factory != "GameShell.Create" || descriptor.Serializer != "SkeletonJson"
+        if (descriptor.SchemaVersion != 36 || descriptor.Id != "game-skeleton-v1" || descriptor.Factory != "GameShell.Create" || descriptor.Serializer != "SkeletonJson"
             || descriptor.SaveMigration != "game-skeleton-strict-v1" || descriptor.TargetFramework != "net10.0" || descriptor.Runtime != "win-x64"
             || descriptor.SourceFiles is null || !descriptor.SourceFiles.SequenceEqual(Sources) || descriptor.ContentFiles is not { Length: 0 }
             || descriptor.PublicProjects is null || !descriptor.PublicProjects.SequenceEqual(Projects)

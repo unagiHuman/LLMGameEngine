@@ -1,0 +1,53 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+// This executable is an SDK build tool, never a game dependency.
+if (args.Length != 5) throw new ArgumentException("usage: game sdk new-output work profile");
+string game = Path.GetFullPath(args[0]), sdk = Path.GetFullPath(args[1]), output = Path.GetFullPath(args[2]), work = Path.GetFullPath(args[3]);
+var profile = args[4] switch { "standard" => ShaderCookProfile.Standard, "iteration" => ShaderCookProfile.Iteration, _ => throw new ArgumentException("AUTHOR_SHADER_PROFILE") };
+string root = Path.Combine(sdk, "tools", "surface-cook", "root");
+string cache = Path.Combine(game, ".cache", "shader", profile == ShaderCookProfile.Standard ? "author-standard" : "author-iteration");
+string Hash(string path) { using var input = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(input)).ToLowerInvariant(); }
+ShaderDevelopmentResult Prepare(string module, ShaderDevelopmentKind kind)
+{
+    string file = Path.Combine(game, "AuthorShaders", module + ".cs.txt");
+    using var service = new ShaderDevelopmentReload(file, module, root, Path.Combine(work, module), cache, kind, profile);
+    service.Ready.GetAwaiter().GetResult();
+    var result = service.RequestAsync(file).GetAwaiter().GetResult();
+    if (!result.Prepared)
+    {
+        foreach (var d in result.Diagnostics) Console.Error.WriteLine($"{module}: {d.Code}: {d.File}:{d.Line}:{d.Column}: {d.Message}");
+        throw new InvalidOperationException(module + ": " + result.Code);
+    }
+    return result;
+}
+try
+{
+    if (Directory.Exists(output) || File.Exists(output)) throw new IOException("AUTHOR_SHADER_OUTPUT_EXISTS");
+    using var materialSource = new FileStream(Path.Combine(game, "AuthorShaders", "MaterialModule.cs.txt"), FileMode.Open, FileAccess.Read, FileShare.Read);
+    using var postSource = new FileStream(Path.Combine(game, "AuthorShaders", "PostModule.cs.txt"), FileMode.Open, FileAccess.Read, FileShare.Read);
+    string materialHash = Convert.ToHexString(SHA256.HashData(materialSource)).ToLowerInvariant();
+    string postHash = Convert.ToHexString(SHA256.HashData(postSource)).ToLowerInvariant();
+    var material = Prepare("MaterialModule", ShaderDevelopmentKind.Material);
+    var post = Prepare("PostModule", ShaderDevelopmentKind.Color);
+    if (material.Material is null || post.Color is null) throw new InvalidOperationException("SHADER_DEV_PREPARE_FAILED");
+    void Save(string folder, Dictionary<string, byte[]> files)
+    {
+        Directory.CreateDirectory(folder);
+        foreach (var file in files) File.WriteAllBytes(Path.Combine(folder, file.Key), file.Value);
+    }
+    Save(Path.Combine(output, "material"), material.Material.ExportFiles());
+    Save(Path.Combine(output, "post"), post.Color.ExportFiles());
+    string sdkHash = Hash(Path.Combine(sdk, "binary-sdk.json"));
+    File.WriteAllText(Path.Combine(work, "AuthorShaderIdentity.g.cs"),
+        $"internal static class AuthorShaderIdentity {{ internal static readonly bool Compiled = true; internal const string Material = \"{materialHash}\", Post = \"{postHash}\", Sdk = \"{sdkHash}\"; }}");
+    using var stream = File.Create(Path.Combine(output, "author-shaders.json"));
+    using var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
+    json.WriteStartObject(); json.WriteNumber("schemaVersion", 1); json.WriteString("profile", args[4]);
+    json.WriteString("materialSourceSha256", materialHash); json.WriteString("postSourceSha256", postHash);
+    json.WriteString("materialKey", material.Material.Manifest.CacheKey); json.WriteString("postKey", post.Color.Manifest.CacheKey);
+    json.WriteString("sdkSha256", sdkHash); json.WriteEndObject();
+}
+catch (Exception error) { Console.Error.WriteLine(error.Message); Environment.ExitCode = 1; }

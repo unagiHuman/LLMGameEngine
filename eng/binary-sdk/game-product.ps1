@@ -31,7 +31,8 @@ function Get-SkeletonCanonicalHost([string]$Actual,[string]$Expected,[string]$Ki
     return $Actual.Substring(0,$a+$begin.Length)+$Expected.Substring($x+$begin.Length,$y-$x-$begin.Length)+$Actual.Substring($b)
 }
 function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDirectory='') {
-    $current=$true;$previousSession=$true;$legacy=$true;$stage1=$true;$stage3Timing=$true;$stage3Resize=$true;$stage3Prewarm=$true;$stage3Focus=$true;$stage3Resolution=$true
+    $current=$true;$preRelease=$true;$previousSession=$true;$legacy=$true;$stage1=$true;$stage3Timing=$true;$stage3Resize=$true;$stage3Prewarm=$true;$stage3Focus=$true;$stage3Resolution=$true
+    $preReleaseHashes=@{'Program.cs'='7854cc352e45c324ba1be94fffe02975c6da13f65aa122d62ea279a10408cc1e';'GameShell.cs'='7e9f0b6cf8f8fe63c93c21b5191f412e19dd843d530cf9126b4ab51c8997b069'}
     $previousSessionHashes=@{'Program.cs'='97f07bd27d82b87b0c4c8f7dc72eb3d7f5920b39985e165af782b362f628e74e';'GameShell.cs'='7e9f0b6cf8f8fe63c93c21b5191f412e19dd843d530cf9126b4ab51c8997b069'}
     # Exact normalized bytes of the pre-split skeleton host distributed in SDK
     # 20261113-070250-1b7f987. A matching pair remains eligible for process swap.
@@ -56,6 +57,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         $kind=if($name -ceq 'GameShell.cs'){'SHELL'}else{'PROGRAM'}
         if((Get-SkeletonCanonicalHost $actual $expected $kind) -cne $expected){$current=$false}
         $hash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($actual)))
+        if($hash -cne $preReleaseHashes[$name]){$preRelease=$false}
         if($hash -cne $previousSessionHashes[$name]){$previousSession=$false}
         if($hash -cne $legacyHashes[$name]){$legacy=$false}
         if($hash -cne $stage1Hashes[$name]){$stage1=$false}
@@ -67,7 +69,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($hash -cne $session1bHashes[$name]){$session1b=$false}
         if($hash -cne $session1cHashes[$name]){$session1c=$false}
     }
-    if(-not $current -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c){throw 'GAME_DEV_REBUILD_REQUIRED: GameShell.cs or Program.cs; rebuild and restart a custom host explicitly.'}
+    if(-not $current -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c){throw 'GAME_DEV_REBUILD_REQUIRED: GameShell.cs or Program.cs; rebuild and restart a custom host explicitly.'}
 }
 function Assert-SkeletonFixedBuildInputs([string]$Game) {
     $manifest=Get-Content -LiteralPath (Join-Path $Game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
@@ -108,5 +110,5 @@ function Get-GameSourceFingerprint([string]$Game,[string]$IgnoreRelativePath='',
 function Get-GameProductFiles([string]$Product) {
     @(Get-ChildItem -LiteralPath $Product -File | Sort-Object Name -CaseSensitive | ForEach-Object {
         [ordered]@{path=$_.Name;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
-    })
+    }) + @(if(Test-Path -LiteralPath (Join-Path $Product 'shaders/author')){Get-ChildItem -LiteralPath (Join-Path $Product 'shaders/author') -File -Recurse | Sort-Object FullName -CaseSensitive | ForEach-Object {[ordered]@{path=[IO.Path]::GetRelativePath($Product,$_.FullName).Replace('\','/');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}}})
 }
