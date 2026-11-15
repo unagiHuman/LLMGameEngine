@@ -51,6 +51,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
     private readonly string? residentWorkerPath;
 #endif
     private readonly ShaderDevelopmentKind kind;
+    private readonly ShaderCookProfile profile;
     private readonly Thread worker;
     private readonly object stateGate = new();
     private readonly TaskCompletionSource<bool> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -65,14 +66,24 @@ public sealed class ShaderDevelopmentReload : IDisposable
 #if SHADER_DEVELOPMENT_WORKER
         , string? residentWorkerPath = null
 #endif
-        )
-    {
+        ) : this(sourceFile, fullyQualifiedTypeName, compilerRoot, outputDirectory, persistentCacheDirectory, kind,
+#if SHADER_DEVELOPMENT_WORKER
+            residentWorkerPath,
+#endif
+            ShaderCookProfile.Iteration) { }
+
+    public ShaderDevelopmentReload(string sourceFile, string fullyQualifiedTypeName, string compilerRoot,
+        string outputDirectory, string persistentCacheDirectory, ShaderDevelopmentKind kind,
+#if SHADER_DEVELOPMENT_WORKER
+        string? residentWorkerPath,
+#endif
+        ShaderCookProfile profile)    {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceFile); ArgumentException.ThrowIfNullOrWhiteSpace(fullyQualifiedTypeName);
         ArgumentException.ThrowIfNullOrWhiteSpace(compilerRoot); ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(persistentCacheDirectory);
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
         file = Path.GetFullPath(sourceFile); typeName = fullyQualifiedTypeName; root = Path.GetFullPath(compilerRoot);
-        output = Path.GetFullPath(outputDirectory); persistent = Path.GetFullPath(persistentCacheDirectory); this.kind = kind;
+        output = Path.GetFullPath(outputDirectory); persistent = Path.GetFullPath(persistentCacheDirectory); this.kind = kind; this.profile = profile;
 #if SHADER_DEVELOPMENT_WORKER
         this.residentWorkerPath = residentWorkerPath is null ? null : Path.GetFullPath(residentWorkerPath);
 #endif
@@ -207,7 +218,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
             live.IncrementalShaderParsing = true;
 #endif
             using var cooker = new ShaderDevelopmentCooker(root, output, persistent, ShaderCookReflectionEncoding.CompilerJson,
-                null, ShaderCookProfile.Iteration);
+                null, profile);
             compiler = live;
             cooker.PrepareCompilerForDevelopment();
 #if SHADER_DEVELOPMENT_WORKER

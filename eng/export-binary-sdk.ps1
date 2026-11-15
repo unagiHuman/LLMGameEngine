@@ -212,6 +212,10 @@ try{
     & $taskDotnet build (Join-Path $taskRoot 'src/Engine.GraphicsShowcase.Live/Engine.GraphicsShowcase.Live.csproj') -c Release -r win-x64 -p:RestoreLockedMode=true -p:EnableShaderDevelopmentWorker=true --artifacts-path (Join-Path $taskEvidence 'shader-dev-build') -m:1 -nr:false -p:UseSharedCompilation=false --output $shaderDev
     if($LASTEXITCODE -ne 0){throw 'Shader development host build failed.'}
     foreach($file in Get-SdkFiles $shaderDev){Copy-SdkFile (Join-Path $shaderDev $file.path) ('tools/shader-dev/'+$file.path)}
+    $authorCook=Join-Path $taskEvidence 'author-shader-cook'
+    & $taskDotnet build (Join-Path $taskRoot 'src/Engine.AuthorShaderCook/Engine.AuthorShaderCook.csproj') -c Release -r win-x64 -p:RestoreLockedMode=true --artifacts-path (Join-Path $taskEvidence 'author-shader-cook-build') -m:1 -nr:false -p:UseSharedCompilation=false --output $authorCook
+    if($LASTEXITCODE -ne 0){throw 'Author Shader Cook tool build failed'}
+    foreach($file in Get-SdkFiles $authorCook){Copy-SdkFile (Join-Path $authorCook $file.path) ('tools/author-shader-cook/'+$file.path)}
     $shaderWorker=Join-Path $taskEvidence 'shader-dev-worker'
     & (Join-Path $PSScriptRoot 'build-shader-dev-worker.ps1') -OutputDirectory $shaderWorker
     if($LASTEXITCODE -ne 0){throw 'Shader development worker build failed.'}
