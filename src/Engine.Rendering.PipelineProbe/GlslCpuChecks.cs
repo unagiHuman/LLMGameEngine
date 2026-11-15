@@ -54,6 +54,14 @@ internal static partial class Program
             var postColor=GlslOutputs.Color(pg,pc.CompilePost("uniform vec3 iResolution;void mainImage(out vec4 c,in vec2 p){c=vec4(p/iResolution.xy,0.5,1.0);}","post.glsl"));
             var postProgram=pg.Build("glslPost",postColor);ColorShaderAuthoring.Validate(postProgram);
             Check("glsl-post-lower-left",ShaderEvaluator.Evaluate(postProgram,new Dictionary<string,Vector4>{{"uv",new(.25f,.75f,0,0)}})==new Vector4(.25f,.25f,.5f,1),"pixel coordinate flips Y");
+            var lazyGraph=new ShaderGraphBuilder();var lazyCompiler=GlslInputs.Post(lazyGraph);
+            var lazyOutput=lazyCompiler.CompilePost("uniform float iTime;uniform vec3 iResolution;uniform sampler2D iChannel0;void mainImage(out vec4 c,in vec2 p){c=vec4(1.0);}","unused.glsl");
+            var lazyProgram=lazyGraph.Build("glslUnused",GlslOutputs.Color(lazyGraph,lazyOutput));
+            Check("glsl-runtime-inputs-unused",lazyProgram.Resources.Length==0&&!lazyProgram.Parameters.Any(p=>p.Kind=="uniform"),"unused declarations do not allocate host inputs");
+            var ownedGraph=new ShaderGraphBuilder();var ownedCompiler=GlslInputs.Post(ownedGraph);
+            var ownedOutput=ownedCompiler.CompilePost("uniform float iTime;uniform vec3 iResolution;uniform sampler2D iChannel0;void mainImage(out vec4 c,in vec2 p){c=texture(iChannel0,p/iResolution.xy)+vec4(iTime,0.0,0.0,0.0);}","inputs.glsl");
+            var ownedProgram=ownedGraph.Build("glslRuntimeInputs",GlslOutputs.Color(ownedGraph,ownedOutput));
+            Check("glsl-runtime-inputs-used",ownedProgram.Resources is [{Name:"glslSceneColor",Kind:"colorBuffer"}]&&ownedProgram.Parameters.Count(p=>p.Kind=="uniform")==2&&ownedProgram.Parameters.Any(p=>p.Name=="glslTime")&&ownedProgram.Parameters.Any(p=>p.Name=="glslResolution")&&ColorShaderAuthoring.Generate(ownedProgram).Success,"used SceneColor, clock and extent are explicit");
             var ng=new ShaderGraphBuilder();var bad=ng.Sqrt(ng.Constant(-1f));var hidden=ng.Select(ng.Constant(false),bad,ng.Constant(1f));
             var hiddenProgram=ng.Build("hidden",ng.Vector4(hidden,ng.Constant(0f),ng.Constant(0f),ng.Constant(1f)));
             try{_ = ShaderEvaluator.Evaluate(hiddenProgram,new Dictionary<string,Vector4>());throw new Exception("hidden nonfinite accepted");}catch(ShaderBuildException error){Check("glsl-cpu-hidden-nonfinite",error.Diagnostic.Code=="SHADER_REFERENCE_NONFINITE",error.Diagnostic.Code);}

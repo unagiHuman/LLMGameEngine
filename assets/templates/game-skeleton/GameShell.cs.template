@@ -213,6 +213,7 @@ public sealed class GameShell : IDisposable
     private AuthorShaderComposition? authorComposition;
     public bool HasAuthorShaders => authorComposition is not null;
     public void SetAuthorComposition(AuthorShaderComposition composition) => authorComposition = composition;
+    public void UpdateAuthorFrame(ForwardRenderer owner) => authorComposition?.UpdateFrame(owner,Tick);
     public string ReleaseCaptureView { get; set; } = "";
     public void ValidateAuthorFrame(ForwardRenderer owner)
     {
@@ -312,6 +313,7 @@ public sealed class GameShell : IDisposable
 #endif
     private void CapturePpmWith(ForwardRenderer owner, string path)
     {
+        UpdateAuthorFrame(owner);
         var extent = owner.QueryExtentLimits();
         var frame = Frame(extent.RenderWidth, extent.RenderHeight);
         int width, height; byte[] rgba;

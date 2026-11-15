@@ -11,7 +11,7 @@ public sealed class ShaderGlslCompiler
     private readonly ShaderGraphBuilder graph;
     private readonly Dictionary<string,Bound> bindings = new(StringComparer.Ordinal);
     private readonly List<ShaderDiagnostic> diagnostics = [];
-    private sealed record Bound(string Type, ShaderValue Value, ShaderSampled2D? Resource = null);
+    private sealed record Bound(string Type, Func<ShaderValue>? Value, Func<ShaderSampled2D>? Resource = null);
     /// <summary>Informational diagnostics for choices such as loop lowering and texture LOD.</summary>
     public ShaderDiagnostic[] Diagnostics => diagnostics.ToArray();
     public ShaderGlslCompiler(ShaderGraphBuilder graph) => this.graph=graph??throw new ArgumentNullException(nameof(graph));
@@ -20,14 +20,21 @@ public sealed class ShaderGlslCompiler
         if(!ShaderTypes.Identifier(name))throw ShaderErrors.Fail("SHADER_IDENTIFIER","GLSL binding requires an identifier.",actual:name);
         if(!ReferenceEquals(value.Builder,graph))throw ShaderErrors.Fail("SHADER_GRAPH_OWNER","Binding belongs to another graph.");
         string type=ShaderTypes.Type<T>() switch {ShaderValueType.Float=>"float",ShaderValueType.Float2=>"vec2",ShaderValueType.Float3=>"vec3",ShaderValueType.Float4=>"vec4",ShaderValueType.Bool=>"bool",_=>throw ShaderErrors.Fail("SHADER_TYPE_UNSUPPORTED","Unsupported binding type.")};
-        if(!bindings.TryAdd(name,new(type,ShaderValue.From(value))))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
+        if(!bindings.TryAdd(name,new(type,()=>ShaderValue.From(value))))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
     }
     public void BindResource(string name,ShaderSampled2D value)
     {
         if(!ShaderTypes.Identifier(name))throw ShaderErrors.Fail("SHADER_IDENTIFIER","GLSL binding requires an identifier.",actual:name);
         if(value is null||!ReferenceEquals(value.Owner,graph))throw ShaderErrors.Fail("SHADER_RESOURCE_OWNER","Resource belongs to another graph.");
-        if(!bindings.TryAdd(name,new("sampler2D",default,value)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
+        if(!bindings.TryAdd(name,new("sampler2D",null,()=>value)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
     }
+    internal void BindDeferred<T>(string name,Func<ShaderExpr<T>> value) where T:struct
+    {
+        string type=ShaderTypes.Type<T>() switch {ShaderValueType.Float=>"float",ShaderValueType.Float2=>"vec2",ShaderValueType.Float3=>"vec3",ShaderValueType.Float4=>"vec4",ShaderValueType.Bool=>"bool",_=>throw ShaderErrors.Fail("SHADER_TYPE_UNSUPPORTED","Unsupported binding type.")};
+        if(!bindings.TryAdd(name,new(type,()=>ShaderValue.From(value()))))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
+    }
+    internal void BindResourceDeferred(string name,Func<ShaderSampled2D> value)
+    {if(!bindings.TryAdd(name,new("sampler2D",null,value)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);}
     /// <summary>Compile an opaque Material main entry to a numeric RGBA expression.</summary>
     public ShaderExpr<ShaderFloat4> CompileMaterial(string source,string module="<glsl-material>") => Compile(source,module,false);
     /// <summary>Compile a mainImage entry to a numeric RGBA expression. Bind fragCoord explicitly.</summary>
@@ -52,7 +59,13 @@ public sealed class ShaderGlslCompiler
         private int loopDepth;
         private ShaderSourceSpan current=new("<glsl>",1,1);
         private sealed record Data(string Type,ShaderGlslArithmetic.Value Number,Data[]? Columns=null,ShaderSampled2D? Resource=null);
-        private sealed class Slot(string type,Data value,bool mutable=true) {internal readonly string Type=type;internal readonly bool Mutable=mutable;internal Data Value=value;}
+        private sealed class Slot
+        {
+            internal readonly string Type;internal readonly bool Mutable;private Data? value;private Func<Data>? factory;
+            internal Slot(string type,Data value,bool mutable=true){Type=type;Mutable=mutable;this.value=value;}
+            internal Slot(string type,Func<Data> factory,bool mutable=true){Type=type;Mutable=mutable;this.factory=factory;}
+            internal Data Value {get {if(value is null){value=factory!();factory=null;}return value;}set {this.value=value;factory=null;}}
+        }
         private readonly record struct Mask(bool? Constant,ShaderExpr<ShaderBool> Expression);
         private readonly record struct Flow(Mask Normal,Mask Break,Mask Continue,Mask Return);
         private sealed class Frame(string type,Data? value) {internal readonly string Type=type;internal Data? Result=value;}
@@ -78,8 +91,8 @@ public sealed class ShaderGlslCompiler
             this.graph=graph;math=new(graph);this.unit=unit;this.diagnostics=diagnostics;this.post=post;
             foreach(var pair in bindings)
             {
-                var b=pair.Value;var v=b.Resource is not null?new Data(b.Type,default,Resource:b.Resource):new Data(b.Type,new(b.Value,graph.Node(b.Value.NodeId).Type));
-                globals.Add(pair.Key,new(b.Type,v,false));
+                var b=pair.Value;
+                globals.Add(pair.Key,new(b.Type,()=>{if(b.Resource is not null)return new Data(b.Type,default,Resource:b.Resource());var value=b.Value!();return new Data(b.Type,new(value,graph.Node(value.NodeId).Type));},false));
             }
             foreach(var function in unit.Functions)if(!functions.TryAdd(function.Identifier.Text,function))throw Error("SHADER_GLSL_SYMBOL",function.Identifier.Span,"Duplicate function.",function.Identifier.Text);
         }
@@ -189,7 +202,8 @@ public sealed class ShaderGlslCompiler
                     if(function.Parameters.Length!=2||function.Parameters[0].Qualifier.Text!="out"||function.Parameters[0].Type.Text!="vec4"||function.Parameters[1].Qualifier.Text!="in"||function.Parameters[1].Type.Text!="vec2")throw TypeError(function.Identifier.Span,"mainImage requires out vec4 and in vec2.");
                     output=function.Parameters[0].Identifier;Declare(output,"vec4",Zero("vec4",output.Span));
                     if(!globals.TryGetValue("fragCoord",out var coord)||coord.Type!="vec2")throw Error("SHADER_GLSL_SYMBOL",function.Parameters[1].Identifier.Span,"Bind vec2 fragCoord for mainImage.","fragCoord");
-                    Declare(function.Parameters[1].Identifier,"vec2",coord.Value);
+                    var input=function.Parameters[1].Identifier;
+                    if(!scopes[^1].TryAdd(input.Text,new Slot("vec2",()=>coord.Value)))throw Error("SHADER_GLSL_SYMBOL",input.Span,"Duplicate local variable.",input.Text);
                 }
                 else
                 {

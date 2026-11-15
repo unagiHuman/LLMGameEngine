@@ -39,12 +39,13 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     }
 
     private static Exception Failure(ShaderDevelopmentResult result) => new InvalidOperationException(
-        (result.Code ?? "SHADER_DEV_PREPARE_FAILED") + ": " + string.Join(" | ", result.Diagnostics.Select(d => d.Message)));
+        (result.Code ?? "SHADER_DEV_PREPARE_FAILED") + ": " + string.Join(" | ", result.Diagnostics.Select(d => $"{d.Code} {d.File}:{d.Line}:{d.Column}: {d.Message}")));
 
     public ForwardRenderer CreateRenderer(bool timing, string? cache) =>
         ForwardRenderer.CreatePipeline(paths, settings, effects, gpuPresentation: true, profileInitialization: timing, pipelineCacheDirectory: cache);
 
     public void ValidateFrame(ForwardRenderer renderer) => composition.ValidateFrame(renderer);
+    public void UpdateFrame(ForwardRenderer renderer, long tick) => composition.UpdateFrame(renderer, tick);
     public void ValidateInitial(ForwardRenderer renderer)
     {
         composition.ValidateInitial(renderer);
@@ -77,7 +78,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     // The replacement component requires an initialized finite-output validator.
                     // Poll runs after a presented frame, so this checks the accepted pipeline first.
                     ValidateInitial(renderer);
-                    candidate = ColorShaderReplacement.CreateCandidate(renderer.ExportColorPipeline(), passId, postPrepared.Color!);
+                    candidate = ColorShaderReplacement.CreateCandidate(renderer.DevelopmentActivePipelinePaths().ColorPipeline!, passId, postPrepared.Color!);
                 }
                 if (materialPrepared is not null)
                     materialCandidate = renderer.BeginBackgroundMaterialShader(materialPrepared.Material!, paths, settings, renderer.DevelopmentActivePipelinePaths(), scene, validator, candidate);
