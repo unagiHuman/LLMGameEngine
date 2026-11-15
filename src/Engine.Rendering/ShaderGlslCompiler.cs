@@ -295,13 +295,16 @@ public sealed class ShaderGlslCompiler
         private bool TryFold(For loop,Slot index,int start,int count,Mask mask,out Flow flow)
         {
             flow=default;var written=new List<Slot>();bool eligible=true, control=false;
+            var scannedFunctions=new HashSet<string>(StringComparer.Ordinal);
             bool CheckExpression(Expression expression)
             {
                 switch(expression)
                 {
                     case Call call:
-                        if(functions.ContainsKey(call.Identifier.Text))return false;
-                        return call.Arguments.All(CheckExpression);
+                        if(!call.Arguments.All(CheckExpression))return false;
+                        if(functions.TryGetValue(call.Identifier.Text,out var function)&&scannedFunctions.Add(call.Identifier.Text))
+                            Scan(function.Body,new HashSet<string>(function.Parameters.Select(p=>p.Identifier.Text),StringComparer.Ordinal),true);
+                        return eligible;
                     case Unary unary:return CheckExpression(unary.Value);
                     case Binary binary:return CheckExpression(binary.Left)&&CheckExpression(binary.Right);
                     case Conditional ternary:return CheckExpression(ternary.Condition)&&CheckExpression(ternary.Yes)&&CheckExpression(ternary.No);
@@ -309,13 +312,13 @@ public sealed class ShaderGlslCompiler
                     default:return true;
                 }
             }
-            void Scan(Statement statement,HashSet<string> locals)
+            void Scan(Statement statement,HashSet<string> locals,bool inFunction)
             {
                 switch(statement)
                 {
                     case Block block:
-                        var blockLocals=new HashSet<string>(locals,StringComparer.Ordinal);foreach(var child in block.Statements)Scan(child,blockLocals);break;
-                    case Sequence sequence:foreach(var child in sequence.Statements)Scan(child,locals);break;
+                        var blockLocals=new HashSet<string>(locals,StringComparer.Ordinal);foreach(var child in block.Statements)Scan(child,blockLocals,inFunction);break;
+                    case Sequence sequence:foreach(var child in sequence.Statements)Scan(child,locals,inFunction);break;
                     case Variable variable:
                         if(variable.Initial is not null&&!CheckExpression(variable.Initial))eligible=false;
                         locals.Add(variable.Identifier.Text);break;
@@ -324,20 +327,23 @@ public sealed class ShaderGlslCompiler
                         var target=assignment.Target switch {Name n=>n.Value.Text,Member {Target:Name n}=>n.Value.Text,_=>null};
                         if(target is null){eligible=false;break;}
                         if(locals.Contains(target))break;
-                        Slot slot;try{slot=Lookup(new(target,assignment.Span));}catch(ShaderBuildException){eligible=false;break;}
+                        Slot slot;
+                        if(inFunction){if(!globals.TryGetValue(target,out slot!)){eligible=false;break;}}
+                        else {try{slot=Lookup(new(target,assignment.Span));}catch(ShaderBuildException){eligible=false;break;}}
                         if(ReferenceEquals(slot,index)||!slot.Mutable||slot.Type is not("float" or "vec2" or "vec3" or "vec4" or "bool")){eligible=false;break;}
                         if(!written.Contains(slot))written.Add(slot);break;
                     case If branch:
                         if(!CheckExpression(branch.Condition))eligible=false;
-                        Scan(branch.Yes,new(locals,StringComparer.Ordinal));if(branch.No is not null)Scan(branch.No,new(locals,StringComparer.Ordinal));break;
+                        Scan(branch.Yes,new(locals,StringComparer.Ordinal),inFunction);if(branch.No is not null)Scan(branch.No,new(locals,StringComparer.Ordinal),inFunction);break;
                     case Jump jump:
-                        if(jump.Keyword.Text=="return")eligible=false;else control=true;break;
+                        if(jump.Value is not null&&!CheckExpression(jump.Value))eligible=false;
+                        if(jump.Keyword.Text=="return"){if(!inFunction)eligible=false;}else if(inFunction)eligible=false;else control=true;break;
                     case ExpressionStatement expression:if(!CheckExpression(expression.Value))eligible=false;break;
                     case For:eligible=false;break;
                     default:eligible=false;break;
                 }
             }
-            Scan(loop.Body,new(StringComparer.Ordinal));
+            Scan(loop.Body,new(StringComparer.Ordinal),false);
             int width=written.Sum(slot=>slot.Type=="bool"?1:slot.Type=="float"?1:slot.Type[^1]-'0')+(control?1:0);
             if(!eligible||written.Count==0||width>4)return false;
             var before=written.Select(s=>s.Value).ToArray();var originalIndex=index.Value;
