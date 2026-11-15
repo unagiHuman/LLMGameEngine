@@ -52,7 +52,7 @@ public sealed class ShaderExpressionCompiler
         private readonly string text, file;
         private int pos, line = 1, column = 1, tokenLine, tokenColumn, depth;
         private string token = "";
-        private static readonly string[] builtins = ["abs", "floor", "frac", "min", "max", "clamp", "smoothstep", "saturate", "lerp", "exp", "pow", "dot", "float2", "float3", "float4", "sample"];
+        private static readonly string[] builtins = ["abs", "floor", "frac", "min", "max", "clamp", "smoothstep", "saturate", "lerp", "exp", "pow", "sin", "cos", "sqrt", "log", "atan2", "dot", "float2", "float3", "float4", "sample"];
         internal Parser(ShaderGraphBuilder graph, Dictionary<string, ShaderValue> bindings, Dictionary<string, ShaderSampled2D> resourceBindings, string script, string sourceFile)
         {
             g = graph; vars = new(bindings, StringComparer.Ordinal); resources = resourceBindings;
@@ -205,7 +205,7 @@ public sealed class ShaderExpressionCompiler
                 var x = a.Select(As<ShaderFloat>).ToArray();
                 return n switch { 2 => ShaderValue.From(g.Vector2(x[0], x[1], s)), 3 => ShaderValue.From(g.Vector3(x[0], x[1], x[2], s)), _ => ShaderValue.From(g.Vector4(x[0], x[1], x[2], x[3], s)) };
             }
-            int count = name switch { "abs" or "floor" or "frac" or "saturate" or "exp" => 1, "min" or "max" or "pow" or "dot" => 2, "clamp" or "smoothstep" or "lerp" => 3, _ => -1 };
+            int count = name switch { "abs" or "floor" or "frac" or "saturate" or "exp" or "sin" or "cos" or "sqrt" or "log" => 1, "min" or "max" or "pow" or "atan2" or "dot" => 2, "clamp" or "smoothstep" or "lerp" => 3, _ => -1 };
             if (count < 0) throw Unknown(name, vars.Keys);
             if (a.Count != count) throw Error("SHADER_EXPRESSION_TYPE", "Incorrect builtin argument count.", name, "Expected " + count + " arguments.");
             if (name == "dot") return ShaderValue.From(g.Dot(As<ShaderFloat3>(a[0]), As<ShaderFloat3>(a[1]), s));
@@ -215,7 +215,7 @@ public sealed class ShaderExpressionCompiler
         private ShaderValue Builtin<T>(string name, List<ShaderValue> a, ShaderSourceSpan s) where T : struct
         {
             var x = As<T>(a[0]);
-            return ShaderValue.From(name switch { "abs" => g.Abs(x, s), "floor" => g.Floor(x, s), "frac" => g.Frac(x, s), "saturate" => g.Saturate(x, s), "exp" => g.Exp(x, s), "pow" => g.Pow(x, As<ShaderFloat>(a[1]), s), "clamp" => g.Clamp(x, As<T>(a[1]), As<T>(a[2]), s), "smoothstep" => g.Smoothstep(x, As<T>(a[1]), As<T>(a[2]), s), "lerp" => g.Lerp(x, As<T>(a[1]), As<ShaderFloat>(a[2]), s), _ => throw Error("SHADER_EXPRESSION_SYMBOL", "Unsupported builtin.", name) });
+            return ShaderValue.From(name switch { "abs" => g.Abs(x, s), "floor" => g.Floor(x, s), "frac" => g.Frac(x, s), "saturate" => g.Saturate(x, s), "exp" => g.Exp(x, s), "sin" => g.Sin(x, s), "cos" => g.Cos(x, s), "sqrt" => g.Sqrt(x, s), "log" => g.Log(x, s), "atan2" => g.Atan2(x, As<T>(a[1]), s), "pow" => g.Pow(x, As<ShaderFloat>(a[1]), s), "clamp" => g.Clamp(x, As<T>(a[1]), As<T>(a[2]), s), "smoothstep" => g.Smoothstep(x, As<T>(a[1]), As<T>(a[2]), s), "lerp" => g.Lerp(x, As<T>(a[1]), As<ShaderFloat>(a[2]), s), _ => throw Error("SHADER_EXPRESSION_SYMBOL", "Unsupported builtin.", name) });
         }
     }
 }

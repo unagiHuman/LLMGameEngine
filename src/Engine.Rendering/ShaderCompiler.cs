@@ -129,7 +129,7 @@ public static class ShaderCompiler
             if (storageCompute)
                 foreach (ShaderValueType type in new[] { ShaderValueType.Float, ShaderValueType.Float2, ShaderValueType.Float3, ShaderValueType.Float4 })
                 {lines.Add($"{ShaderTypes.Slang(type)} _engineComputeCheck({ShaderTypes.Slang(type)} v);");lines.Add($"{ShaderTypes.Slang(type)} _engineComputeExp({ShaderTypes.Slang(type)} v);");}
-            if(program.SemanticSchemaVersion==12||program.SemanticSchemaVersion is 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 31 or 32 or 33&&program.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))
+            if(program.SemanticSchemaVersion==12||program.SemanticSchemaVersion is 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 31 or 32 or 33 or 36&&program.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))
             {
                 lines.Add("void _engineConditionalCoordinates(float2 uv,float lod);");lines.Add("void _engineConditionalFallback(float v); void _engineConditionalFallback(float4 v);");
                 foreach(var type in program.NodeData.ToArray().Where(n=>n.Operation==ShaderOperation.Sample2DWhen&&n.Type is ShaderValueType.Float2 or ShaderValueType.Float3).Select(n=>n.Type).Distinct())
@@ -386,6 +386,7 @@ public static class ShaderCompiler
             ShaderOperation.Broadcast => $"float3({A(0)})", ShaderOperation.Rgb => $"{A(0)}.rgb", ShaderOperation.Compose => $"float4({A(0)}, {A(1)})",
             ShaderOperation.Max => $"max({A(0)}, {A(1)})", ShaderOperation.Min => $"min({A(0)}, {A(1)})", ShaderOperation.Dot => $"dot({A(0)}, {A(1)})",
             ShaderOperation.Lerp => $"lerp({A(0)}, {A(1)}, {A(2)})", ShaderOperation.Saturate => $"saturate({A(0)})", ShaderOperation.Exp => $"exp({A(0)})",
+            ShaderOperation.Sin => $"sin({A(0)})", ShaderOperation.Cos => $"cos({A(0)})", ShaderOperation.Sqrt => $"sqrt({A(0)})", ShaderOperation.Log => $"log({A(0)})", ShaderOperation.Atan2 => $"atan2({A(0)}, {A(1)})",
             ShaderOperation.Pow => $"pow({A(0)}, {A(1)})", ShaderOperation.Less => $"({A(0)} < {A(1)})",
             ShaderOperation.Select => $"({A(0)} ? {A(1)} : {A(2)})", ShaderOperation.LinearToSrgb => $"_engineEncodeSrgb({A(0)})",
             ShaderOperation.Native => node.Name + "(" + string.Join(",", node.Arguments.Select(id => "_engineN" + id.ToString(CultureInfo.InvariantCulture))) + ")",
@@ -413,7 +414,7 @@ internal static class ShaderValidation
     internal static void Program(ShaderProgram program)
     {
         if(program.UsesOutlinedComputeValidation&&program.Stage!=ShaderStage.Compute)throw ShaderErrors.Fail("SHADER_COMPUTE_VALIDATION_STAGE","Outlined Compute validation requires the Compute stage.",actual:program.Stage.ToString());
-        if((program.UsesNumericComponents||program.UsesExtendedNumericExpressions)&&program.Stage is not(ShaderStage.Compute or ShaderStage.Fragment))throw ShaderErrors.Fail("SHADER_NUMERIC_STAGE","Typed numerical expressions require Compute or Fragment.",actual:program.Stage.ToString());
+        if((program.UsesNumericComponents||program.UsesExtendedNumericExpressions||program.UsesTranscendentalExpressions)&&program.Stage is not(ShaderStage.Compute or ShaderStage.Fragment))throw ShaderErrors.Fail("SHADER_NUMERIC_STAGE","Typed numerical expressions require Compute or Fragment.",actual:program.Stage.ToString());
         if(program.UsesFoldRanges&&program.Stage!=ShaderStage.Compute)throw ShaderErrors.Fail("SHADER_FOLD_STAGE","Fold requires Compute.",actual:program.Stage.ToString());
         bool gbuffer=RenderGBufferSampling.RequiresGBuffer(program);
         if(gbuffer&&(program.Stage!=ShaderStage.Compute||program.SurfaceOutputs is not null||program.Resources.Count(r=>r.Kind==RenderGBufferSampling.Kind)!=1))throw ShaderErrors.Fail("SHADER_GBUFFER_STAGE","G-buffer Surface inputs require one dedicated Compute lighting resource.",actual:program.Stage.ToString());
@@ -518,7 +519,7 @@ internal static class ShaderValidation
             case ShaderOperation.Constant:
                 Require(node.Arguments.Length == 0 && node.Values.Length == ShaderTypes.Components(node.Type), "SHADER_OPERATION_SHAPE");
                 Require(node.Type != ShaderValueType.Bool || node.Values[0] is 0 or 1); break;
-            case ShaderOperation.Add: case ShaderOperation.Subtract: case ShaderOperation.Multiply: case ShaderOperation.Divide: case ShaderOperation.Max: case ShaderOperation.Min:
+            case ShaderOperation.Add: case ShaderOperation.Subtract: case ShaderOperation.Multiply: case ShaderOperation.Divide: case ShaderOperation.Max: case ShaderOperation.Min: case ShaderOperation.Atan2:
                 Count(2); Require(ShaderTypes.Numeric(node.Type) && A(0).Type == node.Type && A(1).Type == node.Type); Arithmetic(A(0)); Arithmetic(A(1)); Merge(0, 1); break;
             case ShaderOperation.Scale:
                 Count(2); Require(ShaderTypes.Numeric(node.Type) && A(0).Type == node.Type && A(1).Type == ShaderValueType.Float); Arithmetic(A(0)); Merge(0, 1); break;
@@ -549,8 +550,8 @@ internal static class ShaderValidation
                 Arithmetic(A(0)); Arithmetic(A(1)); _ = ShaderGraphBuilder.Merge(A(0), A(1)); break;
             case ShaderOperation.Lerp:
                 Count(3); Require(ShaderTypes.Numeric(node.Type) && A(0).Type == node.Type && A(1).Type == node.Type && A(2).Type == ShaderValueType.Float); Arithmetic(A(0)); Arithmetic(A(1)); Merge(0, 1); break;
-            case ShaderOperation.Saturate: case ShaderOperation.Exp:
-                Count(1); Require(ShaderTypes.Numeric(node.Type) && A(0).Type == node.Type && node.Semantic == A(0).Semantic); if (node.Operation == ShaderOperation.Exp) Arithmetic(A(0)); break;
+            case ShaderOperation.Saturate: case ShaderOperation.Exp: case ShaderOperation.Sin: case ShaderOperation.Cos: case ShaderOperation.Sqrt: case ShaderOperation.Log:
+                Count(1); Require(ShaderTypes.Numeric(node.Type) && A(0).Type == node.Type && node.Semantic == A(0).Semantic); if (node.Operation != ShaderOperation.Saturate) Arithmetic(A(0)); break;
             case ShaderOperation.Pow:
                 Count(2); Require(ShaderTypes.Numeric(node.Type) && A(0).Type == node.Type && A(1).Type == ShaderValueType.Float && node.Semantic == A(0).Semantic); Arithmetic(A(0)); break;
             case ShaderOperation.Less:
