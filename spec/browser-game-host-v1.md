@@ -30,6 +30,6 @@ Page側はblur／hiddenを受けた時点でinactive packetを送り、backgroun
 
 ## Build・公開
 
-`eng/build-browser-host.ps1 -Runtime CoreCLR|NativeAOT|Wasm -OutputDirectory <new>` を使う。Wasmは `-EmsdkRoot` に固定3.1.56を渡す。固定.NET10.0.401、LLVM10.0.0-rc.1.26357.1とlockを使用する。通常はlocked restore、意図した依存変更時だけ `-UpdateLocks`。既存配布SDKのCore／Gameplay DLLを使い、変更したBrowser.Runtime一つをCompileする。例のgameは3DLL参照・engine ProjectReferenceなし。通常Windows SDKへのWeb profile追加・独立したWeb SDK配布は次工程。
+`eng/build-browser-host.ps1 -Runtime CoreCLR|NativeAOT|Wasm -OutputDirectory <new>` を使う。Wasmは `-EmsdkRoot` に固定3.1.56を渡す。固定.NET10.0.403、LLVM10.0.0-rc.1.26357.1とlockを使用する。通常はlocked restore、意図した依存変更時だけ `-UpdateLocks`。既存配布SDKのCore／Gameplay DLLを使い、変更したBrowser.Runtime一つをCompileする。例のgameは3DLL参照・engine ProjectReferenceなし。通常Windows SDKへのWeb profile追加・独立したWeb SDK配布は次工程。
 
 `eng/publish-browser-host.ps1` は実WASM製品とJS／HTMLを新しいsiteへコピーし、hash manifestを作る。`eng/play-browser-host.ps1` は127.0.0.1だけにpreviewを起動する。`/evidence` は同origin・12MiB以下・限定labelの診断JSON／PNGを、新規採番して受け取る検証専用sink。一般の外部公開用serverではない。外部の秘密情報や認証は使わない。

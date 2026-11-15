@@ -2,7 +2,7 @@
 
 Generate with `new-game.ps1 -Template browser-host -Name MyGame` from the binary SDK.
 Build with `build-game.ps1 -Project MyGame -Runtime CoreCLR|NativeAOT|Wasm`.
-Wasm additionally needs `-EmsdkRoot <pinned Emscripten 3.1.56>`; fixed .NET 10.0.401, Node.js and (for Windows NativeAOT) installed MSVC remain external tools. All dependency packages come from the SDK local feed.
+Wasm additionally needs `-EmsdkRoot <pinned Emscripten 3.1.56>`; fixed .NET 10.0.403, Node.js and (for Windows NativeAOT) installed MSVC remain external tools. All dependency packages come from the SDK local feed.
 
 Run CoreCLR with `dotnet <product>/MyGame.dll <new-verification.json>` or the NativeAOT exe with the same result path. Run `node <sdk>/tools/browser-host/verify-game.cjs <Wasm product> MyGame <CoreCLR verification.json> <new-output>` to execute the actual WASM and compare state/save/PCM bytes.
 

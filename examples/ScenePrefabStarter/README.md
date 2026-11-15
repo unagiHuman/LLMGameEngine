@@ -2,7 +2,7 @@
 
 `Engine.Gameplay`／`Engine.Simulation`／`Engine.Rendering`等の5DLLだけを参照する。エンジンのProjectReferenceや固定ゲームSampleを使わず、子を持つPrefabの二重生成・親の回転・ECS Componentの生成・保存再開・Render Scene Documentの出力を行うCPU例。ウィンドウを開くゲームHostではない。
 
-まずrepository rootで `pwsh -File eng/verify-scene-foundation.ps1` を実行し、表示された `<output>/product` を使用する。固定.NET 10.0.401で、次のようにBuild・実行する。
+まずrepository rootで `pwsh -File eng/verify-scene-foundation.ps1` を実行し、表示された `<output>/product` を使用する。固定.NET 10.0.403で、次のようにBuild・実行する。
 
 ```powershell
 pwsh -File examples/ScenePrefabStarter/run.ps1 -EngineProductRoot C:/absolute/product -OutputDirectory artifacts/starter-output

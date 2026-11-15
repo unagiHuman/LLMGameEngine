@@ -1,6 +1,6 @@
 # G6 gameplay binary SDK v1
 
-Windows x64 / .NET SDK 10.0.401 / net10.0。CoreCLRとNativeAOTで同じ公開Scene APIを利用する。NativeAOTは既存のMSVC工具、描画はVulkan driverを要する。
+Windows x64 / .NET SDK 10.0.403 / net10.0。CoreCLRとNativeAOTで同じ公開Scene APIを利用する。NativeAOTは既存のMSVC工具、描画はVulkan driverを要する。
 
 |Template|Schema|生成game C#|主な状態owner|
 |---|---:|---:|---|

@@ -27,7 +27,7 @@ node eng/webgpu-preview.cjs artifacts/webgpu/MyBuild/site
 
 ## 固定Runtime・依存
 
-`eng/webgpu-toolchain.json`とBrowser project／profile別lockで固定する。.NET SDKは既存10.0.401を使用し、Windowsのglobal.jsonを変更しない。
+`eng/webgpu-toolchain.json`とBrowser project／profile別lockで固定する。.NET SDKは既存10.0.403を使用し、Windowsのglobal.jsonを変更しない。
 
 |工具|固定値|
 |---|---|
@@ -79,7 +79,7 @@ pwsh -File ./EngineBrowserSdk/build-game.ps1 -Project ./MyBrowserGame -EmsdkRoot
 
 `BrowserGame`のmoduleは`IGameModule`で注入し、固定ゲーム結合を最終game assembly側へ移した。初期packet／TemplateはGravityGateの1sphere／box形式に限定する。任意Console game、任意Shaderの再制作を独立SDKで扱う機能とは区別する。
 
-SDKはpublication所有のILとSource入力hash、siteの完全payloadを照合して生成する。`browser-sdk.json`の全payload path／bytes／SHA256を、生成ゲームの`browser-game.json`とMSBuild propertyから固定する。wrapperとMSBuildはDLL改変・追加payload・binding不一致を拒否する。SDK／ゲーム／出力の重複とredirect祖先を拒否する。ContentのC#、SDK参照SourceをCompileに入れない。初回は新しいcacheへSDK内packageだけをrestoreし、次から別profile lockを使う。SDK10.0.401／Emscripten3.1.56は外部prerequisiteで、配布wrapperはdownloadしない。
+SDKはpublication所有のILとSource入力hash、siteの完全payloadを照合して生成する。`browser-sdk.json`の全payload path／bytes／SHA256を、生成ゲームの`browser-game.json`とMSBuild propertyから固定する。wrapperとMSBuildはDLL改変・追加payload・binding不一致を拒否する。SDK／ゲーム／出力の重複とredirect祖先を拒否する。ContentのC#、SDK参照SourceをCompileに入れない。初回は新しいcacheへSDK内packageだけをrestoreし、次から別profile lockを使う。SDK10.0.403／Emscripten3.1.56は外部prerequisiteで、配布wrapperはdownloadしない。
 
 `sources/`はAI／人間向けにCore／Gameplay／Browser Runtime、描画APIとShader Sourceを含める。専用`source-manifest.json`を持ち、DLL／WASMの代わりとしてCompileしない。描画APIの参照Sourceがあることは、そのAPI全部をBrowser SDKで実行できることを保証しない。
 

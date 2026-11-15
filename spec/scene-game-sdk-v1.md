@@ -18,7 +18,7 @@ pwsh -File EngineSdk/build-game.ps1 -Project MyScene
 pwsh -File EngineSdk/build-game.ps1 -Project MyScene -Runtime NativeAOT
 ```
 
-templateIdは`scene-game-v1`、template schema10、SDK manifestは従来のschema1。ゲームは10 DLLの閉包をSDK propsから参照し、engine ProjectReferenceを持たない。固定.NET 10.0.401、win-x64、package hash、Native用Windows SDK／既存C++工具という前提は変更しない。
+templateIdは`scene-game-v1`、template schema10、SDK manifestは従来のschema1。ゲームは10 DLLの閉包をSDK propsから参照し、engine ProjectReferenceを持たない。固定.NET 10.0.403、win-x64、package hash、Native用Windows SDK／既存C++工具という前提は変更しない。
 
 編集するのは生成した`SceneGame.cs`の固定寸法・UUID・Component・姿勢など。PrimitiveSceneは既存の一般剛体とECSを使い、描画はRenderSceneBuilderへ明示同期する。Scene Graph／PrefabとPNG／JPEG／静的glTFの公開APIも同じDLLから使用できる。
 

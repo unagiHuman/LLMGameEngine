@@ -7,7 +7,7 @@ pwsh -File ./EngineSdk/new-game.ps1 -Template scene-audio -Name MyAudio
 pwsh -File ./EngineSdk/build-game.ps1 -Project ./MyAudio -Runtime CoreCLR
 ```
 
-表示された製品ディレクトリの`MyAudio.dll`を.NET 10.0.401で実行し、`<EngineSdk/shaders> <new-output-directory>`を渡す。NativeAOTは`-Runtime NativeAOT`でBuildし`MyAudio.exe`へ同じ引数を渡す。`--self-test`を追加すると実windowの40Present、音声操作、近遠／Camera移動を記録して終了する。
+表示された製品ディレクトリの`MyAudio.dll`を.NET 10.0.403で実行し、`<EngineSdk/shaders> <new-output-directory>`を渡す。NativeAOTは`-Runtime NativeAOT`でBuildし`MyAudio.exe`へ同じ引数を渡す。`--self-test`を追加すると実windowの40Present、音声操作、近遠／Camera移動を記録して終了する。
 
 「加点する」や3D形状のclickでScoreと効果音、「BGMを一時停止」でBGMだけを停止／再開する。Tab／Shift-Tab、Enter／Spaceでも操作できる。右dragでCamera、WASD／QEで移動、Shiftで加速、Qで終了。
 

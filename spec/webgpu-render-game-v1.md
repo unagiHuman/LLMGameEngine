@@ -65,7 +65,7 @@ game root の `browser-render.json` は新規作成時に `{ "schemaVersion": 1,
 
 ## Linux build／公開SDK
 
-固定.NET 10.0.401、Slang 2026.19、Emscripten 3.1.56を使う。compilerは実験版 `10.0.0-rc.1.26357.1`、host packageはWindows x64／Linux x64を選ぶ。NativeAOT-LLVM packageは `dotnet-experimental` feedを使用する。
+固定.NET 10.0.403、Slang 2026.19、Emscripten 3.1.56を使う。compilerは実験版 `10.0.0-rc.1.26357.1`、host packageはWindows x64／Linux x64を選ぶ。NativeAOT-LLVM packageは `dotnet-experimental` feedを使用する。
 
 ```bash
 source /workspace/.cloud-setup/LLMGameEngine/env.sh

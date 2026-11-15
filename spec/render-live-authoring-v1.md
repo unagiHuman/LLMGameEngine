@@ -52,7 +52,7 @@ entryはこのinterfaceを実装する公開具象型とし、`public MyLiveModu
 
 ## Compilerと候補の寿命
 
-`RenderLiveCompiler(string[] sourcePaths, string fullyQualifiedTypeName)`を常駐させ、`Compile(string buildIdentity)`で私有候補を取得する。固定SDK 10.0.401付属Roslyn、C# 14、Nullable有効、標準implicit usings、Debug最適化のmodule DLL／PDBを使う。警告もエラーとして候補を拒否する。`RuntimeFeature.IsDynamicCodeSupported`がfalseの環境は明示的に拒否する。
+`RenderLiveCompiler(string[] sourcePaths, string fullyQualifiedTypeName)`を常駐させ、`Compile(string buildIdentity)`で私有候補を取得する。固定SDK 10.0.403付属Roslyn、C# 14、Nullable有効、標準implicit usings、Debug最適化のmodule DLL／PDBを使う。警告もエラーとして候補を拒否する。`RuntimeFeature.IsDynamicCodeSupported`がfalseの環境は明示的に拒否する。
 
 MetadataReferenceとSyntaxTreeを保持し、bytesが変わったfileだけ再parse／`ReplaceSyntaxTree`する。Source全bytes・path・Compiler recipe・entry型からSHA-256を作り、同じhashならparse／Emitを省略する。成功imageの再利用時も新しいcontextへloadし、新constructorを実行する。失敗診断も同じhashで再利用する。Emitから診断を取得し、診断用の全CompileとEmitを二重に行わない。
 
