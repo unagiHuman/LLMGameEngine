@@ -7,7 +7,7 @@ GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ
 - 材質は `void main()` から `gl_FragColor`、または一つの `out vec4` へ書く。後処理は `void mainImage(out vec4 color, in vec2 fragCoord)`。引数名は任意。
 - `Bind<T>` と `BindResource` は既存Graphの値・`ShaderSampled2D` を明示して受ける。`uniform`、`varying`、`in` の名前・型を照合し、新しい資源は暗黙に作らない。`precision`、`#version`、`layout(location=...)` は構文として受ける。
 - `GlslInputs.Material(graph,time,colorMap)` は `vUv`／`uv`、`vNormal`、`time`／`iTime` と、指定時の `colorMap` を束縛する。`GlslInputs.Post(graph,time,resolution,sceneColor)` は `fragCoord`、`vUv`／`uv`、`resolution`、`iResolution`、`time`／`iTime` と、指定時の `iChannel0` を束縛する。時計、画面寸法と資源は呼出側が所有する。
-- 出力UVの行順を上から下とし、`fragCoord=(uv.x*width,(1-uv.y)*height)` として左下原点の画素中心にする。`iResolution=(width,height,1)`。この座標規約は1080pの実画面では未確認。
+- 出力UVの行順を上から下とし、`fragCoord=(uv.x*width,(1-uv.y)*height)` として左下原点の画素中心にする。`iResolution=(width,height,1)`。1080p実GPUの座標画像を保存したが、ゲーム製品の経路では未確認。
 - Shaderの色・法線の意味タグからGLSLの無印数値へ渡す場合、固定の型付きidentity Native nodeを使用する。渡されたGLSL文字列をNativeの式にはしない。署名・Stage・能力とNative node予算、Graph所有・有限性の検査は残る。
 
 ## 対応範囲
