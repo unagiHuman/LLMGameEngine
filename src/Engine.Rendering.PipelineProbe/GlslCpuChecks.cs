@@ -54,6 +54,25 @@ internal static partial class Program
             var postColor=GlslOutputs.Color(pg,pc.CompilePost("uniform vec3 iResolution;void mainImage(out vec4 c,in vec2 p){c=vec4(p/iResolution.xy,0.5,1.0);}","post.glsl"));
             var postProgram=pg.Build("glslPost",postColor);ColorShaderAuthoring.Validate(postProgram);
             Check("glsl-post-lower-left",ShaderEvaluator.Evaluate(postProgram,new Dictionary<string,Vector4>{{"uv",new(.25f,.75f,0,0)}})==new Vector4(.25f,.25f,.5f,1),"pixel coordinate flips Y");
+            ShaderProgram Display(ColorOutputEncoding encoding)
+            {
+                var g=new ShaderGraphBuilder();var c=GlslInputs.Post(g);
+                var value=c.CompilePost("void mainImage(out vec4 c,in vec2 p){c=vec4(0.5,1.0,2.0,1.0);}","display.glsl");
+                return g.Build("displayProbe",GlslOutputs.Color(g,value,encoding));
+            }
+            var linear=Display(ColorOutputEncoding.SceneLinear);var display=Display(ColorOutputEncoding.DisplaySrgb);
+            Check("glsl-display-contract-ir",linear.ColorOutputEncoding==ColorOutputEncoding.SceneLinear&&!linear.CanonicalJson.Contains("colorOutputEncoding")&&display.ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb&&ShaderProgram.ParseJson(display.CanonicalJson).IrSha256==display.IrSha256&&ColorShaderAuthoring.Generate(display).Success,"opt-in encoding survives IR, default omits it");
+            var builder=new RenderAuthoringBuilder();var output=builder.Shader("display",builder.SceneColor,display);var plan=builder.Build(output);
+            Check("glsl-display-plan-roundtrip",RenderAuthoringPlanJson.Parse(plan.CanonicalJson).OutputResource==plan.OutputResource,"common plan retains display output");
+            try{builder.ToneMap("illegal",output);throw new Exception("display consumed");}catch(RenderContractException e){Check("glsl-display-consumer-rejected",e.Code=="COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL",e.Code);}
+            try{GlslOutputs.Material(mg,materialRgba,ColorOutputEncoding.DisplaySrgb);throw new Exception("display material accepted");}catch(RenderContractException e){Check("glsl-display-material-rejected",e.Code=="COLOR_OUTPUT_DISPLAY_MATERIAL_UNSUPPORTED",e.Code);}
+            ShaderProgram Warn(ColorOutputEncoding encoding)
+            {
+                var g=new ShaderGraphBuilder();var c=GlslInputs.Post(g);
+                var value=c.CompilePost("vec3 LinearToSrgb(vec3 x){return x;}void mainImage(out vec4 c,in vec2 p){c=vec4(LinearToSrgb(vec3(0.5)),1.0);}","warning.glsl");
+                return g.Build("warningProbe",GlslOutputs.Color(g,value,encoding));
+            }
+            Check("glsl-double-encoding-warning",ColorShaderAuthoring.Generate(Warn(ColorOutputEncoding.SceneLinear)).Diagnostics.Any(d=>d.Code=="GLSL_POST_DOUBLE_SRGB"&&d.Severity=="warning")&&!Warn(ColorOutputEncoding.DisplaySrgb).AuthoringWarnings.Any(),"warning only, display output is explicit");
             var lazyGraph=new ShaderGraphBuilder();var lazyCompiler=GlslInputs.Post(lazyGraph);
             var lazyOutput=lazyCompiler.CompilePost("uniform float iTime;uniform vec3 iResolution;uniform sampler2D iChannel0;void mainImage(out vec4 c,in vec2 p){c=vec4(1.0);}","unused.glsl");
             var lazyProgram=lazyGraph.Build("glslUnused",GlslOutputs.Color(lazyGraph,lazyOutput));
