@@ -141,3 +141,5 @@ AGENTS.md から原文の段落を移動。日付の新しい順（同日は元�
 
 区切り 1 の対応表・検索・検査器と GLSL 実現可能性試験は [進捗](../engine-threejs-map-progress.md) と共通 root の `artifacts/engine-threejs-map-1/report.md` を参照。API wrapper や GLSL の製品入口は追加しない。34 行・代表 3 GPU と主要な SDK 検査を確認。再開時に子 process 内の PATH 設定が許可され、標準 NativeAOT Release・完全検証・ZIP・指定画像を確認。統合と公開結果は専用報告参照。
 
+2026-11-17：[大きな GLSL](../engine-glsl-large-progress.md) の容量・内訳診断、コスト読取、検索と Fold raymarch 作例を追加。検証・公開の詳細は共通 root の `artifacts/engine-glsl-large/report.md` を参照。複数 accumulator と実関数化は対象外。
+
