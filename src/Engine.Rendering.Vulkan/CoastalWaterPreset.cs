@@ -4,7 +4,33 @@ using System.Numerics;
 namespace Engine.Rendering.Vulkan;
 
 /// <summary>The ordinary, inspectable temporal FFT and generated geometry produced by the coastal recipe.</summary>
-public sealed record CoastalGeometryComposition(OceanFftTemporalFieldComposition Waves, OceanGeometryComposition Geometry);
+public sealed record CoastalGeometryComposition(OceanFftTemporalFieldComposition Waves, OceanGeometryComposition Geometry)
+{
+    private sealed record ContactInputs(
+        Func<RenderShaderBuilder, ShaderExpr<ShaderFloat3>, (ShaderExpr<ShaderFloat> Height, ShaderExpr<ShaderFloat2> Gradient)> Terrain,
+        CoastalRunupOptions? Runup, WaterFilmOptions? Film);
+    // The recipe is associated with its waves rather than stored in the positional record,
+    // preserving the record's existing constructor, equality and deconstruction semantics.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<OceanFftTemporalFieldComposition, ContactInputs> Contacts = new();
+    internal static void Register(OceanFftTemporalFieldComposition waves,
+        Func<RenderShaderBuilder, ShaderExpr<ShaderFloat3>, (ShaderExpr<ShaderFloat> Height, ShaderExpr<ShaderFloat2> Gradient)> terrain,
+        CoastalRunupOptions? runup, WaterFilmOptions? film) => Contacts.Add(waves, new(terrain, runup, film));
+
+    /// <summary>Read the recipe's runup contact and flow at an explicit FFT parameter UV and world position.
+    /// The caller supplies the same source parameter and corresponding world position as the geometry;
+    /// no inversion of choppy displacement or instance transform is implied. A composition constructed
+    /// without BuildGeometry's recipe reports COASTAL_CONTACT_RECIPE_REQUIRED.</summary>
+    public ShaderCoastalRunupSample SampleContact(RenderShaderBuilder shader, ShaderExpr<ShaderFloat2> sourceUv,
+        ShaderExpr<ShaderFloat3> worldPosition)
+    {
+        ArgumentNullException.ThrowIfNull(shader);
+        if (!Contacts.TryGetValue(Waves, out var inputs)) throw new RenderContractException("COASTAL_CONTACT_RECIPE_REQUIRED");
+        var ground = inputs.Terrain(shader, worldPosition);
+        var source = Waves.SampleTemporalSurface(shader, sourceUv, "shoreWave");
+        return OceanCoastalSurfaceAuthoring.SampleExpressions(shader, source, worldPosition, ground.Height, ground.Gradient,
+            inputs.Runup, inputs.Film).Contact;
+    }
+}
 
 /// <summary>Public convenience composition over the ordinary FFT, runup, film and geometry authoring APIs.
 /// The caller owns the static terrain, conservative bounds and world-position correspondence. Source
@@ -93,6 +119,7 @@ public static class CoastalWaterPreset
             var ground = terrain(shader, world);
             return OceanCoastalSurfaceAuthoring.SampleExpressions(shader, source, world, ground.Height, ground.Gradient, runup, film).Surface.Surface;
         });
+        CoastalGeometryComposition.Register(waves, terrain, runup, film);
         return new(waves, geometry);
     }
 }

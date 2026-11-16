@@ -19,7 +19,17 @@ These are independent minimal calls, not a connected pipeline: use the previous 
 
 ## Shoreline: film, wet sand and foam
 
-[Coastal shoreline](../examples/coastal-shoreline/README.md) connects these public pieces in one owned field. Start with `CoastalWaterPreset.BuildGeometry` and evaluate `OceanCoastalSurfaceAuthoring` at field positions with the same waves, terrain and runup options. Feed its contact to `WaterFoamAuthoring.BuildCoast` for production and ground contact and its flow to the explicit flow source. The returned `WaterCoastComposition` transports foam and retains ground wetness while it dries. Read that same field in the sand Material with `SampleWetness`, then darken albedo and lower roughness for a restrained sheen. Read the flow and use `WaterFoamDetailAuthoring` to break decaying coverage into cellular holes. `WaterFilmAuthoring.Coverage` gives the edge a continuous transition.
+[Coastal shoreline](../examples/coastal-shoreline/README.md) connects these public pieces in one owned field. Start with `CoastalWaterPreset.BuildGeometry`, then read its same recipe at a matching source UV and world position:
+
+```csharp
+var contact = coast.SampleContact(shader, sourceUv, worldPosition);
+var foamSource = contact.Contact;
+var flow = contact.Flow;
+```
+
+The UV must be the FFT parameter corresponding to that world point; this API does not invert horizontal displacement. The recipe-free case reports `COASTAL_CONTACT_RECIPE_REQUIRED`. Feed contact and flow to `WaterFoamAuthoring.BuildCoast`, then read its ground-fixed History with `SampleWetness`. In the example, wet albedo is 0.52–0.58 of dry albedo, slightly warmer, and roughness drops to 0.25; the field and reachable runup region must both fit the intended camera views. A gradual History decay makes the wet sand lighten after the water recedes.
+
+For connected white filaments around dark holes, the example authors numerical R texels from curved cellular boundaries via `Texture2DAsset`, encodes them with `ForwardTexturePayload.Encode`, and loads them with `FoamDetailTexture.Load`. `WaterFoamDetailAuthoring` applies coverage-dependent erosion, while two differently oriented and sized samples reduce obvious repetition. This is opt-in game data; `FoamDetailTexture.Create` retains its existing cellular islands. Estimate the projected world footprint before sampling the area mips: the example reconstructs adjacent depth pixels rather than hiding aliasing with fog or screen blur. This does not guarantee artifact-free filtering at intersections or grazing angles. `WaterFilmAuthoring.Coverage` gives the edge a continuous transition.
 
 Choose a world-anchored Clear field that covers the intended swash band and enough texels for the waterline; a broad coarse field visibly smears the edge. A binary depth test for wetness loses the drying history, and saturating or maximising foam after breakup can fill its holes. The sample is local, not a whole-coast solution. Invalid field options and missing flow export report `WATER_FOAM_OPTIONS` and `WATER_COAST_FLOW_SOURCE_REQUIRED`; keep the accepted candidate on failure.
 
