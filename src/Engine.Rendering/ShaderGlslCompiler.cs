@@ -79,7 +79,12 @@ public sealed class ShaderGlslCompiler
         }
         finally { LastCost=lower.Cost(graph.NodeCount-start); }
     }
-    private static string Describe(ShaderGlslCost cost,int count,bool unrolledOnly=false) => "Functions: "+string.Join("; ",cost.Functions.OrderByDescending(x=>x.Nodes).Take(count).Select(x=>$"{x.Name} line {x.Line}: {x.Nodes} nodes/{x.Calls} calls"))+". "+(unrolledOnly?"Unrolled loops: ":"Loops: ")+string.Join("; ",cost.Loops.Where(x=>!unrolledOnly||!x.Folded).OrderByDescending(x=>x.Nodes).Take(count).Select(x=>$"line {x.Line}: {x.Iterations} iterations, {x.Nodes} nodes, {(x.Folded?"folded":x.Reason)}"))+".";
+    private static string Describe(ShaderGlslCost cost,int count,bool unrolledOnly=false)
+    {
+        string functions="Functions: "+string.Join("; ",cost.Functions.OrderByDescending(x=>x.Nodes).Take(count).Select(x=>$"{x.Name} line {x.Line}: {x.Nodes} nodes/{x.Calls} calls"))+".";
+        string loops=string.Join("; ",cost.Loops.Where(x=>!unrolledOnly||!x.Folded).OrderByDescending(x=>x.Nodes).Take(count).Select(x=>$"line {x.Line}: {x.Iterations} iterations, {x.Nodes} nodes, {(x.Folded?"folded":x.Reason)}"));
+        return loops.Length==0?functions:functions+" "+(unrolledOnly?"Unrolled loops: ":"Loops: ")+loops+".";
+    }
     private static ShaderSourceSpan? Encoded(Expression expression)=>expression switch
     {
         Call call when call.Identifier.Text=="LinearToSrgb"=>call.Span,

@@ -196,11 +196,12 @@ public static class ShaderCompiler
                 foreach(var type in new[] { ShaderValueType.Float,ShaderValueType.Float2,ShaderValueType.Float3,ShaderValueType.Float4 })
                 {
                     string valueType=ShaderTypes.Slang(type);
-                    lines.Add($"{valueType} _engineWhenCheck({valueType} v) {{ if(!all((asuint(v)&2139095040)!=2139095040)) {{ _engineWhenInvalid=true; return {valueType}(0); }} return v; }}");
+                    lines.Add($"{(program.NodeData.Length>ShaderGraphBuilder.MaximumNodes?"[noinline] ":"")}{valueType} _engineWhenCheck({valueType} v) {{ if(!all((asuint(v)&2139095040)!=2139095040)) {{ _engineWhenInvalid=true; return {valueType}(0); }} return v; }}");
                 }
             }
             if(surface)lines.Add("struct _engineSurface { float4 baseColor; float metallic; float roughness; float3 emission; float3 normal; "+(program.SurfaceOutputs!.LightingRadiance is not null?"float3 lightingRadiance; ":"")+(program.SurfaceOutputs.Temporal is not null?"float3 previousWorldPosition; bool temporalValid; float temporalIdentity; float temporalReactive; ":"")+"};");
             if(paired)lines.Add("struct _engineComputePair { float4 first; float4 second; };");
+            int entryLine=lines.Count;
             lines.Add($"{(surface?"_engineSurface":paired?"_engineComputePair":"float4")} {program.EntryPoint}({string.Join(", ", program.Parameters.Select(parameter => ShaderTypes.Slang(parameter.Type) + " " + parameter.Name))})");
             lines.Add("{");
             var projectedDepthArguments=program.NodeData.ToArray().Where(n=>n.Operation==ShaderOperation.ViewProjectedViewDepth).Select(n=>n.Arguments[0]).ToHashSet();
@@ -344,6 +345,8 @@ public static class ShaderCompiler
             else if(program.ComputePairOutputs is {} pair)lines.Add($"    _engineComputePair _engineComputePairResult; _engineComputePairResult.first="+(structuredControl?$"(_engineWhenInvalid?float4(asfloat(2143289344)):_engineN{pair.First.NodeId})":$"_engineN{pair.First.NodeId}")+";_engineComputePairResult.second="+(structuredControl?$"(_engineWhenInvalid?float4(asfloat(2143289344)):_engineN{pair.Second.NodeId})":$"_engineN{pair.Second.NodeId}")+";return _engineComputePairResult;");
             else lines.Add(structuredControl?$"    return _engineWhenInvalid?float4(asfloat(2143289344)):_engineN{program.OutputNodeId};":$"    return _engineN{program.OutputNodeId};");
             lines.Add("}");
+            if(program.NodeData.Length>ShaderGraphBuilder.MaximumNodes)
+                ShaderLargeProgramEmission.Split(lines,map,program,entryLine);
             string source = string.Join("\n", lines) + "\n";
             long sourceBytes = Encoding.UTF8.GetByteCount(source);
             long sourceLimit = program.Capacity == ShaderCapacity.DeviceBudget ? program.InputBudgetBytes : 1048576;
