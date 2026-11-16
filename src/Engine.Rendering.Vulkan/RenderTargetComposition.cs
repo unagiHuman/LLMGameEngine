@@ -441,6 +441,7 @@ public sealed class RenderCompositionDeclaration
         }
         var tone=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-tone");
         var bloom=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-bloom");var fxaa=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-fxaa");
+        if(plan.Passes.Any(p=>p.Id.StartsWith("user-target-",StringComparison.Ordinal)&&p.Id is not("user-target-tone" or "user-target-bloom" or "user-target-fxaa")))throw new RenderContractException("TARGET_RESERVED_PASS_ID");
         if(DisplaySrgbOutput)
         {
             if(tone is not null||bloom is not null||fxaa is not null||plan.Passes.LastOrDefault()?.Output!=plan.OutputResource||plan.Passes.Last().Shader?.Program.ColorOutputEncoding!=ColorOutputEncoding.DisplaySrgb||plan.Histories.Any(h=>h.Source==plan.OutputResource))throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL");
@@ -453,7 +454,6 @@ public sealed class RenderCompositionDeclaration
         if(!plan.Passes.TakeLast(generated.Length).Select(p=>p.Id).SequenceEqual(generated.Select(p=>p.Id)))throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
         var outputs=generated.Select(p=>p.Output).ToHashSet(StringComparer.Ordinal);
         if(plan.Passes.Take(plan.Passes.Count-generated.Length).Any(p=>outputs.Contains(p.Input)||p.AuxiliaryInput is not null&&outputs.Contains(p.AuxiliaryInput)||p.Samples.Values.Any(s=>outputs.Contains(s.Resource)))||plan.Histories.Any(h=>outputs.Contains(h.Source)))throw new RenderContractException("TARGET_PROFILE_DEPENDENCY");
-        if(plan.Passes.Any(p=>p.Id.StartsWith("user-target-",StringComparison.Ordinal)&&p.Id is not("user-target-tone" or "user-target-bloom" or "user-target-fxaa")))throw new RenderContractException("TARGET_RESERVED_PASS_ID");
     }
     /// <summary>Recheck saved selections against the real device. Never silently reselect or remove a pass.</summary>
     internal void ValidateDevice(RenderDeviceCapabilities actual,ColorPipelinePlan plan)
