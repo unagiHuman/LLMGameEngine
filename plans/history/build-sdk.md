@@ -1,3 +1,5 @@
+2026-11-17：[大きな GLSL 第3回](../engine-glsl-large-progress.md#第3回標準-cook-と大きな生成関数)。4,096 node 超の生成関数を分割し、B-2 の通常 O2 Cook と固定 uniform の1080p描画を確認。GPU は平均約4.8秒／frame、詳細・未確認と公開結果は専用報告を参照。
+
 2026-11-15：[GLSL入口](../engine-glsl-entry-progress.md)。型付き演算・Graph変換、GPU数値、5例の1080p画像、旧式package同byte、SceneColor／時刻接続、候補SDKの同一PID更新・NativeAOT配布と指定検査を確認。統合・公開は進行中。
 
 2026-11-15：[作者 Shader の配布](../engine-author-shader-release-progress.md)。共通構成・Standard Cook・製品 binding を追加し、既定／作例／浜辺、負例、ZIP／受領書と診断を代表確認。画質未受理、GPU2未対応と固定 .NET の audit 失敗を保持。統合・公開結果は共通 root の専用報告。

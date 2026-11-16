@@ -9,3 +9,9 @@ Standard／DeviceBudget の B-2 コピーの計測、既存 shader の IR 比較
 B-2 の実体コピーは DeviceBudget で GLSL compile まで成功するが、標準 Cook では固定 Slang compiler が `0xC00000FD` で停止した。C# に固定カメラ・uniform 値を与えた撮影版も同じ失敗で、B-2 の GPU 実行・性能は未確認。原因の切り分けと標準 Cook 対応は残る。
 
 Backlog: 4 float を超える持ち回りや入れ子 loop を扱う一般化、GLSL 関数の実関数化は別途設計と互換性評価が必要。既存上限を上げる代替としない。
+
+## 第3回：標準 Cook と大きな生成関数
+
+固定 Slang の単独比較で、B-2 は O2 の `0xC00000FD` を再現。有限値検査のインラインを抑制し、4,096 node を超える program の連続した式を bounded な関数に分割した。小さい program の生成経路、IR・保存形式・上限・通常 O2 と有限性検査を保持する。stack overflow の診断と空の展開 loop 表示も修正した。
+
+B-2 の実体コピーは DeviceBudget で通常 Cook 成功。固定 uniform の初回値では非有限値で描画拒否されたため、別コピーで `uSim.y=0.7`、`uWave.y=0` とし、GLSL を変えず 1920×1080 の描画と30秒計測を実行。GPU user-post は7 frame 平均 4,798.598 ms、p95 4,847.164 msで、実用速度は未達。CoreCLR／NativeAOT の合成 GLSL 分割前後と Fold／強制展開は実 GPU で完全一致した。詳細、失敗原本、残る検証・統合・公開は共通 root の `artifacts/engine-glsl-large/report.md` を参照。画質・長期速度は受理していない。
