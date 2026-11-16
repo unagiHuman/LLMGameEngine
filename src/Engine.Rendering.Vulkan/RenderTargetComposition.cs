@@ -429,7 +429,7 @@ public sealed class RenderCompositionDeclaration
             throw new RenderContractException("GBUFFER_DEVICE_ATTACHMENTS");
         if(plan.Deferred?.Layers.Count>0&&(Profile.Target!="windows"||!CompiledAgainst.Supports(RenderDeferredLayerDefinition.Capability)))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: deferred-layer/"+RenderDeferredLayerDefinition.Capability);
         void Need(string capability,string pass){if(!CompiledAgainst.Implementations.Contains(capability,StringComparer.Ordinal))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: pass="+pass+" required="+capability+" profile="+Profile.Id);}
-        if(!DisplaySrgbOutput)Need("tone-v1","user-target-tone");
+        Need("tone-v1",DisplaySrgbOutput?"present-output":"user-target-tone");
         if(plan.UsesCubes&&!CompiledAgainst.CubeSamplingSupported)throw new RenderContractException("TARGET_CUBE_SAMPLING_UNAVAILABLE: profile="+Profile.Id);
         foreach(var p in plan.Passes){Need(Implementation(p),p.Id);if(p.ComputePair is not null)Need(ComputeShaderAuthoring.PairCapability,p.Id);if(p.ReadsDepth)Need("depth-sampling-v1",p.Id);if(p.ReadsSurface)Need("surface-data-v1",p.Id);if(p.ReadsMotion)Need("rigid-motion-v1",p.Id);if(p.ReadsIdentity){Need("depth-sampling-v1",p.Id);Need(RenderIdentitySampling.Capability,p.Id);if(Profile.Target!="windows")throw new RenderContractException("TARGET_PASS_UNSUPPORTED: identity-depth/windows-deferred-required");if(plan.Deferred is null)throw new RenderContractException("DEFERRED_LAYER_IDENTITY_REQUIRED");}}
         foreach(var p in plan.Passes.Where(p=>p.Samples.Values.Any(s=>s.CubeAsset is not null)))Need("hdr-cube-sampling-v1",p.Id);

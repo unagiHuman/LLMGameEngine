@@ -1,5 +1,6 @@
 using System.Numerics;
 using Engine.Rendering;
+using Engine.Rendering.Vulkan;
 
 namespace Engine.Rendering.PipelineProbe;
 
@@ -77,6 +78,17 @@ internal static partial class Program
             var genericRgba=genericCompiler.CompilePost("vec3 LinearToSrgb(vec3 x){return x;}void mainImage(out vec4 c,in vec2 p){c=vec4(LinearToSrgb(vec3(0.5)),1.0);}");
             var genericOutput=GlslOutputs.Color(genericGraph,genericRgba);
             Check("glsl-generic-display-no-warning",genericGraph.Build("genericDisplay",genericOutput,ColorOutputEncoding.DisplaySrgb).AuthoringWarnings.Length==0,"generic Color output selection suppresses the warning");
+            RenderColor ComposeDisplay(RenderAuthoringComposer composer)
+            {
+                var forward=composer.Forward("geometry","scene","view");var shader=new RenderShaderBuilder();
+                return composer.Color("display",forward.Color,shader.Build("commonDisplay",shader.Graph.Constant(Vector4.One,ShaderSemantic.LinearColor),ColorOutputEncoding.DisplaySrgb));
+            }
+            var common=RenderAuthoringComposer.CaptureCommon(ComposeDisplay,RenderTargetProfile.WindowsLight);
+            Check("glsl-display-common-export",common.Plan.InspectPasses().Last().Program!.ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb,"common capture retains final encoding without automatic tone");
+            var webCheck=RenderTargetSupport.Check(common.Plan,"webgpu");
+            Check("glsl-display-other-target-rejected",!webCheck.CanExecute&&webCheck.Diagnostics.Any(d=>d.Code=="COLOR_OUTPUT_DISPLAY_TARGET_UNSUPPORTED"),"unsupported target diagnosed before execution");
+            try{RenderAuthoringComposer.CaptureCommon(ComposeDisplay,RenderTargetProfile.WindowsStandard);throw new Exception("effects after display accepted");}
+            catch(RenderContractException e){Check("glsl-display-profile-effects-rejected",e.Code=="COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL",e.Code);}
             var lazyGraph=new ShaderGraphBuilder();var lazyCompiler=GlslInputs.Post(lazyGraph);
             var lazyOutput=lazyCompiler.CompilePost("uniform float iTime;uniform vec3 iResolution;uniform sampler2D iChannel0;void mainImage(out vec4 c,in vec2 p){c=vec4(1.0);}","unused.glsl");
             var lazyProgram=lazyGraph.Build("glslUnused",GlslOutputs.Color(lazyGraph,lazyOutput));

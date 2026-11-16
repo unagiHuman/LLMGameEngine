@@ -143,7 +143,12 @@ public sealed partial class RenderAuthoringComposer
             else builder.StoreHistory(histories[history.Resource],colors[history.Source]);
         }
         var final=colors[source.OutputResource];
-        if(final.ColorSpace==ShaderSemantic.LinearColor)
+        if(final.OutputEncoding==ColorOutputEncoding.DisplaySrgb)
+        {
+            if(profile.Target!="windows")throw new RenderContractException("COLOR_OUTPUT_DISPLAY_TARGET_UNSUPPORTED");
+            if(composer.Graph.ExplicitTone is not null||profile.Implementations.Contains("bloom-v1",StringComparer.Ordinal)||profile.Implementations.Contains("fxaa-v1",StringComparer.Ordinal))throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL");
+        }
+        else if(final.ColorSpace==ShaderSemantic.LinearColor)
         {
             if(profile.Implementations.Contains("bloom-v1",StringComparer.Ordinal))final=builder.Bloom("target-bloom",final);
             final=composer.Graph.ExplicitTone is {} selected
@@ -158,9 +163,10 @@ public sealed partial class RenderAuthoringComposer
     }
     private static ShaderProgram RemapKinds(ShaderProgram program,IReadOnlyDictionary<string,string> kinds)
     {
-        var json=JsonNode.Parse(program.CanonicalJson)!.AsObject();
+        var root=JsonNode.Parse(program.CanonicalJson)!.AsObject();var json=root;
+        while(json["schemaVersion"]!.GetValue<int>() is 34 or 35 or 37)json=json["program"]!.AsObject();
         foreach(var resource in json["resources"]!.AsArray())if(kinds.TryGetValue(resource!["name"]!.GetValue<string>(),out var kind))resource["kind"]=kind;
         if(json["schemaVersion"]!.GetValue<int>()<16&&kinds.Values.Any(RenderSurfaceSampling.IsBufferResource))json["schemaVersion"]=16;
-        return ShaderProgram.ParseJson(json.ToJsonString());
+        return ShaderProgram.ParseJson(root.ToJsonString());
     }
 }
