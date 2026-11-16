@@ -70,7 +70,9 @@ internal static partial class Program
         if(!options.ContainsKey("--output") || !options.ContainsKey("--engine-root") || !options.ContainsKey("--shaders")) return 2;
         string output=Path.GetFullPath(options["--output"]); if(Directory.Exists(output)||File.Exists(output))return 2; Directory.CreateDirectory(output);
         var report = new PipelineReport { Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT", ProcessId=Environment.ProcessId, HostPath=Environment.ProcessPath! };
-        report.HostSha256=Hash(File.ReadAllBytes(report.HostPath)); report.BuildHash=Hash(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"Engine.Rendering.PipelineProbe.dll")));
+        report.HostSha256=Hash(File.ReadAllBytes(report.HostPath));
+        string assemblyPath=Path.Combine(AppContext.BaseDirectory,"Engine.Rendering.PipelineProbe.dll");
+        report.BuildHash=Hash(File.ReadAllBytes(RuntimeFeature.IsDynamicCodeSupported?assemblyPath:report.HostPath));
         try {
             string shaders=options["--shaders"];
             var paths=new ForwardShaderPaths(Path.Combine(shaders,"forward.vert.spv"),Path.Combine(shaders,"hdr.frag.spv"),Path.Combine(shaders,"shadow.vert.spv"),Path.Combine(shaders,"ui.vert.spv"),Path.Combine(shaders,"ui.frag.spv"),Path.Combine(shaders,"forward.frag.spv.reflection.json"));
