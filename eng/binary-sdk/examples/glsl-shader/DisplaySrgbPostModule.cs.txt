@@ -1,0 +1,20 @@
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+public sealed class PostModule : IShaderDevelopmentModule
+{
+    public PostModule(string identity) { }
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.Post(graph);
+        var rgba = glsl.CompilePost("""
+            uniform vec3 iResolution;
+            void mainImage(out vec4 color, in vec2 fragCoord) {
+                float x = fragCoord.x / iResolution.x;
+                color = x < 0.5 ? vec4(1.0, 1.0, 1.0, 1.0) : vec4(0.5, 0.5, 0.5, 1.0);
+            }
+            """, "DisplaySrgbPost.glsl");
+        return graph.Build("displayColor", GlslOutputs.Color(graph, rgba, ColorOutputEncoding.DisplaySrgb));
+    }
+}

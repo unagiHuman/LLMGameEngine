@@ -11,7 +11,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MeshStandardMaterial.map` | `RenderSceneBuilder.CreateTexture / SetMaterialTexture` | base texture は sRGB と所有 handle を明示する。 | [C#](#example-4) |
 | `MeshStandardMaterial.normalMap` | `MaterialNormalMapping.Decode / ToWorld` | Data 色空間の texture を型付き graph で sample し、接線空間から world normal に変換する。正の tangent Y を使用。 | [C#](#example-5) |
 | `transparent / opacity` | `RenderSceneBuilder.AddTransparentMaterial` | straight alpha の明示経路。opaque と自動で切り替わらない。 | [C#](#example-6) |
-| `side` | `ShaderExpressionCompiler` | 描画側の同名 per-material side 切替は今は無い。glTF の情報だけを実描画の対応とみなさない。以下は別の shader 表現の入口。 | [C#](#example-7) |
+| `side` | `RenderSceneBuilder` | 描画側の同名 per-material side 切替は今は無い。glTF の情報だけを実描画の対応とみなさない。 | [C#](#example-7) |
 | `MeshBasicMaterial` | `ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface` | 同名の汎用 unlit material は無い。反射しない base と線形 emission による近似を明示する。 | [C#](#example-8) |
 | **Light and shadow** | | | |
 | `DirectionalLight` | `RenderLight.Directional` | 方向は光に向かう方向、色は linear、強度は radiance。 | [C#](#example-9) |
@@ -30,13 +30,13 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `BufferGeometry.attribute` | `ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv` | 頂点は Position・Normal・Uv の固定形式、index は uint。任意の attribute 宣言と同じではない。 | [C#](#example-20) |
 | `InstancedMesh` | `RenderSceneBuilder.CreateInstance` | instance の geometry と material を共有し objectId を各々指定する。 | [C#](#example-21) |
 | **Post-processing** | | | |
-| `EffectComposer / RenderPass / ShaderPass` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color` | mainImage の GLSL subset を Color Graph へ変換する。同名の composer / pass wrapper は無く、入力と資源を明示する。 | [C#](#example-22) |
+| `EffectComposer / RenderPass / ShaderPass` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color` | mainImage の GLSL subset を Color Graph へ変換する。表示符号化済み色は DisplaySrgb を宣言して最後に出す。SceneLinear が既定。 | [C#](#example-22) |
 | `UnrealBloomPass` | `RenderPipelineSettings.Bloom` | 同じ実装では無い。既定は Bloom=false、threshold=1、intensity=0.2。 | [C#](#example-23) |
-| `OutputPass` | `RenderAuthoringComposer.SetToneMap` | 同名 pass は無い。構成 callback 内で tone map と露出を明示する。 | [C#](#example-24) |
+| `OutputPass` | `RenderAuthoringComposer.SetToneMap` | 線形色に tone と sRGB を適用する。None は clamp 後に sRGB に符号化する。DisplaySrgb 出力では追加しない。 | [C#](#example-24) |
 | **Tone and color** | | | |
-| `toneMapping ACES / Reinhard` | `ToneMapOperator` | operator は明示選択する。Three.js の曲線との画素一致を保証しない。 | [C#](#example-25) |
-| `toneMappingExposure` | `RenderPipelineSettings.Exposure` | 既定 1。RenderAuthoringComposer.SetToneMap で明示した露出はこの設定とは別。 | [C#](#example-26) |
-| `outputColorSpace / SRGBColorSpace` | `ShaderGraphBuilder.LinearToSrgb` | 同名の renderer 設定は無い。線形色と変換を明示し、出力経路の色空間を確認する。 | [C#](#example-27) |
+| `toneMapping ACES / Reinhard / NoToneMapping` | `ToneMapOperator` | None は線形色を clamp して sRGB へ符号化する。既定は Reinhard。Three.js の他の曲線との画素一致は保証しない。 | [C#](#example-25) |
+| `toneMappingExposure` | `RenderPipelineSettings.Exposure` | 既定 1。SetToneMap で明示した露出はこの設定とは別。None も指定された露出を適用してから clamp する。 | [C#](#example-26) |
+| `outputColorSpace / SRGBColorSpace` | `ColorOutputEncoding / ToneMapOperator.None` | SceneLinear は tone と sRGB 符号化を通る。既に表示符号化済みなら DisplaySrgb を最後の Color に宣言する。LinearToSrgb 単体は出力契約を変更しない。 | [C#](#example-27) |
 | **Shader** | | | |
 | `ShaderMaterial / RawShaderMaterial uniform / varying` | `ShaderGlslCompiler.CompileMaterial / GlslOutputs.Material` | GLSL subset を typed Graph に変換する。入力は明示 binding、Surface は opaque のみで Emission を使う。 | [C#](#example-28) |
 | `onBeforeCompile` | `ShaderExpressionCompiler` | ソース文字列を横取りする同等 hook は無い。候補 graph を構築し、失敗時は旧候補を保持する。 | [C#](#example-29) |
@@ -124,10 +124,7 @@ scene.AddTransparentMaterial("glass", new Vector4(0.4f, 0.6f, 0.8f, 0.5f));
 `side`
 
 ```csharp
-using Engine.Rendering;
-var graph = new ShaderGraphBuilder();
-var expressions = new ShaderExpressionCompiler(graph);
-var value = expressions.Compile<ShaderFloat>("1.0 + 0.5");
+// per-material side 切替の同等物はありません。
 ```
 
 ## Example 8
@@ -303,7 +300,7 @@ using Engine.Rendering;
 var graph = new ShaderGraphBuilder();
 var glsl = GlslInputs.Post(graph, graph.Constant(0f), graph.Constant(new Vector2(1920,1080)));
 var rgba = glsl.CompilePost("uniform vec3 iResolution; void mainImage(out vec4 c,in vec2 p){c=vec4(p/iResolution.xy,0.5,1.0);}");
-var program = graph.Build("glslColor", GlslOutputs.Color(graph, rgba));
+var program = graph.Build("glslColor", GlslOutputs.Color(graph, rgba, ColorOutputEncoding.DisplaySrgb));
 ```
 
 ## Example 23
@@ -324,20 +321,19 @@ using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 static void ConfigureOutput(RenderAuthoringComposer composer)
 {
-    composer.SetToneMap(ToneMapOperator.AcesFilmic, 1f);
+    composer.SetToneMap(ToneMapOperator.None, 1f);
 }
 _ = (System.Action<RenderAuthoringComposer>)ConfigureOutput;
 ```
 
 ## Example 25
 
-`toneMapping ACES / Reinhard`
+`toneMapping ACES / Reinhard / NoToneMapping`
 
 ```csharp
 using Engine.Rendering;
-var aces = ToneMapOperator.AcesFilmic;
-var reinhard = ToneMapOperator.Reinhard;
-_ = aces; _ = reinhard;
+var noToneMapping = ToneMapOperator.None;
+_ = noToneMapping;
 ```
 
 ## Example 26
@@ -357,8 +353,8 @@ var settings = new RenderPipelineSettings(Exposure: 1.2f);
 using Engine.Rendering;
 using System.Numerics;
 var graph = new ShaderGraphBuilder();
-var linear = graph.Constant(new Vector3(0.2f), ShaderSemantic.LinearColor);
-var srgb = graph.LinearToSrgb(linear);
+var rgba = graph.Constant(new Vector4(0.5f, 0.5f, 0.5f, 1f), ShaderSemantic.LinearColor);
+var program = graph.Build("display", rgba, ColorOutputEncoding.DisplaySrgb);
 ```
 
 ## Example 28
