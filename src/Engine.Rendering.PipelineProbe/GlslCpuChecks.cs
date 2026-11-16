@@ -27,6 +27,14 @@ internal static partial class Program
             Check("glsl-vector-mat2",Eval(vectorMatrix,2,3)==new Vector4(8,18,0,1),"vector times GLSL matrix");
             var unrolled=Material("varying vec2 vUv; void main(){float a=0.0;for(int i=0;i<4;i++){if(float(i)>vUv.x) break;a+=1.0;}gl_FragColor=vec4(a,0.0,0.0,1.0);}",out var unrolledCompiler);
             Check("glsl-unrolled-break",Eval(unrolled,1,.5f)==new Vector4(2,0,0,1)&&unrolledCompiler.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_LOOP_UNROLLED"),"eager masked break");
+            Check("glsl-cost-success",unrolledCompiler.LastCost.Nodes>0&&unrolledCompiler.LastCost.Loops.Any(x=>!x.Folded&&x.Reason=="Material stage")&&unrolledCompiler.Diagnostics.Count(d=>d.Code=="SHADER_GLSL_COST")==1,"successful lowering reports material loop and cost");
+            var limited=new ShaderGraphBuilder();for(int i=0;i<4090;i++)limited.Constant((float)i);
+            var limitedCompiler=new ShaderGlslCompiler(limited);
+            try{limitedCompiler.CompileMaterial("float f(float x){return x+1.0;}void main(){gl_FragColor=vec4(f(1.0));}","limit.glsl");throw new Exception("node limit accepted");}
+            catch(ShaderBuildException error){Check("glsl-cost-limit",error.Diagnostic.Code=="SHADER_NODE_BOUNDS"&&error.Diagnostic.Expected=="4096"&&error.Diagnostic.Actual=="4096"&&error.Diagnostic.Hint!.Contains("ShaderCapacity.DeviceBudget")&&limitedCompiler.LastCost.Nodes>0,"limit reports capacity and partial cost");}
+            var smallBudget=new ShaderGraphBuilder(ShaderCapacity.DeviceBudget,1024);var smallCompiler=new ShaderGlslCompiler(smallBudget);
+            try{smallCompiler.CompileMaterial("void main(){gl_FragColor=vec4(1.0,2.0,3.0,1.0);}","budget.glsl");throw new Exception("budget accepted");}
+            catch(ShaderBuildException error){Check("glsl-cost-budget",error.Diagnostic.Code=="DEVICE_BUDGET_INPUT"&&error.Diagnostic.Expected=="1024"&&long.Parse(error.Diagnostic.Actual!)>1024&&error.Diagnostic.Hint!.Contains("textures")&&smallCompiler.LastCost.Nodes>0,"budget reports bytes and partial cost");}
             var truncate=Material("void main(){vec3 a=vec3(vec4(1.0,2.0,3.0,4.0));gl_FragColor=vec4(a,1.0);}",out _);
             Check("glsl-vector-constructor-truncate",Eval(truncate,0,0)==new Vector4(1,2,3,1),"vector constructor selects the needed components");
             var matrixCast=Material("varying vec2 vUv;void main(){vec2 a=mat2(mat3(2.0))*vUv;gl_FragColor=vec4(a,0.0,1.0);}",out _);
@@ -34,6 +42,13 @@ internal static partial class Program
             var graph=new ShaderGraphBuilder();var post=new ShaderGlslCompiler(graph);post.Bind("fragCoord",graph.Input<ShaderFloat2>("uv"));
             var fold=post.CompilePost("void mainImage(out vec4 c,in vec2 p){float a=0.0;for(int i=0;i<64;i++){if(a>p.x) break;a+=1.0;}c=vec4(a,0.0,0.0,1.0);}","fold.glsl");
             var foldProgram=graph.Build("foldProbe",fold);Check("glsl-fold-selected",foldProgram.UsesFoldRanges&&post.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_LOOP_FOLD")&&ShaderProgram.ParseJson(foldProgram.CanonicalJson).IrSha256==foldProgram.IrSha256&&ComputeShaderAuthoring.Generate(foldProgram).Success,"fold owns mask and state");
+            var unrolledFold=Material("varying vec2 vUv;void main(){float a=0.0;for(int i=0;i<64;i++){if(a>vUv.x) break;a+=1.0;}gl_FragColor=vec4(a,0.0,0.0,1.0);}",out _);
+            Check("glsl-fold-cpu-reference",new[]{0f,2.5f,100f}.All(x=>ShaderEvaluator.EvaluateFoldForTest(foldProgram,new Dictionary<string,Vector4>{{"uv",new(x,0,0,0)}})==Eval(unrolledFold,x,0)),"folded break matches expanded CPU reference");
+            var forcedGraph=new ShaderGraphBuilder();var forcedCompiler=new ShaderGlslCompiler(forcedGraph){ForceUnrollForTest=true};forcedCompiler.Bind("fragCoord",forcedGraph.Input<ShaderFloat2>("uv"));
+            var forcedValue=forcedCompiler.CompilePost("void mainImage(out vec4 c,in vec2 p){float a=0.0;for(int i=0;i<64;i++){if(a>p.x) break;a+=1.0;}c=vec4(a,0.0,0.0,1.0);}","fold.glsl");
+            var forcedProgram=forcedGraph.Build("forcedProbe",forcedValue);
+            Check("glsl-fold-forced-cpu",!forcedProgram.UsesFoldRanges&&new[]{0f,2.5f,100f}.All(x=>ShaderEvaluator.EvaluateFoldForTest(foldProgram,new Dictionary<string,Vector4>{{"uv",new(x,0,0,0)}})==Eval(forcedProgram,x,0)),"same GLSL folded and forced-unrolled");
+            try{_ = ShaderEvaluator.Evaluate(foldProgram,new Dictionary<string,Vector4>{{"uv",Vector4.Zero}});throw new Exception("public fold evaluation accepted");}catch(ShaderBuildException error){Check("glsl-fold-public-reference-refused",error.Diagnostic.Code=="SHADER_REFERENCE_FOLD",error.Diagnostic.Code);}
             var ug=new ShaderGraphBuilder();var uc=new ShaderGlslCompiler(ug);uc.Bind("fragCoord",ug.Input<ShaderFloat2>("uv"));
             var uv=uc.CompilePost("void mainImage(out vec4 c,in vec2 p){float a=0.0,b=0.0,d=0.0,e=0.0,f=0.0;for(int i=0;i<2;i++){a+=1.0;b+=1.0;d+=1.0;e+=1.0;f+=1.0;}c=vec4(a+b+d+e+f,0.0,0.0,1.0);}","unroll.glsl");
             var up=ug.Build("unrollProbe",uv);Check("glsl-wide-state-unrolled",!up.UsesFoldRanges&&uc.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_LOOP_UNROLLED")&&ShaderEvaluator.Evaluate(up,new Dictionary<string,Vector4>{{"uv",Vector4.Zero}}).X==10,"five carried values expand");

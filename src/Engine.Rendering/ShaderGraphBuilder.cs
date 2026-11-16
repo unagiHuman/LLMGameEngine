@@ -373,7 +373,7 @@ public sealed partial class ShaderGraphBuilder
     }
     private ShaderExpr<T> Append<T>(ShaderOperation operation, ShaderSemantic semantic, int[] arguments, float[] values, string? name, ShaderSourceSpan source) where T : struct
     {
-        ChargeDeclaration(checked(128L + arguments.Length * 4L + values.Length * 4L + RenderDeclarationBudget.TextBytes(name) + RenderDeclarationBudget.TextBytes(source.File))); Mutable(); if (nodes.Count >= NodeLimit) throw ShaderErrors.Fail("SHADER_NODE_BOUNDS", "The node limit is exceeded.");
+        ChargeDeclaration(checked(128L + arguments.Length * 4L + values.Length * 4L + RenderDeclarationBudget.TextBytes(name) + RenderDeclarationBudget.TextBytes(source.File))); Mutable(); if (nodes.Count >= NodeLimit) throw ShaderErrors.Fail("SHADER_NODE_BOUNDS", $"The node limit is exceeded (capacity {Capacity}).", expected:NodeLimit.ToString(System.Globalization.CultureInfo.InvariantCulture), actual:nodes.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
         foreach(int argument in arguments){RequireConditionalReference(Node(argument));RequireFoldReference(Node(argument));}
         var node = new ShaderNode(nodes.Count, operation, ShaderTypes.Type<T>(), semantic, arguments, values, name, source);
         ShaderValidation.Node(node, nodes, functions, resources); nodes.Add(node); return new(this, node.Id);
