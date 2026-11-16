@@ -23,6 +23,7 @@ public sealed class ShaderGlslCompiler
     public ShaderDiagnostic[] Diagnostics => diagnostics.ToArray();
     /// <summary>Cost of the most recent compile attempt, including partial work on failure.</summary>
     public ShaderGlslCost LastCost { get; private set; } = new(0, [], []);
+    internal bool ForceUnrollForTest { get; set; }
     public ShaderGlslCompiler(ShaderGraphBuilder graph) => this.graph=graph??throw new ArgumentNullException(nameof(graph));
     public void Bind<T>(string name, ShaderExpr<T> value) where T:struct
     {
@@ -51,7 +52,7 @@ public sealed class ShaderGlslCompiler
     private ShaderExpr<ShaderFloat4> Compile(string source,string module,bool post)
     {
         diagnostics.Clear(); LastCost=new(0,[],[]); int start=graph.NodeCount;
-        var unit=ShaderGlslSyntax.Parse(source,module);var lower=new Lower(graph,bindings,unit,diagnostics,post);
+        var unit=ShaderGlslSyntax.Parse(source,module);var lower=new Lower(graph,bindings,unit,diagnostics,post,ForceUnrollForTest);
         try
         {
             var result=lower.Run(module);
@@ -73,7 +74,8 @@ public sealed class ShaderGlslCompiler
             long attempted=graph.AttemptedDeclarationBytes;
             var original=error is ShaderBuildException shader?shader.Diagnostic:new ShaderDiagnostic("DEVICE_BUDGET_INPUT","error",FormattableString.Invariant($"DeviceBudget input {attempted}/{graph.InputBudgetBytes} bytes ({100.0*attempted/graph.InputBudgetBytes:F1}%)."),Expected:graph.InputBudgetBytes.ToString(CultureInfo.InvariantCulture),Actual:attempted.ToString(CultureInfo.InvariantCulture));
             string hint=budget?"Reduce heavy function calls; move calculations to uniforms, textures, or another pass.":"Use new ShaderGraphBuilder(ShaderCapacity.DeviceBudget); keep Compute loop state within 4 floats, avoid nested loops and heavy calls inside unrolled loops.";
-            throw new ShaderBuildException(original with { Source=cause??lower.Current, Message=original.Message+" "+Describe(LastCost,5,true), Hint=$"{hint} At limit: {lower.Current.File}:{lower.Current.Line}:{lower.Current.Column}." });
+            string usage=budget?"":FormattableString.Invariant($" Nodes {graph.NodeCount}/{graph.MaximumNodeCount} ({100.0*graph.NodeCount/graph.MaximumNodeCount:F1}%).");
+            throw new ShaderBuildException(original with { Source=cause??lower.Current, Message=original.Message+usage+" "+Describe(LastCost,5,true), Hint=$"{hint} At limit: {lower.Current.File}:{lower.Current.Line}:{lower.Current.Column}." });
         }
         finally { LastCost=lower.Cost(graph.NodeCount-start); }
     }
@@ -96,6 +98,7 @@ public sealed class ShaderGlslCompiler
         private readonly HashSet<string> activeCalls=new(StringComparer.Ordinal);
         private readonly List<ShaderDiagnostic> diagnostics;
         private readonly bool post;
+        private readonly bool forceUnrollForTest;
         private int loopDepth;
         private ShaderSourceSpan current=new("<glsl>",1,1);
         internal ShaderSourceSpan Current => current;
@@ -135,9 +138,9 @@ public sealed class ShaderGlslCompiler
             if(a.Length>128||b.Length>128)return 256;var row=Enumerable.Range(0,b.Length+1).ToArray();
             for(int i=1;i<=a.Length;i++){int diagonal=row[0];row[0]=i;for(int j=1;j<=b.Length;j++){int old=row[j];row[j]=Math.Min(Math.Min(row[j]+1,row[j-1]+1),diagonal+(a[i-1]==b[j-1]?0:1));diagonal=old;}}return row[b.Length];
         }
-        internal Lower(ShaderGraphBuilder graph,Dictionary<string,Bound> bindings,Unit unit,List<ShaderDiagnostic> diagnostics,bool post)
+        internal Lower(ShaderGraphBuilder graph,Dictionary<string,Bound> bindings,Unit unit,List<ShaderDiagnostic> diagnostics,bool post,bool forceUnrollForTest)
         {
-            this.graph=graph;math=new(graph);this.unit=unit;this.diagnostics=diagnostics;this.post=post;
+            this.graph=graph;math=new(graph);this.unit=unit;this.diagnostics=diagnostics;this.post=post;this.forceUnrollForTest=forceUnrollForTest;
             foreach(var pair in bindings)
             {
                 var b=pair.Value;
@@ -347,11 +350,11 @@ public sealed class ShaderGlslCompiler
                 int start,end;try{start=ConstantInteger(initial.Initial);end=ConstantInteger(condition.Right);}
                 catch(Exception ex) when(ex is InvalidOperationException or OverflowException or DivideByZeroException){throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loop bounds must be finite constant integers.");}
                 long count=Math.Max(0L,(long)end-start);if(count>256)throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loop has more than 256 iterations.",count.ToString(CultureInfo.InvariantCulture));
-                int loopStart=graph.NodeCount; bool wasFolded=false; string reason=!post?"Material stage":count==0?"zero iterations":start < -16777216 || end > 16777216?"bounds outside exact float range":"unsupported carried state";
+                int loopStart=graph.NodeCount; bool wasFolded=false; string reason=!post?"Material stage":forceUnrollForTest?"forced unrolling for test":count==0?"zero iterations":start < -16777216 || end > 16777216?"bounds outside exact float range":"unsupported carried state";
                 Push();try
                 {
                     Declare(initial.Identifier,"int",new("int",math.Integer(start)));var index=Lookup(initial.Identifier);
-                    if(post && count>0 && start>=-16777216 && end<=16777216 && TryFold(loop,index,start,(int)count,mask,out var folded,out reason)){wasFolded=true;return folded;}
+                    if(post && !forceUnrollForTest && count>0 && start>=-16777216 && end<=16777216 && TryFold(loop,index,start,(int)count,mask,out var folded,out reason)){wasFolded=true;return folded;}
                     diagnostics.Add(new("SHADER_GLSL_LOOP_UNROLLED","info","Loop is expanded into ordinary typed nodes: "+reason+".",Source:loop.Span,Actual:count.ToString(CultureInfo.InvariantCulture)));
                     Mask running=mask,broken=False,returned=False;
                     for(int n=0;n<count;n++)

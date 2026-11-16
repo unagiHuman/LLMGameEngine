@@ -43,14 +43,14 @@ internal static partial class Program
         return c.Color("display",scene.Color,shader.Build("glHiddenInvalid",color));
     }
 
-    private static RenderColor GlslFoldCompose(RenderAuthoringComposer c)
+    private static RenderColor GlslFoldCompose(RenderAuthoringComposer c,bool forceUnroll=false)
     {
         var scene=c.Forward("scene","world","view");var buffer=c.Resources.StorageBuffer("fold",new(8,1));
-        var shader=new RenderShaderBuilder(RenderShaderKind.Compute);var g=shader.Graph;var compiler=new ShaderGlslCompiler(g);
+        var shader=new RenderShaderBuilder(RenderShaderKind.Compute);var g=shader.Graph;var compiler=new ShaderGlslCompiler(g){ForceUnrollForTest=forceUnroll};
         compiler.Bind("fragCoord",g.Input<ShaderFloat2>("uv"));
         var output=compiler.CompilePost("float advance(float x){return x+1.0;}float march(float bound){float a=0.0;for(int i=0;i<64;i++){if(a>bound)return a;a=advance(a);}return a;}void mainImage(out vec4 c,in vec2 p){c=vec4(march(p.x*8.0),0.0,0.0,1.0);}","gpu-fold.glsl");
         var definition=shader.Build("glslFold",output);
-        if(!definition.Program.UsesFoldRanges||!compiler.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_LOOP_FOLD"))throw new Exception("Fold was not selected");
+        if(definition.Program.UsesFoldRanges==forceUnroll||!compiler.Diagnostics.Any(d=>d.Code==(forceUnroll?"SHADER_GLSL_LOOP_UNROLLED":"SHADER_GLSL_LOOP_FOLD")))throw new Exception("Unexpected loop lowering");
         c.Compute("fold",buffer,definition);
         var display=new RenderShaderBuilder();var d=display.Graph;
         var sample=d.Sample(display.Buffer("data",buffer,TextureFilter.Nearest),d.Input<ShaderFloat2>("uv"),d.Constant(0f));
@@ -115,12 +115,16 @@ internal static partial class Program
                 var materialRejected=job.TryApply(session,revision,badScene,"main-scene",settings,effects,c=>{_ = c.Material("glow",badMaterial);return c.Forward("geometry","main-scene","main-view").Color;},RenderTargetProfile.WindowsLight);
                 AtmosphereTeardowns(materialRejected,report);
                 Check("glmath-hidden-material-sqrt-rejected",!materialRejected.Applied&&materialRejected.Diagnostics.Any(d=>d.Code=="MATERIAL_NONFINITE_RESULT")&&session.Revision==revision&&session.ReadPipelineTensor("user-buffer-glmath").SequenceEqual(a),materialRejected.Diagnostics.FirstOrDefault()?.Code??"missing diagnostic");
-                var folded=job.TryApply(session,revision,scene,"world",settings,effects,GlslFoldCompose,RenderTargetProfile.WindowsLight);
+                var folded=job.TryApply(session,revision,scene,"world",settings,effects,c=>GlslFoldCompose(c),RenderTargetProfile.WindowsLight);
                 AtmosphereTeardowns(folded,report);Check("glsl-fold-gpu-apply",folded.Applied,folded.Diagnostics.FirstOrDefault()?.Code??"accepted");
                 var values=session.ReadPipelineTensor("user-buffer-fold");bool correct=values.Length==32;
                 for(int i=0;i<8&&values.Length==32;i++)correct &= values[i*4]==i+1&&values[i*4+1]==0&&values[i*4+2]==0&&values[i*4+3]==1;
                 File.WriteAllBytes(Path.Combine(output,"fold.f32"),System.Runtime.InteropServices.MemoryMarshal.AsBytes(values.AsSpan()).ToArray());
                 Check("glsl-fold-gpu-break",correct,"8 float32 pixels match the independent 1..8 oracle");
+                var expanded=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GlslFoldCompose(c,true),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(expanded,report);Check("glsl-unrolled-gpu-apply",expanded.Applied,expanded.Diagnostics.FirstOrDefault()?.Code??"accepted");
+                var expandedValues=session.ReadPipelineTensor("user-buffer-fold");
+                Check("glsl-fold-unrolled-gpu",expandedValues.SequenceEqual(values),"folded and forced-unrolled float32 tensors match exactly");
             } finally {session.Dispose();report.Teardowns.Add(session.Resources());}
             Check("glmath-reclaimed",report.Teardowns.All(r=>r.Live==0&&r.AllocationBytes==0),"GPU resources reclaimed");
             report.GpuStatus="passed";report.Status="passed";

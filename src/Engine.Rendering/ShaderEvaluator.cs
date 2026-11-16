@@ -7,6 +7,9 @@ public static class ShaderEvaluator
 {
     public static Vector4 Evaluate(ShaderProgram program, IReadOnlyDictionary<string, Vector4> parameters)
         => EvaluateCore(program, parameters, null);
+    // The Fold interpreter is a test oracle only; the public reference keeps its existing refusal.
+    internal static Vector4 EvaluateFoldForTest(ShaderProgram program, IReadOnlyDictionary<string, Vector4> parameters)
+        => EvaluateCore(program, parameters, null, allowFoldForTest:true);
     /// <summary>Resolve named samples through an explicit trusted CPU reference. Depth uses the callback's X component and LOD zero.</summary>
     public static Vector4 Evaluate(ShaderProgram program, IReadOnlyDictionary<string, Vector4> parameters,
         Func<string, Vector2, float, Vector4> sampler)
@@ -19,12 +22,12 @@ public static class ShaderEvaluator
         int depthWidth,int depthHeight,Func<string,Vector2,float,Vector4>? sampler=null)
     {ArgumentNullException.ThrowIfNull(view);return EvaluateCore(program,parameters,sampler,view,depthWidth,depthHeight);}
     private static Vector4 EvaluateCore(ShaderProgram program, IReadOnlyDictionary<string, Vector4> parameters,
-        Func<string, Vector2, float, Vector4>? sampler,RenderViewInputs? view=null,int depthWidth=0,int depthHeight=0)
+        Func<string, Vector2, float, Vector4>? sampler,RenderViewInputs? view=null,int depthWidth=0,int depthHeight=0,bool allowFoldForTest=false)
     {
         ArgumentNullException.ThrowIfNull(program);
         if(program.SurfaceOutputs is not null)throw ShaderErrors.Fail("SHADER_REFERENCE_SURFACE","Use EvaluateSurface to inspect all declared surface fields.");
         if(program.ComputePairOutputs is not null)throw ShaderErrors.Fail("SHADER_REFERENCE_COMPUTE_PAIR","A paired Compute program cannot be evaluated as one float4 output.");
-        var values=EvaluateNodes(program,parameters,sampler,view,depthWidth,depthHeight);Vector4 output=values[program.OutputNodeId];
+        var values=EvaluateNodes(program,parameters,sampler,view,depthWidth,depthHeight,allowFoldForTest);Vector4 output=values[program.OutputNodeId];
         if(!RenderMath.Finite(output))throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE","The output contains a nonfinite value.");return output;
     }
     public static MaterialSurfaceValue EvaluateSurface(ShaderProgram program,IReadOnlyDictionary<string,Vector4> parameters,Func<string,Vector2,float,Vector4>? sampler=null)
@@ -41,7 +44,7 @@ public static class ShaderEvaluator
             value=value with{Temporal=new(point,values[temporal.Valid].X!=0,identity,reactive)};}
         return value;
     }
-    private static Vector4[] EvaluateNodes(ShaderProgram program,IReadOnlyDictionary<string,Vector4> parameters,Func<string,Vector2,float,Vector4>? sampler,RenderViewInputs? cameraView=null,int depthWidth=0,int depthHeight=0)
+    private static Vector4[] EvaluateNodes(ShaderProgram program,IReadOnlyDictionary<string,Vector4> parameters,Func<string,Vector2,float,Vector4>? sampler,RenderViewInputs? cameraView=null,int depthWidth=0,int depthHeight=0,bool allowFoldForTest=false)
     {
         ArgumentNullException.ThrowIfNull(program); ArgumentNullException.ThrowIfNull(parameters);
         ShaderValidation.Program(program); var values = new Vector4[program.NodeData.Length];
@@ -161,7 +164,7 @@ public static class ShaderEvaluator
                 for(int i=0;i<ShaderTypes.Components(node.Type);i++)if(!float.IsFinite(Component(result,i)))throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE","A transcendental operation produced a nonfinite value, even if a later selection would hide it.",node);
             values[node.Id] = result;
         }
-        if(program.UsesFoldRanges)
+        if(program.UsesFoldRanges && allowFoldForTest)
         {
             var nodes=program.NodeData.ToArray();var regions=ShaderFoldRanges.Validate(program);
             foreach(var node in nodes.Where(n=>n.Operation is ShaderOperation.Input or ShaderOperation.Uniform))EvaluateOne(node);

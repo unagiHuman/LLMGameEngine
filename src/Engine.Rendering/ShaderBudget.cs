@@ -1,6 +1,5 @@
 namespace Engine.Rendering;
 
-/// <summary>Standard node bounds or an explicitly bounded declaration-byte budget.</summary>
 /// <summary>Standard bounds node counts; DeviceBudget uses an explicit bounded input-byte budget.</summary>
 public enum ShaderCapacity { Standard, DeviceBudget }
 
