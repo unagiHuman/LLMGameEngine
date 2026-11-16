@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-16：[水際の膜・濡れ・泡](../engine-shoreline-progress.md)。公開部品を局所の共有場につないだ SDK 作例と発見入口を追加。実 GPU の代表撮影と２回の調整を実施し、密な縞・ぼけ・泡の反復は未受理。診断・統合と公開の結果は共通 root の専用報告を参照。
+
 2026-11-16：[Color 出力契約](../engine-color-output-contract-progress.md)。SceneLinear 既定を保ち、DisplaySrgb と tone なし、拒否・HUD・配布発見を追加。旧 SDK の同条件白は 188 で旧画像と一致するが、指定された厳密期待 187 は失敗のまま保持。詳細と統合・公開の結果は共通 root の専用報告参照。
 
 2026-11-16：[GPU2・Mailbox と frame 上限](../engine-gpu2-mailbox-progress.md)。方式と上限を明示できるようにし、入力待ち・速度・電力・画像・状態保持を確認。tidal の p95 悪化により既定は GPU1／FIFO・上限 off を維持。条件と実行証拠は共通 root の専用報告参照。

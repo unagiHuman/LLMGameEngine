@@ -1,3 +1,5 @@
+2026-11-16：[水際の膜・濡れ・泡](plans/engine-shoreline-progress.md)。公開部品を局所の共有場につないだ作例を追加し、実 GPU の代表撮影を実施。画質・診断・統合公開の結果は専用報告を参照。
+
 2026-11-16：[Color 出力契約](plans/engine-color-output-contract-progress.md)。SceneLinear 既定を維持し DisplaySrgb と tone なしを追加。旧画像一致、白の指定 187 に対し旧新とも実測 188。確認と統合・公開の結果は専用報告を参照。
 
 2026-11-15：[.NET 10.0.14 更新](plans/engine-dotnet-10.0.14-progress.md)。隔離 SDK・新規ゲーム2本の実 GPU と foundation を確認。統合・公開結果は専用報告を参照。
