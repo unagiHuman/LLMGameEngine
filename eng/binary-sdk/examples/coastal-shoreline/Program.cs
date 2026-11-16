@@ -41,6 +41,11 @@ try
         job.SetParameters(session, session.Revision, water.SignalPassId, water.SignalShader.WithParameter(detailTime, time));
         session.Draw(scene.ToForwardFrameInput());
     }
+    // A same-clock capture from the actual development session, separate from
+    // the 1920x1080 presentation renderer used for the distance review.
+    var developmentFrame = session.Capture(scene.ToForwardFrameInput());
+    Png.Write(Path.Combine(result, "development-session.png"), developmentFrame.ColorRgba,
+        developmentFrame.OutputWidth, developmentFrame.OutputHeight);
     var caustics=session.ReadPipelineTensor("user-buffer-caustic-field");
     var samples=caustics.Where((_,index)=>index%4==0).ToArray();
     Console.WriteLine($"Caustics enhancement: min={samples.Min():G6}, max={samples.Max():G6}, mean={samples.Average():G6}, nonzero={samples.Count(value=>value>0)} / {samples.Length}");

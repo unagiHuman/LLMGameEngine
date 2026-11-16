@@ -14,8 +14,11 @@ public static class CoastalWaterParts
     public static readonly Vector3 CoastOrigin = new(-24, 0, -20);
     public static readonly Vector2 CoastSize = new(32, 38);
     public const float WetAlbedo = .62f, WetRoughness = .32f;
-    // A small owned texture reduces the complete saved pipeline's payload.
-    private static readonly FoamDetailTexture FoamDetail = FoamDetailTexture.Create(32);
+    public const float FoamBirthShallow = .03f, FoamBirthDeep = .25f;
+    private static readonly FoamDetailTexture FoamDetail = FoamDetailTexture.Create(128);
+    private static readonly WaterFoamDetailOptions DetailOptions = new() {
+        PatchWorldSize = .45f, BubbleWorldSize = .12f, StretchPerSpeed = .2f,
+        MaximumStretch = 1.5f, BreakupStrength = .9f };
     public static OceanFftDefinition CreateOcean() => OceanFftAuthoring.BuildForHeightRms(new OceanFftSettings
         { Resolution = 128, Size = new(512, 640), Origin = new(0, 0, -180),
           WindDirection = new(.45f, 1f), DirectionalSpread = .7f, WindSpeed = 8f, MaximumWavelength = 90f }, .15f);
@@ -59,7 +62,11 @@ public static class CoastalWaterParts
                 Boundary = WaterFoamBoundary.Clear, MaximumFlowSpeed = runup.MaximumFlowSpeed,
                 ProductionRate = 1, DecayRate = .5f } };
         var shore = WaterFoamAuthoring.BuildCoast(composer, "shore",
-            (b, uv, world) => b.Graph.Saturate(Contact(b, world).Contact),
+            (b, uv, world) => {
+                var g = b.Graph; var contact = Contact(b, world);
+                var shallow = g.Subtract(g.Constant(1f), g.Smoothstep(g.Constant(FoamBirthShallow), g.Constant(FoamBirthDeep), contact.Thickness));
+                return g.Saturate(g.Multiply(g.Multiply(contact.Contact, contact.CoastalWeight), shallow));
+            },
             (b, uv, world) => b.Graph.Saturate(Contact(b, world).Contact), options, 0,
             (b, uv, world) => Contact(b, world).Flow);
         var sand = new RenderShaderBuilder(RenderShaderKind.Material); var sg = sand.Graph;
@@ -138,8 +145,17 @@ public static class CoastalWaterParts
             FoamCoverage=(shader,position,normal,coverage)=>{
                 var g=shader.Graph;
                 detailTime=shader.HistoryClockUniform("shoreDetailTime",0f);
+                // Compute has no implicit derivatives. Approximate the world-space
+                // pixel diameter and broaden it at grazing angles before sampling mips.
+                g.EnsureNative(new("shoreFoamFootprint",ShaderValueType.Float,ShaderSemantic.None,
+                    [new("p",ShaderValueType.Float3,ShaderSemantic.WorldPosition),new("eye",ShaderValueType.Float3,ShaderSemantic.WorldPosition),
+                     new("n",ShaderValueType.Float3,ShaderSemantic.WorldNormal),new("texel",ShaderValueType.Float2)],
+                    "clamp(length(eye-p)*texel.y*1.04/max(abs(dot(eye-p,n))*rsqrt(max(dot(eye-p,eye-p),1e-12)),0.13),0.04,100000.0)",
+                    [ShaderStage.Compute],["float32"]));
+                var footprint=g.Call<ShaderFloat>("shoreFoamFootprint",null,ShaderValue.From(position),
+                    ShaderValue.From(RenderViewShader.Eye(g)),ShaderValue.From(normal),ShaderValue.From(RenderViewShader.TexelSize(g)));
                 return WaterFoamDetailAuthoring.Bind(shader,FoamDetail).SampleCoverage(position,coverage,
-                    shore.SampleFlow(shader,position),detailTime.Expression,g.Constant(.04f));
+                    shore.SampleFlow(shader,position),detailTime.Expression,footprint,DetailOptions);
             },
             SurfaceCoverageFromPosition=(shader,position)=>{
                 var graph=shader.Graph;
