@@ -1,3 +1,5 @@
+2026-11-16：[GPU2 の frame 間隔調査](plans/engine-gpu2-even-pacing-progress.md)。Live の方式伝達・NativeAOT 版取得を修正。既存上限2では固まりが再発し、根本修正は未達、GPU1／FIFO／off を維持。
+
 2026-11-16：[水際の膜・濡れ・泡](plans/engine-shoreline-progress.md)。公開部品を局所の共有場につないだ作例を追加し、実 GPU の代表撮影を実施。画質・診断・統合公開の結果は専用報告を参照。
 
 2026-11-16：[Color 出力契約](plans/engine-color-output-contract-progress.md)。SceneLinear 既定を維持し DisplaySrgb と tone なしを追加。旧画像一致、白の指定 187 に対し旧新とも実測 188。確認と統合・公開の結果は専用報告を参照。

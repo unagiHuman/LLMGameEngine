@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Engine.Rendering.Live/Engine.Rendering.Live.csproj" />
+    <Compile Include="../Engine.Platform.Windows/WindowFramePacer.cs" Link="WindowFramePacer.cs" />
     <Compile Include="../Engine.Rendering.PipelineProbe/GraphicsShowcase.cs" Link="GraphicsShowcase.cs" />
     <Compile Include="../Engine.Rendering.PipelineProbe/GraphicsShowcaseScene.cs" Link="GraphicsShowcaseScene.cs" />
     <Compile Include="../Engine.Rendering.PipelineProbe/GraphicsShowcasePipeline.cs" Link="GraphicsShowcasePipeline.cs" />

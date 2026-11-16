@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using Engine.Rendering;
 using Engine.Rendering.Live;
 using Engine.Rendering.Vulkan;
+using Engine.Platform.Windows;
 
 namespace Engine.Rendering.PipelineProbe;
 
@@ -148,6 +149,11 @@ internal static partial class LiveShowcaseProgram
         var startup = Stopwatch.StartNew();
         try
         {
+            string? requestedPresent = options.GetValueOrDefault("--present");
+            string? requestedCap = options.GetValueOrDefault("--fps-cap");
+            var requestedMode = GraphicsShowcaseConsumer.RequestedPresentMode(requestedPresent);
+            double? capRate = GraphicsShowcaseConsumer.RequestedFrameCap(requestedCap, out bool capEnabled);
+            report.RequestedPresentMode = requestedPresent; report.RequestedFrameCap = requestedCap;
             if (renderThreadEnabled && legacySceneInput) throw new RenderContractException("LIVE_RENDER_THREAD_IMMUTABLE_INPUT_REQUIRED");
             string? cpuJobsRequested = Environment.GetEnvironmentVariable("ENGINE_RENDER_CPU_JOBS");
             int cpuWorkers = string.IsNullOrWhiteSpace(cpuJobsRequested) || cpuJobsRequested == "0" ? 0
@@ -234,10 +240,19 @@ internal static partial class LiveShowcaseProgram
             foreach (string arg in new[] { "graphics-showcase", "--consumer", "--output", Path.Combine(output, "consumer") }) start.ArgumentList.Add(arg);
             child = Process.Start(start) ?? throw new IOException("LIVE_PRESENTER_START"); childError = child.StandardError.ReadToEndAsync(); report.ConsumerPid = child.Id;
             var connection = active.ConfigureGpuSharing(child.Id);
-            Write(child, new("connect", Connection: connection) { FreeCamera = options.GetValueOrDefault("--free-camera") == "true" });
+            Write(child, new("connect", Connection: connection) { FreeCamera = options.GetValueOrDefault("--free-camera") == "true",
+                RequestedPresentMode = requestedPresent, RequestedFrameCap = requestedCap });
             if (Read(child).Kind != "handles-adopted") throw new IOException("LIVE_HANDLE_ADOPTION");
             active.ConnectionImported(connection.Id);
             var ready = Read(child); if (ready.Kind != "ready") throw new IOException("LIVE_READY"); report.Window = ready.Window; report.FocusLossCount = ready.FocusLossCount;
+            if (requestedPresent is not null || requestedCap is not null)
+            {
+                if (ready.RequestedPresentMode != requestedPresent || ready.RequestedFrameCap != requestedCap
+                    || ready.Present?.PresentMode != requestedMode.ToString().ToUpperInvariant())
+                    throw new RenderContractException("LIVE_PRESENT_SELECTION_MISMATCH");
+            }
+            using var framePacer = capEnabled ? new WindowFramePacer((nint)Convert.ToInt64(
+                ready.Window?.ImageHandle ?? throw new RenderContractException("LIVE_FRAME_CAP_WINDOW"), 16), capRate) : null;
             presentationState.AcceptCameraInput(ready.CameraInput);
             var freeCamera = new ShowcaseFreeCamera();
             string observed = initialFingerprint, attempted = initialFingerprint; long changedAt = 0, nextPoll = 0, nextComponentPoll = 0;
@@ -259,6 +274,8 @@ internal static partial class LiveShowcaseProgram
             for (long sequence = 1; ; sequence++)
             {
                 long loopStart = observeFrames ? Stopwatch.GetTimestamp() : 0;
+                framePacer?.Wait();
+                if (framePacer is not null) report.FrameCapRate = framePacer.Rate;
                 int gc0=observeFrames?GC.CollectionCount(0):0,gc1=observeFrames?GC.CollectionCount(1):0,gc2=observeFrames?GC.CollectionCount(2):0;
                 if (File.Exists(Path.Combine(output, "close.request"))) break;
                 if (clock.ElapsedMilliseconds >= nextComponentPoll)
@@ -1158,6 +1175,9 @@ internal sealed class LiveShowcaseReport
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<LiveFrameTiming>? FrameTimings { get; set; }
     public ShowcaseWindowInfo? Window { get; set; }
     public SharedGpuPresentObservation? Present { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? RequestedPresentMode { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? RequestedFrameCap { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? FrameCapRate { get; set; }
     public string? CapturePath { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public LiveTensorCapture[]? TensorCaptures { get; set; }
     public long CaptureRevision { get; set; }

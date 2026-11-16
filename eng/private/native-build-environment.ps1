@@ -136,7 +136,10 @@ function Get-EngineNativeBuildEnvironment {
     $taskBuild = Join-Path $taskPackages ('microsoft.dotnet.ilcompiler/' + $taskVersion + '/build')
     $taskDiscovery = Join-Path $taskBuild 'findvcvarsall.bat'
     $taskTargets = Join-Path $taskBuild 'Microsoft.NETCore.Native.Windows.targets'
-    $taskSdkVersion = [string]([xml](Get-Content -LiteralPath (Join-Path $taskRoot 'Directory.Build.props') -Raw)).Project.PropertyGroup.WindowsSdkPackageVersion
+    $taskProps = [xml](Get-Content -LiteralPath (Join-Path $taskRoot 'Directory.Build.props') -Raw)
+    $taskSdkVersions = @($taskProps.SelectNodes('/Project/PropertyGroup/WindowsSdkPackageVersion'))
+    if ($taskSdkVersions.Count -gt 1) { throw 'NativeAOT Windows SDK package version must be explicit.' }
+    $taskSdkVersion = if ($taskSdkVersions.Count -eq 1) { [string]$taskSdkVersions[0].InnerText } else { '' }
     $taskPackageLibraries = @()
     if ($taskSdkVersion) {
         if ($taskSdkVersion -cnotmatch '^\d+\.\d+\.\d+\.\d+$') { throw 'NativeAOT Windows SDK package version must be explicit.' }
