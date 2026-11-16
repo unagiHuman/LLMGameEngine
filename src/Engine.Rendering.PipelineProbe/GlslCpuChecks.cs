@@ -42,6 +42,8 @@ internal static partial class Program
             var graph=new ShaderGraphBuilder();var post=new ShaderGlslCompiler(graph);post.Bind("fragCoord",graph.Input<ShaderFloat2>("uv"));
             var fold=post.CompilePost("void mainImage(out vec4 c,in vec2 p){float a=0.0;for(int i=0;i<64;i++){if(a>p.x) break;a+=1.0;}c=vec4(a,0.0,0.0,1.0);}","fold.glsl");
             var foldProgram=graph.Build("foldProbe",fold);Check("glsl-fold-selected",foldProgram.UsesFoldRanges&&post.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_LOOP_FOLD")&&ShaderProgram.ParseJson(foldProgram.CanonicalJson).IrSha256==foldProgram.IrSha256&&ComputeShaderAuthoring.Generate(foldProgram).Success,"fold owns mask and state");
+            var unrolledFold=Material("varying vec2 vUv;void main(){float a=0.0;for(int i=0;i<64;i++){if(a>vUv.x) break;a+=1.0;}gl_FragColor=vec4(a,0.0,0.0,1.0);}",out _);
+            Check("glsl-fold-cpu-reference",new[]{0f,2.5f,100f}.All(x=>ShaderEvaluator.Evaluate(foldProgram,new Dictionary<string,Vector4>{{"uv",new(x,0,0,0)}})==Eval(unrolledFold,x,0)),"folded break matches expanded CPU reference");
             var ug=new ShaderGraphBuilder();var uc=new ShaderGlslCompiler(ug);uc.Bind("fragCoord",ug.Input<ShaderFloat2>("uv"));
             var uv=uc.CompilePost("void mainImage(out vec4 c,in vec2 p){float a=0.0,b=0.0,d=0.0,e=0.0,f=0.0;for(int i=0;i<2;i++){a+=1.0;b+=1.0;d+=1.0;e+=1.0;f+=1.0;}c=vec4(a+b+d+e+f,0.0,0.0,1.0);}","unroll.glsl");
             var up=ug.Build("unrollProbe",uv);Check("glsl-wide-state-unrolled",!up.UsesFoldRanges&&uc.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_LOOP_UNROLLED")&&ShaderEvaluator.Evaluate(up,new Dictionary<string,Vector4>{{"uv",Vector4.Zero}}).X==10,"five carried values expand");

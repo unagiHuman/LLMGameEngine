@@ -161,7 +161,48 @@ public static class ShaderEvaluator
                 for(int i=0;i<ShaderTypes.Components(node.Type);i++)if(!float.IsFinite(Component(result,i)))throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE","A transcendental operation produced a nonfinite value, even if a later selection would hide it.",node);
             values[node.Id] = result;
         }
-        if(!program.UsesConditionalRegions)
+        if(program.UsesFoldRanges)
+        {
+            var nodes=program.NodeData.ToArray();var regions=ShaderFoldRanges.Validate(program);
+            foreach(var node in nodes.Where(n=>n.Operation is ShaderOperation.Input or ShaderOperation.Uniform))EvaluateOne(node);
+            void Finite(Vector4 value,ShaderNode node)
+            {
+                for(int i=0;i<ShaderTypes.Components(node.Type);i++)
+                    if(!float.IsFinite(Component(value,i)))throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE","Control-flow values must be finite.",node);
+            }
+            void EvaluateRange(int start,int end)
+            {
+                for(int i=start;i<end;i++)
+                {
+                    var region=regions.Values.Where(r=>r.Start==i&&r.Result.Id<end).OrderByDescending(r=>r.Result.Id).FirstOrDefault();
+                    if(region is not null)
+                    {
+                        var node=region.Result;
+                        if(region.Fold)
+                        {
+                            var value=values[node.Arguments[0]];Finite(value,node);
+                            for(int iteration=0;iteration<(int)node.Values[0];iteration++)
+                            {
+                                values[node.Arguments[1]]=new(iteration,0,0,0);values[node.Arguments[2]]=value;
+                                EvaluateRange(region.Start+2,node.Id);value=values[node.Arguments[3]];Finite(value,node);
+                            }
+                            values[node.Id]=value;
+                        }
+                        else
+                        {
+                            var value=values[node.Arguments[1]];Finite(value,node);
+                            if(values[node.Arguments[0]].X!=0){EvaluateRange(region.Start,node.Id);value=values[node.Arguments[2]];Finite(value,node);}
+                            values[node.Id]=value;
+                        }
+                        i=node.Id;continue;
+                    }
+                    if(nodes[i].Operation is ShaderOperation.Input or ShaderOperation.Uniform)continue;
+                    EvaluateOne(nodes[i]);
+                }
+            }
+            EvaluateRange(0,nodes.Length);
+        }
+        else if(!program.UsesConditionalRegions)
         {
             foreach(var node in program.NodeData)EvaluateOne(node);
         }
