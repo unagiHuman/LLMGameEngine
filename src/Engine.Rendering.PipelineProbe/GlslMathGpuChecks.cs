@@ -56,6 +56,25 @@ internal static partial class Program
         var sample=d.Sample(display.Buffer("data",buffer,TextureFilter.Nearest),d.Input<ShaderFloat2>("uv"),d.Constant(0f));
         return c.Color("display",scene.Color,display.Build("glslFoldDisplay",d.Compose(VolumeFogShader.LinearRadiance(d,d.Rgb(sample)),d.Constant(1f))));
     }
+    private static RenderColor GlslLargeOutlineCompose(RenderAuthoringComposer c,bool outlined)
+    {
+        var scene=c.Forward("scene","world","view");var buffer=c.Resources.StorageBuffer("large",new(8,1));
+        var shader=new RenderShaderBuilder(RenderShaderKind.Compute,ShaderCapacity.DeviceBudget);var g=shader.Graph;
+        // Padding changes the emission threshold without changing the GLSL or its inputs.
+        if(outlined)for(int i=0;i<4100;i++)_ = g.Constant((i%13)*.001f,new("large-pad"));
+        var compiler=new ShaderGlslCompiler(g);compiler.Bind("fragCoord",g.Input<ShaderFloat2>("uv"));
+        string glsl="float stepValue(float x){return x*0.999+0.001;}void mainImage(out vec4 c,in vec2 p){float a=p.x;"+
+            string.Concat(Enumerable.Repeat("a=stepValue(a);",160))+"c=vec4(a,a*0.5,0.25,1.0);}";
+        var result=compiler.CompilePost(glsl,"large-outline.glsl");
+        var definition=shader.Build("glslLargeOutline",result);
+        if((definition.Program.Nodes.Length>ShaderGraphBuilder.MaximumNodes)!=outlined)throw new Exception("Unexpected outline threshold");
+        var emitted=ShaderCompiler.Generate(definition.Program);
+        if(!emitted.Success||emitted.GeneratedSource.Contains("_engineLargeChunk",StringComparison.Ordinal)!=outlined)throw new Exception("Unexpected outlined source");
+        c.Compute("large",buffer,definition);
+        var display=new RenderShaderBuilder();var d=display.Graph;
+        var sample=d.Sample(display.Buffer("data",buffer,TextureFilter.Nearest),d.Input<ShaderFloat2>("uv"),d.Constant(0f));
+        return c.Color("display",scene.Color,display.Build("largeDisplay",d.Compose(VolumeFogShader.LinearRadiance(d,d.Rgb(sample)),d.Constant(1f))));
+    }
     private static RenderShaderDefinition GlslInvalidMaterial()
     {
         var shader=new RenderShaderBuilder(RenderShaderKind.Material);var g=shader.Graph;var surface=shader.MaterialSurface();
@@ -127,6 +146,13 @@ internal static partial class Program
                 AtmosphereTeardowns(expanded,report);Check("glsl-unrolled-gpu-apply",expanded.Applied,expanded.Diagnostics.FirstOrDefault()?.Code??"accepted");
                 var expandedValues=session.ReadPipelineTensor("user-buffer-fold");
                 Check("glsl-fold-unrolled-gpu",expandedValues.SequenceEqual(values),"folded and forced-unrolled float32 tensors match exactly");
+                var ordinary=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GlslLargeOutlineCompose(c,false),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(ordinary,report);Check("glsl-large-original-gpu-apply",ordinary.Applied,ordinary.Diagnostics.FirstOrDefault()?.Code??"accepted");
+                var originalValues=session.ReadPipelineTensor("user-buffer-large");
+                var outlined=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GlslLargeOutlineCompose(c,true),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(outlined,report);Check("glsl-large-outlined-gpu-apply",outlined.Applied,outlined.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                var outlinedValues=session.ReadPipelineTensor("user-buffer-large");
+                Check("glsl-large-outlined-gpu-equal",outlinedValues.SequenceEqual(originalValues),"same GLSL and inputs: outlined and original float32 tensors match exactly");
             } finally {session.Dispose();report.Teardowns.Add(session.Resources());}
             Check("glmath-reclaimed",report.Teardowns.All(r=>r.Live==0&&r.AllocationBytes==0),"GPU resources reclaimed");
             report.GpuStatus="passed";report.Status="passed";
