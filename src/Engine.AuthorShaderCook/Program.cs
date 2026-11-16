@@ -21,6 +21,8 @@ ShaderDevelopmentResult Prepare(string module, ShaderDevelopmentKind kind)
         foreach (var d in result.Diagnostics) Console.Error.WriteLine($"{module}: {d.Code}: {d.File}:{d.Line}:{d.Column}: {d.Message}");
         throw new InvalidOperationException(module + ": " + result.Code);
     }
+    foreach(var d in result.Diagnostics.Where(d=>d.Code=="GLSL_POST_DOUBLE_SRGB"))
+        Console.WriteLine($"{module}: warning {d.Code}: {d.File}:{d.Line}:{d.Column}: {d.Message}");
     return result;
 }
 try

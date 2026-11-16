@@ -20,12 +20,12 @@ public sealed partial class ShaderGraphBuilder
     private bool frozen;
     private int? displayColorOutput;
     private readonly Dictionary<int,ShaderSourceSpan> glslEncodedResults = new();
-    private readonly List<ShaderDiagnostic> outputWarnings = [];
+    private readonly Dictionary<int,ShaderSourceSpan> outputWarnings = new();
     internal void NoteGlslEncodedResult(ShaderExpr<ShaderFloat4> result,ShaderSourceSpan span)=>glslEncodedResults[result.NodeId]=span;
-    internal void CheckGlslColorOutput(ShaderExpr<ShaderFloat4> rgba,ColorOutputEncoding encoding)
+    internal void CheckGlslColorOutput(ShaderExpr<ShaderFloat4> rgba,ShaderExpr<ShaderFloat4> output,ColorOutputEncoding encoding)
     {
         if(encoding==ColorOutputEncoding.SceneLinear&&glslEncodedResults.TryGetValue(rgba.NodeId,out var source))
-            outputWarnings.Add(new("GLSL_POST_DOUBLE_SRGB","warning","Post ends with LinearToSrgb but is declared SceneLinear; tone and sRGB encoding will still follow.",Source:source,Hint:"If the result is display-encoded, select ColorOutputEncoding.DisplaySrgb and use it as the final Color."));
+            outputWarnings[output.NodeId]=source;
     }
     internal void DeclareColorOutput(ShaderExpr<ShaderFloat4> output,ColorOutputEncoding encoding)
     {
@@ -324,7 +324,9 @@ public sealed partial class ShaderGraphBuilder
         Mutable(); RequireClosedConditionalConstruction(); RequireClosedFoldConstruction(); RequireComponentStage(stage); Identifier(entry); ShaderNode node = Own(output);
         if(displayColorOutput is {} declared){if(declared!=node.Id||encoding!=ColorOutputEncoding.SceneLinear)throw new RenderContractException("COLOR_OUTPUT_DECLARATION_MISMATCH");encoding=ColorOutputEncoding.DisplaySrgb;}
         if (symbols.Contains(entry)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "The entry point conflicts with a parameter or native function.");
-        var program = new ShaderProgram(entry, node.Id, nodes.ToArray(), functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(),stage,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,colorOutputEncoding:encoding,authoringWarnings:outputWarnings.ToArray());
+        ShaderDiagnostic[] warnings=encoding==ColorOutputEncoding.SceneLinear&&outputWarnings.TryGetValue(node.Id,out var warningSource)
+            ? [new("GLSL_POST_DOUBLE_SRGB","warning","Post ends with LinearToSrgb but is declared SceneLinear; tone and sRGB encoding will still follow.",Source:warningSource,Hint:"If the result is display-encoded, select ColorOutputEncoding.DisplaySrgb and use it as the final Color.")] : [];
+        var program = new ShaderProgram(entry, node.Id, nodes.ToArray(), functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(),stage,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,colorOutputEncoding:encoding,authoringWarnings:warnings);
         ShaderValidation.Program(program); frozen = true; return program;
     }
 
