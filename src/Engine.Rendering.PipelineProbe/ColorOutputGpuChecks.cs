@@ -75,6 +75,24 @@ internal static partial class Program
                 var sceneUi=Run("linear-overlay-"+i,new Vector4(.2f,.2f,.2f,1),ColorOutputEncoding.SceneLinear,null,[],overlays[i]);
                 Check("display-overlay-"+i,encodedUi.SequenceEqual(sceneUi),"whole image equal with matching background and ordered UI layers");
             }
+            using(var cooker=new ShaderDevelopmentCooker(root,Path.Combine(output,"reject-cook")))
+            {
+                var job=new RenderAuthoringJob(cooker);using var session=job.CreateSession(paths,settings,new RenderPipelineShaderPaths(effects));
+                try
+                {
+                    long revision=session.Revision;var before=session.Capture(original).ColorRgba;
+                    var shader=new RenderShaderBuilder();var candidate=shader.Build("rejectDisplay",shader.Graph.Constant(Vector4.One,ShaderSemantic.LinearColor),ColorOutputEncoding.DisplaySrgb);
+                    var rejected=job.TryApply(session,revision,scene,"world",settings,new RenderPipelineShaderPaths(effects),c=>{
+                        var f=c.Forward("geometry","world","view");var encodedColor=c.Color("display",f.Color,candidate);return c.Resources.ToneMap("illegal",encodedColor);
+                    },RenderTargetProfile.WindowsLight,[new RenderRequirement("geometry",true,["forward-v1"])]);
+                    Check("display-reject-retains-old",!rejected.Applied&&rejected.Revision==revision&&rejected.Diagnostics.Any(d=>d.Code=="COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL")&&before.SequenceEqual(session.Capture(original).ColorRgba),"linear consumer rejected; revision and pixels retained");
+                    var rejectedMaterial=job.TryApply(session,revision,scene,"world",settings,new RenderPipelineShaderPaths(effects),c=>{
+                        var f=c.Forward("geometry","world","view");var graph=new ShaderGraphBuilder();_=GlslOutputs.Material(graph,graph.Constant(Vector4.One),ColorOutputEncoding.DisplaySrgb);return f.Color;
+                    },RenderTargetProfile.WindowsLight,[new RenderRequirement("geometry",true,["forward-v1"])]);
+                    Check("display-material-reject-retains-old",!rejectedMaterial.Applied&&rejectedMaterial.Revision==revision&&rejectedMaterial.Diagnostics.Any(d=>d.Code=="COLOR_OUTPUT_DISPLAY_MATERIAL_UNSUPPORTED")&&before.SequenceEqual(session.Capture(original).ColorRgba),"Material rejected; revision and pixels retained");
+                }
+                finally{session.Dispose();report.Teardowns.Add(session.Resources());}
+            }
             Check("display-gpu-reclaimed",report.Teardowns.All(r=>r.Live==0&&r.AllocationBytes==0),"GPU resources reclaimed");
             if(args.Length==4)Check("default-unchanged-old-sdk",legacy.SequenceEqual(File.ReadAllBytes(args[3])),"all output bytes equal the prior SDK capture");
             Check("default-pixels",l[0]==187,string.Join(',',l));
