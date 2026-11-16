@@ -56,10 +56,11 @@ internal static partial class Program
         var sample=d.Sample(display.Buffer("data",buffer,TextureFilter.Nearest),d.Input<ShaderFloat2>("uv"),d.Constant(0f));
         return c.Color("display",scene.Color,display.Build("glslFoldDisplay",d.Compose(VolumeFogShader.LinearRadiance(d,d.Rgb(sample)),d.Constant(1f))));
     }
-    private static RenderColor GlslLargeOutlineCompose(RenderAuthoringComposer c,bool outlined)
+    private static RenderColor GlslLargeOutlineCompose(RenderAuthoringComposer c,bool outlined,bool existingValidation=false)
     {
         var scene=c.Forward("scene","world","view");var buffer=c.Resources.StorageBuffer("large",new(8,1));
         var shader=new RenderShaderBuilder(RenderShaderKind.Compute,ShaderCapacity.DeviceBudget);var g=shader.Graph;
+        if(existingValidation)g.OutlineComputeValidation();
         // Padding changes the emission threshold without changing the GLSL or its inputs.
         if(outlined)for(int i=0;i<4100;i++)_ = g.Constant((i%13)*.001f,new("large-pad"));
         var compiler=new ShaderGlslCompiler(g);compiler.Bind("fragCoord",g.Input<ShaderFloat2>("uv"));
@@ -69,7 +70,7 @@ internal static partial class Program
         var definition=shader.Build("glslLargeOutline",result);
         if((definition.Program.Nodes.Length>ShaderGraphBuilder.MaximumNodes)!=outlined)throw new Exception("Unexpected outline threshold");
         var emitted=ShaderCompiler.Generate(definition.Program);
-        if(!emitted.Success||emitted.GeneratedSource.Contains("_engineLargeChunk",StringComparison.Ordinal)!=outlined)throw new Exception("Unexpected outlined source");
+        if(!emitted.Success||emitted.GeneratedSource.Contains("_engineLargeChunk",StringComparison.Ordinal)!=(outlined&&!existingValidation))throw new Exception("Unexpected outlined source");
         c.Compute("large",buffer,definition);
         var display=new RenderShaderBuilder();var d=display.Graph;
         var sample=d.Sample(display.Buffer("data",buffer,TextureFilter.Nearest),d.Input<ShaderFloat2>("uv"),d.Constant(0f));
@@ -153,6 +154,9 @@ internal static partial class Program
                 AtmosphereTeardowns(outlined,report);Check("glsl-large-outlined-gpu-apply",outlined.Applied,outlined.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
                 var outlinedValues=session.ReadPipelineTensor("user-buffer-large");
                 Check("glsl-large-outlined-gpu-equal",outlinedValues.SequenceEqual(originalValues),"same GLSL and inputs: outlined and original float32 tensors match exactly");
+                var existing=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GlslLargeOutlineCompose(c,true,true),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(existing,report);Check("glsl-large-existing-outline-gpu-apply",existing.Applied,existing.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                Check("glsl-large-existing-outline-gpu-equal",session.ReadPipelineTensor("user-buffer-large").SequenceEqual(originalValues),"existing outlined validation retains its source path and float32 result");
             } finally {session.Dispose();report.Teardowns.Add(session.Resources());}
             Check("glmath-reclaimed",report.Teardowns.All(r=>r.Live==0&&r.AllocationBytes==0),"GPU resources reclaimed");
             report.GpuStatus="passed";report.Status="passed";
