@@ -9,7 +9,8 @@ public sealed class RenderColor
     internal ColorPipelineBuilder Owner { get; }
     public string ResourceId { get; }
     public ShaderSemantic ColorSpace { get; }
-    internal RenderColor(ColorPipelineBuilder owner, string id, ShaderSemantic space) { Owner = owner; ResourceId = id; ColorSpace = space; }
+    public ColorOutputEncoding OutputEncoding { get; }
+    internal RenderColor(ColorPipelineBuilder owner, string id, ShaderSemantic space,ColorOutputEncoding encoding=ColorOutputEncoding.SceneLinear) { Owner = owner; ResourceId = id; ColorSpace = space; OutputEncoding=encoding; }
 }
 /// <summary>Previous completed render frame, separate from the authoritative simulation snapshot.</summary>
 public sealed class RenderHistory
@@ -75,7 +76,7 @@ public sealed class ColorSampleBinding
     public static ColorSampleBinding TextureFile(string path)
     { path=Path.GetFullPath(path); var file=new FileInfo(path); if(!file.Exists||file.Length is <=0 or >5000000)throw new RenderContractException("COLOR_SAMPLE_TEXTURE_SIZE"); var bytes=File.ReadAllBytes(path); if(bytes.Length>5000000)throw new RenderContractException("COLOR_SAMPLE_TEXTURE_SIZE"); var asset=ForwardTexturePayload.Decode(bytes); return new("texture2D",null,asset,path,asset.Filter,asset.Address); }
     public static ColorSampleBinding Color(RenderColor producer, TextureFilter filter=TextureFilter.Linear, TextureAddress address=TextureAddress.Clamp)
-    { ArgumentNullException.ThrowIfNull(producer); if(!Enum.IsDefined(filter)||!Enum.IsDefined(address))throw new RenderContractException("COLOR_SAMPLE_SAMPLER"); return new("colorBuffer",producer,null,null,filter,address); }
+    { ArgumentNullException.ThrowIfNull(producer); if(producer.OutputEncoding==ColorOutputEncoding.DisplaySrgb)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL"); if(!Enum.IsDefined(filter)||!Enum.IsDefined(address))throw new RenderContractException("COLOR_SAMPLE_SAMPLER"); return new("colorBuffer",producer,null,null,filter,address); }
     public static ColorSampleBinding Depth()=>new("depth2D",null,null,null,TextureFilter.Nearest,TextureAddress.Clamp);
     public static ColorSampleBinding Buffer(RenderStorageBuffer producer,TextureFilter filter=TextureFilter.Linear,TextureAddress address=TextureAddress.Clamp)
     { ArgumentNullException.ThrowIfNull(producer);if(!Enum.IsDefined(filter)||!Enum.IsDefined(address))throw new RenderContractException("COLOR_SAMPLE_SAMPLER");return new("storageBuffer",null,null,null,filter,address){BufferProducer=producer}; }
@@ -224,6 +225,7 @@ public sealed partial class ColorPipelineBuilder
     public void StoreHistory(RenderHistory history,RenderColor source)
     {
         if(history is null||history.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");Own(source);
+        if(source.OutputEncoding==ColorOutputEncoding.DisplaySrgb)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL");
         if(history.ColorSpace!=source.ColorSpace)throw new RenderContractException("COLOR_PLAN_SPACE");
         if(history.Extent!=RenderBufferExtent.Render)throw new RenderContractException("COLOR_HISTORY_EXTENT");
         if(!historySources.TryAdd(history.Id,source.ResourceId))throw new RenderContractException("COLOR_HISTORY_STORE_DUPLICATE");
@@ -291,13 +293,14 @@ public sealed partial class ColorPipelineBuilder
     public RenderColor Fxaa(string id, RenderColor input) => Builtin(id, input, "fxaa", ShaderSemantic.SrgbColor, ShaderSemantic.SrgbColor);
     private RenderColor Builtin(string id, RenderColor input, string kind, ShaderSemantic expected, ShaderSemantic output)
     {
-        Own(input); if (input.ColorSpace != expected) throw new RenderContractException("COLOR_PLAN_SPACE");
+        Own(input); if(input.OutputEncoding==ColorOutputEncoding.DisplaySrgb)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL"); if (input.ColorSpace != expected) throw new RenderContractException("COLOR_PLAN_SPACE");
         return Add(id, kind, input, null, output, null, [], new(StringComparer.Ordinal));
     }
     public RenderColor Shader(string id, RenderColor input, PostShaderPackage package,
         IReadOnlyDictionary<string, float[]>? uniforms = null, RenderColor? auxiliary = null, IReadOnlyDictionary<string,ColorSampleBinding>? samples=null)
     {
         Own(input); ArgumentNullException.ThrowIfNull(package);
+        if(input.OutputEncoding==ColorOutputEncoding.DisplaySrgb||auxiliary?.OutputEncoding==ColorOutputEncoding.DisplaySrgb)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL");
         if (ComputeShaderAuthoring.WithoutPackedBuffers(package.Manifest.BindingAbi) != ColorShaderAuthoring.AbiFor(package.Program)
             ||samples?.Values.Any(s=>s?.BufferProducer?.Format is {} format&&format!=RenderBufferFormat.Rgba32Float)==true&&!ComputeShaderAuthoring.UsesPackedBuffers(package.Manifest.BindingAbi)) throw new RenderContractException("COLOR_PLAN_ABI");
         var parameters = package.Program.Parameters;
@@ -347,7 +350,7 @@ public sealed partial class ColorPipelineBuilder
             throw new RenderContractException("COLOR_PLAN_ID");
         string passId = "user-" + id, resource = "user-color-" + id;
         passes.Add(new(passId, kind, input.ResourceId, auxiliary?.ResourceId, resource, output, shader, values, uniforms));
-        return new(this, resource, output);
+        return new(this, resource, output,shader?.Program.ColorOutputEncoding??ColorOutputEncoding.SceneLinear);
     }
     private void Own(RenderColor? value)
     { if (value is null || value.Owner != this) throw new RenderContractException("COLOR_PLAN_OWNER"); }
@@ -368,7 +371,8 @@ public sealed partial class ColorPipelineBuilder
         => BuildChecked(output,ShaderSemantic.LinearColor);
     private ColorPipelinePlan BuildChecked(RenderColor output,ShaderSemantic space)
     {
-        Own(output); if (output.ColorSpace != space) throw new RenderContractException("COLOR_PLAN_OUTPUT_SPACE");
+        Own(output); if (output.ColorSpace != space && output.OutputEncoding!=ColorOutputEncoding.DisplaySrgb) throw new RenderContractException("COLOR_PLAN_OUTPUT_SPACE");
+        if(passes.Any(p=>p.Shader?.Program.ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb&&(p.Output!=output.ResourceId||p!=passes[^1])))throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL");
         if(historySources.Count!=histories.Count)throw new RenderContractException("COLOR_HISTORY_STORE_REQUIRED");
         if(bufferWriters.Count!=buffers.Count)throw new RenderContractException("RENDER_BUFFER_WRITER_REQUIRED");
         int shaders=passes.Count(p=>p.Shader is not null),textures=passes.SelectMany(p=>p.Samples.Values).Where(s=>s.Asset is not null||s.CubeAsset is not null).Select(s=>s.Resource).Distinct(StringComparer.Ordinal).Count();

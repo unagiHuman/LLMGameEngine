@@ -119,7 +119,8 @@ public static class ColorShaderReplacement
                 ||!before.Shader.Program.Resources.SequenceEqual(after.Shader.Program.Resources)
 #endif
                 ||before.Shader.Program.Stage!=after.Shader.Program.Stage
-                ||before.Shader.Program.OutputSemantic!=after.Shader.Program.OutputSemantic)
+                ||before.Shader.Program.OutputSemantic!=after.Shader.Program.OutputSemantic
+                ||before.Shader.Program.ColorOutputEncoding!=after.Shader.Program.ColorOutputEncoding)
                 return Reject("COLOR_SHADER_REPLACEMENT_PARAMETER_CONTRACT_CHANGED");
             // Canonical recipe comparison includes every other product, sample, Uniform,
             // resource, History and Target declaration. Only this one product key is masked.

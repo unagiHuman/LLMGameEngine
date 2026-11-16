@@ -25,8 +25,8 @@ public static class RenderingAuthoringCatalog
     private static readonly RenderingAuthoringContract[] contracts =
     [
         new("color.tonemap", "authoring", "implemented-limited",
-            "Linear HDR to display sRGB tonemap: Reinhard default or explicit ACES filmic.",
-            ["RenderAuthoringBuilder.ToneMap", "ToneMapOperator", "RenderToneMapping.AcesFilmic", "RenderToneMapping.WithExposure", "RenderAuthoringComposer.SetToneMap", "RenderTargetCompositionBuilder.SetToneMap"],
+            "Linear HDR to display sRGB: Reinhard default, explicit ACES filmic or None (clamp then encode). DisplaySrgb is an explicit final encoded Color.",
+            ["RenderAuthoringBuilder.ToneMap", "ToneMapOperator", "ColorOutputEncoding", "GlslOutputs.Color", "RenderToneMapping.AcesFilmic", "RenderToneMapping.WithExposure", "RenderAuthoringComposer.SetToneMap", "RenderTargetCompositionBuilder.SetToneMap"],
             ["LinearColor", "saved explicit exposure for profile tone"], ["SrgbColor"], ["Compute Color"], [], [], [],
             ["explicit profile tone replaces legacy exposure/contrast/saturation", "exposure change requires new candidate"],
             ["eng/binary-sdk/docs/api-authoring.md", "eng/binary-sdk/examples/tonemap/README.md"],

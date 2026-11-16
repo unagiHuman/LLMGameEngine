@@ -61,7 +61,11 @@ public static class GlslOutputs
         var normal=graph.ReuseInput<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal);
         return new(baseColor,zero,graph.Constant(1f),emission,normal);
     }
+    public static ShaderMaterialSurface Material(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat4> rgba,ColorOutputEncoding encoding)
+    {if(encoding==ColorOutputEncoding.DisplaySrgb)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MATERIAL_UNSUPPORTED");if(encoding!=ColorOutputEncoding.SceneLinear)throw new RenderContractException("COLOR_OUTPUT_ENCODING_UNSUPPORTED");return Material(graph,rgba);}
     /// <summary>Declare numerical GLSL output as linear color at the explicit Color-pass boundary.</summary>
     public static ShaderExpr<ShaderFloat4> Color(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat4> rgba)
-    {ArgumentNullException.ThrowIfNull(graph);return graph.Add(rgba,graph.Constant(Vector4.Zero,ShaderSemantic.LinearColor));}
+    =>Color(graph,rgba,ColorOutputEncoding.SceneLinear);
+    public static ShaderExpr<ShaderFloat4> Color(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat4> rgba,ColorOutputEncoding encoding)
+    {ArgumentNullException.ThrowIfNull(graph);graph.CheckGlslColorOutput(rgba,encoding);var output=graph.Add(rgba,graph.Constant(Vector4.Zero,ShaderSemantic.LinearColor));graph.DeclareColorOutput(output,encoding);return output;}
 }

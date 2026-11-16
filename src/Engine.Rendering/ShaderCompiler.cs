@@ -361,7 +361,7 @@ public static class ShaderCompiler
             string cacheKey = ShaderTypes.Hash(string.Join("\n", "engine-shader-function-v1", program.IrSha256, sourceHash, profile.CompilerId, profile.Backend, profile.Profile, bindingAbi, string.Join(",", sortedCapabilities)));
             var manifest = new ShaderPackageManifest(1, program.IrSha256, sourceHash, cacheKey, profile.CompilerId, profile.Backend, profile.Profile,
                 bindingAbi, program.EntryPoint, stage, program.OutputSemantic, program.Parameters, sortedCapabilities){SurfaceOutputs=program.SurfaceOutputs,ComputePairOutputs=program.ComputePairOutputs};
-            return new(source, map.ToArray(), [], manifest);
+            return new(source, map.ToArray(), program.AuthoringWarnings, manifest);
         }
         catch (ShaderBuildException error) { return new("", [], [error.Diagnostic], null); }
     }
