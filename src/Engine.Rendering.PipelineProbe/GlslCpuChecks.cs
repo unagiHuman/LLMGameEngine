@@ -73,6 +73,10 @@ internal static partial class Program
                 return g.Build("warningProbe",GlslOutputs.Color(g,value,encoding));
             }
             Check("glsl-double-encoding-warning",ColorShaderAuthoring.Generate(Warn(ColorOutputEncoding.SceneLinear)).Diagnostics.Any(d=>d.Code=="GLSL_POST_DOUBLE_SRGB"&&d.Severity=="warning")&&!Warn(ColorOutputEncoding.DisplaySrgb).AuthoringWarnings.Any(),"warning only, display output is explicit");
+            var genericGraph=new ShaderGraphBuilder();var genericCompiler=GlslInputs.Post(genericGraph);
+            var genericRgba=genericCompiler.CompilePost("vec3 LinearToSrgb(vec3 x){return x;}void mainImage(out vec4 c,in vec2 p){c=vec4(LinearToSrgb(vec3(0.5)),1.0);}");
+            var genericOutput=GlslOutputs.Color(genericGraph,genericRgba);
+            Check("glsl-generic-display-no-warning",genericGraph.Build("genericDisplay",genericOutput,ColorOutputEncoding.DisplaySrgb).AuthoringWarnings.Length==0,"generic Color output selection suppresses the warning");
             var lazyGraph=new ShaderGraphBuilder();var lazyCompiler=GlslInputs.Post(lazyGraph);
             var lazyOutput=lazyCompiler.CompilePost("uniform float iTime;uniform vec3 iResolution;uniform sampler2D iChannel0;void mainImage(out vec4 c,in vec2 p){c=vec4(1.0);}","unused.glsl");
             var lazyProgram=lazyGraph.Build("glslUnused",GlslOutputs.Color(lazyGraph,lazyOutput));

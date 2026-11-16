@@ -37,7 +37,7 @@ internal static partial class Program
             var settings=new RenderPipelineSettings(32,24,32,24);var effects=Path.Combine(shaders,"effects.comp.spv");
             var scene=AtmosphereScene(report.BuildHash);var original=scene.ToForwardFrameInput();
             var ui=Enumerable.Range(0,4).Select(i=>new UiQuad(i*.25f,0,.25f,.25f,new Vector4(i*.2f,.25f,.75f,1))).ToArray();
-            byte[] Run(string name,Vector4 value,ColorOutputEncoding encoding,ToneMapOperator? tone,UiQuad[] quads)
+            byte[] Run(string name,Vector4 value,ColorOutputEncoding encoding,ToneMapOperator? tone,UiQuad[] quads,UiLayer? overlay=null)
             {
                 var b=new ShaderGraphBuilder();var program=b.Build("colorOutputProbe",b.Constant(value,ShaderSemantic.LinearColor),encoding);
                 var package=CookSampling(root,output,name,program);
@@ -48,9 +48,9 @@ internal static partial class Program
                 string planPath=Path.Combine(output,name+"-plan.json");File.WriteAllText(planPath,ColorPipelineJson.Write(plan));
                 var restored=ColorPipelineJson.Load(planPath);
                 Check("display-plan-roundtrip-"+name,restored.Composition!.Identity==plan.Composition!.Identity&&restored.Composition.DisplaySrgbOutput==(encoding==ColorOutputEncoding.DisplaySrgb),"owned package and output contract survive plan reload");
-                var forward=paths with{Fragment=Path.Combine(shaders,"hdr.frag.spv"),MaterialPackage=material};
+                var forward=paths with{Fragment=Path.Combine(shaders,"hdr.frag.spv"),MaterialPackage=material,OverlayShaders=overlay is null?null:new UiOverlayShaderPaths(Path.Combine(shaders,"ui-overlay.vert.spv"),Path.Combine(shaders,"ui-overlay.frag.spv"))};
                 using var renderer=ForwardRenderer.CreatePipeline(forward,settings,new RenderPipelineShaderPaths(effects){ColorPipeline=plan});report.Device=renderer.DeviceInfo;
-                try{var frame=renderer.CapturePipeline(original with{Ui=quads});renderer.ValidatePipelineFiniteOutputs(Path.Combine(shaders,"finite-validation.comp.spv"));File.WriteAllBytes(Path.Combine(output,name+".rgba"),frame.ColorRgba);return frame.ColorRgba;}
+                try{var frame=renderer.CapturePipeline(original with{Ui=quads,Overlay=overlay});renderer.ValidatePipelineFiniteOutputs(Path.Combine(shaders,"finite-validation.comp.spv"));File.WriteAllBytes(Path.Combine(output,name+".rgba"),frame.ColorRgba);return frame.ColorRgba;}
                 finally{renderer.Dispose();report.Teardowns.Add(renderer.Resources());}
             }
             byte[] pixel(byte[] image,int x,int y)=>image.AsSpan((y*32+x)*4,4).ToArray();
@@ -63,9 +63,22 @@ internal static partial class Program
             var directUi=Run("display-ui",new Vector4(.2f,.2f,.2f,1),ColorOutputEncoding.DisplaySrgb,null,ui);
             var linearUi=Run("linear-ui",new Vector4(.2f,.2f,.2f,1),ColorOutputEncoding.SceneLinear,null,ui);
             for(int i=0;i<4;i++)Check("display-ui-"+i,pixel(directUi,4+8*i,3).SequenceEqual(pixel(linearUi,4+8*i,3)),string.Join(',',pixel(directUi,4+8*i,3)));
-            Check("display-gpu-reclaimed",report.Teardowns.All(r=>r.Live==0&&r.AllocationBytes==0),"GPU resources reclaimed");report.Status="passed";report.GpuStatus="passed";
+            var tex=new Texture2DAsset(1,1,[220,80,35,160],TextureColorSpace.Srgb);
+            UiLayer[] overlays=[new UiCanvas(32,24).AddPanel(new(4,4,12,12),new(1,0,0,1)).Build(),
+                new UiCanvas(32,24).AddPanel(new(4,4,12,12),new(0,1,0,.5f)).Build(),
+                new UiCanvas(32,24).AddImage(tex,new(4,4,12,12)).Build(),
+                new UiCanvas(32,24).AddPanel(new(4,4,12,12),new(1,0,0,.5f)).AddImage(tex,new(6,6,10,10)).Build()];
+            float encoded=RenderMath.EncodeSrgb(.2f/1.2f);
+            for(int i=0;i<overlays.Length;i++)
+            {
+                var encodedUi=Run("display-overlay-"+i,new Vector4(encoded,encoded,encoded,1),ColorOutputEncoding.DisplaySrgb,null,[],overlays[i]);
+                var sceneUi=Run("linear-overlay-"+i,new Vector4(.2f,.2f,.2f,1),ColorOutputEncoding.SceneLinear,null,[],overlays[i]);
+                Check("display-overlay-"+i,encodedUi.SequenceEqual(sceneUi),"whole image equal with matching background and ordered UI layers");
+            }
+            Check("display-gpu-reclaimed",report.Teardowns.All(r=>r.Live==0&&r.AllocationBytes==0),"GPU resources reclaimed");
             if(args.Length==4)Check("default-unchanged-old-sdk",legacy.SequenceEqual(File.ReadAllBytes(args[3])),"all output bytes equal the prior SDK capture");
             Check("default-pixels",l[0]==187,string.Join(',',l));
+            report.Status="passed";report.GpuStatus="passed";
         }
         catch(Exception error){report.Status="failed";report.Failure=error.ToString();Console.Error.WriteLine(error);}
         report.Checks=Checks.ToArray();File.WriteAllText(Path.Combine(output,"report.json"),JsonSerializer.Serialize(report,PipelineJson.Default.PipelineReport)+"\n");
