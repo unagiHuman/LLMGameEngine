@@ -13,12 +13,13 @@ public static class CoastalWaterParts
     public const int CoastResolution = 256;
     public static readonly Vector3 CoastOrigin = new(-24, 0, -20);
     public static readonly Vector2 CoastSize = new(32, 38);
-    public const float WetAlbedo = .62f, WetRoughness = .32f;
+    public const float WetRed = .58f, WetGreen = .56f, WetBlue = .52f, WetRoughness = .25f, SandSlope = .16f;
     public const float FoamBirthShallow = .03f, FoamBirthDeep = .25f;
-    private static readonly FoamDetailTexture FoamDetail = FoamDetailTexture.Create(128);
+    private static readonly FoamDetailTexture FoamDetail = CoastalFoamDetail.Create(128, 0x51f15e5d);
     private static readonly WaterFoamDetailOptions DetailOptions = new() {
-        PatchWorldSize = .45f, BubbleWorldSize = .12f, StretchPerSpeed = .2f,
-        MaximumStretch = 1.5f, BreakupStrength = .9f };
+        PatchWorldSize = 1f, BubbleWorldSize = .12f, StretchPerSpeed = .2f,
+        MaximumStretch = 1.5f, BreakupStrength = 1f, BubbleStrength = 0f };
+    private static readonly WaterFoamDetailOptions DetailOptionsCross = DetailOptions with { PatchWorldSize = 1.6f };
     public static OceanFftDefinition CreateOcean() => OceanFftAuthoring.BuildForHeightRms(new OceanFftSettings
         { Resolution = 128, Size = new(512, 640), Origin = new(0, 0, -180),
           WindDirection = new(.45f, 1f), DirectionalSpread = .7f, WindSpeed = 8f, MaximumWavelength = 90f }, .15f);
@@ -29,7 +30,7 @@ public static class CoastalWaterParts
     public static RenderColor Compose(RenderAuthoringComposer composer, OceanFftDefinition ocean,
         Action<OceanFftTemporalFieldComposition, WaterCoastComposition, WaterSurfaceComposition, RenderShaderParameter<ShaderFloat>>? capture = null)
     {
-        composer.Resources.UseResourceProfile(RenderResourceProfile.Extended);
+        composer.Resources.UseDeviceBudget(new RenderBudgetPolicy(nativeBytes: 1024L * 1024 * 1024, inputBytes: 32L * 1024 * 1024));
         composer.Resources.StorageBudget(256L * 1024 * 1024);
         composer.SetToneMap(ToneMapOperator.Reinhard, 1f);
         var bounds = new RenderGeometryBounds(ocean.Bounds.Minimum - new Vector3(0, 12, 0), ocean.Bounds.Maximum + new Vector3(0, 12, 0));
@@ -39,7 +40,6 @@ public static class CoastalWaterParts
             new CoastalRunupOptions{SourceMaximumHeightDisplacement=MathF.Max(1,ocean.HeightBound)},filmOptions,
             (shader,uv)=>CoastalWaterPreset.WarpGrid(shader,uv,new(.2f,.3f),new(.8f,.85f),new(.3046875f,.71875f),new(.6171875f,.84375f)));
         var waves = coast.Waves;
-        // Re-evaluate the same temporal surface and signed ground used by BuildGeometry.
         // This example has zero choppiness, so FFT parameter XZ equals world XZ.
         var runup = new CoastalRunupOptions { SourceMaximumHeightDisplacement = MathF.Max(1, ocean.HeightBound) };
         var contacts = new Dictionary<RenderShaderBuilder, ShaderCoastalRunupSample>();
@@ -52,15 +52,13 @@ public static class CoastalWaterParts
             var xz = g.Vector2(g.Dot(world, g.Constant(Vector3.UnitX)), g.Dot(world, g.Constant(Vector3.UnitZ)));
             var center = g.Constant(new Vector2(ocean.Settings.Origin.X, ocean.Settings.Origin.Z));
             var uv = g.Add(g.Divide(g.Subtract(xz, center), g.Constant(ocean.Settings.Size)), g.Constant(new Vector2(.5f)));
-            var ground = TerrainExpression(g, world);
-            var source = waves.SampleTemporalSurface(shader, uv, "shoreWave");
-            value = OceanCoastalSurfaceAuthoring.SampleExpressions(shader, source, world, ground.Height, ground.Gradient, runup, filmOptions).Contact;
+            value = coast.SampleContact(shader, uv, world);
             contacts.Add(shader, value); return value;
         }
         var options = new WaterCoastOptions { ExportFlowField = true, WettingRate = 5, DryingRate = .04f,
             Foam = new() { Resolution = CoastResolution, Origin = CoastOrigin, Size = CoastSize,
                 Boundary = WaterFoamBoundary.Clear, MaximumFlowSpeed = runup.MaximumFlowSpeed,
-                ProductionRate = 1, DecayRate = .5f } };
+                ProductionRate = 1.2f, DecayRate = .5f } };
         var shore = WaterFoamAuthoring.BuildCoast(composer, "shore",
             (b, uv, world) => {
                 var g = b.Graph; var contact = Contact(b, world);
@@ -73,9 +71,13 @@ public static class CoastalWaterParts
         var sandSurface = sand.MaterialSurface();
         var sandWorld = sg.Input<ShaderFloat3>("worldPosition", ShaderSemantic.WorldPosition);
         var wet = shore.SampleWetness(sand, sandWorld);
+        sg.EnsureNative(new("shoreWetTint",ShaderValueType.Float3,ShaderSemantic.LinearColor,
+            [new("c",ShaderValueType.Float3,ShaderSemantic.LinearColor),new("wet",ShaderValueType.Float),new("f",ShaderValueType.Float3)],
+            "c*lerp(float3(1.0,1.0,1.0),f,wet)",[ShaderStage.Fragment],["float32"]));
+        var wetColor=sg.Call<ShaderFloat3>("shoreWetTint",null,ShaderValue.From(sg.Rgb(sandSurface.BaseColor)),
+            ShaderValue.From(wet),ShaderValue.From(sg.Constant(new Vector3(WetRed,WetGreen,WetBlue))));
         sandSurface = sandSurface with {
-            BaseColor = sg.Compose(sg.Scale(sg.Rgb(sandSurface.BaseColor), sg.Lerp(sg.Constant(1f), sg.Constant(WetAlbedo), wet)),
-                sg.Constant(1f)),
+            BaseColor = sg.Compose(wetColor, sg.Constant(1f)),
             Roughness = sg.Lerp(sandSurface.Roughness, sg.Constant(WetRoughness), wet) };
         composer.Material("shoreSand", sand.BuildSurface("shoreSandMain", sandSurface));
         RenderGBufferLightingDefinition Lighting(string id)
@@ -145,17 +147,37 @@ public static class CoastalWaterParts
             FoamCoverage=(shader,position,normal,coverage)=>{
                 var g=shader.Graph;
                 detailTime=shader.HistoryClockUniform("shoreDetailTime",0f);
-                // Compute has no implicit derivatives. Approximate the world-space
-                // pixel diameter and broaden it at grazing angles before sampling mips.
+                // Compute has no implicit derivatives. Reconstruct adjacent visible pixels
+                // and use their world-space separation to choose the pattern mips.
+                g.EnsureNative(new("shoreNeighbourUv",ShaderValueType.Float2,ShaderSemantic.None,
+                    [new("uv",ShaderValueType.Float2),new("texel",ShaderValueType.Float2),new("axis",ShaderValueType.Float2)],
+                    "clamp(uv+texel*axis,texel*0.5,float2(1.0,1.0)-texel*0.5)",[ShaderStage.Compute],["float32"]));
                 g.EnsureNative(new("shoreFoamFootprint",ShaderValueType.Float,ShaderSemantic.None,
-                    [new("p",ShaderValueType.Float3,ShaderSemantic.WorldPosition),new("eye",ShaderValueType.Float3,ShaderSemantic.WorldPosition),
-                     new("n",ShaderValueType.Float3,ShaderSemantic.WorldNormal),new("texel",ShaderValueType.Float2)],
-                    "clamp(length(eye-p)*texel.y*1.04/max(abs(dot(eye-p,n))*rsqrt(max(dot(eye-p,eye-p),1e-12)),0.13),0.04,100000.0)",
-                    [ShaderStage.Compute],["float32"]));
+                    [new("p",ShaderValueType.Float3,ShaderSemantic.WorldPosition),new("x",ShaderValueType.Float3,ShaderSemantic.WorldPosition),
+                     new("y",ShaderValueType.Float3,ShaderSemantic.WorldPosition)],
+                    "clamp(1.5*max(length(x-p),length(y-p)),0.04,100000.0)",[ShaderStage.Compute],["float32"]));
+                var pixel=RenderViewShader.TexelUv(g,RenderViewShader.Project(g,position).Uv);var texel=RenderViewShader.TexelSize(g);
+                var depth=shader.Depth("shoreFootprintDepth",view.Depth);
+                ShaderExpr<ShaderFloat3> Neighbour(Vector2 axis) {
+                    var p=g.Call<ShaderFloat2>("shoreNeighbourUv",null,ShaderValue.From(pixel),ShaderValue.From(texel),ShaderValue.From(g.Constant(axis)));
+                    var d=g.SampleDepth(depth,p);var valid=g.Less(d,g.Constant(1f));
+                    var reconstructed=RenderViewShader.Reconstruct(g,p,g.Select(valid,d,g.Constant(0f))).WorldPosition;
+                    return g.Select(valid,reconstructed,position);
+                }
                 var footprint=g.Call<ShaderFloat>("shoreFoamFootprint",null,ShaderValue.From(position),
-                    ShaderValue.From(RenderViewShader.Eye(g)),ShaderValue.From(normal),ShaderValue.From(RenderViewShader.TexelSize(g)));
-                return WaterFoamDetailAuthoring.Bind(shader,FoamDetail).SampleCoverage(position,coverage,
-                    shore.SampleFlow(shader,position),detailTime.Expression,footprint,DetailOptions);
+                    ShaderValue.From(Neighbour(Vector2.UnitX)),ShaderValue.From(Neighbour(Vector2.UnitY)));
+                var flow=shore.SampleFlow(shader,position);
+                var detail=WaterFoamDetailAuthoring.Bind(shader,FoamDetail);
+                var first=detail.SampleCoverage(position,coverage,flow,detailTime.Expression,footprint,DetailOptions);
+                g.EnsureNative(new("shoreDetailRotatePosition",ShaderValueType.Float3,ShaderSemantic.WorldPosition,
+                    [new("p",ShaderValueType.Float3,ShaderSemantic.WorldPosition)],
+                    "float3(0.6*p.x-0.8*p.z+13.7,p.y,0.8*p.x+0.6*p.z-7.1)",[ShaderStage.Compute],["float32"]));
+                g.EnsureNative(new("shoreDetailRotateFlow",ShaderValueType.Float2,ShaderSemantic.None,
+                    [new("v",ShaderValueType.Float2)],"float2(0.6*v.x-0.8*v.y,0.8*v.x+0.6*v.y)",[ShaderStage.Compute],["float32"]));
+                var rotated=g.Call<ShaderFloat3>("shoreDetailRotatePosition",null,ShaderValue.From(position));
+                var rotatedFlow=g.Call<ShaderFloat2>("shoreDetailRotateFlow",null,ShaderValue.From(flow));
+                var second=detail.SampleCoverage(rotated,coverage,rotatedFlow,detailTime.Expression,footprint,DetailOptionsCross);
+                return g.Max(first,second);
             },
             SurfaceCoverageFromPosition=(shader,position)=>{
                 var graph=shader.Graph;
@@ -171,7 +193,7 @@ public static class CoastalWaterParts
             }
         };
         var waterComposition=WaterSurfaceAuthoring.BuildAuthored(composer, view, donor, "water", appearance, shore.Foam,
-            options:new WaterSurfaceOptions{Absorption=new(.12f,.045f,.025f),ScatteringColour=new(.008f,.055f,.075f),ShoreFoamDepth=.12f,FoamStrength=.22f},
+            options:new WaterSurfaceOptions{Absorption=new(.12f,.045f,.025f),ScatteringColour=new(.008f,.055f,.075f),ShoreFoamDepth=.12f,FoamStrength=.7f,FoamColour=new(2f)},
             reflection: reflection, backgroundColour:skyBackground);
         capture?.Invoke(waves, shore, waterComposition, detailTime ?? throw new InvalidOperationException("SHORE_DETAIL_TIME_MISSING"));
         var water=waterComposition.Color;
@@ -197,7 +219,7 @@ public static class CoastalWaterParts
     {
         g.EnsureNative(new("coastalTerrain",ShaderValueType.Float4,ShaderSemantic.None,
             [new("p",ShaderValueType.Float3,ShaderSemantic.WorldPosition)],
-            "float4(0.025*p.z+0.18*sin(0.06*p.x)*cos(0.06*p.z),0.0108*cos(0.06*p.x)*cos(0.06*p.z),0.025-0.0108*sin(0.06*p.x)*sin(0.06*p.z),1.0)",
+            "float4(0.16*p.z+0.18*sin(0.06*p.x)*cos(0.06*p.z),0.0108*cos(0.06*p.x)*cos(0.06*p.z),0.16-0.0108*sin(0.06*p.x)*sin(0.06*p.z),1.0)",
             [ShaderStage.Compute],["float32"]));
         var terrain=g.Call<ShaderFloat4>("coastalTerrain",null,ShaderValue.From(world));
         return (g.Component(terrain,0),g.Components<ShaderFloat2>(terrain,1,2));
@@ -208,14 +230,14 @@ public static class CoastalWaterParts
         const int n=180;var vertices=new ForwardVertex[(n+1)*(n+1)];var indices=new uint[n*n*6];
         for(int z=0;z<=n;z++)for(int x=0;x<=n;x++){
             float px=-256+512f*x/n,pz=-128+256f*z/n;
-            float h=.025f*pz+.18f*MathF.Sin(.06f*px)*MathF.Cos(.06f*pz);
-            float dx=.0108f*MathF.Cos(.06f*px)*MathF.Cos(.06f*pz),dz=.025f-.0108f*MathF.Sin(.06f*px)*MathF.Sin(.06f*pz);
+            float h=SandSlope*pz+.18f*MathF.Sin(.06f*px)*MathF.Cos(.06f*pz);
+            float dx=.0108f*MathF.Cos(.06f*px)*MathF.Cos(.06f*pz),dz=SandSlope-.0108f*MathF.Sin(.06f*px)*MathF.Sin(.06f*pz);
             vertices[z*(n+1)+x]=new(new(px,h,pz),Vector3.Normalize(new(-dx,1,-dz)),new(px*.25f,pz*.25f));
         }
         int k=0;for(uint z=0;z<n;z++)for(uint x=0;x<n;x++){
             uint a=z*(n+1)+x,b=a+1,c=a+n+1,d=c+1;indices[k++]=a;indices[k++]=b;indices[k++]=d;indices[k++]=a;indices[k++]=d;indices[k++]=c;
         }
-        return new("sand-mesh",vertices,indices,GameFormat.Hash("coastal-sand-v2"),"CoastalWaterParts.Terrain");
+        return new("sand-mesh",vertices,indices,GameFormat.Hash("coastal-sand-v3"),"CoastalWaterParts.Terrain");
     }
 
     private static Texture2DAsset SandTexture()

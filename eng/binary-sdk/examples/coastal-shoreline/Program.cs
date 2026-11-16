@@ -3,7 +3,7 @@ using Engine.Rendering.Vulkan;
 using SdkExamples;
 using Samples.Scene;
 
-// Copy this program, CoastalWaterParts.cs and Png.cs into a generated scene-window game.
+// Copy this program, CoastalWaterParts.cs, CoastalFoamDetail.cs and Png.cs into a generated scene-window game.
 // The SDK root contains both the fixed shaders and the development Cook tool root.
 try
 {
@@ -25,8 +25,8 @@ var ocean = CoastalWaterParts.CreateOcean(); var scene = CoastalWaterParts.Scene
 using var cooker = new ShaderDevelopmentCooker(Path.Combine(sdk, "tools/surface-cook/root"), Path.Combine(result, "cook"));
 var job = new RenderAuthoringJob(cooker); var session = job.CreateSession(basePaths, settings, effects);
 OceanFftTemporalFieldComposition? waves = null; WaterCoastComposition? shore = null; WaterSurfaceComposition? water = null; RenderShaderParameter<ShaderFloat>? detailTime = null;
-ForwardShaderPaths? displayPaths = null;
-RenderPipelineShaderPaths? displayEffects = null;
+DevelopmentPipelinePackage? saved = null;
+byte[]? referenceFrame = null;
 try
 {
     var applied = job.TryApply(session, session.Revision, scene, "world", settings, effects,
@@ -44,15 +44,18 @@ try
     // A same-clock capture from the actual development session, separate from
     // the 1920x1080 presentation renderer used for the distance review.
     var developmentFrame = session.Capture(scene.ToForwardFrameInput());
+    referenceFrame = developmentFrame.ColorRgba;
     Png.Write(Path.Combine(result, "development-session.png"), developmentFrame.ColorRgba,
         developmentFrame.OutputWidth, developmentFrame.OutputHeight);
     var caustics=session.ReadPipelineTensor("user-buffer-caustic-field");
     var samples=caustics.Where((_,index)=>index%4==0).ToArray();
     Console.WriteLine($"Caustics enhancement: min={samples.Min():G6}, max={samples.Max():G6}, mean={samples.Average():G6}, nonzero={samples.Count(value=>value>0)} / {samples.Length}");
-    // Keep the existing bounded Save contract intact. This example executes the
-    // public in-memory plan; it does not claim that the larger plan can be saved.
-    displayPaths = basePaths with { MaterialPackage = session.MaterialPackage, MaterialPrograms = session.MaterialPrograms };
-    displayEffects = effects with { ColorPipeline = session.ExportColorPipeline() };
+    // The explicit DeviceBudget selects DPV7; the legacy 512 KiB limit is unchanged.
+    const long archiveBudget = 32L * 1024 * 1024;
+    var archive = job.SaveCurrent(session);
+    string archivePath = Path.Combine(result,"pipeline.dpv"); File.WriteAllBytes(archivePath,archive);
+    saved = RenderPipelineArchive.Load(RenderPipelineArchive.Read(archivePath,archiveBudget),archiveBudget);
+    Console.WriteLine($"Saved and restored {archive.Length} bytes; magic={System.Text.Encoding.ASCII.GetString(archive,0,4)}");
     Console.WriteLine($"Cooked shader products: {cooker.CookCount}");
 }
 finally
@@ -60,15 +63,29 @@ finally
     session.Dispose();
     Console.WriteLine($"Released: live={session.Resources().Live}, allocation={session.Resources().AllocationBytes}");
 }
-var presentation = settings with { RenderWidth=1920, RenderHeight=1080, OutputWidth=1920, OutputHeight=1080 };
-using var display = ForwardRenderer.CreatePipeline(displayPaths!, presentation, displayEffects!, gpuPresentation: true);
+using var restored = saved!.CreateRenderer();
+try
+{
+    for(int i=0;i<8;i++) {
+        float time=i/60f;
+        restored.SetColorUniforms("user-"+waves!.TimePassId,waves.WithTime(time).Uniforms);
+        restored.SetColorUniforms(shore!.Foam.PassId,shore.WithTime(time).Uniforms);
+        restored.SetColorUniforms("user-"+water!.SignalPassId,water.SignalShader.WithParameter(detailTime!,time).Uniforms);
+        restored.DrawComposition(scene,"world");
+    }
+    var restoredFrame=restored.CaptureComposition(scene,"world");
+    if(!restoredFrame.ColorRgba.SequenceEqual(referenceFrame!)) throw new InvalidOperationException("COASTAL_RESTORE_IMAGE_MISMATCH");
+    Console.WriteLine("Restored development capture matches");
+}
+finally { restored.Dispose(); Console.WriteLine($"Restored released: live={restored.Resources().Live}, allocation={restored.Resources().AllocationBytes}"); }
+using var display = saved.CreateGpuPresentationRenderer();
 try
 {
     // A new renderer starts History cold. Advance its clocks on this renderer,
     // rather than assuming the earlier development session's foam survives.
     using var timeline = new StreamWriter(Path.Combine(result, "foam-timeline.csv"));
     timeline.WriteLine("seconds,nonfinite,foamMin,foamMax,foamMean,foamGe098,total,wetMin,wetMax,wetMean,foamA,wetA,foamB,wetB,foamC,wetC");
-    for(int i=0;i<=900;i++)
+    for(int i=0;i<=1800;i++)
     {
         float time=i/30f;
         display.SetColorUniforms("user-"+waves!.TimePassId,waves.WithTime(time).Uniforms);
@@ -97,6 +114,11 @@ try
             {
                 var frame=display.CaptureComposition(CoastalWaterParts.Scene(ocean,view),"world");
                 Png.Write(Path.Combine(result,$"after-view{view}-t{time:00}.png"),frame.ColorRgba,frame.OutputWidth,frame.OutputHeight);
+                if(i==600 && (view==2 || view==9)) {
+                    const int width=640,height=360; int left=640,top=360; var crop=new byte[width*height*4];
+                    for(int y=0;y<height;y++) Buffer.BlockCopy(frame.ColorRgba,((top+y)*frame.OutputWidth+left)*4,crop,y*width*4,width*4);
+                    Png.Write(Path.Combine(result,$"crop-view{view}-t20.png"),crop,width,height);
+                }
                 if(i==600 && view==2) foreach(var timing in frame.PassTimings)
                     Console.WriteLine($"pass={timing.PassId} gpuMs={timing.GpuMilliseconds} cpuRecordMs={timing.CpuRecordMilliseconds}");
             }
@@ -109,6 +131,10 @@ try
         {
             var frame=display.CaptureComposition(CoastalWaterParts.Scene(ocean,2,step*.2f),"world");
             Png.Write(Path.Combine(result,$"after-move-{step}.png"),frame.ColorRgba,frame.OutputWidth,frame.OutputHeight);
+        }
+        if(i>=600 && i<=1800 && i%150==0) {
+            var frame=display.CaptureComposition(CoastalWaterParts.Scene(ocean,2),"world");
+            Png.Write(Path.Combine(result,$"drying-view2-t{time:00}.png"),frame.ColorRgba,frame.OutputWidth,frame.OutputHeight);
         }
     }
 }
