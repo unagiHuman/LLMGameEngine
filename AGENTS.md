@@ -1,3 +1,5 @@
+2026-11-16：[Color 出力契約](plans/engine-color-output-contract-progress.md)。SceneLinear 既定を維持し DisplaySrgb と tone なしを追加。旧画像一致、白の指定 187 に対し旧新とも実測 188。確認と統合・公開の結果は専用報告を参照。
+
 2026-11-15：[.NET 10.0.14 更新](plans/engine-dotnet-10.0.14-progress.md)。隔離 SDK・新規ゲーム2本の実 GPU と foundation を確認。統合・公開結果は専用報告を参照。
 
 2026-11-15：[開発 session 修正](plans/engine-dev-session-fixes-progress.md)。予約フォルダ通知、Shader 同時交換、候補 crash 診断と文書を修正し、実 GPU・cold-restart・製品を代表確認。統合・公開結果は専用報告、作者 Shader の製品 Cook と長期性能は未対応・未受理。
