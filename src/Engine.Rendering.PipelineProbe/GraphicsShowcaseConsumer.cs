@@ -10,6 +10,22 @@ namespace Engine.Rendering.PipelineProbe;
 // Shared by the existing showcase host and game samples; no per-frame image marshaling.
 internal static class GraphicsShowcaseConsumer
 {
+    internal static RenderPresentMode RequestedPresentMode(string? value) => value switch
+    {
+        null or "fifo" => RenderPresentMode.Fifo,
+        "mailbox" => RenderPresentMode.Mailbox,
+        "immediate" => RenderPresentMode.Immediate,
+        _ => throw new RenderContractException("LIVE_PRESENT_ARGUMENT", "expected fifo, mailbox or immediate")
+    };
+    internal static double? RequestedFrameCap(string? value, out bool enabled)
+    {
+        enabled = value is not (null or "off");
+        if (!enabled || value == "display") return null;
+        if (!double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double rate)
+            || !double.IsFinite(rate) || rate < 20_000_000d / long.MaxValue || rate > Stopwatch.Frequency)
+            throw new RenderContractException("LIVE_FPS_CAP_ARGUMENT", "expected display, off or a representable positive frame rate");
+        return rate;
+    }
     private static void Write(StreamWriter writer, ShowcaseMessage message)
     { writer.WriteLine(JsonSerializer.Serialize(message, ShowcaseJson.Default.ShowcaseMessage)); writer.Flush(); }
     private static ShowcaseMessage Read(StreamReader reader, bool pump = false, ShowcasePeerLease? lease = null)
@@ -33,7 +49,13 @@ internal static class GraphicsShowcaseConsumer
             var initial = Read(reader);
             var connection = initial.Connection ?? throw new IOException("SHOWCASE_CONNECT");
             if (connection.ConsumerProcessId != Environment.ProcessId) throw new IOException("SHOWCASE_CONSUMER_PID");
-            window = new(); window.ConfigureCamera(initial.FreeCamera); Write(writer, new("handles-adopted")); presenter = new(window.Image, connection); Write(writer, new("ready", Window: window.Inspect()) { CameraInput = window.TakeCameraInput(), FocusLossCount = window.FocusLossCount });
+            var requestedMode = RequestedPresentMode(initial.RequestedPresentMode);
+            _ = RequestedFrameCap(initial.RequestedFrameCap, out _);
+            window = new(); window.ConfigureCamera(initial.FreeCamera); Write(writer, new("handles-adopted"));
+            presenter = initial.RequestedPresentMode is null ? new(window.Image, connection) : new(window.Image, connection, requestedMode);
+            Write(writer, new("ready", Present: initial.RequestedPresentMode is null && initial.RequestedFrameCap is null ? null : presenter.Observation(), Window: window.Inspect()) {
+                CameraInput = window.TakeCameraInput(), FocusLossCount = window.FocusLossCount,
+                RequestedPresentMode = initial.RequestedPresentMode, RequestedFrameCap = initial.RequestedFrameCap });
             bool keyboard = initial.Title is not null;
             window.KeyboardMode = keyboard;
             using var lease = new ShowcasePeerLease(connection.ProducerProcessId);
@@ -145,6 +167,8 @@ internal sealed record ShowcaseMessage(string Kind, SharedGpuConnection? Connect
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? Title { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ShowcaseWork? Work { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? TestFault { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? RequestedPresentMode { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? RequestedFrameCap { get; init; }
 }
 internal sealed record ShowcaseWork(Guid Id, string Kind, int LeaseMilliseconds = 10000);
 internal sealed record ShowcaseKeyEvent(string Kind, int Key = 0, bool Active = true, int X=32768, int Y=32768);
