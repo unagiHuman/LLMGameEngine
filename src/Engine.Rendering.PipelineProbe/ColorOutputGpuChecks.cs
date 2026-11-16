@@ -50,7 +50,15 @@ internal static partial class Program
                 Check("display-plan-roundtrip-"+name,restored.Composition!.Identity==plan.Composition!.Identity&&restored.Composition.DisplaySrgbOutput==(encoding==ColorOutputEncoding.DisplaySrgb),"owned package and output contract survive plan reload");
                 var forward=paths with{Fragment=Path.Combine(shaders,"hdr.frag.spv"),MaterialPackage=material,OverlayShaders=overlay is null?null:new UiOverlayShaderPaths(Path.Combine(shaders,"ui-overlay.vert.spv"),Path.Combine(shaders,"ui-overlay.frag.spv"))};
                 using var renderer=ForwardRenderer.CreatePipeline(forward,settings,new RenderPipelineShaderPaths(effects){ColorPipeline=plan});report.Device=renderer.DeviceInfo;
-                try{var frame=renderer.CapturePipeline(original with{Ui=quads,Overlay=overlay});renderer.ValidatePipelineFiniteOutputs(Path.Combine(shaders,"finite-validation.comp.spv"));File.WriteAllBytes(Path.Combine(output,name+".rgba"),frame.ColorRgba);return frame.ColorRgba;}
+                try
+                {
+                    var frame=renderer.CapturePipeline(original with{Ui=quads,Overlay=overlay});
+                    renderer.ValidatePipelineFiniteOutputs(Path.Combine(shaders,"finite-validation.comp.spv"));
+                    File.WriteAllBytes(Path.Combine(output,name+".rgba"),frame.ColorRgba);
+                    File.WriteAllLines(Path.Combine(output,name+"-timings.txt"),frame.PassTimings.Select(t=>
+                        $"{t.PassId} gpuMs={t.GpuMilliseconds?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unavailable"} cpuRecordMs={t.CpuRecordMilliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture)} reason={t.GpuUnavailableReason}"));
+                    return frame.ColorRgba;
+                }
                 finally{renderer.Dispose();report.Teardowns.Add(renderer.Resources());}
             }
             byte[] pixel(byte[] image,int x,int y)=>image.AsSpan((y*32+x)*4,4).ToArray();
