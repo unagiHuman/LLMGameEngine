@@ -25,7 +25,7 @@ internal static partial class Program
     }
     private static int ColorOutputGpuRun(string[] args)
     {
-        if(args.Length!=3)return 2;
+        if(args.Length is not (3 or 4))return 2;
         string root=Path.GetFullPath(args[0]),shaders=Path.GetFullPath(args[1]),output=Path.GetFullPath(args[2]);
         if(Directory.Exists(output)||File.Exists(output))return 2;Directory.CreateDirectory(output);
         var report=new PipelineReport{Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT",ProcessId=Environment.ProcessId,HostPath=Environment.ProcessPath!};
@@ -45,6 +45,9 @@ internal static partial class Program
                 var color=target.Colors.Shader("post",target.Colors.SceneColor,package);
                 if(tone is {} selected){using var cooker=new ShaderDevelopmentCooker(root,Path.Combine(output,"tone-"+name));target.SetToneMap(selected,1f,cooker);}
                 var plan=target.Compile(color,RenderTargetProfile.WindowsLight,new RenderDeviceCapabilities("probe","1.3",true,true,true,true,true,8,128u*1024*1024,1024,256,"D32_SFLOAT",false),[new RenderRequirement("geometry",true,["forward-v1"])]);
+                string planPath=Path.Combine(output,name+"-plan.json");File.WriteAllText(planPath,ColorPipelineJson.Write(plan));
+                var restored=ColorPipelineJson.Load(planPath);
+                Check("display-plan-roundtrip-"+name,restored.Composition!.Identity==plan.Composition!.Identity&&restored.Composition.DisplaySrgbOutput==(encoding==ColorOutputEncoding.DisplaySrgb),"owned package and output contract survive plan reload");
                 var forward=paths with{Fragment=Path.Combine(shaders,"hdr.frag.spv"),MaterialPackage=material};
                 using var renderer=ForwardRenderer.CreatePipeline(forward,settings,new RenderPipelineShaderPaths(effects){ColorPipeline=plan});report.Device=renderer.DeviceInfo;
                 try{var frame=renderer.CapturePipeline(original with{Ui=quads});renderer.ValidatePipelineFiniteOutputs(Path.Combine(shaders,"finite-validation.comp.spv"));File.WriteAllBytes(Path.Combine(output,name+".rgba"),frame.ColorRgba);return frame.ColorRgba;}
@@ -57,11 +60,12 @@ internal static partial class Program
             var a=pixel(direct,16,12);var n=pixel(none,16,12);var l=pixel(legacy,16,12);
             Check("display-pixels",a[0]==255&&Math.Abs(a[1]-128)<=1&&a[2]==0,string.Join(',',a));
             Check("none-pixels",n[0]==255&&Math.Abs(n[1]-118)<=1&&n[2]==0,string.Join(',',n));
-            Check("default-pixels",l[0]==187,string.Join(',',l));
             var directUi=Run("display-ui",new Vector4(.2f,.2f,.2f,1),ColorOutputEncoding.DisplaySrgb,null,ui);
             var linearUi=Run("linear-ui",new Vector4(.2f,.2f,.2f,1),ColorOutputEncoding.SceneLinear,null,ui);
             for(int i=0;i<4;i++)Check("display-ui-"+i,pixel(directUi,4+8*i,3).SequenceEqual(pixel(linearUi,4+8*i,3)),string.Join(',',pixel(directUi,4+8*i,3)));
             Check("display-gpu-reclaimed",report.Teardowns.All(r=>r.Live==0&&r.AllocationBytes==0),"GPU resources reclaimed");report.Status="passed";report.GpuStatus="passed";
+            if(args.Length==4)Check("default-unchanged-old-sdk",legacy.SequenceEqual(File.ReadAllBytes(args[3])),"all output bytes equal the prior SDK capture");
+            Check("default-pixels",l[0]==187,string.Join(',',l));
         }
         catch(Exception error){report.Status="failed";report.Failure=error.ToString();Console.Error.WriteLine(error);}
         report.Checks=Checks.ToArray();File.WriteAllText(Path.Combine(output,"report.json"),JsonSerializer.Serialize(report,PipelineJson.Default.PipelineReport)+"\n");

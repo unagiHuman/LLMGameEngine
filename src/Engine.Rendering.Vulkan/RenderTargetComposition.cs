@@ -393,6 +393,7 @@ public sealed class RenderCompositionDeclaration
     private void ValidatePlan(ColorPipelinePlan plan)
     {
         if(plan.Passes.Any(p=>p.Shader?.Program.ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb&&(p.Output!=plan.OutputResource||plan.Passes.Last()!=p)))throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL");
+        if(DisplaySrgbOutput&&Profile.Target!="windows")throw new RenderContractException("COLOR_OUTPUT_DISPLAY_TARGET_UNSUPPORTED");
         if(Profile.Target=="webgpu" && (plan.ResourceProfile==RenderResourceProfile.DeviceBudget
             || plan.Passes.Any(p=>p.Shader?.Program.Capacity==ShaderCapacity.DeviceBudget)))
             throw new RenderContractException("WEBGPU_DEVICE_BUDGET_UNSUPPORTED", "DeviceBudgetはVulkan専用です。WebGPUのdevice limitsと予算は未接続です。");
