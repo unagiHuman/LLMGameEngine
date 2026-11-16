@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Engine.Rendering;
 
 /// <summary>Display tonemap operator. Reinhard is the existing default; ACES is an explicit approximation.</summary>
-public enum ToneMapOperator { Reinhard = 0, AcesFilmic = 1 }
+public enum ToneMapOperator { Reinhard = 0, AcesFilmic = 1, None = 2 }
 
 /// <summary>Reusable typed Color shader for ACES filmic tonemap from linear HDR to encoded sRGB.</summary>
 public static class RenderToneMapping
@@ -21,13 +21,15 @@ public static class RenderToneMapping
         ShaderExpr<ShaderFloat3> mapped;
         if (toneOperator == ToneMapOperator.Reinhard)
             mapped = b.Divide(x, b.Add(b.Constant(Vector3.One, source: s), x, s), s);
+        else if (toneOperator == ToneMapOperator.None)
+            mapped = b.Saturate(x, s);
         else
         {
             var numerator = b.Multiply(x, b.Add(b.Scale(x, b.Constant(2.51f, s), s), b.Constant(new Vector3(.03f), source: s), s), s);
             var denominator = b.Add(b.Multiply(x, b.Add(b.Scale(x, b.Constant(2.43f, s), s), b.Constant(new Vector3(.59f), source: s), s), s), b.Constant(new Vector3(.14f), source: s), s);
             mapped = b.Saturate(b.Divide(numerator, denominator, s), s);
         }
-        return b.Build(toneOperator == ToneMapOperator.Reinhard ? "targetReinhardV1" : "targetAcesFilmicV1",
+        return b.Build(toneOperator switch { ToneMapOperator.Reinhard => "targetReinhardV1", ToneMapOperator.AcesFilmic => "targetAcesFilmicV1", _ => "targetNoneV1" },
             b.Compose(b.Saturate(b.LinearToSrgb(mapped, s), s), b.Constant(1f, s), s));
     }
     /// <summary>
@@ -55,6 +57,7 @@ public sealed partial class RenderAuthoringBuilder
         {
             ToneMapOperator.Reinhard => ToneMap(id, input),
             ToneMapOperator.AcesFilmic => Shader(id, input, RenderToneMapping.AcesFilmic()),
+            ToneMapOperator.None => Shader(id, input, RenderToneMapping.WithExposure(ToneMapOperator.None, 1f)),
             _ => throw new RenderContractException("TONEMAP_OPERATOR_UNSUPPORTED")
         };
 }

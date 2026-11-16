@@ -355,6 +355,7 @@ public sealed partial class RenderAuthoringBuilder
     public void StoreHistory(RenderAuthoringHistory history, RenderAuthoringColor source)
     {
         OwnHistory(history); Own(source);
+        if(source.OutputEncoding==ColorOutputEncoding.DisplaySrgb)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL");
         if (history.ColorSpace != source.ColorSpace) throw new RenderContractException("AUTHORING_HISTORY_SPACE");
         if (history.Extent != RenderAuthoringBufferExtent.Render) throw new RenderContractException("AUTHORING_HISTORY_EXTENT");
         if (!historySources.TryAdd(history.Id, source.ResourceId)) throw new RenderContractException("AUTHORING_HISTORY_STORE_DUPLICATE");

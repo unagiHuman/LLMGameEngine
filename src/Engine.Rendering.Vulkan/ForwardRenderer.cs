@@ -148,6 +148,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if(_defaultFxaaShaderPath is not null && (settings is not null || string.IsNullOrWhiteSpace(_defaultFxaaShaderPath)))
             throw new RenderContractException("FORWARD_FXAA_ARGUMENTS", "DefaultFxaaCompute is a nonempty fixed shader path for CreateDefault only.");
         if((settings is null)!=(pipelinePaths is null))throw PipelineArguments(settings,pipelinePaths);
+        if(pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader?.Program.ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb)==true
+            &&(settings is null||settings.RenderWidth!=settings.OutputWidth||settings.RenderHeight!=settings.OutputHeight||model is not null))
+            throw new RenderContractException("COLOR_OUTPUT_DISPLAY_EXTENT_UNSUPPORTED", "DisplaySrgb requires equal render and output extents and no neural reconstruction.");
         if(paths.MaterialPrograms is not null&&paths.MaterialPackage is null)throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_REQUIRED");
         if(paths.MaterialPackage is not null&&MaterialShaderAuthoring.IsBound(paths.MaterialPackage.Fragment))throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_BOUND");
         _materialProgramLibrary=paths.MaterialPrograms;

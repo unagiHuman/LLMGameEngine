@@ -19,7 +19,8 @@ internal static class ShaderJson
         using (var writer = new Utf8JsonWriter(stream)) { write(writer); writer.Flush(); }
         return Encoding.UTF8.GetString(stream.GetBuffer(), 0, checked((int)stream.Length));
     }
-    internal static string Write(ShaderProgram program) => program.Capacity==ShaderCapacity.DeviceBudget ? Json(writer => {writer.WriteStartObject();writer.WriteNumber("schemaVersion",program.IrSchemaVersion);writer.WriteString("capability",program.UsesDeviceMaterialAbi?MaterialShaderAuthoring.DeviceMaterialCapability:RenderBudgetPolicy.Capability);writer.WriteNumber("inputBudgetBytes",program.InputBudgetBytes);writer.WritePropertyName("program");writer.WriteRawValue(WriteCore(program));writer.WriteEndObject();}) : WriteCore(program);
+    private static string WriteEncoding(ShaderProgram program) => program.ColorOutputEncoding==ColorOutputEncoding.SceneLinear?WriteCore(program):Json(writer=>{writer.WriteStartObject();writer.WriteNumber("schemaVersion",37);writer.WriteString("colorOutputEncoding","DisplaySrgb");writer.WritePropertyName("program");writer.WriteRawValue(WriteCore(program));writer.WriteEndObject();});
+    internal static string Write(ShaderProgram program) => program.Capacity==ShaderCapacity.DeviceBudget ? Json(writer => {writer.WriteStartObject();writer.WriteNumber("schemaVersion",program.IrSchemaVersion);writer.WriteString("capability",program.UsesDeviceMaterialAbi?MaterialShaderAuthoring.DeviceMaterialCapability:RenderBudgetPolicy.Capability);writer.WriteNumber("inputBudgetBytes",program.InputBudgetBytes);writer.WritePropertyName("program");writer.WriteRawValue(WriteEncoding(program));writer.WriteEndObject();}) : WriteEncoding(program);
     private static string WriteCore(ShaderProgram program) => Json(writer =>
     {
         writer.WriteStartObject(); writer.WriteNumber("schemaVersion", program.SemanticSchemaVersion); writer.WriteString("stage", program.Stage.ToString().ToLowerInvariant());
@@ -72,6 +73,15 @@ internal static class ShaderJson
             if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
             int schema=root.GetProperty("schemaVersion").GetInt32();
+            if(schema==37)
+            {
+                Keys(root,"schemaVersion","colorOutputEncoding","program");
+                if(String(root,"colorOutputEncoding")!="DisplaySrgb")throw new RenderContractException("COLOR_OUTPUT_ENCODING_UNSUPPORTED");
+                if(root.GetProperty("program").GetProperty("schemaVersion").GetInt32()==37)throw new RenderContractException("COLOR_OUTPUT_ENCODING_DUPLICATE");
+                var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes,deviceMaterialAbi);
+                if(inner.ColorOutputEncoding!=ColorOutputEncoding.SceneLinear)throw new RenderContractException("COLOR_OUTPUT_ENCODING_DUPLICATE");
+                return inner.WithColorOutputEncoding(ColorOutputEncoding.DisplaySrgb);
+            }
             if(schema is 34 or 35)
             {
                 if(capacity!=ShaderCapacity.Standard)throw new RenderContractException("SHADER_BUDGET_ENVELOPE");

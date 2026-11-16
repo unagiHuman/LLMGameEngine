@@ -42,8 +42,18 @@ public sealed class ShaderGlslCompiler
     private ShaderExpr<ShaderFloat4> Compile(string source,string module,bool post)
     {
         diagnostics.Clear();var unit=ShaderGlslSyntax.Parse(source,module);var lower=new Lower(graph,bindings,unit,diagnostics,post);
-        return lower.Run(module);
+        var result=lower.Run(module);
+        if(post&&unit.Functions.FirstOrDefault(f=>f.Identifier.Text=="mainImage") is {} main&&main.Body.Statements.LastOrDefault() is Assignment assignment
+            && assignment.Target is Name target&&target.Value.Text==main.Parameters[0].Identifier.Text&&Encoded(assignment.Value) is {} span)
+            graph.NoteGlslEncodedResult(result,span);
+        return result;
     }
+    private static ShaderSourceSpan? Encoded(Expression expression)=>expression switch
+    {
+        Call call when call.Identifier.Text=="LinearToSrgb"=>call.Span,
+        Call call when call.Identifier.Text=="vec4"&&call.Arguments.Length>0=>Encoded(call.Arguments[0]),
+        _=>null
+    };
 
     private sealed class Lower
     {

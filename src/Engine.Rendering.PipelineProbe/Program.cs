@@ -135,6 +135,8 @@ internal static partial class Program
         if(args.Length>0&&args[0]=="compute-pair-probe")return ComputePairRun(args[1..]);
         if(args.Length>0&&args[0]=="glsl-math-probe")return GlslMathRun(args[1..]);
         if(args.Length>0&&args[0]=="glsl-cpu-probe")return GlslCpuRun();
+        if(args.Length>0&&args[0]=="color-output-gpu-probe")return ColorOutputGpuRun(args[1..]);
+        if(args.Length>0&&args[0]=="color-output-legacy-gpu-probe")return ColorOutputLegacyGpuRun(args[1..]);
         if(args.Length>0&&args[0]=="shared-copy-submission-probe")return SharedCopySubmissionRun(args[1..]);
         if(args.Length>0&&args[0]=="cpu-preparation-gpu-probe")return CpuPreparationGpuRun(args[1..]);
         if(args.Length>0&&args[0]=="volume-resolution-gpu-probe")return VolumeResolutionGpuRun(args[1..]);

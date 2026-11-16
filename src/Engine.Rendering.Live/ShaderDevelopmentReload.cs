@@ -279,7 +279,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
             if (kind == ShaderDevelopmentKind.Color) color = cooker.Cook(shader, RenderShaderKind.Color, cancellation).Package;
             else material = cooker.CookMaterial(shader, cancellation: cancellation).Package;
             cookMs = stage.Elapsed.TotalMilliseconds;
-            return new(id, file, true, null, compile.Diagnostics, compile.SourceSha256, Timing(), color, material, retired)
+            var notices=shader.AuthoringWarnings.Select(d=>new RenderLiveDiagnostic(d.Code,"Warning",d.Message,NormalizeLocation(d.Source?.File,file),d.Source?.Line??0,d.Source?.Column??0));
+            return new(id, file, true, null, [..compile.Diagnostics,..notices], compile.SourceSha256, Timing(), color, material, retired)
 #if SHADER_DEVELOPMENT_WORKER
                 { AuthoringNodes = shader.Nodes, CompilerEntries = cooker.InspectCompilerTimings().TakeLast((int)Math.Min(256, cooker.CompilerCompletions - previousCompilerCount)).ToArray(),
                     MaterialPackageCheckMilliseconds = kind == ShaderDevelopmentKind.Material && cooker.PersistentCacheHits == disk && cooker.CacheHits == memory ? cooker.DevelopmentMaterialPackageCheckMilliseconds : 0 }

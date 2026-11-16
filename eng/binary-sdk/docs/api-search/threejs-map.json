@@ -94,13 +94,11 @@
     {
       "category": "Material",
       "name": "side",
-      "engine": "ShaderExpressionCompiler",
-      "difference": "描画側の同名 per-material side 切替は今は無い。glTF の情報だけを実描画の対応とみなさない。以下は別の shader 表現の入口。",
-      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar expressions = new ShaderExpressionCompiler(graph);\nvar value = expressions.Compile<ShaderFloat>(\"1.0 + 0.5\");",
+      "engine": "RenderSceneBuilder",
+      "difference": "描画側の同名 per-material side 切替は今は無い。glTF の情報だけを実描画の対応とみなさない。",
+      "example": "// per-material side 切替の同等物はありません。",
       "refs": [
-        "T:Engine.Rendering.ShaderGraphBuilder",
-        "T:Engine.Rendering.ShaderExpressionCompiler",
-        "M:Engine.Rendering.ShaderExpressionCompiler.Compile``1(System.String,System.String)"
+        "T:Engine.Rendering.RenderSceneBuilder"
       ],
       "noEquivalent": true
     },
@@ -302,15 +300,17 @@
       "category": "Post-processing",
       "name": "EffectComposer / RenderPass / ShaderPass",
       "engine": "ShaderGlslCompiler.CompilePost / GlslOutputs.Color",
-      "difference": "mainImage の GLSL subset を Color Graph へ変換する。同名の composer / pass wrapper は無く、入力と資源を明示する。",
-      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Post(graph, graph.Constant(0f), graph.Constant(new Vector2(1920,1080)));\nvar rgba = glsl.CompilePost(\"uniform vec3 iResolution; void mainImage(out vec4 c,in vec2 p){c=vec4(p/iResolution.xy,0.5,1.0);}\");\nvar program = graph.Build(\"glslColor\", GlslOutputs.Color(graph, rgba));",
+      "difference": "mainImage の GLSL subset を Color Graph へ変換する。表示符号化済み色は DisplaySrgb を宣言して最後に出す。SceneLinear が既定。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Post(graph, graph.Constant(0f), graph.Constant(new Vector2(1920,1080)));\nvar rgba = glsl.CompilePost(\"uniform vec3 iResolution; void mainImage(out vec4 c,in vec2 p){c=vec4(p/iResolution.xy,0.5,1.0);}\");\nvar program = graph.Build(\"glslColor\", GlslOutputs.Color(graph, rgba, ColorOutputEncoding.DisplaySrgb));",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
         "T:Engine.Rendering.ShaderGlslCompiler",
         "M:Engine.Rendering.ShaderGlslCompiler.CompilePost(System.String,System.String)",
         "T:Engine.Rendering.GlslInputs",
         "T:Engine.Rendering.GlslOutputs",
-        "M:Engine.Rendering.GlslOutputs.Color(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4})"
+        "T:Engine.Rendering.ColorOutputEncoding",
+        "F:Engine.Rendering.ColorOutputEncoding.DisplaySrgb",
+        "M:Engine.Rendering.GlslOutputs.Color(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ColorOutputEncoding)"
       ],
       "noEquivalent": true
     },
@@ -330,23 +330,25 @@
       "category": "Post-processing",
       "name": "OutputPass",
       "engine": "RenderAuthoringComposer.SetToneMap",
-      "difference": "同名 pass は無い。構成 callback 内で tone map と露出を明示する。",
-      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nstatic void ConfigureOutput(RenderAuthoringComposer composer)\n{\n    composer.SetToneMap(ToneMapOperator.AcesFilmic, 1f);\n}\n_ = (System.Action<RenderAuthoringComposer>)ConfigureOutput;",
+      "difference": "線形色に tone と sRGB を適用する。None は clamp 後に sRGB に符号化する。DisplaySrgb 出力では追加しない。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nstatic void ConfigureOutput(RenderAuthoringComposer composer)\n{\n    composer.SetToneMap(ToneMapOperator.None, 1f);\n}\n_ = (System.Action<RenderAuthoringComposer>)ConfigureOutput;",
       "refs": [
         "T:Engine.Rendering.Vulkan.RenderAuthoringComposer",
         "M:Engine.Rendering.Vulkan.RenderAuthoringComposer.SetToneMap(Engine.Rendering.ToneMapOperator,System.Single)",
-        "F:Engine.Rendering.ToneMapOperator.AcesFilmic"
+        "F:Engine.Rendering.ToneMapOperator.None",
+        "T:Engine.Rendering.ColorOutputEncoding"
       ],
       "noEquivalent": true
     },
     {
       "category": "Tone and color",
-      "name": "toneMapping ACES / Reinhard",
+      "name": "toneMapping ACES / Reinhard / NoToneMapping",
       "engine": "ToneMapOperator",
-      "difference": "operator は明示選択する。Three.js の曲線との画素一致を保証しない。",
-      "example": "using Engine.Rendering;\nvar aces = ToneMapOperator.AcesFilmic;\nvar reinhard = ToneMapOperator.Reinhard;\n_ = aces; _ = reinhard;",
+      "difference": "None は線形色を clamp して sRGB へ符号化する。既定は Reinhard。Three.js の他の曲線との画素一致は保証しない。",
+      "example": "using Engine.Rendering;\nvar noToneMapping = ToneMapOperator.None;\n_ = noToneMapping;",
       "refs": [
         "T:Engine.Rendering.ToneMapOperator",
+        "F:Engine.Rendering.ToneMapOperator.None",
         "F:Engine.Rendering.ToneMapOperator.AcesFilmic",
         "F:Engine.Rendering.ToneMapOperator.Reinhard"
       ],
@@ -356,7 +358,7 @@
       "category": "Tone and color",
       "name": "toneMappingExposure",
       "engine": "RenderPipelineSettings.Exposure",
-      "difference": "既定 1。RenderAuthoringComposer.SetToneMap で明示した露出はこの設定とは別。",
+      "difference": "既定 1。SetToneMap で明示した露出はこの設定とは別。None も指定された露出を適用してから clamp する。",
       "example": "using Engine.Rendering;\nvar settings = new RenderPipelineSettings(Exposure: 1.2f);",
       "refs": [
         "T:Engine.Rendering.RenderPipelineSettings",
@@ -367,13 +369,14 @@
     {
       "category": "Tone and color",
       "name": "outputColorSpace / SRGBColorSpace",
-      "engine": "ShaderGraphBuilder.LinearToSrgb",
-      "difference": "同名の renderer 設定は無い。線形色と変換を明示し、出力経路の色空間を確認する。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar graph = new ShaderGraphBuilder();\nvar linear = graph.Constant(new Vector3(0.2f), ShaderSemantic.LinearColor);\nvar srgb = graph.LinearToSrgb(linear);",
+      "engine": "ColorOutputEncoding / ToneMapOperator.None",
+      "difference": "SceneLinear は tone と sRGB 符号化を通る。既に表示符号化済みなら DisplaySrgb を最後の Color に宣言する。LinearToSrgb 単体は出力契約を変更しない。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar graph = new ShaderGraphBuilder();\nvar rgba = graph.Constant(new Vector4(0.5f, 0.5f, 0.5f, 1f), ShaderSemantic.LinearColor);\nvar program = graph.Build(\"display\", rgba, ColorOutputEncoding.DisplaySrgb);",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
-        "M:Engine.Rendering.ShaderGraphBuilder.LinearToSrgb(Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3},Engine.Rendering.ShaderSourceSpan)",
-        "F:Engine.Rendering.ShaderSemantic.LinearColor"
+        "T:Engine.Rendering.ColorOutputEncoding",
+        "F:Engine.Rendering.ColorOutputEncoding.DisplaySrgb",
+        "F:Engine.Rendering.ToneMapOperator.None"
       ],
       "noEquivalent": true
     },

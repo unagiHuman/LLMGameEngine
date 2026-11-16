@@ -129,6 +129,7 @@ public sealed class RenderCompositionDeclaration
     public string Identity {get;}
     /// <summary>Profile final tone operator. A null explicit exposure means the legacy settings-owned Reinhard pass.</summary>
     public ToneMapOperator ToneMapOperator {get;}
+    public bool DisplaySrgbOutput {get;}
     /// <summary>Saved explicit exposure, or null when RenderPipelineSettings owns exposure.</summary>
     public float? ToneMapExposure {get;}
     internal long InspectBudgetBytes {get;}
@@ -148,11 +149,14 @@ public sealed class RenderCompositionDeclaration
         InspectBudgetSource=plan.ResourceProfile==RenderResourceProfile.DeviceBudget?"DeviceBudget.CompositionInspectBytes":"legacy-profile";
         GeometryKind=plan.Deferred is null?"forward":"deferred";hasViewHistory=plan.UsesViewHistory;
         if(plan.Deferred is {} deferred&&(deferred.Id!=forward||deferred.SceneId!=scene||deferred.ViewId!=view))throw new RenderContractException("DEFERRED_DECLARATION_MISMATCH");
-        var targetTone=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-tone")??throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
-        if(targetTone.Kind=="tone"&&targetTone.Shader is null)ToneMapOperator=ToneMapOperator.Reinhard;
+        DisplaySrgbOutput=plan.Passes.Any(p=>p.Output==plan.OutputResource&&p.Shader?.Program.ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb);
+        var targetTone=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-tone");
+        if(DisplaySrgbOutput&&targetTone is null)ToneMapOperator=ToneMapOperator.Reinhard;
+        else if(targetTone is null)throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
+        else if(targetTone.Kind=="tone"&&targetTone.Shader is null)ToneMapOperator=ToneMapOperator.Reinhard;
         else if(targetTone.Kind=="shader"&&targetTone.Shader is {} toneShader)
         {
-            ToneMapOperator=toneShader.Program.EntryPoint switch {"targetReinhardV1"=>ToneMapOperator.Reinhard,"targetAcesFilmicV1"=>ToneMapOperator.AcesFilmic,_=>throw new RenderContractException("TONEMAP_OPERATOR_UNSUPPORTED")};
+            ToneMapOperator=toneShader.Program.EntryPoint switch {"targetReinhardV1"=>ToneMapOperator.Reinhard,"targetAcesFilmicV1"=>ToneMapOperator.AcesFilmic,"targetNoneV1"=>ToneMapOperator.None,_=>throw new RenderContractException("TONEMAP_OPERATOR_UNSUPPORTED")};
             var nodes=toneShader.Program.Nodes;
             if(nodes.Length<3||nodes[2].Operation!="Constant"||nodes[2].Values.Length!=1||targetTone.Uniforms.Count!=0||targetTone.Samples.Count!=0||targetTone.AuxiliaryInput is not null)
                 throw new RenderContractException("TONEMAP_PROFILE_DECLARATION");
@@ -388,6 +392,8 @@ public sealed class RenderCompositionDeclaration
     }
     private void ValidatePlan(ColorPipelinePlan plan)
     {
+        if(plan.Passes.Any(p=>p.Shader?.Program.ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb&&(p.Output!=plan.OutputResource||plan.Passes.Last()!=p)))throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL");
+        if(DisplaySrgbOutput&&Profile.Target!="windows")throw new RenderContractException("COLOR_OUTPUT_DISPLAY_TARGET_UNSUPPORTED");
         if(Profile.Target=="webgpu" && (plan.ResourceProfile==RenderResourceProfile.DeviceBudget
             || plan.Passes.Any(p=>p.Shader?.Program.Capacity==ShaderCapacity.DeviceBudget)))
             throw new RenderContractException("WEBGPU_DEVICE_BUDGET_UNSUPPORTED", "DeviceBudgetはVulkan専用です。WebGPUのdevice limitsと予算は未接続です。");
@@ -423,7 +429,7 @@ public sealed class RenderCompositionDeclaration
             throw new RenderContractException("GBUFFER_DEVICE_ATTACHMENTS");
         if(plan.Deferred?.Layers.Count>0&&(Profile.Target!="windows"||!CompiledAgainst.Supports(RenderDeferredLayerDefinition.Capability)))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: deferred-layer/"+RenderDeferredLayerDefinition.Capability);
         void Need(string capability,string pass){if(!CompiledAgainst.Implementations.Contains(capability,StringComparer.Ordinal))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: pass="+pass+" required="+capability+" profile="+Profile.Id);}
-        Need("tone-v1","user-target-tone");
+        Need("tone-v1",DisplaySrgbOutput?"present-output":"user-target-tone");
         if(plan.UsesCubes&&!CompiledAgainst.CubeSamplingSupported)throw new RenderContractException("TARGET_CUBE_SAMPLING_UNAVAILABLE: profile="+Profile.Id);
         foreach(var p in plan.Passes){Need(Implementation(p),p.Id);if(p.ComputePair is not null)Need(ComputeShaderAuthoring.PairCapability,p.Id);if(p.ReadsDepth)Need("depth-sampling-v1",p.Id);if(p.ReadsSurface)Need("surface-data-v1",p.Id);if(p.ReadsMotion)Need("rigid-motion-v1",p.Id);if(p.ReadsIdentity){Need("depth-sampling-v1",p.Id);Need(RenderIdentitySampling.Capability,p.Id);if(Profile.Target!="windows")throw new RenderContractException("TARGET_PASS_UNSUPPORTED: identity-depth/windows-deferred-required");if(plan.Deferred is null)throw new RenderContractException("DEFERRED_LAYER_IDENTITY_REQUIRED");}}
         foreach(var p in plan.Passes.Where(p=>p.Samples.Values.Any(s=>s.CubeAsset is not null)))Need("hdr-cube-sampling-v1",p.Id);
@@ -433,15 +439,21 @@ public sealed class RenderCompositionDeclaration
             string id=s.Requirement=="bloom"?"user-target-bloom":"user-target-fxaa";var p=plan.Passes.SingleOrDefault(p=>p.Id==id);
             if((s.Selected=="omit")!=(p is null)||p is not null&&p.Kind!=(s.Requirement=="bloom"?"bloom":"fxaa"))throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
         }
-        var tone=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-tone")??throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
+        var tone=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-tone");
         var bloom=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-bloom");var fxaa=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-fxaa");
+        if(plan.Passes.Any(p=>p.Id.StartsWith("user-target-",StringComparison.Ordinal)&&p.Id is not("user-target-tone" or "user-target-bloom" or "user-target-fxaa")))throw new RenderContractException("TARGET_RESERVED_PASS_ID");
+        if(DisplaySrgbOutput)
+        {
+            if(tone is not null||bloom is not null||fxaa is not null||plan.Passes.LastOrDefault()?.Output!=plan.OutputResource||plan.Passes.Last().Shader?.Program.ColorOutputEncoding!=ColorOutputEncoding.DisplaySrgb||plan.Histories.Any(h=>h.Source==plan.OutputResource))throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL");
+            return;
+        }
+        if(tone is null)throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
         if((bloom is not null)!=selections.Any(s=>s.Requirement=="bloom"&&s.Selected=="bloom-v1")||(fxaa is not null)!=selections.Any(s=>s.Requirement=="anti-aliasing"&&s.Selected=="fxaa-v1"))throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
         if(plan.OutputResource!=(fxaa?.Output??tone.Output)||fxaa is not null&&fxaa.Input!=tone.Output||bloom is not null&&tone.Input!=bloom.Output||bloom?.Shader is not null||fxaa?.Shader is not null)throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
         var generated=new[]{bloom,tone,fxaa}.Where(p=>p is not null).Select(p=>p!).ToArray();
         if(!plan.Passes.TakeLast(generated.Length).Select(p=>p.Id).SequenceEqual(generated.Select(p=>p.Id)))throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
         var outputs=generated.Select(p=>p.Output).ToHashSet(StringComparer.Ordinal);
         if(plan.Passes.Take(plan.Passes.Count-generated.Length).Any(p=>outputs.Contains(p.Input)||p.AuxiliaryInput is not null&&outputs.Contains(p.AuxiliaryInput)||p.Samples.Values.Any(s=>outputs.Contains(s.Resource)))||plan.Histories.Any(h=>outputs.Contains(h.Source)))throw new RenderContractException("TARGET_PROFILE_DEPENDENCY");
-        if(plan.Passes.Any(p=>p.Id.StartsWith("user-target-",StringComparison.Ordinal)&&p.Id is not("user-target-tone" or "user-target-bloom" or "user-target-fxaa")))throw new RenderContractException("TARGET_RESERVED_PASS_ID");
     }
     /// <summary>Recheck saved selections against the real device. Never silently reselect or remove a pass.</summary>
     internal void ValidateDevice(RenderDeviceCapabilities actual,ColorPipelinePlan plan)
@@ -496,17 +508,19 @@ public sealed class RenderTargetCompositionBuilder
     public static ColorPipelinePlan Recompile(ColorPipelinePlan plan,RenderTargetProfile profile,RenderDeviceCapabilities capabilities)
     {
         ArgumentNullException.ThrowIfNull(plan);var declaration=plan.Composition??throw new RenderContractException("TARGET_DECLARATION_REQUIRED");
-        var tone=plan.Passes.Single(p=>p.Id=="user-target-tone");var bloom=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-bloom");
-        var original=new ColorPipelinePlan(plan.Passes.Where(p=>p.Id is not("user-target-bloom" or "user-target-tone" or "user-target-fxaa")),bloom?.Input??tone.Input,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs,plan.BudgetPolicy){Deferred=plan.Deferred};
-        return CompileOriginal(declaration.ForwardId,declaration.SceneId,declaration.ViewId,original,profile,capabilities,declaration.Requirements,tone.Shader);
+        var tone=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-tone");var bloom=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-bloom");
+        var original=new ColorPipelinePlan(plan.Passes.Where(p=>p.Id is not("user-target-bloom" or "user-target-tone" or "user-target-fxaa")),bloom?.Input??tone?.Input??plan.OutputResource,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs,plan.BudgetPolicy){Deferred=plan.Deferred};
+        return CompileOriginal(declaration.ForwardId,declaration.SceneId,declaration.ViewId,original,profile,capabilities,declaration.Requirements,tone?.Shader);
     }
     private static ColorPipelinePlan CompileOriginal(string forward,string scene,string view,ColorPipelinePlan original,RenderTargetProfile profile,RenderDeviceCapabilities capabilities,RenderRequirement[] requested,PostShaderPackage? explicitTone)
     {
         var selected=RenderCompositionDeclaration.Select(profile,capabilities,requested,original.Deferred is null?"forward":"deferred");var passes=original.Passes.ToList();
         string output=original.OutputResource;
         void Add(string id,string kind,ShaderSemantic space,PostShaderPackage? shader=null){string full="user-target-"+id;if(passes.Any(p=>p.Id==full))throw new RenderContractException("TARGET_RESERVED_PASS_ID: "+full);string resource="user-color-target-"+id;passes.Add(new(full,kind,output,null,resource,space,shader,[],new(StringComparer.Ordinal)));output=resource;}
-        if(selected.Any(s=>s.Selected=="bloom-v1"))Add("bloom","bloom",ShaderSemantic.LinearColor);
-        Add("tone",explicitTone is null?"tone":"shader",ShaderSemantic.SrgbColor,explicitTone);if(selected.Any(s=>s.Selected=="fxaa-v1"))Add("fxaa","fxaa",ShaderSemantic.SrgbColor);
+        bool display=passes.LastOrDefault()?.Output==output&&passes.Last().Shader?.Program.ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb;
+        if(display&&(explicitTone is not null||selected.Any(s=>s.Selected is "bloom-v1" or "fxaa-v1")))throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL");
+        if(!display){if(selected.Any(s=>s.Selected=="bloom-v1"))Add("bloom","bloom",ShaderSemantic.LinearColor);
+        Add("tone",explicitTone is null?"tone":"shader",ShaderSemantic.SrgbColor,explicitTone);if(selected.Any(s=>s.Selected=="fxaa-v1"))Add("fxaa","fxaa",ShaderSemantic.SrgbColor);}
         int shaders=passes.Count(p=>p.Shader is not null),textures=passes.SelectMany(p=>p.Samples.Values).Where(s=>s.Asset is not null||s.CubeAsset is not null).Select(s=>s.Resource).Distinct(StringComparer.Ordinal).Count();
         int shadowMaps=passes.SelectMany(p=>p.Samples.Values).Where(s=>s.ShadowProducer is not null).DistinctBy(s=>s.ShadowProducer!.Id).Sum(s=>s.ShadowProducer!.CascadeCount);
         int combined=passes.Count+original.Images.Count+original.Histories.Count+original.GeometryInputs.Count*3+(original.Deferred is null?shadowMaps:0);

@@ -47,8 +47,11 @@ public static class ColorShaderReplacement
     {
         ArgumentNullException.ThrowIfNull(accepted);ArgumentNullException.ThrowIfNull(shader);
         ArgumentException.ThrowIfNullOrWhiteSpace(passId);
-        if(!accepted.Passes.Any(p=>p.Id==passId&&p.Kind=="shader"&&p.Shader is not null))
+        var previous=accepted.Passes.SingleOrDefault(p=>p.Id==passId&&p.Kind=="shader"&&p.Shader is not null);
+        if(previous is null)
             throw new RenderContractException("COLOR_SHADER_REPLACEMENT_COLOR_PASS_REQUIRED");
+        if(previous.Shader!.Program.ColorOutputEncoding!=shader.Program.ColorOutputEncoding)
+            throw new RenderContractException("COLOR_SHADER_REPLACEMENT_PARAMETER_CONTRACT_CHANGED");
         var passes=accepted.Passes.Select(p=>p.Id==passId?p with{Shader=shader}:p).ToArray();
         ColorPipelinePlan Plan(RenderCompositionDeclaration? composition)=>new(passes,accepted.OutputResource,
             accepted.Histories,accepted.Buffers,accepted.StorageBufferBudget,accepted.Images,accepted.ResourceProfile,
@@ -119,7 +122,8 @@ public static class ColorShaderReplacement
                 ||!before.Shader.Program.Resources.SequenceEqual(after.Shader.Program.Resources)
 #endif
                 ||before.Shader.Program.Stage!=after.Shader.Program.Stage
-                ||before.Shader.Program.OutputSemantic!=after.Shader.Program.OutputSemantic)
+                ||before.Shader.Program.OutputSemantic!=after.Shader.Program.OutputSemantic
+                ||before.Shader.Program.ColorOutputEncoding!=after.Shader.Program.ColorOutputEncoding)
                 return Reject("COLOR_SHADER_REPLACEMENT_PARAMETER_CONTRACT_CHANGED");
             // Canonical recipe comparison includes every other product, sample, Uniform,
             // resource, History and Target declaration. Only this one product key is masked.

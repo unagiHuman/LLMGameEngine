@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-16：[Color 出力契約](../engine-color-output-contract-progress.md)。SceneLinear 既定を保ち、DisplaySrgb と tone なし、拒否・HUD・配布発見を追加。旧 SDK の同条件白は 188 で旧画像と一致するが、指定された厳密期待 187 は失敗のまま保持。詳細と統合・公開の結果は共通 root の専用報告参照。
+
 2026-11-16：[GPU2・Mailbox と frame 上限](../engine-gpu2-mailbox-progress.md)。方式と上限を明示できるようにし、入力待ち・速度・電力・画像・状態保持を確認。tidal の p95 悪化により既定は GPU1／FIFO・上限 off を維持。条件と実行証拠は共通 root の専用報告参照。
 
 2026-11-13：[動く太陽の統合 S4](../engine-moving-sun-progress.md#統合-s4)。2作例の shadow acne を作例内 bias で低減し、統合 SDK の作例・旧 setter／cloud・既定画像と Reload を確認。独立 owner・layer 実 GPU・任意 graph の依存と画質は継続。公開を含む結果は共通 root の S4 報告を参照。

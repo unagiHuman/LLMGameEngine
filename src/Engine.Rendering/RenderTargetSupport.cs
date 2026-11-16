@@ -191,6 +191,11 @@ public static class RenderTargetSupport
             diagnostics.Add(RenderingAuthoringDiagnostics.Create(code, message, subject, expected, actual, hint,
                 target: target, connectionPath: [subject], source: source));
         }
+        if(canonical!="windows"&&request.Passes.Any(p=>p.Program?.ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb))
+        {
+            shaderCompatible=false;executable=false;
+            Diagnostic("COLOR_OUTPUT_DISPLAY_TARGET_UNSUPPORTED","DisplaySrgb presentation is not connected on this target.","target",expected:"windows",actual:canonical);
+        }
         if (!known)
             Diagnostic("TARGET_UNKNOWN", "The engine has no registered build route for this target.", "target", string.Join(",", targets), target, "Use an explicit registered target such as windows, steam-windows, android or webgpu.");
         else if (!compiler)
