@@ -9,6 +9,9 @@ param([Parameter(ParameterSetName='Type')][string]$Type,
     [ValidateRange(1,100)][int]$Limit=4,[ValidateRange(1,500)][int]$MaxMembers=40,[switch]$Json)
 $ErrorActionPreference='Stop'
 if(-not($Type -or $Member -or $Category -or $Code -or $ThreeJs)){throw 'API_FIND_QUERY: specify -Type, -Member, -Category, -Code or -ThreeJs.'}
+# The coast builder lives on WaterFoamAuthoring, not on a WaterCoastAuthoring type.
+# Resolve the common conceptual name to real metadata; never invent a type signature.
+if(-not $Regex -and $Type -ieq 'WaterCoastAuthoring'){$Type='WaterFoamAuthoring'}
 $typePattern=$null;$memberPattern=$null
 if($Regex){
     try{
