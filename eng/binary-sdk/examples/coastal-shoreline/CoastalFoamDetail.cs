@@ -18,11 +18,11 @@ internal static class CoastalFoamDetail
         for (int y = 0; y < resolution; y++) for (int x = 0; x < resolution; x++)
         {
             var uv = new Vector2((x + .5f) / resolution, (y + .5f) / resolution);
-            var cells = NearestPair(WarpNetwork(uv, warpPhases), 4, seed);
+            var cells = NearestPair(WarpNetwork(uv, warpPhases), 16, seed);
             float separation = MathF.Max(Vector2.Distance(cells.First, cells.Second), 1e-5f);
             float edgeDistance = MathF.Max(0, cells.DistanceSecondSquared - cells.DistanceFirstSquared) / (2 * separation);
             uint low = Math.Min(cells.FirstSite, cells.SecondSite), high = Math.Max(cells.FirstSite, cells.SecondSite);
-            float width = .065f + .035f * Random(low + high * 17, seed ^ 0x6d2b79f5);
+            float width = .025f + .105f * Random(low + high * 17, seed ^ 0x6d2b79f5);
             float network = 1 - Smooth(width * .25f, width, edgeDistance);
             var bubble = NearestPair(uv, 16, seed ^ 0x9e3779b9);
             float radius = .19f + .19f * Random(bubble.FirstSite, seed ^ 0x85ebca6b);
@@ -44,9 +44,9 @@ internal static class CoastalFoamDetail
     // map cannot fold. Only R uses this map. G pores keep their original coordinates.
     private static Vector2 WarpNetwork(Vector2 uv, Vector4 phases)
     {
-        float u = uv.X + .025f * MathF.Sin(4 * MathF.PI * uv.Y + phases.X)
+        float u = uv.X + .045f * MathF.Sin(6 * MathF.PI * uv.Y + phases.X)
             + .008f * MathF.Sin(2 * MathF.PI * uv.Y + phases.Y);
-        float v = uv.Y + .025f * MathF.Sin(4 * MathF.PI * u + phases.Z)
+        float v = uv.Y + .045f * MathF.Sin(6 * MathF.PI * u + phases.Z)
             + .008f * MathF.Sin(2 * MathF.PI * u + phases.W);
         return new(u, v);
     }
