@@ -27,6 +27,14 @@ internal static partial class Program
             Check("glsl-vector-mat2",Eval(vectorMatrix,2,3)==new Vector4(8,18,0,1),"vector times GLSL matrix");
             var unrolled=Material("varying vec2 vUv; void main(){float a=0.0;for(int i=0;i<4;i++){if(float(i)>vUv.x) break;a+=1.0;}gl_FragColor=vec4(a,0.0,0.0,1.0);}",out var unrolledCompiler);
             Check("glsl-unrolled-break",Eval(unrolled,1,.5f)==new Vector4(2,0,0,1)&&unrolledCompiler.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_LOOP_UNROLLED"),"eager masked break");
+            Check("glsl-cost-success",unrolledCompiler.LastCost.Nodes>0&&unrolledCompiler.LastCost.Loops.Any(x=>!x.Folded&&x.Reason=="Material stage")&&unrolledCompiler.Diagnostics.Count(d=>d.Code=="SHADER_GLSL_COST")==1,"successful lowering reports material loop and cost");
+            var limited=new ShaderGraphBuilder();for(int i=0;i<4090;i++)limited.Constant((float)i);
+            var limitedCompiler=new ShaderGlslCompiler(limited);
+            try{limitedCompiler.CompileMaterial("float f(float x){return x+1.0;}void main(){gl_FragColor=vec4(f(1.0));}","limit.glsl");throw new Exception("node limit accepted");}
+            catch(ShaderBuildException error){Check("glsl-cost-limit",error.Diagnostic.Code=="SHADER_NODE_BOUNDS"&&error.Diagnostic.Expected=="4096"&&error.Diagnostic.Actual=="4096"&&error.Diagnostic.Hint!.Contains("ShaderCapacity.DeviceBudget")&&limitedCompiler.LastCost.Nodes>0,"limit reports capacity and partial cost");}
+            var smallBudget=new ShaderGraphBuilder(ShaderCapacity.DeviceBudget,1024);var smallCompiler=new ShaderGlslCompiler(smallBudget);
+            try{smallCompiler.CompileMaterial("void main(){gl_FragColor=vec4(1.0,2.0,3.0,1.0);}","budget.glsl");throw new Exception("budget accepted");}
+            catch(ShaderBuildException error){Check("glsl-cost-budget",error.Diagnostic.Code=="DEVICE_BUDGET_INPUT"&&error.Diagnostic.Expected=="1024"&&error.Diagnostic.Actual!.Contains("byte")&&smallCompiler.LastCost.Nodes>0,"budget reports bytes and partial cost");}
             var truncate=Material("void main(){vec3 a=vec3(vec4(1.0,2.0,3.0,4.0));gl_FragColor=vec4(a,1.0);}",out _);
             Check("glsl-vector-constructor-truncate",Eval(truncate,0,0)==new Vector4(1,2,3,1),"vector constructor selects the needed components");
             var matrixCast=Material("varying vec2 vUv;void main(){vec2 a=mat2(mat3(2.0))*vUv;gl_FragColor=vec4(a,0.0,1.0);}",out _);

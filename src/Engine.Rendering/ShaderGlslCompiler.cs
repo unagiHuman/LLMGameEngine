@@ -4,6 +4,13 @@ using static Engine.Rendering.ShaderGlslSyntax;
 
 namespace Engine.Rendering;
 
+/// <summary>Inclusive nodes produced by calls of a GLSL function, including its callees.</summary>
+public sealed record ShaderGlslFunctionCost(string Name, int Line, int Calls, int Nodes);
+/// <summary>Nodes produced while lowering a GLSL loop, including its body and called functions.</summary>
+public sealed record ShaderGlslLoopCost(int Line, int Iterations, bool Folded, string Reason, int Nodes);
+/// <summary>Transient lowering costs for the most recent compile attempt.</summary>
+public sealed record ShaderGlslCost(int Nodes, ShaderGlslFunctionCost[] Functions, ShaderGlslLoopCost[] Loops);
+
 /// <summary>Compile explicitly bound GLSL source to ordinary owned ShaderGraphBuilder expressions.
 /// A failed compilation mutates the candidate graph; discard it and retain the previous program.</summary>
 public sealed class ShaderGlslCompiler
@@ -14,6 +21,8 @@ public sealed class ShaderGlslCompiler
     private sealed record Bound(string Type, Func<ShaderValue>? Value, Func<ShaderSampled2D>? Resource = null);
     /// <summary>Informational diagnostics for choices such as loop lowering and texture LOD.</summary>
     public ShaderDiagnostic[] Diagnostics => diagnostics.ToArray();
+    /// <summary>Cost of the most recent compile attempt, including partial work on failure.</summary>
+    public ShaderGlslCost LastCost { get; private set; } = new(0, [], []);
     public ShaderGlslCompiler(ShaderGraphBuilder graph) => this.graph=graph??throw new ArgumentNullException(nameof(graph));
     public void Bind<T>(string name, ShaderExpr<T> value) where T:struct
     {
@@ -41,13 +50,31 @@ public sealed class ShaderGlslCompiler
     public ShaderExpr<ShaderFloat4> CompilePost(string source,string module="<glsl-post>") => Compile(source,module,true);
     private ShaderExpr<ShaderFloat4> Compile(string source,string module,bool post)
     {
-        diagnostics.Clear();var unit=ShaderGlslSyntax.Parse(source,module);var lower=new Lower(graph,bindings,unit,diagnostics,post);
-        var result=lower.Run(module);
-        if(post&&unit.Functions.FirstOrDefault(f=>f.Identifier.Text=="mainImage") is {} main&&main.Body.Statements.LastOrDefault() is Assignment assignment
-            && assignment.Target is Name target&&target.Value.Text==main.Parameters[0].Identifier.Text&&Encoded(assignment.Value) is {} span)
-            graph.NoteGlslEncodedResult(result,span);
-        return result;
+        diagnostics.Clear(); LastCost=new(0,[],[]); int start=graph.NodeCount;
+        var unit=ShaderGlslSyntax.Parse(source,module);var lower=new Lower(graph,bindings,unit,diagnostics,post);
+        try
+        {
+            var result=lower.Run(module);
+            if(post&&unit.Functions.FirstOrDefault(f=>f.Identifier.Text=="mainImage") is {} main&&main.Body.Statements.LastOrDefault() is Assignment assignment
+                && assignment.Target is Name target&&target.Value.Text==main.Parameters[0].Identifier.Text&&Encoded(assignment.Value) is {} span)
+                graph.NoteGlslEncodedResult(result,span);
+            LastCost=lower.Cost(graph.NodeCount-start);
+            string usage=graph.Capacity==ShaderCapacity.Standard
+                ?FormattableString.Invariant($"{graph.NodeCount}/{graph.MaximumNodeCount} nodes ({100.0*graph.NodeCount/graph.MaximumNodeCount:F1}%)")
+                :FormattableString.Invariant($"{graph.DeclarationBytes}/{graph.InputBudgetBytes} input bytes ({100.0*graph.DeclarationBytes/graph.InputBudgetBytes:F1}%)");
+            diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes; graph {usage}, capacity {graph.Capacity}. {Describe(LastCost,3)}"));
+            return result;
+        }
+        catch (Exception error) when(error is ShaderBuildException {Diagnostic.Code:"SHADER_NODE_BOUNDS"} || error is RenderContractException {Code:"DEVICE_BUDGET_INPUT"})
+        {
+            LastCost=lower.Cost(graph.NodeCount-start);
+            var cause=lower.LargestCause();
+            var original=error is ShaderBuildException shader?shader.Diagnostic:new ShaderDiagnostic("DEVICE_BUDGET_INPUT","error",$"DeviceBudget input limit exceeded: {error.Message}",Expected:graph.InputBudgetBytes.ToString(CultureInfo.InvariantCulture),Actual:error.Message);
+            throw new ShaderBuildException(original with { Source=cause??lower.Current, Message=original.Message+" "+Describe(LastCost,5,true), Hint=$"At limit: {lower.Current.File}:{lower.Current.Line}:{lower.Current.Column}. Use new ShaderGraphBuilder(ShaderCapacity.DeviceBudget); keep carried state within 4 floats for Compute FoldRange, avoid nested folds and heavy calls inside unrolled loops." });
+        }
+        finally { LastCost=lower.Cost(graph.NodeCount-start); }
     }
+    private static string Describe(ShaderGlslCost cost,int count,bool unrolledOnly=false) => "Functions: "+string.Join("; ",cost.Functions.OrderByDescending(x=>x.Nodes).Take(count).Select(x=>$"{x.Name} line {x.Line}: {x.Nodes} nodes/{x.Calls} calls"))+". "+(unrolledOnly?"Unrolled loops: ":"Loops: ")+string.Join("; ",cost.Loops.Where(x=>!unrolledOnly||!x.Folded).OrderByDescending(x=>x.Nodes).Take(count).Select(x=>$"line {x.Line}: {x.Iterations} iterations, {x.Nodes} nodes, {(x.Folded?"folded":x.Reason)}"))+".";
     private static ShaderSourceSpan? Encoded(Expression expression)=>expression switch
     {
         Call call when call.Identifier.Text=="LinearToSrgb"=>call.Span,
@@ -68,6 +95,15 @@ public sealed class ShaderGlslCompiler
         private readonly bool post;
         private int loopDepth;
         private ShaderSourceSpan current=new("<glsl>",1,1);
+        internal ShaderSourceSpan Current => current;
+        private readonly Dictionary<string,(ShaderSourceSpan Source,int Calls,int Nodes)> functionCosts=new(StringComparer.Ordinal);
+        private readonly List<(ShaderSourceSpan Source,int Iterations,bool Folded,string Reason,int Nodes)> loopCosts=[];
+        internal ShaderGlslCost Cost(int nodes)=>new(nodes,functionCosts.Select(x=>new ShaderGlslFunctionCost(x.Key,x.Value.Source.Line,x.Value.Calls,x.Value.Nodes)).OrderByDescending(x=>x.Nodes).ToArray(),loopCosts.Select(x=>new ShaderGlslLoopCost(x.Source.Line,x.Iterations,x.Folded,x.Reason,x.Nodes)).OrderByDescending(x=>x.Nodes).ToArray());
+        internal ShaderSourceSpan? LargestCause()
+        {
+            var f=functionCosts.Values.OrderByDescending(x=>x.Nodes).FirstOrDefault(); var l=loopCosts.OrderByDescending(x=>x.Nodes).FirstOrDefault();
+            return f.Nodes>=l.Nodes?f.Source:l.Source;
+        }
         private sealed record Data(string Type,ShaderGlslArithmetic.Value Number,Data[]? Columns=null,ShaderSampled2D? Resource=null);
         private sealed class Slot
         {
@@ -308,11 +344,12 @@ public sealed class ShaderGlslCompiler
                 int start,end;try{start=ConstantInteger(initial.Initial);end=ConstantInteger(condition.Right);}
                 catch(Exception ex) when(ex is InvalidOperationException or OverflowException or DivideByZeroException){throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loop bounds must be finite constant integers.");}
                 long count=Math.Max(0L,(long)end-start);if(count>256)throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loop has more than 256 iterations.",count.ToString(CultureInfo.InvariantCulture));
+                int loopStart=graph.NodeCount; bool wasFolded=false; string reason=post?"not eligible for FoldRange":"Material stage";
                 Push();try
                 {
                     Declare(initial.Identifier,"int",new("int",math.Integer(start)));var index=Lookup(initial.Identifier);
-                    if(post && count>0 && start>=-16777216 && end<=16777216 && TryFold(loop,index,start,(int)count,mask,out var folded))return folded;
-                    diagnostics.Add(new("SHADER_GLSL_LOOP_UNROLLED","info","Loop is expanded into ordinary typed nodes.",Source:loop.Span,Actual:count.ToString(CultureInfo.InvariantCulture)));
+                    if(post && count>0 && start>=-16777216 && end<=16777216 && TryFold(loop,index,start,(int)count,mask,out var folded,out reason)){wasFolded=true;return folded;}
+                    diagnostics.Add(new("SHADER_GLSL_LOOP_UNROLLED","info","Loop is expanded into ordinary typed nodes: "+reason+".",Source:loop.Span,Actual:count.ToString(CultureInfo.InvariantCulture)));
                     Mask running=mask,broken=False,returned=False;
                     for(int n=0;n<count;n++)
                     {
@@ -320,12 +357,12 @@ public sealed class ShaderGlslCompiler
                         var body=Execute(loop.Body,running);broken=Or(broken,body.Break,loop.Span);returned=Or(returned,body.Return,loop.Span);running=Or(body.Normal,body.Continue,loop.Span);
                     }
                     return new(Or(running,broken,loop.Span),False,False,returned);
-                }finally{Pop();}
+                }finally{Pop();loopCosts.Add((loop.Span,(int)count,wasFolded,wasFolded?"folded":reason,graph.NodeCount-loopStart));}
             }finally{loopDepth--;}
         }
-        private bool TryFold(For loop,Slot index,int start,int count,Mask mask,out Flow flow)
+        private bool TryFold(For loop,Slot index,int start,int count,Mask mask,out Flow flow,out string reason)
         {
-            flow=default;var written=new List<Slot>();bool eligible=true, control=false, returning=false;
+            flow=default;reason="unsupported carried state";var written=new List<Slot>();bool eligible=true, control=false, returning=false,nested=false;
             var scannedFunctions=new HashSet<string>(StringComparer.Ordinal);
             bool CheckExpression(Expression expression)
             {
@@ -370,7 +407,7 @@ public sealed class ShaderGlslCompiler
                         if(jump.Value is not null&&!CheckExpression(jump.Value))eligible=false;
                         if(jump.Keyword.Text=="return"){if(!inFunction){returning=true;control=true;}}else if(inFunction)eligible=false;else control=true;break;
                     case ExpressionStatement expression:if(!CheckExpression(expression.Value))eligible=false;break;
-                    case For:eligible=false;break;
+                    case For:eligible=false;nested=true;break;
                     default:eligible=false;break;
                 }
             }
@@ -380,6 +417,8 @@ public sealed class ShaderGlslCompiler
             int stateWidth=written.Sum(slot=>WidthOf(slot.Type));int returnWidth=returning&&frame.Type!="void"?WidthOf(frame.Type):0;
             int aliveIndex=stateWidth+returnWidth,returnedIndex=aliveIndex+(control?1:0);
             int width=stateWidth+returnWidth+(control?1:0)+(returning?1:0);
+            if(nested)reason="nested loop";
+            if(width>4)reason=$"carried state width {width} floats exceeds 4";
             if(!eligible||width is <1 or >4||returning&&frame.Type!="void"&&returnWidth==0)return false;
             var before=written.Select(s=>s.Value).ToArray();var originalIndex=index.Value;
             void AddData(List<ShaderGlslArithmetic.Value> values,Data data,ShaderSourceSpan at)
@@ -530,6 +569,7 @@ public sealed class ShaderGlslCompiler
             {
                 if(name is "main" or "mainImage")throw Error("SHADER_GLSL_UNSUPPORTED",at,"Entry functions cannot be called.",name);
                 if(!activeCalls.Add(name))throw Error("SHADER_GLSL_UNSUPPORTED",at,"Recursive functions are not supported.",name,"Use a bounded for loop.");
+                int functionStart=graph.NodeCount;
                 try
                 {
                     if(call.Arguments.Length!=function.Parameters.Length)throw TypeError(at,"Function argument count differs.",name);
@@ -541,7 +581,7 @@ public sealed class ShaderGlslCompiler
                         try{_ = Execute(function.Body,True);}finally{frames.Pop();}
                         return frame.Result??new Data("void",default);
                     }finally{scopeFloors.Pop();Pop();}
-                }finally{activeCalls.Remove(name);}
+                }finally{activeCalls.Remove(name);functionCosts.TryGetValue(name,out var previous);functionCosts[name]=(function.Identifier.Span,previous.Calls+1,previous.Nodes+graph.NodeCount-functionStart);}
             }
             if(name is "texture" or "texture2D" or "textureLod")
             {

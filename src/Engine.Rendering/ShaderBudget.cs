@@ -1,11 +1,18 @@
 namespace Engine.Rendering;
 
+/// <summary>Standard node bounds or an explicitly bounded declaration-byte budget.</summary>
 public enum ShaderCapacity { Standard, DeviceBudget }
 
 public sealed partial class ShaderGraphBuilder
 {
     public ShaderCapacity Capacity { get; }
     public long InputBudgetBytes { get; }
+    /// <summary>Number of nodes currently owned by this candidate graph.</summary>
+    public int NodeCount => nodes.Count;
+    /// <summary>Node count limit; DeviceBudget instead bounds declaration bytes.</summary>
+    public int MaximumNodeCount => NodeLimit;
+    /// <summary>Declaration bytes charged to the DeviceBudget candidate.</summary>
+    public long DeclarationBytes => declarationBytes;
     private long declarationBytes;
     private int NativeLimit => Capacity == ShaderCapacity.DeviceBudget ? int.MaxValue : MaximumNativeFunctions;
     private int NodeLimit => Capacity == ShaderCapacity.DeviceBudget ? int.MaxValue : MaximumNodes;
