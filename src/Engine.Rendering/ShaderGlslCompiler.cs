@@ -69,8 +69,11 @@ public sealed class ShaderGlslCompiler
         {
             LastCost=lower.Cost(graph.NodeCount-start);
             var cause=lower.LargestCause();
-            var original=error is ShaderBuildException shader?shader.Diagnostic:new ShaderDiagnostic("DEVICE_BUDGET_INPUT","error",$"DeviceBudget input limit exceeded: {error.Message}",Expected:graph.InputBudgetBytes.ToString(CultureInfo.InvariantCulture),Actual:error.Message);
-            throw new ShaderBuildException(original with { Source=cause??lower.Current, Message=original.Message+" "+Describe(LastCost,5,true), Hint=$"At limit: {lower.Current.File}:{lower.Current.Line}:{lower.Current.Column}. Use new ShaderGraphBuilder(ShaderCapacity.DeviceBudget); keep carried state within 4 floats for Compute FoldRange, avoid nested folds and heavy calls inside unrolled loops." });
+            bool budget=error is RenderContractException;
+            long attempted=graph.AttemptedDeclarationBytes;
+            var original=error is ShaderBuildException shader?shader.Diagnostic:new ShaderDiagnostic("DEVICE_BUDGET_INPUT","error",FormattableString.Invariant($"DeviceBudget input {attempted}/{graph.InputBudgetBytes} bytes ({100.0*attempted/graph.InputBudgetBytes:F1}%)."),Expected:graph.InputBudgetBytes.ToString(CultureInfo.InvariantCulture),Actual:attempted.ToString(CultureInfo.InvariantCulture));
+            string hint=budget?"Reduce heavy function calls; move calculations to uniforms, textures, or another pass.":"Use new ShaderGraphBuilder(ShaderCapacity.DeviceBudget); keep Compute loop state within 4 floats, avoid nested loops and heavy calls inside unrolled loops.";
+            throw new ShaderBuildException(original with { Source=cause??lower.Current, Message=original.Message+" "+Describe(LastCost,5,true), Hint=$"{hint} At limit: {lower.Current.File}:{lower.Current.Line}:{lower.Current.Column}." });
         }
         finally { LastCost=lower.Cost(graph.NodeCount-start); }
     }
@@ -344,7 +347,7 @@ public sealed class ShaderGlslCompiler
                 int start,end;try{start=ConstantInteger(initial.Initial);end=ConstantInteger(condition.Right);}
                 catch(Exception ex) when(ex is InvalidOperationException or OverflowException or DivideByZeroException){throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loop bounds must be finite constant integers.");}
                 long count=Math.Max(0L,(long)end-start);if(count>256)throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loop has more than 256 iterations.",count.ToString(CultureInfo.InvariantCulture));
-                int loopStart=graph.NodeCount; bool wasFolded=false; string reason=post?"not eligible for FoldRange":"Material stage";
+                int loopStart=graph.NodeCount; bool wasFolded=false; string reason=!post?"Material stage":count==0?"zero iterations":start < -16777216 || end > 16777216?"bounds outside exact float range":"unsupported carried state";
                 Push();try
                 {
                     Declare(initial.Identifier,"int",new("int",math.Integer(start)));var index=Lookup(initial.Identifier);
@@ -418,7 +421,9 @@ public sealed class ShaderGlslCompiler
             int aliveIndex=stateWidth+returnWidth,returnedIndex=aliveIndex+(control?1:0);
             int width=stateWidth+returnWidth+(control?1:0)+(returning?1:0);
             if(nested)reason="nested loop";
-            if(width>4)reason=$"carried state width {width} floats exceeds 4";
+            else if(width>4)reason=$"carried state width {width} floats exceeds 4";
+            else if(eligible && width==0)reason="no carried state";
+            else if(returning && frame.Type!="void" && returnWidth==0)reason="unsupported return type";
             if(!eligible||width is <1 or >4||returning&&frame.Type!="void"&&returnWidth==0)return false;
             var before=written.Select(s=>s.Value).ToArray();var originalIndex=index.Value;
             void AddData(List<ShaderGlslArithmetic.Value> values,Data data,ShaderSourceSpan at)

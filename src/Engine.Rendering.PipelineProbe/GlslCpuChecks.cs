@@ -34,7 +34,7 @@ internal static partial class Program
             catch(ShaderBuildException error){Check("glsl-cost-limit",error.Diagnostic.Code=="SHADER_NODE_BOUNDS"&&error.Diagnostic.Expected=="4096"&&error.Diagnostic.Actual=="4096"&&error.Diagnostic.Hint!.Contains("ShaderCapacity.DeviceBudget")&&limitedCompiler.LastCost.Nodes>0,"limit reports capacity and partial cost");}
             var smallBudget=new ShaderGraphBuilder(ShaderCapacity.DeviceBudget,1024);var smallCompiler=new ShaderGlslCompiler(smallBudget);
             try{smallCompiler.CompileMaterial("void main(){gl_FragColor=vec4(1.0,2.0,3.0,1.0);}","budget.glsl");throw new Exception("budget accepted");}
-            catch(ShaderBuildException error){Check("glsl-cost-budget",error.Diagnostic.Code=="DEVICE_BUDGET_INPUT"&&error.Diagnostic.Expected=="1024"&&error.Diagnostic.Actual!.Contains("byte")&&smallCompiler.LastCost.Nodes>0,"budget reports bytes and partial cost");}
+            catch(ShaderBuildException error){Check("glsl-cost-budget",error.Diagnostic.Code=="DEVICE_BUDGET_INPUT"&&error.Diagnostic.Expected=="1024"&&long.Parse(error.Diagnostic.Actual!)>1024&&error.Diagnostic.Hint!.Contains("textures")&&smallCompiler.LastCost.Nodes>0,"budget reports bytes and partial cost");}
             var truncate=Material("void main(){vec3 a=vec3(vec4(1.0,2.0,3.0,4.0));gl_FragColor=vec4(a,1.0);}",out _);
             Check("glsl-vector-constructor-truncate",Eval(truncate,0,0)==new Vector4(1,2,3,1),"vector constructor selects the needed components");
             var matrixCast=Material("varying vec2 vUv;void main(){vec2 a=mat2(mat3(2.0))*vUv;gl_FragColor=vec4(a,0.0,1.0);}",out _);
