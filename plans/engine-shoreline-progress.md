@@ -8,4 +8,4 @@
 
 既存の固定 512 KiB 保存形式ではこの plan を `DEV_PIPELINE_SIZE` で拒否した。上限は変えず、作例は公開されたメモリ内 plan から表示 renderer を作る。保存・復元を確認したと扱わない。`scene-window` は `dev-game.ps1` に対応しないため、作例の直接 `PipelineDevelopmentSession` の capture と区別する。
 
-撮影・数値・失敗原本と作業中の詳細は共通 root の `artifacts/engine-shoreline/report.md`。診断画像、候補 SDK の検査、統合・公開、公開 SDK でのゲーム確認は進行中。
+撮影・数値・失敗原本と作業中の詳細は共通 root の `artifacts/engine-shoreline/report.md`。視点 2／9 の濡れ・膜・網目前後の灰色画像と histogram を取得した。診断では最終の雲合成を省いており、通常画像との条件差がある。候補 SDK の検査、統合・公開、公開 SDK でのゲーム確認は進行中。
