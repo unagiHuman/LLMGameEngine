@@ -475,6 +475,21 @@
         "T:Engine.Rendering.Vulkan.IRenderScreenOutputs"
       ],
       "noEquivalent": true
+    },
+    {
+      "category": "Water",
+      "name": "Water / Water2",
+      "engine": "WaterSurfaceAuthoring",
+      "difference": "Three.js の addon Water は反射を持つ水面。対応する構成は WaterSurfaceAuthoring と [coastal-water](../examples/coastal-water/README.md)、水際は [coastal-shoreline](../examples/coastal-shoreline/README.md)。同じ見た目の drop-in ではない。",
+      "example": "using Engine.Rendering.Vulkan;\nstatic RenderColor AddWater(RenderAuthoringComposer composer, IRenderScreenOutputs view, RenderDeferredLayerOutputs donor)\n{\n    return WaterSurfaceAuthoring.Build(composer, view, donor, \"water\").Color;\n}\n_ = (System.Func<RenderAuthoringComposer, IRenderScreenOutputs, RenderDeferredLayerOutputs, RenderColor>)AddWater;",
+      "refs": [
+        "T:Engine.Rendering.Vulkan.WaterSurfaceAuthoring",
+        "T:Engine.Rendering.Vulkan.RenderAuthoringComposer",
+        "T:Engine.Rendering.Vulkan.IRenderScreenOutputs",
+        "T:Engine.Rendering.Vulkan.RenderDeferredLayerOutputs",
+        "T:Engine.Rendering.Vulkan.RenderColor"
+      ],
+      "noEquivalent": true
     }
   ]
 }

@@ -47,6 +47,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Background and fog** | | | |
 | `scene.background / Sky` | `AtmosphereSkyAuthoring.Build` | 同名の背景設定ではない。大気 pass を構成 callback で入出力に接続する。完全な実行例は examples/outdoor-sky-fog。 | [C#](#example-33) |
 | `Fog / FogExp2` | `VolumeFogAuthoring.Build` | 同一の線形 fog / FogExp2 の式ではない。volume medium と距離を明示する。完全な例は examples/outdoor-sky-fog。 | [C#](#example-34) |
+| **Water** | | | |
+| `Water / Water2` | `WaterSurfaceAuthoring` | Three.js の addon Water は反射を持つ水面。対応する構成は WaterSurfaceAuthoring と [coastal-water](../examples/coastal-water/README.md)、水際は [coastal-shoreline](../examples/coastal-shoreline/README.md)。同じ見た目の drop-in ではない。 | [C#](#example-35) |
 
 ## Example 1
 
@@ -440,5 +442,18 @@ static RenderColor AddFog(RenderAuthoringComposer composer, IRenderScreenOutputs
     return VolumeFogAuthoring.Build(composer, view, input, "fog", options).Output;
 }
 _ = (System.Func<RenderAuthoringComposer, IRenderScreenOutputs, RenderColor, RenderColor>)AddFog;
+```
+
+## Example 35
+
+`Water / Water2`
+
+```csharp
+using Engine.Rendering.Vulkan;
+static RenderColor AddWater(RenderAuthoringComposer composer, IRenderScreenOutputs view, RenderDeferredLayerOutputs donor)
+{
+    return WaterSurfaceAuthoring.Build(composer, view, donor, "water").Color;
+}
+_ = (System.Func<RenderAuthoringComposer, IRenderScreenOutputs, RenderDeferredLayerOutputs, RenderColor>)AddWater;
 ```
 

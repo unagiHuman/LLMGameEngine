@@ -8,6 +8,14 @@ $out=[IO.Path]::GetFullPath($OutputDirectory)
 if(Test-Path -LiteralPath $out){throw 'Choose a new verification output directory.'}
 [void][IO.Directory]::CreateDirectory($out)
 $map=Get-Content -Raw -LiteralPath (Join-Path $sdk 'docs/api-search/threejs-map.json') | ConvertFrom-Json
+$water=@($map.rows | Where-Object name -CEQ 'Water / Water2')
+if($water.Count -ne 1 -or $water[0].engine -cne 'WaterSurfaceAuthoring' -or $water[0].difference -cnotmatch 'examples/coastal-shoreline'){throw 'Water / Water2 mapping is missing or incomplete.'}
+foreach($type in @('WaterCoastAuthoring','WaterFoamDetailAuthoring','WaterFilmAuthoring')){
+    $found=(& (Join-Path $sdk 'find-api.ps1') -Type $type -Json | Out-String | ConvertFrom-Json)
+    if(-not @($found.types | Where-Object { $_.examples -ccontains 'examples/coastal-shoreline/README.md' }).Count){throw "Shoreline example not discoverable for $type."}
+}
+$foundWater=(& (Join-Path $sdk 'find-api.ps1') -ThreeJs Water -Json | Out-String | ConvertFrom-Json)
+if(-not @($foundWater.types | Where-Object type -CEQ 'Water / Water2').Count){throw 'Water / Water2 is not discoverable.'}
 $sourceMap=Join-Path $PSScriptRoot 'binary-sdk/docs/api-search/threejs-map.json'
 if((Get-FileHash -LiteralPath $sourceMap).Hash -cne (Get-FileHash -LiteralPath (Join-Path $sdk 'docs/api-search/threejs-map.json')).Hash){throw 'SDK mapping source differs from checkout.'}
 & (Join-Path $PSScriptRoot 'generate-threejs-map.ps1') -Check
