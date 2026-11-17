@@ -19,6 +19,8 @@ internal static partial class Program
             const string branch="varying vec2 vUv; float f(float x){ if(x<0.0) return -x; return x; } void main(){ gl_FragColor=vec4(f(vUv.x),vUv.y,0.5,1.0); }";
             var branchProgram=Material(branch,out _);Check("glsl-early-return-negative",Eval(branchProgram,-2,.25f)==new Vector4(2,.25f,.5f,1),"masked early return");
             Check("glsl-early-return-positive",Eval(branchProgram,3,.25f)==new Vector4(3,.25f,.5f,1),"remaining return path");
+            var nestedCalls=Material("varying vec2 vUv;float inner(float x){if(x<0.0)return -x;return x+1.0;}float outer(float x){return inner(x)+inner(x-2.0);}void main(){gl_FragColor=vec4(outer(vUv.x),outer(vUv.y),0.0,1.0);}",out _);
+            Check("glsl-nested-calls-values",Eval(nestedCalls,-1,3)==new Vector4(4,6,0,1),"multiple nested calls keep their own arguments and masked returns");
             var define=Material("#define GAIN 0.5\nvarying vec2 vUv; void main(){gl_FragColor=vec4(vUv * GAIN,0.0,1.0);}",out _);
             Check("glsl-object-macro",Eval(define,1,.5f)==new Vector4(.5f,.25f,0,1),"object macro expands to typed nodes");
             var constants=Material("const float A=0.25*2.0;const vec2 B=vec2(A,1.0-A);void main(){gl_FragColor=vec4(B,A,1.0);}",out _);
@@ -157,6 +159,9 @@ internal static partial class Program
             var functionNan=Material("varying vec2 vUv;\nfloat f(float x){\n return sqrt(x);\n}\nvoid main(){float a=f(vUv.x);float b=f(vUv.y);if(vUv.x<0.0)a=0.0;gl_FragColor=vec4(a,b,0.0,1.0);}",out _);
             try{_ = Eval(functionNan,-1,1);throw new Exception("function nonfinite accepted");}
             catch(ShaderBuildException error){Check("glsl-cpu-function-nonfinite-location",error.Diagnostic.Code=="SHADER_REFERENCE_NONFINITE"&&error.Diagnostic.Source is {File:"test.glsl",Line:3},error.Diagnostic.ToString());}
+            var branchNan=Material("varying vec2 vUv;\nfloat f(float x){\n if(x<0.0)return sqrt(-x);\n return 1.0;\n}\nvoid main(){gl_FragColor=vec4(f(vUv.x),0.0,0.0,1.0);}",out _);
+            try{_ = Eval(branchNan,1,0);throw new Exception("function branch nonfinite accepted");}
+            catch(ShaderBuildException error){Check("glsl-cpu-function-branch-nonfinite",error.Diagnostic.Code=="SHADER_REFERENCE_NONFINITE"&&error.Diagnostic.Source is {File:"test.glsl",Line:3},error.Diagnostic.ToString());}
             void Rejected(string id,string source,string code)
             {
                 try{_ = Material(source,out _);throw new Exception("accepted "+id);}catch(ShaderBuildException error){Check(id,error.Diagnostic.Code==code&&error.Diagnostic.Source is {File:"test.glsl",Line:>0,Column:>0},error.Diagnostic.Code);}
@@ -165,6 +170,7 @@ internal static partial class Program
             Rejected("glsl-reject-while","void main(){while(true){} }","SHADER_GLSL_UNSUPPORTED");
             Rejected("glsl-reject-array","void main(){float a[2];}","SHADER_GLSL_UNSUPPORTED");
             Rejected("glsl-reject-recursion","float f(float x){return f(x);} void main(){gl_FragColor=vec4(1.0);}","SHADER_GLSL_UNSUPPORTED");
+            Rejected("glsl-reject-indirect-recursion","float f(float x){return g(x);}float g(float x){return f(x);}void main(){gl_FragColor=vec4(1.0);}","SHADER_GLSL_UNSUPPORTED");
             Rejected("glsl-reject-out-parameter","void f(out float x){} void main(){gl_FragColor=vec4(1.0);}","SHADER_GLSL_UNSUPPORTED");
             Rejected("glsl-reject-loop-bound","void main(){for(int i=0;i<257;i++){}gl_FragColor=vec4(1.0);}","SHADER_GLSL_LOOP_BOUND");
             Rejected("glsl-reject-unknown","void main(){gl_FragColor=vec4(vUvv,0.0,1.0);}","SHADER_GLSL_SYMBOL");
