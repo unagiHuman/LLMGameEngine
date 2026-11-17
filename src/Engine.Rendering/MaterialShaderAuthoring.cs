@@ -92,7 +92,7 @@ public static partial class MaterialShaderAuthoring
         {source=source.Replace("_engineEncodeSrgb","_engine"+prefix+"EncodeSrgb");foreach(var function in program.NativeFunctions)source=System.Text.RegularExpressions.Regex.Replace(source,"\\b"+System.Text.RegularExpressions.Regex.Escape(function.Name)+"\\b","_engine"+prefix+"Native_"+function.Name);return source;}
         string vertexCall=vertex.VertexNormalNodeId is null?"float4 local=engineVertex("+vertexArguments+");":"_engineVertexResult _engineVertex=engineVertex("+vertexArguments+");float4 local=_engineVertex.position;";
         string fixedSource=fixedForwardSource.Replace(vertexExpression,GlslVertexLocal(vertex,vertexCall)+"float4 world=local.x*i.m0+local.y*i.m1+local.z*i.m2+local.w*i.m3;");
-        if(vertex.VertexNormalNodeId is not null)fixedSource=fixedSource.Replace("i.normal.x*i.n0.xyz+i.normal.y*i.n1.xyz+i.normal.z*i.n2.xyz",GlslVertexNormal(vertex));
+        if(vertex.VertexNormalNodeId is not null)fixedSource=fixedSource.Replace("i.normal.x*i.n0.xyz+i.normal.y*i.n1.xyz+i.normal.z*i.n2.xyz","_engineVertex.normal.x*i.n0.xyz+_engineVertex.normal.y*i.n1.xyz+_engineVertex.normal.z*i.n2.xyz");
         if(vertex.HasGlslVertex)
         {
             fixedSource=GlslVertexForwardSource(fixedSource.Replace("\r\n","\n"),fragment,vertex);

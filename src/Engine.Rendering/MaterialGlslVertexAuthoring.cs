@@ -88,12 +88,7 @@ public static partial class MaterialShaderAuthoring
 
     private static string GlslVertexLocal(ShaderProgram vertex,string call)
         =>vertex.HasGlslVertex?call.Replace("float4 local=_engineVertex.position;",
-            "float4 local=_engineVertex.fault==0u?_engineVertex.position:float4(i.position,1);",StringComparison.Ordinal):call;
-
-    private static string GlslVertexNormal(ShaderProgram vertex)
-        =>vertex.HasGlslVertex?
-            "(_engineVertex.fault==0u?_engineVertex.normal.x:i.normal.x)*i.n0.xyz+(_engineVertex.fault==0u?_engineVertex.normal.y:i.normal.y)*i.n1.xyz+(_engineVertex.fault==0u?_engineVertex.normal.z:i.normal.z)*i.n2.xyz":
-            "_engineVertex.normal.x*i.n0.xyz+_engineVertex.normal.y*i.n1.xyz+_engineVertex.normal.z*i.n2.xyz";
+            "if(_engineVertex.fault!=0u){_engineVertex.position=float4(i.position,1);_engineVertex.normal=i.normal;}float4 local=_engineVertex.position;",StringComparison.Ordinal):call;
 
     private static string GlslVertexInvalidFragment(ShaderProgram vertex)
         =>vertex.HasGlslVertex?

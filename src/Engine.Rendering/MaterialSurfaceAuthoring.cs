@@ -179,7 +179,7 @@ public static partial class MaterialShaderAuthoring
         string vertexArgs=string.Join(",",vertex.Parameters.Select(p=>VertexArgument(fragment,vertex,p)));
         string vertexCall=vertex.VertexNormalNodeId is null?"float4 local=engineVertex("+vertexArgs+");":"_engineVertexResult _engineVertex=engineVertex("+vertexArgs+");float4 local=_engineVertex.position;";
         forward=forward.Replace(vertexExpression,GlslVertexLocal(vertex,vertexCall)+"float4 world=local.x*i.m0+local.y*i.m1+local.z*i.m2+local.w*i.m3;");
-        if(vertex.VertexNormalNodeId is not null)forward=Once(forward,"i.normal.x*i.n0.xyz+i.normal.y*i.n1.xyz+i.normal.z*i.n2.xyz",GlslVertexNormal(vertex));
+        if(vertex.VertexNormalNodeId is not null)forward=Once(forward,"i.normal.x*i.n0.xyz+i.normal.y*i.n1.xyz+i.normal.z*i.n2.xyz","_engineVertex.normal.x*i.n0.xyz+_engineVertex.normal.y*i.n1.xyz+_engineVertex.normal.z*i.n2.xyz");
         forward=GlslVertexForwardSource(forward,fragment,vertex);
         forward=Body(forward,false);
         const string insertion="[shader(\"fragment\")]\nFragmentOutput fragmentMain";
