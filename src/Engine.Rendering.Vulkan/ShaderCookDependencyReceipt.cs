@@ -114,7 +114,7 @@ public sealed partial class ShaderDevelopmentCooker
         // Read and verify both real files on EVERY request. A missing or modified wrapper must
         // retain the existing failure, even when this owner's successful descriptor is cached.
         var (fixedSource, hdrSource) = FixedMaterialSources(engineRoot);
-        string abi = MaterialShaderAuthoring.AbiFor(fragment);
+        string abi = MaterialShaderAuthoring.AbiFor(fragment,vertex);
         string request = DependencyRequest("material", fragment, abi, "texture-sampling-v2\nscreen=" + screenData + "\n"
             + ForwardReloadPayload.OriginalSourceSha256 + "\n" + MaterialShaderPackage.FixedHdrSha256+(RenderGrassPopulation.IsMaterial(fragment)?"\n"+PostShaderPackage.Hash(Encoding.UTF8.GetBytes(RenderGrassPopulationShader.Source)):""), vertex);
         return ResolveDependency(request, ValidDependencySources(fragment) && ValidDependencySources(vertex), () =>

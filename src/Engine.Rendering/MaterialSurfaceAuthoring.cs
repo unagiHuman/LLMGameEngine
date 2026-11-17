@@ -29,7 +29,7 @@ public static partial class MaterialShaderAuthoring
         if(IsStraightAlpha(fragment)&&(fragment.SurfaceOutputs!.Temporal is not null||fragment.Resources.Any(r=>r.Kind is not("texture2D" or "sceneLights")&&!RenderShadowSampling.IsShadow(r.Kind))))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_DEFAULT_INPUTS_REQUIRED");
         if(IsStraightAlpha(fragment)&&vertex.IrSha256!=Vertex().IrSha256)throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_IDENTITY_VERTEX_REQUIRED");
         if(vertex.Resources.Length!=0||!UsesDeviceAbi(fragment)&&(TextureResources(fragment).Length>MaterialProgramBinding.MaximumTextures||FieldResources(fragment).Length>MaterialProgramBinding.MaximumFields)||ShadowResources(fragment).Length>RenderDirectionalShadow.MaximumMaps||fragment.Resources.Any(r=>r.Kind!="sceneLights"&&!RenderShadowSampling.IsShadow(r.Kind)&&(r.Kind=="storageBuffer"?r.Type!=ShaderValueType.Float4||r.Semantic!=ShaderSemantic.None:r.Kind is not("texture2D" or "textureCube")||r.Type!=ShaderValueType.Float4||r.Semantic is not(ShaderSemantic.LinearColor or ShaderSemantic.None))))throw new RenderContractException("MATERIAL_RESOURCE_UNSUPPORTED");
-        if(!UsesDeviceAbi(fragment)&&UserUniforms(fragment).Length>MaterialProgramBinding.MaximumUniforms)throw new RenderContractException("MATERIAL_UNIFORM_CAPACITY");
+        if(!UsesDeviceAbi(fragment)&&UserUniforms(fragment,vertex).Length>MaterialProgramBinding.MaximumUniforms)throw new RenderContractException("MATERIAL_UNIFORM_CAPACITY");
         if(fragment.Stage!=ShaderStage.Fragment||fragment.SurfaceOutputs is null||fragment.OutputSemantic!=ShaderSemantic.LinearColor||
             vertex.Stage!=ShaderStage.Vertex||vertex.EntryPoint!="engineVertex"||vertex.OutputSemantic!=ShaderSemantic.None||vertex.SurfaceOutputs is not null)
             throw new RenderContractException("MATERIAL_SHADER_CONTRACT");
@@ -57,7 +57,7 @@ public static partial class MaterialShaderAuthoring
             };
             if(!valid)throw new RenderContractException("MATERIAL_SHADER_PARAMETER");
         }
-        foreach(var p in vertex.Parameters)if(p.Name!="position"||p.Kind!="input"||p.Type!=ShaderValueType.Float3||p.Semantic!=ShaderSemantic.None)throw new RenderContractException("MATERIAL_VERTEX_PARAMETER");
+        ValidateVertexParameters(fragment,vertex);
     }
     private static readonly HashSet<string> SurfaceReserved=new(StringComparer.Ordinal)
     {
@@ -131,7 +131,7 @@ public static partial class MaterialShaderAuthoring
     private static string WrapSurface(ShaderProgram fragment,ShaderProgram vertex,string fixedForwardSource,string? fixedHdrSource)
     {
         ValidateSurface(fragment,vertex);
-        var fs=ShaderCompiler.Generate(fragment,bindingAbi:AbiFor(fragment));var vs=ShaderCompiler.Generate(vertex,bindingAbi:AbiFor(fragment));
+        var fs=ShaderCompiler.Generate(fragment,bindingAbi:AbiFor(fragment,vertex));var vs=ShaderCompiler.Generate(vertex,bindingAbi:AbiFor(fragment,vertex));
         if(!fs.Success||!vs.Success)throw new RenderContractException("MATERIAL_SHADER_GENERATION");
         string Scope(string source,ShaderProgram program,string prefix)
         {
@@ -154,7 +154,7 @@ public static partial class MaterialShaderAuthoring
             "opaqueRayDistanceGap"=>"_engineOpaqueRayDistanceGap(i.world,i.position)",
             "materialPreviousCameraRight"=>"_enginePreviousFrame.values[4].xyz","materialPreviousCameraUp"=>"_enginePreviousFrame.values[5].xyz","materialPreviousCameraValid"=>"(_enginePreviousFrame.values[6].x==1.0)",
             "worldViewDirection"=>"(frame.viewDirectionOrtho.w>0?normalizedOr(frame.viewDirectionOrtho.xyz,geometricNormal):normalizedOr(frame.eyeExposure.xyz-i.world,geometricNormal))",
-            _=>BoundArgument(fragment,p)
+            _=>BoundArgument(fragment,p,vertex)
         }));
         const string invalid="FragmentOutput invalid;invalid.color=asfloat(uint4(0x7fc00000u));invalid.objectId=i.objectId;return invalid;";
         const string prefix="float3 base=decodeSrgb(baseMap.Sample(baseSampler,i.uv).rgb)*i.color.rgb;float metallic=i.material.x,rough=max(i.material.y,.045);float3 n=normalizedOr(i.normal,float3(0,0,1)),v=";
@@ -175,11 +175,20 @@ public static partial class MaterialShaderAuthoring
         forward=Once(forward,"[[vk::location(3)]] float4 color:COLOR0;","[[vk::location(3)]] nointerpolation float4 color:COLOR0;");
         forward=Once(forward,"[[vk::location(4)]] float4 material:TEXCOORD3;","[[vk::location(4)]] nointerpolation float4 material:TEXCOORD3;");
         if(forward.Split(vertexExpression).Length!=3)throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
-        string vertexArgs=string.Join(",",vertex.Parameters.Select(_=>"i.position"));
-        forward=forward.Replace(vertexExpression,"float4 local=engineVertex("+vertexArgs+");float4 world=local.x*i.m0+local.y*i.m1+local.z*i.m2+local.w*i.m3;");
+        string vertexArgs=string.Join(",",vertex.Parameters.Select(p=>VertexArgument(fragment,vertex,p)));
+        string vertexCall=vertex.VertexNormalNodeId is null?"float4 local=engineVertex("+vertexArgs+");":"_engineVertexResult _engineVertex=engineVertex("+vertexArgs+");float4 local=_engineVertex.position;";
+        forward=forward.Replace(vertexExpression,vertexCall+"float4 world=local.x*i.m0+local.y*i.m1+local.z*i.m2+local.w*i.m3;");
+        if(vertex.VertexNormalNodeId is not null)forward=Once(forward,"i.normal.x*i.n0.xyz+i.normal.y*i.n1.xyz+i.normal.z*i.n2.xyz","_engineVertex.normal.x*i.n0.xyz+_engineVertex.normal.y*i.n1.xyz+_engineVertex.normal.z*i.n2.xyz");
         forward=Body(forward,false);
         const string insertion="[shader(\"fragment\")]\nFragmentOutput fragmentMain";
-        forward=Once(forward,insertion,SurfaceSampling+"\n"+(IsBound(fragment)?BoundHelpers(fragment):"")
+        string bound=IsBound(fragment,vertex)?BoundHelpers(fragment,vertex):"";
+        if(vertex.Parameters.Any(p=>p.Kind=="uniform"&&p.Name is not("factor" or "metallic" or "roughness")))
+        {
+            string declaration="struct _engineMaterialParameterBlock {float4 values["+(UniformByteCount(fragment,vertex)/16)+"];};\n[[vk::binding(0,2)]] ConstantBuffer<_engineMaterialParameterBlock> _engineMaterialParameters;\n";
+            bound=Once(bound,declaration,"");
+            forward=Once(forward,"[shader(\"vertex\")]\nVertexOutput vertexMain",declaration+"[shader(\"vertex\")]\nVertexOutput vertexMain");
+        }
+        forward=Once(forward,insertion,SurfaceSampling+"\n"+bound
             +(fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name=="opaqueRayDistanceGap")?OpaqueRayDistanceHelper+"\n":"")+insertion);
         string result=Scope(fs.GeneratedSource,fragment,"Fragment")+Scope(vs.GeneratedSource,vertex,"Vertex")+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment),fragment.UsesTranscendentalExpressions||fragment.RequiresGraphFunctionChecks)+forward;
         if(fixedHdrSource is not null)

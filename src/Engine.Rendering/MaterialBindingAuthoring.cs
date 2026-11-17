@@ -8,10 +8,23 @@ public static partial class MaterialShaderAuthoring
     public const string BoundSurfaceBindingAbi="engine-opaque-surface-bindings-v3";
     private static readonly HashSet<string> FixedMaterialInputs=new(StringComparer.Ordinal){"sampled","factor","uv","metallic","roughness","worldNormal","worldPosition","worldTangent","worldBitangent","worldViewDirection"};
     public static ShaderParameter[] UserUniforms(ShaderProgram program)=>program.Parameters.Where(p=>p.Kind=="uniform"&&!FixedMaterialInputs.Contains(p.Name)).OrderBy(p=>p.Name,StringComparer.Ordinal).ToArray();
-    public static bool IsBound(ShaderProgram program)=>program.SurfaceOutputs is not null&&(program.Resources.Length>0||UserUniforms(program).Length>0);
-    public static void ValidateBinding(ShaderProgram program,MaterialProgramBinding binding)
+    public static ShaderParameter[] UserUniforms(ShaderProgram fragment,ShaderProgram vertex)
     {
-        ArgumentNullException.ThrowIfNull(binding);if(UsesDeviceAbi(program)!=(binding.DeviceBudget is not null))throw new RenderContractException("MATERIAL_DEVICE_ABI_MISMATCH");Validate(program,Vertex());var fields=UserUniforms(program);var values=binding.Uniforms;var textures=binding.Textures;
+        var values=UserUniforms(fragment).ToDictionary(p=>p.Name,StringComparer.Ordinal);
+        foreach(var p in UserUniforms(vertex))
+        {
+            if(values.TryGetValue(p.Name,out var existing)&& (existing.Type!=p.Type||existing.Semantic!=p.Semantic))throw new RenderContractException("MATERIAL_VERTEX_PARAMETER",$"Uniform {p.Name} has different vertex and fragment types or semantics.");
+            values[p.Name]=p;
+        }
+        return values.Values.OrderBy(p=>p.Name,StringComparer.Ordinal).ToArray();
+    }
+    public static bool IsBound(ShaderProgram program)=>program.SurfaceOutputs is not null&&(program.Resources.Length>0||UserUniforms(program).Length>0);
+    public static bool IsBound(ShaderProgram fragment,ShaderProgram vertex)=>fragment.SurfaceOutputs is not null&&(fragment.Resources.Length>0||UserUniforms(fragment,vertex).Length>0);
+    public static void ValidateBinding(ShaderProgram program,MaterialProgramBinding binding)
+        =>ValidateBinding(program,Vertex(),binding);
+    public static void ValidateBinding(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding)
+    {
+        ArgumentNullException.ThrowIfNull(binding);if(UsesDeviceAbi(program)!=(binding.DeviceBudget is not null))throw new RenderContractException("MATERIAL_DEVICE_ABI_MISMATCH");Validate(program,vertex);var fields=UserUniforms(program,vertex);var values=binding.Uniforms;var textures=binding.Textures;
         if(values.Count!=fields.Length||fields.Any(p=>!values.ContainsKey(p.Name)))throw new RenderContractException("MATERIAL_UNIFORM_BINDING");
         foreach(var field in fields){var v=values[field.Name];if(v.Length!=ShaderTypes.Components(field.Type)||v.Any(x=>!float.IsFinite(x))||field.Type==ShaderValueType.Bool&&v[0] is not(0 or 1))throw new RenderContractException("MATERIAL_UNIFORM_TYPE");}
         var resources=TextureResources(program);
@@ -35,28 +48,30 @@ public static partial class MaterialShaderAuthoring
         foreach(var field in fieldBindings.Values)field.Validate();
     }
     public static byte[] UniformData(ShaderProgram program,MaterialProgramBinding binding)
+        =>UniformData(program,Vertex(),binding);
+    public static byte[] UniformData(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding)
     {
-        ValidateBinding(program,binding);var result=new byte[UniformByteCount(program)];var fields=UserUniforms(program);var values=binding.Uniforms;var textures=binding.Textures;
+        ValidateBinding(program,vertex,binding);var result=new byte[UniformByteCount(program,vertex)];var fields=UserUniforms(program,vertex);var values=binding.Uniforms;var textures=binding.Textures;
         void Put(int slot,int component,float value)=>BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(slot*16+component*4,4),BitConverter.SingleToInt32Bits(value));
         for(int i=0;i<fields.Length;i++){var v=values[fields[i].Name];for(int c=0;c<v.Length;c++)Put(i,c,v[c]);}
-        var resources=TextureResources(program);for(int i=0;i<resources.Length;i++){if(resources[i].Kind=="textureCube"){Put(TextureMetadataSlot(program)+i,0,binding.Cubes[resources[i].Name].MipCount);continue;}var t=textures[resources[i].Name];Put(TextureMetadataSlot(program)+i,0,t.MipCount);Put(TextureMetadataSlot(program)+i,1,t.Filter==TextureFilter.Linear?1:0);Put(TextureMetadataSlot(program)+i,2,t.Address==TextureAddress.Repeat?1:0);}
+        var resources=TextureResources(program);for(int i=0;i<resources.Length;i++){if(resources[i].Kind=="textureCube"){Put(TextureMetadataSlot(program,vertex)+i,0,binding.Cubes[resources[i].Name].MipCount);continue;}var t=textures[resources[i].Name];Put(TextureMetadataSlot(program,vertex)+i,0,t.MipCount);Put(TextureMetadataSlot(program,vertex)+i,1,t.Filter==TextureFilter.Linear?1:0);Put(TextureMetadataSlot(program,vertex)+i,2,t.Address==TextureAddress.Repeat?1:0);}
         var fieldResources=FieldResources(program);var fieldBindings=binding.Fields;
-        for(int index=0;index<fieldResources.Length;index++){var field=fieldBindings[fieldResources[index].Name];Put(FieldMetadataSlot(program)+index,0,field.Width);Put(FieldMetadataSlot(program)+index,1,field.Height);Put(FieldMetadataSlot(program)+index,2,field.Filter==TextureFilter.Linear?1:0);Put(FieldMetadataSlot(program)+index,3,field.Address==TextureAddress.Repeat?1:0);}
+        for(int index=0;index<fieldResources.Length;index++){var field=fieldBindings[fieldResources[index].Name];Put(FieldMetadataSlot(program,vertex)+index,0,field.Width);Put(FieldMetadataSlot(program,vertex)+index,1,field.Height);Put(FieldMetadataSlot(program,vertex)+index,2,field.Filter==TextureFilter.Linear?1:0);Put(FieldMetadataSlot(program,vertex)+index,3,field.Address==TextureAddress.Repeat?1:0);}
         return result;
     }
-    private static string BoundArgument(ShaderProgram program,ShaderParameter parameter)
+    private static string BoundArgument(ShaderProgram program,ShaderParameter parameter,ShaderProgram? vertex=null)
     {
-        int index=Array.FindIndex(UserUniforms(program),p=>p.Name==parameter.Name);if(index<0)throw new RenderContractException("MATERIAL_SHADER_PARAMETER");string value="_engineMaterialParameters.values["+index+"]";
+        int index=Array.FindIndex(vertex is null?UserUniforms(program):UserUniforms(program,vertex),p=>p.Name==parameter.Name);if(index<0)throw new RenderContractException("MATERIAL_SHADER_PARAMETER");string value="_engineMaterialParameters.values["+index+"]";
         return parameter.Type switch{ShaderValueType.Float=>value+".x",ShaderValueType.Float2=>value+".xy",ShaderValueType.Float3=>value+".xyz",ShaderValueType.Float4=>value,ShaderValueType.Bool=>"("+value+".x!=0)",_=>throw new RenderContractException("MATERIAL_UNIFORM_TYPE")};
     }
-    private static string BoundHelpers(ShaderProgram program)
+    private static string BoundHelpers(ShaderProgram program,ShaderProgram? vertex=null)
     {
-        var s=new StringBuilder("struct _engineMaterialParameterBlock {float4 values["+(UniformByteCount(program)/16)+"];};\n[[vk::binding(0,2)]] ConstantBuffer<_engineMaterialParameterBlock> _engineMaterialParameters;\n");
+        var s=new StringBuilder("struct _engineMaterialParameterBlock {float4 values["+((vertex is null?UniformByteCount(program):UniformByteCount(program,vertex))/16)+"];};\n[[vk::binding(0,2)]] ConstantBuffer<_engineMaterialParameterBlock> _engineMaterialParameters;\n");
         var resources=TextureResources(program);
         if(resources.Any(r=>r.Kind=="textureCube"))s.AppendLine("[[vk::binding(5,2)]] SamplerState _engineMaterialCubeSampler;");
         for(int i=0;i<resources.Length;i++)
         {
-            string texture="_engineMaterialTexture"+i,meta="_engineMaterialParameters.values["+(TextureMetadataSlot(program)+i)+"]",name=resources[i].Name;
+            string texture="_engineMaterialTexture"+i,meta="_engineMaterialParameters.values["+((vertex is null?TextureMetadataSlot(program):TextureMetadataSlot(program,vertex))+i)+"]",name=resources[i].Name;
             if(resources[i].Kind=="textureCube")
             {
                 s.AppendLine($"[[vk::binding({TextureBinding(program,i)},2)]] TextureCube<float4> {texture};");
@@ -69,18 +84,20 @@ public static partial class MaterialShaderAuthoring
         }
         if(MaterialLighting.RequiresLights(program))s.AppendLine(UsesDeviceAbi(program)?LightingHelpers.Replace("struct _engineMaterialLightBlock{float4 values[65];};", "").Replace("ConstantBuffer<_engineMaterialLightBlock>","StructuredBuffer<float4>").Replace("_engineMaterialLights.values[","_engineMaterialLights["):LightingHelpers);
         if(RenderShadowSampling.RequiresShadow(program))s.AppendLine(ShadowHelpers(program));
-        s.Append(FieldHelpers(program));
+        s.Append(FieldHelpers(program,vertex));
         return s.ToString();
     }
     /// <summary>Strict reflection for the fixed frame/base layout plus the bounded set2 extension.</summary>
     public static void ValidateReflection(string json,ShaderProgram program)
+        =>ValidateReflection(json,program,Vertex());
+    public static void ValidateReflection(string json,ShaderProgram program,ShaderProgram vertex)
     {
         if(RequiresOpaqueDepth(program))json=ValidateOpaqueDepthReflection(json);
         if(IsTemporal(program))json=ValidatePreviousFrameReflection(json);
-        if(!IsBound(program)){ForwardLayout.ValidateReflection(json);return;}
+        if(!IsBound(program,vertex)){ForwardLayout.ValidateReflection(json);return;}
         try
         {
-            using var doc=JsonDocument.Parse(json);var parameters=doc.RootElement.GetProperty("parameters");var resources=TextureResources(program);var fieldResources=FieldResources(program);int uniformBytes=UniformByteCount(program);
+            using var doc=JsonDocument.Parse(json);var parameters=doc.RootElement.GetProperty("parameters");var resources=TextureResources(program);var fieldResources=FieldResources(program);int uniformBytes=UniformByteCount(program,vertex);
             if(parameters.GetArrayLength()!=6+resources.Length+fieldResources.Length+(MaterialLighting.RequiresLights(program)?1:0)+(resources.Any(r=>r.Kind=="textureCube")?1:0)+(RenderShadowSampling.RequiresShadow(program)?1+RenderShadowSampling.MapDescriptorCount(program):0))throw new RenderContractException("MATERIAL_BINDING_REFLECTION");
             using var filtered=new MemoryStream();using(var w=new Utf8JsonWriter(filtered)){w.WriteStartObject();w.WriteStartArray("parameters");foreach(var p in parameters.EnumerateArray().Where(p=>!p.GetProperty("name").GetString()!.StartsWith("_engineMaterial",StringComparison.Ordinal)))p.WriteTo(w);w.WriteEndArray();w.WriteEndObject();}ForwardLayout.ValidateReflection(Encoding.UTF8.GetString(filtered.ToArray()));
             JsonElement P(string name)=>parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()==name);

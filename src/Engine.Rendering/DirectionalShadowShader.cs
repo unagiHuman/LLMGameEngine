@@ -124,8 +124,10 @@ public static partial class MaterialShaderAuthoring
     public static ShaderResourceBinding[] ShadowResources(ShaderProgram program)=>program.Resources.Where(r=>RenderShadowSampling.IsShadow(r.Kind)).ToArray();
     /// <summary>80-byte row-vector projection and ordinal light/sampling metadata, separate from the unchanged light UBO.</summary>
     public static byte[] ShadowData(ShaderProgram program,MaterialProgramBinding binding)
+        =>ShadowData(program,Vertex(),binding);
+    public static byte[] ShadowData(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding)
     {
-        ValidateBinding(program,binding);var resource=ShadowResources(program).SingleOrDefault()??throw new RenderContractException("MATERIAL_SHADOW_BINDING");
+        ValidateBinding(program,vertex,binding);var resource=ShadowResources(program).SingleOrDefault()??throw new RenderContractException("MATERIAL_SHADOW_BINDING");
         var shadow=binding.Shadows[resource.Name];var m=shadow.ViewProjection;
         int index=binding.Lighting is null?-1:Array.FindIndex(binding.Lighting.Lights,l=>l.Id==shadow.LightId);
         if(shadow.IsCascaded)return CascadeShadowData(shadow,index);

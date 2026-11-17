@@ -9,9 +9,9 @@ public sealed unsafe partial class ForwardRenderer
     {
         var program=target.Package.Fragment;
         if(ActiveDeviceBudget is null||_materialProgramLibrary?.DeviceBudget is null)throw new RenderContractException("MATERIAL_DEVICE_BUDGET_PIPELINE_REQUIRED");
-        int bytes=MaterialShaderAuthoring.UniformByteCount(program);
+        int bytes=MaterialShaderAuthoring.UniformByteCount(program,target.Package.Vertex);
         if(bytes>_deviceLimits.MaxUniformBufferRange)throw new RenderContractException("MATERIAL_UNIFORM_DEVICE_RANGE",$"必要UBO={bytes} byte、device上限={_deviceLimits.MaxUniformBufferRange} byte");
-        var values=new List<DescriptorSetLayoutBinding>{new(0,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit)};
+        var values=new List<DescriptorSetLayoutBinding>{new(0,DescriptorType.UniformBuffer,1,ShaderStageFlags.VertexBit|ShaderStageFlags.FragmentBit)};
         var textures=MaterialShaderAuthoring.TextureResources(program);
         for(int i=0;i<textures.Length;i++)values.Add(new((uint)MaterialShaderAuthoring.TextureBinding(program,i),DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit));
         if(textures.Any(r=>r.Kind=="textureCube"))values.Add(new(5,DescriptorType.Sampler,1,ShaderStageFlags.FragmentBit));
@@ -29,11 +29,11 @@ public sealed unsafe partial class ForwardRenderer
         Check(CreateBudgetPipelineLayout(_device,in layout,null,out target.Layout),"CreateDeviceMaterialPipelineLayout");Created();
     }
 
-    private void ValidateDeviceMaterialBinding(ShaderProgram program,MaterialProgramBinding binding)
+    private void ValidateDeviceMaterialBinding(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding)
     {
         if(!MaterialShaderAuthoring.UsesDeviceAbi(program))return;
         var policy=ActiveDeviceBudget??throw new RenderContractException("MATERIAL_DEVICE_BUDGET_PIPELINE_REQUIRED");
-        long bytes=checked(MaterialShaderAuthoring.UniformByteCount(program)+(long)(binding.Lighting?.BufferBytes??0));
+        long bytes=checked(MaterialShaderAuthoring.UniformByteCount(program,vertex)+(long)(binding.Lighting?.BufferBytes??0));
         policy.ValidateInput(bytes);binding.DeviceBudget!.ValidateInput(bytes);
         if(binding.Lighting is{} lights&&lights.BufferBytes>_deviceLimits.MaxStorageBufferRange)throw new RenderContractException("MATERIAL_LIGHT_DEVICE_RANGE",$"必要storage={lights.BufferBytes} byte、device上限={_deviceLimits.MaxStorageBufferRange} byte");
         if(bytes>policy.NativeBytes)throw new RenderContractException("DEVICE_BUDGET_LOGICAL",$"Material必要量={bytes} byte、予算={policy.NativeBytes} byte");

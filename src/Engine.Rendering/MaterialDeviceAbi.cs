@@ -7,7 +7,9 @@ public static partial class MaterialShaderAuthoring
     public const string DeviceMaterialCapability = "material-device-abi-v1";
     public static bool UsesDeviceAbi(ShaderProgram program) => program.UsesDeviceMaterialAbi;
     public static int TextureMetadataSlot(ShaderProgram program) => UsesDeviceAbi(program) ? UserUniforms(program).Length : 16;
+    public static int TextureMetadataSlot(ShaderProgram fragment,ShaderProgram vertex) => UsesDeviceAbi(fragment) ? UserUniforms(fragment,vertex).Length : 16;
     public static int FieldMetadataSlot(ShaderProgram program) => UsesDeviceAbi(program) ? checked(TextureMetadataSlot(program) + TextureResources(program).Length) : 20;
+    public static int FieldMetadataSlot(ShaderProgram fragment,ShaderProgram vertex) => UsesDeviceAbi(fragment) ? checked(TextureMetadataSlot(fragment,vertex) + TextureResources(fragment).Length) : 20;
     public static int TextureBinding(ShaderProgram program, int index) => UsesDeviceAbi(program) ? checked(16 + index) : checked(1 + index);
     public static int FieldBinding(ShaderProgram program, int index) => UsesDeviceAbi(program) ? checked(16 + TextureResources(program).Length + index) : checked(12 + index);
     public static string[] InspectDeviceAbi(ShaderProgram program, MaterialProgramBinding binding)

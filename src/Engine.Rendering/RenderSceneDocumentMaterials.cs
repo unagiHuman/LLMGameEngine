@@ -19,7 +19,7 @@ public sealed partial class RenderSceneDocument
             string subject = "material:" + material.Id;
             var program = plan.InspectMaterialPrograms().SingleOrDefault(p => p.Id == binding.ProgramId);
             if (program is null) { reject("TARGET_SCENE_MATERIAL_PROGRAM_MISSING", "A Scene Material binding must resolve an uncooked common plan definition.", subject, "declared program", binding.ProgramId); continue; }
-            try { MaterialShaderAuthoring.ValidateBinding(program.Fragment, binding); }
+            try { MaterialShaderAuthoring.ValidateBinding(program.Fragment, program.Vertex, binding); }
             catch (Exception error) when (error is RenderContractException or ShaderBuildException)
             { reject(error is RenderContractException contract ? contract.Code : ((ShaderBuildException)error).Diagnostic.Code, "The Scene Material binding must match the public Shader contract.", subject, "matching binding", binding.ProgramId); continue; }
             foreach (var field in binding.Fields)
@@ -48,10 +48,11 @@ public sealed partial class RenderSceneDocument
         }
     }
 
-    internal static void WritePacketBinding(Utf8JsonWriter writer, MaterialProgramBinding binding, ShaderProgram fragment)
+    internal static void WritePacketBinding(Utf8JsonWriter writer, MaterialProgramBinding binding, ShaderProgram fragment,ShaderProgram? vertex=null)
     {
+        vertex??=MaterialShaderAuthoring.Vertex();
         writer.WriteStartObject("program"); writer.WriteString("id", binding.ProgramId); writer.WriteString("contentSha256", binding.ContentSha256);
-        writer.WriteString("staticContentSha256", binding.StaticContentSha256); writer.WriteBase64String("uniformDataBase64", MaterialShaderAuthoring.UniformData(fragment, binding));
+        writer.WriteString("staticContentSha256", binding.StaticContentSha256); writer.WriteBase64String("uniformDataBase64", MaterialShaderAuthoring.UniformData(fragment,vertex,binding));
         writer.WriteStartArray("textures");
         foreach (var pair in binding.Textures.OrderBy(p => p.Key, StringComparer.Ordinal))
         { writer.WriteStartObject(); writer.WriteString("name", pair.Key); RenderSceneDocumentJson.Texture(writer, "texture", pair.Value); writer.WriteEndObject(); }
@@ -66,7 +67,7 @@ public sealed partial class RenderSceneDocument
         {
             writer.WriteStartArray("shadows");
             foreach (var pair in binding.Shadows.OrderBy(p => p.Key, StringComparer.Ordinal))
-            { writer.WriteStartObject(); writer.WriteString("name", pair.Key); writer.WriteString("resource", "directional-shadow-" + pair.Value.Id); writer.WriteBase64String("uniformDataBase64", MaterialShaderAuthoring.ShadowData(fragment, binding)); writer.WriteEndObject(); }
+            { writer.WriteStartObject(); writer.WriteString("name", pair.Key); writer.WriteString("resource", "directional-shadow-" + pair.Value.Id); writer.WriteBase64String("uniformDataBase64", MaterialShaderAuthoring.ShadowData(fragment,vertex,binding)); writer.WriteEndObject(); }
             writer.WriteEndArray();
         }
         if (binding.Lighting is { } lighting)

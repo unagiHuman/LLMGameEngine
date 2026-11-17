@@ -34,9 +34,9 @@ public sealed class MaterialProgramLibrary
     public void Validate(MaterialProgramBinding binding)
     {
         if(binding.DeviceBudget is not null&&DeviceBudget is null)throw new RenderContractException("MATERIAL_LIBRARY_BUDGET_REQUIRED");
-        MaterialShaderAuthoring.ValidateBinding(Package(binding.ProgramId).Fragment,binding);
+        var package=Package(binding.ProgramId);MaterialShaderAuthoring.ValidateBinding(package.Fragment,package.Vertex,binding);
         foreach(var map in binding.Shadows.Values)
             if(!shadows.TryGetValue(map.Id,out var declared)||declared.ContentSha256!=map.ContentSha256)throw new RenderContractException("RENDER_SHADOW_PRODUCER_REQUIRED");
     }
-    public byte[] UniformData(MaterialProgramBinding binding)=>MaterialShaderAuthoring.UniformData(Package(binding.ProgramId).Fragment,binding);
+    public byte[] UniformData(MaterialProgramBinding binding){var package=Package(binding.ProgramId);return MaterialShaderAuthoring.UniformData(package.Fragment,package.Vertex,binding);}
 }
