@@ -71,12 +71,14 @@ internal static partial class Program
         Check("graph-function-control-roundtrip", ShaderProgram.ParseJson(controlCalled.CanonicalJson).CanonicalJson == controlCalled.CanonicalJson, "local control scopes survive schema 39");
     }
 
-    private static RenderColor GraphFunctionCompose(RenderAuthoringComposer c, bool inline, bool invalid = false, bool control = false)
+    private static RenderColor GraphFunctionCompose(RenderAuthoringComposer c, bool inline, bool invalid = false, bool control = false, bool final = false)
     {
         var scene = c.Forward("scene", "world", "view");
         var buffer = c.Resources.StorageBuffer("graphfn", new(8, 1));
-        var shader = new RenderShaderBuilder(RenderShaderKind.Compute); var graph = shader.Graph;
-        c.Compute("graphfn", buffer, shader.Build("graphFunctionProbe", GraphFunctionOutput(graph, inline, invalid, control)));
+        var shader = new RenderShaderBuilder(RenderShaderKind.Compute, ShaderCapacity.Standard, final ? ShaderNumericChecks.FinalOutput : ShaderNumericChecks.PerNode); var graph = shader.Graph;
+        var output = GraphFunctionOutput(graph, inline, invalid, control);
+        if (final) graph.NoteGlslOutput(output); // Exercise the existing FinalOutput scope with a hand-built graph.
+        c.Compute("graphfn", buffer, shader.Build("graphFunctionProbe", output));
         var display = new RenderShaderBuilder(); var d = display.Graph;
         var sample = d.Sample(display.Buffer("data", buffer, TextureFilter.Nearest), d.Input<ShaderFloat2>("uv"), d.Constant(0f));
         return c.Color("display", scene.Color, display.Build("graphFunctionDisplay", d.Compose(VolumeFogShader.LinearRadiance(d, d.Rgb(sample)), d.Constant(1f))));

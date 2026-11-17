@@ -149,6 +149,25 @@ internal static partial class Program
             var effects=new RenderPipelineShaderPaths(Path.Combine(shaders,"effects.comp.spv"));
             using var cooker=new ShaderDevelopmentCooker(options["--engine-root"],Path.Combine(output,"cook"));
             var job=new RenderAuthoringJob(cooker); var scene=AtmosphereScene(report.BuildHash);
+            // Keep the established probe's bounded cache unchanged: the additional FinalOutput
+            // candidates get their own owner and fresh cache rather than consuming its slots.
+            using(var finalCooker=new ShaderDevelopmentCooker(options["--engine-root"],Path.Combine(output,"graph-final-cook")))
+            {
+                var finalJob=new RenderAuthoringJob(finalCooker);
+                using var finalSession=finalJob.CreateSession(paths,settings,effects);
+                try
+                {
+                    var finalInline=finalJob.TryApply(finalSession,finalSession.Revision,scene,"world",settings,effects,c=>GraphFunctionCompose(c,true,final:true),RenderTargetProfile.WindowsLight);
+                    AtmosphereTeardowns(finalInline,report);Check("graph-final-inline-apply",finalInline.Applied,finalInline.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                    var finalValues=finalSession.ReadPipelineTensor("user-buffer-graphfn");
+                    var finalCall=finalJob.TryApply(finalSession,finalSession.Revision,scene,"world",settings,effects,c=>GraphFunctionCompose(c,false,final:true),RenderTargetProfile.WindowsLight);
+                    AtmosphereTeardowns(finalCall,report);Check("graph-final-call-apply",finalCall.Applied,finalCall.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                    Check("graph-final-gpu-equal",finalSession.ReadPipelineTensor("user-buffer-graphfn").SequenceEqual(finalValues),"FinalOutput call and inlined float32 tensors match");
+                    var hiddenFinal=finalJob.TryApply(finalSession,finalSession.Revision,scene,"world",settings,effects,c=>GraphFunctionCompose(c,false,invalid:true,final:true),RenderTargetProfile.WindowsLight);
+                    AtmosphereTeardowns(hiddenFinal,report);Check("graph-final-hidden-nan-accepted",hiddenFinal.Applied&&finalSession.ReadPipelineTensor("user-buffer-graphfn").SequenceEqual(finalValues),hiddenFinal.Diagnostics.FirstOrDefault()?.ToString()??"unused nonfinite function node does not affect finite final output");
+                }
+                finally {finalSession.Dispose();report.Teardowns.Add(finalSession.Resources());}
+            }
             using var session=job.CreateSession(paths,settings,effects); report.Device=session.DeviceInfo;
             try {
                 GraphFunctionCpuChecks();
