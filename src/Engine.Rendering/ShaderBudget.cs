@@ -12,6 +12,7 @@ public sealed partial class ShaderGraphBuilder
     public long InputBudgetBytes { get; }
     public ShaderNumericChecks NumericChecks { get; }
     internal bool RenderBuilderOrigin { get; set; }
+    internal bool GBufferBuilderOrigin { get; set; }
     private readonly HashSet<int> glslOutputs = [];
     internal void NoteGlslOutput(ShaderExpr<ShaderFloat4> output) => glslOutputs.Add(output.NodeId);
     internal void NoteGlslColorOutput(ShaderExpr<ShaderFloat4> input, ShaderExpr<ShaderFloat4> output) { if(glslOutputs.Contains(input.NodeId)) glslOutputs.Add(output.NodeId); }

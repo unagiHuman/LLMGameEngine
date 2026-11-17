@@ -52,10 +52,12 @@ internal static partial class Program
             var renderOther2=new RenderShaderBuilder(RenderShaderKind.Color,ShaderCapacity.DeviceBudget,ShaderNumericChecks.FinalOutput,1024);
             Check("glsl-render-overloads",renderFinal.Graph.NumericChecks==ShaderNumericChecks.FinalOutput&&renderOther.Graph.InputBudgetBytes==1024&&renderOther2.Graph.InputBudgetBytes==1024,"all numeric check overloads preserve budget and policy");
             try{renderFinal.Build("outside",renderFinal.Graph.Constant(Vector4.One));throw new Exception("non-GLSL render output accepted");}catch(ShaderBuildException error){Check("glsl-render-scope",error.Diagnostic.Code=="SHADER_NUMERIC_CHECKS_SCOPE",error.Diagnostic.Code);}
+            try{_=new RenderGBufferLightingBuilder(RenderGBufferLayout.Standard,ShaderNumericChecks.FinalOutput);throw new Exception("G-buffer FinalOutput accepted");}catch(RenderContractException error){Check("glsl-gbuffer-scope",error.Code=="SHADER_NUMERIC_CHECKS_SCOPE",error.Code);}
             var finalGraph=new ShaderGraphBuilder(ShaderCapacity.DeviceBudget,ShaderNumericChecks.FinalOutput);
             var finalCompiler=new ShaderGlslCompiler(finalGraph);finalCompiler.Bind("fragCoord",finalGraph.Input<ShaderFloat2>("uv"));
             var finalValue=finalCompiler.CompilePost("void mainImage(out vec4 c,in vec2 p){float a=0.0;for(int i=0;i<4;i++){a+=p.x;}c=vec4(a,0.0,0.0,1.0);}");
             var finalProgram=finalGraph.Build("finalProbe",GlslOutputs.Color(finalGraph,finalValue));
+            try{_=RenderGBufferLightingDefinition.FromProgram(finalProgram,RenderGBufferLayout.Standard);throw new Exception("G-buffer FinalOutput program accepted");}catch(RenderContractException error){Check("glsl-gbuffer-program-scope",error.Code=="SHADER_NUMERIC_CHECKS_SCOPE",error.Code);}
             var finalRead=ShaderProgram.ParseJson(finalProgram.CanonicalJson);
             var finalSource=ColorShaderAuthoring.Generate(finalProgram).GeneratedSource;
             Check("glsl-final-output-roundtrip",finalProgram.IrSchemaVersion==38&&finalRead.NumericChecks==ShaderNumericChecks.FinalOutput&&finalRead.CanonicalJson==finalProgram.CanonicalJson,"explicit policy survives canonical IR");

@@ -107,6 +107,7 @@ public static partial class GBufferLightingShaderAuthoring
     public static void Validate(ShaderProgram program, RenderGBufferLayout? layout = null)
     {
         ArgumentNullException.ThrowIfNull(program); ShaderValidation.Program(program);
+        if (program.NumericChecks == ShaderNumericChecks.FinalOutput) throw new RenderContractException("SHADER_NUMERIC_CHECKS_SCOPE");
         if (program.Stage != ShaderStage.Compute || program.SurfaceOutputs is not null || !RenderGBufferSampling.RequiresGBuffer(program) || program.OutputSemantic is not (ShaderSemantic.LinearColor or ShaderSemantic.None))
             throw new RenderContractException("GBUFFER_LIGHTING_SHADER_CONTRACT");
         if (program.Resources.Count(r => r.Kind == RenderGBufferSampling.Kind) != 1 || program.Resources.Any(r => r.Kind is not (RenderGBufferSampling.Kind or "sceneLights" or "textureCube" or RenderShadowSampling.Kind or RenderShadowSampling.CascadeKind or RenderShadowSampling.InterpolatedKind or RenderShadowSampling.InterpolatedCascadeKind)))

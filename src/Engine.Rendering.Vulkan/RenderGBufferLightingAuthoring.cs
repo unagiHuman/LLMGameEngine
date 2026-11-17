@@ -12,13 +12,17 @@ public sealed class RenderGBufferLightingBuilder
     private readonly Dictionary<string, TextureCubeAsset> cubes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, RenderDirectionalShadow> shadows = new(StringComparer.Ordinal);
     private RenderLighting? lighting;
-    public ShaderGraphBuilder Graph { get; } = new();
+    public ShaderGraphBuilder Graph { get; } = new() { GBufferBuilderOrigin = true };
     public RenderGBufferLayout Layout { get; }
     public ShaderGBufferSurface Resource { get; }
     public ShaderGBufferPixel Pixel { get; }
     public ShaderMaterialSurface Surface => Pixel.Surface;
-    public RenderGBufferLightingBuilder(RenderGBufferLayout layout)
+    public RenderGBufferLightingBuilder(RenderGBufferLayout layout) : this(layout, ShaderNumericChecks.PerNode) { }
+    /// <summary>G-buffer lighting retains PerNode checks; FinalOutput is outside this ABI.</summary>
+    public RenderGBufferLightingBuilder(RenderGBufferLayout layout, ShaderNumericChecks numericChecks)
     {
+        if (!Enum.IsDefined(numericChecks)) throw new ArgumentOutOfRangeException(nameof(numericChecks));
+        if (numericChecks != ShaderNumericChecks.PerNode) throw new RenderContractException("SHADER_NUMERIC_CHECKS_SCOPE");
         ArgumentNullException.ThrowIfNull(layout); Layout = layout; Resource = Graph.GBufferSurface(); Pixel = Graph.CurrentPixel(Resource);
     }
     public void SetLighting(RenderLighting lighting) { ArgumentNullException.ThrowIfNull(lighting); this.lighting = lighting; }
