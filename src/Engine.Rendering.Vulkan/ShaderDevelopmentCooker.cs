@@ -230,7 +230,14 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         File.WriteAllText(Path.Combine(output, "diagnostics.json"), generated.DiagnosticsJson, new UTF8Encoding(false));
         File.WriteAllText(sourcePath, source, new UTF8Encoding(false)); string compiler = verifiedCompiler;
         Compile(compiler, sourcePath, binary, "authoredMain", "compute", Path.Combine(output, "compiler.log"), cancellation,
-            (log, line) => generated.CompilerDiagnostic(log, line), compilerStarted: compilerStarted, compilerCompleted: compilerCompleted,
+            (log, line) =>
+            {
+                var diagnostic=generated.CompilerDiagnostic(log,line);
+                if(log.Contains("0xC00000FD",StringComparison.OrdinalIgnoreCase))
+                    diagnostic=diagnostic with { Message=$"The shader compiler stack overflowed on a large program ({program.Nodes.Length} nodes, {generated.GeneratedSource.Count(c=>c==';')} semicolon-delimited statements). "+log,
+                        Hint="Reduce heavy function calls and unrolled loops; move calculations to uniforms, textures, or another pass. The active package remains unchanged." };
+                return diagnostic;
+            }, compilerStarted: compilerStarted, compilerCompleted: compilerCompleted,
             reflectionEncoding: reflectionEncoding,productMaximum:ShaderProductLimits.For(program),profile:profile
 #if SHADER_DEVELOPMENT_WORKER
             ,developmentCompiler:developmentCompiler
@@ -388,6 +395,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                 }
                 log = stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult(); success = process.ExitCode == 0;
                 if (!success && string.IsNullOrWhiteSpace(log)) log = $"Shader compiler exited with code {process.ExitCode} (0x{unchecked((uint)process.ExitCode):X8}) without stdout/stderr. Entry={entry}; stage={stage}; source={Path.GetFileName(source)}.";
+                else if(!success && unchecked((uint)process.ExitCode)==0xC00000FDu)log += "\nShader compiler exited with stack overflow (0xC00000FD).";
             }
             File.WriteAllText(logPath, log, new UTF8Encoding(false));
             cancellation.ThrowIfCancellationRequested(); if (success)
