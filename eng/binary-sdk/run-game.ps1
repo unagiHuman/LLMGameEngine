@@ -154,9 +154,11 @@ $start.Environment['ENGINE_GAME_CACHE_DIRECTORY']=Join-Path $game '.cache/pipeli
 $start.UseShellExecute=$false
 $start.CreateNoWindow=$true
 if($Launcher -and [IO.Path]::GetExtension($launcherPath) -ieq '.cmd'){
+    # Until arbitrary cmd metacharacters can be passed losslessly, fail closed.
+    if($launcherPath.IndexOfAny([char[]]"%`r`n") -ge 0 -or @($arguments | Where-Object { $_.IndexOfAny([char[]]"`"%`r`n") -ge 0 }).Count){throw 'GAME_RUN_LAUNCHER: .cmd argument quoting is not yet supported for quotes, percent signs or newlines.'}
     # cmd.exe strips the outermost quote pair; retain a second pair around a path containing spaces.
     $cmdArgs=@('"'+$launcherPath+'"')+@($arguments | ForEach-Object {'"'+($_ -replace '(\\*)"','$1$1\"' -replace '(\\+)$','$1$1')+'"'})
-    $start.Arguments='/d /c "'+($cmdArgs -join ' ')+'"'
+    $start.Arguments='/d /v:off /c "'+($cmdArgs -join ' ')+'"'
 }else{
     if(-not $Launcher -and $Runtime -eq 'CoreCLR'){$start.ArgumentList.Add($program)}
     foreach($argument in $arguments){$start.ArgumentList.Add($argument)}
