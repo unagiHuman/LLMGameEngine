@@ -1,3 +1,5 @@
+2026-11-17：[大きな GLSL 第6回](plans/engine-glsl-large-progress.md#第6回rendershaderbuilder-の最終出力検査作業中)。RenderShaderBuilder の選択と範囲拒否を追加、主要 GPU・既定互換は確認。出力先指示と SDK の検査が衝突し、正式回帰・統合・公開は未実施。
+
 2026-11-16：[GPU2 の frame 間隔調査](plans/engine-gpu2-even-pacing-progress.md)。Live の方式伝達・NativeAOT 版取得を修正。既存上限2では固まりが再発し、根本修正は未達、GPU1／FIFO／off を維持。
 
 2026-11-16：[水際作例の見た目修正 第２回](plans/engine-shoreline-fix2-progress.md)。視点 9 の白帯を切り分けて作例を調整。網の反復・硬さと水際のぼけは残り、画質は未受理。確認・統合・公開結果は専用報告を参照。
