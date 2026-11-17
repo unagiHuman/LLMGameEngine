@@ -50,7 +50,8 @@ internal static partial class Program
         compiler.Bind("fragCoord",g.Input<ShaderFloat2>("uv"));
         var output=compiler.CompilePost("float advance(float x){return x+1.0;}float march(float bound){float a=0.0;for(int i=0;i<64;i++){if(a>bound)return a;a=advance(a);}return a;}void mainImage(out vec4 c,in vec2 p){c=vec4(march(p.x*8.0),0.0,0.0,1.0);}","gpu-fold.glsl");
         var definition=shader.Build("glslFold",output);
-        if(definition.Program.UsesFoldRanges==forceUnroll||!compiler.Diagnostics.Any(d=>d.Code==(forceUnroll?"SHADER_GLSL_LOOP_UNROLLED":"SHADER_GLSL_LOOP_FOLD")))throw new Exception("Unexpected loop lowering");
+        bool folded=definition.Program.UsesFoldRanges||definition.Program.GraphFunctions.Any(f=>f.Nodes.Any(n=>n.Operation=="FoldRange"));
+        if(folded==forceUnroll||!compiler.Diagnostics.Any(d=>d.Code==(forceUnroll?"SHADER_GLSL_LOOP_UNROLLED":"SHADER_GLSL_LOOP_FOLD")))throw new Exception("Unexpected loop lowering");
         c.Compute("fold",buffer,definition);
         var display=new RenderShaderBuilder();var d=display.Graph;
         var sample=d.Sample(display.Buffer("data",buffer,TextureFilter.Nearest),d.Input<ShaderFloat2>("uv"),d.Constant(0f));
