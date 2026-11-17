@@ -59,7 +59,7 @@ internal static partial class Program
     private static RenderColor GlslFinalNumericCompose(RenderAuthoringComposer c,int mode)
     {
         var scene=c.Forward("scene","world","view");
-        var graph=new ShaderGraphBuilder(ShaderCapacity.Standard,ShaderNumericChecks.FinalOutput);
+        var graph=new ShaderGraphBuilder(ShaderCapacity.Standard,mode==6?ShaderNumericChecks.PerNode:ShaderNumericChecks.FinalOutput);
         var uv=graph.Input<ShaderFloat2>("uv");var bad=graph.Sqrt(graph.Constant(-1f));
         var resources=new Dictionary<string,ColorSampleBinding>();
         ShaderExpr<ShaderFloat4>? sampled=null;
@@ -71,7 +71,7 @@ internal static partial class Program
         }
         if(mode==4)_=RenderViewShader.Reconstruct(graph,graph.Vector2(bad,bad),graph.Constant(.5f));
         var compiler=new ShaderGlslCompiler(graph);compiler.Bind("fragCoord",uv);compiler.Bind("bad",bad);if(sampled is {} value)compiler.Bind("sampled",value);
-        var rgba=compiler.CompilePost(mode==1
+        var rgba=compiler.CompilePost(mode is 1 or 6
             ?"uniform float bad;void mainImage(out vec4 c,in vec2 p){c=vec4(bad,0.0,0.0,1.0);}"
             :mode==5?"uniform vec4 sampled;void mainImage(out vec4 c,in vec2 p){c=sampled;}"
             :"uniform float bad;void mainImage(out vec4 c,in vec2 p){c=vec4(0.25,0.5,0.75,1.0);}","final-check.glsl");
@@ -217,6 +217,8 @@ internal static partial class Program
                 AtmosphereTeardowns(scope,report);Check("glsl-final-scope-keeps-old",!scope.Applied&&scope.Diagnostics.Any(d=>d.Code=="SHADER_NUMERIC_CHECKS_SCOPE")&&session.Revision==numericRevision&&session.ReadPipelineTensor("user-color-final-numeric").SequenceEqual(numericPixels),scope.Diagnostics.FirstOrDefault()?.ToString()??"missing diagnostic");
                 var nan=job.TryApply(session,numericRevision,scene,"world",settings,effects,c=>GlslFinalNumericCompose(c,1),RenderTargetProfile.WindowsLight);
                 AtmosphereTeardowns(nan,report);Check("glsl-final-nan-keeps-old",!nan.Applied&&nan.Diagnostics.Any(d=>d.Code=="COLOR_PASS_NONFINITE_RESULT"||d.Code.StartsWith("PIPELINE_NONFINITE_RESULT",StringComparison.Ordinal))&&session.Revision==numericRevision&&session.ReadPipelineTensor("user-color-final-numeric").SequenceEqual(numericPixels),nan.Diagnostics.FirstOrDefault()?.ToString()??"missing diagnostic");
+                var perNode=job.TryApply(session,numericRevision,scene,"world",settings,effects,c=>GlslFinalNumericCompose(c,6),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(perNode,report);Check("glsl-pernode-nonfinite-hint-keeps-old",!perNode.Applied&&perNode.Diagnostics.Any(d=>d.Code.Contains("NONFINITE",StringComparison.Ordinal)&&d.Hint?.Contains("ShaderNumericChecks.FinalOutput",StringComparison.Ordinal)==true)&&session.Revision==numericRevision&&session.ReadPipelineTensor("user-color-final-numeric").SequenceEqual(numericPixels),perNode.Diagnostics.FirstOrDefault()?.ToString()??"missing diagnostic");
                 Check("glsl-large-final-gpu-equal",finalLargeValues.SequenceEqual(originalValues),"Unsplit FinalOutput matches the ordinary numeric result.");
                 var unusedSample=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GlslFinalNumericCompose(c,3),RenderTargetProfile.WindowsLight);
                 AtmosphereTeardowns(unusedSample,report);Check("glsl-final-unused-nonfinite-sample",unusedSample.Applied,unusedSample.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
