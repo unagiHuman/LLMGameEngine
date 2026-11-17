@@ -151,6 +151,33 @@ internal static partial class Program
             var job=new RenderAuthoringJob(cooker); var scene=AtmosphereScene(report.BuildHash);
             using var session=job.CreateSession(paths,settings,effects); report.Device=session.DeviceInfo;
             try {
+                GraphFunctionCpuChecks();
+                File.WriteAllText(Path.Combine(output,"graph-function.json"), GraphFunctionProgram(false).CanonicalJson);
+                var graphInline=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GraphFunctionCompose(c,true),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(graphInline,report); Check("graph-inline-gpu-apply",graphInline.Applied,graphInline.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                var inlineTensor=session.ReadPipelineTensor("user-buffer-graphfn");
+                var graphCalled=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GraphFunctionCompose(c,false),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(graphCalled,report); Check("graph-call-gpu-apply",graphCalled.Applied,graphCalled.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                var callTensor=session.ReadPipelineTensor("user-buffer-graphfn");
+                Check("graph-call-gpu-equal",callTensor.SequenceEqual(inlineTensor),$"{callTensor.Length} float32 components compared exactly");
+                File.WriteAllBytes(Path.Combine(output,"graph-inline.f32"),System.Runtime.InteropServices.MemoryMarshal.AsBytes(inlineTensor.AsSpan()).ToArray());
+                File.WriteAllBytes(Path.Combine(output,"graph-call.f32"),System.Runtime.InteropServices.MemoryMarshal.AsBytes(callTensor.AsSpan()).ToArray());
+                var graphImage=session.Capture(scene.ToForwardFrameInput()).ColorRgba;
+                byte[] graphSaved=job.SaveCurrent(session); File.WriteAllBytes(Path.Combine(output,"graph-function.dpv"),graphSaved);
+                using(var graphRestored=DevelopmentPipelinePackage.Load(graphSaved).CreateRenderer())
+                {
+                    Check("graph-call-dpv-roundtrip",graphRestored.CaptureComposition(scene,"world").ColorRgba.SequenceEqual(graphImage),"restored capture equals saved composition");
+                    graphRestored.Dispose();report.Teardowns.Add(graphRestored.Resources());
+                }
+                long graphRevision=session.Revision;
+                var graphBad=job.TryApply(session,graphRevision,scene,"world",settings,effects,c=>GraphFunctionCompose(c,false,true),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(graphBad,report);Check("graph-call-nan-rejected",!graphBad.Applied&&graphBad.Diagnostics.Any(d=>d.Code=="COLOR_PASS_NONFINITE_RESULT")&&session.Revision==graphRevision&&session.ReadPipelineTensor("user-buffer-graphfn").SequenceEqual(callTensor),graphBad.Diagnostics.FirstOrDefault()?.ToString()??"missing diagnostic");
+                var controlInline=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GraphFunctionCompose(c,true,control:true),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(controlInline,report);Check("graph-control-inline-apply",controlInline.Applied,controlInline.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                var controlValues=session.ReadPipelineTensor("user-buffer-graphfn");
+                var controlCall=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GraphFunctionCompose(c,false,control:true),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(controlCall,report);Check("graph-control-call-apply",controlCall.Applied,controlCall.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                Check("graph-control-gpu-equal",session.ReadPipelineTensor("user-buffer-graphfn").SequenceEqual(controlValues),"local Fold and When match inlined float32 tensor");
                 var applied=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GlslMathCompose(c,false),RenderTargetProfile.WindowsLight);
                 AtmosphereTeardowns(applied,report); Check("glmath-apply",applied.Applied,applied.Diagnostics.FirstOrDefault()?.Code??"accepted");
                 float[] a=session.ReadPipelineTensor("user-buffer-glmath"), b=session.ReadPipelineTensor("user-buffer-glatan");

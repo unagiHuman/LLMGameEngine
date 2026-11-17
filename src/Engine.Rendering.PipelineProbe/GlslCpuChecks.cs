@@ -10,6 +10,7 @@ internal static partial class Program
     {
         try
         {
+            GraphFunctionCpuChecks();
             ShaderProgram Material(string source,out ShaderGlslCompiler compiler)
             {
                 var graph=new ShaderGraphBuilder();compiler=new(graph);compiler.Bind("vUv",graph.Input<ShaderFloat2>("uv"));
