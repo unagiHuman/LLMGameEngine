@@ -43,6 +43,15 @@ internal static partial class Program
             var fold=post.CompilePost("void mainImage(out vec4 c,in vec2 p){float a=0.0;for(int i=0;i<64;i++){if(a>p.x) break;a+=1.0;}c=vec4(a,0.0,0.0,1.0);}","fold.glsl");
             var foldProgram=graph.Build("foldProbe",fold);Check("glsl-fold-selected",foldProgram.UsesFoldRanges&&post.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_LOOP_FOLD")&&ShaderProgram.ParseJson(foldProgram.CanonicalJson).IrSha256==foldProgram.IrSha256&&ComputeShaderAuthoring.Generate(foldProgram).Success,"fold owns mask and state");
             Check("glsl-numeric-check-cost",post.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_COST"&&d.Message.Contains("numeric check calls",StringComparison.Ordinal)&&d.Message.Contains("ShaderNumericChecks.FinalOutput",StringComparison.Ordinal)),"PerNode diagnostic reports the Color snapshot and opt-in policy");
+            var renderDefault=new RenderShaderBuilder(RenderShaderKind.Color,ShaderCapacity.DeviceBudget);
+            var renderCompiler=new ShaderGlslCompiler(renderDefault.Graph);renderCompiler.Bind("fragCoord",renderDefault.Graph.Input<ShaderFloat2>("uv"));
+            _=renderCompiler.CompilePost("void mainImage(out vec4 c,in vec2 p){c=vec4(p,0.0,1.0);}");
+            Check("glsl-render-cost-syntax",renderDefault.Graph.NumericChecks==ShaderNumericChecks.PerNode&&renderCompiler.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_COST"&&d.Message.Contains("new RenderShaderBuilder(kind, capacity, ShaderNumericChecks.FinalOutput)",StringComparison.Ordinal)),"RenderShaderBuilder cost names its usable overload");
+            var renderFinal=new RenderShaderBuilder(RenderShaderKind.Color,ShaderCapacity.DeviceBudget,ShaderNumericChecks.FinalOutput);
+            var renderOther=new RenderShaderBuilder(RenderShaderKind.Color,ShaderCapacity.DeviceBudget,1024,ShaderNumericChecks.FinalOutput);
+            var renderOther2=new RenderShaderBuilder(RenderShaderKind.Color,ShaderCapacity.DeviceBudget,ShaderNumericChecks.FinalOutput,1024);
+            Check("glsl-render-overloads",renderFinal.Graph.NumericChecks==ShaderNumericChecks.FinalOutput&&renderOther.Graph.InputBudgetBytes==1024&&renderOther2.Graph.InputBudgetBytes==1024,"all numeric check overloads preserve budget and policy");
+            try{renderFinal.Build("outside",renderFinal.Graph.Constant(Vector4.One));throw new Exception("non-GLSL render output accepted");}catch(ShaderBuildException error){Check("glsl-render-scope",error.Diagnostic.Code=="SHADER_NUMERIC_CHECKS_SCOPE",error.Diagnostic.Code);}
             var finalGraph=new ShaderGraphBuilder(ShaderCapacity.DeviceBudget,ShaderNumericChecks.FinalOutput);
             var finalCompiler=new ShaderGlslCompiler(finalGraph);finalCompiler.Bind("fragCoord",finalGraph.Input<ShaderFloat2>("uv"));
             var finalValue=finalCompiler.CompilePost("void mainImage(out vec4 c,in vec2 p){float a=0.0;for(int i=0;i<4;i++){a+=p.x;}c=vec4(a,0.0,0.0,1.0);}");

@@ -327,7 +327,7 @@ public sealed partial class RenderAuthoringJob
                 bool perNode=passes.Any(p=>p.Shader?.Program.NumericChecks==ShaderNumericChecks.PerNode
                     &&(d.Subject=="pass:"+p.Id||resource is not null&&p.Writes(resource)||d.ConnectionPath.Any(x=>x.StartsWith("resource:",StringComparison.Ordinal)&&p.Writes(x[9..]))));
                 if(!perNode)return d;
-                const string hint="For a GLSL output, ShaderNumericChecks.FinalOutput checks only the final value; use PerNode to locate intermediate NaN.";
+                const string hint="For a GLSL output, new RenderShaderBuilder(kind, capacity, ShaderNumericChecks.FinalOutput) or new ShaderGraphBuilder(capacity, ShaderNumericChecks.FinalOutput) checks only the final value; use PerNode to locate intermediate NaN.";
                 return d with { Hint=string.IsNullOrEmpty(d.Hint)?hint:d.Hint+" "+hint };
             }).ToArray();
         }

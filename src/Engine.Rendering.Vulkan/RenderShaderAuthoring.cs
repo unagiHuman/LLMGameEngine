@@ -59,10 +59,17 @@ public sealed class RenderShaderBuilder
     {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");ArgumentNullException.ThrowIfNull(lighting);this.lighting=lighting;}
     public RenderShaderBuilder(RenderShaderKind kind = RenderShaderKind.Color):this(kind,ShaderCapacity.Standard){}
     public RenderShaderBuilder(RenderShaderKind kind,ShaderCapacity capacity,long inputBudgetBytes=2097152)
+        : this(kind,capacity,ShaderNumericChecks.PerNode,inputBudgetBytes) { }
+    /// <summary>Select numeric checks for a GLSL single output; PerNode remains the default.</summary>
+    public RenderShaderBuilder(RenderShaderKind kind,ShaderCapacity capacity,ShaderNumericChecks numericChecks)
+        : this(kind,capacity,numericChecks,2097152) { }
+    public RenderShaderBuilder(RenderShaderKind kind,ShaderCapacity capacity,long inputBudgetBytes,ShaderNumericChecks numericChecks)
+        : this(kind,capacity,numericChecks,inputBudgetBytes) { }
+    public RenderShaderBuilder(RenderShaderKind kind,ShaderCapacity capacity,ShaderNumericChecks numericChecks,long inputBudgetBytes)
     {
         if (!Enum.IsDefined(kind)) throw new RenderContractException("AUTHORING_SHADER_KIND");
         if (kind == RenderShaderKind.Post) throw new RenderContractException("AUTHORING_POST_SETTINGS_REQUIRED");
-        Kind = kind;Graph=new(capacity,inputBudgetBytes);
+        Kind = kind;Graph=new(capacity,numericChecks,inputBudgetBytes) { RenderBuilderOrigin = true };
     }
 
     public RenderShaderParameter<ShaderFloat> Uniform(string name, float value,

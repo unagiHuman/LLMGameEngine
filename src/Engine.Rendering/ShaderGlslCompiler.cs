@@ -67,7 +67,8 @@ public sealed class ShaderGlslCompiler
             if(graph.NumericChecks==ShaderNumericChecks.PerNode)
             {
                 int? checks=graph.GlslColorCheckCount(result);
-                numeric=(checks is {} count?$" At this point a Color program emits {count} numeric check calls.":"")+" For a GLSL output, ShaderNumericChecks.FinalOutput checks only the final value; use PerNode to locate intermediate NaN.";
+                string choice=graph.RenderBuilderOrigin ? "new RenderShaderBuilder(kind, capacity, ShaderNumericChecks.FinalOutput)" : "new ShaderGraphBuilder(capacity, ShaderNumericChecks.FinalOutput)";
+                numeric=(checks is {} count?$" At this point a Color program emits {count} numeric check calls.":"")+$" For a GLSL output, {choice} checks only the final value; use PerNode to locate intermediate NaN.";
             }
             diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes; graph {usage}, capacity {graph.Capacity}. {Describe(LastCost,3)}{numeric}"));
             graph.NoteGlslOutput(result);

@@ -59,15 +59,13 @@ internal static partial class Program
     private static RenderColor GlslFinalNumericCompose(RenderAuthoringComposer c,int mode)
     {
         var scene=c.Forward("scene","world","view");
-        var graph=new ShaderGraphBuilder(ShaderCapacity.Standard,mode==6?ShaderNumericChecks.PerNode:ShaderNumericChecks.FinalOutput);
+        var shader=new RenderShaderBuilder(RenderShaderKind.Color,ShaderCapacity.Standard,mode==6?ShaderNumericChecks.PerNode:ShaderNumericChecks.FinalOutput);var graph=shader.Graph;
         var uv=graph.Input<ShaderFloat2>("uv");var bad=graph.Sqrt(graph.Constant(-1f));
-        var resources=new Dictionary<string,ColorSampleBinding>();
         ShaderExpr<ShaderFloat4>? sampled=null;
         if(mode is 3 or 5)
         {
-            var unused=graph.ColorBuffer("unusedSample");
+            var unused=shader.Color("unusedSample",scene.Color);
             sampled=graph.Sample(unused,graph.Vector2(bad,bad),graph.Constant(0f));
-            resources.Add("unusedSample",ColorSampleBinding.Color(scene.Color));
         }
         if(mode==4)_=RenderViewShader.Reconstruct(graph,graph.Vector2(bad,bad),graph.Constant(.5f));
         var compiler=new ShaderGlslCompiler(graph);compiler.Bind("fragCoord",uv);compiler.Bind("bad",bad);if(sampled is {} value)compiler.Bind("sampled",value);
@@ -76,8 +74,7 @@ internal static partial class Program
             :mode==5?"uniform vec4 sampled;void mainImage(out vec4 c,in vec2 p){c=sampled;}"
             :"uniform float bad;void mainImage(out vec4 c,in vec2 p){c=vec4(0.25,0.5,0.75,1.0);}","final-check.glsl");
         var output=mode==2?graph.Constant(Vector4.One,ShaderSemantic.LinearColor):GlslOutputs.Color(graph,rgba);
-        var program=graph.Build("finalNumeric",output);
-        var definition=new RenderShaderDefinition(new object(),RenderShaderKind.Color,program,new Dictionary<string,float[]>(),resources);
+        var definition=shader.Build("finalNumeric",output);
         return c.Color("final-numeric",scene.Color,definition);
     }
     private static RenderColor GlslFinalLargeCompose(RenderAuthoringComposer c)
