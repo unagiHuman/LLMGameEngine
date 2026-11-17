@@ -33,7 +33,7 @@ internal static partial class Program
         var graph=new ShaderGraphBuilder(ShaderCapacity.Standard,mode);
         var compiler=GlslInputs.Vertex(graph,graph.Uniform<ShaderFloat>("clock"));
         if(gate)compiler.Bind("gate",graph.Uniform<ShaderFloat>("gate"));
-        return graph.BuildVertex(compiler.CompileVertex(source,module));
+        return graph.BuildVertex(compiler.CompileVertex(source,0,module));
     }
 
     private static RenderShaderDefinition A2Fragment(ShaderProgram vertex,string source,out ShaderDiagnostic[] diagnostics)
@@ -126,7 +126,7 @@ internal static partial class Program
             byte[] payload=job.SaveCurrent(session);
             string payloadPath=Path.Combine(output,"varying.dpv");
             File.WriteAllBytes(payloadPath,payload);
-            if(vertex.IrSchemaVersion!=40||fragment.Program.IrSchemaVersion!=40||package.Manifest.SchemaVersion!=6)
+            if(vertex.IrSchemaVersion!=41||fragment.Program.IrSchemaVersion!=40||package.Manifest.SchemaVersion!=6)
                 throw new Exception("Missing version marker in IR or material");
             var restored=DevelopmentPipelinePackage.Load(payload);
             var restoredPackage=restored.MaterialPrograms!.Programs[materialId];

@@ -27,11 +27,12 @@ internal static class ShaderJson
         return Json(writer=>
         {
             writer.WriteStartObject();
-            writer.WriteNumber("schemaVersion",40);
+            writer.WriteNumber("schemaVersion",program.IrSchemaVersion);
             writer.WriteString("stage",program.Stage.ToString().ToLowerInvariant());
             writer.WriteString("numericChecks",program.NumericChecks.ToString());
             writer.WriteBoolean("vertexUniforms",program.MarksVertexUniforms);
             writer.WritePropertyName("vertexSource");Source(writer,program.GlslVertexSource);
+            if(program.DisplacementBound is {} bound)writer.WriteNumber("displacementBound",bound);
             writer.WriteStartArray("vertexLines");
             if(program.GlslVertexSource is {} origin)
                 foreach(var node in program.NodeData)
@@ -130,11 +131,12 @@ internal static class ShaderJson
             if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
             int schema=root.GetProperty("schemaVersion").GetInt32();
-            if(schema==40)
+            if(schema is 40 or 41)
             {
                 if(capacity!=ShaderCapacity.Standard||graphFunctions is not null)
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","The material vertex interface must be the outer shader schema.");
-                Keys(root,"schemaVersion","stage","numericChecks","vertexUniforms","vertexSource","vertexLines","varyings","program");
+                string[] keys=["schemaVersion","stage","numericChecks","vertexUniforms","vertexSource","vertexLines","varyings","program"];
+                Keys(root,schema==41?[..keys,"displacementBound"]:keys);
                 var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes);
                 if(inner.HasMaterialVertexInterface||String(root,"stage")!=inner.Stage.ToString().ToLowerInvariant()||inner.NumericChecks!=ShaderNumericChecks.PerNode)
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Invalid material vertex interface envelope.");
@@ -169,7 +171,7 @@ internal static class ShaderJson
                         id.ValueKind==JsonValueKind.Null?null:id.GetInt32(),ReadSpan(value.GetProperty("source"))));
                 }
                 var program=inner.WithMaterialVertexInterface(restoredNodes,origin,varyings.ToArray(),root.GetProperty("vertexUniforms").GetBoolean(),
-                    EnumValue<ShaderNumericChecks>(root,"numericChecks"));
+                    EnumValue<ShaderNumericChecks>(root,"numericChecks"),schema==41?root.GetProperty("displacementBound").GetSingle():null);
                 if(!program.HasMaterialVertexInterface)
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Schema 40 requires a material vertex interface.");
                 ShaderValidation.Program(program);

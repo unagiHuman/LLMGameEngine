@@ -10,38 +10,59 @@ public sealed class PreparedRenderWorld
     public ForwardInstance At(int index)=>visible[index]??throw new RenderContractException("EXTRACTION_INDEX");
     /// <summary>Conservative clip-plane test for identity-position vertex programs. A margin retains boundary geometry.</summary>
     public static bool IsVisible(ForwardScene scene,ForwardInstance instance,float margin=0)
+        =>IsVisible(scene,instance,margin,0);
+    internal static bool IsVisible(ForwardScene scene,ForwardInstance instance,float margin,float displacementBound)
     {
         if(!float.IsFinite(margin)||margin<0)throw new RenderContractException("EXTRACTION_MARGIN");
         Matrix4x4 transform=instance.World*scene.Camera.ViewProjection;
         if(!RenderMath.Finite(transform))throw new RenderContractException("EXTRACTION_NONFINITE");
+        var vertices=scene.Meshes[instance.MeshIndex].Vertices;
+        if(displacementBound>0)return IsDisplacedVisible(vertices,transform,margin,displacementBound);
         Span<bool> outside=stackalloc bool[6];outside.Fill(true);
-        foreach(var vertex in scene.Meshes[instance.MeshIndex].Vertices)
+        foreach(var vertex in vertices)
         {
             var p=Vector4.Transform(new Vector4(vertex.Position,1),transform);
             if(!RenderMath.Finite(p))throw new RenderContractException("EXTRACTION_NONFINITE");
-            float epsilon=margin*MathF.Max(1,MathF.Abs(p.W));
+            float epsilon=margin==0?0:margin*MathF.Max(1,MathF.Abs(p.W));
             outside[0]&=p.X< -p.W-epsilon;outside[1]&=p.X>p.W+epsilon;
             outside[2]&=p.Y< -p.W-epsilon;outside[3]&=p.Y>p.W+epsilon;
             outside[4]&=p.Z< -epsilon;outside[5]&=p.Z>p.W+epsilon;
         }
         return !outside.Contains(true);
     }
-    public void Extract(ForwardScene scene)
+    private static bool IsDisplacedVisible(ForwardVertex[] vertices,Matrix4x4 transform,float margin,float bound)
     {
-        if(scene.Instances.Length>visible.Length){if(scene.DeviceBudget is null)throw new RenderContractException("EXTRACTION_CAPACITY");scene.DeviceBudget.ValidateInput(checked((long)scene.Instances.Length*256));Array.Resize(ref visible,scene.Instances.Length);}VisibleCount=0;CulledCount=0;
-        Span<bool> outside=stackalloc bool[6];
-        foreach(var instance in scene.Instances)
+        var x=new Vector4(transform.M11,transform.M21,transform.M31,transform.M41);
+        var y=new Vector4(transform.M12,transform.M22,transform.M32,transform.M42);
+        var z=new Vector4(transform.M13,transform.M23,transform.M33,transform.M43);
+        var w=new Vector4(transform.M14,transform.M24,transform.M34,transform.M44);
+        return !Outside(w,x,1)&&!Outside(w,x,-1)&&!Outside(w,y,1)&&!Outside(w,y,-1)
+            &&!Outside(Vector4.Zero,z,1)&&!Outside(w,z,-1);
+
+        bool Outside(Vector4 a,Vector4 b,int sign)
         {
-            bool any=false;Matrix4x4 transform=instance.World*scene.Camera.ViewProjection;if(!RenderMath.Finite(transform))throw new RenderContractException("EXTRACTION_NONFINITE");var vertices=scene.Meshes[instance.MeshIndex].Vertices;
-            // Conservative six-plane rejection over all transformed mesh vertices, not a center-only test.
-            outside.Fill(true);
+            // Pull the clip plane back to local coordinates; the support of a radius-bound sphere
+            // along that plane is its local normal length times the radius.
+            double nx=a.X+sign*(double)b.X,ny=a.Y+sign*(double)b.Y,nz=a.Z+sign*(double)b.Z;
+            double d=a.W+sign*(double)b.W;
+            double padding=bound*Math.Sqrt(nx*nx+ny*ny+nz*nz);
             foreach(var vertex in vertices)
             {
-                Vector4 p=Vector4.Transform(new Vector4(vertex.Position,1),transform);
-                if(!RenderMath.Finite(p))throw new RenderContractException("EXTRACTION_NONFINITE");
-                outside[0]&=p.X< -p.W;outside[1]&=p.X>p.W;outside[2]&=p.Y< -p.W;outside[3]&=p.Y>p.W;outside[4]&=p.Z<0;outside[5]&=p.Z>p.W;
+                var p=vertex.Position;
+                double epsilon=margin==0?0:margin*Math.Max(1,Math.Abs(p.X*(double)w.X+p.Y*(double)w.Y+p.Z*(double)w.Z+w.W));
+                if(p.X*nx+p.Y*ny+p.Z*nz+d>=-padding-epsilon)return false;
             }
-            for(int plane=0;plane<6;plane++)any|=outside[plane];if(any){CulledCount++;continue;}
+            return true;
+        }
+    }
+    public void Extract(ForwardScene scene)=>Extract(scene,[]);
+    internal void Extract(ForwardScene scene,ReadOnlySpan<float> displacementBounds)
+    {
+        if(scene.Instances.Length>visible.Length){if(scene.DeviceBudget is null)throw new RenderContractException("EXTRACTION_CAPACITY");scene.DeviceBudget.ValidateInput(checked((long)scene.Instances.Length*256));Array.Resize(ref visible,scene.Instances.Length);}VisibleCount=0;CulledCount=0;
+        foreach(var instance in scene.Instances)
+        {
+            float displacement=displacementBounds.IsEmpty?0:displacementBounds[instance.MaterialIndex];
+            if(!IsVisible(scene,instance,0,displacement)){CulledCount++;continue;}
             int insert=VisibleCount++;while(insert>0&&Compare(visible[insert-1]!,instance)>0){visible[insert]=visible[insert-1];insert--;}visible[insert]=instance;
         }
     }

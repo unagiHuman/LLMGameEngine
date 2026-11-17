@@ -11,7 +11,7 @@ internal static partial class Program
         {
             var graph=new ShaderGraphBuilder();
             var compiler=GlslInputs.Vertex(graph,graph.Uniform<ShaderFloat>("clock"));
-            var vertex=graph.BuildVertex(compiler.CompileVertex("void main(){transformed=position+vec3(time,uv.x,0.0);objectNormal=normal;}","vertex.glsl"));
+            var vertex=graph.BuildVertex(compiler.CompileVertex("void main(){transformed=position+vec3(time,uv.x,0.0);objectNormal=normal;}",2,"vertex.glsl"));
             var fragment=MaterialShaderAuthoring.SurfaceFragment();
             var package=ShaderDevelopmentCooker.CookMaterialToDirectory(fragment,vertex,root,output);
             Console.WriteLine("Cooked vertex and shadow: "+package.Manifest.CacheKey);

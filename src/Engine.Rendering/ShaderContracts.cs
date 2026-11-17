@@ -120,7 +120,7 @@ public sealed class ShaderProgram
     public ShaderCapacity Capacity {get;}
     public long InputBudgetBytes {get;}
     public bool UsesDeviceMaterialAbi {get;}
-    public int IrSchemaVersion => HasMaterialVertexInterface ? 40 : graphFunctions.Length != 0 ? 39 : NumericChecks==ShaderNumericChecks.FinalOutput?38:BudgetSchemaVersion;
+    public int IrSchemaVersion => DisplacementBound.HasValue ? 41 : HasMaterialVertexInterface ? 40 : graphFunctions.Length != 0 ? 39 : NumericChecks==ShaderNumericChecks.FinalOutput?38:BudgetSchemaVersion;
     internal int BudgetSchemaVersion => UsesDeviceMaterialAbi?35:Capacity==ShaderCapacity.DeviceBudget?34:ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb?37:SemanticSchemaVersion;
     public ColorOutputEncoding ColorOutputEncoding { get; }
     public ShaderNumericChecks NumericChecks { get; }
@@ -170,6 +170,8 @@ public sealed class ShaderProgram
     internal ReadOnlySpan<ShaderGlslVarying> GlslVaryingData => glslVaryings;
     internal ShaderSourceSpan? GlslVertexSource { get; }
     public bool HasGlslVertex => GlslVertexSource is not null;
+    /// <summary>Maximum local-space distance between the mesh and displaced positions, if declared.</summary>
+    public float? DisplacementBound { get; }
     internal bool HasMaterialVertexInterface => HasGlslVertex || glslVaryings.Length != 0 || MarksVertexUniforms;
     internal bool MarksVertexUniforms { get; }
     public int OutputNodeId { get; }
@@ -191,7 +193,7 @@ public sealed class ShaderProgram
         ShaderResourceBinding[]? resources = null,ShaderSurfaceOutputs? surfaceOutputs=null,ShaderComputePairOutputs? computePairOutputs=null,
         bool usesOutlinedComputeValidation=false, bool usesComputeConstantProofs=false,string[]? outlinedComputeNativeFunctions=null,
         ShaderComponentDeclaration[]? componentDeclarations=null,ShaderCapacity capacity=ShaderCapacity.Standard,long inputBudgetBytes=2097152,bool usesDeviceMaterialAbi=false,ColorOutputEncoding colorOutputEncoding=ColorOutputEncoding.SceneLinear,ShaderDiagnostic[]? authoringWarnings=null,ShaderNumericChecks numericChecks=ShaderNumericChecks.PerNode,ShaderGraphFunction[]? graphFunctions=null,int? vertexNormalNodeId=null,
-        ShaderSourceSpan? glslVertexSource=null,ShaderGlslVarying[]? glslVaryings=null,bool marksVertexUniforms=false)
+        ShaderSourceSpan? glslVertexSource=null,ShaderGlslVarying[]? glslVaryings=null,bool marksVertexUniforms=false,float? displacementBound=null)
     {
         if(!Enum.IsDefined(numericChecks) || numericChecks == ShaderNumericChecks.FinalOutput &&
             (stage != ShaderStage.Compute && !(stage==ShaderStage.Vertex&&glslVertexSource is not null) || surfaceOutputs is not null || computePairOutputs is not null))
@@ -222,6 +224,13 @@ public sealed class ShaderProgram
         this.componentDeclarations = componentDeclarations?.Select(ShaderAuthoringInspection.Copy).ToArray() ?? [];
         EntryPoint = entry; OutputNodeId = output;Stage=stage;SurfaceOutputs=surfaceOutputs;ComputePairOutputs=computePairOutputs;VertexNormalNodeId=vertexNormalNodeId;
         GlslVertexSource=glslVertexSource;
+        if(displacementBound is {} bound)
+        {
+            if(stage!=ShaderStage.Vertex||glslVertexSource is null)
+                throw ShaderErrors.Fail("SHADER_GLSL_VERTEX_DISPLACEMENT_BOUND","A displacement bound requires a GLSL vertex program.");
+            ShaderGlslCompiler.ValidateDisplacementBound(bound,glslVertexSource);
+        }
+        DisplacementBound=displacementBound;
         this.glslVaryings=glslVaryings?.ToArray()??[];
         MarksVertexUniforms=marksVertexUniforms;
         UsesOutlinedComputeValidation=usesOutlinedComputeValidation;
@@ -243,19 +252,19 @@ public sealed class ShaderProgram
         => Capacity == ShaderCapacity.DeviceBudget ? this : new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage,
             resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs,
             outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null,
-            ShaderCapacity.DeviceBudget, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms);
+            ShaderCapacity.DeviceBudget, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound);
     internal ShaderProgram WithColorOutputEncoding(ColorOutputEncoding encoding)
         => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs,
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions,
-            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, encoding, AuthoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms);
+            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, encoding, AuthoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound);
     internal ShaderProgram WithNumericChecks(ShaderNumericChecks checks)
-        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, checks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms);
+        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, checks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound);
     internal ShaderProgram WithMaterialVertexInterface(ShaderNode[] restoredNodes, ShaderSourceSpan? origin,
-        ShaderGlslVarying[] varyings, bool vertexUniforms, ShaderNumericChecks checks)
+        ShaderGlslVarying[] varyings, bool vertexUniforms, ShaderNumericChecks checks,float? displacementBound)
         => new(EntryPoint, OutputNodeId, restoredNodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs,
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, null, Capacity,
             InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, checks, graphFunctions,
-            VertexNormalNodeId, origin, varyings, vertexUniforms);
+            VertexNormalNodeId, origin, varyings, vertexUniforms, displacementBound);
 }
 
 public sealed record ShaderTargetProfile(string CompilerId = "slang-2026.19", string Backend = "spirv", string Profile = "spirv_1_3",

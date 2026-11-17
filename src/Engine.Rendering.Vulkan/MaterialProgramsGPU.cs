@@ -61,6 +61,19 @@ public sealed unsafe partial class ForwardRenderer
             &&ReferenceEquals(found.Program,program)&&ReferenceEquals(found.Binding,binding)){proof=found;return true;}
         proof=null!;return false;
     }
+    private float[] ForwardDisplacementBounds(ForwardScene scene)
+    {
+        float[] bounds=[];
+        if(_defaultMaterialPackage is null||_materialProgramLibrary is null&&_defaultMaterialPackage.Vertex.DisplacementBound is not >0)return bounds;
+        for(int i=0;i<scene.Materials.Length;i++)
+        {
+            var package=_materials[scene.Materials[i].Id].Program?.Package??_defaultMaterialPackage;
+            if(package.Vertex.DisplacementBound is not >0)continue;
+            if(bounds.Length==0)bounds=new float[scene.Materials.Length];
+            bounds[i]=package.Vertex.DisplacementBound.Value;
+        }
+        return bounds;
+    }
     private void ValidateMaterialPrograms(ForwardScene scene,RenderDirectionalShadow? pendingShadow=null)
     {
         if(scene.GpuGrassWindTick is not null&&(!IsDeferred||_usesMotion||_pipelinePaths!.ColorPipeline!.Deferred!.DefaultGeometry.Layout.ContentSha256!=RenderGBufferLayout.StandardHalf.ContentSha256||_pipelinePaths.ColorPipeline.Deferred.Layers.Count>0||HasGeneratedGeometry))throw new RenderContractException("GRASS_WIND_PIPELINE");

@@ -380,7 +380,7 @@ public sealed partial class ShaderGraphBuilder
             pId=Map(pId);nId=Map(nId);
             varyings=varyings.Select(v=>v.NodeId is {} id?v with{NodeId=Map(id)}:v).ToArray();
         }
-        var program=new ShaderProgram(entry,pId,retained,functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Vertex,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:declarations,capacity:Capacity,inputBudgetBytes:InputBudgetBytes,graphFunctions:graphFunctions.Values.ToArray(),vertexNormalNodeId:nId,numericChecks:NumericChecks,glslVertexSource:outputs.Source,glslVaryings:varyings,marksVertexUniforms:outputs.Source is null&&retained.Any(n=>n.Operation==ShaderOperation.Uniform));
+        var program=new ShaderProgram(entry,pId,retained,functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Vertex,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:declarations,capacity:Capacity,inputBudgetBytes:InputBudgetBytes,graphFunctions:graphFunctions.Values.ToArray(),vertexNormalNodeId:nId,numericChecks:NumericChecks,glslVertexSource:outputs.Source,glslVaryings:varyings,marksVertexUniforms:outputs.Source is null&&retained.Any(n=>n.Operation==ShaderOperation.Uniform),displacementBound:outputs.DisplacementBound);
         ShaderValidation.Program(program);frozen=true;return program;
     }
 

@@ -265,7 +265,8 @@ public sealed unsafe partial class ForwardRenderer
             bool late=UsesLateTransparentLayer&&IsLateMaterial(material)&&LateTransparentSelection.ObjectIds.Contains(instance.ObjectId);
             var geometry=!late&&_pipelinePaths!.ColorPipeline!.Deferred is {} d?(binding is null?d.DefaultGeometry:d.GeometryPrograms[binding.ProgramId]):null;
             var vertex=geometry?.Vertex??package?.Vertex;
-            if(vertex is not null&&!IsIdentityGeometryVertex(vertex))throw new RenderContractException("RENDER_GEOMETRY_IDENTITY_VERTEX_REQUIRED: "+material.Id);
+            if(vertex is not null&&!IsIdentityGeometryVertex(vertex))throw new RenderContractException("RENDER_GEOMETRY_IDENTITY_VERTEX_REQUIRED: "+material.Id,
+                vertex.HasGlslVertex?"A Compute-generated mesh already declares and validates its output bounds and requires an identity vertex stage. Use the GLSL vertex program on a CPU-built Forward mesh.":null);
             var fragment=geometry?.Fragment??package?.Fragment;
             if(fragment?.Parameters.Any(p=>p.Name is "worldTangent" or "worldBitangent")==true)throw new RenderContractException("RENDER_GEOMETRY_TANGENT_UNSUPPORTED: "+material.Id);
             var projections=new List<Matrix4x4>();
@@ -348,10 +349,10 @@ public sealed unsafe partial class ForwardRenderer
             foreach(var position in lightPositions)SquaredDistanceEnvelope(w,position);
         }
     }
-    private void PrepareGeometryInstances(ForwardFrameInput input,List<ForwardInstance> instances,HashSet<uint> used)
+    private void PrepareGeometryInstances(ForwardFrameInput input,List<ForwardInstance> instances,HashSet<uint> used,ReadOnlySpan<float> displacementBounds)
     {
         foreach(var instance in input.Scene.Instances)if(_geometryStreams.ContainsKey(input.Scene.Meshes[instance.MeshIndex].Id)
-            ||PreparedRenderWorld.IsVisible(input.Scene,instance))instances.Add(instance);
+            ||PreparedRenderWorld.IsVisible(input.Scene,instance,0,displacementBounds.IsEmpty?0:displacementBounds[instance.MaterialIndex]))instances.Add(instance);
         instances.Sort((a,b)=>{int c=a.MaterialIndex.CompareTo(b.MaterialIndex);if(c==0)c=a.MeshIndex.CompareTo(b.MeshIndex);return c==0?a.ObjectId.CompareTo(b.ObjectId):c;});
         _geometryVisibleCount=instances.Count;foreach(var instance in instances)used.Add(instance.ObjectId);
         foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);

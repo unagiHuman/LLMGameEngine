@@ -15,6 +15,7 @@ public sealed record ShaderGlslCost(int Nodes, ShaderGlslFunctionCost[] Function
 public sealed record GlslVertexOutputs(ShaderExpr<ShaderFloat3> Transformed,ShaderExpr<ShaderFloat3> ObjectNormal)
 {
     internal ShaderSourceSpan? Source { get; init; }
+    internal float? DisplacementBound { get; init; }
     internal (ShaderGlslVarying Declaration, ShaderValue? Value)[] Varyings { get; init; } = [];
 }
 
@@ -64,14 +65,21 @@ public sealed partial class ShaderGlslCompiler
     }
     /// <summary>Compile a mainImage entry to a numeric RGBA expression. Bind fragCoord explicitly.</summary>
     public ShaderExpr<ShaderFloat4> CompilePost(string source,string module="<glsl-post>") => Compile(source,module,true);
-    /// <summary>Compile a mesh vertex entry to local position and normal expressions.</summary>
-    public GlslVertexOutputs CompileVertex(string source,string module="<glsl-vertex>")
+    /// <summary>Compile a mesh vertex entry. Displacement bound is the maximum distance from the original position, in local mesh units.</summary>
+    public GlslVertexOutputs CompileVertex(string source,float displacementBound,string module="<glsl-vertex>")
     {
         diagnostics.Clear();LastCost=new(0,[],[]);int start=graph.NodeCount;
+        ValidateDisplacementBound(displacementBound,new(module,1,1));
         var unit=PrepareVertex(ShaderGlslSyntax.Parse(source,module,true));
         var lower=new Lower(graph,bindings,unit,diagnostics,false,ForceUnrollForTest);
-        try{return lower.RunVertex(module);}
+        try{return lower.RunVertex(module) with{DisplacementBound=displacementBound};}
         finally{LastCost=lower.Cost(graph.NodeCount-start);}
+    }
+    internal static void ValidateDisplacementBound(float bound,ShaderSourceSpan? source)
+    {
+        if(!float.IsFinite(bound)||bound<0)
+            throw ShaderErrors.Fail("SHADER_GLSL_VERTEX_DISPLACEMENT_BOUND",
+                "Declare a finite, nonnegative displacementBound in local mesh units.",source:source);
     }
     private ShaderExpr<ShaderFloat4> Compile(string source,string module,bool post,ShaderProgram? vertex=null)
     {

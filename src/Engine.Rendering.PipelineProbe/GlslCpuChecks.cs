@@ -14,7 +14,7 @@ internal static partial class Program
             ShaderProgram Vertex(string source)
             {
                 var g=new ShaderGraphBuilder();var compiler=GlslInputs.Vertex(g,g.Uniform<ShaderFloat>("clock"));
-                return g.BuildVertex(compiler.CompileVertex(source,"vertex.glsl"));
+                return g.BuildVertex(compiler.CompileVertex(source,3,"vertex.glsl"));
             }
             var vertex=Vertex("void main(){transformed=position+vec3(time,uv.x,0.0);objectNormal=normal;}");
             var unusedVertex=Vertex("void main(){}");
@@ -27,7 +27,7 @@ internal static partial class Program
                 v=>new ShaderComponentBindings([ShaderComponentValue.From("input",v)]),v=>new ShaderComponentBindings([ShaderComponentValue.From("output",v)]),
                 (g,v)=>g.Add(v,g.Constant(Vector3.Zero)));
             var componentInput=componentGraph.Input<ShaderFloat3>("componentInput");var componentValue=component.Compose(componentGraph,componentInput);
-            componentCompiler.Bind("offset",componentValue);var componentProgram=componentGraph.BuildVertex(componentCompiler.CompileVertex("void main(){transformed=offset;}"));
+            componentCompiler.Bind("offset",componentValue);var componentProgram=componentGraph.BuildVertex(componentCompiler.CompileVertex("void main(){transformed=offset;}",3));
             var componentReceipt=ShaderAuthoringInspection.InspectComponents(componentProgram).Single();
             Check("glsl-vertex-deferred-component",!componentProgram.Parameters.Any(p=>p.Name=="clock")&&componentReceipt.Inputs[0].NodeId==componentProgram.Nodes.Single(n=>n.Name=="componentInput").Id&&componentReceipt.Outputs[0].NodeId<componentProgram.Nodes.Length,"unused clock is removed while component receipts retain their node IDs");
             var vertexValue=ShaderEvaluator.EvaluateVertex(vertex,new Dictionary<string,Vector4>{{"clock",new(2,0,0,0)},{"position",new(1,2,3,0)},{"normal",new(0,1,0,0)},{"uv",new(.5f,0,0,0)}});

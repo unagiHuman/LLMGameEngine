@@ -11,14 +11,14 @@ internal static partial class Program
     private static ShaderProgram NumericVertex()
     {
         var g=new ShaderGraphBuilder();var c=GlslInputs.Vertex(g,g.Uniform<ShaderFloat>("clock"));
-        return g.BuildVertex(c.CompileVertex(VertexGlsl));
+        return g.BuildVertex(c.CompileVertex(VertexGlsl,2));
     }
     private static RenderColor VertexNumericComposition(RenderAuthoringComposer c,bool clipForm=false)
     {
         var scene=c.Forward("scene","world","view");var first=c.Resources.StorageBuffer("vertexPosition",new(8,1));var second=c.Resources.StorageBuffer("vertexNormal",first.Extent);
         var shader=new RenderShaderBuilder(RenderShaderKind.Compute);var g=shader.Graph;var uv=g.Input<ShaderFloat2>("uv");var x=g.Component(uv,0);
         var compiler=new ShaderGlslCompiler(g);compiler.Bind("position",g.Vector3(x,g.Multiply(x,g.Constant(2f)),g.Constant(.5f)));compiler.Bind("normal",g.Constant(Vector3.UnitY));compiler.Bind("uv",uv);compiler.Bind("time",g.Constant(.25f));
-        var result=compiler.CompileVertex(clipForm?"void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position+vec3(time,uv.x,0.0),1.0);objectNormal=normal+vec3(uv.x,0.0,time);}":VertexGlsl);var pair=shader.BuildComputePair("vertexNumerics",new("position",g.Compose(result.Transformed,g.Constant(1f))),new("normal",g.Compose(result.ObjectNormal,g.Constant(0f))));
+        var result=compiler.CompileVertex(clipForm?"void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position+vec3(time,uv.x,0.0),1.0);objectNormal=normal+vec3(uv.x,0.0,time);}":VertexGlsl,2);var pair=shader.BuildComputePair("vertexNumerics",new("position",g.Compose(result.Transformed,g.Constant(1f))),new("normal",g.Compose(result.ObjectNormal,g.Constant(0f))));
         c.ComputePair("vertexNumerics",pair,new("position",first),new("normal",second));
         var display=new RenderShaderBuilder();var d=display.Graph;var sample=d.Sample(display.Buffer("data",first,TextureFilter.Nearest),d.Input<ShaderFloat2>("uv"),d.Constant(0f));
         return c.Color("display",scene.Color,display.Build("vertexNumericsDisplay",d.Compose(VolumeFogShader.LinearRadiance(d,d.Abs(d.Rgb(sample))),d.Constant(1f))));
@@ -47,7 +47,7 @@ internal static partial class Program
             long acceptedRevision=session.Revision;
             foreach(string invalid in new[]{"void main(){gl_Position=vec4(position,1.0);}","void main(){transformed=modelMatrix*position;}","void main(){transformed=viewMatrix*position;}","void main(){transformed=normalMatrix*position;}","void main(){transformed=projectionMatrix*position;}","void main(){transformed=modelViewMatrix*position;}","uniform mat4 projectionMatrix;void main(){}","void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}"})
             {
-                var rejected=job.TryApply(session,acceptedRevision,scene,"world",settings,effects,c=>{var g=new ShaderGraphBuilder();var compiler=GlslInputs.Vertex(g,g.Constant(.25f));_=compiler.CompileVertex(invalid);return VertexNumericComposition(c);},RenderTargetProfile.WindowsLight);
+                var rejected=job.TryApply(session,acceptedRevision,scene,"world",settings,effects,c=>{var g=new ShaderGraphBuilder();var compiler=GlslInputs.Vertex(g,g.Constant(.25f));_=compiler.CompileVertex(invalid,0);return VertexNumericComposition(c);},RenderTargetProfile.WindowsLight);
                 if(rejected.Applied||!rejected.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_VERTEX_POSITION_FORM")||session.Revision!=acceptedRevision||!pos.SequenceEqual(session.ReadPipelineTensor("user-buffer-vertexPosition")))throw new Exception("invalid vertex form did not retain accepted GPU program");
             }
             using(var stream=File.Create(Path.Combine(output,"numeric.json")))using(var writer=new Utf8JsonWriter(stream))
@@ -58,7 +58,7 @@ internal static partial class Program
                 writer.WriteStartArray("normal");foreach(float value in nor)writer.WriteNumberValue(value);writer.WriteEndArray();writer.WriteEndObject();
             }
             var vertexGraph=new ShaderGraphBuilder();var vertexCompiler=GlslInputs.Vertex(vertexGraph,vertexGraph.Uniform<ShaderFloat>("clock"));
-            var vertex=vertexGraph.BuildVertex(vertexCompiler.CompileVertex("void main(){transformed=position+vec3(time,0.0,0.0);objectNormal=normal;}"));
+            var vertex=vertexGraph.BuildVertex(vertexCompiler.CompileVertex("void main(){transformed=position+vec3(time,0.0,0.0);objectNormal=normal;}",.5f));
             var sun=RenderLight.Directional("sun",Vector3.Normalize(new Vector3(1,0,1)),Vector3.UnitX,2,true);var fill=RenderLight.Directional("fill",Vector3.UnitZ,Vector3.UnitY,1.5f);var lighting=new RenderLighting([sun,fill]);
             var angledProjection=new Matrix4x4(.5f,0,-.25f,0,0,1,0,0,-.5f,0,-.25f,0,0,0,.75f,1);
             RenderShaderDefinition? receiver=null;MaterialProgramBinding? caster=null,reference=null;RenderDirectionalShadow? map=null;
@@ -78,7 +78,7 @@ internal static partial class Program
             if(!applied.Applied)throw new Exception("shadow apply: "+applied.Code);
             var moved=session.Capture(displacedScene.ToForwardFrameInput()).ColorRgba;var movedDepth=session.ReadDirectionalShadow("sunMap");
             long materialRevision=session.Revision;
-            var materialRejected=job.TryApply(session,materialRevision,displacedScene,"world",settings,effects,c=>{var badGraph=new ShaderGraphBuilder();var badCompiler=GlslInputs.Vertex(badGraph,badGraph.Constant(0f));_=badCompiler.CompileVertex("void main(){gl_Position=vec4(position,1.0);}");return c.Forward("scene","world","view").Color;},RenderTargetProfile.WindowsLight);
+            var materialRejected=job.TryApply(session,materialRevision,displacedScene,"world",settings,effects,c=>{var badGraph=new ShaderGraphBuilder();var badCompiler=GlslInputs.Vertex(badGraph,badGraph.Constant(0f));_=badCompiler.CompileVertex("void main(){gl_Position=vec4(position,1.0);}",0);return c.Forward("scene","world","view").Color;},RenderTargetProfile.WindowsLight);
             if(materialRejected.Applied||!materialRejected.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_VERTEX_POSITION_FORM")||session.Revision!=materialRevision||!session.Capture(displacedScene.ToForwardFrameInput()).ColorRgba.SequenceEqual(moved)||!session.ReadDirectionalShadow("sunMap").SequenceEqual(movedDepth))throw new Exception("invalid vertex material did not retain its accepted image and shadow");
             var fixedImage=session.Capture(Frame(false).ToForwardFrameInput()).ColorRgba;var fixedDepth=session.ReadDirectionalShadow("sunMap");
             var unshadowed=session.Capture(Frame(true,false).ToForwardFrameInput()).ColorRgba;
