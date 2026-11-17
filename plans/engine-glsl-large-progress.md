@@ -27,3 +27,8 @@ B-2 の実体コピーは DeviceBudget で通常 Cook 成功。固定 uniform �
 4,096 node 超の生成に限り、Fold と直線区間が一定の大きさ以下なら分割関数のインラインを許可し、それ以外では固定 O2 compiler を守る従来の noinline を保持する。これは生成方式の選択であり、受理上限・予算・既定・IR・有限値の検査と frame 拒否は変えない。小さい program を含む95 program の source は旧版と byte 一致。長い直線の4,909 node fixture は従来生成を保ち O2 Cook が成功した。
 
 同じ B-2 GLSL と固定 uniform の1080pは V0 と全 byte 一致、user-post 平均4,798.598→585.905 ms（約8.19倍高速、51 frame）、p95 600.960 ms。第2回の非有限条件は従来どおり frame 拒否。CoreCLR／NativeAOT の合成 GLSL GPU 検査は各17条件成功し、shader／rendering authoring、既定 skeleton・tidal・coastal-water 22枚を確認した。同一 GPU の WebGL2 は平均9.444 msで、目標の2倍以内には未達。Nsight の counter 権限不足により register・spill・occupancy は未取得。V5 の局所集約試作は非有限拒否が一致せず採用していない。条件・失敗原本・画像・統合と公開の結果は共通 root の `artifacts/engine-glsl-large/report.md` に残す。画質・全 Target・長期速度は未受理。
+## 第6回：RenderShaderBuilder の最終出力検査（作業中）
+
+`RenderShaderBuilder` の opt-in overload と診断を追加し、G-buffer lighting の非対応入口は `SHADER_NUMERIC_CHECKS_SCOPE` で拒否した。PerNode の95 source・4 IR・B-2 保存5 file、B-3 の旧 SDK／変更後 DLL の DPV は byte 一致。CoreCLR／NativeAOT の実 GPU 対象 fixture と authoring 本体検査、catalog 32,725 byte を確認した。B-3 の実測・画像差、entry 一覧と失敗原本は共通 root の `artifacts/engine-glsl-large/report.md` 第6回に記録。
+
+出力先の追加指示に従い、既存検査を維持して候補 SDK を作業 worktree 内に export し、SDK_BINARY_FULL_VERIFICATION に成功した。今回の FinalOutput IR と DPV は旧 reader がともに拒否。正式 GPU wrapper は shader authoring 両 Runtime 各108条件・rendering authoring 各186条件で成功。skeleton、tidal、coastal-water 22枚は既存基準と一致。統合・push・公開・公開ゲーム確認は未実施。WebGL 2倍目標は同一時刻固定の比較では未判定。

@@ -68,7 +68,7 @@ public sealed class AuthorShaderComposition
         try { renderer.ValidatePipelineFiniteOutputs(validator); }
         catch(RenderContractException error) when(postPerNode && error.Code.StartsWith("PIPELINE_NONFINITE_RESULT",StringComparison.Ordinal))
         {
-            throw new RenderContractException(error.Code, error.Message + " If the post output is GLSL, ShaderNumericChecks.FinalOutput checks only its final value; use PerNode to locate intermediate NaN.");
+            throw new RenderContractException(error.Code, error.Message + " If the post output is GLSL, new ShaderGraphBuilder(capacity, ShaderNumericChecks.FinalOutput) or new RenderShaderBuilder(kind, capacity, ShaderNumericChecks.FinalOutput) checks only its final value; use PerNode to locate intermediate NaN.");
         }
         validated = true;
     }

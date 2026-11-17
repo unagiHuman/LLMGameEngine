@@ -149,3 +149,5 @@ AGENTS.md から原文の段落を移動。日付の新しい順（同日は元�
 
 2026-11-17：[大きな GLSL](../engine-glsl-large-progress.md) の容量・内訳診断、コスト読取、検索と Fold raymarch 作例を追加。検証・公開の詳細は共通 root の `artifacts/engine-glsl-large/report.md` を参照。複数 accumulator と実関数化は対象外。
 
+
+2026-11-17：[大きな GLSL 第6回](../engine-glsl-large-progress.md#第6回rendershaderbuilder-の最終出力検査作業中)。RenderShaderBuilder の明示選択と G-buffer の範囲拒否を追加。既定互換・両 Runtime の主要 GPU 確認は成功、SDK 出力先の指示と既存検査が衝突し、正式回帰・統合・公開は未実施。
