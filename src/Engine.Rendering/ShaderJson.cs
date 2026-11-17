@@ -51,6 +51,7 @@ internal static class ShaderJson
         if(program.UsesComputeConstantProofs)writer.WriteString("computeConstantProofs","FiniteLiterals");
         if(program.UsesOutlinedComputeNativeFunctions){writer.WriteStartArray("outlinedComputeNativeFunctions");foreach(string name in program.OutlinedComputeNativeFunctions)writer.WriteStringValue(name);writer.WriteEndArray();}
         writer.WriteString("entryPoint", program.EntryPoint); writer.WriteNumber("outputNodeId", program.OutputNodeId);
+        if(program.VertexNormalNodeId is {} vertexNormal)writer.WriteNumber("vertexNormalNodeId",vertexNormal);
         if(program.SurfaceOutputs is {} s)
         {writer.WriteStartObject("surfaceOutputs");writer.WriteNumber("baseColor",s.BaseColor);writer.WriteNumber("metallic",s.Metallic);writer.WriteNumber("roughness",s.Roughness);writer.WriteNumber("emission",s.Emission);writer.WriteNumber("normal",s.Normal);if(s.LightingRadiance is {} light)writer.WriteNumber("lightingRadiance",light);if(s.Temporal is {} temporal){writer.WriteStartObject("temporal");writer.WriteNumber("previousWorldPosition",temporal.PreviousWorldPosition);writer.WriteNumber("valid",temporal.Valid);writer.WriteNumber("identity",temporal.Identity);writer.WriteNumber("reactive",temporal.Reactive);writer.WriteEndObject();}writer.WriteEndObject();}
         if(program.ComputePairOutputs is {} pair)WriteComputePair(writer,pair);
@@ -168,6 +169,7 @@ internal static class ShaderJson
             else if(schema is 24 or 25 or 27 or 28 or 29 or 30 or 31 or 32 or 33 or 36)
             {
                 var keys=new List<string>{"schemaVersion","stage","entryPoint","outputNodeId","nodes","nativeFunctions"};
+                if(root.TryGetProperty("vertexNormalNodeId",out _))keys.Add("vertexNormalNodeId");
                 if(schema==28||schema is 29 or 30 or 31 or 32 or 33 or 36&&root.TryGetProperty("outlinedComputeNativeFunctions",out _))
                 {
                     keys.Add("outlinedComputeNativeFunctions");var names=root.GetProperty("outlinedComputeNativeFunctions");Array(names,1,capacity==ShaderCapacity.DeviceBudget?int.MaxValue:ShaderGraphBuilder.MaximumNativeFunctions);
@@ -219,8 +221,9 @@ internal static class ShaderJson
             else if(schema is 5 or 7 or 8 or 13 || schema==15&&stageText=="fragment")Keys(root,"schemaVersion","stage","entryPoint","outputNodeId","surfaceOutputs","resources","nodes","nativeFunctions");
             else if(schema is 4 or 5)Keys(root,"schemaVersion","stage","entryPoint","outputNodeId","surfaceOutputs","nodes","nativeFunctions");
             else if (schema is 3 or 6 or 10 or 11 or 12 or 14 or 15 or 16 or 17 or 18 || schema==9&&root.TryGetProperty("resources",out _)) Keys(root, "schemaVersion", "stage", "entryPoint", "outputNodeId", "resources", "nodes", "nativeFunctions");
+            else if(schema==2&&root.TryGetProperty("vertexNormalNodeId",out _))Keys(root,"schemaVersion","stage","entryPoint","outputNodeId","vertexNormalNodeId","nodes","nativeFunctions");
             else Keys(root, "schemaVersion", "stage", "entryPoint", "outputNodeId", "nodes", "nativeFunctions");
-            ShaderStage stage=stageText switch{"compute" when schema is 1 or 3 or 6 or 9 or 10 or 11 or 12 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30 or 31 or 32 or 33 or 36=>ShaderStage.Compute,"vertex" when schema==2=>ShaderStage.Vertex,"fragment" when schema is 2 or 4 or 5 or 7 or 8 or 13 or 15 or 22 or 26 or 32 or 33 or 36=>ShaderStage.Fragment,_=>throw ShaderErrors.Fail("SHADER_STAGE_UNSUPPORTED","Shader stage and schema version disagree.")};
+            ShaderStage stage=stageText switch{"compute" when schema is 1 or 3 or 6 or 9 or 10 or 11 or 12 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30 or 31 or 32 or 33 or 36=>ShaderStage.Compute,"vertex" when schema is 2 or 32 or 36=>ShaderStage.Vertex,"fragment" when schema is 2 or 4 or 5 or 7 or 8 or 13 or 15 or 22 or 26 or 32 or 33 or 36=>ShaderStage.Fragment,_=>throw ShaderErrors.Fail("SHADER_STAGE_UNSUPPORTED","Shader stage and schema version disagree.")};
             string entry = String(root, "entryPoint");
             // Validate before copying the entry into per-node provenance. A bounded JSON file must not amplify an oversized name by node count.
             if (!ShaderTypes.Identifier(entry)) throw ShaderErrors.Fail("SHADER_IDENTIFIER", "The entry point must be a bounded nonreserved ASCII identifier.", actual: entry.Length > 64 ? "length:" + entry.Length : entry);
@@ -287,7 +290,7 @@ internal static class ShaderJson
                 {var item=p.GetProperty(name);Keys(item,"name","nodeId");return new(String(item,"name"),item.GetProperty("nodeId").GetInt32());}
                 pair=new(Output("first"),Output("second"));
             }
-            var result = new ShaderProgram(entry, root.GetProperty("outputNodeId").GetInt32(), nodes, functions.OrderBy(function => function.Name, StringComparer.Ordinal).ToArray(),stage,resources.ToArray(),surface,pair,usesOutlinedComputeValidation:outlined,usesComputeConstantProofs:constantProofs,outlinedComputeNativeFunctions:outlinedNative,capacity:capacity,inputBudgetBytes:inputBudgetBytes,usesDeviceMaterialAbi:deviceMaterialAbi,graphFunctions:graphFunctions);
+            var result = new ShaderProgram(entry, root.GetProperty("outputNodeId").GetInt32(), nodes, functions.OrderBy(function => function.Name, StringComparer.Ordinal).ToArray(),stage,resources.ToArray(),surface,pair,usesOutlinedComputeValidation:outlined,usesComputeConstantProofs:constantProofs,outlinedComputeNativeFunctions:outlinedNative,capacity:capacity,inputBudgetBytes:inputBudgetBytes,usesDeviceMaterialAbi:deviceMaterialAbi,graphFunctions:graphFunctions,vertexNormalNodeId:root.TryGetProperty("vertexNormalNodeId",out var vertexNormal)?vertexNormal.GetInt32():null);
             ShaderValidation.Program(result);
             if((schema==36)!=result.UsesTranscendentalExpressions)throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Typed transcendental operations require schema36.");
             if(schema!=36&&(schema==33)!=RenderViewShader.RequiresDepthBounds(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Depth bounds require schema33.");

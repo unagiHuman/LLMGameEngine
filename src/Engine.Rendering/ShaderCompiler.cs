@@ -276,10 +276,11 @@ public static class ShaderCompiler
                     lines.Add($"{(outlineLarge?"[noinline] ":"")}{valueType} _engineWhenCheck({valueType} v) {{ if(!all((asuint(v)&2139095040)!=2139095040)) {{ _engineWhenInvalid=true; return {valueType}(0); }} return v; }}");
                 }
             }
+            if(program.VertexNormalNodeId is not null)lines.Add("struct _engineVertexResult { float4 position; float3 normal; };");
             if(surface)lines.Add("struct _engineSurface { float4 baseColor; float metallic; float roughness; float3 emission; float3 normal; "+(program.SurfaceOutputs!.LightingRadiance is not null?"float3 lightingRadiance; ":"")+(program.SurfaceOutputs.Temporal is not null?"float3 previousWorldPosition; bool temporalValid; float temporalIdentity; float temporalReactive; ":"")+"};");
             if(paired)lines.Add("struct _engineComputePair { float4 first; float4 second; };");
             int entryLine=lines.Count;
-            lines.Add($"{(surface?"_engineSurface":paired?"_engineComputePair":"float4")} {program.EntryPoint}({string.Join(", ", program.Parameters.Select(parameter => ShaderTypes.Slang(parameter.Type) + " " + parameter.Name))})");
+            lines.Add($"{(surface?"_engineSurface":paired?"_engineComputePair":program.VertexNormalNodeId is not null?"_engineVertexResult":"float4")} {program.EntryPoint}({string.Join(", ", program.Parameters.Select(parameter => ShaderTypes.Slang(parameter.Type) + " " + parameter.Name))})");
             lines.Add("{");
             if (graphLocalCheck) lines.Add("    _engineGraphInvalid=false;");
             var projectedDepthArguments=program.NodeData.ToArray().Where(n=>n.Operation==ShaderOperation.ViewProjectedViewDepth).Select(n=>n.Arguments[0]).ToHashSet();
@@ -421,6 +422,7 @@ public static class ShaderCompiler
                 EmitRange(0,shaderNodes.Length,coordinateGroups);
             }
             if(program.SurfaceOutputs is {} outputs){string resultName=MaterialShaderAuthoring.IsBound(program)||bindingAbi is MaterialShaderAuthoring.BoundSurfaceBindingAbi or MaterialShaderAuthoring.ResourceSurfaceBindingAbi or MaterialShaderAuthoring.ShadowSurfaceBindingAbi or MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi or MaterialShaderAuthoring.FieldSurfaceBindingAbi or MaterialShaderAuthoring.MaskedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi?"_engineSurfaceResult":"result";lines.Add($"    _engineSurface {resultName}; {resultName}.baseColor=_engineN{outputs.BaseColor};{resultName}.metallic=_engineN{outputs.Metallic};{resultName}.roughness=_engineN{outputs.Roughness};{resultName}.emission=_engineN{outputs.Emission};{resultName}.normal=_engineN{outputs.Normal};"+(outputs.LightingRadiance is {} light?$"{resultName}.lightingRadiance=_engineN{light};":"")+(outputs.Temporal is {} t?$"{resultName}.previousWorldPosition=_engineN{t.PreviousWorldPosition};{resultName}.temporalValid=_engineN{t.Valid};{resultName}.temporalIdentity=_engineN{t.Identity};{resultName}.temporalReactive=_engineN{t.Reactive};":"")+$"return {resultName};");}
+            else if(program.VertexNormalNodeId is {} vertexNormal)lines.Add($"    _engineVertexResult result; result.position=_engineN{program.OutputNodeId};result.normal=_engineN{vertexNormal};return result;");
             else if(program.ComputePairOutputs is {} pair)lines.Add($"    _engineComputePair _engineComputePairResult; _engineComputePairResult.first="+(structuredControl?$"(_engineWhenInvalid?float4(asfloat(2143289344)):_engineN{pair.First.NodeId})":$"_engineN{pair.First.NodeId}")+";_engineComputePairResult.second="+(structuredControl?$"(_engineWhenInvalid?float4(asfloat(2143289344)):_engineN{pair.Second.NodeId})":$"_engineN{pair.Second.NodeId}")+";return _engineComputePairResult;");
             else if(finalOnly)lines.Add($"    return all((asuint(_engineN{program.OutputNodeId})&2139095040)!=2139095040)?_engineN{program.OutputNodeId}:float4(asfloat(2143289344));");
             else lines.Add(structuredControl?$"    return {(graphLocalCheck ? "(_engineWhenInvalid||_engineGraphInvalid)" : "_engineWhenInvalid")}?float4(asfloat(2143289344)):_engineN{program.OutputNodeId};":graphLocalCheck?$"    return _engineGraphInvalid?float4(asfloat(2143289344)):_engineN{program.OutputNodeId};":$"    return _engineN{program.OutputNodeId};");
@@ -507,7 +509,7 @@ internal static class ShaderValidation
     internal static void Program(ShaderProgram program)
     {
         if(program.UsesOutlinedComputeValidation&&program.Stage!=ShaderStage.Compute)throw ShaderErrors.Fail("SHADER_COMPUTE_VALIDATION_STAGE","Outlined Compute validation requires the Compute stage.",actual:program.Stage.ToString());
-        if((program.UsesNumericComponents||program.UsesExtendedNumericExpressions||program.UsesFunctionNumericComponents||program.UsesFunctionExtendedNumericExpressions||program.UsesTranscendentalExpressions)&&program.Stage is not(ShaderStage.Compute or ShaderStage.Fragment))throw ShaderErrors.Fail("SHADER_NUMERIC_STAGE","Typed numerical expressions require Compute or Fragment.",actual:program.Stage.ToString());
+        if((program.UsesNumericComponents||program.UsesExtendedNumericExpressions||program.UsesFunctionNumericComponents||program.UsesFunctionExtendedNumericExpressions||program.UsesTranscendentalExpressions)&&program.Stage is not(ShaderStage.Compute or ShaderStage.Fragment or ShaderStage.Vertex))throw ShaderErrors.Fail("SHADER_NUMERIC_STAGE","Typed numerical expressions require Compute, Fragment or Vertex.",actual:program.Stage.ToString());
         if((program.UsesFoldRanges||program.UsesFunctionFoldRanges)&&program.Stage!=ShaderStage.Compute)throw ShaderErrors.Fail("SHADER_FOLD_STAGE","Fold requires Compute.",actual:program.Stage.ToString());
         if(program.UsesFunctionConditionalRegions&&program.Stage!=ShaderStage.Compute)throw ShaderErrors.Fail("SHADER_CONDITIONAL_STAGE","Scoped conditionals require Compute.",actual:program.Stage.ToString());
         bool gbuffer=RenderGBufferSampling.RequiresGBuffer(program);
@@ -582,6 +584,7 @@ internal static class ShaderValidation
                     || previous[output.NodeId].Semantic != ShaderSemantic.None)
                     throw ShaderErrors.Fail("SHADER_COMPUTE_PAIR_OUTPUT", "Paired roots require existing Float4/None nodes.", actual: output.Name);
         }
+        if(program.VertexNormalNodeId is {} normal && (program.Stage!=ShaderStage.Vertex || normal<0 || normal>=previous.Count || previous[normal].Type!=ShaderValueType.Float3 || previous[normal].Semantic!=ShaderSemantic.None))throw ShaderErrors.Fail("SHADER_VERTEX_NORMAL_OUTPUT","Vertex normal requires a local Float3/None node.");
         if(program.SurfaceOutputs is {} s)
         {
             if(program.Stage!=ShaderStage.Fragment||program.OutputNodeId!=s.BaseColor)throw ShaderErrors.Fail("SHADER_SURFACE_STAGE","Opaque Surface outputs require Fragment, no sampled resources, and BaseColor as the primary node.");

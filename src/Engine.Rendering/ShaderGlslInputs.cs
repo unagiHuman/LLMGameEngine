@@ -5,6 +5,15 @@ namespace Engine.Rendering;
 /// <summary>Explicit, neutral GLSL input bundles. Values and resources must belong to the supplied graph.</summary>
 public static class GlslInputs
 {
+    /// <summary>Bind local mesh attributes on demand and the caller's material clock.</summary>
+    public static ShaderGlslCompiler Vertex(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat> time)
+    {
+        ArgumentNullException.ThrowIfNull(graph);var compiler=new ShaderGlslCompiler(graph);
+        compiler.BindDeferred("position",()=>graph.ReuseInput<ShaderFloat3>("position",ShaderSemantic.None));
+        compiler.BindDeferred("normal",()=>graph.ReuseInput<ShaderFloat3>("normal",ShaderSemantic.None));
+        compiler.BindDeferred("uv",()=>graph.ReuseInput<ShaderFloat2>("uv",ShaderSemantic.None));
+        compiler.Bind("time",time);return compiler;
+    }
     /// <summary>Bind the skeleton's runtime clock, output size and SceneColor on demand.
     /// Unused inputs are not declared in the resulting program.</summary>
     public static ShaderGlslCompiler Post(ShaderGraphBuilder graph)

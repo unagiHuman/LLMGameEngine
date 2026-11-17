@@ -331,6 +331,20 @@ public sealed partial class ShaderGraphBuilder
         ShaderValidation.Program(program); frozen = true; return program;
     }
 
+    /// <summary>Build local-space mesh position and normal outputs.</summary>
+    public ShaderProgram BuildVertex(GlslVertexOutputs outputs)
+    {
+        ArgumentNullException.ThrowIfNull(outputs);
+        var position=Compose(outputs.Transformed,Constant(1f));
+        Mutable();RequireClosedConditionalConstruction();RequireClosedFoldConstruction();RequireComponentStage(ShaderStage.Vertex);
+        RequireNumericScope("Vertex");
+        const string entry="engineVertex";
+        if(symbols.Contains(entry))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","The entry point conflicts with a parameter or native function.");
+        var p=Own(position);var n=Own(outputs.ObjectNormal);
+        var program=new ShaderProgram(entry,p.Id,nodes.ToArray(),functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Vertex,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,graphFunctions:graphFunctions.Values.ToArray(),vertexNormalNodeId:n.Id);
+        ShaderValidation.Program(program);frozen=true;return program;
+    }
+
     public ShaderProgram BuildSurface(string entry,ShaderMaterialSurface surface)
         =>BuildSurface(entry,surface,false);
     /// <summary>新Material ABIを明示選択する。DeviceBudgetの入力予算と実device検査が必要。</summary>

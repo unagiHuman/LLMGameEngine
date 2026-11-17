@@ -11,6 +11,15 @@ internal static partial class Program
         try
         {
             GraphFunctionCpuChecks();
+            ShaderProgram Vertex(string source)
+            {
+                var g=new ShaderGraphBuilder();var compiler=GlslInputs.Vertex(g,g.Uniform<ShaderFloat>("clock"));
+                return g.BuildVertex(compiler.CompileVertex(source,"vertex.glsl"));
+            }
+            var vertex=Vertex("void main(){transformed=position+vec3(time,uv.x,0.0);objectNormal=normal;}");
+            var vertexValue=ShaderEvaluator.EvaluateVertex(vertex,new Dictionary<string,Vector4>{{"clock",new(2,0,0,0)},{"position",new(1,2,3,0)},{"normal",new(0,1,0,0)},{"uv",new(.5f,0,0,0)}});
+            Check("glsl-vertex-cpu",vertexValue.Position==new Vector3(3,2.5f,3)&&vertexValue.Normal==Vector3.UnitY,"position and normal outputs");
+            Check("glsl-vertex-ir",ShaderProgram.ParseJson(vertex.CanonicalJson).IrSha256==vertex.IrSha256&&ShaderCompiler.Generate(vertex,bindingAbi:MaterialShaderAuthoring.SurfaceBindingAbi).Success,"vertex output roundtrip and generation");
             ShaderProgram Material(string source,out ShaderGlslCompiler compiler)
             {
                 var graph=new ShaderGraphBuilder();compiler=new(graph);compiler.Bind("vUv",graph.Input<ShaderFloat2>("uv"));
