@@ -1,5 +1,11 @@
 # 大きな GLSL shader の診断と作例
 
+## 第5回：最終出力の数値検査
+
+`ShaderNumericChecks.PerNode` は既定のままとし、GLSL の単一出力に限って `FinalOutput` を明示選択できる。途中の非有限値は最終値に届かなければ検出しない。uniform Binding、最終値の frame 拒否と候補失敗時の旧版保持は維持する。既定 IR・canonical JSON を変えず、明示選択は schema 38 の envelope に保存する。旧 reader は新形式を拒否する。有限な演算の結合差を抑えるため、選択時の数値 node に `precise` を付ける。
+
+Windows の CoreCLR／NativeAOT 各26条件で最終 NaN・範囲外の拒否と旧版保持、保存復元、未使用非有限値、texture／View の代表経路を確認。PerNode の95 source と wrapper 全文、代表4 IR は一致。4,096 node 超の直線 fixture と B-2 は分割なしの O2 Cook が成功し、catalog は32,725 byte。B-2 の固定撮影条件では 30 秒・1,790 frame の user-post が平均8.618／p95 9.251 ms。第4回画像とは882画素・最大6/255の差がある。第2回 uniform の WebGL 比較、失敗原本・回帰・統合・公開結果は共通 root の `artifacts/engine-glsl-large/report.md` を参照する。画質、他 GPU、長時間の性能は受理していない。
+
 2026-11-17。大きな post GLSL に対して、Standard の node 上限と DeviceBudget の入力 byte を診断し、`ShaderGlslCompiler.LastCost` と `SHADER_GLSL_COST` で関数・ループの lowering コストを確認できるようにした。関数の数値は呼び先を含む。失敗した candidate は破棄する。検索語と DeviceBudget を使う 96 回 raymarch 作例を追加した。
 
 単一 accumulator の既存 FoldRange を保持し、複数 accumulator と GLSL 実関数化は今回実装しない。入力予算・node 上限・保存形式は変更していない。Fold の CPU evaluator は公開動作を従来の拒否に保ち、比較用の内部入口に分けた。

@@ -68,7 +68,7 @@ Unityのプロフェッショナル
 - Three.js の知識からの探索：34 行・検索・実 GPU 代表 3 例と既定ゲームの NativeAOT Release を確認。統合・公開結果は専用報告参照。[進捗](plans/engine-threejs-map-progress.md)。
 
 - GLSL入口：型付きGraph変換、GPU数値・5例の1080p画像、標準Post入力、候補SDKの同一PID更新・NativeAOT配布と指定検査を確認。統合・公開は進行中。[進捗](plans/engine-glsl-entry-progress.md)。
-- Build／SDK：大きな GLSL の4,096 node超の生成を改善し、B-2 の1080p user-post は平均4,799→586 ms。画像・非有限拒否と主要検査を確認、WebGL の2倍以内・画質・長期速度は未受理。統合・公開結果は[進捗](plans/engine-glsl-large-progress.md)と専用報告を参照。作者 Shader のGPU2未対応、固定 .NET audit 失敗を保持。[従来進捗](plans/engine-author-shader-release-progress.md)／[履歴](plans/history/build-sdk.md)。
+- Build／SDK：大きな GLSL に最終出力のみを検査する明示選択を追加。B-2 の1080p user-post は平均8.618／p95 9.251 ms、既定の生成・IR と両 Runtime の拒否・保持を確認。画像は旧版と882画素差、画質・長期速度は未受理。統合・公開結果は[進捗](plans/engine-glsl-large-progress.md)と専用報告を参照。作者 Shader のGPU2未対応、固定 .NET audit 失敗を保持。[従来進捗](plans/engine-author-shader-release-progress.md)／[履歴](plans/history/build-sdk.md)。
 
 - 開発 Reload：区切り1は主要経路を受入。[段3短縮](plans/engine-dev-hot-reload-progress.md#2026-11-14区切り3の追加確認と残課題)は並行準備・入力移送、表示設定、限定 host logic・managed package と NativeAOT lock を代表確認。停止0.269〜0.310秒、全体12.744〜13.274秒で時間目標と host 残部は未達。
 
