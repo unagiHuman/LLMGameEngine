@@ -19,7 +19,7 @@ public sealed record RenderingAuthoringTargetState(string Target, string Backend
 public static class RenderingAuthoringCatalog
 {
     public const int SchemaVersion = 1;
-    public const string ApiVersion = "render-authoring-v95";
+    public const string ApiVersion = "render-authoring-v96";
     public const int ColorPlanSchemaVersion = 36;
 
     private static readonly RenderingAuthoringContract[] contracts =
@@ -60,7 +60,7 @@ public static class RenderingAuthoringCatalog
             "var field=RenderFieldBinding.BindCurrent(b,layout,current); var rho=field.Sample(\"state\",point).Read<ShaderFloat>(\"density\");",
             "CPU authoring declaration lowers to existing resources and Shader IR; backend extent and owner checks remain explicit."),
         new("shader.numeric", "authoring", "implemented-limited",
-            "Typed numeric vector construction, component selection, elementary math and Boolean composition.",
+            "Typed numeric vector construction, component selection, math and Boolean composition.",
             ["ShaderGraphBuilder.Vector2/Vector3/Vector4", "ShaderGraphBuilder.Component/Components", "ShaderGraphBuilder.Abs/Floor/Frac/Clamp/Smoothstep", "ShaderGraphBuilder.Equal/Not/And/Or"],
             ["same-owner numeric None expressions", "explicit source spans"], ["typed numeric expressions"],
             ["Compute", "Fragment"], [], ["typed-numeric-expressions-v1"],
@@ -70,7 +70,7 @@ public static class RenderingAuthoringCatalog
             "var f=g.Smoothstep(g.Constant(0f),g.Constant(1f),g.Abs(x));",
             "Existing Less/Select/FoldRange/ShaderComponent remain available; reuse returned expressions explicitly."),
         new("diagnostics.render-foundation", "development", "implemented-limited",
-            "Native-expression preflight, CPU logical resource budget accounting and bounded completed geometry guard provenance.",
+            "Native-expression preflight, CPU logical resource budgets and bounded completed geometry guard provenance.",
             ["ShaderAuthoringInspection", "ColorPipelinePlan.InspectResourceBudget", "ForwardRenderer.InspectGeometryFailure", "RenderGeometryGuardReceipt.Decode", "RenderGeometryFailureDiagnostic.ToAuthoringDiagnostic"],
             ["Shader program or Native declaration", "render extent", "completed sixteen-byte GPU receipt"],
             ["used/limit breakdown", "producer navigation", "stream-wide failure reason union"], [], [], [],
@@ -78,7 +78,7 @@ public static class RenderingAuthoringCatalog
             ["total driver GPU residency", "automatic image readback", "proven failing intermediate node", "reason details from legacy guard products"],
             ["spec/render-foundation-api-v1.md"],
             "var budget=plan.InspectResourceBudget(1920,1080); var failure=renderer.InspectGeometryFailure();",
-            "Guard details require the updated fixed Vulkan guard product; legacy products remain accepted with unspecified reasons."),
+            "Guard details require updated fixed Vulkan guards; legacy products remain accepted with unspecified reasons."),
         new("resource.image", "authoring", "implemented-limited",
             "Float Images.",
             ["ColorPipelineBuilder.Image", "ColorSampleBinding.Image", "RenderImageFormat", "RenderResourceLifetime", "ColorPipelineBuilder.UseResourceProfile", "ColorPipelinePlan.InspectImages", "ForwardRenderer.ReadPipelineImage", "ForwardRenderer.InspectTransientBufferReuse"],
@@ -122,7 +122,7 @@ public static class RenderingAuthoringCatalog
         new("shader.typed-expression", "declaration", "implemented-limited",
             "Typed Shader IR and GLSL subset.",
             ["ShaderGlslCompiler.Bind/BindResource/CompileMaterial/CompilePost", "GlslInputs.Material/Post", "GlslOutputs.Material/Color", "ShaderExpressionCompiler.Bind/BindResource/Compile", "ShaderGraphBuilder", "ShaderGraphBuilder.EnsureNative/OutlineComputeNativeFunctions", "ShaderExpr<T>", "ShaderProgram", "ShaderComponent<TInput,TOutput>/ShaderComponentContract", "ShaderGraphBuilder.InspectComponents/ShaderAuthoringInspection.InspectCost", "ShaderAuthoringInspection.InspectComponents/ShaderProgram.HasComponentAuthoringMetadata", "RenderAuthoringBuildResult.ShaderInspections", "ShaderGraphBuilder.When", "ShaderGraphBuilder.FoldRange", "ShaderGraphBuilder.ReuseComputeConstantProofs", "RenderViewShader.ProjectWithDepth", "RenderViewShader.DepthBounds", "ScreenSpaceRayDepthInterval", "ShaderViewDepthProjection", "ShaderGraphBuilder.Components", "ShaderGraphBuilder.Component"],
-            ["ShaderFloat/Float2/Float3/Float4/Bool", "ShaderSemantic", "ShaderSourceSpan"], ["ShaderProgram"],
+            ["ShaderFloat/Float2/Float3/Float4/Bool", "ShaderSemantic", "ShaderSourceSpan", "ShaderNumericChecks.FinalOutput"], ["ShaderProgram"],
             ["Compute", "Vertex", "Fragment"], ["texture2D", "textureCube", "sceneLights", "directionalShadow2D", "directionalShadowCascades2D", "colorBuffer", "storageBuffer", "depth2D", "normal2D", "roughness2D"], [],
             [new("nodes",ShaderGraphBuilder.MaximumNodes,"nodes"),new("parameters",ShaderGraphBuilder.MaximumParameters,"entries"),
              new("nativeFunctions",ShaderGraphBuilder.MaximumNativeFunctions,"entries"),new("sampledResources",ShaderGraphBuilder.MaximumResources,"entries")],

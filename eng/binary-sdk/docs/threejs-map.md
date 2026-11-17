@@ -30,7 +30,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `BufferGeometry.attribute` | `ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv` | 頂点は Position・Normal・Uv の固定形式、index は uint。任意の attribute 宣言と同じではない。 | [C#](#example-20) |
 | `InstancedMesh` | `RenderSceneBuilder.CreateInstance` | instance の geometry と material を共有し objectId を各々指定する。 | [C#](#example-21) |
 | **Post-processing** | | | |
-| `EffectComposer / RenderPass / ShaderPass` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color` | mainImage の GLSL subset を Color Graph へ変換する。表示符号化済み色は DisplaySrgb を宣言して最後に出す。SceneLinear が既定。 | [C#](#example-22) |
+| `EffectComposer / RenderPass / ShaderPass` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color` | mainImage の GLSL subset を Color Graph へ変換する。表示符号化済み色は DisplaySrgb を宣言して最後に出す。SceneLinear が既定。遅い shader は new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput) を選べる。途中の非有限値は検出しないため、NaN の調査では PerNode に戻す。 | [C#](#example-22) |
 | `UnrealBloomPass` | `RenderPipelineSettings.Bloom` | 同じ実装では無い。既定は Bloom=false、threshold=1、intensity=0.2。 | [C#](#example-23) |
 | `OutputPass` | `RenderAuthoringComposer.SetToneMap` | 線形色に tone と sRGB を適用する。None は clamp 後に sRGB に符号化する。DisplaySrgb 出力では追加しない。 | [C#](#example-24) |
 | **Tone and color** | | | |
