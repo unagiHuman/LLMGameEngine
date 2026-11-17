@@ -20,7 +20,8 @@ internal static class ShaderJson
         return Encoding.UTF8.GetString(stream.GetBuffer(), 0, checked((int)stream.Length));
     }
     private static string WriteEncoding(ShaderProgram program) => program.ColorOutputEncoding==ColorOutputEncoding.SceneLinear?WriteCore(program):Json(writer=>{writer.WriteStartObject();writer.WriteNumber("schemaVersion",37);writer.WriteString("colorOutputEncoding","DisplaySrgb");writer.WritePropertyName("program");writer.WriteRawValue(WriteCore(program));writer.WriteEndObject();});
-    internal static string Write(ShaderProgram program) => program.Capacity==ShaderCapacity.DeviceBudget ? Json(writer => {writer.WriteStartObject();writer.WriteNumber("schemaVersion",program.IrSchemaVersion);writer.WriteString("capability",program.UsesDeviceMaterialAbi?MaterialShaderAuthoring.DeviceMaterialCapability:RenderBudgetPolicy.Capability);writer.WriteNumber("inputBudgetBytes",program.InputBudgetBytes);writer.WritePropertyName("program");writer.WriteRawValue(WriteEncoding(program));writer.WriteEndObject();}) : WriteEncoding(program);
+    internal static string Write(ShaderProgram program) => program.NumericChecks==ShaderNumericChecks.FinalOutput ? Json(writer => {writer.WriteStartObject();writer.WriteNumber("schemaVersion",38);writer.WriteString("numericChecks","FinalOutput");writer.WritePropertyName("program");writer.WriteRawValue(WriteBudget(program));writer.WriteEndObject();}) : WriteBudget(program);
+    private static string WriteBudget(ShaderProgram program) => program.Capacity==ShaderCapacity.DeviceBudget ? Json(writer => {writer.WriteStartObject();writer.WriteNumber("schemaVersion",program.BudgetSchemaVersion);writer.WriteString("capability",program.UsesDeviceMaterialAbi?MaterialShaderAuthoring.DeviceMaterialCapability:RenderBudgetPolicy.Capability);writer.WriteNumber("inputBudgetBytes",program.InputBudgetBytes);writer.WritePropertyName("program");writer.WriteRawValue(WriteEncoding(program));writer.WriteEndObject();}) : WriteEncoding(program);
     private static string WriteCore(ShaderProgram program) => Json(writer =>
     {
         writer.WriteStartObject(); writer.WriteNumber("schemaVersion", program.SemanticSchemaVersion); writer.WriteString("stage", program.Stage.ToString().ToLowerInvariant());
@@ -73,6 +74,14 @@ internal static class ShaderJson
             if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
             int schema=root.GetProperty("schemaVersion").GetInt32();
+            if(schema==38)
+            {
+                Keys(root,"schemaVersion","numericChecks","program");
+                if(String(root,"numericChecks")!="FinalOutput" || capacity!=ShaderCapacity.Standard) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Invalid numeric checks envelope.");
+                var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes,deviceMaterialAbi);
+                if(inner.NumericChecks!=ShaderNumericChecks.PerNode) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Duplicate numeric checks envelope.");
+                return inner.WithNumericChecks(ShaderNumericChecks.FinalOutput);
+            }
             if(schema==37)
             {
                 Keys(root,"schemaVersion","colorOutputEncoding","program");

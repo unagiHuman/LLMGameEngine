@@ -119,8 +119,10 @@ public sealed class ShaderProgram
     public ShaderCapacity Capacity {get;}
     public long InputBudgetBytes {get;}
     public bool UsesDeviceMaterialAbi {get;}
-    public int IrSchemaVersion => UsesDeviceMaterialAbi?35:Capacity==ShaderCapacity.DeviceBudget?34:ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb?37:SemanticSchemaVersion;
+    public int IrSchemaVersion => NumericChecks==ShaderNumericChecks.FinalOutput?38:BudgetSchemaVersion;
+    internal int BudgetSchemaVersion => UsesDeviceMaterialAbi?35:Capacity==ShaderCapacity.DeviceBudget?34:ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb?37:SemanticSchemaVersion;
     public ColorOutputEncoding ColorOutputEncoding { get; }
+    public ShaderNumericChecks NumericChecks { get; }
     private readonly ShaderDiagnostic[] authoringWarnings;
     /// <summary>Transient authoring notices; they do not alter shader IR or cooked bytes.</summary>
     public ShaderDiagnostic[] AuthoringWarnings => [..authoringWarnings];
@@ -164,8 +166,10 @@ public sealed class ShaderProgram
     internal ShaderProgram(string entry, int output, ShaderNode[] nodes, ShaderNativeFunction[] functions,ShaderStage stage=ShaderStage.Compute,
         ShaderResourceBinding[]? resources = null,ShaderSurfaceOutputs? surfaceOutputs=null,ShaderComputePairOutputs? computePairOutputs=null,
         bool usesOutlinedComputeValidation=false, bool usesComputeConstantProofs=false,string[]? outlinedComputeNativeFunctions=null,
-        ShaderComponentDeclaration[]? componentDeclarations=null,ShaderCapacity capacity=ShaderCapacity.Standard,long inputBudgetBytes=2097152,bool usesDeviceMaterialAbi=false,ColorOutputEncoding colorOutputEncoding=ColorOutputEncoding.SceneLinear,ShaderDiagnostic[]? authoringWarnings=null)
+        ShaderComponentDeclaration[]? componentDeclarations=null,ShaderCapacity capacity=ShaderCapacity.Standard,long inputBudgetBytes=2097152,bool usesDeviceMaterialAbi=false,ColorOutputEncoding colorOutputEncoding=ColorOutputEncoding.SceneLinear,ShaderDiagnostic[]? authoringWarnings=null,ShaderNumericChecks numericChecks=ShaderNumericChecks.PerNode)
     {
+        if(!Enum.IsDefined(numericChecks) || numericChecks == ShaderNumericChecks.FinalOutput && (stage != ShaderStage.Compute || surfaceOutputs is not null || computePairOutputs is not null)) throw new RenderContractException("SHADER_NUMERIC_CHECKS_SCOPE");
+        NumericChecks=numericChecks;
         if(!Enum.IsDefined(colorOutputEncoding))throw new RenderContractException("COLOR_OUTPUT_ENCODING_UNSUPPORTED");
         if(colorOutputEncoding==ColorOutputEncoding.DisplaySrgb&&(stage!=ShaderStage.Compute||surfaceOutputs is not null||computePairOutputs is not null))throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MATERIAL_UNSUPPORTED");
         ColorOutputEncoding=colorOutputEncoding;
@@ -208,11 +212,13 @@ public sealed class ShaderProgram
         => Capacity == ShaderCapacity.DeviceBudget ? this : new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage,
             resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs,
             outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null,
-            ShaderCapacity.DeviceBudget, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings);
+            ShaderCapacity.DeviceBudget, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, NumericChecks);
     internal ShaderProgram WithColorOutputEncoding(ColorOutputEncoding encoding)
         => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs,
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions,
-            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, encoding, AuthoringWarnings);
+            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, encoding, AuthoringWarnings, NumericChecks);
+    internal ShaderProgram WithNumericChecks(ShaderNumericChecks checks)
+        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, checks);
 }
 
 public sealed record ShaderTargetProfile(string CompilerId = "slang-2026.19", string Backend = "spirv", string Profile = "spirv_1_3",

@@ -23,6 +23,12 @@ GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ
 
 ## 出力・有限性
 
+### 数値検査の選択
+
+`ShaderNumericChecks.PerNode` は既定であり、従来の各 node の検査を維持する。GLSL の単一 Compute 出力に限り、`new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput)` で最終出力のみを検査できる。途中で生じ最終値に届かない非有限値は検出しない。NaN の出所の調査には PerNode に戻す。非有限の最終出力は sentinel を通じて frame が拒否され、uniform Binding と候補失敗時の旧版保持は維持する。Surface、paired Compute、および C# graph の出力は `SHADER_NUMERIC_CHECKS_SCOPE` で拒否する。FinalOutput は schema 38 の envelope として保存し、既定の IR は変更しない。
+
+FinalOutput の数値 node は生成時に `precise` とする。これは既存検査の削除で演算が結合され、有限な値にも差が出た実測を踏まえた選択であり、PerNode の生成は変えない。完全な画像一致は保証しない。
+
 `GlslOutputs.Material` はBaseColor RGBを0、alphaをGLSL結果のalpha、EmissionをGLSL RGBとし、既存のopaque Surface契約でalpha 1以外を拒否する。定数として判明する非1もコンパイル時に拒否する。`GlslOutputs.Color` は明示的な線形Color境界を作る。色空間や座標系を暗黙に変換しない。
 
 Sin／Cos／Sqrt／Log／Atan2は型付きGraphと `ShaderExpressionCompiler` にある。Sqrtの負値とLogの0以下は定義域外として候補を拒否し、値を切り詰めて受理しない。Compute、Color、opaque Surfaceの選択されない演算も検査する。未使用GraphのIR・packageを変更せず、新演算を使う内側IRだけschema 36になる。旧readerは新schemaを拒否する。Vulkan数値は別途GPUで記録し、WebGPUはWGSL Cookを確認したがブラウザ実行は未確認。

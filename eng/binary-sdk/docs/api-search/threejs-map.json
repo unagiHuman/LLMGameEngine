@@ -300,7 +300,7 @@
       "category": "Post-processing",
       "name": "EffectComposer / RenderPass / ShaderPass",
       "engine": "ShaderGlslCompiler.CompilePost / GlslOutputs.Color",
-      "difference": "mainImage の GLSL subset を Color Graph へ変換する。表示符号化済み色は DisplaySrgb を宣言して最後に出す。SceneLinear が既定。",
+      "difference": "mainImage の GLSL subset を Color Graph へ変換する。表示符号化済み色は DisplaySrgb を宣言して最後に出す。SceneLinear が既定。遅い shader は new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput) を選べる。途中の非有限値は検出しないため、NaN の調査では PerNode に戻す。",
       "example": "using System.Numerics;\nusing Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Post(graph, graph.Constant(0f), graph.Constant(new Vector2(1920,1080)));\nvar rgba = glsl.CompilePost(\"uniform vec3 iResolution; void mainImage(out vec4 c,in vec2 p){c=vec4(p/iResolution.xy,0.5,1.0);}\");\nvar program = graph.Build(\"glslColor\", GlslOutputs.Color(graph, rgba, ColorOutputEncoding.DisplaySrgb));",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
@@ -309,6 +309,8 @@
         "T:Engine.Rendering.GlslInputs",
         "T:Engine.Rendering.GlslOutputs",
         "T:Engine.Rendering.ColorOutputEncoding",
+        "T:Engine.Rendering.ShaderNumericChecks",
+        "F:Engine.Rendering.ShaderNumericChecks.FinalOutput",
         "F:Engine.Rendering.ColorOutputEncoding.DisplaySrgb",
         "M:Engine.Rendering.GlslOutputs.Color(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ColorOutputEncoding)"
       ],

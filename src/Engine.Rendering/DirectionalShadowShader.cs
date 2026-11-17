@@ -105,6 +105,16 @@ public static partial class MaterialShaderAuthoring
         int extra=5+program.Resources.Length+(RenderMotionSampling.RequiresMotion(program)?1:0)+RenderIdentitySampling.DescriptorCount(program);
         for(int i=3;i>=0;i--)source=source.Replace("_engineMaterialShadowMap"+i,"sampleResource"+(i==0?slot:extra+i-1),StringComparison.Ordinal);
         source=source.Replace("_engineMaterialShadowMap","sampleResource"+slot,StringComparison.Ordinal).Replace("_engineSurfaceFinite","_engineSampleFinite",StringComparison.Ordinal).Replace("_engineSurfaceInvalid","_engineSampleInvalid",StringComparison.Ordinal);
+        if(program.NumericChecks==ShaderNumericChecks.FinalOutput)
+        {
+            const string nan="asfloat(2143289344)";
+            source=source
+                .Replace("if(!_engineSampleFinite(position)){_engineSampleInvalid=true;return 0;}","if(!_engineSampleFinite(position))return "+nan+";",StringComparison.Ordinal)
+                .Replace("if(!_engineSampleFinite(clip)||!_engineSampleFinite(settings)||clip.w<=0){_engineSampleInvalid=true;return 0;}","if(!_engineSampleFinite(clip))return "+nan+";if(!_engineSampleFinite(settings)||clip.w<=0){_engineSampleInvalid=true;return 0;}",StringComparison.Ordinal)
+                .Replace("if(!_engineSampleFinite(projected)||!_engineSampleFinite(uv)){_engineSampleInvalid=true;return 0;}","if(!_engineSampleFinite(projected)||!_engineSampleFinite(uv))return "+nan+";",StringComparison.Ordinal)
+                .Replace("if(!_engineSampleFinite(depth)||depth<0||depth>1){_engineSampleInvalid=true;return 0;}","if(!_engineSampleFinite(depth))return "+nan+";if(depth<0||depth>1){_engineSampleInvalid=true;return 0;}",StringComparison.Ordinal)
+                .Replace("if(!_engineSampleFinite(depth)||!_engineSampleFinite(ends)||!_engineSampleFinite(widths)||!_engineSampleFinite(config)){_engineSampleInvalid=true;return 0;}","if(!_engineSampleFinite(depth))return "+nan+";if(!_engineSampleFinite(ends)||!_engineSampleFinite(widths)||!_engineSampleFinite(config)){_engineSampleInvalid=true;return 0;}",StringComparison.Ordinal);
+        }
         source=System.Text.RegularExpressions.Regex.Replace(source,@"_engineMaterialShadowParameters\.values\[(\d+)\]",m=>{int start=offset+4*int.Parse(m.Groups[1].Value,System.Globalization.CultureInfo.InvariantCulture);return "float4("+string.Join(',',Enumerable.Range(start,4).Select(v=>"uniformValues["+v+"]"))+")";});
         var declarations=new StringBuilder();if(RenderShadowSampling.RequiresCascades(program))for(int i=0;i<3;i++)declarations.AppendLine($"[[vk::binding({extra+i},0)]] Texture2D<float> sampleResource{extra+i};");
         return declarations.ToString()+source;

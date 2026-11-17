@@ -8,6 +8,7 @@ public sealed class AuthorShaderComposition
     private readonly string validator;
     private bool validated;
     private readonly bool usesTime, usesResolution;
+    private readonly bool postPerNode;
     private ForwardRenderer? inputOwner;
     private long inputTick;
     private int inputWidth,inputHeight;
@@ -15,8 +16,8 @@ public sealed class AuthorShaderComposition
     public RenderPipelineShaderPaths Pipeline { get; }
     public string PostPassId { get; }
 
-    private AuthorShaderComposition(string validator, ForwardShaderPaths forward, RenderPipelineShaderPaths pipeline, string postPassId, bool usesTime, bool usesResolution)
-        => (this.validator, Forward, Pipeline, PostPassId, this.usesTime, this.usesResolution) = (validator, forward, pipeline, postPassId, usesTime, usesResolution);
+    private AuthorShaderComposition(string validator, ForwardShaderPaths forward, RenderPipelineShaderPaths pipeline, string postPassId, bool usesTime, bool usesResolution, bool postPerNode)
+        => (this.validator, Forward, Pipeline, PostPassId, this.usesTime, this.usesResolution, this.postPerNode) = (validator, forward, pipeline, postPassId, usesTime, usesResolution, postPerNode);
 
     public static AuthorShaderComposition Create(string shaders, ForwardShaderPaths original, MaterialShaderPackage material, PostShaderPackage post)
     {
@@ -37,7 +38,7 @@ public sealed class AuthorShaderComposition
         string passId = plan.Inspect().Single(p => p.ShaderCacheKey == post.Manifest.CacheKey).Id;
         return new(Path.Combine(shaders, "finite-validation.comp.spv"),
             original with { Fragment = Path.Combine(shaders, "hdr.frag.spv"), MaterialPackage = material },
-            new(Path.Combine(shaders, "effects.comp.spv")) { ColorPipeline = plan }, passId, usesTime, usesResolution);
+            new(Path.Combine(shaders, "effects.comp.spv")) { ColorPipeline = plan }, passId, usesTime, usesResolution, post.Program.NumericChecks==ShaderNumericChecks.PerNode);
     }
 
     /// <summary>Update explicitly declared post inputs from the simulation tick and active output extent.</summary>
@@ -64,7 +65,11 @@ public sealed class AuthorShaderComposition
     /// <summary>Validate a rendered frame and record that the initial proof succeeded.</summary>
     public void ValidateFrame(ForwardRenderer renderer)
     {
-        renderer.ValidatePipelineFiniteOutputs(validator);
+        try { renderer.ValidatePipelineFiniteOutputs(validator); }
+        catch(RenderContractException error) when(postPerNode && error.Code.StartsWith("PIPELINE_NONFINITE_RESULT",StringComparison.Ordinal))
+        {
+            throw new RenderContractException(error.Code, error.Message + " If the post output is GLSL, ShaderNumericChecks.FinalOutput checks only its final value; use PerNode to locate intermediate NaN.");
+        }
         validated = true;
     }
 }

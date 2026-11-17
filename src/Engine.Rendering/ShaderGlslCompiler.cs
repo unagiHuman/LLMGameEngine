@@ -63,7 +63,14 @@ public sealed class ShaderGlslCompiler
             string usage=graph.Capacity==ShaderCapacity.Standard
                 ?FormattableString.Invariant($"{graph.NodeCount}/{graph.MaximumNodeCount} nodes ({100.0*graph.NodeCount/graph.MaximumNodeCount:F1}%)")
                 :FormattableString.Invariant($"{graph.DeclarationBytes}/{graph.InputBudgetBytes} input bytes ({100.0*graph.DeclarationBytes/graph.InputBudgetBytes:F1}%)");
-            diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes; graph {usage}, capacity {graph.Capacity}. {Describe(LastCost,3)}"));
+            string numeric="";
+            if(graph.NumericChecks==ShaderNumericChecks.PerNode)
+            {
+                int? checks=graph.GlslColorCheckCount(result);
+                numeric=(checks is {} count?$" At this point a Color program emits {count} numeric check calls.":"")+" For a GLSL output, ShaderNumericChecks.FinalOutput checks only the final value; use PerNode to locate intermediate NaN.";
+            }
+            diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes; graph {usage}, capacity {graph.Capacity}. {Describe(LastCost,3)}{numeric}"));
+            graph.NoteGlslOutput(result);
             return result;
         }
         catch (Exception error) when(error is ShaderBuildException {Diagnostic.Code:"SHADER_NODE_BOUNDS"} || error is RenderContractException {Code:"DEVICE_BUDGET_INPUT"})

@@ -322,11 +322,12 @@ public sealed partial class ShaderGraphBuilder
     private ShaderProgram Build(string entry, ShaderExpr<ShaderFloat4> output,ShaderStage stage,ColorOutputEncoding encoding)
     {
         Mutable(); RequireClosedConditionalConstruction(); RequireClosedFoldConstruction(); RequireComponentStage(stage); Identifier(entry); ShaderNode node = Own(output);
+        RequireNumericScope("single " + stage + " output node " + node.Id, stage == ShaderStage.Compute && glslOutputs.Contains(node.Id));
         if(displayColorOutput is {} declared){if(declared!=node.Id||encoding!=ColorOutputEncoding.SceneLinear)throw new RenderContractException("COLOR_OUTPUT_DECLARATION_MISMATCH");encoding=ColorOutputEncoding.DisplaySrgb;}
         if (symbols.Contains(entry)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "The entry point conflicts with a parameter or native function.");
         ShaderDiagnostic[] warnings=encoding==ColorOutputEncoding.SceneLinear&&outputWarnings.TryGetValue(node.Id,out var warningSource)
             ? [new("GLSL_POST_DOUBLE_SRGB","warning","Post ends with LinearToSrgb but is declared SceneLinear; tone and sRGB encoding will still follow.",Source:warningSource,Hint:"If the result is display-encoded, select ColorOutputEncoding.DisplaySrgb and use it as the final Color.")] : [];
-        var program = new ShaderProgram(entry, node.Id, nodes.ToArray(), functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(),stage,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,colorOutputEncoding:encoding,authoringWarnings:warnings);
+        var program = new ShaderProgram(entry, node.Id, nodes.ToArray(), functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(),stage,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,colorOutputEncoding:encoding,authoringWarnings:warnings,numericChecks:NumericChecks);
         ShaderValidation.Program(program); frozen = true; return program;
     }
 
@@ -336,6 +337,7 @@ public sealed partial class ShaderGraphBuilder
     public ShaderProgram BuildSurface(string entry,ShaderMaterialSurface surface,bool deviceMaterialAbi)
     {
         Mutable();RequireClosedConditionalConstruction();RequireClosedFoldConstruction();RequireComponentStage(ShaderStage.Fragment);Identifier(entry);ArgumentNullException.ThrowIfNull(surface);
+        RequireNumericScope("Surface");
         if(displayColorOutput is not null)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MATERIAL_UNSUPPORTED");
         if(symbols.Contains(entry))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","The entry point conflicts with a parameter or native function.");
         var outputs=new ShaderSurfaceOutputs(Own(surface.BaseColor).Id,Own(surface.Metallic).Id,Own(surface.Roughness).Id,Own(surface.Emission).Id,Own(surface.Normal).Id,surface.LightingRadiance is {} lighting?Own(lighting).Id:null);
@@ -348,6 +350,7 @@ public sealed partial class ShaderGraphBuilder
     public ShaderProgram BuildComputePair(string entry, ShaderComputeOutput first, ShaderComputeOutput second)
     {
         Mutable(); RequireClosedConditionalConstruction(); RequireClosedFoldConstruction(); RequireComponentStage(ShaderStage.Compute); Identifier(entry); Identifier(first.Name); Identifier(second.Name);
+        RequireNumericScope("Compute pair");
         if(displayColorOutput is not null)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_COLOR_REQUIRED");
         if (first.Name == second.Name) throw ShaderErrors.Fail("SHADER_COMPUTE_PAIR_NAME", "Compute output names must be distinct.");
         if (symbols.Contains(entry)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "The entry point conflicts with a parameter or native function.");

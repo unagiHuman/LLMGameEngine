@@ -20,6 +20,8 @@ var definition = shader.Build("finiteConstantExample", shader.Graph.Scale(output
 
 各GPU invocationのinvalidフラグ、途中で発生した不正値の記録、候補失敗時の旧版保持、paired出力の一括拒否を変更しない。動的に変わるUniformの非有限値は公開Bindingで拒否し、GPU上の入力検査も維持する。
 
+ただし GLSL 出力で `ShaderNumericChecks.FinalOutput` を明示した場合、途中の不正値は記録せず最終出力を検査する。
+
 ## 保存・互換
 
 新規使用時だけIR24と `computeConstantProofs: "FiniteLiterals"` を記録する。`OutlineComputeValidation()` の `computeValidation: "FunctionCalls"` と同時に使用できる。flagを使わない旧IR／旧SourceとCook済み製品は維持する。新しいSource hash／Cook CacheKeyを持つ別の候補としてCookし、旧製品を後から書き換えない。

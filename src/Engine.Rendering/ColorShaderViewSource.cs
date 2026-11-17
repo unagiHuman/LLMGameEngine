@@ -11,7 +11,7 @@ public static partial class ColorShaderAuthoring
         string V(int index)=>"uniformValues["+(start+index).ToString(CultureInfo.InvariantCulture)+"]";
         string Row(int row)=>"float4("+string.Join(",",Enumerable.Range(row*4,4).Select(V))+")";
         string Three(int index)=>"float3("+string.Join(",",Enumerable.Range(index,3).Select(V))+")";
-        return """
+        string source = """
         static bool _engineViewInvalid;
         bool _engineViewFinite(float v){return (asuint(v)&0x7f800000u)!=0x7f800000u;}
         bool _engineViewFinite(float2 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);}
@@ -34,6 +34,14 @@ public static partial class ColorShaderAuthoring
         }
         """+"\n"+(RenderViewShader.RequiresCoordinates(program)?CoordinateViewSource(start)+(RenderViewShader.RequiresDepthBounds(program)?DepthBoundsViewSource(start):"")+(program.NodeData.ToArray().Any(n=>n.Operation==ShaderOperation.ViewProjectedViewDepth)?ProjectWithDepthViewSource(start):"")+(program.NodeData.ToArray().Any(n=>n.Operation==ShaderOperation.ViewTexelSize)?"float2 _engineViewTexelSize(){return 1/float2("+V(19)+","+V(23)+");}\n":"")+(program.NodeData.ToArray().Any(n=>n.Operation==ShaderOperation.ViewDepthMonotonic)?
             "bool _engineViewDepthMonotonic(float2 uv){if(!_engineViewFinite(uv)){_engineViewInvalid=true;return false;}float2 clip=uv*2-1;float4 a=clip.x*"+Row(0)+"+clip.y*"+Row(1)+"+"+Row(3)+";float4 b="+Row(2)+";float n0=dot(a.xyz-"+Three(16)+"*a.w,"+Three(20)+");float nd=dot(b.xyz-"+Three(16)+"*b.w,"+Three(20)+");float end=a.w+b.w;float slope=nd*a.w-n0*b.w;return _engineViewFinite(a)&&_engineViewFinite(b)&&_engineViewFinite(end)&&_engineViewFinite(slope)&&abs(a.w)>1e-8&&abs(end)>1e-8&&((a.w>0)==(end>0))&&slope>0;}\n":""):"");
+        if(program.NumericChecks!=ShaderNumericChecks.FinalOutput)return source;
+        return source
+            .Replace("if(!_engineViewFinite(uv)||!_engineViewFinite(deviceDepth)){_engineViewInvalid=true;return;}","if(!_engineViewFinite(uv)||!_engineViewFinite(deviceDepth)){worldPosition=float3(asfloat(2143289344));viewDepth=asfloat(2143289344);cameraDistance=asfloat(2143289344);return;}",StringComparison.Ordinal)
+            .Replace("if(!_engineViewFinite(position)){_engineViewInvalid=true;return;}","if(!_engineViewFinite(position)){uv=float2(asfloat(2143289344));depth=asfloat(2143289344);return;}",StringComparison.Ordinal)
+            .Replace("_engineViewInvalid=true;return false;","return false;",StringComparison.Ordinal)
+            .Replace("_engineViewInvalid=true;return float2(0);","return float2(asfloat(2143289344));",StringComparison.Ordinal)
+            .Replace("_engineViewInvalid=true;return float3(0);","return float3(asfloat(2143289344));",StringComparison.Ordinal)
+            .Replace("_engineViewInvalid=true;return float4(0);","return float4(asfloat(2143289344));",StringComparison.Ordinal);
     }
 
     private static string ProjectWithDepthViewSource(int start)

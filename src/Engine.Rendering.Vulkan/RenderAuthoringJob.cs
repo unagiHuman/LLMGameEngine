@@ -315,6 +315,22 @@ public sealed partial class RenderAuthoringJob
         var diagnostics = applied.Applied ? Array.Empty<RenderingAuthoringDiagnostic>() : applied.AuthoringDiagnostics.Length>0?applied.AuthoringDiagnostics:[RenderingAuthoringDiagnostics.Create(applied.Code ?? "AUTHORING_APPLY_FAILED",
             "The candidate was rejected. The previous renderer and warm History were retained.", subject: sceneId, revision: applied.Revision,
             target: profile.Target, connectionPath: ["scene:" + sceneId])];
+        if(!applied.Applied)
+        {
+            var passes=build.RequirePlan().Passes;
+            diagnostics=diagnostics.Select(d=>
+            {
+                if(!d.Code.Contains("NONFINITE",StringComparison.Ordinal))return d;
+                const string resourceMarker="resource=";
+                int resourceIndex=d.Code.IndexOf(resourceMarker,StringComparison.Ordinal);
+                string? resource=resourceIndex<0?null:d.Code[(resourceIndex+resourceMarker.Length)..];
+                bool perNode=passes.Any(p=>p.Shader?.Program.NumericChecks==ShaderNumericChecks.PerNode
+                    &&(d.Subject=="pass:"+p.Id||resource is not null&&p.Writes(resource)||d.ConnectionPath.Any(x=>x.StartsWith("resource:",StringComparison.Ordinal)&&p.Writes(x[9..]))));
+                if(!perNode)return d;
+                const string hint="For a GLSL output, ShaderNumericChecks.FinalOutput checks only the final value; use PerNode to locate intermediate NaN.";
+                return d with { Hint=string.IsNullOrEmpty(d.Hint)?hint:d.Hint+" "+hint };
+            }).ToArray();
+        }
         return new(applied.Applied, applied.Revision, build, applied, diagnostics);
     }
     /// <summary>Validated value update: the identical program/ABI is required. This does not evaluate arbitrary shader outputs.</summary>

@@ -67,5 +67,5 @@ public static class GlslOutputs
     public static ShaderExpr<ShaderFloat4> Color(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat4> rgba)
     =>Color(graph,rgba,ColorOutputEncoding.SceneLinear);
     public static ShaderExpr<ShaderFloat4> Color(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat4> rgba,ColorOutputEncoding encoding)
-    {ArgumentNullException.ThrowIfNull(graph);var output=graph.Add(rgba,graph.Constant(Vector4.Zero,ShaderSemantic.LinearColor));graph.CheckGlslColorOutput(rgba,output,encoding);graph.DeclareColorOutput(output,encoding);return output;}
+    {ArgumentNullException.ThrowIfNull(graph);var output=graph.Add(rgba,graph.Constant(Vector4.Zero,ShaderSemantic.LinearColor));graph.CheckGlslColorOutput(rgba,output,encoding);graph.NoteGlslColorOutput(rgba,output);graph.DeclareColorOutput(output,encoding);return output;}
 }
