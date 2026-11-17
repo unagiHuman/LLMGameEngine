@@ -51,7 +51,9 @@ internal static class ShaderLargeProgramEmission
             var outputSet=outputs.ToHashSet(StringComparer.Ordinal);
             string name=prefix+helpers.Count.ToString(CultureInfo.InvariantCulture);
             var parameters=inputs.Select(value=>types[value]+" "+value).Concat(outputs.Select(value=>"out "+types[value]+" "+value));
-            helpers.Add(($"[noinline] void {name}({string.Join(", ",parameters)}) {{",-1));
+            // The compiler may inline chunks; forcing calls here makes large
+            // parameter lists expensive when chunks execute inside folds.
+            helpers.Add(($"void {name}({string.Join(", ",parameters)}) {{",-1));
             for(int j=0;j<group.Length;j++)
             {
                 var m=group[j];string target=m.Groups[2].Value;
