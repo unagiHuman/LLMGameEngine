@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-18：[GLSL 関数化・段 d](../engine-glsl-functions-progress.md#段-d2026-11-18)。公式両 Runtime 回帰、catalog 32,725 byte、既存画像、B-2 Cook と候補 SDK を確認。統合・公開は別記録を参照。
+
 2026-11-18：[GLSL 関数化・段 b と c](../engine-glsl-functions-progress.md#段-b-と-c2026-11-18)。共有関数化と B-3／B-4 のサイズ・FinalOutput・GPU 時間、B-4 元 noise を確認。B-4 変更前 PerNode は両視点で fence timeout、前後画像比較は未完了。統合・公開なし。
 
 2026-11-18：[GLSL 関数化・段 a](../engine-glsl-functions-progress.md#段-a2026-11-18)。型付き graph 関数の IR・CPU・保存・Slang を手組み graph で確認。RTX の3 call／展開32 float一致、NaN拒否・保存・旧形式互換を確認。GLSL lowering と統合・公開は未実施。
