@@ -117,6 +117,16 @@ internal static partial class Program
             var surface=mg.BuildSurface("glslSurface",GlslOutputs.Material(mg,materialRgba));MaterialShaderAuthoring.Validate(surface,MaterialShaderAuthoring.Vertex());
             var materialValue=ShaderEvaluator.EvaluateSurface(surface,new Dictionary<string,Vector4>{{"uv",new(.25f,.75f,0,0)},{"worldNormal",new(0,0,1,0)}});
             Check("glsl-material-emission",materialValue.BaseColor==new Vector4(0,0,0,1)&&materialValue.Emission==new Vector3(.25f,.75f,.5f),"opaque unlit emission boundary");
+            Check("glsl-material-extra-inputs-unused",!surface.Parameters.Any(p=>p.Name is "worldPosition" or "worldViewDirection"),"unused world inputs are deferred");
+            foreach(var input in new[]{(Glsl:"vWorldPosition",Parameter:"worldPosition"),(Glsl:"vViewDirection",Parameter:"worldViewDirection")})
+            {
+                var g=new ShaderGraphBuilder();var c=GlslInputs.Material(g,g.Constant(0f));
+                var rgba=c.CompileMaterial($"varying vec3 {input.Glsl};void main(){{gl_FragColor=vec4({input.Glsl}.x,0.0,0.0,1.0);}}");
+                var program=g.BuildSurface("glslSurface",GlslOutputs.Material(g,rgba));
+                MaterialShaderAuthoring.Validate(program,MaterialShaderAuthoring.Vertex());
+                var generated=ShaderCompiler.Generate(program,bindingAbi:MaterialShaderAuthoring.AbiFor(program));
+                Check("glsl-material-"+input.Glsl,program.Parameters.Any(p=>p.Name==input.Parameter)&&generated.Success,string.Join("; ",generated.Diagnostics.Select(d=>d.Code+": "+d.Message)));
+            }
             var pg=new ShaderGraphBuilder();var pc=GlslInputs.Post(pg,pg.Constant(0f),pg.Constant(new Vector2(100,200)));
             var postColor=GlslOutputs.Color(pg,pc.CompilePost("uniform vec3 iResolution;void mainImage(out vec4 c,in vec2 p){c=vec4(p/iResolution.xy,0.5,1.0);}","post.glsl"));
             var postProgram=pg.Build("glslPost",postColor);ColorShaderAuthoring.Validate(postProgram);

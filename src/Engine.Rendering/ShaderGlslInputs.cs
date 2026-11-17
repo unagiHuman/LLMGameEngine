@@ -30,6 +30,8 @@ public static class GlslInputs
         ArgumentNullException.ThrowIfNull(graph);var compiler=new ShaderGlslCompiler(graph);
         var uv=graph.ReuseInput<ShaderFloat2>("uv",ShaderSemantic.None);compiler.Bind("vUv",uv);compiler.Bind("uv",uv);
         compiler.Bind("vNormal",graph.ReuseInput<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal));
+        compiler.BindDeferred("vWorldPosition",()=>graph.ReuseInput<ShaderFloat3>("worldPosition",ShaderSemantic.WorldPosition));
+        compiler.BindDeferred("vViewDirection",()=>graph.ReuseInput<ShaderFloat3>("worldViewDirection",ShaderSemantic.WorldDirection));
         compiler.Bind("time",time);compiler.Bind("iTime",time);if(colorMap is not null)compiler.BindResource("colorMap",colorMap);return compiler;
     }
     /// <summary>Bind a caller-supplied clock and output extent. UV is the current output pixel center;
