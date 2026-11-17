@@ -17,9 +17,32 @@ internal static partial class Program
                 return g.BuildVertex(compiler.CompileVertex(source,"vertex.glsl"));
             }
             var vertex=Vertex("void main(){transformed=position+vec3(time,uv.x,0.0);objectNormal=normal;}");
+            var unusedVertex=Vertex("void main(){}");
+            Check("glsl-vertex-deferred-unused",unusedVertex.Parameters.All(p=>p.Name is "position" or "normal"),"unused UV and supplied clock are not declared");
+            var replacedVertex=Vertex("void main(){transformed=vec3(1.0);objectNormal=vec3(0.0,1.0,0.0);}");
+            Check("glsl-vertex-fully-replaced-inputs",replacedVertex.Parameters.Length==0,"fully replaced outputs do not materialize unused mesh inputs");
             var vertexValue=ShaderEvaluator.EvaluateVertex(vertex,new Dictionary<string,Vector4>{{"clock",new(2,0,0,0)},{"position",new(1,2,3,0)},{"normal",new(0,1,0,0)},{"uv",new(.5f,0,0,0)}});
             Check("glsl-vertex-cpu",vertexValue.Position==new Vector3(3,2.5f,3)&&vertexValue.Normal==Vector3.UnitY,"position and normal outputs");
             Check("glsl-vertex-ir",ShaderProgram.ParseJson(vertex.CanonicalJson).IrSha256==vertex.IrSha256&&ShaderCompiler.Generate(vertex,bindingAbi:MaterialShaderAuthoring.SurfaceBindingAbi).Success,"vertex output roundtrip and generation");
+            var positionForm=Vertex("void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position+vec3(time,uv.x,0.0),1.0);objectNormal=normal;}");
+            var positionValue=ShaderEvaluator.EvaluateVertex(positionForm,new Dictionary<string,Vector4>{{"clock",new(2,0,0,0)},{"position",new(1,2,3,0)},{"normal",new(0,1,0,0)},{"uv",new(.5f,0,0,0)}});
+            Check("glsl-vertex-position-form",positionValue==vertexValue,"clip form and transformed agree");
+            foreach(var invalidVertex in new[]{"void main(){gl_Position=vec4(position,1.0);}","void main(){transformed=modelMatrix*position;}","uniform mat4 projectionMatrix;void main(){}","void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}"})
+            {
+                try{_ = Vertex(invalidVertex);throw new Exception("bad vertex position accepted");}catch(ShaderBuildException e){Check("glsl-vertex-position-rejection",e.Diagnostic.Code=="SHADER_GLSL_VERTEX_POSITION_FORM",e.Diagnostic.Code);}
+            }
+            var fixedForward=File.ReadAllText("assets/shaders/w66-forward/forward.slang");var surfaceVertex=MaterialShaderAuthoring.SurfaceFragment();
+            MaterialShaderAuthoring.Validate(surfaceVertex,vertex);
+            var vertexBinding=new MaterialProgramBinding("vertexTest",new Dictionary<string,float[]>{{"clock",[2f]}});
+            MaterialShaderAuthoring.ValidateBinding(surfaceVertex,vertex,vertexBinding);
+            Check("glsl-vertex-uniform-binding",BitConverter.ToSingle(MaterialShaderAuthoring.UniformData(surfaceVertex,vertex,vertexBinding),0)==2f,"vertex-only uniform uses the material value block");
+            var mismatchGraph=new ShaderGraphBuilder();var mismatchUv=mismatchGraph.Uniform<ShaderFloat2>("clock");
+            var mismatchColor=mismatchGraph.Constant(Vector4.One,ShaderSemantic.LinearColor);var mismatchZero=mismatchGraph.Constant(0f);
+            var mismatchFragment=mismatchGraph.BuildSurface("mismatchSurface",new ShaderMaterialSurface(mismatchColor,mismatchZero,mismatchZero,mismatchGraph.Constant(Vector3.Zero,ShaderSemantic.LinearColor),mismatchGraph.Input<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal)));
+            try{MaterialShaderAuthoring.Validate(mismatchFragment,vertex);throw new Exception("different vertex and fragment uniform types accepted");}
+            catch(RenderContractException e){Check("glsl-vertex-uniform-mismatch",e.Code=="MATERIAL_VERTEX_PARAMETER",e.Code);}
+            var wrapped=MaterialShaderAuthoring.Wrap(surfaceVertex,vertex,fixedForward);
+            Check("glsl-vertex-wrapper",wrapped.Split("_engineVertexResult _engineVertex=engineVertex(").Length==3&&wrapped.Contains("_engineVertex.normal.x*i.n0.xyz")&&wrapped.Contains("[[vk::binding(0,2)]] ConstantBuffer<_engineMaterialParameterBlock>"),"forward and shadow call vertex; local normal and vertex-only uniform are connected");
             ShaderProgram Material(string source,out ShaderGlslCompiler compiler)
             {
                 var graph=new ShaderGraphBuilder();compiler=new(graph);compiler.Bind("vUv",graph.Input<ShaderFloat2>("uv"));
