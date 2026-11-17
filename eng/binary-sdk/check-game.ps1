@@ -1,7 +1,9 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param([string]$Project='.',[switch]$Gpu,[switch]$Smoke,[string]$Script,
-      [ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',[string]$SelfCheckScript,[string]$Dotnet)
+      [ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',[string]$SelfCheckScript,[string]$Dotnet,
+      [switch]$AsLaunched,[string[]]$ProductArguments,[string]$Launcher,
+      [ValidateRange(1,4096)][int]$Frames=120,[string]$Keys='')
 $ErrorActionPreference='Stop'
 # Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
@@ -12,6 +14,11 @@ $game=if([IO.Directory]::Exists($projectPath)){$projectPath}else{Split-Path $pro
 $manifest=Get-Content (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
 if(-not $manifest.binarySdk -or [IO.Path]::GetFullPath((Join-Path $game $manifest.binarySdk.sdkRoot)) -ine $sdk){throw 'GAME_CHECK_BINDING'}
 if($Smoke -and $Script){throw 'GAME_SCRIPT_MODE: choose -Smoke or -Script'}
+if($AsLaunched -and ($Script -or -not $Smoke)){throw 'GAME_SCRIPT_MODE: -AsLaunched requires -Smoke and cannot be combined with -Script.'}
+if($PSBoundParameters.ContainsKey('ProductArguments') -and -not $AsLaunched){throw 'GAME_SCRIPT_MODE: -ProductArguments requires -AsLaunched.'}
+if($PSBoundParameters.ContainsKey('Launcher') -and -not $AsLaunched){throw 'GAME_RUN_LAUNCHER: -Launcher requires -AsLaunched.'}
+if($PSBoundParameters.ContainsKey('Launcher') -and [string]::IsNullOrWhiteSpace($Launcher)){throw 'GAME_RUN_LAUNCHER: launcher path is empty.'}
+$hasProductArguments=$PSBoundParameters.ContainsKey('ProductArguments');$hasFrames=$PSBoundParameters.ContainsKey('Frames')
 if(-not $Dotnet){. (Join-Path $sdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk}
 $root=Join-Path (Split-Path $game) ('.checks/'+$manifest.gameName+'/'+[guid]::NewGuid().ToString('N').Substring(0,12))
 if(Test-Path -LiteralPath $root){throw 'GAME_CHECK_OUTPUT_EXISTS'}
@@ -47,7 +54,21 @@ if(-not $failed -and $Gpu -and -not $SelfCheckScript){
     }else{Stage 'Gpu' { throw 'GAME_CHECK_GPU_UNSUPPORTED: provide self-test.ps1 -ProductDirectory -Gpu for this template.' }}
 }
 if(-not $failed -and ($Smoke -or $Script)){
-    Stage 'Run' { $opts=@{Project=$game;ProductDirectory=$product;Runtime=$Runtime;Dotnet=$Dotnet};if($Smoke){$opts.Smoke=$true};if($Script){$opts.Script=$Script}; & pwsh -NoProfile -File (Join-Path $sdk 'run-game.ps1') @opts }
+    Stage 'Run' {
+        if(-not $AsLaunched -and -not $hasFrames -and -not $Keys){
+            $opts=@{Project=$game;ProductDirectory=$product;Runtime=$Runtime;Dotnet=$Dotnet};if($Smoke){$opts.Smoke=$true};if($Script){$opts.Script=$Script}
+            & pwsh -NoProfile -File (Join-Path $sdk 'run-game.ps1') @opts
+            return
+        }
+        # -File cannot bind a string array across a PowerShell process boundary.
+        function Literal([string]$s){ "'"+$s.Replace("'","''")+"'" }
+        $command='& '+(Literal (Join-Path $sdk 'run-game.ps1'))+' -Project '+(Literal $game)+' -ProductDirectory '+(Literal $product)+' -Runtime '+(Literal $Runtime)+' -Dotnet '+(Literal $Dotnet)
+        if($Smoke){$command+=' -Smoke'};if($Script){$command+=' -Script '+(Literal $Script)}
+        if($AsLaunched){$command+=' -AsLaunched'};if($Launcher){$command+=' -Launcher '+(Literal $Launcher)}
+        if($hasProductArguments){$command+=' -ProductArguments @('+(@($ProductArguments|ForEach-Object {Literal $_}) -join ',')+')'}
+        if($hasFrames){$command+=' -Frames '+$Frames};if($Keys){$command+=' -Keys '+(Literal $Keys)}
+        & pwsh -NoProfile -Command $command
+    }
 }
 [IO.File]::WriteAllText((Join-Path $root 'summary.json'),(@{status=$(if($failed){'failed'}else{'passed'});receiptKind='development-check';distributionValidated=$false;stages=$stages.ToArray();product=$product}|ConvertTo-Json -Depth 10),[Text.UTF8Encoding]::new($false))
 Write-Output ('Logs: '+$root)

@@ -26,3 +26,11 @@ int count = actions.BindingCount, available = actions.RemainingBindingCapacity;
 ```
 
 InputActionMap.MaximumBindings remains 256 total bindings, minimum 1. ACTION_BINDINGS_LIMIT includes currentCount/minimum/maximum; count means the proposed full array, not action names. No clipping or capacity increase occurs. Count preflight does not replace individual binding validation or action-mode conflict checks.
+
+```csharp
+UiCanvas.ValidateCapacity(proposedQuads, proposedDistinctTextures);
+var canvas = new UiCanvas(width, height);
+int? quadsAvailable = canvas.RemainingQuadCapacity, texturesAvailable = canvas.RemainingTextureCapacity;
+```
+
+The fixed limits are 512 quads and 32 distinct textures. Reuse identical text textures. Pass the renderer's `RenderBudgetPolicy` to `new UiCanvas(width, height, policy)` to replace the fixed count limits with budget validation; the remaining fixed capacities are then null.
