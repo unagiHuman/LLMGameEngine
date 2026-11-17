@@ -20,7 +20,29 @@ internal static class ShaderJson
         return Encoding.UTF8.GetString(stream.GetBuffer(), 0, checked((int)stream.Length));
     }
     private static string WriteEncoding(ShaderProgram program) => program.ColorOutputEncoding==ColorOutputEncoding.SceneLinear?WriteCore(program):Json(writer=>{writer.WriteStartObject();writer.WriteNumber("schemaVersion",37);writer.WriteString("colorOutputEncoding","DisplaySrgb");writer.WritePropertyName("program");writer.WriteRawValue(WriteCore(program));writer.WriteEndObject();});
-    internal static string Write(ShaderProgram program) => program.NumericChecks==ShaderNumericChecks.FinalOutput ? Json(writer => {writer.WriteStartObject();writer.WriteNumber("schemaVersion",38);writer.WriteString("numericChecks","FinalOutput");writer.WritePropertyName("program");writer.WriteRawValue(WriteBudget(program));writer.WriteEndObject();}) : WriteBudget(program);
+    internal static string Write(ShaderProgram program)
+    {
+        string core = program.NumericChecks==ShaderNumericChecks.FinalOutput ? Json(writer => {writer.WriteStartObject();writer.WriteNumber("schemaVersion",38);writer.WriteString("numericChecks","FinalOutput");writer.WritePropertyName("program");writer.WriteRawValue(WriteBudget(program));writer.WriteEndObject();}) : WriteBudget(program);
+        if (program.GraphFunctionData.Count == 0) return core;
+        return Json(writer =>
+        {
+            writer.WriteStartObject(); writer.WriteNumber("schemaVersion", 39); writer.WriteStartArray("graphFunctions");
+            foreach (var function in program.GraphFunctionData)
+            {
+                writer.WriteStartObject(); writer.WriteString("name", function.Name); writer.WriteString("returnType", function.ReturnType.ToString()); writer.WriteString("returnSemantic", function.ReturnSemantic.ToString()); writer.WriteNumber("outputNodeId", function.OutputNodeId);
+                writer.WriteStartArray("parameters"); foreach (var p in function.Parameters) { writer.WriteStartObject(); writer.WriteString("name", p.Name); writer.WriteString("type", p.Type.ToString()); writer.WriteString("semantic", p.Semantic.ToString()); writer.WriteEndObject(); } writer.WriteEndArray();
+                writer.WriteStartArray("nodes"); foreach (var n in function.NodeData)
+                {
+                    writer.WriteStartObject(); writer.WriteNumber("id", n.Id); writer.WriteString("operation", n.Operation.ToString()); writer.WriteString("type", n.Type.ToString()); writer.WriteString("semantic", n.Semantic.ToString());
+                    writer.WriteStartArray("arguments"); foreach (int id in n.Arguments) writer.WriteNumberValue(id); writer.WriteEndArray();
+                    writer.WriteStartArray("values"); foreach (float value in n.Values) writer.WriteNumberValue(value); writer.WriteEndArray();
+                    if (n.Name is null) writer.WriteNull("name"); else writer.WriteString("name", n.Name);
+                    writer.WriteStartObject("source"); writer.WriteString("file", n.Source.File); writer.WriteNumber("line", n.Source.Line); writer.WriteNumber("column", n.Source.Column); writer.WriteString("symbol", n.Source.Symbol); writer.WriteEndObject(); writer.WriteEndObject();
+                } writer.WriteEndArray(); writer.WriteEndObject();
+            }
+            writer.WriteEndArray(); writer.WritePropertyName("program"); writer.WriteRawValue(core); writer.WriteEndObject();
+        });
+    }
     private static string WriteBudget(ShaderProgram program) => program.Capacity==ShaderCapacity.DeviceBudget ? Json(writer => {writer.WriteStartObject();writer.WriteNumber("schemaVersion",program.BudgetSchemaVersion);writer.WriteString("capability",program.UsesDeviceMaterialAbi?MaterialShaderAuthoring.DeviceMaterialCapability:RenderBudgetPolicy.Capability);writer.WriteNumber("inputBudgetBytes",program.InputBudgetBytes);writer.WritePropertyName("program");writer.WriteRawValue(WriteEncoding(program));writer.WriteEndObject();}) : WriteEncoding(program);
     private static string WriteCore(ShaderProgram program) => Json(writer =>
     {
@@ -67,18 +89,43 @@ internal static class ShaderJson
         writer.WriteEndArray(); writer.WriteEndObject();
     });
     internal static ShaderProgram Read(string json) => ReadCore(json,ShaderCapacity.Standard,2097152);
-    private static ShaderProgram ReadCore(string json,ShaderCapacity capacity,long inputBudgetBytes,bool deviceMaterialAbi=false)
+    private static ShaderProgram ReadCore(string json,ShaderCapacity capacity,long inputBudgetBytes,bool deviceMaterialAbi=false,ShaderGraphFunction[]? graphFunctions=null)
     {
         try
         {
             if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
             int schema=root.GetProperty("schemaVersion").GetInt32();
+            if (schema == 39)
+            {
+                if (graphFunctions is not null || capacity != ShaderCapacity.Standard) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Duplicate graph function envelope.");
+                Keys(root, "schemaVersion", "graphFunctions", "program");
+                var array = root.GetProperty("graphFunctions"); Array(array, 1, int.MaxValue);
+                var parsed = new List<ShaderGraphFunction>();
+                foreach (var item in array.EnumerateArray())
+                {
+                    Keys(item, "name", "returnType", "returnSemantic", "outputNodeId", "parameters", "nodes");
+                    var parameterArray = item.GetProperty("parameters"); Array(parameterArray, 0, 16);
+                    var parameters = new List<ShaderNativeParameter>();
+                    foreach (var p in parameterArray.EnumerateArray()) { Keys(p, "name", "type", "semantic"); parameters.Add(new(String(p, "name"), EnumValue<ShaderValueType>(p, "type"), EnumValue<ShaderSemantic>(p, "semantic"))); }
+                    var bodyArray = item.GetProperty("nodes"); Array(bodyArray, 1, int.MaxValue);
+                    var bodyNodes = new List<ShaderNode>();
+                    foreach (var n in bodyArray.EnumerateArray())
+                    {
+                        Keys(n, "id", "operation", "type", "semantic", "arguments", "values", "name", "source");
+                        var args = n.GetProperty("arguments"); var values = n.GetProperty("values"); Array(args, 0, 16); Array(values, 0, 4);
+                        var source = n.GetProperty("source"); Keys(source, "file", "line", "column", "symbol");
+                        bodyNodes.Add(new(n.GetProperty("id").GetInt32(), EnumValue<ShaderOperation>(n, "operation"), EnumValue<ShaderValueType>(n, "type"), EnumValue<ShaderSemantic>(n, "semantic"), args.EnumerateArray().Select(x => x.GetInt32()).ToArray(), values.EnumerateArray().Select(x => x.GetSingle()).ToArray(), n.GetProperty("name").ValueKind == JsonValueKind.Null ? null : String(n, "name"), new(String(source, "file"), source.GetProperty("line").GetInt32(), source.GetProperty("column").GetInt32(), String(source, "symbol"))));
+                    }
+                    parsed.Add(new(String(item, "name"), EnumValue<ShaderValueType>(item, "returnType"), EnumValue<ShaderSemantic>(item, "returnSemantic"), parameters.ToArray(), bodyNodes.ToArray(), item.GetProperty("outputNodeId").GetInt32()));
+                }
+                return ReadCore(root.GetProperty("program").GetRawText(), capacity, inputBudgetBytes, deviceMaterialAbi, parsed.ToArray());
+            }
             if(schema==38)
             {
                 Keys(root,"schemaVersion","numericChecks","program");
                 if(String(root,"numericChecks")!="FinalOutput" || capacity!=ShaderCapacity.Standard) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Invalid numeric checks envelope.");
-                var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes,deviceMaterialAbi);
+                var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes,deviceMaterialAbi,graphFunctions);
                 if(inner.NumericChecks!=ShaderNumericChecks.PerNode) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Duplicate numeric checks envelope.");
                 return inner.WithNumericChecks(ShaderNumericChecks.FinalOutput);
             }
@@ -87,7 +134,7 @@ internal static class ShaderJson
                 Keys(root,"schemaVersion","colorOutputEncoding","program");
                 if(String(root,"colorOutputEncoding")!="DisplaySrgb")throw new RenderContractException("COLOR_OUTPUT_ENCODING_UNSUPPORTED");
                 if(root.GetProperty("program").GetProperty("schemaVersion").GetInt32()==37)throw new RenderContractException("COLOR_OUTPUT_ENCODING_DUPLICATE");
-                var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes,deviceMaterialAbi);
+                var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes,deviceMaterialAbi,graphFunctions);
                 if(inner.ColorOutputEncoding!=ColorOutputEncoding.SceneLinear)throw new RenderContractException("COLOR_OUTPUT_ENCODING_DUPLICATE");
                 return inner.WithColorOutputEncoding(ColorOutputEncoding.DisplaySrgb);
             }
@@ -99,7 +146,7 @@ internal static class ShaderJson
                 long limit=root.GetProperty("inputBudgetBytes").GetInt64();
                 if(limit is <1 or >2097152)throw new RenderContractException("SHADER_INPUT_BUDGET");
                 RenderDeclarationBudget.Check(Encoding.UTF8.GetByteCount(json),limit);
-                return ReadCore(root.GetProperty("program").GetRawText(),ShaderCapacity.DeviceBudget,limit,schema==35);
+                return ReadCore(root.GetProperty("program").GetRawText(),ShaderCapacity.DeviceBudget,limit,schema==35,graphFunctions);
             }
             string stageText=String(root,"stage");
             if(schema is not(1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 26 or 27 or 28 or 29 or 30 or 31 or 32 or 33 or 36))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Shader schema 1 through 33 and 36 are supported.");
@@ -240,7 +287,7 @@ internal static class ShaderJson
                 {var item=p.GetProperty(name);Keys(item,"name","nodeId");return new(String(item,"name"),item.GetProperty("nodeId").GetInt32());}
                 pair=new(Output("first"),Output("second"));
             }
-            var result = new ShaderProgram(entry, root.GetProperty("outputNodeId").GetInt32(), nodes, functions.OrderBy(function => function.Name, StringComparer.Ordinal).ToArray(),stage,resources.ToArray(),surface,pair,usesOutlinedComputeValidation:outlined,usesComputeConstantProofs:constantProofs,outlinedComputeNativeFunctions:outlinedNative,capacity:capacity,inputBudgetBytes:inputBudgetBytes,usesDeviceMaterialAbi:deviceMaterialAbi);
+            var result = new ShaderProgram(entry, root.GetProperty("outputNodeId").GetInt32(), nodes, functions.OrderBy(function => function.Name, StringComparer.Ordinal).ToArray(),stage,resources.ToArray(),surface,pair,usesOutlinedComputeValidation:outlined,usesComputeConstantProofs:constantProofs,outlinedComputeNativeFunctions:outlinedNative,capacity:capacity,inputBudgetBytes:inputBudgetBytes,usesDeviceMaterialAbi:deviceMaterialAbi,graphFunctions:graphFunctions);
             ShaderValidation.Program(result);
             if((schema==36)!=result.UsesTranscendentalExpressions)throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Typed transcendental operations require schema36.");
             if(schema!=36&&(schema==33)!=RenderViewShader.RequiresDepthBounds(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Depth bounds require schema33.");

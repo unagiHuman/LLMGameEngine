@@ -12,6 +12,12 @@
 - 単一ownerの開発Sessionで、期待Revisionを検査し、候補Rendererの実Capture成功後に設定/Shaderを交換する。失敗時に旧版とゲーム入力のBindingを保持する。新Pipelineの独立入口であり、旧Consoleの全Snapshot形式へ接続済みとはしない。
 - CoreCLR/NativeAOTで使えるデータ処理とJSON。新たなNuGet依存や動的コード生成を必須にしない。
 
+## 型付き graph 関数（段 a）
+
+`ShaderGraphBuilder.BuildFunction` は独立した builder の Input を順序付きの `in` 引数とし、型・意味付きの戻り値とローカル node 列を持つ `ShaderGraphFunction` を作る。呼び出し側で依存関数を先に `RegisterGraphFunction` し、`CallGraph<T>` と `ShaderValue.From` で呼ぶ。uniform や資源を関数本体から直接読むことはできない。Native 式を使う場合は呼び出し側にも同じ Native 宣言が必要で、CPU 参照で Native 式を実行しない既存契約は変わらない。再帰と不正な引数型は拒否する。
+
+node 数は各関数の本体を 1 回、各 call を 1 node として上限・診断に算入する。既存の上限値と DeviceBudget の入力予算は変えない。関数を含む正規 IR は schema 39 の印を持ち、関数なしの IR は従来形式のまま。PerNode は関数本体の数値 node を実行ごとに検査し、FinalOutput は本体に検査を挿入しない。関数内 source 位置は新形式に保存する。GLSL 自作関数の変換は別工程。
+
 ## 測定前の主要条件
 
 1. 型/意味/Stage不一致、別Builderの値、不正Input/Module、非有限定数、上限超過、破損Package・Compiler/ABI/Reflection不一致をGPU実行前に拒否。公開返却の変更が内部正本へ影響しない。

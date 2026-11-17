@@ -44,10 +44,12 @@ public static class ShaderEvaluator
             value=value with{Temporal=new(point,values[temporal.Valid].X!=0,identity,reactive)};}
         return value;
     }
-    private static Vector4[] EvaluateNodes(ShaderProgram program,IReadOnlyDictionary<string,Vector4> parameters,Func<string,Vector2,float,Vector4>? sampler,RenderViewInputs? cameraView=null,int depthWidth=0,int depthHeight=0,bool allowFoldForTest=false)
+    private static Vector4[] EvaluateNodes(ShaderProgram program,IReadOnlyDictionary<string,Vector4> parameters,Func<string,Vector2,float,Vector4>? sampler,RenderViewInputs? cameraView=null,int depthWidth=0,int depthHeight=0,bool allowFoldForTest=false,ShaderGraphFunction? function=null)
     {
         ArgumentNullException.ThrowIfNull(program); ArgumentNullException.ThrowIfNull(parameters);
-        ShaderValidation.Program(program); var values = new Vector4[program.NodeData.Length];
+        if (function is null) ShaderValidation.Program(program);
+        var activeNodes = function is null ? program.NodeData.ToArray() : function.NodeData.ToArray();
+        var values = new Vector4[activeNodes.Length];
         bool sampled=program.ResourceData.Length>0,view=RenderViewInputs.RequiresView(program),surface=program.SurfaceOutputs is not null;
         var projectedDepthArguments=program.NodeData.ToArray().Where(n=>n.Operation==ShaderOperation.ViewProjectedViewDepth).Select(n=>n.Arguments[0]).ToHashSet();
         void EvaluateOne(ShaderNode node)
@@ -86,7 +88,7 @@ public static class ShaderEvaluator
                 if (!float.IsFinite(uv.X) || !float.IsFinite(uv.Y) || !float.IsFinite(lod))
                     throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE", "Sampling UV and explicit LOD must be finite.", node);
                 var sample = sampler(node.Name!, uv, lod);
-                for (int i = 0; i < ShaderTypes.Components(node.Type); i++)
+                for (int i = 0; i < ShaderTypes.Components(node.Type) && (function is null || program.NumericChecks == ShaderNumericChecks.PerNode); i++)
                     if (!float.IsFinite(Component(sample, i))) throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE", "The sample contains a nonfinite value.", node);
                 return Shape(sample, node.Type);
             }
@@ -152,6 +154,7 @@ public static class ShaderEvaluator
                 ShaderOperation.Select => A(0).X != 0 ? A(1) : A(2),
                 ShaderOperation.LinearToSrgb => new(RenderMath.EncodeSrgb(A(0).X), RenderMath.EncodeSrgb(A(0).Y), RenderMath.EncodeSrgb(A(0).Z), 0),
                 ShaderOperation.Native => throw ShaderErrors.Fail("SHADER_REFERENCE_NATIVE", "Native Slang is not executed as CLR code; supply a separate trusted reference or GPU capture.", node),
+                ShaderOperation.Call => EvaluateCall(),
                 ShaderOperation.Sample2D => Sample(),
                 ShaderOperation.Sample2DWhen => ConditionalSample(),
                 ShaderOperation.SampleSurfaceIdentity => throw ShaderErrors.Fail("SHADER_REFERENCE_SURFACE_IDENTITY", "Surface identity requires the actual integer ObjectId and same-frame Depth attachments; the generic floating-point sampler cannot provide this GPU context.", node),
@@ -160,18 +163,31 @@ public static class ShaderEvaluator
                 _ when RenderViewShader.IsOperation(node.Operation)=>ViewValue(),
                 _ => throw ShaderErrors.Fail("SHADER_OPERATION_UNSUPPORTED", "The operation has no CPU reference.", node)
             };
-            if(node.Operation is ShaderOperation.Sin or ShaderOperation.Cos or ShaderOperation.Sqrt or ShaderOperation.Log or ShaderOperation.Atan2)
+            if((function is null || program.NumericChecks == ShaderNumericChecks.PerNode) && node.Operation is (ShaderOperation.Sin or ShaderOperation.Cos or ShaderOperation.Sqrt or ShaderOperation.Log or ShaderOperation.Atan2))
                 for(int i=0;i<ShaderTypes.Components(node.Type);i++)if(!float.IsFinite(Component(result,i)))throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE","A transcendental operation produced a nonfinite value, even if a later selection would hide it.",node);
+            if (function is not null && program.NumericChecks == ShaderNumericChecks.PerNode && ShaderTypes.Numeric(node.Type))
+                for (int i = 0; i < ShaderTypes.Components(node.Type); i++) if (!float.IsFinite(Component(result, i)))
+                    throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE", "A graph function node produced a nonfinite value.", node);
             values[node.Id] = result;
+
+            Vector4 EvaluateCall()
+            {
+                var target = program.GraphFunctionData.First(f => f.Name == node.Name);
+                var names = target.Parameters;
+                var arguments = new Dictionary<string, Vector4>(StringComparer.Ordinal);
+                for (int i = 0; i < names.Length; i++) arguments.Add(names[i].Name, A(i));
+                return EvaluateNodes(program, arguments, sampler, cameraView, depthWidth, depthHeight, allowFoldForTest, target)[target.OutputNodeId];
+            }
         }
-        if(program.UsesFoldRanges && allowFoldForTest)
+        var scopeProgram = function?.ScopeProgram() ?? program;
+        if(scopeProgram.UsesFoldRanges && (allowFoldForTest || function is not null))
         {
-            var nodes=program.NodeData.ToArray();var regions=ShaderFoldRanges.Validate(program);
+            var nodes=activeNodes;var regions=ShaderFoldRanges.Validate(scopeProgram);
             foreach(var node in nodes.Where(n=>n.Operation is ShaderOperation.Input or ShaderOperation.Uniform))EvaluateOne(node);
             void Finite(Vector4 value,ShaderNode node)
             {
                 for(int i=0;i<ShaderTypes.Components(node.Type);i++)
-                    if(!float.IsFinite(Component(value,i)))throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE","Control-flow values must be finite.",node);
+                    if((function is null || program.NumericChecks == ShaderNumericChecks.PerNode) && !float.IsFinite(Component(value,i)))throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE","Control-flow values must be finite.",node);
             }
             void EvaluateRange(int start,int end)
             {
@@ -205,18 +221,18 @@ public static class ShaderEvaluator
             }
             EvaluateRange(0,nodes.Length);
         }
-        else if(!program.UsesConditionalRegions)
+        else if(!scopeProgram.UsesConditionalRegions)
         {
-            foreach(var node in program.NodeData)EvaluateOne(node);
+            foreach(var node in activeNodes)EvaluateOne(node);
         }
         else
         {
-            var nodes=program.NodeData.ToArray();var regions=ShaderConditionalRegions.Validate(program);
+            var nodes=activeNodes;var regions=ShaderConditionalRegions.Validate(scopeProgram);
             foreach(var node in nodes.Where(n=>n.Operation is ShaderOperation.Input or ShaderOperation.Uniform))EvaluateOne(node);
             void Finite(Vector4 value,ShaderNode node)
             {
                 for(int i=0;i<ShaderTypes.Components(node.Type);i++)
-                    if(!float.IsFinite(Component(value,i)))throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE","Conditional fallback and selected output must be finite.",node);
+                    if((function is null || program.NumericChecks == ShaderNumericChecks.PerNode) && !float.IsFinite(Component(value,i)))throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE","Conditional fallback and selected output must be finite.",node);
             }
             void EvaluateRange(int start,int end)
             {
@@ -238,6 +254,7 @@ public static class ShaderEvaluator
             }
             EvaluateRange(0,nodes.Length);
         }
+        if (function is not null) return values;
         Vector4 output = values[program.OutputNodeId];
         if (!float.IsFinite(output.X) || !float.IsFinite(output.Y) || !float.IsFinite(output.Z) || !float.IsFinite(output.W))
             throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE", "The output contains a nonfinite value.");

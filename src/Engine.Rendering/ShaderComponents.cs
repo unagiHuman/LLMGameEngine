@@ -158,8 +158,19 @@ public static partial class ShaderAuthoringInspection
         }
         if (program.ComputePairOutputs is { } p) roots.AddRange([p.First.NodeId, p.Second.NodeId]);
         var reachable = Dependencies(nodes, roots);
-        return new(nodes.Length, reachable.Count, nodes.Length - reachable.Count,
-            nodes.Count(n => n.Operation == ShaderOperation.Native), nodes.Count(IsSample),
+        int reachableCount = reachable.Count;
+        var functions = program.GraphFunctionData.ToDictionary(f => f.Name, StringComparer.Ordinal);
+        var pendingFunctions = new Stack<string>(reachable.Select(i => nodes[i]).Where(n => n.Operation == ShaderOperation.Call).Select(n => n.Name!));
+        var seenFunctions = new HashSet<string>(StringComparer.Ordinal);
+        while (pendingFunctions.TryPop(out string? name))
+        {
+            if (!seenFunctions.Add(name) || !functions.TryGetValue(name, out var function)) continue;
+            var body = function.NodeData.ToArray(); var reached = Dependencies(body, [function.OutputNodeId]);
+            reachableCount += reached.Count;
+            foreach (int id in reached) if (body[id].Operation == ShaderOperation.Call) pendingFunctions.Push(body[id].Name!);
+        }
+        return new(program.TotalNodeCount, reachableCount, program.TotalNodeCount - reachableCount,
+            nodes.Count(n => n.Operation == ShaderOperation.Native) + program.GraphFunctionData.Sum(f => f.NodeData.ToArray().Count(n => n.Operation == ShaderOperation.Native)), nodes.Count(IsSample),
             program.Parameters.Length, program.NativeData.Length, program.ResourceData.Length);
     }
     internal static HashSet<int> Dependencies(IReadOnlyList<ShaderNode> nodes, IEnumerable<int> roots)

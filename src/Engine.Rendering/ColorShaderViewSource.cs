@@ -111,7 +111,7 @@ public static partial class ColorShaderAuthoring
     {
         // Keep the generated function first: adding View support must not shift its source-map lines.
         string output=sampled?"[[vk::binding(2,0)]] RWStructuredBuffer<uint> outputValues;":"[[vk::binding(2,0)]] RWStructuredBuffer<float> outputValues;";
-        bool guarded=sampled||program.UsesTranscendentalExpressions;
+        bool guarded=sampled||program.UsesTranscendentalExpressions||program.RequiresGraphFunctionChecks;
         string store=sampled
             ?"    uint4 bits=(_engineViewInvalid||_engineSampleInvalid||!_engineViewFinite(result))?uint4(0x7fc00000u):asuint(result);\n    outputValues[index]=bits.x;outputValues[index+1]=bits.y;outputValues[index+2]=bits.z;outputValues[index+3]=bits.w;\n"
             :guarded?"    float4 checkedResult=(_engineViewInvalid||_engineSampleInvalid||!_engineViewFinite(result))?asfloat(uint4(0x7fc00000u)):result;outputValues[index]=checkedResult.x;outputValues[index+1]=checkedResult.y;outputValues[index+2]=checkedResult.z;outputValues[index+3]=checkedResult.w;\n":"    float4 checkedResult=(_engineViewInvalid||!_engineViewFinite(result))?asfloat(uint4(0x7fc00000u)):result;\n    outputValues[index]=checkedResult.x;outputValues[index+1]=checkedResult.y;outputValues[index+2]=checkedResult.z;outputValues[index+3]=checkedResult.w;\n";
@@ -121,7 +121,7 @@ public static partial class ColorShaderAuthoring
         """+"\n"+output+"\n"+"""
         [[vk::binding(3,0)]] StructuredBuffer<float> uniformValues;
         [[vk::binding(4,0)]] StructuredBuffer<float> auxValues;
-        """+"\n"+(guarded?SamplingSource(program,uniformFloats,forceGuard:program.UsesTranscendentalExpressions,scalarBuffers:scalarBuffers,packedBuffers:ComputeShaderAuthoring.UsesPackedBuffers(generated.Manifest!.BindingAbi)):"")+ViewSource(program,uniformFloats)+"""
+        """+"\n"+(guarded?SamplingSource(program,uniformFloats,forceGuard:program.UsesTranscendentalExpressions||program.RequiresGraphFunctionChecks,scalarBuffers:scalarBuffers,packedBuffers:ComputeShaderAuthoring.UsesPackedBuffers(generated.Manifest!.BindingAbi)):"")+ViewSource(program,uniformFloats)+"""
         struct Parameters { uint width,height,outWidth,outHeight; uint mode,uiCount,pad0,pad1; float threshold,intensity,exposure,contrast; float saturation,pad2,pad3,pad4; };
         [[vk::push_constant]] ConstantBuffer<Parameters> p;
         [shader("compute")]
