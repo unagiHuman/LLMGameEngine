@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-18：[GLSL 関数化・段 a](../engine-glsl-functions-progress.md#段-a2026-11-18)。型付き graph 関数の IR・CPU・保存・Slang を手組み graph で確認。RTX の3 call／展開32 float一致、NaN拒否・保存・旧形式互換を確認。GLSL lowering と統合・公開は未実施。
+
 2026-11-18：[GLSL 関数化](../engine-glsl-functions-progress.md)。大域定数・屈折と CPU／GPU 数値確認まで。関数化・指定画像／速度比較・回帰・統合／公開は未実施。
 
 2026-11-16：[GPU2 の frame 間隔調査](../engine-gpu2-even-pacing-progress.md)。Live の consumer 応答を含む既存上限と待ちを確認し、方式伝達・NativeAOT 版取得を修正。上限2の試作では固まりが再発し、GPU1／FIFO／off を維持。根本修正・上限2の120秒は未受理。

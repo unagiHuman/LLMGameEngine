@@ -2,4 +2,8 @@
 
 作業中。`codex/glsl-functions` は `origin/engine` の `837a0f3c` から作成した。大域定数・`refract` と数値 fixture、既存 `reflect` の確認を追加した。GPU CoreCLR の GLSL math probe 29 条件と CPU probe は成功した。
 
-主目的の graph 関数化、呼出し単位の検査、保存・読戻し、画像と GPU 時間の比較、B-4 の元の noise、B-2 と正式回帰は未実施。統合・push・SDK 公開も未実施。作業内容、測定値と既存診断の位置情報は共通 root の `artifacts/engine-glsl-functions/report.md` を参照する。
+## 段 a（2026-11-18）
+
+型付き graph 関数と call、CPU 参照、関数付き schema 39、Slang 本体内 PerNode 検査を実装。手組みの 3 call は本体4＋呼び出し側9 node、CPU と RTX 4070 Laptop GPU の展開版に一致。GPU 32 float・保存復元・NaN 拒否と旧状態保持、旧 reader 拒否、関数なし IR／Slang／DPV の byte 一致を確認。CPU 78・GPU 48 条件成功。production `bba2e433`、検証 `808a6336`。実測と失敗原本は共通 root の `artifacts/engine-glsl-functions/report.md`「段 a」を参照する。
+
+GLSL lowering は未接続。B-3／B-4 の画像と GPU 時間、B-4 元の noise、B-2 と正式回帰、統合・push・SDK 公開は未実施。上限・既定・基準画像は保持。

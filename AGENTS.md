@@ -1,4 +1,4 @@
-2026-11-18：[GLSL 関数化](plans/engine-glsl-functions-progress.md)。大域定数・屈折と CPU／GPU 数値確認まで。関数化・指定比較・回帰・統合／公開は未実施。
+2026-11-18：[GLSL 関数化](plans/engine-glsl-functions-progress.md#段-a2026-11-18)。段 a の型付き graph 関数を実装し CPU／RTX・保存・互換を確認。GLSL lowering・指定画像／速度比較・統合／公開は未実施。
 
 2026-11-17：[大きな GLSL 第6回](plans/engine-glsl-large-progress.md#第6回rendershaderbuilder-の最終出力検査作業中)。RenderShaderBuilder の選択と範囲拒否を追加、主要 GPU・既定互換は確認。出力先の明確化後、候補 SDK の完全検証と旧 reader 拒否を確認。正式回帰と代表画像も成功。統合・公開は進行中。
 
