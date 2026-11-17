@@ -1,4 +1,4 @@
-2026-11-18：[GLSL 頂点・段 a2](plans/engine-glsl-vertex-a2-progress.md)。smooth varying、頂点数値検査、保存 schema と組合せ拒否を実装し、RTX 256 値・拒否 24 件・復元・段 a1 の 24 ファイル一致を確認。段 b 以降と統合・公開は未実施。
+2026-11-18：[GLSL 頂点・段 b](plans/engine-glsl-vertex-b-progress.md)。Forward の変位上限、水面と影の二位相、CoreCLR／NativeAOT の PNG 一致、実 GPU の差し替えと拒否時保持、30 秒計測を確認。段 c は未着手。
 
 2026-11-18：[GLSL 関数化](plans/engine-glsl-functions-progress.md#段-d2026-11-18)。段 b・c は受入済み、公式回帰・画像・B-2・候補 SDK を確認。統合・公開結果は専用報告を参照。
 

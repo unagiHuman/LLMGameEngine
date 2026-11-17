@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-18：[GLSL 頂点・段 b](../engine-glsl-vertex-b-progress.md)。Forward の CPU カリングに変位上限を反映。水面と影の二位相、CoreCLR／NativeAOT の PNG 一致、実 GPU の一括交換と拒否時保持、30 秒計測を確認。
+
 2026-11-18：[GLSL 頂点・段 a2](../engine-glsl-vertex-a2-progress.md)。smooth varying、頂点数値検査、保存 schema、組合せ拒否を接続。RTX の 256 HDR 成分、拒否後保持 24 件、旧 reader 拒否、a1 の旧生成物 24 ファイル一致を確認。
 
 2026-11-18：[GLSL 頂点・段 a1](../engine-glsl-vertex-a1-progress.md)。位置・法線、共有 uniform、Forward と影を接続。CPU／RTX 48値・拒否後保持・画像と影・旧生成物24ファイル一致を確認。段 a2 以降と統合・公開は未実施。
