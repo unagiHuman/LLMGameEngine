@@ -11,8 +11,6 @@ public static partial class MaterialShaderAuthoring
     public const string SurfaceBindingAbi="engine-opaque-surface-v2";
     public const string ResourceSurfaceBindingAbi="engine-opaque-surface-resources-v4";
     public static string AbiFor(ShaderProgram fragment)=>UsesDeviceAbi(fragment)?DeviceBindingAbi:IsStraightAlpha(fragment)?StraightAlphaSurfaceBindingAbi:IsMasked(fragment)?MaskedSurfaceBindingAbi:IsTemporal(fragment)?PremultipliedTemporalBindingAbi:IsPremultiplied(fragment)?PremultipliedSurfaceBindingAbi:fragment.SurfaceOutputs is null?BindingAbi:FieldResources(fragment).Length>0?FieldSurfaceBindingAbi:RenderShadowSampling.RequiresCascades(fragment)?CascadeShadowSurfaceBindingAbi:RenderShadowSampling.RequiresShadow(fragment)?ShadowSurfaceBindingAbi:fragment.Resources.Any(r=>r.Kind is "sceneLights" or "textureCube")?ResourceSurfaceBindingAbi:IsBound(fragment)?BoundSurfaceBindingAbi:SurfaceBindingAbi;
-    public static string AbiFor(ShaderProgram fragment,ShaderProgram vertex)
-    {var abi=AbiFor(fragment);return abi==SurfaceBindingAbi&&IsBound(fragment,vertex)?BoundSurfaceBindingAbi:abi;}
     public static ShaderProgram Fragment(string preset="surface")
     {
         if(preset is "surface-default" or "surface-glow" or "surface-invalid")return SurfaceFragment(preset);
@@ -138,4 +136,6 @@ public static partial class MaterialShaderAuthoring
         }
         return source;
     }
+    public static string AbiFor(ShaderProgram fragment,ShaderProgram vertex)
+    {var abi=AbiFor(fragment);return abi==SurfaceBindingAbi&&IsBound(fragment,vertex)?BoundSurfaceBindingAbi:abi;}
 }
