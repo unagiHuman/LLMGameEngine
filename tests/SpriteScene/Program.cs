@@ -31,6 +31,17 @@ Bad("UI_QUAD_CORNERS",()=>canvas.AddImageQuad(atlas.Texture,new(new(0,0),new(10,
 var legacy=new UiCanvas(100,100).AddImage(atlas.Texture,new(-10,-20,100,200));var old=legacy.Build().Quads[0];Check(old.Corners is null&&old.Bounds==new UiBounds(0,0,90,100)&&old.Uv==new Vector4(.1f,.1f,1,.6f),"legacy rectangle clipping and UV contract remain unchanged");
 Check(UiLayer.Compose(canvas.Build(),legacy.Build()).Quads.Count==2,"world sprite and HUD layers compose in painter order");Bad("UI_LAYER_EXTENT",()=>UiLayer.Compose(canvas.Build(),new UiCanvas(1,1).Build()));
 var full=new UiCanvas(10,10);for(int i=0;i<UiCanvas.MaximumQuads;i++)full.AddPanel(new(0,0,1,1),Vector4.One);Bad("UI_CANVAS_CAPACITY",()=>UiLayer.Compose(full.Build(),new UiCanvas(10,10).AddPanel(new(0,0,1,1),Vector4.One).Build()));
+void Capacity(Action action,string expected){try{action();throw new Exception("capacity accepted");}catch(RenderContractException e)when(e.Code=="UI_CANVAS_CAPACITY"){Check(e.Message.Contains(expected)&&e.Message.Contains("RenderBudgetPolicy")&&e.Message.Contains("reuse",StringComparison.OrdinalIgnoreCase),"capacity detail "+expected);}}
+UiCanvas.ValidateCapacity(0,0);UiCanvas.ValidateCapacity(512,32);
+Capacity(()=>UiCanvas.ValidateCapacity(513,0),"quads=513 maximum=512");Capacity(()=>UiCanvas.ValidateCapacity(0,33),"textures=33 maximum=32");
+foreach(var counts in new[]{(-1,0),(0,-1)}){try{UiCanvas.ValidateCapacity(counts.Item1,counts.Item2);throw new Exception("negative accepted");}catch(ArgumentOutOfRangeException){Check(true,"negative capacity");}}
+Check(full.RemainingQuadCapacity==0&&full.RemainingTextureCapacity==31,"remaining fixed capacities");
+Capacity(()=>full.AddPanel(new(0,0,1,1),Vector4.One),"quads=513 maximum=512");
+Capacity(()=>UiLayer.Compose(full.Build(),new UiCanvas(10,10).AddPanel(new(0,0,1,1),Vector4.One).Build()),"quads=513 maximum=512");
+var texturesCanvas=new UiCanvas(10,10);var textureLayers=new List<UiLayer>();
+for(int i=0;i<33;i++){var t=new Texture2DAsset(1,1,[(byte)i,0,0,255]);var c=new UiCanvas(10,10).AddImage(t,new(0,0,1,1));textureLayers.Add(c.Build());if(i<32)texturesCanvas.AddImage(t,new(0,0,1,1));else{Capacity(()=>texturesCanvas.AddImage(t,new(0,0,1,1)),"textures=33 maximum=32");Capacity(()=>texturesCanvas.AddImageQuad(t,new(new(0,0),new(1,0),new(1,1),new(0,1))),"textures=33 maximum=32");}}
+Check(texturesCanvas.RemainingTextureCapacity==0&&texturesCanvas.Count==32,"texture capacity rejection preserves canvas");
+Capacity(()=>UiLayer.Compose(textureLayers.ToArray()),"textures=33 maximum=32");
 var camera=new Camera2D(Vector2.Zero,10);var viewport=new ScreenViewport(0,0,1000,500);
 Check(camera.WorldToScreen(new(1,1),viewport)==new Vector2(550,200),"camera uses world XY up and physical aspect");
 var rotated=new Camera2D(new(2,3),7,.4f);var offsetViewport=new ScreenViewport(20,30,1000,500);var point=new Vector2(-1,4);Check(Near(rotated.ScreenToWorld(rotated.WorldToScreen(point,offsetViewport),offsetViewport),point),"rotated camera projection is invertible with viewport offsets");

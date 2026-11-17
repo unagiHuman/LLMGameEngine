@@ -40,8 +40,9 @@ public sealed record TextCookOptions(string FontFamily = "Yu Gothic UI", float F
         Require(TextAsset.ValidString(FontFamily, 128, false), nameof(FontFamily), FontFamily, "nonblank valid UTF-16, length 1..128");
         Require(TextAsset.ValidString(Locale, 85, false), nameof(Locale), Locale, "nonblank valid UTF-16, length 1..85");
         Require(float.IsFinite(FontSize) && FontSize is >= 1 and <= 256, nameof(FontSize), FontSize, "finite 1..256 pixels");
-        Require(Width is >= 1 and <= MaximumCanvasDimension, nameof(Width), Width, "1..1024 pixels");
-        Require(Height is >= 1 and <= MaximumCanvasDimension, nameof(Height), Height, "1..1024 pixels");
+        const string canvasAdvice = "1..1024 pixels; use Wrap=true with width at most 1024, split text across textures, and check with Measure/Fit";
+        Require(Width is >= 1 and <= MaximumCanvasDimension, nameof(Width), Width, canvasAdvice);
+        Require(Height is >= 1 and <= MaximumCanvasDimension, nameof(Height), Height, canvasAdvice);
         Require(Padding is >= 0 and <= 128 && 2 * Padding < Width && 2 * Padding < Height, nameof(Padding), Padding, $"0..128; 2*Padding < Width={Width} and Height={Height}");
         Require(Weight is >= 100 and <= 900, nameof(Weight), Weight, "100..900");
         Require(Enum.IsDefined(Alignment), nameof(Alignment), Alignment, "Leading|Trailing|Center");
