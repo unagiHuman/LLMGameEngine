@@ -15,3 +15,9 @@ Backlog: 4 float を超える持ち回りや入れ子 loop を扱う一般化、
 固定 Slang の単独比較で、B-2 は O2 の `0xC00000FD` を再現。有限値検査のインラインを抑制し、4,096 node を超える program の連続した式を bounded な関数に分割した。既に Compute の検査を関数化済みで制御フローを持たない program は従来 source を維持する。小さい program の生成経路、IR・保存形式・上限・通常 O2 と有限性検査を保持する。stack overflow の診断と空の展開 loop 表示も修正した。
 
 B-2 の実体コピーは DeviceBudget で通常 Cook 成功。固定 uniform の初回値では非有限値で描画拒否されたため、別コピーで `uSim.y=0.7`、`uWave.y=0` とし、GLSL を変えず 1920×1080 の描画と30秒計測を実行。GPU user-post は7 frame 平均 4,798.598 ms、p95 4,847.164 msで、実用速度は未達。CoreCLR／NativeAOT の合成 GLSL 分割前後と Fold／強制展開は実 GPU で完全一致した。詳細、失敗原本、残る検証・統合・公開は共通 root の `artifacts/engine-glsl-large/report.md` を参照。画質・長期速度は受理していない。
+
+## 第4回：大規模 GLSL の GPU 時間
+
+4,096 node 超の生成に限り、Fold と直線区間が一定の大きさ以下なら分割関数のインラインを許可し、それ以外では固定 O2 compiler を守る従来の noinline を保持する。これは生成方式の選択であり、受理上限・予算・既定・IR・有限値の検査と frame 拒否は変えない。小さい program を含む95 program の source は旧版と byte 一致。長い直線の4,909 node fixture は従来生成を保ち O2 Cook が成功した。
+
+同じ B-2 GLSL と固定 uniform の1080pは V0 と全 byte 一致、user-post 平均4,798.598→585.905 ms（約8.19倍高速、51 frame）、p95 600.960 ms。第2回の非有限条件は従来どおり frame 拒否。CoreCLR／NativeAOT の合成 GLSL GPU 検査は各17条件成功し、shader／rendering authoring、既定 skeleton・tidal・coastal-water 22枚を確認した。同一 GPU の WebGL2 は平均9.444 msで、目標の2倍以内には未達。Nsight の counter 権限不足により register・spill・occupancy は未取得。V5 の局所集約試作は非有限拒否が一致せず採用していない。条件・失敗原本・画像・統合と公開の結果は共通 root の `artifacts/engine-glsl-large/report.md` に残す。画質・全 Target・長期速度は未受理。

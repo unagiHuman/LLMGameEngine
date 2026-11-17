@@ -16,6 +16,20 @@ internal static class ShaderLargeProgramEmission
     {
         var original = lines.ToArray();
         var nodes = program.NodeData.ToArray();
+        // Keep the original compiler protection for long straight-line regions
+        // and long Fold bodies. This selects an emission strategy, not a limit
+        // on accepted programs or their declared budgets.
+        var folds = nodes.Where(node=>node.Operation==ShaderOperation.FoldRange)
+            .Select(node=>(Start:(int)node.Values[1],End:node.Id))
+            .OrderBy(region=>region.Start).ToArray();
+        bool inlineChunks=folds.Length!=0;
+        int regionStart=0;
+        foreach(var fold in folds)
+        {
+            if(fold.Start-regionStart>3072||fold.End-fold.Start>1024)inlineChunks=false;
+            regionStart=fold.End+1;
+        }
+        if(nodes.Length-regionStart>3072)inlineChunks=false;
         var types = new Dictionary<string,string>(StringComparer.Ordinal);
         var lastUse = new Dictionary<string,int>(StringComparer.Ordinal);
         for (int i=entry+2;i<original.Length;i++)
@@ -51,7 +65,7 @@ internal static class ShaderLargeProgramEmission
             var outputSet=outputs.ToHashSet(StringComparer.Ordinal);
             string name=prefix+helpers.Count.ToString(CultureInfo.InvariantCulture);
             var parameters=inputs.Select(value=>types[value]+" "+value).Concat(outputs.Select(value=>"out "+types[value]+" "+value));
-            helpers.Add(($"[noinline] void {name}({string.Join(", ",parameters)}) {{",-1));
+            helpers.Add(($"{(inlineChunks?"":"[noinline] ")}void {name}({string.Join(", ",parameters)}) {{",-1));
             for(int j=0;j<group.Length;j++)
             {
                 var m=group[j];string target=m.Groups[2].Value;
