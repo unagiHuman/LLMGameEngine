@@ -154,6 +154,9 @@ internal static partial class Program
             var ng=new ShaderGraphBuilder();var bad=ng.Sqrt(ng.Constant(-1f));var hidden=ng.Select(ng.Constant(false),bad,ng.Constant(1f));
             var hiddenProgram=ng.Build("hidden",ng.Vector4(hidden,ng.Constant(0f),ng.Constant(0f),ng.Constant(1f)));
             try{_ = ShaderEvaluator.Evaluate(hiddenProgram,new Dictionary<string,Vector4>());throw new Exception("hidden nonfinite accepted");}catch(ShaderBuildException error){Check("glsl-cpu-hidden-nonfinite",error.Diagnostic.Code=="SHADER_REFERENCE_NONFINITE",error.Diagnostic.Code);}
+            var functionNan=Material("varying vec2 vUv;\nfloat f(float x){\n return sqrt(x);\n}\nvoid main(){float a=f(vUv.x);float b=f(vUv.y);if(vUv.x<0.0)a=0.0;gl_FragColor=vec4(a,b,0.0,1.0);}",out _);
+            try{_ = Eval(functionNan,-1,1);throw new Exception("function nonfinite accepted");}
+            catch(ShaderBuildException error){Check("glsl-cpu-function-nonfinite-location",error.Diagnostic.Code=="SHADER_REFERENCE_NONFINITE"&&error.Diagnostic.Source is {File:"test.glsl",Line:3},error.Diagnostic.ToString());}
             void Rejected(string id,string source,string code)
             {
                 try{_ = Material(source,out _);throw new Exception("accepted "+id);}catch(ShaderBuildException error){Check(id,error.Diagnostic.Code==code&&error.Diagnostic.Source is {File:"test.glsl",Line:>0,Column:>0},error.Diagnostic.Code);}
