@@ -33,6 +33,11 @@ Check(UiLayer.Compose(canvas.Build(),legacy.Build()).Quads.Count==2,"world sprit
 var full=new UiCanvas(10,10);for(int i=0;i<UiCanvas.MaximumQuads;i++)full.AddPanel(new(0,0,1,1),Vector4.One);Bad("UI_CANVAS_CAPACITY",()=>UiLayer.Compose(full.Build(),new UiCanvas(10,10).AddPanel(new(0,0,1,1),Vector4.One).Build()));
 void Capacity(Action action,string expected){try{action();throw new Exception("capacity accepted");}catch(RenderContractException e)when(e.Code=="UI_CANVAS_CAPACITY"){Check(e.Message.Contains(expected)&&e.Message.Contains("RenderBudgetPolicy")&&e.Message.Contains("reuse",StringComparison.OrdinalIgnoreCase),"capacity detail "+expected);}}
 UiCanvas.ValidateCapacity(0,0);UiCanvas.ValidateCapacity(512,32);
+var emptyCapacity=new UiCanvas(10,10);Check(emptyCapacity.RemainingQuadCapacity==512&&emptyCapacity.RemainingTextureCapacity==32,"empty fixed capacities");
+var budgetCapacity=new UiCanvas(10,10,new RenderBudgetPolicy());
+for(int i=0;i<513;i++)budgetCapacity.AddPanel(new(0,0,1,1),Vector4.One);
+for(int i=0;i<33;i++)budgetCapacity.AddImage(new Texture2DAsset(1,1,[(byte)i,1,0,255]),new(0,0,1,1));
+Check(budgetCapacity.Count==546&&budgetCapacity.RemainingQuadCapacity is null&&budgetCapacity.RemainingTextureCapacity is null,"budgeted canvas uses input budget instead of fixed counts");
 Capacity(()=>UiCanvas.ValidateCapacity(513,0),"quads=513 maximum=512");Capacity(()=>UiCanvas.ValidateCapacity(0,33),"textures=33 maximum=32");
 foreach(var counts in new[]{(-1,0),(0,-1)}){try{UiCanvas.ValidateCapacity(counts.Item1,counts.Item2);throw new Exception("negative accepted");}catch(ArgumentOutOfRangeException){Check(true,"negative capacity");}}
 Check(full.RemainingQuadCapacity==0&&full.RemainingTextureCapacity==31,"remaining fixed capacities");
