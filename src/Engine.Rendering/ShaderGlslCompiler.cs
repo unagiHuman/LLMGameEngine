@@ -5,7 +5,7 @@ using static Engine.Rendering.ShaderGlslSyntax;
 namespace Engine.Rendering;
 
 /// <summary>Inclusive nodes produced by calls of a GLSL function, including its callees.</summary>
-public sealed record ShaderGlslFunctionCost(string Name, int Line, int Calls, int Nodes, string? InlineReason = null);
+public sealed record ShaderGlslFunctionCost(string Name, int Line, int Calls, int Nodes);
 /// <summary>Nodes produced while lowering a GLSL loop, including its body and called functions.</summary>
 public sealed record ShaderGlslLoopCost(int Line, int Iterations, bool Folded, string Reason, int Nodes);
 /// <summary>Transient lowering costs for the most recent compile attempt.</summary>
@@ -70,7 +70,7 @@ public sealed class ShaderGlslCompiler
                 string choice=graph.GBufferBuilderOrigin ? "FinalOutput is unavailable for RenderGBufferLightingBuilder." : graph.RenderBuilderOrigin ? "For a GLSL output, new RenderShaderBuilder(kind, capacity, ShaderNumericChecks.FinalOutput) checks only the final value." : "For a GLSL output, new ShaderGraphBuilder(capacity, ShaderNumericChecks.FinalOutput) checks only the final value.";
                 numeric=(checks is {} count?$" At this point a Color program emits {count} numeric check calls.":"")+$" {choice} Use PerNode to locate intermediate NaN.";
             }
-            diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes; graph {usage}, capacity {graph.Capacity}. {Describe(LastCost,3)}{numeric}"));
+            diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes; graph {usage}, capacity {graph.Capacity}. {Describe(LastCost,3,false,lower.InlineDescription())}{numeric}"));
             graph.NoteGlslOutput(result);
             return result;
         }
@@ -83,20 +83,19 @@ public sealed class ShaderGlslCompiler
             var original=error is ShaderBuildException shader?shader.Diagnostic:new ShaderDiagnostic("DEVICE_BUDGET_INPUT","error",FormattableString.Invariant($"DeviceBudget input {attempted}/{graph.InputBudgetBytes} bytes ({100.0*attempted/graph.InputBudgetBytes:F1}%)."),Expected:graph.InputBudgetBytes.ToString(CultureInfo.InvariantCulture),Actual:attempted.ToString(CultureInfo.InvariantCulture));
             string hint=budget?"Reduce heavy function calls; move calculations to uniforms, textures, or another pass.":"Use new ShaderGraphBuilder(ShaderCapacity.DeviceBudget); keep Compute loop state within 4 floats, avoid nested loops and heavy calls inside unrolled loops.";
             string usage=budget?"":FormattableString.Invariant($" Nodes {graph.NodeCount}/{graph.MaximumNodeCount} ({100.0*graph.NodeCount/graph.MaximumNodeCount:F1}%).");
-            throw new ShaderBuildException(original with { Source=cause??lower.Current, Message=original.Message+usage+" "+Describe(LastCost,5,true), Hint=$"{hint} At limit: {lower.Current.File}:{lower.Current.Line}:{lower.Current.Column}." });
+            throw new ShaderBuildException(original with { Source=cause??lower.Current, Message=original.Message+usage+" "+Describe(LastCost,5,true,lower.InlineDescription()), Hint=$"{hint} At limit: {lower.Current.File}:{lower.Current.Line}:{lower.Current.Column}." });
         }
         catch(ShaderBuildException)
         {
             LastCost=lower.Cost(graph.NodeCount-start);
-            diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes before rejection. {Describe(LastCost,3)}"));
+            diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes before rejection. {Describe(LastCost,3,false,lower.InlineDescription())}"));
             throw;
         }
         finally { LastCost=lower.Cost(graph.NodeCount-start); }
     }
-    private static string Describe(ShaderGlslCost cost,int count,bool unrolledOnly=false)
+    private static string Describe(ShaderGlslCost cost,int count,bool unrolledOnly=false,string inlined="")
     {
         string functions="Functions (body counted once, each graph call counted once): "+string.Join("; ",cost.Functions.OrderByDescending(x=>x.Nodes).Take(count).Select(x=>$"{x.Name} line {x.Line}: {x.Nodes} nodes/{x.Calls} calls"))+".";
-        string inlined=string.Join("; ",cost.Functions.Where(x=>x.InlineReason is not null).Select(x=>$"{x.Name}: {x.InlineReason}"));
         if(inlined.Length!=0)functions+=" Inlined: "+inlined+".";
         string loops=string.Join("; ",cost.Loops.Where(x=>!unrolledOnly||!x.Folded).OrderByDescending(x=>x.Nodes).Take(count).Select(x=>$"line {x.Line}: {x.Iterations} iterations, {x.Nodes} nodes, {(x.Folded?"folded":x.Reason)}"));
         return loops.Length==0?functions:functions+" "+(unrolledOnly?"Unrolled loops: ":"Loops: ")+loops+".";
@@ -138,10 +137,9 @@ public sealed class ShaderGlslCompiler
         internal ShaderSourceSpan Current => current;
         private readonly Dictionary<string,(ShaderSourceSpan Source,int Calls,int Nodes)> functionCosts=new(StringComparer.Ordinal);
         private readonly List<(ShaderSourceSpan Source,int Iterations,bool Folded,string Reason,int Nodes)> loopCosts=[];
-        internal ShaderGlslCost Cost(int nodes)=>new(nodes,functionCosts.Select(x=>new ShaderGlslFunctionCost(x.Key,x.Value.Source.Line,x.Value.Calls,x.Value.Nodes,catalog.Reasons.GetValueOrDefault(x.Key)??(catalog.LoopInlined.Contains(x.Key)?"loop-context":null)))
-            .Concat(catalog.Reasons.Where(x=>!functionCosts.ContainsKey(x.Key)).Select(x=>new ShaderGlslFunctionCost(x.Key,functions[x.Key].Identifier.Span.Line,0,0,x.Value)))
-            .Concat(catalog.LoopInlined.Where(x=>!functionCosts.ContainsKey(x)&&!catalog.Reasons.ContainsKey(x)).Select(x=>new ShaderGlslFunctionCost(x,functions[x].Identifier.Span.Line,0,0,"loop-context")))
-            .OrderByDescending(x=>x.Nodes).ToArray(),loopCosts.Select(x=>new ShaderGlslLoopCost(x.Source.Line,x.Iterations,x.Folded,x.Reason,x.Nodes)).OrderByDescending(x=>x.Nodes).ToArray());
+        internal ShaderGlslCost Cost(int nodes)=>new(nodes,functionCosts.Select(x=>new ShaderGlslFunctionCost(x.Key,x.Value.Source.Line,x.Value.Calls,x.Value.Nodes)).OrderByDescending(x=>x.Nodes).ToArray(),loopCosts.Select(x=>new ShaderGlslLoopCost(x.Source.Line,x.Iterations,x.Folded,x.Reason,x.Nodes)).OrderByDescending(x=>x.Nodes).ToArray());
+        internal string InlineDescription()=>string.Join("; ",catalog.Reasons.Select(x=>$"{x.Key}: {x.Value}")
+            .Concat(catalog.LoopInlined.Where(x=>!catalog.Reasons.ContainsKey(x)).Select(x=>$"{x}: loop-context")));
         internal ShaderSourceSpan? LargestCause()
         {
             var f=functionCosts.Values.OrderByDescending(x=>x.Nodes).FirstOrDefault(); var l=loopCosts.OrderByDescending(x=>x.Nodes).FirstOrDefault();
