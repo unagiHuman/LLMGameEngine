@@ -181,7 +181,7 @@ public static partial class MaterialShaderAuthoring
         const string insertion="[shader(\"fragment\")]\nFragmentOutput fragmentMain";
         forward=Once(forward,insertion,SurfaceSampling+"\n"+(IsBound(fragment)?BoundHelpers(fragment):"")
             +(fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name=="opaqueRayDistanceGap")?OpaqueRayDistanceHelper+"\n":"")+insertion);
-        string result=Scope(fs.GeneratedSource,fragment,"Fragment")+Scope(vs.GeneratedSource,vertex,"Vertex")+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment),fragment.UsesTranscendentalExpressions)+forward;
+        string result=Scope(fs.GeneratedSource,fragment,"Fragment")+Scope(vs.GeneratedSource,vertex,"Vertex")+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment),fragment.UsesTranscendentalExpressions||fragment.RequiresGraphFunctionChecks)+forward;
         if(fixedHdrSource is not null)
         {
             string hdr=Once(fixedHdrSource.Replace("\r\n","\n"),"#include \"../w66-forward/forward.slang\"","");

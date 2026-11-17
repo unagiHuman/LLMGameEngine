@@ -22,7 +22,9 @@ internal static class ShaderLargeProgramEmission
         var folds = nodes.Where(node=>node.Operation==ShaderOperation.FoldRange)
             .Select(node=>(Start:(int)node.Values[1],End:node.Id))
             .OrderBy(region=>region.Start).ToArray();
-        bool inlineChunks=folds.Length!=0;
+        // Graph callees introduce additional compiler inlining inside each chunk.
+        // Keep chunks outlined in that case so the combined body stays bounded.
+        bool inlineChunks=folds.Length!=0 && program.GraphFunctionData.Count==0;
         int regionStart=0;
         foreach(var fold in folds)
         {

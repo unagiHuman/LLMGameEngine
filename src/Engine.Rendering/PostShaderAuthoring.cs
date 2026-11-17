@@ -68,7 +68,7 @@ public static class PostShaderAuthoring
             outputValues[index]=result.x;outputValues[index+1]=result.y;outputValues[index+2]=result.z;outputValues[index+3]=result.w;
         }
         """+"\n";
-        if(program.UsesTranscendentalExpressions)
+        if(program.UsesTranscendentalExpressions||program.RequiresGraphFunctionChecks)
         {
             source=source.Replace("[[vk::binding(2,0)]] RWStructuredBuffer<float> outputValues;", "[[vk::binding(2,0)]] RWStructuredBuffer<float> outputValues;\n"+ColorShaderAuthoring.SamplingSource(program,0,forceGuard:true),StringComparison.Ordinal);
             source=source.Replace("    float4 result="+program.EntryPoint, "    _engineSampleInvalid=false;\n    float4 result="+program.EntryPoint,StringComparison.Ordinal);

@@ -100,7 +100,7 @@ internal static partial class ShaderCommands
             var node=nodes[id];selected=node.Arguments.Select(index=>nodes[index]).Append(node).DistinctBy(n=>n.Id).ToArray();
         }
         else selected=nodes.Take(16).ToArray();
-        return new(source,program.EntryPoint,program.Stage.ToString(),program.OutputSemantic.ToString(),nodes.Length,program.OutputNodeId,program.Parameters,selected,nodes.Length-selected.Length){Resources=program.Resources,SurfaceOutputs=program.SurfaceOutputs};
+        return new(source,program.EntryPoint,program.Stage.ToString(),program.OutputSemantic.ToString(),program.TotalNodeCount,program.OutputNodeId,program.Parameters,selected,program.TotalNodeCount-selected.Length){Resources=program.Resources,SurfaceOutputs=program.SurfaceOutputs};
     }
     private static string ReadGraph(string path)
     {

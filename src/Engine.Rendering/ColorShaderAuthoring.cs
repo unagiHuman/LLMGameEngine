@@ -110,7 +110,7 @@ public static partial class ColorShaderAuthoring
             return size == 1 ? value : "float" + size + "(" + value + ")";
         }
         string args = string.Join(",", program.Parameters.Select(p => p.Kind == "uniform" ? Uniform(p) : p.Name));
-        bool sampled=program.Resources.Length>0;bool guarded=sampled||program.UsesTranscendentalExpressions;
+        bool sampled=program.Resources.Length>0;bool guarded=sampled||program.UsesTranscendentalExpressions||program.RequiresGraphFunctionChecks;
         if(UsesView(program))return WrapView(program,generated,args,offset,sampled,scalarBuffers);
         // The generated function remains first so its SourceMap lines keep their original positions.
         return generated.GeneratedSource + "\n" + """
@@ -119,7 +119,7 @@ public static partial class ColorShaderAuthoring
         """ + "\n" + (sampled?"[[vk::binding(2,0)]] RWStructuredBuffer<uint> outputValues;":"[[vk::binding(2,0)]] RWStructuredBuffer<float> outputValues;") + "\n" + """
         [[vk::binding(3,0)]] StructuredBuffer<float> uniformValues;
         [[vk::binding(4,0)]] StructuredBuffer<float> auxValues;
-        """ + "\n" + (guarded?SamplingSource(program,offset,forceGuard:program.UsesTranscendentalExpressions,scalarBuffers:scalarBuffers,packedBuffers:ComputeShaderAuthoring.UsesPackedBuffers(generated.Manifest!.BindingAbi)):"") + """
+        """ + "\n" + (guarded?SamplingSource(program,offset,forceGuard:program.UsesTranscendentalExpressions||program.RequiresGraphFunctionChecks,scalarBuffers:scalarBuffers,packedBuffers:ComputeShaderAuthoring.UsesPackedBuffers(generated.Manifest!.BindingAbi)):"") + """
         struct Parameters { uint width,height,outWidth,outHeight; uint mode,uiCount,pad0,pad1; float threshold,intensity,exposure,contrast; float saturation,pad2,pad3,pad4; };
         [[vk::push_constant]] ConstantBuffer<Parameters> p;
         [shader("compute")]

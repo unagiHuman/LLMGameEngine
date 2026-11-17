@@ -50,11 +50,23 @@ internal static partial class Program
         compiler.Bind("fragCoord",g.Input<ShaderFloat2>("uv"));
         var output=compiler.CompilePost("float advance(float x){return x+1.0;}float march(float bound){float a=0.0;for(int i=0;i<64;i++){if(a>bound)return a;a=advance(a);}return a;}void mainImage(out vec4 c,in vec2 p){c=vec4(march(p.x*8.0),0.0,0.0,1.0);}","gpu-fold.glsl");
         var definition=shader.Build("glslFold",output);
-        if(definition.Program.UsesFoldRanges==forceUnroll||!compiler.Diagnostics.Any(d=>d.Code==(forceUnroll?"SHADER_GLSL_LOOP_UNROLLED":"SHADER_GLSL_LOOP_FOLD")))throw new Exception("Unexpected loop lowering");
+        bool folded=definition.Program.UsesFoldRanges||definition.Program.GraphFunctions.Any(f=>f.Nodes.Any(n=>n.Operation=="FoldRange"));
+        if(folded==forceUnroll||!compiler.Diagnostics.Any(d=>d.Code==(forceUnroll?"SHADER_GLSL_LOOP_UNROLLED":"SHADER_GLSL_LOOP_FOLD")))throw new Exception("Unexpected loop lowering");
         c.Compute("fold",buffer,definition);
         var display=new RenderShaderBuilder();var d=display.Graph;
         var sample=d.Sample(display.Buffer("data",buffer,TextureFilter.Nearest),d.Input<ShaderFloat2>("uv"),d.Constant(0f));
         return c.Color("display",scene.Color,display.Build("glslFoldDisplay",d.Compose(VolumeFogShader.LinearRadiance(d,d.Rgb(sample)),d.Constant(1f))));
+    }
+    private static RenderColor GlslRefractionCompose(RenderAuthoringComposer c)
+    {
+        var scene=c.Forward("scene","world","view");var buffer=c.Resources.StorageBuffer("refraction",new(8,1));
+        var shader=new RenderShaderBuilder(RenderShaderKind.Compute);var graph=shader.Graph;
+        var compiler=new ShaderGlslCompiler(graph);compiler.Bind("fragCoord",graph.Input<ShaderFloat2>("uv"));
+        var output=compiler.CompilePost("const float eta=1.0+1.0;const vec3 n=vec3(0.0,1.0,0.0);void mainImage(out vec4 c,in vec2 p){vec3 i=p.x<0.5?vec3(0.0,-1.0,0.0):vec3(1.0,0.0,0.0);vec3 t=refract(i,n,eta);vec3 r=reflect(i,n);c=vec4(t.x,t.y,r.y,1.0);}","gpu-refraction.glsl");
+        c.Compute("refraction",buffer,shader.Build("glslRefraction",output));
+        var display=new RenderShaderBuilder();var d=display.Graph;
+        var sample=d.Sample(display.Buffer("data",buffer,TextureFilter.Nearest),d.Input<ShaderFloat2>("uv"),d.Constant(0f));
+        return c.Color("display",scene.Color,display.Build("glslRefractionDisplay",d.Compose(VolumeFogShader.LinearRadiance(d,d.Abs(d.Rgb(sample))),d.Constant(1f))));
     }
     private static RenderColor GlslFinalNumericCompose(RenderAuthoringComposer c,int mode)
     {
@@ -138,8 +150,54 @@ internal static partial class Program
             var effects=new RenderPipelineShaderPaths(Path.Combine(shaders,"effects.comp.spv"));
             using var cooker=new ShaderDevelopmentCooker(options["--engine-root"],Path.Combine(output,"cook"));
             var job=new RenderAuthoringJob(cooker); var scene=AtmosphereScene(report.BuildHash);
+            // Keep the established probe's bounded cache unchanged: the additional FinalOutput
+            // candidates get their own owner and fresh cache rather than consuming its slots.
+            using(var finalCooker=new ShaderDevelopmentCooker(options["--engine-root"],Path.Combine(output,"graph-final-cook")))
+            {
+                var finalJob=new RenderAuthoringJob(finalCooker);
+                using var finalSession=finalJob.CreateSession(paths,settings,effects);
+                try
+                {
+                    var finalInline=finalJob.TryApply(finalSession,finalSession.Revision,scene,"world",settings,effects,c=>GraphFunctionCompose(c,true,final:true),RenderTargetProfile.WindowsLight);
+                    AtmosphereTeardowns(finalInline,report);Check("graph-final-inline-apply",finalInline.Applied,finalInline.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                    var finalValues=finalSession.ReadPipelineTensor("user-buffer-graphfn");
+                    var finalCall=finalJob.TryApply(finalSession,finalSession.Revision,scene,"world",settings,effects,c=>GraphFunctionCompose(c,false,final:true),RenderTargetProfile.WindowsLight);
+                    AtmosphereTeardowns(finalCall,report);Check("graph-final-call-apply",finalCall.Applied,finalCall.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                    Check("graph-final-gpu-equal",finalSession.ReadPipelineTensor("user-buffer-graphfn").SequenceEqual(finalValues),"FinalOutput call and inlined float32 tensors match");
+                    var hiddenFinal=finalJob.TryApply(finalSession,finalSession.Revision,scene,"world",settings,effects,c=>GraphFunctionCompose(c,false,invalid:true,final:true),RenderTargetProfile.WindowsLight);
+                    AtmosphereTeardowns(hiddenFinal,report);Check("graph-final-hidden-nan-accepted",hiddenFinal.Applied&&finalSession.ReadPipelineTensor("user-buffer-graphfn").SequenceEqual(finalValues),hiddenFinal.Diagnostics.FirstOrDefault()?.ToString()??"unused nonfinite function node does not affect finite final output");
+                }
+                finally {finalSession.Dispose();report.Teardowns.Add(finalSession.Resources());}
+            }
             using var session=job.CreateSession(paths,settings,effects); report.Device=session.DeviceInfo;
             try {
+                GraphFunctionCpuChecks();
+                File.WriteAllText(Path.Combine(output,"graph-function.json"), GraphFunctionProgram(false).CanonicalJson);
+                var graphInline=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GraphFunctionCompose(c,true),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(graphInline,report); Check("graph-inline-gpu-apply",graphInline.Applied,graphInline.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                var inlineTensor=session.ReadPipelineTensor("user-buffer-graphfn");
+                var graphCalled=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GraphFunctionCompose(c,false),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(graphCalled,report); Check("graph-call-gpu-apply",graphCalled.Applied,graphCalled.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                var callTensor=session.ReadPipelineTensor("user-buffer-graphfn");
+                Check("graph-call-gpu-equal",callTensor.SequenceEqual(inlineTensor),$"{callTensor.Length} float32 components compared exactly");
+                File.WriteAllBytes(Path.Combine(output,"graph-inline.f32"),System.Runtime.InteropServices.MemoryMarshal.AsBytes(inlineTensor.AsSpan()).ToArray());
+                File.WriteAllBytes(Path.Combine(output,"graph-call.f32"),System.Runtime.InteropServices.MemoryMarshal.AsBytes(callTensor.AsSpan()).ToArray());
+                var graphImage=session.Capture(scene.ToForwardFrameInput()).ColorRgba;
+                byte[] graphSaved=job.SaveCurrent(session); File.WriteAllBytes(Path.Combine(output,"graph-function.dpv"),graphSaved);
+                using(var graphRestored=DevelopmentPipelinePackage.Load(graphSaved).CreateRenderer())
+                {
+                    Check("graph-call-dpv-roundtrip",graphRestored.CaptureComposition(scene,"world").ColorRgba.SequenceEqual(graphImage),"restored capture equals saved composition");
+                    graphRestored.Dispose();report.Teardowns.Add(graphRestored.Resources());
+                }
+                long graphRevision=session.Revision;
+                var graphBad=job.TryApply(session,graphRevision,scene,"world",settings,effects,c=>GraphFunctionCompose(c,false,true),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(graphBad,report);Check("graph-call-nan-rejected",!graphBad.Applied&&graphBad.Diagnostics.Any(d=>d.Code=="COLOR_PASS_NONFINITE_RESULT")&&session.Revision==graphRevision&&session.ReadPipelineTensor("user-buffer-graphfn").SequenceEqual(callTensor),graphBad.Diagnostics.FirstOrDefault()?.ToString()??"missing diagnostic");
+                var controlInline=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GraphFunctionCompose(c,true,control:true),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(controlInline,report);Check("graph-control-inline-apply",controlInline.Applied,controlInline.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                var controlValues=session.ReadPipelineTensor("user-buffer-graphfn");
+                var controlCall=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GraphFunctionCompose(c,false,control:true),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(controlCall,report);Check("graph-control-call-apply",controlCall.Applied,controlCall.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                Check("graph-control-gpu-equal",session.ReadPipelineTensor("user-buffer-graphfn").SequenceEqual(controlValues),"local Fold and When match inlined float32 tensor");
                 var applied=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GlslMathCompose(c,false),RenderTargetProfile.WindowsLight);
                 AtmosphereTeardowns(applied,report); Check("glmath-apply",applied.Applied,applied.Diagnostics.FirstOrDefault()?.Code??"accepted");
                 float[] a=session.ReadPipelineTensor("user-buffer-glmath"), b=session.ReadPipelineTensor("user-buffer-glatan");
@@ -224,6 +282,10 @@ internal static partial class Program
                 AtmosphereTeardowns(badSample,report);Check("glsl-final-nonfinite-sample-keeps-old",!badSample.Applied&&badSample.Diagnostics.Any(d=>d.Code=="COLOR_PASS_NONFINITE_RESULT"||d.Code.StartsWith("PIPELINE_NONFINITE_RESULT",StringComparison.Ordinal))&&session.Revision==sampleRevision&&session.ReadPipelineTensor("user-color-final-numeric").SequenceEqual(samplePixels),badSample.Diagnostics.FirstOrDefault()?.ToString()??"missing diagnostic");
                 var unusedView=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GlslFinalNumericCompose(c,4),RenderTargetProfile.WindowsLight);
                 AtmosphereTeardowns(unusedView,report);Check("glsl-final-unused-nonfinite-view",unusedView.Applied,unusedView.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                var refraction=job.TryApply(session,session.Revision,scene,"world",settings,effects,GlslRefractionCompose,RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(refraction,report);Check("glsl-refraction-gpu-apply",refraction.Applied,refraction.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                var refracted=session.ReadPipelineTensor("user-buffer-refraction");
+                Check("glsl-refraction-gpu-values",refracted.Length==32&&Enumerable.Range(0,8).All(i=>MathF.Abs(refracted[i*4])<.000001f&&MathF.Abs(refracted[i*4+1]-(i<4?-1f:0f))<.000001f&&MathF.Abs(refracted[i*4+2]-(i<4?1f:0f))<.000001f&&refracted[i*4+3]==1f),"global constant, reflection, refraction and total internal reflection");
             } finally {session.Dispose();report.Teardowns.Add(session.Resources());}
             Check("glmath-reclaimed",report.Teardowns.All(r=>r.Live==0&&r.AllocationBytes==0),"GPU resources reclaimed");
             report.GpuStatus="passed";report.Status="passed";

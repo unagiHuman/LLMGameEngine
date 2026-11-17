@@ -23,7 +23,7 @@ internal static class ShaderGlslSyntax
     internal sealed record If(Token Keyword, Expression Condition, Statement Yes, Statement? No) : Statement(Keyword.Span);
     internal sealed record For(Token Keyword, Statement Initial, Expression Condition, Statement Increment, Statement Body) : Statement(Keyword.Span);
     internal sealed record Jump(Token Keyword, Expression? Value) : Statement(Keyword.Span);
-    internal sealed record Declaration(Token Qualifier, Token Type, Token Identifier);
+    internal sealed record Declaration(Token Qualifier, Token Type, Token Identifier, Expression? Initial = null);
     internal sealed record Parameter(Token Qualifier, Token Type, Token Identifier);
     internal sealed record Function(Token Type, Token Identifier, Parameter[] Parameters, Block Body);
     internal sealed record Unit(Declaration[] Declarations, Function[] Functions);
@@ -130,6 +130,12 @@ internal static class ShaderGlslSyntax
             {
                 if(Take("precision")){Identifier();Type();Expect(";");continue;}
                 if(Take("layout")){Expect("(");Expect("location");Expect("=");Number();Expect(")");}
+                if(Current.Text=="const")
+                {
+                    var q=Next();var t=Type();
+                    do {var id=Identifier();Expect("=");declarations.Add(new(q,t,id,Expression()));}while(Take(","));
+                    Expect(";");continue;
+                }
                 if(Current.Text is "uniform" or "varying" or "in" or "out")
                 {
                     var q=Next();var t=Type();var id=Identifier();declarations.Add(new(q,t,id));

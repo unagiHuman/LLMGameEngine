@@ -23,7 +23,7 @@ public sealed partial class ShaderGraphBuilder
         try
         {
             string entry="glslCost"; while(symbols.Contains(entry)) entry+="X";
-            var program=new ShaderProgram(entry,output.NodeId,nodes.ToArray(),functions.Values.OrderBy(f=>f.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Compute,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes);
+            var program=new ShaderProgram(entry,output.NodeId,nodes.ToArray(),functions.Values.OrderBy(f=>f.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Compute,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,graphFunctions:graphFunctions.Values.ToArray());
             var result=ShaderCompiler.Generate(program,bindingAbi:ColorShaderAuthoring.AbiFor(program));
             if(!result.Success)return null;
             string source=result.GeneratedSource;
@@ -35,7 +35,7 @@ public sealed partial class ShaderGraphBuilder
         catch(RenderContractException){return null;}
     }
     /// <summary>Number of nodes currently owned by this candidate graph.</summary>
-    public int NodeCount => nodes.Count;
+    public int NodeCount => checked(nodes.Count + graphFunctions.Values.Sum(f => f.NodeData.Length));
     /// <summary>Node count limit; DeviceBudget instead bounds declaration bytes.</summary>
     public int MaximumNodeCount => NodeLimit;
     /// <summary>Declaration bytes charged to the DeviceBudget candidate.</summary>
@@ -66,5 +66,5 @@ public sealed partial class ShaderGraphBuilder
 
 public sealed partial class ShaderBudgetInspection
 {
-    public static string[] Warnings(ShaderProgram program) => RenderDeclarationBudget.Warnings(program.Resources.Length, 0, 0, program.NativeFunctions.Length, program.Nodes.Length);
+    public static string[] Warnings(ShaderProgram program) => RenderDeclarationBudget.Warnings(program.Resources.Length, 0, 0, program.NativeFunctions.Length, program.TotalNodeCount);
 }
