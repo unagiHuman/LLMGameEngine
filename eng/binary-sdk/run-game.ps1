@@ -154,8 +154,16 @@ $start.Environment['ENGINE_GAME_CACHE_DIRECTORY']=Join-Path $game '.cache/pipeli
 $start.UseShellExecute=$false
 $start.CreateNoWindow=$true
 if($Launcher -and [IO.Path]::GetExtension($launcherPath) -ieq '.cmd'){
-    # Until arbitrary cmd metacharacters can be passed losslessly, fail closed.
-    if($launcherPath.IndexOfAny([char[]]"%`r`n") -ge 0 -or @($arguments | Where-Object { $_.IndexOfAny([char[]]"`"%`r`n") -ge 0 }).Count){throw 'GAME_RUN_LAUNCHER: .cmd argument quoting is not yet supported for quotes, percent signs or newlines.'}
+    # cmd expansion and control operators cannot be passed safely as literal arguments.
+    if($launcherPath.IndexOfAny([char[]]"%`r`n") -ge 0){throw 'GAME_RUN_LAUNCHER: .cmd launcher path cannot contain percent signs or newlines.'}
+    $forbidden=[char[]]([string]::Concat([char]34,'%!^&|<>',[char]13,[char]10))
+    for($argumentIndex=0;$argumentIndex -lt $arguments.Count;$argumentIndex++){
+        $characterIndex=$arguments[$argumentIndex].IndexOfAny($forbidden)
+        if($characterIndex -ge 0){
+            $character=[int][char]$arguments[$argumentIndex][$characterIndex]
+            throw ('GAME_RUN_LAUNCHER_ARGUMENT: ProductArguments[{0}] contains character U+{1:X4} at index {2}; use an .exe launcher.' -f $argumentIndex,$character,$characterIndex)
+        }
+    }
     # cmd.exe strips the outermost quote pair; retain a second pair around a path containing spaces.
     $cmdArgs=@('"'+$launcherPath+'"')+@($arguments | ForEach-Object {'"'+($_ -replace '(\\*)"','$1$1\"' -replace '(\\+)$','$1$1')+'"'})
     $start.Arguments='/d /v:off /c "'+($cmdArgs -join ' ')+'"'
