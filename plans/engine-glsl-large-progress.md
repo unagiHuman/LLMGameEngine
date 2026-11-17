@@ -31,4 +31,4 @@ B-2 の実体コピーは DeviceBudget で通常 Cook 成功。固定 uniform �
 
 `RenderShaderBuilder` の opt-in overload と診断を追加し、G-buffer lighting の非対応入口は `SHADER_NUMERIC_CHECKS_SCOPE` で拒否した。PerNode の95 source・4 IR・B-2 保存5 file、B-3 の旧 SDK／変更後 DLL の DPV は byte 一致。CoreCLR／NativeAOT の実 GPU 対象 fixture と authoring 本体検査、catalog 32,725 byte を確認した。B-3 の実測・画像差、entry 一覧と失敗原本は共通 root の `artifacts/engine-glsl-large/report.md` 第6回に記録。
 
-出力先の追加指示に従い、既存検査を維持して候補 SDK を作業 worktree 内に export し、SDK_BINARY_FULL_VERIFICATION に成功した。今回の FinalOutput IR と DPV は旧 reader がともに拒否。正式 wrapper／画像回帰は実行中で、統合・push・公開・公開ゲーム確認は未実施。WebGL 2倍目標は同一時刻固定の比較では未判定。
+出力先の追加指示に従い、既存検査を維持して候補 SDK を作業 worktree 内に export し、SDK_BINARY_FULL_VERIFICATION に成功した。今回の FinalOutput IR と DPV は旧 reader がともに拒否。正式 GPU wrapper は shader authoring 両 Runtime 各108条件・rendering authoring 各186条件で成功。skeleton、tidal、coastal-water 22枚は既存基準と一致。統合・push・公開・公開ゲーム確認は未実施。WebGL 2倍目標は同一時刻固定の比較では未判定。
