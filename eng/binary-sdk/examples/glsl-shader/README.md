@@ -6,6 +6,8 @@ The Material example explicitly binds time 0. The Post example uses `GlslInputs.
 
 The subset does not accept `while`, `do`, recursive functions, arrays, structs, `discard`, derivatives, matrix4, matrix-matrix multiplication, bit operations, conditional preprocessing, function-like macros, `asin`, `acos`, `textureGrad`, `iFrame`, `iMouse`, or channels after `iChannel0`. See the engine specification for the complete boundary and diagnostics.
 
+See [GLSL vertex water](../glsl-vertex-water/README.md) for local mesh displacement, smooth varyings and directional shadows on the opaque Forward path.
+
 ## Large GLSL and ray marching
 
 `RaymarchPostModule.cs.txt` is a small full-screen example. Copy it as `AuthorShaders/PostModule.cs.txt`. The default `Standard` capacity allows 4,096 nodes. Use `new ShaderGraphBuilder(ShaderCapacity.DeviceBudget)` to explicitly select the input budget, which defaults to and cannot exceed 2 MiB. Roughly ten thousand nodes can fit, depending on their declarations (the larger B-2 example uses 8,396 nodes); this is not a node guarantee. The budget also applies to other declaration data.
