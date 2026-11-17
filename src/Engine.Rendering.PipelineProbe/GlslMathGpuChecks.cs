@@ -56,6 +56,17 @@ internal static partial class Program
         var sample=d.Sample(display.Buffer("data",buffer,TextureFilter.Nearest),d.Input<ShaderFloat2>("uv"),d.Constant(0f));
         return c.Color("display",scene.Color,display.Build("glslFoldDisplay",d.Compose(VolumeFogShader.LinearRadiance(d,d.Rgb(sample)),d.Constant(1f))));
     }
+    private static RenderColor GlslRefractionCompose(RenderAuthoringComposer c)
+    {
+        var scene=c.Forward("scene","world","view");var buffer=c.Resources.StorageBuffer("refraction",new(8,1));
+        var shader=new RenderShaderBuilder(RenderShaderKind.Compute);var graph=shader.Graph;
+        var compiler=new ShaderGlslCompiler(graph);compiler.Bind("fragCoord",graph.Input<ShaderFloat2>("uv"));
+        var output=compiler.CompilePost("const float eta=1.0+1.0;const vec3 n=vec3(0.0,1.0,0.0);void mainImage(out vec4 c,in vec2 p){vec3 i=p.x<0.5?vec3(0.0,-1.0,0.0):vec3(1.0,0.0,0.0);vec3 t=refract(i,n,eta);vec3 r=reflect(i,n);c=vec4(t.x,t.y,r.y,1.0);}","gpu-refraction.glsl");
+        c.Compute("refraction",buffer,shader.Build("glslRefraction",output));
+        var display=new RenderShaderBuilder();var d=display.Graph;
+        var sample=d.Sample(display.Buffer("data",buffer,TextureFilter.Nearest),d.Input<ShaderFloat2>("uv"),d.Constant(0f));
+        return c.Color("display",scene.Color,display.Build("glslRefractionDisplay",d.Compose(VolumeFogShader.LinearRadiance(d,d.Abs(d.Rgb(sample))),d.Constant(1f))));
+    }
     private static RenderColor GlslFinalNumericCompose(RenderAuthoringComposer c,int mode)
     {
         var scene=c.Forward("scene","world","view");
@@ -224,6 +235,10 @@ internal static partial class Program
                 AtmosphereTeardowns(badSample,report);Check("glsl-final-nonfinite-sample-keeps-old",!badSample.Applied&&badSample.Diagnostics.Any(d=>d.Code=="COLOR_PASS_NONFINITE_RESULT"||d.Code.StartsWith("PIPELINE_NONFINITE_RESULT",StringComparison.Ordinal))&&session.Revision==sampleRevision&&session.ReadPipelineTensor("user-color-final-numeric").SequenceEqual(samplePixels),badSample.Diagnostics.FirstOrDefault()?.ToString()??"missing diagnostic");
                 var unusedView=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GlslFinalNumericCompose(c,4),RenderTargetProfile.WindowsLight);
                 AtmosphereTeardowns(unusedView,report);Check("glsl-final-unused-nonfinite-view",unusedView.Applied,unusedView.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                var refraction=job.TryApply(session,session.Revision,scene,"world",settings,effects,GlslRefractionCompose,RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(refraction,report);Check("glsl-refraction-gpu-apply",refraction.Applied,refraction.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                var refracted=session.ReadPipelineTensor("user-buffer-refraction");
+                Check("glsl-refraction-gpu-values",refracted.Length==32&&Enumerable.Range(0,8).All(i=>MathF.Abs(refracted[i*4])<.000001f&&MathF.Abs(refracted[i*4+1]-(i<4?-1f:0f))<.000001f&&MathF.Abs(refracted[i*4+2]-(i<4?1f:0f))<.000001f&&refracted[i*4+3]==1f),"global constant, reflection, refraction and total internal reflection");
             } finally {session.Dispose();report.Teardowns.Add(session.Resources());}
             Check("glmath-reclaimed",report.Teardowns.All(r=>r.Live==0&&r.AllocationBytes==0),"GPU resources reclaimed");
             report.GpuStatus="passed";report.Status="passed";
