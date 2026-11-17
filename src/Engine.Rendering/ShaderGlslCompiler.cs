@@ -56,7 +56,7 @@ public sealed partial class ShaderGlslCompiler
     public GlslVertexOutputs CompileVertex(string source,string module="<glsl-vertex>")
     {
         diagnostics.Clear();LastCost=new(0,[],[]);int start=graph.NodeCount;
-        var unit=PrepareVertex(ShaderGlslSyntax.Parse(source,module));
+        var unit=PrepareVertex(ShaderGlslSyntax.Parse(source,module,true));
         var lower=new Lower(graph,bindings,unit,diagnostics,false,ForceUnrollForTest);
         try{return lower.RunVertex(module);}
         finally{LastCost=lower.Cost(graph.NodeCount-start);}
@@ -135,6 +135,7 @@ public sealed partial class ShaderGlslCompiler
         private readonly FunctionCatalog catalog;
         private readonly Dictionary<string,Bound> bindings;
         private readonly bool functionBody;
+        private bool vertexEntry;
         internal sealed class FunctionCatalog(ShaderGraphBuilder root)
         {
             internal readonly Dictionary<string,ShaderGraphFunction> Built=new(StringComparer.Ordinal);
@@ -369,6 +370,7 @@ public sealed partial class ShaderGlslCompiler
         }
         internal GlslVertexOutputs RunVertex(string module)
         {
+            vertexEntry=true;
             ValidateFunctions();
             foreach(var declaration in unit.Declarations)
             {
@@ -478,6 +480,8 @@ public sealed partial class ShaderGlslCompiler
             }
             if(statement is Assignment assignment)
             {
+                if(vertexEntry&&assignment.Operator.Text=="="&&assignment.Target is Name&&mask.Constant==true)
+                {var assigned=Evaluate(assignment.Value);WriteTarget(assignment.Target,assigned,mask,assignment.Span);return new(mask,False,False,False);}
                 Data old=ReadTarget(assignment.Target);Data value=Evaluate(assignment.Value);
                 if(assignment.Operator.Text!="=")value=NumericBinary(assignment.Operator.Text switch {"+=" or "++"=>"+","-=" or "--"=>"-","*="=>"*","/="=>"/",_=>throw TypeError(assignment.Span,"Invalid assignment operator.")},old,value,assignment.Span);
                 WriteTarget(assignment.Target,value,mask,assignment.Span);return new(mask,False,False,False);
@@ -669,7 +673,7 @@ public sealed partial class ShaderGlslCompiler
         {
             if(expression is Name name)
             {
-                var slot=Lookup(name.Value);if(!slot.Mutable)throw TypeError(at,"Bound inputs are read-only.",name.Value.Text);value=Convert(value,slot.Type,at);slot.Value=Choose(mask,value,slot.Value,at);return;
+                var slot=Lookup(name.Value);if(!slot.Mutable)throw TypeError(at,"Bound inputs are read-only.",name.Value.Text);value=Convert(value,slot.Type,at);slot.Value=vertexEntry&&mask.Constant==true?value:Choose(mask,value,slot.Value,at);return;
             }
             if(expression is Member {Target:Name name2} member)
             {

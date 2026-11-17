@@ -43,7 +43,7 @@ public sealed partial class ShaderGlslCompiler
                     return v;
                 case Assignment a when a.Target is Name {Value.Text:"gl_Position"} name:
                     if(!entry||a.Operator.Text!="="||++assignments!=1||a.Value is not Binary {Operator.Text:"*",Left:Binary {Operator.Text:"*",Left:Name {Value.Text:"projectionMatrix"},Right:Name {Value.Text:"modelViewMatrix"}},Right:Call {Identifier.Text:"vec4",Arguments.Length:2} vec}
-                       ||vec.Arguments[1] is not Literal one||!float.TryParse(one.Value.Text.TrimEnd('f','F'),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out var scalar)||scalar!=1f)throw Reject(name.Value);
+                       ||vec.Arguments[1] is not Literal one||one.Value.Text.TrimEnd('f','F')!="1.0")throw Reject(name.Value);
                     ExpressionCheck(vec.Arguments[0]);return a with{Target=new Name(new Token("transformed",name.Span)),Value=vec.Arguments[0]};
                 case Assignment a:ExpressionCheck(a.Target);ExpressionCheck(a.Value);return a;
                 case ExpressionStatement e:ExpressionCheck(e.Value);return e;

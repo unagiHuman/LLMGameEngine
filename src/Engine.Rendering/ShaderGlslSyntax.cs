@@ -29,7 +29,7 @@ internal static class ShaderGlslSyntax
     internal sealed record Unit(Declaration[] Declarations, Function[] Functions);
 
     private static readonly HashSet<string> types = new(StringComparer.Ordinal)
-        { "void", "float", "vec2", "vec3", "vec4", "bool", "int", "mat2", "mat3", "sampler2D" };
+        { "void", "float", "vec2", "vec3", "vec4", "bool", "int", "mat2", "mat3", "mat4", "sampler2D" };
     private static readonly HashSet<string> unsupported = new(StringComparer.Ordinal)
         { "while", "do", "struct", "discard", "mat4", "dFdx", "dFdy", "fwidth", "inverse", "transpose", "asin", "acos", "textureGrad", "iFrame", "iMouse" };
     private static bool Unsupported(string text) => unsupported.Contains(text) || text.StartsWith("iChannel", StringComparison.Ordinal)
@@ -40,14 +40,14 @@ internal static class ShaderGlslSyntax
         => Error("SHADER_GLSL_UNSUPPORTED", at, "Unsupported GLSL construct: " + at.Text,
             "Use the documented GLSL subset and explicit bound inputs.");
 
-    internal static Unit Parse(string source, string file)
+    internal static Unit Parse(string source, string file,bool vertex=false)
     {
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(file);
         if (source.Length > 65536) throw Error("SHADER_GLSL_SYNTAX", new("", new(file,1,1)), "GLSL source exceeds 65536 characters.");
-        return new Parser(Lex(source, file)).Parse();
+        return new Parser(Lex(source, file,vertex)).Parse();
     }
 
-    private static List<Token> Lex(string source, string file)
+    private static List<Token> Lex(string source, string file,bool vertex=false)
     {
         var tokens = new List<Token>(); var macros = new Dictionary<string, List<Token>>(StringComparer.Ordinal);
         int p=0, line=1, col=1; bool lineStart=true;
@@ -88,7 +88,7 @@ internal static class ShaderGlslSyntax
                 if(!ShaderTypes.Identifier(name)||i==body.Length)throw Error("SHADER_GLSL_SYNTAX",new(name,span),"Object-like define requires a name and value.");
                 if(body[i]=='(')throw UnsupportedError(new("function macro",span));
                 if(macros.ContainsKey(name))throw Error("SHADER_GLSL_SYMBOL",new(name,span),"Duplicate macro name.");
-                var replacement=Lex(body[i..],file);replacement.RemoveAt(replacement.Count-1);macros.Add(name,replacement);continue;
+                var replacement=Lex(body[i..],file,vertex);replacement.RemoveAt(replacement.Count-1);macros.Add(name,replacement);continue;
             }
             lineStart=false;
             if(char.IsAsciiLetter(c)||c=='_') {Advance();while(p<source.Length&&(char.IsAsciiLetterOrDigit(source[p])||source[p]=='_'))Advance();}
@@ -105,7 +105,7 @@ internal static class ShaderGlslSyntax
                     || c==source[p]&&c is '+' or '-' or '&' or '|' or '<' or '>'))Advance();
             }
             var token=new Token(source[start..p],new(file,startLine,startColumn));
-            if(Unsupported(token.Text))throw UnsupportedError(token);
+            if(Unsupported(token.Text)&&!(vertex&&token.Text=="mat4"))throw UnsupportedError(token);
             if(token.Text is "[" or "]" or "&" or "|" or "^" or "~" or "<<" or ">>" or "%" or "%=")throw UnsupportedError(token);
             Append(token);
         }

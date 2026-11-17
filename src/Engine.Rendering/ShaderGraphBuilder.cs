@@ -331,6 +331,12 @@ public sealed partial class ShaderGraphBuilder
         ShaderValidation.Program(program); frozen = true; return program;
     }
 
+    private int? optionalVertexClock;
+    internal void DeferVertexClock(ShaderExpr<ShaderFloat> clock)
+    {
+        var node=Own(clock);
+        if(node.Operation is ShaderOperation.Input or ShaderOperation.Uniform)optionalVertexClock=node.Id;
+    }
     /// <summary>Build local-space mesh position and normal outputs.</summary>
     public ShaderProgram BuildVertex(GlslVertexOutputs outputs)
     {
@@ -340,8 +346,17 @@ public sealed partial class ShaderGraphBuilder
         RequireNumericScope("Vertex");
         const string entry="engineVertex";
         if(symbols.Contains(entry))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","The entry point conflicts with a parameter or native function.");
-        var p=Own(position);var n=Own(outputs.ObjectNormal);
-        var program=new ShaderProgram(entry,p.Id,nodes.ToArray(),functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Vertex,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,graphFunctions:graphFunctions.Values.ToArray(),vertexNormalNodeId:n.Id);
+        var p=Own(position);var n=Own(outputs.ObjectNormal);var declarations=InspectComponentDeclarations();
+        var retained=nodes.ToArray();int pId=p.Id,nId=n.Id;
+        // A caller-created clock is a deferred GLSL binding. Remove only the unreferenced
+        // input itself; all other authored nodes retain their eager validation behavior.
+        if(optionalVertexClock is {} unused&&unused!=pId&&unused!=nId&&declarations.Length==0&&!retained.Any(node=>node.Arguments.Contains(unused)))
+        {
+            int Map(int id)=>id>unused?id-1:id;
+            retained=retained.Where(node=>node.Id!=unused).Select(node=>node with{Id=Map(node.Id),Arguments=node.Arguments.Select(Map).ToArray()}).ToArray();
+            pId=Map(pId);nId=Map(nId);
+        }
+        var program=new ShaderProgram(entry,pId,retained,functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Vertex,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:declarations,capacity:Capacity,inputBudgetBytes:InputBudgetBytes,graphFunctions:graphFunctions.Values.ToArray(),vertexNormalNodeId:nId);
         ShaderValidation.Program(program);frozen=true;return program;
     }
 
