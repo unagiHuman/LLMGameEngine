@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-18：[GLSL 頂点・段 a1](../engine-glsl-vertex-a1-progress.md)。位置・法線、共有 uniform、Forward と影を接続。CPU／RTX 48値・拒否後保持・画像と影・旧生成物24ファイル一致を確認。段 a2 以降と統合・公開は未実施。
+
 2026-11-18：[GLSL 関数化・段 d](../engine-glsl-functions-progress.md#段-d2026-11-18)。公式両 Runtime 回帰、catalog 32,725 byte、既存画像、B-2 Cook と候補 SDK を確認。統合・公開は別記録を参照。
 
 2026-11-18：[GLSL 関数化・段 b と c](../engine-glsl-functions-progress.md#段-b-と-c2026-11-18)。共有関数化と B-3／B-4 のサイズ・FinalOutput・GPU 時間、B-4 元 noise を確認。B-4 変更前 PerNode は両視点で fence timeout、前後画像比較は未完了。統合・公開なし。

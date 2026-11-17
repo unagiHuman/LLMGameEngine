@@ -1,3 +1,5 @@
+2026-11-18：[GLSL 頂点・段 a1](plans/engine-glsl-vertex-a1-progress.md)。位置・法線、共有 uniform、Forward と影を接続し CPU／RTX・拒否後保持・旧生成物を代表確認。段 a2 以降と統合・公開は未実施。
+
 2026-11-18：[GLSL 関数化](plans/engine-glsl-functions-progress.md#段-d2026-11-18)。段 b・c は受入済み、公式回帰・画像・B-2・候補 SDK を確認。統合・公開結果は専用報告を参照。
 
 2026-11-17：[大きな GLSL 第6回](plans/engine-glsl-large-progress.md#第6回rendershaderbuilder-の最終出力検査作業中)。RenderShaderBuilder の選択と範囲拒否を追加、主要 GPU・既定互換は確認。出力先の明確化後、候補 SDK の完全検証と旧 reader 拒否を確認。正式回帰と代表画像も成功。統合・公開は進行中。
