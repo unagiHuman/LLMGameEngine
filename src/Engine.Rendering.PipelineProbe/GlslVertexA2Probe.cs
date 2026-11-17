@@ -263,7 +263,8 @@ internal static partial class Program
 
     private static unsafe (uint Vertex,uint Fragment) A2VaryingLimits(VulkanDeviceInfo selected)
     {
-        using var vk=Vk.GetApi();
+        using var context = new SystemVulkanContext();
+        using var vk = new Vk(context);
         var info=new InstanceCreateInfo{SType=StructureType.InstanceCreateInfo};
         if(vk.CreateInstance(in info,null,out var instance)!=Result.Success)throw new Exception("Vulkan limit query could not create an instance");
         try
