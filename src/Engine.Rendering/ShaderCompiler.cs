@@ -249,8 +249,8 @@ public static class ShaderCompiler
                 if(node.Operation==ShaderOperation.Sample2DWhen)
                 {
                     string conditionalSample=$"_engineSample_{node.Name}(_engineN{node.Arguments[0]}, _engineN{node.Arguments[1]})";
-                    lines.Add($"    _engineConditionalCoordinates(_engineN{node.Arguments[0]}, _engineN{node.Arguments[1]});");
-                    lines.Add($"    _engineConditionalFallback(_engineN{node.Arguments[3]});");
+                    if(!finalOnly)lines.Add($"    _engineConditionalCoordinates(_engineN{node.Arguments[0]}, _engineN{node.Arguments[1]});");
+                    if(!finalOnly)lines.Add($"    _engineConditionalFallback(_engineN{node.Arguments[3]});");
                     lines.Add($"    {ShaderTypes.Slang(node.Type)} _engineN{node.Id} = _engineN{node.Arguments[3]};");
                     lines.Add($"    [branch] if (_engineN{node.Arguments[2]}) {{ _engineN{node.Id} = {conditionalSample}; }}");
                     if(storageCompute&&!finalOnly)lines.Add($"    _engineN{node.Id} = _engineComputeCheck(_engineN{node.Id});");
@@ -263,7 +263,8 @@ public static class ShaderCompiler
                 else if(!finalOnly && (surface||colorMathGuard) && node.Operation is ShaderOperation.Sin or ShaderOperation.Cos or ShaderOperation.Sqrt or ShaderOperation.Log or ShaderOperation.Atan2) expression=(surface?"_engineSurfaceCheck(":"_engineComputeCheck(")+expression+")";
                 if(!finalOnly&&program.UsesFoldRanges&&!storageCompute&&ShaderTypes.Numeric(node.Type)&&node.Operation is not(ShaderOperation.Input or ShaderOperation.Uniform))expression="_engineWhenCheck("+expression+")";
                 if(!finalOnly&&structuredControl&&(node.Operation is ShaderOperation.Input or ShaderOperation.Uniform)&&ShaderTypes.Numeric(node.Type))expression="_engineWhenCheck("+expression+")";
-                lines.Add($"    {ShaderTypes.Slang(node.Type)} _engineN{node.Id} = {expression};");
+                string precision=finalOnly&&ShaderTypes.Numeric(node.Type)?"precise ":"";
+                lines.Add($"    {precision}{ShaderTypes.Slang(node.Type)} _engineN{node.Id} = {expression};");
                 map.Add(new(lineStart, lines.Count, node.Id, node.Source));
             }
             var coordinateGroups=new Dictionary<string,int>(StringComparer.Ordinal);

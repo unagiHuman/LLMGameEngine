@@ -56,6 +56,47 @@ internal static partial class Program
         var sample=d.Sample(display.Buffer("data",buffer,TextureFilter.Nearest),d.Input<ShaderFloat2>("uv"),d.Constant(0f));
         return c.Color("display",scene.Color,display.Build("glslFoldDisplay",d.Compose(VolumeFogShader.LinearRadiance(d,d.Rgb(sample)),d.Constant(1f))));
     }
+    private static RenderColor GlslFinalNumericCompose(RenderAuthoringComposer c,int mode)
+    {
+        var scene=c.Forward("scene","world","view");
+        var graph=new ShaderGraphBuilder(ShaderCapacity.Standard,ShaderNumericChecks.FinalOutput);
+        var uv=graph.Input<ShaderFloat2>("uv");var bad=graph.Sqrt(graph.Constant(-1f));
+        var resources=new Dictionary<string,ColorSampleBinding>();
+        ShaderExpr<ShaderFloat4>? sampled=null;
+        if(mode is 3 or 5)
+        {
+            var unused=graph.ColorBuffer("unusedSample");
+            sampled=graph.Sample(unused,graph.Vector2(bad,bad),graph.Constant(0f));
+            resources.Add("unusedSample",ColorSampleBinding.Color(scene.Color));
+        }
+        if(mode==4)_=RenderViewShader.Reconstruct(graph,graph.Vector2(bad,bad),graph.Constant(.5f));
+        var compiler=new ShaderGlslCompiler(graph);compiler.Bind("fragCoord",uv);compiler.Bind("bad",bad);if(sampled is {} value)compiler.Bind("sampled",value);
+        var rgba=compiler.CompilePost(mode==1
+            ?"uniform float bad;void mainImage(out vec4 c,in vec2 p){c=vec4(bad,0.0,0.0,1.0);}"
+            :mode==5?"uniform vec4 sampled;void mainImage(out vec4 c,in vec2 p){c=sampled;}"
+            :"uniform float bad;void mainImage(out vec4 c,in vec2 p){c=vec4(0.25,0.5,0.75,1.0);}","final-check.glsl");
+        var output=mode==2?graph.Constant(Vector4.One,ShaderSemantic.LinearColor):GlslOutputs.Color(graph,rgba);
+        var program=graph.Build("finalNumeric",output);
+        var definition=new RenderShaderDefinition(new object(),RenderShaderKind.Color,program,new Dictionary<string,float[]>(),resources);
+        return c.Color("final-numeric",scene.Color,definition);
+    }
+    private static RenderColor GlslFinalLargeCompose(RenderAuthoringComposer c)
+    {
+        var scene=c.Forward("scene","world","view");var buffer=c.Resources.StorageBuffer("large",new(8,1));
+        var graph=new ShaderGraphBuilder(ShaderCapacity.DeviceBudget,ShaderNumericChecks.FinalOutput);
+        for(int i=0;i<4100;i++)_ = graph.Constant((i%13)*.001f,new("large-pad"));
+        var compiler=new ShaderGlslCompiler(graph);compiler.Bind("fragCoord",graph.Input<ShaderFloat2>("uv"));
+        string glsl="float stepValue(float x){return x*0.999+0.001;}void mainImage(out vec4 c,in vec2 p){float a=p.x;"+
+            string.Concat(Enumerable.Repeat("a=stepValue(a);",160))+"c=vec4(a,a*0.5,0.25,1.0);}";
+        var output=compiler.CompilePost(glsl,"large-final.glsl");var program=graph.Build("glslLargeFinal",output);
+        var generated=ShaderCompiler.Generate(program);
+        if(program.Nodes.Length<=ShaderGraphBuilder.MaximumNodes||!generated.Success||generated.GeneratedSource.Contains("_engineLargeChunk",StringComparison.Ordinal))throw new Exception("Expected unsplit FinalOutput test source");
+        var definition=new RenderShaderDefinition(new object(),RenderShaderKind.Compute,program,new Dictionary<string,float[]>(),new Dictionary<string,ColorSampleBinding>());
+        c.Compute("large",buffer,definition);
+        var display=new RenderShaderBuilder();var d=display.Graph;
+        var sample=d.Sample(display.Buffer("data",buffer,TextureFilter.Nearest),d.Input<ShaderFloat2>("uv"),d.Constant(0f));
+        return c.Color("display",scene.Color,display.Build("largeFinalDisplay",d.Compose(VolumeFogShader.LinearRadiance(d,d.Rgb(sample)),d.Constant(1f))));
+    }
     private static RenderColor GlslLargeOutlineCompose(RenderAuthoringComposer c,bool outlined,bool existingValidation=false)
     {
         var scene=c.Forward("scene","world","view");var buffer=c.Resources.StorageBuffer("large",new(8,1));
@@ -157,6 +198,33 @@ internal static partial class Program
                 var existing=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GlslLargeOutlineCompose(c,true,true),RenderTargetProfile.WindowsLight);
                 AtmosphereTeardowns(existing,report);Check("glsl-large-existing-outline-gpu-apply",existing.Applied,existing.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
                 Check("glsl-large-existing-outline-gpu-equal",session.ReadPipelineTensor("user-buffer-large").SequenceEqual(originalValues),"existing outlined validation retains its source path and float32 result");
+                var finalLarge=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GlslFinalLargeCompose(c),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(finalLarge,report);Check("glsl-large-final-unsplit-o2",finalLarge.Applied,finalLarge.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                var finalLargeValues=session.ReadPipelineTensor("user-buffer-large");
+                File.WriteAllBytes(Path.Combine(output,"large-original.f32"),System.Runtime.InteropServices.MemoryMarshal.AsBytes(originalValues.AsSpan()).ToArray());
+                File.WriteAllBytes(Path.Combine(output,"large-final.f32"),System.Runtime.InteropServices.MemoryMarshal.AsBytes(finalLargeValues.AsSpan()).ToArray());
+                var numeric=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GlslFinalNumericCompose(c,0),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(numeric,report);Check("glsl-final-unused-nonfinite-accepted",numeric.Applied,numeric.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                long numericRevision=session.Revision;var numericPixels=session.ReadPipelineTensor("user-color-final-numeric");
+                var acceptedImage=session.Capture(scene.ToForwardFrameInput()).ColorRgba;
+                byte[] saved=job.SaveCurrent(session);File.WriteAllBytes(Path.Combine(output,"final-numeric.dpv"),saved);
+                using(var restored=DevelopmentPipelinePackage.Load(saved).CreateRenderer())
+                {
+                    Check("glsl-final-save-roundtrip",restored.CaptureComposition(scene,"world").ColorRgba.SequenceEqual(acceptedImage),"Saved FinalOutput package recreates the accepted image.");
+                    restored.Dispose();report.Teardowns.Add(restored.Resources());
+                }
+                var scope=job.TryApply(session,numericRevision,scene,"world",settings,effects,c=>GlslFinalNumericCompose(c,2),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(scope,report);Check("glsl-final-scope-keeps-old",!scope.Applied&&scope.Diagnostics.Any(d=>d.Code=="SHADER_NUMERIC_CHECKS_SCOPE")&&session.Revision==numericRevision&&session.ReadPipelineTensor("user-color-final-numeric").SequenceEqual(numericPixels),scope.Diagnostics.FirstOrDefault()?.ToString()??"missing diagnostic");
+                var nan=job.TryApply(session,numericRevision,scene,"world",settings,effects,c=>GlslFinalNumericCompose(c,1),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(nan,report);Check("glsl-final-nan-keeps-old",!nan.Applied&&nan.Diagnostics.Any(d=>d.Code=="COLOR_PASS_NONFINITE_RESULT"||d.Code.StartsWith("PIPELINE_NONFINITE_RESULT",StringComparison.Ordinal))&&session.Revision==numericRevision&&session.ReadPipelineTensor("user-color-final-numeric").SequenceEqual(numericPixels),nan.Diagnostics.FirstOrDefault()?.ToString()??"missing diagnostic");
+                Check("glsl-large-final-gpu-equal",finalLargeValues.SequenceEqual(originalValues),"Unsplit FinalOutput matches the ordinary numeric result.");
+                var unusedSample=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GlslFinalNumericCompose(c,3),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(unusedSample,report);Check("glsl-final-unused-nonfinite-sample",unusedSample.Applied,unusedSample.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
+                long sampleRevision=session.Revision;var samplePixels=session.ReadPipelineTensor("user-color-final-numeric");
+                var badSample=job.TryApply(session,sampleRevision,scene,"world",settings,effects,c=>GlslFinalNumericCompose(c,5),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(badSample,report);Check("glsl-final-nonfinite-sample-keeps-old",!badSample.Applied&&badSample.Diagnostics.Any(d=>d.Code=="COLOR_PASS_NONFINITE_RESULT"||d.Code.StartsWith("PIPELINE_NONFINITE_RESULT",StringComparison.Ordinal))&&session.Revision==sampleRevision&&session.ReadPipelineTensor("user-color-final-numeric").SequenceEqual(samplePixels),badSample.Diagnostics.FirstOrDefault()?.ToString()??"missing diagnostic");
+                var unusedView=job.TryApply(session,session.Revision,scene,"world",settings,effects,c=>GlslFinalNumericCompose(c,4),RenderTargetProfile.WindowsLight);
+                AtmosphereTeardowns(unusedView,report);Check("glsl-final-unused-nonfinite-view",unusedView.Applied,unusedView.Diagnostics.FirstOrDefault()?.ToString()??"accepted");
             } finally {session.Dispose();report.Teardowns.Add(session.Resources());}
             Check("glmath-reclaimed",report.Teardowns.All(r=>r.Live==0&&r.AllocationBytes==0),"GPU resources reclaimed");
             report.GpuStatus="passed";report.Status="passed";

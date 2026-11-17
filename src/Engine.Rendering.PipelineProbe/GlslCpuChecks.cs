@@ -42,6 +42,7 @@ internal static partial class Program
             var graph=new ShaderGraphBuilder();var post=new ShaderGlslCompiler(graph);post.Bind("fragCoord",graph.Input<ShaderFloat2>("uv"));
             var fold=post.CompilePost("void mainImage(out vec4 c,in vec2 p){float a=0.0;for(int i=0;i<64;i++){if(a>p.x) break;a+=1.0;}c=vec4(a,0.0,0.0,1.0);}","fold.glsl");
             var foldProgram=graph.Build("foldProbe",fold);Check("glsl-fold-selected",foldProgram.UsesFoldRanges&&post.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_LOOP_FOLD")&&ShaderProgram.ParseJson(foldProgram.CanonicalJson).IrSha256==foldProgram.IrSha256&&ComputeShaderAuthoring.Generate(foldProgram).Success,"fold owns mask and state");
+            Check("glsl-numeric-check-cost",post.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_COST"&&d.Message.Contains("numeric check calls",StringComparison.Ordinal)&&d.Message.Contains("ShaderNumericChecks.FinalOutput",StringComparison.Ordinal)),"PerNode diagnostic reports the Color snapshot and opt-in policy");
             var finalGraph=new ShaderGraphBuilder(ShaderCapacity.DeviceBudget,ShaderNumericChecks.FinalOutput);
             var finalCompiler=new ShaderGlslCompiler(finalGraph);finalCompiler.Bind("fragCoord",finalGraph.Input<ShaderFloat2>("uv"));
             var finalValue=finalCompiler.CompilePost("void mainImage(out vec4 c,in vec2 p){float a=0.0;for(int i=0;i<4;i++){a+=p.x;}c=vec4(a,0.0,0.0,1.0);}");
@@ -52,6 +53,12 @@ internal static partial class Program
             Check("glsl-final-output-emission",finalSource.Contains("asuint(_engineN",StringComparison.Ordinal)&&!finalSource.Contains("= _engineComputeCheck(",StringComparison.Ordinal)&&!finalSource.Contains("= _engineWhenCheck(",StringComparison.Ordinal),"only the final value has the generated numeric guard");
             var outside=new ShaderGraphBuilder(ShaderCapacity.Standard,ShaderNumericChecks.FinalOutput);
             try{outside.Build("outside",outside.Constant(Vector4.One));throw new Exception("non-GLSL output accepted");}catch(ShaderBuildException error){Check("glsl-final-output-scope",error.Diagnostic.Code=="SHADER_NUMERIC_CHECKS_SCOPE"&&error.Diagnostic.Hint!.Contains("PerNode"),error.Diagnostic.Code);}
+            var shadowGraph=new ShaderGraphBuilder(ShaderCapacity.Standard,ShaderNumericChecks.FinalOutput);
+            var shadow=shadowGraph.ShadowMap2D("shadow");_=shadowGraph.ShadowVisibility(shadow,shadowGraph.Constant(Vector3.Zero,ShaderSemantic.WorldPosition));
+            var shadowCompiler=new ShaderGlslCompiler(shadowGraph);shadowCompiler.Bind("fragCoord",shadowGraph.Input<ShaderFloat2>("uv"));var shadowRgba=shadowCompiler.CompilePost("void mainImage(out vec4 c,in vec2 p){c=vec4(1.0);}");
+            var shadowProgram=shadowGraph.Build("finalShadow",GlslOutputs.Color(shadowGraph,shadowRgba));
+            var shadowSource=ColorShaderAuthoring.Wrap(shadowProgram,ColorShaderAuthoring.Generate(shadowProgram));
+            Check("glsl-final-shadow-nonfinite",shadowSource.Contains("if(!_engineSampleFinite(position))return asfloat(2143289344);",StringComparison.Ordinal)&&shadowSource.Contains("if(depth<0||depth>1){_engineSampleInvalid=true;return 0;}",StringComparison.Ordinal),"nonfinite intermediate propagates while finite depth bounds remain checked");
             var unrolledFold=Material("varying vec2 vUv;void main(){float a=0.0;for(int i=0;i<64;i++){if(a>vUv.x) break;a+=1.0;}gl_FragColor=vec4(a,0.0,0.0,1.0);}",out _);
             Check("glsl-fold-cpu-reference",new[]{0f,2.5f,100f}.All(x=>ShaderEvaluator.EvaluateFoldForTest(foldProgram,new Dictionary<string,Vector4>{{"uv",new(x,0,0,0)}})==Eval(unrolledFold,x,0)),"folded break matches expanded CPU reference");
             var forcedGraph=new ShaderGraphBuilder();var forcedCompiler=new ShaderGlslCompiler(forcedGraph){ForceUnrollForTest=true};forcedCompiler.Bind("fragCoord",forcedGraph.Input<ShaderFloat2>("uv"));
