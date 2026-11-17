@@ -77,6 +77,9 @@ internal static partial class Program
             var displacedScene=Frame(true);var applied=session.TryApplyAuthoring(session.Revision,build.RequirePlan(),settings,effects,displacedScene,"world",build.MaterialPrograms);
             if(!applied.Applied)throw new Exception("shadow apply: "+applied.Code);
             var moved=session.Capture(displacedScene.ToForwardFrameInput()).ColorRgba;var movedDepth=session.ReadDirectionalShadow("sunMap");
+            long materialRevision=session.Revision;
+            var materialRejected=job.TryApply(session,materialRevision,displacedScene,"world",settings,effects,c=>{var badGraph=new ShaderGraphBuilder();var badCompiler=GlslInputs.Vertex(badGraph,badGraph.Constant(0f));_=badCompiler.CompileVertex("void main(){gl_Position=vec4(position,1.0);}");return c.Forward("scene","world","view").Color;},RenderTargetProfile.WindowsLight);
+            if(materialRejected.Applied||!materialRejected.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_VERTEX_POSITION_FORM")||session.Revision!=materialRevision||!session.Capture(displacedScene.ToForwardFrameInput()).ColorRgba.SequenceEqual(moved)||!session.ReadDirectionalShadow("sunMap").SequenceEqual(movedDepth))throw new Exception("invalid vertex material did not retain its accepted image and shadow");
             var fixedImage=session.Capture(Frame(false).ToForwardFrameInput()).ColorRgba;var fixedDepth=session.ReadDirectionalShadow("sunMap");
             var unshadowed=session.Capture(Frame(true,false).ToForwardFrameInput()).ColorRgba;
             var receiverOnly=session.Capture(Frame(true,false,false).ToForwardFrameInput()).ColorRgba;
@@ -92,7 +95,7 @@ internal static partial class Program
             if(shadowPixels==0)throw new Exception("caster has no visible shadow on the receiver");
             if(meshPixels==0)throw new Exception("displaced caster is not visible in the image");
             using(var stream=File.Create(Path.Combine(output,"image.json")))using(var writer=new Utf8JsonWriter(stream))
-            {writer.WriteStartObject();writer.WriteBoolean("identicalImage",true);writer.WriteBoolean("identicalShadow",true);writer.WriteNumber("pixels",moved.Length/4);writer.WriteNumber("shadowTexels",movedDepth.Length);writer.WriteNumber("visibleShadowPixels",shadowPixels);writer.WriteNumber("visibleMeshPixels",meshPixels);writer.WriteEndObject();}
+            {writer.WriteStartObject();writer.WriteBoolean("identicalImage",true);writer.WriteBoolean("identicalShadow",true);writer.WriteBoolean("materialRetainedOld",true);writer.WriteNumber("pixels",moved.Length/4);writer.WriteNumber("shadowTexels",movedDepth.Length);writer.WriteNumber("visibleShadowPixels",shadowPixels);writer.WriteNumber("visibleMeshPixels",meshPixels);writer.WriteEndObject();}
             var device=session.DeviceInfo;session.Dispose();var resources=session.Resources();
             using(var stream=File.Create(Path.Combine(output,"resources.json")))using(var writer=new Utf8JsonWriter(stream))
             {writer.WriteStartObject();writer.WriteNumber("live",resources.Live);writer.WriteNumber("allocationBytes",resources.AllocationBytes);writer.WriteEndObject();}
