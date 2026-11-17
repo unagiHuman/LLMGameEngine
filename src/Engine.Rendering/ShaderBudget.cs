@@ -23,7 +23,7 @@ public sealed partial class ShaderGraphBuilder
         try
         {
             string entry="glslCost"; while(symbols.Contains(entry)) entry+="X";
-            var program=new ShaderProgram(entry,output.NodeId,nodes.ToArray(),functions.Values.OrderBy(f=>f.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Compute,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes);
+            var program=new ShaderProgram(entry,output.NodeId,nodes.ToArray(),functions.Values.OrderBy(f=>f.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Compute,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,graphFunctions:graphFunctions.Values.ToArray());
             var result=ShaderCompiler.Generate(program,bindingAbi:ColorShaderAuthoring.AbiFor(program));
             if(!result.Success)return null;
             string source=result.GeneratedSource;

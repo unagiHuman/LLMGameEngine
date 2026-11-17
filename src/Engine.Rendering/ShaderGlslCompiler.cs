@@ -5,7 +5,7 @@ using static Engine.Rendering.ShaderGlslSyntax;
 namespace Engine.Rendering;
 
 /// <summary>Inclusive nodes produced by calls of a GLSL function, including its callees.</summary>
-public sealed record ShaderGlslFunctionCost(string Name, int Line, int Calls, int Nodes);
+public sealed record ShaderGlslFunctionCost(string Name, int Line, int Calls, int Nodes, string? InlineReason = null);
 /// <summary>Nodes produced while lowering a GLSL loop, including its body and called functions.</summary>
 public sealed record ShaderGlslLoopCost(int Line, int Iterations, bool Folded, string Reason, int Nodes);
 /// <summary>Transient lowering costs for the most recent compile attempt.</summary>
@@ -85,11 +85,19 @@ public sealed class ShaderGlslCompiler
             string usage=budget?"":FormattableString.Invariant($" Nodes {graph.NodeCount}/{graph.MaximumNodeCount} ({100.0*graph.NodeCount/graph.MaximumNodeCount:F1}%).");
             throw new ShaderBuildException(original with { Source=cause??lower.Current, Message=original.Message+usage+" "+Describe(LastCost,5,true), Hint=$"{hint} At limit: {lower.Current.File}:{lower.Current.Line}:{lower.Current.Column}." });
         }
+        catch(ShaderBuildException)
+        {
+            LastCost=lower.Cost(graph.NodeCount-start);
+            diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes before rejection. {Describe(LastCost,3)}"));
+            throw;
+        }
         finally { LastCost=lower.Cost(graph.NodeCount-start); }
     }
     private static string Describe(ShaderGlslCost cost,int count,bool unrolledOnly=false)
     {
-        string functions="Functions: "+string.Join("; ",cost.Functions.OrderByDescending(x=>x.Nodes).Take(count).Select(x=>$"{x.Name} line {x.Line}: {x.Nodes} nodes/{x.Calls} calls"))+".";
+        string functions="Functions (body counted once, each graph call counted once): "+string.Join("; ",cost.Functions.OrderByDescending(x=>x.Nodes).Take(count).Select(x=>$"{x.Name} line {x.Line}: {x.Nodes} nodes/{x.Calls} calls"))+".";
+        string inlined=string.Join("; ",cost.Functions.Where(x=>x.InlineReason is not null).Select(x=>$"{x.Name}: {x.InlineReason}"));
+        if(inlined.Length!=0)functions+=" Inlined: "+inlined+".";
         string loops=string.Join("; ",cost.Loops.Where(x=>!unrolledOnly||!x.Folded).OrderByDescending(x=>x.Nodes).Take(count).Select(x=>$"line {x.Line}: {x.Iterations} iterations, {x.Nodes} nodes, {(x.Folded?"folded":x.Reason)}"));
         return loops.Length==0?functions:functions+" "+(unrolledOnly?"Unrolled loops: ":"Loops: ")+loops+".";
     }
@@ -113,12 +121,27 @@ public sealed class ShaderGlslCompiler
         private readonly List<ShaderDiagnostic> diagnostics;
         private readonly bool post;
         private readonly bool forceUnrollForTest;
+        private readonly FunctionCatalog catalog;
+        private readonly Dictionary<string,Bound> bindings;
+        private readonly bool functionBody;
+        internal sealed class FunctionCatalog(ShaderGraphBuilder root)
+        {
+            internal readonly Dictionary<string,ShaderGraphFunction> Built=new(StringComparer.Ordinal);
+            internal readonly Dictionary<string,string> Reasons=new(StringComparer.Ordinal);
+            internal readonly HashSet<string> LoopInlined=new(StringComparer.Ordinal);
+            private int next;
+            internal string Name() { string name; do{name="glslFunction"+(next++).ToString(CultureInfo.InvariantCulture);}while(root.HasShaderSymbol(name));return name; }
+        }
+        private sealed class FunctionResourceException : Exception;
         private int loopDepth;
         private ShaderSourceSpan current=new("<glsl>",1,1);
         internal ShaderSourceSpan Current => current;
         private readonly Dictionary<string,(ShaderSourceSpan Source,int Calls,int Nodes)> functionCosts=new(StringComparer.Ordinal);
         private readonly List<(ShaderSourceSpan Source,int Iterations,bool Folded,string Reason,int Nodes)> loopCosts=[];
-        internal ShaderGlslCost Cost(int nodes)=>new(nodes,functionCosts.Select(x=>new ShaderGlslFunctionCost(x.Key,x.Value.Source.Line,x.Value.Calls,x.Value.Nodes)).OrderByDescending(x=>x.Nodes).ToArray(),loopCosts.Select(x=>new ShaderGlslLoopCost(x.Source.Line,x.Iterations,x.Folded,x.Reason,x.Nodes)).OrderByDescending(x=>x.Nodes).ToArray());
+        internal ShaderGlslCost Cost(int nodes)=>new(nodes,functionCosts.Select(x=>new ShaderGlslFunctionCost(x.Key,x.Value.Source.Line,x.Value.Calls,x.Value.Nodes,catalog.Reasons.GetValueOrDefault(x.Key)??(catalog.LoopInlined.Contains(x.Key)?"loop-context":null)))
+            .Concat(catalog.Reasons.Where(x=>!functionCosts.ContainsKey(x.Key)).Select(x=>new ShaderGlslFunctionCost(x.Key,functions[x.Key].Identifier.Span.Line,0,0,x.Value)))
+            .Concat(catalog.LoopInlined.Where(x=>!functionCosts.ContainsKey(x)&&!catalog.Reasons.ContainsKey(x)).Select(x=>new ShaderGlslFunctionCost(x,functions[x].Identifier.Span.Line,0,0,"loop-context")))
+            .OrderByDescending(x=>x.Nodes).ToArray(),loopCosts.Select(x=>new ShaderGlslLoopCost(x.Source.Line,x.Iterations,x.Folded,x.Reason,x.Nodes)).OrderByDescending(x=>x.Nodes).ToArray());
         internal ShaderSourceSpan? LargestCause()
         {
             var f=functionCosts.Values.OrderByDescending(x=>x.Nodes).FirstOrDefault(); var l=loopCosts.OrderByDescending(x=>x.Nodes).FirstOrDefault();
@@ -152,13 +175,13 @@ public sealed class ShaderGlslCompiler
             if(a.Length>128||b.Length>128)return 256;var row=Enumerable.Range(0,b.Length+1).ToArray();
             for(int i=1;i<=a.Length;i++){int diagonal=row[0];row[0]=i;for(int j=1;j<=b.Length;j++){int old=row[j];row[j]=Math.Min(Math.Min(row[j]+1,row[j-1]+1),diagonal+(a[i-1]==b[j-1]?0:1));diagonal=old;}}return row[b.Length];
         }
-        internal Lower(ShaderGraphBuilder graph,Dictionary<string,Bound> bindings,Unit unit,List<ShaderDiagnostic> diagnostics,bool post,bool forceUnrollForTest)
+        internal Lower(ShaderGraphBuilder graph,Dictionary<string,Bound> bindings,Unit unit,List<ShaderDiagnostic> diagnostics,bool post,bool forceUnrollForTest,FunctionCatalog? catalog=null,bool functionBody=false)
         {
-            this.graph=graph;math=new(graph);this.unit=unit;this.diagnostics=diagnostics;this.post=post;this.forceUnrollForTest=forceUnrollForTest;
+            this.graph=graph;math=new(graph);this.unit=unit;this.diagnostics=diagnostics;this.post=post;this.forceUnrollForTest=forceUnrollForTest;this.bindings=bindings;this.catalog=catalog??new(graph);this.functionBody=functionBody;
             foreach(var pair in bindings)
             {
                 var b=pair.Value;
-                globals.Add(pair.Key,new(b.Type,()=>{if(b.Resource is not null)return new Data(b.Type,default,Resource:b.Resource());var value=b.Value!();return new Data(b.Type,new(value,graph.Node(value.NodeId).Type));},false));
+                globals.Add(pair.Key,new(b.Type,()=>{if(functionBody)throw new FunctionResourceException();if(b.Resource is not null)return new Data(b.Type,default,Resource:b.Resource());var value=b.Value!();return new Data(b.Type,new(value,graph.Node(value.NodeId).Type));},false));
             }
             foreach(var function in unit.Functions)if(!functions.TryAdd(function.Identifier.Text,function))throw Error("SHADER_GLSL_SYMBOL",function.Identifier.Span,"Duplicate function.",function.Identifier.Text);
         }
@@ -202,7 +225,7 @@ public sealed class ShaderGlslCompiler
                 if(function.Type.Text!="void"&&!AlwaysReturns(function.Body))throw TypeError(function.Identifier.Span,"Every path of a non-void function must return a value.",function.Identifier.Text);
                 foreach(var p in function.Parameters)
                     if(p.Qualifier.Text!="in" && !(function.Identifier.Text=="mainImage" && p==function.Parameters[0] && p.Qualifier.Text=="out"))
-                        throw Error("SHADER_GLSL_UNSUPPORTED",p.Qualifier.Span,"Only in function parameters are supported outside the mainImage output.",p.Qualifier.Text);
+                    {catalog.Reasons[function.Identifier.Text]="out-parameter";throw Error("SHADER_GLSL_UNSUPPORTED",p.Qualifier.Span,"Only in function parameters are supported outside the mainImage output.",p.Qualifier.Text);}
                 foreach(var call in Statements(function.Body))if(functions.TryGetValue(call.Identifier.Text,out var target))Visit(target,depth+1);
                 state[function.Identifier.Text]=2;
             }
@@ -242,6 +265,97 @@ public sealed class ShaderGlslCompiler
             if(value.Type==type)return value;
             if(type=="float"&&value.Type=="int")return new(type,math.ToFloat(value.Number,at));
             throw TypeError(at,"Value does not match declared type.",value.Type+" to "+type);
+        }
+        private static bool GraphType(string type)=>type is "float" or "vec2" or "vec3" or "vec4" or "bool";
+        private bool HasLoop(Function function)
+        {
+            var visited=new HashSet<string>(StringComparer.Ordinal);
+            bool Expr(Expression e)=>e switch {
+                Call c=>c.Arguments.Any(Expr)||(functions.TryGetValue(c.Identifier.Text,out var target)&&visited.Add(target.Identifier.Text)&&Stmt(target.Body)),
+                Unary u=>Expr(u.Value),Binary b=>Expr(b.Left)||Expr(b.Right),
+                Conditional c=>Expr(c.Condition)||Expr(c.Yes)||Expr(c.No),Member m=>Expr(m.Target),_=>false};
+            bool Stmt(Statement s)=>s switch {
+                For=>true,Block b=>b.Statements.Any(Stmt),Sequence q=>q.Statements.Any(Stmt),
+                Variable {Initial:not null} v=>Expr(v.Initial),Assignment a=>Expr(a.Target)||Expr(a.Value),
+                ExpressionStatement e=>Expr(e.Value),If i=>Expr(i.Condition)||Stmt(i.Yes)||(i.No is not null&&Stmt(i.No)),
+                Jump {Value:not null} j=>Expr(j.Value),_=>false};
+            return Stmt(function.Body);
+        }
+        private void Install(ShaderGraphFunction function)
+        {
+            if(graph.HasGraphFunction(function.Name))return;
+            foreach(var node in function.NodeData)
+                if(node.Operation==ShaderOperation.Call)
+                    Install(catalog.Built.Values.First(f=>f.Name==node.Name));
+            graph.RegisterGraphFunction(function);
+        }
+        private ShaderGraphFunction? Outline(Function function)
+        {
+            string name=function.Identifier.Text;
+            if(catalog.Built.TryGetValue(name,out var existing)){Install(existing);return existing;}
+            if(catalog.Reasons.ContainsKey(name))return null;
+            if(function.Parameters.Length>16){catalog.Reasons[name]="parameter-count";return null;}
+            if(!GraphType(function.Type.Text)||function.Parameters.Any(p=>!GraphType(p.Type.Text)))
+            {catalog.Reasons[name]="signature-type";return null;}
+            var bodyGraph=new ShaderGraphBuilder(graph.Capacity,graph.NumericChecks,graph.InputBudgetBytes);
+            var body=new Lower(bodyGraph,bindings,unit,new List<ShaderDiagnostic>(),post,forceUnrollForTest,catalog,true);
+            bool complete=false;
+            try
+            {
+                foreach(var declaration in unit.Declarations)
+                {
+                    if(declaration.Qualifier.Text=="const")
+                    {
+                        var value=body.Convert(body.Evaluate(declaration.Initial!),declaration.Type.Text,declaration.Identifier.Span);
+                        body.globals.Add(declaration.Identifier.Text,new Slot(declaration.Type.Text,value,false));
+                        body.globalConstants.Add(declaration.Identifier.Text);
+                    }
+                    else if(declaration.Qualifier.Text=="out")
+                        body.globals.Add(declaration.Identifier.Text,new Slot(declaration.Type.Text,()=>throw new FunctionResourceException()));
+                }
+                if(!body.globals.ContainsKey("gl_FragColor"))body.globals.Add("gl_FragColor",new Slot("vec4",()=>throw new FunctionResourceException()));
+                body.Push();body.scopeFloors.Push(0);
+                for(int i=0;i<function.Parameters.Length;i++)
+                {
+                    var p=function.Parameters[i];string input="glslArgument"+i.ToString(CultureInfo.InvariantCulture);
+                    ShaderGlslArithmetic.Value value=p.Type.Text switch {
+                        "float"=>ShaderGlslArithmetic.From(bodyGraph.Input<ShaderFloat>(input,source:p.Identifier.Span)),
+                        "vec2"=>ShaderGlslArithmetic.From(bodyGraph.Input<ShaderFloat2>(input,source:p.Identifier.Span)),
+                        "vec3"=>ShaderGlslArithmetic.From(bodyGraph.Input<ShaderFloat3>(input,source:p.Identifier.Span)),
+                        "vec4"=>ShaderGlslArithmetic.From(bodyGraph.Input<ShaderFloat4>(input,source:p.Identifier.Span)),
+                        "bool"=>ShaderGlslArithmetic.From(bodyGraph.Input<ShaderBool>(input,source:p.Identifier.Span)),
+                        _=>throw new InvalidOperationException()};
+                    body.Declare(p.Identifier,p.Type.Text,new Data(p.Type.Text,value));
+                }
+                var frame=new Frame(function.Type.Text,body.Zero(function.Type.Text,function.Identifier.Span));body.frames.Push(frame);
+                try{_ = body.Execute(function.Body,True);}finally{body.frames.Pop();}
+                var result=body.Numeric(frame.Result!,function.Identifier.Span);string graphName=catalog.Name();
+                var built=function.Type.Text switch {
+                    "float"=>bodyGraph.BuildFunction(graphName,body.math.As<ShaderFloat>(result,function.Identifier.Span)),
+                    "vec2"=>bodyGraph.BuildFunction(graphName,body.math.As<ShaderFloat2>(result,function.Identifier.Span)),
+                    "vec3"=>bodyGraph.BuildFunction(graphName,body.math.As<ShaderFloat3>(result,function.Identifier.Span)),
+                    "vec4"=>bodyGraph.BuildFunction(graphName,body.math.As<ShaderFloat4>(result,function.Identifier.Span)),
+                    "bool"=>bodyGraph.BuildFunction(graphName,body.math.As<ShaderBool>(result,function.Identifier.Span)),
+                    _=>throw new InvalidOperationException()};
+                catalog.Built.Add(name,built);complete=true;Install(built);
+                diagnostics.AddRange(body.diagnostics);loopCosts.AddRange(body.loopCosts);
+                return built;
+            }
+            catch(FunctionResourceException){catalog.Reasons[name]="resource-read";return null;}
+            catch(ShaderBuildException) when(!complete){catalog.Reasons[name]="graph-unrepresentable";return null;}
+            catch(RenderContractException) when(!complete){catalog.Reasons[name]="graph-unrepresentable";return null;}
+        }
+        private Data CallOutlined(ShaderGraphFunction function,Function source,Data[] arguments,ShaderSourceSpan at)
+        {
+            var values=arguments.Select((argument,i)=>Numeric(Convert(argument,source.Parameters[i].Type.Text,source.Parameters[i].Identifier.Span),at)).Select(v=>math.ToFloat(v,at).Node).ToArray();
+            var value=source.Type.Text switch {
+                "float"=>ShaderGlslArithmetic.From(graph.CallGraph<ShaderFloat>(function.Name,at,values)),
+                "vec2"=>ShaderGlslArithmetic.From(graph.CallGraph<ShaderFloat2>(function.Name,at,values)),
+                "vec3"=>ShaderGlslArithmetic.From(graph.CallGraph<ShaderFloat3>(function.Name,at,values)),
+                "vec4"=>ShaderGlslArithmetic.From(graph.CallGraph<ShaderFloat4>(function.Name,at,values)),
+                "bool"=>ShaderGlslArithmetic.From(graph.CallGraph<ShaderBool>(function.Name,at,values)),
+                _=>throw new InvalidOperationException()};
+            return new Data(source.Type.Text,value);
         }
         internal ShaderExpr<ShaderFloat4> Run(string module)
         {
@@ -615,7 +729,10 @@ public sealed class ShaderGlslCompiler
                 try
                 {
                     if(call.Arguments.Length!=function.Parameters.Length)throw TypeError(at,"Function argument count differs.",name);
-                    var arguments=call.Arguments.Select(Evaluate).ToArray();Push();scopeFloors.Push(scopes.Count-1);try
+                    var arguments=call.Arguments.Select(Evaluate).ToArray();
+                    if(loopDepth>0&&HasLoop(function))catalog.LoopInlined.Add(name);
+                    else if(Outline(function) is {} outlined)return CallOutlined(outlined,function,arguments,at);
+                    Push();scopeFloors.Push(scopes.Count-1);try
                     {
                         for(int i=0;i<arguments.Length;i++)
                         {var p=function.Parameters[i];if(p.Qualifier.Text!="in")throw Error("SHADER_GLSL_UNSUPPORTED",p.Qualifier.Span,"Only in parameters are supported.",p.Qualifier.Text);Declare(p.Identifier,p.Type.Text,Convert(arguments[i],p.Type.Text,p.Identifier.Span));}

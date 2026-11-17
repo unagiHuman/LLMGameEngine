@@ -27,6 +27,8 @@ public sealed class ShaderGraphFunction
 public sealed partial class ShaderGraphBuilder
 {
     private readonly Dictionary<string, ShaderGraphFunction> graphFunctions = new(StringComparer.Ordinal);
+    internal bool HasShaderSymbol(string name) => symbols.Contains(name);
+    internal bool HasGraphFunction(string name) => graphFunctions.ContainsKey(name);
 
     /// <summary>Freeze this builder as a resource-free function, using its input nodes as ordered in parameters.</summary>
     public ShaderGraphFunction BuildFunction<T>(string name, ShaderExpr<T> output) where T : struct
@@ -51,7 +53,7 @@ public sealed partial class ShaderGraphBuilder
         ShaderValidation.GraphFunction(function, graphFunctions, functions);
         long nodeCount = (long)NodeCount + function.NodeData.Length;
         if (Capacity != ShaderCapacity.DeviceBudget && nodeCount > MaximumNodes)
-            throw ShaderErrors.Fail("SHADER_NODE_BOUNDS", "Function bodies and call sites share the node limit.");
+            throw ShaderErrors.Fail("SHADER_NODE_BOUNDS", "Function bodies and call sites share the node limit.", expected:MaximumNodes.ToString(System.Globalization.CultureInfo.InvariantCulture), actual:MaximumNodes.ToString(System.Globalization.CultureInfo.InvariantCulture));
         foreach (var n in function.NodeData) ChargeDeclaration(checked(128L + n.Arguments.Length * 4L + n.Values.Length * 4L + RenderDeclarationBudget.TextBytes(n.Name) + RenderDeclarationBudget.TextBytes(n.Source.File)));
         graphFunctions.Add(function.Name, function.Copy()); symbols.Add(function.Name);
     }
