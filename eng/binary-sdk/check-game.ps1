@@ -33,7 +33,8 @@ function Stage([string]$Name,[scriptblock]$Body){
     if($code -ne 0){
         $script:failed=$true
         $lines=Get-Content -LiteralPath $log
-        $diagnostic=$lines|Where-Object {$_ -match '(\berror\b|\b[A-Z][A-Z0-9]+_[A-Z0-9_]+\b|EXPECT_)'}|Select-Object -First 1
+        $diagnostic=if($Name -ceq 'Run'){$lines|Where-Object {$_ -match '\bGAME_RUN_CHILD_FAILED\b'}|Select-Object -First 1}
+        if(-not $diagnostic){$diagnostic=$lines|Where-Object {$_ -match '(\berror\b|\b[A-Z][A-Z0-9]+_[A-Z0-9_]+\b|EXPECT_)'}|Select-Object -First 1}
         if($code -eq 124 -and -not $diagnostic){$diagnostic='GAME_CHECK_TIMEOUT: exit=124'}
         if(-not $diagnostic){$diagnostic=$lines|Where-Object {$_}|Select-Object -First 1}
         Write-Output ('Diagnostic: '+([string]$diagnostic).Trim())
