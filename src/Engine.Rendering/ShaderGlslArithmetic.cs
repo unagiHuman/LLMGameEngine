@@ -5,7 +5,7 @@ namespace Engine.Rendering;
 // Numeric lowering shared by the GLSL statement and expression interpreter.
 internal sealed class ShaderGlslArithmetic(ShaderGraphBuilder graph)
 {
-    internal static readonly string[] Builtins=["float","vec2","vec3","vec4","abs","floor","fract","exp","sin","cos","tan","sqrt","inversesqrt","log","sign","length","normalize","min","max","dot","pow","mod","step","distance","cross","reflect","clamp","mix","smoothstep","atan"];
+    internal static readonly string[] Builtins=["float","vec2","vec3","vec4","abs","floor","fract","exp","sin","cos","tan","sqrt","inversesqrt","log","sign","length","normalize","min","max","dot","pow","mod","step","distance","cross","reflect","refract","clamp","mix","smoothstep","atan"];
     internal readonly record struct Value(ShaderValue Node, ShaderValueType Type, int? Integer = null);
     private ShaderBuildException TypeError(ShaderSourceSpan at,string message,string? actual=null)
         => new(ShaderErrors.Diagnostic("SHADER_GLSL_TYPE",message,source:at,actual:actual));
@@ -110,7 +110,7 @@ internal sealed class ShaderGlslArithmetic(ShaderGraphBuilder graph)
     internal Value Call(string name,IReadOnlyList<Value> a,ShaderSourceSpan at)
     {
         int expected=name switch {"float" or "vec2" or "vec3" or "vec4"=>-2,"abs" or "floor" or "fract" or "exp" or "sin" or "cos" or "tan" or "sqrt" or "inversesqrt" or "log" or "sign" or "length" or "normalize"=>1,
-            "min" or "max" or "dot" or "pow" or "mod" or "step" or "distance" or "cross" or "reflect"=>2,"clamp" or "mix" or "smoothstep"=>3,"atan"=>-3,_=>-1};
+            "min" or "max" or "dot" or "pow" or "mod" or "step" or "distance" or "cross" or "reflect"=>2,"clamp" or "mix" or "smoothstep" or "refract"=>3,"atan"=>-3,_=>-1};
         if(expected==-1)
         {
 
@@ -139,6 +139,13 @@ internal sealed class ShaderGlslArithmetic(ShaderGraphBuilder graph)
         if(name=="distance"){var d=Sub(a[0],a[1]);return Map("sqrt",Dot(d,d,at),at);}
         if(name=="normalize")return Div(a[0],Map("sqrt",Dot(a[0],a[0],at),at));
         if(name=="reflect")return Sub(a[0],Mul(Mul(Two(),Dot(a[1],a[0],at)),a[1]));
+        if(name=="refract")
+        {
+            if(a[0].Type!=a[1].Type||a[0].Type==ShaderValueType.Bool||Width(a[2])!=1||a[2].Type==ShaderValueType.Bool)throw TypeError(at,"refract requires matching numeric incident and normal types and a scalar eta.");
+            var d=Dot(a[1],a[0],at);var k=Sub(One(),Mul(Mul(a[2],a[2]),Sub(One(),Mul(d,d))));
+            var transmitted=Sub(Mul(a[2],a[0]),Mul(Add(Mul(a[2],d),Map("sqrt",Binary("max",k,Zero(),at),at)),a[1]));
+            return Select(Binary("<",k,Zero(),at),Broadcast(Zero(),Width(a[0]),at),transmitted,at);
+        }
         if(name=="cross") {if(Width(a[0])!=3||Width(a[1])!=3)throw TypeError(at,"cross requires vec3 operands.");Value C(int i,int j,int k,int l)=>Sub(Mul(Component(a[0],i,at),Component(a[1],j,at)),Mul(Component(a[0],k,at),Component(a[1],l,at)));return Vector([C(1,2,2,1),C(2,0,0,2),C(0,1,1,0)],3,at);}
         throw TypeError(at,"Unsupported function.",name);
     }

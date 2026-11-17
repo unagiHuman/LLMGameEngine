@@ -15,7 +15,9 @@ GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ
 
 `float`、`vec2`／`vec3`／`vec4`、`bool`、ループ添字・定数としての `int`、`sampler2D`、`mat2`／`mat3` の構築、行列×ベクトル／ベクトル×行列。数値構築・swizzle、局所宣言、代入・複合代入、`if`／`else`、定数境界の `for (int i=C0; i<C1; i++)`、`break`／`continue`、非再帰関数と `return`。添字を数値演算へ使うときは `float(i)` とする。ループは最大256回、入れ子2段。`#define NAME 値` はobject-likeな置換。
 
-組込みは `abs`, `floor`, `fract`, `min`, `max`, `clamp`, `mix`, `step`, `smoothstep`, `dot`, `exp`, `pow`, `mod`, `sign`, `length`, `distance`, `normalize`, `cross`, `reflect`, `sin`, `cos`, `tan`, `sqrt`, `inversesqrt`, `log`, `atan`, `texture`, `texture2D`, `textureLod`。`atan(y,x)` は Atan2、`atan(x)` は Atan2(x,1)、`tan` は sin/cos。`texture`／`texture2D` は明示LOD 0、`textureLod` は指定LODを既存Sample2Dへ渡す。Graphの通常sampleには暗黙微分LODがない。
+大域 `const` はスカラーとベクトルを受け、初期化式にはリテラル、先行する大域定数、数値演算と対応する組込みを使える。入力やuniformを含む式と定数への代入は拒否する。
+
+組込みは `abs`, `floor`, `fract`, `min`, `max`, `clamp`, `mix`, `step`, `smoothstep`, `dot`, `exp`, `pow`, `mod`, `sign`, `length`, `distance`, `normalize`, `cross`, `reflect`, `refract`, `sin`, `cos`, `tan`, `sqrt`, `inversesqrt`, `log`, `atan`, `texture`, `texture2D`, `textureLod`。`refract` は全反射でゼロを返す。`atan(y,x)` は Atan2、`atan(x)` は Atan2(x,1)、`tan` は sin/cos。`texture`／`texture2D` は明示LOD 0、`textureLod` は指定LODを既存Sample2Dへ渡す。Graphの通常sampleには暗黙微分LODがない。
 
 `if`、論理演算、`break`、`continue`、`return` は両側の計算を含むeagerなマスク選択であり、GPUの早期終了や速度改善を意味しない。Computeで既存FoldRangeの条件に合い、数値・bool・生存／return状態が4成分以内に収まる場合はFoldを使い、その他は展開する。Fragmentと入れ子Foldは既存FoldRangeが受けないため展開する。どちらも既存のGraph予算は変えない。入力は65536文字、展開tokenは65536、構文の入れ子は128まで。
 

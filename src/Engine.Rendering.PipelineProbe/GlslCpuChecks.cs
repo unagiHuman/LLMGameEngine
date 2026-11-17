@@ -21,6 +21,17 @@ internal static partial class Program
             Check("glsl-early-return-positive",Eval(branchProgram,3,.25f)==new Vector4(3,.25f,.5f,1),"remaining return path");
             var define=Material("#define GAIN 0.5\nvarying vec2 vUv; void main(){gl_FragColor=vec4(vUv * GAIN,0.0,1.0);}",out _);
             Check("glsl-object-macro",Eval(define,1,.5f)==new Vector4(.5f,.25f,0,1),"object macro expands to typed nodes");
+            var constants=Material("const float A=0.25*2.0;const vec2 B=vec2(A,1.0-A);void main(){gl_FragColor=vec4(B,A,1.0);}",out _);
+            Check("glsl-global-const",Eval(constants,0,0)==new Vector4(.5f,.5f,.5f,1),"global constant expressions and references");
+            try{Material("varying vec2 vUv;const float A=vUv.x;void main(){gl_FragColor=vec4(A);}",out _);throw new Exception("nonconstant initializer accepted");}catch(ShaderBuildException e){Check("glsl-global-const-nonconstant",e.Diagnostic.Code=="SHADER_GLSL_TYPE",e.Diagnostic.Code);}
+            try{Material("const float A=1.0;void main(){A=2.0;gl_FragColor=vec4(A);}",out _);throw new Exception("constant assignment accepted");}catch(ShaderBuildException e){Check("glsl-global-const-immutable",e.Diagnostic.Code.StartsWith("SHADER_GLSL_",StringComparison.Ordinal),e.Diagnostic.Code);}
+            var reflect=Material("void main(){vec3 r=reflect(vec3(0.0,-1.0,0.0),vec3(0.0,1.0,0.0));gl_FragColor=vec4(r,1.0);}",out _);
+            Check("glsl-reflect-value",Eval(reflect,0,0)==new Vector4(0,1,0,1),"reflection expression");
+            var refract=Material("varying vec2 vUv;void main(){vec3 r=refract(vec3(vUv.x,-vUv.y,0.0),vec3(0.0,1.0,0.0),2.0);gl_FragColor=vec4(r,1.0);}",out _);
+            Check("glsl-refract-normal",Eval(refract,0,1)==new Vector4(0,-1,0,1),"normal incidence");
+            var oblique=Eval(refract,.3f,.9539392f);
+            Check("glsl-refract-oblique",MathF.Abs(oblique.X-.6f)<.000001f&&MathF.Abs(oblique.Y+.8f)<.000001f,"oblique incidence follows the GLSL formula");
+            Check("glsl-refract-total-internal",Eval(refract,1,0)==new Vector4(0,0,0,1),"total internal reflection returns zero without invalid sqrt");
             var matrix=Material("varying vec2 vUv; void main(){vec2 a=mat2(1.0,2.0,3.0,4.0)*vUv;gl_FragColor=vec4(a,0.0,1.0);}",out _);
             Check("glsl-mat2-column-major",Eval(matrix,2,3)==new Vector4(11,16,0,1),"GLSL matrix columns");
             var vectorMatrix=Material("varying vec2 vUv; void main(){vec2 a=vUv*mat2(1.0,2.0,3.0,4.0);gl_FragColor=vec4(a,0.0,1.0);}",out _);

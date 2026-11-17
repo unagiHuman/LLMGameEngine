@@ -107,6 +107,7 @@ public sealed class ShaderGlslCompiler
         private readonly Unit unit;
         private readonly Dictionary<string,Function> functions=new(StringComparer.Ordinal);
         private readonly Dictionary<string,Slot> globals=new(StringComparer.Ordinal);
+        private readonly HashSet<string> globalConstants=new(StringComparer.Ordinal);
         private readonly List<Dictionary<string,Slot>> scopes=[];
         private readonly HashSet<string> activeCalls=new(StringComparer.Ordinal);
         private readonly List<ShaderDiagnostic> diagnostics;
@@ -249,6 +250,14 @@ public sealed class ShaderGlslCompiler
                 ValidateFunctions();
                 foreach(var declaration in unit.Declarations)
                 {
+                    if(declaration.Qualifier.Text=="const")
+                    {
+                        if(declaration.Type.Text is not ("float" or "int" or "bool" or "vec2" or "vec3" or "vec4"))throw TypeError(declaration.Type.Span,"Global const requires a scalar or vector type.");
+                        if(globals.ContainsKey(declaration.Identifier.Text))throw Error("SHADER_GLSL_SYMBOL",declaration.Identifier.Span,"Duplicate global variable.",declaration.Identifier.Text);
+                        if(!ConstantExpression(declaration.Initial!))throw TypeError(declaration.Identifier.Span,"Global const requires a constant expression.");
+                        var value=Convert(Evaluate(declaration.Initial!),declaration.Type.Text,declaration.Identifier.Span);
+                        globals.Add(declaration.Identifier.Text,new Slot(declaration.Type.Text,value,false));globalConstants.Add(declaration.Identifier.Text);continue;
+                    }
                     if(declaration.Qualifier.Text=="out")
                     {
                         if(post||declaration.Type.Text!="vec4"||globals.ContainsKey(declaration.Identifier.Text))throw TypeError(declaration.Identifier.Span,"Material output must be one unbound vec4.");
@@ -293,6 +302,18 @@ public sealed class ShaderGlslCompiler
             catch(ShaderBuildException error) when(!error.Diagnostic.Code.StartsWith("SHADER_GLSL_",StringComparison.Ordinal))
             {throw new ShaderBuildException(error.Diagnostic with{Source=current,Hint=error.Diagnostic.Hint??"Discard this candidate; inspect the GLSL operation and existing graph budgets."});}
         }
+
+        private bool ConstantExpression(Expression expression)=>expression switch
+        {
+            Literal=>true,
+            Name name=>name.Value.Text is "true" or "false" || globalConstants.Contains(name.Value.Text),
+            Unary unary when unary.Operator.Text is "+" or "-" or "!"=>ConstantExpression(unary.Value),
+            Binary binary=>ConstantExpression(binary.Left)&&ConstantExpression(binary.Right),
+            Conditional conditional=>ConstantExpression(conditional.Condition)&&ConstantExpression(conditional.Yes)&&ConstantExpression(conditional.No),
+            Member member=>ConstantExpression(member.Target),
+            Call call when ShaderGlslArithmetic.Builtins.Contains(call.Identifier.Text,StringComparer.Ordinal)=>call.Arguments.All(ConstantExpression),
+            _=>false
+        };
 
         private Flow Execute(Statement statement,Mask mask)
         {
