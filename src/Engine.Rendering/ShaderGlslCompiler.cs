@@ -64,6 +64,7 @@ public sealed class ShaderGlslCompiler
                 ?FormattableString.Invariant($"{graph.NodeCount}/{graph.MaximumNodeCount} nodes ({100.0*graph.NodeCount/graph.MaximumNodeCount:F1}%)")
                 :FormattableString.Invariant($"{graph.DeclarationBytes}/{graph.InputBudgetBytes} input bytes ({100.0*graph.DeclarationBytes/graph.InputBudgetBytes:F1}%)");
             diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes; graph {usage}, capacity {graph.Capacity}. {Describe(LastCost,3)}"));
+            graph.NoteGlslOutput(result);
             return result;
         }
         catch (Exception error) when(error is ShaderBuildException {Diagnostic.Code:"SHADER_NODE_BOUNDS"} || error is RenderContractException {Code:"DEVICE_BUDGET_INPUT"})

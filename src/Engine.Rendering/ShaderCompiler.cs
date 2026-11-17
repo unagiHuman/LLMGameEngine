@@ -48,11 +48,12 @@ public static class ShaderCompiler
             string requestedBindingAbi=bindingAbi;
             bindingAbi=ComputeShaderAuthoring.WithoutPackedBuffers(bindingAbi);
             bool paired = program.ComputePairOutputs is not null;
+            bool finalOnly = program.NumericChecks == ShaderNumericChecks.FinalOutput;
             bool structuredControl = program.UsesConditionalRegions || program.UsesFoldRanges;
             // Explicit outlined Compute validation is already structured to keep
             // compiler and GPU costs bounded; preserve its established source unless
             // authored control flow introduces the separate large-body problem.
-            bool outlineLarge = program.NodeData.Length>ShaderGraphBuilder.MaximumNodes && (!program.UsesOutlinedComputeValidation || structuredControl);
+            bool outlineLarge = !finalOnly && program.NodeData.Length>ShaderGraphBuilder.MaximumNodes && (!program.UsesOutlinedComputeValidation || structuredControl);
             if (paired != ComputeShaderAuthoring.UsesPairOutputs(bindingAbi)
                 || paired && bindingAbi != ComputeShaderAuthoring.AbiFor(program))
                 throw ShaderErrors.Fail("SHADER_COMPUTE_PAIR_ABI", "Paired Compute roots require their exact explicit paired ABI.", actual: bindingAbi);
@@ -82,7 +83,7 @@ public static class ShaderCompiler
             if(bindingAbi!=MaterialShaderAuthoring.DeviceBindingAbi&&program.Stage!=ShaderStage.Vertex&&MaterialShaderAuthoring.IsMasked(program)!=(bindingAbi==MaterialShaderAuthoring.MaskedSurfaceBindingAbi))throw ShaderErrors.Fail("SHADER_MASKED_ABI","Masked Surface requires its explicit entry marker and exact ABI.",actual:bindingAbi);
             if(bindingAbi!=MaterialShaderAuthoring.DeviceBindingAbi&&(surface&&MaterialShaderAuthoring.IsPremultiplied(program)!=(bindingAbi is MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi)||surface&&MaterialShaderAuthoring.IsTemporal(program)!=(bindingAbi==MaterialShaderAuthoring.PremultipliedTemporalBindingAbi)))throw ShaderErrors.Fail("SHADER_PREMULTIPLIED_ABI","Premultiplied Surface output requires its explicit entry marker and exact ABI.",actual:bindingAbi);
             if(bindingAbi!=MaterialShaderAuthoring.DeviceBindingAbi&&(materialFields&&bindingAbi!=MaterialShaderAuthoring.FieldSurfaceBindingAbi&&bindingAbi!=MaterialShaderAuthoring.MaskedSurfaceBindingAbi&&bindingAbi!=MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi&&bindingAbi!=MaterialShaderAuthoring.PremultipliedTemporalBindingAbi||!materialFields&&program.Stage!=ShaderStage.Vertex&&bindingAbi==MaterialShaderAuthoring.FieldSurfaceBindingAbi))throw ShaderErrors.Fail("SHADER_MATERIAL_FIELD_ABI","Material numeric fields require their explicit field Surface ABI.",actual:bindingAbi);
-            string? divideHelper = surface ? "_engineSurfaceDivide" : sampled || storageCompute ? "_engineSampleDivide" : viewDivision ? "_engineViewDivide" : null;
+            string? divideHelper = finalOnly ? null : surface ? "_engineSurfaceDivide" : sampled || storageCompute ? "_engineSampleDivide" : viewDivision ? "_engineViewDivide" : null;
             if (sampled && bindingAbi != MaterialShaderAuthoring.DeviceBindingAbi && bindingAbi != ShaderGraphBuilder.SampledBindingAbi && bindingAbi != ColorShaderAuthoring.ViewSampledBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceSampledBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceViewSampledBindingAbi && bindingAbi != ColorShaderAuthoring.CoordinateSampledBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceCoordinateBindingAbi && bindingAbi != ColorShaderAuthoring.MotionBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceBufferBindingAbi && bindingAbi != RenderShadowSampling.ColorBindingAbi && bindingAbi != MaterialShaderAuthoring.StraightAlphaSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.BoundSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.ResourceSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.ShadowSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.FieldSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.MaskedSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.PremultipliedTemporalBindingAbi && !storageCompute)
                 throw ShaderErrors.Fail("SHADER_SAMPLE_ABI", "Sampled resources require the explicit sampled-color binding ABI.", expected: ShaderGraphBuilder.SampledBindingAbi, actual: bindingAbi);
             if (profile.Backend != "spirv" || profile.Profile != "spirv_1_3") throw ShaderErrors.Fail("SHADER_TARGET_UNSUPPORTED", "Only Slang SPIR-V 1.3 function generation is implemented.", expected: "spirv/spirv_1_3", actual: profile.Backend + "/" + profile.Profile);
@@ -252,16 +253,16 @@ public static class ShaderCompiler
                     lines.Add($"    _engineConditionalFallback(_engineN{node.Arguments[3]});");
                     lines.Add($"    {ShaderTypes.Slang(node.Type)} _engineN{node.Id} = _engineN{node.Arguments[3]};");
                     lines.Add($"    [branch] if (_engineN{node.Arguments[2]}) {{ _engineN{node.Id} = {conditionalSample}; }}");
-                    if(storageCompute)lines.Add($"    _engineN{node.Id} = _engineComputeCheck(_engineN{node.Id});");
+                    if(storageCompute&&!finalOnly)lines.Add($"    _engineN{node.Id} = _engineComputeCheck(_engineN{node.Id});");
                     map.Add(new(lineStart,lines.Count,node.Id,node.Source));return;
                 }
-                if(program.UsesTranscendentalExpressions && (surface || colorMathGuard || storageCompute) && node.Operation is ShaderOperation.Sqrt or ShaderOperation.Log)
+                if(!finalOnly && program.UsesTranscendentalExpressions && (surface || colorMathGuard || storageCompute) && node.Operation is ShaderOperation.Sqrt or ShaderOperation.Log)
                     expression=(surface?"_engineSurface":"_engineCompute")+(node.Operation==ShaderOperation.Sqrt?"Sqrt(":"Log(")+"_engineN"+node.Arguments[0].ToString(CultureInfo.InvariantCulture)+")";
-                if(storageCompute&&node.Operation==ShaderOperation.Exp)expression="_engineComputeExp(_engineN"+node.Arguments[0].ToString(CultureInfo.InvariantCulture)+")";
-                if(storageCompute && ShaderTypes.Numeric(node.Type) && !ShaderComputeConstantProofs.ReusesFiniteConstant(program,node)) expression = "_engineComputeCheck(" + expression + ")";
-                else if((surface||colorMathGuard) && node.Operation is ShaderOperation.Sin or ShaderOperation.Cos or ShaderOperation.Sqrt or ShaderOperation.Log or ShaderOperation.Atan2) expression=(surface?"_engineSurfaceCheck(":"_engineComputeCheck(")+expression+")";
-                if(program.UsesFoldRanges&&!storageCompute&&ShaderTypes.Numeric(node.Type)&&node.Operation is not(ShaderOperation.Input or ShaderOperation.Uniform))expression="_engineWhenCheck("+expression+")";
-                if(structuredControl&&(node.Operation is ShaderOperation.Input or ShaderOperation.Uniform)&&ShaderTypes.Numeric(node.Type))expression="_engineWhenCheck("+expression+")";
+                if(!finalOnly&&storageCompute&&node.Operation==ShaderOperation.Exp)expression="_engineComputeExp(_engineN"+node.Arguments[0].ToString(CultureInfo.InvariantCulture)+")";
+                if(!finalOnly && storageCompute && ShaderTypes.Numeric(node.Type) && !ShaderComputeConstantProofs.ReusesFiniteConstant(program,node)) expression = "_engineComputeCheck(" + expression + ")";
+                else if(!finalOnly && (surface||colorMathGuard) && node.Operation is ShaderOperation.Sin or ShaderOperation.Cos or ShaderOperation.Sqrt or ShaderOperation.Log or ShaderOperation.Atan2) expression=(surface?"_engineSurfaceCheck(":"_engineComputeCheck(")+expression+")";
+                if(!finalOnly&&program.UsesFoldRanges&&!storageCompute&&ShaderTypes.Numeric(node.Type)&&node.Operation is not(ShaderOperation.Input or ShaderOperation.Uniform))expression="_engineWhenCheck("+expression+")";
+                if(!finalOnly&&structuredControl&&(node.Operation is ShaderOperation.Input or ShaderOperation.Uniform)&&ShaderTypes.Numeric(node.Type))expression="_engineWhenCheck("+expression+")";
                 lines.Add($"    {ShaderTypes.Slang(node.Type)} _engineN{node.Id} = {expression};");
                 map.Add(new(lineStart, lines.Count, node.Id, node.Source));
             }
@@ -271,7 +272,7 @@ public static class ShaderCompiler
                 var shaderNodes=program.NodeData.ToArray();var regions=ShaderFoldRanges.Validate(program);
                 lines.Add("    _engineWhenInvalid=false;");
                 foreach(var node in shaderNodes.Where(n=>n.Operation is ShaderOperation.Input or ShaderOperation.Uniform))EmitOne(node,coordinateGroups);
-                string Checked(int id)=>"_engineWhenCheck(_engineN"+id.ToString(CultureInfo.InvariantCulture)+")";
+                string Checked(int id)=>finalOnly?"_engineN"+id.ToString(CultureInfo.InvariantCulture):"_engineWhenCheck(_engineN"+id.ToString(CultureInfo.InvariantCulture)+")";
                 void EmitRange(int begin,int end,Dictionary<string,int> groups)
                 {
                     for(int i=begin;i<end;i++)
@@ -330,12 +331,12 @@ public static class ShaderCompiler
                         {
                             var node=region.Result;int lineStart=lines.Count+1;
                             string fallback="_engineN"+node.Arguments[1].ToString(CultureInfo.InvariantCulture);
-                            if(ShaderTypes.Numeric(node.Type))fallback="_engineWhenCheck("+fallback+")";
+                            if(!finalOnly&&ShaderTypes.Numeric(node.Type))fallback="_engineWhenCheck("+fallback+")";
                             lines.Add($"    {ShaderTypes.Slang(node.Type)} _engineN{node.Id} = {fallback};");
                             lines.Add($"    [branch] if (_engineN{node.Arguments[0]}) {{");
                             EmitRange(region.Start,node.Id,new(groups,StringComparer.Ordinal));
                             string result="_engineN"+node.Arguments[2].ToString(CultureInfo.InvariantCulture);
-                            if(ShaderTypes.Numeric(node.Type))result="_engineWhenCheck("+result+")";
+                            if(!finalOnly&&ShaderTypes.Numeric(node.Type))result="_engineWhenCheck("+result+")";
                             lines.Add($"        _engineN{node.Id} = {result};");lines.Add("    }");
                             map.Add(new(lineStart,lines.Count,node.Id,node.Source));i=node.Id;continue;
                         }
@@ -347,6 +348,7 @@ public static class ShaderCompiler
             }
             if(program.SurfaceOutputs is {} outputs){string resultName=MaterialShaderAuthoring.IsBound(program)||bindingAbi is MaterialShaderAuthoring.BoundSurfaceBindingAbi or MaterialShaderAuthoring.ResourceSurfaceBindingAbi or MaterialShaderAuthoring.ShadowSurfaceBindingAbi or MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi or MaterialShaderAuthoring.FieldSurfaceBindingAbi or MaterialShaderAuthoring.MaskedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi?"_engineSurfaceResult":"result";lines.Add($"    _engineSurface {resultName}; {resultName}.baseColor=_engineN{outputs.BaseColor};{resultName}.metallic=_engineN{outputs.Metallic};{resultName}.roughness=_engineN{outputs.Roughness};{resultName}.emission=_engineN{outputs.Emission};{resultName}.normal=_engineN{outputs.Normal};"+(outputs.LightingRadiance is {} light?$"{resultName}.lightingRadiance=_engineN{light};":"")+(outputs.Temporal is {} t?$"{resultName}.previousWorldPosition=_engineN{t.PreviousWorldPosition};{resultName}.temporalValid=_engineN{t.Valid};{resultName}.temporalIdentity=_engineN{t.Identity};{resultName}.temporalReactive=_engineN{t.Reactive};":"")+$"return {resultName};");}
             else if(program.ComputePairOutputs is {} pair)lines.Add($"    _engineComputePair _engineComputePairResult; _engineComputePairResult.first="+(structuredControl?$"(_engineWhenInvalid?float4(asfloat(2143289344)):_engineN{pair.First.NodeId})":$"_engineN{pair.First.NodeId}")+";_engineComputePairResult.second="+(structuredControl?$"(_engineWhenInvalid?float4(asfloat(2143289344)):_engineN{pair.Second.NodeId})":$"_engineN{pair.Second.NodeId}")+";return _engineComputePairResult;");
+            else if(finalOnly)lines.Add($"    return all((asuint(_engineN{program.OutputNodeId})&2139095040)!=2139095040)?_engineN{program.OutputNodeId}:float4(asfloat(2143289344));");
             else lines.Add(structuredControl?$"    return _engineWhenInvalid?float4(asfloat(2143289344)):_engineN{program.OutputNodeId};":$"    return _engineN{program.OutputNodeId};");
             lines.Add("}");
             if(outlineLarge)

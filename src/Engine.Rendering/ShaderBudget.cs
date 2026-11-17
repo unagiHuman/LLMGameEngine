@@ -3,10 +3,19 @@ namespace Engine.Rendering;
 /// <summary>Standard bounds node counts; DeviceBudget uses an explicit bounded input-byte budget.</summary>
 public enum ShaderCapacity { Standard, DeviceBudget }
 
+/// <summary>Numerical validation policy. FinalOutput is opt-in for GLSL outputs.</summary>
+public enum ShaderNumericChecks { PerNode = 0, FinalOutput = 1 }
+
 public sealed partial class ShaderGraphBuilder
 {
     public ShaderCapacity Capacity { get; }
     public long InputBudgetBytes { get; }
+    public ShaderNumericChecks NumericChecks { get; }
+    private readonly HashSet<int> glslOutputs = [];
+    internal void NoteGlslOutput(ShaderExpr<ShaderFloat4> output) => glslOutputs.Add(output.NodeId);
+    internal void NoteGlslColorOutput(ShaderExpr<ShaderFloat4> input, ShaderExpr<ShaderFloat4> output) { if(glslOutputs.Contains(input.NodeId)) glslOutputs.Add(output.NodeId); }
+    private void RequireNumericScope(string output, bool allowed = false)
+    { if (NumericChecks == ShaderNumericChecks.FinalOutput && !allowed) throw ShaderErrors.Fail("SHADER_NUMERIC_CHECKS_SCOPE", "FinalOutput requires a GLSL output; the selected output is " + output + ".", actual: output, hint: "Use a GLSL output or select ShaderNumericChecks.PerNode."); }
     /// <summary>Number of nodes currently owned by this candidate graph.</summary>
     public int NodeCount => nodes.Count;
     /// <summary>Node count limit; DeviceBudget instead bounds declaration bytes.</summary>
@@ -20,7 +29,13 @@ public sealed partial class ShaderGraphBuilder
     private int ResourceLimit => Capacity == ShaderCapacity.DeviceBudget ? int.MaxValue : MaximumResources;
     public ShaderGraphBuilder() : this(ShaderCapacity.Standard) { }
     public ShaderGraphBuilder(ShaderCapacity capacity, long inputBudgetBytes = 2L * 1024 * 1024)
+        : this(capacity, ShaderNumericChecks.PerNode, inputBudgetBytes) { }
+    public ShaderGraphBuilder(ShaderCapacity capacity, ShaderNumericChecks numericChecks) : this(capacity, numericChecks, 2L * 1024 * 1024) { }
+    public ShaderGraphBuilder(ShaderCapacity capacity, long inputBudgetBytes, ShaderNumericChecks numericChecks) : this(capacity, numericChecks, inputBudgetBytes) { }
+    public ShaderGraphBuilder(ShaderCapacity capacity, ShaderNumericChecks numericChecks, long inputBudgetBytes)
     {
+        if (!Enum.IsDefined(numericChecks)) throw new ArgumentOutOfRangeException(nameof(numericChecks));
+        NumericChecks = numericChecks;
         if (!Enum.IsDefined(capacity) || inputBudgetBytes is < 1 or > 2097152) throw new RenderContractException("SHADER_INPUT_BUDGET");
         Capacity = capacity; InputBudgetBytes = inputBudgetBytes;
     }
