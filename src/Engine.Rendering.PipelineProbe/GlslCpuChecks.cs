@@ -21,6 +21,15 @@ internal static partial class Program
             Check("glsl-vertex-deferred-unused",unusedVertex.Parameters.All(p=>p.Name is "position" or "normal"),"unused UV and supplied clock are not declared");
             var replacedVertex=Vertex("void main(){transformed=vec3(1.0);objectNormal=vec3(0.0,1.0,0.0);}");
             Check("glsl-vertex-fully-replaced-inputs",replacedVertex.Parameters.Length==0,"fully replaced outputs do not materialize unused mesh inputs");
+            var componentGraph=new ShaderGraphBuilder();var componentClock=componentGraph.Uniform<ShaderFloat>("clock");var componentCompiler=GlslInputs.Vertex(componentGraph,componentClock);
+            var component=new ShaderComponent<ShaderExpr<ShaderFloat3>,ShaderExpr<ShaderFloat3>>(
+                new ShaderComponentContract("vertexOffset",[ShaderComponentPort.Value<ShaderFloat3>("input")],[ShaderComponentPort.Value<ShaderFloat3>("output")]),
+                v=>new ShaderComponentBindings([ShaderComponentValue.From("input",v)]),v=>new ShaderComponentBindings([ShaderComponentValue.From("output",v)]),
+                (g,v)=>g.Add(v,g.Constant(Vector3.Zero)));
+            var componentInput=componentGraph.Input<ShaderFloat3>("componentInput");var componentValue=component.Compose(componentGraph,componentInput);
+            componentCompiler.Bind("offset",componentValue);var componentProgram=componentGraph.BuildVertex(componentCompiler.CompileVertex("void main(){transformed=offset;}"));
+            var componentReceipt=ShaderAuthoringInspection.InspectComponents(componentProgram).Single();
+            Check("glsl-vertex-deferred-component",!componentProgram.Parameters.Any(p=>p.Name=="clock")&&componentReceipt.Inputs[0].NodeId==componentProgram.Nodes.Single(n=>n.Name=="componentInput").Id&&componentReceipt.Outputs[0].NodeId<componentProgram.Nodes.Length,"unused clock is removed while component receipts retain their node IDs");
             var vertexValue=ShaderEvaluator.EvaluateVertex(vertex,new Dictionary<string,Vector4>{{"clock",new(2,0,0,0)},{"position",new(1,2,3,0)},{"normal",new(0,1,0,0)},{"uv",new(.5f,0,0,0)}});
             Check("glsl-vertex-cpu",vertexValue.Position==new Vector3(3,2.5f,3)&&vertexValue.Normal==Vector3.UnitY,"position and normal outputs");
             Check("glsl-vertex-ir",ShaderProgram.ParseJson(vertex.CanonicalJson).IrSha256==vertex.IrSha256&&ShaderCompiler.Generate(vertex,bindingAbi:MaterialShaderAuthoring.SurfaceBindingAbi).Success,"vertex output roundtrip and generation");

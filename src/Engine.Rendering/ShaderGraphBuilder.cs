@@ -350,10 +350,14 @@ public sealed partial class ShaderGraphBuilder
         var retained=nodes.ToArray();int pId=p.Id,nId=n.Id;
         // A caller-created clock is a deferred GLSL binding. Remove only the unreferenced
         // input itself; all other authored nodes retain their eager validation behavior.
-        if(optionalVertexClock is {} unused&&unused!=pId&&unused!=nId&&declarations.Length==0&&!retained.Any(node=>node.Arguments.Contains(unused)))
+        if(optionalVertexClock is {} unused&&unused!=pId&&unused!=nId&&!retained.Any(node=>node.Arguments.Contains(unused))
+           &&!declarations.Any(d=>d.Inputs.Any(v=>v.NodeId==unused)||d.Outputs.Any(v=>v.NodeId==unused)||unused>=d.Structure.FirstNodeId&&unused<d.Structure.FirstNodeId+d.Structure.AuthoredNodes))
         {
             int Map(int id)=>id>unused?id-1:id;
             retained=retained.Where(node=>node.Id!=unused).Select(node=>node with{Id=Map(node.Id),Arguments=node.Arguments.Select(Map).ToArray()}).ToArray();
+            declarations=declarations.Select(d=>d with{
+                Structure=d.Structure with{FirstNodeId=Map(d.Structure.FirstNodeId),OutputNodeIds=d.Structure.OutputNodeIds.Select(Map).ToArray()},
+                Inputs=d.Inputs.Select(v=>v with{NodeId=Map(v.NodeId)}).ToArray(),Outputs=d.Outputs.Select(v=>v with{NodeId=Map(v.NodeId)}).ToArray()}).ToArray();
             pId=Map(pId);nId=Map(nId);
         }
         var program=new ShaderProgram(entry,pId,retained,functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Vertex,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:declarations,capacity:Capacity,inputBudgetBytes:InputBudgetBytes,graphFunctions:graphFunctions.Values.ToArray(),vertexNormalNodeId:nId);
