@@ -199,7 +199,7 @@ internal static class PipelineCandidateValidation
                 {
                     if (effects.ColorPipeline?.Deferred is { } ownedDeferred)
                     { subject = "pass:gbuffer-lighting-" + ownedDeferred.Id + "-compute"; connection = [subject, "resource:extracted"]; throw new RenderContractException("DEFERRED_LIGHTING_NONFINITE_RESULT"); }
-                    throw new RenderContractException("MATERIAL_NONFINITE_RESULT");
+                    throw candidate.MaterialNonfiniteError("MATERIAL_NONFINITE_RESULT");
                 }
                 if (effects.ColorPipeline?.Deferred is { } ownedOutputs && ownedOutputs.Outputs.Values.FirstOrDefault(o => o.ResourceId == invalid) is { } ownedOutput)
                 { subject = "pass:gbuffer-lighting-" + ownedOutput.ProducerId + "-compute"; connection = [subject, "resource:" + ownedOutput.ResourceId]; throw new RenderContractException("DEFERRED_OUTPUT_NONFINITE_RESULT: " + ownedOutput.Id); }
@@ -212,11 +212,12 @@ internal static class PipelineCandidateValidation
             }
             cancellation.ThrowIfCancellationRequested(); return frame;
         }
-        if (!candidate.ReadPipelineTensor("extracted").All(float.IsFinite))
+        float[] extracted=candidate.ReadPipelineTensor("extracted");
+        if (!extracted.All(float.IsFinite))
         {
             if (effects.ColorPipeline?.Deferred is { } deferred)
             { subject = "pass:gbuffer-lighting-" + deferred.Id + "-compute"; connection = [subject, "resource:extracted"]; throw new RenderContractException("DEFERRED_LIGHTING_NONFINITE_RESULT"); }
-            throw new RenderContractException("MATERIAL_NONFINITE_RESULT");
+            throw candidate.MaterialNonfiniteError("MATERIAL_NONFINITE_RESULT",extracted);
         }
         if (effects.ColorPipeline?.Deferred is { } outputs) foreach (var o in outputs.Outputs.Values)
         {

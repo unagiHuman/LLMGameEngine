@@ -24,8 +24,9 @@ public static partial class MaterialShaderAuthoring
         return b.BuildSurface("engineSurfaceMaterial",new ShaderMaterialSurface(color,metallic,roughness,emission,normal));
     }
 
-    private static void ValidateSurface(ShaderProgram fragment,ShaderProgram vertex)
+    private static void ValidateSurface(ShaderProgram fragment,ShaderProgram vertex,bool checkLink=true)
     {
+        if(checkLink)ValidateGlslVertexMaterial(fragment,vertex);
         if(IsStraightAlpha(fragment)&&(fragment.SurfaceOutputs!.Temporal is not null||fragment.Resources.Any(r=>r.Kind is not("texture2D" or "sceneLights")&&!RenderShadowSampling.IsShadow(r.Kind))))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_DEFAULT_INPUTS_REQUIRED");
         if(IsStraightAlpha(fragment)&&vertex.IrSha256!=Vertex().IrSha256)throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_IDENTITY_VERTEX_REQUIRED");
         if(vertex.Resources.Length!=0||!UsesDeviceAbi(fragment)&&(TextureResources(fragment).Length>MaterialProgramBinding.MaximumTextures||FieldResources(fragment).Length>MaterialProgramBinding.MaximumFields)||ShadowResources(fragment).Length>RenderDirectionalShadow.MaximumMaps||fragment.Resources.Any(r=>r.Kind!="sceneLights"&&!RenderShadowSampling.IsShadow(r.Kind)&&(r.Kind=="storageBuffer"?r.Type!=ShaderValueType.Float4||r.Semantic!=ShaderSemantic.None:r.Kind is not("texture2D" or "textureCube")||r.Type!=ShaderValueType.Float4||r.Semantic is not(ShaderSemantic.LinearColor or ShaderSemantic.None))))throw new RenderContractException("MATERIAL_RESOURCE_UNSUPPORTED");
@@ -53,7 +54,7 @@ public static partial class MaterialShaderAuthoring
                 "materialPreviousCameraValid"=>IsTemporal(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Bool&&p.Semantic==ShaderSemantic.None,
                 "worldViewDirection"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldDirection,
                 "opaqueDeviceDepth" or "fragmentDeviceDepth" or "opaqueRayDistanceGap"=>IsPremultiplied(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
-                _=>p.Kind=="uniform"&&!Reserved(p.Name)&&!FixedMaterialInputs.Contains(p.Name)
+                _=>IsGlslVaryingInput(fragment,p)||p.Kind=="uniform"&&!Reserved(p.Name)&&!FixedMaterialInputs.Contains(p.Name)
             };
             if(!valid)throw new RenderContractException("MATERIAL_SHADER_PARAMETER");
         }
@@ -131,7 +132,7 @@ public static partial class MaterialShaderAuthoring
     private static string WrapSurface(ShaderProgram fragment,ShaderProgram vertex,string fixedForwardSource,string? fixedHdrSource)
     {
         ValidateSurface(fragment,vertex);
-        var fs=ShaderCompiler.Generate(fragment,bindingAbi:AbiFor(fragment,vertex));var vs=ShaderCompiler.Generate(vertex,bindingAbi:AbiFor(fragment,vertex));
+        var fs=ShaderCompiler.Generate(fragment,bindingAbi:AbiFor(fragment,vertex));var vs=ShaderCompiler.GenerateMaterialVertex(fragment,vertex,AbiFor(fragment,vertex));
         if(!fs.Success||!vs.Success)throw new RenderContractException("MATERIAL_SHADER_GENERATION");
         string Scope(string source,ShaderProgram program,string prefix)
         {
@@ -154,12 +155,12 @@ public static partial class MaterialShaderAuthoring
             "opaqueRayDistanceGap"=>"_engineOpaqueRayDistanceGap(i.world,i.position)",
             "materialPreviousCameraRight"=>"_enginePreviousFrame.values[4].xyz","materialPreviousCameraUp"=>"_enginePreviousFrame.values[5].xyz","materialPreviousCameraValid"=>"(_enginePreviousFrame.values[6].x==1.0)",
             "worldViewDirection"=>"(frame.viewDirectionOrtho.w>0?normalizedOr(frame.viewDirectionOrtho.xyz,geometricNormal):normalizedOr(frame.eyeExposure.xyz-i.world,geometricNormal))",
-            _=>BoundArgument(fragment,p,vertex)
+            _=>GlslVaryingArgument(fragment,p)??BoundArgument(fragment,p,vertex)
         }));
         const string invalid="FragmentOutput invalid;invalid.color=asfloat(uint4(0x7fc00000u));invalid.objectId=i.objectId;return invalid;";
         const string prefix="float3 base=decodeSrgb(baseMap.Sample(baseSampler,i.uv).rgb)*i.color.rgb;float metallic=i.material.x,rough=max(i.material.y,.045);float3 n=normalizedOr(i.normal,float3(0,0,1)),v=";
         bool tangents=fragment.Parameters.Any(p=>p.Name is "worldTangent" or "worldBitangent");
-        string authored="_engineSurfaceInvalid=false;float3 geometricNormal=normalizedOr(i.normal,float3(0,0,1));"+(tangents?TangentBasis:"")+"_engineSurface _engineAuthoredSurface="+fragment.EntryPoint+"("+args+");\n if(!_engineSurfaceValid(_engineAuthoredSurface)){"+invalid+"}\n float3 base=_engineAuthoredSurface.baseColor.rgb;float metallic=_engineAuthoredSurface.metallic,rough=max(_engineAuthoredSurface.roughness,.045);float3 n=_engineAuthoredSurface.normal*rsqrt(dot(_engineAuthoredSurface.normal,_engineAuthoredSurface.normal)),v=";
+        string authored=GlslVertexInvalidFragment(vertex)+"_engineSurfaceInvalid=false;float3 geometricNormal=normalizedOr(i.normal,float3(0,0,1));"+(tangents?TangentBasis:"")+"_engineSurface _engineAuthoredSurface="+fragment.EntryPoint+"("+args+");\n if(!_engineSurfaceValid(_engineAuthoredSurface)){"+invalid+"}\n float3 base=_engineAuthoredSurface.baseColor.rgb;float metallic=_engineAuthoredSurface.metallic,rough=max(_engineAuthoredSurface.roughness,.045);float3 n=_engineAuthoredSurface.normal*rsqrt(dot(_engineAuthoredSurface.normal,_engineAuthoredSurface.normal)),v=";
         string Body(string source,bool hdr)
         {
             source=Once(source,prefix,authored);
@@ -177,8 +178,9 @@ public static partial class MaterialShaderAuthoring
         if(forward.Split(vertexExpression).Length!=3)throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
         string vertexArgs=string.Join(",",vertex.Parameters.Select(p=>VertexArgument(fragment,vertex,p)));
         string vertexCall=vertex.VertexNormalNodeId is null?"float4 local=engineVertex("+vertexArgs+");":"_engineVertexResult _engineVertex=engineVertex("+vertexArgs+");float4 local=_engineVertex.position;";
-        forward=forward.Replace(vertexExpression,vertexCall+"float4 world=local.x*i.m0+local.y*i.m1+local.z*i.m2+local.w*i.m3;");
-        if(vertex.VertexNormalNodeId is not null)forward=Once(forward,"i.normal.x*i.n0.xyz+i.normal.y*i.n1.xyz+i.normal.z*i.n2.xyz","_engineVertex.normal.x*i.n0.xyz+_engineVertex.normal.y*i.n1.xyz+_engineVertex.normal.z*i.n2.xyz");
+        forward=forward.Replace(vertexExpression,GlslVertexLocal(vertex,vertexCall)+"float4 world=local.x*i.m0+local.y*i.m1+local.z*i.m2+local.w*i.m3;");
+        if(vertex.VertexNormalNodeId is not null)forward=Once(forward,"i.normal.x*i.n0.xyz+i.normal.y*i.n1.xyz+i.normal.z*i.n2.xyz",GlslVertexNormal(vertex));
+        forward=GlslVertexForwardSource(forward,fragment,vertex);
         forward=Body(forward,false);
         const string insertion="[shader(\"fragment\")]\nFragmentOutput fragmentMain";
         string bound=IsBound(fragment,vertex)?BoundHelpers(fragment,vertex):"";
@@ -190,7 +192,7 @@ public static partial class MaterialShaderAuthoring
         }
         forward=Once(forward,insertion,SurfaceSampling+"\n"+bound
             +(fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name=="opaqueRayDistanceGap")?OpaqueRayDistanceHelper+"\n":"")+insertion);
-        string result=Scope(fs.GeneratedSource,fragment,"Fragment")+Scope(vs.GeneratedSource,vertex,"Vertex")+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment),fragment.UsesTranscendentalExpressions||fragment.RequiresGraphFunctionChecks)+forward;
+        string result=Scope(fs.GeneratedSource,fragment,"Fragment")+ScopeGlslVertexFunctions(Scope(vs.GeneratedSource,vertex,"Vertex"),vertex)+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment),fragment.UsesTranscendentalExpressions||fragment.RequiresGraphFunctionChecks)+forward;
         if(fixedHdrSource is not null)
         {
             string hdr=Once(fixedHdrSource.Replace("\r\n","\n"),"#include \"../w66-forward/forward.slang\"","");

@@ -107,6 +107,9 @@ internal static class ShaderConditionalRegions
         }
         Root(program.OutputNodeId);
         if(program.VertexNormalNodeId is {} normal)Root(normal);
+        if(program.HasGlslVertex)
+            foreach(var varying in program.GlslVaryingData)
+                if(varying.NodeId is {} id)Root(id);
         if(program.ComputePairOutputs is {} pair) { Root(pair.First.NodeId);Root(pair.Second.NodeId); }
         return regions.ToDictionary(r=>r.Result.Id);
     }

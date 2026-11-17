@@ -10,7 +10,8 @@ public sealed record RenderAuthoringMaterialProgram(string Id, ShaderProgram Fra
         void Reject(string code, string message, string expected, string actual) => diagnostics.Add(RenderingAuthoringDiagnostics.Create(code,
             message, subject, expected, actual, target: "webgpu", connectionPath: [subject]));
         if (Vertex.CanonicalJson != MaterialShaderAuthoring.Vertex().CanonicalJson)
-            Reject("TARGET_MATERIAL_VERTEX_UNSUPPORTED", "The common Browser Material requires the identity Vertex program.", "identity Vertex", Vertex.EntryPoint);
+            Reject("TARGET_MATERIAL_VERTEX_UNSUPPORTED", "The common Browser Material requires the identity Vertex program."
+                +(Vertex.HasGlslVertex?" "+ShaderGlslVaryings.ForwardSupport:""), "identity Vertex", Vertex.EntryPoint);
         if (Fragment.SurfaceOutputs is null || MaterialShaderAuthoring.IsPremultiplied(Fragment) || MaterialShaderAuthoring.IsTemporal(Fragment))
             Reject("TARGET_MATERIAL_SURFACE_UNSUPPORTED", "The common Browser Material requires an opaque Surface program.", "opaque Surface", Fragment.EntryPoint);
         foreach (var resource in Fragment.Resources)

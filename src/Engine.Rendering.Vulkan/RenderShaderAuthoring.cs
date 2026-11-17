@@ -343,7 +343,7 @@ public sealed class RenderShaderDefinition
         {
             case RenderShaderKind.Color: ColorShaderAuthoring.Validate(program); break;
             case RenderShaderKind.Compute: ComputeShaderAuthoring.Validate(program); break;
-            case RenderShaderKind.Material: MaterialShaderAuthoring.Validate(program, MaterialShaderAuthoring.Vertex()); break;
+            case RenderShaderKind.Material: MaterialShaderAuthoring.ValidateFragment(program); break;
             case RenderShaderKind.Post: PostShaderAuthoring.Validate(program); break;
             default: throw new RenderContractException("AUTHORING_SHADER_KIND");
         }

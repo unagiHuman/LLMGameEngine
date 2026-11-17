@@ -569,6 +569,7 @@ public sealed unsafe partial class ForwardRenderer
     private float[]? _finiteValidationScratch;
     private RenderContractException PipelineNonfiniteError(string id)
     {
+        if(id=="extracted"&&!IsDeferred)return MaterialNonfiniteError("PIPELINE_NONFINITE_RESULT: resource=extracted");
         string? detail=(UsesFsr1Upscale||UsesNisUpscale)&&(id is "fsr-easu" or "scaled")
             ?"FSR1/NIS requires finite display-referred sRGB RGB values in [0,1]; an invalid input or nonfinite spatial output was detected."
             :null;

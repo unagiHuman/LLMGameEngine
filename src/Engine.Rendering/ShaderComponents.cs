@@ -151,6 +151,9 @@ public static partial class ShaderAuthoringInspection
         ArgumentNullException.ThrowIfNull(program);
         var nodes = program.NodeData.ToArray(); var roots = new List<int> { program.OutputNodeId };
         if(program.VertexNormalNodeId is {} normal)roots.Add(normal);
+        if(program.HasGlslVertex)
+            foreach(var varying in program.GlslVaryingData)
+                if(varying.NodeId is {} id)roots.Add(id);
         if (program.SurfaceOutputs is { } s)
         {
             roots.AddRange([s.BaseColor, s.Metallic, s.Roughness, s.Emission, s.Normal]);

@@ -78,6 +78,8 @@ public sealed partial class RenderAuthoringComposer
         IReadOnlyList<RenderDeferredLayerAuthoringDefinition>? layers=null)
     {
         ArgumentNullException.ThrowIfNull(lighting);Subject="deferred:"+id;
+        if(programs.Values.Any(p=>p.Vertex.HasGlslVertex))
+            throw new RenderContractException("GBUFFER_VERTEX_UNSUPPORTED",ShaderGlslVaryings.ForwardSupport);
         CaptureShader(Subject + "/lighting", lighting.Program);
         var selectedSurface = defaultSurface ?? this.defaultSurface ?? MaterialShaderAuthoring.SurfaceFragment();
         CaptureShader(Subject + "/default-surface", selectedSurface);

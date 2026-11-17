@@ -32,6 +32,13 @@ public static class ShaderCompiler
         return capabilities;
     }
     public static ShaderBuildResult Generate(ShaderProgram program, ShaderTargetProfile? profile = null, string bindingAbi = "engine-shader-function-v1")
+        =>GenerateCore(program,profile,bindingAbi,null);
+
+    internal static ShaderBuildResult GenerateMaterialVertex(ShaderProgram fragment,ShaderProgram vertex,string bindingAbi)
+        =>GenerateCore(vertex,null,bindingAbi,vertex.HasGlslVertex?
+            fragment.GlslVaryings.Select(v=>v.Name).ToHashSet(StringComparer.Ordinal):null);
+
+    private static ShaderBuildResult GenerateCore(ShaderProgram program,ShaderTargetProfile? profile,string bindingAbi,HashSet<string>? usedVaryings)
     {
         ArgumentNullException.ThrowIfNull(program); profile ??= new();
         try
@@ -50,6 +57,10 @@ public static class ShaderCompiler
             bool paired = program.ComputePairOutputs is not null;
             bool finalOnly = program.NumericChecks == ShaderNumericChecks.FinalOutput;
             bool structuredControl = program.UsesConditionalRegions || program.UsesFoldRanges;
+            bool glslVertex=program.HasGlslVertex;
+            var discarded=glslVertex&&!structuredControl?ShaderGlslVertexChecks.DiscardedNodes(program,usedVaryings):[];
+            bool UsedVarying(ShaderGlslVarying varying)=>varying.NodeId is not null&&(usedVaryings is null||usedVaryings.Contains(varying.Name));
+            var vertexVaryings=glslVertex?program.GlslVaryings:[];
             // Explicit outlined Compute validation is already structured to keep
             // compiler and GPU costs bounded; preserve its established source unless
             // authored control flow introduces the separate large-body problem.
@@ -120,7 +131,7 @@ public static class ShaderCompiler
             bool colorMathGuard=(program.UsesTranscendentalExpressions || program.RequiresGraphFunctionChecks) && !surface && !storageCompute && (bindingAbi==PostShaderAuthoring.BindingAbi || ComputeShaderAuthoring.WithoutPackedBuffers(bindingAbi)==ColorShaderAuthoring.AbiFor(program));
             var lines = new List<string>(); var map = new List<ShaderSourceMapEntry>();
             bool coordinates=RenderViewShader.RequiresCoordinates(program);
-            lines.Add(program.UsesTranscendentalExpressions?"// Generated Shader IR schema 36. Typed transcendental operations retain finite validation.":program.IrSchemaVersion==32?"// Generated Shader IR schema 32. Typed numerical vectors, math and booleans support Compute and Fragment without semantic conversion.":program.IrSchemaVersion==31?"// Generated Shader IR schema 31. Explicit same-view device Depth and exact uint ObjectId share one declared resource; no Motion table.":program.IrSchemaVersion==30?"// Generated Shader IR schema 30. Explicit previous completed View rays reuse Motion camera metadata; cold, cuts and off-view are invalid.":program.IrSchemaVersion==29?"// Generated Shader IR schema 29. Bounded numerical Compute Fold bodies retain loops and lexical accumulator scope.":program.IrSchemaVersion==28?"// Generated Shader IR schema 28. Selected pure Compute Native functions retain explicit calls on the verified compiler target.":program.IrSchemaVersion==27?"// Generated Shader IR schema 27. Explicit numerical Float4 component selection for Compute.":program.IrSchemaVersion==25?"// Generated Shader IR schema 25. Current-view world projection exposes signed linear View depth without inverse reconstruction.":program.IrSchemaVersion==24?"// Generated Shader IR schema 24. Explicit scoped Compute conditionals and finite literal proof policy.":program.UsesOutlinedComputeValidation?"// Generated Shader IR schema 23. Built-in Compute validation helpers use explicit function calls on the verified compiler target.":RenderShadowSampling.RequiresInterpolated(program)?"// Generated Shader IR schema 22. Directional shadow comparisons use explicit texel-center bilinear PCF; legacy shadow resources keep nearest behavior.":RenderPreviousViewShader.RequiresPreviousView(program)?"// Generated Shader IR schema 21. Explicit world points project through the previous completed camera; cold, cuts and off-view points are invalid.":bufferTexel?"// Generated Shader IR schema 20. Raw base-level numerical buffer texels use finite integer coordinates and strict extent checks.":paired?"// Generated Shader IR schema 19. Two named numerical Compute roots share one invocation and one guarded output generation.":genericCube?"// Generated Shader IR schema 18. General Color and numerical Compute HDR Cube sampling; the owning Pass supplies exact Cube mips and explicit resources.":RenderShadowSampling.IsGeneric(program)?"// Generated Shader IR schema 17. General Compute shadow visibility; the owning Pass supplies exact Scene depth maps and row-vector metadata.":cascades?"// Generated Shader IR schema 15. Explicit directional cascades; the owning Pass supplies independent depth maps, captured ViewDepth splits and blend metadata.":gbuffer?"// Generated Shader IR schema 14. Same-pixel G-buffer Surface lighting; the owning Compute Pass supplies the exact layout and captured View.":shadow?"// Generated Shader IR schema 13. Explicit directional shadow visibility; the owning opaque Fragment Pass supplies named device-depth and row-vector projection metadata.":program.IrSchemaVersion==12?"// Generated Shader IR schema 12. Explicit conditional resource fetch; upstream expressions remain eager.":RenderMotionSampling.RequiresSurfaceIdentity(program)?"// Generated Shader IR schema 11. Current Surface identity and rigid Motion; the owning Pass supplies integer attachments and completed-frame metadata.":RenderMotionSampling.RequiresMotion(program)?"// Generated Shader IR schema 10. Rigid Motion function; the owning Pass supplies current attachments and previous completed-frame metadata.":coordinates ? "// Generated Shader IR schema 9. Current View coordinate function; the owning Pass supplies explicit resources and runtime camera parameters." : RenderSurfaceSampling.RequiresSurface(program) ? "// Generated Shader IR schema 6. Compute function; the owning Pass supplies current Forward surface resources and parameters." : surface ? "// Generated Shader IR schema 4. Opaque Fragment surface; the owning Pass supplies bindings and lighting." : sampled ? "// Generated Shader IR schema 3. Compute function; the owning Pass supplies explicit sampled resources and parameters."
+            lines.Add(program.HasMaterialVertexInterface?"// Generated Shader IR schema 40. Forward material vertex interface.":program.UsesTranscendentalExpressions?"// Generated Shader IR schema 36. Typed transcendental operations retain finite validation.":program.IrSchemaVersion==32?"// Generated Shader IR schema 32. Typed numerical vectors, math and booleans support Compute and Fragment without semantic conversion.":program.IrSchemaVersion==31?"// Generated Shader IR schema 31. Explicit same-view device Depth and exact uint ObjectId share one declared resource; no Motion table.":program.IrSchemaVersion==30?"// Generated Shader IR schema 30. Explicit previous completed View rays reuse Motion camera metadata; cold, cuts and off-view are invalid.":program.IrSchemaVersion==29?"// Generated Shader IR schema 29. Bounded numerical Compute Fold bodies retain loops and lexical accumulator scope.":program.IrSchemaVersion==28?"// Generated Shader IR schema 28. Selected pure Compute Native functions retain explicit calls on the verified compiler target.":program.IrSchemaVersion==27?"// Generated Shader IR schema 27. Explicit numerical Float4 component selection for Compute.":program.IrSchemaVersion==25?"// Generated Shader IR schema 25. Current-view world projection exposes signed linear View depth without inverse reconstruction.":program.IrSchemaVersion==24?"// Generated Shader IR schema 24. Explicit scoped Compute conditionals and finite literal proof policy.":program.UsesOutlinedComputeValidation?"// Generated Shader IR schema 23. Built-in Compute validation helpers use explicit function calls on the verified compiler target.":RenderShadowSampling.RequiresInterpolated(program)?"// Generated Shader IR schema 22. Directional shadow comparisons use explicit texel-center bilinear PCF; legacy shadow resources keep nearest behavior.":RenderPreviousViewShader.RequiresPreviousView(program)?"// Generated Shader IR schema 21. Explicit world points project through the previous completed camera; cold, cuts and off-view points are invalid.":bufferTexel?"// Generated Shader IR schema 20. Raw base-level numerical buffer texels use finite integer coordinates and strict extent checks.":paired?"// Generated Shader IR schema 19. Two named numerical Compute roots share one invocation and one guarded output generation.":genericCube?"// Generated Shader IR schema 18. General Color and numerical Compute HDR Cube sampling; the owning Pass supplies exact Cube mips and explicit resources.":RenderShadowSampling.IsGeneric(program)?"// Generated Shader IR schema 17. General Compute shadow visibility; the owning Pass supplies exact Scene depth maps and row-vector metadata.":cascades?"// Generated Shader IR schema 15. Explicit directional cascades; the owning Pass supplies independent depth maps, captured ViewDepth splits and blend metadata.":gbuffer?"// Generated Shader IR schema 14. Same-pixel G-buffer Surface lighting; the owning Compute Pass supplies the exact layout and captured View.":shadow?"// Generated Shader IR schema 13. Explicit directional shadow visibility; the owning opaque Fragment Pass supplies named device-depth and row-vector projection metadata.":program.IrSchemaVersion==12?"// Generated Shader IR schema 12. Explicit conditional resource fetch; upstream expressions remain eager.":RenderMotionSampling.RequiresSurfaceIdentity(program)?"// Generated Shader IR schema 11. Current Surface identity and rigid Motion; the owning Pass supplies integer attachments and completed-frame metadata.":RenderMotionSampling.RequiresMotion(program)?"// Generated Shader IR schema 10. Rigid Motion function; the owning Pass supplies current attachments and previous completed-frame metadata.":coordinates ? "// Generated Shader IR schema 9. Current View coordinate function; the owning Pass supplies explicit resources and runtime camera parameters." : RenderSurfaceSampling.RequiresSurface(program) ? "// Generated Shader IR schema 6. Compute function; the owning Pass supplies current Forward surface resources and parameters." : surface ? "// Generated Shader IR schema 4. Opaque Fragment surface; the owning Pass supplies bindings and lighting." : sampled ? "// Generated Shader IR schema 3. Compute function; the owning Pass supplies explicit sampled resources and parameters."
                 : "// Generated Shader IR schema 1. Pure Compute function; the owning Pass supplies resources and parameters.");
             if (divideHelper is not null)
             {
@@ -196,7 +207,8 @@ public static class ShaderCompiler
                 map.Add(new(lines.Count, lines.Count, call?.Id, function.Source ?? call?.Source ?? new("<native-expression>", Symbol: function.Name)));
             }
             bool graphLocalCheck = program.RequiresGraphFunctionChecks && !storageCompute && !surface && !colorMathGuard;
-            if (graphLocalCheck)
+            if(glslVertex)ShaderGlslVertexChecks.EmitHelpers(lines,program);
+            if (graphLocalCheck&&!glslVertex)
             {
                 lines.Add("static bool _engineGraphInvalid;");
                 foreach (var type in new[] { ShaderValueType.Float, ShaderValueType.Float2, ShaderValueType.Float3, ShaderValueType.Float4 })
@@ -205,23 +217,31 @@ public static class ShaderCompiler
                     lines.Add($"{t} _engineGraphCheck({t} v) {{ if(!all((asuint(v)&2139095040)!=2139095040)) {{ _engineGraphInvalid=true; return {t}(0); }} return v; }}");
                 }
             }
+            int functionSiteOffset=program.NodeData.Length;
             foreach (var function in program.GraphFunctionData)
             {
                 lines.Add($"{ShaderTypes.Slang(function.ReturnType)} {function.Name}({string.Join(", ", function.Parameters.Select(p => ShaderTypes.Slang(p.Type) + " " + p.Name))})");
                 lines.Add("{");
                 var functionNodes = function.NodeData.ToArray();
                 var functionScope = function.ScopeProgram();
-                string CheckedGraph(string expression, ShaderValueType type)
+                string CheckedGraph(string expression, ShaderValueType type,int? nodeId=null)
                 {
                     if (finalOnly || !ShaderTypes.Numeric(type)) return expression;
+                    if(glslVertex)
+                    {
+                        int site=functionSiteOffset+(nodeId??function.OutputNodeId)+1;
+                        return FormattableString.Invariant($"_engineVertexChecked({expression},{site}u)");
+                    }
                     string check = surface ? "_engineSurfaceCheck" : graphLocalCheck ? "_engineGraphCheck" : "_engineComputeCheck";
                     return check + "(" + expression + ")";
                 }
                 void EmitGraphNode(ShaderNode node)
                 {
                     int start = lines.Count + 1;
-                    string expression = CheckedGraph(Expression(node, divideHelper), node.Type);
-                    lines.Add($"    {(finalOnly && ShaderTypes.Numeric(node.Type) ? "precise " : "")}{ShaderTypes.Slang(node.Type)} _engineN{node.Id} = {expression};");
+                    string expression = Expression(node,divideHelper);
+                    expression=glslVertex&&!finalOnly&&ShaderTypes.Numeric(node.Type)?
+                        ShaderGlslVertexChecks.CheckedExpression(node,expression,functionSiteOffset+node.Id+1):CheckedGraph(expression,node.Type,node.Id);
+                    lines.Add($"    {((finalOnly||glslVertex) && ShaderTypes.Numeric(node.Type) ? "precise " : "")}{ShaderTypes.Slang(node.Type)} _engineN{node.Id} = {expression};");
                     map.Add(new(start, lines.Count, node.Id, node.Source));
                 }
                 if (!functionScope.UsesFoldRanges && !functionScope.UsesConditionalRegions)
@@ -266,6 +286,7 @@ public static class ShaderCompiler
                     EmitGraphRange(0, functionNodes.Length);
                 }
                 lines.Add($"    return _engineN{function.OutputNodeId};"); lines.Add("}");
+                functionSiteOffset+=functionNodes.Length;
             }
             if(program.UsesConditionalRegions||program.UsesFoldRanges)
             {
@@ -276,18 +297,22 @@ public static class ShaderCompiler
                     lines.Add($"{(outlineLarge?"[noinline] ":"")}{valueType} _engineWhenCheck({valueType} v) {{ if(!all((asuint(v)&2139095040)!=2139095040)) {{ _engineWhenInvalid=true; return {valueType}(0); }} return v; }}");
                 }
             }
-            if(program.VertexNormalNodeId is not null)lines.Add("struct _engineVertexResult { float4 position; float3 normal; };");
+            if(program.VertexNormalNodeId is not null)
+                lines.Add("struct _engineVertexResult { float4 position; float3 normal; "+(glslVertex?"uint fault; "+
+                    string.Concat(vertexVaryings.Select((v,i)=>UsedVarying(v)?FormattableString.Invariant($"{ShaderTypes.Slang(v.Type)} varying{i}; "):"")):"")+"};");
             if(surface)lines.Add("struct _engineSurface { float4 baseColor; float metallic; float roughness; float3 emission; float3 normal; "+(program.SurfaceOutputs!.LightingRadiance is not null?"float3 lightingRadiance; ":"")+(program.SurfaceOutputs.Temporal is not null?"float3 previousWorldPosition; bool temporalValid; float temporalIdentity; float temporalReactive; ":"")+"};");
             if(paired)lines.Add("struct _engineComputePair { float4 first; float4 second; };");
             int entryLine=lines.Count;
             lines.Add($"{(surface?"_engineSurface":paired?"_engineComputePair":program.VertexNormalNodeId is not null?"_engineVertexResult":"float4")} {program.EntryPoint}({string.Join(", ", program.Parameters.Select(parameter => ShaderTypes.Slang(parameter.Type) + " " + parameter.Name))})");
             lines.Add("{");
-            if (graphLocalCheck) lines.Add("    _engineGraphInvalid=false;");
+            if(glslVertex)lines.Add("    _engineVertexFault=0u;");
+            else if (graphLocalCheck) lines.Add("    _engineGraphInvalid=false;");
             var projectedDepthArguments=program.NodeData.ToArray().Where(n=>n.Operation==ShaderOperation.ViewProjectedViewDepth).Select(n=>n.Arguments[0]).ToHashSet();
             // Multi-result camera operations share one guarded call for identical node inputs.
             // The helper's invalid flag is monotonic, so reusing outputs preserves candidate rejection.
             void EmitOne(ShaderNode node, Dictionary<string,int> coordinateGroups)
             {
+                if(discarded.Contains(node.Id))return;
                 int lineStart=lines.Count+1;
                 string expression = Expression(node, divideHelper);
                 if(coordinates&&(ReconstructOperation(node.Operation)||ProjectOperation(node.Operation)))
@@ -337,7 +362,9 @@ public static class ShaderCompiler
                 else if(!finalOnly && (surface||colorMathGuard) && node.Operation is ShaderOperation.Sin or ShaderOperation.Cos or ShaderOperation.Sqrt or ShaderOperation.Log or ShaderOperation.Atan2) expression=(surface?"_engineSurfaceCheck(":"_engineComputeCheck(")+expression+")";
                 if(!finalOnly&&program.UsesFoldRanges&&!storageCompute&&ShaderTypes.Numeric(node.Type)&&node.Operation is not(ShaderOperation.Input or ShaderOperation.Uniform))expression="_engineWhenCheck("+expression+")";
                 if(!finalOnly&&structuredControl&&(node.Operation is ShaderOperation.Input or ShaderOperation.Uniform)&&ShaderTypes.Numeric(node.Type))expression="_engineWhenCheck("+expression+")";
-                string precision=finalOnly&&ShaderTypes.Numeric(node.Type)?"precise ":"";
+                if(glslVertex&&!finalOnly&&ShaderTypes.Numeric(node.Type)&&node.Operation is not ShaderOperation.Constant)
+                    expression=ShaderGlslVertexChecks.CheckedExpression(node,expression,node.Id+1);
+                string precision=(finalOnly||glslVertex)&&ShaderTypes.Numeric(node.Type)?"precise ":"";
                 lines.Add($"    {precision}{ShaderTypes.Slang(node.Type)} _engineN{node.Id} = {expression};");
                 map.Add(new(lineStart, lines.Count, node.Id, node.Source));
             }
@@ -422,7 +449,19 @@ public static class ShaderCompiler
                 EmitRange(0,shaderNodes.Length,coordinateGroups);
             }
             if(program.SurfaceOutputs is {} outputs){string resultName=MaterialShaderAuthoring.IsBound(program)||bindingAbi is MaterialShaderAuthoring.BoundSurfaceBindingAbi or MaterialShaderAuthoring.ResourceSurfaceBindingAbi or MaterialShaderAuthoring.ShadowSurfaceBindingAbi or MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi or MaterialShaderAuthoring.FieldSurfaceBindingAbi or MaterialShaderAuthoring.MaskedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi?"_engineSurfaceResult":"result";lines.Add($"    _engineSurface {resultName}; {resultName}.baseColor=_engineN{outputs.BaseColor};{resultName}.metallic=_engineN{outputs.Metallic};{resultName}.roughness=_engineN{outputs.Roughness};{resultName}.emission=_engineN{outputs.Emission};{resultName}.normal=_engineN{outputs.Normal};"+(outputs.LightingRadiance is {} light?$"{resultName}.lightingRadiance=_engineN{light};":"")+(outputs.Temporal is {} t?$"{resultName}.previousWorldPosition=_engineN{t.PreviousWorldPosition};{resultName}.temporalValid=_engineN{t.Valid};{resultName}.temporalIdentity=_engineN{t.Identity};{resultName}.temporalReactive=_engineN{t.Reactive};":"")+$"return {resultName};");}
-            else if(program.VertexNormalNodeId is {} vertexNormal)lines.Add($"    _engineVertexResult _engineVertexOutput; _engineVertexOutput.position=_engineN{program.OutputNodeId};_engineVertexOutput.normal=_engineN{vertexNormal};return _engineVertexOutput;");
+            else if(program.VertexNormalNodeId is {} vertexNormal)
+            {
+                if(!glslVertex)lines.Add($"    _engineVertexResult _engineVertexOutput; _engineVertexOutput.position=_engineN{program.OutputNodeId};_engineVertexOutput.normal=_engineN{vertexNormal};return _engineVertexOutput;");
+                else
+                {
+                    string CheckedRoot(int id)=>FormattableString.Invariant($"_engineVertexChecked(_engineN{id},{id+1}u)");
+                    lines.Add($"    _engineVertexResult _engineVertexOutput; _engineVertexOutput.position={CheckedRoot(program.OutputNodeId)};_engineVertexOutput.normal={CheckedRoot(vertexNormal)};");
+                    for(int i=0;i<vertexVaryings.Length;i++)
+                        if(UsedVarying(vertexVaryings[i]))
+                            lines.Add(FormattableString.Invariant($"    _engineVertexOutput.varying{i}={CheckedRoot(vertexVaryings[i].NodeId!.Value)};"));
+                    lines.Add("    _engineVertexOutput.fault=_engineVertexFault;return _engineVertexOutput;");
+                }
+            }
             else if(program.ComputePairOutputs is {} pair)lines.Add($"    _engineComputePair _engineComputePairResult; _engineComputePairResult.first="+(structuredControl?$"(_engineWhenInvalid?float4(asfloat(2143289344)):_engineN{pair.First.NodeId})":$"_engineN{pair.First.NodeId}")+";_engineComputePairResult.second="+(structuredControl?$"(_engineWhenInvalid?float4(asfloat(2143289344)):_engineN{pair.Second.NodeId})":$"_engineN{pair.Second.NodeId}")+";return _engineComputePairResult;");
             else if(finalOnly)lines.Add($"    return all((asuint(_engineN{program.OutputNodeId})&2139095040)!=2139095040)?_engineN{program.OutputNodeId}:float4(asfloat(2143289344));");
             else lines.Add(structuredControl?$"    return {(graphLocalCheck ? "(_engineWhenInvalid||_engineGraphInvalid)" : "_engineWhenInvalid")}?float4(asfloat(2143289344)):_engineN{program.OutputNodeId};":graphLocalCheck?$"    return _engineGraphInvalid?float4(asfloat(2143289344)):_engineN{program.OutputNodeId};":$"    return _engineN{program.OutputNodeId};");
@@ -585,6 +624,25 @@ internal static class ShaderValidation
                     throw ShaderErrors.Fail("SHADER_COMPUTE_PAIR_OUTPUT", "Paired roots require existing Float4/None nodes.", actual: output.Name);
         }
         if(program.VertexNormalNodeId is {} normal && (program.Stage!=ShaderStage.Vertex || normal<0 || normal>=previous.Count || previous[normal].Type!=ShaderValueType.Float3 || previous[normal].Semantic!=ShaderSemantic.None))throw ShaderErrors.Fail("SHADER_VERTEX_NORMAL_OUTPUT","Vertex normal requires a local Float3/None node.");
+        if(program.HasGlslVertex&&(program.Stage!=ShaderStage.Vertex||program.VertexNormalNodeId is null||program.EntryPoint!="engineVertex"))
+            throw ShaderErrors.Fail("SHADER_GLSL_VERTEX_CONTRACT","GLSL vertex requires an engineVertex position and local normal.");
+        if(program.MarksVertexUniforms&&(program.Stage!=ShaderStage.Vertex||!previous.Any(n=>n.Operation==ShaderOperation.Uniform)))
+            throw ShaderErrors.Fail("SHADER_GLSL_VERTEX_CONTRACT","The vertex uniform schema requires vertex uniforms.");
+        var varyingNames=new HashSet<string>(StringComparer.Ordinal);
+        var varyingInputs=new HashSet<int>();
+        foreach(var varying in program.GlslVaryingData)
+        {
+            bool vertexProgram=program.HasGlslVertex;
+            if(!ShaderTypes.Identifier(varying.Name)||ShaderGlslVaryings.BoundName(varying.Name)||!varyingNames.Add(varying.Name)||
+               !Enum.IsDefined(varying.Type)||!ShaderTypes.Numeric(varying.Type)||
+               !vertexProgram&&program.Stage!=ShaderStage.Fragment||
+               varying.NodeId is null&&!vertexProgram||
+               varying.NodeId is {} id&&(id<0||id>=previous.Count||previous[id].Type!=varying.Type||previous[id].Semantic!=ShaderSemantic.None||
+                   !vertexProgram&&(previous[id].Operation!=ShaderOperation.Input||!varyingInputs.Add(id))))
+                throw ShaderErrors.Fail("SHADER_GLSL_VARYING_INTERFACE","Invalid GLSL varying declaration or node.",source:varying.Source,actual:varying.Name);
+        }
+        if(program.Stage==ShaderStage.Fragment&&program.GlslVaryingData.Length>0)
+            ShaderGlslVaryings.CheckCapacity(program.GlslVaryingData.Length,program.GlslVaryingData[^1].Source);
         if(program.SurfaceOutputs is {} s)
         {
             if(program.Stage!=ShaderStage.Fragment||program.OutputNodeId!=s.BaseColor)throw ShaderErrors.Fail("SHADER_SURFACE_STAGE","Opaque Surface outputs require Fragment, no sampled resources, and BaseColor as the primary node.");

@@ -15,8 +15,8 @@ public sealed partial class DevelopmentPipelinePackage
     private static MaterialShaderPackage ReadMaterialClosure(string folder,Func<string,byte[]> read)
     {
         var manifest=JsonSerializer.Deserialize(read(folder+"package.json"),MaterialPackageJson.Default.MaterialShaderManifest)??throw new RenderContractException("MATERIAL_PACKAGE_SCHEMA");
-        if(manifest.SchemaVersion is not(1 or 2 or 3 or 4))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
-        var names=manifest.SchemaVersion is 2 or 4?MaterialNames.Concat(SurfaceMaterialNames):MaterialNames;
+        if(manifest.BaseSchema is not(1 or 2 or 3 or 4))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
+        var names=manifest.BaseSchema is 2 or 4?MaterialNames.Concat(SurfaceMaterialNames):MaterialNames;
         if(manifest.MaskedShadowVersion==1)names=names.Concat(MaskedShadowMaterialNames);
         return MaterialShaderPackage.LoadFiles(names.ToDictionary(n=>n,n=>read(folder+n),StringComparer.Ordinal));
     }

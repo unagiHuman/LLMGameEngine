@@ -40,11 +40,11 @@ internal static class ShaderGlslSyntax
         => Error("SHADER_GLSL_UNSUPPORTED", at, "Unsupported GLSL construct: " + at.Text,
             "Use the documented GLSL subset and explicit bound inputs.");
 
-    internal static Unit Parse(string source, string file,bool vertex=false)
+    internal static Unit Parse(string source, string file,bool vertex=false,bool linkedMaterial=false)
     {
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(file);
         if (source.Length > 65536) throw Error("SHADER_GLSL_SYNTAX", new("", new(file,1,1)), "GLSL source exceeds 65536 characters.");
-        return new Parser(Lex(source, file,vertex)).Parse();
+        return new Parser(Lex(source, file,vertex),vertex||linkedMaterial).Parse();
     }
 
     private static List<Token> Lex(string source, string file,bool vertex=false)
@@ -105,14 +105,14 @@ internal static class ShaderGlslSyntax
                     || c==source[p]&&c is '+' or '-' or '&' or '|' or '<' or '>'))Advance();
             }
             var token=new Token(source[start..p],new(file,startLine,startColumn));
-            if(Unsupported(token.Text)&&!(vertex&&token.Text=="mat4"))throw UnsupportedError(token);
+            if(Unsupported(token.Text)&&!(vertex&&token.Text is "mat4" or "textureGrad"))throw UnsupportedError(token);
             if(token.Text is "[" or "]" or "&" or "|" or "^" or "~" or "<<" or ">>" or "%" or "%=")throw UnsupportedError(token);
             Append(token);
         }
         tokens.Add(new("",new(file,line,col)));return tokens;
     }
 
-    private sealed class Parser(List<Token> tokens)
+    private sealed class Parser(List<Token> tokens,bool varyingContract)
     {
         private int p, depth;
         private Token Current => tokens[Math.Min(p,tokens.Count-1)];
@@ -129,7 +129,20 @@ internal static class ShaderGlslSyntax
             while(Current.Text!="")
             {
                 if(Take("precision")){Identifier();Type();Expect(";");continue;}
-                if(Take("layout")){Expect("(");Expect("location");Expect("=");Number();Expect(")");}
+                Token? layout=null;
+                if(Current.Text=="layout"){layout=Next();Expect("(");Expect("location");Expect("=");Number();Expect(")");}
+                if(varyingContract)
+                {
+                    if(Current.Text is "flat" or "noperspective" or "centroid" or "sample" or "patch" or "invariant" or "precise")
+                        throw Error("SHADER_GLSL_VARYING_QUALIFIER",Current,"The Forward varying interface supports smooth perspective interpolation only.");
+                    if(Current.Text=="smooth")
+                    {
+                        var smooth=Next();
+                        if(Current.Text!="varying")throw Error("SHADER_GLSL_VARYING_QUALIFIER",smooth,"Use smooth varying with the Forward GLSL interface.");
+                    }
+                    if(Current.Text=="varying"&&layout is {} location)
+                        throw Error("SHADER_GLSL_VARYING_QUALIFIER",location,"Forward assigns varying locations. Use smooth varying without a location.");
+                }
                 if(Current.Text=="const")
                 {
                     var q=Next();var t=Type();
@@ -138,7 +151,10 @@ internal static class ShaderGlslSyntax
                 }
                 if(Current.Text is "uniform" or "varying" or "in" or "out")
                 {
-                    var q=Next();var t=Type();var id=Identifier();declarations.Add(new(q,t,id));
+                    var q=Next();
+                    if(varyingContract&&q.Text=="varying"&&Current.Text is "highp" or "mediump" or "lowp" or "flat" or "centroid" or "sample" or "noperspective" or "smooth")
+                        throw Error("SHADER_GLSL_VARYING_QUALIFIER",Current,"Use varying or smooth varying with an unqualified float or vector type.");
+                    var t=Type();var id=Identifier();declarations.Add(new(q,t,id));
                     while(Take(","))declarations.Add(new(q,t,Identifier()));Expect(";");continue;
                 }
                 var returnType=Type();var name=Identifier();Expect("(");var parameters=new List<Parameter>();

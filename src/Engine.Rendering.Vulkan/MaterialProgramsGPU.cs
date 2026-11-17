@@ -69,6 +69,14 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var material in scene.Materials)
         {
             if(!Enum.IsDefined(material.Blend))throw new RenderContractException("MATERIAL_BLEND_UNSUPPORTED");
+            if(material.Blend!=ForwardMaterialBlend.Opaque)
+            {
+                var explicitBinding=material.ProgramBinding??_materialProgramLibrary?.Resolve(material);
+                bool glslVertex=explicitBinding is null?_defaultMaterialPackage?.Vertex.HasGlslVertex==true:
+                    _materialProgramLibrary?.UsesGlslVertex(explicitBinding.ProgramId)==true;
+                if(glslVertex)throw new RenderContractException(RenderSceneTransparency.IsSorted(material.Blend)
+                    ?"MATERIAL_STRAIGHT_ALPHA_IDENTITY_VERTEX_REQUIRED":"MATERIAL_GLSL_VERTEX_OPAQUE_REQUIRED",ShaderGlslVaryings.ForwardSupport);
+            }
             if(RenderSceneTransparency.IsSorted(material.Blend))
             {
                 if(!UsesSortedAlphaLayer&&(_pipelineSettings is null||IsDeferred||UsesOpaqueDepthPhase||UsesForwardSurfaceData||(_defaultMaterialPackage is not null&&!MaterialShaderAuthoring.IsStraightAlpha(_defaultMaterialPackage.Fragment))||_materialProgramLibrary is not null))
@@ -102,7 +110,10 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var instance in scene.Instances)
         {
             var binding=ResolveMaterialProgram(scene.Materials[instance.MaterialIndex],pendingShadow);
-            var program=binding is null?_defaultMaterialPackage?.Fragment:_materialProgramLibrary!.Package(binding.ProgramId).Fragment;
+            var package=binding is null?_defaultMaterialPackage:_materialProgramLibrary!.Package(binding.ProgramId);
+            var program=package?.Fragment;
+            if(instance.GpuGrassWind&&package?.Vertex.HasGlslVertex==true)
+                throw new RenderContractException("MATERIAL_GLSL_VERTEX_GRASS_WIND_UNSUPPORTED",ShaderGlslVaryings.ForwardSupport);
             if(instance.GpuGrassWind&&(program is null||!RenderGrassWind.IsMaterial(program)))throw new RenderContractException("GRASS_WIND_MATERIAL");
             if(instance.CastShadow&&scene.LodCrossfadeEnabled&&program is not null&&MaterialShaderAuthoring.CastsMaskedShadow(program))throw new RenderContractException("MASKED_SHADOW_LOD_CROSSFADE_UNSUPPORTED");
             // Shadow raster is vertex-only; binary cutout must not silently cast an opaque silhouette.

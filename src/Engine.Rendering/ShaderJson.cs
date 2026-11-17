@@ -22,7 +22,40 @@ internal static class ShaderJson
     private static string WriteEncoding(ShaderProgram program) => program.ColorOutputEncoding==ColorOutputEncoding.SceneLinear?WriteCore(program):Json(writer=>{writer.WriteStartObject();writer.WriteNumber("schemaVersion",37);writer.WriteString("colorOutputEncoding","DisplaySrgb");writer.WritePropertyName("program");writer.WriteRawValue(WriteCore(program));writer.WriteEndObject();});
     internal static string Write(ShaderProgram program)
     {
-        string core = program.NumericChecks==ShaderNumericChecks.FinalOutput ? Json(writer => {writer.WriteStartObject();writer.WriteNumber("schemaVersion",38);writer.WriteString("numericChecks","FinalOutput");writer.WritePropertyName("program");writer.WriteRawValue(WriteBudget(program));writer.WriteEndObject();}) : WriteBudget(program);
+        string inner=WriteLegacy(program);
+        if(!program.HasMaterialVertexInterface)return inner;
+        return Json(writer=>
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("schemaVersion",40);
+            writer.WriteString("stage",program.Stage.ToString().ToLowerInvariant());
+            writer.WriteString("numericChecks",program.NumericChecks.ToString());
+            writer.WriteBoolean("vertexUniforms",program.MarksVertexUniforms);
+            writer.WritePropertyName("vertexSource");Source(writer,program.GlslVertexSource);
+            writer.WriteStartArray("vertexLines");
+            if(program.GlslVertexSource is {} origin)
+                foreach(var node in program.NodeData)
+                    if(node.Source.File==origin.File&&node.Source.Line>0)
+                    {
+                        writer.WriteStartArray();writer.WriteNumberValue(node.Id);writer.WriteNumberValue(node.Source.Line);
+                        writer.WriteNumberValue(node.Source.Column);writer.WriteEndArray();
+                    }
+            writer.WriteEndArray();
+            writer.WriteStartArray("varyings");
+            foreach(var varying in program.GlslVaryingData)
+            {
+                writer.WriteStartObject();writer.WriteString("name",varying.Name);writer.WriteString("type",varying.Type.ToString());
+                if(varying.NodeId is {} node)writer.WriteNumber("nodeId",node);else writer.WriteNull("nodeId");
+                writer.WritePropertyName("source");Source(writer,varying.Source);writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WritePropertyName("program");writer.WriteRawValue(inner);writer.WriteEndObject();
+        });
+    }
+
+    private static string WriteLegacy(ShaderProgram program)
+    {
+        string core = program.NumericChecks==ShaderNumericChecks.FinalOutput&&!program.HasGlslVertex ? Json(writer => {writer.WriteStartObject();writer.WriteNumber("schemaVersion",38);writer.WriteString("numericChecks","FinalOutput");writer.WritePropertyName("program");writer.WriteRawValue(WriteBudget(program));writer.WriteEndObject();}) : WriteBudget(program);
         if (program.GraphFunctionData.Count == 0) return core;
         return Json(writer =>
         {
@@ -97,6 +130,51 @@ internal static class ShaderJson
             if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
             int schema=root.GetProperty("schemaVersion").GetInt32();
+            if(schema==40)
+            {
+                if(capacity!=ShaderCapacity.Standard||graphFunctions is not null)
+                    throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","The material vertex interface must be the outer shader schema.");
+                Keys(root,"schemaVersion","stage","numericChecks","vertexUniforms","vertexSource","vertexLines","varyings","program");
+                var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes);
+                if(inner.HasMaterialVertexInterface||String(root,"stage")!=inner.Stage.ToString().ToLowerInvariant()||inner.NumericChecks!=ShaderNumericChecks.PerNode)
+                    throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Invalid material vertex interface envelope.");
+                static ShaderSourceSpan ReadSpan(JsonElement s)
+                {
+                    Keys(s,"file","line","column","symbol");
+                    int line=s.GetProperty("line").GetInt32(),column=s.GetProperty("column").GetInt32();
+                    if(line<1||column<1)throw ShaderErrors.Fail("SHADER_ASSET_JSON","A GLSL source position must be positive.");
+                    return new(String(s,"file"),line,column,String(s,"symbol"));
+                }
+                var vertexSource=root.GetProperty("vertexSource");
+                var origin=vertexSource.ValueKind==JsonValueKind.Null?null:ReadSpan(vertexSource);
+                var restoredNodes=inner.NodeData.ToArray();
+                var lines=root.GetProperty("vertexLines");Array(lines,0,origin is null?0:restoredNodes.Length);
+                int previous=-1;
+                foreach(var line in lines.EnumerateArray())
+                {
+                    Array(line,3,3);
+                    int id=line[0].GetInt32(),row=line[1].GetInt32(),col=line[2].GetInt32();
+                    if(id<=previous||id>=restoredNodes.Length||row<1||col<1)
+                        throw ShaderErrors.Fail("SHADER_ASSET_JSON","The vertex source table must contain ordered, unique node IDs and positive positions.");
+                    restoredNodes[id]=restoredNodes[id] with{Source=new(origin!.File,row,col)};
+                    previous=id;
+                }
+                var array=root.GetProperty("varyings");Array(array,0,int.MaxValue);
+                var varyings=new List<ShaderGlslVarying>();
+                foreach(var value in array.EnumerateArray())
+                {
+                    Keys(value,"name","type","nodeId","source");
+                    var id=value.GetProperty("nodeId");
+                    varyings.Add(new(String(value,"name"),EnumValue<ShaderValueType>(value,"type"),
+                        id.ValueKind==JsonValueKind.Null?null:id.GetInt32(),ReadSpan(value.GetProperty("source"))));
+                }
+                var program=inner.WithMaterialVertexInterface(restoredNodes,origin,varyings.ToArray(),root.GetProperty("vertexUniforms").GetBoolean(),
+                    EnumValue<ShaderNumericChecks>(root,"numericChecks"));
+                if(!program.HasMaterialVertexInterface)
+                    throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Schema 40 requires a material vertex interface.");
+                ShaderValidation.Program(program);
+                return program;
+            }
             if (schema == 39)
             {
                 if (graphFunctions is not null || capacity != ShaderCapacity.Standard) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Duplicate graph function envelope.");

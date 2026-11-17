@@ -21,10 +21,12 @@ public static partial class MaterialShaderAuthoring
     public static bool IsBound(ShaderProgram program)=>program.SurfaceOutputs is not null&&(program.Resources.Length>0||UserUniforms(program).Length>0);
     public static bool IsBound(ShaderProgram fragment,ShaderProgram vertex)=>fragment.SurfaceOutputs is not null&&(fragment.Resources.Length>0||UserUniforms(fragment,vertex).Length>0);
     public static void ValidateBinding(ShaderProgram program,MaterialProgramBinding binding)
-        =>ValidateBinding(program,Vertex(),binding);
+        =>ValidateBindingCore(program,Vertex(),binding,checkLink:false);
     public static void ValidateBinding(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding)
+        =>ValidateBindingCore(program,vertex,binding,checkLink:true);
+    private static void ValidateBindingCore(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding,bool checkLink)
     {
-        ArgumentNullException.ThrowIfNull(binding);if(UsesDeviceAbi(program)!=(binding.DeviceBudget is not null))throw new RenderContractException("MATERIAL_DEVICE_ABI_MISMATCH");Validate(program,vertex);var fields=UserUniforms(program,vertex);var values=binding.Uniforms;var textures=binding.Textures;
+        ArgumentNullException.ThrowIfNull(binding);if(UsesDeviceAbi(program)!=(binding.DeviceBudget is not null))throw new RenderContractException("MATERIAL_DEVICE_ABI_MISMATCH");ValidateMaterial(program,vertex,checkLink);var fields=UserUniforms(program,vertex);var values=binding.Uniforms;var textures=binding.Textures;
         if(values.Count!=fields.Length||fields.Any(p=>!values.ContainsKey(p.Name)))throw new RenderContractException("MATERIAL_UNIFORM_BINDING");
         foreach(var field in fields){var v=values[field.Name];if(v.Length!=ShaderTypes.Components(field.Type)||v.Any(x=>!float.IsFinite(x))||field.Type==ShaderValueType.Bool&&v[0] is not(0 or 1))throw new RenderContractException("MATERIAL_UNIFORM_TYPE");}
         var resources=TextureResources(program);

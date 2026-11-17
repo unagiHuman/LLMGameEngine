@@ -43,6 +43,9 @@ public static class RenderingAuthoringDiagnostics
                 revision ?? diagnostic.Revision, target ?? diagnostic.Target);
         }
         if (error is ShaderBuildException shader) return FromShader(shader.Diagnostic, subject, revision, target, connectionPath);
+        if(error is RenderContractException {ShaderSource:not null} located)
+            return Create(located.Code,located.Message,subject,revision:revision,target:target,connectionPath:connectionPath,
+                source:located.ShaderSource,nodeId:located.ShaderNodeId);
         return Create(error is RenderContractException contract ? contract.Code : error.GetType().Name,
             error.Message, subject, revision: revision, target: target, connectionPath: connectionPath);
     }

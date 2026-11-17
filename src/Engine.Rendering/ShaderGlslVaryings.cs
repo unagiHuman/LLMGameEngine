@@ -1,0 +1,54 @@
+namespace Engine.Rendering;
+
+/// <summary>A smooth GLSL interface value and the source declaration that introduced it.</summary>
+public sealed record ShaderGlslVarying(string Name, ShaderValueType Type, int? NodeId, ShaderSourceSpan Source);
+
+internal static class ShaderGlslVaryings
+{
+    // Vulkan core guarantees 64 components for both vertex outputs and fragment inputs.
+    // Forward uses locations 0–5. Location 6 carries the vertex numeric diagnostic.
+    internal const int StatusLocation = 6;
+    internal const int FirstLocation = StatusLocation + 1;
+    internal const int MaximumCount = 64 / 4 - FirstLocation;
+    internal const string ForwardSupport = "The Forward opaque material path supports GLSL vertex.";
+
+    internal static bool BoundName(string name) => name is
+        "vUv" or "vNormal" or "vWorldPosition" or "vViewDirection" or "uv" or "time" or "iTime" or
+        "position" or "normal" or "transformed" or "objectNormal" or "gl_FragColor";
+
+    internal static string GlslType(ShaderValueType type) => type switch
+    {
+        ShaderValueType.Float => "float",
+        ShaderValueType.Float2 => "vec2",
+        ShaderValueType.Float3 => "vec3",
+        ShaderValueType.Float4 => "vec4",
+        _ => throw new ArgumentOutOfRangeException(nameof(type))
+    };
+
+    internal static ShaderValueType Type(string type, ShaderSourceSpan source) => type switch
+    {
+        "float" => ShaderValueType.Float,
+        "vec2" => ShaderValueType.Float2,
+        "vec3" => ShaderValueType.Float3,
+        "vec4" => ShaderValueType.Float4,
+        _ => throw ShaderErrors.Fail("SHADER_GLSL_VARYING_TYPE", "A smooth varying must be float, vec2, vec3 or vec4.", source: source, actual: type)
+    };
+
+    internal static ShaderBuildException Mismatch(ShaderGlslVarying fragment, ShaderGlslVarying? vertex, ShaderSourceSpan source)
+    {
+        string written = vertex is null ? "no vertex declaration" :
+            $"vertex {GlslType(vertex.Type)} at {vertex.Source.File}:{vertex.Source.Line}" + (vertex.NodeId is null ? " (not written)" : "");
+        return ShaderErrors.Fail("SHADER_GLSL_VARYING_MISMATCH",
+            $"Varying '{fragment.Name}': fragment {GlslType(fragment.Type)} at {fragment.Source.File}:{fragment.Source.Line}, {written}.",
+            source: source, expected: GlslType(fragment.Type), actual: written);
+    }
+
+    internal static void CheckCapacity(int count, ShaderSourceSpan source)
+    {
+        if (count > MaximumCount)
+            throw ShaderErrors.Fail("MATERIAL_GLSL_VARYING_CAPACITY",
+                $"The current Forward VertexOutput needs {count} user locations with {MaximumCount} free (0–5 fixed, 6 numeric diagnostic, 16 available).",
+                source: source, expected: MaximumCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                actual: count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+}

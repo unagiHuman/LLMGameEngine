@@ -203,8 +203,12 @@ public sealed record ForwardFrameCapture(int Width,int Height,byte[] ColorRgba,f
 public sealed class RenderContractException : Exception
 {
     public string Code { get; }
+    public ShaderSourceSpan? ShaderSource { get; }
+    public int? ShaderNodeId { get; }
     public RenderContractException(string code) : this(code, null) { }
     public RenderContractException(string code, string? detail) : base(detail is null ? code : code + ": " + detail) { Code = code; }
+    internal RenderContractException(string code,string detail,ShaderSourceSpan source,int? nodeId) : this(code,detail)
+    {ShaderSource=source;ShaderNodeId=nodeId;}
 }
 public static class RenderMath
 {
