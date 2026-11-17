@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',
       [switch]$Smoke,[ValidateRange(1,4096)][int]$Frames=120,[string]$Keys='',
-      [string]$ProductDirectory,[string]$OutputDirectory,[string]$Dotnet,[string]$Script)
+      [string]$ProductDirectory,[string]$OutputDirectory,[string]$Dotnet,[string]$Script,
+      [switch]$AsLaunched,[string[]]$ProductArguments,[string]$Launcher)
 $ErrorActionPreference='Stop'
 # Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
@@ -32,6 +33,11 @@ $game=if([IO.Directory]::Exists($projectPath)){$projectPath}else{[IO.Path]::GetD
 $manifest=Get-Content -Raw -LiteralPath (Join-Path $game 'game-sdk-manifest.json') | ConvertFrom-Json
 if(-not $manifest.binarySdk -or [IO.Path]::GetFullPath((Join-Path $game $manifest.binarySdk.sdkRoot)) -ine $sdk){throw 'GAME_RUN_BINDING: select the SDK pinned by the game.'}
 if($manifest.gameName -cnotmatch '^[A-Za-z][A-Za-z0-9_]{0,63}$'){throw 'GAME_RUN_NAME'}
+if($AsLaunched -and $Script){throw 'GAME_SCRIPT_MODE: -AsLaunched cannot be combined with -Script.'}
+if($AsLaunched -and -not $Smoke){throw 'GAME_SCRIPT_MODE: -AsLaunched requires -Smoke.'}
+if($PSBoundParameters.ContainsKey('ProductArguments') -and -not $AsLaunched){throw 'GAME_SCRIPT_MODE: -ProductArguments requires -AsLaunched.'}
+if($PSBoundParameters.ContainsKey('Launcher') -and -not $AsLaunched){throw 'GAME_RUN_LAUNCHER: -Launcher requires -AsLaunched.'}
+if($PSBoundParameters.ContainsKey('Launcher') -and [string]::IsNullOrWhiteSpace($Launcher)){throw 'GAME_RUN_LAUNCHER: launcher path is empty.'}
 if($Script){
     if($Smoke -or $Keys){throw 'GAME_SCRIPT_MODE: -Script is separate from -Smoke/-Keys.'}
     if(-not $IsWindows){throw 'GAME_SCRIPT_WINDOWS_ONLY'}
@@ -89,6 +95,23 @@ if(-not $ProductDirectory){
 $runState.stage='ProductValidation'
 $ProductDirectory=[IO.Path]::GetFullPath($ProductDirectory)
 $runState.productDirectory=$ProductDirectory;Write-GameRunReceipt
+if($Launcher){
+    try{
+        $launcherPath=if([IO.Path]::IsPathRooted($Launcher)){[IO.Path]::GetFullPath($Launcher)}else{[IO.Path]::GetFullPath($Launcher,$ProductDirectory)}
+        $prefix=$ProductDirectory.TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
+        if(-not $launcherPath.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or -not [IO.File]::Exists($launcherPath) -or [IO.Path]::GetExtension($launcherPath) -notin @('.exe','.cmd')){throw 'invalid path or extension'}
+        # Resolve each component, including junctions; the final target must remain inside the product.
+        $root=(Get-Item -LiteralPath $ProductDirectory -Force).FullName
+        $relative=[IO.Path]::GetRelativePath($ProductDirectory,$launcherPath)
+        $resolved=$root
+        foreach($part in $relative.Split([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)){
+            $item=Get-Item -LiteralPath (Join-Path $resolved $part) -Force
+            if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){$item=$item.ResolveLinkTarget($true);if(-not $item){throw 'unresolved link'}}
+            $resolved=[IO.Path]::GetFullPath($item.FullName)
+            if(-not $resolved.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){throw 'link exits product'}
+        }
+    }catch{throw "GAME_RUN_LAUNCHER: launcher must be an existing .exe or .cmd inside ProductDirectory: $Launcher"}
+}
 $program=Join-Path $ProductDirectory ($manifest.gameName+$(if($Runtime -eq 'CoreCLR'){'.dll'}else{'.exe'}))
 if(-not [IO.File]::Exists($program)){throw "GAME_RUN_PRODUCT: missing $program"}
 . (Join-Path $sdk 'game-product.ps1')
@@ -115,7 +138,8 @@ foreach($boundary in @($sdk,$game,$ProductDirectory)){
 }
 if(Test-Path -LiteralPath $output){throw 'GAME_RUN_OUTPUT: choose a new output directory.'}
 $shaders=Join-Path $sdk 'shaders'
-if($profile.StartsWith('gravity-') -or $profile.StartsWith('physics-')){
+if($AsLaunched){$arguments=@(if($null -ne $ProductArguments){$ProductArguments})}
+elseif($profile.StartsWith('gravity-') -or $profile.StartsWith('physics-')){
     if($Smoke -and $profile.StartsWith('physics-')){throw "GAME_RUN_SMOKE_PROFILE: $profile uses a legacy window without the bounded GameWindow contract."}
     $arguments=@('--shaders',$shaders,'--output',$output)
     if($profile.StartsWith('physics-')){$arguments=@('--show')+$arguments}
@@ -124,13 +148,29 @@ if($profile.StartsWith('gravity-') -or $profile.StartsWith('physics-')){
     if($profile -in @('browser-scene-v1','browser-surface-v1')){$arguments=@('--window')+$arguments}
 }
 $start=[Diagnostics.ProcessStartInfo]::new()
-$start.FileName=if($Runtime -eq 'CoreCLR'){$Dotnet}else{$program}
+$start.FileName=if($Launcher -and [IO.Path]::GetExtension($launcherPath) -ieq '.cmd'){$env:ComSpec}elseif($Launcher){$launcherPath}elseif($Runtime -eq 'CoreCLR'){$Dotnet}else{$program}
 $start.WorkingDirectory=$ProductDirectory
 $start.Environment['ENGINE_GAME_CACHE_DIRECTORY']=Join-Path $game '.cache/pipeline'
 $start.UseShellExecute=$false
 $start.CreateNoWindow=$true
-if($Runtime -eq 'CoreCLR'){$start.ArgumentList.Add($program)}
-foreach($argument in $arguments){$start.ArgumentList.Add($argument)}
+if($Launcher -and [IO.Path]::GetExtension($launcherPath) -ieq '.cmd'){
+    # cmd expansion and control operators cannot be passed safely as literal arguments.
+    if($launcherPath.IndexOfAny([char[]]"%`r`n") -ge 0){throw 'GAME_RUN_LAUNCHER: .cmd launcher path cannot contain percent signs or newlines.'}
+    $forbidden=[char[]]([string]::Concat([char]34,'%!^&|<>',[char]13,[char]10))
+    for($argumentIndex=0;$argumentIndex -lt $arguments.Count;$argumentIndex++){
+        $characterIndex=$arguments[$argumentIndex].IndexOfAny($forbidden)
+        if($characterIndex -ge 0){
+            $character=[int][char]$arguments[$argumentIndex][$characterIndex]
+            throw ('GAME_RUN_LAUNCHER_ARGUMENT: ProductArguments[{0}] contains character U+{1:X4} at index {2}; use an .exe launcher.' -f $argumentIndex,$character,$characterIndex)
+        }
+    }
+    # cmd.exe strips the outermost quote pair; retain a second pair around a path containing spaces.
+    $cmdArgs=@('"'+$launcherPath+'"')+@($arguments | ForEach-Object {'"'+($_ -replace '(\\*)"','$1$1\"' -replace '(\\+)$','$1$1')+'"'})
+    $start.Arguments='/d /v:off /c "'+($cmdArgs -join ' ')+'"'
+}else{
+    if(-not $Launcher -and $Runtime -eq 'CoreCLR'){$start.ArgumentList.Add($program)}
+    foreach($argument in $arguments){$start.ArgumentList.Add($argument)}
+}
 foreach($name in @('LLM_GAME_SMOKE_FRAMES','LLM_GAME_SMOKE_KEYS','LLM_GAME_SMOKE_RECEIPT','LLM_GAME_SCRIPT_FRAMES','LLM_GAME_SCRIPT_GATE','LLM_GAME_SCRIPT_RECEIPT','LLM_GAME_SCRIPT_READY')){$start.Environment.Remove($name) | Out-Null}
 $receipt=$output+'.smoke.json'
 if($Smoke){
@@ -181,8 +221,13 @@ if($Smoke -and $errText -match 'ErrorSurfaceLostKhr|SURFACE_LOST|SurfaceLost|VK_
     throw "GAME_RUN_SURFACE_LOST: reached=$reached requested=$Frames; childExit=$code; see $output.stderr.log"
 }
 if($code -ne 0){
-    if($Smoke){throw "GAME_RUN_CHILD_FAILED: exit=$code; reached=$reached requested=$Frames; see $output.stderr.log"}
-    $runFailureExit=$code;throw "GAME_RUN_CHILD_FAILED: exit=$code; see $output.stderr.log"
+    $lines=@($errText -split "`r?`n" | Where-Object { $_.Trim().Length -gt 0 })
+    $exceptionLine=$null
+    for($i=0;$i -lt $lines.Count;$i++){if($lines[$i] -match '^Unhandled exception\.\s*(.*)$'){$exceptionLine=$Matches[1];if(-not $exceptionLine -and $i+1 -lt $lines.Count){$exceptionLine=$lines[$i+1]};break}}
+    if(-not $exceptionLine -and $lines.Count){$exceptionLine=$lines[-1]}
+    if($exceptionLine){$exceptionLine=$exceptionLine.Trim();if($exceptionLine.Length -gt 300){$exceptionLine=$exceptionLine.Substring(0,300)};$exceptionLine="; stderr: $exceptionLine"}
+    if($Smoke){throw "GAME_RUN_CHILD_FAILED: exit=$code; reached=$reached requested=$Frames$exceptionLine; see $output.stderr.log"}
+    $runFailureExit=$code;throw "GAME_RUN_CHILD_FAILED: exit=$code$exceptionLine; see $output.stderr.log"
 }
 if($Smoke){
     if(-not(Test-Path -LiteralPath $receipt)){throw "GAME_RUN_SMOKE_INCOMPLETE: reached=$reached requested=$Frames; no completed receipt; host must implement GameWindow / GameSmokeSession and close normally."}

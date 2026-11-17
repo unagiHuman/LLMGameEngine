@@ -28,6 +28,7 @@ Check(fitted.FontSize<narrow.FontSize&&!WindowsTextRasterizer.Cook("A long gener
 Check(WindowsTextRasterizer.Cook("A long generic label",narrow with{AllowClipping=true}).Metrics.Clipped,"explicit clip remains opt in");
 try{WindowsTextRasterizer.Measure("label",narrow with{Width=1025});throw new Exception("option accepted");}
 catch(TextAssetException e)when(e.Code=="TEXT_OPTIONS"){Check(e.Message.Contains("Width=1025")&&e.Message.Contains("1..1024"),"options identify field value bound");}
+foreach(var invalid in new[]{narrow with{Width=1204},narrow with{Height=1025}}){try{invalid.Validate();throw new Exception("invalid size accepted");}catch(TextAssetException e)when(e.Code=="TEXT_OPTIONS"){Check(e.Message.Contains("Wrap=true")&&e.Message.Contains("textures")&&e.Message.Contains("Measure/Fit"),"size option includes remedies");}}
 var wrapped=WindowsTextRasterizer.Measure("generic label generic label",new(Width:128,Height:256,FontSize:20,Wrap:true));
 Check(wrapped.Fits&&wrapped.LineCount>1,"explicit wrapping measured");
 Reject("TEXT_LAYOUT_OVERFLOW",()=>WindowsTextRasterizer.Fit("generic label",new(Width:12,Height:12,FontSize:32),minimumFontSize:16));

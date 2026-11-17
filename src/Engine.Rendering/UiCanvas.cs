@@ -52,8 +52,7 @@ public sealed class UiLayer
         int width=layers[0].Width,height=layers[0].Height;
         if (layers.Any(l=>l.Width!=width||l.Height!=height)) throw new RenderContractException("UI_LAYER_EXTENT");
         var policy=layers[0].DeviceBudget;if(layers.Any(l=>l.DeviceBudget!=policy))throw new RenderContractException("UI_LAYER_BUDGET_MISMATCH");
-        if (policy is null&&(layers.Sum(l=>(long)l.Quads.Count)>UiCanvas.MaximumQuads || layers.SelectMany(l=>l.Quads).Select(q=>q.Texture.ContentSha256).Distinct(StringComparer.Ordinal).Count()>UiCanvas.MaximumTextures))
-            throw new RenderContractException("UI_CANVAS_CAPACITY");
+        if (policy is null) UiCanvas.ValidateCapacityCore(layers.Sum(l=>(long)l.Quads.Count), layers.SelectMany(l=>l.Quads).Select(q=>q.Texture.ContentSha256).Distinct(StringComparer.Ordinal).Count());
         policy?.ValidateInput(checked(layers.Sum(l=>(long)l.Quads.Count)*192+layers.SelectMany(l=>l.Quads).DistinctBy(q=>q.Texture.ContentSha256).Sum(q=>(long)q.Texture.LogicalBytes)));
         return new(width,height,layers.SelectMany(l=>l.Quads).ToArray(),policy);
     }
@@ -70,6 +69,23 @@ public sealed class UiCanvas
     private readonly RenderBudgetPolicy? deviceBudget;
     private long textureBytes;
     public int Count => quads.Count;
+    /// <summary>Remaining fixed quad capacity, or null when an explicit device budget is used.</summary>
+    public int? RemainingQuadCapacity => deviceBudget is null ? MaximumQuads - quads.Count : null;
+    /// <summary>Remaining fixed distinct-texture capacity, or null when an explicit device budget is used.</summary>
+    public int? RemainingTextureCapacity => deviceBudget is null ? MaximumTextures - textures.Count : null;
+    /// <summary>Validate candidate counts against the fixed canvas limits before constructing a canvas.</summary>
+    public static void ValidateCapacity(int quadCount, int textureCount)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(quadCount);
+        ArgumentOutOfRangeException.ThrowIfNegative(textureCount);
+        ValidateCapacityCore(quadCount, textureCount);
+    }
+    internal static void ValidateCapacityCore(long quadCount, long textureCount)
+    {
+        const string remedy = "Pass the renderer's RenderBudgetPolicy to new UiCanvas(width, height, policy) to replace the fixed 512/32 limits with budget validation; reuse identical text textures instead of recreating them.";
+        if (quadCount > MaximumQuads) throw new RenderContractException("UI_CANVAS_CAPACITY", $"quads={quadCount} maximum={MaximumQuads}; {remedy}");
+        if (textureCount > MaximumTextures) throw new RenderContractException("UI_CANVAS_CAPACITY", $"textures={textureCount} maximum={MaximumTextures}; {remedy}");
+    }
     public int Width { get; }
     public int Height { get; }
     public UiCanvas(int width, int height)
@@ -92,8 +108,7 @@ public sealed class UiCanvas
         if (clip is { } requested) { requested.Validate(); area = Intersect(area, requested); }
         var visible = Intersect(area, bounds);
         if (visible.Width <= 0 || visible.Height <= 0 || color.W == 0) return this;
-        if (deviceBudget is null&&(quads.Count >= MaximumQuads || !textures.Contains(texture.ContentSha256) && textures.Count >= MaximumTextures))
-            throw new RenderContractException("UI_CANVAS_CAPACITY");
+        if (deviceBudget is null) ValidateCapacityCore((long)quads.Count + 1, textures.Count + (textures.Contains(texture.ContentSha256) ? 0 : 1));
         Charge(texture);
         float u0 = coordinates.X + (coordinates.Z - coordinates.X) * ((visible.X - bounds.X) / bounds.Width);
         float v0 = coordinates.Y + (coordinates.W - coordinates.Y) * ((visible.Y - bounds.Y) / bounds.Height);
@@ -111,7 +126,7 @@ public sealed class UiCanvas
             || !RenderMath.Finite(coordinates) || coordinates.X is <0 or >1 || coordinates.Y is <0 or >1 || coordinates.Z is <0 or >1 || coordinates.W is <0 or >1 || texture.MipCount!=1)
             throw new RenderContractException("UI_IMAGE");
         if (bounds.X+bounds.Width<=0 || bounds.Y+bounds.Height<=0 || bounds.X>=Width || bounds.Y>=Height || color.W==0) return this;
-        if (deviceBudget is null&&(quads.Count>=MaximumQuads || !textures.Contains(texture.ContentSha256)&&textures.Count>=MaximumTextures)) throw new RenderContractException("UI_CANVAS_CAPACITY");
+        if (deviceBudget is null) ValidateCapacityCore((long)quads.Count + 1, textures.Count + (textures.Contains(texture.ContentSha256) ? 0 : 1));
         Charge(texture);
         quads.Add(new(texture,bounds,coordinates,color){Corners=corners}); textures.Add(texture.ContentSha256); return this;
     }

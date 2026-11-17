@@ -1,5 +1,7 @@
 # Distribution checklist
 
+Before delivery, smoke the normal launch without arguments using `check-game.ps1 -Gpu -Smoke -AsLaunched -Launcher <name>.cmd`; captures that hide UI cannot detect UI limits or defects.
+
 `release-game.ps1` performs a standard distribution check with a new output directory. It builds a Windows NativeAOT candidate, checks the product, writes a `distribution-validation` receipt, creates a ZIP, reads and extracts it, checks all extracted files, and recaptures the declared archive views. Failure returns a nonzero exit code and `result.json`; previous products and archives are not overwritten. The release Shader guard still scans the product before and after validation and scans the ZIP.
 
 ```powershell
