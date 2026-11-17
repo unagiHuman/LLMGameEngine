@@ -138,7 +138,7 @@ foreach($boundary in @($sdk,$game,$ProductDirectory)){
 }
 if(Test-Path -LiteralPath $output){throw 'GAME_RUN_OUTPUT: choose a new output directory.'}
 $shaders=Join-Path $sdk 'shaders'
-if($AsLaunched){$arguments=if($null -ne $ProductArguments){@($ProductArguments)}else{@()}}
+if($AsLaunched){$arguments=@(if($null -ne $ProductArguments){$ProductArguments})}
 elseif($profile.StartsWith('gravity-') -or $profile.StartsWith('physics-')){
     if($Smoke -and $profile.StartsWith('physics-')){throw "GAME_RUN_SMOKE_PROFILE: $profile uses a legacy window without the bounded GameWindow contract."}
     $arguments=@('--shaders',$shaders,'--output',$output)
