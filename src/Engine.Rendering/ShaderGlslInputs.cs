@@ -41,6 +41,10 @@ public static class GlslInputs
         compiler.Bind("vNormal",graph.ReuseInput<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal));
         compiler.BindDeferred("vWorldPosition",()=>graph.ReuseInput<ShaderFloat3>("worldPosition",ShaderSemantic.WorldPosition));
         compiler.BindDeferred("vViewDirection",()=>graph.ReuseInput<ShaderFloat3>("worldViewDirection",ShaderSemantic.WorldDirection));
+        compiler.BindResourceDeferred(MaterialSceneSampling.Color,graph.MaterialOpaqueColor,scene:true);
+        compiler.BindResourceDeferred(MaterialSceneSampling.Depth,graph.MaterialOpaqueViewDepth,scene:true);
+        compiler.BindDeferred("vScreenUv",graph.MaterialScreenUv,scene:true);
+        compiler.BindDeferred("vViewDepth",graph.MaterialFragmentViewDepth,scene:true);
         compiler.Bind("time",time);compiler.Bind("iTime",time);if(colorMap is not null)compiler.BindResource("colorMap",colorMap);return compiler;
     }
     /// <summary>Bind a caller-supplied clock and output extent. UV is the current output pixel center;

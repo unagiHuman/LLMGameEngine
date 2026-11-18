@@ -573,6 +573,9 @@ internal static class ShaderValidation
         if (program.Capacity!=ShaderCapacity.DeviceBudget&&program.ResourceData.Length > ShaderGraphBuilder.MaximumResources) throw ShaderErrors.Fail("SHADER_RESOURCE_BOUNDS", "Too many sampled resources.");
         if (program.ResourceData.Length != 0 && program.Stage != ShaderStage.Compute && !(program.Stage==ShaderStage.Fragment&&program.SurfaceOutputs is not null))
             throw ShaderErrors.Fail("SHADER_SAMPLE_STAGE", "Explicit resource sampling is currently available only for Compute programs.");
+        if (MaterialSceneSampling.UsesScene(program) &&
+            (!MaterialShaderAuthoring.IsPremultiplied(program) || MaterialShaderAuthoring.IsTemporal(program)))
+            throw ShaderErrors.Fail(MaterialSceneSampling.TranslucentRequired, MaterialSceneSampling.ForwardSupport);
         foreach (var resource in program.ResourceData)
         {
             Resource(resource);
@@ -800,6 +803,8 @@ internal static class ShaderValidation
                     Require(resource.Kind is "texture2D" or "colorBuffer" or "storageBuffer" or "depth2D" or RenderIdentitySampling.Kind||RenderSurfaceSampling.IsBufferResource(resource.Kind),"SHADER_CONDITIONAL_SAMPLE_RESOURCE");
                 Require(A(0).Type == ShaderValueType.Float2 && A(0).Semantic == ShaderSemantic.None &&
                     A(1).Type == ShaderValueType.Float && A(1).Semantic == ShaderSemantic.None);
+                if (MaterialSceneSampling.IsResource(resource.Kind))
+                    Require(A(1).Operation == ShaderOperation.Constant && A(1).Values.Length == 1 && A(1).Values[0] == 0, "MATERIAL_SCENE_READ_LOD");
                 if (resource.Kind == "depth2D" || resource.Kind==RenderIdentitySampling.Kind || resource.Kind==RenderMotionSampling.Kind || RenderSurfaceSampling.IsSurfaceResource(resource.Kind))
                     Require(A(1).Operation == ShaderOperation.Constant && A(1).Values.Length == 1 && A(1).Values[0] == 0, resource.Kind == "depth2D" ? "SHADER_DEPTH_LOD" : "SHADER_SURFACE_LOD");
                 break;
@@ -861,6 +866,8 @@ internal static class ShaderValidation
             "texture2D" => resource.Type == ShaderValueType.Float4 && resource.Semantic is ShaderSemantic.LinearColor or ShaderSemantic.None,
             "sceneLights"=>resource.Name=="sceneLights"&&resource.Type==ShaderValueType.Float3&&resource.Semantic==ShaderSemantic.LinearColor,
             "textureCube"=>resource.Type==ShaderValueType.Float4&&resource.Semantic==ShaderSemantic.LinearColor,
+            MaterialSceneSampling.Color => resource.Name == resource.Kind && resource.Type == ShaderValueType.Float4 && resource.Semantic == ShaderSemantic.LinearColor,
+            MaterialSceneSampling.Depth => resource.Name == resource.Kind && resource.Type == ShaderValueType.Float4 && resource.Semantic == ShaderSemantic.None,
             "colorBuffer" => resource.Type == ShaderValueType.Float4 && resource.Semantic is ShaderSemantic.LinearColor or ShaderSemantic.SrgbColor,
             "storageBuffer" => resource.Type == ShaderValueType.Float4 && resource.Semantic == ShaderSemantic.None,
             RenderGBufferSampling.Kind=>resource.Type==ShaderValueType.Float4&&resource.Semantic==ShaderSemantic.None,

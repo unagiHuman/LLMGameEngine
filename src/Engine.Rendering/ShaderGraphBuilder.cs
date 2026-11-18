@@ -130,6 +130,19 @@ public sealed partial class ShaderGraphBuilder
     public ShaderSampled2D RoughnessBuffer(string name) => Resource(name, RenderSurfaceSampling.RoughnessBufferKind, ShaderValueType.Float, ShaderSemantic.None);
     /// <summary>Same-frame full-precision perspective-correct Surface UV; explicit nearest/clamp reader.</summary>
     public ShaderSampled2D SurfaceUvBuffer(string name) => Resource(name, RenderSurfaceSampling.SurfaceUvBufferKind, ShaderValueType.Float2, ShaderSemantic.None);
+    internal ShaderSampled2D MaterialOpaqueColor()
+        => MaterialSceneResource(MaterialSceneSampling.Color, ShaderSemantic.LinearColor);
+    internal ShaderSampled2D MaterialOpaqueViewDepth()
+        => MaterialSceneResource(MaterialSceneSampling.Depth, ShaderSemantic.None);
+    internal ShaderExpr<ShaderFloat2> MaterialScreenUv()
+        => ReuseInput<ShaderFloat2>(MaterialSceneSampling.ScreenUv, ShaderSemantic.None);
+    internal ShaderExpr<ShaderFloat> MaterialFragmentViewDepth()
+        => ReuseInput<ShaderFloat>(MaterialSceneSampling.FragmentDepth, ShaderSemantic.None);
+
+    private ShaderSampled2D MaterialSceneResource(string kind, ShaderSemantic semantic)
+        => resources.TryGetValue(kind, out var binding) && binding.Kind == kind
+            ? new(this, binding) : Resource(kind, kind, ShaderValueType.Float4, semantic);
+
     private ShaderSampled2D Resource(string name, string kind, ShaderValueType type, ShaderSemantic semantic)
     {
         Mutable(); Identifier(name);
@@ -404,7 +417,8 @@ public sealed partial class ShaderGraphBuilder
         if(symbols.Contains(entry))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","The entry point conflicts with a parameter or native function.");
         var outputs=new ShaderSurfaceOutputs(Own(surface.BaseColor).Id,Own(surface.Metallic).Id,Own(surface.Roughness).Id,Own(surface.Emission).Id,Own(surface.Normal).Id,surface.LightingRadiance is {} lighting?Own(lighting).Id:null);
         if(surface.Temporal is {} temporal)outputs=outputs with{Temporal=new(Own(temporal.PreviousWorldPosition).Id,Own(temporal.Valid).Id,Own(temporal.Identity).Id,Own(temporal.Reactive).Id)};
-        var program=new ShaderProgram(entry,outputs.BaseColor,nodes.ToArray(),functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Fragment,resources.Values.ToArray(),outputs,usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,usesDeviceMaterialAbi:deviceMaterialAbi,graphFunctions:graphFunctions.Values.ToArray(),glslVaryings:glslVaryings.ToArray(),numericChecks:NumericChecks,glslTranslucentSource:glslTranslucent);
+        var program=new ShaderProgram(entry,outputs.BaseColor,nodes.ToArray(),functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Fragment,resources.Values.Where(resource=>!MaterialSceneSampling.IsResource(resource.Kind)||
+            nodes.Any(node=>node.Operation==ShaderOperation.Sample2D&&node.Name==resource.Name)).ToArray(),outputs,usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,usesDeviceMaterialAbi:deviceMaterialAbi,graphFunctions:graphFunctions.Values.ToArray(),glslVaryings:glslVaryings.ToArray(),numericChecks:NumericChecks,glslTranslucentSource:glslTranslucent);
         ShaderValidation.Program(program);frozen=true;return program;
     }
 

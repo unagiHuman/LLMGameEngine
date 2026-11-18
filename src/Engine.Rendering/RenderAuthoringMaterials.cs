@@ -14,7 +14,7 @@ public sealed record RenderAuthoringMaterialProgram(string Id, ShaderProgram Fra
                 +(Vertex.HasGlslVertex?" "+ShaderGlslVaryings.ForwardSupport:""), "identity Vertex", Vertex.EntryPoint);
         if (Fragment.SurfaceOutputs is null || MaterialShaderAuthoring.IsPremultiplied(Fragment) || MaterialShaderAuthoring.IsTemporal(Fragment))
             Reject("TARGET_MATERIAL_SURFACE_UNSUPPORTED", "The common Browser Material requires an opaque Surface program."+
-                (Fragment.HasGlslTranslucentMaterial?" "+MaterialShaderAuthoring.GlslTranslucentSupport:""), "opaque Surface", Fragment.EntryPoint);
+                (MaterialSceneSampling.UsesScene(Fragment)?" "+MaterialSceneSampling.ForwardSupport:Fragment.HasGlslTranslucentMaterial?" "+MaterialShaderAuthoring.GlslTranslucentSupport:""), "opaque Surface", Fragment.EntryPoint);
         foreach (var resource in Fragment.Resources)
             if (resource.Kind != "texture2D" && resource.Kind != "storageBuffer" && !(resource.Kind == "sceneLights" && MaterialShaderAuthoring.IsStraightAlpha(Fragment)) && !RenderShadowSampling.IsShadow(resource.Kind))
                 Reject("TARGET_MATERIAL_RESOURCE_UNSUPPORTED", "The common Browser Material supports Texture2D, retained RGBA32F fields and owned Shadow.", "texture2D, storageBuffer or owned Shadow", resource.Kind + ":" + resource.Name);

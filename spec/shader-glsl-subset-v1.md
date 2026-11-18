@@ -33,6 +33,21 @@ FinalOutput の数値 node は生成時に `precise` とする。これは既存
 
 `GlslOutputs.Material` はBaseColor RGBを0、alphaをGLSL結果のalpha、EmissionをGLSL RGBとし、既存のopaque Surface契約でalpha 1以外を拒否する。定数として判明する非1もコンパイル時に拒否する。`GlslOutputs.Color` は明示的な線形Color境界を作る。色空間や座標系を暗黙に変換しない。
 
+### Forward 半透明材質からの場面読み取り
+
+`CompileTranslucentMaterial` の結果を `GlslOutputs.TranslucentMaterial` に渡し、材質の blend は `ForwardMaterialBlend.Premultiplied` を指定する。`GlslInputs.Material` の次の入力は参照した時に宣言される。
+
+| GLSL | C# の `RenderShaderBuilder` | 値 |
+| --- | --- | --- |
+| `uniform sampler2D opaqueColor` | `MaterialOpaqueColor()` | 不透明 pass 終了時の render 解像度の線形 HDR。linear／clamp。 |
+| `uniform sampler2D opaqueViewDepth` | `MaterialOpaqueViewDepth()` | `.r` がカメラ前方軸の距離。ワールド単位、背景は `1e6`。nearest／clamp。 |
+| `vScreenUv` | `MaterialScreenUv()` | 自分の画素中心の UV。二つの資源と同じ座標系。 |
+| `vViewDepth` | `MaterialFragmentViewDepth()` | 自分のカメラ前方軸の距離。opaqueViewDepth と同じワールド単位。 |
+
+C# では `Graph.Sample(resource, uv, Graph.Constant(0f))`、GLSL では `texture2D`、`texture`、`textureLod(..., 0.0)` を使う。C# の surface は `BuildPremultipliedSurface` で作る。既存の同一画素の device depth 入力も使える。
+
+各コピーには不透明描画だけが入る。ずらした UV が手前の物を拾った場合は、材質側で厚さを検査して UV を選べる。全画面の GLSL で場面色を読む入口は `CompilePost` の `iChannel0`。
+
 Sin／Cos／Sqrt／Log／Atan2は型付きGraphと `ShaderExpressionCompiler` にある。Sqrtの負値とLogの0以下は定義域外として候補を拒否し、値を切り詰めて受理しない。Compute、Color、opaque Surfaceの選択されない演算も検査する。未使用GraphのIR・packageを変更せず、新演算を使う内側IRだけschema 36になる。旧readerは新schemaを拒否する。Vulkan数値は別途GPUで記録し、WebGPUはWGSL Cookを確認したがブラウザ実行は未確認。
 
 構文・記号・型・未対応・ループ境界はそれぞれ `SHADER_GLSL_SYNTAX`、`SHADER_GLSL_SYMBOL`、`SHADER_GLSL_TYPE`、`SHADER_GLSL_UNSUPPORTED`、`SHADER_GLSL_LOOP_BOUND`。近い記号候補、未対応の代案とGLSL内のmodule・行・列を返す。`SHADER_GLSL_LOOP_FOLD`／`SHADER_GLSL_LOOP_UNROLLED`／`SHADER_GLSL_SAMPLE_LOD0` は選択の情報。Graph予算等の既存診断もGLSL位置を伴う。

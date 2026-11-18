@@ -8,7 +8,7 @@ namespace Engine.Rendering.Vulkan;
 public sealed record MaterialShaderProduct(string Name,string Entry,string Stage,string BinarySha256,string ReflectionSha256);
 public sealed record MaterialShaderManifest(int SchemaVersion,string CompilerSha256,string BindingAbi,string FragmentIrSha256,string VertexIrSha256,string SourceSha256,MaterialShaderProduct[] Products,string CacheKey)
 {internal bool HasVertexInterface=>SchemaVersion is >=5 and <=8;
- internal int BaseSchema=>SchemaVersion is >=9 and <=12?SchemaVersion-8:HasVertexInterface?SchemaVersion-4:SchemaVersion;
+ internal int BaseSchema=>SchemaVersion is >=13 and <=16?SchemaVersion-12:SchemaVersion is >=9 and <=12?SchemaVersion-8:HasVertexInterface?SchemaVersion-4:SchemaVersion;
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int MaskedShadowVersion {get;init;}
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? SurfaceSourceSha256 {get;init;}
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int TextureSamplingVersion {get;init;}}
@@ -40,7 +40,7 @@ public sealed class MaterialShaderPackage
         return new("<uncooked-declaration>",new(SchemaFor(fragment,vertex,screenData),"",MaterialShaderAuthoring.AbiFor(fragment,vertex),fragment.IrSha256,vertex.IrSha256,"",[],fragment.IrSha256),fragment,vertex,new(),"",new()) {DeclarationOnly=true};
     }
     internal static int SchemaFor(ShaderProgram fragment,ShaderProgram vertex,bool screenData)
-        =>(MaterialShaderAuthoring.UsesDeviceAbi(fragment)?(screenData?4:3):(screenData?2:1))+(fragment.HasGlslTranslucentMaterial?8:vertex.HasMaterialVertexInterface||fragment.HasMaterialVertexInterface?4:0);
+        =>(MaterialShaderAuthoring.UsesDeviceAbi(fragment)?(screenData?4:3):(screenData?2:1))+(MaterialSceneSampling.UsesScene(fragment)?12:fragment.HasGlslTranslucentMaterial?8:vertex.HasMaterialVertexInterface||fragment.HasMaterialVertexInterface?4:0);
     private MaterialShaderPackage(string path,MaterialShaderManifest m,ShaderProgram fragment,ShaderProgram vertex,Dictionary<string,SpirvAsset> binaries,string reflection,Dictionary<string,byte[]> files)
     {PackagePath=path;manifest=m;Fragment=fragment;Vertex=vertex;assets=binaries;Reflection=reflection;ownedFiles=files;}
     public static MaterialShaderPackage Load(string path)

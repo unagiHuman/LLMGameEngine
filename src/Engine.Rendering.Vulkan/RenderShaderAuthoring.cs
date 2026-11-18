@@ -265,6 +265,19 @@ public sealed class RenderShaderBuilder
     /// <summary>Same-view opaque-only device depth sampled after opaque Raster. Artistic device-depth units, not metres.</summary>
     public ShaderExpr<ShaderFloat> MaterialOpaqueDeviceDepth()
     {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.ReuseInput<ShaderFloat>("opaqueDeviceDepth",ShaderSemantic.None);}
+    /// <summary>Opaque-only render-resolution linear HDR, sampled at LOD zero with linear filtering and clamp.</summary>
+    public ShaderSampled2D MaterialOpaqueColor()
+    {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.MaterialOpaqueColor();}
+    /// <summary>Opaque-only positive camera-forward depth in world units in R. Empty pixels return 1e6.
+    /// Sample at LOD zero with nearest filtering and clamp.</summary>
+    public ShaderSampled2D MaterialOpaqueViewDepth()
+    {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.MaterialOpaqueViewDepth();}
+    /// <summary>Current fragment's pixel-center UV in the same orientation as the opaque scene samples.</summary>
+    public ShaderExpr<ShaderFloat2> MaterialScreenUv()
+    {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.MaterialScreenUv();}
+    /// <summary>Current fragment's positive camera-forward depth in world units.</summary>
+    public ShaderExpr<ShaderFloat> MaterialFragmentViewDepth()
+    {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.MaterialFragmentViewDepth();}
     /// <summary>Current Fragment Vulkan device depth in [0,1]. Available only to an explicitly premultiplied surface.</summary>
     public ShaderExpr<ShaderFloat> MaterialFragmentDeviceDepth()
     {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.ReuseInput<ShaderFloat>("fragmentDeviceDepth",ShaderSemantic.None);}
