@@ -469,4 +469,3 @@ private static JsonArray A3Coordinates(RenderAuthoringJob job, ShaderDevelopment
         return observations;
     }
 }
-
