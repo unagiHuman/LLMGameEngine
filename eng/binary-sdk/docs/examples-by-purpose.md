@@ -12,6 +12,7 @@ The SDK examples are starting points for the public API. They do not certify nat
 | Shader expressions | [shader-expression](../examples/shader-expression/README.md): `ShaderExpressionCompiler` | Typed graph expressions and explicit bindings; target restrictions remain. No image-quality claim. |
 | GLSL subset | [glsl-shader](../examples/glsl-shader/README.md): explicit typed input bindings and opaque Material / linear Color outputs |
 | GLSL vertex deformation and varyings | [glsl-vertex-water](../examples/glsl-vertex-water/README.md): animated opaque Forward mesh with analytic normals and directional shadows |
+| GLSL translucent refraction | [glsl-translucent-water](../examples/glsl-translucent-water/README.md): animated water, opaque color and view depth, and shoreline transparency |
 | Text overlay | [small-text](../examples/small-text/README.md): `WindowsTextRasterizer`, `TextCookOptions`, `UiCanvas` | Measures and cooks text for actual output dimensions; fonts and visual quality depend on the environment. |
 | State and checkpoint | [state-checkpoint](../examples/state-checkpoint/README.md): `GameFormat` | One state for Step, display, inspection and save/load; example appearance is illustrative. |
 | Tone mapping and exposure | [tonemap](../examples/tonemap/README.md): `ToneMapOperator`, `RenderAuthoringComposer` | Reinhard or explicit ACES approximation and profile-owned exposure; appearance requires review. |
