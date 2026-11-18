@@ -109,8 +109,15 @@ public sealed unsafe partial class ForwardRenderer
             {
                 // Recover positions relative to the eye. This avoids subtracting two large world positions in the sample.
                 var camera=scene.Camera;
-                Matrix4x4 relativeViewProjection=Matrix4x4.CreateTranslation(camera.Eye)*camera.ViewProjection;
-                if(!Matrix4x4.Invert(relativeViewProjection,out var inverse)||!RenderMath.Finite(inverse))
+                // Left-multiplying by the eye translation changes only the last row. Use the
+                // same fixed rounding as the other View uniforms across CoreCLR and NativeAOT.
+                Matrix4x4 relativeViewProjection=camera.ViewProjection;
+                Vector4 eyeRow=RenderViewCoordinateMath.Transform(new(camera.Eye,1),relativeViewProjection);
+                relativeViewProjection.M41=eyeRow.X;
+                relativeViewProjection.M42=eyeRow.Y;
+                relativeViewProjection.M43=eyeRow.Z;
+                relativeViewProjection.M44=eyeRow.W;
+                if(!RenderViewMatrixInverse.TryInvert(relativeViewProjection,out var inverse))
                     throw new RenderContractException("MATERIAL_OPAQUE_VIEW_DEPTH_CAMERA","Opaque view depth requires an invertible view-projection.");
                 Matrix(_sceneReadParameters,0,inverse);
             }

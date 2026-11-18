@@ -48,6 +48,8 @@ C# では `Graph.Sample(resource, uv, Graph.Constant(0f))`、GLSL では `textur
 
 各コピーには不透明描画だけが入る。ずらした UV が手前の物を拾った場合は、材質側で厚さを検査して UV を選べる。全画面の GLSL で場面色を読む入口は `CompilePost` の `iChannel0`。
 
+開発中は `PipelineDevelopmentSession.TryApplyPrograms` で材質ライブラリ全体を渡す。候補の GPU 検証が通ると、頂点・fragment と場面コピーの要求が同時に採用され、次のフレームから必要なコピーが作られる。拒否時は旧版と revision を保持する。場面コピーを読む材質には、この全体交換を使う。作例は [GLSL 半透明水面](../examples/GlslTranslucentWater/README.md)。
+
 Sin／Cos／Sqrt／Log／Atan2は型付きGraphと `ShaderExpressionCompiler` にある。Sqrtの負値とLogの0以下は定義域外として候補を拒否し、値を切り詰めて受理しない。Compute、Color、opaque Surfaceの選択されない演算も検査する。未使用GraphのIR・packageを変更せず、新演算を使う内側IRだけschema 36になる。旧readerは新schemaを拒否する。Vulkan数値は別途GPUで記録し、WebGPUはWGSL Cookを確認したがブラウザ実行は未確認。
 
 構文・記号・型・未対応・ループ境界はそれぞれ `SHADER_GLSL_SYNTAX`、`SHADER_GLSL_SYMBOL`、`SHADER_GLSL_TYPE`、`SHADER_GLSL_UNSUPPORTED`、`SHADER_GLSL_LOOP_BOUND`。近い記号候補、未対応の代案とGLSL内のmodule・行・列を返す。`SHADER_GLSL_LOOP_FOLD`／`SHADER_GLSL_LOOP_UNROLLED`／`SHADER_GLSL_SAMPLE_LOD0` は選択の情報。Graph予算等の既存診断もGLSL位置を伴う。
