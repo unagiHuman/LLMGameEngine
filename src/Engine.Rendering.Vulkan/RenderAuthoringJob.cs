@@ -204,6 +204,8 @@ public sealed partial class RenderAuthoringComposer
         ArgumentNullException.ThrowIfNull(shader); CaptureShader(Subject, shader.Program, shader.Samples, shader.BudgetSource);
         if(deferred is not null)throw new RenderContractException("DEFERRED_MATERIAL_REGISTRATION_ORDER");
         if (shader.Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
+        if (vertex is null && vertexFields?.Count>0)
+            throw new RenderContractException("MATERIAL_GLSL_VERTEX_FIELD_SOURCE","Supply a GLSL vertex program for the vertex field bindings.");
         // Validate the public ID and binding before invoking the compiler.
         var binding = shader.MaterialBinding(id);
         if(vertex is not null)
@@ -221,7 +223,7 @@ public sealed partial class RenderAuthoringComposer
                 var reads=MaterialShaderAuthoring.FieldResources(vertex).Select(r=>r.Name).ToHashSet(StringComparer.Ordinal);
                 foreach(var (name,sample) in vertexFields??new Dictionary<string,ColorSampleBinding>())
                 {
-                    if(!reads.Contains(name)||sample.BufferProducer is not {} source||
+                    if(!reads.Contains(name)||sample?.BufferProducer is not {} source||
                        source.DataTexture is null&&!source.IsDeclaredGlslTarget)
                         throw new RenderContractException("MATERIAL_GLSL_VERTEX_FIELD_SOURCE","Bind vertex sampler '"+name+"' to a CPU data texture or a GLSL target in the current plan.");
                     var value=new RenderMaterialFieldBinding(source.ResourceId,source.Extent.Width,source.Extent.Height,sample.Filter,sample.Address);
@@ -238,6 +240,8 @@ public sealed partial class RenderAuthoringComposer
                     if(source is null||source.DataTexture is null&&!source.IsDeclaredGlslTarget)
                         throw new RenderContractException("MATERIAL_GLSL_VERTEX_FIELD_SOURCE","Bind vertex sampler '"+name+"' to a CPU data texture or a GLSL target in the current plan.");
                 }
+                if(!MaterialShaderAuthoring.UsesDeviceAbi(shader.Program)&&fields.Count>MaterialProgramBinding.MaximumFields)
+                    MaterialShaderAuthoring.Validate(shader.Program,vertex);
                 binding=binding.WithFields(fields);
             }
             MaterialShaderAuthoring.ValidateBinding(shader.Program,vertex,binding);

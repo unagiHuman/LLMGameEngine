@@ -262,8 +262,9 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         )
     {
         cancellation.ThrowIfCancellationRequested(); MaterialShaderAuthoring.Validate(fragment, vertex);
-        var fs = ShaderCompiler.Generate(fragment, bindingAbi: MaterialShaderAuthoring.AbiFor(fragment,vertex));
-        var vs = ShaderCompiler.GenerateMaterialVertex(fragment,vertex,MaterialShaderAuthoring.AbiFor(fragment,vertex)); Require(fs); Require(vs);
+        string abi=MaterialShaderAuthoring.AbiFor(fragment,vertex);
+        var fs = ShaderCompiler.GenerateMaterialFragment(fragment,vertex,abi);
+        var vs = ShaderCompiler.GenerateMaterialVertex(fragment,vertex,abi); Require(fs); Require(vs);
         var (fixedSource, hdrSource) = FixedMaterialSources(engineRoot);
         bool masked=MaterialShaderAuthoring.CastsMaskedShadow(fragment);
         string raw=MaterialShaderAuthoring.Wrap(fragment, vertex, fixedSource, hdrSource);
