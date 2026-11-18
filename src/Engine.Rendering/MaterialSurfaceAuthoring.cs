@@ -157,10 +157,17 @@ public static partial class MaterialShaderAuthoring
             "worldViewDirection"=>"(frame.viewDirectionOrtho.w>0?normalizedOr(frame.viewDirectionOrtho.xyz,geometricNormal):normalizedOr(frame.eyeExposure.xyz-i.world,geometricNormal))",
             _=>GlslVaryingArgument(fragment,p)??BoundArgument(fragment,p,vertex)
         }));
-        const string invalid="FragmentOutput invalid;invalid.color=asfloat(uint4(0x7fc00000u));invalid.objectId=i.objectId;return invalid;";
+        const string defaultInvalid="FragmentOutput invalid;invalid.color=asfloat(uint4(0x7fc00000u));invalid.objectId=i.objectId;return invalid;";
+        string invalid=fragment.HasGlslTranslucentMaterial
+            ?defaultInvalid.Replace("asfloat(uint4(0x7fc00000u))",ShaderGlslTranslucentChecks.FragmentColor(fragment),StringComparison.Ordinal)
+            :defaultInvalid;
+        string vertexInvalid=GlslVertexInvalidFragment(vertex);
+        if(fragment.HasGlslTranslucentMaterial&&vertex.HasGlslVertex)
+            vertexInvalid=vertexInvalid.Replace("_engineVertexInvalidColor(i._engineVertexStatus)",ShaderGlslTranslucentChecks.VertexColor(vertex),StringComparison.Ordinal);
+        string invalidSurface=fragment.HasGlslTranslucentMaterial?"_engineTranslucentFault!=0u||":"";
         const string prefix="float3 base=decodeSrgb(baseMap.Sample(baseSampler,i.uv).rgb)*i.color.rgb;float metallic=i.material.x,rough=max(i.material.y,.045);float3 n=normalizedOr(i.normal,float3(0,0,1)),v=";
         bool tangents=fragment.Parameters.Any(p=>p.Name is "worldTangent" or "worldBitangent");
-        string authored=GlslVertexInvalidFragment(vertex)+"_engineSurfaceInvalid=false;float3 geometricNormal=normalizedOr(i.normal,float3(0,0,1));"+(tangents?TangentBasis:"")+"_engineSurface _engineAuthoredSurface="+fragment.EntryPoint+"("+args+");\n if(!_engineSurfaceValid(_engineAuthoredSurface)){"+invalid+"}\n float3 base=_engineAuthoredSurface.baseColor.rgb;float metallic=_engineAuthoredSurface.metallic,rough=max(_engineAuthoredSurface.roughness,.045);float3 n=_engineAuthoredSurface.normal*rsqrt(dot(_engineAuthoredSurface.normal,_engineAuthoredSurface.normal)),v=";
+        string authored=vertexInvalid+"_engineSurfaceInvalid=false;float3 geometricNormal=normalizedOr(i.normal,float3(0,0,1));"+(tangents?TangentBasis:"")+"_engineSurface _engineAuthoredSurface="+fragment.EntryPoint+"("+args+");\n if("+invalidSurface+"!_engineSurfaceValid(_engineAuthoredSurface)){"+invalid+"}\n float3 base=_engineAuthoredSurface.baseColor.rgb;float metallic=_engineAuthoredSurface.metallic,rough=max(_engineAuthoredSurface.roughness,.045);float3 n=_engineAuthoredSurface.normal*rsqrt(dot(_engineAuthoredSurface.normal,_engineAuthoredSurface.normal)),v=";
         string Body(string source,bool hdr)
         {
             source=Once(source,prefix,authored);

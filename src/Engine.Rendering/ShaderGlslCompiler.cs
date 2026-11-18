@@ -63,6 +63,13 @@ public sealed partial class ShaderGlslCompiler
             throw ShaderErrors.Fail("SHADER_GLSL_VARYING_VERTEX","Link CompileMaterial to a program built from CompileVertex.");
         return Compile(source,module,false,vertexProgram);
     }
+    /// <summary>Compile straight RGBA for GlslOutputs.TranslucentMaterial, optionally linking smooth vertex varyings.</summary>
+    public ShaderExpr<ShaderFloat4> CompileTranslucentMaterial(string source,string module="<glsl-translucent-material>",ShaderProgram? vertexProgram=null)
+    {
+        if(vertexProgram is not null&&!vertexProgram.HasGlslVertex)
+            throw ShaderErrors.Fail("SHADER_GLSL_VARYING_VERTEX","Link CompileTranslucentMaterial to a program built from CompileVertex.");
+        return Compile(source,module,false,vertexProgram,translucent:true);
+    }
     /// <summary>Compile a mainImage entry to a numeric RGBA expression. Bind fragCoord explicitly.</summary>
     public ShaderExpr<ShaderFloat4> CompilePost(string source,string module="<glsl-post>") => Compile(source,module,true);
     /// <summary>Compile a mesh vertex entry. Displacement bound is the maximum distance from the original position, in local mesh units.</summary>
@@ -81,7 +88,7 @@ public sealed partial class ShaderGlslCompiler
             throw ShaderErrors.Fail("SHADER_GLSL_VERTEX_DISPLACEMENT_BOUND",
                 "Declare a finite, nonnegative displacementBound in local mesh units.",source:source);
     }
-    private ShaderExpr<ShaderFloat4> Compile(string source,string module,bool post,ShaderProgram? vertex=null)
+    private ShaderExpr<ShaderFloat4> Compile(string source,string module,bool post,ShaderProgram? vertex=null,bool translucent=false)
     {
         diagnostics.Clear(); LastCost=new(0,[],[]); int start=graph.NodeCount;
         var unit=ShaderGlslSyntax.Parse(source,module,linkedMaterial:vertex is not null);
@@ -89,7 +96,7 @@ public sealed partial class ShaderGlslCompiler
         var lower=new Lower(graph,linked?.Inputs??bindings,unit,diagnostics,post,ForceUnrollForTest);
         try
         {
-            var result=lower.Run(module);
+            var result=lower.Run(module,translucent);
             linked?.Finish();
             if(post&&unit.Functions.FirstOrDefault(f=>f.Identifier.Text=="mainImage") is {} main&&main.Body.Statements.LastOrDefault() is Assignment assignment
                 && assignment.Target is Name target&&target.Value.Text==main.Parameters[0].Identifier.Text&&Encoded(assignment.Value) is {} span)
@@ -107,6 +114,7 @@ public sealed partial class ShaderGlslCompiler
             }
             diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes; graph {usage}, capacity {graph.Capacity}. {Describe(LastCost,3,false,lower.InlineDescription())}{numeric}"));
             graph.NoteGlslOutput(result);
+            if(translucent)graph.NoteGlslTranslucentOutput(result,module);
             return result;
         }
         catch (Exception error) when(error is ShaderBuildException {Diagnostic.Code:"SHADER_NODE_BOUNDS"} || error is RenderContractException {Code:"DEVICE_BUDGET_INPUT"})
@@ -432,7 +440,7 @@ public sealed partial class ShaderGlslCompiler
             return new(p,n){Source=function.Identifier.Span,Varyings=varyings.Select(v=>
                 (v.Declaration,v.Slot.Written ? (ShaderValue?)math.ToFloat(v.Slot.Value.Number,v.Declaration.Source).Node : null)).ToArray()};
         }
-        internal ShaderExpr<ShaderFloat4> Run(string module)
+        internal ShaderExpr<ShaderFloat4> Run(string module,bool translucent)
         {
             try
             {
@@ -478,7 +486,7 @@ public sealed partial class ShaderGlslCompiler
                 }
                 frames.Push(new("void",null));_ = Execute(function.Body,True);frames.Pop();var result=Lookup(output).Value;scopeFloors.Pop();Pop();
                 var outputValue=math.As<ShaderFloat4>(Numeric(result,output.Span),output.Span);
-                if(!post)
+                if(!post&&!translucent)
                 {
                     var node=graph.Node(outputValue.NodeId);ShaderNode? alpha=node.Operation switch {
                         ShaderOperation.NumericConstruct when node.Arguments.Length==4=>graph.Node(node.Arguments[3]),

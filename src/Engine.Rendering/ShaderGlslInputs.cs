@@ -59,7 +59,7 @@ public static class GlslInputs
     }
 }
 
-/// <summary>Connect a numerical GLSL RGBA result to existing opaque Material and linear Color outputs.</summary>
+/// <summary>Connect a numerical GLSL RGBA result to opaque and translucent Material and linear Color outputs.</summary>
 public static class GlslOutputs
 {
     /// <summary>Base RGB is zero and Emission is the result RGB. Existing opaque Surface validation rejects alpha other than one.</summary>
@@ -74,6 +74,14 @@ public static class GlslOutputs
     }
     public static ShaderMaterialSurface Material(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat4> rgba,ColorOutputEncoding encoding)
     {if(encoding==ColorOutputEncoding.DisplaySrgb)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MATERIAL_UNSUPPORTED");if(encoding!=ColorOutputEncoding.SceneLinear)throw new RenderContractException("COLOR_OUTPUT_ENCODING_UNSUPPORTED");return Material(graph,rgba);}
+    /// <summary>Build a Forward premultiplied surface from straight GLSL RGBA. The renderer multiplies RGB by alpha,
+    /// preserves author order and leaves opaque depth unchanged. Use ForwardMaterialBlend.Premultiplied.</summary>
+    public static ShaderMaterialSurface TranslucentMaterial(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat4> rgba)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        var source=graph.RequireGlslTranslucentOutput(rgba);
+        return Material(graph,rgba) with{GlslTranslucentSource=source};
+    }
     /// <summary>Declare numerical GLSL output as linear color at the explicit Color-pass boundary.</summary>
     public static ShaderExpr<ShaderFloat4> Color(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat4> rgba)
     =>Color(graph,rgba,ColorOutputEncoding.SceneLinear);

@@ -390,12 +390,21 @@ public sealed partial class ShaderGraphBuilder
     public ShaderProgram BuildSurface(string entry,ShaderMaterialSurface surface,bool deviceMaterialAbi)
     {
         Mutable();RequireClosedConditionalConstruction();RequireClosedFoldConstruction();RequireComponentStage(ShaderStage.Fragment);Identifier(entry);ArgumentNullException.ThrowIfNull(surface);
-        RequireNumericScope("Surface");
+        var glslTranslucent=surface.GlslTranslucentSource;
+        RequireNumericScope("Surface",glslTranslucent is not null);
+        if(glslTranslucent is not null)
+        {
+            if(surface.Temporal is not null||MaterialShaderAuthoring.IsTemporalEntry(entry))
+                throw new RenderContractException("MATERIAL_TEMPORAL_SURFACE_ENTRY",MaterialShaderAuthoring.GlslTranslucentSupport);
+            if(MaterialShaderAuthoring.IsStraightAlphaEntry(entry)||MaterialShaderAuthoring.IsMaskedEntry(entry))
+                throw new RenderContractException("MATERIAL_GLSL_TRANSLUCENT_BLEND_REQUIRED",MaterialShaderAuthoring.GlslTranslucentSupport);
+            if(!MaterialShaderAuthoring.IsPremultipliedEntry(entry))entry=MaterialShaderAuthoring.PremultipliedEntryPoint(entry);
+        }
         if(displayColorOutput is not null)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MATERIAL_UNSUPPORTED");
         if(symbols.Contains(entry))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","The entry point conflicts with a parameter or native function.");
         var outputs=new ShaderSurfaceOutputs(Own(surface.BaseColor).Id,Own(surface.Metallic).Id,Own(surface.Roughness).Id,Own(surface.Emission).Id,Own(surface.Normal).Id,surface.LightingRadiance is {} lighting?Own(lighting).Id:null);
         if(surface.Temporal is {} temporal)outputs=outputs with{Temporal=new(Own(temporal.PreviousWorldPosition).Id,Own(temporal.Valid).Id,Own(temporal.Identity).Id,Own(temporal.Reactive).Id)};
-        var program=new ShaderProgram(entry,outputs.BaseColor,nodes.ToArray(),functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Fragment,resources.Values.ToArray(),outputs,usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,usesDeviceMaterialAbi:deviceMaterialAbi,graphFunctions:graphFunctions.Values.ToArray(),glslVaryings:glslVaryings.ToArray());
+        var program=new ShaderProgram(entry,outputs.BaseColor,nodes.ToArray(),functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Fragment,resources.Values.ToArray(),outputs,usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,usesDeviceMaterialAbi:deviceMaterialAbi,graphFunctions:graphFunctions.Values.ToArray(),glslVaryings:glslVaryings.ToArray(),numericChecks:NumericChecks,glslTranslucentSource:glslTranslucent);
         ShaderValidation.Program(program);frozen=true;return program;
     }
 

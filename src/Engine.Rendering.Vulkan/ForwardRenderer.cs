@@ -159,6 +159,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         _materialProgramLibrary=paths.MaterialPrograms;
         _defaultMaterialPackage=paths.MaterialPackage;
         if(pipelinePaths?.ColorPipeline?.Deferred is not null&&
+           (_defaultMaterialPackage?.Fragment.HasGlslTranslucentMaterial==true||_materialProgramLibrary?.Programs.Values.Any(p=>p.Fragment.HasGlslTranslucentMaterial)==true))
+            throw new RenderContractException("MATERIAL_GLSL_TRANSLUCENT_DEFERRED_UNSUPPORTED",MaterialShaderAuthoring.GlslTranslucentSupport);
+        if(pipelinePaths?.ColorPipeline?.Deferred is not null&&
            (_defaultMaterialPackage?.Vertex.HasGlslVertex==true||_materialProgramLibrary?.Programs.Values.Any(p=>p.Vertex.HasGlslVertex)==true))
             throw new RenderContractException("GBUFFER_VERTEX_UNSUPPORTED",ShaderGlslVaryings.ForwardSupport);
         if(paths.MaterialPackage is {} defaultMaterial&&MaterialShaderAuthoring.IsPremultiplied(defaultMaterial.Fragment))throw new RenderContractException("MATERIAL_PREMULTIPLIED_NAMED_PROGRAM_REQUIRED");

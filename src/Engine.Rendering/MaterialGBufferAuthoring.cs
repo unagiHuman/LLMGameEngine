@@ -11,7 +11,7 @@ public static partial class MaterialShaderAuthoring
     {
         ArgumentNullException.ThrowIfNull(fragment); ArgumentNullException.ThrowIfNull(vertex); ArgumentNullException.ThrowIfNull(layout);
         if(IsStraightAlpha(fragment))throw new RenderContractException("GBUFFER_STRAIGHT_ALPHA_SURFACE_UNSUPPORTED");
-        if(IsPremultiplied(fragment))throw new RenderContractException("GBUFFER_PREMULTIPLIED_SURFACE_UNSUPPORTED");
+        if(IsPremultiplied(fragment))throw new RenderContractException("GBUFFER_PREMULTIPLIED_SURFACE_UNSUPPORTED",fragment.HasGlslTranslucentMaterial?GlslTranslucentSupport:null);
         if (fragment.SurfaceOutputs is null) throw new RenderContractException("GBUFFER_SURFACE_REQUIRED");
         if (fragment.SurfaceOutputs.LightingRadiance is {} radiance) throw ShaderErrors.Fail("GBUFFER_LIGHTING_RECIPE_UNSUPPORTED",
             "Move the authored lighting recipe to an explicit lighting pass; the Surface producer cannot discard LightingRadiance.",

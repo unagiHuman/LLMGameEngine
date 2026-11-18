@@ -22,14 +22,36 @@ internal static class ShaderJson
     private static string WriteEncoding(ShaderProgram program) => program.ColorOutputEncoding==ColorOutputEncoding.SceneLinear?WriteCore(program):Json(writer=>{writer.WriteStartObject();writer.WriteNumber("schemaVersion",37);writer.WriteString("colorOutputEncoding","DisplaySrgb");writer.WritePropertyName("program");writer.WriteRawValue(WriteCore(program));writer.WriteEndObject();});
     internal static string Write(ShaderProgram program)
     {
+        if(!program.HasGlslTranslucentMaterial)return WriteVertexInterface(program);
+        var origin=program.GlslTranslucentSource!;
+        return Json(writer=>
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("schemaVersion",42);
+            writer.WriteString("numericChecks",program.NumericChecks.ToString());
+            writer.WritePropertyName("fragmentSource");Source(writer,origin);
+            writer.WriteStartArray("fragmentLines");
+            foreach(var node in program.NodeData)
+                if(node.Source.File==origin.File&&node.Source.Line>0)
+                {
+                    writer.WriteStartArray();writer.WriteNumberValue(node.Id);writer.WriteNumberValue(node.Source.Line);
+                    writer.WriteNumberValue(node.Source.Column);writer.WriteEndArray();
+                }
+            writer.WriteEndArray();
+            writer.WritePropertyName("program");writer.WriteRawValue(WriteVertexInterface(program));writer.WriteEndObject();
+        });
+    }
+
+    private static string WriteVertexInterface(ShaderProgram program)
+    {
         string inner=WriteLegacy(program);
         if(!program.HasMaterialVertexInterface)return inner;
         return Json(writer=>
         {
             writer.WriteStartObject();
-            writer.WriteNumber("schemaVersion",program.IrSchemaVersion);
+            writer.WriteNumber("schemaVersion",program.DisplacementBound.HasValue?41:40);
             writer.WriteString("stage",program.Stage.ToString().ToLowerInvariant());
-            writer.WriteString("numericChecks",program.NumericChecks.ToString());
+            writer.WriteString("numericChecks",program.HasGlslTranslucentMaterial?"PerNode":program.NumericChecks.ToString());
             writer.WriteBoolean("vertexUniforms",program.MarksVertexUniforms);
             writer.WritePropertyName("vertexSource");Source(writer,program.GlslVertexSource);
             if(program.DisplacementBound is {} bound)writer.WriteNumber("displacementBound",bound);
@@ -56,7 +78,7 @@ internal static class ShaderJson
 
     private static string WriteLegacy(ShaderProgram program)
     {
-        string core = program.NumericChecks==ShaderNumericChecks.FinalOutput&&!program.HasGlslVertex ? Json(writer => {writer.WriteStartObject();writer.WriteNumber("schemaVersion",38);writer.WriteString("numericChecks","FinalOutput");writer.WritePropertyName("program");writer.WriteRawValue(WriteBudget(program));writer.WriteEndObject();}) : WriteBudget(program);
+        string core = program.NumericChecks==ShaderNumericChecks.FinalOutput&&!program.HasGlslVertex&&!program.HasGlslTranslucentMaterial ? Json(writer => {writer.WriteStartObject();writer.WriteNumber("schemaVersion",38);writer.WriteString("numericChecks","FinalOutput");writer.WritePropertyName("program");writer.WriteRawValue(WriteBudget(program));writer.WriteEndObject();}) : WriteBudget(program);
         if (program.GraphFunctionData.Count == 0) return core;
         return Json(writer =>
         {
@@ -123,6 +145,29 @@ internal static class ShaderJson
         }
         writer.WriteEndArray(); writer.WriteEndObject();
     });
+    private static ShaderSourceSpan ReadGlslSpan(JsonElement source)
+    {
+        Keys(source,"file","line","column","symbol");
+        int line=source.GetProperty("line").GetInt32(),column=source.GetProperty("column").GetInt32();
+        if(line<1||column<1)throw ShaderErrors.Fail("SHADER_ASSET_JSON","A GLSL source position must be positive.");
+        return new(String(source,"file"),line,column,String(source,"symbol"));
+    }
+
+    private static void RestoreGlslLines(JsonElement lines,ShaderNode[] nodes,ShaderSourceSpan? origin)
+    {
+        Array(lines,0,origin is null?0:nodes.Length);
+        int previous=-1;
+        foreach(var line in lines.EnumerateArray())
+        {
+            Array(line,3,3);
+            int id=line[0].GetInt32(),row=line[1].GetInt32(),column=line[2].GetInt32();
+            if(id<=previous||id>=nodes.Length||row<1||column<1)
+                throw ShaderErrors.Fail("SHADER_ASSET_JSON","The GLSL source table requires ordered, unique node IDs and positive positions.");
+            nodes[id]=nodes[id] with{Source=new(origin!.File,row,column)};
+            previous=id;
+        }
+    }
+
     internal static ShaderProgram Read(string json) => ReadCore(json,ShaderCapacity.Standard,2097152);
     private static ShaderProgram ReadCore(string json,ShaderCapacity capacity,long inputBudgetBytes,bool deviceMaterialAbi=false,ShaderGraphFunction[]? graphFunctions=null)
     {
@@ -131,6 +176,21 @@ internal static class ShaderJson
             if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
             int schema=root.GetProperty("schemaVersion").GetInt32();
+            if(schema==42)
+            {
+                if(capacity!=ShaderCapacity.Standard||graphFunctions is not null)
+                    throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","The GLSL translucent material must be the outer shader schema.");
+                Keys(root,"schemaVersion","numericChecks","fragmentSource","fragmentLines","program");
+                var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes);
+                if(inner.HasGlslTranslucentMaterial||inner.NumericChecks!=ShaderNumericChecks.PerNode)
+                    throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Invalid GLSL translucent material envelope.");
+                var origin=ReadGlslSpan(root.GetProperty("fragmentSource"));
+                var restoredNodes=inner.NodeData.ToArray();
+                RestoreGlslLines(root.GetProperty("fragmentLines"),restoredNodes,origin);
+                var program=inner.WithGlslTranslucentMaterial(restoredNodes,origin,EnumValue<ShaderNumericChecks>(root,"numericChecks"));
+                ShaderValidation.Program(program);
+                return program;
+            }
             if(schema is 40 or 41)
             {
                 if(capacity!=ShaderCapacity.Standard||graphFunctions is not null)
@@ -138,29 +198,12 @@ internal static class ShaderJson
                 string[] keys=["schemaVersion","stage","numericChecks","vertexUniforms","vertexSource","vertexLines","varyings","program"];
                 Keys(root,schema==41?[..keys,"displacementBound"]:keys);
                 var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes);
-                if(inner.HasMaterialVertexInterface||String(root,"stage")!=inner.Stage.ToString().ToLowerInvariant()||inner.NumericChecks!=ShaderNumericChecks.PerNode)
+                if(inner.HasGlslTranslucentMaterial||inner.HasMaterialVertexInterface||String(root,"stage")!=inner.Stage.ToString().ToLowerInvariant()||inner.NumericChecks!=ShaderNumericChecks.PerNode)
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Invalid material vertex interface envelope.");
-                static ShaderSourceSpan ReadSpan(JsonElement s)
-                {
-                    Keys(s,"file","line","column","symbol");
-                    int line=s.GetProperty("line").GetInt32(),column=s.GetProperty("column").GetInt32();
-                    if(line<1||column<1)throw ShaderErrors.Fail("SHADER_ASSET_JSON","A GLSL source position must be positive.");
-                    return new(String(s,"file"),line,column,String(s,"symbol"));
-                }
                 var vertexSource=root.GetProperty("vertexSource");
-                var origin=vertexSource.ValueKind==JsonValueKind.Null?null:ReadSpan(vertexSource);
+                var origin=vertexSource.ValueKind==JsonValueKind.Null?null:ReadGlslSpan(vertexSource);
                 var restoredNodes=inner.NodeData.ToArray();
-                var lines=root.GetProperty("vertexLines");Array(lines,0,origin is null?0:restoredNodes.Length);
-                int previous=-1;
-                foreach(var line in lines.EnumerateArray())
-                {
-                    Array(line,3,3);
-                    int id=line[0].GetInt32(),row=line[1].GetInt32(),col=line[2].GetInt32();
-                    if(id<=previous||id>=restoredNodes.Length||row<1||col<1)
-                        throw ShaderErrors.Fail("SHADER_ASSET_JSON","The vertex source table must contain ordered, unique node IDs and positive positions.");
-                    restoredNodes[id]=restoredNodes[id] with{Source=new(origin!.File,row,col)};
-                    previous=id;
-                }
+                RestoreGlslLines(root.GetProperty("vertexLines"),restoredNodes,origin);
                 var array=root.GetProperty("varyings");Array(array,0,int.MaxValue);
                 var varyings=new List<ShaderGlslVarying>();
                 foreach(var value in array.EnumerateArray())
@@ -168,7 +211,7 @@ internal static class ShaderJson
                     Keys(value,"name","type","nodeId","source");
                     var id=value.GetProperty("nodeId");
                     varyings.Add(new(String(value,"name"),EnumValue<ShaderValueType>(value,"type"),
-                        id.ValueKind==JsonValueKind.Null?null:id.GetInt32(),ReadSpan(value.GetProperty("source"))));
+                        id.ValueKind==JsonValueKind.Null?null:id.GetInt32(),ReadGlslSpan(value.GetProperty("source"))));
                 }
                 var program=inner.WithMaterialVertexInterface(restoredNodes,origin,varyings.ToArray(),root.GetProperty("vertexUniforms").GetBoolean(),
                     EnumValue<ShaderNumericChecks>(root,"numericChecks"),schema==41?root.GetProperty("displacementBound").GetSingle():null);

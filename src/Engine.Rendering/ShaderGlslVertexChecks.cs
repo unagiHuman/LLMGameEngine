@@ -18,8 +18,9 @@ internal static class ShaderGlslVertexChecks
 
     internal static ShaderSourceSpan? Source(ShaderProgram vertex,uint site,out int? nodeId)
     {
+        var origin=vertex.GlslVertexSource??vertex.GlslTranslucentSource;
         nodeId=null;
-        if(site==0)return vertex.GlslVertexSource;
+        if(site==0)return origin;
         int id=(int)site-1;
         if(id<vertex.NodeData.Length)
         {
@@ -35,7 +36,7 @@ internal static class ShaderGlslVertexChecks
         return null;
 
         ShaderSourceSpan? GlslSource(ShaderSourceSpan source)
-            =>source.File==vertex.GlslVertexSource?.File&&source.Line>0?source:vertex.GlslVertexSource;
+            =>source.File==origin?.File&&source.Line>0?source:origin;
     }
 
     internal static void EmitHelpers(List<string> source,ShaderProgram vertex)
@@ -77,12 +78,12 @@ internal static class ShaderGlslVertexChecks
             """));
     }
 
-    internal static string CheckedExpression(ShaderNode node,string expression,int site)
+    internal static string CheckedExpression(ShaderNode node,string expression,int site,string prefix="_engineVertex")
         =>node.Operation switch
         {
-            ShaderOperation.Divide=>FormattableString.Invariant($"_engineVertexDivide(_engineN{node.Arguments[0]},_engineN{node.Arguments[1]},{site}u)"),
-            ShaderOperation.Sqrt or ShaderOperation.Log=>FormattableString.Invariant($"_engineVertex{node.Operation}(_engineN{node.Arguments[0]},{site}u)"),
-            _=>FormattableString.Invariant($"_engineVertexChecked({expression},{site}u)")
+            ShaderOperation.Divide=>FormattableString.Invariant($"{prefix}Divide(_engineN{node.Arguments[0]},_engineN{node.Arguments[1]},{site}u)"),
+            ShaderOperation.Sqrt or ShaderOperation.Log=>FormattableString.Invariant($"{prefix}{node.Operation}(_engineN{node.Arguments[0]},{site}u)"),
+            _=>FormattableString.Invariant($"{prefix}Checked({expression},{site}u)")
         };
 
     internal static HashSet<int> DiscardedNodes(ShaderProgram program,HashSet<string>? usedVaryings)

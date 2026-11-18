@@ -85,10 +85,15 @@ public sealed unsafe partial class ForwardRenderer
             if(material.Blend!=ForwardMaterialBlend.Opaque)
             {
                 var explicitBinding=material.ProgramBinding??_materialProgramLibrary?.Resolve(material);
-                bool glslVertex=explicitBinding is null?_defaultMaterialPackage?.Vertex.HasGlslVertex==true:
-                    _materialProgramLibrary?.UsesGlslVertex(explicitBinding.ProgramId)==true;
-                if(glslVertex)throw new RenderContractException(RenderSceneTransparency.IsSorted(material.Blend)
-                    ?"MATERIAL_STRAIGHT_ALPHA_IDENTITY_VERTEX_REQUIRED":"MATERIAL_GLSL_VERTEX_OPAQUE_REQUIRED",ShaderGlslVaryings.ForwardSupport);
+                var package=explicitBinding is null?_defaultMaterialPackage:_materialProgramLibrary?.FindPackage(explicitBinding.ProgramId);
+                bool translucentForward=material.Blend==ForwardMaterialBlend.Premultiplied&&!IsDeferred&&
+                    package?.Fragment.HasGlslTranslucentMaterial==true;
+                if(package?.Vertex.HasGlslVertex==true&&!translucentForward)
+                    throw new RenderContractException(RenderSceneTransparency.IsSorted(material.Blend)
+                        ?"MATERIAL_STRAIGHT_ALPHA_IDENTITY_VERTEX_REQUIRED":"MATERIAL_GLSL_VERTEX_OPAQUE_REQUIRED",
+                        ShaderGlslVaryings.ForwardSupport+" "+MaterialShaderAuthoring.GlslTranslucentSupport);
+                if(package?.Fragment.HasGlslTranslucentMaterial==true&&!translucentForward)
+                    throw new RenderContractException("MATERIAL_PREMULTIPLIED_PROGRAM_BLEND_REQUIRED",MaterialShaderAuthoring.GlslTranslucentSupport);
             }
             if(RenderSceneTransparency.IsSorted(material.Blend))
             {
@@ -105,7 +110,8 @@ public sealed unsafe partial class ForwardRenderer
             bool premultiplied=authored is not null&&MaterialShaderAuthoring.IsPremultiplied(authored);
             if(material.AuthorOrderedPremultiplied&&authored is not null&&MaterialShaderAuthoring.IsTemporal(authored))
                 throw new RenderContractException("MATERIAL_PREMULTIPLIED_AUTHOR_ORDERED_TEMPORAL_UNSUPPORTED");
-            if(premultiplied!=(material.Blend==ForwardMaterialBlend.Premultiplied))throw new RenderContractException("MATERIAL_PREMULTIPLIED_PROGRAM_BLEND_REQUIRED");
+            if(premultiplied!=(material.Blend==ForwardMaterialBlend.Premultiplied))throw new RenderContractException("MATERIAL_PREMULTIPLIED_PROGRAM_BLEND_REQUIRED",
+                authored?.HasGlslTranslucentMaterial==true?MaterialShaderAuthoring.GlslTranslucentSupport:null);
             if(material.Blend==ForwardMaterialBlend.Premultiplied)
             {
                 if(IsDeferred&&!UsesPremultipliedLayer)throw new RenderContractException("MATERIAL_PREMULTIPLIED_DEFERRED_UNSUPPORTED");

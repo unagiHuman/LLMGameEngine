@@ -14,6 +14,16 @@ public sealed partial class ShaderGraphBuilder
     internal bool RenderBuilderOrigin { get; set; }
     internal bool GBufferBuilderOrigin { get; set; }
     private readonly HashSet<int> glslOutputs = [];
+    private readonly Dictionary<int,ShaderSourceSpan> glslTranslucentOutputs = [];
+    internal void NoteGlslTranslucentOutput(ShaderExpr<ShaderFloat4> output,string module)
+    {
+        var source=Own(output).Source;
+        glslTranslucentOutputs[output.NodeId]=source.File==module&&source.Line>0?source:new(module,1,1);
+    }
+    internal ShaderSourceSpan RequireGlslTranslucentOutput(ShaderExpr<ShaderFloat4> output)
+        =>glslTranslucentOutputs.TryGetValue(Own(output).Id,out var source)?source:
+            throw new RenderContractException("MATERIAL_GLSL_TRANSLUCENT_OUTPUT_REQUIRED",
+                "Compile straight RGBA with CompileTranslucentMaterial before calling GlslOutputs.TranslucentMaterial.");
     internal void NoteGlslOutput(ShaderExpr<ShaderFloat4> output) => glslOutputs.Add(output.NodeId);
     internal void NoteGlslColorOutput(ShaderExpr<ShaderFloat4> input, ShaderExpr<ShaderFloat4> output) { if(glslOutputs.Contains(input.NodeId)) glslOutputs.Add(output.NodeId); }
     private void RequireNumericScope(string output, bool allowed = false)

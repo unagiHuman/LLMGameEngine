@@ -10,7 +10,8 @@ public static partial class MaterialShaderAuthoring
     /// The marker stays in owned IR without changing its schema or existing Surface outputs.</summary>
     public static string MaskedEntryPoint(string entry)
     {if(!ShaderTypes.Identifier(entry))throw new RenderContractException("MATERIAL_MASKED_ENTRY");return MaskedPrefix+entry;}
-    public static bool IsMasked(ShaderProgram program)=>program.SurfaceOutputs is not null&&program.EntryPoint.StartsWith(MaskedPrefix,StringComparison.Ordinal);
+    internal static bool IsMaskedEntry(string entry)=>entry.StartsWith(MaskedPrefix,StringComparison.Ordinal);
+    public static bool IsMasked(ShaderProgram program)=>program.SurfaceOutputs is not null&&IsMaskedEntry(program.EntryPoint);
     public static bool CastsMaskedShadow(ShaderProgram program)=>IsMasked(program)&&program.EntryPoint.StartsWith(MaskedPrefix+"shadowCaster_",StringComparison.Ordinal);
     public static string MaskedShadowEntryPoint(string entry)=>MaskedEntryPoint("shadowCaster_"+entry);
 
