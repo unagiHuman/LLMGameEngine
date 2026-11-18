@@ -10,7 +10,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MeshStandardMaterial.emissive` | `ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface` | 発光を線形 RGB の型付き surface 入力として宣言する。 | [C#](#example-3) |
 | `MeshStandardMaterial.map` | `RenderSceneBuilder.CreateTexture / SetMaterialTexture` | base texture は sRGB と所有 handle を明示する。 | [C#](#example-4) |
 | `MeshStandardMaterial.normalMap` | `MaterialNormalMapping.Decode / ToWorld` | Data texture を接線空間から world normal へ変換。tangent Y は正。 | [C#](#example-5) |
-| `transparent / opacity` | `RenderSceneBuilder.AddTransparentMaterial` | straight alpha の明示経路。opaque と自動で切り替わらない。 | [C#](#example-6) |
+| `transparent / opacity` | `RenderSceneBuilder.AddTransparentMaterial / GlslOutputs.TranslucentMaterial` | straight alpha は明示選択。GLSL は straight の gl_FragColor を Forward で premultiplied 合成し、作者順で描く。depth 書込みなし。 | [C#](#example-6) |
 | `side` | `RenderSceneBuilder` | glTF の side 情報は保持。描画側の材質別切替は未対応。 | [C#](#example-7) |
 | `MeshBasicMaterial` | `ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface` | 反射ゼロの base と線形 emission で unlit を近似。 | [C#](#example-8) |
 | **Light and shadow** | | | |

@@ -82,12 +82,13 @@
     {
       "category": "Material",
       "name": "transparent / opacity",
-      "engine": "RenderSceneBuilder.AddTransparentMaterial",
-      "difference": "straight alpha の明示経路。opaque と自動で切り替わらない。",
+      "engine": "RenderSceneBuilder.AddTransparentMaterial / GlslOutputs.TranslucentMaterial",
+      "difference": "straight alpha は明示選択。GLSL は straight の gl_FragColor を Forward で premultiplied 合成し、作者順で描く。depth 書込みなし。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar scene = new RenderSceneBuilder();\nscene.AddTransparentMaterial(\"glass\", new Vector4(0.4f, 0.6f, 0.8f, 0.5f));",
       "refs": [
         "T:Engine.Rendering.RenderSceneBuilder",
-        "M:Engine.Rendering.RenderSceneBuilder.AddTransparentMaterial(System.String,System.Numerics.Vector4,System.Boolean,System.Single,System.Single,System.String,System.String)"
+        "M:Engine.Rendering.RenderSceneBuilder.AddTransparentMaterial(System.String,System.Numerics.Vector4,System.Boolean,System.Single,System.Single,System.String,System.String)",
+        "M:Engine.Rendering.GlslOutputs.TranslucentMaterial(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4})"
       ],
       "noEquivalent": false
     },

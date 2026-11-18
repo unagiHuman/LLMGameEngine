@@ -11,11 +11,6 @@ internal static class ShaderGlslTranslucentChecks
     internal static string VertexColor(ShaderProgram vertex)
         =>FormattableString.Invariant($"float4(asfloat(0x7fc00000u),-{Signature(vertex)+VertexTag+1}.0,-(float(asuint(_engineVertexInvalidColor(i._engineVertexStatus).w)&0x3fffffu)+1.0),1.0)");
 
-    internal static void EmitHelpers(List<string> source,ShaderProgram fragment)
-    {
-        var vertexHelpers=new List<string>();
-        ShaderGlslVertexChecks.EmitHelpers(vertexHelpers,fragment);
-        foreach(string line in vertexHelpers.TakeWhile(line=>!line.StartsWith("uint _engineVertexFaultChecksum",StringComparison.Ordinal)))
-            source.Add(line.Replace("_engineVertex","_engineTranslucent",StringComparison.Ordinal));
-    }
+    internal static void EmitHelpers(List<string> source,ShaderProgram program)
+        =>ShaderGlslVertexChecks.EmitFiniteHelpers(source,program,"_engineTranslucent");
 }

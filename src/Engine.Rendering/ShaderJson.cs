@@ -28,6 +28,8 @@ internal static class ShaderJson
         {
             writer.WriteStartObject();
             writer.WriteNumber("schemaVersion",42);
+            // Prior readers inspect stage before reporting an unsupported schema.
+            writer.WriteString("stage","fragment");
             writer.WriteString("numericChecks",program.NumericChecks.ToString());
             writer.WritePropertyName("fragmentSource");Source(writer,origin);
             writer.WriteStartArray("fragmentLines");
@@ -180,9 +182,9 @@ internal static class ShaderJson
             {
                 if(capacity!=ShaderCapacity.Standard||graphFunctions is not null)
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","The GLSL translucent material must be the outer shader schema.");
-                Keys(root,"schemaVersion","numericChecks","fragmentSource","fragmentLines","program");
+                Keys(root,"schemaVersion","stage","numericChecks","fragmentSource","fragmentLines","program");
                 var inner=ReadCore(root.GetProperty("program").GetRawText(),capacity,inputBudgetBytes);
-                if(inner.HasGlslTranslucentMaterial||inner.NumericChecks!=ShaderNumericChecks.PerNode)
+                if(String(root,"stage")!="fragment"||inner.Stage!=ShaderStage.Fragment||inner.HasGlslTranslucentMaterial||inner.NumericChecks!=ShaderNumericChecks.PerNode)
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Invalid GLSL translucent material envelope.");
                 var origin=ReadGlslSpan(root.GetProperty("fragmentSource"));
                 var restoredNodes=inner.NodeData.ToArray();
