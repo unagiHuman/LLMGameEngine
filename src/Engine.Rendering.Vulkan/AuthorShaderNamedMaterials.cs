@@ -1,0 +1,146 @@
+using System.Numerics;
+using Engine.Rendering;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed partial class AuthorShaderComposition
+{
+    private sealed class NamedMaterial(MaterialShaderPackage package, MaterialProgramBinding binding)
+    {
+        internal readonly bool Translucent = MaterialShaderAuthoring.IsPremultiplied(package.Fragment);
+        internal readonly Dictionary<string, float[]> Values = new(binding.Uniforms, StringComparer.Ordinal);
+        internal MaterialProgramBinding Binding = binding;
+        internal bool Changed;
+    }
+
+    private readonly Dictionary<string, NamedMaterial> namedMaterials = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, NamedMaterial> namedAssignments = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Program, string Uniform), UniformUpdate> namedUniforms = [];
+
+    private static void RequireNamedMaterialForm(ForwardShaderPaths original, MaterialShaderPackage? material)
+    {
+        if (material is not null || original.MaterialPrograms is not null)
+            throw new RenderContractException("AUTHOR_MATERIAL_FORM_CONFLICT",
+                "Declare either the single skeleton material or named author material programs. Supply the standard Forward material as the default for unmatched IDs.");
+        if (original.MaterialPackage is null)
+            throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_REQUIRED");
+    }
+
+    private static MaterialProgramLibrary BuildNamedMaterials(IReadOnlyList<AuthorMaterialProgram> declarations, ColorPipelinePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(declarations);
+        if (declarations.Count < 1 || declarations.Count > MaterialProgramLibrary.MaximumPrograms)
+            throw new RenderContractException("MATERIAL_PROGRAM_CAPACITY");
+
+        var packages = new Dictionary<string, MaterialShaderPackage>(StringComparer.Ordinal);
+        var defaults = new Dictionary<string, MaterialProgramBinding>(StringComparer.Ordinal);
+        foreach (var declaration in declarations)
+        {
+            ArgumentNullException.ThrowIfNull(declaration);
+            var package = declaration.Package;
+            ArgumentNullException.ThrowIfNull(package);
+            _ = new MaterialProgramBinding(declaration.Id);
+            if (!packages.TryAdd(declaration.Id, package))
+                throw new RenderContractException("AUTHOR_MATERIAL_PROGRAM_DUPLICATE", $"Program '{declaration.Id}' is declared more than once.");
+
+            var parameters = MaterialShaderAuthoring.UserUniforms(package.Fragment, package.Vertex);
+            var values = parameters.ToDictionary(p => p.Name, p => new float[ShaderTypes.Components(p.Type)], StringComparer.Ordinal);
+            if (declaration.InitialUniforms is { } initial)
+                foreach (var (name, value) in initial)
+                {
+                    if (!values.ContainsKey(name))
+                        throw new RenderContractException("AUTHOR_MATERIAL_INITIAL_UNIFORM", $"Program '{declaration.Id}' has no author uniform '{name}'.");
+                    values[name] = value;
+                }
+
+            var binding = new MaterialProgramBinding(declaration.Id, values, null, null, null, null, FieldsFor(plan, declaration.Id));
+            Claim(declaration.Id, binding);
+            foreach (var id in declaration.MaterialIds ?? [])
+                if (id != declaration.Id) Claim(id, binding);
+        }
+        return new MaterialProgramLibrary(packages, defaults, null, null, isAuthorComposition: true);
+
+        void Claim(string id, MaterialProgramBinding binding)
+        {
+            if (string.IsNullOrWhiteSpace(id) || id.Length > 128)
+                throw new RenderContractException("MATERIAL_PROGRAM_MATERIAL_ID");
+            if (defaults.TryAdd(id, binding)) return;
+            string previous = defaults[id].ProgramId;
+            if (previous != binding.ProgramId)
+                throw new RenderContractException("AUTHOR_MATERIAL_ID_CONFLICT",
+                    $"Material '{id}' is claimed by programs '{previous}' and '{binding.ProgramId}'.");
+        }
+    }
+
+    private static Dictionary<string, RenderMaterialFieldBinding> FieldsFor(ColorPipelinePlan plan, string programId)
+        => plan.MaterialInputs.Where(field => field.ProgramId == programId).ToDictionary(
+            field => field.SampleName, field => new RenderMaterialFieldBinding(field.ResourceId, field.Width, field.Height, field.Filter, field.Address)
+            { LayerRows = field.LayerRows, SliceHeight = field.SliceHeight }, StringComparer.Ordinal);
+
+    private static void ValidateNamedMaterialFields(ColorPipelinePlan plan, MaterialProgramLibrary library)
+    {
+        if (plan.MaterialInputs.Count > 32)
+            throw new RenderContractException("MATERIAL_FIELD_CAPACITY", ColorPipelineBuilder.FieldCapacityHint);
+        var defaults = library.Defaults;
+        foreach (var field in plan.MaterialInputs)
+            if (!defaults.TryGetValue(field.ProgramId, out var binding) || binding.ProgramId != field.ProgramId)
+                throw new RenderContractException("AUTHOR_MATERIAL_FIELD_PROGRAM", $"Field '{field.SampleName}' names undeclared program '{field.ProgramId}'.");
+        foreach (var id in library.Programs.Keys)
+        {
+            var expected = FieldsFor(plan, id);
+            var actual = defaults[id].Fields;
+            if (expected.Count != actual.Count || expected.Any(field => !actual.TryGetValue(field.Key, out var value) || value != field.Value))
+                throw new RenderContractException("MATERIAL_FIELD_BINDING", $"Saved fields for program '{id}' must match the color plan.");
+        }
+    }
+
+    private void InitializeNamedMaterialValues(MaterialProgramLibrary library)
+    {
+        var defaults = library.Defaults;
+        foreach (var (id, package) in library.Programs)
+        {
+            var state = new NamedMaterial(package, defaults[id]);
+            namedMaterials.Add(id, state);
+            foreach (var uniform in MaterialShaderAuthoring.UserUniforms(package.Fragment, package.Vertex))
+                namedUniforms.Add((id, uniform.Name), new UniformUpdate(uniform, null, state));
+        }
+        foreach (var (id, binding) in defaults)
+            namedAssignments.Add(id, namedMaterials[binding.ProgramId]);
+    }
+
+    /// <summary>Queue a typed value shared by all scene materials assigned to the specified author program.</summary>
+    public void QueueMaterialShaderValue(string program, string name, ShaderValueType type, Vector4 value)
+    {
+        if (program is null || !namedMaterials.ContainsKey(program))
+            throw new RenderContractException("AUTHOR_MATERIAL_PROGRAM_UNKNOWN", $"No named author material program '{program}'.");
+        QueueUniform(name is null ? null : namedUniforms.GetValueOrDefault((program, name)), program, name, type, value);
+    }
+
+    private ForwardFrameInput BindNamedMaterials(ForwardFrameInput frame)
+    {
+        ForwardMaterial[]? bound = null;
+        var source = frame.Scene.Materials;
+        for (int i = 0; i < source.Length; i++)
+        {
+            var material = source[i];
+            if (!namedAssignments.TryGetValue(material.Id, out var state))
+            {
+                if (material.ProgramBinding is not null) throw AssignmentConflict(material, null);
+                continue;
+            }
+            if (material.ProgramBinding is { } existing && existing.ProgramId != state.Binding.ProgramId)
+                throw AssignmentConflict(material, state.Binding.ProgramId);
+            var blend = state.Translucent ? ForwardMaterialBlend.Premultiplied : ForwardMaterialBlend.Opaque;
+            if (material.Blend != ForwardMaterialBlend.Opaque && material.Blend != blend)
+                throw new RenderContractException("AUTHOR_MATERIAL_BLEND_CONFLICT",
+                    $"Material '{material.Id}' uses {material.Blend}, but program '{state.Binding.ProgramId}' requires {blend}.");
+            bound ??= source.ToArray();
+            bound[i] = material with { Blend = blend, AuthorOrderedPremultiplied = state.Translucent, ProgramBinding = state.Binding };
+        }
+        return bound is null ? frame : frame with { Scene = frame.Scene with { Materials = bound } };
+
+        static RenderContractException AssignmentConflict(ForwardMaterial material, string? program)
+            => new("AUTHOR_MATERIAL_SCENE_BINDING",
+                $"Material '{material.Id}' has a manual binding. Use the named declaration to assign it to {program ?? "a program"}.");
+    }
+}

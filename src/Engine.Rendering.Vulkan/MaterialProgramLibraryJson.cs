@@ -6,6 +6,7 @@ namespace Engine.Rendering.Vulkan;
 /// <summary>Authoring import or owned-reference serialization for the same public Material Program library.</summary>
 public static class MaterialProgramLibraryJson
 {
+    private const int AuthorCompositionVersion = 9;
     public static MaterialProgramLibrary Load(string path)
     {
         path=Path.GetFullPath(path);var info=new FileInfo(path);if(!info.Exists||info.Length is <=0 or >1048576)throw new RenderContractException("MATERIAL_LIBRARY_SIZE");
@@ -16,7 +17,7 @@ public static class MaterialProgramLibraryJson
         ArgumentNullException.ThrowIfNull(budget);path=Path.GetFullPath(path);budget.ValidateInput(new FileInfo(path).Length);
         return Read(File.ReadAllBytes(path),Path.GetDirectoryName(path)!,budget:budget);
     }
-    internal static MaterialProgramLibrary Read(byte[] bytes,string baseDirectory,Func<string,MaterialShaderPackage>? programResolver=null,Func<string,Texture2DAsset>? textureResolver=null,Func<string,TextureCubeAsset>? cubeResolver=null,RenderBudgetPolicy? budget=null,bool extended=false,bool materialAbi=false)
+    internal static MaterialProgramLibrary Read(byte[] bytes,string baseDirectory,Func<string,MaterialShaderPackage>? programResolver=null,Func<string,Texture2DAsset>? textureResolver=null,Func<string,TextureCubeAsset>? cubeResolver=null,RenderBudgetPolicy? budget=null,bool extended=false,bool materialAbi=false,bool authorComposition=false)
     {
         programResolver??=p=>MaterialShaderPackage.Load(Path.GetFullPath(p,baseDirectory));textureResolver??=p=>{var info=new FileInfo(Path.GetFullPath(p,baseDirectory));if(!info.Exists||info.Length is <=0 or >1048576)throw new RenderContractException("MATERIAL_TEXTURE_SIZE");return ForwardTexturePayload.Decode(File.ReadAllBytes(info.FullName));};
         cubeResolver??=p=>{var info=new FileInfo(Path.GetFullPath(p,baseDirectory));if(!info.Exists||info.Length is <=0 or >CubePayload.MaximumBytes)throw new RenderContractException("MATERIAL_CUBE_SIZE");return CubePayload.Decode(File.ReadAllBytes(info.FullName));};
@@ -24,7 +25,13 @@ public static class MaterialProgramLibraryJson
         {
             budget?.ValidateInput(bytes.Length);
             using var doc=JsonDocument.Parse(bytes,new(){MaxDepth=14});var root=doc.RootElement;int version=root.GetProperty("schemaVersion").GetInt32();
-            if(version is 7 or 8)
+            if (version == AuthorCompositionVersion && !extended && !authorComposition)
+            {
+                Keys(root, "schemaVersion", "library");
+                return Read(Encoding.UTF8.GetBytes(root.GetProperty("library").GetRawText()), baseDirectory,
+                    programResolver, textureResolver, cubeResolver, authorComposition: true);
+            }
+            if((version is 7 or 8) && !authorComposition)
             {
                 if(budget is null)throw new RenderContractException("MATERIAL_LIBRARY_BUDGET_REQUIRED");Keys(root,"schemaVersion","capability","budget","library");
                 if(root.GetProperty("capability").GetString()!=(version==8?MaterialShaderAuthoring.DeviceMaterialCapability:RenderSceneBudget.Capability))throw new RenderContractException("MATERIAL_LIBRARY_VERSION");
@@ -62,12 +69,29 @@ public static class MaterialProgramLibraryJson
                 }}
                 defaults.Add(assignment.Name,new(value.GetProperty("program").GetString()!,uniforms,textures,hasLighting?RenderLighting.ParseJson(lightingValue.GetRawText(),bindingBudget):null,cubes,bindings,fields,bindingBudget));
             }
-            return new(programs,defaults,shadows,budget);
+            return new(programs,defaults,shadows,budget,authorComposition);
         }catch(Exception e)when(e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException){throw new RenderContractException("MATERIAL_LIBRARY_SCHEMA");}
     }
     public static string Write(MaterialProgramLibrary library)=>Write(library,p=>p.PackagePath,_=>throw new RenderContractException("MATERIAL_TEXTURE_EXPORT_REQUIRED"));
     public static string Write(MaterialProgramLibrary library,Func<MaterialShaderPackage,string> programReference,Func<Texture2DAsset,string> textureReference,Func<TextureCubeAsset,string>? cubeReference=null)
-        =>library.DeviceBudget is{} policy?RenderLibraryBudgetJson(library,policy,programReference,textureReference,cubeReference):WriteCore(library,programReference,textureReference,cubeReference);
+    {
+        if (library.IsAuthorComposition)
+        {
+            using var stream = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(stream))
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("schemaVersion", AuthorCompositionVersion);
+                writer.WritePropertyName("library");
+                writer.WriteRawValue(WriteCore(library, programReference, textureReference, cubeReference));
+                writer.WriteEndObject();
+            }
+            return Encoding.UTF8.GetString(stream.ToArray());
+        }
+        return library.DeviceBudget is {} policy
+            ? RenderLibraryBudgetJson(library,policy,programReference,textureReference,cubeReference)
+            : WriteCore(library,programReference,textureReference,cubeReference);
+    }
     private static string RenderLibraryBudgetJson(MaterialProgramLibrary library,RenderBudgetPolicy policy,Func<MaterialShaderPackage,string> programs,Func<Texture2DAsset,string> textures,Func<TextureCubeAsset,string>? cubes)
     {
         using var stream=new MemoryStream();using(var writer=new Utf8JsonWriter(stream)){writer.WriteStartObject();bool materialAbi=library.Programs.Count>8||library.Programs.Values.Any(p=>MaterialShaderAuthoring.UsesDeviceAbi(p.Fragment));writer.WriteNumber("schemaVersion",materialAbi?8:7);writer.WriteString("capability",materialAbi?MaterialShaderAuthoring.DeviceMaterialCapability:RenderSceneBudget.Capability);writer.WritePropertyName("budget");policy.WriteTo(writer);writer.WritePropertyName("library");writer.WriteRawValue(WriteCore(library,programs,textures,cubes));writer.WriteEndObject();}

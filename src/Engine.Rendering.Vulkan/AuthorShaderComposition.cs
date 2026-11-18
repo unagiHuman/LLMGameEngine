@@ -70,12 +70,49 @@ public sealed partial class AuthorShaderComposition
     /// <summary>Attach the same owned target declarations in Live and in a cooked product.</summary>
     public static AuthorShaderComposition CreateCooked(string shaders, ForwardShaderPaths original, MaterialShaderPackage material,
         PostShaderPackage post, ColorPipelinePlan plan)
+        => CreateCore(shaders, original, material, post, plan);
+
+    /// <summary>Build the standard Forward and post composition with named author material programs.</summary>
+    public static AuthorShaderComposition Create(string shaders, ForwardShaderPaths original, MaterialShaderPackage? material,
+        PostShaderPackage post, IReadOnlyDictionary<string, RenderDataTextureSource>? dataTextures,
+        Action<ColorPipelineBuilder>? configureTargets, IReadOnlyList<AuthorMaterialProgram> materialPrograms)
+    {
+        RequireNamedMaterialForm(original, material);
+        return CreateCooked(shaders, original, material, post, BuildPlan(post, dataTextures, configureTargets), materialPrograms);
+    }
+
+    /// <summary>Attach cooked named author materials and a cooked color plan.</summary>
+    public static AuthorShaderComposition CreateCooked(string shaders, ForwardShaderPaths original, MaterialShaderPackage? material,
+        PostShaderPackage post, ColorPipelinePlan plan, IReadOnlyList<AuthorMaterialProgram> materialPrograms)
+    {
+        RequireNamedMaterialForm(original, material);
+        return RestoreNamedMaterials(shaders, original, post, plan, BuildNamedMaterials(materialPrograms, plan));
+    }
+
+    /// <summary>Restore a saved named author material library and color plan.</summary>
+    public static AuthorShaderComposition RestoreNamedMaterials(string shaders, ForwardShaderPaths original,
+        PostShaderPackage post, ColorPipelinePlan plan, MaterialProgramLibrary materialPrograms)
+    {
+        RequireNamedMaterialForm(original, null);
+        ArgumentNullException.ThrowIfNull(materialPrograms);
+        if (!materialPrograms.IsAuthorComposition)
+            throw new RenderContractException("AUTHOR_MATERIAL_LIBRARY_REQUIRED", "Restore a library saved by a named author material composition.");
+        ValidateNamedMaterialFields(plan, materialPrograms);
+        return CreateCore(shaders, original with
+        {
+            Fragment = Path.Combine(shaders, "hdr.frag.spv"),
+            MaterialPrograms = materialPrograms
+        }, null, post, plan);
+    }
+
+    private static AuthorShaderComposition CreateCore(string shaders, ForwardShaderPaths forward, MaterialShaderPackage? material,
+        PostShaderPackage post, ColorPipelinePlan plan)
     {
         string passId = plan.Passes.Single(p => p.Shader?.Manifest.CacheKey == post.Manifest.CacheKey && p.Kind == "shader").Id;
         bool usesTime = post.Program.Parameters.Any(p => p.Kind == "uniform" && p.Name == "glslTime" && p.Type == ShaderValueType.Float);
         bool usesResolution = post.Program.Parameters.Any(p => p.Kind == "uniform" && p.Name == "glslResolution" && p.Type == ShaderValueType.Float2);
         var composition = new AuthorShaderComposition(Path.Combine(shaders, "finite-validation.comp.spv"),
-            MaterialPaths(shaders, original, material, plan),
+            material is null ? forward : MaterialPaths(shaders, forward, material, plan),
             new(Path.Combine(shaders, "effects.comp.spv")) { ColorPipeline = plan }, passId, usesTime, usesResolution,
             post.Program.NumericChecks == ShaderNumericChecks.PerNode);
         composition.InitializeFrameValues(plan, material);
