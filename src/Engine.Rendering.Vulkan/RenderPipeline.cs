@@ -171,7 +171,23 @@ public sealed unsafe partial class ForwardRenderer
             var sourceGraph=MergeDeferredGraph(sourceGraphs.Select(AddGeometrySourceGraphInputs).ToArray());
             _=MergeDeferredGraph(sourceGraph,_pipelineGraph);_=MergeDeferredGraph(sourceGraph,_pipelineGpuGraph);
         }
-        if(_timestampBits>0){var qp=new QueryPoolCreateInfo{SType=StructureType.QueryPoolCreateInfo,QueryType=QueryType.Timestamp,QueryCount=checked((uint)(_pipelineDiagnosticGraph.Passes.Length+SceneReadExtraPasses)*2)};Check(_vk.CreateQueryPool(_device,in qp,null,out _pipelineQueries),"CreatePipelineQueries");Created();}
+        if (_timestampBits > 0)
+        {
+            uint queryCount = checked((uint)(_pipelineDiagnosticGraph.Passes.Length + SceneReadExtraPasses) * 2);
+            if (_gpuProfileEnabled && _dataTextures.Length != 0)
+            {
+                _dataTextureUploadQuery = queryCount;
+                queryCount = checked(queryCount + 2);
+            }
+            var queryPool = new QueryPoolCreateInfo
+            {
+                SType = StructureType.QueryPoolCreateInfo,
+                QueryType = QueryType.Timestamp,
+                QueryCount = queryCount
+            };
+            Check(_vk.CreateQueryPool(_device, in queryPool, null, out _pipelineQueries), "CreatePipelineQueries");
+            Created();
+        }
     }
     private void AddEffect(string id,string input,string output,uint mode,int channels=4,FsrcnnLayer? layer=null,RenderStorageBufferDefinition? buffer=null)
     {

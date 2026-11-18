@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Engine.Rendering;
 using Silk.NET.Vulkan;
@@ -19,6 +20,8 @@ public sealed unsafe partial class ForwardRenderer
     private readonly Dictionary<string, DataTextureGpu> _dataTexturesById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DataTextureGpu> _dataTexturesByResource = new(StringComparer.Ordinal);
     private DataTextureGpu[] _dataTextures = [];
+    private uint? _dataTextureUploadQuery;
+    private double? _dataTextureUploadRecordMilliseconds;
 
     /// <summary>Replace all texels from the renderer owner's Tick. Multiple updates before a frame use the last accepted values.
     /// The composition, sampler, dimensions and existing History remain unchanged.</summary>
@@ -67,10 +70,19 @@ public sealed unsafe partial class ForwardRenderer
 
     private void RecordDataTextureCopies()
     {
+        _dataTextureUploadRecordMilliseconds = null;
+        uint? profileQuery = _gpuProfileActive ? _dataTextureUploadQuery : null;
+        long? profileStart = null;
         for (int i = 0; i < _dataTextures.Length; i++)
         {
             var texture = _dataTextures[i];
             if (texture.Generation == texture.SubmittedGeneration) continue;
+            if (profileQuery is { } startQuery && profileStart is null)
+            {
+                profileStart = Stopwatch.GetTimestamp();
+                _vk.CmdResetQueryPool(_command, _pipelineQueries, startQuery, 2);
+                _vk.CmdWriteTimestamp(_command, PipelineStageFlags.TopOfPipeBit, _pipelineQueries, startQuery);
+            }
             // The synchronous renderer has waited above. An overlapped frame owns its staging slot
             // until its fence completes. The GPU destination is shared and ordered on the same queue.
             var staging = _recordingGpuFrame is {} frame ? frame.DataTextureStaging[i] : texture.Staging;
@@ -81,6 +93,11 @@ public sealed unsafe partial class ForwardRenderer
             _vk.CmdCopyBuffer(_command, staging.Handle, texture.Destination.Handle, 1, in copy);
             FiniteValidationBarrier(texture.Destination, PipelineStageFlags.TransferBit, PipelineStageFlags.AllCommandsBit,
                 AccessFlags.TransferWriteBit, AccessFlags.MemoryReadBit);
+        }
+        if (profileQuery is { } endQuery && profileStart is { } start)
+        {
+            _vk.CmdWriteTimestamp(_command, PipelineStageFlags.BottomOfPipeBit, _pipelineQueries, endQuery + 1);
+            _dataTextureUploadRecordMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         }
     }
 
