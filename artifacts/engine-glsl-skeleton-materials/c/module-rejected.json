@@ -1,0 +1,14 @@
+{
+  "elapsedMs": 2323.0554,
+  "captureError": null,
+  "captureCommandMs": null,
+  "capture": null,
+  "mode": "shader",
+  "applyCommandMs": 2370.4647,
+  "tier": 0,
+  "applied": false,
+  "shader": "AuthorShaders/MaterialModule.cs.txt",
+  "reason": "PIPELINE_NONFINITE_RESULT: resource=extracted: PIPELINE_NONFINITE_RESULT: resource=extracted: Invalid translucent GLSL Fragment value at coast-water.frag.glsl:16:18. If the post output is GLSL, new ShaderGraphBuilder(capacity, ShaderNumericChecks.FinalOutput) or new RenderShaderBuilder(kind, capacity, ShaderNumericChecks.FinalOutput) checks only its final value; use PerNode to locate intermediate NaN.",
+  "pid": 12148,
+  "inputScanMs": 121.9131
+}

@@ -1,0 +1,32 @@
+{
+  "stage2cGpu": {
+    "samples": 6227,
+    "meanMs": 2.5851163051228494,
+    "p95Ms": 2.9052800000000003,
+    "minMs": 2.4296320000000002,
+    "maxMs": 3.656864
+  },
+  "stageCGpu": {
+    "samples": 7232,
+    "meanMs": 2.111337353982306,
+    "p95Ms": 2.2861759999999998,
+    "minMs": 2.02672,
+    "maxMs": 3.2833279999999996
+  },
+  "postWithDepth": {
+    "samples": 7232,
+    "meanMs": 0.3089547389380616,
+    "p95Ms": 0.344064,
+    "minMs": 0.221632,
+    "maxMs": 0.987136
+  },
+  "postWithoutDepth": {
+    "samples": 7388,
+    "meanMs": 0.2952802512181843,
+    "p95Ms": 0.304128,
+    "minMs": 0.208896,
+    "maxMs": 2.118368
+  },
+  "postDepthDeltaMeanMs": 0.013674487719877282,
+  "postDepthDeltaP95Ms": 0.03993599999999997
+}

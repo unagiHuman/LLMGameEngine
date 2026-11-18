@@ -1,0 +1,1166 @@
+{
+  "method": "Tag fragments from the same displaced water mesh and unchanged depth test with a unique HDR color and alpha 1. Count tagged pixels only where the same post vSurfaceValid is false.",
+  "minSupportedWaterPixels": 450025,
+  "maxSupportedWaterPixels": 477761,
+  "waterOverBackgroundPixels": 0,
+  "coverage": [
+    {
+      "frame": 0,
+      "supportedWaterPixels": 461133,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 1,
+      "supportedWaterPixels": 461487,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 2,
+      "supportedWaterPixels": 461866,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 3,
+      "supportedWaterPixels": 462223,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 4,
+      "supportedWaterPixels": 462599,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 5,
+      "supportedWaterPixels": 462910,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 6,
+      "supportedWaterPixels": 463233,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 7,
+      "supportedWaterPixels": 463536,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 8,
+      "supportedWaterPixels": 463845,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 9,
+      "supportedWaterPixels": 464117,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 10,
+      "supportedWaterPixels": 464380,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 11,
+      "supportedWaterPixels": 464652,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 12,
+      "supportedWaterPixels": 464882,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 13,
+      "supportedWaterPixels": 465125,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 14,
+      "supportedWaterPixels": 465380,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 15,
+      "supportedWaterPixels": 465565,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 16,
+      "supportedWaterPixels": 465778,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 17,
+      "supportedWaterPixels": 466005,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 18,
+      "supportedWaterPixels": 466217,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 19,
+      "supportedWaterPixels": 466413,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 20,
+      "supportedWaterPixels": 466647,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 21,
+      "supportedWaterPixels": 466828,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 22,
+      "supportedWaterPixels": 467015,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 23,
+      "supportedWaterPixels": 467199,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 24,
+      "supportedWaterPixels": 467352,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 25,
+      "supportedWaterPixels": 467539,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 26,
+      "supportedWaterPixels": 467729,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 27,
+      "supportedWaterPixels": 467852,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 28,
+      "supportedWaterPixels": 468011,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 29,
+      "supportedWaterPixels": 468180,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 30,
+      "supportedWaterPixels": 468357,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 31,
+      "supportedWaterPixels": 468464,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 32,
+      "supportedWaterPixels": 468636,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 33,
+      "supportedWaterPixels": 468800,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 34,
+      "supportedWaterPixels": 468967,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 35,
+      "supportedWaterPixels": 469137,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 36,
+      "supportedWaterPixels": 469313,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 37,
+      "supportedWaterPixels": 469458,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 38,
+      "supportedWaterPixels": 469625,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 39,
+      "supportedWaterPixels": 469776,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 40,
+      "supportedWaterPixels": 469906,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 41,
+      "supportedWaterPixels": 470087,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 42,
+      "supportedWaterPixels": 470231,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 43,
+      "supportedWaterPixels": 470355,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 44,
+      "supportedWaterPixels": 470493,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 45,
+      "supportedWaterPixels": 470628,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 46,
+      "supportedWaterPixels": 470772,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 47,
+      "supportedWaterPixels": 470917,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 48,
+      "supportedWaterPixels": 471056,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 49,
+      "supportedWaterPixels": 471184,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 50,
+      "supportedWaterPixels": 471344,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 51,
+      "supportedWaterPixels": 471469,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 52,
+      "supportedWaterPixels": 471611,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 53,
+      "supportedWaterPixels": 471724,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 54,
+      "supportedWaterPixels": 471858,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 55,
+      "supportedWaterPixels": 471965,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 56,
+      "supportedWaterPixels": 472106,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 57,
+      "supportedWaterPixels": 472194,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 58,
+      "supportedWaterPixels": 472289,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 59,
+      "supportedWaterPixels": 472378,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 60,
+      "supportedWaterPixels": 472439,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 61,
+      "supportedWaterPixels": 472514,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 62,
+      "supportedWaterPixels": 472587,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 63,
+      "supportedWaterPixels": 472669,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 64,
+      "supportedWaterPixels": 472725,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 65,
+      "supportedWaterPixels": 472771,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 66,
+      "supportedWaterPixels": 472833,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 67,
+      "supportedWaterPixels": 472837,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 68,
+      "supportedWaterPixels": 472880,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 69,
+      "supportedWaterPixels": 472893,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 70,
+      "supportedWaterPixels": 472896,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 71,
+      "supportedWaterPixels": 472906,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 72,
+      "supportedWaterPixels": 472899,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 73,
+      "supportedWaterPixels": 472890,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 74,
+      "supportedWaterPixels": 472874,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 75,
+      "supportedWaterPixels": 472868,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 76,
+      "supportedWaterPixels": 472837,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 77,
+      "supportedWaterPixels": 472817,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 78,
+      "supportedWaterPixels": 472777,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 79,
+      "supportedWaterPixels": 472743,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 80,
+      "supportedWaterPixels": 472672,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 81,
+      "supportedWaterPixels": 472609,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 82,
+      "supportedWaterPixels": 472519,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 83,
+      "supportedWaterPixels": 472430,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 84,
+      "supportedWaterPixels": 472312,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 85,
+      "supportedWaterPixels": 472161,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 86,
+      "supportedWaterPixels": 471985,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 87,
+      "supportedWaterPixels": 471771,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 88,
+      "supportedWaterPixels": 471572,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 89,
+      "supportedWaterPixels": 471323,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 90,
+      "supportedWaterPixels": 471029,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 91,
+      "supportedWaterPixels": 470746,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 92,
+      "supportedWaterPixels": 470407,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 93,
+      "supportedWaterPixels": 470064,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 94,
+      "supportedWaterPixels": 469659,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 95,
+      "supportedWaterPixels": 469267,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 96,
+      "supportedWaterPixels": 468798,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 97,
+      "supportedWaterPixels": 468316,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 98,
+      "supportedWaterPixels": 467785,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 99,
+      "supportedWaterPixels": 467255,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 100,
+      "supportedWaterPixels": 466661,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 101,
+      "supportedWaterPixels": 466047,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 102,
+      "supportedWaterPixels": 465386,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 103,
+      "supportedWaterPixels": 464649,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 104,
+      "supportedWaterPixels": 463881,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 105,
+      "supportedWaterPixels": 463050,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 106,
+      "supportedWaterPixels": 462194,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 107,
+      "supportedWaterPixels": 461280,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 108,
+      "supportedWaterPixels": 460311,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 109,
+      "supportedWaterPixels": 459276,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 110,
+      "supportedWaterPixels": 458165,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 111,
+      "supportedWaterPixels": 457066,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 112,
+      "supportedWaterPixels": 455927,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 113,
+      "supportedWaterPixels": 454906,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 114,
+      "supportedWaterPixels": 453970,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 115,
+      "supportedWaterPixels": 453170,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 116,
+      "supportedWaterPixels": 452407,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 117,
+      "supportedWaterPixels": 451788,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 118,
+      "supportedWaterPixels": 451253,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 119,
+      "supportedWaterPixels": 450880,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 120,
+      "supportedWaterPixels": 450534,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 121,
+      "supportedWaterPixels": 450309,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 122,
+      "supportedWaterPixels": 450136,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 123,
+      "supportedWaterPixels": 450061,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 124,
+      "supportedWaterPixels": 450025,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 125,
+      "supportedWaterPixels": 450096,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 126,
+      "supportedWaterPixels": 450238,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 127,
+      "supportedWaterPixels": 450508,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 128,
+      "supportedWaterPixels": 477761,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 129,
+      "supportedWaterPixels": 477611,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 130,
+      "supportedWaterPixels": 477467,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 131,
+      "supportedWaterPixels": 477321,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 132,
+      "supportedWaterPixels": 477166,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 133,
+      "supportedWaterPixels": 476970,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 134,
+      "supportedWaterPixels": 476769,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 135,
+      "supportedWaterPixels": 476546,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 136,
+      "supportedWaterPixels": 476279,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 137,
+      "supportedWaterPixels": 476011,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 138,
+      "supportedWaterPixels": 475700,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 139,
+      "supportedWaterPixels": 475400,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 140,
+      "supportedWaterPixels": 475106,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 141,
+      "supportedWaterPixels": 474802,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 142,
+      "supportedWaterPixels": 474455,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 143,
+      "supportedWaterPixels": 474133,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 144,
+      "supportedWaterPixels": 473794,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 145,
+      "supportedWaterPixels": 473456,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 146,
+      "supportedWaterPixels": 473075,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 147,
+      "supportedWaterPixels": 472699,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 148,
+      "supportedWaterPixels": 472326,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 149,
+      "supportedWaterPixels": 471938,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 150,
+      "supportedWaterPixels": 471521,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 151,
+      "supportedWaterPixels": 471115,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 152,
+      "supportedWaterPixels": 470718,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 153,
+      "supportedWaterPixels": 470311,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 154,
+      "supportedWaterPixels": 469900,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 155,
+      "supportedWaterPixels": 469475,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 156,
+      "supportedWaterPixels": 469086,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 157,
+      "supportedWaterPixels": 468677,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 158,
+      "supportedWaterPixels": 468245,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 159,
+      "supportedWaterPixels": 467797,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 160,
+      "supportedWaterPixels": 467352,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 161,
+      "supportedWaterPixels": 466890,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 162,
+      "supportedWaterPixels": 466410,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 163,
+      "supportedWaterPixels": 465936,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 164,
+      "supportedWaterPixels": 465483,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 165,
+      "supportedWaterPixels": 465030,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 166,
+      "supportedWaterPixels": 464581,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 167,
+      "supportedWaterPixels": 464129,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 168,
+      "supportedWaterPixels": 463662,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 169,
+      "supportedWaterPixels": 463183,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 170,
+      "supportedWaterPixels": 462735,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 171,
+      "supportedWaterPixels": 462265,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 172,
+      "supportedWaterPixels": 461773,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 173,
+      "supportedWaterPixels": 461273,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 174,
+      "supportedWaterPixels": 460778,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 175,
+      "supportedWaterPixels": 460277,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 176,
+      "supportedWaterPixels": 459768,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 177,
+      "supportedWaterPixels": 459306,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 178,
+      "supportedWaterPixels": 458785,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 179,
+      "supportedWaterPixels": 458321,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 180,
+      "supportedWaterPixels": 457924,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 181,
+      "supportedWaterPixels": 457616,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 182,
+      "supportedWaterPixels": 457365,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 183,
+      "supportedWaterPixels": 457176,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 184,
+      "supportedWaterPixels": 457076,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 185,
+      "supportedWaterPixels": 457074,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 186,
+      "supportedWaterPixels": 457166,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 187,
+      "supportedWaterPixels": 457322,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 188,
+      "supportedWaterPixels": 457578,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 189,
+      "supportedWaterPixels": 457960,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 190,
+      "supportedWaterPixels": 458343,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 191,
+      "supportedWaterPixels": 458805,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    },
+    {
+      "frame": 192,
+      "supportedWaterPixels": 459315,
+      "waterOverBackgroundPixels": 0,
+      "skyPixels": 751123
+    }
+  ]
+}

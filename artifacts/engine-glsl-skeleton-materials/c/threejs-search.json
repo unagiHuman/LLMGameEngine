@@ -1,0 +1,112 @@
+[
+  {
+    "query": "ShaderMaterial",
+    "result": [
+      {
+        "type": "ShaderMaterial / RawShaderMaterial vertexShader / uniform / varying",
+        "category": "Shader",
+        "assemblies": [],
+        "members": [
+          {
+            "kind": "mapping",
+            "signature": "ShaderGlslCompiler.CompileVertex / ShaderGraphBuilder.BuildVertex / ShaderGlslCompiler.CompileMaterial",
+            "summary": "Forward、smooth varying、displacementBound はローカル変位上限。vertex は DataTexture/target。texelFetch は端へ clamp、LOD 0。material は 4 field、RGBA に詰める。"
+          }
+        ],
+        "totalMembers": 1,
+        "truncatedMembers": false,
+        "examples": [
+          "docs/threejs-map.md#example-28"
+        ],
+        "diagnostics": [],
+        "notes": [
+          "Forward、smooth varying、displacementBound はローカル変位上限。vertex は DataTexture/target。texelFetch は端へ clamp、LOD 0。material は 4 field、RGBA に詰める。"
+        ],
+        "engine": "ShaderGlslCompiler.CompileVertex / ShaderGraphBuilder.BuildVertex / ShaderGlslCompiler.CompileMaterial",
+        "difference": "Forward、smooth varying、displacementBound はローカル変位上限。vertex は DataTexture/target。texelFetch は端へ clamp、LOD 0。material は 4 field、RGBA に詰める。",
+        "examplePath": "docs/threejs-map.md#example-28",
+        "noEquivalent": false
+      },
+      {
+        "type": "multiple ShaderMaterial programs",
+        "category": "Shader",
+        "assemblies": [],
+        "members": [
+          {
+            "kind": "mapping",
+            "signature": "AuthorShaderComposition.BuildNamedMaterialLibrary / RenderSceneBuilder.BuildFrameInAuthorOrder",
+            "summary": "Skeleton の ISkeletonMaterialPrograms で宣言。program id と material Id を対応させ、SetMaterialShaderValue の値は program 内で共有。半透明 instance は作者が遠い順に追加。[例](../examples/glsl-targets-coast/README.md)。"
+          }
+        ],
+        "totalMembers": 1,
+        "truncatedMembers": false,
+        "examples": [
+          "docs/threejs-map.md#example-29"
+        ],
+        "diagnostics": [],
+        "notes": [
+          "Skeleton の ISkeletonMaterialPrograms で宣言。program id と material Id を対応させ、SetMaterialShaderValue の値は program 内で共有。半透明 instance は作者が遠い順に追加。[例](../examples/glsl-targets-coast/README.md)。"
+        ],
+        "engine": "AuthorShaderComposition.BuildNamedMaterialLibrary / RenderSceneBuilder.BuildFrameInAuthorOrder",
+        "difference": "Skeleton の ISkeletonMaterialPrograms で宣言。program id と material Id を対応させ、SetMaterialShaderValue の値は program 内で共有。半透明 instance は作者が遠い順に追加。[例](../examples/glsl-targets-coast/README.md)。",
+        "examplePath": "docs/threejs-map.md#example-29",
+        "noEquivalent": false
+      }
+    ]
+  },
+  {
+    "query": "depthTexture",
+    "result": [
+      {
+        "type": "depthTexture / transmission",
+        "category": "Water",
+        "assemblies": [],
+        "members": [
+          {
+            "kind": "mapping",
+            "signature": "ShaderGlslCompiler.CompileTranslucentMaterial / GlslOutputs.TranslucentMaterial",
+            "summary": "不透明色 opaqueColor、線形深度 opaqueViewDepth。vScreenUv は画素 UV、vViewDepth は線形深度。UV ずれは手前も拾う。[例](../examples/glsl-translucent-water/README.md)。"
+          }
+        ],
+        "totalMembers": 1,
+        "truncatedMembers": false,
+        "examples": [
+          "docs/threejs-map.md#example-37"
+        ],
+        "diagnostics": [],
+        "notes": [
+          "不透明色 opaqueColor、線形深度 opaqueViewDepth。vScreenUv は画素 UV、vViewDepth は線形深度。UV ずれは手前も拾う。[例](../examples/glsl-translucent-water/README.md)。"
+        ],
+        "engine": "ShaderGlslCompiler.CompileTranslucentMaterial / GlslOutputs.TranslucentMaterial",
+        "difference": "不透明色 opaqueColor、線形深度 opaqueViewDepth。vScreenUv は画素 UV、vViewDepth は線形深度。UV ずれは手前も拾う。[例](../examples/glsl-translucent-water/README.md)。",
+        "examplePath": "docs/threejs-map.md#example-37",
+        "noEquivalent": false
+      },
+      {
+        "type": "depthTexture / post-processing",
+        "category": "Shader",
+        "assemblies": [],
+        "members": [
+          {
+            "kind": "mapping",
+            "signature": "GlslInputs.Post / ShaderGlslCompiler.CompilePost",
+            "summary": "opaqueViewDepth は任意 UV の不透明線形深度（背景 1000000）。現在画素は vViewDepth・vWorldPosition・vSurfaceValid、視点は cameraPosition。半透明の奥の面を読む。"
+          }
+        ],
+        "totalMembers": 1,
+        "truncatedMembers": false,
+        "examples": [
+          "docs/threejs-map.md#example-38"
+        ],
+        "diagnostics": [],
+        "notes": [
+          "opaqueViewDepth は任意 UV の不透明線形深度（背景 1000000）。現在画素は vViewDepth・vWorldPosition・vSurfaceValid、視点は cameraPosition。半透明の奥の面を読む。"
+        ],
+        "engine": "GlslInputs.Post / ShaderGlslCompiler.CompilePost",
+        "difference": "opaqueViewDepth は任意 UV の不透明線形深度（背景 1000000）。現在画素は vViewDepth・vWorldPosition・vSurfaceValid、視点は cameraPosition。半透明の奥の面を読む。",
+        "examplePath": "docs/threejs-map.md#example-38",
+        "noEquivalent": false
+      }
+    ]
+  }
+]

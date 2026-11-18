@@ -1,0 +1,13 @@
+VulkanDeviceInfo { Name = NVIDIA GeForce RTX 4070 Laptop GPU, DeviceType = DiscreteGpu, VendorId = 4318, DeviceId = 10272, DriverVersionRaw = 2559803392, ApiVersion = 1.4.341, LoaderVersion = 1.4.341, QueueFamily = 0, RequiredApiVersion = 1.1.0, EnabledExtensions = System.String[], ValidationStatus = not-enabled-unverified, LoaderLibraryPath = C:\WINDOWS\system32\vulkan-1.dll, LoaderLibrarySha256 = 2a710e6b6eaadfdc70041a5b3f6071aca3e88b1f4d3d470b8564d3da84f0f67c, SubTexelPrecisionBits = 8, MipmapPrecisionBits = 8 }
+SKY frame=0 runs=1 total=1 reason=created
+SKY frame=1 runs=0 total=1 reason=inputs-unchanged
+SKY frame=32 runs=0 total=1 reason=inputs-unchanged
+SKY frame=95 runs=0 total=1 reason=inputs-unchanged
+WAVE_REPLACEMENT frame=128 bytes=131072 cpuMs=0.024900
+SKY frame=128 runs=0 total=1 reason=inputs-unchanged
+SKY frame=159 runs=0 total=1 reason=inputs-unchanged
+SKY frame=160 runs=1 total=2 reason=uniform-input-changed
+[render] appearance-change: pass user-sky uniform sunDirection
+SKY frame=161 runs=0 total=2 reason=inputs-unchanged
+SKY frame=192 runs=0 total=2 reason=inputs-unchanged
+live=0 allocationBytes=0
