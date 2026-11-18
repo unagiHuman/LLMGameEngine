@@ -8,3 +8,7 @@
 - 既存材質の出力 188 ファイル、段 a1 の出力 354 ファイル、段 a2 の出力 18 ファイルは各 Runtime で基準とバイト一致した。
 
 測定値と実行原本の参照先は共通 root の `artifacts/engine-glsl-translucent/report.md` の「段 c」と `artifacts/engine-glsl-translucent/c/`。
+
+- 段 2a の水面作例は固定 2 時刻で基準画像と一致。Cook、HDR、パスと資源の記録を含む 124 ファイルと追加の画像照合 4 件が一致した。
+- skeleton の通常・物理 2 枚、tidal の 16 フレーム後の画像、coastal-water の 22 枚も基準とバイト一致した。B-2 の Cook は 6,871 node、1,441,435／2,097,152 byte。B-4 のコピーを候補 SDK で再 Cook し、視点 1・時刻 0 の画像が一致した。両方の Cook 出力は計 8 ファイルがバイト一致した。
+- 候補 SDK の完全検証は回帰の前後で成功。候補 manifest の SHA-256 は 734bf061e5b05ba4cce005322b1ba04152465bdff36c9c92e1403a83e2c3d84a。

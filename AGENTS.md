@@ -1,3 +1,5 @@
+2026-11-18：[GLSL 半透明材質の段 c](plans/engine-glsl-translucent-c-progress.md)。両ランタイムの公式 GPU 回帰と GLSL プローブ、既存画像・生成物、B-2／B-4 と候補 SDK を確認。統合・公開と製品画像は専用報告を参照。
+
 2026-11-18：[GLSL 頂点・段 c](plans/engine-glsl-vertex-c-progress.md)。公式両 Runtime GPU 回帰、既存生成物と画像、B-2 Cook／B-4 画像、候補 SDK を確認。統合・公開と製品画像は専用報告を参照。
 
 2026-11-18：[GLSL 関数化](plans/engine-glsl-functions-progress.md#段-d2026-11-18)。段 b・c は受入済み、公式回帰・画像・B-2・候補 SDK を確認。統合・公開結果は専用報告を参照。
