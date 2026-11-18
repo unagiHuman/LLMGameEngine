@@ -19,6 +19,10 @@ public static class RenderGraphCompiler
     public static CompiledRenderGraph Compile(RenderGraphDefinition definition,RenderGraphCapacity capacity=RenderGraphCapacity.Standard)
         =>Compile(definition,capacity,RenderBudgetPolicy.DefaultInputBytes);
     public static CompiledRenderGraph Compile(RenderGraphDefinition definition,RenderGraphCapacity capacity,long inputBudgetBytes)
+        => Compile(definition, capacity, inputBudgetBytes, allowForwardReads:false);
+
+    // Declaration order is irrelevant when the caller exports the sorted prepass declarations.
+    internal static CompiledRenderGraph Compile(RenderGraphDefinition definition,RenderGraphCapacity capacity,long inputBudgetBytes,bool allowForwardReads)
     {
         if(!Enum.IsDefined(capacity)||definition.Resources is null||definition.Passes is null||definition.Resources.Length<1||definition.Passes.Length<1||definition.Resources.Length>ResourceLimit(capacity)||definition.Passes.Length>PassLimit(capacity))throw new RenderContractException("GRAPH_BOUNDS");
         if(capacity==RenderGraphCapacity.DeviceBudget)
@@ -66,7 +70,7 @@ public static class RenderGraphCompiler
             var next=definition.Passes.FirstOrDefault(pass=>!done.Contains(pass.Id)&&dependencies[pass.Id].All(done.Contains));if(next is null)throw new RenderContractException("GRAPH_CYCLE");ordered.Add(next);done.Add(next.Id);
         }
         var declared=definition.Passes.Select((pass,index)=>(pass.Id,index)).ToDictionary(pair=>pair.Id,pair=>pair.index,StringComparer.Ordinal);
-        foreach(var pass in definition.Passes)foreach(var access in pass.Accesses)if(Reads.Contains(access.Access)&&!resources[access.ResourceId].Imported&&(!writers.TryGetValue(access.ResourceId,out string? writer)||declared[writer]>declared[pass.Id]))throw new RenderContractException("GRAPH_READ_BEFORE_WRITE");
+        foreach(var pass in definition.Passes)foreach(var access in pass.Accesses)if(Reads.Contains(access.Access)&&!resources[access.ResourceId].Imported&&(!writers.TryGetValue(access.ResourceId,out string? writer)||!allowForwardReads&&declared[writer]>declared[pass.Id]))throw new RenderContractException("GRAPH_READ_BEFORE_WRITE");
         var barriers=new List<GraphBarrier>();var lifetimes=new List<GraphLifetime>();var last=new Dictionary<string,string>(StringComparer.Ordinal);
         var actual=ordered.Select((pass,index)=>(pass.Id,index)).ToDictionary(pair=>pair.Id,pair=>pair.index,StringComparer.Ordinal);
         for(int index=0;index<ordered.Count;index++)foreach(var access in ordered[index].Accesses)

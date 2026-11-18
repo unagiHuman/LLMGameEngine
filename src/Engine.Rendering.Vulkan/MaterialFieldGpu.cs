@@ -21,6 +21,7 @@ public sealed unsafe partial class ForwardRenderer
     private bool HasMaterialFields=>_pipelinePaths?.ColorPipeline?.MaterialInputs.Count>0;
     private bool HasPreSourceCompute=>HasGeneratedGeometry||HasMaterialFields;
     private bool IsSourcePrepass(string passId)=>IsGeometryPrepass(passId)
+        ||_pipelinePaths?.ColorPipeline?.GlslPrepassIds.Contains(passId)==true
         ||HasMaterialFields&&_pipelinePaths!.ColorPipeline!.MaterialPrepassIds.Contains(passId);
 
     private void ValidateMaterialFieldDeclarations()
@@ -107,7 +108,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void AddMaterialFieldGraph(List<GraphResource> resources,List<GraphPass> passes)
     {
-        if(!HasMaterialFields)return;
+        if(!HasMaterialFields&&_pipelinePaths?.ColorPipeline?.UsesGlslPasses!=true)return;
         var fields=_pipelinePaths!.ColorPipeline!.MaterialInputs.Select(input=>input.ResourceId).Distinct(StringComparer.Ordinal).ToArray();
         for(int index=0;index<passes.Count;index++)if(passes[index].Id=="forward-pass")
             passes[index]=passes[index] with{Accesses=passes[index].Accesses.Concat(fields.Where(id=>!passes[index].Accesses.Any(a=>a.ResourceId==id))

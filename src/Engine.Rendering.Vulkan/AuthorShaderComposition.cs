@@ -26,7 +26,16 @@ public sealed class AuthorShaderComposition
     public static AuthorShaderComposition Create(string shaders, ForwardShaderPaths original, MaterialShaderPackage material,
         PostShaderPackage post, IReadOnlyDictionary<string,RenderDataTextureSource>? dataTextures)
     {
+        return Create(shaders, original, material, post, dataTextures, null);
+    }
+
+    /// <summary>Include cooked GLSL target passes and bind their outputs to numerical post samplers of the same name.</summary>
+    public static AuthorShaderComposition Create(string shaders, ForwardShaderPaths original, MaterialShaderPackage material,
+        PostShaderPackage post, IReadOnlyDictionary<string,RenderDataTextureSource>? dataTextures,
+        Action<ColorPipelineBuilder>? configureTargets)
+    {
         var target = new RenderTargetCompositionBuilder(); target.Forward("geometry", "scene", "main");
+        configureTargets?.Invoke(target.Colors);
         bool usesTime=post.Program.Parameters.Any(p=>p.Kind=="uniform"&&p.Name=="glslTime"&&p.Type==ShaderValueType.Float);
         bool usesResolution=post.Program.Parameters.Any(p=>p.Kind=="uniform"&&p.Name=="glslResolution"&&p.Type==ShaderValueType.Float2);
         var uniforms=new Dictionary<string,float[]>(StringComparer.Ordinal);
@@ -38,6 +47,8 @@ public sealed class AuthorShaderComposition
                 samples.Add(resource.Name,ColorSampleBinding.Color(target.Colors.SceneColor));
             else if(resource.Kind=="storageBuffer"&&dataTextures?.TryGetValue(resource.Name,out var data)==true)
                 samples.Add(resource.Name,ColorSampleBinding.DataTexture(target.Colors.DataTexture(resource.Name,data.Width,data.Height,data.Values,data.Filter,data.Address)));
+            else if (resource.Kind == "storageBuffer" && target.Colors.FindWrittenGlslTarget(resource.Name) is {} buffer)
+                samples.Add(resource.Name, ColorSampleBinding.Buffer(buffer, TextureFilter.Nearest));
         if(dataTextures is not null)
             foreach(var name in dataTextures.Keys)
                 if(!post.Program.Resources.Any(r=>r.Name==name&&r.Kind=="storageBuffer"))

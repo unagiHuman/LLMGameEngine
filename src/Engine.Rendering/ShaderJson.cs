@@ -20,7 +20,29 @@ internal static class ShaderJson
         return Encoding.UTF8.GetString(stream.GetBuffer(), 0, checked((int)stream.Length));
     }
     private static string WriteEncoding(ShaderProgram program) => program.ColorOutputEncoding==ColorOutputEncoding.SceneLinear?WriteCore(program):Json(writer=>{writer.WriteStartObject();writer.WriteNumber("schemaVersion",37);writer.WriteString("colorOutputEncoding","DisplaySrgb");writer.WritePropertyName("program");writer.WriteRawValue(WriteCore(program));writer.WriteEndObject();});
-    internal static string Write(ShaderProgram program) => !program.UsesBufferExtent ? WriteScene(program) : Json(writer =>
+    internal static string Write(ShaderProgram program)
+    {
+        if (program.GlslPassSource is not {} origin) return WriteExtent(program);
+        return Json(writer =>
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("schemaVersion", 45);
+            writer.WriteString("stage", "compute");
+            writer.WritePropertyName("passSource"); Source(writer, origin);
+            writer.WriteStartArray("passLines");
+            foreach (var node in program.NodeData)
+                if (node.Source.File == origin.File && node.Source.Line > 0)
+                {
+                    writer.WriteStartArray(); writer.WriteNumberValue(node.Id); writer.WriteNumberValue(node.Source.Line);
+                    writer.WriteNumberValue(node.Source.Column); writer.WriteEndArray();
+                }
+            writer.WriteEndArray();
+            writer.WritePropertyName("program"); writer.WriteRawValue(WriteExtent(program));
+            writer.WriteEndObject();
+        });
+    }
+
+    private static string WriteExtent(ShaderProgram program) => !program.UsesBufferExtent ? WriteScene(program) : Json(writer =>
     {
         writer.WriteStartObject();
         writer.WriteNumber("schemaVersion",44);
@@ -194,14 +216,27 @@ internal static class ShaderJson
         }
     }
 
-    internal static ShaderProgram Read(string json) => ReadCore(json,ShaderCapacity.Standard,2097152,allowSceneEnvelope:true,allowExtentEnvelope:true);
-    private static ShaderProgram ReadCore(string json,ShaderCapacity capacity,long inputBudgetBytes,bool deviceMaterialAbi=false,ShaderGraphFunction[]? graphFunctions=null,bool sceneEnvelope=false,bool allowSceneEnvelope=false,bool extentEnvelope=false,bool allowExtentEnvelope=false)
+    internal static ShaderProgram Read(string json) => ReadCore(json,ShaderCapacity.Standard,2097152,allowSceneEnvelope:true,allowExtentEnvelope:true,allowPassEnvelope:true);
+    private static ShaderProgram ReadCore(string json,ShaderCapacity capacity,long inputBudgetBytes,bool deviceMaterialAbi=false,ShaderGraphFunction[]? graphFunctions=null,bool sceneEnvelope=false,bool allowSceneEnvelope=false,bool extentEnvelope=false,bool allowExtentEnvelope=false,bool allowPassEnvelope=false)
     {
         try
         {
             if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
             int schema=root.GetProperty("schemaVersion").GetInt32();
+            if (schema == 45)
+            {
+                if (!allowPassEnvelope || String(root, "stage") != "compute")
+                    throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "A GLSL pass requires the outer Compute schema.");
+                Keys(root, "schemaVersion", "stage", "passSource", "passLines", "program");
+                var inner = ReadCore(root.GetProperty("program").GetRawText(), capacity, inputBudgetBytes, allowExtentEnvelope:true);
+                var origin = ReadGlslSpan(root.GetProperty("passSource"));
+                var restoredNodes = inner.NodeData.ToArray();
+                RestoreGlslLines(root.GetProperty("passLines"), restoredNodes, origin);
+                var program = inner.WithGlslPass(restoredNodes, origin);
+                ShaderValidation.Program(program);
+                return program;
+            }
             if(schema==44)
             {
                 if(!allowExtentEnvelope)

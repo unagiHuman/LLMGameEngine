@@ -73,6 +73,10 @@ public sealed partial class ShaderGlslCompiler
     }
     /// <summary>Compile a mainImage entry to a numeric RGBA expression. Bind fragCoord explicitly.</summary>
     public ShaderExpr<ShaderFloat4> CompilePost(string source,string module="<glsl-post>") => Compile(source,module,true);
+    /// <summary>Compile fullscreen GLSL main to raw RGBA for a fixed numerical Compute target.</summary>
+    public ShaderExpr<ShaderFloat4> CompilePass(string source,string module="<glsl-pass>")
+        => Compile(source,module,false,pass:true);
+
     /// <summary>Compile a mesh vertex entry. Displacement bound is the maximum distance from the original position, in local mesh units.</summary>
     public GlslVertexOutputs CompileVertex(string source,float displacementBound,string module="<glsl-vertex>")
     {
@@ -102,19 +106,23 @@ public sealed partial class ShaderGlslCompiler
         return result;
     }
 
-    private ShaderExpr<ShaderFloat4> Compile(string source,string module,bool post,ShaderProgram? vertex=null,bool translucent=false)
+    private ShaderExpr<ShaderFloat4> Compile(string source,string module,bool post,ShaderProgram? vertex=null,bool translucent=false,bool pass=false)
     {
         diagnostics.Clear(); LastCost=new(0,[],[]); int start=graph.NodeCount;
         var unit=ShaderGlslSyntax.Parse(source,module,linkedMaterial:vertex is not null);
         if(post&&unit.Declarations.FirstOrDefault(d=>d.Identifier.Text==MaterialSceneSampling.Color) is {} scene)
             throw ShaderErrors.Fail("SHADER_GLSL_POST_SCENE_INPUT", "Use iChannel0 for scene color in CompilePost.",
                 source:scene.Identifier.Span,actual:scene.Identifier.Text);
-        var inputs=post?bindings:MaterialBindings(unit,vertex);
+        if(pass&&unit.Declarations.FirstOrDefault(d=>d.Identifier.Text is "opaqueColor" or "opaqueViewDepth" or "iChannel0") is {} passScene)
+            throw ShaderErrors.Fail("SHADER_GLSL_PASS_SCENE_INPUT",
+                "GLSL passes run before raster. Sample a numerical target or data texture; sample scene color and depth after raster.",
+                source:passScene.Identifier.Span,actual:passScene.Identifier.Text);
+        var inputs=post||pass?bindings:MaterialBindings(unit,vertex);
         var linked=vertex is null?null:new LinkedVaryings(this,unit,vertex,inputs);
         var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest);
         try
         {
-            var result=lower.Run(module,translucent);
+            var result=lower.Run(module,translucent,pass);
             linked?.Finish();
             if(post&&unit.Functions.FirstOrDefault(f=>f.Identifier.Text=="mainImage") is {} main&&main.Body.Statements.LastOrDefault() is Assignment assignment
                 && assignment.Target is Name target&&target.Value.Text==main.Parameters[0].Identifier.Text&&Encoded(assignment.Value) is {} span)
@@ -126,13 +134,14 @@ public sealed partial class ShaderGlslCompiler
             string numeric="";
             if(graph.NumericChecks==ShaderNumericChecks.PerNode)
             {
-                int? checks=graph.GlslColorCheckCount(result);
+                int? checks=pass?null:graph.GlslColorCheckCount(result);
                 string choice=graph.GBufferBuilderOrigin ? "FinalOutput is unavailable for RenderGBufferLightingBuilder." : graph.RenderBuilderOrigin ? "For a GLSL output, new RenderShaderBuilder(kind, capacity, ShaderNumericChecks.FinalOutput) checks only the final value." : "For a GLSL output, new ShaderGraphBuilder(capacity, ShaderNumericChecks.FinalOutput) checks only the final value.";
                 numeric=(checks is {} count?$" At this point a Color program emits {count} numeric check calls.":"")+$" {choice} Use PerNode to locate intermediate NaN.";
             }
             diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes; graph {usage}, capacity {graph.Capacity}. {Describe(LastCost,3,false,lower.InlineDescription())}{numeric}"));
             graph.NoteGlslOutput(result);
             if(translucent)graph.NoteGlslTranslucentOutput(result,module);
+            if(pass)graph.NoteGlslPassOutput(result,module,lower.Current);
             return result;
         }
         catch (Exception error) when(error is ShaderBuildException {Diagnostic.Code:"SHADER_NODE_BOUNDS"} || error is RenderContractException {Code:"DEVICE_BUDGET_INPUT"})
@@ -465,7 +474,7 @@ public sealed partial class ShaderGlslCompiler
             return new(p,n){Source=function.Identifier.Span,Varyings=varyings.Select(v=>
                 (v.Declaration,v.Slot.Written ? (ShaderValue?)math.ToFloat(v.Slot.Value.Number,v.Declaration.Source).Node : null)).ToArray()};
         }
-        internal ShaderExpr<ShaderFloat4> Run(string module,bool translucent)
+        internal ShaderExpr<ShaderFloat4> Run(string module,bool translucent,bool pass)
         {
             translucentMaterial=translucent;
             try
@@ -512,7 +521,7 @@ public sealed partial class ShaderGlslCompiler
                 }
                 frames.Push(new("void",null));_ = Execute(function.Body,True);frames.Pop();var result=Lookup(output).Value;scopeFloors.Pop();Pop();
                 var outputValue=math.As<ShaderFloat4>(Numeric(result,output.Span),output.Span);
-                if(!post&&!translucent)
+                if(!post&&!translucent&&!pass)
                 {
                     var node=graph.Node(outputValue.NodeId);ShaderNode? alpha=node.Operation switch {
                         ShaderOperation.NumericConstruct when node.Arguments.Length==4=>graph.Node(node.Arguments[3]),

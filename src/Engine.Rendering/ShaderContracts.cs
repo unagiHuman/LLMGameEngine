@@ -120,7 +120,12 @@ public sealed class ShaderProgram
     public ShaderCapacity Capacity {get;}
     public long InputBudgetBytes {get;}
     public bool UsesDeviceMaterialAbi {get;}
-    public int IrSchemaVersion => UsesBufferExtent ? 44 : MaterialSceneSampling.UsesScene(this) ? 43 : HasGlslTranslucentMaterial ? 42 : DisplacementBound.HasValue ? 41 : HasMaterialVertexInterface ? 40 : graphFunctions.Length != 0 ? 39 : NumericChecks==ShaderNumericChecks.FinalOutput?38:BudgetSchemaVersion;
+    public int IrSchemaVersion => IsGlslPass ? 45 : UsesBufferExtent ? 44 : MaterialSceneSampling.UsesScene(this) ? 43 : HasGlslTranslucentMaterial ? 42 : DisplacementBound.HasValue ? 41 : HasMaterialVertexInterface ? 40 : graphFunctions.Length != 0 ? 39 : NumericChecks==ShaderNumericChecks.FinalOutput?38:BudgetSchemaVersion;
+    public bool IsGlslPass => GlslPassSource is not null;
+    internal ShaderSourceSpan? GlslPassSource { get; }
+    internal static bool IsGlslPassDispatchInput(ShaderParameter p) => p.Kind == "input" &&
+        p.Semantic == ShaderSemantic.None && (p.Name, p.Type) is
+        ("uv", ShaderValueType.Float2) or ("glslPassFragCoord", ShaderValueType.Float4) or ("glslResolution", ShaderValueType.Float2);
     internal int BudgetSchemaVersion => UsesDeviceMaterialAbi?35:Capacity==ShaderCapacity.DeviceBudget?34:ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb?37:SemanticSchemaVersion;
     public ColorOutputEncoding ColorOutputEncoding { get; }
     public ShaderNumericChecks NumericChecks { get; }
@@ -196,7 +201,7 @@ public sealed class ShaderProgram
         ShaderResourceBinding[]? resources = null,ShaderSurfaceOutputs? surfaceOutputs=null,ShaderComputePairOutputs? computePairOutputs=null,
         bool usesOutlinedComputeValidation=false, bool usesComputeConstantProofs=false,string[]? outlinedComputeNativeFunctions=null,
         ShaderComponentDeclaration[]? componentDeclarations=null,ShaderCapacity capacity=ShaderCapacity.Standard,long inputBudgetBytes=2097152,bool usesDeviceMaterialAbi=false,ColorOutputEncoding colorOutputEncoding=ColorOutputEncoding.SceneLinear,ShaderDiagnostic[]? authoringWarnings=null,ShaderNumericChecks numericChecks=ShaderNumericChecks.PerNode,ShaderGraphFunction[]? graphFunctions=null,int? vertexNormalNodeId=null,
-        ShaderSourceSpan? glslVertexSource=null,ShaderGlslVarying[]? glslVaryings=null,bool marksVertexUniforms=false,float? displacementBound=null,ShaderSourceSpan? glslTranslucentSource=null)
+        ShaderSourceSpan? glslVertexSource=null,ShaderGlslVarying[]? glslVaryings=null,bool marksVertexUniforms=false,float? displacementBound=null,ShaderSourceSpan? glslTranslucentSource=null,ShaderSourceSpan? glslPassSource=null)
     {
         if(glslTranslucentSource is not null&&(stage!=ShaderStage.Fragment||surfaceOutputs is null||surfaceOutputs.Temporal is not null||
             !MaterialShaderAuthoring.IsPremultipliedEntry(entry)||MaterialShaderAuthoring.IsTemporalEntry(entry)))
@@ -250,6 +255,10 @@ public sealed class ShaderProgram
         this.resources = resources is null ? [] : resources.OrderBy(resource => resource.Name, StringComparer.Ordinal).ToArray();
         parameters = this.nodes.Where(node => node.Operation is ShaderOperation.Input or ShaderOperation.Uniform)
             .Select(node => new ShaderParameter(node.Name!, node.Type, node.Semantic, node.Operation == ShaderOperation.Input ? "input" : "uniform")).ToArray();
+        GlslPassSource = glslPassSource;
+        if (IsGlslPass && (Stage != ShaderStage.Compute || OutputSemantic != ShaderSemantic.None ||
+            SurfaceOutputs is not null || ComputePairOutputs is not null || ColorOutputEncoding != ColorOutputEncoding.SceneLinear))
+            throw new RenderContractException("SHADER_GLSL_PASS_OUTPUT", "Build a single raw RGBA Compute result from CompilePass.");
         CanonicalJson = ShaderJson.Write(this); if(capacity==ShaderCapacity.DeviceBudget)RenderDeclarationBudget.Check(System.Text.Encoding.UTF8.GetByteCount(CanonicalJson),inputBudgetBytes); IrSha256 = ShaderTypes.Hash(CanonicalJson);
     }
     public static ShaderProgram ParseJson(string json) => ShaderJson.Read(json);
@@ -259,13 +268,19 @@ public sealed class ShaderProgram
         => Capacity == ShaderCapacity.DeviceBudget ? this : new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage,
             resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs,
             outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null,
-            ShaderCapacity.DeviceBudget, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource);
+            ShaderCapacity.DeviceBudget, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource);
     internal ShaderProgram WithColorOutputEncoding(ColorOutputEncoding encoding)
         => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs,
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions,
-            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, encoding, AuthoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource);
+            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, encoding, AuthoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource);
     internal ShaderProgram WithNumericChecks(ShaderNumericChecks checks)
-        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, checks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource);
+        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, checks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource);
+    internal ShaderProgram WithGlslPass(ShaderNode[] restoredNodes, ShaderSourceSpan origin)
+        => new(EntryPoint, OutputNodeId, restoredNodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs,
+            UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, null, Capacity,
+            InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, NumericChecks, graphFunctions,
+            VertexNormalNodeId, GlslVertexSource, glslVaryings, MarksVertexUniforms, DisplacementBound, GlslTranslucentSource, origin);
+
     internal ShaderProgram WithGlslTranslucentMaterial(ShaderNode[] restoredNodes,ShaderSourceSpan origin,ShaderNumericChecks checks)
         =>new(EntryPoint,OutputNodeId,restoredNodes,nativeFunctions,Stage,resources,SurfaceOutputs,ComputePairOutputs,
             UsesOutlinedComputeValidation,UsesComputeConstantProofs,outlinedComputeNativeFunctions,null,Capacity,

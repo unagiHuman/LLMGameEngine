@@ -229,9 +229,9 @@ public sealed class RenderCompositionDeclaration
             for(int i=0;i<declarations.Count;i++)
                 if(plan.Passes.Any(p=>p.Id==declarations[i].Id&&p.NumericHistoryInputUniforms.Length>0))
                     declarations[i]=declarations[i] with{RequiredImplementations=declarations[i].RequiredImplementations.Append(ColorPipelinePlan.NumericHistoryInputCapability).ToArray()};
-        if(plan.UsesComputeGeometry||plan.UsesMaterialFields)
+        if(plan.UsesComputeGeometry||plan.UsesMaterialFields||plan.UsesGlslPasses)
         {
-            bool Prepass(string id)=>plan.GeometryPrepassIds.Contains(id)||plan.MaterialPrepassIds.Contains(id);
+            bool Prepass(string id)=>plan.GeometryPrepassIds.Contains(id)||plan.MaterialPrepassIds.Contains(id)||plan.GlslPrepassIds.Contains(id);
             var prefix=declarations.Where(p=>Prepass(p.Id)).ToList();
             if(plan.UsesGeometryHistory)for(int i=0;i<prefix.Count;i++)
                 if(plan.GeometryPrepassIds.Contains(prefix[i].Id))prefix[i]=prefix[i] with{RequiredImplementations=prefix[i].RequiredImplementations.Append("compute-geometry-history-v1").ToArray()};
@@ -516,6 +516,7 @@ public sealed class RenderTargetCompositionBuilder
     }
     private static ColorPipelinePlan CompileOriginal(string forward,string scene,string view,ColorPipelinePlan original,RenderTargetProfile profile,RenderDeviceCapabilities capabilities,RenderRequirement[] requested,PostShaderPackage? explicitTone)
     {
+        if(original.UsesGlslPasses&&profile.Target!="windows")throw new RenderContractException("GLSL_PASS_TARGET_UNSUPPORTED","GLSL fullscreen passes require Windows Vulkan.");
         if(original.UsesDataTextures&&profile.Target!="windows")throw new RenderContractException("DATA_TEXTURE_TARGET_UNSUPPORTED","CPU data texture uploads require Windows Vulkan.");
         var selected=RenderCompositionDeclaration.Select(profile,capabilities,requested,original.Deferred is null?"forward":"deferred");var passes=original.Passes.ToList();
         string output=original.OutputResource;

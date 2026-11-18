@@ -578,6 +578,8 @@ public sealed unsafe partial class ForwardRenderer
         string? detail=(UsesFsr1Upscale||UsesNisUpscale)&&(id is "fsr-easu" or "scaled")
             ?"FSR1/NIS requires finite display-referred sRGB RGB values in [0,1]; an invalid input or nonfinite spatial output was detected."
             :null;
+        if (_pipelinePaths?.ColorPipeline?.Passes.FirstOrDefault(p => p.Output == id)?.Shader?.Program.GlslPassSource is {} source)
+            detail = $"GLSL pass output at {source.File}:{source.Line}:{source.Column}. Inspect the GLSL source map with ShaderNumericChecks.PerNode for intermediate values.";
         return new RenderContractException("PIPELINE_NONFINITE_RESULT: resource="+id,detail);
     }
     public void ValidatePipelineFiniteOutputs()

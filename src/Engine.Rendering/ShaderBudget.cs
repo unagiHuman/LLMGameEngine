@@ -14,6 +14,12 @@ public sealed partial class ShaderGraphBuilder
     internal bool RenderBuilderOrigin { get; set; }
     internal bool GBufferBuilderOrigin { get; set; }
     private readonly HashSet<int> glslOutputs = [];
+    private readonly Dictionary<int, ShaderSourceSpan> glslPassOutputs = [];
+    internal void NoteGlslPassOutput(ShaderExpr<ShaderFloat4> output, string module, ShaderSourceSpan lastStatement)
+    {
+        var source = Own(output).Source;
+        glslPassOutputs[output.NodeId] = source.File == module && source.Line > 0 ? source : lastStatement;
+    }
     private readonly Dictionary<int,ShaderSourceSpan> glslTranslucentOutputs = [];
     internal void NoteGlslTranslucentOutput(ShaderExpr<ShaderFloat4> output,string module)
     {

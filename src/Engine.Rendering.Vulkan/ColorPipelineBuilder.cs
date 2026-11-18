@@ -161,7 +161,7 @@ public sealed partial class ColorPipelinePlan
     internal IReadOnlyList<ColorHistoryDefinition> Histories => histories;
     internal IReadOnlyList<RenderStorageBufferDefinition> Buffers => buffers;
     internal ColorPipelinePlan(IEnumerable<ColorPassDefinition> definitions, string output,IEnumerable<ColorHistoryDefinition>? histories=null,IEnumerable<RenderStorageBufferDefinition>? buffers=null,long storageBufferBudget=ColorPipelineBuilder.DefaultStorageBufferBudget,IEnumerable<RenderImageDefinition>? images=null,RenderResourceProfile resourceProfile=RenderResourceProfile.Standard,IEnumerable<RenderGeometryBufferInput>? geometryInputs=null,IEnumerable<RenderMaterialFieldInput>? materialInputs=null,RenderBudgetPolicy? budgetPolicy=null)
-    { BudgetPolicy=budgetPolicy??RenderBudgetPolicy.Compatibility; ColorPipelineBuilder.ValidateStorageBudget(storageBufferBudget,resourceProfile);StorageBufferBudget=storageBufferBudget;this.images=images?.ToArray()??[];ResourceProfile=resourceProfile;passes=definitions.ToArray();OutputResource=output;this.histories=histories?.ToArray()??[];this.buffers=buffers?.ToArray()??[];this.geometryInputs=geometryInputs?.ToArray()??[];this.materialInputs=materialInputs?.ToArray()??[];ValidateNumericHistoryInputs();geometryPrepassIds=ValidateGeometryInputs();materialPrepassIds=ValidateMaterialInputs();transparentLayerAppearancePassIds=ValidateTransparentLayerHistoryAppearance(); }
+    { BudgetPolicy=budgetPolicy??RenderBudgetPolicy.Compatibility; ColorPipelineBuilder.ValidateStorageBudget(storageBufferBudget,resourceProfile);StorageBufferBudget=storageBufferBudget;this.images=images?.ToArray()??[];ResourceProfile=resourceProfile;passes=definitions.ToArray();OutputResource=output;this.histories=histories?.ToArray()??[];this.buffers=buffers?.ToArray()??[];this.geometryInputs=geometryInputs?.ToArray()??[];this.materialInputs=materialInputs?.ToArray()??[];(passes, glslPrepassIds)=OrderGlslPasses(passes);ValidateNumericHistoryInputs();geometryPrepassIds=ValidateGeometryInputs();materialPrepassIds=ValidateMaterialInputs();transparentLayerAppearancePassIds=ValidateTransparentLayerHistoryAppearance(); }
     private void ValidateNumericHistoryInputs()
     {
         if(!UsesNumericHistoryInputs)return;
@@ -225,7 +225,7 @@ public sealed partial class ColorPipelineBuilder
     private RenderHistory CreateHistory(string id,ShaderSemantic space,Vector4 initial,RenderBufferExtent extent)
     {
         extent=extent with{DeviceBudget=SceneScaleBudget is not null&&(extent.Width>512||extent.Height>512)?SceneScaleBudget:null};extent.Validate();
-        ChargeDeclaration(id); if(histories.Count>=HistoryCapacity)throw new RenderContractException("COLOR_HISTORY_CAPACITY");
+        ChargeDeclaration(id); if(histories.Count>=HistoryCapacity)throw new RenderContractException("COLOR_HISTORY_CAPACITY", "Standard supports 4 Histories. Pack compatible state into RGBA channels or use the DeviceBudget declaration and device limits.");
         if(!ValidId(id)||histories.ContainsKey(id))throw new RenderContractException("COLOR_HISTORY_ID");
         if(space is not(ShaderSemantic.None or ShaderSemantic.LinearColor or ShaderSemantic.SrgbColor)||!float.IsFinite(initial.X)||!float.IsFinite(initial.Y)||!float.IsFinite(initial.Z)||!float.IsFinite(initial.W))throw new RenderContractException("COLOR_HISTORY_INITIAL");
         var value=new RenderHistory(this,id,space,initial,extent);histories.Add(id,value);return value;
@@ -332,7 +332,7 @@ public sealed partial class ColorPipelineBuilder
             bindings.Add(r.Name,s);
         }
         if(passes.SelectMany(p=>p.Samples.Values).Concat(bindings.Values).Where(s=>s.Asset is not null||s.CubeAsset is not null).Select(s=>s.Resource).Distinct(StringComparer.Ordinal).Count()>14)
-            throw new RenderContractException("COLOR_SAMPLE_CAPACITY");
+            throw new RenderContractException("COLOR_SAMPLE_CAPACITY", SampleCapacityHint);
         var result=Add(id, "shader", input, auxiliary, package.Program.OutputSemantic, package, values, owned);
         passes[^1]=passes[^1] with {Samples=bindings}; return result;
     }
@@ -353,7 +353,7 @@ public sealed partial class ColorPipelineBuilder
     private RenderColor Add(string id, string kind, RenderColor input, RenderColor? auxiliary, ShaderSemantic output,
         PostShaderPackage? shader, float[] values, Dictionary<string, float[]> uniforms)
     {
-        ChargeDeclaration(id,shader is null?0:System.Text.Encoding.UTF8.GetByteCount(shader.Program.CanonicalJson)); if (passes.Count >= PassCapacity) throw new RenderContractException("COLOR_PLAN_CAPACITY");
+        ChargeDeclaration(id,shader is null?0:System.Text.Encoding.UTF8.GetByteCount(shader.Program.CanonicalJson)); if (passes.Count >= PassCapacity) throw new RenderContractException("COLOR_PLAN_CAPACITY", PassCapacityHint);
         if (!ValidId(id) || !ids.Add(id))
             throw new RenderContractException("COLOR_PLAN_ID");
         string passId = "user-" + id, resource = "user-color-" + id;
