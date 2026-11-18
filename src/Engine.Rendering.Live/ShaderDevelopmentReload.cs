@@ -11,6 +11,12 @@ public interface IShaderDevelopmentModule
     ShaderProgram BuildShader();
 }
 
+/// <summary>Optional skeleton PostModule declaration. Executed by the Cook worker, once per source generation.</summary>
+public interface ISkeletonShaderTargets : IShaderDevelopmentModule
+{
+    void ConfigureTargets(ColorPipelineBuilder targets, Func<ShaderProgram, PostShaderPackage> cookPass);
+}
+
 /// <summary>Color is a resource-free post pass. Material prepares an owned material package;
 /// installation is deliberately not implied by preparation.</summary>
 public enum ShaderDevelopmentKind { Color, Material }
@@ -25,6 +31,7 @@ public sealed record ShaderDevelopmentResult(long Sequence, string File, bool Pr
     RenderLiveDiagnostic[] Diagnostics, string SourceSha256, ShaderDevelopmentTiming Timing,
     PostShaderPackage? Color, MaterialShaderPackage? Material, WeakReference? RetiredContext)
 {
+    public ColorPipelinePlan? SkeletonTargets { get; init; }
 #if SHADER_DEVELOPMENT_WORKER
     /// <summary>Authoring-only location receipts, retained independently of the collectible module.</summary>
     public ShaderNodeInspection[] AuthoringNodes { get; init; } = [];
@@ -268,7 +275,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
         Stopwatch? cookClock = null;
         try
         {
-            var stage = Stopwatch.StartNew(); var shader = candidate.RequireModule<IShaderDevelopmentModule>().BuildShader()
+            var stage = Stopwatch.StartNew(); var module = candidate.RequireModule<IShaderDevelopmentModule>();
+            var shader = module.BuildShader()
                 ?? throw new InvalidOperationException("SHADER_DEV_PROGRAM_REQUIRED");
 #if SHADER_DEVELOPMENT_WORKER
             RejectExplicitNativeNonfinite(shader,file);
@@ -276,16 +284,24 @@ public sealed class ShaderDevelopmentReload : IDisposable
             authorMs = stage.Elapsed.TotalMilliseconds; stage.Restart(); cookClock = stage;
             cooker.BeginJob();
             PostShaderPackage? color = null; MaterialShaderPackage? material = null;
+            ColorPipelinePlan? targets = null;
             if (kind == ShaderDevelopmentKind.Color) color = cooker.Cook(shader, RenderShaderKind.Color, cancellation).Package;
             else material = cooker.CookMaterial(shader, cancellation: cancellation).Package;
+            if (module is ISkeletonShaderTargets skeleton)
+            {
+                if (color is null) throw new RenderContractException("SKELETON_TARGET_MODULE", "Declare skeleton targets in PostModule.");
+                targets = AuthorShaderComposition.BuildPlan(color, null, builder => skeleton.ConfigureTargets(builder,
+                    program => cooker.Cook(program, RenderShaderKind.Compute, cancellation).Package));
+            }
             cookMs = stage.Elapsed.TotalMilliseconds;
             var notices=shader.AuthoringWarnings.Select(d=>new RenderLiveDiagnostic(d.Code,"Warning",d.Message,NormalizeLocation(d.Source?.File,file),d.Source?.Line??0,d.Source?.Column??0));
             return new(id, file, true, null, [..compile.Diagnostics,..notices], compile.SourceSha256, Timing(), color, material, retired)
+                { SkeletonTargets = targets,
 #if SHADER_DEVELOPMENT_WORKER
-                { AuthoringNodes = shader.Nodes, CompilerEntries = cooker.InspectCompilerTimings().TakeLast((int)Math.Min(256, cooker.CompilerCompletions - previousCompilerCount)).ToArray(),
-                    MaterialPackageCheckMilliseconds = kind == ShaderDevelopmentKind.Material && cooker.PersistentCacheHits == disk && cooker.CacheHits == memory ? cooker.DevelopmentMaterialPackageCheckMilliseconds : 0 }
+                    AuthoringNodes = shader.Nodes, CompilerEntries = cooker.InspectCompilerTimings().TakeLast((int)Math.Min(256, cooker.CompilerCompletions - previousCompilerCount)).ToArray(),
+                    MaterialPackageCheckMilliseconds = kind == ShaderDevelopmentKind.Material && cooker.PersistentCacheHits == disk && cooker.CacheHits == memory ? cooker.DevelopmentMaterialPackageCheckMilliseconds : 0
 #endif
-                ;
+                };
         }
         catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException and not OperationCanceledException)
         {

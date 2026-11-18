@@ -1,0 +1,159 @@
+using System.Numerics;
+using Engine.Rendering;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed partial class AuthorShaderComposition
+{
+    /// <summary>The named program used by a skeleton MaterialModule with author uniforms or fields.</summary>
+    public const string MaterialProgramId = "skeletonAuthorMaterial";
+
+    private sealed class DataUpdate(RenderStorageBufferDefinition declaration)
+    {
+        internal readonly RenderStorageBufferDefinition Declaration = declaration;
+        internal readonly float[] Values = new float[declaration.DataTexture!.Initial.Length];
+        internal bool Pending;
+    }
+
+    private sealed class UniformUpdate(ShaderParameter parameter, string? passId)
+    {
+        internal readonly ShaderParameter Parameter = parameter;
+        internal readonly string? PassId = passId;
+        internal readonly float[] Values = new float[ShaderTypes.Components(parameter.Type)];
+        internal bool Pending;
+    }
+
+    private readonly Dictionary<string, DataUpdate> textures = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Pass, string Name), UniformUpdate> passUniforms = [];
+    private readonly Dictionary<string, UniformUpdate> materialUniforms = new(StringComparer.Ordinal);
+    private readonly List<DataUpdate> pendingTextures = [];
+    private readonly List<UniformUpdate> pendingUniforms = [];
+    private MaterialProgramBinding? materialBinding;
+    private Dictionary<string, float[]>? materialValues;
+
+    private static ForwardShaderPaths MaterialPaths(string shaders, ForwardShaderPaths original, MaterialShaderPackage material, ColorPipelinePlan plan)
+    {
+        var paths = original with { Fragment = Path.Combine(shaders, "hdr.frag.spv") };
+        if (!MaterialShaderAuthoring.IsBound(material.Fragment, material.Vertex))
+            return paths with { MaterialPackage = material };
+        if (plan.MaterialInputs.Any(field => field.ProgramId != MaterialProgramId))
+            throw new RenderContractException("SKELETON_MATERIAL_PROGRAM", $"Declare skeleton material fields for {MaterialProgramId}.");
+        return paths with { MaterialPrograms = new(new Dictionary<string, MaterialShaderPackage>(StringComparer.Ordinal) { [MaterialProgramId] = material }) };
+    }
+
+    private void InitializeFrameValues(ColorPipelinePlan plan, MaterialShaderPackage material)
+    {
+        foreach (var buffer in plan.Buffers)
+            if (buffer.DataTexture is not null) textures.Add(buffer.Id, new(buffer));
+        foreach (var pass in plan.Passes)
+        {
+            if (pass.Shader is null) continue;
+            foreach (var parameter in pass.Shader.Program.Parameters)
+            {
+                if (parameter.Kind != "uniform" || pass.Id == PostPassId && parameter.Name is "glslTime" or "glslResolution") continue;
+                string authorId = pass.Id.StartsWith("user-", StringComparison.Ordinal) ? pass.Id[5..] : pass.Id;
+                passUniforms.Add((authorId, parameter.Name), new(parameter, pass.Id));
+            }
+        }
+        if (Forward.MaterialPrograms is not null)
+        {
+            materialValues = new(StringComparer.Ordinal);
+            foreach (var parameter in MaterialShaderAuthoring.UserUniforms(material.Fragment, material.Vertex))
+            {
+                var update = new UniformUpdate(parameter, null);
+                materialUniforms.Add(parameter.Name, update);
+                materialValues.Add(parameter.Name, new float[update.Values.Length]);
+            }
+            var fields = plan.MaterialInputs.ToDictionary(field => field.SampleName, field => new RenderMaterialFieldBinding(
+                field.ResourceId, field.Width, field.Height, field.Filter, field.Address)
+                { LayerRows = field.LayerRows, SliceHeight = field.SliceHeight }, StringComparer.Ordinal);
+            materialBinding = new(MaterialProgramId, materialValues, null, null, null, null, fields);
+            MaterialShaderAuthoring.ValidateBinding(material.Fragment, material.Vertex, materialBinding);
+        }
+        pendingTextures.EnsureCapacity(textures.Count);
+        pendingUniforms.EnsureCapacity(passUniforms.Count + materialUniforms.Count);
+    }
+
+    /// <summary>Clear unfinished Describe values before collecting the next frame.</summary>
+    public void BeginFrameValues()
+    {
+        foreach (var texture in pendingTextures) texture.Pending = false;
+        foreach (var uniform in pendingUniforms) uniform.Pending = false;
+        pendingTextures.Clear();
+        pendingUniforms.Clear();
+    }
+
+    /// <summary>Snapshot a complete replacement during Describe. The caller can immediately reuse its array.</summary>
+    public void QueueDataTexture(string id, ReadOnlySpan<float> values)
+    {
+        if (id is null || !textures.TryGetValue(id, out var texture))
+            throw new RenderContractException("DATA_TEXTURE_ID", $"No CPU data texture named '{id}'.");
+        var extent = texture.Declaration.Extent;
+        RenderDataTextureDefinition.ValidateValues(extent.Width, extent.Height, values);
+        values.CopyTo(texture.Values);
+        if (!texture.Pending) pendingTextures.Add(texture);
+        texture.Pending = true;
+    }
+
+    /// <summary>Queue a typed author value. A null pass selects the skeleton's named material program.</summary>
+    public void QueueShaderValue(string? pass, string name, ShaderValueType type, Vector4 value)
+    {
+        UniformUpdate? uniform = name is null ? null
+            : pass is null ? materialUniforms.GetValueOrDefault(name) : passUniforms.GetValueOrDefault((pass, name));
+        if (uniform is null)
+            throw new RenderContractException("SKELETON_SHADER_VALUE_NAME", $"Unknown author uniform '{name}' in '{pass ?? MaterialProgramId}'. Use the declared pass ID and uniform name.");
+        if (uniform.Parameter.Type != type)
+            throw new RenderContractException("SKELETON_SHADER_VALUE_TYPE", $"Uniform '{name}' in '{pass ?? MaterialProgramId}' requires {uniform.Parameter.Type}, received {type}.");
+        Span<float> components = stackalloc float[] { value.X, value.Y, value.Z, value.W };
+        var submitted = components[..uniform.Values.Length];
+        foreach (float component in submitted)
+            if (!float.IsFinite(component))
+                throw new RenderContractException("SKELETON_SHADER_VALUE_NONFINITE", $"Uniform '{name}' in '{pass ?? MaterialProgramId}' requires finite values.");
+        submitted.CopyTo(uniform.Values);
+        if (!uniform.Pending) pendingUniforms.Add(uniform);
+        uniform.Pending = true;
+    }
+
+    /// <summary>Submit the collected updates on the renderer owner before the first consumer pass.</summary>
+    public ForwardFrameInput ApplyFrameValues(ForwardRenderer renderer, long tick, ForwardFrameInput frame)
+    {
+        if (pendingTextures.Count != 0 || pendingUniforms.Count != 0)
+        {
+            foreach (var texture in pendingTextures)
+                renderer.ReplaceDataTexture(texture.Declaration.Id, texture.Values);
+            bool materialChanged = false;
+            foreach (var uniform in pendingUniforms)
+            {
+                if (uniform.PassId is { } id)
+                    renderer.SetAuthorColorUniform(id, uniform.Parameter.Name, uniform.Values);
+                else
+                {
+                    var current = materialValues![uniform.Parameter.Name];
+                    if (EqualUniformBits(current, uniform.Values)) continue;
+                    uniform.Values.CopyTo(current, 0);
+                    materialChanged = true;
+                }
+            }
+            if (materialChanged) materialBinding = materialBinding!.WithUniforms(materialValues!);
+            BeginFrameValues();
+        }
+        return BindFrame(renderer, tick, frame);
+    }
+
+    /// <summary>Bind the composition's accepted values without consuming queued logic from another generation.</summary>
+    public ForwardFrameInput BindFrame(ForwardRenderer renderer, long tick, ForwardFrameInput frame)
+    {
+        UpdateFrame(renderer, tick);
+        if (materialBinding is not null)
+        {
+            var materials = frame.Scene.Materials;
+            for (int i = 0; i < materials.Length; i++)
+                if (materials[i] is { Blend: ForwardMaterialBlend.Opaque, ProgramBinding: null } material)
+                    materials[i] = material with { ProgramBinding = materialBinding };
+        }
+        return frame;
+    }
+
+    private static bool EqualUniformBits(ReadOnlySpan<float> left, ReadOnlySpan<float> right)
+        => System.Runtime.InteropServices.MemoryMarshal.AsBytes(left).SequenceEqual(System.Runtime.InteropServices.MemoryMarshal.AsBytes(right));
+}

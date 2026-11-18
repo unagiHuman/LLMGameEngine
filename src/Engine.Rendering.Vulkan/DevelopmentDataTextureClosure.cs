@@ -23,7 +23,7 @@ public sealed partial class DevelopmentPipelinePackage
         return int.TryParse(value[65..], NumberStyles.None, CultureInfo.InvariantCulture, out _);
     }
 
-    private static Func<RenderDataTextureDefinition, string[]>? DataTextureWriter(SortedDictionary<string, byte[]> files, ColorPipelinePlan plan)
+    internal static Func<RenderDataTextureDefinition, string[]>? DataTextureWriter(SortedDictionary<string, byte[]> files, ColorPipelinePlan plan)
     {
         if (!plan.UsesDataTextures) return null;
         int perFile = checked((int)Math.Min(1048576, ArchiveFor(plan)?.FileBytes ?? 1048576));
