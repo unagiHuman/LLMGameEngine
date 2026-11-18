@@ -12,7 +12,6 @@ internal static class MaterialSceneSampling
     internal const int FrameBytes = 80;
 
     internal static bool IsResource(string kind) => kind is Color or Depth;
-    internal static bool IsGlslInput(string name) => name is Color or Depth or "vScreenUv" or "vViewDepth";
     internal static bool ReadsColor(ShaderProgram program) => HasResource(program, Color);
     internal static bool ReadsDepth(ShaderProgram program) => HasResource(program, Depth);
     internal static bool UsesScreenUv(ShaderProgram program) => HasInput(program, ScreenUv);

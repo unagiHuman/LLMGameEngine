@@ -25,6 +25,7 @@ public sealed partial class ShaderGlslCompiler
 {
     private readonly ShaderGraphBuilder graph;
     private readonly Dictionary<string,Bound> bindings = new(StringComparer.Ordinal);
+    private readonly Dictionary<string,Bound> sceneBindings = new(StringComparer.Ordinal);
     private readonly List<ShaderDiagnostic> diagnostics = [];
     private sealed record Bound(string Type, Func<ShaderValue>? Value, Func<ShaderSampled2D>? Resource = null, bool Scene = false);
     /// <summary>Informational diagnostics for choices such as loop lowering and texture LOD.</summary>
@@ -49,10 +50,10 @@ public sealed partial class ShaderGlslCompiler
     internal void BindDeferred<T>(string name,Func<ShaderExpr<T>> value,bool scene=false) where T:struct
     {
         string type=ShaderTypes.Type<T>() switch {ShaderValueType.Float=>"float",ShaderValueType.Float2=>"vec2",ShaderValueType.Float3=>"vec3",ShaderValueType.Float4=>"vec4",ShaderValueType.Bool=>"bool",_=>throw ShaderErrors.Fail("SHADER_TYPE_UNSUPPORTED","Unsupported binding type.")};
-        if(!bindings.TryAdd(name,new(type,()=>ShaderValue.From(value()),Scene:scene)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
+        if(!(scene?sceneBindings:bindings).TryAdd(name,new(type,()=>ShaderValue.From(value()),Scene:scene)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
     }
     internal void BindResourceDeferred(string name,Func<ShaderSampled2D> value,bool scene=false)
-    {if(!bindings.TryAdd(name,new("sampler2D",null,value,scene)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);}
+    {if(!(scene?sceneBindings:bindings).TryAdd(name,new("sampler2D",null,value,scene)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);}
     /// <summary>Compile an opaque Material main entry to a numeric RGBA expression.</summary>
     public ShaderExpr<ShaderFloat4> CompileMaterial(string source,string module="<glsl-material>") => Compile(source,module,false);
     /// <summary>Compile an opaque fragment and link its smooth varying reads to a GLSL vertex program.</summary>
@@ -88,15 +89,29 @@ public sealed partial class ShaderGlslCompiler
             throw ShaderErrors.Fail("SHADER_GLSL_VERTEX_DISPLACEMENT_BOUND",
                 "Declare a finite, nonnegative displacementBound in local mesh units.",source:source);
     }
+    private Dictionary<string,Bound> MaterialBindings(Unit unit,ShaderProgram? vertex)
+    {
+        if(sceneBindings.Count==0)return bindings;
+        // Preserve explicit bindings and authored symbols that predate the scene input names.
+        var result=new Dictionary<string,Bound>(bindings,StringComparer.Ordinal);
+        var outputs=vertex?.GlslVaryings??[];
+        foreach(var (name,binding) in sceneBindings)
+            if(!unit.Declarations.Any(d=>d.Identifier.Text==name&&d.Qualifier.Text is "const" or "out")&&
+               !outputs.Any(output=>output.Name==name))
+                result.TryAdd(name,binding);
+        return result;
+    }
+
     private ShaderExpr<ShaderFloat4> Compile(string source,string module,bool post,ShaderProgram? vertex=null,bool translucent=false)
     {
         diagnostics.Clear(); LastCost=new(0,[],[]); int start=graph.NodeCount;
         var unit=ShaderGlslSyntax.Parse(source,module,linkedMaterial:vertex is not null);
-        if(post&&unit.Declarations.FirstOrDefault(d=>MaterialSceneSampling.IsGlslInput(d.Identifier.Text)) is {} scene)
+        if(post&&unit.Declarations.FirstOrDefault(d=>d.Identifier.Text==MaterialSceneSampling.Color) is {} scene)
             throw ShaderErrors.Fail("SHADER_GLSL_POST_SCENE_INPUT", "Use iChannel0 for scene color in CompilePost.",
                 source:scene.Identifier.Span,actual:scene.Identifier.Text);
-        var linked=vertex is null?null:new LinkedVaryings(this,unit,vertex);
-        var lower=new Lower(graph,linked?.Inputs??bindings,unit,diagnostics,post,ForceUnrollForTest);
+        var inputs=post?bindings:MaterialBindings(unit,vertex);
+        var linked=vertex is null?null:new LinkedVaryings(this,unit,vertex,inputs);
+        var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest);
         try
         {
             var result=lower.Run(module,translucent);

@@ -161,6 +161,21 @@ internal static partial class Program
             var unused=TranslucentPlate("vec4(1.0)",declarations:A2ColorUniform+"\n"+A2DepthUniform);
             AssertInputs(unused.Program,[],[]);
             RequireTranslucent(unused.Program.IrSchemaVersion==42,"Unused GLSL names changed the stage a1 schema");
+            var legacyBuilder=new ShaderGraphBuilder();
+            var legacyGlsl=GlslInputs.Material(legacyBuilder,legacyBuilder.Constant(0f));
+            legacyGlsl.Bind("opaqueColor",legacyBuilder.Constant(.5f));
+            var legacyRgba=legacyGlsl.CompileMaterial("""
+                uniform float opaqueColor;
+                const float vViewDepth=0.25;
+                void main(){gl_FragColor=vec4(opaqueColor,vViewDepth,0.0,1.0);}
+                """);
+            var legacyProgram=legacyBuilder.BuildSurface("legacyNames",GlslOutputs.Material(legacyBuilder,legacyRgba));
+            AssertInputs(legacyProgram,[],[]);
+            var postGraph=new ShaderGraphBuilder();
+            _=GlslInputs.Post(postGraph).CompilePost("""
+                const float vViewDepth=0.25;
+                void mainImage(out vec4 c,in vec2 p){c=vec4(vViewDepth);}
+                """);
 
             foreach(var (name,sample,offsetX,offsetY) in new[]{
                 ("own-uv","texture2D(opaqueColor,vScreenUv)",0,0),
@@ -379,6 +394,7 @@ internal static partial class Program
             writer.WriteNumber("fragmentSchema",packageA2.Fragment.IrSchemaVersion);
             writer.WriteNumber("materialSchema",packageA2.Manifest.SchemaVersion);
             writer.WriteNumber("unchangedUnusedGlslSchema",unused.Program.IrSchemaVersion);
+            writer.WriteBoolean("legacyGlslNamesRetained",true);
             writer.WriteStartArray("cases");
             foreach(var measurement in cases)measurement.WriteTo(writer);
             writer.WriteEndArray();

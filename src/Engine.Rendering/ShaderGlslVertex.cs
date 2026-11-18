@@ -24,11 +24,11 @@ public sealed partial class ShaderGlslCompiler
         private readonly List<ShaderGlslVarying> reads=[];
         internal Dictionary<string,Bound> Inputs { get; }
 
-        internal LinkedVaryings(ShaderGlslCompiler compiler,Unit unit,ShaderProgram vertex)
+        internal LinkedVaryings(ShaderGlslCompiler compiler,Unit unit,ShaderProgram vertex,Dictionary<string,Bound> fragmentBindings)
         {
             this.compiler=compiler;outputs=vertex.GlslVaryings;
             vertexParameterNames=vertex.Parameters.Select(p=>p.Name).ToHashSet(StringComparer.Ordinal);
-            Inputs=new(compiler.bindings,StringComparer.Ordinal);
+            Inputs=new(fragmentBindings,StringComparer.Ordinal);
             foreach(var output in outputs)
                 if(Inputs.ContainsKey(output.Name))
                     throw ShaderErrors.Fail("SHADER_GLSL_VARYING_NAME","The vertex varying name is already bound by the fragment.",
@@ -36,7 +36,7 @@ public sealed partial class ShaderGlslCompiler
             foreach(var declaration in unit.Declarations.Where(d=>d.Qualifier.Text=="varying"))
             {
                 // Built-in GLSL material varyings retain their existing bindings.
-                if(compiler.bindings.ContainsKey(declaration.Identifier.Text))continue;
+                if(fragmentBindings.ContainsKey(declaration.Identifier.Text))continue;
                 var varying=Varying(declaration);
                 var output=outputs.FirstOrDefault(v=>v.Name==varying.Name);
                 if(output is not null&&output.Type!=varying.Type)
