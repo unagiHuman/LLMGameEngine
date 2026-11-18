@@ -272,6 +272,15 @@ internal static partial class Program
                     _=A3Vertex("uniform sampler2D "+sceneName+";void main(){transformed=position+texture("+sceneName+",uv).xyz;}");
                     return Accept(c);
                 },"data textures and GLSL targets");
+            foreach (string sceneName in new[]{"vScreenUv","vViewDepth"})
+                Reject(sceneName,"SHADER_GLSL_VERTEX_RESOURCE",c=>
+                {
+                    _=A3Vertex("void main(){transformed=position+vec3("+sceneName+");}");
+                    return Accept(c);
+                },"data textures and GLSL targets");
+            var local = A3Vertex("void main(){float vViewDepth=0.0;transformed=position+vec3(vViewDepth);}");
+            RequireTranslucent(local.IrSchemaVersion==41 && local.Resources.Length==0,
+                "An authored vertex local was treated as a scene input");
             Reject("rgba8","SHADER_GLSL_VERTEX_RESOURCE",c=>
             {
                 _=A3Vertex("uniform sampler2D map;void main(){transformed=position+texture2D(map,uv).xyz;}",asset:"map");

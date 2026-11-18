@@ -326,6 +326,7 @@ public sealed partial class ShaderGlslCompiler
                     throw Error(MaterialSceneSampling.TranslucentRequired,name.Span,MaterialSceneSampling.ForwardSupport,name.Text);
                 return global;
             }
+            if(vertexEntry&&VertexSceneInput(name.Text))throw VertexResourceError(name.Span,name.Text);
             throw Unknown(name);
         }
         private void Push()=>scopes.Add(new(StringComparer.Ordinal));
@@ -458,7 +459,11 @@ public sealed partial class ShaderGlslCompiler
                     continue;
                 }
                 if(declaration.Qualifier.Text=="out")throw Error("SHADER_GLSL_VARYING_QUALIFIER",declaration.Identifier.Span,"Declare a smooth vertex output using varying.",declaration.Identifier.Text);
-                if(!globals.TryGetValue(declaration.Identifier.Text,out var bound))throw Unknown(declaration.Identifier,globals.Keys);
+                if(!globals.TryGetValue(declaration.Identifier.Text,out var bound))
+                {
+                    if(VertexSceneInput(declaration.Identifier.Text))throw VertexResourceError(declaration.Identifier.Span,declaration.Identifier.Text);
+                    throw Unknown(declaration.Identifier,globals.Keys);
+                }
                 if(bound.Type!=declaration.Type.Text)throw TypeError(declaration.Type.Span,"GLSL declaration and bound input type differ.",declaration.Type.Text+" / "+bound.Type);
             }
             if(!functions.TryGetValue("main",out var function))throw Error("SHADER_GLSL_SYMBOL",new(module,1,1),"Required entry is missing.","main");
@@ -812,6 +817,24 @@ public sealed partial class ShaderGlslCompiler
             }
             return new("vec"+width,math.Vector(elements,width,at));
         }
+        private ShaderSampled2D? Sampler(Call call)
+        {
+            var argument=call.Arguments[0];
+            if(!vertexEntry)return Evaluate(argument).Resource;
+            var name=argument as Name;
+            if(name is not null&&VertexSceneInput(name.Value.Text))
+                throw VertexResourceError(call.Span,name.Value.Text);
+            ShaderSampled2D? resource;
+            try { resource=Evaluate(argument).Resource; }
+            catch(ShaderBuildException error) when(error.Diagnostic.Code=="SHADER_GLSL_SYMBOL")
+            {
+                throw VertexResourceError(call.Span,name?.Value.Text??call.Identifier.Text);
+            }
+            if(resource?.Binding.Kind!="storageBuffer")
+                throw VertexResourceError(call.Span,name?.Value.Text??call.Identifier.Text);
+            return resource;
+        }
+
         private Data Evaluate(Expression expression)
         {
             current=expression.Span;
@@ -866,7 +889,7 @@ public sealed partial class ShaderGlslCompiler
             {
                 bool fetch=name=="texelFetch";
                 if(call.Arguments.Length!=(fetch?3:2))throw TypeError(at,"Texture call argument count differs.",name);
-                var resource=Evaluate(call.Arguments[0]).Resource??throw TypeError(at,"Texture call requires a bound sampler2D.",name);
+                var resource=Sampler(call)??throw TypeError(at,"Texture call requires a bound sampler2D.",name);
                 if(resource.Binding.Kind!="storageBuffer")
                     throw Error("SHADER_GLSL_TEXEL_SAMPLER",at,"texelFetch and textureSize require a numerical Buffer or field sampler.",resource.Binding.Kind);
                 if(Evaluate(call.Arguments[^1]) is not {Type:"int",Number.Integer:0})
@@ -882,7 +905,7 @@ public sealed partial class ShaderGlslCompiler
             if(name is "texture" or "texture2D" or "textureLod")
             {
                 if(call.Arguments.Length!=(name=="textureLod"?3:2))throw TypeError(at,"Texture call argument count differs.",name);
-                var resource=Evaluate(call.Arguments[0]).Resource??throw TypeError(at,"Texture call requires a bound sampler2D.");
+                var resource=Sampler(call)??throw TypeError(at,"Texture call requires a bound sampler2D.");
                 var uv=math.As<ShaderFloat2>(Numeric(Evaluate(call.Arguments[1]),at),at);
                 var lod=name=="textureLod"?math.As<ShaderFloat>(Numeric(Evaluate(call.Arguments[2]),at),at):graph.Constant(0f,at);
                 if(name=="textureLod"&&resource.Binding.Kind=="storageBuffer"&&graph.Node(lod.NodeId) is {Operation:ShaderOperation.Constant,Values:[var level]}&&level!=0)

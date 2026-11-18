@@ -84,7 +84,7 @@ public sealed partial class ShaderGlslCompiler
 
     // Validate the complete syntax tree before lowering: matrix names are meaningful only in
     // the one accepted clip-position expression, never as general graph inputs.
-    private Unit PrepareVertex(Unit unit)
+    private static Unit PrepareVertex(Unit unit)
     {
         const string hint="Assign transformed and objectNormal in local space, or use gl_Position = projectionMatrix * modelViewMatrix * vec4(<vec3>, 1.0). Read world position in the fragment as vWorldPosition.";
         static bool Forbidden(string name)=>name is "gl_Position" or "projectionMatrix" or "modelViewMatrix" or "modelMatrix" or "viewMatrix" or "normalMatrix";
@@ -94,7 +94,6 @@ public sealed partial class ShaderGlslCompiler
             switch(e)
             {
                 case Name n when Forbidden(n.Value.Text):throw Reject(n.Value);
-                case Name n when VertexSceneInput(n.Value.Text):throw VertexResourceError(n.Value.Span,n.Value.Text);
                 case Unary u:ExpressionCheck(u.Value);break;
                 case Binary b:ExpressionCheck(b.Left);ExpressionCheck(b.Right);break;
                 case Conditional c:ExpressionCheck(c.Condition);ExpressionCheck(c.Yes);ExpressionCheck(c.No);break;
@@ -102,10 +101,6 @@ public sealed partial class ShaderGlslCompiler
                     if(Forbidden(c.Identifier.Text))throw Reject(c.Identifier);
                     if(c.Identifier.Text is "textureGrad" or "textureProj" or "textureOffset" or "textureGather")
                         throw VertexResourceError(c.Span,c.Identifier.Text);
-                    if(c.Identifier.Text is "texture" or "texture2D" or "textureLod" or "texelFetch" or "textureSize"
-                        && c.Arguments.FirstOrDefault() is Name sampler
-                        && (!bindings.TryGetValue(sampler.Value.Text,out var bound) || (bound.Resource is null || bound.Resource().Binding.Kind!="storageBuffer")))
-                        throw VertexResourceError(c.Span,sampler.Value.Text);
                     foreach(var a in c.Arguments)ExpressionCheck(a);break;
                 case Member m:ExpressionCheck(m.Target);break;
             }
@@ -141,7 +136,7 @@ public sealed partial class ShaderGlslCompiler
         foreach(var d in unit.Declarations)
         {
             if(Forbidden(d.Identifier.Text))throw Reject(d.Identifier);
-            if(d.Qualifier.Text=="uniform"&&VertexSceneInput(d.Identifier.Text))
+            if(d.Qualifier.Text=="uniform"&&d.Type.Text=="sampler2D"&&VertexSceneInput(d.Identifier.Text))
                 throw VertexResourceError(d.Identifier.Span,d.Identifier.Text);
             if(d.Initial is not null)ExpressionCheck(d.Initial);
         }
