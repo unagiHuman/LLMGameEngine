@@ -10,8 +10,7 @@ public sealed partial class ColorPipelineBuilder
     internal const string SampleCapacityHint = "Pack compatible values into RGBA channels. The current sampled-asset limit also applies with DeviceBudget.";
 
     /// <summary>Declare a retained, fixed-size RGBA32F target for a CompilePass Compute program.</summary>
-    /// <param name="previousFrame">Optional sampler name for the target's own NumericHistory.</param>
-    /// <param name="initial">Clear value read by the previous-frame sampler on a cold frame.</param>
+    /// <remarks>The optional previous-frame sampler reads this target's own NumericHistory, cleared to the initial value on a cold frame.</remarks>
     public RenderStorageBuffer GlslTarget(string id, int width, int height, RenderBufferFormat format = RenderBufferFormat.Rgba32Float,
         string? previousFrame = null, Vector4 initial = default)
     {
@@ -39,9 +38,13 @@ public sealed partial class ColorPipelineBuilder
             throw new RenderContractException("GLSL_TARGET_LAYOUT", "Declare a fixed, retained 2D GLSL target. See ColorPipelineBuilder.GlslTarget.");
     }
 
-    internal RenderStorageBuffer? FindWrittenGlslTarget(string name)
-        => buffers.TryGetValue(name, out var buffer) &&
-            passes.Any(p => p.Output == buffer.ResourceId && p.Shader?.Program.IsGlslPass == true) ? buffer : null;
+    internal ColorSampleBinding? FindGlslPostSample(string name)
+    {
+        if (!buffers.TryGetValue(name, out var buffer)) return null;
+        if (buffer.DataTexture is not null) return ColorSampleBinding.DataTexture(buffer);
+        return passes.Any(p => p.Output == buffer.ResourceId && p.Shader?.Program.IsGlslPass == true)
+            ? ColorSampleBinding.Buffer(buffer, TextureFilter.Nearest) : null;
+    }
 }
 
 public sealed partial class ColorPipelinePlan

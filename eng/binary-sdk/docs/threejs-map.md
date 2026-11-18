@@ -10,7 +10,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MeshStandardMaterial.emissive` | `ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface` | 発光を線形 RGB の型付き surface 入力として宣言する。 | [C#](#example-3) |
 | `MeshStandardMaterial.map` | `RenderSceneBuilder.CreateTexture / SetMaterialTexture` | base texture は sRGB と所有 handle を明示する。 | [C#](#example-4) |
 | `MeshStandardMaterial.normalMap` | `MaterialNormalMapping.Decode / ToWorld` | Data texture を world normal に変換。接線 Y は正。 | [C#](#example-5) |
-| `transparent / opacity` | `RenderSceneBuilder.AddTransparentMaterial / GlslOutputs.TranslucentMaterial` | straight alpha は明示選択。GLSL は straight の gl_FragColor を作者順で Forward premultiplied 合成。自動ソート・depth 書込みなし。 | [C#](#example-6) |
+| `transparent / opacity` | `RenderSceneBuilder.AddTransparentMaterial / GlslOutputs.TranslucentMaterial` | straight alpha は明示。GLSL の straight RGBA を作者順で Forward premultiplied 合成。ソート・depth 書込みなし。 | [C#](#example-6) |
 | `side` | `RenderSceneBuilder` | glTF の side 情報は保持。描画側の材質別切替は未対応。 | [C#](#example-7) |
 | `MeshBasicMaterial` | `ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface` | 反射ゼロの base と線形 emission で unlit を近似。 | [C#](#example-8) |
 | **Light and shadow** | | | |
@@ -30,7 +30,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `BufferGeometry.attribute` | `ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv` | 頂点は Position・Normal・Uv 固定、index は uint。 | [C#](#example-20) |
 | `InstancedMesh` | `RenderSceneBuilder.CreateInstance` | instance の geometry と material を共有し objectId を各々指定する。 | [C#](#example-21) |
 | **Post-processing** | | | |
-| `EffectComposer / RenderPass / ShaderPass` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color` | mainImage → Color Graph。既定 SceneLinear。符号化済み最終色は DisplaySrgb。速度は FinalOutput を選択。中間 NaN は PerNode。 | [C#](#example-22) |
+| `EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass` | mainImage → Color。既定 SceneLinear。符号化済みは DisplaySrgb。FinalOutput・PerNode。GlslTarget は HalfFloatType 相当も RGBA32F。mip は別途 bake。1 frame 1 回、時間差は uniform。 | [C#](#example-22) |
 | `UnrealBloomPass` | `RenderPipelineSettings.Bloom` | 既定は Bloom=false、threshold=1、intensity=0.2。 | [C#](#example-23) |
 | `OutputPass` | `RenderAuthoringComposer.SetToneMap` | 線形色は tone と sRGB、None は clamp と sRGB。DisplaySrgb はそのまま。 | [C#](#example-24) |
 | **Tone and color** | | | |
@@ -38,7 +38,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `toneMappingExposure` | `RenderPipelineSettings.Exposure` | 既定 1。SetToneMap の露出は別指定。None も露出後に clamp。 | [C#](#example-26) |
 | `outputColorSpace / SRGBColorSpace` | `ColorOutputEncoding / ToneMapOperator.None` | SceneLinear は tone と sRGB。符号化済みの最終 Color は DisplaySrgb。LinearToSrgb は出力契約を維持。 | [C#](#example-27) |
 | **Shader** | | | |
-| `ShaderMaterial / RawShaderMaterial vertexShader / uniform / varying` | `ShaderGlslCompiler.CompileVertex / ShaderGraphBuilder.BuildVertex / ShaderGlslCompiler.CompileMaterial` | Forward opaque。smooth varying は CompileMaterial で vertex とリンクする。位置は transformed または gl_Position = projectionMatrix * modelViewMatrix * vec4(<vec3>, 1.0);。displacementBound はローカル変位の上限。 | [C#](#example-28) |
+| `ShaderMaterial / RawShaderMaterial vertexShader / uniform / varying` | `ShaderGlslCompiler.CompileVertex / ShaderGraphBuilder.BuildVertex / ShaderGlslCompiler.CompileMaterial` | Forward opaque。CompileMaterial で smooth varying をリンク。transformed または gl_Position = projectionMatrix * modelViewMatrix * vec4(<vec3>, 1.0);。displacementBound はローカル変位上限。 | [C#](#example-28) |
 | `onBeforeCompile` | `ShaderExpressionCompiler` | 候補 graph を構築し、失敗時は旧版を保持。文字列 hook は未対応。 | [C#](#example-29) |
 | `clock.getElapsedTime()` | `ShaderGraphBuilder.Uniform` | 経過秒をゲームから明示供給する。型付き uniform 宣言だけでは値は更新されない。 | [C#](#example-30) |
 | `renderer size` | `RenderPipelineSettings.OutputWidth / OutputHeight` | render 解像度と output 解像度は別々。既定は各 256。 | [C#](#example-31) |
@@ -49,7 +49,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Fog / FogExp2` | `VolumeFogAuthoring.Build` | volume medium と距離を指定。実行例 examples/outdoor-sky-fog。 | [C#](#example-34) |
 | **Water** | | | |
 | `Water / Water2` | `WaterSurfaceAuthoring` | 反射水面は [coastal-water](../examples/coastal-water/README.md)、水際は [coastal-shoreline](../examples/coastal-shoreline/README.md)。 | [C#](#example-35) |
-| `depthTexture / transmission` | `ShaderGlslCompiler.CompileTranslucentMaterial / GlslOutputs.TranslucentMaterial` | opaqueColor と opaqueViewDepth に入るのは不透明物だけ。vScreenUv は画素 UV、vViewDepth は線形深度。UV をずらすと手前の物を拾う場合がある。[水面の例](../examples/glsl-translucent-water/README.md)。 | [C#](#example-36) |
+| `depthTexture / transmission` | `ShaderGlslCompiler.CompileTranslucentMaterial / GlslOutputs.TranslucentMaterial` | opaqueColor・opaqueViewDepth は不透明物のみ。vScreenUv は画素 UV、vViewDepth は線形深度。UV のずれで手前の物を拾う。[水面の例](../examples/glsl-translucent-water/README.md)。 | [C#](#example-36) |
 
 ## Example 1
 
@@ -290,7 +290,7 @@ s.CreateInstance("b", g, m, Matrix4x4.CreateTranslation(2, 0, 0), 2);
 
 ## Example 22
 
-`EffectComposer / RenderPass / ShaderPass`
+`EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong`
 
 ```csharp
 using Engine.Rendering;

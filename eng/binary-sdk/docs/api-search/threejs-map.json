@@ -83,7 +83,7 @@
       "category": "Material",
       "name": "transparent / opacity",
       "engine": "RenderSceneBuilder.AddTransparentMaterial / GlslOutputs.TranslucentMaterial",
-      "difference": "straight alpha は明示選択。GLSL は straight の gl_FragColor を作者順で Forward premultiplied 合成。自動ソート・depth 書込みなし。",
+      "difference": "straight alpha は明示。GLSL の straight RGBA を作者順で Forward premultiplied 合成。ソート・depth 書込みなし。",
       "example": "using Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nscene.AddTransparentMaterial(\"glass\", new(.4f, .6f, .8f, .5f));",
       "refs": [
         "T:Engine.Rendering.RenderSceneBuilder",
@@ -299,9 +299,9 @@
     },
     {
       "category": "Post-processing",
-      "name": "EffectComposer / RenderPass / ShaderPass",
-      "engine": "ShaderGlslCompiler.CompilePost / GlslOutputs.Color",
-      "difference": "mainImage → Color Graph。既定 SceneLinear。符号化済み最終色は DisplaySrgb。速度は FinalOutput を選択。中間 NaN は PerNode。",
+      "name": "EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong",
+      "engine": "ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass",
+      "difference": "mainImage → Color。既定 SceneLinear。符号化済みは DisplaySrgb。FinalOutput・PerNode。GlslTarget は HalfFloatType 相当も RGBA32F。mip は別途 bake。1 frame 1 回、時間差は uniform。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar g = new ShaderGraphBuilder();\nvar rgba = GlslInputs.Post(g, g.Constant(0f), g.Constant(new Vector2(1920,1080)))\n    .CompilePost(\"uniform vec3 iResolution; void mainImage(out vec4 c,in vec2 p){c=vec4(p/iResolution.xy,0.5,1.0);}\");\nvar program = g.Build(\"glslColor\", GlslOutputs.Color(g, rgba, ColorOutputEncoding.DisplaySrgb));",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
@@ -387,7 +387,7 @@
       "category": "Shader",
       "name": "ShaderMaterial / RawShaderMaterial vertexShader / uniform / varying",
       "engine": "ShaderGlslCompiler.CompileVertex / ShaderGraphBuilder.BuildVertex / ShaderGlslCompiler.CompileMaterial",
-      "difference": "Forward opaque。smooth varying は CompileMaterial で vertex とリンクする。位置は transformed または gl_Position = projectionMatrix * modelViewMatrix * vec4(<vec3>, 1.0);。displacementBound はローカル変位の上限。",
+      "difference": "Forward opaque。CompileMaterial で smooth varying をリンク。transformed または gl_Position = projectionMatrix * modelViewMatrix * vec4(<vec3>, 1.0);。displacementBound はローカル変位上限。",
       "example": "using Engine.Rendering;\nvar v = new ShaderGraphBuilder();\nvar vertex = v.BuildVertex(GlslInputs.Vertex(v, v.Constant(0f)).CompileVertex(\"varying float h; void main(){h=position.y; transformed=position;}\", 0));\nvar f = new ShaderGraphBuilder();\nvar rgba = GlslInputs.Material(f, f.Constant(0f)).CompileMaterial(\"varying float h; void main(){gl_FragColor=vec4(clamp(h,0.0,1.0),0.4,0.3,1.0);}\", \"water.frag.glsl\", vertex);\nvar fragment = f.BuildSurface(\"glslMaterial\", GlslOutputs.Material(f, rgba));",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
@@ -502,7 +502,7 @@
         "refraction"
       ],
       "engine": "ShaderGlslCompiler.CompileTranslucentMaterial / GlslOutputs.TranslucentMaterial",
-      "difference": "opaqueColor と opaqueViewDepth に入るのは不透明物だけ。vScreenUv は画素 UV、vViewDepth は線形深度。UV をずらすと手前の物を拾う場合がある。[水面の例](../examples/glsl-translucent-water/README.md)。",
+      "difference": "opaqueColor・opaqueViewDepth は不透明物のみ。vScreenUv は画素 UV、vViewDepth は線形深度。UV のずれで手前の物を拾う。[水面の例](../examples/glsl-translucent-water/README.md)。",
       "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar rgba = GlslInputs.Material(g, g.Constant(0f)).CompileTranslucentMaterial(\n    \"uniform sampler2D opaqueColor; void main(){gl_FragColor=vec4(texture2D(opaqueColor,vScreenUv).rgb,0.5);}\");\n_ = g.BuildSurface(\"glass\", GlslOutputs.TranslucentMaterial(g, rgba));",
       "refs": [
         "M:Engine.Rendering.ShaderGlslCompiler.CompileTranslucentMaterial(System.String,System.String,Engine.Rendering.ShaderProgram)",

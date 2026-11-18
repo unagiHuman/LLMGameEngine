@@ -75,6 +75,33 @@ GLSL の `uniform sampler2D waves;` を、同じ名前の資源として bind �
 
 初期値を含む plan は schema 38、寸法を読む新 IR は schema 44。通常の plan JSON の容量上限を超える初期値は `DevelopmentPipelinePackage` の分割バイナリで保存できる。
 
+
+## 固定サイズの GLSL ターゲット
+
+`ColorPipelineBuilder.GlslTarget` で名前と寸法を宣言する。出力は固定サイズ・retained の RGBA32F。Three.js の `HalfFloatType` 相当も RGBA32F を指定する。mip はなく、ぼかした値が必要な場合は別ターゲットを焼く。
+
+```csharp
+var target = composer.Resources.GlslTarget("waveField", 128, 64,
+    previousFrame: "tPrev", initial: new Vector4(0, 0, 0, 1));
+var shader = new RenderShaderBuilder(RenderShaderKind.Compute);
+var glsl = GlslInputs.Pass(shader.Graph);
+glsl.BindResource("tPrev", shader.NumericHistory("tPrev", target.PreviousFrame!));
+var rgba = glsl.CompilePass("""
+    uniform sampler2D tPrev;
+    void main() {
+        gl_FragColor = texture(tPrev, vUv) * 0.5 + vec4(1.0);
+    }
+    """, "wave-field.glsl");
+composer.Compute("update-wave-field", target, shader.Build("waveField", rgba));
+```
+
+`vUv` の原点は左上で、数値ターゲットの行順と同じ。座標は各 texel の中心。`gl_FragCoord.xy` は左下原点の `(x + 0.5, y + 0.5)`。`glslResolution` は宣言したターゲットの幅と高さ。GLSL が参照する `glslTime` は既存の uniform。初期値は Compute の値辞書で渡すか、`GlslInputs.Pass(graph, clock.Expression)` で `RenderShaderBuilder` の値を bind する。作者の uniform は `Bind<T>` で接続し、`SetColorUniforms` または `SetParameters` で更新する。各成分を `gl_FragColor` から直接書く。数値検査は `PerNode` または `FinalOutput` を選び、Cook の source map を GLSL の行へ戻せる。
+
+既定の `EveryFrame` は完了するフレームに 1 回。経過時間に比例する計算には作者の uniform を渡す。`WhenInputsChange` は同じ入力値の間は結果を再利用する。強制更新は `ForwardRenderer.ResetComputeReuse()` または `PipelineDevelopmentSession.ResetComputeReuse()` を使う。前フレームを読むターゲットは `EveryFrame` を使う。最初の読み取りは宣言した初期値で、完了フレームの後に既存の `StoreHistory` がコピーする。候補を交換すると初期値から再開する。既存の History の値更新規則を使い、History を保持する時計は `HistoryClockUniform` で明示する。
+
+別の GLSL ターゲットや DataTexture は `BindResource` と `RenderShaderBuilder.Buffer`／`DataTexture` で接続できる。対象の Compute は依存順に raster より前に実行する。material fragment と GLSL post は同じフレームの結果を読む。数値を texel 単位で照合する時は nearest を指定する。標準 skeleton の post は `AuthorShaderComposition.Create` の `configureTargets` で登録したターゲットの ID を数値 sampler 名として使う。material が History を直接読むと既存の field 診断になり、pass で `opaqueColor`、`opaqueViewDepth`、`iChannel0` を宣言すると `SHADER_GLSL_PASS_SCENE_INPUT` を返す。
+
+Standard は各辺 512、field は program 4 本・plan 32 本、History は 4 本。複数の値を RGBA の成分に詰められる。DeviceBudget では既存の対応範囲で宣言バイト数と実機の上限を使う。Forward の field は GPU1。Windows Vulkan の composition で使用し、GLSL pass を含む場合だけ IR schema 45 と plan schema 39 を使う。
 ## 標準作者moduleへの接続
 
 `AuthorShaderComposition.Create` は使用された標準Post資源・uniformだけを束縛し、実行時にtickと実出力寸法を更新する。従来の入力を要求しないShaderは同じ経路を使う。旧形式のpackage・画像の比較と新入力を使う開発／製品経路の確認は進捗・報告に記録する。

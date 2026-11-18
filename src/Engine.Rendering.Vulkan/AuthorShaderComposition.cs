@@ -47,8 +47,8 @@ public sealed class AuthorShaderComposition
                 samples.Add(resource.Name,ColorSampleBinding.Color(target.Colors.SceneColor));
             else if(resource.Kind=="storageBuffer"&&dataTextures?.TryGetValue(resource.Name,out var data)==true)
                 samples.Add(resource.Name,ColorSampleBinding.DataTexture(target.Colors.DataTexture(resource.Name,data.Width,data.Height,data.Values,data.Filter,data.Address)));
-            else if (resource.Kind == "storageBuffer" && target.Colors.FindWrittenGlslTarget(resource.Name) is {} buffer)
-                samples.Add(resource.Name, ColorSampleBinding.Buffer(buffer, TextureFilter.Nearest));
+            else if (resource.Kind == "storageBuffer" && target.Colors.FindGlslPostSample(resource.Name) is {} sample)
+                samples.Add(resource.Name, sample);
         if(dataTextures is not null)
             foreach(var name in dataTextures.Keys)
                 if(!post.Program.Resources.Any(r=>r.Name==name&&r.Kind=="storageBuffer"))

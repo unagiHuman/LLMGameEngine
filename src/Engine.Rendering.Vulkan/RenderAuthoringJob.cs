@@ -343,8 +343,11 @@ public sealed partial class RenderAuthoringJob
                 const string resourceMarker="resource=";
                 int resourceIndex=d.Code.IndexOf(resourceMarker,StringComparison.Ordinal);
                 string? resource=resourceIndex<0?null:d.Code[(resourceIndex+resourceMarker.Length)..];
-                bool perNode=passes.Any(p=>p.Shader?.Program.NumericChecks==ShaderNumericChecks.PerNode
-                    &&(d.Subject=="pass:"+p.Id||resource is not null&&p.Writes(resource)||d.ConnectionPath.Any(x=>x.StartsWith("resource:",StringComparison.Ordinal)&&p.Writes(x[9..]))));
+                bool Matches(ColorPassDefinition p) => d.Subject=="pass:"+p.Id||resource is not null&&p.Writes(resource)
+                    ||d.ConnectionPath.Any(x=>x.StartsWith("resource:",StringComparison.Ordinal)&&p.Writes(x[9..]));
+                var glslSource = passes.FirstOrDefault(p => p.Shader?.Program.IsGlslPass == true && Matches(p))?.Shader?.Program.GlslPassSource;
+                if (glslSource is not null) d = d with { Source = glslSource };
+                bool perNode = passes.Any(p => p.Shader?.Program.NumericChecks == ShaderNumericChecks.PerNode && Matches(p));
                 if(!perNode)return d;
                 const string hint="For a GLSL output, new RenderShaderBuilder(kind, capacity, ShaderNumericChecks.FinalOutput) or new ShaderGraphBuilder(capacity, ShaderNumericChecks.FinalOutput) checks only the final value; use PerNode to locate intermediate NaN.";
                 return d with { Hint=string.IsNullOrEmpty(d.Hint)?hint:d.Hint+" "+hint };
