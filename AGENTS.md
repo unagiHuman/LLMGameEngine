@@ -1,4 +1,4 @@
-2026-11-18：[GLSL 頂点・段 b](plans/engine-glsl-vertex-b-progress.md)。Forward の変位上限、水面と影の二位相、CoreCLR／NativeAOT の PNG 一致、実 GPU の差し替えと拒否時保持、30 秒計測を確認。段 c は未着手。
+2026-11-18：[GLSL 頂点・段 c](plans/engine-glsl-vertex-c-progress.md)。公式両 Runtime GPU 回帰、既存生成物と画像、B-2 Cook／B-4 画像、候補 SDK を確認。統合・公開と製品画像は専用報告を参照。
 
 2026-11-18：[GLSL 関数化](plans/engine-glsl-functions-progress.md#段-d2026-11-18)。段 b・c は受入済み、公式回帰・画像・B-2・候補 SDK を確認。統合・公開結果は専用報告を参照。
 

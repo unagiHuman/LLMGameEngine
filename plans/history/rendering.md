@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-18：[GLSL 頂点・段 c](../engine-glsl-vertex-c-progress.md)。公式 GPU 回帰、GLSL 両 Runtime プローブ、既存生成物と画像のバイト一致、B-2／B-4、候補 SDK を確認。統合・公開と製品画像は専用報告に記録。
+
 2026-11-18：[GLSL 頂点・段 b](../engine-glsl-vertex-b-progress.md)。Forward の CPU カリングに変位上限を反映。水面と影の二位相、CoreCLR／NativeAOT の PNG 一致、実 GPU の一括交換と拒否時保持、30 秒計測を確認。
 
 2026-11-18：[GLSL 頂点・段 a2](../engine-glsl-vertex-a2-progress.md)。smooth varying、頂点数値検査、保存 schema、組合せ拒否を接続。RTX の 256 HDR 成分、拒否後保持 24 件、旧 reader 拒否、a1 の旧生成物 24 ファイル一致を確認。
