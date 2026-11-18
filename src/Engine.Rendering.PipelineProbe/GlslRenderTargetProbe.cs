@@ -22,7 +22,7 @@ internal static partial class Program
         uniform sampler2D previous;
         void main() {
             vec4 p = texture(previous,vUv);
-            gl_FragColor = vec4(p.r*0.5+1.0,p.r,p.g,p.b);
+            gl_FragColor = p*0.5+vec4(1.0);
         }
         """;
 
@@ -175,6 +175,7 @@ internal static partial class Program
             using (var renderer = package.CreateRenderer())
             {
                 device = renderer.DeviceInfo.Name;
+                VerifyPing(renderer.ReadColorHistory("state"), TargetInitial);
                 var first = renderer.CapturePipeline(frame);
                 string[] order = first.Graph.Passes.Select(p => p.Id).ToArray();
                 File.WriteAllLines(Path.Combine(output, "passes.txt"), order);
@@ -226,7 +227,7 @@ internal static partial class Program
 
                 Vector4 Advance()
                 {
-                    expected = new(expected.X * .5f + 1f, expected.X, expected.Y, expected.Z);
+                    expected = expected * .5f + Vector4.One;
                     pingStates.Add((JsonNode)VectorJson(expected));
                     return expected;
                 }
@@ -237,10 +238,10 @@ internal static partial class Program
             var applied = Apply(Compose);
             RequireTranslucent(applied.Applied, "Apply GLSL targets: " + string.Join(", ", applied.Diagnostics));
             Reclaimed("replaced-default", applied.Application!.PreviousTeardown!);
-            VerifyPing(session.ReadPipelineTensor(PingResource), new(0,-2,.25f,.5f));
+            VerifyPing(session.ReadPipelineTensor(PingResource), new(0,1.125f,1.25f,.625f));
             session.Capture(frame);
             session.Capture(frame);
-            VerifyPing(session.ReadPipelineTensor(PingResource), new(1.5f,1,0,-2));
+            VerifyPing(session.ReadPipelineTensor(PingResource), new(1.5f,1.78125f,1.8125f,1.65625f));
             var beforeReject = session.ReadPipelineTensor(PingResource);
             long revision = session.Revision;
             void Reject(string label, string code, Func<RenderAuthoringComposer,RenderColor> attempt, string? hint = null, int? glslLine = null)
@@ -362,10 +363,10 @@ internal static partial class Program
                 return Compose(c);
             }, glslLine:2);
             session.Capture(frame);
-            VerifyPing(session.ReadPipelineTensor(PingResource), new(1.75f,1.5f,1,0));
+            VerifyPing(session.ReadPipelineTensor(PingResource), new(1.75f,1.890625f,1.90625f,1.828125f));
             var swapped = Apply(Compose);
             RequireTranslucent(swapped.Applied && swapped.Revision == revision + 1, "Candidate swap: " + string.Join(", ", swapped.Diagnostics));
-            VerifyPing(session.ReadPipelineTensor(PingResource), new(0,-2,.25f,.5f));
+            VerifyPing(session.ReadPipelineTensor(PingResource), new(0,1.125f,1.25f,.625f));
             Reclaimed("replaced-warm", swapped.Application!.PreviousTeardown!);
             session.Dispose();
             Reclaimed("session", session.Resources());
