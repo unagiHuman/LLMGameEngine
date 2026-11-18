@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-19：[GLSL 名前付き材質・post 深度の段 d](../../artifacts/engine-glsl-skeleton-materials/report.md#段-d)。公式 GPU 回帰、両ランタイムの GLSL、基準画像、B-2／B-4 を照合。候補 SDK は既存の空き容量検査で停止し、統合・公開は保留。
+
 2026-11-18：[GLSL レンダリング資源・段 c](../engine-glsl-render-target-c-progress.md)。公式 GPU 回帰、両ランタイムの GLSL プローブ、既存生成物と水面・海岸の基準画像を照合。候補・統合・公開の実行結果は共通 root の作業報告を参照。
 
 2026-11-18：[GLSL レンダリング資源・段 a3](../engine-glsl-render-target-workorder.md)。Forward の頂点がデータテクスチャと GLSL ターゲットを読み、GLSL pass と post の座標規約を整備。標準 post のターゲットに filter／address の指定を追加。共通 root の `artifacts/engine-glsl-render-target/report.md` に測定と互換性の結果を記録。
