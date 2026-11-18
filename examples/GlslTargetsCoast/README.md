@@ -12,4 +12,4 @@ dotnet <product>/GlslTargetsCoast.dll stats <source-root> <fixed-shaders> <new-o
 
 For the same fixed sequence in the SDK window, use a separate generated copy of the coast example and run `Set-SkeletonCapture.ps1 -Game <copy>` before building it. Launch that product once with `--capture-view fixed <unused.ppm> <fixed-shaders> <new-output>`. It writes the three PPM captures and checks the sky execution count and foam History on every frame.
 
-See the [1080p captures and measured results](evidence/summary.json).
+See the [stage b2 report](../../artifacts/engine-glsl-render-target/report.md#段-b2) for the 1080p captures and measured results.
