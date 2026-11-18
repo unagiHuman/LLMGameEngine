@@ -11,7 +11,7 @@ public sealed unsafe partial class ForwardRenderer
     public float[] ReadDevelopmentForwardHdr()
     {
         Own();
-        if (!_pipelineFrameAvailable || IsDeferred || UsesOpaqueDepthPhase || _color.Format != Format.R32G32B32A32Sfloat
+        if (!_pipelineFrameAvailable || IsDeferred || UsesOpaqueDepthPhase || _activeSceneReadColor || _activeSceneReadDepth || _color.Format != Format.R32G32B32A32Sfloat
             || _pipelineGraph?.Passes.SelectMany(p=>p.Accesses).LastOrDefault(a=>a.ResourceId=="color")?.Access!="compute-sampled-read")
             throw new RenderContractException("SHADER_DEV_FORWARD_HDR_UNAVAILABLE");
         ulong bytes=checked((ulong)_color.Width*_color.Height*16);

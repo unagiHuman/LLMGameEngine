@@ -93,7 +93,8 @@ public sealed unsafe partial class ForwardRenderer
                         ?"MATERIAL_STRAIGHT_ALPHA_IDENTITY_VERTEX_REQUIRED":"MATERIAL_GLSL_VERTEX_OPAQUE_REQUIRED",
                         ShaderGlslVaryings.ForwardSupport+" "+MaterialShaderAuthoring.GlslTranslucentSupport);
                 if(package?.Fragment.HasGlslTranslucentMaterial==true&&!translucentForward)
-                    throw new RenderContractException("MATERIAL_PREMULTIPLIED_PROGRAM_BLEND_REQUIRED",MaterialShaderAuthoring.GlslTranslucentSupport);
+                    throw new RenderContractException("MATERIAL_PREMULTIPLIED_PROGRAM_BLEND_REQUIRED",
+                        MaterialSceneSampling.UsesScene(package.Fragment)?MaterialSceneSampling.ForwardSupport:MaterialShaderAuthoring.GlslTranslucentSupport);
             }
             if(RenderSceneTransparency.IsSorted(material.Blend))
             {
@@ -111,7 +112,7 @@ public sealed unsafe partial class ForwardRenderer
             if(material.AuthorOrderedPremultiplied&&authored is not null&&MaterialShaderAuthoring.IsTemporal(authored))
                 throw new RenderContractException("MATERIAL_PREMULTIPLIED_AUTHOR_ORDERED_TEMPORAL_UNSUPPORTED");
             if(premultiplied!=(material.Blend==ForwardMaterialBlend.Premultiplied))throw new RenderContractException("MATERIAL_PREMULTIPLIED_PROGRAM_BLEND_REQUIRED",
-                authored?.HasGlslTranslucentMaterial==true?MaterialShaderAuthoring.GlslTranslucentSupport:null);
+                authored is not null&&MaterialSceneSampling.UsesScene(authored)?MaterialSceneSampling.ForwardSupport:authored?.HasGlslTranslucentMaterial==true?MaterialShaderAuthoring.GlslTranslucentSupport:null);
             if(material.Blend==ForwardMaterialBlend.Premultiplied)
             {
                 if(IsDeferred&&!UsesPremultipliedLayer)throw new RenderContractException("MATERIAL_PREMULTIPLIED_DEFERRED_UNSUPPORTED");
@@ -243,6 +244,7 @@ public sealed unsafe partial class ForwardRenderer
             Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out _programInputLayout),"CreateMaterialProgramInputLayout");Created();
             DescriptorSetLayout* layouts=stackalloc DescriptorSetLayout[3]{_frameLayout,_materialLayout,_programInputLayout};
             var layout=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=3,PSetLayouts=layouts};
+            var sceneRange=SceneReadPushRange;ConfigureSceneReadPushRange(ref layout,&sceneRange);
             Check(CreateBudgetPipelineLayout(_device,in layout,null,out _programPipelineLayout),"CreateMaterialProgramPipelineLayout");Created();
             if(cubes){var sampler=new SamplerCreateInfo{SType=StructureType.SamplerCreateInfo,MagFilter=Filter.Linear,MinFilter=Filter.Linear,MipmapMode=SamplerMipmapMode.Linear,AddressModeU=SamplerAddressMode.ClampToEdge,AddressModeV=SamplerAddressMode.ClampToEdge,AddressModeW=SamplerAddressMode.ClampToEdge,MaxLod=6};Check(_vk.CreateSampler(_device,in sampler,null,out _programCubeSampler),"CreateMaterialCubeSampler");Created();}
         }
@@ -391,6 +393,11 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,shadow?program?.Shadow??_shadowPipeline:MaterialForwardPipeline(target));
         DescriptorSet* sets=stackalloc DescriptorSet[3]{frame,target.Set,target.ProgramSet};
         _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,layout,0,program?.Bound==true?3u:shadow?1u:2u,sets,0,null);
+        if(!shadow&&_mayUseSceneReadParameters&&program is not null&&MaterialSceneSampling.UsesFrame(program.Package.Fragment))
+        {
+            fixed(float* parameters=_sceneReadParameters)
+                _vk.CmdPushConstants(_command,layout,ShaderStageFlags.FragmentBit,0,MaterialSceneSampling.FrameBytes,parameters);
+        }
     }
     private Pipeline MaterialForwardPipeline(MaterialTarget target)=>target.Blend switch{ForwardMaterialBlend.Additive or ForwardMaterialBlend.AlphaBlend or ForwardMaterialBlend.AlphaAdditive=>target.AdditivePipeline,ForwardMaterialBlend.Premultiplied=>target.PremultipliedPipeline,_=>target.Program?.Forward??_forwardPipeline};
     private void FreeMaterialProgramInputs(MaterialTarget target)
@@ -478,7 +485,8 @@ public sealed unsafe partial class ForwardRenderer
         if(cubes)bindings[count++]=new(5,DescriptorType.Sampler,1,ShaderStageFlags.FragmentBit);bindings[count++]=new(6,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit);bindings[count++]=new(7,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit);bindings[count++]=new(8,DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit);
         AddMaterialFieldLayoutBindings(bindings,ref count);
         var create=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=count,PBindings=bindings};Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out _shadowProgramInputLayout),"CreateShadowMaterialInputLayout");Created();
-        DescriptorSetLayout* layouts=stackalloc DescriptorSetLayout[3]{_frameLayout,_materialLayout,_shadowProgramInputLayout};var layout=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=3,PSetLayouts=layouts};Check(CreateBudgetPipelineLayout(_device,in layout,null,out _shadowProgramPipelineLayout),"CreateShadowMaterialPipelineLayout");Created();
+        DescriptorSetLayout* layouts=stackalloc DescriptorSetLayout[3]{_frameLayout,_materialLayout,_shadowProgramInputLayout};var layout=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=3,PSetLayouts=layouts};var sceneRange=SceneReadPushRange;ConfigureSceneReadPushRange(ref layout,&sceneRange);
+        Check(CreateBudgetPipelineLayout(_device,in layout,null,out _shadowProgramPipelineLayout),"CreateShadowMaterialPipelineLayout");Created();
     }
     private void CreateCascadeMaterialProgramLayout()
     {
@@ -494,6 +502,7 @@ public sealed unsafe partial class ForwardRenderer
         for(uint index=8;index<=11;index++)bindings[count++]=new(index,DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit);
         AddMaterialFieldLayoutBindings(bindings,ref count);
         var create=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=count,PBindings=bindings};Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out _cascadeProgramInputLayout),"CreateCascadeMaterialInputLayout");Created();
-        DescriptorSetLayout* layouts=stackalloc DescriptorSetLayout[3]{_frameLayout,_materialLayout,_cascadeProgramInputLayout};var layout=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=3,PSetLayouts=layouts};Check(CreateBudgetPipelineLayout(_device,in layout,null,out _cascadeProgramPipelineLayout),"CreateCascadeMaterialPipelineLayout");Created();
+        DescriptorSetLayout* layouts=stackalloc DescriptorSetLayout[3]{_frameLayout,_materialLayout,_cascadeProgramInputLayout};var layout=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=3,PSetLayouts=layouts};var sceneRange=SceneReadPushRange;ConfigureSceneReadPushRange(ref layout,&sceneRange);
+        Check(CreateBudgetPipelineLayout(_device,in layout,null,out _cascadeProgramPipelineLayout),"CreateCascadeMaterialPipelineLayout");Created();
     }
 }

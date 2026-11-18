@@ -80,7 +80,8 @@ public sealed unsafe partial class ForwardRenderer
                 : old.Fragment.Resources.Length!=0||candidate.Fragment.Resources.Length!=0
                     ||MaterialShaderAuthoring.IsBound(old.Fragment)||MaterialShaderAuthoring.IsBound(candidate.Fragment))
             ||MaterialShaderAuthoring.IsTemporal(old.Fragment)||MaterialShaderAuthoring.IsTemporal(candidate.Fragment)
-            ||MaterialShaderAuthoring.RequiresOpaqueDepth(old.Fragment)||MaterialShaderAuthoring.RequiresOpaqueDepth(candidate.Fragment))
+            ||MaterialShaderAuthoring.RequiresOpaqueDepth(old.Fragment)||MaterialShaderAuthoring.RequiresOpaqueDepth(candidate.Fragment)
+            ||MaterialSceneSampling.UsesScene(old.Fragment)||MaterialSceneSampling.UsesScene(candidate.Fragment))
             throw new RenderContractException("SHADER_DEV_MATERIAL_UNSUPPORTED");
     }
     // Only reuse a proof for a bounded emission-only graph edit. All other edits retain
