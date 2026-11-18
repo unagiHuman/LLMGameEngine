@@ -75,6 +75,7 @@ Unityのプロフェッショナル
 
 - Three.js の知識からの探索：34 行・検索・実 GPU 代表 3 例と既定ゲームの NativeAOT Release を確認。統合・公開結果は専用報告参照。[進捗](plans/engine-threejs-map-progress.md)。
 
+- GLSL レンダリング資源の段 a3 は、頂点の数値テクスチャ、pass の行順、標準 post のターゲット sampler まで実装。[作業指示](plans/engine-glsl-render-target-workorder.md)と共通 root の `artifacts/engine-glsl-render-target/report.md` を参照。
 - GLSL入口：型付きGraph変換、GPU数値・5例の1080p画像、標準Post入力、候補SDKの同一PID更新・NativeAOT配布と指定検査を確認。統合・公開は進行中。[進捗](plans/engine-glsl-entry-progress.md)。
 - Build／SDK：大きな GLSL に最終出力のみを検査する明示選択を追加。B-2 の1080p user-post は平均8.618／p95 9.251 ms、既定の生成・IR・代表保存物と両 Runtime の拒否・保持を確認。画像は旧版と882画素差、画質・長期速度は未受理。統合・公開結果は[進捗](plans/engine-glsl-large-progress.md)と専用報告を参照。作者 Shader のGPU2未対応、固定 .NET audit 失敗を保持。[従来進捗](plans/engine-author-shader-release-progress.md)／[履歴](plans/history/build-sdk.md)。
 
