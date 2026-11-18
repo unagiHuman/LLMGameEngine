@@ -301,7 +301,7 @@
       "category": "Post-processing",
       "name": "EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong",
       "engine": "ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass",
-      "difference": "mainImage → Color。既定 SceneLinear。符号化済みは DisplaySrgb。FinalOutput・PerNode。GlslTarget は HalfFloatType 相当も RGBA32F。mip は別途 bake。1 frame 1 回、時間差は uniform。",
+      "difference": "mainImage→Color、SceneLinear 既定、符号化済み DisplaySrgb。FinalOutput/PerNode。HalfFloatType→RGBA32F、mip は別途 bake。1 frame 1 回、時間差は uniform。gl_FragCoord は pass 左上・post 左下。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar g = new ShaderGraphBuilder();\nvar rgba = GlslInputs.Post(g, g.Constant(0f), g.Constant(new Vector2(1920,1080)))\n    .CompilePost(\"uniform vec3 iResolution; void mainImage(out vec4 c,in vec2 p){c=vec4(p/iResolution.xy,0.5,1.0);}\");\nvar program = g.Build(\"glslColor\", GlslOutputs.Color(g, rgba, ColorOutputEncoding.DisplaySrgb));",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",

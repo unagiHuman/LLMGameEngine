@@ -30,7 +30,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `BufferGeometry.attribute` | `ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv` | 頂点は Position・Normal・Uv 固定、index は uint。 | [C#](#example-20) |
 | `InstancedMesh` | `RenderSceneBuilder.CreateInstance` | instance の geometry と material を共有し objectId を各々指定する。 | [C#](#example-21) |
 | **Post-processing** | | | |
-| `EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass` | mainImage → Color。既定 SceneLinear。符号化済みは DisplaySrgb。FinalOutput・PerNode。GlslTarget は HalfFloatType 相当も RGBA32F。mip は別途 bake。1 frame 1 回、時間差は uniform。 | [C#](#example-22) |
+| `EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass` | mainImage→Color、SceneLinear 既定、符号化済み DisplaySrgb。FinalOutput/PerNode。HalfFloatType→RGBA32F、mip は別途 bake。1 frame 1 回、時間差は uniform。gl_FragCoord は pass 左上・post 左下。 | [C#](#example-22) |
 | `UnrealBloomPass` | `RenderPipelineSettings.Bloom` | 既定は Bloom=false、threshold=1、intensity=0.2。 | [C#](#example-23) |
 | `OutputPass` | `RenderAuthoringComposer.SetToneMap` | 線形色は tone と sRGB、None は clamp と sRGB。DisplaySrgb はそのまま。 | [C#](#example-24) |
 | **Tone and color** | | | |

@@ -155,10 +155,10 @@ internal static partial class Program
             string irPath = Path.Combine(output, "target.ir.json");
             File.WriteAllText(irPath, coords.Program.CanonicalJson);
             var parsed = ShaderProgram.ParseJson(coords.Program.CanonicalJson);
-            RequireTranslucent(parsed.IsGlslPass && parsed.IrSchemaVersion == 45 && parsed.CanonicalJson == coords.Program.CanonicalJson &&
+            RequireTranslucent(parsed.IsGlslPass && parsed.IrSchemaVersion == 47 && parsed.CanonicalJson == coords.Program.CanonicalJson &&
                 parsed.GlslPassSource is { File:"target.glsl", Line:3 } &&
                 ComputeShaderAuthoring.Generate(parsed).SourceMap.Any(e => e.Source is { File:"target.glsl", Line:3 }),
-                "IR schema 45 and restored GLSL line locations");
+                "IR schema 47 and restored GLSL line locations");
             RequireTranslucent(plan.ShaderPackage("user-bake").Program.NumericChecks == ShaderNumericChecks.FinalOutput, "FinalOutput lost after Cook");
             var saved = DevelopmentPipelinePackage.Create(fallback, null, TargetSettings, paths, effectsPath, plan, library);
             var package = DevelopmentPipelinePackage.Load(saved);
@@ -388,7 +388,7 @@ internal static partial class Program
             File.WriteAllText(Path.Combine(output, "summary.json"), new JsonObject
             {
                 ["device"]=device, ["width"]=TargetWidth, ["height"]=TargetHeight, ["componentsPerRead"]=TargetWidth*TargetHeight*4,
-                ["irSchema"]=45, ["planSchema"]=39, ["pingInitial"]=VectorJson(TargetInitial),
+                ["irSchema"]=parsed.IrSchemaVersion, ["planSchema"]=39, ["pingInitial"]=VectorJson(TargetInitial),
                 ["pingFrames"]=pingStates, ["reuse"]=reuse, ["rejections"]=rejections, ["teardowns"]=teardowns
             }.ToJsonString(new() { WriteIndented=true }));
             Console.WriteLine($"GLSL_TARGET_A2_OK texels={TargetWidth*TargetHeight} pingFrames={pingStates.Count} reuseSamples={reuse.Count} rejected={rejections.Count}");
@@ -424,7 +424,7 @@ internal static partial class Program
         for (int row = 0; row < TargetHeight; row++)
         for (int column = 0; column < TargetWidth; column++)
         {
-            float x = column + .5f, y = TargetHeight - row - .5f;
+            float x = column + .5f, y = row + .5f;
             var expected = new Vector4(x * .03125f, y * .0625f, TargetWidth * .125f - TargetHeight * .0625f,
                 -.25f - (x + y) * .015625f);
             int offset = (row * TargetWidth + column) * 4, pixel = (row * 2 * TargetWidth + column) * 4;

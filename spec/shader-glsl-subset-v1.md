@@ -69,6 +69,8 @@ glsl.BindResource("waves", shader.DataTexture("waves", field));
 
 GLSL の `uniform sampler2D waves;` を、同じ名前の資源として bind する。Color post も `RenderShaderKind.Color` と `GlslInputs.Post` で同様に bind できる。既に Cook した標準 skeleton の post は、`AuthorShaderComposition.Create` に sampler 名で引ける `RenderDataTextureSource` の辞書を渡す。元の post 用 Graph では同じ名前の `StorageBuffer` を bind する。C# の Compute／Color は `RenderShaderBuilder.DataTexture` または `ColorSampleBinding.DataTexture` を使う。Forward material は既存の field プロファイルと GPU1 を使う。
 
+Forward GPU1 の opaque と GLSL 半透明では、`GlslInputs.Vertex` の `BindResource` に vertex Graph の `StorageBuffer` を渡し、`RenderAuthoringComposer.Material` の `vertexFields` に同じ名前で `ColorSampleBinding.DataTexture` または GLSL target の `ColorSampleBinding.Buffer` を渡す。二つのステージで同じ名前を読む場合は資源と sampler 設定を共有し、Standard の 4 本には 1 本として数える。頂点では `texture`／`texture2D`／`textureLod(..., 0)`／`texelFetch`／`textureSize` を使える。場面と RGBA8 の資源は `SHADER_GLSL_VERTEX_RESOURCE`。`displacementBound` は作者が宣言し、culling に使う。
+
 `textureSize(waves, 0)` は宣言から解決した幅と高さの `ivec2`。 `texelFetch(waves, ivec2(x,y), 0)` は整数の texel を読み、範囲外の各軸は端へ clamp する。sampler が repeat でも texelFetch は clamp。既存の C# `LoadBufferTexel` の範囲検査はそのまま。対象は数値 storage Buffer と material field。RGBA8 や場面 sampler には `SHADER_GLSL_TEXEL_SAMPLER` を返す。mip はなく、`texelFetch` と `textureSize` の LOD は定数の整数 0。数値 sampler の定数 `textureLod` は 0 のみ。
 
 製品の Tick で、描画を担当するスレッドから `renderer.ReplaceDataTexture("waveData", nextTexels)` を呼ぶと、次に記録するフレームの最初の読み取りより前に変更が反映される。フレーム内の Vulkan コピーは、提出済みフレームの読み取りの後に実行する。同一フレームまでに複数回呼んだ場合は最後の受理値を使う。大きさ、形式、filter、address の変更は `TryApply` で composition を交換する。更新が拒否された時は受理済み texel を保持する。
@@ -95,11 +97,11 @@ var rgba = glsl.CompilePass("""
 composer.Compute("update-wave-field", target, shader.Build("waveField", rgba));
 ```
 
-`vUv` の原点は左上で、数値ターゲットの行順と同じ。座標は各 texel の中心。`gl_FragCoord.xy` は左下原点の `(x + 0.5, y + 0.5)`。`glslResolution` は宣言したターゲットの幅と高さ。GLSL が参照する `glslTime` は既存の uniform。初期値は Compute の値辞書で渡すか、`GlslInputs.Pass(graph, clock.Expression)` で `RenderShaderBuilder` の値を bind する。作者の uniform は `Bind<T>` で接続し、`SetColorUniforms` または `SetParameters` で更新する。各成分を `gl_FragColor` から直接書く。数値検査は `PerNode` または `FinalOutput` を選び、Cook の source map を GLSL の行へ戻せる。
+`vUv` の原点は左上で、数値ターゲットの行順と同じ。座標は各 texel の中心。GLSL pass の `gl_FragCoord.xy` は `vUv` と同じ左上原点の `(x + 0.5, 行 + 0.5)`。全画面 GLSL post の `gl_FragCoord.xy` は左下原点。`glslResolution` は宣言したターゲットの幅と高さ。GLSL が参照する `glslTime` は既存の uniform。初期値は Compute の値辞書で渡すか、`GlslInputs.Pass(graph, clock.Expression)` で `RenderShaderBuilder` の値を bind する。作者の uniform は `Bind<T>` で接続し、`SetColorUniforms` または `SetParameters` で更新する。各成分を `gl_FragColor` から直接書く。数値検査は `PerNode` または `FinalOutput` を選び、Cook の source map を GLSL の行へ戻せる。
 
 既定の `EveryFrame` は完了するフレームに 1 回。経過時間に比例する計算には作者の uniform を渡す。`WhenInputsChange` は同じ入力値の間は結果を再利用する。強制更新は `ForwardRenderer.ResetComputeReuse()` または `PipelineDevelopmentSession.ResetComputeReuse()` を使う。前フレームを読むターゲットは `EveryFrame` を使う。最初の読み取りは宣言した初期値で、完了フレームの後に既存の `StoreHistory` がコピーする。候補を交換すると初期値から再開する。既存の History の値更新規則を使い、History を保持する時計は `HistoryClockUniform` で明示する。
 
-別の GLSL ターゲットや DataTexture は `BindResource` と `RenderShaderBuilder.Buffer`／`DataTexture` で接続できる。対象の Compute は依存順に raster より前に実行する。material fragment と GLSL post は同じフレームの結果を読む。数値を texel 単位で照合する時は nearest を指定する。標準 skeleton の post は `AuthorShaderComposition.Create` の `configureTargets` で登録したターゲットの ID を数値 sampler 名として使う。material が History を直接読むと既存の field 診断になり、pass で `opaqueColor`、`opaqueViewDepth`、`iChannel0` を宣言すると `SHADER_GLSL_PASS_SCENE_INPUT` を返す。
+別の GLSL ターゲットや DataTexture は `BindResource` と `RenderShaderBuilder.Buffer`／`DataTexture` で接続できる。対象の Compute は依存順に raster より前に実行する。material の vertex／fragment と GLSL post は同じフレームの結果を読む。数値を texel 単位で照合する時は nearest を指定する。標準 skeleton の post は `AuthorShaderComposition.Create` の `configureTargets` で登録したターゲットの ID を数値 sampler 名として使う。`GlslTarget(id, width, height, filter, address)` で nearest／linear、clamp／repeat を選べる。省略時は nearest／clamp。material が History を直接読むと既存の field 診断になり、pass で `opaqueColor`、`opaqueViewDepth`、`iChannel0` を宣言すると `SHADER_GLSL_PASS_SCENE_INPUT` を返す。
 
 Standard は各辺 512、field は program 4 本・plan 32 本、History は 4 本。複数の値を RGBA の成分に詰められる。DeviceBudget では既存の対応範囲で宣言バイト数と実機の上限を使う。Forward の field は GPU1。Windows Vulkan の composition で使用し、GLSL pass を含む場合だけ IR schema 45 と plan schema 39 を使う。
 ## 標準作者moduleへの接続
