@@ -84,6 +84,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     public (bool Applied, bool Fallback, string Reason)? Poll(ForwardRenderer renderer, RenderSceneFrame scene,
         ForwardWindowPresenter? presenter = null, Action<ForwardRenderer, AuthorShaderComposition>? adopt = null, UiLayer? overlay = null)
     {
+        bool adoptedComposition = false;
         try
         {
             if (materialRequest is not null || postRequest is not null)
@@ -97,7 +98,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 var nextPost = postPrepared ?? acceptedPost;
                 var package = nextMaterial.Material!;
                 if (acceptedPost.SkeletonTargets is not null || nextPost.SkeletonTargets is not null || paths.MaterialPrograms is not null
-                    || MaterialShaderAuthoring.IsBound(package.Fragment, package.Vertex))
+                    || AuthorShaderComposition.UsesNamedMaterial(package))
                 {
                     if (presenter is null || adopt is null)
                         return Finish(false, false, "SKELETON_TARGET_HOST_REQUIRED: regenerate the skeleton host for target declaration reload.");
@@ -111,6 +112,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                         var input = scene.ToForwardFrameInput() with { Overlay = overlay };
                         var candidateFrame = next.BindFrame(candidateRenderer, input.Binding.Tick, input);
                         retired = presenter.ReplaceRenderer(candidateRenderer, candidateFrame, next.ValidateFrame);
+                        adoptedComposition = true;
                         composition = next;
                         paths = next.Forward;
                         passId = next.PostPassId;
@@ -171,7 +173,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             acceptedPost = postPrepared ?? acceptedPost;
             return Finish(true, false, "SHADER_DEV_APPLIED");
         }
-        catch (RenderContractException error)
+        catch (RenderContractException error) when (!adoptedComposition)
         {
             DiscardReady(renderer);
             // Contract/shape incompatibilities can be rebuilt. A non-finite result,
@@ -184,7 +186,8 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 || error.Code == "COLOR_SHADER_PARAMETER";
             return Finish(false, unsupported, error.Message);
         }
-        catch (Exception error) { DiscardReady(renderer); return Finish(false, false, error.GetType().Name + ": " + error.Message); }
+        catch (Exception error) when (!adoptedComposition)
+        { DiscardReady(renderer); return Finish(false, false, error.GetType().Name + ": " + error.Message); }
     }
 
     private static FileStream? OpenSource(string path, string? expected)

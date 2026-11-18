@@ -30,14 +30,22 @@ public sealed partial class AuthorShaderComposition
     private readonly List<UniformUpdate> pendingUniforms = [];
     private MaterialProgramBinding? materialBinding;
     private Dictionary<string, float[]>? materialValues;
+    private ForwardMaterialBlend materialBlend;
+
+    /// <summary>Whether this author module requires the skeleton's explicitly bound material path.</summary>
+    public static bool UsesNamedMaterial(MaterialShaderPackage material)
+        => MaterialShaderAuthoring.IsBound(material.Fragment, material.Vertex) || MaterialShaderAuthoring.IsPremultiplied(material.Fragment);
 
     private static ForwardShaderPaths MaterialPaths(string shaders, ForwardShaderPaths original, MaterialShaderPackage material, ColorPipelinePlan plan)
     {
         var paths = original with { Fragment = Path.Combine(shaders, "hdr.frag.spv") };
-        if (!MaterialShaderAuthoring.IsBound(material.Fragment, material.Vertex))
-            return paths with { MaterialPackage = material };
         if (plan.MaterialInputs.Any(field => field.ProgramId != MaterialProgramId))
             throw new RenderContractException("SKELETON_MATERIAL_PROGRAM", $"Declare skeleton material fields for {MaterialProgramId}.");
+        if (!UsesNamedMaterial(material))
+        {
+            if (plan.UsesMaterialFields) throw new RenderContractException("MATERIAL_FIELD_BINDING", "Match the declared skeleton fields to samplers in MaterialModule.");
+            return paths with { MaterialPackage = material };
+        }
         return paths with { MaterialPrograms = new(new Dictionary<string, MaterialShaderPackage>(StringComparer.Ordinal) { [MaterialProgramId] = material }) };
     }
 
@@ -57,6 +65,7 @@ public sealed partial class AuthorShaderComposition
         }
         if (Forward.MaterialPrograms is not null)
         {
+            materialBlend = MaterialShaderAuthoring.IsPremultiplied(material.Fragment) ? ForwardMaterialBlend.Premultiplied : ForwardMaterialBlend.Opaque;
             materialValues = new(StringComparer.Ordinal);
             foreach (var parameter in MaterialShaderAuthoring.UserUniforms(material.Fragment, material.Vertex))
             {
@@ -144,13 +153,7 @@ public sealed partial class AuthorShaderComposition
     public ForwardFrameInput BindFrame(ForwardRenderer renderer, long tick, ForwardFrameInput frame)
     {
         UpdateFrame(renderer, tick);
-        if (materialBinding is not null)
-        {
-            var materials = frame.Scene.Materials;
-            for (int i = 0; i < materials.Length; i++)
-                if (materials[i] is { Blend: ForwardMaterialBlend.Opaque, ProgramBinding: null } material)
-                    materials[i] = material with { ProgramBinding = materialBinding };
-        }
+        if (materialBinding is not null) renderer.SetSkeletonMaterialBinding(materialBinding, materialBlend);
         return frame;
     }
 

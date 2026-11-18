@@ -59,7 +59,10 @@ public sealed partial class AuthorShaderComposition
                 if(!post.Program.Resources.Any(r=>r.Name==name&&r.Kind=="storageBuffer"))
                     throw new RenderContractException("DATA_TEXTURE_POST_BINDING", "No numerical post sampler named "+name+".");
         var output = target.Colors.Shader("post", target.Colors.SceneColor, post, uniforms.Count==0?null:uniforms, samples:samples.Count==0?null:samples);
-        return target.Compile(output, RenderTargetProfile.WindowsLight,
+        var profile = target.Colors.HasMaterialFieldDeclarations
+            ? new RenderTargetProfile("windows-light", 1, "windows", ["forward-v1"], requiredFeatures: [ColorPipelinePlan.ForwardMaterialFieldCapability])
+            : RenderTargetProfile.WindowsLight;
+        return target.Compile(output, profile,
             new RenderDeviceCapabilities("declared skeleton", "1.3", true, true, true, true, true, 8, 128u * 1024 * 1024, 1024, 256, "D32_SFLOAT", false),
             [new RenderRequirement("geometry", true, ["forward-v1"])]);
     }

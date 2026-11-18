@@ -10,7 +10,7 @@ public sealed unsafe partial class ForwardRenderer
     private void ValidateTextureBackend(ForwardMaterial material)
     {
         if(!_hardwareSrgbTextures&&material.BaseTexture?.Sampler.UsesLinear==true)throw new RenderContractException("TEXTURE_LINEAR_REQUIRES_SRGB_SHADER");
-        var binding=_materialProgramLibrary?.Resolve(material);
+        var binding=DeclaredMaterialBinding(material);
         var package=binding is null?_defaultMaterialPackage:_materialProgramLibrary!.Package(binding.ProgramId);
         if(material.BaseTexture is {HasLegacySampler:false}&&package is not null&&!package.SupportsIndependentBaseSampler)
             throw new RenderContractException("TEXTURE_SAMPLER_SHADER_VERSION");

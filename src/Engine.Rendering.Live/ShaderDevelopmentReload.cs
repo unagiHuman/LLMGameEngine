@@ -17,6 +17,14 @@ public interface ISkeletonShaderTargets : IShaderDevelopmentModule
     void ConfigureTargets(ColorPipelineBuilder targets, Func<ShaderProgram, PostShaderPackage> cookPass);
 }
 
+/// <summary>Optional skeleton MaterialModule with a linked, cooked vertex program.</summary>
+public interface ISkeletonVertexMaterial : IShaderDevelopmentModule
+{
+    ShaderProgram BuildVertex();
+    ShaderProgram BuildShader(ShaderProgram vertex);
+    ShaderProgram IShaderDevelopmentModule.BuildShader() => BuildShader(BuildVertex());
+}
+
 /// <summary>Color is a resource-free post pass. Material prepares an owned material package;
 /// installation is deliberately not implied by preparation.</summary>
 public enum ShaderDevelopmentKind { Color, Material }
@@ -276,7 +284,13 @@ public sealed class ShaderDevelopmentReload : IDisposable
         try
         {
             var stage = Stopwatch.StartNew(); var module = candidate.RequireModule<IShaderDevelopmentModule>();
-            var shader = module.BuildShader()
+            ShaderProgram? vertex = null;
+            if (module is ISkeletonVertexMaterial withVertex)
+            {
+                if (kind != ShaderDevelopmentKind.Material) throw new RenderContractException("SKELETON_VERTEX_MODULE", "Declare the vertex program in MaterialModule.");
+                vertex = withVertex.BuildVertex() ?? throw new RenderContractException("SHADER_DEV_VERTEX_REQUIRED");
+            }
+            var shader = (vertex is not null ? ((ISkeletonVertexMaterial)module).BuildShader(vertex) : module.BuildShader())
                 ?? throw new InvalidOperationException("SHADER_DEV_PROGRAM_REQUIRED");
 #if SHADER_DEVELOPMENT_WORKER
             RejectExplicitNativeNonfinite(shader,file);
@@ -286,7 +300,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
             PostShaderPackage? color = null; MaterialShaderPackage? material = null;
             ColorPipelinePlan? targets = null;
             if (kind == ShaderDevelopmentKind.Color) color = cooker.Cook(shader, RenderShaderKind.Color, cancellation).Package;
-            else material = cooker.CookMaterial(shader, cancellation: cancellation).Package;
+            else material = cooker.CookMaterial(shader, vertex, cancellation).Package;
             if (module is ISkeletonShaderTargets skeleton)
             {
                 if (color is null) throw new RenderContractException("SKELETON_TARGET_MODULE", "Declare skeleton targets in PostModule.");

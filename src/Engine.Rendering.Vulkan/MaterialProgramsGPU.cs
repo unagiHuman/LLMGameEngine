@@ -18,6 +18,19 @@ public sealed unsafe partial class ForwardRenderer
     private readonly MaterialProgramLibrary? _materialProgramLibrary;
 #endif
     private readonly Dictionary<string,ProgramTarget> _materialProgramPipelines=new(StringComparer.Ordinal);
+    private MaterialProgramBinding? _skeletonMaterialBinding;
+    private ForwardMaterialBlend _skeletonMaterialBlend;
+
+    internal void SetSkeletonMaterialBinding(MaterialProgramBinding binding, ForwardMaterialBlend blend)
+    {
+        Own();
+        _skeletonMaterialBinding = binding;
+        _skeletonMaterialBlend = blend;
+    }
+
+    private MaterialProgramBinding? DeclaredMaterialBinding(ForwardMaterial material)
+        => _materialProgramLibrary?.Resolve(material)
+            ?? (material.Blend == _skeletonMaterialBlend ? _skeletonMaterialBinding : null);
     private readonly bool _legacyMaterialValidation=Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_MATERIAL_VALIDATION")=="1";
     private sealed record MaterialValidationProof(ShaderProgram Program,MaterialProgramBinding Binding,long TextureBytes);
     private readonly Dictionary<string,MaterialValidationProof> _materialValidationProofs=new(StringComparer.Ordinal);
@@ -84,7 +97,7 @@ public sealed unsafe partial class ForwardRenderer
             if(!Enum.IsDefined(material.Blend))throw new RenderContractException("MATERIAL_BLEND_UNSUPPORTED");
             if(material.Blend!=ForwardMaterialBlend.Opaque)
             {
-                var explicitBinding=material.ProgramBinding??_materialProgramLibrary?.Resolve(material);
+                var explicitBinding=material.ProgramBinding??DeclaredMaterialBinding(material);
                 var package=explicitBinding is null?_defaultMaterialPackage:_materialProgramLibrary?.FindPackage(explicitBinding.ProgramId);
                 bool translucentForward=material.Blend==ForwardMaterialBlend.Premultiplied&&!IsDeferred&&
                     package?.Fragment.HasGlslTranslucentMaterial==true;
@@ -204,14 +217,14 @@ public sealed unsafe partial class ForwardRenderer
             if(material.ProgramBinding is not null)throw new RenderContractException("MATERIAL_PROGRAM_LIBRARY_REQUIRED");
             return null;
         }
-        var binding=_materialProgramLibrary.Resolve(material);
+        var binding=DeclaredMaterialBinding(material);
         return binding is null?null:CurrentMaterialShadowBinding(binding,pendingShadow);
     }
     private string MaterialNativeHash(ForwardMaterial material,RenderDirectionalShadow? pendingShadow=null)
     {
         // Resolution still validates original/current/pending Shadow authorization on every call.
         // Key the immutable source, since normalization can produce a fresh value-only binding.
-        var binding=ResolveMaterialProgram(material,pendingShadow);var source=UsesSortedAlphaLayer&&RenderSceneTransparency.IsSorted(material.Blend)?binding:_materialProgramLibrary?.Resolve(material);
+        var binding=ResolveMaterialProgram(material,pendingShadow);var source=UsesSortedAlphaLayer&&RenderSceneTransparency.IsSorted(material.Blend)?binding:DeclaredMaterialBinding(material);
         var program=source is null?null:_materialProgramLibrary!.Package(source.ProgramId);
         string hash=_materialHashes.GetOrCompute(material,source,program,binding,pendingShadow,_materialHashContext??=new(this));
         if(material.Blend==ForwardMaterialBlend.Opaque)return hash;

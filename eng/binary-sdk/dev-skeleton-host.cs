@@ -647,3 +647,26 @@ internal sealed class DevelopmentSkeletonInput
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "DispatchMessageW")]
     private static extern nint Dispatch(ref Message message);
 }
+internal sealed class DevelopmentShaderInputDiagnostics
+{
+    private readonly Dictionary<string, (string Message, long Tick, long Count)> rejections = new(StringComparer.Ordinal);
+
+    public void Record(long tick, Engine.Rendering.RenderContractException error)
+        => rejections[error.Code] = (error.Message, tick, rejections.GetValueOrDefault(error.Code).Count + 1);
+
+    public void Write(System.Text.Json.Utf8JsonWriter writer)
+    {
+        if (rejections.Count == 0) return;
+        writer.WriteStartArray("shaderInputRejections");
+        foreach (var (code, rejection) in rejections)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("code", code);
+            writer.WriteString("message", rejection.Message);
+            writer.WriteNumber("tick", rejection.Tick);
+            writer.WriteNumber("count", rejection.Count);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+    }
+}

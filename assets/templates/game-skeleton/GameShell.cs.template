@@ -222,26 +222,14 @@ public sealed class GameShell : IDisposable
     private void ReportShaderRejection(RenderContractException error)
     {
 #if SKELETON_DEV
-        lastShaderRejection = error;
-        lastShaderRejectionTick = Tick;
-        shaderRejectionCount++;
+        (shaderInputDiagnostics ??= new()).Record(Tick, error);
 #else
         Console.Error.WriteLine($"GAME_SHADER_INPUT_REJECTED tick={Tick} {error.Message}");
 #endif
     }
 #if SKELETON_DEV
-    private RenderContractException? lastShaderRejection;
-    private long lastShaderRejectionTick, shaderRejectionCount;
-    public void WriteShaderInputRejection(Utf8JsonWriter writer)
-    {
-        if (lastShaderRejection is not { } rejection) return;
-        writer.WriteStartObject("shaderInputRejection");
-        writer.WriteString("code", rejection.Code);
-        writer.WriteString("message", rejection.Message);
-        writer.WriteNumber("tick", lastShaderRejectionTick);
-        writer.WriteNumber("count", shaderRejectionCount);
-        writer.WriteEndObject();
-    }
+    private DevelopmentShaderInputDiagnostics? shaderInputDiagnostics;
+    public void WriteShaderInputRejections(Utf8JsonWriter writer) => shaderInputDiagnostics?.Write(writer);
 #endif
     public string ReleaseCaptureView { get; set; } = "";
     public void ValidateAuthorFrame(ForwardRenderer owner)
