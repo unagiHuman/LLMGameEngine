@@ -29,7 +29,9 @@ public static partial class MaterialShaderAuthoring
         if(checkLink)ValidateGlslVertexMaterial(fragment,vertex);
         if(IsStraightAlpha(fragment)&&(fragment.SurfaceOutputs!.Temporal is not null||fragment.Resources.Any(r=>r.Kind is not("texture2D" or "sceneLights")&&!RenderShadowSampling.IsShadow(r.Kind))))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_DEFAULT_INPUTS_REQUIRED");
         if(IsStraightAlpha(fragment)&&vertex.IrSha256!=Vertex().IrSha256)throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_IDENTITY_VERTEX_REQUIRED");
-        if(vertex.Resources.Length!=0||!UsesDeviceAbi(fragment)&&(TextureResources(fragment).Length>MaterialProgramBinding.MaximumTextures||FieldResources(fragment).Length>MaterialProgramBinding.MaximumFields)||ShadowResources(fragment).Length>RenderDirectionalShadow.MaximumMaps||fragment.Resources.Any(r=>r.Kind!="sceneLights"&&!RenderShadowSampling.IsShadow(r.Kind)&&!MaterialSceneSampling.IsResource(r.Kind)&&(r.Kind=="storageBuffer"?r.Type!=ShaderValueType.Float4||r.Semantic!=ShaderSemantic.None:r.Kind is not("texture2D" or "textureCube")||r.Type!=ShaderValueType.Float4||r.Semantic is not(ShaderSemantic.LinearColor or ShaderSemantic.None))))throw new RenderContractException("MATERIAL_RESOURCE_UNSUPPORTED");
+        if(vertex.UsesGlslVertexFields&&!UsesDeviceAbi(fragment)&&FieldResources(fragment,vertex).Length>MaterialProgramBinding.MaximumFields)
+            throw new RenderContractException("MATERIAL_FIELD_CAPACITY","Standard supports 4 field sampler names across vertex and fragment combined. Pack values into RGBA channels or use the supported DeviceBudget material ABI.");
+        if(vertex.Resources.Length!=0&&!vertex.UsesGlslVertexFields||!UsesDeviceAbi(fragment)&&(TextureResources(fragment).Length>MaterialProgramBinding.MaximumTextures||FieldResources(fragment).Length>MaterialProgramBinding.MaximumFields)||ShadowResources(fragment).Length>RenderDirectionalShadow.MaximumMaps||fragment.Resources.Any(r=>r.Kind!="sceneLights"&&!RenderShadowSampling.IsShadow(r.Kind)&&!MaterialSceneSampling.IsResource(r.Kind)&&(r.Kind=="storageBuffer"?r.Type!=ShaderValueType.Float4||r.Semantic!=ShaderSemantic.None:r.Kind is not("texture2D" or "textureCube")||r.Type!=ShaderValueType.Float4||r.Semantic is not(ShaderSemantic.LinearColor or ShaderSemantic.None))))throw new RenderContractException("MATERIAL_RESOURCE_UNSUPPORTED");
         if(!UsesDeviceAbi(fragment)&&UserUniforms(fragment,vertex).Length>MaterialProgramBinding.MaximumUniforms)throw new RenderContractException("MATERIAL_UNIFORM_CAPACITY");
         if(fragment.Stage!=ShaderStage.Fragment||fragment.SurfaceOutputs is null||fragment.OutputSemantic!=ShaderSemantic.LinearColor||
             vertex.Stage!=ShaderStage.Vertex||vertex.EntryPoint!="engineVertex"||vertex.OutputSemantic!=ShaderSemantic.None||vertex.SurfaceOutputs is not null)
@@ -134,7 +136,7 @@ public static partial class MaterialShaderAuthoring
     private static string WrapSurface(ShaderProgram fragment,ShaderProgram vertex,string fixedForwardSource,string? fixedHdrSource)
     {
         ValidateSurface(fragment,vertex);
-        var fs=ShaderCompiler.Generate(fragment,bindingAbi:AbiFor(fragment,vertex));var vs=ShaderCompiler.GenerateMaterialVertex(fragment,vertex,AbiFor(fragment,vertex));
+        var fs=ShaderCompiler.GenerateMaterialFragment(fragment,vertex,AbiFor(fragment,vertex));var vs=ShaderCompiler.GenerateMaterialVertex(fragment,vertex,AbiFor(fragment,vertex));
         if(!fs.Success||!vs.Success)throw new RenderContractException("MATERIAL_SHADER_GENERATION");
         string Scope(string source,ShaderProgram program,string prefix)
         {
@@ -195,7 +197,7 @@ public static partial class MaterialShaderAuthoring
         forward=Body(forward,false);
         const string insertion="[shader(\"fragment\")]\nFragmentOutput fragmentMain";
         string bound=IsBound(fragment,vertex)?BoundHelpers(fragment,vertex):"";
-        if(vertex.Parameters.Any(p=>p.Kind=="uniform"&&p.Name is not("factor" or "metallic" or "roughness")))
+        if(vertex.UsesGlslVertexFields||vertex.Parameters.Any(p=>p.Kind=="uniform"&&p.Name is not("factor" or "metallic" or "roughness")))
         {
             string declaration="struct _engineMaterialParameterBlock {float4 values["+(UniformByteCount(fragment,vertex)/16)+"];};\n[[vk::binding(0,2)]] ConstantBuffer<_engineMaterialParameterBlock> _engineMaterialParameters;\n";
             bound=Once(bound,declaration,"");

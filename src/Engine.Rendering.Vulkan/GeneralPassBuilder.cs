@@ -71,6 +71,8 @@ public sealed class RenderStorageBuffer
     public RenderHistory? PreviousFrame { get; internal set; }
     internal string? PreviousFrameSampler { get; set; }
     internal bool IsDeclaredGlslTarget { get; set; }
+    internal TextureFilter GlslPostFilter { get; set; } = TextureFilter.Nearest;
+    internal TextureAddress GlslPostAddress { get; set; } = TextureAddress.Clamp;
     internal RenderStorageBuffer(ColorPipelineBuilder owner,string id,RenderBufferExtent extent,RenderBufferUsage usage,RenderResourceLifetime lifetime,RenderBufferFormat format)
     {Owner=owner;Id=id;Extent=extent;Usage=usage;Lifetime=lifetime;Format=format;}
 }

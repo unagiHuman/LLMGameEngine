@@ -194,6 +194,11 @@ public sealed partial class RenderAuthoringComposer
         =>Material(id,shader,null,null);
     /// <summary>Register a material with an authored local vertex program and its additional uniform values.</summary>
     public MaterialProgramBinding Material(string id, RenderShaderDefinition shader,ShaderProgram? vertex,IReadOnlyDictionary<string,float[]>? vertexUniforms)
+        => Material(id,shader,vertex,vertexUniforms,null);
+
+    /// <summary>Bind vertex field samplers to current CPU data textures or GLSL targets. Shared names use the same binding in both stages.</summary>
+    public MaterialProgramBinding Material(string id, RenderShaderDefinition shader,ShaderProgram? vertex,
+        IReadOnlyDictionary<string,float[]>? vertexUniforms,IReadOnlyDictionary<string,ColorSampleBinding>? vertexFields)
     {
         Subject = "material-program:" + id;
         ArgumentNullException.ThrowIfNull(shader); CaptureShader(Subject, shader.Program, shader.Samples, shader.BudgetSource);
@@ -209,7 +214,33 @@ public sealed partial class RenderAuthoringComposer
                 if(values.TryGetValue(p.Key,out var existing)&&!existing.SequenceEqual(p.Value))throw new RenderContractException("MATERIAL_UNIFORM_BINDING",$"Uniform {p.Key} has different vertex and fragment values.");
                 values[p.Key]=p.Value;
             }
-            binding=binding.WithUniforms(values);MaterialShaderAuthoring.ValidateBinding(shader.Program,vertex,binding);
+            binding=binding.WithUniforms(values);
+            if(vertex.UsesGlslVertexFields||vertexFields?.Count>0)
+            {
+                var fields=binding.Fields.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
+                var reads=MaterialShaderAuthoring.FieldResources(vertex).Select(r=>r.Name).ToHashSet(StringComparer.Ordinal);
+                foreach(var (name,sample) in vertexFields??new Dictionary<string,ColorSampleBinding>())
+                {
+                    if(!reads.Contains(name)||sample.BufferProducer is not {} source||
+                       source.DataTexture is null&&!source.IsDeclaredGlslTarget)
+                        throw new RenderContractException("MATERIAL_GLSL_VERTEX_FIELD_SOURCE","Bind vertex sampler '"+name+"' to a CPU data texture or a GLSL target in the current plan.");
+                    var value=new RenderMaterialFieldBinding(source.ResourceId,source.Extent.Width,source.Extent.Height,sample.Filter,sample.Address);
+                    if(fields.TryGetValue(name,out var existing))
+                    {
+                        if(existing!=value||!ReferenceEquals(source,shader.Samples[name].BufferProducer))
+                            throw new RenderContractException("MATERIAL_FIELD_DECLARATION_MISMATCH","Vertex and fragment must use the same source, filter and address for '"+name+"'.");
+                    }
+                    else fields.Add(name,value);
+                }
+                foreach(var name in reads)
+                {
+                    var source=vertexFields?.GetValueOrDefault(name)?.BufferProducer??shader.Samples.GetValueOrDefault(name)?.BufferProducer;
+                    if(source is null||source.DataTexture is null&&!source.IsDeclaredGlslTarget)
+                        throw new RenderContractException("MATERIAL_GLSL_VERTEX_FIELD_SOURCE","Bind vertex sampler '"+name+"' to a CPU data texture or a GLSL target in the current plan.");
+                }
+                binding=binding.WithFields(fields);
+            }
+            MaterialShaderAuthoring.ValidateBinding(shader.Program,vertex,binding);
         }
         foreach(var shadow in binding.Shadows.Values)
             if(!shadows.TryGetValue(shadow.Id,out var declared)||!ReferenceEquals(declared,shadow))throw new RenderContractException("RENDER_SHADOW_OWNER");
@@ -217,6 +248,10 @@ public sealed partial class RenderAuthoringComposer
         if (Resources.SceneScaleBudget is null&&programs.Count >= MaterialProgramLibrary.MaximumPrograms) throw new RenderContractException("MATERIAL_PROGRAM_CAPACITY");
         foreach(var sample in shader.Samples.Where(p=>p.Value.BufferProducer is not null))
             Resources.MaterialField(id,sample.Key,sample.Value.BufferProducer!,sample.Value.Filter,sample.Value.Address);
+        if(vertexFields is not null)
+            foreach(var (name,sample) in vertexFields)
+                if(!shader.Samples.ContainsKey(name))
+                    Resources.MaterialField(id,name,sample.BufferProducer!,sample.Filter,sample.Address);
         programs.Add(id, cooker.CookMaterial(shader.Program, vertex, cancellation: cancellation,screenData:true).Package);
         foreach(var shadow in binding.Shadows.Values)materialShadows.TryAdd(shadow.Id,shadow);
         return binding;

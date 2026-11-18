@@ -39,7 +39,7 @@ public static class GlslInputs
         ArgumentNullException.ThrowIfNull(graph);
         var compiler = new ShaderGlslCompiler(graph);
         compiler.BindDeferred("vUv", () => graph.ReuseInput<ShaderFloat2>("uv", ShaderSemantic.None));
-        compiler.BindDeferred("gl_FragCoord", () => graph.ReuseInput<ShaderFloat4>("glslPassFragCoord", ShaderSemantic.None));
+        compiler.BindDeferred("gl_FragCoord", () => graph.ReuseInput<ShaderFloat4>(ShaderProgram.GlslPassRowCoordinate, ShaderSemantic.None));
         compiler.BindDeferred("glslResolution", () => graph.ReuseInput<ShaderFloat2>("glslResolution", ShaderSemantic.None));
         if (time is {} clock) compiler.Bind("glslTime", clock);
         else compiler.BindDeferred("glslTime", () => graph.Uniform<ShaderFloat>("glslTime"));

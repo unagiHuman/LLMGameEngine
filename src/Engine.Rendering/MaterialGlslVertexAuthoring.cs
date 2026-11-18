@@ -41,8 +41,7 @@ public static partial class MaterialShaderAuthoring
             if(IsPremultiplied(fragment)&&!fragment.HasGlslTranslucentMaterial||IsTemporal(fragment)||CastsMaskedShadow(fragment))
                 throw new RenderContractException("MATERIAL_GLSL_VERTEX_OPAQUE_REQUIRED",
                     "This material uses a separate layer, temporal vertex, or masked shadow path. "+hint+" "+GlslTranslucentSupport);
-            if(vertex.ResourceData.Length>0)throw new RenderContractException("MATERIAL_RESOURCE_UNSUPPORTED",
-                "The current vertex contract cannot read resources. "+hint);
+
         }
         foreach(var input in fragment.GlslVaryingData)
         {

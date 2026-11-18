@@ -120,12 +120,15 @@ public sealed class ShaderProgram
     public ShaderCapacity Capacity {get;}
     public long InputBudgetBytes {get;}
     public bool UsesDeviceMaterialAbi {get;}
-    public int IrSchemaVersion => IsGlslPass ? 45 : UsesBufferExtent ? 44 : MaterialSceneSampling.UsesScene(this) ? 43 : HasGlslTranslucentMaterial ? 42 : DisplacementBound.HasValue ? 41 : HasMaterialVertexInterface ? 40 : graphFunctions.Length != 0 ? 39 : NumericChecks==ShaderNumericChecks.FinalOutput?38:BudgetSchemaVersion;
+    public int IrSchemaVersion => UsesGlslPassRowCoordinates ? 47 : UsesGlslVertexFields ? 46 : IsGlslPass ? 45 : UsesBufferExtent ? 44 : MaterialSceneSampling.UsesScene(this) ? 43 : HasGlslTranslucentMaterial ? 42 : DisplacementBound.HasValue ? 41 : HasMaterialVertexInterface ? 40 : graphFunctions.Length != 0 ? 39 : NumericChecks==ShaderNumericChecks.FinalOutput?38:BudgetSchemaVersion;
     public bool IsGlslPass => GlslPassSource is not null;
     internal ShaderSourceSpan? GlslPassSource { get; }
+    internal const string GlslPassRowCoordinate = "glslPassRowCoord";
+    internal bool UsesGlslPassRowCoordinates => IsGlslPass && nodes.Any(n=>n.Operation==ShaderOperation.Input&&n.Name==GlslPassRowCoordinate);
+    internal bool UsesGlslVertexFields => HasGlslVertex && resources.Length!=0;
     internal static bool IsGlslPassDispatchInput(ShaderParameter p) => p.Kind == "input" &&
         p.Semantic == ShaderSemantic.None && (p.Name, p.Type) is
-        ("uv", ShaderValueType.Float2) or ("glslPassFragCoord", ShaderValueType.Float4) or ("glslResolution", ShaderValueType.Float2);
+        ("uv", ShaderValueType.Float2) or ("glslPassFragCoord" or GlslPassRowCoordinate, ShaderValueType.Float4) or ("glslResolution", ShaderValueType.Float2);
     internal int BudgetSchemaVersion => UsesDeviceMaterialAbi?35:Capacity==ShaderCapacity.DeviceBudget?34:ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb?37:SemanticSchemaVersion;
     public ColorOutputEncoding ColorOutputEncoding { get; }
     public ShaderNumericChecks NumericChecks { get; }

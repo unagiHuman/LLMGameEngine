@@ -16,7 +16,7 @@ public sealed record RenderMaterialFieldInput(string ProgramId,string SampleName
 public sealed partial class ColorPipelineBuilder
 {
     private readonly List<RenderMaterialFieldInput> materialInputs=[];
-    /// <summary>Register a fixed retained RGBA32Float Compute field for fragment sampling. Scene bindings must match this declaration.</summary>
+    /// <summary>Register a fixed retained RGBA32Float Compute field for material sampling. Scene bindings must match this declaration.</summary>
     public void MaterialField(string programId,string sampleName,RenderStorageBuffer field,TextureFilter filter=TextureFilter.Linear,TextureAddress address=TextureAddress.Clamp)
     {
         OwnBuffer(field,RenderBufferUsage.StorageRead);ReadBuffer(field,RenderBufferUsage.StorageRead);

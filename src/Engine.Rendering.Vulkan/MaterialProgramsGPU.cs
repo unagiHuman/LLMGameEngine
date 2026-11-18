@@ -157,7 +157,7 @@ public sealed unsafe partial class ForwardRenderer
             if(binding is not null)
             {
                 var package=_materialProgramLibrary!.Package(binding.ProgramId);var program=package.Fragment;ValidateDeviceMaterialBinding(program,package.Vertex,binding);
-                ValidateMaterialFieldOwner(program,binding);
+                ValidateMaterialFieldOwner(package,binding);
                 if(TryMaterialValidationProof(material.Id,program,binding,out var proof)){_materialBindingValidationReuses++;textureBytes+=proof.TextureBytes;}
                 else
                 {
@@ -254,7 +254,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var pair in _materialProgramLibrary.Programs.OrderBy(p=>p.Key,StringComparer.Ordinal))
         {
             var target=new ProgramTarget{Id=pair.Key,Package=pair.Value,Bound=MaterialShaderAuthoring.IsBound(pair.Value.Fragment,pair.Value.Vertex),HasShadow=MaterialShaderAuthoring.ShadowResources(pair.Value.Fragment).Length>0,HasCascades=RenderShadowSampling.RequiresCascades(pair.Value.Fragment)};
-            _materialProgramPipelines.Add(pair.Key,target);if(MaterialShaderAuthoring.UsesDeviceAbi(pair.Value.Fragment))CreateDeviceMaterialLayout(target);else target.Layout=target.HasCascades?_cascadeProgramPipelineLayout:target.HasShadow?_shadowProgramPipelineLayout:target.Bound?_programPipelineLayout:_pipelineLayout;
+            _materialProgramPipelines.Add(pair.Key,target);if(MaterialShaderAuthoring.UsesDeviceAbi(pair.Value.Fragment)||pair.Value.Vertex.UsesGlslVertexFields)CreateDedicatedMaterialLayout(target);else target.Layout=target.HasCascades?_cascadeProgramPipelineLayout:target.HasShadow?_shadowProgramPipelineLayout:target.Bound?_programPipelineLayout:_pipelineLayout;
             // Read and validate the same products even when Deferred has no Forward
             // raster pass. Its G-buffer program owns the actual Color pipeline;
             // these Material targets/layouts remain required by Shadow and bindings.
@@ -309,13 +309,13 @@ public sealed unsafe partial class ForwardRenderer
             var image=resource.Kind=="textureCube"?UploadMaterialProgramCube(binding.Cubes[resource.Name]):UploadMaterialProgramTexture(textures[resource.Name]);
             target.ProgramImages.Add(resource.Name,image);
         }
-        DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[4]{new(DescriptorType.UniformBuffer,program.HasShadow?3u:2u),new(DescriptorType.SampledImage,deviceAbi?(uint)Math.Max(1,MaterialShaderAuthoring.TextureResources(program.Package.Fragment).Length+(program.HasCascades?4:program.HasShadow?1:0)):program.HasCascades?8u:program.HasShadow?5u:4u),new(DescriptorType.Sampler,1),new(DescriptorType.StorageBuffer,deviceAbi?(uint)Math.Max(1,MaterialShaderAuthoring.FieldResources(program.Package.Fragment).Length+(MaterialLighting.RequiresLights(program.Package.Fragment)?1:0)):4u)};
-        var create=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=1,PoolSizeCount=deviceAbi||LibraryUsesMaterialFields?4u:3u,PPoolSizes=sizes};
+        DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[4]{new(DescriptorType.UniformBuffer,program.HasShadow?3u:2u),new(DescriptorType.SampledImage,deviceAbi?(uint)Math.Max(1,MaterialShaderAuthoring.TextureResources(program.Package.Fragment).Length+(program.HasCascades?4:program.HasShadow?1:0)):program.HasCascades?8u:program.HasShadow?5u:4u),new(DescriptorType.Sampler,1),new(DescriptorType.StorageBuffer,deviceAbi?(uint)Math.Max(1,MaterialShaderAuthoring.FieldResources(program.Package.Fragment,program.Package.Vertex).Length+(MaterialLighting.RequiresLights(program.Package.Fragment)?1:0)):4u)};
+        var create=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=1,PoolSizeCount=program.InputLayout.Handle!=0||LegacyLibraryUsesMaterialFields?4u:3u,PPoolSizes=sizes};
         Check(CreateBudgetDescriptorPool(_device,in create,null,out target.ProgramPool),"CreateMaterialProgramPool");Created();
-        DescriptorSetLayout layout=deviceAbi?program.InputLayout:program.HasCascades?_cascadeProgramInputLayout:program.HasShadow?_shadowProgramInputLayout:_programInputLayout;var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=target.ProgramPool,DescriptorSetCount=1,PSetLayouts=&layout};
+        DescriptorSetLayout layout=program.InputLayout.Handle!=0?program.InputLayout:program.HasCascades?_cascadeProgramInputLayout:program.HasShadow?_shadowProgramInputLayout:_programInputLayout;var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=target.ProgramPool,DescriptorSetCount=1,PSetLayouts=&layout};
         Check(_vk.AllocateDescriptorSets(_device,in allocate,out target.ProgramSet),"AllocateMaterialProgramSet");Created();
         var uniform=new DescriptorBufferInfo(uniformBuffer.Handle,0,(ulong)uniformBytes);
-        int textureCount=deviceAbi?MaterialShaderAuthoring.TextureResources(program.Package.Fragment).Length:4;int fieldCount=deviceAbi?MaterialShaderAuthoring.FieldResources(program.Package.Fragment).Length:4;
+        int textureCount=deviceAbi?MaterialShaderAuthoring.TextureResources(program.Package.Fragment).Length:4;int fieldCount=deviceAbi?MaterialShaderAuthoring.FieldResources(program.Package.Fragment,program.Package.Vertex).Length:4;
         Span<DescriptorImageInfo> imageArray=deviceAbi?new DescriptorImageInfo[Math.Max(1,textureCount)]:stackalloc DescriptorImageInfo[4];Span<WriteDescriptorSet> writeArray=deviceAbi?new WriteDescriptorSet[checked(textureCount+fieldCount+10)]:stackalloc WriteDescriptorSet[16];
         fixed(DescriptorImageInfo* images=imageArray)fixed(WriteDescriptorSet* writes=writeArray)
         {
@@ -346,7 +346,7 @@ public sealed unsafe partial class ForwardRenderer
             for(uint index=0;index<boundMaps;index++){shadowImages[index]=new(){ImageView=producer.Maps[Math.Min((int)index,producer.Maps.Length-1)].Depth.Image.View,ImageLayout=ImageLayout.DepthStencilReadOnlyOptimal};writes[writeCount++]=new(){SType=StructureType.WriteDescriptorSet,DstSet=target.ProgramSet,DstBinding=8+index,DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&shadowImages[index]};}
         }
         Span<DescriptorBufferInfo> fieldArray=deviceAbi?new DescriptorBufferInfo[Math.Max(1,fieldCount)]:stackalloc DescriptorBufferInfo[4];fixed(DescriptorBufferInfo* fields=fieldArray){
-        writeCount=WriteMaterialFieldDescriptors(target,program.Package.Fragment,binding,fields,writes,writeCount);
+        writeCount=WriteMaterialFieldDescriptors(target,program,binding,fields,writes,writeCount);
         _vk.UpdateDescriptorSets(_device,writeCount,writes,0,null);}
         }
     }

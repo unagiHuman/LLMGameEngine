@@ -13,7 +13,15 @@ public sealed partial class ColorPipelineBuilder
     /// <remarks>The optional previous-frame sampler reads this target's own NumericHistory, cleared to the initial value on a cold frame.</remarks>
     public RenderStorageBuffer GlslTarget(string id, int width, int height, RenderBufferFormat format = RenderBufferFormat.Rgba32Float,
         string? previousFrame = null, Vector4 initial = default)
+        => GlslTarget(id,width,height,TextureFilter.Nearest,TextureAddress.Clamp,format,previousFrame,initial);
+
+    /// <summary>Declare a target and its named skeleton post sampler's filter and address mode.</summary>
+    public RenderStorageBuffer GlslTarget(string id, int width, int height, TextureFilter filter,
+        TextureAddress address = TextureAddress.Clamp, RenderBufferFormat format = RenderBufferFormat.Rgba32Float,
+        string? previousFrame = null, Vector4 initial = default)
     {
+        if (!Enum.IsDefined(filter) || !Enum.IsDefined(address))
+            throw new RenderContractException("GLSL_TARGET_SAMPLER", "Choose nearest or linear and clamp or repeat for GLSL target sampling.");
         if (format != RenderBufferFormat.Rgba32Float)
             throw new RenderContractException("GLSL_TARGET_FORMAT", "GLSL targets use RGBA32F. Pack compatible values into the four RGBA channels.");
         if (width < 1 || height < 1)
@@ -22,6 +30,8 @@ public sealed partial class ColorPipelineBuilder
             throw new RenderContractException("GLSL_PASS_PREVIOUS_SAMPLER_NAME", "Declare a GLSL sampler identifier for the previous frame.");
         var output = StorageBuffer(id, new(width, height), format:format);
         output.IsDeclaredGlslTarget = true;
+        output.GlslPostFilter = filter;
+        output.GlslPostAddress = address;
         if (previousFrame is not null)
         {
             output.PreviousFrame = NumericHistory(id, output.Extent, initial);
@@ -43,7 +53,7 @@ public sealed partial class ColorPipelineBuilder
         if (!buffers.TryGetValue(name, out var buffer)) return null;
         if (buffer.DataTexture is not null) return ColorSampleBinding.DataTexture(buffer);
         return passes.Any(p => p.Output == buffer.ResourceId && p.Shader?.Program.IsGlslPass == true)
-            ? ColorSampleBinding.Buffer(buffer, TextureFilter.Nearest) : null;
+            ? ColorSampleBinding.Buffer(buffer, buffer.GlslPostFilter, buffer.GlslPostAddress) : null;
     }
 }
 
@@ -52,6 +62,10 @@ public sealed partial class ColorPipelinePlan
     private readonly HashSet<string> glslPrepassIds;
     internal IReadOnlySet<string> GlslPrepassIds => glslPrepassIds;
     internal bool UsesGlslPasses => glslPrepassIds.Count != 0;
+
+    internal bool IsGlslVertexFieldSource(string resource)
+        => buffers.Any(b=>b.Resource==resource&&b.DataTexture is not null) ||
+            passes.Any(p=>p.Output==resource&&p.Shader?.Program.IsGlslPass==true);
 
     private (ColorPassDefinition[] Passes, HashSet<string> Prepasses) OrderGlslPasses(ColorPassDefinition[] definitions)
     {
