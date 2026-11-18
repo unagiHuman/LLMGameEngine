@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text.Json;
+using System.Runtime.InteropServices;
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 
@@ -80,7 +81,7 @@ internal static partial class Program
         foreach(var file in package.ExportFiles())File.WriteAllBytes(Path.Combine(folder,file.Key),file.Value);
     }
 
-    private static int GlslTranslucentA1Probe(string root,string shaders,string output)
+    private static int GlslTranslucentA1Probe(string root,string shaders,string output,bool includeFrameReceipts=false)
     {
         if(Directory.Exists(output)||File.Exists(output))return 2;
         Directory.CreateDirectory(output);
@@ -98,6 +99,15 @@ internal static partial class Program
             using var stream=File.Create(Path.Combine(output,"summary.json"));
             using var json=new Utf8JsonWriter(stream,new(){Indented=true});
             json.WriteStartObject();json.WriteString("device",session.DeviceInfo.ToString());
+            void FrameReceipt(string name,PipelineFrameCapture frame,float[] hdr)
+            {
+                if(!includeFrameReceipts)return;
+                string dir=Path.Combine(output,"frames");
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir,name+"-passes.txt"),string.Join('\n',frame.Graph.Passes.Select(p=>p.Id)));
+                File.WriteAllText(Path.Combine(dir,name+"-resources.txt"),string.Join('\n',frame.Graph.Resources.Select(r=>r.ToString())));
+                File.WriteAllBytes(Path.Combine(dir,name+".f32"),MemoryMarshal.AsBytes(hdr.AsSpan()).ToArray());
+            }
 
             RenderColor Compose(RenderAuthoringComposer c,RenderShaderDefinition plate,ShaderProgram? vertex=null,bool separate=false)
             {
@@ -152,6 +162,7 @@ internal static partial class Program
                     count++;
                 }
                 string name=(separate?"transparent-":"single-")+label;
+                FrameReceipt(name,capture,hdr);
                 if(label!="computed-low")PngCapture.Write(Path.Combine(output,name+".png"),capture.ColorRgba,TranslucentExtent,TranslucentExtent);
                 json.WriteStartObject();json.WriteString("case",name);json.WriteNumber("pixels",count);
                 json.WriteNumber("maxAbsoluteError",maxError);json.WriteNumber("maxUlp",maxUlps);
@@ -198,6 +209,8 @@ internal static partial class Program
                 if(firstMoved is not null)RequireTranslucent(firstMoved.SequenceEqual(shifted.ColorRgba),"Two Forward phases differ in displaced pixels");
                 firstMoved=shifted.ColorRgba;
                 string phase=separate?"transparent":"single";
+                FrameReceipt(phase+"-displacement",shifted,shiftedHdr);
+                FrameReceipt(phase+"-instance-reference",instance,instanceHdr);
                 PngCapture.Write(Path.Combine(output,phase+"-displacement.png"),shifted.ColorRgba,TranslucentExtent,TranslucentExtent);
                 PngCapture.Write(Path.Combine(output,phase+"-instance-reference.png"),instance.ColorRgba,TranslucentExtent,TranslucentExtent);
 
@@ -211,6 +224,7 @@ internal static partial class Program
                 var bg=session.ReadPipelineTensor("extracted");
                 int visible=Enumerable.Range(0,TranslucentExtent*TranslucentExtent).Count(i=>shiftedHdr[4*i]!=bg[4*i]);
                 RequireTranslucent(visible==48*48&&culledHdr.SequenceEqual(bg),$"Culling widened {visible} pixels or drew the unbounded plate");
+                FrameReceipt(phase+"-culled",culled,culledHdr);
                 PngCapture.Write(Path.Combine(output,phase+"-culled.png"),culled.ColorRgba,TranslucentExtent,TranslucentExtent);
                 json.WriteStartObject();json.WriteString("pass",phase);json.WriteNumber("pixelCount",TranslucentExtent*TranslucentExtent);
                 json.WriteNumber("differentHdrComponents",hdrDiff);json.WriteNumber("bound",1.5);
@@ -256,6 +270,7 @@ internal static partial class Program
             int center=(64*TranslucentExtent+64)*4;
             RequireTranslucent(shadowHdr[center]==.1875f&&litHdr[center]>shadowHdr[center]+.05f,
                 $"Directional light or shadow did not change the translucent plate: {litHdr[center]:R}/{shadowHdr[center]:R}");
+            FrameReceipt("directional-shadow",shadowed,shadowHdr);
             PngCapture.Write(Path.Combine(output,"directional-shadow.png"),shadowed.ColorRgba,TranslucentExtent,TranslucentExtent);
             json.WriteStartObject("materialLighting");json.WriteNumber("shadowedRed",shadowHdr[center]);
             json.WriteNumber("unshadowedRed",litHdr[center]);json.WriteEndObject();json.Flush();

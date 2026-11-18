@@ -138,7 +138,9 @@ internal static partial class Program
         if(args.Length==3&&args[0]=="glsl-vertex-cook-probe")return GlslVertexCookProbe(args[1],args[2]);
         if(args.Length==4&&args[0]=="glsl-vertex-gpu-probe")return GlslVertexGpuProbe(args[1],args[2],args[3]);
         if(args.Length==3&&args[0]=="glsl-vertex-compat-probe")return GlslVertexCompatProbe(args[1],args[2]);
+        if(args.Length==4&&args[0]=="glsl-translucent-a2-probe")return GlslTranslucentA2Probe(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="glsl-translucent-a1-probe")return GlslTranslucentA1Probe(args[1],args[2],args[3]);
+        if(args.Length==4&&args[0]=="glsl-translucent-a1-compat-probe")return GlslTranslucentA1Probe(args[1],args[2],args[3],includeFrameReceipts:true);
         if(args.Length==4&&args[0]=="glsl-translucent-a1-compat")return GlslTranslucentCompatibility(args[1],args[2],args[3]);
         if(args.Length==3&&args[0]=="glsl-translucent-a1-old-reader")return GlslTranslucentOldReader(args[1],args[2]);
         if(args.Length==4&&args[0]=="glsl-vertex-a2-probe")return GlslVertexA2Probe(args[1],args[2],args[3]);
