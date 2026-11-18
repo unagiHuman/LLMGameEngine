@@ -7,24 +7,26 @@ using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 using static CoastScene;
 
-if (args.Length != 4 || args[0] is not ("capture" or "stats"))
-    throw new ArgumentException("Pass capture or stats, the source root, the cooked shader directory and a new output directory.");
+if (args.Length != 4 || args[0] is not ("capture" or "stats" or "stats-no-post-depth"))
+    throw new ArgumentException("Pass capture, stats or stats-no-post-depth, the source root, the cooked shader directory and a new output directory.");
 string root = Path.GetFullPath(args[1]);
 string shaders = Path.GetFullPath(args[2]);
 string output = Path.GetFullPath(args[3]);
 if (Directory.Exists(output) || File.Exists(output)) throw new IOException("Choose a new output directory.");
 Directory.CreateDirectory(output);
-bool timing = args[0] == "stats";
+bool timing = args[0] is "stats" or "stats-no-post-depth";
 
 using var cooker = new ShaderDevelopmentCooker(root, Path.Combine(output, "cook"));
 var postModule = new PostModule("coast");
-var materialModule = new MaterialModule("coast");
-var vertex = materialModule.BuildVertex();
-var material = cooker.CookMaterial(materialModule.BuildShader(vertex), vertex).Package;
-var post = cooker.Cook(postModule.BuildShader(), RenderShaderKind.Color).Package;
+var vertex = MaterialModule.BuildWaterVertex();
+var water = cooker.CookMaterial(MaterialModule.BuildWater(vertex), vertex).Package;
+var sand = cooker.CookMaterial(MaterialModule.BuildSand()).Package;
+var postProgram = args[0] == "stats-no-post-depth" ? PostModule.BuildDepthTimingControl() : postModule.BuildShader();
+var post = cooker.Cook(postProgram, RenderShaderKind.Color).Package;
 var composition = AuthorShaderComposition.Create(shaders, new(Shader("forward.vert.spv"), Shader("forward.frag.spv"),
     Shader("shadow.vert.spv"), Shader("ui.vert.spv"), Shader("ui.frag.spv"), Shader("forward.frag.spv.reflection.json")) { MaterialPackage = MaterialShaderPackage.Load(Shader("material-default/package.json")) },
-    material, post, null, builder => postModule.ConfigureTargets(builder, program => cooker.Cook(program, RenderShaderKind.Compute).Package));
+    null, post, null, builder => postModule.ConfigureTargets(builder, program => cooker.Cook(program, RenderShaderKind.Compute).Package),
+    [new("water", water), new("sand", sand)]);
 
 if (timing) Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_DIRECTORY", Path.Combine(output, "profile"));
 using var renderer = ForwardRenderer.CreatePipeline(composition.Forward, new(Width, Height, Width, Height),
@@ -35,7 +37,7 @@ Describe(scene);
 scene.AddCamera("main", Camera((float)Width / Height));
 string identity = composition.Pipeline.ColorPipeline!.Composition!.Identity;
 string stateHash = Convert.ToHexStringLower(SHA256.HashData("coast"u8));
-var input = scene.BuildFrame(new("glsl-targets-coast", identity, "coast", stateHash, identity, 0, 1, 1),
+var input = scene.BuildFrameInAuthorOrder(new("glsl-targets-coast", identity, "coast", stateHash, identity, 0, 1, 1),
     "main", shadowEnabled: false).ToForwardFrameInput();
 var newWaves = Replacement();
 long skyExecutions = 0;
@@ -53,7 +55,7 @@ ForwardFrameInput Update(long frame)
 {
     composition.BeginFrameValues();
     composition.QueueShaderValue("foam", "phase", ShaderValueType.Float, new(Phase(frame), 0, 0, 0));
-    if (frame == 0) composition.QueueShaderValue(null, "waveHeight", ShaderValueType.Float, new(WaveHeight, 0, 0, 0));
+    if (frame == 0) composition.QueueMaterialShaderValue("water", "waveHeight", ShaderValueType.Float, new(WaveHeight, 0, 0, 0));
     if (frame == SunChange) composition.QueueShaderValue("sky", "sunDirection", ShaderValueType.Float3, new(MovedSun, 0));
     if (frame == WaveChange)
     {

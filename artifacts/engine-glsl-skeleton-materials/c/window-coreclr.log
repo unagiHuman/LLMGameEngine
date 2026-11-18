@@ -1,0 +1,12 @@
+GAME_PRESENT gpu=1 mode=FIFO cap=off hz=none
+COAST_FRAME tick=0 skyRuns=1 total=1 history=1
+COAST_FRAME tick=1 skyRuns=0 total=1 history=2
+COAST_FRAME tick=32 skyRuns=0 total=1 history=33
+COAST_FRAME tick=95 skyRuns=0 total=1 history=96
+COAST_FRAME tick=128 skyRuns=0 total=1 history=129
+COAST_FRAME tick=159 skyRuns=0 total=1 history=160
+[render] appearance-change: pass user-sky uniform sunDirection
+COAST_FRAME tick=160 skyRuns=1 total=2 history=161
+COAST_FRAME tick=161 skyRuns=0 total=2 history=162
+COAST_FRAME tick=192 skyRuns=0 total=2 history=193
+GPU frames=1; Present=193; renderer=221/221; presenter=23/23; handles=9/9; peakBytes=337969344

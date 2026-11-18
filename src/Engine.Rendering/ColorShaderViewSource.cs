@@ -115,7 +115,7 @@ public static partial class ColorShaderAuthoring
         string store=sampled
             ?"    uint4 bits=(_engineViewInvalid||_engineSampleInvalid||!_engineViewFinite(result))?uint4(0x7fc00000u):asuint(result);\n    outputValues[index]=bits.x;outputValues[index+1]=bits.y;outputValues[index+2]=bits.z;outputValues[index+3]=bits.w;\n"
             :guarded?"    float4 checkedResult=(_engineViewInvalid||_engineSampleInvalid||!_engineViewFinite(result))?asfloat(uint4(0x7fc00000u)):result;outputValues[index]=checkedResult.x;outputValues[index+1]=checkedResult.y;outputValues[index+2]=checkedResult.z;outputValues[index+3]=checkedResult.w;\n":"    float4 checkedResult=(_engineViewInvalid||!_engineViewFinite(result))?asfloat(uint4(0x7fc00000u)):result;\n    outputValues[index]=checkedResult.x;outputValues[index+1]=checkedResult.y;outputValues[index+2]=checkedResult.z;outputValues[index+3]=checkedResult.w;\n";
-        return generated.GeneratedSource+"\n"+"""
+        string source = generated.GeneratedSource+"\n"+"""
         [[vk::binding(0,0)]] Texture2D<float> depthValues;
         [[vk::binding(1,0)]] StructuredBuffer<float> inputValues;
         """+"\n"+output+"\n"+"""
@@ -138,5 +138,10 @@ public static partial class ColorShaderAuthoring
             float3 worldPosition;float viewDepth,cameraDistance;bool surfaceValid;
             _engineViewReconstruct(uv,depth,worldPosition,viewDepth,cameraDistance,surfaceValid);
         """+"\n"+(guarded?"    _engineSampleInvalid=false;\n":"")+"    float4 result="+program.EntryPoint+"("+args+");\n"+store+"}\n";
+        if (!program.UsesGlslPostView || RenderViewInputs.RequiresImplicitDepth(program)) return source;
+        source = source.Replace("    float3 worldPosition;float viewDepth,cameraDistance;bool surfaceValid;", "", StringComparison.Ordinal)
+            .Replace("    _engineViewReconstruct(uv,depth,worldPosition,viewDepth,cameraDistance,surfaceValid);", "", StringComparison.Ordinal);
+        return program.Parameters.Any(parameter => parameter is { Kind: "input", Name: "depth" }) ? source
+            : source.Replace("    float depth=depthValues.Load(int3(tid.xy,0));", "", StringComparison.Ordinal);
     }
 }

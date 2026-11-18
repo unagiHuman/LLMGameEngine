@@ -1,0 +1,21 @@
+SDK_FLOW_READ_LOCKED: 1990 files; full verification follows.
+SDK_BINARY_FULL_VERIFICATION
+  復允E��象のプロジェクトを決定してぁE��ぁE..
+  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine-shoreline\artifacts\gsc\live-game1\Coast\Coast.csproj を復允E��ました (144 ミリ私E、E
+GAME_DEV_BUILD_SERVER_STARTED: pid=28800
+  SDK_BINARY_RECEIPT_MATCH
+  Coast -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine-shoreline\artifacts\gsc\live1\session\product-00001\Coast.dll
+GAME_SHADER_ITERATION_ACTIVE: local iteration Shader; release is prohibited.
+GAME_PRESENT gpu=1 mode=FIFO cap=off hz=none
+GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.ppm","forceProcess":false}, {"command":"add-package","id":"Package.Id","version":"1.2.3","archives":["absolute.nupkg"],"capture":"absolute.ppm"}, {"command":"reset","capture":"absolute.ppm"}, {"command":"resize","width":800,"height":600}, {"command":"present-mode","mode":"Fifo"}, {"command":"render-resolution","width":1280,"height":720}, {"command":"display-inspect"}, {"command":"capture-window","path":"absolute.ppm"}, or {"command":"stop"}.
+GAME_DEV_RESULT {"pid":12148,"mode":"capture-window","capture":"C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine-shoreline\\artifacts\\gsc\\live1\\initial.ppm"}
+GAME_DEV_RESULT {"inputQueue":{"submitted":false,"retiredTracked":0,"retiredAlive":0,"retiredDiagnosticsEnabled":false,"managedBytes":67109168,"privateBytes":1022656512,"gpuLive":194,"gpuBytes":337969344,"gpuPeakBytes":337969344,"materialPrograms":[{"id":"sand","materialIds":["sand"],"frameMaterialIds":["sand"]},{"id":"water","materialIds":["water"],"frameMaterialIds":["water"]}],"unusedMaterialPrograms":[],"count":0,"queued":[]},"previous":{"MoveX":0,"MoveZ":0,"Primary":false,"Reset":false,"PrimaryPressed":false,"ResetPressed":false,"PointerX":0,"PointerY":0,"PointerHeld":false,"PointerPressed":false},"rules":{"Frame":0},"physicsSha256":null,"tick":0,"pending":{"MoveX":0,"MoveZ":0,"Primary":false,"Reset":false,"PrimaryPressed":false,"ResetPressed":false,"PointerX":0,"PointerY":0,"PointerHeld":false,"PointerPressed":false},"pid":12148,"mode":"inspect"}
+SHADER_DEV_RENDERER_RETIRED created=222 destroyed=222 live=0 bytes=0
+GAME_DEV_RESULT {"elapsedMs":1768.9092,"captureError":null,"captureCommandMs":260.9259,"capture":"C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine-shoreline\\artifacts\\gsc\\live1\\module-accepted.ppm","mode":"shader","applyCommandMs":1792.2935,"tier":0,"applied":true,"shader":"AuthorShaders/MaterialModule.cs.txt","reason":"SHADER_DEV_APPLIED","pid":12148,"inputScanMs":172.3407}
+GAME_DEV_RESULT {"pid":12148,"mode":"capture-window","capture":"C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine-shoreline\\artifacts\\gsc\\live1\\accepted.ppm"}
+SHADER_DEV_RENDERER_RETIRED created=224 destroyed=224 live=0 bytes=0
+GAME_DEV_RESULT {"elapsedMs":2323.0554,"captureError":null,"captureCommandMs":null,"capture":null,"mode":"shader","applyCommandMs":2370.4647,"tier":0,"applied":false,"shader":"AuthorShaders/MaterialModule.cs.txt","reason":"PIPELINE_NONFINITE_RESULT: resource=extracted: PIPELINE_NONFINITE_RESULT: resource=extracted: Invalid translucent GLSL Fragment value at coast-water.frag.glsl:16:18. If the post output is GLSL, new ShaderGraphBuilder(capacity, ShaderNumericChecks.FinalOutput) or new RenderShaderBuilder(kind, capacity, ShaderNumericChecks.FinalOutput) checks only its final value; use PerNode to locate intermediate NaN.","pid":12148,"inputScanMs":121.9131}
+GAME_DEV_RESULT {"pid":12148,"mode":"capture-window","capture":"C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine-shoreline\\artifacts\\gsc\\live1\\retained.ppm"}
+GAME_DEV_RESULT {"mode":"step","pid":12148}
+GAME_DEV_RESULT {"pid":12148,"mode":"capture-window","capture":"C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine-shoreline\\artifacts\\gsc\\live1\\continued.ppm"}
+GPU frames=1; Present=106; renderer=222/222; presenter=47/47; handles=27/27; peakBytes=337969344

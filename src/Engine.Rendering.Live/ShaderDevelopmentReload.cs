@@ -25,6 +25,18 @@ public interface ISkeletonVertexMaterial : IShaderDevelopmentModule
     ShaderProgram IShaderDevelopmentModule.BuildShader() => BuildShader(BuildVertex());
 }
 
+/// <summary>Declare all named GLSL material programs in MaterialModule.</summary>
+public interface ISkeletonMaterialPrograms : IShaderDevelopmentModule
+{
+    IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms();
+    ShaderProgram IShaderDevelopmentModule.BuildShader() => throw new RenderContractException(
+        "AUTHOR_MATERIAL_FORM_CONFLICT", "Use BuildMaterialPrograms for named skeleton materials.");
+}
+
+/// <summary>A material ID, a GLSL fragment and optional vertex, aliases and initial author uniforms.</summary>
+public sealed record SkeletonMaterialProgram(string Id, ShaderProgram Fragment, ShaderProgram? Vertex = null,
+    IReadOnlyList<string>? MaterialIds = null, IReadOnlyDictionary<string, float[]>? InitialUniforms = null);
+
 /// <summary>Color is a resource-free post pass. Material prepares an owned material package;
 /// installation is deliberately not implied by preparation.</summary>
 public enum ShaderDevelopmentKind { Color, Material }
@@ -40,6 +52,7 @@ public sealed record ShaderDevelopmentResult(long Sequence, string File, bool Pr
     PostShaderPackage? Color, MaterialShaderPackage? Material, WeakReference? RetiredContext)
 {
     public ColorPipelinePlan? SkeletonTargets { get; init; }
+    public IReadOnlyList<AuthorMaterialProgram>? SkeletonMaterials { get; init; }
 #if SHADER_DEVELOPMENT_WORKER
     /// <summary>Authoring-only location receipts, retained independently of the collectible module.</summary>
     public ShaderNodeInspection[] AuthoringNodes { get; init; } = [];
@@ -284,6 +297,38 @@ public sealed class ShaderDevelopmentReload : IDisposable
         try
         {
             var stage = Stopwatch.StartNew(); var module = candidate.RequireModule<IShaderDevelopmentModule>();
+            if (module is ISkeletonMaterialPrograms named)
+            {
+                if (kind != ShaderDevelopmentKind.Material)
+                    throw new RenderContractException("SKELETON_MATERIAL_MODULE", "Declare named programs in MaterialModule.");
+                if (module is ISkeletonVertexMaterial ||
+                    module.GetType().GetInterfaceMap(typeof(IShaderDevelopmentModule)).TargetMethods[0].DeclaringType != typeof(ISkeletonMaterialPrograms))
+                    throw new RenderContractException("AUTHOR_MATERIAL_FORM_CONFLICT", "Use BuildMaterialPrograms alone, with optional vertices on each program.");
+                if (module is ISkeletonShaderTargets)
+                    throw new RenderContractException("SKELETON_TARGET_MODULE", "Declare skeleton targets in PostModule.");
+                var declarations = named.BuildMaterialPrograms();
+                if (declarations is null || declarations.Count is < 1 or > MaterialProgramLibrary.MaximumPrograms)
+                    throw new RenderContractException("MATERIAL_PROGRAM_CAPACITY");
+                authorMs = stage.Elapsed.TotalMilliseconds; stage.Restart(); cookClock = stage;
+                cooker.BeginJob();
+                var programs = new AuthorMaterialProgram[declarations.Count];
+                for (int i = 0; i < programs.Length; i++)
+                {
+                    var declaration = declarations[i];
+                    if (declaration?.Fragment is null)
+                        throw new RenderContractException("SHADER_DEV_PROGRAM_REQUIRED", $"Named material declaration {i} requires a fragment.");
+#if SHADER_DEVELOPMENT_WORKER
+                    RejectExplicitNativeNonfinite(declaration.Fragment, file);
+                    if (declaration.Vertex is { } namedVertex) RejectExplicitNativeNonfinite(namedVertex, file);
+#endif
+                    var package = cooker.CookMaterial(declaration.Fragment, declaration.Vertex, cancellation).Package;
+                    programs[i] = new(declaration.Id, package, declaration.MaterialIds?.ToArray(),
+                        declaration.InitialUniforms?.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray(), StringComparer.Ordinal));
+                }
+                cookMs = stage.Elapsed.TotalMilliseconds;
+                return new(id, file, true, null, compile.Diagnostics, compile.SourceSha256, Timing(), null, null, retired)
+                    { SkeletonMaterials = programs };
+            }
             ShaderProgram? vertex = null;
             if (module is ISkeletonVertexMaterial withVertex)
             {

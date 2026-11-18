@@ -196,6 +196,11 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void RecordForwardMaterials(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,ForwardMaterialBlend blend,ref int draws,ref int instanceDraws)
     {
+        if (blend == ForwardMaterialBlend.Premultiplied && _materialProgramLibrary is { IsAuthorComposition: true })
+        {
+            RecordNamedPremultipliedMaterials(input.Scene, target, instances, ref draws);
+            return;
+        }
         Pipeline currentPipeline=default;
         for(int i=0;i<ForwardGeometryVisibleCount;)
         {
@@ -203,6 +208,30 @@ public sealed unsafe partial class ForwardRenderer
             var authoredMaterial=input.Scene.Materials[instances[i].MaterialIndex];
             if(authoredMaterial.Blend!=blend){i+=count;continue;}
             var materialTarget=_materials[authoredMaterial.Id];if(_materialProgramLibrary is not null){BindMaterialProgram(materialTarget,target.Set,false);_materialProgramsDrawnForward.Add(authoredMaterial.Id);}else{var drawPipeline=MaterialForwardPipeline(materialTarget);if(drawPipeline.Handle!=currentPipeline.Handle){_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,drawPipeline);currentPipeline=drawPipeline;}DescriptorSet material=materialTarget.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,1,1,in material,0,null);}Draw(input.Scene,instances[i],i,count);draws++;if(count>1)instanceDraws++;i+=count;
+        }
+    }
+    private readonly Dictionary<uint, int> _namedPremultipliedOffsets = [];
+
+    private void RecordNamedPremultipliedMaterials(ForwardScene scene, ShadowTarget target, List<ForwardInstance> instances, ref int draws)
+    {
+        // The packed instance buffer uses the visibility/batching order. Look up each
+        // visible draw's offset while issuing the draws in original scene instance order.
+        _namedPremultipliedOffsets.Clear();
+        for (int i = 0; i < ForwardGeometryVisibleCount; i++)
+        {
+            var instance = instances[i];
+            if (scene.Materials[instance.MaterialIndex].Blend == ForwardMaterialBlend.Premultiplied)
+                _namedPremultipliedOffsets.Add(instance.ObjectId, i);
+        }
+        if (_namedPremultipliedOffsets.Count == 0) return;
+        foreach (var instance in scene.Instances)
+        {
+            if (!_namedPremultipliedOffsets.TryGetValue(instance.ObjectId, out int offset)) continue;
+            string id = scene.Materials[instance.MaterialIndex].Id;
+            BindMaterialProgram(_materials[id], target.Set, false);
+            _materialProgramsDrawnForward.Add(id);
+            Draw(scene, instance, offset, 1);
+            draws++;
         }
     }
     private void RecordForwardUi(uint uiCount,ref int draws)

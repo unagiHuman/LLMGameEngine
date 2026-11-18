@@ -1,0 +1,67 @@
+{
+  "inputQueue": {
+    "submitted": false,
+    "retiredTracked": 0,
+    "retiredAlive": 0,
+    "retiredDiagnosticsEnabled": false,
+    "managedBytes": 67109168,
+    "privateBytes": 1022656512,
+    "gpuLive": 194,
+    "gpuBytes": 337969344,
+    "gpuPeakBytes": 337969344,
+    "materialPrograms": [
+      {
+        "id": "sand",
+        "materialIds": [
+          "sand"
+        ],
+        "frameMaterialIds": [
+          "sand"
+        ]
+      },
+      {
+        "id": "water",
+        "materialIds": [
+          "water"
+        ],
+        "frameMaterialIds": [
+          "water"
+        ]
+      }
+    ],
+    "unusedMaterialPrograms": [],
+    "count": 0,
+    "queued": []
+  },
+  "previous": {
+    "MoveX": 0,
+    "MoveZ": 0,
+    "Primary": false,
+    "Reset": false,
+    "PrimaryPressed": false,
+    "ResetPressed": false,
+    "PointerX": 0,
+    "PointerY": 0,
+    "PointerHeld": false,
+    "PointerPressed": false
+  },
+  "rules": {
+    "Frame": 0
+  },
+  "physicsSha256": null,
+  "tick": 0,
+  "pending": {
+    "MoveX": 0,
+    "MoveZ": 0,
+    "Primary": false,
+    "Reset": false,
+    "PrimaryPressed": false,
+    "ResetPressed": false,
+    "PointerX": 0,
+    "PointerY": 0,
+    "PointerHeld": false,
+    "PointerPressed": false
+  },
+  "pid": 12148,
+  "mode": "inspect"
+}

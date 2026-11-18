@@ -31,6 +31,7 @@ public static class GlslInputs
         compiler.BindDeferred("resolution",Resolution);compiler.BindDeferred("iResolution",Resolution3);
         compiler.BindDeferred("time",Time);compiler.BindDeferred("iTime",Time);
         compiler.BindResourceDeferred("iChannel0",()=>scene??=graph.ColorBuffer("glslSceneColor"));
+        BindPostView(graph, compiler);
         return compiler;
     }
     /// <summary>Bind fullscreen texel centers, dispatch dimensions and the live glslTime uniform on demand.</summary>
@@ -72,7 +73,19 @@ public static class GlslInputs
         compiler.Bind("fragCoord",fragCoord);compiler.Bind("vUv",uv);compiler.Bind("uv",uv);compiler.Bind("resolution",resolution);
         compiler.Bind("iResolution",graph.Vector3(width,height,graph.Constant(1f)));
         compiler.Bind("time",time);compiler.Bind("iTime",time);
-        if(sceneColor is not null)compiler.BindResource("iChannel0",sceneColor);return compiler;
+        if(sceneColor is not null)compiler.BindResource("iChannel0",sceneColor);
+        BindPostView(graph, compiler);
+        return compiler;
+    }
+
+    private static void BindPostView(ShaderGraphBuilder graph, ShaderGlslCompiler compiler)
+    {
+        ShaderSampled2D? depth = null;
+        compiler.BindPostViewDepth(() => depth ??= graph.Depth2D(ShaderGlslPostView.DepthResource));
+        compiler.BindPostView("vViewDepth", () => graph.ReuseInput<ShaderFloat>(RenderViewInputs.ViewDepthInput, ShaderSemantic.None));
+        compiler.BindPostView("vWorldPosition", () => graph.ReuseInput<ShaderFloat3>(RenderViewInputs.WorldPositionInput, ShaderSemantic.WorldPosition));
+        compiler.BindPostView("vSurfaceValid", () => graph.ReuseInput<ShaderBool>(RenderViewInputs.SurfaceValidInput, ShaderSemantic.None));
+        compiler.BindPostView("cameraPosition", () => RenderViewShader.Eye(graph));
     }
 }
 

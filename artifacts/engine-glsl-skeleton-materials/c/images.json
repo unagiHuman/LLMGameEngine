@@ -1,0 +1,126 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "camera": {
+    "eye": [
+      2.15,
+      2.65,
+      6.88
+    ],
+    "target": [
+      0,
+      0.1,
+      -0.45
+    ],
+    "fovRadians": 0.77
+  },
+  "regionsAsX0Y0X1Y1": {
+    "sky": [
+      0,
+      0,
+      1920,
+      320
+    ],
+    "shoreline": [
+      1610,
+      530,
+      1900,
+      650
+    ],
+    "farSand": [
+      700,
+      380,
+      1300,
+      429
+    ],
+    "water": [
+      455,
+      543,
+      1270,
+      750
+    ]
+  },
+  "comparisons": [
+    {
+      "frame": 32,
+      "directPngSha256": "d18ae8af899fc3a6023529ebdf20144973628d2047bba9ac6b3bf6ec5e6ebd73",
+      "windowPpmSha256": "272e4f3164cd82a03fbe29c11294ffec476088d496fafa91564ed513f92ad8a0",
+      "windowPngSha256": "71773c929b7efa5fc756ce16d23439b2896454074c2effe38517dd4ed97bf7cf",
+      "runtimeBytesIdentical": true,
+      "directVsWindowDifferentRgbPixels": 0,
+      "stage2c": {
+        "directPngSha256": "7c177bbf65710331412a241e352e62e68ec95691865d2eeec3da8c9f6c73af04",
+        "windowPngSha256": "d22edcf47e753854ca88e8876a7acb72b0335df4ae887a9d81fc87e92f94fa74",
+        "differentRgbPixels": 753437,
+        "skyRoiDifferentPixels": 0
+      },
+      "controls": {
+        "wetAll": 92297,
+        "wetRoi": 8443,
+        "hazeAll": 749469,
+        "hazeRoi": 28619,
+        "foamRoi": 15889,
+        "wavesRoi": 168410,
+        "replacementRoi": 0,
+        "changedBackground": 0
+      }
+    },
+    {
+      "frame": 95,
+      "directPngSha256": "b5ca9ae887b66bbe48ac28c99259a096a70e9fed57315b31cee881d293e183d3",
+      "windowPpmSha256": "9921b03411700e6c9a4d9c9b9f59243d0b1516d3aa40e432927e43017657a207",
+      "windowPngSha256": "0835fd848aec4cd5e3925ca6a90502a61d1146e2a209fb2bf5307d232067e219",
+      "runtimeBytesIdentical": true,
+      "directVsWindowDifferentRgbPixels": 0,
+      "stage2c": {
+        "directPngSha256": "43a749f1f4e1af62d4a7b99c72bdb23782f467ae4b944cbb57dff23aa7150867",
+        "windowPngSha256": "f9705fc006f29f8037f1e3462e61f5f347d8f677c9bbae6dbe97f6d3f6b09cd2",
+        "differentRgbPixels": 759435,
+        "skyRoiDifferentPixels": 0
+      },
+      "controls": {
+        "wetAll": 114450,
+        "wetRoi": 22378,
+        "hazeAll": 749040,
+        "hazeRoi": 28619,
+        "foamRoi": 32240,
+        "wavesRoi": 168507,
+        "replacementRoi": 0,
+        "changedBackground": 0
+      }
+    },
+    {
+      "frame": 192,
+      "directPngSha256": "8d88ef937194b90d9e991e0f865ec230e6a4e99ecaa1d57c9b3c2f7ab3d4e3d6",
+      "windowPpmSha256": "2dce3a7226800d6d8d85dc700d6d680bf081f97055a291c58250b14acc4597a0",
+      "windowPngSha256": "02413ee8d9d20f03bd6e55eec1b1a1c805dc8bf5676444071cf9eda580475c83",
+      "runtimeBytesIdentical": true,
+      "directVsWindowDifferentRgbPixels": 0,
+      "stage2c": {
+        "directPngSha256": "2f762b13fc3a0f803d40b5d5dda9d2331dc63a873fa0f5994cf06b7537f20abe",
+        "windowPngSha256": "5353cb08d4a332142e0b93355fc0e3f0f2cf05cb2f81e2bbc68095acf0f9d41b",
+        "differentRgbPixels": 756226,
+        "skyRoiDifferentPixels": 0
+      },
+      "controls": {
+        "wetAll": 124951,
+        "wetRoi": 23838,
+        "hazeAll": 750355,
+        "hazeRoi": 28619,
+        "foamRoi": 35947,
+        "wavesRoi": 168207,
+        "replacementRoi": 167827,
+        "changedBackground": 0
+      }
+    }
+  ],
+  "skyRoiDifferentPixels": {
+    "frame32To95": 0,
+    "frame95To192": 603753
+  },
+  "live": {
+    "applyDiff": 1263205,
+    "rejectDiff": 0,
+    "continueDiff": 249428
+  }
+}

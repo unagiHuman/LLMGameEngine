@@ -1,0 +1,30 @@
+{
+  "beforeBytes": 32720,
+  "afterBytes": 32752,
+  "limit": 32768,
+  "beforeRows": 37,
+  "afterRows": 39,
+  "allOriginalRowsKept": true,
+  "shortened": [
+    {
+      "name": "MeshStandardMaterial.emissive",
+      "beforeRefs": 8,
+      "afterRefs": 3
+    },
+    {
+      "name": "MeshStandardMaterial.map",
+      "beforeRefs": 6,
+      "afterRefs": 3
+    },
+    {
+      "name": "MeshBasicMaterial",
+      "beforeRefs": 8,
+      "afterRefs": 3
+    },
+    {
+      "name": "shadow.mapSize",
+      "beforeRefs": 9,
+      "afterRefs": 3
+    }
+  ]
+}

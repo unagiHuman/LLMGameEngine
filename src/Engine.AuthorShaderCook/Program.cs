@@ -34,13 +34,21 @@ try
     string postHash = Convert.ToHexString(SHA256.HashData(postSource)).ToLowerInvariant();
     var material = Prepare("MaterialModule", ShaderDevelopmentKind.Material);
     var post = Prepare("PostModule", ShaderDevelopmentKind.Color);
-    if (material.Material is null || post.Color is null) throw new InvalidOperationException("SHADER_DEV_PREPARE_FAILED");
+    if (material.Material is null && material.SkeletonMaterials is null || post.Color is null)
+        throw new InvalidOperationException("SHADER_DEV_PREPARE_FAILED");
     void Save(string folder, Dictionary<string, byte[]> files)
     {
         Directory.CreateDirectory(folder);
         foreach (var file in files) File.WriteAllBytes(Path.Combine(folder, file.Key), file.Value);
     }
-    Save(Path.Combine(output, "material"), material.Material.ExportFiles());
+    string? materialLibraryHash = null;
+    if (material.SkeletonMaterials is { } programs)
+    {
+        var plan = post.SkeletonTargets ?? AuthorShaderComposition.BuildPlan(post.Color, null, null);
+        var library = AuthorShaderComposition.BuildNamedMaterialLibrary(programs, plan);
+        materialLibraryHash = AuthorShaderMaterialProduct.Save(output, library);
+    }
+    else Save(Path.Combine(output, "material"), material.Material!.ExportFiles());
     Save(Path.Combine(output, "post"), post.Color.ExportFiles());
     string? targetsHash = post.SkeletonTargets is { } targets ? AuthorShaderTargetProduct.Save(output, targets, post.Color) : null;
     string sdkHash = Hash(Path.Combine(sdk, "binary-sdk.json"));
@@ -48,9 +56,11 @@ try
         $"internal static class AuthorShaderIdentity {{ internal static readonly bool Compiled = true; internal const string Material = \"{materialHash}\", Post = \"{postHash}\", Sdk = \"{sdkHash}\"; }}");
     using var stream = File.Create(Path.Combine(output, "author-shaders.json"));
     using var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
-    json.WriteStartObject(); json.WriteNumber("schemaVersion", 1); json.WriteString("profile", args[4]);
+    json.WriteStartObject(); json.WriteNumber("schemaVersion", materialLibraryHash is null ? 1 : 2); json.WriteString("profile", args[4]);
     json.WriteString("materialSourceSha256", materialHash); json.WriteString("postSourceSha256", postHash);
-    json.WriteString("materialKey", material.Material.Manifest.CacheKey); json.WriteString("postKey", post.Color.Manifest.CacheKey);
+    if (materialLibraryHash is null) json.WriteString("materialKey", material.Material!.Manifest.CacheKey);
+    else json.WriteString("materialLibrarySha256", materialLibraryHash);
+    json.WriteString("postKey", post.Color.Manifest.CacheKey);
     json.WriteString("sdkSha256", sdkHash);
     if (targetsHash is not null) json.WriteString("targetPlanSha256", targetsHash);
     json.WriteEndObject();

@@ -1,0 +1,79 @@
+{
+  "method": "Vulkan producer timestamp intervals, all Present loop frames including the initial frame, no image readback. Shared consumer work is excluded.",
+  "width": 1920,
+  "height": 1080,
+  "wallSeconds": 30.000056,
+  "frames": 7232,
+  "presentMode": "IMMEDIATE",
+  "meanFrameWallMs": 4.148,
+  "producerTotalMs": 25838.998400000037,
+  "gpuPipeline": {
+    "samples": 7232,
+    "meanMs": 2.111337353982306,
+    "p95Ms": 2.2861759999999998,
+    "minMs": 2.02672,
+    "maxMs": 3.2833279999999996
+  },
+  "producerWindow": {
+    "fromMs": 3000,
+    "toMs": 25838.998400000037,
+    "samples": 6433,
+    "meanMs": 2.1098200055961525,
+    "p95Ms": 2.2837759999999996,
+    "minMs": 2.02672,
+    "maxMs": 3.2833279999999996
+  },
+  "postPass": {
+    "samples": 7232,
+    "meanMs": 0.3089547389380616,
+    "p95Ms": 0.344064,
+    "minMs": 0.221632,
+    "maxMs": 0.987136
+  },
+  "foamCompute": {
+    "samples": 7232,
+    "meanMs": 0.004696234513274324,
+    "p95Ms": 0.0056,
+    "minMs": 0.003712,
+    "maxMs": 0.017088
+  },
+  "foamHistoryCopy": {
+    "samples": 7232,
+    "meanMs": 0.007492185840708182,
+    "p95Ms": 0.008608,
+    "minMs": 0.004032,
+    "maxMs": 0.018464
+  },
+  "skyBakes": [
+    {
+      "frame": 0,
+      "gpuMs": 0.006144
+    },
+    {
+      "frame": 160,
+      "gpuMs": 0.00512
+    }
+  ],
+  "skyReuseBarrier": {
+    "samples": 7230,
+    "meanMs": 0.002169263623789907,
+    "p95Ms": 0.002688,
+    "minMs": 0.001504,
+    "maxMs": 0.014112
+  },
+  "waveUploads": [
+    {
+      "frame": 0,
+      "bytes": 131072,
+      "gpuMs": 0.013984,
+      "stagingAndRecordCpuMs": 0.5283
+    },
+    {
+      "frame": 128,
+      "bytes": 131072,
+      "gpuMs": 0.013504,
+      "stagingAndRecordCpuMs": 0.0197
+    }
+  ],
+  "waveReplacementApiCpuMs": 0.359
+}

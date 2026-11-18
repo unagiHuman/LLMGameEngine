@@ -342,6 +342,8 @@ public sealed class RenderShaderDefinition
         if(lighting is not null&&kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");
         uniforms = values.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal);
         samples = new(resources, StringComparer.Ordinal);
+        if (kind == RenderShaderKind.Color && ShaderGlslPostView.ReadsOpaqueDepth(program))
+            samples.TryAdd(ShaderGlslPostView.DepthResource, ColorSampleBinding.Depth());
         this.cubes = cubes is null ? new(StringComparer.Ordinal) : new(cubes, StringComparer.Ordinal);
         this.shadows=shadows is null?new(StringComparer.Ordinal):new(shadows,StringComparer.Ordinal);
         this.historyClocks = ColorPipelineBuilder.ValidateHistoryClockUniforms(program, historyClocks ?? []);

@@ -88,28 +88,34 @@ public sealed class PostModule
             RenderComputeUpdateMode.WhenInputsChange,
             new Dictionary<string, float[]> { ["sunDirection"] = [-.47f, .27f, .86f] });
 
-        // All three numerical fields belong to the single linked skeleton material.
-        targets.MaterialField(AuthorShaderComposition.MaterialProgramId, "waveField", waves, TextureFilter.Nearest);
-        targets.MaterialField(AuthorShaderComposition.MaterialProgramId, "foamField", foam, TextureFilter.Linear);
-        targets.MaterialField(AuthorShaderComposition.MaterialProgramId, "skyField", sky, TextureFilter.Linear);
+        targets.MaterialField("water", "waveField", waves, TextureFilter.Nearest);
+        targets.MaterialField("water", "foamField", foam, TextureFilter.Linear);
+        targets.MaterialField("water", "skyField", sky, TextureFilter.Linear);
+        targets.MaterialField("sand", "foamField", foam, TextureFilter.Linear);
     }
 
-    public ShaderProgram BuildShader()
+    public ShaderProgram BuildShader() => BuildPost("vSurfaceValid", "vViewDepth");
+
+    private static ShaderProgram BuildPost(string surfaceValid, string viewDepth)
     {
         var graph = new ShaderGraphBuilder();
         var post = GlslInputs.Post(graph);
         post.BindResource("skyField", graph.StorageBuffer("skyField"));
-        var pixels = post.CompilePost("""
+        var pixels = post.CompilePost($$"""
             uniform sampler2D iChannel0;
             uniform sampler2D skyField;
             void mainImage(out vec4 color, in vec2 pixel) {
                 vec3 scene = texture(iChannel0, vUv).rgb;
-                // The example's fixed scene reserves the exact Forward clear color for its backdrop.
                 vec3 sky = texture(skyField, vec2(vUv.x, 0.04 + (1.0 - vUv.y) * 0.18)).rgb;
-                float backdrop = 1.0 - step(0.00001, length(scene - vec3(0.02, 0.025, 0.04)));
-                color = vec4(mix(scene, sky, backdrop), 1.0);
+                float haze = 0.23 * smoothstep(5.0, 12.0, {{viewDepth}});
+                color = vec4({{surfaceValid}} ? mix(scene, sky, haze) : sky, 1.0);
             }
             """, "coast-post.glsl");
         return graph.Build("coastBackground", GlslOutputs.Color(graph, pixels));
     }
+
+#if COAST_DIRECT
+    // Keep the color reads and haze arithmetic in the timing control while omitting the depth attachment.
+    internal static ShaderProgram BuildDepthTimingControl() => BuildPost("vUv.y > 0.2", "3.0 + 10.0 * vUv.y");
+#endif
 }

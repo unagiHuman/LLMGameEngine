@@ -54,6 +54,14 @@ Sin／Cos／Sqrt／Log／Atan2は型付きGraphと `ShaderExpressionCompiler` �
 
 構文・記号・型・未対応・ループ境界はそれぞれ `SHADER_GLSL_SYNTAX`、`SHADER_GLSL_SYMBOL`、`SHADER_GLSL_TYPE`、`SHADER_GLSL_UNSUPPORTED`、`SHADER_GLSL_LOOP_BOUND`。近い記号候補、未対応の代案とGLSL内のmodule・行・列を返す。`SHADER_GLSL_LOOP_FOLD`／`SHADER_GLSL_LOOP_UNROLLED`／`SHADER_GLSL_SAMPLE_LOD0` は選択の情報。Graph予算等の既存診断もGLSL位置を伴う。
 
+### GLSL post の場面深度
+
+一般の Color post と標準 skeleton の `GlslInputs.Post` では、`uniform sampler2D opaqueViewDepth` の `.r` で任意 UV の不透明面までのカメラ前方軸の距離を読む。材質と同じ nearest／clamp、`texture`・`texture2D`・`textureLod(..., 0)` に対応する。非定数または 0 以外の LOD は `MATERIAL_SCENE_READ_LOD`、`texelFetch`／`textureSize` は `SHADER_GLSL_TEXEL_SAMPLER` で拒否する。
+
+背景では sampler が `1000000.0` を返し、現在画素の `vViewDepth` (float) と `vWorldPosition` (vec3) は 0、`vSurfaceValid` (bool) は false になる。`cameraPosition` (vec3) は全画素でカメラの目の位置を返す。
+
+入力は参照時に bind する。Color pass は `ColorSampleBinding.Depth()` と `RenderViewShader`／`RenderViewInputs` で既存の深度を読み、新たな copy を作らない。半透明面は深度を書かないため、その奥の不透明深度が読める。新入力を使う Color IR は schema 48。raster 前の `CompilePass` はこれらの入力を `SHADER_GLSL_PASS_SCENE_INPUT` で拒否する。
+
 ### CPU の RGBA32F データテクスチャと texel 読み取り
 
 Windows Vulkan の composition で `ColorPipelineBuilder.DataTexture(id, width, height, float[], filter, address)` を宣言する。配列は行順の RGBA、長さは `width*height*4`。最初の非有限成分、または最初の不足・余剰成分を x、y、RGBA 成分で診断する。宣言時のコピーを composition の保存とハッシュに使う。filter と address は既存 field と同じ nearest／linear、clamp／repeat。

@@ -1,0 +1,30 @@
+[
+  {
+    "program": "water",
+    "sample": "waveField",
+    "buffer": "waveField",
+    "filter": "Nearest",
+    "address": "Clamp"
+  },
+  {
+    "program": "water",
+    "sample": "foamField",
+    "buffer": "foamField",
+    "filter": "Linear",
+    "address": "Clamp"
+  },
+  {
+    "program": "water",
+    "sample": "skyField",
+    "buffer": "skyField",
+    "filter": "Linear",
+    "address": "Clamp"
+  },
+  {
+    "program": "sand",
+    "sample": "foamField",
+    "buffer": "foamField",
+    "filter": "Linear",
+    "address": "Clamp"
+  }
+]

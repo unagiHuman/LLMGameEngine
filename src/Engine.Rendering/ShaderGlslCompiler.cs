@@ -26,8 +26,9 @@ public sealed partial class ShaderGlslCompiler
     private readonly ShaderGraphBuilder graph;
     private readonly Dictionary<string,Bound> bindings = new(StringComparer.Ordinal);
     private readonly Dictionary<string,Bound> sceneBindings = new(StringComparer.Ordinal);
+    private readonly Dictionary<string,Bound> postViewBindings = new(StringComparer.Ordinal);
     private readonly List<ShaderDiagnostic> diagnostics = [];
-    private sealed record Bound(string Type, Func<ShaderValue>? Value, Func<ShaderSampled2D>? Resource = null, bool Scene = false);
+    private sealed record Bound(string Type, Func<ShaderValue>? Value, Func<ShaderSampled2D>? Resource = null, bool Scene = false, bool PostViewDepth = false);
     /// <summary>Informational diagnostics for choices such as loop lowering and texture LOD.</summary>
     public ShaderDiagnostic[] Diagnostics => diagnostics.ToArray();
     /// <summary>Cost of the most recent compile attempt, including partial work on failure.</summary>
@@ -54,6 +55,27 @@ public sealed partial class ShaderGlslCompiler
     }
     internal void BindResourceDeferred(string name,Func<ShaderSampled2D> value,bool scene=false)
     {if(!(scene?sceneBindings:bindings).TryAdd(name,new("sampler2D",null,value,scene)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);}
+
+    internal void BindPostView<T>(string name, Func<ShaderExpr<T>> value) where T : struct
+    {
+        string type = ShaderTypes.Type<T>() switch
+        {
+            ShaderValueType.Float => "float", ShaderValueType.Float3 => "vec3", ShaderValueType.Bool => "bool",
+            _ => throw ShaderErrors.Fail("SHADER_TYPE_UNSUPPORTED", "Unsupported GLSL post view binding type.")
+        };
+        postViewBindings.Add(name, new(type, () =>
+        {
+            graph.NoteGlslPostView();
+            return ShaderValue.From(value());
+        }));
+    }
+
+    internal void BindPostViewDepth(Func<ShaderSampled2D> resource)
+        => postViewBindings.Add(MaterialSceneSampling.Depth, new("sampler2D", null, () =>
+        {
+            graph.NoteGlslPostView();
+            return resource();
+        }, PostViewDepth: true));
     /// <summary>Compile an opaque Material main entry to a numeric RGBA expression.</summary>
     public ShaderExpr<ShaderFloat4> CompileMaterial(string source,string module="<glsl-material>") => Compile(source,module,false);
     /// <summary>Compile an opaque fragment and link its smooth varying reads to a GLSL vertex program.</summary>
@@ -93,13 +115,13 @@ public sealed partial class ShaderGlslCompiler
             throw ShaderErrors.Fail("SHADER_GLSL_VERTEX_DISPLACEMENT_BOUND",
                 "Declare a finite, nonnegative displacementBound in local mesh units.",source:source);
     }
-    private Dictionary<string,Bound> MaterialBindings(Unit unit,ShaderProgram? vertex)
+    private Dictionary<string,Bound> WithDefaultBindings(Unit unit, Dictionary<string,Bound> defaults, ShaderProgram? vertex = null)
     {
-        if(sceneBindings.Count==0)return bindings;
+        if(defaults.Count==0)return bindings;
         // Preserve explicit bindings and authored symbols that predate the scene input names.
         var result=new Dictionary<string,Bound>(bindings,StringComparer.Ordinal);
         var outputs=vertex?.GlslVaryings??[];
-        foreach(var (name,binding) in sceneBindings)
+        foreach(var (name,binding) in defaults)
             if(!unit.Declarations.Any(d=>d.Identifier.Text==name&&d.Qualifier.Text is "const" or "out")&&
                !outputs.Any(output=>output.Name==name))
                 result.TryAdd(name,binding);
@@ -113,11 +135,11 @@ public sealed partial class ShaderGlslCompiler
         if(post&&unit.Declarations.FirstOrDefault(d=>d.Identifier.Text==MaterialSceneSampling.Color) is {} scene)
             throw ShaderErrors.Fail("SHADER_GLSL_POST_SCENE_INPUT", "Use iChannel0 for scene color in CompilePost.",
                 source:scene.Identifier.Span,actual:scene.Identifier.Text);
-        if(pass&&unit.Declarations.FirstOrDefault(d=>d.Identifier.Text is "opaqueColor" or "opaqueViewDepth" or "iChannel0") is {} passScene)
-            throw ShaderErrors.Fail("SHADER_GLSL_PASS_SCENE_INPUT",
-                "GLSL passes run before raster. Sample a numerical target or data texture; sample scene color and depth after raster.",
+        if(pass&&unit.Declarations.FirstOrDefault(d=>d.Identifier.Text is "opaqueColor" or "opaqueViewDepth" or "iChannel0" ||
+            d.Qualifier.Text is not ("const" or "out") && ShaderGlslPostView.IsPassSceneName(d.Identifier.Text)) is {} passScene)
+            throw ShaderErrors.Fail(ShaderGlslPostView.PassDiagnostic, ShaderGlslPostView.PassMessage,
                 source:passScene.Identifier.Span,actual:passScene.Identifier.Text);
-        var inputs=post||pass?bindings:MaterialBindings(unit,vertex);
+        var inputs=post?WithDefaultBindings(unit, postViewBindings):pass?bindings:WithDefaultBindings(unit, sceneBindings, vertex);
         var linked=vertex is null?null:new LinkedVaryings(this,unit,vertex,inputs);
         var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest);
         try
@@ -252,7 +274,18 @@ public sealed partial class ShaderGlslCompiler
             foreach(var pair in bindings)
             {
                 var b=pair.Value;
-                globals.Add(pair.Key,new(b.Type,()=>{if(functionBody)throw new FunctionResourceException();if(b.Resource is not null)return new Data(b.Type,default,Resource:b.Resource());var value=b.Value!();return new Data(b.Type,new(value,graph.Node(value.NodeId).Type));},false));
+                globals.Add(pair.Key, new(b.Type, () =>
+                {
+                    if(functionBody)throw new FunctionResourceException();
+                    if(b.Resource is not null)
+                    {
+                        var resource = b.Resource();
+                        if (b.PostViewDepth) postViewDepth = resource;
+                        return new Data(b.Type, default, Resource: resource);
+                    }
+                    var value = b.Value!();
+                    return new Data(b.Type, new(value, graph.Node(value.NodeId).Type));
+                }, false));
             }
             foreach(var function in unit.Functions)if(!functions.TryAdd(function.Identifier.Text,function))throw Error("SHADER_GLSL_SYMBOL",function.Identifier.Span,"Duplicate function.",function.Identifier.Text);
         }
@@ -316,10 +349,15 @@ public sealed partial class ShaderGlslCompiler
             if(yes.Type=="int") {if(yes.Number.Integer is {} a && no.Number.Integer==a)return yes;throw TypeError(at,"A varying integer value is unsupported; use float outside loop bounds.");}
             return new(yes.Type,math.Select(ShaderGlslArithmetic.From(mask.Expression),yes.Number,no.Number,at));
         }
+        private bool passEntry;
+        private ShaderSampled2D? postViewDepth;
+
         private Slot Lookup(Token name)
         {
             int floor=scopeFloors.Count==0?0:scopeFloors.Peek();
             for(int i=scopes.Count-1;i>=floor;i--)if(scopes[i].TryGetValue(name.Text,out var value))return value;
+            if(passEntry&&ShaderGlslPostView.IsPassSceneName(name.Text)&&(bindings.ContainsKey(name.Text)||!globals.ContainsKey(name.Text)))
+                throw Error(ShaderGlslPostView.PassDiagnostic,name.Span,ShaderGlslPostView.PassMessage,name.Text);
             if(globals.TryGetValue(name.Text,out var global))
             {
                 if(!translucentMaterial&&bindings.TryGetValue(name.Text,out var bound)&&bound.Scene)
@@ -482,6 +520,7 @@ public sealed partial class ShaderGlslCompiler
         internal ShaderExpr<ShaderFloat4> Run(string module,bool translucent,bool pass)
         {
             translucentMaterial=translucent;
+            passEntry=pass;
             try
             {
                 ValidateFunctions();
@@ -891,7 +930,7 @@ public sealed partial class ShaderGlslCompiler
                 if(call.Arguments.Length!=(fetch?3:2))throw TypeError(at,"Texture call argument count differs.",name);
                 var resource=Sampler(call)??throw TypeError(at,"Texture call requires a bound sampler2D.",name);
                 if(resource.Binding.Kind!="storageBuffer")
-                    throw Error("SHADER_GLSL_TEXEL_SAMPLER",at,"texelFetch and textureSize require a numerical Buffer or field sampler.",resource.Binding.Kind);
+                    throw Error("SHADER_GLSL_TEXEL_SAMPLER",at,"texelFetch and textureSize require a numerical Buffer or field sampler.",ReferenceEquals(resource,postViewDepth)?MaterialSceneSampling.Depth:resource.Binding.Kind);
                 if(Evaluate(call.Arguments[^1]) is not {Type:"int",Number.Integer:0})
                     throw Error("SHADER_GLSL_SAMPLE_LOD0",at,"texelFetch and textureSize require constant integer LOD 0.",name);
                 var size=ShaderGlslArithmetic.From(graph.BufferExtent(resource,at));
@@ -911,7 +950,10 @@ public sealed partial class ShaderGlslCompiler
                 if(name=="textureLod"&&resource.Binding.Kind=="storageBuffer"&&graph.Node(lod.NodeId) is {Operation:ShaderOperation.Constant,Values:[var level]}&&level!=0)
                     throw Error("SHADER_GLSL_SAMPLE_LOD0",at,"Numerical Buffer and field samplers have no mipmaps. Use LOD 0.",resource.Binding.Name);
                 if(name!="textureLod")diagnostics.Add(new("SHADER_GLSL_SAMPLE_LOD0","info","The graph uses explicit LOD 0; implicit derivatives are unavailable.",Source:at,Hint:"Use textureLod for an explicit different LOD."));
-                return new("vec4",ShaderGlslArithmetic.From(graph.Sample(resource,uv,lod,at)));
+                var sample = ReferenceEquals(resource, postViewDepth)
+                    ? ShaderGlslPostView.Sample(graph, resource, uv, lod, at)
+                    : graph.Sample(resource, uv, lod, at);
+                return new("vec4",ShaderGlslArithmetic.From(sample));
             }
             var values=call.Arguments.Select(Evaluate).ToArray();
             if(name=="ivec2")

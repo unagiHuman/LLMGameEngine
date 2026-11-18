@@ -669,4 +669,30 @@ internal sealed class DevelopmentShaderInputDiagnostics
         }
         writer.WriteEndArray();
     }
+
+    public static void WriteMaterialPrograms(System.Text.Json.Utf8JsonWriter writer,
+        (string Id, string[] MaterialIds, string[] FrameMaterialIds)[] programs)
+    {
+        writer.WriteStartArray("materialPrograms");
+        foreach (var program in programs)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", program.Id);
+            WriteIds("materialIds", program.MaterialIds);
+            WriteIds("frameMaterialIds", program.FrameMaterialIds);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+        writer.WriteStartArray("unusedMaterialPrograms");
+        foreach (var program in programs)
+            if (program.FrameMaterialIds.Length == 0) writer.WriteStringValue(program.Id);
+        writer.WriteEndArray();
+
+        void WriteIds(string key, string[] ids)
+        {
+            writer.WriteStartArray(key);
+            foreach (var id in ids) writer.WriteStringValue(id);
+            writer.WriteEndArray();
+        }
+    }
 }

@@ -18,6 +18,20 @@ Presentation uses float coordinates; authoritative simulation remains authored s
 
 GLSL subset authoring uses the same `AuthorShaders` module files. See the SDK `examples/glsl-shader/README.md` for on-demand Post clock, extent and SceneColor bindings, eager evaluation and the Material / Color output boundaries. The Material example uses a fixed clock.
 
+In `PostModule`, `GlslInputs.Post(graph)` provides `texture(opaqueViewDepth, uv).r` for linear view depth at any UV and `vViewDepth`, `vWorldPosition`, `vSurfaceValid`, and `cameraPosition` for the current pixel and camera. The sampler returns `1000000.0` on background pixels, where `vViewDepth` and `vWorldPosition` are zero and `vSurfaceValid` is false. Translucent surfaces leave depth untouched, so the post reads the opaque surface behind them.
+
 For GLSL prepasses, have `PostModule` implement `ISkeletonShaderTargets`. Its `ConfigureTargets` declares `DataTexture` and `GlslTarget`, including their initial values, and uses the supplied `cookPass` with `GlslInputs.Pass` and `CompilePass`. The post binds numerical samplers by the texture or target ID. Register any named material samplers with `MaterialField` and `AuthorShaderComposition.MaterialProgramId`. To link a vertex program, implement `ISkeletonVertexMaterial` in `MaterialModule`.
 
 In `Describe(SceneDraw)`, use `SetDataTexture(id, values)` with the declared full RGBA32F extent, `SetShaderValue(passId, name, value)` with the declaration's pass ID, and `SetMaterialShaderValue(name, value)` for material uniforms. Material author uniforms start at zero. Each accepted texture update takes a snapshot during the call, and omitted values stay at their last accepted setting. Rejections appear under `inputQueue.shaderInputRejections` in the development session's `inspect` result and in the product log. Shader reloads of this composition use a fresh renderer candidate. An accepted candidate starts with its declared texture contents and cold History.
+
+For multiple material shaders, implement `ISkeletonMaterialPrograms` from `Engine.Rendering.Live` in `AuthorShaders/MaterialModule.cs.txt`. Implement `BuildMaterialPrograms()` in that file and return one `SkeletonMaterialProgram` per program. Build its fragment with `CompileMaterial` or `CompileTranslucentMaterial`, and supply a `CompileVertex` result when it needs a vertex program. The module uses `BuildMaterialPrograms` alone.
+
+```csharp
+public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms() =>
+[
+    new("sand", BuildSand(), InitialUniforms: new Dictionary<string, float[]> { ["wetness"] = [.25f] }),
+    new("water", BuildWater(), BuildWaterVertex(), MaterialIds: ["waterEdge"])
+];
+```
+
+Each program claims its own material ID and its optional `MaterialIds`. Each ID belongs to one program. Unmatched scene materials use the standard shader. Register fields in `PostModule.ConfigureTargets` with the corresponding program ID. Call `draw.SetMaterialShaderValue("sand", "wetness", value)` to update all materials assigned to `sand`. Unspecified initial uniforms are zero. Add translucent instances farthest first, using identity transforms and disabling cast shadows. The host draws these instances in registration order. Inspect reports declared and frame material IDs under `inputQueue.materialPrograms` and programs with no frame instances under `inputQueue.unusedMaterialPrograms`. An accepted module reload starts the new programs and targets from their declared initial values.

@@ -348,9 +348,12 @@ public sealed partial class ShaderGraphBuilder
         if (symbols.Contains(entry)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "The entry point conflicts with a parameter or native function.");
         ShaderDiagnostic[] warnings=encoding==ColorOutputEncoding.SceneLinear&&outputWarnings.TryGetValue(node.Id,out var warningSource)
             ? [new("GLSL_POST_DOUBLE_SRGB","warning","Post ends with LinearToSrgb but is declared SceneLinear; tone and sRGB encoding will still follow.",Source:warningSource,Hint:"If the result is display-encoded, select ColorOutputEncoding.DisplaySrgb and use it as the final Color.")] : [];
-        var program = new ShaderProgram(entry, node.Id, nodes.ToArray(), functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(),stage,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,colorOutputEncoding:encoding,authoringWarnings:warnings,numericChecks:NumericChecks,graphFunctions:graphFunctions.Values.ToArray(),glslVaryings:glslVaryings.ToArray(),marksVertexUniforms:stage==ShaderStage.Vertex&&nodes.Any(n=>n.Operation==ShaderOperation.Uniform),glslPassSource:glslPassOutputs.GetValueOrDefault(node.Id));
+        var program = new ShaderProgram(entry, node.Id, nodes.ToArray(), functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(),stage,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes,colorOutputEncoding:encoding,authoringWarnings:warnings,numericChecks:NumericChecks,graphFunctions:graphFunctions.Values.ToArray(),glslVaryings:glslVaryings.ToArray(),marksVertexUniforms:stage==ShaderStage.Vertex&&nodes.Any(n=>n.Operation==ShaderOperation.Uniform),glslPassSource:glslPassOutputs.GetValueOrDefault(node.Id),usesGlslPostView:usesGlslPostView);
         ShaderValidation.Program(program); frozen = true; return program;
     }
+
+    private bool usesGlslPostView;
+    internal void NoteGlslPostView() => usesGlslPostView = true;
 
     private int? optionalVertexClock;
     private readonly List<ShaderGlslVarying> glslVaryings=[];

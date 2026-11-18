@@ -1,0 +1,13 @@
+SDK_BINARY_FULL_VERIFICATION
+  復元対象のプロジェクトを決定しています...
+  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine-shoreline\artifacts\gsc\map1\Map\Map.csproj を復元しました (151 ミリ秒)。
+  SDK_BINARY_RECEIPT_MATCH
+C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine-shoreline\artifacts\gsc\map1\Map\Program.cs(163,1): error CS8183: 暗黙的に型指定された破棄の型を推論できません。 [C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine-shoreline\artifacts\gsc\map1\Map\Map.csproj]
+
+ビルドに失敗しました。
+
+C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine-shoreline\artifacts\gsc\map1\Map\Program.cs(163,1): error CS8183: 暗黙的に型指定された破棄の型を推論できません。 [C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\engine-shoreline\artifacts\gsc\map1\Map\Map.csproj]
+    0 個の警告
+    1 エラー
+
+経過時間 00:00:05.92

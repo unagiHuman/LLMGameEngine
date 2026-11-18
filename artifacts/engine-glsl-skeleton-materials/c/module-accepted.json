@@ -1,0 +1,14 @@
+{
+  "elapsedMs": 1768.9092,
+  "captureError": null,
+  "captureCommandMs": 260.9259,
+  "capture": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine-shoreline\\artifacts\\gsc\\live1\\module-accepted.ppm",
+  "mode": "shader",
+  "applyCommandMs": 1792.2935,
+  "tier": 0,
+  "applied": true,
+  "shader": "AuthorShaders/MaterialModule.cs.txt",
+  "reason": "SHADER_DEV_APPLIED",
+  "pid": 12148,
+  "inputScanMs": 172.3407
+}

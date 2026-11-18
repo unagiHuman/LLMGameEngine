@@ -15,10 +15,11 @@ public sealed partial class AuthorShaderComposition
         internal bool Pending;
     }
 
-    private sealed class UniformUpdate(ShaderParameter parameter, string? passId)
+    private sealed class UniformUpdate(ShaderParameter parameter, string? passId, NamedMaterial? namedMaterial = null)
     {
         internal readonly ShaderParameter Parameter = parameter;
         internal readonly string? PassId = passId;
+        internal readonly NamedMaterial? NamedMaterial = namedMaterial;
         internal readonly float[] Values = new float[ShaderTypes.Components(parameter.Type)];
         internal bool Pending;
     }
@@ -38,6 +39,8 @@ public sealed partial class AuthorShaderComposition
 
     private static ForwardShaderPaths MaterialPaths(string shaders, ForwardShaderPaths original, MaterialShaderPackage material, ColorPipelinePlan plan)
     {
+        if (original.MaterialPrograms is { IsAuthorComposition: true })
+            RequireNamedMaterialForm(original, material);
         var paths = original with { Fragment = Path.Combine(shaders, "hdr.frag.spv") };
         if (plan.MaterialInputs.Any(field => field.ProgramId != MaterialProgramId))
             throw new RenderContractException("SKELETON_MATERIAL_PROGRAM", $"Declare skeleton material fields for {MaterialProgramId}.");
@@ -49,7 +52,7 @@ public sealed partial class AuthorShaderComposition
         return paths with { MaterialPrograms = new(new Dictionary<string, MaterialShaderPackage>(StringComparer.Ordinal) { [MaterialProgramId] = material }) };
     }
 
-    private void InitializeFrameValues(ColorPipelinePlan plan, MaterialShaderPackage material)
+    private void InitializeFrameValues(ColorPipelinePlan plan, MaterialShaderPackage? material)
     {
         foreach (var buffer in plan.Buffers)
             if (buffer.DataTexture is not null) textures.Add(buffer.Id, new(buffer));
@@ -63,7 +66,9 @@ public sealed partial class AuthorShaderComposition
                 passUniforms.Add((authorId, parameter.Name), new(parameter, pass.Id));
             }
         }
-        if (Forward.MaterialPrograms is not null)
+        if (Forward.MaterialPrograms is { IsAuthorComposition: true } named)
+            InitializeNamedMaterialValues(named);
+        else if (Forward.MaterialPrograms is not null && material is not null)
         {
             materialBlend = MaterialShaderAuthoring.IsPremultiplied(material.Fragment) ? ForwardMaterialBlend.Premultiplied : ForwardMaterialBlend.Opaque;
             materialValues = new(StringComparer.Ordinal);
@@ -80,7 +85,7 @@ public sealed partial class AuthorShaderComposition
             MaterialShaderAuthoring.ValidateBinding(material.Fragment, material.Vertex, materialBinding);
         }
         pendingTextures.EnsureCapacity(textures.Count);
-        pendingUniforms.EnsureCapacity(passUniforms.Count + materialUniforms.Count);
+        pendingUniforms.EnsureCapacity(passUniforms.Count + materialUniforms.Count + namedUniforms.Count);
     }
 
     /// <summary>Clear unfinished Describe values before collecting the next frame.</summary>
@@ -107,17 +112,26 @@ public sealed partial class AuthorShaderComposition
     /// <summary>Queue a typed author value. A null pass selects the skeleton's named material program.</summary>
     public void QueueShaderValue(string? pass, string name, ShaderValueType type, Vector4 value)
     {
+        if (pass is null && namedMaterials.Count != 0)
+            throw new RenderContractException("AUTHOR_MATERIAL_PROGRAM_REQUIRED", "Specify the named author material program before the uniform name.");
         UniformUpdate? uniform = name is null ? null
             : pass is null ? materialUniforms.GetValueOrDefault(name) : passUniforms.GetValueOrDefault((pass, name));
+        QueueUniform(uniform, pass ?? MaterialProgramId, name, type, value);
+    }
+
+    private void QueueUniform(UniformUpdate? uniform, string owner, string? name, ShaderValueType type, Vector4 value)
+    {
         if (uniform is null)
-            throw new RenderContractException("SKELETON_SHADER_VALUE_NAME", $"Unknown author uniform '{name}' in '{pass ?? MaterialProgramId}'. Use the declared pass ID and uniform name.");
+            throw new RenderContractException("SKELETON_SHADER_VALUE_NAME", $"Unknown author uniform '{name}' in '{owner}'. Use the declared {(namedMaterials.Count != 0 && namedMaterials.ContainsKey(owner) ? "program" : "pass")} ID and uniform name.");
         if (uniform.Parameter.Type != type)
-            throw new RenderContractException("SKELETON_SHADER_VALUE_TYPE", $"Uniform '{name}' in '{pass ?? MaterialProgramId}' requires {uniform.Parameter.Type}, received {type}.");
+            throw new RenderContractException("SKELETON_SHADER_VALUE_TYPE", $"Uniform '{name}' in '{owner}' requires {uniform.Parameter.Type}, received {type}.");
         Span<float> components = stackalloc float[] { value.X, value.Y, value.Z, value.W };
         var submitted = components[..uniform.Values.Length];
         foreach (float component in submitted)
             if (!float.IsFinite(component))
-                throw new RenderContractException("SKELETON_SHADER_VALUE_NONFINITE", $"Uniform '{name}' in '{pass ?? MaterialProgramId}' requires finite values.");
+                throw new RenderContractException("SKELETON_SHADER_VALUE_NONFINITE", $"Uniform '{name}' in '{owner}' requires finite values.");
+        if (uniform.NamedMaterial is not null && type == ShaderValueType.Bool && submitted[0] is not (0 or 1))
+            throw new RenderContractException("SKELETON_SHADER_VALUE_TYPE", $"Uniform '{name}' in '{owner}' requires a Boolean value of 0 or 1.");
         submitted.CopyTo(uniform.Values);
         if (!uniform.Pending) pendingUniforms.Add(uniform);
         uniform.Pending = true;
@@ -125,6 +139,13 @@ public sealed partial class AuthorShaderComposition
 
     /// <summary>Submit the collected updates on the renderer owner before the first consumer pass.</summary>
     public ForwardFrameInput ApplyFrameValues(ForwardRenderer renderer, long tick, ForwardFrameInput frame)
+    {
+        ApplyPendingFrameValues(renderer);
+        return BindFrame(renderer, tick, frame);
+    }
+
+    /// <summary>Submit pending changes before binding the frame. No work is performed when there are no changes.</summary>
+    public void ApplyPendingFrameValues(ForwardRenderer renderer)
     {
         if (pendingTextures.Count != 0 || pendingUniforms.Count != 0)
         {
@@ -137,16 +158,22 @@ public sealed partial class AuthorShaderComposition
                     renderer.SetAuthorColorUniform(id, uniform.Parameter.Name, uniform.Values);
                 else
                 {
-                    var current = materialValues![uniform.Parameter.Name];
+                    var current = (uniform.NamedMaterial?.Values ?? materialValues!)[uniform.Parameter.Name];
                     if (EqualUniformBits(current, uniform.Values)) continue;
                     uniform.Values.CopyTo(current, 0);
-                    materialChanged = true;
+                    if (uniform.NamedMaterial is { } named) named.Changed = true;
+                    else materialChanged = true;
                 }
             }
             if (materialChanged) materialBinding = materialBinding!.WithUniforms(materialValues!);
+            foreach (var named in namedMaterials.Values)
+            {
+                if (!named.Changed) continue;
+                named.Binding = named.Binding.WithUniforms(named.Values);
+                named.Changed = false;
+            }
             BeginFrameValues();
         }
-        return BindFrame(renderer, tick, frame);
     }
 
     /// <summary>Bind the composition's accepted values without consuming queued logic from another generation.</summary>
@@ -154,7 +181,7 @@ public sealed partial class AuthorShaderComposition
     {
         UpdateFrame(renderer, tick);
         if (materialBinding is not null) renderer.SetSkeletonMaterialBinding(materialBinding, materialBlend);
-        return frame;
+        return namedMaterials.Count == 0 ? frame : BindNamedMaterials(frame);
     }
 
     private static bool EqualUniformBits(ReadOnlySpan<float> left, ReadOnlySpan<float> right)

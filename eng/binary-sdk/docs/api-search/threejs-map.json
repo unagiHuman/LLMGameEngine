@@ -33,13 +33,8 @@
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar b = new RenderShaderBuilder(RenderShaderKind.Material);\nvar s = b.MaterialSurface() with { Emission = b.Graph.Constant(new Vector3(.4f,.1f,0), ShaderSemantic.LinearColor) };\nvar program = b.BuildSurface(\"emissive\", s);",
       "refs": [
         "T:Engine.Rendering.ShaderMaterialSurface",
-        "M:Engine.Rendering.ShaderMaterialSurface.#ctor(Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3})",
-        "T:Engine.Rendering.ShaderGraphBuilder",
-        "M:Engine.Rendering.ShaderGraphBuilder.Constant(System.Single,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
         "M:Engine.Rendering.ShaderGraphBuilder.BuildSurface(System.String,Engine.Rendering.ShaderMaterialSurface)",
-        "T:Engine.Rendering.ShaderSemantic",
-        "F:Engine.Rendering.ShaderSemantic.LinearColor",
-        "F:Engine.Rendering.ShaderSemantic.WorldNormal"
+        "F:Engine.Rendering.ShaderSemantic.LinearColor"
       ],
       "noEquivalent": false
     },
@@ -50,10 +45,7 @@
       "difference": "base texture は sRGB と所有 handle を明示する。",
       "example": "using Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nvar tex = scene.CreateTexture(\"white\", new(1,1,[255,255,255,255],TextureColorSpace.Srgb));\nscene.SetMaterialTexture(scene.CreateOpaqueMaterial(\"mat\", System.Numerics.Vector4.One), tex);",
       "refs": [
-        "T:Engine.Rendering.Texture2DAsset",
-        "M:Engine.Rendering.Texture2DAsset.#ctor(System.Int32,System.Int32,System.Byte[],Engine.Rendering.TextureColorSpace,Engine.Rendering.TextureFilter,Engine.Rendering.TextureAddress,System.Boolean)",
         "F:Engine.Rendering.TextureColorSpace.Srgb",
-        "T:Engine.Rendering.RenderSceneBuilder",
         "M:Engine.Rendering.RenderSceneBuilder.CreateTexture(System.String,Engine.Rendering.Texture2DAsset)",
         "M:Engine.Rendering.RenderSceneBuilder.SetMaterialTexture(Engine.Rendering.RenderMaterialHandle,Engine.Rendering.RenderTextureHandle)"
       ],
@@ -111,13 +103,8 @@
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar g = new ShaderGraphBuilder();\nvar rgba = g.Constant(new Vector4(.4f,.1f,0,1));\nvar program = g.BuildSurface(\"unlit\", GlslOutputs.Material(g, rgba));",
       "refs": [
         "T:Engine.Rendering.ShaderMaterialSurface",
-        "M:Engine.Rendering.ShaderMaterialSurface.#ctor(Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3})",
-        "T:Engine.Rendering.ShaderGraphBuilder",
-        "M:Engine.Rendering.ShaderGraphBuilder.Constant(System.Single,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
         "M:Engine.Rendering.ShaderGraphBuilder.BuildSurface(System.String,Engine.Rendering.ShaderMaterialSurface)",
-        "T:Engine.Rendering.ShaderSemantic",
-        "F:Engine.Rendering.ShaderSemantic.LinearColor",
-        "F:Engine.Rendering.ShaderSemantic.WorldNormal"
+        "F:Engine.Rendering.ShaderSemantic.LinearColor"
       ],
       "noEquivalent": true
     },
@@ -191,13 +178,7 @@
       "difference": "方向光 shadow は正方形 size。光と projection の方向を一致させる。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar camera = ForwardCamera.Create(new(6,5,9), new(), new(5,9,4), new());\nvar light = RenderLight.Directional(\"sun\", camera.DirectionToLight, Vector3.One, 1f, true);\nvar shadow = new RenderDirectionalShadow(\"shadow\", \"scene\", light, camera.LightViewProjection, 1024);",
       "refs": [
-        "T:Engine.Rendering.ForwardCamera",
-        "M:Engine.Rendering.ForwardCamera.Create(System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3)",
-        "P:Engine.Rendering.ForwardCamera.DirectionToLight",
         "P:Engine.Rendering.ForwardCamera.LightViewProjection",
-        "T:Engine.Rendering.RenderLight",
-        "M:Engine.Rendering.RenderLight.Directional(System.String,System.Numerics.Vector3,System.Numerics.Vector3,System.Single,System.Boolean)",
-        "T:Engine.Rendering.RenderDirectionalShadow",
         "M:Engine.Rendering.RenderDirectionalShadow.#ctor(System.String,System.String,Engine.Rendering.RenderLight,System.Numerics.Matrix4x4,System.Int32,System.Single,System.Int32,Engine.Rendering.RenderShadowFilter)",
         "P:Engine.Rendering.RenderDirectionalShadow.Size"
       ],
@@ -409,6 +390,19 @@
     },
     {
       "category": "Shader",
+      "name": "multiple ShaderMaterial programs",
+      "engine": "AuthorShaderComposition.BuildNamedMaterialLibrary / RenderSceneBuilder.BuildFrameInAuthorOrder",
+      "difference": "Skeleton の ISkeletonMaterialPrograms で宣言。program id と material Id を対応させ、SetMaterialShaderValue の値は program 内で共有。半透明 instance は作者が遠い順に追加。[例](../examples/glsl-targets-coast/README.md)。",
+      "example": "using Engine.Rendering.Vulkan;\nvar build = (MaterialShaderPackage sand, MaterialShaderPackage water, ColorPipelinePlan plan) =>\n    AuthorShaderComposition.BuildNamedMaterialLibrary([new(\"sand\", sand), new(\"water\", water)], plan);\n_ = build;",
+      "refs": [
+        "T:Engine.Rendering.Vulkan.AuthorMaterialProgram",
+        "M:Engine.Rendering.Vulkan.AuthorShaderComposition.BuildNamedMaterialLibrary(System.Collections.Generic.IReadOnlyList{Engine.Rendering.Vulkan.AuthorMaterialProgram},Engine.Rendering.Vulkan.ColorPipelinePlan)",
+        "M:Engine.Rendering.RenderSceneBuilder.BuildFrameInAuthorOrder(Engine.Rendering.ForwardBinding,System.String,System.String,System.String,System.Boolean,System.Boolean,Engine.Rendering.ForwardCamera)"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Shader",
       "name": "onBeforeCompile",
       "engine": "ShaderExpressionCompiler",
       "difference": "候補 graph を構築し、失敗時は旧版を保持。文字列 hook は未対応。",
@@ -514,6 +508,18 @@
       "refs": [
         "M:Engine.Rendering.ShaderGlslCompiler.CompileTranslucentMaterial(System.String,System.String,Engine.Rendering.ShaderProgram)",
         "M:Engine.Rendering.GlslOutputs.TranslucentMaterial(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4})"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Shader",
+      "name": "depthTexture / post-processing",
+      "engine": "GlslInputs.Post / ShaderGlslCompiler.CompilePost",
+      "difference": "opaqueViewDepth は任意 UV の不透明線形深度（背景 1000000）。現在画素は vViewDepth・vWorldPosition・vSurfaceValid、視点は cameraPosition。半透明の奥の面を読む。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\n_ = GlslInputs.Post(g).CompilePost(\"void mainImage(out vec4 c,in vec2 p){c=vec4(vSurfaceValid ? vViewDepth/20.0 : 0.0);}\");",
+      "refs": [
+        "M:Engine.Rendering.GlslInputs.Post(Engine.Rendering.ShaderGraphBuilder)",
+        "M:Engine.Rendering.ShaderGlslCompiler.CompilePost(System.String,System.String)"
       ],
       "noEquivalent": false
     },

@@ -9,15 +9,19 @@ public sealed class MaterialProgramLibrary
     private readonly Dictionary<string,MaterialProgramBinding> defaults;
     private readonly Dictionary<string,RenderDirectionalShadow> shadows;
     public RenderBudgetPolicy? DeviceBudget {get;}
+    internal bool IsAuthorComposition {get;}
     public IReadOnlyDictionary<string,MaterialShaderPackage> Programs=>new Dictionary<string,MaterialShaderPackage>(programs,StringComparer.Ordinal);
     public IReadOnlyDictionary<string,MaterialProgramBinding> Defaults=>new Dictionary<string,MaterialProgramBinding>(defaults,StringComparer.Ordinal);
     public IReadOnlyDictionary<string,RenderDirectionalShadow> DeclaredShadows=>new Dictionary<string,RenderDirectionalShadow>(shadows,StringComparer.Ordinal);
     public MaterialProgramLibrary(IReadOnlyDictionary<string,MaterialShaderPackage> programs,IReadOnlyDictionary<string,MaterialProgramBinding>? defaults=null,IReadOnlyDictionary<string,RenderDirectionalShadow>? shadows=null)
         :this(programs,defaults,shadows,null){}
     public MaterialProgramLibrary(IReadOnlyDictionary<string,MaterialShaderPackage> programs,IReadOnlyDictionary<string,MaterialProgramBinding>? defaults,IReadOnlyDictionary<string,RenderDirectionalShadow>? shadows,RenderBudgetPolicy? deviceBudget)
+        :this(programs,defaults,shadows,deviceBudget,isAuthorComposition:false){}
+    internal MaterialProgramLibrary(IReadOnlyDictionary<string,MaterialShaderPackage> programs,IReadOnlyDictionary<string,MaterialProgramBinding>? defaults,IReadOnlyDictionary<string,RenderDirectionalShadow>? shadows,RenderBudgetPolicy? deviceBudget,bool isAuthorComposition)
     {
         ArgumentNullException.ThrowIfNull(programs);
         DeviceBudget=deviceBudget;
+        IsAuthorComposition=isAuthorComposition;
         if(programs.Count<1||deviceBudget is null&&(programs.Count>MaximumPrograms||(defaults?.Count??0)>MaximumMaterials))throw new RenderContractException("MATERIAL_PROGRAM_CAPACITY");
         deviceBudget?.ValidateInput(checked((long)((defaults?.Count??0)+programs.Count)*256));
         this.programs=new(StringComparer.Ordinal);this.defaults=new(StringComparer.Ordinal);this.shadows=new(StringComparer.Ordinal);
@@ -25,8 +29,37 @@ public sealed class MaterialProgramLibrary
         foreach(var p in shadows??new Dictionary<string,RenderDirectionalShadow>()){if(p.Value is null||p.Key!=p.Value.Id)throw new RenderContractException("RENDER_SHADOW_ID");this.shadows.Add(p.Key,p.Value);}
         foreach(var p in programs){if(string.IsNullOrWhiteSpace(p.Key)||p.Key.Length>64||p.Key.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='_')||p.Value is null)throw new RenderContractException("MATERIAL_PROGRAM_ID");_=new MaterialProgramBinding(p.Key);this.programs.Add(p.Key,p.Value);}
         foreach(var p in defaults??new Dictionary<string,MaterialProgramBinding>()){if(string.IsNullOrWhiteSpace(p.Key)||p.Key.Length>128||p.Value is null)throw new RenderContractException("MATERIAL_PROGRAM_MATERIAL_ID");Validate(p.Value);this.defaults.Add(p.Key,p.Value);}
+        if (IsAuthorComposition) ValidateAuthorComposition();
         long textureBytes=checked(this.defaults.Values.SelectMany(b=>b.Textures.Values).DistinctBy(t=>t.ContentSha256).Sum(t=>(long)t.LogicalBytes)+this.defaults.Values.SelectMany(b=>b.Cubes.Values).DistinctBy(t=>t.ContentSha256).Sum(t=>(long)t.LogicalBytes));
         if(textureBytes>(deviceBudget?.InputBytes??64*1024*1024))throw new RenderContractException("MATERIAL_TEXTURE_BUDGET");
+    }
+
+    private void ValidateAuthorComposition()
+    {
+        if (DeviceBudget is not null || shadows.Count != 0)
+            throw new RenderContractException("AUTHOR_MATERIAL_LIBRARY_PROFILE", "Use the standard Forward profile for named author material programs.");
+
+        foreach (var (id, package) in programs)
+        {
+            var fragment = package.Fragment;
+            if (MaterialShaderAuthoring.IsTemporal(fragment) && MaterialShaderAuthoring.IsPremultiplied(fragment))
+                throw new RenderContractException("MATERIAL_PREMULTIPLIED_AUTHOR_ORDERED_TEMPORAL_UNSUPPORTED");
+            if (fragment.SurfaceOutputs is null || MaterialShaderAuthoring.IsMasked(fragment) ||
+                MaterialShaderAuthoring.IsStraightAlpha(fragment) ||
+                MaterialShaderAuthoring.IsPremultiplied(fragment) && !fragment.HasGlslTranslucentMaterial)
+                throw new RenderContractException("AUTHOR_MATERIAL_FRAGMENT", $"Program '{id}' requires an opaque or translucent GLSL material fragment.");
+            if (!package.Vertex.HasGlslVertex && package.Vertex.IrSha256 != MaterialShaderAuthoring.Vertex().IrSha256)
+                throw new RenderContractException("AUTHOR_MATERIAL_VERTEX", $"Program '{id}' requires a GLSL vertex or the default identity vertex.");
+            if (!defaults.TryGetValue(id, out var binding) || binding.ProgramId != id)
+                throw new RenderContractException("AUTHOR_MATERIAL_ID_CONFLICT", $"Program '{id}' must claim the material with its own ID.");
+        }
+        foreach (var (id, binding) in defaults.ToArray())
+        {
+            var shared = defaults[binding.ProgramId];
+            if (binding.ContentSha256 != shared.ContentSha256)
+                throw new RenderContractException("AUTHOR_MATERIAL_BINDING_CONFLICT", $"Material '{id}' must use the shared binding of program '{binding.ProgramId}'.");
+            defaults[id] = shared;
+        }
     }
     /// <summary>Explicit Scene bindings take precedence over a registry's Material-ID defaults.</summary>
     public MaterialProgramBinding? Resolve(ForwardMaterial material)=>material.ProgramBinding??defaults.GetValueOrDefault(material.Id);

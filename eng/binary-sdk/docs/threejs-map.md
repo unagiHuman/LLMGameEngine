@@ -39,19 +39,21 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `outputColorSpace / SRGBColorSpace` | `ColorOutputEncoding / ToneMapOperator.None` | SceneLinear は tone→sRGB。符号化済み Color は DisplaySrgb。 | [C#](#example-27) |
 | **Shader** | | | |
 | `ShaderMaterial / RawShaderMaterial vertexShader / uniform / varying` | `ShaderGlslCompiler.CompileVertex / ShaderGraphBuilder.BuildVertex / ShaderGlslCompiler.CompileMaterial` | Forward、smooth varying、displacementBound はローカル変位上限。vertex は DataTexture/target。texelFetch は端へ clamp、LOD 0。material は 4 field、RGBA に詰める。 | [C#](#example-28) |
-| `onBeforeCompile` | `ShaderExpressionCompiler` | 候補 graph を構築し、失敗時は旧版を保持。文字列 hook は未対応。 | [C#](#example-29) |
-| `clock.getElapsedTime()` | `ShaderGraphBuilder.Uniform` | 経過秒はゲームから uniform へ。 | [C#](#example-30) |
-| `renderer size` | `RenderPipelineSettings.OutputWidth / OutputHeight` | render 解像度と output 解像度は別々。既定は各 256。 | [C#](#example-31) |
+| `multiple ShaderMaterial programs` | `AuthorShaderComposition.BuildNamedMaterialLibrary / RenderSceneBuilder.BuildFrameInAuthorOrder` | Skeleton の ISkeletonMaterialPrograms で宣言。program id と material Id を対応させ、SetMaterialShaderValue の値は program 内で共有。半透明 instance は作者が遠い順に追加。[例](../examples/glsl-targets-coast/README.md)。 | [C#](#example-29) |
+| `onBeforeCompile` | `ShaderExpressionCompiler` | 候補 graph を構築し、失敗時は旧版を保持。文字列 hook は未対応。 | [C#](#example-30) |
+| `clock.getElapsedTime()` | `ShaderGraphBuilder.Uniform` | 経過秒はゲームから uniform へ。 | [C#](#example-31) |
+| `renderer size` | `RenderPipelineSettings.OutputWidth / OutputHeight` | render 解像度と output 解像度は別々。既定は各 256。 | [C#](#example-32) |
 | **Time and loop** | | | |
-| `requestAnimationFrame / renderer.setAnimationLoop / Clock` | `GameHost.Advance / Tick` | 初期化済み host が時刻・入力・fixed step を管理。 | [C#](#example-32) |
+| `requestAnimationFrame / renderer.setAnimationLoop / Clock` | `GameHost.Advance / Tick` | 初期化済み host が時刻・入力・fixed step を管理。 | [C#](#example-33) |
 | **Background and fog** | | | |
-| `scene.background / Sky` | `AtmosphereSkyAuthoring.Build` | 大気 pass を構成 callback で接続。実行例 examples/outdoor-sky-fog。 | [C#](#example-33) |
-| `Fog / FogExp2` | `VolumeFogAuthoring.Build` | volume medium と距離を指定。実行例 examples/outdoor-sky-fog。 | [C#](#example-34) |
+| `scene.background / Sky` | `AtmosphereSkyAuthoring.Build` | 大気 pass を構成 callback で接続。実行例 examples/outdoor-sky-fog。 | [C#](#example-34) |
+| `Fog / FogExp2` | `VolumeFogAuthoring.Build` | volume medium と距離を指定。実行例 examples/outdoor-sky-fog。 | [C#](#example-35) |
 | **Water** | | | |
-| `Water / Water2` | `WaterSurfaceAuthoring` | 反射水面は [coastal-water](../examples/coastal-water/README.md)、水際は [coastal-shoreline](../examples/coastal-shoreline/README.md)。 | [C#](#example-35) |
-| `depthTexture / transmission` | `ShaderGlslCompiler.CompileTranslucentMaterial / GlslOutputs.TranslucentMaterial` | 不透明色 opaqueColor、線形深度 opaqueViewDepth。vScreenUv は画素 UV、vViewDepth は線形深度。UV ずれは手前も拾う。[例](../examples/glsl-translucent-water/README.md)。 | [C#](#example-36) |
+| `Water / Water2` | `WaterSurfaceAuthoring` | 反射水面は [coastal-water](../examples/coastal-water/README.md)、水際は [coastal-shoreline](../examples/coastal-shoreline/README.md)。 | [C#](#example-36) |
+| `depthTexture / transmission` | `ShaderGlslCompiler.CompileTranslucentMaterial / GlslOutputs.TranslucentMaterial` | 不透明色 opaqueColor、線形深度 opaqueViewDepth。vScreenUv は画素 UV、vViewDepth は線形深度。UV ずれは手前も拾う。[例](../examples/glsl-translucent-water/README.md)。 | [C#](#example-37) |
 | **Shader** | | | |
-| `DataTexture` | `ColorPipelineBuilder.DataTexture / ForwardRenderer.ReplaceDataTexture` | RGBA32F、mip 無し。製品の Describe から SetDataTexture、直接なら ReplaceDataTexture で全体更新。[例](../examples/glsl-targets-coast/README.md)。 | [C#](#example-37) |
+| `depthTexture / post-processing` | `GlslInputs.Post / ShaderGlslCompiler.CompilePost` | opaqueViewDepth は任意 UV の不透明線形深度（背景 1000000）。現在画素は vViewDepth・vWorldPosition・vSurfaceValid、視点は cameraPosition。半透明の奥の面を読む。 | [C#](#example-38) |
+| `DataTexture` | `ColorPipelineBuilder.DataTexture / ForwardRenderer.ReplaceDataTexture` | RGBA32F、mip 無し。製品の Describe から SetDataTexture、直接なら ReplaceDataTexture で全体更新。[例](../examples/glsl-targets-coast/README.md)。 | [C#](#example-39) |
 
 ## Example 1
 
@@ -351,6 +353,17 @@ var vertex = g.BuildVertex(v.CompileVertex("uniform sampler2D waves; void main()
 
 ## Example 29
 
+`multiple ShaderMaterial programs`
+
+```csharp
+using Engine.Rendering.Vulkan;
+var build = (MaterialShaderPackage sand, MaterialShaderPackage water, ColorPipelinePlan plan) =>
+    AuthorShaderComposition.BuildNamedMaterialLibrary([new("sand", sand), new("water", water)], plan);
+_ = build;
+```
+
+## Example 30
+
 `onBeforeCompile`
 
 ```csharp
@@ -360,7 +373,7 @@ var expressions = new ShaderExpressionCompiler(graph);
 var value = expressions.Compile<ShaderFloat>("1.0 + 0.5");
 ```
 
-## Example 30
+## Example 31
 
 `clock.getElapsedTime()`
 
@@ -370,7 +383,7 @@ var graph = new ShaderGraphBuilder();
 var time = graph.Uniform<ShaderFloat>("time");
 ```
 
-## Example 31
+## Example 32
 
 `renderer size`
 
@@ -380,7 +393,7 @@ var settings = new RenderPipelineSettings();
 int width = settings.OutputWidth, height = settings.OutputHeight;
 ```
 
-## Example 32
+## Example 33
 
 `requestAnimationFrame / renderer.setAnimationLoop / Clock`
 
@@ -389,7 +402,7 @@ using Engine.Gameplay;
 var advance = (GameHost host, long t, InputActionSnapshot i) => { host.Advance(t,i); return host.Tick; };
 ```
 
-## Example 33
+## Example 34
 
 `scene.background / Sky`
 
@@ -400,7 +413,7 @@ var sky = (RenderAuthoringComposer c, IRenderScreenOutputs v, RenderColor input,
     AtmosphereSkyAuthoring.Build(c, v, input, "sky", a).Output;
 ```
 
-## Example 34
+## Example 35
 
 `Fog / FogExp2`
 
@@ -410,7 +423,7 @@ var fog = (RenderAuthoringComposer c, IRenderScreenOutputs v, RenderColor input)
     VolumeFogAuthoring.Build(c, v, input, "fog", new VolumeFogOptions { Steps = 8, MaxDistance = 32f, Extinction = .012f }).Output;
 ```
 
-## Example 35
+## Example 36
 
 `Water / Water2`
 
@@ -420,7 +433,7 @@ var water = (RenderAuthoringComposer c, IRenderScreenOutputs v, RenderDeferredLa
     WaterSurfaceAuthoring.Build(c, v, donor, "water").Color;
 ```
 
-## Example 36
+## Example 37
 
 `depthTexture / transmission`
 
@@ -432,7 +445,17 @@ var rgba = GlslInputs.Material(g, g.Constant(0f)).CompileTranslucentMaterial(
 _ = g.BuildSurface("glass", GlslOutputs.TranslucentMaterial(g, rgba));
 ```
 
-## Example 37
+## Example 38
+
+`depthTexture / post-processing`
+
+```csharp
+using Engine.Rendering;
+var g = new ShaderGraphBuilder();
+_ = GlslInputs.Post(g).CompilePost("void mainImage(out vec4 c,in vec2 p){c=vec4(vSurfaceValid ? vViewDepth/20.0 : 0.0);}");
+```
+
+## Example 39
 
 `DataTexture`
 
