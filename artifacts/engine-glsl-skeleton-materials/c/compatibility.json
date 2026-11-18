@@ -1,0 +1,47 @@
+{
+  "fixedShaderFiles": 66,
+  "CoreCLR": {
+    "probeFiles": 2151,
+    "passOrders": 25.0,
+    "exampleCookFiles": 171,
+    "exampleImages": 7,
+    "skeletonImages": 4,
+    "legacyCookFiles": 19,
+    "authorManifestSha256": "97c28031d744923ad5107ae7a753ec4efb15b813285199033f00efc3ece5bb5e",
+    "defaultImagesSha256": {
+      "default": "0f9dafa5f90ca07e1ab8cbb042dfbc45eddcd1dcbf7cfad15202c1c17d0e8d4a",
+      "window": "a2be5035a5f590ff948fadadf496dee94425730f988f88d22781ea0d7364c6e3"
+    },
+    "legacyImagesSha256": {
+      "default": "ff965fc316cfc795a165b121af4a5a01d716ae69cd119e44095d91e2c7a2279a",
+      "window": "3abac3969022dc72190c90f7fa5c4e9917d2783afc62a179176629b5846e457a"
+    }
+  },
+  "NativeAOT": {
+    "probeFiles": 2151,
+    "passOrders": 25.0,
+    "exampleCookFiles": 171,
+    "exampleImages": 7,
+    "skeletonImages": 4,
+    "legacyCookFiles": 19,
+    "authorManifestSha256": "97c28031d744923ad5107ae7a753ec4efb15b813285199033f00efc3ece5bb5e",
+    "defaultImagesSha256": {
+      "default": "0f9dafa5f90ca07e1ab8cbb042dfbc45eddcd1dcbf7cfad15202c1c17d0e8d4a",
+      "window": "a2be5035a5f590ff948fadadf496dee94425730f988f88d22781ea0d7364c6e3"
+    },
+    "legacyImagesSha256": {
+      "default": "ff965fc316cfc795a165b121af4a5a01d716ae69cd119e44095d91e2c7a2279a",
+      "window": "3abac3969022dc72190c90f7fa5c4e9917d2783afc62a179176629b5846e457a"
+    }
+  },
+  "intentionalReplacement": {
+    "directExample": "examples/GlslTargetsCoast",
+    "skeletonExample": "eng/binary-sdk/examples/glsl-targets-coast",
+    "frames": [
+      32,
+      95,
+      192
+    ],
+    "hashes": "images.json"
+  }
+}

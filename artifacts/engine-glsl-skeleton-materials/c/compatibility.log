@@ -1,0 +1,6 @@
+CoreCLR stage b byte identity: 2151 probe files, 25 pass lists, 171 example Cook files and 7 example images; 4 skeleton images, 19 legacy GLSL Cook files and the author manifest.
+GPU frames=1; Present=1; renderer=90/90; presenter=23/23; handles=9/9; peakBytes=83013888
+GPU frames=1; Present=1; renderer=138/138; presenter=23/23; handles=9/9; peakBytes=292602208
+NativeAOT stage b byte identity: 2151 probe files, 25 pass lists, 171 example Cook files and 7 example images; 4 skeleton images, 19 legacy GLSL Cook files and the author manifest.
+GPU frames=1; Present=1; renderer=90/90; presenter=23/23; handles=9/9; peakBytes=83013888
+GPU frames=1; Present=1; renderer=138/138; presenter=23/23; handles=9/9; peakBytes=292602208
