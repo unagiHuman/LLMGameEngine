@@ -56,6 +56,7 @@ public static class ComputeShaderAuthoring
             bool valid = parameter.Kind == "uniform"
                 ? parameter.Type != ShaderValueType.Bool && (parameter.Semantic == ShaderSemantic.None || parameter.Semantic == ShaderSemantic.LinearColor && parameter.Type is ShaderValueType.Float3 or ShaderValueType.Float4)
                     && parameter.Name is not ("color" or "auxColor" or "depth" or "uv") && !Reserved(parameter.Name)
+                : program.IsGlslPass ? ShaderProgram.IsGlslPassDispatchInput(parameter)
                 : parameter.Kind == "input" && parameter.Name == "uv" && parameter.Type == ShaderValueType.Float2 && parameter.Semantic == ShaderSemantic.None;
             if (!valid) throw new RenderContractException("COMPUTE_SHADER_PARAMETER");
         }
@@ -96,7 +97,15 @@ public static class ComputeShaderAuthoring
             offset += count;
             return count == 1 ? value : "float" + count.ToString(CultureInfo.InvariantCulture) + "(" + value + ")";
         }
-        string arguments = string.Join(",", program.Parameters.Select(p => p.Kind == "uniform" ? Uniform(p) : p.Name));
+        string Argument(ShaderParameter parameter) => parameter.Kind == "uniform" ? Uniform(parameter)
+            : program.IsGlslPass ? parameter.Name switch
+            {
+                ShaderProgram.GlslPassRowCoordinate => "float4(float2(tid.xy)+.5,0,1)",
+                "glslPassFragCoord" => "float4(float(tid.x)+.5,float(p.outHeight-1-tid.y)+.5,0,1)",
+                "glslResolution" => "float2(p.outWidth,p.outHeight)",
+                _ => parameter.Name
+            } : parameter.Name;
+        string arguments = string.Join(",", program.Parameters.Select(Argument));
         // Retain the generated function's source-map positions. Unused compatibility descriptor slots do not imply public graph reads.
         bool view=RenderViewShader.RequiresCoordinates(program);
         bool packed=UsesPackedBuffers(generated.Manifest!.BindingAbi);

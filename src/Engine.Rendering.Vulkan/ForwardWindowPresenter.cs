@@ -70,6 +70,10 @@ public sealed class ForwardWindowPresenter : IDisposable
     /// <summary>Try a same-process renderer with an explicitly supported presentation extent.
     /// The previous renderer remains caller-owned and is returned only after a successful trial and adoption.</summary>
     public ForwardRenderer ReplaceRenderer(ForwardRenderer candidate, ForwardFrameInput frame)
+        => ReplaceRenderer(candidate, frame, null);
+
+    /// <summary>Validate the candidate's first rendered frame before publishing or committing its connection.</summary>
+    public ForwardRenderer ReplaceRenderer(ForwardRenderer candidate, ForwardFrameInput frame, Action<ForwardRenderer>? validateCandidate)
     {
         ObjectDisposedException.ThrowIf(disposed, this);ArgumentNullException.ThrowIfNull(candidate);ArgumentNullException.ThrowIfNull(frame);
         if(ReferenceEquals(renderer,candidate))throw new RenderContractException("GPU_SHARED_RECONNECT_SAME_RENDERER");
@@ -79,6 +83,7 @@ public sealed class ForwardWindowPresenter : IDisposable
         {
             presenter.PrepareLocalConnection(connection);prepared=true;
             var publication=candidate.DrawSharedGpuFrame(frame,1);
+            validateCandidate?.Invoke(candidate);
             var release=presenter.PresentPreparedLocal(publication);candidate.AcknowledgeSharedGpuRelease(release);
             presenter.CommitPreparedConnection();committed=true;
             var previous=renderer;renderer=candidate;sequence=1;return previous;

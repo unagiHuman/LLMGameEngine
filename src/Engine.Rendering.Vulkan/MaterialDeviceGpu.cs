@@ -5,19 +5,28 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed unsafe partial class ForwardRenderer
 {
-    private void CreateDeviceMaterialLayout(ProgramTarget target)
+    private void CreateDedicatedMaterialLayout(ProgramTarget target)
     {
         var program=target.Package.Fragment;
-        if(ActiveDeviceBudget is null||_materialProgramLibrary?.DeviceBudget is null)throw new RenderContractException("MATERIAL_DEVICE_BUDGET_PIPELINE_REQUIRED");
+        bool deviceAbi=MaterialShaderAuthoring.UsesDeviceAbi(program);
+        if(deviceAbi&&(ActiveDeviceBudget is null||_materialProgramLibrary?.DeviceBudget is null))throw new RenderContractException("MATERIAL_DEVICE_BUDGET_PIPELINE_REQUIRED");
         int bytes=MaterialShaderAuthoring.UniformByteCount(program,target.Package.Vertex);
         if(bytes>_deviceLimits.MaxUniformBufferRange)throw new RenderContractException("MATERIAL_UNIFORM_DEVICE_RANGE",$"必要UBO={bytes} byte、device上限={_deviceLimits.MaxUniformBufferRange} byte");
         var values=new List<DescriptorSetLayoutBinding>{new(0,DescriptorType.UniformBuffer,1,ShaderStageFlags.VertexBit|ShaderStageFlags.FragmentBit)};
         var textures=MaterialShaderAuthoring.TextureResources(program);
-        for(int i=0;i<textures.Length;i++)values.Add(new((uint)MaterialShaderAuthoring.TextureBinding(program,i),DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit));
+        for(int i=0;i<(deviceAbi?textures.Length:4);i++)values.Add(new((uint)MaterialShaderAuthoring.TextureBinding(program,i),DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit));
         if(textures.Any(r=>r.Kind=="textureCube"))values.Add(new(5,DescriptorType.Sampler,1,ShaderStageFlags.FragmentBit));
-        if(MaterialLighting.RequiresLights(program))values.Add(new(6,DescriptorType.StorageBuffer,1,ShaderStageFlags.FragmentBit));
+        if(MaterialLighting.RequiresLights(program))values.Add(new(6,deviceAbi?DescriptorType.StorageBuffer:DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit));
         if(target.HasShadow){values.Add(new(7,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit));for(uint i=0;i<(target.HasCascades?4u:1u);i++)values.Add(new(8+i,DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit));}
-        for(int i=0;i<MaterialShaderAuthoring.FieldResources(program).Length;i++)values.Add(new((uint)MaterialShaderAuthoring.FieldBinding(program,i),DescriptorType.StorageBuffer,1,ShaderStageFlags.FragmentBit));
+        var fragmentFields=MaterialShaderAuthoring.FieldResources(program);
+        var fields=MaterialShaderAuthoring.FieldResources(program,target.Package.Vertex);
+        for(int i=0;i<fields.Length;i++)
+        {
+            string name=fields[i].Name;
+            ShaderStageFlags stages=fragmentFields.Any(r=>r.Name==name)?ShaderStageFlags.FragmentBit:0;
+            if(VertexReadsField(target.Package,name))stages|=ShaderStageFlags.VertexBit;
+            values.Add(new((uint)MaterialShaderAuthoring.FieldBinding(program,i),DescriptorType.StorageBuffer,1,stages));
+        }
         var bindings=values.ToArray();
         fixed(DescriptorSetLayoutBinding* pointer=bindings)
         {
@@ -26,6 +35,8 @@ public sealed unsafe partial class ForwardRenderer
         }
         DescriptorSetLayout* layouts=stackalloc DescriptorSetLayout[3]{_frameLayout,_materialLayout,target.InputLayout};
         var layout=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=3,PSetLayouts=layouts};
+        var sceneRange=SceneReadPushRange;
+        if(target.Package.Vertex.UsesGlslVertexFields)ConfigureSceneReadPushRange(ref layout,&sceneRange);
         Check(CreateBudgetPipelineLayout(_device,in layout,null,out target.Layout),"CreateDeviceMaterialPipelineLayout");Created();
     }
 

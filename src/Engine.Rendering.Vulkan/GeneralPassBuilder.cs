@@ -48,12 +48,15 @@ public readonly record struct RenderBufferExtent(int Width,int Height)
             if(RelativeLevel!=0||Width is <1 or >512||SliceHeight is <1 or >512||LayerRows is <2 or >4
                 ||Height!=SliceHeight*LayerRows||Height>1024)throw new RenderContractException("RENDER_BUFFER_LAYERED_ROWS");
         }
-        else if((Width!=0||Height!=0)&&(Width<1||Height<1||DeviceBudget is null&&(Width>512||Height>512)))throw new RenderContractException("RENDER_BUFFER_EXTENT"); if(DeviceBudget is not null)RenderSceneBudget.BufferBytes(Width,Height,16,DeviceBudget);
+        else if((Width!=0||Height!=0)&&(Width<1||Height<1||DeviceBudget is null&&(Width>512||Height>512)))throw new RenderContractException("RENDER_BUFFER_EXTENT", "Standard fixed buffers allow up to 512 texels per side. Pack values into RGBA channels or use DeviceBudget for larger device-backed extents."); if(DeviceBudget is not null)RenderSceneBudget.BufferBytes(Width,Height,16,DeviceBudget);
     }
 }
 public sealed record RenderBufferInspection(string Id,string Resource,RenderBufferExtent Extent,RenderBufferUsage Usage)
 {public RenderResourceLifetime Lifetime {get;init;}=RenderResourceLifetime.Retained;public RenderBufferFormat Format {get;init;}=RenderBufferFormat.Rgba32Float;}
-internal sealed record RenderStorageBufferDefinition(string Id,string Resource,RenderBufferExtent Extent,RenderBufferUsage Usage,RenderResourceLifetime Lifetime=RenderResourceLifetime.Retained,RenderBufferFormat Format=RenderBufferFormat.Rgba32Float);
+internal sealed record RenderStorageBufferDefinition(string Id,string Resource,RenderBufferExtent Extent,RenderBufferUsage Usage,RenderResourceLifetime Lifetime=RenderResourceLifetime.Retained,RenderBufferFormat Format=RenderBufferFormat.Rgba32Float)
+{
+    internal RenderDataTextureDefinition? DataTexture { get; init; }
+}
 public sealed class RenderStorageBuffer
 {
     internal ColorPipelineBuilder Owner {get;}
@@ -63,6 +66,13 @@ public sealed class RenderStorageBuffer
     public RenderBufferUsage Usage {get;}
     public RenderResourceLifetime Lifetime {get;}
     public RenderBufferFormat Format {get;}
+    internal RenderDataTextureDefinition? DataTexture { get; init; }
+    /// <summary>The NumericHistory owned by a GLSL target that declares a previous-frame sampler.</summary>
+    public RenderHistory? PreviousFrame { get; internal set; }
+    internal string? PreviousFrameSampler { get; set; }
+    internal bool IsDeclaredGlslTarget { get; set; }
+    internal TextureFilter GlslPostFilter { get; set; } = TextureFilter.Nearest;
+    internal TextureAddress GlslPostAddress { get; set; } = TextureAddress.Clamp;
     internal RenderStorageBuffer(ColorPipelineBuilder owner,string id,RenderBufferExtent extent,RenderBufferUsage usage,RenderResourceLifetime lifetime,RenderBufferFormat format)
     {Owner=owner;Id=id;Extent=extent;Usage=usage;Lifetime=lifetime;Format=format;}
 }
@@ -105,18 +115,18 @@ public sealed partial class ColorPipelineBuilder
         extent=extent with{DeviceBudget=ResourceProfile==RenderResourceProfile.DeviceBudget&&(extent.Width>512||extent.Height>512)?deviceBudget:null}; extent.Validate();if(usage==0||(usage&~(RenderBufferUsage.All|RenderBufferUsage.VertexRead))!=0)throw new RenderContractException("RENDER_BUFFER_USAGE");
         if(!Enum.IsDefined(lifetime))throw new RenderContractException("RENDER_RESOURCE_LIFETIME");
         if(!Enum.IsDefined(format))throw new RenderContractException("RENDER_BUFFER_FORMAT");
-        ChargeDeclaration(id); if(buffers.Count>=BufferCapacity)throw new RenderContractException("RENDER_BUFFER_CAPACITY");
+        ChargeDeclaration(id); if(buffers.Count>=BufferCapacity)throw new RenderContractException("RENDER_BUFFER_CAPACITY", PassCapacityHint);
         if(!ValidId(id)||buffers.ContainsKey(id))throw new RenderContractException("RENDER_BUFFER_ID");
         var value=new RenderStorageBuffer(this,id,extent,usage,lifetime,format);buffers.Add(id,value);return value;
     }
     private void OwnBuffer(RenderStorageBuffer buffer,RenderBufferUsage usage)
-    {if(buffer is null||buffer.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");if((buffer.Usage&usage)!=usage)throw new RenderContractException("RENDER_BUFFER_USAGE");}
+    {if(buffer is null||buffer.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");if(buffer.DataTexture is not null&&(usage&(RenderBufferUsage.StorageWrite|RenderBufferUsage.TransferWrite))!=0)throw new RenderContractException("DATA_TEXTURE_CPU_WRITER_REQUIRED");if((buffer.Usage&usage)!=usage)throw new RenderContractException("RENDER_BUFFER_USAGE");}
     private void ReadBuffer(RenderStorageBuffer buffer,RenderBufferUsage usage)
-    {OwnBuffer(buffer,usage);if(!bufferWriters.Contains(buffer.Id))throw new RenderContractException("RENDER_BUFFER_PRODUCER_REQUIRED");}
+    {OwnBuffer(buffer,usage);if(buffer.DataTexture is null&&!bufferWriters.Contains(buffer.Id))throw new RenderContractException("RENDER_BUFFER_PRODUCER_REQUIRED");}
     private void AddBufferPass(string id,string kind,string input,RenderStorageBuffer output,PostShaderPackage? shader,float[] values,Dictionary<string,float[]> uniforms,Dictionary<string,ColorSampleBinding> samples,RenderComputeUpdateMode updateMode=RenderComputeUpdateMode.EveryFrame,ComputePairBindingDefinition? pair=null)
     {
         if(bufferWriters.Contains(output.Id)||pair is {} second&&bufferWriters.Contains(second.SecondResource["user-buffer-".Length..]))throw new RenderContractException("RENDER_BUFFER_WRITER_DUPLICATE");
-        ChargeDeclaration(id,shader is null?0:System.Text.Encoding.UTF8.GetByteCount(shader.Program.CanonicalJson)); if(passes.Count>=PassCapacity)throw new RenderContractException("COLOR_PLAN_CAPACITY");
+        ChargeDeclaration(id,shader is null?0:System.Text.Encoding.UTF8.GetByteCount(shader.Program.CanonicalJson)); if(passes.Count>=PassCapacity)throw new RenderContractException("COLOR_PLAN_CAPACITY", PassCapacityHint);
         if(!ValidId(id)||!ids.Add(id))throw new RenderContractException("COLOR_PLAN_ID");
         passes.Add(new("user-"+id,kind,input,null,output.ResourceId,ShaderSemantic.None,shader,values,uniforms){Samples=samples,UpdateMode=updateMode,ComputePair=pair});bufferWriters.Add(output.Id);
         if(pair is {} paired)bufferWriters.Add(paired.SecondResource["user-buffer-".Length..]);
@@ -146,6 +156,29 @@ public sealed partial class ColorPipelineBuilder
     {
         OwnBuffer(output,RenderBufferUsage.StorageWrite);ArgumentNullException.ThrowIfNull(package);
         if(!Enum.IsDefined(updateMode))throw new RenderContractException("RENDER_COMPUTE_UPDATE_MODE");
+        bool glsl = package.Program.IsGlslPass;
+        if (glsl)
+        {
+            RequireGlslTargetLayout(output);
+            if (output.PreviousFrameSampler is {} name)
+            {
+                if (!package.Program.Resources.Any(r => r.Name == name))
+                    throw new RenderContractException("GLSL_PASS_PREVIOUS_SAMPLER_REQUIRED", "Bind and sample " + name + " in CompilePass.");
+                if (samples?.TryGetValue(name, out var binding) == true)
+                {
+                    if (!ReferenceEquals(binding?.HistoryHandle, output.PreviousFrame))
+                        throw new RenderContractException("GLSL_PASS_PREVIOUS_SAMPLER_OWNED", "The GLSL target owns the previous-frame binding " + name + ".");
+                }
+                else
+                {
+                    var supplied = samples?.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal) ?? new(StringComparer.Ordinal);
+                    supplied.Add(name, ColorSampleBinding.NumericHistory(output.PreviousFrame!));
+                    samples = supplied;
+                }
+            }
+        }
+        else if (output.IsDeclaredGlslTarget)
+            throw new RenderContractException("GLSL_TARGET_PASS_REQUIRED", "Use CompilePass to write a GLSL target.");
         if(updateMode==RenderComputeUpdateMode.WhenInputsChange&&output.Lifetime!=RenderResourceLifetime.Retained)
             throw new RenderContractException("RENDER_COMPUTE_REUSE_RETAINED_REQUIRED");
         bool packed=output.Format!=RenderBufferFormat.Rgba32Float||samples?.Values.Any(s=>s?.BufferProducer?.Format is {} format&&format!=RenderBufferFormat.Rgba32Float)==true;
@@ -156,25 +189,28 @@ public sealed partial class ColorPipelineBuilder
         foreach(var r in package.Program.Resources)
         {
             if(samples is null||!samples.TryGetValue(r.Name,out var s)||s is null||r.Kind!=s.Kind)throw new RenderContractException("COLOR_SAMPLE_KIND");
-            if(s.BufferProducer is {} b){if(pair is not null&&(b.ResourceId==output.ResourceId||b.ResourceId==pair.SecondResource))throw new RenderContractException("RENDER_COMPUTE_PAIR_INPUT_ALIAS");ReadBuffer(b,RenderBufferUsage.StorageRead);}
+            if (glsl && s.Kind != "storageBuffer")
+                throw new RenderContractException("GLSL_PASS_SAMPLE_RESOURCE", "GLSL prepasses require a numerical target, data texture or own previous frame: " + r.Name + ".");
+            if(s.BufferProducer is {} b){if(pair is not null&&(b.ResourceId==output.ResourceId||b.ResourceId==pair.SecondResource))throw new RenderContractException("RENDER_COMPUTE_PAIR_INPUT_ALIAS");if(glsl)OwnBuffer(b,RenderBufferUsage.StorageRead);else ReadBuffer(b,RenderBufferUsage.StorageRead);}
             OwnSurface(s);
             if(s.Producer is {} c)Own(c);if(s.DepthProducer is {} d&&d.Owner!=this||s.HistoryHandle is {} h&&h.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");
             if(r.Semantic!=s.Semantic)throw new RenderContractException("COLOR_SAMPLE_SPACE");bindings.Add(r.Name,s);
         }
         if(updateMode==RenderComputeUpdateMode.WhenInputsChange)
         {
-            if(package.Program.Parameters.Any(p=>p.Kind=="input"&&p.Name!="uv"))throw new RenderContractException("RENDER_COMPUTE_REUSE_FRAME_INPUT");
+            if(package.Program.Parameters.Any(p=>p.Kind=="input"&&p.Name!="uv"&&!(glsl&&ShaderProgram.IsGlslPassDispatchInput(p))))throw new RenderContractException("RENDER_COMPUTE_REUSE_FRAME_INPUT");
             foreach(var binding in bindings)
             {
                 var sample=binding.Value;
                 if(sample.Kind=="texture2D"&&sample.Asset is not null||sample.Kind=="textureCube"&&sample.CubeAsset is not null)continue;
                 if(sample.Kind=="storageBuffer"&&sample.BufferProducer is {} producer&&producer.Lifetime==RenderResourceLifetime.Retained
-                    &&passes.Any(p=>p.Writes(producer.ResourceId)&&p.Kind=="compute"&&p.UpdateMode==RenderComputeUpdateMode.WhenInputsChange))continue;
+                    &&(glsl||producer.DataTexture is not null||passes.Any(p=>p.Writes(producer.ResourceId)&&p.Kind=="compute"&&p.UpdateMode==RenderComputeUpdateMode.WhenInputsChange)))continue;
                 throw new RenderContractException("RENDER_COMPUTE_REUSE_FRAME_RESOURCE: "+binding.Key+"/"+sample.Kind);
             }
         }
-        if(passes.SelectMany(p=>p.Samples.Values).Concat(bindings.Values).Where(s=>s.Asset is not null||s.CubeAsset is not null).Select(s=>s.Resource).Distinct(StringComparer.Ordinal).Count()>14)throw new RenderContractException("COLOR_SAMPLE_CAPACITY");
+        if(passes.SelectMany(p=>p.Samples.Values).Concat(bindings.Values).Where(s=>s.Asset is not null||s.CubeAsset is not null).Select(s=>s.Resource).Distinct(StringComparer.Ordinal).Count()>14)throw new RenderContractException("COLOR_SAMPLE_CAPACITY", SampleCapacityHint);
         AddBufferPass(id,"compute","dummy",output,package,values,owned,bindings,updateMode,pair);
+        if (output.PreviousFrame is {} previous) StoreHistory(previous, output);
     }
     public void Copy(string id,RenderStorageBuffer input,RenderStorageBuffer output)
     {
@@ -182,6 +218,7 @@ public sealed partial class ColorPipelineBuilder
         if(input.ResourceId==output.ResourceId)throw new RenderContractException("RENDER_BUFFER_FEEDBACK");
         if(input.Extent!=output.Extent)throw new RenderContractException("RENDER_BUFFER_COPY_EXTENT");
         if(input.Format!=output.Format)throw new RenderContractException("RENDER_BUFFER_COPY_FORMAT");
+        if (output.IsDeclaredGlslTarget) throw new RenderContractException("GLSL_TARGET_PASS_REQUIRED", "Use CompilePass to write a GLSL target.");
         AddBufferPass(id,"copy",input.ResourceId,output,null,[],new(StringComparer.Ordinal),new(StringComparer.Ordinal));
     }
 }

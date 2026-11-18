@@ -50,7 +50,7 @@ if(-not $binding -or [IO.Path]::GetFullPath((Join-Path $gameRoot $binding.sdkRoo
 if($Development -and $binding.profileId -cne 'browser-surface-v1' -and $manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEVELOPMENT_PROFILE: development builds require browser-surface-v1 or game-skeleton-v1.'}
 $skeletonDev=$Development -and $manifest.templateId -ceq 'game-skeleton-v1'
 if($skeletonDev -and ($ShaderIteration -or $AuthoringDirectory -or $CookedDirectory -or $PreviousCookedDirectory)){throw 'GAME_DEV_RENDER_PLAN_FORMAT: skeleton development modules use AuthorShaders; external render plans require another host.'}
-if($skeletonDev){. (Join-Path $sdk 'game-product.ps1');Assert-SkeletonFixedShaders $gameRoot;Assert-SkeletonFixedHost $gameRoot $sdk;Assert-SkeletonFixedBuildInputs $gameRoot}
+if($skeletonDev){. (Join-Path $sdk 'game-product.ps1');Assert-SkeletonFixedShaders $gameRoot $sdk;Assert-SkeletonFixedHost $gameRoot $sdk;Assert-SkeletonFixedBuildInputs $gameRoot}
 if($Runtime -ceq 'Wasm' -and $binding.profileId -cnotin @('browser-host-v1','browser-scene-v1','browser-surface-v1')){throw 'This template has no WASM profile.'}
 if($Runtime -ceq 'Wasm'){
     . (Join-Path $sdk 'webgpu-environment.ps1')
@@ -111,6 +111,10 @@ try{
         $profile=if($ShaderIteration){'iteration'}else{'standard'}
         & $Dotnet (Join-Path $sdk 'tools/author-shader-cook/Engine.AuthorShaderCook.dll') $gameRoot $sdk $authorCooked $authorWork $profile
         if($LASTEXITCODE -ne 0){throw 'GAME_SHADER_AUTHOR_COOK_FAILED: author module Cook failed; see diagnostics above.'}
+        if((Test-Path -LiteralPath (Join-Path $authorCooked 'target-plan.json')) -and
+            -not ([IO.File]::ReadAllText((Join-Path $gameRoot 'Program.cs')).Contains('targetPlanSha256'))){
+            throw 'SKELETON_TARGET_HOST_REQUIRED: regenerate the skeleton host for target declarations.'
+        }
         if(-not $ShaderIteration){& $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-release-shaders $authorCooked;if($LASTEXITCODE -ne 0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: author shader scan failed.'}}
     }
     $command=if($Runtime -in @('NativeAOT','Wasm')){'publish'}else{'build'}

@@ -58,7 +58,7 @@ function Get-DevScannedFiles {
     }
 }
 function Get-Inputs {
-    Assert-SkeletonFixedShaders $game
+    Assert-SkeletonFixedShaders $game $sdk $template
     Assert-SkeletonFixedHost $game $sdk $template
     Assert-DevSkeletonFixedBuildInputs $game
     $files=@{};foreach($entry in Get-DevScannedFiles){

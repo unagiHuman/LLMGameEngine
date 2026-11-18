@@ -191,6 +191,11 @@ public static class RenderTargetSupport
             diagnostics.Add(RenderingAuthoringDiagnostics.Create(code, message, subject, expected, actual, hint,
                 target: target, connectionPath: [subject], source: source));
         }
+        if (canonical != "windows" && request.Passes.Any(p => p.Program?.IsGlslPass == true))
+        {
+            shaderCompatible = false; executable = false;
+            Diagnostic("GLSL_PASS_TARGET_UNSUPPORTED", "GLSL fullscreen passes require Windows Vulkan.", "target", expected:"windows", actual:canonical);
+        }
         if(canonical!="windows"&&request.Passes.Any(p=>p.Program?.ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb))
         {
             shaderCompatible=false;executable=false;

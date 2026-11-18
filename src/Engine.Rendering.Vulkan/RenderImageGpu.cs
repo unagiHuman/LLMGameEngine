@@ -8,7 +8,7 @@ public sealed unsafe partial class ForwardRenderer
     private readonly Dictionary<string,NativeImage> _authoredImages=new(StringComparer.Ordinal);
     private Pipeline _imagePackingPipeline;
     private string _imagePackingShaderHash="";
-    private RenderGraphCapacity PipelineGraphCapacity=>_pipelinePaths?.ColorPipeline?.ResourceProfile switch{RenderResourceProfile.DeviceBudget=>RenderGraphCapacity.DeviceBudget,RenderResourceProfile.ExtendedGeometry or RenderResourceProfile.ComposedGeometry=>RenderGraphCapacity.ExtendedGeometry,RenderResourceProfile.Extended=>RenderGraphCapacity.Extended,_=>RenderGraphCapacity.Standard};
+    private RenderGraphCapacity PipelineGraphCapacity => RenderResourceLimits.GraphCapacity(_pipelinePaths?.ColorPipeline?.ResourceProfile ?? RenderResourceProfile.Standard);
     private static string ImagePackingResource(string id)=>"image-packing-buffer-"+id;
     private static string ImagePackingPass(string id)=>"image-packing-pass-"+id;
     internal static string ImageFormatName(RenderImageFormat format)=>format switch

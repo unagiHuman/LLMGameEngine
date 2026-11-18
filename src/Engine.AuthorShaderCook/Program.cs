@@ -42,6 +42,7 @@ try
     }
     Save(Path.Combine(output, "material"), material.Material.ExportFiles());
     Save(Path.Combine(output, "post"), post.Color.ExportFiles());
+    string? targetsHash = post.SkeletonTargets is { } targets ? AuthorShaderTargetProduct.Save(output, targets, post.Color) : null;
     string sdkHash = Hash(Path.Combine(sdk, "binary-sdk.json"));
     File.WriteAllText(Path.Combine(work, "AuthorShaderIdentity.g.cs"),
         $"internal static class AuthorShaderIdentity {{ internal static readonly bool Compiled = true; internal const string Material = \"{materialHash}\", Post = \"{postHash}\", Sdk = \"{sdkHash}\"; }}");
@@ -50,6 +51,8 @@ try
     json.WriteStartObject(); json.WriteNumber("schemaVersion", 1); json.WriteString("profile", args[4]);
     json.WriteString("materialSourceSha256", materialHash); json.WriteString("postSourceSha256", postHash);
     json.WriteString("materialKey", material.Material.Manifest.CacheKey); json.WriteString("postKey", post.Color.Manifest.CacheKey);
-    json.WriteString("sdkSha256", sdkHash); json.WriteEndObject();
+    json.WriteString("sdkSha256", sdkHash);
+    if (targetsHash is not null) json.WriteString("targetPlanSha256", targetsHash);
+    json.WriteEndObject();
 }
 catch (Exception error) { Console.Error.WriteLine(error.Message); Environment.ExitCode = 1; }

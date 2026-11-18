@@ -34,11 +34,14 @@ public static class ShaderCompiler
     public static ShaderBuildResult Generate(ShaderProgram program, ShaderTargetProfile? profile = null, string bindingAbi = "engine-shader-function-v1")
         =>GenerateCore(program,profile,bindingAbi,null);
 
+    internal static ShaderBuildResult GenerateMaterialFragment(ShaderProgram fragment,ShaderProgram vertex,string bindingAbi)
+        =>GenerateCore(fragment,null,bindingAbi,null,vertex.UsesGlslVertexFields);
+
     internal static ShaderBuildResult GenerateMaterialVertex(ShaderProgram fragment,ShaderProgram vertex,string bindingAbi)
         =>GenerateCore(vertex,null,bindingAbi,vertex.HasGlslVertex?
             fragment.GlslVaryings.Select(v=>v.Name).ToHashSet(StringComparer.Ordinal):null);
 
-    private static ShaderBuildResult GenerateCore(ShaderProgram program,ShaderTargetProfile? profile,string bindingAbi,HashSet<string>? usedVaryings)
+    private static ShaderBuildResult GenerateCore(ShaderProgram program,ShaderTargetProfile? profile,string bindingAbi,HashSet<string>? usedVaryings,bool linkedVertexFields=false)
     {
         ArgumentNullException.ThrowIfNull(program); profile ??= new();
         try
@@ -96,8 +99,8 @@ public static class ShaderCompiler
             if(surface&&bindingAbi is not(MaterialShaderAuthoring.DeviceBindingAbi or MaterialShaderAuthoring.StraightAlphaSurfaceBindingAbi or MaterialShaderAuthoring.SurfaceBindingAbi or MaterialShaderAuthoring.BoundSurfaceBindingAbi or MaterialShaderAuthoring.ResourceSurfaceBindingAbi or MaterialShaderAuthoring.ShadowSurfaceBindingAbi or MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi or MaterialShaderAuthoring.FieldSurfaceBindingAbi or MaterialShaderAuthoring.MaskedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi))throw ShaderErrors.Fail("SHADER_SURFACE_ABI","Surface output requires the explicit material-surface ABI.");
             if(bindingAbi!=MaterialShaderAuthoring.DeviceBindingAbi&&program.Stage!=ShaderStage.Vertex&&MaterialShaderAuthoring.IsMasked(program)!=(bindingAbi==MaterialShaderAuthoring.MaskedSurfaceBindingAbi))throw ShaderErrors.Fail("SHADER_MASKED_ABI","Masked Surface requires its explicit entry marker and exact ABI.",actual:bindingAbi);
             if(bindingAbi!=MaterialShaderAuthoring.DeviceBindingAbi&&(surface&&MaterialShaderAuthoring.IsPremultiplied(program)!=(bindingAbi is MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi)||surface&&MaterialShaderAuthoring.IsTemporal(program)!=(bindingAbi==MaterialShaderAuthoring.PremultipliedTemporalBindingAbi)))throw ShaderErrors.Fail("SHADER_PREMULTIPLIED_ABI","Premultiplied Surface output requires its explicit entry marker and exact ABI.",actual:bindingAbi);
-            if(bindingAbi!=MaterialShaderAuthoring.DeviceBindingAbi&&(materialFields&&bindingAbi!=MaterialShaderAuthoring.FieldSurfaceBindingAbi&&bindingAbi!=MaterialShaderAuthoring.MaskedSurfaceBindingAbi&&bindingAbi!=MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi&&bindingAbi!=MaterialShaderAuthoring.PremultipliedTemporalBindingAbi||!materialFields&&program.Stage!=ShaderStage.Vertex&&bindingAbi==MaterialShaderAuthoring.FieldSurfaceBindingAbi))throw ShaderErrors.Fail("SHADER_MATERIAL_FIELD_ABI","Material numeric fields require their explicit field Surface ABI.",actual:bindingAbi);
-            string? divideHelper = finalOnly || glslTranslucent ? null : surface ? "_engineSurfaceDivide" : sampled || storageCompute ? "_engineSampleDivide" : viewDivision ? "_engineViewDivide" : null;
+            if(bindingAbi!=MaterialShaderAuthoring.DeviceBindingAbi&&(materialFields&&bindingAbi!=MaterialShaderAuthoring.FieldSurfaceBindingAbi&&bindingAbi!=MaterialShaderAuthoring.MaskedSurfaceBindingAbi&&bindingAbi!=MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi&&bindingAbi!=MaterialShaderAuthoring.PremultipliedTemporalBindingAbi||!materialFields&&program.Stage!=ShaderStage.Vertex&&bindingAbi==MaterialShaderAuthoring.FieldSurfaceBindingAbi&& !linkedVertexFields))throw ShaderErrors.Fail("SHADER_MATERIAL_FIELD_ABI","Material numeric fields require their explicit field Surface ABI.",actual:bindingAbi);
+            string? divideHelper = finalOnly || glslTranslucent || program.UsesGlslVertexFields ? null : surface ? "_engineSurfaceDivide" : sampled || storageCompute ? "_engineSampleDivide" : viewDivision ? "_engineViewDivide" : null;
             if (sampled && bindingAbi != MaterialShaderAuthoring.DeviceBindingAbi && bindingAbi != ShaderGraphBuilder.SampledBindingAbi && bindingAbi != ColorShaderAuthoring.ViewSampledBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceSampledBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceViewSampledBindingAbi && bindingAbi != ColorShaderAuthoring.CoordinateSampledBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceCoordinateBindingAbi && bindingAbi != ColorShaderAuthoring.MotionBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceBufferBindingAbi && bindingAbi != RenderShadowSampling.ColorBindingAbi && bindingAbi != MaterialShaderAuthoring.StraightAlphaSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.BoundSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.ResourceSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.ShadowSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.FieldSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.MaskedSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.PremultipliedTemporalBindingAbi && !storageCompute)
                 throw ShaderErrors.Fail("SHADER_SAMPLE_ABI", "Sampled resources require the explicit sampled-color binding ABI.", expected: ShaderGraphBuilder.SampledBindingAbi, actual: bindingAbi);
             if (profile.Backend != "spirv" || profile.Profile != "spirv_1_3") throw ShaderErrors.Fail("SHADER_TARGET_UNSUPPORTED", "Only Slang SPIR-V 1.3 function generation is implemented.", expected: "spirv/spirv_1_3", actual: profile.Backend + "/" + profile.Profile);
@@ -178,6 +181,8 @@ public static class ShaderCompiler
                 lines.Add(resource.Kind=="sceneLights"?"float3 _engineDirectLighting(float4 color,float metallic,float roughness,float3 normal,float3 position,float3 viewDirection);":$"{ShaderTypes.Slang(resource.Type)} _engineSample_{resource.Name}({(resource.Kind=="textureCube"?"float3 direction":"float2 uv")}, float lod);");
                 ShaderNode? sample = program.NodeData.ToArray().FirstOrDefault(node => node.Operation is ShaderOperation.Sample2D or ShaderOperation.Sample2DWhen && node.Name == resource.Name);
                 map.Add(new(lines.Count, lines.Count, sample?.Id, sample?.Source ?? new("<sampled-resource>", Symbol: resource.Name)));
+                if(program.NodeData.ToArray().Any(n=>n.Operation==ShaderOperation.BufferExtent&&n.Name==resource.Name))
+                    lines.Add($"float2 _engineBufferExtent_{resource.Name}();");
                 var texel=program.NodeData.ToArray().FirstOrDefault(node=>node.Operation==ShaderOperation.SampleBufferTexel&&node.Name==resource.Name);
                 if(texel is not null)
                 {lines.Add($"float4 _engineLoadBufferTexel_{resource.Name}(float2 texel);");map.Add(new(lines.Count,lines.Count,texel.Id,texel.Source));}
@@ -528,6 +533,7 @@ public static class ShaderCompiler
             ShaderOperation.Pow => $"pow({A(0)}, {A(1)})", ShaderOperation.Less => $"({A(0)} < {A(1)})",
             ShaderOperation.Select => $"({A(0)} ? {A(1)} : {A(2)})", ShaderOperation.LinearToSrgb => $"_engineEncodeSrgb({A(0)})",
             ShaderOperation.Native or ShaderOperation.Call => node.Name + "(" + string.Join(",", node.Arguments.Select(id => "_engineN" + id.ToString(CultureInfo.InvariantCulture))) + ")",
+            ShaderOperation.BufferExtent => $"_engineBufferExtent_{node.Name}()",
             ShaderOperation.SampleBufferTexel => $"_engineLoadBufferTexel_{node.Name}({A(0)})",
             ShaderOperation.Sample2D => $"_engineSample_{node.Name}({A(0)}, {A(1)})",
             ShaderOperation.Sample2DWhen => $"_engineN{node.Arguments[3]}",
@@ -549,7 +555,7 @@ public static class ShaderCompiler
 
 internal static class ShaderValidation
 {
-    internal static void Program(ShaderProgram program)
+    internal static void Program(ShaderProgram program,bool vertexFieldEnvelope=false)
     {
         if(program.UsesOutlinedComputeValidation&&program.Stage!=ShaderStage.Compute)throw ShaderErrors.Fail("SHADER_COMPUTE_VALIDATION_STAGE","Outlined Compute validation requires the Compute stage.",actual:program.Stage.ToString());
         if((program.UsesNumericComponents||program.UsesExtendedNumericExpressions||program.UsesFunctionNumericComponents||program.UsesFunctionExtendedNumericExpressions||program.UsesTranscendentalExpressions)&&program.Stage is not(ShaderStage.Compute or ShaderStage.Fragment or ShaderStage.Vertex))throw ShaderErrors.Fail("SHADER_NUMERIC_STAGE","Typed numerical expressions require Compute, Fragment or Vertex.",actual:program.Stage.ToString());
@@ -571,7 +577,10 @@ internal static class ShaderValidation
         var resources = new Dictionary<string, ShaderResourceBinding>(StringComparer.Ordinal);
         var symbols = new HashSet<string>(StringComparer.Ordinal) { program.EntryPoint };
         if (program.Capacity!=ShaderCapacity.DeviceBudget&&program.ResourceData.Length > ShaderGraphBuilder.MaximumResources) throw ShaderErrors.Fail("SHADER_RESOURCE_BOUNDS", "Too many sampled resources.");
-        if (program.ResourceData.Length != 0 && program.Stage != ShaderStage.Compute && !(program.Stage==ShaderStage.Fragment&&program.SurfaceOutputs is not null))
+        bool vertexFields=(program.UsesGlslVertexFields||vertexFieldEnvelope)&&program.Stage==ShaderStage.Vertex;
+        if(vertexFields&&program.Resources.Any(r=>r.Kind!="storageBuffer"||r.Type!=ShaderValueType.Float4||r.Semantic!=ShaderSemantic.None))
+            throw ShaderErrors.Fail("SHADER_GLSL_VERTEX_RESOURCE",ShaderGlslCompiler.VertexResourceHint,source:program.GlslVertexSource);
+        if (program.ResourceData.Length != 0 && !vertexFields && program.Stage != ShaderStage.Compute && !(program.Stage==ShaderStage.Fragment&&program.SurfaceOutputs is not null))
             throw ShaderErrors.Fail("SHADER_SAMPLE_STAGE", "Explicit resource sampling is currently available only for Compute programs.");
         if (MaterialSceneSampling.UsesScene(program) &&
             (!MaterialShaderAuthoring.IsPremultiplied(program) || MaterialShaderAuthoring.IsTemporal(program)))
@@ -602,8 +611,9 @@ internal static class ShaderValidation
         var previous = new List<ShaderNode>(); int parameters = 0;
         foreach (ShaderNode node in program.NodeData)
         {
-            if(node.Operation==ShaderOperation.SampleBufferTexel&&program.Stage!=ShaderStage.Compute)
-                throw ShaderErrors.Fail("SHADER_BUFFER_TEXEL_STAGE","Raw buffer texel loads are available to Color and numerical Compute programs.",node);
+            if((node.Operation==ShaderOperation.BufferExtent||node.Operation==ShaderOperation.SampleBufferTexel)&&program.Stage!=ShaderStage.Compute && !vertexFields
+                &&(program.Stage!=ShaderStage.Fragment||program.SurfaceOutputs is null||!program.UsesBufferExtent))
+                throw ShaderErrors.Fail("SHADER_BUFFER_TEXEL_STAGE","Buffer texel access requires Color, numerical Compute, or a Material field.",node);
             if(node.Operation==ShaderOperation.Sample2DWhen&&program.Stage!=ShaderStage.Compute)
                 throw ShaderErrors.Fail("SHADER_CONDITIONAL_SAMPLE_STAGE","Conditional sampling is available to Color and numerical Compute programs.",node);
             if (node.Id != previous.Count) throw ShaderErrors.Fail("SHADER_NODE_ORDER", "Nodes must use contiguous IDs in dependency order.", node);
@@ -709,7 +719,7 @@ internal static class ShaderValidation
         void Count(int count) => Require(node.Arguments.Length == count && node.Values.Length == 0, "SHADER_OPERATION_SHAPE");
         void Arithmetic(ShaderNode value) => Require(value.Semantic != ShaderSemantic.SrgbColor, "SHADER_COLOR_SPACE");
         void Merge(int left, int right) => Require(node.Semantic == ShaderGraphBuilder.Merge(A(left), A(right)), "SHADER_SEMANTIC_MISMATCH");
-        if (node.Operation is not (ShaderOperation.Input or ShaderOperation.Uniform or ShaderOperation.Native or ShaderOperation.Call or ShaderOperation.Sample2D or ShaderOperation.Sample2DWhen or ShaderOperation.SampleBufferTexel or ShaderOperation.SampleSurfaceIdentity or ShaderOperation.DirectLighting or ShaderOperation.SampleCube or ShaderOperation.ShadowVisibility or ShaderOperation.DirectLightingShadowed or ShaderOperation.PreviousViewProjectedUv or ShaderOperation.PreviousViewProjectedDepth or ShaderOperation.PreviousViewProjectedValid or ShaderOperation.PreviousViewIncidentDirection or ShaderOperation.PreviousViewIncidentValid)) Require(node.Name is null, "SHADER_OPERATION_SHAPE");
+        if (node.Operation is not (ShaderOperation.Input or ShaderOperation.Uniform or ShaderOperation.Native or ShaderOperation.Call or ShaderOperation.Sample2D or ShaderOperation.Sample2DWhen or ShaderOperation.SampleBufferTexel or ShaderOperation.BufferExtent or ShaderOperation.SampleSurfaceIdentity or ShaderOperation.DirectLighting or ShaderOperation.SampleCube or ShaderOperation.ShadowVisibility or ShaderOperation.DirectLightingShadowed or ShaderOperation.PreviousViewProjectedUv or ShaderOperation.PreviousViewProjectedDepth or ShaderOperation.PreviousViewProjectedValid or ShaderOperation.PreviousViewIncidentDirection or ShaderOperation.PreviousViewIncidentValid)) Require(node.Name is null, "SHADER_OPERATION_SHAPE");
         switch (node.Operation)
         {
             case ShaderOperation.Call:
@@ -785,6 +795,11 @@ internal static class ShaderValidation
                 ShaderNativeFunction function = functions[node.Name!];
                 Require(node.Type == function.ReturnType && node.Semantic == function.ReturnSemantic && node.Arguments.Length == function.Parameters.Length, "SHADER_NATIVE_SIGNATURE");
                 for (int i = 0; i < node.Arguments.Length; i++) Require(A(i).Type == function.Parameters[i].Type && A(i).Semantic == function.Parameters[i].Semantic, "SHADER_NATIVE_SIGNATURE"); break;
+            case ShaderOperation.BufferExtent:
+                Count(0);
+                Require(node.Name is not null&&resources is not null&&resources.TryGetValue(node.Name,out var extentResource)
+                    &&extentResource.Kind=="storageBuffer"&&node.Type==ShaderValueType.Float2&&node.Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_RESOURCE");
+                break;
             case ShaderOperation.SampleBufferTexel:
                 Count(1);
                 if(node.Name is null||resources is null||!resources.TryGetValue(node.Name,out var texelResource))

@@ -1,0 +1,115 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Engine.Rendering;
+#if !COAST_DIRECT
+using Engine.Rendering.Live;
+#endif
+using Engine.Rendering.Vulkan;
+
+public sealed class PostModule
+#if !COAST_DIRECT
+    : ISkeletonShaderTargets
+#endif
+{
+    public PostModule(string identity) { }
+
+    public void ConfigureTargets(ColorPipelineBuilder targets, Func<ShaderProgram, PostShaderPackage> cookPass)
+    {
+        const int waveWidth = 128, waveHeight = 64;
+        var initial = new float[waveWidth * waveHeight * 4];
+        for (int y = 0; y < waveHeight; y++)
+        for (int x = 0; x < waveWidth; x++)
+        {
+            int pixel = (y * waveWidth + x) * 4;
+            float phase = 34f * x / (waveWidth - 1) + 11f * y / (waveHeight - 1);
+            initial[pixel] = MathF.Sin(phase);
+            initial[pixel + 1] = MathF.Cos(phase);
+            initial[pixel + 2] = 1f;
+            initial[pixel + 3] = .3f;
+        }
+
+        var waves = targets.DataTexture("waveField", waveWidth, waveHeight, initial, TextureFilter.Nearest);
+        var foam = targets.GlslTarget("foamField", 256, 128, TextureFilter.Linear, previousFrame: "previousFoam");
+        var sky = targets.GlslTarget("skyField", 256, 128, TextureFilter.Linear);
+        // Foam is simulation state. A new sky changes the image but leaves this field intact.
+        targets.HistoryResetScope(foam.PreviousFrame!, RenderHistoryResetScope.PreserveAppearance);
+        var graph = new ShaderGraphBuilder(ShaderCapacity.Standard, ShaderNumericChecks.FinalOutput);
+        var pass = GlslInputs.Pass(graph);
+        pass.BindResource("previousFoam", graph.StorageBuffer("previousFoam"));
+        pass.Bind("phase", graph.Uniform<ShaderFloat>("phase"));
+        pass.Bind("seconds", graph.Uniform<ShaderFloat>("seconds"));
+        var foamPixels = pass.CompilePass("""
+            uniform sampler2D previousFoam;
+            uniform float phase;
+            uniform float seconds;
+            void main() {
+                vec2 p = vUv * 2.0 - 1.0;
+                float radius = length(p * vec2(1.29, 1.39));
+                // Sample upstream. Foam disperses offshore while wet sand retains a longer trail.
+                vec2 upstream = vUv + (p * 0.092 - vec2(0.072, 0.0)) * seconds;
+                vec4 prior = texture(previousFoam, upstream);
+                float shallows = smoothstep(0.78, 0.95, radius) * (1.0 - smoothstep(0.99, 1.10, radius));
+                float pulse = smoothstep(0.12, 0.85, sin(24.0 * radius + 7.0 * p.x - phase));
+                float gaps = 0.55 + 0.45 * sin(26.0 * p.x + 9.0 * p.y + phase);
+                float add = shallows * pulse * gaps * seconds * 5.4;
+                float foam = min(1.0, prior.r * exp(-seconds * 2.3) + add);
+                float wet = min(1.0, prior.g * exp(-seconds * 0.8) + add * 1.7);
+                gl_FragColor = vec4(foam, wet, phase, 1.0);
+            }
+            """, "coast-foam.glsl");
+        targets.Compute("foam", cookPass(graph.Build("coastFoam", foamPixels)), foam,
+            new Dictionary<string, float[]> { ["phase"] = [0f], ["seconds"] = [1f / 64f] },
+            new Dictionary<string, ColorSampleBinding>
+            {
+                ["previousFoam"] = ColorSampleBinding.NumericHistory(foam.PreviousFrame!, TextureFilter.Linear)
+            });
+        targets.HistoryClock("user-foam", "phase");
+        targets.HistoryClock("user-foam", "seconds");
+
+        graph = new ShaderGraphBuilder(ShaderCapacity.Standard, ShaderNumericChecks.FinalOutput);
+        pass = GlslInputs.Pass(graph);
+        pass.Bind("sunDirection", graph.Uniform<ShaderFloat3>("sunDirection"));
+        var skyPixels = pass.CompilePass("""
+            uniform vec3 sunDirection;
+            void main() {
+                float a = (vUv.x - 0.5) * 3.14159265;
+                float e = vUv.y * 1.57079633;
+                vec3 direction = vec3(sin(a) * cos(e), sin(e), cos(a) * cos(e));
+                float light = max(0.0, dot(direction, normalize(sunDirection)));
+                vec3 horizon = vec3(0.35, 0.62, 0.94) + vec3(0.62, 0.14, 0.01) * pow(light, 8.0);
+                vec3 zenith = vec3(0.045, 0.18, 0.58);
+                vec3 sky = mix(horizon, zenith, smoothstep(0.03, 0.47, vUv.y));
+                sky += vec3(2.4, 1.46, 0.64) * pow(light, 240.0);
+                gl_FragColor = vec4(sky, 1.0);
+            }
+            """, "coast-sky.glsl");
+        targets.Compute("sky", cookPass(graph.Build("coastSky", skyPixels)), sky,
+            RenderComputeUpdateMode.WhenInputsChange,
+            new Dictionary<string, float[]> { ["sunDirection"] = [-.47f, .27f, .86f] });
+
+        // All three numerical fields belong to the single linked skeleton material.
+        targets.MaterialField(AuthorShaderComposition.MaterialProgramId, "waveField", waves, TextureFilter.Nearest);
+        targets.MaterialField(AuthorShaderComposition.MaterialProgramId, "foamField", foam, TextureFilter.Linear);
+        targets.MaterialField(AuthorShaderComposition.MaterialProgramId, "skyField", sky, TextureFilter.Linear);
+    }
+
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        var post = GlslInputs.Post(graph);
+        post.BindResource("skyField", graph.StorageBuffer("skyField"));
+        var pixels = post.CompilePost("""
+            uniform sampler2D iChannel0;
+            uniform sampler2D skyField;
+            void mainImage(out vec4 color, in vec2 pixel) {
+                vec3 scene = texture(iChannel0, vUv).rgb;
+                // The example's fixed scene reserves the exact Forward clear color for its backdrop.
+                vec3 sky = texture(skyField, vec2(vUv.x, 0.04 + (1.0 - vUv.y) * 0.18)).rgb;
+                float backdrop = 1.0 - step(0.00001, length(scene - vec3(0.02, 0.025, 0.04)));
+                color = vec4(mix(scene, sky, backdrop), 1.0);
+            }
+            """, "coast-post.glsl");
+        return graph.Build("coastBackground", GlslOutputs.Color(graph, pixels));
+    }
+}

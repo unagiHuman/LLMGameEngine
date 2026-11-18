@@ -29,7 +29,7 @@ internal static class ShaderGlslSyntax
     internal sealed record Unit(Declaration[] Declarations, Function[] Functions);
 
     private static readonly HashSet<string> types = new(StringComparer.Ordinal)
-        { "void", "float", "vec2", "vec3", "vec4", "bool", "int", "mat2", "mat3", "mat4", "sampler2D" };
+        { "void", "float", "vec2", "vec3", "vec4", "bool", "int", "ivec2", "mat2", "mat3", "mat4", "sampler2D" };
     private static readonly HashSet<string> unsupported = new(StringComparer.Ordinal)
         { "while", "do", "struct", "discard", "mat4", "dFdx", "dFdy", "fwidth", "inverse", "transpose", "asin", "acos", "textureGrad", "iFrame", "iMouse" };
     private static bool Unsupported(string text) => unsupported.Contains(text) || text.StartsWith("iChannel", StringComparison.Ordinal)

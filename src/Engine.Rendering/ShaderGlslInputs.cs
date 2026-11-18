@@ -33,6 +33,19 @@ public static class GlslInputs
         compiler.BindResourceDeferred("iChannel0",()=>scene??=graph.ColorBuffer("glslSceneColor"));
         return compiler;
     }
+    /// <summary>Bind fullscreen texel centers, dispatch dimensions and the live glslTime uniform on demand.</summary>
+    public static ShaderGlslCompiler Pass(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat>? time = null)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        var compiler = new ShaderGlslCompiler(graph);
+        compiler.BindDeferred("vUv", () => graph.ReuseInput<ShaderFloat2>("uv", ShaderSemantic.None));
+        compiler.BindDeferred("gl_FragCoord", () => graph.ReuseInput<ShaderFloat4>(ShaderProgram.GlslPassRowCoordinate, ShaderSemantic.None));
+        compiler.BindDeferred("glslResolution", () => graph.ReuseInput<ShaderFloat2>("glslResolution", ShaderSemantic.None));
+        if (time is {} clock) compiler.Bind("glslTime", clock);
+        else compiler.BindDeferred("glslTime", () => graph.Uniform<ShaderFloat>("glslTime"));
+        return compiler;
+    }
+
     /// <summary>Bind surface UV, world normal and caller-supplied time. A data or linear-color texture can be bound explicitly.</summary>
     public static ShaderGlslCompiler Material(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat> time,ShaderSampled2D? colorMap=null)
     {

@@ -71,7 +71,7 @@ public static partial class MaterialShaderAuthoring
     };
     public static MaterialSourceMapEntry[] SourceMap(ShaderProgram fragment,ShaderProgram vertex)
     {
-        Validate(fragment,vertex);var fs=ShaderCompiler.Generate(fragment,bindingAbi:AbiFor(fragment,vertex));var vs=ShaderCompiler.GenerateMaterialVertex(fragment,vertex,AbiFor(fragment,vertex));
+        Validate(fragment,vertex);var fs=ShaderCompiler.GenerateMaterialFragment(fragment,vertex,AbiFor(fragment,vertex));var vs=ShaderCompiler.GenerateMaterialVertex(fragment,vertex,AbiFor(fragment,vertex));
         int offset=fs.GeneratedSource.Count(c=>c=='\n');
         return fs.SourceMap.Select(m=>new MaterialSourceMapEntry(ShaderStage.Fragment,m.GeneratedLineStart,m.GeneratedLineEnd,m.NodeId,m.Source))
             .Concat(vs.SourceMap.Select(m=>new MaterialSourceMapEntry(ShaderStage.Vertex,m.GeneratedLineStart+offset,m.GeneratedLineEnd+offset,m.NodeId,m.Source))).ToArray();
@@ -137,5 +137,10 @@ public static partial class MaterialShaderAuthoring
         return source;
     }
     public static string AbiFor(ShaderProgram fragment,ShaderProgram vertex)
-    {var abi=AbiFor(fragment);return abi==SurfaceBindingAbi&&IsBound(fragment,vertex)?BoundSurfaceBindingAbi:abi;}
+    {
+        var abi=AbiFor(fragment);
+        if(abi!=SurfaceBindingAbi)return abi;
+        if(vertex.UsesGlslVertexFields)return FieldSurfaceBindingAbi;
+        return IsBound(fragment,vertex)?BoundSurfaceBindingAbi:abi;
+    }
 }

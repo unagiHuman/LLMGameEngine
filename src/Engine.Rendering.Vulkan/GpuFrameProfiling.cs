@@ -72,6 +72,18 @@ public sealed unsafe partial class ForwardRenderer
         var passes=new List<ForwardPassTiming>();var timestamps=new List<ForwardGpuTimestamp>();
         ulong mask=_timestampBits==64?ulong.MaxValue:_timestampBits==0?0:(1UL<<(int)_timestampBits)-1;
         ulong* ticks=stackalloc ulong[2];ulong? previousEnd=null;
+        if (_dataTextureUploadQuery is { } upload && _dataTextureUploadRecordMilliseconds is { } recordMilliseconds)
+        {
+            const string id = "data-texture-upload";
+            var result = _vk.GetQueryPoolResults(_device, pool, upload, 2, 16, ticks, 8, QueryResultFlags.Result64Bit);
+            if (result == Result.ErrorDeviceLost) Check(result, "ProfileDataTextureUpload");
+            bool ready = result == Result.Success;
+            double? milliseconds = ready ? ((ticks[1] - ticks[0]) & mask) * _timestampPeriod / 1_000_000.0 : null;
+            previousEnd = ready ? ticks[1] : null;
+            passes.Add(new(id, recordMilliseconds, milliseconds, ready ? null : "GPU timestamp unavailable"));
+            timestamps.Add(new(id, pool.Handle, upload, upload + 1, ready ? ticks[0] : null, previousEnd,
+                _timestampPeriod, _timestampBits, (int)result));
+        }
         for(int i=0;i<graph.Passes.Length;i++)
         {
             string id=graph.Passes[i].Id;if(id is "readback-pass" or "host-pass")continue;

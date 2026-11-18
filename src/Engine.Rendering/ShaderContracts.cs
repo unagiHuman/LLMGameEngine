@@ -72,7 +72,7 @@ public readonly struct ShaderExpr<T> where T : struct
     public static ShaderExpr<T> operator /(ShaderExpr<T> a, ShaderExpr<T> b) => a.Owner.Divide(a, b);
 }
 
-internal enum ShaderOperation { Input, Uniform, Constant, Add, Subtract, Multiply, Divide, Scale, Broadcast, Rgb, Compose, Max, Min, Dot, Lerp, Saturate, Exp, Pow, Less, Select, LinearToSrgb, Native, Sample2D, DirectLighting, SampleCube, ViewWorldPosition, ViewDepth, ViewDistance, ViewValid, ViewProjectedUv, ViewProjectedDepth, ViewProjectedValid, ViewEye, ViewTexelUv, ViewIncidentDirection, ViewTexelSize, SampleSurfaceIdentity, Sample2DWhen, ViewDepthMonotonic, ShadowVisibility, DirectLightingShadowed, SampleBufferTexel, PreviousViewProjectedUv, PreviousViewProjectedDepth, PreviousViewProjectedValid, When, ViewProjectedViewDepth, Components, FoldIndex, FoldAccumulator, FoldRange, PreviousViewIncidentDirection, PreviousViewIncidentValid, NumericConstruct, Abs, Floor, Frac, Equal, Not, And, Or, ViewDepthBounds, Sin, Cos, Sqrt, Log, Atan2, Call }
+internal enum ShaderOperation { Input, Uniform, Constant, Add, Subtract, Multiply, Divide, Scale, Broadcast, Rgb, Compose, Max, Min, Dot, Lerp, Saturate, Exp, Pow, Less, Select, LinearToSrgb, Native, Sample2D, DirectLighting, SampleCube, ViewWorldPosition, ViewDepth, ViewDistance, ViewValid, ViewProjectedUv, ViewProjectedDepth, ViewProjectedValid, ViewEye, ViewTexelUv, ViewIncidentDirection, ViewTexelSize, SampleSurfaceIdentity, Sample2DWhen, ViewDepthMonotonic, ShadowVisibility, DirectLightingShadowed, SampleBufferTexel, PreviousViewProjectedUv, PreviousViewProjectedDepth, PreviousViewProjectedValid, When, ViewProjectedViewDepth, Components, FoldIndex, FoldAccumulator, FoldRange, PreviousViewIncidentDirection, PreviousViewIncidentValid, NumericConstruct, Abs, Floor, Frac, Equal, Not, And, Or, ViewDepthBounds, Sin, Cos, Sqrt, Log, Atan2, Call, BufferExtent }
 internal sealed record ShaderNode(int Id, ShaderOperation Operation, ShaderValueType Type, ShaderSemantic Semantic,
     int[] Arguments, float[] Values, string? Name, ShaderSourceSpan Source);
 public sealed record ShaderNodeInspection(int Id, string Operation, ShaderValueType Type, ShaderSemantic Semantic,
@@ -120,14 +120,23 @@ public sealed class ShaderProgram
     public ShaderCapacity Capacity {get;}
     public long InputBudgetBytes {get;}
     public bool UsesDeviceMaterialAbi {get;}
-    public int IrSchemaVersion => MaterialSceneSampling.UsesScene(this) ? 43 : HasGlslTranslucentMaterial ? 42 : DisplacementBound.HasValue ? 41 : HasMaterialVertexInterface ? 40 : graphFunctions.Length != 0 ? 39 : NumericChecks==ShaderNumericChecks.FinalOutput?38:BudgetSchemaVersion;
+    public int IrSchemaVersion => UsesGlslPassRowCoordinates ? 47 : UsesGlslVertexFields ? 46 : IsGlslPass ? 45 : UsesBufferExtent ? 44 : MaterialSceneSampling.UsesScene(this) ? 43 : HasGlslTranslucentMaterial ? 42 : DisplacementBound.HasValue ? 41 : HasMaterialVertexInterface ? 40 : graphFunctions.Length != 0 ? 39 : NumericChecks==ShaderNumericChecks.FinalOutput?38:BudgetSchemaVersion;
+    public bool IsGlslPass => GlslPassSource is not null;
+    internal ShaderSourceSpan? GlslPassSource { get; }
+    internal const string GlslPassRowCoordinate = "glslPassRowCoord";
+    internal bool UsesGlslPassRowCoordinates => IsGlslPass && nodes.Any(n=>n.Operation==ShaderOperation.Input&&n.Name==GlslPassRowCoordinate);
+    internal bool UsesGlslVertexFields => HasGlslVertex && resources.Length!=0;
+    internal static bool IsGlslPassDispatchInput(ShaderParameter p) => p.Kind == "input" &&
+        p.Semantic == ShaderSemantic.None && (p.Name, p.Type) is
+        ("uv", ShaderValueType.Float2) or ("glslPassFragCoord" or GlslPassRowCoordinate, ShaderValueType.Float4) or ("glslResolution", ShaderValueType.Float2);
     internal int BudgetSchemaVersion => UsesDeviceMaterialAbi?35:Capacity==ShaderCapacity.DeviceBudget?34:ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb?37:SemanticSchemaVersion;
     public ColorOutputEncoding ColorOutputEncoding { get; }
     public ShaderNumericChecks NumericChecks { get; }
     private readonly ShaderDiagnostic[] authoringWarnings;
     /// <summary>Transient authoring notices; they do not alter shader IR or cooked bytes.</summary>
     public ShaderDiagnostic[] AuthoringWarnings => [..authoringWarnings];
-    internal int SemanticSchemaVersion => UsesTranscendentalExpressions?36:RenderViewShader.RequiresDepthBounds(this)?33: UsesExtendedNumericExpressions?32:RenderIdentitySampling.RequiresIdentity(this)?31:RenderPreviousViewShader.RequiresIncidentDirection(this)?30:UsesFoldRanges?29:UsesOutlinedComputeNativeFunctions?28:UsesNumericComponents?27:SurfaceOutputs?.Temporal is not null?26:RenderViewShader.RequiresProjectedViewDepth(this)?25:UsesConditionalRegions || UsesComputeConstantProofs ? 24 : UsesOutlinedComputeValidation?23:RenderShadowSampling.RequiresInterpolated(this)?22:RenderPreviousViewShader.RequiresPreviousView(this)?21:nodes.Any(n=>n.Operation==ShaderOperation.SampleBufferTexel)?20:ComputePairOutputs is not null?19:RenderCubeSampling.IsGeneric(this)?RenderCubeSampling.IrSchemaVersion:RenderShadowSampling.IsGeneric(this)?17:RenderSurfaceSampling.RequiresBuffer(this)?16:resources.Any(r=>r.Kind==RenderShadowSampling.CascadeKind)?15:resources.Any(r=>r.Kind==RenderGBufferSampling.Kind)?14:resources.Any(r=>r.Kind==RenderShadowSampling.Kind)?13:nodes.Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic)?12:nodes.Any(n=>n.Operation==ShaderOperation.SampleSurfaceIdentity)?11:resources.Any(r=>r.Kind==RenderMotionSampling.Kind)?10:nodes.Any(n=>RenderViewShader.IsOperation(n.Operation))?9:resources.Any(r=>r.Kind=="textureCube")?8:SurfaceOutputs?.LightingRadiance is not null ? 7 : resources.Any(r => RenderSurfaceSampling.IsSurfaceResource(r.Kind)) ? 6 : SurfaceOutputs is not null ? (resources.Length>0?5:4) : resources.Length != 0 ? 3 : Stage==ShaderStage.Compute?1:2;
+    internal bool UsesBufferExtent => nodes.Any(n => n.Operation == ShaderOperation.BufferExtent);
+    internal int SemanticSchemaVersion => UsesTranscendentalExpressions?36:RenderViewShader.RequiresDepthBounds(this)?33: UsesExtendedNumericExpressions?32:RenderIdentitySampling.RequiresIdentity(this)?31:RenderPreviousViewShader.RequiresIncidentDirection(this)?30:UsesFoldRanges?29:UsesOutlinedComputeNativeFunctions?28:UsesNumericComponents?27:SurfaceOutputs?.Temporal is not null?26:RenderViewShader.RequiresProjectedViewDepth(this)?25:UsesConditionalRegions || UsesComputeConstantProofs ? 24 : UsesOutlinedComputeValidation?23:RenderShadowSampling.RequiresInterpolated(this)?22:RenderPreviousViewShader.RequiresPreviousView(this)?21:Stage==ShaderStage.Compute&&nodes.Any(n=>n.Operation==ShaderOperation.SampleBufferTexel)?20:ComputePairOutputs is not null?19:RenderCubeSampling.IsGeneric(this)?RenderCubeSampling.IrSchemaVersion:RenderShadowSampling.IsGeneric(this)?17:RenderSurfaceSampling.RequiresBuffer(this)?16:resources.Any(r=>r.Kind==RenderShadowSampling.CascadeKind)?15:resources.Any(r=>r.Kind==RenderGBufferSampling.Kind)?14:resources.Any(r=>r.Kind==RenderShadowSampling.Kind)?13:nodes.Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic)?12:nodes.Any(n=>n.Operation==ShaderOperation.SampleSurfaceIdentity)?11:resources.Any(r=>r.Kind==RenderMotionSampling.Kind)?10:nodes.Any(n=>RenderViewShader.IsOperation(n.Operation))?9:resources.Any(r=>r.Kind=="textureCube")?8:SurfaceOutputs?.LightingRadiance is not null ? 7 : resources.Any(r => RenderSurfaceSampling.IsSurfaceResource(r.Kind)) ? 6 : SurfaceOutputs is not null ? (resources.Length>0?5:4) : resources.Length != 0 ? 3 : Stage==ShaderStage.Compute?1:2;
     /// <summary>Explicit compiler policy: built-in Compute finite/exponential checks, guarded division and
     /// raw-buffer reads remain function calls on the verified target. Authored Native functions are unaffected.</summary>
     public bool UsesOutlinedComputeValidation { get; }
@@ -195,7 +204,7 @@ public sealed class ShaderProgram
         ShaderResourceBinding[]? resources = null,ShaderSurfaceOutputs? surfaceOutputs=null,ShaderComputePairOutputs? computePairOutputs=null,
         bool usesOutlinedComputeValidation=false, bool usesComputeConstantProofs=false,string[]? outlinedComputeNativeFunctions=null,
         ShaderComponentDeclaration[]? componentDeclarations=null,ShaderCapacity capacity=ShaderCapacity.Standard,long inputBudgetBytes=2097152,bool usesDeviceMaterialAbi=false,ColorOutputEncoding colorOutputEncoding=ColorOutputEncoding.SceneLinear,ShaderDiagnostic[]? authoringWarnings=null,ShaderNumericChecks numericChecks=ShaderNumericChecks.PerNode,ShaderGraphFunction[]? graphFunctions=null,int? vertexNormalNodeId=null,
-        ShaderSourceSpan? glslVertexSource=null,ShaderGlslVarying[]? glslVaryings=null,bool marksVertexUniforms=false,float? displacementBound=null,ShaderSourceSpan? glslTranslucentSource=null)
+        ShaderSourceSpan? glslVertexSource=null,ShaderGlslVarying[]? glslVaryings=null,bool marksVertexUniforms=false,float? displacementBound=null,ShaderSourceSpan? glslTranslucentSource=null,ShaderSourceSpan? glslPassSource=null)
     {
         if(glslTranslucentSource is not null&&(stage!=ShaderStage.Fragment||surfaceOutputs is null||surfaceOutputs.Temporal is not null||
             !MaterialShaderAuthoring.IsPremultipliedEntry(entry)||MaterialShaderAuthoring.IsTemporalEntry(entry)))
@@ -249,6 +258,10 @@ public sealed class ShaderProgram
         this.resources = resources is null ? [] : resources.OrderBy(resource => resource.Name, StringComparer.Ordinal).ToArray();
         parameters = this.nodes.Where(node => node.Operation is ShaderOperation.Input or ShaderOperation.Uniform)
             .Select(node => new ShaderParameter(node.Name!, node.Type, node.Semantic, node.Operation == ShaderOperation.Input ? "input" : "uniform")).ToArray();
+        GlslPassSource = glslPassSource;
+        if (IsGlslPass && (Stage != ShaderStage.Compute || OutputSemantic != ShaderSemantic.None ||
+            SurfaceOutputs is not null || ComputePairOutputs is not null || ColorOutputEncoding != ColorOutputEncoding.SceneLinear))
+            throw new RenderContractException("SHADER_GLSL_PASS_OUTPUT", "Build a single raw RGBA Compute result from CompilePass.");
         CanonicalJson = ShaderJson.Write(this); if(capacity==ShaderCapacity.DeviceBudget)RenderDeclarationBudget.Check(System.Text.Encoding.UTF8.GetByteCount(CanonicalJson),inputBudgetBytes); IrSha256 = ShaderTypes.Hash(CanonicalJson);
     }
     public static ShaderProgram ParseJson(string json) => ShaderJson.Read(json);
@@ -258,13 +271,19 @@ public sealed class ShaderProgram
         => Capacity == ShaderCapacity.DeviceBudget ? this : new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage,
             resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs,
             outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null,
-            ShaderCapacity.DeviceBudget, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource);
+            ShaderCapacity.DeviceBudget, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource);
     internal ShaderProgram WithColorOutputEncoding(ColorOutputEncoding encoding)
         => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs,
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions,
-            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, encoding, AuthoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource);
+            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, encoding, AuthoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource);
     internal ShaderProgram WithNumericChecks(ShaderNumericChecks checks)
-        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, checks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource);
+        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, checks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource);
+    internal ShaderProgram WithGlslPass(ShaderNode[] restoredNodes, ShaderSourceSpan origin)
+        => new(EntryPoint, OutputNodeId, restoredNodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs,
+            UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, null, Capacity,
+            InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, AuthoringWarnings, NumericChecks, graphFunctions,
+            VertexNormalNodeId, GlslVertexSource, glslVaryings, MarksVertexUniforms, DisplacementBound, GlslTranslucentSource, origin);
+
     internal ShaderProgram WithGlslTranslucentMaterial(ShaderNode[] restoredNodes,ShaderSourceSpan origin,ShaderNumericChecks checks)
         =>new(EntryPoint,OutputNodeId,restoredNodes,nativeFunctions,Stage,resources,SurfaceOutputs,ComputePairOutputs,
             UsesOutlinedComputeValidation,UsesComputeConstantProofs,outlinedComputeNativeFunctions,null,Capacity,

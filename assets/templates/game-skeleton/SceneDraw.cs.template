@@ -3,6 +3,7 @@ using System.Text.Json;
 using Engine.Assets;
 using Engine.Core.Numerics.Prototypes;
 using Engine.Rendering;
+using Engine.Rendering.Vulkan;
 
 public sealed class HudLines
 {
@@ -21,6 +22,41 @@ public sealed class JsonFields(Utf8JsonWriter writer)
 }
 public sealed class SceneDraw
 {
+    internal AuthorShaderComposition? ShaderComposition { get; set; }
+    internal Action<RenderContractException>? ShaderRejection { get; set; }
+
+    /// <summary>Submit a complete RGBA32F data texture replacement. The values are copied before this call returns.</summary>
+    public void SetDataTexture(string id, ReadOnlySpan<float> values)
+    {
+        try
+        {
+            if (ShaderComposition is null) throw new RenderContractException("DATA_TEXTURE_ID", $"No CPU data texture named '{id}'. Declare it in PostModule.");
+            ShaderComposition.QueueDataTexture(id, values);
+        }
+        catch (RenderContractException error) { ShaderRejection?.Invoke(error); }
+    }
+
+    public void SetShaderValue(string pass, string name, float value) => SetValue(pass, name, ShaderValueType.Float, new(value, 0, 0, 0));
+    public void SetShaderValue(string pass, string name, Vector2 value) => SetValue(pass, name, ShaderValueType.Float2, new(value, 0, 0));
+    public void SetShaderValue(string pass, string name, Vector3 value) => SetValue(pass, name, ShaderValueType.Float3, new(value, 0));
+    public void SetShaderValue(string pass, string name, Vector4 value) => SetValue(pass, name, ShaderValueType.Float4, value);
+    public void SetShaderValue(string pass, string name, bool value) => SetValue(pass, name, ShaderValueType.Bool, new(value ? 1 : 0, 0, 0, 0));
+    public void SetMaterialShaderValue(string name, float value) => SetValue(null, name, ShaderValueType.Float, new(value, 0, 0, 0));
+    public void SetMaterialShaderValue(string name, Vector2 value) => SetValue(null, name, ShaderValueType.Float2, new(value, 0, 0));
+    public void SetMaterialShaderValue(string name, Vector3 value) => SetValue(null, name, ShaderValueType.Float3, new(value, 0));
+    public void SetMaterialShaderValue(string name, Vector4 value) => SetValue(null, name, ShaderValueType.Float4, value);
+    public void SetMaterialShaderValue(string name, bool value) => SetValue(null, name, ShaderValueType.Bool, new(value ? 1 : 0, 0, 0, 0));
+
+    private void SetValue(string? pass, string name, ShaderValueType type, Vector4 value)
+    {
+        try
+        {
+            if (ShaderComposition is null) throw new RenderContractException("SKELETON_SHADER_VALUE_NAME", $"No author module declares uniform '{name}'.");
+            ShaderComposition.QueueShaderValue(pass, name, type, value);
+        }
+        catch (RenderContractException error) { ShaderRejection?.Invoke(error); }
+    }
+
     public RenderSceneBuilder Builder { get; } = new();
     public string CaptureView { get; set; } = "";
     public ForwardCamera Camera { get; set; } = ForwardCamera.Create(new(6,5,9), Vector3.Zero, new(-4,8,6), Vector3.Zero) with { Ambient = .45f };

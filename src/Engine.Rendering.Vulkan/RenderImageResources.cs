@@ -14,6 +14,13 @@ internal static class RenderResourceLimits
     internal static int Combined(RenderResourceProfile profile)=>profile switch{RenderResourceProfile.Standard=>17,RenderResourceProfile.Extended=>32,RenderResourceProfile.ExtendedGeometry=>40,RenderResourceProfile.ComposedGeometry=>64,RenderResourceProfile.DeviceBudget=>int.MaxValue,_=>throw new RenderContractException("RENDER_RESOURCE_PROFILE")};
     // Explicit geometry graphs have a separate finite metadata capacity. All
     // profiles still undergo complete pre-draw graph and owned-byte validation.
+    internal static RenderGraphCapacity GraphCapacity(RenderResourceProfile profile) => profile switch
+    {
+        RenderResourceProfile.DeviceBudget => RenderGraphCapacity.DeviceBudget,
+        RenderResourceProfile.ExtendedGeometry or RenderResourceProfile.ComposedGeometry => RenderGraphCapacity.ExtendedGeometry,
+        RenderResourceProfile.Extended => RenderGraphCapacity.Extended,
+        _ => RenderGraphCapacity.Standard
+    };
     internal static int GraphResources(RenderResourceProfile profile)=>profile switch{RenderResourceProfile.Standard=>64,RenderResourceProfile.Extended=>96,RenderResourceProfile.ExtendedGeometry or RenderResourceProfile.ComposedGeometry=>128,RenderResourceProfile.DeviceBudget=>int.MaxValue,_=>throw new RenderContractException("RENDER_RESOURCE_PROFILE")};
     // The opt-in geometry profile checks authored resources here. Source raster,
     // lighting, attachment aliases and diagnostic resources are counted by the

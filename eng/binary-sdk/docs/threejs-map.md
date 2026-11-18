@@ -5,12 +5,12 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | Three.js | Engine entry | Difference | Example |
 | --- | --- | --- | --- |
 | **Material** | | | |
-| `MeshStandardMaterial.color / roughness / metalness` | `RenderSceneBuilder.CreateOpaqueMaterial` | 色は linear RGBA。metallic と roughness は明示値、既定は 0 と 0.5。 | [C#](#example-1) |
+| `MeshStandardMaterial.color / roughness / metalness` | `RenderSceneBuilder.CreateOpaqueMaterial` | linear RGBA。metallic/roughness 既定 0/.5。 | [C#](#example-1) |
 | `MeshPhysicalMaterial` | `RenderSceneBuilder.CreateOpaqueMaterial` | 金属度・粗さのみ。拡張材質は未対応。 | [C#](#example-2) |
-| `MeshStandardMaterial.emissive` | `ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface` | 発光を線形 RGB の型付き surface 入力として宣言する。 | [C#](#example-3) |
+| `MeshStandardMaterial.emissive` | `ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface` | surface.Emission に linear RGB。 | [C#](#example-3) |
 | `MeshStandardMaterial.map` | `RenderSceneBuilder.CreateTexture / SetMaterialTexture` | base texture は sRGB と所有 handle を明示する。 | [C#](#example-4) |
 | `MeshStandardMaterial.normalMap` | `MaterialNormalMapping.Decode / ToWorld` | Data texture を world normal に変換。接線 Y は正。 | [C#](#example-5) |
-| `transparent / opacity` | `RenderSceneBuilder.AddTransparentMaterial / GlslOutputs.TranslucentMaterial` | straight alpha は明示選択。GLSL は straight の gl_FragColor を作者順で Forward premultiplied 合成。自動ソート・depth 書込みなし。 | [C#](#example-6) |
+| `transparent / opacity` | `RenderSceneBuilder.AddTransparentMaterial / GlslOutputs.TranslucentMaterial` | GLSL は straight RGBA→premultiplied、作者順。深度書込なし。 | [C#](#example-6) |
 | `side` | `RenderSceneBuilder` | glTF の side 情報は保持。描画側の材質別切替は未対応。 | [C#](#example-7) |
 | `MeshBasicMaterial` | `ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface` | 反射ゼロの base と線形 emission で unlit を近似。 | [C#](#example-8) |
 | **Light and shadow** | | | |
@@ -18,29 +18,29 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `AmbientLight / HemisphereLight` | `ForwardCamera.Ambient` | scalar ambient の近似。空・地面の二色は未対応。 | [C#](#example-10) |
 | `PointLight` | `RenderLight.Point` | 線形色、radiant intensity、明示 range。対応は pipeline による。 | [C#](#example-11) |
 | `SpotLight` | `RenderLight.Spot` | 方向と内外角（radians）。対応は pipeline による。 | [C#](#example-12) |
-| `castShadow / receiveShadow` | `RenderSceneBuilder.SetCastShadow` | caster は instance 単位。receiveShadow の同名 per-object switch は無い。 | [C#](#example-13) |
+| `castShadow / receiveShadow` | `RenderSceneBuilder.SetCastShadow` | instance の cast を指定。receiveShadow 切替なし。 | [C#](#example-13) |
 | `shadow.mapSize` | `RenderDirectionalShadow.Size` | 方向光 shadow は正方形 size。光と projection の方向を一致させる。 | [C#](#example-14) |
 | **Camera** | | | |
-| `PerspectiveCamera.fov / near / far / aspect / lookAt` | `ForwardCamera.Create / ViewProjection` | Create で lookAt。ViewProjection に fov（rad）等を指定し Vulkan 用に Y 反転。 | [C#](#example-15) |
+| `PerspectiveCamera.fov / near / far / aspect / lookAt` | `ForwardCamera.Create / ViewProjection` | fov は rad。Vulkan 用に M22 を反転。 | [C#](#example-15) |
 | `OrbitControls` | `CameraRigController / CameraRigMode.Orbit` | rig と input binding が操作と既定値を決める。 | [C#](#example-16) |
 | **Geometry and mesh** | | | |
 | `BoxGeometry` | `PrimitiveFactory.Box` | 幅・高さ・奥行きは full size、固定小数点。 | [C#](#example-17) |
 | `SphereGeometry` | `PrimitiveFactory.Sphere` | 半径は固定小数点、segments=32 / rings=16 が既定。 | [C#](#example-18) |
 | `PlaneGeometry` | `PrimitiveFactory.Plane` | 幅と奥行き、固定小数点。 | [C#](#example-19) |
 | `BufferGeometry.attribute` | `ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv` | 頂点は Position・Normal・Uv 固定、index は uint。 | [C#](#example-20) |
-| `InstancedMesh` | `RenderSceneBuilder.CreateInstance` | instance の geometry と material を共有し objectId を各々指定する。 | [C#](#example-21) |
+| `InstancedMesh` | `RenderSceneBuilder.CreateInstance` | geometry・material を共有し objectId を分ける。 | [C#](#example-21) |
 | **Post-processing** | | | |
-| `EffectComposer / RenderPass / ShaderPass` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color` | mainImage → Color Graph。既定 SceneLinear。符号化済み最終色は DisplaySrgb。速度は FinalOutput を選択。中間 NaN は PerNode。 | [C#](#example-22) |
+| `EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ColorPipelineBuilder.GlslTarget / ShaderGlslCompiler.CompilePass` | mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。HalfFloatType→RGBA32F のみ、mip 無し（ぼかしは別 bake）。ping-pong は毎 frame 1 回、時間差は uniform。gl_FragCoord は pass 左上・post 左下。FinalOutput/PerNode。 | [C#](#example-22) |
 | `UnrealBloomPass` | `RenderPipelineSettings.Bloom` | 既定は Bloom=false、threshold=1、intensity=0.2。 | [C#](#example-23) |
-| `OutputPass` | `RenderAuthoringComposer.SetToneMap` | 線形色は tone と sRGB、None は clamp と sRGB。DisplaySrgb はそのまま。 | [C#](#example-24) |
+| `OutputPass` | `RenderAuthoringComposer.SetToneMap` | 線形色は tone→sRGB、None は clamp→sRGB。DisplaySrgb は直通。 | [C#](#example-24) |
 | **Tone and color** | | | |
 | `toneMapping ACES / Reinhard / NoToneMapping` | `ToneMapOperator` | 既定は Reinhard。None は線形色を clamp して sRGB に符号化。転送曲線は独立。 | [C#](#example-25) |
 | `toneMappingExposure` | `RenderPipelineSettings.Exposure` | 既定 1。SetToneMap の露出は別指定。None も露出後に clamp。 | [C#](#example-26) |
-| `outputColorSpace / SRGBColorSpace` | `ColorOutputEncoding / ToneMapOperator.None` | SceneLinear は tone と sRGB。符号化済みの最終 Color は DisplaySrgb。LinearToSrgb は出力契約を維持。 | [C#](#example-27) |
+| `outputColorSpace / SRGBColorSpace` | `ColorOutputEncoding / ToneMapOperator.None` | SceneLinear は tone→sRGB。符号化済み Color は DisplaySrgb。 | [C#](#example-27) |
 | **Shader** | | | |
-| `ShaderMaterial / RawShaderMaterial vertexShader / uniform / varying` | `ShaderGlslCompiler.CompileVertex / ShaderGraphBuilder.BuildVertex / ShaderGlslCompiler.CompileMaterial` | Forward opaque。smooth varying は CompileMaterial で vertex とリンクする。位置は transformed または gl_Position = projectionMatrix * modelViewMatrix * vec4(<vec3>, 1.0);。displacementBound はローカル変位の上限。 | [C#](#example-28) |
+| `ShaderMaterial / RawShaderMaterial vertexShader / uniform / varying` | `ShaderGlslCompiler.CompileVertex / ShaderGraphBuilder.BuildVertex / ShaderGlslCompiler.CompileMaterial` | Forward、smooth varying、displacementBound はローカル変位上限。vertex は DataTexture/target。texelFetch は端へ clamp、LOD 0。material は 4 field、RGBA に詰める。 | [C#](#example-28) |
 | `onBeforeCompile` | `ShaderExpressionCompiler` | 候補 graph を構築し、失敗時は旧版を保持。文字列 hook は未対応。 | [C#](#example-29) |
-| `clock.getElapsedTime()` | `ShaderGraphBuilder.Uniform` | 経過秒をゲームから明示供給する。型付き uniform 宣言だけでは値は更新されない。 | [C#](#example-30) |
+| `clock.getElapsedTime()` | `ShaderGraphBuilder.Uniform` | 経過秒はゲームから uniform へ。 | [C#](#example-30) |
 | `renderer size` | `RenderPipelineSettings.OutputWidth / OutputHeight` | render 解像度と output 解像度は別々。既定は各 256。 | [C#](#example-31) |
 | **Time and loop** | | | |
 | `requestAnimationFrame / renderer.setAnimationLoop / Clock` | `GameHost.Advance / Tick` | 初期化済み host が時刻・入力・fixed step を管理。 | [C#](#example-32) |
@@ -49,7 +49,9 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Fog / FogExp2` | `VolumeFogAuthoring.Build` | volume medium と距離を指定。実行例 examples/outdoor-sky-fog。 | [C#](#example-34) |
 | **Water** | | | |
 | `Water / Water2` | `WaterSurfaceAuthoring` | 反射水面は [coastal-water](../examples/coastal-water/README.md)、水際は [coastal-shoreline](../examples/coastal-shoreline/README.md)。 | [C#](#example-35) |
-| `depthTexture / transmission` | `ShaderGlslCompiler.CompileTranslucentMaterial / GlslOutputs.TranslucentMaterial` | opaqueColor と opaqueViewDepth に入るのは不透明物だけ。vScreenUv は画素 UV、vViewDepth は線形深度。UV をずらすと手前の物を拾う場合がある。[水面の例](../examples/glsl-translucent-water/README.md)。 | [C#](#example-36) |
+| `depthTexture / transmission` | `ShaderGlslCompiler.CompileTranslucentMaterial / GlslOutputs.TranslucentMaterial` | 不透明色 opaqueColor、線形深度 opaqueViewDepth。vScreenUv は画素 UV、vViewDepth は線形深度。UV ずれは手前も拾う。[例](../examples/glsl-translucent-water/README.md)。 | [C#](#example-36) |
+| **Shader** | | | |
+| `DataTexture` | `ColorPipelineBuilder.DataTexture / ForwardRenderer.ReplaceDataTexture` | RGBA32F、mip 無し。製品の Describe から SetDataTexture、直接なら ReplaceDataTexture で全体更新。[例](../examples/glsl-targets-coast/README.md)。 | [C#](#example-37) |
 
 ## Example 1
 
@@ -57,9 +59,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 
 ```csharp
 using Engine.Rendering;
-using System.Numerics;
-var scene = new RenderSceneBuilder();
-var material = scene.CreateOpaqueMaterial("material", new Vector4(0.4f, 0.2f, 0.1f, 1), metallic: 0.2f, roughness: 0.5f);
+new RenderSceneBuilder().CreateOpaqueMaterial("mat", new(.4f,.2f,.1f,1), metallic: .2f, roughness: .5f);
 ```
 
 ## Example 2
@@ -68,8 +68,7 @@ var material = scene.CreateOpaqueMaterial("material", new Vector4(0.4f, 0.2f, 0.
 
 ```csharp
 using Engine.Rendering;
-var scene = new RenderSceneBuilder();
-scene.CreateOpaqueMaterial("material", new(.4f, .2f, .1f, 1), metallic: .2f, roughness: .5f);
+new RenderSceneBuilder().CreateOpaqueMaterial("mat", new(.4f,.2f,.1f,1), metallic: .2f, roughness: .5f);
 ```
 
 ## Example 3
@@ -79,9 +78,9 @@ scene.CreateOpaqueMaterial("material", new(.4f, .2f, .1f, 1), metallic: .2f, rou
 ```csharp
 using Engine.Rendering;
 using System.Numerics;
-var graph = new ShaderGraphBuilder();
-var surface = new ShaderMaterialSurface(graph.Constant(Vector4.One, ShaderSemantic.LinearColor), graph.Constant(0f), graph.Constant(0.5f), graph.Constant(new Vector3(0.4f, 0.1f, 0f), ShaderSemantic.LinearColor), graph.Constant(Vector3.UnitY, ShaderSemantic.WorldNormal));
-var program = graph.BuildSurface("surface", surface);
+var b = new RenderShaderBuilder(RenderShaderKind.Material);
+var s = b.MaterialSurface() with { Emission = b.Graph.Constant(new Vector3(.4f,.1f,0), ShaderSemantic.LinearColor) };
+var program = b.BuildSurface("emissive", s);
 ```
 
 ## Example 4
@@ -90,11 +89,9 @@ var program = graph.BuildSurface("surface", surface);
 
 ```csharp
 using Engine.Rendering;
-using System.Numerics;
 var scene = new RenderSceneBuilder();
-var texture = scene.CreateTexture("white", new Texture2DAsset(1, 1, new byte[] { 255, 255, 255, 255 }, TextureColorSpace.Srgb));
-var material = scene.CreateOpaqueMaterial("material", Vector4.One);
-scene.SetMaterialTexture(material, texture);
+var tex = scene.CreateTexture("white", new(1,1,[255,255,255,255],TextureColorSpace.Srgb));
+scene.SetMaterialTexture(scene.CreateOpaqueMaterial("mat", System.Numerics.Vector4.One), tex);
 ```
 
 ## Example 5
@@ -115,8 +112,7 @@ var world = MaterialNormalMapping.ToWorld(g, MaterialNormalMapping.Decode(g, n, 
 
 ```csharp
 using Engine.Rendering;
-var scene = new RenderSceneBuilder();
-scene.AddTransparentMaterial("glass", new(.4f, .6f, .8f, .5f));
+new RenderSceneBuilder().AddTransparentMaterial("glass", new(.4f,.6f,.8f,.5f));
 ```
 
 ## Example 7
@@ -134,9 +130,9 @@ scene.AddTransparentMaterial("glass", new(.4f, .6f, .8f, .5f));
 ```csharp
 using Engine.Rendering;
 using System.Numerics;
-var graph = new ShaderGraphBuilder();
-var surface = new ShaderMaterialSurface(graph.Constant(new Vector4(0, 0, 0, 1), ShaderSemantic.LinearColor), graph.Constant(0f), graph.Constant(0.5f), graph.Constant(new Vector3(0.4f, 0.1f, 0f), ShaderSemantic.LinearColor), graph.Constant(Vector3.UnitY, ShaderSemantic.WorldNormal));
-var program = graph.BuildSurface("surface", surface);
+var g = new ShaderGraphBuilder();
+var rgba = g.Constant(new Vector4(.4f,.1f,0,1));
+var program = g.BuildSurface("unlit", GlslOutputs.Material(g, rgba));
 ```
 
 ## Example 9
@@ -155,9 +151,7 @@ var light = RenderLight.Directional("sun", Vector3.UnitY, Vector3.One, 2f, true)
 
 ```csharp
 using Engine.Rendering;
-using System.Numerics;
-var camera = ForwardCamera.Create(new Vector3(6, 5, 9), Vector3.Zero, new Vector3(-4, 8, 6), Vector3.Zero);
-camera = camera with { Ambient = 0.4f };
+var camera = ForwardCamera.Create(new(6,5,9), new(), new(-4,8,6), new()) with { Ambient = .4f };
 ```
 
 ## Example 11
@@ -188,9 +182,8 @@ var light = RenderLight.Spot("spot", new Vector3(0, 2, 0), -Vector3.UnitY, Vecto
 using Engine.Rendering;
 using System.Numerics;
 var s = new RenderSceneBuilder();
-var g = s.CreateGeometry(ForwardGeometry.Cube());
-var m = s.CreateOpaqueMaterial("mat", Vector4.One);
-var i = s.CreateInstance("cube", g, m, Matrix4x4.Identity, 1);
+var box = s.CreateGeometry(ForwardGeometry.Cube());
+var i = s.CreateInstance("box", box, s.CreateOpaqueMaterial("mat", Vector4.One), Matrix4x4.Identity, 1);
 s.SetCastShadow(i, false);
 ```
 
@@ -201,7 +194,7 @@ s.SetCastShadow(i, false);
 ```csharp
 using Engine.Rendering;
 using System.Numerics;
-var camera = ForwardCamera.Create(new Vector3(6, 5, 9), Vector3.Zero, new Vector3(5, 9, 4), Vector3.Zero);
+var camera = ForwardCamera.Create(new(6,5,9), new(), new(5,9,4), new());
 var light = RenderLight.Directional("sun", camera.DirectionToLight, Vector3.One, 1f, true);
 var shadow = new RenderDirectionalShadow("shadow", "scene", light, camera.LightViewProjection, 1024);
 ```
@@ -213,12 +206,10 @@ var shadow = new RenderDirectionalShadow("shadow", "scene", light, camera.LightV
 ```csharp
 using Engine.Rendering;
 using System.Numerics;
-var eye = new Vector3(6, 5, 9);
-var target = Vector3.Zero;
-var camera = ForwardCamera.Create(eye, target, new(-4, 8, 6), target);
-var p = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 4, 16f / 9f, .1f, 100f);
+var eye = new Vector3(6,5,9);
+var p = Matrix4x4.CreatePerspectiveFieldOfView(.78f,16f/9,.1f,100f);
 p.M22 = -p.M22;
-camera = camera with { ViewProjection = Matrix4x4.CreateLookAt(eye, target, Vector3.UnitY) * p };
+var camera = ForwardCamera.Create(eye,new(),new(-4,8,6),new()) with { ViewProjection = Matrix4x4.CreateLookAt(eye,new(),Vector3.UnitY) * p };
 ```
 
 ## Example 16
@@ -228,8 +219,7 @@ camera = camera with { ViewProjection = Matrix4x4.CreateLookAt(eye, target, Vect
 ```csharp
 using Engine.Gameplay.Scene;
 var rig = new CameraRigController();
-var mode = CameraRigMode.Orbit;
-_ = mode;
+_ = CameraRigMode.Orbit;
 ```
 
 ## Example 17
@@ -268,10 +258,9 @@ var geometry = PrimitiveFactory.Plane("plane", Fix64.One, Fix64.One);
 
 ```csharp
 using Engine.Rendering;
-var mesh = ForwardGeometry.Cube();
-var v = mesh.Vertices[0];
-var (position, normal, uv) = (v.Position, v.Normal, v.Uv);
-var indices = mesh.Indices;
+var box = ForwardGeometry.Cube();
+var (p, n, uv) = (box.Vertices[0].Position, box.Vertices[0].Normal, box.Vertices[0].Uv);
+var indices = box.Indices;
 ```
 
 ## Example 21
@@ -290,15 +279,13 @@ s.CreateInstance("b", g, m, Matrix4x4.CreateTranslation(2, 0, 0), 2);
 
 ## Example 22
 
-`EffectComposer / RenderPass / ShaderPass`
+`EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong`
 
 ```csharp
-using Engine.Rendering;
-using System.Numerics;
-var g = new ShaderGraphBuilder();
-var rgba = GlslInputs.Post(g, g.Constant(0f), g.Constant(new Vector2(1920,1080)))
-    .CompilePost("uniform vec3 iResolution; void mainImage(out vec4 c,in vec2 p){c=vec4(p/iResolution.xy,0.5,1.0);}");
-var program = g.Build("glslColor", GlslOutputs.Color(g, rgba, ColorOutputEncoding.DisplaySrgb));
+using Engine.Rendering.Vulkan;
+var targets = new ColorPipelineBuilder();
+var foam = targets.GlslTarget("foam", 256, 128, previousFrame: "prev");
+// CompilePass で prev を読み Compute で foam に書く。
 ```
 
 ## Example 23
@@ -346,9 +333,8 @@ var settings = new RenderPipelineSettings(Exposure: 1.2f);
 ```csharp
 using Engine.Rendering;
 using System.Numerics;
-var graph = new ShaderGraphBuilder();
-var rgba = graph.Constant(new Vector4(0.5f, 0.5f, 0.5f, 1f), ShaderSemantic.LinearColor);
-var program = graph.Build("display", rgba, ColorOutputEncoding.DisplaySrgb);
+var g = new ShaderGraphBuilder();
+var program = g.Build("display", g.Constant(new Vector4(.5f,.5f,.5f,1), ShaderSemantic.LinearColor), ColorOutputEncoding.DisplaySrgb);
 ```
 
 ## Example 28
@@ -357,11 +343,10 @@ var program = graph.Build("display", rgba, ColorOutputEncoding.DisplaySrgb);
 
 ```csharp
 using Engine.Rendering;
-var v = new ShaderGraphBuilder();
-var vertex = v.BuildVertex(GlslInputs.Vertex(v, v.Constant(0f)).CompileVertex("varying float h; void main(){h=position.y; transformed=position;}", 0));
-var f = new ShaderGraphBuilder();
-var rgba = GlslInputs.Material(f, f.Constant(0f)).CompileMaterial("varying float h; void main(){gl_FragColor=vec4(clamp(h,0.0,1.0),0.4,0.3,1.0);}", "water.frag.glsl", vertex);
-var fragment = f.BuildSurface("glslMaterial", GlslOutputs.Material(f, rgba));
+var g = new ShaderGraphBuilder();
+var v = GlslInputs.Vertex(g, g.Constant(0f));
+v.BindResource("waves", g.StorageBuffer("waves"));
+var vertex = g.BuildVertex(v.CompileVertex("uniform sampler2D waves; void main(){transformed=position+vec3(0.0,texelFetch(waves,ivec2(0),0).r,0.0);}", .5f));
 ```
 
 ## Example 29
@@ -401,11 +386,7 @@ int width = settings.OutputWidth, height = settings.OutputHeight;
 
 ```csharp
 using Engine.Gameplay;
-var advance = (GameHost host, long timestamp, InputActionSnapshot input) =>
-{
-    host.Advance(timestamp, input);
-    return host.Tick;
-};
+var advance = (GameHost host, long t, InputActionSnapshot i) => { host.Advance(t,i); return host.Tick; };
 ```
 
 ## Example 33
@@ -449,5 +430,15 @@ var g = new ShaderGraphBuilder();
 var rgba = GlslInputs.Material(g, g.Constant(0f)).CompileTranslucentMaterial(
     "uniform sampler2D opaqueColor; void main(){gl_FragColor=vec4(texture2D(opaqueColor,vScreenUv).rgb,0.5);}");
 _ = g.BuildSurface("glass", GlslOutputs.TranslucentMaterial(g, rgba));
+```
+
+## Example 37
+
+`DataTexture`
+
+```csharp
+using Engine.Rendering.Vulkan;
+var b = new ColorPipelineBuilder();
+var waves = b.DataTexture("waves", 1, 1, [0f, .5f, 1f, 0f]);
 ```
 

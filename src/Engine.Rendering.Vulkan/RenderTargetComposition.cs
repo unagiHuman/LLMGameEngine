@@ -229,9 +229,9 @@ public sealed class RenderCompositionDeclaration
             for(int i=0;i<declarations.Count;i++)
                 if(plan.Passes.Any(p=>p.Id==declarations[i].Id&&p.NumericHistoryInputUniforms.Length>0))
                     declarations[i]=declarations[i] with{RequiredImplementations=declarations[i].RequiredImplementations.Append(ColorPipelinePlan.NumericHistoryInputCapability).ToArray()};
-        if(plan.UsesComputeGeometry||plan.UsesMaterialFields)
+        if(plan.UsesComputeGeometry||plan.UsesMaterialFields||plan.UsesGlslPasses)
         {
-            bool Prepass(string id)=>plan.GeometryPrepassIds.Contains(id)||plan.MaterialPrepassIds.Contains(id);
+            bool Prepass(string id)=>plan.GeometryPrepassIds.Contains(id)||plan.MaterialPrepassIds.Contains(id)||plan.GlslPrepassIds.Contains(id);
             var prefix=declarations.Where(p=>Prepass(p.Id)).ToList();
             if(plan.UsesGeometryHistory)for(int i=0;i<prefix.Count;i++)
                 if(plan.GeometryPrepassIds.Contains(prefix[i].Id))prefix[i]=prefix[i] with{RequiredImplementations=prefix[i].RequiredImplementations.Append("compute-geometry-history-v1").ToArray()};
@@ -305,7 +305,7 @@ public sealed class RenderCompositionDeclaration
         }
         rr.AddRange(plan.Histories.Select(h=>new RenderResourceDeclaration(h.Resource,"buffer","float32x4",h.Space.ToString(),h.Extent.Width==0?h.Extent.RelativeLevel==0?"render":"ceil(render/"+(1<<h.Extent.RelativeLevel)+")":h.Extent.Width+"x"+h.Extent.Height,["compute-read","transfer-write"],"renderer-history", "previous-completed-frame",h.Resource)));
         rr.AddRange(plan.Buffers.Select(b=>new RenderResourceDeclaration(b.Resource,"buffer","float32x"+(int)b.Format,"None",b.Extent.Width==0?b.Extent.RelativeLevel==0?"render":"ceil(render/"+(1<<b.Extent.RelativeLevel)+")":b.Extent.Width+"x"+b.Extent.Height,
-            new[]{(RenderBufferUsage.StorageRead,"compute-read"),(RenderBufferUsage.StorageWrite,"compute-write"),(RenderBufferUsage.TransferRead,"transfer-read"),(RenderBufferUsage.TransferWrite,"transfer-write"),(RenderBufferUsage.VertexRead,"vertex-input-read")}.Where(v=>(b.Usage&v.Item1)!=0).Select(v=>v.Item2).Concat(plan.MaterialInputs.Any(f=>f.ResourceId==b.Resource)?["fragment-read"]:Array.Empty<string>()).ToArray(),(b.Lifetime==RenderResourceLifetime.FrameTransient?"frame-transient":"plan-owned"),plan.Passes.Single(p=>p.Writes(b.Resource)).Id,b.Resource)));
+            new[]{(RenderBufferUsage.StorageRead,"compute-read"),(RenderBufferUsage.StorageWrite,"compute-write"),(RenderBufferUsage.TransferRead,"transfer-read"),(RenderBufferUsage.TransferWrite,"transfer-write"),(RenderBufferUsage.VertexRead,"vertex-input-read")}.Where(v=>(b.Usage&v.Item1)!=0).Select(v=>v.Item2).Concat(plan.MaterialInputs.Any(f=>f.ResourceId==b.Resource)?["fragment-read"]:Array.Empty<string>()).ToArray(),(b.Lifetime==RenderResourceLifetime.FrameTransient?"frame-transient":"plan-owned"),b.DataTexture is not null?"cpu-upload":plan.Passes.Single(p=>p.Writes(b.Resource)).Id,b.Resource)));
         for(int i=0;i<plan.GeometryInputs.Count;i++)
         {
             var input=plan.GeometryInputs[i];var buffer=plan.Buffers.Single(b=>b.Resource==input.ResourceId);
@@ -337,6 +337,8 @@ public sealed class RenderCompositionDeclaration
         foreach(var alpha in plan.Passes.Where(p=>p.SortedAlphaLayer is not null))identity.Append("|sorted-alpha=").Append(alpha.Id).Append(":"+alpha.SortedAlphaLayer!.ProgramId+":"+string.Join(",",alpha.SortedAlphaLayer.Selection.ObjectIds));
         foreach(var sample in plan.Passes.SelectMany(p=>p.Samples.Values).Where(s=>s.ShadowProducer is not null))identity.Append("|shadow=").Append(sample.ShadowProducer!.ContentSha256);identity.Append('|').Append(plan.OutputResource);foreach(var h in plan.Histories){identity.Append('|').Append(h.Id).Append('=').Append(h.Source).Append(':').Append(h.Space);if(h.Extent!=RenderBufferExtent.Render)identity.Append(":extent=").Append(h.Extent.Width).Append('x').Append(h.Extent.Height).Append(':').Append(h.Extent.RelativeLevel);if(h.Extent.LayerRows!=0)identity.Append(":layered-rows=").Append(h.Extent.LayerRows).Append(":slice-height=").Append(h.Extent.SliceHeight);if(h.ResetScope!=RenderHistoryResetScope.Shared)identity.Append(":reset-scope=").Append(h.ResetScope);if(h.AppearanceScope!=RenderHistoryAppearanceScope.AllAppearance)identity.Append(":appearance-scope=").Append(h.AppearanceScope);foreach(float f in new[]{h.Initial.X,h.Initial.Y,h.Initial.Z,h.Initial.W})identity.Append(':').Append(BitConverter.SingleToUInt32Bits(f).ToString("x8",System.Globalization.CultureInfo.InvariantCulture));}
         foreach(var b in plan.Buffers){identity.Append('|').Append(b.Id).Append(':').Append(b.Extent.Width).Append('x').Append(b.Extent.Height).Append(':').Append((int)b.Usage);if(b.Extent.RelativeLevel!=0)identity.Append(":render-level=").Append(b.Extent.RelativeLevel);if(b.Extent.LayerRows!=0)identity.Append(":layered-rows=").Append(b.Extent.LayerRows).Append(":slice-height=").Append(b.Extent.SliceHeight);if(b.Format!=RenderBufferFormat.Rgba32Float)identity.Append(":format=").Append(b.Format);}
+        foreach(var b in plan.Buffers)
+            if(b.DataTexture is {} texture)identity.Append("|data-texture=").Append(b.Id).Append(':').Append(texture.ContentSha256).Append(':').Append(texture.Filter).Append(':').Append(texture.Address);
         if(plan.UsesNewResources){identity.Append("|resource-profile=").Append(plan.ResourceProfile);foreach(var b in plan.Buffers)identity.Append("|lifetime=").Append(b.Id).Append(":").Append(b.Lifetime);foreach(var i in plan.Images)identity.Append("|image=").Append(i.Id).Append(":").Append(i.Format).Append(":").Append(i.Semantic);}
         foreach(var field in plan.MaterialInputs){identity.Append("|material-field=").Append(field.ProgramId).Append('/').Append(field.SampleName).Append(':').Append(field.ResourceId).Append(':').Append(field.Width).Append('x').Append(field.Height).Append(':').Append(field.Filter).Append(':').Append(field.Address);if(field.LayerRows!=0)identity.Append(":layered-rows=").Append(field.LayerRows).Append(":slice-height=").Append(field.SliceHeight);}
         if(plan.StorageBufferBudget!=ColorPipelineBuilder.DefaultStorageBufferBudget)identity.Append("|storage-budget=").Append(plan.StorageBufferBudget);
@@ -514,6 +516,8 @@ public sealed class RenderTargetCompositionBuilder
     }
     private static ColorPipelinePlan CompileOriginal(string forward,string scene,string view,ColorPipelinePlan original,RenderTargetProfile profile,RenderDeviceCapabilities capabilities,RenderRequirement[] requested,PostShaderPackage? explicitTone)
     {
+        if(original.UsesGlslPasses&&profile.Target!="windows")throw new RenderContractException("GLSL_PASS_TARGET_UNSUPPORTED","GLSL fullscreen passes require Windows Vulkan.");
+        if(original.UsesDataTextures&&profile.Target!="windows")throw new RenderContractException("DATA_TEXTURE_TARGET_UNSUPPORTED","CPU data texture uploads require Windows Vulkan.");
         var selected=RenderCompositionDeclaration.Select(profile,capabilities,requested,original.Deferred is null?"forward":"deferred");var passes=original.Passes.ToList();
         string output=original.OutputResource;
         void Add(string id,string kind,ShaderSemantic space,PostShaderPackage? shader=null){string full="user-target-"+id;if(passes.Any(p=>p.Id==full))throw new RenderContractException("TARGET_RESERVED_PASS_ID: "+full);string resource="user-color-target-"+id;passes.Add(new(full,kind,output,null,resource,space,shader,[],new(StringComparer.Ordinal)));output=resource;}
@@ -527,7 +531,7 @@ public sealed class RenderTargetCompositionBuilder
         int pairs=passes.Count(p=>p.ComputePair is not null),previousWorld=original.UsesGeometryPreviousWorld?1:0;
         int surface=passes.Any(p=>p.ReadsSurface)?1:0,motion=passes.Any(p=>p.ReadsMotion)?1:0;
         int fixedResources=RenderResourceLimits.FixedResourceReservation(original.ResourceProfile);
-        int estimatedResources=fixedResources+passes.Count+pairs+shaders+2*original.Histories.Count+textures+2*original.Images.Count+original.GeometryInputs.Count*3+previousWorld+surface+motion+shadowMaps;
+        int estimatedResources=fixedResources+passes.Count+pairs+shaders+original.Buffers.Count(b=>b.DataTexture is not null)+2*original.Histories.Count+textures+2*original.Images.Count+original.GeometryInputs.Count*3+previousWorld+surface+motion+shadowMaps;
         if(passes.Count>RenderResourceLimits.Passes(original.ResourceProfile)||combined>RenderResourceLimits.Combined(original.ResourceProfile)||estimatedResources>RenderResourceLimits.GraphResources(original.ResourceProfile))
         {
             var error=new RenderContractException("COLOR_HISTORY_GRAPH_BUDGET");

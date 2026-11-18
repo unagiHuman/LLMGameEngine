@@ -5,18 +5,22 @@ using Engine.Rendering.Vulkan;
 
 internal sealed class DevelopmentSkeletonShaders : IDisposable
 {
-    private readonly string materialFile, postFile, validator;
+    private readonly string materialFile, postFile, shaders, validator;
+    private readonly ForwardShaderPaths original;
     private readonly ShaderDevelopmentReload material, post;
     private readonly RenderPipelineSettings settings = new(1920, 1080, 1920, 1080);
     private ForwardShaderPaths paths;
-    private RenderPipelineShaderPaths effects;
     private Task<ShaderDevelopmentResult>? materialRequest, postRequest;
     private ShaderDevelopmentResult? materialPrepared, postPrepared;
     private BackgroundMaterialShaderCandidate? materialCandidate;
     private BackgroundColorShaderCandidate? colorCandidate;
     private string? materialHash, postHash;
     private string passId;
-    private readonly AuthorShaderComposition composition;
+    private ShaderDevelopmentResult acceptedMaterial, acceptedPost;
+    private AuthorShaderComposition composition;
+    private bool profileInitialization;
+    private string? pipelineCache;
+    public AuthorShaderComposition Composition => composition;
 
     public DevelopmentSkeletonShaders(string game, string sdk, string work, ForwardShaderPaths original)
     {
@@ -24,7 +28,9 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         postFile = Path.Combine(game, "AuthorShaders", "PostModule.cs.txt");
         string root = Path.Combine(sdk, "tools", "surface-cook", "root");
         string worker = Path.Combine(sdk, "tools", "shader-dev-worker", "slang-worker.exe");
-        validator = Path.Combine(sdk, "shaders", "finite-validation.comp.spv");
+        shaders = Path.Combine(sdk, "shaders");
+        this.original = original;
+        validator = Path.Combine(shaders, "finite-validation.comp.spv");
         material = new(materialFile, "MaterialModule", root, Path.Combine(work, "material-cook"), Path.Combine(work, "material-cache"), ShaderDevelopmentKind.Material, worker);
         post = new(postFile, "PostModule", root, Path.Combine(work, "post-cook"), Path.Combine(work, "post-cache"), ShaderDevelopmentKind.Color, worker);
         material.Ready.GetAwaiter().GetResult(); post.Ready.GetAwaiter().GetResult();
@@ -32,17 +38,31 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         var initialPost = post.RequestAsync(postFile).GetAwaiter().GetResult();
         if (!initialMaterial.Prepared || initialMaterial.Material is null) throw Failure(initialMaterial);
         if (!initialPost.Prepared || initialPost.Color is null) throw Failure(initialPost);
-        composition = AuthorShaderComposition.Create(Path.Combine(sdk, "shaders"), original, initialMaterial.Material, initialPost.Color);
+        acceptedMaterial = initialMaterial;
+        acceptedPost = initialPost;
+        composition = CreateComposition(initialMaterial, initialPost);
         passId = composition.PostPassId;
         paths = composition.Forward;
-        effects = composition.Pipeline;
     }
 
     private static Exception Failure(ShaderDevelopmentResult result) => new InvalidOperationException(
         (result.Code ?? "SHADER_DEV_PREPARE_FAILED") + ": " + string.Join(" | ", result.Diagnostics.Select(d => $"{d.Code} {d.File}:{d.Line}:{d.Column}: {d.Message}")));
 
-    public ForwardRenderer CreateRenderer(bool timing, string? cache) =>
-        ForwardRenderer.CreatePipeline(paths, settings, effects, gpuPresentation: true, profileInitialization: timing, pipelineCacheDirectory: cache);
+    private AuthorShaderComposition CreateComposition(ShaderDevelopmentResult nextMaterial, ShaderDevelopmentResult nextPost)
+        => nextPost.SkeletonTargets is { } plan
+            ? AuthorShaderComposition.CreateCooked(shaders, original, nextMaterial.Material!, nextPost.Color!, plan)
+            : AuthorShaderComposition.Create(shaders, original, nextMaterial.Material!, nextPost.Color!);
+
+    public ForwardRenderer CreateRenderer(bool timing, string? cache)
+    {
+        profileInitialization = timing;
+        pipelineCache = cache;
+        return CreateRenderer(composition);
+    }
+
+    private ForwardRenderer CreateRenderer(AuthorShaderComposition candidate) =>
+        ForwardRenderer.CreatePipeline(candidate.Forward, settings, candidate.Pipeline, gpuPresentation: true,
+            profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCache);
 
     public void ValidateFrame(ForwardRenderer renderer) => composition.ValidateFrame(renderer);
     public void UpdateFrame(ForwardRenderer renderer, long tick) => composition.UpdateFrame(renderer, tick);
@@ -61,8 +81,10 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     }
 
     // Called on the renderer owner each frame. Nothing is installed before the candidate is validated.
-    public (bool Applied, bool Fallback, string Reason)? Poll(ForwardRenderer renderer, RenderSceneFrame scene)
+    public (bool Applied, bool Fallback, string Reason)? Poll(ForwardRenderer renderer, RenderSceneFrame scene,
+        ForwardWindowPresenter? presenter = null, Action<ForwardRenderer, AuthorShaderComposition>? adopt = null, UiLayer? overlay = null)
     {
+        bool adoptedComposition = false;
         try
         {
             if (materialRequest is not null || postRequest is not null)
@@ -72,6 +94,45 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 materialRequest = null; postRequest = null;
                 if (materialPrepared is not null && !materialPrepared.Prepared) return Finish(false, false, "MaterialModule: " + Failure(materialPrepared).Message);
                 if (postPrepared is not null && !postPrepared.Prepared) return Finish(false, false, "PostModule: " + Failure(postPrepared).Message);
+                var nextMaterial = materialPrepared ?? acceptedMaterial;
+                var nextPost = postPrepared ?? acceptedPost;
+                var package = nextMaterial.Material!;
+                if (acceptedPost.SkeletonTargets is not null || nextPost.SkeletonTargets is not null || paths.MaterialPrograms is not null
+                    || AuthorShaderComposition.UsesNamedMaterial(package))
+                {
+                    if (presenter is null || adopt is null)
+                        return Finish(false, false, "SKELETON_TARGET_HOST_REQUIRED: regenerate the skeleton host for target declaration reload.");
+                    using var materialSourceLock = OpenSource(materialFile, materialHash);
+                    using var postSourceLock = OpenSource(postFile, postHash);
+                    var next = CreateComposition(nextMaterial, nextPost);
+                    var candidateRenderer = CreateRenderer(next);
+                    ForwardRenderer? retired = null;
+                    try
+                    {
+                        var input = scene.ToForwardFrameInput();
+                        string identity = next.Pipeline.ColorPipeline!.Composition!.Identity;
+                        input = input with { Binding = input.Binding with { BuildHash = identity, AssetHash = identity }, Overlay = overlay };
+                        var candidateFrame = next.BindFrame(candidateRenderer, input.Binding.Tick, input);
+                        retired = presenter.ReplaceRenderer(candidateRenderer, candidateFrame, next.ValidateFrame);
+                        adoptedComposition = true;
+                        composition = next;
+                        paths = next.Forward;
+                        passId = next.PostPassId;
+                        acceptedMaterial = nextMaterial;
+                        acceptedPost = nextPost;
+                        adopt(candidateRenderer, next);
+                    }
+                    finally
+                    {
+                        var release = retired ?? candidateRenderer;
+                        release.Dispose();
+                        var resources = release.Resources();
+                        if (resources.Live != 0 || resources.AllocationBytes != 0 || resources.Created != resources.Destroyed)
+                            throw new InvalidOperationException("SHADER_DEV_RENDERER_RETAINED");
+                        Console.WriteLine($"SHADER_DEV_RENDERER_RETIRED created={resources.Created} destroyed={resources.Destroyed} live={resources.Live} bytes={resources.AllocationBytes}");
+                    }
+                    return Finish(true, false, "SHADER_DEV_APPLIED");
+                }
                 ColorPipelinePlan? candidate = null;
                 if (postPrepared is not null)
                 {
@@ -110,9 +171,11 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 var result = renderer.FinishBackgroundColorShader(colorCandidate);
                 if (!result.Applied) return Finish(false, !result.Supported, result.Code ?? "SHADER_DEV_COLOR_REJECTED");
             }
+            acceptedMaterial = materialPrepared ?? acceptedMaterial;
+            acceptedPost = postPrepared ?? acceptedPost;
             return Finish(true, false, "SHADER_DEV_APPLIED");
         }
-        catch (RenderContractException error)
+        catch (RenderContractException error) when (!adoptedComposition)
         {
             DiscardReady(renderer);
             // Contract/shape incompatibilities can be rebuilt. A non-finite result,
@@ -123,9 +186,23 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 || error.Code.StartsWith("SHADER_DEV_MATERIAL_", StringComparison.Ordinal)
                 && error.Code != "SHADER_DEV_MATERIAL_PROOF_TEARDOWN"
                 || error.Code == "COLOR_SHADER_PARAMETER";
-            return Finish(false, unsupported, error.Code);
+            return Finish(false, unsupported, error.Message);
         }
-        catch (Exception error) { DiscardReady(renderer); return Finish(false, false, error.GetType().Name + ": " + error.Message); }
+        catch (Exception error) when (!adoptedComposition)
+        { DiscardReady(renderer); return Finish(false, false, error.GetType().Name + ": " + error.Message); }
+    }
+
+    private static FileStream? OpenSource(string path, string? expected)
+    {
+        if (expected is null) return null;
+        var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
+        {
+            if (!StringComparer.OrdinalIgnoreCase.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source)), expected))
+                throw new RenderContractException("SHADER_DEV_SOURCE_CHANGED");
+            return source;
+        }
+        catch { source.Dispose(); throw; }
     }
 
     private void DiscardReady(ForwardRenderer renderer)

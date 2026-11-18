@@ -66,7 +66,9 @@ if($Action -ceq 'serve') {
                 foreach($event in @(Get-Event | Where-Object SourceIdentifier -Like ($watchPrefix+'-*'))){
                     $path=[string]$event.SourceEventArgs.FullPath
                     $relative=[IO.Path]::GetRelativePath($state.project,$path).Replace('\','/')
-                    if($relative -notmatch '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)' -and [IO.Path]::GetExtension($relative) -in @('.cs','.csproj','.props','.targets','.json','.slang','.hlsl','.glsl')){$lastChange=[DateTime]::UtcNow}
+                    if($relative -notmatch '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)' -and
+                        ([IO.Path]::GetExtension($relative) -in @('.cs','.csproj','.props','.targets','.json','.slang','.hlsl','.glsl') -or
+                         $relative -in @('AuthorShaders/MaterialModule.cs.txt','AuthorShaders/PostModule.cs.txt'))){$lastChange=[DateTime]::UtcNow}
                     Remove-Event -EventIdentifier $event.EventIdentifier
                 }
                 if($lastChange -and -not $pending -and $state.state -ceq 'ready' -and -not [IO.File]::Exists($requestPath) -and ([DateTime]::UtcNow-$lastChange).TotalMilliseconds -ge 750){

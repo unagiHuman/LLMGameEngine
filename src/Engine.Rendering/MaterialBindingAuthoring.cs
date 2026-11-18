@@ -19,7 +19,7 @@ public static partial class MaterialShaderAuthoring
         return values.Values.OrderBy(p=>p.Name,StringComparer.Ordinal).ToArray();
     }
     public static bool IsBound(ShaderProgram program)=>program.SurfaceOutputs is not null&&(MaterialSceneSampling.HasUserResources(program)||UserUniforms(program).Length>0);
-    public static bool IsBound(ShaderProgram fragment,ShaderProgram vertex)=>fragment.SurfaceOutputs is not null&&(MaterialSceneSampling.HasUserResources(fragment)||UserUniforms(fragment,vertex).Length>0);
+    public static bool IsBound(ShaderProgram fragment,ShaderProgram vertex)=>fragment.SurfaceOutputs is not null&&(MaterialSceneSampling.HasUserResources(fragment)||vertex.UsesGlslVertexFields||UserUniforms(fragment,vertex).Length>0);
     public static void ValidateBinding(ShaderProgram program,MaterialProgramBinding binding)
         =>ValidateBindingCore(program,Vertex(),binding,checkLink:false);
     public static void ValidateBinding(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding)
@@ -44,9 +44,9 @@ public static partial class MaterialShaderAuthoring
         var cubes=binding.Cubes;
         if(textures.Count+cubes.Count!=resources.Length||resources.Any(r=>r.Kind=="textureCube"?!cubes.ContainsKey(r.Name):!textures.ContainsKey(r.Name)))throw new RenderContractException("MATERIAL_TEXTURE_BINDING");
         foreach(var r in resources.Where(r=>r.Kind=="texture2D")){var t=textures[r.Name];if(t.ColorSpace!=(r.Semantic==ShaderSemantic.LinearColor?TextureColorSpace.Srgb:TextureColorSpace.Data))throw new RenderContractException("MATERIAL_TEXTURE_COLOR_SPACE");}
-        var fieldResources=FieldResources(program);var fieldBindings=binding.Fields;
+        var fieldResources=FieldResources(program,vertex);var fieldBindings=binding.Fields;
         if(fieldResources.Length!=fieldBindings.Count||fieldResources.Any(resource=>!fieldBindings.ContainsKey(resource.Name)))
-            throw new RenderContractException("MATERIAL_FIELD_BINDING", $"Declared field names=[{string.Join(", ",fieldResources.Select(r=>r.Name))}]; bound names=[{string.Join(", ",fieldBindings.Keys.Order(StringComparer.Ordinal))}]. Candidate: compare MaterialShaderAuthoring.FieldResources(program) with MaterialProgramBinding.Fields and bind each declared field by its exact name; see docs/api-authoring.md.");
+            throw new RenderContractException("MATERIAL_FIELD_BINDING", $"Declared field names=[{string.Join(", ",fieldResources.Select(r=>r.Name))}]; bound names=[{string.Join(", ",fieldBindings.Keys.Order(StringComparer.Ordinal))}]. Candidate: compare the material's field declarations with MaterialProgramBinding.Fields and bind each declared field by its exact name; see docs/api-authoring.md.");
         foreach(var field in fieldBindings.Values)field.Validate();
     }
     public static byte[] UniformData(ShaderProgram program,MaterialProgramBinding binding)
@@ -57,7 +57,7 @@ public static partial class MaterialShaderAuthoring
         void Put(int slot,int component,float value)=>BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(slot*16+component*4,4),BitConverter.SingleToInt32Bits(value));
         for(int i=0;i<fields.Length;i++){var v=values[fields[i].Name];for(int c=0;c<v.Length;c++)Put(i,c,v[c]);}
         var resources=TextureResources(program);for(int i=0;i<resources.Length;i++){if(resources[i].Kind=="textureCube"){Put(TextureMetadataSlot(program,vertex)+i,0,binding.Cubes[resources[i].Name].MipCount);continue;}var t=textures[resources[i].Name];Put(TextureMetadataSlot(program,vertex)+i,0,t.MipCount);Put(TextureMetadataSlot(program,vertex)+i,1,t.Filter==TextureFilter.Linear?1:0);Put(TextureMetadataSlot(program,vertex)+i,2,t.Address==TextureAddress.Repeat?1:0);}
-        var fieldResources=FieldResources(program);var fieldBindings=binding.Fields;
+        var fieldResources=FieldResources(program,vertex);var fieldBindings=binding.Fields;
         for(int index=0;index<fieldResources.Length;index++){var field=fieldBindings[fieldResources[index].Name];Put(FieldMetadataSlot(program,vertex)+index,0,field.Width);Put(FieldMetadataSlot(program,vertex)+index,1,field.Height);Put(FieldMetadataSlot(program,vertex)+index,2,field.Filter==TextureFilter.Linear?1:0);Put(FieldMetadataSlot(program,vertex)+index,3,field.Address==TextureAddress.Repeat?1:0);}
         return result;
     }
@@ -100,7 +100,7 @@ public static partial class MaterialShaderAuthoring
         if(!IsBound(program,vertex)){ForwardLayout.ValidateReflection(json);return;}
         try
         {
-            using var doc=JsonDocument.Parse(json);var parameters=doc.RootElement.GetProperty("parameters");var resources=TextureResources(program);var fieldResources=FieldResources(program);int uniformBytes=UniformByteCount(program,vertex);
+            using var doc=JsonDocument.Parse(json);var parameters=doc.RootElement.GetProperty("parameters");var resources=TextureResources(program);var fieldResources=FieldResources(program,vertex);int uniformBytes=UniformByteCount(program,vertex);
             if(parameters.GetArrayLength()!=6+resources.Length+fieldResources.Length+(MaterialLighting.RequiresLights(program)?1:0)+(resources.Any(r=>r.Kind=="textureCube")?1:0)+(RenderShadowSampling.RequiresShadow(program)?1+RenderShadowSampling.MapDescriptorCount(program):0))throw new RenderContractException("MATERIAL_BINDING_REFLECTION");
             using var filtered=new MemoryStream();using(var w=new Utf8JsonWriter(filtered)){w.WriteStartObject();w.WriteStartArray("parameters");foreach(var p in parameters.EnumerateArray().Where(p=>!p.GetProperty("name").GetString()!.StartsWith("_engineMaterial",StringComparison.Ordinal)))p.WriteTo(w);w.WriteEndArray();w.WriteEndObject();}ForwardLayout.ValidateReflection(Encoding.UTF8.GetString(filtered.ToArray()));
             JsonElement P(string name)=>parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()==name);

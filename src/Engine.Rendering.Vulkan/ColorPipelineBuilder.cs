@@ -79,7 +79,14 @@ public sealed class ColorSampleBinding
     { ArgumentNullException.ThrowIfNull(producer); if(producer.OutputEncoding==ColorOutputEncoding.DisplaySrgb)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL"); if(!Enum.IsDefined(filter)||!Enum.IsDefined(address))throw new RenderContractException("COLOR_SAMPLE_SAMPLER"); return new("colorBuffer",producer,null,null,filter,address); }
     public static ColorSampleBinding Depth()=>new("depth2D",null,null,null,TextureFilter.Nearest,TextureAddress.Clamp);
     public static ColorSampleBinding Buffer(RenderStorageBuffer producer,TextureFilter filter=TextureFilter.Linear,TextureAddress address=TextureAddress.Clamp)
-    { ArgumentNullException.ThrowIfNull(producer);if(!Enum.IsDefined(filter)||!Enum.IsDefined(address))throw new RenderContractException("COLOR_SAMPLE_SAMPLER");return new("storageBuffer",null,null,null,filter,address){BufferProducer=producer}; }
+    { ArgumentNullException.ThrowIfNull(producer);if(!Enum.IsDefined(filter)||!Enum.IsDefined(address))throw new RenderContractException("COLOR_SAMPLE_SAMPLER");producer.DataTexture?.RequireSampler(filter,address);return new("storageBuffer",null,null,null,filter,address){BufferProducer=producer}; }
+    /// <summary>Sample a CPU data texture with its declared filter and address.</summary>
+    public static ColorSampleBinding DataTexture(RenderStorageBuffer texture)
+    {
+        ArgumentNullException.ThrowIfNull(texture);
+        var data=texture.DataTexture??throw new RenderContractException("DATA_TEXTURE_DECLARATION_REQUIRED");
+        return Buffer(texture,data.Filter,data.Address);
+    }
     public static ColorSampleBinding Depth(RenderDepth producer)
     { ArgumentNullException.ThrowIfNull(producer);return new("depth2D",null,null,null,TextureFilter.Nearest,TextureAddress.Clamp){DepthProducer=producer}; }
     public static ColorSampleBinding Identity(RenderIdentity producer)
@@ -154,7 +161,7 @@ public sealed partial class ColorPipelinePlan
     internal IReadOnlyList<ColorHistoryDefinition> Histories => histories;
     internal IReadOnlyList<RenderStorageBufferDefinition> Buffers => buffers;
     internal ColorPipelinePlan(IEnumerable<ColorPassDefinition> definitions, string output,IEnumerable<ColorHistoryDefinition>? histories=null,IEnumerable<RenderStorageBufferDefinition>? buffers=null,long storageBufferBudget=ColorPipelineBuilder.DefaultStorageBufferBudget,IEnumerable<RenderImageDefinition>? images=null,RenderResourceProfile resourceProfile=RenderResourceProfile.Standard,IEnumerable<RenderGeometryBufferInput>? geometryInputs=null,IEnumerable<RenderMaterialFieldInput>? materialInputs=null,RenderBudgetPolicy? budgetPolicy=null)
-    { BudgetPolicy=budgetPolicy??RenderBudgetPolicy.Compatibility; ColorPipelineBuilder.ValidateStorageBudget(storageBufferBudget,resourceProfile);StorageBufferBudget=storageBufferBudget;this.images=images?.ToArray()??[];ResourceProfile=resourceProfile;passes=definitions.ToArray();OutputResource=output;this.histories=histories?.ToArray()??[];this.buffers=buffers?.ToArray()??[];this.geometryInputs=geometryInputs?.ToArray()??[];this.materialInputs=materialInputs?.ToArray()??[];ValidateNumericHistoryInputs();geometryPrepassIds=ValidateGeometryInputs();materialPrepassIds=ValidateMaterialInputs();transparentLayerAppearancePassIds=ValidateTransparentLayerHistoryAppearance(); }
+    { BudgetPolicy=budgetPolicy??RenderBudgetPolicy.Compatibility; ColorPipelineBuilder.ValidateStorageBudget(storageBufferBudget,resourceProfile);StorageBufferBudget=storageBufferBudget;this.images=images?.ToArray()??[];ResourceProfile=resourceProfile;passes=definitions.ToArray();OutputResource=output;this.histories=histories?.ToArray()??[];this.buffers=buffers?.ToArray()??[];this.geometryInputs=geometryInputs?.ToArray()??[];this.materialInputs=materialInputs?.ToArray()??[];(passes, glslPrepassIds)=OrderGlslPasses(passes);ValidateNumericHistoryInputs();geometryPrepassIds=ValidateGeometryInputs();materialPrepassIds=ValidateMaterialInputs();transparentLayerAppearancePassIds=ValidateTransparentLayerHistoryAppearance(); }
     private void ValidateNumericHistoryInputs()
     {
         if(!UsesNumericHistoryInputs)return;
@@ -173,6 +180,7 @@ public sealed partial class ColorPipelinePlan
                 throw new RenderContractException("NUMERIC_HISTORY_INPUT_VIEW_STATE_UNSUPPORTED");
         }
     }
+    public bool UsesDataTextures => buffers.Any(b => b.DataTexture is not null);
     public RenderBufferInspection[] InspectBuffers()=>buffers.Select(b=>new RenderBufferInspection(b.Id,b.Resource,b.Extent,b.Usage){Lifetime=b.Lifetime,Format=b.Format}).ToArray();
     public PostShaderPackage ShaderPackage(string passId)=>passes.SingleOrDefault(p=>p.Id==passId)?.Shader??throw new RenderContractException("COLOR_PLAN_SHADER_PASS");
     /// <summary>Recover the immutable authored HDR Cube input from an accepted or restored owned Plan.</summary>
@@ -217,7 +225,7 @@ public sealed partial class ColorPipelineBuilder
     private RenderHistory CreateHistory(string id,ShaderSemantic space,Vector4 initial,RenderBufferExtent extent)
     {
         extent=extent with{DeviceBudget=SceneScaleBudget is not null&&(extent.Width>512||extent.Height>512)?SceneScaleBudget:null};extent.Validate();
-        ChargeDeclaration(id); if(histories.Count>=HistoryCapacity)throw new RenderContractException("COLOR_HISTORY_CAPACITY");
+        ChargeDeclaration(id); if(histories.Count>=HistoryCapacity)throw new RenderContractException("COLOR_HISTORY_CAPACITY", "Standard supports 4 Histories. Pack compatible state into RGBA channels or use the DeviceBudget declaration and device limits.");
         if(!ValidId(id)||histories.ContainsKey(id))throw new RenderContractException("COLOR_HISTORY_ID");
         if(space is not(ShaderSemantic.None or ShaderSemantic.LinearColor or ShaderSemantic.SrgbColor)||!float.IsFinite(initial.X)||!float.IsFinite(initial.Y)||!float.IsFinite(initial.Z)||!float.IsFinite(initial.W))throw new RenderContractException("COLOR_HISTORY_INITIAL");
         var value=new RenderHistory(this,id,space,initial,extent);histories.Add(id,value);return value;
@@ -324,7 +332,7 @@ public sealed partial class ColorPipelineBuilder
             bindings.Add(r.Name,s);
         }
         if(passes.SelectMany(p=>p.Samples.Values).Concat(bindings.Values).Where(s=>s.Asset is not null||s.CubeAsset is not null).Select(s=>s.Resource).Distinct(StringComparer.Ordinal).Count()>14)
-            throw new RenderContractException("COLOR_SAMPLE_CAPACITY");
+            throw new RenderContractException("COLOR_SAMPLE_CAPACITY", SampleCapacityHint);
         var result=Add(id, "shader", input, auxiliary, package.Program.OutputSemantic, package, values, owned);
         passes[^1]=passes[^1] with {Samples=bindings}; return result;
     }
@@ -345,7 +353,7 @@ public sealed partial class ColorPipelineBuilder
     private RenderColor Add(string id, string kind, RenderColor input, RenderColor? auxiliary, ShaderSemantic output,
         PostShaderPackage? shader, float[] values, Dictionary<string, float[]> uniforms)
     {
-        ChargeDeclaration(id,shader is null?0:System.Text.Encoding.UTF8.GetByteCount(shader.Program.CanonicalJson)); if (passes.Count >= PassCapacity) throw new RenderContractException("COLOR_PLAN_CAPACITY");
+        ChargeDeclaration(id,shader is null?0:System.Text.Encoding.UTF8.GetByteCount(shader.Program.CanonicalJson)); if (passes.Count >= PassCapacity) throw new RenderContractException("COLOR_PLAN_CAPACITY", PassCapacityHint);
         if (!ValidId(id) || !ids.Add(id))
             throw new RenderContractException("COLOR_PLAN_ID");
         string passId = "user-" + id, resource = "user-color-" + id;
@@ -374,7 +382,7 @@ public sealed partial class ColorPipelineBuilder
         Own(output); if (output.ColorSpace != space && output.OutputEncoding!=ColorOutputEncoding.DisplaySrgb) throw new RenderContractException("COLOR_PLAN_OUTPUT_SPACE");
         if(passes.Any(p=>p.Shader?.Program.ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb&&(p.Output!=output.ResourceId||p!=passes[^1])))throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL");
         if(historySources.Count!=histories.Count)throw new RenderContractException("COLOR_HISTORY_STORE_REQUIRED");
-        if(bufferWriters.Count!=buffers.Count)throw new RenderContractException("RENDER_BUFFER_WRITER_REQUIRED");
+        if(buffers.Values.Any(b=>b.DataTexture is null&&!bufferWriters.Contains(b.Id)))throw new RenderContractException("RENDER_BUFFER_WRITER_REQUIRED");
         int shaders=passes.Count(p=>p.Shader is not null),textures=passes.SelectMany(p=>p.Samples.Values).Where(s=>s.Asset is not null||s.CubeAsset is not null).Select(s=>s.Resource).Distinct(StringComparer.Ordinal).Count();
         int combined=checked(passes.Count+images.Count+histories.Count+geometryInputs.Count*3);
         int pairs=passes.Count(p=>p.ComputePair is not null),previousWorld=geometryInputs.Any(g=>g.PreviousWorld is not null)?1:0;
@@ -393,6 +401,6 @@ public sealed partial class ColorPipelineBuilder
             error.Data["previousWorldFallback"]=previousWorld;error.Data["surface"]=surface;error.Data["motion"]=motion;error.Data["shadowMaps"]=0;
             throw error;
         }
-        return new(passes, output.ResourceId,histories.Values.Select(h=>new ColorHistoryDefinition(h.Id,h.ResourceId,"user-history-write-"+h.Id,historySources[h.Id],h.ColorSpace,h.InitialColor){Extent=h.Extent,ResetScope=h.ResetScope,AppearanceScope=h.AppearanceScope}),buffers.Values.Select(b=>new RenderStorageBufferDefinition(b.Id,b.ResourceId,b.Extent,b.Usage,b.Lifetime,b.Format)),storageBufferBudget,images,ResourceProfile,geometryInputs,materialInputs,deviceBudget);
+        return new(passes, output.ResourceId,histories.Values.Select(h=>new ColorHistoryDefinition(h.Id,h.ResourceId,"user-history-write-"+h.Id,historySources[h.Id],h.ColorSpace,h.InitialColor){Extent=h.Extent,ResetScope=h.ResetScope,AppearanceScope=h.AppearanceScope}),buffers.Values.Select(b=>new RenderStorageBufferDefinition(b.Id,b.ResourceId,b.Extent,b.Usage,b.Lifetime,b.Format){DataTexture=b.DataTexture}),storageBufferBudget,images,ResourceProfile,geometryInputs,materialInputs,deviceBudget);
     }
 }

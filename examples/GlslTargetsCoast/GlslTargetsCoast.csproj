@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <DefineConstants>$(DefineConstants);COAST_DIRECT</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
+    <ProjectReference Include="../../src/Engine.Platform.Windows/Engine.Platform.Windows.csproj" />
+    <Compile Include="../../eng/binary-sdk/examples/glsl-targets-coast/GameRules.cs" Link="CoastScene.cs" />
+    <Compile Include="../../eng/binary-sdk/examples/glsl-targets-coast/AuthorShaders/*.cs.txt" Link="%(Filename).cs" />
+    <Compile Include="../../eng/binary-sdk/examples/coastal-water/Png.cs" Link="Png.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</LockedWindowsSdkRoot>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <AdditionalNativeLibraryDirectories Include="$(LockedWindowsSdkRoot)/um/x64" />
+    <AdditionalNativeLibraryDirectories Include="$(LockedWindowsSdkRoot)/ucrt/x64" />
+  </ItemGroup>
+  <Target Name="CheckLockedWindowsSdk" BeforeTargets="LinkNative" Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <Error Condition="!Exists('$(LockedWindowsSdkRoot)/um/x64/AdvAPI32.Lib')" Text="Restore eng/WindowsSdk/WindowsSdk.csproj before NativeAOT publishing." />
+  </Target>
+</Project>

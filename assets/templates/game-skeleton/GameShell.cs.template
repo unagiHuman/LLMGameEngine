@@ -86,6 +86,7 @@ public sealed class GameShell : IDisposable
     private ForwardRenderer? renderer;
     private readonly string? shaders;
     private readonly TextAssetCache text = new();
+    private readonly Action<RenderContractException> shaderRejection;
     private bool disposed;
     public static GameShell Create(string? shaders = null) => new(shaders);
     public GameShell(string? shaders = null)
@@ -95,6 +96,7 @@ public sealed class GameShell : IDisposable
         Rules = rulesFactory();
 #endif
         this.shaders = shaders;
+        shaderRejection = ReportShaderRejection;
         if (PhysicsEnabled) Rules.Physics = PreparePhysics();
     }
     private PrimitiveScene PreparePhysics()
@@ -211,9 +213,30 @@ public sealed class GameShell : IDisposable
         return Encoding.UTF8.GetString(stream.ToArray());
     }
     private AuthorShaderComposition? authorComposition;
+    private string? authorRenderIdentity;
     public bool HasAuthorShaders => authorComposition is not null;
-    public void SetAuthorComposition(AuthorShaderComposition composition) => authorComposition = composition;
+    public void SetAuthorComposition(AuthorShaderComposition composition)
+    {
+        authorComposition = composition;
+        var plan = composition.Pipeline.ColorPipeline;
+        authorRenderIdentity = plan?.InspectHistory().Length > 0 ? plan.Composition!.Identity : null;
+    }
     public void UpdateAuthorFrame(ForwardRenderer owner) => authorComposition?.UpdateFrame(owner,Tick);
+    public ForwardFrameInput ApplyAuthorFrame(ForwardRenderer? owner, ForwardFrameInput frame)
+        => owner is not null && authorComposition is not null ? authorComposition.ApplyFrameValues(owner, Tick, frame) : frame;
+
+    private void ReportShaderRejection(RenderContractException error)
+    {
+#if SKELETON_DEV
+        (shaderInputDiagnostics ??= new()).Record(Tick, error);
+#else
+        Console.Error.WriteLine($"GAME_SHADER_INPUT_REJECTED tick={Tick} {error.Message}");
+#endif
+    }
+#if SKELETON_DEV
+    private DevelopmentShaderInputDiagnostics? shaderInputDiagnostics;
+    public void WriteShaderInputRejections(Utf8JsonWriter writer) => shaderInputDiagnostics?.Write(writer);
+#endif
     public string ReleaseCaptureView { get; set; } = "";
     public void ValidateAuthorFrame(ForwardRenderer owner)
     {
@@ -271,16 +294,28 @@ public sealed class GameShell : IDisposable
         { MaterialPackage = MaterialShaderPackage.Load(S("material-default/package.json")), OverlayShaders = new(S("ui-overlay.vert.spv"), S("ui-overlay.frag.spv")) };
     }
     public ForwardFrameInput Frame(int width = 1280, int height = 720)
+        => BuildFrame(width, height, this);
+#if SKELETON_DEV
+    public ForwardFrameInput DevelopmentFrame(GameShell shaderOwner, int width, int height)
+        => BuildFrame(width, height, shaderOwner);
+#endif
+    private ForwardFrameInput BuildFrame(int width, int height, GameShell shaderOwner)
     {
         var draw = new SceneDraw(width, height) { CaptureView = ReleaseCaptureView };
 #if SKELETON_DEV
         draw.CaptureView = DevelopmentCaptureView;
 #endif
-        Rules.Describe(draw);
+        shaderOwner.authorComposition?.BeginFrameValues();
+        draw.ShaderComposition = shaderOwner.authorComposition;
+        draw.ShaderRejection = shaderOwner.shaderRejection;
+        try { Rules.Describe(draw); }
+        finally { draw.ShaderComposition = null; draw.ShaderRejection = null; }
         using var physics = Rules.Physics?.Bind(draw.Builder, "physics", 2048);
         physics?.Synchronize(); draw.Builder.AddCamera("main", draw.Camera);
         string state = Inspect(), hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(state)));
-        var frame = draw.Builder.BuildFrame(new("skeleton", hash, state, hash, hash, checked((int)Tick), 1, 1), "main", shadowEnabled: false);
+        // Simulation state changes every tick. History uses the accepted render declaration's identity.
+        string renderIdentity = shaderOwner.authorRenderIdentity ?? hash;
+        var frame = draw.Builder.BuildFrame(new("skeleton", renderIdentity, state, hash, renderIdentity, checked((int)Tick), 1, 1), "main", shadowEnabled: false);
 #if SKELETON_DEV
         DevelopmentLastScene = frame;
 #endif
@@ -313,9 +348,8 @@ public sealed class GameShell : IDisposable
 #endif
     private void CapturePpmWith(ForwardRenderer owner, string path)
     {
-        UpdateAuthorFrame(owner);
         var extent = owner.QueryExtentLimits();
-        var frame = Frame(extent.RenderWidth, extent.RenderHeight);
+        var frame = ApplyAuthorFrame(owner, Frame(extent.RenderWidth, extent.RenderHeight));
         int width, height; byte[] rgba;
         if (authorComposition is null)
         {

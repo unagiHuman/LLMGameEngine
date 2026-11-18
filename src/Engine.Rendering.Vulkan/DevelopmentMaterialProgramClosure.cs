@@ -32,7 +32,7 @@ public sealed partial class DevelopmentPipelinePackage
             for(int i=0;i<colorTextures.Length;i++){string name=TextureName(i);files.Add(name,ForwardTexturePayload.Encode(colorTextures[i]));colorRefs.Add(colorTextures[i].ContentSha256,name);}
             var colorCubeRefs=AddColorCubes(files,plan);
             AddImagePacking(files,effectsPath,plan,fixedResolver);
-        files.Add(ColorPlanName,Encoding.UTF8.GetBytes(ColorPipelineJson.Write(plan,p=>shaderRefs[p.Manifest.CacheKey],s=>s.CubeAsset is{} cube?colorCubeRefs[cube.ContentSha256]:colorRefs[s.Asset!.ContentSha256])));
+        files.Add(ColorPlanName,Encoding.UTF8.GetBytes(ColorPipelineJson.Write(plan,p=>shaderRefs[p.Manifest.CacheKey],s=>s.CubeAsset is{} cube?colorCubeRefs[cube.ContentSha256]:colorRefs[s.Asset!.ContentSha256],dataTextureReferences:DataTextureWriter(files,plan))));
         }
         byte[] settingsBytes=JsonSerializer.SerializeToUtf8Bytes(settings,DevelopmentPipelineJson.Default.RenderPipelineSettings);
         if(ArchiveFor(plan) is {} archiveBudget)return SaveBudgetClosure(settingsBytes,files,3,archiveBudget);
@@ -85,7 +85,7 @@ public sealed partial class DevelopmentPipelinePackage
             {
                 PostShaderPackage Shader(string reference){if(!(budget is null?Enumerable.Range(0,24).Any(i=>reference==ShaderFolder(i)+"package.json"):SlotReference(reference,"color/shader","/package.json",2)&&files.ContainsKey(reference)))throw new RenderContractException("DEV_PIPELINE_COLOR_REFERENCE");return PostShaderPackage.LoadFiles(PostNames.ToDictionary(n=>n,n=>Read(reference[..^"package.json".Length]+n),StringComparer.Ordinal));}
                 ColorSampleBinding ColorTexture(string reference){if(!(budget is null?Enumerable.Range(0,14).Any(i=>reference==TextureName(i)):SlotReference(reference,"color/texture",".ftx2",2)&&files.ContainsKey(reference)))throw new RenderContractException("DEV_PIPELINE_COLOR_REFERENCE");return ColorSampleBinding.Texture(ForwardTexturePayload.Decode(Read(reference)));}
-                plan=ColorPipelineJson.Read(Read(ColorPlanName),"",Shader,ColorTexture,cubeResolver:ColorCubeResolver(Read,budget));
+                plan=ColorPipelineJson.Read(Read(ColorPlanName),"",Shader,ColorTexture,cubeResolver:ColorCubeResolver(Read,budget),dataTextureResolver:Read);
             }
             if(post is not null&&(plan is not null||post.Manifest.BindingAbi!=PostShaderPackage.Abi))throw new RenderContractException("DEV_PIPELINE_COLOR_POST_CONFLICT");
             var effects=SpirvAsset.Decode(Read("effects.comp.spv"),5,"portable-effects");var vertex=SpirvAsset.Decode(Read("ui.vert.spv"),0,"portable-ui-vertex");var fragment=SpirvAsset.Decode(Read("ui.frag.spv"),4,"portable-ui-fragment");var packing=ReadImagePacking(plan,Read);var validator=ReadTransientValidation(plan,files,Read);var geometryValidator=ReadGeometryValidation(plan,Read);if(used.Count!=files.Count)throw new RenderContractException("DEV_PIPELINE_PROGRAM_UNUSED_FILE");

@@ -34,7 +34,8 @@ public sealed partial class DevelopmentPipelinePackage
             string reference=TextureName(i);textureReferences.Add(textures[i].ContentSha256,reference);files.Add(reference,ForwardTexturePayload.Encode(textures[i]));
         }
         var cubeReferences=AddColorCubes(files,plan);
-        string json=ColorPipelineJson.Write(plan,shader=>shaderReferences[shader.Manifest.CacheKey],sample=>sample.CubeAsset is{} cube?cubeReferences[cube.ContentSha256]:textureReferences[sample.Asset!.ContentSha256]);
+        string json=ColorPipelineJson.Write(plan,shader=>shaderReferences[shader.Manifest.CacheKey],sample=>sample.CubeAsset is{} cube?cubeReferences[cube.ContentSha256]:textureReferences[sample.Asset!.ContentSha256],
+            dataTextureReferences:DataTextureWriter(files,plan));
         AddImagePacking(files,effectsPath,plan,fixedResolver);
         files.Add(ColorPlanName,Encoding.UTF8.GetBytes(json));
         byte[] configuration=JsonSerializer.SerializeToUtf8Bytes(settings,DevelopmentPipelineJson.Default.RenderPipelineSettings);
@@ -100,7 +101,7 @@ public sealed partial class DevelopmentPipelinePackage
             if(textures.Values.Any(t=>t.Asset!.ContentSha256==binding.Asset!.ContentSha256))throw new RenderContractException("DEV_PIPELINE_COLOR_DUPLICATE");
             textures.Add(reference,binding);return binding;
         }
-        var plan=ColorPipelineJson.Read(ReadOwned(ColorPlanName),"",ResolveShader,ResolveTexture,cubeResolver:ColorCubeResolver(ReadOwned,budget));
+        var plan=ColorPipelineJson.Read(ReadOwned(ColorPlanName),"",ResolveShader,ResolveTexture,cubeResolver:ColorCubeResolver(ReadOwned,budget),dataTextureResolver:ReadOwned);
         var effects=SpirvAsset.Decode(ReadOwned("effects.comp.spv"),5,"portable-effects");
         var vertex=SpirvAsset.Decode(ReadOwned("ui.vert.spv"),0,"portable-ui-vertex");
         var fragment=SpirvAsset.Decode(ReadOwned("ui.frag.spv"),4,"portable-ui-fragment");
@@ -108,5 +109,5 @@ public sealed partial class DevelopmentPipelinePackage
         return new(settings,material,null,effects,vertex,fragment,physicalSha256??PostShaderPackage.Hash(owned),plan,imagePacking:packing,transientValidation:validator,geometryValidation:geometryValidator);
     }
     private static bool ColorAllowed(string name)=>name==ColorPlanName||(name==GeometryValidationName||name==TransientValidationName||name==ImagePackingName||FixedNames.Contains(name,StringComparer.Ordinal))||MaterialNames.Concat(SurfaceMaterialNames).Concat(MaskedShadowMaterialNames).Any(n=>name=="material/"+n)
-        ||Enumerable.Range(0,24).Any(i=>PostNames.Any(n=>name==ShaderFolder(i)+n))||Enumerable.Range(0,14).Any(i=>name==TextureName(i))||ColorCubeAllowed(name);
+        ||Enumerable.Range(0,24).Any(i=>PostNames.Any(n=>name==ShaderFolder(i)+n))||Enumerable.Range(0,14).Any(i=>name==TextureName(i))||ColorCubeAllowed(name)||DataTexturePartAllowed(name);
 }

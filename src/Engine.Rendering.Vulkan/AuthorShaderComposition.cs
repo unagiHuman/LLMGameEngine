@@ -3,7 +3,7 @@ using Engine.Rendering;
 namespace Engine.Rendering.Vulkan;
 
 /// <summary>Shared skeleton composition for cooked author material and post shaders.</summary>
-public sealed class AuthorShaderComposition
+public sealed partial class AuthorShaderComposition
 {
     private readonly string validator;
     private bool validated;
@@ -20,8 +20,27 @@ public sealed class AuthorShaderComposition
         => (this.validator, Forward, Pipeline, PostPassId, this.usesTime, this.usesResolution, this.postPerNode) = (validator, forward, pipeline, postPassId, usesTime, usesResolution, postPerNode);
 
     public static AuthorShaderComposition Create(string shaders, ForwardShaderPaths original, MaterialShaderPackage material, PostShaderPackage post)
+        => Create(shaders,original,material,post,null);
+
+    /// <summary>Bind the skeleton post's numerical samplers by their GLSL resource names.</summary>
+    public static AuthorShaderComposition Create(string shaders, ForwardShaderPaths original, MaterialShaderPackage material,
+        PostShaderPackage post, IReadOnlyDictionary<string,RenderDataTextureSource>? dataTextures)
+    {
+        return Create(shaders, original, material, post, dataTextures, null);
+    }
+
+    /// <summary>Include cooked GLSL target passes and bind their outputs to numerical post samplers of the same name.</summary>
+    public static AuthorShaderComposition Create(string shaders, ForwardShaderPaths original, MaterialShaderPackage material,
+        PostShaderPackage post, IReadOnlyDictionary<string,RenderDataTextureSource>? dataTextures,
+        Action<ColorPipelineBuilder>? configureTargets)
+        => CreateCooked(shaders, original, material, post, BuildPlan(post, dataTextures, configureTargets));
+
+    /// <summary>Build the standard Forward and post composition from already cooked shaders.</summary>
+    public static ColorPipelinePlan BuildPlan(PostShaderPackage post,
+        IReadOnlyDictionary<string, RenderDataTextureSource>? dataTextures, Action<ColorPipelineBuilder>? configureTargets)
     {
         var target = new RenderTargetCompositionBuilder(); target.Forward("geometry", "scene", "main");
+        configureTargets?.Invoke(target.Colors);
         bool usesTime=post.Program.Parameters.Any(p=>p.Kind=="uniform"&&p.Name=="glslTime"&&p.Type==ShaderValueType.Float);
         bool usesResolution=post.Program.Parameters.Any(p=>p.Kind=="uniform"&&p.Name=="glslResolution"&&p.Type==ShaderValueType.Float2);
         var uniforms=new Dictionary<string,float[]>(StringComparer.Ordinal);
@@ -31,14 +50,36 @@ public sealed class AuthorShaderComposition
         foreach(var resource in post.Program.Resources)
             if(resource.Name=="glslSceneColor"&&resource.Kind=="colorBuffer"&&resource.Semantic==ShaderSemantic.LinearColor)
                 samples.Add(resource.Name,ColorSampleBinding.Color(target.Colors.SceneColor));
+            else if(resource.Kind=="storageBuffer"&&dataTextures?.TryGetValue(resource.Name,out var data)==true)
+                samples.Add(resource.Name,ColorSampleBinding.DataTexture(target.Colors.DataTexture(resource.Name,data.Width,data.Height,data.Values,data.Filter,data.Address)));
+            else if (resource.Kind == "storageBuffer" && target.Colors.FindGlslPostSample(resource.Name) is {} sample)
+                samples.Add(resource.Name, sample);
+        if(dataTextures is not null)
+            foreach(var name in dataTextures.Keys)
+                if(!post.Program.Resources.Any(r=>r.Name==name&&r.Kind=="storageBuffer"))
+                    throw new RenderContractException("DATA_TEXTURE_POST_BINDING", "No numerical post sampler named "+name+".");
         var output = target.Colors.Shader("post", target.Colors.SceneColor, post, uniforms.Count==0?null:uniforms, samples:samples.Count==0?null:samples);
-        var plan = target.Compile(output, RenderTargetProfile.WindowsLight,
+        var profile = target.Colors.HasMaterialFieldDeclarations
+            ? new RenderTargetProfile("windows-light", 1, "windows", ["forward-v1"], requiredFeatures: [ColorPipelinePlan.ForwardMaterialFieldCapability])
+            : RenderTargetProfile.WindowsLight;
+        return target.Compile(output, profile,
             new RenderDeviceCapabilities("declared skeleton", "1.3", true, true, true, true, true, 8, 128u * 1024 * 1024, 1024, 256, "D32_SFLOAT", false),
             [new RenderRequirement("geometry", true, ["forward-v1"])]);
-        string passId = plan.Inspect().Single(p => p.ShaderCacheKey == post.Manifest.CacheKey).Id;
-        return new(Path.Combine(shaders, "finite-validation.comp.spv"),
-            original with { Fragment = Path.Combine(shaders, "hdr.frag.spv"), MaterialPackage = material },
-            new(Path.Combine(shaders, "effects.comp.spv")) { ColorPipeline = plan }, passId, usesTime, usesResolution, post.Program.NumericChecks==ShaderNumericChecks.PerNode);
+    }
+
+    /// <summary>Attach the same owned target declarations in Live and in a cooked product.</summary>
+    public static AuthorShaderComposition CreateCooked(string shaders, ForwardShaderPaths original, MaterialShaderPackage material,
+        PostShaderPackage post, ColorPipelinePlan plan)
+    {
+        string passId = plan.Passes.Single(p => p.Shader?.Manifest.CacheKey == post.Manifest.CacheKey && p.Kind == "shader").Id;
+        bool usesTime = post.Program.Parameters.Any(p => p.Kind == "uniform" && p.Name == "glslTime" && p.Type == ShaderValueType.Float);
+        bool usesResolution = post.Program.Parameters.Any(p => p.Kind == "uniform" && p.Name == "glslResolution" && p.Type == ShaderValueType.Float2);
+        var composition = new AuthorShaderComposition(Path.Combine(shaders, "finite-validation.comp.spv"),
+            MaterialPaths(shaders, original, material, plan),
+            new(Path.Combine(shaders, "effects.comp.spv")) { ColorPipeline = plan }, passId, usesTime, usesResolution,
+            post.Program.NumericChecks == ShaderNumericChecks.PerNode);
+        composition.InitializeFrameValues(plan, material);
+        return composition;
     }
 
     /// <summary>Update explicitly declared post inputs from the simulation tick and active output extent.</summary>
@@ -48,10 +89,8 @@ public sealed class AuthorShaderComposition
         var extent=usesResolution?renderer.QueryExtentLimits():null;
         int width=extent?.OutputWidth??0,height=extent?.OutputHeight??0;
         if(ReferenceEquals(inputOwner,renderer)&&(!usesTime||inputTick==tick)&&inputWidth==width&&inputHeight==height)return;
-        var values=new Dictionary<string,float[]>(StringComparer.Ordinal);
-        if(usesTime)values.Add("glslTime",[(float)(tick/64d)]);
-        if(usesResolution)values.Add("glslResolution",[width,height]);
-        renderer.SetColorUniforms(PostPassId,values);
+        if (usesTime) renderer.SetAuthorColorUniform(PostPassId, "glslTime", [(float)(tick / 64d)]);
+        if (usesResolution) renderer.SetAuthorColorUniform(PostPassId, "glslResolution", [width, height]);
         inputOwner=renderer;inputTick=tick;inputWidth=width;inputHeight=height;validated=false;
     }
 

@@ -55,6 +55,19 @@ internal sealed class RenderUniformPreparationState
         foreach(var field in fields)scratch.AsSpan(field.Offset,field.Width).CopyTo(AcceptedValues[field.Name]);
     }
 
+    internal float[] PrepareValue(string name, ReadOnlySpan<float> value)
+    {
+        foreach (var field in fields)
+        {
+            if (field.Name != name) continue;
+            if (value.Length != field.Width) throw new RenderContractException("COLOR_PLAN_UNIFORM_VALUE");
+            PackedValues.CopyTo(scratch, 0);
+            value.CopyTo(scratch.AsSpan(field.Offset, field.Width));
+            return scratch;
+        }
+        throw new RenderContractException("COLOR_PLAN_UNIFORM_VALUE", $"Unknown uniform '{name}'.");
+    }
+
     // Arguments come only from complete public ValidateUniforms, never caller arrays.
     internal void CommitPublic(float[] packed,Dictionary<string,float[]> owned)
     {PackedValues=packed;AcceptedValues=owned;}
@@ -178,6 +191,23 @@ public sealed unsafe partial class ForwardRenderer
         if(packed.Length>0)Write(_pipelineBuffers[state.BufferId],MemoryMarshal.AsBytes(packed.AsSpan()));
         state.CommitDefinition();_uniformValidatedPacks++;_uniformDefinitionUpdates++;
         ComputeReuseUniformsChanged(pass.Id,state.PackedValues);_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
+    }
+
+    // The skeleton checks name, type and finiteness while collecting Describe.
+    // Update the same prepared/accepted storage as the complete definition API.
+    internal void SetAuthorColorUniform(string passId, string name, ReadOnlySpan<float> value)
+    {
+        Own();
+        var state = _uniformPreparation[passId];
+        var packed = state.PrepareValue(name, value);
+        Wait();
+        Write(_pipelineBuffers[state.BufferId], MemoryMarshal.AsBytes(packed.AsSpan()));
+        state.CommitDefinition();
+        _uniformPackedBuilds++;
+        _uniformPublicUpdates++;
+        ComputeReuseUniformsChanged(passId, state.PackedValues);
+        _pipelineDevelopmentCapture = null;
+        _pipelineRetainedInput = null;
     }
 
     private void ReplayAcceptedUniforms(ColorPassDefinition pass)

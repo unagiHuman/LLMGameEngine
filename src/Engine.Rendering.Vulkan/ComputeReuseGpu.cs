@@ -25,6 +25,7 @@ public sealed unsafe partial class ForwardRenderer
         internal readonly int[] PendingView=new int[viewFloats],CompletedView=new int[viewFloats];
         internal readonly string ImmutableHash=immutableHash;
         internal ComputeReuseState[] Producers=[];
+        internal DataTextureGpu[] DataTextures=[];
         internal long[] PendingProducers=[],CompletedProducers=[];
         internal long Generation,PendingGeneration,Executions,Reuses;
         internal bool Valid,Execute;
@@ -75,16 +76,23 @@ public sealed unsafe partial class ForwardRenderer
             var state=new ComputeReuseState(pass,_computeReuse.Count,MemoryMarshal.Cast<float,int>(pass.UniformValues.AsSpan()).ToArray(),
                 RenderViewInputs.RequiredUniformFloatCount(pass.Shader.Program),PostShaderPackage.Hash(Encoding.UTF8.GetBytes(identity)));
             var producers=new List<ComputeReuseState>();
+            var dataTextures=new List<DataTextureGpu>();
             foreach(var sample in pass.Samples.Values)
             {
                 if(sample.Kind=="texture2D"&&sample.Asset is not null||sample.Kind=="textureCube"&&sample.CubeAsset is not null)continue;
                 if(sample.Kind!="storageBuffer"||sample.BufferProducer is not {} buffer||buffer.Lifetime!=RenderResourceLifetime.Retained)
                     throw new RenderContractException("RENDER_COMPUTE_REUSE_FRAME_RESOURCE");
+                if(_dataTexturesByResource.TryGetValue(buffer.ResourceId,out var texture))
+                {
+                    if(!dataTextures.Contains(texture))dataTextures.Add(texture);
+                    continue;
+                }
                 var producer=plan.Passes.Single(p=>p.Writes(buffer.ResourceId));
                 if(!_computeReuse.TryGetValue(producer.Id,out var dependency))throw new RenderContractException("RENDER_COMPUTE_REUSE_PRODUCER");
                 if(!producers.Contains(dependency))producers.Add(dependency);
             }
-            state.Producers=producers.ToArray();state.PendingProducers=new long[producers.Count];state.CompletedProducers=new long[producers.Count];
+            state.Producers=producers.ToArray();state.DataTextures=dataTextures.ToArray();
+            state.PendingProducers=new long[producers.Count+dataTextures.Count];state.CompletedProducers=new long[state.PendingProducers.Length];
             _computeReuse.Add(pass.Id,state);_computeReuseOrder.Add(state);
         }
     }
@@ -110,6 +118,7 @@ public sealed unsafe partial class ForwardRenderer
                 MemoryMarshal.Cast<float,int>(payload[..state.PendingView.Length]).CopyTo(state.PendingView);
             }
             for(int i=0;i<state.Producers.Length;i++)state.PendingProducers[i]=state.Producers[i].PendingGeneration;
+            for(int i=0;i<state.DataTextures.Length;i++)state.PendingProducers[state.Producers.Length+i]=state.DataTextures[i].Generation;
             var scheduled=_scheduledComputeReuse?.Entries[state.Index];
             bool valid=scheduled is not null||state.Valid;
             bool uniform=!state.UniformBits.AsSpan().SequenceEqual(scheduled?.UniformBits??state.CompletedUniformBits);
