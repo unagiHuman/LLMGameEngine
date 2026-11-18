@@ -118,6 +118,14 @@ public sealed partial class ShaderGraphBuilder
             throw ShaderErrors.Fail("SHADER_BUFFER_TEXEL_COORDINATE", "Raw texel indices must be Float2 with semantic None.", coordinate);
         return Append<ShaderFloat4>(ShaderOperation.SampleBufferTexel, ShaderSemantic.None, [coordinate.Id], [], binding.Name, Source(source, file, line));
     }
+    internal ShaderExpr<ShaderFloat2> BufferExtent(ShaderSampled2D buffer, ShaderSourceSpan source)
+    {
+        var binding = Own(buffer);
+        if (binding.Kind != "storageBuffer")
+            throw ShaderErrors.Fail("SHADER_BUFFER_TEXEL_RESOURCE", "Buffer extent requires a numerical storageBuffer resource.", actual: binding.Kind);
+        return Append<ShaderFloat2>(ShaderOperation.BufferExtent, ShaderSemantic.None, [], [], binding.Name, source);
+    }
+
     /// <summary>Scalar device-depth binding; normalized device depth is not linear view distance.</summary>
     public ShaderSampled2D Depth2D(string name) => Resource(name, "depth2D", ShaderValueType.Float, ShaderSemantic.None);
     /// <summary>Same-frame final unit World Normal. Background is zero; sample Depth at the same UV to establish validity.</summary>

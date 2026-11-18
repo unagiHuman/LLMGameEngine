@@ -178,6 +178,8 @@ public static class ShaderCompiler
                 lines.Add(resource.Kind=="sceneLights"?"float3 _engineDirectLighting(float4 color,float metallic,float roughness,float3 normal,float3 position,float3 viewDirection);":$"{ShaderTypes.Slang(resource.Type)} _engineSample_{resource.Name}({(resource.Kind=="textureCube"?"float3 direction":"float2 uv")}, float lod);");
                 ShaderNode? sample = program.NodeData.ToArray().FirstOrDefault(node => node.Operation is ShaderOperation.Sample2D or ShaderOperation.Sample2DWhen && node.Name == resource.Name);
                 map.Add(new(lines.Count, lines.Count, sample?.Id, sample?.Source ?? new("<sampled-resource>", Symbol: resource.Name)));
+                if(program.NodeData.ToArray().Any(n=>n.Operation==ShaderOperation.BufferExtent&&n.Name==resource.Name))
+                    lines.Add($"float2 _engineBufferExtent_{resource.Name}();");
                 var texel=program.NodeData.ToArray().FirstOrDefault(node=>node.Operation==ShaderOperation.SampleBufferTexel&&node.Name==resource.Name);
                 if(texel is not null)
                 {lines.Add($"float4 _engineLoadBufferTexel_{resource.Name}(float2 texel);");map.Add(new(lines.Count,lines.Count,texel.Id,texel.Source));}
@@ -528,6 +530,7 @@ public static class ShaderCompiler
             ShaderOperation.Pow => $"pow({A(0)}, {A(1)})", ShaderOperation.Less => $"({A(0)} < {A(1)})",
             ShaderOperation.Select => $"({A(0)} ? {A(1)} : {A(2)})", ShaderOperation.LinearToSrgb => $"_engineEncodeSrgb({A(0)})",
             ShaderOperation.Native or ShaderOperation.Call => node.Name + "(" + string.Join(",", node.Arguments.Select(id => "_engineN" + id.ToString(CultureInfo.InvariantCulture))) + ")",
+            ShaderOperation.BufferExtent => $"_engineBufferExtent_{node.Name}()",
             ShaderOperation.SampleBufferTexel => $"_engineLoadBufferTexel_{node.Name}({A(0)})",
             ShaderOperation.Sample2D => $"_engineSample_{node.Name}({A(0)}, {A(1)})",
             ShaderOperation.Sample2DWhen => $"_engineN{node.Arguments[3]}",
@@ -602,8 +605,9 @@ internal static class ShaderValidation
         var previous = new List<ShaderNode>(); int parameters = 0;
         foreach (ShaderNode node in program.NodeData)
         {
-            if(node.Operation==ShaderOperation.SampleBufferTexel&&program.Stage!=ShaderStage.Compute)
-                throw ShaderErrors.Fail("SHADER_BUFFER_TEXEL_STAGE","Raw buffer texel loads are available to Color and numerical Compute programs.",node);
+            if((node.Operation==ShaderOperation.BufferExtent||node.Operation==ShaderOperation.SampleBufferTexel)&&program.Stage!=ShaderStage.Compute
+                &&(program.Stage!=ShaderStage.Fragment||program.SurfaceOutputs is null||!program.UsesBufferExtent))
+                throw ShaderErrors.Fail("SHADER_BUFFER_TEXEL_STAGE","Buffer texel access requires Color, numerical Compute, or a Material fragment field.",node);
             if(node.Operation==ShaderOperation.Sample2DWhen&&program.Stage!=ShaderStage.Compute)
                 throw ShaderErrors.Fail("SHADER_CONDITIONAL_SAMPLE_STAGE","Conditional sampling is available to Color and numerical Compute programs.",node);
             if (node.Id != previous.Count) throw ShaderErrors.Fail("SHADER_NODE_ORDER", "Nodes must use contiguous IDs in dependency order.", node);
@@ -709,7 +713,7 @@ internal static class ShaderValidation
         void Count(int count) => Require(node.Arguments.Length == count && node.Values.Length == 0, "SHADER_OPERATION_SHAPE");
         void Arithmetic(ShaderNode value) => Require(value.Semantic != ShaderSemantic.SrgbColor, "SHADER_COLOR_SPACE");
         void Merge(int left, int right) => Require(node.Semantic == ShaderGraphBuilder.Merge(A(left), A(right)), "SHADER_SEMANTIC_MISMATCH");
-        if (node.Operation is not (ShaderOperation.Input or ShaderOperation.Uniform or ShaderOperation.Native or ShaderOperation.Call or ShaderOperation.Sample2D or ShaderOperation.Sample2DWhen or ShaderOperation.SampleBufferTexel or ShaderOperation.SampleSurfaceIdentity or ShaderOperation.DirectLighting or ShaderOperation.SampleCube or ShaderOperation.ShadowVisibility or ShaderOperation.DirectLightingShadowed or ShaderOperation.PreviousViewProjectedUv or ShaderOperation.PreviousViewProjectedDepth or ShaderOperation.PreviousViewProjectedValid or ShaderOperation.PreviousViewIncidentDirection or ShaderOperation.PreviousViewIncidentValid)) Require(node.Name is null, "SHADER_OPERATION_SHAPE");
+        if (node.Operation is not (ShaderOperation.Input or ShaderOperation.Uniform or ShaderOperation.Native or ShaderOperation.Call or ShaderOperation.Sample2D or ShaderOperation.Sample2DWhen or ShaderOperation.SampleBufferTexel or ShaderOperation.BufferExtent or ShaderOperation.SampleSurfaceIdentity or ShaderOperation.DirectLighting or ShaderOperation.SampleCube or ShaderOperation.ShadowVisibility or ShaderOperation.DirectLightingShadowed or ShaderOperation.PreviousViewProjectedUv or ShaderOperation.PreviousViewProjectedDepth or ShaderOperation.PreviousViewProjectedValid or ShaderOperation.PreviousViewIncidentDirection or ShaderOperation.PreviousViewIncidentValid)) Require(node.Name is null, "SHADER_OPERATION_SHAPE");
         switch (node.Operation)
         {
             case ShaderOperation.Call:
@@ -785,6 +789,11 @@ internal static class ShaderValidation
                 ShaderNativeFunction function = functions[node.Name!];
                 Require(node.Type == function.ReturnType && node.Semantic == function.ReturnSemantic && node.Arguments.Length == function.Parameters.Length, "SHADER_NATIVE_SIGNATURE");
                 for (int i = 0; i < node.Arguments.Length; i++) Require(A(i).Type == function.Parameters[i].Type && A(i).Semantic == function.Parameters[i].Semantic, "SHADER_NATIVE_SIGNATURE"); break;
+            case ShaderOperation.BufferExtent:
+                Count(0);
+                Require(node.Name is not null&&resources is not null&&resources.TryGetValue(node.Name,out var extentResource)
+                    &&extentResource.Kind=="storageBuffer"&&node.Type==ShaderValueType.Float2&&node.Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_RESOURCE");
+                break;
             case ShaderOperation.SampleBufferTexel:
                 Count(1);
                 if(node.Name is null||resources is null||!resources.TryGetValue(node.Name,out var texelResource))

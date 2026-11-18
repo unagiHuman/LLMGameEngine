@@ -325,7 +325,7 @@ public sealed partial class ShaderGlslCompiler
         {if(!scopes[^1].TryAdd(id.Text,new(type,value)))throw Error("SHADER_GLSL_SYMBOL",id.Span,"Duplicate local variable.",id.Text);}
         private Data Zero(string type,ShaderSourceSpan at)=>type switch {
             "float"=>new(type,math.Scalar(0,at)),"int"=>new(type,math.Integer(0)),"bool"=>new(type,math.Boolean(false,at)),
-            "vec2" or "vec3" or "vec4"=>new(type,math.Vector([math.Scalar(0,at)],type[^1]-'0',at)),
+            "ivec2" or "vec2" or "vec3" or "vec4"=>new(type,math.Vector([math.Scalar(0,at)],type[^1]-'0',at)),
             "mat2" or "mat3"=>new(type,default,Enumerable.Range(0,type[^1]-'0').Select(_=>Zero("vec"+type[^1],at)).ToArray()),
             _=>throw TypeError(at,"Type cannot be used as a local variable.",type)};
         private Data Convert(Data value,string type,ShaderSourceSpan at)
@@ -853,16 +853,47 @@ public sealed partial class ShaderGlslCompiler
                     }finally{scopeFloors.Pop();Pop();}
                 }finally{activeCalls.Remove(name);functionCosts.TryGetValue(name,out var previous);functionCosts[name]=(function.Identifier.Span,previous.Calls+1,previous.Nodes+graph.NodeCount-functionStart);}
             }
+            if(name is "texelFetch" or "textureSize")
+            {
+                bool fetch=name=="texelFetch";
+                if(call.Arguments.Length!=(fetch?3:2))throw TypeError(at,"Texture call argument count differs.",name);
+                var resource=Evaluate(call.Arguments[0]).Resource??throw TypeError(at,"Texture call requires a bound sampler2D.",name);
+                if(resource.Binding.Kind!="storageBuffer")
+                    throw Error("SHADER_GLSL_TEXEL_SAMPLER",at,"texelFetch and textureSize require a numerical Buffer or field sampler.",resource.Binding.Kind);
+                if(Evaluate(call.Arguments[^1]) is not {Type:"int",Number.Integer:0})
+                    throw Error("SHADER_GLSL_SAMPLE_LOD0",at,"texelFetch and textureSize require constant integer LOD 0.",name);
+                var size=ShaderGlslArithmetic.From(graph.BufferExtent(resource,at));
+                if(!fetch)return new("ivec2",size);
+                var index=Evaluate(call.Arguments[1]);
+                if(index.Type!="ivec2")throw TypeError(at,"texelFetch requires ivec2 coordinates.",index.Type);
+                var one=math.Scalar(1,at);
+                var edge=math.Call("clamp",[index.Number,math.Scalar(0,at),math.Binary("-",size,one,at)],at);
+                return new("vec4",ShaderGlslArithmetic.From(graph.LoadBufferTexel(resource,math.As<ShaderFloat2>(edge,at),at)));
+            }
             if(name is "texture" or "texture2D" or "textureLod")
             {
                 if(call.Arguments.Length!=(name=="textureLod"?3:2))throw TypeError(at,"Texture call argument count differs.",name);
                 var resource=Evaluate(call.Arguments[0]).Resource??throw TypeError(at,"Texture call requires a bound sampler2D.");
                 var uv=math.As<ShaderFloat2>(Numeric(Evaluate(call.Arguments[1]),at),at);
                 var lod=name=="textureLod"?math.As<ShaderFloat>(Numeric(Evaluate(call.Arguments[2]),at),at):graph.Constant(0f,at);
+                if(name=="textureLod"&&resource.Binding.Kind=="storageBuffer"&&graph.Node(lod.NodeId) is {Operation:ShaderOperation.Constant,Values:[var level]}&&level!=0)
+                    throw Error("SHADER_GLSL_SAMPLE_LOD0",at,"Numerical Buffer and field samplers have no mipmaps. Use LOD 0.",resource.Binding.Name);
                 if(name!="textureLod")diagnostics.Add(new("SHADER_GLSL_SAMPLE_LOD0","info","The graph uses explicit LOD 0; implicit derivatives are unavailable.",Source:at,Hint:"Use textureLod for an explicit different LOD."));
                 return new("vec4",ShaderGlslArithmetic.From(graph.Sample(resource,uv,lod,at)));
             }
             var values=call.Arguments.Select(Evaluate).ToArray();
+            if(name=="ivec2")
+            {
+                var coordinates=math.Vector(values.Select(v=>Numeric(v,at)),2,at);
+                var components=new ShaderGlslArithmetic.Value[2];
+                for(int i=0;i<components.Length;i++)
+                {
+                    var value=math.Component(coordinates,i,at);
+                    var magnitude=math.Call("floor",[math.Call("abs",[value],at)],at);
+                    components[i]=math.Select(math.Binary("<",value,math.Scalar(0,at),at),math.Unary("-",magnitude,at),magnitude,at);
+                }
+                return new("ivec2",math.Vector(components,2,at));
+            }
             if(name is "mat2" or "mat3")
             {
                 int width=name[^1]-'0';var components=new List<ShaderGlslArithmetic.Value>();

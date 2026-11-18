@@ -184,5 +184,5 @@ public static partial class ShaderAuthoringInspection
         return reached;
     }
     internal static bool IsSample(ShaderNode node) => node.Operation is ShaderOperation.Sample2D or ShaderOperation.Sample2DWhen
-        or ShaderOperation.SampleCube or ShaderOperation.SampleBufferTexel or ShaderOperation.SampleSurfaceIdentity or ShaderOperation.ShadowVisibility;
+        or ShaderOperation.SampleCube or ShaderOperation.BufferExtent or ShaderOperation.SampleBufferTexel or ShaderOperation.SampleSurfaceIdentity or ShaderOperation.ShadowVisibility;
 }

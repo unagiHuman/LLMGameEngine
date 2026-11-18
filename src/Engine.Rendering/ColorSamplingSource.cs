@@ -72,6 +72,8 @@ public static partial class ColorShaderAuthoring
                 :$"{v}.Load(int3({x},{y},{level}))";
             if(RenderShadowSampling.IsShadow(resource.Kind)){slot++;continue;}
             if(packed)text.AppendLine($"float4 _enginePackedRead{n}(int pixel){{int channels=int(uniformValues[{m+5}]);if(channels==0)channels=4;if(channels!=1&&channels!=2&&channels!=4){{_engineSampleInvalid=true;return float4(0);}}int index=pixel*channels;float4 value=float4({v}[index],0,0,0);if(channels>1)value.y={v}[index+1];if(channels>2)value.z={v}[index+2];if(channels>3)value.w={v}[index+3];return value;}}");
+            if(program.NodeData.ToArray().Any(node=>node.Operation==ShaderOperation.BufferExtent&&node.Name==resource.Name))
+                text.AppendLine($"float2 _engineBufferExtent_{resource.Name}(){{return float2(uniformValues[{m}],uniformValues[{m+1}]);}}");
             if(program.NodeData.ToArray().Any(node=>node.Operation==ShaderOperation.SampleBufferTexel&&node.Name==resource.Name))
             {
                 string guard=finalOnly?"if(!_engineSampleFinite(texel))return float4(asfloat(2143289344));if(any(texel<0)||any(texel!=floor(texel))||texel.x>=float(width)||texel.y>=float(height)){_engineSampleInvalid=true;return float4(0);}":"if(!_engineSampleFinite(texel)||any(texel<0)||any(texel!=floor(texel))||texel.x>=float(width)||texel.y>=float(height)){_engineSampleInvalid=true;return float4(0);}";
