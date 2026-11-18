@@ -113,7 +113,7 @@ public sealed partial class AuthorShaderComposition
     public void QueueShaderValue(string? pass, string name, ShaderValueType type, Vector4 value)
     {
         if (pass is null && namedMaterials.Count != 0)
-            throw new RenderContractException("AUTHOR_MATERIAL_PROGRAM_REQUIRED", "Specify the named author material program with QueueMaterialShaderValue.");
+            throw new RenderContractException("AUTHOR_MATERIAL_PROGRAM_REQUIRED", "Specify the named author material program before the uniform name.");
         UniformUpdate? uniform = name is null ? null
             : pass is null ? materialUniforms.GetValueOrDefault(name) : passUniforms.GetValueOrDefault((pass, name));
         QueueUniform(uniform, pass ?? MaterialProgramId, name, type, value);
@@ -139,6 +139,13 @@ public sealed partial class AuthorShaderComposition
 
     /// <summary>Submit the collected updates on the renderer owner before the first consumer pass.</summary>
     public ForwardFrameInput ApplyFrameValues(ForwardRenderer renderer, long tick, ForwardFrameInput frame)
+    {
+        ApplyPendingFrameValues(renderer);
+        return BindFrame(renderer, tick, frame);
+    }
+
+    /// <summary>Submit pending changes before binding the frame. No work is performed when there are no changes.</summary>
+    public void ApplyPendingFrameValues(ForwardRenderer renderer)
     {
         if (pendingTextures.Count != 0 || pendingUniforms.Count != 0)
         {
@@ -167,7 +174,6 @@ public sealed partial class AuthorShaderComposition
             }
             BeginFrameValues();
         }
-        return BindFrame(renderer, tick, frame);
     }
 
     /// <summary>Bind the composition's accepted values without consuming queued logic from another generation.</summary>

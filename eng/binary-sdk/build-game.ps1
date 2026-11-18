@@ -111,6 +111,10 @@ try{
         $profile=if($ShaderIteration){'iteration'}else{'standard'}
         & $Dotnet (Join-Path $sdk 'tools/author-shader-cook/Engine.AuthorShaderCook.dll') $gameRoot $sdk $authorCooked $authorWork $profile
         if($LASTEXITCODE -ne 0){throw 'GAME_SHADER_AUTHOR_COOK_FAILED: author module Cook failed; see diagnostics above.'}
+        if((Test-Path -LiteralPath (Join-Path $authorCooked 'material-library.json')) -and
+            -not ([IO.File]::ReadAllText((Join-Path $gameRoot 'Program.cs')).Contains('materialLibrarySha256'))){
+            throw 'SKELETON_MATERIAL_HOST_REQUIRED: regenerate the skeleton host for named material programs.'
+        }
         if((Test-Path -LiteralPath (Join-Path $authorCooked 'target-plan.json')) -and
             -not ([IO.File]::ReadAllText((Join-Path $gameRoot 'Program.cs')).Contains('targetPlanSha256'))){
             throw 'SKELETON_TARGET_HOST_REQUIRED: regenerate the skeleton host for target declarations.'

@@ -46,6 +46,21 @@ public sealed class SceneDraw
     public void SetMaterialShaderValue(string name, Vector3 value) => SetValue(null, name, ShaderValueType.Float3, new(value, 0));
     public void SetMaterialShaderValue(string name, Vector4 value) => SetValue(null, name, ShaderValueType.Float4, value);
     public void SetMaterialShaderValue(string name, bool value) => SetValue(null, name, ShaderValueType.Bool, new(value ? 1 : 0, 0, 0, 0));
+    public void SetMaterialShaderValue(string program, string name, float value) => SetNamedValue(program, name, ShaderValueType.Float, new(value, 0, 0, 0));
+    public void SetMaterialShaderValue(string program, string name, Vector2 value) => SetNamedValue(program, name, ShaderValueType.Float2, new(value, 0, 0));
+    public void SetMaterialShaderValue(string program, string name, Vector3 value) => SetNamedValue(program, name, ShaderValueType.Float3, new(value, 0));
+    public void SetMaterialShaderValue(string program, string name, Vector4 value) => SetNamedValue(program, name, ShaderValueType.Float4, value);
+    public void SetMaterialShaderValue(string program, string name, bool value) => SetNamedValue(program, name, ShaderValueType.Bool, new(value ? 1 : 0, 0, 0, 0));
+
+    private void SetNamedValue(string program, string name, ShaderValueType type, Vector4 value)
+    {
+        try
+        {
+            if (ShaderComposition is null) throw new RenderContractException("AUTHOR_MATERIAL_PROGRAM_UNKNOWN", $"No named author material program '{program}'.");
+            ShaderComposition.QueueMaterialShaderValue(program, name, type, value);
+        }
+        catch (RenderContractException error) { ShaderRejection?.Invoke(error); }
+    }
 
     private void SetValue(string? pass, string name, ShaderValueType type, Vector4 value)
     {

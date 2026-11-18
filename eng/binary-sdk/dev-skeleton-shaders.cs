@@ -7,6 +7,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
 {
     private readonly string materialFile, postFile, shaders, validator;
     private readonly ForwardShaderPaths original;
+    private readonly bool supportsNamedMaterials;
     private readonly ShaderDevelopmentReload material, post;
     private readonly RenderPipelineSettings settings = new(1920, 1080, 1920, 1080);
     private ForwardShaderPaths paths;
@@ -22,7 +23,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private string? pipelineCache;
     public AuthorShaderComposition Composition => composition;
 
-    public DevelopmentSkeletonShaders(string game, string sdk, string work, ForwardShaderPaths original)
+    public DevelopmentSkeletonShaders(string game, string sdk, string work, ForwardShaderPaths original, bool supportsNamedMaterials = false)
     {
         materialFile = Path.Combine(game, "AuthorShaders", "MaterialModule.cs.txt");
         postFile = Path.Combine(game, "AuthorShaders", "PostModule.cs.txt");
@@ -30,13 +31,14 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         string worker = Path.Combine(sdk, "tools", "shader-dev-worker", "slang-worker.exe");
         shaders = Path.Combine(sdk, "shaders");
         this.original = original;
+        this.supportsNamedMaterials = supportsNamedMaterials;
         validator = Path.Combine(shaders, "finite-validation.comp.spv");
         material = new(materialFile, "MaterialModule", root, Path.Combine(work, "material-cook"), Path.Combine(work, "material-cache"), ShaderDevelopmentKind.Material, worker);
         post = new(postFile, "PostModule", root, Path.Combine(work, "post-cook"), Path.Combine(work, "post-cache"), ShaderDevelopmentKind.Color, worker);
         material.Ready.GetAwaiter().GetResult(); post.Ready.GetAwaiter().GetResult();
         var initialMaterial = material.RequestAsync(materialFile).GetAwaiter().GetResult();
         var initialPost = post.RequestAsync(postFile).GetAwaiter().GetResult();
-        if (!initialMaterial.Prepared || initialMaterial.Material is null) throw Failure(initialMaterial);
+        if (!initialMaterial.Prepared || initialMaterial.Material is null && initialMaterial.SkeletonMaterials is null) throw Failure(initialMaterial);
         if (!initialPost.Prepared || initialPost.Color is null) throw Failure(initialPost);
         acceptedMaterial = initialMaterial;
         acceptedPost = initialPost;
@@ -49,9 +51,19 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         (result.Code ?? "SHADER_DEV_PREPARE_FAILED") + ": " + string.Join(" | ", result.Diagnostics.Select(d => $"{d.Code} {d.File}:{d.Line}:{d.Column}: {d.Message}")));
 
     private AuthorShaderComposition CreateComposition(ShaderDevelopmentResult nextMaterial, ShaderDevelopmentResult nextPost)
-        => nextPost.SkeletonTargets is { } plan
+    {
+        if (nextMaterial.SkeletonMaterials is { } programs)
+        {
+            if (!supportsNamedMaterials)
+                throw new RenderContractException("SKELETON_MATERIAL_HOST_REQUIRED", "Regenerate the skeleton host for named material programs.");
+            var postProgram = nextPost.Color!;
+            return AuthorShaderComposition.CreateCooked(shaders, original, null, postProgram,
+                nextPost.SkeletonTargets ?? AuthorShaderComposition.BuildPlan(postProgram, null, null), programs);
+        }
+        return nextPost.SkeletonTargets is { } plan
             ? AuthorShaderComposition.CreateCooked(shaders, original, nextMaterial.Material!, nextPost.Color!, plan)
             : AuthorShaderComposition.Create(shaders, original, nextMaterial.Material!, nextPost.Color!);
+    }
 
     public ForwardRenderer CreateRenderer(bool timing, string? cache)
     {
@@ -82,7 +94,8 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
 
     // Called on the renderer owner each frame. Nothing is installed before the candidate is validated.
     public (bool Applied, bool Fallback, string Reason)? Poll(ForwardRenderer renderer, RenderSceneFrame scene,
-        ForwardWindowPresenter? presenter = null, Action<ForwardRenderer, AuthorShaderComposition>? adopt = null, UiLayer? overlay = null)
+        ForwardWindowPresenter? presenter = null, Action<ForwardRenderer, AuthorShaderComposition>? adopt = null, UiLayer? overlay = null,
+        Func<bool, RenderSceneFrame>? sceneInOrder = null)
     {
         bool adoptedComposition = false;
         try
@@ -96,9 +109,8 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 if (postPrepared is not null && !postPrepared.Prepared) return Finish(false, false, "PostModule: " + Failure(postPrepared).Message);
                 var nextMaterial = materialPrepared ?? acceptedMaterial;
                 var nextPost = postPrepared ?? acceptedPost;
-                var package = nextMaterial.Material!;
                 if (acceptedPost.SkeletonTargets is not null || nextPost.SkeletonTargets is not null || paths.MaterialPrograms is not null
-                    || AuthorShaderComposition.UsesNamedMaterial(package))
+                    || nextMaterial.SkeletonMaterials is not null || nextMaterial.Material is { } package && AuthorShaderComposition.UsesNamedMaterial(package))
                 {
                     if (presenter is null || adopt is null)
                         return Finish(false, false, "SKELETON_TARGET_HOST_REQUIRED: regenerate the skeleton host for target declaration reload.");
@@ -109,7 +121,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     ForwardRenderer? retired = null;
                     try
                     {
-                        var input = scene.ToForwardFrameInput();
+                        var input = (sceneInOrder?.Invoke(next.RequiresAuthorInstanceOrder) ?? scene).ToForwardFrameInput();
                         string identity = next.Pipeline.ColorPipeline!.Composition!.Identity;
                         input = input with { Binding = input.Binding with { BuildHash = identity, AssetHash = identity }, Overlay = overlay };
                         var candidateFrame = next.BindFrame(candidateRenderer, input.Binding.Tick, input);
