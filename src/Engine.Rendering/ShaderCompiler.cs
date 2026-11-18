@@ -58,6 +58,9 @@ public static class ShaderCompiler
             bool finalOnly = program.NumericChecks == ShaderNumericChecks.FinalOutput;
             bool structuredControl = program.UsesConditionalRegions || program.UsesFoldRanges;
             bool glslVertex=program.HasGlslVertex;
+            bool glslTranslucent=program.HasGlslTranslucentMaterial;
+            bool glslRaster=glslVertex||glslTranslucent;
+            string faultPrefix=glslVertex?"_engineVertex":"_engineTranslucent";
             var discarded=glslVertex&&!structuredControl?ShaderGlslVertexChecks.DiscardedNodes(program,usedVaryings):[];
             bool UsedVarying(ShaderGlslVarying varying)=>varying.NodeId is not null&&(usedVaryings is null||usedVaryings.Contains(varying.Name));
             var vertexVaryings=glslVertex?program.GlslVaryings:[];
@@ -94,7 +97,7 @@ public static class ShaderCompiler
             if(bindingAbi!=MaterialShaderAuthoring.DeviceBindingAbi&&program.Stage!=ShaderStage.Vertex&&MaterialShaderAuthoring.IsMasked(program)!=(bindingAbi==MaterialShaderAuthoring.MaskedSurfaceBindingAbi))throw ShaderErrors.Fail("SHADER_MASKED_ABI","Masked Surface requires its explicit entry marker and exact ABI.",actual:bindingAbi);
             if(bindingAbi!=MaterialShaderAuthoring.DeviceBindingAbi&&(surface&&MaterialShaderAuthoring.IsPremultiplied(program)!=(bindingAbi is MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi)||surface&&MaterialShaderAuthoring.IsTemporal(program)!=(bindingAbi==MaterialShaderAuthoring.PremultipliedTemporalBindingAbi)))throw ShaderErrors.Fail("SHADER_PREMULTIPLIED_ABI","Premultiplied Surface output requires its explicit entry marker and exact ABI.",actual:bindingAbi);
             if(bindingAbi!=MaterialShaderAuthoring.DeviceBindingAbi&&(materialFields&&bindingAbi!=MaterialShaderAuthoring.FieldSurfaceBindingAbi&&bindingAbi!=MaterialShaderAuthoring.MaskedSurfaceBindingAbi&&bindingAbi!=MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi&&bindingAbi!=MaterialShaderAuthoring.PremultipliedTemporalBindingAbi||!materialFields&&program.Stage!=ShaderStage.Vertex&&bindingAbi==MaterialShaderAuthoring.FieldSurfaceBindingAbi))throw ShaderErrors.Fail("SHADER_MATERIAL_FIELD_ABI","Material numeric fields require their explicit field Surface ABI.",actual:bindingAbi);
-            string? divideHelper = finalOnly ? null : surface ? "_engineSurfaceDivide" : sampled || storageCompute ? "_engineSampleDivide" : viewDivision ? "_engineViewDivide" : null;
+            string? divideHelper = finalOnly || glslTranslucent ? null : surface ? "_engineSurfaceDivide" : sampled || storageCompute ? "_engineSampleDivide" : viewDivision ? "_engineViewDivide" : null;
             if (sampled && bindingAbi != MaterialShaderAuthoring.DeviceBindingAbi && bindingAbi != ShaderGraphBuilder.SampledBindingAbi && bindingAbi != ColorShaderAuthoring.ViewSampledBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceSampledBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceViewSampledBindingAbi && bindingAbi != ColorShaderAuthoring.CoordinateSampledBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceCoordinateBindingAbi && bindingAbi != ColorShaderAuthoring.MotionBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceBufferBindingAbi && bindingAbi != RenderShadowSampling.ColorBindingAbi && bindingAbi != MaterialShaderAuthoring.StraightAlphaSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.BoundSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.ResourceSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.ShadowSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.FieldSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.MaskedSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.PremultipliedTemporalBindingAbi && !storageCompute)
                 throw ShaderErrors.Fail("SHADER_SAMPLE_ABI", "Sampled resources require the explicit sampled-color binding ABI.", expected: ShaderGraphBuilder.SampledBindingAbi, actual: bindingAbi);
             if (profile.Backend != "spirv" || profile.Profile != "spirv_1_3") throw ShaderErrors.Fail("SHADER_TARGET_UNSUPPORTED", "Only Slang SPIR-V 1.3 function generation is implemented.", expected: "spirv/spirv_1_3", actual: profile.Backend + "/" + profile.Profile);
@@ -131,7 +134,7 @@ public static class ShaderCompiler
             bool colorMathGuard=(program.UsesTranscendentalExpressions || program.RequiresGraphFunctionChecks) && !surface && !storageCompute && (bindingAbi==PostShaderAuthoring.BindingAbi || ComputeShaderAuthoring.WithoutPackedBuffers(bindingAbi)==ColorShaderAuthoring.AbiFor(program));
             var lines = new List<string>(); var map = new List<ShaderSourceMapEntry>();
             bool coordinates=RenderViewShader.RequiresCoordinates(program);
-            lines.Add(program.HasMaterialVertexInterface?"// Generated Shader IR schema 40. Forward material vertex interface.":program.UsesTranscendentalExpressions?"// Generated Shader IR schema 36. Typed transcendental operations retain finite validation.":program.IrSchemaVersion==32?"// Generated Shader IR schema 32. Typed numerical vectors, math and booleans support Compute and Fragment without semantic conversion.":program.IrSchemaVersion==31?"// Generated Shader IR schema 31. Explicit same-view device Depth and exact uint ObjectId share one declared resource; no Motion table.":program.IrSchemaVersion==30?"// Generated Shader IR schema 30. Explicit previous completed View rays reuse Motion camera metadata; cold, cuts and off-view are invalid.":program.IrSchemaVersion==29?"// Generated Shader IR schema 29. Bounded numerical Compute Fold bodies retain loops and lexical accumulator scope.":program.IrSchemaVersion==28?"// Generated Shader IR schema 28. Selected pure Compute Native functions retain explicit calls on the verified compiler target.":program.IrSchemaVersion==27?"// Generated Shader IR schema 27. Explicit numerical Float4 component selection for Compute.":program.IrSchemaVersion==25?"// Generated Shader IR schema 25. Current-view world projection exposes signed linear View depth without inverse reconstruction.":program.IrSchemaVersion==24?"// Generated Shader IR schema 24. Explicit scoped Compute conditionals and finite literal proof policy.":program.UsesOutlinedComputeValidation?"// Generated Shader IR schema 23. Built-in Compute validation helpers use explicit function calls on the verified compiler target.":RenderShadowSampling.RequiresInterpolated(program)?"// Generated Shader IR schema 22. Directional shadow comparisons use explicit texel-center bilinear PCF; legacy shadow resources keep nearest behavior.":RenderPreviousViewShader.RequiresPreviousView(program)?"// Generated Shader IR schema 21. Explicit world points project through the previous completed camera; cold, cuts and off-view points are invalid.":bufferTexel?"// Generated Shader IR schema 20. Raw base-level numerical buffer texels use finite integer coordinates and strict extent checks.":paired?"// Generated Shader IR schema 19. Two named numerical Compute roots share one invocation and one guarded output generation.":genericCube?"// Generated Shader IR schema 18. General Color and numerical Compute HDR Cube sampling; the owning Pass supplies exact Cube mips and explicit resources.":RenderShadowSampling.IsGeneric(program)?"// Generated Shader IR schema 17. General Compute shadow visibility; the owning Pass supplies exact Scene depth maps and row-vector metadata.":cascades?"// Generated Shader IR schema 15. Explicit directional cascades; the owning Pass supplies independent depth maps, captured ViewDepth splits and blend metadata.":gbuffer?"// Generated Shader IR schema 14. Same-pixel G-buffer Surface lighting; the owning Compute Pass supplies the exact layout and captured View.":shadow?"// Generated Shader IR schema 13. Explicit directional shadow visibility; the owning opaque Fragment Pass supplies named device-depth and row-vector projection metadata.":program.IrSchemaVersion==12?"// Generated Shader IR schema 12. Explicit conditional resource fetch; upstream expressions remain eager.":RenderMotionSampling.RequiresSurfaceIdentity(program)?"// Generated Shader IR schema 11. Current Surface identity and rigid Motion; the owning Pass supplies integer attachments and completed-frame metadata.":RenderMotionSampling.RequiresMotion(program)?"// Generated Shader IR schema 10. Rigid Motion function; the owning Pass supplies current attachments and previous completed-frame metadata.":coordinates ? "// Generated Shader IR schema 9. Current View coordinate function; the owning Pass supplies explicit resources and runtime camera parameters." : RenderSurfaceSampling.RequiresSurface(program) ? "// Generated Shader IR schema 6. Compute function; the owning Pass supplies current Forward surface resources and parameters." : surface ? "// Generated Shader IR schema 4. Opaque Fragment surface; the owning Pass supplies bindings and lighting." : sampled ? "// Generated Shader IR schema 3. Compute function; the owning Pass supplies explicit sampled resources and parameters."
+            lines.Add(glslTranslucent?"// Generated Shader IR schema 42. Forward GLSL translucent surface.":program.HasMaterialVertexInterface?"// Generated Shader IR schema 40. Forward material vertex interface.":program.UsesTranscendentalExpressions?"// Generated Shader IR schema 36. Typed transcendental operations retain finite validation.":program.IrSchemaVersion==32?"// Generated Shader IR schema 32. Typed numerical vectors, math and booleans support Compute and Fragment without semantic conversion.":program.IrSchemaVersion==31?"// Generated Shader IR schema 31. Explicit same-view device Depth and exact uint ObjectId share one declared resource; no Motion table.":program.IrSchemaVersion==30?"// Generated Shader IR schema 30. Explicit previous completed View rays reuse Motion camera metadata; cold, cuts and off-view are invalid.":program.IrSchemaVersion==29?"// Generated Shader IR schema 29. Bounded numerical Compute Fold bodies retain loops and lexical accumulator scope.":program.IrSchemaVersion==28?"// Generated Shader IR schema 28. Selected pure Compute Native functions retain explicit calls on the verified compiler target.":program.IrSchemaVersion==27?"// Generated Shader IR schema 27. Explicit numerical Float4 component selection for Compute.":program.IrSchemaVersion==25?"// Generated Shader IR schema 25. Current-view world projection exposes signed linear View depth without inverse reconstruction.":program.IrSchemaVersion==24?"// Generated Shader IR schema 24. Explicit scoped Compute conditionals and finite literal proof policy.":program.UsesOutlinedComputeValidation?"// Generated Shader IR schema 23. Built-in Compute validation helpers use explicit function calls on the verified compiler target.":RenderShadowSampling.RequiresInterpolated(program)?"// Generated Shader IR schema 22. Directional shadow comparisons use explicit texel-center bilinear PCF; legacy shadow resources keep nearest behavior.":RenderPreviousViewShader.RequiresPreviousView(program)?"// Generated Shader IR schema 21. Explicit world points project through the previous completed camera; cold, cuts and off-view points are invalid.":bufferTexel?"// Generated Shader IR schema 20. Raw base-level numerical buffer texels use finite integer coordinates and strict extent checks.":paired?"// Generated Shader IR schema 19. Two named numerical Compute roots share one invocation and one guarded output generation.":genericCube?"// Generated Shader IR schema 18. General Color and numerical Compute HDR Cube sampling; the owning Pass supplies exact Cube mips and explicit resources.":RenderShadowSampling.IsGeneric(program)?"// Generated Shader IR schema 17. General Compute shadow visibility; the owning Pass supplies exact Scene depth maps and row-vector metadata.":cascades?"// Generated Shader IR schema 15. Explicit directional cascades; the owning Pass supplies independent depth maps, captured ViewDepth splits and blend metadata.":gbuffer?"// Generated Shader IR schema 14. Same-pixel G-buffer Surface lighting; the owning Compute Pass supplies the exact layout and captured View.":shadow?"// Generated Shader IR schema 13. Explicit directional shadow visibility; the owning opaque Fragment Pass supplies named device-depth and row-vector projection metadata.":program.IrSchemaVersion==12?"// Generated Shader IR schema 12. Explicit conditional resource fetch; upstream expressions remain eager.":RenderMotionSampling.RequiresSurfaceIdentity(program)?"// Generated Shader IR schema 11. Current Surface identity and rigid Motion; the owning Pass supplies integer attachments and completed-frame metadata.":RenderMotionSampling.RequiresMotion(program)?"// Generated Shader IR schema 10. Rigid Motion function; the owning Pass supplies current attachments and previous completed-frame metadata.":coordinates ? "// Generated Shader IR schema 9. Current View coordinate function; the owning Pass supplies explicit resources and runtime camera parameters." : RenderSurfaceSampling.RequiresSurface(program) ? "// Generated Shader IR schema 6. Compute function; the owning Pass supplies current Forward surface resources and parameters." : surface ? "// Generated Shader IR schema 4. Opaque Fragment surface; the owning Pass supplies bindings and lighting." : sampled ? "// Generated Shader IR schema 3. Compute function; the owning Pass supplies explicit sampled resources and parameters."
                 : "// Generated Shader IR schema 1. Pure Compute function; the owning Pass supplies resources and parameters.");
             if (divideHelper is not null)
             {
@@ -208,6 +211,7 @@ public static class ShaderCompiler
             }
             bool graphLocalCheck = program.RequiresGraphFunctionChecks && !storageCompute && !surface && !colorMathGuard;
             if(glslVertex)ShaderGlslVertexChecks.EmitHelpers(lines,program);
+            if(glslTranslucent)ShaderGlslTranslucentChecks.EmitHelpers(lines,program);
             if (graphLocalCheck&&!glslVertex)
             {
                 lines.Add("static bool _engineGraphInvalid;");
@@ -227,10 +231,10 @@ public static class ShaderCompiler
                 string CheckedGraph(string expression, ShaderValueType type,int? nodeId=null)
                 {
                     if (finalOnly || !ShaderTypes.Numeric(type)) return expression;
-                    if(glslVertex)
+                    if(glslRaster)
                     {
                         int site=functionSiteOffset+(nodeId??function.OutputNodeId)+1;
-                        return FormattableString.Invariant($"_engineVertexChecked({expression},{site}u)");
+                        return FormattableString.Invariant($"{faultPrefix}Checked({expression},{site}u)");
                     }
                     string check = surface ? "_engineSurfaceCheck" : graphLocalCheck ? "_engineGraphCheck" : "_engineComputeCheck";
                     return check + "(" + expression + ")";
@@ -239,9 +243,9 @@ public static class ShaderCompiler
                 {
                     int start = lines.Count + 1;
                     string expression = Expression(node,divideHelper);
-                    expression=glslVertex&&!finalOnly&&ShaderTypes.Numeric(node.Type)?
-                        ShaderGlslVertexChecks.CheckedExpression(node,expression,functionSiteOffset+node.Id+1):CheckedGraph(expression,node.Type,node.Id);
-                    lines.Add($"    {((finalOnly||glslVertex) && ShaderTypes.Numeric(node.Type) ? "precise " : "")}{ShaderTypes.Slang(node.Type)} _engineN{node.Id} = {expression};");
+                    expression=glslRaster&&!finalOnly&&ShaderTypes.Numeric(node.Type)?
+                        ShaderGlslVertexChecks.CheckedExpression(node,expression,functionSiteOffset+node.Id+1,faultPrefix):CheckedGraph(expression,node.Type,node.Id);
+                    lines.Add($"    {((finalOnly||glslRaster) && ShaderTypes.Numeric(node.Type) ? "precise " : "")}{ShaderTypes.Slang(node.Type)} _engineN{node.Id} = {expression};");
                     map.Add(new(start, lines.Count, node.Id, node.Source));
                 }
                 if (!functionScope.UsesFoldRanges && !functionScope.UsesConditionalRegions)
@@ -305,7 +309,7 @@ public static class ShaderCompiler
             int entryLine=lines.Count;
             lines.Add($"{(surface?"_engineSurface":paired?"_engineComputePair":program.VertexNormalNodeId is not null?"_engineVertexResult":"float4")} {program.EntryPoint}({string.Join(", ", program.Parameters.Select(parameter => ShaderTypes.Slang(parameter.Type) + " " + parameter.Name))})");
             lines.Add("{");
-            if(glslVertex)lines.Add("    _engineVertexFault=0u;");
+            if(glslRaster)lines.Add($"    {faultPrefix}Fault=0u;");
             else if (graphLocalCheck) lines.Add("    _engineGraphInvalid=false;");
             var projectedDepthArguments=program.NodeData.ToArray().Where(n=>n.Operation==ShaderOperation.ViewProjectedViewDepth).Select(n=>n.Arguments[0]).ToHashSet();
             // Multi-result camera operations share one guarded call for identical node inputs.
@@ -355,16 +359,16 @@ public static class ShaderCompiler
                     if(storageCompute&&!finalOnly)lines.Add($"    _engineN{node.Id} = _engineComputeCheck(_engineN{node.Id});");
                     map.Add(new(lineStart,lines.Count,node.Id,node.Source));return;
                 }
-                if(!finalOnly && program.UsesTranscendentalExpressions && (surface || colorMathGuard || storageCompute) && node.Operation is ShaderOperation.Sqrt or ShaderOperation.Log)
+                if(!finalOnly && !glslTranslucent && program.UsesTranscendentalExpressions && (surface || colorMathGuard || storageCompute) && node.Operation is ShaderOperation.Sqrt or ShaderOperation.Log)
                     expression=(surface?"_engineSurface":"_engineCompute")+(node.Operation==ShaderOperation.Sqrt?"Sqrt(":"Log(")+"_engineN"+node.Arguments[0].ToString(CultureInfo.InvariantCulture)+")";
                 if(!finalOnly&&storageCompute&&node.Operation==ShaderOperation.Exp)expression="_engineComputeExp(_engineN"+node.Arguments[0].ToString(CultureInfo.InvariantCulture)+")";
                 if(!finalOnly && storageCompute && ShaderTypes.Numeric(node.Type) && !ShaderComputeConstantProofs.ReusesFiniteConstant(program,node)) expression = "_engineComputeCheck(" + expression + ")";
-                else if(!finalOnly && (surface||colorMathGuard) && node.Operation is ShaderOperation.Sin or ShaderOperation.Cos or ShaderOperation.Sqrt or ShaderOperation.Log or ShaderOperation.Atan2) expression=(surface?"_engineSurfaceCheck(":"_engineComputeCheck(")+expression+")";
+                else if(!finalOnly && !glslTranslucent && (surface||colorMathGuard) && node.Operation is ShaderOperation.Sin or ShaderOperation.Cos or ShaderOperation.Sqrt or ShaderOperation.Log or ShaderOperation.Atan2) expression=(surface?"_engineSurfaceCheck(":"_engineComputeCheck(")+expression+")";
                 if(!finalOnly&&program.UsesFoldRanges&&!storageCompute&&ShaderTypes.Numeric(node.Type)&&node.Operation is not(ShaderOperation.Input or ShaderOperation.Uniform))expression="_engineWhenCheck("+expression+")";
                 if(!finalOnly&&structuredControl&&(node.Operation is ShaderOperation.Input or ShaderOperation.Uniform)&&ShaderTypes.Numeric(node.Type))expression="_engineWhenCheck("+expression+")";
-                if(glslVertex&&!finalOnly&&ShaderTypes.Numeric(node.Type)&&node.Operation is not ShaderOperation.Constant)
-                    expression=ShaderGlslVertexChecks.CheckedExpression(node,expression,node.Id+1);
-                string precision=(finalOnly||glslVertex)&&ShaderTypes.Numeric(node.Type)?"precise ":"";
+                if(glslRaster&&!finalOnly&&ShaderTypes.Numeric(node.Type)&&node.Operation is not ShaderOperation.Constant)
+                    expression=ShaderGlslVertexChecks.CheckedExpression(node,expression,node.Id+1,faultPrefix);
+                string precision=(finalOnly||glslRaster)&&ShaderTypes.Numeric(node.Type)?"precise ":"";
                 lines.Add($"    {precision}{ShaderTypes.Slang(node.Type)} _engineN{node.Id} = {expression};");
                 map.Add(new(lineStart, lines.Count, node.Id, node.Source));
             }
@@ -569,6 +573,9 @@ internal static class ShaderValidation
         if (program.Capacity!=ShaderCapacity.DeviceBudget&&program.ResourceData.Length > ShaderGraphBuilder.MaximumResources) throw ShaderErrors.Fail("SHADER_RESOURCE_BOUNDS", "Too many sampled resources.");
         if (program.ResourceData.Length != 0 && program.Stage != ShaderStage.Compute && !(program.Stage==ShaderStage.Fragment&&program.SurfaceOutputs is not null))
             throw ShaderErrors.Fail("SHADER_SAMPLE_STAGE", "Explicit resource sampling is currently available only for Compute programs.");
+        if (MaterialSceneSampling.UsesScene(program) &&
+            (!MaterialShaderAuthoring.IsPremultiplied(program) || MaterialShaderAuthoring.IsTemporal(program)))
+            throw ShaderErrors.Fail(MaterialSceneSampling.TranslucentRequired, MaterialSceneSampling.ForwardSupport);
         foreach (var resource in program.ResourceData)
         {
             Resource(resource);
@@ -796,6 +803,8 @@ internal static class ShaderValidation
                     Require(resource.Kind is "texture2D" or "colorBuffer" or "storageBuffer" or "depth2D" or RenderIdentitySampling.Kind||RenderSurfaceSampling.IsBufferResource(resource.Kind),"SHADER_CONDITIONAL_SAMPLE_RESOURCE");
                 Require(A(0).Type == ShaderValueType.Float2 && A(0).Semantic == ShaderSemantic.None &&
                     A(1).Type == ShaderValueType.Float && A(1).Semantic == ShaderSemantic.None);
+                if (MaterialSceneSampling.IsResource(resource.Kind))
+                    Require(A(1).Operation == ShaderOperation.Constant && A(1).Values.Length == 1 && A(1).Values[0] == 0, "MATERIAL_SCENE_READ_LOD");
                 if (resource.Kind == "depth2D" || resource.Kind==RenderIdentitySampling.Kind || resource.Kind==RenderMotionSampling.Kind || RenderSurfaceSampling.IsSurfaceResource(resource.Kind))
                     Require(A(1).Operation == ShaderOperation.Constant && A(1).Values.Length == 1 && A(1).Values[0] == 0, resource.Kind == "depth2D" ? "SHADER_DEPTH_LOD" : "SHADER_SURFACE_LOD");
                 break;
@@ -857,6 +866,8 @@ internal static class ShaderValidation
             "texture2D" => resource.Type == ShaderValueType.Float4 && resource.Semantic is ShaderSemantic.LinearColor or ShaderSemantic.None,
             "sceneLights"=>resource.Name=="sceneLights"&&resource.Type==ShaderValueType.Float3&&resource.Semantic==ShaderSemantic.LinearColor,
             "textureCube"=>resource.Type==ShaderValueType.Float4&&resource.Semantic==ShaderSemantic.LinearColor,
+            MaterialSceneSampling.Color => resource.Name == resource.Kind && resource.Type == ShaderValueType.Float4 && resource.Semantic == ShaderSemantic.LinearColor,
+            MaterialSceneSampling.Depth => resource.Name == resource.Kind && resource.Type == ShaderValueType.Float4 && resource.Semantic == ShaderSemantic.None,
             "colorBuffer" => resource.Type == ShaderValueType.Float4 && resource.Semantic is ShaderSemantic.LinearColor or ShaderSemantic.SrgbColor,
             "storageBuffer" => resource.Type == ShaderValueType.Float4 && resource.Semantic == ShaderSemantic.None,
             RenderGBufferSampling.Kind=>resource.Type==ShaderValueType.Float4&&resource.Semantic==ShaderSemantic.None,

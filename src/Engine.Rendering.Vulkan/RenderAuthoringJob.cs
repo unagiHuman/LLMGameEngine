@@ -78,6 +78,10 @@ public sealed partial class RenderAuthoringComposer
         IReadOnlyList<RenderDeferredLayerAuthoringDefinition>? layers=null)
     {
         ArgumentNullException.ThrowIfNull(lighting);Subject="deferred:"+id;
+        if(programs.Values.Any(p=>p.Fragment.HasGlslTranslucentMaterial))
+            throw new RenderContractException("MATERIAL_GLSL_TRANSLUCENT_DEFERRED_UNSUPPORTED",MaterialShaderAuthoring.GlslTranslucentSupport);
+        if(programs.Values.Any(p=>MaterialSceneSampling.UsesScene(p.Fragment)))
+            throw new RenderContractException("PREMULTIPLIED_LAYER_TEMPORAL_OR_OPAQUE_SAMPLE_UNSUPPORTED",MaterialSceneSampling.ForwardSupport);
         if(programs.Values.Any(p=>p.Vertex.HasGlslVertex))
             throw new RenderContractException("GBUFFER_VERTEX_UNSUPPORTED",ShaderGlslVaryings.ForwardSupport);
         CaptureShader(Subject + "/lighting", lighting.Program);

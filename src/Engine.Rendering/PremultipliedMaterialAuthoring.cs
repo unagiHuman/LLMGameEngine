@@ -12,7 +12,10 @@ public static partial class MaterialShaderAuthoring
     /// <summary>An explicit entry-point marker is retained in owned IR; no field or old IR serialization changes.</summary>
     public static string PremultipliedEntryPoint(string entry)
     {if(!ShaderTypes.Identifier(entry))throw new RenderContractException("MATERIAL_PREMULTIPLIED_ENTRY");return PremultipliedPrefix+entry;}
-    public static bool IsPremultiplied(ShaderProgram program)=>program.SurfaceOutputs is not null&&program.EntryPoint.StartsWith(PremultipliedPrefix,StringComparison.Ordinal);
+    internal const string GlslTranslucentSupport="Use GlslOutputs.TranslucentMaterial with the Forward premultiplied blend. It respects author order, keeps opaque depth, and cannot cast shadows.";
+    internal static bool IsPremultipliedEntry(string entry)=>entry.StartsWith(PremultipliedPrefix,StringComparison.Ordinal);
+    internal static bool IsTemporalEntry(string entry)=>entry.StartsWith(PremultipliedPrefix+"temporal_",StringComparison.Ordinal);
+    public static bool IsPremultiplied(ShaderProgram program)=>program.SurfaceOutputs is not null&&IsPremultipliedEntry(program.EntryPoint);
     public static string PremultipliedTemporalEntryPoint(string entry)=>PremultipliedEntryPoint("temporal_"+entry);
     public static bool IsTemporal(ShaderProgram program)=>program.SurfaceOutputs?.Temporal is not null&&program.EntryPoint.StartsWith(PremultipliedPrefix+"temporal_",StringComparison.Ordinal);
     public static bool RequiresOpaqueDepth(ShaderProgram program)=>IsPremultiplied(program)&&program.Parameters.Any(p=>p.Kind=="input"&&p.Name is "opaqueDeviceDepth" or "opaqueRayDistanceGap");

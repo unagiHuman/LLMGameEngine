@@ -142,11 +142,11 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
                 if(instance.CastShadow)throw new RenderContractException("MATERIAL_ALPHA_CAST_SHADOW_UNSUPPORTED");
                 if(instance.World.M14!=0||instance.World.M24!=0||instance.World.M34!=0||instance.World.M44!=1)throw new RenderContractException("MATERIAL_ALPHA_AFFINE_WORLD_REQUIRED");
             }
-            if(instance.CastShadow&&Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Premultiplied)throw new RenderContractException("MATERIAL_PREMULTIPLIED_CAST_SHADOW_UNSUPPORTED");
-            if(Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Premultiplied&&instance.World!=Matrix4x4.Identity)throw new RenderContractException("MATERIAL_PREMULTIPLIED_IDENTITY_WORLD_REQUIRED");
+            if(instance.CastShadow&&Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Premultiplied)throw new RenderContractException("MATERIAL_PREMULTIPLIED_CAST_SHADOW_UNSUPPORTED",MaterialShaderAuthoring.GlslTranslucentSupport);
+            if(Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Premultiplied&&instance.World!=Matrix4x4.Identity)throw new RenderContractException("MATERIAL_PREMULTIPLIED_IDENTITY_WORLD_REQUIRED","Premultiplied draws require an identity instance transform. "+MaterialShaderAuthoring.GlslTranslucentSupport);
             if(Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Premultiplied&&++premultipliedInstances>1
                 &&Materials.Any(m=>m.Blend==ForwardMaterialBlend.Premultiplied&&!m.AuthorOrderedPremultiplied))
-                throw new RenderContractException("MATERIAL_PREMULTIPLIED_SINGLE_INSTANCE_REQUIRED");
+                throw new RenderContractException("MATERIAL_PREMULTIPLIED_SINGLE_INSTANCE_REQUIRED","Use AuthorOrderedPremultiplied to draw multiple premultiplied instances in author order. "+MaterialShaderAuthoring.GlslTranslucentSupport);
             var clip=instance.World*Camera.ViewProjection;var lightClip=instance.World*Camera.LightViewProjection;var normal=Matrix4x4.Transpose(inverse);if(!RenderMath.Finite(clip)||!RenderMath.Finite(lightClip))throw new RenderContractException("INSTANCE_NONFINITE",$"instance={instance.SourceEntityId}; objectId={instance.ObjectId}; reason=non-finite derived clip/vertex/normal; world={instance.World}");
             if(reuseVertices?.Invoke(instance)==true)continue;
             if(proveBounds?.Invoke(instance,clip,lightClip,normal)==true)continue;

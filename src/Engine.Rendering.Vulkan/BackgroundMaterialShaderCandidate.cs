@@ -55,9 +55,11 @@ public sealed unsafe partial class ForwardRenderer
     }
     private static void CompareDevelopmentMaterial(MaterialShaderPackage old,MaterialShaderPackage candidate,bool boundTexture=false)
     {
+        bool usesScene=MaterialSceneSampling.UsesScene(old.Fragment)||MaterialSceneSampling.UsesScene(candidate.Fragment);
+        const string sceneReadDetail="Background fragment replacement keeps the renderer's scene copy resources. Use PipelineDevelopmentSession.TryApplyPrograms to validate and exchange the vertex, fragment and scene copy requirements together.";
         if((old.Vertex.HasGlslVertex||candidate.Vertex.HasGlslVertex)&&old.Vertex.IrSha256!=candidate.Vertex.IrSha256)
             throw new RenderContractException("SHADER_DEV_MATERIAL_CONTRACT_CHANGED",
-                "Background fragment replacement keeps the existing Forward and shadow vertex stages. Use PipelineDevelopmentSession to validate and exchange the complete material.");
+                usesScene?sceneReadDetail:"Background fragment replacement keeps the existing Forward and shadow vertex stages. Use PipelineDevelopmentSession to validate and exchange the complete material.");
         var a=old.Manifest;var b=candidate.Manifest;
         if(a.BindingAbi!=b.BindingAbi||a.SchemaVersion!=b.SchemaVersion||a.MaskedShadowVersion!=b.MaskedShadowVersion||a.TextureSamplingVersion!=b.TextureSamplingVersion
             ||old.HasScreenData||candidate.HasScreenData||a.MaskedShadowVersion!=0
@@ -65,13 +67,13 @@ public sealed unsafe partial class ForwardRenderer
             ||!old.Fragment.Parameters.SequenceEqual(candidate.Fragment.Parameters)||!old.Fragment.Resources.SequenceEqual(candidate.Fragment.Resources)
             ||old.Fragment.Stage!=candidate.Fragment.Stage||old.Fragment.OutputSemantic!=candidate.Fragment.OutputSemantic
             ||old.Vertex.IrSha256!=candidate.Vertex.IrSha256||a.Products.Length!=b.Products.Length)
-            throw new RenderContractException("SHADER_DEV_MATERIAL_CONTRACT_CHANGED");
+            throw new RenderContractException("SHADER_DEV_MATERIAL_CONTRACT_CHANGED",usesScene?sceneReadDetail:null);
         for(int i=0;i<a.Products.Length;i++)
         {
             var x=a.Products[i];var y=b.Products[i];
             if(x.Name!=y.Name||x.Entry!=y.Entry||x.Stage!=y.Stage||x.ReflectionSha256!=y.ReflectionSha256
                 ||x.Name is "vertex" or "shadow" && x.BinarySha256!=y.BinarySha256)
-                throw new RenderContractException("SHADER_DEV_MATERIAL_CONTRACT_CHANGED");
+                throw new RenderContractException("SHADER_DEV_MATERIAL_CONTRACT_CHANGED",usesScene?sceneReadDetail:null);
         }
         if((boundTexture ? !MaterialShaderAuthoring.IsBound(old.Fragment)||!MaterialShaderAuthoring.IsBound(candidate.Fragment)
                 ||old.Fragment.Resources.Any(r=>r.Kind!="texture2D")||candidate.Fragment.Resources.Any(r=>r.Kind!="texture2D")
@@ -80,8 +82,9 @@ public sealed unsafe partial class ForwardRenderer
                 : old.Fragment.Resources.Length!=0||candidate.Fragment.Resources.Length!=0
                     ||MaterialShaderAuthoring.IsBound(old.Fragment)||MaterialShaderAuthoring.IsBound(candidate.Fragment))
             ||MaterialShaderAuthoring.IsTemporal(old.Fragment)||MaterialShaderAuthoring.IsTemporal(candidate.Fragment)
-            ||MaterialShaderAuthoring.RequiresOpaqueDepth(old.Fragment)||MaterialShaderAuthoring.RequiresOpaqueDepth(candidate.Fragment))
-            throw new RenderContractException("SHADER_DEV_MATERIAL_UNSUPPORTED");
+            ||MaterialShaderAuthoring.RequiresOpaqueDepth(old.Fragment)||MaterialShaderAuthoring.RequiresOpaqueDepth(candidate.Fragment)
+            ||usesScene)
+            throw new RenderContractException("SHADER_DEV_MATERIAL_UNSUPPORTED",usesScene?sceneReadDetail:null);
     }
     // Only reuse a proof for a bounded emission-only graph edit. All other edits retain
     // the original cold-renderer proof, including any native, divide, or unsafe surface change.

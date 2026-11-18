@@ -18,8 +18,8 @@ public static partial class MaterialShaderAuthoring
         }
         return values.Values.OrderBy(p=>p.Name,StringComparer.Ordinal).ToArray();
     }
-    public static bool IsBound(ShaderProgram program)=>program.SurfaceOutputs is not null&&(program.Resources.Length>0||UserUniforms(program).Length>0);
-    public static bool IsBound(ShaderProgram fragment,ShaderProgram vertex)=>fragment.SurfaceOutputs is not null&&(fragment.Resources.Length>0||UserUniforms(fragment,vertex).Length>0);
+    public static bool IsBound(ShaderProgram program)=>program.SurfaceOutputs is not null&&(MaterialSceneSampling.HasUserResources(program)||UserUniforms(program).Length>0);
+    public static bool IsBound(ShaderProgram fragment,ShaderProgram vertex)=>fragment.SurfaceOutputs is not null&&(MaterialSceneSampling.HasUserResources(fragment)||UserUniforms(fragment,vertex).Length>0);
     public static void ValidateBinding(ShaderProgram program,MaterialProgramBinding binding)
         =>ValidateBindingCore(program,Vertex(),binding,checkLink:false);
     public static void ValidateBinding(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding)
@@ -94,7 +94,8 @@ public static partial class MaterialShaderAuthoring
         =>ValidateReflection(json,program,Vertex());
     public static void ValidateReflection(string json,ShaderProgram program,ShaderProgram vertex)
     {
-        if(RequiresOpaqueDepth(program))json=ValidateOpaqueDepthReflection(json);
+        if(RequiresOpaqueDepth(program)||MaterialSceneSampling.ReadsDepth(program))json=ValidateOpaqueDepthReflection(json);
+        if(MaterialSceneSampling.ReadsColor(program)||MaterialSceneSampling.UsesFrame(program))json=ValidateSceneReadReflection(json,program);
         if(IsTemporal(program))json=ValidatePreviousFrameReflection(json);
         if(!IsBound(program,vertex)){ForwardLayout.ValidateReflection(json);return;}
         try

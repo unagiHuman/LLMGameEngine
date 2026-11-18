@@ -7,7 +7,8 @@ public static partial class MaterialShaderAuthoring
     /// <summary>Owned Surface IR marker for straight RGB and unit coverage in HDR Forward or a Deferred sorted layer.</summary>
     public static string StraightAlphaEntryPoint(string entry)
     {if(!ShaderTypes.Identifier(entry))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_ENTRY");return StraightAlphaPrefix+entry;}
-    public static bool IsStraightAlpha(ShaderProgram program)=>program.SurfaceOutputs is not null&&program.EntryPoint.StartsWith(StraightAlphaPrefix,StringComparison.Ordinal);
+    internal static bool IsStraightAlphaEntry(string entry)=>entry.StartsWith(StraightAlphaPrefix,StringComparison.Ordinal);
+    public static bool IsStraightAlpha(ShaderProgram program)=>program.SurfaceOutputs is not null&&IsStraightAlphaEntry(program.EntryPoint);
     public static ShaderProgram StraightAlphaFragment()
     {
         var b=new ShaderGraphBuilder();

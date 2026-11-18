@@ -17,8 +17,8 @@
       "category": "Material",
       "name": "MeshPhysicalMaterial",
       "engine": "RenderSceneBuilder.CreateOpaqueMaterial",
-      "difference": "基本の金属度・粗さのみ。拡張物理材質は未対応。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar scene = new RenderSceneBuilder();\nvar material = scene.CreateOpaqueMaterial(\"material\", new Vector4(0.4f, 0.2f, 0.1f, 1), metallic: 0.2f, roughness: 0.5f);",
+      "difference": "金属度・粗さのみ。拡張材質は未対応。",
+      "example": "using Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nscene.CreateOpaqueMaterial(\"material\", new(.4f, .2f, .1f, 1), metallic: .2f, roughness: .5f);",
       "refs": [
         "T:Engine.Rendering.RenderSceneBuilder",
         "M:Engine.Rendering.RenderSceneBuilder.CreateOpaqueMaterial(System.String,System.Numerics.Vector4,System.Single,System.Single,Engine.Rendering.RenderTextureHandle,System.String)"
@@ -63,8 +63,8 @@
       "category": "Material",
       "name": "MeshStandardMaterial.normalMap",
       "engine": "MaterialNormalMapping.Decode / ToWorld",
-      "difference": "Data texture を接線空間から world normal へ変換。tangent Y は正。",
-      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar texture = graph.Texture2D(\"normalMap\", ShaderSemantic.None);\nvar uv = graph.Input<ShaderFloat2>(\"uv\");\nvar sample = graph.Sample(texture, uv, graph.Constant(0f));\nvar normal = MaterialNormalMapping.ToWorld(graph, MaterialNormalMapping.Decode(graph, sample, graph.Constant(1f)));",
+      "difference": "Data texture を world normal に変換。接線 Y は正。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar map = g.Texture2D(\"normalMap\", ShaderSemantic.None);\nvar n = g.Sample(map, g.Input<ShaderFloat2>(\"uv\"), g.Constant(0f));\nvar world = MaterialNormalMapping.ToWorld(g, MaterialNormalMapping.Decode(g, n, g.Constant(1f)));",
       "refs": [
         "T:Engine.Rendering.MaterialNormalMapping",
         "M:Engine.Rendering.MaterialNormalMapping.Decode(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},System.String,System.Int32)",
@@ -82,12 +82,13 @@
     {
       "category": "Material",
       "name": "transparent / opacity",
-      "engine": "RenderSceneBuilder.AddTransparentMaterial",
-      "difference": "straight alpha の明示経路。opaque と自動で切り替わらない。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar scene = new RenderSceneBuilder();\nscene.AddTransparentMaterial(\"glass\", new Vector4(0.4f, 0.6f, 0.8f, 0.5f));",
+      "engine": "RenderSceneBuilder.AddTransparentMaterial / GlslOutputs.TranslucentMaterial",
+      "difference": "straight alpha は明示選択。GLSL は straight の gl_FragColor を作者順で Forward premultiplied 合成。自動ソート・depth 書込みなし。",
+      "example": "using Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nscene.AddTransparentMaterial(\"glass\", new(.4f, .6f, .8f, .5f));",
       "refs": [
         "T:Engine.Rendering.RenderSceneBuilder",
-        "M:Engine.Rendering.RenderSceneBuilder.AddTransparentMaterial(System.String,System.Numerics.Vector4,System.Boolean,System.Single,System.Single,System.String,System.String)"
+        "M:Engine.Rendering.RenderSceneBuilder.AddTransparentMaterial(System.String,System.Numerics.Vector4,System.Boolean,System.Single,System.Single,System.String,System.String)",
+        "M:Engine.Rendering.GlslOutputs.TranslucentMaterial(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4})"
       ],
       "noEquivalent": false
     },
@@ -206,8 +207,8 @@
       "category": "Camera",
       "name": "PerspectiveCamera.fov / near / far / aspect / lookAt",
       "engine": "ForwardCamera.Create / ViewProjection",
-      "difference": "lookAt は Create(eye, target, …)。ViewProjection に fov（radians）等を設定し、Vulkan 向けに Y を反転。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar eye = new Vector3(6, 5, 9);\nvar target = Vector3.Zero;\nvar camera = ForwardCamera.Create(eye, target, new Vector3(-4, 8, 6), target);\nvar projection = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 4, 16f / 9f, 0.1f, 100f);\nprojection.M22 = -projection.M22;\ncamera = camera with { ViewProjection = Matrix4x4.CreateLookAt(eye, target, Vector3.UnitY) * projection };",
+      "difference": "Create で lookAt。ViewProjection に fov（rad）等を指定し Vulkan 用に Y 反転。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar eye = new Vector3(6, 5, 9);\nvar target = Vector3.Zero;\nvar camera = ForwardCamera.Create(eye, target, new(-4, 8, 6), target);\nvar p = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 4, 16f / 9f, .1f, 100f);\np.M22 = -p.M22;\ncamera = camera with { ViewProjection = Matrix4x4.CreateLookAt(eye, target, Vector3.UnitY) * p };",
       "refs": [
         "T:Engine.Rendering.ForwardCamera",
         "M:Engine.Rendering.ForwardCamera.Create(System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3)",
@@ -270,7 +271,7 @@
       "name": "BufferGeometry.attribute",
       "engine": "ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv",
       "difference": "頂点は Position・Normal・Uv 固定、index は uint。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar mesh = ForwardGeometry.Cube();\nForwardVertex vertex = mesh.Vertices[0];\nVector3 position = vertex.Position, normal = vertex.Normal;\nVector2 uv = vertex.Uv;\nuint[] indices = mesh.Indices;",
+      "example": "using Engine.Rendering;\nvar mesh = ForwardGeometry.Cube();\nvar v = mesh.Vertices[0];\nvar (position, normal, uv) = (v.Position, v.Normal, v.Uv);\nvar indices = mesh.Indices;",
       "refs": [
         "T:Engine.Rendering.ForwardGeometry",
         "M:Engine.Rendering.ForwardGeometry.Cube(System.String)",
@@ -300,8 +301,8 @@
       "category": "Post-processing",
       "name": "EffectComposer / RenderPass / ShaderPass",
       "engine": "ShaderGlslCompiler.CompilePost / GlslOutputs.Color",
-      "difference": "mainImage を Color Graph へ変換。既定は SceneLinear、符号化済みの最終色は DisplaySrgb。遅い shader は両 Builder の ShaderNumericChecks.FinalOutput を明示選択。中間 NaN の調査は PerNode。",
-      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Post(graph, graph.Constant(0f), graph.Constant(new Vector2(1920,1080)));\nvar rgba = glsl.CompilePost(\"uniform vec3 iResolution; void mainImage(out vec4 c,in vec2 p){c=vec4(p/iResolution.xy,0.5,1.0);}\");\nvar program = graph.Build(\"glslColor\", GlslOutputs.Color(graph, rgba, ColorOutputEncoding.DisplaySrgb));",
+      "difference": "mainImage → Color Graph。既定 SceneLinear。符号化済み最終色は DisplaySrgb。速度は FinalOutput を選択。中間 NaN は PerNode。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar g = new ShaderGraphBuilder();\nvar rgba = GlslInputs.Post(g, g.Constant(0f), g.Constant(new Vector2(1920,1080)))\n    .CompilePost(\"uniform vec3 iResolution; void mainImage(out vec4 c,in vec2 p){c=vec4(p/iResolution.xy,0.5,1.0);}\");\nvar program = g.Build(\"glslColor\", GlslOutputs.Color(g, rgba, ColorOutputEncoding.DisplaySrgb));",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
         "T:Engine.Rendering.ShaderGlslCompiler",
@@ -333,7 +334,7 @@
       "name": "OutputPass",
       "engine": "RenderAuthoringComposer.SetToneMap",
       "difference": "線形色は tone と sRGB、None は clamp と sRGB。DisplaySrgb はそのまま。",
-      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nstatic void ConfigureOutput(RenderAuthoringComposer composer)\n{\n    composer.SetToneMap(ToneMapOperator.None, 1f);\n}\n_ = (System.Action<RenderAuthoringComposer>)ConfigureOutput;",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar configure = (RenderAuthoringComposer c) => c.SetToneMap(ToneMapOperator.None, 1f);",
       "refs": [
         "T:Engine.Rendering.Vulkan.RenderAuthoringComposer",
         "M:Engine.Rendering.Vulkan.RenderAuthoringComposer.SetToneMap(Engine.Rendering.ToneMapOperator,System.Single)",
@@ -442,7 +443,7 @@
       "name": "requestAnimationFrame / renderer.setAnimationLoop / Clock",
       "engine": "GameHost.Advance / Tick",
       "difference": "初期化済み host が時刻・入力・fixed step を管理。",
-      "example": "using Engine.Gameplay;\nstatic long Advance(GameHost host, long timestamp, InputActionSnapshot input)\n{\n    host.Advance(timestamp, input);\n    return host.Tick;\n}\n_ = (System.Func<GameHost, long, InputActionSnapshot, long>)Advance;",
+      "example": "using Engine.Gameplay;\nvar advance = (GameHost host, long timestamp, InputActionSnapshot input) =>\n{\n    host.Advance(timestamp, input);\n    return host.Tick;\n};",
       "refs": [
         "T:Engine.Gameplay.GameHost",
         "M:Engine.Gameplay.GameHost.Advance(System.Int64,Engine.Gameplay.InputActionSnapshot,System.Collections.Generic.IEnumerable{Engine.Gameplay.PointerSample},System.Int32,System.Int32,System.Boolean)",
@@ -455,7 +456,7 @@
       "name": "scene.background / Sky",
       "engine": "AtmosphereSkyAuthoring.Build",
       "difference": "大気 pass を構成 callback で接続。実行例 examples/outdoor-sky-fog。",
-      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nstatic RenderColor AddSky(RenderAuthoringComposer composer, IRenderScreenOutputs view, RenderColor color, AtmosphereSky sky)\n{\n    return AtmosphereSkyAuthoring.Build(composer, view, color, \"sky\", sky).Output;\n}\n_ = (System.Func<RenderAuthoringComposer, IRenderScreenOutputs, RenderColor, AtmosphereSky, RenderColor>)AddSky;",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar sky = (RenderAuthoringComposer c, IRenderScreenOutputs v, RenderColor input, AtmosphereSky a) =>\n    AtmosphereSkyAuthoring.Build(c, v, input, \"sky\", a).Output;",
       "refs": [
         "T:Engine.Rendering.Vulkan.AtmosphereSkyAuthoring",
         "M:Engine.Rendering.Vulkan.AtmosphereSkyAuthoring.Build(Engine.Rendering.Vulkan.RenderAuthoringComposer,Engine.Rendering.Vulkan.IRenderScreenOutputs,Engine.Rendering.Vulkan.RenderColor,System.String,Engine.Rendering.AtmosphereSky,Engine.Rendering.AtmosphereSolarDiscSettings)",
@@ -468,7 +469,7 @@
       "name": "Fog / FogExp2",
       "engine": "VolumeFogAuthoring.Build",
       "difference": "volume medium と距離を指定。実行例 examples/outdoor-sky-fog。",
-      "example": "using Engine.Rendering.Vulkan;\nstatic RenderColor AddFog(RenderAuthoringComposer composer, IRenderScreenOutputs view, RenderColor input)\n{\n    var options = new VolumeFogOptions { Steps = 8, MaxDistance = 32f, Extinction = 0.012f };\n    return VolumeFogAuthoring.Build(composer, view, input, \"fog\", options).Output;\n}\n_ = (System.Func<RenderAuthoringComposer, IRenderScreenOutputs, RenderColor, RenderColor>)AddFog;",
+      "example": "using Engine.Rendering.Vulkan;\nvar fog = (RenderAuthoringComposer c, IRenderScreenOutputs v, RenderColor input) =>\n    VolumeFogAuthoring.Build(c, v, input, \"fog\", new VolumeFogOptions { Steps = 8, MaxDistance = 32f, Extinction = .012f }).Output;",
       "refs": [
         "T:Engine.Rendering.Vulkan.VolumeFogAuthoring",
         "M:Engine.Rendering.Vulkan.VolumeFogAuthoring.Build(Engine.Rendering.Vulkan.RenderAuthoringComposer,Engine.Rendering.Vulkan.IRenderScreenOutputs,System.String,Engine.Rendering.Vulkan.VolumeFogOptions,Engine.Rendering.Vulkan.VolumeFogMediumBuilder)",
@@ -484,7 +485,7 @@
       "name": "Water / Water2",
       "engine": "WaterSurfaceAuthoring",
       "difference": "反射水面は [coastal-water](../examples/coastal-water/README.md)、水際は [coastal-shoreline](../examples/coastal-shoreline/README.md)。",
-      "example": "using Engine.Rendering.Vulkan;\nstatic RenderColor AddWater(RenderAuthoringComposer composer, IRenderScreenOutputs view, RenderDeferredLayerOutputs donor)\n{\n    return WaterSurfaceAuthoring.Build(composer, view, donor, \"water\").Color;\n}\n_ = (System.Func<RenderAuthoringComposer, IRenderScreenOutputs, RenderDeferredLayerOutputs, RenderColor>)AddWater;",
+      "example": "using Engine.Rendering.Vulkan;\nvar water = (RenderAuthoringComposer c, IRenderScreenOutputs v, RenderDeferredLayerOutputs donor) =>\n    WaterSurfaceAuthoring.Build(c, v, donor, \"water\").Color;",
       "refs": [
         "T:Engine.Rendering.Vulkan.WaterSurfaceAuthoring",
         "T:Engine.Rendering.Vulkan.RenderAuthoringComposer",
@@ -493,6 +494,21 @@
         "T:Engine.Rendering.Vulkan.RenderColor"
       ],
       "noEquivalent": true
+    },
+    {
+      "category": "Water",
+      "name": "depthTexture / transmission",
+      "searchTerms": [
+        "refraction"
+      ],
+      "engine": "ShaderGlslCompiler.CompileTranslucentMaterial / GlslOutputs.TranslucentMaterial",
+      "difference": "opaqueColor と opaqueViewDepth に入るのは不透明物だけ。vScreenUv は画素 UV、vViewDepth は線形深度。UV をずらすと手前の物を拾う場合がある。[水面の例](../examples/glsl-translucent-water/README.md)。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar rgba = GlslInputs.Material(g, g.Constant(0f)).CompileTranslucentMaterial(\n    \"uniform sampler2D opaqueColor; void main(){gl_FragColor=vec4(texture2D(opaqueColor,vScreenUv).rgb,0.5);}\");\n_ = g.BuildSurface(\"glass\", GlslOutputs.TranslucentMaterial(g, rgba));",
+      "refs": [
+        "M:Engine.Rendering.ShaderGlslCompiler.CompileTranslucentMaterial(System.String,System.String,Engine.Rendering.ShaderProgram)",
+        "M:Engine.Rendering.GlslOutputs.TranslucentMaterial(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4})"
+      ],
+      "noEquivalent": false
     }
   ]
 }

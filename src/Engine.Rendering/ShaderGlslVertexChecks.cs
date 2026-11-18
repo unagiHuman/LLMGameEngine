@@ -10,24 +10,25 @@ internal static class ShaderGlslVertexChecks
     internal const uint Marker = NaN | 0x15ce01u;
     internal const uint PayloadMask = 0x003fffffu;
 
-    internal static (uint Low,uint High) Signature(ShaderProgram vertex)
+    internal static (uint Low,uint High) Signature(ShaderProgram program)
     {
-        ulong hash=ulong.Parse(vertex.IrSha256.AsSpan(0,11),NumberStyles.HexNumber,CultureInfo.InvariantCulture);
+        ulong hash=ulong.Parse(program.IrSha256.AsSpan(0,11),NumberStyles.HexNumber,CultureInfo.InvariantCulture);
         return ((uint)hash&PayloadMask,(uint)(hash>>22));
     }
 
-    internal static ShaderSourceSpan? Source(ShaderProgram vertex,uint site,out int? nodeId)
+    internal static ShaderSourceSpan? Source(ShaderProgram program,uint site,out int? nodeId)
     {
+        var origin=program.GlslVertexSource??program.GlslTranslucentSource;
         nodeId=null;
-        if(site==0)return vertex.GlslVertexSource;
+        if(site==0)return origin;
         int id=(int)site-1;
-        if(id<vertex.NodeData.Length)
+        if(id<program.NodeData.Length)
         {
             nodeId=id;
-            return GlslSource(vertex.NodeData[id].Source);
+            return GlslSource(program.NodeData[id].Source);
         }
-        id-=vertex.NodeData.Length;
-        foreach(var function in vertex.GraphFunctionData)
+        id-=program.NodeData.Length;
+        foreach(var function in program.GraphFunctionData)
         {
             if(id<function.NodeData.Length)return GlslSource(function.NodeData[id].Source);
             id-=function.NodeData.Length;
@@ -35,26 +36,13 @@ internal static class ShaderGlslVertexChecks
         return null;
 
         ShaderSourceSpan? GlslSource(ShaderSourceSpan source)
-            =>source.File==vertex.GlslVertexSource?.File&&source.Line>0?source:vertex.GlslVertexSource;
+            =>source.File==origin?.File&&source.Line>0?source:origin;
     }
 
     internal static void EmitHelpers(List<string> source,ShaderProgram vertex)
     {
         var (low,high)=Signature(vertex);
-        source.Add("static uint _engineVertexFault;");
-        source.Add("void _engineVertexRecordFault(uint site) { if(_engineVertexFault==0u) _engineVertexFault=site; }");
-        foreach(string type in new[]{"float","float2","float3","float4"})
-        {
-            string any(string condition)=>type=="float"?condition:$"any({condition})";
-            source.Add($"bool _engineVertexFinite({type} v) {{ return all((asuint(v)&0x7f800000u)!=0x7f800000u); }}");
-            source.Add($"{type} _engineVertexChecked({type} v,uint site) {{ if(!_engineVertexFinite(v)) {{ _engineVertexRecordFault(site); return {type}(0); }} return v; }}");
-            if(vertex.NumericChecks==ShaderNumericChecks.PerNode)
-            {
-                source.Add($"{type} _engineVertexDivide({type} a,{type} b,uint site) {{ if({any("(asuint(b)&0x7fffffffu)==0u")}) {{ _engineVertexRecordFault(site); return {type}(0); }} return _engineVertexChecked(a/b,site); }}");
-                source.Add($"{type} _engineVertexSqrt({type} a,uint site) {{ if({any("a<0")}) {{ _engineVertexRecordFault(site); return {type}(0); }} return _engineVertexChecked(sqrt(a),site); }}");
-                source.Add($"{type} _engineVertexLog({type} a,uint site) {{ if({any("a<=0")}) {{ _engineVertexRecordFault(site); return {type}(0); }} return _engineVertexChecked(log(a),site); }}");
-            }
-        }
+        EmitFiniteHelpers(source,vertex,"_engineVertex");
         source.Add("""
             uint _engineVertexFaultChecksum(uint site) { return ((site*2654435761u)^(site>>7))&1023u; }
             float4 _engineVertexFaultVarying(uint site)
@@ -77,12 +65,30 @@ internal static class ShaderGlslVertexChecks
             """));
     }
 
-    internal static string CheckedExpression(ShaderNode node,string expression,int site)
+    internal static void EmitFiniteHelpers(List<string> source,ShaderProgram program,string prefix)
+    {
+        source.Add($"static uint {prefix}Fault;");
+        source.Add($"void {prefix}RecordFault(uint site) {{ if({prefix}Fault==0u) {prefix}Fault=site; }}");
+        foreach(string type in new[]{"float","float2","float3","float4"})
+        {
+            string any(string condition)=>type=="float"?condition:$"any({condition})";
+            source.Add($"bool {prefix}Finite({type} v) {{ return all((asuint(v)&0x7f800000u)!=0x7f800000u); }}");
+            source.Add($"{type} {prefix}Checked({type} v,uint site) {{ if(!{prefix}Finite(v)) {{ {prefix}RecordFault(site); return {type}(0); }} return v; }}");
+            if(program.NumericChecks==ShaderNumericChecks.PerNode)
+            {
+                source.Add($"{type} {prefix}Divide({type} a,{type} b,uint site) {{ if({any("(asuint(b)&0x7fffffffu)==0u")}) {{ {prefix}RecordFault(site); return {type}(0); }} return {prefix}Checked(a/b,site); }}");
+                source.Add($"{type} {prefix}Sqrt({type} a,uint site) {{ if({any("a<0")}) {{ {prefix}RecordFault(site); return {type}(0); }} return {prefix}Checked(sqrt(a),site); }}");
+                source.Add($"{type} {prefix}Log({type} a,uint site) {{ if({any("a<=0")}) {{ {prefix}RecordFault(site); return {type}(0); }} return {prefix}Checked(log(a),site); }}");
+            }
+        }
+    }
+
+    internal static string CheckedExpression(ShaderNode node,string expression,int site,string prefix="_engineVertex")
         =>node.Operation switch
         {
-            ShaderOperation.Divide=>FormattableString.Invariant($"_engineVertexDivide(_engineN{node.Arguments[0]},_engineN{node.Arguments[1]},{site}u)"),
-            ShaderOperation.Sqrt or ShaderOperation.Log=>FormattableString.Invariant($"_engineVertex{node.Operation}(_engineN{node.Arguments[0]},{site}u)"),
-            _=>FormattableString.Invariant($"_engineVertexChecked({expression},{site}u)")
+            ShaderOperation.Divide=>FormattableString.Invariant($"{prefix}Divide(_engineN{node.Arguments[0]},_engineN{node.Arguments[1]},{site}u)"),
+            ShaderOperation.Sqrt or ShaderOperation.Log=>FormattableString.Invariant($"{prefix}{node.Operation}(_engineN{node.Arguments[0]},{site}u)"),
+            _=>FormattableString.Invariant($"{prefix}Checked({expression},{site}u)")
         };
 
     internal static HashSet<int> DiscardedNodes(ShaderProgram program,HashSet<string>? usedVaryings)

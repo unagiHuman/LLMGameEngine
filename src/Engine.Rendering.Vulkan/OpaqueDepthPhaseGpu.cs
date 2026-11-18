@@ -1,3 +1,5 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
 using Engine.Rendering;
 using Silk.NET.Vulkan;
 
@@ -8,6 +10,33 @@ public sealed unsafe partial class ForwardRenderer
     private NativeImage? _opaqueDepth;
     private RenderPass _transparentPass;
     private Framebuffer _transparentFramebuffer;
+    private NativeImage? _opaqueColorCopy;
+    private bool _mayReadOpaqueColor,_mayReadOpaqueViewDepth,_mayUseSceneReadParameters;
+    private bool _activeSceneReadColor,_activeSceneReadDepth;
+    private readonly float[] _sceneReadParameters=new float[MaterialSceneSampling.FrameBytes/sizeof(float)];
+    private readonly ConditionalWeakTable<CompiledRenderGraph,Dictionary<(bool Color,bool Depth),CompiledRenderGraph>> _sceneReadGraphs=new();
+    private static PushConstantRange SceneReadPushRange=>new(ShaderStageFlags.FragmentBit,0,MaterialSceneSampling.FrameBytes);
+    private int SceneReadExtraPasses=>_mayReadOpaqueColor?(UsesOpaqueDepthPhase?1:2):_mayReadOpaqueViewDepth&&!UsesOpaqueDepthPhase?2:0;
+
+    private void InitializeOpaqueSceneReads()
+    {
+        if(_materialProgramLibrary is not {} library)return;
+        foreach(var package in library.Programs.Values)
+        {
+            var fragment=package.Fragment;
+            _mayReadOpaqueColor|=MaterialSceneSampling.ReadsColor(fragment);
+            _mayReadOpaqueViewDepth|=MaterialSceneSampling.ReadsDepth(fragment);
+            _mayUseSceneReadParameters|=MaterialSceneSampling.UsesFrame(fragment);
+        }
+    }
+
+    private void ConfigureSceneReadPushRange(ref PipelineLayoutCreateInfo layout,PushConstantRange* range)
+    {
+        if(!_mayUseSceneReadParameters)return;
+        layout.PushConstantRangeCount=1;
+        layout.PPushConstantRanges=range;
+    }
+
     private bool UsesOpaqueDepthPhase => UsesTransparentTemporal||_defaultMaterialPackage is {} d&&MaterialShaderAuthoring.RequiresOpaqueDepth(d.Fragment)||_materialProgramLibrary?.Programs.Values.Any(p=>MaterialShaderAuthoring.RequiresOpaqueDepth(p.Fragment))==true;
 
     private void CreateOpaqueDepthPhase()
@@ -15,12 +44,12 @@ public sealed unsafe partial class ForwardRenderer
         if(_materialProgramLibrary?.Programs.Values.Any(p=>MaterialShaderAuthoring.IsPremultiplied(p.Fragment))==true&&!Capabilities.Supports("forward-premultiplied-hdr-v1"))
             throw new RenderContractException("MATERIAL_PREMULTIPLIED_BLEND_FORMAT_UNSUPPORTED");
         if(!UsesOpaqueDepthPhase)return;
-        _vk.GetPhysicalDeviceFormatProperties(_physical,_depthFormat,out var properties);
-        var required=FormatFeatureFlags.SampledImageBit|FormatFeatureFlags.TransferSrcBit|FormatFeatureFlags.TransferDstBit;
-        var query=_vk.GetPhysicalDeviceImageFormatProperties(_physical,_depthFormat,ImageType.Type2D,ImageTiling.Optimal,ImageUsageFlags.SampledBit|ImageUsageFlags.TransferDstBit,0,out var imageProperties);
-        if((properties.OptimalTilingFeatures&required)!=required||query!=Result.Success||imageProperties.MaxExtent.Width<_renderWidth||imageProperties.MaxExtent.Height<_renderHeight)
-            throw new RenderContractException("MATERIAL_OPAQUE_DEPTH_COPY_UNSUPPORTED");
-        _opaqueDepth=Image(_renderWidth,_renderHeight,_depthFormat,ImageUsageFlags.SampledBit|ImageUsageFlags.TransferDstBit,ImageAspectFlags.DepthBit);
+        _opaqueDepth=CreateSceneSnapshot(_depthFormat,ImageAspectFlags.DepthBit,"MATERIAL_OPAQUE_DEPTH_COPY_UNSUPPORTED");
+        CreateTransparentLoadPass();
+    }
+
+    private void CreateTransparentLoadPass()
+    {
         uint count=ForwardColorAttachmentCount+1,depthIndex=count-1;
         AttachmentDescription* attachments=stackalloc AttachmentDescription[8];
         attachments[0]=Attachment(_color.Format,ImageLayout.ColorAttachmentOptimal);attachments[1]=Attachment(_ids.Format,ImageLayout.ColorAttachmentOptimal);attachments[depthIndex]=Attachment(_depthFormat,ImageLayout.DepthStencilReadOnlyOptimal);
@@ -38,26 +67,165 @@ public sealed unsafe partial class ForwardRenderer
         Check(_vk.CreateFramebuffer(_device,in framebuffer,null,out _transparentFramebuffer),"CreateTransparentLoadFramebuffer");Created();
     }
 
-    private void AddOpaqueDepthPhaseGraph(List<GraphResource> resources,List<GraphPass> passes)
+    private NativeImage CreateSceneSnapshot(Format format,ImageAspectFlags aspect,string diagnostic)
     {
-        if(!UsesOpaqueDepthPhase)return;
+        const ImageUsageFlags usage=ImageUsageFlags.SampledBit|ImageUsageFlags.TransferDstBit;
+        const FormatFeatureFlags required=FormatFeatureFlags.SampledImageBit|FormatFeatureFlags.TransferSrcBit|FormatFeatureFlags.TransferDstBit;
+        _vk.GetPhysicalDeviceFormatProperties(_physical,format,out var properties);
+        var query=_vk.GetPhysicalDeviceImageFormatProperties(_physical,format,ImageType.Type2D,ImageTiling.Optimal,usage,0,out var imageProperties);
+        if((properties.OptimalTilingFeatures&required)!=required||query!=Result.Success||imageProperties.MaxExtent.Width<_renderWidth||imageProperties.MaxExtent.Height<_renderHeight)
+            throw new RenderContractException(diagnostic);
+        return Image(_renderWidth,_renderHeight,format,usage,aspect);
+    }
+
+    private CompiledRenderGraph PrepareOpaqueSceneReads(ForwardScene scene,List<ForwardInstance> instances,bool diagnostics,bool gpuOnly)
+    {
+        var graph=(gpuOnly?_pipelineGpuGraph:diagnostics?_pipelineDiagnosticGraph:_pipelineGraph)!;
+        if(!_mayReadOpaqueColor&&!_mayReadOpaqueViewDepth&&!_mayUseSceneReadParameters)return graph;
+        bool color=false,depth=false,parameters=false;
+        for(int i=0;i<ForwardGeometryVisibleCount;i++)
+        {
+            var material=scene.Materials[instances[i].MaterialIndex];
+            if(material.Blend!=ForwardMaterialBlend.Premultiplied||_materials[material.Id].Program is not {} program)continue;
+            color|=MaterialSceneSampling.ReadsColor(program.Package.Fragment);
+            depth|=MaterialSceneSampling.ReadsDepth(program.Package.Fragment);
+            parameters|=MaterialSceneSampling.UsesFrame(program.Package.Fragment);
+        }
+        if(color||(depth&&!UsesOpaqueDepthPhase))
+        {
+            var variants=_sceneReadGraphs.GetOrCreateValue(graph);
+            var key=(Color:color, Depth:depth&&!UsesOpaqueDepthPhase);
+            if(!variants.TryGetValue(key,out var variant))
+            {
+                variant=BuildPipelineGraph(diagnostics,gpuOnly,key.Color,key.Depth);
+                variant=AddGeometrySourceGraphInputs(AddMaterialProgramGraphInputs(variant));
+                variants.Add(key,variant);
+            }
+            graph=variant;
+        }
+        if(parameters)
+        {
+            if(depth)
+            {
+                // Recover positions relative to the eye. This avoids subtracting two large world positions in the sample.
+                var camera=scene.Camera;
+                // Left-multiplying by the eye translation changes only the last row. Use the
+                // same fixed rounding as the other View uniforms across CoreCLR and NativeAOT.
+                Matrix4x4 relativeViewProjection=camera.ViewProjection;
+                Vector4 eyeRow=RenderViewCoordinateMath.Transform(new(camera.Eye,1),relativeViewProjection);
+                relativeViewProjection.M41=eyeRow.X;
+                relativeViewProjection.M42=eyeRow.Y;
+                relativeViewProjection.M43=eyeRow.Z;
+                relativeViewProjection.M44=eyeRow.W;
+                if(!RenderViewMatrixInverse.TryInvert(relativeViewProjection,out var inverse))
+                    throw new RenderContractException("MATERIAL_OPAQUE_VIEW_DEPTH_CAMERA","Opaque view depth requires an invertible view-projection.");
+                Matrix(_sceneReadParameters,0,inverse);
+            }
+            Vector(_sceneReadParameters,16,new(1f/_renderWidth,1f/_renderHeight,0,0));
+        }
+        UpdateOpaqueSceneSnapshots(color,depth);
+        return graph;
+    }
+
+    private void UpdateOpaqueSceneSnapshots(bool color,bool depth)
+    {
+        if(color==_activeSceneReadColor&&depth==_activeSceneReadDepth)return;
+        // Frame descriptors and snapshot images are shared by the graphics queue. Retire all prior
+        // submissions before changing a binding or freeing one of the optional images.
+        DrainBeforeSceneSnapshotChange();
+        NativeImage? newColor=null,newDepth=null;
+        bool createPass=(color||depth)&&_transparentPass.Handle==0;
+        try
+        {
+            if(color&&_opaqueColorCopy is null)
+                newColor=CreateSceneSnapshot(_color.Format,ImageAspectFlags.ColorBit,"MATERIAL_OPAQUE_COLOR_COPY_UNSUPPORTED");
+            if(depth&&_opaqueDepth is null)
+                newDepth=CreateSceneSnapshot(_depthFormat,ImageAspectFlags.DepthBit,"MATERIAL_OPAQUE_DEPTH_COPY_UNSUPPORTED");
+            if(createPass)CreateTransparentLoadPass();
+        }
+        catch
+        {
+            if(createPass)DestroyTransparentLoadPass();
+            if(newColor is not null)Free(newColor);
+            if(newDepth is not null)Free(newDepth);
+            throw;
+        }
+        if(newColor is not null){UpdateSceneImageBinding(newColor,MaterialSceneSampling.ColorBinding,ImageLayout.ShaderReadOnlyOptimal);_opaqueColorCopy=newColor;}
+        if(newDepth is not null){UpdateSceneImageBinding(newDepth,3,ImageLayout.DepthStencilReadOnlyOptimal);_opaqueDepth=newDepth;}
+        if(!color&&_opaqueColorCopy is not null){Free(_opaqueColorCopy);_opaqueColorCopy=null;}
+        if(!depth&&!UsesOpaqueDepthPhase&&_opaqueDepth is not null){Free(_opaqueDepth);_opaqueDepth=null;}
+        if(!color&&!depth&&!UsesOpaqueDepthPhase)DestroyTransparentLoadPass();
+        _activeSceneReadColor=color;
+        _activeSceneReadDepth=depth;
+    }
+
+    private void DrainBeforeSceneSnapshotChange()
+    {
+        if(_recordingGpuFrame is null){DrainGpuFrames();return;}
+        var slot=_recordingGpuFrame;
+        var command=_command;
+        var fence=_fence;
+        _recordingGpuFrame=null;_command=_baseCommandForFrames;_fence=_baseFenceForFrames;
+        try{DrainGpuFrames();}
+        finally{_recordingGpuFrame=slot;_command=command;_fence=fence;}
+    }
+
+    private void UpdateSceneImageBinding(NativeImage image,uint binding,ImageLayout layout)
+    {
+        var info=new DescriptorImageInfo{ImageView=image.View,ImageLayout=layout};
+        foreach(var target in _shadows.Values)
+        {
+            var write=new WriteDescriptorSet{SType=StructureType.WriteDescriptorSet,DstSet=target.Set,DstBinding=binding,
+                DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&info};
+            _vk.UpdateDescriptorSets(_device,1,in write,0,null);
+        }
+    }
+
+    private void AddOpaqueDepthPhaseGraph(List<GraphResource> resources,List<GraphPass> passes,bool readColor,bool readDepth)
+    {
+        bool copyDepth=UsesOpaqueDepthPhase||readDepth;
+        if(!copyDepth&&!readColor)return;
         int index=passes.FindIndex(p=>p.Id=="forward-pass");if(index<0)throw new RenderContractException("MATERIAL_OPAQUE_DEPTH_FORWARD_REQUIRED");
         var opaque=passes[index];int color=resources.FindIndex(r=>r.Id=="color");
         // These are two ordered versions of the same owned attachment, not public resource aliasing.
         resources[color]=resources[color] with{Imported=true,InitialAccess="color-write"};
         resources.Add(new("opaque-color","color","RGBA32_SFLOAT",false,null));
-        resources.Add(new("opaque-depth","depth",_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM",false,null));
-        passes[index]=opaque with{Label="Linear HDR opaque GGX before Depth snapshot",Accesses=opaque.Accesses.Select(a=>a.ResourceId=="color"?a with{ResourceId="opaque-color"}:a).ToArray()};
+        string label=copyDepth?"Linear HDR opaque GGX before Depth snapshot":"Linear HDR opaque GGX before Color snapshot";
+        passes[index]=opaque with{Label=label,Accesses=opaque.Accesses.Select(a=>a.ResourceId=="color"?a with{ResourceId="opaque-color"}:a).ToArray()};
         var reads=opaque.Accesses.Where(a=>a.ResourceId is not("color" or "depth" or "objectId" or "surface-data")).ToList();
-        reads.Add(new("color","color-write"));reads.Add(new("depth","sampled-read"));reads.Add(new("opaque-depth","sampled-read"));
-        passes.Insert(index+1,new("opaque-depth-snapshot","Same View opaque device Depth GPU copy",[new("depth","transfer-read"),new("opaque-depth","transfer-write")],["forward-pass"],"ForwardRenderer.RecordOpaqueDepthSnapshot",""));
-        passes.Insert(index+2,new("transparent-pass","LOAD opaque HDR; premultiplied then additive; preserve opaque guides",reads.ToArray(),["opaque-depth-snapshot"],"ForwardRenderer.RecordTransparentForward",string.Join(":",_materialProgramLibrary?.Programs.Values.Where(p=>MaterialShaderAuthoring.IsPremultiplied(p.Fragment)).Select(p=>p.Manifest.CacheKey)??Array.Empty<string>())));
+        reads.Add(new("color","color-write"));reads.Add(new("depth","sampled-read"));
+        var after=new List<string>(2);
+        if(copyDepth)
+        {
+            resources.Add(new("opaque-depth","depth",_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM",false,null));
+            reads.Add(new("opaque-depth","sampled-read"));
+            passes.Insert(++index,new("opaque-depth-snapshot","Same View opaque device Depth GPU copy",[new("depth","transfer-read"),new("opaque-depth","transfer-write")],["forward-pass"],"ForwardRenderer.RecordOpaqueDepthSnapshot",""));
+            after.Add("opaque-depth-snapshot");
+        }
+        if(readColor)
+        {
+            resources.Add(new("opaque-color-copy","color","RGBA32_SFLOAT",false,null));
+            reads.Add(new("opaque-color-copy","sampled-read"));
+            passes.Insert(++index,new("opaque-color-snapshot","Same View opaque linear HDR GPU copy",[new("opaque-color","transfer-read"),new("opaque-color-copy","transfer-write")],["forward-pass"],"ForwardRenderer.RecordOpaqueColorSnapshot",""));
+            after.Add("opaque-color-snapshot");
+        }
+        passes.Insert(index+1,new("transparent-pass","LOAD opaque HDR; premultiplied then additive; preserve opaque guides",reads.ToArray(),after.ToArray(),"ForwardRenderer.RecordTransparentForward",string.Join(":",_materialProgramLibrary?.Programs.Values.Where(p=>MaterialShaderAuthoring.IsPremultiplied(p.Fragment)).Select(p=>p.Manifest.CacheKey)??Array.Empty<string>())));
     }
 
     private void RecordOpaqueDepthSnapshot()
     {
         var copy=new ImageCopy{SrcSubresource=new(ImageAspectFlags.DepthBit,0,0,1),DstSubresource=new(ImageAspectFlags.DepthBit,0,0,1),Extent=new(_renderWidth,_renderHeight,1)};
         _vk.CmdCopyImage(_command,_depth.Handle,ImageLayout.TransferSrcOptimal,_opaqueDepth!.Handle,ImageLayout.TransferDstOptimal,1,in copy);
+    }
+
+    private void RecordOpaqueColorSnapshot()
+    {
+        var copy=new ImageCopy{SrcSubresource=new(ImageAspectFlags.ColorBit,0,0,1),DstSubresource=new(ImageAspectFlags.ColorBit,0,0,1),Extent=new(_renderWidth,_renderHeight,1)};
+        _vk.CmdCopyImage(_command,_color.Handle,ImageLayout.TransferSrcOptimal,_opaqueColorCopy!.Handle,ImageLayout.TransferDstOptimal,1,in copy);
+        // The graph names the opaque and composited versions separately. Restore their shared
+        // attachment to the layout expected by the later LOAD pass after the transfer read.
+        Apply(new("opaque-color-snapshot","opaque-color","transfer-read","color-read-write","transfer-source","color-attachment",
+            "transfer","color-output","transfer-read","color-read-write"),_shadows[128]);
     }
 
     private void RecordTransparentForward(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint uiCount,ref int draws,ref int instanceDraws)
@@ -82,10 +250,16 @@ public sealed unsafe partial class ForwardRenderer
         _executedBarriers.Add(new(record,image.Handle.Handle,0,(uint)stage,(uint)stage,(uint)source,(uint)destination,"vkCmdPipelineBarrier-opaque-attachment-load"));
     }
 
-    private void DestroyOpaqueDepthPhase()
+    private void DestroyTransparentLoadPass()
     {
         if(_transparentFramebuffer.Handle!=0){_vk.DestroyFramebuffer(_device,_transparentFramebuffer,null);Destroyed();_transparentFramebuffer=default;}
         if(_transparentPass.Handle!=0){_vk.DestroyRenderPass(_device,_transparentPass,null);Destroyed();_transparentPass=default;}
+    }
+
+    private void DestroyOpaqueDepthPhase()
+    {
+        DestroyTransparentLoadPass();
         if(_opaqueDepth is not null){Free(_opaqueDepth);_opaqueDepth=null;}
+        if(_opaqueColorCopy is not null){Free(_opaqueColorCopy);_opaqueColorCopy=null;}
     }
 }

@@ -28,7 +28,15 @@ function Find-ThreeJsRows([string]$query,[bool]$useRegex=$false){
     if($useRegex){try{$pattern=[regex]::new($query,'IgnoreCase',[TimeSpan]::FromMilliseconds(100))}catch{throw 'API_FIND_PATTERN: invalid regex; use a literal query without -Regex.'}}
     for($i=0;$i -lt $map.rows.Count;$i++){
         $row=$map.rows[$i]
-        if($(if($pattern){$pattern.IsMatch($row.name)}else{$row.name.IndexOf($query,[StringComparison]::OrdinalIgnoreCase) -ge 0})){
+        $terms=@($row.name)+@($row.searchTerms | Where-Object { $_ })
+        $matched=$false
+        foreach($term in $terms){
+            if($(if($pattern){$pattern.IsMatch($term)}else{$term.IndexOf($query,[StringComparison]::OrdinalIgnoreCase) -ge 0})){
+                $matched=$true
+                break
+            }
+        }
+        if($matched){
             [pscustomobject]@{row=$row;path=('docs/threejs-map.md#example-'+($i+1))}
         }
     }

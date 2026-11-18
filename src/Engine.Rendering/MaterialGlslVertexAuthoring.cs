@@ -35,12 +35,12 @@ public static partial class MaterialShaderAuthoring
         if(vertex.HasGlslVertex)
         {
             const string hint=ShaderGlslVaryings.ForwardSupport;
-            if(IsStraightAlpha(fragment))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_IDENTITY_VERTEX_REQUIRED",hint);
+            if(IsStraightAlpha(fragment))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_IDENTITY_VERTEX_REQUIRED",hint+" "+GlslTranslucentSupport);
             if(RenderGrassWind.IsMaterial(fragment))throw new RenderContractException("MATERIAL_GLSL_VERTEX_GRASS_WIND_UNSUPPORTED",
-                "The grass wind material owns its vertex deformation. "+hint);
-            if(IsPremultiplied(fragment)||IsTemporal(fragment)||CastsMaskedShadow(fragment))
+                "The grass wind material owns its vertex deformation. "+hint+" "+GlslTranslucentSupport);
+            if(IsPremultiplied(fragment)&&!fragment.HasGlslTranslucentMaterial||IsTemporal(fragment)||CastsMaskedShadow(fragment))
                 throw new RenderContractException("MATERIAL_GLSL_VERTEX_OPAQUE_REQUIRED",
-                    "This material uses a separate layer, temporal vertex, or masked shadow path. "+hint);
+                    "This material uses a separate layer, temporal vertex, or masked shadow path. "+hint+" "+GlslTranslucentSupport);
             if(vertex.ResourceData.Length>0)throw new RenderContractException("MATERIAL_RESOURCE_UNSUPPORTED",
                 "The current vertex contract cannot read resources. "+hint);
         }

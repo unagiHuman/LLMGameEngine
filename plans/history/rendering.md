@@ -263,3 +263,5 @@ Catalog の visual layer と発見文書を追加。公開沿岸作例の Native
 2026-11-11：見た目の部品・区切り1c。World位置の明示宣言、沿岸形状の公開組立と既定Forwardのopt-in FXAAを追加。沿岸の1920×1080撮影とB比較を記録したが、画質・WebGPUは未受理。[進捗](../engine-visual-parts-stage1c-progress.md)。
 
 2026-11-11：見た目の部品・区切り1d。10秒Historyで発生する泡入力の丸め超過と水平線の向き判定を特定し、公開沿岸組立・FFT方向と格子配置を調整。画質・時間品質は未受理。[進捗](../engine-visual-parts-stage1d-progress.md)。
+
+2026-11-18：[GLSL 半透明材質の段 c](../engine-glsl-translucent-c-progress.md)。両ランタイムの公式 GPU 回帰、合成と場面読み取り、既存生成物・画像、B-2／B-4 と候補 SDK を確認。統合・公開と製品画像は共通 root の専用報告を参照。

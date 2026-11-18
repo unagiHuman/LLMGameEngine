@@ -10,10 +10,28 @@ public sealed unsafe partial class ForwardRenderer
         if(_defaultMaterialPackage?.Vertex is {HasGlslVertex:true} vertex)vertices.Add(vertex);
         if(_materialProgramLibrary is {} library)
             vertices.AddRange(library.Programs.Values.Select(p=>p.Vertex).Where(v=>v.HasGlslVertex));
-        if(vertices.Count==0)return new(code);
+        var translucent=_materialProgramLibrary?.Programs.Values.Where(p=>p.Fragment.HasGlslTranslucentMaterial).ToArray()??[];
+        if(vertices.Count==0&&translucent.Length==0)return new(code);
 
         var signatures=vertices.DistinctBy(v=>v.IrSha256).ToLookup(ShaderGlslVertexChecks.Signature);
         extracted??=ReadPipelineTensor("extracted");
+        if(translucent.Length!=0)
+        {
+            var programs=translucent.Select(p=>p.Fragment).Concat(translucent.Where(p=>p.Vertex.HasGlslVertex).Select(p=>p.Vertex))
+                .DistinctBy(p=>p.IrSha256).ToLookup(p=>(int)ShaderGlslTranslucentChecks.Signature(p)+1+
+                    (p.HasGlslVertex?ShaderGlslTranslucentChecks.VertexTag:0));
+            for(int i=0;i+3<extracted.Length;i+=4)
+            {
+                float marker=-extracted[i+1],payload=-extracted[i+2];
+                if(!float.IsNaN(extracted[i])||marker<1||marker>2*ShaderGlslTranslucentChecks.VertexTag||
+                    payload<1||payload>ShaderGlslTranslucentChecks.VertexTag||marker!=(int)marker||payload!=(int)payload)continue;
+                var matches=programs[(int)marker];
+                if(matches.Count()!=1)continue;
+                var program=matches.First();
+                if(ShaderGlslVertexChecks.Source(program,(uint)payload-1,out int? node) is {} source)
+                    return new(code,$"Invalid translucent GLSL {program.Stage} value at {source.File}:{source.Line}:{source.Column}.",source,node);
+            }
+        }
         ShaderProgram? withoutSite=null;
         for(int i=0;i+3<extracted.Length;i+=4)
         {

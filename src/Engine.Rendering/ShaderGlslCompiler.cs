@@ -25,8 +25,9 @@ public sealed partial class ShaderGlslCompiler
 {
     private readonly ShaderGraphBuilder graph;
     private readonly Dictionary<string,Bound> bindings = new(StringComparer.Ordinal);
+    private readonly Dictionary<string,Bound> sceneBindings = new(StringComparer.Ordinal);
     private readonly List<ShaderDiagnostic> diagnostics = [];
-    private sealed record Bound(string Type, Func<ShaderValue>? Value, Func<ShaderSampled2D>? Resource = null);
+    private sealed record Bound(string Type, Func<ShaderValue>? Value, Func<ShaderSampled2D>? Resource = null, bool Scene = false);
     /// <summary>Informational diagnostics for choices such as loop lowering and texture LOD.</summary>
     public ShaderDiagnostic[] Diagnostics => diagnostics.ToArray();
     /// <summary>Cost of the most recent compile attempt, including partial work on failure.</summary>
@@ -46,13 +47,13 @@ public sealed partial class ShaderGlslCompiler
         if(value is null||!ReferenceEquals(value.Owner,graph))throw ShaderErrors.Fail("SHADER_RESOURCE_OWNER","Resource belongs to another graph.");
         if(!bindings.TryAdd(name,new("sampler2D",null,()=>value)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
     }
-    internal void BindDeferred<T>(string name,Func<ShaderExpr<T>> value) where T:struct
+    internal void BindDeferred<T>(string name,Func<ShaderExpr<T>> value,bool scene=false) where T:struct
     {
         string type=ShaderTypes.Type<T>() switch {ShaderValueType.Float=>"float",ShaderValueType.Float2=>"vec2",ShaderValueType.Float3=>"vec3",ShaderValueType.Float4=>"vec4",ShaderValueType.Bool=>"bool",_=>throw ShaderErrors.Fail("SHADER_TYPE_UNSUPPORTED","Unsupported binding type.")};
-        if(!bindings.TryAdd(name,new(type,()=>ShaderValue.From(value()))))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
+        if(!(scene?sceneBindings:bindings).TryAdd(name,new(type,()=>ShaderValue.From(value()),Scene:scene)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
     }
-    internal void BindResourceDeferred(string name,Func<ShaderSampled2D> value)
-    {if(!bindings.TryAdd(name,new("sampler2D",null,value)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);}
+    internal void BindResourceDeferred(string name,Func<ShaderSampled2D> value,bool scene=false)
+    {if(!(scene?sceneBindings:bindings).TryAdd(name,new("sampler2D",null,value,scene)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);}
     /// <summary>Compile an opaque Material main entry to a numeric RGBA expression.</summary>
     public ShaderExpr<ShaderFloat4> CompileMaterial(string source,string module="<glsl-material>") => Compile(source,module,false);
     /// <summary>Compile an opaque fragment and link its smooth varying reads to a GLSL vertex program.</summary>
@@ -62,6 +63,13 @@ public sealed partial class ShaderGlslCompiler
         if(!vertexProgram.HasGlslVertex)
             throw ShaderErrors.Fail("SHADER_GLSL_VARYING_VERTEX","Link CompileMaterial to a program built from CompileVertex.");
         return Compile(source,module,false,vertexProgram);
+    }
+    /// <summary>Compile straight RGBA for GlslOutputs.TranslucentMaterial, optionally linking smooth vertex varyings.</summary>
+    public ShaderExpr<ShaderFloat4> CompileTranslucentMaterial(string source,string module="<glsl-translucent-material>",ShaderProgram? vertexProgram=null)
+    {
+        if(vertexProgram is not null&&!vertexProgram.HasGlslVertex)
+            throw ShaderErrors.Fail("SHADER_GLSL_VARYING_VERTEX","Link CompileTranslucentMaterial to a program built from CompileVertex.");
+        return Compile(source,module,false,vertexProgram,translucent:true);
     }
     /// <summary>Compile a mainImage entry to a numeric RGBA expression. Bind fragCoord explicitly.</summary>
     public ShaderExpr<ShaderFloat4> CompilePost(string source,string module="<glsl-post>") => Compile(source,module,true);
@@ -81,15 +89,32 @@ public sealed partial class ShaderGlslCompiler
             throw ShaderErrors.Fail("SHADER_GLSL_VERTEX_DISPLACEMENT_BOUND",
                 "Declare a finite, nonnegative displacementBound in local mesh units.",source:source);
     }
-    private ShaderExpr<ShaderFloat4> Compile(string source,string module,bool post,ShaderProgram? vertex=null)
+    private Dictionary<string,Bound> MaterialBindings(Unit unit,ShaderProgram? vertex)
+    {
+        if(sceneBindings.Count==0)return bindings;
+        // Preserve explicit bindings and authored symbols that predate the scene input names.
+        var result=new Dictionary<string,Bound>(bindings,StringComparer.Ordinal);
+        var outputs=vertex?.GlslVaryings??[];
+        foreach(var (name,binding) in sceneBindings)
+            if(!unit.Declarations.Any(d=>d.Identifier.Text==name&&d.Qualifier.Text is "const" or "out")&&
+               !outputs.Any(output=>output.Name==name))
+                result.TryAdd(name,binding);
+        return result;
+    }
+
+    private ShaderExpr<ShaderFloat4> Compile(string source,string module,bool post,ShaderProgram? vertex=null,bool translucent=false)
     {
         diagnostics.Clear(); LastCost=new(0,[],[]); int start=graph.NodeCount;
         var unit=ShaderGlslSyntax.Parse(source,module,linkedMaterial:vertex is not null);
-        var linked=vertex is null?null:new LinkedVaryings(this,unit,vertex);
-        var lower=new Lower(graph,linked?.Inputs??bindings,unit,diagnostics,post,ForceUnrollForTest);
+        if(post&&unit.Declarations.FirstOrDefault(d=>d.Identifier.Text==MaterialSceneSampling.Color) is {} scene)
+            throw ShaderErrors.Fail("SHADER_GLSL_POST_SCENE_INPUT", "Use iChannel0 for scene color in CompilePost.",
+                source:scene.Identifier.Span,actual:scene.Identifier.Text);
+        var inputs=post?bindings:MaterialBindings(unit,vertex);
+        var linked=vertex is null?null:new LinkedVaryings(this,unit,vertex,inputs);
+        var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest);
         try
         {
-            var result=lower.Run(module);
+            var result=lower.Run(module,translucent);
             linked?.Finish();
             if(post&&unit.Functions.FirstOrDefault(f=>f.Identifier.Text=="mainImage") is {} main&&main.Body.Statements.LastOrDefault() is Assignment assignment
                 && assignment.Target is Name target&&target.Value.Text==main.Parameters[0].Identifier.Text&&Encoded(assignment.Value) is {} span)
@@ -107,6 +132,7 @@ public sealed partial class ShaderGlslCompiler
             }
             diagnostics.Add(new("SHADER_GLSL_COST","info",$"Created {LastCost.Nodes} nodes; graph {usage}, capacity {graph.Capacity}. {Describe(LastCost,3,false,lower.InlineDescription())}{numeric}"));
             graph.NoteGlslOutput(result);
+            if(translucent)graph.NoteGlslTranslucentOutput(result,module);
             return result;
         }
         catch (Exception error) when(error is ShaderBuildException {Diagnostic.Code:"SHADER_NODE_BOUNDS"} || error is RenderContractException {Code:"DEVICE_BUDGET_INPUT"})
@@ -159,6 +185,7 @@ public sealed partial class ShaderGlslCompiler
         private readonly Dictionary<string,Bound> bindings;
         private readonly bool functionBody;
         private bool vertexEntry;
+        private bool translucentMaterial;
         internal sealed class FunctionCatalog(ShaderGraphBuilder root)
         {
             internal readonly Dictionary<string,ShaderGraphFunction> Built=new(StringComparer.Ordinal);
@@ -284,7 +311,13 @@ public sealed partial class ShaderGlslCompiler
         {
             int floor=scopeFloors.Count==0?0:scopeFloors.Peek();
             for(int i=scopes.Count-1;i>=floor;i--)if(scopes[i].TryGetValue(name.Text,out var value))return value;
-            if(globals.TryGetValue(name.Text,out var global))return global;throw Unknown(name);
+            if(globals.TryGetValue(name.Text,out var global))
+            {
+                if(!translucentMaterial&&bindings.TryGetValue(name.Text,out var bound)&&bound.Scene)
+                    throw Error(MaterialSceneSampling.TranslucentRequired,name.Span,MaterialSceneSampling.ForwardSupport,name.Text);
+                return global;
+            }
+            throw Unknown(name);
         }
         private void Push()=>scopes.Add(new(StringComparer.Ordinal));
         private void Pop()=>scopes.RemoveAt(scopes.Count-1);
@@ -432,8 +465,9 @@ public sealed partial class ShaderGlslCompiler
             return new(p,n){Source=function.Identifier.Span,Varyings=varyings.Select(v=>
                 (v.Declaration,v.Slot.Written ? (ShaderValue?)math.ToFloat(v.Slot.Value.Number,v.Declaration.Source).Node : null)).ToArray()};
         }
-        internal ShaderExpr<ShaderFloat4> Run(string module)
+        internal ShaderExpr<ShaderFloat4> Run(string module,bool translucent)
         {
+            translucentMaterial=translucent;
             try
             {
                 ValidateFunctions();
@@ -478,7 +512,7 @@ public sealed partial class ShaderGlslCompiler
                 }
                 frames.Push(new("void",null));_ = Execute(function.Body,True);frames.Pop();var result=Lookup(output).Value;scopeFloors.Pop();Pop();
                 var outputValue=math.As<ShaderFloat4>(Numeric(result,output.Span),output.Span);
-                if(!post)
+                if(!post&&!translucent)
                 {
                     var node=graph.Node(outputValue.NodeId);ShaderNode? alpha=node.Operation switch {
                         ShaderOperation.NumericConstruct when node.Arguments.Length==4=>graph.Node(node.Arguments[3]),

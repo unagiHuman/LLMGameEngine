@@ -31,7 +31,7 @@ public sealed class MaterialProgramLibrary
     /// <summary>Explicit Scene bindings take precedence over a registry's Material-ID defaults.</summary>
     public MaterialProgramBinding? Resolve(ForwardMaterial material)=>material.ProgramBinding??defaults.GetValueOrDefault(material.Id);
     public MaterialShaderPackage Package(string id)=>programs.TryGetValue(id,out var package)?package:throw new RenderContractException("MATERIAL_PROGRAM_MISSING");
-    internal bool UsesGlslVertex(string id)=>programs.TryGetValue(id,out var package)&&package.Vertex.HasGlslVertex;
+    internal MaterialShaderPackage? FindPackage(string id)=>programs.GetValueOrDefault(id);
     public void Validate(MaterialProgramBinding binding)
     {
         if(binding.DeviceBudget is not null&&DeviceBudget is null)throw new RenderContractException("MATERIAL_LIBRARY_BUDGET_REQUIRED");
