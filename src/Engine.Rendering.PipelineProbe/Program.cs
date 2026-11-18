@@ -139,6 +139,7 @@ internal static partial class Program
         if(args.Length==4&&args[0]=="glsl-vertex-gpu-probe")return GlslVertexGpuProbe(args[1],args[2],args[3]);
         if(args.Length==3&&args[0]=="glsl-vertex-compat-probe")return GlslVertexCompatProbe(args[1],args[2]);
         if(args.Length==4&&args[0]=="glsl-render-target-a3-probe")return GlslRenderTargetA3Probe(args[1],args[2],args[3]);
+        if(args.Length==4&&args[0]=="glsl-named-materials-probe")return GlslNamedMaterialsProbe(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="glsl-render-target-probe")return GlslRenderTargetProbe(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="glsl-data-texture-probe")return GlslDataTextureProbe(args[1],args[2],args[3]);
         if(args.Length==3&&args[0]=="glsl-data-texture-old-reader")return GlslDataTextureOldReader(args[1],args[2]);
