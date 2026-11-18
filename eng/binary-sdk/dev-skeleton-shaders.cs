@@ -109,7 +109,9 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                     ForwardRenderer? retired = null;
                     try
                     {
-                        var input = scene.ToForwardFrameInput() with { Overlay = overlay };
+                        var input = scene.ToForwardFrameInput();
+                        string identity = next.Pipeline.ColorPipeline!.Composition!.Identity;
+                        input = input with { Binding = input.Binding with { BuildHash = identity, AssetHash = identity }, Overlay = overlay };
                         var candidateFrame = next.BindFrame(candidateRenderer, input.Binding.Tick, input);
                         retired = presenter.ReplaceRenderer(candidateRenderer, candidateFrame, next.ValidateFrame);
                         adoptedComposition = true;

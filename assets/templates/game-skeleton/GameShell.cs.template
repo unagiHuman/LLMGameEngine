@@ -213,8 +213,14 @@ public sealed class GameShell : IDisposable
         return Encoding.UTF8.GetString(stream.ToArray());
     }
     private AuthorShaderComposition? authorComposition;
+    private string? authorRenderIdentity;
     public bool HasAuthorShaders => authorComposition is not null;
-    public void SetAuthorComposition(AuthorShaderComposition composition) => authorComposition = composition;
+    public void SetAuthorComposition(AuthorShaderComposition composition)
+    {
+        authorComposition = composition;
+        var plan = composition.Pipeline.ColorPipeline;
+        authorRenderIdentity = plan?.InspectHistory().Length > 0 ? plan.Composition!.Identity : null;
+    }
     public void UpdateAuthorFrame(ForwardRenderer owner) => authorComposition?.UpdateFrame(owner,Tick);
     public ForwardFrameInput ApplyAuthorFrame(ForwardRenderer? owner, ForwardFrameInput frame)
         => owner is not null && authorComposition is not null ? authorComposition.ApplyFrameValues(owner, Tick, frame) : frame;
@@ -307,7 +313,9 @@ public sealed class GameShell : IDisposable
         using var physics = Rules.Physics?.Bind(draw.Builder, "physics", 2048);
         physics?.Synchronize(); draw.Builder.AddCamera("main", draw.Camera);
         string state = Inspect(), hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(state)));
-        var frame = draw.Builder.BuildFrame(new("skeleton", hash, state, hash, hash, checked((int)Tick), 1, 1), "main", shadowEnabled: false);
+        // Simulation state changes every tick. History uses the accepted render declaration's identity.
+        string renderIdentity = shaderOwner.authorRenderIdentity ?? hash;
+        var frame = draw.Builder.BuildFrame(new("skeleton", renderIdentity, state, hash, renderIdentity, checked((int)Tick), 1, 1), "main", shadowEnabled: false);
 #if SKELETON_DEV
         DevelopmentLastScene = frame;
 #endif
