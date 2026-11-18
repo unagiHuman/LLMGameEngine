@@ -258,7 +258,7 @@ public sealed partial class RenderSceneDocument
                 if (material.ProgramBinding is { } materialBinding)
                 {
                     var program = plan!.InspectMaterialPrograms().Single(p => p.Id == materialBinding.ProgramId);
-                    WritePacketBinding(writer, materialBinding, program.Fragment);
+                    WritePacketBinding(writer, materialBinding, program.Fragment,program.Vertex);
                 }
                 else if (alpha || JsonSchemaVersion >= 2 || motion || shadow || extended) writer.WriteNull("program");
                 writer.WriteEndObject();

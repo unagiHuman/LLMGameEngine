@@ -332,9 +332,9 @@ public sealed unsafe partial class ForwardRenderer
         if(FusedDeferredFrame)deferredFrame=PrepareDeferredFrame(input,preparedSource?new PreparedFrameAssets(input):null);
         else if(IsDeferred)DrawDeferredGeometry(input,preparedSource?new PreparedFrameAssets(input):null);
         BindColorHistories();WriteMotionTable(motionTable);WriteTransparentPreviousView();
-        uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadow=_shadows[shadowSize];_prepared.Extract(input.Scene);var instances=_pipelineInstances;instances.Clear();var used=_pipelineUsedIds;used.Clear();
+        uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadow=_shadows[shadowSize];var displacementBounds=IsDeferred?Array.Empty<float>():ForwardDisplacementBounds(input.Scene);_prepared.Extract(input.Scene,displacementBounds);var instances=_pipelineInstances;instances.Clear();var used=_pipelineUsedIds;used.Clear();
         if(deferredFrame is not null)instances.AddRange(RenderLodCrossfade.DrawInstances(input.Scene));
-        else if(HasGeneratedGeometry)PrepareGeometryInstances(input,instances,used);
+        else if(HasGeneratedGeometry)PrepareGeometryInstances(input,instances,used,displacementBounds);
         else{for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);}
         WriteUniform(input,shadowSize);WriteDirectionalShadowUniforms();WriteInstances(input.Scene,instances);WritePipelineUi(input.Ui);WriteColorView(view);ProfileMark("validate-assets-scene-uniforms");
         PrepareComputeReuse(view);var graph=ComputeReuseGraph((gpuOnly?_pipelineGpuGraph:diagnostics?_pipelineDiagnosticGraph:_pipelineGraph)!);int draws=0,instanceDraws=0;if(_pipelineCpuTimings.Length!=graph.Passes.Length)_pipelineCpuTimings=new double[graph.Passes.Length];var cpu=_pipelineCpuTimings;Array.Clear(cpu);_executedBarriers.Clear();_frameCopies.Clear();bool recordPostQueries=!gpuOnly||_gpuProfileActive;if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();Begin();if(recordPostQueries&&_pipelineQueries.Handle!=0)_vk.CmdResetQueryPool(_command,_pipelineQueries,0,checked((uint)graph.Passes.Length*2));
@@ -569,6 +569,7 @@ public sealed unsafe partial class ForwardRenderer
     private float[]? _finiteValidationScratch;
     private RenderContractException PipelineNonfiniteError(string id)
     {
+        if(id=="extracted"&&!IsDeferred)return MaterialNonfiniteError("PIPELINE_NONFINITE_RESULT: resource=extracted");
         string? detail=(UsesFsr1Upscale||UsesNisUpscale)&&(id is "fsr-easu" or "scaled")
             ?"FSR1/NIS requires finite display-referred sRGB RGB values in [0,1]; an invalid input or nonfinite spatial output was detected."
             :null;

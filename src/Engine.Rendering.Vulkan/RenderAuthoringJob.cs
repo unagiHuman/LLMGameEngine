@@ -78,6 +78,8 @@ public sealed partial class RenderAuthoringComposer
         IReadOnlyList<RenderDeferredLayerAuthoringDefinition>? layers=null)
     {
         ArgumentNullException.ThrowIfNull(lighting);Subject="deferred:"+id;
+        if(programs.Values.Any(p=>p.Vertex.HasGlslVertex))
+            throw new RenderContractException("GBUFFER_VERTEX_UNSUPPORTED",ShaderGlslVaryings.ForwardSupport);
         CaptureShader(Subject + "/lighting", lighting.Program);
         var selectedSurface = defaultSurface ?? this.defaultSurface ?? MaterialShaderAuthoring.SurfaceFragment();
         CaptureShader(Subject + "/default-surface", selectedSurface);
@@ -185,6 +187,9 @@ public sealed partial class RenderAuthoringComposer
         foreach(var stateInput in shader.NumericHistoryInputUniforms)Resources.NumericHistoryInput("user-"+id,stateInput);
     }
     public MaterialProgramBinding Material(string id, RenderShaderDefinition shader)
+        =>Material(id,shader,null,null);
+    /// <summary>Register a material with an authored local vertex program and its additional uniform values.</summary>
+    public MaterialProgramBinding Material(string id, RenderShaderDefinition shader,ShaderProgram? vertex,IReadOnlyDictionary<string,float[]>? vertexUniforms)
     {
         Subject = "material-program:" + id;
         ArgumentNullException.ThrowIfNull(shader); CaptureShader(Subject, shader.Program, shader.Samples, shader.BudgetSource);
@@ -192,13 +197,23 @@ public sealed partial class RenderAuthoringComposer
         if (shader.Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
         // Validate the public ID and binding before invoking the compiler.
         var binding = shader.MaterialBinding(id);
+        if(vertex is not null)
+        {
+            var values=binding.Uniforms.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
+            foreach(var p in vertexUniforms??new Dictionary<string,float[]>())
+            {
+                if(values.TryGetValue(p.Key,out var existing)&&!existing.SequenceEqual(p.Value))throw new RenderContractException("MATERIAL_UNIFORM_BINDING",$"Uniform {p.Key} has different vertex and fragment values.");
+                values[p.Key]=p.Value;
+            }
+            binding=binding.WithUniforms(values);MaterialShaderAuthoring.ValidateBinding(shader.Program,vertex,binding);
+        }
         foreach(var shadow in binding.Shadows.Values)
             if(!shadows.TryGetValue(shadow.Id,out var declared)||!ReferenceEquals(declared,shadow))throw new RenderContractException("RENDER_SHADOW_OWNER");
         if (programs.ContainsKey(id)) throw new RenderContractException("MATERIAL_PROGRAM_ID");
         if (Resources.SceneScaleBudget is null&&programs.Count >= MaterialProgramLibrary.MaximumPrograms) throw new RenderContractException("MATERIAL_PROGRAM_CAPACITY");
         foreach(var sample in shader.Samples.Where(p=>p.Value.BufferProducer is not null))
             Resources.MaterialField(id,sample.Key,sample.Value.BufferProducer!,sample.Value.Filter,sample.Value.Address);
-        programs.Add(id, cooker.CookMaterial(shader.Program, cancellation: cancellation,screenData:true).Package);
+        programs.Add(id, cooker.CookMaterial(shader.Program, vertex, cancellation: cancellation,screenData:true).Package);
         foreach(var shadow in binding.Shadows.Values)materialShadows.TryAdd(shadow.Id,shadow);
         return binding;
     }

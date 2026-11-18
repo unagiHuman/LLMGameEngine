@@ -31,12 +31,13 @@ public sealed class MaterialProgramLibrary
     /// <summary>Explicit Scene bindings take precedence over a registry's Material-ID defaults.</summary>
     public MaterialProgramBinding? Resolve(ForwardMaterial material)=>material.ProgramBinding??defaults.GetValueOrDefault(material.Id);
     public MaterialShaderPackage Package(string id)=>programs.TryGetValue(id,out var package)?package:throw new RenderContractException("MATERIAL_PROGRAM_MISSING");
+    internal bool UsesGlslVertex(string id)=>programs.TryGetValue(id,out var package)&&package.Vertex.HasGlslVertex;
     public void Validate(MaterialProgramBinding binding)
     {
         if(binding.DeviceBudget is not null&&DeviceBudget is null)throw new RenderContractException("MATERIAL_LIBRARY_BUDGET_REQUIRED");
-        MaterialShaderAuthoring.ValidateBinding(Package(binding.ProgramId).Fragment,binding);
+        var package=Package(binding.ProgramId);MaterialShaderAuthoring.ValidateBinding(package.Fragment,package.Vertex,binding);
         foreach(var map in binding.Shadows.Values)
             if(!shadows.TryGetValue(map.Id,out var declared)||declared.ContentSha256!=map.ContentSha256)throw new RenderContractException("RENDER_SHADOW_PRODUCER_REQUIRED");
     }
-    public byte[] UniformData(MaterialProgramBinding binding)=>MaterialShaderAuthoring.UniformData(Package(binding.ProgramId).Fragment,binding);
+    public byte[] UniformData(MaterialProgramBinding binding){var package=Package(binding.ProgramId);return MaterialShaderAuthoring.UniformData(package.Fragment,package.Vertex,binding);}
 }

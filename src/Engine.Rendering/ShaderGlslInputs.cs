@@ -5,6 +5,15 @@ namespace Engine.Rendering;
 /// <summary>Explicit, neutral GLSL input bundles. Values and resources must belong to the supplied graph.</summary>
 public static class GlslInputs
 {
+    /// <summary>Bind local mesh attributes on demand and the caller's material clock.</summary>
+    public static ShaderGlslCompiler Vertex(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat> time)
+    {
+        ArgumentNullException.ThrowIfNull(graph);graph.DeferVertexClock(time);var compiler=new ShaderGlslCompiler(graph);
+        compiler.BindDeferred("position",()=>graph.ReuseInput<ShaderFloat3>("position",ShaderSemantic.None));
+        compiler.BindDeferred("normal",()=>graph.ReuseInput<ShaderFloat3>("normal",ShaderSemantic.None));
+        compiler.BindDeferred("uv",()=>graph.ReuseInput<ShaderFloat2>("uv",ShaderSemantic.None));
+        compiler.Bind("time",time);return compiler;
+    }
     /// <summary>Bind the skeleton's runtime clock, output size and SceneColor on demand.
     /// Unused inputs are not declared in the resulting program.</summary>
     public static ShaderGlslCompiler Post(ShaderGraphBuilder graph)
@@ -30,6 +39,8 @@ public static class GlslInputs
         ArgumentNullException.ThrowIfNull(graph);var compiler=new ShaderGlslCompiler(graph);
         var uv=graph.ReuseInput<ShaderFloat2>("uv",ShaderSemantic.None);compiler.Bind("vUv",uv);compiler.Bind("uv",uv);
         compiler.Bind("vNormal",graph.ReuseInput<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal));
+        compiler.BindDeferred("vWorldPosition",()=>graph.ReuseInput<ShaderFloat3>("worldPosition",ShaderSemantic.WorldPosition));
+        compiler.BindDeferred("vViewDirection",()=>graph.ReuseInput<ShaderFloat3>("worldViewDirection",ShaderSemantic.WorldDirection));
         compiler.Bind("time",time);compiler.Bind("iTime",time);if(colorMap is not null)compiler.BindResource("colorMap",colorMap);return compiler;
     }
     /// <summary>Bind a caller-supplied clock and output extent. UV is the current output pixel center;

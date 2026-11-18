@@ -142,16 +142,16 @@ public sealed unsafe partial class ForwardRenderer
         var materials=_materials.Values.Where(t=>t.Binding?.Shadows.Values.Any(s=>s.Id==next.Id)==true).Select(t=>
         {
             var old=t.Binding!;var binding=CurrentMaterialShadowBinding(old,next);var program=t.Program??throw new RenderContractException("MATERIAL_PROGRAM_BINDING");
-            MaterialShaderAuthoring.ValidateBinding(program.Package.Fragment,binding);
-            return new SunMaterialWrite(t,binding,MaterialShaderAuthoring.ShadowData(program.Package.Fragment,binding),binding.Lighting?.ExportBuffer());
+            MaterialShaderAuthoring.ValidateBinding(program.Package.Fragment,program.Package.Vertex,binding);
+            return new SunMaterialWrite(t,binding,MaterialShaderAuthoring.ShadowData(program.Package.Fragment,program.Package.Vertex,binding),binding.Lighting?.ExportBuffer());
         }).ToArray();
         var writes=new List<SunBufferWrite>();
         void Add(NativeBuffer? buffer,ulong offset,byte[] before,byte[] after)
         {ValidateShadowWrite(buffer,before,offset);ValidateShadowWrite(buffer,after,offset);if(before.Length!=after.Length)throw new RenderContractException("GPU_BUFFER_BOUNDS");writes.Add(new(buffer!,offset,before,after));}
         foreach(var item in materials)
         {
-            var old=item.Target.Binding!;var program=item.Target.Program!.Package.Fragment;
-            Add(item.Target.ProgramShadow,0,MaterialShaderAuthoring.ShadowData(program,old),item.Shadow);
+            var old=item.Target.Binding!;var package=item.Target.Program!.Package;
+            Add(item.Target.ProgramShadow,0,MaterialShaderAuthoring.ShadowData(package.Fragment,package.Vertex,old),item.Shadow);
             if(item.Target.ProgramLights is not null)Add(item.Target.ProgramLights,0,old.Lighting!.ExportBuffer(),item.Lights!);
         }
         foreach(var item in deferredWrites)

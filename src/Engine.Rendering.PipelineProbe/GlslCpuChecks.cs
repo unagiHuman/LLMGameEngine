@@ -11,6 +11,47 @@ internal static partial class Program
         try
         {
             GraphFunctionCpuChecks();
+            ShaderProgram Vertex(string source)
+            {
+                var g=new ShaderGraphBuilder();var compiler=GlslInputs.Vertex(g,g.Uniform<ShaderFloat>("clock"));
+                return g.BuildVertex(compiler.CompileVertex(source,3,"vertex.glsl"));
+            }
+            var vertex=Vertex("void main(){transformed=position+vec3(time,uv.x,0.0);objectNormal=normal;}");
+            var unusedVertex=Vertex("void main(){}");
+            Check("glsl-vertex-deferred-unused",unusedVertex.Parameters.All(p=>p.Name is "position" or "normal"),"unused UV and supplied clock are not declared");
+            var replacedVertex=Vertex("void main(){transformed=vec3(1.0);objectNormal=vec3(0.0,1.0,0.0);}");
+            Check("glsl-vertex-fully-replaced-inputs",replacedVertex.Parameters.Length==0,"fully replaced outputs do not materialize unused mesh inputs");
+            var componentGraph=new ShaderGraphBuilder();var componentClock=componentGraph.Uniform<ShaderFloat>("clock");var componentCompiler=GlslInputs.Vertex(componentGraph,componentClock);
+            var component=new ShaderComponent<ShaderExpr<ShaderFloat3>,ShaderExpr<ShaderFloat3>>(
+                new ShaderComponentContract("vertexOffset",[ShaderComponentPort.Value<ShaderFloat3>("input")],[ShaderComponentPort.Value<ShaderFloat3>("output")]),
+                v=>new ShaderComponentBindings([ShaderComponentValue.From("input",v)]),v=>new ShaderComponentBindings([ShaderComponentValue.From("output",v)]),
+                (g,v)=>g.Add(v,g.Constant(Vector3.Zero)));
+            var componentInput=componentGraph.Input<ShaderFloat3>("componentInput");var componentValue=component.Compose(componentGraph,componentInput);
+            componentCompiler.Bind("offset",componentValue);var componentProgram=componentGraph.BuildVertex(componentCompiler.CompileVertex("void main(){transformed=offset;}",3));
+            var componentReceipt=ShaderAuthoringInspection.InspectComponents(componentProgram).Single();
+            Check("glsl-vertex-deferred-component",!componentProgram.Parameters.Any(p=>p.Name=="clock")&&componentReceipt.Inputs[0].NodeId==componentProgram.Nodes.Single(n=>n.Name=="componentInput").Id&&componentReceipt.Outputs[0].NodeId<componentProgram.Nodes.Length,"unused clock is removed while component receipts retain their node IDs");
+            var vertexValue=ShaderEvaluator.EvaluateVertex(vertex,new Dictionary<string,Vector4>{{"clock",new(2,0,0,0)},{"position",new(1,2,3,0)},{"normal",new(0,1,0,0)},{"uv",new(.5f,0,0,0)}});
+            Check("glsl-vertex-cpu",vertexValue.Position==new Vector3(3,2.5f,3)&&vertexValue.Normal==Vector3.UnitY,"position and normal outputs");
+            Check("glsl-vertex-ir",ShaderProgram.ParseJson(vertex.CanonicalJson).IrSha256==vertex.IrSha256&&ShaderCompiler.Generate(vertex,bindingAbi:MaterialShaderAuthoring.SurfaceBindingAbi).Success,"vertex output roundtrip and generation");
+            var positionForm=Vertex("void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position+vec3(time,uv.x,0.0),1.0);objectNormal=normal;}");
+            var positionValue=ShaderEvaluator.EvaluateVertex(positionForm,new Dictionary<string,Vector4>{{"clock",new(2,0,0,0)},{"position",new(1,2,3,0)},{"normal",new(0,1,0,0)},{"uv",new(.5f,0,0,0)}});
+            Check("glsl-vertex-position-form",positionValue==vertexValue,"clip form and transformed agree");
+            foreach(var invalidVertex in new[]{"void main(){gl_Position=vec4(position,1.0);}","void main(){transformed=modelMatrix*position;}","uniform mat4 projectionMatrix;void main(){}","void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}"})
+            {
+                try{_ = Vertex(invalidVertex);throw new Exception("bad vertex position accepted");}catch(ShaderBuildException e){Check("glsl-vertex-position-rejection",e.Diagnostic.Code=="SHADER_GLSL_VERTEX_POSITION_FORM",e.Diagnostic.Code);}
+            }
+            var fixedForward=File.ReadAllText("assets/shaders/w66-forward/forward.slang");var surfaceVertex=MaterialShaderAuthoring.SurfaceFragment();
+            MaterialShaderAuthoring.Validate(surfaceVertex,vertex);
+            var vertexBinding=new MaterialProgramBinding("vertexTest",new Dictionary<string,float[]>{{"clock",[2f]}});
+            MaterialShaderAuthoring.ValidateBinding(surfaceVertex,vertex,vertexBinding);
+            Check("glsl-vertex-uniform-binding",BitConverter.ToSingle(MaterialShaderAuthoring.UniformData(surfaceVertex,vertex,vertexBinding),0)==2f,"vertex-only uniform uses the material value block");
+            var mismatchGraph=new ShaderGraphBuilder();var mismatchUv=mismatchGraph.Uniform<ShaderFloat2>("clock");
+            var mismatchColor=mismatchGraph.Constant(Vector4.One,ShaderSemantic.LinearColor);var mismatchZero=mismatchGraph.Constant(0f);
+            var mismatchFragment=mismatchGraph.BuildSurface("mismatchSurface",new ShaderMaterialSurface(mismatchColor,mismatchZero,mismatchZero,mismatchGraph.Constant(Vector3.Zero,ShaderSemantic.LinearColor),mismatchGraph.Input<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal)));
+            try{MaterialShaderAuthoring.Validate(mismatchFragment,vertex);throw new Exception("different vertex and fragment uniform types accepted");}
+            catch(RenderContractException e){Check("glsl-vertex-uniform-mismatch",e.Code=="MATERIAL_VERTEX_PARAMETER",e.Code);}
+            var wrapped=MaterialShaderAuthoring.Wrap(surfaceVertex,vertex,fixedForward);
+            Check("glsl-vertex-wrapper",wrapped.Split("_engineVertexResult _engineVertex=engineVertex(").Length==3&&wrapped.Contains("_engineVertex.normal.x*i.n0.xyz")&&wrapped.Contains("[[vk::binding(0,2)]] ConstantBuffer<_engineMaterialParameterBlock>"),"forward and shadow call vertex; local normal and vertex-only uniform are connected");
             ShaderProgram Material(string source,out ShaderGlslCompiler compiler)
             {
                 var graph=new ShaderGraphBuilder();compiler=new(graph);compiler.Bind("vUv",graph.Input<ShaderFloat2>("uv"));
@@ -117,6 +158,16 @@ internal static partial class Program
             var surface=mg.BuildSurface("glslSurface",GlslOutputs.Material(mg,materialRgba));MaterialShaderAuthoring.Validate(surface,MaterialShaderAuthoring.Vertex());
             var materialValue=ShaderEvaluator.EvaluateSurface(surface,new Dictionary<string,Vector4>{{"uv",new(.25f,.75f,0,0)},{"worldNormal",new(0,0,1,0)}});
             Check("glsl-material-emission",materialValue.BaseColor==new Vector4(0,0,0,1)&&materialValue.Emission==new Vector3(.25f,.75f,.5f),"opaque unlit emission boundary");
+            Check("glsl-material-extra-inputs-unused",!surface.Parameters.Any(p=>p.Name is "worldPosition" or "worldViewDirection"),"unused world inputs are deferred");
+            foreach(var input in new[]{(Glsl:"vWorldPosition",Parameter:"worldPosition"),(Glsl:"vViewDirection",Parameter:"worldViewDirection")})
+            {
+                var g=new ShaderGraphBuilder();var c=GlslInputs.Material(g,g.Constant(0f));
+                var rgba=c.CompileMaterial($"varying vec3 {input.Glsl};void main(){{gl_FragColor=vec4({input.Glsl}.x,0.0,0.0,1.0);}}");
+                var program=g.BuildSurface("glslSurface",GlslOutputs.Material(g,rgba));
+                MaterialShaderAuthoring.Validate(program,MaterialShaderAuthoring.Vertex());
+                var generated=ShaderCompiler.Generate(program,bindingAbi:MaterialShaderAuthoring.AbiFor(program));
+                Check("glsl-material-"+input.Glsl,program.Parameters.Any(p=>p.Name==input.Parameter)&&generated.Success,string.Join("; ",generated.Diagnostics.Select(d=>d.Code+": "+d.Message)));
+            }
             var pg=new ShaderGraphBuilder();var pc=GlslInputs.Post(pg,pg.Constant(0f),pg.Constant(new Vector2(100,200)));
             var postColor=GlslOutputs.Color(pg,pc.CompilePost("uniform vec3 iResolution;void mainImage(out vec4 c,in vec2 p){c=vec4(p/iResolution.xy,0.5,1.0);}","post.glsl"));
             var postProgram=pg.Build("glslPost",postColor);ColorShaderAuthoring.Validate(postProgram);

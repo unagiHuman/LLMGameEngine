@@ -66,7 +66,7 @@ public sealed unsafe partial class ForwardRenderer
             {
                 // Validate the caller's original pair before normalizing an authorized
                 // producer. This does not repair a mismatched light-only input.
-                MaterialShaderAuthoring.ValidateBinding(_materialProgramLibrary.Package(binding.ProgramId).Fragment,binding);
+                var package=_materialProgramLibrary.Package(binding.ProgramId);MaterialShaderAuthoring.ValidateBinding(package.Fragment,package.Vertex,binding);
                 var light=lighting.Lights.SingleOrDefault(l=>l.Id==current.LightId)??throw new RenderContractException("MATERIAL_SHADOW_LIGHT");
                 var replacement=RenderLight.Restore(light.Id,light.Type,light.Position,current.DirectionToLight,light.LinearColor,light.Intensity,light.Range,light.InnerRadians,light.OuterRadians,light.CastShadow);
                 lighting=lighting.WithLight(replacement);
@@ -121,8 +121,8 @@ public sealed unsafe partial class ForwardRenderer
         var nextPlan=_pipelinePaths?.ColorPipeline is null?null:ExportColorPipelineCore(values);
         var materialWrites=_materials.Values.Where(t=>t.Binding?.Shadows.Values.Any(s=>s.Id==values.Id)==true).Select(t=>
         {
-            var binding=CurrentMaterialShadowBinding(t.Binding!,values);var program=t.Program??throw new RenderContractException("MATERIAL_PROGRAM_BINDING");MaterialShaderAuthoring.ValidateBinding(program.Package.Fragment,binding);
-            byte[] bytes=MaterialShaderAuthoring.ShadowData(program.Package.Fragment,binding);
+            var binding=CurrentMaterialShadowBinding(t.Binding!,values);var program=t.Program??throw new RenderContractException("MATERIAL_PROGRAM_BINDING");MaterialShaderAuthoring.ValidateBinding(program.Package.Fragment,program.Package.Vertex,binding);
+            byte[] bytes=MaterialShaderAuthoring.ShadowData(program.Package.Fragment,program.Package.Vertex,binding);
             return(Target:t,Binding:binding,Bytes:bytes);
         }).ToArray();
         var lightingWrites=_gBufferLighting.Values.Where(t=>IsConfiguredLightingTarget(t)&&t.Binding.Shadows.Values.Any(s=>s.Id==values.Id)).Select(t=>

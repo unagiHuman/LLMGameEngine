@@ -5,6 +5,15 @@ namespace Engine.Rendering;
 /// <summary>CPU interpretation of the public expression semantics, for diagnostics and small numerical references.</summary>
 public static class ShaderEvaluator
 {
+    /// <summary>Evaluate both local-space roots of an authored vertex program.</summary>
+    public static (Vector3 Position,Vector3 Normal) EvaluateVertex(ShaderProgram program,IReadOnlyDictionary<string,Vector4> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        int normal=program.VertexNormalNodeId??throw ShaderErrors.Fail("SHADER_REFERENCE_VERTEX","The program has no authored vertex normal.");
+        var values=EvaluateNodes(program,parameters,null);var p=values[program.OutputNodeId];var n=values[normal];
+        if(!RenderMath.Finite(p)||!RenderMath.Finite(n))throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE","The vertex output contains a nonfinite value.");
+        return (new(p.X,p.Y,p.Z),new(n.X,n.Y,n.Z));
+    }
     public static Vector4 Evaluate(ShaderProgram program, IReadOnlyDictionary<string, Vector4> parameters)
         => EvaluateCore(program, parameters, null);
     // The Fold interpreter is a test oracle only; the public reference keeps its existing refusal.

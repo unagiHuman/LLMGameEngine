@@ -11,9 +11,17 @@ public sealed record ShaderGlslLoopCost(int Line, int Iterations, bool Folded, s
 /// <summary>Transient lowering costs for the most recent compile attempt.</summary>
 public sealed record ShaderGlslCost(int Nodes, ShaderGlslFunctionCost[] Functions, ShaderGlslLoopCost[] Loops);
 
+/// <summary>Local-space position and normal produced by a GLSL vertex entry.</summary>
+public sealed record GlslVertexOutputs(ShaderExpr<ShaderFloat3> Transformed,ShaderExpr<ShaderFloat3> ObjectNormal)
+{
+    internal ShaderSourceSpan? Source { get; init; }
+    internal float? DisplacementBound { get; init; }
+    internal (ShaderGlslVarying Declaration, ShaderValue? Value)[] Varyings { get; init; } = [];
+}
+
 /// <summary>Compile explicitly bound GLSL source to ordinary owned ShaderGraphBuilder expressions.
 /// A failed compilation mutates the candidate graph; discard it and retain the previous program.</summary>
-public sealed class ShaderGlslCompiler
+public sealed partial class ShaderGlslCompiler
 {
     private readonly ShaderGraphBuilder graph;
     private readonly Dictionary<string,Bound> bindings = new(StringComparer.Ordinal);
@@ -47,15 +55,42 @@ public sealed class ShaderGlslCompiler
     {if(!bindings.TryAdd(name,new("sampler2D",null,value)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);}
     /// <summary>Compile an opaque Material main entry to a numeric RGBA expression.</summary>
     public ShaderExpr<ShaderFloat4> CompileMaterial(string source,string module="<glsl-material>") => Compile(source,module,false);
+    /// <summary>Compile an opaque fragment and link its smooth varying reads to a GLSL vertex program.</summary>
+    public ShaderExpr<ShaderFloat4> CompileMaterial(string source,string module,ShaderProgram vertexProgram)
+    {
+        ArgumentNullException.ThrowIfNull(vertexProgram);
+        if(!vertexProgram.HasGlslVertex)
+            throw ShaderErrors.Fail("SHADER_GLSL_VARYING_VERTEX","Link CompileMaterial to a program built from CompileVertex.");
+        return Compile(source,module,false,vertexProgram);
+    }
     /// <summary>Compile a mainImage entry to a numeric RGBA expression. Bind fragCoord explicitly.</summary>
     public ShaderExpr<ShaderFloat4> CompilePost(string source,string module="<glsl-post>") => Compile(source,module,true);
-    private ShaderExpr<ShaderFloat4> Compile(string source,string module,bool post)
+    /// <summary>Compile a mesh vertex entry. Displacement bound is the maximum distance from the original position, in local mesh units.</summary>
+    public GlslVertexOutputs CompileVertex(string source,float displacementBound,string module="<glsl-vertex>")
+    {
+        diagnostics.Clear();LastCost=new(0,[],[]);int start=graph.NodeCount;
+        ValidateDisplacementBound(displacementBound,new(module,1,1));
+        var unit=PrepareVertex(ShaderGlslSyntax.Parse(source,module,true));
+        var lower=new Lower(graph,bindings,unit,diagnostics,false,ForceUnrollForTest);
+        try{return lower.RunVertex(module) with{DisplacementBound=displacementBound};}
+        finally{LastCost=lower.Cost(graph.NodeCount-start);}
+    }
+    internal static void ValidateDisplacementBound(float bound,ShaderSourceSpan? source)
+    {
+        if(!float.IsFinite(bound)||bound<0)
+            throw ShaderErrors.Fail("SHADER_GLSL_VERTEX_DISPLACEMENT_BOUND",
+                "Declare a finite, nonnegative displacementBound in local mesh units.",source:source);
+    }
+    private ShaderExpr<ShaderFloat4> Compile(string source,string module,bool post,ShaderProgram? vertex=null)
     {
         diagnostics.Clear(); LastCost=new(0,[],[]); int start=graph.NodeCount;
-        var unit=ShaderGlslSyntax.Parse(source,module);var lower=new Lower(graph,bindings,unit,diagnostics,post,ForceUnrollForTest);
+        var unit=ShaderGlslSyntax.Parse(source,module,linkedMaterial:vertex is not null);
+        var linked=vertex is null?null:new LinkedVaryings(this,unit,vertex);
+        var lower=new Lower(graph,linked?.Inputs??bindings,unit,diagnostics,post,ForceUnrollForTest);
         try
         {
             var result=lower.Run(module);
+            linked?.Finish();
             if(post&&unit.Functions.FirstOrDefault(f=>f.Identifier.Text=="mainImage") is {} main&&main.Body.Statements.LastOrDefault() is Assignment assignment
                 && assignment.Target is Name target&&target.Value.Text==main.Parameters[0].Identifier.Text&&Encoded(assignment.Value) is {} span)
                 graph.NoteGlslEncodedResult(result,span);
@@ -123,6 +158,7 @@ public sealed class ShaderGlslCompiler
         private readonly FunctionCatalog catalog;
         private readonly Dictionary<string,Bound> bindings;
         private readonly bool functionBody;
+        private bool vertexEntry;
         internal sealed class FunctionCatalog(ShaderGraphBuilder root)
         {
             internal readonly Dictionary<string,ShaderGraphFunction> Built=new(StringComparer.Ordinal);
@@ -149,6 +185,7 @@ public sealed class ShaderGlslCompiler
         private sealed class Slot
         {
             internal readonly string Type;internal readonly bool Mutable;private Data? value;private Func<Data>? factory;
+            internal bool Written;
             internal Slot(string type,Data value,bool mutable=true){Type=type;Mutable=mutable;this.value=value;}
             internal Slot(string type,Func<Data> factory,bool mutable=true){Type=type;Mutable=mutable;this.factory=factory;}
             internal Data Value {get {if(value is null){value=factory!();factory=null;}return value;}set {this.value=value;factory=null;}}
@@ -355,6 +392,46 @@ public sealed class ShaderGlslCompiler
                 _=>throw new InvalidOperationException()};
             return new Data(source.Type.Text,value);
         }
+        internal GlslVertexOutputs RunVertex(string module)
+        {
+            vertexEntry=true;
+            ValidateFunctions();
+            var varyings=new List<(ShaderGlslVarying Declaration,Slot Slot)>();
+            foreach(var declaration in unit.Declarations)
+            {
+                if(declaration.Qualifier.Text=="const")
+                {
+                    if(declaration.Type.Text is not ("float" or "int" or "bool" or "vec2" or "vec3" or "vec4"))throw TypeError(declaration.Type.Span,"Global const requires a scalar or vector type.");
+                    if(globals.ContainsKey(declaration.Identifier.Text))throw Error("SHADER_GLSL_SYMBOL",declaration.Identifier.Span,"Duplicate global variable.",declaration.Identifier.Text);
+                    if(!ConstantExpression(declaration.Initial!))throw TypeError(declaration.Identifier.Span,"Global const requires a constant expression.");
+                    globals.Add(declaration.Identifier.Text,new Slot(declaration.Type.Text,Convert(Evaluate(declaration.Initial!),declaration.Type.Text,declaration.Identifier.Span),false));globalConstants.Add(declaration.Identifier.Text);continue;
+                }
+                if(declaration.Qualifier.Text=="varying")
+                {
+                    var varying=VertexVarying(declaration);
+                    var slot=new Slot(declaration.Type.Text,()=>Zero(declaration.Type.Text,declaration.Identifier.Span));
+                    if(!globals.TryAdd(varying.Name,slot))
+                        throw Error("SHADER_GLSL_VARYING_NAME",varying.Source,"The vertex varying name is already bound or declared.",varying.Name);
+                    varyings.Add((varying,slot));
+                    continue;
+                }
+                if(declaration.Qualifier.Text=="out")throw Error("SHADER_GLSL_VARYING_QUALIFIER",declaration.Identifier.Span,"Declare a smooth vertex output using varying.",declaration.Identifier.Text);
+                if(!globals.TryGetValue(declaration.Identifier.Text,out var bound))throw Unknown(declaration.Identifier,globals.Keys);
+                if(bound.Type!=declaration.Type.Text)throw TypeError(declaration.Type.Span,"GLSL declaration and bound input type differ.",declaration.Type.Text+" / "+bound.Type);
+            }
+            if(!functions.TryGetValue("main",out var function))throw Error("SHADER_GLSL_SYMBOL",new(module,1,1),"Required entry is missing.","main");
+            if(function.Type.Text!="void"||function.Parameters.Length!=0)throw TypeError(function.Identifier.Span,"Vertex main must be void main().");
+            if(!globals.TryGetValue("position",out var position)||position.Type!="vec3"||!globals.TryGetValue("normal",out var normal)||normal.Type!="vec3")throw Error("SHADER_GLSL_SYMBOL",function.Identifier.Span,"Bind vec3 position and normal for vertex output.");
+            Push();scopeFloors.Push(scopes.Count-1);
+            var transformed=new Token("transformed",function.Identifier.Span);var objectNormal=new Token("objectNormal",function.Identifier.Span);
+            scopes[^1].Add(transformed.Text,new Slot("vec3",()=>position.Value));scopes[^1].Add(objectNormal.Text,new Slot("vec3",()=>normal.Value));
+            frames.Push(new("void",null));_ = ExecuteSequence(function.Body.Statements,True);frames.Pop();
+            var p=math.As<ShaderFloat3>(Numeric(Lookup(transformed).Value,transformed.Span),transformed.Span);
+            var n=math.As<ShaderFloat3>(Numeric(Lookup(objectNormal).Value,objectNormal.Span),objectNormal.Span);
+            scopeFloors.Pop();Pop();
+            return new(p,n){Source=function.Identifier.Span,Varyings=varyings.Select(v=>
+                (v.Declaration,v.Slot.Written ? (ShaderValue?)math.ToFloat(v.Slot.Value.Number,v.Declaration.Source).Node : null)).ToArray()};
+        }
         internal ShaderExpr<ShaderFloat4> Run(string module)
         {
             try
@@ -439,6 +516,8 @@ public sealed class ShaderGlslCompiler
             }
             if(statement is Assignment assignment)
             {
+                if(vertexEntry&&assignment.Operator.Text=="="&&assignment.Target is Name&&mask.Constant==true)
+                {var assigned=Evaluate(assignment.Value);WriteTarget(assignment.Target,assigned,mask,assignment.Span);return new(mask,False,False,False);}
                 Data old=ReadTarget(assignment.Target);Data value=Evaluate(assignment.Value);
                 if(assignment.Operator.Text!="=")value=NumericBinary(assignment.Operator.Text switch {"+=" or "++"=>"+","-=" or "--"=>"-","*="=>"*","/="=>"/",_=>throw TypeError(assignment.Span,"Invalid assignment operator.")},old,value,assignment.Span);
                 WriteTarget(assignment.Target,value,mask,assignment.Span);return new(mask,False,False,False);
@@ -630,7 +709,7 @@ public sealed class ShaderGlslCompiler
         {
             if(expression is Name name)
             {
-                var slot=Lookup(name.Value);if(!slot.Mutable)throw TypeError(at,"Bound inputs are read-only.",name.Value.Text);value=Convert(value,slot.Type,at);slot.Value=Choose(mask,value,slot.Value,at);return;
+                var slot=Lookup(name.Value);if(!slot.Mutable)throw TypeError(at,"Bound inputs are read-only.",name.Value.Text);value=Convert(value,slot.Type,at);slot.Value=vertexEntry&&mask.Constant==true?value:Choose(mask,value,slot.Value,at);slot.Written|=mask.Constant!=false;return;
             }
             if(expression is Member {Target:Name name2} member)
             {
@@ -640,7 +719,7 @@ public sealed class ShaderGlslCompiler
                 var replacement=Numeric(value,at);if(math.Width(replacement)!=letters.Length)throw TypeError(at,"Swizzle assignment width differs.");
                 var components=new List<ShaderGlslArithmetic.Value>();
                 for(int i=0;i<math.Width(original);i++) {int j=letters.IndexOf(alphabet[i]);components.Add(j>=0?math.Component(replacement,j,at):math.Component(original,i,at));}
-                slot.Value=Choose(mask,new(slot.Type,math.Vector(components,math.Width(original),at)),slot.Value,at);return;
+                slot.Value=Choose(mask,new(slot.Type,math.Vector(components,math.Width(original),at)),slot.Value,at);slot.Written|=mask.Constant!=false;return;
             }
             throw TypeError(at,"Assignment requires a variable or its swizzle.");
         }

@@ -119,6 +119,7 @@ public sealed partial class PipelineDevelopmentSession:IDisposable
     {
         ArgumentNullException.ThrowIfNull(package);return TryApplyCore(expectedRevision,forward with{MaterialPackage=package},settings,effects,input,model);
     }
+    /// <summary>Validate the complete material library on the GPU before adopting its Forward vertex, fragment and shadow stages together.</summary>
     public PipelineApplyResult TryApplyPrograms(long expectedRevision,MaterialProgramLibrary library,RenderPipelineSettings settings,RenderPipelineShaderPaths effects,ForwardFrameInput input,FsrcnnModel? model=null)
     {
         ArgumentNullException.ThrowIfNull(library);return TryApplyCore(expectedRevision,forward with{MaterialPrograms=library},settings,effects,input,model);

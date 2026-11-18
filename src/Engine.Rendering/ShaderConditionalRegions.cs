@@ -106,6 +106,10 @@ internal static class ShaderConditionalRegions
             if(Scope(id)>=0)throw ShaderErrors.Fail("SHADER_CONDITIONAL_SCOPE","A program output cannot be an internal conditional value.",nodes[id]);
         }
         Root(program.OutputNodeId);
+        if(program.VertexNormalNodeId is {} normal)Root(normal);
+        if(program.HasGlslVertex)
+            foreach(var varying in program.GlslVaryingData)
+                if(varying.NodeId is {} id)Root(id);
         if(program.ComputePairOutputs is {} pair) { Root(pair.First.NodeId);Root(pair.Second.NodeId); }
         return regions.ToDictionary(r=>r.Result.Id);
     }

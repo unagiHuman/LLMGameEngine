@@ -135,6 +135,11 @@ internal static partial class Program
         if(args.Length>0&&args[0]=="compute-pair-probe")return ComputePairRun(args[1..]);
         if(args.Length>0&&args[0]=="glsl-math-probe")return GlslMathRun(args[1..]);
         if(args.Length>0&&args[0]=="glsl-cpu-probe")return GlslCpuRun();
+        if(args.Length==3&&args[0]=="glsl-vertex-cook-probe")return GlslVertexCookProbe(args[1],args[2]);
+        if(args.Length==4&&args[0]=="glsl-vertex-gpu-probe")return GlslVertexGpuProbe(args[1],args[2],args[3]);
+        if(args.Length==3&&args[0]=="glsl-vertex-compat-probe")return GlslVertexCompatProbe(args[1],args[2]);
+        if(args.Length==4&&args[0]=="glsl-vertex-a2-probe")return GlslVertexA2Probe(args[1],args[2],args[3]);
+        if(args.Length==3&&args[0]=="glsl-vertex-a2-old-reader")return GlslVertexA2OldReader(args[1],args[2]);
         if(args.Length>0&&args[0]=="color-output-gpu-probe")return ColorOutputGpuRun(args[1..]);
         if(args.Length>0&&args[0]=="color-output-legacy-gpu-probe")return ColorOutputLegacyGpuRun(args[1..]);
         if(args.Length>0&&args[0]=="shared-copy-submission-probe")return SharedCopySubmissionRun(args[1..]);

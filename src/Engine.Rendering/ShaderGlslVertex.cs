@@ -1,0 +1,138 @@
+using static Engine.Rendering.ShaderGlslSyntax;
+
+namespace Engine.Rendering;
+
+public sealed partial class ShaderGlslCompiler
+{
+    private static ShaderGlslVarying Varying(Declaration declaration)
+        =>new(declaration.Identifier.Text,ShaderGlslVaryings.Type(declaration.Type.Text,declaration.Type.Span),null,declaration.Identifier.Span);
+
+    private static ShaderGlslVarying VertexVarying(Declaration declaration)
+    {
+        var varying=Varying(declaration);
+        if(ShaderGlslVaryings.BoundName(varying.Name))
+            throw ShaderErrors.Fail("SHADER_GLSL_VARYING_NAME","The vertex varying name is already bound by the material or vertex inputs.",
+                source:varying.Source,actual:varying.Name);
+        return varying;
+    }
+
+    private sealed class LinkedVaryings
+    {
+        private readonly ShaderGlslCompiler compiler;
+        private readonly ShaderGlslVarying[] outputs;
+        private readonly HashSet<string> vertexParameterNames;
+        private readonly List<ShaderGlslVarying> reads=[];
+        internal Dictionary<string,Bound> Inputs { get; }
+
+        internal LinkedVaryings(ShaderGlslCompiler compiler,Unit unit,ShaderProgram vertex)
+        {
+            this.compiler=compiler;outputs=vertex.GlslVaryings;
+            vertexParameterNames=vertex.Parameters.Select(p=>p.Name).ToHashSet(StringComparer.Ordinal);
+            Inputs=new(compiler.bindings,StringComparer.Ordinal);
+            foreach(var output in outputs)
+                if(Inputs.ContainsKey(output.Name))
+                    throw ShaderErrors.Fail("SHADER_GLSL_VARYING_NAME","The vertex varying name is already bound by the fragment.",
+                        source:output.Source,actual:output.Name);
+            foreach(var declaration in unit.Declarations.Where(d=>d.Qualifier.Text=="varying"))
+            {
+                // Built-in GLSL material varyings retain their existing bindings.
+                if(compiler.bindings.ContainsKey(declaration.Identifier.Text))continue;
+                var varying=Varying(declaration);
+                var output=outputs.FirstOrDefault(v=>v.Name==varying.Name);
+                if(output is not null&&output.Type!=varying.Type)
+                    throw ShaderGlslVaryings.Mismatch(varying,output,declaration.Type.Span);
+                if(!Inputs.TryAdd(varying.Name,new(declaration.Type.Text,()=>Read(varying,output))))
+                    throw ShaderErrors.Fail("SHADER_GLSL_VARYING_NAME","Duplicate fragment varying declaration.",source:varying.Source,actual:varying.Name);
+            }
+        }
+
+        private ShaderValue Read(ShaderGlslVarying varying,ShaderGlslVarying? output)
+        {
+            if(output?.NodeId is null)throw ShaderGlslVaryings.Mismatch(varying,output,varying.Source);
+            ShaderGlslVaryings.CheckCapacity(reads.Count+1,varying.Source);
+            var graph=compiler.graph;
+            string name="glslVarying"+reads.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            while(graph.HasShaderSymbol(name)||vertexParameterNames.Contains(name))name+="_";
+            var value=varying.Type switch
+            {
+                ShaderValueType.Float=>ShaderValue.From(graph.Input<ShaderFloat>(name,source:varying.Source)),
+                ShaderValueType.Float2=>ShaderValue.From(graph.Input<ShaderFloat2>(name,source:varying.Source)),
+                ShaderValueType.Float3=>ShaderValue.From(graph.Input<ShaderFloat3>(name,source:varying.Source)),
+                _=>ShaderValue.From(graph.Input<ShaderFloat4>(name,source:varying.Source))
+            };
+            reads.Add(varying with{NodeId=value.NodeId});
+            return value;
+        }
+
+        internal void Finish()
+        {
+            foreach(var output in outputs)
+                if(output.NodeId is not null&&!reads.Any(v=>v.Name==output.Name))
+                    compiler.diagnostics.Add(new("SHADER_GLSL_VARYING_UNUSED","info",
+                        $"Vertex varying '{output.Name}' is written and is not read by the fragment. No Forward location is used.",Source:output.Source));
+            compiler.graph.NoteGlslVaryings(reads);
+        }
+    }
+
+    // Validate the complete syntax tree before lowering: matrix names are meaningful only in
+    // the one accepted clip-position expression, never as general graph inputs.
+    private static Unit PrepareVertex(Unit unit)
+    {
+        const string hint="Assign transformed and objectNormal in local space, or use gl_Position = projectionMatrix * modelViewMatrix * vec4(<vec3>, 1.0). Read world position in the fragment as vWorldPosition.";
+        static bool Forbidden(string name)=>name is "gl_Position" or "projectionMatrix" or "modelViewMatrix" or "modelMatrix" or "viewMatrix" or "normalMatrix";
+        static ShaderBuildException Reject(Token token)=>new(ShaderErrors.Diagnostic("SHADER_GLSL_VERTEX_POSITION_FORM","Unsupported vertex position or matrix use.",source:token.Span,actual:token.Text,hint:hint));
+        void ExpressionCheck(Expression e)
+        {
+            switch(e)
+            {
+                case Name n when Forbidden(n.Value.Text):throw Reject(n.Value);
+                case Unary u:ExpressionCheck(u.Value);break;
+                case Binary b:ExpressionCheck(b.Left);ExpressionCheck(b.Right);break;
+                case Conditional c:ExpressionCheck(c.Condition);ExpressionCheck(c.Yes);ExpressionCheck(c.No);break;
+                case Call c:
+                    if(Forbidden(c.Identifier.Text))throw Reject(c.Identifier);
+                    if(c.Identifier.Text is "texture" or "texture2D" or "textureLod" or "textureGrad" or "textureProj" or "textureOffset" or "textureGather" or "texelFetch" or "textureSize")
+                        throw ShaderErrors.Fail("SHADER_GLSL_VERTEX_RESOURCE",
+                            "The current vertex contract cannot read resources. "+ShaderGlslVaryings.ForwardSupport,source:c.Span,actual:c.Identifier.Text);
+                    foreach(var a in c.Arguments)ExpressionCheck(a);break;
+                case Member m:ExpressionCheck(m.Target);break;
+            }
+        }
+        int assignments=0;
+        Statement Rewrite(Statement s,bool entry,bool topLevel=false)
+        {
+            switch(s)
+            {
+                case Block b:return b with{Statements=b.Statements.Select(x=>Rewrite(x,entry)).ToArray()};
+                case Sequence q:return q with{Statements=q.Statements.Select(x=>Rewrite(x,entry,topLevel)).ToArray()};
+                case Variable v:
+                    if(Forbidden(v.Identifier.Text))throw Reject(v.Identifier);
+                    if(v.Initial is not null)ExpressionCheck(v.Initial);
+                    if(entry&&topLevel&&v.Identifier.Text is "transformed" or "objectNormal")
+                    {
+                        if(v.Type.Text!="vec3"||v.Initial is null)throw new ShaderBuildException(ShaderErrors.Diagnostic("SHADER_GLSL_TYPE","Vertex output declarations require an initialized vec3.",source:v.Span));
+                        return new Assignment(new Token("=",v.Span),new Name(v.Identifier),v.Initial);
+                    }
+                    return v;
+                case Assignment a when a.Target is Name {Value.Text:"gl_Position"} name:
+                    if(!entry||a.Operator.Text!="="||++assignments!=1||a.Value is not Binary {Operator.Text:"*",Left:Binary {Operator.Text:"*",Left:Name {Value.Text:"projectionMatrix"},Right:Name {Value.Text:"modelViewMatrix"}},Right:Call {Identifier.Text:"vec4",Arguments.Length:2} vec}
+                       ||vec.Arguments[1] is not Literal one||one.Value.Text.TrimEnd('f','F')!="1.0")throw Reject(name.Value);
+                    ExpressionCheck(vec.Arguments[0]);return a with{Target=new Name(new Token("transformed",name.Span)),Value=vec.Arguments[0]};
+                case Assignment a:ExpressionCheck(a.Target);ExpressionCheck(a.Value);return a;
+                case ExpressionStatement e:ExpressionCheck(e.Value);return e;
+                case If i:ExpressionCheck(i.Condition);return i with{Yes=Rewrite(i.Yes,entry),No=i.No is null?null:Rewrite(i.No,entry)};
+                case For f:ExpressionCheck(f.Condition);return f with{Initial=Rewrite(f.Initial,entry),Increment=Rewrite(f.Increment,entry),Body=Rewrite(f.Body,entry)};
+                case Jump {Value:not null} j:ExpressionCheck(j.Value);return j;
+                default:return s;
+            }
+        }
+        foreach(var d in unit.Declarations){if(Forbidden(d.Identifier.Text))throw Reject(d.Identifier);if(d.Initial is not null)ExpressionCheck(d.Initial);}
+        return unit with{Functions=unit.Functions.Select(f=>
+        {
+            if(Forbidden(f.Identifier.Text))throw Reject(f.Identifier);
+            foreach(var p in f.Parameters)if(Forbidden(p.Identifier.Text))throw Reject(p.Identifier);
+            bool entry=f.Identifier.Text=="main";
+            return f with{Body=f.Body with{Statements=f.Body.Statements.Select(s=>Rewrite(s,entry,true)).ToArray()}};
+        }).ToArray()};
+    }
+}

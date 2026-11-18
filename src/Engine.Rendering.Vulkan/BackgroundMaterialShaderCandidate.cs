@@ -55,6 +55,9 @@ public sealed unsafe partial class ForwardRenderer
     }
     private static void CompareDevelopmentMaterial(MaterialShaderPackage old,MaterialShaderPackage candidate,bool boundTexture=false)
     {
+        if((old.Vertex.HasGlslVertex||candidate.Vertex.HasGlslVertex)&&old.Vertex.IrSha256!=candidate.Vertex.IrSha256)
+            throw new RenderContractException("SHADER_DEV_MATERIAL_CONTRACT_CHANGED",
+                "Background fragment replacement keeps the existing Forward and shadow vertex stages. Use PipelineDevelopmentSession to validate and exchange the complete material.");
         var a=old.Manifest;var b=candidate.Manifest;
         if(a.BindingAbi!=b.BindingAbi||a.SchemaVersion!=b.SchemaVersion||a.MaskedShadowVersion!=b.MaskedShadowVersion||a.TextureSamplingVersion!=b.TextureSamplingVersion
             ||old.HasScreenData||candidate.HasScreenData||a.MaskedShadowVersion!=0

@@ -22,7 +22,8 @@ public static partial class MaterialShaderAuthoring
                 "The Surface raster producer cannot read this lighting resource: "+resource.Name,
                 fragment.NodeData.ToArray().FirstOrDefault(n=>n.Name==resource.Name),"Texture2D / numeric Uniform / explicit Shadow in Surface Fragment",resource.Name+" / "+resource.Kind,
                 "Bind Scene lights and environment Cubes in an explicit later lighting pass; no implicit replacement is performed.");
-        if (vertex.IrSha256 != Vertex().IrSha256) throw new RenderContractException("GBUFFER_VERTEX_UNSUPPORTED");
+        if (vertex.IrSha256 != Vertex().IrSha256)
+            throw new RenderContractException("GBUFFER_VERTEX_UNSUPPORTED",vertex.HasGlslVertex ? ShaderGlslVaryings.ForwardSupport : null);
         Validate(fragment, vertex);
         if (fragment.EntryPoint == GBufferFragmentEntry || fragment.NativeFunctions.Any(f => f.Name == GBufferFragmentEntry)) throw new RenderContractException("GBUFFER_RESERVED_SYMBOL");
     }

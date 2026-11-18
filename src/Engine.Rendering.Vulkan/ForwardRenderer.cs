@@ -153,8 +153,14 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             throw new RenderContractException("COLOR_OUTPUT_DISPLAY_EXTENT_UNSUPPORTED", "DisplaySrgb requires equal render and output extents and no neural reconstruction.");
         if(paths.MaterialPrograms is not null&&paths.MaterialPackage is null)throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_REQUIRED");
         if(paths.MaterialPackage is not null&&MaterialShaderAuthoring.IsBound(paths.MaterialPackage.Fragment))throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_BOUND");
+        if(paths.MaterialPackage is {Vertex.HasGlslVertex:true} glslDefault&&MaterialShaderAuthoring.IsBound(glslDefault.Fragment,glslDefault.Vertex))
+            throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_BOUND",
+                "Bind vertex uniforms through a named material. "+ShaderGlslVaryings.ForwardSupport);
         _materialProgramLibrary=paths.MaterialPrograms;
         _defaultMaterialPackage=paths.MaterialPackage;
+        if(pipelinePaths?.ColorPipeline?.Deferred is not null&&
+           (_defaultMaterialPackage?.Vertex.HasGlslVertex==true||_materialProgramLibrary?.Programs.Values.Any(p=>p.Vertex.HasGlslVertex)==true))
+            throw new RenderContractException("GBUFFER_VERTEX_UNSUPPORTED",ShaderGlslVaryings.ForwardSupport);
         if(paths.MaterialPackage is {} defaultMaterial&&MaterialShaderAuthoring.IsPremultiplied(defaultMaterial.Fragment))throw new RenderContractException("MATERIAL_PREMULTIPLIED_NAMED_PROGRAM_REQUIRED");
         if(_materialProgramLibrary?.Programs.Values.Any(p=>MaterialShaderAuthoring.IsPremultiplied(p.Fragment))==true&&(settings is null||pipelinePaths?.ColorPipeline?.Deferred is not null&&pipelinePaths.ColorPipeline.UsesPremultipliedLayer!=true))throw new RenderContractException("MATERIAL_PREMULTIPLIED_HDR_FORWARD_REQUIRED");
         if(_materialProgramLibrary?.Programs.Values.Any(p=>p.Fragment.SurfaceOutputs is not null)==true&&settings is null)throw new RenderContractException("MATERIAL_SURFACE_HDR_REQUIRED");

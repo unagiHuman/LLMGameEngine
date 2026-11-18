@@ -1,5 +1,13 @@
 # rendering の作業履歴
 
+2026-11-18：[GLSL 頂点・段 c](../engine-glsl-vertex-c-progress.md)。公式 GPU 回帰、GLSL 両 Runtime プローブ、既存生成物と画像のバイト一致、B-2／B-4、候補 SDK を確認。統合・公開と製品画像は専用報告に記録。
+
+2026-11-18：[GLSL 頂点・段 b](../engine-glsl-vertex-b-progress.md)。Forward の CPU カリングに変位上限を反映。水面と影の二位相、CoreCLR／NativeAOT の PNG 一致、実 GPU の一括交換と拒否時保持、30 秒計測を確認。
+
+2026-11-18：[GLSL 頂点・段 a2](../engine-glsl-vertex-a2-progress.md)。smooth varying、頂点数値検査、保存 schema、組合せ拒否を接続。RTX の 256 HDR 成分、拒否後保持 24 件、旧 reader 拒否、a1 の旧生成物 24 ファイル一致を確認。
+
+2026-11-18：[GLSL 頂点・段 a1](../engine-glsl-vertex-a1-progress.md)。位置・法線、共有 uniform、Forward と影を接続。CPU／RTX 48値・拒否後保持・画像と影・旧生成物24ファイル一致を確認。段 a2 以降と統合・公開は未実施。
+
 2026-11-18：[GLSL 関数化・段 d](../engine-glsl-functions-progress.md#段-d2026-11-18)。公式両 Runtime 回帰、catalog 32,725 byte、既存画像、B-2 Cook と候補 SDK を確認。統合・公開は別記録を参照。
 
 2026-11-18：[GLSL 関数化・段 b と c](../engine-glsl-functions-progress.md#段-b-と-c2026-11-18)。共有関数化と B-3／B-4 のサイズ・FinalOutput・GPU 時間、B-4 元 noise を確認。B-4 変更前 PerNode は両視点で fence timeout、前後画像比較は未完了。統合・公開なし。

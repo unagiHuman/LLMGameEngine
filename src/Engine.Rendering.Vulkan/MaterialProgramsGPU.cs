@@ -48,7 +48,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             if(MaterialShaderAuthoring.IsStraightAlpha(package.Fragment)&&(!UsesSortedAlphaLayer||!ReferenceEquals(package,_materialProgramLibrary.Package(_pipelinePaths!.ColorPipeline!.SortedAlphaLayer!.ProgramId))))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_DEFAULT_PACKAGE_REQUIRED");
             if(package.Reflection.Length>1024*1024)throw new RenderContractException("REFLECTION_SIZE");
-            MaterialShaderAuthoring.ValidateReflection(package.Reflection,package.Fragment);
+            MaterialShaderAuthoring.ValidateReflection(package.Reflection,package.Fragment,package.Vertex);
         }
         foreach(var binding in _materialProgramLibrary.Defaults.Values)_materialProgramLibrary.Validate(binding);
     }
@@ -61,6 +61,19 @@ public sealed unsafe partial class ForwardRenderer
             &&ReferenceEquals(found.Program,program)&&ReferenceEquals(found.Binding,binding)){proof=found;return true;}
         proof=null!;return false;
     }
+    private float[] ForwardDisplacementBounds(ForwardScene scene)
+    {
+        float[] bounds=[];
+        if(_defaultMaterialPackage is null||_materialProgramLibrary is null&&_defaultMaterialPackage.Vertex.DisplacementBound is not >0)return bounds;
+        for(int i=0;i<scene.Materials.Length;i++)
+        {
+            var package=_materials[scene.Materials[i].Id].Program?.Package??_defaultMaterialPackage;
+            if(package.Vertex.DisplacementBound is not >0)continue;
+            if(bounds.Length==0)bounds=new float[scene.Materials.Length];
+            bounds[i]=package.Vertex.DisplacementBound.Value;
+        }
+        return bounds;
+    }
     private void ValidateMaterialPrograms(ForwardScene scene,RenderDirectionalShadow? pendingShadow=null)
     {
         if(scene.GpuGrassWindTick is not null&&(!IsDeferred||_usesMotion||_pipelinePaths!.ColorPipeline!.Deferred!.DefaultGeometry.Layout.ContentSha256!=RenderGBufferLayout.StandardHalf.ContentSha256||_pipelinePaths.ColorPipeline.Deferred.Layers.Count>0||HasGeneratedGeometry))throw new RenderContractException("GRASS_WIND_PIPELINE");
@@ -69,6 +82,14 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var material in scene.Materials)
         {
             if(!Enum.IsDefined(material.Blend))throw new RenderContractException("MATERIAL_BLEND_UNSUPPORTED");
+            if(material.Blend!=ForwardMaterialBlend.Opaque)
+            {
+                var explicitBinding=material.ProgramBinding??_materialProgramLibrary?.Resolve(material);
+                bool glslVertex=explicitBinding is null?_defaultMaterialPackage?.Vertex.HasGlslVertex==true:
+                    _materialProgramLibrary?.UsesGlslVertex(explicitBinding.ProgramId)==true;
+                if(glslVertex)throw new RenderContractException(RenderSceneTransparency.IsSorted(material.Blend)
+                    ?"MATERIAL_STRAIGHT_ALPHA_IDENTITY_VERTEX_REQUIRED":"MATERIAL_GLSL_VERTEX_OPAQUE_REQUIRED",ShaderGlslVaryings.ForwardSupport);
+            }
             if(RenderSceneTransparency.IsSorted(material.Blend))
             {
                 if(!UsesSortedAlphaLayer&&(_pipelineSettings is null||IsDeferred||UsesOpaqueDepthPhase||UsesForwardSurfaceData||(_defaultMaterialPackage is not null&&!MaterialShaderAuthoring.IsStraightAlpha(_defaultMaterialPackage.Fragment))||_materialProgramLibrary is not null))
@@ -102,7 +123,10 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var instance in scene.Instances)
         {
             var binding=ResolveMaterialProgram(scene.Materials[instance.MaterialIndex],pendingShadow);
-            var program=binding is null?_defaultMaterialPackage?.Fragment:_materialProgramLibrary!.Package(binding.ProgramId).Fragment;
+            var package=binding is null?_defaultMaterialPackage:_materialProgramLibrary!.Package(binding.ProgramId);
+            var program=package?.Fragment;
+            if(instance.GpuGrassWind&&package?.Vertex.HasGlslVertex==true)
+                throw new RenderContractException("MATERIAL_GLSL_VERTEX_GRASS_WIND_UNSUPPORTED",ShaderGlslVaryings.ForwardSupport);
             if(instance.GpuGrassWind&&(program is null||!RenderGrassWind.IsMaterial(program)))throw new RenderContractException("GRASS_WIND_MATERIAL");
             if(instance.CastShadow&&scene.LodCrossfadeEnabled&&program is not null&&MaterialShaderAuthoring.CastsMaskedShadow(program))throw new RenderContractException("MASKED_SHADOW_LOD_CROSSFADE_UNSUPPORTED");
             // Shadow raster is vertex-only; binary cutout must not silently cast an opaque silhouette.
@@ -125,12 +149,12 @@ public sealed unsafe partial class ForwardRenderer
             var binding=ResolveMaterialProgram(material,pendingShadow);
             if(binding is not null)
             {
-                var program=_materialProgramLibrary!.Package(binding.ProgramId).Fragment;ValidateDeviceMaterialBinding(program,binding);
+                var package=_materialProgramLibrary!.Package(binding.ProgramId);var program=package.Fragment;ValidateDeviceMaterialBinding(program,package.Vertex,binding);
                 ValidateMaterialFieldOwner(program,binding);
                 if(TryMaterialValidationProof(material.Id,program,binding,out var proof)){_materialBindingValidationReuses++;textureBytes+=proof.TextureBytes;}
                 else
                 {
-                    _materialBindingValidationRuns++;MaterialShaderAuthoring.ValidateBinding(program,binding);
+                    _materialBindingValidationRuns++;MaterialShaderAuthoring.ValidateBinding(program,package.Vertex,binding);
                     textureBytes+=binding.Textures.Values.Sum(t=>(long)t.LogicalBytes)+binding.Cubes.Values.Sum(t=>(long)t.LogicalBytes);
                 }
             }
@@ -196,7 +220,7 @@ public sealed unsafe partial class ForwardRenderer
     private void CreateMaterialProgramPipelines()
     {
         if(_materialProgramLibrary is null)return;
-        if(_materialProgramLibrary.Programs.Values.Any(p=>MaterialShaderAuthoring.IsBound(p.Fragment)&&!MaterialShaderAuthoring.UsesDeviceAbi(p.Fragment)))
+        if(_materialProgramLibrary.Programs.Values.Any(p=>MaterialShaderAuthoring.IsBound(p.Fragment,p.Vertex)&&!MaterialShaderAuthoring.UsesDeviceAbi(p.Fragment)))
         {
             _vk.GetPhysicalDeviceProperties(_physical,out var properties);
             if(properties.Limits.MaxBoundDescriptorSets<3||properties.Limits.MaxUniformBufferRange<MaterialProgramBinding.UniformBytes||properties.Limits.MaxPerStageDescriptorSampledImages<6||properties.Limits.MaxDescriptorSetSampledImages<6)
@@ -205,7 +229,7 @@ public sealed unsafe partial class ForwardRenderer
             if(lights&&properties.Limits.MaxUniformBufferRange<RenderLighting.LightBufferBytes)throw new RenderContractException("MATERIAL_LIGHTING_GPU_LIMIT");
             bool cubes=_materialProgramLibrary.Programs.Values.Any(p=>p.Fragment.Resources.Any(r=>r.Kind=="textureCube"));
             DescriptorSetLayoutBinding* bindings=stackalloc DescriptorSetLayoutBinding[11];
-            bindings[0]=new(0,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit);
+            bindings[0]=new(0,DescriptorType.UniformBuffer,1,ShaderStageFlags.VertexBit|ShaderStageFlags.FragmentBit);
             for(uint i=1;i<=4;i++)bindings[i]=new(i,DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit);
             uint bindingCount=5;if(cubes)bindings[bindingCount++]=new(5,DescriptorType.Sampler,1,ShaderStageFlags.FragmentBit);if(lights)bindings[bindingCount++]=new(6,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit);
             AddMaterialFieldLayoutBindings(bindings,ref bindingCount);
@@ -221,7 +245,7 @@ public sealed unsafe partial class ForwardRenderer
         CreateCascadeMaterialProgramLayout();
         foreach(var pair in _materialProgramLibrary.Programs.OrderBy(p=>p.Key,StringComparer.Ordinal))
         {
-            var target=new ProgramTarget{Id=pair.Key,Package=pair.Value,Bound=MaterialShaderAuthoring.IsBound(pair.Value.Fragment),HasShadow=MaterialShaderAuthoring.ShadowResources(pair.Value.Fragment).Length>0,HasCascades=RenderShadowSampling.RequiresCascades(pair.Value.Fragment)};
+            var target=new ProgramTarget{Id=pair.Key,Package=pair.Value,Bound=MaterialShaderAuthoring.IsBound(pair.Value.Fragment,pair.Value.Vertex),HasShadow=MaterialShaderAuthoring.ShadowResources(pair.Value.Fragment).Length>0,HasCascades=RenderShadowSampling.RequiresCascades(pair.Value.Fragment)};
             _materialProgramPipelines.Add(pair.Key,target);if(MaterialShaderAuthoring.UsesDeviceAbi(pair.Value.Fragment))CreateDeviceMaterialLayout(target);else target.Layout=target.HasCascades?_cascadeProgramPipelineLayout:target.HasShadow?_shadowProgramPipelineLayout:target.Bound?_programPipelineLayout:_pipelineLayout;
             // Read and validate the same products even when Deferred has no Forward
             // raster pass. Its G-buffer program owns the actual Color pipeline;
@@ -267,7 +291,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         var program=target.Program??throw new RenderContractException("MATERIAL_PROGRAM_BINDING");
         var data=_materialProgramLibrary!.UniformData(binding);
-        int uniformBytes=MaterialShaderAuthoring.UniformByteCount(program.Package.Fragment);
+        int uniformBytes=MaterialShaderAuthoring.UniformByteCount(program.Package.Fragment,program.Package.Vertex);
         bool deviceAbi=MaterialShaderAuthoring.UsesDeviceAbi(program.Package.Fragment);
         if(data.Length!=uniformBytes)throw new RenderContractException("MATERIAL_UNIFORM_LAYOUT");
         var uniformBuffer=Buffer((ulong)uniformBytes,BufferUsageFlags.UniformBufferBit);target.ProgramUniform=uniformBuffer;Write(uniformBuffer,data);target.UniformWrites++;
@@ -307,7 +331,7 @@ public sealed unsafe partial class ForwardRenderer
         if(program.HasShadow)
         {
             var map=binding.Shadows.Values.Single();var producer=_directionalShadows[map.Id];
-            var shadowData=MaterialShaderAuthoring.ShadowData(program.Package.Fragment,binding);target.ProgramShadow=Buffer((ulong)shadowData.Length,BufferUsageFlags.UniformBufferBit);Write(target.ProgramShadow,shadowData);
+            var shadowData=MaterialShaderAuthoring.ShadowData(program.Package.Fragment,program.Package.Vertex,binding);target.ProgramShadow=Buffer((ulong)shadowData.Length,BufferUsageFlags.UniformBufferBit);Write(target.ProgramShadow,shadowData);
             shadowParameters=new(target.ProgramShadow.Handle,0,(ulong)shadowData.Length);
             writes[writeCount++]=new(){SType=StructureType.WriteDescriptorSet,DstSet=target.ProgramSet,DstBinding=7,DescriptorCount=1,DescriptorType=DescriptorType.UniformBuffer,PBufferInfo=&shadowParameters};
             uint boundMaps=program.HasCascades?4u:1u;
@@ -348,11 +372,11 @@ public sealed unsafe partial class ForwardRenderer
         var binding=ResolveMaterialProgram(material);if(binding is null||target.ValueHash==binding.ContentSha256)return;
         if(target.ProgramUniform is not null)
         {
-            var data=_materialProgramLibrary!.UniformData(binding);if(data.Length!=MaterialShaderAuthoring.UniformByteCount(target.Program!.Package.Fragment))throw new RenderContractException("MATERIAL_UNIFORM_LAYOUT");
+            var data=_materialProgramLibrary!.UniformData(binding);if(data.Length!=MaterialShaderAuthoring.UniformByteCount(target.Program!.Package.Fragment,target.Program.Package.Vertex))throw new RenderContractException("MATERIAL_UNIFORM_LAYOUT");
             Write(target.ProgramUniform,data);target.UniformWrites++;
         }
         if(target.ProgramLights is not null)Write(target.ProgramLights,binding.Lighting!.ExportBuffer());
-        if(target.ProgramShadow is not null)Write(target.ProgramShadow,MaterialShaderAuthoring.ShadowData(target.Program!.Package.Fragment,binding));
+        if(target.ProgramShadow is not null)Write(target.ProgramShadow,MaterialShaderAuthoring.ShadowData(target.Program!.Package.Fragment,target.Program.Package.Vertex,binding));
         target.Binding=binding;target.ValueHash=binding.ContentSha256;_preparedPreview=null;
     }
     private void BindMaterialProgram(MaterialTarget target,DescriptorSet frame,bool shadow)
@@ -394,7 +418,7 @@ public sealed unsafe partial class ForwardRenderer
             return new MaterialProgramObservation(pair.Key,program.Id,program.Package.Manifest.CacheKey,program.Package.Manifest.BindingAbi,binding.ContentSha256,
                 program.Package.Asset("vertex").Sha256,program.Package.Asset(UsesForwardSurfaceData?"surface":_pipelineSettings is null?"fragment":"hdr").Sha256,program.Package.Asset("shadow").Sha256,MaterialForwardPipeline(target).Handle,target.Blend!=ForwardMaterialBlend.Opaque?0:program.Shadow.Handle,program.Layout.Handle,
                 target.ProgramUniform?.Handle.Handle??0,target.ProgramPool.Handle,target.ProgramSet.Handle,target.UniformWrites,
-                MaterialShaderAuthoring.UserUniforms(program.Package.Fragment).Select((p,index)=>new MaterialUniformObservation(p.Name,p.Type.ToString(),p.Semantic.ToString(),index,uniforms[p.Name].ToArray())).ToArray(),
+                MaterialShaderAuthoring.UserUniforms(program.Package.Fragment,program.Package.Vertex).Select((p,index)=>new MaterialUniformObservation(p.Name,p.Type.ToString(),p.Semantic.ToString(),index,uniforms[p.Name].ToArray())).ToArray(),
                 MaterialShaderAuthoring.TextureResources(program.Package.Fragment).Select(p=>{var image=target.ProgramImages.GetValueOrDefault(p.Name);if(p.Kind=="textureCube"){var cube=binding.Cubes[p.Name];return new MaterialTextureObservation(p.Name,p.Semantic.ToString(),cube.ContentSha256,cube.Size,cube.Size,cube.MipCount,"Linear","CubeClamp",image?.Handle.Handle??0,image?.View.Handle??0);}var t=textures[p.Name];return new MaterialTextureObservation(p.Name,p.Semantic.ToString(),t.ContentSha256,t.Width,t.Height,t.MipCount,t.Filter.ToString(),t.Address.ToString(),image?.Handle.Handle??0,image?.View.Handle??0);}).ToArray()){Blend=target.Blend,DrawnForward=_materialProgramsDrawnForward.Contains(pair.Key),DrawnShadow=_materialProgramsDrawnShadow.Contains(pair.Key),LightCount=binding.Lighting?.Count??0,LightingSha256=binding.Lighting?.ContentSha256,LightingBuffer=target.ProgramLights?.Handle.Handle??0,DeviceAbiInspection=MaterialShaderAuthoring.UsesDeviceAbi(program.Package.Fragment)?MaterialShaderAuthoring.InspectDeviceAbi(program.Package.Fragment,binding):null};
         }).ToArray();
     }
@@ -443,7 +467,7 @@ public sealed unsafe partial class ForwardRenderer
         _vk.GetPhysicalDeviceProperties(_physical,out var properties);
         if(properties.Limits.MaxPerStageDescriptorSampledImages<7||properties.Limits.MaxDescriptorSetSampledImages<7||properties.Limits.MaxPerStageDescriptorUniformBuffers<4||properties.Limits.MaxDescriptorSetUniformBuffers<4)throw new RenderContractException("RENDER_SHADOW_GPU_LIMIT");
         bool cubes=_materialProgramLibrary.Programs.Values.Any(p=>p.Fragment.Resources.Any(r=>r.Kind=="textureCube"));
-        DescriptorSetLayoutBinding* bindings=stackalloc DescriptorSetLayoutBinding[13];uint count=0;bindings[count++]=new(0,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit);
+        DescriptorSetLayoutBinding* bindings=stackalloc DescriptorSetLayoutBinding[13];uint count=0;bindings[count++]=new(0,DescriptorType.UniformBuffer,1,ShaderStageFlags.VertexBit|ShaderStageFlags.FragmentBit);
         for(uint i=1;i<=4;i++)bindings[count++]=new(i,DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit);
         if(cubes)bindings[count++]=new(5,DescriptorType.Sampler,1,ShaderStageFlags.FragmentBit);bindings[count++]=new(6,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit);bindings[count++]=new(7,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit);bindings[count++]=new(8,DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit);
         AddMaterialFieldLayoutBindings(bindings,ref count);
@@ -457,7 +481,7 @@ public sealed unsafe partial class ForwardRenderer
         bool cubes=_materialProgramLibrary.Programs.Values.Any(p=>p.Fragment.Resources.Any(r=>r.Kind=="textureCube"));
         uint samplers=cubes?3u:2u;
         if(limits.MaxUniformBufferRange<RenderDirectionalShadow.CascadeParameterBytes||limits.MaxPerStageDescriptorSampledImages<10||limits.MaxDescriptorSetSampledImages<10||limits.MaxPerStageDescriptorUniformBuffers<4||limits.MaxDescriptorSetUniformBuffers<4||limits.MaxPerStageDescriptorSamplers<samplers||limits.MaxDescriptorSetSamplers<samplers||limits.MaxPerStageResources<14+samplers)throw new RenderContractException("RENDER_SHADOW_CASCADE_GPU_LIMIT");
-        DescriptorSetLayoutBinding* bindings=stackalloc DescriptorSetLayoutBinding[16];uint count=0;bindings[count++]=new(0,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit);
+        DescriptorSetLayoutBinding* bindings=stackalloc DescriptorSetLayoutBinding[16];uint count=0;bindings[count++]=new(0,DescriptorType.UniformBuffer,1,ShaderStageFlags.VertexBit|ShaderStageFlags.FragmentBit);
         for(uint index=1;index<=4;index++)bindings[count++]=new(index,DescriptorType.SampledImage,1,ShaderStageFlags.FragmentBit);
         if(cubes)bindings[count++]=new(5,DescriptorType.Sampler,1,ShaderStageFlags.FragmentBit);
         bindings[count++]=new(6,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit);bindings[count++]=new(7,DescriptorType.UniformBuffer,1,ShaderStageFlags.FragmentBit);
