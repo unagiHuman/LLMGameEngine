@@ -210,6 +210,7 @@ internal static partial class Program
                 RejectUpdate("format", "DATA_TEXTURE_REPLACEMENT_LAYOUT", () => renderer.ReplaceDataTexture(DataName, b, format: RenderBufferFormat.R32Float), "TryApply");
                 RejectUpdate("filter", "DATA_TEXTURE_REPLACEMENT_LAYOUT", () => renderer.ReplaceDataTexture(DataName, b, filter: TextureFilter.Nearest), "TryApply");
                 RejectUpdate("address", "DATA_TEXTURE_REPLACEMENT_LAYOUT", () => renderer.ReplaceDataTexture(DataName, b, address: TextureAddress.Clamp), "TryApply");
+                RejectUpdate("forward-gpu2", "MATERIAL_FIELD_FORWARD_GPU1_REQUIRED", () => renderer.ConfigureGpuFramesInFlight(2), "MATERIAL_FIELD_FORWARD_GPU1_REQUIRED");
                 var unchanged = renderer.CapturePipeline(frame);
                 VerifyData(renderer, b);
                 RequireTranslucent(updated.ColorRgba.SequenceEqual(unchanged.ColorRgba), "Rejected updates changed the frame");
@@ -254,6 +255,26 @@ internal static partial class Program
                 _ = glsl.CompilePost("uniform sampler2D iChannel0;void mainImage(out vec4 c,in vec2 p){c=texelFetch(iChannel0,ivec2(0),0);}");
                 return c.Resources.SceneColor;
             });
+            RejectCandidate("field-program-capacity", "MATERIAL_FIELD_CAPACITY", c =>
+            {
+                var texture = c.Resources.DataTexture(DataName, 1, 1, [1, 2, 3, 4]);
+                for(int i=0;i<5;i++)c.Resources.MaterialField("oneProgram","texture"+i,texture);
+                return c.Forward("dataForward","dataScene","dataView").Color;
+            });
+            RejectCandidate("field-plan-capacity", "MATERIAL_FIELD_CAPACITY", c =>
+            {
+                var texture = c.Resources.DataTexture(DataName,1,1,[1,2,3,4]);
+                for(int i=0;i<33;i++)c.Resources.MaterialField("program"+(i/4),"texture"+i,texture);
+                return c.Forward("dataForward","dataScene","dataView").Color;
+            });
+            RejectCandidate("rgba8-size", "SHADER_GLSL_TEXEL_SAMPLER", c =>
+            {
+                var g = new ShaderGraphBuilder();
+                var glsl = GlslInputs.Post(g);
+                glsl.BindResource("image",g.Texture2D("image"));
+                _ = glsl.CompilePost("uniform sampler2D image;void mainImage(out vec4 c,in vec2 p){c=vec4(vec2(textureSize(image,0)),0.0,1.0);}");
+                return c.Resources.SceneColor;
+            });
             session.Dispose();
             var closed = session.Resources();
             A2Reclaimed(closed);
@@ -276,10 +297,36 @@ internal static partial class Program
             finally { linear.Dispose(); }
             TrackReclaimed(linear);
             cases.Add("skeleton-linear-repeat");
+            var nearestComposition = AuthorShaderComposition.Create(shaders, paths, fallback, linearPackage,
+                new Dictionary<string,RenderDataTextureSource> { [DataName] = new(DataWidth, DataHeight, a, TextureFilter.Nearest, TextureAddress.Clamp) });
+            var nearest = ForwardRenderer.CreatePipeline(nearestComposition.Forward, DataSettings, nearestComposition.Pipeline);
+            try
+            {
+                nearest.CapturePipeline(DataScene(null).ToForwardFrameInput());
+                var pixels = nearest.ReadPipelineTensor("user-color-post");
+                for(int y=0;y<DataHeight;y++)
+                    RequireTranslucent(pixels.AsSpan(y*DataOutputWidth*4,DataWidth*4).SequenceEqual(a.AsSpan(y*DataWidth*4,DataWidth*4)),
+                        "Nearest clamp differs from the CPU texel");
+            }
+            finally { nearest.Dispose(); }
+            TrackReclaimed(nearest);
+            cases.Add("skeleton-nearest-clamp");
+
+            var largeBuilder = new ColorPipelineBuilder();
+            var largeValues = new float[512*512*4];
+            largeValues[0] = -.12345678f;
+            largeValues[^1] = 4.7683716e-7f;
+            largeBuilder.DataTexture("standard-limit",512,512,largeValues);
+            var largePlan = largeBuilder.Build(largeBuilder.ToneMap("finish",largeBuilder.SceneColor));
+            byte[] largeArchive = DevelopmentPipelinePackage.Create(fallback,null,DataSettings,paths,effectsPath,largePlan);
+            var restoredLarge = DevelopmentPipelinePackage.Load(largeArchive).ColorPipeline!;
+            RequireTranslucent(restoredLarge.Buffers.Single().DataTexture!.Initial.AsSpan().SequenceEqual(largeValues),"4 MiB data payload did not roundtrip");
+            cases.Add("standard-512x512-split-payload");
             File.WriteAllText(Path.Combine(output, "summary.json"), new JsonObject
             {
                 ["width"] = DataWidth, ["height"] = DataHeight, ["texels"] = DataWidth*DataHeight, ["uploadBytes"] = byteCount,
                 ["materialBitExactComponents"] = a.Length, ["postBitExactComponents"] = a.Length,
+                ["nearestComponents"] = a.Length, ["standardTextureArchiveBytes"] = largeArchive.Length,
                 ["bilinearComponents"] = DataWidth*DataHeight*4, ["bilinearMaxError"] = maxError, ["bilinearMaxAllowance"] = maxAllowance,
                 ["managedBytesFor16Replacements"] = managedBytes, ["warmCreatedDelta"] = createdDelta, ["warmAllocationDelta"] = allocationDelta,
                 ["cookDelta"] = cookDelta, ["compilerDelta"] = compilerDelta,
