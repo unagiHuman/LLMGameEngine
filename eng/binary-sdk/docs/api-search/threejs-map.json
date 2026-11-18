@@ -5,8 +5,8 @@
       "category": "Material",
       "name": "MeshStandardMaterial.color / roughness / metalness",
       "engine": "RenderSceneBuilder.CreateOpaqueMaterial",
-      "difference": "色は linear RGBA。metallic と roughness は明示値、既定は 0 と 0.5。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar scene = new RenderSceneBuilder();\nvar material = scene.CreateOpaqueMaterial(\"material\", new Vector4(0.4f, 0.2f, 0.1f, 1), metallic: 0.2f, roughness: 0.5f);",
+      "difference": "linear RGBA。metallic/roughness 既定 0/.5。",
+      "example": "using Engine.Rendering;\nnew RenderSceneBuilder().CreateOpaqueMaterial(\"mat\", new(.4f,.2f,.1f,1), metallic: .2f, roughness: .5f);",
       "refs": [
         "T:Engine.Rendering.RenderSceneBuilder",
         "M:Engine.Rendering.RenderSceneBuilder.CreateOpaqueMaterial(System.String,System.Numerics.Vector4,System.Single,System.Single,Engine.Rendering.RenderTextureHandle,System.String)"
@@ -18,7 +18,7 @@
       "name": "MeshPhysicalMaterial",
       "engine": "RenderSceneBuilder.CreateOpaqueMaterial",
       "difference": "金属度・粗さのみ。拡張材質は未対応。",
-      "example": "using Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nscene.CreateOpaqueMaterial(\"material\", new(.4f, .2f, .1f, 1), metallic: .2f, roughness: .5f);",
+      "example": "using Engine.Rendering;\nnew RenderSceneBuilder().CreateOpaqueMaterial(\"mat\", new(.4f,.2f,.1f,1), metallic: .2f, roughness: .5f);",
       "refs": [
         "T:Engine.Rendering.RenderSceneBuilder",
         "M:Engine.Rendering.RenderSceneBuilder.CreateOpaqueMaterial(System.String,System.Numerics.Vector4,System.Single,System.Single,Engine.Rendering.RenderTextureHandle,System.String)"
@@ -29,8 +29,8 @@
       "category": "Material",
       "name": "MeshStandardMaterial.emissive",
       "engine": "ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface",
-      "difference": "発光を線形 RGB の型付き surface 入力として宣言する。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar graph = new ShaderGraphBuilder();\nvar surface = new ShaderMaterialSurface(graph.Constant(Vector4.One, ShaderSemantic.LinearColor), graph.Constant(0f), graph.Constant(0.5f), graph.Constant(new Vector3(0.4f, 0.1f, 0f), ShaderSemantic.LinearColor), graph.Constant(Vector3.UnitY, ShaderSemantic.WorldNormal));\nvar program = graph.BuildSurface(\"surface\", surface);",
+      "difference": "surface.Emission に linear RGB。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar b = new RenderShaderBuilder(RenderShaderKind.Material);\nvar s = b.MaterialSurface() with { Emission = b.Graph.Constant(new Vector3(.4f,.1f,0), ShaderSemantic.LinearColor) };\nvar program = b.BuildSurface(\"emissive\", s);",
       "refs": [
         "T:Engine.Rendering.ShaderMaterialSurface",
         "M:Engine.Rendering.ShaderMaterialSurface.#ctor(Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3})",
@@ -48,7 +48,7 @@
       "name": "MeshStandardMaterial.map",
       "engine": "RenderSceneBuilder.CreateTexture / SetMaterialTexture",
       "difference": "base texture は sRGB と所有 handle を明示する。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar scene = new RenderSceneBuilder();\nvar texture = scene.CreateTexture(\"white\", new Texture2DAsset(1, 1, new byte[] { 255, 255, 255, 255 }, TextureColorSpace.Srgb));\nvar material = scene.CreateOpaqueMaterial(\"material\", Vector4.One);\nscene.SetMaterialTexture(material, texture);",
+      "example": "using Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nvar tex = scene.CreateTexture(\"white\", new(1,1,[255,255,255,255],TextureColorSpace.Srgb));\nscene.SetMaterialTexture(scene.CreateOpaqueMaterial(\"mat\", System.Numerics.Vector4.One), tex);",
       "refs": [
         "T:Engine.Rendering.Texture2DAsset",
         "M:Engine.Rendering.Texture2DAsset.#ctor(System.Int32,System.Int32,System.Byte[],Engine.Rendering.TextureColorSpace,Engine.Rendering.TextureFilter,Engine.Rendering.TextureAddress,System.Boolean)",
@@ -83,8 +83,8 @@
       "category": "Material",
       "name": "transparent / opacity",
       "engine": "RenderSceneBuilder.AddTransparentMaterial / GlslOutputs.TranslucentMaterial",
-      "difference": "straight alpha は明示。GLSL の straight RGBA を作者順で Forward premultiplied 合成。ソート・depth 書込みなし。",
-      "example": "using Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nscene.AddTransparentMaterial(\"glass\", new(.4f, .6f, .8f, .5f));",
+      "difference": "GLSL は straight RGBA→premultiplied、作者順。深度書込なし。",
+      "example": "using Engine.Rendering;\nnew RenderSceneBuilder().AddTransparentMaterial(\"glass\", new(.4f,.6f,.8f,.5f));",
       "refs": [
         "T:Engine.Rendering.RenderSceneBuilder",
         "M:Engine.Rendering.RenderSceneBuilder.AddTransparentMaterial(System.String,System.Numerics.Vector4,System.Boolean,System.Single,System.Single,System.String,System.String)",
@@ -108,7 +108,7 @@
       "name": "MeshBasicMaterial",
       "engine": "ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface",
       "difference": "反射ゼロの base と線形 emission で unlit を近似。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar graph = new ShaderGraphBuilder();\nvar surface = new ShaderMaterialSurface(graph.Constant(new Vector4(0, 0, 0, 1), ShaderSemantic.LinearColor), graph.Constant(0f), graph.Constant(0.5f), graph.Constant(new Vector3(0.4f, 0.1f, 0f), ShaderSemantic.LinearColor), graph.Constant(Vector3.UnitY, ShaderSemantic.WorldNormal));\nvar program = graph.BuildSurface(\"surface\", surface);",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar g = new ShaderGraphBuilder();\nvar rgba = g.Constant(new Vector4(.4f,.1f,0,1));\nvar program = g.BuildSurface(\"unlit\", GlslOutputs.Material(g, rgba));",
       "refs": [
         "T:Engine.Rendering.ShaderMaterialSurface",
         "M:Engine.Rendering.ShaderMaterialSurface.#ctor(Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3})",
@@ -138,7 +138,7 @@
       "name": "AmbientLight / HemisphereLight",
       "engine": "ForwardCamera.Ambient",
       "difference": "scalar ambient の近似。空・地面の二色は未対応。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar camera = ForwardCamera.Create(new Vector3(6, 5, 9), Vector3.Zero, new Vector3(-4, 8, 6), Vector3.Zero);\ncamera = camera with { Ambient = 0.4f };",
+      "example": "using Engine.Rendering;\nvar camera = ForwardCamera.Create(new(6,5,9), new(), new(-4,8,6), new()) with { Ambient = .4f };",
       "refs": [
         "T:Engine.Rendering.ForwardCamera",
         "M:Engine.Rendering.ForwardCamera.Create(System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3)",
@@ -174,8 +174,8 @@
       "category": "Light and shadow",
       "name": "castShadow / receiveShadow",
       "engine": "RenderSceneBuilder.SetCastShadow",
-      "difference": "caster は instance 単位。receiveShadow の同名 per-object switch は無い。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar s = new RenderSceneBuilder();\nvar g = s.CreateGeometry(ForwardGeometry.Cube());\nvar m = s.CreateOpaqueMaterial(\"mat\", Vector4.One);\nvar i = s.CreateInstance(\"cube\", g, m, Matrix4x4.Identity, 1);\ns.SetCastShadow(i, false);",
+      "difference": "instance の cast を指定。receiveShadow 切替なし。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar s = new RenderSceneBuilder();\nvar box = s.CreateGeometry(ForwardGeometry.Cube());\nvar i = s.CreateInstance(\"box\", box, s.CreateOpaqueMaterial(\"mat\", Vector4.One), Matrix4x4.Identity, 1);\ns.SetCastShadow(i, false);",
       "refs": [
         "T:Engine.Rendering.RenderSceneBuilder",
         "M:Engine.Rendering.RenderSceneBuilder.SetCastShadow(Engine.Rendering.RenderInstanceHandle,System.Boolean)",
@@ -189,7 +189,7 @@
       "name": "shadow.mapSize",
       "engine": "RenderDirectionalShadow.Size",
       "difference": "方向光 shadow は正方形 size。光と projection の方向を一致させる。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar camera = ForwardCamera.Create(new Vector3(6, 5, 9), Vector3.Zero, new Vector3(5, 9, 4), Vector3.Zero);\nvar light = RenderLight.Directional(\"sun\", camera.DirectionToLight, Vector3.One, 1f, true);\nvar shadow = new RenderDirectionalShadow(\"shadow\", \"scene\", light, camera.LightViewProjection, 1024);",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar camera = ForwardCamera.Create(new(6,5,9), new(), new(5,9,4), new());\nvar light = RenderLight.Directional(\"sun\", camera.DirectionToLight, Vector3.One, 1f, true);\nvar shadow = new RenderDirectionalShadow(\"shadow\", \"scene\", light, camera.LightViewProjection, 1024);",
       "refs": [
         "T:Engine.Rendering.ForwardCamera",
         "M:Engine.Rendering.ForwardCamera.Create(System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3)",
@@ -207,8 +207,8 @@
       "category": "Camera",
       "name": "PerspectiveCamera.fov / near / far / aspect / lookAt",
       "engine": "ForwardCamera.Create / ViewProjection",
-      "difference": "Create で lookAt。ViewProjection に fov（rad）等を指定し Vulkan 用に Y 反転。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar eye = new Vector3(6, 5, 9);\nvar target = Vector3.Zero;\nvar camera = ForwardCamera.Create(eye, target, new(-4, 8, 6), target);\nvar p = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 4, 16f / 9f, .1f, 100f);\np.M22 = -p.M22;\ncamera = camera with { ViewProjection = Matrix4x4.CreateLookAt(eye, target, Vector3.UnitY) * p };",
+      "difference": "fov は rad。Vulkan 用に M22 を反転。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar eye = new Vector3(6,5,9);\nvar p = Matrix4x4.CreatePerspectiveFieldOfView(.78f,16f/9,.1f,100f);\np.M22 = -p.M22;\nvar camera = ForwardCamera.Create(eye,new(),new(-4,8,6),new()) with { ViewProjection = Matrix4x4.CreateLookAt(eye,new(),Vector3.UnitY) * p };",
       "refs": [
         "T:Engine.Rendering.ForwardCamera",
         "M:Engine.Rendering.ForwardCamera.Create(System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3)",
@@ -221,7 +221,7 @@
       "name": "OrbitControls",
       "engine": "CameraRigController / CameraRigMode.Orbit",
       "difference": "rig と input binding が操作と既定値を決める。",
-      "example": "using Engine.Gameplay.Scene;\nvar rig = new CameraRigController();\nvar mode = CameraRigMode.Orbit;\n_ = mode;",
+      "example": "using Engine.Gameplay.Scene;\nvar rig = new CameraRigController();\n_ = CameraRigMode.Orbit;",
       "refs": [
         "T:Engine.Gameplay.Scene.CameraRigController",
         "M:Engine.Gameplay.Scene.CameraRigController.#ctor(Engine.Gameplay.Scene.CameraRigSettings)",
@@ -271,7 +271,7 @@
       "name": "BufferGeometry.attribute",
       "engine": "ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv",
       "difference": "頂点は Position・Normal・Uv 固定、index は uint。",
-      "example": "using Engine.Rendering;\nvar mesh = ForwardGeometry.Cube();\nvar v = mesh.Vertices[0];\nvar (position, normal, uv) = (v.Position, v.Normal, v.Uv);\nvar indices = mesh.Indices;",
+      "example": "using Engine.Rendering;\nvar box = ForwardGeometry.Cube();\nvar (p, n, uv) = (box.Vertices[0].Position, box.Vertices[0].Normal, box.Vertices[0].Uv);\nvar indices = box.Indices;",
       "refs": [
         "T:Engine.Rendering.ForwardGeometry",
         "M:Engine.Rendering.ForwardGeometry.Cube(System.String)",
@@ -289,7 +289,7 @@
       "category": "Geometry and mesh",
       "name": "InstancedMesh",
       "engine": "RenderSceneBuilder.CreateInstance",
-      "difference": "instance の geometry と material を共有し objectId を各々指定する。",
+      "difference": "geometry・material を共有し objectId を分ける。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar s = new RenderSceneBuilder();\nvar g = s.CreateGeometry(ForwardGeometry.Cube());\nvar m = s.CreateOpaqueMaterial(\"mat\", Vector4.One);\ns.CreateInstance(\"a\", g, m, Matrix4x4.Identity, 1);\ns.CreateInstance(\"b\", g, m, Matrix4x4.CreateTranslation(2, 0, 0), 2);",
       "refs": [
         "T:Engine.Rendering.RenderSceneBuilder",
@@ -300,9 +300,9 @@
     {
       "category": "Post-processing",
       "name": "EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong",
-      "engine": "ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass",
-      "difference": "mainImage→Color、SceneLinear 既定、符号化済み DisplaySrgb。FinalOutput/PerNode。HalfFloatType→RGBA32F、mip は別途 bake。1 frame 1 回、時間差は uniform。gl_FragCoord は pass 左上・post 左下。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar g = new ShaderGraphBuilder();\nvar rgba = GlslInputs.Post(g, g.Constant(0f), g.Constant(new Vector2(1920,1080)))\n    .CompilePost(\"uniform vec3 iResolution; void mainImage(out vec4 c,in vec2 p){c=vec4(p/iResolution.xy,0.5,1.0);}\");\nvar program = g.Build(\"glslColor\", GlslOutputs.Color(g, rgba, ColorOutputEncoding.DisplaySrgb));",
+      "engine": "ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ColorPipelineBuilder.GlslTarget / ShaderGlslCompiler.CompilePass",
+      "difference": "mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。HalfFloatType→RGBA32F のみ、mip 無し（ぼかしは別 bake）。ping-pong は毎 frame 1 回、時間差は uniform。gl_FragCoord は pass 左上・post 左下。FinalOutput/PerNode。",
+      "example": "using Engine.Rendering.Vulkan;\nvar targets = new ColorPipelineBuilder();\nvar foam = targets.GlslTarget(\"foam\", 256, 128, previousFrame: \"prev\");\n// CompilePass で prev を読み Compute で foam に書く。",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
         "T:Engine.Rendering.ShaderGlslCompiler",
@@ -313,9 +313,11 @@
         "T:Engine.Rendering.ShaderNumericChecks",
         "F:Engine.Rendering.ShaderNumericChecks.FinalOutput",
         "F:Engine.Rendering.ColorOutputEncoding.DisplaySrgb",
-        "M:Engine.Rendering.GlslOutputs.Color(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ColorOutputEncoding)"
+        "M:Engine.Rendering.GlslOutputs.Color(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ColorOutputEncoding)",
+        "M:Engine.Rendering.Vulkan.ColorPipelineBuilder.GlslTarget(System.String,System.Int32,System.Int32,Engine.Rendering.Vulkan.RenderBufferFormat,System.String,System.Numerics.Vector4)",
+        "M:Engine.Rendering.ShaderGlslCompiler.CompilePass(System.String,System.String)"
       ],
-      "noEquivalent": true
+      "noEquivalent": false
     },
     {
       "category": "Post-processing",
@@ -333,7 +335,7 @@
       "category": "Post-processing",
       "name": "OutputPass",
       "engine": "RenderAuthoringComposer.SetToneMap",
-      "difference": "線形色は tone と sRGB、None は clamp と sRGB。DisplaySrgb はそのまま。",
+      "difference": "線形色は tone→sRGB、None は clamp→sRGB。DisplaySrgb は直通。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar configure = (RenderAuthoringComposer c) => c.SetToneMap(ToneMapOperator.None, 1f);",
       "refs": [
         "T:Engine.Rendering.Vulkan.RenderAuthoringComposer",
@@ -373,8 +375,8 @@
       "category": "Tone and color",
       "name": "outputColorSpace / SRGBColorSpace",
       "engine": "ColorOutputEncoding / ToneMapOperator.None",
-      "difference": "SceneLinear は tone と sRGB。符号化済みの最終 Color は DisplaySrgb。LinearToSrgb は出力契約を維持。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar graph = new ShaderGraphBuilder();\nvar rgba = graph.Constant(new Vector4(0.5f, 0.5f, 0.5f, 1f), ShaderSemantic.LinearColor);\nvar program = graph.Build(\"display\", rgba, ColorOutputEncoding.DisplaySrgb);",
+      "difference": "SceneLinear は tone→sRGB。符号化済み Color は DisplaySrgb。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar g = new ShaderGraphBuilder();\nvar program = g.Build(\"display\", g.Constant(new Vector4(.5f,.5f,.5f,1), ShaderSemantic.LinearColor), ColorOutputEncoding.DisplaySrgb);",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
         "T:Engine.Rendering.ColorOutputEncoding",
@@ -387,8 +389,8 @@
       "category": "Shader",
       "name": "ShaderMaterial / RawShaderMaterial vertexShader / uniform / varying",
       "engine": "ShaderGlslCompiler.CompileVertex / ShaderGraphBuilder.BuildVertex / ShaderGlslCompiler.CompileMaterial",
-      "difference": "Forward opaque。CompileMaterial で smooth varying をリンク。transformed または gl_Position = projectionMatrix * modelViewMatrix * vec4(<vec3>, 1.0);。displacementBound はローカル変位上限。",
-      "example": "using Engine.Rendering;\nvar v = new ShaderGraphBuilder();\nvar vertex = v.BuildVertex(GlslInputs.Vertex(v, v.Constant(0f)).CompileVertex(\"varying float h; void main(){h=position.y; transformed=position;}\", 0));\nvar f = new ShaderGraphBuilder();\nvar rgba = GlslInputs.Material(f, f.Constant(0f)).CompileMaterial(\"varying float h; void main(){gl_FragColor=vec4(clamp(h,0.0,1.0),0.4,0.3,1.0);}\", \"water.frag.glsl\", vertex);\nvar fragment = f.BuildSurface(\"glslMaterial\", GlslOutputs.Material(f, rgba));",
+      "difference": "Forward、smooth varying、displacementBound はローカル変位上限。vertex は DataTexture/target。texelFetch は端へ clamp、LOD 0。material は 4 field、RGBA に詰める。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar v = GlslInputs.Vertex(g, g.Constant(0f));\nv.BindResource(\"waves\", g.StorageBuffer(\"waves\"));\nvar vertex = g.BuildVertex(v.CompileVertex(\"uniform sampler2D waves; void main(){transformed=position+vec3(0.0,texelFetch(waves,ivec2(0),0).r,0.0);}\", .5f));",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
         "T:Engine.Rendering.ShaderGlslCompiler",
@@ -398,7 +400,12 @@
         "T:Engine.Rendering.GlslInputs",
         "T:Engine.Rendering.GlslOutputs"
       ],
-      "noEquivalent": true
+      "noEquivalent": false,
+      "searchTerms": [
+        "texelFetch",
+        "textureSize",
+        "vertex texture"
+      ]
     },
     {
       "category": "Shader",
@@ -417,7 +424,7 @@
       "category": "Shader",
       "name": "clock.getElapsedTime()",
       "engine": "ShaderGraphBuilder.Uniform",
-      "difference": "経過秒をゲームから明示供給する。型付き uniform 宣言だけでは値は更新されない。",
+      "difference": "経過秒はゲームから uniform へ。",
       "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar time = graph.Uniform<ShaderFloat>(\"time\");",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
@@ -443,7 +450,7 @@
       "name": "requestAnimationFrame / renderer.setAnimationLoop / Clock",
       "engine": "GameHost.Advance / Tick",
       "difference": "初期化済み host が時刻・入力・fixed step を管理。",
-      "example": "using Engine.Gameplay;\nvar advance = (GameHost host, long timestamp, InputActionSnapshot input) =>\n{\n    host.Advance(timestamp, input);\n    return host.Tick;\n};",
+      "example": "using Engine.Gameplay;\nvar advance = (GameHost host, long t, InputActionSnapshot i) => { host.Advance(t,i); return host.Tick; };",
       "refs": [
         "T:Engine.Gameplay.GameHost",
         "M:Engine.Gameplay.GameHost.Advance(System.Int64,Engine.Gameplay.InputActionSnapshot,System.Collections.Generic.IEnumerable{Engine.Gameplay.PointerSample},System.Int32,System.Int32,System.Boolean)",
@@ -502,11 +509,23 @@
         "refraction"
       ],
       "engine": "ShaderGlslCompiler.CompileTranslucentMaterial / GlslOutputs.TranslucentMaterial",
-      "difference": "opaqueColor・opaqueViewDepth は不透明物のみ。vScreenUv は画素 UV、vViewDepth は線形深度。UV のずれで手前の物を拾う。[水面の例](../examples/glsl-translucent-water/README.md)。",
+      "difference": "不透明色 opaqueColor、線形深度 opaqueViewDepth。vScreenUv は画素 UV、vViewDepth は線形深度。UV ずれは手前も拾う。[例](../examples/glsl-translucent-water/README.md)。",
       "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar rgba = GlslInputs.Material(g, g.Constant(0f)).CompileTranslucentMaterial(\n    \"uniform sampler2D opaqueColor; void main(){gl_FragColor=vec4(texture2D(opaqueColor,vScreenUv).rgb,0.5);}\");\n_ = g.BuildSurface(\"glass\", GlslOutputs.TranslucentMaterial(g, rgba));",
       "refs": [
         "M:Engine.Rendering.ShaderGlslCompiler.CompileTranslucentMaterial(System.String,System.String,Engine.Rendering.ShaderProgram)",
         "M:Engine.Rendering.GlslOutputs.TranslucentMaterial(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4})"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Shader",
+      "name": "DataTexture",
+      "engine": "ColorPipelineBuilder.DataTexture / ForwardRenderer.ReplaceDataTexture",
+      "difference": "RGBA32F、mip 無し。製品の Describe から SetDataTexture、直接なら ReplaceDataTexture で全体更新。[例](../examples/glsl-targets-coast/README.md)。",
+      "example": "using Engine.Rendering.Vulkan;\nvar b = new ColorPipelineBuilder();\nvar waves = b.DataTexture(\"waves\", 1, 1, [0f, .5f, 1f, 0f]);",
+      "refs": [
+        "M:Engine.Rendering.Vulkan.ColorPipelineBuilder.DataTexture(System.String,System.Int32,System.Int32,System.Single[],Engine.Rendering.TextureFilter,Engine.Rendering.TextureAddress,Engine.Rendering.Vulkan.RenderBufferFormat)",
+        "M:Engine.Rendering.Vulkan.ForwardRenderer.ReplaceDataTexture(System.String,System.ReadOnlySpan{System.Single},System.Nullable{System.Int32},System.Nullable{System.Int32},System.Nullable{Engine.Rendering.Vulkan.RenderBufferFormat},System.Nullable{Engine.Rendering.TextureFilter},System.Nullable{Engine.Rendering.TextureAddress})"
       ],
       "noEquivalent": false
     }
