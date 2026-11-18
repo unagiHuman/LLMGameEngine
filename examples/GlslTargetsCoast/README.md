@@ -10,5 +10,6 @@ dotnet <product>/GlslTargetsCoast.dll stats <source-root> <fixed-shaders> <new-o
 
 `capture` renders frames 0–192 and writes frames 32, 95 and 192 at 1920×1080. `stats` presents for 30 seconds at 1920×1080 with Immediate mode, Vulkan producer timestamps and zero image readback. Both paths check the number of completed sky bakes on every frame and replace the wave data once at frame 128. The sky must bake once on frame 0 and once at the sun change on frame 160.
 
-
 For the same fixed sequence in the SDK window, use a separate generated copy of the coast example and run `Set-SkeletonCapture.ps1 -Game <copy>` before building it. Launch that product once with `--capture-view fixed <unused.ppm> <fixed-shaders> <new-output>`. It writes the three PPM captures and checks the sky execution count and foam History on every frame.
+
+See the [1080p captures and measured results](evidence/summary.json).

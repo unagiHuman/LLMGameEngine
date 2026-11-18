@@ -1,0 +1,90 @@
+{
+  "stage": "b2",
+  "base": "896f5d1fb541ed9e36455a34ff9b6227c54cd0bd",
+  "size": [
+    1920,
+    1080
+  ],
+  "captureFrames": [
+    32,
+    95,
+    192
+  ],
+  "renderedFramesPerCaptureRun": 193,
+  "waveReplacementFrame": 128,
+  "sunChangeFrame": 160,
+  "skyBakeFrames": [
+    0,
+    160
+  ],
+  "skyReuseFrames": 191,
+  "foamHistoryFrames": 193,
+  "directCoreClrNativeAotByteEqual": true,
+  "windowCoreClrNativeAotByteEqual": true,
+  "directVsWindowDifferentRgbPixels": [
+    0,
+    0,
+    0
+  ],
+  "windowCaptureHost": "game-skeleton with fixed per-present tick and three readbacks in one launch per runtime",
+  "binarySdk": "existing local b1 SDK, no new export",
+  "textures": [
+    {
+      "id": "waveField",
+      "size": [
+        128,
+        64
+      ],
+      "type": "RGBA32F DataTexture"
+    },
+    {
+      "id": "foamField",
+      "size": [
+        256,
+        128
+      ],
+      "type": "RGBA32F GlslTarget",
+      "update": "EveryFrame",
+      "history": "PreserveAppearance"
+    },
+    {
+      "id": "skyField",
+      "size": [
+        256,
+        128
+      ],
+      "type": "RGBA32F GlslTarget",
+      "update": "WhenInputsChange"
+    }
+  ],
+  "fieldsPerMaterial": 3,
+  "fieldLimit": 4,
+  "live": {
+    "applied": true,
+    "rejected": true,
+    "sameProcess": true,
+    "rejection": "PIPELINE_NONFINITE_RESULT: resource=user-buffer-skyField: PIPELINE_NONFINITE_RESULT: resource=user-buffer-skyField: GLSL pass output at coast-sky.glsl:11:80. Inspect the GLSL source map with ShaderNumericChecks.PerNode for intermediate values. If the post output is GLSL, new ShaderGraphBuilder(capacity, ShaderNumericChecks.FinalOutput) or new RenderShaderBuilder(kind, capacity, ShaderNumericChecks.FinalOutput) checks only its final value; use PerNode to locate intermediate NaN."
+  },
+  "compatibility": {
+    "coast-cooked-runtime": 32,
+    "coast-product-recapture": 3,
+    "coast-product-runtime": 3,
+    "current-renderer-core-B1Default": 2,
+    "current-renderer-core-B1Legacy": 2,
+    "development-default": 2,
+    "development-legacy": 2,
+    "fixed-shader-published": 63,
+    "fixed-shader-same-checkout": 66,
+    "legacy-cooked": 19,
+    "legacy-receipt": 1,
+    "sdk-core-B1Default": 2,
+    "sdk-core-B1Legacy": 2,
+    "sdk-native-B1Default": 2
+  },
+  "discovery": {
+    "mapRows": 37,
+    "mapBytes": 32720,
+    "limit": 32768,
+    "catalogBytes": 32760
+  }
+}

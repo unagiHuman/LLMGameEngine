@@ -1,0 +1,122 @@
+[
+  {
+    "query": "WebGLRenderTarget",
+    "result": [
+      {
+        "type": "EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong",
+        "category": "Post-processing",
+        "assemblies": [],
+        "members": [
+          {
+            "kind": "mapping",
+            "signature": "ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ColorPipelineBuilder.GlslTarget / ShaderGlslCompiler.CompilePass",
+            "summary": "mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。HalfFloatType→RGBA32F のみ、mip 無し（ぼかしは別 bake）。ping-pong は毎 frame 1 回、時間差は uniform。gl_FragCoord は pass 左上・post 左下。FinalOutput/PerNode。"
+          }
+        ],
+        "totalMembers": 1,
+        "truncatedMembers": false,
+        "examples": [
+          "docs/threejs-map.md#example-22"
+        ],
+        "diagnostics": [],
+        "notes": [
+          "mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。HalfFloatType→RGBA32F のみ、mip 無し（ぼかしは別 bake）。ping-pong は毎 frame 1 回、時間差は uniform。gl_FragCoord は pass 左上・post 左下。FinalOutput/PerNode。"
+        ],
+        "engine": "ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ColorPipelineBuilder.GlslTarget / ShaderGlslCompiler.CompilePass",
+        "difference": "mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。HalfFloatType→RGBA32F のみ、mip 無し（ぼかしは別 bake）。ping-pong は毎 frame 1 回、時間差は uniform。gl_FragCoord は pass 左上・post 左下。FinalOutput/PerNode。",
+        "examplePath": "docs/threejs-map.md#example-22",
+        "noEquivalent": false
+      }
+    ]
+  },
+  {
+    "query": "DataTexture",
+    "result": [
+      {
+        "type": "DataTexture",
+        "category": "Shader",
+        "assemblies": [],
+        "members": [
+          {
+            "kind": "mapping",
+            "signature": "ColorPipelineBuilder.DataTexture / ForwardRenderer.ReplaceDataTexture",
+            "summary": "RGBA32F、mip 無し。製品の Describe から SetDataTexture、直接なら ReplaceDataTexture で全体更新。[例](../examples/glsl-targets-coast/README.md)。"
+          }
+        ],
+        "totalMembers": 1,
+        "truncatedMembers": false,
+        "examples": [
+          "docs/threejs-map.md#example-37"
+        ],
+        "diagnostics": [],
+        "notes": [
+          "RGBA32F、mip 無し。製品の Describe から SetDataTexture、直接なら ReplaceDataTexture で全体更新。[例](../examples/glsl-targets-coast/README.md)。"
+        ],
+        "engine": "ColorPipelineBuilder.DataTexture / ForwardRenderer.ReplaceDataTexture",
+        "difference": "RGBA32F、mip 無し。製品の Describe から SetDataTexture、直接なら ReplaceDataTexture で全体更新。[例](../examples/glsl-targets-coast/README.md)。",
+        "examplePath": "docs/threejs-map.md#example-37",
+        "noEquivalent": false
+      }
+    ]
+  },
+  {
+    "query": "ping-pong",
+    "result": [
+      {
+        "type": "EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong",
+        "category": "Post-processing",
+        "assemblies": [],
+        "members": [
+          {
+            "kind": "mapping",
+            "signature": "ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ColorPipelineBuilder.GlslTarget / ShaderGlslCompiler.CompilePass",
+            "summary": "mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。HalfFloatType→RGBA32F のみ、mip 無し（ぼかしは別 bake）。ping-pong は毎 frame 1 回、時間差は uniform。gl_FragCoord は pass 左上・post 左下。FinalOutput/PerNode。"
+          }
+        ],
+        "totalMembers": 1,
+        "truncatedMembers": false,
+        "examples": [
+          "docs/threejs-map.md#example-22"
+        ],
+        "diagnostics": [],
+        "notes": [
+          "mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。HalfFloatType→RGBA32F のみ、mip 無し（ぼかしは別 bake）。ping-pong は毎 frame 1 回、時間差は uniform。gl_FragCoord は pass 左上・post 左下。FinalOutput/PerNode。"
+        ],
+        "engine": "ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ColorPipelineBuilder.GlslTarget / ShaderGlslCompiler.CompilePass",
+        "difference": "mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。HalfFloatType→RGBA32F のみ、mip 無し（ぼかしは別 bake）。ping-pong は毎 frame 1 回、時間差は uniform。gl_FragCoord は pass 左上・post 左下。FinalOutput/PerNode。",
+        "examplePath": "docs/threejs-map.md#example-22",
+        "noEquivalent": false
+      }
+    ]
+  },
+  {
+    "query": "texelFetch",
+    "result": [
+      {
+        "type": "ShaderMaterial / RawShaderMaterial vertexShader / uniform / varying",
+        "category": "Shader",
+        "assemblies": [],
+        "members": [
+          {
+            "kind": "mapping",
+            "signature": "ShaderGlslCompiler.CompileVertex / ShaderGraphBuilder.BuildVertex / ShaderGlslCompiler.CompileMaterial",
+            "summary": "Forward、smooth varying、displacementBound はローカル変位上限。vertex は DataTexture/target。texelFetch は端へ clamp、LOD 0。material は 4 field、RGBA に詰める。"
+          }
+        ],
+        "totalMembers": 1,
+        "truncatedMembers": false,
+        "examples": [
+          "docs/threejs-map.md#example-28"
+        ],
+        "diagnostics": [],
+        "notes": [
+          "Forward、smooth varying、displacementBound はローカル変位上限。vertex は DataTexture/target。texelFetch は端へ clamp、LOD 0。material は 4 field、RGBA に詰める。"
+        ],
+        "engine": "ShaderGlslCompiler.CompileVertex / ShaderGraphBuilder.BuildVertex / ShaderGlslCompiler.CompileMaterial",
+        "difference": "Forward、smooth varying、displacementBound はローカル変位上限。vertex は DataTexture/target。texelFetch は端へ clamp、LOD 0。material は 4 field、RGBA に詰める。",
+        "examplePath": "docs/threejs-map.md#example-28",
+        "noEquivalent": false
+      }
+    ]
+  }
+]

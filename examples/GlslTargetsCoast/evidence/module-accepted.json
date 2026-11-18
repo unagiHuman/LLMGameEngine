@@ -1,0 +1,14 @@
+{
+  "inputScanMs": 64.2,
+  "shader": "AuthorShaders/PostModule.cs.txt",
+  "tier": 0,
+  "applyCommandMs": 524.21,
+  "mode": "shader",
+  "applied": true,
+  "capture": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\engine-shoreline\\artifacts\\b2\\live2\\module-accepted.ppm",
+  "pid": 37640,
+  "captureError": null,
+  "captureCommandMs": 134.2164,
+  "reason": "SHADER_DEV_APPLIED",
+  "elapsedMs": 499.3004
+}
