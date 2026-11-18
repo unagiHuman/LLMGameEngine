@@ -97,7 +97,10 @@ static void LoadAuthorShaders(GameShell game)
         var post = PostShaderPackage.Load(Path.Combine(author, "post", "package.json"));
         if (material.Manifest.CacheKey != root.GetProperty("materialKey").GetString() || post.Manifest.CacheKey != root.GetProperty("postKey").GetString()) throw new InvalidOperationException("package key mismatch");
         var paths = game.ShaderPaths();
-        game.SetAuthorComposition(AuthorShaderComposition.Create(Path.GetDirectoryName(paths.Vertex)!, paths, material, post));
+        game.SetAuthorComposition(root.TryGetProperty("targetPlanSha256", out var targetsHash)
+            ? AuthorShaderComposition.CreateCooked(Path.GetDirectoryName(paths.Vertex)!, paths, material, post,
+                AuthorShaderTargetProduct.Load(author, targetsHash.GetString()!, post))
+            : AuthorShaderComposition.Create(Path.GetDirectoryName(paths.Vertex)!, paths, material, post));
     }
     catch (Exception error) { throw new InvalidOperationException("GAME_SHADER_AUTHOR_PACKAGE: " + error.Message, error); }
 }
@@ -258,7 +261,11 @@ var renderer = useGpu1 ? (devControl is not null
 #endif
     : game.Renderer(true)) : null;
 #if SKELETON_DEV
-if (developmentShaders is not null) game.DevelopmentSetRendererForShaders(renderer!);
+if (developmentShaders is not null)
+{
+    game.DevelopmentSetRendererForShaders(renderer!);
+    game.SetAuthorComposition(developmentShaders.Composition);
+}
 #endif
 DevelopmentTiming(devControl, "renderer", developmentStage);
 if (developmentTiming && devControl is not null && renderer is not null)
@@ -323,6 +330,7 @@ void WriteDevelopmentInput(string control)
         writer.WriteNumber("managedBytes", GC.GetTotalMemory(false));
         using (var process = System.Diagnostics.Process.GetCurrentProcess()) writer.WriteNumber("privateBytes", process.PrivateMemorySize64);
         var gpu = renderer!.Resources(); writer.WriteNumber("gpuLive", gpu.Live); writer.WriteNumber("gpuBytes", gpu.AllocationBytes); writer.WriteNumber("gpuPeakBytes", gpu.PeakAllocationBytes);
+        game.WriteShaderInputRejection(writer);
         writer.WriteNumber("count", devInputs.Count); writer.WriteStartArray("queued");
         foreach (var item in devInputs.Snapshot())
         {
@@ -500,7 +508,7 @@ while (window.IsOpen)
                             if (preview.Length is < 33 or > 1_048_576) throw new InvalidOperationException("SKELETON_SAVE_LIMIT");
                             byte[] previewBytes = new byte[checked((int)preview.Length)]; preview.ReadExactly(previewBytes); game.Load(previewBytes);
                         }
-                        synchronous.Present(game.Frame(window.Width, window.Height));
+                        synchronous.Present(game.ApplyAuthorFrame(renderer, game.Frame(window.Width, window.Height)));
 #if SKELETON_DEV
                         if (developmentShaders is not null) developmentShaders.ValidateFrame(renderer!);
 #endif
@@ -508,7 +516,7 @@ while (window.IsOpen)
                         answer = "OK"; break;
                     case "prepare-frame":
                         if (!developmentPrewarm || !devPaused || synchronous is null) throw new InvalidOperationException("GAME_DEV_PREPARE_UNAVAILABLE");
-                        synchronous.Present(game.Frame(window.Width, window.Height));
+                        synchronous.Present(game.ApplyAuthorFrame(renderer, game.Frame(window.Width, window.Height)));
 #if SKELETON_DEV
                         if (developmentShaders is not null) developmentShaders.ValidateFrame(renderer!);
 #endif
@@ -525,7 +533,7 @@ while (window.IsOpen)
                     case string presentation when presentation.StartsWith("present-mode ", StringComparison.Ordinal):
                         if (synchronous is null || !Enum.TryParse(presentation[13..], false, out RenderPresentMode requestedMode)) throw new InvalidOperationException("GAME_DEV_PRESENT_MODE");
                         if (!Enum.TryParse(synchronous.Observation().PresentMode, true, out RenderPresentMode oldMode)) throw new InvalidOperationException("GAME_DEV_PRESENT_MODE_STATE");
-                        try { synchronous.SetPresentMode(requestedMode); synchronous.Present(game.Frame(window.Width, window.Height)); }
+                        try { synchronous.SetPresentMode(requestedMode); synchronous.Present(game.ApplyAuthorFrame(renderer, game.Frame(window.Width, window.Height))); }
                         catch { synchronous.SetPresentMode(oldMode); throw; }
                         File.WriteAllText(Path.Combine(devControl, "present-mode.txt"), synchronous.Observation().PresentMode);
                         answer = "OK"; break;
@@ -576,7 +584,7 @@ while (window.IsOpen)
                         if (developmentShaders is not null)
                         {
                             if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
-                            synchronous.Present(game.Frame(window.Width, window.Height), captureDiagnostic: true);
+                            synchronous.Present(game.ApplyAuthorFrame(renderer, game.Frame(window.Width, window.Height)), captureDiagnostic: true);
                             var shaderCaptureInfo = synchronous.DiagnosticObservation(); var shaderRgba = synchronous.CaptureDiagnosticRgba();
                             using var shaderImage = new FileStream(File.ReadAllText(Path.Combine(devControl, "capture-path.txt")), FileMode.CreateNew, FileAccess.Write, FileShare.None);
                             shaderImage.Write(System.Text.Encoding.ASCII.GetBytes($"P6\n{shaderCaptureInfo.Width} {shaderCaptureInfo.Height}\n255\n"));
@@ -605,7 +613,7 @@ while (window.IsOpen)
 #endif
                     case "capture-window":
                         if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
-                        synchronous.Present(game.Frame(window.Width, window.Height), captureDiagnostic: true);
+                        synchronous.Present(game.ApplyAuthorFrame(renderer, game.Frame(window.Width, window.Height)), captureDiagnostic: true);
                         var captureInfo = synchronous.DiagnosticObservation(); var rgba = synchronous.CaptureDiagnosticRgba();
                         if (rgba.Length != checked((int)(captureInfo.Width * captureInfo.Height * 4))) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_SIZE");
                         using (var image = new FileStream(File.ReadAllText(Path.Combine(devControl, "capture-window-path.txt")), FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -695,7 +703,7 @@ while (window.IsOpen)
                     {
                         byte[] checkpoint = game.Save();
                         candidateShell = devReload.PrepareCandidate(prepared, checkpoint);
-                        candidateFrame = candidateShell.Frame(window.Width, window.Height);
+                        candidateFrame = candidateShell.DevelopmentFrame(game, window.Width, window.Height);
                         WaitDevelopmentTestGate();
                         transaction = devReload.BeginAdopt(prepared, game, candidateShell, checkpoint);
                     }
@@ -719,10 +727,7 @@ while (window.IsOpen)
         try
         {
 #endif
-        if (renderer is not null) game.UpdateAuthorFrame(renderer);
-#if SKELETON_DEV
-        if (renderer is not null && developmentShaders is not null) developmentShaders.UpdateFrame(renderer,game.Tick);
-#endif
+        frame = game.ApplyAuthorFrame(renderer, frame);
         if (threaded is not null)
         {
             if (!threaded.TrySubmit(frame)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
@@ -741,7 +746,12 @@ while (window.IsOpen)
         if (developmentShaders is not null && renderer is not null) developmentShaders.ValidateInitial(renderer);
         if (developmentShaderPending && renderer is not null && game.DevelopmentLastScene is { } shaderScene)
         {
-            var shaderResult = developmentShaders!.Poll(renderer, shaderScene);
+            var shaderResult = developmentShaders!.Poll(renderer, shaderScene, synchronous, (next, composition) =>
+            {
+                game.DevelopmentSetRenderer(renderer!, next);
+                renderer = next;
+                game.SetAuthorComposition(composition);
+            }, frame.Overlay);
             if (shaderResult is { } completed)
             {
                 developmentShaderPending = false;
