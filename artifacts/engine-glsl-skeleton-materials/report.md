@@ -43,3 +43,32 @@ RTX 4070 Laptop GPU、Vulkan 1.4.341、CoreCLR の直接版、Immediate 実 Pres
 新しい形を使わない段 b の範囲を再実行した。各 runtime で 16 プローブの 2,151 ファイル・パス列 25 本が基準とバイト一致。直接描画の `GlslVertexWater` と `GlslTranslucentWater` は Cook 171 件・画像 7 枚、既定と従来 GLSL の skeleton はオフスクリーン・窓の画像 4 枚、従来 GLSL の Cook 19 件と作者 manifest が一致した。固定 SDK シェーダー 66 件も一致した。直接版 `GlslTargetsCoast` と標準窓版 `glsl-targets-coast` は今回の書き直しに伴い Cook と画像を更新した。対象画像は表の frame 32・95・192 の両形式。[互換性集計](c/compatibility.json) · [要約ログ](c/compatibility.log)
 
 固定 .NET 10.0.403、段 b のローカル SDK の package feed、子プロセスの `vcvarsall.bat x64` と `IlcUseEnvironmentalTools=true` を使った。GPU・Cook・重い Build は共通 GPU lock 下で実行した。初回の対応表スニペットの型推論と検証用ソース生成のフック・文字列展開を修正し、同じ検査で再実行した。[失敗ビルドの原本](c/failures/)
+
+## 段 d
+
+2026-11-18〜19（JST）。`artifacts/worktrees/engine-shoreline` の clean な `codex/glsl-skeleton-materials`、`479f3d8d` を検証した。固定 .NET 10.0.403 を使用し、NativeAOT は子プロセスの `vcvarsall.bat x64` と `IlcUseEnvironmentalTools=true` でビルドした。GPU 実行、Cook、ビルドは共通 GPU ロック下で実施した。主な実測は NVIDIA GeForce RTX 4070 Laptop GPU、Vulkan 1.4.341。新しい run の原本は作業ツリーの `artifacts/gsd`、以下の証拠は共通 root の `artifacts/engine-glsl-skeleton-materials/d` に保管した。
+
+### 回帰
+
+| 確認 | CoreCLR | NativeAOT |
+| --- | ---: | ---: |
+| 公式 Shader Authoring `-Gpu` | 108 件通過 | 108 件通過 |
+| 公式 Rendering Authoring `-Gpu -Runtime Both` | 186 件通過、終了検査 7 件で live 0／確保 0 byte | 同左 |
+| GLSL CPU・GPU | CPU 99 件、GPU 数値 53 件、GPU 画像プローブ 11 件 | 同左 |
+| 既存の 16 プローブ | 2,151 ファイルとパス順 25 本がバイト一致 | 同左 |
+| 描画 catalog | 31 項目、32,760／32,768 byte。段 c とバイト一致 | 同左 |
+| 直接描画の作例 | 2a 頂点水面 2 枚、2b 半透明水面 5 枚、GlslTargetsCoast の 32・95・192 の 3 枚が一致 | 同左 |
+| 2a／2b 作例の Cook | 171 ファイルがバイト一致 | 同左 |
+
+[公式 Shader](d/verify-shader.json) · [公式 Rendering](d/verify-render.json) · [GLSL CPU](d/glsl-cpu-CoreCLR.log) · [GLSL GPU 数値](d/glsl-gpu-math-CoreCLR.json) · [catalog](d/catalog-baseline.json) · [作例の画像](d/source-images.json) · [作例の Cook](d/source-shaders.json) · [半透明の対照 Cook](d/source-translucent-compare-shaders.json)
+
+- 既存プローブには 2a の頂点、2b の半透明、2c a1〜a3 の data texture・target・field、Compute 再利用と History が含まれる。IR、Slang、SPIR-V、reflection、package manifest、画像とパス順を照合した。公式回帰から得た固定 SPIR-V 48 ファイルと `tone`／`warm`／`surface-default` の Cook 56 ファイルも基準とバイト一致した。 [CoreCLR](d/legacy-CoreCLR-byte-checks.json) · [NativeAOT](d/legacy-NativeAOT-byte-checks.json) · [公式生成物](d/official-byte-checks.json)
+- 2d a1 の名前付き材質は、両ランタイムとも半透明の正順・逆順それぞれ 96 画素で最大 0 ULP。uniform 更新は 1,152 画素に反映し、拒否 9 件すべてで直前のフレームを保持した。2d b の post 深度は正射影の差 0、透視の最大差 `7.152557373046875e-7`。深度・位置・背景・有効性・カメラの目の測定と、半透明を追加したときの深度保持が段 b と一致した。両プローブの終了時に live 0／確保 0 byte。 [名前付き材質](d/named-material-NativeAOT.json) · [post 深度](d/post-depth-NativeAOT.json) · [照合](d/stage2d-probes-retry.json)
+- CoreCLR で EmptySkeleton と RigidSkeleton のオフスクリーン 2 枚、coastal-water 22 枚、B-4 の画像 1 枚が基準とバイト一致した。既存製品のコピーに候補ソースからビルドした Rendering／Vulkan DLL を入れて描画した。B-4 は `glsl-functions-1` の C# 5 ファイルを受入済みの製品のソースと照合し、GLSL をコピーして候補 DLL で Cook した。B-2 は候補ソースからビルドした `Engine.AuthorShaderCook` で Cook した。B-2／B-4 とも Cook 4 ファイルずつが一致した。tidal は受入済みのコピーを入力に候補ソースで 16 フレーム実行し、正常終了。画像 SHA-256 は `d66bb2fad2d688008248d3f673b8d79d7db9184abb561bd257377b4a26dec053`。 [skeleton](d/skeleton.json) · [海岸 22 枚](d/coastal.json) · [B-2／B-4](d/b2-b4.json) · [tidal](d/tidal.json)
+- 初回の名前付き材質照合は、段 a1 の記録に対して診断文言 1 件で停止した。段 a2 の受入コミット `fab5c2ed` とその製品ログで同じ文言の変更を確認した。変更された文言 1 件を受入内容どおり検査し、他の JSON と画像は元のバイト照合を継続した。初回の候補 SDK 実行は計測用 wrapper の整数型変換で停止し、記録だけを 64 bit に修正して公式入口を再実行した。両方の原本を保存した。 [初回プローブ](d/probes.log) · [診断の照合](d/stage2d-probes.json) · [初回 SDK ログ](d/candidate.log)
+
+### 候補 SDK と公開
+
+候補 SDK の公式ビルド `eng/engine.ps1 sdk build` は、作業ツリー内から起動し、既存の空き容量検査で `STORAGE_LOW`。C: の利用可能容量は 10,731,233,280 byte（9.994 GiB）、必要量は 21,474,836,480 byte（20 GiB）だった。今回作った中間ディレクトリ 5 件を整理した後も 11,515,084,800 byte（10.724 GiB）で、9,959,751,680 byte が不足している。既存の空き容量検査、参照画像、許容値、上限、既定値は維持した。 [公式停止ログ](d/candidate-retry.log) · [空き容量](d/storage.json) · [整理記録](d/intermediate-cleanup.json)
+
+`SDK_BINARY_FULL_VERIFICATION`、統合直前の fetch、マージ・push、公開、`glsl-skeleton-materials-1` の生成と両製品の窓画像照合が残っている。共有の local `engine` は `cdd11067`、ローカルの `origin/engine` と clean な detached 公開 worktree は `6f13d8ce`。既存の `current.json` は SDK `20261118-104054-6f13d8c` を指し、`binary-sdk.json` の SHA-256 `2b01fdd7fe5b3cc853e3af06e7aa652f4e550ebf2d46085a0bfd3409943ce069` と一致した。 [終了時の監査](d/final-audit.json)
