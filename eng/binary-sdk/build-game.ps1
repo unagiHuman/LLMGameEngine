@@ -50,7 +50,7 @@ if(-not $binding -or [IO.Path]::GetFullPath((Join-Path $gameRoot $binding.sdkRoo
 if($Development -and $binding.profileId -cne 'browser-surface-v1' -and $manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEVELOPMENT_PROFILE: development builds require browser-surface-v1 or game-skeleton-v1.'}
 $skeletonDev=$Development -and $manifest.templateId -ceq 'game-skeleton-v1'
 if($skeletonDev -and ($ShaderIteration -or $AuthoringDirectory -or $CookedDirectory -or $PreviousCookedDirectory)){throw 'GAME_DEV_RENDER_PLAN_FORMAT: skeleton development modules use AuthorShaders; external render plans require another host.'}
-if($skeletonDev){. (Join-Path $sdk 'game-product.ps1');Assert-SkeletonFixedShaders $gameRoot;Assert-SkeletonFixedHost $gameRoot $sdk;Assert-SkeletonFixedBuildInputs $gameRoot}
+if($skeletonDev){. (Join-Path $sdk 'game-product.ps1');Assert-SkeletonFixedShaders $gameRoot $sdk;Assert-SkeletonFixedHost $gameRoot $sdk;Assert-SkeletonFixedBuildInputs $gameRoot}
 if($Runtime -ceq 'Wasm' -and $binding.profileId -cnotin @('browser-host-v1','browser-scene-v1','browser-surface-v1')){throw 'This template has no WASM profile.'}
 if($Runtime -ceq 'Wasm'){
     . (Join-Path $sdk 'webgpu-environment.ps1')

@@ -1,5 +1,5 @@
 # Shared by build-game and run-game; no engine source is used.
-function Assert-SkeletonFixedShaders([string]$Game) {
+function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$TemplateDirectory='') {
     foreach($file in Get-ChildItem -LiteralPath $Game -File -Recurse -Force){
         $relative=[IO.Path]::GetRelativePath($Game,$file.FullName).Replace('\','/')
         if($relative -match '^(work|reference)/'){continue}
@@ -8,11 +8,18 @@ function Assert-SkeletonFixedShaders([string]$Game) {
         if($file.Extension -imatch '^\.(slang|hlsl|glsl|wgsl|spv|material)$' -or $file.Name -imatch '(^|[-_.])(plan|scene|material)\.json$' -or $relative -imatch '(^|/)(shaders|materials|render-plans)(/|$)'){
             throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative; use the documented AuthorShaders modules or another render-plan host."
         }
-        if($file.Extension -ieq '.cs' -and [IO.File]::ReadAllText($file.FullName) -match '\b(ShaderDevelopmentCooker|MaterialShaderAuthoring|RenderSceneDocument|ShaderProgram)\b'){
+        if($file.Extension -ine '.cs'){continue}
+        $source=[IO.File]::ReadAllText($file.FullName)
+        if($source -match '\b(ShaderDevelopmentCooker|MaterialShaderAuthoring|RenderSceneDocument|ShaderProgram)\b'){
             throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative; use the documented AuthorShaders modules or another render-plan host."
         }
-        if($file.Extension -ieq '.cs' -and $relative -cnotin @('GameShell.cs','Program.cs') -and [IO.File]::ReadAllText($file.FullName) -match '\b(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)\b'){
-            throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative; use the documented AuthorShaders modules or another render-plan host."
+        if($relative -cnotin @('GameShell.cs','Program.cs') -and $source -match '\b(Shader\w*|MaterialShader\w*|MaterialProgram\w*|Spirv\w*|Render\w*Plan)\b'){
+            # Only the SDK-owned, byte-identical adapter may contain the bridge's shader types.
+            $template=if($TemplateDirectory){Join-Path $TemplateDirectory 'SceneDraw.cs.template'}else{Join-Path $Sdk 'templates/game-skeleton/SceneDraw.cs.template'}
+            if($relative -cne 'SceneDraw.cs' -or -not [IO.File]::Exists($template) -or
+                (Get-FileHash -LiteralPath $file.FullName).Hash -cne (Get-FileHash -LiteralPath $template).Hash){
+                throw "GAME_DEV_RENDER_PLAN_FORMAT: $relative; use the documented AuthorShaders modules or another render-plan host."
+            }
         }
     }
 }
