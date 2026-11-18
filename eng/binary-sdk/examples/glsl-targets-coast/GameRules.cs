@@ -20,7 +20,7 @@ public sealed class GameRules
     {
         draw.Camera = CoastScene.Camera(draw.Aspect);
         CoastScene.Describe(draw.Builder);
-        draw.SetMaterialShaderValue("waveHeight", CoastScene.WaveHeight);
+        draw.SetMaterialShaderValue("water", "waveHeight", CoastScene.WaveHeight);
         draw.SetShaderValue("foam", "phase", CoastScene.Phase(State.Frame));
         if (!replacedWaves && State.Frame >= CoastScene.WaveChange)
         {
@@ -49,9 +49,7 @@ internal static class CoastScene
     internal static readonly Vector3 MovedSun = new(.46f, .30f, .85f);
     private static readonly Vector2 HalfExtent = new(5.65f, 3.86f);
     private static readonly ForwardMesh Terrain = Grid("beach", 112, 72, Bottom);
-    private static readonly ForwardMesh Surface = JoinSurface(
-        Grid("surf", 127, 63, (_, _) => (0, Vector3.UnitY), basinOnly: true),
-        Grid("wet-sand", 112, 72, Bottom, 2f, .008f));
+    private static readonly ForwardMesh Water = Grid("water", 127, 63, (_, _) => (0, Vector3.UnitY), basinOnly: true);
 
     internal static float Phase(long frame) => frame * (2.75f / 64f);
 
@@ -84,13 +82,13 @@ internal static class CoastScene
 
     internal static void Describe(RenderSceneBuilder scene)
     {
-        scene.AddMesh(Terrain).AddMesh(Surface).AddMesh(ForwardGeometry.Cube("rock"))
+        scene.AddMesh(Terrain).AddMesh(Water).AddMesh(ForwardGeometry.Cube("rock"))
             .AddOpaqueMaterial("sand", new(.70f, .49f, .27f, 1), roughness: .88f)
             .AddOpaqueMaterial("reef", new(.30f, .14f, .082f, 1), roughness: .75f)
             .AddOpaqueMaterial("rock", new(.29f, .25f, .20f, 1), roughness: .83f)
-            .AddMaterial(Transparent("surf"))
+            .AddOpaqueMaterial("water", Vector4.One)
             .AddInstance("beach", Terrain.Id, "sand", Matrix4x4.Identity, 1, false)
-            .AddInstance("surf-and-wet-sand", Surface.Id, "surf", Matrix4x4.Identity, 2, false);
+            .AddInstance("water", Water.Id, "water", Matrix4x4.Identity, 2, false);
         Rock("reef-flat", "reef", new(-1.1f, -.67f, .9f), new(.86f, .17f, .26f), .38f, 4);
         Rock("reef-tip", "reef", new(-.61f, -.64f, .55f), new(.26f, .19f, .46f), .38f, 5);
         Rock("bank-rock", "rock", new(2.87f, .08f, -.64f), new(.46f, .33f, .41f), -.31f, 6);
@@ -100,23 +98,6 @@ internal static class CoastScene
             => scene.AddInstance(id, "rock", material, Matrix4x4.CreateScale(halfSize) * Matrix4x4.CreateRotationY(angle)
                 * Matrix4x4.CreateTranslation(center), objectId, false);
     }
-
-    // The skeleton binds one premultiplied author program. One ordered mesh contains both surfaces.
-    private static ForwardMesh JoinSurface(ForwardMesh water, ForwardMesh sand)
-    {
-        var vertices = new ForwardVertex[water.Vertices.Length + sand.Vertices.Length];
-        water.Vertices.CopyTo(vertices, 0);
-        sand.Vertices.CopyTo(vertices, water.Vertices.Length);
-        var indices = new uint[water.Indices.Length + sand.Indices.Length];
-        water.Indices.CopyTo(indices, 0);
-        for (int i = 0; i < sand.Indices.Length; i++)
-            indices[water.Indices.Length + i] = (uint)water.Vertices.Length + sand.Indices[i];
-        return new("coast-surface", vertices, indices, Hash("coast-surface"), "Water and wet sand");
-    }
-
-    private static ForwardMaterial Transparent(string id)
-        => new(id, Vector4.One, 0, .4f, [255, 255, 255, 255], Hash(id), "GLSL coast")
-        { Blend = ForwardMaterialBlend.Premultiplied };
 
     private static (float Height, Vector3 Normal) Bottom(float x, float z)
     {
@@ -138,7 +119,7 @@ internal static class CoastScene
         => x * x / (4.38f * 4.38f) + z * z / (2.78f * 2.78f);
 
     private static ForwardMesh Grid(string id, int columns, int rows, Func<float, float, (float Height, Vector3 Normal)> surface,
-        float uvOffset = 0, float heightOffset = 0, bool basinOnly = false)
+        bool basinOnly = false)
     {
         int stride = columns + 1;
         var vertices = new ForwardVertex[stride * (rows + 1)];
@@ -152,7 +133,7 @@ internal static class CoastScene
             // Extend the dry foreground to the bottom of the fixed view.
             if (!basinOnly) p.Y += 8f * MathF.Max(0, p.Y - 3.55f);
             var (height, normal) = surface(p.X, p.Y);
-            vertices[z * stride + x] = new(new(p.X, height + heightOffset, p.Y), normal, uv + new Vector2(uvOffset, 0));
+            vertices[z * stride + x] = new(new(p.X, height, p.Y), normal, uv);
             if (x == columns || z == rows || basinOnly && RadiusSquared(p.X, p.Y) > 1.23f) continue;
 
             uint a = (uint)(z * stride + x), b = a + (uint)stride;
