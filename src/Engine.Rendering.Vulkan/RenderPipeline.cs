@@ -75,6 +75,7 @@ public sealed unsafe partial class ForwardRenderer
         if(_pipelinePaths!.ColorPipeline is {} plan)
         {
             CreateColorHistories(plan);
+            CreateDataTextures(plan);
             foreach(var pass in plan.Passes)
             {
                 if(pass.Kind=="image"){CreateAuthoredImage(pass);continue;}
@@ -212,7 +213,9 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var image in _authoredImages){var definition=_pipelinePaths!.ColorPipeline!.Images.Single(i=>i.Resource==image.Key);resources.Add(new(image.Key,"color",ImageFormatName(definition.Format),false,null));}
         foreach(var image in _pipelinePaths?.ColorPipeline?.Passes.SelectMany(p=>p.Samples.Values).Select(s=>s.ImageProducer).OfType<RenderImage>().Where(i=>i.DeferredAttachment is not null).DistinctBy(i=>i.ResourceId)??[])
             resources.Add(new(image.ResourceId,"color",image.StorageFormat,true,null){InitialAccess="compute-sampled-read"});
-        foreach(var item in _pipelineBuffers.Where(pair=>pair.Key!="dummy"))resources.Add(new(item.Key,"buffer",item.Key=="packed"?"uint32":"float32",_colorUniformIds.Contains(item.Key)||_historyBufferIds.Contains(item.Key),null){InitialAccess=_colorUniformIds.Contains(item.Key)?"host-write":_colorHistories.Values.Any(h=>h.Resource==item.Key)?"transfer-write":_historyBufferIds.Contains(item.Key)?"compute-read":"undefined"});
+        foreach(var item in _pipelineBuffers.Where(pair=>pair.Key!="dummy"))resources.Add(_dataTexturesByResource.ContainsKey(item.Key)
+            ?new GraphResource(item.Key,"buffer","float32",true,null){InitialAccess="transfer-write"}
+            :new(item.Key,"buffer",item.Key=="packed"?"uint32":"float32",_colorUniformIds.Contains(item.Key)||_historyBufferIds.Contains(item.Key),null){InitialAccess=_colorUniformIds.Contains(item.Key)?"host-write":_colorHistories.Values.Any(h=>h.Resource==item.Key)?"transfer-write":_historyBufferIds.Contains(item.Key)?"compute-read":"undefined"});
         if(IsDeferred){int index=resources.FindIndex(r=>r.Id=="extracted");resources[index]=resources[index] with{Imported=true,InitialAccess="compute-read"};}
         foreach(var output in _deferredOutputDefinitions.Values){int index=resources.FindIndex(r=>r.Id==output.ResourceId);resources[index]=resources[index] with{Imported=true,InitialAccess="compute-read"};}
         foreach(var layer in _deferredLayers.Values){int index=resources.FindIndex(r=>r.Id==layer.Definition.ColorResourceId);resources[index]=resources[index] with{Imported=true,InitialAccess="compute-read"};}
@@ -338,7 +341,7 @@ public sealed unsafe partial class ForwardRenderer
         else{for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);}
         var frameGraph=PrepareOpaqueSceneReads(input.Scene,instances,diagnostics,gpuOnly);
         WriteUniform(input,shadowSize);WriteDirectionalShadowUniforms();WriteInstances(input.Scene,instances);WritePipelineUi(input.Ui);WriteColorView(view);ProfileMark("validate-assets-scene-uniforms");
-        PrepareComputeReuse(view);var graph=ComputeReuseGraph(frameGraph);int draws=0,instanceDraws=0;if(_pipelineCpuTimings.Length!=graph.Passes.Length)_pipelineCpuTimings=new double[graph.Passes.Length];var cpu=_pipelineCpuTimings;Array.Clear(cpu);_executedBarriers.Clear();_frameCopies.Clear();bool recordPostQueries=!gpuOnly||_gpuProfileActive;if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();Begin();if(recordPostQueries&&_pipelineQueries.Handle!=0)_vk.CmdResetQueryPool(_command,_pipelineQueries,0,checked((uint)graph.Passes.Length*2));
+        PrepareComputeReuse(view);var graph=ComputeReuseGraph(frameGraph);int draws=0,instanceDraws=0;if(_pipelineCpuTimings.Length!=graph.Passes.Length)_pipelineCpuTimings=new double[graph.Passes.Length];var cpu=_pipelineCpuTimings;Array.Clear(cpu);_executedBarriers.Clear();_frameCopies.Clear();bool recordPostQueries=!gpuOnly||_gpuProfileActive;if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();Begin();RecordDataTextureCopies();if(recordPostQueries&&_pipelineQueries.Handle!=0)_vk.CmdResetQueryPool(_command,_pipelineQueries,0,checked((uint)graph.Passes.Length*2));
         BeginGeometryValidation();
         if(deferredFrame is not null&&HasPreSourceCompute)
         {
@@ -378,6 +381,7 @@ public sealed unsafe partial class ForwardRenderer
             ProfileMark("shared-copy-record");_gpuProfileSubmission=deferredFrame is null?"post-shared-copy":"deferred-frame-shared-copy";SubmitSharedGpuPublication(sharedPublication);
         }
         else{if(deferredFrame is not null)_gpuProfileSubmission="deferred-frame";Submit();}
+        CommitDataTextureCopies();
         if(_recordingGpuFrame is{} pending)
         {
             var completedSource=deferredFrame;

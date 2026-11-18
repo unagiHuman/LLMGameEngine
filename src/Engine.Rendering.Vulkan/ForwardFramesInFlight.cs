@@ -15,6 +15,7 @@ public sealed unsafe partial class ForwardRenderer
         internal CommandPool Pool; internal CommandBuffer Command; internal Fence Fence;
         internal NativeBuffer? Upload;
         internal NativeBuffer? OverlayVertices;
+        internal NativeBuffer[] DataTextureStaging = [];
         internal UiOverlayObservation? OverlayObservation;
         internal readonly List<NativeBuffer> RetainedUploads = [];
         internal DescriptorPool EffectPool;
@@ -47,6 +48,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own(); if (capacity == 1) return;
         if (capacity != 2) throw new RenderContractException("GPU_FRAMES_CAPACITY");
+        if (!IsDeferred && HasMaterialFields) throw new RenderContractException("MATERIAL_FIELD_FORWARD_GPU1_REQUIRED");
         if(UsesTransparentTemporal)throw new RenderContractException("SCOPED_HISTORY_FORWARD_GPU1_REQUIRED");
         if (!_gpuPresentation || (_pipelineSettings is not null && !FusedDeferredFrame)) throw new RenderContractException("GPU_FRAMES_FUSED_DEFERRED_REQUIRED");
         if (_gpuProfileEnabled) throw new RenderContractException("GPU_FRAMES_PROFILE_UNSUPPORTED");
@@ -63,6 +65,7 @@ public sealed unsafe partial class ForwardRenderer
             Check(_vk.AllocateCommandBuffers(_device, in allocate, out slot.Command), "FrameCommand");
             var fence = new FenceCreateInfo { SType = StructureType.FenceCreateInfo };
             Check(_vk.CreateFence(_device, in fence, null, out slot.Fence), "FrameFence"); Created();
+            slot.DataTextureStaging = CreateDataTextureStaging();
             CreateGpuFrameTiming(slot);
             if(_pipelineSettings is not null)CreateGpuFrameDescriptors(slot);
             if(_overlayVertices is not null)slot.OverlayVertices=Buffer(_overlayVertices.Bytes,BufferUsageFlags.VertexBufferBit);

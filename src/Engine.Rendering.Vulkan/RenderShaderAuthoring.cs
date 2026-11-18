@@ -162,6 +162,12 @@ public sealed class RenderShaderBuilder
         var binding = ColorSampleBinding.Color(color, filter, address);
         var resource = Graph.ColorBuffer(name, color.ColorSpace); samples.Add(name, binding); return resource;
     }
+    /// <summary>Bind the declared data texture sampler to a C# shader or GLSL sampler2D of the same name.</summary>
+    public ShaderSampled2D DataTexture(string name, RenderStorageBuffer texture)
+    {
+        var binding=ColorSampleBinding.DataTexture(texture);
+        var resource=Graph.StorageBuffer(name);samples.Add(name,binding);return resource;
+    }
     public ShaderSampled2D Buffer(string name, RenderStorageBuffer buffer, TextureFilter filter = TextureFilter.Linear, TextureAddress address = TextureAddress.Clamp)
     {
         var binding = ColorSampleBinding.Buffer(buffer, filter, address);

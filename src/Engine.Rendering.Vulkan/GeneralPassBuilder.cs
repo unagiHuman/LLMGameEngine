@@ -53,7 +53,10 @@ public readonly record struct RenderBufferExtent(int Width,int Height)
 }
 public sealed record RenderBufferInspection(string Id,string Resource,RenderBufferExtent Extent,RenderBufferUsage Usage)
 {public RenderResourceLifetime Lifetime {get;init;}=RenderResourceLifetime.Retained;public RenderBufferFormat Format {get;init;}=RenderBufferFormat.Rgba32Float;}
-internal sealed record RenderStorageBufferDefinition(string Id,string Resource,RenderBufferExtent Extent,RenderBufferUsage Usage,RenderResourceLifetime Lifetime=RenderResourceLifetime.Retained,RenderBufferFormat Format=RenderBufferFormat.Rgba32Float);
+internal sealed record RenderStorageBufferDefinition(string Id,string Resource,RenderBufferExtent Extent,RenderBufferUsage Usage,RenderResourceLifetime Lifetime=RenderResourceLifetime.Retained,RenderBufferFormat Format=RenderBufferFormat.Rgba32Float)
+{
+    internal RenderDataTextureDefinition? DataTexture { get; init; }
+}
 public sealed class RenderStorageBuffer
 {
     internal ColorPipelineBuilder Owner {get;}
@@ -63,6 +66,7 @@ public sealed class RenderStorageBuffer
     public RenderBufferUsage Usage {get;}
     public RenderResourceLifetime Lifetime {get;}
     public RenderBufferFormat Format {get;}
+    internal RenderDataTextureDefinition? DataTexture { get; init; }
     internal RenderStorageBuffer(ColorPipelineBuilder owner,string id,RenderBufferExtent extent,RenderBufferUsage usage,RenderResourceLifetime lifetime,RenderBufferFormat format)
     {Owner=owner;Id=id;Extent=extent;Usage=usage;Lifetime=lifetime;Format=format;}
 }
@@ -110,9 +114,9 @@ public sealed partial class ColorPipelineBuilder
         var value=new RenderStorageBuffer(this,id,extent,usage,lifetime,format);buffers.Add(id,value);return value;
     }
     private void OwnBuffer(RenderStorageBuffer buffer,RenderBufferUsage usage)
-    {if(buffer is null||buffer.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");if((buffer.Usage&usage)!=usage)throw new RenderContractException("RENDER_BUFFER_USAGE");}
+    {if(buffer is null||buffer.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");if(buffer.DataTexture is not null&&(usage&(RenderBufferUsage.StorageWrite|RenderBufferUsage.TransferWrite))!=0)throw new RenderContractException("DATA_TEXTURE_CPU_WRITER_REQUIRED");if((buffer.Usage&usage)!=usage)throw new RenderContractException("RENDER_BUFFER_USAGE");}
     private void ReadBuffer(RenderStorageBuffer buffer,RenderBufferUsage usage)
-    {OwnBuffer(buffer,usage);if(!bufferWriters.Contains(buffer.Id))throw new RenderContractException("RENDER_BUFFER_PRODUCER_REQUIRED");}
+    {OwnBuffer(buffer,usage);if(buffer.DataTexture is null&&!bufferWriters.Contains(buffer.Id))throw new RenderContractException("RENDER_BUFFER_PRODUCER_REQUIRED");}
     private void AddBufferPass(string id,string kind,string input,RenderStorageBuffer output,PostShaderPackage? shader,float[] values,Dictionary<string,float[]> uniforms,Dictionary<string,ColorSampleBinding> samples,RenderComputeUpdateMode updateMode=RenderComputeUpdateMode.EveryFrame,ComputePairBindingDefinition? pair=null)
     {
         if(bufferWriters.Contains(output.Id)||pair is {} second&&bufferWriters.Contains(second.SecondResource["user-buffer-".Length..]))throw new RenderContractException("RENDER_BUFFER_WRITER_DUPLICATE");
@@ -169,7 +173,7 @@ public sealed partial class ColorPipelineBuilder
                 var sample=binding.Value;
                 if(sample.Kind=="texture2D"&&sample.Asset is not null||sample.Kind=="textureCube"&&sample.CubeAsset is not null)continue;
                 if(sample.Kind=="storageBuffer"&&sample.BufferProducer is {} producer&&producer.Lifetime==RenderResourceLifetime.Retained
-                    &&passes.Any(p=>p.Writes(producer.ResourceId)&&p.Kind=="compute"&&p.UpdateMode==RenderComputeUpdateMode.WhenInputsChange))continue;
+                    &&(producer.DataTexture is not null||passes.Any(p=>p.Writes(producer.ResourceId)&&p.Kind=="compute"&&p.UpdateMode==RenderComputeUpdateMode.WhenInputsChange)))continue;
                 throw new RenderContractException("RENDER_COMPUTE_REUSE_FRAME_RESOURCE: "+binding.Key+"/"+sample.Kind);
             }
         }

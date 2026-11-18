@@ -24,6 +24,7 @@ public sealed partial class ColorPipelineBuilder
         if(!Enum.IsDefined(filter)||!Enum.IsDefined(address))throw new RenderContractException("MATERIAL_FIELD_SAMPLER");
         if(field.Lifetime!=RenderResourceLifetime.Retained||field.Format!=RenderBufferFormat.Rgba32Float||field.Extent.Width==0)
             throw new RenderContractException("MATERIAL_FIELD_LAYOUT");
+        field.DataTexture?.RequireSampler(filter,address);
         ChargeDeclaration(sampleName);if(SceneScaleBudget is null&&materialInputs.Count>=32||materialInputs.Any(i=>i.ProgramId==programId&&i.SampleName==sampleName))throw new RenderContractException("MATERIAL_FIELD_CAPACITY");
         materialInputs.Add(new(programId,sampleName,field.ResourceId,field.Extent.Width,field.Extent.Height,filter,address){LayerRows=field.Extent.LayerRows,SliceHeight=field.Extent.SliceHeight});
     }
@@ -56,6 +57,7 @@ public sealed partial class ColorPipelinePlan
         return required;
         void RequireProducer(string resource)
         {
+            if(buffers.Any(b=>b.Resource==resource&&b.DataTexture is not null))return;
             var pass=passes.SingleOrDefault(p=>p.Writes(resource))??throw new RenderContractException("MATERIAL_FIELD_PRODUCER_REQUIRED");
             if(required.Contains(pass.Id))return;
             if(!visiting.Add(pass.Id))throw new RenderContractException("MATERIAL_FIELD_CYCLE");

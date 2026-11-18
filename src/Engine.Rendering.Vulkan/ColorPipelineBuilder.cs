@@ -79,7 +79,14 @@ public sealed class ColorSampleBinding
     { ArgumentNullException.ThrowIfNull(producer); if(producer.OutputEncoding==ColorOutputEncoding.DisplaySrgb)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL"); if(!Enum.IsDefined(filter)||!Enum.IsDefined(address))throw new RenderContractException("COLOR_SAMPLE_SAMPLER"); return new("colorBuffer",producer,null,null,filter,address); }
     public static ColorSampleBinding Depth()=>new("depth2D",null,null,null,TextureFilter.Nearest,TextureAddress.Clamp);
     public static ColorSampleBinding Buffer(RenderStorageBuffer producer,TextureFilter filter=TextureFilter.Linear,TextureAddress address=TextureAddress.Clamp)
-    { ArgumentNullException.ThrowIfNull(producer);if(!Enum.IsDefined(filter)||!Enum.IsDefined(address))throw new RenderContractException("COLOR_SAMPLE_SAMPLER");return new("storageBuffer",null,null,null,filter,address){BufferProducer=producer}; }
+    { ArgumentNullException.ThrowIfNull(producer);if(!Enum.IsDefined(filter)||!Enum.IsDefined(address))throw new RenderContractException("COLOR_SAMPLE_SAMPLER");producer.DataTexture?.RequireSampler(filter,address);return new("storageBuffer",null,null,null,filter,address){BufferProducer=producer}; }
+    /// <summary>Sample a CPU data texture with its declared filter and address.</summary>
+    public static ColorSampleBinding DataTexture(RenderStorageBuffer texture)
+    {
+        ArgumentNullException.ThrowIfNull(texture);
+        var data=texture.DataTexture??throw new RenderContractException("DATA_TEXTURE_DECLARATION_REQUIRED");
+        return Buffer(texture,data.Filter,data.Address);
+    }
     public static ColorSampleBinding Depth(RenderDepth producer)
     { ArgumentNullException.ThrowIfNull(producer);return new("depth2D",null,null,null,TextureFilter.Nearest,TextureAddress.Clamp){DepthProducer=producer}; }
     public static ColorSampleBinding Identity(RenderIdentity producer)
@@ -173,6 +180,7 @@ public sealed partial class ColorPipelinePlan
                 throw new RenderContractException("NUMERIC_HISTORY_INPUT_VIEW_STATE_UNSUPPORTED");
         }
     }
+    public bool UsesDataTextures => buffers.Any(b => b.DataTexture is not null);
     public RenderBufferInspection[] InspectBuffers()=>buffers.Select(b=>new RenderBufferInspection(b.Id,b.Resource,b.Extent,b.Usage){Lifetime=b.Lifetime,Format=b.Format}).ToArray();
     public PostShaderPackage ShaderPackage(string passId)=>passes.SingleOrDefault(p=>p.Id==passId)?.Shader??throw new RenderContractException("COLOR_PLAN_SHADER_PASS");
     /// <summary>Recover the immutable authored HDR Cube input from an accepted or restored owned Plan.</summary>
@@ -374,7 +382,7 @@ public sealed partial class ColorPipelineBuilder
         Own(output); if (output.ColorSpace != space && output.OutputEncoding!=ColorOutputEncoding.DisplaySrgb) throw new RenderContractException("COLOR_PLAN_OUTPUT_SPACE");
         if(passes.Any(p=>p.Shader?.Program.ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb&&(p.Output!=output.ResourceId||p!=passes[^1])))throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL");
         if(historySources.Count!=histories.Count)throw new RenderContractException("COLOR_HISTORY_STORE_REQUIRED");
-        if(bufferWriters.Count!=buffers.Count)throw new RenderContractException("RENDER_BUFFER_WRITER_REQUIRED");
+        if(buffers.Values.Any(b=>b.DataTexture is null&&!bufferWriters.Contains(b.Id)))throw new RenderContractException("RENDER_BUFFER_WRITER_REQUIRED");
         int shaders=passes.Count(p=>p.Shader is not null),textures=passes.SelectMany(p=>p.Samples.Values).Where(s=>s.Asset is not null||s.CubeAsset is not null).Select(s=>s.Resource).Distinct(StringComparer.Ordinal).Count();
         int combined=checked(passes.Count+images.Count+histories.Count+geometryInputs.Count*3);
         int pairs=passes.Count(p=>p.ComputePair is not null),previousWorld=geometryInputs.Any(g=>g.PreviousWorld is not null)?1:0;
@@ -393,6 +401,6 @@ public sealed partial class ColorPipelineBuilder
             error.Data["previousWorldFallback"]=previousWorld;error.Data["surface"]=surface;error.Data["motion"]=motion;error.Data["shadowMaps"]=0;
             throw error;
         }
-        return new(passes, output.ResourceId,histories.Values.Select(h=>new ColorHistoryDefinition(h.Id,h.ResourceId,"user-history-write-"+h.Id,historySources[h.Id],h.ColorSpace,h.InitialColor){Extent=h.Extent,ResetScope=h.ResetScope,AppearanceScope=h.AppearanceScope}),buffers.Values.Select(b=>new RenderStorageBufferDefinition(b.Id,b.ResourceId,b.Extent,b.Usage,b.Lifetime,b.Format)),storageBufferBudget,images,ResourceProfile,geometryInputs,materialInputs,deviceBudget);
+        return new(passes, output.ResourceId,histories.Values.Select(h=>new ColorHistoryDefinition(h.Id,h.ResourceId,"user-history-write-"+h.Id,historySources[h.Id],h.ColorSpace,h.InitialColor){Extent=h.Extent,ResetScope=h.ResetScope,AppearanceScope=h.AppearanceScope}),buffers.Values.Select(b=>new RenderStorageBufferDefinition(b.Id,b.ResourceId,b.Extent,b.Usage,b.Lifetime,b.Format){DataTexture=b.DataTexture}),storageBufferBudget,images,ResourceProfile,geometryInputs,materialInputs,deviceBudget);
     }
 }

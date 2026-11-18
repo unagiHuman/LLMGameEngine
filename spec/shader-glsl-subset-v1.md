@@ -54,6 +54,27 @@ Sin／Cos／Sqrt／Log／Atan2は型付きGraphと `ShaderExpressionCompiler` �
 
 構文・記号・型・未対応・ループ境界はそれぞれ `SHADER_GLSL_SYNTAX`、`SHADER_GLSL_SYMBOL`、`SHADER_GLSL_TYPE`、`SHADER_GLSL_UNSUPPORTED`、`SHADER_GLSL_LOOP_BOUND`。近い記号候補、未対応の代案とGLSL内のmodule・行・列を返す。`SHADER_GLSL_LOOP_FOLD`／`SHADER_GLSL_LOOP_UNROLLED`／`SHADER_GLSL_SAMPLE_LOD0` は選択の情報。Graph予算等の既存診断もGLSL位置を伴う。
 
+### CPU の RGBA32F データテクスチャと texel 読み取り
+
+Windows Vulkan の composition で `ColorPipelineBuilder.DataTexture(id, width, height, float[], filter, address)` を宣言する。配列は行順の RGBA、長さは `width*height*4`。最初の非有限成分、または最初の不足・余剰成分を x、y、RGBA 成分で診断する。宣言時のコピーを composition の保存とハッシュに使う。filter と address は既存 field と同じ nearest／linear、clamp／repeat。
+
+```csharp
+var field = composer.Resources.DataTexture("waveData", width, height, texels,
+    TextureFilter.Nearest, TextureAddress.Clamp);
+var shader = new RenderShaderBuilder(RenderShaderKind.Material);
+var graph = shader.Graph;
+var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+glsl.BindResource("waves", shader.DataTexture("waves", field));
+```
+
+GLSL の `uniform sampler2D waves;` を、同じ名前の資源として bind する。Color post も `RenderShaderKind.Color` と `GlslInputs.Post` で同様に bind できる。既に Cook した標準 skeleton の post は、`AuthorShaderComposition.Create` に sampler 名で引ける `RenderDataTextureSource` の辞書を渡す。元の post 用 Graph では同じ名前の `StorageBuffer` を bind する。C# の Compute／Color は `RenderShaderBuilder.DataTexture` または `ColorSampleBinding.DataTexture` を使う。Forward material は既存の field プロファイルと GPU1 を使う。
+
+`textureSize(waves, 0)` は宣言から解決した幅と高さの `ivec2`。 `texelFetch(waves, ivec2(x,y), 0)` は整数の texel を読み、範囲外の各軸は端へ clamp する。sampler が repeat でも texelFetch は clamp。既存の C# `LoadBufferTexel` の範囲検査はそのまま。対象は数値 storage Buffer と material field。RGBA8 や場面 sampler には `SHADER_GLSL_TEXEL_SAMPLER` を返す。mip はなく、`texelFetch` と `textureSize` の LOD は定数の整数 0。数値 sampler の定数 `textureLod` は 0 のみ。
+
+製品の Tick で、描画を担当するスレッドから `renderer.ReplaceDataTexture("waveData", nextTexels)` を呼ぶと、次に記録するフレームの最初の読み取りより前に変更が反映される。フレーム内の Vulkan コピーは、提出済みフレームの読み取りの後に実行する。同一フレームまでに複数回呼んだ場合は最後の受理値を使う。大きさ、形式、filter、address の変更は `TryApply` で composition を交換する。更新が拒否された時は受理済み texel を保持する。
+
+初期値を含む plan は schema 38、寸法を読む新 IR は schema 44。通常の plan JSON の容量上限を超える初期値は `DevelopmentPipelinePackage` の分割バイナリで保存できる。
+
 ## 標準作者moduleへの接続
 
 `AuthorShaderComposition.Create` は使用された標準Post資源・uniformだけを束縛し、実行時にtickと実出力寸法を更新する。従来の入力を要求しないShaderは同じ経路を使う。旧形式のpackage・画像の比較と新入力を使う開発／製品経路の確認は進捗・報告に記録する。

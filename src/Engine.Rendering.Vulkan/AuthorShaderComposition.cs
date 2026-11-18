@@ -20,6 +20,11 @@ public sealed class AuthorShaderComposition
         => (this.validator, Forward, Pipeline, PostPassId, this.usesTime, this.usesResolution, this.postPerNode) = (validator, forward, pipeline, postPassId, usesTime, usesResolution, postPerNode);
 
     public static AuthorShaderComposition Create(string shaders, ForwardShaderPaths original, MaterialShaderPackage material, PostShaderPackage post)
+        => Create(shaders,original,material,post,null);
+
+    /// <summary>Bind the skeleton post's numerical samplers by their GLSL resource names.</summary>
+    public static AuthorShaderComposition Create(string shaders, ForwardShaderPaths original, MaterialShaderPackage material,
+        PostShaderPackage post, IReadOnlyDictionary<string,RenderDataTextureSource>? dataTextures)
     {
         var target = new RenderTargetCompositionBuilder(); target.Forward("geometry", "scene", "main");
         bool usesTime=post.Program.Parameters.Any(p=>p.Kind=="uniform"&&p.Name=="glslTime"&&p.Type==ShaderValueType.Float);
@@ -31,6 +36,12 @@ public sealed class AuthorShaderComposition
         foreach(var resource in post.Program.Resources)
             if(resource.Name=="glslSceneColor"&&resource.Kind=="colorBuffer"&&resource.Semantic==ShaderSemantic.LinearColor)
                 samples.Add(resource.Name,ColorSampleBinding.Color(target.Colors.SceneColor));
+            else if(resource.Kind=="storageBuffer"&&dataTextures?.TryGetValue(resource.Name,out var data)==true)
+                samples.Add(resource.Name,ColorSampleBinding.DataTexture(target.Colors.DataTexture(resource.Name,data.Width,data.Height,data.Values,data.Filter,data.Address)));
+        if(dataTextures is not null)
+            foreach(var name in dataTextures.Keys)
+                if(!post.Program.Resources.Any(r=>r.Name==name&&r.Kind=="storageBuffer"))
+                    throw new RenderContractException("DATA_TEXTURE_POST_BINDING", "No numerical post sampler named "+name+".");
         var output = target.Colors.Shader("post", target.Colors.SceneColor, post, uniforms.Count==0?null:uniforms, samples:samples.Count==0?null:samples);
         var plan = target.Compile(output, RenderTargetProfile.WindowsLight,
             new RenderDeviceCapabilities("declared skeleton", "1.3", true, true, true, true, true, 8, 128u * 1024 * 1024, 1024, 256, "D32_SFLOAT", false),

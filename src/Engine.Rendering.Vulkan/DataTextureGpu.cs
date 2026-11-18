@@ -1,0 +1,91 @@
+using System.Runtime.InteropServices;
+using Engine.Rendering;
+using Silk.NET.Vulkan;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed unsafe partial class ForwardRenderer
+{
+    private sealed class DataTextureGpu(RenderStorageBufferDefinition declaration, NativeBuffer destination, NativeBuffer staging)
+    {
+        internal readonly RenderStorageBufferDefinition Declaration = declaration;
+        internal readonly NativeBuffer Destination = destination;
+        internal readonly NativeBuffer Staging = staging;
+        internal readonly float[] Values = (float[])declaration.DataTexture!.Initial.Clone();
+        internal long Generation = 1;
+        internal long SubmittedGeneration;
+    }
+
+    private readonly Dictionary<string, DataTextureGpu> _dataTexturesById = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DataTextureGpu> _dataTexturesByResource = new(StringComparer.Ordinal);
+    private DataTextureGpu[] _dataTextures = [];
+
+    /// <summary>Replace all texels from the renderer owner's Tick. Multiple updates before a frame use the last accepted values.
+    /// The composition, sampler, dimensions and existing History remain unchanged.</summary>
+    public void ReplaceDataTexture(string id, ReadOnlySpan<float> values, int? width = null, int? height = null,
+        RenderBufferFormat? format = null, TextureFilter? filter = null, TextureAddress? address = null)
+    {
+        Own();
+        if (!_dataTexturesById.TryGetValue(id, out var texture))
+            throw new RenderContractException("DATA_TEXTURE_ID", "No CPU data texture named " + id + ".");
+        var declaration = texture.Declaration;
+        var data = declaration.DataTexture!;
+        if ((width ?? declaration.Extent.Width) != declaration.Extent.Width ||
+            (height ?? declaration.Extent.Height) != declaration.Extent.Height ||
+            (format ?? declaration.Format) != declaration.Format ||
+            (filter ?? data.Filter) != data.Filter || (address ?? data.Address) != data.Address)
+            throw new RenderContractException("DATA_TEXTURE_REPLACEMENT_LAYOUT", "Replacing texels requires the same extent, format, filter and address. Use TryApply to change the declaration.");
+        RenderDataTextureDefinition.ValidateValues(declaration.Extent.Width, declaration.Extent.Height, values);
+        values.CopyTo(texture.Values);
+        texture.Generation++;
+    }
+
+    private void CreateDataTextures(ColorPipelinePlan plan)
+    {
+        if (!plan.UsesDataTextures) return;
+        foreach (var declaration in plan.Buffers)
+        {
+            if (declaration.DataTexture is null) continue;
+            AllocateEffectBuffer(declaration.Resource, 6, 4, declaration);
+            var destination = _pipelineBuffers[declaration.Resource];
+            var staging = Buffer(destination.Bytes, BufferUsageFlags.TransferSrcBit);
+            var texture = new DataTextureGpu(declaration, destination, staging);
+            _dataTexturesById.Add(declaration.Id, texture);
+            _dataTexturesByResource.Add(declaration.Resource, texture);
+        }
+        _dataTextures = _dataTexturesById.Values.ToArray();
+    }
+
+    private NativeBuffer[] CreateDataTextureStaging()
+    {
+        if (_dataTextures.Length == 0) return [];
+        var buffers = new NativeBuffer[_dataTextures.Length];
+        for (int i = 0; i < buffers.Length; i++)
+            buffers[i] = Buffer(_dataTextures[i].Destination.Bytes, BufferUsageFlags.TransferSrcBit);
+        return buffers;
+    }
+
+    private void RecordDataTextureCopies()
+    {
+        for (int i = 0; i < _dataTextures.Length; i++)
+        {
+            var texture = _dataTextures[i];
+            if (texture.Generation == texture.SubmittedGeneration) continue;
+            // The synchronous renderer has waited above. An overlapped frame owns its staging slot
+            // until its fence completes. The GPU destination is shared and ordered on the same queue.
+            var staging = _recordingGpuFrame is {} frame ? frame.DataTextureStaging[i] : texture.Staging;
+            WriteImmediate(staging, MemoryMarshal.AsBytes(texture.Values.AsSpan()));
+            FiniteValidationBarrier(texture.Destination, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.TransferBit,
+                AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit, AccessFlags.TransferWriteBit);
+            var copy = new BufferCopy(0, 0, staging.Bytes);
+            _vk.CmdCopyBuffer(_command, staging.Handle, texture.Destination.Handle, 1, in copy);
+            FiniteValidationBarrier(texture.Destination, PipelineStageFlags.TransferBit, PipelineStageFlags.AllCommandsBit,
+                AccessFlags.TransferWriteBit, AccessFlags.MemoryReadBit);
+        }
+    }
+
+    private void CommitDataTextureCopies()
+    {
+        foreach (var texture in _dataTextures) texture.SubmittedGeneration = texture.Generation;
+    }
+}
