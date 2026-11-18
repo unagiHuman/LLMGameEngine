@@ -26,7 +26,7 @@ Run the built game using the executable from the product directory printed by `b
 | [PostModule.BuildShader](AuthorShaders/PostModule.cs.txt) | Show the baked sky where `vSurfaceValid` is false. Use `vViewDepth` on opaque surfaces to blend in a modest distance haze from the same sky. |
 | [GameRules.Describe](GameRules.cs) | Submit `SetMaterialShaderValue("water", "waveHeight", ...)` and advance the foam phase with `SetShaderValue`. Use `SetDataTexture` for the same-size direction replacement and `SetShaderValue` to move the sun. |
 
-The scene material Id selects the program with the same Id. Reef and rock keep the default Forward shading. Uniforms are shared by all materials assigned to a program. Submit translucent instances from farthest to nearest. The host draws them in submission order, with identity world matrices and shadow casting disabled.
+The scene material Id selects the program with the same Id. The host takes the blend mode from the program's GLSL fragment entry point. Reef and rock keep the default Forward shading. Uniforms are shared by all materials assigned to a program. Submit translucent instances from farthest to nearest. The host draws them in submission order, with identity world matrices and shadow casting disabled.
 
 Post reads the depth of the opaque surface behind the translucent water. At a background pixel, `vSurfaceValid` is false and `vViewDepth` and `vWorldPosition` are zero. The `opaqueViewDepth` sampler returns 1,000,000 there. The fixed view places opaque terrain behind the water so the sky compositing leaves the water visible.
 
