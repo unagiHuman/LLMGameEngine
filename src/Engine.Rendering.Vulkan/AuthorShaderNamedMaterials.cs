@@ -17,6 +17,26 @@ public sealed partial class AuthorShaderComposition
     private readonly Dictionary<string, NamedMaterial> namedAssignments = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Program, string Uniform), UniformUpdate> namedUniforms = [];
 
+    /// <summary>Whether the material module uses the named declaration form.</summary>
+    public bool HasNamedMaterialPrograms => namedMaterials.Count != 0;
+
+    /// <summary>Build scene instances in registration order when a named program uses premultiplied blending.</summary>
+    public bool RequiresAuthorInstanceOrder { get; private set; }
+
+    /// <summary>Inspect each program's declarations and the materials referenced by instances in this frame.</summary>
+    public (string Id, string[] MaterialIds, string[] FrameMaterialIds)[] InspectMaterialPrograms(ForwardScene scene)
+    {
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var instance in scene.Instances)
+            used.Add(scene.Materials[instance.MaterialIndex].Id);
+        return namedMaterials.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair =>
+        {
+            var ids = namedAssignments.Where(assignment => ReferenceEquals(assignment.Value, pair.Value))
+                .Select(assignment => assignment.Key).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            return (pair.Key, ids, ids.Where(used.Contains).ToArray());
+        }).ToArray();
+    }
+
     private static void RequireNamedMaterialForm(ForwardShaderPaths original, MaterialShaderPackage? material)
     {
         if (material is not null || original.MaterialPrograms is not null)
@@ -26,7 +46,8 @@ public sealed partial class AuthorShaderComposition
             throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_REQUIRED");
     }
 
-    private static MaterialProgramLibrary BuildNamedMaterials(IReadOnlyList<AuthorMaterialProgram> declarations, ColorPipelinePlan plan)
+    /// <summary>Build the owned material library shared by development and product Cook.</summary>
+    public static MaterialProgramLibrary BuildNamedMaterialLibrary(IReadOnlyList<AuthorMaterialProgram> declarations, ColorPipelinePlan plan)
     {
         ArgumentNullException.ThrowIfNull(declarations);
         if (declarations.Count < 1 || declarations.Count > MaterialProgramLibrary.MaximumPrograms)
@@ -58,7 +79,9 @@ public sealed partial class AuthorShaderComposition
             foreach (var id in declaration.MaterialIds ?? [])
                 if (id != declaration.Id) Claim(id, binding);
         }
-        return new MaterialProgramLibrary(packages, defaults, null, null, isAuthorComposition: true);
+        var library = new MaterialProgramLibrary(packages, defaults, null, null, isAuthorComposition: true);
+        ValidateNamedMaterialFields(plan, library);
+        return library;
 
         void Claim(string id, MaterialProgramBinding binding)
         {
@@ -101,6 +124,7 @@ public sealed partial class AuthorShaderComposition
         {
             var state = new NamedMaterial(package, defaults[id]);
             namedMaterials.Add(id, state);
+            RequiresAuthorInstanceOrder |= state.Translucent;
             foreach (var uniform in MaterialShaderAuthoring.UserUniforms(package.Fragment, package.Vertex))
                 namedUniforms.Add((id, uniform.Name), new UniformUpdate(uniform, null, state));
         }

@@ -86,7 +86,7 @@ public sealed partial class AuthorShaderComposition
         PostShaderPackage post, ColorPipelinePlan plan, IReadOnlyList<AuthorMaterialProgram> materialPrograms)
     {
         RequireNamedMaterialForm(original, material);
-        return RestoreNamedMaterials(shaders, original, post, plan, BuildNamedMaterials(materialPrograms, plan));
+        return CreateNamedComposition(shaders, original, post, plan, BuildNamedMaterialLibrary(materialPrograms, plan));
     }
 
     /// <summary>Restore a saved named author material library and color plan.</summary>
@@ -98,12 +98,16 @@ public sealed partial class AuthorShaderComposition
         if (!materialPrograms.IsAuthorComposition)
             throw new RenderContractException("AUTHOR_MATERIAL_LIBRARY_REQUIRED", "Restore a library saved by a named author material composition.");
         ValidateNamedMaterialFields(plan, materialPrograms);
-        return CreateCore(shaders, original with
+        return CreateNamedComposition(shaders, original, post, plan, materialPrograms);
+    }
+
+    private static AuthorShaderComposition CreateNamedComposition(string shaders, ForwardShaderPaths original,
+        PostShaderPackage post, ColorPipelinePlan plan, MaterialProgramLibrary materialPrograms)
+        => CreateCore(shaders, original with
         {
             Fragment = Path.Combine(shaders, "hdr.frag.spv"),
             MaterialPrograms = materialPrograms
         }, null, post, plan);
-    }
 
     private static AuthorShaderComposition CreateCore(string shaders, ForwardShaderPaths forward, MaterialShaderPackage? material,
         PostShaderPackage post, ColorPipelinePlan plan)
