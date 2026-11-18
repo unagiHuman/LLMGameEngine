@@ -319,9 +319,19 @@ public sealed partial class ColorPipelineBuilder
         if (auxiliary is not null) { Own(auxiliary); if (aux!.Semantic != auxiliary.ColorSpace) throw new RenderContractException("COLOR_PLAN_SPACE"); }
         var (values, owned) = ValidateUniforms(package.Program, uniforms);
         var bindings=new Dictionary<string,ColorSampleBinding>(StringComparer.Ordinal);
-        if((samples?.Count??0)!=package.Program.Resources.Length)throw new RenderContractException("COLOR_SAMPLE_BINDINGS");
-        foreach(var r in package.Program.Resources)
+        var resources = package.Program.Resources;
+        bool opaqueDepth = ShaderGlslPostView.ReadsOpaqueDepth(package.Program);
+        bool bindOpaqueDepth = opaqueDepth && samples?.ContainsKey(ShaderGlslPostView.DepthResource) != true;
+        if((samples?.Count??0)+(bindOpaqueDepth?1:0)!=resources.Length)throw new RenderContractException("COLOR_SAMPLE_BINDINGS");
+        foreach(var r in resources)
         {
+            if (opaqueDepth && r.Name == ShaderGlslPostView.DepthResource)
+            {
+                if (!bindOpaqueDepth && (samples![r.Name] is not { Kind: "depth2D", DepthProducer: null }))
+                    throw new RenderContractException("COLOR_GLSL_POST_DEPTH_BINDING", "opaqueViewDepth uses the current scene depth and camera.");
+                bindings.Add(r.Name, ColorSampleBinding.Depth());
+                continue;
+            }
             if(samples is null||!samples.TryGetValue(r.Name,out var s)||s is null||r.Kind!=s.Kind)throw new RenderContractException("COLOR_SAMPLE_KIND");
             if(s.Producer is {} producer)Own(producer);
             if(s.BufferProducer is {} buffer)ReadBuffer(buffer,RenderBufferUsage.StorageRead);

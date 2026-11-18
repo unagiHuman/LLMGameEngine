@@ -4,6 +4,7 @@ internal static class MaterialSceneSampling
 {
     internal const string Color = "opaqueColor";
     internal const string Depth = "opaqueViewDepth";
+    internal const float BackgroundViewDepth = 1000000f;
     internal const string ScreenUv = "screenUv";
     internal const string FragmentDepth = "fragmentViewDepth";
     internal const string TranslucentRequired = "MATERIAL_SCENE_READ_TRANSLUCENT_REQUIRED";

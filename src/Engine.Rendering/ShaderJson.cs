@@ -22,6 +22,14 @@ internal static class ShaderJson
     private static string WriteEncoding(ShaderProgram program) => program.ColorOutputEncoding==ColorOutputEncoding.SceneLinear?WriteCore(program):Json(writer=>{writer.WriteStartObject();writer.WriteNumber("schemaVersion",37);writer.WriteString("colorOutputEncoding","DisplaySrgb");writer.WritePropertyName("program");writer.WriteRawValue(WriteCore(program));writer.WriteEndObject();});
     internal static string Write(ShaderProgram program)
     {
+        if (program.UsesGlslPostView) return Json(writer =>
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("schemaVersion", ShaderGlslPostView.Schema);
+            writer.WriteString("stage", "compute");
+            writer.WritePropertyName("program"); writer.WriteRawValue(WriteExtent(program));
+            writer.WriteEndObject();
+        });
         if (program.UsesGlslVertexFields) return WriteVertexInterface(program);
         if (program.GlslPassSource is not {} origin) return WriteExtent(program);
         return Json(writer =>
@@ -217,14 +225,22 @@ internal static class ShaderJson
         }
     }
 
-    internal static ShaderProgram Read(string json) => ReadCore(json,ShaderCapacity.Standard,2097152,allowSceneEnvelope:true,allowExtentEnvelope:true,allowPassEnvelope:true);
-    private static ShaderProgram ReadCore(string json,ShaderCapacity capacity,long inputBudgetBytes,bool deviceMaterialAbi=false,ShaderGraphFunction[]? graphFunctions=null,bool sceneEnvelope=false,bool allowSceneEnvelope=false,bool extentEnvelope=false,bool allowExtentEnvelope=false,bool allowPassEnvelope=false,bool vertexFieldEnvelope=false)
+    internal static ShaderProgram Read(string json) => ReadCore(json,ShaderCapacity.Standard,2097152,allowSceneEnvelope:true,allowExtentEnvelope:true,allowPassEnvelope:true,allowPostViewEnvelope:true);
+    private static ShaderProgram ReadCore(string json,ShaderCapacity capacity,long inputBudgetBytes,bool deviceMaterialAbi=false,ShaderGraphFunction[]? graphFunctions=null,bool sceneEnvelope=false,bool allowSceneEnvelope=false,bool extentEnvelope=false,bool allowExtentEnvelope=false,bool allowPassEnvelope=false,bool vertexFieldEnvelope=false,bool allowPostViewEnvelope=false)
     {
         try
         {
             if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
             int schema=root.GetProperty("schemaVersion").GetInt32();
+            if (schema == ShaderGlslPostView.Schema)
+            {
+                if (!allowPostViewEnvelope || String(root, "stage") != "compute")
+                    throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "GLSL post view inputs require the outer Color shader schema.");
+                Keys(root, "schemaVersion", "stage", "program");
+                var inner = ReadCore(root.GetProperty("program").GetRawText(), capacity, inputBudgetBytes, allowExtentEnvelope:true);
+                return inner.WithGlslPostView();
+            }
             if (schema is 45 or 47)
             {
                 if (!allowPassEnvelope || String(root, "stage") != "compute")
