@@ -72,12 +72,16 @@ public sealed class SceneDraw
         catch (RenderContractException error) { ShaderRejection?.Invoke(error); }
     }
 
-    public RenderSceneBuilder Builder { get; } = new();
+    public RenderSceneBuilder Builder { get; }
+    // ISkeletonRenderBudget in PostModule sets this; pass it to new UiCanvas(width, height, RenderBudget). Null keeps the Standard limits.
+    public RenderBudgetPolicy? RenderBudget { get; }
     public string CaptureView { get; set; } = "";
     public ForwardCamera Camera { get; set; } = ForwardCamera.Create(new(6,5,9), Vector3.Zero, new(-4,8,6), Vector3.Zero) with { Ambient = .45f };
     public float Aspect { get; }
-    public SceneDraw(int width = 1280, int height = 720)
+    public SceneDraw(int width = 1280, int height = 720, RenderBudgetPolicy? renderBudget = null)
     {
+        RenderBudget = renderBudget;
+        Builder = renderBudget is null ? new() : new(renderBudget);
         Aspect = width / (float)height;
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI/4, Aspect, .1f, 100); projection.M22 = -projection.M22;
         Camera = Camera with { ViewProjection = Matrix4x4.CreateLookAt(Camera.Eye, Camera.Eye-Camera.ViewDirection, Vector3.UnitY) * projection };

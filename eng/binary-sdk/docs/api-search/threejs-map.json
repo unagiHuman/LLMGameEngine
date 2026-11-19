@@ -251,7 +251,7 @@
       "category": "Geometry and mesh",
       "name": "BufferGeometry.attribute",
       "engine": "ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv",
-      "difference": "頂点は Position・Normal・Uv 固定、index は uint。",
+      "difference": "頂点は Position・Normal・Uv 固定、index は uint。65,536 頂点超は skeleton の ISkeletonRenderBudget で予算を宣言（[例](../examples/skeleton-render-budget/README.md)）。",
       "example": "using Engine.Rendering;\nvar box = ForwardGeometry.Cube();\nvar (p, n, uv) = (box.Vertices[0].Position, box.Vertices[0].Normal, box.Vertices[0].Uv);\nvar indices = box.Indices;",
       "refs": [
         "T:Engine.Rendering.ForwardGeometry",

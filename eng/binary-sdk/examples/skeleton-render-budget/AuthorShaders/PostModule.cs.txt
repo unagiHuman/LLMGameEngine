@@ -1,0 +1,41 @@
+using System;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+public sealed class PostModule : ISkeletonShaderTargets, ISkeletonRenderBudget
+{
+    public PostModule(string identity) { }
+
+    // One declaration: the skeleton uses this policy for SceneDraw.Builder, for this pipeline
+    // (UseDeviceBudget before any declaration) and as SceneDraw.RenderBudget for UiCanvas.
+    // The renderer still checks it against the actual device.
+    public RenderBudgetPolicy RenderBudget { get; } = new(nativeBytes: 512L << 20, inputBytes: 64L << 20);
+
+    public void ConfigureTargets(ColorPipelineBuilder targets, Func<ShaderProgram, PostShaderPackage> cookPass)
+    {
+        // Height bands, low to high: wet sand, grass, rock, snow.
+        float[] bands =
+        [
+            .42f, .33f, .20f, 1f,
+            .20f, .38f, .13f, 1f,
+            .36f, .33f, .30f, 1f,
+            .92f, .93f, .95f, 1f,
+        ];
+        var field = targets.DataTexture("bandField", 4, 1, bands, TextureFilter.Linear);
+        targets.MaterialField("terrain", "bandField", field, TextureFilter.Linear);
+    }
+
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        var post = GlslInputs.Post(graph);
+        var pixels = post.CompilePost("""
+            uniform sampler2D iChannel0;
+            void mainImage(out vec4 color, in vec2 pixel) {
+                color = vec4(texture(iChannel0, vUv).rgb, 1.0);
+            }
+            """, "budget-post.glsl");
+        return graph.Build("budgetPost", GlslOutputs.Color(graph, pixels));
+    }
+}

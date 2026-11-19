@@ -27,7 +27,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `BoxGeometry` | `PrimitiveFactory.Box` | 幅・高さ・奥行きは full size、固定小数点。 | [C#](#example-17) |
 | `SphereGeometry` | `PrimitiveFactory.Sphere` | 半径は固定小数点、segments=32 / rings=16 が既定。 | [C#](#example-18) |
 | `PlaneGeometry` | `PrimitiveFactory.Plane` | 幅と奥行き、固定小数点。 | [C#](#example-19) |
-| `BufferGeometry.attribute` | `ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv` | 頂点は Position・Normal・Uv 固定、index は uint。 | [C#](#example-20) |
+| `BufferGeometry.attribute` | `ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv` | 頂点は Position・Normal・Uv 固定、index は uint。65,536 頂点超は skeleton の ISkeletonRenderBudget で予算を宣言（[例](../examples/skeleton-render-budget/README.md)）。 | [C#](#example-20) |
 | `InstancedMesh` | `RenderSceneBuilder.CreateInstance` | geometry・material を共有し objectId を分ける。 | [C#](#example-21) |
 | **Post-processing** | | | |
 | `EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ColorPipelineBuilder.GlslTarget / ShaderGlslCompiler.CompilePass` | mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。HalfFloatType→RGBA32F のみ、mip 無し（ぼかしは別 bake）。ping-pong は毎 frame 1 回、時間差は uniform。gl_FragCoord は pass 左上・post 左下。FinalOutput/PerNode。 | [C#](#example-22) |
