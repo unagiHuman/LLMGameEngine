@@ -135,6 +135,7 @@ internal static partial class Program
     private static void MaterialProgramGpuChecks(ForwardShaderPaths paths,RenderPipelineShaderPaths effects,MaterialProgramLibrary library,MaterialProgramLibrary alternate,MaterialProgramLibrary badLibrary,PipelineReport report,string output)
     {
         var settings=new RenderPipelineSettings(64,40,64,40);var defaultSource=MaterialProgramScene(report.BuildHash);var source=MaterialProgramScene(report.BuildHash,library.Defaults["left"],library.Defaults["right"]);byte[] baselineColor;float[] baselineHdr;
+        MaterialTextureBudgetChecks(paths, settings, effects, defaultSource, report);
         using(var renderer=new ForwardRenderer(paths,settings,effects))
         {
             report.Device=renderer.DeviceInfo;var full=renderer.CapturePipelineDevelopment(source);baselineColor=full.ColorRgba.ToArray();baselineHdr=renderer.ReadPipelineTensor("extracted");MaterialEmissionCheck("program-two-material-oracle",full,baselineHdr,library.Defaults["left"],library.Defaults["right"]);
@@ -155,7 +156,10 @@ internal static partial class Program
                 SurfaceReject("program-preflight-"+Checks.Count,()=>renderer.CapturePipeline(failed));var state=renderer.Resources();Check("program-preflight-retained-"+Checks.Count,state.Created==held.Created&&state.SubmittedSerial==held.SubmittedSerial&&renderer.InspectMaterialPrograms()[0].BindingSha256==heldBinding,"Every binding is validated before even a changed mesh can upload.");
             }
             var large=ProgramTexture(TextureColorSpace.Srgb,90,120,150,1024,1024,false);var budgetMaterials=Enumerable.Range(0,17).Select(i=>source.Scene.Materials[0] with{Id="budget"+i,ProgramBinding=ProgramBinding("sampled",.7f,new(.02f),large,library.Defaults["left"].Textures["control"])}).ToArray();var budgetInput=source with{Scene=source.Scene with{Materials=budgetMaterials,Instances=Enumerable.Range(0,17).Select(i=>source.Scene.Instances[0] with{ObjectId=(uint)(500+i),MaterialIndex=i,SourceEntityId="budget/"+i}).ToArray()}};var heldBudget=renderer.Resources();
-            SurfaceReject("program-duplicated-upload-budget",()=>renderer.CapturePipeline(budgetInput),"MATERIAL_PROGRAM_TEXTURE_BUDGET");Check("program-budget-preflight",renderer.Resources().Created==heldBudget.Created&&renderer.Resources().SubmittedSerial==heldBudget.SubmittedSerial,"A shared 1024² asset used by 17 Materials still costs 17 actual native uploads and is rejected before GPU work.");
+            // The batch crosses the limit on the 16th candidate, including the retained material bytes.
+            MaterialTextureBudgetRejection("program-duplicated-upload-budget", () => renderer.CapturePipeline(budgetInput),
+                "budget15", 67_109_144, 64L << 20, "fixed 64 MiB limit");
+            Check("program-budget-preflight",renderer.Resources().Created==heldBudget.Created&&renderer.Resources().SubmittedSerial==heldBudget.SubmittedSerial,"A shared 1024² asset used by 17 Materials still costs 17 actual native uploads and is rejected before GPU work.");
             var overridden=MaterialProgramScene(report.BuildHash,right:library.Defaults["left"]);var explicitFull=renderer.CapturePipelineDevelopment(source);_=explicitFull;
             var overrideFrame=renderer.CapturePipeline(overridden);Check("program-explicit-whole-binding",renderer.InspectMaterialPrograms().Single(o=>o.MaterialId=="right").ProgramId=="sampled"&&!overrideFrame.ColorRgba.SequenceEqual(baselineColor),"Explicit scene bindings replace the whole registry default, including Program and textures.");
             renderer.Dispose();report.Teardowns.Add(renderer.Resources());
@@ -175,5 +179,90 @@ internal static partial class Program
         }
         finally{foreach(var folder in folders)if(Directory.Exists(folder+"-detached"))Directory.Move(folder+"-detached",folder);}
         Check("program-native-reclaimed",report.Teardowns.All(r=>r.Live==0&&r.AllocationBytes==0),"Active, replaced, rejected and detached renderers reclaim native buffers/images/pipelines/descriptors.");
+    }
+
+    private static void MaterialTextureBudgetChecks(ForwardShaderPaths paths, RenderPipelineSettings settings,
+        RenderPipelineShaderPaths effects, ForwardFrameInput source, PipelineReport report)
+    {
+        const long fixedLimit = 64L << 20;
+        var texture = ProgramTexture(TextureColorSpace.Srgb, 90, 120, 150, 1024, 1024, false);
+        var smallBudget = new RenderBudgetPolicy(nativeBytes: 256L << 20, inputBytes: 6L << 20);
+        var largeBudget = new RenderBudgetPolicy(nativeBytes: 256L << 20, inputBytes: 96L << 20);
+        ForwardFrameInput Input(int count, RenderBudgetPolicy? policy, int first = 0) => source with
+        {
+            Scene = source.Scene with
+            {
+                DeviceBudget = policy,
+                Materials = Enumerable.Range(first, count).Select(i => source.Scene.Materials[0] with
+                {
+                    Id = $"texture-budget-{i}", BaseTexture = texture
+                }).ToArray(),
+                Instances = [source.Scene.Instances[0]]
+            }
+        };
+
+        using (var renderer = new ForwardRenderer(paths, settings, effects))
+        {
+            var frame = renderer.CapturePipeline(Input(1, null));
+            var pixels = renderer.ReadPipelineTensor("extracted");
+            var held = renderer.Resources();
+            foreach (int count in new[] { 1, 16 })
+            {
+                // The subsequent check still requires a DeviceBudget pipeline to draw a budgeted scene.
+                string code = "SCENE_DEVICE_BUDGET_PIPELINE_REQUIRED";
+                try
+                {
+                    _ = renderer.CapturePipeline(Input(count, largeBudget));
+                    Check($"program-standard-budget-accepts-{count}", false, "Expected the next, independent scene/pipeline check.");
+                }
+                catch (RenderContractException e) when (e.Code == code)
+                {
+                    Check($"program-standard-budget-accepts-{count}", renderer.Resources() == held,
+                        $"total texture bytes={(long)count * texture.LogicalBytes}; reached {e.Message}");
+                }
+            }
+            MaterialTextureBudgetRejection("program-standard-budget-over", () => renderer.CapturePipeline(Input(17, largeBudget)),
+                "texture-budget-16", 17L * texture.LogicalBytes, fixedLimit, "fixed 64 MiB limit");
+            MaterialTextureBudgetRejection("program-standard-scene-budget-smaller", () => renderer.CapturePipeline(Input(1, smallBudget, 1)),
+                "texture-budget-1", 2L * texture.LogicalBytes, smallBudget.InputBytes, "scene budget");
+            var current = renderer.Resources();
+            bool retained = renderer.ReadPipelineTensor("extracted").SequenceEqual(pixels);
+            Check("program-budget-retained-frame-and-resources", current == held && retained,
+                $"Prior frame tick={frame.Binding.Tick}; live={current.Live}; allocationBytes={current.AllocationBytes}; submitted={current.SubmittedSerial}; retained pixels={retained}.");
+            renderer.Dispose();
+            report.Teardowns.Add(renderer.Resources());
+        }
+
+        foreach (var pipelineBudget in new[] { smallBudget, largeBudget })
+        {
+            var builder = new ColorPipelineBuilder();
+            builder.UseDeviceBudget(pipelineBudget);
+            var plan = builder.Build(builder.ToneMap("encode", builder.SceneColor));
+            using var renderer = new ForwardRenderer(paths, settings, effects with { ColorPipeline = plan });
+            _ = renderer.CapturePipeline(Input(1, largeBudget));
+            var held = renderer.Resources();
+            bool pipelineIsSmaller = pipelineBudget == smallBudget;
+            var sceneBudget = pipelineIsSmaller ? largeBudget : smallBudget;
+            string limitSource = pipelineIsSmaller ? "pipeline budget" : "scene budget";
+            MaterialTextureBudgetRejection($"program-device-{limitSource.Replace(' ', '-')}-smaller",
+                () => renderer.CapturePipeline(Input(1, sceneBudget, 1)),
+                "texture-budget-1", 2L * texture.LogicalBytes, smallBudget.InputBytes, limitSource);
+            Check($"program-device-retained-{limitSource.Replace(' ', '-')}", renderer.Resources() == held,
+                $"live={held.Live}; allocationBytes={held.AllocationBytes}; submitted={held.SubmittedSerial}.");
+            renderer.Dispose();
+            report.Teardowns.Add(renderer.Resources());
+        }
+    }
+
+    private static void MaterialTextureBudgetRejection(string name, Action action, string materialId, long total, long limit, string source)
+    {
+        try { action(); }
+        catch (RenderContractException e) when (e.Code == "MATERIAL_PROGRAM_TEXTURE_BUDGET")
+        {
+            Check(name, e.Message == $"MATERIAL_PROGRAM_TEXTURE_BUDGET: Material '{materialId}': total texture bytes={total}, limit bytes={limit} ({source}). Reduce texture bytes or use a scene RenderBudgetPolicy and a compatible DeviceBudget pipeline with enough input budget.",
+                e.Message);
+            return;
+        }
+        Check(name, false, "Expected MATERIAL_PROGRAM_TEXTURE_BUDGET.");
     }
 }
