@@ -21,8 +21,10 @@ public sealed record ForwardMesh(string Id,ForwardVertex[] Vertices,uint[] Indic
     internal void ValidateForBounds(RenderBudgetPolicy? policy,Action<ForwardVertex>? observe)
     {
         using var diagnostic=RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.MeshValidation);
-        if(string.IsNullOrEmpty(Id)||Vertices is null||Indices is null)throw new RenderContractException("MESH_SHAPE");
-        RenderSceneBudget.Mesh(Vertices.Length,Indices.Length,policy);
+        if (string.IsNullOrEmpty(Id) || Vertices is null || Indices is null)
+            throw new RenderContractException("MESH_SHAPE",
+                $"Mesh id='{Id ?? "null"}', vertices={Vertices?.Length.ToString() ?? "null"}, indices={Indices?.Length.ToString() ?? "null"}. Supply a nonempty mesh id and both arrays.");
+        RenderSceneBudget.Mesh(Vertices.Length, Indices.Length, policy, Id);
         foreach(var vertex in Vertices){if(!RenderMath.Finite(vertex.Position)||!RenderMath.Finite(vertex.Normal)||!float.IsFinite(vertex.Normal.LengthSquared())||vertex.Normal.LengthSquared()<1e-8f||!float.IsFinite(vertex.Uv.X)||!float.IsFinite(vertex.Uv.Y))throw new RenderContractException("MESH_NONFINITE");observe?.Invoke(vertex);}
         foreach(uint index in Indices)if(index>=Vertices.Length)throw new RenderContractException("MESH_INDEX");
         if(!RenderMath.Hash(AssetSha256)||string.IsNullOrWhiteSpace(SourceSymbol)||SourceSymbol.Length>4096)throw new RenderContractException("ASSET_PROVENANCE");
@@ -108,17 +110,29 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
     }
     private void ValidateShape()
     {
-        if(Meshes is not {Length:>=1}||Materials is not {Length:>=1}||Instances is not {Length:>=1}||DeviceBudget is null&&(Meshes.Length>128||Materials.Length>128||Instances.Length>4096))throw new RenderContractException("SCENE_BOUNDS");
+        if (Meshes is not { Length: >= 1 } || Materials is not { Length: >= 1 } || Instances is not { Length: >= 1 }
+            || DeviceBudget is null && (Meshes.Length > 128 || Materials.Length > 128 || Instances.Length > 4096))
+            throw SceneBoundsError(Meshes, Materials, Instances, DeviceBudget);
         if(Camera is null||Meshes.Any(m=>m is null)||Materials.Any(m=>m is null)||Instances.Any(i=>i is null))throw new RenderContractException("SCENE_NULL");
     }
     internal void ValidateDynamic()
     {
         // Static arrays here belong to ForwardPreviewAssets and were validated when its private copy was prepared.
-        if(Instances is not {Length:>=1}||DeviceBudget is null&&Instances.Length>4096)throw new RenderContractException("SCENE_BOUNDS");
+        if (Instances is not { Length: >= 1 } || DeviceBudget is null && Instances.Length > 4096)
+            throw InstanceBoundsError(Instances?.Length, DeviceBudget);
         if(DeviceBudget is not null)RenderSceneBudget.Validate(this);
         if(Camera is null||Instances.Any(i=>i is null))throw new RenderContractException("SCENE_NULL");
         ValidateDynamicCore(false);
     }
+    internal static RenderContractException SceneBoundsError(ForwardMesh[]? meshes, ForwardMaterial[]? materials, ForwardInstance[]? instances, RenderBudgetPolicy? policy) =>
+        new("SCENE_BOUNDS", $"Scene meshes={meshes?.Length.ToString() ?? "null"}, materials={materials?.Length.ToString() ?? "null"}, instances={instances?.Length.ToString() ?? "null"}. "
+            + (policy is null
+                ? "Allowed without a device budget: meshes 1..128, materials 1..128, instances 1..4096. Keep each count in range or use a scene RenderBudgetPolicy and compatible DeviceBudget pipeline."
+                : "Supply at least one mesh, material and instance within the scene budget."));
+
+    internal static RenderContractException InstanceBoundsError(int? count, RenderBudgetPolicy? policy) =>
+        new("SCENE_BOUNDS", $"Scene instances={count?.ToString() ?? "null"}. "
+            + (policy is null ? "Supply 1..4096 instances in this fixed-capacity scene." : "Supply at least one instance within the scene budget."));
     private void ValidateDynamicCore(bool validateAssetIds,Func<ForwardInstance,bool>? reuseVertices=null,
         Func<ForwardInstance,Matrix4x4,Matrix4x4,Matrix4x4,bool>? proveBounds=null)
     {

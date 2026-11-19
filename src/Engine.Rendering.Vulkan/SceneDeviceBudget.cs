@@ -43,7 +43,9 @@ public sealed unsafe partial class ForwardRenderer
     {
         int bytes=checked(count*160);
         if(bytes<=_instanceBytes.Length)return;
-        if(scene.DeviceBudget is null||ActiveDeviceBudget is null)throw new RenderContractException("SCENE_BOUNDS");
+        if (scene.DeviceBudget is null || ActiveDeviceBudget is null)
+            throw new RenderContractException("SCENE_BOUNDS",
+                $"Scene instance upload: instances={count}, buffer capacity={_instanceBytes.Length / 160}. Reduce the instance count or supply both a scene RenderBudgetPolicy and a compatible DeviceBudget pipeline.");
         var candidate=Buffer((ulong)bytes,BufferUsageFlags.VertexBufferBit);
         try{var staging=new byte[bytes];BudgetHostStagingDelta(bytes-_instanceBytes.Length);var old=_instances;_instances=candidate;_instanceBytes=staging;Free(old);}
         catch{Free(candidate);throw;}
@@ -51,7 +53,9 @@ public sealed unsafe partial class ForwardRenderer
     private void EnsureUiBufferCapacity(int count)
     {
         int bytes=checked(count*6*24);if(bytes<=_uiBytes.Length)return;
-        if(ActiveDeviceBudget is null)throw new RenderContractException("FRAME_PROFILE");
+        if (ActiveDeviceBudget is null)
+            throw new RenderContractException("FRAME_PROFILE",
+                $"Forward color UI quads={count}, buffer capacity={_uiBytes.Length / (6 * 24)}. Reduce the quad count or use a compatible DeviceBudget pipeline.");
         var candidate=Buffer((ulong)bytes,BufferUsageFlags.VertexBufferBit);
         try{var staging=new byte[bytes];BudgetHostStagingDelta(bytes-_uiBytes.Length);var old=_ui;_ui=candidate;_uiBytes=staging;Free(old);}
         catch{Free(candidate);throw;}

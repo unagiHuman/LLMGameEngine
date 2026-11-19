@@ -36,9 +36,9 @@ public sealed partial class RenderSceneDocument
             || source.Meshes.Any(m => m is null) || source.Materials.Any(m => m is null) || source.Instances.Any(i => i is null))
             throw new RenderContractException("SCENE_NULL");
         if (source.Meshes.Length<1||source.Materials.Length<1||source.Instances.Length<1||source.DeviceBudget is null&&(source.Meshes.Length>128||source.Materials.Length>128||source.Instances.Length>4096))
-            throw new RenderContractException("SCENE_BOUNDS");
+            throw ForwardScene.SceneBoundsError(source.Meshes, source.Materials, source.Instances, source.DeviceBudget);
         foreach (var mesh in source.Meshes)
-            RenderSceneBudget.Mesh(mesh.Vertices?.Length??0,mesh.Indices?.Length??0,source.DeviceBudget);
+            RenderSceneBudget.Mesh(mesh.Vertices?.Length ?? 0, mesh.Indices?.Length ?? 0, source.DeviceBudget, mesh.Id);
         foreach (var material in source.Materials)
             if (material.BaseColorSrgbRgba is not { Length: 4 }) throw new RenderContractException("MATERIAL_UNSUPPORTED");
         RenderSceneBudget.Validate(source);

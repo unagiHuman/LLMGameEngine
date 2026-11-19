@@ -45,8 +45,7 @@ public sealed class RenderMeshNormalGenerator : IDisposable
 
     public void Generate(Span<ForwardVertex> vertices, ReadOnlySpan<uint> indices)
     {
-        if (vertices.Length is < 3 or > 65536 || indices.Length is < 3 or > 196608 || indices.Length % 3 != 0)
-            throw new RenderContractException("MESH_SHAPE");
+        RenderSceneBudget.ValidateMeshShape(vertices.Length, indices.Length, hasDeviceBudget: false, source: "Mesh normal generator");
         ReadOnlySpan<byte> vertexBytes = MemoryMarshal.AsBytes(vertices);
         if (vertexBytes.Overlaps(MemoryMarshal.AsBytes(indices))) throw new RenderContractException("MESH_NORMAL_ALIAS");
         lock (gate)

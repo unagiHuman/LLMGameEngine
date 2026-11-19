@@ -32,7 +32,10 @@ public static partial class RenderSceneDocumentJson
             var meshes = Array(root, "meshes", 1, budget is null?128:Math.Min(int.MaxValue,(int)Math.Min(budget.InputBytes/128,int.MaxValue))).Select(mesh =>
             {
                 Fields(mesh, schema >= 4 ? ["id", "vertices", "indices", "assetSha256", "sourceSymbol", "fixedTopologyMotion"] : ["id", "vertices", "indices", "assetSha256", "sourceSymbol"]);
-                var vertices = FloatArray(mesh, "vertices", 24, budget is null?65536*8:(int)Math.Min(budget.InputBytes/4,int.MaxValue)); if (vertices.Length % 8 != 0) throw new RenderContractException("MESH_SHAPE");
+                var vertices = FloatArray(mesh, "vertices", 24, budget is null?65536*8:(int)Math.Min(budget.InputBytes/4,int.MaxValue));
+                if (vertices.Length % 8 != 0)
+                    throw new RenderContractException("MESH_SHAPE",
+                        $"Scene document mesh id={mesh.GetProperty("id").GetRawText()}: vertex values={vertices.Length}; the count must be a multiple of 8. Supply position (3), normal (3) and UV (2) per vertex.");
                 var vertexArray = new ForwardVertex[vertices.Length / 8];
                 for (int i = 0; i < vertexArray.Length; i++) { int n = i * 8; vertexArray[i] = new(new(vertices[n], vertices[n + 1], vertices[n + 2]), new(vertices[n + 3], vertices[n + 4], vertices[n + 5]), new(vertices[n + 6], vertices[n + 7])); }
                 var indices = Array(mesh, "indices", 3, budget is null?196608:(int)Math.Min(budget.InputBytes/4,int.MaxValue)).Select(v => v.GetUInt32()).ToArray();

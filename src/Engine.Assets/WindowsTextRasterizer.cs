@@ -30,7 +30,8 @@ public static unsafe partial class WindowsTextRasterizer
     {
         ArgumentNullException.ThrowIfNull(options); options.Validate();
         if (!float.IsFinite(minimumFontSize) || minimumFontSize < 1 || minimumFontSize > options.FontSize)
-            throw new TextAssetException("TEXT_OPTIONS", $"minimumFontSize={minimumFontSize}; allowed=1..FontSize={options.FontSize}");
+            throw new TextAssetException("TEXT_OPTIONS",
+                $"minimumFontSize={minimumFontSize}; allowed=1..FontSize={options.FontSize}. Pass a finite minimum font size in this range to Fit.");
         if (Measure(text, options).Fits) return options;
         var smallest = options with { FontSize = minimumFontSize };
         var minimum = Measure(text, smallest);
