@@ -346,7 +346,7 @@ public sealed partial class RenderSceneBuilder
     }
     private void Capacity(int count, int maximum)
     {
-        if (deviceBudget is null && count >= maximum) throw new RenderContractException("SCENE_BUILDER_CAPACITY", $"Current registrations={count}; compatibility limit={maximum}; the new registration was not added. Candidate: reuse one registered mesh and material with AddInstance for each object, or remove unused registrations. For distinct resources, explicitly construct RenderSceneBuilder(new RenderBudgetPolicy(...)) and a compatible DeviceBudget pipeline; verify actual device and input budgets. See docs/api-authoring.md.");
+        if (deviceBudget is null && count >= maximum) throw new RenderContractException("SCENE_BUILDER_CAPACITY", $"Current registrations={count}; compatibility limit={maximum}; the new registration was not added. Candidate: reuse one registered mesh and material with AddInstance for each object, or remove unused registrations. For distinct resources, explicitly construct RenderSceneBuilder(new RenderBudgetPolicy(...)) and a compatible DeviceBudget pipeline; verify actual device and input budgets. See docs/api-authoring.md. " + RenderBudgetPipelineDiagnostics.SkeletonDeclaration);
         ValidateRegistrationBudget(256);
     }
     private void ValidateRegistrationBudget(long extra)

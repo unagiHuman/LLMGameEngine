@@ -82,7 +82,7 @@ public sealed class UiCanvas
     }
     internal static void ValidateCapacityCore(long quadCount, long textureCount, string source = "UI canvas", string? imageSha256 = null)
     {
-        const string remedy = "Pass the renderer's RenderBudgetPolicy to new UiCanvas(width, height, policy) to replace the fixed 512/32 limits with budget validation; reuse identical text textures instead of recreating them.";
+        const string remedy = "Pass the renderer's RenderBudgetPolicy to new UiCanvas(width, height, policy) to replace the fixed 512/32 limits with budget validation; reuse identical text textures instead of recreating them. " + RenderBudgetPipelineDiagnostics.SkeletonDeclaration;
         if (quadCount <= MaximumQuads && textureCount <= MaximumTextures) return;
         string element = imageSha256 is null ? source : $"{source} (image SHA-256={imageSha256})";
         if (quadCount > MaximumQuads)

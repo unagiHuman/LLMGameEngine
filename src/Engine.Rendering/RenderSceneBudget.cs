@@ -25,7 +25,7 @@ public static class RenderSceneBudget
                 $"{MeshLabel(source, meshId)}: vertices={vertices}, indices={indices}; each needs at least 3. Supply at least one indexed triangle.");
         if (!hasDeviceBudget && (vertices > 65_536 || indices > 196_608))
             throw new RenderContractException("MESH_SHAPE",
-                $"{MeshLabel(source, meshId)}: vertices={vertices} (maximum 65,536), indices={indices} (maximum 196,608) without a device budget. Split the mesh to stay within both limits.");
+                $"{MeshLabel(source, meshId)}: vertices={vertices} (maximum 65,536), indices={indices} (maximum 196,608) without a device budget. Split the mesh to stay within both limits, or use a scene RenderBudgetPolicy and a compatible DeviceBudget pipeline. {RenderBudgetPipelineDiagnostics.SkeletonDeclaration}");
         if (indices % 3 != 0)
             throw new RenderContractException("MESH_SHAPE",
                 $"{MeshLabel(source, meshId)}: indices={indices}; the count must be a multiple of 3. Supply three indices for each triangle.");

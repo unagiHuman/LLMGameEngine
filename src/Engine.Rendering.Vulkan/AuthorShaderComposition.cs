@@ -38,8 +38,17 @@ public sealed partial class AuthorShaderComposition
     /// <summary>Build the standard Forward and post composition from already cooked shaders.</summary>
     public static ColorPipelinePlan BuildPlan(PostShaderPackage post,
         IReadOnlyDictionary<string, RenderDataTextureSource>? dataTextures, Action<ColorPipelineBuilder>? configureTargets)
+        => BuildPlan(post, dataTextures, configureTargets, null);
+
+    /// <summary>Build the standard composition; a non-null <paramref name="deviceBudget"/> selects the DeviceBudget
+    /// pipeline profile before any declaration, so the renderer validates budgeted scenes and UI against it.</summary>
+    public static ColorPipelinePlan BuildPlan(PostShaderPackage post,
+        IReadOnlyDictionary<string, RenderDataTextureSource>? dataTextures, Action<ColorPipelineBuilder>? configureTargets,
+        RenderBudgetPolicy? deviceBudget)
     {
-        var target = new RenderTargetCompositionBuilder(); target.Forward("geometry", "scene", "main");
+        var target = new RenderTargetCompositionBuilder();
+        if (deviceBudget is not null) target.Colors.UseDeviceBudget(deviceBudget);
+        target.Forward("geometry", "scene", "main");
         configureTargets?.Invoke(target.Colors);
         bool usesTime=post.Program.Parameters.Any(p=>p.Kind=="uniform"&&p.Name=="glslTime"&&p.Type==ShaderValueType.Float);
         bool usesResolution=post.Program.Parameters.Any(p=>p.Kind=="uniform"&&p.Name=="glslResolution"&&p.Type==ShaderValueType.Float2);

@@ -20,7 +20,7 @@ public sealed unsafe partial class ForwardRenderer
             if(_meshes.Keys.Concat(scene.Meshes.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128||_materials.Keys.Concat(scene.Materials.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128)throw new RenderContractException("GPU_CACHE_CAPACITY");
             return;
         }
-        var policy=ActiveDeviceBudget??throw new RenderContractException("SCENE_DEVICE_BUDGET_PIPELINE_REQUIRED");
+        var policy=ActiveDeviceBudget??throw RenderBudgetPipelineDiagnostics.PipelineRequired("SCENE_DEVICE_BUDGET_PIPELINE_REQUIRED",RenderBudgetPipelineDiagnostics.DescribeScene(scene));
         policy.ValidateInput(RenderSceneBudget.InputBytes(scene));
         // 失敗候補がcacheやHistoryを変更する前に、保持中のpayloadと候補を保守的に検査する。
         long retained=checked(_meshes.Values.Sum(m=>(long)m.VertexBytes.Length+m.IndexBytes.Length)+_materials.Values.Sum(m=>(long)m.LogicalBytes));
@@ -45,7 +45,7 @@ public sealed unsafe partial class ForwardRenderer
         if(bytes<=_instanceBytes.Length)return;
         if (scene.DeviceBudget is null || ActiveDeviceBudget is null)
             throw new RenderContractException("SCENE_BOUNDS",
-                $"Scene instance upload: instances={count}, buffer capacity={_instanceBytes.Length / 160}. Reduce the instance count or supply both a scene RenderBudgetPolicy and a compatible DeviceBudget pipeline.");
+                $"Scene instance upload: instances={count}, buffer capacity={_instanceBytes.Length / 160}. Reduce the instance count or supply both a scene RenderBudgetPolicy and a compatible DeviceBudget pipeline. {RenderBudgetPipelineDiagnostics.SkeletonDeclaration}");
         var candidate=Buffer((ulong)bytes,BufferUsageFlags.VertexBufferBit);
         try{var staging=new byte[bytes];BudgetHostStagingDelta(bytes-_instanceBytes.Length);var old=_instances;_instances=candidate;_instanceBytes=staging;Free(old);}
         catch{Free(candidate);throw;}
@@ -55,7 +55,7 @@ public sealed unsafe partial class ForwardRenderer
         int bytes=checked(count*6*24);if(bytes<=_uiBytes.Length)return;
         if (ActiveDeviceBudget is null)
             throw new RenderContractException("FRAME_PROFILE",
-                $"Forward color UI quads={count}, buffer capacity={_uiBytes.Length / (6 * 24)}. Reduce the quad count or use a compatible DeviceBudget pipeline.");
+                $"Forward color UI quads={count}, buffer capacity={_uiBytes.Length / (6 * 24)}. Reduce the quad count or use a compatible DeviceBudget pipeline. {RenderBudgetPipelineDiagnostics.SkeletonDeclaration}");
         var candidate=Buffer((ulong)bytes,BufferUsageFlags.VertexBufferBit);
         try{var staging=new byte[bytes];BudgetHostStagingDelta(bytes-_uiBytes.Length);var old=_ui;_ui=candidate;_uiBytes=staging;Free(old);}
         catch{Free(candidate);throw;}

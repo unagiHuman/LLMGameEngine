@@ -127,7 +127,7 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
     internal static RenderContractException SceneBoundsError(ForwardMesh[]? meshes, ForwardMaterial[]? materials, ForwardInstance[]? instances, RenderBudgetPolicy? policy) =>
         new("SCENE_BOUNDS", $"Scene meshes={meshes?.Length.ToString() ?? "null"}, materials={materials?.Length.ToString() ?? "null"}, instances={instances?.Length.ToString() ?? "null"}. "
             + (policy is null
-                ? "Allowed without a device budget: meshes 1..128, materials 1..128, instances 1..4096. Keep each count in range or use a scene RenderBudgetPolicy and compatible DeviceBudget pipeline."
+                ? "Allowed without a device budget: meshes 1..128, materials 1..128, instances 1..4096. Keep each count in range or use a scene RenderBudgetPolicy and compatible DeviceBudget pipeline. " + RenderBudgetPipelineDiagnostics.SkeletonDeclaration
                 : "Supply at least one mesh, material and instance within the scene budget."));
 
     internal static RenderContractException InstanceBoundsError(int? count, RenderBudgetPolicy? policy) =>

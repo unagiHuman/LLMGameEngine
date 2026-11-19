@@ -189,7 +189,7 @@ public sealed unsafe partial class ForwardRenderer
                     ? "scene budget"
                     : sceneBudget is not null && pipelineBudget is not null ? "pipeline budget" : "fixed 64 MiB limit";
                 throw new RenderContractException("MATERIAL_PROGRAM_TEXTURE_BUDGET",
-                    $"Material '{material.Id}': total texture bytes={textureBytes}, limit bytes={limitBytes} ({limitSource}). Reduce texture bytes or use a scene RenderBudgetPolicy and a compatible DeviceBudget pipeline with enough input budget.");
+                    $"Material '{material.Id}': total texture bytes={textureBytes}, limit bytes={limitBytes} ({limitSource}). Reduce texture bytes or use a scene RenderBudgetPolicy and a compatible DeviceBudget pipeline with enough input budget. {RenderBudgetPipelineDiagnostics.SkeletonDeclaration}");
             }
         }
         if(_materialProgramLibrary is not null)foreach(var material in scene.Materials)

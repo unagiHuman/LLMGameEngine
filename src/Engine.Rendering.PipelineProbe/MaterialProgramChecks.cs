@@ -217,7 +217,7 @@ internal static partial class Program
                 }
                 catch (RenderContractException e) when (e.Code == code)
                 {
-                    Check($"program-standard-budget-accepts-{count}", renderer.Resources() == held,
+                    Check($"program-standard-budget-accepts-{count}", renderer.Resources() == held && e.Message.Contains(RenderBudgetPipelineDiagnostics.SkeletonDeclaration, StringComparison.Ordinal),
                         $"total texture bytes={(long)count * texture.LogicalBytes}; reached {e.Message}");
                 }
             }
@@ -259,7 +259,7 @@ internal static partial class Program
         try { action(); }
         catch (RenderContractException e) when (e.Code == "MATERIAL_PROGRAM_TEXTURE_BUDGET")
         {
-            Check(name, e.Message == $"MATERIAL_PROGRAM_TEXTURE_BUDGET: Material '{materialId}': total texture bytes={total}, limit bytes={limit} ({source}). Reduce texture bytes or use a scene RenderBudgetPolicy and a compatible DeviceBudget pipeline with enough input budget.",
+            Check(name, e.Message == $"MATERIAL_PROGRAM_TEXTURE_BUDGET: Material '{materialId}': total texture bytes={total}, limit bytes={limit} ({source}). Reduce texture bytes or use a scene RenderBudgetPolicy and a compatible DeviceBudget pipeline with enough input budget. {RenderBudgetPipelineDiagnostics.SkeletonDeclaration}",
                 e.Message);
             return;
         }
