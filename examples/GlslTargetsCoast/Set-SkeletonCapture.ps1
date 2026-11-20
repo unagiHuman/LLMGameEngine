@@ -16,40 +16,37 @@ function Replace-Once([string]$text,[string]$before,[string]$after){
     return $text.Replace($before,$after)
 }
 $program=Replace-Once $program 'long devFixedTick = -1;' "long previousSkyExecutions = 0;`nlong devFixedTick = -1;"
-$program=Replace-Once $program '        frame = game.ApplyAuthorFrame(renderer, frame);' @'
-    bool coastCapture = releaseCaptureView is not null &&
-        game.Tick is CoastScene.FirstImage or CoastScene.SecondImage or CoastScene.LastImage;
-    frame = game.ApplyAuthorFrame(renderer, frame);
+# The skeleton's --capture-view steps one tick per presented frame after each frame that is not captured.
+$program=Replace-Once $program '        bool releaseCaptureNow = releaseCaptureView is not null && game.Tick >= releaseCaptureTicks;' @'
+        bool releaseCaptureNow = releaseCaptureView is not null &&
+            game.Tick is CoastScene.FirstImage or CoastScene.SecondImage or CoastScene.LastImage;
 '@
-$program=Replace-Once $program '        else synchronous!.Present(frame, captureDiagnostic: releaseCaptureView is not null);' '        else synchronous!.Present(frame, captureDiagnostic: coastCapture);'
-$program=Replace-Once $program "        if (releaseCaptureView is not null)`n        {`n            var capture" @'
-    if (releaseCaptureView is not null)
-    {
-        var sky = renderer!.InspectComputeReuse().Single(value => value.PassId == "user-sky");
-        long runs = sky.Executions - previousSkyExecutions;
-        if (runs != (game.Tick is 0 or CoastScene.SunChange ? 1 : 0))
-            throw new InvalidOperationException($"Unexpected sky bake at {game.Tick}: {runs}");
-        previousSkyExecutions = sky.Executions;
-        var history = renderer.InspectColorHistory().Single();
-        if (history.Frames != game.Tick + 1)
-            throw new InvalidOperationException($"Foam history discontinuity at {game.Tick}: {history.Frames}");
-        if (game.Tick is 0 or 1 or CoastScene.FirstImage or CoastScene.SecondImage or CoastScene.WaveChange or
-            CoastScene.SunChange - 1 or CoastScene.SunChange or CoastScene.SunChange + 1 or CoastScene.LastImage)
-            Console.WriteLine($"COAST_FRAME tick={game.Tick} skyRuns={runs} total={sky.Executions} history={history.Frames}");
-    }
-    if (coastCapture)
-    {
-        var capture
+$program=Replace-Once $program "        if (releaseCaptureNow)`n        {`n            var capture" @'
+        if (releaseCaptureView is not null)
+        {
+            var sky = renderer!.InspectComputeReuse().Single(value => value.PassId == "user-sky");
+            long runs = sky.Executions - previousSkyExecutions;
+            if (runs != (game.Tick is 0 or CoastScene.SunChange ? 1 : 0))
+                throw new InvalidOperationException($"Unexpected sky bake at {game.Tick}: {runs}");
+            previousSkyExecutions = sky.Executions;
+            var history = renderer.InspectColorHistory().Single();
+            if (history.Frames != game.Tick + 1)
+                throw new InvalidOperationException($"Foam history discontinuity at {game.Tick}: {history.Frames}");
+            if (game.Tick is 0 or 1 or CoastScene.FirstImage or CoastScene.SecondImage or CoastScene.WaveChange or
+                CoastScene.SunChange - 1 or CoastScene.SunChange or CoastScene.SunChange + 1 or CoastScene.LastImage)
+                Console.WriteLine($"COAST_FRAME tick={game.Tick} skyRuns={runs} total={sky.Executions} history={history.Frames}");
+        }
+        if (releaseCaptureNow)
+        {
+            var capture
 '@
 $program=Replace-Once $program 'new FileStream(releaseCapturePath!, FileMode.CreateNew, FileAccess.Write, FileShare.None)' 'new FileStream(Path.Combine(output, $"frame-{game.Tick:D3}.ppm"), FileMode.CreateNew, FileAccess.Write, FileShare.None)'
-$program=Replace-Once $program "            window.Close();`n        }`n#if SKELETON_DEV`n        if (developmentShaders" @'
-    }
-    if (releaseCaptureView is not null)
-    {
-        if (game.Tick == CoastScene.LastImage) window.Close();
-        else game.Step(default);
-    }
-#if SKELETON_DEV
-    if (developmentShaders
+$program=Replace-Once $program "            window.Close();`n        }`n        else if (releaseCaptureView is not null) game.Step(default);" @'
+        }
+        if (releaseCaptureView is not null)
+        {
+            if (game.Tick == CoastScene.LastImage) window.Close();
+            else game.Step(default);
+        }
 '@
 [IO.File]::WriteAllText($path,$program)
