@@ -162,13 +162,13 @@ if (args.Length is 1 or 2 && args[0] == "--first-frame")
     bool firstFrameGpu = args.Length == 2 && args[1] == "--gpu";
     if (args.Length == 2 && !firstFrameGpu) throw new ArgumentException("GAME_FIRST_FRAME_ARGUMENT: --first-frame [--gpu]");
     using var first = GameShell.Create();
-    try { LoadAuthorShaders(first); first.CheckFirstFrame(1280, 720, firstFrameGpu); }
-    catch (Exception error) when (error is RenderContractException or TextAssetException)
+    string firstFrameResult;
+    try { LoadAuthorShaders(first); firstFrameResult = first.CheckFirstFrame(1280, 720, firstFrameGpu); }
+    catch (Exception error) when (error is Engine.Rendering.RenderContractException or Engine.Assets.TextAssetException)
     {
         Console.Error.WriteLine("GAME_FIRST_FRAME_REJECTED " + error.Message); Environment.ExitCode = 1; return;
     }
-    Console.WriteLine(firstFrameGpu ? "First frame (CPU and GPU renderer checks): PASS"
-        : "First frame (CPU checks): PASS; GPU renderer checks not run");
+    Console.WriteLine(firstFrameResult);
     return;
 }
 if (args.Length == 2 && args[0] == "--capture")

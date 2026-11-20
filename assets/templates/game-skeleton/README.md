@@ -34,7 +34,7 @@ public sealed class PostModule : ISkeletonShaderTargets, ISkeletonRenderBudget
 }
 ```
 
-`check-game.ps1` builds the product and runs its first presented frame through the renderer's checks before distribution. Without `-Gpu`, only the CPU checks run and the GPU part is reported as `FirstFrameGpu SKIPPED`.
+`check-game.ps1` builds the product and runs its first presented frame through the renderer's checks before distribution. Without `-Gpu`, only the CPU checks run and the GPU part is reported as `FirstFrameGpu SKIPPED`. With `-Gpu` and author shaders, the GPU part draws the scene at 512×288 without the UI overlay (the offscreen pipeline limit) and reports `FirstFrameGpuUi SKIPPED`.
 For multiple material shaders, implement `ISkeletonMaterialPrograms` from `Engine.Rendering.Live` in `AuthorShaders/MaterialModule.cs.txt`. Implement `BuildMaterialPrograms()` in that file and return one `SkeletonMaterialProgram` per program. Build its fragment with `CompileMaterial` or `CompileTranslucentMaterial`, and supply a `CompileVertex` result when it needs a vertex program. The module uses `BuildMaterialPrograms` alone.
 
 ```csharp

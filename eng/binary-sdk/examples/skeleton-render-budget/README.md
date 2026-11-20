@@ -26,4 +26,4 @@ Without the declaration, the same `GameRules` is rejected with `MESH_SHAPE`. A s
 
 The renderer checks the policy against the actual device. Use `find-api -Code <code>` for any rejection.
 
-`check-game.ps1` builds the product and runs `--first-frame`. That renders the first presented frame (tick 0, 1280×720, with the HUD) through the CPU checks the renderer applies before GPU work. With `-Gpu`, the same frame also goes through an offscreen renderer of that size.
+`check-game.ps1` builds the product and runs `--first-frame`. That renders the first presented frame (tick 0, 1280×720, with the HUD) through the CPU checks the renderer applies before GPU work. With `-Gpu`, the same frame also goes through an offscreen renderer. A skeleton without author shaders draws it at 1280×720 with the HUD. An author pipeline allows at most 512 pixels per axis offscreen, so it draws the scene at 512×288 without the UI overlay; check-game reports that as `FirstFrameGpuUi SKIPPED`.
