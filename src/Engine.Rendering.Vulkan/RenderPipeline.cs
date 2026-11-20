@@ -307,6 +307,17 @@ public sealed unsafe partial class ForwardRenderer
         if(_legacyCpuPreparation)return ProfiledDrawSharedGpuFrame(scene.ToForwardFrameInput(),sequence,profileStart:profileStart);
         var prepared=scene.CopyForRendering(_cpuJobs is null?null:_cpuJobs.CopyFrames);return ProfiledDrawSharedGpuFrame(prepared.Input,sequence,prepared,profileStart);
     }
+    /// <summary>Draw a validated immutable authoring frame on a renderer without a target declaration (the default
+    /// Forward renderer). A renderer whose pipeline declares a scene binding requires the sceneId overload.</summary>
+    public SharedGpuFrame DrawSharedGpuFrame(RenderSceneFrame scene,long sequence)
+    {
+        Own();if(!_gpuPresentation)throw new RenderContractException("GPU_PRESENT_RENDERER_REQUIRED");ArgumentNullException.ThrowIfNull(scene);
+        if(_pipelinePaths?.ColorPipeline?.Composition is not null)throw new RenderContractException("TARGET_SCENE_ID_REQUIRED",
+            "This renderer's pipeline declares a scene binding. Present the frame with the scene id of that declaration.");
+        long? profileStart=_gpuProfileEnabled?Stopwatch.GetTimestamp():null;
+        if(_legacyCpuPreparation)return ProfiledDrawSharedGpuFrame(scene.ToForwardFrameInput(),sequence,profileStart:profileStart);
+        var prepared=scene.CopyForRendering(_cpuJobs is null?null:_cpuJobs.CopyFrames);return ProfiledDrawSharedGpuFrame(prepared.Input,sequence,prepared,profileStart);
+    }
     private PipelineFrameCapture CapturePipelineCore(ForwardFrameInput input,bool diagnostics,bool gpuOnly=false)
         =>ExecutePipelineCore(input,diagnostics,gpuOnly,true)!;
     private PipelineFrameCapture? ExecutePipelineCore(ForwardFrameInput input,bool diagnostics,bool gpuOnly,bool buildMetadata,SharedGpuPublication? publication=null,RenderSceneFrame.RenderInput? preparedFrame=null)

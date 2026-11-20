@@ -55,6 +55,15 @@ public sealed class ForwardWindowPresenter : IDisposable
         var release = presenter.Present(publication, captureDiagnostic);
         renderer.AcknowledgeSharedGpuRelease(release); return presenter.Observation();
     }
+    /// <summary>Present a validated authoring frame on a renderer without a target declaration. Its completed
+    /// mesh and vertex validation is reused through the renderer's private copy.</summary>
+    public SharedGpuPresentObservation Present(RenderSceneFrame frame, bool captureDiagnostic = false)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        var publication = renderer.DrawSharedGpuFrame(frame, ++sequence);
+        var release = presenter.Present(publication, captureDiagnostic);
+        renderer.AcknowledgeSharedGpuRelease(release); return presenter.Observation();
+    }
     public SharedGpuPresentObservation Present(ForwardFrameInput frame, bool captureDiagnostic = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this);

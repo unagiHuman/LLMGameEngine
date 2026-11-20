@@ -141,9 +141,13 @@ public sealed partial class AuthorShaderComposition
     }
 
     private ForwardFrameInput BindNamedMaterials(ForwardFrameInput frame)
+        => BindNamedMaterials(frame.Scene.Materials) is { } bound ? frame with { Scene = frame.Scene with { Materials = bound } } : frame;
+    private RenderSceneFrame BindNamedMaterials(RenderSceneFrame frame)
+        => BindNamedMaterials(frame.PrivateMaterials) is { } bound ? frame.WithMaterials(bound) : frame;
+    // Returns a new array when any material is bound, or null when the frame's materials are unchanged.
+    private ForwardMaterial[]? BindNamedMaterials(ForwardMaterial[] source)
     {
         ForwardMaterial[]? bound = null;
-        var source = frame.Scene.Materials;
         for (int i = 0; i < source.Length; i++)
         {
             var material = source[i];
@@ -161,7 +165,7 @@ public sealed partial class AuthorShaderComposition
             bound ??= source.ToArray();
             bound[i] = material with { Blend = blend, AuthorOrderedPremultiplied = state.Translucent, ProgramBinding = state.Binding };
         }
-        return bound is null ? frame : frame with { Scene = frame.Scene with { Materials = bound } };
+        return bound;
 
         static RenderContractException AssignmentConflict(ForwardMaterial material, string? program)
             => new("AUTHOR_MATERIAL_SCENE_BINDING",

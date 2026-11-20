@@ -184,6 +184,16 @@ public sealed partial class AuthorShaderComposition
         return namedMaterials.Count == 0 ? frame : BindNamedMaterials(frame);
     }
 
+    /// <summary>Bind the composition's accepted values to a validated authoring frame. Meshes, instances and their
+    /// validation receipts are kept; only named Material Programs replace the frame's materials.</summary>
+    public RenderSceneFrame BindFrame(ForwardRenderer renderer, long tick, RenderSceneFrame frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        UpdateFrame(renderer, tick);
+        if (materialBinding is not null) renderer.SetSkeletonMaterialBinding(materialBinding, materialBlend);
+        return namedMaterials.Count == 0 ? frame : BindNamedMaterials(frame);
+    }
+
     private static bool EqualUniformBits(ReadOnlySpan<float> left, ReadOnlySpan<float> right)
         => System.Runtime.InteropServices.MemoryMarshal.AsBytes(left).SequenceEqual(System.Runtime.InteropServices.MemoryMarshal.AsBytes(right));
 }
