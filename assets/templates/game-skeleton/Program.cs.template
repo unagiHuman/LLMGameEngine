@@ -176,10 +176,22 @@ if (args.Length == 2 && args[0] == "--capture")
     using var captured = GameShell.Create(); LoadAuthorShaders(captured); captured.CapturePpm(args[1]); Console.WriteLine("Offscreen GPU capture: PASS"); return;
 }
 // Capture the same fixed-tick presentation and camera selection as a development session.
+// --capture-view <view> <new.ppm> <shaders> <output> captures tick 0. With --capture-seconds <s> after the image path,
+// the host steps one 1/64 s tick with empty input per presented frame, draws every frame (History and ping-pong
+// passes advance) and reads the window back only on the frame at round(s*64) ticks. Options such as --present follow.
 string? releaseCaptureView = null, releaseCapturePath = null;
+long releaseCaptureTicks = 0;
 if (args.Length == 5 && args[0] == "--capture-view")
 {
     releaseCaptureView = args[1]; releaseCapturePath = Path.GetFullPath(args[2]); args = [args[3], args[4]];
+}
+else if (args.Length >= 7 && args[0] == "--capture-view" && args[3] == "--capture-seconds")
+{
+    if (!double.TryParse(args[4], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double captureSeconds)
+        || !double.IsFinite(captureSeconds) || captureSeconds is < 0 or > 600)
+        throw new ArgumentException("SKELETON_CAPTURE_SECONDS: --capture-seconds takes 0 to 600 seconds of game time (64 ticks per second).");
+    releaseCaptureTicks = (long)Math.Round(captureSeconds * 64);
+    releaseCaptureView = args[1]; releaseCapturePath = Path.GetFullPath(args[2]); args = args[5..];
 }
 // Release statistics are opt-in and keep the ordinary window/capture paths unchanged.
 double releaseSeconds = 0;
@@ -751,6 +763,8 @@ while (window.IsOpen)
         // The validated scene frame goes to the renderer as is, so unchanged meshes keep their validation.
         var scene = game.SceneFrame(window.Width,window.Height);
 #endif
+        // Only the captured frame pays for the window read-back; earlier capture frames present normally.
+        bool releaseCaptureNow = releaseCaptureView is not null && game.Tick >= releaseCaptureTicks;
 #if SKELETON_DEV
         long candidatePresentTicks = 0;
         try
@@ -760,18 +774,18 @@ while (window.IsOpen)
         {
             if (!threaded.TrySubmit(frame)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
         }
-        else synchronous!.Present(frame, captureDiagnostic: releaseCaptureView is not null);
+        else synchronous!.Present(frame, captureDiagnostic: releaseCaptureNow);
 #else
         scene = game.ApplyAuthorScene(renderer, scene);
         if (threaded is not null)
         {
             if (!threaded.TrySubmit(scene, AuthorShaderComposition.SceneId)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
         }
-        else if (game.HasAuthorShaders) synchronous!.Present(scene, AuthorShaderComposition.SceneId, captureDiagnostic: releaseCaptureView is not null);
-        else synchronous!.Present(scene, captureDiagnostic: releaseCaptureView is not null);
+        else if (game.HasAuthorShaders) synchronous!.Present(scene, AuthorShaderComposition.SceneId, captureDiagnostic: releaseCaptureNow);
+        else synchronous!.Present(scene, captureDiagnostic: releaseCaptureNow);
 #endif
         if (renderer is not null) game.ValidateAuthorFrame(renderer);
-        if (releaseCaptureView is not null)
+        if (releaseCaptureNow)
         {
             var capture = synchronous!.DiagnosticObservation(); var pixels = synchronous.CaptureDiagnosticRgba();
             using var image = new FileStream(releaseCapturePath!, FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -779,6 +793,7 @@ while (window.IsOpen)
             for (int i = 0; i < pixels.Length; i += 4) image.Write(pixels.AsSpan(i, 3));
             window.Close();
         }
+        else if (releaseCaptureView is not null) game.Step(default);
 #if SKELETON_DEV
         if (developmentShaders is not null && renderer is not null) developmentShaders.ValidateInitial(renderer);
         if (developmentShaderPending && renderer is not null && game.DevelopmentLastScene is { } shaderScene)

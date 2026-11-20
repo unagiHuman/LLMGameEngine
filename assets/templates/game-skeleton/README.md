@@ -36,6 +36,8 @@ public sealed class PostModule : ISkeletonShaderTargets, ISkeletonRenderBudget
 }
 ```
 
+To capture the window after game time has passed, run the product with `--capture-view <view> <new.ppm> --capture-seconds <s> <shaders> <new-output>`. From tick 0 the host steps exactly one 1/64 s tick with empty input per presented frame, draws every frame so History and ping-pong passes advance, and reads the window back only on the frame at round(s × 64) ticks (0–600 seconds), writes the PPM and exits. Describe sees `<view>` as `SceneDraw.CaptureView`; the same seconds and view give the same tick sequence. Options such as `--present immediate` may follow to step faster than the display. Without `--capture-seconds` the image is tick 0. Do not request `captureDiagnostic` on every frame in your own capture code: reading the window back stalls presentation and can make each frame several times slower.
+
 `check-game.ps1` builds the product and runs its first presented frame through the renderer's checks before distribution. Without `-Gpu`, only the CPU checks run and the GPU part is reported as `FirstFrameGpu SKIPPED`. With `-Gpu` and author shaders, the GPU part draws the scene at 512×288 without the UI overlay (the offscreen pipeline limit) and reports `FirstFrameGpuUi SKIPPED`.
 For multiple material shaders, implement `ISkeletonMaterialPrograms` from `Engine.Rendering.Live` in `AuthorShaders/MaterialModule.cs.txt`. Implement `BuildMaterialPrograms()` in that file and return one `SkeletonMaterialProgram` per program. Build its fragment with `CompileMaterial` or `CompileTranslucentMaterial`, and supply a `CompileVertex` result when it needs a vertex program. The module uses `BuildMaterialPrograms` alone.
 
