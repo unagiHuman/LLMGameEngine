@@ -234,6 +234,13 @@ public sealed class GameShell : IDisposable
         return authorComposition.BindFrame(owner, Tick, frame);
     }
 
+    public RenderSceneFrame ApplyAuthorScene(ForwardRenderer? owner, RenderSceneFrame frame)
+    {
+        if (owner is null || authorComposition is null) return frame;
+        authorComposition.ApplyPendingFrameValues(owner);
+        return authorComposition.BindFrame(owner, Tick, frame);
+    }
+
     private void ReportShaderRejection(RenderContractException error)
     {
 #if SKELETON_DEV
@@ -309,42 +316,65 @@ public sealed class GameShell : IDisposable
         { MaterialPackage = MaterialShaderPackage.Load(S("material-default/package.json")), OverlayShaders = new(S("ui-overlay.vert.spv"), S("ui-overlay.frag.spv")) };
     }
     public ForwardFrameInput Frame(int width = 1280, int height = 720)
+        => BuildFrame(width, height, this).ToForwardFrameInput();
+    // The presented frame keeps the builder's validation receipts; the renderer reuses them for unchanged meshes.
+    public RenderSceneFrame SceneFrame(int width = 1280, int height = 720)
         => BuildFrame(width, height, this);
 #if SKELETON_DEV
     public ForwardFrameInput DevelopmentFrame(GameShell shaderOwner, int width, int height)
-        => BuildFrame(width, height, shaderOwner);
+        => BuildFrame(width, height, shaderOwner).ToForwardFrameInput();
 #endif
-    private ForwardFrameInput BuildFrame(int width, int height, GameShell shaderOwner)
+    // One builder is kept across frames. Every frame Rules.Describe declares the whole scene again through
+    // RenderSceneBuilder.Declare: identical meshes (byte-compared), materials and instances keep their validation,
+    // changed ones are validated again, and elements no longer declared are removed. A new builder is made when the
+    // budget, the author composition, the rules owner or the physics scene changes.
+    private RenderSceneBuilder? sceneBuilder;
+    private RenderBudgetPolicy? sceneBudget;
+    private AuthorShaderComposition? sceneComposition;
+    private object? sceneRules;
+    private PrimitiveScene? scenePhysics;
+    private PrimitiveRenderBinding? physicsBinding;
+    private RenderSceneBuilder SceneBuilder(GameShell shaderOwner)
     {
-        var draw = new SceneDraw(width, height, shaderOwner.RenderBudget) { CaptureView = ReleaseCaptureView };
+        var budget = shaderOwner.RenderBudget;
+        if (sceneBuilder is not null && Equals(sceneBudget, budget) && ReferenceEquals(sceneComposition, shaderOwner.authorComposition)
+            && ReferenceEquals(sceneRules, Rules) && ReferenceEquals(scenePhysics, Rules.Physics))
+            return sceneBuilder;
+        sceneBuilder = budget is null ? new() : new(budget); physicsBinding = null;
+        sceneBudget = budget; sceneComposition = shaderOwner.authorComposition; sceneRules = Rules; scenePhysics = Rules.Physics;
+        return sceneBuilder;
+    }
+    private RenderSceneFrame BuildFrame(int width, int height, GameShell shaderOwner)
+    {
+        var builder = SceneBuilder(shaderOwner);
+        var draw = new SceneDraw(width, height, shaderOwner.RenderBudget, builder) { CaptureView = ReleaseCaptureView };
 #if SKELETON_DEV
         draw.CaptureView = DevelopmentCaptureView;
 #endif
         shaderOwner.authorComposition?.BeginFrameValues();
         draw.ShaderComposition = shaderOwner.authorComposition;
         draw.ShaderRejection = shaderOwner.shaderRejection;
-        try { Rules.Describe(draw); }
-        finally { draw.ShaderComposition = null; draw.ShaderRejection = null; }
-        using var physics = Rules.Physics?.Bind(draw.Builder, "physics", 2048);
-        physics?.Synchronize(); draw.Builder.AddCamera("main", draw.Camera);
+        try { builder.Declare(candidate => { draw.Builder = candidate; Rules.Describe(draw); candidate.AddCamera("main", draw.Camera); }); }
+        finally { draw.Builder = builder; draw.ShaderComposition = null; draw.ShaderRejection = null; }
+        if (Rules.Physics is { } physicsScene) { physicsBinding ??= physicsScene.Bind(builder, "physics", 2048); physicsBinding.Synchronize(); }
         string state = Inspect(), hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(state)));
         // Simulation state changes every tick. History uses the accepted render declaration's identity.
         string renderIdentity = shaderOwner.authorRenderIdentity ?? hash;
         var binding = new ForwardBinding("skeleton", renderIdentity, state, hash, renderIdentity, checked((int)Tick), 1, 1);
         bool authorOrder = shaderOwner.authorComposition?.RequiresAuthorInstanceOrder == true;
-        var frame = BuildScene(draw.Builder, binding, authorOrder);
+        var frame = BuildScene(builder, binding, authorOrder);
 #if SKELETON_DEV
         DevelopmentLastScene = frame;
-        developmentLastBuilder = draw.Builder;
+        developmentLastBuilder = builder;
         developmentLastAuthorOrder = authorOrder;
 #endif
         var lines = new HudLines(); Rules.Hud(lines); string label = lines.ToString();
-        if (label.Length == 0) return frame.ToForwardFrameInput();
+        if (label.Length == 0) return frame;
         int canvasWidth = Math.Min(1000, Math.Max(1, width-32)), canvasHeight = Math.Min(256, Math.Max(1, height-32));
         var advice = WindowsTextRasterizer.FitWithCanvasAdvice(label, new(FontSize: 22, Width: canvasWidth, Height: canvasHeight), 12);
         if (!advice.Fits) throw new TextAssetException(advice);
         var ui = new UiDocument(); ui.AddImage("hud", UiRectTransform.Fixed(16,16,canvasWidth,canvasHeight), text.GetOrCook(label, advice.Options).Texture);
-        return frame.ToForwardFrameInput() with { Overlay = ui.Layout(width,height).Draw(new UiInteraction()) };
+        return frame.WithOverlay(ui.Layout(width,height).Draw(new UiInteraction()));
     }
     private static RenderSceneFrame BuildScene(RenderSceneBuilder builder, ForwardBinding binding, bool authorOrder)
         => authorOrder ? builder.BuildFrameInAuthorOrder(binding, "main", shadowEnabled: false)

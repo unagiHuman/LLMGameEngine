@@ -748,19 +748,28 @@ while (window.IsOpen)
         }
         var frame = candidateFrame ?? game.Frame(window.Width,window.Height);
 #else
-        var frame = game.Frame(window.Width,window.Height);
+        // The validated scene frame goes to the renderer as is, so unchanged meshes keep their validation.
+        var scene = game.SceneFrame(window.Width,window.Height);
 #endif
 #if SKELETON_DEV
         long candidatePresentTicks = 0;
         try
         {
-#endif
         frame = game.ApplyAuthorFrame(renderer, frame);
         if (threaded is not null)
         {
             if (!threaded.TrySubmit(frame)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
         }
         else synchronous!.Present(frame, captureDiagnostic: releaseCaptureView is not null);
+#else
+        scene = game.ApplyAuthorScene(renderer, scene);
+        if (threaded is not null)
+        {
+            if (!threaded.TrySubmit(scene, AuthorShaderComposition.SceneId)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
+        }
+        else if (game.HasAuthorShaders) synchronous!.Present(scene, AuthorShaderComposition.SceneId, captureDiagnostic: releaseCaptureView is not null);
+        else synchronous!.Present(scene, captureDiagnostic: releaseCaptureView is not null);
+#endif
         if (renderer is not null) game.ValidateAuthorFrame(renderer);
         if (releaseCaptureView is not null)
         {

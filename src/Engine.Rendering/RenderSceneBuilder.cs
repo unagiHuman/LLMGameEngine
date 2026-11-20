@@ -507,6 +507,28 @@ public sealed class RenderSceneFrame
         var validated=ForwardFrameValidation.ValidateOwnedWithBounds(next,ReuseVertices,ReuseMesh,ProveBounds);
         return new(next,CameraId,LightId,AuthoringRevision,ChangeImpact,validated,cameraProof,reused,scanned,meshes);
     }
+    /// <summary>Replace only the screen-space UI overlay, for example a HUD drawn with UiDocument. Meshes, instances,
+    /// camera and their completed validation receipts are kept; the renderer checks the overlay exactly as it checks
+    /// <see cref="ForwardFrameInput.Overlay"/>.</summary>
+    public RenderSceneFrame WithOverlay(UiLayer? overlay)
+        => ReferenceEquals(overlay,input.Overlay)?this:Revalidated(input with{Overlay=overlay});
+    // The renderer's author composition binds named Material Programs. Callers must not mutate this array.
+    internal ForwardMaterial[] PrivateMaterials=>input.Scene.Materials;
+    internal RenderSceneFrame WithMaterials(ForwardMaterial[] materials)
+        => Revalidated(input with{Scene=input.Scene with{Materials=materials}});
+    // Same meshes and instances as this frame: the full frame validation runs again, reusing only the exact
+    // private mesh and vertex receipts (as WithCamera does). Without a proof the complete validator runs.
+    private RenderSceneFrame Revalidated(ForwardFrameInput next)
+    {
+        if(cameraProof is null||!cameraProof.Matches(next))return new(next,CameraId,LightId,AuthoringRevision,ChangeImpact);
+        var scene=next.Scene;int reused=0,scanned=0,meshes=0;
+        bool ReuseVertices(ForwardInstance instance){if(cameraProof.ReuseVertices(instance,scene)){reused++;return true;}return false;}
+        bool ProveBounds(ForwardInstance instance,Matrix4x4 clip,Matrix4x4 lightClip,Matrix4x4 normal)
+        {if(cameraProof.ProveVertices(instance,scene,clip,lightClip,normal)){reused++;return true;}scanned++;return false;}
+        bool ReuseMesh(ForwardMesh mesh){if(!cameraProof.ReuseMesh(mesh))return false;meshes++;return true;}
+        var validated=ForwardFrameValidation.ValidateOwnedWithBounds(next,ReuseVertices,ReuseMesh,ProveBounds);
+        return new(next,CameraId,LightId,AuthoringRevision,ChangeImpact,validated,cameraProof,reused,scanned,meshes);
+    }
     private ForwardFrameInput CopyInput(Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null,Func<ForwardMaterial[],ForwardMaterial[]>? copyMaterials=null) => input with
     {
         Scene = input.Scene with

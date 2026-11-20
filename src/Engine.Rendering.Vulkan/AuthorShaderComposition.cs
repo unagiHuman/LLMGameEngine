@@ -5,6 +5,8 @@ namespace Engine.Rendering.Vulkan;
 /// <summary>Shared skeleton composition for cooked author material and post shaders.</summary>
 public sealed partial class AuthorShaderComposition
 {
+    /// <summary>The scene id of the skeleton's Forward binding; present skeleton frames with this id.</summary>
+    public const string SceneId = "scene";
     private readonly string validator;
     private bool validated;
     private readonly bool usesTime, usesResolution;
@@ -48,7 +50,7 @@ public sealed partial class AuthorShaderComposition
     {
         var target = new RenderTargetCompositionBuilder();
         if (deviceBudget is not null) target.Colors.UseDeviceBudget(deviceBudget);
-        target.Forward("geometry", "scene", "main");
+        target.Forward("geometry", SceneId, "main");
         configureTargets?.Invoke(target.Colors);
         bool usesTime=post.Program.Parameters.Any(p=>p.Kind=="uniform"&&p.Name=="glslTime"&&p.Type==ShaderValueType.Float);
         bool usesResolution=post.Program.Parameters.Any(p=>p.Kind=="uniform"&&p.Name=="glslResolution"&&p.Type==ShaderValueType.Float2);
