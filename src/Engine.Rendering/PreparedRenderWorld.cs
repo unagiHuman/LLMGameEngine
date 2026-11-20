@@ -12,6 +12,11 @@ public sealed class PreparedRenderWorld
     public static bool IsVisible(ForwardScene scene,ForwardInstance instance,float margin=0)
         =>IsVisible(scene,instance,margin,0);
     internal static bool IsVisible(ForwardScene scene,ForwardInstance instance,float margin,float displacementBound)
+        =>IsVisible(scene,instance,margin,displacementBound,false);
+    // stopWhenVisible: an instance is visible once no clip plane has all vertices outside it. The
+    // flags only clear, so stopping when all six are clear gives the full scan's result; the
+    // remaining vertices are then not checked for a non-finite clip position (validated frames only).
+    private static bool IsVisible(ForwardScene scene,ForwardInstance instance,float margin,float displacementBound,bool stopWhenVisible)
     {
         if(!float.IsFinite(margin)||margin<0)throw new RenderContractException("EXTRACTION_MARGIN");
         Matrix4x4 transform=instance.World*scene.Camera.ViewProjection;
@@ -27,6 +32,7 @@ public sealed class PreparedRenderWorld
             outside[0]&=p.X< -p.W-epsilon;outside[1]&=p.X>p.W+epsilon;
             outside[2]&=p.Y< -p.W-epsilon;outside[3]&=p.Y>p.W+epsilon;
             outside[4]&=p.Z< -epsilon;outside[5]&=p.Z>p.W+epsilon;
+            if(stopWhenVisible&&!outside[0]&&!outside[1]&&!outside[2]&&!outside[3]&&!outside[4]&&!outside[5])return true;
         }
         return !outside.Contains(true);
     }
@@ -55,14 +61,17 @@ public sealed class PreparedRenderWorld
             return true;
         }
     }
-    public void Extract(ForwardScene scene)=>Extract(scene,[]);
-    internal void Extract(ForwardScene scene,ReadOnlySpan<float> displacementBounds)
+    public void Extract(ForwardScene scene)=>Extract(scene,[],false);
+    // The renderer extracts only frames whose clip-space vertices the frame validation has already
+    // proven finite, so its scan can stop at the first vertex set that settles visibility.
+    internal void Extract(ForwardScene scene,ReadOnlySpan<float> displacementBounds)=>Extract(scene,displacementBounds,true);
+    private void Extract(ForwardScene scene,ReadOnlySpan<float> displacementBounds,bool validatedFrame)
     {
         if(scene.Instances.Length>visible.Length){if(scene.DeviceBudget is null)throw new RenderContractException("EXTRACTION_CAPACITY");scene.DeviceBudget.ValidateInput(checked((long)scene.Instances.Length*256));Array.Resize(ref visible,scene.Instances.Length);}VisibleCount=0;CulledCount=0;
         foreach(var instance in scene.Instances)
         {
             float displacement=displacementBounds.IsEmpty?0:displacementBounds[instance.MaterialIndex];
-            if(!IsVisible(scene,instance,0,displacement)){CulledCount++;continue;}
+            if(!IsVisible(scene,instance,0,displacement,validatedFrame)){CulledCount++;continue;}
             int insert=VisibleCount++;while(insert>0&&Compare(visible[insert-1]!,instance)>0){visible[insert]=visible[insert-1];insert--;}visible[insert]=instance;
         }
     }

@@ -305,7 +305,7 @@ public sealed unsafe partial class ForwardRenderer
         ValidateCompositionFrame(plan,scene,sceneId);
         long? profileStart=_gpuProfileEnabled?Stopwatch.GetTimestamp():null;
         if(_legacyCpuPreparation)return ProfiledDrawSharedGpuFrame(scene.ToForwardFrameInput(),sequence,profileStart:profileStart);
-        var prepared=scene.CopyForRendering(_cpuJobs is null?null:_cpuJobs.CopyFrames);return ProfiledDrawSharedGpuFrame(prepared.Input,sequence,prepared,profileStart);
+        return DrawOwnedSharedGpuFrame(scene,sequence,profileStart);
     }
     /// <summary>Draw a validated immutable authoring frame on a renderer without a target declaration (the default
     /// Forward renderer). A renderer whose pipeline declares a scene binding requires the sceneId overload.</summary>
@@ -316,8 +316,32 @@ public sealed unsafe partial class ForwardRenderer
             "This renderer's pipeline declares a scene binding. Present the frame with the scene id of that declaration.");
         long? profileStart=_gpuProfileEnabled?Stopwatch.GetTimestamp():null;
         if(_legacyCpuPreparation)return ProfiledDrawSharedGpuFrame(scene.ToForwardFrameInput(),sequence,profileStart:profileStart);
-        var prepared=scene.CopyForRendering(_cpuJobs is null?null:_cpuJobs.CopyFrames);return ProfiledDrawSharedGpuFrame(prepared.Input,sequence,prepared,profileStart);
+        return DrawOwnedSharedGpuFrame(scene,sequence,profileStart);
     }
+    // The synchronous path keeps one private copy of each unchanged immutable frame mesh, as the
+    // frames-in-flight cache does. A cached copy is reused only for the identical private source
+    // (or exact bytes) and is committed only after the frame was drawn and published; a failed
+    // frame leaves the committed set unchanged. Pending frames-in-flight and frames with more meshes
+    // than the cache holds keep the per-frame copy.
+    private SharedGpuFrame DrawOwnedSharedGpuFrame(RenderSceneFrame scene,long sequence,long? profileStart)
+    {
+        var cache=_legacyOwnedMeshCopies||_recordingGpuFrame is not null||HasPendingGpuFrames?null:_synchronousMeshCopies??=new();
+        if(cache is null){var copied=scene.CopyForRendering(_cpuJobs is null?null:_cpuJobs.CopyFrames);return ProfiledDrawSharedGpuFrame(copied.Input,sequence,copied,profileStart);}
+        RenderOwnedMeshCopyCache.Batch? batch=null;
+        Func<ForwardMesh[],ForwardMesh[]> copier=_cpuJobs is null?CopySynchronousMeshes:_cpuJobs.CopyFrames;
+        var prepared=scene.CopyForRendering(sources=>sources.Length>RenderOwnedMeshCopyCache.MaximumMeshes?copier(sources):(batch=cache.Prepare(sources,copier)).Copies);
+        var owned=_ownedFrameMeshes;owned.Clear();
+        if(batch is not null)foreach(var copy in batch.Copies)owned.Add(copy);
+        try
+        {
+            var frame=ProfiledDrawSharedGpuFrame(prepared.Input,sequence,prepared,profileStart);
+            if(batch is not null)cache.Commit(batch);
+            return frame;
+        }
+        finally{owned.Clear();}
+    }
+    private static ForwardMesh[] CopySynchronousMeshes(ForwardMesh[] meshes)
+    {var copies=new ForwardMesh[meshes.Length];for(int i=0;i<meshes.Length;i++)copies[i]=RenderSceneBuilder.CopyMesh(meshes[i]);return copies;}
     private PipelineFrameCapture CapturePipelineCore(ForwardFrameInput input,bool diagnostics,bool gpuOnly=false)
         =>ExecutePipelineCore(input,diagnostics,gpuOnly,true)!;
     private PipelineFrameCapture? ExecutePipelineCore(ForwardFrameInput input,bool diagnostics,bool gpuOnly,bool buildMetadata,SharedGpuPublication? publication=null,RenderSceneFrame.RenderInput? preparedFrame=null)
