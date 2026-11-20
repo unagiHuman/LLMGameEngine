@@ -22,6 +22,14 @@ public readonly record struct RenderSceneValidationObservation(string Mode,long 
     public long MeshScanReuses{get;init;}
     /// <summary>Current private Mesh proofs; at most 128, with retired geometry removed immediately.</summary>
     public int CachedMeshes{get;init;}
+    /// <summary>Elements kept by <see cref="RenderSceneBuilder.Declare"/> because they equal the previous declaration.</summary>
+    public long DeclarationReuses{get;init;}
+    /// <summary>Declared elements whose value changed and were validated and copied again.</summary>
+    public long DeclarationReplacements{get;init;}
+    /// <summary>Previously declared elements removed because a later declaration omitted them.</summary>
+    public long DeclarationRemovals{get;init;}
+    /// <summary>Mesh payload bytes proven equal to validated private copies by declarations.</summary>
+    public long DeclarationComparedBytes{get;init;}
 }
 
 /// <summary>A directional light for the current Forward profile. Ambient and exposure remain camera parameters.</summary>
@@ -61,8 +69,11 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder(RenderBudgetPolicy deviceBudget):this(){this.deviceBudget=deviceBudget??throw new ArgumentNullException(nameof(deviceBudget));}
     public RenderSceneBuilder():this(Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_BUILDER_VALIDATION")=="1"){}
     private RenderSceneBuilder(bool legacyBuilderValidation)=>this.legacyBuilderValidation=legacyBuilderValidation;
+    // Staging copies (TryEdit, Declare) keep the owner's budget so that their registrations are checked like the owner's.
+    private RenderSceneBuilder(bool legacyBuilderValidation,RenderBudgetPolicy? deviceBudget):this(legacyBuilderValidation)=>this.deviceBudget=deviceBudget;
     public RenderSceneValidationObservation InspectValidation()=>new(legacyBuilderValidation?"legacy-comparison":"exact-owned-instance-vertices",vertexScans,vertexScanReuses,vertexValidationReceipts.Count)
-    {CameraHeadroomReuses=cameraHeadroomReuses,CameraHeadroomFallbacks=cameraHeadroomFallbacks,MeshScans=meshScans,MeshScanReuses=meshScanReuses,CachedMeshes=meshValidationReceipts.Count};
+    {CameraHeadroomReuses=cameraHeadroomReuses,CameraHeadroomFallbacks=cameraHeadroomFallbacks,MeshScans=meshScans,MeshScanReuses=meshScanReuses,CachedMeshes=meshValidationReceipts.Count,
+     DeclarationReuses=declarationReuses,DeclarationReplacements=declarationReplacements,DeclarationRemovals=declarationRemovals,DeclarationComparedBytes=declarationComparedBytes};
     // Mesh references in these receipts come only from this builder's private copied arrays. No
     // mutator changes those arrays in place; a replacement always installs a new private copy.
     internal sealed record VertexValidationReceipt(ForwardMesh Mesh,Matrix4x4 World,Matrix4x4 ViewProjection,
@@ -93,7 +104,8 @@ public sealed partial class RenderSceneBuilder
     private sealed record InstanceEntry(string MeshId, string MaterialId, Matrix4x4 World, uint ObjectId, bool CastShadow);
 
     /// <summary>Registration takes a copy of vertex/index arrays; later caller mutation cannot change this builder.</summary>
-    public RenderSceneBuilder AddMesh(ForwardMesh mesh)
+    public RenderSceneBuilder AddMesh(ForwardMesh mesh) => declaring ? DeclareMesh(mesh) : AddMeshCore(mesh);
+    private RenderSceneBuilder AddMeshCore(ForwardMesh mesh)
     {
         BeginEdit(RenderSceneElementKind.Geometry, mesh?.Id);
         ArgumentNullException.ThrowIfNull(mesh);
@@ -107,7 +119,8 @@ public sealed partial class RenderSceneBuilder
     }
 
     /// <summary>Own an sRGB RGBA8 base map. The bound material decides whether alpha is supported.</summary>
-    public RenderSceneBuilder AddTexture(string id, Texture2DAsset texture)
+    public RenderSceneBuilder AddTexture(string id, Texture2DAsset texture) => declaring ? DeclareTexture(id, texture) : AddTextureCore(id, texture);
+    private RenderSceneBuilder AddTextureCore(string id, Texture2DAsset texture)
     {
         BeginEdit(RenderSceneElementKind.Texture, id);
         Id(id); ArgumentNullException.ThrowIfNull(texture); Capacity(textures.Count, 128);
@@ -144,7 +157,8 @@ public sealed partial class RenderSceneBuilder
     }
 
     /// <summary>Bind a named Material Program and its owned per-material inputs. The renderer resolves the program registry.</summary>
-    public RenderSceneBuilder BindMaterialProgram(string materialId,MaterialProgramBinding binding)
+    public RenderSceneBuilder BindMaterialProgram(string materialId,MaterialProgramBinding binding) => declaring ? DeclareProgram(materialId, binding) : BindMaterialProgramCore(materialId, binding);
+    private RenderSceneBuilder BindMaterialProgramCore(string materialId,MaterialProgramBinding binding)
     {
         BeginEdit(RenderSceneElementKind.Material, materialId);
         ArgumentNullException.ThrowIfNull(binding);Id(materialId);
@@ -154,6 +168,8 @@ public sealed partial class RenderSceneBuilder
     }
 
     private RenderSceneBuilder AddMaterialCore(ForwardMaterial material, string? textureId, bool generatedIdentity)
+        => declaring ? DeclareMaterial(material, textureId, generatedIdentity) : RegisterMaterialCore(material, textureId, generatedIdentity);
+    private RenderSceneBuilder RegisterMaterialCore(ForwardMaterial material, string? textureId, bool generatedIdentity)
     {
         BeginEdit(RenderSceneElementKind.Material, material?.Id);
         ArgumentNullException.ThrowIfNull(material);
@@ -168,7 +184,8 @@ public sealed partial class RenderSceneBuilder
     }
 
     /// <summary>Register selectable cameras. BuildFrame chooses one; registering cameras does not create multiple views.</summary>
-    public RenderSceneBuilder AddCamera(string id, ForwardCamera camera)
+    public RenderSceneBuilder AddCamera(string id, ForwardCamera camera) => declaring ? DeclareCamera(id, camera) : AddCameraCore(id, camera);
+    private RenderSceneBuilder AddCameraCore(string id, ForwardCamera camera)
     {
         BeginEdit(RenderSceneElementKind.Camera, id);
         Id(id); ArgumentNullException.ThrowIfNull(camera); camera.Validate(); Capacity(cameras.Count, 128);
@@ -178,7 +195,8 @@ public sealed partial class RenderSceneBuilder
     }
 
     /// <summary>The current Forward profile supports one registered directional light. Additional lights are rejected.</summary>
-    public RenderSceneBuilder AddDirectionalLight(string id, RenderDirectionalLight light)
+    public RenderSceneBuilder AddDirectionalLight(string id, RenderDirectionalLight light) => declaring ? DeclareLight(id, light) : AddDirectionalLightCore(id, light);
+    private RenderSceneBuilder AddDirectionalLightCore(string id, RenderDirectionalLight light)
     {
         BeginEdit(RenderSceneElementKind.DirectionalLight, id);
         Id(id); ArgumentNullException.ThrowIfNull(light); light.Validate();
@@ -192,6 +210,8 @@ public sealed partial class RenderSceneBuilder
     /// <summary>References resolve at BuildFrame, so declarations can precede their mesh/material registrations.</summary>
     public RenderSceneBuilder AddInstance(string id, string meshId, string materialId, Matrix4x4 world, uint objectId,
         bool castShadow = true)
+        => declaring ? DeclareInstance(id, meshId, materialId, world, objectId, castShadow) : AddInstanceCore(id, meshId, materialId, world, objectId, castShadow);
+    private RenderSceneBuilder AddInstanceCore(string id, string meshId, string materialId, Matrix4x4 world, uint objectId, bool castShadow)
     {
         BeginEdit(RenderSceneElementKind.Instance, id);
         Id(id); Id(meshId); Id(materialId); Transform(world, id, objectId); Capacity(instances.Count, 4096);
@@ -226,15 +246,20 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder AddUi(UiQuad quad)
     {
         BeginEdit(null, "ui");
+        if (declaring) return DeclareUi(quad);
         ArgumentNullException.ThrowIfNull(quad); Capacity(ui.Count, 512);
+        ValidateUiQuad(quad);
+        ui.Add(quad); uiOutsideDeclaration = true;
+        Changed(RenderSceneChangeImpact.Topology);
+        return this;
+    }
+    private static void ValidateUiQuad(UiQuad quad)
+    {
         if (!float.IsFinite(quad.X) || !float.IsFinite(quad.Y) || !float.IsFinite(quad.Width) || !float.IsFinite(quad.Height) ||
             quad.X < 0 || quad.Y < 0 || quad.Width <= 0 || quad.Height <= 0 || quad.X + quad.Width > 1 || quad.Y + quad.Height > 1 ||
             !RenderMath.Finite(quad.ColorLinear) || quad.ColorLinear.X is < 0 or > 1 || quad.ColorLinear.Y is < 0 or > 1 ||
             quad.ColorLinear.Z is < 0 or > 1 || quad.ColorLinear.W != 1)
             throw new RenderContractException("UI_QUAD_INVALID");
-        ui.Add(quad);
-        Changed(RenderSceneChangeImpact.Topology);
-        return this;
     }
 
     /// <summary>

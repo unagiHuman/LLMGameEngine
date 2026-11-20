@@ -54,7 +54,7 @@ internal static partial class Program
         report.HostSha256=Hash(File.ReadAllBytes(report.HostPath));report.BuildHash=Hash(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,RuntimeFeature.IsDynamicCodeSupported?"Engine.Rendering.PipelineProbe.dll":"Engine.Rendering.PipelineProbe.exe")));
         try
         {
-            Checks.AddRange(RenderSceneAuthoringChecks.Run());SceneBuilderCpuChecks();AuthoringCatalogCpuChecks();AuthoringCpuChecks();
+            Checks.AddRange(RenderSceneAuthoringChecks.Run());Checks.AddRange(RenderSceneDeclarationChecks.Run());SceneBuilderCpuChecks();AuthoringCatalogCpuChecks();AuthoringCpuChecks();
             var cooker=new ShaderDevelopmentCooker(options["--engine-root"],Path.Combine(output,"cook"));var job=new RenderAuthoringJob(cooker);
             var data=AuthoringData();var material=AuthoringMaterial();
             var build=job.Build(c=>AuthoringCompose(c,data.Shader,material),RenderTargetProfile.WindowsLight,TargetDeclaredCapabilities(),TargetOptionalEffects());

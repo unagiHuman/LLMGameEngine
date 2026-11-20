@@ -57,8 +57,11 @@ public sealed partial class RenderSceneBuilder
     { ValidateHandle(geometry); return SetGeometry(geometry.Id, value); }
     public RenderSceneBuilder SetGeometry(string id, ForwardMesh value)
     {
-        BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); ArgumentNullException.ThrowIfNull(value); value.Validate();
-        RequireMatchingId(id, value.Id); var previous=Find(meshes, id); var copy = CopyMesh(value);ConservativeMeshProof.Attach(copy,null);
+        BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); ArgumentNullException.ThrowIfNull(value); value.Validate(deviceBudget);
+        RequireMatchingId(id, value.Id); var previous=Find(meshes, id);
+        // The replacement is checked against the same budget as AddMesh, counting only the size change.
+        ValidateRegistrationBudget(checked((long)value.Vertices.Length*32+(long)value.Indices.Length*4-((long)previous.Vertices.Length*32+(long)previous.Indices.Length*4)));
+        var copy = CopyMesh(value);ConservativeMeshProof.Attach(copy,deviceBudget);
         meshes[id] = copy; InvalidateVertexReceipts(previous); meshValidationReceipts.Remove(previous); Changed(RenderSceneChangeImpact.Resources); return this;
     }
 
@@ -224,6 +227,8 @@ public sealed partial class RenderSceneBuilder
             meshValidationReceipts=candidate.meshValidationReceipts;meshScans=candidate.meshScans;meshScanReuses=candidate.meshScanReuses;
             vertexValidationReceipts=candidate.vertexValidationReceipts;vertexScans=candidate.vertexScans;vertexScanReuses=candidate.vertexScanReuses;
             cameraHeadroomReuses=candidate.cameraHeadroomReuses;cameraHeadroomFallbacks=candidate.cameraHeadroomFallbacks;
+            declarationOwned=candidate.declarationOwned;declaredMaterials=candidate.declaredMaterials;
+            declarationOwnsUi=candidate.declarationOwnsUi;uiOutsideDeclaration=candidate.uiOutsideDeclaration;
             Revision = nextRevision;
             lastChange = publishedChange;
             return result;
@@ -249,14 +254,16 @@ public sealed partial class RenderSceneBuilder
                 _ => []
             })).ToArray());
 
-    private RenderSceneBuilder CloneForEdit() => new(legacyBuilderValidation)
+    private RenderSceneBuilder CloneForEdit() => new(legacyBuilderValidation, deviceBudget)
     {
         owner = owner, meshes = new(meshes, StringComparer.Ordinal), materials = new(materials, StringComparer.Ordinal),
         textures = new(textures, StringComparer.Ordinal), cameras = new(cameras, StringComparer.Ordinal), lights = new(lights, StringComparer.Ordinal),
         instances = new(instances, StringComparer.Ordinal), objectIds = new(objectIds), ui = new(ui), generations = new(generations), Revision = Revision, staged = true,
         meshValidationReceipts=new(meshValidationReceipts,ReferenceEqualityComparer.Instance),meshScans=meshScans,meshScanReuses=meshScanReuses,
         vertexValidationReceipts=new(vertexValidationReceipts,StringComparer.Ordinal),vertexScans=vertexScans,vertexScanReuses=vertexScanReuses,
-        cameraHeadroomReuses=cameraHeadroomReuses,cameraHeadroomFallbacks=cameraHeadroomFallbacks
+        cameraHeadroomReuses=cameraHeadroomReuses,cameraHeadroomFallbacks=cameraHeadroomFallbacks,
+        declarationOwned=new(declarationOwned),declaredMaterials=new(declaredMaterials,StringComparer.Ordinal),
+        declarationOwnsUi=declarationOwnsUi,uiOutsideDeclaration=uiOutsideDeclaration
     };
     private RenderSceneEditResult EditFailure(string code, string message, long expectedRevision) => new(false, Revision, null,
         [RenderingAuthoringDiagnostics.Create(code, message, subject: "Scene", expected: expectedRevision.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -276,7 +283,11 @@ public sealed partial class RenderSceneBuilder
         if (!staged) { editImpact = RenderSceneChangeImpact.None; editSubjects.Clear(); }
     }
     private void Register(RenderSceneElementKind kind, string id)
-    { generations.Add((kind, id), Interlocked.Increment(ref owner.NextGeneration)); }
+    {
+        generations.Add((kind, id), Interlocked.Increment(ref owner.NextGeneration));
+        // A registration outside a declaration belongs to its editor; a later declaration must not remove it.
+        if (!declaring) declarationOwned.Remove((kind, id));
+    }
     private void Unregister(RenderSceneElementKind kind, string id)
     { generations.Remove((kind, id)); Changed(RenderSceneChangeImpact.Topology | (kind is RenderSceneElementKind.Geometry or RenderSceneElementKind.Material or RenderSceneElementKind.Texture ? RenderSceneChangeImpact.Resources : RenderSceneChangeImpact.None)); }
     private long Generation(RenderSceneElementKind kind, string id)
