@@ -9,6 +9,11 @@ public sealed unsafe partial class ForwardRenderer
     private RenderCpuJobService? _cpuJobs;
     private RenderOwnedMeshCopyCache? _ownedMeshCopies;
     private RenderOwnedMaterialCopyCache? _ownedMaterialCopies;
+    // Synchronous DrawSharedGpuFrame(RenderSceneFrame) cache, separate from the frames-in-flight cache.
+    private RenderOwnedMeshCopyCache? _synchronousMeshCopies;
+    // Private immutable mesh copies of the frame being drawn on the synchronous path. EnsureMesh may
+    // reuse its byte snapshot by reference only for these (a public ForwardFrameInput can mutate arrays).
+    private readonly HashSet<ForwardMesh> _ownedFrameMeshes=new(ReferenceEqualityComparer.Instance);
     private readonly bool _legacyOwnedMeshCopies=Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_OWNED_MESH_COPIES")=="1";
 
     internal void ConfigureCpuJobs(RenderCpuJobService service)
