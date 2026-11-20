@@ -157,6 +157,20 @@ if (args.Length == 1 && args[0] == "--self-test")
 #endif
     Console.WriteLine("Skeleton save/restore and rejected candidate: PASS"); return;
 }
+if (args.Length is 1 or 2 && args[0] == "--first-frame")
+{
+    bool firstFrameGpu = args.Length == 2 && args[1] == "--gpu";
+    if (args.Length == 2 && !firstFrameGpu) throw new ArgumentException("GAME_FIRST_FRAME_ARGUMENT: --first-frame [--gpu]");
+    using var first = GameShell.Create();
+    string firstFrameResult;
+    try { LoadAuthorShaders(first); firstFrameResult = first.CheckFirstFrame(1280, 720, firstFrameGpu); }
+    catch (Exception error) when (error is Engine.Rendering.RenderContractException or Engine.Assets.TextAssetException)
+    {
+        Console.Error.WriteLine("GAME_FIRST_FRAME_REJECTED " + error.Message); Environment.ExitCode = 1; return;
+    }
+    Console.WriteLine(firstFrameResult);
+    return;
+}
 if (args.Length == 2 && args[0] == "--capture")
 {
     using var captured = GameShell.Create(); LoadAuthorShaders(captured); captured.CapturePpm(args[1]); Console.WriteLine("Offscreen GPU capture: PASS"); return;

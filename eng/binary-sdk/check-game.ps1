@@ -49,6 +49,19 @@ if(-not $failed){
         Stage 'SelfCheck' { if($Runtime -eq 'CoreCLR'){& $Dotnet (Join-Path $product ($manifest.gameName+'.dll')) --self-test}else{& (Join-Path $product ($manifest.gameName+'.exe')) --self-test} }
     }
 }
+# The product's first presented frame (HUD, default client size) through the renderer's checks before distribution.
+# Without -Gpu only the CPU checks run; the GPU renderer part is reported as skipped, never as passed.
+if(-not $failed -and $manifest.templateId -ceq 'game-skeleton-v1'){
+    Stage 'FirstFrame' { $env:MINIGAME_SHADERS=Join-Path $sdk 'shaders'; $frameArgs=@('--first-frame');if($Gpu){$frameArgs+='--gpu'}; if($Runtime -eq 'CoreCLR'){& $Dotnet (Join-Path $product ($manifest.gameName+'.dll')) @frameArgs}else{& (Join-Path $product ($manifest.gameName+'.exe')) @frameArgs} }
+    if($Gpu -and -not $failed -and (Select-String -LiteralPath (Join-Path $root 'FirstFrame.log') -SimpleMatch 'UI overlay checked on the CPU only' -Quiet)){
+        $stages.Add([ordered]@{name='FirstFrameGpuUi';passed=$null;skipped=$true;reason='Offscreen author pipelines allow at most 512 pixels per axis; the GPU part drew the scene at 512x288 without the UI overlay. The UI was checked on the CPU at 1280x720.'})
+        Write-Output 'FirstFrameGpuUi SKIPPED (author pipeline: UI overlay checked on the CPU only)'
+    }
+    if(-not $Gpu){
+        $stages.Add([ordered]@{name='FirstFrameGpu';passed=$null;skipped=$true;reason='GPU renderer checks of the first frame (material texture budget, device budget, GPU resources) did not run; add -Gpu.'})
+        Write-Output 'FirstFrameGpu SKIPPED (GPU renderer checks did not run; add -Gpu)'
+    }
+}
 if(-not $failed -and $Gpu -and -not $SelfCheckScript){
     if($manifest.templateId -ceq 'game-skeleton-v1'){
         Stage 'Gpu' { $env:MINIGAME_SHADERS=Join-Path $sdk 'shaders'; if($Runtime -eq 'CoreCLR'){& $Dotnet (Join-Path $product ($manifest.gameName+'.dll')) --capture (Join-Path $root 'capture.ppm')}else{& (Join-Path $product ($manifest.gameName+'.exe')) --capture (Join-Path $root 'capture.ppm')} }

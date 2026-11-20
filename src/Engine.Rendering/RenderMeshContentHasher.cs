@@ -28,9 +28,12 @@ public sealed class RenderMeshContentHasher : IDisposable
         // Do not change float bits, normals, signed zero, index order or the SHA256 algorithm.
         if (!BitConverter.IsLittleEndian || Unsafe.SizeOf<ForwardVertex>() != 32)
             throw new RenderContractException("MESH_CONTENT_LAYOUT");
-        RenderSceneBudget.Mesh(vertices.Length,indices.Length,deviceBudget);
+        RenderSceneBudget.ValidateMeshShape(vertices.Length, indices.Length, deviceBudget is not null, source: "Mesh content hash");
         long length=checked((long)vertices.Length*32+(long)indices.Length*4);
-        if(length>Array.MaxLength)throw new RenderContractException("MESH_SHAPE");
+        deviceBudget?.ValidateInput(length);
+        if (length > Array.MaxLength)
+            throw new RenderContractException("MESH_SHAPE",
+                $"Mesh content hash: vertices={vertices.Length}, indices={indices.Length}, packed bytes={length}, maximum bytes={Array.MaxLength}. Split the mesh before hashing.");
         var v = MemoryMarshal.AsBytes(vertices);
         var i = MemoryMarshal.AsBytes(indices);
         lock (gate)

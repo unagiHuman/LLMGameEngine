@@ -215,6 +215,8 @@ public sealed class GameShell : IDisposable
     private AuthorShaderComposition? authorComposition;
     private string? authorRenderIdentity;
     public bool HasAuthorShaders => authorComposition is not null;
+    // The policy declared by ISkeletonRenderBudget in PostModule, or null for the Standard compatibility limits.
+    public RenderBudgetPolicy? RenderBudget => authorComposition?.Pipeline.ColorPipeline is { ResourceProfile: RenderResourceProfile.DeviceBudget } plan ? plan.BudgetPolicy : null;
     public void SetAuthorComposition(AuthorShaderComposition composition)
     {
         authorComposition = composition;
@@ -314,7 +316,7 @@ public sealed class GameShell : IDisposable
 #endif
     private ForwardFrameInput BuildFrame(int width, int height, GameShell shaderOwner)
     {
-        var draw = new SceneDraw(width, height) { CaptureView = ReleaseCaptureView };
+        var draw = new SceneDraw(width, height, shaderOwner.RenderBudget) { CaptureView = ReleaseCaptureView };
 #if SKELETON_DEV
         draw.CaptureView = DevelopmentCaptureView;
 #endif
@@ -363,6 +365,34 @@ public sealed class GameShell : IDisposable
     public string DevelopmentCaptureView { get; set; } = "";
 #endif
     public void CapturePpm(string path) => CapturePpmWith(Renderer(), path);
+    // The first frame the product window presents (tick 0, default 1280x720 client, HUD) through the CPU checks
+    // the renderer applies before GPU work. With gpu, the same frame also goes through an offscreen renderer.
+    // Offscreen author pipelines allow at most 512 pixels per axis, so that renderer draws the scene at 512x288
+    // without the UI overlay (the overlay was checked on the CPU at the window size). The result says so.
+    public string CheckFirstFrame(int width, int height, bool gpu)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        var frame = Frame(width, height);
+        ForwardFrameValidation.Validate(frame);
+        RenderBudgetPipelineDiagnostics.ValidateFrame(frame, RenderBudget);
+        if (!gpu) return $"First frame {width}x{height} (CPU checks): PASS; GPU renderer checks not run";
+        bool pipeline = authorComposition is not null;
+        var owner = authorComposition is null ? ForwardRenderer.CreateDefault(ShaderPaths()) :
+            ForwardRenderer.CreatePipeline(authorComposition.Forward, new(512, 288, 512, 288), authorComposition.Pipeline);
+        try
+        {
+            var applied = ApplyAuthorFrame(owner, pipeline ? frame with { Overlay = null } : frame);
+            if (authorComposition is null) owner.Capture(applied);
+            else { owner.CapturePipeline(applied); ValidateAuthorFrame(owner); }
+        }
+        finally
+        {
+            owner.Dispose(); var resources = owner.Resources();
+            if (resources.Live != 0 || resources.AllocationBytes != 0) throw new InvalidOperationException("SKELETON_FIRST_FRAME_GPU_RETAINED");
+        }
+        return pipeline ? $"First frame {width}x{height} (CPU checks; GPU author pipeline at 512x288, UI overlay checked on the CPU only): PASS"
+            : $"First frame {width}x{height} (CPU checks and GPU renderer with UI): PASS";
+    }
 #if DEBUG || SKELETON_DEV
     // The window renderer uses a fixed presentation extent; a separate offscreen
     // owner keeps development captures comparable to the ordinary --capture path.

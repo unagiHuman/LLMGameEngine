@@ -11,6 +11,7 @@ public sealed record MaterialProgramObservation(string MaterialId,string Program
 
 public sealed unsafe partial class ForwardRenderer
 {
+    private const long FixedMaterialProgramTextureBudgetBytes = 64L * 1024 * 1024;
     private readonly HashSet<string> _materialProgramsDrawnForward=new(StringComparer.Ordinal),_materialProgramsDrawnShadow=new(StringComparer.Ordinal);
 #if SHADER_DEVELOPMENT_WORKER
     private MaterialProgramLibrary? _materialProgramLibrary;
@@ -162,6 +163,10 @@ public sealed unsafe partial class ForwardRenderer
         }
         var ids=scene.Materials.Select(m=>m.Id).ToHashSet(StringComparer.Ordinal);
         foreach(string id in _materialValidationProofs.Keys.Where(id=>!ids.Contains(id)).ToArray())_materialValidationProofs.Remove(id);
+        var sceneBudget = scene.DeviceBudget;
+        var pipelineBudget = ActiveDeviceBudget;
+        long pipelineLimitBytes = pipelineBudget?.InputBytes ?? FixedMaterialProgramTextureBudgetBytes;
+        long limitBytes = sceneBudget is null ? FixedMaterialProgramTextureBudgetBytes : Math.Min(sceneBudget.InputBytes, pipelineLimitBytes);
         long textureBytes=_materials.Where(p=>!ids.Contains(p.Key)).Sum(p=>(long)p.Value.LogicalBytes+(p.Value.Binding?.Textures.Values.Sum(t=>(long)t.LogicalBytes)??0)+(p.Value.Binding?.Cubes.Values.Sum(t=>(long)t.LogicalBytes)??0));
         foreach(var material in scene.Materials)
         {
@@ -178,7 +183,14 @@ public sealed unsafe partial class ForwardRenderer
                     textureBytes+=binding.Textures.Values.Sum(t=>(long)t.LogicalBytes)+binding.Cubes.Values.Sum(t=>(long)t.LogicalBytes);
                 }
             }
-            if(textureBytes>(scene.DeviceBudget is null?64L*1024*1024:Math.Min(scene.DeviceBudget.InputBytes,ActiveDeviceBudget?.InputBytes??0)))throw new RenderContractException("MATERIAL_PROGRAM_TEXTURE_BUDGET");
+            if (textureBytes > limitBytes)
+            {
+                string limitSource = sceneBudget is not null && sceneBudget.InputBytes <= pipelineLimitBytes
+                    ? "scene budget"
+                    : sceneBudget is not null && pipelineBudget is not null ? "pipeline budget" : "fixed 64 MiB limit";
+                throw new RenderContractException("MATERIAL_PROGRAM_TEXTURE_BUDGET",
+                    $"Material '{material.Id}': total texture bytes={textureBytes}, limit bytes={limitBytes} ({limitSource}). Reduce texture bytes or use a scene RenderBudgetPolicy and a compatible DeviceBudget pipeline with enough input budget. {RenderBudgetPipelineDiagnostics.SkeletonDeclaration}");
+            }
         }
         if(_materialProgramLibrary is not null)foreach(var material in scene.Materials)
         {

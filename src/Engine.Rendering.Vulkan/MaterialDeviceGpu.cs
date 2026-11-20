@@ -9,7 +9,9 @@ public sealed unsafe partial class ForwardRenderer
     {
         var program=target.Package.Fragment;
         bool deviceAbi=MaterialShaderAuthoring.UsesDeviceAbi(program);
-        if(deviceAbi&&(ActiveDeviceBudget is null||_materialProgramLibrary?.DeviceBudget is null))throw new RenderContractException("MATERIAL_DEVICE_BUDGET_PIPELINE_REQUIRED");
+        if(deviceAbi&&(ActiveDeviceBudget is null||_materialProgramLibrary?.DeviceBudget is null))throw ActiveDeviceBudget is null
+            ?RenderBudgetPipelineDiagnostics.PipelineRequired("MATERIAL_DEVICE_BUDGET_PIPELINE_REQUIRED","A material program using the device ABI")
+            :new RenderContractException("MATERIAL_DEVICE_BUDGET_PIPELINE_REQUIRED","A material program using the device ABI needs a MaterialProgramLibrary built with a RenderBudgetPolicy; build the library with the pipeline's policy.");
         int bytes=MaterialShaderAuthoring.UniformByteCount(program,target.Package.Vertex);
         if(bytes>_deviceLimits.MaxUniformBufferRange)throw new RenderContractException("MATERIAL_UNIFORM_DEVICE_RANGE",$"必要UBO={bytes} byte、device上限={_deviceLimits.MaxUniformBufferRange} byte");
         var values=new List<DescriptorSetLayoutBinding>{new(0,DescriptorType.UniformBuffer,1,ShaderStageFlags.VertexBit|ShaderStageFlags.FragmentBit)};
@@ -43,7 +45,7 @@ public sealed unsafe partial class ForwardRenderer
     private void ValidateDeviceMaterialBinding(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding)
     {
         if(!MaterialShaderAuthoring.UsesDeviceAbi(program))return;
-        var policy=ActiveDeviceBudget??throw new RenderContractException("MATERIAL_DEVICE_BUDGET_PIPELINE_REQUIRED");
+        var policy=ActiveDeviceBudget??throw RenderBudgetPipelineDiagnostics.PipelineRequired("MATERIAL_DEVICE_BUDGET_PIPELINE_REQUIRED",$"Material program '{binding.ProgramId}' using the device ABI");
         long bytes=checked(MaterialShaderAuthoring.UniformByteCount(program,vertex)+(long)(binding.Lighting?.BufferBytes??0));
         policy.ValidateInput(bytes);binding.DeviceBudget!.ValidateInput(bytes);
         if(binding.Lighting is{} lights&&lights.BufferBytes>_deviceLimits.MaxStorageBufferRange)throw new RenderContractException("MATERIAL_LIGHT_DEVICE_RANGE",$"必要storage={lights.BufferBytes} byte、device上限={_deviceLimits.MaxStorageBufferRange} byte");

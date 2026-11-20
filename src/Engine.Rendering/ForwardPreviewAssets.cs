@@ -27,8 +27,10 @@ public sealed class ForwardPreviewAssets
     {
         if(input is null||input.Binding is null||input.Camera is null||input.Instances is null||input.Ui is null)throw new RenderContractException("FRAME_NULL");
         if(!Matches(input.Binding))throw new RenderContractException("PREVIEW_BINDING_STALE");
-        if(input.Instances.Length is <1 or >4096)throw new RenderContractException("SCENE_BOUNDS");
-        if(input.Ui.Length>512)throw new RenderContractException("FRAME_PROFILE");
+        if (input.Instances.Length is < 1 or > 4096)
+            throw new RenderContractException("SCENE_BOUNDS", $"Preview scene instances={input.Instances.Length}. Supply 1..4096 preview instances.");
+        if (input.Ui.Length > 512)
+            throw new RenderContractException("FRAME_PROFILE", $"Preview frame color UI quads={input.Ui.Length}, maximum=512. Reduce the number of preview quads.");
         var copied=new ForwardFrameInput(input.Binding,new(_meshes,_materials,input.Instances.ToArray(),input.Camera){DirectionalShadowSelectionCamera=input.DirectionalShadowSelectionCamera},input.Profile,input.ShadowEnabled,input.Instanced,input.Ui.ToArray()){TemporalResetReason=input.TemporalResetReason,Overlay=input.Overlay};
         ForwardFrameValidation.ValidatePreview(copied);return copied;
     }

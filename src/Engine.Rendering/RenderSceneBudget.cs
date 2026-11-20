@@ -9,12 +9,30 @@ public static class RenderSceneBudget
         try{long bytes=checked((long)width*height*bytesPerElement);policy.ValidateInput(bytes);return bytes;}
         catch(OverflowException){throw new RenderContractException("SCENE_CAPACITY_OVERFLOW");}
     }
-    public static void Mesh(int vertices,int indices,RenderBudgetPolicy? policy)
+    public static void Mesh(int vertices,int indices,RenderBudgetPolicy? policy) =>
+        Mesh(vertices, indices, policy, null);
+
+    internal static void Mesh(int vertices, int indices, RenderBudgetPolicy? policy, string? meshId)
     {
-        if(vertices<3||indices<3||indices%3!=0||policy is null&&(vertices>65536||indices>196608))
-            throw new RenderContractException("MESH_SHAPE");
+        ValidateMeshShape(vertices, indices, policy is not null, meshId);
         policy?.ValidateInput(checked((long)vertices*32+(long)indices*4));
     }
+
+    internal static void ValidateMeshShape(int vertices, int indices, bool hasDeviceBudget, string? meshId = null, string source = "Mesh")
+    {
+        if (vertices < 3 || indices < 3)
+            throw new RenderContractException("MESH_SHAPE",
+                $"{MeshLabel(source, meshId)}: vertices={vertices}, indices={indices}; each needs at least 3. Supply at least one indexed triangle.");
+        if (!hasDeviceBudget && (vertices > 65_536 || indices > 196_608))
+            throw new RenderContractException("MESH_SHAPE",
+                $"{MeshLabel(source, meshId)}: vertices={vertices} (maximum 65,536), indices={indices} (maximum 196,608) without a device budget. Split the mesh to stay within both limits, or use a scene RenderBudgetPolicy and a compatible DeviceBudget pipeline. {RenderBudgetPipelineDiagnostics.SkeletonDeclaration}");
+        if (indices % 3 != 0)
+            throw new RenderContractException("MESH_SHAPE",
+                $"{MeshLabel(source, meshId)}: indices={indices}; the count must be a multiple of 3. Supply three indices for each triangle.");
+    }
+
+    private static string MeshLabel(string source, string? meshId) =>
+        string.IsNullOrEmpty(meshId) ? source : $"{source} '{meshId}'";
     public static long TextureBytes(int width,int height,int layers,int bytesPerPixel,bool mipmaps,RenderBudgetPolicy? policy,int legacyDimension)
     {
         if(width<1||height<1||policy is null&&(width>legacyDimension||height>legacyDimension))throw new RenderContractException("TEXTURE_SHAPE");
@@ -28,7 +46,9 @@ public static class RenderSceneBudget
         long bytes=checked((long)scene.Instances.Length*256+(long)scene.Materials.Length*256+(long)scene.Meshes.Length*128);
         foreach(var mesh in scene.Meshes)
         {
-            if(mesh.Vertices is null||mesh.Indices is null)throw new RenderContractException("MESH_SHAPE");
+            if (mesh.Vertices is null || mesh.Indices is null)
+                throw new RenderContractException("MESH_SHAPE",
+                    $"Mesh '{mesh.Id}': vertices={mesh.Vertices?.Length.ToString() ?? "null"}, indices={mesh.Indices?.Length.ToString() ?? "null"}. Supply both arrays with at least one indexed triangle.");
             bytes=checked(bytes+(long)mesh.Vertices.Length*32+(long)mesh.Indices.Length*4+RenderDeclarationBudget.TextBytes(mesh.Id)+RenderDeclarationBudget.TextBytes(mesh.SourceSymbol));
         }
         foreach(var material in scene.Materials)

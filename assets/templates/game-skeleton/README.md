@@ -24,6 +24,17 @@ For GLSL prepasses, have `PostModule` implement `ISkeletonShaderTargets`. Its `C
 
 In `Describe(SceneDraw)`, use `SetDataTexture(id, values)` with the declared full RGBA32F extent, `SetShaderValue(passId, name, value)` with the declaration's pass ID, and `SetMaterialShaderValue(name, value)` for material uniforms. Material author uniforms start at zero. Each accepted texture update takes a snapshot during the call, and omitted values stay at their last accepted setting. Rejections appear under `inputQueue.shaderInputRejections` in the development session's `inspect` result and in the product log. Shader reloads of this composition use a fresh renderer candidate. An accepted candidate starts with its declared texture contents and cold History.
 
+For meshes, scenes or UI beyond the Standard limits (65,536 vertices or 196,608 indices per mesh, 128 meshes or materials, 512 UI quads), have `PostModule` also implement `ISkeletonRenderBudget`. This one declaration sets the policy for `SceneDraw.Builder`, for the author pipeline and as `SceneDraw.RenderBudget`, which you pass to `new UiCanvas(width, height, draw.RenderBudget)`. A scene or UI with its own policy on a pipeline without one is rejected with `SCENE_DEVICE_BUDGET_PIPELINE_REQUIRED` or `UI_DEVICE_BUDGET_PIPELINE_REQUIRED`. See the SDK `examples/skeleton-render-budget/README.md`.
+
+```csharp
+public sealed class PostModule : ISkeletonShaderTargets, ISkeletonRenderBudget
+{
+    public RenderBudgetPolicy RenderBudget { get; } = new(nativeBytes: 512L << 20, inputBytes: 64L << 20);
+    // ConfigureTargets and BuildShader as usual.
+}
+```
+
+`check-game.ps1` builds the product and runs its first presented frame through the renderer's checks before distribution. Without `-Gpu`, only the CPU checks run and the GPU part is reported as `FirstFrameGpu SKIPPED`. With `-Gpu` and author shaders, the GPU part draws the scene at 512×288 without the UI overlay (the offscreen pipeline limit) and reports `FirstFrameGpuUi SKIPPED`.
 For multiple material shaders, implement `ISkeletonMaterialPrograms` from `Engine.Rendering.Live` in `AuthorShaders/MaterialModule.cs.txt`. Implement `BuildMaterialPrograms()` in that file and return one `SkeletonMaterialProgram` per program. Build its fragment with `CompileMaterial` or `CompileTranslucentMaterial`, and supply a `CompileVertex` result when it needs a vertex program. The module uses `BuildMaterialPrograms` alone.
 
 ```csharp

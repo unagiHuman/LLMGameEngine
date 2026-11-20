@@ -11,7 +11,8 @@ public sealed record ReloadMesh(float[] XyUv)
         -half,-half,0,0, half,half,1,1, -half,half,0,1]);
     public byte[] ValidatedBytes()
     {
-        if(XyUv is not {Length:>=12 and <=16384} || XyUv.Length%12!=0)throw new InvalidDataException("MESH_SHAPE");
+        if (XyUv is not { Length: >= 12 and <= 16384 } || XyUv.Length % 12 != 0)
+            throw new InvalidDataException($"MESH_SHAPE: Preview XY/UV mesh values={XyUv?.Length.ToString() ?? "null"}; allowed=12..16384, in groups of 12. Supply three XY/UV vertices per triangle and split large meshes.");
         byte[] bytes=new byte[XyUv.Length*4];
         for(int i=0;i<XyUv.Length;i++)
         {

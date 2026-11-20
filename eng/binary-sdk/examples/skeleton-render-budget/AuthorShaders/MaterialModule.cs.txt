@@ -1,0 +1,32 @@
+using System.Collections.Generic;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+public sealed class MaterialModule : ISkeletonMaterialPrograms
+{
+    public MaterialModule(string identity) { }
+
+    // The scene material Id "terrain" selects this program.
+    public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms() => [new("terrain", BuildTerrain())];
+
+    private static ShaderProgram BuildTerrain()
+    {
+        var graph = new ShaderGraphBuilder();
+        var material = GlslInputs.Material(graph, graph.Constant(0f));
+        material.BindResource("bandField", graph.StorageBuffer("bandField"));
+        var pixels = material.CompileMaterial("""
+            uniform sampler2D bandField;
+            void main() {
+                float height = clamp(vWorldPosition.y * 0.62 + 0.5, 0.0, 1.0);
+                gl_FragColor = vec4(texture(bandField, vec2(height, 0.5)).rgb, 1.0);
+            }
+            """, "budget-terrain.frag.glsl");
+        var surface = GlslOutputs.Material(graph, pixels);
+        return graph.BuildSurface("budgetTerrain", surface with
+        {
+            BaseColor = graph.Add(pixels, graph.Constant(System.Numerics.Vector4.Zero, ShaderSemantic.LinearColor)),
+            Roughness = graph.Constant(.9f),
+            Emission = graph.Constant(System.Numerics.Vector3.Zero, ShaderSemantic.LinearColor)
+        });
+    }
+}

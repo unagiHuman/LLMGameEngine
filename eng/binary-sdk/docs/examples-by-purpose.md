@@ -13,6 +13,7 @@ The SDK examples are starting points for the public API. They do not certify nat
 | GLSL subset | [glsl-shader](../examples/glsl-shader/README.md): explicit typed input bindings and opaque Material / linear Color outputs |
 | GLSL vertex deformation and varyings | [glsl-vertex-water](../examples/glsl-vertex-water/README.md): animated opaque Forward mesh with analytic normals and directional shadows |
 | GLSL translucent refraction | [glsl-translucent-water](../examples/glsl-translucent-water/README.md): animated water, opaque color and view depth, and shoreline transparency |
+| Skeleton budget declaration | [skeleton-render-budget](../examples/skeleton-render-budget/README.md): `ISkeletonRenderBudget` in `PostModule` sets the scene builder, author pipeline and UI policy; a 90,601-vertex mesh | Budget wiring example, not an image-quality or frame-rate claim. |
 | GLSL numerical targets | [glsl-targets-coast](../examples/glsl-targets-coast/README.md): windowed skeleton with vertex data texture, ping-pong foam and a retained sky bake |
 | Text overlay | [small-text](../examples/small-text/README.md): `WindowsTextRasterizer`, `TextCookOptions`, `UiCanvas` | Measures and cooks text for actual output dimensions; fonts and visual quality depend on the environment. |
 | State and checkpoint | [state-checkpoint](../examples/state-checkpoint/README.md): `GameFormat` | One state for Step, display, inspection and save/load; example appearance is illustrative. |

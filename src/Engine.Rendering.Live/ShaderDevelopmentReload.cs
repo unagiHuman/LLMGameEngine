@@ -17,6 +17,14 @@ public interface ISkeletonShaderTargets : IShaderDevelopmentModule
     void ConfigureTargets(ColorPipelineBuilder targets, Func<ShaderProgram, PostShaderPackage> cookPass);
 }
 
+/// <summary>Optional skeleton PostModule declaration of one RenderBudgetPolicy. The skeleton uses it for the
+/// per-frame RenderSceneBuilder (SceneDraw.Builder), the author pipeline (UseDeviceBudget before any declaration)
+/// and SceneDraw.RenderBudget for UiCanvas. Without it the Standard compatibility limits apply.</summary>
+public interface ISkeletonRenderBudget : IShaderDevelopmentModule
+{
+    RenderBudgetPolicy RenderBudget { get; }
+}
+
 /// <summary>Optional skeleton MaterialModule with a linked, cooked vertex program.</summary>
 public interface ISkeletonVertexMaterial : IShaderDevelopmentModule
 {
@@ -297,6 +305,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
         try
         {
             var stage = Stopwatch.StartNew(); var module = candidate.RequireModule<IShaderDevelopmentModule>();
+            if (module is ISkeletonRenderBudget && kind != ShaderDevelopmentKind.Color)
+                throw new RenderContractException("SKELETON_RENDER_BUDGET_MODULE", "Declare ISkeletonRenderBudget in PostModule.");
             if (module is ISkeletonMaterialPrograms named)
             {
                 if (kind != ShaderDevelopmentKind.Material)
@@ -346,12 +356,17 @@ public sealed class ShaderDevelopmentReload : IDisposable
             ColorPipelinePlan? targets = null;
             if (kind == ShaderDevelopmentKind.Color) color = cooker.Cook(shader, RenderShaderKind.Color, cancellation).Package;
             else material = cooker.CookMaterial(shader, vertex, cancellation).Package;
+            RenderBudgetPolicy? budget = null;
+            if (module is ISkeletonRenderBudget declared)
+                budget = declared.RenderBudget ?? throw new RenderContractException("SKELETON_RENDER_BUDGET_REQUIRED",
+                    "ISkeletonRenderBudget.RenderBudget returned null. Return new RenderBudgetPolicy(nativeBytes, inputBytes).");
             if (module is ISkeletonShaderTargets skeleton)
             {
                 if (color is null) throw new RenderContractException("SKELETON_TARGET_MODULE", "Declare skeleton targets in PostModule.");
                 targets = AuthorShaderComposition.BuildPlan(color, null, builder => skeleton.ConfigureTargets(builder,
-                    program => cooker.Cook(program, RenderShaderKind.Compute, cancellation).Package));
+                    program => cooker.Cook(program, RenderShaderKind.Compute, cancellation).Package), budget);
             }
+            else if (budget is not null) targets = AuthorShaderComposition.BuildPlan(color!, null, null, budget);
             cookMs = stage.Elapsed.TotalMilliseconds;
             var notices=shader.AuthoringWarnings.Select(d=>new RenderLiveDiagnostic(d.Code,"Warning",d.Message,NormalizeLocation(d.Source?.File,file),d.Source?.Line??0,d.Source?.Column??0));
             return new(id, file, true, null, [..compile.Diagnostics,..notices], compile.SourceSha256, Timing(), color, material, retired)

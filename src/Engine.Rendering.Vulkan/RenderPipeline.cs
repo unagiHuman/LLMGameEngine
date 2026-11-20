@@ -535,7 +535,9 @@ public sealed unsafe partial class ForwardRenderer
         int required=checked(ui.Length*32);
         if(required>_pipelineUiBytes.Length)
         {
-            if(ActiveDeviceBudget is null)throw new RenderContractException("FRAME_PROFILE");
+            if (ActiveDeviceBudget is null)
+                throw new RenderContractException("FRAME_PROFILE",
+                    $"Pipeline color UI quads={ui.Length}, buffer capacity={_pipelineUiBytes.Length / 32}. Reduce the quad count or use a compatible DeviceBudget pipeline. {RenderBudgetPipelineDiagnostics.SkeletonDeclaration}");
             var candidate=Buffer((ulong)required,BufferUsageFlags.StorageBufferBit);
             try{var staging=new byte[required];BudgetHostStagingDelta(required-_pipelineUiBytes.Length);var old=_pipelineUi;_pipelineUi=candidate;_pipelineUiBytes=staging;RefreshSceneBufferDescriptors();if(old is not null)Free(old);}
             catch{Free(candidate);throw;}

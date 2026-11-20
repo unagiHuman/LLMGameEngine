@@ -57,7 +57,7 @@ public sealed unsafe partial class ForwardRenderer
             throw new RenderContractException("UI_TEXTURE_CACHE_CAPACITY");
         if(layer.DeviceBudget is not null)
         {
-            var policy=ActiveDeviceBudget??throw new RenderContractException("UI_DEVICE_BUDGET_PIPELINE_REQUIRED");
+            var policy=ActiveDeviceBudget??throw RenderBudgetPipelineDiagnostics.PipelineRequired("UI_DEVICE_BUDGET_PIPELINE_REQUIRED",$"UI overlay layer (quads={layer.Quads.Count})");
             long bytes=checked((long)layer.Quads.Count*192+layer.Quads.DistinctBy(q=>q.Texture.ContentSha256).Sum(q=>(long)q.Texture.LogicalBytes));
             layer.DeviceBudget.ValidateInput(bytes);policy.ValidateInput(bytes);
             foreach(var quad in layer.Quads)ValidateSceneTexture(quad.Texture.Width,quad.Texture.Height,false);
