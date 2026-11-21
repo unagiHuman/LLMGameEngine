@@ -370,6 +370,7 @@ public sealed class GameShell : IDisposable
 #endif
         var lines = new HudLines(); Rules.Hud(lines); string label = lines.ToString();
         if (label.Length == 0) return frame;
+        // Text textures are at most 1024 x 1024 (TEXT_OPTIONS). Keep both caps at or below 1024; the window is 1920 wide by default.
         int canvasWidth = Math.Min(1000, Math.Max(1, width-32)), canvasHeight = Math.Min(256, Math.Max(1, height-32));
         var advice = WindowsTextRasterizer.FitWithCanvasAdvice(label, new(FontSize: 22, Width: canvasWidth, Height: canvasHeight), 12);
         if (!advice.Fits) throw new TextAssetException(advice);

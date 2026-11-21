@@ -54,6 +54,11 @@ public sealed partial class AuthorShaderComposition
         configureTargets?.Invoke(target.Colors);
         bool usesTime=post.Program.Parameters.Any(p=>p.Kind=="uniform"&&p.Name=="glslTime"&&p.Type==ShaderValueType.Float);
         bool usesResolution=post.Program.Parameters.Any(p=>p.Kind=="uniform"&&p.Name=="glslResolution"&&p.Type==ShaderValueType.Float2);
+        var other=post.Program.Parameters.Where(p=>p.Kind=="uniform"&&!(p.Name=="glslTime"&&p.Type==ShaderValueType.Float)&&!(p.Name=="glslResolution"&&p.Type==ShaderValueType.Float2)).Select(p=>p.Name).ToArray();
+        if(other.Length!=0)throw new RenderContractException("COLOR_PLAN_UNIFORMS",
+            $"the final post shader declares uniforms {string.Join(", ",other)}. The game-skeleton post pass supplies only glslTime (float) and glslResolution (vec2). "
+            +"For other per-frame values, add a pass with ColorPipelineBuilder.Compute(id, program, target, initialValues) in PostModule, set it with SceneDraw.SetShaderValue(id, name, value) and sample its target in the post shader; "
+            +"or use a material program uniform (SceneDraw.SetMaterialShaderValue).");
         var uniforms=new Dictionary<string,float[]>(StringComparer.Ordinal);
         if(usesTime)uniforms.Add("glslTime",[0f]);
         if(usesResolution)uniforms.Add("glslResolution",[1920f,1080f]);

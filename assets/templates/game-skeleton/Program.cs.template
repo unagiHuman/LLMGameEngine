@@ -797,6 +797,8 @@ while (window.IsOpen)
             using var image = new FileStream(releaseCapturePath!, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             image.Write(System.Text.Encoding.ASCII.GetBytes($"P6\n{capture.Width} {capture.Height}\n255\n"));
             for (int i = 0; i < pixels.Length; i += 4) image.Write(pixels.AsSpan(i, 3));
+            // A History reset by the same input on every frame discards History effects; report it with the capture.
+            if (renderer?.InspectAppearanceReset()?.Warning is { } historyWarning) Console.WriteLine("GAME_RENDER_WARNING " + historyWarning);
             window.Close();
         }
         else if (releaseCaptureView is not null) game.Step(default);

@@ -19,9 +19,11 @@ public sealed record RenderMaterialFieldBinding(string ResourceId,int Width,int 
         if(LayerRows!=0||SliceHeight!=0)
         {
             if(Width is <1 or >512||SliceHeight is <1 or >512||LayerRows is <2 or >4
-                ||Height!=SliceHeight*LayerRows||Height>1024)throw new RenderContractException("MATERIAL_FIELD_LAYERED_ROWS");
+                ||Height!=SliceHeight*LayerRows||Height>1024)throw new RenderContractException("MATERIAL_FIELD_LAYERED_ROWS",
+                $"field={ResourceId}; Width={Width}, SliceHeight={SliceHeight}, LayerRows={LayerRows}, Height={Height}. Allowed: Width and SliceHeight 1..512, LayerRows 2..4, Height = SliceHeight x LayerRows and at most 1024.");
         }
-        else if(Width is <1 or >512||Height is <1 or >512)throw new RenderContractException("MATERIAL_FIELD_EXTENT");
+        else if(Width is <1 or >512||Height is <1 or >512)throw new RenderContractException("MATERIAL_FIELD_EXTENT",
+            $"field={ResourceId}; Width={Width}, Height={Height}. Each axis must be 1..512. For a taller field use LayerRows (2..4 row slices of at most 512, total Height at most 1024); otherwise reduce the field resolution.");
         if(!Enum.IsDefined(Filter)||!Enum.IsDefined(Address))throw new RenderContractException("MATERIAL_FIELD_SAMPLER");
     }
 }

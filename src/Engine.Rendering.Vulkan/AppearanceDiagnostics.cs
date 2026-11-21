@@ -66,8 +66,9 @@ public sealed unsafe partial class ForwardRenderer
         _appearanceResetFrames=cause==_lastAppearanceCause?_appearanceResetFrames+1:1;_lastAppearanceCause=cause;
         string? warning=_appearanceResetFrames>=30?$"{cause} has reset History for {_appearanceResetFrames} consecutive frames. For continuous inputs use NumericHistoryInputUniform or View input, or explicitly select PreserveAppearance for independent History.":null;
         _appearanceResetObservation=new(causes.ToArray(),_appearanceResetFrames,warning);
-        Console.Error.WriteLine("[render] appearance-change: "+cause);
-        if(_appearanceResetFrames==30)Console.Error.WriteLine("[render warning] "+warning);
+        // One line per new cause keeps the 30-frame warning visible instead of repeating the same cause every frame.
+        if(_appearanceResetFrames==1)Console.Error.WriteLine("[render] appearance-change: "+cause);
+        if(_appearanceResetFrames==30||_appearanceResetFrames>30&&_appearanceResetFrames%600==0)Console.Error.WriteLine("[render warning] "+warning);
     }
     public RenderAppearanceResetObservation? InspectAppearanceReset()
     {Own();return _appearanceResetObservation is {} value?value with{Causes=value.Causes.ToArray()}:null;}
