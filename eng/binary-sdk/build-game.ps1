@@ -163,6 +163,35 @@ try{
             Set-Content -LiteralPath (Join-Path $output 'game-product.json') -Encoding utf8}
         else{Write-Host 'GAME_DEVELOPMENT_NOT_RELEASABLE: no product receipt; launch only through the development host.'}
         Write-BuildTiming 'product-inventory'
+        # A normal launch shows the UI, which --capture hides. Run the product's first frame (tick 0, 1280x720, with the UI)
+        # through the CPU checks so a UI or render-contract exception stops the build instead of the first normal launch.
+        if(-not $Development -and $Runtime -cne 'Wasm' -and $manifest.templateId -ceq 'game-skeleton-v1' -and
+            [IO.File]::ReadAllText((Join-Path $gameRoot 'Program.cs')).Contains('"--first-frame"')){
+            $frameOut=$output+'.first-frame.out.log';$frameErr=$output+'.first-frame.err.log';$oldShaders=$env:MINIGAME_SHADERS
+            try{
+                $env:MINIGAME_SHADERS=Join-Path $sdk 'shaders'
+                $frameStart=if($Runtime -ceq 'CoreCLR'){@{FilePath=$Dotnet;ArgumentList=@('"'+(Join-Path $output ($gameName+'.dll'))+'"','--first-frame')}}else{@{FilePath=(Join-Path $output ($gameName+'.exe'));ArgumentList=@('--first-frame')}}
+                $frame=Start-Process @frameStart -WorkingDirectory $output -NoNewWindow -PassThru -RedirectStandardOutput $frameOut -RedirectStandardError $frameErr
+                if(-not $frame.WaitForExit(30000)){
+                    & taskkill /PID $frame.Id /T /F *> $null;$frame.WaitForExit()
+                    Write-Host 'GAME_FIRST_FRAME_UNANSWERED: the product did not finish --first-frame within 30 s, so the first frame with the UI was not checked. If the host argument handling was changed, keep --first-frame working, or run check-game.ps1 -Smoke -AsLaunched before delivery.'
+                }else{
+                    $frame.WaitForExit();$frameLines=@(Get-Content -LiteralPath $frameOut,$frameErr|Where-Object {$_})
+                    if($frame.ExitCode -ne 0){
+                        $reason=@($frameLines|Where-Object {$_ -match 'GAME_FIRST_FRAME_REJECTED|Exception|[A-Z][A-Z0-9]+_[A-Z0-9_]+:'}|Select-Object -First 2)
+                        if(-not $reason){$reason=@($frameLines|Select-Object -First 2)}
+                        $reason|ForEach-Object {Write-Host $_}
+                        Write-Host ('GAME_FIRST_FRAME_REJECTED: a normal launch (no arguments, UI shown) fails on its first frame, which --capture does not show. The first frame was checked at 1280x720 on the CPU (exit '+$frame.ExitCode+'). Fix the cause above and build again. Product kept for inspection: '+$output)
+                        exit 1
+                    }
+                    $frameLines|Where-Object {$_ -match '^First frame '}|Select-Object -First 1|ForEach-Object {Write-Host ('GAME_FIRST_FRAME '+$_)}
+                }
+            }finally{
+                $env:MINIGAME_SHADERS=$oldShaders
+                foreach($log in @($frameOut,$frameErr)){if(Test-Path -LiteralPath $log){Remove-Item -LiteralPath $log}}
+            }
+            Write-BuildTiming 'first-frame'
+        }
         Write-Host "Game products: $output"
     }
     exit $buildExit
