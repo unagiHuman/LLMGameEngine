@@ -34,7 +34,8 @@ function Stage([string]$Name,[scriptblock]$Body){
         $script:failed=$true
         $lines=Get-Content -LiteralPath $log
         $diagnostic=if($Name -ceq 'Run'){$lines|Where-Object {$_ -match '\bGAME_RUN_CHILD_FAILED\b'}|Select-Object -First 1}
-        if(-not $diagnostic){$diagnostic=$lines|Where-Object {$_ -match '(\berror\b|\b[A-Z][A-Z0-9]+_[A-Z0-9_]+\b|EXPECT_)'}|Select-Object -First 1}
+        # SDK_BINARY_FULL_VERIFICATION / SDK_BINARY_RECEIPT_MATCH are the SDK check's success lines at the top of every build log, not causes.
+        if(-not $diagnostic){$diagnostic=$lines|Where-Object {$_ -match '(\berror\b|\b[A-Z][A-Z0-9]+_[A-Z0-9_]+\b|EXPECT_)' -and $_ -notmatch '^\s*SDK_BINARY_(FULL_VERIFICATION|RECEIPT_MATCH)\s*$'}|Select-Object -First 1}
         if($code -eq 124 -and -not $diagnostic){$diagnostic='GAME_CHECK_TIMEOUT: exit=124'}
         if(-not $diagnostic){$diagnostic=$lines|Where-Object {$_}|Select-Object -First 1}
         Write-Output ('Diagnostic: '+([string]$diagnostic).Trim())
