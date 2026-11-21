@@ -346,10 +346,18 @@ public sealed partial class ColorPipelineBuilder
         var result=Add(id, "shader", input, auxiliary, package.Program.OutputSemantic, package, values, owned);
         passes[^1]=passes[^1] with {Samples=bindings}; return result;
     }
+    // Every uniform the pass program declares needs exactly one initial value; name both sides of the difference.
+    internal static string UniformMismatch(IEnumerable<string> declared, IEnumerable<string>? supplied)
+    {
+        var want = declared.ToArray(); var have = supplied?.ToArray() ?? [];
+        static string List(IEnumerable<string> names) { var all = names.ToArray(); return all.Length == 0 ? "none" : string.Join(", ", all); }
+        return $"declared uniforms: {List(want)}; initial values: {List(have)}; missing: {List(want.Except(have, StringComparer.Ordinal))}; unexpected: {List(have.Except(want, StringComparer.Ordinal))}. Pass one initial value per declared uniform (for example the values dictionary of ColorPipelineBuilder.Compute/Shader), or remove the unused uniform.";
+    }
     internal static (float[] Values, Dictionary<string, float[]> Owned) ValidateUniforms(ShaderProgram program, IReadOnlyDictionary<string, float[]>? uniforms)
     {
         var expected = program.Parameters.Where(p => p.Kind == "uniform").ToArray();
-        if ((uniforms?.Count ?? 0) != expected.Length) throw new RenderContractException("COLOR_PLAN_UNIFORMS");
+        if ((uniforms?.Count ?? 0) != expected.Length || expected.Any(p => uniforms?.ContainsKey(p.Name) != true))
+            throw new RenderContractException("COLOR_PLAN_UNIFORMS", UniformMismatch(expected.Select(p => p.Name), uniforms?.Keys));
         var values = new List<float>(); var owned = new Dictionary<string, float[]>(StringComparer.Ordinal);
         foreach (var p in expected)
         {
