@@ -334,7 +334,9 @@ if (developmentTiming && devControl is not null && synchronous is not null)
 if (developmentPrewarm) File.WriteAllText(Path.Combine(devControl!, "prepared.txt"), Stopwatch.GetTimestamp().ToString(System.Globalization.CultureInfo.InvariantCulture));
 #endif
 // WM_CLOSE, Escape and smoke shutdown drain accepted frames before the HWND is destroyed.
-window.BeforeClose = () => threaded?.Drain();
+// GPU1 submits with BeginPresent and shows the frame at the next EndPresent; finish it here while the surface still exists.
+// Otherwise the presenter's Dispose presents into a destroyed window and fails with ErrorSurfaceLostKhr.
+window.BeforeClose = () => { threaded?.Drain(); synchronous?.EndPresent(); };
 long size = window.SizeRevision; var clock = Stopwatch.StartNew(); double last = clock.Elapsed.TotalSeconds, debt = 0;
 var releaseFrames = new List<double>(); double releaseStart = clock.Elapsed.TotalSeconds, releaseLast = releaseStart;
 #if SKELETON_DEV
