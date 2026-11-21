@@ -283,7 +283,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     {if(result==Result.Success)return;Poison(name+": "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}
     private void Poison(string reason){_poisoned=true;_poisonReason=reason;}
     private static string VersionText(uint v)=>$"{(v>>22)&0x7f}.{(v>>12)&0x3ff}.{v&0xfff}";
-    private void Own(){ObjectDisposedException.ThrowIf(_disposed,this);if(_poisoned)throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");}
+    private void Own(){ObjectDisposedException.ThrowIf(_disposed,this);if(_poisoned)throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");
+        // A split synchronous frame completes before any owner call can observe or change renderer state.
+        if(_pendingSharedFrame is{Completed:false}&&!_splitSharedRecording)Wait();}
     /// <summary>Complete submitted GPU frames without reading any image. A failed fence throws before client temporal metadata is committed.</summary>
     public void CompletePendingFrames(){Own();Wait();}
     public ForwardNativeResources Resources()=>new(_created,_destroyed,_created-_destroyed,_allocation,_peakAllocation,_submitted,_completed,_poisoned,_poisonReason);
@@ -348,7 +350,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private void Submit()
     {Check(_vk.EndCommandBuffer(_command),"EndCommandBuffer");Fence fence=_fence;Check(_vk.ResetFences(_device,1,in fence),"ResetFence");CommandBuffer command=_command;var submit=new SubmitInfo{SType=StructureType.SubmitInfo,CommandBufferCount=1,PCommandBuffers=&command};long latencySubmit=LatencySubmitStart();Result result=_vk.QueueSubmit(_queue,1,in submit,_fence);LatencySubmitEnd(latencySubmit);if(result!=Result.Success){Poison("QueueSubmit: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_submitted++;Wait();}
     private void Wait()
-    {if(_recordingGpuFrame is not null)return;DrainGpuFrames();if(_submitted==0||_submitted==_completed)return;long profileStart=_gpuProfileActive?Stopwatch.GetTimestamp():0;Fence fence=_fence;long latencyFence=LatencyFenceStart();Result result=_vk.WaitForFences(_device,1,in fence,true,10_000_000_000);LatencyFenceEnd(latencyFence);_submissions.Add(new(_submitted,_fence.Handle,(int)result,result==Result.Success));if(_submissions.Count>512)_submissions.RemoveAt(0);if(result!=Result.Success){Poison("Fence: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_completed=_submitted;if(_gpuProfileActive)_gpuProfileFenceWaits.Add(new(_gpuProfileSubmission,GpuProfileOutput.Milliseconds(profileStart,Stopwatch.GetTimestamp())));}
+    {if(_recordingGpuFrame is not null)return;DrainGpuFrames();if(_submitted==0||_submitted==_completed){CompletePendingSharedFrame();return;}long profileStart=_gpuProfileActive?Stopwatch.GetTimestamp():0;Fence fence=_fence;long latencyFence=LatencyFenceStart();Result result=_vk.WaitForFences(_device,1,in fence,true,10_000_000_000);LatencyFenceEnd(latencyFence);_submissions.Add(new(_submitted,_fence.Handle,(int)result,result==Result.Success));if(_submissions.Count>512)_submissions.RemoveAt(0);if(result!=Result.Success){Poison("Fence: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_completed=_submitted;if(_gpuProfileActive)_gpuProfileFenceWaits.Add(new(_gpuProfileSubmission,GpuProfileOutput.Milliseconds(profileStart,Stopwatch.GetTimestamp())));CompletePendingSharedFrame();}
     public void Dispose()
     {
 #if SHADER_DEVELOPMENT_WORKER

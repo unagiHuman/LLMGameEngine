@@ -335,7 +335,11 @@ public sealed unsafe partial class ForwardRenderer
         try
         {
             var frame=ProfiledDrawSharedGpuFrame(prepared.Input,sequence,prepared,profileStart);
-            if(batch is not null)cache.Commit(batch);
+            if(batch is not null)
+            {
+                if(_pendingSharedFrame is{Completed:false} split){var prior=split.Completion;var accepted=batch;split.Completion=()=>{prior?.Invoke();cache.Commit(accepted);};}
+                else cache.Commit(batch);
+            }
             return frame;
         }
         finally{owned.Clear();}
@@ -424,7 +428,7 @@ public sealed unsafe partial class ForwardRenderer
         if(deferredFrame is not null)_deferredFramePendingSubmission=_submitted+1;
         if(input.Overlay is {Quads.Count:>0} imageUi)
         {
-            if(_recordingGpuFrame is null)Submit();draws+=ExecuteUiOverlay(imageUi,_pipelineOutput!,gpuOnly?ImageLayout.TransferDstOptimal:ImageLayout.TransferSrcOptimal,gpuOnly?null:_pipelineReadback,publication);
+            if(_recordingGpuFrame is null&&!_splitSharedRecording)Submit();draws+=ExecuteUiOverlay(imageUi,_pipelineOutput!,gpuOnly?ImageLayout.TransferDstOptimal:ImageLayout.TransferSrcOptimal,gpuOnly?null:_pipelineReadback,publication);
         }
         else if(publication is {} sharedPublication)
         {
@@ -448,6 +452,25 @@ public sealed unsafe partial class ForwardRenderer
                 _pipelineDraws=draws;_pipelineInstanceDraws=instanceDraws;
             };
             return null;
+        }
+        if(_splitSharedRecording&&_pendingSharedFrame is{} split)
+        {
+            // Split synchronous frame: the same completion work as below, run after the owner Fence.
+            if(gpuOnly&&!diagnostics&&!buildMetadata&&deferredFrame is null&&publication is not null)
+            {
+                var splitCpu=cpu;var splitGraph=graph;int splitDraws=draws,splitInstanceDraws=instanceDraws;
+                split.Completion=()=>
+                {
+                    ValidateGeometryResult();
+                    CommitComputeReuse();CommitColorHistories();CommitColorView(view,input.Scene.Camera);CommitMotionFrame(motionFrame,motionTable,input.Binding);CommitTransparentCamera(input.Scene.Camera);_completedAppearance=appearance;if(appearanceDetails is not null)CommitAppearanceDiagnostics(appearanceDetails,appearanceCauses);ClearScheduledTemporal();
+                    ProfileGpuPasses(splitGraph,splitCpu,_pipelineQueries);PartitionFusedPostGpuTimings();_pipelineFrameAvailable=true;
+                    _pipelineDraws=splitDraws;_pipelineInstanceDraws=splitInstanceDraws;
+                    _lastReadbackObservation=new(_frameCopies.ToArray(),0UL,_submitted,_completed);
+                    _activeMaterialIds=input.Scene.Materials.Select(m=>m.Id).ToArray();
+                };
+                return null;
+            }
+            Wait();split.Completed=true;
         }
         // Both normal Post and shared Post/copy have completed their owner Fence here.
         ValidateGeometryResult();

@@ -127,7 +127,7 @@ public sealed unsafe partial class ForwardRenderer
             passes.Add(new("image-ui-host", "Completed UI color host visibility", [new("ui-readback", "host-read")], ["image-ui-readback"], "ForwardRenderer.ExecuteUiOverlay", ""));
         }
         var graph = RenderGraphCompiler.Compile(new(resources.ToArray(), passes.ToArray()));
-        if(_recordingGpuFrame is null)Begin();
+        if(_recordingGpuFrame is null&&!_splitSharedRecording)Begin();
         foreach (var pass in graph.Passes)
         {
             foreach (var barrier in graph.Barriers.Where(b => b.BeforePass == pass.Id))

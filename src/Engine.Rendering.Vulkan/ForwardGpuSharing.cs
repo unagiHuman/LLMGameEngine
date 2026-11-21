@@ -120,12 +120,18 @@ public sealed unsafe partial class ForwardRenderer
             slot.Initialized=true;slot.Outstanding=true;slot.ReleaseAcknowledged=false;slot.Sequence=publication.Frame.Sequence;
             _sharedSequence=slot.Sequence;_sharedCursor=(publication.Index+1)%_sharedSlots.Count;
         }
-        else Wait();
+        else if(!_splitSharedRecording)Wait();
     }
     private SharedGpuFrame CommitSharedGpuPublication(SharedGpuPublication publication)
     {
+        if(_completed!=_sharedCopySubmitted)throw new RenderContractException("GPU_SHARED_PUBLICATION_NOT_COMPLETED");
+        return CommitSharedGpuPublication(publication,_sharedCopySubmitted);
+    }
+    // A split synchronous frame commits by its own submission serial: owner work after it may have completed later submissions.
+    private SharedGpuFrame CommitSharedGpuPublication(SharedGpuPublication publication,long serial)
+    {
         ValidateSharedGpuPublication(publication);
-        if(_sharedCopySubmitted<=publication.BeforeSubmitted||_completed!=_sharedCopySubmitted)throw new RenderContractException("GPU_SHARED_PUBLICATION_NOT_COMPLETED");
+        if(serial<=publication.BeforeSubmitted||_completed<serial)throw new RenderContractException("GPU_SHARED_PUBLICATION_NOT_COMPLETED");
         var slot=publication.Slot;slot.Initialized=true;slot.Outstanding=true;slot.ReleaseAcknowledged=false;slot.Sequence=publication.Frame.Sequence;
         _sharedSequence=slot.Sequence;_sharedCursor=(publication.Index+1)%_sharedSlots.Count;return publication.Frame;
     }
