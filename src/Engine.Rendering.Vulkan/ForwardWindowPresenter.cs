@@ -44,13 +44,33 @@ public sealed class ForwardWindowPresenter : IDisposable
     private ForwardRenderer renderer;
     private readonly SharedGpuPresenter presenter;
     private long sequence;
-    private bool disposed;
+    private bool disposed, pendingPresent;
     private readonly bool distributionAuditRegistered;
     internal ForwardWindowPresenter(ForwardRenderer renderer, SharedGpuPresenter presenter)
     { this.renderer = renderer; this.presenter = presenter; distributionAuditRegistered=DistributionResourceAudit.Enabled; if(distributionAuditRegistered) DistributionResourceAudit.PresenterStarted(); }
-    public SharedGpuPresentObservation Present(RenderSceneFrame frame, string sceneId, bool captureDiagnostic = false)
+    /// <summary>Submit a validated authoring frame and return before the GPU finishes it, so the caller can prepare the
+    /// next frame meanwhile. EndPresent waits for it, shows it and acknowledges its release; the next BeginPresent,
+    /// Present, Resize or capture does that first. Any renderer call made in between first completes the frame, so it
+    /// sees the same state as after Present. Renderers whose frame cannot be split draw synchronously here.</summary>
+    public void BeginPresent(RenderSceneFrame frame, string sceneId)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this); EndPresent();
+        renderer.BeginDrawSharedGpuFrame(frame, sceneId, ++sequence); pendingPresent = true;
+    }
+    /// <summary>Wait for the frame submitted by BeginPresent and show it. Returns null when no frame is pending.</summary>
+    public SharedGpuPresentObservation? EndPresent(bool captureDiagnostic = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        if (!pendingPresent) return null;
+        pendingPresent = false;
+        var publication = renderer.EndDrawSharedGpuFrame();
+        var release = presenter.Present(publication, captureDiagnostic);
+        renderer.AcknowledgeSharedGpuRelease(release); return presenter.Observation();
+    }
+    public bool PresentPending => pendingPresent;
+    public SharedGpuPresentObservation Present(RenderSceneFrame frame, string sceneId, bool captureDiagnostic = false)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this); EndPresent();
         var publication = renderer.DrawSharedGpuFrame(frame, sceneId, ++sequence);
         var release = presenter.Present(publication, captureDiagnostic);
         renderer.AcknowledgeSharedGpuRelease(release); return presenter.Observation();
@@ -59,23 +79,23 @@ public sealed class ForwardWindowPresenter : IDisposable
     /// mesh and vertex validation is reused through the renderer's private copy.</summary>
     public SharedGpuPresentObservation Present(RenderSceneFrame frame, bool captureDiagnostic = false)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
+        ObjectDisposedException.ThrowIf(disposed, this); EndPresent();
         var publication = renderer.DrawSharedGpuFrame(frame, ++sequence);
         var release = presenter.Present(publication, captureDiagnostic);
         renderer.AcknowledgeSharedGpuRelease(release); return presenter.Observation();
     }
     public SharedGpuPresentObservation Present(ForwardFrameInput frame, bool captureDiagnostic = false)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
+        ObjectDisposedException.ThrowIf(disposed, this); EndPresent();
         var publication = renderer.DrawSharedGpuFrame(frame, ++sequence);
         var release = presenter.Present(publication, captureDiagnostic);
         renderer.AcknowledgeSharedGpuRelease(release); return presenter.Observation();
     }
     public void Resize(uint width, uint height)
-    { ObjectDisposedException.ThrowIf(disposed, this); if (width == 0 || height == 0) throw new ArgumentException("WINDOW_EXTENT"); presenter.Resize(width, height); }
+    { ObjectDisposedException.ThrowIf(disposed, this); if (width == 0 || height == 0) throw new ArgumentException("WINDOW_EXTENT"); EndPresent(); presenter.Resize(width, height); }
     /// <summary>Reject unsupported modes before changing the active mode.</summary>
     public void SetPresentMode(RenderPresentMode mode)
-    { ObjectDisposedException.ThrowIf(disposed, this); presenter.SetPresentMode(mode); }
+    { ObjectDisposedException.ThrowIf(disposed, this); EndPresent(); presenter.SetPresentMode(mode); }
     /// <summary>Try a same-process renderer with an explicitly supported presentation extent.
     /// The previous renderer remains caller-owned and is returned only after a successful trial and adoption.</summary>
     public ForwardRenderer ReplaceRenderer(ForwardRenderer candidate, ForwardFrameInput frame)
@@ -86,6 +106,7 @@ public sealed class ForwardWindowPresenter : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);ArgumentNullException.ThrowIfNull(candidate);ArgumentNullException.ThrowIfNull(frame);
         if(ReferenceEquals(renderer,candidate))throw new RenderContractException("GPU_SHARED_RECONNECT_SAME_RENDERER");
+        EndPresent();
         presenter.AssertCanPrepareLocal();
         var connection=candidate.ConfigureLocalGpuSharing();candidate.ConnectionImported(connection.Id);bool prepared=false,committed=false;
         try
@@ -105,11 +126,12 @@ public sealed class ForwardWindowPresenter : IDisposable
     public RendererInitializationTiming[] InitializationTimings() => presenter.InitializationTimings();
     public SharedGpuDiagnosticObservation DiagnosticObservation() => presenter.DiagnosticObservation();
     public byte[] CaptureDiagnosticRgba()
-    { ObjectDisposedException.ThrowIf(disposed, this); return presenter.CaptureDiagnosticRgba(); }
+    { ObjectDisposedException.ThrowIf(disposed, this); EndPresent(); return presenter.CaptureDiagnosticRgba(); }
     public void Dispose()
     {
         if (disposed) return;
-        presenter.Dispose(); renderer.DisconnectGpuSharing(); disposed = true;
+        try { EndPresent(); }
+        finally { presenter.Dispose(); renderer.DisconnectGpuSharing(); disposed = true; }
         if(distributionAuditRegistered){var audit=presenter.Resources();DistributionResourceAudit.PresenterFinished(audit.Live,audit.AllocationBytes,audit.NtHandlesOpened,audit.NtHandlesClosed,audit.DeviceDestroyed,audit.IdleResult);}
     }
 }

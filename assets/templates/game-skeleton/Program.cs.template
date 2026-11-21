@@ -781,7 +781,13 @@ while (window.IsOpen)
         {
             if (!threaded.TrySubmit(scene, AuthorShaderComposition.SceneId)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
         }
-        else if (game.HasAuthorShaders) synchronous!.Present(scene, AuthorShaderComposition.SceneId, captureDiagnostic: releaseCaptureNow);
+        else if (game.HasAuthorShaders)
+        {
+            // Submit without waiting for the GPU: the next frame's Step and Describe overlap this frame's GPU work.
+            // The next BeginPresent (or any renderer call) completes and shows it; a captured frame is completed here.
+            synchronous!.BeginPresent(scene, AuthorShaderComposition.SceneId);
+            if (releaseCaptureNow) synchronous.EndPresent(captureDiagnostic: true);
+        }
         else synchronous!.Present(scene, captureDiagnostic: releaseCaptureNow);
 #endif
         if (renderer is not null) game.ValidateAuthorFrame(renderer);

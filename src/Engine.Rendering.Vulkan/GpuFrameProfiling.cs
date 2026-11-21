@@ -146,7 +146,9 @@ public sealed unsafe partial class ForwardRenderer
     }
     private SharedGpuFrame ProfiledDrawSharedGpuFrame(ForwardFrameInput input,long sequence,RenderSceneFrame.RenderInput? preparedFrame=null,long? profileStart=null)
     {
-        SharedGpuPublication? publication=null;
+        // A submitted split frame owns its shared slot until EndDrawSharedGpuFrame commits it.
+        if(_pendingSharedFrame is not null)throw new RenderContractException("GPU_SHARED_SPLIT_PENDING","End the submitted frame before drawing the next one.");
+        SharedGpuPublication? publication=null;bool split=SplitSharedEligible;
         _gpuProfileActive=_gpuProfileEnabled;
         if(_gpuProfileActive){_gpuProfilePhases.Clear();_gpuProfileFenceWaits.Clear();_gpuProfilePasses=[];_gpuProfileTimestamps=[];_gpuProfileStart=_gpuProfileCursor=profileStart??Stopwatch.GetTimestamp();_gpuProfileSubmission="draw";}
         try
@@ -156,7 +158,10 @@ public sealed unsafe partial class ForwardRenderer
             {
                 // Reject busy/unacknowledged/old-sequence connections before any Draw or History mutation.
                 publication=ReserveSharedGpuPublication(sequence);frame=publication.Value.Frame;
+                if(split){_pendingSharedFrame=new(){Publication=publication.Value};_splitSharedRecording=true;}
                 _=ExecutePipelineCore(input,false,true,_legacyFrameMetadata,publication,preparedFrame);ProfileMark("draw-result-metadata");
+                // A split frame returns submitted; EndDrawSharedGpuFrame or the next owner call completes and commits it.
+                if(split){_splitSharedRecording=false;if(_pendingSharedFrame is{Completed:false} submitted){submitted.SubmitSerial=_sharedCopySubmitted;return frame;}_pendingSharedFrame=null;}
             }
             else if(_pipelineSettings is not null){_=ExecutePipelineCore(input,false,true,_legacyFrameMetadata,preparedFrame:preparedFrame);ProfileMark("draw-result-metadata");_gpuProfileSubmission="shared-copy";frame=PublishSharedGpuImage(_pipelineOutput!.Handle,_pipelineOutput.Width,_pipelineOutput.Height,ImageLayout.TransferDstOptimal,sequence);}
             else{_=RecordFrame(input,true,false,true);_lastReadbackObservation=new([],0,_submitted,_completed);ProfileMark("draw-result-metadata");_gpuProfileSubmission="shared-copy";var presented=_defaultFxaaOutput??_color;frame=PublishSharedGpuImage(presented.Handle,presented.Width,presented.Height,ImageLayout.ColorAttachmentOptimal,sequence);}
@@ -173,8 +178,8 @@ public sealed unsafe partial class ForwardRenderer
             // A pre-commit exception must never make a signalled binary semaphore reusable.
             return publication is {} completed?CommitSharedGpuPublication(completed):frame;
         }
-        catch{if(publication is {} failed)PoisonSubmittedSharedPublication(failed);throw;}
-        finally{_gpuProfileActive=false;}
+        catch{if(split)_pendingSharedFrame=null;if(publication is {} failed)PoisonSubmittedSharedPublication(failed);throw;}
+        finally{_gpuProfileActive=false;_splitSharedRecording=false;}
     }
 }
 
