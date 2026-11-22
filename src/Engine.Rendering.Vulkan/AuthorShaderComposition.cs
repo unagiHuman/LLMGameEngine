@@ -47,6 +47,12 @@ public sealed partial class AuthorShaderComposition
     public static ColorPipelinePlan BuildPlan(PostShaderPackage post,
         IReadOnlyDictionary<string, RenderDataTextureSource>? dataTextures, Action<ColorPipelineBuilder>? configureTargets,
         RenderBudgetPolicy? deviceBudget)
+        => BuildPlan(post, dataTextures, configureTargets, deviceBudget, enableFxaa: true);
+
+    /// <summary>Build the skeleton author composition. Set <paramref name="enableFxaa"/> to false to omit FXAA.</summary>
+    public static ColorPipelinePlan BuildPlan(PostShaderPackage post,
+        IReadOnlyDictionary<string, RenderDataTextureSource>? dataTextures, Action<ColorPipelineBuilder>? configureTargets,
+        RenderBudgetPolicy? deviceBudget, bool enableFxaa)
     {
         var target = new RenderTargetCompositionBuilder();
         if (deviceBudget is not null) target.Colors.UseDeviceBudget(deviceBudget);
@@ -75,12 +81,17 @@ public sealed partial class AuthorShaderComposition
                 if(!post.Program.Resources.Any(r=>r.Name==name&&r.Kind=="storageBuffer"))
                     throw new RenderContractException("DATA_TEXTURE_POST_BINDING", "No numerical post sampler named "+name+".");
         var output = target.Colors.Shader("post", target.Colors.SceneColor, post, uniforms.Count==0?null:uniforms, samples:samples.Count==0?null:samples);
-        var profile = target.Colors.HasMaterialFieldDeclarations
-            ? new RenderTargetProfile("windows-light", 1, "windows", ["forward-v1"], requiredFeatures: [ColorPipelinePlan.ForwardMaterialFieldCapability])
-            : RenderTargetProfile.WindowsLight;
+        var profile = enableFxaa ? RenderTargetProfile.WindowsForwardFxaa : RenderTargetProfile.WindowsLight;
+        if (target.Colors.HasMaterialFieldDeclarations)
+            profile = new(profile.Id, profile.Version, profile.Target, profile.Implementations,
+                profile.Backend, [ColorPipelinePlan.ForwardMaterialFieldCapability]);
+        RenderRequirement geometry = new("geometry", true, ["forward-v1"]);
+        RenderRequirement[] requirements = enableFxaa
+            ? [geometry, new("anti-aliasing", true, ["fxaa-v1"])]
+            : [geometry];
         return target.Compile(output, profile,
             new RenderDeviceCapabilities("declared skeleton", "1.3", true, true, true, true, true, 8, 128u * 1024 * 1024, 1024, 256, "D32_SFLOAT", false),
-            [new RenderRequirement("geometry", true, ["forward-v1"])]);
+            requirements);
     }
 
     /// <summary>Attach the same owned target declarations in Live and in a cooked product.</summary>

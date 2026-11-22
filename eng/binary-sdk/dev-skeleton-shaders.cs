@@ -30,7 +30,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         string root = Path.Combine(sdk, "tools", "surface-cook", "root");
         string worker = Path.Combine(sdk, "tools", "shader-dev-worker", "slang-worker.exe");
         shaders = Path.Combine(sdk, "shaders");
-        this.original = original;
+        this.original = original with { DefaultFxaaCompute = null };
         this.supportsNamedMaterials = supportsNamedMaterials;
         validator = Path.Combine(shaders, "finite-validation.comp.spv");
         material = new(materialFile, "MaterialModule", root, Path.Combine(work, "material-cook"), Path.Combine(work, "material-cache"), ShaderDevelopmentKind.Material, worker);

@@ -31,7 +31,7 @@ public sealed partial class RenderAuthoringSample
         TextureFilter filter = TextureFilter.Linear, TextureAddress address = TextureAddress.Clamp)
     {
         ArgumentNullException.ThrowIfNull(color);
-        if(color.OutputEncoding==ColorOutputEncoding.DisplaySrgb)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL");
+        if(color.OutputEncoding==ColorOutputEncoding.DisplaySrgb)throw ColorOutputContract.DisplayMustBeFinal();
         if (!Enum.IsDefined(filter) || !Enum.IsDefined(address)) throw new RenderContractException("AUTHORING_SAMPLE_SAMPLER");
         return new(color.Owner, "colorBuffer", color.ResourceId, color.ColorSpace, filter, address);
     }
@@ -140,7 +140,7 @@ public sealed partial class RenderAuthoringBuilder
         IReadOnlyDictionary<string, RenderAuthoringSample>? samples = null)
     {
         Own(input); ArgumentNullException.ThrowIfNull(program); ColorShaderAuthoring.Validate(program);
-        if(input.OutputEncoding==ColorOutputEncoding.DisplaySrgb||auxiliary?.OutputEncoding==ColorOutputEncoding.DisplaySrgb)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL");
+        if(input.OutputEncoding==ColorOutputEncoding.DisplaySrgb||auxiliary?.OutputEncoding==ColorOutputEncoding.DisplaySrgb)throw ColorOutputContract.DisplayMustBeFinal();
         if (program.Nodes[program.OutputNodeId].Type != ShaderValueType.Float4) throw new RenderContractException("AUTHORING_SHADER_OUTPUT_TYPE");
         var color = program.Parameters.FirstOrDefault(p => p.Kind == "input" && p.Name == "color");
         if (color is not null && color.Semantic != input.ColorSpace) throw new RenderContractException("AUTHORING_COLOR_SPACE");
@@ -177,7 +177,11 @@ public sealed partial class RenderAuthoringBuilder
     {
         Own(output);
         if (output.ColorSpace != ShaderSemantic.SrgbColor && output.OutputEncoding!=ColorOutputEncoding.DisplaySrgb) throw new RenderContractException("AUTHORING_OUTPUT_SPACE");
-        if(passes.Any(p=>p.Program?.ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb&&(p.Output!=output.ResourceId||!ReferenceEquals(p,passes[^1]))))throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL");
+        int display = passes.FindIndex(p => p.Program?.ColorOutputEncoding == ColorOutputEncoding.DisplaySrgb);
+        if (display >= 0 && (passes[^1].Output != output.ResourceId
+            || (display != passes.Count - 1 && (display != passes.Count - 2
+                || passes[^1].Kind != "fxaa" || passes[^1].Input != passes[display].Output))))
+            throw ColorOutputContract.DisplayMustBeFinal();
         var geometryPrepasses = ValidateResources();
         var materialPrepasses = ValidateMaterialResources();
         ValidateGBufferResources(geometryPrepasses, materialPrepasses);
@@ -198,7 +202,15 @@ public sealed partial class RenderAuthoringBuilder
             textures.Values.OrderBy(t=>t.Id,StringComparer.Ordinal).Select(t=>new RenderAuthoringTextureInspection(t.Id,t.ResourceId,t.Asset)).ToArray(),deviceBudget);
     }
     private RenderAuthoringColor Builtin(string id, RenderAuthoringColor input, string kind, ShaderSemantic expected, ShaderSemantic output)
-    { Own(input); if(input.OutputEncoding==ColorOutputEncoding.DisplaySrgb)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL"); if (input.ColorSpace != expected) throw new RenderContractException("AUTHORING_COLOR_SPACE"); return Add(id, kind, input, null, output, null); }
+    {
+        Own(input);
+        if (input.OutputEncoding == ColorOutputEncoding.DisplaySrgb)
+        {
+            if (kind != "fxaa") throw ColorOutputContract.DisplayMustBeFinal();
+        }
+        else if (input.ColorSpace != expected) throw new RenderContractException("AUTHORING_COLOR_SPACE");
+        return Add(id, kind, input, null, output, null);
+    }
     private RenderAuthoringColor Add(string id, string kind, RenderAuthoringColor input, RenderAuthoringColor? auxiliary,
         ShaderSemantic output, ShaderProgram? program, IReadOnlyDictionary<string, float[]>? values = null,
         IReadOnlyDictionary<string, RenderAuthoringSample>? bindings = null)
@@ -208,7 +220,8 @@ public sealed partial class RenderAuthoringBuilder
         ChargeDeclaration(id,program is null?0:Encoding.UTF8.GetByteCount(program.CanonicalJson)); if (passes.Count >= PassCapacity) throw new RenderContractException("AUTHORING_PASS_CAPACITY");
         ids.Add(id); string resource = "user-color-" + id;
         passes.Add(new(id, kind, input.ResourceId, auxiliary?.ResourceId, resource, output, program, values, bindings));
-        return new(this, resource, output,program?.ColorOutputEncoding??ColorOutputEncoding.SceneLinear);
+        return new(this, resource, output, kind == "fxaa" ? input.OutputEncoding
+            : program?.ColorOutputEncoding ?? ColorOutputEncoding.SceneLinear);
     }
     private void Own(RenderAuthoringColor? color)
     { if (color is null || !ReferenceEquals(color.Owner, this)) throw new RenderContractException("AUTHORING_COLOR_OWNER"); }

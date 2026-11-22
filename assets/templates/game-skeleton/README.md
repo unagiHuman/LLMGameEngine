@@ -2,9 +2,15 @@
 
 For Three.js concepts see the pinned SDK `docs/threejs-map.md` or use its `find-api.ps1 -ThreeJs MeshStandardMaterial`.
 
+Windows game-skeleton enables `fxaa-v1` by default. The built-in Forward path uses it on GPU1 and GPU2. The author GLSL path uses the Forward and FXAA profile with no Bloom. `SceneLinear` post output is tone mapped and encoded before FXAA. `DisplaySrgb` post output goes directly to FXAA and stays encoded.
+
+To opt out with built-in Forward, set `GameShell.EnableFxaa` to `false` in `GameShell.cs`. With author GLSL, implement `Engine.Rendering.Live.ISkeletonAntialiasing` on `PostModule` and add `public bool EnableFxaa => false;`, then rebuild. Restart the development host when changing the FXAA declaration. Existing games pinned to earlier SDKs keep their rendered output until their hosts are regenerated against the new SDK. The browser templates retain their previous rendering defaults. Use `find-api.ps1 -ThreeJs antialias` for the public API and example.
+
+The unedited skeleton's 256×256 tick-zero offscreen PPM has SHA-256 `3d987037e48f1431c41afb59f8eee800d2fcdc76bde67cfec75b54e80b475d64`. Opt-out uses the previous default image, SHA-256 `0f9dafa5f90ca07e1ab8cbb042dfbc45eddcd1dcbf7cfad15202c1c17d0e8d4a`.
+
 During a development session, send `{"command":"resize","width":800,"height":600}` to resize the existing window without restarting the process. Client width is 320–7680 and height is 200–4320; the result reports the actual size.
 
-Edit **GameRules.cs** only: StateData properties are automatically source-generated into Save/Load; Step receives exactly 1/64 second of game time, held buttons and press edges. Describe builds the visible scene from that state; Hud supplies fitted text; Inspect supplies named JSON values. There are no game rules in this template.
+Edit **GameRules.cs** to add game logic. StateData properties are automatically source-generated into Save/Load; Step receives exactly 1/64 second of game time, held buttons and press edges. Describe builds the visible scene from that state; Hud supplies fitted text; Inspect supplies named JSON values. There are no game rules in this template.
 
 Describe registers the whole scene every frame. The shell keeps one `RenderSceneBuilder` and runs Describe inside `RenderSceneBuilder.Declare`: a mesh whose id, metadata and vertex/index bytes equal the previous frame's is kept with its validation, and so are unchanged materials and instances; changed ones are validated and copied again; elements no longer registered are removed. Build large meshes once (for example in a field) and pass the same arrays every frame; a mesh rebuilt every frame is validated every frame. Editing a registered array in place is detected by the byte comparison.
 

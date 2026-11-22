@@ -21,7 +21,8 @@ if($LASTEXITCODE -eq 0){
     }
     $readme=Join-Path $output 'README.md'
     $quickstart=(Join-Path $sdk 'QUICKSTART.md').Replace('\','/')
-    [IO.File]::WriteAllText($readme,("[Start here: QUICKSTART]("+$quickstart+")"+[Environment]::NewLine+[Environment]::NewLine+[IO.File]::ReadAllText($readme)),[Text.UTF8Encoding]::new($false))
+    $readmeBody=if(Test-Path -LiteralPath $readme -PathType Leaf){[IO.File]::ReadAllText($readme)}else{''}
+    [IO.File]::WriteAllText($readme,("[Start here: QUICKSTART]("+$quickstart+")"+[Environment]::NewLine+[Environment]::NewLine+$readmeBody),[Text.UTF8Encoding]::new($false))
     # Discovery locator mirrors the pinned binding, resolved against the locator directory.
     $locator=Join-Path $output 'sdk-path.txt'
     $binding=Get-Content -LiteralPath (Join-Path $output 'game-sdk-manifest.json') -Raw | ConvertFrom-Json

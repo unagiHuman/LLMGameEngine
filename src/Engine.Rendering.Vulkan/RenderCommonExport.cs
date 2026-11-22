@@ -148,7 +148,9 @@ public sealed partial class RenderAuthoringComposer
         if(final.OutputEncoding==ColorOutputEncoding.DisplaySrgb)
         {
             if(profile.Target!="windows")throw new RenderContractException("COLOR_OUTPUT_DISPLAY_TARGET_UNSUPPORTED");
-            if(composer.Graph.ExplicitTone is not null||profile.Implementations.Contains("bloom-v1",StringComparer.Ordinal)||profile.Implementations.Contains("fxaa-v1",StringComparer.Ordinal))throw new RenderContractException("COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL");
+            if(composer.Graph.ExplicitTone is not null||profile.Implementations.Contains("bloom-v1",StringComparer.Ordinal))
+                throw ColorOutputContract.DisplayMustBeFinal();
+            if(profile.Implementations.Contains("fxaa-v1",StringComparer.Ordinal))final=builder.Fxaa("target-fxaa",final);
         }
         else if(final.ColorSpace==ShaderSemantic.LinearColor)
         {

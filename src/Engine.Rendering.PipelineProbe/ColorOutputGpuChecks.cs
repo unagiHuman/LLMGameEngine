@@ -37,17 +37,28 @@ internal static partial class Program
             var settings=new RenderPipelineSettings(32,24,32,24);var effects=Path.Combine(shaders,"effects.comp.spv");
             var scene=AtmosphereScene(report.BuildHash);var original=scene.ToForwardFrameInput();
             var ui=Enumerable.Range(0,4).Select(i=>new UiQuad(i*.25f,0,.25f,.25f,new Vector4(i*.2f,.25f,.75f,1))).ToArray();
-            byte[] Run(string name,Vector4 value,ColorOutputEncoding encoding,ToneMapOperator? tone,UiQuad[] quads,UiLayer? overlay=null)
+            var capabilities = new RenderDeviceCapabilities("probe","1.3",true,true,true,true,true,8,128u*1024*1024,1024,256,"D32_SFLOAT",false);
+            byte[] Run(string name,Vector4 value,ColorOutputEncoding encoding,ToneMapOperator? tone,UiQuad[] quads,UiLayer? overlay=null,bool fxaa=false)
             {
                 var b=new ShaderGraphBuilder();var program=b.Build("colorOutputProbe",b.Constant(value,ShaderSemantic.LinearColor),encoding);
                 var package=CookSampling(root,output,name,program);
                 var target=new RenderTargetCompositionBuilder();target.Forward("geometry","scene","main");
                 var color=target.Colors.Shader("post",target.Colors.SceneColor,package);
                 if(tone is {} selected){using var cooker=new ShaderDevelopmentCooker(root,Path.Combine(output,"tone-"+name));target.SetToneMap(selected,1f,cooker);}
-                var plan=target.Compile(color,RenderTargetProfile.WindowsLight,new RenderDeviceCapabilities("probe","1.3",true,true,true,true,true,8,128u*1024*1024,1024,256,"D32_SFLOAT",false),[new RenderRequirement("geometry",true,["forward-v1"])]);
+                RenderRequirement geometry = new("geometry",true,["forward-v1"]);
+                var profile = fxaa ? RenderTargetProfile.WindowsForwardFxaa : RenderTargetProfile.WindowsLight;
+                var plan=target.Compile(color,profile,capabilities,fxaa ? [geometry, new("anti-aliasing",true,["fxaa-v1"])] : [geometry]);
                 string planPath=Path.Combine(output,name+"-plan.json");File.WriteAllText(planPath,ColorPipelineJson.Write(plan));
                 var restored=ColorPipelineJson.Load(planPath);
                 Check("display-plan-roundtrip-"+name,restored.Composition!.Identity==plan.Composition!.Identity&&restored.Composition.DisplaySrgbOutput==(encoding==ColorOutputEncoding.DisplaySrgb),"owned package and output contract survive plan reload");
+                if (fxaa)
+                {
+                    var recompiled = RenderTargetCompositionBuilder.Recompile(restored, profile, capabilities);
+                    Check("display-fxaa-order-recompile",
+                        recompiled.Composition!.Identity == plan.Composition!.Identity
+                        && recompiled.Inspect().Select(p => p.Id).SequenceEqual(["user-post", "user-target-fxaa"]),
+                        "Display post feeds final FXAA directly after plan reload and recompilation.");
+                }
                 var forward=paths with{Fragment=Path.Combine(shaders,"hdr.frag.spv"),MaterialPackage=material,OverlayShaders=overlay is null?null:new UiOverlayShaderPaths(Path.Combine(shaders,"ui-overlay.vert.spv"),Path.Combine(shaders,"ui-overlay.frag.spv"))};
                 using var renderer=ForwardRenderer.CreatePipeline(forward,settings,new RenderPipelineShaderPaths(effects){ColorPipeline=plan});report.Device=renderer.DeviceInfo;
                 try
@@ -63,6 +74,8 @@ internal static partial class Program
             }
             byte[] pixel(byte[] image,int x,int y)=>image.AsSpan((y*32+x)*4,4).ToArray();
             var direct=Run("display",new Vector4(1.5f,.5f,-.5f,1),ColorOutputEncoding.DisplaySrgb,null,[]);
+            var filtered=Run("display-fxaa",new Vector4(1.5f,.5f,-.5f,1),ColorOutputEncoding.DisplaySrgb,null,[],fxaa:true);
+            Check("display-fxaa-flat-exact",direct.SequenceEqual(filtered),"FXAA preserves the encoded flat RGB bytes.");
             var none=Run("none",new Vector4(1,.18f,0,1),ColorOutputEncoding.SceneLinear,ToneMapOperator.None,[]);
             var legacy=Run("default",new Vector4(1,.18f,0,1),ColorOutputEncoding.SceneLinear,null,[]);
             var a=pixel(direct,16,12);var n=pixel(none,16,12);var l=pixel(legacy,16,12);
@@ -94,6 +107,12 @@ internal static partial class Program
                         var f=c.Forward("geometry","world","view");var encodedColor=c.Color("display",f.Color,candidate);return c.Resources.ToneMap("illegal",encodedColor);
                     },RenderTargetProfile.WindowsLight,[new RenderRequirement("geometry",true,["forward-v1"])]);
                     Check("display-reject-retains-old",!rejected.Applied&&rejected.Revision==revision&&rejected.Diagnostics.Any(d=>d.Code=="COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL")&&before.SequenceEqual(session.Capture(original).ColorRgba),"linear consumer rejected; revision and pixels retained");
+                    var rejectedBloom=job.TryApply(session,revision,scene,"world",settings,new RenderPipelineShaderPaths(effects),c=>{
+                        var f=c.Forward("geometry","world","view");return c.Color("display",f.Color,candidate);
+                    },RenderTargetProfile.WindowsStandard);
+                    Check("display-bloom-reject-retains-old",!rejectedBloom.Applied&&rejectedBloom.Revision==revision
+                        &&rejectedBloom.Diagnostics.Any(d=>d.Code=="COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL")
+                        &&before.SequenceEqual(session.Capture(original).ColorRgba),"Profile Bloom rejected; revision and pixels retained.");
                     var rejectedMaterial=job.TryApply(session,revision,scene,"world",settings,new RenderPipelineShaderPaths(effects),c=>{
                         var f=c.Forward("geometry","world","view");var graph=new ShaderGraphBuilder();_=GlslOutputs.Material(graph,graph.Constant(Vector4.One),ColorOutputEncoding.DisplaySrgb);return f.Color;
                     },RenderTargetProfile.WindowsLight,[new RenderRequirement("geometry",true,["forward-v1"])]);

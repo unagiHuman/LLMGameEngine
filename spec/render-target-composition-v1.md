@@ -40,7 +40,7 @@ Geometry宣言は既存の `shadow-pass`／`forward-pass`、HDR抽出は `extrac
 
 任意要求で省略を許す時だけ `omit` を候補へ入れる。必須要求の `omit` は拒否する。候補は作者の順序、Profileで有効な実装、Device／Backendの対応が一致するものから選ぶ。満たせない必須要求、省略を許していない任意要求は `TARGET_REQUIREMENT_UNSATISFIED`。未実装のReflection／RT等は選択できず、明示した任意省略がある場合だけ省略理由を返す。実装された代替方式であるかのように扱わない。
 
-`RenderTargetProfile` はID、版、Target、実装候補を持つ公開の不変テンプレート。現在のTargetは `windows` のみ。`WindowsStandard` はForward／Bloom／FXAA、`WindowsLight` はForwardを有効にする。Toneによる最終sRGB符号化は両方で必須。Compileへ要求を渡さない場合はgeometry必須、BloomとAAはそれぞれ実装／`omit`を許す既定要求になる。
+`RenderTargetProfile` はID、版、Target、実装候補を持つ公開の不変テンプレート。`WindowsStandard` はForward／Bloom／FXAA、`WindowsLight` はForward、`WindowsForwardFxaa` はForward／FXAAを有効にする。SceneLinear の出力はToneでsRGBに符号化してからFXAAへ渡す。DisplaySrgb の出力はToneを省略し、そのまま提示するか最終FXAAだけを通す。Compileへ要求を渡さない場合はgeometry必須、BloomとAAはそれぞれ実装／`omit`を許す既定要求になる。
 
 両Profileは同じScene／Material／Shader、同じrender／output extentと数値設定を使う。違いは明示要求されたBloom／FXAAの採否で、Lightという名前だけで解像度、Shadow、MaterialやLightを変えない。既存 `RenderSceneFrame.Profile` のDesktop／MobileによるShadow設定とは別の契約である。Planが存在する時はPassの有無をPlanが決め、SettingsのBloom／Fxaa flagで再変更しない。
 
