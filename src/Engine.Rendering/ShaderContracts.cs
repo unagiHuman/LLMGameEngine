@@ -16,6 +16,13 @@ public enum ShaderValueType { Float, Float2, Float3, Float4, Bool }
 public enum ShaderSemantic { None, LinearColor, SrgbColor, WorldPosition, ViewPosition, WorldNormal, ViewNormal, WorldDirection, TangentNormal }
 /// <summary>Contract of an authored screen Color output. DisplaySrgb is already display-encoded.</summary>
 public enum ColorOutputEncoding { SceneLinear = 0, DisplaySrgb = 1 }
+
+internal static class ColorOutputContract
+{
+    internal static RenderContractException DisplayMustBeFinal() => new(
+        "COLOR_OUTPUT_DISPLAY_MUST_BE_FINAL",
+        "DisplaySrgb must feed presentation directly or through a final FXAA pass. Bloom, tone and other Color consumers are not allowed.");
+}
 public enum ShaderStage { Compute, Vertex, Fragment }
 public sealed record ShaderSourceSpan(string File, int Line = 0, int Column = 0, string Symbol = "");
 public sealed record ShaderDiagnostic(string Code, string Severity, string Message, int? NodeId = null,

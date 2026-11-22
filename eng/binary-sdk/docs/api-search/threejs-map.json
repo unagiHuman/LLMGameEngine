@@ -319,7 +319,7 @@
       "category": "Post-processing",
       "name": "OutputPass",
       "engine": "RenderAuthoringComposer.SetToneMap",
-      "difference": "線形色は tone→sRGB、None は clamp→sRGB。DisplaySrgb は直通。",
+      "difference": "線形色は tone→sRGB、None は clamp→sRGB。DisplaySrgb は直通または最終 FXAA。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar configure = (RenderAuthoringComposer c) => c.SetToneMap(ToneMapOperator.None, 1f);",
       "refs": [
         "T:Engine.Rendering.Vulkan.RenderAuthoringComposer",
@@ -535,6 +535,18 @@
       "refs": [
         "M:Engine.Rendering.Vulkan.ColorPipelineBuilder.DataTexture(System.String,System.Int32,System.Int32,System.Single[],Engine.Rendering.TextureFilter,Engine.Rendering.TextureAddress,Engine.Rendering.Vulkan.RenderBufferFormat)",
         "M:Engine.Rendering.Vulkan.ForwardRenderer.ReplaceDataTexture(System.String,System.ReadOnlySpan{System.Single},System.Nullable{System.Int32},System.Nullable{System.Int32},System.Nullable{Engine.Rendering.Vulkan.RenderBufferFormat},System.Nullable{Engine.Rendering.TextureFilter},System.Nullable{Engine.Rendering.TextureAddress})"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Renderer",
+      "name": "antialias",
+      "engine": "RenderTargetProfile.WindowsForwardFxaa / AuthorShaderComposition.BuildPlan",
+      "difference": "Windows の game-skeleton は fxaa-v1 が既定。通常は GameShell.EnableFxaa、作者 GLSL は PostModule の ISkeletonAntialiasing.EnableFxaa を false にすると無効。直接組む場合は BuildPlan の enableFxaa を指定。MSAA は未対応。",
+      "example": "using Engine.Rendering.Vulkan;\n_ = RenderTargetProfile.WindowsForwardFxaa;\nvar withoutFxaa = (PostShaderPackage post) => AuthorShaderComposition.BuildPlan(post, null, null, null, enableFxaa: false);\n_ = withoutFxaa;",
+      "refs": [
+        "P:Engine.Rendering.Vulkan.RenderTargetProfile.WindowsForwardFxaa",
+        "M:Engine.Rendering.Vulkan.AuthorShaderComposition.BuildPlan(Engine.Rendering.Vulkan.PostShaderPackage,System.Collections.Generic.IReadOnlyDictionary{System.String,Engine.Rendering.Vulkan.RenderDataTextureSource},System.Action{Engine.Rendering.Vulkan.ColorPipelineBuilder},Engine.Rendering.RenderBudgetPolicy,System.Boolean)"
       ],
       "noEquivalent": false
     }

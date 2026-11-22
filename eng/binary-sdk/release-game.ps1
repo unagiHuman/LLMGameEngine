@@ -35,7 +35,12 @@ try{
   & (Join-Path $sdk 'build-game.ps1') @build;if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_BUILD_FAILED'}
  }else{$product=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($ProductDirectory))}
  $sdkFiles=@($decl.sdkFiles|Where-Object {$_})
- if($manifest.templateId -ceq 'game-skeleton-v1'){$sdkFiles+=@('shaders/forward.vert.spv','shaders/forward.frag.spv','shaders/shadow.vert.spv','shaders/ui.vert.spv','shaders/ui.frag.spv','shaders/forward.frag.spv.reflection.json','shaders/ui-overlay.vert.spv','shaders/ui-overlay.frag.spv','shaders/material-default')}
+ if($manifest.templateId -ceq 'game-skeleton-v1'){
+  $sdkFiles+=@('shaders/forward.vert.spv','shaders/forward.frag.spv','shaders/shadow.vert.spv','shaders/ui.vert.spv','shaders/ui.frag.spv','shaders/forward.frag.spv.reflection.json','shaders/ui-overlay.vert.spv','shaders/ui-overlay.frag.spv','shaders/material-default')
+  if($manifest.shaderFiles -ccontains 'forward-fxaa.comp.spv'){
+   $sdkFiles+=@('shaders/forward-fxaa.comp.spv','shaders/forward-fxaa.comp.spv.reflection.json')
+  }
+ }
  if($manifest.templateId -ceq 'game-skeleton-v1' -and (Test-Path -LiteralPath (Join-Path $product 'shaders/author/author-shaders.json'))){$sdkFiles+=@('shaders/hdr.frag.spv','shaders/effects.comp.spv','shaders/finite-validation.comp.spv')}
  Add-StandardSdkFiles $sdk $product $manifest.binarySdk.manifestSha256 $sdkFiles (-not [bool]$ProductDirectory)
  $result.productDirectory=$product;Mark 'build';$result.stage='identity';$identity=Get-DistributionProductIdentity $product

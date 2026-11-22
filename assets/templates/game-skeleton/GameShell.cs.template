@@ -73,6 +73,7 @@ public partial class SkeletonJson : JsonSerializerContext { }
 public sealed class GameShell : IDisposable
 {
     public static bool PhysicsEnabled => false; // new-game -Physics replaces this exact declaration.
+    public static bool EnableFxaa => true; // Forward path without author shaders.
 #if SKELETON_DEV
     public static Func<ISkeletonDevelopmentRules>? DevelopmentFactory { get; set; }
     private Func<ISkeletonDevelopmentRules> rulesFactory;
@@ -313,7 +314,11 @@ public sealed class GameShell : IDisposable
         string root = shaders ?? Environment.GetEnvironmentVariable("MINIGAME_SHADERS") ?? throw new InvalidOperationException("SKELETON_SHADERS_REQUIRED");
         string S(string name) => Path.Combine(root, name);
         return new(S("forward.vert.spv"), S("forward.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json"))
-        { MaterialPackage = MaterialShaderPackage.Load(S("material-default/package.json")), OverlayShaders = new(S("ui-overlay.vert.spv"), S("ui-overlay.frag.spv")) };
+        {
+            MaterialPackage = MaterialShaderPackage.Load(S("material-default/package.json")),
+            OverlayShaders = new(S("ui-overlay.vert.spv"), S("ui-overlay.frag.spv")),
+            DefaultFxaaCompute = EnableFxaa ? S("forward-fxaa.comp.spv") : null
+        };
     }
     public ForwardFrameInput Frame(int width = 1280, int height = 720)
         => BuildFrame(width, height, this).ToForwardFrameInput();

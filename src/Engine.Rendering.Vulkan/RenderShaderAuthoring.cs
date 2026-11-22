@@ -232,7 +232,7 @@ public sealed class RenderShaderBuilder
         if (Kind == RenderShaderKind.Material) throw new RenderContractException("AUTHORING_MATERIAL_SURFACE_REQUIRED");
         return new(owner, Kind, Graph.Build(entry, output), uniforms, samples, historyClocks: historyClocks, numericHistoryInputs: numericHistoryInputs) { BudgetSource = BudgetSource };
     }
-    /// <summary>Select the Color output contract. DisplaySrgb must be the final Color before presentation.</summary>
+    /// <summary>Select the Color output contract. DisplaySrgb feeds presentation directly or through final FXAA.</summary>
     public RenderShaderDefinition Build(string entry, ShaderExpr<ShaderFloat4> output,ColorOutputEncoding encoding)
     {
         if(Kind!=RenderShaderKind.Color)throw new RenderContractException("COLOR_OUTPUT_DISPLAY_COLOR_REQUIRED");

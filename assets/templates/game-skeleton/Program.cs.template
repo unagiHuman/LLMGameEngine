@@ -96,7 +96,7 @@ static void LoadAuthorShaders(GameShell game)
         string author = Path.GetDirectoryName(manifest)!;
         var post = PostShaderPackage.Load(Path.Combine(author, "post", "package.json"));
         if (post.Manifest.CacheKey != root.GetProperty("postKey").GetString()) throw new InvalidOperationException("package key mismatch");
-        var paths = game.ShaderPaths();
+        var paths = game.ShaderPaths() with { DefaultFxaaCompute = null };
         string shaderDirectory = Path.GetDirectoryName(paths.Vertex)!;
         var plan = root.TryGetProperty("targetPlanSha256", out var targetsHash)
             ? AuthorShaderTargetProduct.Load(author, targetsHash.GetString()!, post) : null;

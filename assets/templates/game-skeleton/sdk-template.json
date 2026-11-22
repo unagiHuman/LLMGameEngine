@@ -33,6 +33,8 @@
     "ui.vert.spv",
     "ui.frag.spv",
     "forward.frag.spv.reflection.json",
+    "forward-fxaa.comp.spv",
+    "forward-fxaa.comp.spv.reflection.json",
     "material-default/package.json",
     "ui-overlay.vert.spv",
     "ui-overlay.frag.spv"

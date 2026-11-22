@@ -17,6 +17,12 @@ public interface ISkeletonShaderTargets : IShaderDevelopmentModule
     void ConfigureTargets(ColorPipelineBuilder targets, Func<ShaderProgram, PostShaderPackage> cookPass);
 }
 
+/// <summary>Optional PostModule setting. Return false to omit the skeleton's default FXAA.</summary>
+public interface ISkeletonAntialiasing : IShaderDevelopmentModule
+{
+    bool EnableFxaa { get; }
+}
+
 /// <summary>Optional skeleton PostModule declaration of one RenderBudgetPolicy. The skeleton uses it for the
 /// per-frame RenderSceneBuilder (SceneDraw.Builder), the author pipeline (UseDeviceBudget before any declaration)
 /// and SceneDraw.RenderBudget for UiCanvas. Without it the Standard compatibility limits apply.</summary>
@@ -307,6 +313,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
             var stage = Stopwatch.StartNew(); var module = candidate.RequireModule<IShaderDevelopmentModule>();
             if (module is ISkeletonRenderBudget && kind != ShaderDevelopmentKind.Color)
                 throw new RenderContractException("SKELETON_RENDER_BUDGET_MODULE", "Declare ISkeletonRenderBudget in PostModule.");
+            if (module is ISkeletonAntialiasing && kind != ShaderDevelopmentKind.Color)
+                throw new RenderContractException("SKELETON_FXAA_MODULE", "Declare ISkeletonAntialiasing in PostModule.");
             if (module is ISkeletonMaterialPrograms named)
             {
                 if (kind != ShaderDevelopmentKind.Material)
@@ -360,13 +368,14 @@ public sealed class ShaderDevelopmentReload : IDisposable
             if (module is ISkeletonRenderBudget declared)
                 budget = declared.RenderBudget ?? throw new RenderContractException("SKELETON_RENDER_BUDGET_REQUIRED",
                     "ISkeletonRenderBudget.RenderBudget returned null. Return new RenderBudgetPolicy(nativeBytes, inputBytes).");
+            bool enableFxaa = (module as ISkeletonAntialiasing)?.EnableFxaa ?? true;
             if (module is ISkeletonShaderTargets skeleton)
             {
                 if (color is null) throw new RenderContractException("SKELETON_TARGET_MODULE", "Declare skeleton targets in PostModule.");
                 targets = AuthorShaderComposition.BuildPlan(color, null, builder => skeleton.ConfigureTargets(builder,
-                    program => cooker.Cook(program, RenderShaderKind.Compute, cancellation).Package), budget);
+                    program => cooker.Cook(program, RenderShaderKind.Compute, cancellation).Package), budget, enableFxaa);
             }
-            else if (budget is not null) targets = AuthorShaderComposition.BuildPlan(color!, null, null, budget);
+            else if (budget is not null || !enableFxaa) targets = AuthorShaderComposition.BuildPlan(color!, null, null, budget, enableFxaa);
             cookMs = stage.Elapsed.TotalMilliseconds;
             var notices=shader.AuthoringWarnings.Select(d=>new RenderLiveDiagnostic(d.Code,"Warning",d.Message,NormalizeLocation(d.Source?.File,file),d.Source?.Line??0,d.Source?.Column??0));
             return new(id, file, true, null, [..compile.Diagnostics,..notices], compile.SourceSha256, Timing(), color, material, retired)

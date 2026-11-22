@@ -8,7 +8,9 @@ internal static class GameSkeletonTemplate
 {
     private static readonly string[] Projects = ["Engine.Core", "Engine.Contracts", "Engine.Gameplay", "Engine.Assets", "Engine.Gameplay.Scene", "Engine.Platform.Windows", "Engine.Simulation", "Engine.Physics", "Engine.Physics.Session", "Engine.Rendering", "Engine.Rendering.Vulkan"];
     private static readonly string[] Sources = ["GameRules.cs.template", "GameShell.cs.template", "SceneDraw.cs.template", "Program.cs.template"];
-    private static readonly string[] Shaders = ["forward.vert.spv", "forward.frag.spv", "shadow.vert.spv", "ui.vert.spv", "ui.frag.spv", "forward.frag.spv.reflection.json", "material-default/package.json", "ui-overlay.vert.spv", "ui-overlay.frag.spv"];
+    private static readonly string[] Shaders = ["forward.vert.spv", "forward.frag.spv", "shadow.vert.spv", "ui.vert.spv", "ui.frag.spv",
+        "forward.frag.spv.reflection.json", "forward-fxaa.comp.spv", "forward-fxaa.comp.spv.reflection.json",
+        "material-default/package.json", "ui-overlay.vert.spv", "ui-overlay.frag.spv"];
 
     internal static void GenerateInto(TemplateDescriptor descriptor, byte[] bytes, string template, string root, string name, string output, BinarySdkBinding? binary)
     {
