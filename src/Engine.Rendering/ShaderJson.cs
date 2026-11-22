@@ -22,11 +22,11 @@ internal static class ShaderJson
     private static string WriteEncoding(ShaderProgram program) => program.ColorOutputEncoding==ColorOutputEncoding.SceneLinear?WriteCore(program):Json(writer=>{writer.WriteStartObject();writer.WriteNumber("schemaVersion",37);writer.WriteString("colorOutputEncoding","DisplaySrgb");writer.WritePropertyName("program");writer.WriteRawValue(WriteCore(program));writer.WriteEndObject();});
     internal static string Write(ShaderProgram program)
     {
-        if (!program.UsesNumericTextures) return WriteProgram(program);
+        if (!program.UsesNumericTextures && !program.UsesFragmentDerivatives) return WriteProgram(program);
         return Json(writer =>
         {
             writer.WriteStartObject();
-            writer.WriteNumber("schemaVersion", 49);
+            writer.WriteNumber("schemaVersion", program.IrSchemaVersion);
             writer.WriteString("stage", program.Stage.ToString().ToLowerInvariant());
             if (program.NumericTarget.IsExtended)
                 WriteNumericLayout(writer, "target", program.NumericTarget);
@@ -269,7 +269,7 @@ internal static class ShaderJson
             if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
             int schema=root.GetProperty("schemaVersion").GetInt32();
-            if (schema == 49)
+            if (schema is 49 or 50)
             {
                 if (!allowNumericEnvelope)
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Numerical textures require the outer shader schema.");
@@ -289,8 +289,8 @@ internal static class ShaderJson
                 if (numericResources.Count(resource => resource.NumericTexture.IsExtended) != layouts.Count)
                     throw ShaderErrors.Fail("SHADER_NUMERIC_TEXTURE_LAYOUT", "Every layout must name a declared storageBuffer.");
                 var program = hasTarget ? inner.WithNumericTextures(numericResources, ReadNumericLayout(target)) : inner;
-                if (!program.UsesNumericTextures)
-                    throw ShaderErrors.Fail("SHADER_NUMERIC_TEXTURE_LAYOUT", "The shader must declare an extended numerical target or sampler.");
+                if (program.IrSchemaVersion != schema)
+                    throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Numerical texture and fragment derivative features must match the outer schema.");
                 return program;
             }
             if (schema == ShaderGlslPostView.Schema)
@@ -580,6 +580,8 @@ internal static class ShaderJson
             var result = new ShaderProgram(entry, root.GetProperty("outputNodeId").GetInt32(), nodes, functions.OrderBy(function => function.Name, StringComparer.Ordinal).ToArray(),stage,resources.ToArray(),surface,pair,usesOutlinedComputeValidation:outlined,usesComputeConstantProofs:constantProofs,outlinedComputeNativeFunctions:outlinedNative,capacity:capacity,inputBudgetBytes:inputBudgetBytes,usesDeviceMaterialAbi:deviceMaterialAbi,graphFunctions:graphFunctions,vertexNormalNodeId:root.TryGetProperty("vertexNormalNodeId",out var vertexNormal)?vertexNormal.GetInt32():null);
             if(sceneEnvelope!=MaterialSceneSampling.UsesScene(result))
                 throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Schema 43 is required exactly when a material uses opaque scene inputs.");
+            if (result.UsesFragmentDerivatives && numericSamplers is null)
+                throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Fragment derivatives require shader schema 50.");
             ShaderValidation.Program(result,vertexFieldEnvelope);
             if((schema==36)!=result.UsesTranscendentalExpressions)throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Typed transcendental operations require schema36.");
             if(schema!=36&&(schema==33)!=RenderViewShader.RequiresDepthBounds(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Depth bounds require schema33.");

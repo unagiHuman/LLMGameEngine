@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-22：[GLSL の RGBA16F と mip](../engine-glsl-half-mip-progress.md)。Windows の数値テクスチャを binary16 と全 mip に対応させ、明示 LOD と材質フラグメントの微分による LOD を接続。画像、互換性、検証、統合と公開は専用報告を参照。
+
 2026-11-22：[SDK 骨組みの既定 FXAA](../engine-default-aa-progress.md)。通常 Forward は固定コンピュートシェーダー、作者 GLSL は Bloom を含まない `WindowsForwardFxaa` へ接続し、`DisplaySrgb` は符号化済み RGB のまま最終 FXAA を通す。旧画像に戻す宣言、SHA-256 と確認結果は専用進捗を参照。
 
 2026-11-19：[GLSL 名前付き材質・post 深度の段 d](../../artifacts/engine-glsl-skeleton-materials/report.md#段-d)。公式 GPU 回帰、両ランタイムの GLSL、基準画像、B-2／B-4 を照合。候補 SDK は既存の空き容量検査で停止し、統合・公開は保留。

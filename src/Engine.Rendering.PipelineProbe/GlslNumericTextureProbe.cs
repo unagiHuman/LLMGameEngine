@@ -44,10 +44,10 @@ internal static partial class Program
             var effects = Path.Combine(shaders,"effects.comp.spv");
             using var cooker = new ShaderDevelopmentCooker(root,Path.Combine(output,"cook"));
             var results = new JsonObject();
-            foreach (bool mips in new[] { false, true })
+            foreach (string name in new[] { "base", "mip", "implicit" })
             {
                 var targets = new ColorPipelineBuilder();
-                string name = mips ? "mip" : "base";
+                bool mips = name != "base", implicitLod = name == "implicit";
                 const int textureWidth = 128, textureHeight = 128;
                 var pixels = new float[textureWidth*textureHeight*4];
                 for (int i = 0; i < pixels.Length/4; i++)
@@ -64,14 +64,19 @@ internal static partial class Program
                     mips?TextureMipFilter.Linear:TextureMipFilter.None,mips?RenderBufferFormat.Rgba16Float:RenderBufferFormat.Rgba32Float);
                 var sg = new ShaderGraphBuilder();
                 var skyCompiler = GlslInputs.Pass(sg);
-                var rawSky = skyCompiler.CompilePass("""
+                if (mips) skyCompiler.BindResource("detail",detail.Sampler(sg,"detail"));
+                var rawSky = skyCompiler.CompilePass((mips ? "uniform sampler2D detail;\n" : "") + """
                     void main(){
                         vec2 p=floor(gl_FragCoord.xy);
-                        gl_FragColor=vec4((p.x+p.y*5.0)*0.0625,0.125,0.25,1.0);
+                        gl_FragColor=vec4((p.x+p.y*5.0)*0.0625,
+                    """ + (mips ? "texture(detail,vUv).a*0.125" : "0.125") + """
+                        ,0.25,1.0);
                     }
                     """, "mip-sky.glsl");
+                if (mips) RequireImplicitLodWarning(skyCompiler);
                 var skyShader = cooker.Cook(sky.BuildGlslPass(sg,"skyBake",rawSky),RenderShaderKind.Compute).Package;
-                targets.Compute("sky",skyShader,sky,RenderComputeUpdateMode.WhenInputsChange);
+                targets.Compute("sky",skyShader,sky,RenderComputeUpdateMode.WhenInputsChange,samples:mips
+                    ? new Dictionary<string,ColorSampleBinding> { ["detail"] = ColorSampleBinding.DataTexture(detail) } : null);
 
                 var state = targets.GlslTarget("state",1,1,format:mips?RenderBufferFormat.Rgba16Float:RenderBufferFormat.Rgba32Float,
                     previousFrame:"previous",initial:new(.1234567f,.25f,.5f,1));
@@ -88,13 +93,15 @@ internal static partial class Program
                 var vertexCompiler = GlslInputs.Vertex(vg,vg.Constant(0f));
                 vertexCompiler.BindResource("sky",sky.Sampler(vg,"sky"));
                 string level = mips ? "2" : "0";
+                string vertexSample = mips ? "+texture2D(sky,vec2(0.5)).g" : "";
                 var vertex = vg.BuildVertex(vertexCompiler.CompileVertex(
-                    "uniform sampler2D sky; void main(){transformed=position+vec3(0.0,texelFetch(sky,ivec2(0),"+level+").r*0.00001,0.0);}",
+                    "uniform sampler2D sky; void main(){transformed=position+vec3(0.0,(texelFetch(sky,ivec2(0),"+level+").r"+vertexSample+")*0.00001,0.0);}",
                     .001f,"mip-ground.vert"));
+                if (mips) RequireImplicitLodWarning(vertexCompiler);
                 var mg = new ShaderGraphBuilder();
                 var materialCompiler = GlslInputs.Material(mg,mg.Constant(0f));
                 materialCompiler.BindResource("detail",detail.Sampler(mg,"detail"));
-                string sample = mips
+                string sample = mips && !implicitLod
                     ? "textureLod(detail,sampleUv,clamp(log(max(length(vWorldPosition.xz)*0.4,1.0))*1.442695,0.0,7.0))"
                     : "texture(detail,sampleUv)";
                 var color = materialCompiler.CompileMaterial("""
@@ -104,6 +111,7 @@ internal static partial class Program
                         gl_FragColor=vec4(
                     """ + sample + ".rgb,1.0);}", "mip-ground.frag",vertex);
                 var material = cooker.CookMaterial(mg.BuildSurface("mipGroundFragment",GlslOutputs.Material(mg,color)),vertex).Package;
+                RequireTranslucent((material.Fragment.IrSchemaVersion==50)==implicitLod,"Fragment derivative schema");
                 targets.MaterialField(MipProgram,"detail",detail,TextureFilter.Linear,TextureAddress.Repeat);
                 targets.MaterialField(MipProgram,"sky",sky,TextureFilter.Nearest);
 
@@ -119,8 +127,10 @@ internal static partial class Program
                     """ + (mips ? "vUv.x*3.0;" : "0.0;") + """
                         vec4 blur=textureLod(sky,vec2(vUv.x,0.5),lod);
                         c=vUv.y<0.10 ? blur : scene;
+                    """ + (mips ? "if(vUv.x<0.02)c=texture(sky,vUv);" : "") + """
                     }
                     ""","mip-reflection.frag");
+                if (mips) RequireImplicitLodWarning(postCompiler);
                 var postShader = cooker.Cook(pg.Build("mipReflection",GlslOutputs.Color(pg,post)),RenderShaderKind.Color).Package;
                 var planOutput = targets.Shader("reflection",targets.SceneColor,postShader,samples:new Dictionary<string,ColorSampleBinding>
                 {
@@ -157,7 +167,8 @@ internal static partial class Program
                     ["device"] = renderer.DeviceInfo.Name, ["skyTexels"] = skyValues.Length/4,
                     ["detailTexels"] = detailValues.Length/4, ["firstDetail"] = detailValues[0],
                     ["planSchema"] = JsonNode.Parse(ColorPipelineJson.Write(plan, _=>"package.json", _=>"unused", dataTextureReferences:_=>[]))!["schemaVersion"]!.GetValue<int>(),
-                    ["shaderSchema"] = skyShader.Program.IrSchemaVersion
+                    ["shaderSchema"] = skyShader.Program.IrSchemaVersion,
+                    ["materialSchema"] = material.Fragment.IrSchemaVersion
                 };
                 renderer.Dispose();
                 var released = renderer.Resources();
@@ -178,6 +189,10 @@ internal static partial class Program
         }
         catch (Exception error) { Console.Error.WriteLine(error); return 1; }
     }
+
+    private static void RequireImplicitLodWarning(ShaderGlslCompiler compiler)
+        => RequireTranslucent(compiler.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_IMPLICIT_LOD_STAGE" && d.Severity=="warning"),
+            "Expected explicit LOD guidance for a non-fragment shader");
 
     private static int RestoreGlslNumericTextures(string archive, string output)
     {

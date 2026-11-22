@@ -1,3 +1,5 @@
+2026-11-22：[GLSL の RGBA16F と mip](plans/engine-glsl-half-mip-progress.md)。数値テクスチャの明示 LOD と材質フラグメントの暗黙 LOD を追加。検証・統合・公開は専用報告を参照。
+
 2026-11-22：[SDK 骨組みの既定 FXAA](plans/engine-default-aa-progress.md)。Windows の通常 Forward と作者 GLSL に `fxaa-v1` を接続し、opt-out と DisplaySrgb の最終パス契約を追加。検証・統合・公開の結果は専用報告を参照。
 
 2026-11-18：[GLSL 半透明材質の段 c](plans/engine-glsl-translucent-c-progress.md)。両ランタイムの公式 GPU 回帰と GLSL プローブ、既存画像・生成物、B-2／B-4 と候補 SDK を確認。統合・公開と製品画像は専用報告を参照。

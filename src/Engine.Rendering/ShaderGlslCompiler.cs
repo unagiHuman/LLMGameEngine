@@ -956,7 +956,16 @@ public sealed partial class ShaderGlslCompiler
                 if(name=="textureLod"&&resource.Binding.Kind=="storageBuffer"&&resource.Binding.NumericTexture.MipFilter==TextureMipFilter.None
                     &&graph.Node(lod.NodeId) is not {Operation:ShaderOperation.Constant,Values:[0f]})
                     throw Error("SHADER_GLSL_SAMPLE_LOD0",at,"Use constant LOD 0 here. To read other levels, declare mipFilter on GlslTarget or DataTexture and bind its Sampler. Previous-frame samplers expose only LOD 0.",resource.Binding.Name);
-                if(name!="textureLod")diagnostics.Add(new("SHADER_GLSL_SAMPLE_LOD0","info","The graph uses explicit LOD 0; implicit derivatives are unavailable.",Source:at,Hint:"Use textureLod for an explicit different LOD."));
+                if (name != "textureLod")
+                {
+                    if (resource.Binding.NumericTexture.MipFilter == TextureMipFilter.None)
+                        diagnostics.Add(new("SHADER_GLSL_SAMPLE_LOD0","info","The graph uses explicit LOD 0; implicit derivatives are unavailable.",Source:at,Hint:"Use textureLod for an explicit different LOD."));
+                    else if (post || passEntry || vertexEntry)
+                        diagnostics.Add(new("SHADER_GLSL_IMPLICIT_LOD_STAGE","warning",
+                            "Implicit LOD is unavailable in this stage. This sample uses LOD 0.",Source:at,Hint:"Use textureLod for an explicit LOD."));
+                    else
+                        lod = graph.TextureFootprintLod(resource, uv, at);
+                }
                 var sample = ReferenceEquals(resource, postViewDepth)
                     ? ShaderGlslPostView.Sample(graph, resource, uv, lod, at)
                     : graph.Sample(resource, uv, lod, at);

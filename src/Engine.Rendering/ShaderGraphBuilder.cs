@@ -145,6 +145,19 @@ public sealed partial class ShaderGraphBuilder
         ShaderExpr<ShaderFloat> lod, ShaderSourceSpan source)
         => Append<ShaderFloat4>(ShaderOperation.SampleBufferTexel, ShaderSemantic.None, [Own(texel).Id, Own(lod).Id], [], Own(buffer).Name, source);
 
+    internal ShaderExpr<T> FragmentDerivativeX<T>(ShaderExpr<T> value, ShaderSourceSpan source) where T : struct
+        => Append<T>(ShaderOperation.FragmentDerivativeX, ShaderSemantic.None, [Own(value).Id], [], null, source);
+    internal ShaderExpr<T> FragmentDerivativeY<T>(ShaderExpr<T> value, ShaderSourceSpan source) where T : struct
+        => Append<T>(ShaderOperation.FragmentDerivativeY, ShaderSemantic.None, [Own(value).Id], [], null, source);
+
+    internal ShaderExpr<ShaderFloat> TextureFootprintLod(ShaderSampled2D sampler, ShaderExpr<ShaderFloat2> uv, ShaderSourceSpan source)
+    {
+        var extent = BufferExtent(sampler, Constant(0f, source), source);
+        var dx = Multiply(FragmentDerivativeX(uv, source), extent, source);
+        var dy = Multiply(FragmentDerivativeY(uv, source), extent, source);
+        return Append<ShaderFloat>(ShaderOperation.TextureFootprintLod, ShaderSemantic.None, [dx.NodeId, dy.NodeId], [], null, source);
+    }
+
     /// <summary>Scalar device-depth binding; normalized device depth is not linear view distance.</summary>
     public ShaderSampled2D Depth2D(string name) => Resource(name, "depth2D", ShaderValueType.Float, ShaderSemantic.None);
     /// <summary>Same-frame final unit World Normal. Background is zero; sample Depth at the same UV to establish validity.</summary>
