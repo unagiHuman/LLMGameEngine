@@ -154,6 +154,8 @@ public static class ShaderEvaluator
                 ShaderOperation.Saturate => Map(A(0), node.Type, value => Math.Clamp(value, 0, 1)),
                 ShaderOperation.Exp => Map(A(0), node.Type, MathF.Exp),
                 ShaderOperation.Sin => Map(A(0), node.Type, MathF.Sin),
+                ShaderOperation.FragmentDerivativeX or ShaderOperation.FragmentDerivativeY or ShaderOperation.TextureFootprintLod
+                    => throw ShaderErrors.Fail("SHADER_REFERENCE_FRAGMENT_DERIVATIVE", "Screen derivatives require neighbouring fragment invocations. Use GPU capture.", node),
                 ShaderOperation.Cos => Map(A(0), node.Type, MathF.Cos),
                 ShaderOperation.Sqrt => Map(A(0), node.Type, MathF.Sqrt),
                 ShaderOperation.Log => Map(A(0), node.Type, MathF.Log),

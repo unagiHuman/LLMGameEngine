@@ -65,8 +65,8 @@ public static partial class VulkanRenderAuthoring
             {
                 cancellation.ThrowIfCancellationRequested(); subject = "pass:user-" + pass.Id;
                 var samples = pass.Samples.ToDictionary(pair => pair.Key, pair => Sample(pair.Value), StringComparer.Ordinal);
-                bool packed = pass.Samples.Values.Any(s => buffers.TryGetValue(s.ResourceId, out var b) && b.Format != RenderBufferFormat.Rgba32Float)
-                    || buffers.TryGetValue(pass.Output, out var destination) && destination.Format != RenderBufferFormat.Rgba32Float;
+                bool packed = pass.Samples.Values.Any(s => buffers.TryGetValue(s.ResourceId, out var b) && b.Format is RenderBufferFormat.R32Float or RenderBufferFormat.Rg32Float)
+                    || buffers.TryGetValue(pass.Output, out var destination) && destination.Format is RenderBufferFormat.R32Float or RenderBufferFormat.Rg32Float;
                 RenderColor? output = null;
                 switch (pass.Kind)
                 {

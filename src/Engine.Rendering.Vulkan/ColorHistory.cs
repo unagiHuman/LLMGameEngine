@@ -47,7 +47,7 @@ public sealed unsafe partial class ForwardRenderer
             foreach(var id in new[]{h.Resource,h.NextResource})
             {
                 _historyBufferIds.Add(id);
-                _pipelineBuffers.Add(id,Buffer((ulong)extent.Width*(ulong)extent.Height*16,BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit|BufferUsageFlags.TransferDstBit,BufferMemoryRole.GpuStorage));
+                _pipelineBuffers.Add(id,Buffer((ulong)extent.Width*(ulong)extent.Height*(uint)NumericTextureStorage.BytesPerTexel(h.Format),BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit|BufferUsageFlags.TransferDstBit,BufferMemoryRole.GpuStorage));
             }
         }
         if(_colorHistories.Count>0)ResetColorHistory("created");
@@ -76,6 +76,18 @@ public sealed unsafe partial class ForwardRenderer
             foreach(var h in selected.Where(h=>h.Initial!=Vector4.Zero))
             {
                 nonzeroHistories++;
+                if (h.Format == RenderBufferFormat.Rgba16Float)
+                {
+                    var extent = h.Extent.Resolve((int)_renderWidth,(int)_renderHeight);
+                    var values = new Vector4[compact ? 1 : checked(extent.Width*extent.Height)];
+                    Array.Fill(values,h.Initial);
+                    int width = compact ? 1 : extent.Width, height = compact ? 1 : extent.Height;
+                    var encoded = NumericTextureStorage.Encode(width,height,h.Format,TextureMipFilter.None,
+                        MemoryMarshal.Cast<Vector4,float>(values.AsSpan()));
+                    var upload = Buffer((ulong)encoded.Length,BufferUsageFlags.TransferSrcBit);
+                    uploads.Add(upload);Write(upload,encoded);data.Add(h.Id,upload);
+                    continue;
+                }
                 if(compact)
                 {
                     var key=(BitConverter.SingleToInt32Bits(h.Initial.X),BitConverter.SingleToInt32Bits(h.Initial.Y),BitConverter.SingleToInt32Bits(h.Initial.Z),BitConverter.SingleToInt32Bits(h.Initial.W));
@@ -106,8 +118,8 @@ public sealed unsafe partial class ForwardRenderer
                 {
                     var host=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,SrcAccessMask=AccessFlags.HostWriteBit,DstAccessMask=AccessFlags.TransferReadBit,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,Buffer=upload.Handle,Size=upload.Bytes};
                     _vk.CmdPipelineBarrier(_command,PipelineStageFlags.HostBit,PipelineStageFlags.TransferBit,0,0,null,1,in host,0,null);
-                    var copy=new BufferCopy(0,0,compact?16UL:target.Bytes);_vk.CmdCopyBuffer(_command,upload.Handle,target.Handle,1,in copy);copyCommands++;
-                    if(compact)for(ulong written=16;written<target.Bytes;)
+                    var copy=new BufferCopy(0,0,compact?upload.Bytes:target.Bytes);_vk.CmdCopyBuffer(_command,upload.Handle,target.Handle,1,in copy);copyCommands++;
+                    if(compact)for(ulong written=upload.Bytes;written<target.Bytes;)
                     {
                         var readable=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,SrcAccessMask=AccessFlags.TransferWriteBit,DstAccessMask=AccessFlags.TransferReadBit|AccessFlags.TransferWriteBit,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,Buffer=target.Handle,Size=target.Bytes};
                         _vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.TransferBit,0,0,null,1,in readable,0,null);
@@ -144,8 +156,8 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var h in _colorHistories.Values)if(passId=="history-store-"+h.Id)
         {
             var source=_pipelineBuffers[h.Source];var target=_pipelineBuffers[h.NextResource];
-            if(source.Bytes!=target.Bytes)throw new RenderContractException("COLOR_HISTORY_EXTENT");
-            var copy=new BufferCopy(0,0,source.Bytes);_vk.CmdCopyBuffer(_command,source.Handle,target.Handle,1,in copy);return true;
+            if(source.Bytes<target.Bytes)throw new RenderContractException("COLOR_HISTORY_EXTENT");
+            var copy=new BufferCopy(0,0,target.Bytes);_vk.CmdCopyBuffer(_command,source.Handle,target.Handle,1,in copy);return true;
         }
         return false;
     }

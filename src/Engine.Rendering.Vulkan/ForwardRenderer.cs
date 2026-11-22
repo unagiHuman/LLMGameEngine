@@ -205,7 +205,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             var shadowOwners=GenericShadowDefinitions().Concat(_materialProgramLibrary?.DeclaredShadows.Values??Enumerable.Empty<RenderDirectionalShadow>()).GroupBy(s=>s.Id,StringComparer.Ordinal).ToArray();
             if(shadowOwners.Length>1)throw new RenderContractException("RENDER_SHADOW_CAPACITY");
             if(shadowOwners.Any(g=>g.Select(s=>s.ContentSha256).Distinct(StringComparer.Ordinal).Count()!=1))throw new RenderContractException("COLOR_SHADOW_PRODUCER_REQUIRED");
-            long bytes=0;foreach(var buffer in general.Buffers){buffer.Extent.Validate();if(!Enum.IsDefined(buffer.Format))throw new RenderContractException("RENDER_BUFFER_FORMAT");var extent=buffer.Extent.Resolve((int)_renderWidth,(int)_renderHeight);bytes=checked(bytes+(long)extent.Width*extent.Height*(int)buffer.Format*4);}
+            long bytes=0;foreach(var buffer in general.Buffers){buffer.Extent.Validate();if(!Enum.IsDefined(buffer.Format))throw new RenderContractException("RENDER_BUFFER_FORMAT");bytes=checked(bytes+buffer.Bytes((int)_renderWidth,(int)_renderHeight));}
             if(general.PremultipliedLayer is {} late)bytes=checked(bytes+late.LogicalBytes((int)_renderWidth,(int)_renderHeight));if(general.SortedAlphaLayer is {} alphaLayer)bytes=checked(bytes+alphaLayer.LogicalBytes((int)_renderWidth,(int)_renderHeight));
             foreach(var image in general.Images){var extent=image.Extent.Resolve((int)_renderWidth,(int)_renderHeight);bytes=checked(bytes+(long)extent.Width*extent.Height*(int)image.Format*8);}if(bytes>general.StorageBufferBudget)throw new RenderContractException("RENDER_BUFFER_MEMORY_BUDGET");
         }
@@ -229,7 +229,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(pipelinePaths?.ColorPipeline?.UsesTransparentLayerHistoryAppearance==true&&(IsDeferred||!Capabilities.Supports(ColorPipelinePlan.TransparentLayerHistoryAppearanceCapability)))throw new RenderContractException("TRANSPARENT_LAYER_HISTORY_APPEARANCE_UNSUPPORTED");
             if(pipelinePaths?.ColorPipeline?.UsesTransparentTemporalInputs==true&&!UsesTransparentTemporal)throw new RenderContractException("TRANSPARENT_TEMPORAL_MATERIAL_REQUIRED");
             if(pipelinePaths?.ColorPipeline is {} bufferPlan)
-                foreach(var buffer in bufferPlan.Buffers){var extent=buffer.Extent.Resolve((int)_renderWidth,(int)_renderHeight);if(checked((ulong)extent.Width*(ulong)extent.Height*(uint)buffer.Format*4)>Capabilities.MaxStorageBufferRange)throw new RenderContractException("RENDER_BUFFER_DEVICE_RANGE");}
+                foreach(var buffer in bufferPlan.Buffers)if((ulong)buffer.Bytes((int)_renderWidth,(int)_renderHeight)>Capabilities.MaxStorageBufferRange)throw new RenderContractException("RENDER_BUFFER_DEVICE_RANGE");
             InitializationStage("device-capabilities",ref initializationStage);
             CreateDriverPipelineCache(pipelineCacheDirectory,paths.PipelineCacheBudget,(paths.MaterialPackage is {} cacheMaterial?string.Join(":",cacheMaterial.Fragment.Capacity,cacheMaterial.Fragment.InputBudgetBytes,cacheMaterial.Vertex.Capacity,cacheMaterial.Vertex.InputBudgetBytes):"Compatibility")+(paths.PipelineCacheIdentity is {} identity?":"+identity:""));
             InitializationStage("driver-cache-load",ref initializationStage);

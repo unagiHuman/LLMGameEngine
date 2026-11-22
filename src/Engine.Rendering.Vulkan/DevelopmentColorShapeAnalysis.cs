@@ -42,18 +42,18 @@ internal static class DevelopmentColorShapeAnalysis
             {Deferred=candidate.Deferred,Composition=candidate.Composition};
         var comparison=ColorShaderReplacement.Compare(accepted,normalized);
         if(!comparison.Compatible)throw new RenderContractException(comparison.Code);
-        if(candidate.Images.Count!=0||candidate.PremultipliedLayer is not null||candidate.SortedAlphaLayer is not null)
+        if(candidate.Images.Count!=0||candidate.PremultipliedLayer is not null||candidate.SortedAlphaLayer is not null
+            ||accepted.UsesNumericTextures||candidate.UsesNumericTextures)
             throw new RenderContractException("COLOR_SHADER_SHAPE_RESOURCE_UNSUPPORTED");
         ulong storage=0,history=0;
         foreach(var buffer in candidate.Buffers)
         {
-            var e=buffer.Extent.Resolve(width,height);
-            storage=checked(storage+(ulong)e.Width*(uint)e.Height*(uint)buffer.Format*4);
+            storage=checked(storage+(ulong)buffer.Bytes(width,height));
         }
         if(storage>(ulong)candidate.StorageBufferBudget)throw new RenderContractException("RENDER_BUFFER_MEMORY_BUDGET");
         foreach(var h in candidate.Histories)
         {
-            var e=h.Extent.Resolve(width,height);history=checked(history+(ulong)e.Width*(uint)e.Height*16*2);
+            var e=h.Extent.Resolve(width,height);history=checked(history+(ulong)e.Width*(uint)e.Height*(uint)NumericTextureStorage.BytesPerTexel(h.Format)*2);
         }
         return new(comparison.PassId!,changed.ToArray(),candidate.Histories.Select(h=>h.Id).ToArray(),storage,history);
     }

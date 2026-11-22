@@ -281,8 +281,9 @@
     {
       "category": "Post-processing",
       "name": "EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong",
+      "searchTerms": ["HalfFloatType", "mipmap", "generateMipmaps", "LinearMipmapLinearFilter", "textureLod"],
       "engine": "ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass / ColorPipelineBuilder.GlslTarget / HistoryClock / HistoryResetScope",
-      "difference": "mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。HalfFloatType→RGBA32F のみ、mip 無し（ぼかしは別 bake）。ping-pong は毎 frame 1 回。uTime・uDt を個別の float uniform（semantic None）で結び、HistoryClock で宣言する。独立した状態の場は PreserveAppearance を指定する。gl_FragCoord は pass 左上・post 左下。FinalOutput/PerNode。",
+      "difference": "mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。HalfFloatType は `RenderBufferFormat.Rgba16Float`。generateMipmaps と LinearMipmapLinearFilter は `mipFilter: TextureMipFilter.Linear` と `TextureFilter.Linear` で宣言し、`textureLod` で段を選ぶ。ping-pong は毎 frame 1 回で履歴は LOD 0。uTime・uDt は個別の float uniform と HistoryClock で宣言する。gl_FragCoord は pass 左上・post 左下。[half と mip の例](../examples/glsl-numeric-textures/README.md)。",
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar targets = new ColorPipelineBuilder();\nvar foam = targets.GlslTarget(\"foam\", 256, 128, previousFrame: \"tPrev\");\ntargets.HistoryResetScope(foam.PreviousFrame!, RenderHistoryResetScope.PreserveAppearance);\nvar graph = new ShaderGraphBuilder(ShaderCapacity.Standard);\nvar pass = GlslInputs.Pass(graph);\npass.BindResource(\"tPrev\", graph.StorageBuffer(\"tPrev\"));\npass.Bind(\"uTime\", graph.Uniform<ShaderFloat>(\"uTime\"));\npass.Bind(\"uDt\", graph.Uniform<ShaderFloat>(\"uDt\"));\nvar state = pass.CompilePass(\"\"\"\n    uniform sampler2D tPrev;\n    uniform float uTime;\n    uniform float uDt;\n    void main() {\n        vec4 prev = texture(tPrev, vUv);\n        float source = 0.1 * (1.0 + sin(uTime + vUv.x));\n        gl_FragColor = vec4(clamp(prev.r + uDt * (source - prev.r), 0.0, 1.0), 0.0, 0.0, 1.0);\n    }\n    \"\"\", \"foam.glsl\");\nvar program = graph.Build(\"foamStep\", state);\nvoid AddFoamPass(Func<ShaderProgram, PostShaderPackage> cookPass)\n{\n    targets.Compute(\"foam\", cookPass(program), foam,\n        new Dictionary<string, float[]> { [\"uTime\"] = [0f], [\"uDt\"] = [0f] },\n        new Dictionary<string, ColorSampleBinding>\n        { [\"tPrev\"] = ColorSampleBinding.NumericHistory(foam.PreviousFrame!, TextureFilter.Nearest) });\n    targets.HistoryClock(\"user-foam\", \"uTime\");\n    targets.HistoryClock(\"user-foam\", \"uDt\");\n}\n_ = (Action<Func<ShaderProgram, PostShaderPackage>>)AddFoamPass;\n// Use the host builder in ConfigureTargets and call AddFoamPass(cookPass).\n// In GameRules.Describe, update with finite seconds and a nonnegative step.\n// draw.SetShaderValue(\"foam\", \"uTime\", seconds);\n// draw.SetShaderValue(\"foam\", \"uDt\", deltaSeconds);",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
@@ -296,6 +297,9 @@
         "F:Engine.Rendering.ColorOutputEncoding.DisplaySrgb",
         "M:Engine.Rendering.GlslOutputs.Color(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ColorOutputEncoding)",
         "M:Engine.Rendering.Vulkan.ColorPipelineBuilder.GlslTarget(System.String,System.Int32,System.Int32,Engine.Rendering.Vulkan.RenderBufferFormat,System.String,System.Numerics.Vector4)",
+        "M:Engine.Rendering.Vulkan.ColorPipelineBuilder.GlslTarget(System.String,System.Int32,System.Int32,Engine.Rendering.TextureMipFilter,Engine.Rendering.Vulkan.RenderBufferFormat,System.String,System.Numerics.Vector4)",
+        "F:Engine.Rendering.Vulkan.RenderBufferFormat.Rgba16Float",
+        "T:Engine.Rendering.TextureMipFilter",
         "M:Engine.Rendering.ShaderGlslCompiler.CompilePass(System.String,System.String)",
         "M:Engine.Rendering.Vulkan.ColorPipelineBuilder.HistoryClock(System.String,System.String)",
         "M:Engine.Rendering.Vulkan.ColorPipelineBuilder.HistoryResetScope(Engine.Rendering.Vulkan.RenderHistory,Engine.Rendering.Vulkan.RenderHistoryResetScope)",
@@ -373,7 +377,7 @@
       "category": "Shader",
       "name": "ShaderMaterial / RawShaderMaterial vertexShader / uniform / varying",
       "engine": "ShaderGlslCompiler.CompileVertex / ShaderGraphBuilder.BuildVertex / ShaderGlslCompiler.CompileMaterial",
-      "difference": "Forward、smooth varying、displacementBound はローカル変位上限。vertex は DataTexture/target。texelFetch は端へ clamp、LOD 0。material は 4 field、RGBA に詰める。",
+      "difference": "Forward、smooth varying、displacementBound はローカル変位上限。vertex は DataTexture/target を読み、mip 宣言で明示 LOD が使える。texelFetch の座標は各段の端へ clamp。Standard は 4 field。",
       "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar v = GlslInputs.Vertex(g, g.Constant(0f));\nv.BindResource(\"waves\", g.StorageBuffer(\"waves\"));\nvar vertex = g.BuildVertex(v.CompileVertex(\"uniform sampler2D waves; void main(){transformed=position+vec3(0.0,texelFetch(waves,ivec2(0),0).r,0.0);}\", .5f));",
       "refs": [
         "T:Engine.Rendering.ShaderGraphBuilder",
@@ -529,11 +533,13 @@
     {
       "category": "Shader",
       "name": "DataTexture",
+      "searchTerms": ["HalfFloatType", "mipmap", "generateMipmaps", "LinearMipmapLinearFilter", "textureLod"],
       "engine": "ColorPipelineBuilder.DataTexture / ForwardRenderer.ReplaceDataTexture",
-      "difference": "RGBA32F、mip 無し。製品の Describe から SetDataTexture、直接なら ReplaceDataTexture で全体更新。[例](../examples/glsl-targets-coast/README.md)。",
+      "difference": "RGBA32F が既定。RGBA16F と mip を選べる。mip 付き数値資源の `texture()` は材質フラグメントで暗黙 LOD、頂点・Compute・Post では警告付き LOD 0。後者は `textureLod` で段を選ぶ。Describe の SetDataTexture または ReplaceDataTexture で全段を更新する。[half と mip の例](../examples/glsl-numeric-textures/README.md)。",
       "example": "using Engine.Rendering.Vulkan;\nvar b = new ColorPipelineBuilder();\nvar waves = b.DataTexture(\"waves\", 1, 1, [0f, .5f, 1f, 0f]);",
       "refs": [
         "M:Engine.Rendering.Vulkan.ColorPipelineBuilder.DataTexture(System.String,System.Int32,System.Int32,System.Single[],Engine.Rendering.TextureFilter,Engine.Rendering.TextureAddress,Engine.Rendering.Vulkan.RenderBufferFormat)",
+        "M:Engine.Rendering.Vulkan.ColorPipelineBuilder.DataTexture(System.String,System.Int32,System.Int32,System.Single[],Engine.Rendering.TextureMipFilter,Engine.Rendering.TextureFilter,Engine.Rendering.TextureAddress,Engine.Rendering.Vulkan.RenderBufferFormat)",
         "M:Engine.Rendering.Vulkan.ForwardRenderer.ReplaceDataTexture(System.String,System.ReadOnlySpan{System.Single},System.Nullable{System.Int32},System.Nullable{System.Int32},System.Nullable{Engine.Rendering.Vulkan.RenderBufferFormat},System.Nullable{Engine.Rendering.TextureFilter},System.Nullable{Engine.Rendering.TextureAddress})"
       ],
       "noEquivalent": false

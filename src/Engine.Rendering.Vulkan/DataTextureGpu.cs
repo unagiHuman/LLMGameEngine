@@ -12,7 +12,9 @@ public sealed unsafe partial class ForwardRenderer
         internal readonly RenderStorageBufferDefinition Declaration = declaration;
         internal readonly NativeBuffer Destination = destination;
         internal readonly NativeBuffer Staging = staging;
-        internal readonly float[] Values = (float[])declaration.DataTexture!.Initial.Clone();
+        internal readonly float[] Values = declaration.DataTexture!.Encoded is null
+            ? MemoryMarshal.Cast<byte,float>(declaration.DataTexture.Payload).ToArray() : [];
+        internal byte[]? Encoded = declaration.DataTexture!.Encoded;
         internal long Generation = 1;
         internal long SubmittedGeneration;
     }
@@ -38,8 +40,11 @@ public sealed unsafe partial class ForwardRenderer
             (format ?? declaration.Format) != declaration.Format ||
             (filter ?? data.Filter) != data.Filter || (address ?? data.Address) != data.Address)
             throw new RenderContractException("DATA_TEXTURE_REPLACEMENT_LAYOUT", "Replacing texels requires the same extent, format, filter and address. Use TryApply to change the declaration.");
-        RenderDataTextureDefinition.ValidateValues(declaration.Extent.Width, declaration.Extent.Height, values);
-        values.CopyTo(texture.Values);
+        RenderDataTextureDefinition.ValidateValues(declaration.Extent.Width, declaration.Extent.Height, values, declaration.Format);
+        if (texture.Encoded is not null)
+            texture.Encoded = NumericTextureStorage.Encode(declaration.Extent.Width, declaration.Extent.Height, declaration.Format, declaration.MipFilter, values);
+        else
+            values.CopyTo(texture.Values);
         texture.Generation++;
     }
 
@@ -86,7 +91,7 @@ public sealed unsafe partial class ForwardRenderer
             // The synchronous renderer has waited above. An overlapped frame owns its staging slot
             // until its fence completes. The GPU destination is shared and ordered on the same queue.
             var staging = _recordingGpuFrame is {} frame ? frame.DataTextureStaging[i] : texture.Staging;
-            WriteImmediate(staging, MemoryMarshal.AsBytes(texture.Values.AsSpan()));
+            WriteImmediate(staging, texture.Encoded is { } encoded ? encoded : MemoryMarshal.AsBytes(texture.Values.AsSpan()));
             FiniteValidationBarrier(texture.Destination, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.TransferBit,
                 AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit, AccessFlags.TransferWriteBit);
             var copy = new BufferCopy(0, 0, staging.Bytes);

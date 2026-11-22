@@ -36,9 +36,18 @@ public static partial class MaterialShaderAuthoring
         =>program.Resources.Where(resource=>resource.Kind=="storageBuffer").OrderBy(resource=>resource.Name,StringComparer.Ordinal).ToArray();
     /// <summary>Field slots for a material, ordered by sampler name across both stages.</summary>
     public static ShaderResourceBinding[] FieldResources(ShaderProgram fragment,ShaderProgram vertex)
-        => !vertex.UsesGlslVertexFields ? FieldResources(fragment) :
-            FieldResources(fragment).Concat(FieldResources(vertex)).DistinctBy(r=>r.Name)
-                .OrderBy(r=>r.Name,StringComparer.Ordinal).ToArray();
+    {
+        var fields = FieldResources(fragment);
+        if (!vertex.UsesGlslVertexFields) return fields;
+        var combined = new SortedDictionary<string,ShaderResourceBinding>(StringComparer.Ordinal);
+        foreach (var field in fields.Concat(FieldResources(vertex)))
+        {
+            if (combined.TryGetValue(field.Name, out var previous) && previous.NumericTexture != field.NumericTexture)
+                throw new RenderContractException("SHADER_NUMERIC_TEXTURE_BINDING", $"Sampler '{field.Name}' must use the same format and mip filter in both stages.");
+            combined[field.Name] = field;
+        }
+        return combined.Values.ToArray();
+    }
 
     public static int UniformByteCount(ShaderProgram program)
         =>UsesDeviceAbi(program)?checked(Math.Max(1,FieldMetadataSlot(program)+FieldResources(program).Length)*16):FieldResources(program).Length>0?MaterialProgramBinding.FieldUniformBytes:MaterialProgramBinding.UniformBytes;
@@ -55,6 +64,13 @@ public static partial class MaterialShaderAuthoring
         for(int index=0;index<fields.Length;index++)
         {
             string resource="_engineMaterialField"+index,metadata="_engineMaterialParameters.values["+((vertex is null?FieldMetadataSlot(program):FieldMetadataSlot(program,vertex))+index)+"]",name=fields[index].Name;
+            if (fields[index].NumericTexture.IsExtended)
+            {
+                text.AppendLine($"[[vk::binding({FieldBinding(program,index)},2)]] StructuredBuffer<{NumericTextureShaderSource.ElementType(fields[index].NumericTexture)}> {resource};");
+                text.Append(NumericTextureShaderSource.Sampler(fields[index], resource, metadata + ".xy", metadata + ".z!=0",
+                    metadata + ".w>0", "_engineSurfaceFinite", "_engineSurfaceInvalid=true;", "engineAddressTexel"));
+                continue;
+            }
             text.AppendLine($"[[vk::binding({FieldBinding(program,index)},2)]] StructuredBuffer<float4> {resource};");
             if(fieldNodes.Any(n=>n.Operation==ShaderOperation.BufferExtent&&n.Name==name))
                 text.AppendLine($"float2 _engineBufferExtent_{name}(){{return {metadata}.xy;}}");

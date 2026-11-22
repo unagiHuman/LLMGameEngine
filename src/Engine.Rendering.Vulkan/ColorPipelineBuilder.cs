@@ -21,6 +21,13 @@ public sealed class RenderHistory
     public ShaderSemantic ColorSpace { get; }
     public Vector4 InitialColor { get; }
     public RenderBufferExtent Extent { get; }
+    public RenderBufferFormat Format { get; internal set; } = RenderBufferFormat.Rgba32Float;
+    /// <summary>Declare a numerical previous-frame sampler. History exposes only level zero.</summary>
+    public ShaderSampled2D Sampler(ShaderGraphBuilder graph, string name)
+    {
+        if (ColorSpace != ShaderSemantic.None) throw new RenderContractException("COLOR_HISTORY_SPACE");
+        return graph.StorageBuffer(name, NumericTextureStorage.Layout(Format));
+    }
     public RenderHistoryResetScope ResetScope { get; internal set; }
     public RenderHistoryAppearanceScope AppearanceScope { get; internal set; }
     internal RenderHistory(ColorPipelineBuilder owner,string id,ShaderSemantic space,Vector4 initial,RenderBufferExtent extent)
@@ -36,7 +43,7 @@ public enum RenderHistoryResetScope { Shared=0, View=1, PreserveAppearance=2 }
 public sealed record RenderComputeOutputInspection(string Name,string Resource);
 internal sealed record ComputePairBindingDefinition(string FirstName,string SecondName,string SecondResource);
 internal sealed record ColorHistoryDefinition(string Id,string Resource,string NextResource,string Source,ShaderSemantic Space,Vector4 Initial)
-{public RenderBufferExtent Extent {get;init;}=RenderBufferExtent.Render;public RenderHistoryResetScope ResetScope {get;init;}public RenderHistoryAppearanceScope AppearanceScope {get;init;}}
+{public RenderBufferExtent Extent {get;init;}=RenderBufferExtent.Render;public RenderHistoryResetScope ResetScope {get;init;}public RenderHistoryAppearanceScope AppearanceScope {get;init;}public RenderBufferFormat Format {get;init;}=RenderBufferFormat.Rgba32Float;}
 public sealed record ColorPassInspection(string Id, string Kind, string Input, string? AuxiliaryInput, string Output,
     ShaderSemantic OutputSpace, string? ShaderCacheKey, bool ReadsDepth, Dictionary<string, float[]> Uniforms)
 { public ColorSampleInspection[] Samples { get; init; } = []; public uint[]? PremultipliedObjectIds {get;init;} public string[] ViewInputs {get;init;}=[]; public bool ReadsSurface {get;init;} public string[] ViewOperations {get;init;}=[]; public int ViewUniformFloats {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]public bool ReadsMotion {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]public RenderComputeUpdateMode UpdateMode {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]public RenderComputeOutputInspection[]? ComputeOutputs {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]public string[]? HistoryClockUniforms {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]public string[]? NumericHistoryInputUniforms {get;init;} }
@@ -44,6 +51,14 @@ public sealed record ColorSampleInspection(string Name, string Kind, string Reso
 /// <summary>Immutable sampled resource binding. Color handles must belong to the composing builder.</summary>
 public sealed class ColorSampleBinding
 {
+    internal bool IsNarrowFloat => BufferProducer?.Format is RenderBufferFormat.R32Float or RenderBufferFormat.Rg32Float;
+    internal void RequireNumericLayout(ShaderResourceBinding resource)
+    {
+        var expected = BufferProducer?.NumericLayout ?? NumericTextureStorage.Layout(HistoryHandle?.Format ?? RenderBufferFormat.Rgba32Float);
+        if (resource.NumericTexture != expected)
+            throw new RenderContractException("SHADER_NUMERIC_TEXTURE_BINDING",
+                $"Sampler '{resource.Name}' must match the bound resource format and mip filter. Use the resource's Sampler declaration.");
+    }
     internal RenderDirectionalShadow? ShadowProducer {get;private init;}
     internal string? ContentSha256=>ShadowProducer?.ContentSha256??Asset?.ContentSha256??CubeAsset?.ContentSha256;
     public static ColorSampleBinding Shadow(RenderDirectionalShadow shadow)
@@ -155,6 +170,7 @@ public sealed partial class ColorPipelinePlan
     internal IReadOnlyList<RenderImageDefinition> Images=>images;
     internal bool UsesNewResources=>images.Length!=0||ResourceProfile!=RenderResourceProfile.Standard||buffers.Any(b=>b.Lifetime!=RenderResourceLifetime.Retained)||UsesPackedBuffers||UsesBufferGuides||UsesGenericShadows||UsesCubes||UsesComputeReuse||UsesComputePairOutputs||UsesExtentHistory;
     internal bool UsesPackedBuffers=>buffers.Any(b=>b.Format!=RenderBufferFormat.Rgba32Float);
+    public bool UsesNumericTextures => buffers.Any(b => b.Format == RenderBufferFormat.Rgba16Float || b.MipFilter != TextureMipFilter.None);
     public RenderImageInspection[] InspectImages()=>images.Select(i=>new RenderImageInspection(i.Id,i.Resource,i.Source,i.Extent,i.Format,i.Semantic)).ToArray();
     public RenderCompositionDeclaration? Composition {get;internal init;}
     public RenderDeferredPipelineDefinition? Deferred {get;internal init;}
@@ -195,7 +211,7 @@ public sealed partial class ColorPipelinePlan
         }
     }
     public bool UsesDataTextures => buffers.Any(b => b.DataTexture is not null);
-    public RenderBufferInspection[] InspectBuffers()=>buffers.Select(b=>new RenderBufferInspection(b.Id,b.Resource,b.Extent,b.Usage){Lifetime=b.Lifetime,Format=b.Format}).ToArray();
+    public RenderBufferInspection[] InspectBuffers()=>buffers.Select(b=>new RenderBufferInspection(b.Id,b.Resource,b.Extent,b.Usage){Lifetime=b.Lifetime,Format=b.Format,MipFilter=b.MipFilter}).ToArray();
     public PostShaderPackage ShaderPackage(string passId)=>passes.SingleOrDefault(p=>p.Id==passId)?.Shader??throw new RenderContractException("COLOR_PLAN_SHADER_PASS");
     /// <summary>Recover the immutable authored HDR Cube input from an accepted or restored owned Plan.</summary>
     public TextureCubeAsset SampleCubeAsset(string passId,string resourceName)=>passes.SingleOrDefault(p=>p.Id==passId)?.Samples.GetValueOrDefault(resourceName)?.CubeAsset??throw new RenderContractException("COLOR_PLAN_CUBE_SAMPLE");
@@ -354,7 +370,7 @@ public sealed partial class ColorPipelineBuilder
         Own(input); ArgumentNullException.ThrowIfNull(package);
         if(input.OutputEncoding==ColorOutputEncoding.DisplaySrgb||auxiliary?.OutputEncoding==ColorOutputEncoding.DisplaySrgb)throw ColorOutputContract.DisplayMustBeFinal();
         if (ComputeShaderAuthoring.WithoutPackedBuffers(package.Manifest.BindingAbi) != ColorShaderAuthoring.AbiFor(package.Program)
-            ||samples?.Values.Any(s=>s?.BufferProducer?.Format is {} format&&format!=RenderBufferFormat.Rgba32Float)==true&&!ComputeShaderAuthoring.UsesPackedBuffers(package.Manifest.BindingAbi)) throw new RenderContractException("COLOR_PLAN_ABI");
+            ||samples?.Values.Any(s=>s?.IsNarrowFloat==true)==true&&!ComputeShaderAuthoring.UsesPackedBuffers(package.Manifest.BindingAbi)) throw new RenderContractException("COLOR_PLAN_ABI");
         var parameters = package.Program.Parameters;
         var color = parameters.FirstOrDefault(p => p.Kind == "input" && p.Name == "color");
         if (color is not null && color.Semantic != input.ColorSpace) throw new RenderContractException("COLOR_PLAN_SPACE");
@@ -377,6 +393,7 @@ public sealed partial class ColorPipelineBuilder
                 continue;
             }
             if(samples is null||!samples.TryGetValue(r.Name,out var s)||s is null||r.Kind!=s.Kind)throw new RenderContractException("COLOR_SAMPLE_KIND");
+            s.RequireNumericLayout(r);
             if(s.Producer is {} producer)Own(producer);
             if(s.BufferProducer is {} buffer)ReadBuffer(buffer,RenderBufferUsage.StorageRead);
             if(s.DepthProducer is {} depth&&depth.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");
@@ -463,6 +480,6 @@ public sealed partial class ColorPipelineBuilder
             error.Data["previousWorldFallback"]=previousWorld;error.Data["surface"]=surface;error.Data["motion"]=motion;error.Data["shadowMaps"]=0;
             throw error;
         }
-        return new(passes, output.ResourceId,histories.Values.Select(h=>new ColorHistoryDefinition(h.Id,h.ResourceId,"user-history-write-"+h.Id,historySources[h.Id],h.ColorSpace,h.InitialColor){Extent=h.Extent,ResetScope=h.ResetScope,AppearanceScope=h.AppearanceScope}),buffers.Values.Select(b=>new RenderStorageBufferDefinition(b.Id,b.ResourceId,b.Extent,b.Usage,b.Lifetime,b.Format){DataTexture=b.DataTexture}),storageBufferBudget,images,ResourceProfile,geometryInputs,materialInputs,deviceBudget);
+        return new(passes, output.ResourceId,histories.Values.Select(h=>new ColorHistoryDefinition(h.Id,h.ResourceId,"user-history-write-"+h.Id,historySources[h.Id],h.ColorSpace,h.InitialColor){Extent=h.Extent,ResetScope=h.ResetScope,AppearanceScope=h.AppearanceScope,Format=h.Format}),buffers.Values.Select(b=>new RenderStorageBufferDefinition(b.Id,b.ResourceId,b.Extent,b.Usage,b.Lifetime,b.Format){DataTexture=b.DataTexture,MipFilter=b.MipFilter}),storageBufferBudget,images,ResourceProfile,geometryInputs,materialInputs,deviceBudget);
     }
 }

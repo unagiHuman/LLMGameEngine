@@ -23,7 +23,7 @@ public sealed unsafe partial class ForwardRenderer
         _grassPopulationActive=scene.GpuGrassPopulation is not null;if(!_grassPopulationActive)return;
         var definition=scene.GpuGrassPopulation!;var shadows=_deferredLighting is null?[]:GBufferLighting(_deferredLighting).Binding.Shadows.Values.ToArray();
         if(!ReferenceEquals(target.Handle,_deferredGeometry))throw new RenderContractException("GRASS_POPULATION_PIPELINE");
-        var plan=_pipelinePaths!.ColorPipeline!;long declared=0;foreach(var b in plan.Buffers){var e=b.Extent.Resolve((int)_renderWidth,(int)_renderHeight);declared+=checked((long)e.Width*e.Height*(int)b.Format*4);}if(declared+definition.GpuBytes>plan.StorageBufferBudget)throw new RenderContractException("GRASS_POPULATION_MEMORY_BUDGET");
+        var plan=_pipelinePaths!.ColorPipeline!;long declared=0;foreach(var b in plan.Buffers)declared=checked(declared+b.Bytes((int)_renderWidth,(int)_renderHeight));if(declared+definition.GpuBytes>plan.StorageBufferBudget)throw new RenderContractException("GRASS_POPULATION_MEMORY_BUDGET");
         if(shadows.Length!=1||shadows[0].CascadeCount!=1)throw new RenderContractException("GRASS_POPULATION_SINGLE_SHADOW");
         var groups=definition.Batches;var packages=new RenderGBufferPackage[4];
         for(int i=0;i<4;i++){var material=scene.Materials.Single(m=>m.Id==groups[i].MaterialId);var binding=ResolveMaterialProgram(material);

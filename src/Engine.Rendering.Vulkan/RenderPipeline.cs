@@ -200,7 +200,7 @@ public sealed unsafe partial class ForwardRenderer
         bool outputExtent=mode is 4 or 5 or 12;ulong bytes=outputExtent?(ulong)s.OutputWidth*(uint)s.OutputHeight*(uint)channels*4:(ulong)s.RenderWidth*(uint)s.RenderHeight*(uint)channels*4;
         var usage=BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit;
         if(mode==15)usage|=BufferUsageFlags.TransferDstBit;
-        if(buffer is not null){var extent=buffer.Extent.Resolve(s.RenderWidth,s.RenderHeight);bytes=(ulong)extent.Width*(uint)extent.Height*(uint)(mode==8?channels:(int)buffer.Format)*4;usage|=BufferUsageFlags.TransferDstBit;if((buffer.Usage&RenderBufferUsage.VertexRead)!=0)usage|=BufferUsageFlags.VertexBufferBit;_vk.GetPhysicalDeviceProperties(_physical,out var props);if(bytes>props.Limits.MaxStorageBufferRange||(extent.Width+7)/8>props.Limits.MaxComputeWorkGroupCount[0]||(extent.Height+7)/8>props.Limits.MaxComputeWorkGroupCount[1])throw new RenderContractException("RENDER_BUFFER_DEVICE_LIMIT");}
+        if(buffer is not null){var extent=buffer.Extent.Resolve(s.RenderWidth,s.RenderHeight);bytes=mode==8?(ulong)extent.Width*(uint)extent.Height*(uint)channels*4:(ulong)buffer.Bytes(s.RenderWidth,s.RenderHeight);usage|=BufferUsageFlags.TransferDstBit;if((buffer.Usage&RenderBufferUsage.VertexRead)!=0)usage|=BufferUsageFlags.VertexBufferBit;_vk.GetPhysicalDeviceProperties(_physical,out var props);if(bytes>props.Limits.MaxStorageBufferRange||(extent.Width+7)/8>props.Limits.MaxComputeWorkGroupCount[0]||(extent.Height+7)/8>props.Limits.MaxComputeWorkGroupCount[1])throw new RenderContractException("RENDER_BUFFER_DEVICE_LIMIT");}
         bool transient=_transientValidationAsset is not null&&buffer?.Resource==output&&buffer.Lifetime==RenderResourceLifetime.FrameTransient;
         _pipelineBuffers.Add(output,transient?new NativeBuffer{Bytes=bytes}:Buffer(bytes,usage,BufferMemoryRole.GpuStorage));
     }
@@ -608,6 +608,8 @@ public sealed unsafe partial class ForwardRenderer
     private void DispatchEffect(EffectStep step,uint uiCount)
     {
         var s=_pipelineSettings!;bool spatial=step.Mode==4&&(UsesFsr1Upscale||UsesNisUpscale);bool rcas=UsesFsr1Upscale&&step.Id=="scale-pass";bool output=step.Mode is 4 or 5;var extent=_pipelinePaths?.ColorPipeline?.Buffers.FirstOrDefault(b=>b.Resource==step.Output)?.Extent.Resolve(s.RenderWidth,s.RenderHeight)??(output?s.OutputWidth:s.RenderWidth,output?s.OutputHeight:s.RenderHeight);if(step.Mode==8){var image=_pipelinePaths!.ColorPipeline!.Images.Single(i=>ImagePackingPass(i.Id)==step.Id);extent=image.Extent.Resolve(s.RenderWidth,s.RenderHeight);}var p=new EffectParameters{Width=(uint)(step.Mode==5||rcas?s.OutputWidth:s.RenderWidth),Height=(uint)(step.Mode==5||rcas?s.OutputHeight:s.RenderHeight),OutWidth=(uint)extent.Item1,OutHeight=(uint)extent.Item2,Mode=rcas?5u:step.Mode,UiCount=uiCount,Pad2=spatial?(UsesFsr1Upscale?2f*(1f-_pipelinePaths!.PresentationSharpness):_pipelinePaths!.PresentationSharpness):0f,Pad0=step.Mode==8?(uint)_pipelinePaths!.ColorPipeline!.Images.Single(i=>ImagePackingPass(i.Id)==step.Id).Format:step.Custom?.Kind=="compute"&&ComputeShaderAuthoring.UsesPackedBuffers(step.Custom.Shader!.Manifest.BindingAbi)?(uint)(_pipelinePaths!.ColorPipeline!.Buffers.Single(b=>b.Resource==step.Output).Format):0,Pad1=step.Mode==4&&(s.RenderWidth!=s.OutputWidth||s.RenderHeight!=s.OutputHeight)&&_pipelinePaths?.PresentationUpscale is {} u?(u==RenderSpatialUpscale.EdgeAware?2u:1u):0u,Threshold=s.BloomThreshold,Intensity=s.BloomIntensity,Exposure=s.Exposure,Contrast=s.Contrast,Saturation=s.Saturation};DescriptorSet set=FrameEffectSet(step.Id);_vk.CmdBindPipeline(_command,PipelineBindPoint.Compute,spatial?_spatialPipeline:step.Mode==8?_imagePackingPipeline:_colorPipelines.TryGetValue(step.Id,out var custom)?custom:step.Mode==2&&_authoredPostPipeline.Handle!=0?_authoredPostPipeline:_effectPipeline);var layout=_colorLayouts.GetValueOrDefault(step.Id,_effectLayout);_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Compute,layout,0,1,in set,0,null);_vk.CmdPushConstants(_command,layout,ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters),&p);BudgetDispatch(_command,UsesNisUpscale&&spatial?(p.OutWidth+31)/32:(p.OutWidth+7)/8,UsesNisUpscale&&spatial?(p.OutHeight+23)/24:(p.OutHeight+7)/8,1);
+        if (step.Custom?.Shader?.Program.NumericTarget.MipFilter is TextureMipFilter.Nearest or TextureMipFilter.Linear)
+            RecordNumericMips(_pipelineBuffers[step.Output], layout, p.OutWidth, p.OutHeight);
     }
     private bool RecordGeneralCopy(string id)
     {
@@ -676,6 +678,12 @@ public sealed unsafe partial class ForwardRenderer
         {
             resources++;
             if(_inlineTransientValidationIds.Contains(id))continue;
+            if (IsHalfTensor(id))
+            {
+                mappedBytes += checked((long)_pipelineBuffers[id].Bytes);
+                ValidateHalfTensor(id);
+                continue;
+            }
             var source = _pipelineBuffers[id]; var staging = CopyColorTensorToStaging(source, id);
             void* pointer = null; Check(_vk.MapMemory(_device, staging.Memory, 0, source.Bytes, 0, ref pointer), "ValidatePipelineFiniteMap");
             mappedBytes += checked((long)source.Bytes);
@@ -702,6 +710,13 @@ public sealed unsafe partial class ForwardRenderer
     {
         var staging = CopyColorTensorToStaging(source, id);
         byte[] bytes = ReadPipelineBuffer(staging, checked((int)source.Bytes));
+        if (IsHalfTensor(id))
+        {
+            var packed = MemoryMarshal.Cast<byte,Half>(bytes.AsSpan());
+            var result = new float[packed.Length];
+            for (int i = 0; i < result.Length; i++) result[i] = (float)packed[i];
+            return result;
+        }
         return MemoryMarshal.Cast<byte,float>(bytes).ToArray();
     }
     private NativeBuffer CopyColorTensorToStaging(NativeBuffer source,string id)

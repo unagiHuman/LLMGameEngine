@@ -62,7 +62,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var input in plan.GeometryInputs)added+=_pipelineBuffers[input.ResourceId].Bytes+32;
         if(plan.UsesGeometryPreviousWorld)added+=plan.GeometryInputs.Where(g=>g.PreviousWorld is not null).Max(g=>_pipelineBuffers[g.PreviousWorld!.ResourceId].Bytes);
         ulong declared=0;foreach(var buffer in plan.Buffers)
-        {var e=buffer.Extent.Resolve((int)_renderWidth,(int)_renderHeight);declared+=(ulong)e.Width*(uint)e.Height*(uint)buffer.Format*4;}
+        declared+=(ulong)buffer.Bytes((int)_renderWidth,(int)_renderHeight);
         if(declared+added>(ulong)plan.StorageBufferBudget)throw new RenderContractException("RENDER_GEOMETRY_MEMORY_BUDGET");
         var asset=_pipelinePaths.OwnedGeometryValidation??SpirvAsset.Read(_pipelinePaths.GeometryValidationCompute
             ??Path.Combine(Path.GetDirectoryName(_pipelinePaths.EffectsCompute)!,"geometry-validate.comp.spv"),5);

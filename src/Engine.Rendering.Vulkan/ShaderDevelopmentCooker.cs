@@ -85,9 +85,25 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     }
 #endif
     public ShaderCookProduct Cook(RenderShaderDefinition shader, CancellationToken cancellation = default)
-        => Cook(shader.Program, shader.Kind, cancellation,shader.Samples.Values.Any(s=>s.BufferProducer?.Format is {} format&&format!=RenderBufferFormat.Rgba32Float));
+        => Cook(shader.Program, shader.Kind, cancellation,shader.Samples.Values.Any(s=>s.IsNarrowFloat));
     public ShaderCookProduct Cook(RenderShaderDefinition shader,RenderBufferFormat outputFormat,CancellationToken cancellation=default)
-    {if(shader.Kind!=RenderShaderKind.Compute||!Enum.IsDefined(outputFormat))throw new RenderContractException("RENDER_BUFFER_FORMAT");if(shader.Program.ComputePairOutputs is not null&&outputFormat!=RenderBufferFormat.Rgba32Float)throw new RenderContractException("RENDER_COMPUTE_PAIR_FORMAT");return Cook(shader.Program,shader.Kind,cancellation,outputFormat!=RenderBufferFormat.Rgba32Float||shader.Samples.Values.Any(s=>s.BufferProducer?.Format is {} format&&format!=RenderBufferFormat.Rgba32Float));}
+    {
+        if(shader.Kind!=RenderShaderKind.Compute||!Enum.IsDefined(outputFormat))throw new RenderContractException("RENDER_BUFFER_FORMAT");
+        if(shader.Program.ComputePairOutputs is not null&&outputFormat!=RenderBufferFormat.Rgba32Float)throw new RenderContractException("RENDER_COMPUTE_PAIR_FORMAT");
+        var program = shader.Program;
+        if (outputFormat == RenderBufferFormat.Rgba16Float)
+            program = program.WithNumericTextures(program.Resources, NumericTextureStorage.Layout(outputFormat));
+        return Cook(program,shader.Kind,cancellation,(outputFormat is RenderBufferFormat.R32Float or RenderBufferFormat.Rg32Float)||shader.Samples.Values.Any(s=>s.IsNarrowFloat));
+    }
+    /// <summary>Cook a numerical Compute program for the destination's full storage layout.</summary>
+    public ShaderCookProduct Cook(RenderShaderDefinition shader, RenderStorageBuffer output, CancellationToken cancellation=default)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        if (!output.NumericLayout.IsExtended) return Cook(shader,output.Format,cancellation);
+        if (shader.Kind != RenderShaderKind.Compute) throw new RenderContractException("RENDER_BUFFER_FORMAT");
+        var program = shader.Program.WithNumericTextures(shader.Program.Resources,output.NumericLayout);
+        return Cook(program,shader.Kind,cancellation,shader.Samples.Values.Any(s=>s.IsNarrowFloat));
+    }
     public ShaderCookProduct Cook(ShaderProgram program, RenderShaderKind kind, CancellationToken cancellation = default,bool packedBuffers=false)
     {
         Own(); cancellation.ThrowIfCancellationRequested();

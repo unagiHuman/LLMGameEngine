@@ -125,7 +125,14 @@ public static partial class MaterialShaderAuthoring
             {
                 var fieldResource=P("_engineMaterialField"+index);Binding(fieldResource,FieldBinding(program,index));var type=fieldResource.GetProperty("type");
                 if(type.GetProperty("kind").GetString()!="resource"||type.GetProperty("baseShape").GetString()!="structuredBuffer"||type.TryGetProperty("access",out var access)&&access.GetString()!="read")throw new RenderContractException("MATERIAL_FIELD_REFLECTION");
-                Float4(type.GetProperty("resultType"));var sizes=type.GetProperty("sizes");if(sizes.GetArrayLength()!=1||sizes[0].GetProperty("kind").GetString()!="descriptorTableSlot"||sizes[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("MATERIAL_FIELD_REFLECTION");
+                var fieldElement = type.GetProperty("resultType");
+                if (fieldResources[index].NumericTexture.HalfFloat)
+                {
+                    if (fieldElement.GetProperty("kind").GetString() != "scalar" || fieldElement.GetProperty("scalarType").GetString() != "uint32")
+                        throw new RenderContractException("MATERIAL_FIELD_REFLECTION");
+                }
+                else Float4(fieldElement);
+                var sizes=type.GetProperty("sizes");if(sizes.GetArrayLength()!=1||sizes[0].GetProperty("kind").GetString()!="descriptorTableSlot"||sizes[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("MATERIAL_FIELD_REFLECTION");
             }
         }catch(Exception e)when(e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException){throw new RenderContractException("MATERIAL_BINDING_REFLECTION");}
     }

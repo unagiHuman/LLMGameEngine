@@ -5,15 +5,38 @@ namespace Engine.Rendering.Vulkan;
 
 /// <summary>Initial RGBA32F texels and sampler settings for an authored CPU data texture.</summary>
 public sealed record RenderDataTextureSource(int Width, int Height, float[] Values,
-    TextureFilter Filter = TextureFilter.Linear, TextureAddress Address = TextureAddress.Clamp);
-
-internal sealed class RenderDataTextureDefinition(TextureFilter filter, TextureAddress address, float[] initial)
+    TextureFilter Filter = TextureFilter.Linear, TextureAddress Address = TextureAddress.Clamp)
 {
-    internal TextureFilter Filter { get; } = filter;
-    internal TextureAddress Address { get; } = address;
-    internal float[] Initial { get; } = initial;
-    internal string ContentSha256 { get; } = Convert.ToHexString(
-        System.Security.Cryptography.SHA256.HashData(MemoryMarshal.AsBytes(initial.AsSpan()))).ToLowerInvariant();
+    public RenderBufferFormat Format { get; init; } = RenderBufferFormat.Rgba32Float;
+    public TextureMipFilter MipFilter { get; init; }
+}
+
+internal sealed class RenderDataTextureDefinition
+{
+    private readonly float[]? initial;
+    private readonly bool half;
+    internal TextureFilter Filter { get; }
+    internal TextureAddress Address { get; }
+    internal int ValueCount { get; }
+    internal float[] Initial => initial ?? throw new InvalidOperationException("Extended data textures hold encoded storage.");
+    internal byte[]? Encoded { get; }
+    internal ReadOnlySpan<byte> Payload => half ? Encoded.AsSpan(0, ValueCount * 2) :
+        Encoded is not null ? Encoded.AsSpan(0, ValueCount * 4) : MemoryMarshal.AsBytes(initial.AsSpan());
+    internal string ContentSha256 { get; }
+
+    internal RenderDataTextureDefinition(TextureFilter filter, TextureAddress address, float[] values,
+        int width, int height, RenderBufferFormat format, TextureMipFilter mipFilter)
+    {
+        Filter = filter;
+        Address = address;
+        ValueCount = values.Length;
+        half = format == RenderBufferFormat.Rgba16Float;
+        if (NumericTextureStorage.Layout(format,mipFilter).IsExtended)
+            Encoded = NumericTextureStorage.Encode(width,height,format,mipFilter,values);
+        else
+            initial = (float[])values.Clone();
+        ContentSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Payload)).ToLowerInvariant();
+    }
 
     internal void RequireSampler(TextureFilter filter, TextureAddress address)
     {
@@ -21,15 +44,18 @@ internal sealed class RenderDataTextureDefinition(TextureFilter filter, TextureA
             throw new RenderContractException("DATA_TEXTURE_SAMPLER", "Bind the data texture with its declared filter and address. Use TryApply to change the declaration.");
     }
 
-    internal static void ValidateValues(int width, int height, ReadOnlySpan<float> values)
+    internal static void ValidateValues(int width, int height, ReadOnlySpan<float> values,
+        RenderBufferFormat format = RenderBufferFormat.Rgba32Float)
     {
         long count = checked((long)width * height * 4);
         if (values.Length != count)
             throw new RenderContractException("DATA_TEXTURE_LENGTH", $"Expected {count} RGBA32F elements for {width}x{height}, received {values.Length}. First missing or extra element {Position(Math.Min(values.Length, count))}. Use TryApply to change the extent.");
         for (int i = 0; i < values.Length; i++)
         {
-            if (float.IsFinite(values[i])) continue;
-            throw new RenderContractException("DATA_TEXTURE_NONFINITE", $"Nonfinite element {Position(i)}.");
+            if (!float.IsFinite(values[i]))
+                throw new RenderContractException("DATA_TEXTURE_NONFINITE", $"Nonfinite element {Position(i)}.");
+            if (format == RenderBufferFormat.Rgba16Float && MathF.Abs(values[i]) > 65504f)
+                throw new RenderContractException("DATA_TEXTURE_HALF_RANGE", $"RGBA16F value {values[i]} exceeds ±65504 {Position(i)}.");
         }
         string Position(long index)
         {
@@ -41,26 +67,39 @@ internal sealed class RenderDataTextureDefinition(TextureFilter filter, TextureA
 
 public sealed partial class ColorPipelineBuilder
 {
-    /// <summary>Declare a fixed retained RGBA32F buffer initialized by the CPU. The values are copied into the composition.</summary>
+    /// <summary>Declare a fixed retained numerical texture initialized by the CPU. The values are copied into the composition.</summary>
     public RenderStorageBuffer DataTexture(string id, int width, int height, float[] values,
+        TextureFilter filter = TextureFilter.Linear, TextureAddress address = TextureAddress.Clamp,
+        RenderBufferFormat format = RenderBufferFormat.Rgba32Float)
+        => DataTexture(id,width,height,values,TextureMipFilter.None,filter,address,format);
+
+    /// <summary>Declare a numerical data texture with a full mip chain.</summary>
+    public RenderStorageBuffer DataTexture(string id, int width, int height, float[] values, TextureMipFilter mipFilter,
         TextureFilter filter = TextureFilter.Linear, TextureAddress address = TextureAddress.Clamp,
         RenderBufferFormat format = RenderBufferFormat.Rgba32Float)
     {
         ArgumentNullException.ThrowIfNull(values);
-        if (format != RenderBufferFormat.Rgba32Float) throw new RenderContractException("DATA_TEXTURE_FORMAT", "CPU data textures require RGBA32F.");
-        if (!Enum.IsDefined(filter) || !Enum.IsDefined(address)) throw new RenderContractException("DATA_TEXTURE_SAMPLER");
+        if (format is not (RenderBufferFormat.Rgba32Float or RenderBufferFormat.Rgba16Float))
+            throw new RenderContractException("DATA_TEXTURE_FORMAT", "CPU data textures use RGBA32F or RGBA16F.");
+        if (!Enum.IsDefined(filter) || !Enum.IsDefined(address) || !Enum.IsDefined(mipFilter)) throw new RenderContractException("DATA_TEXTURE_SAMPLER");
         if (width < 1 || height < 1) throw new RenderContractException("RENDER_BUFFER_EXTENT");
         var extent = new RenderBufferExtent(width, height)
         {
-            DeviceBudget = ResourceProfile == RenderResourceProfile.DeviceBudget && (width > 512 || height > 512) ? deviceBudget : null
+            DeviceBudget = ResourceProfile == RenderResourceProfile.DeviceBudget && (width > 512 || height > 512) ? deviceBudget : null,
+            StorageTexelBytes = format == RenderBufferFormat.Rgba16Float ? 8 : 0
         };
         extent.Validate();
-        RenderDataTextureDefinition.ValidateValues(width, height, values);
-        ChargeDeclaration(id, checked((long)values.Length * sizeof(float)));
+        RenderDataTextureDefinition.ValidateValues(width, height, values, format);
+        long bytes = NumericTextureStorage.Bytes(width,height,format,mipFilter);
+        ChargeDeclaration(id, bytes);
         if (buffers.Count >= BufferCapacity) throw new RenderContractException("RENDER_BUFFER_CAPACITY");
         if (!ValidId(id) || buffers.ContainsKey(id)) throw new RenderContractException("RENDER_BUFFER_ID");
         var texture = new RenderStorageBuffer(this, id, extent, RenderBufferUsage.StorageRead | RenderBufferUsage.TransferRead,
-            RenderResourceLifetime.Retained, format) { DataTexture = new(filter, address, (float[])values.Clone()) };
+            RenderResourceLifetime.Retained, format)
+        {
+            MipFilter = mipFilter,
+            DataTexture = new(filter, address, values, width, height, format, mipFilter)
+        };
         buffers.Add(id, texture);
         return texture;
     }

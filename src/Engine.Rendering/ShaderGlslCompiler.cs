@@ -931,15 +931,21 @@ public sealed partial class ShaderGlslCompiler
                 var resource=Sampler(call)??throw TypeError(at,"Texture call requires a bound sampler2D.",name);
                 if(resource.Binding.Kind!="storageBuffer")
                     throw Error("SHADER_GLSL_TEXEL_SAMPLER",at,"texelFetch and textureSize require a numerical Buffer or field sampler.",ReferenceEquals(resource,postViewDepth)?MaterialSceneSampling.Depth:resource.Binding.Kind);
-                if(Evaluate(call.Arguments[^1]) is not {Type:"int",Number.Integer:0})
-                    throw Error("SHADER_GLSL_SAMPLE_LOD0",at,"texelFetch and textureSize require constant integer LOD 0.",name);
-                var size=ShaderGlslArithmetic.From(graph.BufferExtent(resource,at));
+                var level = Evaluate(call.Arguments[^1]);
+                bool mips = resource.Binding.NumericTexture.MipFilter != TextureMipFilter.None;
+                if (!mips && level is not {Type:"int",Number.Integer:0})
+                    throw Error("SHADER_GLSL_SAMPLE_LOD0",at,"texelFetch and textureSize require constant integer LOD 0 here. To read other levels, declare mipFilter on GlslTarget or DataTexture and bind its Sampler.",name);
+                if (level.Type != "int")
+                    throw TypeError(at, "texelFetch and textureSize require an integer LOD.", name);
+                var lod = mips ? math.As<ShaderFloat>(level.Number, at) : default;
+                var size=ShaderGlslArithmetic.From(mips ? graph.BufferExtent(resource,lod,at) : graph.BufferExtent(resource,at));
                 if(!fetch)return new("ivec2",size);
                 var index=Evaluate(call.Arguments[1]);
                 if(index.Type!="ivec2")throw TypeError(at,"texelFetch requires ivec2 coordinates.",index.Type);
                 var one=math.Scalar(1,at);
                 var edge=math.Call("clamp",[index.Number,math.Scalar(0,at),math.Binary("-",size,one,at)],at);
-                return new("vec4",ShaderGlslArithmetic.From(graph.LoadBufferTexel(resource,math.As<ShaderFloat2>(edge,at),at)));
+                var coordinate = math.As<ShaderFloat2>(edge,at);
+                return new("vec4",ShaderGlslArithmetic.From(mips ? graph.LoadBufferTexel(resource,coordinate,lod,at) : graph.LoadBufferTexel(resource,coordinate,at)));
             }
             if(name is "texture" or "texture2D" or "textureLod")
             {
@@ -947,9 +953,19 @@ public sealed partial class ShaderGlslCompiler
                 var resource=Sampler(call)??throw TypeError(at,"Texture call requires a bound sampler2D.");
                 var uv=math.As<ShaderFloat2>(Numeric(Evaluate(call.Arguments[1]),at),at);
                 var lod=name=="textureLod"?math.As<ShaderFloat>(Numeric(Evaluate(call.Arguments[2]),at),at):graph.Constant(0f,at);
-                if(name=="textureLod"&&resource.Binding.Kind=="storageBuffer"&&graph.Node(lod.NodeId) is {Operation:ShaderOperation.Constant,Values:[var level]}&&level!=0)
-                    throw Error("SHADER_GLSL_SAMPLE_LOD0",at,"Numerical Buffer and field samplers have no mipmaps. Use LOD 0.",resource.Binding.Name);
-                if(name!="textureLod")diagnostics.Add(new("SHADER_GLSL_SAMPLE_LOD0","info","The graph uses explicit LOD 0; implicit derivatives are unavailable.",Source:at,Hint:"Use textureLod for an explicit different LOD."));
+                if(name=="textureLod"&&resource.Binding.Kind=="storageBuffer"&&resource.Binding.NumericTexture.MipFilter==TextureMipFilter.None
+                    &&graph.Node(lod.NodeId) is not {Operation:ShaderOperation.Constant,Values:[0f]})
+                    throw Error("SHADER_GLSL_SAMPLE_LOD0",at,"Use constant LOD 0 here. To read other levels, declare mipFilter on GlslTarget or DataTexture and bind its Sampler. Previous-frame samplers expose only LOD 0.",resource.Binding.Name);
+                if (name != "textureLod")
+                {
+                    if (resource.Binding.NumericTexture.MipFilter == TextureMipFilter.None)
+                        diagnostics.Add(new("SHADER_GLSL_SAMPLE_LOD0","info","The graph uses explicit LOD 0; implicit derivatives are unavailable.",Source:at,Hint:"Use textureLod for an explicit different LOD."));
+                    else if (post || passEntry || vertexEntry)
+                        diagnostics.Add(new("SHADER_GLSL_IMPLICIT_LOD_STAGE","warning",
+                            "Implicit LOD is unavailable in this stage. This sample uses LOD 0.",Source:at,Hint:"Use textureLod for an explicit LOD."));
+                    else
+                        lod = graph.TextureFootprintLod(resource, uv, at);
+                }
                 var sample = ReferenceEquals(resource, postViewDepth)
                     ? ShaderGlslPostView.Sample(graph, resource, uv, lod, at)
                     : graph.Sample(resource, uv, lod, at);

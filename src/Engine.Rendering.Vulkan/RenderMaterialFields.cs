@@ -23,7 +23,7 @@ public sealed partial class ColorPipelineBuilder
         OwnBuffer(field,RenderBufferUsage.StorageRead);ReadBuffer(field,RenderBufferUsage.StorageRead);
         if(!ShaderTypes.Identifier(programId)||!ShaderTypes.Identifier(sampleName))throw new RenderContractException("MATERIAL_FIELD_ID");
         if(!Enum.IsDefined(filter)||!Enum.IsDefined(address))throw new RenderContractException("MATERIAL_FIELD_SAMPLER");
-        if(field.Lifetime!=RenderResourceLifetime.Retained||field.Format!=RenderBufferFormat.Rgba32Float||field.Extent.Width==0)
+        if(field.Lifetime!=RenderResourceLifetime.Retained||field.Format is not (RenderBufferFormat.Rgba32Float or RenderBufferFormat.Rgba16Float)||field.Extent.Width==0)
             throw new RenderContractException("MATERIAL_FIELD_LAYOUT");
         field.DataTexture?.RequireSampler(filter,address);
         ChargeDeclaration(sampleName);if(SceneScaleBudget is null&&materialInputs.Count>=32||materialInputs.Any(i=>i.ProgramId==programId&&i.SampleName==sampleName))throw new RenderContractException("MATERIAL_FIELD_CAPACITY", ColorPipelineBuilder.FieldCapacityHint);
@@ -50,7 +50,7 @@ public sealed partial class ColorPipelinePlan
         {
             if(!ShaderTypes.Identifier(input.ProgramId)||!ShaderTypes.Identifier(input.SampleName)||!Enum.IsDefined(input.Filter)||!Enum.IsDefined(input.Address))throw new RenderContractException("MATERIAL_FIELD_ID");
             var buffer=buffers.SingleOrDefault(b=>b.Resource==input.ResourceId)??throw new RenderContractException("MATERIAL_FIELD_RESOURCE");
-            if((buffer.Usage&RenderBufferUsage.StorageRead)==0||buffer.Format!=RenderBufferFormat.Rgba32Float||buffer.Lifetime!=RenderResourceLifetime.Retained
+            if((buffer.Usage&RenderBufferUsage.StorageRead)==0||buffer.Format is not (RenderBufferFormat.Rgba32Float or RenderBufferFormat.Rgba16Float)||buffer.Lifetime!=RenderResourceLifetime.Retained
                 ||buffer.Extent.Width==0||input.Width!=buffer.Extent.Width||input.Height!=buffer.Extent.Height
                 ||input.LayerRows!=buffer.Extent.LayerRows||input.SliceHeight!=buffer.Extent.SliceHeight)throw new RenderContractException("MATERIAL_FIELD_LAYOUT");
             RequireProducer(input.ResourceId);

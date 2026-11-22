@@ -33,8 +33,11 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var input in plan.MaterialInputs)
         {
             if(!_materialProgramLibrary.Programs.TryGetValue(input.ProgramId,out var package)
-                ||!MaterialShaderAuthoring.FieldResources(package.Fragment,package.Vertex).Any(resource=>resource.Name==input.SampleName))
+                ||MaterialShaderAuthoring.FieldResources(package.Fragment,package.Vertex).SingleOrDefault(resource=>resource.Name==input.SampleName) is not {} sampler)
                 throw new RenderContractException("MATERIAL_FIELD_PROGRAM_DECLARATION: "+input.ProgramId+"/"+input.SampleName);
+            var data = plan.Buffers.Single(buffer => buffer.Resource == input.ResourceId);
+            if (sampler.NumericTexture != NumericTextureStorage.Layout(data.Format, data.MipFilter))
+                throw new RenderContractException("SHADER_NUMERIC_TEXTURE_BINDING", $"Material sampler '{input.SampleName}' must match its bound resource format and mip filter.");
             if(VertexReadsField(package,input.SampleName))
             {
                 if(IsDeferred)
@@ -74,7 +77,8 @@ public sealed unsafe partial class ForwardRenderer
                 ||field.Filter!=declared.Filter||field.Address!=declared.Address
                 ||field.LayerRows!=declared.LayerRows||field.SliceHeight!=declared.SliceHeight)
                 throw new RenderContractException("MATERIAL_FIELD_DECLARATION_MISMATCH: "+binding.ProgramId+"/"+resource.Name);
-            if(!_pipelineBuffers.TryGetValue(field.ResourceId,out var buffer)||buffer.Bytes!=checked((ulong)field.Width*(uint)field.Height*16))
+            var data=plan.Buffers.Single(b=>b.Resource==field.ResourceId);
+            if(!_pipelineBuffers.TryGetValue(field.ResourceId,out var buffer)||buffer.Bytes!=checked((ulong)data.Bytes(field.Width,field.Height)))
                 throw new RenderContractException("MATERIAL_FIELD_OWNER_LAYOUT: "+field.ResourceId);
         }
     }

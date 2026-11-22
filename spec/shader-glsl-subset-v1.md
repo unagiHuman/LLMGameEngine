@@ -17,7 +17,7 @@ GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ
 
 大域 `const` はスカラーとベクトルを受け、初期化式にはリテラル、先行する大域定数、数値演算と対応する組込みを使える。入力やuniformを含む式と定数への代入は拒否する。
 
-組込みは `abs`, `floor`, `fract`, `min`, `max`, `clamp`, `mix`, `step`, `smoothstep`, `dot`, `exp`, `pow`, `mod`, `sign`, `length`, `distance`, `normalize`, `cross`, `reflect`, `refract`, `sin`, `cos`, `tan`, `sqrt`, `inversesqrt`, `log`, `atan`, `texture`, `texture2D`, `textureLod`。`refract` は全反射でゼロを返す。`atan(y,x)` は Atan2、`atan(x)` は Atan2(x,1)、`tan` は sin/cos。`texture`／`texture2D` は明示LOD 0、`textureLod` は指定LODを既存Sample2Dへ渡す。Graphの通常sampleには暗黙微分LODがない。
+組込みは `abs`, `floor`, `fract`, `min`, `max`, `clamp`, `mix`, `step`, `smoothstep`, `dot`, `exp`, `pow`, `mod`, `sign`, `length`, `distance`, `normalize`, `cross`, `reflect`, `refract`, `sin`, `cos`, `tan`, `sqrt`, `inversesqrt`, `log`, `atan`, `texture`, `texture2D`, `textureLod`。`refract` は全反射でゼロを返す。`atan(y,x)` は Atan2、`atan(x)` は Atan2(x,1)、`tan` は sin/cos。`texture`／`texture2D` は材質フラグメントの mip 付き数値資源で暗黙 LOD を使う。その他の経路では LOD 0。`textureLod` で段を明示できる。
 
 `if`、論理演算、`break`、`continue`、`return` は両側の計算を含むeagerなマスク選択であり、GPUの早期終了や速度改善を意味しない。Computeで既存FoldRangeの条件に合い、数値・bool・生存／return状態が4成分以内に収まる場合はFoldを使い、その他は展開する。Fragmentと入れ子Foldは既存FoldRangeが受けないため展開する。どちらも既存のGraph予算は変えない。入力は65536文字、展開tokenは65536、構文の入れ子は128まで。
 
@@ -79,7 +79,13 @@ GLSL の `uniform sampler2D waves;` を、同じ名前の資源として bind �
 
 Forward GPU1 の opaque と GLSL 半透明では、`GlslInputs.Vertex` の `BindResource` に vertex Graph の `StorageBuffer` を渡し、`RenderAuthoringComposer.Material` の `vertexFields` に同じ名前で `ColorSampleBinding.DataTexture` または GLSL target の `ColorSampleBinding.Buffer` を渡す。二つのステージで同じ名前を読む場合は資源と sampler 設定を共有し、Standard の 4 本には 1 本として数える。頂点では `texture`／`texture2D`／`textureLod(..., 0)`／`texelFetch`／`textureSize` を使える。場面と RGBA8 の資源は `SHADER_GLSL_VERTEX_RESOURCE`。`displacementBound` は作者が宣言し、culling に使う。
 
-`textureSize(waves, 0)` は宣言から解決した幅と高さの `ivec2`。 `texelFetch(waves, ivec2(x,y), 0)` は整数の texel を読み、範囲外の各軸は端へ clamp する。sampler が repeat でも texelFetch は clamp。既存の C# `LoadBufferTexel` の範囲検査はそのまま。対象は数値 storage Buffer と material field。RGBA8 や場面 sampler には `SHADER_GLSL_TEXEL_SAMPLER` を返す。mip はなく、`texelFetch` と `textureSize` の LOD は定数の整数 0。数値 sampler の定数 `textureLod` は 0 のみ。
+`textureSize(waves, lod)` は指定段の幅と高さを `ivec2` で返す。`texelFetch(waves, ivec2(x,y), lod)` は整数の texel を読み、座標は repeat の宣言でも指定段の端へ clamp する。mip 付きの数値資源では両方とも有効範囲の整数 LOD を使える。mip のない資源と前フレームの sampler は定数の整数 0 を使う。RGBA8 や場面 sampler には `SHADER_GLSL_TEXEL_SAMPLER` を返す。
+
+`DataTexture` と `GlslTarget` に `TextureMipFilter.Nearest` または `Linear` を指定すると、幅・高さを切り捨てで半分にしながら 1×1 まで作る。奇数寸法の辺は `Texture2DAsset` と同じ面積加重平均。CPU 資源は宣言時と差し替え時、GLSL ターゲットは producer を実行した直後に作る。`WhenInputsChange` が producer を再利用するフレームでは mip も再利用する。`textureLod` は定数・式のどちらでも LOD を範囲内へ clamp し、mip filter に従って最寄り段または前後の段を読む。mip がない場合の明示 LOD は定数 0。
+
+RGBA16F の CPU 入力は最も近い binary16 へ丸め、±65504 超と非有限値を x・y・成分付きで拒否する。GPU の容量は RGBA16F なら 1 texel 8 byte、RGBA32F なら 16 byte で、全 mip を合算する。Plan 40 と shader IR 49 に拡張レイアウトを保存する。以前の reader は `COLOR_PLAN_JSON_VERSION` または `SHADER_SCHEMA_UNSUPPORTED` で拒否する。WebGPU は `TARGET_WEBGPU_GLSL_NUMERIC_TEXTURE_UNSUPPORTED` を返す。
+
+材質フラグメントの `texture()` と `texture2D()` は、mip を宣言した数値資源で暗黙の LOD を使う。UV の x・y 画面微分をレベル 0 の幅・高さで各軸スケールし、長い方のベクトルの長さの log₂ を取る。Sampler が結果を mip 範囲へ clamp する。微分を含む shader IR は schema 50。vertex、`CompilePass`、`CompilePost` は LOD 0 を使い、`SHADER_GLSL_IMPLICIT_LOD_STAGE` の警告で `textureLod` を案内する。RGBA8 の `Texture2DAsset` の暗黙サンプリングは LOD 0。
 
 製品の Tick で、描画を担当するスレッドから `renderer.ReplaceDataTexture("waveData", nextTexels)` を呼ぶと、次に記録するフレームの最初の読み取りより前に変更が反映される。フレーム内の Vulkan コピーは、提出済みフレームの読み取りの後に実行する。同一フレームまでに複数回呼んだ場合は最後の受理値を使う。大きさ、形式、filter、address の変更は `TryApply` で composition を交換する。更新が拒否された時は受理済み texel を保持する。
 
@@ -88,7 +94,7 @@ Forward GPU1 の opaque と GLSL 半透明では、`GlslInputs.Vertex` の `Bind
 
 ## 固定サイズの GLSL ターゲット
 
-`ColorPipelineBuilder.GlslTarget` で名前と寸法を宣言する。出力は固定サイズ・retained の RGBA32F。Three.js の `HalfFloatType` 相当も RGBA32F を指定する。mip はなく、ぼかした値が必要な場合は別ターゲットを焼く。
+`ColorPipelineBuilder.GlslTarget` で名前と寸法を宣言する。固定サイズの retained 資源で、既定は RGBA32F。Three.js の `HalfFloatType` 相当は `RenderBufferFormat.Rgba16Float`。前フレームにも同じ形式を使い、履歴の sampler は LOD 0 を読む。
 
 ```csharp
 var target = composer.Resources.GlslTarget("waveField", 128, 64,
