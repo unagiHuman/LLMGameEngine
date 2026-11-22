@@ -15,6 +15,8 @@ public sealed partial class ColorPipelinePlan
         if (UsesTransparentTemporalInputs) geometryFeatures.Add(MaterialShaderAuthoring.TransparentTemporalCapability);
         if (Deferred?.Layers.Count > 0) geometryFeatures.Add(RenderDeferredLayerDefinition.Capability);
         checks.Add(new("target:geometry", Deferred is null ? "forward" : "deferred", geometryFeatures.Order(StringComparer.Ordinal).ToArray()));
+        if (UsesNumericTextures)
+            checks.Add(new("target:numeric-textures", "glsl-numeric-texture", []));
         var transparentAppearancePasses = InspectTransparentLayerAppearancePasses().ToHashSet(StringComparer.Ordinal);
         foreach (var pass in passes)
         {

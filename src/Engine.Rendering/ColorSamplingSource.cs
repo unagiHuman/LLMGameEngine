@@ -52,11 +52,21 @@ public static partial class ColorShaderAuthoring
         foreach(var resource in program.Resources)
         {
             string n=slot.ToString(System.Globalization.CultureInfo.InvariantCulture),v="sampleResource"+n;
+            int m=uniformFloats+slot*16;
+            if (resource.NumericTexture.IsExtended)
+            {
+                text.AppendLine($"[[vk::binding({5+slot},0)]] StructuredBuffer<{NumericTextureShaderSource.ElementType(resource.NumericTexture)}> {v};");
+                string address = "_engineNumericAddress_" + resource.Name;
+                text.AppendLine($"int2 {address}(int2 p,int2 size,bool wrap){{return int2(_engineSampleIndex(p.x,size.x,wrap),_engineSampleIndex(p.y,size.y,wrap));}}");
+                text.Append(NumericTextureShaderSource.Sampler(resource, v, $"float2(uniformValues[{m}],uniformValues[{m+1}])",
+                    $"uniformValues[{m+3}]!=0", $"uniformValues[{m+4}]!=0", "_engineSampleFinite", "_engineSampleInvalid=true;", address));
+                slot++;
+                continue;
+            }
             bool buffer=resource.Kind is "colorBuffer" or "storageBuffer";
             bool packed=packedBuffers&&resource.Kind=="storageBuffer";
             string type=resource.Kind=="textureCube"?"TextureCube<float4>":RenderSurfaceSampling.IsBufferResource(resource.Kind)?"StructuredBuffer<float4>":buffer?(scalarBuffers||packed?"StructuredBuffer<float>":"StructuredBuffer<float4>"):resource.Kind==RenderMotionSampling.Kind?"Texture2D<uint>":resource.Kind is "depth2D" or RenderIdentitySampling.Kind||RenderShadowSampling.IsShadow(resource.Kind)?"Texture2D<float>":"Texture2D<float4>";
             text.AppendLine($"[[vk::binding({5+slot},0)]] {type} {v};");
-            int m=uniformFloats+slot*16;
             if(resource.Kind=="textureCube")
             {
                 string guard=finalOnly?$"if(!_engineSampleFinite(direction)||!_engineSampleFinite(lengthSquared)||!_engineSampleFinite(lod))return float4(asfloat(2143289344));if(lengthSquared<1e-12||lod<0||lod>uniformValues[{m+2}]-1){{_engineSampleInvalid=true;return float4(0);}}":$"if(!_engineSampleFinite(direction)||!_engineSampleFinite(lengthSquared)||lengthSquared<1e-12||!_engineSampleFinite(lod)||lod<0||lod>uniformValues[{m+2}]-1){{_engineSampleInvalid=true;return float4(0);}}";

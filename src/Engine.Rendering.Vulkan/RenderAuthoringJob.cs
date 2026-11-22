@@ -175,7 +175,7 @@ public sealed partial class RenderAuthoringComposer
         Subject = "pass:user-" + id;
         ArgumentNullException.ThrowIfNull(shader); CaptureShader(Subject, shader.Program, shader.Samples, shader.BudgetSource);
         if (shader.Kind != RenderShaderKind.Compute) throw new RenderContractException("AUTHORING_SHADER_KIND");
-        ValidateSampleShadows(shader);var package = cooker.Cook(shader, output.Format,cancellation).Package;
+        ValidateSampleShadows(shader);var package = cooker.Cook(shader, output,cancellation).Package;
         Resources.Compute(id, package, output, updateMode, shader.Uniforms, shader.Samples);
         foreach(var clock in shader.HistoryClockUniforms)Resources.HistoryClock("user-"+id,clock);
         foreach(var stateInput in shader.NumericHistoryInputUniforms)Resources.NumericHistoryInput("user-"+id,stateInput);

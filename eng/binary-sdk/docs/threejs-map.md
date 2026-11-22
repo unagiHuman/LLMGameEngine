@@ -30,7 +30,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `BufferGeometry.attribute` | `ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv` | 頂点は Position・Normal・Uv 固定、index は uint。65,536 頂点超は skeleton の ISkeletonRenderBudget で予算を宣言（[例](../examples/skeleton-render-budget/README.md)）。 | [C#](#example-20) |
 | `InstancedMesh` | `RenderSceneBuilder.CreateInstance` | geometry・material を共有し objectId を分ける。 | [C#](#example-21) |
 | **Post-processing** | | | |
-| `EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass / ColorPipelineBuilder.GlslTarget / HistoryClock / HistoryResetScope` | mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。HalfFloatType→RGBA32F のみ、mip 無し（ぼかしは別 bake）。ping-pong は毎 frame 1 回。uTime・uDt を個別の float uniform（semantic None）で結び、HistoryClock で宣言する。独立した状態の場は PreserveAppearance を指定する。gl_FragCoord は pass 左上・post 左下。FinalOutput/PerNode。 | [C#](#example-22) |
+| `EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass / ColorPipelineBuilder.GlslTarget / HistoryClock / HistoryResetScope` | mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。HalfFloatType は `RenderBufferFormat.Rgba16Float`。generateMipmaps と LinearMipmapLinearFilter は `mipFilter: TextureMipFilter.Linear` と `TextureFilter.Linear` で宣言し、`textureLod` で段を選ぶ。ping-pong は毎 frame 1 回で履歴は LOD 0。uTime・uDt は個別の float uniform と HistoryClock で宣言する。gl_FragCoord は pass 左上・post 左下。 | [C#](#example-22)、[halfとmipの例](../examples/glsl-numeric-textures/README.md) |
 | `UnrealBloomPass` | `RenderPipelineSettings.Bloom` | 既定は Bloom=false、threshold=1、intensity=0.2。 | [C#](#example-23) |
 | `OutputPass` | `RenderAuthoringComposer.SetToneMap` | 線形色は tone→sRGB、None は clamp→sRGB。DisplaySrgb は直通または最終 FXAA。 | [C#](#example-24) |
 | **Tone and color** | | | |
@@ -38,7 +38,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `toneMappingExposure` | `RenderPipelineSettings.Exposure` | 既定 1。SetToneMap の露出は別指定。None も露出後に clamp。 | [C#](#example-26) |
 | `outputColorSpace / SRGBColorSpace` | `ColorOutputEncoding / ToneMapOperator.None` | SceneLinear は tone→sRGB。符号化済み Color は DisplaySrgb。 | [C#](#example-27) |
 | **Shader** | | | |
-| `ShaderMaterial / RawShaderMaterial vertexShader / uniform / varying` | `ShaderGlslCompiler.CompileVertex / ShaderGraphBuilder.BuildVertex / ShaderGlslCompiler.CompileMaterial` | Forward、smooth varying、displacementBound はローカル変位上限。vertex は DataTexture/target。texelFetch は端へ clamp、LOD 0。material は 4 field、RGBA に詰める。 | [C#](#example-28) |
+| `ShaderMaterial / RawShaderMaterial vertexShader / uniform / varying` | `ShaderGlslCompiler.CompileVertex / ShaderGraphBuilder.BuildVertex / ShaderGlslCompiler.CompileMaterial` | Forward、smooth varying、displacementBound はローカル変位上限。vertex は DataTexture/target を読み、mip 宣言で明示 LOD が使える。texelFetch の座標は各段の端へ clamp。Standard は 4 field。 | [C#](#example-28) |
 | `multiple ShaderMaterial programs` | `AuthorShaderComposition.BuildNamedMaterialLibrary / RenderSceneBuilder.BuildFrameInAuthorOrder` | Skeleton の ISkeletonMaterialPrograms で宣言。program id と material Id を対応させ、SetMaterialShaderValue の値は program 内で共有。半透明 instance は作者が遠い順に追加。[例](../examples/glsl-targets-coast/README.md)。 | [C#](#example-29) |
 | `onBeforeCompile` | `ShaderExpressionCompiler` | 候補 graph を構築し、失敗時は旧版を保持。文字列 hook は未対応。 | [C#](#example-30) |
 | `clock.getElapsedTime()` | `ShaderGraphBuilder.Uniform` | 経過秒はゲームから uniform へ。 | [C#](#example-31) |
@@ -53,7 +53,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `depthTexture / transmission` | `ShaderGlslCompiler.CompileTranslucentMaterial / GlslOutputs.TranslucentMaterial` | 不透明色 opaqueColor、線形深度 opaqueViewDepth。vScreenUv は画素 UV、vViewDepth は線形深度。UV ずれは手前も拾う。[例](../examples/glsl-translucent-water/README.md)。 | [C#](#example-37) |
 | **Shader** | | | |
 | `depthTexture / post-processing` | `GlslInputs.Post / ShaderGlslCompiler.CompilePost` | opaqueViewDepth は任意 UV の不透明線形深度（背景 1000000）。現在画素は vViewDepth・vWorldPosition・vSurfaceValid、視点は cameraPosition。半透明の奥の面を読む。 | [C#](#example-38) |
-| `DataTexture` | `ColorPipelineBuilder.DataTexture / ForwardRenderer.ReplaceDataTexture` | RGBA32F、mip 無し。製品の Describe から SetDataTexture、直接なら ReplaceDataTexture で全体更新。[例](../examples/glsl-targets-coast/README.md)。 | [C#](#example-39) |
+| `DataTexture` | `ColorPipelineBuilder.DataTexture / ForwardRenderer.ReplaceDataTexture` | RGBA32F が既定。RGBA16F と mip を選べる。製品の Describe から SetDataTexture、直接なら ReplaceDataTexture で全段を更新する。 | [C#](#example-39)、[halfとmipの例](../examples/glsl-numeric-textures/README.md) |
 | **Renderer** | | | |
 | `antialias` | `RenderTargetProfile.WindowsForwardFxaa / AuthorShaderComposition.BuildPlan` | Windows の game-skeleton は fxaa-v1 が既定。通常は GameShell.EnableFxaa、作者 GLSL は PostModule の ISkeletonAntialiasing.EnableFxaa を false にすると無効。直接組む場合は BuildPlan の enableFxaa を指定。MSAA は未対応。 | [C#](#example-40) |
 

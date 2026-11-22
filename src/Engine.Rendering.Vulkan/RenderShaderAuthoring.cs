@@ -166,12 +166,12 @@ public sealed class RenderShaderBuilder
     public ShaderSampled2D DataTexture(string name, RenderStorageBuffer texture)
     {
         var binding=ColorSampleBinding.DataTexture(texture);
-        var resource=Graph.StorageBuffer(name);samples.Add(name,binding);return resource;
+        var resource=texture.Sampler(Graph,name);samples.Add(name,binding);return resource;
     }
     public ShaderSampled2D Buffer(string name, RenderStorageBuffer buffer, TextureFilter filter = TextureFilter.Linear, TextureAddress address = TextureAddress.Clamp)
     {
         var binding = ColorSampleBinding.Buffer(buffer, filter, address);
-        var resource = Graph.StorageBuffer(name); samples.Add(name, binding); return resource;
+        var resource = buffer.Sampler(Graph,name); samples.Add(name, binding); return resource;
     }
     // Build-time provenance inspection. Traverse existing nodes without constructing a Shader expression.
     internal bool HasSampleDependency<T>(ShaderExpr<T> expression, Func<ColorSampleBinding, bool> match) where T : struct
@@ -225,7 +225,7 @@ public sealed class RenderShaderBuilder
     public ShaderSampled2D NumericHistory(string name, RenderHistory history, TextureFilter filter = TextureFilter.Nearest, TextureAddress address = TextureAddress.Clamp)
     {
         var binding=ColorSampleBinding.NumericHistory(history,filter,address);
-        var resource=Graph.StorageBuffer(name);samples.Add(name,binding);return resource;
+        var resource=history.Sampler(Graph,name);samples.Add(name,binding);return resource;
     }
     public RenderShaderDefinition Build(string entry, ShaderExpr<ShaderFloat4> output)
     {
@@ -450,7 +450,7 @@ public sealed class RenderShaderDefinition
         {
             if(pair.Value.BufferProducer is {} field)
             {
-                if(field.Lifetime!=RenderResourceLifetime.Retained||field.Format!=RenderBufferFormat.Rgba32Float||field.Extent.Width==0)throw new RenderContractException("MATERIAL_FIELD_LAYOUT");
+                if(field.Lifetime!=RenderResourceLifetime.Retained||field.Format is not (RenderBufferFormat.Rgba32Float or RenderBufferFormat.Rgba16Float)||field.Extent.Width==0)throw new RenderContractException("MATERIAL_FIELD_LAYOUT");
                 fields.Add(pair.Key,new(field.ResourceId,field.Extent.Width,field.Extent.Height,pair.Value.Filter,pair.Value.Address){LayerRows=field.Extent.LayerRows,SliceHeight=field.Extent.SliceHeight});continue;
             }
             if (pair.Value.Asset is not { } texture) throw new RenderContractException("MATERIAL_RESOURCE_UNSUPPORTED");

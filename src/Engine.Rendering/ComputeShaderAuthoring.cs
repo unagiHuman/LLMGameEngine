@@ -152,6 +152,7 @@ public static class ComputeShaderAuthoring
                     + "secondOutputValues[index+2]=_engineComputeSecondBits.z;secondOutputValues[index+3]=_engineComputeSecondBits.w;", StringComparison.Ordinal);
             return source;
         }
+        if(program.NumericTarget.IsExtended)return NumericTextureShaderSource.ComputeTarget(source, program.NumericTarget);
         if(!packed)return source;
         // The full authored result is guarded before any channel is discarded. Narrow storage is explicit in the owning Plan.
         return source.Replace("uint index=(tid.y*p.outWidth+tid.x)*4;","uint channels=p.pad0==0?4:p.pad0; uint index=(tid.y*p.outWidth+tid.x)*channels;",StringComparison.Ordinal)

@@ -60,6 +60,15 @@ public sealed unsafe partial class ForwardRenderer
         if (_pipelineGraph is null || _pipelinePaths is null) throw new RenderContractException("PIPELINE_UNAVAILABLE");
         if (!_pipelineFrameAvailable) throw new RenderContractException("PIPELINE_NO_FRAME");
         string[] ids = FiniteOutputIds(); resources = ids.Length;
+        if (_pipelinePaths.ColorPipeline?.UsesNumericTextures == true)
+        {
+            foreach (string id in ids.Where(IsHalfTensor))
+            {
+                mappedBytes += checked((long)_pipelineBuffers[id].Bytes);
+                ValidateHalfTensor(id);
+            }
+            ids = ids.Where(id => !IsHalfTensor(id)).ToArray();
+        }
         bool readInline = _transientBufferIds.Count != 0 && !_transientValidationRead;
         try { ValidateTransientFiniteOutputs(); }
         finally { if (readInline && _transientValidationRead) mappedBytes += (long)FiniteValidationFlagBytes; }

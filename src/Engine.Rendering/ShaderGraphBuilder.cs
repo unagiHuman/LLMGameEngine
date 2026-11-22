@@ -104,6 +104,14 @@ public sealed partial class ShaderGraphBuilder
         => Resource(name, "colorBuffer", ShaderValueType.Float4, semantic);
     /// <summary>Float4 numerical data buffer with its own producer extent; sampling declares an explicit read.</summary>
     public ShaderSampled2D StorageBuffer(string name) => Resource(name, "storageBuffer", ShaderValueType.Float4, ShaderSemantic.None);
+    /// <summary>Describe the storage of a separately authored GLSL sampler. The bound target or data texture must match this layout.</summary>
+    public ShaderSampled2D StorageBuffer(string name, TextureMipFilter mipFilter, bool halfFloat = false)
+    {
+        if (!Enum.IsDefined(mipFilter)) throw new RenderContractException("SHADER_NUMERIC_TEXTURE_LAYOUT");
+        return StorageBuffer(name, new NumericTextureLayout(halfFloat, mipFilter));
+    }
+    internal ShaderSampled2D StorageBuffer(string name, NumericTextureLayout layout)
+        => Resource(name, "storageBuffer", ShaderValueType.Float4, ShaderSemantic.None, layout);
     /// <summary>Read one raw base-level numerical texel. Coordinates are Float2/None integer texel indices;
     /// finite nonnegative x/y strictly inside the resolved extent are required. No LOD, filter, addressing or interpolation is applied.
     /// The storageBuffer must belong to this graph. Missing packed channels are zero and invalid runtime coordinates reject the GPU candidate.</summary>
@@ -116,15 +124,26 @@ public sealed partial class ShaderGraphBuilder
         var coordinate = Own(texel);
         if (coordinate.Semantic != ShaderSemantic.None)
             throw ShaderErrors.Fail("SHADER_BUFFER_TEXEL_COORDINATE", "Raw texel indices must be Float2 with semantic None.", coordinate);
-        return Append<ShaderFloat4>(ShaderOperation.SampleBufferTexel, ShaderSemantic.None, [coordinate.Id], [], binding.Name, Source(source, file, line));
+        var at = Source(source, file, line);
+        if (binding.NumericTexture.IsExtended)
+            return LoadBufferTexel(buffer, texel, Constant(0f, at), at);
+        return Append<ShaderFloat4>(ShaderOperation.SampleBufferTexel, ShaderSemantic.None, [coordinate.Id], [], binding.Name, at);
     }
     internal ShaderExpr<ShaderFloat2> BufferExtent(ShaderSampled2D buffer, ShaderSourceSpan source)
     {
         var binding = Own(buffer);
         if (binding.Kind != "storageBuffer")
             throw ShaderErrors.Fail("SHADER_BUFFER_TEXEL_RESOURCE", "Buffer extent requires a numerical storageBuffer resource.", actual: binding.Kind);
+        if (binding.NumericTexture.IsExtended)
+            return BufferExtent(buffer, Constant(0f, source), source);
         return Append<ShaderFloat2>(ShaderOperation.BufferExtent, ShaderSemantic.None, [], [], binding.Name, source);
     }
+    internal ShaderExpr<ShaderFloat2> BufferExtent(ShaderSampled2D buffer, ShaderExpr<ShaderFloat> lod, ShaderSourceSpan source)
+        => Append<ShaderFloat2>(ShaderOperation.BufferExtent, ShaderSemantic.None, [Own(lod).Id], [], Own(buffer).Name, source);
+
+    internal ShaderExpr<ShaderFloat4> LoadBufferTexel(ShaderSampled2D buffer, ShaderExpr<ShaderFloat2> texel,
+        ShaderExpr<ShaderFloat> lod, ShaderSourceSpan source)
+        => Append<ShaderFloat4>(ShaderOperation.SampleBufferTexel, ShaderSemantic.None, [Own(texel).Id, Own(lod).Id], [], Own(buffer).Name, source);
 
     /// <summary>Scalar device-depth binding; normalized device depth is not linear view distance.</summary>
     public ShaderSampled2D Depth2D(string name) => Resource(name, "depth2D", ShaderValueType.Float, ShaderSemantic.None);
@@ -151,13 +170,13 @@ public sealed partial class ShaderGraphBuilder
         => resources.TryGetValue(kind, out var binding) && binding.Kind == kind
             ? new(this, binding) : Resource(kind, kind, ShaderValueType.Float4, semantic);
 
-    private ShaderSampled2D Resource(string name, string kind, ShaderValueType type, ShaderSemantic semantic)
+    private ShaderSampled2D Resource(string name, string kind, ShaderValueType type, ShaderSemantic semantic, NumericTextureLayout numericTexture=default)
     {
         Mutable(); Identifier(name);
         if (symbols.Contains(name)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "A parameter, function or resource already uses this name.", actual: name);
         ChargeDeclaration(256 + RenderDeclarationBudget.TextBytes(name));
         if (resources.Count >= ResourceLimit) throw ShaderErrors.Fail("SHADER_RESOURCE_BOUNDS", "The resource limit is exceeded.");
-        var binding = new ShaderResourceBinding(name, kind, type, semantic); ShaderValidation.Resource(binding);
+        var binding = new ShaderResourceBinding(name, kind, type, semantic) { NumericTexture = numericTexture }; ShaderValidation.Resource(binding);
         resources.Add(name, binding); symbols.Add(name); return new(this, binding);
     }
     public ShaderExpr<ShaderFloat4> Sample(ShaderSampled2D resource, ShaderExpr<ShaderFloat2> uv, ShaderExpr<ShaderFloat> lod,

@@ -233,6 +233,13 @@ public static class RenderTargetSupport
         }
         if (canonical == "webgpu")
         {
+            if (request.Passes.Any(pass => pass.Program?.UsesNumericTextures == true || pass.Kind == "glsl-numeric-texture")
+                || authoringPlan?.InspectMaterialPrograms().Any(material => material.Fragment.UsesNumericTextures || material.Vertex.UsesNumericTextures) == true)
+            {
+                executable = false; shaderCompatible = false;
+                Diagnostic("TARGET_WEBGPU_GLSL_NUMERIC_TEXTURE_UNSUPPORTED", "WebGPU does not support RGBA16F or mip chains on numerical GLSL resources.",
+                    "target", "Windows Vulkan", "WebGPU", "Select Windows for this texture declaration.");
+            }
             if (request.ExecutionProfile is null)
             {
                 executable = false;

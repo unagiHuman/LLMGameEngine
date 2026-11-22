@@ -182,10 +182,10 @@ public static class ShaderCompiler
                 ShaderNode? sample = program.NodeData.ToArray().FirstOrDefault(node => node.Operation is ShaderOperation.Sample2D or ShaderOperation.Sample2DWhen && node.Name == resource.Name);
                 map.Add(new(lines.Count, lines.Count, sample?.Id, sample?.Source ?? new("<sampled-resource>", Symbol: resource.Name)));
                 if(program.NodeData.ToArray().Any(n=>n.Operation==ShaderOperation.BufferExtent&&n.Name==resource.Name))
-                    lines.Add($"float2 _engineBufferExtent_{resource.Name}();");
+                    lines.Add($"float2 _engineBufferExtent_{resource.Name}({(resource.NumericTexture.IsExtended ? "float lod" : "")});");
                 var texel=program.NodeData.ToArray().FirstOrDefault(node=>node.Operation==ShaderOperation.SampleBufferTexel&&node.Name==resource.Name);
                 if(texel is not null)
-                {lines.Add($"float4 _engineLoadBufferTexel_{resource.Name}(float2 texel);");map.Add(new(lines.Count,lines.Count,texel.Id,texel.Source));}
+                {lines.Add($"float4 _engineLoadBufferTexel_{resource.Name}(float2 texel{(resource.NumericTexture.IsExtended ? ", float lod" : "")});");map.Add(new(lines.Count,lines.Count,texel.Id,texel.Source));}
                 var identity=program.NodeData.ToArray().FirstOrDefault(node=>node.Operation==ShaderOperation.SampleSurfaceIdentity&&node.Name==resource.Name);
                 if(identity is not null)
                 {lines.Add($"float4 _engineSurfaceIdentity_{resource.Name}(float2 uv);");map.Add(new(lines.Count,lines.Count,identity.Id,identity.Source));}
@@ -533,8 +533,8 @@ public static class ShaderCompiler
             ShaderOperation.Pow => $"pow({A(0)}, {A(1)})", ShaderOperation.Less => $"({A(0)} < {A(1)})",
             ShaderOperation.Select => $"({A(0)} ? {A(1)} : {A(2)})", ShaderOperation.LinearToSrgb => $"_engineEncodeSrgb({A(0)})",
             ShaderOperation.Native or ShaderOperation.Call => node.Name + "(" + string.Join(",", node.Arguments.Select(id => "_engineN" + id.ToString(CultureInfo.InvariantCulture))) + ")",
-            ShaderOperation.BufferExtent => $"_engineBufferExtent_{node.Name}()",
-            ShaderOperation.SampleBufferTexel => $"_engineLoadBufferTexel_{node.Name}({A(0)})",
+            ShaderOperation.BufferExtent => $"_engineBufferExtent_{node.Name}({(node.Arguments.Length == 1 ? A(0) : "")})",
+            ShaderOperation.SampleBufferTexel => $"_engineLoadBufferTexel_{node.Name}({A(0)}{(node.Arguments.Length == 2 ? ", " + A(1) : "")})",
             ShaderOperation.Sample2D => $"_engineSample_{node.Name}({A(0)}, {A(1)})",
             ShaderOperation.Sample2DWhen => $"_engineN{node.Arguments[3]}",
             ShaderOperation.SampleSurfaceIdentity => $"_engineSurfaceIdentity_{node.Name}({A(0)})",
@@ -796,14 +796,18 @@ internal static class ShaderValidation
                 Require(node.Type == function.ReturnType && node.Semantic == function.ReturnSemantic && node.Arguments.Length == function.Parameters.Length, "SHADER_NATIVE_SIGNATURE");
                 for (int i = 0; i < node.Arguments.Length; i++) Require(A(i).Type == function.Parameters[i].Type && A(i).Semantic == function.Parameters[i].Semantic, "SHADER_NATIVE_SIGNATURE"); break;
             case ShaderOperation.BufferExtent:
-                Count(0);
                 Require(node.Name is not null&&resources is not null&&resources.TryGetValue(node.Name,out var extentResource)
                     &&extentResource.Kind=="storageBuffer"&&node.Type==ShaderValueType.Float2&&node.Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_RESOURCE");
+                Count(resources![node.Name!].NumericTexture.IsExtended ? 1 : 0);
+                if (node.Arguments.Length == 1)
+                    Require(A(0).Type == ShaderValueType.Float && A(0).Semantic == ShaderSemantic.None, "SHADER_BUFFER_TEXEL_LOD");
                 break;
             case ShaderOperation.SampleBufferTexel:
-                Count(1);
                 if(node.Name is null||resources is null||!resources.TryGetValue(node.Name,out var texelResource))
                     throw ShaderErrors.Fail("SHADER_RESOURCE_UNDEFINED","A raw texel load refers to an undeclared resource.",node,actual:node.Name);
+                Count(texelResource.NumericTexture.IsExtended ? 2 : 1);
+                if (node.Arguments.Length == 2)
+                    Require(A(1).Type == ShaderValueType.Float && A(1).Semantic == ShaderSemantic.None, "SHADER_BUFFER_TEXEL_LOD");
                 Require(texelResource.Kind=="storageBuffer"&&texelResource.Type==ShaderValueType.Float4&&texelResource.Semantic==ShaderSemantic.None&&node.Type==ShaderValueType.Float4&&node.Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_RESOURCE");
                 Require(A(0).Type==ShaderValueType.Float2&&A(0).Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_COORDINATE");break;
             case ShaderOperation.Sample2D:

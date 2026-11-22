@@ -11,7 +11,7 @@ public sealed partial class AuthorShaderComposition
     private sealed class DataUpdate(RenderStorageBufferDefinition declaration)
     {
         internal readonly RenderStorageBufferDefinition Declaration = declaration;
-        internal readonly float[] Values = new float[declaration.DataTexture!.Initial.Length];
+        internal readonly float[] Values = new float[declaration.DataTexture!.ValueCount];
         internal bool Pending;
     }
 
@@ -103,7 +103,7 @@ public sealed partial class AuthorShaderComposition
         if (id is null || !textures.TryGetValue(id, out var texture))
             throw new RenderContractException("DATA_TEXTURE_ID", $"No CPU data texture named '{id}'.");
         var extent = texture.Declaration.Extent;
-        RenderDataTextureDefinition.ValidateValues(extent.Width, extent.Height, values);
+        RenderDataTextureDefinition.ValidateValues(extent.Width, extent.Height, values, texture.Declaration.Format);
         values.CopyTo(texture.Values);
         if (!texture.Pending) pendingTextures.Add(texture);
         texture.Pending = true;
