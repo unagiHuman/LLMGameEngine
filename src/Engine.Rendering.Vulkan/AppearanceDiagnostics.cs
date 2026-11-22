@@ -58,16 +58,30 @@ public sealed unsafe partial class ForwardRenderer
         var changes=previous.Keys.Concat(current.Keys).Distinct(StringComparer.Ordinal).Where(k=>!previous.TryGetValue(k,out var a)||!current.TryGetValue(k,out var b)||a!=b).Order(StringComparer.Ordinal).ToArray();
         return changes.Length==0?["appearance (details unavailable)"]:changes;
     }
-    private void CommitAppearanceDiagnostics(Dictionary<string,string> current,string[]? causes)
+    private string DescribeAppearanceHistory(bool viewOnly)
+    {
+        var reset=new List<string>();
+        var kept=new List<string>();
+        foreach(var history in _colorHistories.Values.OrderBy(h=>h.Id,StringComparer.Ordinal))
+        {
+            string label=$"{(history.Space==ShaderSemantic.None?"numeric":"color")} history '{history.Id}'";
+            if(ShouldResetColorHistory(history,viewOnly,appearanceOnly:true))reset.Add(label);
+            else kept.Add($"{label} ({history.ResetScope})");
+        }
+        if(_usesMotion)reset.Add("motion History");
+        return $"reset: {(reset.Count==0?"none":string.Join(", ",reset))}; kept: {(kept.Count==0?"none":string.Join(", ",kept))}";
+    }
+
+    private void CommitAppearanceDiagnostics(Dictionary<string,string> current,string[]? causes,string? history)
     {
         _completedAppearanceDetails=current;
         if(causes is null){_lastAppearanceCause=null;_appearanceResetFrames=0;return;}
         string cause=string.Join(", ",causes);
         _appearanceResetFrames=cause==_lastAppearanceCause?_appearanceResetFrames+1:1;_lastAppearanceCause=cause;
-        string? warning=_appearanceResetFrames>=30?$"{cause} has reset History for {_appearanceResetFrames} consecutive frames. For continuous inputs use NumericHistoryInputUniform or View input, or explicitly select PreserveAppearance for independent History.":null;
+        string? warning=_appearanceResetFrames>=30?$"appearance-change: {history}. {_appearanceResetFrames} consecutive frames; changed inputs: {cause}. For continuous inputs use NumericHistoryInputUniform or View input, or explicitly select PreserveAppearance for independent History.":null;
         _appearanceResetObservation=new(causes.ToArray(),_appearanceResetFrames,warning);
         // One line per new cause keeps the 30-frame warning visible instead of repeating the same cause every frame.
-        if(_appearanceResetFrames==1)Console.Error.WriteLine("[render] appearance-change: "+cause);
+        if(_appearanceResetFrames==1)Console.Error.WriteLine($"[render] appearance-change: {history}. Changed inputs: {cause}");
         if(_appearanceResetFrames==30||_appearanceResetFrames>30&&_appearanceResetFrames%600==0)Console.Error.WriteLine("[render warning] "+warning);
     }
     public RenderAppearanceResetObservation? InspectAppearanceReset()

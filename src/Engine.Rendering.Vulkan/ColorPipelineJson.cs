@@ -147,8 +147,10 @@ public static class ColorPipelineJson
                 {
                     if(version<22||kind is not("shader" or "compute")||clockNames.ValueKind!=JsonValueKind.Array||clockNames.GetArrayLength() is <1 or >64)
                         throw new RenderContractException("COLOR_HISTORY_CLOCK_JSON_VERSION");
-                    clocks=clockNames.EnumerateArray().Select(c=>c.GetString()??throw new RenderContractException("COLOR_HISTORY_CLOCK_UNIFORM")).ToArray();
-                    if(clocks.Distinct(StringComparer.Ordinal).Count()!=clocks.Length)throw new RenderContractException("COLOR_HISTORY_CLOCK_DUPLICATE");
+                    string passId="user-"+id;
+                    clocks=clockNames.EnumerateArray().Select((clock,index)=>clock.GetString()
+                        ??throw ColorPipelineBuilder.InvalidHistoryClock(passId,$"historyClocks[{index}]","is null, expected a uniform name","uDt")).ToArray();
+                    ColorPipelineBuilder.ValidateHistoryClockNames(passId,clocks);
                 }
                 string[] numericInputs=[];
                 if(pass.TryGetProperty("numericHistoryInputs",out var inputNames))

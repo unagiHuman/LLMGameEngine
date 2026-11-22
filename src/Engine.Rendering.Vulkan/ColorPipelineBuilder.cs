@@ -250,24 +250,49 @@ public sealed partial class ColorPipelineBuilder
         var pass=passes[index];
         if(pass.NumericHistoryInputUniforms.Contains(uniformName,StringComparer.Ordinal))
             throw new RenderContractException("NUMERIC_HISTORY_INPUT_CLOCK_OVERLAP");
-        if(pass.HistoryClockUniforms.Contains(uniformName,StringComparer.Ordinal))
-            throw new RenderContractException("COLOR_HISTORY_CLOCK_DUPLICATE");
-        var clocks=ValidateHistoryClockUniforms(pass.Shader!.Program,pass.HistoryClockUniforms.Append(uniformName));
+        var clocks=ValidateHistoryClockUniforms(pass.Shader!.Program,pass.HistoryClockUniforms.Append(uniformName),pass.Id);
         passes[index]=pass with{HistoryClockUniforms=clocks};
     }
-    internal static string[] ValidateHistoryClockUniforms(ShaderProgram program,IEnumerable<string> names)
+    internal static void ValidateHistoryClockNames(string passId,IReadOnlyList<string> clocks)
+    {
+        var duplicates=clocks.GroupBy(name=>name,StringComparer.Ordinal).Where(group=>group.Count()>1).Select(group=>$"'{group.Key}'").ToArray();
+        if(duplicates.Length!=0)
+            throw new RenderContractException("COLOR_HISTORY_CLOCK_DUPLICATE",$"Pass '{passId}' declares {string.Join(", ",duplicates)} more than once. Declare each clock once.");
+        if(clocks.Count>64)
+            throw new RenderContractException("COLOR_HISTORY_CLOCK_DUPLICATE",$"Pass '{passId}' declares {clocks.Count} clocks. Declare at most 64 distinct clocks.");
+    }
+    internal static RenderContractException InvalidHistoryClock(string passId,string name,string reason,string bindingName)
+        => new("COLOR_HISTORY_CLOCK_UNIFORM",
+            $"Pass '{passId}', clock '{name}': {reason}. Bind a scalar float with graph.Uniform<ShaderFloat>(\"{bindingName}\") and semantic None; a packed vec4 cannot be a clock.");
+
+    internal static string[] ValidateHistoryClockUniforms(ShaderProgram program,IEnumerable<string> names,string passId)
     {
         var clocks=names.ToArray();
-        if(clocks.Length>64||clocks.Distinct(StringComparer.Ordinal).Count()!=clocks.Length)
-            throw new RenderContractException("COLOR_HISTORY_CLOCK_DUPLICATE");
+        ValidateHistoryClockNames(passId,clocks);
         foreach(var name in clocks)
         {
             var parameter=program.Parameters.SingleOrDefault(p=>p.Name==name);
-            if(parameter is null||parameter.Kind!="uniform"||parameter.Type!=ShaderValueType.Float||parameter.Semantic!=ShaderSemantic.None)
-                throw new RenderContractException("COLOR_HISTORY_CLOCK_UNIFORM");
+            string? reason=parameter switch
+            {
+                null when program.Resources.Any(resource=>resource.Name==name) => "is a shader resource, not a uniform",
+                null => "is missing from the shader program",
+                { Kind: not "uniform" } => $"is a shader parameter of kind '{parameter.Kind}', not a uniform",
+                { Type: not ShaderValueType.Float } => $"has type {HistoryClockTypeName(parameter.Type)}, expected float",
+                { Semantic: not ShaderSemantic.None } => $"has semantic {parameter.Semantic}, expected None",
+                _ => null
+            };
+            if(reason is not null)throw InvalidHistoryClock(passId,name,reason,name);
         }
         return clocks.OrderBy(n=>n,StringComparer.Ordinal).ToArray();
     }
+    private static string HistoryClockTypeName(ShaderValueType type) => type switch
+    {
+        ShaderValueType.Float2 => "vec2",
+        ShaderValueType.Float3 => "vec3",
+        ShaderValueType.Float4 => "vec4",
+        ShaderValueType.Bool => "bool",
+        _ => type.ToString()
+    };
     /// <summary>Mark an existing Compute Pass's finite semantic-None Uniform as a numerical state input.
     /// passId includes user-. The Plan must contain only numerical Histories; the pass must sample one.</summary>
     public void NumericHistoryInput(string passId,string uniformName)
