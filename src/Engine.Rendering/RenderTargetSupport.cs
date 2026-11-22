@@ -233,6 +233,13 @@ public static class RenderTargetSupport
         }
         if (canonical == "webgpu")
         {
+            if (request.Passes.Any(pass => pass.Program?.UsesGlslNoiseLibrary == true)
+                || authoringPlan?.InspectMaterialPrograms().Any(material => material.Fragment.UsesGlslNoiseLibrary || material.Vertex.UsesGlslNoiseLibrary) == true)
+            {
+                executable = false; shaderCompatible = false;
+                Diagnostic("TARGET_WEBGPU_GLSL_NOISE_UNSUPPORTED", "WebGPU does not support the SDK GLSL noise library.",
+                    "target", "Windows Vulkan", "WebGPU", "Select Windows for this shader.");
+            }
             if (request.Passes.Any(pass => pass.Program?.UsesGlslFragmentDerivatives == true)
                 || authoringPlan?.InspectMaterialPrograms().Any(material => material.Fragment.UsesGlslFragmentDerivatives || material.Vertex.UsesGlslFragmentDerivatives) == true)
             {

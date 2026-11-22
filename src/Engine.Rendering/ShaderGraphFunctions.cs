@@ -19,6 +19,8 @@ public sealed class ShaderGraphFunction
         this.nodes = nodes.Select(n => n with { Arguments = [.. n.Arguments], Values = [.. n.Values] }).ToArray();
         OutputNodeId = output;
     }
+    internal bool IsGlslNoiseLibrary => Name.StartsWith(ShaderGlslLibrary.GraphFunctionPrefix, StringComparison.Ordinal);
+
     internal bool UsesGlslFragmentDerivatives
         => nodes.Any(ShaderProgram.IsGlslFragmentOperation);
 

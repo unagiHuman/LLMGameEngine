@@ -1,3 +1,5 @@
+2026-11-23：[GLSL ノイズ集と材質の明示微分](plans/engine-glsl-noise-library-progress.md)。材質フラグメントの画面微分と、固定 GLSL ノイズ集を追加。互換性・画質・統合と公開は専用報告を参照。
+
 2026-11-22：[GLSL の RGBA16F と mip](plans/engine-glsl-half-mip-progress.md)。数値テクスチャの明示 LOD と材質フラグメントの暗黙 LOD を追加。検証・統合・公開は専用報告を参照。
 
 2026-11-22：[SDK 骨組みの既定 FXAA](plans/engine-default-aa-progress.md)。Windows の通常 Forward と作者 GLSL に `fxaa-v1` を接続し、opt-out と DisplaySrgb の最終パス契約を追加。検証・統合・公開の結果は専用報告を参照。

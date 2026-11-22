@@ -1,0 +1,24 @@
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+public sealed class MaterialModule : IShaderDevelopmentModule
+{
+    public MaterialModule(string identity) { }
+
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+        var rgba = glsl.CompileMaterial("""
+            #include "llmge/noise-v1.glsl"
+            void main() {
+                vec2 p = vWorldPosition.xz * 3.0;
+                float grain = fbm4(domainWarp2(p, 0.65));
+                float edge = aastep(0.05, grain);
+                vec3 sand = mix(vec3(0.21, 0.13, 0.064), vec3(0.61, 0.41, 0.23), edge);
+                gl_FragColor = vec4(sand, 1.0);
+            }
+            """, "noise-material.glsl");
+        return graph.BuildSurface("noiseMaterial", GlslOutputs.Material(graph, rgba));
+    }
+}

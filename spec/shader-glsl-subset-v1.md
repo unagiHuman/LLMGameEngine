@@ -23,6 +23,12 @@ GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ
 
 `while`、`do`、再帰、通常関数の `out`／`inout`、配列、struct、`discard`、`mat4`、行列同士の積、`inverse`／`transpose`、bit演算、関数形macro、`#if`系、`asin`／`acos`、`iFrame`、`iMouse`、`iChannel1`以降は拒否する。
 
+### SDK の GLSL include
+
+ファイルの最上位に `#include "llmge/noise-v1.glsl"` を書くと、固定バージョンの SDK 関数を使える。同じ include は 1 回にまとめる。未使用関数は Graph に追加しない。作者の macro は SDK 関数には適用しない。作者の関数と同名なら `SHADER_GLSL_INCLUDE_SYMBOL` に両方の名前・行を示す。パスは大文字・小文字を区別し、任意ファイルや別名は `SHADER_GLSL_INCLUDE` と利用可能なパスを返す。`-v1` の内容を固定し、将来の変更は別バージョンで提供する。
+
+ハッシュ、value／gradient／simplex noise、fbm、Worley、domain warp は各ステージで使える。`aastep` と `textureNoTile` は材質フラグメント専用。後者は repeat の 1 枚を 3 通りに回転・移動して混ぜ、元の UV 勾配で共通の LOD を選ぶ。Windows Vulkan で実行でき、WebGPU では `TARGET_WEBGPU_GLSL_NOISE_UNSUPPORTED`。[SDK の関数表と作例](../eng/binary-sdk/docs/glsl-noise-library.md)。
+
 ### 材質の画面微分と明示勾配
 
 `CompileMaterial` と `CompileTranslucentMaterial` では `dFdx(x)`、`dFdy(x)`、`fwidth(x)` を使える。`float`／`vec2`／`vec3`／`vec4` を成分ごとに画面ピクセル単位で微分する。`fwidth(x)` は `abs(dFdx(x)) + abs(dFdy(x))`。`textureGrad(sampler, uv, dPdx, dPdy)` は座標・勾配にそれぞれ `vec2` を受ける。mip 付き数値テクスチャではレベル 0 の寸法で勾配をスケールし、長い方のベクトルの長さの log₂ を mip の範囲に収める。mip なしの資源と RGBA8 `Texture2DAsset` は LOD 0。

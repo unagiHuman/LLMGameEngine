@@ -138,6 +138,7 @@ public sealed class ShaderProgram
         || graphFunctions.Any(function => function.UsesGlslFragmentDerivatives);
     internal static bool IsGlslFragmentOperation(ShaderNode node)
         => node.Operation is ShaderOperation.GlslDerivativeX or ShaderOperation.GlslDerivativeY or ShaderOperation.GlslGradientLod;
+    internal bool UsesGlslNoiseLibrary => graphFunctions.Any(function => function.IsGlslNoiseLibrary);
     internal bool UsesGlslPostView { get; }
     public bool IsGlslPass => GlslPassSource is not null;
     internal ShaderSourceSpan? GlslPassSource { get; }

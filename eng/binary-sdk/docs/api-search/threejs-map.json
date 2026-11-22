@@ -555,6 +555,83 @@
         "M:Engine.Rendering.Vulkan.AuthorShaderComposition.BuildPlan(Engine.Rendering.Vulkan.PostShaderPackage,System.Collections.Generic.IReadOnlyDictionary{System.String,Engine.Rendering.Vulkan.RenderDataTextureSource},System.Action{Engine.Rendering.Vulkan.ColorPipelineBuilder},Engine.Rendering.RenderBudgetPolicy,System.Boolean)"
       ],
       "noEquivalent": false
+    },
+    {
+      "category": "Shader",
+      "name": "GLSL noise (snoise / fbm)",
+      "engine": "ShaderGlslCompiler.CompileMaterial",
+      "difference": "固定 GLSL ライブラリに 2D/3D simplex、fbm、value、gradient、Worley F1/F2 がある。 [SDK の関数表](glsl-noise-library.md)。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\nvar rgba = glsl.CompileMaterial(\"\"\"\n#include \"llmge/noise-v1.glsl\"\nvoid main() { gl_FragColor = vec4(vec3(0.5 + 0.5*fbm6(vUv*16.0)), 1.0); }\n\"\"\");\ng.BuildSurface(\"mappedNoise\", GlslOutputs.Material(g, rgba));",
+      "refs": [
+        "T:Engine.Rendering.ShaderGlslCompiler",
+        "M:Engine.Rendering.ShaderGlslCompiler.CompileMaterial(System.String,System.String)"
+      ],
+      "searchTerms": [
+        "noise",
+        "simplex",
+        "snoise",
+        "fbm",
+        "worley",
+        "voronoi",
+        "cellular",
+        "domain warp",
+        "hash"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Shader",
+      "name": "Texture tiling / repetition",
+      "engine": "ShaderGlslCompiler.CompileMaterial",
+      "difference": "textureNoTile は、repeat のテクスチャ 1 枚から回転・移動した 3 サンプルを読み、元の UV の勾配で LOD を統一する。 [SDK の関数表](glsl-noise-library.md)。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\nglsl.BindResource(\"detail\", g.StorageBuffer(\"detail\", TextureMipFilter.Linear));\nvar rgba = glsl.CompileMaterial(\"\"\"\n#include \"llmge/noise-v1.glsl\"\nuniform sampler2D detail;\nvoid main() { gl_FragColor = vec4(textureNoTile(detail, vUv*16.0).rgb, 1.0); }\n\"\"\");\ng.BuildSurface(\"mappedNoise\", GlslOutputs.Material(g, rgba));",
+      "refs": [
+        "T:Engine.Rendering.ShaderGlslCompiler",
+        "M:Engine.Rendering.ShaderGlslCompiler.CompileMaterial(System.String,System.String)"
+      ],
+      "searchTerms": [
+        "tiling",
+        "repetition",
+        "textureNoTile",
+        "textureGrad"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Shader",
+      "name": "dFdx / dFdy / fwidth / textureGrad",
+      "engine": "ShaderGlslCompiler.CompileMaterial",
+      "difference": "Windows の opaque と半透明の材質フラグメントで使う。textureGrad の RGBA8 は LOD 0。 [SDK の関数表](glsl-noise-library.md)。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\nvar rgba = glsl.CompileMaterial(\"\"\"\nvoid main() { gl_FragColor = vec4(vec3(fwidth(vUv.x)), 1.0); }\n\"\"\");\ng.BuildSurface(\"mappedNoise\", GlslOutputs.Material(g, rgba));",
+      "refs": [
+        "T:Engine.Rendering.ShaderGlslCompiler",
+        "M:Engine.Rendering.ShaderGlslCompiler.CompileMaterial(System.String,System.String)"
+      ],
+      "searchTerms": [
+        "dFdx",
+        "dFdy",
+        "fwidth",
+        "textureGrad",
+        "aastep"
+      ],
+      "noEquivalent": false
+    },
+    {
+      "category": "Shader",
+      "name": "#include <common>",
+      "engine": "ShaderGlslCompiler.CompileMaterial",
+      "difference": "組み込みの固定パスは #include \"llmge/noise-v1.glsl\"。 [SDK の関数表](glsl-noise-library.md)。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\nvar rgba = glsl.CompileMaterial(\"\"\"\n#include \"llmge/noise-v1.glsl\"\nvoid main() { gl_FragColor = vec4(vec3(hash12(floor(vUv*16.0))), 1.0); }\n\"\"\");\ng.BuildSurface(\"mappedNoise\", GlslOutputs.Material(g, rgba));",
+      "refs": [
+        "T:Engine.Rendering.ShaderGlslCompiler",
+        "M:Engine.Rendering.ShaderGlslCompiler.CompileMaterial(System.String,System.String)"
+      ],
+      "searchTerms": [
+        "#include",
+        "include",
+        "llmge/noise-v1.glsl"
+      ],
+      "noEquivalent": false
     }
   ]
 }

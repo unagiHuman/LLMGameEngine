@@ -472,6 +472,7 @@ The binary manifest fixes payload lengths and SHA256. Each generated game pins i
     }
     & (Join-Path $PSScriptRoot 'generate-threejs-map.ps1') -Check
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/docs/api-search/threejs-map.json') 'docs/api-search/threejs-map.json'
+    Copy-SdkFile (Join-Path $taskRoot 'src/Engine.Rendering/GlslLibrary/noise-v1.glsl') 'glsl/llmge/noise-v1.glsl'
     foreach($source in $taskSourceFiles){
         if((Get-FileHash -LiteralPath (Join-Path $taskRoot $source.path) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $source.sha256){throw 'Source inputs changed during export.'}
     }

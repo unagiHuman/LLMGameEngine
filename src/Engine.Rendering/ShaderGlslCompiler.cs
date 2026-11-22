@@ -216,6 +216,8 @@ public sealed partial class ShaderGlslCompiler
         private readonly Dictionary<string,Bound> bindings;
         private readonly bool functionBody;
         private readonly bool materialFragment;
+        private readonly bool includeNoise;
+        private readonly bool libraryBody;
         private bool vertexEntry;
         private bool translucentMaterial;
         internal sealed class FunctionCatalog(ShaderGraphBuilder root)
@@ -224,7 +226,13 @@ public sealed partial class ShaderGlslCompiler
             internal readonly Dictionary<string,string> Reasons=new(StringComparer.Ordinal);
             internal readonly HashSet<string> LoopInlined=new(StringComparer.Ordinal);
             private int next;
-            internal string Name() { string name; do{name="glslFunction"+(next++).ToString(CultureInfo.InvariantCulture);}while(root.HasShaderSymbol(name));return name; }
+            internal string Name(bool library)
+            {
+                string prefix = library ? ShaderGlslLibrary.GraphFunctionPrefix : "glslFunction";
+                string name;
+                do { name = prefix + (next++).ToString(CultureInfo.InvariantCulture); } while (root.HasShaderSymbol(name));
+                return name;
+            }
         }
         private sealed class FunctionResourceException : Exception;
         private int loopDepth;
@@ -269,9 +277,9 @@ public sealed partial class ShaderGlslCompiler
             if(a.Length>128||b.Length>128)return 256;var row=Enumerable.Range(0,b.Length+1).ToArray();
             for(int i=1;i<=a.Length;i++){int diagonal=row[0];row[0]=i;for(int j=1;j<=b.Length;j++){int old=row[j];row[j]=Math.Min(Math.Min(row[j]+1,row[j-1]+1),diagonal+(a[i-1]==b[j-1]?0:1));diagonal=old;}}return row[b.Length];
         }
-        internal Lower(ShaderGraphBuilder graph,Dictionary<string,Bound> bindings,Unit unit,List<ShaderDiagnostic> diagnostics,bool post,bool forceUnrollForTest,FunctionCatalog? catalog=null,bool functionBody=false,bool materialFragment=false)
+        internal Lower(ShaderGraphBuilder graph,Dictionary<string,Bound> bindings,Unit unit,List<ShaderDiagnostic> diagnostics,bool post,bool forceUnrollForTest,FunctionCatalog? catalog=null,bool functionBody=false,bool materialFragment=false,bool libraryBody=false)
         {
-            this.graph=graph;math=new(graph);this.unit=unit;this.diagnostics=diagnostics;this.post=post;this.forceUnrollForTest=forceUnrollForTest;this.bindings=bindings;this.catalog=catalog??new(graph);this.functionBody=functionBody;this.materialFragment=materialFragment;
+            this.graph=graph;math=new(graph);this.unit=unit;this.diagnostics=diagnostics;this.post=post;this.forceUnrollForTest=forceUnrollForTest;this.bindings=bindings;this.catalog=catalog??new(graph);this.functionBody=functionBody;this.materialFragment=materialFragment;this.libraryBody=libraryBody;
             foreach(var pair in bindings)
             {
                 var b=pair.Value;
@@ -288,6 +296,7 @@ public sealed partial class ShaderGlslCompiler
                     return new Data(b.Type, new(value, graph.Node(value.NodeId).Type));
                 }, false));
             }
+            includeNoise = unit.Functions.Any(function => function.Library);
             foreach(var function in unit.Functions)if(!functions.TryAdd(function.Identifier.Text,function))throw Error("SHADER_GLSL_SYMBOL",function.Identifier.Span,"Duplicate function.",function.Identifier.Text);
         }
         private void ValidateFunctions()
@@ -415,7 +424,7 @@ public sealed partial class ShaderGlslCompiler
             if(!GraphType(function.Type.Text)||function.Parameters.Any(p=>!GraphType(p.Type.Text)))
             {catalog.Reasons[name]="signature-type";return null;}
             var bodyGraph=new ShaderGraphBuilder(graph.Capacity,graph.NumericChecks,graph.InputBudgetBytes);
-            var body=new Lower(bodyGraph,bindings,unit,new List<ShaderDiagnostic>(),post,forceUnrollForTest,catalog,true,materialFragment);
+            var body=new Lower(bodyGraph,bindings,unit,new List<ShaderDiagnostic>(),post,forceUnrollForTest,catalog,true,materialFragment,libraryBody:function.Library);
             bool complete=false;
             try
             {
@@ -446,7 +455,7 @@ public sealed partial class ShaderGlslCompiler
                 }
                 var frame=new Frame(function.Type.Text,body.Zero(function.Type.Text,function.Identifier.Span));body.frames.Push(frame);
                 try{_ = body.Execute(function.Body,True);}finally{body.frames.Pop();}
-                var result=body.Numeric(frame.Result!,function.Identifier.Span);string graphName=catalog.Name();
+                var result=body.Numeric(frame.Result!,function.Identifier.Span);string graphName=catalog.Name(function.Library);
                 var built=function.Type.Text switch {
                     "float"=>bodyGraph.BuildFunction(graphName,body.math.As<ShaderFloat>(result,function.Identifier.Span)),
                     "vec2"=>bodyGraph.BuildFunction(graphName,body.math.As<ShaderFloat2>(result,function.Identifier.Span)),
@@ -663,11 +672,11 @@ public sealed partial class ShaderGlslCompiler
                 int start,end;try{start=ConstantInteger(initial.Initial);end=ConstantInteger(condition.Right);}
                 catch(Exception ex) when(ex is InvalidOperationException or OverflowException or DivideByZeroException){throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loop bounds must be finite constant integers.");}
                 long count=Math.Max(0L,(long)end-start);if(count>256)throw Error("SHADER_GLSL_LOOP_BOUND",loop.Span,"Loop has more than 256 iterations.",count.ToString(CultureInfo.InvariantCulture));
-                int loopStart=graph.NodeCount; bool wasFolded=false; string reason=!post?"Material stage":forceUnrollForTest?"forced unrolling for test":count==0?"zero iterations":start < -16777216 || end > 16777216?"bounds outside exact float range":"unsupported carried state";
+                int loopStart=graph.NodeCount; bool wasFolded=false; string reason=libraryBody?"SDK library bounded loop":!post?"Material stage":forceUnrollForTest?"forced unrolling for test":count==0?"zero iterations":start < -16777216 || end > 16777216?"bounds outside exact float range":"unsupported carried state";
                 Push();try
                 {
                     Declare(initial.Identifier,"int",new("int",math.Integer(start)));var index=Lookup(initial.Identifier);
-                    if(post && !forceUnrollForTest && count>0 && start>=-16777216 && end<=16777216 && TryFold(loop,index,start,(int)count,mask,out var folded,out reason)){wasFolded=true;return folded;}
+                    if(post && !forceUnrollForTest && !libraryBody && count>0 && start>=-16777216 && end<=16777216 && TryFold(loop,index,start,(int)count,mask,out var folded,out reason)){wasFolded=true;return folded;}
                     diagnostics.Add(new("SHADER_GLSL_LOOP_UNROLLED","info","Loop is expanded into ordinary typed nodes: "+reason+".",Source:loop.Span,Actual:count.ToString(CultureInfo.InvariantCulture)));
                     Mask running=mask,broken=False,returned=False;
                     for(int n=0;n<count;n++)
@@ -920,16 +929,25 @@ public sealed partial class ShaderGlslCompiler
         private Data Invoke(Call call)
         {
             string name=call.Identifier.Text;var at=call.Span;
+            Data[]? libraryArguments = null;
+            int functionStart = graph.NodeCount;
+            if (includeNoise && ShaderGlslLibrary.HasOverload(name))
+            {
+                if (call.Arguments.Length != 1) throw TypeError(at, "Function requires one coordinate argument.", name);
+                libraryArguments = [Evaluate(call.Arguments[0])];
+                name = ShaderGlslLibrary.Overload(name, libraryArguments[0].Type)
+                    ?? throw TypeError(at, "Noise coordinates must be vec2 or vec3.", libraryArguments[0].Type);
+            }
             if(functions.TryGetValue(name,out var function))
             {
                 if(name is "main" or "mainImage")throw Error("SHADER_GLSL_UNSUPPORTED",at,"Entry functions cannot be called.",name);
+                if (function.Library && name is "textureNoTile" or "aastep") RequireMaterialDerivative(at, name);
                 if(!activeCalls.Add(name))throw Error("SHADER_GLSL_UNSUPPORTED",at,"Recursive functions are not supported.",name,"Use a bounded for loop.");
-                int functionStart=graph.NodeCount;
                 try
                 {
                     if(call.Arguments.Length!=function.Parameters.Length)throw TypeError(at,"Function argument count differs.",name);
-                    var arguments=call.Arguments.Select(Evaluate).ToArray();
-                    if(loopDepth>0&&HasLoop(function))catalog.LoopInlined.Add(name);
+                    var arguments=libraryArguments??call.Arguments.Select(Evaluate).ToArray();
+                    if(loopDepth>0&&!function.Library&&HasLoop(function))catalog.LoopInlined.Add(name);
                     else if(Outline(function) is {} outlined)return CallOutlined(outlined,function,arguments,at);
                     Push();scopeFloors.Push(scopes.Count-1);try
                     {

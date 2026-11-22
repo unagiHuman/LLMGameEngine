@@ -229,7 +229,9 @@ public static class ShaderCompiler
             int functionSiteOffset=program.NodeData.Length;
             foreach (var function in program.GraphFunctionData)
             {
-                lines.Add($"{ShaderTypes.Slang(function.ReturnType)} {function.Name}({string.Join(", ", function.Parameters.Select(p => ShaderTypes.Slang(p.Type) + " " + p.Name))})");
+                // Keep shared SDK noise bodies from expanding again in Slang, including nested fBm calls.
+                string attribute = function.IsGlslNoiseLibrary ? "[noinline] " : "";
+                lines.Add($"{attribute}{ShaderTypes.Slang(function.ReturnType)} {function.Name}({string.Join(", ", function.Parameters.Select(p => ShaderTypes.Slang(p.Type) + " " + p.Name))})");
                 lines.Add("{");
                 var functionNodes = function.NodeData.ToArray();
                 var functionScope = function.ScopeProgram();

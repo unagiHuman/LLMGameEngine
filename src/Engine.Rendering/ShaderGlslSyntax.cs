@@ -25,8 +25,14 @@ internal static class ShaderGlslSyntax
     internal sealed record Jump(Token Keyword, Expression? Value) : Statement(Keyword.Span);
     internal sealed record Declaration(Token Qualifier, Token Type, Token Identifier, Expression? Initial = null);
     internal sealed record Parameter(Token Qualifier, Token Type, Token Identifier);
-    internal sealed record Function(Token Type, Token Identifier, Parameter[] Parameters, Block Body);
-    internal sealed record Unit(Declaration[] Declarations, Function[] Functions);
+    internal sealed record Function(Token Type, Token Identifier, Parameter[] Parameters, Block Body)
+    {
+        internal bool Library { get; init; }
+    }
+    internal sealed record Unit(Declaration[] Declarations, Function[] Functions)
+    {
+        internal int TokenCount { get; init; }
+    }
 
     private static readonly HashSet<string> types = new(StringComparer.Ordinal)
         { "void", "float", "vec2", "vec3", "vec4", "bool", "int", "ivec2", "mat2", "mat3", "mat4", "sampler2D" };
@@ -44,10 +50,11 @@ internal static class ShaderGlslSyntax
     {
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(file);
         if (source.Length > 65536) throw Error("SHADER_GLSL_SYNTAX", new("", new(file,1,1)), "GLSL source exceeds 65536 characters.");
-        return new Parser(Lex(source, file,vertex),vertex||linkedMaterial).Parse();
+        var tokens = Lex(source, file, vertex);
+        return new Parser(tokens, vertex || linkedMaterial).Parse() with { TokenCount = tokens.Count - 1 };
     }
 
-    private static List<Token> Lex(string source, string file,bool vertex=false)
+    private static List<Token> Lex(string source, string file,bool vertex=false,bool allowInclude=true)
     {
         var tokens = new List<Token>(); var macros = new Dictionary<string, List<Token>>(StringComparer.Ordinal);
         int p=0, line=1, col=1; bool lineStart=true;
@@ -81,6 +88,17 @@ internal static class ShaderGlslSyntax
                 while(p<source.Length&&source[p]!='\n')Advance();
                 string directive=source[(start+1)..p].Trim();
                 if(directive.StartsWith("version ",StringComparison.Ordinal))continue;
+                if (allowInclude && (directive == "include"
+                    || (directive.StartsWith("include", StringComparison.Ordinal) && char.IsWhiteSpace(directive[7]))))
+                {
+                    string argument = directive[7..].Split("//", 2, StringSplitOptions.None)[0].Trim();
+                    const string supported = "\"" + ShaderGlslLibrary.Path + "\"";
+                    if (argument != supported)
+                        throw Error("SHADER_GLSL_INCLUDE", new(argument, span), "Unknown GLSL include.",
+                            "Available include: " + supported);
+                    Append(new(ShaderGlslLibrary.Path, span));
+                    continue;
+                }
                 if(!directive.StartsWith("define ",StringComparison.Ordinal))throw UnsupportedError(new("#"+directive.Split(' ',2)[0],span));
                 string body=directive[7..].TrimStart();int i=0;
                 while(i<body.Length&&(char.IsAsciiLetterOrDigit(body[i])||body[i]=='_'))i++;
@@ -88,7 +106,7 @@ internal static class ShaderGlslSyntax
                 if(!ShaderTypes.Identifier(name)||i==body.Length)throw Error("SHADER_GLSL_SYNTAX",new(name,span),"Object-like define requires a name and value.");
                 if(body[i]=='(')throw UnsupportedError(new("function macro",span));
                 if(macros.ContainsKey(name))throw Error("SHADER_GLSL_SYMBOL",new(name,span),"Duplicate macro name.");
-                var replacement=Lex(body[i..],file,vertex);replacement.RemoveAt(replacement.Count-1);macros.Add(name,replacement);continue;
+                var replacement=Lex(body[i..],file,vertex,allowInclude:false);replacement.RemoveAt(replacement.Count-1);macros.Add(name,replacement);continue;
             }
             lineStart=false;
             if(char.IsAsciiLetter(c)||c=='_') {Advance();while(p<source.Length&&(char.IsAsciiLetterOrDigit(source[p])||source[p]=='_'))Advance();}
@@ -126,8 +144,10 @@ internal static class ShaderGlslSyntax
         internal Unit Parse()
         {
             var declarations=new List<Declaration>();var functions=new List<Function>();
+            Token? includeNoise = null;
             while(Current.Text!="")
             {
+                if (Current.Text == ShaderGlslLibrary.Path) { includeNoise ??= Current; Next(); continue; }
                 if(Take("precision")){Identifier();Type();Expect(";");continue;}
                 Token? layout=null;
                 if(Current.Text=="layout"){layout=Next();Expect("(");Expect("location");Expect("=");Number();Expect(")");}
@@ -164,7 +184,8 @@ internal static class ShaderGlslSyntax
                 }
                 functions.Add(new(returnType,name,parameters.ToArray(),Block()));
             }
-            return new(declarations.ToArray(),functions.ToArray());
+            return new(declarations.ToArray(), includeNoise is { } include
+                ? ShaderGlslLibrary.WithNoise(functions, tokens.Count - 2, include.Span) : functions.ToArray());
         }
         private Token Number(){var t=Current;if(!float.TryParse(t.Text.TrimEnd('f','F'),NumberStyles.Float,CultureInfo.InvariantCulture,out float value)||!float.IsFinite(value))throw Error("SHADER_GLSL_SYNTAX",t,"Expected a finite number.");return Next();}
         private Block Block()
