@@ -2,4 +2,7 @@
   <PropertyGroup>
     <NuGetLockFilePath Condition="'$(EnableGameDevelopment)' != 'true' and '$(PublishAot)' != 'true'">packages.source-coreclr.lock.json</NuGetLockFilePath>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="GlslLibrary/noise-v1.glsl" LogicalName="llmge/noise-v1.glsl" />
+  </ItemGroup>
 </Project>

@@ -56,6 +56,11 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `DataTexture` | `ColorPipelineBuilder.DataTexture / ForwardRenderer.ReplaceDataTexture` | RGBA32F が既定。RGBA16F と mip を選べる。mip 付き数値資源の `texture()` は材質フラグメントで暗黙 LOD、頂点・Compute・Post では警告付き LOD 0。後者は `textureLod` で段を選ぶ。Describe の SetDataTexture または ReplaceDataTexture で全段を更新する。[half と mip の例](../examples/glsl-numeric-textures/README.md)。 | [C#](#example-39) |
 | **Renderer** | | | |
 | `antialias` | `RenderTargetProfile.WindowsForwardFxaa / AuthorShaderComposition.BuildPlan` | Windows の game-skeleton は fxaa-v1 が既定。通常は GameShell.EnableFxaa、作者 GLSL は PostModule の ISkeletonAntialiasing.EnableFxaa を false にすると無効。直接組む場合は BuildPlan の enableFxaa を指定。MSAA は未対応。 | [C#](#example-40) |
+| **Shader** | | | |
+| `GLSL noise (snoise / fbm)` | `ShaderGlslCompiler.CompileMaterial` | 固定 GLSL ライブラリに 2D/3D simplex、fbm、value、gradient、Worley F1/F2 がある。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-41) |
+| `Texture tiling / repetition` | `ShaderGlslCompiler.CompileMaterial` | textureNoTile は、repeat のテクスチャ 1 枚から回転・移動した 3 サンプルを読み、元の UV の勾配で LOD を統一する。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-42) |
+| `dFdx / dFdy / fwidth / textureGrad` | `ShaderGlslCompiler.CompileMaterial` | Windows の opaque と半透明の材質フラグメントで使う。textureGrad の RGBA8 は LOD 0。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-43) |
+| `#include <common>` | `ShaderGlslCompiler.CompileMaterial` | 組み込みの固定パスは #include "llmge/noise-v1.glsl"。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-44) |
 
 ## Example 1
 
@@ -507,5 +512,66 @@ using Engine.Rendering.Vulkan;
 _ = RenderTargetProfile.WindowsForwardFxaa;
 var withoutFxaa = (PostShaderPackage post) => AuthorShaderComposition.BuildPlan(post, null, null, null, enableFxaa: false);
 _ = withoutFxaa;
+```
+
+## Example 41
+
+`GLSL noise (snoise / fbm)`
+
+```csharp
+using Engine.Rendering;
+var g = new ShaderGraphBuilder();
+var glsl = GlslInputs.Material(g, g.Constant(0f));
+var rgba = glsl.CompileMaterial("""
+#include "llmge/noise-v1.glsl"
+void main() { gl_FragColor = vec4(vec3(0.5 + 0.5*fbm6(vUv*16.0)), 1.0); }
+""");
+g.BuildSurface("mappedNoise", GlslOutputs.Material(g, rgba));
+```
+
+## Example 42
+
+`Texture tiling / repetition`
+
+```csharp
+using Engine.Rendering;
+var g = new ShaderGraphBuilder();
+var glsl = GlslInputs.Material(g, g.Constant(0f));
+glsl.BindResource("detail", g.StorageBuffer("detail", TextureMipFilter.Linear));
+var rgba = glsl.CompileMaterial("""
+#include "llmge/noise-v1.glsl"
+uniform sampler2D detail;
+void main() { gl_FragColor = vec4(textureNoTile(detail, vUv*16.0).rgb, 1.0); }
+""");
+g.BuildSurface("mappedNoise", GlslOutputs.Material(g, rgba));
+```
+
+## Example 43
+
+`dFdx / dFdy / fwidth / textureGrad`
+
+```csharp
+using Engine.Rendering;
+var g = new ShaderGraphBuilder();
+var glsl = GlslInputs.Material(g, g.Constant(0f));
+var rgba = glsl.CompileMaterial("""
+void main() { gl_FragColor = vec4(vec3(fwidth(vUv.x)), 1.0); }
+""");
+g.BuildSurface("mappedNoise", GlslOutputs.Material(g, rgba));
+```
+
+## Example 44
+
+`#include <common>`
+
+```csharp
+using Engine.Rendering;
+var g = new ShaderGraphBuilder();
+var glsl = GlslInputs.Material(g, g.Constant(0f));
+var rgba = glsl.CompileMaterial("""
+#include "llmge/noise-v1.glsl"
+void main() { gl_FragColor = vec4(vec3(hash12(floor(vUv*16.0))), 1.0); }
+""");
+g.BuildSurface("mappedNoise", GlslOutputs.Material(g, rgba));
 ```
 

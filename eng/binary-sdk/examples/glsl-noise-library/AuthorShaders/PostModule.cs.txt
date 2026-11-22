@@ -1,0 +1,20 @@
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+public sealed class PostModule : IShaderDevelopmentModule
+{
+    public PostModule(string identity) { }
+
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        var glsl = GlslInputs.Post(graph);
+        var rgba = glsl.CompilePost("""
+            uniform sampler2D iChannel0;
+            void mainImage(out vec4 color, in vec2 fragCoord) {
+                color = texture(iChannel0, vUv);
+            }
+            """, "noise-post.glsl");
+        return graph.Build("noisePost", GlslOutputs.Color(graph, rgba));
+    }
+}

@@ -144,6 +144,8 @@ internal static partial class Program
         if(args.Length==4&&args[0]=="glsl-post-view-probe")return GlslPostViewProbe(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="glsl-render-target-probe")return GlslRenderTargetProbe(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="glsl-data-texture-probe")return GlslDataTextureProbe(args[1],args[2],args[3]);
+        if(args.Length==2&&args[0]=="glsl-noise-contracts")return RunNoiseProbe(()=>GlslNoiseContracts(args[1]));
+        if(args.Length==4&&args[0]=="glsl-noise-gpu")return RunNoiseProbe(()=>GlslNoiseGpu(args[1],args[2],args[3]));
         if(args.Length==4&&args[0]=="glsl-numeric-textures")return GlslNumericTextureProbe(args[1],args[2],args[3]);
         if(args.Length==4&&args[0]=="glsl-numeric-textures-restore")return RestoreGlslNumericTextures(args[1],args[3]);
         if(args.Length==3&&args[0]=="glsl-data-texture-old-reader")return GlslDataTextureOldReader(args[1],args[2]);

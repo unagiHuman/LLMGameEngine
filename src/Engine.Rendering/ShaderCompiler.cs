@@ -229,7 +229,9 @@ public static class ShaderCompiler
             int functionSiteOffset=program.NodeData.Length;
             foreach (var function in program.GraphFunctionData)
             {
-                lines.Add($"{ShaderTypes.Slang(function.ReturnType)} {function.Name}({string.Join(", ", function.Parameters.Select(p => ShaderTypes.Slang(p.Type) + " " + p.Name))})");
+                // Keep shared SDK noise bodies from expanding again in Slang, including nested fBm calls.
+                string attribute = function.IsGlslNoiseLibrary ? "[noinline] " : "";
+                lines.Add($"{attribute}{ShaderTypes.Slang(function.ReturnType)} {function.Name}({string.Join(", ", function.Parameters.Select(p => ShaderTypes.Slang(p.Type) + " " + p.Name))})");
                 lines.Add("{");
                 var functionNodes = function.NodeData.ToArray();
                 var functionScope = function.ScopeProgram();
@@ -535,9 +537,10 @@ public static class ShaderCompiler
             ShaderOperation.Native or ShaderOperation.Call => node.Name + "(" + string.Join(",", node.Arguments.Select(id => "_engineN" + id.ToString(CultureInfo.InvariantCulture))) + ")",
             ShaderOperation.BufferExtent => $"_engineBufferExtent_{node.Name}({(node.Arguments.Length == 1 ? A(0) : "")})",
             ShaderOperation.SampleBufferTexel => $"_engineLoadBufferTexel_{node.Name}({A(0)}{(node.Arguments.Length == 2 ? ", " + A(1) : "")})",
-            ShaderOperation.FragmentDerivativeX => $"ddx({A(0)})",
-            ShaderOperation.FragmentDerivativeY => $"ddy({A(0)})",
-            ShaderOperation.TextureFootprintLod => $"(0.5 * log2(max(1.0, max(dot({A(0)}, {A(0)}), dot({A(1)}, {A(1)})))))",
+            ShaderOperation.FragmentDerivativeX or ShaderOperation.GlslDerivativeX => $"ddx({A(0)})",
+            ShaderOperation.FragmentDerivativeY or ShaderOperation.GlslDerivativeY => $"ddy({A(0)})",
+            ShaderOperation.GlslGradientLod when node.Arguments.Length == 0 => "0.0",
+            ShaderOperation.TextureFootprintLod or ShaderOperation.GlslGradientLod => $"(0.5 * log2(max(1.0, max(dot({A(0)}, {A(0)}), dot({A(1)}, {A(1)})))))",
             ShaderOperation.Sample2D => $"_engineSample_{node.Name}({A(0)}, {A(1)})",
             ShaderOperation.Sample2DWhen => $"_engineN{node.Arguments[3]}",
             ShaderOperation.SampleSurfaceIdentity => $"_engineSurfaceIdentity_{node.Name}({A(0)})",
@@ -604,6 +607,9 @@ internal static class ShaderValidation
                 throw ShaderErrors.Fail("SHADER_DERIVATIVE_STAGE", "Texture derivatives require a Fragment program.", actual: program.Stage.ToString());
             if (!functions.TryAdd(function.Name, function) || !symbols.Add(function.Name)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "Shader symbols must be unique.");
         }
+        if (program.UsesGlslFragmentDerivatives && (program.Stage != ShaderStage.Fragment || program.SurfaceOutputs is null))
+            throw ShaderErrors.Fail("SHADER_GLSL_DERIVATIVE_STAGE", "GLSL derivatives and textureGrad require a rasterized material fragment.");
+
         var graphFunctions = new Dictionary<string, ShaderGraphFunction>(StringComparer.Ordinal);
         foreach (var function in program.GraphFunctionData)
         {
@@ -702,7 +708,7 @@ internal static class ShaderValidation
             if (node.Operation == ShaderOperation.Uniform ||
                 node.Operation is >= ShaderOperation.Sample2D and <= ShaderOperation.PreviousViewProjectedValid ||
                 node.Operation is ShaderOperation.PreviousViewIncidentDirection or ShaderOperation.PreviousViewIncidentValid or ShaderOperation.ViewDepthBounds
-                    or ShaderOperation.FragmentDerivativeX or ShaderOperation.FragmentDerivativeY or ShaderOperation.TextureFootprintLod)
+                    or ShaderOperation.FragmentDerivativeX or ShaderOperation.FragmentDerivativeY or ShaderOperation.TextureFootprintLod or ShaderOperation.GlslGradientLod)
                 throw ShaderErrors.Fail("SHADER_GRAPH_FUNCTION_RESOURCE", "Function body must be a pure eager graph.", node);
             Node(node, previous, native, null, dependencies);
             previous.Add(node);
@@ -809,12 +815,18 @@ internal static class ShaderValidation
                 if (node.Arguments.Length == 1)
                     Require(A(0).Type == ShaderValueType.Float && A(0).Semantic == ShaderSemantic.None, "SHADER_BUFFER_TEXEL_LOD");
                 break;
+            case ShaderOperation.GlslDerivativeX:
+            case ShaderOperation.GlslDerivativeY:
             case ShaderOperation.FragmentDerivativeX:
             case ShaderOperation.FragmentDerivativeY:
                 Count(1);
                 Require(ShaderTypes.Numeric(node.Type) && A(0).Type == node.Type && node.Semantic == ShaderSemantic.None
                     && A(0).Semantic == ShaderSemantic.None, "SHADER_FRAGMENT_DERIVATIVE_TYPE");
                 break;
+            case ShaderOperation.GlslGradientLod when node.Arguments.Length == 0:
+                Require(node.Type == ShaderValueType.Float && node.Semantic == ShaderSemantic.None, "SHADER_FRAGMENT_DERIVATIVE_TYPE");
+                break;
+            case ShaderOperation.GlslGradientLod:
             case ShaderOperation.TextureFootprintLod:
                 Count(2);
                 Require(node.Type == ShaderValueType.Float && node.Semantic == ShaderSemantic.None
@@ -842,7 +854,8 @@ internal static class ShaderValidation
                 Require(A(0).Type == ShaderValueType.Float2 && A(0).Semantic == ShaderSemantic.None &&
                     A(1).Type == ShaderValueType.Float && A(1).Semantic == ShaderSemantic.None);
                 if (MaterialSceneSampling.IsResource(resource.Kind))
-                    Require(A(1).Operation == ShaderOperation.Constant && A(1).Values.Length == 1 && A(1).Values[0] == 0, "MATERIAL_SCENE_READ_LOD");
+                    Require(A(1) is { Operation: ShaderOperation.Constant, Values: [0f] }
+                        or { Operation: ShaderOperation.GlslGradientLod, Arguments.Length: 0 }, "MATERIAL_SCENE_READ_LOD");
                 if (resource.Kind == "depth2D" || resource.Kind==RenderIdentitySampling.Kind || resource.Kind==RenderMotionSampling.Kind || RenderSurfaceSampling.IsSurfaceResource(resource.Kind))
                     Require(A(1).Operation == ShaderOperation.Constant && A(1).Values.Length == 1 && A(1).Values[0] == 0, resource.Kind == "depth2D" ? "SHADER_DEPTH_LOD" : "SHADER_SURFACE_LOD");
                 break;

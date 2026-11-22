@@ -21,7 +21,19 @@ GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ
 
 `if`、論理演算、`break`、`continue`、`return` は両側の計算を含むeagerなマスク選択であり、GPUの早期終了や速度改善を意味しない。Computeで既存FoldRangeの条件に合い、数値・bool・生存／return状態が4成分以内に収まる場合はFoldを使い、その他は展開する。Fragmentと入れ子Foldは既存FoldRangeが受けないため展開する。どちらも既存のGraph予算は変えない。入力は65536文字、展開tokenは65536、構文の入れ子は128まで。
 
-`while`、`do`、再帰、通常関数の `out`／`inout`、配列、struct、`discard`、`dFdx`／`dFdy`／`fwidth`、`mat4`、行列同士の積、`inverse`／`transpose`、bit演算、関数形macro、`#if`系、`asin`／`acos`、`textureGrad`、`iFrame`、`iMouse`、`iChannel1`以降は拒否する。
+`while`、`do`、再帰、通常関数の `out`／`inout`、配列、struct、`discard`、`mat4`、行列同士の積、`inverse`／`transpose`、bit演算、関数形macro、`#if`系、`asin`／`acos`、`iFrame`、`iMouse`、`iChannel1`以降は拒否する。
+
+### SDK の GLSL include
+
+ファイルの最上位に `#include "llmge/noise-v1.glsl"` を書くと、固定バージョンの SDK 関数を使える。同じ include は 1 回にまとめる。未使用関数は Graph に追加しない。作者の macro は SDK 関数には適用しない。作者の関数と同名なら `SHADER_GLSL_INCLUDE_SYMBOL` に両方の名前・行を示す。パスは大文字・小文字を区別し、任意ファイルや別名は `SHADER_GLSL_INCLUDE` と利用可能なパスを返す。`-v1` の内容を固定し、将来の変更は別バージョンで提供する。
+
+ハッシュ、value／gradient／simplex noise、fbm、Worley、domain warp は各ステージで使える。`aastep` と `textureNoTile` は材質フラグメント専用。後者は repeat の 1 枚を 3 通りに回転・移動して混ぜ、元の UV 勾配で共通の LOD を選ぶ。Windows Vulkan で実行でき、WebGPU では `TARGET_WEBGPU_GLSL_NOISE_UNSUPPORTED`。[SDK の関数表と作例](../eng/binary-sdk/docs/glsl-noise-library.md)。
+
+### 材質の画面微分と明示勾配
+
+`CompileMaterial` と `CompileTranslucentMaterial` では `dFdx(x)`、`dFdy(x)`、`fwidth(x)` を使える。`float`／`vec2`／`vec3`／`vec4` を成分ごとに画面ピクセル単位で微分する。`fwidth(x)` は `abs(dFdx(x)) + abs(dFdy(x))`。`textureGrad(sampler, uv, dPdx, dPdy)` は座標・勾配にそれぞれ `vec2` を受ける。mip 付き数値テクスチャではレベル 0 の寸法で勾配をスケールし、長い方のベクトルの長さの log₂ を mip の範囲に収める。mip なしの資源と RGBA8 `Texture2DAsset` は LOD 0。
+
+頂点、`CompilePass`、`CompilePost` でこれらを呼ぶと `SHADER_GLSL_DERIVATIVE_STAGE`。CPU 参照は近傍画素の微分や数値資源の解決済み寸法が必要なとき、診断で GPU キャプチャを案内する。明示微分と勾配サンプルの shader IR は schema 51。暗黙 LOD は従来の schema 50。旧 reader は `SHADER_SCHEMA_UNSUPPORTED`、WebGPU は `TARGET_WEBGPU_GLSL_DERIVATIVE_UNSUPPORTED` を返す。
 
 ## 出力・有限性
 

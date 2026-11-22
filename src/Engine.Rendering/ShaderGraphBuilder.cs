@@ -158,6 +158,23 @@ public sealed partial class ShaderGraphBuilder
         return Append<ShaderFloat>(ShaderOperation.TextureFootprintLod, ShaderSemantic.None, [dx.NodeId, dy.NodeId], [], null, source);
     }
 
+    internal ShaderExpr<T> GlslDerivative<T>(ShaderExpr<T> value, bool x, ShaderSourceSpan source) where T : struct
+        => Append<T>(x ? ShaderOperation.GlslDerivativeX : ShaderOperation.GlslDerivativeY,
+            ShaderSemantic.None, [Own(value).Id], [], null, source);
+
+    internal ShaderExpr<ShaderFloat> GlslGradientLod(ShaderSampled2D sampler,
+        ShaderExpr<ShaderFloat2> dx, ShaderExpr<ShaderFloat2> dy, ShaderSourceSpan source)
+    {
+        if (Own(sampler).NumericTexture.MipFilter == TextureMipFilter.None)
+            return Append<ShaderFloat>(ShaderOperation.GlslGradientLod, ShaderSemantic.None, [], [], null, source);
+
+        var extent = BufferExtent(sampler, Constant(0f, source), source);
+        var scaledX = Multiply(dx, extent, source);
+        var scaledY = Multiply(dy, extent, source);
+        return Append<ShaderFloat>(ShaderOperation.GlslGradientLod, ShaderSemantic.None,
+            [scaledX.NodeId, scaledY.NodeId], [], null, source);
+    }
+
     /// <summary>Scalar device-depth binding; normalized device depth is not linear view distance.</summary>
     public ShaderSampled2D Depth2D(string name) => Resource(name, "depth2D", ShaderValueType.Float, ShaderSemantic.None);
     /// <summary>Same-frame final unit World Normal. Background is zero; sample Depth at the same UV to establish validity.</summary>

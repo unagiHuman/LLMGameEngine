@@ -99,7 +99,7 @@ public sealed partial class ShaderGlslCompiler
                 case Conditional c:ExpressionCheck(c.Condition);ExpressionCheck(c.Yes);ExpressionCheck(c.No);break;
                 case Call c:
                     if(Forbidden(c.Identifier.Text))throw Reject(c.Identifier);
-                    if(c.Identifier.Text is "textureGrad" or "textureProj" or "textureOffset" or "textureGather")
+                    if(c.Identifier.Text is "textureProj" or "textureOffset" or "textureGather")
                         throw VertexResourceError(c.Span,c.Identifier.Text);
                     foreach(var a in c.Arguments)ExpressionCheck(a);break;
                 case Member m:ExpressionCheck(m.Target);break;
