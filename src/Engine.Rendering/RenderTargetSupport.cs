@@ -233,6 +233,13 @@ public static class RenderTargetSupport
         }
         if (canonical == "webgpu")
         {
+            if (request.Passes.Any(pass => pass.Program?.UsesGlslFragmentDerivatives == true)
+                || authoringPlan?.InspectMaterialPrograms().Any(material => material.Fragment.UsesGlslFragmentDerivatives || material.Vertex.UsesGlslFragmentDerivatives) == true)
+            {
+                executable = false; shaderCompatible = false;
+                Diagnostic("TARGET_WEBGPU_GLSL_DERIVATIVE_UNSUPPORTED", "WebGPU does not support explicit GLSL derivatives or textureGrad.",
+                    "target", "Windows Vulkan", "WebGPU", "Select Windows for this shader.");
+            }
             if (request.Passes.Any(pass => pass.Program?.UsesNumericTextures == true || pass.Kind == "glsl-numeric-texture")
                 || authoringPlan?.InspectMaterialPrograms().Any(material => material.Fragment.UsesNumericTextures || material.Vertex.UsesNumericTextures) == true)
             {

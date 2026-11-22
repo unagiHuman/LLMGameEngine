@@ -31,7 +31,7 @@ internal static class ShaderGlslSyntax
     private static readonly HashSet<string> types = new(StringComparer.Ordinal)
         { "void", "float", "vec2", "vec3", "vec4", "bool", "int", "ivec2", "mat2", "mat3", "mat4", "sampler2D" };
     private static readonly HashSet<string> unsupported = new(StringComparer.Ordinal)
-        { "while", "do", "struct", "discard", "mat4", "dFdx", "dFdy", "fwidth", "inverse", "transpose", "asin", "acos", "textureGrad", "iFrame", "iMouse" };
+        { "while", "do", "struct", "discard", "mat4", "inverse", "transpose", "asin", "acos", "iFrame", "iMouse" };
     private static bool Unsupported(string text) => unsupported.Contains(text) || text.StartsWith("iChannel", StringComparison.Ordinal)
         && text.Length > 8 && text != "iChannel0";
     private static ShaderBuildException Error(string code, Token at, string message, string? hint = null)
@@ -105,7 +105,7 @@ internal static class ShaderGlslSyntax
                     || c==source[p]&&c is '+' or '-' or '&' or '|' or '<' or '>'))Advance();
             }
             var token=new Token(source[start..p],new(file,startLine,startColumn));
-            if(Unsupported(token.Text)&&!(vertex&&token.Text is "mat4" or "textureGrad"))throw UnsupportedError(token);
+            if(Unsupported(token.Text)&&!(vertex&&token.Text=="mat4"))throw UnsupportedError(token);
             if(token.Text is "[" or "]" or "&" or "|" or "^" or "~" or "<<" or ">>" or "%" or "%=")throw UnsupportedError(token);
             Append(token);
         }

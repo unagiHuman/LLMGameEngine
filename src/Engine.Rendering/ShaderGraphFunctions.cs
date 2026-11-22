@@ -19,6 +19,9 @@ public sealed class ShaderGraphFunction
         this.nodes = nodes.Select(n => n with { Arguments = [.. n.Arguments], Values = [.. n.Values] }).ToArray();
         OutputNodeId = output;
     }
+    internal bool UsesGlslFragmentDerivatives
+        => nodes.Any(ShaderProgram.IsGlslFragmentOperation);
+
     internal ShaderGraphFunction Copy() => new(Name, ReturnType, ReturnSemantic, parameters, nodes, OutputNodeId);
     // Reuse the existing lexical scope validators/interpreter on this local node namespace.
     internal ShaderProgram ScopeProgram() => new("graphScope", OutputNodeId, nodes, [], ShaderStage.Compute);

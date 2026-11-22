@@ -141,7 +141,7 @@ public sealed partial class ShaderGlslCompiler
                 source:passScene.Identifier.Span,actual:passScene.Identifier.Text);
         var inputs=post?WithDefaultBindings(unit, postViewBindings):pass?bindings:WithDefaultBindings(unit, sceneBindings, vertex);
         var linked=vertex is null?null:new LinkedVaryings(this,unit,vertex,inputs);
-        var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest);
+        var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest,materialFragment:!post&&!pass);
         try
         {
             var result=lower.Run(module,translucent,pass);
@@ -215,6 +215,7 @@ public sealed partial class ShaderGlslCompiler
         private readonly FunctionCatalog catalog;
         private readonly Dictionary<string,Bound> bindings;
         private readonly bool functionBody;
+        private readonly bool materialFragment;
         private bool vertexEntry;
         private bool translucentMaterial;
         internal sealed class FunctionCatalog(ShaderGraphBuilder root)
@@ -268,9 +269,9 @@ public sealed partial class ShaderGlslCompiler
             if(a.Length>128||b.Length>128)return 256;var row=Enumerable.Range(0,b.Length+1).ToArray();
             for(int i=1;i<=a.Length;i++){int diagonal=row[0];row[0]=i;for(int j=1;j<=b.Length;j++){int old=row[j];row[j]=Math.Min(Math.Min(row[j]+1,row[j-1]+1),diagonal+(a[i-1]==b[j-1]?0:1));diagonal=old;}}return row[b.Length];
         }
-        internal Lower(ShaderGraphBuilder graph,Dictionary<string,Bound> bindings,Unit unit,List<ShaderDiagnostic> diagnostics,bool post,bool forceUnrollForTest,FunctionCatalog? catalog=null,bool functionBody=false)
+        internal Lower(ShaderGraphBuilder graph,Dictionary<string,Bound> bindings,Unit unit,List<ShaderDiagnostic> diagnostics,bool post,bool forceUnrollForTest,FunctionCatalog? catalog=null,bool functionBody=false,bool materialFragment=false)
         {
-            this.graph=graph;math=new(graph);this.unit=unit;this.diagnostics=diagnostics;this.post=post;this.forceUnrollForTest=forceUnrollForTest;this.bindings=bindings;this.catalog=catalog??new(graph);this.functionBody=functionBody;
+            this.graph=graph;math=new(graph);this.unit=unit;this.diagnostics=diagnostics;this.post=post;this.forceUnrollForTest=forceUnrollForTest;this.bindings=bindings;this.catalog=catalog??new(graph);this.functionBody=functionBody;this.materialFragment=materialFragment;
             foreach(var pair in bindings)
             {
                 var b=pair.Value;
@@ -414,7 +415,7 @@ public sealed partial class ShaderGlslCompiler
             if(!GraphType(function.Type.Text)||function.Parameters.Any(p=>!GraphType(p.Type.Text)))
             {catalog.Reasons[name]="signature-type";return null;}
             var bodyGraph=new ShaderGraphBuilder(graph.Capacity,graph.NumericChecks,graph.InputBudgetBytes);
-            var body=new Lower(bodyGraph,bindings,unit,new List<ShaderDiagnostic>(),post,forceUnrollForTest,catalog,true);
+            var body=new Lower(bodyGraph,bindings,unit,new List<ShaderDiagnostic>(),post,forceUnrollForTest,catalog,true,materialFragment);
             bool complete=false;
             try
             {
@@ -900,6 +901,22 @@ public sealed partial class ShaderGlslCompiler
                 default:throw Error("SHADER_GLSL_SYNTAX",expression.Span,"Unknown expression.");
             }
         }
+        private void RequireMaterialDerivative(ShaderSourceSpan at, string name)
+        {
+            if (!materialFragment)
+                throw Error("SHADER_GLSL_DERIVATIVE_STAGE", at,
+                    "Screen derivatives and textureGrad require CompileMaterial or CompileTranslucentMaterial.", name);
+        }
+
+        private ShaderGlslArithmetic.Value Derivative(Data value, bool x, ShaderSourceSpan at) => value.Type switch
+        {
+            "float" => ShaderGlslArithmetic.From(graph.GlslDerivative(math.As<ShaderFloat>(value.Number, at), x, at)),
+            "vec2" => ShaderGlslArithmetic.From(graph.GlslDerivative(math.As<ShaderFloat2>(value.Number, at), x, at)),
+            "vec3" => ShaderGlslArithmetic.From(graph.GlslDerivative(math.As<ShaderFloat3>(value.Number, at), x, at)),
+            "vec4" => ShaderGlslArithmetic.From(graph.GlslDerivative(math.As<ShaderFloat4>(value.Number, at), x, at)),
+            _ => throw new InvalidOperationException()
+        };
+
         private Data Invoke(Call call)
         {
             string name=call.Identifier.Text;var at=call.Span;
@@ -923,6 +940,29 @@ public sealed partial class ShaderGlslCompiler
                         return frame.Result??new Data("void",default);
                     }finally{scopeFloors.Pop();Pop();}
                 }finally{activeCalls.Remove(name);functionCosts.TryGetValue(name,out var previous);functionCosts[name]=(function.Identifier.Span,previous.Calls+1,previous.Nodes+graph.NodeCount-functionStart);}
+            }
+            if (name is "dFdx" or "dFdy" or "fwidth")
+            {
+                RequireMaterialDerivative(at, name);
+                if (call.Arguments.Length != 1) throw TypeError(at, "Derivative requires one argument.", name);
+                var value = Evaluate(call.Arguments[0]);
+                if (value.Type is not ("float" or "vec2" or "vec3" or "vec4"))
+                    throw TypeError(at, "Derivative requires a float or a floating-point vector.", value.Type);
+                return value with { Number = name == "fwidth"
+                    ? math.Binary("+", math.Call("abs", [Derivative(value, true, at)], at),
+                        math.Call("abs", [Derivative(value, false, at)], at), at)
+                    : Derivative(value, name == "dFdx", at) };
+            }
+            if (name == "textureGrad")
+            {
+                RequireMaterialDerivative(at, name);
+                if (call.Arguments.Length != 4) throw TypeError(at, "textureGrad requires four arguments.", name);
+                var resource = Sampler(call) ?? throw TypeError(at, "Texture call requires a bound sampler2D.");
+                var uv = math.As<ShaderFloat2>(Numeric(Evaluate(call.Arguments[1]), at), at);
+                var dx = math.As<ShaderFloat2>(Numeric(Evaluate(call.Arguments[2]), at), at);
+                var dy = math.As<ShaderFloat2>(Numeric(Evaluate(call.Arguments[3]), at), at);
+                var lod = graph.GlslGradientLod(resource, dx, dy, at);
+                return new("vec4", ShaderGlslArithmetic.From(graph.Sample(resource, uv, lod, at)));
             }
             if(name is "texelFetch" or "textureSize")
             {
