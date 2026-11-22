@@ -346,7 +346,7 @@ public sealed class RenderShaderDefinition
             samples.TryAdd(ShaderGlslPostView.DepthResource, ColorSampleBinding.Depth());
         this.cubes = cubes is null ? new(StringComparer.Ordinal) : new(cubes, StringComparer.Ordinal);
         this.shadows=shadows is null?new(StringComparer.Ordinal):new(shadows,StringComparer.Ordinal);
-        this.historyClocks = ColorPipelineBuilder.ValidateHistoryClockUniforms(program, historyClocks ?? []);
+        this.historyClocks = ColorPipelineBuilder.ValidateHistoryClockUniforms(program, historyClocks ?? [], program.EntryPoint);
         this.numericHistoryInputs = ColorPipelineBuilder.ValidateNumericHistoryInputUniforms(program, numericHistoryInputs ?? []);
         if (this.historyClocks.Length > 0 && kind is not (RenderShaderKind.Color or RenderShaderKind.Compute))
             throw new RenderContractException("AUTHORING_HISTORY_CLOCK_KIND");

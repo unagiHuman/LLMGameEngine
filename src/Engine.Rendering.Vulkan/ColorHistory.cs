@@ -54,11 +54,15 @@ public sealed unsafe partial class ForwardRenderer
     }
     /// <summary>Clear the derived per-renderer cache after a camera cut or simulation branch. Does not change simulation state.</summary>
     public void ResetColorHistory(string reason="explicit")=>ResetColorHistories(reason,false);
+    private static bool ShouldResetColorHistory(ColorHistoryDefinition history,bool viewOnly,bool appearanceOnly)
+        => (!viewOnly||history.ResetScope==RenderHistoryResetScope.View)
+            &&(!appearanceOnly||history.ResetScope!=RenderHistoryResetScope.PreserveAppearance);
+
     private void ResetColorHistories(string reason,bool viewOnly,bool appearanceOnly=false)
     {
         Own();if(reason is not{Length:>0 and <=128})throw new RenderContractException("COLOR_HISTORY_RESET_REASON");
         if(_colorHistories.Count==0)throw new RenderContractException("COLOR_HISTORY_NOT_CONFIGURED");
-        var selected=_colorHistories.Values.Where(h=>(!viewOnly||h.ResetScope==RenderHistoryResetScope.View)&&(!appearanceOnly||h.ResetScope!=RenderHistoryResetScope.PreserveAppearance)).ToArray();
+        var selected=_colorHistories.Values.Where(h=>ShouldResetColorHistory(h,viewOnly,appearanceOnly)).ToArray();
         if(selected.Length==0&&!appearanceOnly)throw new RenderContractException("VIEW_HISTORY_NOT_CONFIGURED");
         if(selected.Length==0){if(_usesMotion){Wait();ResetMotionState(reason);}ResetTransparentCamera();return;}
         Wait();var uploads=new List<NativeBuffer>();bool compact=CompactHistoryInitialization;

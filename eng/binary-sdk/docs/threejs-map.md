@@ -30,7 +30,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `BufferGeometry.attribute` | `ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv` | 頂点は Position・Normal・Uv 固定、index は uint。65,536 頂点超は skeleton の ISkeletonRenderBudget で予算を宣言（[例](../examples/skeleton-render-budget/README.md)）。 | [C#](#example-20) |
 | `InstancedMesh` | `RenderSceneBuilder.CreateInstance` | geometry・material を共有し objectId を分ける。 | [C#](#example-21) |
 | **Post-processing** | | | |
-| `EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ColorPipelineBuilder.GlslTarget / ShaderGlslCompiler.CompilePass` | mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。HalfFloatType→RGBA32F のみ、mip 無し（ぼかしは別 bake）。ping-pong は毎 frame 1 回、時間差は uniform。gl_FragCoord は pass 左上・post 左下。FinalOutput/PerNode。 | [C#](#example-22) |
+| `EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass / ColorPipelineBuilder.GlslTarget / HistoryClock / HistoryResetScope` | mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。HalfFloatType→RGBA32F のみ、mip 無し（ぼかしは別 bake）。ping-pong は毎 frame 1 回。uTime・uDt を個別の float uniform（semantic None）で結び、HistoryClock で宣言する。独立した状態の場は PreserveAppearance を指定する。gl_FragCoord は pass 左上・post 左下。FinalOutput/PerNode。 | [C#](#example-22) |
 | `UnrealBloomPass` | `RenderPipelineSettings.Bloom` | 既定は Bloom=false、threshold=1、intensity=0.2。 | [C#](#example-23) |
 | `OutputPass` | `RenderAuthoringComposer.SetToneMap` | 線形色は tone→sRGB、None は clamp→sRGB。DisplaySrgb は直通。 | [C#](#example-24) |
 | **Tone and color** | | | |
@@ -284,10 +284,41 @@ s.CreateInstance("b", g, m, Matrix4x4.CreateTranslation(2, 0, 0), 2);
 `EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong`
 
 ```csharp
+using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 var targets = new ColorPipelineBuilder();
-var foam = targets.GlslTarget("foam", 256, 128, previousFrame: "prev");
-// CompilePass で prev を読み Compute で foam に書く。
+var foam = targets.GlslTarget("foam", 256, 128, previousFrame: "tPrev");
+targets.HistoryResetScope(foam.PreviousFrame!, RenderHistoryResetScope.PreserveAppearance);
+var graph = new ShaderGraphBuilder(ShaderCapacity.Standard);
+var pass = GlslInputs.Pass(graph);
+pass.BindResource("tPrev", graph.StorageBuffer("tPrev"));
+pass.Bind("uTime", graph.Uniform<ShaderFloat>("uTime"));
+pass.Bind("uDt", graph.Uniform<ShaderFloat>("uDt"));
+var state = pass.CompilePass("""
+    uniform sampler2D tPrev;
+    uniform float uTime;
+    uniform float uDt;
+    void main() {
+        vec4 prev = texture(tPrev, vUv);
+        float source = 0.1 * (1.0 + sin(uTime + vUv.x));
+        gl_FragColor = vec4(clamp(prev.r + uDt * (source - prev.r), 0.0, 1.0), 0.0, 0.0, 1.0);
+    }
+    """, "foam.glsl");
+var program = graph.Build("foamStep", state);
+void AddFoamPass(Func<ShaderProgram, PostShaderPackage> cookPass)
+{
+    targets.Compute("foam", cookPass(program), foam,
+        new Dictionary<string, float[]> { ["uTime"] = [0f], ["uDt"] = [0f] },
+        new Dictionary<string, ColorSampleBinding>
+        { ["tPrev"] = ColorSampleBinding.NumericHistory(foam.PreviousFrame!, TextureFilter.Nearest) });
+    targets.HistoryClock("user-foam", "uTime");
+    targets.HistoryClock("user-foam", "uDt");
+}
+_ = (Action<Func<ShaderProgram, PostShaderPackage>>)AddFoamPass;
+// Use the host builder in ConfigureTargets and call AddFoamPass(cookPass).
+// In GameRules.Describe, update with finite seconds and a nonnegative step.
+// draw.SetShaderValue("foam", "uTime", seconds);
+// draw.SetShaderValue("foam", "uDt", deltaSeconds);
 ```
 
 ## Example 23
