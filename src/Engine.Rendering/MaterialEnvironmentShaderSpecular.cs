@@ -23,13 +23,23 @@ public static partial class MaterialEnvironmentShader
     }
     private static void EnsureFunctions(ShaderGraphBuilder graph,ShaderSourceSpan source)
     {
+        EnsureDirections(graph, source);
         void Native(string name,ShaderSemantic semantic,ShaderNativeParameter[] args,string expression)=>graph.EnsureNative(new(name,ShaderValueType.Float3,semantic,args,expression,graph.UsesGBufferSurface?[ShaderStage.Compute]:[ShaderStage.Fragment],[]){Source=source});
-        Native("environmentNormalize",ShaderSemantic.WorldDirection,[new("direction",ShaderValueType.Float3,ShaderSemantic.WorldNormal)],"normalize(direction)");
-        Native("environmentReflect",ShaderSemantic.WorldDirection,[new("view",ShaderValueType.Float3,ShaderSemantic.WorldDirection),new("normal",ShaderValueType.Float3,ShaderSemantic.WorldNormal)],"normalize(2.0*normalize(normal)*dot(normalize(view),normalize(normal))-normalize(view))");
-        Native("environmentRotate",ShaderSemantic.WorldDirection,[new("direction",ShaderValueType.Float3,ShaderSemantic.WorldDirection),new("yaw",ShaderValueType.Float)],"float3(cos(yaw)*direction.x-sin(yaw)*direction.z,direction.y,sin(yaw)*direction.x+cos(yaw)*direction.z)");
         Native("environmentDiffuseWeight",ShaderSemantic.LinearColor,[new("base",ShaderValueType.Float3,ShaderSemantic.LinearColor),new("metal",ShaderValueType.Float),new("rough",ShaderValueType.Float),new("nv",ShaderValueType.Float)],EnvironmentBrdfExpression("Diffuse"));
         // The same analytic split-sum fit used by the existing public full IBL recipe.
         Native("environmentSpecularWeight",ShaderSemantic.LinearColor,[new("base",ShaderValueType.Float3,ShaderSemantic.LinearColor),new("metal",ShaderValueType.Float),new("rough",ShaderValueType.Float),new("nv",ShaderValueType.Float)],
             EnvironmentBrdfExpression("Specular"));
+    }
+
+    private static void EnsureDirections(ShaderGraphBuilder graph, ShaderSourceSpan source)
+    {
+        void Native(string name, ShaderNativeParameter[] args, string expression) => graph.EnsureNative(new(name,
+            ShaderValueType.Float3, ShaderSemantic.WorldDirection, args, expression,
+            graph.UsesGBufferSurface ? [ShaderStage.Compute] : [ShaderStage.Fragment], []) { Source = source });
+        Native("environmentNormalize", [new("direction", ShaderValueType.Float3, ShaderSemantic.WorldNormal)], "normalize(direction)");
+        Native("environmentReflect", [new("view", ShaderValueType.Float3, ShaderSemantic.WorldDirection), new("normal", ShaderValueType.Float3, ShaderSemantic.WorldNormal)],
+            "normalize(2.0*normalize(normal)*dot(normalize(view),normalize(normal))-normalize(view))");
+        Native("environmentRotate", [new("direction", ShaderValueType.Float3, ShaderSemantic.WorldDirection), new("yaw", ShaderValueType.Float)],
+            "float3(cos(yaw)*direction.x-sin(yaw)*direction.z,direction.y,sin(yaw)*direction.x+cos(yaw)*direction.z)");
     }
 }

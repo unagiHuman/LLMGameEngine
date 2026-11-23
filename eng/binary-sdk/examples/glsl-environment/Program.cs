@@ -42,8 +42,8 @@ const string fragment = """
         vec3 reflected = reflect(-toEye, normal);
         float roughness = .22;
         vec3 diffuse = texture(sceneEnvironmentDiffuse, environmentDirection(normal)).rgb;
-        vec3 reflection = textureLod(sceneEnvironmentSpecular, environmentDirection(reflected),
-            roughness * (sceneEnvironmentSpecularMipCount - 1.0)).rgb;
+        float lod = roughness * (2.0 - roughness) * (sceneEnvironmentSpecularMipCount - 1.0);
+        vec3 reflection = textureLod(sceneEnvironmentSpecular, environmentDirection(reflected), lod).rgb;
         float edge = 1.0 - clamp(dot(normal, toEye), 0.0, 1.0);
         float fresnel = .22 + .78 * pow(edge, 5.0);
         gl_FragColor = vec4(sceneEnvironmentIntensity * mix(.18 * diffuse, reflection, fresnel), 1.0);

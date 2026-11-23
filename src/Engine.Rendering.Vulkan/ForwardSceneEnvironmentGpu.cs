@@ -25,6 +25,7 @@ public sealed unsafe partial class ForwardRenderer
         public DescriptorPool Pool;
         public DescriptorSet Set;
         public NativeBuffer? Parameters;
+        public NativeImage? Dfg;
     }
 
     /// <summary>Actual Vulkan allocation size of the current shared environment and background cubes.</summary>
@@ -84,7 +85,8 @@ public sealed unsafe partial class ForwardRenderer
         }
         if (background is not null) Declare(background.Cube);
         foreach (var cube in cubes.Values) ValidateMaterialProgramCube(cube);
-        long logicalBytes = cubes.Values.Sum(cube => (long)cube.LogicalBytes);
+        var dfg = lighting is null ? null : EnvironmentDfg.Lookup;
+        long logicalBytes = cubes.Values.Sum(cube => (long)cube.LogicalBytes) + (dfg?.LogicalBytes ?? 0);
         (scene.DeviceBudget ?? RenderBudgetPolicy.Compatibility).ValidateInput(logicalBytes);
         ActiveDeviceBudget?.ValidateInput(logicalBytes);
 
@@ -100,6 +102,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             foreach (var (hash, cube) in cubes)
                 next.Cubes.Add(hash, UploadMaterialProgramCube(cube));
+            if (dfg is not null) next.Dfg = UploadMaterialProgramTexture(dfg);
             CreateSceneEnvironmentSet(next);
         }
         catch
@@ -123,15 +126,15 @@ public sealed unsafe partial class ForwardRenderer
     {
         if (_sceneEnvironmentLayout.Handle != 0) return;
         var stage = ShaderStageFlags.FragmentBit;
-        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[5]
+        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[6]
         {
             new(0, DescriptorType.SampledImage, 1, stage), new(1, DescriptorType.SampledImage, 1, stage),
             new(2, DescriptorType.SampledImage, 1, stage), new(3, DescriptorType.Sampler, 1, stage),
-            new(4, DescriptorType.UniformBuffer, 1, stage)
+            new(4, DescriptorType.UniformBuffer, 1, stage), new(5, DescriptorType.SampledImage, 1, stage)
         };
         var descriptorInfo = new DescriptorSetLayoutCreateInfo
         {
-            SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 5, PBindings = bindings
+            SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 6, PBindings = bindings
         };
         CandidateCheck(CreateBudgetDescriptorSetLayout(_device, in descriptorInfo, null, out _sceneEnvironmentDescriptorLayout),
             "CreateSceneEnvironmentDescriptorLayout");
@@ -183,13 +186,14 @@ public sealed unsafe partial class ForwardRenderer
         target.Parameters = Buffer(32, BufferUsageFlags.UniformBufferBit);
         ReadOnlySpan<float> values =
         [
-            lighting?.Intensity ?? 0, lighting?.WorldToEnvironmentYaw ?? 0, (lighting?.Lighting.SpecularCube.MipCount ?? 1) - 1, 0,
+            lighting?.Intensity ?? 0, lighting?.WorldToEnvironmentYaw ?? 0, (lighting?.Lighting.SpecularCube.MipCount ?? 1) - 1,
+            lighting?.Lighting.UsesPerceptualSpecularLod == true ? 1 : 0,
             background?.Intensity ?? 0, background?.WorldToEnvironmentYaw ?? 0, (background?.Blurriness ?? 0) * ((background?.Cube.MipCount ?? 1) - 1), 0
         ];
         Write(target.Parameters, MemoryMarshal.AsBytes(values));
         DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[3]
         {
-            new(DescriptorType.SampledImage, 3), new(DescriptorType.Sampler, 1), new(DescriptorType.UniformBuffer, 1)
+            new(DescriptorType.SampledImage, 4), new(DescriptorType.Sampler, 1), new(DescriptorType.UniformBuffer, 1)
         };
         var pool = new DescriptorPoolCreateInfo
         {
@@ -213,13 +217,22 @@ public sealed unsafe partial class ForwardRenderer
             new() { Sampler = _sceneEnvironmentSampler }
         };
         var uniform = new DescriptorBufferInfo(target.Parameters.Handle, 0, 32);
-        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[5];
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[6];
         for (uint i = 0; i < 4; i++)
             writes[i] = new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Set, DstBinding = i,
                 DescriptorCount = 1, DescriptorType = i == 3 ? DescriptorType.Sampler : DescriptorType.SampledImage, PImageInfo = &images[i] };
         writes[4] = new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Set, DstBinding = 4,
             DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &uniform };
-        _vk.UpdateDescriptorSets(_device, 5, writes, 0, null);
+        var lookup = new DescriptorImageInfo();
+        uint writeCount = 5;
+        if (target.Dfg is { } dfg)
+        {
+            lookup = new() { ImageView = dfg.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+            writes[5] = new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Set, DstBinding = 5,
+                DescriptorCount = 1, DescriptorType = DescriptorType.SampledImage, PImageInfo = &lookup };
+            writeCount++;
+        }
+        _vk.UpdateDescriptorSets(_device, writeCount, writes, 0, null);
     }
 
     private bool BindSceneEnvironmentMaterial(ForwardScene scene, ForwardMaterial material, MaterialTarget target, DescriptorSet frame)
@@ -270,6 +283,7 @@ public sealed unsafe partial class ForwardRenderer
             if (target.Set.Handle != 0) Destroyed();
         }
         if (target.Parameters is not null) Free(target.Parameters);
+        if (target.Dfg is not null) Free(target.Dfg);
         foreach (var image in target.Cubes.Values) Free(image);
     }
 
