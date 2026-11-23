@@ -23,28 +23,32 @@
 
 資源を読まない関数は本体を一度だけ保存し、引数を用意した後の呼び出しは 1 node です。`textureNoTile` はサンプルを展開します。`ShaderProgram.GraphFunctions` で本体の node 数、`ShaderGlslCompiler.LastCost` で呼び出しを含む node 数を確認できます。
 
-| 関数 | 本体の node | 1 回の呼び出し node |
-| --- | ---: | ---: |
-| `hash12` | 8 | 1 |
-| `hash13` | 4 | 1 |
-| `hash22` | 11 | 1 |
-| `hash32` | 13 | 1 |
-| `hash33` | 9 | 1 |
-| `valueNoise2` | 36 | 1 |
-| `valueNoise3` | 26 | 1 |
-| `gradientNoise2` | 45 | 1 |
-| `gradientNoise3` | 31 | 1 |
-| `snoise2` | 54 | 1 |
-| `snoise3` | 129 | 1 |
-| `fbm4_2` | 32 | 1 |
-| `fbm4_3` | 32 | 1 |
-| `fbm6_2` | 44 | 1 |
-| `fbm6_3` | 44 | 1 |
-| `worley` | 533 | 1 |
-| `domainWarp2` | 14 | 1 |
-| `domainWarp3` | 21 | 1 |
-| `aastep` | 28 | 1 |
-| `textureNoTile`（mip 付き） | 展開 | 100 |
+GPU 時間は RTX 4070 Laptop（ドライバー 610.78）の Vulkan で、1920×1080 を覆う材質を 1 枚描いた軽負荷試験の値です。各関数は 1 回呼び、GPU の forward-pass の中央値（61 フレーム）から関数なしの基準 0.485 ms を引いています。試験中のクロックは 330～2460 MHz。aastep の負の差は計測時のばらつきも含んでいます。textureNoTile にはミップ付きの 64×64 の数値テクスチャを使いました。
+
+| 関数 | 本体の node | 1 回の呼び出し node | GPU 時間の差 (ms) |
+| --- | ---: | ---: | ---: |
+| `hash12` | 8 | 1 | 0.233 |
+| `hash13` | 4 | 1 | 0.269 |
+| `hash22` | 11 | 1 | 0.757 |
+| `hash32` | 13 | 1 | 0.976 |
+| `hash33` | 9 | 1 | 1.081 |
+| `valueNoise2` | 36 | 1 | 1.882 |
+| `valueNoise3` | 26 | 1 | 3.391 |
+| `gradientNoise2` | 45 | 1 | 3.183 |
+| `gradientNoise3` | 31 | 1 | 7.042 |
+| `snoise2` | 54 | 1 | 2.676 |
+| `snoise3` | 129 | 1 | 5.047 |
+| `fbm4_2` | 32 | 1 | 10.289 |
+| `fbm4_3` | 32 | 1 | 15.315 |
+| `fbm6_2` | 44 | 1 | 10.741 |
+| `fbm6_3` | 44 | 1 | 17.439 |
+| `worley` | 533 | 1 | 15.156 |
+| `domainWarp2` | 14 | 1 | 16.585 |
+| `domainWarp3` | 21 | 1 | 26.742 |
+| `aastep` | 28 | 1 | -0.080 |
+| `textureNoTile`（mip 付き） | 展開 | 100 | 3.973 |
+
+Worley、3D simplex、3D の fBm や domain warp を多用するときは、画面を覆う面積や呼び出し回数を絞り、実際のシーンで測ってください。
 
 `textureNoTile` の最初の呼び出しは共有依存本体 122 を含めて 222 node。2D の `fbm6` を 10 回呼ぶ作例は、呼び出し 10 node、依存と入出力を含めて 290 / 4,096 node。Slang へ渡すときも SDK の関数本体を共有します。
 
