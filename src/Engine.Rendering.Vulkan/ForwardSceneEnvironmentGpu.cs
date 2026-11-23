@@ -1,0 +1,287 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Engine.Rendering;
+using Silk.NET.Vulkan;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed unsafe partial class ForwardRenderer
+{
+    private readonly string _forwardShaderDirectory;
+    private SceneEnvironmentTarget? _sceneEnvironment;
+    private DescriptorSetLayout _sceneEnvironmentDescriptorLayout;
+    private PipelineLayout _sceneEnvironmentLayout;
+    private Sampler _sceneEnvironmentSampler;
+    private readonly Dictionary<ForwardMaterialBlend, Pipeline> _sceneEnvironmentPipelines = [];
+    private Pipeline _sceneBackgroundPipeline;
+    private Pipeline _sceneEnvironmentMaskShadowPipeline;
+    private static readonly Lazy<string> StandardSurfaceHash = new(() => MaterialShaderAuthoring.SurfaceFragment().IrSha256);
+
+    private sealed class SceneEnvironmentTarget(ForwardEnvironment? lighting, ForwardEnvironmentBackground? background)
+    {
+        public ForwardEnvironment? Lighting { get; } = lighting;
+        public ForwardEnvironmentBackground? Background { get; } = background;
+        public Dictionary<string, NativeImage> Cubes { get; } = new(StringComparer.Ordinal);
+        public DescriptorPool Pool;
+        public DescriptorSet Set;
+        public NativeBuffer? Parameters;
+    }
+
+    /// <summary>Actual Vulkan allocation size of the current shared environment and background cubes.</summary>
+    public ulong EnvironmentCubeAllocationBytes
+    {
+        get
+        {
+            Own();
+            ulong bytes = 0;
+            if (_sceneEnvironment is { } target)
+                foreach (var image in target.Cubes.Values) bytes += image.Allocation;
+            return bytes;
+        }
+    }
+
+    private bool HasStandardEnvironmentSurface(ForwardMaterial material)
+    {
+        if (DeclaredMaterialBinding(material) is not null) return false;
+        return _defaultMaterialPackage is null || _defaultMaterialPackage.Fragment.IrSha256 == StandardSurfaceHash.Value;
+    }
+
+    private void PrepareSceneEnvironment(ForwardScene scene)
+    {
+        var lighting = scene.Environment;
+        var background = scene.EnvironmentBackground;
+        var previous = _sceneEnvironment;
+        if (lighting is null && background is null)
+        {
+            if (previous is null) return;
+            DrainGpuFrames();
+            DestroySceneEnvironmentTarget(previous);
+            _sceneEnvironment = null;
+            return;
+        }
+
+        if (IsDeferred || _pipelineSettings is null || UsesForwardSurfaceData)
+            throw new RenderContractException("ENVIRONMENT_FORWARD_HDR_REQUIRED", "Select HDR Forward without additional surface attachments.");
+        if (background is not null && _pipelinePaths?.ColorPipeline?.Passes.Any(pass =>
+                pass.Shader?.Program.EntryPoint is "atmosphereSkyColor" or "atmosphereLowComposite" or "atmosphereGpuTransport") == true)
+            throw new RenderContractException("ENVIRONMENT_BACKGROUND_ATMOSPHERE_CONFLICT", "Select one background producer.");
+        if (background is not null && !Matrix4x4.Invert(scene.Camera.ViewProjection, out _))
+            throw new RenderContractException("ENVIRONMENT_BACKGROUND_VIEW");
+        bool unchanged = previous?.Lighting == lighting && previous?.Background == background;
+        if (unchanged)
+        {
+            if (lighting is not null) EnsureSceneEnvironmentPipelines(scene);
+            return;
+        }
+
+        DrainGpuFrames();
+        var cubes = new Dictionary<string, TextureCubeAsset>(StringComparer.Ordinal);
+        void Declare(TextureCubeAsset cube) => cubes.TryAdd(cube.ContentSha256, cube);
+        if (lighting is not null)
+        {
+            Declare(lighting.Lighting.DiffuseCube);
+            Declare(lighting.Lighting.SpecularCube);
+        }
+        if (background is not null) Declare(background.Cube);
+        foreach (var cube in cubes.Values) ValidateMaterialProgramCube(cube);
+        long logicalBytes = cubes.Values.Sum(cube => (long)cube.LogicalBytes);
+        (scene.DeviceBudget ?? RenderBudgetPolicy.Compatibility).ValidateInput(logicalBytes);
+        ActiveDeviceBudget?.ValidateInput(logicalBytes);
+
+        CreateSceneEnvironmentLayout();
+        if (lighting is not null) EnsureSceneEnvironmentPipelines(scene);
+        if (background is not null && _sceneBackgroundPipeline.Handle == 0)
+            _sceneBackgroundPipeline = Pipeline(ReadSceneEnvironmentShader("scene-environment-background.vert.spv", 0),
+                ReadSceneEnvironmentShader("scene-environment-background.frag.spv", 4), _forwardPass,
+                _sceneEnvironmentLayout, false, false, true, sceneBackground: true);
+
+        var next = new SceneEnvironmentTarget(lighting, background);
+        try
+        {
+            foreach (var (hash, cube) in cubes)
+                next.Cubes.Add(hash, UploadMaterialProgramCube(cube));
+            CreateSceneEnvironmentSet(next);
+        }
+        catch
+        {
+            if (!_poisoned) DestroySceneEnvironmentTarget(next);
+            throw;
+        }
+        _sceneEnvironment = next;
+        if (previous is not null) DestroySceneEnvironmentTarget(previous);
+    }
+
+    private SpirvAsset ReadSceneEnvironmentShader(string name, uint stage)
+    {
+        string path = Path.Combine(_forwardShaderDirectory, name);
+        if (!File.Exists(path))
+            throw new RenderContractException("ENVIRONMENT_SHADER_MISSING", $"Install the SDK Forward environment shaders. Missing {path}");
+        return SpirvAsset.Read(path, stage);
+    }
+
+    private void CreateSceneEnvironmentLayout()
+    {
+        if (_sceneEnvironmentLayout.Handle != 0) return;
+        var stage = ShaderStageFlags.FragmentBit;
+        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[5]
+        {
+            new(0, DescriptorType.SampledImage, 1, stage), new(1, DescriptorType.SampledImage, 1, stage),
+            new(2, DescriptorType.SampledImage, 1, stage), new(3, DescriptorType.Sampler, 1, stage),
+            new(4, DescriptorType.UniformBuffer, 1, stage)
+        };
+        var descriptorInfo = new DescriptorSetLayoutCreateInfo
+        {
+            SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 5, PBindings = bindings
+        };
+        CandidateCheck(CreateBudgetDescriptorSetLayout(_device, in descriptorInfo, null, out _sceneEnvironmentDescriptorLayout),
+            "CreateSceneEnvironmentDescriptorLayout");
+        Created();
+        DescriptorSetLayout* layouts = stackalloc DescriptorSetLayout[3] { _frameLayout, _materialLayout, _sceneEnvironmentDescriptorLayout };
+        var push = new PushConstantRange(stage, 0, 80);
+        var layoutInfo = new PipelineLayoutCreateInfo
+        {
+            SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 3, PSetLayouts = layouts,
+            PushConstantRangeCount = 1, PPushConstantRanges = &push
+        };
+        CandidateCheck(CreateBudgetPipelineLayout(_device, in layoutInfo, null, out _sceneEnvironmentLayout), "CreateSceneEnvironmentLayout");
+        Created();
+        var sampler = new SamplerCreateInfo
+        {
+            SType = StructureType.SamplerCreateInfo, MinFilter = Filter.Linear, MagFilter = Filter.Linear,
+            MipmapMode = SamplerMipmapMode.Linear, AddressModeU = SamplerAddressMode.ClampToEdge,
+            AddressModeV = SamplerAddressMode.ClampToEdge, AddressModeW = SamplerAddressMode.ClampToEdge, MaxLod = 16
+        };
+        CandidateCheck(_vk.CreateSampler(_device, in sampler, null, out _sceneEnvironmentSampler), "CreateSceneEnvironmentSampler");
+        Created();
+    }
+
+    private void EnsureSceneEnvironmentPipelines(ForwardScene scene)
+    {
+        foreach (var blend in scene.Materials.Where(HasStandardEnvironmentSurface).Select(material => material.Blend).Distinct())
+            EnsureSceneEnvironmentPipeline(blend);
+        if (_sceneEnvironmentMaskShadowPipeline.Handle == 0 && scene.Materials.Any(material => material.AlphaCutoff is not null))
+            _sceneEnvironmentMaskShadowPipeline = Pipeline(ReadSceneEnvironmentShader("scene-environment-mask-shadow.vert.spv", 0),
+                ReadSceneEnvironmentShader("scene-environment-mask-shadow.frag.spv", 4), _shadowPass,
+                _sceneEnvironmentLayout, true, false, true);
+    }
+
+    private void EnsureSceneEnvironmentPipeline(ForwardMaterialBlend blend)
+    {
+        if (_sceneEnvironmentPipelines.ContainsKey(blend)) return;
+        if (blend == ForwardMaterialBlend.Premultiplied)
+            throw new RenderContractException("ENVIRONMENT_PREMULTIPLIED_BINDING_REQUIRED");
+        var renderPass = UsesOpaqueDepthPhase && blend != ForwardMaterialBlend.Opaque ? _transparentPass : _forwardPass;
+        var pipeline = Pipeline(_vertex, ReadSceneEnvironmentShader("scene-environment.frag.spv", 4), renderPass,
+            _sceneEnvironmentLayout, false, false, true, materialBlend: blend);
+        _sceneEnvironmentPipelines.Add(blend, pipeline);
+    }
+
+    private void CreateSceneEnvironmentSet(SceneEnvironmentTarget target)
+    {
+        var lighting = target.Lighting;
+        var background = target.Background;
+        target.Parameters = Buffer(32, BufferUsageFlags.UniformBufferBit);
+        ReadOnlySpan<float> values =
+        [
+            lighting?.Intensity ?? 0, lighting?.WorldToEnvironmentYaw ?? 0, (lighting?.Lighting.SpecularCube.MipCount ?? 1) - 1, 0,
+            background?.Intensity ?? 0, background?.WorldToEnvironmentYaw ?? 0, (background?.Blurriness ?? 0) * ((background?.Cube.MipCount ?? 1) - 1), 0
+        ];
+        Write(target.Parameters, MemoryMarshal.AsBytes(values));
+        DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[3]
+        {
+            new(DescriptorType.SampledImage, 3), new(DescriptorType.Sampler, 1), new(DescriptorType.UniformBuffer, 1)
+        };
+        var pool = new DescriptorPoolCreateInfo
+        {
+            SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 3, PPoolSizes = sizes
+        };
+        CandidateCheck(CreateBudgetDescriptorPool(_device, in pool, null, out target.Pool), "CreateSceneEnvironmentPool");
+        Created();
+        var layout = _sceneEnvironmentDescriptorLayout;
+        var allocation = new DescriptorSetAllocateInfo
+        {
+            SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = target.Pool, DescriptorSetCount = 1, PSetLayouts = &layout
+        };
+        CandidateCheck(_vk.AllocateDescriptorSets(_device, in allocation, out target.Set), "AllocateSceneEnvironmentSet");
+        Created();
+        NativeImage ImageFor(TextureCubeAsset? cube) => cube is null ? target.Cubes.Values.First() : target.Cubes[cube.ContentSha256];
+        DescriptorImageInfo* images = stackalloc DescriptorImageInfo[4]
+        {
+            new() { ImageView = ImageFor(lighting?.Lighting.DiffuseCube).View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal },
+            new() { ImageView = ImageFor(lighting?.Lighting.SpecularCube).View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal },
+            new() { ImageView = ImageFor(background?.Cube).View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal },
+            new() { Sampler = _sceneEnvironmentSampler }
+        };
+        var uniform = new DescriptorBufferInfo(target.Parameters.Handle, 0, 32);
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[5];
+        for (uint i = 0; i < 4; i++)
+            writes[i] = new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Set, DstBinding = i,
+                DescriptorCount = 1, DescriptorType = i == 3 ? DescriptorType.Sampler : DescriptorType.SampledImage, PImageInfo = &images[i] };
+        writes[4] = new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Set, DstBinding = 4,
+            DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &uniform };
+        _vk.UpdateDescriptorSets(_device, 5, writes, 0, null);
+    }
+
+    private bool BindSceneEnvironmentMaterial(ForwardScene scene, ForwardMaterial material, MaterialTarget target, DescriptorSet frame)
+    {
+        if (scene.Environment is null || _sceneEnvironment is null || !HasStandardEnvironmentSurface(material)) return false;
+        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _sceneEnvironmentPipelines[material.Blend]);
+        DescriptorSet* sets = stackalloc DescriptorSet[3] { frame, target.Set, _sceneEnvironment.Set };
+        _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _sceneEnvironmentLayout, 0, 3, sets, 0, null);
+        float* draw = stackalloc float[4]
+        {
+            material.EnvironmentIntensity ?? 1, _hardwareSrgbTextures ? 1 : 0,
+            RenderSceneTransparency.IsSorted(material.Blend) ? 1 : 0, material.AlphaCutoff ?? -1
+        };
+        _vk.CmdPushConstants(_command, _sceneEnvironmentLayout, ShaderStageFlags.FragmentBit, 0, 16, draw);
+        return true;
+    }
+
+    private bool BindSceneEnvironmentMaskShadow(ForwardMaterial material, DescriptorSet frame)
+    {
+        if (material.AlphaCutoff is not { } cutoff) return false;
+        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _sceneEnvironmentMaskShadowPipeline);
+        DescriptorSet* sets = stackalloc DescriptorSet[2] { frame, _materials[material.Id].Set };
+        _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _sceneEnvironmentLayout, 0, 2, sets, 0, null);
+        _vk.CmdPushConstants(_command, _sceneEnvironmentLayout, ShaderStageFlags.FragmentBit, 12, 4, &cutoff);
+        return true;
+    }
+
+    private void RecordSceneEnvironmentBackground(ForwardScene scene, DescriptorSet frame, ref int draws)
+    {
+        if (scene.EnvironmentBackground is null || _sceneEnvironment is null) return;
+        Matrix4x4.Invert(scene.Camera.ViewProjection, out var inverse);
+        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _sceneBackgroundPipeline);
+        _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _sceneEnvironmentLayout, 0, 1, in frame, 0, null);
+        var set = _sceneEnvironment.Set;
+        _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _sceneEnvironmentLayout, 2, 1, in set, 0, null);
+        _vk.CmdPushConstants(_command, _sceneEnvironmentLayout, ShaderStageFlags.FragmentBit, 16, 64, &inverse);
+        _vk.CmdDraw(_command, 3, 1, 0, 0);
+        _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _pipelineLayout, 0, 1, in frame, 0, null);
+        draws++;
+    }
+
+    private void DestroySceneEnvironmentTarget(SceneEnvironmentTarget target)
+    {
+        if (target.Pool.Handle != 0)
+        {
+            _vk.DestroyDescriptorPool(_device, target.Pool, null);
+            Destroyed();
+            if (target.Set.Handle != 0) Destroyed();
+        }
+        if (target.Parameters is not null) Free(target.Parameters);
+        foreach (var image in target.Cubes.Values) Free(image);
+    }
+
+    private void DestroySceneEnvironment()
+    {
+        if (_sceneEnvironment is { } target) DestroySceneEnvironmentTarget(target);
+        _sceneEnvironment = null;
+        foreach (var pipeline in _sceneEnvironmentPipelines.Values) FreePipeline(pipeline);
+        FreePipeline(_sceneBackgroundPipeline);
+        FreePipeline(_sceneEnvironmentMaskShadowPipeline);
+        if (_sceneEnvironmentLayout.Handle != 0) { _vk.DestroyPipelineLayout(_device, _sceneEnvironmentLayout, null); Destroyed(); }
+        if (_sceneEnvironmentDescriptorLayout.Handle != 0) { _vk.DestroyDescriptorSetLayout(_device, _sceneEnvironmentDescriptorLayout, null); Destroyed(); }
+        if (_sceneEnvironmentSampler.Handle != 0) { _vk.DestroySampler(_device, _sceneEnvironmentSampler, null); Destroyed(); }
+    }
+}

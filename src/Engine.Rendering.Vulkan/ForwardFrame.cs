@@ -105,7 +105,7 @@ public sealed unsafe partial class ForwardRenderer
             ValidateSceneCapacity(input.Scene);
         }
         ValidateUiOverlay(input.Overlay);ValidateMaterialPrograms(input.Scene);
-        Wait();if(_recordingGpuFrame is null)PrepareUiOverlay(input.Overlay);if(!preparedAssets){foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);foreach(var material in input.Scene.Materials)EnsureMaterial(material);}else if(_recordingGpuFrame is not null){foreach(var material in input.Scene.Materials)EnsureMaterial(material);}
+        Wait();if(_recordingGpuFrame is null)PrepareSceneEnvironment(input.Scene);if(_recordingGpuFrame is null)PrepareUiOverlay(input.Overlay);if(!preparedAssets){foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);foreach(var material in input.Scene.Materials)EnsureMaterial(material);}else if(_recordingGpuFrame is not null){foreach(var material in input.Scene.Materials)EnsureMaterial(material);}
         // Every attachment is cleared after the previous completed fence. Its contents can be discarded from Undefined even when the preceding frame used the other readback mode.
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadowTarget=_shadows[shadowSize];_prepared.Extract(input.Scene,ForwardDisplacementBounds(input.Scene));
         var instances=new List<ForwardInstance>();var used=new HashSet<uint>();for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);
@@ -174,7 +174,27 @@ public sealed unsafe partial class ForwardRenderer
     {
         var clear=new ClearValue{DepthStencil=new(1,0)};var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_shadowPass,Framebuffer=target.Framebuffer,RenderArea=new(new(0,0),new(target.Image.Width,target.Image.Height)),ClearValueCount=1,PClearValues=&clear};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(target.Image.Width);_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_shadowPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
         _materialProgramsDrawnShadow.Clear();
-        if(input.ShadowEnabled)for(int i=0;i<instances.Count;i++)if(instances[i].CastShadow){if(_materialProgramLibrary is not null){string id=input.Scene.Materials[instances[i].MaterialIndex].Id;BindMaterialProgram(_materials[id],target.Set,true);_materialProgramsDrawnShadow.Add(id);}Draw(input.Scene,instances[i],i,1);}_vk.CmdEndRenderPass(_command);
+        bool boundMask = false;
+        if (input.ShadowEnabled)
+            for (int i = 0; i < instances.Count; i++)
+            {
+                if (!instances[i].CastShadow) continue;
+                var material = input.Scene.Materials[instances[i].MaterialIndex];
+                bool restoreBase = boundMask;
+                boundMask = BindSceneEnvironmentMaskShadow(material, target.Set);
+                if (!boundMask && _materialProgramLibrary is not null)
+                {
+                    BindMaterialProgram(_materials[material.Id], target.Set, true);
+                    _materialProgramsDrawnShadow.Add(material.Id);
+                }
+                else if (!boundMask && restoreBase)
+                {
+                    _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _shadowPipeline);
+                    _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _pipelineLayout, 0, 1, in frame, 0, null);
+                }
+                Draw(input.Scene, instances[i], i, 1);
+            }
+        _vk.CmdEndRenderPass(_command);
     }
     private void RecordForward(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint uiCount,ref int draws,ref int instanceDraws)
     {
@@ -182,6 +202,7 @@ public sealed unsafe partial class ForwardRenderer
         var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_forwardPass,Framebuffer=_forwardFramebuffer,RenderArea=new(new(0,0),new(_renderWidth,_renderHeight)),ClearValueCount=clearCount,PClearValues=clears};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(_renderWidth,_renderHeight);_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_forwardPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
         _materialProgramsDrawnForward.Clear();
         RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Opaque,ref draws,ref instanceDraws);
+        RecordSceneEnvironmentBackground(input.Scene, frame, ref draws);
         if(!UsesOpaqueDepthPhase&&!_activeSceneReadColor&&!_activeSceneReadDepth)
         {
             RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Premultiplied,ref draws,ref instanceDraws);
@@ -195,9 +216,12 @@ public sealed unsafe partial class ForwardRenderer
                 if(!visible.ContainsKey(instance.ObjectId))continue;
                 int index=instances.FindIndex(i=>i.ObjectId==instance.ObjectId);
                 var materialTarget=_materials[input.Scene.Materials[instance.MaterialIndex].Id];
-                _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,MaterialForwardPipeline(materialTarget));
-                DescriptorSet material=materialTarget.Set;
-                _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,1,1,in material,0,null);
+                if (!BindSceneEnvironmentMaterial(input.Scene, input.Scene.Materials[instance.MaterialIndex], materialTarget, frame))
+                {
+                    _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,MaterialForwardPipeline(materialTarget));
+                    DescriptorSet material=materialTarget.Set;
+                    BindForwardMaterialSet(input.Scene, frame, material);
+                }
                 Draw(input.Scene,instance,index,1);draws++;
             }
             }
@@ -218,10 +242,21 @@ public sealed unsafe partial class ForwardRenderer
             int count=1;if(input.Instanced)while(i+count<ForwardGeometryVisibleCount&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex)count++;
             var authoredMaterial=input.Scene.Materials[instances[i].MaterialIndex];
             if(authoredMaterial.Blend!=blend){i+=count;continue;}
-            var materialTarget=_materials[authoredMaterial.Id];if(_materialProgramLibrary is not null){BindMaterialProgram(materialTarget,target.Set,false);_materialProgramsDrawnForward.Add(authoredMaterial.Id);}else{var drawPipeline=MaterialForwardPipeline(materialTarget);if(drawPipeline.Handle!=currentPipeline.Handle){_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,drawPipeline);currentPipeline=drawPipeline;}DescriptorSet material=materialTarget.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,1,1,in material,0,null);}Draw(input.Scene,instances[i],i,count);draws++;if(count>1)instanceDraws++;i+=count;
+            var materialTarget=_materials[authoredMaterial.Id];if(BindSceneEnvironmentMaterial(input.Scene,authoredMaterial,materialTarget,target.Set)){currentPipeline=default;}else if(_materialProgramLibrary is not null){BindMaterialProgram(materialTarget,target.Set,false);_materialProgramsDrawnForward.Add(authoredMaterial.Id);}else{var drawPipeline=MaterialForwardPipeline(materialTarget);if(drawPipeline.Handle!=currentPipeline.Handle){_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,drawPipeline);currentPipeline=drawPipeline;}DescriptorSet material=materialTarget.Set;BindForwardMaterialSet(input.Scene,target.Set,material);}Draw(input.Scene,instances[i],i,count);draws++;if(count>1)instanceDraws++;i+=count;
         }
     }
     private readonly Dictionary<uint, int> _namedPremultipliedOffsets = [];
+
+    private void BindForwardMaterialSet(ForwardScene scene, DescriptorSet frame, DescriptorSet material)
+    {
+        if (scene.Environment is null)
+        {
+            _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _pipelineLayout, 1, 1, in material, 0, null);
+            return;
+        }
+        DescriptorSet* sets = stackalloc DescriptorSet[2] { frame, material };
+        _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _pipelineLayout, 0, 2, sets, 0, null);
+    }
 
     private void RecordNamedPremultipliedMaterials(ForwardScene scene, ShadowTarget target, List<ForwardInstance> instances, ref int draws)
     {

@@ -45,10 +45,22 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
     public Texture2DAsset? BaseTexture { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public MaterialProgramBinding? ProgramBinding {get;init;}
+    /// <summary>Multiplier for standard Forward scene environment lighting; null selects one.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public float? EnvironmentIntensity { get; init; }
+
+    /// <summary>Alpha cutout for a standard scene environment material.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public float? AlphaCutoff { get; init; }
+
     public void Validate()
     {
+        if (EnvironmentIntensity is { } environmentIntensity) ForwardEnvironment.ValidateIntensity(environmentIntensity);
+        if (AlphaCutoff is { } cutoff && (!float.IsFinite(cutoff) || cutoff is < 0 or > 1
+            || Blend != ForwardMaterialBlend.Opaque || ProgramBinding is not null))
+            throw new RenderContractException("ENVIRONMENT_ALPHA_CUTOFF");
         if(!Enum.IsDefined(Blend))throw new RenderContractException("MATERIAL_BLEND_UNSUPPORTED");
-        bool alpha=Blend is ForwardMaterialBlend.AlphaBlend or ForwardMaterialBlend.AlphaAdditive;
+        bool alpha=AlphaCutoff is not null||Blend is ForwardMaterialBlend.AlphaBlend or ForwardMaterialBlend.AlphaAdditive;
 
         if(AuthorOrderedPremultiplied&&(Blend!=ForwardMaterialBlend.Premultiplied||ProgramBinding is null))
             throw new RenderContractException("MATERIAL_PREMULTIPLIED_AUTHOR_ORDERED_NAMED_REQUIRED");
@@ -89,6 +101,21 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
 }
 public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materials,ForwardInstance[] Instances,ForwardCamera Camera)
 {
+    /// <summary>Immutable Forward environment, supplied by the frame author.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ForwardEnvironment? Environment { get; init; }
+    /// <summary>Immutable background cube, independent of the scene lighting.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ForwardEnvironmentBackground? EnvironmentBackground { get; init; }
+    internal IEnumerable<TextureCubeAsset> EnvironmentCubes()
+    {
+        if (Environment is { } environment)
+        {
+            yield return environment.Lighting.DiffuseCube;
+            yield return environment.Lighting.SpecularCube;
+        }
+        if (EnvironmentBackground is { } background) yield return background.Cube;
+    }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public RenderBudgetPolicy? DeviceBudget {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

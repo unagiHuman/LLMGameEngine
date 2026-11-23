@@ -4,5 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="GlslLibrary/noise-v1.glsl" LogicalName="llmge/noise-v1.glsl" />
+    <EmbeddedResource Include="../../assets/shaders/pipeline/environment-brdf.slang" LogicalName="llmge/environment-brdf.slang" />
   </ItemGroup>
 </Project>

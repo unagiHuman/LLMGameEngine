@@ -95,6 +95,8 @@ public sealed unsafe partial class ForwardRenderer
         if(_defaultMaterialPackage is not null&&MaterialShaderAuthoring.IsStraightAlpha(_defaultMaterialPackage.Fragment)&&(_pipelineSettings is null||IsDeferred||UsesOpaqueDepthPhase||UsesForwardSurfaceData||_materialProgramLibrary is not null))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_HDR_FORWARD_REQUIRED");
         foreach(var material in scene.Materials)
         {
+            if (material.AlphaCutoff is not null && (scene.Environment is null || !HasStandardEnvironmentSurface(material)))
+                throw new RenderContractException("ENVIRONMENT_ALPHA_CUTOFF_REQUIRES_STANDARD_SURFACE");
             if(!Enum.IsDefined(material.Blend))throw new RenderContractException("MATERIAL_BLEND_UNSUPPORTED");
             if(material.Blend!=ForwardMaterialBlend.Opaque)
             {
@@ -112,7 +114,7 @@ public sealed unsafe partial class ForwardRenderer
             }
             if(RenderSceneTransparency.IsSorted(material.Blend))
             {
-                if(!UsesSortedAlphaLayer&&(_pipelineSettings is null||IsDeferred||UsesOpaqueDepthPhase||UsesForwardSurfaceData||(_defaultMaterialPackage is not null&&!MaterialShaderAuthoring.IsStraightAlpha(_defaultMaterialPackage.Fragment))||_materialProgramLibrary is not null))
+                if(!UsesSortedAlphaLayer&&!(scene.Environment is not null && HasStandardEnvironmentSurface(material))&&(_pipelineSettings is null||IsDeferred||UsesOpaqueDepthPhase||UsesForwardSurfaceData||(_defaultMaterialPackage is not null&&!MaterialShaderAuthoring.IsStraightAlpha(_defaultMaterialPackage.Fragment))||_materialProgramLibrary is not null))
                     throw new RenderContractException("MATERIAL_ALPHA_DEFAULT_HDR_FORWARD_REQUIRED");
                 if(!_independentBlendEnabled||!_hdrBlendSupported||_color.Format!=Format.R32G32B32A32Sfloat)
                     throw new RenderContractException("MATERIAL_ALPHA_FORMAT_UNSUPPORTED");

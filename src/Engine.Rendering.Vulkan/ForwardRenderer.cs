@@ -145,6 +145,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     {
         _gpuFrameTimingDirectory = string.IsNullOrWhiteSpace(gpuFrameTimingDirectory)
             ? GpuFrameTimingEnvironment() : Path.GetFullPath(gpuFrameTimingDirectory);
+        _forwardShaderDirectory = string.IsNullOrEmpty(paths.Fragment) ? "" : Path.GetDirectoryName(Path.GetFullPath(paths.Fragment))!;
         _requestedPhysicalDeviceIndex=paths.PhysicalDeviceIndex;_profileInitialization=profileInitialization;long initializationStage=InitializationStart();
         _gpuPresentation=gpuPresentation;_overlayShaderPaths=paths.OverlayShaders;_defaultFxaaShaderPath=paths.DefaultFxaaCompute;
         if(_defaultFxaaShaderPath is not null && (settings is not null || string.IsNullOrWhiteSpace(_defaultFxaaShaderPath)))
@@ -366,6 +367,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             DestroyPremultipliedLayer();
             DestroyGBufferLighting();
             DestroyGrassPopulation();DestroyGBufferProducers();
+            DestroySceneEnvironment();
             DestroyMaterialProgramPipelines();
             DestroyDirectionalShadows();
             DestroyGpuSharing();DestroyGpuFrameCommands();

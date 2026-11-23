@@ -411,6 +411,16 @@ public sealed partial class RenderSceneBuilder
             if(material.ProgramBinding is {} binding)writer.Write(binding.StaticContentSha256);
             if(material.Blend!=ForwardMaterialBlend.Opaque){writer.Write("forward-material-blend-v1");writer.Write((int)material.Blend);}
             if(material.AuthorOrderedPremultiplied)writer.Write("author-ordered-premultiplied-v1");
+            if (material.AlphaCutoff is { } cutoff)
+            {
+                writer.Write("forward-alpha-cutoff-v1");
+                writer.Write(cutoff);
+            }
+            if (material.EnvironmentIntensity is { } intensity)
+            {
+                writer.Write("forward-environment-intensity-v1");
+                writer.Write(intensity);
+            }
         }
         return Convert.ToHexStringLower(SHA256.HashData(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))));
     }
@@ -480,6 +490,10 @@ public sealed class RenderSceneFrame
     }
 
     public ForwardFrameInput ToForwardFrameInput() => CopyInput();
+
+    /// <summary>Replace the lighting and background on this validated scene snapshot.</summary>
+    public RenderSceneFrame WithEnvironment(ForwardEnvironment? lighting, ForwardEnvironmentBackground? background = null)
+        => Revalidated(input with { Scene = input.Scene with { Environment = lighting, EnvironmentBackground = background } });
     /// <summary>CPU-mesh picking of this owned frame. GPU deformation, shader coverage and UI are separate domains.</summary>
     public RenderScenePicker CreatePicker() => new(input.Scene, AuthoringRevision);
     /// <summary>Replace this owned snapshot's raster view, preserving assets and authoring identity.

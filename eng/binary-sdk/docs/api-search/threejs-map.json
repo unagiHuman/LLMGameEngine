@@ -767,22 +767,173 @@
     {
       "category": "Environment and post",
       "name": "scene.environment / PMREMGenerator / CubeTexture",
-      "engine": "EnvironmentLighting.Bake / TextureCubeAsset / MaterialEnvironment.Radiance",
-      "difference": "作者が線形 RGBA（alpha 1） の cube 6 面を供給し、CPU で diffuse と GGX specular を bake、C# 材質 graph へ明示接続。標準の上限は 1 面 64。equirect・HDR 読込、GLSL samplerCube、自動 scene 全体への適用は無し。計画 G1。",
-      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nfloat[][] faces = [[1,0,0,1], [0,1,0,1], [0,0,1,1], [1,1,0,1], [1,0,1,1], [0,1,1,1]];\nvar environment = EnvironmentLighting.Bake(new TextureCubeAsset(1, faces), 2, 4, 8);\nvar shader = new RenderShaderBuilder(RenderShaderKind.Material);\nvar surface = shader.MaterialSurface();\nvar material = shader.BuildSurface(\"ibl\", surface with { LightingRadiance = MaterialEnvironment.Radiance(shader, surface, environment) });",
+      "engine": "RenderSceneFrame.WithEnvironment / EnvironmentLighting.Cook / TextureCubeAsset",
+      "difference": "Windows HDR Forward の標準材質に diffuse と GGX specular を適用。旧 Bake は従来どおり。256 面は明示 DeviceBudget。",
       "refs": [
+        "T:Engine.Rendering.ForwardEnvironment",
         "T:Engine.Rendering.EnvironmentLighting",
-        "T:Engine.Rendering.TextureCubeAsset",
-        "T:Engine.Rendering.Vulkan.MaterialEnvironment"
+        "T:Engine.Rendering.TextureCubeAsset"
       ],
       "noEquivalent": false,
-      "examplePath": "examples/threejs-discoverability/README.md#environment",
+      "examplePath": "examples/scene-environment/README.md",
+      "searchTerms": [
+        "scene.environment",
+        "PMREMGenerator",
+        "CubeTexture",
+        "CubeTextureLoader"
+      ],
+      "example": "using Engine.Rendering;\nvar make = (RenderSceneFrame frame, EnvironmentLighting env) => frame.WithEnvironment(new(env));"
+    },
+    {
+      "category": "Environment and post",
+      "name": "RGBELoader / HDRLoader",
+      "engine": "EnvironmentImageCooker.Load",
+      "difference": "Radiance RGBE/RLE を線形 RGB に読む。PNG/JPEG は sRGB を線形へ変換。",
+      "refs": [
+        "T:Engine.Assets.EnvironmentImageCooker"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/scene-environment/README.md",
       "searchTerms": [
         "RGBELoader",
-        "HDRI",
-        "CubeTextureLoader",
-        "EquirectangularReflectionMapping"
-      ]
+        "HDRLoader",
+        "HDRI"
+      ],
+      "example": "using Engine.Assets;\nvar load = (string path) => EnvironmentImageCooker.Load(path);"
+    },
+    {
+      "category": "Environment and post",
+      "name": "EquirectangularReflectionMapping",
+      "engine": "EnvironmentImage.ToCube",
+      "difference": "北極から南極へ並ぶ 2:1 の線形画像を Vulkan 向きの cube へ変換。",
+      "refs": [
+        "T:Engine.Rendering.EnvironmentImage"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/scene-environment/README.md",
+      "example": "using Engine.Rendering;\nvar cube = (EnvironmentImage image) => image.ToCube();"
+    },
+    {
+      "category": "Environment and post",
+      "name": "scene.background (image / cube)",
+      "engine": "ForwardEnvironmentBackground / RenderSceneFrame.WithEnvironment",
+      "difference": "equirect を cube に変換し、HDR Forward の最遠深度の画素に描く。大気背景との併用は拒否。",
+      "refs": [
+        "T:Engine.Rendering.ForwardEnvironmentBackground"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/scene-environment/README.md",
+      "searchTerms": [
+        "scene.background"
+      ],
+      "example": "using Engine.Rendering;\nvar background = (TextureCubeAsset cube) => new ForwardEnvironmentBackground(cube);"
+    },
+    {
+      "category": "Environment and post",
+      "name": "backgroundBlurriness",
+      "engine": "ForwardEnvironmentBackground.Blurriness",
+      "difference": "0〜1 で GGX mip を補間。",
+      "refs": [
+        "T:Engine.Rendering.ForwardEnvironmentBackground"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/scene-environment/README.md",
+      "example": "using Engine.Rendering;\nvar blur = (TextureCubeAsset cube) => new ForwardEnvironmentBackground(cube, Blurriness: .5f);"
+    },
+    {
+      "category": "Environment and post",
+      "name": "backgroundIntensity",
+      "engine": "ForwardEnvironmentBackground.Intensity",
+      "difference": "背景の線形 HDR に乗算。",
+      "refs": [
+        "T:Engine.Rendering.ForwardEnvironmentBackground"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/scene-environment/README.md",
+      "example": "using Engine.Rendering;\nvar strength = (TextureCubeAsset cube) => new ForwardEnvironmentBackground(cube, Intensity: .8f);"
+    },
+    {
+      "category": "Environment and post",
+      "name": "backgroundRotation",
+      "engine": "ForwardEnvironmentBackground.WorldToEnvironmentYaw",
+      "difference": "縦軸の world-to-environment yaw をラジアン指定。",
+      "refs": [
+        "T:Engine.Rendering.ForwardEnvironmentBackground"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/scene-environment/README.md",
+      "example": "using Engine.Rendering;\nvar turn = (TextureCubeAsset cube) => new ForwardEnvironmentBackground(cube, WorldToEnvironmentYaw: .5f);"
+    },
+    {
+      "category": "Environment and post",
+      "name": "environmentIntensity",
+      "engine": "ForwardEnvironment.Intensity",
+      "difference": "全標準材質の IBL 強度。既存 Ambient は加算。",
+      "refs": [
+        "T:Engine.Rendering.ForwardEnvironment"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/scene-environment/README.md",
+      "example": "using Engine.Rendering;\nvar strength = (EnvironmentLighting light) => new ForwardEnvironment(light, Intensity: 1);"
+    },
+    {
+      "category": "Environment and post",
+      "name": "environmentRotation",
+      "engine": "ForwardEnvironment.WorldToEnvironmentYaw",
+      "difference": "縦軸の world-to-environment yaw をラジアン指定。",
+      "refs": [
+        "T:Engine.Rendering.ForwardEnvironment"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/scene-environment/README.md",
+      "example": "using Engine.Rendering;\nvar turn = (EnvironmentLighting light) => new ForwardEnvironment(light, WorldToEnvironmentYaw: .5f);"
+    },
+    {
+      "category": "Environment and post",
+      "name": "envMapIntensity",
+      "engine": "ForwardMaterial.EnvironmentIntensity",
+      "difference": "材質ごとに場面の環境光へ乗算。既定 1。",
+      "refs": [
+        "T:Engine.Rendering.ForwardMaterial"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/scene-environment/README.md",
+      "example": "using Engine.Rendering;\nvar half = (ForwardMaterial material) => material with { EnvironmentIntensity = .5f };"
+    },
+    {
+      "category": "Environment and post",
+      "name": "EXRLoader",
+      "engine": "無し",
+      "difference": "EXR は ENVIRONMENT_EXR_UNSUPPORTED で拒否。",
+      "refs": [],
+      "noEquivalent": true,
+      "examplePath": "examples/scene-environment/README.md",
+      "plannedGroup": "G1"
+    },
+    {
+      "category": "Environment and post",
+      "name": "material.envMap",
+      "engine": "無し",
+      "difference": "標準材質ごとの環境 cube は未提供。",
+      "refs": [],
+      "noEquivalent": true,
+      "examplePath": "examples/scene-environment/README.md",
+      "searchTerms": [
+        "envMap"
+      ],
+      "plannedGroup": "G1"
+    },
+    {
+      "category": "Environment and post",
+      "name": "RoomEnvironment",
+      "engine": "EnvironmentLighting.Cook",
+      "difference": "3D 部屋の既製レシピは無し。例で生成する studio 風 HDR と場面 IBL で制作できる。",
+      "refs": [
+        "T:Engine.Rendering.EnvironmentLighting"
+      ],
+      "noEquivalent": true,
+      "examplePath": "examples/scene-environment/README.md",
+      "example": "using Engine.Rendering;\nvar cook = (EnvironmentImage image, string cache) => EnvironmentLighting.Cook(image, cacheDirectory: cache);"
     },
     {
       "category": "Environment and post",
