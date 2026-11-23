@@ -153,3 +153,7 @@ AGENTS.md から原文の段落を移動。日付の新しい順（同日は元�
 2026-11-17：[大きな GLSL 第6回](../engine-glsl-large-progress.md#第6回rendershaderbuilder-の最終出力検査作業中)。RenderShaderBuilder の明示選択と G-buffer の範囲拒否を追加。既定互換・両 Runtime の主要 GPU 確認は成功、SDK 出力先の指示と既存検査が衝突し、正式回帰・統合・公開は未実施。
 
 2026-11-17：[UI 事前検査](../engine-ui-preflight-progress.md)。容量診断・残数 API と製品の通常起動 smoke を追加し、候補 SDK・B-4 コピー・主要回帰を確認。統合・公開と既存削除状態は専用報告を参照。
+
+# 2026-11-23: Three.js の知識からの SDK 探索 G0
+
+glTF・骨格、画像、LOD、線、粒子、環境光、文字などへの検索入口を追加。既定テンプレートの制約と、対応しない Three.js の書き方・公開 API で可能な代替を対応表へ記載した。作例と統合結果は[G0 の進捗](../engine-threejs-discoverability-progress.md)を参照。

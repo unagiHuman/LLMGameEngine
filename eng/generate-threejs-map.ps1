@@ -15,10 +15,15 @@ $lines.Add('| --- | --- | --- | --- |')
 $category = ''
 for ($i = 0; $i -lt $map.rows.Count; $i++) {
     $row = $map.rows[$i]
-    if (-not $row.name -or -not $row.engine -or -not $row.difference -or -not $row.example -or -not $row.refs.Count) { throw "Incomplete mapping row $i" }
+    if (-not $row.name -or -not $row.engine -or -not $row.difference) { throw "Incomplete mapping row $i" }
+    if ($row.engine -ceq '無し') {
+        if (-not $row.noEquivalent -or $row.plannedGroup -cnotmatch '^G[1-8]$') { throw "Incomplete unavailable mapping row $i" }
+    } elseif (-not $row.example -or -not $row.refs.Count) { throw "Incomplete mapping row $i" }
     if ($row.category -cne $category) { $category = $row.category; $lines.Add("| **$category** | | | |") }
     $number = $i + 1
-    $lines.Add(('| `{0}` | `{1}` | {2} | [C#](#example-{3}) |' -f $row.name, $row.engine, $row.difference, $number))
+    $difference = if ($row.plannedGroup) { "$($row.difference) 計画 $($row.plannedGroup)。" } else { $row.difference }
+    $label = if ($row.example) { 'C#' } else { '詳細' }
+    $lines.Add(('| `{0}` | `{1}` | {2} | [{3}](#example-{4}) |' -f $row.name, $row.engine, $difference, $label, $number))
 }
 $lines.Add('')
 for ($i = 0; $i -lt $map.rows.Count; $i++) {
@@ -27,10 +32,20 @@ for ($i = 0; $i -lt $map.rows.Count; $i++) {
     $lines.Add('')
     $lines.Add(('`{0}`' -f $row.name))
     $lines.Add('')
-    $lines.Add('```csharp')
-    foreach ($line in ($row.example -split "`n")) { $lines.Add($line.TrimEnd("`r")) }
-    $lines.Add('```')
-    $lines.Add('')
+    if ($row.engine -ceq '無し') {
+        $lines.Add("無し。$($row.difference) 計画 $($row.plannedGroup)。")
+        $lines.Add('')
+    }
+    if ($row.examplePath) {
+        $lines.Add("[ゲーム側の作例](../$($row.examplePath))")
+        $lines.Add('')
+    }
+    if ($row.example) {
+        $lines.Add('```csharp')
+        foreach ($line in ($row.example -split "`n")) { $lines.Add($line.TrimEnd("`r")) }
+        $lines.Add('```')
+        $lines.Add('')
+    }
 }
 $expected = ($lines -join "`n") + "`n"
 $path = Join-Path $docs 'threejs-map.md'

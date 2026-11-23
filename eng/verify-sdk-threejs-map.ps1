@@ -35,7 +35,21 @@ foreach($entry in $index.entries){
     }
 }
 foreach($row in $map.rows){foreach($id in $row.refs){if(-not $ids.Contains([string]$id)){throw "API index does not contain $id ($($row.name))."}}}
+foreach($row in $map.rows | Where-Object { $_.examplePath -or $_.plannedGroup }){
+    $path=([string]$row.examplePath -split '#',2)[0]
+    if($path -and -not (Test-Path -LiteralPath (Join-Path $sdk $path) -PathType Leaf)){
+        throw "Missing distributed example $path ($($row.name))."
+    }
+    foreach($term in @($row.name)+@($row.searchTerms | Where-Object { $_ })){
+        $result=& (Join-Path $sdk 'find-api.ps1') -ThreeJs $term -Limit 100 -Json | Out-String | ConvertFrom-Json
+        $matches=@($result.types | Where-Object { $_.type -ceq $row.name -and $_.engine -ceq $row.engine })
+        if($matches.Count -ne 1 -or ($row.plannedGroup -and $matches[0].plannedGroup -cne $row.plannedGroup)){
+            throw "Three.js query '$term' did not resolve $($row.name)."
+        }
+    }
+}
 foreach($row in $map.rows){
+    if($row.engine -ceq '無し'){continue} # Explicit unavailable rows have no engine entry to validate.
     $current=''
     foreach($part in ($row.engine -split '\s*/\s*')){
         if($part.Contains('.')){$current,$member=$part -split '\.',2;if(-not $types.Contains($current) -or -not $members.Contains($current+'.'+$member)){throw "Unindexed mapping entry $part ($($row.name))."}}
@@ -45,9 +59,9 @@ foreach($row in $map.rows){
 }
 . (Join-Path $sdk 'dotnet-host.ps1')
 $dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk
-function New-Game([string]$name){
+function New-Game([string]$name,[string]$template='scene-window'){
     $game=Join-Path $out $name
-    & pwsh -NoProfile -File (Join-Path $sdk 'new-game.ps1') -Template scene-window -Name $name -OutputDirectory $game *> (Join-Path $out "$name-generate.log")
+    & pwsh -NoProfile -File (Join-Path $sdk 'new-game.ps1') -Template $template -Name $name -OutputDirectory $game *> (Join-Path $out "$name-generate.log")
     if($LASTEXITCODE){throw "Generate failed: $name"}
     return $game
 }
@@ -61,14 +75,16 @@ function Build-Game([string]$name,[string]$game){
 $game=New-Game 'MapExamples'
 $usings=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 $methods=[Collections.Generic.List[string]]::new()
+$calls=[Collections.Generic.List[string]]::new()
 for($i=0;$i -lt $map.rows.Count;$i++){
+    if(-not $map.rows[$i].example){continue}
     $body=[Collections.Generic.List[string]]::new()
     foreach($line in ($map.rows[$i].example -split "`n")){
         if($line -match '^using [A-Za-z0-9_.]+;$'){[void]$usings.Add($line)}else{$body.Add($line)}
     }
     $methods.Add("    static void Example$($i+1)() {`n"+($body -join "`n")+"`n    }")
+    $calls.Add("        try { Example$($i+1)(); } catch (System.Exception e) { throw new System.Exception(`"Mapping example $($i+1) failed`", e); }")
 }
-$calls=for($i=0;$i -lt $map.rows.Count;$i++){"        try { Example$($i+1)(); } catch (System.Exception e) { throw new System.Exception(`"Mapping example $($i+1) failed`", e); }"}
 $program=(($usings | Sort-Object) -join "`n")+"`nstatic class MapExamples {`n    static void Main() {`n"+($calls -join "`n")+"`n    }`n"+($methods -join "`n")+"`n}`n"
 [IO.File]::WriteAllText((Join-Path $game 'Program.cs'),$program,[Text.UTF8Encoding]::new($false))
 $examplesProduct=Build-Game 'MapExamples' $game
@@ -87,6 +103,19 @@ foreach($kind in @('Material','Shadow','Post')){
     & $dotnet (Join-Path $product "Map$kind.dll") $arg $capture *> (Join-Path $out "$kind-run.log")
     if($LASTEXITCODE){throw "GPU example failed: $kind; see $kind-run.log"}
 }
-[ordered]@{rows=$map.rows.Count;withoutEquivalent=@($map.rows | Where-Object noEquivalent).Count;apiReferences='passed';generatedMarkdown='passed';coreClrBuild='passed';gpuExamples=@('Material','Shadow','Post')} |
+$discoverability=Join-Path $sdk 'examples/threejs-discoverability'
+$game=New-Game 'ThreeJsExamples' 'game-skeleton'
+$sources=Get-ChildItem -LiteralPath $discoverability -Filter '*.cs' -File | ForEach-Object FullName
+Copy-Item -LiteralPath $sources -Destination $game -Force
+$product=Build-Game 'ThreeJsExamples' $game
+$g0Cases=@('gltf','animation','texture','lod','normals','line','cutout','text','environment','probe','particles','ao','bloom','resolution')
+foreach($case in $g0Cases){
+    $capture=Join-Path $out "g0-$case"
+    & $dotnet (Join-Path $product 'ThreeJsExamples.dll') $sdk $capture $case *> (Join-Path $out "g0-$case.log")
+    if($LASTEXITCODE -or -not (Test-Path -LiteralPath (Join-Path $capture "$case.ppm") -PathType Leaf)){
+        throw "GPU example failed: $case; see g0-$case.log"
+    }
+}
+[ordered]@{rows=$map.rows.Count;withoutEquivalent=@($map.rows | Where-Object noEquivalent).Count;apiReferences='passed';generatedMarkdown='passed';coreClrBuild='passed';gpuExamples=@('Material','Shadow','Post');discoverabilityGpuExamples=$g0Cases} |
     ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $out 'results.json') -Encoding utf8
-Write-Output "PASS: $($map.rows.Count) snippets, API references and three GPU captures."
+Write-Output "PASS: $($methods.Count) snippets, $($map.rows.Count) mappings and $(3 + $g0Cases.Count) GPU examples."
