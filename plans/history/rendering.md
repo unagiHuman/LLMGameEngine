@@ -279,3 +279,5 @@ Catalog の visual layer と発見文書を追加。公開沿岸作例の Native
 2026-11-18：[GLSL 半透明材質の段 c](../engine-glsl-translucent-c-progress.md)。両ランタイムの公式 GPU 回帰、合成と場面読み取り、既存生成物・画像、B-2／B-4 と候補 SDK を確認。統合・公開と製品画像は共通 root の専用報告を参照。
 
 2026-11-23：[Three.js G1 環境光](../engine-threejs-environment-progress.md)。RGBE/RLE と equirect、明示予算の GGX 前処理、標準 Forward 環境光、cube 背景を接続。実 GPU の比較結果・統合と公開は共通 root の専用報告を参照。
+
+2026-11-23：[Three.js G1 GLSL 環境反射](../engine-threejs-environment-progress.md#glsl)。材質 fragment の samplerCube・暗黙／明示 LOD と既存の環境宣言のバインドを追加。GPU 検証・公開は独立報告を参照。

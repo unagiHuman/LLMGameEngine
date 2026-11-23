@@ -28,7 +28,7 @@ public sealed partial class ShaderGlslCompiler
     private readonly Dictionary<string,Bound> sceneBindings = new(StringComparer.Ordinal);
     private readonly Dictionary<string,Bound> postViewBindings = new(StringComparer.Ordinal);
     private readonly List<ShaderDiagnostic> diagnostics = [];
-    private sealed record Bound(string Type, Func<ShaderValue>? Value, Func<ShaderSampled2D>? Resource = null, bool Scene = false, bool PostViewDepth = false);
+    private sealed record Bound(string Type, Func<ShaderValue>? Value, Func<ShaderSampled2D>? Resource = null, bool Scene = false, bool PostViewDepth = false, Func<ShaderSampledCube>? Cube = null);
     /// <summary>Informational diagnostics for choices such as loop lowering and texture LOD.</summary>
     public ShaderDiagnostic[] Diagnostics => diagnostics.ToArray();
     /// <summary>Cost of the most recent compile attempt, including partial work on failure.</summary>
@@ -48,6 +48,22 @@ public sealed partial class ShaderGlslCompiler
         if(value is null||!ReferenceEquals(value.Owner,graph))throw ShaderErrors.Fail("SHADER_RESOURCE_OWNER","Resource belongs to another graph.");
         if(!bindings.TryAdd(name,new("sampler2D",null,()=>value)))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","Duplicate GLSL binding.",actual:name);
     }
+    /// <summary>Connect an owned linear Cube to a fragment samplerCube symbol.</summary>
+    public void BindCube(string name, ShaderSampledCube value)
+    {
+        if (value is null || !ReferenceEquals(value.Owner, graph))
+            throw ShaderErrors.Fail("SHADER_RESOURCE_OWNER", "Resource belongs to another graph.");
+        BindCubeDeferred(name, () => value);
+    }
+
+    internal void BindCubeDeferred(string name, Func<ShaderSampledCube> value)
+    {
+        if (!ShaderTypes.Identifier(name))
+            throw ShaderErrors.Fail("SHADER_IDENTIFIER", "GLSL binding requires an identifier.", actual: name);
+        if (!bindings.TryAdd(name, new("samplerCube", null, Cube: value)))
+            throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "Duplicate GLSL binding.", actual: name);
+    }
+
     internal void BindDeferred<T>(string name,Func<ShaderExpr<T>> value,bool scene=false) where T:struct
     {
         string type=ShaderTypes.Type<T>() switch {ShaderValueType.Float=>"float",ShaderValueType.Float2=>"vec2",ShaderValueType.Float3=>"vec3",ShaderValueType.Float4=>"vec4",ShaderValueType.Bool=>"bool",_=>throw ShaderErrors.Fail("SHADER_TYPE_UNSUPPORTED","Unsupported binding type.")};
@@ -104,7 +120,9 @@ public sealed partial class ShaderGlslCompiler
     {
         diagnostics.Clear();LastCost=new(0,[],[]);int start=graph.NodeCount;
         ValidateDisplacementBound(displacementBound,new(module,1,1));
-        var unit=PrepareVertex(ShaderGlslSyntax.Parse(source,module,true));
+        var parsed = ShaderGlslSyntax.Parse(source, module, true);
+        ValidateCubeDeclarations(parsed, materialFragment: false);
+        var unit=PrepareVertex(parsed);
         var lower=new Lower(graph,bindings,unit,diagnostics,false,ForceUnrollForTest);
         try{return lower.RunVertex(module) with{DisplacementBound=displacementBound};}
         finally{LastCost=lower.Cost(graph.NodeCount-start);}
@@ -132,6 +150,7 @@ public sealed partial class ShaderGlslCompiler
     {
         diagnostics.Clear(); LastCost=new(0,[],[]); int start=graph.NodeCount;
         var unit=ShaderGlslSyntax.Parse(source,module,linkedMaterial:vertex is not null);
+        ValidateCubeDeclarations(unit, materialFragment: !post && !pass);
         if(post&&unit.Declarations.FirstOrDefault(d=>d.Identifier.Text==MaterialSceneSampling.Color) is {} scene)
             throw ShaderErrors.Fail("SHADER_GLSL_POST_SCENE_INPUT", "Use iChannel0 for scene color in CompilePost.",
                 source:scene.Identifier.Span,actual:scene.Identifier.Text);
@@ -185,6 +204,19 @@ public sealed partial class ShaderGlslCompiler
         }
         finally { LastCost=lower.Cost(graph.NodeCount-start); }
     }
+    private static void ValidateCubeDeclarations(Unit unit, bool materialFragment)
+    {
+        foreach (var declaration in unit.Declarations.Where(d => d.Type.Text == "samplerCube"))
+        {
+            if (!materialFragment)
+                throw ShaderErrors.Fail("SHADER_GLSL_CUBE_STAGE", "samplerCube is supported in material fragments only.",
+                    source: declaration.Type.Span, actual: declaration.Identifier.Text);
+            if (declaration.Qualifier.Text != "uniform")
+                throw ShaderErrors.Fail("SHADER_GLSL_CUBE_UNIFORM", "Declare samplerCube as a bound uniform.",
+                    source: declaration.Type.Span, actual: declaration.Identifier.Text);
+        }
+    }
+
     private static string Describe(ShaderGlslCost cost,int count,bool unrolledOnly=false,string inlined="")
     {
         string functions="Functions (body counted once, each graph call counted once): "+string.Join("; ",cost.Functions.OrderByDescending(x=>x.Nodes).Take(count).Select(x=>$"{x.Name} line {x.Line}: {x.Nodes} nodes/{x.Calls} calls"))+".";
@@ -248,7 +280,7 @@ public sealed partial class ShaderGlslCompiler
             var f=functionCosts.Values.OrderByDescending(x=>x.Nodes).FirstOrDefault(); var l=loopCosts.OrderByDescending(x=>x.Nodes).FirstOrDefault();
             return f.Nodes>=l.Nodes?f.Source:l.Source;
         }
-        private sealed record Data(string Type,ShaderGlslArithmetic.Value Number,Data[]? Columns=null,ShaderSampled2D? Resource=null);
+        private sealed record Data(string Type,ShaderGlslArithmetic.Value Number,Data[]? Columns=null,ShaderSampled2D? Resource=null,ShaderSampledCube? Cube=null);
         private sealed class Slot
         {
             internal readonly string Type;internal readonly bool Mutable;private Data? value;private Func<Data>? factory;
@@ -292,6 +324,7 @@ public sealed partial class ShaderGlslCompiler
                         if (b.PostViewDepth) postViewDepth = resource;
                         return new Data(b.Type, default, Resource: resource);
                     }
+                    if (b.Cube is not null) return new Data(b.Type, default, Cube: b.Cube());
                     var value = b.Value!();
                     return new Data(b.Type, new(value, graph.Node(value.NodeId).Type));
                 }, false));
@@ -355,7 +388,7 @@ public sealed partial class ShaderGlslCompiler
             if(yes.Type!=no.Type)throw TypeError(at,"Assignment types differ.",yes.Type+"/"+no.Type);
             if(mask.Constant is {} c)return c?yes:no;
             if(yes.Columns is not null&&no.Columns is not null)return new(yes.Type,default,yes.Columns.Zip(no.Columns,(a,b)=>Choose(mask,a,b,at)).ToArray());
-            if(yes.Resource is not null||no.Resource is not null)throw TypeError(at,"Sampler selection is unsupported.");
+            if(yes.Resource is not null||no.Resource is not null||yes.Cube is not null||no.Cube is not null)throw TypeError(at,"Sampler selection is unsupported.");
             if(yes.Type=="int") {if(yes.Number.Integer is {} a && no.Number.Integer==a)return yes;throw TypeError(at,"A varying integer value is unsupported; use float outside loop bounds.");}
             return new(yes.Type,math.Select(ShaderGlslArithmetic.From(mask.Expression),yes.Number,no.Number,at));
         }
@@ -822,7 +855,7 @@ public sealed partial class ShaderGlslCompiler
         }
         private ShaderGlslArithmetic.Value Numeric(Data value,ShaderSourceSpan at)
         {
-            if(value.Columns is not null||value.Resource is not null)throw TypeError(at,"A numeric value is required.",value.Type);
+            if(value.Columns is not null||value.Resource is not null||value.Cube is not null)throw TypeError(at,"A numeric value is required.",value.Type);
             var n=value.Number;if(n.Integer is not null)return n;
             var node=graph.Node(n.Node.NodeId);if(node.Semantic==ShaderSemantic.None)return n;
             // The fixed typed identity is an explicit semantic boundary for GLSL's unlabelled numerical values;
@@ -866,6 +899,30 @@ public sealed partial class ShaderGlslCompiler
             }
             return new("vec"+width,math.Vector(elements,width,at));
         }
+        private Data SampleCube(Call call, string operation, ShaderSourceSpan at)
+        {
+            if (!materialFragment)
+                throw Error("SHADER_GLSL_CUBE_STAGE", at, "samplerCube is supported in material fragments only.", operation);
+            if (operation is not ("texture" or "textureLod"))
+                throw Error("SHADER_GLSL_CUBE_OPERATION", at, "Use texture(samplerCube, vec3) or textureLod(samplerCube, vec3, float).", operation);
+            bool explicitLod = operation == "textureLod";
+            if (call.Arguments.Length != (explicitLod ? 3 : 2))
+                throw TypeError(at, "Cube sampling argument count differs.", operation);
+            var cube = Evaluate(call.Arguments[0]).Cube
+                ?? throw TypeError(at, "Cube sampling requires a bound samplerCube.");
+            var numeric = Numeric(Evaluate(call.Arguments[1]), at);
+            var direction = math.As<ShaderFloat3>(numeric, at);
+            if (graph.Node(direction.NodeId).Semantic is not (ShaderSemantic.WorldDirection or ShaderSemantic.WorldNormal))
+            {
+                var components = math.Vector(Enumerable.Range(0, 3).Select(i => math.Component(numeric, i, at)), 3, at);
+                direction = graph.Add(math.As<ShaderFloat3>(components, at), graph.Constant(Vector3.Zero, ShaderSemantic.WorldDirection, at), at);
+            }
+            var sample = explicitLod
+                ? graph.SampleCube(cube, direction, math.As<ShaderFloat>(Numeric(Evaluate(call.Arguments[2]), at), at), at)
+                : graph.SampleCubeImplicit(cube, direction, at);
+            return new("vec4", ShaderGlslArithmetic.From(sample));
+        }
+
         private ShaderSampled2D? Sampler(Call call)
         {
             var argument=call.Arguments[0];
@@ -971,6 +1028,10 @@ public sealed partial class ShaderGlslCompiler
                         math.Call("abs", [Derivative(value, false, at)], at), at)
                     : Derivative(value, name == "dFdx", at) };
             }
+            if ((name.StartsWith("texture", StringComparison.Ordinal) || name == "texelFetch")
+                && call.Arguments.FirstOrDefault() is Name sampler
+                && bindings.TryGetValue(sampler.Value.Text, out var cubeBinding) && cubeBinding.Cube is not null)
+                return SampleCube(call, name, at);
             if (name == "textureGrad")
             {
                 RequireMaterialDerivative(at, name);

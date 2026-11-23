@@ -78,6 +78,8 @@ public static partial class MaterialShaderAuthoring
             {
                 s.AppendLine($"[[vk::binding({TextureBinding(program,i)},2)]] TextureCube<float4> {texture};");
                 s.AppendLine($"float4 _engineSample_{name}(float3 direction,float lod){{float lengthSquared=dot(direction,direction);if(!_engineSurfaceFinite(direction)||!_engineSurfaceFinite(lengthSquared)||lengthSquared<1e-12||!_engineSurfaceFinite(lod)||lod<0||lod>{meta}.x-1){{_engineSurfaceInvalid=true;return float4(0);}}float4 value={texture}.SampleLevel(_engineMaterialCubeSampler,direction,lod);if(!_engineSurfaceFinite(value))_engineSurfaceInvalid=true;return value;}}");
+                if (program.NodeData.ToArray().Any(node => node.Operation == ShaderOperation.SampleCube && node.Name == name && node.Values is [1f]))
+                    s.AppendLine($"float4 _engineSampleCubeImplicit_{name}(float3 direction){{float len=dot(direction,direction);bool valid=_engineSurfaceFinite(direction)&&_engineSurfaceFinite(len)&&len>=1e-12;float4 value={texture}.Sample(_engineMaterialCubeSampler,valid?direction:float3(0,0,1));if(!valid||!_engineSurfaceFinite(value))_engineSurfaceInvalid=true;return valid?value:float4(0);}}");
                 continue;
             }
             s.AppendLine($"[[vk::binding({TextureBinding(program,i)},2)]] Texture2D<float4> {texture};");

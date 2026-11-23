@@ -183,6 +183,13 @@ public static class ShaderCompiler
                 map.Add(new(lines.Count, lines.Count, sample?.Id, sample?.Source ?? new("<sampled-resource>", Symbol: resource.Name)));
                 if(program.NodeData.ToArray().Any(n=>n.Operation==ShaderOperation.BufferExtent&&n.Name==resource.Name))
                     lines.Add($"float2 _engineBufferExtent_{resource.Name}({(resource.NumericTexture.IsExtended ? "float lod" : "")});");
+                var implicitCube = program.NodeData.ToArray().FirstOrDefault(node => node.Operation == ShaderOperation.SampleCube
+                    && node.Name == resource.Name && node.Values is [1f]);
+                if (implicitCube is not null)
+                {
+                    lines.Add($"float4 _engineSampleCubeImplicit_{resource.Name}(float3 direction);");
+                    map.Add(new(lines.Count, lines.Count, implicitCube.Id, implicitCube.Source));
+                }
                 var texel=program.NodeData.ToArray().FirstOrDefault(node=>node.Operation==ShaderOperation.SampleBufferTexel&&node.Name==resource.Name);
                 if(texel is not null)
                 {lines.Add($"float4 _engineLoadBufferTexel_{resource.Name}(float2 texel{(resource.NumericTexture.IsExtended ? ", float lod" : "")});");map.Add(new(lines.Count,lines.Count,texel.Id,texel.Source));}
@@ -547,6 +554,7 @@ public static class ShaderCompiler
             ShaderOperation.DirectLighting => "_engineDirectLighting("+string.Join(",",node.Arguments.Select(id=>"_engineN"+id.ToString(CultureInfo.InvariantCulture)))+")",
             ShaderOperation.DirectLightingShadowed=>"_engineDirectLightingShadowed_"+node.Name+"("+string.Join(",",node.Arguments.Select(id=>"_engineN"+id.ToString(CultureInfo.InvariantCulture)))+")",
             ShaderOperation.ShadowVisibility=>"_engineShadowVisibility_"+node.Name+"("+string.Join(",",node.Arguments.Select(id=>"_engineN"+id.ToString(CultureInfo.InvariantCulture)))+")",
+            ShaderOperation.SampleCube when node.Values.Length != 0 => $"_engineSampleCubeImplicit_{node.Name}({A(0)})",
             ShaderOperation.SampleCube => $"_engineSample_{node.Name}({A(0)}, {A(1)})",
             ShaderOperation.PreviousViewProjectedUv => $"_enginePreviousViewProject({A(0)}).xy",
             ShaderOperation.PreviousViewProjectedDepth => $"_enginePreviousViewProject({A(0)}).z",
@@ -620,6 +628,9 @@ internal static class ShaderValidation
         var previous = new List<ShaderNode>(); int parameters = 0;
         foreach (ShaderNode node in program.NodeData)
         {
+            if (node.Operation == ShaderOperation.SampleCube && node.Values is [1f]
+                && (program.Stage != ShaderStage.Fragment || program.SurfaceOutputs is null))
+                throw ShaderErrors.Fail("SHADER_GLSL_CUBE_STAGE", "Implicit cube sampling requires a material fragment.", node);
             if (node.Operation is ShaderOperation.FragmentDerivativeX or ShaderOperation.FragmentDerivativeY or ShaderOperation.TextureFootprintLod
                 && (program.Stage != ShaderStage.Fragment || program.SurfaceOutputs is null))
                 throw ShaderErrors.Fail("SHADER_FRAGMENT_DERIVATIVE_STAGE", "Screen-space derivatives require a rasterized material fragment.", node);
@@ -877,8 +888,12 @@ internal static class ShaderValidation
                 if(node.Arguments.Length==2)Require(RenderShadowSampling.IsInterpolated(resources![node.Name!].Kind)&&A(1).Type==ShaderValueType.Float3&&A(1).Semantic==ShaderSemantic.WorldNormal,"SHADER_SHADOW_RECEIVER_NORMAL");
                 Require(A(0).Type==ShaderValueType.Float3&&A(0).Semantic==ShaderSemantic.WorldPosition,"SHADER_SHADOW_POSITION");break;
             case ShaderOperation.SampleCube:
-                Count(2);Require(node.Name is not null&&resources is not null&&resources.TryGetValue(node.Name,out var cube)&&cube.Kind=="textureCube"&&node.Type==ShaderValueType.Float4&&node.Semantic==ShaderSemantic.LinearColor);
-                Require(A(0).Type==ShaderValueType.Float3&&A(0).Semantic is ShaderSemantic.WorldDirection or ShaderSemantic.WorldNormal&&A(1).Type==ShaderValueType.Float&&A(1).Semantic==ShaderSemantic.None);break;
+                bool implicitCube = node.Values is [1f];
+                if (implicitCube) Require(node.Arguments.Length == 1);
+                else Count(2);
+                Require(node.Name is not null&&resources is not null&&resources.TryGetValue(node.Name,out var cube)&&cube.Kind=="textureCube"&&node.Type==ShaderValueType.Float4&&node.Semantic==ShaderSemantic.LinearColor);
+                Require(A(0).Type==ShaderValueType.Float3&&A(0).Semantic is ShaderSemantic.WorldDirection or ShaderSemantic.WorldNormal
+                    &&(implicitCube||(A(1).Type==ShaderValueType.Float&&A(1).Semantic==ShaderSemantic.None)));break;
             case ShaderOperation.ViewWorldPosition: case ShaderOperation.ViewDepth: case ShaderOperation.ViewDistance: case ShaderOperation.ViewValid:
                 Count(2);Require(A(0).Type==ShaderValueType.Float2&&A(0).Semantic==ShaderSemantic.None&&A(1).Type==ShaderValueType.Float&&A(1).Semantic==ShaderSemantic.None);
                 Require(node.Type==(node.Operation==ShaderOperation.ViewWorldPosition?ShaderValueType.Float3:node.Operation==ShaderOperation.ViewValid?ShaderValueType.Bool:ShaderValueType.Float)&&node.Semantic==(node.Operation==ShaderOperation.ViewWorldPosition?ShaderSemantic.WorldPosition:ShaderSemantic.None));break;

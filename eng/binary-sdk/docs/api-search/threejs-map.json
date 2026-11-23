@@ -768,7 +768,7 @@
       "category": "Environment and post",
       "name": "scene.environment / PMREMGenerator / CubeTexture",
       "engine": "RenderSceneFrame.WithEnvironment / EnvironmentLighting.Cook / TextureCubeAsset",
-      "difference": "Windows HDR Forward の標準材質に diffuse と GGX specular を適用。旧 Bake は従来どおり。256 面は明示 DeviceBudget。",
+      "difference": "Windows HDR Forward の標準材質に diffuse と GGX specular を適用。旧 Bake は従来どおり。256 面は明示 DeviceBudget。GLSL からは RenderShaderBuilder.GlslMaterial 経由で読む。",
       "refs": [
         "T:Engine.Rendering.ForwardEnvironment",
         "T:Engine.Rendering.EnvironmentLighting",
@@ -934,6 +934,56 @@
       "noEquivalent": true,
       "examplePath": "examples/scene-environment/README.md",
       "example": "using Engine.Rendering;\nvar cook = (EnvironmentImage image, string cache) => EnvironmentLighting.Cook(image, cacheDirectory: cache);"
+    },
+    {
+      "category": "Environment and post",
+      "name": "samplerCube",
+      "engine": "ShaderGlslCompiler.BindCube / RenderShaderBuilder.Cube",
+      "difference": "Windows Forward 材質の fragment で線形 HDR cube を読む。texture は暗黙 LOD。vertex、textureProj、textureGrad は診断で拒否。",
+      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nnew ShaderGlslCompiler(graph).BindCube(\"envMap\", graph.TextureCube(\"envMap\"));",
+      "refs": [
+        "T:Engine.Rendering.ShaderGlslCompiler",
+        "T:Engine.Rendering.Vulkan.RenderShaderBuilder",
+        "T:Engine.Rendering.TextureCubeAsset"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/glsl-environment/README.md",
+      "searchTerms": [
+        "samplerCube"
+      ]
+    },
+    {
+      "category": "Environment and post",
+      "name": "textureLod (samplerCube)",
+      "engine": "ShaderGlslCompiler.CompileMaterial / BindCube",
+      "difference": "方向 vec3 と明示 float LOD で cube を読む。GLSL 材質は発光出力。作例は Fresnel で混合する。",
+      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar glsl = new ShaderGlslCompiler(graph);\nglsl.BindCube(\"envMap\", graph.TextureCube(\"envMap\"));\nvar rgba = glsl.CompileMaterial(\"uniform samplerCube envMap; void main(){gl_FragColor=textureLod(envMap,vec3(1.0,0.0,0.0),0.0);}\");",
+      "refs": [
+        "T:Engine.Rendering.ShaderGlslCompiler"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/glsl-environment/README.md",
+      "searchTerms": [
+        "textureLod",
+        "textureLod(samplerCube)"
+      ]
+    },
+    {
+      "category": "Environment and post",
+      "name": "CubeTexture (scene environment in GLSL)",
+      "engine": "RenderShaderBuilder.GlslMaterial",
+      "difference": "場面に指定した ForwardEnvironment を渡し、鏡面・拡散の cube、鏡面 mip 数、強度、yaw を固定名で読む。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar bind = (RenderShaderBuilder shader, ForwardEnvironment env) => shader.GlslMaterial(shader.Graph.Constant(0f), env);",
+      "refs": [
+        "T:Engine.Rendering.Vulkan.RenderShaderBuilder",
+        "T:Engine.Rendering.TextureCubeAsset"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/glsl-environment/README.md",
+      "searchTerms": [
+        "CubeTexture",
+        "scene.environment"
+      ]
     },
     {
       "category": "Environment and post",
@@ -1218,7 +1268,7 @@
       "category": "Unavailable: draw state",
       "name": "alphaTest / discard",
       "engine": "無し",
-      "difference": "手書き GLSL の discard や標準材質の alphaTest 切替は無し。C# の RenderShaderBuilder.BuildMaskedSurface は閾値 0.5 の binary coverage を描ける。作例は影を投げない quad。",
+      "difference": "手書き GLSL の discard は無し。場面環境光を使う標準 Forward 材質では ForwardMaterial.AlphaCutoff を指定できる。C# の RenderShaderBuilder.BuildMaskedSurface も閾値 0.5 の coverage を使える。",
       "example": "",
       "refs": [
         "T:Engine.Rendering.Vulkan.RenderShaderBuilder",
