@@ -1,3 +1,5 @@
+2026-11-23：[GLSL ノイズ集の GPU 性能](plans/engine-glsl-notile-perf-progress.md)。SDK ノイズ関数の Vulkan ドライバー側インライン化を許可し、B-9 の textureNoTile の forward-pass を約 23 ms 短縮。検証と公開は専用報告を参照。
+
 2026-11-23：[GLSL ノイズ集と材質の明示微分](plans/engine-glsl-noise-library-progress.md)。材質フラグメントの画面微分と、固定 GLSL ノイズ集を追加。互換性・画質・統合と公開は専用報告を参照。
 
 2026-11-22：[GLSL の RGBA16F と mip](plans/engine-glsl-half-mip-progress.md)。数値テクスチャの明示 LOD と材質フラグメントの暗黙 LOD を追加。検証・統合・公開は専用報告を参照。

@@ -104,7 +104,7 @@ public sealed partial class ShaderDevelopmentCooker
             };
             string sourceHash = PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source));
             string generatedAbi = generated.Manifest!.BindingAbi;
-            return new(request, "post", Key(program.IrSha256, sourceHash, generatedAbi, ""), sourceHash, generatedAbi) { ScalarBuffers = scalar };
+            return new(request, "post", Key(program.IrSha256, sourceHash, generatedAbi, "", program.UsesGlslNoiseLibrary), sourceHash, generatedAbi) { ScalarBuffers = scalar };
         });
     }
 
@@ -123,7 +123,8 @@ public sealed partial class ShaderDevelopmentCooker
             string source = IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.CastsMaskedShadow(fragment)?MaterialShaderAuthoring.WrapMaskedShadow(raw,fragment):raw);
             string hash = PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source));
             return new(request, "material", Key(fragment.IrSha256, hash, abi,
-                vertex.IrSha256 + (screenData ? "\nscreen-data-v1" : "")), hash, abi);
+                vertex.IrSha256 + (screenData ? "\nscreen-data-v1" : ""),
+                fragment.UsesGlslNoiseLibrary || vertex.UsesGlslNoiseLibrary), hash, abi);
         });
     }
 
@@ -139,7 +140,8 @@ public sealed partial class ShaderDevelopmentCooker
             string source = RenderGrassPopulationShader.SourceIdentity(MaterialShaderAuthoring.WrapGBuffer(fragment, vertex, fixedSource, layout),fragment);
             string hash = PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source));
             return new(request, "gbuffer", Key(fragment.IrSha256, hash, abi,
-                vertex.IrSha256 + "\ngbuffer-v1\n" + layout.ContentSha256), hash, abi);
+                vertex.IrSha256 + "\ngbuffer-v1\n" + layout.ContentSha256,
+                fragment.UsesGlslNoiseLibrary || vertex.UsesGlslNoiseLibrary), hash, abi);
         });
     }
 
@@ -159,7 +161,7 @@ public sealed partial class ShaderDevelopmentCooker
             string source = GBufferLightingShaderAuthoring.Wrap(program, declaredLayout, generated);
             string hash = PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source));
             return new(request, "gbuffer-lighting", Key(program.IrSha256, hash, abi,
-                "gbuffer-lighting-v1\n" + declaredLayout.ContentSha256), hash, abi);
+                "gbuffer-lighting-v1\n" + declaredLayout.ContentSha256, program.UsesGlslNoiseLibrary), hash, abi);
         });
     }
 }
