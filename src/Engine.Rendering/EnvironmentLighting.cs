@@ -12,12 +12,16 @@ public sealed partial class EnvironmentLighting
     public string SourceContentSha256 {get;}
     public int Samples {get;}
     public string ContentSha256 {get;}
+    internal bool UsesPerceptualSpecularLod { get; }
     private EnvironmentLighting(TextureCubeAsset source,TextureCubeAsset diffuse,TextureCubeAsset specular,int samples)
         :this(diffuse,specular,source.ContentSha256,samples){}
-    private EnvironmentLighting(TextureCubeAsset diffuse,TextureCubeAsset specular,string sourceContentSha256,int samples)
+    private EnvironmentLighting(TextureCubeAsset diffuse,TextureCubeAsset specular,string sourceContentSha256,int samples,
+        bool usesPerceptualSpecularLod = false)
     {
         DiffuseCube=diffuse;SpecularCube=specular;SourceContentSha256=sourceContentSha256;Samples=samples;
-        ContentSha256=ShaderTypes.Hash("environment-bake-v1\n"+sourceContentSha256+"\n"+diffuse.ContentSha256+"\n"+specular.ContentSha256+"\n"+samples.ToString(CultureInfo.InvariantCulture));
+        UsesPerceptualSpecularLod = usesPerceptualSpecularLod;
+        string version = usesPerceptualSpecularLod ? FilteredVersion : "environment-bake-v1";
+        ContentSha256=ShaderTypes.Hash(version+"\n"+sourceContentSha256+"\n"+diffuse.ContentSha256+"\n"+specular.ContentSha256+"\n"+samples.ToString(CultureInfo.InvariantCulture));
     }
     /// <summary>Restore owned baked Cubes without convolution. The source hash is a creation receipt; it does not prove a current source or the original integral.</summary>
     public static EnvironmentLighting FromBaked(TextureCubeAsset diffuse,TextureCubeAsset specular,string sourceContentSha256,int samples)
@@ -81,7 +85,7 @@ public sealed partial class EnvironmentLighting
         return faces;
     }
     private static float Finite(double value){float result=(float)value;if(!float.IsFinite(result)||result<0)throw new RenderContractException("ENVIRONMENT_BAKE_VALUE");return result;}
-    private static float RadicalInverse(uint bits)
+    internal static float RadicalInverse(uint bits)
     {
         bits=(bits<<16)|(bits>>16);bits=((bits&0x55555555)<<1)|((bits&0xAAAAAAAA)>>1);
         bits=((bits&0x33333333)<<2)|((bits&0xCCCCCCCC)>>2);bits=((bits&0x0F0F0F0F)<<4)|((bits&0xF0F0F0F0)>>4);

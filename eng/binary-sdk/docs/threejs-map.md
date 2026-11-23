@@ -71,7 +71,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Points / PointsMaterial` | `GpuParticleEffectAuthoring.Build / GpuBillboardParticleAuthoring` | GPU 生成のカメラ向き四角形。effect は emitter 1–3、合計容量 128 まで。任意 point 配列の GL_POINTS 描画とは異なる。 | [C#](#example-50) |
 | `Line / LineBasicMaterial (ribbon)` | `RenderLineDefinition.CreateMesh / Material` | CPU が世界幅の indexed ribbon を作る。View alignment は camera を明示して再生成する。色勾配・端・角を選べる。 | [C#](#example-51) |
 | **Environment and post** | | | |
-| `scene.environment / PMREMGenerator / CubeTexture` | `RenderSceneFrame.WithEnvironment / EnvironmentLighting.Cook / TextureCubeAsset` | Windows HDR Forward の標準材質に diffuse と GGX specular を適用。旧 Bake は従来どおり。256 面は明示 DeviceBudget。GLSL からは RenderShaderBuilder.GlslMaterial 経由で読む。 | [C#](#example-52) |
+| `scene.environment / PMREMGenerator / CubeTexture` | `RenderSceneFrame.WithEnvironment / EnvironmentLighting.Cook / TextureCubeAsset / MaterialEnvironment.Radiance` | Windows HDR Forward の標準材質と明示の C# 材質 graph で、GGX の多重散乱と粗さに応じた mip を使う。graph は EnvironmentCookResult を先頭に渡す Radiance overload で選ぶ。256 面には明示 DeviceBudget が必要。 | [C#](#example-52) |
 | `RGBELoader / HDRLoader` | `EnvironmentImageCooker.Load` | Radiance RGBE/RLE を線形 RGB に読む。PNG/JPEG は sRGB を線形へ変換。 | [C#](#example-53) |
 | `EquirectangularReflectionMapping` | `EnvironmentImage.ToCube` | 北極から南極へ並ぶ 2:1 の線形画像を Vulkan 向きの cube へ変換。 | [C#](#example-54) |
 | `scene.background (image / cube)` | `ForwardEnvironmentBackground / RenderSceneFrame.WithEnvironment` | equirect を cube に変換し、HDR Forward の最遠深度の画素に描く。大気背景との併用は拒否。 | [C#](#example-55) |
@@ -731,7 +731,9 @@ var mesh = line.CreateMesh("line", ForwardCamera.Game);
 
 ```csharp
 using Engine.Rendering;
+using Engine.Rendering.Vulkan;
 var make = (RenderSceneFrame frame, EnvironmentLighting env) => frame.WithEnvironment(new(env));
+var radiance = (RenderShaderBuilder shader, EnvironmentCookResult cooked) => MaterialEnvironment.Radiance(cooked, shader, shader.MaterialSurface());
 ```
 
 ## Example 53

@@ -10,7 +10,7 @@ using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 
 if (args.Length is < 2 or > 3)
-    throw new ArgumentException("Usage: <SDK folder> <new output folder> [capture|perf]");
+    throw new ArgumentException("Usage: <SDK folder> <new output folder> [capture|perf|furnace]");
 string sdk = Path.GetFullPath(args[0]);
 string output = Path.GetFullPath(args[1]);
 GameFormat.NewDirectory(output);
@@ -43,6 +43,26 @@ RenderColor Compose(RenderAuthoringComposer composer)
     return composer.Forward("geometry", "world", "view").Color;
 }
 var camera = Camera(new(0, .4f, 10), new(0, .4f, 0));
+if (args.Length == 3 && args[2] == "furnace")
+{
+    using var furnaceSession = job.CreateSession(paths, size, effects);
+    var white = new TextureCubeAsset(1, Enumerable.Range(0, 6).Select(_ => new float[] { 1, 1, 1, 1 }).ToArray());
+    var whiteLighting = EnvironmentLighting.Cook(white, new(SpecularSize: 32)).Lighting;
+    var furnaceScene = Scene(camera, includeFox: false, furnace: true).WithEnvironment(new(whiteLighting));
+    var result = job.TryApply(furnaceSession, furnaceSession.Revision, furnaceScene, "world", size, effects, composer =>
+    {
+        composer.Resources.UseDeviceBudget(budget);
+        composer.SetToneMap(ToneMapOperator.None, StudioFurnace.Exposure);
+        return composer.Forward("geometry", "world", "view").Color;
+    }, RenderTargetProfile.WindowsLight);
+    if (!result.Applied) throw new InvalidOperationException(string.Join("\n", result.Diagnostics.Select(d => d.Message)));
+    var furnaceCapture = result.Application!.Frame!;
+    Save("furnace", furnaceCapture);
+    StudioFurnace.Verify(furnaceCapture, camera);
+    furnaceSession.Dispose();
+    VerifyResources(furnaceSession.Resources());
+    return;
+}
 var frame = Scene(camera, includeFox: true);
 var studio = frame.WithEnvironment(environment, background);
 if (args.Length == 3 && args[2] == "perf")
@@ -76,7 +96,7 @@ PipelineApplyResult Apply(RenderSceneFrame next, Func<RenderAuthoringComposer, R
 {
     var build = job.Build(compose ?? Compose, RenderTargetProfile.WindowsLight, session.Capabilities);
     if (!build.Succeeded) throw new InvalidOperationException(string.Join("\n", build.Diagnostics.Select(d => d.Message)));
-    return session.TryApplyAuthoring(session.Revision, build.RequirePlan(), size, effects, next, "world");
+    return session.TryApplyAuthoring(session.Revision, build.RequirePlan(), size, effects, next, "world", build.MaterialPrograms);
 }
 
 var initial = Apply(studio);
@@ -146,11 +166,28 @@ Expect("ENVIRONMENT_IMAGE_SIZE", () => EnvironmentImageCooker.ReadRadiance(
     "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 8192 +X 16384\n"u8));
 Expect("ENVIRONMENT_EXR_UNSUPPORTED", () => EnvironmentImageCooker.Load(Path.ChangeExtension(hdr, ".exr")));
 StudioHdr.Write(hdr);
+
+var graphEnvironment = EnvironmentLighting.Cook(source);
+var shader = new RenderShaderBuilder(RenderShaderKind.Material);
+var surface = shader.MaterialSurface();
+var material = shader.BuildSurface("studioEnvironmentGraph", surface with
+{
+    LightingRadiance = MaterialEnvironment.Radiance(graphEnvironment, shader, surface)
+});
+var legacy = EnvironmentLighting.Bake(new TextureCubeAsset(1,
+    Enumerable.Range(0, 6).Select(_ => new float[] { 1, 1, 1, 1 }).ToArray()));
+Expect("ENVIRONMENT_FILTERED_COOK_REQUIRED", () => MaterialEnvironment.Radiance(new EnvironmentCookResult(legacy, false), shader, surface));
+var graphResult = Apply(Scene(camera, includeFox: false, graphMaterial: material)
+    .WithEnvironment(null, new(graphEnvironment.Lighting.SpecularCube, Intensity: .8f)), composer =>
+{
+    composer.Material("studioGraph", material);
+    return Compose(composer);
+});
+if (!graphResult.Applied)
+    throw new InvalidOperationException(graphResult.Code + "\n" + string.Join("\n", graphResult.AuthoringDiagnostics.Select(d => d.Message)));
+Save("studio-graph", graphResult.Frame!);
 session.Dispose();
-var resources = session.Resources();
-if (resources.Live != 0 || resources.AllocationBytes != 0 || resources.Created != resources.Destroyed)
-    throw new InvalidOperationException("GPU resources were not released.");
-Console.WriteLine(resources);
+VerifyResources(session.Resources());
 
 static ForwardCamera Camera(Vector3 eye, Vector3 target)
 {
@@ -160,7 +197,8 @@ static ForwardCamera Camera(Vector3 eye, Vector3 target)
     return view with { ViewProjection = Matrix4x4.CreateLookAt(eye, target, Vector3.UnitY) * projection, Ambient = 0, LightIntensity = 0 };
 }
 
-RenderSceneFrame Scene(ForwardCamera view, bool includeFox, bool singleSphere = false)
+RenderSceneFrame Scene(ForwardCamera view, bool includeFox, bool singleSphere = false, bool furnace = false,
+    RenderShaderDefinition? graphMaterial = null)
 {
     var scene = new RenderSceneBuilder(budget).AddMesh(Sphere()).AddCamera("view", view);
     if (singleSphere)
@@ -170,11 +208,12 @@ RenderSceneFrame Scene(ForwardCamera view, bool includeFox, bool singleSphere = 
     }
     else
     {
-        for (int metal = 0; metal < 2; metal++)
+        for (int metal = furnace ? 1 : 0; metal < 2; metal++)
         for (int column = 0; column < 6; column++)
         {
             string id = $"sphere-{metal}-{column}";
-            scene.CreateOpaqueMaterial(id, new(.83f, .66f, .4f, 1), metal, Math.Max(.045f, column / 5f));
+            scene.CreateOpaqueMaterial(id, furnace ? Vector4.One : new(.83f, .66f, .4f, 1), metal, Math.Max(.045f, column / 5f));
+            if (graphMaterial is not null) scene.BindMaterialProgram(id, graphMaterial.MaterialBinding("studioGraph"));
             scene.AddInstance(id, "sphere", id, Matrix4x4.CreateScale(.68f) *
                 Matrix4x4.CreateTranslation((column - 2.5f) * 1.62f, metal == 0 ? 1.15f : -.45f, 0), (uint)(1 + metal * 6 + column), castShadow: false);
         }
@@ -227,4 +266,11 @@ static void Expect(string code, Action action)
     catch (RenderContractException error) when (error.Code == code) { Console.WriteLine(code); return; }
     catch (AssetImportException error) when (error.Code == code) { Console.WriteLine(code); return; }
     throw new InvalidOperationException($"Expected {code}.");
+}
+
+static void VerifyResources(ForwardNativeResources resources)
+{
+    if (resources.Live != 0 || resources.AllocationBytes != 0 || resources.Created != resources.Destroyed)
+        throw new InvalidOperationException("GPU resources were not released.");
+    Console.WriteLine(resources);
 }

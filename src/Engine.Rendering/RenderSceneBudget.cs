@@ -61,7 +61,8 @@ public static class RenderSceneBudget
     }
     private static long EnvironmentBytes(ForwardScene scene)
         => scene.Environment is null && scene.EnvironmentBackground is null ? 0
-            : scene.EnvironmentCubes().DistinctBy(cube => cube.ContentSha256).Sum(cube => (long)cube.LogicalBytes);
+            : scene.EnvironmentCubes().DistinctBy(cube => cube.ContentSha256).Sum(cube => (long)cube.LogicalBytes)
+                + (scene.Environment is null ? 0 : EnvironmentDfg.LogicalBytes);
 
     public static void Validate(ForwardScene scene)
     {

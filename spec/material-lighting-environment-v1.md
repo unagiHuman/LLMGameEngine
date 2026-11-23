@@ -73,6 +73,8 @@ var restored = CubePayload.Decode(CubePayload.Encode(exactMips));
 
 環境Specularはanalytic split-sum BRDF近似を用いる。近似の参考はEpic公式の[Physically Based Shading on Mobile](https://www.unrealengine.com/blog/physically-based-shading-on-mobile)。BRDF LUTは生成・Samplingしていない。Diffuse/Specular prefilterと解析近似を、動的GI、SSR、ray-traced reflection、動的Probe captureの完成としない。必要な実Device能力はRGBA32_SFLOATのsampled-imageとlinear filtering。GPU側のqueryで不足を検出した場合は`MATERIAL_CUBE_DEVICE_UNSUPPORTED`となる。WindowsというTarget名やCatalogだけでformat/filter対応を保証しない。
 
+G1 の場面環境光では、`EnvironmentLighting.Cook` の ENV2 と積分済み DFG による多重散乱を使用する。明示 Forward 材質 graph は `MaterialEnvironment.Radiance(cooked, shader, surface)` で同じ式を選べる。先頭引数は `EnvironmentCookResult`。従来の Bake／FromBaked、解析近似の Radiance、静的・動的 probe の契約は上記のまま使える。[SDK 作例](../eng/binary-sdk/examples/scene-environment/README.md)
+
 ## Material ABI・更新・保存
 
 sceneLightsまたはTextureCube Resourceを宣言するSurfaceは`engine-opaque-surface-resources-v4` ABIを選ぶ。旧ResourceなしMaterialと旧Texture2D-only契約のsource/ABIは維持する。Normal mapだけでは追加Data Textureと従来のbindings-v3を使える。IRはLightingRadianceのあるSurfaceがschema7、Cubeを持つ場合schema8で、宣言からABI/schemaを検査する。

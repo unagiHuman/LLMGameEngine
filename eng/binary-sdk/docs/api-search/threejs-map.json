@@ -767,12 +767,13 @@
     {
       "category": "Environment and post",
       "name": "scene.environment / PMREMGenerator / CubeTexture",
-      "engine": "RenderSceneFrame.WithEnvironment / EnvironmentLighting.Cook / TextureCubeAsset",
-      "difference": "Windows HDR Forward の標準材質に diffuse と GGX specular を適用。旧 Bake は従来どおり。256 面は明示 DeviceBudget。GLSL からは RenderShaderBuilder.GlslMaterial 経由で読む。",
+      "engine": "RenderSceneFrame.WithEnvironment / EnvironmentLighting.Cook / TextureCubeAsset / MaterialEnvironment.Radiance",
+      "difference": "Windows HDR Forward の標準材質と明示の C# 材質 graph で、GGX の多重散乱と粗さに応じた mip を使う。graph は EnvironmentCookResult を先頭に渡す Radiance overload で選ぶ。256 面には明示 DeviceBudget が必要。",
       "refs": [
         "T:Engine.Rendering.ForwardEnvironment",
         "T:Engine.Rendering.EnvironmentLighting",
-        "T:Engine.Rendering.TextureCubeAsset"
+        "T:Engine.Rendering.TextureCubeAsset",
+        "T:Engine.Rendering.Vulkan.MaterialEnvironment"
       ],
       "noEquivalent": false,
       "examplePath": "examples/scene-environment/README.md",
@@ -780,9 +781,12 @@
         "scene.environment",
         "PMREMGenerator",
         "CubeTexture",
-        "CubeTextureLoader"
+        "CubeTextureLoader",
+        "MeshStandardMaterial IBL",
+        "computeMultiscattering",
+        "EnvironmentCookResult"
       ],
-      "example": "using Engine.Rendering;\nvar make = (RenderSceneFrame frame, EnvironmentLighting env) => frame.WithEnvironment(new(env));"
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar make = (RenderSceneFrame frame, EnvironmentLighting env) => frame.WithEnvironment(new(env));\nvar radiance = (RenderShaderBuilder shader, EnvironmentCookResult cooked) => MaterialEnvironment.Radiance(cooked, shader, shader.MaterialSurface());"
     },
     {
       "category": "Environment and post",

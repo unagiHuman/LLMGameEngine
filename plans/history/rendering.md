@@ -281,3 +281,5 @@ Catalog の visual layer と発見文書を追加。公開沿岸作例の Native
 2026-11-23：[Three.js G1 環境光](../engine-threejs-environment-progress.md)。RGBE/RLE と equirect、明示予算の GGX 前処理、標準 Forward 環境光、cube 背景を接続。実 GPU の比較結果・統合と公開は共通 root の専用報告を参照。
 
 2026-11-23：[Three.js G1 GLSL 環境反射](../engine-threejs-environment-progress.md#glsl)。材質 fragment の samplerCube・暗黙／明示 LOD と既存の環境宣言のバインドを追加。GPU 検証・公開は独立報告を参照。
+
+2026-11-24：[Three.js G1 の粗い金属](../engine-threejs-environment-progress.md#粗い金属の環境光)。標準 Forward と明示材質 graph の新しい入口に、GGX 多重散乱、知覚粗さによる LOD、ENV2 の Cook を追加。比較と公開の記録は共通 root の専用報告を参照。

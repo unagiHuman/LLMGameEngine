@@ -9,3 +9,7 @@
 ## GLSL
 
 `ShaderGlslCompiler.BindCube` は所有された型付き cube を結び付ける。材質フラグメントの texture は暗黙 LOD、textureLod は明示 LOD を読む。RenderShaderBuilder.GlslMaterial は場面の ForwardEnvironment から拡散・鏡面・mip 数・強度・yaw を固定名で接続する。Fresnel の SDK 作例は examples/glsl-environment。検証と公開の記録は専用報告を参照。
+
+## 粗い金属の環境光
+
+場面の標準 HDR Forward 材質は、積分した GGX の DFG、多重散乱、粗さに応じた反射方向を使用する。Cook の ENV2 は知覚粗さから LOD を選び、粗い段を立体角で積分する。明示の材質 graph からは `MaterialEnvironment.Radiance(cooked, shader, surface)` を選べる。従来の `Bake`・`FromBaked` と `Radiance` は従来の契約を維持する。白い炉は SDK の `examples/scene-environment` に含む。比較と実機検証、統合・公開の記録は共通 root の `artifacts/environment-rough-metal/report.md` を参照。

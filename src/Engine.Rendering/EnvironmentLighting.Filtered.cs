@@ -10,7 +10,9 @@ public sealed record EnvironmentCookResult(EnvironmentLighting Lighting, bool Ca
 public sealed partial class EnvironmentLighting
 {
     public const int MaximumFilteredSize = 1024;
-    private const string FilteredVersion = "environment-filtered-v1";
+    private const string FilteredVersion = "environment-filtered-v2";
+    private const int RoughestFaceSize = 8;
+    private const int IntegrationFaceSize = 16;
 
     /// <summary>Convolve an equirectangular image using a solid-angle-aware source mip chain.</summary>
     public static EnvironmentCookResult Cook(EnvironmentImage source, EnvironmentCookOptions? options = null,
@@ -57,14 +59,22 @@ public sealed partial class EnvironmentLighting
             || settings.Samples is < 1 or > MaximumSamples)
             throw new RenderContractException("ENVIRONMENT_BAKE_BOUNDS", "Diffuse size must be a power of two up to 16; sample count must be 1..256.");
         var policy = budget ?? RenderBudgetPolicy.Compatibility;
-        long bytes = RenderSceneBudget.TextureBytes(settings.SpecularSize, settings.SpecularSize, 6, 16, true, policy, MaximumFilteredSize)
-            + RenderSceneBudget.TextureBytes(settings.DiffuseSize, settings.DiffuseSize, 6, 16, false, policy, 16);
-        policy.ValidateInput(bytes);
+        int specularMips = settings.SpecularSize == 1 ? 1
+            : 1 + Math.Max(1, BitOperations.Log2((uint)settings.SpecularSize) - BitOperations.Log2((uint)RoughestFaceSize));
+        long diffuseBytes = RenderSceneBudget.TextureBytes(settings.DiffuseSize, settings.DiffuseSize, 6, 16, false, policy, 16);
+        long fullSpecularBytes = RenderSceneBudget.TextureBytes(settings.SpecularSize, settings.SpecularSize, 6, 16, true, policy, MaximumFilteredSize);
+        policy.ValidateInput(diffuseBytes + fullSpecularBytes);
+        long bytes = diffuseBytes;
+        for (int mip = 0; mip < specularMips; mip++)
+        {
+            int extent = settings.SpecularSize >> mip;
+            bytes += (long)extent * extent * 6 * 16;
+        }
         string key = ShaderTypes.Hash(FormattableString.Invariant(
             $"{FilteredVersion}\n{sourceHash}\n{settings.SpecularSize}\n{settings.DiffuseSize}\n{settings.Samples}"));
         string? path = cacheDirectory is null ? null : Path.Combine(cacheDirectory, key + ".environment");
         if (path is not null && File.Exists(path))
-            return new(ReadFilteredCache(path, sourceHash, settings, checked((int)bytes), budget), true);
+            return new(ReadFilteredCache(path, sourceHash, settings, specularMips, checked((int)bytes), budget), true);
 
         var source = sourceFactory();
         int sourceMips = 1 + BitOperations.Log2((uint)source.Size);
@@ -75,13 +85,18 @@ public sealed partial class EnvironmentLighting
             sourceLevels[mip] = Downsample(sourceLevels[mip - 1], source.Size >> mip);
         var filteredSource = budget is null ? TextureCubeAsset.FromMips(source.Size, sourceLevels)
             : TextureCubeAsset.FromMips(source.Size, sourceLevels, budget);
-        var diffuse = MakeFilteredCube(settings.DiffuseSize, 1,
-            (_, n) => ConvolveFiltered(filteredSource, n, 0, settings.Samples, false), budget);
-        int specularMips = 1 + BitOperations.Log2((uint)settings.SpecularSize);
-        var specular = MakeFilteredCube(settings.SpecularSize, specularMips,
-            (mip, n) => mip == 0 ? filteredSource.Sample(n)
-                : ConvolveFiltered(filteredSource, n, (float)mip / (specularMips - 1), settings.Samples, true), budget);
-        var lighting = new EnvironmentLighting(diffuse, specular, sourceHash, settings.Samples);
+        var integrationSamples = IntegrationSamples(filteredSource);
+        var diffuse = MakeFilteredCube(settings.DiffuseSize, 1, (_, n) => IntegrateRough(integrationSamples, n, 1), budget);
+        var specular = MakeFilteredCube(settings.SpecularSize, specularMips, (mip, n) =>
+        {
+            if (mip == 0) return filteredSource.Sample(n);
+            // Inverse of r * (2 - r) at the stored levels.
+            float roughness = 1 - MathF.Sqrt(1 - (float)mip / (specularMips - 1));
+            return mip >= specularMips - 3 && roughness >= .35f
+                ? IntegrateRough(integrationSamples, n, roughness)
+                : ConvolveFiltered(filteredSource, n, roughness, settings.Samples);
+        }, budget);
+        var lighting = new EnvironmentLighting(diffuse, specular, sourceHash, settings.Samples, usesPerceptualSpecularLod: true);
         if (path is not null) WriteFilteredCache(path, lighting);
         return new(lighting, false);
     }
@@ -120,7 +135,52 @@ public sealed partial class EnvironmentLighting
         return result;
     }
 
-    private static Vector4 ConvolveFiltered(TextureCubeAsset source, Vector3 normal, float roughness, int samples, bool specular)
+    private readonly record struct IntegrationSample(Vector3 Direction, Vector3 Color, double SolidAngle);
+
+    private static IntegrationSample[] IntegrationSamples(TextureCubeAsset source)
+    {
+        int size = Math.Min(source.Size, IntegrationFaceSize);
+        int mip = BitOperations.Log2((uint)(source.Size / size));
+        var samples = new IntegrationSample[6 * size * size];
+        double Edge(double u, double v) => Math.Atan2(u * v, Math.Sqrt(1 + u * u + v * v));
+        for (int face = 0; face < 6; face++)
+        {
+            var colors = source.FacePixels((CubeFace)face, mip);
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                double u0 = 2.0 * x / size - 1, u1 = 2.0 * (x + 1) / size - 1;
+                double v0 = 2.0 * y / size - 1, v1 = 2.0 * (y + 1) / size - 1;
+                double solidAngle = Edge(u1, v1) - Edge(u0, v1) - Edge(u1, v0) + Edge(u0, v0);
+                int pixel = y * size + x, offset = pixel * 4;
+                var direction = Cube.Direction((CubeFace)face, (float)((u0 + u1) * .5), (float)((v0 + v1) * .5));
+                samples[face * size * size + pixel] = new(direction, new(colors[offset], colors[offset + 1], colors[offset + 2]), solidAngle);
+            }
+        }
+        return samples;
+    }
+
+    private static Vector4 IntegrateRough(IntegrationSample[] samples, Vector3 normal, float roughness)
+    {
+        double alpha = roughness * roughness;
+        double alphaSquared = alpha * alpha;
+        double r = 0, g = 0, b = 0, total = 0;
+        foreach (var sample in samples)
+        {
+            double nl = Vector3.Dot(normal, sample.Direction);
+            if (nl <= 0) continue;
+            // N=V, so cos^2(theta_h)=(1+N.L)/2. The constant GGX factor cancels in the normalization.
+            double denominator = 1 + (alphaSquared - 1) * (.5 + .5 * nl);
+            double weight = sample.SolidAngle * nl / (denominator * denominator);
+            r += sample.Color.X * weight;
+            g += sample.Color.Y * weight;
+            b += sample.Color.Z * weight;
+            total += weight;
+        }
+        return new(Finite(r / total), Finite(g / total), Finite(b / total), 1);
+    }
+
+    private static Vector4 ConvolveFiltered(TextureCubeAsset source, Vector3 normal, float roughness, int samples)
     {
         var up = MathF.Abs(normal.Z) < .999f ? Vector3.UnitZ : Vector3.UnitX;
         var tangent = Vector3.Normalize(Vector3.Cross(up, normal));
@@ -131,14 +191,14 @@ public sealed partial class EnvironmentLighting
         for (uint i = 0; i < samples; i++)
         {
             float u = RadicalInverse(i), phi = 2 * MathF.PI * i / samples;
-            float z = specular ? MathF.Sqrt((1 - u) / (1 + (alphaSquared - 1) * u)) : MathF.Sqrt(1 - u);
+            float z = MathF.Sqrt((1 - u) / (1 + (alphaSquared - 1) * u));
             float radius = MathF.Sqrt(MathF.Max(0, 1 - z * z));
             var local = tangent * (radius * MathF.Cos(phi)) + bitangent * (radius * MathF.Sin(phi)) + normal * z;
-            var direction = specular ? 2 * z * local - normal : local;
-            float weight = specular ? MathF.Max(0, Vector3.Dot(normal, direction)) : 1;
+            var direction = 2 * z * local - normal;
+            float weight = MathF.Max(0, Vector3.Dot(normal, direction));
             if (weight <= 0) continue;
             float denominator = z * z * (alphaSquared - 1) + 1;
-            float pdf = specular ? alphaSquared / (4 * MathF.PI * denominator * denominator) : z / MathF.PI;
+            float pdf = alphaSquared / (4 * MathF.PI * denominator * denominator);
             float lod = .5f * MathF.Log2(1 / (samples * texelArea * MathF.Max(pdf, 1e-8f)));
             var color = source.Sample(direction, lod);
             r += (double)color.X * weight;
@@ -150,12 +210,14 @@ public sealed partial class EnvironmentLighting
     }
 
     private static EnvironmentLighting ReadFilteredCache(string path, string sourceHash, EnvironmentCookOptions settings,
-        int logicalBytes, RenderBudgetPolicy? budget)
+        int specularMips, int logicalBytes, RenderBudgetPolicy? budget)
     {
         using var stream = File.OpenRead(path);
-        if (stream.Length != 32L + logicalBytes)
-            throw new RenderContractException("ENVIRONMENT_CACHE_INVALID", path);
         using var reader = new BinaryReader(stream);
+        if (!reader.ReadBytes(4).AsSpan().SequenceEqual("ENV2"u8))
+            throw new RenderContractException("ENVIRONMENT_CACHE_VERSION", $"Expected ENV2. Re-cook the environment into a new cache: {path}");
+        if (stream.Length != 36L + logicalBytes)
+            throw new RenderContractException("ENVIRONMENT_CACHE_INVALID", path);
         byte[] expected = reader.ReadBytes(32);
         TextureCubeAsset ReadCube(int size, int mips)
         {
@@ -174,8 +236,8 @@ public sealed partial class EnvironmentLighting
             return budget is null ? TextureCubeAsset.FromMips(size, levels) : TextureCubeAsset.FromMips(size, levels, budget);
         }
         var diffuse = ReadCube(settings.DiffuseSize, 1);
-        var specular = ReadCube(settings.SpecularSize, 1 + BitOperations.Log2((uint)settings.SpecularSize));
-        var lighting = new EnvironmentLighting(diffuse, specular, sourceHash, settings.Samples);
+        var specular = ReadCube(settings.SpecularSize, specularMips);
+        var lighting = new EnvironmentLighting(diffuse, specular, sourceHash, settings.Samples, usesPerceptualSpecularLod: true);
         if (!expected.AsSpan().SequenceEqual(Convert.FromHexString(lighting.ContentSha256)))
             throw new RenderContractException("ENVIRONMENT_CACHE_INVALID", path);
         return lighting;
@@ -190,6 +252,7 @@ public sealed partial class EnvironmentLighting
             using (var file = new FileStream(temporary, FileMode.CreateNew))
             using (var writer = new BinaryWriter(file))
             {
+                writer.Write("ENV2"u8);
                 writer.Write(Convert.FromHexString(lighting.ContentSha256));
                 foreach (var cube in new[] { lighting.DiffuseCube, lighting.SpecularCube })
                 for (int mip = 0; mip < cube.MipCount; mip++)
