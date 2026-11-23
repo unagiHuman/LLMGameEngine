@@ -375,7 +375,7 @@ public sealed unsafe partial class ForwardRenderer
         ValidateSceneCapacity(input.Scene);
         var frameUniforms=ValidateFrameColorUniforms(input.ColorUniforms);
         ProfileMark("pipeline-asset-capacity");
-        Wait();if(_recordingGpuFrame is null)PrepareUiOverlay(input.Overlay);if(!gpuOnly)EnsurePipelineReadbackCapacity();_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
+        Wait();if(_recordingGpuFrame is null)PrepareSceneEnvironment(input.Scene);if(_recordingGpuFrame is null)PrepareUiOverlay(input.Overlay);if(!gpuOnly)EnsurePipelineReadbackCapacity();_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
         foreach(var update in frameUniforms)SetColorUniforms(update.Key,update.Value);
         foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);ProfileMark("pipeline-completion-and-mesh-ensure");
         foreach(var material in input.Scene.Materials)EnsureMaterial(material);ProfileMark("pipeline-material-ensure");

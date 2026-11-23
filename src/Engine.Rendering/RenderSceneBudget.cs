@@ -57,10 +57,22 @@ public static class RenderSceneBudget
             if(material.ProgramBinding is{} binding){bytes=checked(bytes+(long)binding.Uniforms.Count*96+(long)binding.Fields.Count*128+(binding.Lighting?.BufferBytes??0));foreach(var texture in binding.Textures.Values)bytes=checked(bytes+texture.LogicalBytes);foreach(var cube in binding.Cubes.Values)bytes=checked(bytes+cube.LogicalBytes);}
         }
         foreach(var instance in scene.Instances)bytes=checked(bytes+RenderDeclarationBudget.TextBytes(instance.SourceEntityId)+RenderDeclarationBudget.TextBytes(instance.MotionIdentity));
-        return checked(bytes+(scene.GpuGrassPopulation?.GpuBytes??0));
+        return checked(bytes+(scene.GpuGrassPopulation?.GpuBytes??0)+EnvironmentBytes(scene));
     }
+    private static long EnvironmentBytes(ForwardScene scene)
+        => scene.Environment is null && scene.EnvironmentBackground is null ? 0
+            : scene.EnvironmentCubes().DistinctBy(cube => cube.ContentSha256).Sum(cube => (long)cube.LogicalBytes);
+
     public static void Validate(ForwardScene scene)
     {
+        scene.Environment?.Validate();
+        scene.EnvironmentBackground?.Validate();
+        if (scene.DeviceBudget is null)
+        {
+            RenderBudgetPolicy.Compatibility.ValidateInput(EnvironmentBytes(scene));
+            if (scene.EnvironmentCubes().Any(cube => cube.Size > TextureCubeAsset.MaximumSize))
+                throw new RenderContractException("ENVIRONMENT_CUBE_BUDGET_REQUIRED");
+        }
         if(scene.DeviceBudget is{} policy){policy.ValidateInput(InputBytes(scene));return;}
         foreach(var material in scene.Materials)
         {

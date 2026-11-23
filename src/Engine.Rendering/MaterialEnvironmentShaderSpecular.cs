@@ -27,9 +27,9 @@ public static partial class MaterialEnvironmentShader
         Native("environmentNormalize",ShaderSemantic.WorldDirection,[new("direction",ShaderValueType.Float3,ShaderSemantic.WorldNormal)],"normalize(direction)");
         Native("environmentReflect",ShaderSemantic.WorldDirection,[new("view",ShaderValueType.Float3,ShaderSemantic.WorldDirection),new("normal",ShaderValueType.Float3,ShaderSemantic.WorldNormal)],"normalize(2.0*normalize(normal)*dot(normalize(view),normalize(normal))-normalize(view))");
         Native("environmentRotate",ShaderSemantic.WorldDirection,[new("direction",ShaderValueType.Float3,ShaderSemantic.WorldDirection),new("yaw",ShaderValueType.Float)],"float3(cos(yaw)*direction.x-sin(yaw)*direction.z,direction.y,sin(yaw)*direction.x+cos(yaw)*direction.z)");
-        Native("environmentDiffuseWeight",ShaderSemantic.LinearColor,[new("base",ShaderValueType.Float3,ShaderSemantic.LinearColor),new("metal",ShaderValueType.Float),new("rough",ShaderValueType.Float),new("nv",ShaderValueType.Float)],"base*(1.0-metal)*(1.0-(lerp(float3(0.04),base,metal)+(max(float3(1.0-rough),lerp(float3(0.04),base,metal))-lerp(float3(0.04),base,metal))*pow(1.0-nv,5.0)))");
+        Native("environmentDiffuseWeight",ShaderSemantic.LinearColor,[new("base",ShaderValueType.Float3,ShaderSemantic.LinearColor),new("metal",ShaderValueType.Float),new("rough",ShaderValueType.Float),new("nv",ShaderValueType.Float)],EnvironmentBrdfExpression("Diffuse"));
         // The same analytic split-sum fit used by the existing public full IBL recipe.
         Native("environmentSpecularWeight",ShaderSemantic.LinearColor,[new("base",ShaderValueType.Float3,ShaderSemantic.LinearColor),new("metal",ShaderValueType.Float),new("rough",ShaderValueType.Float),new("nv",ShaderValueType.Float)],
-            "max(lerp(float3(0.04),base,metal)*(-1.04*(min((1.0-rough)*(1.0-rough),exp2(-9.28*nv))*(1.0-rough)+0.0425-0.0275*rough)+1.04-0.572*rough)+float3(1.04*(min((1.0-rough)*(1.0-rough),exp2(-9.28*nv))*(1.0-rough)+0.0425-0.0275*rough)-0.04+0.022*rough),float3(0))");
+            EnvironmentBrdfExpression("Specular"));
     }
 }

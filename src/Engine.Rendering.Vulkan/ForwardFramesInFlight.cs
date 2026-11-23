@@ -203,6 +203,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         if(prepared is null)ForwardFrameValidation.Validate(input);else prepared.Validate(input);ValidateUiOverlay(input.Overlay);ValidateMaterialPrograms(input.Scene);
         ValidateSceneCapacity(input.Scene);
+        PrepareSceneEnvironment(input.Scene);
         if(input.Scene.DeviceBudget is not null)
         {
             int count=checked(input.Scene.Instances.Length+input.Scene.Instances.Count(i=>i.LodCrossfade is not null));
