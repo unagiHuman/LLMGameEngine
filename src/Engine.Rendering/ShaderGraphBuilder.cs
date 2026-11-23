@@ -99,6 +99,14 @@ public sealed partial class ShaderGraphBuilder
         if(resource is null||!ReferenceEquals(resource.Owner,this)||!resources.TryGetValue(resource.Name,out var binding)||binding!=resource.Binding)throw ShaderErrors.Fail("SHADER_RESOURCE_OWNER","Cube resource belongs to another graph.");
         return Append<ShaderFloat4>(ShaderOperation.SampleCube,ShaderSemantic.LinearColor,[Own(direction).Id,Own(lod).Id],[],resource.Name,source??new("<ShaderGraphBuilder.SampleCube>",Symbol:resource.Name));
     }
+    internal ShaderExpr<ShaderFloat4> SampleCubeImplicit(ShaderSampledCube resource, ShaderExpr<ShaderFloat3> direction,
+        ShaderSourceSpan source)
+    {
+        if (!ReferenceEquals(resource.Owner, this) || !resources.TryGetValue(resource.Name, out var binding) || binding != resource.Binding)
+            throw ShaderErrors.Fail("SHADER_RESOURCE_OWNER", "Cube resource belongs to another graph.");
+        return Append<ShaderFloat4>(ShaderOperation.SampleCube, ShaderSemantic.LinearColor, [Own(direction).Id], [1f], resource.Name, source);
+    }
+
     /// <summary>Float4 render-extent color buffer binding. Sampling color space must match its producing pass.</summary>
     public ShaderSampled2D ColorBuffer(string name, ShaderSemantic semantic = ShaderSemantic.LinearColor)
         => Resource(name, "colorBuffer", ShaderValueType.Float4, semantic);

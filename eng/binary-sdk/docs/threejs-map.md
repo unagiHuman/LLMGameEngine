@@ -71,7 +71,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Points / PointsMaterial` | `GpuParticleEffectAuthoring.Build / GpuBillboardParticleAuthoring` | GPU 生成のカメラ向き四角形。effect は emitter 1–3、合計容量 128 まで。任意 point 配列の GL_POINTS 描画とは異なる。 | [C#](#example-50) |
 | `Line / LineBasicMaterial (ribbon)` | `RenderLineDefinition.CreateMesh / Material` | CPU が世界幅の indexed ribbon を作る。View alignment は camera を明示して再生成する。色勾配・端・角を選べる。 | [C#](#example-51) |
 | **Environment and post** | | | |
-| `scene.environment / PMREMGenerator / CubeTexture` | `RenderSceneFrame.WithEnvironment / EnvironmentLighting.Cook / TextureCubeAsset` | Windows HDR Forward の標準材質に diffuse と GGX specular を適用。旧 Bake は従来どおり。256 面は明示 DeviceBudget。 | [C#](#example-52) |
+| `scene.environment / PMREMGenerator / CubeTexture` | `RenderSceneFrame.WithEnvironment / EnvironmentLighting.Cook / TextureCubeAsset` | Windows HDR Forward の標準材質に diffuse と GGX specular を適用。旧 Bake は従来どおり。256 面は明示 DeviceBudget。GLSL からは RenderShaderBuilder.GlslMaterial 経由で読む。 | [C#](#example-52) |
 | `RGBELoader / HDRLoader` | `EnvironmentImageCooker.Load` | Radiance RGBE/RLE を線形 RGB に読む。PNG/JPEG は sRGB を線形へ変換。 | [C#](#example-53) |
 | `EquirectangularReflectionMapping` | `EnvironmentImage.ToCube` | 北極から南極へ並ぶ 2:1 の線形画像を Vulkan 向きの cube へ変換。 | [C#](#example-54) |
 | `scene.background (image / cube)` | `ForwardEnvironmentBackground / RenderSceneFrame.WithEnvironment` | equirect を cube に変換し、HDR Forward の最遠深度の画素に描く。大気背景との併用は拒否。 | [C#](#example-55) |
@@ -84,39 +84,42 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `EXRLoader` | `無し` | EXR は ENVIRONMENT_EXR_UNSUPPORTED で拒否。 計画 G1。 | [詳細](#example-62) |
 | `material.envMap` | `無し` | 標準材質ごとの環境 cube は未提供。 計画 G1。 | [詳細](#example-63) |
 | `RoomEnvironment` | `EnvironmentLighting.Cook` | 3D 部屋の既製レシピは無し。例で生成する studio 風 HDR と場面 IBL で制作できる。 | [C#](#example-64) |
-| `CubeCamera` | `DynamicProbeUpdateJob.Advance / Inspect / Complete` | opaque Forward の直接光と発光を専用の 6 面で撮影し、CPU で畳み込む。面 64 まで。明示 bake／staging 予算、固定した入力、作者による差し替えが必要。一般 render-to-cube、HDR ポスト、透明物、再帰的 cube を含む撮影は無し。計画 G7。 | [C#](#example-65) |
-| `setPixelRatio / renderer.setSize / drawingBufferSize` | `RenderPipelineSettings.RenderWidth / RenderHeight / OutputWidth / OutputHeight / RenderSpatialUpscale` | 描画と出力の pixel 数を別々に指定。Bilinear・EdgeAware・FSR1・NIS の明示空間拡大は GPU presentation 専用。DPR 自動追従は無し。extent は renderer の QueryExtentLimits を確認。 | [C#](#example-66) |
-| `TextGeometry / 3D label / CSS2DObject` | `WindowsTextRasterizer.Cook / RenderShaderBuilder.BuildPremultipliedSurface` | Windows で文字を RGBA の texture に rasterize。Data texture の alpha coverage を premultiplied 材質で読み、3D quad に貼る。押し出し文字とは異なる。 | [C#](#example-67) |
-| `UnrealBloomPass (multi-scale)` | `MultiScaleBloomAuthoring.Build` | tone map 前の HDR で閾値・強度・狭い／広い半径を指定する additive bloom。既存の組み込み Bloom とは別の公開 composition。 | [C#](#example-68) |
+| `samplerCube` | `ShaderGlslCompiler.BindCube / RenderShaderBuilder.Cube` | Windows Forward 材質の fragment で線形 HDR cube を読む。texture は暗黙 LOD。vertex、textureProj、textureGrad は診断で拒否。 | [C#](#example-65) |
+| `textureLod (samplerCube)` | `ShaderGlslCompiler.CompileMaterial / BindCube` | 方向 vec3 と明示 float LOD で cube を読む。GLSL 材質は発光出力。作例は Fresnel で混合する。 | [C#](#example-66) |
+| `CubeTexture (scene environment in GLSL)` | `RenderShaderBuilder.GlslMaterial` | 場面に指定した ForwardEnvironment を渡し、鏡面・拡散の cube、鏡面 mip 数、強度、yaw を固定名で読む。 | [C#](#example-67) |
+| `CubeCamera` | `DynamicProbeUpdateJob.Advance / Inspect / Complete` | opaque Forward の直接光と発光を専用の 6 面で撮影し、CPU で畳み込む。面 64 まで。明示 bake／staging 予算、固定した入力、作者による差し替えが必要。一般 render-to-cube、HDR ポスト、透明物、再帰的 cube を含む撮影は無し。計画 G7。 | [C#](#example-68) |
+| `setPixelRatio / renderer.setSize / drawingBufferSize` | `RenderPipelineSettings.RenderWidth / RenderHeight / OutputWidth / OutputHeight / RenderSpatialUpscale` | 描画と出力の pixel 数を別々に指定。Bilinear・EdgeAware・FSR1・NIS の明示空間拡大は GPU presentation 専用。DPR 自動追従は無し。extent は renderer の QueryExtentLimits を確認。 | [C#](#example-69) |
+| `TextGeometry / 3D label / CSS2DObject` | `WindowsTextRasterizer.Cook / RenderShaderBuilder.BuildPremultipliedSurface` | Windows で文字を RGBA の texture に rasterize。Data texture の alpha coverage を premultiplied 材質で読み、3D quad に貼る。押し出し文字とは異なる。 | [C#](#example-70) |
+| `UnrealBloomPass (multi-scale)` | `MultiScaleBloomAuthoring.Build` | tone map 前の HDR で閾値・強度・狭い／広い半径を指定する additive bloom。既存の組み込み Bloom とは別の公開 composition。 | [C#](#example-71) |
 | **Unavailable: lighting and material** | | | |
-| `HemisphereLight` | `無し` | 空と地面の 2 色を法線方向で混ぜる標準ライトは無し。代替は単色の ForwardCamera.Ambient または材質 graph に方向別の環境光を明示。 計画 G6。 | [詳細](#example-69) |
-| `RectAreaLight` | `無し` | 面積光源と LTC は無し。直接光の代替として RenderLight.Point / Spot を使える。面の形に応じた拡散・鏡面は再現しない。 計画 G6。 | [詳細](#example-70) |
-| `PointLight.shadow / SpotLight.shadow` | `無し` | 点・spot 光源の影は無し。影が必要な主光の代替は方向光と RenderDirectionalShadow。 計画 G6。 | [詳細](#example-71) |
-| `MeshPhysicalMaterial.clearcoat / transmission / sheen / iridescence` | `無し` | 専用ローブは無し。素の金属度・粗さは CreateOpaqueMaterial。透過に見せる代替は手書き GLSL の opaqueColor / opaqueViewDepth を使う屈折風の合成。 計画 G3。 | [詳細](#example-72) |
-| `MeshLambertMaterial / MeshPhongMaterial / MeshToonMaterial` | `無し` | 組み込み Lambert・Phong・Toon 材質は無し。照明が必要な場合は標準 PBR または C# 材質 graph で式を作る。 計画 G3。 | [詳細](#example-73) |
-| `ShaderMaterial lighting / lit GLSL` | `無し` | 手書き GLSL 材質にエンジンの光・影・環境光は自動適用されない。C# の typed material graph に切り替えるか、GLSL で光を計算する。 計画 G2。 | [詳細](#example-74) |
+| `HemisphereLight` | `無し` | 空と地面の 2 色を法線方向で混ぜる標準ライトは無し。代替は単色の ForwardCamera.Ambient または材質 graph に方向別の環境光を明示。 計画 G6。 | [詳細](#example-72) |
+| `RectAreaLight` | `無し` | 面積光源と LTC は無し。直接光の代替として RenderLight.Point / Spot を使える。面の形に応じた拡散・鏡面は再現しない。 計画 G6。 | [詳細](#example-73) |
+| `PointLight.shadow / SpotLight.shadow` | `無し` | 点・spot 光源の影は無し。影が必要な主光の代替は方向光と RenderDirectionalShadow。 計画 G6。 | [詳細](#example-74) |
+| `MeshPhysicalMaterial.clearcoat / transmission / sheen / iridescence` | `無し` | 専用ローブは無し。素の金属度・粗さは CreateOpaqueMaterial。透過に見せる代替は手書き GLSL の opaqueColor / opaqueViewDepth を使う屈折風の合成。 計画 G3。 | [詳細](#example-75) |
+| `MeshLambertMaterial / MeshPhongMaterial / MeshToonMaterial` | `無し` | 組み込み Lambert・Phong・Toon 材質は無し。照明が必要な場合は標準 PBR または C# 材質 graph で式を作る。 計画 G3。 | [詳細](#example-76) |
+| `ShaderMaterial lighting / lit GLSL` | `無し` | 手書き GLSL 材質にエンジンの光・影・環境光は自動適用されない。C# の typed material graph に切り替えるか、GLSL で光を計算する。 計画 G2。 | [詳細](#example-77) |
 | **Unavailable: geometry** | | | |
-| `vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute` | `無し` | 自由属性・頂点色の標準入力は無し。ForwardVertex には position / normal / UV0。固定色なら材質を分ける。 計画 G4。 | [詳細](#example-75) |
-| `InstancedBufferAttribute / InstancedMesh.setColorAt` | `無し` | 自由な instance 属性や instance 色列は無し。各 instance に別の材質を割り当てる方法は使える。 計画 G4。 | [詳細](#example-76) |
-| `morphTarget / morphAttributes / morphTargetInfluences` | `無し` | 標準 morph target 取り込み・補間は無し。作者側で固定 topology の頂点を更新することは可能。morph としての組み込み補間は未確認。 計画 G4。 | [詳細](#example-77) |
-| `CylinderGeometry / ConeGeometry / TorusGeometry / RingGeometry / LatheGeometry / ExtrudeGeometry / TubeGeometry` | `無し` | 専用プリミティブは無し。アプリ側で頂点・index を用意し ForwardMesh として登録できる。 計画 G4。 | [詳細](#example-78) |
-| `Line / LineSegments / LineLoop (GL_LINES)` | `無し` | 専用 line primitive のラスタライズは無し。公開 RenderLineDefinition.CreateMesh で任意点列を幅付きの三角形リボンにできる。閉路には RenderLineOptions.Loop を使う。 計画 G4。 | [詳細](#example-79) |
-| `Sprite / SpriteMaterial` | `無し` | 単体の 3D Sprite は無し。3D の画面向き描画は billboard 粒子、2D は SpriteScene（scene-sprite テンプレート）。 計画 G4。 | [詳細](#example-80) |
+| `vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute` | `無し` | 自由属性・頂点色の標準入力は無し。ForwardVertex には position / normal / UV0。固定色なら材質を分ける。 計画 G4。 | [詳細](#example-78) |
+| `InstancedBufferAttribute / InstancedMesh.setColorAt` | `無し` | 自由な instance 属性や instance 色列は無し。各 instance に別の材質を割り当てる方法は使える。 計画 G4。 | [詳細](#example-79) |
+| `morphTarget / morphAttributes / morphTargetInfluences` | `無し` | 標準 morph target 取り込み・補間は無し。作者側で固定 topology の頂点を更新することは可能。morph としての組み込み補間は未確認。 計画 G4。 | [詳細](#example-80) |
+| `CylinderGeometry / ConeGeometry / TorusGeometry / RingGeometry / LatheGeometry / ExtrudeGeometry / TubeGeometry` | `無し` | 専用プリミティブは無し。アプリ側で頂点・index を用意し ForwardMesh として登録できる。 計画 G4。 | [詳細](#example-81) |
+| `Line / LineSegments / LineLoop (GL_LINES)` | `無し` | 専用 line primitive のラスタライズは無し。公開 RenderLineDefinition.CreateMesh で任意点列を幅付きの三角形リボンにできる。閉路には RenderLineOptions.Loop を使う。 計画 G4。 | [詳細](#example-82) |
+| `Sprite / SpriteMaterial` | `無し` | 単体の 3D Sprite は無し。3D の画面向き描画は billboard 粒子、2D は SpriteScene（scene-sprite テンプレート）。 計画 G4。 | [詳細](#example-83) |
 | **Unavailable: draw state** | | | |
-| `depthWrite / depthTest` | `無し` | 材質ごとの独立切り替えは無し。透明レイヤーの既定の深度試験／書き込み契約を使う。 計画 G6。 | [詳細](#example-81) |
-| `wireframe / WireframeGeometry` | `無し` | 組み込みの wireframe 描画は無し。代替は未確認。 計画 G6。 | [詳細](#example-82) |
-| `alphaTest / discard` | `無し` | 手書き GLSL の discard や標準材質の alphaTest 切替は無し。C# の RenderShaderBuilder.BuildMaskedSurface は閾値 0.5 の binary coverage を描ける。作例は影を投げない quad。 計画 G2。 | [詳細](#example-83) |
+| `depthWrite / depthTest` | `無し` | 材質ごとの独立切り替えは無し。透明レイヤーの既定の深度試験／書き込み契約を使う。 計画 G6。 | [詳細](#example-84) |
+| `wireframe / WireframeGeometry` | `無し` | 組み込みの wireframe 描画は無し。代替は未確認。 計画 G6。 | [詳細](#example-85) |
+| `alphaTest / discard` | `無し` | 手書き GLSL の discard は無し。場面環境光を使う標準 Forward 材質では ForwardMaterial.AlphaCutoff を指定できる。C# の RenderShaderBuilder.BuildMaskedSurface も閾値 0.5 の coverage を使える。 計画 G2。 | [詳細](#example-86) |
 | **Unavailable: post and target** | | | |
-| `MSAA / WebGLRenderTarget.samples` | `無し` | 一般 Forward／ゲーム用の MSAA 設定は無し。画面のジャギーには既定 Forward FXAA を使用できる。 計画 G6。 | [詳細](#example-84) |
-| `SMAAPass / TAARenderPass` | `無し` | 専用 SMAA・TAA profile は無し。一般的なエッジ処理は既定 Forward FXAA。時間蓄積や SMAA の効果は再現しない。 計画 G8。 | [詳細](#example-85) |
-| `SSAOPass / GTAOPass (game-skeleton)` | `無し` | 通常の game-skeleton PostModule は ColorPipelineBuilder のみを受け取り、統合 ScreenSpaceEffectsAuthoring の composer / Forward 出力を渡せない。代替は公開 RenderAuthoringJob で Forward を明示合成する AO。GTAO の同等実装は無し。 計画 G8。 | [C#](#example-86) |
-| `BokehPass / DepthOfField / OutlinePass / LUTPass / MotionBlurPass / AgXToneMapping` | `無し` | 被写界深度、輪郭線、LUT、motion blur、AgX の組み込み実装は無し。AgX の代替トーン演算子として ACES/Reinhard を選べる。ほかの専用効果は未確認。 計画 G8。 | [詳細](#example-87) |
-| `WebGLRenderTarget (second camera) / Reflector / multiple viewports` | `無し` | 別 camera を offscreen target に描く一般経路、平面鏡、複数 viewport は無し。同じ Forward 出力の後処理 target は既存の ShaderPass 対応行。固定位置の環境反射には bake 済み probe が使える。 計画 G7。 | [詳細](#example-88) |
-| `raster MRT / WebGLMultipleRenderTargets` | `無し` | ゲーム側の一般 raster shader から複数 color attachment を宣言する仕組みは無し。既定の描画出力を受ける Compute では ComputePair が別経路として使える。 計画 G5。 | [詳細](#example-89) |
+| `MSAA / WebGLRenderTarget.samples` | `無し` | 一般 Forward／ゲーム用の MSAA 設定は無し。画面のジャギーには既定 Forward FXAA を使用できる。 計画 G6。 | [詳細](#example-87) |
+| `SMAAPass / TAARenderPass` | `無し` | 専用 SMAA・TAA profile は無し。一般的なエッジ処理は既定 Forward FXAA。時間蓄積や SMAA の効果は再現しない。 計画 G8。 | [詳細](#example-88) |
+| `SSAOPass / GTAOPass (game-skeleton)` | `無し` | 通常の game-skeleton PostModule は ColorPipelineBuilder のみを受け取り、統合 ScreenSpaceEffectsAuthoring の composer / Forward 出力を渡せない。代替は公開 RenderAuthoringJob で Forward を明示合成する AO。GTAO の同等実装は無し。 計画 G8。 | [C#](#example-89) |
+| `BokehPass / DepthOfField / OutlinePass / LUTPass / MotionBlurPass / AgXToneMapping` | `無し` | 被写界深度、輪郭線、LUT、motion blur、AgX の組み込み実装は無し。AgX の代替トーン演算子として ACES/Reinhard を選べる。ほかの専用効果は未確認。 計画 G8。 | [詳細](#example-90) |
+| `WebGLRenderTarget (second camera) / Reflector / multiple viewports` | `無し` | 別 camera を offscreen target に描く一般経路、平面鏡、複数 viewport は無し。同じ Forward 出力の後処理 target は既存の ShaderPass 対応行。固定位置の環境反射には bake 済み probe が使える。 計画 G7。 | [詳細](#example-91) |
+| `raster MRT / WebGLMultipleRenderTargets` | `無し` | ゲーム側の一般 raster shader から複数 color attachment を宣言する仕組みは無し。既定の描画出力を受ける Compute では ComputePair が別経路として使える。 計画 G5。 | [詳細](#example-92) |
 | **Unavailable: texture format** | | | |
-| `VideoTexture` | `無し` | 動画デコード／動画 texture stream の公開機能は無し。代替は未確認。 計画 G3。 | [詳細](#example-90) |
-| `KTX2Loader / KTX2 / BasisTextureLoader` | `無し` | KTX2 / Basis の decode と GPU 圧縮 texture の取り込みは無し。元画像を PNG/JPEG にして RGBA8 で使える。 計画 G3。 | [詳細](#example-91) |
-| `DataArrayTexture / Data3DTexture / sampler2DArray / sampler3D` | `無し` | 2D array・3D texture と GLSL sampler は無し。離散画像は作者側の 2D atlas で配置できる。3D フィルタの代替は未確認。 計画 G5。 | [詳細](#example-92) |
+| `VideoTexture` | `無し` | 動画デコード／動画 texture stream の公開機能は無し。代替は未確認。 計画 G3。 | [詳細](#example-93) |
+| `KTX2Loader / KTX2 / BasisTextureLoader` | `無し` | KTX2 / Basis の decode と GPU 圧縮 texture の取り込みは無し。元画像を PNG/JPEG にして RGBA8 で使える。 計画 G3。 | [詳細](#example-94) |
+| `DataArrayTexture / Data3DTexture / sampler2DArray / sampler3D` | `無し` | 2D array・3D texture と GLSL sampler は無し。離散画像は作者側の 2D atlas で配置できる。3D フィルタの代替は未確認。 計画 G5。 | [詳細](#example-95) |
 
 ## Example 1
 
@@ -859,6 +862,44 @@ var cook = (EnvironmentImage image, string cache) => EnvironmentLighting.Cook(im
 
 ## Example 65
 
+`samplerCube`
+
+[ゲーム側の作例](../examples/glsl-environment/README.md)
+
+```csharp
+using Engine.Rendering;
+var graph = new ShaderGraphBuilder();
+new ShaderGlslCompiler(graph).BindCube("envMap", graph.TextureCube("envMap"));
+```
+
+## Example 66
+
+`textureLod (samplerCube)`
+
+[ゲーム側の作例](../examples/glsl-environment/README.md)
+
+```csharp
+using Engine.Rendering;
+var graph = new ShaderGraphBuilder();
+var glsl = new ShaderGlslCompiler(graph);
+glsl.BindCube("envMap", graph.TextureCube("envMap"));
+var rgba = glsl.CompileMaterial("uniform samplerCube envMap; void main(){gl_FragColor=textureLod(envMap,vec3(1.0,0.0,0.0),0.0);}");
+```
+
+## Example 67
+
+`CubeTexture (scene environment in GLSL)`
+
+[ゲーム側の作例](../examples/glsl-environment/README.md)
+
+```csharp
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+var bind = (RenderShaderBuilder shader, ForwardEnvironment env) => shader.GlslMaterial(shader.Graph.Constant(0f), env);
+```
+
+## Example 68
+
 `CubeCamera`
 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#cube-probe)
@@ -870,7 +911,7 @@ var estimate = StaticProbePairBakePlanning.Estimate(options);
 var slice = new DynamicProbeFrameBudget(1, 512, 512, 2);
 ```
 
-## Example 66
+## Example 69
 
 `setPixelRatio / renderer.setSize / drawingBufferSize`
 
@@ -884,7 +925,7 @@ size.Validate();
 _ = RenderSpatialUpscale.Fsr1;
 ```
 
-## Example 67
+## Example 70
 
 `TextGeometry / 3D label / CSS2DObject`
 
@@ -898,7 +939,7 @@ var quad = ForwardGeometry.Quad();
 // Read text.Texture alpha with a typed premultiplied surface on the quad.
 ```
 
-## Example 68
+## Example 71
 
 `UnrealBloomPass (multi-scale)`
 
@@ -911,7 +952,7 @@ bloom.Validate();
 // MultiScaleBloomAuthoring.Build(composer, "bloom", view.Color, bloom).Color;
 ```
 
-## Example 69
+## Example 72
 
 `HemisphereLight`
 
@@ -919,13 +960,13 @@ bloom.Validate();
 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#environment)
 
-## Example 70
+## Example 73
 
 `RectAreaLight`
 
 無し。面積光源と LTC は無し。直接光の代替として RenderLight.Point / Spot を使える。面の形に応じた拡散・鏡面は再現しない。 計画 G6。
 
-## Example 71
+## Example 74
 
 `PointLight.shadow / SpotLight.shadow`
 
@@ -933,7 +974,7 @@ bloom.Validate();
 
 [ゲーム側の作例](../examples/moving-forward-shadow/README.md)
 
-## Example 72
+## Example 75
 
 `MeshPhysicalMaterial.clearcoat / transmission / sheen / iridescence`
 
@@ -941,7 +982,7 @@ bloom.Validate();
 
 [ゲーム側の作例](../examples/glsl-translucent-water/README.md)
 
-## Example 73
+## Example 76
 
 `MeshLambertMaterial / MeshPhongMaterial / MeshToonMaterial`
 
@@ -949,7 +990,7 @@ bloom.Validate();
 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#environment)
 
-## Example 74
+## Example 77
 
 `ShaderMaterial lighting / lit GLSL`
 
@@ -957,25 +998,25 @@ bloom.Validate();
 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#environment)
 
-## Example 75
+## Example 78
 
 `vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute`
 
 無し。自由属性・頂点色の標準入力は無し。ForwardVertex には position / normal / UV0。固定色なら材質を分ける。 計画 G4。
 
-## Example 76
+## Example 79
 
 `InstancedBufferAttribute / InstancedMesh.setColorAt`
 
 無し。自由な instance 属性や instance 色列は無し。各 instance に別の材質を割り当てる方法は使える。 計画 G4。
 
-## Example 77
+## Example 80
 
 `morphTarget / morphAttributes / morphTargetInfluences`
 
 無し。標準 morph target 取り込み・補間は無し。作者側で固定 topology の頂点を更新することは可能。morph としての組み込み補間は未確認。 計画 G4。
 
-## Example 78
+## Example 81
 
 `CylinderGeometry / ConeGeometry / TorusGeometry / RingGeometry / LatheGeometry / ExtrudeGeometry / TubeGeometry`
 
@@ -983,7 +1024,7 @@ bloom.Validate();
 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#vertex-normals)
 
-## Example 79
+## Example 82
 
 `Line / LineSegments / LineLoop (GL_LINES)`
 
@@ -991,7 +1032,7 @@ bloom.Validate();
 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#line)
 
-## Example 80
+## Example 83
 
 `Sprite / SpriteMaterial`
 
@@ -999,7 +1040,7 @@ bloom.Validate();
 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#particles)
 
-## Example 81
+## Example 84
 
 `depthWrite / depthTest`
 
@@ -1007,33 +1048,33 @@ bloom.Validate();
 
 [ゲーム側の作例](../examples/glsl-translucent-water/README.md)
 
-## Example 82
+## Example 85
 
 `wireframe / WireframeGeometry`
 
 無し。組み込みの wireframe 描画は無し。代替は未確認。 計画 G6。
 
-## Example 83
+## Example 86
 
 `alphaTest / discard`
 
-無し。手書き GLSL の discard や標準材質の alphaTest 切替は無し。C# の RenderShaderBuilder.BuildMaskedSurface は閾値 0.5 の binary coverage を描ける。作例は影を投げない quad。 計画 G2。
+無し。手書き GLSL の discard は無し。場面環境光を使う標準 Forward 材質では ForwardMaterial.AlphaCutoff を指定できる。C# の RenderShaderBuilder.BuildMaskedSurface も閾値 0.5 の coverage を使える。 計画 G2。
 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#cutout)
 
-## Example 84
+## Example 87
 
 `MSAA / WebGLRenderTarget.samples`
 
 無し。一般 Forward／ゲーム用の MSAA 設定は無し。画面のジャギーには既定 Forward FXAA を使用できる。 計画 G6。
 
-## Example 85
+## Example 88
 
 `SMAAPass / TAARenderPass`
 
 無し。専用 SMAA・TAA profile は無し。一般的なエッジ処理は既定 Forward FXAA。時間蓄積や SMAA の効果は再現しない。 計画 G8。
 
-## Example 86
+## Example 89
 
 `SSAOPass / GTAOPass (game-skeleton)`
 
@@ -1046,7 +1087,7 @@ using Engine.Rendering.Vulkan;
 var ao = new ScreenSpaceEffectsOptions(32 * 1024 * 1024) { ReflectionStrength = 0, Temporal = false };
 ```
 
-## Example 87
+## Example 90
 
 `BokehPass / DepthOfField / OutlinePass / LUTPass / MotionBlurPass / AgXToneMapping`
 
@@ -1054,7 +1095,7 @@ var ao = new ScreenSpaceEffectsOptions(32 * 1024 * 1024) { ReflectionStrength = 
 
 [ゲーム側の作例](../examples/tonemap/README.md)
 
-## Example 88
+## Example 91
 
 `WebGLRenderTarget (second camera) / Reflector / multiple viewports`
 
@@ -1062,19 +1103,19 @@ var ao = new ScreenSpaceEffectsOptions(32 * 1024 * 1024) { ReflectionStrength = 
 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#cube-probe)
 
-## Example 89
+## Example 92
 
 `raster MRT / WebGLMultipleRenderTargets`
 
 無し。ゲーム側の一般 raster shader から複数 color attachment を宣言する仕組みは無し。既定の描画出力を受ける Compute では ComputePair が別経路として使える。 計画 G5。
 
-## Example 90
+## Example 93
 
 `VideoTexture`
 
 無し。動画デコード／動画 texture stream の公開機能は無し。代替は未確認。 計画 G3。
 
-## Example 91
+## Example 94
 
 `KTX2Loader / KTX2 / BasisTextureLoader`
 
@@ -1082,7 +1123,7 @@ var ao = new ScreenSpaceEffectsOptions(32 * 1024 * 1024) { ReflectionStrength = 
 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#texture)
 
-## Example 92
+## Example 95
 
 `DataArrayTexture / Data3DTexture / sampler2DArray / sampler3D`
 

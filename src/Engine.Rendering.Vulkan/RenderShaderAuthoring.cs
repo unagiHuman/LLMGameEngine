@@ -152,6 +152,22 @@ public sealed class RenderShaderBuilder
         if(Kind==RenderShaderKind.Material)cubes.Add(name,asset);else samples.Add(name,ColorSampleBinding.Cube(asset));
         return resource;
     }
+    /// <summary>Create the GLSL material compiler with the scene's two environment cubes and scalar values.
+    /// Pass the same ForwardEnvironment snapshot used by RenderSceneFrame.WithEnvironment.</summary>
+    public ShaderGlslCompiler GlslMaterial(ShaderExpr<ShaderFloat> time, ForwardEnvironment environment)
+    {
+        if (Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
+        ArgumentNullException.ThrowIfNull(environment);
+        environment.Validate();
+        var compiler = GlslInputs.Material(Graph, time);
+        compiler.BindCubeDeferred("sceneEnvironmentDiffuse", () => Cube("sceneEnvironmentDiffuse", environment.Lighting.DiffuseCube));
+        compiler.BindCubeDeferred("sceneEnvironmentSpecular", () => Cube("sceneEnvironmentSpecular", environment.Lighting.SpecularCube));
+        compiler.BindDeferred("sceneEnvironmentSpecularMipCount", () => Uniform("sceneEnvironmentSpecularMipCount", (float)environment.Lighting.SpecularCube.MipCount).Expression);
+        compiler.BindDeferred("sceneEnvironmentIntensity", () => Uniform("sceneEnvironmentIntensity", environment.Intensity).Expression);
+        compiler.BindDeferred("sceneEnvironmentYaw", () => Uniform("sceneEnvironmentYaw", environment.WorldToEnvironmentYaw).Expression);
+        return compiler;
+    }
+
     public ShaderShadowMap2D Shadow(string name,RenderDirectionalShadow shadow)
     {
         ArgumentNullException.ThrowIfNull(shadow);

@@ -50,7 +50,7 @@ The default adapter draws opaque base color (including a UV0 base-color map) and
 
 ## Environment
 
-`environment` in [Effects.cs](Effects.cs) assembles six linear RGBA faces with alpha 1, bakes diffuse irradiance and a specular mip chain on the CPU, and attaches them with `MaterialEnvironment.Radiance` in a typed material. The standard cube cap is 64 pixels per face. HDR/equirectangular import and GLSL `samplerCube` are unavailable.
+`environment` in [Effects.cs](Effects.cs) assembles six linear RGBA faces with alpha 1, bakes diffuse irradiance and a specular mip chain on the CPU, and attaches them with `MaterialEnvironment.Radiance` in a typed material. The standard cube cap is 64 pixels per face. See [scene environment](../scene-environment/README.md) for HDR/equirectangular import and [GLSL environment](../glsl-environment/README.md) for fragment cube sampling.
 
 ## Cube probe
 
