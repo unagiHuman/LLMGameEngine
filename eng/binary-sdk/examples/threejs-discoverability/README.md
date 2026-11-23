@@ -1,0 +1,73 @@
+# Three.js concepts in a generated game
+
+These examples use the Windows binary SDK and a fresh `game-skeleton`. The examples replace the game's entry point with a small offscreen capture host. Each case creates a new output folder and writes a GPU capture as PPM.
+
+```powershell
+$sdk = (Resolve-Path ./EngineSdk).Path
+& "$sdk/new-game.ps1" -Template game-skeleton -Name ThreeJsExamples -OutputDirectory ./ThreeJsExamples
+Copy-Item "$sdk/examples/threejs-discoverability/*.cs" ./ThreeJsExamples -Force
+& "$sdk/build-game.ps1" -Project ./ThreeJsExamples -Runtime CoreCLR -OutputDirectory ./ThreeJsProduct
+. "$sdk/dotnet-host.ps1"
+$dotnet = Resolve-BinarySdkDotnet -SdkRoot $sdk
+& $dotnet ./ThreeJsProduct/ThreeJsExamples.dll $sdk ./ThreeJsCapture gltf
+```
+
+Use a fresh output directory for each case. `Capture.cs` contains the shared public Forward/Deferred composition, Cook and readback setup.
+
+## glTF
+
+`gltf` in [Assets.cs](Assets.cs) imports and registers glTF 2.0 geometry and materials with `GltfSceneImporter.ImportFile` (or `Import` for already loaded bytes), `GltfRenderBinding.Register` and `Instantiate`. The supplied Fox is rigged, so this static example derives a bind-pose GLB in memory by removing animation, skin and joint attributes. Use the animation case to import the original unchanged Fox.
+
+The default adapter draws opaque base color (including a UV0 base-color map) and scalar metallic/roughness. It rejects normal, metallic-roughness, occlusion and emissive maps, nonzero emissive factors, MASK/BLEND, double-sided materials and material extensions. For a static asset, pass a `materialFactory` to create each named `ForwardMaterial`. The example shows that callback for base color. For other inputs the callback can bind a game-authored typed material and its textures within the blend, attribute and raster capabilities of the selected pipeline.
+
+## Animation
+
+`animation` in [Assets.cs](Assets.cs) imports Fox and CesiumMan with `IncludeSkinsAndAnimations: true`. The mixer crosses from clip 0 to clip 1 on Fox, and a player advances CesiumMan. `GltfAnimatedInstance` updates the posed geometry using CPU skinning. Each skin is limited to 32 joints, with at most four influences per vertex. The mixer blends two clips at a time. `GltfAnimatedInstance.Register` uses the default material adapter. See also SDK templates `scene-animation-mixer`, `scene-skeletal` and `scene-animation-state`. [Asset credits and licenses](THIRD-PARTY-NOTICES.md).
+
+## Texture
+
+`texture` in [Assets.cs](Assets.cs) cooks an in-memory 2×2 PNG using the default Windows decoder and sets repeat and mip generation explicitly. The cooker also accepts JPEG. Use sRGB for a color map and Data for numeric pixels. A cooked RGBA8 texture can contain mips. In the hand-written GLSL subset, RGBA8 `texture()` currently reads LOD 0.
+
+## LOD
+
+`lod` in [Geometry.cs](Geometry.cs) crosses a distance threshold, then captures the midpoint of the two-mesh ordered coverage crossfade. Use `RenderSceneLod.Apply` or `RenderSceneLodState` for a hard mesh switch with Forward. Crossfade requires opaque Deferred without deformation motion, generated geometry or transparent Deferred layers.
+
+## Vertex normals
+
+`normals` in [Geometry.cs](Geometry.cs) recomputes normals for a folded indexed quad with `RenderMeshNormals.Generate`. Split vertices along a hard edge when constructing a mesh.
+
+## Line
+
+`line` in [Geometry.cs](Geometry.cs) turns a point sequence into an indexed ribbon with `RenderLineDefinition.CreateMesh`. Width is in world units. Pass the active camera for view alignment and rebuild the mesh when it changes. The ribbon uses the mesh raster path and supports an optional authored gradient material.
+
+## Cutout
+
+`cutout` in [Geometry.cs](Geometry.cs) feeds UV.x into the typed surface coverage and uses `BuildMaskedSurface`. Coverage below 0.5 is discarded. This example uses an instance with shadow casting disabled. The hand-written GLSL parser has no `discard` and the ordinary base-map material has no per-material `alphaTest` switch.
+
+## Particles
+
+`particles` in [Particles.cs](Particles.cs) builds one bounded GPU emitter, a generated sprite atlas, camera-facing geometry and an authored premultiplied surface. `GpuParticleEffectAuthoring` supports one to three emitters and up to 128 particles total. A single 3D Sprite declaration and GL_POINTS drawing are unavailable. For 2D sprites, use the `scene-sprite` template and `SpriteScene`.
+
+## Environment
+
+`environment` in [Effects.cs](Effects.cs) assembles six linear RGBA faces with alpha 1, bakes diffuse irradiance and a specular mip chain on the CPU, and attaches them with `MaterialEnvironment.Radiance` in a typed material. The standard cube cap is 64 pixels per face. HDR/equirectangular import and GLSL `samplerCube` are unavailable.
+
+## Cube probe
+
+`probe` in [Effects.cs](Effects.cs) creates an opaque Forward source package, advances an explicitly budgeted `DynamicProbeUpdateJob` and uses the completed specular probe's environment in another scene. Capture is limited to 64 pixels per face and an explicitly frozen direct-light/emission source. It excludes arbitrary post-processing, transparent sources and recursive cube lighting. The game owns scheduling and replacement of the completed probe.
+
+## Forward AO
+
+`ao` in [Effects.cs](Effects.cs) uses `ScreenSpaceEffectsAuthoring` with authored Forward depth and surface guides. It turns reflection and temporal accumulation off for one captured frame. The ordinary skeleton `PostModule` receives a `ColorPipelineBuilder` and cannot attach this recipe directly. This example supplies its own `RenderAuthoringJob` instead. There is no dedicated GTAO implementation.
+
+## World text
+
+`text` in [Assets.cs](Assets.cs) cooks a Windows DirectWrite label, samples its Data texture's alpha in a premultiplied material, and puts that material on a 3D quad.
+
+## Bloom
+
+`bloom` in [Effects.cs](Effects.cs) feeds HDR emissive geometry into `MultiScaleBloomAuthoring` before tone mapping. Threshold, intensity and the narrow and wide radii are controllable separately.
+
+## Resolution
+
+`resolution` in [Effects.cs](Effects.cs) sets the GPU presentation render extent to 960×540 and output extent to 1920×1080. It exercises Bilinear, EdgeAware, FSR1 and NIS, and captures FSR1. These explicit filters require the GPU presentation path. Check `ForwardRenderer.QueryExtentLimits` for the chosen renderer before selecting dimensions.

@@ -50,11 +50,21 @@ if($ThreeJs){
     }
     $result=@(foreach($match in $mapped | Select-Object -First $Limit){
         $row=$match.row
-        [ordered]@{type=$row.name;category=$row.category;assemblies=@();members=@([ordered]@{kind='mapping';signature=$row.engine;summary=$row.difference});totalMembers=1;truncatedMembers=$false;examples=@($match.path);diagnostics=@();notes=@($row.difference);engine=$row.engine;difference=$row.difference;examplePath=$match.path;noEquivalent=$row.noEquivalent}
+        $paths=@($match.path)
+        if($row.examplePath){$paths+=@($row.examplePath)}
+        $item=[ordered]@{type=$row.name;category=$row.category;assemblies=@();members=@([ordered]@{kind='mapping';signature=$row.engine;summary=$row.difference});totalMembers=1;truncatedMembers=$false;examples=$paths;diagnostics=@();notes=@($row.difference);engine=$row.engine;difference=$row.difference;examplePath=$match.path;noEquivalent=$row.noEquivalent}
+        if($row.plannedGroup){$item['plannedGroup']=$row.plannedGroup}
+        $item
     })
     $hint='Use -Limit to show more mapping rows; search the actual engine entry with -Type.'
     if($Json){[ordered]@{matchedTypes=$mapped.Count;shownTypes=$result.Count;truncatedTypes=($mapped.Count -gt $Limit);hint=$hint;types=$result} | ConvertTo-Json -Depth 8;return}
-    foreach($item in $result){Write-Output ($item.type+' ['+$item.category+']');Write-Output ('  Engine: '+$item.engine);Write-Output ('  Difference: '+$item.difference);Write-Output ('  Example: '+$item.examplePath)}
+    foreach($item in $result){
+        Write-Output ($item.type+' ['+$item.category+']')
+        Write-Output ('  Engine: '+$item.engine)
+        Write-Output ('  Difference: '+$item.difference)
+        if($item.plannedGroup){Write-Output ('  Plan: '+$item.plannedGroup)}
+        foreach($path in $item.examples){Write-Output ('  Example: '+$path)}
+    }
     if($mapped.Count -gt $Limit){Write-Output ('Rows shown '+$result.Count+'/'+$mapped.Count+'; '+$hint)}
     return
 }
