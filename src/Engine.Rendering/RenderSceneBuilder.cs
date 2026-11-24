@@ -409,6 +409,7 @@ public sealed partial class RenderSceneBuilder
             writer.Write(material.Metallic); writer.Write(material.Roughness); writer.Write(material.BaseColorSrgbRgba);
             writer.Write(material.BaseTexture?.ContentSha256 ?? "");
             if (material.PbrMaps is { } maps) writer.Write(maps.NativeHash(material.BaseTexture?.ContentSha256 ?? ""));
+            if (material.VertexColors) writer.Write("vertex-colors-v1");
             if(material.ProgramBinding is {} binding)writer.Write(binding.StaticContentSha256);
             if(material.Blend!=ForwardMaterialBlend.Opaque){writer.Write("forward-material-blend-v1");writer.Write((int)material.Blend);}
             if(material.AuthorOrderedPremultiplied)writer.Write("author-ordered-premultiplied-v1");

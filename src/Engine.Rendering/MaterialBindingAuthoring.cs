@@ -111,6 +111,7 @@ public static partial class MaterialShaderAuthoring
         if(RequiresOpaqueDepth(program)||MaterialSceneSampling.ReadsDepth(program))json=ValidateOpaqueDepthReflection(json);
         if(MaterialSceneSampling.ReadsColor(program)||MaterialSceneSampling.UsesFrame(program))json=ValidateSceneReadReflection(json,program);
         if(IsTemporal(program))json=ValidatePreviousFrameReflection(json);
+        if (MaterialAttributeInputs.Required(vertex, program)) json = MaterialAttributeInputs.ValidateReflection(json);
         if(!IsBound(program,vertex)){ForwardLayout.ValidateReflection(json);return;}
         try
         {

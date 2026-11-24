@@ -181,6 +181,7 @@ public sealed unsafe partial class ForwardRenderer
         catch (Exception error)
         {
             _frameUniformUploaded = false; _uploadedInstancePayload = null;
+            _uploadedAttributeStorage = [];
             foreach(var material in _materials.Values)material.ValueHash="";
             slot.Finish = null; slot.Completion.TrySetException(error); slot.Completion = null;slot.MeshCopies=null;slot.MaterialCopies=null;
             if (slot.Submitted) { slot.Uploads.FailSubmitted();Poison("GPU frame failed after Submit: " + error.Message); FailGpuFrameTickets(error); }
@@ -204,6 +205,7 @@ public sealed unsafe partial class ForwardRenderer
         if(prepared is null)ForwardFrameValidation.Validate(input);else prepared.Validate(input);ValidateUiOverlay(input.Overlay);ValidateMaterialPrograms(input.Scene);
         ValidateSceneCapacity(input.Scene);
         PrepareSceneEnvironment(input.Scene);
+        PrepareAttributeCapacity(input.Scene);
         if(input.Scene.DeviceBudget is not null)
         {
             int count=checked(input.Scene.Instances.Length+input.Scene.Instances.Count(i=>i.LodCrossfade is not null));
@@ -217,7 +219,8 @@ public sealed unsafe partial class ForwardRenderer
         }
         bool replace = input.Scene.Meshes.Any(m => !_meshes.TryGetValue(m.Id, out var old)
             || !System.Runtime.InteropServices.MemoryMarshal.AsBytes(m.Vertices.AsSpan()).SequenceEqual(old.VertexBytes)
-            || !System.Runtime.InteropServices.MemoryMarshal.AsBytes(m.Indices.AsSpan()).SequenceEqual(old.IndexBytes))
+            || !System.Runtime.InteropServices.MemoryMarshal.AsBytes(m.Indices.AsSpan()).SequenceEqual(old.IndexBytes)
+            || !SameVertexStreams(m, old))
             || input.Scene.Materials.Any(m => !_materials.TryGetValue(m.Id, out var old) || old.Hash != MaterialNativeHash(m));
         if (replace)
         {

@@ -44,7 +44,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private ShaderModule Module(SpirvAsset asset,bool candidate=false)
     {ValidateModuleWorkgroup(asset);fixed(uint* words=asset.Words){var create=new ShaderModuleCreateInfo{SType=StructureType.ShaderModuleCreateInfo,CodeSize=(nuint)(asset.Words.Length*4),PCode=words};long timing=InitializationStart();Result result=_vk.CreateShaderModule(_device,in create,null,out var module);InitializationEnd("shader-module",timing,asset.Sha256);if(candidate)CandidateCheck(result,"CreateModule");else Check(result,"CreateModule");Created();return module;}}
-    private Pipeline Pipeline(SpirvAsset vertex,SpirvAsset? fragment,RenderPass pass,PipelineLayout layout,bool shadow,bool ui,bool candidate=false,uint surfaceAttachmentCount=0,ForwardMaterialBlend materialBlend=ForwardMaterialBlend.Opaque,bool transparentTemporal=false,bool deformationMotion=false,bool imageUi=false,bool sceneBackground=false,bool tangentInput=false
+    private Pipeline Pipeline(SpirvAsset vertex,SpirvAsset? fragment,RenderPass pass,PipelineLayout layout,bool shadow,bool ui,bool candidate=false,uint surfaceAttachmentCount=0,ForwardMaterialBlend materialBlend=ForwardMaterialBlend.Opaque,bool transparentTemporal=false,bool deformationMotion=false,bool imageUi=false,bool sceneBackground=false,bool tangentInput=false,bool attributeOffsets=false
 #if SHADER_DEVELOPMENT_WORKER
         ,bool background=false
 #endif
@@ -63,13 +63,18 @@ public sealed unsafe partial class ForwardRenderer
             VertexInputBindingDescription* bindings=stackalloc VertexInputBindingDescription[3];bindings[0]=new(0,ui&&!imageUi?24u:32u,VertexInputRate.Vertex);bindings[1]=new(1,160,VertexInputRate.Instance);
             bool extraVertex = deformationMotion || tangentInput;
             if(extraVertex)bindings[2]=new(2,16,VertexInputRate.Vertex);
-            VertexInputAttributeDescription* attrs=stackalloc VertexInputAttributeDescription[14];if(ui){attrs[0]=new(0,0,Format.R32G32Sfloat,0);attrs[1]=new(1,0,Format.R32G32B32A32Sfloat,8);if(imageUi)attrs[2]=new(2,0,Format.R32G32Sfloat,24);}else
+            if (attributeOffsets) ValidateVertexAttributeLocation();
+            VertexInputAttributeDescription* attrs=stackalloc VertexInputAttributeDescription[15];if(ui){attrs[0]=new(0,0,Format.R32G32Sfloat,0);attrs[1]=new(1,0,Format.R32G32B32A32Sfloat,8);if(imageUi)attrs[2]=new(2,0,Format.R32G32Sfloat,24);}else
             {
                 attrs[0]=new(0,0,Format.R32G32B32Sfloat,0);attrs[1]=new(1,0,Format.R32G32B32Sfloat,12);attrs[2]=new(2,0,Format.R32G32Sfloat,24);
                 for(uint i=3;i<12;i++)attrs[i]=new(i,1,Format.R32G32B32A32Sfloat,(i-3)*16);attrs[12]=new(12,1,Format.R32Uint,144);
                 if(extraVertex)attrs[13]=new(13,2,Format.R32G32B32A32Sfloat,0);
+                if (attributeOffsets) attrs[extraVertex ? 14 : 13] = new(MaterialAttributeInputs.Location, 1, Format.R32G32B32Uint, 148);
             }
-            var input=new PipelineVertexInputStateCreateInfo{SType=StructureType.PipelineVertexInputStateCreateInfo,VertexBindingDescriptionCount=sceneBackground?0u:ui?1u:extraVertex?3u:2u,PVertexBindingDescriptions=bindings,VertexAttributeDescriptionCount=sceneBackground?0u:ui?(imageUi?3u:2u):extraVertex?14u:13u,PVertexAttributeDescriptions=attrs};var assembly=new PipelineInputAssemblyStateCreateInfo{SType=StructureType.PipelineInputAssemblyStateCreateInfo,Topology=PrimitiveTopology.TriangleList};
+            uint attributeCount = sceneBackground ? 0u : ui ? (imageUi ? 3u : 2u) : (extraVertex ? 14u : 13u) + (attributeOffsets ? 1u : 0u);
+            if (attributeCount > _deviceLimits.MaxVertexInputAttributes)
+                throw new RenderContractException("FORWARD_VERTEX_INPUT_ATTRIBUTES", $"Need {attributeCount} vertex attributes; maxVertexInputAttributes={_deviceLimits.MaxVertexInputAttributes}.");
+            var input=new PipelineVertexInputStateCreateInfo{SType=StructureType.PipelineVertexInputStateCreateInfo,VertexBindingDescriptionCount=sceneBackground?0u:ui?1u:extraVertex?3u:2u,PVertexBindingDescriptions=bindings,VertexAttributeDescriptionCount=attributeCount,PVertexAttributeDescriptions=attrs};var assembly=new PipelineInputAssemblyStateCreateInfo{SType=StructureType.PipelineInputAssemblyStateCreateInfo,Topology=PrimitiveTopology.TriangleList};
             var viewport=new PipelineViewportStateCreateInfo{SType=StructureType.PipelineViewportStateCreateInfo,ViewportCount=1,ScissorCount=1};DynamicState* dynamic=stackalloc DynamicState[2];dynamic[0]=DynamicState.Viewport;dynamic[1]=DynamicState.Scissor;var dynamicState=new PipelineDynamicStateCreateInfo{SType=StructureType.PipelineDynamicStateCreateInfo,DynamicStateCount=2,PDynamicStates=dynamic};
             var raster=new PipelineRasterizationStateCreateInfo{SType=StructureType.PipelineRasterizationStateCreateInfo,PolygonMode=PolygonMode.Fill,CullMode=CullModeFlags.None,FrontFace=FrontFace.CounterClockwise,LineWidth=1};var multisample=new PipelineMultisampleStateCreateInfo{SType=StructureType.PipelineMultisampleStateCreateInfo,RasterizationSamples=SampleCountFlags.Count1Bit};
             bool additive=materialBlend==ForwardMaterialBlend.Additive;

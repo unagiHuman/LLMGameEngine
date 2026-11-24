@@ -34,6 +34,7 @@ public sealed partial class ShaderGlslCompiler
     /// <summary>Cost of the most recent compile attempt, including partial work on failure.</summary>
     public ShaderGlslCost LastCost { get; private set; } = new(0, [], []);
     internal bool ForceUnrollForTest { get; set; }
+    internal bool UseLitVertexColors { get; set; }
     public ShaderGlslCompiler(ShaderGraphBuilder graph) => this.graph=graph??throw new ArgumentNullException(nameof(graph));
     public void Bind<T>(string name, ShaderExpr<T> value) where T:struct
     {
@@ -178,7 +179,22 @@ public sealed partial class ShaderGlslCompiler
             linked?.Finish();
             var coverage = lower.Coverage();
             var surface = lower.LitSurface;
-            if (surface is not null) surface = surface with { GlslCoverage = coverage };
+            if (surface is not null)
+            {
+                if (UseLitVertexColors)
+                {
+                    var color = graph.ReuseInput<ShaderFloat4>(MaterialAttributeInputs.FragmentColor, ShaderSemantic.None);
+                    var rgb = graph.Compose(graph.Rgb(color), graph.Constant(1f));
+                    rgb = graph.Add(rgb, graph.Constant(Vector4.Zero, ShaderSemantic.LinearColor));
+                    surface = surface with { BaseColor = graph.Multiply(surface.BaseColor, rgb) };
+                    if (coverage is { } maskValue)
+                    {
+                        var invalid = graph.Less(maskValue, graph.Constant(0f));
+                        coverage = graph.Select(invalid, maskValue, graph.Multiply(maskValue, graph.Component(color, 3)));
+                    }
+                }
+                surface = surface with { GlslCoverage = coverage };
+            }
             else if (coverage is { } mask)
             {
                 // The same explicitly bound color can be returned by several fragment candidates.
@@ -252,7 +268,7 @@ public sealed partial class ShaderGlslCompiler
         _=>null
     };
 
-    private sealed class Lower
+    private sealed partial class Lower
     {
         private readonly ShaderGraphBuilder graph;
         private readonly ShaderGlslArithmetic math;
@@ -582,6 +598,13 @@ public sealed partial class ShaderGlslCompiler
                     continue;
                 }
                 if(declaration.Qualifier.Text=="out")throw Error("SHADER_GLSL_VARYING_QUALIFIER",declaration.Identifier.Span,"Declare a smooth vertex output using varying.",declaration.Identifier.Text);
+                if (declaration.Qualifier.Text == "attribute" ||
+                    declaration.Qualifier.Text == "in" && !globals.ContainsKey(declaration.Identifier.Text) && !VertexSceneInput(declaration.Identifier.Text))
+                {
+                    var name = declaration.Identifier.Text;
+                    if (!globals.ContainsKey(name))
+                        globals.Add(name, new Slot(declaration.Type.Text, () => ReadVertexAttribute(declaration)));
+                }
                 if(!globals.TryGetValue(declaration.Identifier.Text,out var bound))
                 {
                     if(VertexSceneInput(declaration.Identifier.Text))throw VertexResourceError(declaration.Identifier.Span,declaration.Identifier.Text);
@@ -613,6 +636,8 @@ public sealed partial class ShaderGlslCompiler
                 if (lit) BindLitFields(new(module, 1, 1));
                 foreach(var declaration in unit.Declarations)
                 {
+                    if (declaration.Qualifier.Text == "attribute")
+                        throw Error("SHADER_GLSL_ATTRIBUTE_STAGE", declaration.Identifier.Span, "Declare attributes in vertex GLSL and pass values to the fragment with a varying.", declaration.Identifier.Text);
                     if(declaration.Qualifier.Text=="const")
                     {
                         if(declaration.Type.Text is not ("float" or "int" or "bool" or "vec2" or "vec3" or "vec4"))throw TypeError(declaration.Type.Span,"Global const requires a scalar or vector type.");

@@ -59,7 +59,7 @@ public sealed unsafe partial class ForwardRenderer
         var lighting = scene.Environment;
         var background = scene.EnvironmentBackground;
         var previous = _sceneEnvironment;
-        bool pbr = scene.Materials.Any(material => material.PbrMaps is not null);
+        bool pbr = scene.Materials.Any(material => material.PbrMaps is not null || StandardVertexColors(material));
         bool needsNamedFallback = lighting is null && scene.Materials.Any(material =>
             DeclaredMaterialBinding(material) is { } binding &&
             _materialProgramLibrary?.FindPackage(binding.ProgramId) is { } package &&
@@ -278,7 +278,7 @@ public sealed unsafe partial class ForwardRenderer
         var target = _materials[material.Id];
         if (target.Pbr is not null)
         {
-            BindPbrMaskShadow(target, frame, cutoff);
+            BindPbrMaskShadow(target, frame, cutoff, StandardVertexColors(material));
             return true;
         }
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _sceneEnvironmentMaskShadowPipeline);

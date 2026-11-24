@@ -41,6 +41,7 @@ public static class ForwardReloadPayload
     {
         mesh.Validate();
         if (!mesh.TangentData.IsEmpty) throw new RenderContractException("RELOAD_MESH_TANGENTS", "FMV1 has no tangent attribute. Use a RenderSceneDocument candidate to replace geometry with tangents.");
+        if (mesh.HasVertexStreams) throw new RenderContractException("RELOAD_MESH_VERTEX_STREAMS", $"FMV1 cannot replace mesh '{mesh.Id}' with color or named attributes. Use a RenderSceneDocument candidate.");
         if(mesh.Vertices.Length>16384||mesh.Indices.Length>49152)throw new RenderContractException("RELOAD_MESH_BOUNDS");byte[] bytes=new byte[checked(12+mesh.Vertices.Length*32+mesh.Indices.Length*4)];"FMV1"u8.CopyTo(bytes);BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4),mesh.Vertices.Length);BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8),mesh.Indices.Length);
         int offset=12;foreach(var v in mesh.Vertices){foreach(float f in new[]{v.Position.X,v.Position.Y,v.Position.Z,v.Normal.X,v.Normal.Y,v.Normal.Z,v.Uv.X,v.Uv.Y}){BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(offset),f);offset+=4;}}foreach(uint index in mesh.Indices){BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(offset),index);offset+=4;}if(bytes.Length>MaximumPayloadBytes)throw new RenderContractException("RELOAD_SIZE");return bytes;
     }

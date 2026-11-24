@@ -101,8 +101,9 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `ShaderMaterial lighting / lit GLSL` | `ShaderGlslCompiler.CompileLitMaterial` | 名前付き HDR Forward 材質に標準の方向光、影、Ambient、場面の HDR 環境光を適用。従来の CompileMaterial は発光出力。 | [C#](#example-77) |
 | **Unavailable: lighting and material** | | | |
 | `lit translucent GLSL` | `無し` | 標準 Forward 照明を自動適用する GLSL 材質の対象は不透明と二値マスク。半透明は CompileTranslucentMaterial で発光と不透明度を指定する。 計画 G2。 | [詳細](#example-78) |
+| **Geometry** | | | |
+| `vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute` | `ForwardMesh.VertexColors / ForwardMesh.VertexAttributes / ForwardAttribute / ForwardMaterial.VertexColors / ShaderGraphBuilder.VertexAttribute` | Windows Forward。頂点色は線形 RGBA。float から vec4 までの名前付きストリームを4本設定できる。vertex GLSL で attribute または in と宣言し、fragment へは varying で渡す。 | [C#](#example-79) |
 | **Unavailable: geometry** | | | |
-| `vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute` | `無し` | 自由属性・頂点色の標準入力は無し。ForwardVertex には position / normal / UV0。固定色なら材質を分ける。 計画 G4。 | [詳細](#example-79) |
 | `InstancedBufferAttribute / InstancedMesh.setColorAt` | `無し` | 自由な instance 属性や instance 色列は無し。各 instance に別の材質を割り当てる方法は使える。 計画 G4。 | [詳細](#example-80) |
 | `morphTarget / morphAttributes / morphTargetInfluences` | `無し` | 標準 morph target 取り込み・補間は無し。作者側で固定 topology の頂点を更新することは可能。morph としての組み込み補間は未確認。 計画 G4。 | [詳細](#example-81) |
 | **Geometry** | | | |
@@ -1037,7 +1038,18 @@ _ = g.BuildSurface("gold", glsl.CompileLitMaterial("void main() { materialBaseCo
 
 `vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute`
 
-無し。自由属性・頂点色の標準入力は無し。ForwardVertex には position / normal / UV0。固定色なら材質を分ける。 計画 G4。
+[ゲーム側の作例](../examples/vertex-streams/README.md)
+
+```csharp
+using System.Numerics;
+using System.Linq;
+using Engine.Rendering;
+var mesh = ForwardGeometry.Quad("card", 0);
+mesh = mesh with { VertexColors = Enumerable.Repeat(new Vector4(1,.5f,.2f,1), mesh.Vertices.Length).ToArray(),
+    VertexAttributes = [new ForwardAttribute("shift", new Vector3[mesh.Vertices.Length])] };
+var graph = new ShaderGraphBuilder();
+var shift = graph.VertexAttribute<ShaderFloat3>("shift");
+```
 
 ## Example 80
 

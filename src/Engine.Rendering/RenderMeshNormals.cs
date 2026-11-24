@@ -10,6 +10,18 @@ namespace Engine.Rendering;
 /// the usual mesh/frame validation is still required before publication.</summary>
 public static class RenderMeshNormals
 {
+    /// <summary>Recompute normals on an owned copy without changing the vertex order or any additional streams.</summary>
+    public static ForwardMesh Generate(ForwardMesh mesh)
+    {
+        ArgumentNullException.ThrowIfNull(mesh);
+        var vertices = mesh.Vertices.ToArray();
+        var indices = mesh.Indices.ToArray();
+        Generate(vertices.AsSpan(), indices);
+        var result = mesh with { Vertices = vertices, Indices = indices };
+        using var hasher = new RenderMeshContentHasher();
+        return result with { AssetSha256 = hasher.Compute(result) };
+    }
+
     public static void Generate(Span<ForwardVertex> vertices, ReadOnlySpan<uint> indices)
     {
         RenderSceneBudget.ValidateMeshShape(vertices.Length, indices.Length, hasDeviceBudget: false, source: "Mesh normals");

@@ -170,7 +170,7 @@ internal static class ShaderGlslSyntax
                     do {var id=Identifier();Expect("=");declarations.Add(new(q,t,id,Expression()));}while(Take(","));
                     Expect(";");continue;
                 }
-                if(Current.Text is "uniform" or "varying" or "in" or "out")
+                if(Current.Text is "uniform" or "varying" or "in" or "out" or "attribute")
                 {
                     var q=Next();
                     if(varyingContract&&q.Text=="varying"&&Current.Text is "highp" or "mediump" or "lowp" or "flat" or "centroid" or "sample" or "noperspective" or "smooth")

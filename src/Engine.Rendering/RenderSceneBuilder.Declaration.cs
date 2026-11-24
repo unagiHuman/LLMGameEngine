@@ -102,8 +102,9 @@ public sealed partial class RenderSceneBuilder
             || owned.FixedTopologyMotion != mesh.FixedTopologyMotion) return false;
         var vertices = MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()); var indices = MemoryMarshal.AsBytes(mesh.Indices.AsSpan());
         bool same = vertices.SequenceEqual(MemoryMarshal.AsBytes(owned.Vertices.AsSpan())) && indices.SequenceEqual(MemoryMarshal.AsBytes(owned.Indices.AsSpan()))
-            && MemoryMarshal.AsBytes(owned.TangentData).SequenceEqual(MemoryMarshal.AsBytes(mesh.TangentData));
-        if (same) passComparedBytes += vertices.Length + (long)indices.Length;
+            && MemoryMarshal.AsBytes(owned.TangentData).SequenceEqual(MemoryMarshal.AsBytes(mesh.TangentData))
+            && owned.SameVertexStreams(mesh);
+        if (same) passComparedBytes += vertices.Length + (long)indices.Length + mesh.VertexStreamBytes;
         return same;
     }
 

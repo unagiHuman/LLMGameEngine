@@ -30,8 +30,6 @@ public sealed class GltfRenderBinding : IDisposable
         int[] used = asset.Placements.Select(p => p.PrimitiveIndex).Distinct().Order().ToArray();
         var meshes = used.ToDictionary(i => i, i => asset.Primitives[i].Mesh with { Id = assetId + "/mesh/" + i });
         int[] usedMaterials = used.Select(i => asset.Primitives[i].MaterialIndex).Distinct().Order().ToArray();
-        if (materialFactory is null && used.Any(i => asset.Primitives[i].Colors.Any(c => c != Vector4.One)))
-            throw new AssetImportException("GLTF_FORWARD_VERTEX_COLOR", "meshes", "Vertex colors are retained; supply a material adapter which consumes them.");
         var materialValues = usedMaterials.ToDictionary(i => i, i => materialFactory is null
             ? DefaultMaterial(asset, i, assetId + "/material/" + i)
             : materialFactory(asset.Materials[i], assetId + "/material/" + i));
@@ -140,6 +138,8 @@ public sealed class GltfRenderBinding : IDisposable
             BaseTexture = texture, PbrMaps = maps, ImportSourceSha256 = asset.SourceSha256,
             ImportTextureSha256 = texture?.ContentSha256, ImportAdapter = mapped ? "gltf-pbr-forward-v2" : "gltf-static-forward-v1",
             AlphaCutoff = mask ? Math.Min(1, material.AlphaCutoff) : null,
+            VertexColors = asset.Placements.Any(placement =>
+                asset.Primitives[placement.PrimitiveIndex] is var primitive && primitive.MaterialIndex == index && primitive.HasForwardColors),
             Blend = material.AlphaMode == "BLEND" ? ForwardMaterialBlend.AlphaBlend : ForwardMaterialBlend.Opaque
         };
 

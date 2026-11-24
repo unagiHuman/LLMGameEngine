@@ -39,13 +39,16 @@ public static partial class MaterialShaderAuthoring
         if (fragment.Resources.Length != 0 || vertex.Resources.Length != 0) throw new RenderContractException("MATERIAL_RESOURCE_UNSUPPORTED");
         if(fragment.Stage!=ShaderStage.Fragment||vertex.Stage!=ShaderStage.Vertex||fragment.EntryPoint!="engineMaterial"||vertex.EntryPoint!="engineVertex"||fragment.OutputSemantic!=ShaderSemantic.LinearColor||vertex.OutputSemantic!=ShaderSemantic.None||vertex.SurfaceOutputs is not null)throw new RenderContractException("MATERIAL_SHADER_CONTRACT");
         foreach(var p in fragment.Parameters)
-            if(p.Name switch{"sampled"=>p.Kind!="input"||p.Type!=ShaderValueType.Float4||p.Semantic!=ShaderSemantic.LinearColor,"factor"=>p.Kind!="uniform"||p.Type!=ShaderValueType.Float4||p.Semantic!=ShaderSemantic.LinearColor,"uv"=>p.Kind!="input"||p.Type!=ShaderValueType.Float2||p.Semantic!=ShaderSemantic.None,_=>!IsGlslVaryingInput(fragment,p)})throw new RenderContractException("MATERIAL_SHADER_PARAMETER");
+            if(p.Name switch{"sampled"=>p.Kind!="input"||p.Type!=ShaderValueType.Float4||p.Semantic!=ShaderSemantic.LinearColor,"factor"=>p.Kind!="uniform"||p.Type!=ShaderValueType.Float4||p.Semantic!=ShaderSemantic.LinearColor,"uv"=>p.Kind!="input"||p.Type!=ShaderValueType.Float2||p.Semantic!=ShaderSemantic.None,_=>!IsGlslVaryingInput(fragment,p)&&!MaterialAttributeInputs.ColorParameter(p, MaterialAttributeInputs.FragmentColor)})throw new RenderContractException("MATERIAL_SHADER_PARAMETER");
         ValidateVertexParameters(fragment,vertex);
     }
     private static void ValidateVertexParameters(ShaderProgram fragment,ShaderProgram vertex)
     {
+        MaterialAttributeInputs.Validate(vertex, fragment);
         foreach(var p in vertex.Parameters)
         {
+            if (MaterialAttributeInputs.TryAttribute(p, out _) || MaterialAttributeInputs.ColorParameter(p, MaterialAttributeInputs.VertexColor))
+                continue;
             if(p.Kind=="input"&&p.Semantic==ShaderSemantic.None&&
                (p.Name is "position" or "normal"&&p.Type==ShaderValueType.Float3||p.Name=="uv"&&p.Type==ShaderValueType.Float2))continue;
             if(p.Kind=="uniform")
@@ -67,6 +70,8 @@ public static partial class MaterialShaderAuthoring
         "factor"=>"i.color",
         "metallic"=>"i.material.x",
         "roughness"=>"i.material.y",
+        _ when MaterialAttributeInputs.TryAttribute(p, out _) || MaterialAttributeInputs.ColorParameter(p, MaterialAttributeInputs.VertexColor)
+            => MaterialAttributeInputs.Argument(vertex, fragment, p),
         _=>BoundArgument(fragment,p,vertex)
     };
     public static MaterialSourceMapEntry[] SourceMap(ShaderProgram fragment,ShaderProgram vertex)
@@ -84,7 +89,7 @@ public static partial class MaterialShaderAuthoring
         const string vertexExpression="float4 world=i.position.x*i.m0+i.position.y*i.m1+i.position.z*i.m2+i.m3;";
         const string baseExpression="decodeSrgb(baseMap.Sample(baseSampler,i.uv).rgb)*i.color.rgb";
         if(fixedForwardSource.Split(vertexExpression).Length!=3||fixedForwardSource.Split(baseExpression).Length!=2)throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
-        string fragmentArguments=string.Join(",",fragment.Parameters.Select(p=>p.Name switch{"sampled"=>"engineSampleMaterial(i.uv,i.material.z,i.material.w)","factor"=>"i.color",_=>GlslVaryingArgument(fragment,p)??"i.uv"}));
+        string fragmentArguments=string.Join(",",fragment.Parameters.Select(p=>p.Name switch{"sampled"=>"engineSampleMaterial(i.uv,i.material.z,i.material.w)","factor"=>"i.color",MaterialAttributeInputs.FragmentColor=>"i.engineVertexColor",_=>GlslVaryingArgument(fragment,p)??"i.uv"}));
         string vertexArguments=string.Join(",",vertex.Parameters.Select(p=>VertexArgument(fragment,vertex,p)));
         string Scope(string source,ShaderProgram program,string prefix)
         {source=source.Replace("_engineEncodeSrgb","_engine"+prefix+"EncodeSrgb");foreach(var function in program.NativeFunctions)source=System.Text.RegularExpressions.Regex.Replace(source,"\\b"+System.Text.RegularExpressions.Regex.Escape(function.Name)+"\\b","_engine"+prefix+"Native_"+function.Name);return source;}
@@ -96,6 +101,7 @@ public static partial class MaterialShaderAuthoring
             fixedSource=GlslVertexForwardSource(fixedSource.Replace("\r\n","\n"),fragment,vertex);
             fixedSource=GlslVertexFragmentBody(fixedSource,"fragmentMain",vertex);
         }
+        fixedSource = MaterialAttributeInputs.VertexSource(fixedSource, vertex, fragment);
         string source=Scope(fs.GeneratedSource,fragment,"Fragment")+ScopeGlslVertexFunctions(Scope(vs.GeneratedSource,vertex,"Vertex"),vertex)+fixedSource
             .Replace(baseExpression,"engineMaterial("+fragmentArguments+").rgb");
         // Explicit float interpolation keeps color-space and precision semantics inspectable; sampler hardware weight quantization is not the authoring contract.

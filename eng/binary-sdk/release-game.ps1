@@ -48,7 +48,9 @@ try{
    'shaders/scene-environment.frag.spv','shaders/scene-environment-background.vert.spv','shaders/scene-environment-background.frag.spv',
    'shaders/scene-environment-mask-shadow.vert.spv','shaders/scene-environment-mask-shadow.frag.spv',
    'shaders/standard-pbr.vert.spv','shaders/standard-pbr-tangent.vert.spv','shaders/standard-pbr-hdr.frag.spv',
-   'shaders/standard-pbr-ldr.frag.spv','shaders/standard-pbr-mask.frag.spv')
+   'shaders/standard-pbr-ldr.frag.spv','shaders/standard-pbr-mask.frag.spv',
+   'shaders/standard-pbr-color.vert.spv','shaders/standard-pbr-color-tangent.vert.spv',
+   'shaders/standard-pbr-color-mask.vert.spv','shaders/standard-pbr-color-mask.frag.spv')
  }
  Add-StandardSdkFiles $sdk $product $manifest.binarySdk.manifestSha256 $sdkFiles (-not [bool]$ProductDirectory)
  $result.productDirectory=$product;Mark 'build';$result.stage='identity';$identity=Get-DistributionProductIdentity $product

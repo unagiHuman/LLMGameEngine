@@ -23,7 +23,8 @@ public sealed partial class RenderSceneDocument
     public long OwnedBytes { get; }
     public string CanonicalJson { get; }
     public string Sha256 { get; }
-    public int JsonSchemaVersion => scene.DeviceBudget is not null ? 10 : HasPbrFields ? 11 : LegacyJsonSchemaVersion;
+    public int JsonSchemaVersion => scene.DeviceBudget is not null ? 10 : HasVertexFields ? 12 : HasPbrFields ? 11 : LegacyJsonSchemaVersion;
+    internal bool HasVertexFields => scene.Meshes.Any(mesh => mesh.HasVertexStreams) || scene.Materials.Any(material => material.VertexColors);
     internal bool HasPbrFields => scene.Meshes.Any(mesh => !mesh.TangentData.IsEmpty) || scene.Materials.Any(material => material.PbrMaps is not null);
     internal int LegacyJsonSchemaVersion => scene.GpuGrassPopulation is not null ? 9 : scene.GpuGrassWindTick is not null ? 8 : scene.LodCrossfadeEnabled ? 7 : scene.Materials.Any(m => m.ProgramBinding?.Lighting is not null) ? 6 : scene.Materials.Any(m => m.BaseTexture is {HasLegacySampler:false} || m.ProgramBinding?.Textures.Values.Any(t=>!t.HasLegacySampler)==true) ? 5
         : scene.Meshes.Any(m => m.FixedTopologyMotion) || scene.Materials.Any(m => m.ProgramBinding?.Shadows.Count > 0) ? 4 : ShadowSceneId is not null ? 3 : scene.Materials.Any(m => m.ProgramBinding is not null) ? 2 : SchemaVersion;
@@ -106,6 +107,13 @@ public sealed partial class RenderSceneDocument
         try { scene.Validate(); }
         catch (RenderContractException error) { Reject(error.Code, "The source Scene violates the existing Forward contract.", "scene", "valid ForwardScene", error.Code); }
         if (diagnostics.Any(d => d.Subject == "scene")) return Result();
+        if (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null)
+        {
+            foreach (var mesh in scene.Meshes.Where(mesh => mesh.HasVertexStreams))
+                Reject("TARGET_VERTEX_STREAMS_FORWARD", $"Mesh '{mesh.Id}' uses vertex colors or named vertex attributes.", "mesh:" + mesh.Id, "Windows Forward", target);
+            foreach (var material in scene.Materials.Where(material => material.VertexColors))
+                Reject("TARGET_VERTEX_COLORS_FORWARD", $"Material '{material.Id}' enables vertex colors.", "material:" + material.Id, "Windows Forward", target);
+        }
         if (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null)
             foreach (var material in scene.Materials.Where(material => material.PbrMaps is not null))
                 Reject("TARGET_STANDARD_PBR_MAPS_FORWARD", "Standard PBR maps require Windows Forward.", "material:" + material.Id, "Windows Forward", target);
@@ -329,7 +337,7 @@ public sealed partial class RenderSceneDocument
     };
     private static long PayloadBytes(ForwardScene source)
     {
-        try { return checked((source.GpuGrassPopulation?.GpuBytes ?? 0) + source.Meshes.Sum(m => checked((long)(m.Vertices?.Length ?? 0) * 32 + (long)(m.Indices?.Length ?? 0) * 4 + (long)m.TangentData.Length * 16)) + source.Materials.Sum(m => m.StandardTextureBytes + (m.ProgramBinding?.Textures.Values.Sum(t => (long)t.LogicalBytes) ?? 0) + (m.ProgramBinding?.Lighting is null ? 0 : RenderLighting.LightBufferBytes))); }
+        try { return checked((source.GpuGrassPopulation?.GpuBytes ?? 0) + source.Meshes.Sum(m => checked((long)(m.Vertices?.Length ?? 0) * 32 + (long)(m.Indices?.Length ?? 0) * 4 + (long)m.TangentData.Length * 16 + m.VertexStreamBytes)) + source.Materials.Sum(m => m.StandardTextureBytes + (m.ProgramBinding?.Textures.Values.Sum(t => (long)t.LogicalBytes) ?? 0) + (m.ProgramBinding?.Lighting is null ? 0 : RenderLighting.LightBufferBytes))); }
         catch (OverflowException) { throw new RenderContractException("SCENE_DOCUMENT_OWNED_BUDGET"); }
     }
     private static void Id(string id) { if (string.IsNullOrWhiteSpace(id) || id.Length > 4096) throw new RenderContractException("SCENE_DOCUMENT_ID"); }

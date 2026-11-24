@@ -79,7 +79,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private sealed class NativeBuffer{public VkBuffer Handle;public DeviceMemory Memory;public ulong Bytes,Allocation;public uint MemoryTypeIndex;}
     private sealed class NativeImage{public Image Handle;public DeviceMemory Memory;public ImageView View;public ulong Allocation;public uint Width,Height,MipLevels=1,Layers=1;public Format Format;public ImageAspectFlags Aspect;}
     private sealed class ShadowTarget{public NativeImage Image=null!;public Framebuffer Framebuffer;public DescriptorSet Set;}
-    private sealed class MeshTarget{public NativeBuffer Vertices=null!,Indices=null!;public NativeBuffer? Tangents;public byte[] TangentBytes=[];public uint IndexCount;public string Hash="";public byte[] VertexBytes=[],IndexBytes=[];
+    private sealed class MeshTarget{public NativeBuffer Vertices=null!,Indices=null!;public NativeBuffer? Tangents;public byte[] TangentBytes=[];public uint IndexCount;public string Hash="";public byte[] VertexBytes=[],IndexBytes=[];public ForwardMesh? VertexStreams;
         // The private immutable copy whose bytes VertexBytes/IndexBytes hold, or null when unproven.
         public ForwardMesh? OwnedSource;}
     private sealed class MaterialTarget{public NativeImage Image=null!;public PbrTarget? Pbr;public DescriptorPool Pool;public DescriptorSet Set;public Sampler Sampler;public ulong LogicalBytes;public string Hash="";public ForwardMaterialBlend Blend;public Pipeline AdditivePipeline,PremultipliedPipeline;public ProgramTarget? Program;public MaterialProgramBinding? Binding;public NativeBuffer? ProgramUniform,ProgramLights,ProgramShadow;public DescriptorPool ProgramPool;public DescriptorSet ProgramSet;public readonly Dictionary<string,NativeImage> ProgramImages=new(StringComparer.Ordinal);public readonly List<Sampler> ProgramSamplers=[];public string ValueHash="";public long UniformWrites;}
@@ -377,6 +377,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             DestroyPbrPipelines();
             DestroySceneEnvironment();
             DestroyMaterialProgramPipelines();
+            DestroyForwardAttributes();
             DestroyDirectionalShadows();
             DestroyGpuSharing();DestroyGpuFrameCommands();
             DestroyUiOverlay();DestroyDefaultFxaa();DestroyRenderPipeline();

@@ -9,14 +9,14 @@ public struct ForwardVertex
     public Vector3 Position;public Vector3 Normal;public Vector2 Uv;
     public ForwardVertex(Vector3 position,Vector3 normal,Vector2 uv){Position=position;Normal=normal;Uv=uv;}
 }
-public sealed record ForwardMesh(string Id,ForwardVertex[] Vertices,uint[] Indices,string AssetSha256,string SourceSymbol)
+public sealed partial record ForwardMesh(string Id,ForwardVertex[] Vertices,uint[] Indices,string AssetSha256,string SourceSymbol)
 {
     private readonly Vector4[]? tangents;
     /// <summary>Optional tangent XYZ and handedness (+1 or -1), one value per vertex. The mesh owns a copy.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Vector4[]? Tangents { get => tangents?.ToArray(); init => tangents = value?.ToArray(); }
     internal ReadOnlySpan<Vector4> TangentData => tangents;
-    internal long LogicalBytes => (long)Vertices.Length * 32 + (long)Indices.Length * 4 + (long)TangentData.Length * 16;
+    internal long LogicalBytes => (long)Vertices.Length * 32 + (long)Indices.Length * 4 + (long)TangentData.Length * 16 + VertexStreamBytes;
     /// <summary>Explicit CPU deformation correspondence. Vertex indices keep their logical identity across updates;
     /// the owner retains positions only after a successful frame. Exact index topology, instance incarnation and
     /// vertex program must still match. Change MotionIdentity or reset History when reassigning vertex identities.</summary>
@@ -42,6 +42,7 @@ public sealed record ForwardMesh(string Id,ForwardVertex[] Vertices,uint[] Indic
                     throw new RenderContractException("MESH_TANGENT_VALUE", $"Mesh '{Id}' requires a finite, nonzero tangent and a handedness of +1 or -1.");
             }
         }
+        ValidateVertexStreams(policy);
         foreach(var vertex in Vertices){if(!RenderMath.Finite(vertex.Position)||!RenderMath.Finite(vertex.Normal)||!float.IsFinite(vertex.Normal.LengthSquared())||vertex.Normal.LengthSquared()<1e-8f||!float.IsFinite(vertex.Uv.X)||!float.IsFinite(vertex.Uv.Y))throw new RenderContractException("MESH_NONFINITE");observe?.Invoke(vertex);}
         foreach(uint index in Indices)if(index>=Vertices.Length)throw new RenderContractException("MESH_INDEX");
         if(!RenderMath.Hash(AssetSha256)||string.IsNullOrWhiteSpace(SourceSymbol)||SourceSymbol.Length>4096)throw new RenderContractException("ASSET_PROVENANCE");
@@ -52,6 +53,9 @@ public enum ForwardMaterialBlend { Opaque=0,Additive=1,Premultiplied=2,AlphaBlen
 /// <summary>Metallic-roughness subset. Texture RGB is sRGB; factor and scalar parameters are linear. Mask and blend use base color alpha combined with the image alpha.</summary>
 public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Metallic,float Roughness,byte[] BaseColorSrgbRgba,string AssetSha256,string SourceSymbol)
 {
+    /// <summary>Multiply the standard surface base color by the mesh's linear RGBA vertex colors.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool VertexColors { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ForwardMaterialBlend Blend {get;init;}
     /// <summary>Explicit named, non-temporal premultiplied batches. The author owns instance/index draw

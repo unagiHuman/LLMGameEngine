@@ -60,6 +60,24 @@ public sealed class RenderMeshContentHasher : IDisposable
         }
     }
 
+    /// <summary>Hash a validated mesh including optional vertex streams. Meshes without streams keep the base content digest.</summary>
+    public string Compute(ForwardMesh mesh)
+    {
+        ArgumentNullException.ThrowIfNull(mesh);
+        mesh.Validate(deviceBudget);
+        if (mesh.TangentData.IsEmpty && !mesh.HasVertexStreams) return Compute(mesh.Vertices, mesh.Indices);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()));
+        hash.AppendData(MemoryMarshal.AsBytes(mesh.Indices.AsSpan()));
+        if (!mesh.TangentData.IsEmpty)
+        {
+            hash.AppendData("tangents-v1"u8);
+            hash.AppendData(MemoryMarshal.AsBytes(mesh.TangentData));
+        }
+        mesh.AppendVertexStreamsToHash(hash);
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
     internal static string ComputeOwned(ReadOnlySpan<byte> vertices, ReadOnlySpan<byte> indices)
     {
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
