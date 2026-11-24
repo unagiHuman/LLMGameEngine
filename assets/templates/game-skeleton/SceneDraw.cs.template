@@ -98,13 +98,34 @@ public sealed class SceneDraw
     public void Box(string id, Vector3 position, Vector3 size, Vector4? color = null) => Add(id, PrimitiveFactory.Box(id, F(size.X), F(size.Y), F(size.Z)), position, color);
     public void Sphere(string id, Vector3 position, float radius, Vector4? color = null) => Add(id, PrimitiveFactory.Sphere(id, F(radius)), position, color);
     public void Plane(string id, float width, float depth, Vector3 position = default, Vector4? color = null) => Add(id, PrimitiveFactory.Plane(id, F(width), F(depth)), position, color);
+    /// <summary>Place an authored mesh and material. Their IDs identify the retained resources.</summary>
+    public void Mesh(string id, ForwardMesh mesh, ForwardMaterial material, Matrix4x4 world, bool castShadow = true)
+        => Builder.AddMesh(mesh).AddMaterial(material).AddInstance(id, mesh.Id, material.Id, world, nextId++, castShadow);
+    /// <summary>Place a mesh from PrimitiveFactory with an authored material.</summary>
+    public void Mesh(string id, PrimitiveAsset primitive, ForwardMaterial material, Matrix4x4 world, bool castShadow = true)
+        => Mesh(id, primitive.Mesh, material, world, castShadow);
+    public void Cylinder(string id, Vector3 position, float radiusTop = 1, float radiusBottom = 1, float height = 1,
+        Vector4? color = null, bool castShadow = true)
+        => Add(id, PrimitiveFactory.Cylinder(id, radiusTop, radiusBottom, height), position, color, castShadow);
+    public void Cone(string id, Vector3 position, float radius = 1, float height = 1, Vector4? color = null, bool castShadow = true)
+        => Add(id, PrimitiveFactory.Cone(id, radius, height), position, color, castShadow);
+    public void Torus(string id, Vector3 position, float radius = 1, float tube = .4f, Vector4? color = null, bool castShadow = true)
+        => Add(id, PrimitiveFactory.Torus(id, radius, tube), position, color, castShadow);
+    public void Circle(string id, Vector3 position, float radius = 1, Vector4? color = null, bool castShadow = true)
+        => Add(id, PrimitiveFactory.Circle(id, radius), position, color, castShadow);
+    public void Ring(string id, Vector3 position, float innerRadius = .5f, float outerRadius = 1, Vector4? color = null, bool castShadow = true)
+        => Add(id, PrimitiveFactory.Ring(id, innerRadius, outerRadius), position, color, castShadow);
+    public void Capsule(string id, Vector3 position, float radius = 1, float height = 1, Vector4? color = null, bool castShadow = true)
+        => Add(id, PrimitiveFactory.Capsule(id, radius, height), position, color, castShadow);
+    public void Icosahedron(string id, Vector3 position, float radius = 1, int detail = 0, Vector4? color = null, bool castShadow = true)
+        => Add(id, PrimitiveFactory.Icosahedron(id, radius, detail), position, color, castShadow);
     /// <summary>Declare a glTF model with stable renderer IDs. Choose a non-overlapping object ID range.</summary>
     public void Gltf(string path, string id, Matrix4x4 placement, uint firstObjectId, int? clipIndex = null, double seconds = 0)
         => Assets.Gltf(path).Declare(Builder, id, placement, firstObjectId, clipIndex, seconds);
     private static Fix64 F(float value) => Fix64.Parse(value.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
-    private void Add(string id, PrimitiveAsset primitive, Vector3 position, Vector4? color)
+    private void Add(string id, PrimitiveAsset primitive, Vector3 position, Vector4? color, bool castShadow = false)
     {
         Builder.AddMesh(primitive.Mesh).AddOpaqueMaterial(id, color ?? new Vector4(.26f,.32f,.38f,1))
-            .AddInstance(id, primitive.Mesh.Id, id, Matrix4x4.CreateTranslation(position), nextId++, false);
+            .AddInstance(id, primitive.Id, id, Matrix4x4.CreateTranslation(position), nextId++, castShadow);
     }
 }

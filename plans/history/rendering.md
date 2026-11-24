@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-24：[Three.js G4 の基本形状](../engine-threejs-vertex-instance-progress.md)。`PrimitiveFactory` に基本形状、ゲーム骨組みに `SceneDraw.Mesh` を追加。画像と検証結果は[専用報告](../../artifacts/threejs-vertex-instance/report.md)を参照。
+
 2026-11-24：[glTF の UV 回転と法線の向き](../engine-gltf-orientation-progress.md)。Khronos の試験モデルを基準に標準 PBR の回転と接線なしの +Y を修正。比較画像・回帰・SDK 公開は専用報告を参照。
 
 2026-11-24：[G3 の glTF 既定PBRと骨格付き材質更新](../engine-threejs-pbr-maps-progress.md)。Windows Forward の基本色・MR・法線・AO・発光・アルファを既定で読み、骨格付きの材質を更新できる。画像照合とSDK公開は専用報告を参照。

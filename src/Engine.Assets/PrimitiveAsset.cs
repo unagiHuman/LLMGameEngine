@@ -5,7 +5,7 @@ using Engine.Rendering;
 
 namespace Engine.Assets;
 
-public enum PrimitiveKind { Box, Sphere, Capsule, Plane }
+public enum PrimitiveKind { Box, Sphere, Capsule, Plane, Cylinder, Cone, Torus, Circle, Ring, Lathe, Extrude, Tube, Icosahedron, Octahedron, Dodecahedron, Tetrahedron }
 
 /// <summary>Canonical Q32.32 metre dimensions. Box=(half X,Y,Z), Sphere=(radius,0,0), Capsule=(radius,half segment,0), Plane=(half X,0,half Z).</summary>
 public readonly record struct PrimitiveDimensions(long XRaw, long YRaw, long ZRaw);
@@ -38,7 +38,7 @@ public sealed class PrimitiveAsset
 }
 
 /// <summary>Centred, metre-sized meshes with outward winding, unit normals and UVs. Does not alter the legacy ForwardGeometry shapes.</summary>
-public static class PrimitiveFactory
+public static partial class PrimitiveFactory
 {
     private const long S = Fix64.Scale;
     private readonly record struct SphereKey(string Id,long Radius,int Segments,int Rings);
@@ -102,7 +102,7 @@ public static class PrimitiveFactory
         // Exact immutable inputs are the whole key. A hit reuses only an earlier successful
         // geometry/identity validation; changed inputs take the original construction path.
         var key=new SphereKey(id,r,segments,rings);if(Cached(key) is {} cached)return cached;
-        var profile = new Ring[rings + 1]; float rm = Metres(r);
+        var profile = new ProfileRing[rings + 1]; float rm = Metres(r);
         for (int row = 0; row <= rings; row++)
         {
             float angle = MathF.PI * row / rings, sine = MathF.Sin(angle), cosine = MathF.Cos(angle);
@@ -120,7 +120,7 @@ public static class PrimitiveFactory
         long h = halfHeight - r; long rows = 2L * capRings + (h > 0 ? 2 : 1);
         ValidateTessellation(segments, capRings, rows, minimumRings: 1);
         float rm = Metres(r), hm = Metres(h), total = MathF.PI * rm + 2 * hm;
-        var profile = new List<Ring>();
+        var profile = new List<ProfileRing>();
         for (int row = 0; row <= capRings; row++)
         {
             float angle = MathF.PI * .5f * row / capRings, sine = row == 0 ? 0 : row == capRings ? 1 : MathF.Sin(angle);
@@ -136,14 +136,14 @@ public static class PrimitiveFactory
         }
         return Lathe(id, PrimitiveKind.Capsule, new(r, h, 0), segments, profile.ToArray());
     }
-    private readonly record struct Ring(float Radius, float Y, float NormalRadius, float NormalY, float V);
+    private readonly record struct ProfileRing(float Radius, float Y, float NormalRadius, float NormalY, float V);
     private static void ValidateTessellation(int segments, int rings, long rows, int minimumRings = 2)
     {
         if (segments is < 3 or > 65535 || rings < minimumRings || rows is < 3 or > 65536
             || ((long)segments + 1) * rows > 65536 || (rows - 1) * segments * 6 > 196608)
             throw new AssetImportException("PRIMITIVE_TESSELLATION", "segments/rings", "Requires valid subdivisions within existing Mesh capacities.");
     }
-    private static PrimitiveAsset Lathe(string id, PrimitiveKind kind, PrimitiveDimensions dimensions, int segments, Ring[] profile)
+    private static PrimitiveAsset Lathe(string id, PrimitiveKind kind, PrimitiveDimensions dimensions, int segments, ProfileRing[] profile)
     {
         var vertices = new ForwardVertex[(segments + 1) * profile.Length]; var indices = new List<uint>();
         for (int row = 0; row < profile.Length; row++) for (int column = 0; column <= segments; column++)

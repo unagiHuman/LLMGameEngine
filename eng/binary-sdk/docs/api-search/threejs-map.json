@@ -1225,18 +1225,54 @@
       ]
     },
     {
-      "category": "Unavailable: geometry",
+      "category": "Geometry",
       "name": "CylinderGeometry / ConeGeometry / TorusGeometry / RingGeometry / LatheGeometry / ExtrudeGeometry / TubeGeometry",
-      "engine": "無し",
-      "difference": "専用プリミティブは無し。アプリ側で頂点・index を用意し ForwardMesh として登録できる。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G4",
-      "searchTerms": [
-        "TorusKnotGeometry"
+      "engine": "PrimitiveFactory.Cylinder / Cone / Torus / Ring / Lathe / Extrude / Tube",
+      "difference": "角度はラジアン、UV は左上原点。Extrude は XY の輪郭と穴を +Z に押し出す。Tube は点列または曲線を取る。",
+      "example": "using Engine.Assets;\nvar cylinder = PrimitiveFactory.Cylinder(\"cylinder\", radiusTop: .4f, radiusBottom: .7f, height: 2);\nvar cone = PrimitiveFactory.Cone(\"cone\");\nvar torus = PrimitiveFactory.Torus(\"torus\");\nvar ring = PrimitiveFactory.Ring(\"ring\");\nvar lathe = PrimitiveFactory.Lathe(\"lathe\");\nvar extrude = PrimitiveFactory.Extrude(\"extrude\");\nvar tube = PrimitiveFactory.Tube(\"tube\", radius: .1f);",
+      "refs": [
+        "T:Engine.Assets.PrimitiveFactory",
+        "M:Engine.Assets.PrimitiveFactory.Cylinder(System.String,System.Single,System.Single,System.Single,System.Int32,System.Int32,System.Boolean,System.Single,System.Single)",
+        "M:Engine.Assets.PrimitiveFactory.Cone(System.String,System.Single,System.Single,System.Int32,System.Int32,System.Boolean,System.Single,System.Single)",
+        "M:Engine.Assets.PrimitiveFactory.Torus(System.String,System.Single,System.Single,System.Int32,System.Int32,System.Single,System.Single,System.Single)",
+        "M:Engine.Assets.PrimitiveFactory.Ring(System.String,System.Single,System.Single,System.Int32,System.Int32,System.Single,System.Single)",
+        "M:Engine.Assets.PrimitiveFactory.Lathe(System.String,System.Collections.Generic.IReadOnlyList{System.Numerics.Vector2},System.Int32,System.Single,System.Single)",
+        "M:Engine.Assets.PrimitiveFactory.Extrude(System.String,System.Collections.Generic.IReadOnlyList{System.Numerics.Vector2},System.Collections.Generic.IReadOnlyList{System.Collections.Generic.IReadOnlyList{System.Numerics.Vector2}},System.Single,System.Boolean,System.Single,System.Nullable{System.Single},System.Int32,System.Int32,System.Single)",
+        "M:Engine.Assets.PrimitiveFactory.Tube(System.String,System.Func{System.Single,System.Numerics.Vector3},System.Int32,System.Single,System.Int32,System.Boolean)"
       ],
-      "examplePath": "examples/threejs-discoverability/README.md#vertex-normals"
+      "examplePath": "examples/primitive-surfaces/README.md"
+    },
+    {
+      "category": "Geometry",
+      "name": "CircleGeometry",
+      "engine": "PrimitiveFactory.Circle",
+      "difference": "XY 平面の円板。正面は +Z。角度と分割を指定できる。",
+      "example": "using Engine.Assets;\nvar geometry = PrimitiveFactory.Circle(\"disk\", .75f, 24);",
+      "refs": ["M:Engine.Assets.PrimitiveFactory.Circle(System.String,System.Single,System.Int32,System.Single,System.Single)"],
+      "examplePath": "examples/primitive-surfaces/README.md"
+    },
+    {
+      "category": "Geometry",
+      "name": "CapsuleGeometry",
+      "engine": "PrimitiveFactory.Capsule",
+      "difference": "float 版の height は直線部分。既存の Fix64 版は全高を取る。",
+      "example": "using Engine.Assets;\nvar geometry = PrimitiveFactory.Capsule(\"capsule\", .5f, .8f, radialSegments: 24);",
+      "refs": ["M:Engine.Assets.PrimitiveFactory.Capsule(System.String,System.Single,System.Single,System.Int32,System.Int32,System.Int32)"],
+      "examplePath": "examples/primitive-surfaces/README.md"
+    },
+    {
+      "category": "Geometry",
+      "name": "IcosahedronGeometry / OctahedronGeometry / DodecahedronGeometry / TetrahedronGeometry",
+      "engine": "PrimitiveFactory.Icosahedron / Octahedron / Dodecahedron / Tetrahedron",
+      "difference": "detail 0 は平坦な法線、detail 1 以上は半径上に再投影した法線。",
+      "example": "using Engine.Assets;\nvar geometry = PrimitiveFactory.Icosahedron(\"ico\", .8f, detail: 2);",
+      "refs": [
+        "M:Engine.Assets.PrimitiveFactory.Icosahedron(System.String,System.Single,System.Int32)",
+        "M:Engine.Assets.PrimitiveFactory.Octahedron(System.String,System.Single,System.Int32)",
+        "M:Engine.Assets.PrimitiveFactory.Dodecahedron(System.String,System.Single,System.Int32)",
+        "M:Engine.Assets.PrimitiveFactory.Tetrahedron(System.String,System.Single,System.Int32)"
+      ],
+      "examplePath": "examples/primitive-surfaces/README.md"
     },
     {
       "category": "Unavailable: geometry",

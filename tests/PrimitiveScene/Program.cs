@@ -44,6 +44,55 @@ Reject(() => PrimitiveFactory.Sphere(" ", F("0.5")), "PRIMITIVE_ID");
 var capsule = PrimitiveFactory.Capsule("capsule", F("0.5"), F("2"));
 var plane = PrimitiveFactory.Plane("plane", F("8"), F("6"));
 var sphereCapsule = PrimitiveFactory.Capsule("zero-segment", F("0.5"), F("1"));
+var extrudeWithHole = PrimitiveFactory.Extrude("hole",
+    [new(-1,-1), new(1,-1), new(1,1), new(-1,1)],
+    [[new(-.4f,-.4f), new(.4f,-.4f), new(.4f,.4f), new(-.4f,.4f)]]);
+var moreShapes = new[]
+{
+    PrimitiveFactory.Cylinder("frustum", .42f, .72f, 2, 16, 2, thetaStart: .2f, thetaLength: 5.13f),
+    PrimitiveFactory.Cone("cone", radialSegments: 16, heightSegments: 4),
+    PrimitiveFactory.Torus("torus", arc: 5.5f),
+    PrimitiveFactory.Circle("disk", thetaLength: 4.5f),
+    PrimitiveFactory.Ring("annulus", phiSegments: 2),
+    PrimitiveFactory.Lathe("lathe"),
+    PrimitiveFactory.Extrude("beveled"), extrudeWithHole,
+    PrimitiveFactory.Tube("tube", radius: .12f),
+    PrimitiveFactory.Tube("closedTube", t => new(MathF.Cos(t * MathF.Tau), MathF.Sin(t * MathF.Tau), 0), radius: .1f, closed: true),
+    PrimitiveFactory.Capsule("visualCapsule"),
+    PrimitiveFactory.Icosahedron("ico", detail: 3),
+    PrimitiveFactory.Octahedron("oct"), PrimitiveFactory.Dodecahedron("dod"), PrimitiveFactory.Tetrahedron("tet")
+};
+foreach (var shape in moreShapes)
+{
+    var mesh = shape.Mesh;
+    bool outward = true, hasArea = false;
+    for (int i = 0; i < mesh.Indices.Length; i += 3)
+    {
+        var a = mesh.Vertices[mesh.Indices[i]];
+        var b = mesh.Vertices[mesh.Indices[i + 1]];
+        var c = mesh.Vertices[mesh.Indices[i + 2]];
+        Vector3 cross = Vector3.Cross(b.Position - a.Position, c.Position - a.Position);
+        if (cross.LengthSquared() < 1e-14f) continue; // coincident pole vertices in Three.js topology
+        outward &= Vector3.Dot(cross, a.Normal + b.Normal + c.Normal) > 0;
+        hasArea = true;
+    }
+    Check(outward && hasArea && mesh.Vertices.All(v => MathF.Abs(v.Normal.LengthSquared() - 1) < 1e-5f),
+        shape.Id + " outward triangles and unit normals");
+}
+float capArea = 0;
+var holed = extrudeWithHole.Mesh;
+for (int i = 0; i < holed.Indices.Length; i += 3)
+{
+    var a = holed.Vertices[holed.Indices[i]];
+    var b = holed.Vertices[holed.Indices[i + 1]];
+    var c = holed.Vertices[holed.Indices[i + 2]];
+    if (a.Position.Z == -.2f && b.Position.Z == -.2f && c.Position.Z == -.2f)
+        capArea += Vector3.Cross(b.Position - a.Position, c.Position - a.Position).Length() * .5f;
+}
+Check(MathF.Abs(capArea - (4 - .64f)) < 1e-5f, "extrusion cap area excludes the hole");
+Reject(() => PrimitiveFactory.Extrude("cross", [new(0,0), new(2,1), new(0,2), new(1,0)]), "PRIMITIVE_CONTOUR");
+Reject(() => PrimitiveFactory.Cylinder("tooLarge", radialSegments: int.MaxValue, heightSegments: int.MaxValue), "PRIMITIVE_TESSELLATION");
+Reject(() => PrimitiveFactory.Icosahedron("tooLarge", detail: int.MaxValue), "PRIMITIVE_TESSELLATION");
 foreach (var primitive in new[] { box, sphere, capsule, plane, sphereCapsule })
 {
     var mesh = primitive.Mesh; bool topology = true, normals = true;
