@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-24：[glTF の UV 回転と法線の向き](../engine-gltf-orientation-progress.md)。Khronos の試験モデルを基準に標準 PBR の回転と接線なしの +Y を修正。比較画像・回帰・SDK 公開は専用報告を参照。
+
 2026-11-24：[G3 の glTF 既定PBRと骨格付き材質更新](../engine-threejs-pbr-maps-progress.md)。Windows Forward の基本色・MR・法線・AO・発光・アルファを既定で読み、骨格付きの材質を更新できる。画像照合とSDK公開は専用報告を参照。
 
 2026-11-24：[G3 の標準 PBR マップと接線](../engine-threejs-pbr-maps-progress.md)。Windows Forward の標準材質に画像・UV変換・接線空間の法線を接続。検証・公開は専用報告を参照。

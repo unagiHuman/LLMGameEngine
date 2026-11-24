@@ -77,7 +77,8 @@ float3 standardNormal(float3 n, float4 tangent, float3 position, float2 uv)
     float greatest = max(dot(t, t), dot(b, b));
     if (greatest <= 1e-20) return n;
     float sign = dot(cross(dx, dy), n) < 0 ? -1 : 1;
-    return normalizedOr((t * mapped.x + b * mapped.y) * (sign * rsqrt(greatest)) + n * mapped.z, n);
+    // glTF normal maps use +Y toward decreasing V, while texture UVs have a top-left origin.
+    return normalizedOr((t * mapped.x - b * mapped.y) * (sign * rsqrt(greatest)) + n * mapped.z, n);
 }
 
 FragmentOutput standardFragment(PbrVertexOutput i, bool hdr)

@@ -1,6 +1,6 @@
 # glTF の標準 PBR と骨格付き材質
 
-Node.js で `node generate.mjs <新しいフォルダ>` を実行すると、画像を内蔵した GLB を作ります。外部の素材は不要です。`mapped.glb` は標準マップ、マスク、半透明、UV変換、接線あり／なしを含みます。`skinned.glb` は1関節のアニメーションと同じ標準マップを使います。
+Node.js で `node generate.mjs <新しいフォルダ>` を実行すると、画像を内蔵した GLB を作ります。外部の素材は不要です。`mapped.glb` は標準マップ、マスク、半透明、UV変換、接線あり／なしを含みます。`skinned.glb` は1関節のアニメーションと同じ標準マップを使います。`orientation.glb` は回転先の色と、同じ光を受けた実法線・法線マップの明るさを検査します。通常 UV と鏡像 UV をそれぞれ接線あり・なしで描きます。
 
 公開済みSDKの `new-game.ps1 -Template game-skeleton` で作ったゲームに [Program.cs](Program.cs) と [StudioHdr.cs](../scene-environment/StudioHdr.cs) をコピーします。同じSDKの `build-game.ps1` でビルドし、製品に SDK のパス、生成した GLB のディレクトリ、新しい出力ディレクトリの順に渡します。
 
