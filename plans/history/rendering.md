@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-24：[照明付き GLSL 材質と切り抜き影](../engine-threejs-lit-glsl-progress.md)。標準 Forward 照明へ材質値を接続し、色と影で GLSL の `discard` を共有。画像、確認結果、SDK 公開は専用報告を参照。
+
 2026-11-23：[GLSL ノイズ集と材質の明示微分](../engine-glsl-noise-library-progress.md)。shader IR 51 と固定 include、ノイズとテクスチャ反復の作例を追加。測定と公開は専用報告を参照。
 
 2026-11-22：[GLSL の RGBA16F と mip](../engine-glsl-half-mip-progress.md)。Windows の数値テクスチャを binary16 と全 mip に対応させ、明示 LOD と材質フラグメントの微分による LOD を接続。画像、互換性、検証、統合と公開は専用報告を参照。

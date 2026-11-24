@@ -91,7 +91,13 @@ public sealed record ShaderNodeInspection(int Id, string Operation, ShaderValueT
 /// <summary>Five typed opaque Surface fields from one builder; Normal is explicitly in world space.</summary>
 public sealed record ShaderMaterialSurface(ShaderExpr<ShaderFloat4> BaseColor,ShaderExpr<ShaderFloat> Metallic,
     ShaderExpr<ShaderFloat> Roughness,ShaderExpr<ShaderFloat3> Emission,ShaderExpr<ShaderFloat3> Normal)
-{ public ShaderExpr<ShaderFloat3>? LightingRadiance {get;init;} public ShaderMaterialTemporalSurface? Temporal {get;init;} internal ShaderSourceSpan? GlslTranslucentSource {get;init;} }
+{
+    public ShaderExpr<ShaderFloat3>? LightingRadiance {get;init;}
+    public ShaderMaterialTemporalSurface? Temporal {get;init;}
+    internal ShaderSourceSpan? GlslTranslucentSource {get;init;}
+    internal bool GlslLit {get;init;}
+    internal ShaderExpr<ShaderFloat>? GlslCoverage {get;init;}
+}
 /// <summary>Explicit previous corresponding world point and exact nonzero identity. Invalid/newborn points reject History;
 /// Reactive is a finite unit confidence loss. This does not change authoritative simulation state.</summary>
 public sealed record ShaderMaterialTemporalSurface(ShaderExpr<ShaderFloat3> PreviousWorldPosition,ShaderExpr<ShaderBool> Valid,

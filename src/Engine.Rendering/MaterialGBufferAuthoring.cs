@@ -10,6 +10,8 @@ public static partial class MaterialShaderAuthoring
     public static void ValidateGBuffer(ShaderProgram fragment, ShaderProgram vertex, RenderGBufferLayout layout)
     {
         ArgumentNullException.ThrowIfNull(fragment); ArgumentNullException.ThrowIfNull(vertex); ArgumentNullException.ThrowIfNull(layout);
+        if (IsGlslLit(fragment) || IsGlslDiscard(fragment))
+            throw new RenderContractException("MATERIAL_GLSL_FORWARD_REQUIRED", "Use a Windows HDR Forward plan for lit GLSL or GLSL discard.");
         if(IsStraightAlpha(fragment))throw new RenderContractException("GBUFFER_STRAIGHT_ALPHA_SURFACE_UNSUPPORTED");
         if(IsPremultiplied(fragment))throw new RenderContractException("GBUFFER_PREMULTIPLIED_SURFACE_UNSUPPORTED",MaterialSceneSampling.UsesScene(fragment)?MaterialSceneSampling.ForwardSupport:fragment.HasGlslTranslucentMaterial?GlslTranslucentSupport:null);
         if (fragment.SurfaceOutputs is null) throw new RenderContractException("GBUFFER_SURFACE_REQUIRED");

@@ -102,6 +102,13 @@ public sealed partial class ShaderGlslCompiler
             throw ShaderErrors.Fail("SHADER_GLSL_VARYING_VERTEX","Link CompileMaterial to a program built from CompileVertex.");
         return Compile(source,module,false,vertexProgram);
     }
+    /// <summary>Compile material fields for standard Forward lighting. An optional GLSL vertex program links smooth varyings.</summary>
+    public ShaderMaterialSurface CompileLitMaterial(string source, string module = "<glsl-lit-material>", ShaderProgram? vertexProgram = null)
+    {
+        if (vertexProgram is not null && !vertexProgram.HasGlslVertex)
+            throw ShaderErrors.Fail("SHADER_GLSL_VARYING_VERTEX", "Link CompileLitMaterial to a program built from CompileVertex.");
+        return CompileFragment(source, module, false, vertexProgram, lit: true).Surface!;
+    }
     /// <summary>Compile straight RGBA for GlslOutputs.TranslucentMaterial, optionally linking smooth vertex varyings.</summary>
     public ShaderExpr<ShaderFloat4> CompileTranslucentMaterial(string source,string module="<glsl-translucent-material>",ShaderProgram? vertexProgram=null)
     {
@@ -147,6 +154,10 @@ public sealed partial class ShaderGlslCompiler
     }
 
     private ShaderExpr<ShaderFloat4> Compile(string source,string module,bool post,ShaderProgram? vertex=null,bool translucent=false,bool pass=false)
+        => CompileFragment(source, module, post, vertex, translucent, pass).Color;
+
+    private (ShaderExpr<ShaderFloat4> Color, ShaderMaterialSurface? Surface) CompileFragment(string source,string module,bool post,
+        ShaderProgram? vertex=null,bool translucent=false,bool pass=false,bool lit=false)
     {
         diagnostics.Clear(); LastCost=new(0,[],[]); int start=graph.NodeCount;
         var unit=ShaderGlslSyntax.Parse(source,module,linkedMaterial:vertex is not null);
@@ -163,8 +174,18 @@ public sealed partial class ShaderGlslCompiler
         var lower=new Lower(graph,linked?.Inputs??inputs,unit,diagnostics,post,ForceUnrollForTest,materialFragment:!post&&!pass);
         try
         {
-            var result=lower.Run(module,translucent,pass);
+            var result=lower.Run(module,translucent,pass,lit);
             linked?.Finish();
+            var coverage = lower.Coverage();
+            var surface = lower.LitSurface;
+            if (surface is not null) surface = surface with { GlslCoverage = coverage };
+            else if (coverage is { } mask)
+            {
+                // The same explicitly bound color can be returned by several fragment candidates.
+                // Give this result its own node so its coverage follows only this compile.
+                result = graph.Compose(graph.Rgb(result), graph.Component(result, 3));
+                graph.NoteGlslCoverage(result, mask);
+            }
             if(post&&unit.Functions.FirstOrDefault(f=>f.Identifier.Text=="mainImage") is {} main&&main.Body.Statements.LastOrDefault() is Assignment assignment
                 && assignment.Target is Name target&&target.Value.Text==main.Parameters[0].Identifier.Text&&Encoded(assignment.Value) is {} span)
                 graph.NoteGlslEncodedResult(result,span);
@@ -183,7 +204,7 @@ public sealed partial class ShaderGlslCompiler
             graph.NoteGlslOutput(result);
             if(translucent)graph.NoteGlslTranslucentOutput(result,module);
             if(pass)graph.NoteGlslPassOutput(result,module,lower.Current);
-            return result;
+            return (result, surface);
         }
         catch (Exception error) when(error is ShaderBuildException {Diagnostic.Code:"SHADER_NODE_BOUNDS"} || error is RenderContractException {Code:"DEVICE_BUDGET_INPUT"})
         {
@@ -252,6 +273,10 @@ public sealed partial class ShaderGlslCompiler
         private readonly bool libraryBody;
         private bool vertexEntry;
         private bool translucentMaterial;
+        private bool litMaterial;
+        private Mask discarded = False;
+        private ShaderSourceSpan? discardSource;
+        internal ShaderMaterialSurface? LitSurface { get; private set; }
         internal sealed class FunctionCatalog(ShaderGraphBuilder root)
         {
             internal readonly Dictionary<string,ShaderGraphFunction> Built=new(StringComparer.Ordinal);
@@ -343,18 +368,26 @@ public sealed partial class ShaderGlslCompiler
                 else if(expression is Conditional conditional){foreach(var nested in Calls(conditional.Condition))yield return nested;foreach(var nested in Calls(conditional.Yes))yield return nested;foreach(var nested in Calls(conditional.No))yield return nested;}
                 else if(expression is Member member){foreach(var nested in Calls(member.Target))yield return nested;}
             }
-            IEnumerable<Call> Statements(Statement statement)
+            IEnumerable<Call> Statements(Statement statement, string functionName)
             {
                 switch(statement)
                 {
-                    case Block block:foreach(var child in block.Statements)foreach(var call in Statements(child))yield return call;break;
-                    case Sequence sequence:foreach(var child in sequence.Statements)foreach(var call in Statements(child))yield return call;break;
+                    case Block block:foreach(var child in block.Statements)foreach(var call in Statements(child,functionName))yield return call;break;
+                    case Sequence sequence:foreach(var child in sequence.Statements)foreach(var call in Statements(child,functionName))yield return call;break;
                     case Variable {Initial:not null} variable:foreach(var call in Calls(variable.Initial))yield return call;break;
                     case Assignment assignment:foreach(var call in Calls(assignment.Target))yield return call;foreach(var call in Calls(assignment.Value))yield return call;break;
                     case ExpressionStatement expression:foreach(var call in Calls(expression.Value))yield return call;break;
-                    case If branch:foreach(var call in Calls(branch.Condition))yield return call;foreach(var call in Statements(branch.Yes))yield return call;if(branch.No is not null)foreach(var call in Statements(branch.No))yield return call;break;
-                    case For loop:foreach(var call in Statements(loop.Initial))yield return call;foreach(var call in Calls(loop.Condition))yield return call;foreach(var call in Statements(loop.Increment))yield return call;foreach(var call in Statements(loop.Body))yield return call;break;
+                    case If branch:foreach(var call in Calls(branch.Condition))yield return call;foreach(var call in Statements(branch.Yes,functionName))yield return call;if(branch.No is not null)foreach(var call in Statements(branch.No,functionName))yield return call;break;
+                    case For loop:foreach(var call in Statements(loop.Initial,functionName))yield return call;foreach(var call in Calls(loop.Condition))yield return call;foreach(var call in Statements(loop.Increment,functionName))yield return call;foreach(var call in Statements(loop.Body,functionName))yield return call;break;
                     case Jump {Value:not null} jump:foreach(var call in Calls(jump.Value))yield return call;break;
+                    case Discard cut:
+                        if (!materialFragment || translucentMaterial)
+                            throw Error("SHADER_GLSL_DISCARD_STAGE", cut.Span,
+                                "discard requires an opaque CompileMaterial or CompileLitMaterial fragment.");
+                        if (functionName != "main")
+                            throw Error("SHADER_GLSL_DISCARD_SCOPE", cut.Span,
+                                "Put discard in main; a helper can return the boolean cutout condition.", functionName);
+                        break;
                 }
             }
             static bool AlwaysReturns(Statement statement) => statement switch {
@@ -373,7 +406,7 @@ public sealed partial class ShaderGlslCompiler
                 foreach(var p in function.Parameters)
                     if(p.Qualifier.Text!="in" && !(function.Identifier.Text=="mainImage" && p==function.Parameters[0] && p.Qualifier.Text=="out"))
                     {catalog.Reasons[function.Identifier.Text]="out-parameter";throw Error("SHADER_GLSL_UNSUPPORTED",p.Qualifier.Span,"Only in function parameters are supported outside the mainImage output.",p.Qualifier.Text);}
-                foreach(var call in Statements(function.Body))if(functions.TryGetValue(call.Identifier.Text,out var target))Visit(target,depth+1);
+                foreach(var call in Statements(function.Body,function.Identifier.Text))if(functions.TryGetValue(call.Identifier.Text,out var target))Visit(target,depth+1);
                 state[function.Identifier.Text]=2;
             }
             foreach(var f in unit.Functions)Visit(f,0);
@@ -413,7 +446,11 @@ public sealed partial class ShaderGlslCompiler
         private void Push()=>scopes.Add(new(StringComparer.Ordinal));
         private void Pop()=>scopes.RemoveAt(scopes.Count-1);
         private void Declare(Token id,string type,Data value)
-        {if(!scopes[^1].TryAdd(id.Text,new(type,value)))throw Error("SHADER_GLSL_SYMBOL",id.Span,"Duplicate local variable.",id.Text);}
+        {
+            if (litMaterial && IsLitField(id.Text))
+                throw TypeError(id.Span, "Assign the built-in material field without declaring it again.", id.Text);
+            if(!scopes[^1].TryAdd(id.Text,new(type,value)))throw Error("SHADER_GLSL_SYMBOL",id.Span,"Duplicate local variable.",id.Text);
+        }
         private Data Zero(string type,ShaderSourceSpan at)=>type switch {
             "float"=>new(type,math.Scalar(0,at)),"int"=>new(type,math.Integer(0)),"bool"=>new(type,math.Boolean(false,at)),
             "ivec2" or "vec2" or "vec3" or "vec4"=>new(type,math.Vector([math.Scalar(0,at)],type[^1]-'0',at)),
@@ -458,6 +495,11 @@ public sealed partial class ShaderGlslCompiler
             {catalog.Reasons[name]="signature-type";return null;}
             var bodyGraph=new ShaderGraphBuilder(graph.Capacity,graph.NumericChecks,graph.InputBudgetBytes);
             var body=new Lower(bodyGraph,bindings,unit,new List<ShaderDiagnostic>(),post,forceUnrollForTest,catalog,true,materialFragment,libraryBody:function.Library);
+            if (litMaterial)
+            {
+                body.litMaterial = true;
+                body.BindLitFields(function.Identifier.Span);
+            }
             bool complete=false;
             try
             {
@@ -560,13 +602,15 @@ public sealed partial class ShaderGlslCompiler
             return new(p,n){Source=function.Identifier.Span,Varyings=varyings.Select(v=>
                 (v.Declaration,v.Slot.Written ? (ShaderValue?)math.ToFloat(v.Slot.Value.Number,v.Declaration.Source).Node : null)).ToArray()};
         }
-        internal ShaderExpr<ShaderFloat4> Run(string module,bool translucent,bool pass)
+        internal ShaderExpr<ShaderFloat4> Run(string module,bool translucent,bool pass,bool lit)
         {
             translucentMaterial=translucent;
             passEntry=pass;
+            litMaterial=lit;
             try
             {
                 ValidateFunctions();
+                if (lit) BindLitFields(new(module, 1, 1));
                 foreach(var declaration in unit.Declarations)
                 {
                     if(declaration.Qualifier.Text=="const")
@@ -579,9 +623,12 @@ public sealed partial class ShaderGlslCompiler
                     }
                     if(declaration.Qualifier.Text=="out")
                     {
+                        if (lit) throw TypeError(declaration.Identifier.Span, "Write the built-in lit material fields instead of declaring a fragment output.", declaration.Identifier.Text);
                         if(post||declaration.Type.Text!="vec4"||globals.ContainsKey(declaration.Identifier.Text))throw TypeError(declaration.Identifier.Span,"Material output must be one unbound vec4.");
                         globals.Add(declaration.Identifier.Text,new("vec4",Zero("vec4",declaration.Identifier.Span)));continue;
                     }
+                    if (lit && IsLitField(declaration.Identifier.Text))
+                        throw TypeError(declaration.Identifier.Span, "Assign the built-in material field without declaring it again.", declaration.Identifier.Text);
                     if(!globals.TryGetValue(declaration.Identifier.Text,out var bound))throw Unknown(declaration.Identifier,globals.Keys);
                     if(bound.Type!=declaration.Type.Text)throw TypeError(declaration.Type.Span,"GLSL declaration and bound input type differ.",declaration.Type.Text+" / "+bound.Type);
                 }
@@ -604,11 +651,17 @@ public sealed partial class ShaderGlslCompiler
                     var outputs=unit.Declarations.Where(d=>d.Qualifier.Text=="out").ToArray();
                     if(outputs.Length>1)throw TypeError(function.Identifier.Span,"Exactly one Material output is supported.");
                     output=outputs.Length==1?outputs[0].Identifier:new Token("gl_FragColor",function.Identifier.Span);
-                    if(outputs.Length==0)globals.Add(output.Text,new("vec4",Zero("vec4",output.Span)));
+                    if(outputs.Length==0&&!lit)globals.Add(output.Text,new("vec4",Zero("vec4",output.Span)));
                 }
-                frames.Push(new("void",null));_ = Execute(function.Body,True);frames.Pop();var result=Lookup(output).Value;scopeFloors.Pop();Pop();
+                frames.Push(new("void",null));_ = Execute(function.Body,True);frames.Pop();
+                if (lit)
+                {
+                    LitSurface = ReadLitFields(function.Identifier.Span);
+                    return LitSurface.BaseColor;
+                }
+                var result=Lookup(output).Value;scopeFloors.Pop();Pop();
                 var outputValue=math.As<ShaderFloat4>(Numeric(result,output.Span),output.Span);
-                if(!post&&!translucent&&!pass)
+                if(!post&&!translucent&&!pass&&discardSource is null)
                 {
                     var node=graph.Node(outputValue.NodeId);ShaderNode? alpha=node.Operation switch {
                         ShaderOperation.NumericConstruct when node.Arguments.Length==4=>graph.Node(node.Arguments[3]),
@@ -620,6 +673,55 @@ public sealed partial class ShaderGlslCompiler
             }
             catch(ShaderBuildException error) when(!error.Diagnostic.Code.StartsWith("SHADER_GLSL_",StringComparison.Ordinal))
             {throw new ShaderBuildException(error.Diagnostic with{Source=current,Hint=error.Diagnostic.Hint??"Discard this candidate; inspect the GLSL operation and existing graph budgets."});}
+        }
+
+        private static bool IsLitField(string name) => name is "materialBaseColor" or "materialOpacity" or
+            "materialMetallic" or "materialRoughness" or "materialEmission" or "materialWorldNormal";
+
+        private void BindLitFields(ShaderSourceSpan at)
+        {
+            void Field(string name, string type, Func<Data> value)
+            {
+                if (!globals.TryAdd(name, new(type, () => functionBody ? throw new FunctionResourceException() : value())))
+                    throw Error("SHADER_GLSL_SYMBOL", at, "Lit material field conflicts with a bound input.", name);
+            }
+            Field("materialBaseColor", "vec3", () => new("vec3", math.Vector([math.Scalar(1, at)], 3, at)));
+            Field("materialOpacity", "float", () => new("float", math.Scalar(1, at)));
+            Field("materialMetallic", "float", () => Zero("float", at));
+            Field("materialRoughness", "float", () => new("float", math.Scalar(1, at)));
+            Field("materialEmission", "vec3", () => Zero("vec3", at));
+            Field("materialWorldNormal", "vec3", () => new("vec3",
+                ShaderGlslArithmetic.From(graph.ReuseInput<ShaderFloat3>("worldNormal", ShaderSemantic.WorldNormal, at))));
+        }
+
+        private ShaderMaterialSurface ReadLitFields(ShaderSourceSpan at)
+        {
+            var rgb = math.As<ShaderFloat3>(Numeric(globals["materialBaseColor"].Value, at), at);
+            var opacity = math.As<ShaderFloat>(globals["materialOpacity"].Value.Number, at);
+            var color = graph.Add(graph.Compose(rgb, opacity, at), graph.Constant(Vector4.Zero, ShaderSemantic.LinearColor, at), at);
+            var normal = math.As<ShaderFloat3>(globals["materialWorldNormal"].Value.Number, at);
+            if (graph.Node(normal.NodeId).Semantic != ShaderSemantic.WorldNormal)
+                normal = graph.Add(normal, graph.Constant(Vector3.Zero, ShaderSemantic.WorldNormal, at), at);
+            var emission = math.As<ShaderFloat3>(Numeric(globals["materialEmission"].Value, at), at);
+            emission = graph.Add(emission, graph.Constant(Vector3.Zero, ShaderSemantic.LinearColor, at), at);
+            return new(color, math.As<ShaderFloat>(globals["materialMetallic"].Value.Number, at),
+                math.As<ShaderFloat>(globals["materialRoughness"].Value.Number, at), emission, normal) { GlslLit = true };
+        }
+
+        internal ShaderExpr<ShaderFloat>? Coverage()
+        {
+            if (discardSource is not { } at) return null;
+            ShaderExpr<ShaderFloat> coverage;
+            if (discarded.Constant is { } always) coverage = graph.Constant(always ? 0f : 1f, at);
+            else
+            {
+                graph.ValidateGlslDiscardCondition(discarded.Expression);
+                coverage = graph.Select(discarded.Expression, graph.Constant(0f, at), graph.Constant(1f, at), at);
+            }
+            if (!litMaterial) return coverage;
+            var opacity = math.As<ShaderFloat>(globals["materialOpacity"].Value.Number, at);
+            var outsideUnit = graph.Or(graph.Less(opacity, graph.Constant(0f, at), at), graph.Less(graph.Constant(1f, at), opacity, at), at);
+            return graph.Select(outsideUnit, graph.Constant(-1f, at), coverage, at);
         }
 
         private bool ConstantExpression(Expression expression)=>expression switch
@@ -639,6 +741,12 @@ public sealed partial class ShaderGlslCompiler
             current=statement.Span;
             if(statement is Block block){Push();try{return ExecuteSequence(block.Statements,mask);}finally{Pop();}}
             if(statement is Sequence sequence)return ExecuteSequence(sequence.Statements,mask);
+            if (statement is Discard cut)
+            {
+                discardSource ??= cut.Span;
+                discarded = Or(discarded, mask, cut.Span);
+                return new(mask, False, False, False);
+            }
             if(statement is Variable variable)
             {
                 var initial=variable.Initial is null?Zero(variable.Type.Text,variable.Span):Convert(Evaluate(variable.Initial),variable.Type.Text,variable.Span);
@@ -646,7 +754,7 @@ public sealed partial class ShaderGlslCompiler
             }
             if(statement is Assignment assignment)
             {
-                if(vertexEntry&&assignment.Operator.Text=="="&&assignment.Target is Name&&mask.Constant==true)
+                if((vertexEntry||litMaterial)&&assignment.Operator.Text=="="&&assignment.Target is Name&&mask.Constant==true)
                 {var assigned=Evaluate(assignment.Value);WriteTarget(assignment.Target,assigned,mask,assignment.Span);return new(mask,False,False,False);}
                 Data old=ReadTarget(assignment.Target);Data value=Evaluate(assignment.Value);
                 if(assignment.Operator.Text!="=")value=NumericBinary(assignment.Operator.Text switch {"+=" or "++"=>"+","-=" or "--"=>"-","*="=>"*","/="=>"/",_=>throw TypeError(assignment.Span,"Invalid assignment operator.")},old,value,assignment.Span);
@@ -837,9 +945,32 @@ public sealed partial class ShaderGlslCompiler
             _=>throw TypeError(expression.Span,"Assignment requires a variable or its swizzle.")};
         private void WriteTarget(Expression expression,Data value,Mask mask,ShaderSourceSpan at)
         {
+            string? field = expression switch
+            {
+                Name fieldName => fieldName.Value.Text,
+                Member { Target: Name target } => target.Value.Text,
+                _ => null
+            };
+            if (litMaterial && field is not null && IsLitField(field))
+            {
+                if (functionBody) throw new FunctionResourceException();
+                if (frames.Count > 1) throw TypeError(at, "Assign lit material fields in main.", field);
+            }
             if(expression is Name name)
             {
-                var slot=Lookup(name.Value);if(!slot.Mutable)throw TypeError(at,"Bound inputs are read-only.",name.Value.Text);value=Convert(value,slot.Type,at);slot.Value=vertexEntry&&mask.Constant==true?value:Choose(mask,value,slot.Value,at);slot.Written|=mask.Constant!=false;return;
+                var slot=Lookup(name.Value);if(!slot.Mutable)throw TypeError(at,"Bound inputs are read-only.",name.Value.Text);value=Convert(value,slot.Type,at);
+                if ((vertexEntry || litMaterial) && mask.Constant == true) slot.Value = value;
+                else
+                {
+                    var previous = slot.Value;
+                    if (litMaterial && name.Value.Text == "materialWorldNormal")
+                    {
+                        value = value with { Number = Numeric(value, at) };
+                        previous = previous with { Number = Numeric(previous, at) };
+                    }
+                    slot.Value = Choose(mask, value, previous, at);
+                }
+                slot.Written|=mask.Constant!=false;return;
             }
             if(expression is Member {Target:Name name2} member)
             {
@@ -971,7 +1102,7 @@ public sealed partial class ShaderGlslCompiler
         {
             if (!materialFragment)
                 throw Error("SHADER_GLSL_DERIVATIVE_STAGE", at,
-                    "Screen derivatives and textureGrad require CompileMaterial or CompileTranslucentMaterial.", name);
+                    "Screen derivatives and textureGrad require CompileMaterial, CompileLitMaterial or CompileTranslucentMaterial.", name);
         }
 
         private ShaderGlslArithmetic.Value Derivative(Data value, bool x, ShaderSourceSpan at) => value.Type switch

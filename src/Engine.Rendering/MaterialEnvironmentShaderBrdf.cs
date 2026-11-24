@@ -5,7 +5,7 @@ public static partial class MaterialEnvironmentShader
     private static readonly string EnvironmentBrdfSource = LoadEnvironmentBrdf("environment-brdf.slang");
     private static readonly Lazy<string> MultiscatterSource = new(() => LoadEnvironmentBrdf("environment-multiscatter.slang"));
 
-    private static string LoadEnvironmentBrdf(string name)
+    internal static string LoadEnvironmentBrdf(string name)
     {
         using var stream = typeof(MaterialEnvironmentShader).Assembly.GetManifestResourceStream("llmge/" + name)
             ?? throw new InvalidOperationException($"Missing environment BRDF shader resource: {name}.");

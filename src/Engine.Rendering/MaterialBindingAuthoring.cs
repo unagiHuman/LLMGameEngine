@@ -96,6 +96,7 @@ public static partial class MaterialShaderAuthoring
         =>ValidateReflection(json,program,Vertex());
     public static void ValidateReflection(string json,ShaderProgram program,ShaderProgram vertex)
     {
+        if (IsGlslLit(program)) json = ValidateGlslLitEnvironmentReflection(json);
         if(RequiresOpaqueDepth(program)||MaterialSceneSampling.ReadsDepth(program))json=ValidateOpaqueDepthReflection(json);
         if(MaterialSceneSampling.ReadsColor(program)||MaterialSceneSampling.UsesFrame(program))json=ValidateSceneReadReflection(json,program);
         if(IsTemporal(program))json=ValidatePreviousFrameReflection(json);
@@ -137,5 +138,48 @@ public static partial class MaterialShaderAuthoring
                 var sizes=type.GetProperty("sizes");if(sizes.GetArrayLength()!=1||sizes[0].GetProperty("kind").GetString()!="descriptorTableSlot"||sizes[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("MATERIAL_FIELD_REFLECTION");
             }
         }catch(Exception e)when(e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException){throw new RenderContractException("MATERIAL_BINDING_REFLECTION");}
+    }
+
+    internal static string ValidateGlslLitEnvironmentReflection(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartArray("parameters");
+            var expected = new Dictionary<string, (int Index, string Kind, string? Shape)>(StringComparer.Ordinal)
+            {
+                ["sceneEnvironmentDiffuse"] = (0, "resource", "textureCube"),
+                ["sceneEnvironmentSpecular"] = (1, "resource", "textureCube"),
+                ["sceneEnvironmentSampler"] = (3, "samplerState", null),
+                ["sceneEnvironment"] = (4, "constantBuffer", null),
+                ["sceneEnvironmentDfg"] = (5, "resource", "texture2D"),
+                ["sceneEnvironmentDraw"] = (0, "constantBuffer", null)
+            };
+            foreach (var parameter in document.RootElement.GetProperty("parameters").EnumerateArray())
+            {
+                string name = parameter.GetProperty("name").GetString()!;
+                if (!expected.Remove(name, out var declaration))
+                {
+                    parameter.WriteTo(writer);
+                    continue;
+                }
+                var binding = parameter.GetProperty("binding");
+                var type = parameter.GetProperty("type");
+                bool push = name == "sceneEnvironmentDraw";
+                if (binding.GetProperty("kind").GetString() != (push ? "pushConstantBuffer" : "descriptorTableSlot") ||
+                    binding.GetProperty("index").GetInt32() != declaration.Index ||
+                    !push && binding.GetProperty("space").GetInt32() != 3 ||
+                    type.GetProperty("kind").GetString() != declaration.Kind ||
+                    declaration.Shape is { } shape && type.GetProperty("baseShape").GetString() != shape)
+                    throw new RenderContractException("MATERIAL_GLSL_LIT_ENVIRONMENT_REFLECTION", name);
+            }
+            if (expected.Count != 0)
+                throw new RenderContractException("MATERIAL_GLSL_LIT_ENVIRONMENT_REFLECTION", string.Join(", ", expected.Keys));
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(buffer.ToArray());
     }
 }

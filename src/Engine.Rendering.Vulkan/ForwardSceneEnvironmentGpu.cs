@@ -16,11 +16,15 @@ public sealed unsafe partial class ForwardRenderer
     private Pipeline _sceneBackgroundPipeline;
     private Pipeline _sceneEnvironmentMaskShadowPipeline;
     private static readonly Lazy<string> StandardSurfaceHash = new(() => MaterialShaderAuthoring.SurfaceFragment().IrSha256);
+    private static readonly Lazy<TextureCubeAsset> EmptyEnvironmentCube = new(() =>
+        TextureCubeAsset.FromMips(1, [Enumerable.Range(0, 6).Select(_ => new float[] { 0, 0, 0, 1 })]));
 
-    private sealed class SceneEnvironmentTarget(ForwardEnvironment? lighting, ForwardEnvironmentBackground? background)
+    private sealed class SceneEnvironmentTarget(ForwardEnvironment? lighting, ForwardEnvironmentBackground? background,
+        bool needsLitFallback)
     {
         public ForwardEnvironment? Lighting { get; } = lighting;
         public ForwardEnvironmentBackground? Background { get; } = background;
+        public bool NeedsLitFallback { get; } = needsLitFallback;
         public Dictionary<string, NativeImage> Cubes { get; } = new(StringComparer.Ordinal);
         public DescriptorPool Pool;
         public DescriptorSet Set;
@@ -52,7 +56,11 @@ public sealed unsafe partial class ForwardRenderer
         var lighting = scene.Environment;
         var background = scene.EnvironmentBackground;
         var previous = _sceneEnvironment;
-        if (lighting is null && background is null)
+        bool needsLitFallback = lighting is null && scene.Materials.Any(material =>
+            DeclaredMaterialBinding(material) is { } binding &&
+            _materialProgramLibrary?.FindPackage(binding.ProgramId) is { } package &&
+            MaterialShaderAuthoring.IsGlslLit(package.Fragment));
+        if (lighting is null && background is null && !needsLitFallback)
         {
             if (previous is null) return;
             DrainGpuFrames();
@@ -68,7 +76,8 @@ public sealed unsafe partial class ForwardRenderer
             throw new RenderContractException("ENVIRONMENT_BACKGROUND_ATMOSPHERE_CONFLICT", "Select one background producer.");
         if (background is not null && !Matrix4x4.Invert(scene.Camera.ViewProjection, out _))
             throw new RenderContractException("ENVIRONMENT_BACKGROUND_VIEW");
-        bool unchanged = previous?.Lighting == lighting && previous?.Background == background;
+        bool unchanged = previous is not null && previous.Lighting == lighting && previous.Background == background &&
+            previous.NeedsLitFallback == needsLitFallback;
         if (unchanged)
         {
             if (lighting is not null) EnsureSceneEnvironmentPipelines(scene);
@@ -84,8 +93,9 @@ public sealed unsafe partial class ForwardRenderer
             Declare(lighting.Lighting.SpecularCube);
         }
         if (background is not null) Declare(background.Cube);
+        if (cubes.Count == 0) Declare(EmptyEnvironmentCube.Value);
         foreach (var cube in cubes.Values) ValidateMaterialProgramCube(cube);
-        var dfg = lighting is null ? null : EnvironmentDfg.Lookup;
+        var dfg = lighting is not null || needsLitFallback ? EnvironmentDfg.Lookup : null;
         long logicalBytes = cubes.Values.Sum(cube => (long)cube.LogicalBytes) + (dfg?.LogicalBytes ?? 0);
         (scene.DeviceBudget ?? RenderBudgetPolicy.Compatibility).ValidateInput(logicalBytes);
         ActiveDeviceBudget?.ValidateInput(logicalBytes);
@@ -97,7 +107,7 @@ public sealed unsafe partial class ForwardRenderer
                 ReadSceneEnvironmentShader("scene-environment-background.frag.spv", 4), _forwardPass,
                 _sceneEnvironmentLayout, false, false, true, sceneBackground: true);
 
-        var next = new SceneEnvironmentTarget(lighting, background);
+        var next = new SceneEnvironmentTarget(lighting, background, needsLitFallback);
         try
         {
             foreach (var (hash, cube) in cubes)
