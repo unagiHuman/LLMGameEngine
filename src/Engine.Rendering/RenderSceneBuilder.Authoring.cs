@@ -60,7 +60,7 @@ public sealed partial class RenderSceneBuilder
         BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); ArgumentNullException.ThrowIfNull(value); value.Validate(deviceBudget);
         RequireMatchingId(id, value.Id); var previous=Find(meshes, id);
         // The replacement is checked against the same budget as AddMesh, counting only the size change.
-        ValidateRegistrationBudget(checked((long)value.Vertices.Length*32+(long)value.Indices.Length*4-((long)previous.Vertices.Length*32+(long)previous.Indices.Length*4)));
+        ValidateRegistrationBudget(checked(value.LogicalBytes - previous.LogicalBytes));
         var copy = CopyMesh(value);ConservativeMeshProof.Attach(copy,deviceBudget);
         meshes[id] = copy; InvalidateVertexReceipts(previous); meshValidationReceipts.Remove(previous); Changed(RenderSceneChangeImpact.Resources); return this;
     }
@@ -111,6 +111,7 @@ public sealed partial class RenderSceneBuilder
         BeginEdit(RenderSceneElementKind.Material, id); Id(id); ArgumentNullException.ThrowIfNull(value); value.Validate();
         RequireMatchingId(id, value.Id); var entry = Find(materials, id);
         if (entry.TextureId is not null && value.BaseTexture is not null) throw new RenderContractException("SCENE_BUILDER_TEXTURE_AMBIGUOUS");
+        ValidateRegistrationBudget(value.StandardTextureBytes - entry.Material.StandardTextureBytes);
         var copy = CopyMaterial(value); materials[id] = entry with { Material = copy, GeneratedIdentity = false };
         Changed(RenderSceneChangeImpact.Values | RenderSceneChangeImpact.Resources); return this;
     }

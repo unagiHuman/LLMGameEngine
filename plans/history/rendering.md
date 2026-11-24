@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-24：[G3 の標準 PBR マップと接線](../engine-threejs-pbr-maps-progress.md)。Windows Forward の標準材質に画像・UV変換・接線空間の法線を接続。検証・公開は専用報告を参照。
+
 2026-11-24：[G3 の画像テクスチャ](../engine-threejs-pbr-maps-progress.md#区切り1画像テクスチャの-lod-と異方性)。Windows Forward で RGBA8 の暗黙LODと異方性を接続。回帰画像と SDK 公開は専用報告を参照。
 
 2026-11-24：[照明付き GLSL 材質と切り抜き影](../engine-threejs-lit-glsl-progress.md)。標準 Forward 照明へ材質値を接続し、色と影で GLSL の `discard` を共有。画像、確認結果、SDK 公開は専用報告を参照。

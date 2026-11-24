@@ -49,11 +49,11 @@ public static class RenderSceneBudget
             if (mesh.Vertices is null || mesh.Indices is null)
                 throw new RenderContractException("MESH_SHAPE",
                     $"Mesh '{mesh.Id}': vertices={mesh.Vertices?.Length.ToString() ?? "null"}, indices={mesh.Indices?.Length.ToString() ?? "null"}. Supply both arrays with at least one indexed triangle.");
-            bytes=checked(bytes+(long)mesh.Vertices.Length*32+(long)mesh.Indices.Length*4+RenderDeclarationBudget.TextBytes(mesh.Id)+RenderDeclarationBudget.TextBytes(mesh.SourceSymbol));
+            bytes=checked(bytes+mesh.LogicalBytes+RenderDeclarationBudget.TextBytes(mesh.Id)+RenderDeclarationBudget.TextBytes(mesh.SourceSymbol));
         }
         foreach(var material in scene.Materials)
         {
-            bytes=checked(bytes+RenderDeclarationBudget.TextBytes(material.Id)+RenderDeclarationBudget.TextBytes(material.SourceSymbol)+(material.BaseTexture?.LogicalBytes??4));
+            bytes=checked(bytes+RenderDeclarationBudget.TextBytes(material.Id)+RenderDeclarationBudget.TextBytes(material.SourceSymbol)+material.StandardTextureBytes);
             if(material.ProgramBinding is{} binding){bytes=checked(bytes+(long)binding.Uniforms.Count*96+(long)binding.Fields.Count*128+(binding.Lighting?.BufferBytes??0));foreach(var texture in binding.Textures.Values)bytes=checked(bytes+texture.LogicalBytes);foreach(var cube in binding.Cubes.Values)bytes=checked(bytes+cube.LogicalBytes);}
         }
         foreach(var instance in scene.Instances)bytes=checked(bytes+RenderDeclarationBudget.TextBytes(instance.SourceEntityId)+RenderDeclarationBudget.TextBytes(instance.MotionIdentity));
@@ -78,6 +78,8 @@ public static class RenderSceneBudget
         foreach(var material in scene.Materials)
         {
             if(material.BaseTexture is{} texture&&(texture.Width>1024||texture.Height>1024))throw new RenderContractException("TEXTURE_SHAPE");
+            if (material.PbrMaps is { } maps && maps.Images().Any(row => row.Map.Texture is { } map && (map.Width > 1024 || map.Height > 1024)))
+                throw new RenderContractException("MATERIAL_PBR_TEXTURE_SHAPE");
             if(material.ProgramBinding?.DeviceBudget is not null)throw new RenderContractException("SCENE_MATERIAL_DEVICE_BUDGET_REQUIRED");
             if(material.ProgramBinding is{} binding&&(binding.Textures.Values.Any(t=>t.Width>1024||t.Height>1024)||binding.Cubes.Values.Any(c=>c.Size>64)))throw new RenderContractException("TEXTURE_SHAPE");
         }

@@ -1,0 +1,132 @@
+#define ENGINE_SCENE_ENVIRONMENT_SET 3
+#define ENGINE_GLSL_LIT_SURFACE 1
+#include "scene-environment-bindings.slang"
+#include "hdr.slang"
+#include "scene-environment-surface.slang"
+
+struct StandardMapParameters
+{
+    float4 uvRows[10];
+    float4 normalScaleOcclusionFlags;
+    float4 emission;
+};
+
+[[vk::binding(0,2)]] ConstantBuffer<StandardMapParameters> standardMaps;
+[[vk::binding(1,2)]] Texture2D<float4> pbrNormal;
+[[vk::binding(2,2)]] Texture2D<float4> pbrMetalRough;
+[[vk::binding(3,2)]] Texture2D<float4> pbrOcclusion;
+[[vk::binding(4,2)]] Texture2D<float4> pbrEmission;
+[[vk::binding(5,2)]] SamplerState pbrNormalSampler;
+[[vk::binding(6,2)]] SamplerState pbrMetalRoughSampler;
+[[vk::binding(7,2)]] SamplerState pbrOcclusionSampler;
+[[vk::binding(8,2)]] SamplerState pbrEmissionSampler;
+
+struct PbrVertexOutput
+{
+    float4 position : SV_Position;
+    [[vk::location(0)]] float3 world : TEXCOORD0;
+    [[vk::location(1)]] float3 normal : TEXCOORD1;
+    [[vk::location(2)]] float2 uv : TEXCOORD2;
+    [[vk::location(3)]] float4 color : COLOR0;
+    [[vk::location(4)]] float4 material : TEXCOORD3;
+    [[vk::location(5)]] nointerpolation uint objectId : TEXCOORD4;
+    [[vk::location(6)]] float4 tangent : TEXCOORD10;
+};
+
+PbrVertexOutput standardVertex(VertexOutput v, float4 tangent)
+{
+    return {v.position, v.world, v.normal, v.uv, v.color, v.material, v.objectId, tangent};
+}
+
+[shader("vertex")]
+PbrVertexOutput pbrVertex(VertexInput input)
+{
+    return standardVertex(vertexMain(input), float4(0));
+}
+
+[shader("vertex")]
+PbrVertexOutput pbrTangentVertex([[vk::location(0)]] VertexInput input, [[vk::location(13)]] float4 tangent : TANGENT)
+{
+    float3 t = tangent.x * input.m0.xyz + tangent.y * input.m1.xyz + tangent.z * input.m2.xyz;
+    float handedness = dot(cross(input.m0.xyz, input.m1.xyz), input.m2.xyz) < 0 ? -tangent.w : tangent.w;
+    return standardVertex(vertexMain(input), float4(normalizedOr(t, float3(0)), handedness));
+}
+
+float2 standardUv(float2 uv, uint map)
+{
+    float3 coordinate = float3(uv, 1);
+    return float2(dot(coordinate, standardMaps.uvRows[2 * map].xyz),
+        dot(coordinate, standardMaps.uvRows[2 * map + 1].xyz));
+}
+
+float3 standardNormal(float3 n, float4 tangent, float3 position, float2 uv)
+{
+    float3 mapped = pbrNormal.Sample(pbrNormalSampler, uv).xyz * 2 - 1;
+    mapped.xy *= standardMaps.normalScaleOcclusionFlags.xy;
+    if (abs(tangent.w) > .5)
+    {
+        float3 t = normalizedOr(tangent.xyz - n * dot(tangent.xyz, n), float3(0));
+        float3 b = cross(n, t) * (tangent.w < 0 ? -1 : 1);
+        return normalizedOr(t * mapped.x + b * mapped.y + n * mapped.z, n);
+    }
+    float3 dx = ddx(position), dy = ddy(position);
+    float2 du = ddx(uv), dv = ddy(uv);
+    float3 dyPerp = cross(dy, n), dxPerp = cross(n, dx);
+    float3 t = dyPerp * du.x + dxPerp * dv.x;
+    float3 b = dyPerp * du.y + dxPerp * dv.y;
+    float greatest = max(dot(t, t), dot(b, b));
+    if (greatest <= 1e-20) return n;
+    float sign = dot(cross(dx, dy), n) < 0 ? -1 : 1;
+    return normalizedOr((t * mapped.x + b * mapped.y) * (sign * rsqrt(greatest)) + n * mapped.z, n);
+}
+
+FragmentOutput standardFragment(PbrVertexOutput i, bool hdr)
+{
+    uint flags = uint(standardMaps.normalScaleOcclusionFlags.w);
+    float4 sampled = baseMap.Sample(baseSampler, standardUv(i.uv, 0));
+    float3 base = (sceneEnvironmentDraw.draw.y > 0 ? sampled.rgb : decodeSrgb(sampled.rgb)) * i.color.rgb;
+    float3 normal = normalizedOr(i.normal, float3(0, 0, 1));
+    if ((flags & 1) != 0) normal = standardNormal(normal, i.tangent, i.world, standardUv(i.uv, 1));
+    float metallic = i.material.x, roughness = i.material.y;
+    if ((flags & 2) != 0)
+    {
+        float2 mr = pbrMetalRough.Sample(pbrMetalRoughSampler, standardUv(i.uv, 2)).gb;
+        roughness *= mr.x;
+        metallic *= mr.y;
+    }
+    float occlusion = 1;
+    if ((flags & 4) != 0)
+        occlusion = lerp(1, pbrOcclusion.Sample(pbrOcclusionSampler, standardUv(i.uv, 3)).r, standardMaps.normalScaleOcclusionFlags.z);
+    float3 emission = standardMaps.emission.rgb;
+    if ((flags & 8) != 0)
+        emission *= pbrEmission.Sample(pbrEmissionSampler, standardUv(i.uv, 4)).rgb;
+    float opacity = sampled.a * i.color.a;
+    if (sceneEnvironmentDraw.draw.w >= 0 && opacity < sceneEnvironmentDraw.draw.w) discard;
+    float3 linear = (forwardEnvironmentSurface(base, metallic, max(roughness, .045), normal, i.world,
+        engineHdrReceiverPlane(i.world), occlusion) + emission) * frame.eyeExposure.w;
+    linear = max(linear, 0);
+    FragmentOutput o;
+    o.color = float4(hdr ? linear : encodeSrgb(linear / (1 + linear)), sceneEnvironmentDraw.draw.z > 0 ? opacity : 1);
+    o.objectId = i.objectId;
+    return o;
+}
+
+[shader("fragment")]
+FragmentOutput pbrHdrFragment(PbrVertexOutput i) { return standardFragment(i, true); }
+
+[shader("fragment")]
+FragmentOutput pbrLdrFragment(PbrVertexOutput i) { return standardFragment(i, false); }
+
+struct PbrShadowVertexOutput
+{
+    float4 position : SV_Position;
+    float2 uv : TEXCOORD0;
+    nointerpolation float alpha : TEXCOORD1;
+};
+
+[shader("fragment")]
+void pbrMaskShadowFragment(PbrShadowVertexOutput input)
+{
+    if (baseMap.Sample(baseSampler, standardUv(input.uv, 0)).a * input.alpha < sceneEnvironmentDraw.draw.w)
+        discard;
+}

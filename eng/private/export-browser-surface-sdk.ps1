@@ -9,7 +9,7 @@ function Export-BrowserSurfaceSdkPayload {
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/nis-upscale.comp.spv') 'shaders/nis-upscale.comp.spv'
     # Public compute geometry, transient validation, images, explicit HDR and neural paths
     # resolve these fixed products beside effects.comp.spv. Do not silently export a partial SDK.
-    foreach($taskRequiredShader in @('scene-environment.frag.spv','scene-environment-mask-shadow.vert.spv','scene-environment-mask-shadow.frag.spv','scene-environment-background.vert.spv','scene-environment-background.frag.spv','geometry-validate.comp.spv','resource-pack.comp.spv','finite-validation.comp.spv','hdr.frag.spv','hdr.frag.spv.reflection.json','neural.comp.spv','neural.comp.spv.reflection.json','forward-fxaa.comp.spv','forward-fxaa.comp.spv.reflection.json')){
+    foreach($taskRequiredShader in @('standard-pbr.vert.spv','standard-pbr-tangent.vert.spv','standard-pbr-hdr.frag.spv','standard-pbr-ldr.frag.spv','standard-pbr-mask.frag.spv','scene-environment.frag.spv','scene-environment-mask-shadow.vert.spv','scene-environment-mask-shadow.frag.spv','scene-environment-background.vert.spv','scene-environment-background.frag.spv','geometry-validate.comp.spv','resource-pack.comp.spv','finite-validation.comp.spv','hdr.frag.spv','hdr.frag.spv.reflection.json','neural.comp.spv','neural.comp.spv.reflection.json','forward-fxaa.comp.spv','forward-fxaa.comp.spv.reflection.json')){
         $taskRequiredPath=Join-Path $taskSurfaceFixed ('a/'+$taskRequiredShader)
         if(-not(Test-Path -LiteralPath $taskRequiredPath -PathType Leaf)){throw ('SDK_FIXED_SHADER_MISSING: '+$taskRequiredPath)}
         Copy-SdkFile $taskRequiredPath ('shaders/'+$taskRequiredShader)

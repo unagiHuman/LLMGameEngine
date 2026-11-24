@@ -28,13 +28,15 @@ public sealed unsafe partial class ForwardRenderer
     private void EnsureMeshContent(ForwardMesh mesh)
     {
         var vertexData=MemoryMarshal.AsBytes(mesh.Vertices.AsSpan());var indexData=MemoryMarshal.AsBytes(mesh.Indices.AsSpan());
+        var tangentData = MemoryMarshal.AsBytes(mesh.TangentData);
         _meshes.TryGetValue(mesh.Id,out var old);
-        if(!_legacyCpuPreparation&&old is not null&&vertexData.SequenceEqual(old.VertexBytes)&&indexData.SequenceEqual(old.IndexBytes))
+        bool sameTangents = old is not null && tangentData.SequenceEqual(old.TangentBytes);
+        if(!_legacyCpuPreparation&&old is not null&&sameTangents&&vertexData.SequenceEqual(old.VertexBytes)&&indexData.SequenceEqual(old.IndexBytes))
         {_cpuMeshByteReuses++;return;}
         byte[]? vertices=null,indices=null;string hash;
-        if(_legacyCpuPreparation)
+        if(_legacyCpuPreparation && tangentData.IsEmpty)
         {vertices=vertexData.ToArray();indices=indexData.ToArray();hash=Convert.ToHexStringLower(SHA256.HashData(vertices.Concat(indices).ToArray()));}
-        else{using var content=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);content.AppendData(vertexData);content.AppendData(indexData);hash=Convert.ToHexStringLower(content.GetHashAndReset());}
+        else{using var content=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);content.AppendData(vertexData);content.AppendData(indexData);if(!tangentData.IsEmpty){content.AppendData("tangents-v1"u8);content.AppendData(tangentData);}hash=Convert.ToHexStringLower(content.GetHashAndReset());}
         _cpuMeshHashes++;
         if(old is not null&&old.Hash==hash)
         {if(!_legacyCpuPreparation){old.VertexBytes=vertexData.ToArray();old.IndexBytes=indexData.ToArray();}return;}
@@ -42,7 +44,7 @@ public sealed unsafe partial class ForwardRenderer
         // A fixed-size deformation can therefore overwrite only the existing vertex buffer.
         // Pending/recording GPU slots, changed topology and legacy comparison keep the full
         // replacement path. Declared asset hashes never substitute for exact index bytes.
-        if(!_legacyCpuPreparation&&old is not null&&_recordingGpuFrame is null&&!HasPendingGpuFrames
+        if(!_legacyCpuPreparation&&old is not null&&sameTangents&&_recordingGpuFrame is null&&!HasPendingGpuFrames
             &&_completed==_submitted&&old.Vertices.Bytes==(ulong)vertexData.Length
             &&old.VertexBytes.Length==vertexData.Length&&old.Indices.Bytes==(ulong)indexData.Length
             &&old.IndexCount==(uint)mesh.Indices.Length&&indexData.SequenceEqual(old.IndexBytes))
@@ -60,7 +62,7 @@ public sealed unsafe partial class ForwardRenderer
         // Every caller has completed the previous submission (or drained all
         // in-flight frames). Equal-size geometry can update its owned buffers
         // without allocating and retiring Vulkan memory on every deformation.
-        if(!_legacyCpuPreparation&&_recordingGpuFrame is null&&!HasPendingGpuFrames&&_completed==_submitted&&old is not null&&old.Vertices.Bytes==(ulong)vertexData.Length&&old.Indices.Bytes==(ulong)indexData.Length&&old.VertexBytes.Length==vertexData.Length&&old.IndexBytes.Length==indexData.Length)
+        if(!_legacyCpuPreparation&&sameTangents&&_recordingGpuFrame is null&&!HasPendingGpuFrames&&_completed==_submitted&&old is not null&&old.Vertices.Bytes==(ulong)vertexData.Length&&old.Indices.Bytes==(ulong)indexData.Length&&old.VertexBytes.Length==vertexData.Length&&old.IndexBytes.Length==indexData.Length)
         {
             Write(old.Vertices,vertexData);Write(old.Indices,indexData);
             old.Hash=hash;old.IndexCount=(uint)mesh.Indices.Length;
@@ -69,8 +71,33 @@ public sealed unsafe partial class ForwardRenderer
             vertexData.CopyTo(old.VertexBytes);indexData.CopyTo(old.IndexBytes);return;
         }
 
-        var target=new MeshTarget{Hash=hash,IndexCount=(uint)mesh.Indices.Length,Vertices=Buffer((ulong)vertices.Length,BufferUsageFlags.VertexBufferBit),Indices=Buffer((ulong)indices.Length,BufferUsageFlags.IndexBufferBit),VertexBytes=_legacyCpuPreparation?[]:vertices,IndexBytes=_legacyCpuPreparation?[]:indices};Write(target.Vertices,vertices);Write(target.Indices,indices);
-        if(old is not null){Free(old.Vertices);Free(old.Indices);}_meshes[mesh.Id]=target;
+        var target=new MeshTarget{Hash=hash,IndexCount=(uint)mesh.Indices.Length,VertexBytes=_legacyCpuPreparation?[]:vertices,IndexBytes=_legacyCpuPreparation?[]:indices};
+        try
+        {
+            target.Vertices = Buffer((ulong)vertices.Length, BufferUsageFlags.VertexBufferBit);
+            target.Indices = Buffer((ulong)indices.Length, BufferUsageFlags.IndexBufferBit);
+            Write(target.Vertices, vertices);
+            Write(target.Indices, indices);
+            if (!tangentData.IsEmpty)
+            {
+                target.Tangents = Buffer((ulong)tangentData.Length, BufferUsageFlags.VertexBufferBit);
+                Write(target.Tangents, tangentData);
+                target.TangentBytes = tangentData.ToArray();
+            }
+        }
+        catch
+        {
+            if (!_poisoned) FreeMeshTarget(target);
+            throw;
+        }
+        if(old is not null)FreeMeshTarget(old);_meshes[mesh.Id]=target;
+    }
+
+    private void FreeMeshTarget(MeshTarget mesh)
+    {
+        if (mesh.Vertices is not null) Free(mesh.Vertices);
+        if (mesh.Indices is not null) Free(mesh.Indices);
+        if (mesh.Tangents is not null) Free(mesh.Tangents);
     }
     private void EnsureMaterial(ForwardMaterial material)
     {
@@ -218,7 +245,7 @@ public sealed unsafe partial class ForwardRenderer
                 if(!visible.ContainsKey(instance.ObjectId))continue;
                 int index=instances.FindIndex(i=>i.ObjectId==instance.ObjectId);
                 var materialTarget=_materials[input.Scene.Materials[instance.MaterialIndex].Id];
-                if (!BindSceneEnvironmentMaterial(input.Scene, input.Scene.Materials[instance.MaterialIndex], materialTarget, frame))
+                if (!BindSceneEnvironmentMaterial(input.Scene, input.Scene.Materials[instance.MaterialIndex], materialTarget, frame, !input.Scene.Meshes[instance.MeshIndex].TangentData.IsEmpty))
                 {
                     _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,MaterialForwardPipeline(materialTarget));
                     DescriptorSet material=materialTarget.Set;
@@ -244,7 +271,7 @@ public sealed unsafe partial class ForwardRenderer
             int count=1;if(input.Instanced)while(i+count<ForwardGeometryVisibleCount&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex)count++;
             var authoredMaterial=input.Scene.Materials[instances[i].MaterialIndex];
             if(authoredMaterial.Blend!=blend){i+=count;continue;}
-            var materialTarget=_materials[authoredMaterial.Id];if(BindSceneEnvironmentMaterial(input.Scene,authoredMaterial,materialTarget,target.Set)){currentPipeline=default;}else if(_materialProgramLibrary is not null){BindMaterialProgram(materialTarget,target.Set,false,authoredMaterial.EnvironmentIntensity??1);_materialProgramsDrawnForward.Add(authoredMaterial.Id);}else{var drawPipeline=MaterialForwardPipeline(materialTarget);if(drawPipeline.Handle!=currentPipeline.Handle){_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,drawPipeline);currentPipeline=drawPipeline;}DescriptorSet material=materialTarget.Set;BindForwardMaterialSet(input.Scene,target.Set,material);}Draw(input.Scene,instances[i],i,count);draws++;if(count>1)instanceDraws++;i+=count;
+            var materialTarget=_materials[authoredMaterial.Id];if(BindSceneEnvironmentMaterial(input.Scene,authoredMaterial,materialTarget,target.Set,!input.Scene.Meshes[instances[i].MeshIndex].TangentData.IsEmpty)){currentPipeline=default;}else if(_materialProgramLibrary is not null){BindMaterialProgram(materialTarget,target.Set,false,authoredMaterial.EnvironmentIntensity??1);_materialProgramsDrawnForward.Add(authoredMaterial.Id);}else{var drawPipeline=MaterialForwardPipeline(materialTarget);if(drawPipeline.Handle!=currentPipeline.Handle){_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,drawPipeline);currentPipeline=drawPipeline;}DescriptorSet material=materialTarget.Set;BindForwardMaterialSet(input.Scene,target.Set,material);}Draw(input.Scene,instances[i],i,count);draws++;if(count>1)instanceDraws++;i+=count;
         }
     }
     private readonly Dictionary<uint, int> _namedPremultipliedOffsets = [];
@@ -292,7 +319,8 @@ public sealed unsafe partial class ForwardRenderer
         if(deformationMotion)buffers[2]=_geometryPreviousWorldVertices.TryGetValue(meshId,out var gpuPrevious)?gpuPrevious.Handle:scene.Meshes[instance.MeshIndex].FixedTopologyMotion
             ?(_cpuDeformationVertices.TryGetValue(meshId,out var previous)?previous.Handle:throw new RenderContractException("CPU_DEFORMATION_MOTION_NOT_PREPARED"))
             :(_cpuDeformationZero?.Handle??throw new RenderContractException("CPU_DEFORMATION_MOTION_NOT_PREPARED"));
-        _vk.CmdBindVertexBuffers(_command,0,deformationMotion?3u:2u,buffers,offsets);_vk.CmdBindIndexBuffer(_command,mesh.Indices.Handle,0,IndexType.Uint32);_vk.CmdDrawIndexed(_command,mesh.IndexCount,(uint)count,0,0,0);
+        else if (mesh.Tangents is { } tangents) buffers[2] = tangents.Handle;
+        _vk.CmdBindVertexBuffers(_command,0,deformationMotion||mesh.Tangents is not null?3u:2u,buffers,offsets);_vk.CmdBindIndexBuffer(_command,mesh.Indices.Handle,0,IndexType.Uint32);_vk.CmdDrawIndexed(_command,mesh.IndexCount,(uint)count,0,0,0);
     }
     private void Apply(GraphBarrier barrier,ShadowTarget shadow)
     {

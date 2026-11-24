@@ -70,7 +70,13 @@ public sealed class GltfAnimatedInstance : IDisposable
             if (at.SkinIndex is { } index)
             {
                 var skin = Asset.Skins[index]; var transforms = skin.Joints.Select(j => graph.Get(j).WorldTransform).ToArray();
-                CpuSkinning.Apply(primitive.SkinData, skin.InverseBindMatrices.ToArray(), transforms, mesh.Vertices);
+                if (mesh.Tangents is { } tangents)
+                {
+                    var posedTangents = new Vector4[tangents.Length];
+                    CpuSkinning.Apply(primitive.SkinData, skin.InverseBindMatrices.ToArray(), transforms, mesh.Vertices, tangents, posedTangents);
+                    mesh = mesh with { Tangents = posedTangents };
+                }
+                else CpuSkinning.Apply(primitive.SkinData, skin.InverseBindMatrices.ToArray(), transforms, mesh.Vertices);
             }
             var material = materialValues[primitive.MaterialIndex];
             try { new ForwardScene([mesh], [material], [new(1,0,0, at.SkinIndex is null ? graph.Get(at.NodeId).WorldTransform : Matrix4x4.Identity, true, id)], ForwardCamera.Game).Validate(); }
