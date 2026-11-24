@@ -23,15 +23,29 @@ public sealed class GltfAnimatedInstance : IDisposable
     private GltfAnimatedInstance(GltfSceneAsset asset, RenderSceneBuilder builder, string id, Matrix4x4 placement)
     { Asset = asset; this.builder = builder; this.id = id; this.placement = placement; pose = asset.CreateHierarchy(); geometries = new RenderGeometryHandle[asset.Placements.Count]; instances = new RenderInstanceHandle[asset.Placements.Count]; }
     public static GltfAnimatedInstance Register(GltfSceneAsset asset, RenderSceneBuilder builder, string instanceId,
-        Matrix4x4? placement = null, uint firstObjectId = 1)
+        Matrix4x4? placement = null, uint firstObjectId = 1) =>
+        Register(asset, builder, instanceId, placement, firstObjectId, materialFactory: null);
+
+    /// <summary>Register skeletal geometry with the default glTF PBR adapter or an explicit material factory.</summary>
+    public static GltfAnimatedInstance Register(GltfSceneAsset asset, RenderSceneBuilder builder, string instanceId,
+        Matrix4x4? placement, uint firstObjectId, Func<GltfMaterialAsset, string, ForwardMaterial>? materialFactory)
     {
         ArgumentNullException.ThrowIfNull(asset); ArgumentNullException.ThrowIfNull(builder);
         if (string.IsNullOrWhiteSpace(instanceId) || asset.Placements.Count == 0) throw new AssetImportException("GLTF_ANIMATED_INSTANCE", "id/placements");
         var owner = new GltfAnimatedInstance(asset, builder, instanceId, placement ?? Matrix4x4.Identity);
         var candidatePose = owner.WithPlacement(asset.CreateHierarchy());
         int[] used = asset.Placements.Select(p => asset.Primitives[p.PrimitiveIndex].MaterialIndex).Distinct().ToArray();
-        if (asset.Primitives.Any(p => p.Colors.Any(c => c != Vector4.One))) throw new AssetImportException("GLTF_FORWARD_VERTEX_COLOR", "meshes");
-        foreach (int i in used) owner.materialValues.Add(i, GltfRenderBinding.DefaultMaterial(asset, i, instanceId + "/material/" + i));
+        if (materialFactory is null && asset.Primitives.Any(p => p.Colors.Any(c => c != Vector4.One)))
+            throw new AssetImportException("GLTF_FORWARD_VERTEX_COLOR", "meshes");
+        foreach (int i in used)
+        {
+            string materialId = instanceId + "/material/" + i;
+            var value = materialFactory is null ? GltfRenderBinding.DefaultMaterial(asset, i, materialId) : materialFactory(asset.Materials[i], materialId);
+            if (value is null || value.Id != materialId)
+                throw new AssetImportException("GLTF_BINDING_MATERIAL_ID", "materialFactory");
+            value.Validate();
+            owner.materialValues.Add(i, value with { BaseColorSrgbRgba = value.BaseColorSrgbRgba.ToArray() });
+        }
         var meshes = owner.Meshes(candidatePose);
         Require(builder.TryEdit(builder.Revision, candidate =>
         {
@@ -39,12 +53,32 @@ public sealed class GltfAnimatedInstance : IDisposable
             for (int i = 0; i < meshes.Length; i++)
             {
                 owner.geometries[i] = candidate.CreateGeometry(meshes[i]); var at = asset.Placements[i];
-                owner.instances[i] = candidate.CreateInstance(instanceId + "/draw/" + i, owner.geometries[i], owner.materials[asset.Primitives[at.PrimitiveIndex].MaterialIndex],
-                    at.SkinIndex is null ? candidatePose.Get(at.NodeId).WorldTransform : Matrix4x4.Identity, checked(firstObjectId + (uint)i), true);
+                int materialIndex = asset.Primitives[at.PrimitiveIndex].MaterialIndex;
+                owner.instances[i] = candidate.CreateInstance(instanceId + "/draw/" + i, owner.geometries[i], owner.materials[materialIndex],
+                    at.SkinIndex is null ? candidatePose.Get(at.NodeId).WorldTransform : Matrix4x4.Identity, checked(firstObjectId + (uint)i),
+                    owner.materialValues[materialIndex].Blend == ForwardMaterialBlend.Opaque);
             }
         }));
         owner.pose = candidatePose; return owner;
     }
+    /// <summary>Replace a used glTF material index for this instance, updating its draws and shadow participation atomically.</summary>
+    public void SetMaterial(int materialIndex, ForwardMaterial material)
+    {
+        Outside();
+        ArgumentNullException.ThrowIfNull(material);
+        if (!materials.TryGetValue(materialIndex, out var handle))
+            throw new AssetImportException("GLTF_ANIMATION_MATERIAL_INDEX", "materials", $"Material {materialIndex} is not used by this instance.");
+        var replacement = material with { Id = handle.Id, BaseColorSrgbRgba = material.BaseColorSrgbRgba?.ToArray()! };
+        Require(builder.TryEdit(builder.Revision, candidate =>
+        {
+            candidate.SetMaterial(handle, replacement);
+            for (int i = 0; i < instances.Length; i++)
+                if (Asset.Primitives[Asset.Placements[i].PrimitiveIndex].MaterialIndex == materialIndex)
+                    candidate.SetCastShadow(instances[i], replacement.Blend == ForwardMaterialBlend.Opaque);
+        }));
+        materialValues[materialIndex] = replacement;
+    }
+
     public void ApplyClip(int clipIndex, double seconds) => ApplyPose(Asset.SampleAnimation(clipIndex, seconds));
     public void ApplyPose(SceneGraph value)
     {
@@ -79,7 +113,7 @@ public sealed class GltfAnimatedInstance : IDisposable
                 else CpuSkinning.Apply(primitive.SkinData, skin.InverseBindMatrices.ToArray(), transforms, mesh.Vertices);
             }
             var material = materialValues[primitive.MaterialIndex];
-            try { new ForwardScene([mesh], [material], [new(1,0,0, at.SkinIndex is null ? graph.Get(at.NodeId).WorldTransform : Matrix4x4.Identity, true, id)], ForwardCamera.Game).Validate(); }
+            try { new ForwardScene([mesh], [material], [new(1,0,0, at.SkinIndex is null ? graph.Get(at.NodeId).WorldTransform : Matrix4x4.Identity, material.Blend == ForwardMaterialBlend.Opaque, id)], ForwardCamera.Game).Validate(); }
             catch (RenderContractException error) { throw new AssetImportException("GLTF_ANIMATION_RENDER_REJECTED", "pose", error.Code); }
             result[i] = mesh;
         }
@@ -92,5 +126,5 @@ public sealed class GltfAnimatedInstance : IDisposable
         disposed = true;
     }
     private void Outside() { if (Environment.CurrentManagedThreadId != thread) throw new AssetImportException("GLTF_ANIMATION_THREAD", "instance"); ObjectDisposedException.ThrowIf(disposed, this); }
-    private static void Require(RenderSceneEditResult result) { if (!result.Applied) throw new AssetImportException("GLTF_ANIMATION_RENDER_REJECTED", "Scene", string.Join(";", result.Diagnostics.Select(d => d.Code))); }
+    private static void Require(RenderSceneEditResult result) { if (!result.Applied) throw new AssetImportException("GLTF_ANIMATION_RENDER_REJECTED", "Scene", string.Join(", ", result.Diagnostics.Select(d => d.Code + ": " + d.Message))); }
 }

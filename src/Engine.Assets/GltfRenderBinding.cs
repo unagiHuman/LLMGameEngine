@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 using Engine.Gameplay;
 using Engine.Rendering;
 
@@ -101,21 +102,58 @@ public sealed class GltfRenderBinding : IDisposable
     internal static ForwardMaterial DefaultMaterial(GltfSceneAsset asset, int index, string id)
     {
         var material = asset.Materials[index]; string path = $"materials[{index}]";
-        if (material.AlphaMode != "OPAQUE" || material.DoubleSided || material.MetallicRoughnessTexture is not null || material.NormalTexture is not null
-            || material.OcclusionTexture is not null || material.EmissiveTexture is not null || material.Emissive != Vector3.Zero || material.ExtensionsJson != "{}")
+        if (material.DoubleSided)
             throw new AssetImportException("GLTF_FORWARD_MATERIAL_CAPABILITY", path,
-                "All imported inputs are retained. This default Forward adapter draws opaque base-color plus scalar metallic/roughness; supply a material adapter for the remaining inputs.");
-        if (material.Roughness < .045f) throw new AssetImportException("GLTF_FORWARD_ROUGHNESS", path, "The current default Forward material requires roughness >= 0.045.");
-        Texture2DAsset? texture = null;
-        if (material.BaseColorTexture is { } info)
+                "doubleSided requires G6 face-sided lighting. Author thin closed geometry with outward front and back normals, or supply a materialFactory for a suitable authored backface treatment.");
+        if (material.ExtensionsJson != "{}")
         {
-            if (info.TexCoord != 0) throw new AssetImportException("GLTF_FORWARD_TEXCOORD", path);
-            var value = asset.Textures[info.TextureIndex];
-            texture = value.Image.ToTexture(GltfTextureSampling.Sampler(value), TextureColorSpace.Srgb, ignoreAlpha: true);
+            using var extensions = JsonDocument.Parse(material.ExtensionsJson);
+            foreach (var extension in extensions.RootElement.EnumerateObject())
+                if (!extension.NameEquals(GltfReader.EmissiveStrengthExtension))
+                    throw new AssetImportException("GLTF_FORWARD_MATERIAL_CAPABILITY", path,
+                        $"Unsupported material extension '{extension.Name}'. Supply an explicit materialFactory for the retained inputs.");
         }
-        var color = material.BaseColor; color.W = 1; // glTF OPAQUE explicitly ignores both factor and texture alpha.
-        return new(id, color, material.Metallic, material.Roughness, [255, 255, 255, 255], asset.ContentSha256, "GltfRenderBinding." + path)
-        { BaseTexture = texture, ImportSourceSha256 = asset.SourceSha256, ImportTextureSha256 = texture?.ContentSha256, ImportAdapter = "gltf-static-forward-v1" };
+
+        bool opaque = material.AlphaMode == "OPAQUE", mask = material.AlphaMode == "MASK";
+        var color = material.BaseColor;
+        if (opaque) color.W = 1;
+        if (mask && material.AlphaCutoff > 1) color.W = 0;
+        var texture = Image(material.BaseColorTexture, "baseColor", TextureColorSpace.Srgb, ignoreAlpha: opaque);
+        bool mapped = !opaque || material.BaseColorTexture?.Transform is not null || material.NormalTexture is not null
+            || material.MetallicRoughnessTexture is not null || material.OcclusionTexture is not null
+            || material.EmissiveTexture is not null || material.Emissive != Vector3.Zero;
+        ForwardPbrMaps? maps = mapped ? new()
+        {
+            BaseTransform = material.BaseColorTexture?.Transform,
+            Normal = Map(material.NormalTexture, "normal", TextureColorSpace.Data),
+            NormalScale = new(material.NormalTexture?.Scale ?? 1),
+            MetallicRoughness = Map(material.MetallicRoughnessTexture, "metallicRoughness", TextureColorSpace.Data),
+            Occlusion = Map(material.OcclusionTexture, "occlusion", TextureColorSpace.Data),
+            OcclusionStrength = material.OcclusionTexture?.Scale ?? 1,
+            Emission = Map(material.EmissiveTexture, "emissive", TextureColorSpace.Srgb),
+            EmissionColorLinear = material.Emissive,
+            EmissionStrength = material.EmissiveStrength
+        } : null;
+        return new(id, color, material.Metallic, Math.Max(.045f, material.Roughness), [255, 255, 255, 255],
+            asset.ContentSha256, "GltfRenderBinding." + path)
+        {
+            BaseTexture = texture, PbrMaps = maps, ImportSourceSha256 = asset.SourceSha256,
+            ImportTextureSha256 = texture?.ContentSha256, ImportAdapter = mapped ? "gltf-pbr-forward-v2" : "gltf-static-forward-v1",
+            AlphaCutoff = mask ? Math.Min(1, material.AlphaCutoff) : null,
+            Blend = material.AlphaMode == "BLEND" ? ForwardMaterialBlend.AlphaBlend : ForwardMaterialBlend.Opaque
+        };
+
+        Texture2DAsset? Image(GltfTextureInfo? info, string slot, TextureColorSpace colorSpace, bool ignoreAlpha = false)
+        {
+            if (info is null) return null;
+            if (info.TexCoord != 0) throw new AssetImportException("GLTF_FORWARD_TEXCOORD", path,
+                $"Map '{slot}' selects TEXCOORD_{info.TexCoord}. The default Forward adapter supports TEXCOORD_0.");
+            var value = asset.Textures[info.TextureIndex];
+            return value.Image.ToTexture(GltfTextureSampling.Sampler(value), colorSpace, ignoreAlpha);
+        }
+
+        ForwardMaterialMap? Map(GltfTextureInfo? info, string slot, TextureColorSpace space) =>
+            Image(info, slot, space) is { } image ? new(image, info!.Transform) : null;
     }
 }
 

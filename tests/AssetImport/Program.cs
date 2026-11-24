@@ -108,7 +108,13 @@ Reject(binding.Dispose, "GLTF_BINDING_IN_USE", builder);
 bad = model.DeepClone().AsObject(); bad["materials"]![0]!["normalTexture"] = new JsonObject { ["index"] = 0 };
 var fullMaterial = GltfSceneImporter.Import(Fixtures.Json(bad), Resolve);
 Check(fullMaterial.Materials[0].NormalTexture is not null, "normal-map input retained for material authoring");
-Reject(() => GltfRenderBinding.Register(fullMaterial, builder, "normal"), "GLTF_FORWARD_MATERIAL_CAPABILITY", builder);
+using (var normalBinding = GltfRenderBinding.Register(fullMaterial, builder, "normal"))
+using (var normalInstance = normalBinding.Instantiate("normal-instance", firstObjectId: 100))
+{
+    var importedNormal = builder.BuildFrame(source, "main").ToForwardFrameInput().Scene.Materials.Single(m => m.Id == "normal/material/0");
+    Check(importedNormal.PbrMaps?.Normal?.Texture.ColorSpace == TextureColorSpace.Data, "default adapter draws the retained normal map as linear data");
+    Check(importedNormal.PbrMaps?.NormalScale == Vector2.One, "glTF normal strength defaults to one on both axes");
+}
 var document = RenderSceneDocument.FromScene(newFrame.Scene);
 File.WriteAllText(Path.Combine(output, "render-scene.json"), document.CanonicalJson);
 Check(RenderSceneDocumentJson.Parse(document.CanonicalJson).Sha256 == document.Sha256, "imported meshes/textures survive existing render-document roundtrip");
