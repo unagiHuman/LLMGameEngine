@@ -10,7 +10,7 @@ public sealed unsafe partial class ForwardRenderer
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct AttributeOffsets(uint Vertex, uint Instance, uint Color);
 
-    private sealed record ForwardAttributeLayout(MaterialAttribute[] Vertex, bool Color);
+    private sealed record ForwardAttributeLayout(MaterialAttribute[] Vertex, MaterialAttribute[] Instance, bool Color);
 
     private DescriptorSetLayout _attributeFrameLayout;
     private DescriptorPool _attributeFramePool;
@@ -42,7 +42,7 @@ public sealed unsafe partial class ForwardRenderer
             var material = scene.Materials[i];
             if (StandardVertexColors(material))
             {
-                layouts[i] = new([], true);
+                layouts[i] = new([], [], true);
                 continue;
             }
             var binding = DeclaredMaterialBinding(material);
@@ -58,29 +58,40 @@ public sealed unsafe partial class ForwardRenderer
             if (material.VertexColors && !color)
                 throw new RenderContractException("MATERIAL_VERTEX_COLOR_PROGRAM",
                     $"Material '{material.Id}' enables vertex colors but its authored program does not read color or vColor.");
-            layouts[i] = new(MaterialAttributeInputs.For(package.Vertex), color);
+            var inputs = MaterialAttributeInputs.For(package.Vertex);
+            layouts[i] = new(inputs.Where(attribute => !attribute.PerInstance).ToArray(),
+                inputs.Where(attribute => attribute.PerInstance).ToArray(), color);
         }
         return layouts;
     }
 
     private int ValidateForwardAttributeInputs(ForwardScene scene, ForwardAttributeLayout?[] layouts)
     {
-        if (!layouts.Any(layout => layout is not null)) return 0;
+        bool materialAttributes = layouts.Any(layout => layout is not null);
         if (IsDeferred || UsesForwardSurfaceData || UsesOpaqueDepthPhase || HasGeneratedGeometry || scene.LodCrossfadeEnabled)
-            throw new RenderContractException("MATERIAL_ATTRIBUTES_FORWARD_REQUIRED", "Vertex colors and named attributes require standard Windows Forward.");
+        {
+            if (scene.Instances.Any(instance => instance.HasInstanceValues))
+                throw new RenderContractException("TARGET_INSTANCE_STREAMS_FORWARD", "Instance collections, tints and named attributes require standard Windows Forward.");
+            if (materialAttributes)
+                throw new RenderContractException("MATERIAL_ATTRIBUTES_FORWARD_REQUIRED", "Vertex colors and named attributes require standard Windows Forward.");
+        }
+        if (!materialAttributes) return 0;
         ValidateVertexAttributeLocation();
         long elements = 0;
         var checkedPairs = new HashSet<(int Mesh, int Material)>();
         foreach (var instance in scene.Instances)
         {
             var layout = layouts[instance.MaterialIndex];
-            if (layout is null || !checkedPairs.Add((instance.MeshIndex, instance.MaterialIndex))) continue;
+            if (layout is null) continue;
             var mesh = scene.Meshes[instance.MeshIndex];
             var material = scene.Materials[instance.MaterialIndex];
+            foreach (var input in layout.Instance) _ = ResolveInstanceAttribute(instance, mesh, material, input);
+            elements = checked(elements + layout.Instance.Length);
+            if (!checkedPairs.Add((instance.MeshIndex, instance.MaterialIndex))) continue;
             foreach (var input in layout.Vertex)
             {
                 var stream = mesh.CustomVertexData.FirstOrDefault(x => x.Name == input.Name);
-                if (input.PerInstance || stream is null || stream.Type != input.Type)
+                if (stream is null || stream.Type != input.Type)
                     throw new RenderContractException("MATERIAL_VERTEX_ATTRIBUTE_BINDING",
                         $"Material '{material.Id}', mesh '{mesh.Id}', attribute '{input.Name}': expected {input.Type}, found {stream?.Type.ToString() ?? "missing"}.");
             }
@@ -223,7 +234,10 @@ public sealed unsafe partial class ForwardRenderer
                 row = new(vertex, 0, color);
                 pairs.Add(key, row);
             }
-            offsets[i] = row;
+            uint first = (uint)values.Count;
+            foreach (var input in layout.Instance)
+                values.Add(ResolveInstanceAttribute(instance, scene.Meshes[instance.MeshIndex], scene.Materials[instance.MaterialIndex], input));
+            offsets[i] = row with { Instance = layout.Instance.Length == 0 ? 0u : first };
         }
         if (values.Count == 0) values.Add(Vector4.One);
         ReadOnlySpan<Vector4> next = CollectionsMarshal.AsSpan(values);
@@ -231,7 +245,18 @@ public sealed unsafe partial class ForwardRenderer
         var followingBytes = MemoryMarshal.AsBytes(next);
         if (!followingBytes.SequenceEqual(previousBytes))
         {
-            if (followingBytes.Length != previousBytes.Length) Write(_attributeStorage!, followingBytes);
+            if (followingBytes.Length != previousBytes.Length)
+            {
+                Write(_attributeStorage!, followingBytes);
+                _cpuAttributeUploads++;
+                _cpuAttributeUploadBytes += followingBytes.Length;
+            }
+            else if (layouts.Any(layout => layout?.Instance.Length > 0))
+            {
+                var uploaded = WriteChangedRows(_attributeStorage!, previousBytes, followingBytes, 16);
+                _cpuAttributeUploads += uploaded.Ranges;
+                _cpuAttributeUploadBytes += uploaded.Bytes;
+            }
             else
             {
                 // One contiguous mapped upload for the changed interval. Base matrices stay in their existing buffer.
@@ -239,6 +264,8 @@ public sealed unsafe partial class ForwardRenderer
                 while (previousBytes.Slice(first * 16, 16).SequenceEqual(followingBytes.Slice(first * 16, 16))) first++;
                 while (previousBytes.Slice((last - 1) * 16, 16).SequenceEqual(followingBytes.Slice((last - 1) * 16, 16))) last--;
                 Write(_attributeStorage!, followingBytes.Slice(first * 16, (last - first) * 16), (ulong)first * 16);
+                _cpuAttributeUploads++;
+                _cpuAttributeUploadBytes += (last - first) * 16;
             }
             _uploadedAttributeStorage = next.ToArray();
         }
@@ -247,6 +274,21 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private DescriptorSet AttributeFrame(DescriptorSet frame) => _attributeFrameSets[frame.Handle];
+
+    private static Vector4 ResolveInstanceAttribute(ForwardInstance instance, ForwardMesh mesh, ForwardMaterial material, MaterialAttribute input)
+    {
+        string actual = "missing";
+        if (instance.InstanceAttributes is { } attributes)
+            foreach (var attribute in attributes)
+            {
+                if (attribute.Name != input.Name) continue;
+                if (attribute.Type == input.Type) return attribute.Value;
+                actual = attribute.Type.ToString();
+                break;
+            }
+        throw new RenderContractException("MATERIAL_INSTANCE_ATTRIBUTE_BINDING",
+            $"Material '{material.Id}', mesh '{mesh.Id}', instance '{instance.SourceEntityId}', attribute '{input.Name}': expected {input.Type}, found {actual}.");
+    }
 
     private void DestroyAttributeFramePool()
     {

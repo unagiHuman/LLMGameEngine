@@ -22,7 +22,8 @@ public static partial class RenderSceneDocumentJson
         {
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 16 }); var root = document.RootElement;
             int schema = root.GetProperty("schemaVersion").GetInt32();
-            bool streams = schema == 12;
+            bool instanceStreams = schema == 13;
+            bool streams = schema == 12 || instanceStreams;
             bool pbr = schema == 11 || streams;
             if (pbr) schema = root.GetProperty("baseSchema").GetInt32();
             string[] fields = ["schemaVersion", "format", "clear", "shadowEnabled", "meshes", "materials", "instances", "camera", "directionalShadowSelectionCamera"];
@@ -95,16 +96,30 @@ public static partial class RenderSceneDocumentJson
             var materialIndices = materials.Select((material, index) => (material.Id, index)).ToDictionary(p => p.Id, p => p.index, StringComparer.Ordinal);
             var instances = Array(root, "instances", 1, budget is null?4096:(int)Math.Min(budget.InputBytes/256,int.MaxValue)).Select(instance =>
             {
-                string[] names=["objectId", "meshId", "materialId", "world", "castShadow", "sourceEntityId", "motionIdentity"];Fields(instance,schema>=8?names.Append("gpuGrassWind").ToArray():schema==7?names.Append("lodCrossfade").ToArray():names);
+                string[] names = ["objectId", "meshId", "materialId", "world", "castShadow", "sourceEntityId", "motionIdentity"];
+                if (schema >= 8) names = [..names, "gpuGrassWind"];
+                if (schema == 7) names = [..names, "lodCrossfade"];
+                if (instanceStreams) names = [..names, "instanceColor", "instanceAttributes", "batchInstance"];
+                Fields(instance, names);
                 if (!meshIndices.TryGetValue(Text(instance, "meshId"), out int mesh) || !materialIndices.TryGetValue(Text(instance, "materialId"), out int material)) throw new RenderContractException("INSTANCE_INVALID", $"instance={instance.GetProperty("sourceEntityId").ToString()}; objectId={instance.GetProperty("objectId").GetRawText()}; reason=unresolved meshId={Text(instance, "meshId")} or materialId={Text(instance, "materialId")}");
                 RenderLodCrossfade? fade=null;
                 if(schema==7&&instance.GetProperty("lodCrossfade") is var cf&&cf.ValueKind!=JsonValueKind.Null){Fields(cf,"previousMeshId","weight","targetUsesLowerMask");if(!meshIndices.TryGetValue(Text(cf,"previousMeshId"),out int previous))throw new RenderContractException("LOD_CROSSFADE_VALUE");fade=new(previous,Number(cf,"weight"),cf.GetProperty("targetUsesLowerMask").GetBoolean());}
-                return new ForwardInstance(instance.GetProperty("objectId").GetUInt32(), mesh, material, MatrixValue(instance, "world"), instance.GetProperty("castShadow").GetBoolean(), Text(instance, "sourceEntityId")) { MotionIdentity = NullableText(instance, "motionIdentity"),LodCrossfade=fade,GpuGrassWind=schema>=8&&instance.GetProperty("gpuGrassWind").GetBoolean() };
+                return new ForwardInstance(instance.GetProperty("objectId").GetUInt32(), mesh, material,
+                    MatrixValue(instance, "world"), instance.GetProperty("castShadow").GetBoolean(), Text(instance, "sourceEntityId"))
+                {
+                    MotionIdentity = NullableText(instance, "motionIdentity"), LodCrossfade = fade,
+                    GpuGrassWind = schema >= 8 && instance.GetProperty("gpuGrassWind").GetBoolean(),
+                    BatchInstance = instanceStreams && instance.GetProperty("batchInstance").GetBoolean(),
+                    InstanceColor = instanceStreams && instance.GetProperty("instanceColor").ValueKind != JsonValueKind.Null
+                        ? Vector3Value(instance, "instanceColor") : null,
+                    InstanceAttributes = instanceStreams ? ReadInstanceAttributes(instance, extra => bytes = Charge(bytes, extra)) : null
+                };
             }).ToArray();
             var selection = root.GetProperty("directionalShadowSelectionCamera");
             var scene = new ForwardScene(meshes, materials, instances, ReadCamera(root.GetProperty("camera"))) { DeviceBudget=budget,DirectionalShadowSelectionCamera = selection.ValueKind == JsonValueKind.Null ? null : ReadCamera(selection),LodCrossfadeEnabled=schema==7&&root.GetProperty("lodCrossfadeEnabled").GetBoolean(),GpuGrassWindTick=schema>=8?root.GetProperty("gpuGrassWindTick").GetInt64():null,GpuGrassPopulation=schema==9?RenderGrassPopulation.Parse(root.GetProperty("gpuGrassPopulation").GetRawText()):null };
             var result = RenderSceneDocument.FromScene(scene, Vector4Value(root, "clear"), root.GetProperty("shadowEnabled").GetBoolean(), root.TryGetProperty("shadowSceneId", out var shadowId) ? shadowId.GetString() : null);
-            if (result.LegacyJsonSchemaVersion != schema || result.HasVertexFields != streams || !streams && result.HasPbrFields != pbr)
+            if (result.LegacyJsonSchemaVersion != schema || result.HasInstanceFields != instanceStreams ||
+                !instanceStreams && result.HasVertexFields != streams || !streams && result.HasPbrFields != pbr)
                 throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
             return result;
         }
@@ -116,9 +131,10 @@ public static partial class RenderSceneDocumentJson
     private static string WriteLegacy(RenderSceneDocument document) => Json(writer =>
     {
         var scene = document.OwnedScene;
-        bool streams = document.HasVertexFields;
+        bool instanceStreams = document.HasInstanceFields;
+        bool streams = document.HasVertexFields || instanceStreams;
         bool pbr = streams || document.HasPbrFields;
-        writer.WriteStartObject(); writer.WriteNumber("schemaVersion", streams ? 12 : pbr ? 11 : document.LegacyJsonSchemaVersion); writer.WriteString("format", "render-scene-v1");
+        writer.WriteStartObject(); writer.WriteNumber("schemaVersion", instanceStreams ? 13 : streams ? 12 : pbr ? 11 : document.LegacyJsonSchemaVersion); writer.WriteString("format", "render-scene-v1");
         if (pbr) writer.WriteNumber("baseSchema", document.LegacyJsonSchemaVersion);
         if(scene.LodCrossfadeEnabled)writer.WriteBoolean("lodCrossfadeEnabled",true);
         if(scene.GpuGrassWindTick is{} tick)writer.WriteNumber("gpuGrassWindTick",tick);if(scene.GpuGrassPopulation is{} population){writer.WritePropertyName("gpuGrassPopulation");writer.WriteRawValue(population.CanonicalJson);}
@@ -164,7 +180,9 @@ public static partial class RenderSceneDocumentJson
         foreach (var instance in scene.Instances)
         {
             writer.WriteStartObject(); writer.WriteNumber("objectId", instance.ObjectId); writer.WriteString("meshId", scene.Meshes[instance.MeshIndex].Id); writer.WriteString("materialId", scene.Materials[instance.MaterialIndex].Id);
-            Numbers(writer, "world", Matrix(instance.World)); writer.WriteBoolean("castShadow", instance.CastShadow); writer.WriteString("sourceEntityId", instance.SourceEntityId); writer.WriteString("motionIdentity", instance.MotionIdentity); if(scene.LodCrossfadeEnabled)Crossfade(writer,instance,scene,"lodCrossfade");if(scene.GpuGrassWindTick is not null)writer.WriteBoolean("gpuGrassWind",instance.GpuGrassWind);writer.WriteEndObject();
+            Numbers(writer, "world", Matrix(instance.World)); writer.WriteBoolean("castShadow", instance.CastShadow); writer.WriteString("sourceEntityId", instance.SourceEntityId); writer.WriteString("motionIdentity", instance.MotionIdentity); if(scene.LodCrossfadeEnabled)Crossfade(writer,instance,scene,"lodCrossfade");if(scene.GpuGrassWindTick is not null)writer.WriteBoolean("gpuGrassWind",instance.GpuGrassWind);
+            if (instanceStreams) WriteInstanceAttributes(writer, instance);
+            writer.WriteEndObject();
         }
         writer.WriteEndArray(); Camera(writer, "camera", scene.Camera);
         if (scene.DirectionalShadowSelectionCamera is null) writer.WriteNull("directionalShadowSelectionCamera"); else Camera(writer, "directionalShadowSelectionCamera", scene.DirectionalShadowSelectionCamera);

@@ -1201,19 +1201,26 @@
       "examplePath": "examples/vertex-streams/README.md"
     },
     {
-      "category": "Unavailable: geometry",
-      "name": "InstancedBufferAttribute / InstancedMesh.setColorAt",
-      "engine": "無し",
-      "difference": "自由な instance 属性や instance 色列は無し。各 instance に別の材質を割り当てる方法は使える。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G4",
+      "category": "Geometry",
+      "name": "InstancedMesh / InstancedMesh.setColorAt / InstancedBufferAttribute",
+      "engine": "RenderSceneBuilder.AddInstances / ForwardInstance.InstanceColor / ForwardInstance.InstanceAttributes / ForwardAttribute / ShaderGraphBuilder.InstanceAttribute / ShaderGlslCompiler.BindInstanceAttribute",
+      "difference": "Windows Forward。行列・線形 RGB・名前付きストリームをまとめて宣言する。既定は4,096個で、DeviceBudget は明示予算に従う。skeleton の Describe では draw.InstancedMesh を使う。",
+      "example": "using System.Numerics;\nusing Engine.Rendering;\nvar scene = new RenderSceneBuilder();\nvar mesh = ForwardGeometry.Cube(\"box\");\nvar paint = new ForwardMaterial(\"paint\", Vector4.One, 0, .8f, [255,255,255,255], new string('0',64), \"Example\");\nscene.AddMesh(mesh).AddMaterial(paint);\nscene.AddInstances(\"group\", mesh.Id, paint.Id, [Matrix4x4.Identity, Matrix4x4.CreateTranslation(3,0,0)],\n    1, [new(1,.2f,.1f), new(.1f,.3f,1)]);\nvar wave = new ShaderGraphBuilder().InstanceAttribute<ShaderFloat2>(\"wave\");",
+      "refs": [
+        "M:Engine.Rendering.RenderSceneBuilder.AddInstances(System.String,System.String,System.String,System.ReadOnlySpan{System.Numerics.Matrix4x4},System.UInt32,System.ReadOnlySpan{System.Numerics.Vector3},System.Collections.Generic.IReadOnlyList{Engine.Rendering.ForwardAttribute},System.Boolean)",
+        "P:Engine.Rendering.ForwardInstance.InstanceColor",
+        "P:Engine.Rendering.ForwardInstance.InstanceAttributes",
+        "T:Engine.Rendering.ForwardAttribute",
+        "M:Engine.Rendering.ShaderGraphBuilder.InstanceAttribute``1(System.String)",
+        "M:Engine.Rendering.ShaderGlslCompiler.BindInstanceAttribute``1(System.String)"
+      ],
       "searchTerms": [
+        "InstancedMesh",
         "setColorAt",
-        "instanceColor",
-        "InstancedBufferGeometry"
-      ]
+        "InstancedBufferAttribute",
+        "instanceColor"
+      ],
+      "examplePath": "examples/instanced-attributes/README.md"
     },
     {
       "category": "Unavailable: geometry",

@@ -103,8 +103,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `lit translucent GLSL` | `無し` | 標準 Forward 照明を自動適用する GLSL 材質の対象は不透明と二値マスク。半透明は CompileTranslucentMaterial で発光と不透明度を指定する。 計画 G2。 | [詳細](#example-78) |
 | **Geometry** | | | |
 | `vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute` | `ForwardMesh.VertexColors / ForwardMesh.VertexAttributes / ForwardAttribute / ForwardMaterial.VertexColors / ShaderGraphBuilder.VertexAttribute` | Windows Forward。頂点色は線形 RGBA。float から vec4 までの名前付きストリームを4本設定できる。vertex GLSL で attribute または in と宣言し、fragment へは varying で渡す。 | [C#](#example-79) |
+| `InstancedMesh / InstancedMesh.setColorAt / InstancedBufferAttribute` | `RenderSceneBuilder.AddInstances / ForwardInstance.InstanceColor / ForwardInstance.InstanceAttributes / ForwardAttribute / ShaderGraphBuilder.InstanceAttribute / ShaderGlslCompiler.BindInstanceAttribute` | Windows Forward。行列・線形 RGB・名前付きストリームをまとめて宣言する。既定は4,096個で、DeviceBudget は明示予算に従う。skeleton の Describe では draw.InstancedMesh を使う。 | [C#](#example-80) |
 | **Unavailable: geometry** | | | |
-| `InstancedBufferAttribute / InstancedMesh.setColorAt` | `無し` | 自由な instance 属性や instance 色列は無し。各 instance に別の材質を割り当てる方法は使える。 計画 G4。 | [詳細](#example-80) |
 | `morphTarget / morphAttributes / morphTargetInfluences` | `無し` | 標準 morph target 取り込み・補間は無し。作者側で固定 topology の頂点を更新することは可能。morph としての組み込み補間は未確認。 計画 G4。 | [詳細](#example-81) |
 | **Geometry** | | | |
 | `CylinderGeometry / ConeGeometry / TorusGeometry / RingGeometry / LatheGeometry / ExtrudeGeometry / TubeGeometry` | `PrimitiveFactory.Cylinder / Cone / Torus / Ring / Lathe / Extrude / Tube` | 角度はラジアン、UV は左上原点。Extrude は XY の輪郭と穴を +Z に押し出す。Tube は点列または曲線を取る。 | [C#](#example-82) |
@@ -1053,9 +1053,21 @@ var shift = graph.VertexAttribute<ShaderFloat3>("shift");
 
 ## Example 80
 
-`InstancedBufferAttribute / InstancedMesh.setColorAt`
+`InstancedMesh / InstancedMesh.setColorAt / InstancedBufferAttribute`
 
-無し。自由な instance 属性や instance 色列は無し。各 instance に別の材質を割り当てる方法は使える。 計画 G4。
+[ゲーム側の作例](../examples/instanced-attributes/README.md)
+
+```csharp
+using System.Numerics;
+using Engine.Rendering;
+var scene = new RenderSceneBuilder();
+var mesh = ForwardGeometry.Cube("box");
+var paint = new ForwardMaterial("paint", Vector4.One, 0, .8f, [255,255,255,255], new string('0',64), "Example");
+scene.AddMesh(mesh).AddMaterial(paint);
+scene.AddInstances("group", mesh.Id, paint.Id, [Matrix4x4.Identity, Matrix4x4.CreateTranslation(3,0,0)],
+    1, [new(1,.2f,.1f), new(.1f,.3f,1)]);
+var wave = new ShaderGraphBuilder().InstanceAttribute<ShaderFloat2>("wave");
+```
 
 ## Example 81
 

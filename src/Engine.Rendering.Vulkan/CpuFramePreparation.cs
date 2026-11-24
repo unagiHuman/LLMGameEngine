@@ -9,6 +9,9 @@ public sealed record RenderCpuPreparationObservation(string Mode,long FrameIsola
     long MaterialValidations,long PreparedSourceReuses,long MeshHashes,long MeshByteReuses,long InstancePacks,
     long InstancePackReuses,long InstanceUploads,long InstanceUploadReuses,long UniformUploads,long UniformUploadReuses)
 {
+    public long InstanceUploadBytes { get; init; }
+    public long AttributeUploads { get; init; }
+    public long AttributeUploadBytes { get; init; }
     public Dictionary<string,string> MeshContentSha256{get;init;}=new(StringComparer.Ordinal);
     public long ValidatedFrameReuses {get;init;}
     /// <summary>Successful fixed-size vertex writes after the previous completed Fence, preserving both native mesh buffers.</summary>
@@ -25,6 +28,7 @@ public sealed unsafe partial class ForwardRenderer
     private readonly bool _legacyCpuPreparation=Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_CPU_PREPARATION")=="1";
     private long _cpuValidatedFrameReuses;
     private long _cpuMeshVertexOnlyUpdates,_cpuMeshVertexOnlyUploadBytes,_cpuMeshIndexUploadReuses;
+    private long _cpuInstanceUploadBytes, _cpuAttributeUploads, _cpuAttributeUploadBytes;
     private long _cpuFrameIsolations,_cpuFrameValidations,_cpuMaterialValidations,_cpuPreparedSourceReuses,
         _cpuMeshHashes,_cpuMeshByteReuses,_cpuInstancePacks,_cpuInstancePackReuses,_cpuInstanceUploads,
         _cpuInstanceUploadReuses,_cpuUniformUploads,_cpuUniformUploadReuses;
@@ -34,7 +38,8 @@ public sealed unsafe partial class ForwardRenderer
             _cpuFrameIsolations,_cpuFrameValidations,_cpuMaterialValidations,_cpuPreparedSourceReuses,
             _cpuMeshHashes,_cpuMeshByteReuses,_cpuInstancePacks,_cpuInstancePackReuses,_cpuInstanceUploads,
             _cpuInstanceUploadReuses,_cpuUniformUploads,_cpuUniformUploadReuses)
-        {MeshContentSha256=_meshes.ToDictionary(p=>p.Key,p=>p.Value.Hash,StringComparer.Ordinal),ValidatedFrameReuses=_cpuValidatedFrameReuses,
+        {InstanceUploadBytes=_cpuInstanceUploadBytes,AttributeUploads=_cpuAttributeUploads,AttributeUploadBytes=_cpuAttributeUploadBytes,
+            MeshContentSha256=_meshes.ToDictionary(p=>p.Key,p=>p.Value.Hash,StringComparer.Ordinal),ValidatedFrameReuses=_cpuValidatedFrameReuses,
             MeshVertexOnlyUpdates=_cpuMeshVertexOnlyUpdates,MeshVertexOnlyUploadBytes=_cpuMeshVertexOnlyUploadBytes,
             MeshIndexUploadReuses=_cpuMeshIndexUploadReuses};
     }
@@ -76,7 +81,7 @@ public sealed unsafe partial class ForwardRenderer
     private static InstancePackingKey InstanceKey(ForwardScene scene,ForwardInstance instance)
     {
         var material=scene.Materials[instance.MaterialIndex];
-        return new(instance.World,material.BaseColorLinear,material.Metallic,material.Roughness,
+        return new(instance.World,InstanceFactor(material, instance),material.Metallic,material.Roughness,
             material.BaseTexture?.Sampler.FilterCode??0,material.BaseTexture?.Sampler.AddressCode??0,instance.ObjectId,instance.LodCrossfade?.DrawMask??Vector2.Zero,instance.GpuGrassWind?1u:0u);
     }
     private byte[]? ReuseInstancePacking(ForwardScene scene,List<ForwardInstance> instances)
@@ -107,11 +112,40 @@ public sealed unsafe partial class ForwardRenderer
         if(_instancePackingSnapshots.Count==2)_instancePackingSnapshots.RemoveAt(1);
         _instancePackingSnapshots.Insert(0,snapshot);return snapshot.Bytes;
     }
-    private void UploadInstances(byte[] bytes)
+    private static Vector4 InstanceFactor(ForwardMaterial material, ForwardInstance instance)
+        => instance.InstanceColor is { } color ? material.BaseColorLinear * new Vector4(color, 1) : material.BaseColorLinear;
+
+    private (int Ranges, int Bytes) WriteChangedRows(NativeBuffer buffer, ReadOnlySpan<byte> previous, ReadOnlySpan<byte> next, int rowSize)
+    {
+        int ranges = 0, bytes = 0;
+        for (int start = 0; start < next.Length;)
+        {
+            if (next.Slice(start, rowSize).SequenceEqual(previous.Slice(start, rowSize)))
+            {
+                start += rowSize;
+                continue;
+            }
+            int end = start + rowSize;
+            while (end < next.Length && !next.Slice(end, rowSize).SequenceEqual(previous.Slice(end, rowSize))) end += rowSize;
+            Write(buffer, next.Slice(start, end - start), (ulong)start);
+            ranges++;
+            bytes += end - start;
+            start = end;
+        }
+        return (ranges, bytes);
+    }
+
+    private void UploadInstances(byte[] bytes, bool partial = false)
     {
         if(!_legacyCpuPreparation&&_uploadedInstancePayload is {} previous&&bytes.AsSpan().SequenceEqual(previous))
         {_cpuInstanceUploadReuses++;return;}
-        Write(_instances,bytes);_cpuInstanceUploads++;
+        if (partial && !_legacyCpuPreparation && _uploadedInstancePayload is { } current && current.Length == bytes.Length)
+        {
+            var uploaded = WriteChangedRows(_instances, current, bytes, 160);
+            _cpuInstanceUploads += uploaded.Ranges;
+            _cpuInstanceUploadBytes += uploaded.Bytes;
+        }
+        else { Write(_instances,bytes);_cpuInstanceUploads++;_cpuInstanceUploadBytes+=bytes.Length; }
         _uploadedInstancePayload=_legacyCpuPreparation?null:bytes;
     }
     private void ReleaseCpuPreparationData()

@@ -109,6 +109,15 @@ public sealed class SceneDraw
     /// <summary>Place a mesh from PrimitiveFactory with an authored material.</summary>
     public void Mesh(string id, PrimitiveAsset primitive, ForwardMaterial material, Matrix4x4 world, bool castShadow = true)
         => Mesh(id, primitive.Mesh, material, world, castShadow);
+    /// <summary>Declare instances of one mesh and material with optional linear tints and named streams.</summary>
+    public void InstancedMesh(string id, ForwardMesh mesh, ForwardMaterial material, ReadOnlySpan<Matrix4x4> worlds,
+        ReadOnlySpan<Vector3> colors = default, IReadOnlyList<ForwardAttribute>? attributes = null, bool castShadow = true)
+    {
+        uint end = checked(nextId + (uint)worlds.Length);
+        Builder.AddMesh(mesh).AddMaterial(material).AddInstances(id, mesh.Id, material.Id, worlds, nextId, colors, attributes, castShadow);
+        nextId = end;
+        ShadowsEnabled |= castShadow;
+    }
     public void Cylinder(string id, Vector3 position, float radiusTop = 1, float radiusBottom = 1, float height = 1,
         Vector4? color = null, bool castShadow = true)
         => Add(id, PrimitiveFactory.Cylinder(id, radiusTop, radiusBottom, height), position, color, castShadow);

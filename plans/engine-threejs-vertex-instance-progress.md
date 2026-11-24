@@ -13,3 +13,9 @@
 `ForwardMesh.VertexColors` は線形 RGBA、`VertexAttributes` は float から vec4 のストリームを4本まで取る。標準材質の `ForwardMaterial.VertexColors`、頂点 GLSL の `attribute`／`in`、typed graph の `VertexAttribute<T>` に接続する。頂点番号と draw 内の基点から追加バッファを参照する。基点は既存160バイト instanceのパディング12バイトに入り、専用の頂点入力 location 14から読む。未使用の既定経路は従来の入力配置を使う。
 
 静的・骨格付き glTF の `COLOR_0` を既定の材質に渡す。白一色は旧経路と同じ画像になる。Scene は機能を使う場合に schema 12 を選び、FMV1 と WebGPU は診断を返す。骨組みの `castShadow` をフレームの方向光シャドウパスに接続した。
+
+## 区切り3 インスタンスの色と名前付きの属性
+
+`RenderSceneBuilder.AddInstances` と骨組みの `SceneDraw.InstancedMesh` に、行列の列、線形 RGB、float から vec4 の属性を4本まで渡す。色は既存の材質色欄に乗算して詰める。属性は頂点属性と同じ storage buffer を使い、`InstanceAttribute<T>` または GLSL の `BindInstanceAttribute<T>` と `attribute` で参照する。行列や色は変わった instance 行、属性は変わった値だけを Vulkan へ送る。影パスは同じメッシュと材質をまとめて描画する。
+
+既定容量は4,096個。DeviceBudgetで10,000個を1描画にできることを確認した。Scene JSON の schema 13 が追加データを保存し、WebGPU は `TARGET_INSTANCE_STREAMS_FORWARD` を返す。測定条件、比較画像、既存画像の照合、統合と公開は[専用報告](../artifacts/threejs-vertex-instance/report.md)を参照。

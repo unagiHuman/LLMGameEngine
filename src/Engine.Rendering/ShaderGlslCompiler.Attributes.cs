@@ -4,6 +4,10 @@ namespace Engine.Rendering;
 
 public sealed partial class ShaderGlslCompiler
 {
+    /// <summary>Identify a GLSL vertex attribute as an instance stream. Declare it in the source with attribute or in.</summary>
+    public void BindInstanceAttribute<T>(string name) where T : struct
+        => BindDeferred(name, () => graph.InstanceAttribute<T>(name));
+
     private sealed partial class Lower
     {
         private Data ReadVertexAttribute(Declaration declaration)

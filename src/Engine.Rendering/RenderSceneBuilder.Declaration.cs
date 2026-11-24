@@ -183,7 +183,8 @@ public sealed partial class RenderSceneBuilder
         SetDirectionalLight(id, light); passReplaced++; return this;
     }
 
-    private RenderSceneBuilder DeclareInstance(string id, string meshId, string materialId, Matrix4x4 world, uint objectId, bool castShadow)
+    private RenderSceneBuilder DeclareInstance(string id, string meshId, string materialId, Matrix4x4 world, uint objectId, bool castShadow,
+        Vector3? color = null, ForwardInstanceAttribute[]? attributes = null, bool batch = false)
     {
         BeginEdit(RenderSceneElementKind.Instance, id);
         Id(id); Id(meshId); Id(materialId); Transform(world, id, objectId);
@@ -193,15 +194,17 @@ public sealed partial class RenderSceneBuilder
         DeclareOnce(RenderSceneElementKind.Instance, id);
         if (!declaredObjectIds!.Add(objectId)) throw new RenderContractException("SCENE_BUILDER_OBJECT_ID",
             $"instance={id}; objectId={objectId}; reason=duplicate; existingInstance={instances.FirstOrDefault(p => p.Key != id && p.Value.ObjectId == objectId && (declaredNow!.Contains((RenderSceneElementKind.Instance, p.Key)) || !PreviouslyDeclared(RenderSceneElementKind.Instance, p.Key))).Key ?? "declared earlier in this declaration"}. Use distinct ids or a nonoverlapping PrimitiveScene.Bind range.");
-        var entry = new InstanceEntry(meshId, materialId, world, objectId, castShadow);
+        InstanceEntry Entry() => new(meshId, materialId, world, objectId, castShadow, color,
+            attributes is null ? null : Array.AsReadOnly(attributes), batch);
         if (!existed)
         {
-            Capacity(instances.Count, 4096); instances.Add(id, entry); Register(RenderSceneElementKind.Instance, id);
+            Capacity(instances.Count, 4096); instances.Add(id, Entry()); Register(RenderSceneElementKind.Instance, id);
             Changed(RenderSceneChangeImpact.Topology); passAdded++; return this;
         }
-        if (owned!.MeshId == meshId && owned.MaterialId == materialId && owned.ObjectId == objectId && owned.CastShadow == castShadow && Bits(owned.World, world))
+        if (owned!.MeshId == meshId && owned.MaterialId == materialId && owned.ObjectId == objectId && owned.CastShadow == castShadow &&
+            Bits(owned.World, world) && SameInstanceValues(owned, color, attributes, batch))
         { passReused++; return this; }
-        instances[id] = entry; if (owned.MeshId != meshId) vertexValidationReceipts.Remove(id);
+        instances[id] = Entry(); if (owned.MeshId != meshId) vertexValidationReceipts.Remove(id);
         Changed(owned.MeshId != meshId || owned.MaterialId != materialId || owned.ObjectId != objectId ? RenderSceneChangeImpact.Topology : RenderSceneChangeImpact.Values);
         passReplaced++; return this;
     }
