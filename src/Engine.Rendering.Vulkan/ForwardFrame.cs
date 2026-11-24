@@ -190,12 +190,14 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void WriteInstances(ForwardScene scene,List<ForwardInstance> instances)
     {
+        using var preparation = RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.ForwardInstancePacking);
         PrepareAttributeUploads(scene, instances);
-        EnsureSceneBufferCapacity(scene,instances.Count); if(ReuseInstancePacking(scene,instances) is {} reused){UploadInstances(reused);return;}
+        bool partial = instances.Any(instance => instance.BatchInstance);
+        EnsureSceneBufferCapacity(scene,instances.Count); if(ReuseInstancePacking(scene,instances) is {} reused){UploadInstances(reused, partial);return;}
         _cpuInstancePacks++;
         _instanceBytes.AsSpan(0,checked(instances.Count*160)).Clear();for(int i=0;i<instances.Count;i++)
         {
-            var instance=instances[i];Span<float> data=MemoryMarshal.Cast<byte,float>(_instanceBytes.AsSpan(i*160,160));Matrix(data,0,instance.World);Matrix4x4.Invert(instance.World,out var inverse);var normal=Matrix4x4.Transpose(inverse);var mask=instance.LodCrossfade?.DrawMask??Vector2.Zero;Vector(data,16,new(normal.M11,normal.M12,normal.M13,mask.X));Vector(data,20,new(normal.M21,normal.M22,normal.M23,mask.Y));Vector(data,24,new(normal.M31,normal.M32,normal.M33,instance.GpuGrassWind?1:0));var material=scene.Materials[instance.MaterialIndex];Vector(data,28,material.BaseColorLinear);Vector(data,32,new(material.Metallic,material.Roughness,material.BaseTexture?.Sampler.FilterCode??0,material.BaseTexture?.Sampler.AddressCode??0));BinaryPrimitives.WriteUInt32LittleEndian(_instanceBytes.AsSpan(i*160+144),instance.ObjectId);
+            var instance=instances[i];Span<float> data=MemoryMarshal.Cast<byte,float>(_instanceBytes.AsSpan(i*160,160));Matrix(data,0,instance.World);Matrix4x4.Invert(instance.World,out var inverse);var normal=Matrix4x4.Transpose(inverse);var mask=instance.LodCrossfade?.DrawMask??Vector2.Zero;Vector(data,16,new(normal.M11,normal.M12,normal.M13,mask.X));Vector(data,20,new(normal.M21,normal.M22,normal.M23,mask.Y));Vector(data,24,new(normal.M31,normal.M32,normal.M33,instance.GpuGrassWind?1:0));var material=scene.Materials[instance.MaterialIndex];Vector(data,28,InstanceFactor(material,instance));Vector(data,32,new(material.Metallic,material.Roughness,material.BaseTexture?.Sampler.FilterCode??0,material.BaseTexture?.Sampler.AddressCode??0));BinaryPrimitives.WriteUInt32LittleEndian(_instanceBytes.AsSpan(i*160+144),instance.ObjectId);
         }
         for (int i = 0; i < _activeAttributeOffsets.Length; i++)
         {
@@ -203,8 +205,8 @@ public sealed unsafe partial class ForwardRenderer
             MemoryMarshal.Write(_instanceBytes.AsSpan(i * 160 + 148, 12), in offsets);
         }
         var bytes=_instanceBytes.AsSpan(0,instances.Count*160);
-        if(_legacyCpuPreparation){Write(_instances,bytes);_cpuInstanceUploads++;}
-        else UploadInstances(RememberInstancePacking(scene,instances,bytes));
+        if(_legacyCpuPreparation){Write(_instances,bytes);_cpuInstanceUploads++;_cpuInstanceUploadBytes+=bytes.Length;}
+        else UploadInstances(RememberInstancePacking(scene,instances,bytes), partial);
     }
     private static void Vector(Span<float> data,int index,Vector4 vector){data[index]=vector.X;data[index+1]=vector.Y;data[index+2]=vector.Z;data[index+3]=vector.W;}
     private static void Matrix(Span<float> data,int index,Matrix4x4 m){Vector(data,index,new(m.M11,m.M12,m.M13,m.M14));Vector(data,index+4,new(m.M21,m.M22,m.M23,m.M24));Vector(data,index+8,new(m.M31,m.M32,m.M33,m.M34));Vector(data,index+12,new(m.M41,m.M42,m.M43,m.M44));}
@@ -238,7 +240,13 @@ public sealed unsafe partial class ForwardRenderer
                     _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _shadowPipeline);
                     _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _pipelineLayout, 0, 1, in frame, 0, null);
                 }
-                Draw(input.Scene, instances[i], i, 1);
+                int count = 1;
+                if (input.Instanced && instances[i].BatchInstance)
+                    while (i + count < instances.Count && instances[i + count].BatchInstance && instances[i + count].CastShadow &&
+                        instances[i + count].MeshIndex == instances[i].MeshIndex && instances[i + count].MaterialIndex == instances[i].MaterialIndex)
+                        count++;
+                Draw(input.Scene, instances[i], i, count);
+                i += count - 1;
             }
         _vk.CmdEndRenderPass(_command);
     }

@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-24：[Three.js G4 のインスタンス属性](../engine-threejs-vertex-instance-progress.md#区切り3-インスタンスの色と名前付きの属性)。インスタンスの集まり、線形 RGB、名前付き属性と差分転送を Windows Forward に接続。10,000個の描画・画像・統合と公開の結果は[専用報告](../../artifacts/threejs-vertex-instance/report.md)を参照。
+
 2026-11-24：[Three.js G4 の頂点ストリーム](../engine-threejs-vertex-instance-progress.md#区切り2-頂点色と名前付きの属性)。標準材質と glTF の頂点色、GLSL と typed graph の頂点属性を Windows Forward に接続。画像・検証・公開は[専用報告](../../artifacts/threejs-vertex-instance/report.md)を参照。
 
 2026-11-24：[Three.js G4 の基本形状](../engine-threejs-vertex-instance-progress.md)。`PrimitiveFactory` に基本形状、ゲーム骨組みに `SceneDraw.Mesh` を追加。画像と検証結果は[専用報告](../../artifacts/threejs-vertex-instance/report.md)を参照。

@@ -67,4 +67,33 @@ public static partial class RenderSceneDocumentJson
         }
         writer.WriteEndArray();
     }
+
+    private static ForwardInstanceAttribute[] ReadInstanceAttributes(JsonElement instance, Action<long> charge)
+    {
+        return Array(instance, "instanceAttributes", 0, ForwardInstance.MaximumInstanceAttributes).Select(element =>
+        {
+            Fields(element, "name", "type", "value");
+            charge(16);
+            return new ForwardInstanceAttribute(Text(element, "name"), EnumValue<ShaderValueType>(element, "type"),
+                Vector4Value(element, "value"));
+        }).ToArray();
+    }
+
+    private static void WriteInstanceAttributes(Utf8JsonWriter writer, ForwardInstance instance)
+    {
+        writer.WriteBoolean("batchInstance", instance.BatchInstance);
+        if (instance.InstanceColor is { } tint) Numbers(writer, "instanceColor", [tint.X, tint.Y, tint.Z]);
+        else writer.WriteNull("instanceColor");
+        writer.WriteStartArray("instanceAttributes");
+        foreach (var attribute in instance.InstanceAttributes ?? [])
+        {
+            writer.WriteStartObject();
+            writer.WriteString("name", attribute.Name);
+            writer.WriteString("type", attribute.Type.ToString());
+            var value = attribute.Value;
+            Numbers(writer, "value", [value.X, value.Y, value.Z, value.W]);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+    }
 }

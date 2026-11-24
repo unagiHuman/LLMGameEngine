@@ -101,7 +101,7 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
         if(BaseTexture is not null&&(BaseTexture.ColorSpace!=TextureColorSpace.Srgb||!alpha&&!BaseTexture.Opaque))throw new RenderContractException("MATERIAL_TEXTURE_COLOR", $"Material '{Id}' requires an sRGB base image and explicit mask or blend for image alpha.");
     }
 }
-public sealed record ForwardInstance(uint ObjectId,int MeshIndex,int MaterialIndex,Matrix4x4 World,bool CastShadow,string SourceEntityId)
+public sealed partial record ForwardInstance(uint ObjectId,int MeshIndex,int MaterialIndex,Matrix4x4 World,bool CastShadow,string SourceEntityId)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool GpuGrassWind {get;init;}
@@ -201,6 +201,7 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
         if(validateAssetIds&&(Meshes.Select(mesh=>mesh.Id).Distinct(StringComparer.Ordinal).Count()!=Meshes.Length||Materials.Select(material=>material.Id).Distinct(StringComparer.Ordinal).Count()!=Materials.Length))throw new RenderContractException("ASSET_DUPLICATE_ID");
         var ids=new HashSet<uint>();int premultipliedInstances=0;foreach(var instance in Instances)
         {
+            instance.ValidateInstanceValues();
             Matrix4x4 inverse=default;
             string? reason=instance.ObjectId==0?"zero objectId":!ids.Add(instance.ObjectId)?"duplicate objectId":
                 instance.MeshIndex<0||instance.MeshIndex>=Meshes.Length?$"meshIndex={instance.MeshIndex}; allowed=0..{Meshes.Length-1}":

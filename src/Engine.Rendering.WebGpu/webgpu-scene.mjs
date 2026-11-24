@@ -74,7 +74,9 @@ export async function validateScenePacket(envelope) {
   keys(f,['uniform','clear','instances',...(motion?['motion']:[]),...(shadow?['shadow']:[])]);
   if(shadow){keys(f.shadow,['sceneId','selectionView']);if(typeof f.shadow.sceneId!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(f.shadow.sceneId)||f.shadow.selectionView!==null&&!numbers(f.shadow.selectionView,16))throw fail('WEBGPU_SCENE_SHADOW');}
   if(!numbers(f.uniform,52)||f.uniform[48]!==0||!numbers(f.clear,4)||!Array.isArray(f.instances)||f.instances.length<1||f.instances.length>sceneInstanceCapacity(scene))throw fail('WEBGPU_SCENE_FRAME');
-  const objects=new Set();for(const i of f.instances){keys(i,['meshId','materialId','objectId','values',...(motion?['sourceEntityId','motionIdentity']:[]),...(shadow?['castShadow']:[]),...(scene.lodCrossfadeEnabled?['crossfade']:[])]);
+  const objects=new Set();for(const i of f.instances){
+    if(Object.hasOwn(i,'instanceColor')||Object.hasOwn(i,'instanceAttributes')||Object.hasOwn(i,'batchInstance'))throw fail('TARGET_INSTANCE_STREAMS_FORWARD');
+    keys(i,['meshId','materialId','objectId','values',...(motion?['sourceEntityId','motionIdentity']:[]),...(shadow?['castShadow']:[]),...(scene.lodCrossfadeEnabled?['crossfade']:[])]);
     if(shadow&&typeof i.castShadow!=='boolean')throw fail('WEBGPU_SCENE_SHADOW');
     if(!meshes.has(i.meshId)||!materials.has(i.materialId)||!Number.isInteger(i.objectId)||i.objectId<1||i.objectId>0xffffffff||objects.has(i.objectId)||!numbers(i.values,40)||i.values.slice(28,31).some(v=>v<0||v>1)||(i.values[31]<0||i.values[31]>1||i.values[31]!==1&&!['AlphaBlend','AlphaAdditive'].includes(scene.materials.find(m=>m.id===i.materialId)?.blend))||i.values[32]<0||i.values[32]>1||i.values[33]<.045-1e-7||i.values[33]>1)throw fail('WEBGPU_SCENE_INSTANCE');objects.add(i.objectId);
   }

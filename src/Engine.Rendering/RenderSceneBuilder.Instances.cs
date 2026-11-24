@@ -1,0 +1,72 @@
+using System.Globalization;
+using System.Numerics;
+
+namespace Engine.Rendering;
+
+public sealed partial class RenderSceneBuilder
+{
+    /// <summary>Declare a collection sharing a mesh and material. IDs derive from id and the row index.
+    /// Optional RGB and named streams have one value per world matrix. The existing scene capacity and budget apply.</summary>
+    public RenderSceneBuilder AddInstances(string id, string meshId, string materialId, ReadOnlySpan<Matrix4x4> worlds, uint firstObjectId,
+        ReadOnlySpan<Vector3> colors = default, IReadOnlyList<ForwardAttribute>? attributes = null, bool castShadow = true)
+    {
+        Id(id);
+        Id(meshId);
+        Id(materialId);
+        if (worlds.IsEmpty || firstObjectId == 0 || (ulong)firstObjectId + (ulong)worlds.Length - 1 > uint.MaxValue)
+            throw new RenderContractException("SCENE_BUILDER_OBJECT_ID", $"Instance collection '{id}' requires a nonempty range of nonzero uint object IDs.");
+        if (!colors.IsEmpty && colors.Length != worlds.Length)
+            throw new RenderContractException("INSTANCE_COLOR_COUNT", $"Instance collection '{id}': {colors.Length} colors for {worlds.Length} matrices.");
+        var streams = attributes?.ToArray() ?? [];
+        if (streams.Length > ForwardInstance.MaximumInstanceAttributes)
+            throw new RenderContractException("INSTANCE_ATTRIBUTE_CAPACITY", $"Instance collection '{id}' has {streams.Length} streams; maximum is four.");
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var stream in streams)
+        {
+            if (stream is null || !names.Add(stream.Name))
+                throw new RenderContractException("INSTANCE_ATTRIBUTE_VALUE", $"Instance collection '{id}': null or duplicate attribute '{stream?.Name}'.");
+            if (stream.Count != worlds.Length)
+                throw new RenderContractException("INSTANCE_ATTRIBUTE_COUNT", $"Instance collection '{id}' attribute '{stream.Name}': {stream.Count} values for {worlds.Length} matrices.");
+        }
+        if (deviceBudget is null && worlds.Length > 4096) Capacity(4096, 4096);
+        deviceBudget?.ValidateInput(checked((long)worlds.Length * (256 + streams.Length * 16)));
+        foreach (var tint in colors) ForwardInstance.ValidateTint(id, tint);
+
+        if (!staged && !declaring)
+        {
+            var ownedWorlds = worlds.ToArray();
+            var ownedColors = colors.ToArray();
+            var result = TryEdit(Revision, draft => draft.AddInstances(id, meshId, materialId, ownedWorlds, firstObjectId, ownedColors, streams, castShadow));
+            if (!result.Applied)
+            {
+                var error = result.Diagnostics[0];
+                throw new RenderContractException(error.Code, error.Message);
+            }
+            return this;
+        }
+
+        for (int i = 0; i < worlds.Length; i++)
+        {
+            string row = id + "/" + i.ToString("D10", CultureInfo.InvariantCulture);
+            var values = streams.Length == 0 ? null : new ForwardInstanceAttribute[streams.Length];
+            for (int j = 0; j < streams.Length; j++)
+                values![j] = new(streams[j].Name, streams[j].Type, streams[j][i]);
+            Vector3? tint = colors.IsEmpty ? null : colors[i];
+            if (declaring) DeclareInstance(row, meshId, materialId, worlds[i], firstObjectId + (uint)i, castShadow, tint, values, true);
+            else AddInstanceCore(row, meshId, materialId, worlds[i], firstObjectId + (uint)i, castShadow, tint, values, true);
+        }
+        return this;
+    }
+
+    private static bool SameInstanceValues(InstanceEntry before, Vector3? tint, ForwardInstanceAttribute[]? values, bool batch)
+    {
+        if (before.Batch != batch || before.Color.HasValue != tint.HasValue ||
+            tint is { } color && !Bits(before.Color!.Value, color)) return false;
+        var old = before.Attributes;
+        if (old is null || values is null) return old is null && values is null;
+        if (old.Count != values.Length) return false;
+        for (int i = 0; i < old.Count; i++)
+            if (old[i].Name != values[i].Name || old[i].Type != values[i].Type || !Bits(old[i].Value, values[i].Value)) return false;
+        return true;
+    }
+}

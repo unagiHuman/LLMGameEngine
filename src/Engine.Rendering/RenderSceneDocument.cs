@@ -23,7 +23,8 @@ public sealed partial class RenderSceneDocument
     public long OwnedBytes { get; }
     public string CanonicalJson { get; }
     public string Sha256 { get; }
-    public int JsonSchemaVersion => scene.DeviceBudget is not null ? 10 : HasVertexFields ? 12 : HasPbrFields ? 11 : LegacyJsonSchemaVersion;
+    public int JsonSchemaVersion => scene.DeviceBudget is not null ? 10 : HasInstanceFields ? 13 : HasVertexFields ? 12 : HasPbrFields ? 11 : LegacyJsonSchemaVersion;
+    internal bool HasInstanceFields => scene.Instances.Any(instance => instance.HasInstanceValues);
     internal bool HasVertexFields => scene.Meshes.Any(mesh => mesh.HasVertexStreams) || scene.Materials.Any(material => material.VertexColors);
     internal bool HasPbrFields => scene.Meshes.Any(mesh => !mesh.TangentData.IsEmpty) || scene.Materials.Any(material => material.PbrMaps is not null);
     internal int LegacyJsonSchemaVersion => scene.GpuGrassPopulation is not null ? 9 : scene.GpuGrassWindTick is not null ? 8 : scene.LodCrossfadeEnabled ? 7 : scene.Materials.Any(m => m.ProgramBinding?.Lighting is not null) ? 6 : scene.Materials.Any(m => m.BaseTexture is {HasLegacySampler:false} || m.ProgramBinding?.Textures.Values.Any(t=>!t.HasLegacySampler)==true) ? 5
@@ -109,6 +110,9 @@ public sealed partial class RenderSceneDocument
         if (diagnostics.Any(d => d.Subject == "scene")) return Result();
         if (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null)
         {
+            var instanced = scene.Instances.FirstOrDefault(instance => instance.HasInstanceValues);
+            if (instanced is not null)
+                Reject("TARGET_INSTANCE_STREAMS_FORWARD", $"Instance '{instanced.SourceEntityId}' uses an instance collection, tint or named attributes.", "instance:" + instanced.SourceEntityId, "Windows Forward", target);
             foreach (var mesh in scene.Meshes.Where(mesh => mesh.HasVertexStreams))
                 Reject("TARGET_VERTEX_STREAMS_FORWARD", $"Mesh '{mesh.Id}' uses vertex colors or named vertex attributes.", "mesh:" + mesh.Id, "Windows Forward", target);
             foreach (var material in scene.Materials.Where(material => material.VertexColors))
@@ -337,7 +341,7 @@ public sealed partial class RenderSceneDocument
     };
     private static long PayloadBytes(ForwardScene source)
     {
-        try { return checked((source.GpuGrassPopulation?.GpuBytes ?? 0) + source.Meshes.Sum(m => checked((long)(m.Vertices?.Length ?? 0) * 32 + (long)(m.Indices?.Length ?? 0) * 4 + (long)m.TangentData.Length * 16 + m.VertexStreamBytes)) + source.Materials.Sum(m => m.StandardTextureBytes + (m.ProgramBinding?.Textures.Values.Sum(t => (long)t.LogicalBytes) ?? 0) + (m.ProgramBinding?.Lighting is null ? 0 : RenderLighting.LightBufferBytes))); }
+        try { return checked((source.GpuGrassPopulation?.GpuBytes ?? 0) + source.Instances.Sum(i => (long)i.InstanceAttributeBytes) + source.Meshes.Sum(m => checked((long)(m.Vertices?.Length ?? 0) * 32 + (long)(m.Indices?.Length ?? 0) * 4 + (long)m.TangentData.Length * 16 + m.VertexStreamBytes)) + source.Materials.Sum(m => m.StandardTextureBytes + (m.ProgramBinding?.Textures.Values.Sum(t => (long)t.LogicalBytes) ?? 0) + (m.ProgramBinding?.Lighting is null ? 0 : RenderLighting.LightBufferBytes))); }
         catch (OverflowException) { throw new RenderContractException("SCENE_DOCUMENT_OWNED_BUDGET"); }
     }
     private static void Id(string id) { if (string.IsNullOrWhiteSpace(id) || id.Length > 4096) throw new RenderContractException("SCENE_DOCUMENT_ID"); }

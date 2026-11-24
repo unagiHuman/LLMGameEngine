@@ -56,7 +56,8 @@ public static class RenderSceneBudget
             bytes=checked(bytes+RenderDeclarationBudget.TextBytes(material.Id)+RenderDeclarationBudget.TextBytes(material.SourceSymbol)+material.StandardTextureBytes);
             if(material.ProgramBinding is{} binding){bytes=checked(bytes+(long)binding.Uniforms.Count*96+(long)binding.Fields.Count*128+(binding.Lighting?.BufferBytes??0));foreach(var texture in binding.Textures.Values)bytes=checked(bytes+texture.LogicalBytes);foreach(var cube in binding.Cubes.Values)bytes=checked(bytes+cube.LogicalBytes);}
         }
-        foreach(var instance in scene.Instances)bytes=checked(bytes+RenderDeclarationBudget.TextBytes(instance.SourceEntityId)+RenderDeclarationBudget.TextBytes(instance.MotionIdentity));
+        foreach(var instance in scene.Instances)
+            bytes=checked(bytes+instance.InstanceAttributeBytes+RenderDeclarationBudget.TextBytes(instance.SourceEntityId)+RenderDeclarationBudget.TextBytes(instance.MotionIdentity));
         return checked(bytes+(scene.GpuGrassPopulation?.GpuBytes??0)+EnvironmentBytes(scene));
     }
     private static long EnvironmentBytes(ForwardScene scene)
