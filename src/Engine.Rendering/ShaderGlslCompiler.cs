@@ -1202,13 +1202,16 @@ public sealed partial class ShaderGlslCompiler
                 if(call.Arguments.Length!=(name=="textureLod"?3:2))throw TypeError(at,"Texture call argument count differs.",name);
                 var resource=Sampler(call)??throw TypeError(at,"Texture call requires a bound sampler2D.");
                 var uv=math.As<ShaderFloat2>(Numeric(Evaluate(call.Arguments[1]),at),at);
+                bool image = resource.Binding.Kind == "texture2D";
+                if (image && name != "textureLod" && !(post || passEntry || vertexEntry))
+                    return new("vec4", ShaderGlslArithmetic.From(graph.SampleImage(resource, uv, at)));
                 var lod=name=="textureLod"?math.As<ShaderFloat>(Numeric(Evaluate(call.Arguments[2]),at),at):graph.Constant(0f,at);
                 if(name=="textureLod"&&resource.Binding.Kind=="storageBuffer"&&resource.Binding.NumericTexture.MipFilter==TextureMipFilter.None
                     &&graph.Node(lod.NodeId) is not {Operation:ShaderOperation.Constant,Values:[0f]})
                     throw Error("SHADER_GLSL_SAMPLE_LOD0",at,"Use constant LOD 0 here. To read other levels, declare mipFilter on GlslTarget or DataTexture and bind its Sampler. Previous-frame samplers expose only LOD 0.",resource.Binding.Name);
                 if (name != "textureLod")
                 {
-                    if (resource.Binding.NumericTexture.MipFilter == TextureMipFilter.None)
+                    if (!image && resource.Binding.NumericTexture.MipFilter == TextureMipFilter.None)
                         diagnostics.Add(new("SHADER_GLSL_SAMPLE_LOD0","info","The graph uses explicit LOD 0; implicit derivatives are unavailable.",Source:at,Hint:"Use textureLod for an explicit different LOD."));
                     else if (post || passEntry || vertexEntry)
                         diagnostics.Add(new("SHADER_GLSL_IMPLICIT_LOD_STAGE","warning",

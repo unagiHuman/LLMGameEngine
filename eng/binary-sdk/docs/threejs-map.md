@@ -65,7 +65,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `GLTFLoader` | `GltfSceneImporter.ImportFile / GltfSceneAsset / GltfRenderBinding.Register` | glTF 2.0 / GLB2。既定 Forward は OPAQUE の基本色（UV0 の基本色テクスチャ可）と金属度・粗さの scalar。normal・MR・AO・emissive の map、発光係数、MASK・BLEND、両面、材質拡張を拒否。静的 Register の materialFactory で公開材質を明示し、その描画契約の範囲で入力を消費する。骨格付きは GltfAnimatedInstance。材質拡張の計画 G3。 | [C#](#example-45) |
 | `AnimationMixer / SkinnedMesh` | `GltfAnimationMixer / GltfAnimatedInstance.Register / CpuSkinning` | CPU skinning は 1 skin 32 joint、頂点あたり最大 4 influence。Mixer は 2 clip の crossfade。scene-animation-mixer、scene-skeletal、scene-animation-state を配布。AnimatedInstance の材質は既定 Forward に限定。 | [C#](#example-46) |
 | **Texture and geometry** | | | |
-| `TextureLoader (PNG / JPG / JPEG)` | `ImageAssetCooker / ImageAsset.ToTexture` | Windows の既定 decoder は PNG/JPEG を RGBA8（1–1024 px/辺）に展開。色は sRGB、数値データは Data。Repeat と mip は明示できる。手書き GLSL の RGBA8 texture() は LOD 0。暗黙 LOD の計画 G3。 | [C#](#example-47) |
+| `TextureLoader (PNG / JPG / JPEG)` | `ImageAssetCooker / ImageAsset.ToTexture` | Windows の既定 decoder は PNG/JPEG を RGBA8（1–1024 px/辺）に展開。色は sRGB、数値データは Data。Repeat と mip は明示できる。mip 付き画像の GLSL texture() / texture2D() は Windows Forward 材質で暗黙 LOD。 | [C#](#example-47) |
 | `LOD` | `RenderSceneLodGroup / RenderSceneLodCrossfadeState.Apply` | 距離閾値と任意の hysteresis を指定。Forward は RenderSceneLod.Apply 等で離散切替。作者のマイクロ秒時計による 2 mesh の ordered coverage crossfade は opaque Deferred 専用。deformation motion、生成 Geometry、Deferred の透明レイヤーとの併用は不可。 | [C#](#example-48) |
 | `BufferGeometry.computeVertexNormals` | `RenderMeshNormals.Generate` | indexed triangle の面法線を頂点へ加算して正規化。硬い境界は頂点を分ける。 | [C#](#example-49) |
 | `Points / PointsMaterial` | `GpuParticleEffectAuthoring.Build / GpuBillboardParticleAuthoring` | GPU 生成のカメラ向き四角形。effect は emitter 1–3、合計容量 128 まで。任意 point 配列の GL_POINTS 描画とは異なる。 | [C#](#example-50) |
@@ -124,6 +124,9 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `VideoTexture` | `無し` | 動画デコード／動画 texture stream の公開機能は無し。代替は未確認。 計画 G3。 | [詳細](#example-94) |
 | `KTX2Loader / KTX2 / BasisTextureLoader` | `無し` | KTX2 / Basis の decode と GPU 圧縮 texture の取り込みは無し。元画像を PNG/JPEG にして RGBA8 で使える。 計画 G3。 | [詳細](#example-95) |
 | `DataArrayTexture / Data3DTexture / sampler2DArray / sampler3D` | `無し` | 2D array・3D texture と GLSL sampler は無し。離散画像は作者側の 2D atlas で配置できる。3D フィルタの代替は未確認。 計画 G5。 | [詳細](#example-96) |
+| **Texture and geometry** | | | |
+| `Texture mip selection / minFilter` | `ShaderGraphBuilder.SampleImage / TextureSampler` | RGBA8 の暗黙 LOD は Windows Forward 材質フラグメントで選択。TextureMipFilter.None は LOD 0。明示の textureLod と Sample は引き続き指定した段を読む。 | [C#](#example-97) |
+| `Texture.anisotropy / getMaxAnisotropy` | `TextureSampler.Anisotropy / RenderDeviceCapabilities.MaxTextureAnisotropy` | Windows Forward の画像サンプラーで 1〜16、既定 1。選択デバイスの上限を超える値は診断で拒否する。 | [C#](#example-98) |
 
 ## Example 1
 
@@ -1157,4 +1160,29 @@ var ao = new ScreenSpaceEffectsOptions(32 * 1024 * 1024) { ReflectionStrength = 
 無し。2D array・3D texture と GLSL sampler は無し。離散画像は作者側の 2D atlas で配置できる。3D フィルタの代替は未確認。 計画 G5。
 
 [ゲーム側の作例](../examples/threejs-discoverability/README.md#particles)
+
+## Example 97
+
+`Texture mip selection / minFilter`
+
+[ゲーム側の作例](../examples/image-texture-lod/README.md)
+
+```csharp
+using Engine.Rendering;
+var graph = new ShaderGraphBuilder();
+var image = graph.Texture2D("image");
+var uv = graph.Constant(System.Numerics.Vector2.Zero);
+var sampled = graph.SampleImage(image, uv);
+```
+
+## Example 98
+
+`Texture.anisotropy / getMaxAnisotropy`
+
+[ゲーム側の作例](../examples/image-texture-lod/README.md)
+
+```csharp
+using Engine.Rendering;
+var sampler = new TextureSampler(TextureFilter.Linear, TextureFilter.Linear, TextureMipFilter.Linear) { Anisotropy = 16 };
+```
 

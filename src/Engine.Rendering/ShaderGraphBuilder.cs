@@ -224,6 +224,15 @@ public sealed partial class ShaderGraphBuilder
         if (binding.Type != ShaderValueType.Float4) throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE", "Use SampleDepth, SampleNormal or SampleRoughness for the declared scalar/vector surface resource.", actual: binding.Kind);
         return Append<ShaderFloat4>(ShaderOperation.Sample2D, binding.Semantic, [Own(uv).Id, Own(lod).Id], [], binding.Name, Source(source, file, line));
     }
+    /// <summary>Sample an RGBA8 image in a material fragment using its footprint on screen.</summary>
+    public ShaderExpr<ShaderFloat4> SampleImage(ShaderSampled2D resource, ShaderExpr<ShaderFloat2> uv,
+        ShaderSourceSpan? source = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        var binding = Own(resource);
+        if (binding.Kind != "texture2D") throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE", "SampleImage requires a Texture2D image.", actual: binding.Kind);
+        return Append<ShaderFloat4>(ShaderOperation.SampleImageImplicit, binding.Semantic, [Own(uv).Id], [], binding.Name, Source(source, file, line));
+    }
+
     public ShaderExpr<ShaderFloat> SampleDepth(ShaderSampled2D resource, ShaderExpr<ShaderFloat2> uv,
         ShaderSourceSpan? source = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {

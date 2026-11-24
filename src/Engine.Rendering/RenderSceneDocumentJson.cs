@@ -127,7 +127,13 @@ public static partial class RenderSceneDocumentJson
         else
         {
             writer.WriteStartObject("sampler");writer.WriteString("minFilter",texture.Sampler.MinFilter.ToString());writer.WriteString("magFilter",texture.Sampler.MagFilter.ToString());
-            writer.WriteString("mipFilter",texture.Sampler.MipFilter.ToString());writer.WriteString("wrapU",texture.Sampler.WrapU.ToString());writer.WriteString("wrapV",texture.Sampler.WrapV.ToString());writer.WriteEndObject();
+            writer.WriteString("mipFilter",texture.Sampler.MipFilter.ToString());writer.WriteString("wrapU",texture.Sampler.WrapU.ToString());writer.WriteString("wrapV",texture.Sampler.WrapV.ToString());
+            if (texture.Sampler.Anisotropy != 1)
+            {
+                writer.WriteNumber("version", 2);
+                writer.WriteNumber("anisotropy", texture.Sampler.Anisotropy);
+            }
+            writer.WriteEndObject();
         }
         writer.WriteString("contentSha256", texture.ContentSha256);
         writer.WriteStartArray("mips"); for (int i = 0; i < texture.MipCount; i++) writer.WriteBase64StringValue(texture.Mip(i)); writer.WriteEndArray(); writer.WriteEndObject();
@@ -142,9 +148,13 @@ public static partial class RenderSceneDocumentJson
         Texture2DAsset texture;
         if(descriptor)
         {
-            Fields(sampler,"minFilter","magFilter","mipFilter","wrapU","wrapV");
-            texture=new(width,height,level0,EnumValue<TextureColorSpace>(value,"colorSpace"),new(EnumValue<TextureFilter>(sampler,"minFilter"),EnumValue<TextureFilter>(sampler,"magFilter"),
-                EnumValue<TextureMipFilter>(sampler,"mipFilter"),EnumValue<TextureWrap>(sampler,"wrapU"),EnumValue<TextureWrap>(sampler,"wrapV")),budget);
+            bool versioned = sampler.TryGetProperty("version", out var version);
+            Fields(sampler, versioned ? ["minFilter","magFilter","mipFilter","wrapU","wrapV","version","anisotropy"] : ["minFilter","magFilter","mipFilter","wrapU","wrapV"]);
+            int anisotropy = versioned ? sampler.GetProperty("anisotropy").GetInt32() : 1;
+            if (versioned && (version.GetInt32() != 2 || anisotropy == 1)) throw new RenderContractException("SCENE_DOCUMENT_TEXTURE_SAMPLER_CANONICAL");
+            var settings = new TextureSampler(EnumValue<TextureFilter>(sampler,"minFilter"),EnumValue<TextureFilter>(sampler,"magFilter"),
+                EnumValue<TextureMipFilter>(sampler,"mipFilter"),EnumValue<TextureWrap>(sampler,"wrapU"),EnumValue<TextureWrap>(sampler,"wrapV")) { Anisotropy = anisotropy };
+            texture = new(width,height,level0,EnumValue<TextureColorSpace>(value,"colorSpace"),settings,budget);
             if(texture.HasLegacySampler)throw new RenderContractException("SCENE_DOCUMENT_TEXTURE_SAMPLER_CANONICAL");
         }
         else texture = new(width, height, level0, EnumValue<TextureColorSpace>(value, "colorSpace"), TextureSampler.Legacy(EnumValue<TextureFilter>(value, "filter"), EnumValue<TextureAddress>(value, "address"), levels.Length > 1),budget);

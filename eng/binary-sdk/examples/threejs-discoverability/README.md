@@ -26,7 +26,7 @@ The default adapter draws opaque base color (including a UV0 base-color map) and
 
 ## Texture
 
-`texture` in [Assets.cs](Assets.cs) cooks an in-memory 2×2 PNG using the default Windows decoder and sets repeat and mip generation explicitly. The cooker also accepts JPEG. Use sRGB for a color map and Data for numeric pixels. A cooked RGBA8 texture can contain mips. In the hand-written GLSL subset, RGBA8 `texture()` currently reads LOD 0.
+`texture` in [Assets.cs](Assets.cs) cooks an in-memory 2×2 PNG using the default Windows decoder and sets repeat and mip generation explicitly. The cooker also accepts JPEG. Use sRGB for a color map and Data for numeric pixels. In Windows Forward material fragments, GLSL `texture()` and `texture2D()` choose a mip from the screen-space footprint. [Ground and anisotropy example](../image-texture-lod/README.md).
 
 ## LOD
 

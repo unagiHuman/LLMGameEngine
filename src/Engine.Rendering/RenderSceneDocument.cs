@@ -125,9 +125,18 @@ public sealed partial class RenderSceneDocument
             if(selected.Any(id=>!actual.Contains(id))||scene.Instances.Any(i=>selected.Contains(i.ObjectId)!=RenderSceneTransparency.IsSorted(scene.Materials[i.MaterialIndex].Blend)||selected.Contains(i.ObjectId)&&i.CastShadow))
                 Reject("SORTED_ALPHA_SCENE_SELECTION","The explicit alpha selection must contain every transparent object and no opaque object; transparent shadow casting is unsupported.","scene:alpha","exact transparent ObjectIds without transparent casters","mismatch");
         }
-        foreach(var material in scene.Materials)
-            if(material.ProgramBinding?.Textures.Values.Any(t=>!t.HasLegacySampler)==true)
-                Reject("TARGET_BOUND_TEXTURE_SAMPLER_UNSUPPORTED","Named Material texture uniforms do not yet encode independent samplers.","material:"+material.Id,"legacy named texture sampler","independent named texture sampler");
+        foreach (var material in scene.Materials)
+        {
+            if (material.ProgramBinding is not { } binding || !binding.Textures.Values.Any(texture => !texture.HasLegacySampler)) continue;
+            var definition = plan.InspectMaterialPrograms().FirstOrDefault(program => program.Id == binding.ProgramId);
+            foreach (var (name, texture) in binding.Textures.Where(pair => !pair.Value.HasLegacySampler))
+            {
+                if (coverage.CanonicalTarget == "windows" && plan.InspectGBuffer() is null && texture.Sampler.HasLegacyFiltering
+                    && definition is not null && MaterialShaderAuthoring.SamplesImageImplicitly(definition.Fragment, name)) continue;
+                Reject("TARGET_BOUND_TEXTURE_SAMPLER_UNSUPPORTED", $"Named image '{name}' requires a legacy sampler or an anisotropic Windows Forward image sample.",
+                    "material:" + material.Id, "supported named texture sampler", "independent named texture sampler");
+            }
+        }
         if (plan.InspectGBuffer() is not null || plan.UsesMotion || plan.InspectPasses().Any(p => p.Program is { } program && RenderViewInputs.RequiresView(program)))
         {
             try { _ = RenderViewInputs.Create(scene.Camera); }

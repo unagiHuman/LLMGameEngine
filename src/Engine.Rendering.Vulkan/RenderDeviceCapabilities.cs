@@ -28,6 +28,8 @@ public sealed class RenderDeviceCapabilities
     public bool MotionSamplingSupported {get;}
     /// <summary>RGBA32F Cube image upload, explicit LOD and linear filtering through the generic Compute executor. Missing declared facts remain false.</summary>
     public bool CubeSamplingSupported {get;}
+    /// <summary>Maximum supported anisotropy for Windows Forward image samplers, from one through sixteen.</summary>
+    public int MaxTextureAnisotropy { get; private set; } = 1;
     public bool ColorTransferOutput { get; }
     public uint MaxColorAttachments { get; }
     public uint MaxStorageBufferRange { get; }
@@ -75,6 +77,11 @@ public sealed class RenderDeviceCapabilities
     }
 
     internal RenderDeviceCapabilities WithDeviceFacts(RenderDeviceLimits? limits,RenderDeviceMemory? memory){Limits=limits;Memory=memory;return this;}
+    internal RenderDeviceCapabilities WithTextureAnisotropy(float limit)
+    {
+        MaxTextureAnisotropy = Math.Clamp((int)limit, 1, TextureSampler.MaximumAnisotropy);
+        return this;
+    }
     public bool Supports(string implementation) => Array.BinarySearch(implementations, implementation, StringComparer.Ordinal) >= 0;
 
     private string[] CompatibleImplementations()

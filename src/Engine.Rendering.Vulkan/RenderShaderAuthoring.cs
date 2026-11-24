@@ -143,7 +143,8 @@ public sealed class RenderShaderBuilder
     {
         ArgumentNullException.ThrowIfNull(asset);
         var resource = Graph.Texture2D(name, asset.ColorSpace == TextureColorSpace.Srgb ? ShaderSemantic.LinearColor : ShaderSemantic.None);
-        samples.Add(name, ColorSampleBinding.Texture(asset)); return resource;
+        samples.Add(name, Kind == RenderShaderKind.Material ? ColorSampleBinding.MaterialImage(asset) : ColorSampleBinding.Texture(asset));
+        return resource;
     }
     public ShaderSampledCube Cube(string name, TextureCubeAsset asset)
     {
