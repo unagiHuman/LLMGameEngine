@@ -22,6 +22,7 @@ if($manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_PROFILE'}
 $program=Join-Path $game 'Program.cs'
 $hasFrameStats=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_FRAME_STATS_V1')
 $hasCombinedShaders=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('case "shader-both"')
+$hasAssets=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_ASSETS_V1')
 if(-not [IO.File]::Exists($program) -or -not [IO.File]::ReadAllText($program).Contains('"--dev-host"')){throw 'GAME_DEV_HOST_UNSUPPORTED: regenerate or explicitly integrate the skeleton development host.'}
 . (Join-Path $PSScriptRoot 'game-product.ps1')
 $projectFile=Join-Path $game ($manifest.gameName+'.csproj')
@@ -34,7 +35,7 @@ if($coldRestart){
 }
 $hostPolicyCapable=[IO.File]::ReadAllText($program).Contains('// SKELETON_HOT_PROGRAM_BEGIN') -and [IO.File]::ReadAllText((Join-Path $game 'GameShell.cs')).Contains('// SKELETON_HOT_SHELL_BEGIN')
 function Test-DevLogicSource([string]$path) {
-    return $path.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -and $path -cne 'SceneDraw.cs' -and
+    return (-not $hasAssets -or $path -notlike 'assets/*') -and $path.EndsWith('.cs',[StringComparison]::OrdinalIgnoreCase) -and $path -cne 'SceneDraw.cs' -and
         ($path -cnotin @('Program.cs','GameShell.cs') -or $hostPolicyCapable)
 }
 $shaderFiles=@('AuthorShaders/MaterialModule.cs.txt','AuthorShaders/PostModule.cs.txt')
@@ -505,6 +506,36 @@ try{
                 $script:active=$candidate;$candidate=$null;$accepted=$checked;$recovered=$false
                 Write-Host ('GAME_DEV_RESULT '+(@{mode='restart';tier=3;applied=$true;reason='SDK_DEV_COLD_RESTART';pid=$script:active.process.Id;retiredPid=$old.process.Id;retiredExitCode=$old.process.ExitCode;capture=$capture;buildMs=$buildClock.Elapsed.TotalMilliseconds;startMs=$startClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}|ConvertTo-Json -Compress));continue
             }
+            $assetChanges=@($changed | Where-Object {$_ -like 'assets/*'})
+            if($hasAssets -and $assetChanges.Count -and $assetChanges.Count -eq $changed.Count -and $script:active.hot -and
+                -not $forceProcess -and $command.command -ceq 'update'){
+                $assetHashes=@{}
+                foreach($path in $next.Keys){if($path -like 'assets/*'){$assetHashes[$path.Substring(7)]=$next[$path]}}
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'assets-sha256.json'),($assetHashes|ConvertTo-Json -Compress))
+                $result=Send-Host $script:active 'asset-update' -AsJson
+                if($result.applied){$accepted=$next;$recovered=$false}
+                $captureError=$null;$captureClock=[Diagnostics.Stopwatch]::StartNew()
+                try{
+                    [IO.File]::WriteAllText((Join-Path $script:active.control 'capture-path.txt'),$capture)
+                    Send-Host $script:active 'capture'
+                }catch{$captureError=$_.Exception.Message}
+                finally{$captureClock.Stop()}
+                $failureFile=if($result.file -and $assetChanges -contains ('assets/'+$result.file)){'assets/'+$result.file}
+                    elseif(-not $result.applied -and $assetChanges.Count -eq 1){$assetChanges[0]}else{$result.file}
+                Write-Host ('GAME_DEV_RESULT '+(@{mode='asset';tier='asset';pid=$script:active.process.Id;applied=$result.applied;
+                    code=$result.code;reason=$result.reason;failedFile=$failureFile;changedFiles=$assetChanges;retainedPrevious=$result.retainedPrevious;
+                    elapsedMs=$result.elapsedMs;presentUtcTicks=$result.presentUtcTicks;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds;
+                    capture=$(if(-not $captureError){$capture});captureError=$captureError;resources=$result}|ConvertTo-Json -Depth 8 -Compress))
+                continue
+            }
+            if($hasAssets -and $assetChanges.Count -and $assetChanges.Count -lt $changed.Count -and -not $forceProcess -and $command.command -ceq 'update'){
+                $fallbackReason='GAME_DEV_ASSET_MIXED_TIER3: asset and non-asset inputs changed together.'
+                $forceProcess=$true
+            }
+            if($hasAssets -and $changed -contains 'skeleton-render-profile.txt' -and -not $forceProcess -and $command.command -ceq 'update'){
+                $fallbackReason='GAME_DEV_RENDER_PROFILE_TIER3: HDR Forward is selected at startup.'
+                $forceProcess=$true
+            }
             if($script:active.shaderEnabled -and $script:active.hot -and -not $forceProcess -and $command.command -ceq 'update' -and $changed.Count -gt 0 -and ($changed.Count -eq 1 -or $hasCombinedShaders) -and @($changed|Where-Object {$shaderFiles -cnotcontains $_ -or -not [IO.File]::Exists((Join-Path $game $_))}).Count -eq 0){
                 $attemptTier=0;$selected=@($shaderFiles|Where-Object {$changed -ccontains $_});$relative=$selected -join ', '
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'shader-sha256.txt'),(($selected|ForEach-Object {[string]$next[$_]}) -join ' '))
@@ -522,7 +553,7 @@ try{
                 $fallbackReason=[string]$result.reason;Write-Host ('GAME_DEV_TIER3_REQUIRED: '+$fallbackReason)
             }
             $projectRelative=[string]$manifest.gameName+'.csproj'
-            if($script:active.hot -and $command.command -ceq 'update' -and $changed -ccontains $projectRelative){
+            if($script:active.hot -and $command.command -ceq 'update' -and $changed -ccontains $projectRelative -and -not ($hasAssets -and $assetChanges.Count)){
                 $attemptTier=2
                 if($forceProcess){throw 'GAME_DEV_FORCE_PACKAGE_UNSUPPORTED: validate and adopt the package change first.'}
                 $declarations=@(Get-SkeletonManagedPackageDeclarations $game)

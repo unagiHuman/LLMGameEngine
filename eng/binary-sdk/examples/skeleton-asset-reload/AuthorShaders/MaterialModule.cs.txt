@@ -1,0 +1,35 @@
+using System.Collections.Generic;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+public sealed class MaterialModule : ISkeletonMaterialPrograms
+{
+    public MaterialModule(string identity) { }
+
+    public IReadOnlyList<SkeletonMaterialProgram> BuildMaterialPrograms()
+    {
+        var material = new RenderShaderBuilder(RenderShaderKind.Material);
+        var glsl = material.GlslMaterialWithSceneEnvironment(material.Graph.Constant(0f));
+        var surface = glsl.CompileLitMaterial("""
+            uniform samplerCube sceneEnvironmentDiffuse;
+            uniform float sceneEnvironmentIntensity;
+            uniform float sceneEnvironmentYaw;
+            varying vec3 vNormal;
+            varying vec3 vWorldPosition;
+
+            void main() {
+                float band = smoothstep(-0.2, 0.2, sin(22.0 * vWorldPosition.y + 7.0 * vWorldPosition.x));
+                materialBaseColor = mix(vec3(0.045, 0.12, 0.16), vec3(0.31, 0.73, 0.56), band);
+                materialMetallic = 0.14;
+                materialRoughness = 0.36;
+                vec3 n = normalize(vNormal);
+                float c = cos(sceneEnvironmentYaw);
+                float s = sin(sceneEnvironmentYaw);
+                vec3 sampleDirection = vec3(c * n.x - s * n.z, n.y, s * n.x + c * n.z);
+                materialEmission = 0.07 * sceneEnvironmentIntensity * texture(sceneEnvironmentDiffuse, sampleDirection).rgb;
+            }
+            """, "bands.frag.glsl");
+        return [new("litBands", material.BuildSurface("litBands", surface).Program)];
+    }
+}

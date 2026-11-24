@@ -17,6 +17,7 @@
 | 変更・操作 | 現在の扱い | 残る作業 |
 |---|---|---|
 | logic source の変更 | 対応するものは段1または段2。旧単一 assembly は段3 | 合成 method body は段2の暫定制限を維持 |
+| 新しい Windows skeleton の `assets/` だけの変更 | asset tier。内容ハッシュ付き候補を検査し、同じプロセス・ウィンドウで試描画後に採用。拒否時は旧版を保持 | 採用時の renderer 接続更新で GPU History をリセット。C# 等との同時変更と起動時 HDR 設定の変更は段3 |
 | 標準 host 以外の一般ファイル変更、明示 reset | 段3 | 新 host は候補を非表示で準備し、旧画面を描画し続けてから状態と入力を移す。旧単一 assembly や旧 host は従来の process 交換に戻る |
 | window の resize | 手動または `{"command":"resize","width":800,"height":600}` で同じ process の presenter resize。client 幅320〜7680、高さ200〜4320を検査 | 保存された window 設定の live 適用は未実装 |
 | vsync／present mode | `{"command":"present-mode","mode":"Fifo"}`／`Immediate`／`Mailbox`。宣言済み互換 mode に限り同じ process／swapchain の Present ごとに切り替え、非対応は拒否 | device ごとの互換一覧に依存。切替時の画質・全 device は未受理 |

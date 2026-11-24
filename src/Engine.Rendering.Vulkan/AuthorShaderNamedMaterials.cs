@@ -5,12 +5,38 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed partial class AuthorShaderComposition
 {
+    internal static readonly string[] SceneEnvironmentCubes = ["skeletonsceneEnvironmentDiffuse", "skeletonsceneEnvironmentSpecular"];
+    internal static readonly string[] SceneEnvironmentUniforms = ["skeletonsceneEnvironmentSpecularMipCount", "skeletonsceneEnvironmentIntensity", "skeletonsceneEnvironmentYaw"];
+    internal static readonly Lazy<TextureCubeAsset> EmptySceneCube = new(() =>
+        TextureCubeAsset.FromMips(1, [Enumerable.Range(0, 6).Select(_ => new float[] { 0, 0, 0, 1 })]));
+
     private sealed class NamedMaterial(MaterialShaderPackage package, MaterialProgramBinding binding)
     {
         internal readonly bool Translucent = MaterialShaderAuthoring.IsPremultiplied(package.Fragment);
         internal readonly Dictionary<string, float[]> Values = new(binding.Uniforms, StringComparer.Ordinal);
+        internal readonly bool UsesEnvironment = binding.Cubes.Keys.Any(SceneEnvironmentCubes.Contains)
+            || binding.Uniforms.Keys.Any(SceneEnvironmentUniforms.Contains);
         internal MaterialProgramBinding Binding = binding;
+        private MaterialProgramBinding? environmentBase, environmentBinding;
+        private ForwardEnvironment? lastEnvironment;
         internal bool Changed;
+
+        internal MaterialProgramBinding ForEnvironment(ForwardEnvironment? environment)
+        {
+            if (!UsesEnvironment) return Binding;
+            if (ReferenceEquals(environmentBase, Binding) && Equals(lastEnvironment, environment)) return environmentBinding!;
+            var uniforms = new Dictionary<string, float[]>(Binding.Uniforms, StringComparer.Ordinal);
+            float[] values = [environment?.Lighting.SpecularCube.MipCount ?? 1, environment?.Intensity ?? 0, environment?.WorldToEnvironmentYaw ?? 0];
+            for (int i = 0; i < SceneEnvironmentUniforms.Length; i++)
+                if (uniforms.ContainsKey(SceneEnvironmentUniforms[i])) uniforms[SceneEnvironmentUniforms[i]] = [values[i]];
+            var cubes = new Dictionary<string, TextureCubeAsset>(Binding.Cubes, StringComparer.Ordinal);
+            if (cubes.ContainsKey(SceneEnvironmentCubes[0])) cubes[SceneEnvironmentCubes[0]] = environment?.Lighting.DiffuseCube ?? EmptySceneCube.Value;
+            if (cubes.ContainsKey(SceneEnvironmentCubes[1])) cubes[SceneEnvironmentCubes[1]] = environment?.Lighting.SpecularCube ?? EmptySceneCube.Value;
+            environmentBinding = new(Binding.ProgramId, uniforms, Binding.Textures, Binding.Lighting, cubes, Binding.Shadows, Binding.Fields, Binding.DeviceBudget);
+            environmentBase = Binding;
+            lastEnvironment = environment;
+            return environmentBinding;
+        }
     }
 
     private readonly Dictionary<string, NamedMaterial> namedMaterials = new(StringComparer.Ordinal);
@@ -69,12 +95,14 @@ public sealed partial class AuthorShaderComposition
             if (declaration.InitialUniforms is { } initial)
                 foreach (var (name, value) in initial)
                 {
-                    if (!values.ContainsKey(name))
+                    if (!values.ContainsKey(name) || SceneEnvironmentUniforms.Contains(name))
                         throw new RenderContractException("AUTHOR_MATERIAL_INITIAL_UNIFORM", $"Program '{declaration.Id}' has no author uniform '{name}'.");
                     values[name] = value;
                 }
 
-            var binding = new MaterialProgramBinding(declaration.Id, values, null, null, null, null, FieldsFor(plan, declaration.Id));
+            var cubes = package.Fragment.Resources.Where(resource => resource.Kind == "textureCube" && SceneEnvironmentCubes.Contains(resource.Name))
+                .ToDictionary(resource => resource.Name, _ => EmptySceneCube.Value, StringComparer.Ordinal);
+            var binding = new MaterialProgramBinding(declaration.Id, values, null, null, cubes, null, FieldsFor(plan, declaration.Id));
             Claim(declaration.Id, binding);
             foreach (var id in declaration.MaterialIds ?? [])
                 if (id != declaration.Id) Claim(id, binding);
@@ -126,7 +154,8 @@ public sealed partial class AuthorShaderComposition
             namedMaterials.Add(id, state);
             RequiresAuthorInstanceOrder |= state.Translucent;
             foreach (var uniform in MaterialShaderAuthoring.UserUniforms(package.Fragment, package.Vertex))
-                namedUniforms.Add((id, uniform.Name), new UniformUpdate(uniform, null, state));
+                if (!SceneEnvironmentUniforms.Contains(uniform.Name))
+                    namedUniforms.Add((id, uniform.Name), new UniformUpdate(uniform, null, state));
         }
         foreach (var (id, binding) in defaults)
             namedAssignments.Add(id, namedMaterials[binding.ProgramId]);
@@ -141,11 +170,11 @@ public sealed partial class AuthorShaderComposition
     }
 
     private ForwardFrameInput BindNamedMaterials(ForwardFrameInput frame)
-        => BindNamedMaterials(frame.Scene.Materials) is { } bound ? frame with { Scene = frame.Scene with { Materials = bound } } : frame;
+        => BindNamedMaterials(frame.Scene.Materials, frame.Scene.Environment) is { } bound ? frame with { Scene = frame.Scene with { Materials = bound } } : frame;
     private RenderSceneFrame BindNamedMaterials(RenderSceneFrame frame)
-        => BindNamedMaterials(frame.PrivateMaterials) is { } bound ? frame.WithMaterials(bound) : frame;
+        => BindNamedMaterials(frame.PrivateMaterials, frame.PrivateEnvironment) is { } bound ? frame.WithMaterials(bound) : frame;
     // Returns a new array when any material is bound, or null when the frame's materials are unchanged.
-    private ForwardMaterial[]? BindNamedMaterials(ForwardMaterial[] source)
+    private ForwardMaterial[]? BindNamedMaterials(ForwardMaterial[] source, ForwardEnvironment? environment)
     {
         ForwardMaterial[]? bound = null;
         for (int i = 0; i < source.Length; i++)
@@ -163,7 +192,7 @@ public sealed partial class AuthorShaderComposition
                 throw new RenderContractException("AUTHOR_MATERIAL_BLEND_CONFLICT",
                     $"Material '{material.Id}' uses {material.Blend}, but program '{state.Binding.ProgramId}' requires {blend}.");
             bound ??= source.ToArray();
-            bound[i] = material with { Blend = blend, AuthorOrderedPremultiplied = state.Translucent, ProgramBinding = state.Binding };
+            bound[i] = material with { Blend = blend, AuthorOrderedPremultiplied = state.Translucent, ProgramBinding = state.ForEnvironment(environment) };
         }
         return bound;
 

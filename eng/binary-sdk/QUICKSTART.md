@@ -70,3 +70,9 @@ Keep Code and full Message/advice. Validate candidates before adoption and retai
 [Getting started](docs/getting-started.md) · [Complete generic setup](docs/api-authoring.md) · [Physics preview](docs/physics-preview.md) · [Text / input preflight](docs/text-input-preflight.md) · [Run receipts](docs/run-receipts.md)
 
 Daily edit/capture, exact Cook-generation reuse, reload prerequisites and full delivery checks: see [Fast edit and full delivery](docs/fast-edit-and-delivery.md). Daily Build/check results are not release receipts. Scene budgets: [device-budget example](examples/device-budget/README.md).
+
+## Reload assets in a Windows game-skeleton
+
+Generate a fresh skeleton and put PNG/JPEG, glTF/GLB and Radiance HDR files under `assets/`. Read them in `GameRules.Describe` through `draw.Assets.Image`, `draw.Gltf` and `draw.Assets.Hdr`. Use `dev-game.ps1 update` or start the session with `-Watch` to show asset-only saves in the same window and process. Products copy the assets automatically.
+
+Set `draw.Environment` and `draw.EnvironmentBackground` each frame. The author shader modules already select HDR Forward. Without modules, put `hdr-forward` in `skeleton-render-profile.txt` at the game root. See [development session details](docs/fast-edit-and-delivery.md#reload-assets-in-a-windows-skeleton) and [the generated studio example](examples/skeleton-asset-reload/README.md).

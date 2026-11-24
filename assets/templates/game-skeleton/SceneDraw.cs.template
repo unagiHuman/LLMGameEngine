@@ -77,6 +77,12 @@ public sealed class SceneDraw
     public RenderSceneBuilder Builder { get; internal set; }
     // ISkeletonRenderBudget in PostModule sets this; pass it to new UiCanvas(width, height, RenderBudget). Null keeps the Standard limits.
     public RenderBudgetPolicy? RenderBudget { get; }
+    /// <summary>Read this frame's accepted snapshot. Paths are relative to the game's assets/ folder.</summary>
+    public GameAssetCollection Assets { get; internal set; } = null!;
+    /// <summary>Scene lighting for this frame. Leave null to clear lighting.</summary>
+    public ForwardEnvironment? Environment { get; set; }
+    /// <summary>Independent scene background for this frame. Leave null to clear it.</summary>
+    public ForwardEnvironmentBackground? EnvironmentBackground { get; set; }
     public string CaptureView { get; set; } = "";
     public ForwardCamera Camera { get; set; } = ForwardCamera.Create(new(6,5,9), Vector3.Zero, new(-4,8,6), Vector3.Zero) with { Ambient = .45f };
     public float Aspect { get; }
@@ -92,6 +98,9 @@ public sealed class SceneDraw
     public void Box(string id, Vector3 position, Vector3 size, Vector4? color = null) => Add(id, PrimitiveFactory.Box(id, F(size.X), F(size.Y), F(size.Z)), position, color);
     public void Sphere(string id, Vector3 position, float radius, Vector4? color = null) => Add(id, PrimitiveFactory.Sphere(id, F(radius)), position, color);
     public void Plane(string id, float width, float depth, Vector3 position = default, Vector4? color = null) => Add(id, PrimitiveFactory.Plane(id, F(width), F(depth)), position, color);
+    /// <summary>Declare a glTF model with stable renderer IDs. Choose a non-overlapping object ID range.</summary>
+    public void Gltf(string path, string id, Matrix4x4 placement, uint firstObjectId, int? clipIndex = null, double seconds = 0)
+        => Assets.Gltf(path).Declare(Builder, id, placement, firstObjectId, clipIndex, seconds);
     private static Fix64 F(float value) => Fix64.Parse(value.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
     private void Add(string id, PrimitiveAsset primitive, Vector3 position, Vector4? color)
     {

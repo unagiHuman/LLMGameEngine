@@ -41,7 +41,15 @@ try{
    $sdkFiles+=@('shaders/forward-fxaa.comp.spv','shaders/forward-fxaa.comp.spv.reflection.json')
   }
  }
- if($manifest.templateId -ceq 'game-skeleton-v1' -and (Test-Path -LiteralPath (Join-Path $product 'shaders/author/author-shaders.json'))){$sdkFiles+=@('shaders/hdr.frag.spv','shaders/effects.comp.spv','shaders/finite-validation.comp.spv')}
+ if($manifest.templateId -ceq 'game-skeleton-v1' -and
+    ((Test-Path -LiteralPath (Join-Path $product 'shaders/author/author-shaders.json')) -or
+     (Test-Path -LiteralPath (Join-Path $product 'skeleton-render-profile.txt')))){
+  $sdkFiles+=@('shaders/hdr.frag.spv','shaders/effects.comp.spv','shaders/finite-validation.comp.spv',
+   'shaders/scene-environment.frag.spv','shaders/scene-environment-background.vert.spv','shaders/scene-environment-background.frag.spv',
+   'shaders/scene-environment-mask-shadow.vert.spv','shaders/scene-environment-mask-shadow.frag.spv',
+   'shaders/standard-pbr.vert.spv','shaders/standard-pbr-tangent.vert.spv','shaders/standard-pbr-hdr.frag.spv',
+   'shaders/standard-pbr-ldr.frag.spv','shaders/standard-pbr-mask.frag.spv')
+ }
  Add-StandardSdkFiles $sdk $product $manifest.binarySdk.manifestSha256 $sdkFiles (-not [bool]$ProductDirectory)
  $result.productDirectory=$product;Mark 'build';$result.stage='identity';$identity=Get-DistributionProductIdentity $product
  $exe=$manifest.gameName+'.exe';if(-not(Test-Path -LiteralPath (Join-Path $product $exe) -PathType Leaf)){throw 'DISTRIBUTION_PRODUCT_REQUIRED: NativeAOT executable missing'}

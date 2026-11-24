@@ -117,5 +117,11 @@ function Get-GameSourceFingerprint([string]$Game,[string]$IgnoreRelativePath='',
 function Get-GameProductFiles([string]$Product) {
     @(Get-ChildItem -LiteralPath $Product -File | Sort-Object Name -CaseSensitive | ForEach-Object {
         [ordered]@{path=$_.Name;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
-    }) + @(if(Test-Path -LiteralPath (Join-Path $Product 'shaders/author')){Get-ChildItem -LiteralPath (Join-Path $Product 'shaders/author') -File -Recurse | Sort-Object FullName -CaseSensitive | ForEach-Object {[ordered]@{path=[IO.Path]::GetRelativePath($Product,$_.FullName).Replace('\','/');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}}})
+    }) + @(foreach($relative in 'assets','shaders/author'){
+        if(Test-Path -LiteralPath (Join-Path $Product $relative)){
+            Get-ChildItem -LiteralPath (Join-Path $Product $relative) -File -Recurse | Sort-Object FullName -CaseSensitive | ForEach-Object {
+                [ordered]@{path=[IO.Path]::GetRelativePath($Product,$_.FullName).Replace('\','/');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
+            }
+        }
+    })
 }

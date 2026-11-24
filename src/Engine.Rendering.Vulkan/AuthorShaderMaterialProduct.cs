@@ -8,6 +8,7 @@ namespace Engine.Rendering.Vulkan;
 public static class AuthorShaderMaterialProduct
 {
     private const string LibraryName = "material-library.json";
+    private const string EmptyEnvironmentReference = "builtin:empty-scene-environment";
 
     public static string Save(string directory, MaterialProgramLibrary library)
     {
@@ -26,7 +27,9 @@ public static class AuthorShaderMaterialProduct
             return folder + "/package.json";
         }
         var bytes = Encoding.UTF8.GetBytes(MaterialProgramLibraryJson.Write(library, Export,
-            _ => throw new RenderContractException("MATERIAL_TEXTURE_EXPORT_REQUIRED")));
+            _ => throw new RenderContractException("MATERIAL_TEXTURE_EXPORT_REQUIRED"),
+            cube => cube.ContentSha256 == AuthorShaderComposition.EmptySceneCube.Value.ContentSha256 ? EmptyEnvironmentReference
+                : throw new RenderContractException("MATERIAL_CUBE_EXPORT_REQUIRED")));
         File.WriteAllBytes(Path.Combine(directory, LibraryName), bytes);
         return Convert.ToHexStringLower(SHA256.HashData(bytes));
     }
@@ -59,7 +62,8 @@ public static class AuthorShaderMaterialProduct
         }
         var library = MaterialProgramLibraryJson.Read(bytes, directory, LoadProgram,
             _ => throw new RenderContractException("MATERIAL_TEXTURE_EXPORT_REQUIRED"),
-            _ => throw new RenderContractException("MATERIAL_CUBE_EXPORT_REQUIRED"));
+            reference => reference == EmptyEnvironmentReference ? AuthorShaderComposition.EmptySceneCube.Value
+                : throw new RenderContractException("MATERIAL_CUBE_EXPORT_REQUIRED"));
         if (!library.IsAuthorComposition) throw new RenderContractException("AUTHOR_MATERIAL_LIBRARY_REQUIRED");
         return library;
     }

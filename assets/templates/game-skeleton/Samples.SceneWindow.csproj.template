@@ -1,6 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><AllowUnsafeBlocks>true</AllowUnsafeBlocks><JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault><IsAotCompatible>true</IsAotCompatible></PropertyGroup>
-  <PropertyGroup><DefaultItemExcludes>$(DefaultItemExcludes);work/**/*;reference/**/*</DefaultItemExcludes></PropertyGroup>
+  <PropertyGroup><DefaultItemExcludes>$(DefaultItemExcludes);work/**/*;reference/**/*;assets/**/bin/**/*;assets/**/obj/**/*;assets/**/.git/**/*;assets/**/.build/**/*;assets/**/.runs/**/*;assets/**/.cache/**/*</DefaultItemExcludes></PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="assets/**/*" />
+    <None Remove="assets/**/*;skeleton-render-profile.txt" />
+    <Content Include="assets/**/*;skeleton-render-profile.txt" Exclude="$(DefaultItemExcludes)" Condition="'$(SkeletonDevelopmentHost)' != 'true'">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+  <ItemGroup Condition="!Exists('skeleton-render-profile.txt')"><Content Remove="skeleton-render-profile.txt" /></ItemGroup>
   <PropertyGroup Condition="'$(AuthorShaderIdentity)' != ''"><DefineConstants>$(DefineConstants);AUTHOR_SHADER_PRODUCT</DefineConstants></PropertyGroup>
   <ItemGroup Condition="'$(AuthorShaderIdentity)' != ''"><Compile Include="$(AuthorShaderIdentity)" /></ItemGroup>
   <PropertyGroup Condition="'$(SkeletonDevelopmentHost)' == 'true'"><DefineConstants>$(DefineConstants);SKELETON_DEV</DefineConstants><IsAotCompatible>false</IsAotCompatible></PropertyGroup>

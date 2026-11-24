@@ -653,13 +653,14 @@
     {
       "category": "Import and animation",
       "name": "GLTFLoader",
-      "engine": "GltfSceneImporter.ImportFile / GltfSceneAsset / GltfRenderBinding.Register",
-      "difference": "glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さに対応。両面は G6。clearcoat・transmission、未対応の必須拡張、UV1 以降は診断。材質ファクトリーで公開材質を明示できる。",
+      "engine": "GameAssetCollection.Gltf / GltfSceneAsset.Declare / GltfSceneImporter.ImportFile / GltfRenderBinding.Register",
+      "difference": "glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さに対応。両面は G6。clearcoat・transmission、未対応の必須拡張、UV1 以降は診断。Skeleton の Describe から draw.Gltf で毎フレーム宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。",
       "example": "using Engine.Assets;\n// GltfSceneAsset asset = GltfSceneImporter.ImportFile(\"static.glb\");\n// using var binding = GltfRenderBinding.Register(asset, scene, \"model\");\n// using var model = binding.Instantiate(\"model-instance\");\nvar options = new GltfImportOptions();",
       "refs": [
         "T:Engine.Assets.GltfSceneImporter",
         "T:Engine.Assets.GltfSceneAsset",
-        "T:Engine.Assets.GltfRenderBinding"
+        "T:Engine.Assets.GltfRenderBinding",
+        "T:Engine.Assets.GameAssetCollection"
       ],
       "noEquivalent": false,
       "examplePath": "examples/gltf-pbr-maps/README.md",
@@ -670,7 +671,8 @@
         "KHR_texture_transform",
         "KHR_materials_emissive_strength",
         "emissiveStrength",
-        "alphaMode"
+        "alphaMode",
+        "asset reload"
       ]
     },
     {
@@ -697,13 +699,14 @@
     {
       "category": "Texture and geometry",
       "name": "TextureLoader (PNG / JPG / JPEG)",
-      "engine": "ImageAssetCooker / ImageAsset.ToTexture",
-      "difference": "Windows の既定 decoder は PNG/JPEG を RGBA8（1–1024 px/辺）に展開。色は sRGB、数値データは Data。Repeat と mip は明示できる。mip 付き画像の GLSL texture() / texture2D() は Windows Forward 材質で暗黙 LOD。",
+      "engine": "GameAssetCollection.Image / ImageAssetCooker / ImageAsset.ToTexture",
+      "difference": "Windows で PNG/JPEG を RGBA8（1–1024 px/辺）に展開。色は sRGB、数値データは Data。mip 付き画像の GLSL texture() / texture2D() は暗黙 LOD。Skeleton の draw.Assets.Image は素材を内容ハッシュで再利用し、保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。",
       "example": "using Engine.Assets;\nusing Engine.Rendering;\nvar image = new ImageAsset(1, 1, [255, 0, 0, 255], new string('0', 64));\nvar texture = image.ToTexture(TextureColorSpace.Srgb, TextureFilter.Linear, TextureAddress.Repeat, generateMips: true);",
       "refs": [
         "T:Engine.Assets.ImageAssetCooker",
         "T:Engine.Assets.ImageAsset",
-        "T:Engine.Rendering.Texture2DAsset"
+        "T:Engine.Rendering.Texture2DAsset",
+        "T:Engine.Assets.GameAssetCollection"
       ],
       "noEquivalent": false,
       "examplePath": "examples/threejs-discoverability/README.md#texture",
@@ -711,7 +714,8 @@
         "PNGLoader",
         "JPEGLoader",
         "RepeatWrapping",
-        "generateMipmaps"
+        "generateMipmaps",
+        "hot reload texture"
       ]
     },
     {
@@ -775,7 +779,7 @@
       "category": "Environment and post",
       "name": "scene.environment / PMREMGenerator / CubeTexture",
       "engine": "RenderSceneFrame.WithEnvironment / EnvironmentLighting.Cook / TextureCubeAsset / MaterialEnvironment.Radiance",
-      "difference": "Windows HDR Forward の標準材質と明示の C# 材質 graph で、GGX の多重散乱と粗さに応じた mip を使う。graph は EnvironmentCookResult を先頭に渡す Radiance overload で選ぶ。256 面には明示 DeviceBudget が必要。",
+      "difference": "Windows HDR Forward の標準材質と C# 材質 graph で、GGX の多重散乱と粗さに応じた mip を使う。graph は EnvironmentCookResult を渡す Radiance overload で選ぶ。256 面には明示 DeviceBudget が必要。Skeleton の Describe では draw.Environment と draw.EnvironmentBackground に宣言する。[例](../examples/skeleton-asset-reload/README.md)。",
       "refs": [
         "T:Engine.Rendering.ForwardEnvironment",
         "T:Engine.Rendering.EnvironmentLighting",
@@ -791,17 +795,19 @@
         "CubeTextureLoader",
         "MeshStandardMaterial IBL",
         "computeMultiscattering",
-        "EnvironmentCookResult"
+        "EnvironmentCookResult",
+        "environment skeleton"
       ],
       "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar make = (RenderSceneFrame frame, EnvironmentLighting env) => frame.WithEnvironment(new(env));\nvar radiance = (RenderShaderBuilder shader, EnvironmentCookResult cooked) => MaterialEnvironment.Radiance(cooked, shader, shader.MaterialSurface());"
     },
     {
       "category": "Environment and post",
       "name": "RGBELoader / HDRLoader",
-      "engine": "EnvironmentImageCooker.Load",
-      "difference": "Radiance RGBE/RLE を線形 RGB に読む。PNG/JPEG は sRGB を線形へ変換。",
+      "engine": "GameAssetCollection.Hdr / EnvironmentImageCooker.Load",
+      "difference": "Radiance RGBE/RLE を線形 RGB に読む。EnvironmentImageCooker.Load は PNG/JPEG も sRGB から線形へ変換する。Skeleton の draw.Assets.Hdr は Radiance HDR を Cook してキャッシュし、開発 session で保存時に差し替える。[例](../examples/skeleton-asset-reload/README.md)。",
       "refs": [
-        "T:Engine.Assets.EnvironmentImageCooker"
+        "T:Engine.Assets.EnvironmentImageCooker",
+        "T:Engine.Assets.GameAssetCollection"
       ],
       "noEquivalent": false,
       "examplePath": "examples/scene-environment/README.md",
