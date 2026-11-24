@@ -161,6 +161,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
                 "Bind vertex uniforms through a named material. "+ShaderGlslVaryings.ForwardSupport);
         _materialProgramLibrary=paths.MaterialPrograms;
         _defaultMaterialPackage=paths.MaterialPackage;
+        if (_defaultMaterialPackage is { } defaultLit && MaterialShaderAuthoring.IsGlslLit(defaultLit.Fragment))
+            throw new RenderContractException("MATERIAL_GLSL_LIT_NAMED_PROGRAM_REQUIRED", "Register the lit surface as a named material in the Forward plan.");
         InitializeOpaqueSceneReads();
         if(pipelinePaths?.ColorPipeline?.Deferred is not null&&
            (_defaultMaterialPackage?.Fragment.HasGlslTranslucentMaterial==true||_materialProgramLibrary?.Programs.Values.Any(p=>p.Fragment.HasGlslTranslucentMaterial)==true))
@@ -212,6 +214,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         }
         _usesSurfaceData=UsesTransparentTemporal||pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresSurface(p.Shader.Program))==true;
         _usesMotion=pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.ReadsMotion)==true;
+        if (_materialProgramLibrary?.Programs.Values.Any(p => MaterialShaderAuthoring.IsGlslLit(p.Fragment)) == true &&
+            (settings is null || IsDeferred || UsesForwardSurfaceData))
+            throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED", "Use HDR Forward without additional surface attachments.");
         if(!IsDeferred&&pipelinePaths?.ColorPipeline?.UsesBufferGuides==true)throw new RenderContractException("SURFACE_BUFFER_REQUIRES_DEFERRED");
         _legacyDeferredAllocations=IsDeferred&&Environment.GetEnvironmentVariable("ENGINE_DEFERRED_LEGACY_ALLOCATIONS")=="1";
         if(UsesForwardSurfaceData&&(paths.MaterialPackage?.HasScreenData!=true||_materialProgramLibrary?.Programs.Values.Any(p=>!p.HasScreenData)==true))throw new RenderContractException("MATERIAL_SCREEN_DATA_REQUIRED");
@@ -253,7 +258,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             // use the base Shadow pipeline, independently of the Color source.
             if(IsDeferred)SkippedDeferredForwardPipeline("deferred-skip-forward-color-pipeline",_vertex,_fragment);
             else _forwardPipeline=Pipeline(_vertex,_fragment,_forwardPass,_pipelineLayout,false,false);
-            _shadowPipeline=Pipeline(_shadow,null,_shadowPass,_pipelineLayout,true,false);
+            var shadowFragment = _defaultMaterialPackage is { } defaultMask && MaterialShaderAuthoring.IsGlslDiscard(defaultMask.Fragment)
+                ? defaultMask.Asset("shadow-fragment") : null;
+            _shadowPipeline=Pipeline(_shadow,shadowFragment,_shadowPass,_pipelineLayout,true,false);
             if(IsDeferred)SkippedDeferredForwardPipeline("deferred-skip-forward-ui-pipeline",_uiVertex,_uiFragment);
             else _uiPipeline=Pipeline(_uiVertex,_uiFragment,UsesTransparentTemporal?_transparentPass:_forwardPass,_uiLayout,false,true);
             InitializationStage("base-passes-pipelines",ref initializationStage);

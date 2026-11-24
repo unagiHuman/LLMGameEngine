@@ -6,5 +6,7 @@
     <EmbeddedResource Include="GlslLibrary/noise-v1.glsl" LogicalName="llmge/noise-v1.glsl" />
     <EmbeddedResource Include="../../assets/shaders/pipeline/environment-brdf.slang" LogicalName="llmge/environment-brdf.slang" />
     <EmbeddedResource Include="../../assets/shaders/pipeline/environment-multiscatter.slang" LogicalName="llmge/environment-multiscatter.slang" />
+    <EmbeddedResource Include="../../assets/shaders/pipeline/scene-environment-bindings.slang" LogicalName="llmge/scene-environment-bindings.slang" />
+    <EmbeddedResource Include="../../assets/shaders/pipeline/scene-environment-surface.slang" LogicalName="llmge/scene-environment-surface.slang" />
   </ItemGroup>
 </Project>

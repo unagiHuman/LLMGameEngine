@@ -173,11 +173,23 @@ public static partial class MaterialShaderAuthoring
         string invalidSurface=fragment.HasGlslTranslucentMaterial?"_engineTranslucentFault!=0u||":"";
         const string prefix="float3 base=decodeSrgb(baseMap.Sample(baseSampler,i.uv).rgb)*i.color.rgb;float metallic=i.material.x,rough=max(i.material.y,.045);float3 n=normalizedOr(i.normal,float3(0,0,1)),v=";
         bool tangents=fragment.Parameters.Any(p=>p.Name is "worldTangent" or "worldBitangent");
-        string authored=vertexInvalid+"_engineSurfaceInvalid=false;float3 geometricNormal=normalizedOr(i.normal,float3(0,0,1));"+(tangents?TangentBasis:"")+"_engineSurface _engineAuthoredSurface="+fragment.EntryPoint+"("+args+");\n if("+invalidSurface+"!_engineSurfaceValid(_engineAuthoredSurface)){"+invalid+"}\n float3 base=_engineAuthoredSurface.baseColor.rgb;float metallic=_engineAuthoredSurface.metallic,rough=max(_engineAuthoredSurface.roughness,.045);float3 n=_engineAuthoredSurface.normal*rsqrt(dot(_engineAuthoredSurface.normal,_engineAuthoredSurface.normal)),v=";
+        bool lit = IsGlslLit(fragment);
+        string normal = lit ? "normalizedOr(_engineAuthoredSurface.normal,geometricNormal)"
+            : "_engineAuthoredSurface.normal*rsqrt(dot(_engineAuthoredSurface.normal,_engineAuthoredSurface.normal))";
+        string authored=vertexInvalid+"_engineSurfaceInvalid=false;float3 geometricNormal=normalizedOr(i.normal,float3(0,0,1));"+(tangents?TangentBasis:"")+"_engineSurface _engineAuthoredSurface="+fragment.EntryPoint+"("+args+");\n if("+invalidSurface+"!_engineSurfaceValid(_engineAuthoredSurface)){"+invalid+"}\n float3 base=_engineAuthoredSurface.baseColor.rgb;float metallic=_engineAuthoredSurface.metallic,rough=max(_engineAuthoredSurface.roughness,.045);float3 n="+normal+",v=";
         string Body(string source,bool hdr)
         {
             source=Once(source,prefix,authored);
             source=Once(source,"+base*frame.lightColorAmbient.w)*frame.eyeExposure.w;","+base*frame.lightColorAmbient.w+_engineAuthoredSurface.emission)*frame.eyeExposure.w;");
+            if (hdr && lit)
+            {
+                int start = source.IndexOf(",v=frame.viewDirectionOrtho", StringComparison.Ordinal);
+                if (start < 0) throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
+                int end = source.IndexOf(")*frame.eyeExposure.w;", start, StringComparison.Ordinal);
+                if (end < 0) throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
+                const string forwardLight = ";\n float3 linear=(forwardEnvironmentSurface(base,metallic,rough,n,i.world,engineHdrPlane)+_engineAuthoredSurface.emission";
+                source = source[..start] + forwardLight + source[end..];
+            }
             if(fragment.SurfaceOutputs!.LightingRadiance is not null)source=Once(source,"float3 linear=((diffuse+specular)*frame.lightColorAmbient.rgb*frame.lightDirectionIntensity.w*nl*visibility(i.world)+base*frame.lightColorAmbient.w+_engineAuthoredSurface.emission)*frame.eyeExposure.w;","float3 linear=(_engineAuthoredSurface.lightingRadiance+_engineAuthoredSurface.emission)*frame.eyeExposure.w;");
             string tail=hdr?" FragmentOutput o;o.color=float4(max(linear,0),1);":" linear=max(linear,0);";
             string output=hdr&&IsStraightAlpha(fragment)?" FragmentOutput o;o.color=float4(max(linear,0),_engineAuthoredSurface.baseColor.w);":hdr&&IsPremultiplied(fragment)?" FragmentOutput o;o.color=float4(max(linear,0)*_engineAuthoredSurface.baseColor.w,_engineAuthoredSurface.baseColor.w);":tail;
@@ -205,16 +217,24 @@ public static partial class MaterialShaderAuthoring
         }
         forward=Once(forward,insertion,SurfaceSampling+"\n"+bound
             +(fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name=="opaqueRayDistanceGap")?OpaqueRayDistanceHelper+"\n":"")+SceneReadHelpers(fragment)+insertion);
-        string result=Scope(fs.GeneratedSource,fragment,"Fragment")+ScopeGlslVertexFunctions(Scope(vs.GeneratedSource,vertex,"Vertex"),vertex)+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment),fragment.UsesTranscendentalExpressions||fragment.RequiresGraphFunctionChecks)+forward;
+        string result=Scope(fs.GeneratedSource,fragment,"Fragment")+ScopeGlslVertexFunctions(Scope(vs.GeneratedSource,vertex,"Vertex"),vertex)+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,lit||IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment),fragment.UsesTranscendentalExpressions||fragment.RequiresGraphFunctionChecks)+forward;
         if(fixedHdrSource is not null)
         {
             string hdr=Once(fixedHdrSource.Replace("\r\n","\n"),"#include \"../w66-forward/forward.slang\"","");
+            if (lit) hdr = Once(hdr, "#define visibility(position)",
+                GlslLitEnvironmentSource.Value + "\n#define visibility(position)");
             result+=Body(hdr,true);
         }
         if(RenderGrassWind.IsMaterial(fragment))result=RenderGrassWind.WrapVertex(result,RenderGrassPopulationShader.IsQualityWind(fragment));
         result=WrapTemporalSurface(result,fragment);
         return RequiresOpaqueDepth(fragment)||MaterialSceneSampling.ReadsDepth(fragment)?"[[vk::binding(3,0)]] Texture2D<float> _engineOpaqueDepth;\n"+result:result;
     }
+    private static readonly Lazy<string> GlslLitEnvironmentSource = new(() =>
+        "#define ENGINE_SCENE_ENVIRONMENT_SET 3\n#define ENGINE_GLSL_LIT_SURFACE 1\n" +
+        MaterialEnvironmentShader.LoadEnvironmentBrdf("scene-environment-bindings.slang")
+            .Replace("#include \"environment-multiscatter.slang\"",
+                MaterialEnvironmentShader.LoadEnvironmentBrdf("environment-multiscatter.slang"), StringComparison.Ordinal)
+        + "\n" + MaterialEnvironmentShader.LoadEnvironmentBrdf("scene-environment-surface.slang"));
     private const string TangentBasis="""
         float3 _engineDx=ddx(i.world),_engineDy=ddy(i.world);float2 _engineUvDx=ddx(i.uv),_engineUvDy=ddy(i.uv);
         float _engineDet=_engineUvDx.x*_engineUvDy.y-_engineUvDx.y*_engineUvDy.x;

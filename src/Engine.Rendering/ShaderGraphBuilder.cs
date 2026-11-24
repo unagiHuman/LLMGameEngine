@@ -480,6 +480,24 @@ public sealed partial class ShaderGraphBuilder
         Mutable();RequireClosedConditionalConstruction();RequireClosedFoldConstruction();RequireComponentStage(ShaderStage.Fragment);Identifier(entry);ArgumentNullException.ThrowIfNull(surface);
         var glslTranslucent=surface.GlslTranslucentSource;
         RequireNumericScope("Surface",glslTranslucent is not null);
+        if (surface.GlslLit && (surface.LightingRadiance is not null || surface.Temporal is not null ||
+            MaterialShaderAuthoring.IsPremultipliedEntry(entry) || MaterialShaderAuthoring.IsStraightAlphaEntry(entry)))
+            throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED", "Use standard lighting on an opaque Forward surface.");
+        if (surface.GlslCoverage is { } coverage)
+        {
+            if (glslTranslucent is not null || surface.Temporal is not null ||
+                MaterialShaderAuthoring.IsPremultipliedEntry(entry) || MaterialShaderAuthoring.IsStraightAlphaEntry(entry))
+                throw new RenderContractException("MATERIAL_GLSL_DISCARD_OPAQUE_REQUIRED", "GLSL discard requires an opaque Forward surface.");
+            var color = Compose(Rgb(surface.BaseColor), coverage);
+            surface = surface with { BaseColor = color };
+            entry = MaterialShaderAuthoring.GlslMaskedEntryPoint(entry, surface.GlslLit);
+        }
+        else if (surface.GlslLit)
+        {
+            if (MaterialShaderAuthoring.IsMaskedEntry(entry))
+                throw new RenderContractException("MATERIAL_GLSL_LIT_MASK_REQUIRED", "Use a discard statement in the GLSL entry to declare coverage.");
+            entry = MaterialShaderAuthoring.GlslLitEntryPoint(entry);
+        }
         if(glslTranslucent is not null)
         {
             if(surface.Temporal is not null||MaterialShaderAuthoring.IsTemporalEntry(entry))

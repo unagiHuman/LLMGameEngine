@@ -422,15 +422,15 @@
     {
       "category": "Shader",
       "name": "onBeforeCompile",
-      "engine": "ShaderExpressionCompiler",
-      "difference": "候補 graph を構築し、失敗時は旧版を保持。文字列 hook は未対応。",
-      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar expressions = new ShaderExpressionCompiler(graph);\nvar value = expressions.Compile<ShaderFloat>(\"1.0 + 0.5\");",
+      "engine": "ShaderGlslCompiler.CompileLitMaterial",
+      "difference": "標準の照明を受ける材質値を GLSL で上書き。候補 graph の失敗時は旧版を保持。任意の shader chunk 差し替えは未対応。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\nvar surface = glsl.CompileLitMaterial(\"void main() { materialRoughness = 0.42; }\");\n_ = g.BuildSurface(\"roughMetal\", surface);",
       "refs": [
-        "T:Engine.Rendering.ShaderGraphBuilder",
-        "T:Engine.Rendering.ShaderExpressionCompiler",
-        "M:Engine.Rendering.ShaderExpressionCompiler.Compile``1(System.String,System.String)"
+        "M:Engine.Rendering.ShaderGlslCompiler.CompileLitMaterial(System.String,System.String,Engine.Rendering.ShaderProgram)"
       ],
-      "noEquivalent": true
+      "noEquivalent": false,
+      "searchTerms": ["csm_DiffuseColor", "csm_Roughness", "csm_Metalness", "csm_FragNormal", "csm_Emissive", "three-custom-shader-material"],
+      "examplePath": "examples/glsl-lit-material/README.md"
     },
     {
       "category": "Shader",
@@ -1140,19 +1140,32 @@
       "examplePath": "examples/threejs-discoverability/README.md#environment"
     },
     {
-      "category": "Unavailable: lighting and material",
+      "category": "Shader",
       "name": "ShaderMaterial lighting / lit GLSL",
-      "engine": "無し",
-      "difference": "手書き GLSL 材質にエンジンの光・影・環境光は自動適用されない。C# の typed material graph に切り替えるか、GLSL で光を計算する。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G2",
+      "engine": "ShaderGlslCompiler.CompileLitMaterial",
+      "difference": "名前付き HDR Forward 材質に標準の方向光、影、Ambient、場面の HDR 環境光を適用。従来の CompileMaterial は発光出力。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\n_ = g.BuildSurface(\"gold\", glsl.CompileLitMaterial(\"void main() { materialBaseColor = vec3(0.83, 0.66, 0.40); materialMetallic = 1.0; }\"));",
+      "refs": [
+        "M:Engine.Rendering.ShaderGlslCompiler.CompileLitMaterial(System.String,System.String,Engine.Rendering.ShaderProgram)"
+      ],
+      "noEquivalent": false,
       "searchTerms": [
         "ShaderMaterial.lights",
         "RawShaderMaterial lighting"
       ],
-      "examplePath": "examples/threejs-discoverability/README.md#environment"
+      "examplePath": "examples/glsl-lit-material/README.md"
+    },
+    {
+      "category": "Unavailable: lighting and material",
+      "name": "lit translucent GLSL",
+      "engine": "無し",
+      "difference": "標準 Forward 照明を自動適用する GLSL 材質の対象は不透明と二値マスク。半透明は CompileTranslucentMaterial で発光と不透明度を指定する。",
+      "example": "",
+      "refs": [],
+      "noEquivalent": true,
+      "plannedGroup": "G2",
+      "searchTerms": ["transparent lit GLSL"],
+      "examplePath": "examples/glsl-lit-material/README.md"
     },
     {
       "category": "Unavailable: geometry",
@@ -1269,22 +1282,20 @@
       ]
     },
     {
-      "category": "Unavailable: draw state",
+      "category": "Shader",
       "name": "alphaTest / discard",
-      "engine": "無し",
-      "difference": "手書き GLSL の discard は無し。場面環境光を使う標準 Forward 材質では ForwardMaterial.AlphaCutoff を指定できる。C# の RenderShaderBuilder.BuildMaskedSurface も閾値 0.5 の coverage を使える。",
-      "example": "",
+      "engine": "ShaderGlslCompiler.CompileLitMaterial / CompileMaterial",
+      "difference": "不透明材質の main で discard を書くと色と方向光の影に同じ穴が開く。条件には両方の投影で同じ値を得られる入力を使う。",
+      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(g, g.Constant(0f));\n_ = g.BuildSurface(\"cutout\", glsl.CompileLitMaterial(\"void main() { if (vUv.x < 0.5) discard; }\"));",
       "refs": [
-        "T:Engine.Rendering.Vulkan.RenderShaderBuilder",
-        "T:Engine.Rendering.MaterialShaderAuthoring"
+        "M:Engine.Rendering.ShaderGlslCompiler.CompileLitMaterial(System.String,System.String,Engine.Rendering.ShaderProgram)",
+        "M:Engine.Rendering.ShaderGlslCompiler.CompileMaterial(System.String,System.String)"
       ],
-      "noEquivalent": true,
-      "plannedGroup": "G2",
+      "noEquivalent": false,
       "searchTerms": [
-        "alphaHash",
         "alphatest_fragment"
       ],
-      "examplePath": "examples/threejs-discoverability/README.md#cutout"
+      "examplePath": "examples/glsl-lit-material/README.md"
     },
     {
       "category": "Unavailable: post and target",

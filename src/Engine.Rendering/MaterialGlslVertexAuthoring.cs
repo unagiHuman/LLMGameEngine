@@ -38,7 +38,7 @@ public static partial class MaterialShaderAuthoring
             if(IsStraightAlpha(fragment))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_IDENTITY_VERTEX_REQUIRED",hint+" "+GlslTranslucentSupport);
             if(RenderGrassWind.IsMaterial(fragment))throw new RenderContractException("MATERIAL_GLSL_VERTEX_GRASS_WIND_UNSUPPORTED",
                 "The grass wind material owns its vertex deformation. "+hint+" "+GlslTranslucentSupport);
-            if(IsPremultiplied(fragment)&&!fragment.HasGlslTranslucentMaterial||IsTemporal(fragment)||CastsMaskedShadow(fragment))
+            if(IsPremultiplied(fragment)&&!fragment.HasGlslTranslucentMaterial||IsTemporal(fragment)||CastsMaskedShadow(fragment)&&!IsGlslDiscard(fragment))
                 throw new RenderContractException("MATERIAL_GLSL_VERTEX_OPAQUE_REQUIRED",
                     "This material uses a separate layer, temporal vertex, or masked shadow path. "+hint+" "+GlslTranslucentSupport);
 

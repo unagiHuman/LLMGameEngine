@@ -121,6 +121,8 @@ public sealed unsafe partial class ForwardRenderer
             }
             var resolved=ResolveMaterialProgram(material,pendingShadow);
             var authored=resolved is null?_defaultMaterialPackage?.Fragment:_materialProgramLibrary!.Package(resolved.ProgramId).Fragment;
+            if (authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) && material.Blend != ForwardMaterialBlend.Opaque)
+                throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED", "Use an opaque or cutout material with CompileLitMaterial.");
             if(UsesSortedAlphaLayer&&RenderSceneTransparency.IsSorted(material.Blend)&&(!IsDeferred||authored is null||!MaterialShaderAuthoring.IsStraightAlpha(authored)))throw new RenderContractException("SORTED_ALPHA_SURFACE_REQUIRED");
             if(authored is not null&&MaterialShaderAuthoring.IsStraightAlpha(authored)&&UsesSortedAlphaLayer&&!RenderSceneTransparency.IsSorted(material.Blend))throw new RenderContractException("SORTED_ALPHA_PROGRAM_BLEND_REQUIRED");
             if(authored is not null&&MaterialShaderAuthoring.IsMasked(authored)&&material.Blend!=ForwardMaterialBlend.Opaque)throw new RenderContractException("MATERIAL_MASKED_OPAQUE_BLEND_REQUIRED");
@@ -281,7 +283,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var pair in _materialProgramLibrary.Programs.OrderBy(p=>p.Key,StringComparer.Ordinal))
         {
             var target=new ProgramTarget{Id=pair.Key,Package=pair.Value,Bound=MaterialShaderAuthoring.IsBound(pair.Value.Fragment,pair.Value.Vertex),HasShadow=MaterialShaderAuthoring.ShadowResources(pair.Value.Fragment).Length>0,HasCascades=RenderShadowSampling.RequiresCascades(pair.Value.Fragment)};
-            _materialProgramPipelines.Add(pair.Key,target);if(MaterialShaderAuthoring.UsesDeviceAbi(pair.Value.Fragment)||pair.Value.Vertex.UsesGlslVertexFields)CreateDedicatedMaterialLayout(target);else target.Layout=target.HasCascades?_cascadeProgramPipelineLayout:target.HasShadow?_shadowProgramPipelineLayout:target.Bound?_programPipelineLayout:_pipelineLayout;
+            _materialProgramPipelines.Add(pair.Key,target);if(MaterialShaderAuthoring.UsesDeviceAbi(pair.Value.Fragment)||pair.Value.Vertex.UsesGlslVertexFields||MaterialShaderAuthoring.IsGlslLit(pair.Value.Fragment))CreateDedicatedMaterialLayout(target);else target.Layout=target.HasCascades?_cascadeProgramPipelineLayout:target.HasShadow?_shadowProgramPipelineLayout:target.Bound?_programPipelineLayout:_pipelineLayout;
             // Read and validate the same products even when Deferred has no Forward
             // raster pass. Its G-buffer program owns the actual Color pipeline;
             // these Material targets/layouts remain required by Shadow and bindings.
@@ -414,12 +416,21 @@ public sealed unsafe partial class ForwardRenderer
         if(target.ProgramShadow is not null)Write(target.ProgramShadow,MaterialShaderAuthoring.ShadowData(target.Program!.Package.Fragment,target.Program.Package.Vertex,binding));
         target.Binding=binding;target.ValueHash=binding.ContentSha256;_preparedPreview=null;
     }
-    private void BindMaterialProgram(MaterialTarget target,DescriptorSet frame,bool shadow)
+    private void BindMaterialProgram(MaterialTarget target,DescriptorSet frame,bool shadow,float environmentIntensity=1)
     {
         var program=target.Program;var layout=program?.Layout??_pipelineLayout;
         _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,shadow?program?.Shadow??_shadowPipeline:MaterialForwardPipeline(target));
         DescriptorSet* sets=stackalloc DescriptorSet[3]{frame,target.Set,target.ProgramSet};
-        _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,layout,0,program?.Bound==true?3u:shadow?1u:2u,sets,0,null);
+        bool maskedShadow = shadow && (program?.Package.Manifest.MaskedShadowVersion == 1 ||
+            program is null && _defaultMaterialPackage is { } defaultMask && MaterialShaderAuthoring.IsGlslDiscard(defaultMask.Fragment));
+        _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,layout,0,program?.Bound==true?3u:shadow&&!maskedShadow?1u:2u,sets,0,null);
+        if (!shadow && program is not null && MaterialShaderAuthoring.IsGlslLit(program.Package.Fragment))
+        {
+            var environment = _sceneEnvironment?.Set ?? throw new RenderContractException("MATERIAL_GLSL_LIT_ENVIRONMENT_BINDING");
+            _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, layout, 3, 1, in environment, 0, null);
+            float* draw = stackalloc float[4] { environmentIntensity, 0, 0, -1 };
+            _vk.CmdPushConstants(_command, layout, ShaderStageFlags.FragmentBit, 0, 16, draw);
+        }
         if(!shadow&&_mayUseSceneReadParameters&&program is not null&&MaterialSceneSampling.UsesFrame(program.Package.Fragment))
         {
             fixed(float* parameters=_sceneReadParameters)

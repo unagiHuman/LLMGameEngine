@@ -23,6 +23,7 @@ internal static class ShaderGlslSyntax
     internal sealed record If(Token Keyword, Expression Condition, Statement Yes, Statement? No) : Statement(Keyword.Span);
     internal sealed record For(Token Keyword, Statement Initial, Expression Condition, Statement Increment, Statement Body) : Statement(Keyword.Span);
     internal sealed record Jump(Token Keyword, Expression? Value) : Statement(Keyword.Span);
+    internal sealed record Discard(Token Keyword) : Statement(Keyword.Span);
     internal sealed record Declaration(Token Qualifier, Token Type, Token Identifier, Expression? Initial = null);
     internal sealed record Parameter(Token Qualifier, Token Type, Token Identifier);
     internal sealed record Function(Token Type, Token Identifier, Parameter[] Parameters, Block Body)
@@ -37,7 +38,7 @@ internal static class ShaderGlslSyntax
     private static readonly HashSet<string> types = new(StringComparer.Ordinal)
         { "void", "float", "vec2", "vec3", "vec4", "bool", "int", "ivec2", "mat2", "mat3", "mat4", "sampler2D", "samplerCube" };
     private static readonly HashSet<string> unsupported = new(StringComparer.Ordinal)
-        { "while", "do", "struct", "discard", "mat4", "inverse", "transpose", "asin", "acos", "iFrame", "iMouse" };
+        { "while", "do", "struct", "mat4", "inverse", "transpose", "asin", "acos", "iFrame", "iMouse" };
     private static bool Unsupported(string text) => unsupported.Contains(text) || text.StartsWith("iChannel", StringComparison.Ordinal)
         && text.Length > 8 && text != "iChannel0";
     private static ShaderBuildException Error(string code, Token at, string message, string? hint = null)
@@ -203,6 +204,7 @@ internal static class ShaderGlslSyntax
                 var k=Next();Expect("(");var init=Simple();Expect(";");var condition=Expression();Expect(";");var increment=Simple();Expect(")");return new For(k,init,condition,increment,Statement());
             }
             if(Current.Text is "break" or "continue" or "return") {var k=Next();Expression? value=k.Text=="return"&&Current.Text!=";"?Expression():null;Expect(";");return new Jump(k,value);}
+            if(Current.Text=="discard") {var keyword=Next();Expect(";");return new Discard(keyword);}
             var simple=Simple();Expect(";");return simple;
         }
         private Statement Simple()

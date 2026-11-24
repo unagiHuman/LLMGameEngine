@@ -187,6 +187,8 @@ public sealed unsafe partial class ForwardRenderer
                     BindMaterialProgram(_materials[material.Id], target.Set, true);
                     _materialProgramsDrawnShadow.Add(material.Id);
                 }
+                else if (!boundMask && _defaultMaterialPackage is { } defaultMask && MaterialShaderAuthoring.IsGlslDiscard(defaultMask.Fragment))
+                    BindMaterialProgram(_materials[material.Id], target.Set, true);
                 else if (!boundMask && restoreBase)
                 {
                     _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _shadowPipeline);
@@ -242,7 +244,7 @@ public sealed unsafe partial class ForwardRenderer
             int count=1;if(input.Instanced)while(i+count<ForwardGeometryVisibleCount&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex)count++;
             var authoredMaterial=input.Scene.Materials[instances[i].MaterialIndex];
             if(authoredMaterial.Blend!=blend){i+=count;continue;}
-            var materialTarget=_materials[authoredMaterial.Id];if(BindSceneEnvironmentMaterial(input.Scene,authoredMaterial,materialTarget,target.Set)){currentPipeline=default;}else if(_materialProgramLibrary is not null){BindMaterialProgram(materialTarget,target.Set,false);_materialProgramsDrawnForward.Add(authoredMaterial.Id);}else{var drawPipeline=MaterialForwardPipeline(materialTarget);if(drawPipeline.Handle!=currentPipeline.Handle){_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,drawPipeline);currentPipeline=drawPipeline;}DescriptorSet material=materialTarget.Set;BindForwardMaterialSet(input.Scene,target.Set,material);}Draw(input.Scene,instances[i],i,count);draws++;if(count>1)instanceDraws++;i+=count;
+            var materialTarget=_materials[authoredMaterial.Id];if(BindSceneEnvironmentMaterial(input.Scene,authoredMaterial,materialTarget,target.Set)){currentPipeline=default;}else if(_materialProgramLibrary is not null){BindMaterialProgram(materialTarget,target.Set,false,authoredMaterial.EnvironmentIntensity??1);_materialProgramsDrawnForward.Add(authoredMaterial.Id);}else{var drawPipeline=MaterialForwardPipeline(materialTarget);if(drawPipeline.Handle!=currentPipeline.Handle){_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,drawPipeline);currentPipeline=drawPipeline;}DescriptorSet material=materialTarget.Set;BindForwardMaterialSet(input.Scene,target.Set,material);}Draw(input.Scene,instances[i],i,count);draws++;if(count>1)instanceDraws++;i+=count;
         }
     }
     private readonly Dictionary<uint, int> _namedPremultipliedOffsets = [];

@@ -1,12 +1,17 @@
 #include "environment-multiscatter.slang"
 
-[[vk::binding(0,2)]] TextureCube<float4> sceneEnvironmentDiffuse;
-[[vk::binding(1,2)]] TextureCube<float4> sceneEnvironmentSpecular;
-[[vk::binding(2,2)]] TextureCube<float4> sceneBackground;
-[[vk::binding(3,2)]] SamplerState sceneEnvironmentSampler;
+#ifndef ENGINE_SCENE_ENVIRONMENT_SET
+#define ENGINE_SCENE_ENVIRONMENT_SET 2
+#endif
+[[vk::binding(0,ENGINE_SCENE_ENVIRONMENT_SET)]] TextureCube<float4> sceneEnvironmentDiffuse;
+[[vk::binding(1,ENGINE_SCENE_ENVIRONMENT_SET)]] TextureCube<float4> sceneEnvironmentSpecular;
+#ifndef ENGINE_GLSL_LIT_SURFACE
+[[vk::binding(2,ENGINE_SCENE_ENVIRONMENT_SET)]] TextureCube<float4> sceneBackground;
+#endif
+[[vk::binding(3,ENGINE_SCENE_ENVIRONMENT_SET)]] SamplerState sceneEnvironmentSampler;
 struct SceneEnvironmentParameters { float4 lighting; float4 background; };
-[[vk::binding(4,2)]] ConstantBuffer<SceneEnvironmentParameters> sceneEnvironment;
-[[vk::binding(5,2)]] Texture2D<float4> sceneEnvironmentDfg;
+[[vk::binding(4,ENGINE_SCENE_ENVIRONMENT_SET)]] ConstantBuffer<SceneEnvironmentParameters> sceneEnvironment;
+[[vk::binding(5,ENGINE_SCENE_ENVIRONMENT_SET)]] Texture2D<float4> sceneEnvironmentDfg;
 struct SceneEnvironmentDraw { float4 draw; float4 inverseViewProjection[4]; };
 [[vk::push_constant]] ConstantBuffer<SceneEnvironmentDraw> sceneEnvironmentDraw;
 

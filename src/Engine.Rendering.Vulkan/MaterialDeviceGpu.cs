@@ -35,10 +35,19 @@ public sealed unsafe partial class ForwardRenderer
             var create=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=(uint)bindings.Length,PBindings=pointer};
             Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out target.InputLayout),"CreateDeviceMaterialInputLayout");Created();
         }
-        DescriptorSetLayout* layouts=stackalloc DescriptorSetLayout[3]{_frameLayout,_materialLayout,target.InputLayout};
+        DescriptorSetLayout* layouts=stackalloc DescriptorSetLayout[4]{_frameLayout,_materialLayout,target.InputLayout,default};
         var layout=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=3,PSetLayouts=layouts};
         var sceneRange=SceneReadPushRange;
-        if(target.Package.Vertex.UsesGlslVertexFields)ConfigureSceneReadPushRange(ref layout,&sceneRange);
+        var environmentRange = new PushConstantRange(ShaderStageFlags.FragmentBit, 0, 80);
+        if (MaterialShaderAuthoring.IsGlslLit(program))
+        {
+            CreateSceneEnvironmentLayout();
+            layouts[3] = _sceneEnvironmentDescriptorLayout;
+            layout.SetLayoutCount = 4;
+            layout.PushConstantRangeCount = 1;
+            layout.PPushConstantRanges = &environmentRange;
+        }
+        else if(target.Package.Vertex.UsesGlslVertexFields)ConfigureSceneReadPushRange(ref layout,&sceneRange);
         Check(CreateBudgetPipelineLayout(_device,in layout,null,out target.Layout),"CreateDeviceMaterialPipelineLayout");Created();
     }
 
