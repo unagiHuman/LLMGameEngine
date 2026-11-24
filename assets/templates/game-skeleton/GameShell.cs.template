@@ -86,6 +86,11 @@ public sealed class GameShell : IDisposable
     public Input Pending { get; private set; }
     private ForwardRenderer? renderer;
     private readonly string? shaders;
+    private readonly string? developmentGame = null;
+    private readonly bool hdrForward;
+    private GameAssetCollection? assetCollection;
+    private GameAssetCollection Assets => assetCollection ??= GameAssetCollection.Open(developmentGame ?? AppContext.BaseDirectory,
+        developmentGame is null ? null : Path.Combine(developmentGame, ".cache", "dev-environment"));
     private readonly TextAssetCache text = new();
     private readonly Action<RenderContractException> shaderRejection;
     private bool disposed;
@@ -95,7 +100,15 @@ public sealed class GameShell : IDisposable
 #if SKELETON_DEV
         rulesFactory = DevelopmentFactory ?? throw new InvalidOperationException("GAME_DEV_RULES_FACTORY_MISSING");
         Rules = rulesFactory();
+        developmentGame = Environment.GetEnvironmentVariable("SKELETON_DEV_GAME");
 #endif
+        string profile = Path.Combine(developmentGame ?? AppContext.BaseDirectory, "skeleton-render-profile.txt");
+        if (File.Exists(profile))
+        {
+            if (new FileInfo(profile).Length > 32 || File.ReadAllText(profile).Trim() != "hdr-forward")
+                throw new RenderContractException("SKELETON_RENDER_PROFILE", "Use hdr-forward in skeleton-render-profile.txt, or remove the file for default Forward.");
+            hdrForward = true;
+        }
         this.shaders = shaders;
         shaderRejection = ReportShaderRejection;
         if (PhysicsEnabled) Rules.Physics = PreparePhysics();
@@ -216,6 +229,7 @@ public sealed class GameShell : IDisposable
     private AuthorShaderComposition? authorComposition;
     private string? authorRenderIdentity;
     public bool HasAuthorShaders => authorComposition is not null;
+    public bool UsesHdrForward => hdrForward || HasAuthorShaders;
     // The policy declared by ISkeletonRenderBudget in PostModule, or null for the Standard compatibility limits.
     public RenderBudgetPolicy? RenderBudget => authorComposition?.Pipeline.ColorPipeline is { ResourceProfile: RenderResourceProfile.DeviceBudget } plan ? plan.BudgetPolicy : null;
     public void SetAuthorComposition(AuthorShaderComposition composition)
@@ -271,8 +285,20 @@ public sealed class GameShell : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (renderer is not null) return renderer;
-        return renderer = authorComposition is null ? ForwardRenderer.CreateDefault(ShaderPaths(), gpuPresentation: presentation) :
-            ForwardRenderer.CreatePipeline(authorComposition.Forward, presentation ? new(1920,1080,1920,1080) : new(256,256,256,256), authorComposition.Pipeline, gpuPresentation: presentation);
+        return renderer = NewRenderer(presentation, presentation ? 1920 : 256, presentation ? 1080 : 256);
+    }
+    private ForwardRenderer NewRenderer(bool presentation, int width, int height, bool timing = false, string? cache = null)
+    {
+        if (authorComposition is { } author)
+            return ForwardRenderer.CreatePipeline(author.Forward, new(width, height, width, height), author.Pipeline,
+                gpuPresentation: presentation, profileInitialization: timing, pipelineCacheDirectory: cache);
+        if (hdrForward)
+            return AuthorShaderComposition.CreateStandardHdrForward(ShaderPaths(), new(width, height, width, height),
+                EnableFxaa, presentation, timing, cache);
+        if (presentation && (width != 1920 || height != 1080))
+            return ForwardRenderer.CreateScaledDefaultPresentation(ShaderPaths(), width, height, timing, cache);
+        return ForwardRenderer.CreateDefault(ShaderPaths(), gpuPresentation: presentation,
+            profileInitialization: timing, pipelineCacheDirectory: cache);
     }
 #if DEBUG
     // The development host can record initialization without changing release construction.
@@ -280,18 +306,15 @@ public sealed class GameShell : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (renderer is not null) return renderer;
-        return renderer = ForwardRenderer.CreateDefault(ShaderPaths(), gpuPresentation: presentation,
-            profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCacheDirectory);
+        return renderer = NewRenderer(presentation, presentation ? 1920 : 256, presentation ? 1080 : 256,
+            profileInitialization, pipelineCacheDirectory);
     }
     // Candidate construction and frame validation happen before the current
     // renderer is retired; the normal Release/NativeAOT owner is unchanged.
     public ForwardRenderer DevelopmentResolutionRenderer(int width, int height, bool profileInitialization, string? pipelineCacheDirectory = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        if (width == 1920 && height == 1080)
-            return ForwardRenderer.CreateDefault(ShaderPaths(), gpuPresentation: true, profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCacheDirectory);
-        return ForwardRenderer.CreateScaledDefaultPresentation(ShaderPaths(), width, height,
-            profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCacheDirectory);
+        return NewRenderer(true, width, height, profileInitialization, pipelineCacheDirectory);
     }
     public void DevelopmentSetRenderer(ForwardRenderer expected, ForwardRenderer next)
     {
@@ -328,6 +351,10 @@ public sealed class GameShell : IDisposable
 #if SKELETON_DEV
     public ForwardFrameInput DevelopmentFrame(GameShell shaderOwner, int width, int height)
         => BuildFrame(width, height, shaderOwner).ToForwardFrameInput();
+    internal GameAssetCollection DevelopmentAssets => Assets;
+    internal void AcceptDevelopmentAssets(GameAssetCollection accepted) => assetCollection = accepted;
+    internal ForwardFrameInput DevelopmentAssetFrame(GameAssetCollection candidate, int width, int height)
+        => BuildFrame(width, height, this, candidate).ToForwardFrameInput();
 #endif
     // One builder is kept across frames. Every frame Rules.Describe declares the whole scene again through
     // RenderSceneBuilder.Declare: identical meshes (byte-compared), materials and instances keep their validation,
@@ -349,10 +376,11 @@ public sealed class GameShell : IDisposable
         sceneBudget = budget; sceneComposition = shaderOwner.authorComposition; sceneRules = Rules; scenePhysics = Rules.Physics;
         return sceneBuilder;
     }
-    private RenderSceneFrame BuildFrame(int width, int height, GameShell shaderOwner)
+    private RenderSceneFrame BuildFrame(int width, int height, GameShell shaderOwner, GameAssetCollection? assetCandidate = null)
     {
         var builder = SceneBuilder(shaderOwner);
-        var draw = new SceneDraw(width, height, shaderOwner.RenderBudget, builder) { CaptureView = ReleaseCaptureView };
+        var draw = new SceneDraw(width, height, shaderOwner.RenderBudget, builder)
+        { CaptureView = ReleaseCaptureView, Assets = assetCandidate ?? shaderOwner.Assets };
 #if SKELETON_DEV
         draw.CaptureView = DevelopmentCaptureView;
 #endif
@@ -368,6 +396,12 @@ public sealed class GameShell : IDisposable
         var binding = new ForwardBinding("skeleton", renderIdentity, state, hash, renderIdentity, checked((int)Tick), 1, 1);
         bool authorOrder = shaderOwner.authorComposition?.RequiresAuthorInstanceOrder == true;
         var frame = BuildScene(builder, binding, authorOrder);
+        if (draw.Environment is not null || draw.EnvironmentBackground is not null)
+        {
+            if (!shaderOwner.UsesHdrForward) throw new RenderContractException("ENVIRONMENT_FORWARD_HDR_REQUIRED",
+                "Select hdr-forward in skeleton-render-profile.txt before starting the game.");
+            frame = frame.WithEnvironment(draw.Environment, draw.EnvironmentBackground);
+        }
 #if SKELETON_DEV
         DevelopmentLastScene = frame;
         developmentLastBuilder = builder;
@@ -396,7 +430,10 @@ public sealed class GameShell : IDisposable
         var builder = developmentLastBuilder!;
         if (builder.Revision != scene.AuthoringRevision)
             throw new RenderContractException("SKELETON_CANDIDATE_SCENE_CHANGED", "The scene builder changed after the accepted frame.");
-        return BuildScene(builder, scene.Binding, authorOrder);
+        var reordered = BuildScene(builder, scene.Binding, authorOrder);
+        var input = scene.ToForwardFrameInput();
+        return input.Scene.Environment is null && input.Scene.EnvironmentBackground is null ? reordered
+            : reordered.WithEnvironment(input.Scene.Environment, input.Scene.EnvironmentBackground);
     }
     public string DevelopmentCaptureView { get; set; } = "";
 #endif
@@ -412,13 +449,12 @@ public sealed class GameShell : IDisposable
         ForwardFrameValidation.Validate(frame);
         RenderBudgetPipelineDiagnostics.ValidateFrame(frame, RenderBudget);
         if (!gpu) return $"First frame {width}x{height} (CPU checks): PASS; GPU renderer checks not run";
-        bool pipeline = authorComposition is not null;
-        var owner = authorComposition is null ? ForwardRenderer.CreateDefault(ShaderPaths()) :
-            ForwardRenderer.CreatePipeline(authorComposition.Forward, new(512, 288, 512, 288), authorComposition.Pipeline);
+        bool pipeline = UsesHdrForward;
+        var owner = NewRenderer(false, 512, 288);
         try
         {
             var applied = ApplyAuthorFrame(owner, pipeline ? frame with { Overlay = null } : frame);
-            if (authorComposition is null) owner.Capture(applied);
+            if (!pipeline) owner.Capture(applied);
             else { owner.CapturePipeline(applied); ValidateAuthorFrame(owner); }
         }
         finally
@@ -434,7 +470,7 @@ public sealed class GameShell : IDisposable
     // owner keeps development captures comparable to the ordinary --capture path.
     public void CaptureDevelopmentPpm(string path)
     {
-        var owner = ForwardRenderer.CreateDefault(ShaderPaths());
+        var owner = NewRenderer(false, 256, 256);
         try { CapturePpmWith(owner, path); }
         finally
         {
@@ -448,7 +484,7 @@ public sealed class GameShell : IDisposable
         var extent = owner.QueryExtentLimits();
         var frame = ApplyAuthorFrame(owner, Frame(extent.RenderWidth, extent.RenderHeight));
         int width, height; byte[] rgba;
-        if (authorComposition is null)
+        if (!UsesHdrForward)
         {
             var captured = owner.Capture(frame); width = captured.Width; height = captured.Height; rgba = captured.ColorRgba;
             Console.WriteLine($"Capture {width}x{height}; gpuPassMs={captured.PassTimings.Sum(t => t.GpuMilliseconds ?? 0):F3}; peakBytes={captured.Resources.PeakAllocationBytes}; drawCalls={captured.DrawCalls}");

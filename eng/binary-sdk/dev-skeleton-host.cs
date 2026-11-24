@@ -63,6 +63,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     {
         hashes = new Dictionary<string, string>(StringComparer.Ordinal);
         var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        bool assetsAreContent = File.ReadAllText(Path.Combine(game, "Program.cs")).Contains("SKELETON_DEV_ASSETS_V1", StringComparison.Ordinal);
         var directories = new Stack<string>(); directories.Push(game);
         while (directories.TryPop(out string? directory))
         {
@@ -70,6 +71,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
             {
                 string relative = Path.GetRelativePath(game, path).Replace('\\', '/');
                 if (relative.Equals("work", StringComparison.OrdinalIgnoreCase) || relative.Equals("reference", StringComparison.OrdinalIgnoreCase)) continue;
+                if (assetsAreContent && relative.Equals("assets", StringComparison.OrdinalIgnoreCase)) continue;
                 if (relative.Split('/').Any(p => p is "bin" or "obj" or ".git" or ".build" or ".runs" or ".cache")) continue;
                 var attributes = File.GetAttributes(path);
                 if ((attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidOperationException("GAME_PRODUCT_SOURCE_LINK");

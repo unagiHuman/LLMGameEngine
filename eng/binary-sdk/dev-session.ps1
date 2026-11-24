@@ -43,6 +43,8 @@ if($Action -ceq 'serve') {
     $state=[ordered]@{pid=$PID;startTicks=$self.StartTime.ToUniversalTime().Ticks;state='starting';project=[IO.Path]::GetFullPath($Project);session=$session;reloadPolicy=$policy}
     $statePath=Join-Path $control 'state.json';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)
     $child=$null;$pending=$null;$watcher=$null;$watchSubscriptions=@();$watchPrefix='dev-session-'+[guid]::NewGuid().ToString('N');$lastChange=$null
+    $program=Join-Path $state.project 'Program.cs'
+    $watchAssets=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_ASSETS_V1')
     try {
         $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=(Get-Command pwsh -CommandType Application).Source;$start.UseShellExecute=$false;$start.CreateNoWindow=$true
         $start.RedirectStandardInput=$true;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
@@ -64,11 +66,15 @@ if($Action -ceq 'serve') {
             if($stderr.IsCompleted){$line=$stderr.GetAwaiter().GetResult();if($null -ne $line){[IO.File]::AppendAllText($log,'ERROR: '+$line+[Environment]::NewLine);$stderr=$child.StandardError.ReadLineAsync()}else{$stderr=[Threading.Tasks.Task]::Delay([int]::MaxValue)}}
             if($watcher){
                 foreach($event in @(Get-Event | Where-Object SourceIdentifier -Like ($watchPrefix+'-*'))){
-                    $path=[string]$event.SourceEventArgs.FullPath
-                    $relative=[IO.Path]::GetRelativePath($state.project,$path).Replace('\','/')
-                    if($relative -notmatch '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)' -and
-                        ([IO.Path]::GetExtension($relative) -in @('.cs','.csproj','.props','.targets','.json','.slang','.hlsl','.glsl') -or
-                         $relative -in @('AuthorShaders/MaterialModule.cs.txt','AuthorShaders/PostModule.cs.txt'))){$lastChange=[DateTime]::UtcNow}
+                    $paths=@($event.SourceEventArgs.FullPath)
+                    if($watchAssets -and $event.SourceEventArgs -is [IO.RenamedEventArgs]){$paths+=@($event.SourceEventArgs.OldFullPath)}
+                    foreach($path in $paths){
+                        $relative=[IO.Path]::GetRelativePath($state.project,$path).Replace('\','/')
+                        if($relative -notmatch '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)' -and
+                            ([IO.Path]::GetExtension($relative) -in @('.cs','.csproj','.props','.targets','.json','.slang','.hlsl','.glsl') -or
+                             $relative -in @('AuthorShaders/MaterialModule.cs.txt','AuthorShaders/PostModule.cs.txt') -or
+                             ($watchAssets -and ($relative -like 'assets/*' -or $relative -ieq 'skeleton-render-profile.txt')))){$lastChange=[DateTime]::UtcNow}
+                    }
                     Remove-Event -EventIdentifier $event.EventIdentifier
                 }
                 if($lastChange -and -not $pending -and $state.state -ceq 'ready' -and -not [IO.File]::Exists($requestPath) -and ([DateTime]::UtcNow-$lastChange).TotalMilliseconds -ge 750){

@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using Engine.Assets;
 using Engine.Gameplay;
 using Engine.Platform.Windows;
+using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 
 #if DEBUG
@@ -263,7 +265,7 @@ using var framePacer = capEnabled ? new WindowFramePacer(window.Handle, capRate)
 DevelopmentTiming(devControl, "window", developmentStage); developmentStage = Stopwatch.GetTimestamp();
 #endif
 using var game = GameShell.Create(args[0]); LoadAuthorShaders(game); game.ReleaseCaptureView = releaseCaptureView ?? ""; window.InspectState = game.Inspect;
-if (!useGpu1 && game.HasAuthorShaders) throw new InvalidOperationException("GAME_SHADER_AUTHOR_PACKAGE: author pipeline requires GPU1");
+if (!useGpu1 && game.UsesHdrForward) throw new InvalidOperationException("GAME_SHADER_AUTHOR_PACKAGE: HDR Forward requires GPU1");
 #if DEBUG
 DevelopmentTiming(devControl, "shell-create", developmentStage); developmentStage = Stopwatch.GetTimestamp();
 #endif
@@ -443,6 +445,65 @@ while (window.IsOpen)
                 switch (command)
                 {
 #if SKELETON_DEV
+                    // SKELETON_DEV_ASSETS_V1
+                    case "asset-update":
+                    {
+                        if (devPaused || devUpdatePending || developmentShaderPending || synchronous is null || renderer is null)
+                            throw new InvalidOperationException("GAME_DEV_ASSET_BUSY");
+                        var started = Stopwatch.StartNew();
+                        var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        using (var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(devControl, "assets-sha256.json"))))
+                            foreach (var item in document.RootElement.EnumerateObject()) hashes.Add(item.Name, item.Value.GetString()!);
+                        bool applied = false;
+                        string code = "GAME_DEV_ASSET_APPLIED", reason = code;
+                        string? file = null;
+                        long presentUtcTicks = 0;
+                        ForwardRenderer? candidate = null;
+                        long retiredCreated = 0, retiredDestroyed = 0;
+                        try
+                        {
+                            var assets = game.DevelopmentAssets.Prepare(hashes, game.RenderBudget);
+                            var assetFrame = game.DevelopmentAssetFrame(assets, window.Width, window.Height);
+                            candidate = game.DevelopmentResolutionRenderer(developmentRenderWidth, developmentRenderHeight,
+                                developmentTiming, Environment.GetEnvironmentVariable("SKELETON_DEV_PIPELINE_CACHE"));
+                            assetFrame = game.ApplyAuthorFrame(candidate, assetFrame);
+                            var retired = synchronous.ReplaceRenderer(candidate, assetFrame, developmentShaders is null ? null : developmentShaders.ValidateFrame);
+                            presentUtcTicks = DateTime.UtcNow.Ticks;
+                            game.DevelopmentSetRenderer(renderer, candidate);
+                            renderer = candidate;
+                            candidate = null;
+                            game.AcceptDevelopmentAssets(assets);
+                            applied = true;
+                            retired.Dispose();
+                            var released = retired.Resources();
+                            retiredCreated = released.Created;
+                            retiredDestroyed = released.Destroyed;
+                            if (released.Live != 0 || released.AllocationBytes != 0 || released.Created != released.Destroyed)
+                                throw new InvalidOperationException("GAME_DEV_ASSET_RENDERER_RETAINED");
+                        }
+                        catch (Exception error) when (!applied)
+                        {
+                            file = error is AssetImportException asset ? asset.Location : null;
+                            code = error switch
+                            {
+                                AssetImportException assetError => assetError.Code,
+                                RenderContractException renderError => renderError.Code,
+                                _ => "GAME_DEV_ASSET_REJECTED"
+                            };
+                            reason = error.Message;
+                        }
+                        finally { candidate?.Dispose(); }
+                        var assetsGpu = renderer.Resources();
+                        using var process = Process.GetCurrentProcess();
+                        answer = System.Text.Json.JsonSerializer.Serialize(new
+                        {
+                            applied, code, reason, file, retainedPrevious = !applied, presentUtcTicks,
+                            elapsedMs = started.Elapsed.TotalMilliseconds, gpuCreated = assetsGpu.Created, gpuDestroyed = assetsGpu.Destroyed,
+                            gpuLive = assetsGpu.Live, gpuBytes = assetsGpu.AllocationBytes, gpuPeakBytes = assetsGpu.PeakAllocationBytes,
+                            retiredCreated, retiredDestroyed, privateBytes = process.PrivateMemorySize64, workingSetBytes = process.WorkingSet64
+                        }, new System.Text.Json.JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() });
+                        break;
+                    }
                     case "update":
                         if (devPaused || devUpdatePending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
                         devUpdateClock = Stopwatch.StartNew();
@@ -623,7 +684,7 @@ while (window.IsOpen)
                         string captureViewPath = Path.Combine(devControl, "capture-view.txt");
                         game.DevelopmentCaptureView = File.Exists(captureViewPath) ? File.ReadAllText(captureViewPath) : "";
                         try {
-                        if (developmentShaders is not null)
+                        if (game.UsesHdrForward)
                         {
                             if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
                             synchronous.Present(game.ApplyAuthorFrame(renderer, game.Frame(window.Width, window.Height)), captureDiagnostic: true);
@@ -783,7 +844,7 @@ while (window.IsOpen)
         {
             if (!threaded.TrySubmit(scene, AuthorShaderComposition.SceneId)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
         }
-        else if (game.HasAuthorShaders)
+        else if (game.UsesHdrForward)
         {
             // Submit without waiting for the GPU: the next frame's Step and Describe overlap this frame's GPU work.
             // The next BeginPresent (or any renderer call) completes and shows it; a captured frame is completed here.

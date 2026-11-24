@@ -169,6 +169,19 @@ public sealed class RenderShaderBuilder
         return compiler;
     }
 
+    /// <summary>Declare GLSL environment inputs supplied by the frame of a named skeleton MaterialModule.
+    /// The same cooked program follows scene environment changes without being recompiled.</summary>
+    public ShaderGlslCompiler GlslMaterialWithSceneEnvironment(ShaderExpr<ShaderFloat> time)
+    {
+        if (Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
+        var compiler = GlslInputs.Material(Graph, time);
+        foreach (string name in AuthorShaderComposition.SceneEnvironmentCubes)
+            compiler.BindCubeDeferred(name["skeleton".Length..], () => Cube(name, AuthorShaderComposition.EmptySceneCube.Value));
+        foreach (string name in AuthorShaderComposition.SceneEnvironmentUniforms)
+            compiler.BindDeferred(name["skeleton".Length..], () => Uniform(name, 0f).Expression);
+        return compiler;
+    }
+
     public ShaderShadowMap2D Shadow(string name,RenderDirectionalShadow shadow)
     {
         ArgumentNullException.ThrowIfNull(shadow);

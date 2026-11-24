@@ -16,6 +16,8 @@ public sealed unsafe partial class ForwardRenderer
     private Pipeline _sceneBackgroundPipeline;
     private Pipeline _sceneEnvironmentMaskShadowPipeline;
     private static readonly Lazy<string> StandardSurfaceHash = new(() => MaterialShaderAuthoring.SurfaceFragment().IrSha256);
+    private static readonly Lazy<(string Fragment, string Vertex)> StandardLegacyPackage = new(() =>
+        (MaterialShaderAuthoring.Fragment().IrSha256, MaterialShaderAuthoring.Vertex().IrSha256));
     private static readonly Lazy<TextureCubeAsset> EmptyEnvironmentCube = new(() =>
         TextureCubeAsset.FromMips(1, [Enumerable.Range(0, 6).Select(_ => new float[] { 0, 0, 0, 1 })]));
 
@@ -48,7 +50,8 @@ public sealed unsafe partial class ForwardRenderer
     private bool HasStandardEnvironmentSurface(ForwardMaterial material)
     {
         if (DeclaredMaterialBinding(material) is not null) return false;
-        return _defaultMaterialPackage is null || _defaultMaterialPackage.Fragment.IrSha256 == StandardSurfaceHash.Value;
+        return _defaultMaterialPackage is null || _defaultMaterialPackage.Fragment.IrSha256 == StandardSurfaceHash.Value
+            || (_defaultMaterialPackage.Fragment.IrSha256, _defaultMaterialPackage.Vertex.IrSha256) == StandardLegacyPackage.Value;
     }
 
     private void PrepareSceneEnvironment(ForwardScene scene)

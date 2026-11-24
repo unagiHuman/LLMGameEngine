@@ -1,3 +1,5 @@
+2026-11-24：[game-skeleton の素材差し替え](plans/engine-dev-asset-reload-progress.md)。Windows 開発 session の asset tier と環境光・照明付き GLSL・標準 PBR の接続を追加。検証と公開は専用報告を参照。
+
 2026-11-24：[照明付き GLSL 材質と切り抜き影](plans/engine-threejs-lit-glsl-progress.md)。Windows HDR Forward の標準照明と GLSL の色・影の切り抜きを接続。検証と公開は専用報告を参照。
 
 2026-11-23：[GLSL ノイズ集の GPU 性能](plans/engine-glsl-notile-perf-progress.md)。SDK ノイズ関数の Vulkan ドライバー側インライン化を許可し、B-9 の textureNoTile の forward-pass を約 23 ms 短縮。検証と公開は専用報告を参照。

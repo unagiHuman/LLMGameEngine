@@ -529,6 +529,7 @@ public sealed class RenderSceneFrame
         => ReferenceEquals(overlay,input.Overlay)?this:Revalidated(input with{Overlay=overlay});
     // The renderer's author composition binds named Material Programs. Callers must not mutate this array.
     internal ForwardMaterial[] PrivateMaterials=>input.Scene.Materials;
+    internal ForwardEnvironment? PrivateEnvironment => input.Scene.Environment;
     internal RenderSceneFrame WithMaterials(ForwardMaterial[] materials)
         => Revalidated(input with{Scene=input.Scene with{Materials=materials}});
     // Same meshes and instances as this frame: the full frame validation runs again, reusing only the exact

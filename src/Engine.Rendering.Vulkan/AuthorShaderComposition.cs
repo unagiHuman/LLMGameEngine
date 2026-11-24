@@ -18,6 +18,25 @@ public sealed partial class AuthorShaderComposition
     public RenderPipelineShaderPaths Pipeline { get; }
     public string PostPassId { get; }
 
+    /// <summary>Create the skeleton's opt-in, standard HDR Forward renderer without an author shader module.</summary>
+    public static ForwardRenderer CreateStandardHdrForward(ForwardShaderPaths paths, RenderPipelineSettings settings,
+        bool enableFxaa, bool presentation, bool profileInitialization = false, string? pipelineCacheDirectory = null)
+    {
+        string shaders = Path.GetDirectoryName(paths.Vertex)!;
+        var target = new RenderTargetCompositionBuilder();
+        target.Forward("geometry", SceneId, "main");
+        RenderRequirement geometry = new("geometry", true, ["forward-v1"]);
+        RenderRequirement[] requirements = enableFxaa ? [geometry, new("anti-aliasing", true, ["fxaa-v1"])] : [geometry];
+        var profile = enableFxaa ? RenderTargetProfile.WindowsForwardFxaa : RenderTargetProfile.WindowsLight;
+        var plan = target.Compile(target.Colors.SceneColor, profile, SkeletonCapabilities(), requirements);
+        return ForwardRenderer.CreatePipeline(paths with { Fragment = Path.Combine(shaders, "hdr.frag.spv"), DefaultFxaaCompute = null },
+            settings, new(Path.Combine(shaders, "effects.comp.spv")) { ColorPipeline = plan }, gpuPresentation: presentation,
+            profileInitialization: profileInitialization, pipelineCacheDirectory: pipelineCacheDirectory);
+    }
+
+    private static RenderDeviceCapabilities SkeletonCapabilities()
+        => new("declared skeleton", "1.3", true, true, true, true, true, 8, 128u * 1024 * 1024, 1024, 256, "D32_SFLOAT", false);
+
     private AuthorShaderComposition(string validator, ForwardShaderPaths forward, RenderPipelineShaderPaths pipeline, string postPassId, bool usesTime, bool usesResolution, bool postPerNode)
         => (this.validator, Forward, Pipeline, PostPassId, this.usesTime, this.usesResolution, this.postPerNode) = (validator, forward, pipeline, postPassId, usesTime, usesResolution, postPerNode);
 
@@ -89,9 +108,7 @@ public sealed partial class AuthorShaderComposition
         RenderRequirement[] requirements = enableFxaa
             ? [geometry, new("anti-aliasing", true, ["fxaa-v1"])]
             : [geometry];
-        return target.Compile(output, profile,
-            new RenderDeviceCapabilities("declared skeleton", "1.3", true, true, true, true, true, 8, 128u * 1024 * 1024, 1024, 256, "D32_SFLOAT", false),
-            requirements);
+        return target.Compile(output, profile, SkeletonCapabilities(), requirements);
     }
 
     /// <summary>Attach the same owned target declarations in Live and in a cooked product.</summary>
