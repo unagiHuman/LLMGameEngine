@@ -183,6 +183,12 @@ public static class ShaderCompiler
                 map.Add(new(lines.Count, lines.Count, sample?.Id, sample?.Source ?? new("<sampled-resource>", Symbol: resource.Name)));
                 if(program.NodeData.ToArray().Any(n=>n.Operation==ShaderOperation.BufferExtent&&n.Name==resource.Name))
                     lines.Add($"float2 _engineBufferExtent_{resource.Name}({(resource.NumericTexture.IsExtended ? "float lod" : "")});");
+                var implicitImage = program.NodeData.ToArray().FirstOrDefault(node => node.Operation == ShaderOperation.SampleImageImplicit && node.Name == resource.Name);
+                if (implicitImage is not null)
+                {
+                    lines.Add($"float4 _engineSampleImage_{resource.Name}(float2 uv);");
+                    map.Add(new(lines.Count, lines.Count, implicitImage.Id, implicitImage.Source));
+                }
                 var implicitCube = program.NodeData.ToArray().FirstOrDefault(node => node.Operation == ShaderOperation.SampleCube
                     && node.Name == resource.Name && node.Values is [1f]);
                 if (implicitCube is not null)
@@ -548,6 +554,7 @@ public static class ShaderCompiler
             ShaderOperation.FragmentDerivativeY or ShaderOperation.GlslDerivativeY => $"ddy({A(0)})",
             ShaderOperation.GlslGradientLod when node.Arguments.Length == 0 => "0.0",
             ShaderOperation.TextureFootprintLod or ShaderOperation.GlslGradientLod => $"(0.5 * log2(max(1.0, max(dot({A(0)}, {A(0)}), dot({A(1)}, {A(1)})))))",
+            ShaderOperation.SampleImageImplicit => $"_engineSampleImage_{node.Name}({A(0)})",
             ShaderOperation.Sample2D => $"_engineSample_{node.Name}({A(0)}, {A(1)})",
             ShaderOperation.Sample2DWhen => $"_engineN{node.Arguments[3]}",
             ShaderOperation.SampleSurfaceIdentity => $"_engineSurfaceIdentity_{node.Name}({A(0)})",
@@ -628,6 +635,8 @@ internal static class ShaderValidation
         var previous = new List<ShaderNode>(); int parameters = 0;
         foreach (ShaderNode node in program.NodeData)
         {
+            if (node.Operation == ShaderOperation.SampleImageImplicit && (program.Stage != ShaderStage.Fragment || program.SurfaceOutputs is null))
+                throw ShaderErrors.Fail("SHADER_FRAGMENT_DERIVATIVE_STAGE", "Implicit image sampling requires a rasterized material fragment.", node);
             if (node.Operation == ShaderOperation.SampleCube && node.Values is [1f]
                 && (program.Stage != ShaderStage.Fragment || program.SurfaceOutputs is null))
                 throw ShaderErrors.Fail("SHADER_GLSL_CUBE_STAGE", "Implicit cube sampling requires a material fragment.", node);
@@ -743,7 +752,7 @@ internal static class ShaderValidation
         void Count(int count) => Require(node.Arguments.Length == count && node.Values.Length == 0, "SHADER_OPERATION_SHAPE");
         void Arithmetic(ShaderNode value) => Require(value.Semantic != ShaderSemantic.SrgbColor, "SHADER_COLOR_SPACE");
         void Merge(int left, int right) => Require(node.Semantic == ShaderGraphBuilder.Merge(A(left), A(right)), "SHADER_SEMANTIC_MISMATCH");
-        if (node.Operation is not (ShaderOperation.Input or ShaderOperation.Uniform or ShaderOperation.Native or ShaderOperation.Call or ShaderOperation.Sample2D or ShaderOperation.Sample2DWhen or ShaderOperation.SampleBufferTexel or ShaderOperation.BufferExtent or ShaderOperation.SampleSurfaceIdentity or ShaderOperation.DirectLighting or ShaderOperation.SampleCube or ShaderOperation.ShadowVisibility or ShaderOperation.DirectLightingShadowed or ShaderOperation.PreviousViewProjectedUv or ShaderOperation.PreviousViewProjectedDepth or ShaderOperation.PreviousViewProjectedValid or ShaderOperation.PreviousViewIncidentDirection or ShaderOperation.PreviousViewIncidentValid)) Require(node.Name is null, "SHADER_OPERATION_SHAPE");
+        if (node.Operation is not (ShaderOperation.Input or ShaderOperation.Uniform or ShaderOperation.Native or ShaderOperation.Call or ShaderOperation.Sample2D or ShaderOperation.SampleImageImplicit or ShaderOperation.Sample2DWhen or ShaderOperation.SampleBufferTexel or ShaderOperation.BufferExtent or ShaderOperation.SampleSurfaceIdentity or ShaderOperation.DirectLighting or ShaderOperation.SampleCube or ShaderOperation.ShadowVisibility or ShaderOperation.DirectLightingShadowed or ShaderOperation.PreviousViewProjectedUv or ShaderOperation.PreviousViewProjectedDepth or ShaderOperation.PreviousViewProjectedValid or ShaderOperation.PreviousViewIncidentDirection or ShaderOperation.PreviousViewIncidentValid)) Require(node.Name is null, "SHADER_OPERATION_SHAPE");
         switch (node.Operation)
         {
             case ShaderOperation.Call:
@@ -852,6 +861,12 @@ internal static class ShaderValidation
                     Require(A(1).Type == ShaderValueType.Float && A(1).Semantic == ShaderSemantic.None, "SHADER_BUFFER_TEXEL_LOD");
                 Require(texelResource.Kind=="storageBuffer"&&texelResource.Type==ShaderValueType.Float4&&texelResource.Semantic==ShaderSemantic.None&&node.Type==ShaderValueType.Float4&&node.Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_RESOURCE");
                 Require(A(0).Type==ShaderValueType.Float2&&A(0).Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_COORDINATE");break;
+            case ShaderOperation.SampleImageImplicit:
+                Count(1);
+                Require(node.Name is not null && resources is not null && resources.TryGetValue(node.Name, out var image)
+                    && image.Kind == "texture2D" && node.Type == image.Type && node.Semantic == image.Semantic, "SHADER_RESOURCE_TYPE");
+                Require(A(0).Type == ShaderValueType.Float2 && A(0).Semantic == ShaderSemantic.None);
+                break;
             case ShaderOperation.Sample2D:
             case ShaderOperation.Sample2DWhen:
                 Count(node.Operation==ShaderOperation.Sample2DWhen?4:2);

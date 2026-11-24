@@ -54,13 +54,14 @@ public sealed class Texture2DAsset
         }
         mips=levels.ToArray();LogicalBytes=mips.Sum(level=>level.Length);Opaque=true;
         foreach(var level in mips)for(int i=3;i<level.Length;i+=4)if(level[i]!=255)Opaque=false;
-        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);Span<byte> header=stackalloc byte[36];
-        int headerBytes=HasLegacySampler?24:36;
-        BinaryPrimitives.WriteInt32LittleEndian(header,HasLegacySampler?2:3);BinaryPrimitives.WriteInt32LittleEndian(header[4..],width);BinaryPrimitives.WriteInt32LittleEndian(header[8..],height);
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);Span<byte> header=stackalloc byte[40];
+        int headerBytes=HasLegacySampler?24:sampler.Anisotropy==1?36:40;
+        BinaryPrimitives.WriteInt32LittleEndian(header,HasLegacySampler?2:sampler.Anisotropy==1?3:4);BinaryPrimitives.WriteInt32LittleEndian(header[4..],width);BinaryPrimitives.WriteInt32LittleEndian(header[8..],height);
         BinaryPrimitives.WriteInt32LittleEndian(header[12..],(int)colorSpace);
         if(HasLegacySampler){BinaryPrimitives.WriteInt32LittleEndian(header[16..],(int)Filter);BinaryPrimitives.WriteInt32LittleEndian(header[20..],(int)Address);}
         else {BinaryPrimitives.WriteInt32LittleEndian(header[16..],(int)sampler.MinFilter);BinaryPrimitives.WriteInt32LittleEndian(header[20..],(int)sampler.MagFilter);
             BinaryPrimitives.WriteInt32LittleEndian(header[24..],(int)sampler.MipFilter);BinaryPrimitives.WriteInt32LittleEndian(header[28..],(int)sampler.WrapU);BinaryPrimitives.WriteInt32LittleEndian(header[32..],(int)sampler.WrapV);}
+        if (sampler.Anisotropy != 1) BinaryPrimitives.WriteInt32LittleEndian(header[36..],sampler.Anisotropy);
         hash.AppendData(header[..headerBytes]);foreach(var level in mips)hash.AppendData(level);ContentSha256=Convert.ToHexStringLower(hash.GetHashAndReset());
     }
     public byte[] CopyMip(int level){Level(level);return mips[level].ToArray();}
@@ -98,7 +99,13 @@ public static class ForwardTexturePayload
     public static ForwardMaterial Apply(ForwardMaterial material,ReadOnlySpan<byte> payload,int encodingVersion,string assetSha256)
     {
         if(encodingVersion==1){if(payload.Length!=4||payload[3]!=255)throw new RenderContractException("RELOAD_TEXTURE_UNSUPPORTED");return material with{BaseTexture=null,BaseColorSrgbRgba=payload.ToArray(),AssetSha256=assetSha256,ImportTextureSha256=assetSha256};}
-        if(encodingVersion is not(2 or 3)||payload.Length<4||encodingVersion==2&&!payload[..4].SequenceEqual("FTX2"u8)||encodingVersion==3&&!payload[..4].SequenceEqual("FTX3"u8))throw new RenderContractException("TEXTURE_PAYLOAD");
+        if (payload.Length < 4 || !(encodingVersion switch
+        {
+            2 => payload[..4].SequenceEqual("FTX2"u8),
+            3 => payload[..4].SequenceEqual("FTX3"u8),
+            4 => payload[..4].SequenceEqual("FTX4"u8),
+            _ => false
+        })) throw new RenderContractException("TEXTURE_PAYLOAD");
         var texture=Decode(payload);if(texture.ColorSpace!=TextureColorSpace.Srgb||!texture.Opaque)throw new RenderContractException("MATERIAL_TEXTURE_COLOR");
         return material with{BaseTexture=texture,BaseColorSrgbRgba=[255,255,255,255],AssetSha256=assetSha256,ImportTextureSha256=assetSha256};
     }
@@ -114,7 +121,8 @@ public static class ForwardTexturePayload
     }
     public static Texture2DAsset Decode(ReadOnlySpan<byte> bytes)
     {
-        if(bytes.Length>=4&&bytes[..4].SequenceEqual("FTX3"u8))return DecodeDescriptor(bytes);
+        if (bytes.Length >= 4 && bytes[..4].SequenceEqual("FTX4"u8)) return DecodeDescriptor(bytes, true);
+        if (bytes.Length >= 4 && bytes[..4].SequenceEqual("FTX3"u8)) return DecodeDescriptor(bytes, false);
         if(bytes.Length<28||bytes.Length>ForwardReloadPayload.MaximumPayloadBytes||!bytes[..4].SequenceEqual("FTX2"u8))throw new RenderContractException("TEXTURE_PAYLOAD");
         int width=BinaryPrimitives.ReadInt32LittleEndian(bytes[4..]),height=BinaryPrimitives.ReadInt32LittleEndian(bytes[8..]),flags=BinaryPrimitives.ReadInt32LittleEndian(bytes[20..]);
         if((flags&~257)!=0)throw new RenderContractException("TEXTURE_PAYLOAD");
@@ -122,17 +130,27 @@ public static class ForwardTexturePayload
     }
     private static byte[] EncodeDescriptor(Texture2DAsset texture)
     {
-        if(36L+texture.Width*texture.Height*4L>ForwardReloadPayload.MaximumPayloadBytes)throw new RenderContractException("RELOAD_SIZE");
-        var pixels=texture.Rgba;var bytes=new byte[36+pixels.Length];"FTX3"u8.CopyTo(bytes);
+        bool anisotropic = texture.Sampler.Anisotropy != 1;
+        int headerBytes = anisotropic ? 40 : 36;
+        if(headerBytes+texture.Width*texture.Height*4L>ForwardReloadPayload.MaximumPayloadBytes)throw new RenderContractException("RELOAD_SIZE");
+        var pixels=texture.Rgba;var bytes=new byte[headerBytes+pixels.Length];
+        (anisotropic ? "FTX4"u8 : "FTX3"u8).CopyTo(bytes);
         int[] values=[texture.Width,texture.Height,(int)texture.ColorSpace,(int)texture.Sampler.MinFilter,(int)texture.Sampler.MagFilter,
             (int)texture.Sampler.MipFilter,(int)texture.Sampler.WrapU,(int)texture.Sampler.WrapV];
         for(int i=0;i<values.Length;i++)BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4+i*4),values[i]);
-        pixels.CopyTo(bytes,36);return bytes;
+        if (anisotropic) BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(36), texture.Sampler.Anisotropy);
+        pixels.CopyTo(bytes,headerBytes);return bytes;
     }
-    private static Texture2DAsset DecodeDescriptor(ReadOnlySpan<byte> bytes)
+    private static Texture2DAsset DecodeDescriptor(ReadOnlySpan<byte> bytes, bool anisotropic)
     {
-        if(bytes.Length<40||bytes.Length>ForwardReloadPayload.MaximumPayloadBytes)throw new RenderContractException("TEXTURE_PAYLOAD");
+        int headerBytes = anisotropic ? 40 : 36;
+        if(bytes.Length<headerBytes+4||bytes.Length>ForwardReloadPayload.MaximumPayloadBytes)throw new RenderContractException("TEXTURE_PAYLOAD");
         int[] v=new int[8];for(int i=0;i<v.Length;i++)v[i]=BinaryPrimitives.ReadInt32LittleEndian(bytes[(4+i*4)..]);
-        return new(v[0],v[1],bytes[36..].ToArray(),(TextureColorSpace)v[2],new((TextureFilter)v[3],(TextureFilter)v[4],(TextureMipFilter)v[5],(TextureWrap)v[6],(TextureWrap)v[7]));
+        var sampler = new TextureSampler((TextureFilter)v[3], (TextureFilter)v[4], (TextureMipFilter)v[5], (TextureWrap)v[6], (TextureWrap)v[7])
+        {
+            Anisotropy = anisotropic ? BinaryPrimitives.ReadInt32LittleEndian(bytes[36..]) : 1
+        };
+        if (anisotropic && sampler.Anisotropy == 1) throw new RenderContractException("TEXTURE_PAYLOAD");
+        return new(v[0],v[1],bytes[headerBytes..].ToArray(),(TextureColorSpace)v[2],sampler);
     }
 }

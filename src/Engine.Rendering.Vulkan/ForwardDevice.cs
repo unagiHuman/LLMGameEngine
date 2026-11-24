@@ -95,7 +95,8 @@ public sealed unsafe partial class ForwardRenderer
         };
         _vk.GetPhysicalDeviceFeatures(_physical,out var selectedFeatures);
         _independentBlendEnabled=selectedFeatures.IndependentBlend;
-        var enabledFeatures=new PhysicalDeviceFeatures{IndependentBlend=_independentBlendEnabled};
+        bool textureAnisotropy = OperatingSystem.IsWindows() && selectedFeatures.SamplerAnisotropy;
+        var enabledFeatures=new PhysicalDeviceFeatures{IndependentBlend=_independentBlendEnabled,SamplerAnisotropy=textureAnisotropy};
         var deviceCreate = new DeviceCreateInfo
         {
             SType = StructureType.DeviceCreateInfo, QueueCreateInfoCount = 1, PQueueCreateInfos = &queueCreate, PEnabledFeatures=&enabledFeatures
@@ -174,7 +175,8 @@ public sealed unsafe partial class ForwardRenderer
             selectedProperties.Limits.MaxComputeWorkGroupInvocations, selectedProperties.Limits.MaxPushConstantsSize,
             selectedDepth == Format.D32Sfloat ? "D32_SFLOAT" : "D16_UNORM", externalSharing,
             isHardware: selectedProperties.DeviceType != PhysicalDeviceType.Cpu, origin: "device-query", target: RenderTargetCatalog.CurrentHostTarget,
-            features:_independentBlendEnabled&&_hdrBlendSupported?transparentTemporalSupported?["forward-additive-hdr-v1","forward-premultiplied-hdr-v1",MaterialShaderAuthoring.TransparentTemporalCapability]:["forward-additive-hdr-v1","forward-premultiplied-hdr-v1"]:[],surfaceDataSupported:surfaceSupported,motionSamplingSupported:motionSupported,cubeSamplingSupported:cubeSupported).WithDeviceFacts(_deviceLimits,QueryDeviceMemory());
+            features:_independentBlendEnabled&&_hdrBlendSupported?transparentTemporalSupported?["forward-additive-hdr-v1","forward-premultiplied-hdr-v1",MaterialShaderAuthoring.TransparentTemporalCapability]:["forward-additive-hdr-v1","forward-premultiplied-hdr-v1"]:[],surfaceDataSupported:surfaceSupported,motionSamplingSupported:motionSupported,cubeSamplingSupported:cubeSupported).WithDeviceFacts(_deviceLimits,QueryDeviceMemory())
+            .WithTextureAnisotropy(textureAnisotropy ? selectedProperties.Limits.MaxSamplerAnisotropy : 1);
     }
 
 }

@@ -22,7 +22,7 @@ internal static class ShaderJson
     private static string WriteEncoding(ShaderProgram program) => program.ColorOutputEncoding==ColorOutputEncoding.SceneLinear?WriteCore(program):Json(writer=>{writer.WriteStartObject();writer.WriteNumber("schemaVersion",37);writer.WriteString("colorOutputEncoding","DisplaySrgb");writer.WritePropertyName("program");writer.WriteRawValue(WriteCore(program));writer.WriteEndObject();});
     internal static string Write(ShaderProgram program)
     {
-        if (!program.UsesNumericTextures && !program.UsesFragmentDerivatives && !program.UsesGlslFragmentDerivatives) return WriteProgram(program);
+        if (!program.UsesNumericTextures && !program.UsesFragmentDerivatives && !program.UsesGlslFragmentDerivatives && !program.UsesImplicitImageSampling) return WriteProgram(program);
         return Json(writer =>
         {
             writer.WriteStartObject();
@@ -269,7 +269,7 @@ internal static class ShaderJson
             if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
             int schema=root.GetProperty("schemaVersion").GetInt32();
-            if (schema is 49 or 50 or 51)
+            if (schema is 49 or 50 or 51 or 52)
             {
                 if (!allowNumericEnvelope)
                     throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Numerical textures require the outer shader schema.");
@@ -584,6 +584,8 @@ internal static class ShaderJson
                 throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Fragment derivatives require shader schema 50.");
             if (result.UsesGlslFragmentDerivatives && numericSamplers is null)
                 throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Explicit GLSL derivatives require shader schema 51.");
+            if (result.UsesImplicitImageSampling && numericSamplers is null)
+                throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Implicit image samples require shader schema 52.");
             ShaderValidation.Program(result,vertexFieldEnvelope);
             if((schema==36)!=result.UsesTranscendentalExpressions)throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Typed transcendental operations require schema36.");
             if(schema!=36&&(schema==33)!=RenderViewShader.RequiresDepthBounds(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Depth bounds require schema33.");

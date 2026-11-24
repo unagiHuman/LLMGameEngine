@@ -82,6 +82,9 @@ public sealed class ColorSampleBinding
     { Kind=kind; Producer=producer; Asset=asset; SourcePath=path; Filter=filter; Address=address;HistoryHandle=history; }
     public static ColorSampleBinding Texture(Texture2DAsset asset)
     { ArgumentNullException.ThrowIfNull(asset); return new("texture2D",null,asset,null,asset.Filter,asset.Address); }
+    internal static ColorSampleBinding MaterialImage(Texture2DAsset asset)
+        => new("texture2D", null, asset, null, asset.Sampler.MinFilter,
+            asset.Sampler.WrapU == TextureWrap.Repeat ? TextureAddress.Repeat : TextureAddress.Clamp);
     public static ColorSampleBinding Cube(TextureCubeAsset asset)
     {ArgumentNullException.ThrowIfNull(asset);return new("textureCube",null,null,null,TextureFilter.Linear,TextureAddress.Clamp){CubeAsset=asset};}
     public static ColorSampleBinding CubeFile(string path)

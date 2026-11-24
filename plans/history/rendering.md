@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-24：[G3 の画像テクスチャ](../engine-threejs-pbr-maps-progress.md#区切り1画像テクスチャの-lod-と異方性)。Windows Forward で RGBA8 の暗黙LODと異方性を接続。回帰画像と SDK 公開は専用報告を参照。
+
 2026-11-24：[照明付き GLSL 材質と切り抜き影](../engine-threejs-lit-glsl-progress.md)。標準 Forward 照明へ材質値を接続し、色と影で GLSL の `discard` を共有。画像、確認結果、SDK 公開は専用報告を参照。
 
 2026-11-23：[GLSL ノイズ集と材質の明示微分](../engine-glsl-noise-library-progress.md)。shader IR 51 と固定 include、ノイズとテクスチャ反復の作例を追加。測定と公開は専用報告を参照。

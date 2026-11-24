@@ -83,7 +83,7 @@ Unityのプロフェッショナル
 
 ## 現在地
 
-- Three.js の知識からの探索：G0 で既存 API の検索行・SDK 作例と「無し」の行を追加。公開 API の不足、実機確認、統合・公開は専用報告参照。[進捗](plans/engine-threejs-discoverability-progress.md)。
+- Three.js：G0 の検索・SDK 作例に加え、G3 区切り1で画像の暗黙LODと異方性を実装。[G3 進捗](plans/engine-threejs-pbr-maps-progress.md)／[G0 進捗](plans/engine-threejs-discoverability-progress.md)。
 
 - GLSL レンダリング資源の段 c は、両ランタイムで公式 GPU 回帰と段 2a・2b・2c のプローブ、3 作例の画像を確認。[進捗](plans/engine-glsl-render-target-c-progress.md)と共通 root の作業報告を参照。
 - GLSL入口：型付きGraph変換、GPU数値・5例の1080p画像、標準Post入力、候補SDKの同一PID更新・NativeAOT配布と指定検査を確認。統合・公開は進行中。[進捗](plans/engine-glsl-entry-progress.md)。

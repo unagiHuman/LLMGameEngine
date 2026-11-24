@@ -691,7 +691,7 @@
       "category": "Texture and geometry",
       "name": "TextureLoader (PNG / JPG / JPEG)",
       "engine": "ImageAssetCooker / ImageAsset.ToTexture",
-      "difference": "Windows の既定 decoder は PNG/JPEG を RGBA8（1–1024 px/辺）に展開。色は sRGB、数値データは Data。Repeat と mip は明示できる。手書き GLSL の RGBA8 texture() は LOD 0。暗黙 LOD の計画 G3。",
+      "difference": "Windows の既定 decoder は PNG/JPEG を RGBA8（1–1024 px/辺）に展開。色は sRGB、数値データは Data。Repeat と mip は明示できる。mip 付き画像の GLSL texture() / texture2D() は Windows Forward 材質で暗黙 LOD。",
       "example": "using Engine.Assets;\nusing Engine.Rendering;\nvar image = new ImageAsset(1, 1, [255, 0, 0, 255], new string('0', 64));\nvar texture = image.ToTexture(TextureColorSpace.Srgb, TextureFilter.Linear, TextureAddress.Repeat, generateMips: true);",
       "refs": [
         "T:Engine.Assets.ImageAssetCooker",
@@ -1445,6 +1445,44 @@
         "WebGL3DRenderTarget"
       ],
       "examplePath": "examples/threejs-discoverability/README.md#particles"
+    },
+    {
+      "category": "Texture and geometry",
+      "name": "Texture mip selection / minFilter",
+      "engine": "ShaderGraphBuilder.SampleImage / TextureSampler",
+      "difference": "RGBA8 の暗黙 LOD は Windows Forward 材質フラグメントで選択。TextureMipFilter.None は LOD 0。明示の textureLod と Sample は引き続き指定した段を読む。",
+      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar image = graph.Texture2D(\"image\");\nvar uv = graph.Constant(System.Numerics.Vector2.Zero);\nvar sampled = graph.SampleImage(image, uv);",
+      "refs": [
+        "T:Engine.Rendering.ShaderGraphBuilder",
+        "T:Engine.Rendering.TextureSampler"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/image-texture-lod/README.md",
+      "searchTerms": [
+        "minFilter",
+        "generateMipmaps",
+        "LinearMipmapLinearFilter",
+        "texture2D",
+        "implicit LOD"
+      ]
+    },
+    {
+      "category": "Texture and geometry",
+      "name": "Texture.anisotropy / getMaxAnisotropy",
+      "engine": "TextureSampler.Anisotropy / RenderDeviceCapabilities.MaxTextureAnisotropy",
+      "difference": "Windows Forward の画像サンプラーで 1〜16、既定 1。選択デバイスの上限を超える値は診断で拒否する。",
+      "example": "using Engine.Rendering;\nvar sampler = new TextureSampler(TextureFilter.Linear, TextureFilter.Linear, TextureMipFilter.Linear) { Anisotropy = 16 };",
+      "refs": [
+        "P:Engine.Rendering.TextureSampler.Anisotropy",
+        "P:Engine.Rendering.Vulkan.RenderDeviceCapabilities.MaxTextureAnisotropy"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/image-texture-lod/README.md",
+      "searchTerms": [
+        "texture.anisotropy",
+        "anisotropy",
+        "renderer.capabilities.getMaxAnisotropy"
+      ]
     }
   ]
 }

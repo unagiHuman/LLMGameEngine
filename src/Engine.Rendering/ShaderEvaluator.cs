@@ -158,7 +158,7 @@ public static class ShaderEvaluator
                 ShaderOperation.GlslGradientLod
                     => throw ShaderErrors.Fail("SHADER_REFERENCE_TEXTURE_GRAD", "Gradient LOD requires the resolved numerical texture extent. Use GPU capture.", node),
                 ShaderOperation.GlslDerivativeX or ShaderOperation.GlslDerivativeY
-                    or ShaderOperation.FragmentDerivativeX or ShaderOperation.FragmentDerivativeY or ShaderOperation.TextureFootprintLod
+                    or ShaderOperation.FragmentDerivativeX or ShaderOperation.FragmentDerivativeY or ShaderOperation.TextureFootprintLod or ShaderOperation.SampleImageImplicit
                     => throw ShaderErrors.Fail("SHADER_REFERENCE_FRAGMENT_DERIVATIVE", "Screen derivatives require neighbouring fragment invocations. Use GPU capture.", node),
                 ShaderOperation.Cos => Map(A(0), node.Type, MathF.Cos),
                 ShaderOperation.Sqrt => Map(A(0), node.Type, MathF.Sqrt),
