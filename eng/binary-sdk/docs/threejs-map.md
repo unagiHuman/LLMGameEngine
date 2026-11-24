@@ -62,8 +62,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `dFdx / dFdy / fwidth / textureGrad` | `ShaderGlslCompiler.CompileMaterial` | Windows の opaque と半透明の材質フラグメントで使う。textureGrad の RGBA8 は LOD 0。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-43) |
 | `#include <common>` | `ShaderGlslCompiler.CompileMaterial` | 組み込みの固定パスは #include "llmge/noise-v1.glsl"。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-44) |
 | **Import and animation** | | | |
-| `GLTFLoader` | `GltfSceneImporter.ImportFile / GltfSceneAsset / GltfRenderBinding.Register` | glTF 2.0 / GLB2。既定 Forward は OPAQUE の基本色（UV0 の基本色テクスチャ可）と金属度・粗さの scalar。normal・MR・AO・emissive の map、発光係数、MASK・BLEND、両面、材質拡張を拒否。静的 Register の materialFactory で公開材質を明示し、その描画契約の範囲で入力を消費する。骨格付きは GltfAnimatedInstance。材質拡張の計画 G3。 | [C#](#example-45) |
-| `AnimationMixer / SkinnedMesh` | `GltfAnimationMixer / GltfAnimatedInstance.Register / CpuSkinning` | CPU skinning は 1 skin 32 joint、頂点あたり最大 4 influence。Mixer は 2 clip の crossfade。scene-animation-mixer、scene-skeletal、scene-animation-state を配布。AnimatedInstance の材質は既定 Forward に限定。 | [C#](#example-46) |
+| `GLTFLoader` | `GltfSceneImporter.ImportFile / GltfSceneAsset / GltfRenderBinding.Register` | glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さに対応。両面は G6。clearcoat・transmission、未対応の必須拡張、UV1 以降は診断。材質ファクトリーで公開材質を明示できる。 | [C#](#example-45) |
+| `AnimationMixer / SkinnedMesh` | `GltfAnimationMixer / GltfAnimatedInstance.Register / SetMaterial / CpuSkinning` | CPU skinning は 1 skin 32 joint、頂点あたり最大 4 influence。Mixer は 2 clip の crossfade。既定で標準 glTF PBR を描き、登録時の materialFactory または SetMaterial で各骨格付きインスタンスの材質を変更できる。 | [C#](#example-46) |
 | **Texture and geometry** | | | |
 | `TextureLoader (PNG / JPG / JPEG)` | `ImageAssetCooker / ImageAsset.ToTexture` | Windows の既定 decoder は PNG/JPEG を RGBA8（1–1024 px/辺）に展開。色は sRGB、数値データは Data。Repeat と mip は明示できる。mip 付き画像の GLSL texture() / texture2D() は Windows Forward 材質で暗黙 LOD。 | [C#](#example-47) |
 | `LOD` | `RenderSceneLodGroup / RenderSceneLodCrossfadeState.Apply` | 距離閾値と任意の hysteresis を指定。Forward は RenderSceneLod.Apply 等で離散切替。作者のマイクロ秒時計による 2 mesh の ordered coverage crossfade は opaque Deferred 専用。deformation motion、生成 Geometry、Deferred の透明レイヤーとの併用は不可。 | [C#](#example-48) |
@@ -651,7 +651,7 @@ g.BuildSurface("mappedNoise", GlslOutputs.Material(g, rgba));
 
 `GLTFLoader`
 
-[ゲーム側の作例](../examples/threejs-discoverability/README.md#gltf)
+[ゲーム側の作例](../examples/gltf-pbr-maps/README.md)
 
 ```csharp
 using Engine.Assets;
@@ -665,7 +665,7 @@ var options = new GltfImportOptions();
 
 `AnimationMixer / SkinnedMesh`
 
-[ゲーム側の作例](../examples/threejs-discoverability/README.md#animation)
+[ゲーム側の作例](../examples/gltf-pbr-maps/README.md)
 
 ```csharp
 using Engine.Assets;

@@ -77,8 +77,15 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
         var asset = root.GetProperty("asset");
         if (Text(asset, "version") != "2.0" || asset.TryGetProperty("minVersion", out var min) && min.GetString() != "2.0")
             Fail("GLTF_VERSION", "asset");
-        if (root.TryGetProperty("extensionsRequired", out var required) && required.GetArrayLength() != 0)
-            Fail("GLTF_EXTENSION_REQUIRED", "extensionsRequired", required.GetRawText());
+        if (root.TryGetProperty("extensionsRequired", out var required))
+        {
+            foreach (var extension in required.EnumerateArray())
+            {
+                string? name = extension.GetString();
+                if (name is not (TextureTransformExtension or EmissiveStrengthExtension))
+                    Fail("GLTF_EXTENSION_REQUIRED", "extensionsRequired", $"Unsupported required extension '{name}'. Supported: {TextureTransformExtension}, {EmissiveStrengthExtension}.");
+            }
+        }
         includeAnimation = options.IncludeSkinsAndAnimations;
         if (!includeAnimation && (Array(root, "skins", 256).Length != 0 || Array(root, "animations", 256).Length != 0))
             Fail("GLTF_ANIMATION_UNSUPPORTED", "$", "Rig/clip import is the G5 stage; animated content cannot silently become static.");

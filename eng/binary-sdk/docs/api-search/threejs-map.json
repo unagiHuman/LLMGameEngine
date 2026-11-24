@@ -654,7 +654,7 @@
       "category": "Import and animation",
       "name": "GLTFLoader",
       "engine": "GltfSceneImporter.ImportFile / GltfSceneAsset / GltfRenderBinding.Register",
-      "difference": "glTF 2.0 / GLB2。既定 Forward は OPAQUE の基本色（UV0 の基本色テクスチャ可）と金属度・粗さの scalar。normal・MR・AO・emissive の map、発光係数、MASK・BLEND、両面、材質拡張を拒否。静的 Register の materialFactory で公開材質を明示し、その描画契約の範囲で入力を消費する。骨格付きは GltfAnimatedInstance。材質拡張の計画 G3。",
+      "difference": "glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さに対応。両面は G6。clearcoat・transmission、未対応の必須拡張、UV1 以降は診断。材質ファクトリーで公開材質を明示できる。",
       "example": "using Engine.Assets;\n// GltfSceneAsset asset = GltfSceneImporter.ImportFile(\"static.glb\");\n// using var binding = GltfRenderBinding.Register(asset, scene, \"model\");\n// using var model = binding.Instantiate(\"model-instance\");\nvar options = new GltfImportOptions();",
       "refs": [
         "T:Engine.Assets.GltfSceneImporter",
@@ -662,17 +662,22 @@
         "T:Engine.Assets.GltfRenderBinding"
       ],
       "noEquivalent": false,
-      "examplePath": "examples/threejs-discoverability/README.md#gltf",
+      "examplePath": "examples/gltf-pbr-maps/README.md",
       "searchTerms": [
         "glTF",
-        "GLB"
+        "GLB",
+        "GltfRenderBinding",
+        "KHR_texture_transform",
+        "KHR_materials_emissive_strength",
+        "emissiveStrength",
+        "alphaMode"
       ]
     },
     {
       "category": "Import and animation",
       "name": "AnimationMixer / SkinnedMesh",
-      "engine": "GltfAnimationMixer / GltfAnimatedInstance.Register / CpuSkinning",
-      "difference": "CPU skinning は 1 skin 32 joint、頂点あたり最大 4 influence。Mixer は 2 clip の crossfade。scene-animation-mixer、scene-skeletal、scene-animation-state を配布。AnimatedInstance の材質は既定 Forward に限定。",
+      "engine": "GltfAnimationMixer / GltfAnimatedInstance.Register / SetMaterial / CpuSkinning",
+      "difference": "CPU skinning は 1 skin 32 joint、頂点あたり最大 4 influence。Mixer は 2 clip の crossfade。既定で標準 glTF PBR を描き、登録時の materialFactory または SetMaterial で各骨格付きインスタンスの材質を変更できる。",
       "example": "using Engine.Assets;\nusing Engine.Gameplay.Scene;\nvar options = new GltfImportOptions(IncludeSkinsAndAnimations: true);\n// Import with options; register GltfAnimatedInstance; Crossfade, Advance and Apply.",
       "refs": [
         "T:Engine.Gameplay.Scene.GltfAnimationMixer",
@@ -680,11 +685,13 @@
         "T:Engine.Rendering.CpuSkinning"
       ],
       "noEquivalent": false,
-      "examplePath": "examples/threejs-discoverability/README.md#animation",
+      "examplePath": "examples/gltf-pbr-maps/README.md",
       "searchTerms": [
         "AnimationAction",
         "Skeleton",
-        "crossFadeTo"
+        "crossFadeTo",
+        "GltfAnimatedInstance",
+        "SetMaterial"
       ]
     },
     {

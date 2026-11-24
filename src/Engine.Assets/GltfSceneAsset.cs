@@ -6,29 +6,41 @@ using Engine.Rendering;
 
 namespace Engine.Assets;
 
-public sealed record GltfTextureInfo(int TextureIndex, int TexCoord = 0, float Scale = 1);
+public sealed record GltfTextureInfo(int TextureIndex, int TexCoord = 0, float Scale = 1)
+{
+    /// <summary>Optional KHR_texture_transform on the selected texture coordinates.</summary>
+    public TextureUvTransform? Transform { get; init; }
+}
 public sealed record GltfTextureAsset(ImageAsset Image, int MagFilter = 9729, int MinFilter = 9987, int WrapS = 10497, int WrapT = 10497);
 
 /// <summary>Core glTF metallic/roughness inputs are retained even when a selected render adapter cannot draw them.</summary>
 public sealed record GltfMaterialAsset(string Name, Vector4 BaseColor, float Metallic, float Roughness,
     GltfTextureInfo? BaseColorTexture, GltfTextureInfo? MetallicRoughnessTexture, GltfTextureInfo? NormalTexture,
     GltfTextureInfo? OcclusionTexture, GltfTextureInfo? EmissiveTexture, Vector3 Emissive,
-    string AlphaMode, float AlphaCutoff, bool DoubleSided, string ExtensionsJson = "{}");
+    string AlphaMode, float AlphaCutoff, bool DoubleSided, string ExtensionsJson = "{}")
+{
+    /// <summary>Linear emission multiplier from KHR_materials_emissive_strength, defaulting to one.</summary>
+    public float EmissiveStrength { get; init; } = 1;
+}
 
 public sealed class GltfPrimitiveAsset
 {
     private readonly ForwardMesh mesh;
     public int MaterialIndex { get; }
     public ForwardMesh Mesh => mesh with { Vertices = mesh.Vertices.ToArray(), Indices = mesh.Indices.ToArray() };
-    public ReadOnlyCollection<Vector4> Tangents => Array.AsReadOnly(mesh.Tangents ?? []);
+    private readonly ReadOnlyCollection<Vector4>? tangentsWithoutNormals;
+    /// <summary>Imported tangent data. Mesh.Tangents omits it when the original normals are absent.</summary>
+    public ReadOnlyCollection<Vector4> Tangents => tangentsWithoutNormals ?? Array.AsReadOnly(mesh.Tangents ?? []);
     public ReadOnlyCollection<Vector4> Colors { get; }
     private readonly SkinVertex[] skinVertices;
     public SkinVertex[] SkinVertices => skinVertices.Select(v => v with { Joints = v.Joints.ToArray(), Weights = v.Weights.ToArray() }).ToArray();
     internal ReadOnlySpan<SkinVertex> SkinData => skinVertices;
-    internal GltfPrimitiveAsset(ForwardMesh mesh, int materialIndex, Vector4[] colors, SkinVertex[]? skin = null)
+    internal GltfPrimitiveAsset(ForwardMesh mesh, int materialIndex, Vector4[] colors, SkinVertex[]? skin,
+        Vector4[]? tangentsWithoutNormals)
     {
         this.mesh = mesh with { Vertices = mesh.Vertices.ToArray(), Indices = mesh.Indices.ToArray() }; MaterialIndex = materialIndex;
         Colors = Array.AsReadOnly(colors.ToArray());
+        this.tangentsWithoutNormals = tangentsWithoutNormals is null ? null : Array.AsReadOnly(tangentsWithoutNormals.ToArray());
         skinVertices = (skin ?? []).Select(v => v with { Joints = v.Joints.ToArray(), Weights = v.Weights.ToArray() }).ToArray();
     }
 }

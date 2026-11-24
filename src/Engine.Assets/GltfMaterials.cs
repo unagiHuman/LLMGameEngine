@@ -1,10 +1,14 @@
 using System.Numerics;
+using System.Text.Json;
 using Engine.Rendering;
 
 namespace Engine.Assets;
 
 internal sealed partial class GltfReader
 {
+    internal const string TextureTransformExtension = "KHR_texture_transform";
+    internal const string EmissiveStrengthExtension = "KHR_materials_emissive_strength";
+
     private GltfTextureAsset[] ReadTextures()
     {
         var images = Array(root, "images", 128); var decoded = new ImageAsset[images.Length];
@@ -61,7 +65,9 @@ internal sealed partial class GltfReader
                 AlphaMode = Text(m, "alphaMode", "OPAQUE"), AlphaCutoff = Number(m, "alphaCutoff", .5f),
                 DoubleSided = m.TryGetProperty("doubleSided", out var sided) && sided.GetBoolean(),
                 ExtensionsJson = m.TryGetProperty("extensions", out var extensions) && extensions.EnumerateObject().Any() ? extensions.GetRawText() : "{}" };
-            if (value.Metallic is < 0 or > 1 || value.Roughness is < 0 or > 1 || value.AlphaCutoff < 0
+            if (extensions.ValueKind == JsonValueKind.Object && extensions.TryGetProperty(EmissiveStrengthExtension, out var strength))
+                value = value with { EmissiveStrength = Number(strength, "emissiveStrength", 1) };
+            if (value.EmissiveStrength < 0 || value.Metallic is < 0 or > 1 || value.Roughness is < 0 or > 1 || value.AlphaCutoff < 0
                 || value.AlphaMode is not ("OPAQUE" or "MASK" or "BLEND") || colorOut(value.BaseColor)
                 || emissive.Any(v => v < 0 || v > 1) || value.OcclusionTexture?.Scale is < 0 or > 1) Fail("GLTF_MATERIAL_RANGE", $"materials[{i}]");
             result[i] = value;
@@ -69,13 +75,28 @@ internal sealed partial class GltfReader
         return result;
         static bool colorOut(Vector4 c) => c.X is < 0 or > 1 || c.Y is < 0 or > 1 || c.Z is < 0 or > 1 || c.W is < 0 or > 1;
     }
-    private GltfTextureInfo? TextureInfo(System.Text.Json.JsonElement material, string property, string? multiplier = null)
+    private GltfTextureInfo? TextureInfo(JsonElement material, string property, string? multiplier = null)
     {
         if (!material.TryGetProperty(property, out var value)) return null;
-        if (value.TryGetProperty("extensions", out var extensions) && extensions.EnumerateObject().Any()) Fail("GLTF_TEXTURE_EXTENSION", property);
-        int index = Integer(value, "index", 0, textures.Length - 1), coord = OptionalInt(value, "texCoord", 0);
+        int index = Integer(value, "index", 0, textures.Length - 1);
+        int coord = OptionalInt(value, "texCoord", 0);
         if (coord < 0) Fail("GLTF_TEXCOORD", property);
-        return new(index, coord, multiplier is null ? 1 : Number(value, multiplier, 1));
+        TextureUvTransform? transform = null;
+        if (value.TryGetProperty("extensions", out var extensions))
+        {
+            foreach (var extension in extensions.EnumerateObject())
+            {
+                if (!extension.NameEquals(TextureTransformExtension))
+                    Fail("GLTF_TEXTURE_EXTENSION", property, $"Unsupported texture extension '{extension.Name}'.");
+                var uv = extension.Value;
+                coord = OptionalInt(uv, "texCoord", coord);
+                if (coord < 0) Fail("GLTF_TEXCOORD", property + ".extensions." + TextureTransformExtension);
+                float[] offset = Vector(uv, "offset", 2, [0, 0]);
+                float[] repeat = Vector(uv, "scale", 2, [1, 1]);
+                transform = new(new(offset[0], offset[1]), new(repeat[0], repeat[1]), Number(uv, "rotation", 0), coord);
+            }
+        }
+        return new(index, coord, multiplier is null ? 1 : Number(value, multiplier, 1)) { Transform = transform };
     }
     private static GltfMaterialAsset DefaultMaterial(string name) => new(name, Vector4.One, 1, 1, null, null, null, null, null,
         Vector3.Zero, "OPAQUE", .5f, false);
