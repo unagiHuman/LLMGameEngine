@@ -59,7 +59,7 @@
       "category": "Material",
       "name": "MeshStandardMaterial.normalMap",
       "engine": "ForwardPbrMaps.Normal / NormalScale",
-      "difference": "Windows Forward。線形画像の XYZ と強さを使う。接線を渡さない mesh では UV0 と位置の画面微分を使う。",
+      "difference": "Windows Forward。線形の接線空間 XYZ に XY の強さを掛ける。上左原点の UV から接線枠を作ると +Y は V の減る向き。glTF の scale を両軸へ渡す。接線なしで r187 GLTFLoader が反転した normalScale.y を移植する場合は符号を戻す。",
       "example": "using Engine.Rendering;\nvar image = new Texture2DAsset(1,1,[128,128,255,255],TextureColorSpace.Data);\nvar maps = new ForwardPbrMaps { Normal = new(image), NormalScale = new(.6f,1) };",
       "refs": [
         "T:Engine.Rendering.ForwardPbrMaps"
@@ -1531,10 +1531,10 @@
     },
     {
       "category": "Material",
-      "name": "Texture.offset / repeat / rotation",
+      "name": "Texture.offset / repeat / rotation / center",
       "engine": "TextureUvTransform / ForwardPbrMaps.BaseTransform",
-      "difference": "各画像に UV0 の拡大、原点回りの回転、オフセットを指定。UV1 以降は診断で拒否する。",
-      "example": "using Engine.Rendering;\nvar transform = new TextureUvTransform(new(.1f,0), new(2,2), .3f);\nvar maps = new ForwardPbrMaps { BaseTransform = transform };",
+      "difference": "同じ画像原点・均一 repeat なら rotation を同じ符号で渡し、offset に center − A×center を足す。A は拡大・回転部分。通常の Three.js Texture は軸別 repeat と回転の順が異なるので、その組合せは作例の式で UV または GLSL に適用する。KHR_texture_transform は scale→回転→offset を直接指定する。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar center = new Vector2(.5f);\nvar offset = new Vector2(.1f, 0);\nfloat rotation = .3f, repeat = 2;\nfloat c = System.MathF.Cos(rotation), s = System.MathF.Sin(rotation);\nvar transformedCenter = repeat * new Vector2(c * center.X + s * center.Y, -s * center.X + c * center.Y);\nvar transform = new TextureUvTransform(offset + center - transformedCenter, new(repeat), rotation);\nvar maps = new ForwardPbrMaps { BaseTransform = transform };",
       "refs": [
         "T:Engine.Rendering.TextureUvTransform"
       ],
@@ -1544,6 +1544,7 @@
         "texture.offset",
         "texture.repeat",
         "texture.rotation",
+        "texture.center",
         "KHR_texture_transform"
       ]
     },

@@ -5,7 +5,7 @@ using System.Text;
 
 namespace Engine.Rendering;
 
-/// <summary>Scale UV0, rotate it counterclockwise around the origin, then add the offset.</summary>
+/// <summary>Scale top-left UV0, rotate the sample coordinates around the origin (positive U toward negative V), then add the offset.</summary>
 public sealed record TextureUvTransform(Vector2 Offset, Vector2 Repeat, float Rotation = 0, int TexCoord = 0)
 {
     public static TextureUvTransform Identity { get; } = new(Vector2.Zero, Vector2.One);
@@ -22,8 +22,8 @@ public sealed record TextureUvTransform(Vector2 Offset, Vector2 Repeat, float Ro
     internal (Vector4 U, Vector4 V) Rows()
     {
         float sine = MathF.Sin(Rotation), cosine = MathF.Cos(Rotation);
-        return (new(Repeat.X * cosine, -Repeat.Y * sine, Offset.X, 0),
-            new(Repeat.X * sine, Repeat.Y * cosine, Offset.Y, 0));
+        return (new(Repeat.X * cosine, Repeat.Y * sine, Offset.X, 0),
+            new(-Repeat.X * sine, Repeat.Y * cosine, Offset.Y, 0));
     }
 }
 
@@ -35,7 +35,7 @@ public sealed record ForwardPbrMaps
 {
     /// <summary>Transform for ForwardMaterial.BaseTexture.</summary>
     public TextureUvTransform? BaseTransform { get; init; }
-    /// <summary>Linear tangent-space XYZ in RGB, decoded from [0,1] to [-1,1].</summary>
+    /// <summary>Linear tangent-space XYZ in RGB, decoded from [0,1] to [-1,1]. The derived frame uses positive Y toward decreasing V for top-left UVs.</summary>
     public ForwardMaterialMap? Normal { get; init; }
     /// <summary>Signed multipliers for the decoded tangent-space X and Y.</summary>
     public Vector2 NormalScale { get; init; } = Vector2.One;

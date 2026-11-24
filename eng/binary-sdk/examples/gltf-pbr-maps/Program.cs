@@ -166,6 +166,41 @@ using (var instance = GltfAnimatedInstance.Register(rig, skinScene, "skin", Matr
     Save("skin-replaced", result);
     Console.WriteLine("Skinned pose, default maps, rejected replacement and accepted blended replacement verified.");
 }
+// A separate procedural fixture gives image-space assertions independent of the studio HDR.
+var orientationEye = new Vector3(0, 0, 6);
+var orientationProjection = Matrix4x4.CreateOrthographic(6.4f, 3.6f, .1f, 100);
+orientationProjection.M22 = -orientationProjection.M22;
+var orientationCamera = ForwardCamera.Create(orientationEye, Vector3.Zero, new(0, 3, 3), Vector3.Zero) with
+{
+    ViewProjection = Matrix4x4.CreateLookAt(orientationEye, Vector3.Zero, Vector3.UnitY) * orientationProjection,
+    Orthographic = true, Ambient = 0, LightIntensity = 2
+};
+var orientationScene = new RenderSceneBuilder().AddCamera("view", orientationCamera);
+using (var binding = GltfRenderBinding.Register(GltfSceneImporter.ImportFile(Fixture("orientation")), orientationScene, "orientation"))
+using (var instance = binding.Instantiate("orientation", firstObjectId: 1))
+{
+    var receipt = new ForwardBinding("gltfOrientation", hash, "render", GameFormat.Hash("render"), hash, 0, 1, 1);
+    var capture = renderer.CapturePipeline(orientationScene.BuildFrame(receipt, "view", shadowEnabled: false).ToForwardFrameInput());
+    (byte R, byte B) Sample(float worldX, float worldY)
+    {
+        int x = (int)(width * .5f + worldX * width / 6.4f);
+        int y = (int)(height * .5f - worldY * height / 3.6f);
+        int pixel = (y * width + x) * 4;
+        return (capture.ColorRgba[pixel], capture.ColorRgba[pixel + 2]);
+    }
+    var rotation = Sample(-1.45f, .9f + 1.55f / 4);
+    Require(rotation.R > 150 && rotation.B < 25, "Positive glTF texture rotation must select the red texels.");
+    byte geometry = Sample(-1.45f, -.9f).R;
+    byte explicitTangent = Sample(0, .9f).R;
+    byte derived = Sample(1.45f, .9f).R;
+    byte mirroredTangent = Sample(0, -.9f).R;
+    byte mirroredDerived = Sample(1.45f, -.9f).R;
+    Require(geometry > 100 && Math.Abs(explicitTangent - geometry) <= 3 && Math.Abs(derived - explicitTangent) <= 3 &&
+        Math.Abs(mirroredTangent - geometry) <= 3 && Math.Abs(mirroredDerived - mirroredTangent) <= 3,
+        $"Normal maps must face the same light as the +Y geometry, including mirrored UVs: {geometry}, {explicitTangent}, {derived}, {mirroredTangent}, {mirroredDerived}.");
+    Save("orientation", capture);
+    Console.WriteLine($"glTF UV rotation red/blue={rotation.R}/{rotation.B}; normal +Y reference/explicit/derived/mirrored explicit/mirrored derived={geometry}/{explicitTangent}/{derived}/{mirroredTangent}/{mirroredDerived}.");
+}
 renderer.Dispose();
 Console.WriteLine(renderer.Resources());
 Require(renderer.Resources().Live == 0 && renderer.Resources().AllocationBytes == 0, "GPU resources remain live.");

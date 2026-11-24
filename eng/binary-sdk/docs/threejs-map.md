@@ -9,7 +9,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `MeshPhysicalMaterial` | `RenderSceneBuilder.CreateOpaqueMaterial` | 金属度・粗さのみ。拡張材質は未対応。 | [C#](#example-2) |
 | `MeshStandardMaterial.emissive` | `ForwardPbrMaps.EmissionColorLinear / EmissionStrength / Emission` | Windows Forward。線形の発光色と強度を掛け、sRGB の画像を線形化して乗算する。 | [C#](#example-3) |
 | `MeshStandardMaterial.map` | `RenderSceneBuilder.CreateTexture / SetMaterialTexture` | base texture は sRGB と所有 handle を明示する。 | [C#](#example-4) |
-| `MeshStandardMaterial.normalMap` | `ForwardPbrMaps.Normal / NormalScale` | Windows Forward。線形画像の XYZ と強さを使う。接線を渡さない mesh では UV0 と位置の画面微分を使う。 | [C#](#example-5) |
+| `MeshStandardMaterial.normalMap` | `ForwardPbrMaps.Normal / NormalScale` | Windows Forward。線形の接線空間 XYZ に XY の強さを掛ける。上左原点の UV から接線枠を作ると +Y は V の減る向き。glTF の scale を両軸へ渡す。接線なしで r187 GLTFLoader が反転した normalScale.y を移植する場合は符号を戻す。 | [C#](#example-5) |
 | `transparent / opacity` | `RenderSceneBuilder.AddTransparentMaterial / GlslOutputs.TranslucentMaterial` | GLSL は straight RGBA→premultiplied、作者順。深度書込なし。 | [C#](#example-6) |
 | `side` | `無し` | 材質ごとの FrontSide / BackSide / DoubleSide は無し。glTF の両面フラグは保持するが、既定 Forward 材質は拒否する。 計画 G6。 | [詳細](#example-7) |
 | `MeshBasicMaterial` | `ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface` | 反射ゼロの base と線形 emission で unlit を近似。 | [C#](#example-8) |
@@ -130,7 +130,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Material** | | | |
 | `MeshStandardMaterial.roughnessMap / metalnessMap` | `ForwardPbrMaps.MetallicRoughness` | Windows Forward。線形 RGBA の G が粗さ、B が金属度。別々の画像は該当チャンネルを1枚へ詰める。 | [C#](#example-99) |
 | `MeshStandardMaterial.aoMap` | `ForwardPbrMaps.Occlusion / OcclusionStrength` | 線形画像の R と強さで Windows Forward の間接光を調節する。 | [C#](#example-100) |
-| `Texture.offset / repeat / rotation` | `TextureUvTransform / ForwardPbrMaps.BaseTransform` | 各画像に UV0 の拡大、原点回りの回転、オフセットを指定。UV1 以降は診断で拒否する。 | [C#](#example-101) |
+| `Texture.offset / repeat / rotation / center` | `TextureUvTransform / ForwardPbrMaps.BaseTransform` | 同じ画像原点・均一 repeat なら rotation を同じ符号で渡し、offset に center − A×center を足す。A は拡大・回転部分。通常の Three.js Texture は軸別 repeat と回転の順が異なるので、その組合せは作例の式で UV または GLSL に適用する。KHR_texture_transform は scale→回転→offset を直接指定する。 | [C#](#example-101) |
 | `MeshStandardMaterial.alphaMap / alphaTest / transparent` | `ForwardMaterial.AlphaCutoff / Blend` | alphaMap の G を基本色画像の A に掛けて詰める。色係数の A と画像の A の積を AlphaCutoff または AlphaBlend に渡す。 | [C#](#example-102) |
 | `BufferGeometry.computeTangents / computeMikkTSpaceTangents` | `RenderMeshTangents.GenerateMikkTSpace / ForwardMesh.Tangents` | XYZ と鏡像の符号 W を UV0 と三角形から構築する。接線が異なる頂点を分割する。Windows Forward の標準マップで使用する。 | [C#](#example-103) |
 
@@ -1217,13 +1217,19 @@ var maps = new ForwardPbrMaps { Occlusion = new(image), OcclusionStrength = .8f 
 
 ## Example 101
 
-`Texture.offset / repeat / rotation`
+`Texture.offset / repeat / rotation / center`
 
 [ゲーム側の作例](../examples/standard-pbr-maps/README.md)
 
 ```csharp
 using Engine.Rendering;
-var transform = new TextureUvTransform(new(.1f,0), new(2,2), .3f);
+using System.Numerics;
+var center = new Vector2(.5f);
+var offset = new Vector2(.1f, 0);
+float rotation = .3f, repeat = 2;
+float c = System.MathF.Cos(rotation), s = System.MathF.Sin(rotation);
+var transformedCenter = repeat * new Vector2(c * center.X + s * center.Y, -s * center.X + c * center.Y);
+var transform = new TextureUvTransform(offset + center - transformedCenter, new(repeat), rotation);
 var maps = new ForwardPbrMaps { BaseTransform = transform };
 ```
 

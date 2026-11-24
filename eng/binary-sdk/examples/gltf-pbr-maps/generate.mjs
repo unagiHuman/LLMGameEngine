@@ -158,3 +158,34 @@ const key=floats([0,0,0,1,0,Math.sin(.24),0,Math.cos(.24)],'VEC4',4);
 rig.animations=[{name:'Turn',samplers:[{input:time,output:key,interpolation:'LINEAR'}],
   channels:[{sampler:0,target:{node:1,path:'rotation'}}]}];
 glb('skinned',rig);
+
+// An asymmetric texture and a normal with strong +Y distinguish both sign errors on the GPU.
+const orientationImages=[
+  png(x=>x<side/3?[0,0,255,255]:[255,0,0,255]),
+  png(()=>[128,224,223,255])
+].map(data=>({bufferView:append(data),mimeType:'image/png'}));
+const reference=structuredClone(card);
+reference.attributes.NORMAL=floats(Array.from({length:card.count},()=>[1,193,191]).flat()
+  .map(value=>value/Math.hypot(1,193,191)),'VEC3',3,34962);
+const plusY=structuredClone(card);
+plusY.tangent=floats(Array.from({length:card.count},()=>[1,0,0,1]).flat(),'VEC4',4,34962);
+const mirror=structuredClone(plusY);
+mirror.attributes.TEXCOORD_0=floats([1,1,0,1,1,0,0,0],'VEC2',2,34962);
+mirror.tangent=floats(Array.from({length:card.count},()=>[-1,0,0,-1]).flat(),'VEC4',4,34962);
+const matte={baseColorFactor:[.7,.7,.7,1],metallicFactor:0,roughnessFactor:1};
+glb('orientation',{
+  asset:{version:'2.0',generator:'LLMGameEngine orientation regression'},
+  extensionsUsed:[transformName],scene:0,scenes:[{nodes:[0,1,2,3,4,5]}],
+  nodes:[[-1.45,.9,0],[0,.9,0],[1.45,.9,0],[-1.45,-.9,0],[0,-.9,0],[1.45,-.9,0]]
+    .map((translation,mesh)=>({mesh,translation})),
+  meshes:[mesh(card,0),mesh(plusY,1,true),mesh(plusY,1),
+    mesh(reference,2),mesh(mirror,1,true),mesh(mirror,1)],
+  materials:[
+    {pbrMetallicRoughness:{baseColorFactor:[0,0,0,1],metallicFactor:0,roughnessFactor:1},
+      emissiveFactor:[1,1,1],emissiveTexture:map(0,[.4,.8],[1,1],Math.PI/2)},
+    {pbrMetallicRoughness:matte,normalTexture:{index:1}},
+    {pbrMetallicRoughness:matte}
+  ],
+  images:orientationImages,textures:orientationImages.map((_,source)=>({source,sampler:0})),
+  samplers:[{minFilter:9728,magFilter:9728,wrapS:33071,wrapT:33071}]
+});

@@ -40,6 +40,9 @@ var maps = new ForwardPbrMaps
 };
 var sphere = PrimitiveFactory.Sphere("sphere", Fix64.FromInt64(1), 48, 24).Mesh;
 var sphereWithTangents = RenderMeshTangents.GenerateMikkTSpace(sphere with { Id = "tangent-sphere" });
+// MikkTSpace follows increasing V. This normal map is authored for positive Y toward decreasing V.
+sphereWithTangents = sphereWithTangents with { Tangents = sphereWithTangents.Tangents!
+    .Select(t => new Vector4(t.X, t.Y, t.Z, -t.W)).ToArray() };
 var ground = ForwardGeometry.Quad("ground", 0);
 var plate = ForwardGeometry.Quad("plate", 0);
 var surface = new ForwardMaterial("mapped", new(.8f, .82f, .88f, 1), .75f, .8f, [255, 255, 255, 255], GameFormat.Hash("maps"), "Mapped")
@@ -100,11 +103,29 @@ glsl.BindResource("normalTex", artist.Texture("normalTex", normal));
 var authored = artist.BuildSurface("glslPbr", glsl.CompileLitMaterial("""
     uniform sampler2D normalTex;
     void main() {
-        vec3 detail = texture(normalTex, vUv * 3.0).xyz * 2.0 - 1.0;
+        vec2 mapUv = vUv * 3.0;
+        vec3 detail = texture(normalTex, mapUv).xyz * 2.0 - 1.0;
+        vec3 n = normalize(vNormal);
+        vec3 position = vWorldPosition.xyz;
+        vec3 dx = dFdx(position);
+        vec3 dy = dFdy(position);
+        vec2 uvDx = dFdx(mapUv);
+        vec2 uvDy = dFdy(mapUv);
+        vec3 dyPerp = cross(dy, n);
+        vec3 dxPerp = cross(n, dx);
+        vec3 t = dyPerp * uvDx.x + dxPerp * uvDy.x;
+        vec3 b = dyPerp * uvDx.y + dxPerp * uvDy.y;
+        float greatest = max(dot(t, t), dot(b, b));
+        float orientation = dot(cross(dx, dy), n) < 0.0 ? -1.0 : 1.0;
+        materialWorldNormal = n;
+        if (greatest > 1e-20) {
+            vec3 mappedNormal = ((t * detail.x * 0.3 - b * detail.y * 0.3)
+                * (orientation / sqrt(greatest))) + n * detail.z;
+            if (dot(mappedNormal, mappedNormal) > 0.0) materialWorldNormal = normalize(mappedNormal);
+        }
         materialBaseColor = vec3(0.27, 0.48, 0.76);
         materialMetallic = 0.35;
         materialRoughness = 0.43;
-        materialWorldNormal = normalize(vNormal + vec3(detail.x * 0.3, detail.y * 0.3, 0.0));
     }
     """));
 var build = job.Build(composer =>

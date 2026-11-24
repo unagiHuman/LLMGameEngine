@@ -13,4 +13,17 @@
 
 Three.js の `roughnessMap` と `metalnessMap` が別画像なら、前者の G と後者の B を同じ線形画像に詰めます。`alphaMap` を使う場合は、その G を基本色画像の A に掛けてから画像を作ります。マスクは `AlphaCutoff`、半透明は `Blend = ForwardMaterialBlend.AlphaBlend` を使います。
 
-`ForwardMesh.Tangents` を渡した箇所では XYZ と W の符号を使います。`RenderMeshTangents.GenerateMikkTSpace` は UV0 と形状から接線を作り、接線の不連続位置で頂点を分けます。接線を省略した箇所は画面上の微分で接線枠を計算します。実行例は両方の球を配置し、別の描画で GLSL の `materialWorldNormal` に画像の値を渡します。
+`ForwardMesh.Tangents` を渡す場合は XYZ と `cross(N, T) × W` の方向を使います。上左原点の UV で接線を省くと、法線マップの +Y は V が減る向きです。`RenderMeshTangents.GenerateMikkTSpace` は UV0 と形状から接線を作り、接線の不連続位置で頂点を分けます。この作例では、増加する V に沿う生成済みの従接線を、法線画像の規約に合わせて W の符号で反転します。glTF の TANGENT は読み込んだ値を使います。GLSL の描画も同じ規約で画像の法線をワールド空間へ変換し、`materialWorldNormal` に渡します。
+
+## Three.js の UV を移す
+
+UV と画像の原点を揃えます。Three.js の `flipY` を使っていた場合は、画像の上下または UV の V を対応させます。`TextureUvTransform` は軸別の拡大の後、正の角度でサンプル座標の +U を −V へ回し、オフセットを加えます。
+
+通常の Three.js `Texture` の `rotation` が `r`、`center` が `p`、`offset` が `o` の場合、`d = uv - p`、`c = cos(r)`、`s = sin(r)` として次の座標をサンプルします。
+
+```text
+u = p.x + o.x + repeat.x * ( c * d.x + s * d.y)
+v = p.y + o.y + repeat.y * (-s * d.x + c * d.y)
+```
+
+均一な `repeat` なら、同じ角度を `TextureUvTransform.Rotation` に渡し、上式に `uv = (0,0)` を代入した値を `Offset` に渡すと一致します。回転と非均一な `repeat` を併用する場合は、上式を GLSL でサンプルに適用するか、同じ UV を使うマップ向けに頂点 UV へ焼き込みます。glTF の `KHR_texture_transform` は拡大→回転→オフセットの順なので、標準マップへ各値を直接渡せます。
