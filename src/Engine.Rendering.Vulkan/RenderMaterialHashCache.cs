@@ -24,7 +24,7 @@ internal sealed class RenderMaterialHashCache
     internal const int MaximumEntries=128;
     private sealed record ShadowDependency(RenderDirectionalShadow Source,object Declared,object Current);
     private sealed record FieldDependency(RenderMaterialFieldBinding Field,object? Current);
-    private sealed record Entry(MaterialProgramBinding? SourceBinding,object? Program,Texture2DAsset? BaseTexture,
+    private sealed record Entry(MaterialProgramBinding? SourceBinding,object? Program,Texture2DAsset? BaseTexture,ForwardPbrMaps? PbrMaps,
         byte[] FallbackRgba,string Hash,ShadowDependency[] Shadows,FieldDependency[] Fields);
     private readonly bool legacy;
     private readonly Dictionary<string,Entry> entries=new(StringComparer.Ordinal);
@@ -41,6 +41,7 @@ internal sealed class RenderMaterialHashCache
         if(!legacy&&entries.TryGetValue(material.Id,out var found)
             &&ReferenceEquals(found.SourceBinding,sourceBinding)&&ReferenceEquals(found.Program,program)
             &&ReferenceEquals(found.BaseTexture,material.BaseTexture)
+            &&ReferenceEquals(found.PbrMaps,material.PbrMaps)
             &&(material.BaseTexture is not null||material.BaseColorSrgbRgba.AsSpan().SequenceEqual(found.FallbackRgba))
             &&DependenciesMatch(found,pending,context))
         {hits++;return found.Hash;}
@@ -63,7 +64,7 @@ internal sealed class RenderMaterialHashCache
                 shadows[i]=new(shadowSources[i],declared,context.CurrentShadowToken(shadowSources[i],declared,pending));
             }
             for(int i=0;i<fields.Length;i++)fields[i]=new(fieldSources[i],context.CurrentFieldToken(fieldSources[i]));
-            var candidate=new Entry(sourceBinding,program,material.BaseTexture,
+            var candidate=new Entry(sourceBinding,program,material.BaseTexture,material.PbrMaps,
                 material.BaseTexture is null?material.BaseColorSrgbRgba.ToArray():[],hash,shadows,fields);
             entries[material.Id]=candidate;return hash;
         }
@@ -102,6 +103,7 @@ internal sealed class RenderMaterialHashCache
         Func<RenderDirectionalShadow,string> declaredShadowHash)
     {
         string texture=material.BaseTexture?.ContentSha256??ForwardReloadPayload.Hash(material.BaseColorSrgbRgba);
+        if (material.PbrMaps is { } maps) texture = maps.NativeHash(texture);
         if(binding is null)return texture;
         string values=texture+"\n"+binding.ProgramId+"\n"+programCacheKey+"\n"+
             string.Join('\n',binding.Textures.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+p.Value.ContentSha256))

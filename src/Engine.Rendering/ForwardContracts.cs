@@ -11,6 +11,12 @@ public struct ForwardVertex
 }
 public sealed record ForwardMesh(string Id,ForwardVertex[] Vertices,uint[] Indices,string AssetSha256,string SourceSymbol)
 {
+    private readonly Vector4[]? tangents;
+    /// <summary>Optional tangent XYZ and handedness (+1 or -1), one value per vertex. The mesh owns a copy.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Vector4[]? Tangents { get => tangents?.ToArray(); init => tangents = value?.ToArray(); }
+    internal ReadOnlySpan<Vector4> TangentData => tangents;
+    internal long LogicalBytes => (long)Vertices.Length * 32 + (long)Indices.Length * 4 + (long)TangentData.Length * 16;
     /// <summary>Explicit CPU deformation correspondence. Vertex indices keep their logical identity across updates;
     /// the owner retains positions only after a successful frame. Exact index topology, instance incarnation and
     /// vertex program must still match. Change MotionIdentity or reset History when reassigning vertex identities.</summary>
@@ -25,6 +31,17 @@ public sealed record ForwardMesh(string Id,ForwardVertex[] Vertices,uint[] Indic
             throw new RenderContractException("MESH_SHAPE",
                 $"Mesh id='{Id ?? "null"}', vertices={Vertices?.Length.ToString() ?? "null"}, indices={Indices?.Length.ToString() ?? "null"}. Supply a nonempty mesh id and both arrays.");
         RenderSceneBudget.Mesh(Vertices.Length, Indices.Length, policy, Id);
+        if (tangents is not null)
+        {
+            if (tangents.Length != Vertices.Length) throw new RenderContractException("MESH_TANGENT_COUNT", $"Mesh '{Id}' needs one tangent per vertex.");
+            policy?.ValidateInput(checked((long)Vertices.Length * 48 + (long)Indices.Length * 4));
+            foreach (var tangent in tangents)
+            {
+                float length = new Vector3(tangent.X, tangent.Y, tangent.Z).LengthSquared();
+                if (!RenderMath.Finite(tangent) || !float.IsFinite(length) || length < 1e-8f || tangent.W is not (-1 or 1))
+                    throw new RenderContractException("MESH_TANGENT_VALUE", $"Mesh '{Id}' requires a finite, nonzero tangent and a handedness of +1 or -1.");
+            }
+        }
         foreach(var vertex in Vertices){if(!RenderMath.Finite(vertex.Position)||!RenderMath.Finite(vertex.Normal)||!float.IsFinite(vertex.Normal.LengthSquared())||vertex.Normal.LengthSquared()<1e-8f||!float.IsFinite(vertex.Uv.X)||!float.IsFinite(vertex.Uv.Y))throw new RenderContractException("MESH_NONFINITE");observe?.Invoke(vertex);}
         foreach(uint index in Indices)if(index>=Vertices.Length)throw new RenderContractException("MESH_INDEX");
         if(!RenderMath.Hash(AssetSha256)||string.IsNullOrWhiteSpace(SourceSymbol)||SourceSymbol.Length>4096)throw new RenderContractException("ASSET_PROVENANCE");
@@ -32,7 +49,7 @@ public sealed record ForwardMesh(string Id,ForwardVertex[] Vertices,uint[] Indic
 }
 /// <summary>Forward raster composition. Additive sums linear HDR RGB after opaque draws, preserves destination alpha and opaque depth/identity, and cannot cast shadows.</summary>
 public enum ForwardMaterialBlend { Opaque=0,Additive=1,Premultiplied=2,AlphaBlend=3,AlphaAdditive=4 }
-/// <summary>Metallic-roughness subset. Texture RGB is sRGB; factor and scalar parameters are linear. Alpha remains one; additive coverage/fading is authored in linear radiance.</summary>
+/// <summary>Metallic-roughness subset. Texture RGB is sRGB; factor and scalar parameters are linear. Mask and blend use base color alpha combined with the image alpha.</summary>
 public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Metallic,float Roughness,byte[] BaseColorSrgbRgba,string AssetSha256,string SourceSymbol)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -43,6 +60,10 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
     public bool AuthorOrderedPremultiplied {get;init;}
     public string? ImportSourceSha256{get;init;}public string? ImportTextureSha256{get;init;}public string? ImportAdapter{get;init;}
     public Texture2DAsset? BaseTexture { get; init; }
+    /// <summary>Optional maps for the standard Forward PBR surface.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ForwardPbrMaps? PbrMaps { get; init; }
+    internal long StandardTextureBytes => (BaseTexture?.LogicalBytes ?? 4) + (PbrMaps?.TextureBytes ?? 0);
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public MaterialProgramBinding? ProgramBinding {get;init;}
     /// <summary>Multiplier for standard Forward scene environment lighting; null selects one.</summary>
@@ -55,6 +76,12 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
 
     public void Validate()
     {
+        if (PbrMaps is { } maps)
+        {
+            if (ProgramBinding is not null || Blend is not (ForwardMaterialBlend.Opaque or ForwardMaterialBlend.AlphaBlend))
+                throw new RenderContractException("MATERIAL_PBR_MAP_FORWARD", $"Material '{Id}' requires the standard opaque, mask or alpha-blended Forward surface.");
+            maps.Validate();
+        }
         if (EnvironmentIntensity is { } environmentIntensity) ForwardEnvironment.ValidateIntensity(environmentIntensity);
         if (AlphaCutoff is { } cutoff && (!float.IsFinite(cutoff) || cutoff is < 0 or > 1
             || Blend != ForwardMaterialBlend.Opaque || ProgramBinding is not null))
@@ -67,7 +94,7 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
         if(string.IsNullOrEmpty(Id)||!RenderMath.Finite(BaseColorLinear)||!float.IsFinite(Metallic)||!float.IsFinite(Roughness))throw new RenderContractException("MATERIAL_NONFINITE");
         if(BaseColorLinear.X is <0 or >1||BaseColorLinear.Y is <0 or >1||BaseColorLinear.Z is <0 or >1||(alpha?BaseColorLinear.W is <0 or >1:BaseColorLinear.W!=1)||Metallic is <0 or >1||Roughness is <.045f or >1||BaseColorSrgbRgba is not {Length:4}||!alpha&&BaseColorSrgbRgba[3]!=255)throw new RenderContractException("MATERIAL_UNSUPPORTED");
         if(!RenderMath.Hash(AssetSha256)||string.IsNullOrWhiteSpace(SourceSymbol)||SourceSymbol.Length>4096)throw new RenderContractException("ASSET_PROVENANCE");
-        if(BaseTexture is not null&&(BaseTexture.ColorSpace!=TextureColorSpace.Srgb||!alpha&&!BaseTexture.Opaque))throw new RenderContractException("MATERIAL_TEXTURE_COLOR");
+        if(BaseTexture is not null&&(BaseTexture.ColorSpace!=TextureColorSpace.Srgb||!alpha&&!BaseTexture.Opaque))throw new RenderContractException("MATERIAL_TEXTURE_COLOR", $"Material '{Id}' requires an sRGB base image and explicit mask or blend for image alpha.");
     }
 }
 public sealed record ForwardInstance(uint ObjectId,int MeshIndex,int MaterialIndex,Matrix4x4 World,bool CastShadow,string SourceEntityId)
@@ -132,7 +159,7 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
     internal void ValidateWithVertexReuse(Func<ForwardInstance,bool>? reuseVertices,Func<ForwardMesh,bool>? reuseMesh=null,
         Func<ForwardInstance,Matrix4x4,Matrix4x4,Matrix4x4,bool>? proveBounds=null)
     {
-        using(RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.SceneAssetsValidation)){ValidateShape();RenderSceneBudget.Validate(this);foreach(var mesh in Meshes)if(reuseMesh?.Invoke(mesh)!=true)mesh.Validate(DeviceBudget);foreach(var material in Materials)material.Validate();if(DeviceBudget is null&&Materials.Sum(m=>(long)(m.BaseTexture?.LogicalBytes??4))>64*1024*1024)throw new RenderContractException("TEXTURE_SCENE_BUDGET");}
+        using(RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.SceneAssetsValidation)){ValidateShape();RenderSceneBudget.Validate(this);foreach(var mesh in Meshes)if(reuseMesh?.Invoke(mesh)!=true)mesh.Validate(DeviceBudget);foreach(var material in Materials)material.Validate();if(DeviceBudget is null&&Materials.Sum(m=>m.StandardTextureBytes)>64*1024*1024)throw new RenderContractException("TEXTURE_SCENE_BUDGET");}
         ValidateDynamicCore(true,reuseVertices,proveBounds);
     }
     private void ValidateShape()

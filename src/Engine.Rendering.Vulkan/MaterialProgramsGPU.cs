@@ -95,7 +95,8 @@ public sealed unsafe partial class ForwardRenderer
         if(_defaultMaterialPackage is not null&&MaterialShaderAuthoring.IsStraightAlpha(_defaultMaterialPackage.Fragment)&&(_pipelineSettings is null||IsDeferred||UsesOpaqueDepthPhase||UsesForwardSurfaceData||_materialProgramLibrary is not null))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_HDR_FORWARD_REQUIRED");
         foreach(var material in scene.Materials)
         {
-            if (material.AlphaCutoff is not null && (scene.Environment is null || !HasStandardEnvironmentSurface(material)))
+            ValidatePbrMaterial(material);
+            if (material.AlphaCutoff is not null && material.PbrMaps is null && (scene.Environment is null || !HasStandardEnvironmentSurface(material)))
                 throw new RenderContractException("ENVIRONMENT_ALPHA_CUTOFF_REQUIRES_STANDARD_SURFACE");
             if(!Enum.IsDefined(material.Blend))throw new RenderContractException("MATERIAL_BLEND_UNSUPPORTED");
             if(material.Blend!=ForwardMaterialBlend.Opaque)
@@ -114,7 +115,7 @@ public sealed unsafe partial class ForwardRenderer
             }
             if(RenderSceneTransparency.IsSorted(material.Blend))
             {
-                if(!UsesSortedAlphaLayer&&!(scene.Environment is not null && HasStandardEnvironmentSurface(material))&&(_pipelineSettings is null||IsDeferred||UsesOpaqueDepthPhase||UsesForwardSurfaceData||(_defaultMaterialPackage is not null&&!MaterialShaderAuthoring.IsStraightAlpha(_defaultMaterialPackage.Fragment))||_materialProgramLibrary is not null))
+                if(material.PbrMaps is null&&!UsesSortedAlphaLayer&&!(scene.Environment is not null && HasStandardEnvironmentSurface(material))&&(_pipelineSettings is null||IsDeferred||UsesOpaqueDepthPhase||UsesForwardSurfaceData||(_defaultMaterialPackage is not null&&!MaterialShaderAuthoring.IsStraightAlpha(_defaultMaterialPackage.Fragment))||_materialProgramLibrary is not null))
                     throw new RenderContractException("MATERIAL_ALPHA_DEFAULT_HDR_FORWARD_REQUIRED");
                 if(!_independentBlendEnabled||!_hdrBlendSupported||_color.Format!=Format.R32G32B32A32Sfloat)
                     throw new RenderContractException("MATERIAL_ALPHA_FORMAT_UNSUPPORTED");
@@ -174,7 +175,7 @@ public sealed unsafe partial class ForwardRenderer
         long textureBytes=_materials.Where(p=>!ids.Contains(p.Key)).Sum(p=>(long)p.Value.LogicalBytes+(p.Value.Binding?.Textures.Values.Sum(t=>(long)t.LogicalBytes)??0)+(p.Value.Binding?.Cubes.Values.Sum(t=>(long)t.LogicalBytes)??0));
         foreach(var material in scene.Materials)
         {
-            textureBytes+=material.BaseTexture?.LogicalBytes??4;
+            textureBytes+=material.StandardTextureBytes;
             var binding=ResolveMaterialProgram(material,pendingShadow);
             if(binding is not null)
             {
@@ -315,7 +316,8 @@ public sealed unsafe partial class ForwardRenderer
                 if(target.Program.Bound)CreateMaterialProgramInputs(target,binding);
                 target.ValueHash=binding.ContentSha256;
             }
-            if(material.Blend==ForwardMaterialBlend.Additive||RenderSceneTransparency.IsSorted(material.Blend))
+            if (material.PbrMaps is { } maps) CreatePbrInputs(target, material, maps);
+            if(material.PbrMaps is null && (material.Blend==ForwardMaterialBlend.Additive||RenderSceneTransparency.IsSorted(material.Blend)))
             {
                 var program=target.Program;
                 target.AdditivePipeline=Pipeline(program?.Package.Asset("vertex")??_vertex,program?.Package.Asset(UsesForwardSurfaceData?"surface":"hdr")??_fragment,UsesSortedAlphaLayer?_premultipliedLayerPass:UsesOpaqueDepthPhase?_transparentPass:_forwardPass,program?.Layout??_pipelineLayout,false,false,true,materialBlend:material.Blend);
@@ -413,8 +415,10 @@ public sealed unsafe partial class ForwardRenderer
         return format;
     }
     private NativeImage UploadMaterialProgramTexture(Texture2DAsset texture)
+        => UploadImageTexture(texture, ValidateMaterialProgramTexture(texture));
+
+    private NativeImage UploadImageTexture(Texture2DAsset texture, Format format)
     {
-        Format format=ValidateMaterialProgramTexture(texture);
         var image=Image((uint)texture.Width,(uint)texture.Height,format,ImageUsageFlags.SampledBit|ImageUsageFlags.TransferDstBit,ImageAspectFlags.ColorBit,(uint)texture.MipCount);
         var bytes=new byte[texture.LogicalBytes];var copies=new BufferImageCopy[texture.MipCount];int offset=0;
         for(int level=0;level<texture.MipCount;level++){var mip=texture.Mip(level);mip.CopyTo(bytes.AsSpan(offset));var(w,h)=texture.Extent(level);copies[level]=new(){BufferOffset=(ulong)offset,ImageSubresource=new(ImageAspectFlags.ColorBit,(uint)level,0,1),ImageExtent=new((uint)w,(uint)h,1)};offset+=mip.Length;}

@@ -98,9 +98,11 @@ public sealed partial class RenderSceneBuilder
     private bool SameMesh(ForwardMesh owned, ForwardMesh mesh)
     {
         if (mesh.Vertices is null || mesh.Indices is null || owned.Vertices.Length != mesh.Vertices.Length || owned.Indices.Length != mesh.Indices.Length) return false;
-        if (owned with { Vertices = mesh.Vertices, Indices = mesh.Indices } != mesh) return false;
+        if (owned.Id != mesh.Id || owned.AssetSha256 != mesh.AssetSha256 || owned.SourceSymbol != mesh.SourceSymbol
+            || owned.FixedTopologyMotion != mesh.FixedTopologyMotion) return false;
         var vertices = MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()); var indices = MemoryMarshal.AsBytes(mesh.Indices.AsSpan());
-        bool same = vertices.SequenceEqual(MemoryMarshal.AsBytes(owned.Vertices.AsSpan())) && indices.SequenceEqual(MemoryMarshal.AsBytes(owned.Indices.AsSpan()));
+        bool same = vertices.SequenceEqual(MemoryMarshal.AsBytes(owned.Vertices.AsSpan())) && indices.SequenceEqual(MemoryMarshal.AsBytes(owned.Indices.AsSpan()))
+            && MemoryMarshal.AsBytes(owned.TangentData).SequenceEqual(MemoryMarshal.AsBytes(mesh.TangentData));
         if (same) passComparedBytes += vertices.Length + (long)indices.Length;
         return same;
     }
@@ -130,7 +132,7 @@ public sealed partial class RenderSceneBuilder
         if (textureId is not null) Id(textureId);
         if (textureId is not null && material.BaseTexture is not null) throw new RenderContractException("SCENE_BUILDER_TEXTURE_AMBIGUOUS");
         material.Validate();
-        ValidateRegistrationBudget(checked((material.BaseTexture?.LogicalBytes??4)+(material.ProgramBinding?.Textures.Values.Sum(t=>(long)t.LogicalBytes)??0)+(material.ProgramBinding?.Cubes.Values.Sum(t=>(long)t.LogicalBytes)??0)));
+        ValidateRegistrationBudget(checked(material.StandardTextureBytes+(material.ProgramBinding?.Textures.Values.Sum(t=>(long)t.LogicalBytes)??0)+(material.ProgramBinding?.Cubes.Values.Sum(t=>(long)t.LogicalBytes)??0)));
         var entry = new MaterialEntry(CopyMaterial(material), textureId, generatedIdentity);
         materials[material.Id] = entry; declaredMaterials[material.Id] = entry;
         Changed(RenderSceneChangeImpact.Values | RenderSceneChangeImpact.Resources); passReplaced++; return this;

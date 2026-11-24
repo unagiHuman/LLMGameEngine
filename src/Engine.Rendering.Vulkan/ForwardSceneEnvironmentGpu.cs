@@ -56,10 +56,12 @@ public sealed unsafe partial class ForwardRenderer
         var lighting = scene.Environment;
         var background = scene.EnvironmentBackground;
         var previous = _sceneEnvironment;
-        bool needsLitFallback = lighting is null && scene.Materials.Any(material =>
+        bool pbr = scene.Materials.Any(material => material.PbrMaps is not null);
+        bool needsNamedFallback = lighting is null && scene.Materials.Any(material =>
             DeclaredMaterialBinding(material) is { } binding &&
             _materialProgramLibrary?.FindPackage(binding.ProgramId) is { } package &&
             MaterialShaderAuthoring.IsGlslLit(package.Fragment));
+        bool needsLitFallback = lighting is null && (pbr || needsNamedFallback);
         if (lighting is null && background is null && !needsLitFallback)
         {
             if (previous is null) return;
@@ -69,7 +71,7 @@ public sealed unsafe partial class ForwardRenderer
             return;
         }
 
-        if (IsDeferred || _pipelineSettings is null || UsesForwardSurfaceData)
+        if (IsDeferred || UsesForwardSurfaceData || _pipelineSettings is null && (lighting is not null || background is not null || needsNamedFallback))
             throw new RenderContractException("ENVIRONMENT_FORWARD_HDR_REQUIRED", "Select HDR Forward without additional surface attachments.");
         if (background is not null && _pipelinePaths?.ColorPipeline?.Passes.Any(pass =>
                 pass.Shader?.Program.EntryPoint is "atmosphereSkyColor" or "atmosphereLowComposite" or "atmosphereGpuTransport") == true)
@@ -81,6 +83,7 @@ public sealed unsafe partial class ForwardRenderer
         if (unchanged)
         {
             if (lighting is not null) EnsureSceneEnvironmentPipelines(scene);
+            if (pbr) EnsurePbrPipelines(scene);
             return;
         }
 
@@ -102,6 +105,7 @@ public sealed unsafe partial class ForwardRenderer
 
         CreateSceneEnvironmentLayout();
         if (lighting is not null) EnsureSceneEnvironmentPipelines(scene);
+        if (pbr) EnsurePbrPipelines(scene);
         if (background is not null && _sceneBackgroundPipeline.Handle == 0)
             _sceneBackgroundPipeline = Pipeline(ReadSceneEnvironmentShader("scene-environment-background.vert.spv", 0),
                 ReadSceneEnvironmentShader("scene-environment-background.frag.spv", 4), _forwardPass,
@@ -170,9 +174,9 @@ public sealed unsafe partial class ForwardRenderer
 
     private void EnsureSceneEnvironmentPipelines(ForwardScene scene)
     {
-        foreach (var blend in scene.Materials.Where(HasStandardEnvironmentSurface).Select(material => material.Blend).Distinct())
+        foreach (var blend in scene.Materials.Where(material => material.PbrMaps is null && HasStandardEnvironmentSurface(material)).Select(material => material.Blend).Distinct())
             EnsureSceneEnvironmentPipeline(blend);
-        if (_sceneEnvironmentMaskShadowPipeline.Handle == 0 && scene.Materials.Any(material => material.AlphaCutoff is not null))
+        if (_sceneEnvironmentMaskShadowPipeline.Handle == 0 && scene.Materials.Any(material => material.PbrMaps is null && material.AlphaCutoff is not null))
             _sceneEnvironmentMaskShadowPipeline = Pipeline(ReadSceneEnvironmentShader("scene-environment-mask-shadow.vert.spv", 0),
                 ReadSceneEnvironmentShader("scene-environment-mask-shadow.frag.spv", 4), _shadowPass,
                 _sceneEnvironmentLayout, true, false, true);
@@ -245,8 +249,13 @@ public sealed unsafe partial class ForwardRenderer
         _vk.UpdateDescriptorSets(_device, writeCount, writes, 0, null);
     }
 
-    private bool BindSceneEnvironmentMaterial(ForwardScene scene, ForwardMaterial material, MaterialTarget target, DescriptorSet frame)
+    private bool BindSceneEnvironmentMaterial(ForwardScene scene, ForwardMaterial material, MaterialTarget target, DescriptorSet frame, bool tangents)
     {
+        if (target.Pbr is not null)
+        {
+            BindPbrMaterial(material, target, frame, tangents);
+            return true;
+        }
         if (scene.Environment is null || _sceneEnvironment is null || !HasStandardEnvironmentSurface(material)) return false;
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _sceneEnvironmentPipelines[material.Blend]);
         DescriptorSet* sets = stackalloc DescriptorSet[3] { frame, target.Set, _sceneEnvironment.Set };
@@ -263,8 +272,14 @@ public sealed unsafe partial class ForwardRenderer
     private bool BindSceneEnvironmentMaskShadow(ForwardMaterial material, DescriptorSet frame)
     {
         if (material.AlphaCutoff is not { } cutoff) return false;
+        var target = _materials[material.Id];
+        if (target.Pbr is not null)
+        {
+            BindPbrMaskShadow(target, frame, cutoff);
+            return true;
+        }
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _sceneEnvironmentMaskShadowPipeline);
-        DescriptorSet* sets = stackalloc DescriptorSet[2] { frame, _materials[material.Id].Set };
+        DescriptorSet* sets = stackalloc DescriptorSet[2] { frame, target.Set };
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _sceneEnvironmentLayout, 0, 2, sets, 0, null);
         _vk.CmdPushConstants(_command, _sceneEnvironmentLayout, ShaderStageFlags.FragmentBit, 12, 4, &cutoff);
         return true;

@@ -108,10 +108,11 @@ internal sealed partial class GltfReader
                 }
                 byte[] payload = [..MemoryMarshal.AsBytes(vertices.AsSpan()), ..MemoryMarshal.AsBytes(triangles.AsSpan())];
                 CookedBudget(payload.Length + tangentData.Length * 16L + colorData.Length * 16L);
-                var mesh = new ForwardMesh($"mesh/{m}/primitive/{p}", vertices, triangles, AssetInput.Hash(payload), "GltfSceneImporter." + path);
+                var mesh = new ForwardMesh($"mesh/{m}/primitive/{p}", vertices, triangles, AssetInput.Hash(payload), "GltfSceneImporter." + path)
+                { Tangents = tangentData.Length == 0 ? null : tangentData };
                 try { mesh.Validate(); } catch (RenderContractException error) { throw new AssetImportException("GLTF_MESH_INVALID", path, error.Code); }
                 if (skin.Length > 0) CookedBudget(skin.Length * 32L);
-                indices.Add(primitives.Count); primitives.Add(new(mesh, material, tangentData, colorData, skin));
+                indices.Add(primitives.Count); primitives.Add(new(mesh, material, colorData, skin));
                 if (primitives.Count > 4096) Fail("GLTF_PRIMITIVE_BUDGET", "meshes");
             }
             result[m] = indices.ToArray();

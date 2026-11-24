@@ -110,7 +110,7 @@ public sealed partial class RenderSceneBuilder
         BeginEdit(RenderSceneElementKind.Geometry, mesh?.Id);
         ArgumentNullException.ThrowIfNull(mesh);
         Id(mesh.Id); mesh.Validate(deviceBudget); Capacity(meshes.Count, 128);
-        ValidateRegistrationBudget(checked((long)mesh.Vertices.Length*32+(long)mesh.Indices.Length*4));
+        ValidateRegistrationBudget(checked(mesh.LogicalBytes));
         var owned=CopyMesh(mesh);
         if(!meshes.ContainsKey(mesh.Id))ConservativeMeshProof.Attach(owned,deviceBudget);
         Add(meshes, mesh.Id, owned);
@@ -177,7 +177,7 @@ public sealed partial class RenderSceneBuilder
         if (textureId is not null && material.BaseTexture is not null)
             throw new RenderContractException("SCENE_BUILDER_TEXTURE_AMBIGUOUS");
         material.Validate(); Capacity(materials.Count, 128);
-        ValidateRegistrationBudget(checked((material.BaseTexture?.LogicalBytes??4)+(material.ProgramBinding?.Textures.Values.Sum(t=>(long)t.LogicalBytes)??0)+(material.ProgramBinding?.Cubes.Values.Sum(t=>(long)t.LogicalBytes)??0)));
+        ValidateRegistrationBudget(checked(material.StandardTextureBytes+(material.ProgramBinding?.Textures.Values.Sum(t=>(long)t.LogicalBytes)??0)+(material.ProgramBinding?.Cubes.Values.Sum(t=>(long)t.LogicalBytes)??0)));
         Add(materials, material.Id, new(CopyMaterial(material), textureId, generatedIdentity));
         Register(RenderSceneElementKind.Material, material.Id); Changed(RenderSceneChangeImpact.Resources | RenderSceneChangeImpact.Topology);
         return this;
@@ -378,8 +378,8 @@ public sealed partial class RenderSceneBuilder
     {
         if(deviceBudget is null)return;
         long bytes=checked(extra+(long)instances.Count*256+(long)ui.Count*144+(long)(meshes.Count+materials.Count+textures.Count+cameras.Count)*256
-            +meshes.Values.Sum(m=>checked((long)m.Vertices.Length*32+(long)m.Indices.Length*4))+textures.Values.Sum(t=>(long)t.LogicalBytes)
-            +materials.Values.Sum(m=>checked((m.Material.BaseTexture?.LogicalBytes??4)+(m.Material.ProgramBinding?.Textures.Values.Sum(t=>(long)t.LogicalBytes)??0)+(m.Material.ProgramBinding?.Cubes.Values.Sum(t=>(long)t.LogicalBytes)??0))));
+            +meshes.Values.Sum(m=>m.LogicalBytes)+textures.Values.Sum(t=>(long)t.LogicalBytes)
+            +materials.Values.Sum(m=>checked(m.Material.StandardTextureBytes+(m.Material.ProgramBinding?.Textures.Values.Sum(t=>(long)t.LogicalBytes)??0)+(m.Material.ProgramBinding?.Cubes.Values.Sum(t=>(long)t.LogicalBytes)??0))));
         deviceBudget.ValidateInput(bytes);
     }
     private static void Transform(Matrix4x4 world, string id, uint? objectId)
@@ -408,6 +408,7 @@ public sealed partial class RenderSceneBuilder
             writer.Write(material.BaseColorLinear.Z); writer.Write(material.BaseColorLinear.W);
             writer.Write(material.Metallic); writer.Write(material.Roughness); writer.Write(material.BaseColorSrgbRgba);
             writer.Write(material.BaseTexture?.ContentSha256 ?? "");
+            if (material.PbrMaps is { } maps) writer.Write(maps.NativeHash(material.BaseTexture?.ContentSha256 ?? ""));
             if(material.ProgramBinding is {} binding)writer.Write(binding.StaticContentSha256);
             if(material.Blend!=ForwardMaterialBlend.Opaque){writer.Write("forward-material-blend-v1");writer.Write((int)material.Blend);}
             if(material.AuthorOrderedPremultiplied)writer.Write("author-ordered-premultiplied-v1");

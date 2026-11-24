@@ -1,0 +1,118 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Engine.Rendering;
+
+/// <summary>Scale UV0, rotate it counterclockwise around the origin, then add the offset.</summary>
+public sealed record TextureUvTransform(Vector2 Offset, Vector2 Repeat, float Rotation = 0, int TexCoord = 0)
+{
+    public static TextureUvTransform Identity { get; } = new(Vector2.Zero, Vector2.One);
+
+    internal void Validate(string slot)
+    {
+        if (TexCoord != 0)
+            throw new RenderContractException("MATERIAL_TEXTURE_UV_SET", $"Map '{slot}' selects UV{TexCoord}. Windows Forward standard maps support UV0.");
+        if (!float.IsFinite(Offset.X) || !float.IsFinite(Offset.Y) || !float.IsFinite(Repeat.X)
+            || !float.IsFinite(Repeat.Y) || !float.IsFinite(Rotation))
+            throw new RenderContractException("MATERIAL_TEXTURE_UV_TRANSFORM", $"Map '{slot}' requires finite offset, repeat and rotation.");
+    }
+
+    internal (Vector4 U, Vector4 V) Rows()
+    {
+        float sine = MathF.Sin(Rotation), cosine = MathF.Cos(Rotation);
+        return (new(Repeat.X * cosine, -Repeat.Y * sine, Offset.X, 0),
+            new(Repeat.X * sine, Repeat.Y * cosine, Offset.Y, 0));
+    }
+}
+
+/// <summary>An owned image and its optional UV0 transform.</summary>
+public sealed record ForwardMaterialMap(Texture2DAsset Texture, TextureUvTransform? Transform = null);
+
+/// <summary>Image inputs and factors for the standard Windows Forward metallic-roughness surface.</summary>
+public sealed record ForwardPbrMaps
+{
+    /// <summary>Transform for ForwardMaterial.BaseTexture.</summary>
+    public TextureUvTransform? BaseTransform { get; init; }
+    /// <summary>Linear tangent-space XYZ in RGB, decoded from [0,1] to [-1,1].</summary>
+    public ForwardMaterialMap? Normal { get; init; }
+    /// <summary>Signed multipliers for the decoded tangent-space X and Y.</summary>
+    public Vector2 NormalScale { get; init; } = Vector2.One;
+    /// <summary>Linear roughness in G and metallic in B, multiplied by the material's factors.</summary>
+    public ForwardMaterialMap? MetallicRoughness { get; init; }
+    /// <summary>Linear ambient occlusion in R. Only indirect light is attenuated.</summary>
+    public ForwardMaterialMap? Occlusion { get; init; }
+    /// <summary>Indirect light occlusion strength between zero and one.</summary>
+    public float OcclusionStrength { get; init; } = 1;
+    /// <summary>sRGB emissive map, multiplied in linear space by EmissionColorLinear and EmissionStrength.</summary>
+    public ForwardMaterialMap? Emission { get; init; }
+    /// <summary>Linear RGB emitted light.</summary>
+    public Vector3 EmissionColorLinear { get; init; }
+    /// <summary>Nonnegative multiplier for emitted light.</summary>
+    public float EmissionStrength { get; init; } = 1;
+
+    internal long TextureBytes => (long)(Normal?.Texture?.LogicalBytes ?? 0) + (MetallicRoughness?.Texture?.LogicalBytes ?? 0)
+        + (Occlusion?.Texture?.LogicalBytes ?? 0) + (Emission?.Texture?.LogicalBytes ?? 0);
+
+    internal ForwardMaterialMap?[] MapSlots() => [Normal, MetallicRoughness, Occlusion, Emission];
+
+    internal IEnumerable<(string Name, ForwardMaterialMap Map)> Images()
+    {
+        if (Normal is { } normal) yield return ("normal", normal);
+        if (MetallicRoughness is { } metallicRoughness) yield return ("metallicRoughness", metallicRoughness);
+        if (Occlusion is { } occlusion) yield return ("occlusion", occlusion);
+        if (Emission is { } emission) yield return ("emission", emission);
+    }
+
+    internal Vector4[] Parameters()
+    {
+        var slots = MapSlots();
+        var data = new Vector4[12];
+        int flags = 0;
+        (data[0], data[1]) = (BaseTransform ?? TextureUvTransform.Identity).Rows();
+        for (int i = 0; i < slots.Length; i++)
+        {
+            var map = slots[i];
+            if (map is not null) flags |= 1 << i;
+            (data[2 + i * 2], data[3 + i * 2]) = (map?.Transform ?? TextureUvTransform.Identity).Rows();
+        }
+        data[10] = new(NormalScale.X, NormalScale.Y, OcclusionStrength, flags);
+        data[11] = new(EmissionColorLinear * EmissionStrength, 0);
+        return data;
+    }
+
+    internal string NativeHash(string baseTextureHash)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData("forward-pbr-maps-v1"u8);
+        hash.AppendData(Encoding.UTF8.GetBytes(baseTextureHash));
+        hash.AppendData(MemoryMarshal.AsBytes(Parameters().AsSpan()));
+        foreach (var (_, map) in Images())
+            hash.AppendData(Encoding.UTF8.GetBytes(map.Texture.ContentSha256));
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    internal void Validate()
+    {
+        BaseTransform?.Validate("baseColor");
+        ValidateMap(Normal, "normal", TextureColorSpace.Data);
+        ValidateMap(MetallicRoughness, "metallicRoughness", TextureColorSpace.Data);
+        ValidateMap(Occlusion, "occlusion", TextureColorSpace.Data);
+        ValidateMap(Emission, "emission", TextureColorSpace.Srgb);
+        if (!float.IsFinite(NormalScale.X) || !float.IsFinite(NormalScale.Y) ||
+            !float.IsFinite(OcclusionStrength) || OcclusionStrength is < 0 or > 1 ||
+            !float.IsFinite(EmissionStrength) || EmissionStrength < 0 ||
+            !RenderMath.Finite(EmissionColorLinear) || Vector3.Min(EmissionColorLinear, Vector3.Zero) != Vector3.Zero ||
+            !RenderMath.Finite(EmissionColorLinear * EmissionStrength))
+            throw new RenderContractException("MATERIAL_PBR_MAP_FACTOR", "Expected finite normal scale and emission, and occlusion strength in [0,1].");
+    }
+
+    private static void ValidateMap(ForwardMaterialMap? map, string name, TextureColorSpace colorSpace)
+    {
+        if (map is null) return;
+        if (map.Texture is null || map.Texture.ColorSpace != colorSpace)
+            throw new RenderContractException("MATERIAL_PBR_MAP_COLOR_SPACE", $"Map '{name}' requires {colorSpace} pixels. Received {map.Texture?.ColorSpace.ToString() ?? "no image"}.");
+        map.Transform?.Validate(name);
+    }
+}

@@ -23,7 +23,7 @@ public sealed unsafe partial class ForwardRenderer
         var policy=ActiveDeviceBudget??throw RenderBudgetPipelineDiagnostics.PipelineRequired("SCENE_DEVICE_BUDGET_PIPELINE_REQUIRED",RenderBudgetPipelineDiagnostics.DescribeScene(scene));
         policy.ValidateInput(RenderSceneBudget.InputBytes(scene));
         // 失敗候補がcacheやHistoryを変更する前に、保持中のpayloadと候補を保守的に検査する。
-        long retained=checked(_meshes.Values.Sum(m=>(long)m.VertexBytes.Length+m.IndexBytes.Length)+_materials.Values.Sum(m=>(long)m.LogicalBytes));
+        long retained=checked(_meshes.Values.Sum(m=>(long)m.VertexBytes.Length+m.IndexBytes.Length+m.TangentBytes.Length)+_materials.Values.Sum(m=>(long)m.LogicalBytes));
         long needed=checked(retained+RenderSceneBudget.InputBytes(scene));
         if(needed>policy.NativeBytes)throw new RenderContractException("DEVICE_BUDGET_LOGICAL",$"Scene/cache必要量={needed} byte、予算={policy.NativeBytes} byte");
         foreach(var material in scene.Materials)

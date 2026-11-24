@@ -1,5 +1,5 @@
 // Shared Forward BRDF for standard surface inputs and authored GLSL surface inputs.
-float3 forwardEnvironmentSurface(float3 base, float metallic, float roughness, float3 n, float3 world, float2 receiverPlane)
+float3 forwardEnvironmentSurface(float3 base, float metallic, float roughness, float3 n, float3 world, float2 receiverPlane, float occlusion = 1)
 {
     float3 v = frame.viewDirectionOrtho.w > 0 ? normalizedOr(frame.viewDirectionOrtho.xyz, n)
         : normalizedOr(frame.eyeExposure.xyz - world, n);
@@ -18,8 +18,8 @@ float3 forwardEnvironmentSurface(float3 base, float metallic, float roughness, f
     float3 direct = (diffuse + specular) * frame.lightColorAmbient.rgb * frame.lightDirectionIntensity.w * nl
         * engineHdrVisibility(world, receiverPlane);
 #ifdef ENGINE_GLSL_LIT_SURFACE
-    if (sceneEnvironment.lighting.x == 0) return direct + base * frame.lightColorAmbient.w;
+    if (sceneEnvironment.lighting.x == 0) return direct + base * frame.lightColorAmbient.w * occlusion;
 #endif
     float3 environment = forwardEnvironmentRadiance(base, metallic, roughness, n, v);
-    return direct + base * frame.lightColorAmbient.w + environment;
+    return direct + base * frame.lightColorAmbient.w * occlusion + environment * occlusion;
 }

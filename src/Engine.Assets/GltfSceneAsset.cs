@@ -20,15 +20,15 @@ public sealed class GltfPrimitiveAsset
     private readonly ForwardMesh mesh;
     public int MaterialIndex { get; }
     public ForwardMesh Mesh => mesh with { Vertices = mesh.Vertices.ToArray(), Indices = mesh.Indices.ToArray() };
-    public ReadOnlyCollection<Vector4> Tangents { get; }
+    public ReadOnlyCollection<Vector4> Tangents => Array.AsReadOnly(mesh.Tangents ?? []);
     public ReadOnlyCollection<Vector4> Colors { get; }
     private readonly SkinVertex[] skinVertices;
     public SkinVertex[] SkinVertices => skinVertices.Select(v => v with { Joints = v.Joints.ToArray(), Weights = v.Weights.ToArray() }).ToArray();
     internal ReadOnlySpan<SkinVertex> SkinData => skinVertices;
-    internal GltfPrimitiveAsset(ForwardMesh mesh, int materialIndex, Vector4[] tangents, Vector4[] colors, SkinVertex[]? skin = null)
+    internal GltfPrimitiveAsset(ForwardMesh mesh, int materialIndex, Vector4[] colors, SkinVertex[]? skin = null)
     {
         this.mesh = mesh with { Vertices = mesh.Vertices.ToArray(), Indices = mesh.Indices.ToArray() }; MaterialIndex = materialIndex;
-        Tangents = Array.AsReadOnly(tangents.ToArray()); Colors = Array.AsReadOnly(colors.ToArray());
+        Colors = Array.AsReadOnly(colors.ToArray());
         skinVertices = (skin ?? []).Select(v => v with { Joints = v.Joints.ToArray(), Weights = v.Weights.ToArray() }).ToArray();
     }
 }

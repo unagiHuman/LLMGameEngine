@@ -28,15 +28,19 @@
     {
       "category": "Material",
       "name": "MeshStandardMaterial.emissive",
-      "engine": "ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface",
-      "difference": "surface.Emission に linear RGB。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar b = new RenderShaderBuilder(RenderShaderKind.Material);\nvar s = b.MaterialSurface() with { Emission = b.Graph.Constant(new Vector3(.4f,.1f,0), ShaderSemantic.LinearColor) };\nvar program = b.BuildSurface(\"emissive\", s);",
+      "engine": "ForwardPbrMaps.EmissionColorLinear / EmissionStrength / Emission",
+      "difference": "Windows Forward。線形の発光色と強度を掛け、sRGB の画像を線形化して乗算する。",
+      "example": "using Engine.Rendering;\nvar maps = new ForwardPbrMaps { EmissionColorLinear = new(.4f,.1f,0), EmissionStrength = 2 };",
       "refs": [
-        "T:Engine.Rendering.ShaderMaterialSurface",
-        "M:Engine.Rendering.ShaderGraphBuilder.BuildSurface(System.String,Engine.Rendering.ShaderMaterialSurface)",
-        "F:Engine.Rendering.ShaderSemantic.LinearColor"
+        "T:Engine.Rendering.ForwardPbrMaps"
       ],
-      "noEquivalent": false
+      "noEquivalent": false,
+      "examplePath": "examples/standard-pbr-maps/README.md",
+      "searchTerms": [
+        "emissive",
+        "emissiveMap",
+        "emissiveIntensity"
+      ]
     },
     {
       "category": "Material",
@@ -54,22 +58,18 @@
     {
       "category": "Material",
       "name": "MeshStandardMaterial.normalMap",
-      "engine": "MaterialNormalMapping.Decode / ToWorld",
-      "difference": "Data texture を world normal に変換。接線 Y は正。",
-      "example": "using Engine.Rendering;\nvar g = new ShaderGraphBuilder();\nvar map = g.Texture2D(\"normalMap\", ShaderSemantic.None);\nvar n = g.Sample(map, g.Input<ShaderFloat2>(\"uv\"), g.Constant(0f));\nvar world = MaterialNormalMapping.ToWorld(g, MaterialNormalMapping.Decode(g, n, g.Constant(1f)));",
+      "engine": "ForwardPbrMaps.Normal / NormalScale",
+      "difference": "Windows Forward。線形画像の XYZ と強さを使う。接線を渡さない mesh では UV0 と位置の画面微分を使う。",
+      "example": "using Engine.Rendering;\nvar image = new Texture2DAsset(1,1,[128,128,255,255],TextureColorSpace.Data);\nvar maps = new ForwardPbrMaps { Normal = new(image), NormalScale = new(.6f,1) };",
       "refs": [
-        "T:Engine.Rendering.MaterialNormalMapping",
-        "M:Engine.Rendering.MaterialNormalMapping.Decode(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat4},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},System.String,System.Int32)",
-        "M:Engine.Rendering.MaterialNormalMapping.ToWorld(Engine.Rendering.ShaderGraphBuilder,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat3},System.String,System.Int32)",
-        "T:Engine.Rendering.ShaderGraphBuilder",
-        "M:Engine.Rendering.ShaderGraphBuilder.Texture2D(System.String,Engine.Rendering.ShaderSemantic)",
-        "M:Engine.Rendering.ShaderGraphBuilder.Input``1(System.String,Engine.Rendering.ShaderSemantic,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
-        "M:Engine.Rendering.ShaderGraphBuilder.Sample(Engine.Rendering.ShaderSampled2D,Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat2},Engine.Rendering.ShaderExpr{Engine.Rendering.ShaderFloat},Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
-        "M:Engine.Rendering.ShaderGraphBuilder.Constant(System.Single,Engine.Rendering.ShaderSourceSpan,System.String,System.Int32)",
-        "T:Engine.Rendering.ShaderFloat2",
-        "F:Engine.Rendering.ShaderSemantic.None"
+        "T:Engine.Rendering.ForwardPbrMaps"
       ],
-      "noEquivalent": false
+      "noEquivalent": false,
+      "examplePath": "examples/standard-pbr-maps/README.md",
+      "searchTerms": [
+        "normalMap",
+        "normalScale"
+      ]
     },
     {
       "category": "Material",
@@ -1482,6 +1482,92 @@
         "texture.anisotropy",
         "anisotropy",
         "renderer.capabilities.getMaxAnisotropy"
+      ]
+    },
+    {
+      "category": "Material",
+      "name": "MeshStandardMaterial.roughnessMap / metalnessMap",
+      "engine": "ForwardPbrMaps.MetallicRoughness",
+      "difference": "Windows Forward。線形 RGBA の G が粗さ、B が金属度。別々の画像は該当チャンネルを1枚へ詰める。",
+      "example": "using Engine.Rendering;\nvar image = new Texture2DAsset(1,1,[255,140,205,255],TextureColorSpace.Data);\nvar maps = new ForwardPbrMaps { MetallicRoughness = new(image) };",
+      "refs": [
+        "T:Engine.Rendering.ForwardPbrMaps"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/standard-pbr-maps/README.md",
+      "searchTerms": [
+        "roughnessMap",
+        "metalnessMap"
+      ]
+    },
+    {
+      "category": "Material",
+      "name": "MeshStandardMaterial.aoMap",
+      "engine": "ForwardPbrMaps.Occlusion / OcclusionStrength",
+      "difference": "線形画像の R と強さで Windows Forward の間接光を調節する。",
+      "example": "using Engine.Rendering;\nvar image = new Texture2DAsset(1,1,[200,0,0,255],TextureColorSpace.Data);\nvar maps = new ForwardPbrMaps { Occlusion = new(image), OcclusionStrength = .8f };",
+      "refs": [
+        "T:Engine.Rendering.ForwardPbrMaps"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/standard-pbr-maps/README.md",
+      "searchTerms": [
+        "aoMap",
+        "aoMapIntensity"
+      ]
+    },
+    {
+      "category": "Material",
+      "name": "Texture.offset / repeat / rotation",
+      "engine": "TextureUvTransform / ForwardPbrMaps.BaseTransform",
+      "difference": "各画像に UV0 の拡大、原点回りの回転、オフセットを指定。UV1 以降は診断で拒否する。",
+      "example": "using Engine.Rendering;\nvar transform = new TextureUvTransform(new(.1f,0), new(2,2), .3f);\nvar maps = new ForwardPbrMaps { BaseTransform = transform };",
+      "refs": [
+        "T:Engine.Rendering.TextureUvTransform"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/standard-pbr-maps/README.md",
+      "searchTerms": [
+        "texture.offset",
+        "texture.repeat",
+        "texture.rotation",
+        "KHR_texture_transform"
+      ]
+    },
+    {
+      "category": "Material",
+      "name": "MeshStandardMaterial.alphaMap / alphaTest / transparent",
+      "engine": "ForwardMaterial.AlphaCutoff / Blend",
+      "difference": "alphaMap の G を基本色画像の A に掛けて詰める。色係数の A と画像の A の積を AlphaCutoff または AlphaBlend に渡す。",
+      "example": "using Engine.Rendering;\nvar material = new ForwardMaterial(\"mask\",System.Numerics.Vector4.One,0,.5f,[255,255,255,255],new string('0',64),\"Mask\") { PbrMaps = new(), AlphaCutoff = .5f };",
+      "refs": [
+        "T:Engine.Rendering.ForwardMaterial"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/standard-pbr-maps/README.md",
+      "searchTerms": [
+        "alphaMap",
+        "alphaTest",
+        "transparent"
+      ]
+    },
+    {
+      "category": "Material",
+      "name": "BufferGeometry.computeTangents / computeMikkTSpaceTangents",
+      "engine": "RenderMeshTangents.GenerateMikkTSpace / ForwardMesh.Tangents",
+      "difference": "XYZ と鏡像の符号 W を UV0 と三角形から構築する。接線が異なる頂点を分割する。Windows Forward の標準マップで使用する。",
+      "example": "using Engine.Rendering;\nvar mesh = RenderMeshTangents.GenerateMikkTSpace(ForwardGeometry.Quad());",
+      "refs": [
+        "T:Engine.Rendering.RenderMeshTangents",
+        "T:Engine.Rendering.ForwardMesh"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/standard-pbr-maps/README.md",
+      "searchTerms": [
+        "computeTangents",
+        "computeMikkTSpaceTangents",
+        "MikkTSpace",
+        "TANGENT"
       ]
     }
   ]

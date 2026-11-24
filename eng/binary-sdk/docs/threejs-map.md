@@ -7,9 +7,9 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Material** | | | |
 | `MeshStandardMaterial.color / roughness / metalness` | `RenderSceneBuilder.CreateOpaqueMaterial` | linear RGBA。metallic/roughness 既定 0/.5。 | [C#](#example-1) |
 | `MeshPhysicalMaterial` | `RenderSceneBuilder.CreateOpaqueMaterial` | 金属度・粗さのみ。拡張材質は未対応。 | [C#](#example-2) |
-| `MeshStandardMaterial.emissive` | `ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface` | surface.Emission に linear RGB。 | [C#](#example-3) |
+| `MeshStandardMaterial.emissive` | `ForwardPbrMaps.EmissionColorLinear / EmissionStrength / Emission` | Windows Forward。線形の発光色と強度を掛け、sRGB の画像を線形化して乗算する。 | [C#](#example-3) |
 | `MeshStandardMaterial.map` | `RenderSceneBuilder.CreateTexture / SetMaterialTexture` | base texture は sRGB と所有 handle を明示する。 | [C#](#example-4) |
-| `MeshStandardMaterial.normalMap` | `MaterialNormalMapping.Decode / ToWorld` | Data texture を world normal に変換。接線 Y は正。 | [C#](#example-5) |
+| `MeshStandardMaterial.normalMap` | `ForwardPbrMaps.Normal / NormalScale` | Windows Forward。線形画像の XYZ と強さを使う。接線を渡さない mesh では UV0 と位置の画面微分を使う。 | [C#](#example-5) |
 | `transparent / opacity` | `RenderSceneBuilder.AddTransparentMaterial / GlslOutputs.TranslucentMaterial` | GLSL は straight RGBA→premultiplied、作者順。深度書込なし。 | [C#](#example-6) |
 | `side` | `無し` | 材質ごとの FrontSide / BackSide / DoubleSide は無し。glTF の両面フラグは保持するが、既定 Forward 材質は拒否する。 計画 G6。 | [詳細](#example-7) |
 | `MeshBasicMaterial` | `ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface` | 反射ゼロの base と線形 emission で unlit を近似。 | [C#](#example-8) |
@@ -127,6 +127,12 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Texture and geometry** | | | |
 | `Texture mip selection / minFilter` | `ShaderGraphBuilder.SampleImage / TextureSampler` | RGBA8 の暗黙 LOD は Windows Forward 材質フラグメントで選択。TextureMipFilter.None は LOD 0。明示の textureLod と Sample は引き続き指定した段を読む。 | [C#](#example-97) |
 | `Texture.anisotropy / getMaxAnisotropy` | `TextureSampler.Anisotropy / RenderDeviceCapabilities.MaxTextureAnisotropy` | Windows Forward の画像サンプラーで 1〜16、既定 1。選択デバイスの上限を超える値は診断で拒否する。 | [C#](#example-98) |
+| **Material** | | | |
+| `MeshStandardMaterial.roughnessMap / metalnessMap` | `ForwardPbrMaps.MetallicRoughness` | Windows Forward。線形 RGBA の G が粗さ、B が金属度。別々の画像は該当チャンネルを1枚へ詰める。 | [C#](#example-99) |
+| `MeshStandardMaterial.aoMap` | `ForwardPbrMaps.Occlusion / OcclusionStrength` | 線形画像の R と強さで Windows Forward の間接光を調節する。 | [C#](#example-100) |
+| `Texture.offset / repeat / rotation` | `TextureUvTransform / ForwardPbrMaps.BaseTransform` | 各画像に UV0 の拡大、原点回りの回転、オフセットを指定。UV1 以降は診断で拒否する。 | [C#](#example-101) |
+| `MeshStandardMaterial.alphaMap / alphaTest / transparent` | `ForwardMaterial.AlphaCutoff / Blend` | alphaMap の G を基本色画像の A に掛けて詰める。色係数の A と画像の A の積を AlphaCutoff または AlphaBlend に渡す。 | [C#](#example-102) |
+| `BufferGeometry.computeTangents / computeMikkTSpaceTangents` | `RenderMeshTangents.GenerateMikkTSpace / ForwardMesh.Tangents` | XYZ と鏡像の符号 W を UV0 と三角形から構築する。接線が異なる頂点を分割する。Windows Forward の標準マップで使用する。 | [C#](#example-103) |
 
 ## Example 1
 
@@ -150,12 +156,11 @@ new RenderSceneBuilder().CreateOpaqueMaterial("mat", new(.4f,.2f,.1f,1), metalli
 
 `MeshStandardMaterial.emissive`
 
+[ゲーム側の作例](../examples/standard-pbr-maps/README.md)
+
 ```csharp
 using Engine.Rendering;
-using System.Numerics;
-var b = new RenderShaderBuilder(RenderShaderKind.Material);
-var s = b.MaterialSurface() with { Emission = b.Graph.Constant(new Vector3(.4f,.1f,0), ShaderSemantic.LinearColor) };
-var program = b.BuildSurface("emissive", s);
+var maps = new ForwardPbrMaps { EmissionColorLinear = new(.4f,.1f,0), EmissionStrength = 2 };
 ```
 
 ## Example 4
@@ -173,12 +178,12 @@ scene.SetMaterialTexture(scene.CreateOpaqueMaterial("mat", System.Numerics.Vecto
 
 `MeshStandardMaterial.normalMap`
 
+[ゲーム側の作例](../examples/standard-pbr-maps/README.md)
+
 ```csharp
 using Engine.Rendering;
-var g = new ShaderGraphBuilder();
-var map = g.Texture2D("normalMap", ShaderSemantic.None);
-var n = g.Sample(map, g.Input<ShaderFloat2>("uv"), g.Constant(0f));
-var world = MaterialNormalMapping.ToWorld(g, MaterialNormalMapping.Decode(g, n, g.Constant(1f)));
+var image = new Texture2DAsset(1,1,[128,128,255,255],TextureColorSpace.Data);
+var maps = new ForwardPbrMaps { Normal = new(image), NormalScale = new(.6f,1) };
 ```
 
 ## Example 6
@@ -1184,5 +1189,63 @@ var sampled = graph.SampleImage(image, uv);
 ```csharp
 using Engine.Rendering;
 var sampler = new TextureSampler(TextureFilter.Linear, TextureFilter.Linear, TextureMipFilter.Linear) { Anisotropy = 16 };
+```
+
+## Example 99
+
+`MeshStandardMaterial.roughnessMap / metalnessMap`
+
+[ゲーム側の作例](../examples/standard-pbr-maps/README.md)
+
+```csharp
+using Engine.Rendering;
+var image = new Texture2DAsset(1,1,[255,140,205,255],TextureColorSpace.Data);
+var maps = new ForwardPbrMaps { MetallicRoughness = new(image) };
+```
+
+## Example 100
+
+`MeshStandardMaterial.aoMap`
+
+[ゲーム側の作例](../examples/standard-pbr-maps/README.md)
+
+```csharp
+using Engine.Rendering;
+var image = new Texture2DAsset(1,1,[200,0,0,255],TextureColorSpace.Data);
+var maps = new ForwardPbrMaps { Occlusion = new(image), OcclusionStrength = .8f };
+```
+
+## Example 101
+
+`Texture.offset / repeat / rotation`
+
+[ゲーム側の作例](../examples/standard-pbr-maps/README.md)
+
+```csharp
+using Engine.Rendering;
+var transform = new TextureUvTransform(new(.1f,0), new(2,2), .3f);
+var maps = new ForwardPbrMaps { BaseTransform = transform };
+```
+
+## Example 102
+
+`MeshStandardMaterial.alphaMap / alphaTest / transparent`
+
+[ゲーム側の作例](../examples/standard-pbr-maps/README.md)
+
+```csharp
+using Engine.Rendering;
+var material = new ForwardMaterial("mask",System.Numerics.Vector4.One,0,.5f,[255,255,255,255],new string('0',64),"Mask") { PbrMaps = new(), AlphaCutoff = .5f };
+```
+
+## Example 103
+
+`BufferGeometry.computeTangents / computeMikkTSpaceTangents`
+
+[ゲーム側の作例](../examples/standard-pbr-maps/README.md)
+
+```csharp
+using Engine.Rendering;
+var mesh = RenderMeshTangents.GenerateMikkTSpace(ForwardGeometry.Quad());
 ```
 
