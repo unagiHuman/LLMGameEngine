@@ -19,8 +19,6 @@ public sealed partial class GltfSceneAsset
             throw new AssetImportException("GLTF_BINDING_ID", "id/placements");
         if (declarationMaterials is null)
         {
-            if (Placements.Any(p => Primitives[p.PrimitiveIndex].Colors.Any(c => c != Vector4.One)))
-                throw new AssetImportException("GLTF_FORWARD_VERTEX_COLOR", "meshes");
             var materials = new ForwardMaterial[Materials.Count];
             foreach (int i in Placements.Select(p => Primitives[p.PrimitiveIndex].MaterialIndex).Distinct())
                 materials[i] = GltfRenderBinding.DefaultMaterial(this, i, "gltf");

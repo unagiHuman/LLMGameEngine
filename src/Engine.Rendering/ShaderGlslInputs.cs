@@ -61,6 +61,17 @@ public static class GlslInputs
         compiler.BindDeferred("vViewDepth",graph.MaterialFragmentViewDepth,scene:true);
         compiler.Bind("time",time);compiler.Bind("iTime",time);if(colorMap is not null)compiler.BindResource("colorMap",colorMap);return compiler;
     }
+    /// <summary>Bind the standard material inputs and optionally expose interpolated vertex RGBA as vColor.</summary>
+    public static ShaderGlslCompiler Material(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat> time, bool vertexColors, ShaderSampled2D? colorMap = null)
+    {
+        var compiler = Material(graph, time, colorMap);
+        if (vertexColors)
+        {
+            compiler.UseLitVertexColors = true;
+            compiler.BindDeferred("vColor", () => graph.ReuseInput<ShaderFloat4>(MaterialAttributeInputs.FragmentColor, ShaderSemantic.None));
+        }
+        return compiler;
+    }
     /// <summary>Bind a caller-supplied clock and output extent. UV is the current output pixel center;
     /// fragCoord uses a lower-left origin, while the existing output UV uses upper-left row order.</summary>
     public static ShaderGlslCompiler Post(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat> time,

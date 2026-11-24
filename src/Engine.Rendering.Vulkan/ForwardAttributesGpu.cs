@@ -1,0 +1,272 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Engine.Rendering;
+using Silk.NET.Vulkan;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed unsafe partial class ForwardRenderer
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct AttributeOffsets(uint Vertex, uint Instance, uint Color);
+
+    private sealed record ForwardAttributeLayout(MaterialAttribute[] Vertex, bool Color);
+
+    private DescriptorSetLayout _attributeFrameLayout;
+    private DescriptorPool _attributeFramePool;
+    private readonly Dictionary<ulong, DescriptorSet> _attributeFrameSets = [];
+    private NativeBuffer? _attributeStorage;
+    private Vector4[] _uploadedAttributeStorage = [];
+    private AttributeOffsets[] _activeAttributeOffsets = [];
+
+    private static bool SameVertexStreams(ForwardMesh mesh, MeshTarget target)
+        => target.VertexStreams is { } older ? older.SameVertexStreams(mesh) : !mesh.HasVertexStreams;
+
+    private void PrepareAttributeCapacity(ForwardScene scene)
+        => EnsureAttributeStorage(ValidateForwardAttributeInputs(scene, SceneAttributeLayouts(scene)));
+
+    private bool StandardVertexColors(ForwardMaterial material)
+        => material.VertexColors && HasStandardEnvironmentSurface(material);
+
+    private bool UsesForwardVertexAttributes(MaterialShaderPackage package)
+        => MaterialAttributeInputs.Required(package.Vertex, package.Fragment);
+
+    private ForwardAttributeLayout?[] SceneAttributeLayouts(ForwardScene scene)
+    {
+        if (_materialProgramLibrary?.Programs.Values.Any(UsesForwardVertexAttributes) != true &&
+            !scene.Materials.Any(material => material.VertexColors))
+            return [];
+        var layouts = new ForwardAttributeLayout?[scene.Materials.Length];
+        for (int i = 0; i < layouts.Length; i++)
+        {
+            var material = scene.Materials[i];
+            if (StandardVertexColors(material))
+            {
+                layouts[i] = new([], true);
+                continue;
+            }
+            var binding = DeclaredMaterialBinding(material);
+            var package = binding is null ? _defaultMaterialPackage : _materialProgramLibrary?.FindPackage(binding.ProgramId);
+            if (package is null || !UsesForwardVertexAttributes(package))
+            {
+                if (material.VertexColors)
+                    throw new RenderContractException("MATERIAL_VERTEX_COLOR_PROGRAM",
+                        $"Material '{material.Id}' enables vertex colors but its authored program does not read color or vColor.");
+                continue;
+            }
+            bool color = MaterialAttributeInputs.ReadVertexColor(package.Vertex) || MaterialAttributeInputs.ReadFragmentColor(package.Fragment);
+            if (material.VertexColors && !color)
+                throw new RenderContractException("MATERIAL_VERTEX_COLOR_PROGRAM",
+                    $"Material '{material.Id}' enables vertex colors but its authored program does not read color or vColor.");
+            layouts[i] = new(MaterialAttributeInputs.For(package.Vertex), color);
+        }
+        return layouts;
+    }
+
+    private int ValidateForwardAttributeInputs(ForwardScene scene, ForwardAttributeLayout?[] layouts)
+    {
+        if (!layouts.Any(layout => layout is not null)) return 0;
+        if (IsDeferred || UsesForwardSurfaceData || UsesOpaqueDepthPhase || HasGeneratedGeometry || scene.LodCrossfadeEnabled)
+            throw new RenderContractException("MATERIAL_ATTRIBUTES_FORWARD_REQUIRED", "Vertex colors and named attributes require standard Windows Forward.");
+        ValidateVertexAttributeLocation();
+        long elements = 0;
+        var checkedPairs = new HashSet<(int Mesh, int Material)>();
+        foreach (var instance in scene.Instances)
+        {
+            var layout = layouts[instance.MaterialIndex];
+            if (layout is null || !checkedPairs.Add((instance.MeshIndex, instance.MaterialIndex))) continue;
+            var mesh = scene.Meshes[instance.MeshIndex];
+            var material = scene.Materials[instance.MaterialIndex];
+            foreach (var input in layout.Vertex)
+            {
+                var stream = mesh.CustomVertexData.FirstOrDefault(x => x.Name == input.Name);
+                if (input.PerInstance || stream is null || stream.Type != input.Type)
+                    throw new RenderContractException("MATERIAL_VERTEX_ATTRIBUTE_BINDING",
+                        $"Material '{material.Id}', mesh '{mesh.Id}', attribute '{input.Name}': expected {input.Type}, found {stream?.Type.ToString() ?? "missing"}.");
+            }
+            elements = checked(elements + (long)mesh.Vertices.Length * (layout.Vertex.Length + (layout.Color && !mesh.VertexColorData.IsEmpty ? 1 : 0)));
+        }
+        long bytes = checked(Math.Max(1, elements) * 16);
+        if (bytes > _deviceLimits.MaxStorageBufferRange || bytes > Array.MaxLength)
+            throw new RenderContractException("MATERIAL_ATTRIBUTE_DEVICE_RANGE", $"Attribute storage requests {bytes} bytes. maxStorageBufferRange={_deviceLimits.MaxStorageBufferRange}.");
+        (scene.DeviceBudget ?? RenderBudgetPolicy.Compatibility).ValidateInput(bytes);
+        ActiveDeviceBudget?.ValidateInput(bytes);
+        return (int)bytes;
+    }
+
+    private void ValidateVertexAttributeLocation()
+    {
+        if (_deviceLimits.MaxVertexInputAttributes <= MaterialAttributeInputs.Location)
+            throw new RenderContractException("MATERIAL_ATTRIBUTE_DEVICE_LOCATION",
+                $"Forward attributes use vertex location {MaterialAttributeInputs.Location}; maxVertexInputAttributes={_deviceLimits.MaxVertexInputAttributes}.");
+        if (_deviceLimits.MaxPerStageDescriptorStorageBuffers < 1)
+            throw new RenderContractException("MATERIAL_ATTRIBUTE_DEVICE_STORAGE", "Forward vertex attributes need a vertex-stage storage buffer.");
+    }
+
+    private void CreateAttributeFrameLayout()
+    {
+        if (_attributeFrameLayout.Handle != 0) return;
+        ValidateVertexAttributeLocation();
+        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[4];
+        bindings[0] = new(0, DescriptorType.UniformBuffer, 1, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit);
+        bindings[1] = new(1, DescriptorType.SampledImage, 1, ShaderStageFlags.FragmentBit);
+        bindings[2] = new(2, DescriptorType.Sampler, 1, ShaderStageFlags.FragmentBit);
+        bindings[3] = new(MaterialAttributeInputs.Binding, DescriptorType.StorageBuffer, 1, ShaderStageFlags.VertexBit);
+        var info = new DescriptorSetLayoutCreateInfo
+        {
+            SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 4, PBindings = bindings
+        };
+        CandidateCheck(CreateBudgetDescriptorSetLayout(_device, in info, null, out _attributeFrameLayout), "CreateAttributeFrameLayout");
+        Created();
+    }
+
+    private void EnsureAttributeStorage(int bytes)
+    {
+        if (bytes == 0 || _attributeStorage is { } storage && storage.Bytes >= (ulong)bytes) return;
+        DrainGpuFrames();
+        CreateAttributeFrameLayout();
+        var next = Buffer((ulong)bytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit);
+        try
+        {
+            if (_attributeFramePool.Handle == 0)
+            {
+                uint count = (uint)_shadows.Count;
+                DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[4]
+                {
+                    new(DescriptorType.UniformBuffer, count), new(DescriptorType.SampledImage, count),
+                    new(DescriptorType.Sampler, count), new(DescriptorType.StorageBuffer, count)
+                };
+                var pool = new DescriptorPoolCreateInfo
+                {
+                    SType = StructureType.DescriptorPoolCreateInfo, MaxSets = count, PoolSizeCount = 4, PPoolSizes = sizes
+                };
+                CandidateCheck(CreateBudgetDescriptorPool(_device, in pool, null, out _attributeFramePool), "CreateAttributeFramePool");
+                Created();
+                WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[3];
+                foreach (var target in _shadows.Values)
+                {
+                    var layout = _attributeFrameLayout;
+                    var allocation = new DescriptorSetAllocateInfo
+                    {
+                        SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = _attributeFramePool, DescriptorSetCount = 1, PSetLayouts = &layout
+                    };
+                    CandidateCheck(_vk.AllocateDescriptorSets(_device, in allocation, out var set), "AllocateAttributeFrameSet");
+                    Created();
+                    _attributeFrameSets.Add(target.Set.Handle, set);
+                    var uniform = new DescriptorBufferInfo(_uniform.Handle, 0, 208);
+                    var image = new DescriptorImageInfo { ImageView = target.Image.View, ImageLayout = ImageLayout.DepthStencilReadOnlyOptimal };
+                    var sampler = new DescriptorImageInfo { Sampler = _sampler };
+                    writes[0] = new() { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &uniform };
+                    writes[1] = new() { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 1, DescriptorCount = 1, DescriptorType = DescriptorType.SampledImage, PImageInfo = &image };
+                    writes[2] = new() { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 2, DescriptorCount = 1, DescriptorType = DescriptorType.Sampler, PImageInfo = &sampler };
+                    _vk.UpdateDescriptorSets(_device, 3, writes, 0, null);
+                }
+            }
+            var buffer = new DescriptorBufferInfo(next.Handle, 0, next.Bytes);
+            foreach (var set in _attributeFrameSets.Values)
+            {
+                var write = new WriteDescriptorSet
+                {
+                    SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = MaterialAttributeInputs.Binding,
+                    DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &buffer
+                };
+                _vk.UpdateDescriptorSets(_device, 1, in write, 0, null);
+            }
+        }
+        catch
+        {
+            if (!_poisoned) Free(next);
+            if (_attributeStorage is null) DestroyAttributeFramePool();
+            throw;
+        }
+        if (_attributeStorage is not null) Free(_attributeStorage);
+        _attributeStorage = next;
+        _uploadedAttributeStorage = [];
+    }
+
+    private void PrepareAttributeUploads(ForwardScene scene, List<ForwardInstance> instances)
+    {
+        var layouts = SceneAttributeLayouts(scene);
+        int bytes = ValidateForwardAttributeInputs(scene, layouts);
+        if (bytes == 0)
+        {
+            if (_activeAttributeOffsets.Length != 0) _instancePackingSnapshots.Clear();
+            _activeAttributeOffsets = [];
+            return;
+        }
+        EnsureAttributeStorage(bytes);
+        var offsets = new AttributeOffsets[instances.Count];
+        var pairs = new Dictionary<(int Mesh, int Material), AttributeOffsets>();
+        var values = new List<Vector4>(bytes / 16);
+        for (int i = 0; i < instances.Count; i++)
+        {
+            var instance = instances[i];
+            var layout = layouts[instance.MaterialIndex];
+            if (layout is null) continue;
+            var key = (instance.MeshIndex, instance.MaterialIndex);
+            if (!pairs.TryGetValue(key, out var row))
+            {
+                var mesh = scene.Meshes[instance.MeshIndex];
+                uint vertex = (uint)values.Count;
+                if (layout.Vertex.Length != 0)
+                {
+                    var streams = layout.Vertex.Select(input => mesh.CustomVertexData.Single(stream => stream.Name == input.Name)).ToArray();
+                    for (int v = 0; v < mesh.Vertices.Length; v++)
+                        foreach (var stream in streams) values.Add(stream[v]);
+                }
+                uint color = uint.MaxValue;
+                if (layout.Color && !mesh.VertexColorData.IsEmpty)
+                {
+                    color = (uint)values.Count;
+                    foreach (var value in mesh.VertexColorData) values.Add(value);
+                }
+                row = new(vertex, 0, color);
+                pairs.Add(key, row);
+            }
+            offsets[i] = row;
+        }
+        if (values.Count == 0) values.Add(Vector4.One);
+        ReadOnlySpan<Vector4> next = CollectionsMarshal.AsSpan(values);
+        var previousBytes = MemoryMarshal.AsBytes(_uploadedAttributeStorage.AsSpan());
+        var followingBytes = MemoryMarshal.AsBytes(next);
+        if (!followingBytes.SequenceEqual(previousBytes))
+        {
+            if (followingBytes.Length != previousBytes.Length) Write(_attributeStorage!, followingBytes);
+            else
+            {
+                // One contiguous mapped upload for the changed interval. Base matrices stay in their existing buffer.
+                int first = 0, last = next.Length;
+                while (previousBytes.Slice(first * 16, 16).SequenceEqual(followingBytes.Slice(first * 16, 16))) first++;
+                while (previousBytes.Slice((last - 1) * 16, 16).SequenceEqual(followingBytes.Slice((last - 1) * 16, 16))) last--;
+                Write(_attributeStorage!, followingBytes.Slice(first * 16, (last - first) * 16), (ulong)first * 16);
+            }
+            _uploadedAttributeStorage = next.ToArray();
+        }
+        if (!_activeAttributeOffsets.AsSpan().SequenceEqual(offsets)) _instancePackingSnapshots.Clear();
+        _activeAttributeOffsets = offsets;
+    }
+
+    private DescriptorSet AttributeFrame(DescriptorSet frame) => _attributeFrameSets[frame.Handle];
+
+    private void DestroyAttributeFramePool()
+    {
+        if (_attributeFramePool.Handle == 0) return;
+        _vk.DestroyDescriptorPool(_device, _attributeFramePool, null);
+        Destroyed();
+        foreach (var set in _attributeFrameSets.Values) if (set.Handle != 0) Destroyed();
+        _attributeFrameSets.Clear();
+        _attributeFramePool = default;
+    }
+
+    private void DestroyForwardAttributes()
+    {
+        DestroyAttributeFramePool();
+        if (_attributeFrameLayout.Handle != 0)
+        {
+            _vk.DestroyDescriptorSetLayout(_device, _attributeFrameLayout, null);
+            Destroyed();
+        }
+        _uploadedAttributeStorage = [];
+        _activeAttributeOffsets = [];
+    }
+}

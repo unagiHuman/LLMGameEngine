@@ -136,7 +136,27 @@ public sealed unsafe partial class ForwardRenderer
     private void ValidatePrepared(ForwardReloadCandidate candidate,ForwardFrameInput prepared)
     {
         var old=_developmentInput!;if(candidate.ExpectedRenderEpoch!=_developmentEpoch||prepared.Binding.RenderEpoch!=checked(_developmentEpoch+1)||prepared.Binding.AssetHash==_developmentManifest||prepared.Binding.RunId!=old.Binding.RunId||prepared.Binding.BuildHash!=old.Binding.BuildHash||prepared.Binding.Tick!=old.Binding.Tick||prepared.Binding.SimEpoch!=old.Binding.SimEpoch||prepared.Profile!=old.Profile||prepared.ShadowEnabled!=old.ShadowEnabled||prepared.Instanced!=old.Instanced||!prepared.Ui.SequenceEqual(old.Ui)||prepared.Scene.Camera!=old.Scene.Camera||prepared.Scene.DirectionalShadowSelectionCamera!=old.Scene.DirectionalShadowSelectionCamera||!prepared.Scene.Instances.SequenceEqual(old.Scene.Instances)||prepared.Scene.Meshes.Length!=old.Scene.Meshes.Length||prepared.Scene.Materials.Length!=old.Scene.Materials.Length)throw new RenderContractException("RELOAD_PREPARED_BINDING");
-        bool found=false;for(int i=0;i<old.Scene.Meshes.Length;i++){var a=old.Scene.Meshes[i];var b=prepared.Scene.Meshes[i];if(a.Id!=b.Id)throw new RenderContractException("RELOAD_ASSET_ID");if(candidate.Kind=="mesh"&&a.Id==candidate.StableId){var decoded=ForwardReloadPayload.DecodeMesh(candidate.StableId,candidate.Payload,candidate.SourceSha256);if (!a.TangentData.IsEmpty || !b.TangentData.IsEmpty) throw new RenderContractException("RELOAD_MESH_TANGENTS", "FMV1 cannot replace a mesh with tangents. Use a RenderSceneDocument candidate.");if(!b.Vertices.SequenceEqual(decoded.Vertices)||!b.Indices.SequenceEqual(decoded.Indices)||b.AssetSha256!=decoded.AssetSha256)throw new RenderContractException("RELOAD_MESH_BINDING");found=true;}else if(!a.TangentData.SequenceEqual(b.TangentData)||!a.Vertices.SequenceEqual(b.Vertices)||!a.Indices.SequenceEqual(b.Indices)||a.AssetSha256!=b.AssetSha256)throw new RenderContractException("RELOAD_UNRELATED_ASSET");}
+        bool found = false;
+        for (int i = 0; i < old.Scene.Meshes.Length; i++)
+        {
+            var before = old.Scene.Meshes[i];
+            var after = prepared.Scene.Meshes[i];
+            if (before.Id != after.Id) throw new RenderContractException("RELOAD_ASSET_ID");
+            if (candidate.Kind == "mesh" && before.Id == candidate.StableId)
+            {
+                if (!before.TangentData.IsEmpty || !after.TangentData.IsEmpty)
+                    throw new RenderContractException("RELOAD_MESH_TANGENTS", "FMV1 cannot replace a mesh with tangents. Use a RenderSceneDocument candidate.");
+                if (before.HasVertexStreams || after.HasVertexStreams)
+                    throw new RenderContractException("RELOAD_MESH_VERTEX_STREAMS", $"FMV1 cannot replace mesh '{before.Id}' with color or named attributes. Use a RenderSceneDocument candidate.");
+                var decoded = ForwardReloadPayload.DecodeMesh(candidate.StableId, candidate.Payload, candidate.SourceSha256);
+                if (!after.Vertices.SequenceEqual(decoded.Vertices) || !after.Indices.SequenceEqual(decoded.Indices) || after.AssetSha256 != decoded.AssetSha256)
+                    throw new RenderContractException("RELOAD_MESH_BINDING");
+                found = true;
+            }
+            else if (!before.SameVertexStreams(after) || !before.TangentData.SequenceEqual(after.TangentData) ||
+                !before.Vertices.SequenceEqual(after.Vertices) || !before.Indices.SequenceEqual(after.Indices) || before.AssetSha256 != after.AssetSha256)
+                throw new RenderContractException("RELOAD_UNRELATED_ASSET");
+        }
         for(int i=0;i<old.Scene.Materials.Length;i++){var a=old.Scene.Materials[i];var b=prepared.Scene.Materials[i];if(a.Id!=b.Id||a.BaseColorLinear!=b.BaseColorLinear||a.Metallic!=b.Metallic||a.Roughness!=b.Roughness||a.Blend!=b.Blend||MaterialValueHash(a)!=MaterialValueHash(b))throw new RenderContractException("RELOAD_MATERIAL_UNSUPPORTED");if(candidate.Kind=="texture"&&a.Id==candidate.StableId){if (a.PbrMaps is not null || b.PbrMaps is not null) throw new RenderContractException("RELOAD_TEXTURE_PBR_MAPS", "Use a RenderSceneDocument candidate to replace standard PBR images.");if(TextureHash(ForwardTexturePayload.Apply(a,candidate.Payload,candidate.EncodingVersion,candidate.CookedSha256))!=TextureHash(b)||b.AssetSha256!=candidate.CookedSha256)throw new RenderContractException("RELOAD_TEXTURE_BINDING");found=true;}else if(a.PbrMaps?.NativeHash("") != b.PbrMaps?.NativeHash("")||TextureHash(a)!=TextureHash(b)||a.AssetSha256!=b.AssetSha256)throw new RenderContractException("RELOAD_UNRELATED_ASSET");}
         if(candidate.Kind=="forward-fragment")found=candidate.StableId=="forward-fragment";if(!found)throw new RenderContractException("RELOAD_UNKNOWN_ASSET");
     }

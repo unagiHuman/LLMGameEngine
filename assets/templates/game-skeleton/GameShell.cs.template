@@ -395,7 +395,7 @@ public sealed class GameShell : IDisposable
         string renderIdentity = shaderOwner.authorRenderIdentity ?? hash;
         var binding = new ForwardBinding("skeleton", renderIdentity, state, hash, renderIdentity, checked((int)Tick), 1, 1);
         bool authorOrder = shaderOwner.authorComposition?.RequiresAuthorInstanceOrder == true;
-        var frame = BuildScene(builder, binding, authorOrder);
+        var frame = BuildScene(builder, binding, authorOrder, draw.ShadowsEnabled);
         if (draw.Environment is not null || draw.EnvironmentBackground is not null)
         {
             if (!shaderOwner.UsesHdrForward) throw new RenderContractException("ENVIRONMENT_FORWARD_HDR_REQUIRED",
@@ -416,9 +416,9 @@ public sealed class GameShell : IDisposable
         var ui = new UiDocument(); ui.AddImage("hud", UiRectTransform.Fixed(16,16,canvasWidth,canvasHeight), text.GetOrCook(label, advice.Options).Texture);
         return frame.WithOverlay(ui.Layout(width,height).Draw(new UiInteraction()));
     }
-    private static RenderSceneFrame BuildScene(RenderSceneBuilder builder, ForwardBinding binding, bool authorOrder)
-        => authorOrder ? builder.BuildFrameInAuthorOrder(binding, "main", shadowEnabled: false)
-            : builder.BuildFrame(binding, "main", shadowEnabled: false);
+    private static RenderSceneFrame BuildScene(RenderSceneBuilder builder, ForwardBinding binding, bool authorOrder, bool shadows)
+        => authorOrder ? builder.BuildFrameInAuthorOrder(binding, "main", shadowEnabled: shadows)
+            : builder.BuildFrame(binding, "main", shadowEnabled: shadows);
 #if SKELETON_DEV
     private RenderSceneBuilder? developmentLastBuilder;
     private bool developmentLastAuthorOrder;
@@ -430,8 +430,8 @@ public sealed class GameShell : IDisposable
         var builder = developmentLastBuilder!;
         if (builder.Revision != scene.AuthoringRevision)
             throw new RenderContractException("SKELETON_CANDIDATE_SCENE_CHANGED", "The scene builder changed after the accepted frame.");
-        var reordered = BuildScene(builder, scene.Binding, authorOrder);
         var input = scene.ToForwardFrameInput();
+        var reordered = BuildScene(builder, scene.Binding, authorOrder, input.ShadowEnabled);
         return input.Scene.Environment is null && input.Scene.EnvironmentBackground is null ? reordered
             : reordered.WithEnvironment(input.Scene.Environment, input.Scene.EnvironmentBackground);
     }

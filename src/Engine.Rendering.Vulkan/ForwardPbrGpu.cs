@@ -18,17 +18,20 @@ public sealed unsafe partial class ForwardRenderer
 
     private DescriptorSetLayout _pbrMapLayout;
     private PipelineLayout _pbrPipelineLayout;
+    private PipelineLayout _pbrColorPipelineLayout;
     private Pipeline _pbrMaskShadow;
-    private readonly Dictionary<(ForwardMaterialBlend Blend, bool Tangents), Pipeline> _pbrPipelines = [];
+    private Pipeline _pbrColorMaskShadow;
+    private readonly Dictionary<(ForwardMaterialBlend Blend, bool Tangents, bool VertexColors), Pipeline> _pbrPipelines = [];
 
     private void ValidatePbrMaterial(ForwardMaterial material)
     {
-        if (material.PbrMaps is not { } maps) return;
+        if (material.PbrMaps is null && !StandardVertexColors(material)) return;
         if (!OperatingSystem.IsWindows() || IsDeferred || UsesForwardSurfaceData || UsesOpaqueDepthPhase || !HasStandardEnvironmentSurface(material))
             throw new RenderContractException("MATERIAL_PBR_MAP_TARGET",
                 $"Material '{material.Id}' requires the Windows standard Forward color and shadow passes.");
-        foreach (var (name, image) in maps.Images())
-            _ = PbrImageFormat(image.Texture, $"{material.Id}/{name}");
+        if (material.PbrMaps is { } maps)
+            foreach (var (name, image) in maps.Images())
+                _ = PbrImageFormat(image.Texture, $"{material.Id}/{name}");
     }
 
     private Format PbrImageFormat(Texture2DAsset asset, string name)
@@ -44,9 +47,10 @@ public sealed unsafe partial class ForwardRenderer
         return format;
     }
 
-    private void CreatePbrLayout()
+    private PipelineLayout CreatePbrLayout(bool vertexColors = false)
     {
-        if (_pbrPipelineLayout.Handle != 0) return;
+        ref var handle = ref (vertexColors ? ref _pbrColorPipelineLayout : ref _pbrPipelineLayout);
+        if (handle.Handle != 0) return handle;
         CreateSceneEnvironmentLayout();
         var stage = ShaderStageFlags.FragmentBit;
         if (_pbrMapLayout.Handle == 0)
@@ -67,14 +71,20 @@ public sealed unsafe partial class ForwardRenderer
         }
         DescriptorSetLayout* layouts = stackalloc DescriptorSetLayout[4]
             { _frameLayout, _materialLayout, _pbrMapLayout, _sceneEnvironmentDescriptorLayout };
+        if (vertexColors)
+        {
+            CreateAttributeFrameLayout();
+            layouts[0] = _attributeFrameLayout;
+        }
         var draw = new PushConstantRange(stage, 0, 80);
         var pipeline = new PipelineLayoutCreateInfo
         {
             SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 4, PSetLayouts = layouts,
             PushConstantRangeCount = 1, PPushConstantRanges = &draw
         };
-        CandidateCheck(CreateBudgetPipelineLayout(_device, in pipeline, null, out _pbrPipelineLayout), "CreatePbrPipelineLayout");
+        CandidateCheck(CreateBudgetPipelineLayout(_device, in pipeline, null, out handle), "CreatePbrPipelineLayout");
         Created();
+        return handle;
     }
 
     private void EnsurePbrPipelines(ForwardScene scene)
@@ -83,18 +93,23 @@ public sealed unsafe partial class ForwardRenderer
         foreach (var instance in scene.Instances)
         {
             var material = scene.Materials[instance.MaterialIndex];
-            if (material.PbrMaps is null) continue;
+            bool colors = StandardVertexColors(material);
+            if (material.PbrMaps is null && !colors) continue;
             bool tangents = !scene.Meshes[instance.MeshIndex].TangentData.IsEmpty;
-            var key = (material.Blend, tangents);
+            var key = (material.Blend, tangents, colors);
             if (_pbrPipelines.ContainsKey(key)) continue;
-            var vertex = ReadSceneEnvironmentShader(tangents ? "standard-pbr-tangent.vert.spv" : "standard-pbr.vert.spv", 0);
+            string stem = colors ? "standard-pbr-color" : "standard-pbr";
+            var vertex = ReadSceneEnvironmentShader(stem + (tangents ? "-tangent.vert.spv" : ".vert.spv"), 0);
             var fragment = ReadSceneEnvironmentShader(_pipelineSettings is null ? "standard-pbr-ldr.frag.spv" : "standard-pbr-hdr.frag.spv", 4);
-            _pbrPipelines.Add(key, Pipeline(vertex, fragment, _forwardPass, _pbrPipelineLayout, false, false,
-                true, materialBlend: material.Blend, tangentInput: tangents));
+            _pbrPipelines.Add(key, Pipeline(vertex, fragment, _forwardPass, CreatePbrLayout(colors), false, false,
+                true, materialBlend: material.Blend, tangentInput: tangents, attributeOffsets: colors));
         }
         if (_pbrMaskShadow.Handle == 0 && scene.Materials.Any(m => m.PbrMaps is not null && m.AlphaCutoff is not null))
             _pbrMaskShadow = Pipeline(ReadSceneEnvironmentShader("scene-environment-mask-shadow.vert.spv", 0),
                 ReadSceneEnvironmentShader("standard-pbr-mask.frag.spv", 4), _shadowPass, _pbrPipelineLayout, true, false, true);
+        if (_pbrColorMaskShadow.Handle == 0 && scene.Materials.Any(m => StandardVertexColors(m) && m.AlphaCutoff is not null))
+            _pbrColorMaskShadow = Pipeline(ReadSceneEnvironmentShader("standard-pbr-color-mask.vert.spv", 0),
+                ReadSceneEnvironmentShader("standard-pbr-color-mask.frag.spv", 4), _shadowPass, CreatePbrLayout(true), true, false, true, attributeOffsets: true);
     }
 
     private void CreatePbrInputs(MaterialTarget materialTarget, ForwardMaterial material, ForwardPbrMaps maps)
@@ -151,20 +166,25 @@ public sealed unsafe partial class ForwardRenderer
 
     private void BindPbrMaterial(ForwardMaterial material, MaterialTarget target, DescriptorSet frame, bool tangents)
     {
-        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _pbrPipelines[(material.Blend, tangents)]);
+        bool colors = StandardVertexColors(material);
+        var layout = colors ? _pbrColorPipelineLayout : _pbrPipelineLayout;
+        if (colors) frame = AttributeFrame(frame);
+        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _pbrPipelines[(material.Blend, tangents, colors)]);
         DescriptorSet* sets = stackalloc DescriptorSet[4] { frame, target.Set, target.Pbr!.Set, _sceneEnvironment!.Set };
-        _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _pbrPipelineLayout, 0, 4, sets, 0, null);
+        _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, layout, 0, 4, sets, 0, null);
         float* draw = stackalloc float[4] { material.EnvironmentIntensity ?? 1, _hardwareSrgbTextures ? 1 : 0,
-            material.Blend == ForwardMaterialBlend.AlphaBlend ? 1 : 0, material.AlphaCutoff ?? -1 };
-        _vk.CmdPushConstants(_command, _pbrPipelineLayout, ShaderStageFlags.FragmentBit, 0, 16, draw);
+            (material.Blend == ForwardMaterialBlend.AlphaBlend || colors && material.Blend == ForwardMaterialBlend.AlphaAdditive) ? 1 : 0, material.AlphaCutoff ?? -1 };
+        _vk.CmdPushConstants(_command, layout, ShaderStageFlags.FragmentBit, 0, 16, draw);
     }
 
-    private void BindPbrMaskShadow(MaterialTarget target, DescriptorSet frame, float cutoff)
+    private void BindPbrMaskShadow(MaterialTarget target, DescriptorSet frame, float cutoff, bool colors)
     {
-        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _pbrMaskShadow);
+        var layout = colors ? _pbrColorPipelineLayout : _pbrPipelineLayout;
+        if (colors) frame = AttributeFrame(frame);
+        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, colors ? _pbrColorMaskShadow : _pbrMaskShadow);
         DescriptorSet* sets = stackalloc DescriptorSet[3] { frame, target.Set, target.Pbr!.Set };
-        _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _pbrPipelineLayout, 0, 3, sets, 0, null);
-        _vk.CmdPushConstants(_command, _pbrPipelineLayout, ShaderStageFlags.FragmentBit, 12, 4, &cutoff);
+        _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, layout, 0, 3, sets, 0, null);
+        _vk.CmdPushConstants(_command, layout, ShaderStageFlags.FragmentBit, 12, 4, &cutoff);
     }
 
     private void FreePbrInputs(MaterialTarget target)
@@ -186,6 +206,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         foreach (var pipeline in _pbrPipelines.Values) FreePipeline(pipeline);
         FreePipeline(_pbrMaskShadow);
+        FreePipeline(_pbrColorMaskShadow);
+        if (_pbrColorPipelineLayout.Handle != 0) { _vk.DestroyPipelineLayout(_device, _pbrColorPipelineLayout, null); Destroyed(); }
         if (_pbrPipelineLayout.Handle != 0) { _vk.DestroyPipelineLayout(_device, _pbrPipelineLayout, null); Destroyed(); }
         if (_pbrMapLayout.Handle != 0) { _vk.DestroyDescriptorSetLayout(_device, _pbrMapLayout, null); Destroyed(); }
     }

@@ -32,6 +32,7 @@ public sealed class GltfPrimitiveAsset
     /// <summary>Imported tangent data. Mesh.Tangents omits it when the original normals are absent.</summary>
     public ReadOnlyCollection<Vector4> Tangents => tangentsWithoutNormals ?? Array.AsReadOnly(mesh.Tangents ?? []);
     public ReadOnlyCollection<Vector4> Colors { get; }
+    internal bool HasForwardColors { get; }
     private readonly SkinVertex[] skinVertices;
     public SkinVertex[] SkinVertices => skinVertices.Select(v => v with { Joints = v.Joints.ToArray(), Weights = v.Weights.ToArray() }).ToArray();
     internal ReadOnlySpan<SkinVertex> SkinData => skinVertices;
@@ -40,6 +41,7 @@ public sealed class GltfPrimitiveAsset
     {
         this.mesh = mesh with { Vertices = mesh.Vertices.ToArray(), Indices = mesh.Indices.ToArray() }; MaterialIndex = materialIndex;
         Colors = Array.AsReadOnly(colors.ToArray());
+        HasForwardColors = colors.Any(color => color != Vector4.One);
         this.tangentsWithoutNormals = tangentsWithoutNormals is null ? null : Array.AsReadOnly(tangentsWithoutNormals.ToArray());
         skinVertices = (skin ?? []).Select(v => v with { Joints = v.Joints.ToArray(), Weights = v.Weights.ToArray() }).ToArray();
     }

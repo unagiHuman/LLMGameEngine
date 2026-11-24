@@ -22,7 +22,8 @@ public static partial class RenderSceneDocumentJson
         {
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 16 }); var root = document.RootElement;
             int schema = root.GetProperty("schemaVersion").GetInt32();
-            bool pbr = schema == 11;
+            bool streams = schema == 12;
+            bool pbr = schema == 11 || streams;
             if (pbr) schema = root.GetProperty("baseSchema").GetInt32();
             string[] fields = ["schemaVersion", "format", "clear", "shadowEnabled", "meshes", "materials", "instances", "camera", "directionalShadowSelectionCamera"];
             if (pbr) fields = [..fields, "baseSchema"];
@@ -37,6 +38,7 @@ public static partial class RenderSceneDocumentJson
                 string[] meshFields = ["id", "vertices", "indices", "assetSha256", "sourceSymbol"];
                 if (schema >= 4) meshFields = [..meshFields, "fixedTopologyMotion"];
                 if (pbr) meshFields = [..meshFields, "tangents"];
+                if (streams) meshFields = [..meshFields, "vertexColors", "vertexAttributes"];
                 Fields(mesh, meshFields);
                 var vertices = FloatArray(mesh, "vertices", 24, budget is null?65536*8:(int)Math.Min(budget.InputBytes/4,int.MaxValue));
                 if (vertices.Length % 8 != 0)
@@ -56,8 +58,15 @@ public static partial class RenderSceneDocumentJson
                     for (int i = 0; i < tangents.Length; i++)
                         tangents[i] = new(floats[i * 4], floats[i * 4 + 1], floats[i * 4 + 2], floats[i * 4 + 3]);
                 }
+                Vector4[]? colors = streams
+                    ? ReadStream(mesh, "vertexColors", vertexArray.Length, extra => bytes = Charge(bytes, extra)) : null;
+                var attributes = streams ? ReadAttributes(mesh, "vertexAttributes", vertexArray.Length,
+                    extra => bytes = Charge(bytes, extra)) : null;
                 return new ForwardMesh(Text(mesh, "id"), vertexArray, indices, Text(mesh, "assetSha256"), Text(mesh, "sourceSymbol"))
-                { FixedTopologyMotion = schema >= 4 && mesh.GetProperty("fixedTopologyMotion").GetBoolean(), Tangents = tangents };
+                {
+                    FixedTopologyMotion = schema >= 4 && mesh.GetProperty("fixedTopologyMotion").GetBoolean(),
+                    Tangents = tangents, VertexColors = colors, VertexAttributes = attributes
+                };
             }).ToArray();
             var materials = Array(root, "materials", 1, budget is null?128:(int)Math.Min(budget.InputBytes/256,int.MaxValue)).Select(material =>
             {
@@ -65,6 +74,7 @@ public static partial class RenderSceneDocumentJson
                     "sourceSymbol", "blend", "baseTexture", "importSourceSha256", "importTextureSha256", "importAdapter"];
                 if (schema >= 2) materialFields = [..materialFields, "programBinding"];
                 if (pbr) materialFields = [..materialFields, "pbr", "alphaCutoff", "environmentIntensity"];
+                if (streams) materialFields = [..materialFields, "vertexColors"];
                 Fields(material, materialFields);
                 byte[] pixel = Base64(material.GetProperty("baseColorSrgbRgba"), 4); if (pixel.Length != 4) throw new RenderContractException("MATERIAL_UNSUPPORTED");
                 var texture = material.GetProperty("baseTexture").ValueKind == JsonValueKind.Null ? null : ReadTexture(material.GetProperty("baseTexture"),budget);
@@ -74,6 +84,7 @@ public static partial class RenderSceneDocumentJson
                 return new ForwardMaterial(Text(material, "id"), Vector4Value(material, "baseColorLinear"), Number(material, "metallic"), Number(material, "roughness"), pixel, Text(material, "assetSha256"), Text(material, "sourceSymbol"))
                 {
                     Blend = EnumValue<ForwardMaterialBlend>(material, "blend"), BaseTexture = texture, ProgramBinding = binding,
+                    VertexColors = streams && material.GetProperty("vertexColors").GetBoolean(),
                     ImportSourceSha256 = NullableText(material, "importSourceSha256"), ImportTextureSha256 = NullableText(material, "importTextureSha256"), ImportAdapter = NullableText(material, "importAdapter"),
                     PbrMaps = pbr ? ReadPbrMaps(material.GetProperty("pbr"), budget, extra => bytes = Charge(bytes, extra)) : null,
                     AlphaCutoff = pbr && material.GetProperty("alphaCutoff").ValueKind != JsonValueKind.Null ? Number(material, "alphaCutoff") : null,
@@ -93,7 +104,8 @@ public static partial class RenderSceneDocumentJson
             var selection = root.GetProperty("directionalShadowSelectionCamera");
             var scene = new ForwardScene(meshes, materials, instances, ReadCamera(root.GetProperty("camera"))) { DeviceBudget=budget,DirectionalShadowSelectionCamera = selection.ValueKind == JsonValueKind.Null ? null : ReadCamera(selection),LodCrossfadeEnabled=schema==7&&root.GetProperty("lodCrossfadeEnabled").GetBoolean(),GpuGrassWindTick=schema>=8?root.GetProperty("gpuGrassWindTick").GetInt64():null,GpuGrassPopulation=schema==9?RenderGrassPopulation.Parse(root.GetProperty("gpuGrassPopulation").GetRawText()):null };
             var result = RenderSceneDocument.FromScene(scene, Vector4Value(root, "clear"), root.GetProperty("shadowEnabled").GetBoolean(), root.TryGetProperty("shadowSceneId", out var shadowId) ? shadowId.GetString() : null);
-            if (result.LegacyJsonSchemaVersion != schema || result.HasPbrFields != pbr) throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
+            if (result.LegacyJsonSchemaVersion != schema || result.HasVertexFields != streams || !streams && result.HasPbrFields != pbr)
+                throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
             return result;
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException or OverflowException or KeyNotFoundException or ArgumentException)
@@ -104,8 +116,9 @@ public static partial class RenderSceneDocumentJson
     private static string WriteLegacy(RenderSceneDocument document) => Json(writer =>
     {
         var scene = document.OwnedScene;
-        bool pbr = document.HasPbrFields;
-        writer.WriteStartObject(); writer.WriteNumber("schemaVersion", pbr ? 11 : document.LegacyJsonSchemaVersion); writer.WriteString("format", "render-scene-v1");
+        bool streams = document.HasVertexFields;
+        bool pbr = streams || document.HasPbrFields;
+        writer.WriteStartObject(); writer.WriteNumber("schemaVersion", streams ? 12 : pbr ? 11 : document.LegacyJsonSchemaVersion); writer.WriteString("format", "render-scene-v1");
         if (pbr) writer.WriteNumber("baseSchema", document.LegacyJsonSchemaVersion);
         if(scene.LodCrossfadeEnabled)writer.WriteBoolean("lodCrossfadeEnabled",true);
         if(scene.GpuGrassWindTick is{} tick)writer.WriteNumber("gpuGrassWindTick",tick);if(scene.GpuGrassPopulation is{} population){writer.WritePropertyName("gpuGrassPopulation");writer.WriteRawValue(population.CanonicalJson);}
@@ -120,6 +133,11 @@ public static partial class RenderSceneDocumentJson
             {
                 if (mesh.TangentData.IsEmpty) writer.WriteNull("tangents");
                 else Numbers(writer, "tangents", mesh.TangentData.ToArray().SelectMany(tangent => new[] { tangent.X, tangent.Y, tangent.Z, tangent.W }));
+            }
+            if (streams)
+            {
+                WriteStream(writer, "vertexColors", mesh.VertexColorData);
+                WriteAttributes(writer, "vertexAttributes", mesh.CustomVertexData);
             }
             writer.WriteStartArray("indices"); foreach (uint index in mesh.Indices) writer.WriteNumberValue(index); writer.WriteEndArray();
             writer.WriteString("assetSha256", mesh.AssetSha256); writer.WriteString("sourceSymbol", mesh.SourceSymbol); if (document.LegacyJsonSchemaVersion >= 4) writer.WriteBoolean("fixedTopologyMotion", mesh.FixedTopologyMotion); writer.WriteEndObject();
@@ -139,6 +157,7 @@ public static partial class RenderSceneDocumentJson
                 if (material.AlphaCutoff is { } cutoff) writer.WriteNumber("alphaCutoff", cutoff); else writer.WriteNull("alphaCutoff");
                 if (material.EnvironmentIntensity is { } intensity) writer.WriteNumber("environmentIntensity", intensity); else writer.WriteNull("environmentIntensity");
             }
+            if (streams) writer.WriteBoolean("vertexColors", material.VertexColors);
             writer.WriteEndObject();
         }
         writer.WriteEndArray(); writer.WriteStartArray("instances");

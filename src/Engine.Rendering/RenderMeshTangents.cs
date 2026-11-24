@@ -35,13 +35,17 @@ public static class RenderMeshTangents
     {
         ArgumentNullException.ThrowIfNull(mesh);
         mesh.Validate(budget);
-        var representatives = new Dictionary<(Vector3 Position, Vector3 Normal, Vector2 Uv), int>();
+        var representatives = new Dictionary<(Vector3 Position, Vector3 Normal, Vector2 Uv, Vector4 Color,
+            Vector4 Attribute0, Vector4 Attribute1, Vector4 Attribute2, Vector4 Attribute3), int>();
         var welded = new int[mesh.Indices.Length];
+        var attributes = mesh.CustomVertexData;
+        var colorData = mesh.VertexColorData;
         for (int corner = 0; corner < welded.Length; corner++)
         {
             int index = checked((int)mesh.Indices[corner]);
             var vertex = mesh.Vertices[index];
-            var key = (vertex.Position, vertex.Normal, vertex.Uv);
+            var key = (vertex.Position, vertex.Normal, vertex.Uv, colorData.IsEmpty ? default : colorData[index],
+                Attribute(0, index), Attribute(1, index), Attribute(2, index), Attribute(3, index));
             representatives.TryAdd(key, index);
             welded[corner] = representatives[key];
         }
@@ -141,6 +145,8 @@ public static class RenderMeshTangents
         for (int corner = 0; corner < welded.Length; corner++)
             if (collapsed[corner / 3] && surviving.TryGetValue(welded[corner], out var value)) output[corner] = value;
         return Split(mesh, output, budget);
+
+        Vector4 Attribute(int slot, int vertex) => slot < attributes.Count ? attributes[slot][vertex] : default;
     }
 
     private static Vector3 Unit(Vector3 value)
@@ -156,6 +162,7 @@ public static class RenderMeshTangents
         var remap = new Dictionary<(uint Source, Vector4 Tangent), uint>();
         var vertices = new List<ForwardVertex>(mesh.Vertices.Length);
         var tangents = new List<Vector4>(mesh.Vertices.Length);
+        var sources = mesh.HasVertexStreams ? new List<int>(mesh.Vertices.Length) : null;
         var indices = new uint[mesh.Indices.Length];
         for (int i = 0; i < indices.Length; i++)
         {
@@ -166,6 +173,7 @@ public static class RenderMeshTangents
                 remap.Add(key, index);
                 vertices.Add(mesh.Vertices[key.Item1]);
                 tangents.Add(key.Item2);
+                sources?.Add((int)key.Item1);
             }
             indices[i] = index;
         }
@@ -179,6 +187,17 @@ public static class RenderMeshTangents
             Vertices = vertices.ToArray(), Indices = indices, Tangents = tangents.ToArray(),
             AssetSha256 = Convert.ToHexStringLower(hash.GetHashAndReset())
         };
+        if (sources is not null)
+        {
+            var colors = mesh.VertexColors;
+            result = result with
+            {
+                VertexColors = colors is null ? null : sources.Select(i => colors[i]).ToArray(),
+                VertexAttributes = mesh.CustomVertexData.Select(attribute => attribute.Remap(sources)).ToArray()
+            };
+            using var hasher = budget is null ? new RenderMeshContentHasher() : new RenderMeshContentHasher(budget);
+            result = result with { AssetSha256 = hasher.Compute(result) };
+        }
         result.Validate(budget);
         return result;
     }

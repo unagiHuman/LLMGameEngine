@@ -83,6 +83,8 @@ public sealed class SceneDraw
     public ForwardEnvironment? Environment { get; set; }
     /// <summary>Independent scene background for this frame. Leave null to clear it.</summary>
     public ForwardEnvironmentBackground? EnvironmentBackground { get; set; }
+    /// <summary>Enable the frame's directional shadow pass. Mesh placement can enable it for its casters.</summary>
+    public bool ShadowsEnabled { get; set; }
     public string CaptureView { get; set; } = "";
     public ForwardCamera Camera { get; set; } = ForwardCamera.Create(new(6,5,9), Vector3.Zero, new(-4,8,6), Vector3.Zero) with { Ambient = .45f };
     public float Aspect { get; }
@@ -100,7 +102,10 @@ public sealed class SceneDraw
     public void Plane(string id, float width, float depth, Vector3 position = default, Vector4? color = null) => Add(id, PrimitiveFactory.Plane(id, F(width), F(depth)), position, color);
     /// <summary>Place an authored mesh and material. Their IDs identify the retained resources.</summary>
     public void Mesh(string id, ForwardMesh mesh, ForwardMaterial material, Matrix4x4 world, bool castShadow = true)
-        => Builder.AddMesh(mesh).AddMaterial(material).AddInstance(id, mesh.Id, material.Id, world, nextId++, castShadow);
+    {
+        Builder.AddMesh(mesh).AddMaterial(material).AddInstance(id, mesh.Id, material.Id, world, nextId++, castShadow);
+        ShadowsEnabled |= castShadow;
+    }
     /// <summary>Place a mesh from PrimitiveFactory with an authored material.</summary>
     public void Mesh(string id, PrimitiveAsset primitive, ForwardMaterial material, Matrix4x4 world, bool castShadow = true)
         => Mesh(id, primitive.Mesh, material, world, castShadow);
@@ -127,5 +132,6 @@ public sealed class SceneDraw
     {
         Builder.AddMesh(primitive.Mesh).AddOpaqueMaterial(id, color ?? new Vector4(.26f,.32f,.38f,1))
             .AddInstance(id, primitive.Id, id, Matrix4x4.CreateTranslation(position), nextId++, castShadow);
+        ShadowsEnabled |= castShadow;
     }
 }

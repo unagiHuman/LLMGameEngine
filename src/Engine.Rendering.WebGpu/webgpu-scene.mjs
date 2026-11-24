@@ -43,6 +43,7 @@ export async function validateScenePacket(envelope) {
   if(!Array.isArray(scene.meshes)||scene.meshes.length<1||scene.meshes.length>128||!Array.isArray(scene.materials)||scene.materials.length<1||scene.materials.length>128)throw fail('WEBGPU_SCENE_BOUNDS');
   let logicalBytes=sceneInstanceCapacity(scene)*160+(scene.gpuGrassPopulation?grassPopulationDefinition(scene.gpuGrassPopulation).bytes:0),textureBytes=0;const meshes=new Set(),materials=new Set();
   for(const m of scene.meshes){
+    if(Object.hasOwn(m,'vertexColors')||Object.hasOwn(m,'vertexAttributes'))throw fail('TARGET_VERTEX_STREAMS_FORWARD');
     keys(m,['name','vertices','indices',...([6,8,9,10,11,12,13].includes(envelope.schemaVersion)?['fixedTopologyMotion']:[])]);
     if([6,8,9,10,11,12,13].includes(envelope.schemaVersion)&&typeof m.fixedTopologyMotion!=='boolean')throw fail('WEBGPU_SCENE_MESH_MOTION');
     if(!id(m.name)||meshes.has(m.name)||!Array.isArray(m.vertices)||m.vertices.length<24||m.vertices.length>65536*8||m.vertices.length%8||!m.vertices.every(finite)||!Array.isArray(m.indices)||m.indices.length<3||m.indices.length>196608||m.indices.length%3||m.indices.some(i=>!Number.isInteger(i)||i<0||i>=m.vertices.length/8))throw fail('WEBGPU_SCENE_MESH');
@@ -50,6 +51,7 @@ export async function validateScenePacket(envelope) {
     meshes.add(m.name);logicalBytes+=m.vertices.length*4+m.indices.length*4+m.vertices.length/8*16;
   }
   for(const m of scene.materials){
+    if(Object.hasOwn(m,'vertexColors'))throw fail('TARGET_VERTEX_COLORS_FORWARD');
     keys(m,envelope.schemaVersion>=3?['id','texture','program',...(envelope.schemaVersion>=7?['blend']:[])]:['id','texture']);
     if(!id(m.id)||materials.has(m.id))throw fail('WEBGPU_SCENE_MATERIAL');materials.add(m.id);
     if(envelope.schemaVersion>=7&&!['Opaque','AlphaBlend','AlphaAdditive'].includes(m.blend))throw fail('WEBGPU_SCENE_BLEND');

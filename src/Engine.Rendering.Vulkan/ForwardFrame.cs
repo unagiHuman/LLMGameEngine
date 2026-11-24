@@ -31,13 +31,22 @@ public sealed unsafe partial class ForwardRenderer
         var tangentData = MemoryMarshal.AsBytes(mesh.TangentData);
         _meshes.TryGetValue(mesh.Id,out var old);
         bool sameTangents = old is not null && tangentData.SequenceEqual(old.TangentBytes);
-        if(!_legacyCpuPreparation&&old is not null&&sameTangents&&vertexData.SequenceEqual(old.VertexBytes)&&indexData.SequenceEqual(old.IndexBytes))
+        bool sameStreams = old is not null && SameVertexStreams(mesh, old);
+        if(!_legacyCpuPreparation&&old is not null&&sameTangents&&sameStreams&&vertexData.SequenceEqual(old.VertexBytes)&&indexData.SequenceEqual(old.IndexBytes))
         {_cpuMeshByteReuses++;return;}
         byte[]? vertices=null,indices=null;string hash;
-        if(_legacyCpuPreparation && tangentData.IsEmpty)
+        if(_legacyCpuPreparation && tangentData.IsEmpty && !mesh.HasVertexStreams)
         {vertices=vertexData.ToArray();indices=indexData.ToArray();hash=Convert.ToHexStringLower(SHA256.HashData(vertices.Concat(indices).ToArray()));}
-        else{using var content=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);content.AppendData(vertexData);content.AppendData(indexData);if(!tangentData.IsEmpty){content.AppendData("tangents-v1"u8);content.AppendData(tangentData);}hash=Convert.ToHexStringLower(content.GetHashAndReset());}
+        else{using var content=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);content.AppendData(vertexData);content.AppendData(indexData);if(!tangentData.IsEmpty){content.AppendData("tangents-v1"u8);content.AppendData(tangentData);}mesh.AppendVertexStreamsToHash(content);hash=Convert.ToHexStringLower(content.GetHashAndReset());}
         _cpuMeshHashes++;
+        if (!_legacyCpuPreparation && old is not null && sameTangents && !sameStreams &&
+            vertexData.SequenceEqual(old.VertexBytes) && indexData.SequenceEqual(old.IndexBytes))
+        {
+            _preparedPreview = null;
+            old.VertexStreams = mesh.HasVertexStreams ? mesh : null;
+            old.Hash = hash;
+            return;
+        }
         if(old is not null&&old.Hash==hash)
         {if(!_legacyCpuPreparation){old.VertexBytes=vertexData.ToArray();old.IndexBytes=indexData.ToArray();}return;}
         // The synchronous owner has already observed its previous Fence before EnsureMesh.
@@ -54,6 +63,7 @@ public sealed unsafe partial class ForwardRenderer
             // Publish new CPU bytes/content identity only after Map/copy/Unmap succeeded.
             // A failed write cannot issue a false new-content receipt or reuse counter.
             vertexData.CopyTo(old.VertexBytes);old.Hash=hash;
+            old.VertexStreams=mesh.HasVertexStreams?mesh:null;
             _cpuMeshVertexOnlyUpdates++;_cpuMeshVertexOnlyUploadBytes+=vertexData.Length;_cpuMeshIndexUploadReuses++;
             return;
         }
@@ -66,12 +76,13 @@ public sealed unsafe partial class ForwardRenderer
         {
             Write(old.Vertices,vertexData);Write(old.Indices,indexData);
             old.Hash=hash;old.IndexCount=(uint)mesh.Indices.Length;
+            old.VertexStreams=mesh.HasVertexStreams?mesh:null;
             // These comparison snapshots are owned by the renderer. Commit
             // their contents only after both writes have succeeded.
             vertexData.CopyTo(old.VertexBytes);indexData.CopyTo(old.IndexBytes);return;
         }
 
-        var target=new MeshTarget{Hash=hash,IndexCount=(uint)mesh.Indices.Length,VertexBytes=_legacyCpuPreparation?[]:vertices,IndexBytes=_legacyCpuPreparation?[]:indices};
+        var target=new MeshTarget{Hash=hash,IndexCount=(uint)mesh.Indices.Length,VertexBytes=_legacyCpuPreparation?[]:vertices,IndexBytes=_legacyCpuPreparation?[]:indices,VertexStreams=mesh.HasVertexStreams?mesh:null};
         try
         {
             target.Vertices = Buffer((ulong)vertices.Length, BufferUsageFlags.VertexBufferBit);
@@ -179,11 +190,17 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void WriteInstances(ForwardScene scene,List<ForwardInstance> instances)
     {
+        PrepareAttributeUploads(scene, instances);
         EnsureSceneBufferCapacity(scene,instances.Count); if(ReuseInstancePacking(scene,instances) is {} reused){UploadInstances(reused);return;}
         _cpuInstancePacks++;
         _instanceBytes.AsSpan(0,checked(instances.Count*160)).Clear();for(int i=0;i<instances.Count;i++)
         {
             var instance=instances[i];Span<float> data=MemoryMarshal.Cast<byte,float>(_instanceBytes.AsSpan(i*160,160));Matrix(data,0,instance.World);Matrix4x4.Invert(instance.World,out var inverse);var normal=Matrix4x4.Transpose(inverse);var mask=instance.LodCrossfade?.DrawMask??Vector2.Zero;Vector(data,16,new(normal.M11,normal.M12,normal.M13,mask.X));Vector(data,20,new(normal.M21,normal.M22,normal.M23,mask.Y));Vector(data,24,new(normal.M31,normal.M32,normal.M33,instance.GpuGrassWind?1:0));var material=scene.Materials[instance.MaterialIndex];Vector(data,28,material.BaseColorLinear);Vector(data,32,new(material.Metallic,material.Roughness,material.BaseTexture?.Sampler.FilterCode??0,material.BaseTexture?.Sampler.AddressCode??0));BinaryPrimitives.WriteUInt32LittleEndian(_instanceBytes.AsSpan(i*160+144),instance.ObjectId);
+        }
+        for (int i = 0; i < _activeAttributeOffsets.Length; i++)
+        {
+            var offsets = _activeAttributeOffsets[i];
+            MemoryMarshal.Write(_instanceBytes.AsSpan(i * 160 + 148, 12), in offsets);
         }
         var bytes=_instanceBytes.AsSpan(0,instances.Count*160);
         if(_legacyCpuPreparation){Write(_instances,bytes);_cpuInstanceUploads++;}
@@ -278,7 +295,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void BindForwardMaterialSet(ForwardScene scene, DescriptorSet frame, DescriptorSet material)
     {
-        if (scene.Environment is null)
+        if (scene.Environment is null && _activeAttributeOffsets.Length == 0)
         {
             _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _pipelineLayout, 1, 1, in material, 0, null);
             return;

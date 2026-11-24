@@ -11,12 +11,17 @@ $taskLock=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'shader-toolchain.js
 $taskCompiler=Join-Path $taskRoot ('.tools/slang-'+$taskLock.version+'/bin/slangc.exe')
 $taskProducts=[Collections.Generic.List[object]]::new()
 $pbrSource = 'assets/shaders/pipeline/standard-pbr-maps.slang'
+$colorSource = 'assets/shaders/pipeline/standard-pbr-vertex-colors.slang'
 $pbrShaders = @(
     @{name='standard-pbr.vert.spv';source=$pbrSource;entry='pbrVertex';stage='vertex'},
     @{name='standard-pbr-tangent.vert.spv';source=$pbrSource;entry='pbrTangentVertex';stage='vertex'},
     @{name='standard-pbr-hdr.frag.spv';source=$pbrSource;entry='pbrHdrFragment';stage='fragment'},
     @{name='standard-pbr-ldr.frag.spv';source=$pbrSource;entry='pbrLdrFragment';stage='fragment'},
-    @{name='standard-pbr-mask.frag.spv';source=$pbrSource;entry='pbrMaskShadowFragment';stage='fragment'}
+    @{name='standard-pbr-mask.frag.spv';source=$pbrSource;entry='pbrMaskShadowFragment';stage='fragment'},
+    @{name='standard-pbr-color.vert.spv';source=$colorSource;entry='pbrColorVertex';stage='vertex'},
+    @{name='standard-pbr-color-tangent.vert.spv';source=$colorSource;entry='pbrColorTangentVertex';stage='vertex'},
+    @{name='standard-pbr-color-mask.vert.spv';source=$colorSource;entry='pbrColorMaskVertex';stage='vertex'},
+    @{name='standard-pbr-color-mask.frag.spv';source=$colorSource;entry='pbrColorMaskFragment';stage='fragment'}
 )
 foreach($taskShader in @(@{name='scene-environment.frag.spv';source='assets/shaders/pipeline/scene-environment.slang';entry='sceneEnvironmentFragment';stage='fragment'},@{name='scene-environment-background.vert.spv';source='assets/shaders/pipeline/scene-environment-background.slang';entry='environmentBackgroundVertex';stage='vertex'},@{name='scene-environment-background.frag.spv';source='assets/shaders/pipeline/scene-environment-background.slang';entry='environmentBackgroundFragment';stage='fragment'},@{name='scene-environment-mask-shadow.vert.spv';source='assets/shaders/pipeline/scene-environment-mask-shadow.slang';entry='sceneEnvironmentMaskShadowVertex';stage='vertex'},@{name='scene-environment-mask-shadow.frag.spv';source='assets/shaders/pipeline/scene-environment-mask-shadow.slang';entry='sceneEnvironmentMaskShadowFragment';stage='fragment'},@{name='hdr-alpha.frag.spv';source='assets/shaders/pipeline/hdr-alpha.slang';entry='fragmentHdrMain';stage='fragment'},@{name='hdr.frag.spv';source='assets/shaders/pipeline/hdr.slang';entry='fragmentHdrMain';stage='fragment'},@{name='effects.comp.spv';source='assets/shaders/pipeline/effects.slang';entry='effectsMain';stage='compute'},@{name='forward-fxaa.comp.spv';source='assets/shaders/pipeline/forward-fxaa.slang';entry='forwardFxaaMain';stage='compute'},@{name='fsr1-upscale.comp.spv';source='src/Engine.Rendering.Vulkan/Shaders/fsr1-upscale.slang';entry='fsrMain';stage='compute'},@{name='nis-upscale.comp.spv';source='src/Engine.Rendering.Vulkan/Shaders/nis-upscale.slang';entry='nisMain';stage='compute'},@{name='neural.comp.spv';source='assets/shaders/pipeline/neural.slang';entry='neuralMain';stage='compute'},@{name='resource-pack.comp.spv';source='assets/shaders/pipeline/resource-pack.slang';entry='resourcePackMain';stage='compute'},@{name='finite-validation.comp.spv';source='assets/shaders/pipeline/finite-validation.slang';entry='finiteValidationMain';stage='compute'},@{name='geometry-validate.comp.spv';source='assets/shaders/w66-forward/geometry-validate.comp.slang';entry='geometryValidationMain';stage='compute'}) + $pbrShaders){
     $taskPath=Join-Path $taskOutput ('a/'+$taskShader.name)

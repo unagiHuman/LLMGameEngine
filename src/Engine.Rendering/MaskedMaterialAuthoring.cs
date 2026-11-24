@@ -33,7 +33,7 @@ public static partial class MaterialShaderAuthoring
         bool glsl = IsGlslDiscard(fragment);
         if(!IsMasked(fragment)||fragment.Resources.Any(r=>r.Kind!="texture2D")
             ||fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name is not("uv" or "sampled" or "worldPosition" or "worldNormal" or "surfaceObserver")
-                && !(glsl && IsGlslVaryingInput(fragment, p))))
+                && !(glsl && (IsGlslVaryingInput(fragment, p) || MaterialAttributeInputs.ColorParameter(p, MaterialAttributeInputs.FragmentColor)))))
             throw glsl
                 ? new RenderContractException("SHADER_GLSL_DISCARD_SHADOW", "The masked shadow requires mesh inputs, linked varyings, uniforms and 2D textures.")
                 : new RenderContractException("MATERIAL_MASKED_SHADOW_INPUTS");

@@ -55,6 +55,7 @@ public static partial class MaterialShaderAuthoring
                 "materialPreviousCameraRight" or "materialPreviousCameraUp"=>IsTemporal(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldDirection,
                 "materialPreviousCameraValid"=>IsTemporal(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Bool&&p.Semantic==ShaderSemantic.None,
                 "worldViewDirection"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldDirection,
+                MaterialAttributeInputs.FragmentColor => MaterialAttributeInputs.ColorParameter(p, MaterialAttributeInputs.FragmentColor),
                 MaterialSceneSampling.ScreenUv when p.Kind=="input"=>p.Type==ShaderValueType.Float2&&p.Semantic==ShaderSemantic.None,
                 MaterialSceneSampling.FragmentDepth when p.Kind=="input"=>p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
                 "opaqueDeviceDepth" or "fragmentDeviceDepth" or "opaqueRayDistanceGap"=>IsPremultiplied(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
@@ -154,6 +155,7 @@ public static partial class MaterialShaderAuthoring
             "sampled"=>"engineSampleMaterial(i.uv,i.material.z,i.material.w)","factor"=>"i.color","uv"=>"i.uv",
             "metallic"=>"i.material.x","roughness"=>"i.material.y","worldNormal"=>"geometricNormal","worldPosition"=>"i.world",
             "surfaceObserver"=>"frame.eyeExposure.xyz",
+            MaterialAttributeInputs.FragmentColor => "i.engineVertexColor",
             "worldTangent"=>"_engineTangent","worldBitangent"=>"_engineBitangent",
             "opaqueDeviceDepth"=>"_engineOpaqueDepth.Load(int3(int2(i.position.xy),0))","fragmentDeviceDepth"=>"i.position.z",
             "opaqueRayDistanceGap"=>"_engineOpaqueRayDistanceGap(i.world,i.position)",
@@ -206,6 +208,7 @@ public static partial class MaterialShaderAuthoring
         forward=forward.Replace(vertexExpression,GlslVertexLocal(vertex,vertexCall)+"float4 world=local.x*i.m0+local.y*i.m1+local.z*i.m2+local.w*i.m3;");
         if(vertex.VertexNormalNodeId is not null)forward=Once(forward,"i.normal.x*i.n0.xyz+i.normal.y*i.n1.xyz+i.normal.z*i.n2.xyz","_engineVertex.normal.x*i.n0.xyz+_engineVertex.normal.y*i.n1.xyz+_engineVertex.normal.z*i.n2.xyz");
         forward=GlslVertexForwardSource(forward,fragment,vertex);
+        forward=MaterialAttributeInputs.VertexSource(forward, vertex, fragment);
         forward=Body(forward,false);
         const string insertion="[shader(\"fragment\")]\nFragmentOutput fragmentMain";
         string bound=IsBound(fragment,vertex)?BoundHelpers(fragment,vertex):"";

@@ -137,7 +137,7 @@ internal sealed class RenderOwnedMeshCopyCache
         => ReferenceEquals(a,b) || (a.Id==b.Id && a.AssetSha256==b.AssetSha256
             && a.SourceSymbol==b.SourceSymbol && a.FixedTopologyMotion==b.FixedTopologyMotion
             && MemoryMarshal.AsBytes(a.Vertices.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(b.Vertices.AsSpan()))
-            && a.Indices.AsSpan().SequenceEqual(b.Indices));
+            && a.Indices.AsSpan().SequenceEqual(b.Indices) && a.SameVertexStreams(b));
 
     private void Require(Batch batch)
     {

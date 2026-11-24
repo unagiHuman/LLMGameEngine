@@ -37,7 +37,9 @@ public sealed unsafe partial class ForwardRenderer
             var create=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=(uint)bindings.Length,PBindings=pointer};
             Check(CreateBudgetDescriptorSetLayout(_device,in create,null,out target.InputLayout),"CreateDeviceMaterialInputLayout");Created();
         }
-        DescriptorSetLayout* layouts=stackalloc DescriptorSetLayout[4]{_frameLayout,_materialLayout,target.InputLayout,default};
+        bool attributes = UsesForwardVertexAttributes(target.Package);
+        if (attributes) CreateAttributeFrameLayout();
+        DescriptorSetLayout* layouts=stackalloc DescriptorSetLayout[4]{attributes ? _attributeFrameLayout : _frameLayout,_materialLayout,target.InputLayout,default};
         var layout=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=3,PSetLayouts=layouts};
         var sceneRange=SceneReadPushRange;
         var environmentRange = new PushConstantRange(ShaderStageFlags.FragmentBit, 0, 80);

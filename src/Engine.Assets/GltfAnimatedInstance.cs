@@ -35,8 +35,6 @@ public sealed class GltfAnimatedInstance : IDisposable
         var owner = new GltfAnimatedInstance(asset, builder, instanceId, placement ?? Matrix4x4.Identity);
         var candidatePose = owner.WithPlacement(asset.CreateHierarchy());
         int[] used = asset.Placements.Select(p => asset.Primitives[p.PrimitiveIndex].MaterialIndex).Distinct().ToArray();
-        if (materialFactory is null && asset.Primitives.Any(p => p.Colors.Any(c => c != Vector4.One)))
-            throw new AssetImportException("GLTF_FORWARD_VERTEX_COLOR", "meshes");
         foreach (int i in used)
         {
             string materialId = instanceId + "/material/" + i;
