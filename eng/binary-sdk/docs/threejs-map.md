@@ -148,6 +148,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `BufferGeometry.computeTangents / computeMikkTSpaceTangents` | `RenderMeshTangents.GenerateMikkTSpace / ForwardMesh.Tangents` | XYZ と鏡像の符号 W を UV0 と三角形から構築する。接線が異なる頂点を分割する。Windows Forward の標準マップで使用する。 | [C#](#example-110) |
 | **Renderer** | | | |
 | `Reflector` | `RenderPlanarReflector.View / TextureProjection` | 同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。背面と画面外の判定は InspectRenderViews に出る。 | [C#](#example-111) |
+| `setViewport / setScissor` | `RenderOutputView / RenderViews.ForOutput / ForwardRenderer.InspectOutputViews` | 左上原点のピクセル矩形と追加カメラを宣言順に描き、色・深度・ID を scissor で制限する。後処理設定は全画面共通で、UI は最後。 | [C#](#example-112) |
 
 ## Example 1
 
@@ -1429,5 +1430,18 @@ using System.Numerics;
 var plane = new RenderPlanarReflection(1, Vector3.Zero, Vector3.UnitY, .001f);
 var view = RenderPlanarReflector.View("floor", plane, RenderViewExtent.Fixed(960, 540));
 var projection = RenderPlanarReflector.TextureProjection(ForwardCamera.Game, plane);
+```
+
+## Example 112
+
+`setViewport / setScissor`
+
+[ゲーム側の作例](../examples/render-views/README.md#複数の-viewport)
+
+```csharp
+using Engine.Rendering;
+var left = new RenderOutputView("left", ForwardCamera.Game, new(0, 0, 960, 1080));
+var right = new RenderOutputView("right", ForwardCamera.Game, new(960, 0, 960, 1080), new RenderViewportRect(980, 20, 920, 1040));
+var views = RenderViews.ForOutput([left, right]);
 ```
 

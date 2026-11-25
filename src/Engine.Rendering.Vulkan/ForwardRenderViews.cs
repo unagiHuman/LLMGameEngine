@@ -15,7 +15,7 @@ public sealed record ForwardRenderViewInspection(string Id, int Width, int Heigh
 public sealed unsafe partial class ForwardRenderer
 {
     private sealed record RenderViewKey(string Id, int Width, int Height, RenderViewColorFormat Format,
-        bool RetainDepth, int InstanceCapacity, uint ShadowSize, bool NeedsShadowlessFrame);
+        bool RetainDepth, int InstanceCapacity, uint ShadowSize, bool NeedsShadowlessFrame, bool OutputOnly = false);
 
     private sealed class RenderViewTarget(RenderViewKey key)
     {
@@ -37,8 +37,8 @@ public sealed unsafe partial class ForwardRenderer
         public string? SkipReason;
         public bool ReverseWinding;
         public ForwardFrameInput? Input;
-        public long NativeBytes => checked((long)(Raster!.Allocation + (Conversion?.Allocation ?? 0)
-            + Depth!.Allocation + ObjectIds!.Allocation + Uniform!.Allocation + Instances!.Allocation
+        public long NativeBytes => checked((long)((Raster?.Allocation ?? 0) + (Conversion?.Allocation ?? 0)
+            + (Depth?.Allocation ?? 0) + (ObjectIds?.Allocation ?? 0) + Uniform!.Allocation + Instances!.Allocation
             + (ShadowlessFrame?.Uniform?.Allocation ?? 0)));
     }
 
@@ -87,6 +87,7 @@ public sealed unsafe partial class ForwardRenderer
         if (views.Views.Any(view => view.RetainDepth))
             RequireViewFormat(_depthFormat, FormatFeatureFlags.SampledImageBit);
         ValidateRenderCube(scene);
+        ValidateOutputViewports(views, settings);
     }
 
     private Dictionary<string, MaterialProgramBinding>? RenderViewProgramBindings(ForwardScene scene)
@@ -138,21 +139,27 @@ public sealed unsafe partial class ForwardRenderer
         uint width = (uint)key.Width, height = (uint)key.Height;
         try
         {
-            target.Raster = Image(width, height, _color.Format,
-                ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.SampledBit, ImageAspectFlags.ColorBit);
-            if (key.Format == RenderViewColorFormat.Rgba16Float)
-                target.Conversion = Image(width, height, Format.R16G16B16A16Sfloat,
-                    ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit, ImageAspectFlags.ColorBit);
-            target.ObjectIds = Image(width, height, Format.R32Uint, ImageUsageFlags.ColorAttachmentBit, ImageAspectFlags.ColorBit);
-            target.Depth = Image(width, height, _depthFormat, ImageUsageFlags.DepthStencilAttachmentBit
-                | (key.RetainDepth ? ImageUsageFlags.SampledBit : 0), ImageAspectFlags.DepthBit);
+            if (!key.OutputOnly)
+            {
+                target.Raster = Image(width, height, _color.Format,
+                    ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.SampledBit, ImageAspectFlags.ColorBit);
+                if (key.Format == RenderViewColorFormat.Rgba16Float)
+                    target.Conversion = Image(width, height, Format.R16G16B16A16Sfloat,
+                        ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit, ImageAspectFlags.ColorBit);
+                target.ObjectIds = Image(width, height, Format.R32Uint, ImageUsageFlags.ColorAttachmentBit, ImageAspectFlags.ColorBit);
+                target.Depth = Image(width, height, _depthFormat, ImageUsageFlags.DepthStencilAttachmentBit
+                    | (key.RetainDepth ? ImageUsageFlags.SampledBit : 0), ImageAspectFlags.DepthBit);
+            }
             target.Uniform = Buffer(208, BufferUsageFlags.UniformBufferBit);
             target.Instances = Buffer((ulong)key.InstanceCapacity * 160, BufferUsageFlags.VertexBufferBit);
-            ImageView* attachments = stackalloc ImageView[3] { target.Raster.View, target.ObjectIds.View, target.Depth.View };
-            var framebuffer = new FramebufferCreateInfo { SType = StructureType.FramebufferCreateInfo, RenderPass = _forwardPass,
-                AttachmentCount = 3, PAttachments = attachments, Width = width, Height = height, Layers = 1 };
-            Check(_vk.CreateFramebuffer(_device, in framebuffer, null, out target.Framebuffer), "CreateRenderViewFramebuffer");
-            Created();
+            if (!key.OutputOnly)
+            {
+                ImageView* attachments = stackalloc ImageView[3] { target.Raster!.View, target.ObjectIds!.View, target.Depth!.View };
+                var framebuffer = new FramebufferCreateInfo { SType = StructureType.FramebufferCreateInfo, RenderPass = _forwardPass,
+                    AttachmentCount = 3, PAttachments = attachments, Width = width, Height = height, Layers = 1 };
+                Check(_vk.CreateFramebuffer(_device, in framebuffer, null, out target.Framebuffer), "CreateRenderViewFramebuffer");
+                Created();
+            }
 
             DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[3]
             {

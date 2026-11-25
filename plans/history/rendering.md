@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-25：[Three.js G7 の画面分割と小窓](../engine-threejs-render-views-progress.md#区切り-4)。共通出力へのカメラ別 viewport、scissor と深度・ID の撮影を接続した。実 GPU、比較画像、公開結果は専用報告を参照。
+
 2026-11-25：[Three.js G7 の GPU cube](../engine-threejs-render-views-progress.md#区切り-3)。公開描画で6面を更新し、GLSL の samplerCube と、標準材質が読む拡散・GGX 環境光へ渡す。CPU との数値比較、検証と公開結果は専用報告を参照。
 
 2026-11-25：[Three.js G7 の平面鏡](../engine-threejs-render-views-progress.md#区切り-2)。追加ビューに平面反射カメラ、斜めの近クリップ面と投影 UV を接続した。床と壁の鏡の検証、既存画像とのバイト比較、公開結果は専用報告を参照。

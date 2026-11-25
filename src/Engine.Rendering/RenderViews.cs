@@ -86,6 +86,7 @@ public sealed class RenderViews
     public IReadOnlyList<RenderViewPostInput> PostInputs { get; }
     public RenderCubeCapture? CubeCapture { get; }
     public IReadOnlyList<RenderCubeMaterialInput> CubeMaterialInputs { get; }
+    public IReadOnlyList<RenderOutputView> OutputViews { get; }
     private readonly Dictionary<uint, uint> layers;
     private readonly Dictionary<string, int> viewOrder;
     private readonly ILookup<string, RenderViewMaterialInput> readsByMaterial;
@@ -99,7 +100,7 @@ public sealed class RenderViews
 
     public RenderViews(IEnumerable<RenderView2D> views, IEnumerable<RenderViewMaterialInput>? materialInputs = null,
         IEnumerable<RenderViewInstanceLayers>? instanceLayers = null, IEnumerable<RenderViewPostInput>? postInputs = null)
-        : this(views, materialInputs, instanceLayers, postInputs, null, null) { }
+        : this(views, materialInputs, instanceLayers, postInputs, null, null, null) { }
 
     /// <summary>Declare a GPU cube followed by optional 2D views of the same scene.</summary>
     public static RenderViews ForCube(RenderCubeCapture cubeCapture, IEnumerable<RenderCubeMaterialInput>? cubeMaterialInputs = null,
@@ -107,12 +108,28 @@ public sealed class RenderViews
         IEnumerable<RenderViewInstanceLayers>? instanceLayers = null, IEnumerable<RenderViewPostInput>? postInputs = null)
     {
         ArgumentNullException.ThrowIfNull(cubeCapture);
-        return new(views ?? [], materialInputs, instanceLayers, postInputs, cubeCapture, cubeMaterialInputs);
+        return new(views ?? [], materialInputs, instanceLayers, postInputs, cubeCapture, cubeMaterialInputs, null);
     }
 
-    private RenderViews(IEnumerable<RenderView2D> views, IEnumerable<RenderViewMaterialInput>? materialInputs,
+    /// <summary>Draw ordered cameras into output rectangles above the ordinary main view.</summary>
+    public static RenderViews ForOutput(IEnumerable<RenderOutputView> outputViews,
+        IEnumerable<RenderViewInstanceLayers>? instanceLayers = null)
+    {
+        ArgumentNullException.ThrowIfNull(outputViews);
+        return new([], null, instanceLayers, null, null, null, outputViews);
+    }
+
+    /// <summary>Set the output camera declarations while retaining the offscreen views.</summary>
+    public RenderViews WithOutputViews(IEnumerable<RenderOutputView> outputViews)
+    {
+        ArgumentNullException.ThrowIfNull(outputViews);
+        return new(Views, MaterialInputs, InstanceLayers, PostInputs, CubeCapture, CubeMaterialInputs, outputViews);
+    }
+
+    internal RenderViews(IEnumerable<RenderView2D> views, IEnumerable<RenderViewMaterialInput>? materialInputs,
         IEnumerable<RenderViewInstanceLayers>? instanceLayers, IEnumerable<RenderViewPostInput>? postInputs,
-        RenderCubeCapture? cubeCapture, IEnumerable<RenderCubeMaterialInput>? cubeMaterialInputs)
+        RenderCubeCapture? cubeCapture, IEnumerable<RenderCubeMaterialInput>? cubeMaterialInputs,
+        IEnumerable<RenderOutputView>? outputViews)
     {
         ArgumentNullException.ThrowIfNull(views);
         Views = new ReadOnlyCollection<RenderView2D>(views.ToArray());
@@ -121,7 +138,9 @@ public sealed class RenderViews
         PostInputs = new ReadOnlyCollection<RenderViewPostInput>(postInputs?.ToArray() ?? []);
         CubeCapture = cubeCapture;
         CubeMaterialInputs = new ReadOnlyCollection<RenderCubeMaterialInput>(cubeMaterialInputs?.ToArray() ?? []);
-        if (Views.Count == 0 && CubeCapture is null) throw new RenderContractException("RENDER_VIEW_COUNT");
+        OutputViews = new ReadOnlyCollection<RenderOutputView>(outputViews?.ToArray() ?? []);
+        if (Views.Count == 0 && CubeCapture is null && OutputViews.Count == 0)
+            throw new RenderContractException("RENDER_VIEW_COUNT");
         CubeCapture?.Validate();
 
         viewOrder = new(StringComparer.Ordinal);
@@ -141,6 +160,18 @@ public sealed class RenderViews
 
         if (CubeCapture is { } capture && viewOrder.ContainsKey(capture.Id))
             throw new RenderContractException("RENDER_VIEW_DUPLICATE", capture.Id);
+        if (OutputViews.Count != 0)
+        {
+            var outputIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var output in OutputViews)
+            {
+                if (output is null) throw new RenderContractException("RENDER_VIEWPORT_CAMERA");
+                output.Validate();
+                if (viewOrder.ContainsKey(output.Id) || output.Id == CubeCapture?.Id || !outputIds.Add(output.Id))
+                    throw new RenderContractException("RENDER_VIEW_DUPLICATE", output.Id);
+                bytes = checked(bytes + 512 + RenderDeclarationBudget.TextBytes(output.Id));
+            }
+        }
         var slots = new HashSet<(string, string?)>();
         if (CubeCapture is not null)
         {
@@ -239,7 +270,7 @@ public sealed class RenderViews
             }
         }
         var policy = scene.DeviceBudget;
-        if (policy is null && Views.Count + (CubeCapture is null ? 0 : 1) > DefaultViewCount)
+        if (policy is null && Views.Count + OutputViews.Count + (CubeCapture is null ? 0 : 1) > DefaultViewCount)
             throw new RenderContractException("RENDER_VIEW_COUNT", $"Maximum {DefaultViewCount} without DeviceBudget.");
         RenderDeclarationBudget.Check(DeclarationBytes, policy?.InputBytes ?? RenderBudgetPolicy.DefaultInputBytes);
     }
@@ -251,6 +282,9 @@ public sealed class RenderViews
     internal bool IncludesCube(RenderCubeCapture capture, string materialId, uint objectId)
         => capture.ExcludeObjectId != objectId && (capture.Layers & layers.GetValueOrDefault(objectId, 1u)) != 0
             && !readsByMaterial[materialId].Any() && !CubeMaterialInputs.Any(input => input.MaterialId == materialId);
+
+    internal bool IncludesOutput(RenderOutputView output, uint objectId)
+        => (output.Layers & layers.GetValueOrDefault(objectId, 1u)) != 0;
 
     internal MaterialProgramBinding MaterialSamplerLayout(string materialId, ShaderProgram program, MaterialProgramBinding binding)
     {

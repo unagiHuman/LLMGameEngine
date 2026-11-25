@@ -1704,6 +1704,22 @@
       "noEquivalent": false,
       "searchTerms": ["planar reflection", "clipBias"],
       "examplePath": "examples/render-views/README.md#平面の鏡"
+    },
+    {
+      "category": "Renderer",
+      "name": "setViewport / setScissor",
+      "engine": "RenderOutputView / RenderViews.ForOutput / ForwardRenderer.InspectOutputViews",
+      "difference": "左上原点のピクセル矩形と追加カメラを宣言順に描き、色・深度・ID を scissor で制限する。後処理設定は全画面共通で、UI は最後。",
+      "example": "using Engine.Rendering;\nvar left = new RenderOutputView(\"left\", ForwardCamera.Game, new(0, 0, 960, 1080));\nvar right = new RenderOutputView(\"right\", ForwardCamera.Game, new(960, 0, 960, 1080), new RenderViewportRect(980, 20, 920, 1040));\nvar views = RenderViews.ForOutput([left, right]);",
+      "refs": [
+        "T:Engine.Rendering.RenderOutputView",
+        "T:Engine.Rendering.RenderViewportRect",
+        "T:Engine.Rendering.RenderViews",
+        "T:Engine.Rendering.Vulkan.ForwardRenderer"
+      ],
+      "noEquivalent": false,
+      "searchTerms": ["setViewport", "setScissor"],
+      "examplePath": "examples/render-views/README.md#複数の-viewport"
     }
   ]
 }
