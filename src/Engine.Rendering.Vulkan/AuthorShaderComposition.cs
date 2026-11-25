@@ -72,7 +72,15 @@ public sealed partial class AuthorShaderComposition
     public static ColorPipelinePlan BuildPlan(PostShaderPackage post,
         IReadOnlyDictionary<string, RenderDataTextureSource>? dataTextures, Action<ColorPipelineBuilder>? configureTargets,
         RenderBudgetPolicy? deviceBudget, bool enableFxaa)
+        => BuildPlan(post,dataTextures,configureTargets,deviceBudget,enableFxaa,RenderMsaaSamples.Disabled);
+
+    /// <summary>Build a skeleton author plan with optional MSAA and no FXAA when it is selected.</summary>
+    public static ColorPipelinePlan BuildPlan(PostShaderPackage post,
+        IReadOnlyDictionary<string,RenderDataTextureSource>? dataTextures, Action<ColorPipelineBuilder>? configureTargets,
+        RenderBudgetPolicy? deviceBudget, bool enableFxaa, RenderMsaaSamples msaa)
     {
+        if(msaa!=RenderMsaaSamples.Disabled&&enableFxaa)
+            throw new RenderContractException("FORWARD_MSAA_FXAA_CONFLICT","Omit FXAA when selecting MSAA.");
         var target = new RenderTargetCompositionBuilder();
         if (deviceBudget is not null) target.Colors.UseDeviceBudget(deviceBudget);
         target.Forward("geometry", SceneId, "main");
@@ -101,13 +109,13 @@ public sealed partial class AuthorShaderComposition
                     throw new RenderContractException("DATA_TEXTURE_POST_BINDING", "No numerical post sampler named "+name+".");
         var output = target.Colors.Shader("post", target.Colors.SceneColor, post, uniforms.Count==0?null:uniforms, samples:samples.Count==0?null:samples);
         var profile = enableFxaa ? RenderTargetProfile.WindowsForwardFxaa : RenderTargetProfile.WindowsLight;
+        if(msaa!=RenderMsaaSamples.Disabled) profile=profile.WithMsaa(msaa);
         if (target.Colors.HasMaterialFieldDeclarations)
             profile = new(profile.Id, profile.Version, profile.Target, profile.Implementations,
                 profile.Backend, [ColorPipelinePlan.ForwardMaterialFieldCapability]);
         RenderRequirement geometry = new("geometry", true, ["forward-v1"]);
-        RenderRequirement[] requirements = enableFxaa
-            ? [geometry, new("anti-aliasing", true, ["fxaa-v1"])]
-            : [geometry];
+        string? antialiasing=enableFxaa?"fxaa-v1":profile.MsaaImplementation;
+        RenderRequirement[] requirements=antialiasing is null?[geometry]:[geometry,new("anti-aliasing",true,[antialiasing])];
         return target.Compile(output, profile, SkeletonCapabilities(), requirements);
     }
 

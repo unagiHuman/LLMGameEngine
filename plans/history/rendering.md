@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-25：[Three.js G6 の区切り4](../engine-threejs-render-state-progress.md#区切り4-windows-forward-の-msaa)。Windows Forward の 2・4・8 サンプル、HDR と整数 ID・深度・材質ガイドの解決を追加した。既定は FXAA。結果は[専用報告](../../artifacts/threejs-render-state/report.md)を参照。
+
 2026-11-25：[Three.js G6 の区切り3](../engine-threejs-render-state-progress.md#区切り3-点光源と-spot-の影)。点光源と spot の影、インスタンス別の受光、専用の予算検査と資料を Windows Forward に接続した。
 
 2026-11-25：[Three.js G6 の区切り2](../engine-threejs-render-state-progress.md#区切り2-複数の光)。追加の平行光、点光源、spot、半球光を Windows Forward の標準材質・環境光・照明付き GLSL に接続し、保存と実 GPU の比較・1080p 測定を確認した。

@@ -74,6 +74,7 @@ public sealed class GameShell : IDisposable
 {
     public static bool PhysicsEnabled => false; // new-game -Physics replaces this exact declaration.
     public static bool EnableFxaa => true; // Forward path without author shaders.
+    public static RenderMsaaSamples Msaa => RenderMsaaSamples.Disabled; // Forward path without author shaders.
 #if SKELETON_DEV
     public static Func<ISkeletonDevelopmentRules>? DevelopmentFactory { get; set; }
     private Func<ISkeletonDevelopmentRules> rulesFactory;
@@ -229,7 +230,7 @@ public sealed class GameShell : IDisposable
     private AuthorShaderComposition? authorComposition;
     private string? authorRenderIdentity;
     public bool HasAuthorShaders => authorComposition is not null;
-    public bool UsesHdrForward => hdrForward || HasAuthorShaders;
+    public bool UsesHdrForward => hdrForward || HasAuthorShaders || Msaa != RenderMsaaSamples.Disabled;
     // The policy declared by ISkeletonRenderBudget in PostModule, or null for the Standard compatibility limits.
     public RenderBudgetPolicy? RenderBudget => authorComposition?.Pipeline.ColorPipeline is { ResourceProfile: RenderResourceProfile.DeviceBudget } plan ? plan.BudgetPolicy : null;
     public void SetAuthorComposition(AuthorShaderComposition composition)
@@ -292,9 +293,9 @@ public sealed class GameShell : IDisposable
         if (authorComposition is { } author)
             return ForwardRenderer.CreatePipeline(author.Forward, new(width, height, width, height), author.Pipeline,
                 gpuPresentation: presentation, profileInitialization: timing, pipelineCacheDirectory: cache);
-        if (hdrForward)
-            return AuthorShaderComposition.CreateStandardHdrForward(ShaderPaths(), new(width, height, width, height),
-                EnableFxaa, presentation, timing, cache);
+        if (UsesHdrForward)
+            return AuthorShaderComposition.CreateStandardHdrForward(ShaderPaths(), new RenderPipelineSettings(width,height,width,height){Msaa=Msaa},
+                EnableFxaa && Msaa==RenderMsaaSamples.Disabled, presentation, timing, cache);
         if (presentation && (width != 1920 || height != 1080))
             return ForwardRenderer.CreateScaledDefaultPresentation(ShaderPaths(), width, height, timing, cache);
         return ForwardRenderer.CreateDefault(ShaderPaths(), gpuPresentation: presentation,

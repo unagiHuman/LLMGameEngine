@@ -21,3 +21,9 @@ CoreCLR の実 GPU で、Three.js r187 との 1080p の全景・近景・カメ�
 `ForwardLightShadow` を Windows Forward の点光源・spot に適用した。点光源は6面、spot は透視マップを使い、カメラの平行光に加えて合計4灯まで同時に影を描ける。`ReceiveShadow` はインスタンスの影の受光を指定する。Scene の schema 16 は新しい設定を保存する場面で使う。
 
 実 GPU で r187 と3場面各4視点を比較した。DeviceBudget 超過の拒否で直前の RGBA を保持し、全 GPU 資源を回収した。回帰・配布版・統合・公開の結果は共通ルートの `artifacts/threejs-render-state/report.md` を参照。
+
+## 区切り4 Windows Forward の MSAA
+
+`RenderPipelineSettings.Msaa` と `RenderTargetProfile.WithMsaa` から 2・4・8 サンプルを選べる。骨組みは `GameShell.Msaa`、作者の GLSL は `ISkeletonMultisampling` を使う。既定は FXAA。Windows Vulkan Forward は HDR を線形平均し、整数 ID・深度・材質ガイドを同じ sample 0 から解決する。水面などの材質に不透明深度が必要な場合は、解決後の深度を渡して透過も指定したサンプル数で描画する。
+
+WebGPU、透過時間フィルター専用のガイド、対象形式に未対応のサンプル数、FXAA の同時指定は具体的な診断を返す。比較、互換性、実 GPU の測定、配布 SDK の検証と公開の結果は共通ルートの `artifacts/threejs-render-state/report.md` を参照。

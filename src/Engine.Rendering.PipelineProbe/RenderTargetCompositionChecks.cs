@@ -93,6 +93,9 @@ internal static partial class Program
         }
         var repeated=new RenderTargetCompositionBuilder();var f=repeated.Forward("geometry","scene","view");var authored=repeated.Colors.Shader("fog",f.Color,fog,ViewFogUniforms(.06f),samples:new Dictionary<string,ColorSampleBinding>{{"source",ColorSampleBinding.Color(f.Color)},{"sceneDepth",ColorSampleBinding.Depth(f.Depth)}});
         var a=repeated.Compile(authored,RenderTargetProfile.WindowsStandard,capabilities,TargetOptionalEffects());var z=repeated.Compile(authored,RenderTargetProfile.WindowsLight,capabilities,TargetOptionalEffects());
+        var msaa=repeated.Compile(authored,RenderTargetProfile.WindowsForwardFxaa.WithMsaa(RenderMsaaSamples.Four),capabilities);
+        Check("target-msaa-without-fxaa-pass",msaa.Composition!.InspectSelections().Any(s=>s.Requirement=="anti-aliasing"&&s.Selected=="msaa-4-v1")
+            &&msaa.Inspect().Select(p=>p.Kind).SequenceEqual(new[]{"shader","tone"}),"MSAA selects a Forward attachment mode without generating a post pass.");
         Check("target-compile-nonmutating",a.Inspect().Length==4&&z.Inspect().Length==2&&repeated.Colors.Build(repeated.Colors.ToneMap("check-encode",authored)).Inspect().Length==2,"Compiling profiles clones the authoring declaration; generated passes never accumulate or mutate it.");
         var none=new RenderTargetCompositionBuilder();Reject("target-forward-required",()=>none.Compile(none.Colors.SceneColor,RenderTargetProfile.WindowsLight,capabilities));
         Reject("target-forward-single",()=>repeated.Forward("other","scene","view"));

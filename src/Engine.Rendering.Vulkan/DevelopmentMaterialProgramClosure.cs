@@ -16,6 +16,7 @@ public sealed partial class DevelopmentPipelinePackage
         var files=new SortedDictionary<string,byte[]>(StringComparer.Ordinal);
         void AddMaterial(string folder,MaterialShaderPackage package){foreach(var f in package.ExportFiles())files.Add(folder+f.Key,f.Value);}
         AddMaterial("material/",material);files.Add("effects.comp.spv",fixedResolver?.Invoke("effects.comp.spv")??ReadFixed(effectsPath));files.Add("ui.vert.spv",fixedResolver?.Invoke("ui.vert.spv")??ReadFixed(basePaths.UiVertex));files.Add("ui.frag.spv",fixedResolver?.Invoke("ui.frag.spv")??ReadFixed(basePaths.UiFragment));
+        AddMsaaShaderProducts(files,settings,plan,basePaths);
         var programs=library.Programs.Values.DistinctBy(p=>p.Manifest.CacheKey).OrderBy(p=>p.Manifest.CacheKey,StringComparer.Ordinal).ToArray();var references=new Dictionary<string,string>(StringComparer.Ordinal);
         for(int i=0;i<programs.Length;i++){string folder="programs/slot"+i.ToString("D2")+"/";AddMaterial(folder,programs[i]);references.Add(programs[i].Manifest.CacheKey,folder+"package.json");}
         var textures=library.Defaults.Values.SelectMany(b=>b.Textures.Values).DistinctBy(t=>t.ContentSha256).OrderBy(t=>t.ContentSha256,StringComparer.Ordinal).ToArray();var textureReferences=new Dictionary<string,string>(StringComparer.Ordinal);
@@ -88,8 +89,9 @@ public sealed partial class DevelopmentPipelinePackage
                 plan=ColorPipelineJson.Read(Read(ColorPlanName),"",Shader,ColorTexture,cubeResolver:ColorCubeResolver(Read,budget),dataTextureResolver:Read);
             }
             if(post is not null&&(plan is not null||post.Manifest.BindingAbi!=PostShaderPackage.Abi))throw new RenderContractException("DEV_PIPELINE_COLOR_POST_CONFLICT");
-            var effects=SpirvAsset.Decode(Read("effects.comp.spv"),5,"portable-effects");var vertex=SpirvAsset.Decode(Read("ui.vert.spv"),0,"portable-ui-vertex");var fragment=SpirvAsset.Decode(Read("ui.frag.spv"),4,"portable-ui-fragment");var packing=ReadImagePacking(plan,Read);var validator=ReadTransientValidation(plan,files,Read);var geometryValidator=ReadGeometryValidation(plan,Read);if(used.Count!=files.Count)throw new RenderContractException("DEV_PIPELINE_PROGRAM_UNUSED_FILE");
-            return new(settings,defaultMaterial,post,effects,vertex,fragment,physicalHash??PostShaderPackage.Hash(owned),plan,library,packing,validator,geometryValidator);
+            var effects=SpirvAsset.Decode(Read("effects.comp.spv"),5,"portable-effects");var vertex=SpirvAsset.Decode(Read("ui.vert.spv"),0,"portable-ui-vertex");var fragment=SpirvAsset.Decode(Read("ui.frag.spv"),4,"portable-ui-fragment");var packing=ReadImagePacking(plan,Read);var validator=ReadTransientValidation(plan,files,Read);var geometryValidator=ReadGeometryValidation(plan,Read);
+            var msaa=ReadMsaaShaderProducts(settings,plan,Read);if(used.Count!=files.Count)throw new RenderContractException("DEV_PIPELINE_PROGRAM_UNUSED_FILE");
+            return new(settings,defaultMaterial,post,effects,vertex,fragment,physicalHash??PostShaderPackage.Hash(owned),plan,library,packing,validator,geometryValidator,msaa);
         }catch(Exception e)when(e is EndOfStreamException or JsonException or DecoderFallbackException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException or OverflowException){throw new RenderContractException("DEV_PIPELINE_PROGRAM_SCHEMA");}
     }
 }

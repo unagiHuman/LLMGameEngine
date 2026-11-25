@@ -1,5 +1,6 @@
 using System.Text;
 using System.Runtime.InteropServices;
+using Engine.Rendering;
 using Silk.NET.Vulkan;
 namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class ForwardRenderer
@@ -9,7 +10,9 @@ public sealed unsafe partial class ForwardRenderer
     {
         uint loaderVersion = 0;
         Check(_vk.EnumerateInstanceVersion(ref loaderVersion), "EnumerateInstanceVersion");
-        uint required = Vk.MakeVersion(1, 1, 0);
+        uint required = Vk.MakeVersion(1, Msaa == RenderMsaaSamples.Disabled ? 1u : 2u, 0);
+        if (loaderVersion < required && Msaa != RenderMsaaSamples.Disabled)
+            throw new RenderContractException("FORWARD_MSAA_VULKAN_VERSION", "MSAA requires Vulkan 1.2 render passes.");
         if (loaderVersion < required) throw new NotSupportedException("Vulkan loader API 1.1 is required.");
         byte[] name = Encoding.UTF8.GetBytes("CSharpLlmFirstEngine-P6\0");
         fixed (byte* namePointer = name)
@@ -85,6 +88,8 @@ public sealed unsafe partial class ForwardRenderer
                 break;
             }
         }
+        if (selectedRank < 0 && Msaa != RenderMsaaSamples.Disabled)
+            throw new RenderContractException("FORWARD_MSAA_DEVICE_UNAVAILABLE", "No Vulkan 1.2 device provides the Forward graphics, HDR, identity, and depth formats.");
         if (selectedRank < 0){if(_defaultFxaaShaderPath is not null)throw new RenderContractException("FORWARD_FXAA_DEVICE_UNSUPPORTED", "Requires one graphics+compute queue, RGBA8 sampled/color/transfer, 64 compute invocations and a packed output storage buffer for the selected extent.");if(_usesMotion)throw new RenderContractException("MOTION_DEVICE_UNSUPPORTED: current R32_UINT ObjectId sampled/color/transfer and Depth sampling are required.");if(_usesSurfaceData)throw new RenderContractException("SURFACE_DATA_DEVICE_UNSUPPORTED: Vulkan hardware graphics/compute, 3 color attachments, RGBA32F sampled/color/transfer and independentBlend are required.");throw new NotSupportedException("No hardware Vulkan 1.1 graphics device with RGBA8, depth attachment and 80-byte push constants found.");}
         _depthFormat = selectedDepth;
         float priority = 1;
@@ -131,7 +136,7 @@ public sealed unsafe partial class ForwardRenderer
         if(_gpuFrameCalibrated)enabledExtensions=[..enabledExtensions,"VK_EXT_calibrated_timestamps"];
         DeviceInfo = new(deviceName, selectedProperties.DeviceType.ToString(), selectedProperties.VendorID,
             selectedProperties.DeviceID, selectedProperties.DriverVersion, VersionText(selectedProperties.ApiVersion),
-            VersionText(loaderVersion), selectedFamily, "1.1.0", enabledExtensions, "not-enabled-unverified",
+            VersionText(loaderVersion), selectedFamily, VersionText(required), enabledExtensions, "not-enabled-unverified",
             _context.LibraryPath, _context.LibrarySha256)
         {
             SubTexelPrecisionBits = selectedProperties.Limits.SubTexelPrecisionBits,

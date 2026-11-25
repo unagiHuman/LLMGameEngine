@@ -57,7 +57,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `depthTexture / post-processing` | `GlslInputs.Post / ShaderGlslCompiler.CompilePost` | opaqueViewDepth は任意 UV の不透明線形深度（背景 1000000）。現在画素は vViewDepth・vWorldPosition・vSurfaceValid、視点は cameraPosition。半透明の奥の面を読む。 | [C#](#example-40) |
 | `DataTexture` | `ColorPipelineBuilder.DataTexture / ForwardRenderer.ReplaceDataTexture` | RGBA32F が既定。RGBA16F と mip を選べる。mip 付き数値資源の `texture()` は材質フラグメントで暗黙 LOD、頂点・Compute・Post では警告付き LOD 0。後者は `textureLod` で段を選ぶ。Describe の SetDataTexture または ReplaceDataTexture で全段を更新する。[half と mip の例](../examples/glsl-numeric-textures/README.md)。 | [C#](#example-41) |
 | **Renderer** | | | |
-| `antialias` | `RenderTargetProfile.WindowsForwardFxaa / AuthorShaderComposition.BuildPlan` | Windows の game-skeleton は fxaa-v1 が既定。通常は GameShell.EnableFxaa、作者 GLSL は PostModule の ISkeletonAntialiasing.EnableFxaa を false にすると無効。直接組む場合は BuildPlan の enableFxaa を指定。MSAA は未対応。 | [C#](#example-42) |
+| `antialias` | `RenderTargetProfile.WithMsaa / RenderPipelineSettings.Msaa` | Three.js の antialias: true に対応する選択は Windows Vulkan Forward の4サンプル。game-skeleton の既定は FXAA。MSAA を選ぶと既定 FXAA を外し、両方を明示すると診断を返す。 | [C#](#example-42) |
 | **Shader** | | | |
 | `GLSL noise (snoise / fbm)` | `ShaderGlslCompiler.CompileMaterial` | 固定 GLSL ライブラリに 2D/3D simplex、fbm、value、gradient、Worley F1/F2 がある。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-43) |
 | `Texture tiling / repetition` | `ShaderGlslCompiler.CompileMaterial` | textureNoTile は、repeat のテクスチャ 1 枚から回転・移動した 3 サンプルを読み、元の UV の勾配で LOD を統一する。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-44) |
@@ -124,8 +124,9 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `wireframe / WireframeGeometry` | `無し` | 組み込みの wireframe 描画は無し。代替は未確認。 計画 G6。 | [詳細](#example-92) |
 | **Shader** | | | |
 | `alphaTest / discard` | `ShaderGlslCompiler.CompileLitMaterial / CompileMaterial` | 不透明材質の main で discard を書くと色と方向光の影に同じ穴が開く。条件には両方の投影で同じ値を得られる入力を使う。 | [C#](#example-93) |
+| **Renderer** | | | |
+| `MSAA / WebGLRenderTarget.samples` | `RenderPipelineSettings.Msaa / RenderMsaaSamples` | Windows Forward の描画ターゲット全体に2・4・8サンプル。デバイスの形式・サンプル対応を検査する。HDR 色は線形平均、深度・ID・材質ガイドは sample 0。WebGPU は対象外。 | [C#](#example-94) |
 | **Unavailable: post and target** | | | |
-| `MSAA / WebGLRenderTarget.samples` | `無し` | 一般 Forward／ゲーム用の MSAA 設定は無し。画面のジャギーには既定 Forward FXAA を使用できる。 計画 G6。 | [詳細](#example-94) |
 | `SMAAPass / TAARenderPass` | `無し` | 専用 SMAA・TAA profile は無し。一般的なエッジ処理は既定 Forward FXAA。時間蓄積や SMAA の効果は再現しない。 計画 G8。 | [詳細](#example-95) |
 | `SSAOPass / GTAOPass (game-skeleton)` | `無し` | 通常の game-skeleton PostModule は ColorPipelineBuilder のみを受け取り、統合 ScreenSpaceEffectsAuthoring の composer / Forward 出力を渡せない。代替は公開 RenderAuthoringJob で Forward を明示合成する AO。GTAO の同等実装は無し。 計画 G8。 | [C#](#example-96) |
 | `BokehPass / DepthOfField / OutlinePass / LUTPass / MotionBlurPass / AgXToneMapping` | `無し` | 被写界深度、輪郭線、LUT、motion blur、AgX の組み込み実装は無し。AgX の代替トーン演算子として ACES/Reinhard を選べる。ほかの専用効果は未確認。 計画 G8。 | [詳細](#example-97) |
@@ -628,11 +629,13 @@ var waves = b.DataTexture("waves", 1, 1, [0f, .5f, 1f, 0f]);
 
 `antialias`
 
+[ゲーム側の作例](../examples/forward-msaa/README.md)
+
 ```csharp
+using Engine.Rendering;
 using Engine.Rendering.Vulkan;
-_ = RenderTargetProfile.WindowsForwardFxaa;
-var withoutFxaa = (PostShaderPackage post) => AuthorShaderComposition.BuildPlan(post, null, null, null, enableFxaa: false);
-_ = withoutFxaa;
+var profile = RenderTargetProfile.WindowsForwardFxaa.WithMsaa(RenderMsaaSamples.Four);
+_ = profile;
 ```
 
 ## Example 43
@@ -1234,7 +1237,12 @@ _ = g.BuildSurface("cutout", glsl.CompileLitMaterial("void main() { if (vUv.x < 
 
 `MSAA / WebGLRenderTarget.samples`
 
-無し。一般 Forward／ゲーム用の MSAA 設定は無し。画面のジャギーには既定 Forward FXAA を使用できる。 計画 G6。
+[ゲーム側の作例](../examples/forward-msaa/README.md)
+
+```csharp
+using Engine.Rendering;
+_ = new RenderPipelineSettings { Msaa = RenderMsaaSamples.Four };
+```
 
 ## Example 95
 

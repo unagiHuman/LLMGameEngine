@@ -594,14 +594,15 @@
     {
       "category": "Renderer",
       "name": "antialias",
-      "engine": "RenderTargetProfile.WindowsForwardFxaa / AuthorShaderComposition.BuildPlan",
-      "difference": "Windows の game-skeleton は fxaa-v1 が既定。通常は GameShell.EnableFxaa、作者 GLSL は PostModule の ISkeletonAntialiasing.EnableFxaa を false にすると無効。直接組む場合は BuildPlan の enableFxaa を指定。MSAA は未対応。",
-      "example": "using Engine.Rendering.Vulkan;\n_ = RenderTargetProfile.WindowsForwardFxaa;\nvar withoutFxaa = (PostShaderPackage post) => AuthorShaderComposition.BuildPlan(post, null, null, null, enableFxaa: false);\n_ = withoutFxaa;",
+      "engine": "RenderTargetProfile.WithMsaa / RenderPipelineSettings.Msaa",
+      "difference": "Three.js の antialias: true に対応する選択は Windows Vulkan Forward の4サンプル。game-skeleton の既定は FXAA。MSAA を選ぶと既定 FXAA を外し、両方を明示すると診断を返す。",
+      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar profile = RenderTargetProfile.WindowsForwardFxaa.WithMsaa(RenderMsaaSamples.Four);\n_ = profile;",
       "refs": [
-        "P:Engine.Rendering.Vulkan.RenderTargetProfile.WindowsForwardFxaa",
-        "M:Engine.Rendering.Vulkan.AuthorShaderComposition.BuildPlan(Engine.Rendering.Vulkan.PostShaderPackage,System.Collections.Generic.IReadOnlyDictionary{System.String,Engine.Rendering.Vulkan.RenderDataTextureSource},System.Action{Engine.Rendering.Vulkan.ColorPipelineBuilder},Engine.Rendering.RenderBudgetPolicy,System.Boolean)"
+        "M:Engine.Rendering.Vulkan.RenderTargetProfile.WithMsaa(Engine.Rendering.RenderMsaaSamples)",
+        "P:Engine.Rendering.RenderPipelineSettings.Msaa"
       ],
-      "noEquivalent": false
+      "noEquivalent": false,
+      "examplePath": "examples/forward-msaa/README.md"
     },
     {
       "category": "Shader",
@@ -1403,18 +1404,18 @@
       "examplePath": "examples/glsl-lit-material/README.md"
     },
     {
-      "category": "Unavailable: post and target",
+      "category": "Renderer",
       "name": "MSAA / WebGLRenderTarget.samples",
-      "engine": "無し",
-      "difference": "一般 Forward／ゲーム用の MSAA 設定は無し。画面のジャギーには既定 Forward FXAA を使用できる。",
-      "example": "",
-      "refs": [],
+      "engine": "RenderPipelineSettings.Msaa / RenderMsaaSamples",
+      "difference": "Windows Forward の描画ターゲット全体に2・4・8サンプル。デバイスの形式・サンプル対応を検査する。HDR 色は線形平均、深度・ID・材質ガイドは sample 0。WebGPU は対象外。",
+      "example": "using Engine.Rendering;\n_ = new RenderPipelineSettings { Msaa = RenderMsaaSamples.Four };",
+      "refs": ["P:Engine.Rendering.RenderPipelineSettings.Msaa","T:Engine.Rendering.RenderMsaaSamples"],
       "noEquivalent": true,
-      "plannedGroup": "G6",
       "searchTerms": [
         "multisample",
         "antialias MSAA"
-      ]
+      ],
+      "examplePath": "examples/forward-msaa/README.md"
     },
     {
       "category": "Unavailable: post and target",

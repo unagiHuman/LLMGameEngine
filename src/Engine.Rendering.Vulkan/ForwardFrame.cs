@@ -283,6 +283,7 @@ public sealed unsafe partial class ForwardRenderer
             }
             RecordForwardUi(uiCount,ref draws);
         }
+        RecordMsaaGuideResolve();
         _vk.CmdEndRenderPass(_command);
     }
     private void RecordForwardMaterials(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,ForwardMaterialBlend blend,ref int draws,ref int instanceDraws)
