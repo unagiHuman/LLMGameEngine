@@ -553,11 +553,14 @@ public sealed partial class ShaderGraphBuilder
         return binding;
     }
     private ShaderExpr<T> Append<T>(ShaderOperation operation, ShaderSemantic semantic, int[] arguments, float[] values, string? name, ShaderSourceSpan source) where T : struct
+        => new(this, AppendNode(operation, ShaderTypes.Type<T>(), semantic, arguments, values, name, source));
+
+    private int AppendNode(ShaderOperation operation, ShaderValueType type, ShaderSemantic semantic, int[] arguments, float[] values, string? name, ShaderSourceSpan source)
     {
         ChargeDeclaration(checked(128L + arguments.Length * 4L + values.Length * 4L + RenderDeclarationBudget.TextBytes(name) + RenderDeclarationBudget.TextBytes(source.File))); Mutable(); if (NodeCount >= NodeLimit) throw ShaderErrors.Fail("SHADER_NODE_BOUNDS", $"The node limit is exceeded (capacity {Capacity}).", expected:NodeLimit.ToString(System.Globalization.CultureInfo.InvariantCulture), actual:NodeCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
         foreach(int argument in arguments){RequireConditionalReference(Node(argument));RequireFoldReference(Node(argument));}
-        var node = new ShaderNode(nodes.Count, operation, ShaderTypes.Type<T>(), semantic, arguments, values, name, source);
-        ShaderValidation.Node(node, nodes, functions, resources, graphFunctions); nodes.Add(node); return new(this, node.Id);
+        var node = new ShaderNode(nodes.Count, operation, type, semantic, arguments, values, name, source);
+        ShaderValidation.Node(node, nodes, functions, resources, graphFunctions); nodes.Add(node); return node.Id;
     }
     private void Mutable() { RequireValidComponentConstruction(); if(foldConstructionFailed)throw ShaderErrors.Fail("SHADER_FOLD_CONSTRUCTION_FAILED","A Fold step failed; construct a separate candidate graph."); if(conditionalConstructionFailed)throw ShaderErrors.Fail("SHADER_CONDITIONAL_CONSTRUCTION_FAILED","A conditional factory failed; construct a separate candidate graph."); if (frozen) throw ShaderErrors.Fail("SHADER_GRAPH_FROZEN", "Build completed; construct a separate candidate graph to make changes."); }
     private static void Identifier(string value) { if (!ShaderTypes.Identifier(value)) throw ShaderErrors.Fail("SHADER_IDENTIFIER", "Use a nonreserved ASCII Shader identifier of at most 64 characters.", actual: value); }
@@ -578,6 +581,6 @@ public readonly struct ShaderValue
 {
     internal ShaderGraphBuilder? Builder { get; }
     public int NodeId { get; }
-    private ShaderValue(ShaderGraphBuilder? builder, int id) { Builder = builder; NodeId = id; }
+    internal ShaderValue(ShaderGraphBuilder? builder, int id) { Builder = builder; NodeId = id; }
     public static ShaderValue From<T>(ShaderExpr<T> value) where T : struct => new(value.Builder, value.NodeId);
 }

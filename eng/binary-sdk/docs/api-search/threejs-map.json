@@ -1720,6 +1720,21 @@
       "noEquivalent": false,
       "searchTerms": ["setViewport", "setScissor"],
       "examplePath": "examples/render-views/README.md#複数の-viewport"
+    },
+    {
+      "category": "Shaders",
+      "name": "GLSL uint / floatBitsToUint",
+      "engine": "ShaderGlslCompiler.CompilePost / CompileMaterial / CompilePass / CompileVertex",
+      "difference": "Windows Vulkan の型付き32 bit 整数、ベクトル、ビット演算、ビット列の再解釈。整数と浮動小数点の入力は GLSL 内で明示変換する。WebGPU には専用の診断が出る。",
+      "example": "using Engine.Rendering;\nvar graph = new ShaderGraphBuilder();\nvar glsl = GlslInputs.Material(graph, graph.Constant(0f));\nvar output = glsl.CompileMaterial(\"void main(){uint x=floatBitsToUint(1.0);gl_FragColor=vec4(float(x>>23u)/127.0,0.0,0.0,1.0);}\");\nvar shader = graph.BuildSurface(\"integerHash\", GlslOutputs.Material(graph, output));",
+      "refs": [
+        "T:Engine.Rendering.ShaderGlslCompiler",
+        "T:Engine.Rendering.GlslInputs",
+        "T:Engine.Rendering.GlslOutputs"
+      ],
+      "noEquivalent": false,
+      "searchTerms": ["uint", "intBitsToFloat", "floatBitsToUint", "bitwise"],
+      "examplePath": "examples/glsl-shader/README.md#integer-hash"
     }
   ]
 }

@@ -149,6 +149,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Renderer** | | | |
 | `Reflector` | `RenderPlanarReflector.View / TextureProjection` | 同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。背面と画面外の判定は InspectRenderViews に出る。 | [C#](#example-111) |
 | `setViewport / setScissor` | `RenderOutputView / RenderViews.ForOutput / ForwardRenderer.InspectOutputViews` | 左上原点のピクセル矩形と追加カメラを宣言順に描き、色・深度・ID を scissor で制限する。後処理設定は全画面共通で、UI は最後。 | [C#](#example-112) |
+| **Shaders** | | | |
+| `GLSL uint / floatBitsToUint` | `ShaderGlslCompiler.CompilePost / CompileMaterial / CompilePass / CompileVertex` | Windows Vulkan の型付き32 bit 整数、ベクトル、ビット演算、ビット列の再解釈。整数と浮動小数点の入力は GLSL 内で明示変換する。WebGPU には専用の診断が出る。 | [C#](#example-113) |
 
 ## Example 1
 
@@ -1443,5 +1445,19 @@ using Engine.Rendering;
 var left = new RenderOutputView("left", ForwardCamera.Game, new(0, 0, 960, 1080));
 var right = new RenderOutputView("right", ForwardCamera.Game, new(960, 0, 960, 1080), new RenderViewportRect(980, 20, 920, 1040));
 var views = RenderViews.ForOutput([left, right]);
+```
+
+## Example 113
+
+`GLSL uint / floatBitsToUint`
+
+[ゲーム側の作例](../examples/glsl-shader/README.md#integer-hash)
+
+```csharp
+using Engine.Rendering;
+var graph = new ShaderGraphBuilder();
+var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+var output = glsl.CompileMaterial("void main(){uint x=floatBitsToUint(1.0);gl_FragColor=vec4(float(x>>23u)/127.0,0.0,0.0,1.0);}");
+var shader = graph.BuildSurface("integerHash", GlslOutputs.Material(graph, output));
 ```
 

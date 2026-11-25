@@ -233,6 +233,13 @@ public static class RenderTargetSupport
         }
         if (canonical == "webgpu")
         {
+            if (request.Passes.Any(pass => pass.Program?.UsesGlslTypedNumeric == true)
+                || authoringPlan?.InspectMaterialPrograms().Any(material => material.Fragment.UsesGlslTypedNumeric || material.Vertex.UsesGlslTypedNumeric) == true)
+            {
+                executable = false; shaderCompatible = false;
+                Diagnostic(ShaderGlslTypedNumeric.WebGpuDiagnostic, "WebGPU typed GLSL numeric operations are unverified.",
+                    "target", "Windows Vulkan", "WebGPU", "Select Windows for this shader.");
+            }
             if (request.Passes.Any(pass => pass.Program?.UsesGlslNoiseLibrary == true)
                 || authoringPlan?.InspectMaterialPrograms().Any(material => material.Fragment.UsesGlslNoiseLibrary || material.Vertex.UsesGlslNoiseLibrary) == true)
             {

@@ -3,13 +3,14 @@ using System.Globalization;
 namespace Engine.Rendering;
 
 // Syntax only. Lowering and ownership checks use the ordinary typed graph; no backend source is passed through.
-internal static class ShaderGlslSyntax
+internal static partial class ShaderGlslSyntax
 {
     internal readonly record struct Token(string Text, ShaderSourceSpan Span);
     internal abstract record Expression(ShaderSourceSpan Span);
     internal sealed record Literal(Token Value) : Expression(Value.Span);
     internal sealed record Name(Token Value) : Expression(Value.Span);
     internal sealed record Unary(Token Operator, Expression Value) : Expression(Operator.Span);
+    internal sealed record Postfix(Token Operator, Expression Value) : Expression(Operator.Span);
     internal sealed record Binary(Token Operator, Expression Left, Expression Right) : Expression(Operator.Span);
     internal sealed record Conditional(Token Operator, Expression Condition, Expression Yes, Expression No) : Expression(Operator.Span);
     internal sealed record Call(Token Identifier, Expression[] Arguments) : Expression(Identifier.Span);
@@ -17,7 +18,7 @@ internal static class ShaderGlslSyntax
     internal abstract record Statement(ShaderSourceSpan Span);
     internal sealed record Block(Token Open, Statement[] Statements) : Statement(Open.Span);
     internal sealed record Sequence(Token Origin, Statement[] Statements) : Statement(Origin.Span);
-    internal sealed record Variable(Token Type, Token Identifier, Expression? Initial) : Statement(Type.Span);
+    internal sealed record Variable(Token Type, Token Identifier, Expression? Initial, bool Constant = false) : Statement(Type.Span);
     internal sealed record Assignment(Token Operator, Expression Target, Expression Value) : Statement(Operator.Span);
     internal sealed record ExpressionStatement(Expression Value) : Statement(Value.Span);
     internal sealed record If(Token Keyword, Expression Condition, Statement Yes, Statement? No) : Statement(Keyword.Span);
@@ -36,9 +37,9 @@ internal static class ShaderGlslSyntax
     }
 
     private static readonly HashSet<string> types = new(StringComparer.Ordinal)
-        { "void", "float", "vec2", "vec3", "vec4", "bool", "int", "ivec2", "mat2", "mat3", "mat4", "sampler2D", "samplerCube" };
+        { "void", "float", "vec2", "vec3", "vec4", "bool", "int", "ivec2", "ivec3", "ivec4", "uint", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4", "mat2", "mat3", "mat4", "sampler2D", "samplerCube" };
     private static readonly HashSet<string> unsupported = new(StringComparer.Ordinal)
-        { "while", "do", "struct", "mat4", "inverse", "transpose", "asin", "acos", "iFrame", "iMouse" };
+        { "while", "do", "struct", "mat4", "inverse", "transpose", "iFrame", "iMouse" };
     private static bool Unsupported(string text) => unsupported.Contains(text) || text.StartsWith("iChannel", StringComparison.Ordinal)
         && text.Length > 8 && text != "iChannel0";
     private static ShaderBuildException Error(string code, Token at, string message, string? hint = null)
@@ -55,7 +56,8 @@ internal static class ShaderGlslSyntax
         return new Parser(tokens, vertex || linkedMaterial).Parse() with { TokenCount = tokens.Count - 1 };
     }
 
-    private static List<Token> Lex(string source, string file,bool vertex=false,bool allowInclude=true)
+    private static List<Token> Lex(string source, string file,bool vertex=false,bool allowInclude=true,
+        Preprocessor? preprocessor=null,bool raw=false)
     {
         var tokens = new List<Token>(); var macros = new Dictionary<string, List<Token>>(StringComparer.Ordinal);
         int p=0, line=1, col=1; bool lineStart=true;
@@ -84,10 +86,24 @@ internal static class ShaderGlslSyntax
                 while(p<source.Length){if(source[p]=='*'&&p+1<source.Length&&source[p+1]=='/'){Advance();Advance();closed=true;break;}Advance();}
                 if(!closed)throw Error("SHADER_GLSL_SYNTAX",new("/*",span),"Unterminated comment.");continue;
             }
-            if(c=='#'&&lineStart)
+            if(c=='#'&&lineStart&&!raw)
             {
                 while(p<source.Length&&source[p]!='\n')Advance();
                 string directive=source[(start+1)..p].Trim();
+                if (preprocessor is null && Preprocessor.ExtendedDirective(directive))
+                    return Lex(source, file, vertex, allowInclude, new Preprocessor(file, vertex, allowInclude));
+                if (preprocessor is not null)
+                {
+                    while (directive.EndsWith('\\') && p < source.Length)
+                    {
+                        Advance();
+                        int rest = p;
+                        while (p < source.Length && source[p] != '\n') Advance();
+                        directive = directive[..^1] + source[rest..p].TrimEnd();
+                    }
+                    preprocessor.Directive(directive, span);
+                    continue;
+                }
                 if(directive.StartsWith("version ",StringComparison.Ordinal))continue;
                 if (allowInclude && (directive == "include"
                     || (directive.StartsWith("include", StringComparison.Ordinal) && char.IsWhiteSpace(directive[7]))))
@@ -113,22 +129,58 @@ internal static class ShaderGlslSyntax
             if(char.IsAsciiLetter(c)||c=='_') {Advance();while(p<source.Length&&(char.IsAsciiLetterOrDigit(source[p])||source[p]=='_'))Advance();}
             else if(char.IsAsciiDigit(c)||c=='.'&&p+1<source.Length&&char.IsAsciiDigit(source[p+1]))
             {
-                while(p<source.Length&&char.IsAsciiDigit(source[p]))Advance();
-                if(p<source.Length&&source[p]=='.'){Advance();while(p<source.Length&&char.IsAsciiDigit(source[p]))Advance();}
-                if(p<source.Length&&source[p] is 'e' or 'E'){Advance();if(p<source.Length&&source[p] is '+' or '-')Advance();while(p<source.Length&&char.IsAsciiDigit(source[p]))Advance();}
-                if(p<source.Length&&source[p] is 'f' or 'F')Advance();
+                if (c == '0' && p + 1 < source.Length && source[p + 1] is 'x' or 'X')
+                {
+                    Advance(); Advance();
+                    while (p < source.Length && char.IsAsciiHexDigit(source[p])) Advance();
+                    if (p < source.Length && source[p] is 'u' or 'U') Advance();
+                }
+                else
+                {
+                    while(p<source.Length&&char.IsAsciiDigit(source[p]))Advance();
+                    if(p<source.Length&&source[p]=='.'){Advance();while(p<source.Length&&char.IsAsciiDigit(source[p]))Advance();}
+                    if(p<source.Length&&source[p] is 'e' or 'E'){Advance();if(p<source.Length&&source[p] is '+' or '-')Advance();while(p<source.Length&&char.IsAsciiDigit(source[p]))Advance();}
+                    if(p<source.Length&&source[p] is 'f' or 'F' or 'u' or 'U')Advance();
+                }
             }
             else
             {
-                Advance();if(p<source.Length&&((c is '<' or '>' or '=' or '!' or '+' or '-' or '*' or '/' && source[p]=='=')
-                    || c==source[p]&&c is '+' or '-' or '&' or '|' or '<' or '>'))Advance();
+                Advance();
+                if (p < source.Length && c == source[p] && c is '<' or '>')
+                {
+                    Advance();
+                    if (p < source.Length && source[p] == '=') Advance();
+                }
+                else if(p<source.Length&&((c is '<' or '>' or '=' or '!' or '+' or '-' or '*' or '/' or '%' or '&' or '|' or '^' && source[p]=='=')
+                    || c==source[p]&&c is '+' or '-' or '&' or '|'))Advance();
             }
             var token=new Token(source[start..p],new(file,startLine,startColumn));
-            if(Unsupported(token.Text)&&!(vertex&&token.Text=="mat4"))throw UnsupportedError(token);
-            if(token.Text is "[" or "]" or "&" or "|" or "^" or "~" or "<<" or ">>" or "%" or "%=")throw UnsupportedError(token);
-            Append(token);
+            if (raw) tokens.Add(token);
+            else if (preprocessor is not null) preprocessor.Token(token);
+            else
+            {
+                ValidateToken(token, vertex);
+                Append(token);
+            }
         }
+        if (preprocessor is not null) tokens = preprocessor.Finish();
         tokens.Add(new("",new(file,line,col)));return tokens;
+    }
+
+    private static void ValidateToken(Token token, bool vertex)
+    {
+        if (Unsupported(token.Text) && !(vertex && token.Text == "mat4") || token.Text is "[" or "]")
+            throw UnsupportedError(token);
+    }
+
+    internal static bool IsBitLiteral(string text) => text.EndsWith('u') || text.EndsWith('U') || text.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool TryBitLiteral(string text, out uint value)
+    {
+        text = text.TrimEnd('u', 'U');
+        return text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            ? uint.TryParse(text.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value)
+            : uint.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
     }
 
     private sealed class Parser(List<Token> tokens,bool varyingContract)
@@ -178,7 +230,16 @@ internal static class ShaderGlslSyntax
                     var t=Type();var id=Identifier();declarations.Add(new(q,t,id));
                     while(Take(","))declarations.Add(new(q,t,Identifier()));Expect(";");continue;
                 }
-                var returnType=Type();var name=Identifier();Expect("(");var parameters=new List<Parameter>();
+                var returnType=Type();var name=Identifier();
+                if (layout is null && Current.Text is "=" or "," or ";")
+                {
+                    var qualifier = new Token("private", returnType.Span);
+                    declarations.Add(new(qualifier, returnType, name, Take("=") ? Expression() : null));
+                    while (Take(",")) declarations.Add(new(qualifier, returnType, Identifier(), Take("=") ? Expression() : null));
+                    Expect(";");
+                    continue;
+                }
+                Expect("(");var parameters=new List<Parameter>();
                 if(!Take(")"))
                 {
                     do {var q=Current.Text is "in" or "out" or "inout"?Next():new Token("in",Current.Span);var type=Type();var id=Identifier();parameters.Add(new(q,type,id));}while(Take(","));Expect(")");
@@ -188,7 +249,19 @@ internal static class ShaderGlslSyntax
             return new(declarations.ToArray(), includeNoise is { } include
                 ? ShaderGlslLibrary.WithNoise(functions, tokens.Count - 2, include.Span) : functions.ToArray());
         }
-        private Token Number(){var t=Current;if(!float.TryParse(t.Text.TrimEnd('f','F'),NumberStyles.Float,CultureInfo.InvariantCulture,out float value)||!float.IsFinite(value))throw Error("SHADER_GLSL_SYNTAX",t,"Expected a finite number.");return Next();}
+        private Token Number(bool allowIntegerBits = false)
+        {
+            var token = Current;
+            if (allowIntegerBits && IsBitLiteral(token.Text))
+            {
+                if (!TryBitLiteral(token.Text, out _))
+                    throw Error("SHADER_GLSL_TYPE", token, "Integer literal must fit in 32 bits.", "Use a decimal or hexadecimal 32-bit literal.");
+                return Next();
+            }
+            if (!float.TryParse(token.Text.TrimEnd('f','F'), NumberStyles.Float, CultureInfo.InvariantCulture, out float value) || !float.IsFinite(value))
+                throw Error("SHADER_GLSL_SYNTAX", token, "Expected a finite number.");
+            return Next();
+        }
         private Block Block()
         {
             var open=Expect("{");Enter();try{var body=new List<Statement>();while(Current.Text!="}"&&Current.Text!="")body.Add(Statement());Expect("}");return new(open,body.ToArray());}finally{Leave();}
@@ -209,15 +282,16 @@ internal static class ShaderGlslSyntax
         }
         private Statement Simple()
         {
-            if(types.Contains(Current.Text))
+            if(Current.Text == "const" || types.Contains(Current.Text))
             {
-                var t=Type();var first=Identifier();var list=new List<Statement>{new Variable(t,first,Take("=")?Expression():null)};
-                while(Take(",")){var id=Identifier();list.Add(new Variable(t,id,Take("=")?Expression():null));}
+                bool constant = Take("const");
+                var t=Type();var first=Identifier();var list=new List<Statement>{new Variable(t,first,Take("=")?Expression():null,constant)};
+                while(Take(",")){var id=Identifier();list.Add(new Variable(t,id,Take("=")?Expression():null,constant));}
                 return list.Count==1?list[0]:new Sequence(t,list.ToArray());
             }
             var left=Expression();
-            if(Current.Text is "=" or "+=" or "-=" or "*=" or "/=") {var op=Next();return new Assignment(op,left,Expression());}
-            if(Current.Text is "++" or "--") {var op=Next();return new Assignment(op,left,new Literal(new("1",op.Span)));}
+            if(Current.Text is "=" or "+=" or "-=" or "*=" or "/=" or "%=" or "&=" or "|=" or "^=" or "<<=" or ">>=") {var op=Next();return new Assignment(op,left,Expression());}
+            if(left is Postfix postfix)return new Assignment(postfix.Operator,postfix.Value,new Literal(new("1",postfix.Span)));
             return new ExpressionStatement(left);
         }
         private Expression Expression(int minimum=0)
@@ -225,9 +299,9 @@ internal static class ShaderGlslSyntax
             Enter();try
             {
                 Expression left;
-                if(Current.Text is "-" or "+" or "!" or "++" or "--") {var op=Next();left=new Unary(op,Expression(7));}
+                if(Current.Text is "-" or "+" or "!" or "~" or "++" or "--") {var op=Next();left=new Unary(op,Expression(11));}
                 else if(Take("(")){left=Expression();Expect(")");}
-                else if(char.IsAsciiDigit(Current.Text.FirstOrDefault())||Current.Text.StartsWith(".",StringComparison.Ordinal)&&Current.Text.Length>1)left=new Literal(Number());
+                else if(char.IsAsciiDigit(Current.Text.FirstOrDefault())||Current.Text.StartsWith(".",StringComparison.Ordinal)&&Current.Text.Length>1)left=new Literal(Number(allowIntegerBits: true));
                 else
                 {
                     var id=Identifier();
@@ -235,9 +309,10 @@ internal static class ShaderGlslSyntax
                     else left=new Name(id);
                 }
                 while(Take("."))left=new Member(Identifier(),left);
+                if (Current.Text is "++" or "--") left = new Postfix(Next(), left);
                 while(true)
                 {
-                    int precedence=Current.Text switch {"||"=>1,"&&"=>2,"==" or "!="=>3,"<" or ">" or "<=" or ">="=>4,"+" or "-"=>5,"*" or "/"=>6,_=>-1};
+                    int precedence = Precedence(Current.Text);
                     if(precedence<minimum)break;var op=Next();left=new Binary(op,left,Expression(precedence+1));
                 }
                 if(minimum==0&&Current.Text=="?"){var op=Next();var yes=Expression();Expect(":");left=new Conditional(op,left,yes,Expression());}

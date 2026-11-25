@@ -12,7 +12,7 @@ public readonly struct ShaderFloat3 { }
 public readonly struct ShaderFloat4 { }
 public readonly struct ShaderBool { }
 
-public enum ShaderValueType { Float, Float2, Float3, Float4, Bool }
+public enum ShaderValueType { Float, Float2, Float3, Float4, Bool, Int, Int2, Int3, Int4, UInt, UInt2, UInt3, UInt4, Bool2, Bool3, Bool4 }
 public enum ShaderSemantic { None, LinearColor, SrgbColor, WorldPosition, ViewPosition, WorldNormal, ViewNormal, WorldDirection, TangentNormal }
 /// <summary>Contract of an authored screen Color output. DisplaySrgb is already display-encoded.</summary>
 public enum ColorOutputEncoding { SceneLinear = 0, DisplaySrgb = 1 }
@@ -82,7 +82,7 @@ public readonly struct ShaderExpr<T> where T : struct
     public static ShaderExpr<T> operator /(ShaderExpr<T> a, ShaderExpr<T> b) => a.Owner.Divide(a, b);
 }
 
-internal enum ShaderOperation { Input, Uniform, Constant, Add, Subtract, Multiply, Divide, Scale, Broadcast, Rgb, Compose, Max, Min, Dot, Lerp, Saturate, Exp, Pow, Less, Select, LinearToSrgb, Native, Sample2D, DirectLighting, SampleCube, ViewWorldPosition, ViewDepth, ViewDistance, ViewValid, ViewProjectedUv, ViewProjectedDepth, ViewProjectedValid, ViewEye, ViewTexelUv, ViewIncidentDirection, ViewTexelSize, SampleSurfaceIdentity, Sample2DWhen, ViewDepthMonotonic, ShadowVisibility, DirectLightingShadowed, SampleBufferTexel, PreviousViewProjectedUv, PreviousViewProjectedDepth, PreviousViewProjectedValid, When, ViewProjectedViewDepth, Components, FoldIndex, FoldAccumulator, FoldRange, PreviousViewIncidentDirection, PreviousViewIncidentValid, NumericConstruct, Abs, Floor, Frac, Equal, Not, And, Or, ViewDepthBounds, Sin, Cos, Sqrt, Log, Atan2, Call, BufferExtent, FragmentDerivativeX, FragmentDerivativeY, TextureFootprintLod, GlslDerivativeX, GlslDerivativeY, GlslGradientLod, SampleImageImplicit }
+internal enum ShaderOperation { Input, Uniform, Constant, Add, Subtract, Multiply, Divide, Scale, Broadcast, Rgb, Compose, Max, Min, Dot, Lerp, Saturate, Exp, Pow, Less, Select, LinearToSrgb, Native, Sample2D, DirectLighting, SampleCube, ViewWorldPosition, ViewDepth, ViewDistance, ViewValid, ViewProjectedUv, ViewProjectedDepth, ViewProjectedValid, ViewEye, ViewTexelUv, ViewIncidentDirection, ViewTexelSize, SampleSurfaceIdentity, Sample2DWhen, ViewDepthMonotonic, ShadowVisibility, DirectLightingShadowed, SampleBufferTexel, PreviousViewProjectedUv, PreviousViewProjectedDepth, PreviousViewProjectedValid, When, ViewProjectedViewDepth, Components, FoldIndex, FoldAccumulator, FoldRange, PreviousViewIncidentDirection, PreviousViewIncidentValid, NumericConstruct, Abs, Floor, Frac, Equal, Not, And, Or, ViewDepthBounds, Sin, Cos, Sqrt, Log, Atan2, Call, BufferExtent, FragmentDerivativeX, FragmentDerivativeY, TextureFootprintLod, GlslDerivativeX, GlslDerivativeY, GlslGradientLod, SampleImageImplicit, GlslTypedNumeric }
 internal sealed record ShaderNode(int Id, ShaderOperation Operation, ShaderValueType Type, ShaderSemantic Semantic,
     int[] Arguments, float[] Values, string? Name, ShaderSourceSpan Source);
 public sealed record ShaderNodeInspection(int Id, string Operation, ShaderValueType Type, ShaderSemantic Semantic,
@@ -136,7 +136,10 @@ public sealed class ShaderProgram
     public ShaderCapacity Capacity {get;}
     public long InputBudgetBytes {get;}
     public bool UsesDeviceMaterialAbi {get;}
-    public int IrSchemaVersion => UsesImplicitImageSampling ? 52 : UsesGlslFragmentDerivatives ? 51 : UsesFragmentDerivatives ? 50 : UsesNumericTextures ? 49 : UsesGlslPostView ? ShaderGlslPostView.Schema : UsesGlslPassRowCoordinates ? 47 : UsesGlslVertexFields ? 46 : IsGlslPass ? 45 : UsesBufferExtent ? 44 : MaterialSceneSampling.UsesScene(this) ? 43 : HasGlslTranslucentMaterial ? 42 : DisplacementBound.HasValue ? 41 : HasMaterialVertexInterface ? 40 : graphFunctions.Length != 0 ? 39 : NumericChecks==ShaderNumericChecks.FinalOutput?38:BudgetSchemaVersion;
+    public int IrSchemaVersion => UsesGlslTypedNumeric ? ShaderGlslTypedNumeric.SchemaVersion : LegacyIrSchemaVersion;
+    public bool UsesGlslTypedNumeric => nodes.Any(ShaderGlslTypedNumeric.IsOperation)
+        || graphFunctions.Any(function => function.NodeData.ToArray().Any(ShaderGlslTypedNumeric.IsOperation));
+    internal int LegacyIrSchemaVersion => UsesImplicitImageSampling ? 52 : UsesGlslFragmentDerivatives ? 51 : UsesFragmentDerivatives ? 50 : UsesNumericTextures ? 49 : UsesGlslPostView ? ShaderGlslPostView.Schema : UsesGlslPassRowCoordinates ? 47 : UsesGlslVertexFields ? 46 : IsGlslPass ? 45 : UsesBufferExtent ? 44 : MaterialSceneSampling.UsesScene(this) ? 43 : HasGlslTranslucentMaterial ? 42 : DisplacementBound.HasValue ? 41 : HasMaterialVertexInterface ? 40 : graphFunctions.Length != 0 ? 39 : NumericChecks==ShaderNumericChecks.FinalOutput?38:BudgetSchemaVersion;
     public bool UsesNumericTextures => NumericTarget.IsExtended || resources.Any(resource => resource.NumericTexture.IsExtended);
     internal NumericTextureLayout NumericTarget { get; }
     internal bool UsesImplicitImageSampling => nodes.Any(node => node.Operation == ShaderOperation.SampleImageImplicit);
@@ -381,9 +384,9 @@ internal static class ShaderTypes
         : typeof(T) == typeof(ShaderFloat4) ? ShaderValueType.Float4 : typeof(T) == typeof(ShaderBool) ? ShaderValueType.Bool
         : throw ShaderErrors.Fail("SHADER_TYPE_UNSUPPORTED", "This CLR type is not a supported GPU value tag.", actual: typeof(T).Name);
     internal static string Slang(ShaderValueType type) => type switch
-    { ShaderValueType.Float => "float", ShaderValueType.Float2 => "float2", ShaderValueType.Float3 => "float3", ShaderValueType.Float4 => "float4", ShaderValueType.Bool => "bool", _ => throw ShaderErrors.Fail("SHADER_TYPE_UNSUPPORTED", "Unknown value type.") };
-    internal static bool Numeric(ShaderValueType type) => type != ShaderValueType.Bool;
-    internal static int Components(ShaderValueType type) => type switch { ShaderValueType.Float => 1, ShaderValueType.Float2 => 2, ShaderValueType.Float3 => 3, ShaderValueType.Float4 => 4, _ => 1 };
+    { ShaderValueType.Float => "float", ShaderValueType.Float2 => "float2", ShaderValueType.Float3 => "float3", ShaderValueType.Float4 => "float4", ShaderValueType.Bool => "bool", _ when ShaderGlslTypedNumeric.Extended(type) && Enum.IsDefined(type) => type.ToString().ToLowerInvariant(), _ => throw ShaderErrors.Fail("SHADER_TYPE_UNSUPPORTED", "Unknown value type.") };
+    internal static bool Numeric(ShaderValueType type) => type is >= ShaderValueType.Float and <= ShaderValueType.Float4;
+    internal static int Components(ShaderValueType type) => type switch { ShaderValueType.Float => 1, ShaderValueType.Float2 or ShaderValueType.Int2 or ShaderValueType.UInt2 or ShaderValueType.Bool2 => 2, ShaderValueType.Float3 or ShaderValueType.Int3 or ShaderValueType.UInt3 or ShaderValueType.Bool3 => 3, ShaderValueType.Float4 or ShaderValueType.Int4 or ShaderValueType.UInt4 or ShaderValueType.Bool4 => 4, _ => 1 };
     internal static bool Identifier(string? value) => value is { Length: > 0 and <= 64 } && (char.IsAsciiLetter(value[0]) || value[0] == '_') && value.All(character => char.IsAsciiLetterOrDigit(character) || character == '_')
         && !value.StartsWith("_engine", StringComparison.Ordinal) && !Reserved.Contains(value);
     private static readonly HashSet<string> Reserved = ["float", "float2", "float3", "float4", "bool", "int", "uint", "void", "return", "if", "else", "for", "while", "struct", "true", "false", "cbuffer", "register", "groupshared", "static", "const", "uniform", "in", "out", "inout", "texture", "sampler", "discard", "switch", "case", "break", "continue"];

@@ -15,13 +15,23 @@ GLSL文字列を `ShaderGlslCompiler` の自前parserで構文木にし、同じ
 
 `float`、`vec2`／`vec3`／`vec4`、`bool`、ループ添字・定数としての `int`、`sampler2D`、`mat2`／`mat3` の構築、行列×ベクトル／ベクトル×行列。数値構築・swizzle、局所宣言、代入・複合代入、`if`／`else`、定数境界の `for (int i=C0; i<C1; i++)`、`break`／`continue`、非再帰関数と `return`。添字を数値演算へ使うときは `float(i)` とする。ループは最大256回、入れ子2段。`#define NAME 値` はobject-likeな置換。
 
-大域 `const` はスカラーとベクトルを受け、初期化式にはリテラル、先行する大域定数、数値演算と対応する組込みを使える。入力やuniformを含む式と定数への代入は拒否する。
+局所・大域の `const` は、リテラル、先行する可視の定数、数値演算と対応する組込みを初期化に使える。大域変数の宣言には定数式の初期値または既定のゼロを使う。大域変数と局所変数は、複合代入や前置・後置の `++`／`--` で更新できる。通常関数の `out` と `inout` には宣言型と同じ可変変数または swizzle を渡す。関数内の値を呼び出し元へ引数の宣言順で書き戻す。書き戻される範囲が重なる引数は避ける。費用診断の `parameter-writeback` と `LastCost.Functions` にインライン化の理由、呼び出し数、生成ノード数が出る。
+
+### 整数・ビット演算・プリプロセッサ
+
+固定32 bit の `int`、`uint`、`ivec2`〜`ivec4`、`uvec2`〜`uvec4` は四則、剰余、比較、`&`、`|`、`^`、`~`、`<<`、`>>` を使える。符号付きと符号なしの混合は `int()`／`uint()`、浮動小数点への変換は `float()` や対応するベクトル構築で指定する。リテラルには16進表記と `u` 接尾辞を使える。`floatBitsToInt`、`floatBitsToUint`、`intBitsToFloat`、`uintBitsToFloat` は成分のビット列を再解釈する。従来の定数ループと `textureSize`／`texelFetch` 向けの `ivec2` 経路は引き続き使える。
+
+追加の組込みは `ceil`、`round`、`roundEven`、`trunc`、`exp2`、`log2`、`radians`、`degrees`、`asin`、`acos`、双曲線関数とその逆関数、`isnan`、`isinf`。`bvec2`〜`bvec4` は `lessThan`、`lessThanEqual`、`greaterThan`、`greaterThanEqual`、`equal`、`notEqual`、`any`、`all`、`not` で扱う。拡張数値ノードを含むプログラムは shader IR schema 53 を使う。整数のホスト入力は既存の float 系の束縛から GLSL 内で明示変換する。WebGPU は `TARGET_WEBGPU_GLSL_TYPED_NUMERIC_UNSUPPORTED`、CPU 参照は `SHADER_REFERENCE_GLSL_TYPED_NUMERIC` を返す。
+
+プリプロセッサは値置換と関数形式の `#define`、`#if`、`#ifdef`、`#ifndef`、`#elif`、`#else`、`#endif`、`#undef` に対応する。`#if` では整数式と `defined(NAME)` を使う。条件の入れ子とマクロ展開の深さは128、展開後のトークン数は65536まで。文字列化、トークン結合、再帰展開には行・列付きの診断を返す。
 
 組込みは `abs`, `floor`, `fract`, `min`, `max`, `clamp`, `mix`, `step`, `smoothstep`, `dot`, `exp`, `pow`, `mod`, `sign`, `length`, `distance`, `normalize`, `cross`, `reflect`, `refract`, `sin`, `cos`, `tan`, `sqrt`, `inversesqrt`, `log`, `atan`, `texture`, `texture2D`, `textureLod`。`refract` は全反射でゼロを返す。`atan(y,x)` は Atan2、`atan(x)` は Atan2(x,1)、`tan` は sin/cos。`texture`／`texture2D` は材質フラグメントの mip 付き数値資源で暗黙 LOD を使う。その他の経路では LOD 0。`textureLod` で段を明示できる。
 
 `if`、論理演算、`break`、`continue`、`return` は両側の計算を含むeagerなマスク選択であり、GPUの早期終了や速度改善を意味しない。Computeで既存FoldRangeの条件に合い、数値・bool・生存／return状態が4成分以内に収まる場合はFoldを使い、その他は展開する。Fragmentと入れ子Foldは既存FoldRangeが受けないため展開する。どちらも既存のGraph予算は変えない。入力は65536文字、展開tokenは65536、構文の入れ子は128まで。
 
-`while`、`do`、再帰、通常関数の `out`／`inout`、配列、struct、`discard`、`mat4`、行列同士の積、`inverse`／`transpose`、bit演算、関数形macro、`#if`系、`asin`／`acos`、`iFrame`、`iMouse`、`iChannel1`以降は拒否する。
+`discard` は `CompileMaterial` または `CompileLitMaterial` の不透明 fragment の `main` に置く。半透明・頂点・Compute や別関数内では stage または scope の診断を返す。
+
+`while`、`do`、再帰、配列、struct、頂点の所定の位置変換以外での `mat4`、行列同士の積、`inverse`／`transpose`、`iFrame`、`iMouse`、`iChannel1` 以降は拒否する。
 
 ### SDK の GLSL include
 

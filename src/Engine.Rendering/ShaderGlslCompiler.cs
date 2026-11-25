@@ -290,6 +290,10 @@ public sealed partial class ShaderGlslCompiler
         private bool vertexEntry;
         private bool translucentMaterial;
         private bool litMaterial;
+        private bool expressionEffects;
+        private bool hasPrivateGlobals;
+        private Mask expressionMask = True;
+        private readonly HashSet<string> functionsWithWriteback = new(StringComparer.Ordinal);
         private Mask discarded = False;
         private ShaderSourceSpan? discardSource;
         internal ShaderMaterialSurface? LitSurface { get; private set; }
@@ -379,7 +383,16 @@ public sealed partial class ShaderGlslCompiler
             IEnumerable<Call> Calls(Expression expression)
             {
                 if(expression is Call call){yield return call;foreach(var a in call.Arguments)foreach(var nested in Calls(a))yield return nested;}
-                else if(expression is Unary unary){foreach(var nested in Calls(unary.Value))yield return nested;}
+                else if(expression is Unary unary)
+                {
+                    expressionEffects |= unary.Operator.Text is "++" or "--";
+                    foreach(var nested in Calls(unary.Value))yield return nested;
+                }
+                else if(expression is Postfix postfix)
+                {
+                    expressionEffects = true;
+                    foreach(var nested in Calls(postfix.Value))yield return nested;
+                }
                 else if(expression is Binary binary){foreach(var nested in Calls(binary.Left))yield return nested;foreach(var nested in Calls(binary.Right))yield return nested;}
                 else if(expression is Conditional conditional){foreach(var nested in Calls(conditional.Condition))yield return nested;foreach(var nested in Calls(conditional.Yes))yield return nested;foreach(var nested in Calls(conditional.No))yield return nested;}
                 else if(expression is Member member){foreach(var nested in Calls(member.Target))yield return nested;}
@@ -394,7 +407,13 @@ public sealed partial class ShaderGlslCompiler
                     case Assignment assignment:foreach(var call in Calls(assignment.Target))yield return call;foreach(var call in Calls(assignment.Value))yield return call;break;
                     case ExpressionStatement expression:foreach(var call in Calls(expression.Value))yield return call;break;
                     case If branch:foreach(var call in Calls(branch.Condition))yield return call;foreach(var call in Statements(branch.Yes,functionName))yield return call;if(branch.No is not null)foreach(var call in Statements(branch.No,functionName))yield return call;break;
-                    case For loop:foreach(var call in Statements(loop.Initial,functionName))yield return call;foreach(var call in Calls(loop.Condition))yield return call;foreach(var call in Statements(loop.Increment,functionName))yield return call;foreach(var call in Statements(loop.Body,functionName))yield return call;break;
+                    case For loop:
+                        foreach(var call in Statements(loop.Initial,functionName))yield return call;
+                        foreach(var call in Calls(loop.Condition))yield return call;
+                        if (loop.Increment is not ExpressionStatement { Value: Unary { Operator.Text: "++", Value: Name } })
+                            foreach(var call in Statements(loop.Increment,functionName))yield return call;
+                        foreach(var call in Statements(loop.Body,functionName))yield return call;
+                        break;
                     case Jump {Value:not null} jump:foreach(var call in Calls(jump.Value))yield return call;break;
                     case Discard cut:
                         if (!materialFragment || translucentMaterial)
@@ -419,13 +438,23 @@ public sealed partial class ShaderGlslCompiler
                 {if(status==1)throw Error("SHADER_GLSL_UNSUPPORTED",function.Identifier.Span,"Recursive functions are not supported.",function.Identifier.Text,"Use a bounded for loop.");return;}
                 state.Add(function.Identifier.Text,1);
                 if(function.Type.Text!="void"&&!AlwaysReturns(function.Body))throw TypeError(function.Identifier.Span,"Every path of a non-void function must return a value.",function.Identifier.Text);
-                foreach(var p in function.Parameters)
-                    if(p.Qualifier.Text!="in" && !(function.Identifier.Text=="mainImage" && p==function.Parameters[0] && p.Qualifier.Text=="out"))
-                    {catalog.Reasons[function.Identifier.Text]="out-parameter";throw Error("SHADER_GLSL_UNSUPPORTED",p.Qualifier.Span,"Only in function parameters are supported outside the mainImage output.",p.Qualifier.Text);}
-                foreach(var call in Statements(function.Body,function.Identifier.Text))if(functions.TryGetValue(call.Identifier.Text,out var target))Visit(target,depth+1);
+                if (function.Identifier.Text is not ("main" or "mainImage") && function.Parameters.Any(p => p.Qualifier.Text != "in"))
+                {
+                    expressionEffects = true;
+                    functionsWithWriteback.Add(function.Identifier.Text);
+                    catalog.Reasons[function.Identifier.Text] = "parameter-writeback";
+                }
+                foreach(var call in Statements(function.Body,function.Identifier.Text))
+                    if(functions.TryGetValue(call.Identifier.Text,out var target))
+                    {
+                        Visit(target,depth+1);
+                        if (functionsWithWriteback.Contains(target.Identifier.Text)) functionsWithWriteback.Add(function.Identifier.Text);
+                    }
                 state[function.Identifier.Text]=2;
             }
             foreach(var f in unit.Functions)Visit(f,0);
+            hasPrivateGlobals = unit.Declarations.Any(d => d.Qualifier.Text == "private");
+            expressionEffects |= hasPrivateGlobals;
         }
 
         private Mask Not(Mask a,ShaderSourceSpan at)=>a.Constant is {} c?new(!c,default):new(null,graph.Not(a.Expression,at));
@@ -438,20 +467,28 @@ public sealed partial class ShaderGlslCompiler
             if(mask.Constant is {} c)return c?yes:no;
             if(yes.Columns is not null&&no.Columns is not null)return new(yes.Type,default,yes.Columns.Zip(no.Columns,(a,b)=>Choose(mask,a,b,at)).ToArray());
             if(yes.Resource is not null||no.Resource is not null||yes.Cube is not null||no.Cube is not null)throw TypeError(at,"Sampler selection is unsupported.");
-            if(yes.Type=="int") {if(yes.Number.Integer is {} a && no.Number.Integer==a)return yes;throw TypeError(at,"A varying integer value is unsupported; use float outside loop bounds.");}
+            if (Typed(yes) || Typed(no)) return TypedSelect(mask, yes, no, at);
+            if(yes.Type=="int") {if(yes.Number.Integer is {} a && no.Number.Integer==a)return yes;return TypedSelect(mask, yes, no, at);}
             return new(yes.Type,math.Select(ShaderGlslArithmetic.From(mask.Expression),yes.Number,no.Number,at));
         }
         private bool passEntry;
         private ShaderSampled2D? postViewDepth;
 
-        private Slot Lookup(Token name)
+        private Slot? FindLocal(string name)
         {
             int floor=scopeFloors.Count==0?0:scopeFloors.Peek();
-            for(int i=scopes.Count-1;i>=floor;i--)if(scopes[i].TryGetValue(name.Text,out var value))return value;
+            for(int i=scopes.Count-1;i>=floor;i--)if(scopes[i].TryGetValue(name,out var value))return value;
+            return null;
+        }
+        private Slot Lookup(Token name)
+        {
+            if (FindLocal(name.Text) is { } local) return local;
             if(passEntry&&ShaderGlslPostView.IsPassSceneName(name.Text)&&(bindings.ContainsKey(name.Text)||!globals.ContainsKey(name.Text)))
                 throw Error(ShaderGlslPostView.PassDiagnostic,name.Span,ShaderGlslPostView.PassMessage,name.Text);
             if(globals.TryGetValue(name.Text,out var global))
             {
+                if (functionBody && hasPrivateGlobals && global.Mutable && unit.Declarations.Any(d => d.Qualifier.Text == "private" && d.Identifier.Text == name.Text))
+                    throw new FunctionResourceException();
                 if(!translucentMaterial&&bindings.TryGetValue(name.Text,out var bound)&&bound.Scene)
                     throw Error(MaterialSceneSampling.TranslucentRequired,name.Span,MaterialSceneSampling.ForwardSupport,name.Text);
                 return global;
@@ -461,21 +498,37 @@ public sealed partial class ShaderGlslCompiler
         }
         private void Push()=>scopes.Add(new(StringComparer.Ordinal));
         private void Pop()=>scopes.RemoveAt(scopes.Count-1);
-        private void Declare(Token id,string type,Data value)
+        private void Declare(Token id,string type,Data value,bool constant=false)
         {
             if (litMaterial && IsLitField(id.Text))
                 throw TypeError(id.Span, "Assign the built-in material field without declaring it again.", id.Text);
-            if(!scopes[^1].TryAdd(id.Text,new(type,value)))throw Error("SHADER_GLSL_SYMBOL",id.Span,"Duplicate local variable.",id.Text);
+            if(!scopes[^1].TryAdd(id.Text,new(type,value,!constant)))throw Error("SHADER_GLSL_SYMBOL",id.Span,"Duplicate local variable.",id.Text);
+        }
+        private void DeclarePrivateGlobal(Declaration declaration)
+        {
+            var id = declaration.Identifier;
+            var type = declaration.Type.Text;
+            if (globals.ContainsKey(id.Text) || id.Text == "gl_FragColor" || litMaterial && IsLitField(id.Text))
+                throw Error("SHADER_GLSL_SYMBOL", id.Span, "Global variable name is already in use.", id.Text);
+            if (declaration.Initial is { } initializer && !ConstantExpression(initializer))
+                throw Error("SHADER_GLSL_TYPE", initializer.Span, "A private global requires a constant initializer.", id.Text,
+                    "Move per-invocation calculations into the entry function.");
+            var value = declaration.Initial is { } initial
+                ? Convert(Evaluate(initial), type, id.Span)
+                : Zero(type, id.Span);
+            globals.Add(id.Text, new(type, value));
         }
         private Data Zero(string type,ShaderSourceSpan at)=>type switch {
             "float"=>new(type,math.Scalar(0,at)),"int"=>new(type,math.Integer(0)),"bool"=>new(type,math.Boolean(false,at)),
             "ivec2" or "vec2" or "vec3" or "vec4"=>new(type,math.Vector([math.Scalar(0,at)],type[^1]-'0',at)),
             "mat2" or "mat3"=>new(type,default,Enumerable.Range(0,type[^1]-'0').Select(_=>Zero("vec"+type[^1],at)).ToArray()),
+            _ when ShaderGlslTypedNumeric.GlslType(type) is not null => TypedZero(type, at),
             _=>throw TypeError(at,"Type cannot be used as a local variable.",type)};
         private Data Convert(Data value,string type,ShaderSourceSpan at)
         {
             if(value.Type==type)return value;
-            if(type=="float"&&value.Type=="int")return new(type,math.ToFloat(value.Number,at));
+            if(type=="float"&&value.Type=="int")
+                return Typed(value) ? CastTyped(value, ShaderValueType.Float, at) : new(type,math.ToFloat(value.Number,at));
             throw TypeError(at,"Value does not match declared type.",value.Type+" to "+type);
         }
         private static bool GraphType(string type)=>type is "float" or "vec2" or "vec3" or "vec4" or "bool";
@@ -484,7 +537,7 @@ public sealed partial class ShaderGlslCompiler
             var visited=new HashSet<string>(StringComparer.Ordinal);
             bool Expr(Expression e)=>e switch {
                 Call c=>c.Arguments.Any(Expr)||(functions.TryGetValue(c.Identifier.Text,out var target)&&visited.Add(target.Identifier.Text)&&Stmt(target.Body)),
-                Unary u=>Expr(u.Value),Binary b=>Expr(b.Left)||Expr(b.Right),
+                Unary u=>Expr(u.Value),Postfix p=>Expr(p.Value),Binary b=>Expr(b.Left)||Expr(b.Right),
                 Conditional c=>Expr(c.Condition)||Expr(c.Yes)||Expr(c.No),Member m=>Expr(m.Target),_=>false};
             bool Stmt(Statement s)=>s switch {
                 For=>true,Block b=>b.Statements.Any(Stmt),Sequence q=>q.Statements.Any(Stmt),
@@ -511,6 +564,9 @@ public sealed partial class ShaderGlslCompiler
             {catalog.Reasons[name]="signature-type";return null;}
             var bodyGraph=new ShaderGraphBuilder(graph.Capacity,graph.NumericChecks,graph.InputBudgetBytes);
             var body=new Lower(bodyGraph,bindings,unit,new List<ShaderDiagnostic>(),post,forceUnrollForTest,catalog,true,materialFragment,libraryBody:function.Library);
+            body.expressionEffects = expressionEffects;
+            body.hasPrivateGlobals = hasPrivateGlobals;
+            body.functionsWithWriteback.UnionWith(functionsWithWriteback);
             if (litMaterial)
             {
                 body.litMaterial = true;
@@ -527,7 +583,7 @@ public sealed partial class ShaderGlslCompiler
                         body.globals.Add(declaration.Identifier.Text,new Slot(declaration.Type.Text,value,false));
                         body.globalConstants.Add(declaration.Identifier.Text);
                     }
-                    else if(declaration.Qualifier.Text=="out")
+                    else if(declaration.Qualifier.Text is "out" or "private")
                         body.globals.Add(declaration.Identifier.Text,new Slot(declaration.Type.Text,()=>throw new FunctionResourceException()));
                 }
                 if(!body.globals.ContainsKey("gl_FragColor"))body.globals.Add("gl_FragColor",new Slot("vec4",()=>throw new FunctionResourceException()));
@@ -583,11 +639,12 @@ public sealed partial class ShaderGlslCompiler
             {
                 if(declaration.Qualifier.Text=="const")
                 {
-                    if(declaration.Type.Text is not ("float" or "int" or "bool" or "vec2" or "vec3" or "vec4"))throw TypeError(declaration.Type.Span,"Global const requires a scalar or vector type.");
+                    if(declaration.Type.Text is not ("float" or "int" or "bool" or "vec2" or "vec3" or "vec4") && ShaderGlslTypedNumeric.GlslType(declaration.Type.Text) is null)throw TypeError(declaration.Type.Span,"Global const requires a scalar or vector type.");
                     if(globals.ContainsKey(declaration.Identifier.Text))throw Error("SHADER_GLSL_SYMBOL",declaration.Identifier.Span,"Duplicate global variable.",declaration.Identifier.Text);
                     if(!ConstantExpression(declaration.Initial!))throw TypeError(declaration.Identifier.Span,"Global const requires a constant expression.");
                     globals.Add(declaration.Identifier.Text,new Slot(declaration.Type.Text,Convert(Evaluate(declaration.Initial!),declaration.Type.Text,declaration.Identifier.Span),false));globalConstants.Add(declaration.Identifier.Text);continue;
                 }
+                if (declaration.Qualifier.Text == "private") { DeclarePrivateGlobal(declaration); continue; }
                 if(declaration.Qualifier.Text=="varying")
                 {
                     var varying=VertexVarying(declaration);
@@ -640,12 +697,13 @@ public sealed partial class ShaderGlslCompiler
                         throw Error("SHADER_GLSL_ATTRIBUTE_STAGE", declaration.Identifier.Span, "Declare attributes in vertex GLSL and pass values to the fragment with a varying.", declaration.Identifier.Text);
                     if(declaration.Qualifier.Text=="const")
                     {
-                        if(declaration.Type.Text is not ("float" or "int" or "bool" or "vec2" or "vec3" or "vec4"))throw TypeError(declaration.Type.Span,"Global const requires a scalar or vector type.");
+                        if(declaration.Type.Text is not ("float" or "int" or "bool" or "vec2" or "vec3" or "vec4") && ShaderGlslTypedNumeric.GlslType(declaration.Type.Text) is null)throw TypeError(declaration.Type.Span,"Global const requires a scalar or vector type.");
                         if(globals.ContainsKey(declaration.Identifier.Text))throw Error("SHADER_GLSL_SYMBOL",declaration.Identifier.Span,"Duplicate global variable.",declaration.Identifier.Text);
                         if(!ConstantExpression(declaration.Initial!))throw TypeError(declaration.Identifier.Span,"Global const requires a constant expression.");
                         var value=Convert(Evaluate(declaration.Initial!),declaration.Type.Text,declaration.Identifier.Span);
                         globals.Add(declaration.Identifier.Text,new Slot(declaration.Type.Text,value,false));globalConstants.Add(declaration.Identifier.Text);continue;
                     }
+                    if (declaration.Qualifier.Text == "private") { DeclarePrivateGlobal(declaration); continue; }
                     if(declaration.Qualifier.Text=="out")
                     {
                         if (lit) throw TypeError(declaration.Identifier.Span, "Write the built-in lit material fields instead of declaring a fragment output.", declaration.Identifier.Text);
@@ -752,12 +810,18 @@ public sealed partial class ShaderGlslCompiler
         private bool ConstantExpression(Expression expression)=>expression switch
         {
             Literal=>true,
-            Name name=>name.Value.Text is "true" or "false" || globalConstants.Contains(name.Value.Text),
-            Unary unary when unary.Operator.Text is "+" or "-" or "!"=>ConstantExpression(unary.Value),
+            Name name=>name.Value.Text is "true" or "false"
+                || (FindLocal(name.Value.Text) is { } local ? !local.Mutable : globalConstants.Contains(name.Value.Text)),
+            Unary unary when unary.Operator.Text is "+" or "-" or "!" or "~"=>ConstantExpression(unary.Value),
             Binary binary=>ConstantExpression(binary.Left)&&ConstantExpression(binary.Right),
             Conditional conditional=>ConstantExpression(conditional.Condition)&&ConstantExpression(conditional.Yes)&&ConstantExpression(conditional.No),
             Member member=>ConstantExpression(member.Target),
-            Call call when ShaderGlslArithmetic.Builtins.Contains(call.Identifier.Text,StringComparer.Ordinal)=>call.Arguments.All(ConstantExpression),
+            Call call when ShaderGlslArithmetic.Builtins.Contains(call.Identifier.Text,StringComparer.Ordinal)
+                || ShaderGlslTypedNumeric.GlslType(call.Identifier.Text) is not null
+                || ShaderGlslTypedNumeric.FloatBuiltin(call.Identifier.Text)
+                || ShaderGlslTypedNumeric.Relation(call.Identifier.Text) is not null
+                || call.Identifier.Text is "floatBitsToUint" or "floatBitsToInt" or "uintBitsToFloat" or "intBitsToFloat" or "any" or "all" or "not" or "isnan" or "isinf"
+                =>call.Arguments.All(ConstantExpression),
             _=>false
         };
 
@@ -774,21 +838,30 @@ public sealed partial class ShaderGlslCompiler
             }
             if(statement is Variable variable)
             {
-                var initial=variable.Initial is null?Zero(variable.Type.Text,variable.Span):Convert(Evaluate(variable.Initial),variable.Type.Text,variable.Span);
-                Declare(variable.Identifier,variable.Type.Text,initial);return new(mask,False,False,False);
+                if (variable.Constant && (variable.Initial is null || !ConstantExpression(variable.Initial)))
+                    throw Error("SHADER_GLSL_TYPE", variable.Span, "Local const requires a constant initializer.", variable.Identifier.Text,
+                        "Use a literal or a constant expression, or remove const.");
+                var initial=variable.Initial is null?Zero(variable.Type.Text,variable.Span):Convert(Evaluate(variable.Initial,mask),variable.Type.Text,variable.Span);
+                Declare(variable.Identifier,variable.Type.Text,initial,variable.Constant);return new(mask,False,False,False);
             }
             if(statement is Assignment assignment)
             {
                 if((vertexEntry||litMaterial)&&assignment.Operator.Text=="="&&assignment.Target is Name&&mask.Constant==true)
-                {var assigned=Evaluate(assignment.Value);WriteTarget(assignment.Target,assigned,mask,assignment.Span);return new(mask,False,False,False);}
-                Data old=ReadTarget(assignment.Target);Data value=Evaluate(assignment.Value);
-                if(assignment.Operator.Text!="=")value=NumericBinary(assignment.Operator.Text switch {"+=" or "++"=>"+","-=" or "--"=>"-","*="=>"*","/="=>"/",_=>throw TypeError(assignment.Span,"Invalid assignment operator.")},old,value,assignment.Span);
+                {var assigned=Evaluate(assignment.Value,mask);WriteTarget(assignment.Target,assigned,mask,assignment.Span);return new(mask,False,False,False);}
+                Data old=ReadTarget(assignment.Target);Data value=Evaluate(assignment.Value,mask);
+                if (assignment.Operator.Text != "=")
+                {
+                    string operation = assignment.Operator.Text switch { "++" => "+", "--" => "-", var compound => compound[..^1] };
+                    if (assignment.Operator.Text is "++" or "--" && ShaderGlslTypedNumeric.Integer(old.Number.Type))
+                        value = LiteralBits(ShaderGlslTypedNumeric.Scalar(old.Number.Type), 1, assignment.Span);
+                    value = NumericBinary(operation, old, value, assignment.Span);
+                }
                 WriteTarget(assignment.Target,value,mask,assignment.Span);return new(mask,False,False,False);
             }
-            if(statement is ExpressionStatement expression){_ = Evaluate(expression.Value);return new(mask,False,False,False);}
+            if(statement is ExpressionStatement expression){_ = Evaluate(expression.Value,mask);return new(mask,False,False,False);}
             if(statement is If branch)
             {
-                Mask condition=Condition(Evaluate(branch.Condition),branch.Condition.Span);
+                Mask condition=Condition(Evaluate(branch.Condition,mask),branch.Condition.Span);
                 var yes=Execute(branch.Yes,And(mask,condition,branch.Span));var no=branch.No is null?new Flow(And(mask,Not(condition,branch.Span),branch.Span),False,False,False):Execute(branch.No,And(mask,Not(condition,branch.Span),branch.Span));
                 return new(Or(yes.Normal,no.Normal,branch.Span),Or(yes.Break,no.Break,branch.Span),Or(yes.Continue,no.Continue,branch.Span),Or(yes.Return,no.Return,branch.Span));
             }
@@ -798,7 +871,7 @@ public sealed partial class ShaderGlslCompiler
                 if(jump.Keyword.Text is "break" or "continue")
                 {if(loopDepth==0)throw Error("SHADER_GLSL_SYNTAX",jump.Span,"Loop control outside a loop.",jump.Keyword.Text);return jump.Keyword.Text=="break"?new(False,mask,False,False):new(False,False,mask,False);}
                 var frame=frames.Peek();if(frame.Type=="void"&&jump.Value is not null||frame.Type!="void"&&jump.Value is null)throw TypeError(jump.Span,"Return value does not match function type.");
-                if(jump.Value is not null){var value=Convert(Evaluate(jump.Value),frame.Type,jump.Span);frame.Result=Choose(mask,value,frame.Result!,jump.Span);}
+                if(jump.Value is not null){var value=Convert(Evaluate(jump.Value,mask),frame.Type,jump.Span);frame.Result=Choose(mask,value,frame.Result!,jump.Span);}
                 return new(False,False,False,mask);
             }
             throw Error("SHADER_GLSL_SYNTAX",statement.Span,"Unknown statement.");
@@ -865,8 +938,13 @@ public sealed partial class ShaderGlslCompiler
                     case Call call:
                         if(!call.Arguments.All(CheckExpression))return false;
                         if(functions.TryGetValue(call.Identifier.Text,out var function)&&scannedFunctions.Add(call.Identifier.Text))
+                        {
+                            if (function.Parameters.Any(p => p.Qualifier.Text != "in")) return false;
                             Scan(function.Body,new HashSet<string>(function.Parameters.Select(p=>p.Identifier.Text),StringComparer.Ordinal),true);
+                        }
                         return eligible;
+                    case Postfix:
+                    case Unary { Operator.Text: "++" or "--" }: return false;
                     case Unary unary:return CheckExpression(unary.Value);
                     case Binary binary:return CheckExpression(binary.Left)&&CheckExpression(binary.Right);
                     case Conditional ternary:return CheckExpression(ternary.Condition)&&CheckExpression(ternary.Yes)&&CheckExpression(ternary.No);
@@ -966,7 +1044,7 @@ public sealed partial class ShaderGlslCompiler
 
         private Data ReadTarget(Expression expression) => expression switch {
             Name name=>Lookup(name.Value).Value,
-            Member member=>new(member.Identifier.Text.Length==1?"float":"vec"+member.Identifier.Text.Length,math.Swizzle(Numeric(Evaluate(member.Target),member.Span),member.Identifier.Text,member.Span)),
+            Member member=>Evaluate(member),
             _=>throw TypeError(expression.Span,"Assignment requires a variable or its swizzle.")};
         private void WriteTarget(Expression expression,Data value,Mask mask,ShaderSourceSpan at)
         {
@@ -1003,6 +1081,24 @@ public sealed partial class ShaderGlslCompiler
                 string[] alphabets=["xyzw","rgba","stpq"];string? alphabet=alphabets.FirstOrDefault(x=>letters.All(x.Contains));
                 if(alphabet is null||letters.Length is <1 or >4||letters.Distinct().Count()!=letters.Length)throw TypeError(at,"Assignment swizzle has invalid or repeated components.",letters);
                 var replacement=Numeric(value,at);if(math.Width(replacement)!=letters.Length)throw TypeError(at,"Swizzle assignment width differs.");
+                if (Typed(slot.Value))
+                {
+                    var scalar = ShaderGlslTypedNumeric.Scalar(original.Type);
+                    int width = math.Width(original);
+                    if (letters.Any(letter => alphabet.IndexOf(letter) >= width) || replacement.Type != ShaderGlslTypedNumeric.Vector(scalar, letters.Length))
+                        throw Error("SHADER_GLSL_TYPE", at, "Typed swizzle assignment must match the component type and stay within the vector.", letters,
+                            "Use a distinct swizzle of the correct width and an explicit conversion if needed.");
+                    var componentsTyped = new Data[width];
+                    for (int i = 0; i < width; i++)
+                    {
+                        int j = letters.IndexOf(alphabet[i]);
+                        componentsTyped[i] = j < 0 ? TypedComponents(slot.Value, "xyzw"[i].ToString(), at)
+                            : letters.Length == 1 ? value : TypedComponents(value, "xyzw"[j].ToString(), at);
+                    }
+                    slot.Value = Choose(mask, TypedConstructor(original.Type, componentsTyped, at), slot.Value, at);
+                    slot.Written |= mask.Constant != false;
+                    return;
+                }
                 var components=new List<ShaderGlslArithmetic.Value>();
                 for(int i=0;i<math.Width(original);i++) {int j=letters.IndexOf(alphabet[i]);components.Add(j>=0?math.Component(replacement,j,at):math.Component(original,i,at));}
                 slot.Value=Choose(mask,new(slot.Type,math.Vector(components,math.Width(original),at)),slot.Value,at);slot.Written|=mask.Constant!=false;return;
@@ -1028,6 +1124,9 @@ public sealed partial class ShaderGlslCompiler
         private Data NumericBinary(string op,Data left,Data right,ShaderSourceSpan at)
         {
             if(left.Columns is not null||right.Columns is not null)return MatrixMultiply(op,left,right,at);
+            if (op is "%" or "&" or "|" or "^" or "<<" or ">>"
+                || ShaderGlslTypedNumeric.Integer(left.Number.Type) || ShaderGlslTypedNumeric.Integer(right.Number.Type))
+                return TypedBinary(op, left, right, at);
             if(left.Type=="int"&&right.Type=="int"&&left.Number.Integer is {} a&&right.Number.Integer is {} b)
             {
                 if(op is "+" or "-" or "*" or "/")return new("int",math.Integer(op switch {"+"=>checked(a+b),"-"=>checked(a-b),"*"=>checked(a*b),_=>a/b}));
@@ -1104,6 +1203,12 @@ public sealed partial class ShaderGlslCompiler
             {
                 case Literal literal:
                     string text=literal.Value.Text;
+                    if (IsBitLiteral(text))
+                    {
+                        if (!TryBitLiteral(text, out uint bits)) throw TypeError(literal.Span, "Integer literal must fit in 32 bits.", text);
+                        var type = text.EndsWith('u') || text.EndsWith('U') || bits > int.MaxValue ? ShaderValueType.UInt : ShaderValueType.Int;
+                        return LiteralBits(type, bits, literal.Span);
+                    }
                     if(int.TryParse(text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int integer))return new("int",math.Integer(integer));
                     if(!float.TryParse(text.TrimEnd('f','F'),NumberStyles.Float,CultureInfo.InvariantCulture,out float scalar)||!float.IsFinite(scalar))throw TypeError(literal.Span,"Literal must be finite.",text);
                     return new("float",math.Scalar(scalar,literal.Span));
@@ -1111,17 +1216,76 @@ public sealed partial class ShaderGlslCompiler
                 case Name {Value.Text:"false"} constant:return new("bool",math.Boolean(false,constant.Span));
                 case Name name:return Lookup(name.Value).Value;
                 case Member member:
-                    var target=Numeric(Evaluate(member.Target),member.Span);var swizzle=math.Swizzle(target,member.Identifier.Text,member.Span);
+                    var value = Evaluate(member.Target);
+                    if (Typed(value)) return TypedComponents(value, member.Identifier.Text, member.Span);
+                    var target=Numeric(value,member.Span);var swizzle=math.Swizzle(target,member.Identifier.Text,member.Span);
                     return new(member.Identifier.Text.Length==1?"float":"vec"+member.Identifier.Text.Length,swizzle);
                 case Unary unary:
-                    if(unary.Operator.Text is "++" or "--")throw Error("SHADER_GLSL_UNSUPPORTED",unary.Span,"Increment is supported only in a for header.");
-                    var operand=Evaluate(unary.Value);return new(operand.Type,math.Unary(unary.Operator.Text,Numeric(operand,unary.Span),unary.Span));
-                case Binary binary:return NumericBinary(binary.Operator.Text,Evaluate(binary.Left),Evaluate(binary.Right),binary.Span);
+                    if(unary.Operator.Text is "++" or "--")return Increment(unary.Operator, unary.Value, postfix:false);
+                    var operand = Evaluate(unary.Value);
+                    if (unary.Operator.Text == "~")
+                    {
+                        operand = TypedInteger(operand, unary.Span);
+                        return TypedExpression("~", operand.Number.Type, unary.Span, operand);
+                    }
+                    if (Typed(operand) && unary.Operator.Text == "+") return operand;
+                    if (ShaderGlslTypedNumeric.Integer(operand.Number.Type) && unary.Operator.Text == "-")
+                        return TypedExpression("negate", operand.Number.Type, unary.Span, operand);
+                    return new(operand.Type,math.Unary(unary.Operator.Text,Numeric(operand,unary.Span),unary.Span));
+                case Postfix postfix: return Increment(postfix.Operator, postfix.Value, postfix:true);
+                case Binary binary:
+                    var left = Evaluate(binary.Left);
+                    if (expressionEffects && binary.Operator.Text is "&&" or "||" && MayWrite(binary.Right))
+                    {
+                        var leftCondition = Condition(left, binary.Left.Span);
+                        var runRight = binary.Operator.Text == "&&" ? leftCondition : Not(leftCondition, binary.Span);
+                        return NumericBinary(binary.Operator.Text, left,
+                            Evaluate(binary.Right, And(expressionMask, runRight, binary.Span)), binary.Span);
+                    }
+                    return NumericBinary(binary.Operator.Text,left,Evaluate(binary.Right),binary.Span);
                 case Conditional conditional:
-                    var condition=Condition(Evaluate(conditional.Condition),conditional.Span);return Choose(condition,Evaluate(conditional.Yes),Evaluate(conditional.No),conditional.Span);
+                    var condition=Condition(Evaluate(conditional.Condition),conditional.Span);
+                    var yes = expressionEffects && MayWrite(conditional.Yes)
+                        ? Evaluate(conditional.Yes, And(expressionMask, condition, conditional.Span))
+                        : Evaluate(conditional.Yes);
+                    var no = expressionEffects && MayWrite(conditional.No)
+                        ? Evaluate(conditional.No, And(expressionMask, Not(condition, conditional.Span), conditional.Span))
+                        : Evaluate(conditional.No);
+                    return Choose(condition,yes,no,conditional.Span);
                 case Call call:return Invoke(call);
                 default:throw Error("SHADER_GLSL_SYNTAX",expression.Span,"Unknown expression.");
             }
+        }
+
+        private bool MayWrite(Expression expression) => expression switch
+        {
+            Postfix or Unary { Operator.Text: "++" or "--" } => true,
+            Unary unary => MayWrite(unary.Value),
+            Binary binary => MayWrite(binary.Left) || MayWrite(binary.Right),
+            Conditional conditional => MayWrite(conditional.Condition) || MayWrite(conditional.Yes) || MayWrite(conditional.No),
+            Member member => MayWrite(member.Target),
+            Call call => (hasPrivateGlobals && functions.ContainsKey(call.Identifier.Text))
+                || functionsWithWriteback.Contains(call.Identifier.Text) || call.Arguments.Any(MayWrite),
+            _ => false
+        };
+
+        private Data Evaluate(Expression expression, Mask mask)
+        {
+            var previous = expressionMask;
+            expressionMask = mask;
+            try { return Evaluate(expression); }
+            finally { expressionMask = previous; }
+        }
+
+        private Data Increment(Token operation, Expression target, bool postfix)
+        {
+            var previous = ReadTarget(target);
+            var one = ShaderGlslTypedNumeric.Integer(previous.Number.Type)
+                ? LiteralBits(ShaderGlslTypedNumeric.Scalar(previous.Number.Type), 1, operation.Span)
+                : new Data("int", math.Integer(1));
+            var result = NumericBinary(operation.Text == "++" ? "+" : "-", previous, one, operation.Span);
+            WriteTarget(target, result, expressionMask, operation.Span);
+            return postfix ? previous : result;
         }
         private void RequireMaterialDerivative(ShaderSourceSpan at, string name)
         {
@@ -1138,6 +1302,31 @@ public sealed partial class ShaderGlslCompiler
             "vec4" => ShaderGlslArithmetic.From(graph.GlslDerivative(math.As<ShaderFloat4>(value.Number, at), x, at)),
             _ => throw new InvalidOperationException()
         };
+
+        private Data[] ReadArguments(Call call, Function function)
+        {
+            var arguments = new Data[call.Arguments.Length];
+            for (int i = 0; i < arguments.Length; i++)
+            {
+                var argument = call.Arguments[i];
+                var parameter = function.Parameters[i];
+                if (parameter.Qualifier.Text == "in")
+                {
+                    arguments[i] = Evaluate(argument);
+                    continue;
+                }
+                var target = argument switch { Name name => name, Member { Target: Name name } => name, _ => null };
+                if (target is null || !Lookup(target.Value).Mutable)
+                    throw Error("SHADER_GLSL_TYPE", argument.Span, "An out or inout argument must be a writable variable or swizzle.", parameter.Identifier.Text,
+                        "Pass a mutable local variable or a swizzle with distinct components.");
+                var input = ReadTarget(argument);
+                if (input.Type != parameter.Type.Text)
+                    throw Error("SHADER_GLSL_TYPE", argument.Span, "An out or inout argument must match the parameter type.", input.Type + " / " + parameter.Type.Text,
+                        "Pass a writable argument of the declared type.");
+                arguments[i] = parameter.Qualifier.Text == "out" ? Zero(parameter.Type.Text, argument.Span) : input;
+            }
+            return arguments;
+        }
 
         private Data Invoke(Call call)
         {
@@ -1159,17 +1348,30 @@ public sealed partial class ShaderGlslCompiler
                 try
                 {
                     if(call.Arguments.Length!=function.Parameters.Length)throw TypeError(at,"Function argument count differs.",name);
-                    var arguments=libraryArguments??call.Arguments.Select(Evaluate).ToArray();
+                    var arguments=libraryArguments??ReadArguments(call, function);
                     if(loopDepth>0&&!function.Library&&HasLoop(function))catalog.LoopInlined.Add(name);
                     else if(Outline(function) is {} outlined)return CallOutlined(outlined,function,arguments,at);
+                    var writeback = function.Parameters.Any(p => p.Qualifier.Text != "in");
+                    var results = writeback ? new Data?[arguments.Length] : null;
+                    Data returned;
                     Push();scopeFloors.Push(scopes.Count-1);try
                     {
                         for(int i=0;i<arguments.Length;i++)
-                        {var p=function.Parameters[i];if(p.Qualifier.Text!="in")throw Error("SHADER_GLSL_UNSUPPORTED",p.Qualifier.Span,"Only in parameters are supported.",p.Qualifier.Text);Declare(p.Identifier,p.Type.Text,Convert(arguments[i],p.Type.Text,p.Identifier.Span));}
+                        {var p=function.Parameters[i];Declare(p.Identifier,p.Type.Text,Convert(arguments[i],p.Type.Text,p.Identifier.Span));}
                         var frame=new Frame(function.Type.Text,function.Type.Text=="void"?null:Zero(function.Type.Text,at));frames.Push(frame);
-                        try{_ = Execute(function.Body,True);}finally{frames.Pop();}
-                        return frame.Result??new Data("void",default);
+                        // Local parameters belong to this invocation. Mask external side effects with
+                        // the caller's flow so writes in inactive branches leave live values intact.
+                        try { _ = Execute(function.Body, hasPrivateGlobals || functionsWithWriteback.Contains(name) ? expressionMask : True); }
+                        finally { frames.Pop(); }
+                        if (results is not null)
+                            for (int i = 0; i < results.Length; i++)
+                                if (function.Parameters[i].Qualifier.Text != "in") results[i] = Lookup(function.Parameters[i].Identifier).Value;
+                        returned = frame.Result??new Data("void",default);
                     }finally{scopeFloors.Pop();Pop();}
+                    if (results is not null)
+                        for (int i = 0; i < results.Length; i++)
+                            if (results[i] is { } updated) WriteTarget(call.Arguments[i], updated, expressionMask, call.Arguments[i].Span);
+                    return returned;
                 }finally{activeCalls.Remove(name);functionCosts.TryGetValue(name,out var previous);functionCosts[name]=(function.Identifier.Span,previous.Calls+1,previous.Nodes+graph.NodeCount-functionStart);}
             }
             if (name is "dFdx" or "dFdy" or "fwidth")
@@ -1250,6 +1452,7 @@ public sealed partial class ShaderGlslCompiler
                 return new("vec4",ShaderGlslArithmetic.From(sample));
             }
             var values=call.Arguments.Select(Evaluate).ToArray();
+            if (InvokeTyped(name, values, at) is { } typed) return typed;
             if(name=="ivec2")
             {
                 var coordinates=math.Vector(values.Select(v=>Numeric(v,at)),2,at);

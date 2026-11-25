@@ -1,3 +1,5 @@
+2026-11-26：[Three.js G5 の GLSL 対応範囲](plans/engine-threejs-glsl-range-progress.md)。区切り1の型付き整数・ビット演算、組み込み、プリプロセッサと関数引数を追加。比較画像、検証・統合・SDK 公開は専用報告を参照。
+
 2026-11-25：[Three.js G7 のビューと環境光](plans/engine-threejs-render-views-progress.md)。Windows HDR Forward の追加カメラ、平面鏡、GPU cube と環境光、画面分割と小窓。検証・統合・SDK 公開は専用報告を参照。
 
 2026-11-24：[game-skeleton の素材差し替え](plans/engine-dev-asset-reload-progress.md)。Windows 開発 session の asset tier と環境光・照明付き GLSL・標準 PBR の接続を追加。検証と公開は専用報告を参照。

@@ -1,0 +1,153 @@
+using System.Globalization;
+
+namespace Engine.Rendering;
+
+internal static class ShaderGlslTypedNumeric
+{
+    internal const int SchemaVersion = 53;
+    internal const string WebGpuDiagnostic = "TARGET_WEBGPU_GLSL_TYPED_NUMERIC_UNSUPPORTED";
+
+    internal static bool Integer(ShaderValueType type) => type is >= ShaderValueType.Int and <= ShaderValueType.UInt4;
+
+    internal static bool Extended(ShaderValueType type) => type > ShaderValueType.Bool;
+
+    internal static ShaderValueType Scalar(ShaderValueType type) => type switch
+    {
+        >= ShaderValueType.Int and <= ShaderValueType.Int4 => ShaderValueType.Int,
+        >= ShaderValueType.UInt and <= ShaderValueType.UInt4 => ShaderValueType.UInt,
+        ShaderValueType.Bool or >= ShaderValueType.Bool2 and <= ShaderValueType.Bool4 => ShaderValueType.Bool,
+        _ => ShaderValueType.Float
+    };
+
+    internal static ShaderValueType Vector(ShaderValueType scalar, int width)
+        => scalar == ShaderValueType.Bool && width > 1 ? ShaderValueType.Bool2 + (width - 2) : scalar + (width - 1);
+
+    internal static string GlslName(ShaderValueType type) => type switch
+    {
+        ShaderValueType.Float => "float",
+        ShaderValueType.Bool => "bool",
+        ShaderValueType.Int => "int",
+        ShaderValueType.UInt => "uint",
+        _ => (type switch
+        {
+            >= ShaderValueType.Int2 and <= ShaderValueType.Int4 => "ivec",
+            >= ShaderValueType.UInt2 and <= ShaderValueType.UInt4 => "uvec",
+            >= ShaderValueType.Bool2 => "bvec",
+            _ => "vec"
+        }) + ShaderTypes.Components(type).ToString(CultureInfo.InvariantCulture)
+    };
+
+    internal static ShaderValueType? GlslType(string type) => type switch
+    {
+        "int" => ShaderValueType.Int, "ivec2" => ShaderValueType.Int2, "ivec3" => ShaderValueType.Int3, "ivec4" => ShaderValueType.Int4,
+        "uint" => ShaderValueType.UInt, "uvec2" => ShaderValueType.UInt2, "uvec3" => ShaderValueType.UInt3, "uvec4" => ShaderValueType.UInt4,
+        "bvec2" => ShaderValueType.Bool2, "bvec3" => ShaderValueType.Bool3, "bvec4" => ShaderValueType.Bool4,
+        _ => null
+    };
+
+    internal static bool FloatBuiltin(string name) => name is "ceil" or "round" or "roundEven" or "trunc" or "exp2" or "log2"
+        or "radians" or "degrees" or "asin" or "acos" or "sinh" or "cosh" or "tanh" or "asinh" or "acosh" or "atanh";
+
+    internal static string? Relation(string name) => name switch
+    {
+        "lessThan" => "<", "lessThanEqual" => "<=", "greaterThan" => ">", "greaterThanEqual" => ">=",
+        "equal" => "==", "notEqual" => "!=", _ => null
+    };
+
+    internal static bool IsOperation(ShaderNode node) => node.Operation == ShaderOperation.GlslTypedNumeric;
+
+    internal static void Validate(ShaderNode node, IReadOnlyList<ShaderNode> nodes)
+    {
+        bool Shape(int count) => node.Arguments.Length == count && node.Values.Length == 0;
+        int Width(ShaderValueType type) => ShaderTypes.Components(type);
+        ShaderValueType Type(int index) => nodes[node.Arguments[index]].Type;
+        bool Same(int count) => Shape(count) && node.Arguments.All(id => nodes[id].Type == node.Type);
+        bool IntegerPair() => Shape(2) && Integer(Type(0)) && Type(0) == Type(1);
+        bool FloatArgument() => Shape(1) && ShaderTypes.Numeric(Type(0));
+        bool BoolArgument() => Shape(1) && (Type(0) == ShaderValueType.Bool || Type(0) >= ShaderValueType.Bool2);
+        string? op = node.Name;
+        bool valid = op switch
+        {
+            "literal" => node.Arguments.Length == 0 && node.Values.Length == 2
+                && node.Type is ShaderValueType.Int or ShaderValueType.UInt
+                && node.Values.All(value => value is >= 0 and <= ushort.MaxValue && value == MathF.Truncate(value)),
+            "cast" => Shape(1) && Width(node.Type) == Width(Type(0))
+                && (Integer(node.Type) && (Integer(Type(0)) || ShaderTypes.Numeric(Type(0)))
+                    || ShaderTypes.Numeric(node.Type) && Integer(Type(0))),
+            "floatBitsToUint" => FloatArgument() && node.Type == Vector(ShaderValueType.UInt, Width(Type(0))),
+            "floatBitsToInt" => FloatArgument() && node.Type == Vector(ShaderValueType.Int, Width(Type(0))),
+            "uintBitsToFloat" or "intBitsToFloat" => Shape(1) && ShaderTypes.Numeric(node.Type)
+                && Type(0) == Vector(op == "uintBitsToFloat" ? ShaderValueType.UInt : ShaderValueType.Int, Width(node.Type)),
+            "~" or "negate" => Same(1) && Integer(node.Type),
+            "+" or "-" or "*" or "/" or "%" or "&" or "|" or "^" or "min" or "max" => IntegerPair() && node.Type == Type(0),
+            "<<" or ">>" => Shape(2) && Integer(node.Type) && Type(0) == node.Type && Integer(Type(1))
+                && (Width(Type(1)) == 1 || Width(Type(1)) == Width(node.Type)),
+            "<" or ">" or "<=" or ">=" or "==" or "!=" => Shape(2) && Type(0) == Type(1)
+                && (Integer(Type(0)) || ShaderTypes.Numeric(Type(0))
+                    || (op is "==" or "!=" && Type(0) >= ShaderValueType.Bool2))
+                && node.Type == Vector(ShaderValueType.Bool, Width(Type(0))),
+            "isnan" or "isinf" => FloatArgument() && node.Type == Vector(ShaderValueType.Bool, Width(Type(0))),
+            "any" or "all" => BoolArgument() && node.Type == ShaderValueType.Bool,
+            "not" => BoolArgument() && node.Type == Type(0),
+            "select" => Shape(3) && Extended(node.Type) && Type(0) == ShaderValueType.Bool
+                && Type(1) == node.Type && Type(2) == node.Type,
+            "construct" => Extended(node.Type) && Width(node.Type) > 1 && Shape(Width(node.Type))
+                && node.Arguments.All(id => nodes[id].Type == Scalar(node.Type)),
+            "components" => node.Arguments.Length == 1 && Extended(Type(0)) && Width(Type(0)) > 1
+                && node.Type == Vector(Scalar(Type(0)), node.Values.Length)
+                && node.Values.Length is >= 1 and <= 4
+                && node.Values.All(value => value >= 0 && value < Width(Type(0)) && value == MathF.Truncate(value)),
+            _ => op is not null && FloatBuiltin(op) && FloatArgument() && node.Type == Type(0)
+        };
+        if (!valid || node.Semantic != ShaderSemantic.None
+            || node.Arguments.Any(id => nodes[id].Semantic != ShaderSemantic.None))
+            throw ShaderErrors.Fail("SHADER_GLSL_TYPED_NUMERIC_SIGNATURE", "The typed GLSL numeric operation does not match its operands and result.", node);
+    }
+
+    internal static string Emit(ShaderNode node, Func<int, string> argument)
+    {
+        string UnaryCall(string name) => name + "(" + argument(0) + ")";
+        string Ctor(params string[] operands) => ShaderTypes.Slang(node.Type) + "(" + string.Join(", ", operands) + ")";
+        string LeftRight() => "(" + argument(0) + " " + node.Name + " " + argument(1) + ")";
+        string Bits() => (((uint)node.Values[1] << 16) | (uint)node.Values[0]).ToString(CultureInfo.InvariantCulture) + "u";
+        return node.Name switch
+        {
+            "literal" => node.Type == ShaderValueType.UInt ? Bits() : "asint(" + Bits() + ")",
+            "construct" => Ctor(node.Arguments.Select((_, index) => argument(index)).ToArray()),
+            "cast" => Ctor(argument(0)),
+            "floatBitsToUint" => UnaryCall("asuint"),
+            "floatBitsToInt" => UnaryCall("asint"),
+            "uintBitsToFloat" or "intBitsToFloat" => UnaryCall("asfloat"),
+            "components" => argument(0) + "." + new string(node.Values.Select(index => "xyzw"[(int)index]).ToArray()),
+            "select" => $"({argument(0)} ? {argument(1)} : {argument(2)})",
+            "~" => "(~" + argument(0) + ")",
+            "negate" => "(-" + argument(0) + ")",
+            "not" => "(!" + argument(0) + ")",
+            "roundEven" => UnaryCall("round"),
+            "radians" => "(" + argument(0) + " * 0.017453292519943295)",
+            "degrees" => "(" + argument(0) + " * 57.29577951308232)",
+            "+" or "-" or "*" or "/" or "%" or "&" or "|" or "^" or "<<" or ">>" or "<" or ">" or "<=" or ">=" or "==" or "!=" => LeftRight(),
+            "min" or "max" => $"{node.Name}({argument(0)}, {argument(1)})",
+            _ when node.Name is "any" or "all" or "isnan" or "isinf" || FloatBuiltin(node.Name!) => UnaryCall(node.Name!),
+            _ => throw ShaderErrors.Fail("SHADER_GLSL_TYPED_NUMERIC_SIGNATURE", "Unknown typed GLSL numeric operation.", node)
+        };
+    }
+}
+
+public sealed partial class ShaderGraphBuilder
+{
+    internal ShaderGlslArithmetic.Value GlslNumeric(string operation, ShaderValueType type, ShaderSourceSpan source,
+        IReadOnlyList<ShaderGlslArithmetic.Value> operands, params float[] values)
+    {
+        int[] arguments = new int[operands.Count];
+        for (int i = 0; i < operands.Count; i++)
+        {
+            var operand = operands[i].Node;
+            if (!ReferenceEquals(operand.Builder, this))
+                throw ShaderErrors.Fail("SHADER_GRAPH_OWNER", "A typed GLSL operand belongs to a different graph.", source: source);
+            arguments[i] = operand.NodeId;
+        }
+        int id = AppendNode(ShaderOperation.GlslTypedNumeric, type, ShaderSemantic.None, arguments, values, operation, source);
+        return new(new ShaderValue(this, id), type);
+    }
+}
