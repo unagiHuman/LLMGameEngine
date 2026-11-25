@@ -33,7 +33,7 @@ public static partial class MaterialShaderAuthoring
         bool glsl = IsGlslDiscard(fragment);
         if(!IsMasked(fragment)||fragment.Resources.Any(r=>r.Kind!="texture2D")
             ||fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name is not("uv" or "sampled" or "worldPosition" or "worldNormal" or "surfaceObserver")
-                && !(glsl && (IsGlslVaryingInput(fragment, p) || MaterialAttributeInputs.ColorParameter(p, MaterialAttributeInputs.FragmentColor)))))
+                && !(glsl && (p.Name == FrontFacingInput || IsGlslVaryingInput(fragment, p) || MaterialAttributeInputs.ColorParameter(p, MaterialAttributeInputs.FragmentColor)))))
             throw glsl
                 ? new RenderContractException("SHADER_GLSL_DISCARD_SHADOW", "The masked shadow requires mesh inputs, linked varyings, uniforms and 2D textures.")
                 : new RenderContractException("MATERIAL_MASKED_SHADOW_INPUTS");
@@ -42,7 +42,7 @@ public static partial class MaterialShaderAuthoring
         int end=start<0?-1:source.IndexOf("if(!_engineSurfaceValid(_engineAuthoredSurface))",start,StringComparison.Ordinal);
         if(start<0||end<0)throw new RenderContractException("MATERIAL_MASKED_SHADOW_SOURCE");
         return source+"\n[shader(\"vertex\")] VertexOutput maskedShadowMain(VertexInput i){VertexOutput o=vertexMain(i);o.position=transformRows(float4(o.world,1),frame.lightRows);return o;}\n"
-            +"[shader(\"fragment\")] void maskedShadowFragmentMain(VertexOutput i){"+source[start..end]
+            +"[shader(\"fragment\")] void maskedShadowFragmentMain(VertexOutput i"+(ReadsFrontFacing(fragment)?",bool _engineFrontFacing:SV_IsFrontFace":"")+"){"+source[start..end]
             +"if(!_engineSurfaceValid(_engineAuthoredSurface)||_engineAuthoredSurface.baseColor.w<.5)discard;}\n";
     }
 }

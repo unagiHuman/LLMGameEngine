@@ -102,7 +102,13 @@ for (int i = 0; i < 4; i++)
     {
         var document = RenderSceneDocument.FromScene(frame.Scene);
         var restored = RenderSceneDocumentJson.Parse(document.CanonicalJson);
-        if (document.JsonSchemaVersion != 12 || restored.CanonicalJson != document.CanonicalJson ||
+        var legacy = RenderSceneDocument.FromScene(frame.Scene with
+        {
+            Materials = frame.Scene.Materials.Select(material => material with { RasterState = default }).ToArray()
+        });
+        var restoredLegacy = RenderSceneDocumentJson.Parse(legacy.CanonicalJson);
+        if (legacy.JsonSchemaVersion != 12 || restoredLegacy.CanonicalJson != legacy.CanonicalJson ||
+            document.JsonSchemaVersion != 14 || restored.CanonicalJson != document.CanonicalJson ||
             !renderer.CapturePipeline(frame with { Scene = restored.ToForwardScene() }).ColorRgba.AsSpan().SequenceEqual(capture.ColorRgba))
             throw new InvalidOperationException("Vertex streams did not round-trip.");
         var absent = custom with { VertexAttributes = null };

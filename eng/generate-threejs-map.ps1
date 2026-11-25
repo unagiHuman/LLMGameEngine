@@ -17,7 +17,7 @@ for ($i = 0; $i -lt $map.rows.Count; $i++) {
     $row = $map.rows[$i]
     if (-not $row.name -or -not $row.engine -or -not $row.difference) { throw "Incomplete mapping row $i" }
     if ($row.engine -ceq '無し') {
-        if (-not $row.noEquivalent -or $row.plannedGroup -cnotmatch '^G[1-8]$') { throw "Incomplete unavailable mapping row $i" }
+        if (-not $row.noEquivalent -or $row.plannedGroup -cnotmatch '^G(?:[1-8]|10)$') { throw "Incomplete unavailable mapping row $i" }
     } elseif (-not $row.example -or -not $row.refs.Count) { throw "Incomplete mapping row $i" }
     if ($row.category -cne $category) { $category = $row.category; $lines.Add("| **$category** | | | |") }
     $number = $i + 1

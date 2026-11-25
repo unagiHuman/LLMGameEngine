@@ -18,3 +18,10 @@ FragmentOutput sceneEnvironmentFragment(VertexOutput i)
     output.objectId = i.objectId;
     return output;
 }
+
+[shader("fragment")]
+FragmentOutput sceneEnvironmentFacingFragment(VertexOutput input, bool front : SV_IsFrontFace)
+{
+    input.normal *= front ? 1 : -1;
+    return sceneEnvironmentFragment(input);
+}

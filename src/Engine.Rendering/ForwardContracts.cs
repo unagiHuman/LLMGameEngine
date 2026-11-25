@@ -78,8 +78,12 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public float? AlphaCutoff { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ForwardRasterState RasterState { get; init; }
+
     public void Validate()
     {
+        RasterState.Validate(Id);
         if (PbrMaps is { } maps)
         {
             if (ProgramBinding is not null || Blend is not (ForwardMaterialBlend.Opaque or ForwardMaterialBlend.AlphaBlend))
@@ -103,6 +107,9 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
 }
 public sealed partial record ForwardInstance(uint ObjectId,int MeshIndex,int MaterialIndex,Matrix4x4 World,bool CastShadow,string SourceEntityId)
 {
+    /// <summary>Ascending draw priority within a queue. Equal priorities keep the original ordering.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public float RenderOrder { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool GpuGrassWind {get;init;}
     /// <summary>Runtime instance incarnation. Change when reusing an ObjectId; authoring builders supply an owner/generation identity.</summary>
@@ -202,6 +209,8 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
         var ids=new HashSet<uint>();int premultipliedInstances=0;foreach(var instance in Instances)
         {
             instance.ValidateInstanceValues();
+            if (!float.IsFinite(instance.RenderOrder))
+                throw new RenderContractException("INSTANCE_RENDER_ORDER", $"Instance '{instance.SourceEntityId}' requires a finite RenderOrder.");
             Matrix4x4 inverse=default;
             string? reason=instance.ObjectId==0?"zero objectId":!ids.Add(instance.ObjectId)?"duplicate objectId":
                 instance.MeshIndex<0||instance.MeshIndex>=Meshes.Length?$"meshIndex={instance.MeshIndex}; allowed=0..{Meshes.Length-1}":

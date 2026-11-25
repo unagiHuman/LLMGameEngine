@@ -23,7 +23,8 @@ public sealed partial class RenderSceneDocument
     public long OwnedBytes { get; }
     public string CanonicalJson { get; }
     public string Sha256 { get; }
-    public int JsonSchemaVersion => scene.DeviceBudget is not null ? 10 : HasInstanceFields ? 13 : HasVertexFields ? 12 : HasPbrFields ? 11 : LegacyJsonSchemaVersion;
+    public int JsonSchemaVersion => scene.DeviceBudget is not null ? 10 : HasRasterFields ? 14 : HasInstanceFields ? 13 : HasVertexFields ? 12 : HasPbrFields ? 11 : LegacyJsonSchemaVersion;
+    internal bool HasRasterFields => scene.Materials.Any(material => material.RasterState != default) || scene.Instances.Any(instance => instance.RenderOrder != 0);
     internal bool HasInstanceFields => scene.Instances.Any(instance => instance.HasInstanceValues);
     internal bool HasVertexFields => scene.Meshes.Any(mesh => mesh.HasVertexStreams) || scene.Materials.Any(material => material.VertexColors);
     internal bool HasPbrFields => scene.Meshes.Any(mesh => !mesh.TangentData.IsEmpty) || scene.Materials.Any(material => material.PbrMaps is not null);
@@ -108,6 +109,13 @@ public sealed partial class RenderSceneDocument
         try { scene.Validate(); }
         catch (RenderContractException error) { Reject(error.Code, "The source Scene violates the existing Forward contract.", "scene", "valid ForwardScene", error.Code); }
         if (diagnostics.Any(d => d.Subject == "scene")) return Result();
+        if (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null)
+        {
+            foreach (var material in scene.Materials.Where(material => material.RasterState != default))
+                Reject("TARGET_MATERIAL_RASTER_STATE_FORWARD", $"Material '{material.Id}' uses explicit raster settings.", "material:" + material.Id, "Windows Forward", target);
+            foreach (var instance in scene.Instances.Where(instance => instance.RenderOrder != 0))
+                Reject("TARGET_INSTANCE_RENDER_ORDER_FORWARD", $"Instance '{instance.SourceEntityId}' uses an explicit render order.", "instance:" + instance.SourceEntityId, "Windows Forward", target);
+        }
         if (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null)
         {
             var instanced = scene.Instances.FirstOrDefault(instance => instance.HasInstanceValues);

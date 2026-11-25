@@ -144,6 +144,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         ValidateUiOverlay(input.Overlay);ValidateMaterialPrograms(input.Scene);
         Wait();if(_recordingGpuFrame is null)PrepareSceneEnvironment(input.Scene);if(_recordingGpuFrame is null)PrepareUiOverlay(input.Overlay);if(!preparedAssets){foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);foreach(var material in input.Scene.Materials)EnsureMaterial(material);}else if(_recordingGpuFrame is not null){foreach(var material in input.Scene.Materials)EnsureMaterial(material);}
+        PrepareForwardRasterPipelines(input);
         // Every attachment is cleared after the previous completed fence. Its contents can be discarded from Undefined even when the preceding frame used the other readback mode.
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadowTarget=_shadows[shadowSize];_prepared.Extract(input.Scene,ForwardDisplacementBounds(input.Scene));
         var instances=new List<ForwardInstance>();var used=new HashSet<uint>();for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);
@@ -226,24 +227,28 @@ public sealed unsafe partial class ForwardRenderer
             {
                 if (!instances[i].CastShadow) continue;
                 var material = input.Scene.Materials[instances[i].MaterialIndex];
+                bool mirrored = UsesMirroredFaces(material, instances[i]);
                 bool restoreBase = boundMask;
-                boundMask = BindSceneEnvironmentMaskShadow(material, target.Set);
+                boundMask = BindSceneEnvironmentMaskShadow(material, target.Set, mirrored);
                 if (!boundMask && _materialProgramLibrary is not null)
                 {
-                    BindMaterialProgram(_materials[material.Id], target.Set, true);
+                    BindMaterialProgram(_materials[material.Id], target.Set, true, raster: material.RasterState, mirrored: mirrored);
                     _materialProgramsDrawnShadow.Add(material.Id);
                 }
                 else if (!boundMask && _defaultMaterialPackage is { } defaultMask && MaterialShaderAuthoring.IsGlslDiscard(defaultMask.Fragment))
-                    BindMaterialProgram(_materials[material.Id], target.Set, true);
-                else if (!boundMask && restoreBase)
+                    BindMaterialProgram(_materials[material.Id], target.Set, true, raster: material.RasterState, mirrored: mirrored);
+                else if (!boundMask && (restoreBase || material.RasterState != default))
                 {
-                    _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _shadowPipeline);
+                    var pipeline = RasterPipeline(_shadowPipeline, material.RasterState, shadow: true, mirrored: mirrored);
+                    _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, pipeline);
                     _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _pipelineLayout, 0, 1, in frame, 0, null);
+                    boundMask = material.RasterState != default;
                 }
                 int count = 1;
                 if (input.Instanced && instances[i].BatchInstance)
                     while (i + count < instances.Count && instances[i + count].BatchInstance && instances[i + count].CastShadow &&
-                        instances[i + count].MeshIndex == instances[i].MeshIndex && instances[i + count].MaterialIndex == instances[i].MaterialIndex)
+                        instances[i + count].MeshIndex == instances[i].MeshIndex && instances[i + count].MaterialIndex == instances[i].MaterialIndex &&
+                        UsesMirroredFaces(material, instances[i + count]) == mirrored)
                         count++;
                 Draw(input.Scene, instances[i], i, count);
                 i += count - 1;
@@ -269,14 +274,8 @@ public sealed unsafe partial class ForwardRenderer
             {
                 if(!visible.ContainsKey(instance.ObjectId))continue;
                 int index=instances.FindIndex(i=>i.ObjectId==instance.ObjectId);
-                var materialTarget=_materials[input.Scene.Materials[instance.MaterialIndex].Id];
-                if (!BindSceneEnvironmentMaterial(input.Scene, input.Scene.Materials[instance.MaterialIndex], materialTarget, frame, !input.Scene.Meshes[instance.MeshIndex].TangentData.IsEmpty))
-                {
-                    _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,MaterialForwardPipeline(materialTarget));
-                    DescriptorSet material=materialTarget.Set;
-                    BindForwardMaterialSet(input.Scene, frame, material);
-                }
-                Draw(input.Scene,instance,index,1);draws++;
+                Pipeline currentPipeline = default;
+                DrawForwardMaterial(input.Scene, frame, instance, index, 1, ref currentPipeline, ref draws, recordProgram: false);
             }
             }
             RecordForwardUi(uiCount,ref draws);
@@ -291,12 +290,55 @@ public sealed unsafe partial class ForwardRenderer
             return;
         }
         Pipeline currentPipeline=default;
+        if (input.Scene.Instances.Any(instance => instance.RenderOrder != 0))
+        {
+            foreach (int index in Enumerable.Range(0, ForwardGeometryVisibleCount)
+                .Where(i => input.Scene.Materials[instances[i].MaterialIndex].Blend == blend)
+                .OrderBy(i => instances[i].RenderOrder))
+                DrawForwardMaterial(input.Scene, target.Set, instances[index], index, 1, ref currentPipeline, ref draws);
+            return;
+        }
         for(int i=0;i<ForwardGeometryVisibleCount;)
         {
-            int count=1;if(input.Instanced)while(i+count<ForwardGeometryVisibleCount&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex)count++;
             var authoredMaterial=input.Scene.Materials[instances[i].MaterialIndex];
+            bool mirrored = UsesMirroredFaces(authoredMaterial, instances[i]);
+            int count=1;if(input.Instanced)while(i+count<ForwardGeometryVisibleCount&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex&&UsesMirroredFaces(authoredMaterial, instances[i+count])==mirrored)count++;
             if(authoredMaterial.Blend!=blend){i+=count;continue;}
-            var materialTarget=_materials[authoredMaterial.Id];if(BindSceneEnvironmentMaterial(input.Scene,authoredMaterial,materialTarget,target.Set,!input.Scene.Meshes[instances[i].MeshIndex].TangentData.IsEmpty)){currentPipeline=default;}else if(_materialProgramLibrary is not null){BindMaterialProgram(materialTarget,target.Set,false,authoredMaterial.EnvironmentIntensity??1);_materialProgramsDrawnForward.Add(authoredMaterial.Id);}else{var drawPipeline=MaterialForwardPipeline(materialTarget);if(drawPipeline.Handle!=currentPipeline.Handle){_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,drawPipeline);currentPipeline=drawPipeline;}DescriptorSet material=materialTarget.Set;BindForwardMaterialSet(input.Scene,target.Set,material);}Draw(input.Scene,instances[i],i,count);draws++;if(count>1)instanceDraws++;i+=count;
+            DrawForwardMaterial(input.Scene, target.Set, instances[i], i, count, ref currentPipeline, ref draws);
+            if(count>1)instanceDraws+=HasTwoFaceDraws(authoredMaterial)?2:1;
+            i+=count;
+        }
+    }
+
+    private void DrawForwardMaterial(ForwardScene scene, DescriptorSet frame, ForwardInstance instance, int index, int count,
+        ref Pipeline currentPipeline, ref int draws, bool recordProgram = true)
+    {
+        var material = scene.Materials[instance.MaterialIndex];
+        var target = _materials[material.Id];
+        bool tangents = !scene.Meshes[instance.MeshIndex].TangentData.IsEmpty;
+        bool mirrored = UsesMirroredFaces(material, instance);
+        bool two = HasTwoFaceDraws(material);
+        for (int face = 0; face < (two ? 2 : 1); face++)
+        {
+            ForwardSide? side = two ? face == 0 ? ForwardSide.Back : ForwardSide.Front : null;
+            if (BindSceneEnvironmentMaterial(scene, material, target, frame, tangents, mirrored, side)) currentPipeline = default;
+            else if (_materialProgramLibrary is not null && recordProgram)
+            {
+                BindMaterialProgram(target, frame, false, material.EnvironmentIntensity ?? 1, material.RasterState, mirrored, side);
+                _materialProgramsDrawnForward.Add(material.Id);
+            }
+            else
+            {
+                var pipeline = RasterPipeline(MaterialForwardPipeline(target), material.RasterState, mirrored: mirrored, sideOverride: side);
+                if (pipeline.Handle != currentPipeline.Handle)
+                {
+                    _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, pipeline);
+                    currentPipeline = pipeline;
+                }
+                BindForwardMaterialSet(scene, frame, target.Set);
+            }
+            Draw(scene, instance, index, count);
+            draws++;
         }
     }
     private readonly Dictionary<uint, int> _namedPremultipliedOffsets = [];
@@ -324,14 +366,12 @@ public sealed unsafe partial class ForwardRenderer
                 _namedPremultipliedOffsets.Add(instance.ObjectId, i);
         }
         if (_namedPremultipliedOffsets.Count == 0) return;
-        foreach (var instance in scene.Instances)
+        var ordered = scene.Instances.Any(instance => instance.RenderOrder != 0) ? scene.Instances.OrderBy(instance => instance.RenderOrder) : (IEnumerable<ForwardInstance>)scene.Instances;
+        foreach (var instance in ordered)
         {
             if (!_namedPremultipliedOffsets.TryGetValue(instance.ObjectId, out int offset)) continue;
-            string id = scene.Materials[instance.MaterialIndex].Id;
-            BindMaterialProgram(_materials[id], target.Set, false);
-            _materialProgramsDrawnForward.Add(id);
-            Draw(scene, instance, offset, 1);
-            draws++;
+            Pipeline current = default;
+            DrawForwardMaterial(scene, target.Set, instance, offset, 1, ref current, ref draws);
         }
     }
     private void RecordForwardUi(uint uiCount,ref int draws)

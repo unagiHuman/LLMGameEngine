@@ -124,11 +124,19 @@ using (var instance = binding.Instantiate("model", firstObjectId: 2))
     Reject(() => GltfSceneImporter.ImportFile(Fixture("uv1")), "GLTF_UV_SET_UNSUPPORTED", "TEXCOORD_1");
     Reject(() => GltfRenderBinding.Register(GltfSceneImporter.ImportFile(Fixture("clearcoat")), staticScene, "refused"),
         "GLTF_FORWARD_MATERIAL_CAPABILITY", "KHR_materials_clearcoat");
-    Reject(() => GltfRenderBinding.Register(GltfSceneImporter.ImportFile(Fixture("double-sided")), staticScene, "refused"),
-        "GLTF_FORWARD_MATERIAL_CAPABILITY", "G6");
     Require(staticScene.Revision == revision && renderer.CapturePipeline(Frame(staticScene)).ColorRgba.AsSpan().SequenceEqual(accepted.ColorRgba),
         "Rejected glTF asset changed the previous Forward frame.");
-    Console.WriteLine("Four rejected imports preserved the prior revision and all RGBA bytes.");
+    Console.WriteLine("Three rejected imports preserved the prior revision and all RGBA bytes.");
+    Require(material.RasterState.Side == ForwardSide.Front && material.RasterState.ShadowSide is null,
+        "Single-sided glTF must use Front in color and the default shadow policy.");
+    var doubleScene = Scene();
+    using (var doubleBinding = GltfRenderBinding.Register(GltfSceneImporter.ImportFile(Fixture("double-sided")), doubleScene, "double"))
+    using (var doubleInstance = doubleBinding.Instantiate("model", firstObjectId: 2))
+    {
+        var doubleMaterial = Frame(doubleScene).Scene.Materials.Single(m => m.Id == "double/material/0");
+        Require(doubleMaterial.RasterState.Side == ForwardSide.Double && doubleMaterial.RasterState.ShadowSide is null,
+            "Double-sided glTF must use Double in color and the default shadow policy.");
+    }
     for (int step = 1; step <= 12; step++)
     {
         staticScene.SetCamera("view", Camera(step));

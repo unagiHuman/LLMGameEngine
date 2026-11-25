@@ -86,13 +86,27 @@
     },
     {
       "category": "Material",
+      "name": "shadowSide",
+      "engine": "ForwardRasterState.ShadowSide / ForwardShadowSide",
+      "difference": "Windows Forward。開いた片面でも既定は両面の影を落とす。Three.js r187 の深度影の面選択に合わせるには ThreeJs、面を直接選ぶには Front、Back、Double を指定する。",
+      "example": "using Engine.Rendering;\nvar raster = new ForwardRasterState { Side = ForwardSide.Front, ShadowSide = ForwardShadowSide.ThreeJs };\n_ = raster;",
+      "refs": ["P:Engine.Rendering.ForwardRasterState.ShadowSide", "T:Engine.Rendering.ForwardShadowSide"],
+      "examplePath": "examples/forward-raster-state/README.md",
+      "searchTerms": ["material.shadowSide"]
+    },
+    {
+      "category": "Material",
       "name": "side",
-      "engine": "無し",
-      "difference": "材質ごとの FrontSide / BackSide / DoubleSide は無し。glTF の両面フラグは保持するが、既定 Forward 材質は拒否する。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G6",
+      "engine": "ForwardMaterial.RasterState / ForwardSide",
+      "difference": "Windows Forward。既定は両面を法線反転せずに描く Legacy。Three.js の既定に合わせるには Front を指定する。glTF は doubleSided に従う。開いた片面の影は既定で両面を描くため Three.js と異なる。Three.js の深度影に合わせるには ShadowSide = ForwardShadowSide.ThreeJs を指定する。",
+      "example": "using Engine.Rendering;\n_ = new ForwardRasterState { Side = ForwardSide.Front };",
+      "refs": [
+        "P:Engine.Rendering.ForwardMaterial.RasterState",
+        "T:Engine.Rendering.ForwardRasterState",
+        "T:Engine.Rendering.ForwardSide"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/forward-raster-state/README.md",
       "searchTerms": [
         "FrontSide",
         "BackSide",
@@ -1100,7 +1114,7 @@
       "example": "",
       "refs": [],
       "noEquivalent": true,
-      "plannedGroup": "G6"
+      "plannedGroup": "G10"
     },
     {
       "category": "Unavailable: lighting and material",
@@ -1110,7 +1124,7 @@
       "example": "",
       "refs": [],
       "noEquivalent": true,
-      "plannedGroup": "G6",
+      "plannedGroup": "G10",
       "searchTerms": [
         "PointLight castShadow",
         "SpotLight castShadow",
@@ -1319,15 +1333,30 @@
       "examplePath": "examples/threejs-discoverability/README.md#particles"
     },
     {
-      "category": "Unavailable: draw state",
-      "name": "depthWrite / depthTest",
-      "engine": "無し",
-      "difference": "材質ごとの独立切り替えは無し。透明レイヤーの既定の深度試験／書き込み契約を使う。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G6",
-      "examplePath": "examples/glsl-translucent-water/README.md"
+      "category": "Draw state",
+      "name": "depthWrite / depthTest / depthFunc / polygonOffset",
+      "engine": "ForwardRasterState.DepthWrite / DepthTest / DepthCompare / PolygonOffset",
+      "difference": "Windows Forward。材質で深度比較と書き込みを選ぶ。深度テストが無効なら書き込みも停止する。",
+      "example": "using Engine.Rendering;\n_ = new ForwardRasterState { DepthWrite = false, DepthTest = true, DepthCompare = ForwardDepthCompare.LessOrEqual, PolygonOffset = new(-1, -1) };",
+      "refs": [
+        "P:Engine.Rendering.ForwardRasterState.DepthWrite",
+        "P:Engine.Rendering.ForwardRasterState.DepthTest",
+        "P:Engine.Rendering.ForwardRasterState.DepthCompare",
+        "P:Engine.Rendering.ForwardRasterState.PolygonOffset"
+      ],
+      "noEquivalent": false,
+      "searchTerms": ["depthWrite", "depthTest", "depthFunc", "polygonOffset"],
+      "examplePath": "examples/forward-raster-state/README.md"
+    },
+    {
+      "category": "Draw state",
+      "name": "renderOrder",
+      "engine": "ForwardInstance.RenderOrder",
+      "difference": "Windows Forward。描画キュー内で小さい値から描く。同値の場合は従来の奥行き順または宣言順を使う。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\n_ = new ForwardInstance(1, 0, 0, Matrix4x4.Identity, false, \"marker\") { RenderOrder = 10 };",
+      "refs": ["P:Engine.Rendering.ForwardInstance.RenderOrder"],
+      "noEquivalent": false,
+      "examplePath": "examples/forward-raster-state/README.md"
     },
     {
       "category": "Unavailable: draw state",

@@ -81,13 +81,20 @@ float3 standardNormal(float3 n, float4 tangent, float3 position, float2 uv)
     return normalizedOr((t * mapped.x - b * mapped.y) * (sign * rsqrt(greatest)) + n * mapped.z, n);
 }
 
-FragmentOutput standardFragment(PbrVertexOutput i, bool hdr)
+FragmentOutput standardFragment(PbrVertexOutput i, bool hdr
+#ifdef ENGINE_FORWARD_FACING
+    , float faceSign = 1
+#endif
+)
 {
     uint flags = uint(standardMaps.normalScaleOcclusionFlags.w);
     float4 sampled = baseMap.Sample(baseSampler, standardUv(i.uv, 0));
     float3 base = (sceneEnvironmentDraw.draw.y > 0 ? sampled.rgb : decodeSrgb(sampled.rgb)) * i.color.rgb;
     float3 normal = normalizedOr(i.normal, float3(0, 0, 1));
     if ((flags & 1) != 0) normal = standardNormal(normal, i.tangent, i.world, standardUv(i.uv, 1));
+#ifdef ENGINE_FORWARD_FACING
+    normal *= faceSign;
+#endif
     float metallic = i.material.x, roughness = i.material.y;
     if ((flags & 2) != 0)
     {
@@ -117,6 +124,16 @@ FragmentOutput pbrHdrFragment(PbrVertexOutput i) { return standardFragment(i, tr
 
 [shader("fragment")]
 FragmentOutput pbrLdrFragment(PbrVertexOutput i) { return standardFragment(i, false); }
+
+#ifdef ENGINE_FORWARD_FACING
+[shader("fragment")]
+FragmentOutput pbrHdrFacingFragment(PbrVertexOutput i, bool front : SV_IsFrontFace)
+{ return standardFragment(i, true, front ? 1 : -1); }
+
+[shader("fragment")]
+FragmentOutput pbrLdrFacingFragment(PbrVertexOutput i, bool front : SV_IsFrontFace)
+{ return standardFragment(i, false, front ? 1 : -1); }
+#endif
 
 struct PbrShadowVertexOutput
 {
