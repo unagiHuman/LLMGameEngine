@@ -165,6 +165,7 @@ public sealed unsafe partial class ForwardRenderer
         };
         CandidateCheck(CreateBudgetPipelineLayout(_device, in layoutInfo, null, out _sceneEnvironmentLayout), "CreateSceneEnvironmentLayout");
         Created();
+        RememberForwardLightLayout(_sceneEnvironmentLayout, in layoutInfo);
         var sampler = new SamplerCreateInfo
         {
             SType = StructureType.SamplerCreateInfo, MinFilter = Filter.Linear, MagFilter = Filter.Linear,
@@ -271,6 +272,7 @@ public sealed unsafe partial class ForwardRenderer
             RenderSceneTransparency.IsSorted(material.Blend) ? 1 : 0, material.AlphaCutoff ?? -1
         };
         _vk.CmdPushConstants(_command, _sceneEnvironmentLayout, ShaderStageFlags.FragmentBit, 0, 16, draw);
+        BindForwardSceneLights(_sceneEnvironmentLayout);
         return true;
     }
 

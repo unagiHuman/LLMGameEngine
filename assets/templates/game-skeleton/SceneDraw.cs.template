@@ -81,6 +81,37 @@ public sealed class SceneDraw
     public GameAssetCollection Assets { get; internal set; } = null!;
     /// <summary>Scene lighting for this frame. Leave null to clear lighting.</summary>
     public ForwardEnvironment? Environment { get; set; }
+    private List<RenderLight>? directLights;
+    private Dictionary<string, ForwardLightFalloff>? lightFalloff;
+    private RenderHemisphereLight? hemisphere;
+    internal ForwardSceneLighting? BuildLighting() => directLights is null && hemisphere is null ? null
+        : new(new RenderLighting(directLights, RenderBudget), hemisphere, lightFalloff);
+
+    /// <summary>Add a linear directional light alongside the camera light.</summary>
+    public void DirectionalLight(string id, Vector3 directionToLight, Vector3 color, float intensity = 1)
+        => (directLights ??= []).Add(RenderLight.Directional(id, directionToLight, color, intensity));
+
+    /// <summary>Add a point light in candela. A distance of zero removes the distance cutoff.</summary>
+    public void PointLight(string id, Vector3 position, Vector3 color, float intensity = 1, float distance = 0, float decay = 2)
+    {
+        (directLights ??= []).Add(RenderLight.Point(id, position, color, intensity, distance > 0 ? distance : 1));
+        (lightFalloff ??= new(StringComparer.Ordinal))[id] = new(distance, decay);
+    }
+
+    /// <summary>Add a spot light in candela with an outward direction and cone half-angle in radians.</summary>
+    public void SpotLight(string id, Vector3 position, Vector3 direction, Vector3 color, float intensity = 1,
+        float distance = 0, float decay = 2, float angle = MathF.PI / 3, float penumbra = 0)
+    {
+        (directLights ??= []).Add(RenderLight.Spot(id, position, direction, color, intensity, distance > 0 ? distance : 1, 0, angle));
+        (lightFalloff ??= new(StringComparer.Ordinal))[id] = new(distance, decay, penumbra);
+    }
+
+    /// <summary>Declare one sky and ground irradiance pair for this frame.</summary>
+    public void HemisphereLight(Vector3 sky, Vector3 ground, float intensity = 1, Vector3? direction = null)
+    {
+        if (hemisphere is not null) throw new RenderContractException("FORWARD_HEMISPHERE_CAPACITY", "Declare at most one HemisphereLight per frame.");
+        hemisphere = new(sky, ground, intensity, direction);
+    }
     /// <summary>Independent scene background for this frame. Leave null to clear it.</summary>
     public ForwardEnvironmentBackground? EnvironmentBackground { get; set; }
     /// <summary>Enable the frame's directional shadow pass. Mesh placement can enable it for its casters.</summary>

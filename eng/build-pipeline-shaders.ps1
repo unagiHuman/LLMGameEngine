@@ -32,6 +32,24 @@ $pbrShaders += @(
     @{name='hdr-alpha-facing.frag.spv';source=$facingSource;entry='forwardFacingFragment';stage='fragment';defines=@('-DENGINE_FORWARD_HDR_ALPHA=1')},
     @{name='scene-environment-facing.frag.spv';source='assets/shaders/pipeline/scene-environment.slang';entry='sceneEnvironmentFacingFragment';stage='fragment'}
 )
+$lightSource = 'assets/shaders/pipeline/forward-scene-lights-fragment.slang'
+foreach ($mode in @(@{name='forward';defines=@()},@{name='hdr';defines=@('-DENGINE_FORWARD_HDR=1')},@{name='hdr-alpha';defines=@('-DENGINE_FORWARD_HDR_ALPHA=1')})) {
+    $pbrShaders += @(
+        @{name=($mode.name+'-lights.frag.spv');source=$lightSource;entry='sceneLightsFragment';stage='fragment';defines=$mode.defines},
+        @{name=($mode.name+'-facing-lights.frag.spv');source=$lightSource;entry='sceneLightsFacingFragment';stage='fragment';defines=$mode.defines}
+    )
+}
+$lightDefines = @('-DENGINE_FORWARD_SCENE_LIGHTS=1')
+$facingLightDefines = $lightDefines + '-DENGINE_FORWARD_FACING=1'
+$environmentSource = 'assets/shaders/pipeline/scene-environment.slang'
+$pbrShaders += @(
+    @{name='scene-environment-lights.frag.spv';source=$environmentSource;entry='sceneEnvironmentFragment';stage='fragment';defines=$lightDefines},
+    @{name='scene-environment-facing-lights.frag.spv';source=$environmentSource;entry='sceneEnvironmentFacingFragment';stage='fragment';defines=$lightDefines},
+    @{name='standard-pbr-hdr-lights.frag.spv';source=$pbrSource;entry='pbrHdrFragment';stage='fragment';defines=$lightDefines},
+    @{name='standard-pbr-ldr-lights.frag.spv';source=$pbrSource;entry='pbrLdrFragment';stage='fragment';defines=$lightDefines},
+    @{name='standard-pbr-hdr-facing-lights.frag.spv';source=$pbrSource;entry='pbrHdrFacingFragment';stage='fragment';defines=$facingLightDefines},
+    @{name='standard-pbr-ldr-facing-lights.frag.spv';source=$pbrSource;entry='pbrLdrFacingFragment';stage='fragment';defines=$facingLightDefines}
+)
 foreach($taskShader in @(@{name='scene-environment.frag.spv';source='assets/shaders/pipeline/scene-environment.slang';entry='sceneEnvironmentFragment';stage='fragment'},@{name='scene-environment-background.vert.spv';source='assets/shaders/pipeline/scene-environment-background.slang';entry='environmentBackgroundVertex';stage='vertex'},@{name='scene-environment-background.frag.spv';source='assets/shaders/pipeline/scene-environment-background.slang';entry='environmentBackgroundFragment';stage='fragment'},@{name='scene-environment-mask-shadow.vert.spv';source='assets/shaders/pipeline/scene-environment-mask-shadow.slang';entry='sceneEnvironmentMaskShadowVertex';stage='vertex'},@{name='scene-environment-mask-shadow.frag.spv';source='assets/shaders/pipeline/scene-environment-mask-shadow.slang';entry='sceneEnvironmentMaskShadowFragment';stage='fragment'},@{name='hdr-alpha.frag.spv';source='assets/shaders/pipeline/hdr-alpha.slang';entry='fragmentHdrMain';stage='fragment'},@{name='hdr.frag.spv';source='assets/shaders/pipeline/hdr.slang';entry='fragmentHdrMain';stage='fragment'},@{name='effects.comp.spv';source='assets/shaders/pipeline/effects.slang';entry='effectsMain';stage='compute'},@{name='forward-fxaa.comp.spv';source='assets/shaders/pipeline/forward-fxaa.slang';entry='forwardFxaaMain';stage='compute'},@{name='fsr1-upscale.comp.spv';source='src/Engine.Rendering.Vulkan/Shaders/fsr1-upscale.slang';entry='fsrMain';stage='compute'},@{name='nis-upscale.comp.spv';source='src/Engine.Rendering.Vulkan/Shaders/nis-upscale.slang';entry='nisMain';stage='compute'},@{name='neural.comp.spv';source='assets/shaders/pipeline/neural.slang';entry='neuralMain';stage='compute'},@{name='resource-pack.comp.spv';source='assets/shaders/pipeline/resource-pack.slang';entry='resourcePackMain';stage='compute'},@{name='finite-validation.comp.spv';source='assets/shaders/pipeline/finite-validation.slang';entry='finiteValidationMain';stage='compute'},@{name='geometry-validate.comp.spv';source='assets/shaders/w66-forward/geometry-validate.comp.slang';entry='geometryValidationMain';stage='compute'}) + $pbrShaders){
     $taskPath=Join-Path $taskOutput ('a/'+$taskShader.name)
     $taskDefines = $taskShader.defines

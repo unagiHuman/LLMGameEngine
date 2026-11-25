@@ -132,6 +132,9 @@ public sealed unsafe partial class ForwardRenderer
             var authored=packageForMaterial?.Fragment;
             if (authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) && material.Blend != ForwardMaterialBlend.Opaque)
                 throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED", "Use an opaque or cutout material with CompileLitMaterial.");
+            if (scene.Lighting is { Count: > 0 } && authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) && !packageForMaterial!.HasSceneLights)
+                throw new RenderContractException("MATERIAL_FORWARD_SCENE_LIGHT_PRODUCT_REQUIRED",
+                    $"Cook lit GLSL material '{material.Id}' with Forward scene lighting enabled.");
             if (material.RasterState.UsesFacingNormals && authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) &&
                 packageForMaterial!.Manifest.FacingSourceSha256 is null)
                 throw new RenderContractException("MATERIAL_RASTER_FACING_PRODUCT_REQUIRED",
@@ -316,7 +319,7 @@ public sealed unsafe partial class ForwardRenderer
             var forwardFragment=pair.Value.Asset(forwardProduct);
             if(IsDeferred)SkippedDeferredForwardPipeline("deferred-skip-named-forward-color-pipeline",forwardVertex,forwardFragment);
             else target.Forward=Pipeline(forwardVertex,forwardFragment,_forwardPass,target.Layout,false,false,attributeOffsets:attributes,
-                facingAsset: pair.Value.FacingAsset(forwardProduct));
+                facingAsset: pair.Value.FacingAsset(forwardProduct), sceneLightShader: pair.Value);
             target.Shadow=Pipeline(pair.Value.Asset("shadow"),pair.Value.Manifest.MaskedShadowVersion==1?pair.Value.Asset("shadow-fragment"):null,_shadowPass,target.Layout,true,false,attributeOffsets:attributes);
         }
     }
@@ -485,6 +488,7 @@ public sealed unsafe partial class ForwardRenderer
             fixed(float* parameters=_sceneReadParameters)
                 _vk.CmdPushConstants(_command,layout,ShaderStageFlags.FragmentBit,0,MaterialSceneSampling.FrameBytes,parameters);
         }
+        if (!shadow) BindForwardSceneLights(layout);
     }
     private Pipeline MaterialForwardPipeline(MaterialTarget target)=>target.Blend switch{ForwardMaterialBlend.Additive or ForwardMaterialBlend.AlphaBlend or ForwardMaterialBlend.AlphaAdditive=>target.AdditivePipeline,ForwardMaterialBlend.Premultiplied=>target.PremultipliedPipeline,_=>target.Program?.Forward??_forwardPipeline};
     private void FreeMaterialProgramInputs(MaterialTarget target)

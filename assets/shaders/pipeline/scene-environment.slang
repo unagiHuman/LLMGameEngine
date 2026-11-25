@@ -1,6 +1,10 @@
 #include "scene-environment-bindings.slang"
 #include "hdr.slang"
+#ifdef ENGINE_FORWARD_SCENE_LIGHTS
+#include "scene-environment-lights-surface.slang"
+#else
 #include "scene-environment-surface.slang"
+#endif
 
 [shader("fragment")]
 FragmentOutput sceneEnvironmentFragment(VertexOutput i)

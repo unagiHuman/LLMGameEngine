@@ -262,10 +262,12 @@ public sealed partial class RenderAuthoringComposer
             foreach(var (name,sample) in vertexFields)
                 if(!shader.Samples.ContainsKey(name))
                     Resources.MaterialField(id,name,sample.BufferProducer!,sample.Filter,sample.Address);
-        programs.Add(id, cooker.CookMaterial(shader.Program, rasterState, vertex, cancellation, screenData:true).Package);
+        programs.Add(id, cooker.CookMaterial(shader.Program, rasterState, UseSceneLighting, vertex, cancellation, screenData:true).Package);
         foreach(var shadow in binding.Shadows.Values)materialShadows.TryAdd(shadow.Id,shadow);
         return binding;
     }
+    /// <summary>Cook GLSL material products that can receive the additional Forward scene lights.</summary>
+    public bool UseSceneLighting { get; set; }
     // Deferred owns its lighting maps in Definition.Binding. Do not also create legacy Forward shadow producers for those maps.
     internal MaterialProgramLibrary? Programs => programs.Count == 0 ? null : new(programs,shadows:deferred is null?shadows:materialShadows,defaults:null,deviceBudget:Resources.SceneScaleBudget);
     private void ValidateSampleShadows(RenderShaderDefinition shader)
@@ -371,7 +373,12 @@ public sealed partial class RenderAuthoringJob
             return new(false, session.Revision, null, null, [RenderingAuthoringDiagnostics.Create("PIPELINE_REVISION_CONFLICT",
                 "The active rendering revision changed; inspect it before applying this candidate.", expected: expectedRevision.ToString(),
                 actual: session.Revision.ToString(), revision: session.Revision)]);
-        var build = Build(compose, profile, session.Capabilities, requirements, cancellation,session.MaterialPackage?.Fragment);
+        bool sceneLighting = scene.HasAdditionalLighting;
+        var build = Build(builder =>
+        {
+            builder.UseSceneLighting = sceneLighting;
+            return compose(builder);
+        }, profile, session.Capabilities, requirements, cancellation, session.MaterialPackage?.Fragment);
         if (!build.Succeeded) return new(false, session.Revision, build, null, build.Diagnostics);
         if (cancellation.IsCancellationRequested)
             return new(false, session.Revision, build, null, [RenderingAuthoringDiagnostics.Create("AUTHORING_CANCELLED", "Candidate was cancelled before GPU application.", revision: session.Revision)]);

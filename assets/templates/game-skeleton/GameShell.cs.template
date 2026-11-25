@@ -396,6 +396,7 @@ public sealed class GameShell : IDisposable
         var binding = new ForwardBinding("skeleton", renderIdentity, state, hash, renderIdentity, checked((int)Tick), 1, 1);
         bool authorOrder = shaderOwner.authorComposition?.RequiresAuthorInstanceOrder == true;
         var frame = BuildScene(builder, binding, authorOrder, draw.ShadowsEnabled);
+        if (draw.BuildLighting() is { } lighting) frame = frame.WithLighting(lighting);
         if (draw.Environment is not null || draw.EnvironmentBackground is not null)
         {
             if (!shaderOwner.UsesHdrForward) throw new RenderContractException("ENVIRONMENT_FORWARD_HDR_REQUIRED",

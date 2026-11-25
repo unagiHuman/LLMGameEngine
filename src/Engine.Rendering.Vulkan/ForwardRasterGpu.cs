@@ -8,11 +8,11 @@ public sealed unsafe partial class ForwardRenderer
     private const int MaximumRasterVariants = 256;
 
     private readonly record struct RasterPipelineState(ForwardSide Side, bool Mirrored, bool? Test = null,
-        bool? Write = null, ForwardDepthCompare Compare = ForwardDepthCompare.Less, ForwardPolygonOffset? Offset = null);
+        bool? Write = null, ForwardDepthCompare Compare = ForwardDepthCompare.Less, ForwardPolygonOffset? Offset = null, bool SceneLights = false);
 
     private sealed record RasterPipelineRecipe(SpirvAsset Vertex, SpirvAsset? Fragment, RenderPass Pass, PipelineLayout Layout,
         bool Shadow, uint SurfaceAttachments, ForwardMaterialBlend Blend, bool TransparentTemporal, bool DeformationMotion,
-        bool TangentInput, bool AttributeOffsets, string? FacingFragment, SpirvAsset? FacingAsset);
+        bool TangentInput, bool AttributeOffsets, string? FacingFragment, SpirvAsset? FacingAsset, MaterialShaderPackage? SceneLightShader);
 
     private readonly Dictionary<ulong, RasterPipelineRecipe> _rasterRecipes = [];
     private readonly Dictionary<(ulong BasePipeline, RasterPipelineState State), Pipeline> _rasterVariants = [];
@@ -57,10 +57,13 @@ public sealed unsafe partial class ForwardRenderer
     private Pipeline RasterPipeline(Pipeline basePipeline, ForwardRasterState material, bool shadow = false,
         bool mirrored = false, ForwardSide? sideOverride = null)
     {
-        if (material == default && !mirrored) return basePipeline;
+        bool requestedLights = !shadow && _activeForwardLights is not null;
+        if (material == default && !mirrored && !requestedLights) return basePipeline;
+        bool sceneLights = requestedLights && _rasterRecipes.TryGetValue(basePipeline.Handle, out var lightRecipe)
+            && (lightRecipe.FacingFragment is not null || lightRecipe.SceneLightShader is { HasSceneLights: true });
         var side = shadow ? material.EffectiveShadowSide : sideOverride ?? material.Side;
         var state = shadow ? new RasterPipelineState(side, mirrored && side != ForwardSide.Legacy)
-            : new RasterPipelineState(side, mirrored, material.DepthTest, material.DepthWrite, material.DepthCompare, material.PolygonOffset);
+            : new RasterPipelineState(side, mirrored, material.DepthTest, material.DepthWrite, material.DepthCompare, material.PolygonOffset, sceneLights);
         if (state == default) return basePipeline;
         var key = (basePipeline.Handle, state);
         if (_rasterVariants.TryGetValue(key, out var pipeline)) return pipeline;
@@ -70,11 +73,24 @@ public sealed unsafe partial class ForwardRenderer
             throw new RenderContractException("MATERIAL_RASTER_PIPELINE_CAPACITY", $"Forward supports {MaximumRasterVariants} live raster variants per renderer.");
 
         var fragment = recipe.Fragment;
-        if (!shadow && state.Side is ForwardSide.Back or ForwardSide.Double)
+        var layout = recipe.Layout;
+        if (state.SceneLights)
+        {
+            bool facing = state.Side is ForwardSide.Back or ForwardSide.Double;
+            if (recipe.SceneLightShader is { HasSceneLights: true } package) fragment = package.SceneLightAsset(facing);
+            else
+            {
+                string name = recipe.FacingFragment!;
+                if (!facing) name = name.Replace("-facing", "", StringComparison.Ordinal);
+                fragment = ReadSceneEnvironmentShader(name.Replace(".frag.spv", "-lights.frag.spv", StringComparison.Ordinal), 4);
+            }
+            layout = ForwardLightPipelineLayout(layout);
+        }
+        else if (!shadow && state.Side is ForwardSide.Back or ForwardSide.Double)
             fragment = recipe.FacingAsset ?? (recipe.FacingFragment is { } name ? ReadSceneEnvironmentShader(name, 4) : fragment);
         else if (!shadow && recipe.FacingFragment == "hdr-alpha-facing.frag.spv")
             fragment = ReadSceneEnvironmentShader("hdr-alpha.frag.spv", 4);
-        pipeline = Pipeline(recipe.Vertex, fragment, recipe.Pass, recipe.Layout, recipe.Shadow, false, true,
+        pipeline = Pipeline(recipe.Vertex, fragment, recipe.Pass, layout, recipe.Shadow, false, true,
             recipe.SurfaceAttachments, recipe.Blend, recipe.TransparentTemporal, recipe.DeformationMotion,
             tangentInput: recipe.TangentInput, attributeOffsets: recipe.AttributeOffsets, rasterState: state);
         _rasterVariants.Add(key, pipeline);
@@ -110,7 +126,7 @@ public sealed unsafe partial class ForwardRenderer
     private void PrepareForwardRasterPipelines(ForwardFrameInput input)
     {
         var scene = input.Scene;
-        if (!scene.Materials.Any(m => m.RasterState != default)) return;
+        if (_activeForwardLights is null && !scene.Materials.Any(m => m.RasterState != default)) return;
         // Build candidates before recording commands. A rejected pipeline does not clear the previous frame.
         var previous = _rasterVariants.Keys.ToHashSet();
         try
@@ -118,7 +134,7 @@ public sealed unsafe partial class ForwardRenderer
             foreach (var instance in scene.Instances)
             {
                 var material = scene.Materials[instance.MaterialIndex];
-                if (material.RasterState == default) continue;
+                if (material.RasterState == default && _activeForwardLights is null) continue;
                 var target = _materials[material.Id];
                 bool mirrored = UsesMirroredFaces(material, instance);
                 bool tangents = !scene.Meshes[instance.MeshIndex].TangentData.IsEmpty;

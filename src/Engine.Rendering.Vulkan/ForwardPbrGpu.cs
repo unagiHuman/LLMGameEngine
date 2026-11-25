@@ -84,6 +84,7 @@ public sealed unsafe partial class ForwardRenderer
         };
         CandidateCheck(CreateBudgetPipelineLayout(_device, in pipeline, null, out handle), "CreatePbrPipelineLayout");
         Created();
+        RememberForwardLightLayout(handle, in pipeline);
         return handle;
     }
 
@@ -177,6 +178,7 @@ public sealed unsafe partial class ForwardRenderer
         float* draw = stackalloc float[4] { material.EnvironmentIntensity ?? 1, _hardwareSrgbTextures ? 1 : 0,
             (material.Blend == ForwardMaterialBlend.AlphaBlend || colors && material.Blend == ForwardMaterialBlend.AlphaAdditive) ? 1 : 0, material.AlphaCutoff ?? -1 };
         _vk.CmdPushConstants(_command, layout, ShaderStageFlags.FragmentBit, 0, 16, draw);
+        BindForwardSceneLights(layout);
     }
 
     private void BindPbrMaskShadow(MaterialTarget target, DescriptorSet frame, float cutoff, bool colors, ForwardRasterState raster, bool mirrored)

@@ -15,10 +15,10 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `side` | `ForwardMaterial.RasterState / ForwardSide` | Windows Forward。既定は両面を法線反転せずに描く Legacy。Three.js の既定に合わせるには Front を指定する。glTF は doubleSided に従う。開いた片面の影は既定で両面を描くため Three.js と異なる。Three.js の深度影に合わせるには ShadowSide = ForwardShadowSide.ThreeJs を指定する。 | [C#](#example-8) |
 | `MeshBasicMaterial` | `ShaderMaterialSurface.Emission / ShaderGraphBuilder.BuildSurface` | 反射ゼロの base と線形 emission で unlit を近似。 | [C#](#example-9) |
 | **Light and shadow** | | | |
-| `DirectionalLight` | `RenderLight.Directional` | 方向は光に向かう方向、色は linear、強度は radiance。 | [C#](#example-10) |
+| `DirectionalLight` | `RenderLight.Directional` | Windows Forward に複数を追加できる。向きは表面から光へ、色は線形 RGB。ForwardCamera の平行光と併用できる。 | [C#](#example-10) |
 | `AmbientLight` | `ForwardCamera.Ambient` | 単色の scalar ambient。 | [C#](#example-11) |
-| `PointLight` | `RenderLight.Point` | 線形色、radiant intensity、明示 range。対応は pipeline による。 | [C#](#example-12) |
-| `SpotLight` | `RenderLight.Spot` | 方向と内外角（radians）。対応は pipeline による。 | [C#](#example-13) |
+| `PointLight` | `RenderLight.Point` | Windows Forward、線形 RGB、強さはカンデラ相当。ForwardLightFalloff で距離0（上限なし）や decay を選べる。 | [C#](#example-12) |
+| `SpotLight` | `RenderLight.Spot` | Windows Forward。光が進む方向と半角（ラジアン）、強さはカンデラ相当。ForwardLightFalloff で decay と penumbra を指定できる。 | [C#](#example-13) |
 | `castShadow / receiveShadow` | `RenderSceneBuilder.SetCastShadow` | instance の cast を指定。receiveShadow 切替なし。 | [C#](#example-14) |
 | `shadow.mapSize` | `RenderDirectionalShadow.Size` | 方向光 shadow は正方形 size。光と projection の方向を一致させる。 | [C#](#example-15) |
 | **Camera** | | | |
@@ -92,8 +92,9 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `setPixelRatio / renderer.setSize / drawingBufferSize` | `RenderPipelineSettings.RenderWidth / RenderHeight / OutputWidth / OutputHeight / RenderSpatialUpscale` | 描画と出力の pixel 数を別々に指定。Bilinear・EdgeAware・FSR1・NIS の明示空間拡大は GPU presentation 専用。DPR 自動追従は無し。extent は renderer の QueryExtentLimits を確認。 | [C#](#example-70) |
 | `TextGeometry / 3D label / CSS2DObject` | `WindowsTextRasterizer.Cook / RenderShaderBuilder.BuildPremultipliedSurface` | Windows で文字を RGBA の texture に rasterize。Data texture の alpha coverage を premultiplied 材質で読み、3D quad に貼る。押し出し文字とは異なる。 | [C#](#example-71) |
 | `UnrealBloomPass (multi-scale)` | `MultiScaleBloomAuthoring.Build` | tone map 前の HDR で閾値・強度・狭い／広い半径を指定する additive bloom。既存の組み込み Bloom とは別の公開 composition。 | [C#](#example-72) |
+| **Light and shadow** | | | |
+| `HemisphereLight` | `RenderHemisphereLight / ForwardSceneLighting` | Windows Forward。空と地面の線形 RGB を法線方向で混ぜる。既定の軸はワールドの +Y。Ambient と環境光を併用できる。 | [C#](#example-73) |
 | **Unavailable: lighting and material** | | | |
-| `HemisphereLight` | `無し` | 空と地面の 2 色を法線方向で混ぜる標準ライトは無し。代替は単色の ForwardCamera.Ambient または材質 graph に方向別の環境光を明示。 計画 G6。 | [詳細](#example-73) |
 | `RectAreaLight` | `無し` | 面積光源と LTC は無し。直接光の代替として RenderLight.Point / Spot を使える。面の形に応じた拡散・鏡面は再現しない。 計画 G10。 | [詳細](#example-74) |
 | `PointLight.shadow / SpotLight.shadow` | `無し` | 点・spot 光源の影は無し。影が必要な主光の代替は方向光と RenderDirectionalShadow。 計画 G10。 | [詳細](#example-75) |
 | `MeshPhysicalMaterial.clearcoat / transmission / sheen / iridescence` | `無し` | 専用ローブは無し。素の金属度・粗さは CreateOpaqueMaterial。透過に見せる代替は手書き GLSL の opaqueColor / opaqueViewDepth を使う屈折風の合成。 計画 G3。 | [詳細](#example-76) |
@@ -243,10 +244,13 @@ var program = g.BuildSurface("unlit", GlslOutputs.Material(g, rgba));
 
 `DirectionalLight`
 
+[ゲーム側の作例](../examples/forward-scene-lights/README.md)
+
 ```csharp
 using Engine.Rendering;
 using System.Numerics;
-var light = RenderLight.Directional("sun", Vector3.UnitY, Vector3.One, 2f, true);
+var sun = RenderLight.Directional("sun", Vector3.UnitY, Vector3.One, 2f);
+_ = new ForwardSceneLighting(new RenderLighting([sun]));
 ```
 
 ## Example 11
@@ -262,20 +266,26 @@ var camera = ForwardCamera.Create(new(6,5,9), new(), new(-4,8,6), new()) with { 
 
 `PointLight`
 
+[ゲーム側の作例](../examples/forward-scene-lights/README.md)
+
 ```csharp
 using Engine.Rendering;
 using System.Numerics;
 var light = RenderLight.Point("lamp", new Vector3(0, 2, 0), Vector3.One, 4f, 10f);
+_ = new ForwardSceneLighting(new RenderLighting([light]));
 ```
 
 ## Example 13
 
 `SpotLight`
 
+[ゲーム側の作例](../examples/forward-scene-lights/README.md)
+
 ```csharp
 using Engine.Rendering;
 using System.Numerics;
 var light = RenderLight.Spot("spot", new Vector3(0, 2, 0), -Vector3.UnitY, Vector3.One, 4f, 10f, 0.2f, 0.5f);
+_ = new ForwardSceneLighting(new RenderLighting([light]));
 ```
 
 ## Example 14
@@ -999,9 +1009,13 @@ bloom.Validate();
 
 `HemisphereLight`
 
-無し。空と地面の 2 色を法線方向で混ぜる標準ライトは無し。代替は単色の ForwardCamera.Ambient または材質 graph に方向別の環境光を明示。 計画 G6。
+[ゲーム側の作例](../examples/forward-scene-lights/README.md)
 
-[ゲーム側の作例](../examples/threejs-discoverability/README.md#environment)
+```csharp
+using Engine.Rendering;
+var sky = new RenderHemisphereLight(new(.1f,.3f,1), new(.6f,.25f,.1f), .5f);
+_ = new ForwardSceneLighting(new RenderLighting(), sky);
+```
 
 ## Example 74
 

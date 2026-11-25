@@ -19,6 +19,11 @@ function Export-BrowserSurfaceSdkPayload {
         'forward-fxaa.comp.spv','forward-fxaa.comp.spv.reflection.json')
     $taskRequiredShaders += @('forward-facing.frag.spv','hdr-facing.frag.spv','hdr-alpha-facing.frag.spv',
         'scene-environment-facing.frag.spv','standard-pbr-hdr-facing.frag.spv','standard-pbr-ldr-facing.frag.spv')
+    $taskRequiredShaders += @('forward-lights.frag.spv','forward-facing-lights.frag.spv',
+        'hdr-lights.frag.spv','hdr-facing-lights.frag.spv','hdr-alpha-lights.frag.spv','hdr-alpha-facing-lights.frag.spv',
+        'scene-environment-lights.frag.spv','scene-environment-facing-lights.frag.spv',
+        'standard-pbr-hdr-lights.frag.spv','standard-pbr-ldr-lights.frag.spv',
+        'standard-pbr-hdr-facing-lights.frag.spv','standard-pbr-ldr-facing-lights.frag.spv')
     foreach($taskRequiredShader in $taskRequiredShaders){
         $taskRequiredPath=Join-Path $taskSurfaceFixed ('a/'+$taskRequiredShader)
         if(-not(Test-Path -LiteralPath $taskRequiredPath -PathType Leaf)){throw ('SDK_FIXED_SHADER_MISSING: '+$taskRequiredPath)}
