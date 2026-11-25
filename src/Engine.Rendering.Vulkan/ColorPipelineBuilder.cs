@@ -82,6 +82,9 @@ public sealed class ColorSampleBinding
     { Kind=kind; Producer=producer; Asset=asset; SourcePath=path; Filter=filter; Address=address;HistoryHandle=history; }
     public static ColorSampleBinding Texture(Texture2DAsset asset)
     { ArgumentNullException.ThrowIfNull(asset); return new("texture2D",null,asset,null,asset.Filter,asset.Address); }
+    /// <summary>Declare the image slot read by a scene's <see cref="RenderViewPostInput"/>.</summary>
+    public static ColorSampleBinding RenderViewInput(RenderViewPlane plane = RenderViewPlane.Color)
+        => Texture(RenderViews.SamplerLayout(plane));
     internal static ColorSampleBinding MaterialImage(Texture2DAsset asset)
         => new("texture2D", null, asset, null, asset.Sampler.MinFilter,
             asset.Sampler.WrapU == TextureWrap.Repeat ? TextureAddress.Repeat : TextureAddress.Clamp);

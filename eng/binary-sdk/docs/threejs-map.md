@@ -130,7 +130,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `SMAAPass / TAARenderPass` | `無し` | 専用 SMAA・TAA profile は無し。一般的なエッジ処理は既定 Forward FXAA。時間蓄積や SMAA の効果は再現しない。 計画 G8。 | [詳細](#example-95) |
 | `SSAOPass / GTAOPass (game-skeleton)` | `無し` | 通常の game-skeleton PostModule は ColorPipelineBuilder のみを受け取り、統合 ScreenSpaceEffectsAuthoring の composer / Forward 出力を渡せない。代替は公開 RenderAuthoringJob で Forward を明示合成する AO。GTAO の同等実装は無し。 計画 G8。 | [C#](#example-96) |
 | `BokehPass / DepthOfField / OutlinePass / LUTPass / MotionBlurPass / AgXToneMapping` | `無し` | 被写界深度、輪郭線、LUT、motion blur、AgX の組み込み実装は無し。AgX の代替トーン演算子として ACES/Reinhard を選べる。ほかの専用効果は未確認。 計画 G8。 | [詳細](#example-97) |
-| `WebGLRenderTarget (second camera) / Reflector / multiple viewports` | `無し` | 別 camera を offscreen target に描く一般経路、平面鏡、複数 viewport は無し。同じ Forward 出力の後処理 target は既存の ShaderPass 対応行。固定位置の環境反射には bake 済み probe が使える。 計画 G7。 | [詳細](#example-98) |
+| `WebGLRenderTarget / setRenderTarget / layers` | `RenderView2D / RenderViews / RenderSceneFrame.WithViews / ForwardRenderer.InspectRenderViews` | Windows HDR Forward の同一フレームで、宣言順に別カメラの線形色・深度を生成する。標準の色マップ、GLSL と後処理から接続できる。影は主カメラのマップを共有する。 | [C#](#example-98) |
 | `raster MRT / WebGLMultipleRenderTargets` | `無し` | ゲーム側の一般 raster shader から複数 color attachment を宣言する仕組みは無し。既定の描画出力を受ける Compute では ComputePair が別経路として使える。 計画 G5。 | [詳細](#example-99) |
 | **Unavailable: texture format** | | | |
 | `VideoTexture` | `無し` | 動画デコード／動画 texture stream の公開機能は無し。代替は未確認。 計画 G3。 | [詳細](#example-100) |
@@ -1273,11 +1273,15 @@ var ao = new ScreenSpaceEffectsOptions(32 * 1024 * 1024) { ReflectionStrength = 
 
 ## Example 98
 
-`WebGLRenderTarget (second camera) / Reflector / multiple viewports`
+`WebGLRenderTarget / setRenderTarget / layers`
 
-無し。別 camera を offscreen target に描く一般経路、平面鏡、複数 viewport は無し。同じ Forward 出力の後処理 target は既存の ShaderPass 対応行。固定位置の環境反射には bake 済み probe が使える。 計画 G7。
+[ゲーム側の作例](../examples/render-views/README.md)
 
-[ゲーム側の作例](../examples/threejs-discoverability/README.md#cube-probe)
+```csharp
+using Engine.Rendering;
+var monitor = new RenderView2D("monitor", ForwardCamera.Game, RenderViewExtent.Fixed(512, 288), ExcludeReaders: true);
+var views = new RenderViews([monitor], [new("screen", null, monitor.Id)]);
+```
 
 ## Example 99
 

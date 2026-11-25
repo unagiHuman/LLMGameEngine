@@ -58,7 +58,7 @@ public static class RenderSceneBudget
         }
         foreach(var instance in scene.Instances)
             bytes=checked(bytes+instance.InstanceAttributeBytes+RenderDeclarationBudget.TextBytes(instance.SourceEntityId)+RenderDeclarationBudget.TextBytes(instance.MotionIdentity));
-        return checked(bytes+(scene.GpuGrassPopulation?.GpuBytes??0)+EnvironmentBytes(scene));
+        return checked(bytes+(scene.GpuGrassPopulation?.GpuBytes??0)+EnvironmentBytes(scene)+(scene.Views?.DeclarationBytes??0));
     }
     private static long EnvironmentBytes(ForwardScene scene)
         => scene.Environment is null && scene.EnvironmentBackground is null ? 0

@@ -30,7 +30,7 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private MaterialProgramBinding? DeclaredMaterialBinding(ForwardMaterial material)
-        => _materialProgramLibrary?.Resolve(material)
+        => _renderViewProgramBindings?.GetValueOrDefault(material.Id) ?? _materialProgramLibrary?.Resolve(material)
             ?? (material.Blend == _skeletonMaterialBlend ? _skeletonMaterialBinding : null);
     private readonly bool _legacyMaterialValidation=Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_MATERIAL_VALIDATION")=="1";
     private sealed record MaterialValidationProof(ShaderProgram Program,MaterialProgramBinding Binding,long TextureBytes);
@@ -90,7 +90,19 @@ public sealed unsafe partial class ForwardRenderer
         }
         return bounds;
     }
-    private void ValidateMaterialPrograms(ForwardScene scene,RenderDirectionalShadow? pendingShadow=null)
+    private void ValidateMaterialPrograms(ForwardScene scene, RenderDirectionalShadow? pendingShadow = null)
+    {
+        if (scene.Views is null || _renderViewProgramBindings is not null)
+        {
+            ValidateMaterialProgramsCore(scene, pendingShadow);
+            return;
+        }
+        _renderViewProgramBindings = RenderViewProgramBindings(scene);
+        try { ValidateMaterialProgramsCore(scene, pendingShadow); }
+        finally { _renderViewProgramBindings = null; }
+    }
+
+    private void ValidateMaterialProgramsCore(ForwardScene scene,RenderDirectionalShadow? pendingShadow)
     {
         _ = ValidateForwardAttributeInputs(scene, SceneAttributeLayouts(scene));
         if(scene.GpuGrassWindTick is not null&&(!IsDeferred||_usesMotion||_pipelinePaths!.ColorPipeline!.Deferred!.DefaultGeometry.Layout.ContentSha256!=RenderGBufferLayout.StandardHalf.ContentSha256||_pipelinePaths.ColorPipeline.Deferred.Layers.Count>0||HasGeneratedGeometry))throw new RenderContractException("GRASS_WIND_PIPELINE");
@@ -470,13 +482,13 @@ public sealed unsafe partial class ForwardRenderer
         target.Binding=binding;target.ValueHash=binding.ContentSha256;_preparedPreview=null;
     }
     private void BindMaterialProgram(MaterialTarget target,DescriptorSet frame,bool shadow,float environmentIntensity=1,
-        ForwardRasterState raster=default,bool mirrored=false,ForwardSide? side=null,bool receiveShadow=true)
+        ForwardRasterState raster=default,bool mirrored=false,ForwardSide? side=null,bool receiveShadow=true,DescriptorSet? baseTexture=null)
     {
         var program=target.Program;var layout=program?.Layout??_pipelineLayout;
         if (program is not null && UsesForwardVertexAttributes(program.Package)) frame = AttributeFrame(frame);
         var pipeline=RasterPipeline(shadow?program?.Shadow??_shadowPipeline:MaterialForwardPipeline(target), raster, shadow, mirrored, side, receiveShadow);
         _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,pipeline);
-        DescriptorSet* sets=stackalloc DescriptorSet[3]{frame,target.Set,target.ProgramSet};
+        DescriptorSet* sets=stackalloc DescriptorSet[3]{frame,baseTexture??target.Set,target.ProgramSet};
         bool maskedShadow = shadow && (program?.Package.Manifest.MaskedShadowVersion == 1 ||
             program is null && _defaultMaterialPackage is { } defaultMask && MaterialShaderAuthoring.IsGlslDiscard(defaultMask.Fragment));
         _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,layout,0,program?.Bound==true?3u:shadow&&!maskedShadow?1u:2u,sets,0,null);

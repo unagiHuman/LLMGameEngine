@@ -77,6 +77,8 @@ public sealed class SceneDraw
     public RenderSceneBuilder Builder { get; internal set; }
     // ISkeletonRenderBudget in PostModule sets this; pass it to new UiCanvas(width, height, RenderBudget). Null keeps the Standard limits.
     public RenderBudgetPolicy? RenderBudget { get; }
+    /// <summary>Additional current-frame HDR views. Select the hdr-forward render profile.</summary>
+    public RenderViews? Views { get; set; }
     /// <summary>Read this frame's accepted snapshot. Paths are relative to the game's assets/ folder.</summary>
     public GameAssetCollection Assets { get; internal set; } = null!;
     /// <summary>Scene lighting for this frame. Leave null to clear lighting.</summary>

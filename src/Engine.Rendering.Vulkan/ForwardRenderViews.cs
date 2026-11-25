@@ -1,0 +1,483 @@
+using Engine.Rendering;
+using System.Runtime.InteropServices;
+using Silk.NET.Vulkan;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed record ForwardRenderViewInspection(string Id, int Width, int Height, RenderViewColorFormat ColorFormat,
+    bool RetainDepth, int VisibleInstances, int CulledInstances, long NativeBytes);
+
+public sealed unsafe partial class ForwardRenderer
+{
+    private sealed record RenderViewKey(string Id, int Width, int Height, RenderViewColorFormat Format,
+        bool RetainDepth, int InstanceCapacity, uint ShadowSize, bool NeedsShadowlessFrame);
+
+    private sealed class RenderViewTarget(RenderViewKey key)
+    {
+        public readonly RenderViewKey Key = key;
+        public readonly List<ForwardInstance> Visible = [];
+        public NativeImage? Raster;
+        public NativeImage? Conversion;
+        public NativeImage? Depth;
+        public NativeImage? ObjectIds;
+        public NativeBuffer? Uniform;
+        public NativeBuffer? Instances;
+        public NativeImage Color => Conversion ?? Raster!;
+        public ShadowTarget Frame = new();
+        public DirectionalShadowMapTarget? ShadowlessFrame;
+        public DescriptorPool FramePool;
+        public Framebuffer Framebuffer;
+        public int VisibleCount;
+        public int CulledCount;
+        public ForwardFrameInput? Input;
+        public long NativeBytes => checked((long)(Raster!.Allocation + (Conversion?.Allocation ?? 0)
+            + Depth!.Allocation + ObjectIds!.Allocation + Uniform!.Allocation + Instances!.Allocation
+            + (ShadowlessFrame?.Uniform?.Allocation ?? 0)));
+    }
+
+    private List<RenderViewTarget> _renderViewTargets = [];
+    private readonly PreparedRenderWorld _renderViewCulling = new(4096);
+    private RenderViewTarget? _recordingRenderView;
+    private Dictionary<string, DescriptorSet> _renderViewBaseSets = new(StringComparer.Ordinal);
+    private DescriptorPool _renderViewBasePool;
+    private RenderViewMaterialInput[] _renderViewBaseInputs = [];
+    private Dictionary<string, MaterialProgramBinding>? _renderViewProgramBindings;
+    private readonly List<RenderViewImageBinding> _renderViewImageBindings = [];
+    private readonly Dictionary<string, NativeBuffer> _renderViewPostBuffers = new(StringComparer.Ordinal);
+    private readonly List<(DescriptorSet Set, NativeBuffer Original)> _renderViewPostBufferBindings = [];
+    private ForwardRenderViewInspection[] _renderViewInspection = [];
+    private sealed record RenderViewImageBinding(DescriptorSet Set, uint Slot, NativeImage Original, NativeImage View);
+
+    /// <summary>Additional views of the last recorded frame and their Vulkan allocation sizes.</summary>
+    public ForwardRenderViewInspection[] InspectRenderViews()
+    {
+        Own();
+        return _renderViewInspection.ToArray();
+    }
+
+    private void ValidateRenderViews(ForwardScene scene)
+    {
+        if (scene.Views is not { } views) return;
+        if (_pipelineSettings is not { } settings || IsDeferred || UsesForwardSurfaceData || HasGeneratedGeometry
+            || UsesOpaqueDepthPhase || _mayReadOpaqueColor || _mayReadOpaqueViewDepth || _usesMotion
+            || Msaa != RenderMsaaSamples.Disabled || _recordingGpuFrame is not null || _splitSharedRecording)
+            throw new RenderContractException("TARGET_RENDER_VIEWS_FORWARD", "Additional views require the synchronous Windows HDR Forward pass.");
+        if (scene.Instances.Any(instance => instance.HasInstanceValues))
+            throw new RenderContractException("TARGET_RENDER_VIEW_INSTANCE_STREAMS");
+        views.ValidateAttachments(settings.OutputWidth, settings.OutputHeight, checked((int)_deviceLimits.MaxImageDimension2D), ActiveDeviceBudget);
+        foreach (var input in views.MaterialInputs.Where(input => input.SampleName is null))
+        {
+            var material = scene.Materials.Single(item => item.Id == input.MaterialId);
+            if (!_hardwareSrgbTextures || material.PbrMaps is not null || StandardVertexColors(material)
+                || DeclaredMaterialBinding(material) is not null || scene.Environment is not null)
+                throw new RenderContractException("TARGET_RENDER_VIEW_BASE_COLOR", material.Id);
+        }
+        if (views.Views.Any(view => view.ColorFormat == RenderViewColorFormat.Rgba16Float))
+        {
+            RequireViewFormat(Format.R32G32B32A32Sfloat, FormatFeatureFlags.BlitSrcBit);
+            RequireViewFormat(Format.R16G16B16A16Sfloat, FormatFeatureFlags.BlitDstBit | FormatFeatureFlags.SampledImageBit);
+        }
+        if (views.Views.Any(view => view.RetainDepth))
+            RequireViewFormat(_depthFormat, FormatFeatureFlags.SampledImageBit);
+    }
+
+    private Dictionary<string, MaterialProgramBinding>? RenderViewProgramBindings(ForwardScene scene)
+    {
+        if (scene.Views is not { } views) return null;
+        var bindings = new Dictionary<string, MaterialProgramBinding>(StringComparer.Ordinal);
+        foreach (string id in views.MaterialInputs.Where(input => input.SampleName is not null).Select(input => input.MaterialId).Distinct())
+        {
+            var material = scene.Materials.SingleOrDefault(item => item.Id == id);
+            var binding = material is null ? null : _materialProgramLibrary?.Resolve(material);
+            if (binding is null) throw new RenderContractException("RENDER_VIEW_SAMPLE_BINDING", $"Material '{id}' requires a named GLSL program.");
+            var package = _materialProgramLibrary!.Package(binding.ProgramId);
+            if (package.Manifest.MaskedShadowVersion == 1 && scene.Instances.Any(instance =>
+                instance.CastShadow && scene.Materials[instance.MaterialIndex].Id == id))
+                throw new RenderContractException("RENDER_VIEW_SHADOW_READ_ORDER", $"Masked caster '{id}' would read a view before it is rendered.");
+            bindings.Add(id, views.MaterialSamplerLayout(id, package.Fragment, binding));
+        }
+        return bindings;
+    }
+
+    private void RequireViewFormat(Format format, FormatFeatureFlags required)
+    {
+        _vk.GetPhysicalDeviceFormatProperties(_physical, format, out var properties);
+        if ((properties.OptimalTilingFeatures & required) != required)
+            throw new RenderContractException("TARGET_RENDER_VIEW_DEVICE_FORMAT", format.ToString());
+    }
+
+    private void ValidateRenderViewPostInputs(RenderViews? views, CompiledRenderGraph graph)
+    {
+        if (views is null || views.PostInputs.Count == 0) return;
+        int forward = Array.FindIndex(graph.Passes, pass => pass.Id == "forward-pass");
+        foreach (var input in views.PostInputs)
+        {
+            string passId = "user-" + input.PassId;
+            var step = _effectSteps.SingleOrDefault(step => step.Id == passId)?.Custom;
+            if (step?.Samples.GetValueOrDefault(input.SampleName)?.Asset?.ContentSha256 != RenderViews.SamplerLayout(input.Plane).ContentSha256)
+                throw new RenderContractException("RENDER_VIEW_POST_SAMPLE", $"{input.PassId}/{input.SampleName} requires a matching RenderViewInput.");
+            int reader = Array.FindIndex(graph.Passes, pass => pass.Id == passId);
+            if (forward < 0 || reader <= forward)
+                throw new RenderContractException("RENDER_VIEW_POST_ORDER", input.PassId);
+        }
+    }
+
+    private RenderViewTarget CreateRenderViewTarget(RenderViewKey key, ShadowTarget shadow)
+    {
+        var target = new RenderViewTarget(key);
+        uint width = (uint)key.Width, height = (uint)key.Height;
+        try
+        {
+            target.Raster = Image(width, height, _color.Format,
+                ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.SampledBit, ImageAspectFlags.ColorBit);
+            if (key.Format == RenderViewColorFormat.Rgba16Float)
+                target.Conversion = Image(width, height, Format.R16G16B16A16Sfloat,
+                    ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit, ImageAspectFlags.ColorBit);
+            target.ObjectIds = Image(width, height, Format.R32Uint, ImageUsageFlags.ColorAttachmentBit, ImageAspectFlags.ColorBit);
+            target.Depth = Image(width, height, _depthFormat, ImageUsageFlags.DepthStencilAttachmentBit
+                | (key.RetainDepth ? ImageUsageFlags.SampledBit : 0), ImageAspectFlags.DepthBit);
+            target.Uniform = Buffer(208, BufferUsageFlags.UniformBufferBit);
+            target.Instances = Buffer((ulong)key.InstanceCapacity * 160, BufferUsageFlags.VertexBufferBit);
+            ImageView* attachments = stackalloc ImageView[3] { target.Raster.View, target.ObjectIds.View, target.Depth.View };
+            var framebuffer = new FramebufferCreateInfo { SType = StructureType.FramebufferCreateInfo, RenderPass = _forwardPass,
+                AttachmentCount = 3, PAttachments = attachments, Width = width, Height = height, Layers = 1 };
+            Check(_vk.CreateFramebuffer(_device, in framebuffer, null, out target.Framebuffer), "CreateRenderViewFramebuffer");
+            Created();
+
+            DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[3]
+            {
+                new(DescriptorType.UniformBuffer, 1), new(DescriptorType.SampledImage, 1), new(DescriptorType.Sampler, 1)
+            };
+            var pool = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1,
+                PoolSizeCount = 3, PPoolSizes = sizes };
+            Check(CreateBudgetDescriptorPool(_device, in pool, null, out target.FramePool), "CreateRenderViewFramePool");
+            Created();
+            var layout = _frameLayout;
+            var allocate = new DescriptorSetAllocateInfo { SType = StructureType.DescriptorSetAllocateInfo,
+                DescriptorPool = target.FramePool, DescriptorSetCount = 1, PSetLayouts = &layout };
+            Check(_vk.AllocateDescriptorSets(_device, in allocate, out target.Frame.Set), "AllocateRenderViewFrameSet");
+            Created();
+            target.Frame.Image = shadow.Image;
+            var uniform = new DescriptorBufferInfo(target.Uniform.Handle, 0, 208);
+            var image = new DescriptorImageInfo { ImageView = shadow.Image.View, ImageLayout = ImageLayout.DepthStencilReadOnlyOptimal };
+            var sampler = new DescriptorImageInfo { Sampler = _sampler };
+            WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[3]
+            {
+                new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Frame.Set, DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &uniform },
+                new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Frame.Set, DstBinding = 1, DescriptorCount = 1, DescriptorType = DescriptorType.SampledImage, PImageInfo = &image },
+                new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Frame.Set, DstBinding = 2, DescriptorCount = 1, DescriptorType = DescriptorType.Sampler, PImageInfo = &sampler }
+            };
+            _vk.UpdateDescriptorSets(_device, 3, writes, 0, null);
+            if (key.NeedsShadowlessFrame)
+            {
+                target.ShadowlessFrame = new();
+                CreateShadowFrameBindings(target.ShadowlessFrame, shadow.Image.View);
+            }
+            return target;
+        }
+        catch
+        {
+            DestroyRenderViewTarget(target);
+            throw;
+        }
+    }
+
+    private void PrepareRenderViews(ForwardFrameInput input, ShadowTarget shadow, uint shadowSize, float[] displacementBounds)
+    {
+        if (input.Scene.Views is not { } views)
+        {
+            if (_renderViewTargets.Count > 0) DestroyRenderViews();
+            return;
+        }
+        var settings = _pipelineSettings!;
+        var old = _renderViewTargets.ToDictionary(target => target.Key);
+        var created = new List<RenderViewTarget>();
+        var next = new List<RenderViewTarget>();
+        DescriptorPool basePool = default;
+        Dictionary<string, DescriptorSet>? baseSets = null;
+        try
+        {
+            foreach (var view in views.Views)
+            {
+                var (width, height) = view.Extent.Resolve(settings.OutputWidth, settings.OutputHeight);
+                var key = new RenderViewKey(view.Id, width, height, view.ColorFormat, view.RetainDepth,
+                    input.Scene.Instances.Length, shadowSize, _needsShadowlessFrame);
+                if (!old.Remove(key, out var target))
+                {
+                    target = CreateRenderViewTarget(key, shadow);
+                    created.Add(target);
+                }
+                next.Add(target);
+            }
+            if (created.Count != 0 || old.Count != 0 || !_renderViewBaseInputs.SequenceEqual(views.MaterialInputs))
+                baseSets = CreateRenderViewBaseSets(views.MaterialInputs.Where(input => input.SampleName is null).ToArray(), next, out basePool);
+            for (int i = 0; i < next.Count; i++)
+                PrepareRenderView(input, next[i], views, views.Views[i], shadowSize, displacementBounds);
+        }
+        catch
+        {
+            DestroyViewPool(basePool, baseSets?.Count ?? 0);
+            foreach (var target in created) DestroyRenderViewTarget(target);
+            throw;
+        }
+        if (baseSets is not null)
+        {
+            DestroyViewPool(_renderViewBasePool, _renderViewBaseSets.Count);
+            _renderViewBasePool = basePool;
+            _renderViewBaseSets = baseSets;
+            _renderViewBaseInputs = views.MaterialInputs.ToArray();
+        }
+        foreach (var target in old.Values) DestroyRenderViewTarget(target);
+        _renderViewTargets = next;
+        BindRenderViewProgramImages(views, next);
+    }
+
+    private void BindRenderViewProgramImages(RenderViews views, List<RenderViewTarget> targets)
+    {
+        foreach (var input in views.MaterialInputs)
+        {
+            if (input.SampleName is not { } name) continue;
+            var material = _materials[input.MaterialId];
+            var producer = targets.Single(target => target.Key.Id == input.ViewId);
+            var program = material.Program!.Package.Fragment;
+            int index = Array.FindIndex(MaterialShaderAuthoring.TextureResources(program), resource => resource.Name == name);
+            uint slot = (uint)MaterialShaderAuthoring.TextureBinding(program, index);
+            var image = input.Plane == RenderViewPlane.Depth ? producer.Depth! : producer.Color;
+            _renderViewImageBindings.Add(new(material.ProgramSet, slot, material.ProgramImages[name], image));
+        }
+        foreach (var input in views.PostInputs)
+        {
+            var step = _effectSteps.Single(step => step.Id == "user-" + input.PassId).Custom!;
+            var producer = targets.Single(target => target.Key.Id == input.ViewId);
+            int index = Array.FindIndex(step.Shader!.Program.Resources, resource => resource.Name == input.SampleName);
+            var image = input.Plane == RenderViewPlane.Depth ? producer.Depth! : producer.Color;
+            _renderViewImageBindings.Add(new(_effectSets[step.Id], (uint)(5 + index),
+                _colorSampleImages[step.Samples[input.SampleName].Resource], image));
+        }
+        foreach (var binding in _renderViewImageBindings) WriteRenderViewProgramImage(binding.Set, binding.Slot, binding.View);
+    }
+
+    private void RestoreRenderViewProgramImages()
+    {
+        if (_poisoned || _submitted != _completed) return;
+        foreach (var binding in _renderViewImageBindings) WriteRenderViewProgramImage(binding.Set, binding.Slot, binding.Original);
+        _renderViewImageBindings.Clear();
+        foreach (var binding in _renderViewPostBufferBindings) WriteRenderViewPostBuffer(binding.Set, binding.Original);
+        _renderViewPostBufferBindings.Clear();
+    }
+
+    private void WriteRenderViewPostParameters(RenderViews? views)
+    {
+        if (views is null) return;
+        var active = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var group in views.PostInputs.GroupBy(input => "user-" + input.PassId, StringComparer.Ordinal))
+        {
+            active.Add(group.Key);
+            var pass = _effectSteps.Single(step => step.Id == group.Key).Custom!;
+            var original = _pipelineBuffers[ColorUniformId(pass.Id)];
+            if (!_renderViewPostBuffers.TryGetValue(pass.Id, out var buffer) || buffer.Bytes != original.Bytes)
+            {
+                var replacement = Buffer(original.Bytes, BufferUsageFlags.StorageBufferBit);
+                if (buffer is not null) Free(buffer);
+                _renderViewPostBuffers[pass.Id] = buffer = replacement;
+            }
+            // Read only host-authored metadata. The sampled color and depth stay on the GPU.
+            byte[] bytes = ReadPipelineBuffer(original, checked((int)original.Bytes));
+            var values = MemoryMarshal.Cast<byte, float>(bytes.AsSpan());
+            foreach (var input in group)
+            {
+                int index = Array.FindIndex(pass.Shader!.Program.Resources, resource => resource.Name == input.SampleName);
+                var target = _renderViewTargets.Single(target => target.Key.Id == input.ViewId).Key;
+                int offset = pass.UniformValues.Length + index * 16;
+                values[offset] = target.Width;
+                values[offset + 1] = target.Height;
+            }
+            Write(buffer, bytes);
+            var set = _effectSets[pass.Id];
+            _renderViewPostBufferBindings.Add((set, original));
+            WriteRenderViewPostBuffer(set, buffer);
+        }
+        foreach (string obsolete in _renderViewPostBuffers.Keys.Where(key => !active.Contains(key)).ToArray())
+        {
+            Free(_renderViewPostBuffers[obsolete]);
+            _renderViewPostBuffers.Remove(obsolete);
+        }
+    }
+
+    private void WriteRenderViewPostBuffer(DescriptorSet set, NativeBuffer buffer)
+    {
+        var descriptor = new DescriptorBufferInfo(buffer.Handle, 0, buffer.Bytes);
+        var write = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 3,
+            DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &descriptor };
+        _vk.UpdateDescriptorSets(_device, 1, in write, 0, null);
+    }
+
+    private void WriteRenderViewProgramImage(DescriptorSet set, uint slot, NativeImage image)
+    {
+        var descriptor = new DescriptorImageInfo { ImageView = image.View, ImageLayout = image.Aspect == ImageAspectFlags.DepthBit
+            ? ImageLayout.DepthStencilReadOnlyOptimal : ImageLayout.ShaderReadOnlyOptimal };
+        var write = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = slot,
+            DescriptorCount = 1, DescriptorType = DescriptorType.SampledImage, PImageInfo = &descriptor };
+        _vk.UpdateDescriptorSets(_device, 1, in write, 0, null);
+    }
+
+    private void PrepareRenderView(ForwardFrameInput main, RenderViewTarget target, RenderViews views,
+        RenderView2D view, uint shadowSize, float[] displacementBounds)
+    {
+        var source = main.Scene.Camera;
+        var camera = view.Camera with { LightViewProjection = source.LightViewProjection, DirectionToLight = source.DirectionToLight,
+            LightColor = source.LightColor, LightIntensity = source.LightIntensity, Ambient = source.Ambient };
+        var scene = main.Scene with { Camera = camera, DirectionalShadowSelectionCamera = main.Scene.DirectionalShadowSelectionCamera ?? source,
+            Views = null, Instances = main.Scene.Instances.Where(instance =>
+                views.Includes(view, main.Scene.Materials[instance.MaterialIndex].Id, instance.ObjectId)).ToArray() };
+        _renderViewCulling.Extract(scene, displacementBounds, validatedFrame: false);
+        target.Visible.Clear();
+        for (int index = 0; index < _renderViewCulling.VisibleCount; index++) target.Visible.Add(_renderViewCulling.At(index));
+        target.VisibleCount = target.Visible.Count;
+        target.CulledCount = _renderViewCulling.CulledCount;
+        target.Input = main with { Scene = scene };
+        Span<byte> uniform = stackalloc byte[208];
+        PackFrameUniform(target.Input, shadowSize, uniform);
+        Write(target.Uniform!, uniform);
+        if (target.ShadowlessFrame?.Uniform is { } shadowless)
+        {
+            MemoryMarshal.Cast<byte, float>(uniform)[48] = 0;
+            Write(shadowless, uniform);
+        }
+        int size = checked(target.VisibleCount * 160);
+        if (size > 0)
+        {
+            if (_instanceBytes.Length < size) Array.Resize(ref _instanceBytes, size);
+            var bytes = _instanceBytes.AsSpan(0, size);
+            PackForwardInstances(scene, target.Visible, bytes);
+            Write(target.Instances!, bytes);
+        }
+    }
+
+    private Dictionary<string, DescriptorSet> CreateRenderViewBaseSets(IReadOnlyList<RenderViewMaterialInput> inputs,
+        List<RenderViewTarget> targets, out DescriptorPool pool)
+    {
+        pool = default;
+        var sets = new Dictionary<string, DescriptorSet>(StringComparer.Ordinal);
+        if (inputs.Count == 0) return sets;
+        uint count = (uint)inputs.Count;
+        DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[2] { new(DescriptorType.SampledImage, count), new(DescriptorType.Sampler, count) };
+        var create = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = count, PoolSizeCount = 2, PPoolSizes = sizes };
+        Check(CreateBudgetDescriptorPool(_device, in create, null, out pool), "CreateRenderViewMaterialPool");
+        Created();
+        var layout = _materialLayout;
+        var allocate = new DescriptorSetAllocateInfo { SType = StructureType.DescriptorSetAllocateInfo,
+            DescriptorPool = pool, DescriptorSetCount = 1, PSetLayouts = &layout };
+        var byId = targets.ToDictionary(target => target.Key.Id, StringComparer.Ordinal);
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[2];
+        try
+        {
+            foreach (var input in inputs)
+            {
+                Check(_vk.AllocateDescriptorSets(_device, in allocate, out var set), "AllocateRenderViewMaterialSet");
+                Created();
+                sets.Add(input.MaterialId, set);
+                var image = new DescriptorImageInfo { ImageView = byId[input.ViewId].Color.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+                var sampler = new DescriptorImageInfo { Sampler = _sampler };
+                writes[0] = new() { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 0, DescriptorCount = 1,
+                    DescriptorType = DescriptorType.SampledImage, PImageInfo = &image };
+                writes[1] = new() { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 1, DescriptorCount = 1,
+                    DescriptorType = DescriptorType.Sampler, PImageInfo = &sampler };
+                _vk.UpdateDescriptorSets(_device, 2, writes, 0, null);
+            }
+            return sets;
+        }
+        catch
+        {
+            DestroyViewPool(pool, sets.Count);
+            pool = default;
+            throw;
+        }
+    }
+
+    private void RecordRenderViews(ref int draws, ref int instanceDraws)
+    {
+        if (_renderViewTargets.Count == 0) return;
+        const PipelineStageFlags readers = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
+        foreach (var target in _renderViewTargets)
+        {
+            var raster = target.Raster!;
+            var depth = target.Depth!;
+            foreach (var image in new[] { raster, target.ObjectIds! })
+                Transition(image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal,
+                    PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ColorAttachmentOutputBit, 0, AccessFlags.ColorAttachmentWriteBit);
+            Transition(depth, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, PipelineStageFlags.TopOfPipeBit,
+                PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit, 0, AccessFlags.DepthStencilAttachmentWriteBit);
+            _recordingRenderView = target;
+            try { RecordForward(target.Input!, target.Frame, target.Visible, 0, ref draws, ref instanceDraws); }
+            finally { _recordingRenderView = null; }
+
+            if (target.Conversion is { } half)
+            {
+                Transition(raster, ImageLayout.ColorAttachmentOptimal, ImageLayout.TransferSrcOptimal,
+                    PipelineStageFlags.ColorAttachmentOutputBit, PipelineStageFlags.TransferBit, AccessFlags.ColorAttachmentWriteBit, AccessFlags.TransferReadBit);
+                Transition(half, ImageLayout.Undefined, ImageLayout.TransferDstOptimal,
+                    PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.TransferBit, 0, AccessFlags.TransferWriteBit);
+                var region = new ImageBlit { SrcSubresource = new(ImageAspectFlags.ColorBit, 0, 0, 1),
+                    DstSubresource = new(ImageAspectFlags.ColorBit, 0, 0, 1) };
+                region.SrcOffsets[1] = new(target.Key.Width, target.Key.Height, 1);
+                region.DstOffsets[1] = region.SrcOffsets[1];
+                _vk.CmdBlitImage(_command, raster.Handle, ImageLayout.TransferSrcOptimal,
+                    half.Handle, ImageLayout.TransferDstOptimal, 1, &region, Filter.Nearest);
+                Transition(half, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal,
+                    PipelineStageFlags.TransferBit, readers, AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit);
+            }
+            else
+                Transition(raster, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal,
+                    PipelineStageFlags.ColorAttachmentOutputBit, readers, AccessFlags.ColorAttachmentWriteBit, AccessFlags.ShaderReadBit);
+            if (target.Key.RetainDepth)
+                Transition(depth, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.DepthStencilReadOnlyOptimal,
+                    PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit, readers,
+                    AccessFlags.DepthStencilAttachmentWriteBit, AccessFlags.ShaderReadBit);
+        }
+    }
+
+    private void CommitRenderViewInspection()
+    {
+        if (_renderViewTargets.Count == 0) return;
+        _renderViewInspection = _renderViewTargets.Select(target => new ForwardRenderViewInspection(
+            target.Key.Id, target.Key.Width, target.Key.Height, target.Key.Format, target.Key.RetainDepth,
+            target.VisibleCount, target.CulledCount, target.NativeBytes)).ToArray();
+    }
+
+    private void DestroyRenderViewTarget(RenderViewTarget target)
+    {
+        DestroyViewPool(target.FramePool, target.Frame.Set.Handle == 0 ? 0 : 1);
+        if (target.ShadowlessFrame is { } shadowless) DestroyDirectionalShadowMap(shadowless, true);
+        if (target.Framebuffer.Handle != 0)
+        {
+            _vk.DestroyFramebuffer(_device, target.Framebuffer, null);
+            Destroyed();
+        }
+        foreach (var image in new[] { target.Raster, target.Conversion, target.Depth, target.ObjectIds })
+            if (image is not null) Free(image);
+        if (target.Uniform is not null) Free(target.Uniform);
+        if (target.Instances is not null) Free(target.Instances);
+    }
+
+    private void DestroyViewPool(DescriptorPool pool, int sets)
+    {
+        if (pool.Handle == 0) return;
+        _vk.DestroyDescriptorPool(_device, pool, null);
+        Destroyed();
+        for (int i = 0; i < sets; i++) Destroyed();
+    }
+
+    private void DestroyRenderViews()
+    {
+        DestroyViewPool(_renderViewBasePool, _renderViewBaseSets.Count);
+        _renderViewBasePool = default;
+        _renderViewBaseSets.Clear();
+        _renderViewBaseInputs = [];
+        foreach (var target in _renderViewTargets) DestroyRenderViewTarget(target);
+        _renderViewTargets.Clear();
+        foreach (var buffer in _renderViewPostBuffers.Values) Free(buffer);
+        _renderViewPostBuffers.Clear();
+        _renderViewInspection = [];
+    }
+}

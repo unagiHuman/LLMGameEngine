@@ -397,6 +397,7 @@ public sealed class GameShell : IDisposable
         var binding = new ForwardBinding("skeleton", renderIdentity, state, hash, renderIdentity, checked((int)Tick), 1, 1);
         bool authorOrder = shaderOwner.authorComposition?.RequiresAuthorInstanceOrder == true;
         var frame = BuildScene(builder, binding, authorOrder, draw.ShadowsEnabled);
+        if (draw.Views is { } views) frame = frame.WithViews(views);
         if (draw.BuildLighting() is { } lighting) frame = frame.WithLighting(lighting);
         if (draw.Environment is not null || draw.EnvironmentBackground is not null)
         {
@@ -434,6 +435,7 @@ public sealed class GameShell : IDisposable
             throw new RenderContractException("SKELETON_CANDIDATE_SCENE_CHANGED", "The scene builder changed after the accepted frame.");
         var input = scene.ToForwardFrameInput();
         var reordered = BuildScene(builder, scene.Binding, authorOrder, input.ShadowEnabled);
+        if (input.Scene.Views is { } views) reordered = reordered.WithViews(views);
         return input.Scene.Environment is null && input.Scene.EnvironmentBackground is null ? reordered
             : reordered.WithEnvironment(input.Scene.Environment, input.Scene.EnvironmentBackground);
     }

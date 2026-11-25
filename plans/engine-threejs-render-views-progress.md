@@ -1,0 +1,9 @@
+# Three.js G7 のビュー描画
+
+## 区切り 1
+
+`ForwardScene.Views`、`RenderSceneFrame.WithViews` と `SceneDraw.Views` から `RenderViews` を宣言する。ビューは宣言順に独立したカメラ定数とアタッチメントで描き、主ビューと影を共有する。既定の出力は線形 RGBA16F。標準材質の色マップ、GLSL の名前付き色・深度、および `ColorSampleBinding.RenderViewInput` に接続できる。詳細は [SDK の作例](../eng/binary-sdk/examples/render-views/README.md) を参照。
+
+Scene JSON の追加ビューは schema 17。既定の追加ビュー予算は4ビュー、各辺2048、論理容量128 MiB。Windows HDR Forward の同期経路で実行し、循環、予算超過と WebGPU を診断する。GPU2、MSAA、Deferred、現在の SceneColor／SceneDepth に依存するラスターパスとの併用は対象外。
+
+検証画像、既存画像のバイト比較、計測、統合と公開情報は共通ルートの `artifacts/threejs-render-views/report.md` に記録する。平面鏡、GPU cube と prefilter、viewport 合成の進捗も同じ報告を参照。

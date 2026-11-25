@@ -28,7 +28,7 @@ public sealed unsafe partial class ForwardRenderer
     // its own guard, 16-byte flag/readback, completed Fence validation and failure identity.
     private bool BatchedGeometryReceipts=>_pipelinePaths?.ColorPipeline is
         {ResourceProfile:RenderResourceProfile.ExtendedGeometry or RenderResourceProfile.ComposedGeometry,GeometryInputs.Count:>1};
-    private int ForwardGeometryVisibleCount=>HasGeneratedGeometry?_geometryVisibleCount:_prepared.VisibleCount;
+    private int ForwardGeometryVisibleCount=>_recordingRenderView?.VisibleCount??(HasGeneratedGeometry?_geometryVisibleCount:_prepared.VisibleCount);
     private (int Visible,int Culled) PipelineGeometryVisibility(ForwardScene scene)
     {
         if(!HasGeneratedGeometry)return(_prepared.VisibleCount,_prepared.CulledCount);

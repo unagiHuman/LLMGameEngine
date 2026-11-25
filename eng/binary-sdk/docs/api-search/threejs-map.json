@@ -1473,24 +1473,23 @@
     },
     {
       "category": "Unavailable: post and target",
-      "name": "WebGLRenderTarget (second camera) / Reflector / multiple viewports",
-      "engine": "無し",
-      "difference": "別 camera を offscreen target に描く一般経路、平面鏡、複数 viewport は無し。同じ Forward 出力の後処理 target は既存の ShaderPass 対応行。固定位置の環境反射には bake 済み probe が使える。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G7",
+      "name": "WebGLRenderTarget / setRenderTarget / layers",
+      "engine": "RenderView2D / RenderViews / RenderSceneFrame.WithViews / ForwardRenderer.InspectRenderViews",
+      "difference": "Windows HDR Forward の同一フレームで、宣言順に別カメラの線形色・深度を生成する。標準の色マップ、GLSL と後処理から接続できる。影は主カメラのマップを共有する。",
+      "example": "using Engine.Rendering;\nvar monitor = new RenderView2D(\"monitor\", ForwardCamera.Game, RenderViewExtent.Fixed(512, 288), ExcludeReaders: true);\nvar views = new RenderViews([monitor], [new(\"screen\", null, monitor.Id)]);",
+      "refs": [
+        "T:Engine.Rendering.RenderView2D",
+        "T:Engine.Rendering.RenderViews",
+        "M:Engine.Rendering.RenderSceneFrame.WithViews(Engine.Rendering.RenderViews)",
+        "M:Engine.Rendering.Vulkan.ForwardRenderer.InspectRenderViews"
+      ],
       "searchTerms": [
         "second camera",
         "render to texture",
-        "setViewport",
-        "setScissor",
-        "ReflectorForSSRPass",
         "minimap",
-        "multi camera",
-        "PMREMGenerator.fromScene"
+        "multi camera"
       ],
-      "examplePath": "examples/threejs-discoverability/README.md#cube-probe"
+      "examplePath": "examples/render-views/README.md"
     },
     {
       "category": "Unavailable: post and target",

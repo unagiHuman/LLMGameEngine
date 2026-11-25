@@ -520,6 +520,9 @@ public sealed class RenderSceneFrame
     /// <summary>Replace additional Forward lights on this owned scene snapshot.</summary>
     public RenderSceneFrame WithLighting(ForwardSceneLighting? lighting)
         => Revalidated(input with { Scene = input.Scene with { Lighting = lighting is { Count: > 0 } ? lighting : null } });
+    /// <summary>Attach immutable additional render views to this owned scene snapshot.</summary>
+    public RenderSceneFrame WithViews(RenderViews? views)
+        => ReferenceEquals(views, input.Scene.Views) ? this : Revalidated(input with { Scene = input.Scene with { Views = views } });
     /// <summary>CPU-mesh picking of this owned frame. GPU deformation, shader coverage and UI are separate domains.</summary>
     public RenderScenePicker CreatePicker() => new(input.Scene, AuthoringRevision);
     /// <summary>Replace this owned snapshot's raster view, preserving assets and authoring identity.
