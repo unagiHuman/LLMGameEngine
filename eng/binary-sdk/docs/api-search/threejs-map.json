@@ -157,7 +157,7 @@
       "category": "Light and shadow",
       "name": "PointLight",
       "engine": "RenderLight.Point",
-      "difference": "Windows Forward、線形 RGB、強さはカンデラ相当。ForwardLightFalloff で距離0（上限なし）や decay を選べる。",
+      "difference": "Windows Forward、線形 RGB、強さはカンデラ相当。ForwardLightFalloff で距離0（上限なし）や decay を選べる。ForwardLightShadow を指定すると6面で距離を比較する。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar light = RenderLight.Point(\"lamp\", new Vector3(0, 2, 0), Vector3.One, 4f, 10f);\n_ = new ForwardSceneLighting(new RenderLighting([light]));",
       "refs": [
         "T:Engine.Rendering.RenderLight",
@@ -170,7 +170,7 @@
       "category": "Light and shadow",
       "name": "SpotLight",
       "engine": "RenderLight.Spot",
-      "difference": "Windows Forward。光が進む方向と半角（ラジアン）、強さはカンデラ相当。ForwardLightFalloff で decay と penumbra を指定できる。",
+      "difference": "Windows Forward。光が進む方向と半角（ラジアン）、強さはカンデラ相当。ForwardLightFalloff で decay と penumbra を指定できる。ForwardLightShadow は透視の2Dマップ。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar light = RenderLight.Spot(\"spot\", new Vector3(0, 2, 0), -Vector3.UnitY, Vector3.One, 4f, 10f, 0.2f, 0.5f);\n_ = new ForwardSceneLighting(new RenderLighting([light]));",
       "refs": [
         "T:Engine.Rendering.RenderLight",
@@ -181,9 +181,9 @@
     },
     {
       "category": "Light and shadow",
-      "name": "castShadow / receiveShadow",
+      "name": "castShadow",
       "engine": "RenderSceneBuilder.SetCastShadow",
-      "difference": "instance の cast を指定。receiveShadow 切替なし。",
+      "difference": "instance の影の投射を指定。点光源・spot のマップは光ごとに ForwardLightShadow を指定。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar s = new RenderSceneBuilder();\nvar box = s.CreateGeometry(ForwardGeometry.Cube());\nvar i = s.CreateInstance(\"box\", box, s.CreateOpaqueMaterial(\"mat\", Vector4.One), Matrix4x4.Identity, 1);\ns.SetCastShadow(i, false);",
       "refs": [
         "T:Engine.Rendering.RenderSceneBuilder",
@@ -191,18 +191,31 @@
         "T:Engine.Rendering.ForwardGeometry",
         "M:Engine.Rendering.ForwardGeometry.Cube(System.String)"
       ],
-      "noEquivalent": true
+      "noEquivalent": false
+    },
+    {
+      "category": "Light and shadow",
+      "name": "receiveShadow",
+      "engine": "ForwardInstance.ReceiveShadow",
+      "difference": "Windows Forward で省略時は true。false はカメラの平行光、点光源、spot の影の受光を停止する。骨組みでは SceneDraw.Mesh や Plane の receiveShadow を指定する。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\n_ = new ForwardInstance(1, 0, 0, Matrix4x4.Identity, true, \"panel\") { ReceiveShadow = false };",
+      "refs": [
+        "P:Engine.Rendering.ForwardInstance.ReceiveShadow"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/forward-scene-lights/README.md"
     },
     {
       "category": "Light and shadow",
       "name": "shadow.mapSize",
-      "engine": "RenderDirectionalShadow.Size",
-      "difference": "方向光 shadow は正方形 size。光と projection の方向を一致させる。",
+      "engine": "RenderDirectionalShadow.Size / ForwardLightShadow.MapSize",
+      "difference": "正方形。点光源・spot 合計4灯まで。光ごとに2のべき乗のサイズ、bias、normalBias、PCF の radius、near、far を指定。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar camera = ForwardCamera.Create(new(6,5,9), new(), new(5,9,4), new());\nvar light = RenderLight.Directional(\"sun\", camera.DirectionToLight, Vector3.One, 1f, true);\nvar shadow = new RenderDirectionalShadow(\"shadow\", \"scene\", light, camera.LightViewProjection, 1024);",
       "refs": [
         "P:Engine.Rendering.ForwardCamera.LightViewProjection",
         "M:Engine.Rendering.RenderDirectionalShadow.#ctor(System.String,System.String,Engine.Rendering.RenderLight,System.Numerics.Matrix4x4,System.Int32,System.Single,System.Int32,Engine.Rendering.RenderShadowFilter)",
-        "P:Engine.Rendering.RenderDirectionalShadow.Size"
+        "P:Engine.Rendering.RenderDirectionalShadow.Size",
+        "P:Engine.Rendering.ForwardLightShadow.MapSize"
       ],
       "noEquivalent": false
     },

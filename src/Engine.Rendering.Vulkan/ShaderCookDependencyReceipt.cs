@@ -108,7 +108,7 @@ public sealed partial class ShaderDevelopmentCooker
         });
     }
 
-    private ShaderCookDependencyReceipt ResolveMaterialDependency(ShaderProgram fragment, ShaderProgram vertex, bool screenData, bool facing, bool sceneLights)
+    private ShaderCookDependencyReceipt ResolveMaterialDependency(ShaderProgram fragment, ShaderProgram vertex, bool screenData, bool facing, bool sceneLights, bool localShadows)
     {
         MaterialShaderAuthoring.Validate(fragment, vertex);
         // Read and verify both real files on EVERY request. A missing or modified wrapper must
@@ -117,7 +117,7 @@ public sealed partial class ShaderDevelopmentCooker
         string abi = MaterialShaderAuthoring.AbiFor(fragment,vertex);
         string request = DependencyRequest("material", fragment, abi, "texture-sampling-v2\nscreen=" + screenData + "\n"
             + ForwardReloadPayload.OriginalSourceSha256 + "\n" + MaterialShaderPackage.FixedHdrSha256+(RenderGrassPopulation.IsMaterial(fragment)?"\n"+PostShaderPackage.Hash(Encoding.UTF8.GetBytes(RenderGrassPopulationShader.Source)):"")
-            + (facing ? "\nfacing-normals-v1" : "") + (sceneLights ? "\nscene-lights-v1" : ""), vertex);
+            + (facing ? "\nfacing-normals-v1" : "") + (sceneLights ? "\nscene-lights-v1" : "") + (localShadows ? "\nlocal-shadows-v1" : ""), vertex);
         return ResolveDependency(request, ValidDependencySources(fragment) && ValidDependencySources(vertex), () =>
         {
             string raw=MaterialShaderAuthoring.Wrap(fragment, vertex, fixedSource, hdrSource);
@@ -127,8 +127,11 @@ public sealed partial class ShaderDevelopmentCooker
             string lightingHash = sceneLights
                 ? "\n" + PostShaderPackage.Hash(Encoding.UTF8.GetBytes(MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, false)
                     + MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, true))) : "";
+            string shadowHash = localShadows
+                ? "\n" + PostShaderPackage.Hash(Encoding.UTF8.GetBytes(MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, false, true)
+                    + MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, true, true))) : "";
             return new(request, "material", Key(fragment.IrSha256, hash, abi,
-                vertex.IrSha256 + (screenData ? "\nscreen-data-v1" : "") + facingHash + lightingHash,
+                vertex.IrSha256 + (screenData ? "\nscreen-data-v1" : "") + facingHash + lightingHash + shadowHash,
                 fragment.UsesGlslNoiseLibrary || vertex.UsesGlslNoiseLibrary), hash, abi);
         });
     }

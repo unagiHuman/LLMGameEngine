@@ -312,25 +312,41 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     {
         if(_deviceLimits is not null&&((usage&BufferUsageFlags.StorageBufferBit)!=0&&bytes>_deviceLimits.MaxStorageBufferRange||(usage&BufferUsageFlags.UniformBufferBit)!=0&&bytes>_deviceLimits.MaxUniformBufferRange))throw new RenderContractException("DEVICE_BUFFER_RANGE");
         var buffer=new NativeBuffer{Bytes=bytes};_buffers.Add(buffer);
-        var create=new BufferCreateInfo{SType=StructureType.BufferCreateInfo,Size=bytes,Usage=usage|BufferUsageFlags.TransferDstBit,SharingMode=SharingMode.Exclusive};Check(_vk.CreateBuffer(_device,in create,null,out buffer.Handle),"CreateBuffer");Created();
-        _vk.GetBufferMemoryRequirements(_device,buffer.Handle,out var requirements);
-        // Upload/readback require CPU mapping. GPU intermediates require device-local memory;
-        // host visibility is not a portable requirement for GPU computation.
-        var required=role==BufferMemoryRole.GpuStorage?MemoryPropertyFlags.DeviceLocalBit:MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
-        if(role==BufferMemoryRole.GpuStorage&&_gpuProfileLegacyBuffers)required=MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
-        else if(role==BufferMemoryRole.GpuStorage&&_gpuPresentation&&_gpuProfileLocalBuffers)required|=MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
-        var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=MemoryType(requirements.MemoryTypeBits,required)};
-        Check(AllocateBudgetMemory(_device,in allocate,null,out buffer.Memory),"AllocateBufferMemory");Created();buffer.MemoryTypeIndex=allocate.MemoryTypeIndex;buffer.Allocation=requirements.Size;AddAllocation(requirements.Size);Check(_vk.BindBufferMemory(_device,buffer.Handle,buffer.Memory,0),"BindBuffer");return buffer;
+        var create=new BufferCreateInfo{SType=StructureType.BufferCreateInfo,Size=bytes,Usage=usage|BufferUsageFlags.TransferDstBit,SharingMode=SharingMode.Exclusive};
+        try
+        {
+            Check(_vk.CreateBuffer(_device,in create,null,out buffer.Handle),"CreateBuffer");Created();_vk.GetBufferMemoryRequirements(_device,buffer.Handle,out var requirements);
+            // Upload/readback require CPU mapping. GPU intermediates require device-local memory;
+            // host visibility is not a portable requirement for GPU computation.
+            var required=role==BufferMemoryRole.GpuStorage?MemoryPropertyFlags.DeviceLocalBit:MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
+            if(role==BufferMemoryRole.GpuStorage&&_gpuProfileLegacyBuffers)required=MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
+            else if(role==BufferMemoryRole.GpuStorage&&_gpuPresentation&&_gpuProfileLocalBuffers)required|=MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
+            var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=MemoryType(requirements.MemoryTypeBits,required)};
+            Check(AllocateBudgetMemory(_device,in allocate,null,out buffer.Memory),"AllocateBufferMemory");Created();buffer.MemoryTypeIndex=allocate.MemoryTypeIndex;buffer.Allocation=requirements.Size;AddAllocation(requirements.Size);Check(_vk.BindBufferMemory(_device,buffer.Handle,buffer.Memory,0),"BindBuffer");return buffer;
+        }
+        catch
+        {
+            if (!_poisoned) Free(buffer);
+            throw;
+        }
     }
-    private NativeImage Image(uint width,uint height,Format format,ImageUsageFlags usage,ImageAspectFlags aspect,uint mipLevels=1,bool cube=false,bool mutableSrgb=false)
+    private NativeImage Image(uint width,uint height,Format format,ImageUsageFlags usage,ImageAspectFlags aspect,uint mipLevels=1,bool cube=false,bool mutableSrgb=false,uint arrayLayers=1,bool arrayView=false)
     {
         if(_deviceLimits is not null&&(width>(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)||height>(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)))throw new RenderContractException("DEVICE_IMAGE_DIMENSION",$"必要寸法={width}x{height}、device上限={(cube?_deviceLimits.MaxImageDimensionCube:_deviceLimits.MaxImageDimension2D)}、cube={cube}");
-        var image=new NativeImage{Width=width,Height=height,Format=format,Aspect=aspect,MipLevels=mipLevels,Layers=cube?6u:1u};_images.Add(image);
+        var image=new NativeImage{Width=width,Height=height,Format=format,Aspect=aspect,MipLevels=mipLevels,Layers=cube?6u:arrayLayers};_images.Add(image);
         var create=new ImageCreateInfo{SType=StructureType.ImageCreateInfo,Flags=(cube?ImageCreateFlags.CreateCubeCompatibleBit:0)|(mutableSrgb?ImageCreateFlags.CreateMutableFormatBit:0),ImageType=ImageType.Type2D,Format=format,Extent=new(width,height,1),MipLevels=mipLevels,ArrayLayers=image.Layers,Samples=SampleCountFlags.Count1Bit,Tiling=ImageTiling.Optimal,Usage=usage,SharingMode=SharingMode.Exclusive,InitialLayout=ImageLayout.Undefined};
-        Check(_vk.CreateImage(_device,in create,null,out image.Handle),"CreateImage");Created();_vk.GetImageMemoryRequirements(_device,image.Handle,out var requirements);
-        var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=MemoryType(requirements.MemoryTypeBits,MemoryPropertyFlags.DeviceLocalBit)};
-        Check(AllocateBudgetMemory(_device,in allocate,null,out image.Memory),"AllocateImageMemory");Created();image.Allocation=requirements.Size;AddAllocation(requirements.Size);Check(_vk.BindImageMemory(_device,image.Handle,image.Memory,0),"BindImage");
-        var view=new ImageViewCreateInfo{SType=StructureType.ImageViewCreateInfo,Image=image.Handle,ViewType=cube?ImageViewType.TypeCube:ImageViewType.Type2D,Format=format,SubresourceRange=new(aspect,0,mipLevels,0,image.Layers)};Check(_vk.CreateImageView(_device,in view,null,out image.View),"CreateView");Created();return image;
+        try
+        {
+            Check(_vk.CreateImage(_device,in create,null,out image.Handle),"CreateImage");Created();_vk.GetImageMemoryRequirements(_device,image.Handle,out var requirements);
+            var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=MemoryType(requirements.MemoryTypeBits,MemoryPropertyFlags.DeviceLocalBit)};
+            Check(AllocateBudgetMemory(_device,in allocate,null,out image.Memory),"AllocateImageMemory");Created();image.Allocation=requirements.Size;AddAllocation(requirements.Size);Check(_vk.BindImageMemory(_device,image.Handle,image.Memory,0),"BindImage");
+            var view=new ImageViewCreateInfo{SType=StructureType.ImageViewCreateInfo,Image=image.Handle,ViewType=cube?ImageViewType.TypeCube:arrayView||arrayLayers>1?ImageViewType.Type2DArray:ImageViewType.Type2D,Format=format,SubresourceRange=new(aspect,0,mipLevels,0,image.Layers)};Check(_vk.CreateImageView(_device,in view,null,out image.View),"CreateView");Created();return image;
+        }
+        catch
+        {
+            if (!_poisoned) Free(image);
+            throw;
+        }
     }
     private void AddAllocation(ulong bytes){_allocation=checked(_allocation+(long)bytes);_peakAllocation=Math.Max(_allocation,_peakAllocation);}
     private void Free(NativeBuffer buffer)
@@ -389,6 +405,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(_forwardFramebuffer.Handle!=0){_vk.DestroyFramebuffer(_device,_forwardFramebuffer,null);Destroyed();}
             foreach(var pipeline in new[]{_forwardPipeline,_shadowPipeline,_uiPipeline})FreePipeline(pipeline);
             foreach(var pipeline in _reloadPipelineQuarantine)FreePipeline(pipeline);
+            DestroyForwardLocalShadows();
             DestroyForwardSceneLighting();
             foreach(var layout in new[]{_pipelineLayout,_uiLayout})if(layout.Handle!=0){_vk.DestroyPipelineLayout(_device,layout,null);Destroyed();}
             foreach(var pass in new[]{_forwardPass,_shadowPass})if(pass.Handle!=0){_vk.DestroyRenderPass(_device,pass,null);Destroyed();}

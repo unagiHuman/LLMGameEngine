@@ -76,6 +76,10 @@ public sealed unsafe partial class ForwardRenderer
         target.Depth.Image=Image(size,size,_depthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.SampledBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.DepthBit);
         ImageView view=target.Depth.Image.View;var framebuffer=new FramebufferCreateInfo{SType=StructureType.FramebufferCreateInfo,RenderPass=_shadowPass,AttachmentCount=1,PAttachments=&view,Width=size,Height=size,Layers=1};
         Check(_vk.CreateFramebuffer(_device,in framebuffer,null,out target.Depth.Framebuffer),"CreateDirectionalShadowFramebuffer");Created();
+        CreateShadowFrameBindings(target, view);
+    }
+    private void CreateShadowFrameBindings(DirectionalShadowMapTarget target, ImageView view)
+    {
         target.Uniform=Buffer(208,BufferUsageFlags.UniformBufferBit);
         DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[3]{new(DescriptorType.UniformBuffer,1),new(DescriptorType.SampledImage,1),new(DescriptorType.Sampler,1)};
         var pool=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=1,PoolSizeCount=3,PPoolSizes=sizes};Check(CreateBudgetDescriptorPool(_device,in pool,null,out target.Pool),"CreateDirectionalShadowPool");Created();

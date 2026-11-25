@@ -8,7 +8,7 @@ public sealed unsafe partial class ForwardRenderer
     private const int MaximumRasterVariants = 256;
 
     private readonly record struct RasterPipelineState(ForwardSide Side, bool Mirrored, bool? Test = null,
-        bool? Write = null, ForwardDepthCompare Compare = ForwardDepthCompare.Less, ForwardPolygonOffset? Offset = null, bool SceneLights = false);
+        bool? Write = null, ForwardDepthCompare Compare = ForwardDepthCompare.Less, ForwardPolygonOffset? Offset = null, bool SceneLights = false, bool LocalShadows = false);
 
     private sealed record RasterPipelineRecipe(SpirvAsset Vertex, SpirvAsset? Fragment, RenderPass Pass, PipelineLayout Layout,
         bool Shadow, uint SurfaceAttachments, ForwardMaterialBlend Blend, bool TransparentTemporal, bool DeformationMotion,
@@ -55,7 +55,7 @@ public sealed unsafe partial class ForwardRenderer
     };
 
     private Pipeline RasterPipeline(Pipeline basePipeline, ForwardRasterState material, bool shadow = false,
-        bool mirrored = false, ForwardSide? sideOverride = null)
+        bool mirrored = false, ForwardSide? sideOverride = null, bool receiveShadow = true)
     {
         bool requestedLights = !shadow && _activeForwardLights is not null;
         if (material == default && !mirrored && !requestedLights) return basePipeline;
@@ -63,7 +63,8 @@ public sealed unsafe partial class ForwardRenderer
             && (lightRecipe.FacingFragment is not null || lightRecipe.SceneLightShader is { HasSceneLights: true });
         var side = shadow ? material.EffectiveShadowSide : sideOverride ?? material.Side;
         var state = shadow ? new RasterPipelineState(side, mirrored && side != ForwardSide.Legacy)
-            : new RasterPipelineState(side, mirrored, material.DepthTest, material.DepthWrite, material.DepthCompare, material.PolygonOffset, sceneLights);
+            : new RasterPipelineState(side, mirrored, material.DepthTest, material.DepthWrite, material.DepthCompare, material.PolygonOffset, sceneLights,
+                sceneLights && receiveShadow && _activeLocalShadows is not null);
         if (state == default) return basePipeline;
         var key = (basePipeline.Handle, state);
         if (_rasterVariants.TryGetValue(key, out var pipeline)) return pipeline;
@@ -77,14 +78,15 @@ public sealed unsafe partial class ForwardRenderer
         if (state.SceneLights)
         {
             bool facing = state.Side is ForwardSide.Back or ForwardSide.Double;
-            if (recipe.SceneLightShader is { HasSceneLights: true } package) fragment = package.SceneLightAsset(facing);
+            if (recipe.SceneLightShader is { HasSceneLights: true } package) fragment = package.SceneLightAsset(facing, state.LocalShadows);
             else
             {
                 string name = recipe.FacingFragment!;
                 if (!facing) name = name.Replace("-facing", "", StringComparison.Ordinal);
-                fragment = ReadSceneEnvironmentShader(name.Replace(".frag.spv", "-lights.frag.spv", StringComparison.Ordinal), 4);
+                string suffix = state.LocalShadows ? "-local-shadows.frag.spv" : "-lights.frag.spv";
+                fragment = ReadSceneEnvironmentShader(name.Replace(".frag.spv", suffix, StringComparison.Ordinal), 4);
             }
-            layout = ForwardLightPipelineLayout(layout);
+            layout = ForwardLightPipelineLayout(layout, state.LocalShadows);
         }
         else if (!shadow && state.Side is ForwardSide.Back or ForwardSide.Double)
             fragment = recipe.FacingAsset ?? (recipe.FacingFragment is { } name ? ReadSceneEnvironmentShader(name, 4) : fragment);
@@ -141,11 +143,11 @@ public sealed unsafe partial class ForwardRenderer
                 var color = SceneRasterBase(scene, material, target, tangents);
                 if (HasTwoFaceDraws(material))
                 {
-                    _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, sideOverride: ForwardSide.Back);
-                    _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, sideOverride: ForwardSide.Front);
+                    _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, sideOverride: ForwardSide.Back, receiveShadow: instance.ReceiveShadow);
+                    _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, sideOverride: ForwardSide.Front, receiveShadow: instance.ReceiveShadow);
                 }
-                else _ = RasterPipeline(color, material.RasterState, mirrored: mirrored);
-                if (input.ShadowEnabled && instance.CastShadow)
+                else _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, receiveShadow: instance.ReceiveShadow);
+                if ((input.ShadowEnabled || _activeLocalShadows is not null) && instance.CastShadow)
                     _ = RasterPipeline(ShadowRasterBase(material, target), material.RasterState, shadow: true, mirrored: mirrored);
             }
         }

@@ -15,3 +15,9 @@ CoreCLR の実 GPU で、Three.js r187 との 1080p の全景・近景・カメ�
 追加の `RenderLighting` から平行光・点光源・spot と半球光を Windows Forward に接続した。骨組みの `Describe`、Scene schema 15、照明付き GLSL に対応する。照明を追加した場合は専用データと製品を使い、固定シェーダー37本の全バイト一致を確認した。WebGPU は追加の場面光を診断する。
 
 実 GPU の1080p 比較は両作例4視点。点光源16個と spot 4個の代表場面は RTX 4070 Laptop GPU の P0 で Forward 中央値0.5181 ms。配布版・統合・公開確認は共通ルートの `artifacts/threejs-render-state/report.md` を参照。
+
+## 区切り3 点光源と spot の影
+
+`ForwardLightShadow` を Windows Forward の点光源・spot に適用した。点光源は6面、spot は透視マップを使い、カメラの平行光に加えて合計4灯まで同時に影を描ける。`ReceiveShadow` はインスタンスの影の受光を指定する。Scene の schema 16 は新しい設定を保存する場面で使う。
+
+実 GPU で r187 と3場面各4視点を比較した。DeviceBudget 超過の拒否で直前の RGBA を保持し、全 GPU 資源を回収した。回帰・配布版・統合・公開の結果は共通ルートの `artifacts/threejs-render-state/report.md` を参照。

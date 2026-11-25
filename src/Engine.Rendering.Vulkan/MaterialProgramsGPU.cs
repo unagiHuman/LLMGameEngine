@@ -135,6 +135,10 @@ public sealed unsafe partial class ForwardRenderer
             if (scene.Lighting is { Count: > 0 } && authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) && !packageForMaterial!.HasSceneLights)
                 throw new RenderContractException("MATERIAL_FORWARD_SCENE_LIGHT_PRODUCT_REQUIRED",
                     $"Cook lit GLSL material '{material.Id}' with Forward scene lighting enabled.");
+            if (scene.Lighting?.LocalShadows.Count > 0 && authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) &&
+                !packageForMaterial!.HasLocalShadows)
+                throw new RenderContractException("MATERIAL_FORWARD_LOCAL_SHADOW_PRODUCT_REQUIRED",
+                    $"Cook lit GLSL material '{material.Id}' with Forward local shadows enabled.");
             if (material.RasterState.UsesFacingNormals && authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) &&
                 packageForMaterial!.Manifest.FacingSourceSha256 is null)
                 throw new RenderContractException("MATERIAL_RASTER_FACING_PRODUCT_REQUIRED",
@@ -466,11 +470,11 @@ public sealed unsafe partial class ForwardRenderer
         target.Binding=binding;target.ValueHash=binding.ContentSha256;_preparedPreview=null;
     }
     private void BindMaterialProgram(MaterialTarget target,DescriptorSet frame,bool shadow,float environmentIntensity=1,
-        ForwardRasterState raster=default,bool mirrored=false,ForwardSide? side=null)
+        ForwardRasterState raster=default,bool mirrored=false,ForwardSide? side=null,bool receiveShadow=true)
     {
         var program=target.Program;var layout=program?.Layout??_pipelineLayout;
         if (program is not null && UsesForwardVertexAttributes(program.Package)) frame = AttributeFrame(frame);
-        var pipeline=RasterPipeline(shadow?program?.Shadow??_shadowPipeline:MaterialForwardPipeline(target), raster, shadow, mirrored, side);
+        var pipeline=RasterPipeline(shadow?program?.Shadow??_shadowPipeline:MaterialForwardPipeline(target), raster, shadow, mirrored, side, receiveShadow);
         _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,pipeline);
         DescriptorSet* sets=stackalloc DescriptorSet[3]{frame,target.Set,target.ProgramSet};
         bool maskedShadow = shadow && (program?.Package.Manifest.MaskedShadowVersion == 1 ||
@@ -488,7 +492,7 @@ public sealed unsafe partial class ForwardRenderer
             fixed(float* parameters=_sceneReadParameters)
                 _vk.CmdPushConstants(_command,layout,ShaderStageFlags.FragmentBit,0,MaterialSceneSampling.FrameBytes,parameters);
         }
-        if (!shadow) BindForwardSceneLights(layout);
+        if (!shadow) BindForwardSceneLights(layout, receiveShadow);
     }
     private Pipeline MaterialForwardPipeline(MaterialTarget target)=>target.Blend switch{ForwardMaterialBlend.Additive or ForwardMaterialBlend.AlphaBlend or ForwardMaterialBlend.AlphaAdditive=>target.AdditivePipeline,ForwardMaterialBlend.Premultiplied=>target.PremultipliedPipeline,_=>target.Program?.Forward??_forwardPipeline};
     private void FreeMaterialProgramInputs(MaterialTarget target)

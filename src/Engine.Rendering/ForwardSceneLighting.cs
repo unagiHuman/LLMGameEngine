@@ -54,11 +54,16 @@ public sealed class ForwardSceneLighting
     public RenderLighting DirectLights { get; }
     public RenderHemisphereLight? Hemisphere { get; }
     public IReadOnlyDictionary<string, ForwardLightFalloff> Falloff { get; }
+    public const int MaximumLocalShadows = 4;
+    public IReadOnlyDictionary<string, ForwardLightShadow> LocalShadows { get; }
     public int Count => DirectLights.Count + (Hemisphere is null ? 0 : 1);
     internal ReadOnlySpan<byte> BufferData => MemoryMarshal.AsBytes(parameters.AsSpan());
 
     public ForwardSceneLighting(RenderLighting directLights, RenderHemisphereLight? hemisphere = null,
-        IReadOnlyDictionary<string, ForwardLightFalloff>? falloff = null)
+        IReadOnlyDictionary<string, ForwardLightFalloff>? falloff = null) : this(directLights, hemisphere, falloff, null) { }
+
+    public ForwardSceneLighting(RenderLighting directLights, RenderHemisphereLight? hemisphere,
+        IReadOnlyDictionary<string, ForwardLightFalloff>? falloff, IReadOnlyDictionary<string, ForwardLightShadow>? localShadows)
     {
         ArgumentNullException.ThrowIfNull(directLights);
         DirectLights = directLights;
@@ -81,9 +86,26 @@ public sealed class ForwardSceneLighting
             }
         }
         Falloff = new ReadOnlyDictionary<string, ForwardLightFalloff>(values);
+        if (localShadows?.Count > MaximumLocalShadows)
+            throw new RenderContractException("FORWARD_LOCAL_SHADOW_CAPACITY", $"At most {MaximumLocalShadows} point and spot shadow lights may be used together.");
+        var shadows = new Dictionary<string, ForwardLightShadow>(StringComparer.Ordinal);
+        if (localShadows is not null)
+        {
+            foreach (var light in orderedLights)
+                if (localShadows.TryGetValue(light.Id, out var value))
+                {
+                    if (value is null) throw new RenderContractException("FORWARD_LOCAL_SHADOW_PROJECTION", $"Light '{light.Id}' requires shadow settings.");
+                    value.Validate(light);
+                    shadows.Add(light.Id, value);
+                }
+            if (shadows.Count != localShadows.Count)
+                throw new RenderContractException("FORWARD_LOCAL_SHADOW_LIGHT_ID", "A local shadow refers to a missing Forward light.");
+        }
+        LocalShadows = new ReadOnlyDictionary<string, ForwardLightShadow>(shadows);
         parameters = new Vector4[1 + Count * 4];
         parameters[0].X = Count;
         int offset = 1;
+        int shadowIndex = 0;
         foreach (var light in orderedLights)
         {
             if (light.CastShadow)
@@ -102,7 +124,7 @@ public sealed class ForwardSceneLighting
             parameters[offset++] = new(light.Position, (float)light.Type);
             parameters[offset++] = new(light.Direction, distance);
             parameters[offset++] = new(light.LinearColor * light.Intensity, decay);
-            parameters[offset++] = new(MathF.Cos(light.OuterRadians), MathF.Cos(inner), 0, 0);
+            parameters[offset++] = new(MathF.Cos(light.OuterRadians), MathF.Cos(inner), shadows.ContainsKey(light.Id) ? ++shadowIndex : 0, 0);
         }
         if (hemisphere is not null)
         {
