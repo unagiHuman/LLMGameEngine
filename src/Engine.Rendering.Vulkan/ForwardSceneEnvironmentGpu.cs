@@ -192,7 +192,7 @@ public sealed unsafe partial class ForwardRenderer
             throw new RenderContractException("ENVIRONMENT_PREMULTIPLIED_BINDING_REQUIRED");
         var renderPass = UsesOpaqueDepthPhase && blend != ForwardMaterialBlend.Opaque ? _transparentPass : _forwardPass;
         var pipeline = Pipeline(_vertex, ReadSceneEnvironmentShader("scene-environment.frag.spv", 4), renderPass,
-            _sceneEnvironmentLayout, false, false, true, materialBlend: blend);
+            _sceneEnvironmentLayout, false, false, true, materialBlend: blend, facingFragment: "scene-environment-facing.frag.spv");
         _sceneEnvironmentPipelines.Add(blend, pipeline);
     }
 
@@ -252,15 +252,17 @@ public sealed unsafe partial class ForwardRenderer
         _vk.UpdateDescriptorSets(_device, writeCount, writes, 0, null);
     }
 
-    private bool BindSceneEnvironmentMaterial(ForwardScene scene, ForwardMaterial material, MaterialTarget target, DescriptorSet frame, bool tangents)
+    private bool BindSceneEnvironmentMaterial(ForwardScene scene, ForwardMaterial material, MaterialTarget target, DescriptorSet frame, bool tangents,
+        bool mirrored = false, ForwardSide? side = null)
     {
         if (target.Pbr is not null)
         {
-            BindPbrMaterial(material, target, frame, tangents);
+            BindPbrMaterial(material, target, frame, tangents, mirrored, side);
             return true;
         }
         if (scene.Environment is null || _sceneEnvironment is null || !HasStandardEnvironmentSurface(material)) return false;
-        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _sceneEnvironmentPipelines[material.Blend]);
+        var pipeline = RasterPipeline(_sceneEnvironmentPipelines[material.Blend], material.RasterState, mirrored: mirrored, sideOverride: side);
+        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, pipeline);
         DescriptorSet* sets = stackalloc DescriptorSet[3] { frame, target.Set, _sceneEnvironment.Set };
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _sceneEnvironmentLayout, 0, 3, sets, 0, null);
         float* draw = stackalloc float[4]
@@ -272,16 +274,16 @@ public sealed unsafe partial class ForwardRenderer
         return true;
     }
 
-    private bool BindSceneEnvironmentMaskShadow(ForwardMaterial material, DescriptorSet frame)
+    private bool BindSceneEnvironmentMaskShadow(ForwardMaterial material, DescriptorSet frame, bool mirrored)
     {
         if (material.AlphaCutoff is not { } cutoff) return false;
         var target = _materials[material.Id];
         if (target.Pbr is not null)
         {
-            BindPbrMaskShadow(target, frame, cutoff, StandardVertexColors(material));
+            BindPbrMaskShadow(target, frame, cutoff, StandardVertexColors(material), material.RasterState, mirrored);
             return true;
         }
-        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _sceneEnvironmentMaskShadowPipeline);
+        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, RasterPipeline(_sceneEnvironmentMaskShadowPipeline, material.RasterState, shadow: true, mirrored: mirrored));
         DescriptorSet* sets = stackalloc DescriptorSet[2] { frame, target.Set };
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _sceneEnvironmentLayout, 0, 2, sets, 0, null);
         _vk.CmdPushConstants(_command, _sceneEnvironmentLayout, ShaderStageFlags.FragmentBit, 12, 4, &cutoff);

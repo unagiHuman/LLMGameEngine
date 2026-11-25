@@ -98,6 +98,10 @@ public sealed unsafe partial class ForwardRenderer
         if(_defaultMaterialPackage is not null&&MaterialShaderAuthoring.IsStraightAlpha(_defaultMaterialPackage.Fragment)&&(_pipelineSettings is null||IsDeferred||UsesOpaqueDepthPhase||UsesForwardSurfaceData||_materialProgramLibrary is not null))throw new RenderContractException("MATERIAL_STRAIGHT_ALPHA_HDR_FORWARD_REQUIRED");
         foreach(var material in scene.Materials)
         {
+            if (material.RasterState != default && (IsDeferred ||
+                UsesOpaqueDepthPhase && material.Blend != ForwardMaterialBlend.Opaque && material.RasterState.DepthWrite == true))
+                throw new RenderContractException("MATERIAL_RASTER_PASS_UNSUPPORTED",
+                    $"Material '{material.Id}' uses raster state incompatible with Deferred or writes into the read-only transparent depth attachment.");
             ValidatePbrMaterial(material);
             if (material.AlphaCutoff is not null && material.PbrMaps is null && !StandardVertexColors(material) && (scene.Environment is null || !HasStandardEnvironmentSurface(material)))
                 throw new RenderContractException("ENVIRONMENT_ALPHA_CUTOFF_REQUIRES_STANDARD_SURFACE");
@@ -124,9 +128,14 @@ public sealed unsafe partial class ForwardRenderer
                     throw new RenderContractException("MATERIAL_ALPHA_FORMAT_UNSUPPORTED");
             }
             var resolved=ResolveMaterialProgram(material,pendingShadow);
-            var authored=resolved is null?_defaultMaterialPackage?.Fragment:_materialProgramLibrary!.Package(resolved.ProgramId).Fragment;
+            var packageForMaterial=resolved is null?_defaultMaterialPackage:_materialProgramLibrary!.Package(resolved.ProgramId);
+            var authored=packageForMaterial?.Fragment;
             if (authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) && material.Blend != ForwardMaterialBlend.Opaque)
                 throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED", "Use an opaque or cutout material with CompileLitMaterial.");
+            if (material.RasterState.UsesFacingNormals && authored is not null && MaterialShaderAuthoring.IsGlslLit(authored) &&
+                packageForMaterial!.Manifest.FacingSourceSha256 is null)
+                throw new RenderContractException("MATERIAL_RASTER_FACING_PRODUCT_REQUIRED",
+                    $"Cook lit GLSL material '{material.Id}' with its Back or Double ForwardRasterState.");
             if(UsesSortedAlphaLayer&&RenderSceneTransparency.IsSorted(material.Blend)&&(!IsDeferred||authored is null||!MaterialShaderAuthoring.IsStraightAlpha(authored)))throw new RenderContractException("SORTED_ALPHA_SURFACE_REQUIRED");
             if(authored is not null&&MaterialShaderAuthoring.IsStraightAlpha(authored)&&UsesSortedAlphaLayer&&!RenderSceneTransparency.IsSorted(material.Blend))throw new RenderContractException("SORTED_ALPHA_PROGRAM_BLEND_REQUIRED");
             if(authored is not null&&MaterialShaderAuthoring.IsMasked(authored)&&material.Blend!=ForwardMaterialBlend.Opaque)throw new RenderContractException("MATERIAL_MASKED_OPAQUE_BLEND_REQUIRED");
@@ -303,9 +312,11 @@ public sealed unsafe partial class ForwardRenderer
             // raster pass. Its G-buffer program owns the actual Color pipeline;
             // these Material targets/layouts remain required by Shadow and bindings.
             var forwardVertex=pair.Value.Asset("vertex");
-            var forwardFragment=pair.Value.Asset(UsesForwardSurfaceData?"surface":_pipelineSettings is null?"fragment":"hdr");
+            string forwardProduct = UsesForwardSurfaceData ? "surface" : _pipelineSettings is null ? "fragment" : "hdr";
+            var forwardFragment=pair.Value.Asset(forwardProduct);
             if(IsDeferred)SkippedDeferredForwardPipeline("deferred-skip-named-forward-color-pipeline",forwardVertex,forwardFragment);
-            else target.Forward=Pipeline(forwardVertex,forwardFragment,_forwardPass,target.Layout,false,false,attributeOffsets:attributes);
+            else target.Forward=Pipeline(forwardVertex,forwardFragment,_forwardPass,target.Layout,false,false,attributeOffsets:attributes,
+                facingAsset: pair.Value.FacingAsset(forwardProduct));
             target.Shadow=Pipeline(pair.Value.Asset("shadow"),pair.Value.Manifest.MaskedShadowVersion==1?pair.Value.Asset("shadow-fragment"):null,_shadowPass,target.Layout,true,false,attributeOffsets:attributes);
         }
     }
@@ -326,7 +337,8 @@ public sealed unsafe partial class ForwardRenderer
             if(material.PbrMaps is null && (material.Blend==ForwardMaterialBlend.Additive||RenderSceneTransparency.IsSorted(material.Blend)))
             {
                 var program=target.Program;
-                target.AdditivePipeline=Pipeline(program?.Package.Asset("vertex")??_vertex,program?.Package.Asset(UsesForwardSurfaceData?"surface":"hdr")??_fragment,UsesSortedAlphaLayer?_premultipliedLayerPass:UsesOpaqueDepthPhase?_transparentPass:_forwardPass,program?.Layout??_pipelineLayout,false,false,true,materialBlend:material.Blend);
+                target.AdditivePipeline=Pipeline(program?.Package.Asset("vertex")??_vertex,program?.Package.Asset(UsesForwardSurfaceData?"surface":"hdr")??_fragment,UsesSortedAlphaLayer?_premultipliedLayerPass:UsesOpaqueDepthPhase?_transparentPass:_forwardPass,program?.Layout??_pipelineLayout,false,false,true,materialBlend:material.Blend,
+                    facingFragment: program is null ? StandardFacingShader(RenderSceneTransparency.IsSorted(material.Blend)) : null);
             }
             if(material.Blend==ForwardMaterialBlend.Premultiplied)
             {
@@ -450,11 +462,13 @@ public sealed unsafe partial class ForwardRenderer
         if(target.ProgramShadow is not null)Write(target.ProgramShadow,MaterialShaderAuthoring.ShadowData(target.Program!.Package.Fragment,target.Program.Package.Vertex,binding));
         target.Binding=binding;target.ValueHash=binding.ContentSha256;_preparedPreview=null;
     }
-    private void BindMaterialProgram(MaterialTarget target,DescriptorSet frame,bool shadow,float environmentIntensity=1)
+    private void BindMaterialProgram(MaterialTarget target,DescriptorSet frame,bool shadow,float environmentIntensity=1,
+        ForwardRasterState raster=default,bool mirrored=false,ForwardSide? side=null)
     {
         var program=target.Program;var layout=program?.Layout??_pipelineLayout;
         if (program is not null && UsesForwardVertexAttributes(program.Package)) frame = AttributeFrame(frame);
-        _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,shadow?program?.Shadow??_shadowPipeline:MaterialForwardPipeline(target));
+        var pipeline=RasterPipeline(shadow?program?.Shadow??_shadowPipeline:MaterialForwardPipeline(target), raster, shadow, mirrored, side);
+        _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,pipeline);
         DescriptorSet* sets=stackalloc DescriptorSet[3]{frame,target.Set,target.ProgramSet};
         bool maskedShadow = shadow && (program?.Package.Manifest.MaskedShadowVersion == 1 ||
             program is null && _defaultMaterialPackage is { } defaultMask && MaterialShaderAuthoring.IsGlslDiscard(defaultMask.Fragment));

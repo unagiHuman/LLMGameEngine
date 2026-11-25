@@ -1,0 +1,146 @@
+using Engine.Rendering;
+using Silk.NET.Vulkan;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed unsafe partial class ForwardRenderer
+{
+    private const int MaximumRasterVariants = 256;
+
+    private readonly record struct RasterPipelineState(ForwardSide Side, bool Mirrored, bool? Test = null,
+        bool? Write = null, ForwardDepthCompare Compare = ForwardDepthCompare.Less, ForwardPolygonOffset? Offset = null);
+
+    private sealed record RasterPipelineRecipe(SpirvAsset Vertex, SpirvAsset? Fragment, RenderPass Pass, PipelineLayout Layout,
+        bool Shadow, uint SurfaceAttachments, ForwardMaterialBlend Blend, bool TransparentTemporal, bool DeformationMotion,
+        bool TangentInput, bool AttributeOffsets, string? FacingFragment, SpirvAsset? FacingAsset);
+
+    private readonly Dictionary<ulong, RasterPipelineRecipe> _rasterRecipes = [];
+    private readonly Dictionary<(ulong BasePipeline, RasterPipelineState State), Pipeline> _rasterVariants = [];
+
+    private string? StandardFacingShader(bool transparent = false)
+    {
+        if (UsesForwardSurfaceData || _defaultMaterialPackage is not null &&
+            (_defaultMaterialPackage.Fragment.IrSha256, _defaultMaterialPackage.Vertex.IrSha256) != StandardLegacyPackage.Value)
+            return null;
+        if (_pipelineSettings is null) return "forward-facing.frag.spv";
+        return transparent ? "hdr-alpha-facing.frag.spv" : "hdr-facing.frag.spv";
+    }
+
+    private static bool MirrorFaces(ForwardInstance instance) => instance.World.GetDeterminant() < 0;
+
+    private static bool UsesMirroredFaces(ForwardMaterial material, ForwardInstance instance) =>
+        (material.RasterState.Side != ForwardSide.Legacy || material.RasterState.ShadowSide is not null) && MirrorFaces(instance);
+
+    private static bool HasTwoFaceDraws(ForwardMaterial material) => material.RasterState.Side == ForwardSide.Double &&
+        material.Blend != ForwardMaterialBlend.Opaque && !material.RasterState.ForceSinglePass;
+
+    private static CullModeFlags RasterCull(ForwardSide side) => side switch
+    {
+        ForwardSide.Front => CullModeFlags.BackBit,
+        ForwardSide.Back => CullModeFlags.FrontBit,
+        _ => CullModeFlags.None
+    };
+
+    private static CompareOp RasterCompare(ForwardDepthCompare compare) => compare switch
+    {
+        ForwardDepthCompare.Less => CompareOp.Less,
+        ForwardDepthCompare.Never => CompareOp.Never,
+        ForwardDepthCompare.Equal => CompareOp.Equal,
+        ForwardDepthCompare.LessOrEqual => CompareOp.LessOrEqual,
+        ForwardDepthCompare.Greater => CompareOp.Greater,
+        ForwardDepthCompare.NotEqual => CompareOp.NotEqual,
+        ForwardDepthCompare.GreaterOrEqual => CompareOp.GreaterOrEqual,
+        ForwardDepthCompare.Always => CompareOp.Always,
+        _ => throw new RenderContractException("MATERIAL_DEPTH_COMPARE")
+    };
+
+    private Pipeline RasterPipeline(Pipeline basePipeline, ForwardRasterState material, bool shadow = false,
+        bool mirrored = false, ForwardSide? sideOverride = null)
+    {
+        if (material == default && !mirrored) return basePipeline;
+        var side = shadow ? material.EffectiveShadowSide : sideOverride ?? material.Side;
+        var state = shadow ? new RasterPipelineState(side, mirrored && side != ForwardSide.Legacy)
+            : new RasterPipelineState(side, mirrored, material.DepthTest, material.DepthWrite, material.DepthCompare, material.PolygonOffset);
+        if (state == default) return basePipeline;
+        var key = (basePipeline.Handle, state);
+        if (_rasterVariants.TryGetValue(key, out var pipeline)) return pipeline;
+        if (!_rasterRecipes.TryGetValue(basePipeline.Handle, out var recipe))
+            throw new RenderContractException("MATERIAL_RASTER_PASS_UNSUPPORTED", "Explicit raster state requires a supported Forward triangle pass.");
+        if (_rasterVariants.Count >= MaximumRasterVariants)
+            throw new RenderContractException("MATERIAL_RASTER_PIPELINE_CAPACITY", $"Forward supports {MaximumRasterVariants} live raster variants per renderer.");
+
+        var fragment = recipe.Fragment;
+        if (!shadow && state.Side is ForwardSide.Back or ForwardSide.Double)
+            fragment = recipe.FacingAsset ?? (recipe.FacingFragment is { } name ? ReadSceneEnvironmentShader(name, 4) : fragment);
+        else if (!shadow && recipe.FacingFragment == "hdr-alpha-facing.frag.spv")
+            fragment = ReadSceneEnvironmentShader("hdr-alpha.frag.spv", 4);
+        pipeline = Pipeline(recipe.Vertex, fragment, recipe.Pass, recipe.Layout, recipe.Shadow, false, true,
+            recipe.SurfaceAttachments, recipe.Blend, recipe.TransparentTemporal, recipe.DeformationMotion,
+            tangentInput: recipe.TangentInput, attributeOffsets: recipe.AttributeOffsets, rasterState: state);
+        _rasterVariants.Add(key, pipeline);
+        return pipeline;
+    }
+
+    private void FreeRasterVariants(Pipeline basePipeline)
+    {
+        if (!_rasterRecipes.Remove(basePipeline.Handle) || _rasterVariants.Count == 0) return;
+        foreach (var key in _rasterVariants.Keys.Where(key => key.BasePipeline == basePipeline.Handle).ToArray())
+        {
+            FreePipeline(_rasterVariants[key]);
+            _rasterVariants.Remove(key);
+        }
+    }
+
+    private Pipeline SceneRasterBase(ForwardScene scene, ForwardMaterial material, MaterialTarget target, bool tangents)
+    {
+        if (target.Pbr is not null)
+            return _pbrPipelines[(material.Blend, tangents, StandardVertexColors(material))];
+        if (scene.Environment is not null && HasStandardEnvironmentSurface(material))
+            return _sceneEnvironmentPipelines[material.Blend];
+        return MaterialForwardPipeline(target);
+    }
+
+    private Pipeline ShadowRasterBase(ForwardMaterial material, MaterialTarget target)
+    {
+        if (material.AlphaCutoff is not null)
+            return target.Pbr is null ? _sceneEnvironmentMaskShadowPipeline : StandardVertexColors(material) ? _pbrColorMaskShadow : _pbrMaskShadow;
+        return target.Program?.Shadow ?? _shadowPipeline;
+    }
+
+    private void PrepareForwardRasterPipelines(ForwardFrameInput input)
+    {
+        var scene = input.Scene;
+        if (!scene.Materials.Any(m => m.RasterState != default)) return;
+        // Build candidates before recording commands. A rejected pipeline does not clear the previous frame.
+        var previous = _rasterVariants.Keys.ToHashSet();
+        try
+        {
+            foreach (var instance in scene.Instances)
+            {
+                var material = scene.Materials[instance.MaterialIndex];
+                if (material.RasterState == default) continue;
+                var target = _materials[material.Id];
+                bool mirrored = UsesMirroredFaces(material, instance);
+                bool tangents = !scene.Meshes[instance.MeshIndex].TangentData.IsEmpty;
+                var color = SceneRasterBase(scene, material, target, tangents);
+                if (HasTwoFaceDraws(material))
+                {
+                    _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, sideOverride: ForwardSide.Back);
+                    _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, sideOverride: ForwardSide.Front);
+                }
+                else _ = RasterPipeline(color, material.RasterState, mirrored: mirrored);
+                if (input.ShadowEnabled && instance.CastShadow)
+                    _ = RasterPipeline(ShadowRasterBase(material, target), material.RasterState, shadow: true, mirrored: mirrored);
+            }
+        }
+        catch
+        {
+            foreach (var key in _rasterVariants.Keys.Where(key => !previous.Contains(key)).ToArray())
+            {
+                FreePipeline(_rasterVariants[key]);
+                _rasterVariants.Remove(key);
+            }
+            throw;
+        }
+    }
+}

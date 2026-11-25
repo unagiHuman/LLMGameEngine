@@ -6,6 +6,9 @@ namespace Engine.Rendering;
 
 public static partial class MaterialShaderAuthoring
 {
+    internal const string FrontFacingInput = "materialFrontFacing";
+    internal static bool ReadsFrontFacing(ShaderProgram fragment) => fragment.Parameters.Any(p => p.Name == FrontFacingInput && p.Kind == "input");
+
     /// <summary>Opaque surface presets built through the same public multi-output API used by game-side authoring.</summary>
     public static ShaderProgram SurfaceFragment(string preset="surface-default")
     {
@@ -49,6 +52,7 @@ public static partial class MaterialShaderAuthoring
                 "uv"=>p.Kind=="input"&&p.Type==ShaderValueType.Float2&&p.Semantic==ShaderSemantic.None,
                 "metallic" or "roughness"=>p.Kind=="uniform"&&p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
                 "worldNormal"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldNormal,
+                FrontFacingInput=>p.Kind=="input"&&p.Type==ShaderValueType.Bool&&p.Semantic==ShaderSemantic.None,
                 "worldPosition"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldPosition,
                 "surfaceObserver"=>CastsMaskedShadow(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldPosition,
                 "worldTangent" or "worldBitangent"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldDirection,
@@ -134,7 +138,10 @@ public static partial class MaterialShaderAuthoring
         }
         """;
 
-    private static string WrapSurface(ShaderProgram fragment,ShaderProgram vertex,string fixedForwardSource,string? fixedHdrSource)
+    internal static string WrapFacingSurface(ShaderProgram fragment, ShaderProgram vertex, string fixedForwardSource, string fixedHdrSource)
+        => WrapSurface(fragment, vertex, fixedForwardSource, fixedHdrSource, orientFaces: true);
+
+    private static string WrapSurface(ShaderProgram fragment,ShaderProgram vertex,string fixedForwardSource,string? fixedHdrSource,bool orientFaces=false)
     {
         ValidateSurface(fragment,vertex);
         var fs=ShaderCompiler.GenerateMaterialFragment(fragment,vertex,AbiFor(fragment,vertex));var vs=ShaderCompiler.GenerateMaterialVertex(fragment,vertex,AbiFor(fragment,vertex));
@@ -155,6 +162,7 @@ public static partial class MaterialShaderAuthoring
             "sampled"=>"engineSampleMaterial(i.uv,i.material.z,i.material.w)","factor"=>"i.color","uv"=>"i.uv",
             "metallic"=>"i.material.x","roughness"=>"i.material.y","worldNormal"=>"geometricNormal","worldPosition"=>"i.world",
             "surfaceObserver"=>"frame.eyeExposure.xyz",
+            FrontFacingInput=>"_engineFrontFacing",
             MaterialAttributeInputs.FragmentColor => "i.engineVertexColor",
             "worldTangent"=>"_engineTangent","worldBitangent"=>"_engineBitangent",
             "opaqueDeviceDepth"=>"_engineOpaqueDepth.Load(int3(int2(i.position.xy),0))","fragmentDeviceDepth"=>"i.position.z",
@@ -178,9 +186,16 @@ public static partial class MaterialShaderAuthoring
         bool lit = IsGlslLit(fragment);
         string normal = lit ? "normalizedOr(_engineAuthoredSurface.normal,geometricNormal)"
             : "_engineAuthoredSurface.normal*rsqrt(dot(_engineAuthoredSurface.normal,_engineAuthoredSurface.normal))";
-        string authored=vertexInvalid+"_engineSurfaceInvalid=false;float3 geometricNormal=normalizedOr(i.normal,float3(0,0,1));"+(tangents?TangentBasis:"")+"_engineSurface _engineAuthoredSurface="+fragment.EntryPoint+"("+args+");\n if("+invalidSurface+"!_engineSurfaceValid(_engineAuthoredSurface)){"+invalid+"}\n float3 base=_engineAuthoredSurface.baseColor.rgb;float metallic=_engineAuthoredSurface.metallic,rough=max(_engineAuthoredSurface.roughness,.045);float3 n="+normal+",v=";
+        string face = orientFaces ? "float _engineFaceSign=_engineFrontFacing?1:-1;geometricNormal*=_engineFaceSign;" : "";
+        string basis = tangents ? TangentBasis + (orientFaces ? "_engineTangent*=_engineFaceSign;_engineBitangent*=_engineFaceSign;" : "") : "";
+        string authored=vertexInvalid+"_engineSurfaceInvalid=false;float3 geometricNormal=normalizedOr(i.normal,float3(0,0,1));"+face+basis+"_engineSurface _engineAuthoredSurface="+fragment.EntryPoint+"("+args+");\n if("+invalidSurface+"!_engineSurfaceValid(_engineAuthoredSurface)){"+invalid+"}\n float3 base=_engineAuthoredSurface.baseColor.rgb;float metallic=_engineAuthoredSurface.metallic,rough=max(_engineAuthoredSurface.roughness,.045);float3 n="+normal+",v=";
         string Body(string source,bool hdr)
         {
+            if (orientFaces || ReadsFrontFacing(fragment))
+            {
+                string entry = hdr ? "fragmentHdrMain" : "fragmentMain";
+                source = Once(source, entry + "(VertexOutput i)", entry + "(VertexOutput i,bool _engineFrontFacing:SV_IsFrontFace)");
+            }
             source=Once(source,prefix,authored);
             source=Once(source,"+base*frame.lightColorAmbient.w)*frame.eyeExposure.w;","+base*frame.lightColorAmbient.w+_engineAuthoredSurface.emission)*frame.eyeExposure.w;");
             if (hdr && lit)

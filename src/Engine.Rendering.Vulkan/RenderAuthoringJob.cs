@@ -199,6 +199,12 @@ public sealed partial class RenderAuthoringComposer
     /// <summary>Bind vertex field samplers to current CPU data textures or GLSL targets. Shared names use the same binding in both stages.</summary>
     public MaterialProgramBinding Material(string id, RenderShaderDefinition shader,ShaderProgram? vertex,
         IReadOnlyDictionary<string,float[]>? vertexUniforms,IReadOnlyDictionary<string,ColorSampleBinding>? vertexFields)
+        => Material(id, shader, default, vertex, vertexUniforms, vertexFields);
+
+    /// <summary>Register a material program with the raster state used by its Forward material.</summary>
+    public MaterialProgramBinding Material(string id, RenderShaderDefinition shader, ForwardRasterState rasterState,
+        ShaderProgram? vertex = null, IReadOnlyDictionary<string,float[]>? vertexUniforms = null,
+        IReadOnlyDictionary<string,ColorSampleBinding>? vertexFields = null)
     {
         Subject = "material-program:" + id;
         ArgumentNullException.ThrowIfNull(shader); CaptureShader(Subject, shader.Program, shader.Samples, shader.BudgetSource);
@@ -256,7 +262,7 @@ public sealed partial class RenderAuthoringComposer
             foreach(var (name,sample) in vertexFields)
                 if(!shader.Samples.ContainsKey(name))
                     Resources.MaterialField(id,name,sample.BufferProducer!,sample.Filter,sample.Address);
-        programs.Add(id, cooker.CookMaterial(shader.Program, vertex, cancellation: cancellation,screenData:true).Package);
+        programs.Add(id, cooker.CookMaterial(shader.Program, rasterState, vertex, cancellation, screenData:true).Package);
         foreach(var shadow in binding.Shadows.Values)materialShadows.TryAdd(shadow.Id,shadow);
         return binding;
     }

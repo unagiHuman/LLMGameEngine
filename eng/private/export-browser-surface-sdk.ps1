@@ -17,6 +17,8 @@ function Export-BrowserSurfaceSdkPayload {
         'geometry-validate.comp.spv','resource-pack.comp.spv','finite-validation.comp.spv',
         'hdr.frag.spv','hdr.frag.spv.reflection.json','neural.comp.spv','neural.comp.spv.reflection.json',
         'forward-fxaa.comp.spv','forward-fxaa.comp.spv.reflection.json')
+    $taskRequiredShaders += @('forward-facing.frag.spv','hdr-facing.frag.spv','hdr-alpha-facing.frag.spv',
+        'scene-environment-facing.frag.spv','standard-pbr-hdr-facing.frag.spv','standard-pbr-ldr-facing.frag.spv')
     foreach($taskRequiredShader in $taskRequiredShaders){
         $taskRequiredPath=Join-Path $taskSurfaceFixed ('a/'+$taskRequiredShader)
         if(-not(Test-Path -LiteralPath $taskRequiredPath -PathType Leaf)){throw ('SDK_FIXED_SHADER_MISSING: '+$taskRequiredPath)}

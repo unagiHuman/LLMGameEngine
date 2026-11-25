@@ -108,7 +108,7 @@ public sealed partial class ShaderDevelopmentCooker
         });
     }
 
-    private ShaderCookDependencyReceipt ResolveMaterialDependency(ShaderProgram fragment, ShaderProgram vertex, bool screenData)
+    private ShaderCookDependencyReceipt ResolveMaterialDependency(ShaderProgram fragment, ShaderProgram vertex, bool screenData, bool facing)
     {
         MaterialShaderAuthoring.Validate(fragment, vertex);
         // Read and verify both real files on EVERY request. A missing or modified wrapper must
@@ -116,14 +116,16 @@ public sealed partial class ShaderDevelopmentCooker
         var (fixedSource, hdrSource) = FixedMaterialSources(engineRoot);
         string abi = MaterialShaderAuthoring.AbiFor(fragment,vertex);
         string request = DependencyRequest("material", fragment, abi, "texture-sampling-v2\nscreen=" + screenData + "\n"
-            + ForwardReloadPayload.OriginalSourceSha256 + "\n" + MaterialShaderPackage.FixedHdrSha256+(RenderGrassPopulation.IsMaterial(fragment)?"\n"+PostShaderPackage.Hash(Encoding.UTF8.GetBytes(RenderGrassPopulationShader.Source)):""), vertex);
+            + ForwardReloadPayload.OriginalSourceSha256 + "\n" + MaterialShaderPackage.FixedHdrSha256+(RenderGrassPopulation.IsMaterial(fragment)?"\n"+PostShaderPackage.Hash(Encoding.UTF8.GetBytes(RenderGrassPopulationShader.Source)):"")
+            + (facing ? "\nfacing-normals-v1" : ""), vertex);
         return ResolveDependency(request, ValidDependencySources(fragment) && ValidDependencySources(vertex), () =>
         {
             string raw=MaterialShaderAuthoring.Wrap(fragment, vertex, fixedSource, hdrSource);
             string source = IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.CastsMaskedShadow(fragment)?MaterialShaderAuthoring.WrapMaskedShadow(raw,fragment):raw);
             string hash = PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source));
+            string facingHash = facing ? "\n" + PostShaderPackage.Hash(Encoding.UTF8.GetBytes(MaterialShaderPackage.FacingSource(fragment, vertex, fixedSource, hdrSource))) : "";
             return new(request, "material", Key(fragment.IrSha256, hash, abi,
-                vertex.IrSha256 + (screenData ? "\nscreen-data-v1" : ""),
+                vertex.IrSha256 + (screenData ? "\nscreen-data-v1" : "") + facingHash,
                 fragment.UsesGlslNoiseLibrary || vertex.UsesGlslNoiseLibrary), hash, abi);
         });
     }

@@ -13,6 +13,10 @@ public sealed partial class GltfSceneAsset
     /// Call in RenderSceneBuilder.Declare each frame. Optional animation time is absolute clip time in seconds.</summary>
     public void Declare(RenderSceneBuilder builder, string instanceId, Matrix4x4 placement, uint firstObjectId,
         int? clipIndex = null, double seconds = 0)
+        => Declare(builder, instanceId, placement, firstObjectId, clipIndex, seconds, null, 0);
+
+    public void Declare(RenderSceneBuilder builder, string instanceId, Matrix4x4 placement, uint firstObjectId,
+        int? clipIndex, double seconds, ForwardRasterState? rasterState, float renderOrder)
     {
         ArgumentNullException.ThrowIfNull(builder);
         if (string.IsNullOrWhiteSpace(instanceId) || Placements.Count == 0)
@@ -41,7 +45,8 @@ public sealed partial class GltfSceneAsset
             int materialIndex = primitive.MaterialIndex;
             var material = declarationMaterials[materialIndex];
             string materialId = instanceId + "/material/" + materialIndex;
-            if (declaredMaterials.Add(materialIndex)) builder.AddMaterial(material with { Id = materialId });
+            if (declaredMaterials.Add(materialIndex))
+                builder.AddMaterial(material with { Id = materialId, RasterState = rasterState ?? material.RasterState });
             // A separate mesh per draw allows a primitive to be used by several distinct skins.
             string meshId = instanceId + "/mesh/" + (skinned ? i : at.PrimitiveIndex);
             if (declaredMeshes.Add(skinned ? i : at.PrimitiveIndex))
@@ -54,7 +59,7 @@ public sealed partial class GltfSceneAsset
             var world = at.SkinIndex is not null ? Matrix4x4.Identity
                 : pose?.Get(at.NodeId).WorldTransform ?? declarationWorld![i] * placement;
             builder.AddInstance(instanceId + "/draw/" + i, meshId, materialId, world,
-                checked(firstObjectId + (uint)i), material.Blend == ForwardMaterialBlend.Opaque);
+                checked(firstObjectId + (uint)i), material.Blend == ForwardMaterialBlend.Opaque, renderOrder);
         }
     }
 

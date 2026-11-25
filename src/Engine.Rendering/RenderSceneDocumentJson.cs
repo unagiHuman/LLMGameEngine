@@ -22,12 +22,15 @@ public static partial class RenderSceneDocumentJson
         {
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 16 }); var root = document.RootElement;
             int schema = root.GetProperty("schemaVersion").GetInt32();
+            bool raster = schema == 14;
+            if (raster) schema = root.GetProperty("rasterBaseSchema").GetInt32();
             bool instanceStreams = schema == 13;
             bool streams = schema == 12 || instanceStreams;
             bool pbr = schema == 11 || streams;
             if (pbr) schema = root.GetProperty("baseSchema").GetInt32();
             string[] fields = ["schemaVersion", "format", "clear", "shadowEnabled", "meshes", "materials", "instances", "camera", "directionalShadowSelectionCamera"];
             if (pbr) fields = [..fields, "baseSchema"];
+            if (raster) fields = [..fields, "rasterBaseSchema"];
             if(schema==7)fields=fields.Append("lodCrossfadeEnabled").ToArray();
             if(schema>=8)fields=fields.Append("gpuGrassWindTick").ToArray();if(schema==9)fields=fields.Append("gpuGrassPopulation").ToArray();
             Fields(root, schema == 3 || schema >= 4 && root.TryGetProperty("shadowSceneId", out _) ? fields.Append("shadowSceneId").ToArray() : fields);
@@ -76,6 +79,7 @@ public static partial class RenderSceneDocumentJson
                 if (schema >= 2) materialFields = [..materialFields, "programBinding"];
                 if (pbr) materialFields = [..materialFields, "pbr", "alphaCutoff", "environmentIntensity"];
                 if (streams) materialFields = [..materialFields, "vertexColors"];
+                if (raster) materialFields = [..materialFields, "rasterState"];
                 Fields(material, materialFields);
                 byte[] pixel = Base64(material.GetProperty("baseColorSrgbRgba"), 4); if (pixel.Length != 4) throw new RenderContractException("MATERIAL_UNSUPPORTED");
                 var texture = material.GetProperty("baseTexture").ValueKind == JsonValueKind.Null ? null : ReadTexture(material.GetProperty("baseTexture"),budget);
@@ -85,6 +89,7 @@ public static partial class RenderSceneDocumentJson
                 return new ForwardMaterial(Text(material, "id"), Vector4Value(material, "baseColorLinear"), Number(material, "metallic"), Number(material, "roughness"), pixel, Text(material, "assetSha256"), Text(material, "sourceSymbol"))
                 {
                     Blend = EnumValue<ForwardMaterialBlend>(material, "blend"), BaseTexture = texture, ProgramBinding = binding,
+                    RasterState = raster ? ReadRasterState(material.GetProperty("rasterState")) : default,
                     VertexColors = streams && material.GetProperty("vertexColors").GetBoolean(),
                     ImportSourceSha256 = NullableText(material, "importSourceSha256"), ImportTextureSha256 = NullableText(material, "importTextureSha256"), ImportAdapter = NullableText(material, "importAdapter"),
                     PbrMaps = pbr ? ReadPbrMaps(material.GetProperty("pbr"), budget, extra => bytes = Charge(bytes, extra)) : null,
@@ -100,6 +105,7 @@ public static partial class RenderSceneDocumentJson
                 if (schema >= 8) names = [..names, "gpuGrassWind"];
                 if (schema == 7) names = [..names, "lodCrossfade"];
                 if (instanceStreams) names = [..names, "instanceColor", "instanceAttributes", "batchInstance"];
+                if (raster) names = [..names, "renderOrder"];
                 Fields(instance, names);
                 if (!meshIndices.TryGetValue(Text(instance, "meshId"), out int mesh) || !materialIndices.TryGetValue(Text(instance, "materialId"), out int material)) throw new RenderContractException("INSTANCE_INVALID", $"instance={instance.GetProperty("sourceEntityId").ToString()}; objectId={instance.GetProperty("objectId").GetRawText()}; reason=unresolved meshId={Text(instance, "meshId")} or materialId={Text(instance, "materialId")}");
                 RenderLodCrossfade? fade=null;
@@ -108,6 +114,7 @@ public static partial class RenderSceneDocumentJson
                     MatrixValue(instance, "world"), instance.GetProperty("castShadow").GetBoolean(), Text(instance, "sourceEntityId"))
                 {
                     MotionIdentity = NullableText(instance, "motionIdentity"), LodCrossfade = fade,
+                    RenderOrder = raster ? Number(instance, "renderOrder") : 0,
                     GpuGrassWind = schema >= 8 && instance.GetProperty("gpuGrassWind").GetBoolean(),
                     BatchInstance = instanceStreams && instance.GetProperty("batchInstance").GetBoolean(),
                     InstanceColor = instanceStreams && instance.GetProperty("instanceColor").ValueKind != JsonValueKind.Null
@@ -118,7 +125,7 @@ public static partial class RenderSceneDocumentJson
             var selection = root.GetProperty("directionalShadowSelectionCamera");
             var scene = new ForwardScene(meshes, materials, instances, ReadCamera(root.GetProperty("camera"))) { DeviceBudget=budget,DirectionalShadowSelectionCamera = selection.ValueKind == JsonValueKind.Null ? null : ReadCamera(selection),LodCrossfadeEnabled=schema==7&&root.GetProperty("lodCrossfadeEnabled").GetBoolean(),GpuGrassWindTick=schema>=8?root.GetProperty("gpuGrassWindTick").GetInt64():null,GpuGrassPopulation=schema==9?RenderGrassPopulation.Parse(root.GetProperty("gpuGrassPopulation").GetRawText()):null };
             var result = RenderSceneDocument.FromScene(scene, Vector4Value(root, "clear"), root.GetProperty("shadowEnabled").GetBoolean(), root.TryGetProperty("shadowSceneId", out var shadowId) ? shadowId.GetString() : null);
-            if (result.LegacyJsonSchemaVersion != schema || result.HasInstanceFields != instanceStreams ||
+            if (result.LegacyJsonSchemaVersion != schema || result.HasRasterFields != raster || result.HasInstanceFields != instanceStreams ||
                 !instanceStreams && result.HasVertexFields != streams || !streams && result.HasPbrFields != pbr)
                 throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
             return result;
@@ -134,7 +141,10 @@ public static partial class RenderSceneDocumentJson
         bool instanceStreams = document.HasInstanceFields;
         bool streams = document.HasVertexFields || instanceStreams;
         bool pbr = streams || document.HasPbrFields;
-        writer.WriteStartObject(); writer.WriteNumber("schemaVersion", instanceStreams ? 13 : streams ? 12 : pbr ? 11 : document.LegacyJsonSchemaVersion); writer.WriteString("format", "render-scene-v1");
+        bool raster = document.HasRasterFields;
+        int baseSchema = instanceStreams ? 13 : streams ? 12 : pbr ? 11 : document.LegacyJsonSchemaVersion;
+        writer.WriteStartObject(); writer.WriteNumber("schemaVersion", raster ? 14 : baseSchema); writer.WriteString("format", "render-scene-v1");
+        if (raster) writer.WriteNumber("rasterBaseSchema", baseSchema);
         if (pbr) writer.WriteNumber("baseSchema", document.LegacyJsonSchemaVersion);
         if(scene.LodCrossfadeEnabled)writer.WriteBoolean("lodCrossfadeEnabled",true);
         if(scene.GpuGrassWindTick is{} tick)writer.WriteNumber("gpuGrassWindTick",tick);if(scene.GpuGrassPopulation is{} population){writer.WritePropertyName("gpuGrassPopulation");writer.WriteRawValue(population.CanonicalJson);}
@@ -174,6 +184,7 @@ public static partial class RenderSceneDocumentJson
                 if (material.EnvironmentIntensity is { } intensity) writer.WriteNumber("environmentIntensity", intensity); else writer.WriteNull("environmentIntensity");
             }
             if (streams) writer.WriteBoolean("vertexColors", material.VertexColors);
+            if (raster) WriteRasterState(writer, material.RasterState);
             writer.WriteEndObject();
         }
         writer.WriteEndArray(); writer.WriteStartArray("instances");
@@ -182,12 +193,52 @@ public static partial class RenderSceneDocumentJson
             writer.WriteStartObject(); writer.WriteNumber("objectId", instance.ObjectId); writer.WriteString("meshId", scene.Meshes[instance.MeshIndex].Id); writer.WriteString("materialId", scene.Materials[instance.MaterialIndex].Id);
             Numbers(writer, "world", Matrix(instance.World)); writer.WriteBoolean("castShadow", instance.CastShadow); writer.WriteString("sourceEntityId", instance.SourceEntityId); writer.WriteString("motionIdentity", instance.MotionIdentity); if(scene.LodCrossfadeEnabled)Crossfade(writer,instance,scene,"lodCrossfade");if(scene.GpuGrassWindTick is not null)writer.WriteBoolean("gpuGrassWind",instance.GpuGrassWind);
             if (instanceStreams) WriteInstanceAttributes(writer, instance);
+            if (raster) writer.WriteNumber("renderOrder", instance.RenderOrder);
             writer.WriteEndObject();
         }
         writer.WriteEndArray(); Camera(writer, "camera", scene.Camera);
         if (scene.DirectionalShadowSelectionCamera is null) writer.WriteNull("directionalShadowSelectionCamera"); else Camera(writer, "directionalShadowSelectionCamera", scene.DirectionalShadowSelectionCamera);
         writer.WriteEndObject();
     });
+
+    private static ForwardRasterState ReadRasterState(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Null) return default;
+        Fields(value, "side", "shadowSide", "depthTest", "depthWrite", "depthCompare", "polygonOffset", "forceSinglePass");
+        var polygonOffset = value.GetProperty("polygonOffset");
+        if (polygonOffset.ValueKind != JsonValueKind.Null) Fields(polygonOffset, "factor", "units");
+        bool? Flag(string name) => value.GetProperty(name).ValueKind == JsonValueKind.Null ? null : value.GetProperty(name).GetBoolean();
+        return new()
+        {
+            Side = EnumValue<ForwardSide>(value, "side"),
+            ShadowSide = value.GetProperty("shadowSide").ValueKind == JsonValueKind.Null ? null : EnumValue<ForwardShadowSide>(value, "shadowSide"),
+            DepthTest = Flag("depthTest"), DepthWrite = Flag("depthWrite"),
+            DepthCompare = EnumValue<ForwardDepthCompare>(value, "depthCompare"),
+            PolygonOffset = polygonOffset.ValueKind == JsonValueKind.Null ? null : new(Number(polygonOffset, "factor"), Number(polygonOffset, "units")),
+            ForceSinglePass = value.GetProperty("forceSinglePass").GetBoolean()
+        };
+    }
+
+    private static void WriteRasterState(Utf8JsonWriter writer, ForwardRasterState state)
+    {
+        if (state == default) { writer.WriteNull("rasterState"); return; }
+        writer.WriteStartObject("rasterState");
+        writer.WriteString("side", state.Side.ToString());
+        writer.WriteString("shadowSide", state.ShadowSide?.ToString());
+        if (state.DepthTest is { } test) writer.WriteBoolean("depthTest", test); else writer.WriteNull("depthTest");
+        if (state.DepthWrite is { } write) writer.WriteBoolean("depthWrite", write); else writer.WriteNull("depthWrite");
+        writer.WriteString("depthCompare", state.DepthCompare.ToString());
+        if (state.PolygonOffset is { } offset)
+        {
+            writer.WriteStartObject("polygonOffset");
+            writer.WriteNumber("factor", offset.Factor);
+            writer.WriteNumber("units", offset.Units);
+            writer.WriteEndObject();
+        }
+        else writer.WriteNull("polygonOffset");
+        writer.WriteBoolean("forceSinglePass", state.ForceSinglePass);
+        writer.WriteEndObject();
+    }
 
     internal static string Json(Action<Utf8JsonWriter> action)
     { using var stream = new MemoryStream(); using (var writer = new Utf8JsonWriter(stream)) action(writer); return Encoding.UTF8.GetString(stream.ToArray()); }

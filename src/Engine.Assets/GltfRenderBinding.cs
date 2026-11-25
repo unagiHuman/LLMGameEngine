@@ -100,9 +100,6 @@ public sealed class GltfRenderBinding : IDisposable
     internal static ForwardMaterial DefaultMaterial(GltfSceneAsset asset, int index, string id)
     {
         var material = asset.Materials[index]; string path = $"materials[{index}]";
-        if (material.DoubleSided)
-            throw new AssetImportException("GLTF_FORWARD_MATERIAL_CAPABILITY", path,
-                "doubleSided requires G6 face-sided lighting. Author thin closed geometry with outward front and back normals, or supply a materialFactory for a suitable authored backface treatment.");
         if (material.ExtensionsJson != "{}")
         {
             using var extensions = JsonDocument.Parse(material.ExtensionsJson);
@@ -135,6 +132,7 @@ public sealed class GltfRenderBinding : IDisposable
         return new(id, color, material.Metallic, Math.Max(.045f, material.Roughness), [255, 255, 255, 255],
             asset.ContentSha256, "GltfRenderBinding." + path)
         {
+            RasterState = new() { Side = material.DoubleSided ? ForwardSide.Double : ForwardSide.Front },
             BaseTexture = texture, PbrMaps = maps, ImportSourceSha256 = asset.SourceSha256,
             ImportTextureSha256 = texture?.ContentSha256, ImportAdapter = mapped ? "gltf-pbr-forward-v2" : "gltf-static-forward-v1",
             AlphaCutoff = mask ? Math.Min(1, material.AlphaCutoff) : null,

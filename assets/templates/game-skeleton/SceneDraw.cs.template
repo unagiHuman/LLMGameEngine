@@ -101,20 +101,20 @@ public sealed class SceneDraw
     public void Sphere(string id, Vector3 position, float radius, Vector4? color = null) => Add(id, PrimitiveFactory.Sphere(id, F(radius)), position, color);
     public void Plane(string id, float width, float depth, Vector3 position = default, Vector4? color = null) => Add(id, PrimitiveFactory.Plane(id, F(width), F(depth)), position, color);
     /// <summary>Place an authored mesh and material. Their IDs identify the retained resources.</summary>
-    public void Mesh(string id, ForwardMesh mesh, ForwardMaterial material, Matrix4x4 world, bool castShadow = true)
+    public void Mesh(string id, ForwardMesh mesh, ForwardMaterial material, Matrix4x4 world, bool castShadow = true, float renderOrder = 0)
     {
-        Builder.AddMesh(mesh).AddMaterial(material).AddInstance(id, mesh.Id, material.Id, world, nextId++, castShadow);
+        Builder.AddMesh(mesh).AddMaterial(material).AddInstance(id, mesh.Id, material.Id, world, nextId++, castShadow, renderOrder);
         ShadowsEnabled |= castShadow;
     }
     /// <summary>Place a mesh from PrimitiveFactory with an authored material.</summary>
-    public void Mesh(string id, PrimitiveAsset primitive, ForwardMaterial material, Matrix4x4 world, bool castShadow = true)
-        => Mesh(id, primitive.Mesh, material, world, castShadow);
+    public void Mesh(string id, PrimitiveAsset primitive, ForwardMaterial material, Matrix4x4 world, bool castShadow = true, float renderOrder = 0)
+        => Mesh(id, primitive.Mesh, material, world, castShadow, renderOrder);
     /// <summary>Declare instances of one mesh and material with optional linear tints and named streams.</summary>
     public void InstancedMesh(string id, ForwardMesh mesh, ForwardMaterial material, ReadOnlySpan<Matrix4x4> worlds,
-        ReadOnlySpan<Vector3> colors = default, IReadOnlyList<ForwardAttribute>? attributes = null, bool castShadow = true)
+        ReadOnlySpan<Vector3> colors = default, IReadOnlyList<ForwardAttribute>? attributes = null, bool castShadow = true, float renderOrder = 0)
     {
         uint end = checked(nextId + (uint)worlds.Length);
-        Builder.AddMesh(mesh).AddMaterial(material).AddInstances(id, mesh.Id, material.Id, worlds, nextId, colors, attributes, castShadow);
+        Builder.AddMesh(mesh).AddMaterial(material).AddInstances(id, mesh.Id, material.Id, worlds, nextId, colors, attributes, castShadow, renderOrder);
         nextId = end;
         ShadowsEnabled |= castShadow;
     }
@@ -134,8 +134,9 @@ public sealed class SceneDraw
     public void Icosahedron(string id, Vector3 position, float radius = 1, int detail = 0, Vector4? color = null, bool castShadow = true)
         => Add(id, PrimitiveFactory.Icosahedron(id, radius, detail), position, color, castShadow);
     /// <summary>Declare a glTF model with stable renderer IDs. Choose a non-overlapping object ID range.</summary>
-    public void Gltf(string path, string id, Matrix4x4 placement, uint firstObjectId, int? clipIndex = null, double seconds = 0)
-        => Assets.Gltf(path).Declare(Builder, id, placement, firstObjectId, clipIndex, seconds);
+    public void Gltf(string path, string id, Matrix4x4 placement, uint firstObjectId, int? clipIndex = null, double seconds = 0,
+        ForwardRasterState? rasterState = null, float renderOrder = 0)
+        => Assets.Gltf(path).Declare(Builder, id, placement, firstObjectId, clipIndex, seconds, rasterState, renderOrder);
     private static Fix64 F(float value) => Fix64.Parse(value.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
     private void Add(string id, PrimitiveAsset primitive, Vector3 position, Vector4? color, bool castShadow = false)
     {

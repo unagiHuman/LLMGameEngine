@@ -10,7 +10,7 @@ public static class RenderSceneTransparency
 
     /// <summary>Return the mixed alpha/additive queue. Depth is the transformed local AABB center
     /// along the actual raster projection (clip W for perspective; clip Z for orthographic).
-    /// Equal depths use ascending stable ObjectId. No input array is modified.</summary>
+    /// Ascending RenderOrder takes precedence. Equal depths use ascending stable ObjectId. No input array is modified.</summary>
     public static ForwardInstance[] Sort(ForwardScene scene)
     {
         ArgumentNullException.ThrowIfNull(scene);
@@ -21,7 +21,13 @@ public static class RenderSceneTransparency
     internal static ForwardInstance[] SortValidated(ForwardScene scene, IEnumerable<ForwardInstance> instances)
     {
         var rows=instances.Where(i=>IsSorted(scene.Materials[i.MaterialIndex].Blend)).Select(i=>(Instance:i,Depth:Depth(scene,i))).ToArray();
-        Array.Sort(rows,(a,b)=>{int c=b.Depth.CompareTo(a.Depth);return c!=0?c:a.Instance.ObjectId.CompareTo(b.Instance.ObjectId);});
+        Array.Sort(rows, (a, b) =>
+        {
+            int order = a.Instance.RenderOrder.CompareTo(b.Instance.RenderOrder);
+            if (order != 0) return order;
+            int depth = b.Depth.CompareTo(a.Depth);
+            return depth != 0 ? depth : a.Instance.ObjectId.CompareTo(b.Instance.ObjectId);
+        });
         return rows.Select(r=>r.Instance).ToArray();
     }
     private static double Depth(ForwardScene scene,ForwardInstance instance)

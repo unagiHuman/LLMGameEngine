@@ -1,5 +1,9 @@
 # rendering の作業履歴
 
+2026-11-25：[Three.js G6 の区切り1再開](../engine-threejs-render-state-progress.md#区切り1の再開)。既定の両面影を維持し、r187 の影の面を明示選択にした。面・深度・描画順と GLSL の裏面法線、glTF の互換画像、候補拒否と資源回収を実 GPU で確認した。
+
+2026-11-25：[Three.js G6 の区切り1](../engine-threejs-render-state-progress.md)。G3 glTF の床影に23,143画素の差が生じた。対照試験で影の面選択に原因を特定し、統合・公開を保留した。
+
 2026-11-24：[Three.js G4 のインスタンス属性](../engine-threejs-vertex-instance-progress.md#区切り3-インスタンスの色と名前付きの属性)。インスタンスの集まり、線形 RGB、名前付き属性と差分転送を Windows Forward に接続。10,000個の描画・画像・統合と公開の結果は[専用報告](../../artifacts/threejs-vertex-instance/report.md)を参照。
 
 2026-11-24：[Three.js G4 の頂点ストリーム](../engine-threejs-vertex-instance-progress.md#区切り2-頂点色と名前付きの属性)。標準材質と glTF の頂点色、GLSL と typed graph の頂点属性を Windows Forward に接続。画像・検証・公開は[専用報告](../../artifacts/threejs-vertex-instance/report.md)を参照。

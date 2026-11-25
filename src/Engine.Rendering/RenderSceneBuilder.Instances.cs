@@ -9,8 +9,13 @@ public sealed partial class RenderSceneBuilder
     /// Optional RGB and named streams have one value per world matrix. The existing scene capacity and budget apply.</summary>
     public RenderSceneBuilder AddInstances(string id, string meshId, string materialId, ReadOnlySpan<Matrix4x4> worlds, uint firstObjectId,
         ReadOnlySpan<Vector3> colors = default, IReadOnlyList<ForwardAttribute>? attributes = null, bool castShadow = true)
+        => AddInstances(id, meshId, materialId, worlds, firstObjectId, colors, attributes, castShadow, 0);
+
+    public RenderSceneBuilder AddInstances(string id, string meshId, string materialId, ReadOnlySpan<Matrix4x4> worlds, uint firstObjectId,
+        ReadOnlySpan<Vector3> colors, IReadOnlyList<ForwardAttribute>? attributes, bool castShadow, float renderOrder)
     {
         Id(id);
+        ValidateRenderOrder(id, renderOrder);
         Id(meshId);
         Id(materialId);
         if (worlds.IsEmpty || firstObjectId == 0 || (ulong)firstObjectId + (ulong)worlds.Length - 1 > uint.MaxValue)
@@ -36,7 +41,7 @@ public sealed partial class RenderSceneBuilder
         {
             var ownedWorlds = worlds.ToArray();
             var ownedColors = colors.ToArray();
-            var result = TryEdit(Revision, draft => draft.AddInstances(id, meshId, materialId, ownedWorlds, firstObjectId, ownedColors, streams, castShadow));
+            var result = TryEdit(Revision, draft => draft.AddInstances(id, meshId, materialId, ownedWorlds, firstObjectId, ownedColors, streams, castShadow, renderOrder));
             if (!result.Applied)
             {
                 var error = result.Diagnostics[0];
@@ -52,10 +57,16 @@ public sealed partial class RenderSceneBuilder
             for (int j = 0; j < streams.Length; j++)
                 values![j] = new(streams[j].Name, streams[j].Type, streams[j][i]);
             Vector3? tint = colors.IsEmpty ? null : colors[i];
-            if (declaring) DeclareInstance(row, meshId, materialId, worlds[i], firstObjectId + (uint)i, castShadow, tint, values, true);
-            else AddInstanceCore(row, meshId, materialId, worlds[i], firstObjectId + (uint)i, castShadow, tint, values, true);
+            if (declaring) DeclareInstance(row, meshId, materialId, worlds[i], firstObjectId + (uint)i, castShadow, tint, values, true, renderOrder);
+            else AddInstanceCore(row, meshId, materialId, worlds[i], firstObjectId + (uint)i, castShadow, tint, values, true, renderOrder);
         }
         return this;
+    }
+
+    private static void ValidateRenderOrder(string id, float renderOrder)
+    {
+        if (!float.IsFinite(renderOrder))
+            throw new RenderContractException("INSTANCE_RENDER_ORDER", $"Instance '{id}' requires a finite RenderOrder.");
     }
 
     private static bool SameInstanceValues(InstanceEntry before, Vector3? tint, ForwardInstanceAttribute[]? values, bool batch)

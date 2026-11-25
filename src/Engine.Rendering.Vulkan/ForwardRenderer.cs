@@ -257,7 +257,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             // pipelines on every private candidate Device. Generic/material shadows still
             // use the base Shadow pipeline, independently of the Color source.
             if(IsDeferred)SkippedDeferredForwardPipeline("deferred-skip-forward-color-pipeline",_vertex,_fragment);
-            else _forwardPipeline=Pipeline(_vertex,_fragment,_forwardPass,_pipelineLayout,false,false);
+            else _forwardPipeline=Pipeline(_vertex,_fragment,_forwardPass,_pipelineLayout,false,false,
+                facingFragment: StandardFacingShader(),
+                facingAsset: paths.MaterialPackage?.FacingAsset(UsesForwardSurfaceData ? "surface" : settings is null ? "fragment" : "hdr"));
             var shadowFragment = _defaultMaterialPackage is { } defaultMask && MaterialShaderAuthoring.IsGlslDiscard(defaultMask.Fragment)
                 ? defaultMask.Asset("shadow-fragment") : null;
             _shadowPipeline=Pipeline(_shadow,shadowFragment,_shadowPass,_pipelineLayout,true,false);
@@ -385,8 +387,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(_framePool.Handle!=0){_vk.DestroyDescriptorPool(_device,_framePool,null);Destroyed();foreach(var target in _shadows.Values)if(target.Set.Handle!=0)Destroyed();}
             foreach(var target in _shadows.Values)if(target.Framebuffer.Handle!=0){_vk.DestroyFramebuffer(_device,target.Framebuffer,null);Destroyed();}
             if(_forwardFramebuffer.Handle!=0){_vk.DestroyFramebuffer(_device,_forwardFramebuffer,null);Destroyed();}
-            foreach(var pipeline in new[]{_forwardPipeline,_shadowPipeline,_uiPipeline})if(pipeline.Handle!=0){_vk.DestroyPipeline(_device,pipeline,null);Destroyed();}
-            foreach(var pipeline in _reloadPipelineQuarantine)if(pipeline.Handle!=0){_vk.DestroyPipeline(_device,pipeline,null);Destroyed();}
+            foreach(var pipeline in new[]{_forwardPipeline,_shadowPipeline,_uiPipeline})FreePipeline(pipeline);
+            foreach(var pipeline in _reloadPipelineQuarantine)FreePipeline(pipeline);
             foreach(var layout in new[]{_pipelineLayout,_uiLayout})if(layout.Handle!=0){_vk.DestroyPipelineLayout(_device,layout,null);Destroyed();}
             foreach(var pass in new[]{_forwardPass,_shadowPass})if(pass.Handle!=0){_vk.DestroyRenderPass(_device,pass,null);Destroyed();}
             foreach(var layout in new[]{_frameLayout,_materialLayout})if(layout.Handle!=0){_vk.DestroyDescriptorSetLayout(_device,layout,null);Destroyed();}
