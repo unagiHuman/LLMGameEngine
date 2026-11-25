@@ -95,6 +95,7 @@ public sealed partial class ShaderGlslCompiler
             {
                 case Name n when Forbidden(n.Value.Text):throw Reject(n.Value);
                 case Unary u:ExpressionCheck(u.Value);break;
+                case Postfix p:ExpressionCheck(p.Value);break;
                 case Binary b:ExpressionCheck(b.Left);ExpressionCheck(b.Right);break;
                 case Conditional c:ExpressionCheck(c.Condition);ExpressionCheck(c.Yes);ExpressionCheck(c.No);break;
                 case Call c:
@@ -117,6 +118,7 @@ public sealed partial class ShaderGlslCompiler
                     if(v.Initial is not null)ExpressionCheck(v.Initial);
                     if(entry&&topLevel&&v.Identifier.Text is "transformed" or "objectNormal")
                     {
+                        if(v.Constant)throw new ShaderBuildException(ShaderErrors.Diagnostic("SHADER_GLSL_TYPE","Vertex outputs must be mutable.",source:v.Span,hint:"Remove const from the output declaration."));
                         if(v.Type.Text!="vec3"||v.Initial is null)throw new ShaderBuildException(ShaderErrors.Diagnostic("SHADER_GLSL_TYPE","Vertex output declarations require an initialized vec3.",source:v.Span));
                         return new Assignment(new Token("=",v.Span),new Name(v.Identifier),v.Initial);
                     }

@@ -47,6 +47,8 @@ public static class ShaderCompiler
         try
         {
             ShaderValidation.Program(program);
+            if (program.UsesGlslTypedNumeric && profile.Backend != "spirv")
+                throw ShaderErrors.Fail(ShaderGlslTypedNumeric.WebGpuDiagnostic, "Typed GLSL numerical operations require Windows Vulkan.", hint: "Select the Windows target.");
             if(program.UsesOutlinedComputeValidation&&(profile.CompilerId!="slang-2026.19"||profile.Backend!="spirv"||profile.Profile!="spirv_1_3"))
                 throw ShaderErrors.Fail("SHADER_TARGET_UNSUPPORTED","Outlined Compute validation is verified only for slang-2026.19/spirv/spirv_1_3.",expected:"slang-2026.19/spirv/spirv_1_3",actual:profile.CompilerId+"/"+profile.Backend+"/"+profile.Profile);
             if(program.UsesOutlinedComputeNativeFunctions&&(profile.CompilerId!="slang-2026.19"||profile.Backend!="spirv"||profile.Profile!="spirv_1_3"))
@@ -529,6 +531,7 @@ public static class ShaderCompiler
         }
         return node.Operation switch
         {
+            ShaderOperation.GlslTypedNumeric => ShaderGlslTypedNumeric.Emit(node, A),
             ShaderOperation.Input or ShaderOperation.Uniform => node.Name!,
             ShaderOperation.Constant when node.Type == ShaderValueType.Bool => node.Values[0] == 0 ? "false" : "true",
             ShaderOperation.Constant when node.Type == ShaderValueType.Float => F(node.Values[0]),
@@ -747,6 +750,13 @@ internal static class ShaderValidation
         Semantic(node.Type, node.Semantic, node);
         if (node.Arguments.Any(id => id < 0 || id >= previous.Count)) throw ShaderErrors.Fail("SHADER_NODE_REFERENCE", "A node refers to a missing or later node.", node);
         if (node.Values.Any(value => !float.IsFinite(value))) throw ShaderErrors.Fail("SHADER_CONSTANT_NONFINITE", "Constants must be finite float32 values.", node);
+        if (ShaderGlslTypedNumeric.IsOperation(node))
+        {
+            ShaderGlslTypedNumeric.Validate(node, previous);
+            return;
+        }
+        if (ShaderGlslTypedNumeric.Extended(node.Type))
+            throw ShaderErrors.Fail("SHADER_GLSL_TYPED_NUMERIC_SIGNATURE", "This value type requires a typed GLSL operation. Cast to float before binding through the existing ABI.", node);
         void Require(bool valid, string code = "SHADER_TYPE_MISMATCH") { if (!valid) throw ShaderErrors.Fail(code, "The operation does not match its explicit operands and result.", node); }
         ShaderNode A(int index) => previous[node.Arguments[index]];
         void Count(int count) => Require(node.Arguments.Length == count && node.Values.Length == 0, "SHADER_OPERATION_SHAPE");

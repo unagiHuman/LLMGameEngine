@@ -232,15 +232,66 @@ internal static partial class Program
             Rejected("glsl-reject-array","void main(){float a[2];}","SHADER_GLSL_UNSUPPORTED");
             Rejected("glsl-reject-recursion","float f(float x){return f(x);} void main(){gl_FragColor=vec4(1.0);}","SHADER_GLSL_UNSUPPORTED");
             Rejected("glsl-reject-indirect-recursion","float f(float x){return g(x);}float g(float x){return f(x);}void main(){gl_FragColor=vec4(1.0);}","SHADER_GLSL_UNSUPPORTED");
-            Rejected("glsl-reject-out-parameter","void f(out float x){} void main(){gl_FragColor=vec4(1.0);}","SHADER_GLSL_UNSUPPORTED");
-            var rejectOut=new ShaderGlslCompiler(new ShaderGraphBuilder());
-            try{rejectOut.CompileMaterial("void f(inout float x){} void main(){gl_FragColor=vec4(1.0);}");throw new Exception("inout accepted");}
-            catch(ShaderBuildException e){Check("glsl-reject-inout-cost",e.Diagnostic.Code=="SHADER_GLSL_UNSUPPORTED"&&rejectOut.Diagnostics.Any(d=>d.Code=="SHADER_GLSL_COST"&&d.Message.Contains("f: out-parameter",StringComparison.Ordinal)),"rejection and inline reason are retained");}
+            var unusedOut = Material("void f(out float x){} void main(){gl_FragColor=vec4(1.0);}", out _);
+            Check("glsl-accept-out-parameter", Eval(unusedOut, 0, 0) == Vector4.One, "the original shader still outputs white");
+            var unusedInOut = Material("void f(inout float x){} void main(){gl_FragColor=vec4(1.0);}", out var inOutDeclaration);
+            Check("glsl-accept-inout-declaration", Eval(unusedInOut, 0, 0) == Vector4.One
+                && inOutDeclaration.Diagnostics.Any(d => d.Code == "SHADER_GLSL_COST" && d.Message.Contains("f: parameter-writeback", StringComparison.Ordinal))
+                && inOutDeclaration.LastCost.Functions.All(f => f.Name != "f"), "the unused helper emits no graph calls and reports why writeback helpers are inlined");
+            var inOut = Material("varying vec2 vUv; void f(inout float x){x+=0.25;} void g(out float x){x=0.5;} void main(){vec2 a=vUv;if(vUv.x>0.0)f(a.x);g(a.y);gl_FragColor=vec4(a,0.0,1.0);}", out var inOutCall);
+            Check("glsl-accept-inout-cost", Eval(inOut, 0.25f, 0) == new Vector4(0.5f, 0.5f, 0, 1)
+                && Eval(inOut, 0, 0) == new Vector4(0, 0.5f, 0, 1)
+                && inOutCall.LastCost.Functions.Any(f => f is { Name: "f", Calls: 1, Nodes: > 0 })
+                && inOutCall.Diagnostics.Any(d => d.Code == "SHADER_GLSL_COST" && d.Message.Contains("f: parameter-writeback", StringComparison.Ordinal)),
+                "masked writeback updates the caller's swizzle and reports calls and nodes");
+            Rejected("glsl-reject-out-recursion", "void f(out float x){f(x);}\nvoid main(){gl_FragColor=vec4(1.0);}", "SHADER_GLSL_UNSUPPORTED");
+            Rejected("glsl-reject-inout-rvalue", "void f(inout float x){x+=1.0;}\nvoid main(){f(1.0);gl_FragColor=vec4(1.0);}", "SHADER_GLSL_TYPE");
             Rejected("glsl-reject-loop-bound","void main(){for(int i=0;i<257;i++){}gl_FragColor=vec4(1.0);}","SHADER_GLSL_LOOP_BOUND");
             Rejected("glsl-reject-unknown","void main(){gl_FragColor=vec4(vUvv,0.0,1.0);}","SHADER_GLSL_SYMBOL");
             Rejected("glsl-reject-three-loops","void main(){for(int i=0;i<1;i++){for(int j=0;j<1;j++){for(int k=0;k<1;k++){}}}gl_FragColor=vec4(1.0);}","SHADER_GLSL_LOOP_BOUND");
             Rejected("glsl-reject-matrix-product","void main(){mat2 a=mat2(1.0);mat2 b=a*a;gl_FragColor=vec4(1.0);}","SHADER_GLSL_UNSUPPORTED");
-            Rejected("glsl-reject-function-macro","#define F(x) x\nvoid main(){gl_FragColor=vec4(1.0);}","SHADER_GLSL_UNSUPPORTED");
+            var unusedMacro = Material("#define F(x) x\nvoid main(){gl_FragColor=vec4(1.0);}", out _);
+            Check("glsl-accept-function-macro", Eval(unusedMacro, 0, 0) == Vector4.One, "the original shader still outputs white");
+            Rejected("glsl-reject-function-macro-arity", "#define F(x) x\nvoid main(){gl_FragColor=vec4(F(1.0,1.0));}", "SHADER_GLSL_SYNTAX");
+            string macroNest = string.Concat(Enumerable.Repeat("F(", 129)) + "1.0" + new string(')', 129);
+            Rejected("glsl-reject-function-macro-nesting", "#define F(x) x\nvoid main(){gl_FragColor=vec4(" + macroNest + ");}", "SHADER_GLSL_SYNTAX");
+            var configured = Material("""
+                #define ENABLED
+                #define SUM(x,y) ((x)+(y))
+                #define F SUM
+                #if defined(ENABLED) && (3 * 2 == 6 || 1 / 0)
+                #ifndef REMOVED
+                #ifdef ENABLED
+                void main(){const float a=F(0.25,0.5);gl_FragColor=vec4(a,0.0,0.0,1.0);}
+                #endif
+                #endif
+                #else
+                while (false) {}
+                #endif
+                #undef ENABLED
+                #ifdef ENABLED
+                struct Unavailable {};
+                #endif
+                """, out _);
+            Check("glsl-preprocessor-conditional-macro", Eval(configured, 0, 0) == new Vector4(0.75f, 0, 0, 1), "only the active branch and its expanded function macro contribute");
+            var effects = Material("""
+                varying vec2 vUv;
+                float n=0.25;
+                bool step(){++n;return true;}
+                void main(){
+                    const float half=0.5;
+                    const float quarter=half*half;
+                    bool use=vUv.x>0.0;
+                    bool ran=use&&step();
+                    float previous=ran?n++:n;
+                    float current=--n;
+                    gl_FragColor=vec4(previous,current,quarter,1.0);
+                }
+                """, out _);
+            Check("glsl-global-and-expression-increment",
+                Eval(effects, 1, 0) == new Vector4(1.25f, 1.25f, 0.25f, 1)
+                && Eval(effects, 0, 0) == new Vector4(0.25f, -0.75f, 0.25f, 1),
+                "private global effects follow short-circuit and ternary masks, with prefix and postfix values");
             Rejected("glsl-reject-missing-return","float f(float x){if(x>0.0)return x;}void main(){gl_FragColor=vec4(f(1.0));}","SHADER_GLSL_TYPE");
             Rejected("glsl-reject-caller-scope","float f(float x){return hidden;} void main(){float hidden=1.0;gl_FragColor=vec4(f(1.0));}","SHADER_GLSL_SYMBOL");
             foreach(var check in Checks)Console.WriteLine(check.Name+": "+check.Passed+" "+check.Detail);

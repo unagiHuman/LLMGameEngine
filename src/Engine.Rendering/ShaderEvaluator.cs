@@ -120,6 +120,7 @@ public static class ShaderEvaluator
             }
             else result = node.Operation switch
             {
+                ShaderOperation.GlslTypedNumeric => throw ShaderErrors.Fail("SHADER_REFERENCE_GLSL_TYPED_NUMERIC", "Use GPU Capture to evaluate typed GLSL numerical operations.", node),
                 ShaderOperation.Constant => Constant(node),
                 ShaderOperation.SampleBufferTexel or ShaderOperation.BufferExtent => throw ShaderErrors.Fail("SHADER_REFERENCE_BUFFER_TEXEL", "Raw buffer texel loads require GPU Capture or a dedicated raw-texel reference; a normalized sampler does not provide the resolved resource extent.", node),
                 ShaderOperation.Add => Zip(A(0), A(1), node.Type, (a, b) => a + b),

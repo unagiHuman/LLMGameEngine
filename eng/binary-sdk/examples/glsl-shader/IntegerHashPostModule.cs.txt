@@ -1,0 +1,33 @@
+using Engine.Rendering;
+using Engine.Rendering.Live;
+
+public sealed class PostModule : IShaderDevelopmentModule
+{
+    public PostModule(string identity) { }
+
+    public ShaderProgram BuildShader()
+    {
+        var graph = new ShaderGraphBuilder();
+        var rgba = GlslInputs.Post(graph).CompilePost("""
+            uniform float iTime;
+            uniform vec3 iResolution;
+            uniform sampler2D iChannel0;
+
+            uint pcg(uint key) {
+                uint state = key * 747796405u + 2891336453u;
+                uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+                return (word >> 22u) ^ word;
+            }
+            void mainImage(out vec4 color, in vec2 fragCoord) {
+                vec2 uv = fragCoord / iResolution.xy;
+                vec3 scene = texture(iChannel0, uv).rgb;
+                float exposure = 0.8 + 0.2 * sin(iTime);
+                uvec2 pixel = uvec2(fragCoord);
+                uint key = pixel.x | (pixel.y << 16u);
+                float value = float(pcg(key) & 0xffu) / 255.0;
+                color = vec4(mix(scene, vec3(value), 0.8) * exposure, 1.0);
+            }
+            """, "IntegerHashPost.glsl");
+        return graph.Build("glslColor", GlslOutputs.Color(graph, rgba));
+    }
+}
