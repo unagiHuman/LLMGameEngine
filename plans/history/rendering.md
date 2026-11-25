@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-25：[Three.js G7 の平面鏡](../engine-threejs-render-views-progress.md#区切り-2)。追加ビューに平面反射カメラ、斜めの近クリップ面と投影 UV を接続した。床と壁の鏡の検証、既存画像とのバイト比較、公開結果は専用報告を参照。
+
 2026-11-25：[Three.js G7 の追加ビュー](../engine-threejs-render-views-progress.md)。別カメラを線形 HDR の GPU 画像に描き、同じフレームの材質と後処理へ接続した。旧画像比較と公開結果は専用報告を参照。
 
 2026-11-25：[Three.js G6 の区切り4](../engine-threejs-render-state-progress.md#区切り4-windows-forward-の-msaa)。Windows Forward の 2・4・8 サンプル、HDR と整数 ID・深度・材質ガイドの解決を追加した。既定は FXAA。結果は[専用報告](../../artifacts/threejs-render-state/report.md)を参照。

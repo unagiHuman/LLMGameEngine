@@ -145,6 +145,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Texture.offset / repeat / rotation / center` | `TextureUvTransform / ForwardPbrMaps.BaseTransform` | 同じ画像原点・均一 repeat なら rotation を同じ符号で渡し、offset に center − A×center を足す。A は拡大・回転部分。通常の Three.js Texture は軸別 repeat と回転の順が異なるので、その組合せは作例の式で UV または GLSL に適用する。KHR_texture_transform は scale→回転→offset を直接指定する。 | [C#](#example-107) |
 | `MeshStandardMaterial.alphaMap / alphaTest / transparent` | `ForwardMaterial.AlphaCutoff / Blend` | alphaMap の G を基本色画像の A に掛けて詰める。色係数の A と画像の A の積を AlphaCutoff または AlphaBlend に渡す。 | [C#](#example-108) |
 | `BufferGeometry.computeTangents / computeMikkTSpaceTangents` | `RenderMeshTangents.GenerateMikkTSpace / ForwardMesh.Tangents` | XYZ と鏡像の符号 W を UV0 と三角形から構築する。接線が異なる頂点を分割する。Windows Forward の標準マップで使用する。 | [C#](#example-109) |
+| **Renderer** | | | |
+| `Reflector` | `RenderPlanarReflector.View / TextureProjection` | 同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。背面と画面外の判定は InspectRenderViews に出る。 | [C#](#example-110) |
 
 ## Example 1
 
@@ -1398,5 +1400,19 @@ var material = new ForwardMaterial("mask",System.Numerics.Vector4.One,0,.5f,[255
 ```csharp
 using Engine.Rendering;
 var mesh = RenderMeshTangents.GenerateMikkTSpace(ForwardGeometry.Quad());
+```
+
+## Example 110
+
+`Reflector`
+
+[ゲーム側の作例](../examples/render-views/README.md#平面の鏡)
+
+```csharp
+using Engine.Rendering;
+using System.Numerics;
+var plane = new RenderPlanarReflection(1, Vector3.Zero, Vector3.UnitY, .001f);
+var view = RenderPlanarReflector.View("floor", plane, RenderViewExtent.Fixed(960, 540));
+var projection = RenderPlanarReflector.TextureProjection(ForwardCamera.Game, plane);
 ```
 

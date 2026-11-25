@@ -23,6 +23,10 @@ internal static partial class Program
             return RenderViewSamplersRun(viewSampleShaders, viewSampleOutput, viewSampleCook);
         if (args is ["render-view-room", var viewRoomShaders, var viewRoomOutput]) return RenderViewRoomRun(viewRoomShaders, viewRoomOutput);
         if (args is ["render-view-timing", var viewTimingShaders, var viewTimingOutput]) return RenderViewRoomRun(viewTimingShaders, viewTimingOutput, timing: true);
+        if (args is ["render-planar-reflectors", var reflectorShaders, var reflectorOutput, var reflectorCook])
+            return RenderPlanarReflectorsRun(reflectorShaders, reflectorOutput, reflectorCook);
+        if (args is ["render-planar-timing", var mirrorTimingShaders, var mirrorTimingOutput, var mirrorTimingCook, var first])
+            return RenderPlanarReflectorsRun(mirrorTimingShaders, mirrorTimingOutput, mirrorTimingCook, first);
         if(args.Length==4&&args[0]=="glsl-runtime-host-probe")return GlslRuntimeHostRun(args[1..]);
         if(args.Length is 4 or 5&&args[0]=="glsl-images-probe")return GlslImagesRun(args[1..]);
         if(args.Length==4&&args[0]=="forward-default-fxaa")return ForwardDefaultFxaaRun(args[1],args[2],args[3]);

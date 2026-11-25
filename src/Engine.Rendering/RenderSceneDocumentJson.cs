@@ -22,7 +22,7 @@ public static partial class RenderSceneDocumentJson
         {
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 16 }); var root = document.RootElement;
             int schema = root.GetProperty("schemaVersion").GetInt32();
-            if (schema == 17 && allowViews) return ReadRenderViews(root, budget);
+            if (schema is 17 or 18 && allowViews) return ReadRenderViews(root, budget);
             bool localShadows = schema == 16;
             if (localShadows) schema = root.GetProperty("shadowBaseSchema").GetInt32();
             bool lighting = schema == 15;
