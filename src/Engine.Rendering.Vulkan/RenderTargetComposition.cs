@@ -78,6 +78,9 @@ public sealed class RenderTargetProfile
     public string Backend {get;}
     public string[] Implementations=>implementations.ToArray();
     public string[] RequiredFeatures=>requiredFeatures.ToArray();
+    /// <summary>Explicit multisampling selected by this profile. The executing device checks every attachment.</summary>
+    public RenderMsaaSamples Msaa { get; }
+    internal string? MsaaImplementation => Msaa == RenderMsaaSamples.Disabled ? null : MsaaName(Msaa);
     public RenderTargetProfile(string id,int version,string target,IEnumerable<string> implementations,
         string backend="vulkan-forward-v1",IEnumerable<string>? requiredFeatures=null)
     {
@@ -86,6 +89,14 @@ public sealed class RenderTargetProfile
         this.implementations=implementations?.ToArray()??throw new RenderContractException("TARGET_PROFILE_IMPLEMENTATIONS");
         if(this.implementations.Length is <1 or >16||this.implementations.Distinct(StringComparer.Ordinal).Count()!=this.implementations.Length)throw new RenderContractException("TARGET_PROFILE_IMPLEMENTATIONS");
         foreach(var value in this.implementations)RenderCompositionDeclaration.Id(value);
+        var multisampling=this.implementations.Select(MsaaFromName).Where(samples=>samples!=RenderMsaaSamples.Disabled).ToArray();
+        if(multisampling.Length>1)throw new RenderContractException("FORWARD_MSAA_CONFIGURATION","A profile may select one sample count.");
+        Msaa=multisampling.SingleOrDefault();
+        if(Msaa!=RenderMsaaSamples.Disabled)
+        {
+            if(target!="windows"||backend!="vulkan-forward-v1")throw new RenderContractException("TARGET_FORWARD_MSAA","MSAA requires Windows Vulkan Forward.");
+            if(this.implementations.Contains("fxaa-v1",StringComparer.Ordinal))throw new RenderContractException("FORWARD_MSAA_FXAA_CONFLICT","Omit FXAA when selecting MSAA.");
+        }
         this.requiredFeatures=requiredFeatures?.ToArray()??[];
         if(this.requiredFeatures.Length>16||this.requiredFeatures.Distinct(StringComparer.Ordinal).Count()!=this.requiredFeatures.Length)throw new RenderContractException("TARGET_PROFILE_FEATURES");
         foreach(var value in this.requiredFeatures)RenderCompositionDeclaration.Id(value);
@@ -95,6 +106,25 @@ public sealed class RenderTargetProfile
     public static RenderTargetProfile WindowsLight=>new("windows-light",1,"windows",["forward-v1"]);
     public static RenderTargetProfile WindowsForwardFxaa=>new("windows-forward-fxaa",1,"windows",["forward-v1","fxaa-v1"]);
     public static RenderTargetProfile WindowsDeferred=>new("windows-deferred",1,"windows",["deferred-surface-v1","bloom-v1","fxaa-v1"]);
+
+    /// <summary>Select multisampling in place of any FXAA implementation on this profile.</summary>
+    public RenderTargetProfile WithMsaa(RenderMsaaSamples samples)
+    {
+        if(!Enum.IsDefined(samples))throw new RenderContractException("FORWARD_MSAA_SAMPLE_COUNT","Select 2, 4, or 8 samples.");
+        var list=implementations.Where(value=>MsaaFromName(value)==RenderMsaaSamples.Disabled);
+        if(samples!=RenderMsaaSamples.Disabled)list=list.Where(value=>value!="fxaa-v1").Append(MsaaName(samples));
+        return new(Id,Version,Target,list,Backend,requiredFeatures);
+    }
+    private static string MsaaName(RenderMsaaSamples samples)=>samples switch
+    {
+        RenderMsaaSamples.Two=>"msaa-2-v1", RenderMsaaSamples.Four=>"msaa-4-v1", RenderMsaaSamples.Eight=>"msaa-8-v1",
+        _=>throw new RenderContractException("FORWARD_MSAA_SAMPLE_COUNT")
+    };
+    private static RenderMsaaSamples MsaaFromName(string name)=>name switch
+    {
+        "msaa-2-v1"=>RenderMsaaSamples.Two, "msaa-4-v1"=>RenderMsaaSamples.Four, "msaa-8-v1"=>RenderMsaaSamples.Eight,
+        _=>RenderMsaaSamples.Disabled
+    };
 }
 public sealed class RenderRequirement
 {
@@ -374,21 +404,25 @@ public sealed class RenderCompositionDeclaration
         if(requests.Length is <1 or >16||requests.Select(r=>r.Id).Distinct(StringComparer.Ordinal).Count()!=requests.Length)throw new RenderContractException("TARGET_REQUIREMENT");
         if(geometryKind is not("forward" or "deferred"))throw new RenderContractException("TARGET_GEOMETRY_KIND");
         if(geometryKind=="deferred"&&profile.Target!="windows")throw new RenderContractException("DEFERRED_TARGET_UNSUPPORTED: "+profile.Target);
+        if(geometryKind=="deferred"&&profile.Msaa!=RenderMsaaSamples.Disabled)throw new RenderContractException("TARGET_FORWARD_MSAA","MSAA requires Forward geometry.");
         string geometry=geometryKind=="deferred"?"deferred-surface-v1":"forward-v1";
         if(!requests.Any(r=>r.Id=="geometry"&&r.Required))throw new RenderContractException(geometryKind=="forward"?"TARGET_FORWARD_REQUIRED":"TARGET_DEFERRED_REQUIRED");
         var supported=caps.Implementations;var enabled=profile.Implementations;
-        foreach(var implementation in enabled)if(implementation is not("forward-v1" or "deferred-surface-v1" or "bloom-v1" or "fxaa-v1"))throw new RenderContractException("TARGET_IMPLEMENTATION_UNSUPPORTED: profile="+profile.Id+" implementation="+implementation);
+        var msaa=profile.MsaaImplementation;
+        foreach(var implementation in enabled)if(implementation!=msaa && implementation is not("forward-v1" or "deferred-surface-v1" or "bloom-v1" or "fxaa-v1"))throw new RenderContractException("TARGET_IMPLEMENTATION_UNSUPPORTED: profile="+profile.Id+" implementation="+implementation);
         var result=new List<RenderSelection>();
         foreach(var r in requests)
         {
-            string[] available=r.Id switch{"geometry"=>[geometry],"bloom"=>["bloom-v1"],"anti-aliasing"=>["fxaa-v1"],_=>[]};
-            string? picked=r.AllowedImplementations.FirstOrDefault(i=>i!="omit"&&available.Contains(i,StringComparer.Ordinal)&&enabled.Contains(i,StringComparer.Ordinal)&&supported.Contains(i,StringComparer.Ordinal));
+            string[] available=r.Id switch{"geometry"=>[geometry],"bloom"=>["bloom-v1"],"anti-aliasing"=>[msaa??"fxaa-v1"],_=>[]};
+            string? picked=r.AllowedImplementations.FirstOrDefault(i=>i!="omit"&&available.Contains(i,StringComparer.Ordinal)&&enabled.Contains(i,StringComparer.Ordinal)&&(i==msaa||supported.Contains(i,StringComparer.Ordinal)));
             if(picked is null)
             {
                 if(r.Required||!r.AllowedImplementations.Contains("omit",StringComparer.Ordinal))throw new RenderContractException("TARGET_REQUIREMENT_UNSATISFIED: profile="+profile.Id+" requirement="+r.Id+" allowed="+string.Join(',',r.AllowedImplementations));
                 result.Add(new(r.Id,false,r.AllowedImplementations,"omit","Explicit optional omission: profile/device has no enabled allowed implementation."));
             }
-            else result.Add(new(r.Id,r.Required,r.AllowedImplementations,picked,"Selected first author-allowed implementation enabled by profile and supported by device/backend."));
+            else result.Add(new(r.Id,r.Required,r.AllowedImplementations,picked,picked==msaa
+                ? "Explicit Forward multisampling; attachment and sample capabilities are checked on the executing device."
+                : "Selected first author-allowed implementation enabled by profile and supported by device/backend."));
         }
         if(!result.Any(s=>s.Requirement=="geometry"&&s.Selected==geometry))throw new RenderContractException(geometryKind=="forward"?"TARGET_FORWARD_REQUIRED":"TARGET_DEFERRED_REQUIRED");
         return result.ToArray();
@@ -438,8 +472,10 @@ public sealed class RenderCompositionDeclaration
         if(plan.Histories.Count>0)Need("history-v1","history-store");
         foreach(var s in selections.Where(s=>s.Requirement is "bloom" or "anti-aliasing"))
         {
-            string id=s.Requirement=="bloom"?"user-target-bloom":"user-target-fxaa";var p=plan.Passes.SingleOrDefault(p=>p.Id==id);
-            if((s.Selected=="omit")!=(p is null)||p is not null&&p.Kind!=(s.Requirement=="bloom"?"bloom":"fxaa"))throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
+            string kind=s.Requirement=="bloom"?"bloom":"fxaa";
+            var pass=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-"+kind);
+            bool hasPostPass=s.Selected==kind+"-v1";
+            if(hasPostPass!=(pass is not null)||pass is not null&&pass.Kind!=kind)throw new RenderContractException("TARGET_PLAN_SELECTION_MISMATCH");
         }
         var tone=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-tone");
         var bloom=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-bloom");var fxaa=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-fxaa");
@@ -501,22 +537,29 @@ public sealed class RenderTargetCompositionBuilder
     public ColorPipelinePlan Compile(RenderColor linearOutput,RenderTargetProfile profile,RenderDeviceCapabilities capabilities,IEnumerable<RenderRequirement>? requirements=null)
     {
         if(forward is null)throw new RenderContractException("TARGET_FORWARD_REQUIRED");ArgumentNullException.ThrowIfNull(profile);ArgumentNullException.ThrowIfNull(capabilities);
-        var requested=requirements?.ToArray()??[new("geometry",true,[deferred is null?"forward-v1":"deferred-surface-v1"]),new("bloom",false,["bloom-v1","omit"]),new("anti-aliasing",false,["fxaa-v1","omit"])];
+        var requested=requirements?.ToArray()??[new("geometry",true,[deferred is null?"forward-v1":"deferred-surface-v1"]),new("bloom",false,["bloom-v1","omit"]),new("anti-aliasing",false,[profile.MsaaImplementation??"fxaa-v1","omit"])];
         var original=Colors.BuildLinear(linearOutput);
         if(deferred is not null)original=new(original.Passes,original.OutputResource,original.Histories,original.Buffers,original.StorageBufferBudget,original.Images,original.ResourceProfile,original.GeometryInputs,original.MaterialInputs,original.BudgetPolicy){Deferred=deferred};
         return CompileOriginal(forward,scene!,view!,original,profile,capabilities,requested,explicitTone);
     }
     /// <summary>Recompile only explicitly profile-owned effects. Authored shaders, bindings and history stores are retained.</summary>
     public static ColorPipelinePlan Recompile(ColorPipelinePlan plan,RenderTargetProfile profile,RenderDeviceCapabilities capabilities)
+        => Recompile(plan,profile,capabilities,null);
+
+    /// <summary>Recompile the profile with an explicit replacement for the owned requirements.</summary>
+    public static ColorPipelinePlan Recompile(ColorPipelinePlan plan,RenderTargetProfile profile,RenderDeviceCapabilities capabilities,
+        IEnumerable<RenderRequirement>? requirements)
     {
         ArgumentNullException.ThrowIfNull(plan);var declaration=plan.Composition??throw new RenderContractException("TARGET_DECLARATION_REQUIRED");
         var tone=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-tone");var bloom=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-bloom");
         var fxaa=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-fxaa");
         var original=new ColorPipelinePlan(plan.Passes.Where(p=>p.Id is not("user-target-bloom" or "user-target-tone" or "user-target-fxaa")),bloom?.Input??tone?.Input??fxaa?.Input??plan.OutputResource,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs,plan.BudgetPolicy){Deferred=plan.Deferred};
-        return CompileOriginal(declaration.ForwardId,declaration.SceneId,declaration.ViewId,original,profile,capabilities,declaration.Requirements,tone?.Shader);
+        return CompileOriginal(declaration.ForwardId,declaration.SceneId,declaration.ViewId,original,profile,capabilities,requirements?.ToArray()??declaration.Requirements,tone?.Shader);
     }
     private static ColorPipelinePlan CompileOriginal(string forward,string scene,string view,ColorPipelinePlan original,RenderTargetProfile profile,RenderDeviceCapabilities capabilities,RenderRequirement[] requested,PostShaderPackage? explicitTone)
     {
+        if(profile.Msaa!=RenderMsaaSamples.Disabled&&original.Passes.Any(pass=>pass.Kind=="fxaa"))
+            throw new RenderContractException("FORWARD_MSAA_FXAA_CONFLICT","Omit the explicit FXAA pass when selecting MSAA.");
         if(original.UsesGlslPasses&&profile.Target!="windows")throw new RenderContractException("GLSL_PASS_TARGET_UNSUPPORTED","GLSL fullscreen passes require Windows Vulkan.");
         if(original.UsesDataTextures&&profile.Target!="windows")throw new RenderContractException("DATA_TEXTURE_TARGET_UNSUPPORTED","CPU data texture uploads require Windows Vulkan.");
         var selected=RenderCompositionDeclaration.Select(profile,capabilities,requested,original.Deferred is null?"forward":"deferred");var passes=original.Passes.ToList();

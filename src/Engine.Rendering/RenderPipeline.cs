@@ -7,8 +7,16 @@ public sealed record RenderPipelineSettings(int RenderWidth = 256, int RenderHei
     int OutputWidth = 256, int OutputHeight = 256, bool Bloom = false, float BloomThreshold = 1,
     float BloomIntensity = .2f, float Exposure = 1, float Contrast = 1, float Saturation = 1, bool Fxaa = false)
 {
+    /// <summary>Optional Windows Forward MSAA. FXAA and MSAA cannot be enabled together.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public RenderMsaaSamples Msaa { get; init; }
+
     public void Validate()
     {
+        if (!Enum.IsDefined(Msaa))
+            throw new RenderContractException("FORWARD_MSAA_SAMPLE_COUNT", "Select 2, 4, or 8 samples.");
+        if (Msaa != RenderMsaaSamples.Disabled && Fxaa)
+            throw new RenderContractException("FORWARD_MSAA_FXAA_CONFLICT", "Omit FXAA when selecting MSAA.");
         if (RenderWidth is < 16 or > 512 || RenderHeight is < 16 or > 512 || OutputWidth is < 16 or > 512 || OutputHeight is < 16 or > 512 ||
             (long)RenderWidth * RenderHeight > 262144 || (long)OutputWidth * OutputHeight > 262144)
             throw new RenderContractException("PIPELINE_EXTENT", $"requested render={RenderWidth}x{RenderHeight}, output={OutputWidth}x{OutputHeight}; each axis=16..512 px; each area<=262144 pixels; render/output independent; gpuPresentation uses fixed 1920x1080 (query ForwardRenderer.QueryExtentLimits).");

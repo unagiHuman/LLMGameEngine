@@ -18,6 +18,7 @@ public sealed partial class DevelopmentPipelinePackage
         var files=new SortedDictionary<string,byte[]>(StringComparer.Ordinal);
         foreach(var item in material.ExportFiles())files.Add("material/"+item.Key,item.Value);
         files.Add("effects.comp.spv",fixedResolver?.Invoke("effects.comp.spv")??ReadFixed(effectsPath));files.Add("ui.vert.spv",fixedResolver?.Invoke("ui.vert.spv")??ReadFixed(basePaths.UiVertex));files.Add("ui.frag.spv",fixedResolver?.Invoke("ui.frag.spv")??ReadFixed(basePaths.UiFragment));
+        AddMsaaShaderProducts(files,settings,plan,basePaths);
         var shaders=plan.Passes.Where(p=>p.Shader is not null).Select(p=>p.Shader!).DistinctBy(p=>p.Manifest.CacheKey)
             .OrderBy(p=>p.Manifest.CacheKey,StringComparer.Ordinal).ToArray();
         var shaderReferences=new Dictionary<string,string>(StringComparer.Ordinal);
@@ -105,9 +106,10 @@ public sealed partial class DevelopmentPipelinePackage
         var effects=SpirvAsset.Decode(ReadOwned("effects.comp.spv"),5,"portable-effects");
         var vertex=SpirvAsset.Decode(ReadOwned("ui.vert.spv"),0,"portable-ui-vertex");
         var fragment=SpirvAsset.Decode(ReadOwned("ui.frag.spv"),4,"portable-ui-fragment");
-        var packing=ReadImagePacking(plan,ReadOwned);var validator=ReadTransientValidation(plan,files,ReadOwned);var geometryValidator=ReadGeometryValidation(plan,ReadOwned);if(used.Count!=files.Count)throw new RenderContractException("DEV_PIPELINE_COLOR_UNUSED_FILE");
-        return new(settings,material,null,effects,vertex,fragment,physicalSha256??PostShaderPackage.Hash(owned),plan,imagePacking:packing,transientValidation:validator,geometryValidation:geometryValidator);
+        var packing=ReadImagePacking(plan,ReadOwned);var validator=ReadTransientValidation(plan,files,ReadOwned);var geometryValidator=ReadGeometryValidation(plan,ReadOwned);
+        var msaa=ReadMsaaShaderProducts(settings,plan,ReadOwned);if(used.Count!=files.Count)throw new RenderContractException("DEV_PIPELINE_COLOR_UNUSED_FILE");
+        return new(settings,material,null,effects,vertex,fragment,physicalSha256??PostShaderPackage.Hash(owned),plan,imagePacking:packing,transientValidation:validator,geometryValidation:geometryValidator,msaaShaders:msaa);
     }
-    private static bool ColorAllowed(string name)=>name==ColorPlanName||(name==GeometryValidationName||name==TransientValidationName||name==ImagePackingName||FixedNames.Contains(name,StringComparer.Ordinal))||MaterialNames.Concat(SurfaceMaterialNames).Concat(MaskedShadowMaterialNames).Any(n=>name=="material/"+n)
+    private static bool ColorAllowed(string name)=>name==ColorPlanName||(name==GeometryValidationName||name==TransientValidationName||name==ImagePackingName||FixedNames.Contains(name,StringComparer.Ordinal)||ForwardMsaaShaderProducts.Names.Contains(name,StringComparer.Ordinal))||MaterialNames.Concat(SurfaceMaterialNames).Concat(MaskedShadowMaterialNames).Any(n=>name=="material/"+n)
         ||Enumerable.Range(0,24).Any(i=>PostNames.Any(n=>name==ShaderFolder(i)+n))||Enumerable.Range(0,14).Any(i=>name==TextureName(i))||ColorCubeAllowed(name)||DataTexturePartAllowed(name);
 }

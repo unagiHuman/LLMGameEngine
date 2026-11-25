@@ -36,6 +36,8 @@ public sealed partial class RenderAuthoringComposer
         RenderTargetProfile profile,ShaderProgram? defaultSurface=null)
     {
         ArgumentNullException.ThrowIfNull(compose);ArgumentNullException.ThrowIfNull(profile);
+        if(profile.Msaa!=RenderMsaaSamples.Disabled)
+            throw new RenderContractException("COMMON_EXPORT_MSAA_UNSUPPORTED","Use the Windows Vulkan composition and DevelopmentPipelinePackage for MSAA.");
         using var cooker=ShaderDevelopmentCooker.CreateDeclarationCapture();
         var composer=new RenderAuthoringComposer(cooker,default,defaultSurface);
         var output=compose(composer);

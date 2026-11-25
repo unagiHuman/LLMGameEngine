@@ -85,7 +85,7 @@ Unityのプロフェッショナル
 
 ## 現在地
 
-- Three.js：[G6 区切り1・2](plans/engine-threejs-render-state-progress.md)の公開 SDK は `20261125-013345-a2787c1`。[区切り3](plans/engine-threejs-render-state-progress.md#区切り3-点光源と-spot-の影)は点光源・spot の影と受光切替を実 GPU で確認。配布版・統合・公開結果は専用報告へ記録。[G4 進捗](plans/engine-threejs-vertex-instance-progress.md)／[向きの進捗](plans/engine-gltf-orientation-progress.md)／[G3 進捗](plans/engine-threejs-pbr-maps-progress.md)／[G0 進捗](plans/engine-threejs-discoverability-progress.md)。
+- 描画 API：[Three.js G6](plans/engine-threejs-render-state-progress.md)。面・深度・描画順、複数光、点光源／spot の影、Windows Forward の選択式 MSAA を追加。既定の両面影と FXAA を維持。実 GPU 比較・回帰・配布 SDK の結果は[専用報告](artifacts/threejs-render-state/report.md)。
 
 - GLSL レンダリング資源の段 c は、両ランタイムで公式 GPU 回帰と段 2a・2b・2c のプローブ、3 作例の画像を確認。[進捗](plans/engine-glsl-render-target-c-progress.md)と共通 root の作業報告を参照。
 - GLSL入口：型付きGraph変換、GPU数値・5例の1080p画像、標準Post入力、候補SDKの同一PID更新・NativeAOT配布と指定検査を確認。統合・公開は進行中。[進捗](plans/engine-glsl-entry-progress.md)。

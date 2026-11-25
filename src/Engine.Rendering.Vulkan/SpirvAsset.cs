@@ -7,6 +7,43 @@ namespace Engine.Rendering.Vulkan;
 /// <summary>Bounded structural guard for W3/W4 compiler-owned shaders, not a SPIR-V validator.</summary>
 internal sealed record SpirvAsset(string Path, string Sha256, uint[] Words)
 {
+    internal SpirvAsset WithCentroidInput(uint location)
+    {
+        const uint opDecorate = 71, opVariable = 59, inputStorage = 1;
+        const uint flat = 14, centroid = 16, sample = 17, locationDecoration = 30;
+        var inputs = new HashSet<uint>();
+        var annotated = new HashSet<uint>();
+        var locations = new List<(uint Id, int AfterDecoration)>();
+        for (int i = 5; i < Words.Length;)
+        {
+            int count = (int)(Words[i] >> 16);
+            uint operation = Words[i] & 0xffff;
+            if (operation == opVariable && count >= 4 && Words[i + 3] == inputStorage)
+                inputs.Add(Words[i + 2]);
+            if (operation == opDecorate && count >= 3)
+            {
+                uint decoration = Words[i + 2];
+                if (decoration is flat or centroid or sample) annotated.Add(Words[i + 1]);
+                if (decoration == locationDecoration && count == 4 && Words[i + 3] == location)
+                    locations.Add((Words[i + 1], i + count));
+            }
+            i += count;
+        }
+        foreach (var (id, after) in locations)
+        {
+            if (!inputs.Contains(id) || annotated.Contains(id)) continue;
+            var words = new uint[Words.Length + 3];
+            Words.AsSpan(0, after).CopyTo(words);
+            words[after] = (3u << 16) | opDecorate;
+            words[after + 1] = id;
+            words[after + 2] = centroid;
+            Words.AsSpan(after).CopyTo(words.AsSpan(after + 3));
+            var variant = this with { Words = words };
+            return variant with { Sha256 = Convert.ToHexStringLower(SHA256.HashData(variant.Encode())) };
+        }
+        return this;
+    }
+
     internal byte[] Encode()
     {
         var bytes=new byte[checked(Words.Length*4)];

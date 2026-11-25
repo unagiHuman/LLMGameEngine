@@ -26,6 +26,7 @@ public sealed partial class DevelopmentPipelinePackage
     private readonly PostShaderPackage? post;
     private readonly SpirvAsset effects,uiVertex,uiFragment;
     private readonly SpirvAsset? imagePacking,transientValidation,geometryValidation;
+    private readonly ForwardMsaaShaderProducts? msaaShaders;
     public ColorPipelinePlan? ColorPipeline {get;}
     public RenderDeferredPipelineDefinition? Deferred=>ColorPipeline?.Deferred;
     public MaterialProgramLibrary? MaterialPrograms{get;}
@@ -44,18 +45,18 @@ public sealed partial class DevelopmentPipelinePackage
         if(Deferred is not null)throw new RenderContractException("DEV_PIPELINE_DEFERRED_TARGET_RECOMPILE_UNSUPPORTED");
         var plan=RenderTargetCompositionBuilder.Recompile(ColorPipeline??throw new RenderContractException("TARGET_DECLARATION_REQUIRED"),profile,declaredCapabilities);
         byte[] Fixed(string name)=>(name switch{GeometryValidationName=>geometryValidation,TransientValidationName=>transientValidation,ImagePackingName=>imagePacking??throw new RenderContractException("DEV_PIPELINE_IMAGE_PACKING_REQUIRED"),"effects.comp.spv"=>effects,"ui.vert.spv"=>uiVertex,"ui.frag.spv"=>uiFragment,_=>throw new RenderContractException("DEV_PIPELINE_FILES")})?.Encode()??[];
-        var empty=new ForwardShaderPaths("","","","","","");
+        var empty=new ForwardShaderPaths("","","","","",""){OwnedMsaaShaders=msaaShaders};
         return MaterialPrograms is null?CreateColor(material,Settings,empty,"",plan,Fixed):CreatePrograms(material,null,Settings,empty,"",plan,MaterialPrograms,Fixed);
     }
-    private DevelopmentPipelinePackage(RenderPipelineSettings settings,MaterialShaderPackage m,PostShaderPackage? p,SpirvAsset e,SpirvAsset v,SpirvAsset f,string hash,ColorPipelinePlan? colorPipeline=null,MaterialProgramLibrary? materialPrograms=null,SpirvAsset? imagePacking=null,SpirvAsset? transientValidation=null,SpirvAsset? geometryValidation=null)
-    {this.geometryValidation=geometryValidation;this.transientValidation=transientValidation;this.imagePacking=imagePacking;if(MaterialShaderAuthoring.IsBound(m.Fragment))throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_BOUND");if(materialPrograms?.DeclaredShadows.Values.Any(s=>(colorPipeline?.Deferred?.SceneId??colorPipeline?.Composition?.SceneId)!=s.SceneId)==true)throw new RenderContractException("RENDER_SHADOW_SCENE");MaterialPrograms=materialPrograms;Settings=settings;material=m;post=p;effects=e;uiVertex=v;uiFragment=f;PayloadSha256=hash;ColorPipeline=colorPipeline;}
+    private DevelopmentPipelinePackage(RenderPipelineSettings settings,MaterialShaderPackage m,PostShaderPackage? p,SpirvAsset e,SpirvAsset v,SpirvAsset f,string hash,ColorPipelinePlan? colorPipeline=null,MaterialProgramLibrary? materialPrograms=null,SpirvAsset? imagePacking=null,SpirvAsset? transientValidation=null,SpirvAsset? geometryValidation=null,ForwardMsaaShaderProducts? msaaShaders=null)
+    {this.msaaShaders=msaaShaders;this.geometryValidation=geometryValidation;this.transientValidation=transientValidation;this.imagePacking=imagePacking;if(MaterialShaderAuthoring.IsBound(m.Fragment))throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_BOUND");if(materialPrograms?.DeclaredShadows.Values.Any(s=>(colorPipeline?.Deferred?.SceneId??colorPipeline?.Composition?.SceneId)!=s.SceneId)==true)throw new RenderContractException("RENDER_SHADOW_SCENE");MaterialPrograms=materialPrograms;Settings=settings;material=m;post=p;effects=e;uiVertex=v;uiFragment=f;PayloadSha256=hash;ColorPipeline=colorPipeline;}
 
     public ForwardRenderer CreateRenderer()=>CreateRenderer(false,null);
     /// <summary>Optional initialization timings and a device/driver/package-specific pipeline cache directory.</summary>
     public ForwardRenderer CreateRenderer(bool profileInitialization,string? pipelineCacheDirectory)
     {
         if(Deferred is not null)return CreateDeferredRenderer(Settings,false,profileInitialization,pipelineCacheDirectory);
-        var paths=new ForwardShaderPaths("","","","","",""){MaterialPackage=material,MaterialPrograms=MaterialPrograms,OwnedUiVertex=uiVertex,OwnedUiFragment=uiFragment,PipelineCacheIdentity=PayloadSha256};
+        var paths=new ForwardShaderPaths("","","","","",""){MaterialPackage=material,MaterialPrograms=MaterialPrograms,OwnedUiVertex=uiVertex,OwnedUiFragment=uiFragment,OwnedMsaaShaders=msaaShaders,PipelineCacheIdentity=PayloadSha256};
         return new(paths,Settings,new RenderPipelineShaderPaths(""){AuthoredPost=post,ColorPipeline=ColorPipeline,OwnedEffects=effects,OwnedImagePacking=imagePacking,OwnedTransientValidation=transientValidation,OwnedGeometryValidation=geometryValidation},null,false,profileInitialization,pipelineCacheDirectory);
     }
     public ForwardRenderer CreateGpuPresentationRenderer()=>CreateGpuPresentationRenderer(false,null);
@@ -69,6 +70,7 @@ public sealed partial class DevelopmentPipelinePackage
     {
         if(Deferred is not null)return CreateDeferredRenderer(Settings with{RenderWidth=1920,RenderHeight=1080,OutputWidth=1920,OutputHeight=1080},true,profileInitialization,pipelineCacheDirectory,overlayShaders);
         var paths=new ForwardShaderPaths("","","","","",""){MaterialPackage=material,MaterialPrograms=MaterialPrograms,OwnedUiVertex=uiVertex,OwnedUiFragment=uiFragment,PipelineCacheIdentity=PayloadSha256,OverlayShaders=overlayShaders};
+        paths=paths with {OwnedMsaaShaders=msaaShaders};
         var display=Settings with{RenderWidth=1920,RenderHeight=1080,OutputWidth=1920,OutputHeight=1080};
         return new(paths,display,new RenderPipelineShaderPaths(""){AuthoredPost=post,ColorPipeline=ColorPipeline,OwnedEffects=effects,OwnedImagePacking=imagePacking,OwnedTransientValidation=transientValidation,OwnedGeometryValidation=geometryValidation},null,true,profileInitialization,pipelineCacheDirectory);
     }
@@ -93,6 +95,7 @@ public sealed partial class DevelopmentPipelinePackage
         foreach(var item in material.ExportFiles())files.Add("material/"+item.Key,item.Value);
         if(post is not null)foreach(var item in post.ExportFiles())files.Add("post/"+item.Key,item.Value);
         files.Add("effects.comp.spv",ReadFixed(effectsPath));files.Add("ui.vert.spv",ReadFixed(basePaths.UiVertex));files.Add("ui.frag.spv",ReadFixed(basePaths.UiFragment));
+        AddMsaaShaderProducts(files,settings,null,basePaths);
         byte[] configuration=JsonSerializer.SerializeToUtf8Bytes(settings,DevelopmentPipelineJson.Default.RenderPipelineSettings);
         long length=12L+configuration.Length+files.Sum(p=>2L+Encoding.UTF8.GetByteCount(p.Key)+4+p.Value.Length);
         if(length>MaximumBytes)throw new RenderContractException("DEV_PIPELINE_SIZE");
@@ -130,7 +133,8 @@ public sealed partial class DevelopmentPipelinePackage
             if(!reader.ReadBytes(4).AsSpan().SequenceEqual("DPV1"u8))throw new RenderContractException("DEV_PIPELINE_VERSION");
             int settingsLength=reader.ReadInt32();if(settingsLength is <=0 or >4096||settingsLength>stream.Length-stream.Position)throw new RenderContractException("DEV_PIPELINE_SETTINGS_SIZE");
             var settings=JsonSerializer.Deserialize(reader.ReadBytes(settingsLength),DevelopmentPipelineJson.Default.RenderPipelineSettings)??throw new RenderContractException("DEV_PIPELINE_SETTINGS");ValidateSettings(settings);
-            int count=reader.ReadInt32();if(count is not(17 or 20 or 22 or 25))throw new RenderContractException("DEV_PIPELINE_FILES");
+            int count=reader.ReadInt32();int msaaFiles=SettingsUseMsaa(settings,null)?ForwardMsaaShaderProducts.Names.Length:0;
+            if(count-msaaFiles is not(17 or 20 or 22 or 25))throw new RenderContractException("DEV_PIPELINE_FILES");
             var files=new Dictionary<string,byte[]>(StringComparer.Ordinal);string previous="";
             for(int i=0;i<count;i++)
             {
@@ -146,13 +150,26 @@ public sealed partial class DevelopmentPipelinePackage
             var p=hasPost?PostShaderPackage.LoadFiles(PostNames.ToDictionary(n=>n,n=>files["post/"+n],StringComparer.Ordinal)):null;
             if(p is not null&&p.Manifest.BindingAbi!=PostShaderPackage.Abi)throw new RenderContractException("DEV_PIPELINE_POST_ABI");
             foreach(string n in FixedNames)used.Add(n);if(hasPost)foreach(string n in PostNames)used.Add("post/"+n);
+            var msaa=ReadMsaaShaderProducts(settings,null,Read);
             if(used.Count!=files.Count)throw new RenderContractException("DEV_PIPELINE_FILES");
-            return new(settings,m,p,SpirvAsset.Decode(files["effects.comp.spv"],5,"portable-effects"),SpirvAsset.Decode(files["ui.vert.spv"],0,"portable-ui-vertex"),SpirvAsset.Decode(files["ui.frag.spv"],4,"portable-ui-fragment"),PostShaderPackage.Hash(owned));
+            return new(settings,m,p,SpirvAsset.Decode(files["effects.comp.spv"],5,"portable-effects"),SpirvAsset.Decode(files["ui.vert.spv"],0,"portable-ui-vertex"),SpirvAsset.Decode(files["ui.frag.spv"],4,"portable-ui-fragment"),PostShaderPackage.Hash(owned),msaaShaders:msaa);
         }
         catch(Exception e)when(e is EndOfStreamException or JsonException or DecoderFallbackException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException or ArgumentException)
         {throw new RenderContractException("DEV_PIPELINE_SCHEMA");}
     }
-    private static bool Allowed(string name)=>FixedNames.Contains(name,StringComparer.Ordinal)||MaterialNames.Concat(SurfaceMaterialNames).Concat(MaskedShadowMaterialNames).Any(n=>name=="material/"+n)||PostNames.Any(n=>name=="post/"+n);
+    private static bool Allowed(string name)=>FixedNames.Contains(name,StringComparer.Ordinal)||ForwardMsaaShaderProducts.Names.Contains(name,StringComparer.Ordinal)||MaterialNames.Concat(SurfaceMaterialNames).Concat(MaskedShadowMaterialNames).Any(n=>name=="material/"+n)||PostNames.Any(n=>name=="post/"+n);
+    private static bool SettingsUseMsaa(RenderPipelineSettings settings,ColorPipelinePlan? plan)
+        =>settings.Msaa!=RenderMsaaSamples.Disabled||plan?.Composition?.Profile.Msaa is RenderMsaaSamples.Two or RenderMsaaSamples.Four or RenderMsaaSamples.Eight;
+    private static void AddMsaaShaderProducts(IDictionary<string,byte[]> files,RenderPipelineSettings settings,ColorPipelinePlan? plan,ForwardShaderPaths paths)
+    {
+        if(!SettingsUseMsaa(settings,plan))return;
+        var folder=string.IsNullOrEmpty(paths.Fragment)?null:Path.GetDirectoryName(Path.GetFullPath(paths.Fragment));
+        foreach(string name in ForwardMsaaShaderProducts.Names)
+            files.Add(name,paths.OwnedMsaaShaders?.Get(name).Encode() ??
+                (folder is not null?ReadFixed(Path.Combine(folder,name)):throw new RenderContractException("DEV_PIPELINE_MSAA_PRODUCTS_REQUIRED","Cook or save MSAA with the SDK fixed products.")));
+    }
+    private static ForwardMsaaShaderProducts? ReadMsaaShaderProducts(RenderPipelineSettings settings,ColorPipelinePlan? plan,Func<string,byte[]> read)
+        =>SettingsUseMsaa(settings,plan)?ForwardMsaaShaderProducts.Load(read):null;
     private static void ValidateSettings(RenderPipelineSettings settings)
     {
         if(settings is null)throw new RenderContractException("DEV_PIPELINE_SETTINGS");settings.Validate();

@@ -50,6 +50,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void CreateTransparentLoadPass()
     {
+        if(Msaa!=RenderMsaaSamples.Disabled){CreateMultisampleTransparentPass();return;}
         uint count=ForwardColorAttachmentCount+1,depthIndex=count-1;
         AttachmentDescription* attachments=stackalloc AttachmentDescription[8];
         attachments[0]=Attachment(_color.Format,ImageLayout.ColorAttachmentOptimal);attachments[1]=Attachment(_ids.Format,ImageLayout.ColorAttachmentOptimal);attachments[depthIndex]=Attachment(_depthFormat,ImageLayout.DepthStencilReadOnlyOptimal);
@@ -232,8 +233,12 @@ public sealed unsafe partial class ForwardRenderer
     {
         // LOAD needs attachment access masks; Apply extends the original Depth barrier to read-only Depth tests.
         OpaqueAttachmentLoadBarrier("color",_color,ImageLayout.ColorAttachmentOptimal,PipelineStageFlags.ColorAttachmentOutputBit,AccessFlags.ColorAttachmentWriteBit,AccessFlags.ColorAttachmentReadBit|AccessFlags.ColorAttachmentWriteBit);
-        OpaqueAttachmentLoadBarrier("objectId",_ids,ImageLayout.ColorAttachmentOptimal,PipelineStageFlags.ColorAttachmentOutputBit,AccessFlags.ColorAttachmentWriteBit,AccessFlags.ColorAttachmentReadBit);
-        if(UsesForwardSurfaceData)OpaqueAttachmentLoadBarrier("surface-data",_surfaceData!,ImageLayout.ColorAttachmentOptimal,PipelineStageFlags.ColorAttachmentOutputBit,AccessFlags.ColorAttachmentWriteBit,AccessFlags.ColorAttachmentReadBit);
+        if(Msaa!=RenderMsaaSamples.Disabled)PrepareMultisampleTransparentAttachments();
+        else
+        {
+            OpaqueAttachmentLoadBarrier("objectId",_ids,ImageLayout.ColorAttachmentOptimal,PipelineStageFlags.ColorAttachmentOutputBit,AccessFlags.ColorAttachmentWriteBit,AccessFlags.ColorAttachmentReadBit);
+            if(UsesForwardSurfaceData)OpaqueAttachmentLoadBarrier("surface-data",_surfaceData!,ImageLayout.ColorAttachmentOptimal,PipelineStageFlags.ColorAttachmentOutputBit,AccessFlags.ColorAttachmentWriteBit,AccessFlags.ColorAttachmentReadBit);
+        }
         ClearValue* clears=stackalloc ClearValue[8];for(int i=0;i<8;i++)clears[i]=new(){Color=new ClearColorValue(0f,0f,0f,0f)};
         var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,ClearValueCount=UsesTransparentTemporal?8u:0u,PClearValues=clears,RenderPass=_transparentPass,Framebuffer=_transparentFramebuffer,RenderArea=new(new(0,0),new(_renderWidth,_renderHeight))};
         _vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(_renderWidth,_renderHeight);

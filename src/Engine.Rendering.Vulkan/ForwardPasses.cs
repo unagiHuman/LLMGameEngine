@@ -29,8 +29,13 @@ public sealed unsafe partial class ForwardRenderer
         attachments[0]=Attachment(_color.Format,ImageLayout.ColorAttachmentOptimal);attachments[1]=Attachment(Format.R32Uint,ImageLayout.ColorAttachmentOptimal);attachments[depthIndex]=Attachment(_depthFormat,ImageLayout.DepthStencilAttachmentOptimal);
         if(UsesForwardSurfaceData)attachments[2]=Attachment(_surfaceData!.Format,ImageLayout.ColorAttachmentOptimal);
         AttachmentReference* colors=stackalloc AttachmentReference[3];colors[0]=new(0,ImageLayout.ColorAttachmentOptimal);colors[1]=new(1,ImageLayout.ColorAttachmentOptimal);colors[2]=new(2,ImageLayout.ColorAttachmentOptimal);var depth=new AttachmentReference(depthIndex,ImageLayout.DepthStencilAttachmentOptimal);
-        var subpass=new SubpassDescription{PipelineBindPoint=PipelineBindPoint.Graphics,ColorAttachmentCount=count-1,PColorAttachments=colors,PDepthStencilAttachment=&depth};var create=new RenderPassCreateInfo{SType=StructureType.RenderPassCreateInfo,AttachmentCount=count,PAttachments=attachments,SubpassCount=1,PSubpasses=&subpass};Check(_vk.CreateRenderPass(_device,in create,null,out _forwardPass),"CreateForwardPass");Created();
-        ImageView* views=stackalloc ImageView[4];views[0]=_color.View;views[1]=_ids.View;views[depthIndex]=_depth.View;if(UsesForwardSurfaceData)views[2]=_surfaceData!.View;var fb=new FramebufferCreateInfo{SType=StructureType.FramebufferCreateInfo,RenderPass=_forwardPass,AttachmentCount=count,PAttachments=views,Width=_color.Width,Height=_color.Height,Layers=1};Check(_vk.CreateFramebuffer(_device,in fb,null,out _forwardFramebuffer),"CreateForwardFramebuffer");Created();
+        var subpass=new SubpassDescription{PipelineBindPoint=PipelineBindPoint.Graphics,ColorAttachmentCount=count-1,PColorAttachments=colors,PDepthStencilAttachment=&depth};var create=new RenderPassCreateInfo{SType=StructureType.RenderPassCreateInfo,AttachmentCount=count,PAttachments=attachments,SubpassCount=1,PSubpasses=&subpass};
+        if(Msaa!=RenderMsaaSamples.Disabled)CreateMultisampleForwardPass();
+        else
+        {
+            Check(_vk.CreateRenderPass(_device,in create,null,out _forwardPass),"CreateForwardPass");Created();
+            ImageView* views=stackalloc ImageView[4];views[0]=_color.View;views[1]=_ids.View;views[depthIndex]=_depth.View;if(UsesForwardSurfaceData)views[2]=_surfaceData!.View;var fb=new FramebufferCreateInfo{SType=StructureType.FramebufferCreateInfo,RenderPass=_forwardPass,AttachmentCount=count,PAttachments=views,Width=_color.Width,Height=_color.Height,Layers=1};Check(_vk.CreateFramebuffer(_device,in fb,null,out _forwardFramebuffer),"CreateForwardFramebuffer");Created();
+        }
         var attachment=Attachment(_depthFormat,ImageLayout.DepthStencilAttachmentOptimal);depth.Attachment=0;subpass.ColorAttachmentCount=0;subpass.PColorAttachments=null;create.AttachmentCount=1;create.PAttachments=&attachment;Check(_vk.CreateRenderPass(_device,in create,null,out _shadowPass),"CreateShadowPass");Created();
     }
     private static AttachmentDescription Attachment(Format format,ImageLayout layout)=>new(){Format=format,Samples=SampleCountFlags.Count1Bit,LoadOp=AttachmentLoadOp.Clear,StoreOp=AttachmentStoreOp.Store,StencilLoadOp=AttachmentLoadOp.DontCare,StencilStoreOp=AttachmentStoreOp.DontCare,InitialLayout=layout,FinalLayout=layout};
@@ -46,13 +51,19 @@ public sealed unsafe partial class ForwardRenderer
     private ShaderModule Module(SpirvAsset asset,bool candidate=false)
     {ValidateModuleWorkgroup(asset);fixed(uint* words=asset.Words){var create=new ShaderModuleCreateInfo{SType=StructureType.ShaderModuleCreateInfo,CodeSize=(nuint)(asset.Words.Length*4),PCode=words};long timing=InitializationStart();Result result=_vk.CreateShaderModule(_device,in create,null,out var module);InitializationEnd("shader-module",timing,asset.Sha256);if(candidate)CandidateCheck(result,"CreateModule");else Check(result,"CreateModule");Created();return module;}}
     private Pipeline Pipeline(SpirvAsset vertex,SpirvAsset? fragment,RenderPass pass,PipelineLayout layout,bool shadow,bool ui,bool candidate=false,uint surfaceAttachmentCount=0,ForwardMaterialBlend materialBlend=ForwardMaterialBlend.Opaque,bool transparentTemporal=false,bool deformationMotion=false,bool imageUi=false,bool sceneBackground=false,bool tangentInput=false,bool attributeOffsets=false,
-        RasterPipelineState rasterState=default, string? facingFragment=null, SpirvAsset? facingAsset=null, MaterialShaderPackage? sceneLightShader=null
+        RasterPipelineState rasterState=default, string? facingFragment=null, SpirvAsset? facingAsset=null, MaterialShaderPackage? sceneLightShader=null,
+        bool resolveGuides=false
 #if SHADER_DEVELOPMENT_WORKER
         ,bool background=false
 #endif
         )
     {
         ShaderModule vs=default,fs=default;Pipeline pipeline=default;
+        bool multisampledForward=!resolveGuides&&(pass.Handle==_forwardPass.Handle||(_transparentPass.Handle!=0&&pass.Handle==_transparentPass.Handle));
+        // A covered sample can lie inside a primitive whose pixel center is outside.
+        // Use a covered interpolation location for the Forward material UV (location 2).
+        if (Msaa != RenderMsaaSamples.Disabled && multisampledForward && !ui && !sceneBackground)
+            fragment = fragment?.WithCentroidInput(2);
         try
         {
 #if SHADER_DEVELOPMENT_WORKER
@@ -78,7 +89,8 @@ public sealed unsafe partial class ForwardRenderer
                 throw new RenderContractException("FORWARD_VERTEX_INPUT_ATTRIBUTES", $"Need {attributeCount} vertex attributes; maxVertexInputAttributes={_deviceLimits.MaxVertexInputAttributes}.");
             var input=new PipelineVertexInputStateCreateInfo{SType=StructureType.PipelineVertexInputStateCreateInfo,VertexBindingDescriptionCount=sceneBackground?0u:ui?1u:extraVertex?3u:2u,PVertexBindingDescriptions=bindings,VertexAttributeDescriptionCount=attributeCount,PVertexAttributeDescriptions=attrs};var assembly=new PipelineInputAssemblyStateCreateInfo{SType=StructureType.PipelineInputAssemblyStateCreateInfo,Topology=PrimitiveTopology.TriangleList};
             var viewport=new PipelineViewportStateCreateInfo{SType=StructureType.PipelineViewportStateCreateInfo,ViewportCount=1,ScissorCount=1};DynamicState* dynamic=stackalloc DynamicState[2];dynamic[0]=DynamicState.Viewport;dynamic[1]=DynamicState.Scissor;var dynamicState=new PipelineDynamicStateCreateInfo{SType=StructureType.PipelineDynamicStateCreateInfo,DynamicStateCount=2,PDynamicStates=dynamic};
-            var raster=new PipelineRasterizationStateCreateInfo{SType=StructureType.PipelineRasterizationStateCreateInfo,PolygonMode=PolygonMode.Fill,CullMode=RasterCull(rasterState.Side),FrontFace=rasterState.Mirrored?FrontFace.Clockwise:FrontFace.CounterClockwise,LineWidth=1};var multisample=new PipelineMultisampleStateCreateInfo{SType=StructureType.PipelineMultisampleStateCreateInfo,RasterizationSamples=SampleCountFlags.Count1Bit};
+            var raster=new PipelineRasterizationStateCreateInfo{SType=StructureType.PipelineRasterizationStateCreateInfo,PolygonMode=PolygonMode.Fill,CullMode=RasterCull(rasterState.Side),FrontFace=rasterState.Mirrored?FrontFace.Clockwise:FrontFace.CounterClockwise,LineWidth=1};
+            var multisample=new PipelineMultisampleStateCreateInfo{SType=StructureType.PipelineMultisampleStateCreateInfo,RasterizationSamples=multisampledForward?ForwardSampleCount:SampleCountFlags.Count1Bit};
             if (rasterState.Offset is { } offset)
             {
                 raster.DepthBiasEnable = true;
@@ -103,11 +115,12 @@ public sealed unsafe partial class ForwardRenderer
                 blendAttachments[0]=new(){BlendEnable=true,SrcColorBlendFactor=alpha?BlendFactor.SrcAlpha:BlendFactor.One,DstColorBlendFactor=premultiplied||materialBlend==ForwardMaterialBlend.AlphaBlend?BlendFactor.OneMinusSrcAlpha:BlendFactor.One,ColorBlendOp=BlendOp.Add,SrcAlphaBlendFactor=BlendFactor.Zero,DstAlphaBlendFactor=BlendFactor.One,AlphaBlendOp=BlendOp.Add,ColorWriteMask=ColorComponentFlags.RBit|ColorComponentFlags.GBit|ColorComponentFlags.BBit};
                 blendAttachments[1]=new(){ColorWriteMask=0};blendAttachments[2]=new(){ColorWriteMask=0};
             }
-            if(sceneBackground){blendAttachments[1].ColorWriteMask=0;blendAttachments[2].ColorWriteMask=0;}
+            if(resolveGuides){depth.DepthTestEnable=true;depth.DepthWriteEnable=true;depth.DepthCompareOp=CompareOp.Always;blendAttachments[0].ColorWriteMask=ColorComponentFlags.RBit;}
+            else if(sceneBackground){blendAttachments[1].ColorWriteMask=0;blendAttachments[2].ColorWriteMask=0;}
             if(imageUi){blendAttachments[0].BlendEnable=true;blendAttachments[0].SrcColorBlendFactor=BlendFactor.SrcAlpha;blendAttachments[0].DstColorBlendFactor=BlendFactor.OneMinusSrcAlpha;blendAttachments[0].ColorBlendOp=BlendOp.Add;blendAttachments[0].SrcAlphaBlendFactor=BlendFactor.One;blendAttachments[0].DstAlphaBlendFactor=BlendFactor.OneMinusSrcAlpha;blendAttachments[0].AlphaBlendOp=BlendOp.Add;}
             if(pass.Handle==_transparentPass.Handle)ApplyTransparentTemporalBlend(blendAttachments,transparentTemporal);
             var blend=new PipelineColorBlendStateCreateInfo{SType=StructureType.PipelineColorBlendStateCreateInfo,AttachmentCount=imageUi?1u:surfaceAttachmentCount>0?surfaceAttachmentCount:shadow?0u:pass.Handle==_transparentPass.Handle?ForwardColorAttachmentCount:UsesForwardSurfaceData?3u:2u,PAttachments=blendAttachments};
-            var create=new GraphicsPipelineCreateInfo{SType=StructureType.GraphicsPipelineCreateInfo,Flags=_pipelineStatsEnabled?PipelineCreateFlags.CreateCaptureStatisticsBitKhr:0,StageCount=fragment is null?1u:2u,PStages=stages,PVertexInputState=&input,PInputAssemblyState=&assembly,PViewportState=&viewport,PRasterizationState=&raster,PMultisampleState=&multisample,PDepthStencilState=&depth,PColorBlendState=&blend,PDynamicState=&dynamicState,Layout=layout,RenderPass=pass,Subpass=0,BasePipelineIndex=-1};
+            var create=new GraphicsPipelineCreateInfo{SType=StructureType.GraphicsPipelineCreateInfo,Flags=_pipelineStatsEnabled?PipelineCreateFlags.CreateCaptureStatisticsBitKhr:0,StageCount=fragment is null?1u:2u,PStages=stages,PVertexInputState=&input,PInputAssemblyState=&assembly,PViewportState=&viewport,PRasterizationState=&raster,PMultisampleState=&multisample,PDepthStencilState=&depth,PColorBlendState=&blend,PDynamicState=&dynamicState,Layout=layout,RenderPass=pass,Subpass=resolveGuides?1u:0u,BasePipelineIndex=-1};
             long timing=InitializationStart();
 #if SHADER_DEVELOPMENT_WORKER
             Result result=CreateBudgetGraphicsPipelines(_device,background?default:_driverPipelineCache,1,in create,null,out pipeline);

@@ -69,5 +69,14 @@ public sealed partial class ColorPipelinePlan
         return new(checks, featureSubjects);
     }
 
-    public RenderTargetCheckResult CheckTarget(string target) => RenderTargetSupport.Check(TargetCheckRequest(), target);
+    public RenderTargetCheckResult CheckTarget(string target)
+    {
+        var check=RenderTargetSupport.Check(TargetCheckRequest(),target);
+        if(Composition?.Profile.Msaa is not { } samples || samples==RenderMsaaSamples.Disabled || check.CanonicalTarget=="windows")
+            return check;
+        var diagnostic=RenderingAuthoringDiagnostics.Create("TARGET_FORWARD_MSAA","The profile selects multisampling, which requires Windows Vulkan Forward.",
+            "target:geometry","Windows Vulkan Forward",check.CanonicalTarget,"Use a supported target profile.",target:target);
+        return new(check.Target,check.CanonicalTarget,check.Backend,check.ShaderTarget,check.CompilerImplemented,check.RuntimeImplemented,
+            check.ShaderCompileCompatible,false,check.ExecutionProfile,[..check.Diagnostics,diagnostic],check.StorageBufferBudgets);
+    }
 }
