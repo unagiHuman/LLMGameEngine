@@ -27,6 +27,10 @@ internal static partial class Program
             return RenderPlanarReflectorsRun(reflectorShaders, reflectorOutput, reflectorCook);
         if (args is ["render-planar-timing", var mirrorTimingShaders, var mirrorTimingOutput, var mirrorTimingCook, var first])
             return RenderPlanarReflectorsRun(mirrorTimingShaders, mirrorTimingOutput, mirrorTimingCook, first);
+        if (args is ["render-cube-views", var cubeShaders, var cubeOutput, var cubeCook])
+            return RenderCubeViewsRun(cubeShaders, cubeOutput, cubeCook);
+        if (args is ["render-cube-timing", var cubeTimingShaders, var cubeTimingOutput, var cubeTimingCook, var firstCube])
+            return RenderCubeViewsRun(cubeTimingShaders, cubeTimingOutput, cubeTimingCook, firstCube);
         if(args.Length==4&&args[0]=="glsl-runtime-host-probe")return GlslRuntimeHostRun(args[1..]);
         if(args.Length is 4 or 5&&args[0]=="glsl-images-probe")return GlslImagesRun(args[1..]);
         if(args.Length==4&&args[0]=="forward-default-fxaa")return ForwardDefaultFxaaRun(args[1],args[2],args[3]);

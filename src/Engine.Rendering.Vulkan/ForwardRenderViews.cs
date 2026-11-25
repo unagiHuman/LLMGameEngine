@@ -86,13 +86,16 @@ public sealed unsafe partial class ForwardRenderer
         }
         if (views.Views.Any(view => view.RetainDepth))
             RequireViewFormat(_depthFormat, FormatFeatureFlags.SampledImageBit);
+        ValidateRenderCube(scene);
     }
 
     private Dictionary<string, MaterialProgramBinding>? RenderViewProgramBindings(ForwardScene scene)
     {
         if (scene.Views is not { } views) return null;
         var bindings = new Dictionary<string, MaterialProgramBinding>(StringComparer.Ordinal);
-        foreach (string id in views.MaterialInputs.Where(input => input.SampleName is not null).Select(input => input.MaterialId).Distinct())
+        var materialIds = views.MaterialInputs.Where(input => input.SampleName is not null).Select(input => input.MaterialId)
+            .Concat(views.CubeMaterialInputs.Select(input => input.MaterialId)).Distinct();
+        foreach (string id in materialIds)
         {
             var material = scene.Materials.SingleOrDefault(item => item.Id == id);
             var binding = material is null ? null : _materialProgramLibrary?.Resolve(material);
@@ -329,7 +332,7 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private void PrepareRenderView(ForwardFrameInput main, RenderViewTarget target, RenderViews views,
-        RenderView2D view, uint shadowSize, float[] displacementBounds)
+        RenderView2D view, uint shadowSize, float[] displacementBounds, ForwardInstance[]? selectedInstances = null)
     {
         var source = main.Scene.Camera;
         var camera = view.Camera with { LightViewProjection = source.LightViewProjection, DirectionToLight = source.DirectionToLight,
@@ -351,7 +354,7 @@ public sealed unsafe partial class ForwardRenderer
             }
         }
         var scene = main.Scene with { Camera = camera, DirectionalShadowSelectionCamera = main.Scene.DirectionalShadowSelectionCamera ?? source,
-            Views = null, Instances = target.SkipReason is not null ? [] : main.Scene.Instances.Where(instance =>
+            Views = null, Instances = target.SkipReason is not null ? [] : selectedInstances ?? main.Scene.Instances.Where(instance =>
                 views.Includes(view, main.Scene.Materials[instance.MaterialIndex].Id, instance.ObjectId)).ToArray() };
         _renderViewCulling.Extract(scene, displacementBounds, validatedFrame: false);
         target.Visible.Clear();
@@ -426,14 +429,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             var raster = target.Raster!;
             var depth = target.Depth!;
-            foreach (var image in new[] { raster, target.ObjectIds! })
-                Transition(image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal,
-                    PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ColorAttachmentOutputBit, 0, AccessFlags.ColorAttachmentWriteBit);
-            Transition(depth, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, PipelineStageFlags.TopOfPipeBit,
-                PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit, 0, AccessFlags.DepthStencilAttachmentWriteBit);
-            _recordingRenderView = target;
-            try { RecordForward(target.Input!, target.Frame, target.Visible, 0, ref draws, ref instanceDraws); }
-            finally { _recordingRenderView = null; }
+            RecordRenderViewRaster(target, ref draws, ref instanceDraws);
 
             if (target.Conversion is { } half)
             {
@@ -460,9 +456,20 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
+    private void RecordRenderViewRaster(RenderViewTarget target, ref int draws, ref int instanceDraws)
+    {
+        foreach (var image in new[] { target.Raster!, target.ObjectIds! })
+            Transition(image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal,
+                PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ColorAttachmentOutputBit, 0, AccessFlags.ColorAttachmentWriteBit);
+        Transition(target.Depth!, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, PipelineStageFlags.TopOfPipeBit,
+            PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit, 0, AccessFlags.DepthStencilAttachmentWriteBit);
+        _recordingRenderView = target;
+        try { RecordForward(target.Input!, target.Frame, target.Visible, 0, ref draws, ref instanceDraws); }
+        finally { _recordingRenderView = null; }
+    }
+
     private void CommitRenderViewInspection()
     {
-        if (_renderViewTargets.Count == 0) return;
         _renderViewInspection = _renderViewTargets.Select(target => new ForwardRenderViewInspection(
             target.Key.Id, target.Key.Width, target.Key.Height, target.Key.Format, target.Key.RetainDepth,
             target.VisibleCount, target.CulledCount, target.NativeBytes) { SkipReason = target.SkipReason }).ToArray();

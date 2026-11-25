@@ -14,6 +14,7 @@ function Export-BrowserSurfaceSdkPayload {
         'standard-pbr-color.vert.spv','standard-pbr-color-tangent.vert.spv','standard-pbr-color-mask.vert.spv','standard-pbr-color-mask.frag.spv',
         'scene-environment.frag.spv','scene-environment-mask-shadow.vert.spv','scene-environment-mask-shadow.frag.spv',
         'scene-environment-background.vert.spv','scene-environment-background.frag.spv',
+        'render-cube-downsample.comp.spv','render-cube-prefilter.comp.spv',
         'geometry-validate.comp.spv','resource-pack.comp.spv','finite-validation.comp.spv',
         'hdr.frag.spv','hdr.frag.spv.reflection.json','neural.comp.spv','neural.comp.spv.reflection.json',
         'forward-fxaa.comp.spv','forward-fxaa.comp.spv.reflection.json')

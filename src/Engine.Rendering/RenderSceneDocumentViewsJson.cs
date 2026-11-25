@@ -25,7 +25,7 @@ public static partial class RenderSceneDocumentJson
             writer.WriteBoolean("retainDepth", view.RetainDepth);
             writer.WriteNumber("layers", view.Layers);
             writer.WriteBoolean("excludeReaders", view.ExcludeReaders);
-            if (schema == 18)
+            if (schema >= 18)
             {
                 if (view.Reflection is { } reflection)
                 {
@@ -74,6 +74,7 @@ public static partial class RenderSceneDocumentJson
             writer.WriteEndObject();
         }
         writer.WriteEndArray();
+        if (schema == 19) WriteCubeView(writer, views, document.OwnedScene.Environment);
         writer.WriteEndObject();
     });
 
@@ -81,13 +82,14 @@ public static partial class RenderSceneDocumentJson
     {
         try
         {
-            Fields(root, "schemaVersion", "capability", "scene", "views", "materialInputs", "instanceLayers", "postInputs");
+            int schema = root.GetProperty("schemaVersion").GetInt32();
+            string[] fields = ["schemaVersion", "capability", "scene", "views", "materialInputs", "instanceLayers", "postInputs"];
+            Fields(root, schema == 19 ? [..fields, "cube"] : fields);
             if (Text(root, "capability") != RenderViews.Capability)
                 throw new RenderContractException("SCENE_DOCUMENT_CAPABILITY");
             var embedded = root.GetProperty("scene");
-            int schema = root.GetProperty("schemaVersion").GetInt32();
             int embeddedSchema = embedded.GetProperty("schemaVersion").GetInt32();
-            if (embeddedSchema is 17 or 18 || embeddedSchema == 10 && readerBudget is null)
+            if (embeddedSchema is 17 or 18 or 19 || embeddedSchema == 10 && readerBudget is null)
                 throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
             var sceneDocument = embeddedSchema == 10
                 ? ParseBudget(embedded.GetRawText(), readerBudget!)
@@ -95,10 +97,10 @@ public static partial class RenderSceneDocumentJson
             long inputBytes = sceneDocument.OwnedScene.DeviceBudget?.InputBytes ?? RenderBudgetPolicy.DefaultInputBytes;
             int maxViews = sceneDocument.OwnedScene.DeviceBudget is null
                 ? RenderViews.DefaultViewCount : (int)Math.Min(int.MaxValue, inputBytes / 512);
-            var views = Array(root, "views", 1, maxViews).Select(view =>
+            var views = Array(root, "views", schema == 19 ? 0 : 1, maxViews).Select(view =>
             {
-                string[] fields = ["id", "camera", "width", "height", "outputScale", "colorFormat", "retainDepth", "layers", "excludeReaders"];
-                Fields(view, schema == 18 ? [..fields, "reflection"] : fields);
+                string[] viewFields = ["id", "camera", "width", "height", "outputScale", "colorFormat", "retainDepth", "layers", "excludeReaders"];
+                Fields(view, schema >= 18 ? [..viewFields, "reflection"] : viewFields);
                 int width = view.GetProperty("width").GetInt32();
                 int height = view.GetProperty("height").GetInt32();
                 float scale = Number(view, "outputScale");
@@ -111,7 +113,7 @@ public static partial class RenderSceneDocumentJson
                 var result = new RenderView2D(Text(view, "id"), ReadCamera(view.GetProperty("camera")), extent,
                     EnumValue<RenderViewColorFormat>(view, "colorFormat"), view.GetProperty("retainDepth").GetBoolean(),
                     view.GetProperty("layers").GetUInt32(), view.GetProperty("excludeReaders").GetBoolean());
-                if (schema != 18) return result;
+                if (schema < 18) return result;
                 var reflection = view.GetProperty("reflection");
                 if (reflection.ValueKind == JsonValueKind.Null) return result;
                 Fields(reflection, "objectId", "point", "normal", "clipBias");
@@ -135,7 +137,15 @@ public static partial class RenderSceneDocumentJson
                 return new RenderViewPostInput(Text(input, "passId"), Text(input, "sampleName"),
                     Text(input, "viewId"), EnumValue<RenderViewPlane>(input, "plane"));
             });
-            var document = RenderSceneDocument.FromScene(sceneDocument.OwnedScene with { Views = new(views, inputs, layers, postInputs) },
+            var restoredScene = sceneDocument.OwnedScene;
+            if (schema == 19)
+            {
+                var (cube, cubeInputs, lighting) = ReadCubeView(root, inputBytes);
+                restoredScene = restoredScene with { Views = RenderViews.ForCube(cube, cubeInputs, views, inputs, layers, postInputs),
+                    Environment = lighting };
+            }
+            else restoredScene = restoredScene with { Views = new RenderViews(views, inputs, layers, postInputs) };
+            var document = RenderSceneDocument.FromScene(restoredScene,
                 sceneDocument.ClearColor, sceneDocument.ShadowEnabled, sceneDocument.ShadowSceneId);
             if (document.JsonSchemaVersion != schema) throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
             return document;

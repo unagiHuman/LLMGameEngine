@@ -84,6 +84,8 @@ public sealed class RenderViews
     public IReadOnlyList<RenderViewMaterialInput> MaterialInputs { get; }
     public IReadOnlyList<RenderViewInstanceLayers> InstanceLayers { get; }
     public IReadOnlyList<RenderViewPostInput> PostInputs { get; }
+    public RenderCubeCapture? CubeCapture { get; }
+    public IReadOnlyList<RenderCubeMaterialInput> CubeMaterialInputs { get; }
     private readonly Dictionary<uint, uint> layers;
     private readonly Dictionary<string, int> viewOrder;
     private readonly ILookup<string, RenderViewMaterialInput> readsByMaterial;
@@ -92,16 +94,35 @@ public sealed class RenderViews
         TextureSampler.Legacy(TextureFilter.Nearest, TextureAddress.Clamp, false));
     private static readonly Texture2DAsset DepthSlot = new(1, 1, [0, 0, 0, 255], TextureColorSpace.Data,
         TextureSampler.Legacy(TextureFilter.Nearest, TextureAddress.Clamp, false));
+    private static readonly Lazy<TextureCubeAsset> CubeSlot = new(() =>
+        new TextureCubeAsset(1, Enumerable.Range(0, 6).Select(_ => new float[] { 0, 0, 0, 1 }).ToArray()));
 
     public RenderViews(IEnumerable<RenderView2D> views, IEnumerable<RenderViewMaterialInput>? materialInputs = null,
         IEnumerable<RenderViewInstanceLayers>? instanceLayers = null, IEnumerable<RenderViewPostInput>? postInputs = null)
+        : this(views, materialInputs, instanceLayers, postInputs, null, null) { }
+
+    /// <summary>Declare a GPU cube followed by optional 2D views of the same scene.</summary>
+    public static RenderViews ForCube(RenderCubeCapture cubeCapture, IEnumerable<RenderCubeMaterialInput>? cubeMaterialInputs = null,
+        IEnumerable<RenderView2D>? views = null, IEnumerable<RenderViewMaterialInput>? materialInputs = null,
+        IEnumerable<RenderViewInstanceLayers>? instanceLayers = null, IEnumerable<RenderViewPostInput>? postInputs = null)
+    {
+        ArgumentNullException.ThrowIfNull(cubeCapture);
+        return new(views ?? [], materialInputs, instanceLayers, postInputs, cubeCapture, cubeMaterialInputs);
+    }
+
+    private RenderViews(IEnumerable<RenderView2D> views, IEnumerable<RenderViewMaterialInput>? materialInputs,
+        IEnumerable<RenderViewInstanceLayers>? instanceLayers, IEnumerable<RenderViewPostInput>? postInputs,
+        RenderCubeCapture? cubeCapture, IEnumerable<RenderCubeMaterialInput>? cubeMaterialInputs)
     {
         ArgumentNullException.ThrowIfNull(views);
         Views = new ReadOnlyCollection<RenderView2D>(views.ToArray());
         MaterialInputs = new ReadOnlyCollection<RenderViewMaterialInput>(materialInputs?.ToArray() ?? []);
         InstanceLayers = new ReadOnlyCollection<RenderViewInstanceLayers>(instanceLayers?.ToArray() ?? []);
         PostInputs = new ReadOnlyCollection<RenderViewPostInput>(postInputs?.ToArray() ?? []);
-        if (Views.Count == 0) throw new RenderContractException("RENDER_VIEW_COUNT");
+        CubeCapture = cubeCapture;
+        CubeMaterialInputs = new ReadOnlyCollection<RenderCubeMaterialInput>(cubeMaterialInputs?.ToArray() ?? []);
+        if (Views.Count == 0 && CubeCapture is null) throw new RenderContractException("RENDER_VIEW_COUNT");
+        CubeCapture?.Validate();
 
         viewOrder = new(StringComparer.Ordinal);
         long bytes = checked(256L + InstanceLayers.Count * 32L);
@@ -118,7 +139,22 @@ public sealed class RenderViews
             bytes = checked(bytes + 512 + RenderDeclarationBudget.TextBytes(view.Id));
         }
 
+        if (CubeCapture is { } capture && viewOrder.ContainsKey(capture.Id))
+            throw new RenderContractException("RENDER_VIEW_DUPLICATE", capture.Id);
         var slots = new HashSet<(string, string?)>();
+        if (CubeCapture is not null)
+        {
+            bytes = checked(bytes + 512 + RenderDeclarationBudget.TextBytes(CubeCapture.Id));
+            foreach (var input in CubeMaterialInputs)
+            {
+                if (input is null) throw new RenderContractException("RENDER_CUBE_MATERIAL_INPUT");
+                RenderLight.ValidateId(input.MaterialId);
+                if (!ShaderTypes.Identifier(input.SampleName) || !slots.Add((input.MaterialId, input.SampleName)))
+                    throw new RenderContractException("RENDER_CUBE_SAMPLE_NAME", input.SampleName);
+                bytes = checked(bytes + 128 + RenderDeclarationBudget.TextBytes(input.MaterialId) + RenderDeclarationBudget.TextBytes(input.SampleName));
+            }
+        }
+        else if (CubeMaterialInputs.Count != 0) throw new RenderContractException("RENDER_CUBE_SOURCE");
         foreach (var input in MaterialInputs)
         {
             if (input is null) throw new RenderContractException("RENDER_VIEW_MATERIAL_INPUT");
@@ -174,6 +210,17 @@ public sealed class RenderViews
                 throw new RenderContractException("RENDER_VIEW_SAMPLE_BINDING", input.MaterialId + "/" + sample);
         }
         var objectIds = scene.Instances.Select(instance => instance.ObjectId).ToHashSet();
+        if (CubeCapture?.ExcludeObjectId is { } excluded && !objectIds.Contains(excluded))
+            throw new RenderContractException("RENDER_CUBE_EXCLUDE_OBJECT", excluded.ToString());
+        if (scene.Environment?.ViewCaptureId is { } captureId && (CubeCapture?.Id != captureId || CubeCapture.Prefilter is null))
+            throw new RenderContractException("RENDER_CUBE_ENVIRONMENT_SOURCE", captureId);
+        foreach (var input in CubeMaterialInputs)
+        {
+            if (!materials.TryGetValue(input.MaterialId, out var material))
+                throw new RenderContractException("RENDER_CUBE_MATERIAL", input.MaterialId);
+            if (material.ProgramBinding?.Cubes.ContainsKey(input.SampleName) == true)
+                throw new RenderContractException("RENDER_CUBE_SAMPLE_BINDING", input.MaterialId + "/" + input.SampleName);
+        }
         foreach (var entry in InstanceLayers)
             if (!objectIds.Contains(entry.ObjectId)) throw new RenderContractException("RENDER_VIEW_INSTANCE", entry.ObjectId.ToString());
 
@@ -192,7 +239,7 @@ public sealed class RenderViews
             }
         }
         var policy = scene.DeviceBudget;
-        if (policy is null && Views.Count > DefaultViewCount)
+        if (policy is null && Views.Count + (CubeCapture is null ? 0 : 1) > DefaultViewCount)
             throw new RenderContractException("RENDER_VIEW_COUNT", $"Maximum {DefaultViewCount} without DeviceBudget.");
         RenderDeclarationBudget.Check(DeclarationBytes, policy?.InputBytes ?? RenderBudgetPolicy.DefaultInputBytes);
     }
@@ -201,9 +248,14 @@ public sealed class RenderViews
         => view.Reflection?.ObjectId != objectId && (view.Layers & layers.GetValueOrDefault(objectId, 1u)) != 0
             && (!view.ExcludeReaders || !readsByMaterial[materialId].Any(input => input.ViewId == view.Id));
 
+    internal bool IncludesCube(RenderCubeCapture capture, string materialId, uint objectId)
+        => capture.ExcludeObjectId != objectId && (capture.Layers & layers.GetValueOrDefault(objectId, 1u)) != 0
+            && !readsByMaterial[materialId].Any() && !CubeMaterialInputs.Any(input => input.MaterialId == materialId);
+
     internal MaterialProgramBinding MaterialSamplerLayout(string materialId, ShaderProgram program, MaterialProgramBinding binding)
     {
-        if (!readsByMaterial[materialId].Any(input => input.SampleName is not null)) return binding;
+        var cubeReaders = CubeMaterialInputs.Where(input => input.MaterialId == materialId).ToArray();
+        if (!readsByMaterial[materialId].Any(input => input.SampleName is not null) && cubeReaders.Length == 0) return binding;
         var textures = new Dictionary<string, Texture2DAsset>(binding.Textures, StringComparer.Ordinal);
         var resources = MaterialShaderAuthoring.TextureResources(program);
         foreach (var input in readsByMaterial[materialId])
@@ -216,7 +268,12 @@ public sealed class RenderViews
         }
         // The standard descriptor ABI includes texture metadata. The native renderer overrides
         // these image descriptors with the produced images before recording any reader.
-        return new MaterialProgramBinding(binding.ProgramId, binding.Uniforms, textures, binding.Lighting, binding.Cubes,
+        var cubes = new Dictionary<string, TextureCubeAsset>(binding.Cubes, StringComparer.Ordinal);
+        foreach (var input in cubeReaders)
+            if (!resources.Any(resource => resource.Name == input.SampleName && resource.Kind == "textureCube" && resource.Semantic == ShaderSemantic.LinearColor)
+                || !cubes.TryAdd(input.SampleName, CubeSlot.Value))
+                throw new RenderContractException("RENDER_CUBE_SAMPLE_BINDING", $"{materialId}/{input.SampleName} requires an unbound linear-color samplerCube.");
+        return new MaterialProgramBinding(binding.ProgramId, binding.Uniforms, textures, binding.Lighting, cubes,
             binding.Shadows, binding.Fields, binding.DeviceBudget);
     }
 
@@ -243,6 +300,16 @@ public sealed class RenderViews
             if ((long)width * height > (limit - bytes) / pixelBytes)
                 throw new RenderContractException("RENDER_VIEW_ATTACHMENT_BUDGET", $"{view.Id}: maximum {limit} bytes");
             bytes += (long)width * height * pixelBytes;
+        }
+        if (CubeCapture is { } capture)
+        {
+            int cubeMaximum = policy is null ? RenderCubeCapture.DefaultMaximumFaceSize : RenderCubeCapture.DeviceBudgetMaximumFaceSize;
+            if (capture.FaceSize > cubeMaximum)
+                throw new RenderContractException("RENDER_CUBE_FACE_SIZE", $"{capture.Id}: {capture.FaceSize}, maximum {cubeMaximum}");
+            long cubeBytes = capture.AttachmentBytes();
+            if (cubeBytes > limit - bytes)
+                throw new RenderContractException("RENDER_CUBE_ATTACHMENT_BUDGET", $"{capture.Id}: {cubeBytes}, remaining {limit - bytes}");
+            bytes += cubeBytes;
         }
         return bytes;
     }

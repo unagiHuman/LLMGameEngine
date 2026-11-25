@@ -11,3 +11,7 @@ Scene JSON の追加ビューは schema 17。既定の追加ビュー予算は4�
 ## 区切り 2
 
 `RenderPlanarReflector.View` が追加ビューを作り、反射カメラの三角形の向きと斜めの近クリップ面を設定する。`TextureProjection` は鏡面で使う同次 UV を返す。鏡面と自身の読み手は対象ビューから外れ、背面と画面外の理由は `InspectRenderViews()` に出る。鏡を含む Scene JSON は schema 18。
+
+## 区切り 3
+
+`RenderViews.ForCube` で GPU に6面を撮影し、GLSL の `samplerCube` に接続する。`ForwardEnvironment.FromScene` は同じ cube を GPU で畳み込み、標準材質の拡散環境光と粗さ別の反射に使う。既定で1面128、明示 DeviceBudget で512まで。`Update: false` は最後に完了した同じ大きさと設定の cube を読む。保存は schema 19、GPU 画像の取得は `ReadRenderCube()` の診断から行う。

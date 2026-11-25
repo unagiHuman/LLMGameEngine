@@ -3,6 +3,25 @@ namespace Engine.Rendering;
 /// <summary>A complete prefiltered source for the standard Forward material lighting of a scene.</summary>
 public sealed record ForwardEnvironment(EnvironmentLighting Lighting, float Intensity = 1, float WorldToEnvironmentYaw = 0)
 {
+    private static readonly Lazy<EnvironmentLighting> EmptyCaptureLighting = new(() =>
+    {
+        var source = new TextureCubeAsset(1, Enumerable.Range(0, 6).Select(_ => new float[] { 0, 0, 0, 1 }).ToArray());
+        return EnvironmentLighting.FromBaked(source, source, source.ContentSha256, 1);
+    });
+
+    /// <summary>Identifier of an in-frame cube with a GPU prefilter.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ViewCaptureId { get; private init; }
+
+    /// <summary>Read diffuse and GGX lighting from the GPU-produced scene capture.</summary>
+    public static ForwardEnvironment FromScene(string captureId, float intensity = 1, float worldToEnvironmentYaw = 0)
+    {
+        RenderLight.ValidateId(captureId);
+        var environment = new ForwardEnvironment(EmptyCaptureLighting.Value, intensity, worldToEnvironmentYaw) { ViewCaptureId = captureId };
+        environment.Validate();
+        return environment;
+    }
+
     internal void Validate()
     {
         ArgumentNullException.ThrowIfNull(Lighting);
