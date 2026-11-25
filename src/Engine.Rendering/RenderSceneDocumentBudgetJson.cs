@@ -17,7 +17,7 @@ public static partial class RenderSceneDocumentJson
         budget.ValidateInput(Encoding.UTF8.GetByteCount(json));
         using var document=JsonDocument.Parse(json,new JsonDocumentOptions{MaxDepth=18});var root=document.RootElement;
         int schema = root.GetProperty("schemaVersion").GetInt32();
-        if(schema is 17 or 18)return ReadRenderViews(root,budget);
+        if(schema is 17 or 18 or 19)return ReadRenderViews(root,budget);
         if(schema!=10)return ParseCore(json,null);
         Fields(root,"schemaVersion","capability","budget","scene");
         if(Text(root,"capability")!=RenderSceneBudget.Capability)throw new RenderContractException("SCENE_DOCUMENT_CAPABILITY");

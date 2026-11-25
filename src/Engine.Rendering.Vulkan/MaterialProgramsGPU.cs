@@ -494,7 +494,8 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,layout,0,program?.Bound==true?3u:shadow&&!maskedShadow?1u:2u,sets,0,null);
         if (!shadow && program is not null && MaterialShaderAuthoring.IsGlslLit(program.Package.Fragment))
         {
-            var environment = _sceneEnvironment?.Set ?? throw new RenderContractException("MATERIAL_GLSL_LIT_ENVIRONMENT_BINDING");
+            var environment = _sceneEnvironment is { } fallback
+                ? EffectiveSceneEnvironmentSet(fallback) : throw new RenderContractException("MATERIAL_GLSL_LIT_ENVIRONMENT_BINDING");
             _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, layout, 3, 1, in environment, 0, null);
             float* draw = stackalloc float[4] { environmentIntensity, 0, 0, -1 };
             _vk.CmdPushConstants(_command, layout, ShaderStageFlags.FragmentBit, 0, 16, draw);

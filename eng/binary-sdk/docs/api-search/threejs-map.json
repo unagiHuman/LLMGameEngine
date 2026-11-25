@@ -1035,20 +1035,35 @@
     },
     {
       "category": "Environment and post",
-      "name": "CubeCamera",
-      "engine": "DynamicProbeUpdateJob.Advance / Inspect / Complete",
-      "difference": "opaque Forward の直接光と発光を専用の 6 面で撮影し、CPU で畳み込む。面 64 まで。明示 bake／staging 予算、固定した入力、作者による差し替えが必要。一般 render-to-cube、HDR ポスト、透明物、再帰的 cube を含む撮影は無し。計画 G7。",
-      "example": "using Engine.Rendering.Vulkan;\nvar options = new StaticSpecularProbeCaptureOptions(\"probe\", new(), 6, 16, StaticDiffuseProbeSource.DirectAndEmissionOnly);\nvar estimate = StaticProbePairBakePlanning.Estimate(options);\nvar slice = new DynamicProbeFrameBudget(1, 512, 512, 2);",
+      "name": "CubeCamera / WebGLCubeRenderTarget",
+      "engine": "RenderCubeCapture / RenderViews.ForCube / ForwardRenderer.InspectRenderCube",
+      "difference": "6面を線形 HDR の GPU cube に描く。Update を指定したフレームだけ撮影し、名前付き samplerCube で読める。既定は128、明示 DeviceBudget は512まで。CPU の分割撮影には DynamicProbeUpdateJob を使う。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar capture = new RenderCubeCapture(\"room\", Vector3.Zero, 128, ExcludeObjectId: 3);\nvar views = RenderViews.ForCube(capture, [new(\"mirror\", \"environmentMap\")]);",
       "refs": [
-        "T:Engine.Rendering.Vulkan.DynamicProbeUpdateJob",
-        "T:Engine.Rendering.Vulkan.StaticSpecularProbeCaptureOptions",
-        "T:Engine.Rendering.Vulkan.StaticProbePairBakePlanning"
+        "T:Engine.Rendering.RenderCubeCapture",
+        "T:Engine.Rendering.RenderViews",
+        "T:Engine.Rendering.Vulkan.ForwardRenderer"
       ],
       "noEquivalent": false,
-      "examplePath": "examples/threejs-discoverability/README.md#cube-probe",
+      "examplePath": "examples/render-views/README.md#gpu-cube",
       "searchTerms": [
-        "ReflectionProbe"
+        "CubeCamera",
+        "WebGLCubeRenderTarget"
       ]
+    },
+    {
+      "category": "Environment and post",
+      "name": "PMREMGenerator.fromScene",
+      "engine": "ForwardEnvironment.FromScene / RenderCubePrefilter",
+      "difference": "同じフレームの撮影から GPU で GGX の mip と拡散光を作り、標準材質の環境光として読む。CPU の EnvironmentLighting.Cook も利用できる。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar capture = new RenderCubeCapture(\"room\", Vector3.Zero, 128, Prefilter: new RenderCubePrefilter());\nvar views = RenderViews.ForCube(capture);\nvar environment = ForwardEnvironment.FromScene(capture.Id);",
+      "refs": [
+        "T:Engine.Rendering.ForwardEnvironment",
+        "T:Engine.Rendering.RenderCubePrefilter"
+      ],
+      "noEquivalent": false,
+      "examplePath": "examples/render-views/README.md#gpu-cube",
+      "searchTerms": ["fromScene", "PMREMGenerator.fromScene"]
     },
     {
       "category": "Environment and post",

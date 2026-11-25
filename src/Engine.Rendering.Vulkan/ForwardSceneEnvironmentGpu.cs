@@ -32,6 +32,7 @@ public sealed unsafe partial class ForwardRenderer
         public DescriptorSet Set;
         public NativeBuffer? Parameters;
         public NativeImage? Dfg;
+        public bool BorrowImages;
     }
 
     /// <summary>Actual Vulkan allocation size of the current shared environment and background cubes.</summary>
@@ -197,15 +198,15 @@ public sealed unsafe partial class ForwardRenderer
         _sceneEnvironmentPipelines.Add(blend, pipeline);
     }
 
-    private void CreateSceneEnvironmentSet(SceneEnvironmentTarget target)
+    private void CreateSceneEnvironmentSet(SceneEnvironmentTarget target, NativeImage? diffuse = null, NativeImage? specular = null)
     {
         var lighting = target.Lighting;
         var background = target.Background;
         target.Parameters = Buffer(32, BufferUsageFlags.UniformBufferBit);
         ReadOnlySpan<float> values =
         [
-            lighting?.Intensity ?? 0, lighting?.WorldToEnvironmentYaw ?? 0, (lighting?.Lighting.SpecularCube.MipCount ?? 1) - 1,
-            lighting?.Lighting.UsesPerceptualSpecularLod == true ? 1 : 0,
+            lighting?.Intensity ?? 0, lighting?.WorldToEnvironmentYaw ?? 0, (specular is null ? lighting?.Lighting.SpecularCube.MipCount ?? 1 : specular.MipLevels) - 1,
+            specular is not null || lighting?.Lighting.UsesPerceptualSpecularLod == true ? 1 : 0,
             background?.Intensity ?? 0, background?.WorldToEnvironmentYaw ?? 0, (background?.Blurriness ?? 0) * ((background?.Cube.MipCount ?? 1) - 1), 0
         ];
         Write(target.Parameters, MemoryMarshal.AsBytes(values));
@@ -229,8 +230,8 @@ public sealed unsafe partial class ForwardRenderer
         NativeImage ImageFor(TextureCubeAsset? cube) => cube is null ? target.Cubes.Values.First() : target.Cubes[cube.ContentSha256];
         DescriptorImageInfo* images = stackalloc DescriptorImageInfo[4]
         {
-            new() { ImageView = ImageFor(lighting?.Lighting.DiffuseCube).View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal },
-            new() { ImageView = ImageFor(lighting?.Lighting.SpecularCube).View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal },
+            new() { ImageView = (diffuse ?? ImageFor(lighting?.Lighting.DiffuseCube)).View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal },
+            new() { ImageView = (specular ?? ImageFor(lighting?.Lighting.SpecularCube)).View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal },
             new() { ImageView = ImageFor(background?.Cube).View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal },
             new() { Sampler = _sceneEnvironmentSampler }
         };
@@ -264,7 +265,7 @@ public sealed unsafe partial class ForwardRenderer
         if (scene.Environment is null || _sceneEnvironment is null || !HasStandardEnvironmentSurface(material)) return false;
         var pipeline = RasterPipeline(_sceneEnvironmentPipelines[material.Blend], material.RasterState, mirrored: mirrored, sideOverride: side, receiveShadow: receiveShadow);
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, pipeline);
-        DescriptorSet* sets = stackalloc DescriptorSet[3] { frame, target.Set, _sceneEnvironment.Set };
+        DescriptorSet* sets = stackalloc DescriptorSet[3] { frame, target.Set, EffectiveSceneEnvironmentSet(_sceneEnvironment) };
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _sceneEnvironmentLayout, 0, 3, sets, 0, null);
         float* draw = stackalloc float[4]
         {
@@ -315,8 +316,11 @@ public sealed unsafe partial class ForwardRenderer
             if (target.Set.Handle != 0) Destroyed();
         }
         if (target.Parameters is not null) Free(target.Parameters);
-        if (target.Dfg is not null) Free(target.Dfg);
-        foreach (var image in target.Cubes.Values) Free(image);
+        if (!target.BorrowImages)
+        {
+            foreach (var image in target.Cubes.Values) Free(image);
+            if (target.Dfg is not null) Free(target.Dfg);
+        }
     }
 
     private void DestroySceneEnvironment()

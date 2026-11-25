@@ -66,3 +66,31 @@ var plane = new RenderPlanarReflection(700, new(0, 1.3f, -1), Vector3.UnitZ, .00
 var mirror = RenderPlanarReflector.View("wall-mirror-view", plane, RenderViewExtent.Fixed(640, 420));
 draw.Views = new RenderViews([mirror], [new("mirror-material", null, mirror.Id)]);
 ```
+
+## GPU cube
+
+`RenderCubeCapture` は面の一辺、撮影中心、近面・遠面、レイヤーを受け取ります。`Update: true` のフレームで6面を撮影します。`Update: false` で、同じ ID・寸法・フィルター設定の直前の撮影を使います。名前付き GLSL に渡すときは `graph.TextureCube("environmentMap")` を `compiler.BindCube` で宣言し、`RenderViews.ForCube(capture, [new("mirror", "environmentMap")])` を設定します。
+
+標準材質の環境光には `ForwardEnvironment.FromScene` を使います。次の `Describe(SceneDraw draw)` では、発光する箱を撮影して球を照らします。球だけを撮影から除外するので、反射は再帰しません。
+
+```csharp
+var emitter = new ForwardMaterial("emitter", Vector4.One, 0, .7f,
+    [255, 255, 255, 255], new string('a', 64), "emitter.material")
+{
+    PbrMaps = new() { EmissionColorLinear = new Vector3(1, .18f, .04f), EmissionStrength = 3 },
+    EnvironmentIntensity = 0
+};
+draw.Mesh("source", ForwardGeometry.Cube("emitter-box"), emitter,
+    Matrix4x4.CreateScale(.7f) * Matrix4x4.CreateTranslation(2, 1, 0), castShadow: false);
+var sphere = ForwardGeometry.Sphere("receiver-ball");
+var chrome = new ForwardMaterial("chrome", Vector4.One, 1, .25f,
+    [255, 255, 255, 255], new string('b', 64), "chrome.material");
+draw.Builder.AddMesh(sphere).AddMaterial(chrome).AddInstance("receiver", sphere.Id, chrome.Id,
+    Matrix4x4.CreateTranslation(0, 1, 0), 700, castShadow: false);
+var capture = new RenderCubeCapture("reflection", new(0, 1, 0), 64,
+    ExcludeObjectId: 700, Prefilter: new RenderCubePrefilter(8, 64));
+draw.Views = RenderViews.ForCube(capture);
+draw.Environment = ForwardEnvironment.FromScene(capture.Id);
+```
+
+`RenderSceneFrame.WithViews(...).WithEnvironment(...)` でも同じ宣言を渡せます。`InspectRenderCube()` が最新の世代・寸法・更新・容量を返し、`ReadRenderCube()` は診断のために指定した mip の6面を読み戻します。毎フレームの環境光には GPU の生成画像を直接使います。

@@ -42,6 +42,11 @@ foreach ($mode in @(@{name='forward';defines=@()},@{name='hdr';defines=@('-DENGI
 $lightDefines = @('-DENGINE_FORWARD_SCENE_LIGHTS=1')
 $facingLightDefines = $lightDefines + '-DENGINE_FORWARD_FACING=1'
 $environmentSource = 'assets/shaders/pipeline/scene-environment.slang'
+$cubeFilterSource = 'assets/shaders/pipeline/render-cube-prefilter.slang'
+$cubeFilterShaders = @(
+    @{name='render-cube-downsample.comp.spv';source=$cubeFilterSource;entry='cubeDownsample';stage='compute'},
+    @{name='render-cube-prefilter.comp.spv';source=$cubeFilterSource;entry='cubePrefilter';stage='compute'}
+)
 $pbrShaders += @(
     @{name='scene-environment-lights.frag.spv';source=$environmentSource;entry='sceneEnvironmentFragment';stage='fragment';defines=$lightDefines},
     @{name='scene-environment-facing-lights.frag.spv';source=$environmentSource;entry='sceneEnvironmentFacingFragment';stage='fragment';defines=$lightDefines},
@@ -50,6 +55,7 @@ $pbrShaders += @(
     @{name='standard-pbr-hdr-facing-lights.frag.spv';source=$pbrSource;entry='pbrHdrFacingFragment';stage='fragment';defines=$facingLightDefines},
     @{name='standard-pbr-ldr-facing-lights.frag.spv';source=$pbrSource;entry='pbrLdrFacingFragment';stage='fragment';defines=$facingLightDefines}
 )
+$pbrShaders += $cubeFilterShaders
 $shadowShaders = foreach ($shader in $pbrShaders | Where-Object { $_.name.EndsWith('-lights.frag.spv') }) {
     $shadow = $shader.Clone()
     $shadow.name = $shader.name.Replace('-lights.frag.spv', '-local-shadows.frag.spv')
