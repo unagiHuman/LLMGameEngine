@@ -5,7 +5,12 @@ using Silk.NET.Vulkan;
 namespace Engine.Rendering.Vulkan;
 
 public sealed record ForwardRenderViewInspection(string Id, int Width, int Height, RenderViewColorFormat ColorFormat,
-    bool RetainDepth, int VisibleInstances, int CulledInstances, long NativeBytes);
+    bool RetainDepth, int VisibleInstances, int CulledInstances, long NativeBytes)
+{
+    /// <summary>Reason a reflector was skipped. A skipped image receives only its attachment clear.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SkipReason { get; init; }
+}
 
 public sealed unsafe partial class ForwardRenderer
 {
@@ -29,6 +34,8 @@ public sealed unsafe partial class ForwardRenderer
         public Framebuffer Framebuffer;
         public int VisibleCount;
         public int CulledCount;
+        public string? SkipReason;
+        public bool ReverseWinding;
         public ForwardFrameInput? Input;
         public long NativeBytes => checked((long)(Raster!.Allocation + (Conversion?.Allocation ?? 0)
             + Depth!.Allocation + ObjectIds!.Allocation + Uniform!.Allocation + Instances!.Allocation
@@ -327,8 +334,24 @@ public sealed unsafe partial class ForwardRenderer
         var source = main.Scene.Camera;
         var camera = view.Camera with { LightViewProjection = source.LightViewProjection, DirectionToLight = source.DirectionToLight,
             LightColor = source.LightColor, LightIntensity = source.LightIntensity, Ambient = source.Ambient };
+        target.SkipReason = null;
+        target.ReverseWinding = false;
+        if (view.Reflection is { } reflector)
+        {
+            var surface = main.Scene.Instances.Single(instance => instance.ObjectId == reflector.ObjectId);
+            var plane = reflector.Plane();
+            if (System.Numerics.Plane.DotCoordinate(plane, source.Eye) <= 0) target.SkipReason = "back-facing";
+            else if (!PreparedRenderWorld.IsVisible(main.Scene, surface, 0,
+                displacementBounds.Length == 0 ? 0 : displacementBounds[surface.MaterialIndex]))
+                target.SkipReason = "offscreen";
+            else
+            {
+                camera = RenderPlanarReflector.Camera(source, reflector);
+                target.ReverseWinding = true;
+            }
+        }
         var scene = main.Scene with { Camera = camera, DirectionalShadowSelectionCamera = main.Scene.DirectionalShadowSelectionCamera ?? source,
-            Views = null, Instances = main.Scene.Instances.Where(instance =>
+            Views = null, Instances = target.SkipReason is not null ? [] : main.Scene.Instances.Where(instance =>
                 views.Includes(view, main.Scene.Materials[instance.MaterialIndex].Id, instance.ObjectId)).ToArray() };
         _renderViewCulling.Extract(scene, displacementBounds, validatedFrame: false);
         target.Visible.Clear();
@@ -442,7 +465,7 @@ public sealed unsafe partial class ForwardRenderer
         if (_renderViewTargets.Count == 0) return;
         _renderViewInspection = _renderViewTargets.Select(target => new ForwardRenderViewInspection(
             target.Key.Id, target.Key.Width, target.Key.Height, target.Key.Format, target.Key.RetainDepth,
-            target.VisibleCount, target.CulledCount, target.NativeBytes)).ToArray();
+            target.VisibleCount, target.CulledCount, target.NativeBytes) { SkipReason = target.SkipReason }).ToArray();
     }
 
     private void DestroyRenderViewTarget(RenderViewTarget target)

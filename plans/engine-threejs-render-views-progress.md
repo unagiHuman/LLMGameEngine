@@ -7,3 +7,7 @@
 Scene JSON の追加ビューは schema 17。既定の追加ビュー予算は4ビュー、各辺2048、論理容量128 MiB。Windows HDR Forward の同期経路で実行し、循環、予算超過と WebGPU を診断する。GPU2、MSAA、Deferred、現在の SceneColor／SceneDepth に依存するラスターパスとの併用は対象外。
 
 検証画像、既存画像のバイト比較、計測、統合と公開情報は共通ルートの `artifacts/threejs-render-views/report.md` に記録する。平面鏡、GPU cube と prefilter、viewport 合成の進捗も同じ報告を参照。
+
+## 区切り 2
+
+`RenderPlanarReflector.View` が追加ビューを作り、反射カメラの三角形の向きと斜めの近クリップ面を設定する。`TextureProjection` は鏡面で使う同次 UV を返す。鏡面と自身の読み手は対象ビューから外れ、背面と画面外の理由は `InspectRenderViews()` に出る。鏡を含む Scene JSON は schema 18。

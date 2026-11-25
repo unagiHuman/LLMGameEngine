@@ -128,7 +128,8 @@ public sealed unsafe partial class ForwardRenderer
     private void PrepareForwardRasterPipelines(ForwardFrameInput input)
     {
         var scene = input.Scene;
-        if (_activeForwardLights is null && !scene.Materials.Any(m => m.RasterState != default)) return;
+        bool reverse = scene.Views?.Views.Any(view => view.Reflection is not null) == true;
+        if (!reverse && _activeForwardLights is null && !scene.Materials.Any(m => m.RasterState != default)) return;
         // Build candidates before recording commands. A rejected pipeline does not clear the previous frame.
         var previous = _rasterVariants.Keys.ToHashSet();
         try
@@ -136,7 +137,7 @@ public sealed unsafe partial class ForwardRenderer
             foreach (var instance in scene.Instances)
             {
                 var material = scene.Materials[instance.MaterialIndex];
-                if (material.RasterState == default && _activeForwardLights is null) continue;
+                if (!reverse && material.RasterState == default && _activeForwardLights is null) continue;
                 var target = _materials[material.Id];
                 bool mirrored = UsesMirroredFaces(material, instance);
                 bool tangents = !scene.Meshes[instance.MeshIndex].TangentData.IsEmpty;
@@ -145,8 +146,17 @@ public sealed unsafe partial class ForwardRenderer
                 {
                     _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, sideOverride: ForwardSide.Back, receiveShadow: instance.ReceiveShadow);
                     _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, sideOverride: ForwardSide.Front, receiveShadow: instance.ReceiveShadow);
+                    if (reverse)
+                    {
+                        _ = RasterPipeline(color, material.RasterState, mirrored: !mirrored, sideOverride: ForwardSide.Back, receiveShadow: instance.ReceiveShadow);
+                        _ = RasterPipeline(color, material.RasterState, mirrored: !mirrored, sideOverride: ForwardSide.Front, receiveShadow: instance.ReceiveShadow);
+                    }
                 }
-                else _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, receiveShadow: instance.ReceiveShadow);
+                else
+                {
+                    _ = RasterPipeline(color, material.RasterState, mirrored: mirrored, receiveShadow: instance.ReceiveShadow);
+                    if (reverse) _ = RasterPipeline(color, material.RasterState, mirrored: !mirrored, receiveShadow: instance.ReceiveShadow);
+                }
                 if ((input.ShadowEnabled || _activeLocalShadows is not null) && instance.CastShadow)
                     _ = RasterPipeline(ShadowRasterBase(material, target), material.RasterState, shadow: true, mirrored: mirrored);
             }

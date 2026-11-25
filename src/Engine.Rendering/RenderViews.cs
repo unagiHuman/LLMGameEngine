@@ -50,7 +50,11 @@ public readonly record struct RenderViewExtent
 /// <summary>Draw a scene from an additional camera into independent color and depth attachments.</summary>
 public sealed record RenderView2D(string Id, ForwardCamera Camera, RenderViewExtent Extent,
     RenderViewColorFormat ColorFormat = RenderViewColorFormat.Rgba16Float, bool RetainDepth = false,
-    uint Layers = uint.MaxValue, bool ExcludeReaders = false);
+    uint Layers = uint.MaxValue, bool ExcludeReaders = false)
+{
+    /// <summary>Optionally derive the view camera from the frame camera and a reflector plane.</summary>
+    public RenderPlanarReflection? Reflection { get; init; }
+}
 
 public enum RenderViewPlane
 {
@@ -109,6 +113,7 @@ public sealed class RenderViews
             if (!viewOrder.TryAdd(view.Id, index)) throw new RenderContractException("RENDER_VIEW_DUPLICATE", view.Id);
             if (!Enum.IsDefined(view.ColorFormat)) throw new RenderContractException("RENDER_VIEW_FORMAT", view.Id);
             view.Camera.Validate();
+            _ = view.Reflection?.Plane();
             view.Extent.Resolve(1, 1);
             bytes = checked(bytes + 512 + RenderDeclarationBudget.TextBytes(view.Id));
         }
@@ -175,6 +180,8 @@ public sealed class RenderViews
         for (int index = 0; index < Views.Count; index++)
         {
             var view = Views[index];
+            if (view.Reflection is { } plane && !objectIds.Contains(plane.ObjectId))
+                throw new RenderContractException("RENDER_REFLECTOR_OBJECT", view.Id);
             foreach (var instance in scene.Instances)
             {
                 string materialId = scene.Materials[instance.MaterialIndex].Id;
@@ -191,7 +198,7 @@ public sealed class RenderViews
     }
 
     internal bool Includes(RenderView2D view, string materialId, uint objectId)
-        => (view.Layers & layers.GetValueOrDefault(objectId, 1u)) != 0
+        => view.Reflection?.ObjectId != objectId && (view.Layers & layers.GetValueOrDefault(objectId, 1u)) != 0
             && (!view.ExcludeReaders || !readsByMaterial[materialId].Any(input => input.ViewId == view.Id));
 
     internal MaterialProgramBinding MaterialSamplerLayout(string materialId, ShaderProgram program, MaterialProgramBinding binding)

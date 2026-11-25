@@ -1675,6 +1675,20 @@
         "MikkTSpace",
         "TANGENT"
       ]
+    },
+    {
+      "category": "Renderer",
+      "name": "Reflector",
+      "engine": "RenderPlanarReflector.View / TextureProjection",
+      "difference": "同一フレームの追加ビューを平面で反転し、斜めの近クリップ面と投影 UV を使う。背面と画面外の判定は InspectRenderViews に出る。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar plane = new RenderPlanarReflection(1, Vector3.Zero, Vector3.UnitY, .001f);\nvar view = RenderPlanarReflector.View(\"floor\", plane, RenderViewExtent.Fixed(960, 540));\nvar projection = RenderPlanarReflector.TextureProjection(ForwardCamera.Game, plane);",
+      "refs": [
+        "T:Engine.Rendering.RenderPlanarReflector",
+        "T:Engine.Rendering.RenderPlanarReflection"
+      ],
+      "noEquivalent": false,
+      "searchTerms": ["planar reflection", "clipBias"],
+      "examplePath": "examples/render-views/README.md#平面の鏡"
     }
   ]
 }
