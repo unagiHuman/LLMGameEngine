@@ -38,7 +38,10 @@ public sealed class MaterialShaderPackage
     internal SpirvAsset Asset(string name)=>DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_GPU_PRODUCT"):assets[name];
     internal SpirvAsset? FacingAsset(string name) => assets.GetValueOrDefault(name + "-facing");
     internal bool HasSceneLights => manifest.SceneLightSourceSha256 is not null;
-    internal SpirvAsset? SceneLightAsset(bool facing) => assets.GetValueOrDefault(facing ? "hdr-facing-scene-lights" : "hdr-scene-lights");
+    internal bool HasLocalShadows => manifest.SceneLightSourceSha256?.Length == 4;
+    internal SpirvAsset? SceneLightAsset(bool facing, bool localShadows) => assets.GetValueOrDefault(SceneLightProductName(facing, localShadows));
+    internal static string SceneLightProductName(bool facing, bool localShadows) =>
+        (facing ? "hdr-facing" : "hdr") + (localShadows ? "-local-shadows" : "-scene-lights");
     internal static MaterialShaderPackage Capture(ShaderProgram fragment,ShaderProgram vertex,bool screenData)
     {
         MaterialShaderAuthoring.Validate(fragment,vertex);
@@ -70,8 +73,8 @@ public sealed class MaterialShaderPackage
         var m=JsonSerializer.Deserialize(ReadOwned(path,65536),MaterialPackageJson.Default.MaterialShaderManifest)??throw new RenderContractException("MATERIAL_PACKAGE_SCHEMA");
         bool screenData = m.BaseSchema is 2 or 4;
         int facingProducts = m.FacingSourceSha256 is null ? 0 : 2;
-        int sceneLightProducts = m.SceneLightSourceSha256 is null ? 0 : 2;
-        if (m.SceneLightSourceSha256 is { } lightHashes && (lightHashes.Length != 2 || lightHashes.Any(hash => !RenderMath.Hash(hash))))
+        int sceneLightProducts = m.SceneLightSourceSha256?.Length ?? 0;
+        if (m.SceneLightSourceSha256 is { } lightHashes && (lightHashes.Length is not (2 or 4) || lightHashes.Any(hash => !RenderMath.Hash(hash))))
             throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if(m.MaskedShadowVersion is not(0 or 1)||m.TextureSamplingVersion is not(0 or 2)||m.BaseSchema is not(1 or 2 or 3 or 4)||m.CompilerSha256!=PostShaderPackage.CompilerBinarySha256||m.BindingAbi is not(MaterialShaderAuthoring.DeviceBindingAbi or MaterialShaderAuthoring.BindingAbi or MaterialShaderAuthoring.StraightAlphaSurfaceBindingAbi or MaterialShaderAuthoring.SurfaceBindingAbi or MaterialShaderAuthoring.BoundSurfaceBindingAbi or MaterialShaderAuthoring.ResourceSurfaceBindingAbi or MaterialShaderAuthoring.ShadowSurfaceBindingAbi or MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi or MaterialShaderAuthoring.FieldSurfaceBindingAbi or MaterialShaderAuthoring.MaskedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi)||m.Products is null||m.Products.Length!=(screenData?5:4)+m.MaskedShadowVersion+facingProducts+sceneLightProducts||!screenData&&m.SurfaceSourceSha256 is not null||screenData&&!RenderMath.Hash(m.SurfaceSourceSha256??""))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if(!RenderMath.Hash(m.FragmentIrSha256)||!RenderMath.Hash(m.VertexIrSha256)||!RenderMath.Hash(m.SourceSha256)||!RenderMath.Hash(m.CacheKey)||m.Products.Any(p=>p is null||!RenderMath.Hash(p.BinarySha256)||!RenderMath.Hash(p.ReflectionSha256)))throw new RenderContractException("MATERIAL_PACKAGE_HASH");
@@ -110,10 +113,11 @@ public sealed class MaterialShaderPackage
             if (!MaterialShaderAuthoring.IsGlslLit(fragment)) throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
             for (int i = 0; i < sceneLighting.Length; i++)
             {
-                string name = i == 0 ? "hdr-scene-lights" : "hdr-facing-scene-lights";
+                bool facing = (i & 1) != 0, shadows = i >= 2;
+                string name = SceneLightProductName(facing, shadows);
                 var lightSource = ReadOwned(Path.Combine(folder, name + ".slang"), productLimit);
                 if (PostShaderPackage.Hash(lightSource) != sceneLighting[i] ||
-                    Encoding.UTF8.GetString(lightSource) != SceneLightSource(fragment, vertex, Encoding.UTF8.GetString(fixedSource), Encoding.UTF8.GetString(hdrSource), i != 0))
+                    Encoding.UTF8.GetString(lightSource) != SceneLightSource(fragment, vertex, Encoding.UTF8.GetString(fixedSource), Encoding.UTF8.GetString(hdrSource), facing, shadows))
                     throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
                 expected = [.. expected, (name, "fragmentHdrMain", "fragment", 4u)];
             }
@@ -125,7 +129,9 @@ public sealed class MaterialShaderPackage
             byte[] binary=ReadOwned(Path.Combine(folder,name+".spv")),layout=ReadOwned(Path.Combine(folder,name+".reflection.json"));
             if(PostShaderPackage.Hash(binary)!=product.BinarySha256||PostShaderPackage.Hash(layout)!=product.ReflectionSha256)throw new RenderContractException("MATERIAL_PACKAGE_HASH");
             string layoutText=Encoding.UTF8.GetString(layout);
-            MaterialShaderAuthoring.ValidateReflection(name.EndsWith("-scene-lights", StringComparison.Ordinal) ? RemoveSceneLightBinding(layoutText) : layoutText, fragment, vertex);
+            bool localShadows = name.EndsWith("-local-shadows", StringComparison.Ordinal);
+            MaterialShaderAuthoring.ValidateReflection(localShadows || name.EndsWith("-scene-lights", StringComparison.Ordinal)
+                ? RemoveSceneLightBinding(layoutText, localShadows) : layoutText, fragment, vertex);
             using var doc=JsonDocument.Parse(layout);var entries=doc.RootElement.GetProperty("entryPoints");
             if(entries.GetArrayLength()!=1||entries[0].GetProperty("name").GetString()!=entry||entries[0].GetProperty("stage").GetString()!=stage)throw new RenderContractException("MATERIAL_PACKAGE_ENTRY");
             assets.Add(name,SpirvAsset.Decode(binary,execution,path,productLimit));if(name=="fragment")reflection=layoutText;
@@ -137,10 +143,10 @@ public sealed class MaterialShaderPackage
     private static string MaterialSource(MaterialShaderManifest m,string source)=>m.TextureSamplingVersion==2?IndependentTextureSampling.UpgradeMaterialSource(source):source;
     internal static string FacingSource(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr)
         => IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.WrapFacingSurface(fragment, vertex, forward, hdr));
-    internal static string SceneLightSource(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr, bool facing)
-        => IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.WrapLitSceneLights(fragment, vertex, forward, hdr, facing));
+    internal static string SceneLightSource(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr, bool facing, bool localShadows = false)
+        => IndependentTextureSampling.UpgradeMaterialSource(MaterialShaderAuthoring.WrapLitSceneLights(fragment, vertex, forward, hdr, facing, localShadows));
 
-    private static string RemoveSceneLightBinding(string json)
+    private static string RemoveSceneLightBinding(string json, bool localShadows)
     {
         using var parsed = JsonDocument.Parse(json);
         using var stream = new MemoryStream();
@@ -152,7 +158,8 @@ public sealed class MaterialShaderPackage
             foreach (var parameter in parsed.RootElement.GetProperty("parameters").EnumerateArray())
             {
                 string? name = parameter.GetProperty("name").GetString();
-                int index = name switch { "forwardLightData" => 0, "forwardLightDfg" => 1, _ => -1 };
+                int index = name switch { "forwardLightData" => 0, "forwardLightDfg" => 1, "forwardShadowDepth" when localShadows => 2,
+                    "forwardShadowData" when localShadows => 3, _ => -1 };
                 if (index < 0)
                 {
                     parameter.WriteTo(writer);
@@ -162,18 +169,23 @@ public sealed class MaterialShaderPackage
                 var type = parameter.GetProperty("type");
                 var element = type.GetProperty("resultType");
                 uint bit = 1u << index;
-                if ((found & bit) != 0 || binding.GetProperty("space").GetInt32() != 4 || binding.GetProperty("index").GetInt32() != index ||
-                    type.GetProperty("baseShape").GetString() != "structuredBuffer" ||
-                    (index == 0
-                        ? element.GetProperty("elementCount").GetInt32() != 4 || element.GetProperty("elementType").GetProperty("scalarType").GetString() != "float32"
-                        : element.GetProperty("scalarType").GetString() != "uint32"))
+                bool validType = index switch
+                {
+                    0 or 3 => type.GetProperty("baseShape").GetString() == "structuredBuffer" &&
+                        element.GetProperty("elementCount").GetInt32() == 4 && element.GetProperty("elementType").GetProperty("scalarType").GetString() == "float32",
+                    1 => type.GetProperty("baseShape").GetString() == "structuredBuffer" && element.GetProperty("scalarType").GetString() == "uint32",
+                    _ => type.GetProperty("baseShape").GetString() == "texture2D" && type.GetProperty("array").GetBoolean() &&
+                        element.GetProperty("scalarType").GetString() == "float32"
+                };
+                if ((found & bit) != 0 || binding.GetProperty("space").GetInt32() != (index < 2 ? 4 : 5) ||
+                    binding.GetProperty("index").GetInt32() != (index & 1) || !validType)
                     throw new RenderContractException("FORWARD_LIGHT_REFLECTION");
                 found |= bit;
             }
             writer.WriteEndArray();
             writer.WriteEndObject();
         }
-        if (found != 3) throw new RenderContractException("FORWARD_LIGHT_REFLECTION");
+        if (found != (localShadows ? 15u : 3u)) throw new RenderContractException("FORWARD_LIGHT_REFLECTION");
         return Encoding.UTF8.GetString(stream.ToArray());
     }
     public static string ComputeKey(MaterialShaderManifest m)=>PostShaderPackage.Hash(Encoding.UTF8.GetBytes(string.Join('\n',m.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),m.CompilerSha256,m.BindingAbi,m.FragmentIrSha256,m.VertexIrSha256,m.SourceSha256,string.Join('\n',m.Products.Select(p=>p.Name+":"+p.Entry+":"+p.Stage+":"+p.BinarySha256+":"+p.ReflectionSha256)))+(m.BaseSchema is 2 or 4?"\n"+m.SurfaceSourceSha256:"")+(m.MaskedShadowVersion==0?"":"\nmasked-shadow-v1")+(m.TextureSamplingVersion==0?"":"\ntexture-sampling-v"+m.TextureSamplingVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))+(m.FacingSourceSha256 is null?"":"\n"+m.FacingSourceSha256)+(m.SceneLightSourceSha256 is null?"":"\n"+string.Join('\n',m.SceneLightSourceSha256))));

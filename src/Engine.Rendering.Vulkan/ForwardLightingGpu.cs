@@ -61,9 +61,10 @@ public sealed unsafe partial class ForwardRenderer
         return _forwardLightDfg = buffer;
     }
 
-    private PipelineLayout ForwardLightPipelineLayout(PipelineLayout baseLayout)
+    private PipelineLayout ForwardLightPipelineLayout(PipelineLayout baseLayout, bool localShadows = false)
     {
-        if (_forwardLightLayouts.TryGetValue(baseLayout.Handle, out var lit)) return lit;
+        var existing = localShadows ? _localShadowLayouts : _forwardLightLayouts;
+        if (existing.TryGetValue(baseLayout.Handle, out var lit)) return lit;
         if (!_forwardLightRecipes.TryGetValue(baseLayout.Handle, out var recipe))
             throw new RenderContractException("FORWARD_LIGHT_PIPELINE_LAYOUT", "The selected Forward material pipeline cannot bind scene lights.");
         if (_deviceLimits.MaxBoundDescriptorSets <= ForwardLightSetIndex)
@@ -75,26 +76,29 @@ public sealed unsafe partial class ForwardRenderer
             CandidateCheck(CreateBudgetDescriptorSetLayout(_device, in empty, null, out _forwardLightEmptyLayout), "CreateForwardLightEmptyLayout");
             Created();
         }
-        DescriptorSetLayout* sets = stackalloc DescriptorSetLayout[(int)ForwardLightSetIndex + 1];
+        uint setCount = localShadows ? ForwardLocalShadowSetIndex + 1 : ForwardLightSetIndex + 1;
+        DescriptorSetLayout* sets = stackalloc DescriptorSetLayout[(int)setCount];
         for (int i = 0; i < ForwardLightSetIndex; i++)
             sets[i] = i < recipe.Sets.Length ? recipe.Sets[i] : _forwardLightEmptyLayout;
         sets[ForwardLightSetIndex] = _forwardLightSetLayout;
+        if (localShadows) sets[ForwardLocalShadowSetIndex] = _localShadowLayout;
         fixed (PushConstantRange* ranges = recipe.PushConstants)
         {
             var create = new PipelineLayoutCreateInfo
             {
-                SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = ForwardLightSetIndex + 1, PSetLayouts = sets,
+                SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = setCount, PSetLayouts = sets,
                 PushConstantRangeCount = (uint)recipe.PushConstants.Length, PPushConstantRanges = ranges
             };
             CandidateCheck(CreateBudgetPipelineLayout(_device, in create, null, out lit), "CreateForwardLightPipelineLayout");
             Created();
         }
-        _forwardLightLayouts.Add(baseLayout.Handle, lit);
+        existing.Add(baseLayout.Handle, lit);
         return lit;
     }
 
     private void PrepareForwardSceneLighting(ForwardScene scene)
     {
+        PrepareForwardLocalShadows(scene);
         _activeForwardLights = null;
         if (scene.Lighting is not { Count: > 0 } lighting) return;
         if (IsDeferred) throw new RenderContractException("FORWARD_SCENE_LIGHTING_PIPELINE", "Additional scene lighting requires Windows Forward.");
@@ -152,9 +156,16 @@ public sealed unsafe partial class ForwardRenderer
         if (old is not null) FreeForwardLightTarget(old);
     }
 
-    private void BindForwardSceneLights(PipelineLayout baseLayout)
+    private void BindForwardSceneLights(PipelineLayout baseLayout, bool receiveShadow = true)
     {
-        if (_activeForwardLights is not { } lights || !_forwardLightLayouts.TryGetValue(baseLayout.Handle, out var layout)) return;
+        if (_activeForwardLights is not { } lights) return;
+        if (receiveShadow && _activeLocalShadows is { } shadows && _localShadowLayouts.TryGetValue(baseLayout.Handle, out var shadowLayout))
+        {
+            DescriptorSet* sets = stackalloc DescriptorSet[2] { lights.Set, shadows.Set };
+            _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, shadowLayout, ForwardLightSetIndex, 2, sets, 0, null);
+            return;
+        }
+        if (!_forwardLightLayouts.TryGetValue(baseLayout.Handle, out var layout)) return;
         var set = lights.Set;
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, layout, ForwardLightSetIndex, 1, in set, 0, null);
     }

@@ -2,6 +2,10 @@
 [[vk::binding(0, 4)]] StructuredBuffer<float4> forwardLightData;
 [[vk::binding(1, 4)]] StructuredBuffer<uint> forwardLightDfg;
 
+#ifdef ENGINE_FORWARD_LOCAL_SHADOWS
+#include "forward-local-shadows.slang"
+#endif
+
 float2 forwardLightDfgTexel(int2 pixel, int2 extent)
 {
     int2 at = clamp(pixel, int2(0), extent - 1);
@@ -98,6 +102,10 @@ float3 forwardSceneLightContribution(float3 base, float metalness, float roughne
         float gv = nl * sqrt((1 - alphaSquared) * nv * nv + alphaSquared);
         float gl = nv * sqrt((1 - alphaSquared) * nl * nl + alphaSquared);
         float visibility = .5 / max(gv + gl, 1e-6);
+#ifdef ENGINE_FORWARD_LOCAL_SHADOWS
+        uint shadow = uint(forwardLightData[offset + 3].z);
+        if (shadow != 0) attenuation *= forwardLocalShadow(shadow, source.xyz, world, normal, source.w == 1);
+#endif
         reflected += radiance.rgb * (nl * attenuation) * (diffuse * (1 - diffuseFresnel)
             + fresnel * compensation * (distribution * visibility));
     }

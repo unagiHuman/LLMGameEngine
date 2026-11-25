@@ -107,6 +107,7 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
 }
 public sealed partial record ForwardInstance(uint ObjectId,int MeshIndex,int MaterialIndex,Matrix4x4 World,bool CastShadow,string SourceEntityId)
 {
+    public bool ReceiveShadow { get; init; } = true;
     /// <summary>Ascending draw priority within a queue. Equal priorities keep the original ordering.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public float RenderOrder { get; init; }

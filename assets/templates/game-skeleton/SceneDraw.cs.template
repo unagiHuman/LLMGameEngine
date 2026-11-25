@@ -83,27 +83,30 @@ public sealed class SceneDraw
     public ForwardEnvironment? Environment { get; set; }
     private List<RenderLight>? directLights;
     private Dictionary<string, ForwardLightFalloff>? lightFalloff;
+    private Dictionary<string, ForwardLightShadow>? lightShadows;
     private RenderHemisphereLight? hemisphere;
     internal ForwardSceneLighting? BuildLighting() => directLights is null && hemisphere is null ? null
-        : new(new RenderLighting(directLights, RenderBudget), hemisphere, lightFalloff);
+        : new(new RenderLighting(directLights, RenderBudget), hemisphere, lightFalloff, lightShadows);
 
     /// <summary>Add a linear directional light alongside the camera light.</summary>
     public void DirectionalLight(string id, Vector3 directionToLight, Vector3 color, float intensity = 1)
         => (directLights ??= []).Add(RenderLight.Directional(id, directionToLight, color, intensity));
 
     /// <summary>Add a point light in candela. A distance of zero removes the distance cutoff.</summary>
-    public void PointLight(string id, Vector3 position, Vector3 color, float intensity = 1, float distance = 0, float decay = 2)
+    public void PointLight(string id, Vector3 position, Vector3 color, float intensity = 1, float distance = 0, float decay = 2, ForwardLightShadow? shadow = null)
     {
         (directLights ??= []).Add(RenderLight.Point(id, position, color, intensity, distance > 0 ? distance : 1));
         (lightFalloff ??= new(StringComparer.Ordinal))[id] = new(distance, decay);
+        if (shadow is not null) (lightShadows ??= new(StringComparer.Ordinal)).Add(id, shadow);
     }
 
     /// <summary>Add a spot light in candela with an outward direction and cone half-angle in radians.</summary>
     public void SpotLight(string id, Vector3 position, Vector3 direction, Vector3 color, float intensity = 1,
-        float distance = 0, float decay = 2, float angle = MathF.PI / 3, float penumbra = 0)
+        float distance = 0, float decay = 2, float angle = MathF.PI / 3, float penumbra = 0, ForwardLightShadow? shadow = null)
     {
         (directLights ??= []).Add(RenderLight.Spot(id, position, direction, color, intensity, distance > 0 ? distance : 1, 0, angle));
         (lightFalloff ??= new(StringComparer.Ordinal))[id] = new(distance, decay, penumbra);
+        if (shadow is not null) (lightShadows ??= new(StringComparer.Ordinal)).Add(id, shadow);
     }
 
     /// <summary>Declare one sky and ground irradiance pair for this frame.</summary>
@@ -128,18 +131,21 @@ public sealed class SceneDraw
         Camera = Camera with { ViewProjection = Matrix4x4.CreateLookAt(Camera.Eye, Camera.Eye-Camera.ViewDirection, Vector3.UnitY) * projection };
     }
     private uint nextId = 1;
-    public void Box(string id, Vector3 position, Vector3 size, Vector4? color = null) => Add(id, PrimitiveFactory.Box(id, F(size.X), F(size.Y), F(size.Z)), position, color);
-    public void Sphere(string id, Vector3 position, float radius, Vector4? color = null) => Add(id, PrimitiveFactory.Sphere(id, F(radius)), position, color);
-    public void Plane(string id, float width, float depth, Vector3 position = default, Vector4? color = null) => Add(id, PrimitiveFactory.Plane(id, F(width), F(depth)), position, color);
+    public void Box(string id, Vector3 position, Vector3 size, Vector4? color = null, bool castShadow = false, bool receiveShadow = true)
+        => Add(id, PrimitiveFactory.Box(id, F(size.X), F(size.Y), F(size.Z)), position, color, castShadow, receiveShadow);
+    public void Sphere(string id, Vector3 position, float radius, Vector4? color = null, bool castShadow = false, bool receiveShadow = true)
+        => Add(id, PrimitiveFactory.Sphere(id, F(radius)), position, color, castShadow, receiveShadow);
+    public void Plane(string id, float width, float depth, Vector3 position = default, Vector4? color = null, bool receiveShadow = true)
+        => Add(id, PrimitiveFactory.Plane(id, F(width), F(depth)), position, color, receiveShadow: receiveShadow);
     /// <summary>Place an authored mesh and material. Their IDs identify the retained resources.</summary>
-    public void Mesh(string id, ForwardMesh mesh, ForwardMaterial material, Matrix4x4 world, bool castShadow = true, float renderOrder = 0)
+    public void Mesh(string id, ForwardMesh mesh, ForwardMaterial material, Matrix4x4 world, bool castShadow = true, float renderOrder = 0, bool receiveShadow = true)
     {
-        Builder.AddMesh(mesh).AddMaterial(material).AddInstance(id, mesh.Id, material.Id, world, nextId++, castShadow, renderOrder);
+        Builder.AddMesh(mesh).AddMaterial(material).AddInstance(id, mesh.Id, material.Id, world, nextId++, castShadow, renderOrder, receiveShadow);
         ShadowsEnabled |= castShadow;
     }
     /// <summary>Place a mesh from PrimitiveFactory with an authored material.</summary>
-    public void Mesh(string id, PrimitiveAsset primitive, ForwardMaterial material, Matrix4x4 world, bool castShadow = true, float renderOrder = 0)
-        => Mesh(id, primitive.Mesh, material, world, castShadow, renderOrder);
+    public void Mesh(string id, PrimitiveAsset primitive, ForwardMaterial material, Matrix4x4 world, bool castShadow = true, float renderOrder = 0, bool receiveShadow = true)
+        => Mesh(id, primitive.Mesh, material, world, castShadow, renderOrder, receiveShadow);
     /// <summary>Declare instances of one mesh and material with optional linear tints and named streams.</summary>
     public void InstancedMesh(string id, ForwardMesh mesh, ForwardMaterial material, ReadOnlySpan<Matrix4x4> worlds,
         ReadOnlySpan<Vector3> colors = default, IReadOnlyList<ForwardAttribute>? attributes = null, bool castShadow = true, float renderOrder = 0)
@@ -169,10 +175,10 @@ public sealed class SceneDraw
         ForwardRasterState? rasterState = null, float renderOrder = 0)
         => Assets.Gltf(path).Declare(Builder, id, placement, firstObjectId, clipIndex, seconds, rasterState, renderOrder);
     private static Fix64 F(float value) => Fix64.Parse(value.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
-    private void Add(string id, PrimitiveAsset primitive, Vector3 position, Vector4? color, bool castShadow = false)
+    private void Add(string id, PrimitiveAsset primitive, Vector3 position, Vector4? color, bool castShadow = false, bool receiveShadow = true)
     {
         Builder.AddMesh(primitive.Mesh).AddOpaqueMaterial(id, color ?? new Vector4(.26f,.32f,.38f,1))
-            .AddInstance(id, primitive.Id, id, Matrix4x4.CreateTranslation(position), nextId++, castShadow);
+            .AddInstance(id, primitive.Id, id, Matrix4x4.CreateTranslation(position), nextId++, castShadow, 0, receiveShadow);
         ShadowsEnabled |= castShadow;
     }
 }

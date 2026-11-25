@@ -13,4 +13,18 @@ draw.HemisphereLight(new(.12f, .35f, .8f), new(.48f, .25f, .12f), intensity: .5f
 
 低レベルの Scene API は `RenderSceneFrame.WithLighting(new ForwardSceneLighting(directLights, hemisphere, falloff))` です。`directLights` は所有済みの `RenderLighting`、`falloff` のキーはその光の ID です。上書きがなければ既存の距離と円錐角を使い、減衰指数は2です。既定は全16灯まで、`RenderBudgetPolicy` で増やせます。
 
+点光源・spot の影は、骨組みの `Describe` から光ごとに指定します。
+
+```csharp
+draw.PointLight("point", new(-2, 4, 2), new(1, .76f, .49f), intensity: 40,
+    shadow: new ForwardLightShadow(MapSize: 512, Bias: -.0004f, NormalBias: .03f, Radius: 1.5f, Near: .25f, Far: 20));
+draw.SpotLight("spot", new(2, 5, 2), new(-.3f, -1, -.4f), new(.42f, .7f, 1),
+    intensity: 70, penumbra: .4f, shadow: new ForwardLightShadow(MapSize: 1024, Far: 20));
+draw.Box("column", new(.1f, 1, .1f), new(.6f, 2, .6f), castShadow: true);
+draw.Plane("floor", 10, 8);
+draw.Plane("panel", 3, 2, new(2, .01f, 1), receiveShadow: false);
+```
+
+`ForwardSceneLighting` の第4引数は光の ID から `ForwardLightShadow` への辞書です。点光源は6層、spot は1層を使い、合わせて4灯までをカメラの平行光と併用できます。`ReceiveShadow` の既定値は `true` です。GLSL 照明付き材質の製品を単独で Cook する場合は `UseLocalShadows` を有効にします。Windows Forward の経路です。
+
 `CompileLitMaterial` に書くのは材質値です。`RenderAuthoringJob.TryApply` は候補の場面に追加光があれば対応する製品を Cook します。先に別途 Cook する経路では `RenderAuthoringComposer.UseSceneLighting` または `CookMaterial` の `sceneLighting` を有効にします。

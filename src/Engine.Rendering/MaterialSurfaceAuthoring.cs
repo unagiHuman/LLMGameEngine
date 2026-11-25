@@ -141,11 +141,11 @@ public static partial class MaterialShaderAuthoring
     internal static string WrapFacingSurface(ShaderProgram fragment, ShaderProgram vertex, string fixedForwardSource, string fixedHdrSource)
         => WrapSurface(fragment, vertex, fixedForwardSource, fixedHdrSource, orientFaces: true);
 
-    internal static string WrapLitSceneLights(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr, bool facing)
+    internal static string WrapLitSceneLights(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr, bool facing, bool localShadows)
     {
         if (!IsGlslLit(fragment)) throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED");
         return WrapSurface(fragment, vertex, forward, hdr, facing)
-            .Replace(GlslLitEnvironmentSource.Value, GlslLitSceneLightsSource.Value, StringComparison.Ordinal);
+            .Replace(GlslLitEnvironmentSource.Value, localShadows ? GlslLitLocalShadowsSource.Value : GlslLitSceneLightsSource.Value, StringComparison.Ordinal);
     }
 
     private static string WrapSurface(ShaderProgram fragment,ShaderProgram vertex,string fixedForwardSource,string? fixedHdrSource,bool orientFaces=false)
@@ -260,13 +260,26 @@ public static partial class MaterialShaderAuthoring
             .Replace("#include \"environment-multiscatter.slang\"",
                 MaterialEnvironmentShader.LoadEnvironmentBrdf("environment-multiscatter.slang"), StringComparison.Ordinal)
         + "\n" + MaterialEnvironmentShader.LoadEnvironmentBrdf("scene-environment-surface.slang"));
-    private static readonly Lazy<string> GlslLitSceneLightsSource = new(() =>
+    private static readonly Lazy<string> GlslLitSceneLightsSource = new(() => MakeLitSceneLightSource(false));
+    private static readonly Lazy<string> GlslLitLocalShadowsSource = new(() => MakeLitSceneLightSource(true));
+    private static string MakeLitSceneLightSource(bool localShadows) =>
         GlslLitEnvironmentSource.Value.Replace("forwardEnvironmentSurface", "legacyEnvironmentSurface", StringComparison.Ordinal)
         + "\n" + MaterialEnvironmentShader.LoadEnvironmentBrdf("scene-environment-lights-surface.slang")
             .Replace("#define forwardEnvironmentSurface legacyEnvironmentSurface", "", StringComparison.Ordinal)
             .Replace("#undef forwardEnvironmentSurface", "", StringComparison.Ordinal)
             .Replace("#include \"scene-environment-surface.slang\"", "", StringComparison.Ordinal)
-            .Replace("#include \"forward-scene-lights.slang\"", MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-scene-lights.slang"), StringComparison.Ordinal));
+            .Replace("#include \"forward-scene-lights.slang\"", EmbeddedForwardLightSource(localShadows), StringComparison.Ordinal);
+
+    private static string EmbeddedForwardLightSource(bool localShadows)
+    {
+        string source = MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-scene-lights.slang");
+        const string include = "#include \"forward-local-shadows.slang\"";
+        if (localShadows)
+            return "#define ENGINE_FORWARD_LOCAL_SHADOWS 1\n" + source.Replace(include,
+                MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-local-shadows.slang"), StringComparison.Ordinal);
+        // Retain the exact wrapper used by the scene-light products that predate local shadows.
+        return Regex.Replace(source, @"(?m)^#ifdef ENGINE_FORWARD_LOCAL_SHADOWS\r?\n[\s\S]*?^#endif\r?\n(\r?\n)?", "");
+    }
     private const string TangentBasis="""
         float3 _engineDx=ddx(i.world),_engineDy=ddy(i.world);float2 _engineUvDx=ddx(i.uv),_engineUvDy=ddy(i.uv);
         float _engineDet=_engineUvDx.x*_engineUvDy.y-_engineUvDx.y*_engineUvDy.x;

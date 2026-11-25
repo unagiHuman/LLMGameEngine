@@ -166,19 +166,19 @@ public sealed unsafe partial class ForwardRenderer
         materialTarget.LogicalBytes += (ulong)maps.TextureBytes;
     }
 
-    private void BindPbrMaterial(ForwardMaterial material, MaterialTarget target, DescriptorSet frame, bool tangents, bool mirrored, ForwardSide? side)
+    private void BindPbrMaterial(ForwardMaterial material, MaterialTarget target, DescriptorSet frame, bool tangents, bool mirrored, ForwardSide? side, bool receiveShadow)
     {
         bool colors = StandardVertexColors(material);
         var layout = colors ? _pbrColorPipelineLayout : _pbrPipelineLayout;
         if (colors) frame = AttributeFrame(frame);
-        var pipeline = RasterPipeline(_pbrPipelines[(material.Blend, tangents, colors)], material.RasterState, mirrored: mirrored, sideOverride: side);
+        var pipeline = RasterPipeline(_pbrPipelines[(material.Blend, tangents, colors)], material.RasterState, mirrored: mirrored, sideOverride: side, receiveShadow: receiveShadow);
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, pipeline);
         DescriptorSet* sets = stackalloc DescriptorSet[4] { frame, target.Set, target.Pbr!.Set, _sceneEnvironment!.Set };
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, layout, 0, 4, sets, 0, null);
         float* draw = stackalloc float[4] { material.EnvironmentIntensity ?? 1, _hardwareSrgbTextures ? 1 : 0,
             (material.Blend == ForwardMaterialBlend.AlphaBlend || colors && material.Blend == ForwardMaterialBlend.AlphaAdditive) ? 1 : 0, material.AlphaCutoff ?? -1 };
         _vk.CmdPushConstants(_command, layout, ShaderStageFlags.FragmentBit, 0, 16, draw);
-        BindForwardSceneLights(layout);
+        BindForwardSceneLights(layout, receiveShadow);
     }
 
     private void BindPbrMaskShadow(MaterialTarget target, DescriptorSet frame, float cutoff, bool colors, ForwardRasterState raster, bool mirrored)

@@ -149,8 +149,9 @@ public sealed unsafe partial class ForwardRenderer
         // Every attachment is cleared after the previous completed fence. Its contents can be discarded from Undefined even when the preceding frame used the other readback mode.
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadowTarget=_shadows[shadowSize];_prepared.Extract(input.Scene,ForwardDisplacementBounds(input.Scene));
         var instances=new List<ForwardInstance>();var used=new HashSet<uint>();for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);
-        WriteUniform(input,shadowSize);WriteInstances(input.Scene,instances);uint uiCount=WriteUi(input.Ui);ProfileMark("validate-assets-scene-uniforms");
+        WriteUniform(input,shadowSize);WriteLocalShadowUniforms(input,shadowTarget);WriteInstances(input.Scene,instances);uint uiCount=WriteUi(input.Ui);ProfileMark("validate-assets-scene-uniforms");
         var graph=_defaultFxaaShaderPath is not null?DefaultFxaaGraph(colorOnly):colorOnly?RenderGraphCompiler.ForwardPreview(_shadow.Sha256,_fragment.Sha256):RenderGraphCompiler.Forward(_shadow.Sha256,_fragment.Sha256);graph=graph with{Resources=graph.Resources.Select(resource=>resource.Kind=="depth"?resource with{Format=_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM"}:resource).ToArray()};graph=AddMaterialProgramGraphInputs(graph);
+        graph=AddLocalShadowGraph(graph,RenderGraphCapacity.Standard);
         var cpu=new double[graph.Passes.Length];int draws=0,instanceDraws=0;_executedBarriers.Clear();_frameCopies.Clear();if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();Begin();if(_recordingGpuFrame is null&&_queries.Handle!=0)_vk.CmdResetQueryPool(_command,_queries,0,(uint)(graph.Passes.Length*2));
         for(int p=0;p<graph.Passes.Length;p++)
         {
@@ -158,7 +159,7 @@ public sealed unsafe partial class ForwardRenderer
             foreach(var barrier in graph.Barriers.Where(barrier=>barrier.BeforePass==pass))Apply(barrier,shadowTarget);
             switch(pass)
             {
-                case "shadow-pass":RecordShadow(input,shadowTarget,instances);break;
+                case "shadow-pass":RecordShadow(input,shadowTarget,instances);RecordLocalShadows(input,instances);break;
                 case "forward-pass":RecordForward(input,shadowTarget,instances,uiCount,ref draws,ref instanceDraws);break;
                 case "forward-fxaa-pass":RecordDefaultFxaa();break;
                 case "forward-fxaa-copy":CopyDefaultFxaa();break;
@@ -218,12 +219,13 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void Viewport(uint size)=>Viewport(size,size);
     private void Viewport(uint width,uint height){var viewport=new Viewport(0,0,width,height,0,1);var scissor=new Rect2D(new(0,0),new(width,height));_vk.CmdSetViewport(_command,0,1,in viewport);_vk.CmdSetScissor(_command,0,1,in scissor);}
-    private void RecordShadow(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances)
+    private void RecordShadow(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint? extent=null)
     {
-        var clear=new ClearValue{DepthStencil=new(1,0)};var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_shadowPass,Framebuffer=target.Framebuffer,RenderArea=new(new(0,0),new(target.Image.Width,target.Image.Height)),ClearValueCount=1,PClearValues=&clear};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(target.Image.Width);_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_shadowPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
+        uint size=extent??target.Image.Width;
+        var clear=new ClearValue{DepthStencil=new(1,0)};var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_shadowPass,Framebuffer=target.Framebuffer,RenderArea=new(new(0,0),new(size,size)),ClearValueCount=1,PClearValues=&clear};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(size);_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_shadowPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
         _materialProgramsDrawnShadow.Clear();
         bool boundMask = false;
-        if (input.ShadowEnabled)
+        if (input.ShadowEnabled || extent is not null)
             for (int i = 0; i < instances.Count; i++)
             {
                 if (!instances[i].CastShadow) continue;
@@ -303,7 +305,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             var authoredMaterial=input.Scene.Materials[instances[i].MaterialIndex];
             bool mirrored = UsesMirroredFaces(authoredMaterial, instances[i]);
-            int count=1;if(input.Instanced)while(i+count<ForwardGeometryVisibleCount&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex&&UsesMirroredFaces(authoredMaterial, instances[i+count])==mirrored)count++;
+            int count=1;if(input.Instanced)while(i+count<ForwardGeometryVisibleCount&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex&&UsesMirroredFaces(authoredMaterial, instances[i+count])==mirrored&&instances[i+count].ReceiveShadow==instances[i].ReceiveShadow)count++;
             if(authoredMaterial.Blend!=blend){i+=count;continue;}
             DrawForwardMaterial(input.Scene, target.Set, instances[i], i, count, ref currentPipeline, ref draws);
             if(count>1)instanceDraws+=HasTwoFaceDraws(authoredMaterial)?2:1;
@@ -314,6 +316,7 @@ public sealed unsafe partial class ForwardRenderer
     private void DrawForwardMaterial(ForwardScene scene, DescriptorSet frame, ForwardInstance instance, int index, int count,
         ref Pipeline currentPipeline, ref int draws, bool recordProgram = true)
     {
+        if (!instance.ReceiveShadow && _activeShadowlessFrame is { } shadowless) frame = shadowless.Depth.Set;
         var material = scene.Materials[instance.MaterialIndex];
         var target = _materials[material.Id];
         bool tangents = !scene.Meshes[instance.MeshIndex].TangentData.IsEmpty;
@@ -322,22 +325,22 @@ public sealed unsafe partial class ForwardRenderer
         for (int face = 0; face < (two ? 2 : 1); face++)
         {
             ForwardSide? side = two ? face == 0 ? ForwardSide.Back : ForwardSide.Front : null;
-            if (BindSceneEnvironmentMaterial(scene, material, target, frame, tangents, mirrored, side)) currentPipeline = default;
+            if (BindSceneEnvironmentMaterial(scene, material, target, frame, tangents, mirrored, side, instance.ReceiveShadow)) currentPipeline = default;
             else if (_materialProgramLibrary is not null && recordProgram)
             {
-                BindMaterialProgram(target, frame, false, material.EnvironmentIntensity ?? 1, material.RasterState, mirrored, side);
+                BindMaterialProgram(target, frame, false, material.EnvironmentIntensity ?? 1, material.RasterState, mirrored, side, instance.ReceiveShadow);
                 _materialProgramsDrawnForward.Add(material.Id);
             }
             else
             {
-                var pipeline = RasterPipeline(MaterialForwardPipeline(target), material.RasterState, mirrored: mirrored, sideOverride: side);
+                var pipeline = RasterPipeline(MaterialForwardPipeline(target), material.RasterState, mirrored: mirrored, sideOverride: side, receiveShadow: instance.ReceiveShadow);
                 if (pipeline.Handle != currentPipeline.Handle)
                 {
                     _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, pipeline);
                     currentPipeline = pipeline;
                 }
                 BindForwardMaterialSet(scene, frame, target.Set);
-                BindForwardSceneLights(_pipelineLayout);
+                BindForwardSceneLights(_pipelineLayout, instance.ReceiveShadow);
             }
             Draw(scene, instance, index, count);
             draws++;
@@ -347,7 +350,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void BindForwardMaterialSet(ForwardScene scene, DescriptorSet frame, DescriptorSet material)
     {
-        if (scene.Environment is null && _activeAttributeOffsets.Length == 0)
+        if (scene.Environment is null && _activeAttributeOffsets.Length == 0 && _activeShadowlessFrame is null)
         {
             _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _pipelineLayout, 1, 1, in material, 0, null);
             return;
@@ -402,7 +405,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         if(barrier.ResourceId=="readback")
         {if(barrier.NextAccess=="host-read"){var memory=new MemoryBarrier{SType=StructureType.MemoryBarrier,SrcAccessMask=AccessFlags.TransferWriteBit,DstAccessMask=AccessFlags.HostReadBit};_vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.HostBit,0,1,in memory,0,null,0,null);_executedBarriers.Add(new(barrier,0,_readback.Handle.Handle,(uint)PipelineStageFlags.TransferBit,(uint)PipelineStageFlags.HostBit,(uint)AccessFlags.TransferWriteBit,(uint)AccessFlags.HostReadBit,"vkCmdPipelineBarrier-memory"));}else _executedBarriers.Add(new(barrier,0,_readback.Handle.Handle,(uint)Stage(barrier.SourceStage),(uint)Stage(barrier.DestinationStage),(uint)Mask(barrier.SourceMask),(uint)Mask(barrier.DestinationMask),"undefined-buffer-write-after-completed-fence: no prior access dependency"));return;}
-        NativeImage image=barrier.ResourceId switch{"shadow"=>shadow.Image,"color" or "opaque-color"=>_color,"fxaa-output"=>_defaultFxaaOutput??throw new RenderContractException("FORWARD_FXAA_NOT_CONFIGURED"),"depth"=>_depth,"opaque-depth"=>_opaqueDepth??throw new RenderContractException("MATERIAL_OPAQUE_DEPTH_NOT_CONFIGURED"),"opaque-color-copy"=>_opaqueColorCopy??throw new RenderContractException("MATERIAL_OPAQUE_COLOR_NOT_CONFIGURED"),"objectId"=>_ids,"transparent-motion" or "transparent-guide" or "transparent-coverage" or "transparent-color"=>TransparentTemporalImage(barrier.ResourceId),"surface-data"=>_surfaceData??throw new RenderContractException("SURFACE_DATA_NOT_CONFIGURED"),_=>throw new RenderContractException("GRAPH_BACKEND_RESOURCE")};var src=Stage(barrier.SourceStage);var dst=Stage(barrier.DestinationStage);var srcAccess=Mask(barrier.SourceMask);var dstAccess=Mask(barrier.DestinationMask);
+        NativeImage image=barrier.ResourceId switch{"shadow"=>shadow.Image,LocalShadowResource=>_activeLocalShadows!.Image!,"color" or "opaque-color"=>_color,"fxaa-output"=>_defaultFxaaOutput??throw new RenderContractException("FORWARD_FXAA_NOT_CONFIGURED"),"depth"=>_depth,"opaque-depth"=>_opaqueDepth??throw new RenderContractException("MATERIAL_OPAQUE_DEPTH_NOT_CONFIGURED"),"opaque-color-copy"=>_opaqueColorCopy??throw new RenderContractException("MATERIAL_OPAQUE_COLOR_NOT_CONFIGURED"),"objectId"=>_ids,"transparent-motion" or "transparent-guide" or "transparent-coverage" or "transparent-color"=>TransparentTemporalImage(barrier.ResourceId),"surface-data"=>_surfaceData??throw new RenderContractException("SURFACE_DATA_NOT_CONFIGURED"),_=>throw new RenderContractException("GRAPH_BACKEND_RESOURCE")};var src=Stage(barrier.SourceStage);var dst=Stage(barrier.DestinationStage);var srcAccess=Mask(barrier.SourceMask);var dstAccess=Mask(barrier.DestinationMask);
         if(barrier.ResourceId=="depth"&&barrier.BeforePass=="transparent-pass")
         {dst|=PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit;dstAccess|=AccessFlags.DepthStencilAttachmentReadBit;}
         Transition(image,Layout(barrier.OldLayout),Layout(barrier.NewLayout),src,dst,srcAccess,dstAccess);_executedBarriers.Add(new(barrier,image.Handle.Handle,0,(uint)src,(uint)dst,(uint)srcAccess,(uint)dstAccess,"vkCmdPipelineBarrier-image"));

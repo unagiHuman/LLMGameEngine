@@ -262,12 +262,14 @@ public sealed partial class RenderAuthoringComposer
             foreach(var (name,sample) in vertexFields)
                 if(!shader.Samples.ContainsKey(name))
                     Resources.MaterialField(id,name,sample.BufferProducer!,sample.Filter,sample.Address);
-        programs.Add(id, cooker.CookMaterial(shader.Program, rasterState, UseSceneLighting, vertex, cancellation, screenData:true).Package);
+        programs.Add(id, cooker.CookMaterial(shader.Program, rasterState, UseSceneLighting, UseLocalShadows, vertex, cancellation, screenData:true).Package);
         foreach(var shadow in binding.Shadows.Values)materialShadows.TryAdd(shadow.Id,shadow);
         return binding;
     }
     /// <summary>Cook GLSL material products that can receive the additional Forward scene lights.</summary>
     public bool UseSceneLighting { get; set; }
+    /// <summary>Cook GLSL material products that can receive point and spot shadows.</summary>
+    public bool UseLocalShadows { get; set; }
     // Deferred owns its lighting maps in Definition.Binding. Do not also create legacy Forward shadow producers for those maps.
     internal MaterialProgramLibrary? Programs => programs.Count == 0 ? null : new(programs,shadows:deferred is null?shadows:materialShadows,defaults:null,deviceBudget:Resources.SceneScaleBudget);
     private void ValidateSampleShadows(RenderShaderDefinition shader)
@@ -374,9 +376,11 @@ public sealed partial class RenderAuthoringJob
                 "The active rendering revision changed; inspect it before applying this candidate.", expected: expectedRevision.ToString(),
                 actual: session.Revision.ToString(), revision: session.Revision)]);
         bool sceneLighting = scene.HasAdditionalLighting;
+        bool localShadows = scene.HasLocalShadows;
         var build = Build(builder =>
         {
             builder.UseSceneLighting = sceneLighting;
+            builder.UseLocalShadows = localShadows;
             return compose(builder);
         }, profile, session.Capabilities, requirements, cancellation, session.MaterialPackage?.Fragment);
         if (!build.Succeeded) return new(false, session.Revision, build, null, build.Diagnostics);

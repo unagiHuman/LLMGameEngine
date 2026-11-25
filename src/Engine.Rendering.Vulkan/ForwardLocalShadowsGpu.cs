@@ -1,0 +1,265 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Engine.Rendering;
+using Silk.NET.Vulkan;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed unsafe partial class ForwardRenderer
+{
+    private const uint ForwardLocalShadowSetIndex = 5;
+    private const int LocalShadowBytesPerLight = 96;
+    private const string LocalShadowResource = "forward-local-shadow-depth";
+    private static readonly (Vector3 Forward, Vector3 Right, Vector3 Down)[] PointShadowFaces =
+    [
+        (Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitY), (-Vector3.UnitX, -Vector3.UnitZ, -Vector3.UnitY),
+        (Vector3.UnitY, -Vector3.UnitX, Vector3.UnitZ), (-Vector3.UnitY, -Vector3.UnitX, -Vector3.UnitZ),
+        (Vector3.UnitZ, -Vector3.UnitX, -Vector3.UnitY), (-Vector3.UnitZ, Vector3.UnitX, -Vector3.UnitY)
+    ];
+
+    private sealed class LocalShadowTarget
+    {
+        public NativeImage? Image;
+        public NativeBuffer? Values;
+        public DescriptorPool Pool;
+        public DescriptorSet Set;
+        public required DirectionalShadowMapTarget[] Layers;
+        public required ImageView[] Views;
+    }
+
+    private readonly Dictionary<object, LocalShadowTarget> _localShadowTargets = [];
+    private readonly Dictionary<(object Slot, uint CameraMap), DirectionalShadowMapTarget> _shadowlessFrames = [];
+    private readonly Dictionary<ulong, PipelineLayout> _localShadowLayouts = [];
+    private DescriptorSetLayout _localShadowLayout;
+    private LocalShadowTarget? _activeLocalShadows;
+    private DirectionalShadowMapTarget? _activeShadowlessFrame;
+    private bool _needsShadowlessFrame;
+
+    private object CurrentShadowSlot => (object?)_recordingGpuFrame ?? _synchronousLightTarget;
+
+    private void PrepareForwardLocalShadows(ForwardScene scene)
+    {
+        _activeShadowlessFrame = null;
+        _activeLocalShadows = null;
+        _needsShadowlessFrame = scene.Instances.Any(instance => !instance.ReceiveShadow);
+        if (_needsShadowlessFrame)
+        {
+            if (IsDeferred || _directionalShadows.Count > 0 || UsesOpaqueDepthPhase ||
+                _mayReadOpaqueColor || _mayReadOpaqueViewDepth ||
+                scene.Materials.Any(StandardVertexColors) || _materialProgramLibrary?.Programs.Values.Any(UsesForwardVertexAttributes) == true)
+                throw new RenderContractException("FORWARD_RECEIVE_SHADOW_PIPELINE", "ReceiveShadow=false requires Forward without authored directional shadow resources, opaque snapshots, or explicit vertex streams.");
+        }
+        object slot = CurrentShadowSlot;
+        if (scene.Lighting is not { LocalShadows.Count: > 0 } lighting)
+        {
+            if (_localShadowTargets.Remove(slot, out var retired)) FreeLocalShadowTarget(retired);
+            return;
+        }
+        if (IsDeferred || UsesForwardSurfaceData)
+            throw new RenderContractException("FORWARD_LOCAL_SHADOW_PIPELINE", "Point and spot shadow maps require the Windows Forward color and object ID attachments.");
+        if (!Capabilities.DepthAttachmentSampled)
+            throw new RenderContractException("FORWARD_LOCAL_SHADOW_DEPTH_UNSUPPORTED");
+        if (scene.Materials.Any(material => material.AlphaCutoff is not null && StandardVertexColors(material)) ||
+            _materialProgramLibrary?.Programs.Values.Any(UsesForwardVertexAttributes) == true)
+            throw new RenderContractException("FORWARD_LOCAL_SHADOW_VERTEX_STREAMS", "Local shadow caster passes do not support materials that read explicit vertex streams.");
+        if (_deviceLimits.MaxBoundDescriptorSets <= ForwardLocalShadowSetIndex)
+            throw new RenderContractException("FORWARD_LOCAL_SHADOW_DESCRIPTOR_SETS", $"Local shadows require {ForwardLocalShadowSetIndex + 1} descriptor sets. This device supports {_deviceLimits.MaxBoundDescriptorSets}.");
+        uint size = (uint)lighting.LocalShadows.Values.Max(shadow => shadow.MapSize);
+        int layers = lighting.DirectLights.Lights.Where(light => lighting.LocalShadows.ContainsKey(light.Id))
+            .Sum(light => light.Type == RenderLightType.Point ? 6 : 1);
+        if (size > _deviceLimits.MaxImageDimension2D || layers > _deviceLimits.MaxImageArrayLayers)
+            throw new RenderContractException("FORWARD_LOCAL_SHADOW_DEVICE_EXTENT", $"Local shadow array needs {size}x{size} and {layers} layers.");
+        _localShadowTargets.TryGetValue(slot, out var previous);
+        if (previous?.Image is { } image && image.Width == size && image.Layers == layers)
+        {
+            _activeLocalShadows = previous;
+            return;
+        }
+        var candidate = new LocalShadowTarget
+        {
+            Layers = Enumerable.Range(0, layers).Select(_ => new DirectionalShadowMapTarget()).ToArray(),
+            Views = new ImageView[layers]
+        };
+        try
+        {
+            CreateLocalShadowTarget(candidate, size);
+        }
+        catch
+        {
+            if (!_poisoned) FreeLocalShadowTarget(candidate);
+            throw;
+        }
+        _localShadowTargets[slot] = candidate;
+        _activeLocalShadows = candidate;
+        if (previous is not null) FreeLocalShadowTarget(previous);
+    }
+
+    private void CreateLocalShadowTarget(LocalShadowTarget target, uint size)
+    {
+        EnsureLocalShadowLayout();
+        var image = target.Image = Image(size, size, _depthFormat, ImageUsageFlags.DepthStencilAttachmentBit | ImageUsageFlags.SampledBit,
+            ImageAspectFlags.DepthBit, arrayLayers: (uint)target.Layers.Length, arrayView: true);
+        for (uint layer = 0; layer < target.Layers.Length; layer++)
+        {
+            var slice = target.Layers[layer];
+            slice.Depth.Image = image;
+            var createView = new ImageViewCreateInfo { SType = StructureType.ImageViewCreateInfo, Image = image.Handle, ViewType = ImageViewType.Type2D,
+                Format = image.Format, SubresourceRange = new(ImageAspectFlags.DepthBit, 0, 1, layer, 1) };
+            CandidateCheck(_vk.CreateImageView(_device, in createView, null, out target.Views[layer]), "CreateLocalShadowSliceView");
+            Created();
+            var view = target.Views[layer];
+            var createFramebuffer = new FramebufferCreateInfo { SType = StructureType.FramebufferCreateInfo, RenderPass = _shadowPass,
+                AttachmentCount = 1, PAttachments = &view, Width = size, Height = size, Layers = 1 };
+            CandidateCheck(_vk.CreateFramebuffer(_device, in createFramebuffer, null, out slice.Depth.Framebuffer), "CreateLocalShadowFramebuffer");
+            Created();
+            CreateShadowFrameBindings(slice, view);
+        }
+        target.Values = Buffer(ForwardSceneLighting.MaximumLocalShadows * LocalShadowBytesPerLight, BufferUsageFlags.StorageBufferBit);
+        DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[2] { new(DescriptorType.SampledImage, 1), new(DescriptorType.StorageBuffer, 1) };
+        var pool = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 2, PPoolSizes = sizes };
+        CandidateCheck(CreateBudgetDescriptorPool(_device, in pool, null, out target.Pool), "CreateLocalShadowPool");
+        Created();
+        var layout = _localShadowLayout;
+        var allocation = new DescriptorSetAllocateInfo { SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = target.Pool, DescriptorSetCount = 1, PSetLayouts = &layout };
+        CandidateCheck(_vk.AllocateDescriptorSets(_device, in allocation, out target.Set), "AllocateLocalShadowSet");
+        Created();
+        var depth = new DescriptorImageInfo { ImageView = image.View, ImageLayout = ImageLayout.DepthStencilReadOnlyOptimal };
+        var values = new DescriptorBufferInfo(target.Values.Handle, 0, target.Values.Bytes);
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[2]
+        {
+            new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Set, DstBinding = 0, DescriptorCount = 1,
+                DescriptorType = DescriptorType.SampledImage, PImageInfo = &depth },
+            new() { SType = StructureType.WriteDescriptorSet, DstSet = target.Set, DstBinding = 1, DescriptorCount = 1,
+                DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &values }
+        };
+        _vk.UpdateDescriptorSets(_device, 2, writes, 0, null);
+    }
+
+    private void EnsureLocalShadowLayout()
+    {
+        if (_localShadowLayout.Handle != 0) return;
+        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[2]
+        {
+            new(0, DescriptorType.SampledImage, 1, ShaderStageFlags.FragmentBit),
+            new(1, DescriptorType.StorageBuffer, 1, ShaderStageFlags.FragmentBit)
+        };
+        var create = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 2, PBindings = bindings };
+        CandidateCheck(CreateBudgetDescriptorSetLayout(_device, in create, null, out _localShadowLayout), "CreateLocalShadowLayout");
+        Created();
+    }
+
+    private void WriteLocalShadowUniforms(ForwardFrameInput input, ShadowTarget cameraShadow)
+    {
+        if (_activeLocalShadows is null && !_needsShadowlessFrame) return;
+        Span<byte> uniform = stackalloc byte[208];
+        _uniformBytes.CopyTo(uniform);
+        var frame = MemoryMarshal.Cast<byte, float>(uniform);
+        if (_needsShadowlessFrame)
+        {
+            var key = (CurrentShadowSlot, cameraShadow.Image.Width);
+            if (!_shadowlessFrames.TryGetValue(key, out var withoutShadow))
+            {
+                withoutShadow = new();
+                try { CreateShadowFrameBindings(withoutShadow, cameraShadow.Image.View); }
+                catch { DestroyDirectionalShadowMap(withoutShadow, true); throw; }
+                _shadowlessFrames.Add(key, withoutShadow);
+            }
+            frame[48] = 0;
+            Write(withoutShadow.Uniform!, uniform);
+            _activeShadowlessFrame = withoutShadow;
+        }
+        if (_activeLocalShadows is not { } target || input.Scene.Lighting is not { } lighting) return;
+        Span<float> values = stackalloc float[ForwardSceneLighting.MaximumLocalShadows * LocalShadowBytesPerLight / sizeof(float)];
+        values.Clear();
+        int layer = 0, offset = 0;
+        foreach (var light in lighting.DirectLights.Lights)
+        {
+            if (!lighting.LocalShadows.TryGetValue(light.Id, out var shadow)) continue;
+            float near = shadow.Near, far = shadow.Far;
+            Vector(values, offset, new(near, far, near * far, layer));
+            Vector(values, offset + 4, new(shadow.Bias, shadow.NormalBias, shadow.Radius, shadow.MapSize));
+            if (light.Type == RenderLightType.Point)
+            {
+                foreach (var axes in PointShadowFaces)
+                {
+                    Matrix(frame, 16, PointShadowProjection(light.Position, axes, near, far));
+                    Write(target.Layers[layer++].Uniform!, uniform);
+                }
+            }
+            else
+            {
+                var up = MathF.Abs(light.Direction.Y) > .99f ? Vector3.UnitZ : Vector3.UnitY;
+                var projection = Matrix4x4.CreatePerspectiveFieldOfView(2 * light.OuterRadians, 1, near, far);
+                projection.M22 = -projection.M22;
+                var matrix = Matrix4x4.CreateLookTo(light.Position, light.Direction, up) * projection;
+                Matrix(frame, 16, matrix);
+                Matrix(values, offset + 8, Matrix4x4.Transpose(matrix));
+                Write(target.Layers[layer++].Uniform!, uniform);
+            }
+            offset += LocalShadowBytesPerLight / sizeof(float);
+        }
+        Write(target.Values!, MemoryMarshal.AsBytes(values));
+    }
+
+    private static Matrix4x4 PointShadowProjection(Vector3 origin, (Vector3 Forward, Vector3 Right, Vector3 Down) axes, float near, float far)
+    {
+        var (forward, right, down) = axes;
+        var translation = new Vector3(-Vector3.Dot(origin, right), -Vector3.Dot(origin, down), -Vector3.Dot(origin, forward));
+        float depth = far / (far - near);
+        return new(right.X, down.X, forward.X * depth, forward.X, right.Y, down.Y, forward.Y * depth, forward.Y,
+            right.Z, down.Z, forward.Z * depth, forward.Z, translation.X, translation.Y, translation.Z * depth - near * depth, translation.Z);
+    }
+
+    private void RecordLocalShadows(ForwardFrameInput input, List<ForwardInstance> instances)
+    {
+        if (_activeLocalShadows is not { } target || input.Scene.Lighting is not { } lighting) return;
+        int layer = 0;
+        foreach (var light in lighting.DirectLights.Lights)
+        {
+            if (!lighting.LocalShadows.TryGetValue(light.Id, out var shadow)) continue;
+            int faces = light.Type == RenderLightType.Point ? 6 : 1;
+            for (int face = 0; face < faces; face++)
+                RecordShadow(input, target.Layers[layer++].Depth, instances, (uint)shadow.MapSize);
+        }
+    }
+
+    private CompiledRenderGraph AddLocalShadowGraph(CompiledRenderGraph graph, RenderGraphCapacity capacity)
+    {
+        if (_activeLocalShadows is null) return graph;
+        if (graph.Resources.Any(resource => resource.Id == LocalShadowResource))
+            throw new RenderContractException("FORWARD_LOCAL_SHADOW_RESOURCE_ID", $"'{LocalShadowResource}' is reserved by Forward.");
+        var resources = graph.Resources.Append(new GraphResource(LocalShadowResource, "depth", _depthFormat == Format.D32Sfloat ? "D32_SFLOAT" : "D16_UNORM", false, null));
+        var passes = graph.Passes.Select(pass => pass.Id switch
+        {
+            "shadow-pass" => pass with { Label = "Camera directional / point and spot depth", Accesses = [..pass.Accesses, new(LocalShadowResource, "depth-write")] },
+            "forward-pass" or "transparent-pass" => pass with { Accesses = [..pass.Accesses, new(LocalShadowResource, "sampled-read")] },
+            _ => pass
+        });
+        return RenderGraphCompiler.Compile(new(resources.ToArray(), passes.ToArray()), capacity,
+            _pipelinePaths?.ColorPipeline?.BudgetPolicy.InputBytes ?? RenderBudgetPolicy.DefaultInputBytes) with { Scope = graph.Scope };
+    }
+
+    private void FreeLocalShadowTarget(LocalShadowTarget target)
+    {
+        if (target.Pool.Handle != 0) { _vk.DestroyDescriptorPool(_device, target.Pool, null); Destroyed(); }
+        if (target.Set.Handle != 0) Destroyed();
+        foreach (var layer in target.Layers)
+        {
+            var buffer = layer.Uniform;
+            DestroyDirectionalShadowMap(layer, false);
+            if (buffer is not null) Free(buffer);
+        }
+        foreach (var view in target.Views)
+            if (view.Handle != 0) { _vk.DestroyImageView(_device, view, null); Destroyed(); }
+        if (target.Values is not null) Free(target.Values);
+        if (target.Image is not null) Free(target.Image);
+    }
+
+    private void DestroyForwardLocalShadows()
+    {
+        foreach (var target in _localShadowTargets.Values) FreeLocalShadowTarget(target);
+        foreach (var target in _shadowlessFrames.Values) DestroyDirectionalShadowMap(target, true);
+        foreach (var layout in _localShadowLayouts.Values) { _vk.DestroyPipelineLayout(_device, layout, null); Destroyed(); }
+        if (_localShadowLayout.Handle != 0) { _vk.DestroyDescriptorSetLayout(_device, _localShadowLayout, null); Destroyed(); }
+    }
+}

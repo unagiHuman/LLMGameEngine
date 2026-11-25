@@ -155,10 +155,16 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     /// <summary>Include the additional scene-light products for a lit GLSL material when the scene declares lights.</summary>
     public MaterialCookProduct CookMaterial(ShaderProgram fragment, ForwardRasterState rasterState, bool sceneLighting, ShaderProgram? vertex = null,
         CancellationToken cancellation = default, bool screenData = false)
+        => CookMaterial(fragment, rasterState, sceneLighting, false, vertex, cancellation, screenData);
+
+    /// <summary>Include the point and spot shadow products when the material may receive local shadows.</summary>
+    public MaterialCookProduct CookMaterial(ShaderProgram fragment, ForwardRasterState rasterState, bool sceneLighting, bool localShadows,
+        ShaderProgram? vertex = null, CancellationToken cancellation = default, bool screenData = false)
     {
         Own(); cancellation.ThrowIfCancellationRequested();
         bool facing = rasterState.UsesFacingNormals && MaterialShaderAuthoring.IsGlslLit(fragment);
-        bool sceneLights = sceneLighting && MaterialShaderAuthoring.IsGlslLit(fragment);
+        bool sceneLights = (sceneLighting || localShadows) && MaterialShaderAuthoring.IsGlslLit(fragment);
+        localShadows &= sceneLights;
         if (declarationOnly)
         {
             vertex ??= MaterialShaderAuthoring.Vertex();
@@ -168,7 +174,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         using (MeasureCpu(CookCpuStage.Dependency))
         {
             vertex ??= MaterialShaderAuthoring.Vertex();
-            var dependency = ResolveMaterialDependency(fragment, vertex, screenData, facing, sceneLights);
+            var dependency = ResolveMaterialDependency(fragment, vertex, screenData, facing, sceneLights, localShadows);
             sourceHash = dependency.SourceSha256; key = dependency.DependencyKey;
         }
         if (materialCache.TryGetValue(key, out var files))
@@ -176,20 +182,20 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             var owned = LoadOrReuseCookPackage("material", key, files, MaterialShaderPackage.LoadFiles,
                 p => p.Manifest.FragmentIrSha256 == fragment.IrSha256 && p.Manifest.VertexIrSha256 == vertex.IrSha256 &&
                     p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == MaterialShaderAuthoring.AbiFor(fragment,vertex) && p.HasScreenData == screenData &&
-                    (p.Manifest.FacingSourceSha256 is not null) == facing && p.HasSceneLights == sceneLights);
+                    (p.Manifest.FacingSourceSha256 is not null) == facing && p.HasSceneLights == sceneLights && p.HasLocalShadows == localShadows);
             CacheHits++; return new(owned, key, true);
         }
         if (TryRestoredCookCache("material", key, materialCache, MaterialShaderPackage.LoadFiles,
             p => p.Manifest.FragmentIrSha256 == fragment.IrSha256 && p.Manifest.VertexIrSha256 == vertex.IrSha256 &&
                 p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == MaterialShaderAuthoring.AbiFor(fragment,vertex) && p.HasScreenData == screenData &&
-                (p.Manifest.FacingSourceSha256 is not null) == facing && p.HasSceneLights == sceneLights,
+                (p.Manifest.FacingSourceSha256 is not null) == facing && p.HasSceneLights == sceneLights && p.HasLocalShadows == localShadows,
             p => p.ExportFiles(), out MaterialShaderPackage? reused))
             return new(reused!, key, true);
         Capacity(); cancellation.ThrowIfCancellationRequested();
         if (TryPersistent("material", key, MaterialShaderPackage.LoadFiles,
             p => p.Manifest.FragmentIrSha256 == fragment.IrSha256 && p.Manifest.VertexIrSha256 == vertex.IrSha256 &&
                 p.Manifest.SourceSha256 == sourceHash && p.Manifest.BindingAbi == MaterialShaderAuthoring.AbiFor(fragment,vertex) && p.HasScreenData == screenData &&
-                (p.Manifest.FacingSourceSha256 is not null) == facing && p.HasSceneLights == sceneLights,
+                (p.Manifest.FacingSourceSha256 is not null) == facing && p.HasSceneLights == sceneLights && p.HasLocalShadows == localShadows,
             out MaterialShaderPackage? restored, ProductCacheFileBytes(fragment,vertex)))
         { files = ExportCookProduct(restored!, p => p.ExportFiles()); Store(materialCache, key, files); RetainCookPackage("material", key, restored!, files); return new(restored!, key, true); }
         string compiler = CompilerForJob(); cancellation.ThrowIfCancellationRequested();
@@ -200,7 +206,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
 #if SHADER_DEVELOPMENT_WORKER
                 ,developmentCompiler, ms => DevelopmentMaterialPackageCheckMilliseconds = ms
 #endif
-                , facing: facing, sceneLights: sceneLights
+                , facing: facing, sceneLights: sceneLights, localShadows: localShadows
                 );
         files = ExportCookProduct(package, p => p.ExportFiles()); Store(materialCache, key, files); PublishProductPersistent("material", key, files, ProductCacheFileBytes(fragment,vertex)); CookCount++; return new(package, key, false);
     }
@@ -292,7 +298,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
 #if SHADER_DEVELOPMENT_WORKER
         ,IShaderDevelopmentCompiler? developmentCompiler = null, Action<double>? packageTiming = null
 #endif
-        , bool facing = false, bool sceneLights = false)
+        , bool facing = false, bool sceneLights = false, bool localShadows = false)
     {
         cancellation.ThrowIfCancellationRequested(); MaterialShaderAuthoring.Validate(fragment, vertex);
         string abi=MaterialShaderAuthoring.AbiFor(fragment,vertex);
@@ -383,11 +389,12 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         string[]? lightHashes = null;
         if (sceneLights)
         {
-            lightHashes = new string[2];
+            lightHashes = new string[localShadows ? 4 : 2];
             for (int i = 0; i < lightHashes.Length; i++)
             {
-                string name = i == 0 ? "hdr-scene-lights" : "hdr-facing-scene-lights";
-                string lightSource = MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, i != 0);
+                bool orient = (i & 1) != 0, shadows = i >= 2;
+                string name = MaterialShaderPackage.SceneLightProductName(orient, shadows);
+                string lightSource = MaterialShaderPackage.SceneLightSource(fragment, vertex, fixedSource, hdrSource, orient, shadows);
                 if (Encoding.UTF8.GetByteCount(lightSource) > ShaderProductLimits.For(fragment, vertex))
                     throw new RenderContractException("MATERIAL_SOURCE_SIZE");
                 string lightPath = Path.Combine(output, name + ".slang");
