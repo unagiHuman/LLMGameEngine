@@ -74,7 +74,12 @@ public static partial class RenderSceneDocumentJson
             writer.WriteEndObject();
         }
         writer.WriteEndArray();
-        if (schema == 19) WriteCubeView(writer, views, document.OwnedScene.Environment);
+        if (schema >= 19)
+        {
+            if (views.CubeCapture is not null) WriteCubeView(writer, views, document.OwnedScene.Environment);
+            else writer.WriteNull("cube");
+        }
+        if (schema == 20) WriteOutputViewports(writer, views.OutputViews);
         writer.WriteEndObject();
     });
 
@@ -84,12 +89,17 @@ public static partial class RenderSceneDocumentJson
         {
             int schema = root.GetProperty("schemaVersion").GetInt32();
             string[] fields = ["schemaVersion", "capability", "scene", "views", "materialInputs", "instanceLayers", "postInputs"];
-            Fields(root, schema == 19 ? [..fields, "cube"] : fields);
+            Fields(root, schema switch
+            {
+                20 => [..fields, "cube", "outputViews"],
+                19 => [..fields, "cube"],
+                _ => fields
+            });
             if (Text(root, "capability") != RenderViews.Capability)
                 throw new RenderContractException("SCENE_DOCUMENT_CAPABILITY");
             var embedded = root.GetProperty("scene");
             int embeddedSchema = embedded.GetProperty("schemaVersion").GetInt32();
-            if (embeddedSchema is 17 or 18 or 19 || embeddedSchema == 10 && readerBudget is null)
+            if (embeddedSchema is 17 or 18 or 19 or 20 || embeddedSchema == 10 && readerBudget is null)
                 throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
             var sceneDocument = embeddedSchema == 10
                 ? ParseBudget(embedded.GetRawText(), readerBudget!)
@@ -97,7 +107,7 @@ public static partial class RenderSceneDocumentJson
             long inputBytes = sceneDocument.OwnedScene.DeviceBudget?.InputBytes ?? RenderBudgetPolicy.DefaultInputBytes;
             int maxViews = sceneDocument.OwnedScene.DeviceBudget is null
                 ? RenderViews.DefaultViewCount : (int)Math.Min(int.MaxValue, inputBytes / 512);
-            var views = Array(root, "views", schema == 19 ? 0 : 1, maxViews).Select(view =>
+            var views = Array(root, "views", schema >= 19 ? 0 : 1, maxViews).Select(view =>
             {
                 string[] viewFields = ["id", "camera", "width", "height", "outputScale", "colorFormat", "retainDepth", "layers", "excludeReaders"];
                 Fields(view, schema >= 18 ? [..viewFields, "reflection"] : viewFields);
@@ -138,13 +148,14 @@ public static partial class RenderSceneDocumentJson
                     Text(input, "viewId"), EnumValue<RenderViewPlane>(input, "plane"));
             });
             var restoredScene = sceneDocument.OwnedScene;
-            if (schema == 19)
-            {
-                var (cube, cubeInputs, lighting) = ReadCubeView(root, inputBytes);
-                restoredScene = restoredScene with { Views = RenderViews.ForCube(cube, cubeInputs, views, inputs, layers, postInputs),
-                    Environment = lighting };
-            }
-            else restoredScene = restoredScene with { Views = new RenderViews(views, inputs, layers, postInputs) };
+            RenderCubeCapture? cube = null;
+            RenderCubeMaterialInput[]? cubeInputs = null;
+            ForwardEnvironment? lighting = null;
+            if (schema >= 19 && root.GetProperty("cube").ValueKind != JsonValueKind.Null)
+                (cube, cubeInputs, lighting) = ReadCubeView(root, inputBytes);
+            var outputs = schema == 20 ? ReadOutputViewports(root, maxViews) : [];
+            restoredScene = restoredScene with { Views = new RenderViews(views, inputs, layers, postInputs, cube, cubeInputs, outputs),
+                Environment = lighting ?? restoredScene.Environment };
             var document = RenderSceneDocument.FromScene(restoredScene,
                 sceneDocument.ClearColor, sceneDocument.ShadowEnabled, sceneDocument.ShadowSceneId);
             if (document.JsonSchemaVersion != schema) throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");

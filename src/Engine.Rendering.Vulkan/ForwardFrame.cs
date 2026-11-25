@@ -287,13 +287,18 @@ public sealed unsafe partial class ForwardRenderer
         uint clearCount=_usesSurfaceData?4u:3u;ClearValue* clears=stackalloc ClearValue[4];clears[0]=new(){Color=new ClearColorValue(.02f,.025f,.04f,1)};clears[1]=new(){Color=new ClearColorValue(0u,0u,0u,0u)};clears[clearCount-1]=new(){DepthStencil=new(1,0)};if(_usesSurfaceData)clears[2]=new(){Color=new ClearColorValue(0f,0f,0f,0f)};
         uint width = _recordingRenderView?.Raster?.Width ?? _renderWidth;
         uint height = _recordingRenderView?.Raster?.Height ?? _renderHeight;
-        var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_forwardPass,Framebuffer=_recordingRenderView?.Framebuffer ?? _forwardFramebuffer,RenderArea=new(new(0,0),new(width,height)),ClearValueCount=clearCount,PClearValues=clears};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);
+        var outputViewport = _recordingOutputViewport;
+        var area = outputViewport is null ? new Rect2D(new(0,0), new(width,height)) : VkRect(outputViewport.Scissor);
+        var framebuffer = outputViewport is not null ? _forwardFramebuffer : _recordingRenderView?.Framebuffer ?? _forwardFramebuffer;
+        var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_forwardPass,Framebuffer=framebuffer,RenderArea=area,ClearValueCount=clearCount,PClearValues=clears};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);
         if (_recordingRenderView?.SkipReason is not null)
         {
             _vk.CmdEndRenderPass(_command);
             return;
         }
-        Viewport(width,height);_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_forwardPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
+        if (outputViewport is null) Viewport(width, height);
+        else ApplyOutputViewport(outputViewport);
+        _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_forwardPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
         _materialProgramsDrawnForward.Clear();
         RecordForwardMaterials(input,target,instances,ForwardMaterialBlend.Opaque,ref draws,ref instanceDraws);
         RecordSceneEnvironmentBackground(input.Scene, frame, ref draws);

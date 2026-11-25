@@ -94,3 +94,25 @@ draw.Environment = ForwardEnvironment.FromScene(capture.Id);
 ```
 
 `RenderSceneFrame.WithViews(...).WithEnvironment(...)` でも同じ宣言を渡せます。`InspectRenderCube()` が最新の世代・寸法・更新・容量を返し、`ReadRenderCube()` は診断のために指定した mip の6面を読み戻します。毎フレームの環境光には GPU の生成画像を直接使います。
+
+## 複数の viewport
+
+1920×1080 の `hdr-forward` で左右に別カメラを配置する `Describe(SceneDraw draw)` の例です。座標の原点は出力の左上です。`Scissor` は viewport と交差する範囲を描きます。
+
+```csharp
+ForwardCamera ViewCamera(Vector3 eye, Vector3 target, float aspect)
+{
+    var camera = ForwardCamera.Create(eye, target, new(2, 7, 4), Vector3.Zero);
+    var projection = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 4, aspect, .1f, 100);
+    projection.M22 = -projection.M22;
+    return camera with { ViewProjection = Matrix4x4.CreateLookAt(eye, target, Vector3.UnitY) * projection };
+}
+draw.Box("subject", new(0, .6f, 0), new(1, 1.2f, 1), new(.8f, .23f, .08f, 1));
+var left = new RenderOutputView("left", ViewCamera(new(-2, 2, 5), new(0, .6f, 0), 960f / 1080),
+    new(0, 0, 960, 1080));
+var right = new RenderOutputView("right", ViewCamera(new(4, 2, 5), new(0, .6f, 0), 960f / 1080),
+    new(960, 0, 960, 1080), new RenderViewportRect(980, 20, 920, 1040));
+draw.Views = RenderViews.ForOutput([left, right]);
+```
+
+小窓は、先の viewport に重なる小さい矩形を最後に追加します。`InspectOutputViews()` に viewport と実際の scissor、可視・除外数が出ます。撮影では、重なりの最前面に表示されたカメラの色・深度・ObjectId が得られます。色の後処理は画面共通です。レンダー解像度と出力解像度を一致させ、カメラ座標に依存する後処理と Motion は使いません。UI はすべての viewport の後に合成します。
