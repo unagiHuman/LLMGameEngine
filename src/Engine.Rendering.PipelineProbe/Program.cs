@@ -18,6 +18,11 @@ internal static partial class Program
     private static void Reject(string name,Action action){try{action();}catch(RenderContractException e){Check(name,true,e.Code);return;}throw new RenderContractException("VERIFY_REJECTION_"+name);}
     private static int Main(string[] args)
     {
+        if (args is ["render-views", var viewShaders, var viewOutput]) return RenderViewsRun(viewShaders, viewOutput);
+        if (args is ["render-view-samplers", var viewSampleShaders, var viewSampleOutput, var viewSampleCook])
+            return RenderViewSamplersRun(viewSampleShaders, viewSampleOutput, viewSampleCook);
+        if (args is ["render-view-room", var viewRoomShaders, var viewRoomOutput]) return RenderViewRoomRun(viewRoomShaders, viewRoomOutput);
+        if (args is ["render-view-timing", var viewTimingShaders, var viewTimingOutput]) return RenderViewRoomRun(viewTimingShaders, viewTimingOutput, timing: true);
         if(args.Length==4&&args[0]=="glsl-runtime-host-probe")return GlslRuntimeHostRun(args[1..]);
         if(args.Length is 4 or 5&&args[0]=="glsl-images-probe")return GlslImagesRun(args[1..]);
         if(args.Length==4&&args[0]=="forward-default-fxaa")return ForwardDefaultFxaaRun(args[1],args[2],args[3]);

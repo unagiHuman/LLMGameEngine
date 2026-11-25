@@ -23,7 +23,7 @@ public sealed partial class RenderSceneDocument
     public long OwnedBytes { get; }
     public string CanonicalJson { get; }
     public string Sha256 { get; }
-    public int JsonSchemaVersion => scene.DeviceBudget is not null ? 10 : HasShadowFields ? 16 : HasLightingFields ? 15 : HasRasterFields ? 14 : HasInstanceFields ? 13 : HasVertexFields ? 12 : HasPbrFields ? 11 : LegacyJsonSchemaVersion;
+    public int JsonSchemaVersion => scene.Views is not null ? 17 : scene.DeviceBudget is not null ? 10 : HasShadowFields ? 16 : HasLightingFields ? 15 : HasRasterFields ? 14 : HasInstanceFields ? 13 : HasVertexFields ? 12 : HasPbrFields ? 11 : LegacyJsonSchemaVersion;
     internal bool HasLightingFields => scene.Lighting is { Count: > 0 };
     internal bool HasShadowFields => scene.Lighting?.LocalShadows.Count > 0 || scene.Instances.Any(instance => !instance.ReceiveShadow);
     internal bool HasRasterFields => scene.Materials.Any(material => material.RasterState != default) || scene.Instances.Any(instance => instance.RenderOrder != 0);
@@ -111,6 +111,8 @@ public sealed partial class RenderSceneDocument
         try { scene.Validate(); }
         catch (RenderContractException error) { Reject(error.Code, "The source Scene violates the existing Forward contract.", "scene", "valid ForwardScene", error.Code); }
         if (diagnostics.Any(d => d.Subject == "scene")) return Result();
+        if (scene.Views is not null && (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null))
+            Reject("TARGET_RENDER_VIEWS_FORWARD", "Additional render views require Windows Forward.", "scene:views", "Windows Forward", target);
         if (scene.Lighting is { Count: > 0 } && (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null))
             Reject("TARGET_FORWARD_SCENE_LIGHTING", "Additional Forward scene lights require Windows Forward.", "scene:lighting", "Windows Forward", target);
         if (coverage.CanonicalTarget != "windows" || plan.InspectGBuffer() is not null)

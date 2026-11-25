@@ -148,7 +148,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         // A submitted split frame owns its shared slot until EndDrawSharedGpuFrame commits it.
         if(_pendingSharedFrame is not null)throw new RenderContractException("GPU_SHARED_SPLIT_PENDING","End the submitted frame before drawing the next one.");
-        SharedGpuPublication? publication=null;bool split=SplitSharedEligible;
+        SharedGpuPublication? publication=null;bool split=SplitSharedEligible&&input.Scene.Views is null;
         _gpuProfileActive=_gpuProfileEnabled;
         if(_gpuProfileActive){_gpuProfilePhases.Clear();_gpuProfileFenceWaits.Clear();_gpuProfilePasses=[];_gpuProfileTimestamps=[];_gpuProfileStart=_gpuProfileCursor=profileStart??Stopwatch.GetTimestamp();_gpuProfileSubmission="draw";}
         try

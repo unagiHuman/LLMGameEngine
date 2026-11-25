@@ -1,3 +1,5 @@
+2026-11-25：[Three.js G7 の追加ビュー](plans/engine-threejs-render-views-progress.md)。Windows HDR Forward で別カメラの色・深度を標準材質、GLSL と後処理へ接続。検証・統合・SDK 公開は専用報告を参照。
+
 2026-11-24：[game-skeleton の素材差し替え](plans/engine-dev-asset-reload-progress.md)。Windows 開発 session の asset tier と環境光・照明付き GLSL・標準 PBR の接続を追加。検証と公開は専用報告を参照。
 
 2026-11-24：[照明付き GLSL 材質と切り抜き影](plans/engine-threejs-lit-glsl-progress.md)。Windows HDR Forward の標準照明と GLSL の色・影の切り抜きを接続。検証と公開は専用報告を参照。

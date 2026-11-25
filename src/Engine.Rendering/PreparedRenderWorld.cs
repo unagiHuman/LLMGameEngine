@@ -65,7 +65,7 @@ public sealed class PreparedRenderWorld
     // The renderer extracts only frames whose clip-space vertices the frame validation has already
     // proven finite, so its scan can stop at the first vertex set that settles visibility.
     internal void Extract(ForwardScene scene,ReadOnlySpan<float> displacementBounds)=>Extract(scene,displacementBounds,true);
-    private void Extract(ForwardScene scene,ReadOnlySpan<float> displacementBounds,bool validatedFrame)
+    internal void Extract(ForwardScene scene,ReadOnlySpan<float> displacementBounds,bool validatedFrame)
     {
         if(scene.Instances.Length>visible.Length){if(scene.DeviceBudget is null)throw new RenderContractException("EXTRACTION_CAPACITY");scene.DeviceBudget.ValidateInput(checked((long)scene.Instances.Length*256));Array.Resize(ref visible,scene.Instances.Length);}VisibleCount=0;CulledCount=0;
         foreach(var instance in scene.Instances)

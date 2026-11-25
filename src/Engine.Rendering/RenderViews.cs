@@ -1,0 +1,242 @@
+using System.Collections.ObjectModel;
+
+namespace Engine.Rendering;
+
+/// <summary>Linear color formats for an additional scene view.</summary>
+public enum RenderViewColorFormat
+{
+    Rgba16Float,
+    Rgba32Float
+}
+
+/// <summary>Size of the additional view, independent of the main view's internal rendering scale.</summary>
+public readonly record struct RenderViewExtent
+{
+    public int Width { get; }
+    public int Height { get; }
+    public float OutputScale { get; }
+
+    private RenderViewExtent(int width, int height, float outputScale)
+    {
+        Width = width;
+        Height = height;
+        OutputScale = outputScale;
+    }
+
+    public static RenderViewExtent Fixed(int width, int height)
+    {
+        if (width < 1 || height < 1) throw new RenderContractException("RENDER_VIEW_EXTENT");
+        return new(width, height, 0);
+    }
+
+    public static RenderViewExtent RelativeToOutput(float scale)
+    {
+        if (!float.IsFinite(scale) || scale <= 0) throw new RenderContractException("RENDER_VIEW_EXTENT");
+        return new(0, 0, scale);
+    }
+
+    public (int Width, int Height) Resolve(int outputWidth, int outputHeight)
+    {
+        if (Width > 0 && Height > 0) return (Width, Height);
+        if (OutputScale <= 0 || outputWidth < 1 || outputHeight < 1)
+            throw new RenderContractException("RENDER_VIEW_EXTENT");
+        double width = Math.Ceiling((double)outputWidth * OutputScale);
+        double height = Math.Ceiling((double)outputHeight * OutputScale);
+        if (width > int.MaxValue || height > int.MaxValue) throw new RenderContractException("RENDER_VIEW_EXTENT");
+        return ((int)width, (int)height);
+    }
+}
+
+/// <summary>Draw a scene from an additional camera into independent color and depth attachments.</summary>
+public sealed record RenderView2D(string Id, ForwardCamera Camera, RenderViewExtent Extent,
+    RenderViewColorFormat ColorFormat = RenderViewColorFormat.Rgba16Float, bool RetainDepth = false,
+    uint Layers = uint.MaxValue, bool ExcludeReaders = false);
+
+public enum RenderViewPlane
+{
+    Color,
+    Depth
+}
+
+/// <summary>Connect a view image to a named shader sampler, or to standard base color when SampleName is null.</summary>
+public sealed record RenderViewMaterialInput(string MaterialId, string? SampleName, string ViewId,
+    RenderViewPlane Plane = RenderViewPlane.Color);
+
+/// <summary>Connect one named post-process image input to a view produced by the same frame.</summary>
+public sealed record RenderViewPostInput(string PassId, string SampleName, string ViewId, RenderViewPlane Plane = RenderViewPlane.Color);
+
+/// <summary>Associate an instance with a layer mask. Unlisted instances use layer zero.</summary>
+public readonly record struct RenderViewInstanceLayers(uint ObjectId, uint Layers);
+
+/// <summary>Immutable additional views drawn in declaration order, followed by the main view.</summary>
+public sealed class RenderViews
+{
+    public const int DefaultViewCount = 4;
+    public const int DefaultMaxDimension = 2048;
+    public const long DefaultAttachmentBytes = 128L * 1024 * 1024;
+    internal const string Capability = "render-views-v1";
+
+    public IReadOnlyList<RenderView2D> Views { get; }
+    public IReadOnlyList<RenderViewMaterialInput> MaterialInputs { get; }
+    public IReadOnlyList<RenderViewInstanceLayers> InstanceLayers { get; }
+    public IReadOnlyList<RenderViewPostInput> PostInputs { get; }
+    private readonly Dictionary<uint, uint> layers;
+    private readonly Dictionary<string, int> viewOrder;
+    private readonly ILookup<string, RenderViewMaterialInput> readsByMaterial;
+    internal long DeclarationBytes { get; }
+    private static readonly Texture2DAsset LinearColorSlot = new(1, 1, [0, 0, 0, 255], TextureColorSpace.Srgb,
+        TextureSampler.Legacy(TextureFilter.Nearest, TextureAddress.Clamp, false));
+    private static readonly Texture2DAsset DepthSlot = new(1, 1, [0, 0, 0, 255], TextureColorSpace.Data,
+        TextureSampler.Legacy(TextureFilter.Nearest, TextureAddress.Clamp, false));
+
+    public RenderViews(IEnumerable<RenderView2D> views, IEnumerable<RenderViewMaterialInput>? materialInputs = null,
+        IEnumerable<RenderViewInstanceLayers>? instanceLayers = null, IEnumerable<RenderViewPostInput>? postInputs = null)
+    {
+        ArgumentNullException.ThrowIfNull(views);
+        Views = new ReadOnlyCollection<RenderView2D>(views.ToArray());
+        MaterialInputs = new ReadOnlyCollection<RenderViewMaterialInput>(materialInputs?.ToArray() ?? []);
+        InstanceLayers = new ReadOnlyCollection<RenderViewInstanceLayers>(instanceLayers?.ToArray() ?? []);
+        PostInputs = new ReadOnlyCollection<RenderViewPostInput>(postInputs?.ToArray() ?? []);
+        if (Views.Count == 0) throw new RenderContractException("RENDER_VIEW_COUNT");
+
+        viewOrder = new(StringComparer.Ordinal);
+        long bytes = checked(256L + InstanceLayers.Count * 32L);
+        for (int index = 0; index < Views.Count; index++)
+        {
+            var view = Views[index];
+            if (view is null || view.Camera is null) throw new RenderContractException("RENDER_VIEW_DECLARATION");
+            RenderLight.ValidateId(view.Id);
+            if (!viewOrder.TryAdd(view.Id, index)) throw new RenderContractException("RENDER_VIEW_DUPLICATE", view.Id);
+            if (!Enum.IsDefined(view.ColorFormat)) throw new RenderContractException("RENDER_VIEW_FORMAT", view.Id);
+            view.Camera.Validate();
+            view.Extent.Resolve(1, 1);
+            bytes = checked(bytes + 512 + RenderDeclarationBudget.TextBytes(view.Id));
+        }
+
+        var slots = new HashSet<(string, string?)>();
+        foreach (var input in MaterialInputs)
+        {
+            if (input is null) throw new RenderContractException("RENDER_VIEW_MATERIAL_INPUT");
+            RenderLight.ValidateId(input.MaterialId);
+            RenderLight.ValidateId(input.ViewId);
+            if (input.SampleName is not null && !ShaderTypes.Identifier(input.SampleName))
+                throw new RenderContractException("RENDER_VIEW_SAMPLE_NAME", input.SampleName);
+            if (!slots.Add((input.MaterialId, input.SampleName)))
+                throw new RenderContractException("RENDER_VIEW_MATERIAL_SLOT", input.MaterialId);
+            if (!viewOrder.TryGetValue(input.ViewId, out int producer))
+                throw new RenderContractException("RENDER_VIEW_SOURCE", input.ViewId);
+            if (!Enum.IsDefined(input.Plane) || input.Plane == RenderViewPlane.Depth && !Views[producer].RetainDepth)
+                throw new RenderContractException("RENDER_VIEW_PLANE", input.ViewId);
+            if (input.SampleName is null && input.Plane != RenderViewPlane.Color)
+                throw new RenderContractException("RENDER_VIEW_BASE_COLOR_PLANE", input.ViewId);
+            bytes = checked(bytes + 128 + RenderDeclarationBudget.TextBytes(input.MaterialId)
+                + RenderDeclarationBudget.TextBytes(input.SampleName) + RenderDeclarationBudget.TextBytes(input.ViewId));
+        }
+        readsByMaterial = MaterialInputs.ToLookup(input => input.MaterialId, StringComparer.Ordinal);
+
+        var postSlots = new HashSet<(string, string)>();
+        foreach (var input in PostInputs)
+        {
+            if (input is null) throw new RenderContractException("RENDER_VIEW_POST_INPUT");
+            RenderLight.ValidateId(input.PassId);
+            if (!ShaderTypes.Identifier(input.SampleName) || !postSlots.Add((input.PassId, input.SampleName)))
+                throw new RenderContractException("RENDER_VIEW_POST_SAMPLE", input.SampleName);
+            if (!viewOrder.TryGetValue(input.ViewId, out int producer))
+                throw new RenderContractException("RENDER_VIEW_SOURCE", input.ViewId);
+            if (!Enum.IsDefined(input.Plane) || input.Plane == RenderViewPlane.Depth && !Views[producer].RetainDepth)
+                throw new RenderContractException("RENDER_VIEW_PLANE", input.ViewId);
+            bytes = checked(bytes + 128 + RenderDeclarationBudget.TextBytes(input.PassId)
+                + RenderDeclarationBudget.TextBytes(input.SampleName) + RenderDeclarationBudget.TextBytes(input.ViewId));
+        }
+
+        layers = new();
+        foreach (var instance in InstanceLayers)
+            if (instance.ObjectId == 0 || !layers.TryAdd(instance.ObjectId, instance.Layers))
+                throw new RenderContractException("RENDER_VIEW_INSTANCE_LAYERS", instance.ObjectId.ToString());
+        DeclarationBytes = bytes;
+    }
+
+    internal void ValidateScene(ForwardScene scene)
+    {
+        var materials = scene.Materials.ToDictionary(material => material.Id, StringComparer.Ordinal);
+        foreach (var input in MaterialInputs)
+        {
+            if (!materials.TryGetValue(input.MaterialId, out var material))
+                throw new RenderContractException("RENDER_VIEW_MATERIAL", input.MaterialId);
+            if (input.SampleName is null && (material.BaseTexture is not null || material.ProgramBinding is not null))
+                throw new RenderContractException("RENDER_VIEW_BASE_COLOR_CONFLICT", input.MaterialId);
+            if (input.SampleName is { } sample && material.ProgramBinding is { } program && program.Textures.ContainsKey(sample))
+                throw new RenderContractException("RENDER_VIEW_SAMPLE_BINDING", input.MaterialId + "/" + sample);
+        }
+        var objectIds = scene.Instances.Select(instance => instance.ObjectId).ToHashSet();
+        foreach (var entry in InstanceLayers)
+            if (!objectIds.Contains(entry.ObjectId)) throw new RenderContractException("RENDER_VIEW_INSTANCE", entry.ObjectId.ToString());
+
+        for (int index = 0; index < Views.Count; index++)
+        {
+            var view = Views[index];
+            foreach (var instance in scene.Instances)
+            {
+                string materialId = scene.Materials[instance.MaterialIndex].Id;
+                if (!Includes(view, materialId, instance.ObjectId)) continue;
+                foreach (var input in readsByMaterial[materialId])
+                    if (viewOrder[input.ViewId] >= index)
+                        throw new RenderContractException("RENDER_VIEW_READ_ORDER", $"{view.Id} samples {input.ViewId} via {materialId}");
+            }
+        }
+        var policy = scene.DeviceBudget;
+        if (policy is null && Views.Count > DefaultViewCount)
+            throw new RenderContractException("RENDER_VIEW_COUNT", $"Maximum {DefaultViewCount} without DeviceBudget.");
+        RenderDeclarationBudget.Check(DeclarationBytes, policy?.InputBytes ?? RenderBudgetPolicy.DefaultInputBytes);
+    }
+
+    internal bool Includes(RenderView2D view, string materialId, uint objectId)
+        => (view.Layers & layers.GetValueOrDefault(objectId, 1u)) != 0
+            && (!view.ExcludeReaders || !readsByMaterial[materialId].Any(input => input.ViewId == view.Id));
+
+    internal MaterialProgramBinding MaterialSamplerLayout(string materialId, ShaderProgram program, MaterialProgramBinding binding)
+    {
+        if (!readsByMaterial[materialId].Any(input => input.SampleName is not null)) return binding;
+        var textures = new Dictionary<string, Texture2DAsset>(binding.Textures, StringComparer.Ordinal);
+        var resources = MaterialShaderAuthoring.TextureResources(program);
+        foreach (var input in readsByMaterial[materialId])
+        {
+            if (input.SampleName is not { } sample) continue;
+            var semantic = input.Plane == RenderViewPlane.Color ? ShaderSemantic.LinearColor : ShaderSemantic.None;
+            if (!resources.Any(resource => resource.Name == sample && resource.Kind == "texture2D" && resource.Semantic == semantic)
+                || !textures.TryAdd(sample, input.Plane == RenderViewPlane.Color ? LinearColorSlot : DepthSlot))
+                throw new RenderContractException("RENDER_VIEW_SAMPLE_BINDING", $"{materialId}/{sample} requires an unbound {semantic} sampler2D.");
+        }
+        // The standard descriptor ABI includes texture metadata. The native renderer overrides
+        // these image descriptors with the produced images before recording any reader.
+        return new MaterialProgramBinding(binding.ProgramId, binding.Uniforms, textures, binding.Lighting, binding.Cubes,
+            binding.Shadows, binding.Fields, binding.DeviceBudget);
+    }
+
+    internal static Texture2DAsset SamplerLayout(RenderViewPlane plane) => plane switch
+    {
+        RenderViewPlane.Color => LinearColorSlot,
+        RenderViewPlane.Depth => DepthSlot,
+        _ => throw new RenderContractException("RENDER_VIEW_PLANE")
+    };
+
+    internal long ValidateAttachments(int outputWidth, int outputHeight, int maxDimension, RenderBudgetPolicy? policy)
+    {
+        int maximum = policy is null ? Math.Min(DefaultMaxDimension, maxDimension) : maxDimension;
+        long limit = policy is null ? DefaultAttachmentBytes : policy.NativeBytes - policy.ReservedInFlightBytes - policy.ReservedUploadBytes;
+        long bytes = 0;
+        foreach (var view in Views)
+        {
+            var (width, height) = view.Extent.Resolve(outputWidth, outputHeight);
+            if (width > maximum || height > maximum)
+                throw new RenderContractException("RENDER_VIEW_DIMENSION", $"{view.Id}: {width}x{height}, maximum {maximum}");
+            // Reuse the HDR Forward render pass at RGBA32F. Half targets have an additional conversion image.
+            // Reserve four bytes each for raster depth and object IDs.
+            int pixelBytes = view.ColorFormat == RenderViewColorFormat.Rgba16Float ? 32 : 24;
+            if ((long)width * height > (limit - bytes) / pixelBytes)
+                throw new RenderContractException("RENDER_VIEW_ATTACHMENT_BUDGET", $"{view.Id}: maximum {limit} bytes");
+            bytes += (long)width * height * pixelBytes;
+        }
+        return bytes;
+    }
+}

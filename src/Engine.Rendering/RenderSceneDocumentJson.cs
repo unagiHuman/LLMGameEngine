@@ -12,9 +12,9 @@ public static partial class RenderSceneDocumentJson
         if (new FileInfo(path).Length > RenderSceneDocument.MaximumJsonUtf8Bytes) throw new RenderContractException("SCENE_DOCUMENT_JSON_BUDGET");
         return Parse(File.ReadAllText(path));
     }
-    public static RenderSceneDocument Parse(string json)=>ParseCore(json,null);
+    public static RenderSceneDocument Parse(string json)=>ParseCore(json,null,allowViews:true);
     public static RenderSceneDocument Parse(string json,RenderBudgetPolicy budget)=>ParseBudget(json,budget);
-    private static RenderSceneDocument ParseCore(string json,RenderBudgetPolicy? budget)
+    private static RenderSceneDocument ParseCore(string json,RenderBudgetPolicy? budget,bool allowViews=false)
     {
         ArgumentNullException.ThrowIfNull(json);
         if (Encoding.UTF8.GetByteCount(json) > RenderSceneDocument.MaximumJsonUtf8Bytes) throw new RenderContractException("SCENE_DOCUMENT_JSON_BUDGET");
@@ -22,6 +22,7 @@ public static partial class RenderSceneDocumentJson
         {
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 16 }); var root = document.RootElement;
             int schema = root.GetProperty("schemaVersion").GetInt32();
+            if (schema == 17 && allowViews) return ReadRenderViews(root, budget);
             bool localShadows = schema == 16;
             if (localShadows) schema = root.GetProperty("shadowBaseSchema").GetInt32();
             bool lighting = schema == 15;
@@ -146,7 +147,9 @@ public static partial class RenderSceneDocumentJson
         { throw new RenderContractException("SCENE_DOCUMENT_JSON"); }
     }
 
-    internal static string Write(RenderSceneDocument document) => document.OwnedScene.DeviceBudget is{} policy?Json(writer=>{writer.WriteStartObject();writer.WriteNumber("schemaVersion",10);writer.WriteString("capability",RenderSceneBudget.Capability);writer.WritePropertyName("budget");policy.WriteTo(writer);writer.WritePropertyName("scene");writer.WriteRawValue(WriteLegacy(document));writer.WriteEndObject();}):WriteLegacy(document);
+    internal static string Write(RenderSceneDocument document) => document.OwnedScene.Views is { } views
+        ? WriteRenderViews(document, views) : WriteWithoutViews(document);
+    private static string WriteWithoutViews(RenderSceneDocument document) => document.OwnedScene.DeviceBudget is{} policy?Json(writer=>{writer.WriteStartObject();writer.WriteNumber("schemaVersion",10);writer.WriteString("capability",RenderSceneBudget.Capability);writer.WritePropertyName("budget");policy.WriteTo(writer);writer.WritePropertyName("scene");writer.WriteRawValue(WriteLegacy(document));writer.WriteEndObject();}):WriteLegacy(document);
     private static string WriteLegacy(RenderSceneDocument document) => Json(writer =>
     {
         var scene = document.OwnedScene;
