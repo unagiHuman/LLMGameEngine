@@ -139,6 +139,10 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
 }
 public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materials,ForwardInstance[] Instances,ForwardCamera Camera)
 {
+    /// <summary>Additional Forward lights. Omission preserves camera and environment lighting.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ForwardSceneLighting? Lighting { get; init; }
+
     /// <summary>Immutable Forward environment, supplied by the frame author.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public ForwardEnvironment? Environment { get; init; }
@@ -202,7 +206,7 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
         Func<ForwardInstance,Matrix4x4,Matrix4x4,Matrix4x4,bool>? proveBounds=null)
     {
         using var diagnostic=RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.SceneInstancesValidation);
-        Camera.Validate();DirectionalShadowSelectionCamera?.Validate();
+        Camera.Validate();DirectionalShadowSelectionCamera?.Validate();Lighting?.ValidateBudget(DeviceBudget);
         RenderLodCrossfade.Validate(this);
         RenderGrassWind.Validate(this);
         if(validateAssetIds&&(Meshes.Select(mesh=>mesh.Id).Distinct(StringComparer.Ordinal).Count()!=Meshes.Length||Materials.Select(material=>material.Id).Distinct(StringComparer.Ordinal).Count()!=Materials.Length))throw new RenderContractException("ASSET_DUPLICATE_ID");

@@ -9,3 +9,9 @@
 2026-11-25。既定の影は従来どおり両面。色パスは glTF の `doubleSided` に従う。`ShadowSide = ForwardShadowSide.ThreeJs` で r187 の深度影の面選択を使える。シェーダーを使う側は Back／Double の `ForwardRasterState` を Cook にも渡すと、照明付き GLSL の裏面法線を処理できる。
 
 CoreCLR の実 GPU で、Three.js r187 との 1080p の全景・近景・カメラ移動、GLSL の裏面、保存、WebGPU の事前診断、拒否時の色保持と資源回収を確認した。B-9、G0〜G4、骨組みの代表27枚、G3 glTF の6枚、固定 SPIR-V 31本は基点と一致した。配布 SDK の実行、統合、公開の結果は共通ルートの `artifacts/threejs-render-state/report.md` に記録する。
+
+## 区切り2 複数の光
+
+追加の `RenderLighting` から平行光・点光源・spot と半球光を Windows Forward に接続した。骨組みの `Describe`、Scene schema 15、照明付き GLSL に対応する。照明を追加した場合は専用データと製品を使い、固定シェーダー37本の全バイト一致を確認した。WebGPU は追加の場面光を診断する。
+
+実 GPU の1080p 比較は両作例4視点。点光源16個と spot 4個の代表場面は RTX 4070 Laptop GPU の P0 で Forward 中央値0.5181 ms。配布版・統合・公開確認は共通ルートの `artifacts/threejs-render-state/report.md` を参照。

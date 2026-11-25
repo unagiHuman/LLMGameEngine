@@ -141,6 +141,13 @@ public static partial class MaterialShaderAuthoring
     internal static string WrapFacingSurface(ShaderProgram fragment, ShaderProgram vertex, string fixedForwardSource, string fixedHdrSource)
         => WrapSurface(fragment, vertex, fixedForwardSource, fixedHdrSource, orientFaces: true);
 
+    internal static string WrapLitSceneLights(ShaderProgram fragment, ShaderProgram vertex, string forward, string hdr, bool facing)
+    {
+        if (!IsGlslLit(fragment)) throw new RenderContractException("MATERIAL_GLSL_LIT_FORWARD_REQUIRED");
+        return WrapSurface(fragment, vertex, forward, hdr, facing)
+            .Replace(GlslLitEnvironmentSource.Value, GlslLitSceneLightsSource.Value, StringComparison.Ordinal);
+    }
+
     private static string WrapSurface(ShaderProgram fragment,ShaderProgram vertex,string fixedForwardSource,string? fixedHdrSource,bool orientFaces=false)
     {
         ValidateSurface(fragment,vertex);
@@ -253,6 +260,13 @@ public static partial class MaterialShaderAuthoring
             .Replace("#include \"environment-multiscatter.slang\"",
                 MaterialEnvironmentShader.LoadEnvironmentBrdf("environment-multiscatter.slang"), StringComparison.Ordinal)
         + "\n" + MaterialEnvironmentShader.LoadEnvironmentBrdf("scene-environment-surface.slang"));
+    private static readonly Lazy<string> GlslLitSceneLightsSource = new(() =>
+        GlslLitEnvironmentSource.Value.Replace("forwardEnvironmentSurface", "legacyEnvironmentSurface", StringComparison.Ordinal)
+        + "\n" + MaterialEnvironmentShader.LoadEnvironmentBrdf("scene-environment-lights-surface.slang")
+            .Replace("#define forwardEnvironmentSurface legacyEnvironmentSurface", "", StringComparison.Ordinal)
+            .Replace("#undef forwardEnvironmentSurface", "", StringComparison.Ordinal)
+            .Replace("#include \"scene-environment-surface.slang\"", "", StringComparison.Ordinal)
+            .Replace("#include \"forward-scene-lights.slang\"", MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-scene-lights.slang"), StringComparison.Ordinal));
     private const string TangentBasis="""
         float3 _engineDx=ddx(i.world),_engineDy=ddy(i.world);float2 _engineUvDx=ddx(i.uv),_engineUvDy=ddy(i.uv);
         float _engineDet=_engineUvDx.x*_engineUvDy.y-_engineUvDx.y*_engineUvDy.x;

@@ -16,6 +16,7 @@ public sealed unsafe partial class ForwardRenderer
         DescriptorSetLayout* layouts=stackalloc DescriptorSetLayout[2];layouts[0]=_frameLayout;layouts[1]=_materialLayout;var pipeline=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=2,PSetLayouts=layouts};
         var sceneRange=SceneReadPushRange;ConfigureSceneReadPushRange(ref pipeline,&sceneRange);
         Check(CreateBudgetPipelineLayout(_device,in pipeline,null,out _pipelineLayout),"CreatePipelineLayout");Created();
+        RememberForwardLightLayout(_pipelineLayout, in pipeline);
         pipeline.SetLayoutCount=0;pipeline.PSetLayouts=null;pipeline.PushConstantRangeCount=0;pipeline.PPushConstantRanges=null;Check(CreateBudgetPipelineLayout(_device,in pipeline,null,out _uiLayout),"CreateUiLayout");Created();
         var sampler=new SamplerCreateInfo{SType=StructureType.SamplerCreateInfo,MagFilter=Filter.Nearest,MinFilter=Filter.Nearest,MipmapMode=SamplerMipmapMode.Nearest,AddressModeU=SamplerAddressMode.ClampToEdge,AddressModeV=SamplerAddressMode.ClampToEdge,AddressModeW=SamplerAddressMode.ClampToEdge};Check(_vk.CreateSampler(_device,in sampler,null,out _sampler),"CreateSampler");Created();
         DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[3];sizes[0]=new(DescriptorType.UniformBuffer,UsesTransparentTemporal?4u:2u);sizes[1]=new(DescriptorType.SampledImage,(UsesOpaqueDepthPhase||_mayReadOpaqueViewDepth?4u:2u)+(_mayReadOpaqueColor?2u:0u));sizes[2]=new(DescriptorType.Sampler,2);
@@ -45,7 +46,7 @@ public sealed unsafe partial class ForwardRenderer
     private ShaderModule Module(SpirvAsset asset,bool candidate=false)
     {ValidateModuleWorkgroup(asset);fixed(uint* words=asset.Words){var create=new ShaderModuleCreateInfo{SType=StructureType.ShaderModuleCreateInfo,CodeSize=(nuint)(asset.Words.Length*4),PCode=words};long timing=InitializationStart();Result result=_vk.CreateShaderModule(_device,in create,null,out var module);InitializationEnd("shader-module",timing,asset.Sha256);if(candidate)CandidateCheck(result,"CreateModule");else Check(result,"CreateModule");Created();return module;}}
     private Pipeline Pipeline(SpirvAsset vertex,SpirvAsset? fragment,RenderPass pass,PipelineLayout layout,bool shadow,bool ui,bool candidate=false,uint surfaceAttachmentCount=0,ForwardMaterialBlend materialBlend=ForwardMaterialBlend.Opaque,bool transparentTemporal=false,bool deformationMotion=false,bool imageUi=false,bool sceneBackground=false,bool tangentInput=false,bool attributeOffsets=false,
-        RasterPipelineState rasterState=default, string? facingFragment=null, SpirvAsset? facingAsset=null
+        RasterPipelineState rasterState=default, string? facingFragment=null, SpirvAsset? facingAsset=null, MaterialShaderPackage? sceneLightShader=null
 #if SHADER_DEVELOPMENT_WORKER
         ,bool background=false
 #endif
@@ -121,7 +122,7 @@ public sealed unsafe partial class ForwardRenderer
             if (rasterState == default && !ui && !sceneBackground &&
                 (pass.Handle == _forwardPass.Handle || pass.Handle == _shadowPass.Handle || pass.Handle == _transparentPass.Handle))
                 _rasterRecipes.Add(pipeline.Handle, new(vertex, fragment, pass, layout, shadow, surfaceAttachmentCount,
-                    materialBlend, transparentTemporal, deformationMotion, tangentInput, attributeOffsets, facingFragment, facingAsset));
+                    materialBlend, transparentTemporal, deformationMotion, tangentInput, attributeOffsets, facingFragment, facingAsset, sceneLightShader));
             return pipeline;
         }
         catch{if(pipeline.Handle!=0){_vk.DestroyPipeline(_device,pipeline,null);Destroyed();}throw;}

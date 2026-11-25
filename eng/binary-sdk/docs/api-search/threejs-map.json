@@ -131,13 +131,14 @@
       "category": "Light and shadow",
       "name": "DirectionalLight",
       "engine": "RenderLight.Directional",
-      "difference": "方向は光に向かう方向、色は linear、強度は radiance。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar light = RenderLight.Directional(\"sun\", Vector3.UnitY, Vector3.One, 2f, true);",
+      "difference": "Windows Forward に複数を追加できる。向きは表面から光へ、色は線形 RGB。ForwardCamera の平行光と併用できる。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar sun = RenderLight.Directional(\"sun\", Vector3.UnitY, Vector3.One, 2f);\n_ = new ForwardSceneLighting(new RenderLighting([sun]));",
       "refs": [
         "T:Engine.Rendering.RenderLight",
         "M:Engine.Rendering.RenderLight.Directional(System.String,System.Numerics.Vector3,System.Numerics.Vector3,System.Single,System.Boolean)"
       ],
-      "noEquivalent": false
+      "noEquivalent": false,
+      "examplePath": "examples/forward-scene-lights/README.md"
     },
     {
       "category": "Light and shadow",
@@ -156,25 +157,27 @@
       "category": "Light and shadow",
       "name": "PointLight",
       "engine": "RenderLight.Point",
-      "difference": "線形色、radiant intensity、明示 range。対応は pipeline による。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar light = RenderLight.Point(\"lamp\", new Vector3(0, 2, 0), Vector3.One, 4f, 10f);",
+      "difference": "Windows Forward、線形 RGB、強さはカンデラ相当。ForwardLightFalloff で距離0（上限なし）や decay を選べる。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar light = RenderLight.Point(\"lamp\", new Vector3(0, 2, 0), Vector3.One, 4f, 10f);\n_ = new ForwardSceneLighting(new RenderLighting([light]));",
       "refs": [
         "T:Engine.Rendering.RenderLight",
         "M:Engine.Rendering.RenderLight.Point(System.String,System.Numerics.Vector3,System.Numerics.Vector3,System.Single,System.Single,System.Boolean)"
       ],
-      "noEquivalent": false
+      "noEquivalent": false,
+      "examplePath": "examples/forward-scene-lights/README.md"
     },
     {
       "category": "Light and shadow",
       "name": "SpotLight",
       "engine": "RenderLight.Spot",
-      "difference": "方向と内外角（radians）。対応は pipeline による。",
-      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar light = RenderLight.Spot(\"spot\", new Vector3(0, 2, 0), -Vector3.UnitY, Vector3.One, 4f, 10f, 0.2f, 0.5f);",
+      "difference": "Windows Forward。光が進む方向と半角（ラジアン）、強さはカンデラ相当。ForwardLightFalloff で decay と penumbra を指定できる。",
+      "example": "using Engine.Rendering;\nusing System.Numerics;\nvar light = RenderLight.Spot(\"spot\", new Vector3(0, 2, 0), -Vector3.UnitY, Vector3.One, 4f, 10f, 0.2f, 0.5f);\n_ = new ForwardSceneLighting(new RenderLighting([light]));",
       "refs": [
         "T:Engine.Rendering.RenderLight",
         "M:Engine.Rendering.RenderLight.Spot(System.String,System.Numerics.Vector3,System.Numerics.Vector3,System.Numerics.Vector3,System.Single,System.Single,System.Single,System.Single,System.Boolean)"
       ],
-      "noEquivalent": false
+      "noEquivalent": false,
+      "examplePath": "examples/forward-scene-lights/README.md"
     },
     {
       "category": "Light and shadow",
@@ -1092,19 +1095,18 @@
       ]
     },
     {
-      "category": "Unavailable: lighting and material",
+      "category": "Light and shadow",
       "name": "HemisphereLight",
-      "engine": "無し",
-      "difference": "空と地面の 2 色を法線方向で混ぜる標準ライトは無し。代替は単色の ForwardCamera.Ambient または材質 graph に方向別の環境光を明示。",
-      "example": "",
-      "refs": [],
-      "noEquivalent": true,
-      "plannedGroup": "G6",
+      "engine": "RenderHemisphereLight / ForwardSceneLighting",
+      "difference": "Windows Forward。空と地面の線形 RGB を法線方向で混ぜる。既定の軸はワールドの +Y。Ambient と環境光を併用できる。",
+      "example": "using Engine.Rendering;\nvar sky = new RenderHemisphereLight(new(.1f,.3f,1), new(.6f,.25f,.1f), .5f);\n_ = new ForwardSceneLighting(new RenderLighting(), sky);",
+      "refs": ["T:Engine.Rendering.RenderHemisphereLight", "T:Engine.Rendering.ForwardSceneLighting"],
+      "noEquivalent": false,
       "searchTerms": [
         "skyColor",
         "groundColor"
       ],
-      "examplePath": "examples/threejs-discoverability/README.md#environment"
+      "examplePath": "examples/forward-scene-lights/README.md"
     },
     {
       "category": "Unavailable: lighting and material",

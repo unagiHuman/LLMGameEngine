@@ -389,6 +389,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(_forwardFramebuffer.Handle!=0){_vk.DestroyFramebuffer(_device,_forwardFramebuffer,null);Destroyed();}
             foreach(var pipeline in new[]{_forwardPipeline,_shadowPipeline,_uiPipeline})FreePipeline(pipeline);
             foreach(var pipeline in _reloadPipelineQuarantine)FreePipeline(pipeline);
+            DestroyForwardSceneLighting();
             foreach(var layout in new[]{_pipelineLayout,_uiLayout})if(layout.Handle!=0){_vk.DestroyPipelineLayout(_device,layout,null);Destroyed();}
             foreach(var pass in new[]{_forwardPass,_shadowPass})if(pass.Handle!=0){_vk.DestroyRenderPass(_device,pass,null);Destroyed();}
             foreach(var layout in new[]{_frameLayout,_materialLayout})if(layout.Handle!=0){_vk.DestroyDescriptorSetLayout(_device,layout,null);Destroyed();}

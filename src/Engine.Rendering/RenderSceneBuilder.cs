@@ -487,6 +487,7 @@ public sealed class RenderSceneFrame
     public ForwardBinding Binding => input.Binding;
     /// <summary>The immutable value-only raster camera of this validated frame.</summary>
     public ForwardCamera Camera => input.Scene.Camera;
+    internal bool HasAdditionalLighting => input.Scene.Lighting is { Count: > 0 };
     public string Profile => input.Profile;
     public int MeshCount => input.Scene.Meshes.Length;
     public int MaterialCount => input.Scene.Materials.Length;
@@ -510,6 +511,10 @@ public sealed class RenderSceneFrame
     /// <summary>Replace the lighting and background on this validated scene snapshot.</summary>
     public RenderSceneFrame WithEnvironment(ForwardEnvironment? lighting, ForwardEnvironmentBackground? background = null)
         => Revalidated(input with { Scene = input.Scene with { Environment = lighting, EnvironmentBackground = background } });
+
+    /// <summary>Replace additional Forward lights on this owned scene snapshot.</summary>
+    public RenderSceneFrame WithLighting(ForwardSceneLighting? lighting)
+        => Revalidated(input with { Scene = input.Scene with { Lighting = lighting is { Count: > 0 } ? lighting : null } });
     /// <summary>CPU-mesh picking of this owned frame. GPU deformation, shader coverage and UI are separate domains.</summary>
     public RenderScenePicker CreatePicker() => new(input.Scene, AuthoringRevision);
     /// <summary>Replace this owned snapshot's raster view, preserving assets and authoring identity.

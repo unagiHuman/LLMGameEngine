@@ -379,6 +379,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var update in frameUniforms)SetColorUniforms(update.Key,update.Value);
         foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);ProfileMark("pipeline-completion-and-mesh-ensure");
         foreach(var material in input.Scene.Materials)EnsureMaterial(material);ProfileMark("pipeline-material-ensure");
+        PrepareForwardSceneLighting(input.Scene);
         PrepareForwardRasterPipelines(input);
         var motionFrame=PrepareMotionFrame(input);var appearance=PrepareMotionAppearance(input);string? resetReason=TemporalDiscontinuity(input,appearance);
         var appearanceDetails=appearance is null?null:CaptureAppearanceDetails(input);

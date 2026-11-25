@@ -144,6 +144,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         ValidateUiOverlay(input.Overlay);ValidateMaterialPrograms(input.Scene);
         Wait();if(_recordingGpuFrame is null)PrepareSceneEnvironment(input.Scene);if(_recordingGpuFrame is null)PrepareUiOverlay(input.Overlay);if(!preparedAssets){foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);foreach(var material in input.Scene.Materials)EnsureMaterial(material);}else if(_recordingGpuFrame is not null){foreach(var material in input.Scene.Materials)EnsureMaterial(material);}
+        PrepareForwardSceneLighting(input.Scene);
         PrepareForwardRasterPipelines(input);
         // Every attachment is cleared after the previous completed fence. Its contents can be discarded from Undefined even when the preceding frame used the other readback mode.
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadowTarget=_shadows[shadowSize];_prepared.Extract(input.Scene,ForwardDisplacementBounds(input.Scene));
@@ -336,6 +337,7 @@ public sealed unsafe partial class ForwardRenderer
                     currentPipeline = pipeline;
                 }
                 BindForwardMaterialSet(scene, frame, target.Set);
+                BindForwardSceneLights(_pipelineLayout);
             }
             Draw(scene, instance, index, count);
             draws++;

@@ -1,5 +1,7 @@
 # rendering の作業履歴
 
+2026-11-25：[Three.js G6 の区切り2](../engine-threejs-render-state-progress.md#区切り2-複数の光)。追加の平行光、点光源、spot、半球光を Windows Forward の標準材質・環境光・照明付き GLSL に接続し、保存と実 GPU の比較・1080p 測定を確認した。
+
 2026-11-25：[Three.js G6 の区切り1再開](../engine-threejs-render-state-progress.md#区切り1の再開)。既定の両面影を維持し、r187 の影の面を明示選択にした。面・深度・描画順と GLSL の裏面法線、glTF の互換画像、候補拒否と資源回収を実 GPU で確認した。
 
 2026-11-25：[Three.js G6 の区切り1](../engine-threejs-render-state-progress.md)。G3 glTF の床影に23,143画素の差が生じた。対照試験で影の面選択に原因を特定し、統合・公開を保留した。

@@ -22,6 +22,8 @@ public static partial class RenderSceneDocumentJson
         {
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 16 }); var root = document.RootElement;
             int schema = root.GetProperty("schemaVersion").GetInt32();
+            bool lighting = schema == 15;
+            if (lighting) schema = root.GetProperty("lightingBaseSchema").GetInt32();
             bool raster = schema == 14;
             if (raster) schema = root.GetProperty("rasterBaseSchema").GetInt32();
             bool instanceStreams = schema == 13;
@@ -31,6 +33,7 @@ public static partial class RenderSceneDocumentJson
             string[] fields = ["schemaVersion", "format", "clear", "shadowEnabled", "meshes", "materials", "instances", "camera", "directionalShadowSelectionCamera"];
             if (pbr) fields = [..fields, "baseSchema"];
             if (raster) fields = [..fields, "rasterBaseSchema"];
+            if (lighting) fields = [..fields, "lightingBaseSchema", "lighting"];
             if(schema==7)fields=fields.Append("lodCrossfadeEnabled").ToArray();
             if(schema>=8)fields=fields.Append("gpuGrassWindTick").ToArray();if(schema==9)fields=fields.Append("gpuGrassPopulation").ToArray();
             Fields(root, schema == 3 || schema >= 4 && root.TryGetProperty("shadowSceneId", out _) ? fields.Append("shadowSceneId").ToArray() : fields);
@@ -123,9 +126,10 @@ public static partial class RenderSceneDocumentJson
                 };
             }).ToArray();
             var selection = root.GetProperty("directionalShadowSelectionCamera");
-            var scene = new ForwardScene(meshes, materials, instances, ReadCamera(root.GetProperty("camera"))) { DeviceBudget=budget,DirectionalShadowSelectionCamera = selection.ValueKind == JsonValueKind.Null ? null : ReadCamera(selection),LodCrossfadeEnabled=schema==7&&root.GetProperty("lodCrossfadeEnabled").GetBoolean(),GpuGrassWindTick=schema>=8?root.GetProperty("gpuGrassWindTick").GetInt64():null,GpuGrassPopulation=schema==9?RenderGrassPopulation.Parse(root.GetProperty("gpuGrassPopulation").GetRawText()):null };
+            var scene = new ForwardScene(meshes, materials, instances, ReadCamera(root.GetProperty("camera"))) { DeviceBudget=budget,DirectionalShadowSelectionCamera = selection.ValueKind == JsonValueKind.Null ? null : ReadCamera(selection),LodCrossfadeEnabled=schema==7&&root.GetProperty("lodCrossfadeEnabled").GetBoolean(),GpuGrassWindTick=schema>=8?root.GetProperty("gpuGrassWindTick").GetInt64():null,GpuGrassPopulation=schema==9?RenderGrassPopulation.Parse(root.GetProperty("gpuGrassPopulation").GetRawText()):null,
+                Lighting = lighting ? ReadForwardLighting(root.GetProperty("lighting"), budget) : null };
             var result = RenderSceneDocument.FromScene(scene, Vector4Value(root, "clear"), root.GetProperty("shadowEnabled").GetBoolean(), root.TryGetProperty("shadowSceneId", out var shadowId) ? shadowId.GetString() : null);
-            if (result.LegacyJsonSchemaVersion != schema || result.HasRasterFields != raster || result.HasInstanceFields != instanceStreams ||
+            if (result.LegacyJsonSchemaVersion != schema || result.HasLightingFields != lighting || result.HasRasterFields != raster || result.HasInstanceFields != instanceStreams ||
                 !instanceStreams && result.HasVertexFields != streams || !streams && result.HasPbrFields != pbr)
                 throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
             return result;
@@ -143,7 +147,9 @@ public static partial class RenderSceneDocumentJson
         bool pbr = streams || document.HasPbrFields;
         bool raster = document.HasRasterFields;
         int baseSchema = instanceStreams ? 13 : streams ? 12 : pbr ? 11 : document.LegacyJsonSchemaVersion;
-        writer.WriteStartObject(); writer.WriteNumber("schemaVersion", raster ? 14 : baseSchema); writer.WriteString("format", "render-scene-v1");
+        int rasterSchema = raster ? 14 : baseSchema;
+        writer.WriteStartObject(); writer.WriteNumber("schemaVersion", document.HasLightingFields ? 15 : rasterSchema); writer.WriteString("format", "render-scene-v1");
+        if (document.HasLightingFields) writer.WriteNumber("lightingBaseSchema", rasterSchema);
         if (raster) writer.WriteNumber("rasterBaseSchema", baseSchema);
         if (pbr) writer.WriteNumber("baseSchema", document.LegacyJsonSchemaVersion);
         if(scene.LodCrossfadeEnabled)writer.WriteBoolean("lodCrossfadeEnabled",true);
@@ -198,8 +204,60 @@ public static partial class RenderSceneDocumentJson
         }
         writer.WriteEndArray(); Camera(writer, "camera", scene.Camera);
         if (scene.DirectionalShadowSelectionCamera is null) writer.WriteNull("directionalShadowSelectionCamera"); else Camera(writer, "directionalShadowSelectionCamera", scene.DirectionalShadowSelectionCamera);
+        if (document.HasLightingFields) WriteForwardLighting(writer, scene.Lighting!);
         writer.WriteEndObject();
     });
+
+    private static void WriteForwardLighting(Utf8JsonWriter writer, ForwardSceneLighting lighting)
+    {
+        writer.WriteStartObject("lighting");
+        writer.WritePropertyName("direct");
+        lighting.DirectLights.WriteTo(writer);
+        if (lighting.Hemisphere is { } hemisphere)
+        {
+            writer.WriteStartObject("hemisphere");
+            Numbers(writer, "sky", [hemisphere.SkyColor.X, hemisphere.SkyColor.Y, hemisphere.SkyColor.Z]);
+            Numbers(writer, "ground", [hemisphere.GroundColor.X, hemisphere.GroundColor.Y, hemisphere.GroundColor.Z]);
+            Numbers(writer, "direction", [hemisphere.Direction.X, hemisphere.Direction.Y, hemisphere.Direction.Z]);
+            writer.WriteNumber("intensity", hemisphere.Intensity);
+            writer.WriteEndObject();
+        }
+        else writer.WriteNull("hemisphere");
+        writer.WriteStartArray("falloff");
+        foreach (var (id, value) in lighting.Falloff.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", id);
+            writer.WriteNumber("distance", value.Distance);
+            writer.WriteNumber("decay", value.Decay);
+            if (value.Penumbra is { } penumbra) writer.WriteNumber("penumbra", penumbra); else writer.WriteNull("penumbra");
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
+
+    private static ForwardSceneLighting ReadForwardLighting(JsonElement value, RenderBudgetPolicy? budget)
+    {
+        Fields(value, ["direct", "hemisphere", "falloff"]);
+        var direct = RenderLighting.ParseJson(value.GetProperty("direct").GetRawText(), budget);
+        RenderHemisphereLight? hemisphere = null;
+        JsonElement hemisphereValue = value.GetProperty("hemisphere");
+        if (hemisphereValue.ValueKind != JsonValueKind.Null)
+        {
+            Fields(hemisphereValue, ["sky", "ground", "direction", "intensity"]);
+            hemisphere = RenderHemisphereLight.Restore(Vector3Value(hemisphereValue, "sky"), Vector3Value(hemisphereValue, "ground"),
+                Number(hemisphereValue, "intensity"), Vector3Value(hemisphereValue, "direction"));
+        }
+        var falloff = new Dictionary<string, ForwardLightFalloff>(StringComparer.Ordinal);
+        foreach (var entry in Array(value, "falloff", 0, direct.Count))
+        {
+            Fields(entry, ["id", "distance", "decay", "penumbra"]);
+            falloff.Add(Text(entry, "id"), new(Number(entry, "distance"), Number(entry, "decay"),
+                entry.GetProperty("penumbra").ValueKind == JsonValueKind.Null ? null : Number(entry, "penumbra")));
+        }
+        return new(direct, hemisphere, falloff);
+    }
 
     private static ForwardRasterState ReadRasterState(JsonElement value)
     {

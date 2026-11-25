@@ -53,6 +53,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         else if(target.Package.Vertex.UsesGlslVertexFields)ConfigureSceneReadPushRange(ref layout,&sceneRange);
         Check(CreateBudgetPipelineLayout(_device,in layout,null,out target.Layout),"CreateDeviceMaterialPipelineLayout");Created();
+        if (target.Package.HasSceneLights) RememberForwardLightLayout(target.Layout, in layout);
     }
 
     private void ValidateDeviceMaterialBinding(ShaderProgram program,ShaderProgram vertex,MaterialProgramBinding binding)
